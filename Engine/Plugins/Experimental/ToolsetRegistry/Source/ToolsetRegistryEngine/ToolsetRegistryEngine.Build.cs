@@ -23,8 +23,10 @@ public class ToolsetRegistryEngine : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
+				"AnalyticsET",
 				"Engine",
 				"ToolsetCore",
+				"ToolsetRegistry",
 			}
 			);
 	}

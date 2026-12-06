@@ -6,7 +6,6 @@
 #include "IModelContextProtocolTool.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolModule.h"
-#include "ModelContextProtocolAnalytics.h"
 #include "ModelContextProtocolResources.h"
 #include "ModelContextProtocolVersion.h"
 #include "ModelContextProtocolSettings.h"
@@ -17,6 +16,7 @@
 #include "ModelContextProtocolToolInvocation.h"
 
 #include "Async/Async.h"
+#include "ToolsetRegistry/ToolCallContext.h"
 #include "Containers/StringView.h"
 #include "CoreGlobals.h"
 #include "Dom/JsonObject.h"
@@ -34,6 +34,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Templates/UnrealTemplate.h"
+#include "ToolsetRegistry/ToolsetRegistryAnalytics.h"
 
 #if WITH_TESTS
 #include "Tests/ModelContextProtocolServerAccessor.h"
@@ -234,6 +235,68 @@ namespace UE::ModelContextProtocol::Private
 		OnComplete(CreateJsonRpcErrorResponse(RequestId, static_cast<int32>(ErrorCode), ErrorMessage, EHttpServerResponseCodes::BadRequest));
 	}
 
+
+	TOptional<FBlake3Hash> HashAttributionField(const FJsonObject& Object, const TCHAR* FieldName)
+	{
+		FString Value;
+		if (Object.HasTypedField<EJson::String>(FieldName) && Object.TryGetStringField(FieldName, Value) && !Value.IsEmpty() && Value.Len() <= UE::ToolsetRegistry::Analytics::MaximumAttributionCharacters)
+		{
+			return UE::ToolsetRegistry::Analytics::HashIdentifier(Value);
+		}
+		return {};
+	}
+
+	TOptional<FBlake3Hash> ReadAttributionHash(const FJsonObject& Object, const TCHAR* FieldName)
+	{
+		FString Value;
+		if (!Object.HasTypedField<EJson::String>(FieldName) || !Object.TryGetStringField(FieldName, Value) || Value.Len() != sizeof(FBlake3Hash) * 2)
+		{
+			return {};
+		}
+		for (const TCHAR Character : Value)
+		{
+			if (!((Character >= TEXT('0') && Character <= TEXT('9')) || (Character >= TEXT('a') && Character <= TEXT('f')) || (Character >= TEXT('A') && Character <= TEXT('F'))))
+			{
+				return {};
+			}
+		}
+		return FBlake3Hash(FStringView(Value));
+	}
+
+	UE::ToolsetRegistry::FCallAttribution GetToolCallAttribution(const FJsonObject& Params, EProtocolVersion Version, const FModelContextProtocolSession* Session)
+	{
+		UE::ToolsetRegistry::FCallAttribution Attribution;
+		Attribution.CallRoute = UE::ToolsetRegistry::ECallRoute::MCP;
+		const TSharedPtr<FJsonObject>* Metadata = nullptr;
+		if (Params.TryGetObjectField(TEXT("_meta"), Metadata) && Metadata && Metadata->IsValid())
+		{
+			const TSharedPtr<FJsonObject>* ClientInfo = nullptr;
+			if ((*Metadata)->TryGetObjectField(ClientInfoMetadata, ClientInfo) && ClientInfo && ClientInfo->IsValid() && IsClientInfoValid(**ClientInfo, Version))
+			{
+				Attribution.ClientNameHash = HashAttributionField(**ClientInfo, TEXT("name"));
+			}
+			const TSharedPtr<FJsonObject>* EpicAttribution = nullptr;
+			if ((*Metadata)->TryGetObjectField(TEXT("com.epicgames.unrealengine/toolCallAttribution"), EpicAttribution) && EpicAttribution && EpicAttribution->IsValid())
+			{
+				if (!Attribution.ClientNameHash.IsSet())
+				{
+					Attribution.ClientNameHash = ReadAttributionHash(**EpicAttribution, TEXT("clientNameHash"));
+				}
+				Attribution.ModelNameHash = ReadAttributionHash(**EpicAttribution, TEXT("modelNameHash"));
+			}
+		}
+		if (!Attribution.ClientNameHash.IsSet() && Session)
+		{
+			Attribution.ClientNameHash = Session->ClientNameHash;
+		}
+		static const FBlake3Hash CodexClientNameHash = UE::ToolsetRegistry::Analytics::HashIdentifier(TEXT("codex-mcp-client"));
+		const TSharedPtr<FJsonObject>* CodexMetadata = nullptr;
+		if (!Attribution.ModelNameHash.IsSet() && Attribution.ClientNameHash.IsSet() && Attribution.ClientNameHash.GetValue() == CodexClientNameHash && Metadata && Metadata->IsValid() && (*Metadata)->TryGetObjectField(TEXT("x-codex-turn-metadata"), CodexMetadata) && CodexMetadata && CodexMetadata->IsValid())
+		{
+			Attribution.ModelNameHash = HashAttributionField(**CodexMetadata, TEXT("model"));
+		}
+		return Attribution;
+	}
 
 	bool SelectRequestProtocolVersion(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FString& Method, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete, TOptional<EProtocolVersion>& OutVersion)
 	{
@@ -788,13 +851,6 @@ void FModelContextProtocolServer::Stop()
 		}
 
 		CancelActiveRequests(*Session);
-
-		// Only emit SessionEnd for sessions that reached Initialized; SessionStart is emitted from
-		// ProcessInitializedNotificationJsonRpcCall, so an Initializing session has no paired Start.
-		if (Session->Status == EModelContextProtocolSessionStatus::Initialized)
-		{
-			UE::ModelContextProtocol::Analytics::RecordSessionEndEvent(Session->ID);
-		}
 	}
 
 	TArray<FModelContextProtocolToolRequestId> RequestIds;
@@ -1225,6 +1281,7 @@ bool FModelContextProtocolServer::ProcessInitializeJsonRpcCall(const FHttpServer
 	Session->ID = FGuid::NewGuid().ToString(EGuidFormats::DigitsLower);
 	Session->Status = EModelContextProtocolSessionStatus::Initializing;
 	Session->ClientAddress = Request.PeerAddress;
+	Session->ClientNameHash = UE::ModelContextProtocol::Private::HashAttributionField(*Params->GetObjectField(TEXT("clientInfo")), TEXT("name"));
 	const TSharedPtr<FJsonObject>& Capabilities = Params->GetObjectField(TEXT("capabilities"));
 	const TSharedPtr<FJsonObject>* Roots = nullptr;
 	if (Capabilities->TryGetObjectField(TEXT("roots"), Roots))
@@ -1271,8 +1328,6 @@ bool FModelContextProtocolServer::ProcessInitializedNotificationJsonRpcCall(cons
 {
 	Session->Status = EModelContextProtocolSessionStatus::Initialized;
 	UE_LOGF(LogModelContextProtocol, Log, "Session initialized: %ls", *UE::ModelContextProtocol::EscapeControlCharactersForLog(Session->ID));
-
-	UE::ModelContextProtocol::Analytics::RecordSessionStartEvent(Session->ID, UE::ModelContextProtocol::ToString(Session->NegotiatedProtocolVersion));
 
 	// Accept notification
 	UE::ModelContextProtocol::Private::CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::Accepted);
@@ -1479,10 +1534,11 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		}
 	}
 
+	const UE::ToolsetRegistry::FCallAttribution Attribution = UE::ModelContextProtocol::Private::GetToolCallAttribution(*Params, Version, Session.Get());
 	if (Version == UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28 && UE::ModelContextProtocol::Private::HasClientTaskCapability(Params))
 	{
 		const auto ActiveTasks = GetOrCreateTasks();
-		if (ActiveTasks->TryCreate(Tool, ToolName, ToolArguments, RequestId, Request.Body.Num(), OnComplete))
+		if (ActiveTasks->TryCreate(Tool, ToolName, ToolArguments, Attribution, RequestId, Request.Body.Num(), OnComplete))
 		{
 			return true;
 		}
@@ -1530,9 +1586,8 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 	const FModelContextProtocolToolRequestId InvocationRequestId = Session.IsValid() ? FModelContextProtocolToolRequestId(RequestId, SessionId, InvocationSerial) : ToolRequestId;
 	const TSharedRef<UE::ModelContextProtocol::Private::FToolInvocation> Invocation = MakeShared<UE::ModelContextProtocol::Private::FToolInvocation>(Tool);
 
-	const double ToolCallStartTime = FPlatformTime::Seconds();
 	// Hop to the game thread only when needed; see `IModelContextProtocolTool::FResultCallback` for the contract. The synchronous game-thread path avoids a tick of latency.
-	auto HandleToolResult = [this, WeakServerLifetimeToken, RequestId, SessionId, ToolRequestId, InvocationSerial, ToolName, ToolCallStartTime, OnComplete, EventStreamWrite, bUseStreaming, Invocation, SelectedVersion](const FModelContextProtocolToolResult& Result)
+	auto HandleToolResult = [this, WeakServerLifetimeToken, RequestId, SessionId, ToolRequestId, InvocationSerial, OnComplete, EventStreamWrite, bUseStreaming, Invocation, SelectedVersion](const FModelContextProtocolToolResult& Result)
 	{
 		checkf(IsInGameThread(), TEXT("MCP tool result handler must run on the game thread; see IModelContextProtocolTool::FResultCallback."));
 		// Releasing the tool can destroy its callback storage, so keep the invocation alive through cleanup.
@@ -1572,20 +1627,6 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		{
 			ActiveState->ActiveRequests.Remove(ToolRequestId);
 			return;
-		}
-
-		const double ToolCallDuration = FPlatformTime::Seconds() - ToolCallStartTime;
-		const bool bSuccess = UE::ModelContextProtocol::Analytics::IsToolResultSuccess(Result.JsonObject);
-		UE::ModelContextProtocol::Analytics::RecordToolCallEvent(SessionId, ToolName, ToolCallDuration, bSuccess);
-
-		// Dispatch-layer tools (e.g. `FCallTool` in tool-search mode) stamp the resolved inner tool
-		// name onto the result so per-tool analytics stay visible even when every invocation is
-		// routed through a single meta-dispatcher. The outer tool's event above remains queryable
-		// for total dispatcher volume.
-		if (!Result.ResolvedInnerToolName.IsEmpty())
-		{
-			UE::ModelContextProtocol::Analytics::RecordToolCallEvent(
-				SessionId, Result.ResolvedInnerToolName, ToolCallDuration, bSuccess);
 		}
 
 		TSharedPtr<FJsonValue> ResultValue = MakeShared<FJsonValueObject>(Result.JsonObject);
@@ -1663,7 +1704,7 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 	StartingContext->Tool = Tool;
 
 	checkf(!IsExecutionBlockedByModalOrSlowTask(), TEXT("Tool code must not run inside a modal or slow-task scope; ProcessToolCallJsonRpcCall refuses tools/call there."));
-	Tool->RunAsync(InvocationRequestId, ToolArguments, SelectedVersion, [HandleToolResult = MoveTemp(HandleToolResult)](const FModelContextProtocolToolResult& Result)
+	Tool->RunAsync(InvocationRequestId, ToolArguments, FModelContextProtocolToolCallContext{SelectedVersion, &Attribution}, [HandleToolResult = MoveTemp(HandleToolResult)](const FModelContextProtocolToolResult& Result)
 	{
 		if (IsInGameThread())
 		{
@@ -2034,11 +2075,7 @@ bool FModelContextProtocolServer::ProcessDeleteRequest(const FHttpServerRequest&
 	FString SessionId;
 	if (UE::ModelContextProtocol::Private::GetSessionIdFromRequestHeaders(Request, SessionId))
 	{
-		// Snapshot whether the session reached Initialized before removal so we emit SessionEnd only
-		// for sessions that actually had a paired SessionStart. Prevents phantom events for
-		// client-supplied garbage session ids or sessions that dropped mid-initialize.
 		const TSharedPtr<FModelContextProtocolSession> Session = FindSession(SessionId);
-		const bool bWasInitialized = Session.IsValid() && Session->Status == EModelContextProtocolSessionStatus::Initialized;
 
 		// Unregister before cancelling, as `Stop` does: a request re-entrantly registered on a still-findable session would be dropped uncancelled by the removal.
 		const int32 RemovedCount = Sessions.RemoveAll([&SessionId](const TSharedPtr<FModelContextProtocolSession>& InSession)
@@ -2053,10 +2090,6 @@ bool FModelContextProtocolServer::ProcessDeleteRequest(const FHttpServerRequest&
 
 		if (RemovedCount > 0)
 		{
-			if (bWasInitialized)
-			{
-				UE::ModelContextProtocol::Analytics::RecordSessionEndEvent(SessionId);
-			}
 			UE::ModelContextProtocol::Private::CompleteWithResponseCode(CorsOnComplete, EHttpServerResponseCodes::Accepted);
 		}
 		else

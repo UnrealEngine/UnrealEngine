@@ -86,6 +86,7 @@ namespace UE::AIAssistant
 		TFunction<void(const FShowNotificationRequest&, TFunction<void()> OnConfirm)> ShowNotification;
 		TFunction<TFuture<TValueOrError<FString, FString>>(const FString&, const FString&, UE::ToolsetRegistry::FToolCallContext)> ExecuteTool;
 		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> ToolsetRegistry;
+		FString ToolCallClientName;
 		// Agent environment name to report to the backend. When empty, the name follows the
 		// UEFN mode: UEFN or UE.
 		FString AgentEnvironmentName;

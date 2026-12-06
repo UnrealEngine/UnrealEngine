@@ -6,7 +6,6 @@
 #include "IModelContextProtocolResourceProvider.h"
 #include "ModelContextProtocolToolsetRegistryAdapter.h"
 
-#include "HAL/CriticalSection.h"
 #include "UObject/GCObject.h"
 
 class FModelContextProtocolServer;
@@ -36,11 +35,6 @@ public:
 	virtual void StopServer() override;
 	virtual void AutoStartServer() override;
 
-	virtual void SetAnalyticsProvider(const TSharedPtr<IAnalyticsProviderET>& InAnalyticsProvider) override;
-	[[nodiscard]] virtual TSharedPtr<IAnalyticsProviderET> GetAnalyticsProvider() const override;
-	virtual void SetAnalyticsEventNamespace(const FString& InNamespace) override;
-	[[nodiscard]] virtual FString GetAnalyticsEventNamespace() const override;
-	virtual void RecordAnalyticsEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes) override;
 
 	virtual const TArray<TSharedRef<IModelContextProtocolResourceProvider>>& GetResourceProviders() const override;
 	virtual void AddResourceProvider(const TSharedRef<IModelContextProtocolResourceProvider>& ResourceProvider) override;
@@ -77,13 +71,6 @@ protected:
 	TMap<IModelContextProtocolResourceProvider*, FDelegateHandle> ResourceProviderChangedHandles;
 	FOnResourceChanged OnResourceChangedDelegate;
 	TUniquePtr<FModelContextProtocolServer> Server;
-
-	/** Guards AnalyticsProvider and AnalyticsEventNamespace. Reads (RecordAnalyticsEvent)
-	 *  may occur from any thread via tool-completion callbacks; writes come from setter
-	 *  calls which are typically main-thread but not guaranteed. */
-	mutable FCriticalSection AnalyticsMutex;
-	TSharedPtr<IAnalyticsProviderET> AnalyticsProvider;
-	FString AnalyticsEventNamespace = TEXT("ModelContextProtocol");
 
 	// Bridges ToolsetRegistry-registered tools into the MCP server
 	FToolsetRegistryToolAdapterManager ToolsetRegistryAdapterManager;

@@ -19,7 +19,6 @@ public class ModelContextProtocolTests : ModuleRules
 			{
 				"CoreUObject",
 				"Analytics",
-				"AnalyticsET",
 				"Json",
 				"JsonUtilities",
 				"HTTPServer",

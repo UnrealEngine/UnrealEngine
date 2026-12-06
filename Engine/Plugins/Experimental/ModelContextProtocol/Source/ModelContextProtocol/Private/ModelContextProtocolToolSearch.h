@@ -99,11 +99,11 @@ struct FCallTool : IModelContextProtocolTool
 	virtual TSharedPtr<FJsonObject> GetInputJsonSchema() const override;
 	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FResultCallback& OnComplete) override;
 	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, UE::ModelContextProtocol::EProtocolVersion Version, const FResultCallback& OnComplete) override;
+	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FModelContextProtocolToolCallContext& Context, const FResultCallback& OnComplete) override;
 	virtual void CancelAsync(const FModelContextProtocolToolRequestId& RequestId) override;
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 private:
-	void DispatchToolAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, TOptional<UE::ModelContextProtocol::EProtocolVersion> Version, const FResultCallback& OnComplete);
 
 	FResolveToolsetToolDelegate ResolveToolsetTool;
 	struct FActiveTool

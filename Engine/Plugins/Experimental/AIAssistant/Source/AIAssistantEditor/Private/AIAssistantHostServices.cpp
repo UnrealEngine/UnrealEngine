@@ -397,6 +397,7 @@ namespace UE::AIAssistant
 	FWebHostServices CreateEditorWebApplicationHostServices()
 	{
 		FWebHostServices HostServices;
+		HostServices.ToolCallClientName = TEXT("EpicDeveloperAssistantEmbedded");
 		HostServices.GetDefaultToolAccessPreference = []() { return GetDefault<UAIAssistantContextUser>()->DefaultToolAccessPreference; };
 		HostServices.CreateStagingBackend = [](const FString& DevOptionsRawJson) -> TSharedPtr<IAgentStagingBackend>
 		{

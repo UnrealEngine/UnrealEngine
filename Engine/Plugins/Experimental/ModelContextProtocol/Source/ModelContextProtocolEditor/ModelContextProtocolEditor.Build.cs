@@ -14,9 +14,7 @@ public class ModelContextProtocolEditor : ModuleRules
 			bRequiresPlatformSDK = true;
 		}
 
-		// Cross-module access to base ModelContextProtocol private headers so editor-only
-		// code (e.g. the ToolHashMapping commandlet) can include them without promoting
-		// them to the public API surface.
+		// Keep the server and settings headers private to ModelContextProtocol.
 		PrivateIncludePaths.Add(System.IO.Path.Combine(PluginDirectory, "Source", "ModelContextProtocol", "Private"));
 
 		PublicDependencyModuleNames.AddRange(
@@ -42,7 +40,6 @@ public class ModelContextProtocolEditor : ModuleRules
 				"Slate",
 				"SlateCore",
 				"DeveloperSettings",
-				"SourceControl",
 				"PropertyEditor",
 				"TypedElementFramework",
 				"TypedElementRuntime"

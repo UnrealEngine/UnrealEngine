@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "Misc/Variant.h"
@@ -34,6 +35,8 @@ namespace UE::ToolsetRegistry
 	{
 		FString ToolsetName;
 		FString ToolName;
+
+		UE_API static FString MakeQualifiedName(FStringView ToolsetName, FStringView ToolName);
 
 		UE_API static TValueOrError<FToolDescriptor, FString> FromString(
 			const FString& ToolsetAndToolName, bool LogErrors = false);

@@ -7,12 +7,25 @@
 
 #include "Dom/JsonObject.h"
 #include "JsonDomBuilder.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 
 #define UE_API MODELCONTEXTPROTOCOL_API
 
 class FReferenceCollector;
 struct FModelContextProtocolToolRequestId;
+
+namespace UE::ToolsetRegistry
+{
+	struct FCallAttribution;
+}
+
+struct FModelContextProtocolToolCallContext
+{
+	TOptional<UE::ModelContextProtocol::EProtocolVersion> Version;
+	/// The caller keeps the attribution valid for the duration of RunAsync.
+	const UE::ToolsetRegistry::FCallAttribution* Attribution = nullptr;
+};
 
 /**
  * Abstract interface for a describable MCP (Anthropic's Model Context Protocol) tool.
@@ -108,6 +121,19 @@ struct IModelContextProtocolTool : TSharedFromThis<IModelContextProtocolTool>
 	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, UE::ModelContextProtocol::EProtocolVersion Version, const FResultCallback& OnComplete)
 	{
 		RunAsync(RequestId, Params, OnComplete);
+	}
+
+	/** Forwarding tools must pass this context to the inner tool. */
+	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FModelContextProtocolToolCallContext& Context, const FResultCallback& OnComplete)
+	{
+		if (Context.Version.IsSet())
+		{
+			RunAsync(RequestId, Params, Context.Version.GetValue(), OnComplete);
+		}
+		else
+		{
+			RunAsync(RequestId, Params, OnComplete);
+		}
 	}
 
 	/** OnComplete must still run, inline or later, to release invocation ownership; compare the complete RequestId to select the correct session and invocation. */

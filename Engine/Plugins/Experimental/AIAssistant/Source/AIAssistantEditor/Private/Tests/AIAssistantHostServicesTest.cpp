@@ -124,6 +124,12 @@ void FAIAssistantHostServicesTest::Define()
 {
 	using namespace UE::AIAssistant;
 
+	It(TEXT("sets the embedded EDA analytics identity"), [this]
+	{
+		const FWebHostServices HostServices = CreateEditorWebApplicationHostServices();
+		TestEqualSensitive(TEXT("embedded client name"), HostServices.ToolCallClientName, TEXT("EpicDeveloperAssistantEmbedded"));
+	});
+
 	It(TEXT("creates the agent undo backend when the dev options do not mention it"), [this]
 	{
 		FWebHostServices HostServices = CreateEditorWebApplicationHostServices();

@@ -6,8 +6,6 @@
 #include "Modules/ModuleManager.h"
 
 class FModelContextProtocolServer;
-class IAnalyticsProviderET;
-struct FAnalyticsEventAttribute;
 struct IModelContextProtocolResourceProvider;
 struct IModelContextProtocolTool;
 
@@ -85,36 +83,6 @@ public:
 
 	/** Stops and destroys the MCP HTTP server. */
 	virtual void StopServer() = 0;
-
-	/**
-	 * Sets the analytics provider used to record MCP telemetry events.
-	 * A strong reference to the provider is held until a new or null provider is set.
-	 * @param AnalyticsProvider The provider to use, or nullptr to clear.
-	 */
-	virtual void SetAnalyticsProvider(const TSharedPtr<IAnalyticsProviderET>& AnalyticsProvider) = 0;
-
-	/**
-	 * @return The currently installed analytics provider, or nullptr if none is set.
-	 */
-	[[nodiscard]] virtual TSharedPtr<IAnalyticsProviderET> GetAnalyticsProvider() const = 0;
-
-	/**
-	 * Sets the namespace prepended (with "." separator) to all MCP analytics event names.
-	 * Default is "ModelContextProtocol". Pass an empty string to emit events without a prefix.
-	 */
-	virtual void SetAnalyticsEventNamespace(const FString& Namespace) = 0;
-
-	/**
-	 * @return A copy of the current analytics event namespace.
-	 *         Returned by value so callers don't hold a reference across racing Set calls.
-	 */
-	[[nodiscard]] virtual FString GetAnalyticsEventNamespace() const = 0;
-
-	/**
-	 * Records an MCP analytics event via the currently installed provider. No-op if no provider is set.
-	 * The event name is prepended with the namespace returned by GetAnalyticsEventNamespace.
-	 */
-	virtual void RecordAnalyticsEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes) = 0;
 
 	/**
 	 * Returns current list of registered resource providers.

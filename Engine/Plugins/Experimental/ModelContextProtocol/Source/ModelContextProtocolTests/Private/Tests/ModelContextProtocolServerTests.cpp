@@ -1141,6 +1141,8 @@ void FModelContextProtocolServerDisconnectSweepTests::Define()
 		const TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
 		Tool->Name = TEXT("wrapped_worker_completion");
 		Tool->bDeferCompletion = true;
+		const FModelContextProtocolToolResult ExpectedResult = UE::ModelContextProtocol::MakeTextResult(TEXT("wrapped worker result"));
+		Tool->RunFunction = [ExpectedResult](const TSharedPtr<FJsonObject>&) { return ExpectedResult; };
 		Module.AddTool(Tool);
 		ON_SCOPE_EXIT { Module.RemoveTool(Tool); };
 		const FModelContextProtocolToolRequestId RequestId(MakeShared<FJsonValueNumber>(1), TEXT("worker-session"), 1);
@@ -1148,13 +1150,13 @@ void FModelContextProtocolServerDisconnectSweepTests::Define()
 		Arguments->SetStringField(TEXT("tool_name"), Tool->Name);
 		bool bCompleted = false;
 		bool bCompletedOnGameThread = false;
-		FString ResolvedName;
+		TSharedPtr<FJsonObject> CompletedResult;
 		ON_SCOPE_EXIT { Tool->CompleteAllDeferred(); };
 		CallTool->RunAsync(RequestId, Arguments, [&](const FModelContextProtocolToolResult& Result)
 		{
 			bCompleted = true;
 			bCompletedOnGameThread = IsInGameThread();
-			ResolvedName = Result.ResolvedInnerToolName;
+			CompletedResult = Result.JsonObject;
 		});
 		if (!TestEqual(TEXT("The wrapped call reached the inner tool"), Tool->DeferredCompletions.Num(), 1))
 		{
@@ -1168,7 +1170,7 @@ void FModelContextProtocolServerDisconnectSweepTests::Define()
 		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 		TestTrue("The wrapped result was delivered", bCompleted);
 		TestTrue("The wrapper completed on the game thread", bCompletedOnGameThread);
-		TestEqual("The result retains the inner tool name", ResolvedName, Tool->Name);
+		TestTrue("The wrapper returns the inner tool result", CompletedResult.IsValid() && FJsonValue::CompareEqual(FJsonValueObject(CompletedResult), FJsonValueObject(ExpectedResult.JsonObject)));
 		CallTool->CancelAsync(RequestId);
 		TestFalse("A completed inner call receives no cancellation", Tool->bCancelAsyncCalled);
 		Module.RemoveTool(Tool);

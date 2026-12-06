@@ -21,6 +21,7 @@
 
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "AsyncFunctionResult/AsyncFunctionResultFutureHandler.h"
+#include "ToolCallContextPrivate.h"
 #include "ToolsetCore/WorldContextResolver.h"
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/JsonConversion.h"
@@ -833,7 +834,7 @@ namespace UE::ToolsetRegistry
 						TEXT("%s failed to return a UAsyncFunctionResult instance."),
 						*FunctionName));
 			}
-			MaybeToolCallAsyncResult.GetValue()->SetToolCallContext(MoveTemp(Context));
+			Private::InstallToolCallContext(*MaybeToolCallAsyncResult.GetValue(), MoveTemp(Context));
 			TStrongObjectPtr<UAsyncFunctionResultFutureHandler>
 				ToolCallAsyncResultFutureHandler =
 					UAsyncFunctionResultFutureHandler::Create(*MaybeToolCallAsyncResult);

@@ -4,6 +4,7 @@
 
 #include "AgentPluginToolset.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "AsyncFunctionResult/AsyncFunctionResultContext.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -1104,7 +1105,7 @@ void FAgentPluginToolsetSpec::Define()
 
 			TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityList> ListingResult(UAgentPluginToolset::ListCapabilities());
 			UE::ToolsetRegistry::FToolCancellationSource ListingCancellation = MakeShared<UE::Tasks::FCancellationToken>();
-			UE::ToolsetRegistry::FToolCallContext ListingContext;
+			UE::AsyncFunctionResult::FAsyncFunctionResultContext ListingContext;
 			ListingContext.CancellationToken = ListingCancellation;
 			ListingResult->SetToolCallContext(ListingContext);
 			ListingCancellation->Cancel();
@@ -1115,7 +1116,7 @@ void FAgentPluginToolsetSpec::Define()
 
 			TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityDetails> DetailsResult(UAgentPluginToolset::GetCapabilities({ TEXT("agent://missing") }));
 			UE::ToolsetRegistry::FToolCancellationSource DetailsCancellation = MakeShared<UE::Tasks::FCancellationToken>();
-			UE::ToolsetRegistry::FToolCallContext DetailsContext;
+			UE::AsyncFunctionResult::FAsyncFunctionResultContext DetailsContext;
 			DetailsContext.CancellationToken = DetailsCancellation;
 			DetailsResult->SetToolCallContext(DetailsContext);
 			DetailsCancellation->Cancel();

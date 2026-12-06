@@ -113,6 +113,7 @@ public:
 		 *  mid-session schema change isn't reflected in the registry until some unrelated event
 		 *  (register/unregister, RefreshTools, a tool-search toggle) rebuilds it anyway. */
 		TFunction<void(bool bWentToZero)> OnMidSessionSchemaRefreshed;
+		bool bForwardToolCallAttribution = false;
 	};
 
 	/**

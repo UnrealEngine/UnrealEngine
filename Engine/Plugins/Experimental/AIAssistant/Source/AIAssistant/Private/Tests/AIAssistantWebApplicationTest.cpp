@@ -38,6 +38,7 @@
 #include "AIAssistantWebApplication.h"
 #include "AIAssistantWebJavaScriptResultDelegate.h"
 #include "ToolsetRegistry/Private/Tests/ToolsetRegistryTestFactory.h"
+#include "ToolsetRegistry/ToolsetRegistryAnalytics.h"
 #include "Tests/AIAssistantAgentProcessDelegateAccessor.h"
 #include "Tests/AIAssistantFakeAgentProcess.h"
 #include "Tests/AIAssistantFakeHostSignIn.h"
@@ -2776,8 +2777,10 @@ namespace UE::AIAssistant
 		int32 HostExecutionCount = 0;
 		FString HostToolName;
 		FString HostArgumentsRawJson;
+		TOptional<UE::ToolsetRegistry::FCallAttribution> Attribution;
 		FWebHostServices HostServices;
-		HostServices.ExecuteTool = [&HostExecutionCount, &HostToolName, &HostArgumentsRawJson](
+		HostServices.ToolCallClientName = TEXT("EpicDeveloperAssistantStandalone");
+		HostServices.ExecuteTool = [&HostExecutionCount, &HostToolName, &HostArgumentsRawJson, &Attribution](
 			const FString& Name,
 			const FString& JsonInput,
 			UE::ToolsetRegistry::FToolCallContext Context)
@@ -2785,6 +2788,7 @@ namespace UE::AIAssistant
 			++HostExecutionCount;
 			HostToolName = Name;
 			HostArgumentsRawJson = JsonInput;
+			Attribution = MoveTemp(Context.Attribution);
 			return MakeFulfilledPromise<TValueOrError<FString, FString>>(MakeValue(FFakeToolset::SUCCESSFUL_RESULT)).GetFuture();
 		};
 
@@ -2801,11 +2805,19 @@ namespace UE::AIAssistant
 		WebApplication->bCallBaseAddUserMessageToConversation = false;
 
 		FToolCallContent ToolCallContent = MakeToolCallContent(ToolName, ArgumentsRawJson, MakeTuple(1, 1));
+		ToolCallContent.Model = TEXT("Test-Model");
 		TFuture<TValueOrError<void, FString>> Result = WebApplication->ProcessToolCallContent(ToolCallContent, TEXT("test_conversation"));
 
 		TestEqual(TEXT("Host executor should be called once"), HostExecutionCount, 1);
 		TestEqual(TEXT("Host executor should receive the tool name"), HostToolName, ToolName);
 		TestEqual(TEXT("Host executor should receive the tool arguments"), HostArgumentsRawJson, ArgumentsRawJson);
+		if (TestTrue(TEXT("the host receives attribution"), Attribution.IsSet()))
+		{
+			using UE::ToolsetRegistry::Analytics::HashIdentifier;
+			TestTrue(TEXT("the call route is EDA"), Attribution->CallRoute == UE::ToolsetRegistry::ECallRoute::EDA);
+			TestTrue(TEXT("the client hash matches"), Attribution->ClientNameHash == HashIdentifier(TEXT("EpicDeveloperAssistantStandalone")));
+			TestTrue(TEXT("the model hash matches"), Attribution->ModelNameHash == HashIdentifier(TEXT("Test-Model")));
+		}
 		TestTrue(TEXT("Host execution should complete without the registry promise"), Result.IsReady());
 		TestEqual(TEXT("Registry tool should not execute"), SandwichToolset->ToolExecutionCountsByName.FindRef(TEXT("SpreadPeanutButter")), 0);
 		RegistryToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));

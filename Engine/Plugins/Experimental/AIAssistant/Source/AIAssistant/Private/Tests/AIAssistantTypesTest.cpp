@@ -51,11 +51,19 @@ void AIAssistantTypesToolCallContent::Define()
 			FToolCallContent Content;
 			const bool bParsedOk = Content.FromJson(Input);
 			TestTrue(TEXT("FromJson should succeed"), bParsedOk);
+			TestFalse(TEXT("model is optional"), Content.Model.IsSet());
 			TestEqual(TEXT("Name parsed"), Content.Name, FString(TEXT("agent_status")));
 			TestEqual(
 				TEXT("ArgumentsRawJson preserved as-is"),
 				Content.ArgumentsRawJson,
 				TEXT(R"json({"foo":1,"bar":true,"nested":{"x":"y"}})json"));
+		});
+
+		It("reads the model used for the tool call", [this]
+		{
+			FToolCallContent Content;
+			TestTrue(TEXT("tool call parses"), Content.FromJson(TEXT(R"({"name":"agent_status","arguments":{},"model":"test-model"})")));
+			TestEqualSensitive(TEXT("model identifier"), Content.Model.Get(FString()), TEXT("test-model"));
 		});
 
 		It("emits arguments as a raw json string", [this]

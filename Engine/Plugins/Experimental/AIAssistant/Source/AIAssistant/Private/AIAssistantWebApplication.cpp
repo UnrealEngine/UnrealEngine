@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AIAssistantWebApplication.h"
+#include "ToolsetRegistry/ToolsetRegistryAnalytics.h"
 
 #include "Async/UniqueLock.h"
 #include "CoreGlobals.h"
@@ -30,6 +31,7 @@
 #include "AIAssistantToolCallToolset.h"
 #include "AIAssistantToolResponse.h"
 
+#include "ToolsetRegistry/ToolHashMapping.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetJsonSchema.h"
 
@@ -907,6 +909,7 @@ namespace UE::AIAssistant
 		FToolCallContent ToolCall;
 		ToolCall.Name = Record.ToolName;
 		ToolCall.ArgumentsRawJson = Record.ArgumentsRawJson;
+		ToolCall.Model = Record.Model;
 		ToolCall.ToolCallId = ToolCallId.ToString();
 		ToolCall.ResponseRequired = true;
 
@@ -1084,6 +1087,16 @@ namespace UE::AIAssistant
 		UE::ToolsetRegistry::FToolCallContext ToolCallContext;
 		ToolCallContext.ToolCallId = *ToolCallId;
 		ToolCallContext.CancellationToken = MoveTemp(CancellationToken);
+		UE::ToolsetRegistry::FCallAttribution& Attribution = ToolCallContext.Attribution.Emplace();
+		Attribution.CallRoute = UE::ToolsetRegistry::ECallRoute::EDA;
+		if (!HostServices.ToolCallClientName.IsEmpty())
+		{
+			Attribution.ClientNameHash = UE::ToolsetRegistry::Analytics::HashIdentifier(HostServices.ToolCallClientName);
+		}
+		if (ToolCall.Model.IsSet() && !ToolCall.Model->IsEmpty() && ToolCall.Model->Len() <= UE::ToolsetRegistry::Analytics::MaximumAttributionCharacters)
+		{
+			Attribution.ModelNameHash = UE::ToolsetRegistry::Analytics::HashIdentifier(ToolCall.Model.GetValue());
+		}
 		if (ToolScope)
 		{
 			ToolCallContext.CaptureBuffer = ToolScope->GetCaptureBuffer();
@@ -1638,6 +1651,12 @@ namespace UE::AIAssistant
 		}
 		// Looked up, not interned; see FindToolCallConversation.
 		ToolCallScheduler.RequestCancel(FName(*ToolCallId, FNAME_Find));
+	}
+
+	void FWebApplication::AddToolCallToolsetToHashMapping(UE::ToolsetRegistry::FToolHashMapping& Mapping)
+	{
+		const FToolCallToolset Toolset;
+		Mapping.AddToolset(Toolset.GetToolsetName(), Toolset.GetJsonSchema().ListToolNames());
 	}
 
 	void FWebApplication::RegisterToolCallToolset()

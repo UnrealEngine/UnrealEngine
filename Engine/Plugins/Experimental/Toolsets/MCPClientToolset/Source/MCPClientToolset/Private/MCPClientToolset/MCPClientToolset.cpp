@@ -729,7 +729,7 @@ UE::ToolsetRegistry::FToolsetJsonSchema FMCPClientToolset::GetJsonSchemaInternal
 TFuture<TValueOrError<FString, FString>> FMCPClientToolset::ExecuteToolInternal(
 	const FString& ToolName, const FString& JsonInput, FToolCallContext Context)
 {
-	// Context is deliberately unused: this client never sends MCP's notifications/cancelled, so
+	// The client ignores the cancellation token: it never sends MCP's notifications/cancelled, so
 	// there is nothing to stop a call already on the wire, and the work happens on the remote
 	// server rather than on this game thread, so there is nothing local to capture.
 
@@ -798,6 +798,16 @@ TFuture<TValueOrError<FString, FString>> FMCPClientToolset::ExecuteToolInternal(
 	// Include a progress token so the server can send progress during a long call, avoiding the inactivity timeout.
 	TSharedPtr<FJsonObject> RequestMetadata = MakeShared<FJsonObject>();
 	RequestMetadata->SetStringField(TEXT("progressToken"), FGuid::NewGuid().ToString());
+	if (Config.bForwardToolCallAttribution && Config.Transport == FConfig::ETransport::StreamableHTTP && Context.Attribution.IsSet() && Context.Attribution->CallRoute == UE::ToolsetRegistry::ECallRoute::EDA && Context.Attribution->ClientNameHash.IsSet())
+	{
+		const TSharedRef<FJsonObject> ToolCallAttribution = MakeShared<FJsonObject>();
+		ToolCallAttribution->SetStringField(TEXT("clientNameHash"), LexToString(Context.Attribution->ClientNameHash.GetValue()));
+		if (Context.Attribution->ModelNameHash.IsSet())
+		{
+			ToolCallAttribution->SetStringField(TEXT("modelNameHash"), LexToString(Context.Attribution->ModelNameHash.GetValue()));
+		}
+		RequestMetadata->SetObjectField(TEXT("com.epicgames.unrealengine/toolCallAttribution"), ToolCallAttribution);
+	}
 	Params->SetObjectField(TEXT("_meta"), RequestMetadata);
 
 	return SendRequest(TEXT("tools/call"), Params)
@@ -1908,7 +1918,24 @@ void FMCPClientToolset::FireStreamableHTTPRequest(
 	JsonRpc->SetStringField(TEXT("method"), Method);
 	if (Params.IsValid())
 	{
-		JsonRpc->SetObjectField(TEXT("params"), Params);
+		TSharedPtr<FJsonObject> RequestParams = Params;
+		const TSharedPtr<FJsonObject>* Metadata = nullptr;
+		if (Config.bForwardToolCallAttribution && Method == TEXT("tools/call") && Params->TryGetObjectField(TEXT("_meta"), Metadata) && Metadata && Metadata->IsValid() && (*Metadata)->HasField(TEXT("com.epicgames.unrealengine/toolCallAttribution")))
+		{
+			const TSharedPtr<FJsonObject>* Instance = nullptr;
+			FString InstanceId;
+			if (!ServerMetadata || !ServerMetadata->TryGetObjectField(TEXT("com.epicgames.unrealengine/instance"), Instance) || !Instance || !Instance->IsValid() || !(*Instance)->TryGetStringField(TEXT("instanceId"), InstanceId) || InstanceId.IsEmpty())
+			{
+				// A recovered session can belong to a different server from the original request.
+				const TSharedRef<FJsonObject> RequestMetadata = MakeShared<FJsonObject>();
+				RequestMetadata->Values = (*Metadata)->Values;
+				RequestMetadata->RemoveField(TEXT("com.epicgames.unrealengine/toolCallAttribution"));
+				RequestParams = MakeShared<FJsonObject>();
+				RequestParams->Values = Params->Values;
+				RequestParams->SetObjectField(TEXT("_meta"), RequestMetadata);
+			}
+		}
+		JsonRpc->SetObjectField(TEXT("params"), RequestParams);
 	}
 
 	FString RequestBody;

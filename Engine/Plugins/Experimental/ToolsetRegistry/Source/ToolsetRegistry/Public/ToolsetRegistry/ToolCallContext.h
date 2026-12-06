@@ -3,6 +3,8 @@
 #pragma once
 
 #include "AsyncFunctionResult/AsyncFunctionResultContext.h"
+#include "Hash/Blake3.h"
+#include "Misc/Optional.h"
 
 namespace UE::ToolsetRegistry
 {
@@ -14,6 +16,20 @@ namespace UE::ToolsetRegistry
 	/// Read-only handle a running tool polls for cancellation. Converts from a source.
 	using FToolCancellationToken = UE::AsyncFunctionResult::FCancellationToken;
 
+	enum class ECallRoute : uint8
+	{
+		Direct,
+		EDA,
+		MCP
+	};
+
+	struct FCallAttribution
+	{
+		ECallRoute CallRoute = ECallRoute::Direct;
+		TOptional<FBlake3Hash> ClientNameHash;
+		TOptional<FBlake3Hash> ModelNameHash;
+	};
+
 	/// What one tool call carries that belongs to the call rather than to the tool.
 	///
 	/// Supplied by whoever dispatches the call and threaded down to the tool, so a host can
@@ -21,5 +37,15 @@ namespace UE::ToolsetRegistry
 	/// process-wide state.
 	///
 	/// Every field is optional; a default-constructed context describes an unattributed call.
-	using FToolCallContext = UE::AsyncFunctionResult::FAsyncFunctionResultContext;
+	struct FToolCallContext
+	{
+		/// Identifies the call to its dispatcher. Empty when the dispatcher does not track calls.
+		FString ToolCallId;
+		/// Polled by the callee to stop early. Null when the call cannot be stopped.
+		FToolCancellationToken CancellationToken;
+		/// Undo buffer this call's edits are captured into: the editor's undo buffer is redirected
+		/// to it during each capture step. Null when the host is not capturing.
+		TWeakObjectPtr<UTransactor> CaptureBuffer;
+		TOptional<FCallAttribution> Attribution;
+	};
 }

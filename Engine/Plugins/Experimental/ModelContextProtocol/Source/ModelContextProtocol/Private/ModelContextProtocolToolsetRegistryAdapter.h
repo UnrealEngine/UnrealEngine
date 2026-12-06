@@ -30,10 +30,10 @@ struct FToolsetRegistryToolAdapter : IModelContextProtocolTool
 	virtual TSharedPtr<FJsonObject> GetAnnotations() const override { return Annotations; }
 	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FResultCallback& OnComplete) override;
 	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, UE::ModelContextProtocol::EProtocolVersion Version, const FResultCallback& OnComplete) override;
+	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FModelContextProtocolToolCallContext& CallContext, const FResultCallback& OnComplete) override;
 	virtual void CancelAsync(const FModelContextProtocolToolRequestId& RequestId) override;
 
 private:
-	void ExecuteToolAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, TOptional<UE::ModelContextProtocol::EProtocolVersion> Version, const FResultCallback& OnComplete);
 
 	FString ToolName;
 	FString Description;

@@ -86,6 +86,10 @@ namespace UE::AIAssistant
 			virtual void Dispatch(FToolCallRecord Record) override
 			{
 				Dispatched.Add(Record.ToolCallId);
+				if (Record.Model.IsSet())
+				{
+					DispatchedModels.Add(Record.ToolCallId, Record.Model.GetValue());
+				}
 				if (Record.CancellationSource.IsSet())
 				{
 					DispatchedSources.Add(Record.ToolCallId, *Record.CancellationSource);
@@ -167,6 +171,7 @@ namespace UE::AIAssistant
 			}
 
 			TArray<FName> Dispatched;
+			TMap<FName, FString> DispatchedModels;
 			// Kept past Dispatch so a test can poll a token after the record is gone.
 			TMap<FName, UE::ToolsetRegistry::FToolCancellationSource> DispatchedSources;
 			TArray<FRecordedAnswer> Answers;
@@ -284,6 +289,18 @@ namespace UE::AIAssistant
 
 				TestEqual(TEXT("DispatchedCount"), Fixture->Sink.Dispatched.Num(), 1);
 				TestEqual(TEXT("State"), Fixture->StateOf(TEXT("call-a")), FString(TEXT("Running")));
+			});
+
+			It(TEXT("preserves the model identifier while dispatch is pending"), [this]
+			{
+				FToolCallContent First = MakeCall(TEXT("call-a"));
+				FToolCallContent Second = MakeCall(TEXT("call-b"));
+				Second.Model = TEXT("test-model");
+				Fixture->EnqueueCalls(RoundOne, ConversationOne, {MoveTemp(First), MoveTemp(Second)});
+				TestEqual(TEXT("only the first call dispatches immediately"), Fixture->Sink.Dispatched.Num(), 1);
+				TestEqual(TEXT("pending model has not reached the sink"), Fixture->Sink.DispatchedModels.Num(), 0);
+				Fixture->SettleSucceeded(TEXT("call-a"));
+				TestEqualSensitive(TEXT("second dispatch model"), Fixture->Sink.DispatchedModels.FindRef(TEXT("call-b")), TEXT("test-model"));
 			});
 
 			It(TEXT("holds later calls pending while one is running"), [this]

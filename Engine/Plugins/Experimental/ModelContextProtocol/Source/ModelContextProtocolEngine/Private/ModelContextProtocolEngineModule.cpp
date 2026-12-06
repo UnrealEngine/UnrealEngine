@@ -1,13 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "EngineAnalyticsProviderProxy.h"
-#include "IModelContextProtocolModule.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolClientConfig.h"
 #include "ModelContextProtocolSettings.h"
 
 #include "HAL/IConsoleManager.h"
-#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 
 namespace UE::ModelContextProtocol::Private
@@ -81,63 +78,13 @@ public:
 		UE::ModelContextProtocol::SetToolSearchEnabledProvider(
 			[]() { return GetDefault<UModelContextProtocolSettings>()->bEnableToolSearch; });
 
-		// FEngineAnalytics is initialized during post-engine-init, so defer the wiring.
-		// Consumers can override the provider at any time via IModelContextProtocolModule::SetAnalyticsProvider.
-		PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
-		{
-			RegisterDefaultAnalyticsProvider();
-		});
 	}
 
 	virtual void ShutdownModule() override
 	{
 		UE::ModelContextProtocol::SetToolSearchEnabledProvider({});
 
-		if (PostEngineInitHandle.IsValid())
-		{
-			FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
-			PostEngineInitHandle.Reset();
-		}
-
-		// Release the proxy we installed. If a consumer overrode the provider, we leave theirs in place.
-		if (EngineAnalyticsProviderProxy.IsValid())
-		{
-			if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
-			{
-				if (Module->GetAnalyticsProvider() == EngineAnalyticsProviderProxy)
-				{
-					Module->SetAnalyticsProvider(nullptr);
-				}
-			}
-			EngineAnalyticsProviderProxy.Reset();
-		}
 	}
-
-private:
-	void RegisterDefaultAnalyticsProvider()
-	{
-		IModelContextProtocolModule* Module = IModelContextProtocolModule::Get();
-		if (!Module)
-		{
-			return;
-		}
-
-		if (Module->GetAnalyticsProvider().IsValid())
-		{
-			UE_LOGF(LogModelContextProtocol, Log, "Analytics provider already set; not overriding with FEngineAnalytics proxy default.");
-			return;
-		}
-
-		// The proxy forwards recording to FEngineAnalytics while guarding against its availability.
-		// We own the proxy outright -- no ownership tricks, no dangling-reference risk.
-		EngineAnalyticsProviderProxy = MakeShared<UE::ModelContextProtocol::Private::FEngineAnalyticsProviderProxy>();
-		Module->SetAnalyticsProvider(EngineAnalyticsProviderProxy);
-
-		UE_LOGF(LogModelContextProtocol, Log, "Registered FEngineAnalytics proxy as the default MCP analytics provider.");
-	}
-
-	FDelegateHandle PostEngineInitHandle;
-	TSharedPtr<UE::ModelContextProtocol::Private::FEngineAnalyticsProviderProxy> EngineAnalyticsProviderProxy;
 };
 
 IMPLEMENT_MODULE(FModelContextProtocolEngineModule, ModelContextProtocolEngine);

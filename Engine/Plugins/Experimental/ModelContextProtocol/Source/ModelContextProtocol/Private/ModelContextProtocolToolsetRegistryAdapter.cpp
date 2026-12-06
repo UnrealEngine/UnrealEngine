@@ -4,7 +4,6 @@
 
 #include "IModelContextProtocolModule.h"
 #include "ModelContextProtocol.h"
-#include "ModelContextProtocolAnalytics.h"
 #include "ModelContextProtocolToolSearch.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolToolResults.h"
@@ -439,15 +438,15 @@ FToolsetRegistryToolAdapter::FToolsetRegistryToolAdapter(const FString& InToolNa
 
 void FToolsetRegistryToolAdapter::RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FResultCallback& OnComplete)
 {
-	ExecuteToolAsync(RequestId, Params, {}, OnComplete);
+	RunAsync(RequestId, Params, FModelContextProtocolToolCallContext{}, OnComplete);
 }
 
 void FToolsetRegistryToolAdapter::RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, UE::ModelContextProtocol::EProtocolVersion Version, const FResultCallback& OnComplete)
 {
-	ExecuteToolAsync(RequestId, Params, Version, OnComplete);
+	RunAsync(RequestId, Params, FModelContextProtocolToolCallContext{Version}, OnComplete);
 }
 
-void FToolsetRegistryToolAdapter::ExecuteToolAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, TOptional<UE::ModelContextProtocol::EProtocolVersion> Version, const FResultCallback& OnComplete)
+void FToolsetRegistryToolAdapter::RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FModelContextProtocolToolCallContext& CallContext, const FResultCallback& OnComplete)
 {
 	UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ModelContextProtocol::Private::GetToolsetRegistry();
 	if (!ToolsetRegistry)
@@ -482,8 +481,12 @@ void FToolsetRegistryToolAdapter::ExecuteToolAsync(const FModelContextProtocolTo
 	CancellationSources.Add(RequestId, CancellationSource);
 	UE::ToolsetRegistry::FToolCallContext Context;
 	Context.CancellationToken = CancellationSource;
+	if (CallContext.Attribution)
+	{
+		Context.Attribution = *CallContext.Attribution;
+	}
 	const TWeakPtr<FToolsetRegistryToolAdapter> WeakThis = StaticCastSharedRef<FToolsetRegistryToolAdapter>(AsShared());
-	ToolsetRegistry->ExecuteTool(DescriptorResult.GetValue(), ArgumentsJson, MoveTemp(Context)).Then([WeakThis, RequestId, OnComplete, ToolNameCopy = ToolName, OutputSchemaCopy = ToolsetOutputSchema, Version](TFuture<TValueOrError<FString, FString>> Future)
+	ToolsetRegistry->ExecuteTool(DescriptorResult.GetValue(), ArgumentsJson, MoveTemp(Context)).Then([WeakThis, RequestId, OnComplete, ToolNameCopy = ToolName, OutputSchemaCopy = ToolsetOutputSchema, Version = CallContext.Version](TFuture<TValueOrError<FString, FString>> Future)
 	{
 		TValueOrError<FString, FString> Result = Future.Get();
 		const FModelContextProtocolToolResult ToolResult = Result.HasError() ? UE::ModelContextProtocol::MakeErrorResult(Result.GetError()) : UE::ModelContextProtocol::Private::MakeMcpResultFromToolsetJson(Result.GetValue(), ToolNameCopy, OutputSchemaCopy, Version);
@@ -564,7 +567,7 @@ int32 FToolsetRegistryToolAdapterManager::RegisterToolsFromSchema(const FString&
 		const TValueOrError<UE::ToolsetRegistry::FToolDescriptor, FString> Descriptor = UE::ToolsetRegistry::FToolDescriptor::FromString(QualifiedName, false);
 		if (!Descriptor.HasError() && Descriptor.GetValue().ToolsetName.Equals(ToolsetName, ESearchCase::IgnoreCase))
 		{
-			CachedOutputSchemas.Add(UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(ToolsetName, Descriptor.GetValue().ToolName), OutputSchema);
+			CachedOutputSchemas.Add(UE::ToolsetRegistry::FToolDescriptor::MakeQualifiedName(ToolsetName, Descriptor.GetValue().ToolName), OutputSchema);
 		}
 
 		if (!bRegisterAsAdapter)
@@ -783,7 +786,7 @@ void FToolsetRegistryToolAdapterManager::NotifyClientsToolsListChanged()
 
 TSharedPtr<IModelContextProtocolTool> FToolsetRegistryToolAdapterManager::ResolveToolsetTool(const FString& ToolsetName, const FString& ToolName) const
 {
-	FString QualifiedName = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(ToolsetName, ToolName);
+	FString QualifiedName = UE::ToolsetRegistry::FToolDescriptor::MakeQualifiedName(ToolsetName, ToolName);
 	// Resolved as absent when it is not ours to offer, which is also how it reads in the
 	// catalog: a name reached by guessing rather than by listing gets the same answer.
 	if (UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ModelContextProtocol::Private::GetToolsetRegistry())
@@ -793,7 +796,7 @@ TSharedPtr<IModelContextProtocolTool> FToolsetRegistryToolAdapterManager::Resolv
 		{
 			return nullptr;
 		}
-		if (Toolset.IsValid()) { QualifiedName = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(Toolset->GetToolsetName(), ToolName); }
+		if (Toolset.IsValid()) { QualifiedName = UE::ToolsetRegistry::FToolDescriptor::MakeQualifiedName(Toolset->GetToolsetName(), ToolName); }
 	}
 
 	// Tool-search mode does not register toolset tools with the MCP module, so the dispatched tool's `outputSchema` is not reachable via `Module->FindTool`. Use the cache populated at `RegisterTools` time.
@@ -923,7 +926,8 @@ FDescribeResults FToolsetRegistryToolAdapterManager::GetToolDescriptors(const TA
 	IModelContextProtocolModule* Module = IModelContextProtocolModule::Get();
 	for (const FString& ToolName : ToolNames)
 	{
-		const FString ToolsetName = UE::ModelContextProtocol::Analytics::ParseToolsetName(ToolName);
+		FString ToolsetName;
+		ToolName.Split(TEXT("."), &ToolsetName, nullptr, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
 		if (!ToolsetName.IsEmpty() && ToolsetRegistry && ToolsetRegistry->Find(ToolsetName).IsValid())
 		{
 			ToolNamesByToolset.FindOrAdd(ToolsetName).Add(ToolName);

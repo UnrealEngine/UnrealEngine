@@ -4,6 +4,7 @@
 
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "AsyncFunctionResult/AsyncFunctionResultContext.h"
 #include "HAL/Event.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -332,7 +333,7 @@ bool FShellToolsetRunProcessCancellationTest::RunTest(const FString& Parameters)
 	IFileManager::Get().Delete(*StartedFilePath);
 	UToolCallAsyncResultShellExecution* Result = UE::ShellToolset::Tests::RunProcessForTest(TEXT("powershell.exe"), {TEXT("-NoLogo"), TEXT("-NoProfile"), TEXT("-NonInteractive"), TEXT("-Command"), TEXT("& { param($MarkerPath) [System.IO.File]::WriteAllText($MarkerPath, 'started'); Start-Sleep -Seconds 10 }"), StartedFilePath});
 	UE::ToolsetRegistry::FToolCancellationSource CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
-	UE::ToolsetRegistry::FToolCallContext Context;
+	UE::AsyncFunctionResult::FAsyncFunctionResultContext Context;
 	Context.CancellationToken = CancellationSource;
 	Result->SetToolCallContext(Context);
 	ADD_LATENT_AUTOMATION_COMMAND(FCancelRunningProcess({TStrongObjectPtr<UToolCallAsyncResultShellExecution>(Result), CancellationSource, StartedFilePath, this, FPlatformTime::Seconds()}));

@@ -41,15 +41,6 @@ struct FModelContextProtocolToolResult : public FJsonObjectWrapper
 		JsonObject = InJsonObject;
 	}
 
-	/**
-	 * Transient analytics annotation: when a tool dispatches to another tool (e.g. `call_tool`
-	 * resolving an inner toolset tool), it sets this to the resolved fully-qualified name so the
-	 * server can emit a second `ToolCall` analytics event for the inner target. Empty means no
-	 * inner dispatch occurred and only the outer tool's event is recorded; the MCP spec guarantees
-	 * tool names are non-empty, so the empty string is an unambiguous sentinel. Not reflected,
-	 * not serialized, not replicated.
-	 */
-	FString ResolvedInnerToolName;
 };
 
 namespace UE::ModelContextProtocol

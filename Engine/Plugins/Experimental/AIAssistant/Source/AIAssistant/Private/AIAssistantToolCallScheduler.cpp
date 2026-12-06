@@ -145,6 +145,7 @@ namespace UE::AIAssistant
 			Record.RoundId = RoundId;
 			Record.ToolName = MoveTemp(Call.Name);
 			Record.ArgumentsRawJson = MoveTemp(Call.ArgumentsRawJson);
+			Record.Model = MoveTemp(Call.Model);
 			Record.AccessMode = Sink->GetToolAccessMode(Record.ToolName);
 			DispatchOrder.Add(ToolCallId);
 			Records.Add(ToolCallId, MoveTemp(Record));

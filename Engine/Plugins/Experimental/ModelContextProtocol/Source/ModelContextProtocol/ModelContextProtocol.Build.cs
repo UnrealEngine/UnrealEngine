@@ -14,8 +14,6 @@ public class ModelContextProtocol : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
-				"Analytics",
-				"AnalyticsET",
 				"DeveloperSettings",
 				"HTTPServer",
 				"JsonUtilities",

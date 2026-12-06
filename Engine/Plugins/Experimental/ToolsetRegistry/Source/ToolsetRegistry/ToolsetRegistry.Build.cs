@@ -33,6 +33,7 @@ public class ToolsetRegistry : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
+				"Analytics",
 				"DeveloperSettings",
 				"ImageCore",
 				"ImageWrapper",

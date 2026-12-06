@@ -4,14 +4,14 @@
 #include "ModelContextProtocolToolResults.h"
 #include "ModelContextProtocolToolSearch.h"
 #include "Mocks/MockModelContextProtocolTool.h"
-#include "Mocks/MockAnalyticsProviderET.h"
-#include "ModelContextProtocolAnalytics.h"
 #include "ModelContextProtocolToolsetRegistryAdapter.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolServerAccessor.h"
 #include "ModelContextProtocolSettings.h"
 #include "ModelContextProtocolUtils.h"
 
+#include "AnalyticsEventAttribute.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "Containers/Set.h"
 #include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
@@ -34,9 +34,11 @@
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "ToolsetRegistry/Tests/ScopedToolCallCapture.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetImage.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetRegistryAnalytics.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -221,11 +223,20 @@ namespace UE::ModelContextProtocol::Tests
 		const TSharedPtr<FJsonObject>* Schema = nullptr;
 		return Answer.IsValid() && Answer->TryGetObjectField(TEXT("toolsets"), Toolsets) && (*Toolsets)->TryGetObjectField(ToolsetName, Schema) ? *Schema : TSharedPtr<FJsonObject>();
 	}
+
+	static UE::ToolsetRegistry::Analytics::FRecordEvent RecordToolsetCalls(FAutomationTestBase& Test, TArray<TArray<FAnalyticsEventAttribute>>& RecordedCalls)
+	{
+		return [&Test, &RecordedCalls](const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
+		{
+			Test.TestEqual(TEXT("event name"), EventName, TEXT("ToolsetRegistry.ToolCall"));
+			RecordedCalls.Add(Attributes);
+		};
+	}
 }
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryAdapterTests, "AIAssistant.ModelContextProtocol.ToolsetRegistryAdapter", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 
-	TSharedPtr<FJsonObject> SendRequest(FModelContextProtocolServer& Server, const FString& SessionId, const FString& Method, const TSharedRef<FJsonObject>& Parameters, UE::ModelContextProtocol::EProtocolVersion Version = UE::ModelContextProtocol::EProtocolVersion::Version2025_11_25);
+	TSharedPtr<FJsonObject> SendRequest(FModelContextProtocolServer& Server, const FString& SessionId, const FString& Method, const TSharedRef<FJsonObject>& Parameters, UE::ModelContextProtocol::EProtocolVersion Version = UE::ModelContextProtocol::EProtocolVersion::Version2025_11_25, FString* OutSessionId = nullptr);
 
 	FModelContextProtocolToolResult Transform(const FString& JsonString, const TSharedPtr<FJsonObject>& OutputSchema, const FString& ToolName = TEXT("T"), TOptional<UE::ModelContextProtocol::EProtocolVersion> Version = UE::ModelContextProtocol::EProtocolVersion::Version2025_11_25)
 	{
@@ -234,7 +245,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryAdapterTests, "AIAssistant
 
 END_DEFINE_SPEC(FModelContextProtocolToolsetRegistryAdapterTests)
 
-TSharedPtr<FJsonObject> FModelContextProtocolToolsetRegistryAdapterTests::SendRequest(FModelContextProtocolServer& Server, const FString& SessionId, const FString& Method, const TSharedRef<FJsonObject>& Parameters, UE::ModelContextProtocol::EProtocolVersion Version)
+TSharedPtr<FJsonObject> FModelContextProtocolToolsetRegistryAdapterTests::SendRequest(FModelContextProtocolServer& Server, const FString& SessionId, const FString& Method, const TSharedRef<FJsonObject>& Parameters, UE::ModelContextProtocol::EProtocolVersion Version, FString* OutSessionId)
 {
 	const TSharedRef<FJsonObject> Envelope = MakeShared<FJsonObject>();
 	Envelope->SetStringField(TEXT("jsonrpc"), TEXT("2.0"));
@@ -246,8 +257,16 @@ TSharedPtr<FJsonObject> FModelContextProtocolToolsetRegistryAdapterTests::SendRe
 		const TSharedRef<FJsonObject> RequestParameters = MakeShared<FJsonObject>();
 		RequestParameters->Values = Parameters->Values;
 		const TSharedRef<FJsonObject> Metadata = MakeShared<FJsonObject>();
+		const TSharedPtr<FJsonObject>* SuppliedMetadata = nullptr;
+		if (Parameters->TryGetObjectField(TEXT("_meta"), SuppliedMetadata) && SuppliedMetadata->IsValid())
+		{
+			Metadata->Values = (*SuppliedMetadata)->Values;
+		}
 		Metadata->SetStringField(TEXT("io.modelcontextprotocol/protocolVersion"), UE::ModelContextProtocol::ToString(Version));
-		Metadata->SetObjectField(TEXT("io.modelcontextprotocol/clientCapabilities"), MakeShared<FJsonObject>());
+		if (!Metadata->HasField(TEXT("io.modelcontextprotocol/clientCapabilities")))
+		{
+			Metadata->SetObjectField(TEXT("io.modelcontextprotocol/clientCapabilities"), MakeShared<FJsonObject>());
+		}
 		RequestParameters->SetObjectField(TEXT("_meta"), Metadata);
 		Envelope->SetObjectField(TEXT("params"), RequestParameters);
 	}
@@ -266,7 +285,7 @@ TSharedPtr<FJsonObject> FModelContextProtocolToolsetRegistryAdapterTests::SendRe
 		FString Name;
 		if (Parameters->TryGetStringField(TEXT("name"), Name)) { Request.Headers.Add(TEXT("Mcp-Name"), {Name}); }
 	}
-	else
+	else if (!SessionId.IsEmpty())
 	{
 		Request.Headers.Add(TEXT("Mcp-Session-Id"), {SessionId});
 	}
@@ -290,6 +309,16 @@ TSharedPtr<FJsonObject> FModelContextProtocolToolsetRegistryAdapterTests::SendRe
 		return nullptr;
 	}
 	TestEqual(TEXT("POST request succeeds"), Response->Code, EHttpServerResponseCodes::Ok);
+	if (OutSessionId)
+	{
+		const TArray<FString>* Sessions = Response->Headers.Find(TEXT("Mcp-Session-Id"));
+		if (!Sessions || Sessions->Num() != 1)
+		{
+			AddError(TEXT("initialization returns one session ID"));
+			return nullptr;
+		}
+		*OutSessionId = (*Sessions)[0];
+	}
 	if (!TestFalse(TEXT("POST response has a JSON body"), Response->Body.IsEmpty()))
 	{
 		return nullptr;
@@ -314,6 +343,110 @@ TSharedPtr<FJsonObject> FModelContextProtocolToolsetRegistryAdapterTests::SendRe
 void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 {
 	using namespace UE::ModelContextProtocol::Tests;
+
+	Describe(TEXT("AnalyticsAttribution"), [this]
+	{
+		struct FAttributionTest
+		{
+			const TCHAR* Name;
+			bool bUseTasks;
+			bool bUseLegacySession;
+		};
+		for (const FAttributionTest& Test : {
+			FAttributionTest{TEXT("records the registry result before MCP conversion"), false, false},
+			FAttributionTest{TEXT("keeps attribution until the task starts"), true, false},
+			FAttributionTest{TEXT("uses the client hash from legacy initialization"), false, true}})
+		{
+			It(Test.Name, [this, bUseTasks = Test.bUseTasks, bUseLegacySession = Test.bUseLegacySession]
+			{
+				using namespace UE::ModelContextProtocol;
+				using namespace UE::ToolsetRegistry::Analytics;
+				const EProtocolVersion Version = bUseLegacySession ? EProtocolVersion::Version2025_11_25 : EProtocolVersion::Version2026_07_28;
+				UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+				const bool bPreviousToolSearch = Settings->bEnableToolSearch;
+				const EProtocolVersion PreviousVersion = Settings->MaximumProtocolVersion;
+				Settings->bEnableToolSearch = false;
+				Settings->MaximumProtocolVersion = Version;
+				OnToolSearchEnabledChanged().Broadcast();
+				ON_SCOPE_EXIT { Settings->bEnableToolSearch = bPreviousToolSearch; Settings->MaximumProtocolVersion = PreviousVersion; OnToolSearchEnabledChanged().Broadcast(); };
+				UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+				if (!TestNotNull(TEXT("registry exists"), Registry)) { return; }
+				const TSharedRef<FOutputContractTestToolset> Toolset = MakeShared<FOutputContractTestToolset>();
+				Toolset->OutputSchema = MakeReturnValueOutputSchema(MakeStringSchema());
+				Toolset->JsonResult = TEXT("invalid JSON");
+				if (!TestTrue(TEXT("toolset registers"), Registry->RegisterToolset(Toolset))) { return; }
+				ON_SCOPE_EXIT { Registry->UnregisterToolset(Toolset); };
+
+				IConsoleVariable* AnalyticsEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("ToolsetRegistry.EnableAnalytics"));
+				if (!TestNotNull(TEXT("analytics setting exists"), AnalyticsEnabled)) { return; }
+				FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+				const UE::ToolsetRegistry::Tests::FScopedToolCallAnalyticsOverride AnalyticsOverride(*AnalyticsEnabled);
+				TArray<TArray<FAnalyticsEventAttribute>> RecordedCalls;
+				const UE::ToolsetRegistry::Tests::FScopedToolCallCapture Capture(Toolset->GetToolsetName(), AnalyticsOverride.WasEnabled(), RecordToolsetCalls(*this, RecordedCalls));
+
+				FModelContextProtocolServer Server;
+				FString SessionId;
+				if (bUseLegacySession)
+				{
+					const TSharedPtr<FJsonObject> InitializeParameters = ParseObject(TEXT(R"({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"TestClient","version":"test"}})"));
+					if (!SendRequest(Server, FString(), TEXT("initialize"), InitializeParameters.ToSharedRef(), Version, &SessionId).IsValid()) { return; }
+					FHttpServerRequest Notification;
+					Notification.Verb = EHttpServerRequestVerbs::VERB_POST;
+					Notification.Headers.Add(TEXT("Mcp-Session-Id"), {SessionId});
+					const FTCHARToUTF8 EncodedNotification(TEXT(R"({"jsonrpc":"2.0","method":"notifications/initialized"})"));
+					Notification.Body.Append(reinterpret_cast<const uint8*>(EncodedNotification.Get()), EncodedNotification.Length());
+					FServerAccessor::ProcessPostRequest(Server, Notification, [](TUniquePtr<FHttpServerResponse>&&) {});
+				}
+				const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
+				Parameters->SetStringField(TEXT("name"), Toolset->Name + TEXT(".Result"));
+				Parameters->SetObjectField(TEXT("arguments"), MakeShared<FJsonObject>());
+				const TSharedRef<FJsonObject> Metadata = MakeShared<FJsonObject>();
+				Parameters->SetObjectField(TEXT("_meta"), Metadata);
+				Metadata->SetObjectField(TEXT("io.modelcontextprotocol/clientInfo"), ParseObject(TEXT(R"({"name":"codex-mcp-client","version":"test"})")));
+				Metadata->SetObjectField(TEXT("x-codex-turn-metadata"), ParseObject(TEXT(R"({"model":"synthetic-codex-model"})")));
+				const TSharedRef<FJsonObject> Attribution = MakeShared<FJsonObject>();
+				Attribution->SetStringField(TEXT("clientNameHash"), LexToString(HashIdentifier(TEXT("ignored-client"))));
+				Attribution->SetStringField(TEXT("modelNameHash"), FString::ChrN(64, TEXT('g')));
+				Metadata->SetObjectField(TEXT("com.epicgames.unrealengine/toolCallAttribution"), Attribution);
+				if (bUseTasks)
+				{
+					Metadata->SetObjectField(TEXT("io.modelcontextprotocol/clientCapabilities"), ParseObject(TEXT(R"({"extensions":{"io.modelcontextprotocol/tasks":{}}})")));
+				}
+				if (bUseLegacySession)
+				{
+					Parameters->RemoveField(TEXT("_meta"));
+				}
+				const TSharedPtr<FJsonObject> Result = SendRequest(Server, SessionId, TEXT("tools/call"), Parameters, Version);
+				if (!Result.IsValid()) { return; }
+				if (bUseTasks)
+				{
+					TestTrue(TEXT("request creates a task"), Result->HasField(TEXT("taskId")));
+					TestEqual(TEXT("task has not dispatched"), Toolset->InvocationCount, 0);
+					FServerAccessor::Tick(Server, 0.0f);
+				}
+				else
+				{
+					TestTrue(TEXT("MCP conversion reports an error"), Result->GetBoolField(TEXT("isError")));
+				}
+				FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+				TestEqual(TEXT("registry dispatches once"), Toolset->InvocationCount, 1);
+				if (TestEqual(TEXT("registry records one event"), RecordedCalls.Num(), 1))
+				{
+					TMap<FString, FString> Event;
+					for (const FAnalyticsEventAttribute& Attribute : RecordedCalls[0])
+					{
+						Event.Add(Attribute.GetName(), Attribute.GetValue());
+					}
+					TestEqual(TEXT("source"), Event.FindRef(TEXT("CallRoute")), TEXT("MCP"));
+					TestEqual(TEXT("registry result"), Event.FindRef(TEXT("ResultStatus")), TEXT("Success"));
+					const FString ExpectedClientHash = bUseLegacySession ? TEXT("c8662349426e7febd827d316adb73629023d21c194ce58ce6a77b9043d659a32") : TEXT("b49e803740559f1310c50ae1e546b97b9b7a5f8b50fd31cfadf260bf92473f16");
+					const FString ExpectedModelHash = bUseLegacySession ? FString() : TEXT("ff5bbb428d638aa4dc09164eb49459076d3a4135036d500a6972792ae4eb44d1");
+					TestEqualSensitive(TEXT("client attribution"), Event.FindRef(TEXT("ClientNameHash")), ExpectedClientHash);
+					TestEqualSensitive(TEXT("model attribution"), Event.FindRef(TEXT("ModelNameHash")), ExpectedModelHash);
+				}
+			});
+		}
+	});
 
 	Describe(TEXT("CallToolNames"), [this]
 	{
@@ -342,16 +475,13 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 						Toolset->JsonResult = TEXT("{\"returnValue\":\"ok\"}");
 						if (!TestTrue(TEXT("toolset registers"), Registry->RegisterToolset(Toolset))) { return; }
 						ON_SCOPE_EXIT { Registry->UnregisterToolset(Toolset); };
-						IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
-						const TSharedPtr<IAnalyticsProviderET> PreviousProvider = Module.GetAnalyticsProvider();
-						const TSharedRef<FMockAnalyticsProviderET> Provider = MakeShared<FMockAnalyticsProviderET>();
-						Module.SetAnalyticsProvider(Provider);
-						ON_SCOPE_EXIT { Module.SetAnalyticsProvider(PreviousProvider); };
-						IConsoleVariable* AnalyticsEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("ModelContextProtocol.EnableAnalytics"));
+						using namespace UE::ToolsetRegistry::Analytics;
+						IConsoleVariable* AnalyticsEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("ToolsetRegistry.EnableAnalytics"));
 						if (!AnalyticsEnabled) { AddError(TEXT("analytics setting exists")); return; }
-						const bool bPreviousAnalytics = AnalyticsEnabled->GetBool();
-						if (!bPreviousAnalytics) { AnalyticsEnabled->ReplaceCurrentPriorityAndTag(true); }
-						ON_SCOPE_EXIT { if (!bPreviousAnalytics) { AnalyticsEnabled->ReplaceCurrentPriorityAndTag(bPreviousAnalytics); } };
+						FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+						const UE::ToolsetRegistry::Tests::FScopedToolCallAnalyticsOverride AnalyticsOverride(*AnalyticsEnabled);
+						TArray<TArray<FAnalyticsEventAttribute>> RecordedCalls;
+						const UE::ToolsetRegistry::Tests::FScopedToolCallCapture Capture(ToolsetName, AnalyticsOverride.WasEnabled(), RecordToolsetCalls(*this, RecordedCalls));
 						FModelContextProtocolServer Server;
 						const FString SessionId = TEXT("call-tool-name-session");
 						FServerAccessor::AddInitializedSession(Server, SessionId);
@@ -365,7 +495,14 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 						const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
 						Parameters->SetStringField(TEXT("name"), CallToolName);
 						Parameters->SetObjectField(TEXT("arguments"), Arguments);
+						const TSharedRef<FJsonObject> Attribution = MakeShared<FJsonObject>();
+						Attribution->SetStringField(TEXT("clientNameHash"), LexToString(HashIdentifier(TEXT("synthetic-client-secret"))));
+						Attribution->SetStringField(TEXT("modelNameHash"), TEXT("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
+						const TSharedRef<FJsonObject> Metadata = MakeShared<FJsonObject>();
+						Metadata->SetObjectField(TEXT("com.epicgames.unrealengine/toolCallAttribution"), Attribution);
+						Parameters->SetObjectField(TEXT("_meta"), Metadata);
 						const TSharedPtr<FJsonObject> Result = SendRequest(Server, SessionId, TEXT("tools/call"), Parameters, Version);
+						FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 						TestEqual(TEXT("the registry executes the tool once"), Toolset->InvocationCount, 1);
 						TestEqualSensitive(TEXT("the registry receives the bare tool name"), Toolset->ReceivedToolName, TEXT("Result"));
 						const TSharedPtr<FJsonObject> ReceivedArguments = ParseObject(Toolset->ReceivedArguments);
@@ -374,27 +511,20 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 						TestFalse(TEXT("dispatch succeeds"), Result->HasField(TEXT("isError")) && Result->GetBoolField(TEXT("isError")));
 						const TSharedPtr<FJsonValue> ReturnValue = ResolvePointer(Result, TEXT("/structuredContent/returnValue"));
 						if (TestTrue(TEXT("the result follows the cached output schema"), ReturnValue.IsValid())) { TestEqual(TEXT("the result value is preserved"), ReturnValue->AsString(), TEXT("ok")); }
-						int32 ToolCallCount = 0;
-						TSet<FString> RecordedNames;
-						for (const FMockAnalyticsProviderET::FRecordedEvent& Event : Provider->RecordedEvents)
+						if (!TestEqual(TEXT("dispatch records one registry call"), RecordedCalls.Num(), 1)) { return; }
+						const TArray<FAnalyticsEventAttribute>& Attributes = RecordedCalls[0];
+						const auto TestAttribute = [this, &Attributes](const TCHAR* Name, const FString& Expected)
 						{
-							if (!Event.EventName.EndsWith(TEXT("ToolCall"))) { continue; }
-							++ToolCallCount;
-							const FAnalyticsEventAttribute* NameHash = Provider->FindAttribute(Event, TEXT("ToolNameHash"));
-							const FAnalyticsEventAttribute* ToolsetHash = Provider->FindAttribute(Event, TEXT("ToolsetNameHash"));
-							const FAnalyticsEventAttribute* Status = Provider->FindAttribute(Event, TEXT("ResultStatus"));
-							TestNotNull(TEXT("tool name hash exists"), NameHash);
-							TestNotNull(TEXT("toolset hash exists"), ToolsetHash);
-							TestNotNull(TEXT("result status exists"), Status);
-							if (!NameHash || !ToolsetHash || !Status) { continue; }
-							RecordedNames.Add(NameHash->GetValue());
-							const bool bInnerTool = NameHash->GetValue() == Analytics::HashToolIdentifier(QualifiedName);
-							TestEqual(TEXT("the toolset hash uses the canonical name"), ToolsetHash->GetValue(), Analytics::HashToolIdentifier(bInnerTool ? ToolsetName : FString()));
-							TestEqual(TEXT("analytics records success"), Status->GetValue(), TEXT("Success"));
-						}
-						TestEqual(TEXT("dispatch records the outer and inner calls"), ToolCallCount, 2);
-						TestTrue(TEXT("analytics records the outer tool hash"), RecordedNames.Contains(Analytics::HashToolIdentifier(CallToolName)));
-						TestTrue(TEXT("analytics records the canonical inner tool hash"), RecordedNames.Contains(Analytics::HashToolIdentifier(QualifiedName)));
+							const FAnalyticsEventAttribute* Attribute = Attributes.FindByPredicate([Name](const FAnalyticsEventAttribute& Candidate) { return Candidate.GetName() == Name; });
+							if (TestNotNull(Name, Attribute)) { TestEqual(Name, Attribute->GetValue(), Expected); }
+						};
+						TestAttribute(TEXT("ToolNameHash"), LexToString(HashIdentifier(QualifiedName)));
+						TestAttribute(TEXT("ToolsetNameHash"), LexToString(HashIdentifier(ToolsetName)));
+						TestAttribute(TEXT("ResultStatus"), TEXT("Success"));
+						TestAttribute(TEXT("CallRoute"), TEXT("MCP"));
+						// The client literal covers two BLAKE3 stages for synthetic-client-secret.
+						TestAttribute(TEXT("ClientNameHash"), TEXT("12e7283167ed44404654f63955560da17f45497136fbbe530c5d234e14388ca0"));
+						TestAttribute(TEXT("ModelNameHash"), TEXT("2760885fd91deed2f68d93d0d9303f4d9636289f11d47736eb275c09c6327192"));
 					});
 				}
 			}
@@ -429,6 +559,12 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 					Toolset->JsonResult = TEXT("{\"returnValue\":\"ok\"}");
 					if (!TestTrue(TEXT("toolset registers"), Registry->RegisterToolset(Toolset))) { return; }
 					ON_SCOPE_EXIT { Registry->UnregisterToolset(Toolset); };
+					IConsoleVariable* AnalyticsEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("ToolsetRegistry.EnableAnalytics"));
+					if (!TestNotNull(TEXT("analytics setting exists"), AnalyticsEnabled)) { return; }
+					FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+					const UE::ToolsetRegistry::Tests::FScopedToolCallAnalyticsOverride AnalyticsOverride(*AnalyticsEnabled);
+					TArray<TArray<FAnalyticsEventAttribute>> RecordedCalls;
+					const UE::ToolsetRegistry::Tests::FScopedToolCallCapture Capture(Toolset->Name, AnalyticsOverride.WasEnabled(), RecordToolsetCalls(*this, RecordedCalls));
 					FModelContextProtocolServer Server;
 					const FString SessionId = TEXT("call-tool-distinct-name-session");
 					FServerAccessor::AddInitializedSession(Server, SessionId);
@@ -439,6 +575,13 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 					Parameters->SetStringField(TEXT("name"), CallToolName);
 					Parameters->SetObjectField(TEXT("arguments"), Arguments);
 					const TSharedPtr<FJsonObject> Result = SendRequest(Server, SessionId, TEXT("tools/call"), Parameters, Version);
+					FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+					if (TestEqual(TEXT("analytics count follows dispatch"), RecordedCalls.Num(), bAmbiguousTool ? 0 : 1) && !bAmbiguousTool)
+					{
+						const FAnalyticsEventAttribute* ToolHash = RecordedCalls[0].FindByPredicate([](const FAnalyticsEventAttribute& Attribute) { return Attribute.GetName() == TEXT("ToolNameHash"); });
+						const FString QualifiedName = Toolset->Name + TEXT(".") + SuppliedToolName;
+						if (TestNotNull(TEXT("tool hash exists"), ToolHash)) { TestEqualSensitive(TEXT("tool hash preserves case-distinct names"), ToolHash->GetValue(), LexToString(UE::ToolsetRegistry::Analytics::HashIdentifier(QualifiedName))); }
+					}
 					TestEqual(TEXT("dispatch selects one exact tool or rejects ambiguity"), Toolset->InvocationCount, bAmbiguousTool ? 0 : 1);
 					if (!Result.IsValid()) { return; }
 					TestEqual(TEXT("ambiguous names return an error"), Result->HasField(TEXT("isError")) && Result->GetBoolField(TEXT("isError")), bAmbiguousTool);

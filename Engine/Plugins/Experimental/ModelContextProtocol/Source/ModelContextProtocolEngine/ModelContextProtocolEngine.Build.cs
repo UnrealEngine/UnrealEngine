@@ -19,8 +19,6 @@ public class ModelContextProtocolEngine : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
-				"Analytics",
-				"AnalyticsET",
 				"Engine",
 				"HTTPServer",
 				"Json",

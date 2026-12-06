@@ -5,11 +5,11 @@
 #include "IModelContextProtocolModule.h"
 #include "IModelContextProtocolTool.h"
 #include "ModelContextProtocol.h"
-#include "ModelContextProtocolAnalytics.h"
 #include "ModelContextProtocolSession.h"
 #include "ModelContextProtocolToolInvocation.h"
 #include "ModelContextProtocolUtils.h"
 #include "Async/Async.h"
+#include "ToolsetRegistry/ToolCallContext.h"
 #include "Containers/StringConv.h"
 #include "HAL/PlatformMisc.h"
 #include "HttpServerResponse.h"
@@ -25,7 +25,6 @@ namespace UE::ModelContextProtocol::Private
 	static constexpr int32 MaximumTaskRecords = 4096;
 	static constexpr int32 MaximumTaskStatusMessageCharacters = 1024;
 	static constexpr int32 MaximumTaskRequestIdCharacters = 1024;
-	static constexpr int32 MaximumTaskAnalyticsToolNameCharacters = 128;
 	static constexpr int32 MaximumTaskCreationRequestBytes = 64 * 1024;
 	static constexpr uint64 MaximumTaskResultBytes = 16ull * 1024 * 1024;
 	static constexpr uint64 MaximumTaskStringAllocationBytes = MaximumTaskResultBytes * sizeof(TCHAR) + 64 * 1024;
@@ -148,6 +147,7 @@ namespace UE::ModelContextProtocol::Private
 		TSharedPtr<FToolInvocation> Invocation;
 		TSharedRef<TAtomic<bool>> CompletionReceived = MakeShared<TAtomic<bool>>(false);
 		TSharedPtr<FJsonObject> Arguments;
+		UE::ToolsetRegistry::FCallAttribution Attribution;
 		FDateTime CreatedAt;
 		FDateTime LastUpdatedAt;
 		FDateTime ExpiresAt;
@@ -155,7 +155,6 @@ namespace UE::ModelContextProtocol::Private
 		FString StatusMessage;
 		FSharedBuffer Payload;
 		TSharedPtr<FTaskResultReservation> Reservation;
-		double StartedSeconds = 0;
 		bool bStarted = false;
 		bool bCancelRequested = false;
 		bool bCancelIssued = false;
@@ -194,8 +193,6 @@ namespace UE::ModelContextProtocol::Private
 		FSharedBuffer Payload;
 		FString ErrorMessage;
 		bool bFailed = false;
-		bool bSuccess = false;
-		FString ResolvedInnerToolName;
 	};
 
 	FModelContextProtocolTasks::FModelContextProtocolTasks(TWeakPtr<bool> InServerLifetimeToken, TFunction<bool()> InCanExecute)
@@ -232,7 +229,7 @@ namespace UE::ModelContextProtocol::Private
 		}
 	}
 
-	bool FModelContextProtocolTasks::TryCreate(const TSharedPtr<IModelContextProtocolTool>& Tool, const FString& ToolName, const TSharedPtr<FJsonObject>& Arguments, const TSharedPtr<FJsonValue>& RequestId, int32 RequestBytes, const FHttpResultCallback& OnComplete)
+	bool FModelContextProtocolTasks::TryCreate(const TSharedPtr<IModelContextProtocolTool>& Tool, const FString& ToolName, const TSharedPtr<FJsonObject>& Arguments, const UE::ToolsetRegistry::FCallAttribution& Attribution, const TSharedPtr<FJsonValue>& RequestId, int32 RequestBytes, const FHttpResultCallback& OnComplete)
 	{
 		check(IsInGameThread());
 		RemoveExpired();
@@ -280,6 +277,7 @@ namespace UE::ModelContextProtocol::Private
 		Task->Tool = Tool;
 		Task->ToolName = ToolName;
 		Task->Arguments = Arguments;
+		Task->Attribution = Attribution;
 		Task->Invocation = MakeShared<FToolInvocation>(Tool);
 		Task->CreatedAt = Clock();
 		Task->LastUpdatedAt = Task->CreatedAt;
@@ -415,19 +413,16 @@ namespace UE::ModelContextProtocol::Private
 			}
 			Task->bStarted = true;
 			UE_LOGF(LogModelContextProtocol, Verbose, "Starting task execution");
-			Task->StartedSeconds = FPlatformTime::Seconds();
 			const auto Tool = Task->Tool;
 			const auto Arguments = MoveTemp(Task->Arguments);
 			const auto Invocation = Task->Invocation.ToSharedRef();
 			const FGuid InvocationId = Task->InvocationId;
 			const FString TaskId = Task->TaskId;
-			const FString ToolName = Task->ToolName;
-			const double StartedSeconds = Task->StartedSeconds;
 			const TWeakPtr<FModelContextProtocolTasks> WeakTasks = AsShared();
 			const auto Completed = Task->CompletionReceived;
 			const TWeakPtr<FTaskResultReservation> WeakReservation = Task->Reservation;
 			const auto RequestId = Task->RequestId;
-			Tool->RunAsync(RequestId, Arguments, EProtocolVersion::Version2026_07_28, [WeakTasks, WeakReservation, Invocation, InvocationId, TaskId, ToolName, StartedSeconds, Completed](const FModelContextProtocolToolResult& Result)
+			Tool->RunAsync(RequestId, Arguments, FModelContextProtocolToolCallContext{EProtocolVersion::Version2026_07_28, &Task->Attribution}, [WeakTasks, WeakReservation, Invocation, InvocationId, TaskId, Completed](const FModelContextProtocolToolResult& Result)
 			{
 				if (Completed->Exchange(true))
 				{
@@ -441,11 +436,6 @@ namespace UE::ModelContextProtocol::Private
 					return;
 				}
 				FCompletion Completion;
-				Completion.bSuccess = Analytics::IsToolResultSuccess(Result.JsonObject);
-				if (Result.ResolvedInnerToolName.Len() <= MaximumTaskAnalyticsToolNameCharacters)
-				{
-					Completion.ResolvedInnerToolName = Result.ResolvedInnerToolName;
-				}
 				// Each valid TCHAR code unit uses at least one UTF-8 byte before JSON escaping.
 				FJsonStringBudget StringBudget{MaximumTaskStringAllocationBytes, MaximumTaskResultBytes};
 				const auto Validated = AddProtocolFieldsToResult(MakeShared<FJsonValueObject>(Result.JsonObject), EProtocolVersion::Version2026_07_28, Methods::ToolsCall, &StringBudget);
@@ -472,17 +462,10 @@ namespace UE::ModelContextProtocol::Private
 					Serialized.Shrink();
 					Completion.Payload = Serialized.Max() == Serialized.Num() ? MakeSharedBufferFromArray(MoveTemp(Serialized)) : FSharedBuffer::Clone(Serialized.GetData(), Serialized.Num());
 				}
-				Completion.bSuccess &= !Completion.bFailed;
-				auto Consume = [WeakTasks, Invocation, InvocationId, TaskId, ToolName, StartedSeconds, Reservation, Completion = MoveTemp(Completion)]() mutable
+				auto Consume = [WeakTasks, Invocation, InvocationId, TaskId, Reservation, Completion = MoveTemp(Completion)]() mutable
 				{
 					ON_SCOPE_EXIT { Invocation->Complete(); };
 					check(Reservation.IsValid());
-					const double Duration = FPlatformTime::Seconds() - StartedSeconds;
-					Analytics::RecordToolCallEvent(FString(), ToolName, Duration, Completion.bSuccess);
-					if (!Completion.ResolvedInnerToolName.IsEmpty())
-					{
-						Analytics::RecordToolCallEvent(FString(), Completion.ResolvedInnerToolName, Duration, Completion.bSuccess);
-					}
 					if (const auto Tasks = WeakTasks.Pin())
 					{
 						Tasks->Complete(TaskId, InvocationId, MoveTemp(Completion));

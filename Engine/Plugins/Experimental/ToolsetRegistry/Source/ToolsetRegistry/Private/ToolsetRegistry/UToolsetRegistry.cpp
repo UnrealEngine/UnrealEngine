@@ -18,6 +18,7 @@
 #include "ToolsetRegistry/Toolset.h"
 #include "AsyncFunctionResult/AsyncFunctionResultString.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "ToolCallContextPrivate.h"
 
 using UE::ToolsetRegistry::FFunctionLibraryToolset;
 using UE::ToolsetRegistry::FToolDescriptor;
@@ -252,16 +253,11 @@ UAsyncFunctionResultString* UToolsetRegistry::ExecuteTool(
 	// This function needs to be callable via reflection, so it cannot be passed non-UObject
 	// parameters. Therefore, the context is passed in via the parent's UAsyncFunctionResult, which
 	// is a UObject.
-	TOptional<UE::ToolsetRegistry::FToolCallContext> MaybeContext;
-	if (const UE::ToolsetRegistry::FToolCallContext* ParentContext =
-			ParentCall ? ParentCall->GetToolCallContext() : nullptr)
-	{
-		MaybeContext.Emplace(*ParentContext);
-	}
+	const TOptional<UE::ToolsetRegistry::FToolCallContext> MaybeContext = UE::ToolsetRegistry::Private::CopyToolCallContext(ParentCall);
 	TStrongObjectPtr<UAsyncFunctionResultString> AsyncResult =
 		TStrongObjectPtr(NewObject<UAsyncFunctionResultString>());
 	// Installed on the returned handle too, so a caller polling it sees what the tool sees.
-	AsyncResult->SetToolCallContext(MaybeContext);
+	UE::ToolsetRegistry::Private::InstallToolCallContext(*AsyncResult, MaybeContext);
 
 	FToolDescriptor ToolDescriptor;
 	ToolDescriptor.ToolsetName = ToolsetName;

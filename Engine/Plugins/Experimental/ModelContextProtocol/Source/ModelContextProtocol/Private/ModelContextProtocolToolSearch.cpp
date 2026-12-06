@@ -249,15 +249,15 @@ TSharedPtr<FJsonObject> FCallTool::GetInputJsonSchema() const
 
 void FCallTool::RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FResultCallback& OnComplete)
 {
-	DispatchToolAsync(RequestId, Params, {}, OnComplete);
+	RunAsync(RequestId, Params, FModelContextProtocolToolCallContext{}, OnComplete);
 }
 
 void FCallTool::RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, UE::ModelContextProtocol::EProtocolVersion Version, const FResultCallback& OnComplete)
 {
-	DispatchToolAsync(RequestId, Params, Version, OnComplete);
+	RunAsync(RequestId, Params, FModelContextProtocolToolCallContext{Version}, OnComplete);
 }
 
-void FCallTool::DispatchToolAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, TOptional<UE::ModelContextProtocol::EProtocolVersion> Version, const FResultCallback& OnComplete)
+void FCallTool::RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FModelContextProtocolToolCallContext& Context, const FResultCallback& OnComplete)
 {
 	if (!Params.IsValid())
 	{
@@ -329,11 +329,11 @@ void FCallTool::DispatchToolAsync(const FModelContextProtocolToolRequestId& Requ
 	const TSharedRef<FActiveTool, ESPMode::ThreadSafe> ActiveTool = MakeShared<FActiveTool, ESPMode::ThreadSafe>(Tool);
 	ActiveTools.Add(RequestId, ActiveTool);
 	const TWeakPtr<FCallTool> WeakThis = StaticCastSharedRef<FCallTool>(AsShared());
-	FResultCallback HandleInnerResult = [WeakThis, RequestId, OnComplete, ResolvedName, ActiveTool](const FModelContextProtocolToolResult& InnerResult)
+	FResultCallback HandleInnerResult = [WeakThis, RequestId, OnComplete, ActiveTool](const FModelContextProtocolToolResult& InnerResult)
 	{
 		// A worker can finish before the game thread removes its active entry.
 		ActiveTool->CancellationAllowed.store(false);
-		auto Complete = [WeakThis, RequestId, OnComplete, ResolvedName, InnerResult, ActiveTool]()
+		auto Complete = [WeakThis, RequestId, OnComplete, InnerResult, ActiveTool]()
 		{
 			const TSharedPtr<FCallTool> CallTool = WeakThis.Pin();
 			ON_SCOPE_EXIT
@@ -345,11 +345,7 @@ void FCallTool::DispatchToolAsync(const FModelContextProtocolToolRequestId& Requ
 				// Retained callback copies must not keep the tool alive after game-thread completion.
 				ActiveTool->Tool.Reset();
 			};
-			FModelContextProtocolToolResult ToolResult = InnerResult;
-			// Annotate the inner target so the server emits a second `ToolCall` event for it;
-			// without it, tool-search mode collapses every routed invocation onto the outer `call_tool` row.
-			ToolResult.ResolvedInnerToolName = ResolvedName;
-			OnComplete(ToolResult);
+			OnComplete(InnerResult);
 		};
 		if (IsInGameThread())
 		{
@@ -360,14 +356,7 @@ void FCallTool::DispatchToolAsync(const FModelContextProtocolToolRequestId& Requ
 			AsyncTask(ENamedThreads::GameThread, MoveTemp(Complete));
 		}
 	};
-	if (Version.IsSet())
-	{
-		Tool->RunAsync(RequestId, Arguments, Version.GetValue(), HandleInnerResult);
-	}
-	else
-	{
-		Tool->RunAsync(RequestId, Arguments, HandleInnerResult);
-	}
+	Tool->RunAsync(RequestId, Arguments, Context, HandleInnerResult);
 }
 
 void FCallTool::CancelAsync(const FModelContextProtocolToolRequestId& RequestId)

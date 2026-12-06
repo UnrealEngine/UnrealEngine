@@ -30,6 +30,11 @@
 
 class SAIAssistantWebBrowser;
 
+namespace UE::ToolsetRegistry
+{
+	class FToolHashMapping;
+}
+
 namespace UE::AIAssistant
 {
 	class FAgentProcessDelegateOwner;
@@ -146,6 +151,7 @@ namespace UE::AIAssistant
 		 * already attached.
 		 */
 		AIASSISTANT_API void RegisterToolCallToolset();
+		static AIASSISTANT_API void AddToolCallToolsetToHashMapping(UE::ToolsetRegistry::FToolHashMapping& Mapping);
 
 	public:
 		// This *must* be constructed using MakeShared.

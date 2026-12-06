@@ -20,6 +20,7 @@
 #include "IPAddress.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
+#include "ToolsetRegistry/ToolsetRegistryAnalytics.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -65,6 +66,7 @@ struct FMCPRecoveryTestServer : TSharedFromThis<FMCPRecoveryTestServer>
 	int32 PrematureRequestCount = 0;
 	int32 WrongSessionCount = 0;
 	int32 ReplayedCallCount = 0;
+	TSharedPtr<FJsonObject> LastToolCallParameters;
 	TArray<FString> Methods;
 	FHttpResultCallback InitializedCallback;
 	FHttpResultCallback LateFailureCallback;
@@ -119,6 +121,14 @@ struct FMCPRecoveryTestServer : TSharedFromThis<FMCPRecoveryTestServer>
 			int32 Id = 0;
 			Json->TryGetNumberField(TEXT("id"), Id);
 			Server->Methods.Add(Method);
+			if (Method == TEXT("tools/call"))
+			{
+				const TSharedPtr<FJsonObject>* Parameters = nullptr;
+				if (Json->TryGetObjectField(TEXT("params"), Parameters))
+				{
+					Server->LastToolCallParameters = *Parameters;
+				}
+			}
 			if (Method == TEXT("initialize"))
 			{
 				++Server->InitializationCount;
@@ -808,6 +818,97 @@ void FMCPClientToolsetSpec::Define()
 				return false;
 			}));
 		});
+	});
+
+	Describe(TEXT("ToolCallAttribution"), [this]()
+	{
+		for (const int32 ForwardingScenario : {0, 1, 2})
+		{
+			const bool bForwardAttribution = ForwardingScenario != 0;
+			const bool bReportsUnrealInstance = ForwardingScenario != 1;
+			const bool bExpectAttribution = bForwardAttribution && bReportsUnrealInstance;
+			for (const bool bHasModel : {false, true})
+			{
+				const FString ToolName = bHasModel ? TEXT("call_tool") : TEXT("Actor.Get");
+				const FString Description = FString::Printf(TEXT("sends %ls with forwarding %ls and Unreal instance %ls"), *ToolName, bForwardAttribution ? TEXT("enabled") : TEXT("disabled"), bReportsUnrealInstance ? TEXT("present") : TEXT("absent"));
+				LatentIt(Description, FTimespan::FromSeconds(15), [this, bForwardAttribution, bReportsUnrealInstance, bExpectAttribution, bHasModel, ToolName](const FDoneDelegate& Done)
+				{
+					const TSharedRef<FMCPRecoveryTestServer> Server = MakeShared<FMCPRecoveryTestServer>();
+					Server->SessionId = TEXT("session-b");
+					Server->bInitialized = true;
+					if (!TestTrue(TEXT("mock server starts"), Server->Start()))
+					{
+						Server->Stop();
+						Done.Execute();
+						return;
+					}
+					FMCP::FConfig Config;
+					Config.Name = TEXT("AttributionTest");
+					Config.ServerUrl = FString::Printf(TEXT("http://127.0.0.1:%u%s"), Server->Port, *Server->Path);
+					Config.Transport = FMCP::FConfig::ETransport::StreamableHTTP;
+					Config.bForwardToolCallAttribution = bForwardAttribution;
+					const TSharedRef<FMCP> Toolset = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
+					Toolset->StreamableSessionId = Server->SessionId;
+					if (bReportsUnrealInstance)
+					{
+						Toolset->ServerMetadata = ParseObject(TEXT(R"({"com.epicgames.unrealengine/instance":{"instanceId":"test-editor"}})"));
+					}
+					UE::ToolsetRegistry::FToolCallContext Context;
+					using UE::ToolsetRegistry::Analytics::HashIdentifier;
+					const FBlake3Hash ClientHash = HashIdentifier(TEXT("EpicDeveloperAssistantStandalone"));
+					const FBlake3Hash ModelHash = HashIdentifier(TEXT("synthetic-model"));
+					UE::ToolsetRegistry::FCallAttribution& CallAttribution = Context.Attribution.Emplace();
+					CallAttribution.CallRoute = UE::ToolsetRegistry::ECallRoute::EDA;
+					CallAttribution.ClientNameHash = ClientHash;
+					if (bHasModel)
+					{
+						CallAttribution.ModelNameHash = ModelHash;
+					}
+					const auto Result = MakeShared<TFuture<TValueOrError<FString, FString>>>(Toolset->ExecuteToolInternal(ToolName, TEXT("{}"), MoveTemp(Context)));
+					const double Deadline = FPlatformTime::Seconds() + 10.0;
+					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Server, Toolset, Result, Deadline, Done, bExpectAttribution, bHasModel, ToolName, ClientHash, ModelHash](float)
+					{
+						Server->Tick();
+						if (!Result->IsReady() && FPlatformTime::Seconds() < Deadline)
+						{
+							return true;
+						}
+						if (TestTrue(TEXT("the call completes"), Result->IsReady()))
+						{
+							TestTrue(TEXT("the call succeeds"), Result->Get().HasValue());
+						}
+						const TSharedPtr<FJsonObject>* Metadata = nullptr;
+						if (Server->LastToolCallParameters.IsValid() && Server->LastToolCallParameters->TryGetObjectField(TEXT("_meta"), Metadata) && Metadata && Metadata->IsValid())
+						{
+							TestEqualSensitive(TEXT("the transmitted name"), Server->LastToolCallParameters->GetStringField(TEXT("name")), ToolName);
+							TestFalse(TEXT("the progress token is present"), (*Metadata)->GetStringField(TEXT("progressToken")).IsEmpty());
+							TestEqual(TEXT("attribution is present only for the configured editor"), (*Metadata)->HasField(TEXT("com.epicgames.unrealengine/toolCallAttribution")), bExpectAttribution);
+							const TSharedPtr<FJsonObject>* Attribution = nullptr;
+							const bool bHasAttribution = (*Metadata)->TryGetObjectField(TEXT("com.epicgames.unrealengine/toolCallAttribution"), Attribution) && Attribution && Attribution->IsValid();
+							TestEqual(TEXT("attribution is an object when forwarded"), bHasAttribution, bExpectAttribution);
+							if (Attribution && bHasAttribution)
+							{
+								TestFalse(TEXT("the raw client name is absent"), (*Attribution)->HasField(TEXT("clientName")));
+								TestFalse(TEXT("the raw model is absent"), (*Attribution)->HasField(TEXT("model")));
+								TestEqualSensitive(TEXT("the forwarded client hash"), (*Attribution)->GetStringField(TEXT("clientNameHash")), LexToString(ClientHash));
+								TestEqual(TEXT("model hash presence"), (*Attribution)->HasField(TEXT("modelNameHash")), bHasModel);
+								if (bHasModel)
+								{
+									TestEqualSensitive(TEXT("the forwarded model hash"), (*Attribution)->GetStringField(TEXT("modelNameHash")), LexToString(ModelHash));
+								}
+							}
+						}
+						else
+						{
+							AddError(TEXT("the server receives request metadata"));
+						}
+						Server->Stop();
+						Done.Execute();
+						return false;
+					}));
+				});
+			}
+		}
 	});
 
 	// Initial requests need an explicit session-expiry signal because a bare 404 can indicate an incorrect endpoint.

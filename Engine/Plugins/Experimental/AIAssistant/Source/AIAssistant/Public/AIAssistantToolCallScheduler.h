@@ -47,6 +47,7 @@ namespace UE::AIAssistant
 		FName RoundId;
 		FString ToolName;
 		FString ArgumentsRawJson;
+		TOptional<FString> Model;
 		/**
 		 * What the tool does to the editor, as the sink classified it when the call was
 		 * accepted. A tool the sink cannot classify is Execute. A read is classified again

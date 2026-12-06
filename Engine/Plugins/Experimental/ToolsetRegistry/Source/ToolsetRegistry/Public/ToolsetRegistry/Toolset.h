@@ -4,8 +4,10 @@
 
 #include "Async/Future.h"
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/NameTypes.h"
 
@@ -121,6 +123,13 @@ namespace UE::ToolsetRegistry
 		friend bool UE::ToolsetRegistry::IsBakedParamNullable(const UFunction* OwningFunction, FName ParamName);
 
 	private:
+		friend class FToolsetRegistry;
+
+		FString ResolveRegisteredToolName(const FString& RequestedName);
+
+		TWeakPtr<FJsonObject> RegisteredToolNameSchema;
+		TMap<FString, FString> RegisteredToolNames;
+
 		/// Whether this toolset has been explicitly enabled or disabled via SetEnabled().
 		bool bEnabled = true;
 

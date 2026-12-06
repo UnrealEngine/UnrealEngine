@@ -12,6 +12,7 @@
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #endif
+#include "HAL/PlatformTime.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Optional.h"
@@ -34,6 +35,7 @@
 #include "ToolsetRegistry/RunOnMainThread.h"
 #include "ToolsetRegistry/SpatialConverter.h"
 #include "ToolsetRegistry/ToolsetErrorReporting.h"
+#include "ToolsetRegistry/ToolsetRegistryAnalyticsPrivate.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/TransformConverter.h"
@@ -171,6 +173,15 @@ namespace UE::ToolsetRegistry
 	{
 		TSharedPtr<FToolsetRegistry> Registry = MakeShareable(new FToolsetRegistry());
 		return Registry.ToSharedRef();
+	}
+
+	FString FToolDescriptor::MakeQualifiedName(FStringView ToolsetName, FStringView ToolName)
+	{
+		if (ToolsetName.IsEmpty())
+		{
+			return FString(ToolName);
+		}
+		return FString::Printf(TEXT("%.*s.%.*s"), ToolsetName.Len(), ToolsetName.GetData(), ToolName.Len(), ToolName.GetData());
 	}
 
 	TValueOrError<FToolDescriptor, FString> FToolDescriptor::FromString(
@@ -504,6 +515,11 @@ namespace UE::ToolsetRegistry
 		// FEditorStateGuard is game-thread only; every known caller already runs there.
 		checkf(IsInGameThread(), TEXT("FToolsetRegistry::ExecuteTool must be called from the game thread."));
 
+		if (ToolDescriptor.ToolsetName.IsEmpty() || ToolDescriptor.ToolName.IsEmpty())
+		{
+			return MakeFulfilledPromise<TValueOrError<FString, FString>>(MakeError(FString(TEXT("Invalid tool descriptor. Expected non-empty toolset and tool names.")))).GetFuture();
+		}
+
 		TSharedPtr<FToolset>* FoundToolsetHandler = ToolsetHandlers.Find(ToolDescriptor.ToolsetName);
 		if (!FoundToolsetHandler || !(*FoundToolsetHandler)->IsValid())
 		{
@@ -518,16 +534,36 @@ namespace UE::ToolsetRegistry
 		// that happens on another thread. RunOnMainThread runs inline when already on the game thread.
 		TSharedRef<Internal::FEditorStateGuard> EditorStateGuard = MakeShared<Internal::FEditorStateGuard>();
 
+		FString ToolsetName = (*FoundToolsetHandler)->GetToolsetName();
+		const bool bRecordAnalytics = Analytics::CanRecordToolCall(ToolsetName);
+		FString ToolName;
+		TOptional<FCallAttribution> Attribution;
+		FString ProjectId;
+		double StartSeconds = 0.0;
+		if (bRecordAnalytics)
+		{
+			ToolName = (*FoundToolsetHandler)->ResolveRegisteredToolName(ToolDescriptor.ToolName);
+			Attribution = Context.Attribution;
+			ProjectId = Analytics::CaptureProjectId();
+			StartSeconds = FPlatformTime::Seconds();
+		}
+
 		// Execute the tool.
 		return (*FoundToolsetHandler)->ExecuteTool(
 				ToolDescriptor.ToolName, JsonInput, MoveTemp(Context))
-			.Then([EditorStateGuard](TFuture<TValueOrError<FString, FString>> Future)
+			.Then([EditorStateGuard, bRecordAnalytics, ToolsetName = MoveTemp(ToolsetName), ToolName = MoveTemp(ToolName), Attribution = MoveTemp(Attribution), ProjectId = MoveTemp(ProjectId), StartSeconds](TFuture<TValueOrError<FString, FString>> Future) mutable
 			{
+				const double DurationSeconds = bRecordAnalytics ? FPlatformTime::Seconds() - StartSeconds : 0.0;
+				TValueOrError<FString, FString> Result = Future.Consume();
 				// Release() performs the actual game-thread-only mutations explicitly, rather
 				// than relying on which thread ends up destroying the last shared reference to
 				// EditorStateGuard.
 				Internal::RunOnMainThread([EditorStateGuard]() { EditorStateGuard->Release(); });
-				return Future.Get();
+				if (bRecordAnalytics)
+				{
+					Analytics::QueueToolCall(MoveTemp(ToolsetName), MoveTemp(ToolName), MoveTemp(Attribution), MoveTemp(ProjectId), DurationSeconds, Result.HasValue());
+				}
+				return Result;
 			});
 	}
 

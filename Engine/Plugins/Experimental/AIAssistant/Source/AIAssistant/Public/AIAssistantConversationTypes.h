@@ -187,12 +187,14 @@ namespace UE::AIAssistant
 		TOptional<FString> ToolCallId;
 		// Whether agent expects response, default is set to false.
 		TOptional<bool> ResponseRequired;
+		TOptional<FString> Model;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE("name", Name);
 			JSON_SERIALIZE_RAW_JSON_STRING("arguments", ArgumentsRawJson);
 			JSON_SERIALIZE_OPTIONAL("toolCallId", ToolCallId);
 			JSON_SERIALIZE_OPTIONAL("responseRequired", ResponseRequired);
+			JSON_SERIALIZE_OPTIONAL("model", Model);
 		END_JSON_SERIALIZER
 	};
 

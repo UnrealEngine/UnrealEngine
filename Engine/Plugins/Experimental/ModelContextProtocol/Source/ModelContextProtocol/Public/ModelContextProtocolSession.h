@@ -5,6 +5,7 @@
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolCapabilities.h"
 
+#include "Hash/Blake3.h"
 #include "HttpResultCallback.h"
 #include "Misc/Guid.h"
 #include "Misc/Optional.h"
@@ -179,6 +180,7 @@ struct FModelContextProtocolSession : TSharedFromThis<FModelContextProtocolSessi
 	const UE::ModelContextProtocol::EProtocolVersion NegotiatedProtocolVersion;
 	TSharedPtr<FInternetAddr> ClientAddress;
 	FModelContextProtocolClientCapabilities ClientCapabilities;
+	TOptional<FBlake3Hash> ClientNameHash;
 
 	FModelContextProtocolRequestState RequestState;
 };

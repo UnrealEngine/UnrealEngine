@@ -8,6 +8,7 @@
 #include "AddressInfoTypes.h"
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "AsyncFunctionResult/AsyncFunctionResultContext.h"
 #include "Containers/AnsiString.h"
 #include "Containers/StringConv.h"
 #include "HAL/FileManager.h"
@@ -25,8 +26,6 @@
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
 #include "UObject/StrongObjectPtr.h"
-
-#include "ToolsetRegistry/ToolCallContext.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -312,8 +311,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFileSystemToolsetDownloadUrlCancellationTest, 
 bool FFileSystemToolsetDownloadUrlCancellationTest::RunTest(const FString& Parameters)
 {
 	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
-	UE::ToolsetRegistry::FToolCancellationSource CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
-	UE::ToolsetRegistry::FToolCallContext Context;
+	UE::AsyncFunctionResult::FCancellationSource CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
+	UE::AsyncFunctionResult::FAsyncFunctionResultContext Context;
 	Context.CancellationToken = CancellationSource;
 	Result->SetToolCallContext(Context);
 	CancellationSource->Cancel();
@@ -333,8 +332,8 @@ bool FFileSystemToolsetDownloadUrlCancellationBeforeReplacementTest::RunTest(con
 	const FString DestinationPath = UE::FileSystemToolset::Tests::Download::MakeDestinationPath();
 	TestTrue(TEXT("Original destination written"), FFileHelper::SaveStringToFile(TEXT("original"), *DestinationPath));
 	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
-	UE::ToolsetRegistry::FToolCancellationSource CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
-	UE::ToolsetRegistry::FToolCallContext Context;
+	UE::AsyncFunctionResult::FCancellationSource CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
+	UE::AsyncFunctionResult::FAsyncFunctionResultContext Context;
 	Context.CancellationToken = CancellationSource;
 	Result->SetToolCallContext(Context);
 	CancellationSource->Cancel();
@@ -387,8 +386,8 @@ bool FFileSystemToolsetDownloadUrlCancellationAfterReplacementClaimTest::RunTest
 	TestTrue(TEXT("Replacement succeeded"), WriteError.IsEmpty());
 	TestTrue(TEXT("Write claimed completion"), bWriteClaimedCompletion);
 	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
-	UE::ToolsetRegistry::FToolCancellationSource CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
-	UE::ToolsetRegistry::FToolCallContext Context;
+	UE::AsyncFunctionResult::FCancellationSource CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
+	UE::AsyncFunctionResult::FAsyncFunctionResultContext Context;
 	Context.CancellationToken = CancellationSource;
 	Result->SetToolCallContext(Context);
 	UE::FileSystemToolset::Private::QueueDownloadResultForTesting(*Result, WriteError);

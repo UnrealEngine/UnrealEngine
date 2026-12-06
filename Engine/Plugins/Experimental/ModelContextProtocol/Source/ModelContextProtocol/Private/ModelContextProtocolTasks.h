@@ -22,6 +22,11 @@ class FJsonValue;
 struct IModelContextProtocolTool;
 struct FModelContextProtocolToolRequestId;
 
+namespace UE::ToolsetRegistry
+{
+	struct FCallAttribution;
+}
+
 namespace UE::ModelContextProtocol
 {
 	class FServerAccessor;
@@ -34,7 +39,7 @@ namespace UE::ModelContextProtocol
 		public:
 			FModelContextProtocolTasks(TWeakPtr<bool> InServerLifetimeToken, TFunction<bool()> InCanExecute);
 			~FModelContextProtocolTasks();
-			bool TryCreate(const TSharedPtr<IModelContextProtocolTool>& Tool, const FString& ToolName, const TSharedPtr<FJsonObject>& Arguments, const TSharedPtr<FJsonValue>& RequestId, int32 RequestBytes, const FHttpResultCallback& OnComplete);
+			bool TryCreate(const TSharedPtr<IModelContextProtocolTool>& Tool, const FString& ToolName, const TSharedPtr<FJsonObject>& Arguments, const UE::ToolsetRegistry::FCallAttribution& Attribution, const TSharedPtr<FJsonValue>& RequestId, int32 RequestBytes, const FHttpResultCallback& OnComplete);
 			void ProcessRequest(const FString& Method, const TSharedPtr<FJsonObject>& Params, const TSharedPtr<FJsonValue>& RequestId, const FHttpResultCallback& OnComplete);
 			void Tick();
 			void Stop();

@@ -92,6 +92,35 @@ namespace UE::ToolsetRegistry
 		return GetJsonSchemaInternal().ListToolNames();
 	}
 
+	FString FToolset::ResolveRegisteredToolName(const FString& RequestedName)
+	{
+		const FToolsetJsonSchema Schema = GetJsonSchemaInternal();
+		if (Schema.IsEmpty())
+		{
+			return RequestedName;
+		}
+
+		// Toolsets can replace their catalog after registration.
+		if (RegisteredToolNameSchema.Pin() != Schema.GetJsonObject())
+		{
+			RegisteredToolNameSchema = Schema.GetJsonObject();
+			RegisteredToolNames.Reset();
+			const FString Prefix = GetToolsetName() + TEXT(".");
+			for (FString ToolName : Schema.ListToolNames())
+			{
+				ToolName.RemoveFromStart(Prefix, ESearchCase::IgnoreCase);
+				FString& RegisteredName = RegisteredToolNames.FindOrAdd(ToolName, ToolName);
+				if (!RegisteredName.Equals(ToolName, ESearchCase::CaseSensitive))
+				{
+					RegisteredName.Reset();
+				}
+			}
+		}
+
+		const FString* RegisteredName = RegisteredToolNames.Find(RequestedName);
+		return RegisteredName && !RegisteredName->IsEmpty() ? *RegisteredName : RequestedName;
+	}
+
 	FToolsetJsonSchema FToolset::GetJsonSchema() const
 	{
 		if (!IsEnabled())
