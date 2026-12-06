@@ -328,7 +328,28 @@ namespace EpicGames.Core
 		/// Creates a directory
 		/// </summary>
 		/// <param name="location">Location of the directory</param>
-		public static void CreateDirectory(DirectoryReference location) => Directory.CreateDirectory(location.FullName);
+		public static void CreateDirectory(DirectoryReference location)
+		{
+			int maxRetries = 5;
+			int baseDelayMs = 100;
+			for (int attempt = 1;; attempt++)
+			{
+				try
+				{
+					Directory.CreateDirectory(location.FullName);
+					return;
+				}
+				catch (IOException ex) when (attempt <= maxRetries && (ex.HResult & 0xFFFF) == 1450) // ERROR_NO_SYSTEM_RESOURCES. Can happen when using EpicVFS
+				{
+					// Exponential backoff (100ms, 200ms, 400ms, 800ms...) + random jitter
+					int backoff = baseDelayMs * (1 << (attempt - 1));
+#pragma warning disable CA5394
+					int jitter = Random.Shared.Next(0, baseDelayMs);
+#pragma warning restore CA5394
+					System.Threading.Thread.Sleep(backoff + jitter);
+				}
+			}
+		}
 
 		/// <summary>
 		/// Deletes a directory
