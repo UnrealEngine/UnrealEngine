@@ -38,20 +38,6 @@ public:
 	{
 		UE::Toolset::SetWorldContextResolver(
 			&UE::ToolsetRegistry::Private::ResolveWorldContextFromEngine);
-		UE::ToolsetRegistry::Analytics::SetCaptureProjectId([]() -> FString
-		{
-			if (FEngineAnalytics::IsAvailable())
-			{
-				for (const FAnalyticsEventAttribute& Attribute : FEngineAnalytics::GetProvider().GetDefaultEventAttributesSafe())
-				{
-					if (Attribute.GetName() == TEXT("UEFNProjectId"))
-					{
-						return Attribute.GetValue();
-					}
-				}
-			}
-			return {};
-		});
 		UE::ToolsetRegistry::Analytics::SetCanRecordEvent([](FStringView) { return FEngineAnalytics::IsAvailable(); });
 		UE::ToolsetRegistry::Analytics::SetRecordEvent([](const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
 		{
@@ -66,7 +52,6 @@ public:
 	{
 		UE::ToolsetRegistry::Analytics::SetRecordEvent({});
 		UE::ToolsetRegistry::Analytics::SetCanRecordEvent({});
-		UE::ToolsetRegistry::Analytics::SetCaptureProjectId({});
 		UE::Toolset::SetWorldContextResolver({});
 	}
 };

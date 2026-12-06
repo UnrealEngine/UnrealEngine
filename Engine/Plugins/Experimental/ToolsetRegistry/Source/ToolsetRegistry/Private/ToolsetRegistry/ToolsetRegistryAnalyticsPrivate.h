@@ -7,6 +7,5 @@
 namespace UE::ToolsetRegistry::Analytics
 {
 	bool CanRecordToolCall(FStringView ToolsetName);
-	FString CaptureProjectId();
-	void QueueToolCall(FString ToolsetName, FString ToolName, TOptional<FCallAttribution> Attribution, FString ProjectId, double DurationSeconds, bool bSuccess);
+	void QueueToolCall(FString ToolsetName, FString ToolName, TOptional<FCallAttribution> Attribution, double DurationSeconds, bool bSuccess);
 }

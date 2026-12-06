@@ -538,20 +538,18 @@ namespace UE::ToolsetRegistry
 		const bool bRecordAnalytics = Analytics::CanRecordToolCall(ToolsetName);
 		FString ToolName;
 		TOptional<FCallAttribution> Attribution;
-		FString ProjectId;
 		double StartSeconds = 0.0;
 		if (bRecordAnalytics)
 		{
 			ToolName = (*FoundToolsetHandler)->ResolveRegisteredToolName(ToolDescriptor.ToolName);
 			Attribution = Context.Attribution;
-			ProjectId = Analytics::CaptureProjectId();
 			StartSeconds = FPlatformTime::Seconds();
 		}
 
 		// Execute the tool.
 		return (*FoundToolsetHandler)->ExecuteTool(
 				ToolDescriptor.ToolName, JsonInput, MoveTemp(Context))
-			.Then([EditorStateGuard, bRecordAnalytics, ToolsetName = MoveTemp(ToolsetName), ToolName = MoveTemp(ToolName), Attribution = MoveTemp(Attribution), ProjectId = MoveTemp(ProjectId), StartSeconds](TFuture<TValueOrError<FString, FString>> Future) mutable
+			.Then([EditorStateGuard, bRecordAnalytics, ToolsetName = MoveTemp(ToolsetName), ToolName = MoveTemp(ToolName), Attribution = MoveTemp(Attribution), StartSeconds](TFuture<TValueOrError<FString, FString>> Future) mutable
 			{
 				const double DurationSeconds = bRecordAnalytics ? FPlatformTime::Seconds() - StartSeconds : 0.0;
 				TValueOrError<FString, FString> Result = Future.Consume();
@@ -561,7 +559,7 @@ namespace UE::ToolsetRegistry
 				Internal::RunOnMainThread([EditorStateGuard]() { EditorStateGuard->Release(); });
 				if (bRecordAnalytics)
 				{
-					Analytics::QueueToolCall(MoveTemp(ToolsetName), MoveTemp(ToolName), MoveTemp(Attribution), MoveTemp(ProjectId), DurationSeconds, Result.HasValue());
+					Analytics::QueueToolCall(MoveTemp(ToolsetName), MoveTemp(ToolName), MoveTemp(Attribution), DurationSeconds, Result.HasValue());
 				}
 				return Result;
 			});

@@ -16,7 +16,6 @@
 #include "Kismet2/BlueprintImpl.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
-#include "Misc/ScopeExit.h"
 #include "Tasks/Task.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/StrongObjectPtr.h"
@@ -132,8 +131,6 @@ namespace UE::ToolsetRegistry
 		TUniquePtr<Tests::FScopedToolCallCapture> AnalyticsCapture;
 		TArray<TMap<FString, FString>> Events;
 		bool bProviderAvailable = true;
-		FString ProjectId;
-		int32 ProjectCaptures = 0;
 	END_DEFINE_SPEC(FToolsetRegistrySpec)
 
 	void FToolsetRegistrySpec::Define()
@@ -327,12 +324,6 @@ namespace UE::ToolsetRegistry
 				using namespace UE::AsyncFunctionResult;
 
 				const auto DrainEvents = [] { FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread); };
-				const auto Dispatch = [this](auto&&... Arguments)
-				{
-					Analytics::FCaptureProjectId PreviousCapture = Analytics::SetCaptureProjectId([this] { ++ProjectCaptures; return ProjectId; });
-					ON_SCOPE_EXIT { Analytics::SetCaptureProjectId(MoveTemp(PreviousCapture)); };
-					return AnalyticsRegistry->ExecuteTool(Forward<decltype(Arguments)>(Arguments)...);
-				};
 
 				BeforeEach([this, DrainEvents]
 				{
@@ -354,8 +345,6 @@ namespace UE::ToolsetRegistry
 					check(AnalyticsEnabled);
 					AnalyticsOverride = MakeUnique<Tests::FScopedToolCallAnalyticsOverride>(*AnalyticsEnabled);
 					Events.Reset();
-					ProjectId.Reset();
-					ProjectCaptures = 0;
 					bProviderAvailable = true;
 					AnalyticsCapture = MakeUnique<Tests::FScopedToolCallCapture>(AnalyticsToolsetName, AnalyticsOverride->WasEnabled(), [this](const FString& Name, const TArray<FAnalyticsEventAttribute>& Attributes)
 					{
@@ -377,19 +366,18 @@ namespace UE::ToolsetRegistry
 					AnalyticsToolset.Reset();
 				});
 
-				It(TEXT("skips rejected dispatches"), [this, DrainEvents, Dispatch]
+				It(TEXT("skips rejected dispatches"), [this, DrainEvents]
 				{
-					TestTrue(TEXT("malformed descriptor fails"), Dispatch(FToolDescriptor{AnalyticsToolsetName, FString()}, TEXT("{}")).Get().HasError());
+					TestTrue(TEXT("malformed descriptor fails"), AnalyticsRegistry->ExecuteTool(FToolDescriptor{AnalyticsToolsetName, FString()}, TEXT("{}")).Get().HasError());
 					AddExpectedError(TEXT("Toolset 'MissingRegistryAnalytics' not found"), EAutomationExpectedMessageFlags::Contains, 1);
-					TestTrue(TEXT("missing toolset fails"), Dispatch(TEXT("MissingRegistryAnalytics.SomeTool"), TEXT("{}")).Get().HasError());
+					TestTrue(TEXT("missing toolset fails"), AnalyticsRegistry->ExecuteTool(TEXT("MissingRegistryAnalytics.SomeTool"), TEXT("{}")).Get().HasError());
 					DrainEvents();
 					TestEqual(TEXT("rejected calls emit no events"), Events.Num(), 0);
-					TestEqual(TEXT("rejected calls do not capture the project"), ProjectCaptures, 0);
 				});
 
-				It(TEXT("records a successful dispatch with the registered name"), [this, DrainEvents, Dispatch]
+				It(TEXT("records a successful dispatch with the registered name"), [this, DrainEvents]
 				{
-					TestTrue(TEXT("registered call accepts case variants"), Dispatch(AnalyticsToolsetName + TEXT(".sometool"), TEXT("{}")).Get().HasValue());
+					TestTrue(TEXT("registered call accepts case variants"), AnalyticsRegistry->ExecuteTool(AnalyticsToolsetName + TEXT(".sometool"), TEXT("{}")).Get().HasValue());
 					DrainEvents();
 					if (TestEqual(TEXT("success emits one event"), Events.Num(), 1))
 					{
@@ -403,9 +391,9 @@ namespace UE::ToolsetRegistry
 					}
 				});
 
-				It(TEXT("records attribution when a deferred dispatch fails"), [this, DrainEvents, Dispatch]
+				It(TEXT("records attribution when a deferred dispatch fails"), [this, DrainEvents]
 				{
-					TestTrue(TEXT("initial tool dispatch succeeds"), Dispatch(AnalyticsToolsetName + TEXT(".SomeTool"), TEXT("{}")).Get().HasValue());
+					TestTrue(TEXT("initial tool dispatch succeeds"), AnalyticsRegistry->ExecuteTool(AnalyticsToolsetName + TEXT(".SomeTool"), TEXT("{}")).Get().HasValue());
 					DrainEvents();
 					Events.Reset();
 
@@ -414,7 +402,7 @@ namespace UE::ToolsetRegistry
 					const FBlake3Hash ModelHash = Analytics::HashIdentifier(TEXT("test-model"));
 					FToolCallContext Context;
 					Context.Attribution = FCallAttribution{ECallRoute::EDA, ClientHash, ModelHash};
-					auto Pending = Dispatch(AnalyticsToolsetName + TEXT(".deferred"), TEXT("{}"), MoveTemp(Context));
+					auto Pending = AnalyticsRegistry->ExecuteTool(AnalyticsToolsetName + TEXT(".deferred"), TEXT("{}"), MoveTemp(Context));
 					DrainEvents();
 					TestEqual(TEXT("pending call has no event"), Events.Num(), 0);
 					Promise->EmplaceValue(MakeError(FString(TEXT("test error"))));
@@ -432,33 +420,16 @@ namespace UE::ToolsetRegistry
 					}
 				});
 
-				It(TEXT("records the project ID at dispatch"), [this, DrainEvents, Dispatch]
+				const auto VerifyDisabledDispatch = [this, DrainEvents]
 				{
 					const auto Promise = AnalyticsToolset->AddFakeToolCall(TEXT("Deferred"));
-					ProjectId = TEXT("project-at-dispatch");
-					auto Pending = Dispatch(AnalyticsToolsetName + TEXT(".Deferred"), TEXT("{}"));
-					ProjectId = TEXT("project-at-completion");
-					Promise->EmplaceValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
-					TestTrue(TEXT("deferred call succeeds"), Pending.Get().HasValue());
-					DrainEvents();
-					TestEqual(TEXT("project captured once"), ProjectCaptures, 1);
-					if (TestEqual(TEXT("dispatch emits one event"), Events.Num(), 1))
-					{
-						TestEqual(TEXT("project at dispatch"), Events[0].FindRef(TEXT("ToolCallProjectId")), TEXT("project-at-dispatch"));
-					}
-				});
-
-				const auto VerifyDisabledDispatch = [this, DrainEvents, Dispatch]
-				{
-					const auto Promise = AnalyticsToolset->AddFakeToolCall(TEXT("Deferred"));
-					auto Pending = Dispatch(AnalyticsToolsetName + TEXT(".Deferred"), TEXT("{}"));
+					auto Pending = AnalyticsRegistry->ExecuteTool(AnalyticsToolsetName + TEXT(".Deferred"), TEXT("{}"));
 					AnalyticsOverride->SetEnabled(true);
 					AnalyticsOverride->SetLegacyEnabled(true);
 					Promise->EmplaceValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 					TestTrue(TEXT("disabled analytics leaves dispatch intact"), Pending.Get().HasValue());
 					DrainEvents();
 					TestEqual(TEXT("dispatch with analytics disabled emits no event"), Events.Num(), 0);
-					TestEqual(TEXT("dispatch with analytics disabled does not capture the project"), ProjectCaptures, 0);
 				};
 
 				It(TEXT("honors the ToolsetRegistry analytics switch"), [this, VerifyDisabledDispatch]
@@ -473,23 +444,22 @@ namespace UE::ToolsetRegistry
 					VerifyDisabledDispatch();
 				});
 
-				It(TEXT("honors provider opt-out at dispatch"), [this, DrainEvents, Dispatch]
+				It(TEXT("honors provider opt-out at dispatch"), [this, DrainEvents]
 				{
 					const auto Promise = AnalyticsToolset->AddFakeToolCall(TEXT("Deferred"));
 					bProviderAvailable = false;
-					auto Pending = Dispatch(AnalyticsToolsetName + TEXT(".Deferred"), TEXT("{}"));
+					auto Pending = AnalyticsRegistry->ExecuteTool(AnalyticsToolsetName + TEXT(".Deferred"), TEXT("{}"));
 					bProviderAvailable = true;
 					Promise->EmplaceValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 					TestTrue(TEXT("opt-out leaves dispatch intact"), Pending.Get().HasValue());
 					DrainEvents();
 					TestEqual(TEXT("a call started during opt-out emits no event"), Events.Num(), 0);
-					TestEqual(TEXT("a call started during opt-out does not capture the project"), ProjectCaptures, 0);
 				});
 
-				It(TEXT("honors provider opt-out at completion"), [this, DrainEvents, Dispatch]
+				It(TEXT("honors provider opt-out at completion"), [this, DrainEvents]
 				{
 					const auto Promise = AnalyticsToolset->AddFakeToolCall(TEXT("Deferred"));
-					auto Pending = Dispatch(AnalyticsToolsetName + TEXT(".Deferred"), TEXT("{}"));
+					auto Pending = AnalyticsRegistry->ExecuteTool(AnalyticsToolsetName + TEXT(".Deferred"), TEXT("{}"));
 					bProviderAvailable = false;
 					Promise->EmplaceValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 					TestTrue(TEXT("opt-out leaves completion intact"), Pending.Get().HasValue());

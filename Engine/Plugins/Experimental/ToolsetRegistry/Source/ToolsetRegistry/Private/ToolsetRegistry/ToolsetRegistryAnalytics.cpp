@@ -14,7 +14,6 @@ namespace UE::ToolsetRegistry::Analytics
 {
 	static FRecordEvent RecordEvent;
 	static FCanRecordEvent CanRecordEvent;
-	static FCaptureProjectId CaptureProjectIdCallback;
 	static TAutoConsoleVariable<bool> CVarEnableAnalytics(TEXT("ToolsetRegistry.EnableAnalytics"), true, TEXT("Record ToolsetRegistry tool-call analytics."));
 	static TAutoConsoleVariable<bool> CVarLegacyEnableAnalytics(TEXT("ModelContextProtocol.EnableAnalytics"), true, TEXT("Set false to disable ToolsetRegistry tool-call analytics. Use ToolsetRegistry.EnableAnalytics for new configurations."));
 
@@ -44,19 +43,6 @@ namespace UE::ToolsetRegistry::Analytics
 		return CVarEnableAnalytics.GetValueOnGameThread() && CVarLegacyEnableAnalytics.GetValueOnGameThread() && RecordEvent && (!CanRecordEvent || CanRecordEvent(ToolsetName));
 	}
 
-	FCaptureProjectId SetCaptureProjectId(FCaptureProjectId Callback)
-	{
-		check(IsInGameThread());
-		Swap(CaptureProjectIdCallback, Callback);
-		return Callback;
-	}
-
-	FString CaptureProjectId()
-	{
-		check(IsInGameThread());
-		return CaptureProjectIdCallback ? CaptureProjectIdCallback() : FString();
-	}
-
 	static FString HashAttributionForEvent(const FBlake3Hash& Digest)
 	{
 		// A client can send arbitrary digest bytes in the MCP extension.
@@ -76,13 +62,13 @@ namespace UE::ToolsetRegistry::Analytics
 		}
 	}
 
-	void QueueToolCall(FString ToolsetName, FString ToolName, TOptional<FCallAttribution> Attribution, FString ProjectId, double DurationSeconds, bool bSuccess)
+	void QueueToolCall(FString ToolsetName, FString ToolName, TOptional<FCallAttribution> Attribution, double DurationSeconds, bool bSuccess)
 	{
 		if (!CVarEnableAnalytics.GetValueOnAnyThread() || !CVarLegacyEnableAnalytics.GetValueOnAnyThread())
 		{
 			return;
 		}
-		AsyncTask(ENamedThreads::GameThread, [ToolsetName = MoveTemp(ToolsetName), ToolName = MoveTemp(ToolName), Attribution = MoveTemp(Attribution), ProjectId = MoveTemp(ProjectId), DurationSeconds, bSuccess]()
+		AsyncTask(ENamedThreads::GameThread, [ToolsetName = MoveTemp(ToolsetName), ToolName = MoveTemp(ToolName), Attribution = MoveTemp(Attribution), DurationSeconds, bSuccess]()
 		{
 			if (!CanRecordToolCall(ToolsetName))
 			{
@@ -103,10 +89,6 @@ namespace UE::ToolsetRegistry::Analytics
 			if (CallAttribution.ModelNameHash.IsSet())
 			{
 				Attributes.Emplace(TEXT("ModelNameHash"), HashAttributionForEvent(CallAttribution.ModelNameHash.GetValue()));
-			}
-			if (!ProjectId.IsEmpty())
-			{
-				Attributes.Emplace(TEXT("ToolCallProjectId"), ProjectId);
 			}
 			RecordEvent(TEXT("ToolsetRegistry.ToolCall"), Attributes);
 		});
