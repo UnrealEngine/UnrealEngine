@@ -254,6 +254,22 @@ namespace UnrealGameSync
 		readonly Lock _offlineLock = new Lock();
 
 		/// <summary>
+		/// Sends the notifications of <see cref="OnModified"/> one at a time (<see cref="NotifyModified"/>)
+		/// </summary>
+		readonly Lock _notifyLock = new Lock();
+
+		/// <summary>
+		/// Guards <see cref="_stateVersion"/> and the changes of <see cref="Current"/> that go with it
+		/// </summary>
+		readonly Lock _stateLock = new Lock();
+
+		/// <summary>
+		/// How many changes this instance made to the state, so that the watcher of the file can tell when its snapshot is older
+		/// than the current state
+		/// </summary>
+		int _stateVersion;
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		public WorkspaceStateWrapper(DirectoryReference rootDir, Func<WorkspaceState> createNew)
@@ -297,6 +313,33 @@ namespace UnrealGameSync
 		/// <param name="action">Action to be called with the state to be modified</param>
 		public ReadOnlyWorkspaceState Modify(Action<WorkspaceState> action)
 		{
+			// The watcher of the file may not tell: the virtual drive of a p4x workspace raises no change notifications. Where it
+			// does, the listeners hear of the change twice.
+			ReadOnlyWorkspaceState state = ModifyFile(action);
+			NotifyModified();
+			return state;
+		}
+
+		/// <summary>
+		/// Tells the listeners about the current state. One at a time, and with the state as it is then rather than as one change
+		/// left it: changes made at the same time on other threads would otherwise reach the listeners out of order, and leave
+		/// them with an older state.
+		/// </summary>
+		void NotifyModified()
+		{
+			lock (_notifyLock)
+			{
+				OnModified?.Invoke(Current);
+			}
+		}
+
+		/// <summary>
+		/// Modifies the state in the file, or in memory while the workspace is offline
+		/// </summary>
+		/// <param name="action">Action to be called with the state to be modified</param>
+		/// <returns>The modified state</returns>
+		ReadOnlyWorkspaceState ModifyFile(Action<WorkspaceState> action)
+		{
 			for (; ; )
 			{
 				try
@@ -311,9 +354,7 @@ namespace UnrealGameSync
 						stream.Write(Utility.SerializeJson(state));
 						stream.SetLength(stream.Position);
 
-						Current = new ReadOnlyWorkspaceState(state);
-
-						return Current;
+						return SetModifiedState(new ReadOnlyWorkspaceState(state));
 					}
 				}
 				catch (IOException ex) when ((ex.HResult & 0xffff) == ERROR_SHARING_VIOLATION)
@@ -328,8 +369,7 @@ namespace UnrealGameSync
 					{
 						WorkspaceState state = Current.MutableCopy();
 						action(state);
-						Current = new ReadOnlyWorkspaceState(state);
-						return Current;
+						return SetModifiedState(new ReadOnlyWorkspaceState(state));
 					}
 				}
 			}
@@ -342,10 +382,41 @@ namespace UnrealGameSync
 		/// <returns>True when the workspace is offline, false otherwise</returns>
 		bool IsOffline() => P4X.P4XWorkspace.IsOffline(RootDir, null);
 
+		/// <summary>
+		/// Makes the state a change left the current one
+		/// </summary>
+		/// <param name="state">The state the change left</param>
+		/// <returns>The state</returns>
+		ReadOnlyWorkspaceState SetModifiedState(ReadOnlyWorkspaceState state)
+		{
+			lock (_stateLock)
+			{
+				Current = state;
+				_stateVersion++;
+			}
+			return state;
+		}
+
 		void OnModifiedInternal(object sender, FileSystemEventArgs e)
 		{
-			Current = GetSnapshot();
-			OnModified?.Invoke(Current);
+			lock (_notifyLock)
+			{
+				// A change made here while the file is read leaves a newer state than the one read, which is kept
+				int version;
+				lock (_stateLock)
+				{
+					version = _stateVersion;
+				}
+				ReadOnlyWorkspaceState snapshot = GetSnapshot();
+				lock (_stateLock)
+				{
+					if (version == _stateVersion)
+					{
+						Current = snapshot;
+					}
+				}
+				OnModified?.Invoke(Current);
+			}
 		}
 
 		const int ERROR_SHARING_VIOLATION = 32;
