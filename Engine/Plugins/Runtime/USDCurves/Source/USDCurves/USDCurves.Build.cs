@@ -12,6 +12,12 @@ namespace UnrealBuildTool.Rules
 			// RTTI, never emits
 			PrivateDefinitions.Add("WITH_USDCURVES_TESTS=" + (Target.Platform == UnrealTargetPlatform.Win64 ? "1" : "0"));
 
+			if (Target.Platform == UnrealTargetPlatform.Linux)
+			{
+				// The USD Python bindings resolve their CPython symbols at load time, from the interpreter the Python plugin loads
+				bIgnoreUnresolvedSymbols = true;
+			}
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
