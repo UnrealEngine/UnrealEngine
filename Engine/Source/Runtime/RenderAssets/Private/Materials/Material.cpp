@@ -14,6 +14,7 @@
 #include "MaterialDomain.h"
 #include "Materials/MaterialBuildHost.h"
 #include "Materials/MaterialCookHost.h"
+#include "Materials/MaterialDefaultPaths.h"
 #include "Materials/MaterialHost.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -24,6 +25,7 @@
 #include "MaterialShaderQualitySettings.h"
 #include "MaterialShaderType.h"
 #include "MaterialShared.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
 #include "Misc/PackagePath.h"
 #include "Misc/ScopeExit.h"
@@ -427,24 +429,11 @@ void UMaterial::ForceNoCompilationInPostLoad(bool bForceNoCompilation)
 static UMaterial* GDefaultMaterials[MD_MAX] = {0};
 static bool       GDefaultMaterialsInitialized[MD_MAX] = {false};
 
-static const TCHAR* GDefaultMaterialNames[MD_MAX] =
+//@todo - get a real MD_Volume default material (volume uses the surface default)
+static FString GetDefaultMaterialPath(int32 Domain)
 {
-	// Surface
-	TEXT("engine-ini:/Script/Engine.Engine.DefaultMaterialName"),
-	// Deferred Decal
-	TEXT("engine-ini:/Script/Engine.Engine.DefaultDeferredDecalMaterialName"),
-	// Light Function
-	TEXT("engine-ini:/Script/Engine.Engine.DefaultLightFunctionMaterialName"),
-	// Volume
-	//@todo - get a real MD_Volume default material
-	TEXT("engine-ini:/Script/Engine.Engine.DefaultMaterialName"),
-	// Post Process
-	TEXT("engine-ini:/Script/Engine.Engine.DefaultPostProcessMaterialName"),
-	// User Interface 
-	TEXT("engine-ini:/Script/Engine.Engine.DefaultMaterialName"),
-	// Virtual Texture
-	TEXT("engine-ini:/Script/Engine.Engine.DefaultMaterialName")
-};
+	return UE::Materials::ResolveDefaultMaterialPath((EMaterialDomain)Domain);
+}
 
 // Need to know if the default materials have been initialized in case dynamic shader preloading is enabled,
 // we don't want to kick preload shader jobs since they can call GetDefaultMaterial and causing a crash in InitDefaultMaterials.
@@ -458,8 +447,8 @@ bool UMaterialInterface::IsDefaultMaterialInitialized()
 
 UMaterial* TryResolveDefaultMaterial(int32 Domain)
 {
-	FString ResolvedPath = ResolveIniObjectsReference(GDefaultMaterialNames[Domain]);
-	return FindObject<UMaterial>(nullptr, *ResolvedPath);
+	const FString ResolvedPath = GetDefaultMaterialPath(Domain);
+	return ResolvedPath.IsEmpty() ? nullptr : FindObject<UMaterial>(nullptr, *ResolvedPath);
 }
 
 // We can save time if instead of blocking after compilation of each synchronous material we block after scheduling all of them
@@ -479,9 +468,9 @@ namespace MaterialImpl
 
 			if (!GDefaultMaterialsInitialized[Domain])
 			{
-				FString ResolvedPath = ResolveIniObjectsReference(GDefaultMaterialNames[Domain]);
-				GDefaultMaterials[Domain] = FindObject<UMaterial>(nullptr, *ResolvedPath);
-				checkf(GDefaultMaterials[Domain] != nullptr, TEXT("Cannot load default material '%s' [Domain=%s] from path '%s'"), GDefaultMaterialNames[Domain], *MaterialDomainString((EMaterialDomain)Domain), *ResolvedPath);
+				const FString ResolvedPath = GetDefaultMaterialPath(Domain);
+				GDefaultMaterials[Domain] = ResolvedPath.IsEmpty() ? nullptr : FindObject<UMaterial>(nullptr, *ResolvedPath);
+				checkf(GDefaultMaterials[Domain] != nullptr || ResolvedPath.IsEmpty(), TEXT("Cannot load default material [Domain=%s] from path '%s'. Check the default material keys in [%s] in the engine ini."), *MaterialDomainString((EMaterialDomain)Domain), *ResolvedPath, UE::Materials::DefaultMaterialsConfigSection);
 				if (GDefaultMaterials[Domain])
 				{
 					GDefaultMaterials[Domain]->AddToRoot();
@@ -531,6 +520,24 @@ void UMaterialInterface::InitDefaultMaterials()
 			return;
 		}
 
+		// No default material named (a layer 1 game): record every domain as null once, so later calls read no config.
+		// Before the base ini files are loaded the path is empty too; then a later call tries again.
+		if (GetDefaultMaterialPath(MD_Surface).IsEmpty())
+		{
+			if (GConfig && GConfig->IsReadyForUse())
+			{
+				bDefaultMaterialInitializationStarted = true;
+				for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
+				{
+					GDefaultMaterials[Domain] = nullptr;
+					GDefaultMaterialsInitialized[Domain] = true;
+				}
+				bDefaultMaterialInitialized = true;
+				GPoolSpecialMaterialsCompileJobs = false; // nothing to pool: synchronous compiles block as usual
+			}
+			return;
+		}
+
 		// We only do this step once, launch async loading tasks with top priority to fullfill these requests as soon as possible.
 		// When done loading, these will call ConditionalFinishInitialization which handles the remaining of the initialization.
 		bDefaultMaterialInitializationStarted = true;
@@ -543,7 +550,12 @@ void UMaterialInterface::InitDefaultMaterials()
 		
 		for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
 		{
-			FString ResolvedPath = ResolveIniObjectsReference(GDefaultMaterialNames[Domain]);
+			const FString ResolvedPath = GetDefaultMaterialPath(Domain);
+			if (ResolvedPath.IsEmpty())
+			{
+				MaterialImpl::ConditionalFinishInitialization(Domain); // no default for this domain: null
+				continue;
+			}
 
 			FLoadPackageAsyncOptionalParams Params;
 			Params.PackagePriority = MAX_int32;
@@ -618,15 +630,6 @@ void UMaterialInterface::PostCDOContruct()
 {
 	if (FPlatformProperties::RequiresCookedData())
 	{
-		// Projects that cook no default materials (e.g. Layer1) skip the eager load. A later GetDefaultMaterial call still initializes on demand.
-		const FString SurfacePath = ResolveIniObjectsReference(GDefaultMaterialNames[MD_Surface]);
-		const FName SurfacePackageName = FTopLevelAssetPath(SurfacePath).GetPackageName();
-		FPackagePath SurfacePackagePath;
-		if (SurfacePackageName.IsNone() || !FPackagePath::TryFromPackageName(SurfacePackageName, SurfacePackagePath) || !FPackageName::DoesPackageExist(SurfacePackagePath))
-		{
-			return;
-		}
-
 		UMaterial::StaticClass()->GetDefaultObject();
 		UMaterialInterface::InitDefaultMaterials();
 	}
@@ -656,6 +659,11 @@ void UMaterialInterface::PostLoadDefaultMaterials()
 
 			for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
 			{
+				if (GetDefaultMaterialPath(Domain).IsEmpty()) // no default for this domain
+				{
+					continue;
+				}
+
 				UMaterial* Material = TryResolveDefaultMaterial(Domain);
 				if (OnStack.Contains(Material))
 				{
@@ -678,11 +686,12 @@ void UMaterialInterface::PostLoadDefaultMaterials()
 	}
 }
 
+// Domains initialized as null have no default and are skipped. Runs on material instance PostLoad: no config reads.
 void UMaterialInterface::AssertDefaultMaterialsExist()
 {
 	for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
 	{
-		check(GDefaultMaterials[Domain] != NULL);
+		check(GDefaultMaterials[Domain] != NULL || GDefaultMaterialsInitialized[Domain]);
 	}
 }
 
@@ -690,6 +699,10 @@ void UMaterialInterface::AssertDefaultMaterialsPostLoaded()
 {
 	for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
 	{
+		if (GDefaultMaterials[Domain] == nullptr && GDefaultMaterialsInitialized[Domain])
+		{
+			continue;
+		}
 		check(GDefaultMaterials[Domain] != NULL);
 		check(!GDefaultMaterials[Domain]->HasAnyFlags(RF_NeedPostLoad));
 	}
@@ -975,12 +988,15 @@ UMaterial* UMaterial::GetDefaultMaterial(EMaterialDomain Domain)
 
 	if (!GDefaultMaterialsInitialized[Domain])
 	{
-		FString ResolvedPath = ResolveIniObjectsReference(GDefaultMaterialNames[Domain]);
-		LoadObject<UMaterial>(nullptr, *ResolvedPath, nullptr, LOAD_DisableDependencyPreloading, nullptr);
+		const FString ResolvedPath = GetDefaultMaterialPath(Domain);
+		if (!ResolvedPath.IsEmpty())
+		{
+			LoadObject<UMaterial>(nullptr, *ResolvedPath, nullptr, LOAD_DisableDependencyPreloading, nullptr);
+		}
 		MaterialImpl::ConditionalFinishInitialization(Domain);
 	}
 
-	check(GDefaultMaterials[Domain] != nullptr);
+	checkf(GDefaultMaterials[Domain] != nullptr, TEXT("No default material is named for [Domain=%s]. Name one in [%s] in the engine ini."), *MaterialDomainString(Domain), UE::Materials::DefaultMaterialsConfigSection);
 	UMaterial* Default = GDefaultMaterials[Domain];
 	return Default;
 }
