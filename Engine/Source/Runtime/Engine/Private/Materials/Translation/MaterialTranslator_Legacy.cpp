@@ -6,9 +6,10 @@
 
 #if WITH_EDITOR
 
-#include "Materials/HLSLMaterialTranslator.h"
 #include "MaterialShaderType.h"
 #include "MaterialShared.h"
+#include "Materials/HLSLMaterialTranslator.h"
+#include "Materials/MaterialSharedBuild.h"
 #include "ShaderCompiler.h"
 
 // Drives the legacy HLSL translator for materials that do not use the MIR path.

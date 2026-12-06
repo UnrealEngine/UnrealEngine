@@ -14,6 +14,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxDefs.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialInterfaceBuildData.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Object.h"
@@ -587,7 +588,7 @@ void SMaterialDynamicParametersOverviewTree::CreateGroupsWidget()
 																FTextureParameterValue, ParameterValue),
 															DeferredSearches, UnsortedParameters);
 		}
-		else if (PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UMaterialInstance, FontParameterValues))
+		else if (PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(FMaterialInstanceEngineProperties, FontParameterValues))
 		{
 			Utilities::AddParameters<FFontParameterValue>(PropertyHandle,
 															GET_MEMBER_NAME_CHECKED(

@@ -44,6 +44,7 @@
 #include "Modules/ModuleManager.h"
 #include "ObjectCacheContext.h"
 #include "Materials/MaterialTexturesSamplingCacheRefresh.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
@@ -102,36 +103,12 @@ static TAutoConsoleVariable<bool> CVarRecompileShadersOnSave(
 	TEXT("Default: false"),
 	ECVF_ReadOnly);
 
-static TAutoConsoleVariable<bool> CVarMaterialLogErrorOnFailure(
-	TEXT("r.MaterialLogErrorOnFailure"),
-	false,
-	TEXT("When enabled, when a material fails to translate it will issue an Error instead of a Warning.\n")
-	TEXT("Default: false"),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<bool> CVarMaterialInstanceLogErrorOnFailure(
-	TEXT("r.MaterialInstanceLogErrorOnFailure"),
-	false,
-	TEXT("When enabled, when a material instance fails to translate it will issue an Error instead of a Warning.\n")
-	TEXT("Default: false"),
-	ECVF_RenderThreadSafe);
-
 static TAutoConsoleVariable<bool> CVarMaterialShaderCompileLogErrorOnFailure(
 	TEXT("r.MaterialShaderCompileLogErrorOnFailure"),
 	false,
 	TEXT("When enabled, when shader compile jobs for a material or material instance fail it will issue an Error instead of a Warning.\n")
 	TEXT("Default: false"),
 	ECVF_RenderThreadSafe);
-
-bool ShouldMaterialLogErrorOnFailure()
-{
-	return CVarMaterialLogErrorOnFailure.GetValueOnAnyThread();
-}
-
-bool ShouldMaterialInstanceLogErrorOnFailure()
-{
-	return CVarMaterialInstanceLogErrorOnFailure.GetValueOnAnyThread();
-}
 
 bool ShouldMaterialShaderCompileLogErrorOnFailure()
 {

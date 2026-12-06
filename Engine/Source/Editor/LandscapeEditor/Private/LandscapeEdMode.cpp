@@ -9,6 +9,7 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "SceneView.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Engine/Texture2D.h"

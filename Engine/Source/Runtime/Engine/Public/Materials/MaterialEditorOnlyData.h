@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialInterfaceEditorOnlyData.h"
 #include "Shader/ShaderTypes.h"
 #include "StaticParameterSet.h"
 #include "Templates/SharedPointer.h"
@@ -13,8 +14,9 @@
 
 #include "MaterialEditorOnlyData.generated.h"
 
+#define UE_API ENGINE_API
+
 class UAssetUserData;
-struct FMaterialCachedExpressionEditorOnlyData;
 
 // Material input structs.
 //@warning: manually mirrored in MaterialExpressionIO.h
@@ -187,25 +189,6 @@ struct FParameterGroupData
 	}
 };
 
-UCLASS(Optional)
-class UMaterialInterfaceEditorOnlyData : public UObject
-{
-	GENERATED_BODY()
-public:
-	UMaterialInterfaceEditorOnlyData();
-	UMaterialInterfaceEditorOnlyData(FVTableHelper& Helper);
-	ENGINE_API virtual ~UMaterialInterfaceEditorOnlyData();
-
-	//~ Begin UObject Interface.
-	ENGINE_API virtual void Serialize(FArchive& Ar) override;
-	//~ End UObject Interface.
-
-	TSharedPtr<FMaterialCachedExpressionEditorOnlyData> CachedExpressionData;
-
-	/** Set if CachedExpressionData was loaded from disk, should typically be true when running with cooked data, and false in the editor */
-	bool bLoadedCachedExpressionData = false;
-};
-
 UCLASS(MinimalAPI, Optional)
 class UMaterialEditorOnlyData : public UMaterialInterfaceEditorOnlyData
 {
@@ -321,17 +304,10 @@ public:
 	bool bIsSubsutrateAutoConvertedAndNotSaved = false;
 
 	/** Reset the version of the Substrate's auto-conversion applied to this material */
-	ENGINE_API void ResetSubstrateConversionVersion();
+	UE_API void ResetSubstrateConversionVersion();
 
 	/** Return true if the Substrate's auto-conversion applied to this material */
-	ENGINE_API bool IsSubstrateAutoConverted() const;
+	UE_API bool IsSubstrateAutoConverted() const;
 };
 
-UCLASS(MinimalAPI, Optional)
-class UMaterialInstanceEditorOnlyData : public UMaterialInterfaceEditorOnlyData
-{
-	GENERATED_BODY()
-public:
-	UPROPERTY()
-	FStaticParameterSetEditorOnlyData StaticParameters;
-};
+#undef UE_API

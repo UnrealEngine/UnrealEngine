@@ -9,6 +9,7 @@
 #endif
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialParameters.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "MaterialShared.h" // FMaterialUpdateContext
 #include "StaticParameterSet.h"

@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Shader/PreshaderPrivate.h"
+#include "Shader/PreshaderDebug.h"
 
 #if WITH_EDITOR
 
 #include "Materials/MaterialUniformExpressions.h"
+#include "Shader/PreshaderPrivate.h"
 #include "Shader/ShaderValueCodegen.h"
 
 namespace UE

@@ -26,6 +26,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialParameters.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "MaterialDomain.h"
 #include "Misc/StringBuilder.h"
 #include "SceneInterface.h"

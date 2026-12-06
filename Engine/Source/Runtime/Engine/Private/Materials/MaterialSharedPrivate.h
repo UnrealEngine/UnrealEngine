@@ -46,6 +46,36 @@ struct FAppendToClassSchemaContext;
 struct FMaterialResourceForCooking;
 class UMaterialExpressionCustom;
 
+/** Returns true if the current thread is deserializing a material shader map on its DDC completion callback. */
+bool IsDeserializingMaterialShaderMapOnCompletion();
+
+/** Queues a material whose shader map predates a late type it is asked for; at most once per material per batch. Any thread. */
+void QueueLateShaderMaterialRecompile(const FMaterial* Material);
+
+/** Starts a new batch: materials may be queued once more. Call when late types arrive. */
+void ResetLateShaderMaterialRecompiles();
+
+/** Recompiles the special engine materials, which the renderer falls back to, and waits for them. Game thread. */
+void RecompileSpecialEngineMaterialsForLateTypes();
+
+/** Recompiles queued materials. Game thread, once per frame. Returns the number recompiled. */
+int32 ProcessLateShaderMaterialRecompiles();
+
+/**
+ * Waits for the material shader maps being deserialized on the threads completing their DDC request, after which Get
+ * deserializes them on the waiting thread until ResumeDeserializingMaterialShaderMapsOnCompletion. Game thread.
+ */
+void StopDeserializingMaterialShaderMapsOnCompletion();
+void ResumeDeserializingMaterialShaderMapsOnCompletion();
+
+/** Called for every material shader to update the appropriate stats. */
+void UpdateMaterialShaderCompilingStats(const FMaterial* Material);
+
+#if ALLOW_SHADERMAP_DEBUG_DATA
+/** RW lock held shared while DDC completion threads deserialize shader maps, exclusive when iterating AllMaterialShaderMaps. */
+FRWLock& GetDeserializingMaterialShaderMapsLock();
+#endif
+
 namespace UE::MaterialInterface::Private
 {
 
@@ -201,13 +231,6 @@ namespace UE::MaterialDebug
 	 */
 	void ReportShaderDebugInfoPath(const FMaterial& Material, EShaderPlatform ShaderPlatform);
 }
-
-/** Builds a conservative-vs-compilation shader parameter diff string for the given material. */
-FString DescribeCompilationShaderParametersDifferences(const FMaterial* InMaterial, const FCompilationShaderParameters& InCompilationParams);
-
-/** Returns a field-by-field diff of two FMaterialShaderParametersBase structs. */
-FString DescribeShaderParameterDifferences(const FMaterialShaderParametersBase& A,
-		const FMaterialShaderParametersBase& B, const TCHAR* LabelA = TEXT("A"), const TCHAR* LabelB = TEXT("B"));
 
 ///////////////////////////////////////////////////////
 // CompactBinary interface for FRecordedMaterialResourceForCooking

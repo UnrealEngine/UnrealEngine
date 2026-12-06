@@ -9,6 +9,7 @@
 #include "MeshMaterialShaderType.h"
 
 #include "MaterialShared.h"
+#include "Materials/MaterialSharedPrivate.h"
 #include "ShaderCompiler.h"
 #include "ShaderDiagnostics.h"
 #include "VertexFactory.h"
@@ -171,22 +172,6 @@ FShader* FinishCompileMeshMaterialShaderImpl(
 	CurrentJob.Output.ParameterMap.VerifyBindingsAreComplete(ShaderType.GetName(), CurrentJob.Output.Target, CurrentJob.Key.VFType);
 
 	return Shader;
-}
-
-void SetupMeshMaterialShaderCompileEnvironmentImpl(
-	const FMeshMaterialShaderType& ShaderType,
-	EShaderPlatform Platform,
-	const FMaterialShaderParameters& MaterialParameters,
-	const FVertexFactoryType* VertexFactoryType,
-	int32 PermutationId,
-	EShaderPermutationFlags Flags,
-	FShaderCompilerEnvironment& Environment)
-{
-	// Set precision environment first, so shader type has a chance to override it
-	MaterialParameters.SetupPrecisionCompileEnvironment(Platform, Environment);
-
-	// Allow the shader type to modify its compile environment.
-	ShaderType.ModifyCompilationEnvironment(FMeshMaterialShaderPermutationParameters(Platform, MaterialParameters, VertexFactoryType, PermutationId, Flags), Environment);
 }
 
 } // namespace UE::Materials::Private

@@ -8,6 +8,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/VolumeTexture.h"
 #include "EngineModule.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "RendererInterface.h"
 #include "RenderingThread.h"
 #include "Streaming/TextureStreamingHelpers.h"

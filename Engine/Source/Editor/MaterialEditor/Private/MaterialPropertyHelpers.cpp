@@ -34,6 +34,7 @@
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceBuildData.h"
+#include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialExpressionParameter.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Materials/MaterialExpressionFontSampleParameter.h"
@@ -538,15 +539,16 @@ FReply FMaterialPropertyHelpers::OnClickedSaveNewFunctionInstance(class UMateria
 				UMaterialInstance* EditedInstance = Cast<UMaterialInstance>(FunctionPreviewMaterial);
 				if (EditedInstance)
 				{
+					const FMaterialInstanceEngineProperties& EditedEngineProps = EditedInstance->GetPartial<FMaterialInstanceEngineProperties>();
 					ChildInstance->ScalarParameterValues = EditedInstance->ScalarParameterValues;
 					ChildInstance->VectorParameterValues = EditedInstance->VectorParameterValues;
 					ChildInstance->DoubleVectorParameterValues = EditedInstance->DoubleVectorParameterValues;
 					ChildInstance->TextureParameterValues = EditedInstance->TextureParameterValues;
-					ChildInstance->TextureCollectionParameterValues = EditedInstance->TextureCollectionParameterValues;
-					ChildInstance->RuntimeVirtualTextureParameterValues = EditedInstance->RuntimeVirtualTextureParameterValues;
-					ChildInstance->SparseVolumeTextureParameterValues = EditedInstance->SparseVolumeTextureParameterValues;
-					ChildInstance->ToonProfileParameterValues = EditedInstance->ToonProfileParameterValues;
-					ChildInstance->FontParameterValues = EditedInstance->FontParameterValues;
+					ChildInstance->TextureCollectionParameterValues = EditedEngineProps.TextureCollectionParameterValues;
+					ChildInstance->RuntimeVirtualTextureParameterValues = EditedEngineProps.RuntimeVirtualTextureParameterValues;
+					ChildInstance->SparseVolumeTextureParameterValues = EditedEngineProps.SparseVolumeTextureParameterValues;
+					ChildInstance->ToonProfileParameterValues = EditedEngineProps.ToonProfileParameterValues;
+					ChildInstance->FontParameterValues = EditedEngineProps.FontParameterValues;
 
 					const FStaticParameterSet& StaticParameters = EditedInstance->GetStaticParameters();
 					ChildInstance->StaticSwitchParameterValues = StaticParameters.StaticSwitchParameters;
@@ -634,15 +636,16 @@ FReply FMaterialPropertyHelpers::OnClickedSaveNewLayerInstance(class UMaterialFu
 				UMaterialInstance* EditedInstance = Cast<UMaterialInstance>(FunctionPreviewMaterial);
 				if (EditedInstance)
 				{
+					const FMaterialInstanceEngineProperties& EditedEngineProps = EditedInstance->GetPartial<FMaterialInstanceEngineProperties>();
 					ChildInstance->ScalarParameterValues = EditedInstance->ScalarParameterValues;
 					ChildInstance->VectorParameterValues = EditedInstance->VectorParameterValues;
 					ChildInstance->DoubleVectorParameterValues = EditedInstance->DoubleVectorParameterValues;
 					ChildInstance->TextureParameterValues = EditedInstance->TextureParameterValues;
-					ChildInstance->TextureCollectionParameterValues = EditedInstance->TextureCollectionParameterValues;
-					ChildInstance->RuntimeVirtualTextureParameterValues = EditedInstance->RuntimeVirtualTextureParameterValues;
-					ChildInstance->SparseVolumeTextureParameterValues = EditedInstance->SparseVolumeTextureParameterValues;
-					ChildInstance->ToonProfileParameterValues = EditedInstance->ToonProfileParameterValues;	
-					ChildInstance->FontParameterValues = EditedInstance->FontParameterValues;
+					ChildInstance->TextureCollectionParameterValues = EditedEngineProps.TextureCollectionParameterValues;
+					ChildInstance->RuntimeVirtualTextureParameterValues = EditedEngineProps.RuntimeVirtualTextureParameterValues;
+					ChildInstance->SparseVolumeTextureParameterValues = EditedEngineProps.SparseVolumeTextureParameterValues;
+					ChildInstance->ToonProfileParameterValues = EditedEngineProps.ToonProfileParameterValues;
+					ChildInstance->FontParameterValues = EditedEngineProps.FontParameterValues;
 
 					const FStaticParameterSet& StaticParameters = EditedInstance->GetStaticParameters();
 					ChildInstance->StaticSwitchParameterValues = StaticParameters.StaticSwitchParameters;

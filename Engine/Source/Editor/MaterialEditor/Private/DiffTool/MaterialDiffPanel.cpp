@@ -21,6 +21,7 @@
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionStaticBool.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "SMaterialEditorViewport.h"
 #include "SMyBlueprint.h"
 #include "Widgets/Layout/SBox.h"

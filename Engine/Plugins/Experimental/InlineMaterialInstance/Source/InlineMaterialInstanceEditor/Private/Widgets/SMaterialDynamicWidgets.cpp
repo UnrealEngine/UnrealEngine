@@ -6,6 +6,7 @@
 #include "Editor.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInstanceEngineData.h"
 #include "PropertyCustomizationHelpers.h"
 #include "SMaterialDynamicParametersPanelWidget.h"
 #include "ScopedTransaction.h"
@@ -198,8 +199,10 @@ FReply SMaterialDynamicView::OnCopyToOriginalButtonClicked() const
 	ParentMaterialInstance->ScalarParameterValues = MaterialInstanceDynamic->ScalarParameterValues;
 	ParentMaterialInstance->VectorParameterValues = MaterialInstanceDynamic->VectorParameterValues;
 	ParentMaterialInstance->TextureParameterValues = MaterialInstanceDynamic->TextureParameterValues;
-	ParentMaterialInstance->RuntimeVirtualTextureParameterValues = MaterialInstanceDynamic->RuntimeVirtualTextureParameterValues;
-	ParentMaterialInstance->FontParameterValues = MaterialInstanceDynamic->FontParameterValues;
+	FMaterialInstanceEngineProperties& ParentEngineProps = ParentMaterialInstance->GetPartial<FMaterialInstanceEngineProperties>();
+	const FMaterialInstanceEngineProperties& DynamicEngineProps = MaterialInstanceDynamic->GetPartial<FMaterialInstanceEngineProperties>();
+	ParentEngineProps.RuntimeVirtualTextureParameterValues = DynamicEngineProps.RuntimeVirtualTextureParameterValues;
+	ParentEngineProps.FontParameterValues = DynamicEngineProps.FontParameterValues;
 	ParentMaterialInstance->UpdateStaticPermutation();
 	ParentMaterialInstance->Modify();
 

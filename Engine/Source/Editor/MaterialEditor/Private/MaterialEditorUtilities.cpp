@@ -9,6 +9,7 @@
 #include "MaterialGraph/MaterialGraphNode_Composite.h"
 #include "IMaterialEditor.h"
 
+#include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"

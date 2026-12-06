@@ -1457,7 +1457,7 @@ static MIR::FValueRef EmitVirtualRead(FMaterialEmitter& Em, MIR::FValueRef Textu
 	}
 
 	const EMaterialSamplerType SamplerType = GetVirtualSamplerType(Em, Texture, Attributes.SamplerType);
-	const MIR::EExternOutputPrecision OutputPrecision = IsLDRSamplerType(SamplerType) && !IsHDRTexture(GetTextureObject(Texture))
+	const MIR::EExternOutputPrecision OutputPrecision = IsLDRSamplerType(SamplerType) && !IsHDRTexture(Cast<UTexture>(GetTextureObject(Texture)))
 		? MIR::EExternOutputPrecision::Half
 		: MIR::EExternOutputPrecision::Full;
 	MIR::FValueRef Result = Em.Extern<FVirtualTextureSampleExtern>({ SamplerType, Attributes.SamplerSourceMode, INDEX_NONE, OutputPrecision, VirtualTextureScalability::IsAnisotropicFilteringEnabled() && MipValueMode != TMVM_MipLevel, Attributes.bPointSample, }, Texture, TexCoord, MipValue, TexCoordDdx, TexCoordDdy, PageTable);

@@ -13,9 +13,11 @@
 #include "StaticParameterSet.h"
 #include "Editor/UnrealEdTypes.h"
 #include "Engine/BlendableInterface.h"
-#include "Materials/MaterialInstanceBasePropertyOverrides.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialInstanceBasePropertyOverrides.h"
+#include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "MaterialEditorInstanceConstant.generated.h"
 
 class UDEditorParameterValue;

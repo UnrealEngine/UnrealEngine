@@ -5,13 +5,15 @@
 #include "Misc/App.h"
 #include "ShowFlags.h"
 #include "SceneView.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionInstance.h"
-#include "Materials/Material.h"
+#include "Materials/MaterialFunctionInterfaceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterfaceBuildData.h"
 #include "RenderingThread.h"
 #include "ThumbnailHelpers.h"
+#include "RenderingThread.h"
 #include "Slate/WidgetRenderer.h"
 #include "Widgets/Images/SImage.h"
 #include "SlateMaterialBrush.h"
@@ -102,7 +104,9 @@ void UMaterialFunctionThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y,
 			}
 
 			EMaterialFunctionUsage FunctionUsage = bIsFunctionInstancePreview ? MatFuncInst->GetMaterialFunctionUsage() : MatFunc->GetMaterialFunctionUsage();
-			UThumbnailInfo* ThumbnailInfo = bIsFunctionInstancePreview ? MatFuncInst->ThumbnailInfo : MatFunc->ThumbnailInfo;
+			UThumbnailInfo* ThumbnailInfo = bIsFunctionInstancePreview
+				? MatFuncInst->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo
+				: MatFunc->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo;
 
 			if (PreviewMaterial)
 			{

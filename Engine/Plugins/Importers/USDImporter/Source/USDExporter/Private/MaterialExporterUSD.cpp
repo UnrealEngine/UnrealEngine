@@ -31,6 +31,7 @@
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
+#include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialShared.h"
 #include "Misc/EngineVersion.h"
@@ -150,7 +151,8 @@ namespace UE::MaterialExporterUSD::Private
 				VersionHash.UpdateWithString(*TexturePath, TexturePath.Len());
 				VersionHash.Update(reinterpret_cast<const uint8*>(&Parameter.ExpressionGUID), sizeof(Parameter.ExpressionGUID));
 			}
-			for (const FRuntimeVirtualTextureParameterValue& Parameter : Instance->RuntimeVirtualTextureParameterValues)
+			const FMaterialInstanceEngineProperties& InstanceEngineProps = Instance->GetPartial<FMaterialInstanceEngineProperties>();
+			for (const FRuntimeVirtualTextureParameterValue& Parameter : InstanceEngineProps.RuntimeVirtualTextureParameterValues)
 			{
 				uint32 NameHash = GetTypeHash(Parameter.ParameterInfo.Name);
 				VersionHash.Update(reinterpret_cast<const uint8*>(&NameHash), sizeof(uint32));
@@ -161,7 +163,7 @@ namespace UE::MaterialExporterUSD::Private
 				VersionHash.UpdateWithString(*TexturePath, TexturePath.Len());
 				VersionHash.Update(reinterpret_cast<const uint8*>(&Parameter.ExpressionGUID), sizeof(Parameter.ExpressionGUID));
 			}
-			for (const FFontParameterValue& Parameter : Instance->FontParameterValues)
+			for (const FFontParameterValue& Parameter : InstanceEngineProps.FontParameterValues)
 			{
 				uint32 NameHash = GetTypeHash(Parameter.ParameterInfo.Name);
 				VersionHash.Update(reinterpret_cast<const uint8*>(&NameHash), sizeof(uint32));

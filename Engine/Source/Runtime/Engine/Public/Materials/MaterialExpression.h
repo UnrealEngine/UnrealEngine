@@ -847,3 +847,20 @@ struct FExpressionOutputIterator
 };
 
 #endif // WITH_EDITOR
+
+/** Returns whether the given expression class is allowed. */
+UE_DEPRECATED(5.8, "Should call UMaterialExpression::IsAllowedIn on the Class' DefaultObject")
+extern ENGINE_API bool IsAllowedExpressionType(const UClass* Class, const bool bMaterialFunction);
+
+/** Parses a string into multiple lines, for use with tooltips. */
+extern ENGINE_API void ConvertToMultilineToolTip(const FString& InToolTip, const int32 TargetLineLength, TArray<FString>& OutToolTip);
+
+/** Given a combination of EMaterialValueType flags, get text descriptions of all types */
+UE_DEPRECATED(5.8, "Use the GetMaterialValueTypeDescriptions(EMaterialValueType...) overload instead")
+extern ENGINE_API void GetMaterialValueTypeDescriptions(const uint32 MaterialValueType, TArray<FText>& OutDescriptions);
+extern ENGINE_API void GetMaterialValueTypeDescriptions(const EMaterialValueType MaterialValueType, TArray<FText>& OutDescriptions);
+
+/** Check whether a combination of EMaterialValueType flags can be connected */
+UE_DEPRECATED(5.8, "Use the CanConnectMaterialValueTypes(EMaterialValueType, EMaterialValueType) overload instead")
+extern ENGINE_API bool CanConnectMaterialValueTypes(const uint32 InputType, const uint32 OutputType);
+extern ENGINE_API bool CanConnectMaterialValueTypes(const EMaterialValueType InputType, const EMaterialValueType OutputType);

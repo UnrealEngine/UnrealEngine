@@ -88,7 +88,7 @@ namespace UE::MaterialOnDemandShaders::Private
 
 namespace UE::MaterialOnDemandShaders
 {
-	IMaterialOnDemandShaderProvider* GetProvider()
+	static IMaterialOnDemandShaderProvider* GetEngineProvider()
 	{
 #if WITH_ODSC
 		if (FODSCManager::IsODSCActive())
@@ -103,49 +103,18 @@ namespace UE::MaterialOnDemandShaders
 #endif
 	}
 
-#if WITH_EDITOR
-	void RequestRecompileOfCookedShaders(const FMaterial& Material, const FVertexFactoryType* VertexFactoryType, const FMaterialShaders& Shaders)
+	struct FEngineOnDemandShaderProviderRegistration
 	{
-		if (const TOptional<FMaterialRecompileRequest> Request = MakeRecompileRequestForCookedShaders(Material, VertexFactoryType, Shaders))
+		FEngineOnDemandShaderProviderRegistration()
 		{
-			if (IMaterialOnDemandShaderProvider* Provider = GetProvider())
-			{
-				Provider->RequestRecompile(Material, VertexFactoryType, Request->ShaderTypes);
-			}
+			SetProviderGetter(&GetEngineProvider);
 		}
-	}
-
-	TOptional<FMaterialRecompileRequest> MakeRecompileRequestForCookedShaders(const FMaterial& Material, const FVertexFactoryType* VertexFactoryType,
-		const FMaterialShaders& Shaders)
-	{
-		if (!Shaders.ShaderMap)
+		~FEngineOnDemandShaderProviderRegistration()
 		{
-			return {};
+			SetProviderGetter(nullptr);
 		}
-		const FMaterialShaderMap& ShaderMap = static_cast<const FMaterialShaderMap&>(*Shaders.ShaderMap);
-		const bool bCookedShaderMap = ShaderMap.GetShaderMapId().IsCookedId();
-		const FShaderMapResource* Resource = ShaderMap.GetResource();
-
-		// Imported code is only ever cooked shaders': removing an imported shader removes all shaders with its code, and the code
-		// (FMaterial::RemoveImportedShaders), so a compiled shader never shares it.
-		FMaterialRecompileRequest Request{ FWeakObjectPtr(Material.GetMaterialInterface()), &Material, Material.GetShaderPlatform(), VertexFactoryType };
-		bool bHasCookedShader = false;
-		for (const FShader* Shader : Shaders.Shaders)
-		{
-			if (Shader)
-			{
-				// The shaders are compiled together, as their stages are.
-				Request.ShaderTypes.Add(Shader->GetType(ShaderMap.GetPointerTable()));
-				bHasCookedShader |= bCookedShaderMap || (Resource && Resource->IsImportedShader(Shader->GetResourceIndex()));
-			}
-		}
-		if (!bHasCookedShader)
-		{
-			return {};
-		}
-		return Request;
-	}
-#endif
+	};
+	static FEngineOnDemandShaderProviderRegistration GEngineOnDemandShaderProviderRegistration;
 }
 
 #if WITH_EDITOR

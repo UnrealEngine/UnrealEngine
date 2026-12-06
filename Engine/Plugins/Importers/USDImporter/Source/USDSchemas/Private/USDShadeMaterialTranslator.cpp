@@ -21,6 +21,7 @@
 #include "Engine/Texture.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "MaterialShared.h"
 #include "Misc/SecureHash.h"
 

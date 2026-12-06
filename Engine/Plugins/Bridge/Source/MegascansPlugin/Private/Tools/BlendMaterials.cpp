@@ -43,7 +43,7 @@ void FMaterialBlend::BlendSelectedMaterials()
 
     const UMaterialBlendSettings *BlendSettings = GetDefault<UMaterialBlendSettings>();
 
-    TArray<UMaterialInstanceConstant*> SelectedMaterialInstances = AssetUtils::GetSelectedAssets(FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("MaterialInstanceConstant")));
+    TArray<UMaterialInstanceConstant*> SelectedMaterialInstances = AssetUtils::GetSelectedAssets(UMaterialInstanceConstant::StaticClass()->GetClassPathName());
 
     if (SelectedMaterialInstances.Num() < 2)
     {

@@ -12,10 +12,11 @@
 #include "Modules/ModuleManager.h"
 
 #include "Materials/MaterialInstanceBuildData.h"
-#include "Materials/MaterialInstanceConstantBuildData.h"
-#include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInstanceEngineData.h"
+#include "Materials/MaterialInterface.h"
 #include "MaterialShared.h"
 #include "Engine/Texture2D.h"
 
@@ -214,31 +215,32 @@ namespace UE::MaterialBakeTool::Private
 		{
 			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
-		for (const FFontParameterValue& Value : SourceInstance->FontParameterValues)
+		const FMaterialInstanceEngineProperties& SourceEngineProps = SourceInstance->GetPartial<FMaterialInstanceEngineProperties>();
+		for (const FFontParameterValue& Value : SourceEngineProps.FontParameterValues)
 		{
 			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetFontParameterValueEditorOnly(Value.ParameterInfo, Value.FontValue, Value.FontPage);
 		}
-		for (const FTextureCollectionParameterValue& Value : SourceInstance->TextureCollectionParameterValues)
+		for (const FTextureCollectionParameterValue& Value : SourceEngineProps.TextureCollectionParameterValues)
 		{
 			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureCollectionParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
-		for (const FRuntimeVirtualTextureParameterValue& Value : SourceInstance->RuntimeVirtualTextureParameterValues)
+		for (const FRuntimeVirtualTextureParameterValue& Value : SourceEngineProps.RuntimeVirtualTextureParameterValues)
 		{
 			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetRuntimeVirtualTextureParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
-		for (const FSparseVolumeTextureParameterValue& Value : SourceInstance->SparseVolumeTextureParameterValues)
+		for (const FSparseVolumeTextureParameterValue& Value : SourceEngineProps.SparseVolumeTextureParameterValues)
 		{
 			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetSparseVolumeTextureParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
-		for (const FMaterialCacheFieldParameterValue& Value : SourceInstance->MaterialCacheFieldParameterValues)
+		for (const FMaterialCacheFieldParameterValue& Value : SourceEngineProps.MaterialCacheFieldParameterValues)
 		{
 			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetMaterialCacheFieldParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
-		for (const FToonProfileParameterValue& Value : SourceInstance->ToonProfileParameterValues)
+		for (const FToonProfileParameterValue& Value : SourceEngineProps.ToonProfileParameterValues)
 		{
 			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetToonProfileParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
-		for (const FParameterCollectionParameterValue& Value : SourceInstance->ParameterCollectionParameterValues)
+		for (const FParameterCollectionParameterValue& Value : SourceEngineProps.ParameterCollectionParameterValues)
 		{
 			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParameterCollectionParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}

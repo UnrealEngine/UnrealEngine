@@ -63,6 +63,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "MaterialCachedData.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"

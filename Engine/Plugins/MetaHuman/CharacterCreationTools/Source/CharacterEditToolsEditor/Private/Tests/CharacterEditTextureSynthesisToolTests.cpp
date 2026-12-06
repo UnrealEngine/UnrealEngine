@@ -46,6 +46,7 @@
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInstanceEngineData.h"
 #include "Misc/Crc.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "Misc/Optional.h"
@@ -5184,7 +5185,7 @@ bool FCharacterTextureSynthesisClearKeepsOtherOverridesTest::RunTest(const FStri
 	const FName OtherVirtualTextureName(TEXT("OtherVirtualTexture"));
 	Material->SetVectorParameterValue(OtherVectorName, FLinearColor::Red);
 	Material->SetScalarParameterValue(OtherScalarName, 3.0f);
-	FRuntimeVirtualTextureParameterValue& VirtualTexture = Material->RuntimeVirtualTextureParameterValues.AddDefaulted_GetRef();
+	FRuntimeVirtualTextureParameterValue& VirtualTexture = Material->GetPartial<FMaterialInstanceEngineProperties>().RuntimeVirtualTextureParameterValues.AddDefaulted_GetRef();
 	VirtualTexture.ParameterInfo.Name = OtherVirtualTextureName;
 	VirtualTexture.ParameterValue = NewObject<URuntimeVirtualTexture>(Material);
 
@@ -5200,7 +5201,7 @@ bool FCharacterTextureSynthesisClearKeepsOtherOverridesTest::RunTest(const FStri
 	{
 		return InValue.ParameterInfo.Name == OtherVectorName && InValue.ParameterValue == FLinearColor::Red;
 	}));
-	TestTrue(TEXT("The runtime virtual texture override stays"), Material->RuntimeVirtualTextureParameterValues.ContainsByPredicate(
+	TestTrue(TEXT("The runtime virtual texture override stays"), Material->GetPartial<FMaterialInstanceEngineProperties>().RuntimeVirtualTextureParameterValues.ContainsByPredicate(
 		[OtherVirtualTextureName](const FRuntimeVirtualTextureParameterValue& InValue)
 		{
 			return InValue.ParameterInfo.Name == OtherVirtualTextureName && InValue.ParameterValue != nullptr;

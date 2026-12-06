@@ -2,6 +2,7 @@
 
 #include "MDLUSDShadeMaterialTranslator.h"
 #include "Engine/Level.h"
+#include "Materials/MaterialUpdateContext.h"
 
 #if WITH_EDITORONLY_DATA
 #include "TextureImportData.h"

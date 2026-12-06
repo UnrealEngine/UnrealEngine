@@ -21,6 +21,7 @@
 #include "BoneWeights.h"
 #include "Logging/StructuredLog.h"
 #include "MaterialShared.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "MeshBoneReduction.h"
 #include "MeshDescription.h"
 #include "Misc/Guid.h"

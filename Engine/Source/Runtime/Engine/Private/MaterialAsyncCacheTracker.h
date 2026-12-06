@@ -75,6 +75,11 @@ public:
 		bool bAddedOwner = false;
 	};
 
+	bool EnterAllowPendingScope();
+	void LeaveAllowPendingScope(bool bActive);
+	bool EnterResourceCacheScope(const UMaterialInterface& Owner);
+	void LeaveResourceCacheScope(const UMaterialInterface& Owner, bool bAddedOwner);
+
 	/**
 	 * Used by FMaterial::FinishCacheShaders around running the completion of a material.
 	 *

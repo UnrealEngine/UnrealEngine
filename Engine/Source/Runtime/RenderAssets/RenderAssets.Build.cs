@@ -4,7 +4,12 @@ using UnrealBuildTool;
 
 // The assets that game and render code share: textures and what streams them.
 [FileSetWatch("ShaderCacheCode", "Public/Shader/**/*.h", "Public/Shader/**/*.inl", "Internal/Shader/**/*.h", "Private/Shader/**/*.cpp")]
-[FileSetWatch("ShaderCacheCode", "Private/Materials/MaterialParameterCollection.cpp")]
+[FileSetWatch("ShaderCacheCode", "Private/Materials/**/*.h", "Private/Materials/**/*.cpp")]
+[FileSetWatch("ShaderCacheCode", "Internal/Materials/**/*.h")]
+[FileSetWatch("ShaderCacheCode", "Public/MaterialShared.h")]
+[FileSetWatch("ShaderCacheCode", "Public/MaterialShaderType.h")]
+[FileSetWatch("ShaderCacheCode", "Public/MeshMaterialShaderType.h")]
+[FileSetWatch("ShaderCacheCode", "Public/Rendering/SubstrateMaterialShared.h")]
 public class RenderAssets : ModuleRules
 {
 	public RenderAssets(ReadOnlyTargetRules Target) : base(Target)

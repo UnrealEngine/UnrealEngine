@@ -11,6 +11,7 @@
 struct FDatasmithMaterialImporterContext;
 struct FDatasmithStaticMeshImportOptions;
 struct FDatasmithMeshElementPayload;
+class FMaterialUpdateContext;
 class FString;
 class IDatasmithBaseMaterialElement;
 class IDatasmithElement;

@@ -11,6 +11,7 @@
 
 #include "Engine/TextureLightProfile.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "MaterialShared.h"
 
 namespace DatasmithRuntime

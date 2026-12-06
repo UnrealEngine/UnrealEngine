@@ -49,6 +49,7 @@ LandscapeEditLayers.cpp: Landscape editing layers mode
 #include "Templates/TypeHash.h"
 #include "RHIResourceUtils.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "Materials/MaterialUpdateContext.h"
 
 #if WITH_EDITORONLY_DATA
 #include "RenderCooker/TextureBuildData.h"

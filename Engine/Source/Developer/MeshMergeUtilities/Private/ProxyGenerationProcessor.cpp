@@ -13,6 +13,7 @@
 #include "StaticMeshResources.h"
 #include "Stats/Stats.h"
 #include "Algo/ForEach.h"
+#include "Materials/MaterialUpdateContext.h"
 
 #if WITH_EDITOR
 #include "Editor.h"

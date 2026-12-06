@@ -6,6 +6,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceEngineData.h"
 #include "StaticParameterSet.h"
 #include "MaterialFunctionInstance.generated.h"
 

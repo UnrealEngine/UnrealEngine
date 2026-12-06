@@ -10,6 +10,8 @@
 
 #include "MaterialInterfaceEngineData.generated.h"
 
+#define UE_API ENGINE_API
+
 class FSceneView;
 class UFont;
 class UNeuralProfile;
@@ -21,10 +23,31 @@ class USpecularProfile;
 class USubsurfaceProfile;
 class UTextureCollection;
 class UToonProfile;
-struct FDefaultToonProfileEntry;
 struct FMaterialCachedTexturesSamplingInfo;
 struct FMeshUVChannelInfo;
 struct FStreamingRenderAssetPrimitiveInfo;
+
+USTRUCT()
+struct FDefaultToonProfileEntry
+{
+	GENERATED_USTRUCT_BODY()
+
+	FDefaultToonProfileEntry()
+		: ToonProfile(nullptr)
+		, ParameterName()
+	{
+	}
+
+	FDefaultToonProfileEntry(ENoInit) {}
+
+	/** The toon profile used for this parameter name. */
+	UPROPERTY()
+	TObjectPtr<UToonProfile> ToonProfile;
+
+	/** The parameter name. Used for debugging and also to for quick matching of the entries. */
+	UPROPERTY()
+	FName ParameterName;
+};
 
 /**
  * Engine-layer partial for UMaterialInterface: post-process blendable interface, physical material accessors,
@@ -35,11 +58,33 @@ struct FMaterialInterfaceEngineData : public IBlendableInterface
 {
 	GENERATED_BODY()
 
-	ENGINE_API FMaterialInterfaceEngineData();
-	ENGINE_API virtual ~FMaterialInterfaceEngineData();
+	UE_API FMaterialInterfaceEngineData();
+	UE_API virtual ~FMaterialInterfaceEngineData();
+
+	/** SubsurfaceProfile, for Screen Space Subsurface Scattering.. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Material, meta = (DisplayName = "Subsurface Profile"))
+	TObjectPtr<class USubsurfaceProfile> SubsurfaceProfile;
+
+	/** Subsurface Profiles. For internal usage, not editable/visible.
+	 * For Substrate, there can be many in a material similarly to SpecularProfile (even though only one can be specified per pixel due to the post processing)
+	 */
+	UPROPERTY()
+	TArray<TObjectPtr<class USubsurfaceProfile>> SubsurfaceProfiles;
+
+	/** Specular Profile. For internal usage, not editable/visible */
+	UPROPERTY()
+	TArray<TObjectPtr<class USpecularProfile>> SpecularProfiles;
+
+	/** Toon Profile. For internal usage, not editable/visible */
+	UPROPERTY()
+	TArray<FDefaultToonProfileEntry> ToonProfiles;
+
+	/** Neural network profile. For internal usage, not editable/visible */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = PostProcessMaterial, meta = (DisplayName = "Neural Profile"))
+	TObjectPtr<class UNeuralProfile> NeuralProfile;
 
 	//~ Begin IBlendableInterface Interface
-	ENGINE_API virtual void OverrideBlendableSettings(FSceneView& View, float Weight) const override;
+	UE_API virtual void OverrideBlendableSettings(FSceneView& View, float Weight) const override;
 	//~ End IBlendableInterface Interface
 
 	/**
@@ -47,49 +92,49 @@ struct FMaterialInterfaceEngineData : public IBlendableInterface
 	 * @return The physical material.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Physics|Material")
-	ENGINE_API virtual UPhysicalMaterial* GetPhysicalMaterial() const;
+	UE_API virtual UPhysicalMaterial* GetPhysicalMaterial() const;
 
 	/**
 	 * Return a pointer to the physical material mask used by this material instance.
 	 * @return The physical material.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Physics|Material")
-	ENGINE_API virtual UPhysicalMaterialMask* GetPhysicalMaterialMask() const;
+	UE_API virtual UPhysicalMaterialMask* GetPhysicalMaterialMask() const;
 
 	/**
 	 * Return a pointer to the physical material from mask map at given index.
 	 * @return The physical material.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Physics|Material")
-	ENGINE_API virtual UPhysicalMaterial* GetPhysicalMaterialFromMap(int32 Index) const;
+	UE_API virtual UPhysicalMaterial* GetPhysicalMaterialFromMap(int32 Index) const;
 
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfile_Internal() const;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal() const;
-	ENGINE_API virtual uint32 NumSubsurfaceProfileRoot_Internal() const;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal(uint32 Index) const;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileOverride_Internal() const;
-	ENGINE_API virtual uint32 NumSpecularProfile_Internal() const;
-	ENGINE_API virtual USpecularProfile* GetSpecularProfile_Internal(uint32 Index) const;
-	ENGINE_API virtual USpecularProfile* GetSpecularProfileOverride_Internal() const;
+	UE_API virtual USubsurfaceProfile* GetSubsurfaceProfile_Internal() const;
+	UE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal() const;
+	UE_API virtual uint32 NumSubsurfaceProfileRoot_Internal() const;
+	UE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal(uint32 Index) const;
+	UE_API virtual USubsurfaceProfile* GetSubsurfaceProfileOverride_Internal() const;
+	UE_API virtual uint32 NumSpecularProfile_Internal() const;
+	UE_API virtual USpecularProfile* GetSpecularProfile_Internal(uint32 Index) const;
+	UE_API virtual USpecularProfile* GetSpecularProfileOverride_Internal() const;
 
-	ENGINE_API virtual uint32 NumToonProfile_Internal() const;
-	ENGINE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const; // This could be deprecated in favor of GetToonProfileEntry_Internal.
-	ENGINE_API virtual const FDefaultToonProfileEntry* GetToonProfileEntry_Internal(uint32 Index) const;
+	UE_API virtual uint32 NumToonProfile_Internal() const;
+	UE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const; // This could be deprecated in favor of GetToonProfileEntry_Internal.
+	UE_API virtual const FDefaultToonProfileEntry* GetToonProfileEntry_Internal(uint32 Index) const;
 	UE_DEPRECATED(5.8, "Deprecated, using toon profile parameters instead of a single override on instance.")
-	ENGINE_API virtual UToonProfile* GetToonProfileOverride_Internal() const;
+	UE_API virtual UToonProfile* GetToonProfileOverride_Internal() const;
 
-	ENGINE_API virtual UNeuralProfile* GetNeuralProfile_Internal() const;
+	UE_API virtual UNeuralProfile* GetNeuralProfile_Internal() const;
 
-	ENGINE_API bool GetTextureCollectionParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UTextureCollection*& OutValue, bool bOveriddenOnly = false) const;
-	ENGINE_API bool GetRuntimeVirtualTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, URuntimeVirtualTexture*& OutValue, bool bOveriddenOnly = false) const;
-	ENGINE_API bool GetSparseVolumeTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, USparseVolumeTexture*& OutValue, bool bOveriddenOnly = false) const;
-	ENGINE_API bool GetToonProfileParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UToonProfile*& OutValue, bool bOveriddenOnly = false) const;
-	ENGINE_API bool GetFontParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UFont*& OutFontValue, int32& OutFontPage, bool bOveriddenOnly = false) const;
+	UE_API bool GetTextureCollectionParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UTextureCollection*& OutValue, bool bOveriddenOnly = false) const;
+	UE_API bool GetRuntimeVirtualTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, URuntimeVirtualTexture*& OutValue, bool bOveriddenOnly = false) const;
+	UE_API bool GetSparseVolumeTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, USparseVolumeTexture*& OutValue, bool bOveriddenOnly = false) const;
+	UE_API bool GetToonProfileParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UToonProfile*& OutValue, bool bOveriddenOnly = false) const;
+	UE_API bool GetFontParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UFont*& OutFontValue, int32& OutFontPage, bool bOveriddenOnly = false) const;
 };
 
 namespace UE::MaterialEngine
 {
-	ENGINE_API void GetStreamingRenderAssetPrimitiveInfo(
+	UE_API void GetStreamingRenderAssetPrimitiveInfo(
 		const FMaterialCachedTexturesSamplingInfo& CachedSamplingInfo,
 		const FBoxSphereBounds& ComponentBounds,
 		const float ComponentScaling,
@@ -97,3 +142,5 @@ namespace UE::MaterialEngine
 		const EMaterialQualityLevel::Type& MaterialQualityLevel,
 		TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingTextures);
 }
+
+#undef UE_API

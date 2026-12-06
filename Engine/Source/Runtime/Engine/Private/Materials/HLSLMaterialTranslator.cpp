@@ -2180,7 +2180,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 			{
 				// Force full only the specific binding fed to a custom node (per-binding, matching the MIR translator);
 				// sibling bindings of the same asset keep their mobile mediump.
-				TextureParameter.bResolvedHalfPrecision = !IsHDRTexture(GetReferencedTexture(TextureExpression->GetTextureIndex())) && !CustomExpressionTextureUniforms.Contains(TextureExpression);
+				TextureParameter.bResolvedHalfPrecision = !IsHDRTexture(Cast<UTexture>(GetReferencedTexture(TextureExpression->GetTextureIndex()))) && !CustomExpressionTextureUniforms.Contains(TextureExpression);
 			}
 		}
 	}
@@ -3819,9 +3819,7 @@ int32 FHLSLMaterialTranslator::AddUniformExpression(FAddUniformExpressionScope& 
 	return AddUniformExpressionInner(Hash, UniformExpression, Type, FormattedCode);
 }
 
-// From MaterialUniformExpressions.cpp
-extern void WriteMaterialUniformAccess(UE::Shader::EValueComponentType ComponentType, uint32 NumComponents, uint32 UniformOffset, const TCHAR* MaterialNamePrefix, FStringBuilderBase& OutResult);
-
+// From UniformExpressionSet.cpp (declared in Materials/MaterialSharedInternal.h via MaterialSharedPrivate.h)
 void SetupNumericUniformExpressionOffset(FUniformExpressionSet& UniformExpressionSet, 
 	FMaterialUniformExpression* CodeChunkUniformExpression, 
 	uint32& UniformPreshaderOffset,

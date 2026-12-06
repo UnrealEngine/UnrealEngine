@@ -41,6 +41,7 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceEngineData.h"
 #include "Math/Transform.h"
 #include "Math/Vector2D.h"
 #include "MeshEntityComponent.h"
@@ -124,7 +125,7 @@ namespace FPackedMeshPartReplacementTests
 			UMaterialInstanceConstant* Material = NewObject<UMaterialInstanceConstant>(Package, TEXT("Material"), RF_Public | RF_Standalone);
 			Material->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(UMaterial::GetDefaultMaterial(MD_Surface));
 			Material->bOverridePhysMaterial = true;
-			Material->PhysMaterial = PhysicalMaterial;
+			Material->GetPartial<FMaterialInstanceEngineProperties>().PhysMaterial = PhysicalMaterial;
 			return Material;
 		}
 

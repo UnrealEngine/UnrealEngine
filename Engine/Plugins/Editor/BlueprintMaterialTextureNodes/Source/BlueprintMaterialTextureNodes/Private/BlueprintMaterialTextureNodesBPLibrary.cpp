@@ -19,6 +19,7 @@
 #include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "MaterialShared.h"
 #include "ImageCoreUtils.h"
 #include "Misc/PackageName.h"

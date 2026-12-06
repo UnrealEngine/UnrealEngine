@@ -20,6 +20,7 @@
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialEngineData.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
@@ -30,6 +31,7 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameters.h"
 #include "Materials/MaterialSourceTemplate.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "Materials/Translation/MaterialTranslator.h"
 #include "Materials/Translation/MaterialTranslatorDDC.h"
 #include "Misc/App.h"
@@ -548,7 +550,7 @@ bool FMaterialAsyncCacheNativePhysMaterialEditTest::RunTest(const FString& Param
 	UTEST_TRUE(TEXT("The pending cache began with the material's current state id"),
 		BuildCurrentShaderMapId(*Resource).BaseMaterialId == PendingStateId);
 
-	FProperty* PhysMaterialProperty = FindFProperty<FProperty>(UMaterial::StaticClass(), GET_MEMBER_NAME_CHECKED(UMaterial, PhysMaterial));
+	FProperty* PhysMaterialProperty = FindFProperty<FProperty>(UMaterial::StaticClass(), GET_MEMBER_NAME_CHECKED(FMaterialEngineProperties, PhysMaterial));
 	UTEST_NOT_NULL(TEXT("UMaterial has a PhysMaterial property"), PhysMaterialProperty);
 
 	UTEST_TRUE(TEXT("Key inspection left the real resource pending before the edit"), Tracker.IsPending(*Resource));
@@ -1188,7 +1190,7 @@ bool FMaterialAsyncCacheGraphSwapContentTest::RunTest(const FString& Parameters)
 		{
 		case ERecoveryRoute::EditEnd:
 		{
-			FProperty* PhysMaterialProperty = FindFProperty<FProperty>(UMaterial::StaticClass(), GET_MEMBER_NAME_CHECKED(UMaterial, PhysMaterial));
+			FProperty* PhysMaterialProperty = FindFProperty<FProperty>(UMaterial::StaticClass(), GET_MEMBER_NAME_CHECKED(FMaterialEngineProperties, PhysMaterial));
 			UTEST_NOT_NULL(TEXT("UMaterial has a PhysMaterial property"), PhysMaterialProperty);
 			FPropertyChangedEvent PropertyChangedEvent(PhysMaterialProperty, EPropertyChangeType::ValueSet);
 			Material.PostEditChangeProperty(PropertyChangedEvent);
@@ -1505,7 +1507,7 @@ bool FMaterialAsyncCacheCompletedInstanceRecompileTest::RunTest(const FString& P
 	UTEST_TRUE(TEXT("The base's resource is pending on its translation lookup"), Tracker.IsPending(*BaseResource));
 
 	Base.SwapToB();
-	FProperty* PhysMaterialProperty = FindFProperty<FProperty>(UMaterial::StaticClass(), GET_MEMBER_NAME_CHECKED(UMaterial, PhysMaterial));
+	FProperty* PhysMaterialProperty = FindFProperty<FProperty>(UMaterial::StaticClass(), GET_MEMBER_NAME_CHECKED(FMaterialEngineProperties, PhysMaterial));
 	UTEST_NOT_NULL(TEXT("UMaterial has a PhysMaterial property"), PhysMaterialProperty);
 	FPropertyChangedEvent PropertyChangedEvent(PhysMaterialProperty, EPropertyChangeType::ValueSet);
 	Base.Material->PostEditChangeProperty(PropertyChangedEvent);

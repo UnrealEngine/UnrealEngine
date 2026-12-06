@@ -35,6 +35,7 @@
 #include "Async/ParallelFor.h"
 #include "Algo/ForEach.h"
 #include "Misc/HashBuilder.h"
+#include "Materials/MaterialUpdateContext.h"
 
 #if WITH_EDITOR
 #include "Algo/Transform.h"

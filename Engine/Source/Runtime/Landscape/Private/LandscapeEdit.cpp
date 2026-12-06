@@ -39,6 +39,7 @@ LandscapeEdit.cpp: Landscape editing
 #include "LandscapeRender.h"
 #include "LandscapePrivate.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "LandscapeMaterialInstanceConstant.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "LandscapeMeshCollisionComponent.h"

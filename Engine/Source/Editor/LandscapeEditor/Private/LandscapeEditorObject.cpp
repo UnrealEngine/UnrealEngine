@@ -5,6 +5,7 @@
 #include "Engine/Texture2D.h"
 #include "HAL/FileManager.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "LandscapeEditorModule.h"

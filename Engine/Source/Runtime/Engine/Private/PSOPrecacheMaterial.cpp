@@ -5,20 +5,22 @@
 =============================================================================*/
 
 #include "PSOPrecacheMaterial.h"
-#include "PSOPrecacheValidation.h"
 
-#include "Misc/App.h"
-#include "UObject/StrongObjectPtr.h"
+#include "HAL/LowLevelMemTracker.h"
+#include "MaterialShared.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialRenderProxy.h"
-#include "MaterialShared.h"
-#include "VertexFactory.h"
+#include "Misc/App.h"
+#include "ODSC/ODSCManager.h"
+#include "ProfilingDebugging/MetadataTrace.h"
+#include "PSOPrecacheValidation.h"
 #include "SceneInterface.h"
+#include "SceneTexturesConfig.h"
 #include "ShaderCodeArchive.h"
 #include "ShaderPreloadMissStats.h"
-#include "ODSC/ODSCManager.h"
-#include "HAL/LowLevelMemTracker.h"
-#include "ProfilingDebugging/MetadataTrace.h"
+#include "UObject/StrongObjectPtr.h"
+#include "VertexFactory.h"
+
 #include <atomic>
 
 // Exit and feature level switches wait on this before PSO cache teardown: collection tasks hold raw RHI shader
@@ -957,13 +959,72 @@ private:
 // The global request manager - only used locally in a few global function to precache, release or boost PSO precache requests
 FMaterialPSORequestManager GMaterialPSORequestManager;
 
+static FPSOPrecacheDataArray CollectMaterialShaderMapPSOPrecacheData(const FMaterialShaderMap& ShaderMap, const FMaterialPSOPrecacheParams& PrecacheParams)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialShaderMap::CollectPSOPrecacheData);
+
+	FPSOPrecacheDataArray PSOInitializers;
+
+	check(PrecacheParams.VertexFactoryData.VertexFactoryType == nullptr || PrecacheParams.VertexFactoryData.VertexFactoryType->SupportsPSOPrecaching());
+
+#if PSO_PRECACHING_VALIDATE
+	ConditionalBreakOnPSOPrecacheMaterial(*PrecacheParams.Material, INDEX_NONE);
+#endif
+
+	const FMaterialShaderMapContent* LocalContent = ShaderMap.GetContent();
+	if (LocalContent == nullptr)
+	{
+		return PSOInitializers;
+	}
+
+	if (!ensureMsgf(ShaderMap.GetResource() && ShaderMap.GetResource()->IsResolved(), TEXT("Shadermap resource '%s' is not resolved during PSO precaching"), PrecacheParams.Material ? *PrecacheParams.Material->GetAssetName() : TEXT("<Unknown>")))
+	{
+		return PSOInitializers;
+	}
+
+	const bool bHasShaderMapForVFType = PrecacheParams.Material->IsUIMaterial() || (PrecacheParams.VertexFactoryData.VertexFactoryType && LocalContent->GetMeshShaderMap(PrecacheParams.VertexFactoryData.VertexFactoryType->GetHashedName()));
+	if (!bHasShaderMapForVFType)
+	{
+		return PSOInitializers;
+	}
+
+	FSceneTexturesConfigInitSettings SceneTexturesConfigInitSettings;
+	SceneTexturesConfigInitSettings.FeatureLevel = PrecacheParams.FeatureLevel;
+
+	FSceneTexturesConfig SceneTexturesConfig;
+	SceneTexturesConfig.Init(SceneTexturesConfigInitSettings);
+
+	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(PrecacheParams.FeatureLevel);
+
+	PSOInitializers.Reserve(32);
+
+	for (int32 Index = 0; Index < FPSOCollectorCreateManager::GetPSOCollectorCount(ShadingPath); ++Index)
+	{
+		PSOCollectorCreateFunction CreateFunction = FPSOCollectorCreateManager::GetCreateFunction(ShadingPath, Index);
+		if (CreateFunction)
+		{
+			IPSOCollector* PSOCollector = CreateFunction(PrecacheParams.FeatureLevel);
+			if (PSOCollector != nullptr)
+			{
+#if PSO_PRECACHING_VALIDATE
+				ConditionalBreakOnPSOPrecacheMaterial(*PrecacheParams.Material, Index);
+#endif
+				PSOCollector->CollectPSOInitializers(SceneTexturesConfig, *PrecacheParams.Material, PrecacheParams.VertexFactoryData, PrecacheParams.PrecachePSOParams, PSOInitializers);
+				delete PSOCollector;
+			}
+		}
+	}
+
+	return PSOInitializers;
+}
+
 FPSOPrecacheRequestResultArray FMaterialPSOPrecacheCollectionTask::CollectPrecacheDataAndStartCompiles(const FMaterialPSOPrecacheParams& PrecacheParams, uint32 LifecycleID)
 {
 	// Collect pso data
 	FPSOPrecacheDataArray PSOPrecacheData;
-	if (PrecacheParams.Material->GetGameThreadShaderMap())
+	if (const FMaterialShaderMap* ShaderMap = PrecacheParams.Material->GetGameThreadShaderMap())
 	{
-		PSOPrecacheData = PrecacheParams.Material->GetGameThreadShaderMap()->CollectPSOPrecacheData(PrecacheParams);
+		PSOPrecacheData = CollectMaterialShaderMapPSOPrecacheData(*ShaderMap, PrecacheParams);
 	}
 
 	// Set the correct in memory mode for all the requested PSOs
@@ -989,9 +1050,9 @@ FGraphEventArray FShaderPreloadCollectionTask::CollectPrecacheDataAndStartPreloa
 {
 	// Collect PSO data
 	FPSOPrecacheDataArray PSOPrecacheDataArray;
-	if (PrecacheParams.Material->GetGameThreadShaderMap())
+	if (const FMaterialShaderMap* ShaderMap = PrecacheParams.Material->GetGameThreadShaderMap())
 	{
-		PSOPrecacheDataArray = PrecacheParams.Material->GetGameThreadShaderMap()->CollectPSOPrecacheData(PrecacheParams);
+		PSOPrecacheDataArray = CollectMaterialShaderMapPSOPrecacheData(*ShaderMap, PrecacheParams);
 	}
 
 	FGraphEventArray PreloadEvents = RequestPreloadShaders(PSOPrecacheDataArray);

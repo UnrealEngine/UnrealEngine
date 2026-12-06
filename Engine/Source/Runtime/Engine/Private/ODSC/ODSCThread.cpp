@@ -8,6 +8,7 @@
 #include "Modules/ModuleManager.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "UObject/UObjectIterator.h"
 #include "PrimitiveSceneInfo.h"
 #include "Components/PrimitiveComponent.h"

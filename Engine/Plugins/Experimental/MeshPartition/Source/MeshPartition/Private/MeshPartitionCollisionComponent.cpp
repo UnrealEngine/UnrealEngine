@@ -8,9 +8,10 @@
 #include "LocalVertexFactory.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h" // for 'dummy' materials to hold physical materials
+#include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialInterfaceEngineData.h"
 #include "Materials/MaterialRenderProxy.h"
-#include "Materials/MaterialInstanceDynamic.h" // for 'dummy' materials to hold physical materials
 #include "MeshPartitionModule.h"
 #include "MeshElementCollector.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -157,7 +158,7 @@ void UMeshPartitionCollisionComponent::RebuildPhysicalMaterialData()
 		// Note we intentionally create the material instance with a null parent because we should never actually use this as a render material
 		// it is solely a workaround to pass physical materials to the physics bodyinstance
 		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(nullptr, this);
-		MID->PhysMaterial = CollisionData->PhysicalMaterials[Idx];
+		MID->GetPartial<FMaterialInstanceEngineProperties>().PhysMaterial = CollisionData->PhysicalMaterials[Idx];
 		MID->bOverridePhysMaterial = true;
 		PhysicsOnlyMaterials.Add(MID);
 	}

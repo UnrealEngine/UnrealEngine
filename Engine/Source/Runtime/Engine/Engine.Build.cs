@@ -6,13 +6,9 @@ using System.IO;
 [FileSetWatch("ShaderCacheCode", "Private/Materials/**/*.h", "Private/Materials/**/*.cpp")]
 [FileSetWatch("ShaderCacheCode", "Private/ShaderCompiler/**/*.h", "Private/ShaderCompiler/**/*.cpp")]
 [FileSetWatch("ShaderCacheCode", "Private/Shader/**/*.h", "Private/Shader/**/*.cpp")]
-[FileSetWatch("ShaderCacheCode", "Public/MaterialShared.h")]
-[FileSetWatch("ShaderCacheCode", "Public/MaterialShaderType.h")]
-[FileSetWatch("ShaderCacheCode", "Public/MeshMaterialShaderType.h")]
 [FileSetWatch("ShaderCacheCode", "Public/MaterialCompiler.h")]
 [FileSetWatch("ShaderCacheCode", "Public/ShaderCompiler.h")]
 [FileSetWatch("ShaderCacheCode", "Public/Shader/**/*.h", "Public/Shader/**/*.inl")]
-[FileSetWatch("ShaderCacheCode", "Public/Rendering/SubstrateMaterialShared.h")]
 public class Engine : ModuleRules
 {
 	public Engine(ReadOnlyTargetRules Target) : base(Target)

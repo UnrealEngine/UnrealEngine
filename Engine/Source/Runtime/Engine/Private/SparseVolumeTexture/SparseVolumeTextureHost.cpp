@@ -14,6 +14,7 @@
 #include "Editor/EditorEngineDelegates.h"
 #include "Editor/IEditorEngineProvider.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "MaterialShared.h"
 #include "UObject/UObjectIterator.h"
 #endif

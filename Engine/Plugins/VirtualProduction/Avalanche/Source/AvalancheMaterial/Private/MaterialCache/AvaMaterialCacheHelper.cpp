@@ -10,6 +10,7 @@
 #include "MaterialCache/AvaMaterialCacheSettings.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "ShaderCompiler.h"
 #include "UnrealEngine.h"
 

@@ -25,7 +25,7 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
-void FillMaterialUniformBuffer(const FMaterialRenderContext& Context, const FMaterialUniformTable& UniformTable, TConstArrayView<IAllocatedVirtualTexture*> AllocatedVTs, FMaterialUniformBuffer& Buffer);
+RENDERASSETS_API void FillMaterialUniformBuffer(const FMaterialRenderContext& Context, const FMaterialUniformTable& UniformTable, TConstArrayView<IAllocatedVirtualTexture*> AllocatedVTs, FMaterialUniformBuffer& Buffer);
 
 namespace MaterialUniformTableTests
 {

@@ -459,11 +459,13 @@ struct FPropertyAccessSystem
 		for(int32 IndirectionIndex = InAccess.IndirectionStartIndex; Address != nullptr && IndirectionIndex < InAccess.IndirectionEndIndex; ++IndirectionIndex)
 		{
 			const FPropertyAccessIndirection& Indirection = InLibrary.Indirections[IndirectionIndex];
- 
+			// Stored unsigned, but partial properties live in front of their owner and have negative offsets, so apply it signed.
+			const int32 Offset = static_cast<int32>(Indirection.Offset);
+
 			switch(Indirection.Type)
 			{
 			case EPropertyAccessIndirectionType::Offset:
-				Address = static_cast<void*>(static_cast<uint8*>(Address) + Indirection.Offset);
+				Address = static_cast<void*>(static_cast<uint8*>(Address) + Offset);
 				break;
 			case EPropertyAccessIndirectionType::Object:
 			{
@@ -471,20 +473,20 @@ struct FPropertyAccessSystem
 				{
 				case EPropertyAccessObjectType::Object:
 				{
-					UObject* Object = *reinterpret_cast<UObject**>(static_cast<uint8*>(Address) + Indirection.Offset);
+					UObject* Object = *reinterpret_cast<UObject**>(static_cast<uint8*>(Address) + Offset);
 					Address = static_cast<void*>(Object);
 					break;
 				}
 				case EPropertyAccessObjectType::WeakObject:
 				{
-					TWeakObjectPtr<UObject>& WeakObjectPtr = *reinterpret_cast<TWeakObjectPtr<UObject>*>(static_cast<uint8*>(Address) + Indirection.Offset);
+					TWeakObjectPtr<UObject>& WeakObjectPtr = *reinterpret_cast<TWeakObjectPtr<UObject>*>(static_cast<uint8*>(Address) + Offset);
 					UObject* Object = WeakObjectPtr.Get();
 					Address = static_cast<void*>(Object);
 					break;
 				}
 				case EPropertyAccessObjectType::SoftObject:
 				{
-					FSoftObjectPtr& SoftObjectPtr = *reinterpret_cast<FSoftObjectPtr*>(static_cast<uint8*>(Address) + Indirection.Offset);
+					FSoftObjectPtr& SoftObjectPtr = *reinterpret_cast<FSoftObjectPtr*>(static_cast<uint8*>(Address) + Offset);
 					UObject* Object = SoftObjectPtr.Get();
 					Address = static_cast<void*>(Object);
 					break;
@@ -500,7 +502,7 @@ struct FPropertyAccessSystem
 			{
 				if(FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Indirection.Property.Get()))
 				{
-					FScriptArrayHelper Helper(ArrayProperty, static_cast<uint8*>(Address) + Indirection.Offset);
+					FScriptArrayHelper Helper(ArrayProperty, static_cast<uint8*>(Address) + Offset);
 					if(Helper.IsValidIndex(Indirection.ArrayIndex))
 					{
 						Address = static_cast<void*>(Helper.GetRawPtr(Indirection.ArrayIndex));

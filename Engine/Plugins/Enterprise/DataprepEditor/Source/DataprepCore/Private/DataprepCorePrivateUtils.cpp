@@ -17,6 +17,7 @@
 #include "MaterialShared.h"
 #include "StaticMeshAttributes.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "StaticMeshResources.h"
 #include "Misc/EngineVersion.h"
 

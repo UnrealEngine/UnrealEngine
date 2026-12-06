@@ -7,6 +7,7 @@
 #include "EngineDefines.h"
 #include "Engine/EngineTypes.h"
 #include "HitProxies.h"
+#include "Materials/MaterialHairStrandsCompatibility.h"
 #include "RHIDefinitions.h"
 #include "SceneDefinitions.h"
 #include "VT/RuntimeVirtualTextureEnum.h"
@@ -347,11 +348,6 @@ struct FMeshBatchElement
 	{
 	}
 };
-
-// Helper functions for hair strands shaders
-ENGINE_API bool IsHairStrandsGeometrySupported(const EShaderPlatform Platform);
-ENGINE_API bool IsCompatibleWithHairStrands(const FMaterial* Material, const ERHIFeatureLevel::Type FeatureLevel);
-ENGINE_API bool IsCompatibleWithHairStrands(EShaderPlatform Platform, const FMaterialShaderParameters& Parameters);
 
 /**
  * A batch of mesh elements, all with the same material and vertex buffer

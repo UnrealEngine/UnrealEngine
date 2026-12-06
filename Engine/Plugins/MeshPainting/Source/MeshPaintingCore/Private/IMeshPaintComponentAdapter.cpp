@@ -11,6 +11,7 @@
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "MeshPaintVertexColors.h"
 #include "MeshPaintingCoreTypes.h"
 #include "MeshPaintTextureAssets.h"

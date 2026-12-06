@@ -54,6 +54,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "MaterialShared.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
@@ -616,7 +617,7 @@ USceneComponent* FDatasmithImporterImpl::FinalizeSceneComponent(FDatasmithImport
 		{
 			// Improvement suggestion. We should build a cache in finalize scene components (It could be done in O(n*k)).
 			// Currently this can be highly inefficient on the first import of a dataprep scene where some actors would have a absurd amount components.
-			//  O(n^2*k) where n is the number of components on the actor and k is the avergage lenght of a datasmith ID (we need to hash the string representing the ID to convert it to a FName).
+			//  O(n^2*k) where n is the number of components on the actor and k is the avergage length of a datasmith ID (we need to hash the string representing the ID to convert it to a FName).
 			//
 			// Look at components of the actor, we might find the scene component we are looking for.
 			for ( UActorComponent* Component : DestinationActor.GetInstanceComponents() )

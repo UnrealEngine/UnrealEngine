@@ -6,6 +6,7 @@
 #include "UObject/UObjectIterator.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
@@ -545,7 +546,7 @@ namespace ObjectCacheContextImpl {
 		UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(MaterialInterface);
 		while (MaterialInstance)
 		{
-			for (const FTextureCollectionParameterValue& TextureCollectionParam : MaterialInstance->TextureCollectionParameterValues)
+			for (const FTextureCollectionParameterValue& TextureCollectionParam : MaterialInstance->GetPartial<FMaterialInstanceEngineProperties>().TextureCollectionParameterValues)
 			{
 				if (TextureCollectionParam.ParameterValue)
 				{

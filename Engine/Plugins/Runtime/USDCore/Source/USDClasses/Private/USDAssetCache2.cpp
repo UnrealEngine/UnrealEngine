@@ -12,6 +12,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "MaterialShared.h"
 #include "Misc/App.h"
 #include "Misc/ScopeRWLock.h"

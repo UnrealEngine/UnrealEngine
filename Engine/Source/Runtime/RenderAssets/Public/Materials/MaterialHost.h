@@ -5,6 +5,8 @@
 #include "Async/TaskGraphFwd.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "CoreTypes.h"
 #include "Math/IntVector.h"
 #include "Math/Vector4.h"
@@ -13,14 +15,17 @@
 #include "RHIDefinitions.h"
 #include "RHIFeatureLevel.h"
 #include "RHIShaderPlatform.h"
+#include "UObject/SoftObjectPtr.h"
 #include "VirtualTexturingFwd.h"
 
+#define UE_API RENDERASSETS_API
+
+class FArchive;
 class FMaterial;
 class FMaterialRenderProxy;
 class FMaterialShaderMap;
 class FMaterialShaderMapId;
 class FRHICommandListBase;
-class FRHIResourceCollection;
 class FRHISamplerState;
 class FRHIShaderResourceView;
 class FRHITexture;
@@ -28,30 +33,36 @@ class FSceneView;
 class FString;
 class FVirtualTexture2DResource;
 class IAllocatedVirtualTexture;
-class IMaterialOnDemandShaderProvider;
+class UCurveLinearColor;
+class UCurveLinearColorAtlas;
 class UFont;
 class UMaterial;
 class UMaterialCacheField;
 class UMaterialInstance;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
-class UMaterialParameterCollection;
-class UMaterialShaderQualitySettings;
 class UObject;
 class URuntimeVirtualTexture;
-class USparseVolumeTexture;
 class UTexture;
-class UTextureCollection;
+class UToonProfile;
 class UWorld;
 
+enum class EMaterialInstanceClearParameterFlag;
+enum class EMaterialParameterType : uint8;
+enum class EMaterialSetParameterValueFlags : uint32;
 enum class EMaterialShaderPrecompileMode;
 namespace EMaterialQualityLevel { enum Type : uint8; }
 
+struct FMaterialInstanceParameterSet;
+struct FMaterialParameterInfo;
+struct FMaterialParameterMetadata;
+struct FMemoryImageMaterialParameterInfo;
+struct FResourceSizeEx;
 struct FScalarParameterValue;
 
-namespace UE::HLSL
+namespace UE::MaterialInstance
 {
-	struct FIndirectVirtualTextureUniform;
+	struct FRenderProxyDependencyContext;
 }
 
 namespace UE::Materials
@@ -80,22 +91,19 @@ public:
 
 	virtual void GetVirtualTexture2DLayout(const FVirtualTexture2DResource& Resource, FVirtualTextureProducerHandle& OutProducer, uint32& OutTileSize, uint32& OutBorderSize, bool& OutSRGB, FRHISamplerState*& OutSampler) = 0;
 
-	virtual FIntVector GetSparseVolumeTextureSize(const USparseVolumeTexture& Texture) = 0;
-	virtual FVector4 GetSparseVolumeTextureUniformParameter(const USparseVolumeTexture& Texture, int32 Index) = 0;
-	virtual bool GetSparseVolumeTexturePackedUniforms(const USparseVolumeTexture& Texture, FUintVector4& Out0, FUintVector4& Out1) = 0;
-	virtual bool GetSparseVolumeTextureRenderTextures(const USparseVolumeTexture& Texture, FRHITexture*& OutPageTable, FRHITexture*& OutTileDataA, FRHITexture*& OutTileDataB) = 0;
-
-	virtual FRHIResourceCollection* GetBindlessTextureCollectionRHI(const UTextureCollection& Collection) = 0;
-	virtual bool IsVirtualTextureCollection(const UTextureCollection& Collection) = 0;
-	virtual bool GetVirtualTextureCollectionUniform(const UTextureCollection& Collection, UE::HLSL::FIndirectVirtualTextureUniform& OutUniform) = 0;
-	virtual bool GetVirtualTextureCollectionResources(const UTextureCollection& Collection, FRHIShaderResourceView*& OutCollection, FRHITexture*& OutPageTable, FRHIShaderResourceView*& OutPhysicalTexture) = 0;
-	virtual bool GetVirtualTextureCollectionProducerHandle(const UTextureCollection& Collection, FVirtualTextureProducerHandle& OutHandle) = 0;
-	virtual void AppendTextureCollectionTextures(const UTextureCollection& Collection, TArray<UTexture*>& OutTextures) = 0;
-
-	virtual FGuid GetParameterCollectionStateId(const UMaterialParameterCollection& Collection) = 0;
-	virtual bool IsParameterCollectionInstanceOf(const UMaterialParameterCollection& Collection, const FGuid& StateId) = 0;
+	virtual URuntimeVirtualTexture* CastToRuntimeVirtualTexture(UObject* Object) = 0;
+	virtual UToonProfile* CastToToonProfile(UObject* Object) = 0;
+	virtual UMaterialCacheField* CastToMaterialCacheField(UObject* Object) = 0;
+	virtual UFont* CastToFont(UObject* Object) = 0;
+#if WITH_EDITORONLY_DATA
+	virtual TSoftObjectPtr<UCurveLinearColor> ToCurveLinearColorSoftPtr(const TSoftObjectPtr<UObject>& SoftPtr) = 0;
+	virtual TSoftObjectPtr<UCurveLinearColorAtlas> ToCurveLinearColorAtlasSoftPtr(const TSoftObjectPtr<UObject>& SoftPtr) = 0;
+	virtual TSoftObjectPtr<UObject> FromCurveLinearColorSoftPtr(const TSoftObjectPtr<UCurveLinearColor>& SoftPtr) = 0;
+	virtual TSoftObjectPtr<UObject> FromCurveLinearColorAtlasSoftPtr(const TSoftObjectPtr<UCurveLinearColorAtlas>& SoftPtr) = 0;
+#endif
 
 	virtual UObject* GetFontPageTexture(const UFont& Font, int32 Page) = 0;
+	virtual UObject* AsUObject(URuntimeVirtualTexture* Texture) = 0;
 
 	virtual FUintVector4 GetMaterialCacheTagUniformData(const FGuid& TagGuid) = 0;
 	virtual FMaterialCacheTagBindingView GetMaterialCacheTagBindingData(const FGuid& TagGuid) = 0;
@@ -108,11 +116,11 @@ public:
 	virtual bool IsEngineInitialized() = 0;
 	virtual EMaterialQualityLevel::Type GetCachedMaterialQualityLevel() = 0;
 	virtual ERHIFeatureLevel::Type GetWorldFeatureLevel(const UObject& Object) = 0;
+	virtual EShaderPlatform GetWorldShaderPlatform(const UObject& Object) = 0;
 	virtual bool IsSelectionShown(const FSceneView& View) = 0;
 	virtual void RecreateAllRenderStates() = 0;
 	virtual bool IsSimpleStreamableAssetManagerEnabled() = 0;
 	virtual void FastForceTextureFullyResident(UTexture& Texture) = 0;
-	virtual UMaterialShaderQualitySettings* GetMaterialShaderQualitySettings() = 0;
 	virtual void GetWorldGroupSamplerStates(FRHISamplerState*& OutWrap, FRHISamplerState*& OutClamp) = 0;
 	virtual bool ShouldCreateShadersOnLoad() = 0;
 	virtual bool ShouldUseMaterialTextureStreamingData() = 0;
@@ -120,14 +128,52 @@ public:
 	virtual void CopyEngineParameters(UMaterialInstanceDynamic& Dst, const UMaterialInstance& Src) = 0;
 	virtual void CopyEngineParameterOverrides(UMaterialInstanceDynamic& Dst, const UMaterialInstance& Src) = 0;
 
+	// 2a. Coarse Engine-Typed MaterialInstance Properties & Parameter Arrays (FMaterialInstanceEngineProperties)
+	virtual void PopulateEngineParametersForProxy(const UMaterialInstance& Instance, FMaterialInstanceParameterSet& OutParameterSet) = 0;
+	virtual bool HasAnyEngineParameterOverride(const UMaterialInstance& Instance) = 0;
+	virtual bool AreEngineParameterOverridesValueRedundant(const UMaterialInstance& Instance, bool& bInOutHasAnyOverride) = 0;
+	virtual void ClearEngineParameterValues(UMaterialInstance& Instance, EMaterialInstanceClearParameterFlag Flags) = 0;
+	virtual bool AreEngineParameterOverridesEquivalent(const UMaterialInstance& A, const UMaterialInstance& B) = 0;
+	virtual bool AreEngineNonParameterOverridesRedundant(const UMaterialInstance& Instance, const UMaterialInterface& Parent) = 0;
+	virtual bool AreEngineRenderRelevantNonParameterOverridesRedundant(const UMaterialInstance& Instance, const UMaterialInterface& Parent) = 0;
+	virtual bool GetEngineParameterOverrideValue(const UMaterialInstance& Instance, EMaterialParameterType Type, const FMemoryImageMaterialParameterInfo& ParameterInfo, FMaterialParameterMetadata& OutResult) = 0;
+	virtual void ApplyEngineParameterOverrides(
+		const UMaterialInstance& Instance,
+		EMaterialParameterType Type,
+		TArrayView<const int32> LayerIndexRemap,
+		bool bSetOverride,
+		TSet<FMaterialParameterInfo, DefaultKeyFuncs<FMaterialParameterInfo>, TInlineSetAllocator<32>>& OverridenParameters,
+		TMap<FMaterialParameterInfo, FMaterialParameterMetadata>& OutParameters) = 0;
+	virtual void ReserveEngineParameterValues(UMaterialInstance& Instance, EMaterialParameterType Type, int32 Capacity) = 0;
+	virtual void AddEngineParameterValue(UMaterialInstance& Instance, const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& Meta, EMaterialSetParameterValueFlags Flags) = 0;
+	virtual void SetEngineParameterValue(UMaterialInstance& Instance, const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& Meta, EMaterialSetParameterValueFlags Flags) = 0;
+	virtual void PostLoadEngineParameterValues(UMaterialInstance& Instance) = 0;
+	virtual void FixupLegacyMaterialSubsurfaceProfile(UMaterial& Material) = 0;
+	virtual void FixupLegacyMaterialInstanceSerialize(UMaterialInstance& Instance, FArchive& Ar) = 0;
+	virtual void PropagateInstanceToonProfiles(UMaterialInstance& Instance) = 0;
+	virtual void AddEngineParameterResourceSize(const UMaterialInstance& Instance, FResourceSizeEx& CumulativeResourceSize) = 0;
+	virtual void CopyEngineUniformParameters(UMaterialInstance& Dst, const UMaterialInstance& Source) = 0;
+	virtual void CheckEngineUniformParametersEmpty(const UMaterialInstance& Instance) = 0;
+
 	// 2b. Optional Renderer Integration (safe no-op when Renderer is absent)
 	virtual IAllocatedVirtualTexture* AllocateVirtualTexture(FRHICommandListBase& RHICmdList, const FAllocatedVTDescription& Desc) = 0;
 	virtual void DestroyVirtualTexture(IAllocatedVirtualTexture* AllocatedVT) = 0;
 	virtual void AddVirtualTextureProducerDestroyedCallback(const FVirtualTextureProducerHandle& Handle, FVTProducerDestroyedFunction* Function, void* Baton) = 0;
 	virtual uint32 RemoveAllVirtualTextureProducerDestroyedCallbacks(const void* Baton) = 0;
-	virtual void FlushVirtualTextureCache() = 0;
 	virtual void InvalidatePathTracedOutputForMaterialParameter() = 0;
 	virtual void NotifyMaterialFallbackProxiesMaterialized(TConstArrayView<const UMaterialInterface*> Instances, bool bInvalidateDependents) = 0;
+
+	// 2c. Fallback Render Proxy Dependents (rare fallback path only)
+	virtual void RegisterFallbackProxyDependent(const UE::MaterialInstance::FRenderProxyDependencyContext& Context, const UMaterialInstance& Instance) = 0;
+	virtual void FlushComponentFallbackProxyDependents(UMaterialInstance& Instance) = 0;
+	virtual void PurgeFallbackProxyDependents(const UMaterialInstance& Instance) = 0;
+	virtual void QueueDeferredRenderProxyInitialization(UMaterialInstance& Instance) = 0;
+	virtual void QueueDeferredFallbackDependentFlush(UMaterialInstance& Instance) = 0;
+
+	// 2d. Render Tracing (coarse shader-map apply batch)
+	virtual uint64 GetActiveMaterialUpdateTraceID() = 0;
+	virtual void TraceMaterialUpdateShaderMapsApplied(uint64 MaterialUpdateID, int32 NumMaterials, TConstArrayView<bool> UpdatedFeatureLevels) = 0;
+	virtual void TraceMaterialUpdateMaterial(uint64 MaterialUpdateID, const FMaterial& Material) = 0;
 
 	// 3. Engine-Owned Material Render Proxy Profiles
 	virtual void SyncMaterialRenderProxyProfiles(UMaterialInterface& Material, FMaterialRenderProxy& Proxy) = 0;
@@ -138,8 +184,6 @@ public:
 	virtual void PrecacheFallbackMaterialPSOs(UMaterialInterface* Material) = 0;
 	virtual FMaterialPSOPrecacheRequestID PrecacheMaterialPSOs(ERHIFeatureLevel::Type FeatureLevel, FMaterial* Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PrecachePSOParams, EPSOPrecachePriority Priority, FGraphEventArray& GraphEvents) = 0;
 	virtual void ReleasePSOPrecacheData(TConstArrayView<FMaterialPSOPrecacheRequestID> RequestIDs) = 0;
-	virtual void CollectPSOPrecacheData(const FMaterialShaderMap& ShaderMap, const FMaterialPSOPrecacheParams& PrecacheParams, FPSOPrecacheDataArray& OutPSOInitializers) = 0;
-	virtual IMaterialOnDemandShaderProvider* GetOnDemandShaderProvider() = 0;
 #if WITH_ODSC
 	virtual bool IsODSCActive() = 0;
 	virtual FMaterialShaderMap* FindODSCMaterialShaderMap(const FString& MaterialName, const FMaterialShaderMapId& ShaderMapId) = 0;
@@ -162,6 +206,12 @@ public:
 	virtual bool IsRunningUserConstructionScript(const UObject& Outer) = 0;
 	virtual void UpdateAtlasPositionScalars(TArray<FScalarParameterValue>& ScalarParams) = 0;
 	virtual void RecompileMaterialWithDependents(UMaterialInterface& Material) = 0;
+	virtual void SwapEngineLayerParameterIndices(UMaterialInstance& Instance, int32 OriginalIndex, int32 NewIndex) = 0;
+	virtual void RemoveEngineLayerParameterIndex(UMaterialInstance& Instance, int32 Index) = 0;
+	virtual void RemapEngineLayerParameterIndices(UMaterialInstance& Instance, TArrayView<const int32> InRemapLayerIndices) = 0;
+	virtual void FixupLegacyFontParameterNames(UMaterialInstance& Instance) = 0;
+	virtual bool IsPlayingSessionInEditor() = 0;
+	virtual bool TryGetCurveAtlasIndex(UObject* AtlasObject, UObject* CurveObject, int32& OutIndex) = 0;
 #endif
 
 protected:
@@ -169,7 +219,9 @@ protected:
 };
 
 /** Sets the Material host of the process. Must outlive material usage. */
-RENDERASSETS_API void SetMaterialHost(IMaterialHost* Host);
-RENDERASSETS_API IMaterialHost& GetMaterialHost();
+UE_API void SetMaterialHost(IMaterialHost* Host);
+UE_API IMaterialHost& GetMaterialHost();
 
 } // namespace UE::Materials
+
+#undef UE_API

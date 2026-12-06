@@ -2038,13 +2038,6 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 	}
 }
 
-/** Dummy class needed to support Cast<IBlendableInterface>(Object) */
-UBlendableInterface::UBlendableInterface(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
-{
-}
-
-
-
 void FSceneView::StartFinalPostprocessSettings(FVector InViewLocation, bool bApplyPostProcessVolumes)
 {
 	SCOPE_CYCLE_COUNTER(STAT_StartFinalPostprocessSettings);

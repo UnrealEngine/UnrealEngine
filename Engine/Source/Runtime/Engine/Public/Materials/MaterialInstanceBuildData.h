@@ -4,24 +4,27 @@
 
 #include "Containers/Array.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceEngineData.h"
 #include "Misc/Guid.h"
 #include "UObject/SoftObjectPtr.h"
 
 #include "MaterialInstanceBuildData.generated.h"
 
+#define UE_API ENGINE_API
+
 #if WITH_EDITORONLY_DATA
 class FMaterialInstanceParameterUpdateContext
 {
 public:
-	ENGINE_API explicit FMaterialInstanceParameterUpdateContext(UMaterialInstance* InInstance, EMaterialInstanceClearParameterFlag ClearFlags = EMaterialInstanceClearParameterFlag::None);
-	ENGINE_API ~FMaterialInstanceParameterUpdateContext();
+	UE_API explicit FMaterialInstanceParameterUpdateContext(UMaterialInstance* InInstance, EMaterialInstanceClearParameterFlag ClearFlags = EMaterialInstanceClearParameterFlag::None);
+	UE_API ~FMaterialInstanceParameterUpdateContext();
 
 	inline FStaticParameterSet& GetStaticParameters() { return StaticParameters; }
 
-	ENGINE_API void SetParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& Meta, EMaterialSetParameterValueFlags Flags = EMaterialSetParameterValueFlags::None);
-	ENGINE_API void SetForceStaticPermutationUpdate(bool bValue);
-	ENGINE_API void SetBasePropertyOverrides(const FMaterialInstanceBasePropertyOverrides& InValue);
-	ENGINE_API void SetMaterialLayers(const FMaterialLayersFunctions& InValue);
+	UE_API void SetParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& Meta, EMaterialSetParameterValueFlags Flags = EMaterialSetParameterValueFlags::None);
+	UE_API void SetForceStaticPermutationUpdate(bool bValue);
+	UE_API void SetBasePropertyOverrides(const FMaterialInstanceBasePropertyOverrides& InValue);
+	UE_API void SetMaterialLayers(const FMaterialLayersFunctions& InValue);
 
 private:
 	UMaterialInstance* Instance;
@@ -130,8 +133,8 @@ struct FMaterialInstanceBuildData
 	{
 	}
 
-	ENGINE_API void SetStaticSwitchParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, bool Value);
-	ENGINE_API void SetStaticComponentMaskParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FStaticComponentMaskValue Value);
+	UE_API void SetStaticSwitchParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, bool Value);
+	UE_API void SetStaticComponentMaskParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FStaticComponentMaskValue Value);
 
 	UPROPERTY()
 	bool bOverrideBaseProperties_DEPRECATED;
@@ -159,3 +162,5 @@ struct FMaterialInstanceBuildData
 };
 
 #endif // WITH_EDITORONLY_DATA
+
+#undef UE_API

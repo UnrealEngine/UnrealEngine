@@ -25,6 +25,7 @@
 #include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
+#include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
@@ -35,6 +36,7 @@
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Materials/MaterialExpressionStaticComponentMaskParameter.h"
 #include "Materials/MaterialFunction.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "MaterialCache/MaterialCache.h"
 #include "UObject/UObjectIterator.h"
 #include "PropertyEditorDelegates.h"
@@ -966,7 +968,7 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 		SourceInstance->GetPartial<FMaterialInstanceConstantBuildData>().Description = Description;
 
 		// Copy phys material back to source instance
-		SourceInstance->PhysMaterial = PhysMaterial;
+		SourceInstance->GetPartial<FMaterialInstanceEngineProperties>().PhysMaterial = PhysMaterial;
 		SourceInstance->bOverridePhysMaterial = bOverridePhysMaterial;
 
 		SourceInstance->NaniteOverrideMaterial.bEnableOverride = bNaniteOverride;
@@ -1023,7 +1025,7 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 		}
 
 		SourceInstance->bOverrideSubsurfaceProfile = bOverrideSubsurfaceProfile;
-		SourceInstance->SubsurfaceProfile = SubsurfaceProfile;
+		SourceInstance->GetPartial<FMaterialInterfaceEngineData>().SubsurfaceProfile = SubsurfaceProfile;
 
 		// Also reached from undo and redo, where no property change event follows. The source's own update comes from the
 		// editor instance's PostEditChangeProperty, only the descendants need refreshing here.
@@ -1034,9 +1036,9 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 		}
 
 		SourceInstance->bOverrideSpecularProfile = bOverrideSpecularProfile;
-		SourceInstance->SpecularProfileOverride = SpecularProfile;
+		SourceInstance->GetPartial<FMaterialInstanceEngineProperties>().SpecularProfileOverride = SpecularProfile;
 
-		SourceInstance->ToonProfiles = ToonProfiles;
+		SourceInstance->GetPartial<FMaterialInterfaceEngineData>().ToonProfiles = ToonProfiles;
 
 		// Update object references and parameter names.
 		SourceInstance->UpdateParameterNames();
@@ -1059,14 +1061,15 @@ void UMaterialEditorInstanceConstant::ApplySourceFunctionChanges()
 		CopyToSourceInstance();
 
 		// Copy updated function parameter values	
+		const FMaterialInstanceEngineProperties& SourceInstanceEngineProps = SourceInstance->GetPartial<FMaterialInstanceEngineProperties>();
 		SourceFunction->ScalarParameterValues = SourceInstance->ScalarParameterValues;
 		SourceFunction->VectorParameterValues = SourceInstance->VectorParameterValues;
 		SourceFunction->DoubleVectorParameterValues = SourceInstance->DoubleVectorParameterValues;
 		SourceFunction->TextureParameterValues = SourceInstance->TextureParameterValues;
-		SourceFunction->TextureCollectionParameterValues = SourceInstance->TextureCollectionParameterValues;
-		SourceFunction->RuntimeVirtualTextureParameterValues = SourceInstance->RuntimeVirtualTextureParameterValues;
-		SourceFunction->SparseVolumeTextureParameterValues = SourceInstance->SparseVolumeTextureParameterValues;
-		SourceFunction->FontParameterValues = SourceInstance->FontParameterValues;
+		SourceFunction->TextureCollectionParameterValues = SourceInstanceEngineProps.TextureCollectionParameterValues;
+		SourceFunction->RuntimeVirtualTextureParameterValues = SourceInstanceEngineProps.RuntimeVirtualTextureParameterValues;
+		SourceFunction->SparseVolumeTextureParameterValues = SourceInstanceEngineProps.SparseVolumeTextureParameterValues;
+		SourceFunction->FontParameterValues = SourceInstanceEngineProps.FontParameterValues;
 
 		// Static parameters the user did not edit are a copy of the source's, which enforcing the final rule can have changed since
 		if (HasEditedFunctionStaticParameters())
@@ -1264,7 +1267,7 @@ void UMaterialEditorInstanceConstant::CopyBasePropertiesFromParent()
 
 	bOverridePhysMaterial = SourceInstance->bOverridePhysMaterial;
 	// If overriden, always keep the assigned value, even if None
-	PhysMaterial = bOverridePhysMaterial ? SourceInstance->PhysMaterial : TObjectPtr<UPhysicalMaterial>(SourceInstance->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterial());
+	PhysMaterial = bOverridePhysMaterial ? SourceInstance->GetPartial<FMaterialInstanceEngineProperties>().PhysMaterial : TObjectPtr<UPhysicalMaterial>(SourceInstance->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterial());
 
 	// Usage flags and overrides are a bitmask.	
 	BasePropertyOverrides.UsageFlags = (BasePropertyOverrides.bOverride_UsageFlags & BasePropertyOverrides.UsageFlags) | (~BasePropertyOverrides.bOverride_UsageFlags & SourceInstance->GetUsageFlags());
@@ -1292,7 +1295,7 @@ void UMaterialEditorInstanceConstant::CopyBasePropertiesFromParent()
 			SpecularProfile = SourceInstance->GetPartial<FMaterialInterfaceEngineData>().GetSpecularProfileOverride_Internal();
 		}
 
-		ToonProfiles = SourceInstance->ToonProfiles;
+		ToonProfiles = SourceInstance->GetPartial<FMaterialInterfaceEngineData>().ToonProfiles;
 	}
 
 	// Post process blendable location and priority overrides

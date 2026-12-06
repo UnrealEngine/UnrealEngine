@@ -38,6 +38,7 @@
 #include "ThumbnailRendering/SceneThumbnailInfoWithPrimitive.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialFunctionInterfaceBuildData.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -197,6 +198,7 @@
 
 #include "DiffTool/Widgets/SMaterialRevisionMenu.h"
 #include "Materials/MaterialInsights.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "Algo/AnyOf.h"
 
 #define LOCTEXT_NAMESPACE "MaterialEditor"
@@ -3090,10 +3092,10 @@ bool FMaterialEditor::UpdateOriginalMaterial(bool bShowDialogs)
 		MaterialFunction->AssignExpressionCollection(Material->GetPartial<FMaterialBuildData>().GetExpressionCollection());
 
 		// Preserve the thumbnail info
-		UThumbnailInfo* OriginalThumbnailInfo = MaterialFunction->ParentFunction->ThumbnailInfo;
-		UThumbnailInfo* ThumbnailInfo = MaterialFunction->ThumbnailInfo;
-		MaterialFunction->ParentFunction->ThumbnailInfo = NULL;
-		MaterialFunction->ThumbnailInfo = NULL;
+		UThumbnailInfo* OriginalThumbnailInfo = MaterialFunction->ParentFunction->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo;
+		UThumbnailInfo* ThumbnailInfo = MaterialFunction->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo;
+		MaterialFunction->ParentFunction->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo = NULL;
+		MaterialFunction->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo = NULL;
 
 		// Cache any metadata
 		const TMap<FName, FString>* MetaData = FMetaData::GetMapForObject(MaterialFunction->ParentFunction);
@@ -3107,8 +3109,8 @@ bool FMaterialEditor::UpdateOriginalMaterial(bool bShowDialogs)
 			MaterialFunction->ParentFunction->GetClass());
 
 		// Restore the thumbnail info
-		MaterialFunction->ParentFunction->ThumbnailInfo = OriginalThumbnailInfo;
-		MaterialFunction->ThumbnailInfo = ThumbnailInfo;
+		MaterialFunction->ParentFunction->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo = OriginalThumbnailInfo;
+		MaterialFunction->GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo = ThumbnailInfo;
 
 		// Restore the metadata
 		if (MetaData)

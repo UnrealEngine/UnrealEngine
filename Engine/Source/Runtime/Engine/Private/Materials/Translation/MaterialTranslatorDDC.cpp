@@ -15,6 +15,7 @@
 #include "MaterialShader.h"
 #include "MaterialShaderType.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialSharedBuild.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/Translation/MaterialTranslator.h"
 #include "Misc/Optional.h"

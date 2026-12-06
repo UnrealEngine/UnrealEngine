@@ -19,6 +19,7 @@
 #include "MeshPaintGpuUtils.h"
 #include "MeshPaintPositionSource.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "Misc/Optional.h"
 #include "Misc/ScopeExit.h"
 #include "ObjectCacheContext.h"

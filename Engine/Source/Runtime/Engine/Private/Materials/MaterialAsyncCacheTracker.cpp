@@ -27,7 +27,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMaterialAsyncCache, Log, All);
 
-void CancelPendingMaterialCachesForEdit(const UObject& Object)
+void CancelPendingMaterialCachesForEditImpl(const UObject& Object)
 {
 	FMaterialAsyncCacheTracker::Get().CancelForEdit(Object);
 }
@@ -39,42 +39,62 @@ FMaterialAsyncCacheTracker& FMaterialAsyncCacheTracker::Get()
 }
 
 FMaterialAsyncCacheTracker::FAllowPendingScope::FAllowPendingScope()
-	: bActive(IsInGameThread())
+	: bActive(FMaterialAsyncCacheTracker::Get().EnterAllowPendingScope())
 {
-	if (bActive)
-	{
-		++FMaterialAsyncCacheTracker::Get().AllowPendingDepth;
-	}
 }
 
 FMaterialAsyncCacheTracker::FAllowPendingScope::~FAllowPendingScope()
 {
-	if (bActive)
-	{
-		--FMaterialAsyncCacheTracker::Get().AllowPendingDepth;
-	}
+	FMaterialAsyncCacheTracker::Get().LeaveAllowPendingScope(bActive);
 }
 
 FMaterialAsyncCacheTracker::FResourceCacheScope::FResourceCacheScope(const UMaterialInterface& InOwner)
 	: Owner(InOwner)
+	, bAddedOwner(FMaterialAsyncCacheTracker::Get().EnterResourceCacheScope(InOwner))
 {
-	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
-	if (IsInGameThread() && !Tracker.bShutDown
-		&& (Tracker.HasPendingDependency(Owner) || Tracker.HasCancelledDependency(Owner) || Tracker.IsDerivedDataDeferred(Owner)))
-	{
-		bool bAlreadyRecaching = false;
-		Tracker.RecachingOwners.Add(&Owner, &bAlreadyRecaching);
-		bAddedOwner = !bAlreadyRecaching;
-	}
 }
 
 FMaterialAsyncCacheTracker::FResourceCacheScope::~FResourceCacheScope()
 {
+	FMaterialAsyncCacheTracker::Get().LeaveResourceCacheScope(Owner, bAddedOwner);
+}
+
+bool FMaterialAsyncCacheTracker::EnterAllowPendingScope()
+{
+	const bool bActive = IsInGameThread();
+	if (bActive)
+	{
+		++AllowPendingDepth;
+	}
+	return bActive;
+}
+
+void FMaterialAsyncCacheTracker::LeaveAllowPendingScope(bool bActive)
+{
+	if (bActive)
+	{
+		--AllowPendingDepth;
+	}
+}
+
+bool FMaterialAsyncCacheTracker::EnterResourceCacheScope(const UMaterialInterface& Owner)
+{
+	if (IsInGameThread() && !bShutDown
+		&& (HasPendingDependency(Owner) || HasCancelledDependency(Owner) || IsDerivedDataDeferred(Owner)))
+	{
+		bool bAlreadyRecaching = false;
+		RecachingOwners.Add(&Owner, &bAlreadyRecaching);
+		return !bAlreadyRecaching;
+	}
+	return false;
+}
+
+void FMaterialAsyncCacheTracker::LeaveResourceCacheScope(const UMaterialInterface& Owner, bool bAddedOwner)
+{
 	if (bAddedOwner)
 	{
-		FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
-		Tracker.RecachingOwners.Remove(&Owner);
-		Tracker.bPendingRemoved = true;
+		RecachingOwners.Remove(&Owner);
+		bPendingRemoved = true;
 	}
 }
 

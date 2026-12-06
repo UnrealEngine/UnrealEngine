@@ -57,12 +57,6 @@ struct FAnalyticsEventAttribute;
 
 namespace UE { class FShaderCompileDerivedDataBuildThreadRunnable; }
 
-// Returns true if a material failing to translate should be logged as an Error rather than a Warning (r.MaterialLogErrorOnFailure).
-bool ShouldMaterialLogErrorOnFailure();
-
-// Returns true if a material instance failing to translate should be logged as an Error rather than a Warning (r.MaterialInstanceLogErrorOnFailure).
-bool ShouldMaterialInstanceLogErrorOnFailure();
-
 // Returns true if failed shader compile jobs for a material or material instance should be logged as an Error rather than a Warning (r.MaterialShaderCompileLogErrorOnFailure).
 bool ShouldMaterialShaderCompileLogErrorOnFailure();
 

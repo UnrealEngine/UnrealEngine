@@ -420,7 +420,7 @@ struct FMaterialUniformTableBuilder
 			.ParameterInfo            = Source.ParameterInfo,
 			.TextureIndex             = TextureIndex,
 			.SamplerSource            = SSM_FromTextureAsset,
-			.bResolvedHalfPrecision   = IsLDRSamplerType(UniformSources.GetSamplerType(Ref)) && !IsHDRTexture(Ref->Texture),
+			.bResolvedHalfPrecision   = IsLDRSamplerType(UniformSources.GetSamplerType(Ref)) && !IsHDRTexture(Cast<UTexture>(Ref->Texture)),
 		};
 		Texture.ShaderFrequencyMask = ShaderFrequencyMask;
 

@@ -10,6 +10,7 @@
 #endif
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Containers/Map.h"

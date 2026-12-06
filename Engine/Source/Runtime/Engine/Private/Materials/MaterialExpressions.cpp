@@ -29,6 +29,8 @@
 #include "MaterialCache/MaterialCache.h"
 #include "MaterialDomain.h"
 #include "MaterialShared.h"
+#include "Materials/MaterialSharedBuild.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "RHIShaderPlatform.h"
 #include "MaterialSharedPrivate.h"
 #include "Materials/HLSLMaterialTranslator.h"
@@ -37,6 +39,7 @@
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialFunctionInterfaceBuildData.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
 #endif
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
@@ -45,6 +48,7 @@
 #include "Materials/MaterialFunctionMaterialLayer.h"
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
 #include "Materials/MaterialFunctionInstance.h"
+#include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialInstanceSupport.h"
 #include "Materials/MaterialLayerSignature.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -13967,7 +13971,7 @@ UMaterialFunction::UMaterialFunction(const FObjectInitializer& ObjectInitializer
 #endif
 #if WITH_EDITORONLY_DATA
 	PreviewMaterial = nullptr;
-	ThumbnailInfo = nullptr;
+	GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo = nullptr;
 	bAllExpressionsLoadedCorrectly = true;
 #endif
 }
@@ -15019,7 +15023,7 @@ UMaterialFunctionInstance::UMaterialFunctionInstance(const FObjectInitializer& O
 {
 #if WITH_EDITORONLY_DATA
 	PreviewMaterial = nullptr;
-	ThumbnailInfo = nullptr;
+	GetPartial<FMaterialFunctionInterfaceBuildData>().ThumbnailInfo = nullptr;
 #endif
 }
 
@@ -15449,15 +15453,16 @@ void UMaterialFunctionInstance::UpdateParameterSet()
 void UMaterialFunctionInstance::OverrideMaterialInstanceParameterValues(UMaterialInstance* Instance)
 {
 	// Dynamic parameters
+	FMaterialInstanceEngineProperties& InstanceEngineProps = Instance->GetPartial<FMaterialInstanceEngineProperties>();
 	Instance->ScalarParameterValues = ScalarParameterValues;
 	Instance->VectorParameterValues = VectorParameterValues;
 	Instance->DoubleVectorParameterValues = DoubleVectorParameterValues;
 	Instance->TextureParameterValues = TextureParameterValues;
-	Instance->TextureCollectionParameterValues = TextureCollectionParameterValues;
-	Instance->RuntimeVirtualTextureParameterValues = RuntimeVirtualTextureParameterValues;
-	Instance->SparseVolumeTextureParameterValues = SparseVolumeTextureParameterValues;
-	Instance->ToonProfileParameterValues = ToonProfileParameterValues;
-	Instance->FontParameterValues = FontParameterValues;
+	InstanceEngineProps.TextureCollectionParameterValues = TextureCollectionParameterValues;
+	InstanceEngineProps.RuntimeVirtualTextureParameterValues = RuntimeVirtualTextureParameterValues;
+	InstanceEngineProps.SparseVolumeTextureParameterValues = SparseVolumeTextureParameterValues;
+	InstanceEngineProps.ToonProfileParameterValues = ToonProfileParameterValues;
+	InstanceEngineProps.FontParameterValues = FontParameterValues;
 
 	// Static parameters
 	FStaticParameterSet StaticParametersOverride = Instance->GetStaticParameters();

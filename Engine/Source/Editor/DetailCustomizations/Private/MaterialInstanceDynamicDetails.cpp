@@ -9,6 +9,7 @@
 #include "HAL/PlatformCrt.h"
 #include "IDetailPropertyRow.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceEngineData.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AssertionMacros.h"
 #include "PropertyCustomizationHelpers.h"
@@ -33,7 +34,7 @@ void FMaterialInstanceDynamicDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 
 	IDetailCategoryBuilder& MaterialInstanceCategory = DetailLayout.EditCategory(TEXT("MaterialInstance"));
 	// Add/hide other properties
-	TSharedRef<IPropertyHandle> PhysMatHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialInstance, PhysMaterial), UMaterialInstance::StaticClass());
+	TSharedRef<IPropertyHandle> PhysMatHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(FMaterialInstanceEngineProperties, PhysMaterial), UMaterialInstance::StaticClass());
 	PhysMatHandle->MarkHiddenByCustomization();
 	TSharedRef<IPropertyHandle> OverrideSubSurfaceHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialInstance, bOverrideSubsurfaceProfile), UMaterialInstance::StaticClass());
 	OverrideSubSurfaceHandle->MarkHiddenByCustomization();

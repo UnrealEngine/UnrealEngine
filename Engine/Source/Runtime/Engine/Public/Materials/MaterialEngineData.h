@@ -2,11 +2,15 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Engine/EngineTypes.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterfaceEngineData.h"
 
 #include "MaterialEngineData.generated.h"
+
+#define UE_API ENGINE_API
 
 class UNeuralProfile;
 class UPhysicalMaterial;
@@ -14,7 +18,37 @@ class UPhysicalMaterialMask;
 class USpecularProfile;
 class USubsurfaceProfile;
 class UToonProfile;
-struct FDefaultToonProfileEntry;
+
+/**
+ * Standalone Engine-layer property partial for UMaterial (physical materials and RenderTrace outputs).
+ * Separate from FMaterialEngineData because overriding partials cannot declare UPROPERTYs.
+ */
+UPARTIAL(UMaterial)
+struct FMaterialEngineProperties
+{
+	GENERATED_BODY()
+
+	FMaterialEngineProperties()
+		: PhysMaterial(nullptr)
+		, PhysMaterialMask(nullptr)
+	{
+	}
+
+	/** Physical material to use for this graphics material. Used for sounds, effects etc. */
+	UPROPERTY(EditAnywhere, Category = PhysicalMaterial)
+	TObjectPtr<UPhysicalMaterial> PhysMaterial;
+
+	/** Physical material mask to use for this graphics material. Used for sounds, effects etc. */
+	UPROPERTY(EditAnywhere, Category = PhysicalMaterial)
+	TObjectPtr<UPhysicalMaterialMask> PhysMaterialMask;
+
+	/** Physical material mask map to use for this graphics material. Used for sounds, effects etc. */
+	UPROPERTY(EditAnywhere, Category = PhysicalMaterialMask)
+	TObjectPtr<UPhysicalMaterial> PhysicalMaterialMap[EPhysicalMaterialMaskColor::MAX];
+
+	UPROPERTY()
+	TArray<TObjectPtr<UPhysicalMaterial>> RenderTracePhysicalMaterialOutputs;
+};
 
 /**
  * Engine-layer overriding partial for UMaterial: physical material, profile, and RenderTrace output accessors.
@@ -24,33 +58,35 @@ struct FMaterialEngineData : public FMaterialInterfaceEngineData
 {
 	GENERATED_BODY()
 
-	ENGINE_API FMaterialEngineData();
-	ENGINE_API virtual ~FMaterialEngineData() override;
+	UE_API FMaterialEngineData();
+	UE_API virtual ~FMaterialEngineData() override;
 
-	ENGINE_API virtual UPhysicalMaterial* GetPhysicalMaterial() const override;
-	ENGINE_API virtual UPhysicalMaterialMask* GetPhysicalMaterialMask() const override;
-	ENGINE_API virtual UPhysicalMaterial* GetPhysicalMaterialFromMap(int32 Index) const override;
+	UE_API virtual UPhysicalMaterial* GetPhysicalMaterial() const override;
+	UE_API virtual UPhysicalMaterialMask* GetPhysicalMaterialMask() const override;
+	UE_API virtual UPhysicalMaterial* GetPhysicalMaterialFromMap(int32 Index) const override;
 
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfile_Internal() const override;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal() const override;
-	ENGINE_API virtual uint32 NumSubsurfaceProfileRoot_Internal() const override;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal(uint32 Index) const override;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileOverride_Internal() const override;
-	ENGINE_API virtual uint32 NumSpecularProfile_Internal() const override;
-	ENGINE_API virtual USpecularProfile* GetSpecularProfile_Internal(uint32 Index) const override;
-	ENGINE_API virtual UNeuralProfile* GetNeuralProfile_Internal() const override;
-	ENGINE_API virtual uint32 NumToonProfile_Internal() const override;
-	ENGINE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const override;
-	ENGINE_API virtual const FDefaultToonProfileEntry* GetToonProfileEntry_Internal(uint32 Index) const override;
+	UE_API virtual USubsurfaceProfile* GetSubsurfaceProfile_Internal() const override;
+	UE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal() const override;
+	UE_API virtual uint32 NumSubsurfaceProfileRoot_Internal() const override;
+	UE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal(uint32 Index) const override;
+	UE_API virtual USubsurfaceProfile* GetSubsurfaceProfileOverride_Internal() const override;
+	UE_API virtual uint32 NumSpecularProfile_Internal() const override;
+	UE_API virtual USpecularProfile* GetSpecularProfile_Internal(uint32 Index) const override;
+	UE_API virtual UNeuralProfile* GetNeuralProfile_Internal() const override;
+	UE_API virtual uint32 NumToonProfile_Internal() const override;
+	UE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const override;
+	UE_API virtual const FDefaultToonProfileEntry* GetToonProfileEntry_Internal(uint32 Index) const override;
 
 	/**
 	 * Return the array of physical materials associated with the RenderTrace material outputs.
 	 * @return The physical material array.
 	 */
-	ENGINE_API TArrayView<const TObjectPtr<UPhysicalMaterial>> GetRenderTracePhysicalMaterialOutputs() const;
+	UE_API TArrayView<const TObjectPtr<UPhysicalMaterial>> GetRenderTracePhysicalMaterialOutputs() const;
 
 	/**
 	 * Set the array of physical materials associated with the RenderTrace material outputs.
 	 */
-	ENGINE_API void SetRenderTracePhysicalMaterialOutputs(TArrayView<TObjectPtr<UPhysicalMaterial>> PhysicalMaterials);
+	UE_API void SetRenderTracePhysicalMaterialOutputs(TArrayView<TObjectPtr<UPhysicalMaterial>> PhysicalMaterials);
 };
+
+#undef UE_API

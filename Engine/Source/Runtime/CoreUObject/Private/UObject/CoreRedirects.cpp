@@ -4372,9 +4372,9 @@ static void RegisterNativeRedirects40(TArray<FCoreRedirect>& Redirects)
 	// migration + the namespace rename are both expressed in Engine/Plugins/FX/Cascade/Config/DefaultCascade.ini
 	// to avoid double-registering /Script/Engine.EParticleEventType here.
 
-	FCoreRedirect& ETranslucencyLightingMode = ENUM_REDIRECT("ETranslucencyLightingMode", "/Script/Engine.ETranslucencyLightingMode");
-	ETranslucencyLightingMode.ValueChanges.Add(TEXT("TLM_PerPixel"), TEXT("TLM_VolumetricDirectional"));
-	ETranslucencyLightingMode.ValueChanges.Add(TEXT("TLM_PerPixelNonDirectional"), TEXT("TLM_VolumetricNonDirectional"));
+	// ETranslucencyLightingMode moved to /Script/RenderAssets; the TLM_PerPixel / TLM_PerPixelNonDirectional value
+	// migrations and the namespace rename are both expressed in Engine/Config/BaseCoreRedirects.ini
+	// to avoid conflicting with the /Script/Engine.ETranslucencyLightingMode redirect there.
 }
 
 static void RegisterNativeRedirects46(TArray<FCoreRedirect>& Redirects)
@@ -4427,7 +4427,7 @@ static void RegisterNativeRedirects46(TArray<FCoreRedirect>& Redirects)
 	FCoreRedirect& EKinematicBonesUpdateToPhysics = ENUM_REDIRECT("EKinematicBonesUpdateToPhysics", "/Script/Engine.EKinematicBonesUpdateToPhysics");
 	EKinematicBonesUpdateToPhysics.ValueChanges.Add(TEXT("EKinematicBonesUpdateToPhysics::SkipFixedAndSimulatingBones"), TEXT("EKinematicBonesUpdateToPhysics::SkipAllBones"));
 
-	FCoreRedirect& EMaterialLightingModel = ENUM_REDIRECT("EMaterialLightingModel", "/Script/Engine.EMaterialShadingModel");
+	FCoreRedirect& EMaterialLightingModel = ENUM_REDIRECT("EMaterialLightingModel", "/Script/RenderAssets.EMaterialShadingModel");
 	EMaterialLightingModel.ValueChanges.Add(TEXT("MLM_DefaultLit"), TEXT("MSM_DefaultLit"));
 	EMaterialLightingModel.ValueChanges.Add(TEXT("MLM_PreintegratedSkin"), TEXT("MSM_PreintegratedSkin"));
 	EMaterialLightingModel.ValueChanges.Add(TEXT("MLM_Subsurface"), TEXT("MSM_Subsurface"));

@@ -4042,7 +4042,9 @@ static void UpdatePluginMetadataAndWriteJsons(
 	FTopLevelAssetPath AnimationSequencePath(TEXT("/Script/Engine.AnimSequence"));
 	FTopLevelAssetPath GeometryCollectionPath(TEXT("/Script/GeometryCollectionEngine.GeometryCollection"));
 	FTopLevelAssetPath NiagaraSystemPath(TEXT("/Script/Niagara.NiagaraSystem"));
-	FTopLevelAssetPath MaterialInstancePath(TEXT("/Script/Engine.MaterialInstanceConstant"));
+	FTopLevelAssetPath MaterialInstancePath(TEXT("/Script/RenderAssets.MaterialInstanceConstant"));
+	// Asset registries saved before the class moved from Engine to RenderAssets still use the old path.
+	FTopLevelAssetPath LegacyMaterialInstancePath(TEXT("/Script/Engine.MaterialInstanceConstant"));
 	
 	if (InShaderAssociationInfo)
 	{
@@ -4244,7 +4246,7 @@ static void UpdatePluginMetadataAndWriteJsons(
 					{
 						AssetSizeClass = EPluginGraphSizeClass::Niagara;
 					}
-					else if (AssetData->AssetClassPath == MaterialInstancePath)
+					else if (AssetData->AssetClassPath == MaterialInstancePath || AssetData->AssetClassPath == LegacyMaterialInstancePath)
 					{
 						AssetSizeClass = EPluginGraphSizeClass::Material;
 					}

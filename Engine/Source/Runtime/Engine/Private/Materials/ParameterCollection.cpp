@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ParameterCollection.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "Materials/ParameterCollectionBufferStore.h"
 #include "UObject/UObjectIterator.h"
 #include "RenderingAvailable.h"

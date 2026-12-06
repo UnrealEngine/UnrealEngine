@@ -2,19 +2,16 @@
 
 #pragma once
 
-#include "RenderTracing.h"
 #include "Containers/ContainersFwd.h"
+#include "Materials/MaterialProxyTracing.h"
+#include "RenderTracing.h"
 
 #if UE_RENDER_TRACING_ENABLED
 
 class FMaterial;
-class FMaterialRenderProxy;
-class UMaterialInstance;
-class FMaterialShaderMap;
-class FRHIUniformBuffer;
 class IPrimitiveComponent;
+class UMaterialInstance;
 class UMaterialInterface;
-struct FUniformExpressionCache;
 
 namespace RenderTracing
 {
@@ -63,20 +60,6 @@ uint64 SceneUpdateEnqueued(int32 NumScenes);
 
 // Must be called on the rendering thread after the scenes have processed their pending primitive additions and removals.
 void SceneUpdateExecuted(uint64 SceneUpdateID);
-
-void MaterialRenderProxyCreated(const FMaterialRenderProxy& Proxy);
-void MaterialRenderProxyDestroyed(const FMaterialRenderProxy& Proxy);
-
-// Must be called before the uniform buffers are released. UpdateID is 0 when the invalidation isn't part of a traced material update.
-void MaterialUniformExpressionCacheInvalidated(uint64 UpdateID, const FMaterialRenderProxy& Proxy);
-
-void MaterialUniformExpressionsEvaluated(
-	const FMaterialRenderProxy& Proxy,
-	const FMaterial& Material,
-	const FMaterialShaderMap& ShaderMap,
-	const FRHIUniformBuffer* PreviousUniformBuffer,
-	const FRHIUniformBuffer* PreviousUniformBufferVS,
-	const FUniformExpressionCache& Cache);
 
 }
 

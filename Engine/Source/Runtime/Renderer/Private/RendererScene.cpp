@@ -72,6 +72,7 @@
 #include "RendererModule.h"
 #include "StaticMeshResources.h"
 #include "ParameterCollection.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "Materials/ParameterCollectionBufferStore.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "EngineModule.h"
@@ -2033,7 +2034,7 @@ void FScene::UpdateCachedRenderStates(FPrimitiveSceneProxy* SceneProxy)
 	}
 }
 
-CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, MaterialInstance);
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(RENDERASSETS_API, MaterialInstance);
 
 void FScene::AddMaterialFallbackProxyDependency(const UMaterialInstance* MaterialInstance, FPrimitiveSceneInfo* Primitive)
 {

@@ -7,6 +7,7 @@
 #if WITH_EDITOR
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "MaterialShared.h"
 #include "ObjectCacheContext.h"
 #endif
