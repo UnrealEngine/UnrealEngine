@@ -119,6 +119,7 @@ namespace UE::Materials::Private
 {
 	struct FMaterialBuildAccess;
 	struct FMaterialShaderMapBuildAccess;
+	struct FMaterialSharedBuildAccess;
 }
 
 template <class ElementType> class TLinkedList;
@@ -976,6 +977,7 @@ protected:
 	friend class UMaterialInstance;
 	friend struct MIR::FDebugDumpIRState;
 	friend struct UE::Materials::Private::FMaterialBuildAccess;
+	friend struct UE::Materials::Private::FMaterialSharedBuildAccess;
 
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformParameterEvaluation>, UniformParameterEvaluations);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformPreshaderHeader>, UniformPreshaders);
@@ -3738,6 +3740,7 @@ private:
 	friend class FMaterialHLSLErrorHandler;
 	friend class UE::Cook::FODSCClientData;
 	friend struct UE::Materials::Private::FMaterialBuildAccess;
+	friend struct UE::Materials::Private::FMaterialSharedBuildAccess;
 	friend struct UE::Materials::Private::FMaterialShaderMapBuildAccess;
 };
 
@@ -4020,6 +4023,7 @@ protected:
 	UE_API virtual FString GetDebugName() const override;
 
 	friend struct UE::Materials::Private::FMaterialBuildAccess;
+	friend struct UE::Materials::Private::FMaterialSharedBuildAccess;
 };
 
 /**

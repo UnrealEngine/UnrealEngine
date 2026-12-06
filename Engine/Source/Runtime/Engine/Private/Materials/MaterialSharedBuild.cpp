@@ -573,7 +573,7 @@ void MaterialInterface_AnalyzeMaterialCompilationInCallbackImpl(UMaterialInterfa
 
 #if WITH_EDITOR
 
-struct FMaterialBuildAccess
+struct FMaterialSharedBuildAccess
 {
 	static void AddShaderMapIDsWithUnfinishedCompilation(FMaterial& Material, TArray<int32>& ShaderMapIds)
 	{
@@ -2206,47 +2206,47 @@ struct FMaterialBuildAccess
 
 void FMaterial_AddShaderMapIDsWithUnfinishedCompilationImpl(FMaterial& Material, TArray<int32>& ShaderMapIds)
 {
-	FMaterialBuildAccess::AddShaderMapIDsWithUnfinishedCompilation(Material, ShaderMapIds);
+	FMaterialSharedBuildAccess::AddShaderMapIDsWithUnfinishedCompilation(Material, ShaderMapIds);
 }
 
 bool FMaterial_IsCompilationFinishedImpl(const FMaterial& Material)
 {
-	return FMaterialBuildAccess::IsCompilationFinished(Material);
+	return FMaterialSharedBuildAccess::IsCompilationFinished(Material);
 }
 
 void FMaterial_CancelSupersededPendingCacheImpl(FMaterial& Material)
 {
-	FMaterialBuildAccess::CancelSupersededPendingCache(Material);
+	FMaterialSharedBuildAccess::CancelSupersededPendingCache(Material);
 }
 
 void FMaterial_CancelCompilationImpl(FMaterial& Material)
 {
-	FMaterialBuildAccess::CancelCompilation(Material);
+	FMaterialSharedBuildAccess::CancelCompilation(Material);
 }
 
 void FMaterial_FinishCompilationImpl(FMaterial& Material)
 {
-	FMaterialBuildAccess::FinishCompilation(Material);
+	FMaterialSharedBuildAccess::FinishCompilation(Material);
 }
 
 void FMaterial_FinishCompilationBatchImpl(const TCHAR* MaterialName, const TArray<FMaterial*>& MaterialsToCompile)
 {
-	FMaterialBuildAccess::FinishCompilationBatch(MaterialName, MaterialsToCompile);
+	FMaterialSharedBuildAccess::FinishCompilationBatch(MaterialName, MaterialsToCompile);
 }
 
 void FMaterial_SetCompilingShaderMapImpl(FMaterial& Material, FMaterialShaderMap* InMaterialShaderMap)
 {
-	FMaterialBuildAccess::SetCompilingShaderMap(Material, InMaterialShaderMap);
+	FMaterialSharedBuildAccess::SetCompilingShaderMap(Material, InMaterialShaderMap);
 }
 
 bool FMaterial_ReleaseGameThreadCompilingShaderMapImpl(FMaterial& Material)
 {
-	return FMaterialBuildAccess::ReleaseGameThreadCompilingShaderMap(Material);
+	return FMaterialSharedBuildAccess::ReleaseGameThreadCompilingShaderMap(Material);
 }
 
 bool FMaterial_TryMakeCookedShaderMapCompilableImpl(FMaterial& Material, FString& OutFailureReason)
 {
-	return FMaterialBuildAccess::TryMakeCookedShaderMapCompilable(Material, OutFailureReason);
+	return FMaterialSharedBuildAccess::TryMakeCookedShaderMapCompilable(Material, OutFailureReason);
 }
 
 void FMaterial_SetupMaterialEnvironmentImpl(
@@ -2255,12 +2255,12 @@ void FMaterial_SetupMaterialEnvironmentImpl(
 	const FMaterialUniformView& InUniforms,
 	FShaderCompilerEnvironment& OutEnvironment)
 {
-	FMaterialBuildAccess::SetupMaterialEnvironment(Material, InUniformBufferStructs, InUniforms, OutEnvironment);
+	FMaterialSharedBuildAccess::SetupMaterialEnvironment(Material, InUniformBufferStructs, InUniforms, OutEnvironment);
 }
 
 FString FMaterial_GetUniqueAssetNameImpl(const FMaterial& Material, const FMaterialShaderMapId& ShaderMapId)
 {
-	return FMaterialBuildAccess::GetUniqueAssetName(Material, ShaderMapId);
+	return FMaterialSharedBuildAccess::GetUniqueAssetName(Material, ShaderMapId);
 }
 
 void FMaterial_BeginCacheShadersImpl(
@@ -2270,17 +2270,17 @@ void FMaterial_BeginCacheShadersImpl(
 	const ITargetPlatform* TargetPlatform,
 	TUniqueFunction<void(bool bSuccess)>&& CompletionCallback)
 {
-	FMaterialBuildAccess::BeginCacheShaders(Material, ShaderMapId, PrecompileMode, TargetPlatform, MoveTemp(CompletionCallback));
+	FMaterialSharedBuildAccess::BeginCacheShaders(Material, ShaderMapId, PrecompileMode, TargetPlatform, MoveTemp(CompletionCallback));
 }
 
 bool FMaterial_ValidateCacheAttemptImpl(const FMaterial& Material)
 {
-	return FMaterialBuildAccess::ValidateCacheAttempt(Material);
+	return FMaterialSharedBuildAccess::ValidateCacheAttempt(Material);
 }
 
 bool FMaterial_FinishCacheShadersImpl(const FMaterial& Material)
 {
-	return FMaterialBuildAccess::FinishCacheShaders(Material);
+	return FMaterialSharedBuildAccess::FinishCacheShaders(Material);
 }
 
 void FMaterial_CacheGivenTypesImpl(
@@ -2289,7 +2289,7 @@ void FMaterial_CacheGivenTypesImpl(
 	const TArray<const FShaderPipelineType*>& PipelineTypes,
 	const TArray<const FShaderType*>& ShaderTypes)
 {
-	FMaterialBuildAccess::CacheGivenTypes(Material, VFTypes, PipelineTypes, ShaderTypes);
+	FMaterialSharedBuildAccess::CacheGivenTypes(Material, VFTypes, PipelineTypes, ShaderTypes);
 }
 
 bool FMaterial_TranslateImpl(
@@ -2300,7 +2300,7 @@ bool FMaterial_TranslateImpl(
 	FMaterialCompilationOutput& OutCompilationOutput,
 	TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
-	return FMaterialBuildAccess::Translate(Material, InShaderMapId, InStaticParameters, InTargetPlatform, OutCompilationOutput, OutMaterialEnvironment);
+	return FMaterialSharedBuildAccess::Translate(Material, InShaderMapId, InStaticParameters, InTargetPlatform, OutCompilationOutput, OutMaterialEnvironment);
 }
 
 bool FMaterial_BeginCompileShaderMapImpl(
@@ -2310,52 +2310,52 @@ bool FMaterial_BeginCompileShaderMapImpl(
 	EMaterialShaderPrecompileMode PrecompileMode,
 	const ITargetPlatform* TargetPlatform)
 {
-	return FMaterialBuildAccess::BeginCompileShaderMap(Material, ShaderMapId, StaticParameterSet, PrecompileMode, TargetPlatform);
+	return FMaterialSharedBuildAccess::BeginCompileShaderMap(Material, ShaderMapId, StaticParameterSet, PrecompileMode, TargetPlatform);
 }
 
 void FMaterial_SubmitCompileJobs_GameThreadImpl(FMaterial& Material, EShaderCompileJobPriority Priority)
 {
-	FMaterialBuildAccess::SubmitCompileJobs_GameThread(Material, Priority);
+	FMaterialSharedBuildAccess::SubmitCompileJobs_GameThread(Material, Priority);
 }
 
 void FMaterial_SubmitCompileJobs_RenderThreadImpl(const FMaterial& Material, EShaderCompileJobPriority Priority)
 {
-	FMaterialBuildAccess::SubmitCompileJobs_RenderThread(Material, Priority);
+	FMaterialSharedBuildAccess::SubmitCompileJobs_RenderThread(Material, Priority);
 }
 
 uint64 FMaterial_GetReferencedTexturesHashImpl(const FMaterial& Material)
 {
-	return FMaterialBuildAccess::GetReferencedTexturesHash(Material);
+	return FMaterialSharedBuildAccess::GetReferencedTexturesHash(Material);
 }
 
 uint64 FMaterial_GetExpressionIncludesHashImpl(const FMaterial& Material)
 {
-	return FMaterialBuildAccess::GetExpressionIncludesHash(Material);
+	return FMaterialSharedBuildAccess::GetExpressionIncludesHash(Material);
 }
 
 bool FMaterial_GetMaterialExpressionSourceImpl(FMaterial& Material, FString& OutSource)
 {
-	return FMaterialBuildAccess::GetMaterialExpressionSource(Material, OutSource);
+	return FMaterialSharedBuildAccess::GetMaterialExpressionSource(Material, OutSource);
 }
 
 void FMaterial_GetPreshaderStatsImpl(const FMaterial& Material, FPreshaderStats& OutStats)
 {
-	FMaterialBuildAccess::GetPreshaderStats(Material, OutStats);
+	FMaterialSharedBuildAccess::GetPreshaderStats(Material, OutStats);
 }
 
 void FMaterial_UpdateEditorLoadedMaterialResourcesImpl(EShaderPlatform InShaderPlatform)
 {
-	FMaterialBuildAccess::UpdateEditorLoadedMaterialResources(InShaderPlatform);
+	FMaterialSharedBuildAccess::UpdateEditorLoadedMaterialResources(InShaderPlatform);
 }
 
 void FMaterial_PrepareDestroy_GameThreadImpl(FMaterial& Material)
 {
-	FMaterialBuildAccess::PrepareDestroy_GameThread(Material);
+	FMaterialSharedBuildAccess::PrepareDestroy_GameThread(Material);
 }
 
 void FMaterial_AppendCompileStateDebugInfoImpl(const FMaterial& Material, FStringBuilderBase& OutDebugInfo)
 {
-	FMaterialBuildAccess::AppendCompileStateDebugInfo(Material, OutDebugInfo);
+	FMaterialSharedBuildAccess::AppendCompileStateDebugInfo(Material, OutDebugInfo);
 }
 
 void FMaterial_SubmitOnDemandCompileJobsImpl(
@@ -2363,17 +2363,17 @@ void FMaterial_SubmitOnDemandCompileJobsImpl(
 	TArray<TRefCountPtr<FShaderCommonCompileJob>>& CompileJobs,
 	const FMaterialShaderMap& ShaderMap)
 {
-	FMaterialBuildAccess::SubmitOnDemandCompileJobs(Material, CompileJobs, ShaderMap);
+	FMaterialSharedBuildAccess::SubmitOnDemandCompileJobs(Material, CompileJobs, ShaderMap);
 }
 
 EMaterialTranslateValidationFlags FMaterialResource_GetMaterialTranslateValidationFlagsImpl(const FMaterialResource& Resource)
 {
-	return FMaterialBuildAccess::Resource_GetMaterialTranslateValidationFlags(Resource);
+	return FMaterialSharedBuildAccess::Resource_GetMaterialTranslateValidationFlags(Resource);
 }
 
 bool FMaterialResource_CheckInValidStateForCompilationImpl(const FMaterialResource& Resource, FMaterialCompiler* Compiler)
 {
-	return FMaterialBuildAccess::Resource_CheckInValidStateForCompilation(Resource, Compiler);
+	return FMaterialSharedBuildAccess::Resource_CheckInValidStateForCompilation(Resource, Compiler);
 }
 
 int32 MaterialInterface_CompilePropertyImpl(UMaterialInterface& Material, FMaterialCompiler* Compiler, EMaterialProperty Property, uint32 ForceCastFlags)
