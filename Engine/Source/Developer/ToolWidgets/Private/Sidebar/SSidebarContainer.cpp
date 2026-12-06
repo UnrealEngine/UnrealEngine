@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sidebar/SSidebarContainer.h"
+#include "Algo/Reverse.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Sidebar/ISidebarDrawerContent.h"
 #include "Sidebar/SSidebar.h"
@@ -237,8 +238,61 @@ void SSidebarContainer::AddSidebarDockSlot(const FName InDockDrawerId)
 		.Value(SidebarSlotSize)
 		.OnSlotResized(this, &SSidebarContainer::OnSidebarSlotResizing)
 		[
-			GetSidebarDrawerContent(DrawerToDock.ToSharedRef())
+			SidebarWidget->AllowsMultipleDocked()
+				? ConstructDockedDrawersSplitter()
+				: GetSidebarDrawerContent(DrawerToDock.ToSharedRef())
 		];
+}
+
+TSharedRef<SWidget> SSidebarContainer::ConstructDockedDrawersSplitter() const
+{
+	// The docked drawers in tab order, from the edge inward
+	TArray<TSharedRef<FSidebarDrawer>> DockedDrawers = SidebarWidget->GetAllDrawers().FilterByPredicate(
+		[](const TSharedRef<FSidebarDrawer>& InDrawer)
+		{
+			return InDrawer->State.bIsDocked;
+		});
+	if (DockedDrawers.Num() == 1)
+	{
+		return GetSidebarDrawerContent(DockedDrawers[0]);
+	}
+
+	const ESidebarTabLocation TabLocation = SidebarWidget->GetTabLocation();
+	if (TabLocation == ESidebarTabLocation::Right || TabLocation == ESidebarTabLocation::Bottom)
+	{
+		Algo::Reverse(DockedDrawers);
+	}
+
+	const TSharedRef<SSplitter> Splitter = SNew(SSplitter)
+		.Orientation(GetSplitterOrientation())
+		.PhysicalSplitterHandleSize(2.f)
+		// Saves the shares of the drawers once at the end of a drag
+		.OnSplitterFinishedResizing(ConstCastSharedRef<SSidebarContainer>(SharedThis(this)), &SSidebarContainer::OnSplitterResized);
+	for (const TSharedRef<FSidebarDrawer>& Drawer : DockedDrawers)
+	{
+		const FName DrawerId = Drawer->GetUniqueId();
+		Splitter->AddSlot()
+		.Value(TAttribute<float>::CreateSP(this, &SSidebarContainer::GetDockedDrawerFill, DrawerId))
+		.OnSlotResized(SSplitter::FOnSlotResized::CreateSP(ConstCastSharedRef<SSidebarContainer>(SharedThis(this)), &SSidebarContainer::SetDockedDrawerFill, DrawerId))
+		[
+			GetSidebarDrawerContent(Drawer)
+		];
+	}
+	return Splitter;
+}
+
+float SSidebarContainer::GetDockedDrawerFill(const FName InDrawerId) const
+{
+	const TSharedPtr<FSidebarDrawer> Drawer = SidebarWidget->FindDrawer(InDrawerId);
+	return Drawer.IsValid() && Drawer->State.DockedFill > 0.f ? Drawer->State.DockedFill : 1.f;
+}
+
+void SSidebarContainer::SetDockedDrawerFill(const float InFill, const FName InDrawerId)
+{
+	if (const TSharedPtr<FSidebarDrawer> Drawer = SidebarWidget->FindDrawer(InDrawerId))
+	{
+		Drawer->State.DockedFill = InFill;
+	}
 }
 
 void SSidebarContainer::RemoveSidebarDockSlot()
@@ -688,7 +742,23 @@ void SSidebarContainer::OnSidebarSlotResizing(const float InFillPercent)
 	{
 		FSlateApplication::Get().ReleaseAllPointerCapture();
 
-		SidebarWidget->UndockAllDrawers();
+		if (SidebarWidget->AllowsMultipleDocked())
+		{
+			// The drawers are in tab order from the edge inward, so the last docked one is next to the content
+			const TArray<TSharedRef<FSidebarDrawer>>& AllDrawers = SidebarWidget->GetAllDrawers();
+			const int32 InnerIndex = AllDrawers.FindLastByPredicate([](const TSharedRef<FSidebarDrawer>& InDrawer)
+				{
+					return InDrawer->State.bIsDocked;
+				});
+			if (InnerIndex != INDEX_NONE)
+			{
+				SidebarWidget->SetDrawerDocked(AllDrawers[InnerIndex]->GetUniqueId(), false);
+			}
+		}
+		else
+		{
+			SidebarWidget->UndockAllDrawers();
+		}
 
 		bWantsToAutoDock = true;
 		ContentSizePercent = ContentSizeBeforeResize;

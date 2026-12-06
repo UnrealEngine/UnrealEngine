@@ -71,6 +71,7 @@ public:
 		, _AlwaysUseMaxButtonSize(false)
 		, _DisablePin(false)
 		, _DisableDock(false)
+		, _AllowMultipleDocked(false)
 	{}
 		/** The direction that a tab drawer opens relative to the location of the sidebar. */
 		SLATE_ARGUMENT(ESidebarTabLocation, TabLocation)
@@ -86,6 +87,8 @@ public:
 		SLATE_ARGUMENT(bool, DisablePin)
 		/** Disables the ability to dock a drawer. */
 		SLATE_ARGUMENT(bool, DisableDock)
+		/** Lets several drawers dock at once. Docking one no longer undocks the others. */
+		SLATE_ARGUMENT(bool, AllowMultipleDocked)
 		/** Event triggered when the sidebar state changes. */
 		SLATE_EVENT(FOnSidebarStateChanged, OnStateChanged)
 	SLATE_END_ARGS()
@@ -228,6 +231,9 @@ public:
 	 */
 	UE_API void SetDrawerDocked(const FName InDrawerId, const bool bInIsDocked);
 
+	/** @return True if several drawers can be docked at once. */
+	bool AllowsMultipleDocked() const { return bAllowMultipleDocked; }
+
 	/** Undocks any drawers that are docked. */
 	UE_API void UndockAllDrawers();
 
@@ -285,6 +291,7 @@ private:
 	bool bAlwaysUseMaxButtonSize = false;
 	bool bDisablePin = false;
 	bool bDisableDock = false;
+	bool bAllowMultipleDocked = false;
 	FOnSidebarStateChanged OnStateChanged;
 
 	TSharedPtr<SScrollBox> TabButtonContainer;

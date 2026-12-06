@@ -74,6 +74,13 @@ protected:
 	UE_API void RemoveContentDockSlot();
 
 	UE_API void AddSidebarDockSlot(const FName InDockDrawerId);
+
+	/** The docked drawers in a splitter along the tab well, in tab order from the tab well inward, for a sidebar which allows several docked drawers. */
+	UE_API TSharedRef<SWidget> ConstructDockedDrawersSplitter() const;
+
+	/** The share of a docked drawer in the splitter of ConstructDockedDrawersSplitter, saved in its drawer state */
+	float GetDockedDrawerFill(const FName InDrawerId) const;
+	void SetDockedDrawerFill(const float InFill, const FName InDrawerId);
 	UE_API void RemoveSidebarDockSlot();
 
 	UE_API void OnTabDrawerFocusLost(const TSharedRef<SSidebarDrawer>& InDrawerWidget);

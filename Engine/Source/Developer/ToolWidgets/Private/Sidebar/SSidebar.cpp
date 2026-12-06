@@ -33,6 +33,7 @@ void SSidebar::Construct(const FArguments& InArgs, const TSharedRef<SSidebarCont
 	bAlwaysUseMaxButtonSize = InArgs._AlwaysUseMaxButtonSize;
 	bDisablePin = InArgs._DisablePin;
 	bDisableDock = InArgs._DisableDock;
+	bAllowMultipleDocked = InArgs._AllowMultipleDocked;
 	OnStateChanged = InArgs._OnStateChanged;
 
 	check(OnGetContent.IsBound());
@@ -170,11 +171,11 @@ int32 SSidebar::GetDrawerCount() const
 
 EVisibility SSidebar::GetSidebarVisibility() const
 {
-	// There may be registered drawers that are hidden due to not having any sections,
+	// There may be registered drawers that are hidden due to not having any sections or override content,
 	// so we cannot just check if Drawers is empty.
 	for (const TSharedRef<FSidebarDrawer>& Drawer : Drawers)
 	{
-		if (Drawer->ContentSections.Num() > 0)
+		if (Drawer->ContentSections.Num() > 0 || Drawer->Config.OverrideContentWidget.IsValid())
 		{
 			return EVisibility::Visible;
 		}
@@ -195,7 +196,8 @@ void SSidebar::RecreateDrawerWidgets()
 				SAssignNew(Drawer->ButtonWidget, SSidebarButton, Drawer, GetTabLocation())
 				.Visibility_Lambda([WeakDrawer]()
 					{
-						return WeakDrawer.IsValid() && WeakDrawer.Pin()->ContentSections.IsEmpty()
+						const TSharedPtr<FSidebarDrawer> PinnedDrawer = WeakDrawer.Pin();
+						return PinnedDrawer && PinnedDrawer->ContentSections.IsEmpty() && !PinnedDrawer->Config.OverrideContentWidget.IsValid()
 							? EVisibility::Collapsed : EVisibility::Visible;
 					})
 				.MinButtonSize(bAlwaysUseMaxButtonSize ? MaxTabButtonSize : MinTabButtonSize)
@@ -374,38 +376,44 @@ void SSidebar::BuildOptionsMenu(UToolMenu* const InMenu)
 
 	FToolMenuSection& Section = InMenu->FindOrAddSection(TEXT("Options"), LOCTEXT("Options", "Options"));
 
-	if (Drawer->State.bIsDocked)
+	if (!Drawer->bDisableDock)
 	{
-		Section.AddMenuEntry(TEXT("Undock"),
-			LOCTEXT("UndockLabel", "Undock"),
-			LOCTEXT("UndockToolTip", "Undocks the drawer"),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateSP(this, &SSidebar::SetDrawerDocked, Drawer->GetUniqueId(), false)));
-	}
-	else
-	{
-		Section.AddMenuEntry(TEXT("Dock"),
-			LOCTEXT("DockLabel", "Dock"),
-			LOCTEXT("DockToolTip", "Docks the drawer"),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateSP(this, &SSidebar::SetDrawerDocked, Drawer->GetUniqueId(), true)));
+		if (Drawer->State.bIsDocked)
+		{
+			Section.AddMenuEntry(TEXT("Undock"),
+				LOCTEXT("UndockLabel", "Undock"),
+				LOCTEXT("UndockToolTip", "Undocks the drawer"),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateSP(this, &SSidebar::SetDrawerDocked, Drawer->GetUniqueId(), false)));
+		}
+		else
+		{
+			Section.AddMenuEntry(TEXT("Dock"),
+				LOCTEXT("DockLabel", "Dock"),
+				LOCTEXT("DockToolTip", "Docks the drawer"),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateSP(this, &SSidebar::SetDrawerDocked, Drawer->GetUniqueId(), true)));
+		}
 	}
 
-	if (Drawer->State.bIsPinned)
+	if (!Drawer->bDisablePin)
 	{
-		Section.AddMenuEntry(TEXT("Unpin"),
-			LOCTEXT("UnpinLabel", "Unpin"),
-			LOCTEXT("UnpinTooltip", "Unpins the drawer from always being displayed"),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateSP(this, &SSidebar::SetDrawerPinned, Drawer->GetUniqueId(), false)));
-	}
-	else
-	{
-		Section.AddMenuEntry(TEXT("Pin"),
-			LOCTEXT("PinLabel", "Pin"),
-			LOCTEXT("PinTooltip", "Pins the drawer to always be displayed"),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateSP(this, &SSidebar::SetDrawerPinned, Drawer->GetUniqueId(), true)));
+		if (Drawer->State.bIsPinned)
+		{
+			Section.AddMenuEntry(TEXT("Unpin"),
+				LOCTEXT("UnpinLabel", "Unpin"),
+				LOCTEXT("UnpinTooltip", "Unpins the drawer from always being displayed"),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateSP(this, &SSidebar::SetDrawerPinned, Drawer->GetUniqueId(), false)));
+		}
+		else
+		{
+			Section.AddMenuEntry(TEXT("Pin"),
+				LOCTEXT("PinLabel", "Pin"),
+				LOCTEXT("PinTooltip", "Pins the drawer to always be displayed"),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateSP(this, &SSidebar::SetDrawerPinned, Drawer->GetUniqueId(), true)));
+		}
 	}
 }
 
@@ -626,15 +634,30 @@ void SSidebar::SetDrawerDocked(const FName InDrawerId, const bool bInIsDocked)
 		return;
 	}
 
-	// Unpin and undock all over tabs
-	for (const TSharedRef<FSidebarDrawer>& Drawer : Drawers)
+	if (bAllowMultipleDocked)
 	{
+		// Only this drawer changes. The pinned drawer floats over the content, so it unpins
 		if (bInIsDocked)
 		{
-			SetDrawerPinned(Drawer->GetUniqueId(), false);
+			UnpinAllDrawers();
 		}
+		else if (DrawerToDock->State.bIsDocked)
+		{
+			ContainerWidget->UndockDrawer_Internal(DrawerToDock.ToSharedRef());
+		}
+	}
+	else
+	{
+		// Unpin and undock all over tabs
+		for (const TSharedRef<FSidebarDrawer>& Drawer : Drawers)
+		{
+			if (bInIsDocked)
+			{
+				SetDrawerPinned(Drawer->GetUniqueId(), false);
+			}
 
-		ContainerWidget->UndockDrawer_Internal(Drawer);
+			ContainerWidget->UndockDrawer_Internal(Drawer);
+		}
 	}
 
 	if (bInIsDocked)

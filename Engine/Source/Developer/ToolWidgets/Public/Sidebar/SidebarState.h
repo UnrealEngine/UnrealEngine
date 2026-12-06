@@ -30,6 +30,10 @@ struct FSidebarDrawerState
 
 	UPROPERTY()
 	bool bIsDocked = false;
+
+	/** The share of the drawer among the docked drawers of a sidebar which allows several docked drawers. 0 for an equal share */
+	UPROPERTY()
+	float DockedFill = 0.f;
 };
 
 /** Represents the state of a sidebar to be saved/restored to/from config. */
