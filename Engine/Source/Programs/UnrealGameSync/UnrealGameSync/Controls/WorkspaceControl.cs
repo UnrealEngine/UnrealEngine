@@ -551,7 +551,8 @@ namespace UnrealGameSync
 			_workspace.OnStateChanged += StateChangedCallback;
 			_workspace.OnUpdateComplete += UpdateCompleteCallback;
 
-			_syncHistory = WorkspaceSyncHistory.Load(openProjectInfo.WorkspaceStateWrapper.RootDir);
+			_workspaceStateWrapper = openProjectInfo.WorkspaceStateWrapper;
+			_syncHistory = WorkspaceSyncHistory.Load(_workspaceStateWrapper.RootDir);
 			AddToSyncHistory(_workspace.CurrentChangeNumber);
 
 			FileReference projectLogBaseName = FileReference.Combine(_workspaceDataFolder, "sync.log");
@@ -2305,6 +2306,11 @@ namespace UnrealGameSync
 		/// tab opens, then kept up to date from the state of the workspace, so that drawing the list doesn't read the file
 		/// </summary>
 		readonly HashSet<int> _syncHistory = [];
+
+		/// <summary>
+		/// The state of the workspace, which <see cref="Activate"/> reads again
+		/// </summary>
+		readonly WorkspaceStateWrapper _workspaceStateWrapper;
 
 		/// <summary>
 		/// Adds the change the workspace is synced to to <see cref="_syncHistory"/>; a sync writes it to the file of the history
@@ -7629,6 +7635,7 @@ namespace UnrealGameSync
 			}
 
 			_perforceMonitor?.Refresh();
+			RefreshWorkspaceState();
 
 			if (DesiredTaskbarState.Item1 == TaskbarState.Error)
 			{
@@ -7640,6 +7647,27 @@ namespace UnrealGameSync
 		public void Deactivate()
 		{
 			ShrinkNumRequestedBuilds();
+		}
+
+		/// <summary>
+		/// Reads the state of the workspace again in the background, so that the tab sees a sync another process ran, such as the
+		/// ugs command line: the watcher of the state file doesn't tell on the virtual drive of a p4x workspace.
+		/// </summary>
+		void RefreshWorkspaceState()
+		{
+			WorkspaceStateWrapper wrapper = _workspaceStateWrapper;
+			ILogger logger = _logger;
+			_ = Task.Run(() =>
+			{
+				try
+				{
+					wrapper.Refresh();
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+				{
+					logger.LogDebug(ex, "Couldn't read the state of the workspace again from {File}", wrapper.File);
+				}
+			});
 		}
 
 		private void BuildList_ItemMouseHover(object sender, ListViewItemMouseHoverEventArgs args)

@@ -270,6 +270,12 @@ namespace UnrealGameSync
 		int _stateVersion;
 
 		/// <summary>
+		/// The contents of the file as this instance last read or wrote them, so that <see cref="Refresh"/> can tell when another
+		/// process changed the file. Guarded by <see cref="_stateLock"/>.
+		/// </summary>
+		byte[] _fileContents = [];
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		public WorkspaceStateWrapper(DirectoryReference rootDir, Func<WorkspaceState> createNew)
@@ -290,7 +296,8 @@ namespace UnrealGameSync
 
 			_createNew = createNew;
 
-			Current = GetSnapshot();
+			Current = GetSnapshot(out byte[]? contents);
+			_fileContents = contents ?? [];
 		}
 
 		/// <inheritdoc/>
@@ -347,14 +354,15 @@ namespace UnrealGameSync
 					using (FileStream stream = FileReference.Open(File, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
 					{
 						stream.Position = 0;
-						WorkspaceState state = ReadState(stream);
+						WorkspaceState state = ReadState(stream, out _);
 						action(state);
 
+						byte[] contents = Utility.SerializeJson(state);
 						stream.Position = 0;
-						stream.Write(Utility.SerializeJson(state));
+						stream.Write(contents);
 						stream.SetLength(stream.Position);
 
-						return SetModifiedState(new ReadOnlyWorkspaceState(state));
+						return SetModifiedState(new ReadOnlyWorkspaceState(state), contents);
 					}
 				}
 				catch (IOException ex) when ((ex.HResult & 0xffff) == ERROR_SHARING_VIOLATION)
@@ -369,7 +377,7 @@ namespace UnrealGameSync
 					{
 						WorkspaceState state = Current.MutableCopy();
 						action(state);
-						return SetModifiedState(new ReadOnlyWorkspaceState(state));
+						return SetModifiedState(new ReadOnlyWorkspaceState(state), null);
 					}
 				}
 			}
@@ -386,18 +394,40 @@ namespace UnrealGameSync
 		/// Makes the state a change left the current one
 		/// </summary>
 		/// <param name="state">The state the change left</param>
+		/// <param name="contents">What the change wrote to the file, or null when it was kept in memory only</param>
 		/// <returns>The state</returns>
-		ReadOnlyWorkspaceState SetModifiedState(ReadOnlyWorkspaceState state)
+		ReadOnlyWorkspaceState SetModifiedState(ReadOnlyWorkspaceState state, byte[]? contents)
 		{
 			lock (_stateLock)
 			{
 				Current = state;
 				_stateVersion++;
+				if (contents != null)
+				{
+					_fileContents = contents;
+				}
 			}
 			return state;
 		}
 
-		void OnModifiedInternal(object sender, FileSystemEventArgs e)
+		/// <summary>
+		/// Reads the file again, and tells the listeners when another process changed it. For callers that can't rely on the
+		/// watcher of the file: the virtual drive of a p4x workspace raises no change notifications.
+		/// </summary>
+		public void Refresh() => Reload(true);
+
+		/// <summary>
+		/// Called by the watcher of the file when it changes
+		/// </summary>
+		/// <param name="sender">The watcher</param>
+		/// <param name="e">The change</param>
+		void OnModifiedInternal(object sender, FileSystemEventArgs e) => Reload(false);
+
+		/// <summary>
+		/// Reads the file again and tells the listeners about the state
+		/// </summary>
+		/// <param name="onlyIfChanged">Whether to tell the listeners only when the file differs from what this instance last read or wrote</param>
+		void Reload(bool onlyIfChanged)
 		{
 			lock (_notifyLock)
 			{
@@ -407,12 +437,22 @@ namespace UnrealGameSync
 				{
 					version = _stateVersion;
 				}
-				ReadOnlyWorkspaceState snapshot = GetSnapshot();
+				ReadOnlyWorkspaceState snapshot = GetSnapshot(out byte[]? contents);
 				lock (_stateLock)
 				{
+					// A file nobody else changed leaves the current state alone, which may hold changes kept in memory only
+					bool changed = contents != null && !contents.AsSpan().SequenceEqual(_fileContents);
+					if (onlyIfChanged && !changed)
+					{
+						return;
+					}
 					if (version == _stateVersion)
 					{
 						Current = snapshot;
+						if (contents != null)
+						{
+							_fileContents = contents;
+						}
 					}
 				}
 				OnModified?.Invoke(Current);
@@ -421,7 +461,12 @@ namespace UnrealGameSync
 
 		const int ERROR_SHARING_VIOLATION = 32;
 
-		private ReadOnlyWorkspaceState GetSnapshot()
+		/// <summary>
+		/// Reads the state from the file
+		/// </summary>
+		/// <param name="contents">Receives the contents of the file, or null when the workspace is offline</param>
+		/// <returns>The state in the file, or the current state while the workspace is offline</returns>
+		private ReadOnlyWorkspaceState GetSnapshot(out byte[]? contents)
 		{
 			for (; ; )
 			{
@@ -429,7 +474,8 @@ namespace UnrealGameSync
 				{
 					using (FileStream stream = FileReference.Open(File, FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read))
 					{
-						WorkspaceState state = ReadState(stream);
+						WorkspaceState state = ReadState(stream, out byte[] buffer);
+						contents = buffer;
 						return new ReadOnlyWorkspaceState(state);
 					}
 				}
@@ -439,13 +485,21 @@ namespace UnrealGameSync
 				}
 				catch (DirectoryNotFoundException) when (Current != null && IsOffline())
 				{
+					contents = null;
 					return Current;
 				}
 			}
 		}
 
-		WorkspaceState ReadState(FileStream stream)
+		/// <summary>
+		/// Reads the state from an open file
+		/// </summary>
+		/// <param name="stream">The file</param>
+		/// <param name="contents">Receives the contents of the file, which are empty when it could not be read whole</param>
+		/// <returns>The state in the file, or a new state when the file is empty or not a state</returns>
+		WorkspaceState ReadState(FileStream stream, out byte[] contents)
 		{
+			contents = [];
 			if (stream.Length == 0)
 			{
 				return new WorkspaceState();
@@ -460,6 +514,7 @@ namespace UnrealGameSync
 			{
 				return _createNew();
 			}
+			contents = buffer;
 			return Utility.TryDeserializeJson<WorkspaceState>(buffer) ?? _createNew();
 		}
 	}
