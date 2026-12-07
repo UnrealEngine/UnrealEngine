@@ -15,6 +15,7 @@
 #include "PSOPrecacheFwd.h"
 #include "PSOPrecache.h"
 #include "RenderUtils.h"
+#include "RHIGlobals.h"
 #include "Engine/MaterialOverlayHelper.h"
 #include "Engine/World.h"
 #include "SceneInterface.h"
@@ -193,8 +194,9 @@ void FStaticMeshComponentHelper::GetUsedMaterials(const T& Component, TArray<UMa
 			return Material ? Material->GetSourceAsset() : nullptr;
 		});
 
-		// For ray tracing if the mesh is using nanite override materials we need to include fallback materials as well
-		if (IsRayTracingAllowed() && Component.GetStaticMesh()->bSupportRayTracing && Component.UseNaniteOverrideMaterials(false))
+		// For ray tracing if the mesh is using nanite override materials we need to include fallback materials as well.
+		// A process that hasn't brought up an RHI yet can't have ray tracing on.
+		if (GIsRHIInitialized && IsRayTracingAllowed() &&Component.GetStaticMesh()->bSupportRayTracing && Component.UseNaniteOverrideMaterials(false))
 		{
 			GetUsedRayTracingOnlyMaterials(Component, OutMaterials);
 		}
