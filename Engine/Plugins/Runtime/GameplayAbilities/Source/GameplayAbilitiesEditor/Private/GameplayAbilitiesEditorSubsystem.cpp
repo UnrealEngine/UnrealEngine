@@ -430,7 +430,7 @@ namespace UE::GameplayAbilitiesEditor::Private
 	FMovieSceneGameplayCueChannel* GetTriggerChannelToEdit(UMovieSceneGameplayCueTriggerSection* Section, const TCHAR* FunctionName, const UMovieScene*& OutMovieScene)
 	{
 		FMovieSceneGameplayCueChannel* Channel = GetTriggerChannel(Section, FunctionName, OutMovieScene);
-		if (Channel && Section->IsReadOnly())
+		if (Channel && Section && Section->IsReadOnly())
 		{
 			RaiseScriptError(FString::Printf(TEXT("%s: %s is locked, or its sequence is read-only"), FunctionName, *Section->GetPathName()));
 			OutMovieScene = nullptr;
