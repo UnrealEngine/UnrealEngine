@@ -1020,6 +1020,15 @@ struct PippenApplyContext
 	uint64_t ExportsCacheBytes = 0;
 	uint64_t PeakExportsCacheBytes = 0;
 
+	// Options.MaxExportCacheMB in bytes; 0 = no cap.
+	uint64_t MaxExportCacheBytes = 0;
+
+	// Exports not kept because of Options.MaxExportCacheMB, and the imports that then found no export.
+	uint64_t DroppedExportBytes = 0;
+	uint32_t DroppedExportCount = 0;
+	uint64_t MissingExportImportBytes = 0;
+	uint32_t MissingExportImportCount = 0;
+
 	PODVector<OpenPatchFile> OpenFiles;
 	uint32_t PeakOpenFiles = 0;
 
@@ -2217,10 +2226,16 @@ static EInstalledImportResult ReadInstalledImportToBuffer_MainThread(
 		ExportCacheEntry* Export = Context->ExportsCache.Find(SourceFileOffset, SourceFileIndex, InstalledImportSize);
 		if (Export == nullptr)
 		{
-			REPORT_CONTEXT("missing export FileIndex %'d Offset %'llu Size %'d", SourceFileIndex, SourceFileOffset, InstalledImportSize);
+			Context->MissingExportImportCount++;
+			Context->MissingExportImportBytes += InstalledImportSize;
 
 			// Export is missing, this is the case we expect when we have a partial patch resume where we can't
-			// harvest exports because the file has already been written.
+			// harvest exports because the file has already been written, or when the export was not kept
+			// because of MaxExportCacheMB. With a cap this is routine, so it is only totalled in the summary.
+			if (Context->MaxExportCacheBytes == 0)
+			{
+				REPORT_CONTEXT("missing export FileIndex %'d Offset %'llu Size %'d", SourceFileIndex, SourceFileOffset, InstalledImportSize);
+			}
 			return EInstalledImportResult::NeedsBackup;
 		}
 
@@ -2543,13 +2558,36 @@ static void ProcessFileSection_MainThread(
 					{
 						// Reserve in our exports cache.
 						tmEnter(0, 0, "Key Lookup / Insert");
-						ExportCacheEntry* Entry = Context.ExportsCache.Add(
-							SectionContext.SectionOffsetInFile + SectionExports[ExportIndex].OffsetInSection,
-							SectionContext.FileIndex,
-							SectionExports[ExportIndex].Size,
-							nullptr);
+						ExportCacheEntry* Entry;
+						if (Context.MaxExportCacheBytes &&
+							Context.ExportsCacheBytes + SectionExports[ExportIndex].Size > Context.MaxExportCacheBytes)
+						{
+							// No room for a new export. One already held (a repeat of a key from this section, or
+							// from resume data) is still counted below; anything else is not kept, and its importers
+							// find it missing and fall back to backup reads. The cache only grows during this loop, so
+							// every repeat of a dropped key is dropped too and the refcounts stay consistent.
+							Entry = Context.ExportsCache.Find(
+								SectionContext.SectionOffsetInFile + SectionExports[ExportIndex].OffsetInSection,
+								SectionContext.FileIndex,
+								SectionExports[ExportIndex].Size);
+						}
+						else
+						{
+							Entry = Context.ExportsCache.Add(
+								SectionContext.SectionOffsetInFile + SectionExports[ExportIndex].OffsetInSection,
+								SectionContext.FileIndex,
+								SectionExports[ExportIndex].Size,
+								nullptr);
+						}
 
 						tmLeave(0);
+
+						if (Entry == nullptr)
+						{
+							Context.DroppedExportCount++;
+							Context.DroppedExportBytes += SectionExports[ExportIndex].Size;
+							continue;
+						}
 
 						if (Entry->WasImported)
 						{
@@ -3769,6 +3807,8 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 			Context->Options.MaxSectionBackupReadAttempts = 1;
 		}
 
+		Context->MaxExportCacheBytes = (uint64_t)Context->Options.MaxExportCacheMB << 20;
+
 		Context->PayloadBaseFileName = AllocatePayloadBaseFileName(&Context->Allocator, InPatchFilename);
 
 		// Padded (and zeroed) so the fixed-width (4/8 byte) stream read + masks stay inside the allocation.
@@ -4749,6 +4789,23 @@ PippenApplyRunResult PippenApplyRun(HPIPPENAPPLY Handle)
 	REPORT_CONTEXT_REF("    Write Section Count: %'u / %'u", Context.WriteSectionCount, Context.PatchTotalSections);
 
 	REPORT_CONTEXT_REF("    Peak Exports Size: %'llu bytes", Context.PeakExportsCacheBytes);
+	if (Context.MaxExportCacheBytes)
+	{
+		REPORT_CONTEXT_REF("    Exports Cap: %'u MB, dropped %'u exports (%'llu bytes)",
+			Context.Options.MaxExportCacheMB, Context.DroppedExportCount, Context.DroppedExportBytes);
+	}
+	if (Context.MissingExportImportCount)
+	{
+		REPORT_CONTEXT_REF("    Imports Missing Exports: %'u (%'llu bytes via backup read)",
+			Context.MissingExportImportCount, Context.MissingExportImportBytes);
+	}
+	if (Context.Error == PippenApplyRunResult_Success && (Context.ExportsCacheBytes != 0 || Context.ExportsCache.Size() != 0))
+	{
+		// Every export is released when the last section importing it completes, so anything left here means
+		// the reference counts did not balance. The patch itself is fine: the data was held longer than needed.
+		REPORT_CONTEXT_REF("    Consistency: %'u exports (%'llu bytes) still held at completion.",
+			Context.ExportsCache.Size(), Context.ExportsCacheBytes);
+	}
 	REPORT_CONTEXT_REF("    Exports Time: %.0f ms", HAL.ToMsFn(Context.TotalExportsCycles));
 	REPORT_CONTEXT_REF("    Peak Open Patch Files: %d", Context.PeakOpenFiles);
 	
@@ -4784,6 +4841,30 @@ void PippenApplyGetMemoryStats(HPIPPENAPPLY Handle, uint64_t* OutCurrentBytes, u
 	{
 		*OutPeakBytes = Peak;
 	}
+}
+
+void PippenApplyGetStats(HPIPPENAPPLY Handle, PippenApplyStats* OutStats, uint32_t StatsSize)
+{
+	if (!OutStats || StatsSize == 0)
+	{
+		return;
+	}
+
+	// Fill our own version of the struct and hand back as much of it as the caller has room for. The caller's
+	// struct may be older (shorter) or newer (longer) than ours; whatever we can't fill is zeroed.
+	PippenApplyStats Stats;
+	memset(&Stats, 0, sizeof(Stats));
+
+	PippenApplyContext* Context = (PippenApplyContext*)Handle;
+	if (Context)
+	{
+		Stats.ExportsCurrentBytes = Context->ExportsCacheBytes;
+		Stats.ExportsPeakBytes = Context->PeakExportsCacheBytes;
+		Stats.ExportsDroppedBytes = Context->DroppedExportBytes;
+	}
+
+	memset(OutStats, 0, StatsSize);
+	memcpy(OutStats, &Stats, StatsSize < sizeof(Stats) ? StatsSize : sizeof(Stats));
 }
 
 void PippenGetGlobalMemoryStats(uint64_t* OutCurrentBytes, uint64_t* OutPeakBytes)

@@ -99,6 +99,12 @@ typedef struct PippenApplyCreateParameters
 
 	// Pippen allows multiple sections to be processing at the same time, this is the max limit.
 	uint8_t MaxOutstandingSections;
+
+	// Cap, in MB (1 MB = 1048576 bytes), on the old data Pippen holds in memory for later sections to import ("exports"). 0 means
+	// no cap (the default). An export that would take the total over the cap is not kept, and each section that
+	// needed it fetches those bytes with RequestBackupReadFn instead, so a cap trades memory for backup reads and
+	// requires a backup read provider.
+	uint32_t MaxExportCacheMB;
 } PippenApplyCreateParameters;
 
 typedef enum PippenApplyCreateResult
@@ -306,6 +312,31 @@ void PippenApplyGetMemoryStats(HPIPPENAPPLY Context, uint64_t* OutCurrentBytes, 
 	Thread packs and resume data are not tied to a context and appear only in the global statistics. 
 	
 	May be called from any thread while the	context exists. Either output pointer may be null.
+*/
+
+typedef struct PippenApplyStats
+{
+	// The old data held in memory for later sections to import ("exports"): bytes held now, and the most held
+	// at once. Current is zero once a run has completed successfully.
+	uint64_t ExportsCurrentBytes;
+	uint64_t ExportsPeakBytes;
+
+	// Export bytes not kept because of PippenApplyCreateParameters::MaxExportCacheMB, counted once per section
+	// that then had to fetch them by backup read.
+	uint64_t ExportsDroppedBytes;
+
+	// New members are only ever added here, at the end; existing members never move or change size.
+} PippenApplyStats;
+
+void PippenApplyGetStats(HPIPPENAPPLY Context, PippenApplyStats* OutStats, uint32_t StatsSize);
+/*
+	Fills OutStats with information about the run. All fields are zero for a null context.
+
+	StatsSize is sizeof(PippenApplyStats) as the caller compiled it. Only that many bytes are written, so a
+	caller built against an older, shorter struct keeps working with a newer library; a caller built against a
+	newer, longer struct than the library knows gets zero in the members the library doesn't have.
+
+	The stats are not synchronized with a running apply: call this after PippenApplyRun has returned.
 */
 
 void PippenGetGlobalMemoryStats(uint64_t* OutCurrentBytes, uint64_t* OutPeakBytes);

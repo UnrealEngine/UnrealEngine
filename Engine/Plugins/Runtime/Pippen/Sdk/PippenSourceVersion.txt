@@ -1,7 +1,7 @@
 Pippen source drop
-commit:  90f7e2a82cd190a366ec4d90ee4ff04fe064c367
-short:   90f7e2a82
+commit:  95181c4d34d91d039fc0637f7d88f58cb5ef5c77
+short:   95181c4d3
 branch:  pippen/release-v5-hotfix
 dirty:   false
 oodle:   2.9.16 (linked from UE, not vendored)
-copied:  2026-11-16T20:40:57Z
+copied:  2026-12-06T04:57:08Z
