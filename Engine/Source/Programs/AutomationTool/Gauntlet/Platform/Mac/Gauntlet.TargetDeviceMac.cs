@@ -413,6 +413,11 @@ namespace Gauntlet
 		// 128 + signal for the signals macOS writes a crash report for (QUIT, ILL, TRAP, ABRT, EMT, FPE, BUS, SEGV, SYS); SIGKILL and clean exits never produce one
 		static readonly int[] CrashSignalExitCodes = { 131, 132, 133, 134, 135, 136, 138, 139, 140 };
 
+		// Kill() waits on the sample, so keep it short; lines logged per thread bound the step log
+		const int HangSampleSeconds = 5;
+		const int MaxHangSampleLines = 60;
+		static readonly Regex SampleThreadHeader = new Regex(@"^ {4}\d+ Thread_\d+", RegexOptions.Compiled);
+
 		bool bHaveSavedArtifacts;
 
 		string CrashDir => Path.Combine(Install.ArtifactPath, "Crashes");
@@ -485,6 +490,92 @@ namespace Gauntlet
 			foreach (DirectoryInfo Report in EngineReports)
 			{
 				TryCollect(Report.FullName, () => SystemHelpers.CopyDirectory(Report.FullName, Path.Combine(CrashDir, Report.Name)));
+			}
+		}
+
+		/// <summary>
+		/// Samples the live process before Kill() ends it: a SIGKILLed hang writes no crash report, so this is the only record of where it was stuck.
+		/// </summary>
+		protected override void GenerateDump()
+		{
+			if (ProcessId == 0)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet, "Unable to sample {Process}: the process handle is no longer available.", ProcessName);
+				return;
+			}
+
+			Directory.CreateDirectory(CrashDir);
+			string SamplePath = Path.Combine(CrashDir, $"{ProcessName}-{ProcessId}-hang.sample.txt");
+			System.Diagnostics.ProcessStartInfo StartInfo = new System.Diagnostics.ProcessStartInfo("/usr/bin/sample", new[] { ProcessId.ToString(), HangSampleSeconds.ToString(), "-file", SamplePath })
+			{
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				UseShellExecute = false
+			};
+
+			using (System.Diagnostics.Process Sampler = System.Diagnostics.Process.Start(StartInfo))
+			{
+				// Drain both pipes so a chatty sample cannot block on a full buffer
+				System.Threading.Tasks.Task<string> StdOut = Sampler.StandardOutput.ReadToEndAsync();
+				System.Threading.Tasks.Task<string> StdErr = Sampler.StandardError.ReadToEndAsync();
+				if (!Sampler.WaitForExit((HangSampleSeconds + 30) * 1000))
+				{
+					Sampler.Kill(true);
+					Log.Warning(KnownLogEvents.Gauntlet, "Timed out sampling {Process} (pid {Pid})", ProcessName, ProcessId);
+					return;
+				}
+				Sampler.WaitForExit();
+
+				if (Sampler.ExitCode != 0 || !File.Exists(SamplePath))
+				{
+					Log.Warning(KnownLogEvents.Gauntlet, "Could not sample {Process} (pid {Pid}, exit code {ExitCode}): {Message}", ProcessName, ProcessId, Sampler.ExitCode, StdErr.Result.Trim());
+					return;
+				}
+			}
+
+			Log.Info("Wrote hang sample to {FileName}", SamplePath);
+			LogSampleSummary(SamplePath);
+		}
+
+		/// <summary>
+		/// Logs the call graph of the main and game threads from a sample report so the step log shows where the hang was stuck
+		/// </summary>
+		static void LogSampleSummary(string SamplePath)
+		{
+			try
+			{
+				bool bInCallGraph = false;
+				bool bLogThread = false;
+				int LoggedLines = 0;
+				foreach (string Line in File.ReadLines(SamplePath))
+				{
+					if (!bInCallGraph)
+					{
+						bInCallGraph = Line.StartsWith("Call graph:");
+						continue;
+					}
+
+					if (Line.StartsWith("Total number in stack"))
+					{
+						break;
+					}
+
+					// Thread headers read "    <samples> Thread_<id>[: name]"; frame lines share the indent but start with the tree markers
+					if (SampleThreadHeader.IsMatch(Line))
+					{
+						bLogThread = Line.Contains("GameThread") || Line.Contains("com.apple.main-thread");
+						LoggedLines = 0;
+					}
+
+					if (bLogThread && LoggedLines++ < MaxHangSampleLines)
+					{
+						Log.Info("Hang: {Line}", Line.TrimEnd());
+					}
+				}
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet, "Could not summarize hang sample {Sample}: {Message}", SamplePath, Ex.Message);
 			}
 		}
 

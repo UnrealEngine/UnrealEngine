@@ -113,14 +113,14 @@ namespace UE
 			SetupContentProvider();
 		}
 
+		protected override string GetEngineInitializedPattern(UnrealSessionRole InRole)
+		{
+			return InRole.RoleType == UnrealTargetRole.Editor ? CookingStartedPattern : base.GetEngineInitializedPattern(InRole);
+		}
+
 		protected override UnrealProcessResult GetExitCodeAndReason(StopReason InReason, UnrealLog InLog, UnrealRoleArtifacts InArtifacts,
 			out string ExitReason, out int ExitCode)
 		{
-			if (InArtifacts.SessionRole.RoleType == UnrealTargetRole.Editor)
-			{
-				InLog.EngineInitializedPattern = CookingStartedPattern;
-			}
-
 			string ErrorDescription = GetExitReason();
 
 			if (!string.IsNullOrEmpty(ErrorDescription))

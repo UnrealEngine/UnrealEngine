@@ -93,15 +93,9 @@ namespace UE
 			}
 		}
 
-		protected override UnrealProcessResult GetExitCodeAndReason(StopReason InReason, UnrealLog InLog, UnrealRoleArtifacts InArtifacts,
-			out string ExitReason, out int ExitCode)
+		protected override string GetEngineInitializedPattern(UnrealSessionRole InRole)
 		{
-			if (InArtifacts.SessionRole.RoleType == UnrealTargetRole.Client)
-			{
-				InLog.EngineInitializedPattern = "Starting Game";
-			}
-
-			return base.GetExitCodeAndReason(InReason, InLog, InArtifacts, out ExitReason, out ExitCode);
+			return InRole.RoleType.IsClient() ? "Starting Game" : base.GetEngineInitializedPattern(InRole);
 		}
 
 		protected override bool IsCookingComplete()

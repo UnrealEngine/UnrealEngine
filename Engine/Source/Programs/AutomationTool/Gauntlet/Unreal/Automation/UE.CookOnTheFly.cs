@@ -285,14 +285,9 @@ namespace UE
 			}
 		}
 
-		protected override UnrealProcessResult GetExitCodeAndReason(StopReason InReason, UnrealLog InLog, UnrealRoleArtifacts InArtifacts, out string ExitReason, out int ExitCode)
+		protected override string GetEngineInitializedPattern(UnrealSessionRole InRole)
 		{
-			if (InArtifacts.SessionRole.RoleType == UnrealTargetRole.Editor)
-			{
-				InLog.EngineInitializedPattern = GetStartedCookServerString();
-			}
-
-			return base.GetExitCodeAndReason(InReason, InLog, InArtifacts, out ExitReason, out ExitCode);
+			return InRole.RoleType == UnrealTargetRole.Editor ? GetStartedCookServerString() : base.GetEngineInitializedPattern(InRole);
 		}
 	}
 }

@@ -53,11 +53,15 @@ namespace UE
 			return Config;
 		}
 
+		protected override string GetEngineInitializedPattern(UnrealSessionRole InRole)
+		{
+			return InRole.RoleType.IsClient() ? "Starting Game" : base.GetEngineInitializedPattern(InRole);
+		}
+
 		protected override UnrealProcessResult GetExitCodeAndReason(StopReason InReason, UnrealLog InLog, UnrealRoleArtifacts InArtifacts,
 			out string ExitReason, out int ExitCode)
 		{
 			InitStagingOutputConditions();
-			InLog.EngineInitializedPattern = "Starting Game";
 
 			if (!IsStagingOutputValid())
 			{

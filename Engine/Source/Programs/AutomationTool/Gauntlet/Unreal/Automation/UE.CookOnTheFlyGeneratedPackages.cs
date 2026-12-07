@@ -226,14 +226,14 @@ namespace UE
 			}
 		}
 
+		// The cook server is an editor commandlet and never logs the standard engine-init line
+		protected override string GetEngineInitializedPattern(UnrealSessionRole InRole)
+		{
+			return InRole.RoleType == UnrealTargetRole.Editor ? UnrealSession.CookServerReadyString : base.GetEngineInitializedPattern(InRole);
+		}
+
 		protected override UnrealProcessResult GetExitCodeAndReason(StopReason InReason, UnrealLog InLog, UnrealRoleArtifacts InArtifacts, out string ExitReason, out int ExitCode)
 		{
-			// The cook server is an editor commandlet and never logs the standard engine-init line
-			if (InArtifacts.SessionRole.RoleType == UnrealTargetRole.Editor)
-			{
-				InLog.EngineInitializedPattern = UnrealSession.CookServerReadyString;
-			}
-
 			// The client is expected to be killed at test end while still in its frontend
 			if (InArtifacts.SessionRole.RoleType.IsClient()
 				&& GetTestResult() == TestResult.Passed

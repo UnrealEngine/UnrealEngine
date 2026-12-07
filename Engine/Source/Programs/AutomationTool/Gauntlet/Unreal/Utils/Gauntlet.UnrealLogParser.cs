@@ -356,9 +356,22 @@ namespace Gauntlet
 		private Lazy<bool> _engineInitialized;
 
 		/// <summary>
-		/// Regex pattern used to detect if the engine was initialized
+		/// Regex pattern used to detect if the engine was initialized. Setting a different pattern re-evaluates EngineInitialized on the next read, replacing a value assigned to it directly.
 		/// </summary>
-		public string EngineInitializedPattern = @"LogInit.+Engine is initialized\.";
+		public string EngineInitializedPattern
+		{
+			get { return _engineInitializedPattern; }
+			set
+			{
+				if (value == _engineInitializedPattern)
+				{
+					return;
+				}
+				_engineInitializedPattern = value;
+				_engineInitialized = new(() => HasEngineInitialized());
+			}
+		}
+		private string _engineInitializedPattern = @"LogInit.+Engine is initialized\.";
 
 		// True if the instance gave up waiting to discover automation workers
 		public bool WorkerDiscoveryTimedOut { get { return _workerDiscoveryTimedOut.Value; } set { _workerDiscoveryTimedOut = new(() => value); } }

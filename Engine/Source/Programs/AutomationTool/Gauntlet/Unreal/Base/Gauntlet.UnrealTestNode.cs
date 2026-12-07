@@ -673,6 +673,132 @@ namespace Gauntlet
 			return TestInstance.RunningRoles.Where(R => R.AppInstance.HasExited);
 		}
 
+		/// <summary>
+		/// True when a role still running at stop, as a process Gauntlet launched itself, never logged its engine-init line. A killed startup hang leaves no crash report, so the dump taken before the kill is the only record of where it stuck.
+		/// </summary>
+		protected virtual bool HasRunningRoleStuckInStartup()
+		{
+			bool bStuck = false;
+			foreach (RoleInstance Role in TestInstance.RunningRoles)
+			{
+				// Only a process Gauntlet launched itself can be dumped before the kill (the console launchers share the type but skip the dump); any other app instance is judged by its role result afterwards
+				if (Role.Role.InstallOnly || Role.AppInstance.HasExited || Role.AppInstance is not LocalAppProcess)
+				{
+					continue;
+				}
+				try
+				{
+					// The buffer reader keeps only the newest lines, so read the whole log; the reader may hold the file open, so dispose it with the parser
+					ILogStreamReader LogReader = Role.AppInstance.GetLogReader();
+					if (LogReader == null)
+					{
+						continue;
+					}
+					using (UnrealLogParser Parser = new UnrealLogParser(LogReader))
+					{
+						UnrealLog Summary = Parser.GetSummary();
+						ApplyEngineInitializedPattern(Summary, Role.Role);
+						if (!Summary.EngineInitialized)
+						{
+							Log.Info("Role {Role} is still running and never reached engine init; requesting a dump of the running roles before the kill", Role);
+							bStuck = true;
+						}
+					}
+				}
+				catch (Exception Ex)
+				{
+					Log.Warning(KnownLogEvents.Gauntlet, "Could not read the log of {Role} to tell whether it initialized: {Message}", Role, Ex.Message);
+				}
+			}
+			return bStuck;
+		}
+
+		/// <summary>
+		/// Running processes Gauntlet launched itself, the only roles whose Kill can leave a pre-kill dump
+		/// </summary>
+		private List<RoleInstance> RolesToDump()
+		{
+			return TestInstance.RunningRoles
+				.Where(R => !R.Role.InstallOnly && R.AppInstance is LocalAppProcess && !R.AppInstance.HasExited)
+				.ToList();
+		}
+
+		/// <summary>
+		/// The folder name SaveRoleArtifacts gives each running role, counted the same way, so a dump folder names the same role
+		/// </summary>
+		private Dictionary<RoleInstance, string> RoleFolderNames()
+		{
+			Dictionary<RoleInstance, string> Names = new Dictionary<RoleInstance, string>();
+			Dictionary<UnrealTargetRole, int> RoleCounts = new Dictionary<UnrealTargetRole, int>();
+			int DummyCount = 0;
+			foreach (RoleInstance App in TestInstance.RunningRoles)
+			{
+				string Name = App.Role.IsCookOnTheFlySupportRole ? "CookServer" : (App.Role.IsDummy() ? "Dummy" : "") + App.Role.RoleType;
+				int Count;
+				if (App.Role.IsDummy())
+				{
+					Count = ++DummyCount;
+				}
+				else
+				{
+					RoleCounts[App.Role.RoleType] = RoleCounts.GetValueOrDefault(App.Role.RoleType) + 1;
+					Count = RoleCounts[App.Role.RoleType];
+				}
+				Names[App] = Count > 1 ? Name + string.Format("_{0:00}", Count) : Name;
+			}
+			return Names;
+		}
+
+		/// <summary>
+		/// Copies each candidate's pre-kill dump into the test artifacts, always: the role's own archive may be skipped and deleted
+		/// </summary>
+		private void SavePreKillDumps(IEnumerable<RoleInstance> DumpCandidates, string InArtifactPath)
+		{
+			Dictionary<RoleInstance, string> Folders = RoleFolderNames();
+			foreach (RoleInstance Role in DumpCandidates)
+			{
+				try
+				{
+					string RoleArtifactPath = Role.AppInstance.ArtifactPath;
+					string CrashDir = string.IsNullOrEmpty(RoleArtifactPath) ? null : Path.Combine(RoleArtifactPath, "Crashes");
+					if (CrashDir == null || !Directory.Exists(CrashDir))
+					{
+						continue;
+					}
+					string Destination = Path.Combine(InArtifactPath, "PreKillDump_" + Folders[Role]);
+					if (!CommandUtils.CopyDirectory_NoExceptions(CrashDir, Destination, true))
+					{
+						Log.Warning(KnownLogEvents.Gauntlet, "Could not copy the pre-kill dump of {Role} to {Path}", Role, Destination);
+					}
+				}
+				catch (Exception Ex)
+				{
+					// The role's own artifacts still follow; a lost copy of the dump must not cost them
+					Log.Warning(KnownLogEvents.Gauntlet, "Could not copy the pre-kill dump of {Role}: {Message}", Role, Ex.Message);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Regex for the log line that marks a role as initialized when it is not the standard engine-init message, or null for the default. Nodes whose roles start differently override this so the pre-kill startup check and the role's log summary agree; the injected cook-on-the-fly server is not consulted here, it always reports ready instead.
+		/// </summary>
+		protected virtual string GetEngineInitializedPattern(UnrealSessionRole InRole)
+		{
+			return null;
+		}
+
+		/// <summary>
+		/// Points a role's log summary at the engine-init line its test declares, when the test declares one. The injected cook-on-the-fly server is an editor commandlet that reports ready instead of initializing, whatever the test declares for its own roles.
+		/// </summary>
+		private void ApplyEngineInitializedPattern(UnrealLog InLog, UnrealSessionRole InRole)
+		{
+			string EngineInitializedPattern = InRole.IsCookOnTheFlySupportRole ? UnrealSession.CookServerReadyString : GetEngineInitializedPattern(InRole);
+			if (EngineInitializedPattern != null)
+			{
+				InLog.EngineInitializedPattern = EngineInitializedPattern;
+			}
+		}
+
 		// The verdict of a platform watch that ended the role's application (IWithAppMonitor), or null.
 		private static AppMonitorVerdict GetMonitorVerdict(IAppInstance Instance)
 		{
@@ -1582,7 +1708,9 @@ namespace Gauntlet
 
 			// Shutdown the instance so we can access all files, but do not null it or shutdown the UnrealApp because we still need
 			// access to these objects and their resources! Final cleanup is done in CleanupTest()
-			TestInstance.Shutdown(InReason == StopReason.MaxDuration || GetTestResult() == TestResult.TimedOut);
+			bool bDumpOnKill = InReason == StopReason.MaxDuration || GetTestResult() == TestResult.TimedOut || HasRunningRoleStuckInStartup();
+			List<RoleInstance> DumpCandidates = bDumpOnKill ? RolesToDump() : new List<RoleInstance>();
+			TestInstance.Shutdown(bDumpOnKill);
 
 			try
 			{
@@ -1590,6 +1718,7 @@ namespace Gauntlet
 				// run create dir again just in case the already made dir was cleaned up by another buildfarm job or something similar.
 				Directory.CreateDirectory(ArtifactPath);
 				Utils.SystemHelpers.MarkDirectoryForCleanup(ArtifactPath);
+				SavePreKillDumps(DumpCandidates, ArtifactPath);
 
 				// Pull the capture off the device now that the app has exited but the device is still reserved.
 				// This runs before SaveRoleArtifacts so the role's own artifacts are merged in on top of it.
@@ -2592,13 +2721,6 @@ namespace Gauntlet
 		/// <returns></returns>
 		protected virtual UnrealProcessResult GetExitCodeAndReason(StopReason InReason, UnrealLog InLog, UnrealRoleArtifacts InArtifacts, out string ExitReason, out int ExitCode)
 		{
-			// The injected cook-on-the-fly server runs as an editor commandlet and never logs the
-			// standard engine-initialization line; its ready message is the initialization marker.
-			if (InArtifacts.SessionRole.IsCookOnTheFlySupportRole)
-			{
-				InLog.EngineInitializedPattern = UnrealSession.CookServerReadyString;
-			}
-
 			// first check for fatal issues
 			if (InLog.FatalError != null)
 			{
@@ -2799,6 +2921,8 @@ namespace Gauntlet
 			string ExitReason;
 
 			UnrealLog LogSummary = CreateLogSummaryFromArtifact(InRoleArtifacts);
+			// The summary judges engine init against the line this test declares for the role, or the cook server's ready line
+			ApplyEngineInitializedPattern(LogSummary, InRoleArtifacts.SessionRole);
 
 			// Give ourselves (and derived classes) a chance to analyze what happened
 			UnrealProcessResult ProcessResult = GetExitCodeAndReason(InReason, LogSummary, InRoleArtifacts, out ExitReason, out ExitCode);

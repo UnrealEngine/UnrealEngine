@@ -44,15 +44,9 @@ namespace UE
 			base.TickTest();
 		}
 
-		protected override UnrealProcessResult GetExitCodeAndReason(StopReason InReason, UnrealLog InLog, UnrealRoleArtifacts InArtifacts,
-			out string ExitReason, out int ExitCode)
+		protected override string GetEngineInitializedPattern(UnrealSessionRole InRole)
 		{
-			if (InArtifacts.SessionRole.RoleType == UnrealTargetRole.Client)
-			{
-				InLog.EngineInitializedPattern = ClientStartedPattern;
-			}
-
-			return base.GetExitCodeAndReason(InReason, InLog, InArtifacts, out ExitReason, out ExitCode);
+			return InRole.RoleType.IsClient() ? ClientStartedPattern : base.GetEngineInitializedPattern(InRole);
 		}
 
 		private static void SetClientRole(UnrealTestConfiguration Config)
