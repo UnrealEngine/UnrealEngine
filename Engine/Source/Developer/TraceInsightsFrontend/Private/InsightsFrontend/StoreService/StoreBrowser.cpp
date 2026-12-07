@@ -469,7 +469,7 @@ void FStoreBrowser::UpdateTraces()
 
 		for (const TSharedPtr<FStoreBrowserTraceInfo>& TraceInfo : Traces)
 		{
-			if (TraceInfo->MetadataUpdateCount > 0)
+			if (TraceInfo->MetadataUpdateCount > 0 && TraceInfo->FailedReadCount < 5)
 			{
 				TracesToUpdate.Add(TraceInfo);
 			}
@@ -557,8 +557,10 @@ void FStoreBrowser::UpdateMetadata(TSharedPtr<FStoreBrowserTraceInfo> TraceInfoP
 	StoreClientLock.Unlock();
 	if (!TraceData)
 	{
+		++Trace.FailedReadCount;
 		return;
 	}
+	Trace.FailedReadCount = 0;
 
 	struct FDataStream : public UE::Trace::IInDataStream
 	{

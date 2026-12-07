@@ -46,6 +46,7 @@ struct FStoreBrowserTraceInfo
 
 	bool bIsLive = false;
 	std::atomic<uint8> MetadataUpdateCount = 1;
+	uint8 FailedReadCount = 0;
 
 	uint32 IpAddress = 0;
 
