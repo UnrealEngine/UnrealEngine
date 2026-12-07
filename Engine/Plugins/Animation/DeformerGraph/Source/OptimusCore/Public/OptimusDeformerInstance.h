@@ -390,6 +390,9 @@ private:
 	 */
 	bool GetCurrentLodIndexPerBinding(TArray<int32>& OutLodIndexPerBinding) const;
 
+	/** Put the values of OverriddenValues back into ValueMap after it was copied from the deformer. */
+	void ApplyOverriddenValues();
+
 	/** The object that hosts this Mesh Deformer Instance: a mesh component, or any object the component interface registry resolves. */
 	UPROPERTY()
 	TWeakObjectPtr<UObject> Host;
@@ -403,7 +406,17 @@ private:
 	TArray<FOptimusDeformerInstanceExecInfo> ComputeGraphExecInfos;
 
 	TMap<FOptimusValueIdentifier, FOptimusValueDescription> ValueMap;
-	
+
+	/**
+	 * Variable values set on this instance through the Set*Variable functions. SetupFromDeformer copies the deformer's value map,
+	 * which would discard them (for example on every compile in the editor), so it puts these back on top of it. Only DataType and Value are used.
+	 * The shader value is rebuilt from Value for the usage the new value map has.
+	 * A value set at runtime wins over a default edited in the graph while this instance lives: set the variable again to change it.
+	 * An entry is dropped when its variable is gone or has another type after a re-setup.
+	 */
+	UPROPERTY(Transient)
+	TMap<FOptimusValueIdentifier, FOptimusValueDescription> OverriddenValues;
+
 	TMap<TWeakObjectPtr<const UComputeDataInterface>, FOptimusDataInterfacePropertyOverrideInfo> DataInterfacePropertyOverrideMap;
 	
 	TArray<TWeakObjectPtr<UObject>> WeakBindingObjects;

@@ -15,6 +15,7 @@
 #include "DataInterfaces/OptimusDataInterfaceRawBuffer.h"
 #include "OptimusComponentSource.h"
 #include "OptimusComputeGraph.h"
+#include "OptimusCoreModule.h"
 #include "OptimusDataTypeRegistry.h"
 #include "OptimusDeformer.h"
 #include "OptimusVariableDescription.h"
@@ -512,6 +513,7 @@ void UOptimusDeformerInstance::SetupFromDeformer(UOptimusDeformer* InDeformer)
 	
 	// Create local storage for deformer graph constants/variables
 	ValueMap = InDeformer->ValueMap;
+	ApplyOverriddenValues();
 	DataInterfacePropertyOverrideMap = InDeformer->DataInterfacePropertyOverrideMap;
 	
 	// (Re)Create and bind data providers.
@@ -589,6 +591,35 @@ void UOptimusDeformerInstance::SetupFromDeformer(UOptimusDeformer* InDeformer)
 		if (UActorComponent* HostComponent = Cast<UActorComponent>(HostObject))
 		{
 			HostComponent->MarkRenderDynamicDataDirty();
+		}
+	}
+}
+
+
+void UOptimusDeformerInstance::ApplyOverriddenValues()
+{
+	for (auto It = OverriddenValues.CreateIterator(); It; ++It)
+	{
+		const FOptimusValueIdentifier& ValueId = It->Key;
+		const FOptimusValueDescription& Override = It->Value;
+		FOptimusValueDescription* Description = ValueMap.Find(ValueId);
+		if (!Description || Description->DataType != Override.DataType)
+		{
+			UE_LOGF(LogOptimusCore, Verbose,
+				"Deformer instance '%ls': dropping the value set on variable '%ls', which is no longer in the deformer with the same type.",
+				*GetPathName(), *ValueId.Name.ToString());
+			It.RemoveCurrent();
+			continue;
+		}
+
+		// The same data type means the same shader layout, so the stored value converts to what the new usage needs.
+		if (EnumHasAnyFlags(Description->ValueUsage, EOptimusValueUsage::CPU))
+		{
+			Description->Value = Override.Value;
+		}
+		if (EnumHasAnyFlags(Description->ValueUsage, EOptimusValueUsage::GPU))
+		{
+			Description->ShaderValue = Override.Value.GetShaderValue(Description->DataType);
 		}
 	}
 }
@@ -812,8 +843,10 @@ bool UOptimusDeformerInstance::RequestReadbackDeformerGeometry(TUniquePtr<FMeshD
 
 namespace
 {
+	using FOptimusValueMap = TMap<FOptimusValueIdentifier, FOptimusValueDescription>;
+
 	template <typename T>
-	bool SetValue(TMap<FOptimusValueIdentifier, FOptimusValueDescription>& InValueMap, const FOptimusValueIdentifier& InValueId, FName InTypeName, T const& InValue)
+	bool SetValue(FOptimusValueMap& InValueMap, FOptimusValueMap& InOverriddenValues, const FOptimusValueIdentifier& InValueId, FName InTypeName, T const& InValue)
 	{
 		FOptimusDataTypeHandle WantedType = FOptimusDataTypeRegistry::Get().FindType(InTypeName);
 
@@ -826,15 +859,26 @@ namespace
 				{
 					const uint8* ValueBytes = reinterpret_cast<const uint8*>(&InValue);
 					TArrayView<const uint8> ValueView(ValueBytes, sizeof(T));
-					if (Description->ValueUsage == EOptimusValueUsage::GPU)
+
+					// A variable read both by a kernel and by a data interface property pin has both usages: write both values.
+					if (EnumHasAnyFlags(Description->ValueUsage, EOptimusValueUsage::GPU))
 					{
 						WantedType->ConvertPropertyValueToShader(ValueView, Description->ShaderValue);
 					}
 					
-					if (Description->ValueUsage == EOptimusValueUsage::CPU)
+					if (EnumHasAnyFlags(Description->ValueUsage, EOptimusValueUsage::CPU))
 					{
 						Description->Value.SetValue(Description->DataType, ValueView);
 					}
+
+					// Keep the typed value whatever the usage, so that a re-setup can rebuild both values from it.
+					FOptimusValueDescription& Override = InOverriddenValues.FindOrAdd(InValueId);
+					if (Override.DataType != Description->DataType || !Override.Value.IsInitialized())
+					{
+						Override.DataType = Description->DataType;
+						Override.Value.SetType(Description->DataType);
+					}
+					Override.Value.SetValue(Description->DataType, ValueView);
 				}
 				
 				return true;	
@@ -845,158 +889,158 @@ namespace
 	}
 	
 	template <typename T>
-	bool SetVariableValue(TMap<FOptimusValueIdentifier, FOptimusValueDescription>& InValueMap, FName InVariableName, FName InTypeName, T const& InValue)
+	bool SetVariableValue(FOptimusValueMap& InValueMap, FOptimusValueMap& InOverriddenValues, FName InVariableName, FName InTypeName, T const& InValue)
 	{
-		return SetValue(InValueMap, {EOptimusValueType::Variable, InVariableName}, InTypeName, InValue);
+		return SetValue(InValueMap, InOverriddenValues, {EOptimusValueType::Variable, InVariableName}, InTypeName, InValue);
 	}
 }
 
 
 bool UOptimusDeformerInstance::SetBoolVariable(FName InVariableName, bool InValue)
 {
-	return SetVariableValue(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetTypeName(*FBoolProperty::StaticClass()), InValue);
+	return SetVariableValue(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetTypeName(*FBoolProperty::StaticClass()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetBoolArrayVariable(FName InVariableName, const TArray<bool>& InValue)
 {
-	return SetVariableValue(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(*FBoolProperty::StaticClass()), InValue);
+	return SetVariableValue(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(*FBoolProperty::StaticClass()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetIntVariable(FName InVariableName, int32 InValue)
 {
-	return SetVariableValue<int32>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetTypeName(*FIntProperty::StaticClass()), InValue);
+	return SetVariableValue<int32>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetTypeName(*FIntProperty::StaticClass()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetIntArrayVariable(FName InVariableName, const TArray<int32>& InValue)
 {
-	return SetVariableValue<TArray<int32>>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(*FIntProperty::StaticClass()), InValue);
+	return SetVariableValue<TArray<int32>>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(*FIntProperty::StaticClass()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetInt2Variable(FName InVariableName, const FIntPoint& InValue)
 {
-	return SetVariableValue<FIntPoint>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FIntPoint>::Get()), InValue);
+	return SetVariableValue<FIntPoint>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FIntPoint>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetInt2ArrayVariable(FName InVariableName, const TArray<FIntPoint>& InValue)
 {
-	return SetVariableValue<TArray<FIntPoint>>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FIntPoint>::Get()), InValue);
+	return SetVariableValue<TArray<FIntPoint>>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FIntPoint>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetInt3Variable(FName InVariableName, const FIntVector& InValue)
 {
-	return SetVariableValue<FIntVector>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FIntVector>::Get()), InValue);
+	return SetVariableValue<FIntVector>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FIntVector>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetInt3ArrayVariable(FName InVariableName, const TArray<FIntVector>& InValue)
 {
-	return SetVariableValue<TArray<FIntVector>>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FIntVector>::Get()), InValue);
+	return SetVariableValue<TArray<FIntVector>>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FIntVector>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetInt4Variable(FName InVariableName, const FIntVector4& InValue)
 {
-	return SetVariableValue<FIntVector4>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FIntVector4>::Get()), InValue);
+	return SetVariableValue<FIntVector4>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FIntVector4>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetInt4ArrayVariable(FName InVariableName, const TArray<FIntVector4>& InValue)
 {
-	return SetVariableValue<TArray<FIntVector4>>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FIntVector4>::Get()), InValue);
+	return SetVariableValue<TArray<FIntVector4>>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FIntVector4>::Get()), InValue);
 }
 
 
 bool UOptimusDeformerInstance::SetFloatVariable(FName InVariableName, double InValue)
 {
-	if (SetVariableValue<double>(ValueMap, InVariableName, FDoubleProperty::StaticClass()->GetFName(), InValue))
+	if (SetVariableValue<double>(ValueMap, OverriddenValues, InVariableName, FDoubleProperty::StaticClass()->GetFName(), InValue))
 	{
 		return true;
 	}
 	
 	// Fall back on float
-	return SetVariableValue<float>(ValueMap, InVariableName, FFloatProperty::StaticClass()->GetFName(), static_cast<float>(InValue));
+	return SetVariableValue<float>(ValueMap, OverriddenValues, InVariableName, FFloatProperty::StaticClass()->GetFName(), static_cast<float>(InValue));
 }
 
 bool UOptimusDeformerInstance::SetFloatArrayVariable(FName InVariableName, const TArray<double>& InValue)
 {
-	return SetVariableValue<TArray<double>>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(FDoubleProperty::StaticClass()->GetFName()), InValue);
+	return SetVariableValue<TArray<double>>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(FDoubleProperty::StaticClass()->GetFName()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetVector2Variable(FName InVariableName, const FVector2D& InValue)
 {
-	return SetVariableValue<FVector2D>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FVector2D>::Get()), InValue);
+	return SetVariableValue<FVector2D>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FVector2D>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetVector2ArrayVariable(FName InVariableName, const TArray<FVector2D>& InValue)
 {
-	return SetVariableValue<TArray<FVector2D>>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FVector2D>::Get()), InValue);
+	return SetVariableValue<TArray<FVector2D>>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FVector2D>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetVectorVariable(FName InVariableName, const FVector& InValue)
 {
-	return SetVariableValue<FVector>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FVector>::Get()), InValue);
+	return SetVariableValue<FVector>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FVector>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetVectorArrayVariable(FName InVariableName, const TArray<FVector>& InValue)
 {
-	return SetVariableValue<TArray<FVector>>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FVector>::Get()), InValue);
+	return SetVariableValue<TArray<FVector>>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FVector>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetVector4Variable(FName InVariableName, const FVector4& InValue)
 {
-	return SetVariableValue<FVector4>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FVector4>::Get()), InValue);
+	return SetVariableValue<FVector4>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FVector4>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetVector4ArrayVariable(FName InVariableName, const TArray<FVector4>& InValue)
 {
-	return SetVariableValue<TArray<FVector4>>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FVector4>::Get()), InValue);
+	return SetVariableValue<TArray<FVector4>>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FVector4>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetLinearColorVariable(FName InVariableName, const FLinearColor& InValue)
 {
-	return SetVariableValue<FLinearColor>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FLinearColor>::Get()), InValue);
+	return SetVariableValue<FLinearColor>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FLinearColor>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetLinearColorArrayVariable(FName InVariableName, const TArray<FLinearColor>& InValue)
 {
-	return SetVariableValue<TArray<FLinearColor>>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FLinearColor>::Get()), InValue);
+	return SetVariableValue<TArray<FLinearColor>>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FLinearColor>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetQuatVariable(FName InVariableName, const FQuat& InValue)
 {
-	return SetVariableValue<FQuat>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FQuat>::Get()), InValue);
+	return SetVariableValue<FQuat>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FQuat>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetQuatArrayVariable(FName InVariableName, const TArray<FQuat>& InValue)
 {
-	return SetVariableValue<TArray<FQuat>>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FQuat>::Get()), InValue);
+	return SetVariableValue<TArray<FQuat>>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FQuat>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetRotatorVariable(FName InVariableName, const FRotator& InValue)
 {
-	return SetVariableValue<FRotator>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FRotator>::Get()), InValue);
+	return SetVariableValue<FRotator>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FRotator>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetRotatorArrayVariable(FName InVariableName, const TArray<FRotator>& InValue)
 {
-	return SetVariableValue<TArray<FRotator>>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FRotator>::Get()), InValue);
+	return SetVariableValue<TArray<FRotator>>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FRotator>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetTransformVariable(FName InVariableName, const FTransform& InValue)
 {
-	return SetVariableValue<FTransform>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FTransform>::Get()), InValue);
+	return SetVariableValue<FTransform>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetTypeName(TBaseStructure<FTransform>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetTransformArrayVariable(FName InVariableName, const TArray<FTransform>& InValue)
 {
-	return SetVariableValue<TArray<FTransform>>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FTransform>::Get()), InValue);
+	return SetVariableValue<TArray<FTransform>>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(TBaseStructure<FTransform>::Get()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetNameVariable(FName InVariableName, const FName& InValue)
 {
-	return SetVariableValue<FName>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetTypeName(*FNameProperty::StaticClass()), InValue);
+	return SetVariableValue<FName>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetTypeName(*FNameProperty::StaticClass()), InValue);
 }
 
 bool UOptimusDeformerInstance::SetNameArrayVariable(FName InVariableName, const TArray<FName>& InValue)
 {
-	return SetVariableValue<TArray<FName>>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(*FNameProperty::StaticClass()), InValue);
+	return SetVariableValue<TArray<FName>>(ValueMap, OverriddenValues, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(*FNameProperty::StaticClass()), InValue);
 }
 
 
@@ -1025,12 +1069,12 @@ void UOptimusDeformerInstance::SetConstantValueDirect(TSoftObjectPtr<UObject> In
 		{
 			check(Description->DataType == ValueProvider->GetValueDataType());
 			
-			if (Description->ValueUsage == EOptimusValueUsage::CPU)
+			if (EnumHasAnyFlags(Description->ValueUsage, EOptimusValueUsage::CPU))
 			{
 				Description->Value = InValue;
 			}
 			
-			if (Description->ValueUsage == EOptimusValueUsage::GPU)
+			if (EnumHasAnyFlags(Description->ValueUsage, EOptimusValueUsage::GPU))
 			{
 				Description->ShaderValue = InValue.GetShaderValue(ValueProvider->GetValueDataType());
 			}
