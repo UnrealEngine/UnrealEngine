@@ -2,6 +2,8 @@
 
 #pragma once
 #include "CoreMinimal.h"
+#include "Async/UniqueLock.h"
+#include "HAL/PlatformMutex.h"
 #include "Misc/ScopeLock.h"
 
 // Hash table with fast lock free reads, that only supports insertion of items, and no modification of
@@ -77,7 +79,7 @@ public:
 	 */
 	void Reserve(int32 Count)
 	{
-		FScopeLock _(&WriteCriticalSection);
+		UE::TUniqueLock _(WriteCriticalSection);
 		check(HashTable.load(std::memory_order_relaxed) == nullptr);
 
 		if (Count <= 0)
@@ -140,7 +142,7 @@ public:
 	 */
 	void Emplace(KeyType Key, ValueType Value, bool* bIsAlreadyInTable = nullptr)
 	{
-		FScopeLock _(&WriteCriticalSection);
+		UE::TUniqueLock _(WriteCriticalSection);
 
 		// After locking, check if the item is already in the hash table.
 		ValueType ValueIgnore;
@@ -224,7 +226,9 @@ private:
 
 	FMalloc* Malloc;
 	std::atomic<FHashHeader*> HashTable;
-	FCriticalSection	WriteCriticalSection;
+	// A platform mutex because this is used by memory tracing from within allocation hooks, including for
+	// allocations made by ParkingLot, which FCriticalSection and FMutex depend on to wait and wake.
+	UE::FPlatformRecursiveMutex	WriteCriticalSection;
 
 	static constexpr int32 DEFAULT_INITIAL_SIZE = 1024;
 

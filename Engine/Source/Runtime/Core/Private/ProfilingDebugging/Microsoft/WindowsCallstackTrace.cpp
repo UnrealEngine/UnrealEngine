@@ -4,13 +4,14 @@
 
 #if defined(PLATFORM_SUPPORTS_TRACE_WIN32_CALLSTACK) && UE_CALLSTACK_TRACE_ENABLED
 
+#include "Async/UniqueLock.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "CoreTypes.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/MemoryBase.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/PlatformMutex.h"
 #include "HAL/PlatformStackWalk.h"
 #include "ProfilingDebugging/CallstackTracePrivate.h"
 #include "ProfilingDebugging/MemoryTrace.h"
@@ -214,7 +215,9 @@ private:
 	void					ReplaceModule(TArrayView<FModule> ModulesView, FModule& Module, void (*FreeFunc)(void*, void*), void* FreeParam);
 	const FFunction*		LookupFunction(UPTRINT Address, FLookupState& State) const;
 	static FBacktracer*		Instance;
-	mutable FCriticalSection Lock;
+	// A platform mutex because GetBacktraceId is called from within allocation hooks, including for allocations
+	// made by ParkingLot, which FCriticalSection and FMutex depend on to wait and wake.
+	mutable UE::FPlatformRecursiveMutex Lock;
 	FModule*				Modules;
 	int32					ModulesNum;
 	int32					ModulesCapacity;
@@ -555,7 +558,7 @@ void FBacktracer::AddModule(UPTRINT ModuleBase, const TCHAR* Name)
 	};
 
 	{
-		FScopeLock _(&Lock);
+		UE::TUniqueLock _(Lock);
 
 		ON_SCOPE_EXIT
 		{
@@ -627,7 +630,7 @@ void FBacktracer::RemoveModule(UPTRINT ModuleBase)
 	return;
 #else
 
-	FScopeLock _(&Lock);
+	UE::TUniqueLock _(Lock);
 
 	uint32 ModuleId = AddressToId(ModuleBase);
 	TArrayView<FModule> ModulesView(Modules, ModulesNum);
@@ -770,7 +773,7 @@ uint32 FBacktracer::GetBacktraceId(UPTRINT ProgCounter, const UPTRINT* StackPoin
 	// When running lock free, we defer the lock until a lock free function lookup fails
 	bool Locked = false;
 #else
-	FScopeLock _(&Lock);
+	UE::TUniqueLock _(Lock);
 #endif
 	while (true)
 	{
