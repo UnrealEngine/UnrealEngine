@@ -418,7 +418,7 @@ void FDomainDatabase::BuildDomainFromPlugin(TSharedRef<IPlugin> Plugin)
 	{
 		if (TestRule.IsValid())
 		{
-			if ((TestRule.MatchRule == EARPPluginMatchMode::MatchByCategory) && Plugin->GetDescriptor().Category.StartsWith(TestRule.PluginCategoryPrefix))
+			if ((TestRule.MatchRule == EARPPluginMatchMode::MatchByCategory) && Plugin->GetDescriptor().GetCategory().StartsWith(TestRule.PluginCategoryPrefix))
 			{
 				// It's a match, see if it's the best match
 				if ((BestSpecificRule == nullptr) || 

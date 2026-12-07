@@ -408,11 +408,11 @@ FText SAssetTreeItem::GetToolTipText() const
 			if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName))
 			{
 				const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
-				if (!Descriptor.Description.IsEmpty())
+				if (!Descriptor.GetDescription().IsEmpty())
 				{
 					return FText::Format(LOCTEXT("TwoLineTooltip", "{0}\n{1}"),
 						PathText,
-						FText::FromString(Descriptor.Description)
+						FText::FromString(Descriptor.GetDescription())
 						);
 				}
 			}

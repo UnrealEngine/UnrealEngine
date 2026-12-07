@@ -72,13 +72,13 @@ void SPluginTile::RecreateWidgets()
 	// create support link
 	TSharedPtr<SWidget> SupportWidget;
 	{
-		if (PluginDescriptor.SupportURL.IsEmpty() || !PluginDescriptor.SupportURL.StartsWith("https://"))
+		if (PluginDescriptor.GetSupportURL().IsEmpty() || !PluginDescriptor.GetSupportURL().StartsWith("https://"))
 		{
 			SupportWidget = SNullWidget::NullWidget;
 		}
 		else
 		{
-			FString SupportURL = PluginDescriptor.SupportURL;
+			FString SupportURL = PluginDescriptor.GetSupportURL();
 			SupportWidget = SNew(SHorizontalBox)
 
 			+ SHorizontalBox::Slot()
@@ -107,13 +107,13 @@ void SPluginTile::RecreateWidgets()
 	// create documentation link
 	TSharedPtr<SWidget> DocumentationWidget;
 	{
-		if (PluginDescriptor.DocsURL.IsEmpty() || !PluginDescriptor.DocsURL.StartsWith("https://"))
+		if (PluginDescriptor.GetDocsURL().IsEmpty() || !PluginDescriptor.GetDocsURL().StartsWith("https://"))
 		{
 			DocumentationWidget = SNullWidget::NullWidget;
 		}
 		else
 		{
-			FString DocsURL = PluginDescriptor.DocsURL;
+			FString DocsURL = PluginDescriptor.GetDocsURL();
 			DocumentationWidget = SNew(SHorizontalBox)
 
 			+ SHorizontalBox::Slot()
@@ -142,11 +142,11 @@ void SPluginTile::RecreateWidgets()
 	// create vendor link
 	TSharedPtr<SWidget> CreatedByWidget;
 	{
-		if (PluginDescriptor.CreatedBy.IsEmpty())
+		if (PluginDescriptor.GetCreatedBy().IsEmpty())
 		{
 			CreatedByWidget = SNullWidget::NullWidget;
 		}
-		else if (PluginDescriptor.CreatedByURL.IsEmpty() || !PluginDescriptor.CreatedByURL.StartsWith("https://"))
+		else if (PluginDescriptor.GetCreatedByURL().IsEmpty() || !PluginDescriptor.GetCreatedByURL().StartsWith("https://"))
 		{
 			CreatedByWidget = SNew(SHorizontalBox)
 
@@ -156,12 +156,12 @@ void SPluginTile::RecreateWidgets()
 				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 				[
 					SNew(STextBlock)
-						.Text(FText::FromString(PluginDescriptor.CreatedBy))
+						.Text(FText::FromString(PluginDescriptor.GetCreatedBy()))
 				];
 		}
 		else
 		{
-			FString CreatedByURL = PluginDescriptor.CreatedByURL;
+			FString CreatedByURL = PluginDescriptor.GetCreatedByURL();
 			CreatedByWidget = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -169,7 +169,7 @@ void SPluginTile::RecreateWidgets()
 				.Padding(2.0f, 0.0f, 0.0f, 0.0f)
 				[				
 					SNew(SHyperlink)
-						.Text(FText::FromString(PluginDescriptor.CreatedBy))
+						.Text(FText::FromString(PluginDescriptor.GetCreatedBy()))
 						.ToolTipText(FText::Format(LOCTEXT("NavigateToCreatedByURL", "Visit the vendor's web site ({0})"), FText::FromString(CreatedByURL)))
 						.OnNavigate_Lambda([=]() { FPlatformProcess::LaunchURL(*CreatedByURL, nullptr, nullptr); })
 						.Style(FAppStyle::Get(), "HoverOnlyHyperlink")
@@ -492,7 +492,7 @@ void SPluginTile::RecreateWidgets()
 												+SHorizontalBox::Slot()
 												[
 													SNew(STextBlock)
-													.Text(FText::FromString(PluginDescriptor.Description))
+													.Text(FText::FromString(PluginDescriptor.GetDescription()))
 													.HighlightText_Raw(&OwnerWeak.Pin()->GetOwner().GetPluginTextFilter(), &FPluginTextFilter::GetRawFilterText)
 													.AutoWrapText(true)
 												]

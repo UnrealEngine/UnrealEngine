@@ -29,6 +29,7 @@ namespace PluginReferenceDescriptor
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FPluginReferenceDescriptor::FPluginReferenceDescriptor(FString InName, bool bInEnabled)
 	: Name(MoveTemp(InName))
 	, bEnabled(bInEnabled)
@@ -36,6 +37,68 @@ FPluginReferenceDescriptor::FPluginReferenceDescriptor(FString InName, bool bInE
 	, bActivate(false)
 	, bHasExplicitPlatforms(false)
 { }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+#if UE_STRIP_DEPRECATED_PROPERTIES
+struct FPluginReferenceDescriptor::FOptionalFields
+{
+	FString Description;
+	FString MarketplaceURL;
+	TArray<FString> PlatformAllowList;
+	TArray<FString> PlatformDenyList;
+	TArray<EBuildConfiguration> TargetConfigurationAllowList;
+	TArray<EBuildConfiguration> TargetConfigurationDenyList;
+	TArray<EBuildTargetType> TargetAllowList;
+	TArray<EBuildTargetType> TargetDenyList;
+	TArray<EBuildTargetType> TargetsToExplicitlyLoad;
+	TArray<FString> SupportedTargetPlatforms;
+};
+
+// Getters return a shared empty value while OptionalFields is null; setters only allocate it for a non-empty value
+#define UE_PLUGIN_REFERENCE_OPTIONAL_FIELD(FieldType, FieldName) \
+	const FieldType& FPluginReferenceDescriptor::Get##FieldName() const \
+	{ \
+		static const FieldType Empty; \
+		return OptionalFields.IsValid() ? OptionalFields->FieldName : Empty; \
+	} \
+	void FPluginReferenceDescriptor::Set##FieldName(FieldType In##FieldName) \
+	{ \
+		if (!OptionalFields.IsValid()) \
+		{ \
+			if (In##FieldName.IsEmpty()) \
+			{ \
+				return; \
+			} \
+			OptionalFields = MakePimpl<FOptionalFields, EPimplPtrMode::DeepCopy>(); \
+		} \
+		OptionalFields->FieldName = MoveTemp(In##FieldName); \
+	}
+#else
+#define UE_PLUGIN_REFERENCE_OPTIONAL_FIELD(FieldType, FieldName) \
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS \
+	const FieldType& FPluginReferenceDescriptor::Get##FieldName() const \
+	{ \
+		return FieldName; \
+	} \
+	void FPluginReferenceDescriptor::Set##FieldName(FieldType In##FieldName) \
+	{ \
+		FieldName = MoveTemp(In##FieldName); \
+	} \
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // UE_STRIP_DEPRECATED_PROPERTIES
+
+UE_PLUGIN_REFERENCE_OPTIONAL_FIELD(FString, Description)
+UE_PLUGIN_REFERENCE_OPTIONAL_FIELD(FString, MarketplaceURL)
+UE_PLUGIN_REFERENCE_OPTIONAL_FIELD(TArray<FString>, PlatformAllowList)
+UE_PLUGIN_REFERENCE_OPTIONAL_FIELD(TArray<FString>, PlatformDenyList)
+UE_PLUGIN_REFERENCE_OPTIONAL_FIELD(TArray<EBuildConfiguration>, TargetConfigurationAllowList)
+UE_PLUGIN_REFERENCE_OPTIONAL_FIELD(TArray<EBuildConfiguration>, TargetConfigurationDenyList)
+UE_PLUGIN_REFERENCE_OPTIONAL_FIELD(TArray<EBuildTargetType>, TargetAllowList)
+UE_PLUGIN_REFERENCE_OPTIONAL_FIELD(TArray<EBuildTargetType>, TargetDenyList)
+UE_PLUGIN_REFERENCE_OPTIONAL_FIELD(TArray<EBuildTargetType>, TargetsToExplicitlyLoad)
+UE_PLUGIN_REFERENCE_OPTIONAL_FIELD(TArray<FString>, SupportedTargetPlatforms)
+
+#undef UE_PLUGIN_REFERENCE_OPTIONAL_FIELD
 
 
 bool FPluginReferenceDescriptor::IsEnabledForPlatform( const FString& Platform ) const
@@ -47,13 +110,14 @@ bool FPluginReferenceDescriptor::IsEnabledForPlatform( const FString& Platform )
 	}
 
 	// If there is a list of allowed platform platforms, and this isn't one of them, return false
-	if( (bHasExplicitPlatforms || PlatformAllowList.Num() > 0) && !PlatformAllowList.Contains(Platform))
+	const TArray<FString>& LocalPlatformAllowList = GetPlatformAllowList();
+	if( (bHasExplicitPlatforms || LocalPlatformAllowList.Num() > 0) && !LocalPlatformAllowList.Contains(Platform))
 	{
 		return false;
 	}
 
 	// If this platform is denied, also return false
-	if(PlatformDenyList.Contains(Platform))
+	if(GetPlatformDenyList().Contains(Platform))
 	{
 		return false;
 	}
@@ -70,13 +134,14 @@ bool FPluginReferenceDescriptor::IsEnabledForTarget(EBuildTargetType TargetType)
     }
 
     // If there is a list of allowed targets, and this isn't one of them, return false
-    if (TargetAllowList.Num() > 0 && !TargetAllowList.Contains(TargetType))
+    const TArray<EBuildTargetType>& LocalTargetAllowList = GetTargetAllowList();
+    if (LocalTargetAllowList.Num() > 0 && !LocalTargetAllowList.Contains(TargetType))
     {
         return false;
     }
 
     // If this platform is denied, also return false
-    if (TargetDenyList.Contains(TargetType))
+    if (GetTargetDenyList().Contains(TargetType))
     {
         return false;
     }
@@ -93,13 +158,14 @@ bool FPluginReferenceDescriptor::IsEnabledForTargetConfiguration(EBuildConfigura
 	}
 
 	// If there is a list of allowed target configurations, and this isn't one of them, return false
-	if (TargetConfigurationAllowList.Num() > 0 && !TargetConfigurationAllowList.Contains(Configuration))
+	const TArray<EBuildConfiguration>& LocalTargetConfigurationAllowList = GetTargetConfigurationAllowList();
+	if (LocalTargetConfigurationAllowList.Num() > 0 && !LocalTargetConfigurationAllowList.Contains(Configuration))
 	{
 		return false;
 	}
 
 	// If this target configuration is denied, also return false
-	if (TargetConfigurationDenyList.Contains(Configuration))
+	if (GetTargetConfigurationDenyList().Contains(Configuration))
 	{
 		return false;
 	}
@@ -109,13 +175,14 @@ bool FPluginReferenceDescriptor::IsEnabledForTargetConfiguration(EBuildConfigura
 
 bool FPluginReferenceDescriptor::IsSupportedTargetPlatform(const FString& Platform) const
 {
+	const TArray<FString>& LocalSupportedTargetPlatforms = GetSupportedTargetPlatforms();
 	if (bHasExplicitPlatforms)
 	{
-		return SupportedTargetPlatforms.Contains(Platform);
+		return LocalSupportedTargetPlatforms.Contains(Platform);
 	}
 	else
 	{
-		return SupportedTargetPlatforms.Num() == 0 || SupportedTargetPlatforms.Contains(Platform);
+		return LocalSupportedTargetPlatforms.Num() == 0 || LocalSupportedTargetPlatforms.Contains(Platform);
 	}
 }
 
@@ -145,27 +212,49 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 
 	TryGetBoolField(Object, TEXT("Activate"), Result.bActivate);
 
+	// The optional fields are read into locals seeded with the current values, so a missing field leaves the value unchanged
+
 	// Read the metadata for users that don't have the plugin installed
-	TryGetStringField(Object, TEXT("Description"), Result.Description);
-	TryGetStringField(Object, TEXT("MarketplaceURL"), Result.MarketplaceURL);
+	FString Description = Result.GetDescription();
+	TryGetStringField(Object, TEXT("Description"), Description);
+	Result.SetDescription(MoveTemp(Description));
+	FString MarketplaceURL = Result.GetMarketplaceURL();
+	TryGetStringField(Object, TEXT("MarketplaceURL"), MarketplaceURL);
+	Result.SetMarketplaceURL(MoveTemp(MarketplaceURL));
 
 	// Get the platform lists
-	TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("PlatformAllowList"), TEXT("WhitelistPlatforms"), /*out*/ Result.PlatformAllowList);
-	TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("PlatformDenyList"), TEXT("BlacklistPlatforms"), /*out*/ Result.PlatformDenyList);
+	TArray<FString> PlatformAllowList = Result.GetPlatformAllowList();
+	TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("PlatformAllowList"), TEXT("WhitelistPlatforms"), /*out*/ PlatformAllowList);
+	Result.SetPlatformAllowList(MoveTemp(PlatformAllowList));
+	TArray<FString> PlatformDenyList = Result.GetPlatformDenyList();
+	TryGetStringArrayFieldWithDeprecatedFallback(Object, TEXT("PlatformDenyList"), TEXT("BlacklistPlatforms"), /*out*/ PlatformDenyList);
+	Result.SetPlatformDenyList(MoveTemp(PlatformDenyList));
 
 	// Get the target configuration lists
-	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetConfigurationAllowList"), TEXT("WhitelistTargetConfigurations"), /*out*/ Result.TargetConfigurationAllowList);
-	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetConfigurationDenyList"), TEXT("BlacklistTargetConfigurations"), /*out*/ Result.TargetConfigurationDenyList);
+	TArray<EBuildConfiguration> TargetConfigurationAllowList = Result.GetTargetConfigurationAllowList();
+	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetConfigurationAllowList"), TEXT("WhitelistTargetConfigurations"), /*out*/ TargetConfigurationAllowList);
+	Result.SetTargetConfigurationAllowList(MoveTemp(TargetConfigurationAllowList));
+	TArray<EBuildConfiguration> TargetConfigurationDenyList = Result.GetTargetConfigurationDenyList();
+	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetConfigurationDenyList"), TEXT("BlacklistTargetConfigurations"), /*out*/ TargetConfigurationDenyList);
+	Result.SetTargetConfigurationDenyList(MoveTemp(TargetConfigurationDenyList));
 
 	// Get the target lists
-	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetAllowList"), TEXT("WhitelistTargets"), /*out*/ Result.TargetAllowList);
-	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetDenyList"), TEXT("BlacklistTargets"), /*out*/ Result.TargetDenyList);
+	TArray<EBuildTargetType> TargetAllowList = Result.GetTargetAllowList();
+	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetAllowList"), TEXT("WhitelistTargets"), /*out*/ TargetAllowList);
+	Result.SetTargetAllowList(MoveTemp(TargetAllowList));
+	TArray<EBuildTargetType> TargetDenyList = Result.GetTargetDenyList();
+	TryGetEnumArrayFieldWithDeprecatedFallback(Object, TEXT("TargetDenyList"), TEXT("BlacklistTargets"), /*out*/ TargetDenyList);
+	Result.SetTargetDenyList(MoveTemp(TargetDenyList));
 
 	// Get the target list for explicitly loading targets
-	TryGetEnumArrayField(Object, TEXT("TargetsToExplicitlyLoad"), /*out*/ Result.TargetsToExplicitlyLoad);
+	TArray<EBuildTargetType> TargetsToExplicitlyLoad = Result.GetTargetsToExplicitlyLoad();
+	TryGetEnumArrayField(Object, TEXT("TargetsToExplicitlyLoad"), /*out*/ TargetsToExplicitlyLoad);
+	Result.SetTargetsToExplicitlyLoad(MoveTemp(TargetsToExplicitlyLoad));
 
 	// Get the supported platform list
-	TryGetStringArrayField(Object, TEXT("SupportedTargetPlatforms"), Result.SupportedTargetPlatforms);
+	TArray<FString> SupportedTargetPlatforms = Result.GetSupportedTargetPlatforms();
+	TryGetStringArrayField(Object, TEXT("SupportedTargetPlatforms"), SupportedTargetPlatforms);
+	Result.SetSupportedTargetPlatforms(MoveTemp(SupportedTargetPlatforms));
 	TryGetBoolField(Object, TEXT("HasExplicitPlatforms"), Result.bHasExplicitPlatforms);
 
 	int32 ReadVersion;
@@ -245,28 +334,31 @@ void FPluginReferenceDescriptor::UpdateJson(FJsonObject& JsonObject) const
 		JsonObject.RemoveField(TEXT("Optional"));
 	}
 
-	if (Description.Len() > 0)
+	const FString& LocalDescription = GetDescription();
+	if (LocalDescription.Len() > 0)
 	{
-		JsonObject.SetStringField(TEXT("Description"), Description);
+		JsonObject.SetStringField(TEXT("Description"), LocalDescription);
 	}
 	else
 	{
 		JsonObject.RemoveField(TEXT("Description"));
 	}
 
-	if (MarketplaceURL.Len() > 0)
+	const FString& LocalMarketplaceURL = GetMarketplaceURL();
+	if (LocalMarketplaceURL.Len() > 0)
 	{
-		JsonObject.SetStringField(TEXT("MarketplaceURL"), MarketplaceURL);
+		JsonObject.SetStringField(TEXT("MarketplaceURL"), LocalMarketplaceURL);
 	}
 	else
 	{
 		JsonObject.RemoveField(TEXT("MarketplaceURL"));
 	}
 
-	if (PlatformAllowList.Num() > 0)
+	const TArray<FString>& LocalPlatformAllowList = GetPlatformAllowList();
+	if (LocalPlatformAllowList.Num() > 0)
 	{
 		TArray<TSharedPtr<FJsonValue>> PlatformAllowListValues;
-		for (const FString& Platform : PlatformAllowList)
+		for (const FString& Platform : LocalPlatformAllowList)
 		{
 			PlatformAllowListValues.Add(MakeShareable(new FJsonValueString(Platform)));
 		}
@@ -277,10 +369,11 @@ void FPluginReferenceDescriptor::UpdateJson(FJsonObject& JsonObject) const
 		JsonObject.RemoveField(TEXT("PlatformAllowList"));
 	}
 
-	if (PlatformDenyList.Num() > 0)
+	const TArray<FString>& LocalPlatformDenyList = GetPlatformDenyList();
+	if (LocalPlatformDenyList.Num() > 0)
 	{
 		TArray<TSharedPtr<FJsonValue>> PlatformDenyListValues;
-		for (const FString& Platform : PlatformDenyList)
+		for (const FString& Platform : LocalPlatformDenyList)
 		{
 			PlatformDenyListValues.Add(MakeShareable(new FJsonValueString(Platform)));
 		}
@@ -291,10 +384,11 @@ void FPluginReferenceDescriptor::UpdateJson(FJsonObject& JsonObject) const
 		JsonObject.RemoveField(TEXT("PlatformDenyList"));
 	}
 
-	if (TargetConfigurationAllowList.Num() > 0)
+	const TArray<EBuildConfiguration>& LocalTargetConfigurationAllowList = GetTargetConfigurationAllowList();
+	if (LocalTargetConfigurationAllowList.Num() > 0)
 	{
 		TArray<TSharedPtr<FJsonValue>> TargetConfigurationAllowListValues;
-		for (EBuildConfiguration Config : TargetConfigurationAllowList)
+		for (EBuildConfiguration Config : LocalTargetConfigurationAllowList)
 		{
 			TargetConfigurationAllowListValues.Add(MakeShareable(new FJsonValueString(LexToString(Config))));
 		}
@@ -305,10 +399,11 @@ void FPluginReferenceDescriptor::UpdateJson(FJsonObject& JsonObject) const
 		JsonObject.RemoveField(TEXT("TargetConfigurationAllowList"));
 	}
 
-	if (TargetConfigurationDenyList.Num() > 0)
+	const TArray<EBuildConfiguration>& LocalTargetConfigurationDenyList = GetTargetConfigurationDenyList();
+	if (LocalTargetConfigurationDenyList.Num() > 0)
 	{
 		TArray<TSharedPtr<FJsonValue>> TargetConfigurationDenyListValues;
-		for (EBuildConfiguration Config : TargetConfigurationDenyList)
+		for (EBuildConfiguration Config : LocalTargetConfigurationDenyList)
 		{
 			TargetConfigurationDenyListValues.Add(MakeShareable(new FJsonValueString(LexToString(Config))));
 		}
@@ -319,10 +414,11 @@ void FPluginReferenceDescriptor::UpdateJson(FJsonObject& JsonObject) const
 		JsonObject.RemoveField(TEXT("TargetConfigurationDenyList"));
 	}
 
-	if (TargetAllowList.Num() > 0)
+	const TArray<EBuildTargetType>& LocalTargetAllowList = GetTargetAllowList();
+	if (LocalTargetAllowList.Num() > 0)
 	{
 		TArray<TSharedPtr<FJsonValue>> TargetAllowListValues;
-		for (EBuildTargetType Target : TargetAllowList)
+		for (EBuildTargetType Target : LocalTargetAllowList)
 		{
 			TargetAllowListValues.Add(MakeShareable(new FJsonValueString(LexToString(Target))));
 		}
@@ -333,10 +429,11 @@ void FPluginReferenceDescriptor::UpdateJson(FJsonObject& JsonObject) const
 		JsonObject.RemoveField(TEXT("TargetAllowList"));
 	}
 
-	if (TargetDenyList.Num() > 0)
+	const TArray<EBuildTargetType>& LocalTargetDenyList = GetTargetDenyList();
+	if (LocalTargetDenyList.Num() > 0)
 	{
 		TArray<TSharedPtr<FJsonValue>> TargetDenyListValues;
-		for (EBuildTargetType Target : TargetDenyList)
+		for (EBuildTargetType Target : LocalTargetDenyList)
 		{
 			TargetDenyListValues.Add(MakeShareable(new FJsonValueString(LexToString(Target))));
 		}
@@ -347,10 +444,11 @@ void FPluginReferenceDescriptor::UpdateJson(FJsonObject& JsonObject) const
 		JsonObject.RemoveField(TEXT("TargetDenyList"));
 	}
 
-	if (TargetsToExplicitlyLoad.Num() > 0)
+	const TArray<EBuildTargetType>& LocalTargetsToExplicitlyLoad = GetTargetsToExplicitlyLoad();
+	if (LocalTargetsToExplicitlyLoad.Num() > 0)
 	{
 		TArray<TSharedPtr<FJsonValue>> TargetsToExplicitlyLoadValues;
-		for (EBuildTargetType Target : TargetsToExplicitlyLoad)
+		for (EBuildTargetType Target : LocalTargetsToExplicitlyLoad)
 		{
 			TargetsToExplicitlyLoadValues.Add(MakeShareable(new FJsonValueString(LexToString(Target))));
 		}
@@ -361,10 +459,11 @@ void FPluginReferenceDescriptor::UpdateJson(FJsonObject& JsonObject) const
 		JsonObject.RemoveField(TEXT("TargetsToExplicitlyLoad"));
 	}
 
-	if (SupportedTargetPlatforms.Num() > 0)
+	const TArray<FString>& LocalSupportedTargetPlatforms = GetSupportedTargetPlatforms();
+	if (LocalSupportedTargetPlatforms.Num() > 0)
 	{
 		TArray<TSharedPtr<FJsonValue>> SupportedTargetPlatformValues;
-		for (const FString& SupportedTargetPlatform : SupportedTargetPlatforms)
+		for (const FString& SupportedTargetPlatform : LocalSupportedTargetPlatforms)
 		{
 			SupportedTargetPlatformValues.Add(MakeShareable(new FJsonValueString(SupportedTargetPlatform)));
 		}

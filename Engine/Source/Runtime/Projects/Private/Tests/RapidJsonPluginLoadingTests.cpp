@@ -274,13 +274,13 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	REQUIRE(Descriptor.Version == 8);
 	REQUIRE(Descriptor.VersionName == TEXT("0.2"));
 	REQUIRE(Descriptor.FriendlyName == TEXT("Test Plugin"));
-	REQUIRE(Descriptor.Description == TEXT("Test Plugin for unit testing"));
-	REQUIRE(Descriptor.Category == TEXT("Editor"));
-	REQUIRE(Descriptor.CreatedBy == TEXT("Epic Games, Inc."));
-	REQUIRE(Descriptor.CreatedByURL == TEXT("https://epicgames.com"));
-	REQUIRE(Descriptor.DocsURL == TEXT("DocsURL goes here"));
+	REQUIRE(Descriptor.GetDescription() == TEXT("Test Plugin for unit testing"));
+	REQUIRE(Descriptor.GetCategory() == TEXT("Editor"));
+	REQUIRE(Descriptor.GetCreatedBy() == TEXT("Epic Games, Inc."));
+	REQUIRE(Descriptor.GetCreatedByURL() == TEXT("https://epicgames.com"));
+	REQUIRE(Descriptor.GetDocsURL() == TEXT("DocsURL goes here"));
 	REQUIRE(Descriptor.MarketplaceURL == TEXT("MarketplaceURL goes here"));
-	REQUIRE(Descriptor.SupportURL == TEXT("SupportURL goes here"));
+	REQUIRE(Descriptor.GetSupportURL() == TEXT("SupportURL goes here"));
 	REQUIRE(Descriptor.EngineVersion == TEXT("5.5"));
 	REQUIRE(Descriptor.EditorCustomVirtualPath == TEXT("EditorCustomVirtualPath goes here"));
 	REQUIRE(Descriptor.SupportedTargetPlatforms.Num() == 2);
@@ -290,7 +290,7 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	REQUIRE(Descriptor.SupportedPrograms[0] == TEXT("UnrealInsights"));
 	REQUIRE(Descriptor.SupportedPrograms[1] == TEXT("UnrealHeaderTool")); // added by CanBeUsedWithUnrealHeaderTool
 	REQUIRE(Descriptor.bIsPluginExtension == true);
-	REQUIRE(Descriptor.DeprecatedEngineVersion == TEXT("5.5"));
+	REQUIRE(Descriptor.GetDeprecatedEngineVersion() == TEXT("5.5"));
 	REQUIRE(Descriptor.VersePath == TEXT("/VersePath.com"));
 	REQUIRE(Descriptor.VerseVersion == 1);
 	REQUIRE(Descriptor.VerseScope == EVerseScope::InternalAPI);
@@ -358,20 +358,20 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	REQUIRE(Descriptor.Plugins[0].Name == TEXT("DDD"));
 	REQUIRE(Descriptor.Plugins[0].bEnabled == true);
 	REQUIRE(Descriptor.Plugins[0].bOptional == true);
-	REQUIRE(Descriptor.Plugins[0].Description == TEXT("Ref Description goes here"));
-	REQUIRE(Descriptor.Plugins[0].MarketplaceURL == TEXT("Ref MarketplaceURL goes here"));
-	REQUIRE(Descriptor.Plugins[0].PlatformAllowList.Num() == 1);
-	REQUIRE(Descriptor.Plugins[0].PlatformAllowList[0] == TEXT("Win64"));
-	REQUIRE(Descriptor.Plugins[0].PlatformDenyList[0] == TEXT("Mac"));
-	REQUIRE(Descriptor.Plugins[0].PlatformDenyList.Num() == 1);
-	REQUIRE(Descriptor.Plugins[0].TargetAllowList.Num() == 1);
-	REQUIRE(Descriptor.Plugins[0].TargetAllowList[0] == EBuildTargetType::Editor);
-	REQUIRE(Descriptor.Plugins[0].TargetDenyList.Num() == 1);
-	REQUIRE(Descriptor.Plugins[0].TargetDenyList[0] == EBuildTargetType::Client);
-	REQUIRE(Descriptor.Plugins[0].TargetConfigurationAllowList.Num() == 1);
-	REQUIRE(Descriptor.Plugins[0].TargetConfigurationAllowList[0] == EBuildConfiguration::Test);
-	REQUIRE(Descriptor.Plugins[0].TargetConfigurationDenyList.Num() == 1);
-	REQUIRE(Descriptor.Plugins[0].TargetConfigurationDenyList[0] == EBuildConfiguration::DebugGame);
+	REQUIRE(Descriptor.Plugins[0].GetDescription() == TEXT("Ref Description goes here"));
+	REQUIRE(Descriptor.Plugins[0].GetMarketplaceURL() == TEXT("Ref MarketplaceURL goes here"));
+	REQUIRE(Descriptor.Plugins[0].GetPlatformAllowList().Num() == 1);
+	REQUIRE(Descriptor.Plugins[0].GetPlatformAllowList()[0] == TEXT("Win64"));
+	REQUIRE(Descriptor.Plugins[0].GetPlatformDenyList()[0] == TEXT("Mac"));
+	REQUIRE(Descriptor.Plugins[0].GetPlatformDenyList().Num() == 1);
+	REQUIRE(Descriptor.Plugins[0].GetTargetAllowList().Num() == 1);
+	REQUIRE(Descriptor.Plugins[0].GetTargetAllowList()[0] == EBuildTargetType::Editor);
+	REQUIRE(Descriptor.Plugins[0].GetTargetDenyList().Num() == 1);
+	REQUIRE(Descriptor.Plugins[0].GetTargetDenyList()[0] == EBuildTargetType::Client);
+	REQUIRE(Descriptor.Plugins[0].GetTargetConfigurationAllowList().Num() == 1);
+	REQUIRE(Descriptor.Plugins[0].GetTargetConfigurationAllowList()[0] == EBuildConfiguration::Test);
+	REQUIRE(Descriptor.Plugins[0].GetTargetConfigurationDenyList().Num() == 1);
+	REQUIRE(Descriptor.Plugins[0].GetTargetConfigurationDenyList()[0] == EBuildConfiguration::DebugGame);
 
 #if WITH_EDITOR
 	REQUIRE(Descriptor.PreBuildSteps.HostPlatformToCommands.Num() == 1);

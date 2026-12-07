@@ -847,14 +847,14 @@ FReply SNewPluginWizard::OnCreatePluginClicked()
 	CreationParams.Descriptor.FriendlyName = PluginName;
 	CreationParams.Descriptor.Version = 1;
 	CreationParams.Descriptor.VersionName = TEXT("1.0");
-	CreationParams.Descriptor.Category = TEXT("Other");
+	CreationParams.Descriptor.SetCategory(TEXT("Other"));
 
 	PluginWizardDefinition->GetPluginIconPath(/*out*/ CreationParams.PluginIconPath);
 	if (DescriptorData.IsValid())
 	{
-		CreationParams.Descriptor.CreatedBy = DescriptorData->CreatedBy;
-		CreationParams.Descriptor.CreatedByURL = DescriptorData->CreatedByURL;
-		CreationParams.Descriptor.Description = DescriptorData->Description;
+		CreationParams.Descriptor.SetCreatedBy(DescriptorData->CreatedBy);
+		CreationParams.Descriptor.SetCreatedByURL(DescriptorData->CreatedByURL);
+		CreationParams.Descriptor.SetDescription(DescriptorData->Description);
 		CreationParams.Descriptor.bIsBetaVersion = DescriptorData->bIsBetaVersion;
 	}
 

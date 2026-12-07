@@ -881,7 +881,7 @@ void FPluginToolsetSpec::Define()
 				}
 				const FPluginDescriptor& Desc = Plugin->GetDescriptor();
 				const FPluginDescriptorToolsetInfo Info = UPluginToolset::GetPluginDescriptor(TEXT("ToolsetRegistry"));
-				TestEqual(TEXT("Description matches"), Info.Description, Desc.Description);
+				TestEqual(TEXT("Description matches"), Info.Description, Desc.GetDescription());
 				TestEqual(TEXT("Version matches"), Info.Version, Desc.Version);
 				TestEqual(TEXT("VersionName matches"), Info.VersionName, Desc.VersionName);
 				TestEqual(TEXT("FriendlyName matches"), Info.FriendlyName, Desc.FriendlyName);

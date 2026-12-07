@@ -428,7 +428,7 @@ void FPlasticSourceControlMenu::VisitDocsURLClicked() const
 	const TSharedPtr<IPlugin> Plugin = FPlasticSourceControlModule::GetPlugin();
 	if (Plugin.IsValid())
 	{
-		FPlatformProcess::LaunchURL(*Plugin->GetDescriptor().DocsURL, NULL, NULL);
+		FPlatformProcess::LaunchURL(*Plugin->GetDescriptor().GetDocsURL(), NULL, NULL);
 	}
 }
 
@@ -438,7 +438,7 @@ void FPlasticSourceControlMenu::VisitSupportURLClicked() const
 	const TSharedPtr<IPlugin> Plugin = FPlasticSourceControlModule::GetPlugin();
 	if (Plugin.IsValid())
 	{
-		FPlatformProcess::LaunchURL(*Plugin->GetDescriptor().SupportURL, NULL, NULL);
+		FPlatformProcess::LaunchURL(*Plugin->GetDescriptor().GetSupportURL(), NULL, NULL);
 	}
 }
 

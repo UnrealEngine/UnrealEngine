@@ -563,10 +563,10 @@ namespace PluginUtils
 		ExCreationParams.Descriptor.FriendlyName = CreationParams.FriendlyName.Len() > 0 ? CreationParams.FriendlyName : PluginName;
 		ExCreationParams.Descriptor.Version = 1;
 		ExCreationParams.Descriptor.VersionName = TEXT("1.0");
-		ExCreationParams.Descriptor.Category = TEXT("Other");
-		ExCreationParams.Descriptor.CreatedBy = CreationParams.CreatedBy;
-		ExCreationParams.Descriptor.CreatedByURL = CreationParams.CreatedByURL;
-		ExCreationParams.Descriptor.Description = CreationParams.Description;
+		ExCreationParams.Descriptor.SetCategory(TEXT("Other"));
+		ExCreationParams.Descriptor.SetCreatedBy(CreationParams.CreatedBy);
+		ExCreationParams.Descriptor.SetCreatedByURL(CreationParams.CreatedByURL);
+		ExCreationParams.Descriptor.SetDescription(CreationParams.Description);
 		ExCreationParams.Descriptor.bIsBetaVersion = CreationParams.bIsBetaVersion;
 		ExCreationParams.Descriptor.bCanContainContent = CreationParams.bCanContainContent;
 		ExCreationParams.Descriptor.bCanContainVerse = CreationParams.bCanContainVerse;

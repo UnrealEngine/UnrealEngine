@@ -1255,9 +1255,9 @@ TSharedRef<SWidget> SAssetViewItem::CreateToolTipWidget() const
 
 					if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName))
 					{
-						if (Plugin->GetDescriptor().Description.Len() > 0)
+						if (Plugin->GetDescriptor().GetDescription().Len() > 0)
 						{
-							AddToToolTipInfoBox( InfoBox, LOCTEXT("TileViewTooltipPluginDescription", "Plugin Description"), FText::FromString(Plugin->GetDescriptor().Description), false );
+							AddToToolTipInfoBox( InfoBox, LOCTEXT("TileViewTooltipPluginDescription", "Plugin Description"), FText::FromString(Plugin->GetDescriptor().GetDescription()), false );
 						}
 					}
 				}

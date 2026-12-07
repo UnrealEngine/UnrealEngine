@@ -174,7 +174,7 @@ bool UPluginBlueprintLibrary::GetPluginDescription(
 		return false;
 	}
 
-	OutDescription = Plugin->GetDescriptor().Description;
+	OutDescription = Plugin->GetDescriptor().GetDescription();
 
 	return true;
 }

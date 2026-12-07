@@ -22,7 +22,7 @@ namespace
 
 		virtual void CustomizeDescriptorBeforeCreation(FPluginDescriptor& Descriptor) override
 		{
-			Descriptor.Category = TEXT("Testing");
+			Descriptor.SetCategory(TEXT("Testing"));
 			Descriptor.EnabledByDefault = EPluginEnabledByDefault::Disabled;
 			Descriptor.bExplicitlyLoaded = true;
 			Descriptor.bCanContainContent = true;

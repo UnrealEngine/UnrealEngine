@@ -68,7 +68,7 @@ TEST_CASE_NAMED(FProjectsPluginDependencyPlatformFilteredReferenceSeenFirst, "Sy
 	using namespace UE::Projects::Private::PluginDependencyResolutionTests;
 
 	FPluginReferenceDescriptor OtherPlatformReference = MakeReference(TargetPluginName);
-	OtherPlatformReference.PlatformAllowList.Add(TEXT("OtherPlatform"));
+	OtherPlatformReference.SetPlatformAllowList({ TEXT("OtherPlatform") });
 
 	const TSet<FString> Enabled = ResolveFromRoot(MakeDiamond(OtherPlatformReference, MakeReference(TargetPluginName)));
 

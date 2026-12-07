@@ -1181,7 +1181,7 @@ TSharedRef<SWidget> SProjectDialog::MakePluginInformationWidget()
 	}
 
 	const FText PluginName = FText::FromString(Plugin->GetFriendlyName());
-	const FText PluginAuthor = FText::FromString(PluginDescriptor.CreatedBy);
+	const FText PluginAuthor = FText::FromString(PluginDescriptor.GetCreatedBy());
 
 
 	TSharedRef<SWidget> PluginInformationWidget =

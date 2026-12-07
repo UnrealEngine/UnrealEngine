@@ -225,7 +225,7 @@ FPluginToolsetInfo UPluginToolset::GetPluginInfo(const FString& PluginName)
 	const FPluginDescriptor& Desc = Plugin->GetDescriptor();
 
 	FPluginToolsetInfo Info;
-	Info.Description = Desc.Description;
+	Info.Description = Desc.GetDescription();
 	Info.Version = Desc.Version;
 	Info.VersionName = Desc.VersionName;
 	Info.BaseDir = Plugin->GetBaseDir();
@@ -484,8 +484,8 @@ FString UPluginToolset::CreatePlugin(
 	CreationParams.Descriptor.FriendlyName = PluginName;
 	CreationParams.Descriptor.Version = 1;
 	CreationParams.Descriptor.VersionName = TEXT("1.0");
-	CreationParams.Descriptor.Category = TEXT("Other");
-	CreationParams.Descriptor.Description = Description;
+	CreationParams.Descriptor.SetCategory(TEXT("Other"));
+	CreationParams.Descriptor.SetDescription(Description);
 	CreationParams.PostCreatePythonScriptPath = Template->PostCreatePythonScriptPath;
 	CreationParams.PostCreatePythonScriptArguments = Template->PostCreatePythonScriptArguments;
 	CreationParams.PostCreatePythonScriptAdditionalArguments = PythonScriptAdditionalArgs;
@@ -650,15 +650,15 @@ FPluginDescriptorToolsetInfo UPluginToolset::GetPluginDescriptor(const FString& 
 
 	FPluginDescriptorToolsetInfo Info;
 	Info.FriendlyName = Desc.FriendlyName;
-	Info.Description = Desc.Description;
-	Info.Category = Desc.Category;
+	Info.Description = Desc.GetDescription();
+	Info.Category = Desc.GetCategory();
 	Info.VersionName = Desc.VersionName;
 	Info.Version = Desc.Version;
-	Info.CreatedBy = Desc.CreatedBy;
-	Info.CreatedByURL = Desc.CreatedByURL;
-	Info.DocsURL = Desc.DocsURL;
+	Info.CreatedBy = Desc.GetCreatedBy();
+	Info.CreatedByURL = Desc.GetCreatedByURL();
+	Info.DocsURL = Desc.GetDocsURL();
 	Info.MarketplaceURL = Desc.MarketplaceURL;
-	Info.SupportURL = Desc.SupportURL;
+	Info.SupportURL = Desc.GetSupportURL();
 	Info.bCanContainContent = Desc.bCanContainContent;
 	Info.bIsBetaVersion = Desc.bIsBetaVersion;
 	Info.bIsExperimentalVersion = Desc.bIsExperimentalVersion;
@@ -677,15 +677,15 @@ void UPluginToolset::UpdatePluginDescriptor(const FString& PluginName, const FPl
 
 	FPluginDescriptor UpdatedDescriptor = Plugin->GetDescriptor();
 	UpdatedDescriptor.FriendlyName = NewDescriptor.FriendlyName;
-	UpdatedDescriptor.Description = NewDescriptor.Description;
-	UpdatedDescriptor.Category = NewDescriptor.Category;
+	UpdatedDescriptor.SetDescription(NewDescriptor.Description);
+	UpdatedDescriptor.SetCategory(NewDescriptor.Category);
 	UpdatedDescriptor.VersionName = NewDescriptor.VersionName;
 	UpdatedDescriptor.Version = NewDescriptor.Version;
-	UpdatedDescriptor.CreatedBy = NewDescriptor.CreatedBy;
-	UpdatedDescriptor.CreatedByURL = NewDescriptor.CreatedByURL;
-	UpdatedDescriptor.DocsURL = NewDescriptor.DocsURL;
+	UpdatedDescriptor.SetCreatedBy(NewDescriptor.CreatedBy);
+	UpdatedDescriptor.SetCreatedByURL(NewDescriptor.CreatedByURL);
+	UpdatedDescriptor.SetDocsURL(NewDescriptor.DocsURL);
 	UpdatedDescriptor.MarketplaceURL = NewDescriptor.MarketplaceURL;
-	UpdatedDescriptor.SupportURL = NewDescriptor.SupportURL;
+	UpdatedDescriptor.SetSupportURL(NewDescriptor.SupportURL);
 	UpdatedDescriptor.bCanContainContent = NewDescriptor.bCanContainContent;
 	UpdatedDescriptor.bIsBetaVersion = NewDescriptor.bIsBetaVersion;
 	UpdatedDescriptor.bIsExperimentalVersion = NewDescriptor.bIsExperimentalVersion;

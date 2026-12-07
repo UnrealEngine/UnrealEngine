@@ -14,6 +14,7 @@
 #include "Misc/Optional.h"
 #include "ModuleDescriptor.h"
 #include "Serialization/JsonWriter.h"
+#include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 
 class FJsonObject;
@@ -39,36 +40,48 @@ struct FPluginReferenceDescriptor
 
 	/** When true, empty SupportedTargetPlatforms and PlatformAllowList are interpreted as 'no platforms' with the expectation that explicit platforms will be added in plugin platform extensions */
 	bool bHasExplicitPlatforms;
-	
+
+#if !UE_STRIP_DEPRECATED_PROPERTIES
 	/** Description of the plugin for users that do not have it installed. */
+	UE_DEPRECATED(6.0, "Use GetDescription and SetDescription instead.")
 	FString Description;
 
 	/** URL for this plugin on the marketplace, if the user doesn't have it installed. */
+	UE_DEPRECATED(6.0, "Use GetMarketplaceURL and SetMarketplaceURL instead.")
 	FString MarketplaceURL;
 
 	/** If enabled, list of platforms for which the plugin should be enabled (or all platforms if blank). */
+	UE_DEPRECATED(6.0, "Use GetPlatformAllowList and SetPlatformAllowList instead.")
 	TArray<FString> PlatformAllowList;
 
 	/** If enabled, list of platforms for which the plugin should be disabled. */
+	UE_DEPRECATED(6.0, "Use GetPlatformDenyList and SetPlatformDenyList instead.")
 	TArray<FString> PlatformDenyList;
- 
+
 	/** If enabled, list of target configurations for which the plugin should be enabled (or all target configurations if blank). */
+	UE_DEPRECATED(6.0, "Use GetTargetConfigurationAllowList and SetTargetConfigurationAllowList instead.")
 	TArray<EBuildConfiguration> TargetConfigurationAllowList;
 
 	/** If enabled, list of target configurations for which the plugin should be disabled. */
+	UE_DEPRECATED(6.0, "Use GetTargetConfigurationDenyList and SetTargetConfigurationDenyList instead.")
 	TArray<EBuildConfiguration> TargetConfigurationDenyList;
 
 	/** If enabled, list of targets for which the plugin should be enabled (or all targets if blank). */
+	UE_DEPRECATED(6.0, "Use GetTargetAllowList and SetTargetAllowList instead.")
 	TArray<EBuildTargetType> TargetAllowList;
 
 	/** If enabled, list of targets for which the plugin should be disabled. */
+	UE_DEPRECATED(6.0, "Use GetTargetDenyList and SetTargetDenyList instead.")
 	TArray<EBuildTargetType> TargetDenyList;
 
 	/** Overrides the loading phase in uplugin so that a plugin can be explicitly loaded for specified targets. */
+	UE_DEPRECATED(6.0, "Use GetTargetsToExplicitlyLoad and SetTargetsToExplicitlyLoad instead.")
 	TArray<EBuildTargetType> TargetsToExplicitlyLoad;
 
 	/** The list of supported target platforms for this plugin. This field is copied from the plugin descriptor, and supplements the user's allowed/denied platforms. */
+	UE_DEPRECATED(6.0, "Use GetSupportedTargetPlatforms and SetSupportedTargetPlatforms instead.")
 	TArray<FString> SupportedTargetPlatforms;
+#endif // !UE_STRIP_DEPRECATED_PROPERTIES
 
 	/** When set, specifies a specific version of the plugin that this references. */
 	TOptional<int32> RequestedVersion;
@@ -83,6 +96,54 @@ struct FPluginReferenceDescriptor
 
 	/** Constructor */
 	PROJECTS_API FPluginReferenceDescriptor(FString InName = TEXT(""), bool bInEnabled = false);
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FPluginReferenceDescriptor(const FPluginReferenceDescriptor&) = default;
+	FPluginReferenceDescriptor(FPluginReferenceDescriptor&&) = default;
+	FPluginReferenceDescriptor& operator=(const FPluginReferenceDescriptor&) = default;
+	FPluginReferenceDescriptor& operator=(FPluginReferenceDescriptor&&) = default;
+	~FPluginReferenceDescriptor() = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Description of the plugin for users that do not have it installed. */
+	PROJECTS_API const FString& GetDescription() const;
+	PROJECTS_API void SetDescription(FString InDescription);
+
+	/** URL for this plugin on the marketplace, if the user doesn't have it installed. */
+	PROJECTS_API const FString& GetMarketplaceURL() const;
+	PROJECTS_API void SetMarketplaceURL(FString InMarketplaceURL);
+
+	/** If set, list of platforms for which the plugin should be enabled (or all platforms if blank). */
+	PROJECTS_API const TArray<FString>& GetPlatformAllowList() const;
+	PROJECTS_API void SetPlatformAllowList(TArray<FString> InPlatformAllowList);
+
+	/** If set, list of platforms for which the plugin should be disabled. */
+	PROJECTS_API const TArray<FString>& GetPlatformDenyList() const;
+	PROJECTS_API void SetPlatformDenyList(TArray<FString> InPlatformDenyList);
+
+	/** If set, list of target configurations for which the plugin should be enabled (or all target configurations if blank). */
+	PROJECTS_API const TArray<EBuildConfiguration>& GetTargetConfigurationAllowList() const;
+	PROJECTS_API void SetTargetConfigurationAllowList(TArray<EBuildConfiguration> InTargetConfigurationAllowList);
+
+	/** If set, list of target configurations for which the plugin should be disabled. */
+	PROJECTS_API const TArray<EBuildConfiguration>& GetTargetConfigurationDenyList() const;
+	PROJECTS_API void SetTargetConfigurationDenyList(TArray<EBuildConfiguration> InTargetConfigurationDenyList);
+
+	/** If set, list of targets for which the plugin should be enabled (or all targets if blank). */
+	PROJECTS_API const TArray<EBuildTargetType>& GetTargetAllowList() const;
+	PROJECTS_API void SetTargetAllowList(TArray<EBuildTargetType> InTargetAllowList);
+
+	/** If set, list of targets for which the plugin should be disabled. */
+	PROJECTS_API const TArray<EBuildTargetType>& GetTargetDenyList() const;
+	PROJECTS_API void SetTargetDenyList(TArray<EBuildTargetType> InTargetDenyList);
+
+	/** Targets for which the plugin is explicitly loaded, overriding the loading phase in the uplugin. */
+	PROJECTS_API const TArray<EBuildTargetType>& GetTargetsToExplicitlyLoad() const;
+	PROJECTS_API void SetTargetsToExplicitlyLoad(TArray<EBuildTargetType> InTargetsToExplicitlyLoad);
+
+	/** Supported target platforms copied from the plugin descriptor. They supplement the user's allowed/denied platforms. */
+	PROJECTS_API const TArray<FString>& GetSupportedTargetPlatforms() const;
+	PROJECTS_API void SetSupportedTargetPlatforms(TArray<FString> InSupportedTargetPlatforms);
 
 	/** Determines whether the plugin is enabled for the given platform */
 	PROJECTS_API bool IsEnabledForPlatform(const FString& Platform) const;
@@ -127,4 +188,13 @@ struct FPluginReferenceDescriptor
 	/** Gets the string value for a given key by first looking into AdditionalFieldsToWrite and then CachedJson */
 	PROJECTS_API bool GetAdditionalStringField(const FString& Key, FString& OutValue) const;
 #endif //if WITH_EDITOR
+
+#if UE_STRIP_DEPRECATED_PROPERTIES
+private:
+	/** Storage for the fields most references leave empty */
+	struct FOptionalFields;
+
+	/** Null until one of the optional fields is set to a non-empty value */
+	TPimplPtr<FOptionalFields, EPimplPtrMode::DeepCopy> OptionalFields;
+#endif // UE_STRIP_DEPRECATED_PROPERTIES
 };

@@ -142,10 +142,10 @@ TSharedPtr<SWidget> FFolderTooltipWidgetConstructor::CreateWidget(
 
 				if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName))
 				{
-					if (Plugin->GetDescriptor().Description.Len() > 0)
+					if (Plugin->GetDescriptor().GetDescription().Len() > 0)
 					{
 						AddToToolTipInfoBox(InfoBox, LOCTEXT("TileViewTooltipPluginDescription", "Plugin Description"),
-							FText::FromString(Plugin->GetDescriptor().Description));
+							FText::FromString(Plugin->GetDescriptor().GetDescription()));
 					}
 				}
 			}

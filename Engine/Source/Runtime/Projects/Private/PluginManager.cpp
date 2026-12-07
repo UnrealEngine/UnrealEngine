@@ -2552,9 +2552,9 @@ bool FPluginManager::ConfigureEnabledPluginForCurrentTarget(const FPluginReferen
 		case EConfigurePluginResultCode::PluginMissing:
 			{
 				// Try to download it from the marketplace
-				if (ResultInfo.PluginReference->MarketplaceURL.Len() > 0 && PromptToDownloadPlugin(ResultInfo.PluginReference->Name, ResultInfo.PluginReference->MarketplaceURL))
+				if (ResultInfo.PluginReference->GetMarketplaceURL().Len() > 0 && PromptToDownloadPlugin(ResultInfo.PluginReference->Name, ResultInfo.PluginReference->GetMarketplaceURL()))
 				{
-					UE_LOGF(LogPluginManager, Display, "Downloading '%ls' plugin from marketplace (%ls).", *ResultInfo.PluginReference->Name, *ResultInfo.PluginReference->MarketplaceURL);
+					UE_LOGF(LogPluginManager, Display, "Downloading '%ls' plugin from marketplace (%ls).", *ResultInfo.PluginReference->Name, *ResultInfo.PluginReference->GetMarketplaceURL());
 					return false;
 				}
 
@@ -2718,7 +2718,7 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 		return true;
 	}
 
-	if (FirstReference.TargetsToExplicitlyLoad.Contains(TargetType))
+	if (FirstReference.GetTargetsToExplicitlyLoad().Contains(TargetType))
 	{
 		UE_LOGF(LogPluginManager, Verbose, "Ignoring plugin '%ls' for being set to load-on-demand in project.", *FirstReference.Name);
 		return true;

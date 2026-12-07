@@ -956,15 +956,15 @@ void GameProjectUtils::CheckForOutOfDateGameProjectFile()
 				if(Plugin.IsValid())
 				{
 					const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
-					if(Reference.MarketplaceURL != Descriptor.MarketplaceURL)
+					if(Reference.GetMarketplaceURL() != Descriptor.MarketplaceURL)
 					{
 						UE_LOGF(LogGameProjectGeneration, Log, "Project %ls requires update. Plugin %ls MarketplaceURL value in project descriptor (%ls) differs from value in plugin descriptor (%ls) ",
-							*ProjectStatus.Name, *Plugin->GetName(), *Reference.MarketplaceURL, *Descriptor.MarketplaceURL);
+							*ProjectStatus.Name, *Plugin->GetName(), *Reference.GetMarketplaceURL(), *Descriptor.MarketplaceURL);
 
-						Reference.MarketplaceURL = Descriptor.MarketplaceURL;
+						Reference.SetMarketplaceURL(Descriptor.MarketplaceURL);
 						bRequiresUpdate = true;
 					}
-					if(Reference.SupportedTargetPlatforms != Descriptor.SupportedTargetPlatforms)
+					if(Reference.GetSupportedTargetPlatforms() != Descriptor.SupportedTargetPlatforms)
 					{
 						auto CombineStrings = [](const TArray<FString>& Strings) -> FString
 							{
@@ -982,9 +982,9 @@ void GameProjectUtils::CheckForOutOfDateGameProjectFile()
 							};
 
 						UE_LOGF(LogGameProjectGeneration, Log, "Project %ls requires update. Plugin %ls SupportedTargetPlatforms value in project descriptor (%ls) differs from value in plugin descriptor (%ls) ",
-							*ProjectStatus.Name, *Plugin->GetName(), *CombineStrings(Reference.SupportedTargetPlatforms), *CombineStrings(Descriptor.SupportedTargetPlatforms));
+							*ProjectStatus.Name, *Plugin->GetName(), *CombineStrings(Reference.GetSupportedTargetPlatforms()), *CombineStrings(Descriptor.SupportedTargetPlatforms));
 
-						Reference.SupportedTargetPlatforms = Descriptor.SupportedTargetPlatforms;
+						Reference.SetSupportedTargetPlatforms(Descriptor.SupportedTargetPlatforms);
 						bRequiresUpdate = true;
 					}
 				}
@@ -1536,7 +1536,7 @@ TOptional<FGuid> GameProjectUtils::GenerateProjectFromScratch(const FProjectInfo
 		if ( ModelingModePlugin.IsValid() )
 		{
 			FPluginReferenceDescriptor ModelingModeDescriptor(ModelingModePlugin->GetName(), true);
-			ModelingModeDescriptor.TargetAllowList.Add(EBuildTargetType::Editor);
+			ModelingModeDescriptor.SetTargetAllowList({ EBuildTargetType::Editor });
 			Project.Plugins.Add(ModelingModeDescriptor);
 		}
 

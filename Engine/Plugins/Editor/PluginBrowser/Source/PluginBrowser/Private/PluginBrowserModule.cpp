@@ -169,7 +169,7 @@ static void CreatePluginMenu(UToolMenu* Menu, TSharedRef<IPlugin> Plugin)
 	}
 
 	const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
-	if (Descriptor.SupportURL.StartsWith(TEXT("http://")))
+	if (Descriptor.GetSupportURL().StartsWith(TEXT("http://")))
 	{
 		Section.AddMenuEntry(
 			"PluginSupport",
@@ -178,15 +178,15 @@ static void CreatePluginMenu(UToolMenu* Menu, TSharedRef<IPlugin> Plugin)
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Comment"),
 			FExecuteAction::CreateLambda([Plugin](){
 				const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
-				if (Descriptor.SupportURL.StartsWith(TEXT("http://")))
+				if (Descriptor.GetSupportURL().StartsWith(TEXT("http://")))
 				{
-					FPlatformProcess::LaunchURL(*Descriptor.SupportURL, nullptr, nullptr);
+					FPlatformProcess::LaunchURL(*Descriptor.GetSupportURL(), nullptr, nullptr);
 				}
 			})	
 		);
 	}
 	
-	if (Descriptor.DocsURL.StartsWith(TEXT("http://")))
+	if (Descriptor.GetDocsURL().StartsWith(TEXT("http://")))
 	{	
 		Section.AddMenuEntry(
 			"PluginDocumentation",
@@ -195,15 +195,15 @@ static void CreatePluginMenu(UToolMenu* Menu, TSharedRef<IPlugin> Plugin)
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Documentation"),
 			FExecuteAction::CreateLambda([Plugin](){
 				const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
-				if (Descriptor.DocsURL.StartsWith(TEXT("http://")))
+				if (Descriptor.GetDocsURL().StartsWith(TEXT("http://")))
 				{
-					FPlatformProcess::LaunchURL(*Descriptor.DocsURL, nullptr, nullptr);
+					FPlatformProcess::LaunchURL(*Descriptor.GetDocsURL(), nullptr, nullptr);
 				}
 			})	
 		);
 	}
 	
-	if (Descriptor.CreatedBy.IsEmpty() == false && Descriptor.CreatedByURL.StartsWith(TEXT("http://")))
+	if (Descriptor.GetCreatedBy().IsEmpty() == false && Descriptor.GetCreatedByURL().StartsWith(TEXT("http://")))
 	{
 		Section.AddMenuEntry(
 			"PluginVendor",
@@ -212,9 +212,9 @@ static void CreatePluginMenu(UToolMenu* Menu, TSharedRef<IPlugin> Plugin)
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.OpenInBrowser"),
 			FExecuteAction::CreateLambda([Plugin](){
 				const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
-				if (!Descriptor.CreatedBy.IsEmpty() && Descriptor.CreatedByURL.StartsWith(TEXT("http://")))
+				if (!Descriptor.GetCreatedBy().IsEmpty() && Descriptor.GetCreatedByURL().StartsWith(TEXT("http://")))
 				{
-					FPlatformProcess::LaunchURL(*Descriptor.CreatedByURL, nullptr, nullptr);
+					FPlatformProcess::LaunchURL(*Descriptor.GetCreatedByURL(), nullptr, nullptr);
 				}
 			})	
 		);

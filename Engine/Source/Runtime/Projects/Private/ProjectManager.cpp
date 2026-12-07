@@ -364,21 +364,21 @@ bool FProjectManager::SetPluginEnabled(const FString& PluginName, bool bEnabled,
 	if (Plugin.IsValid())
 	{
 		const FPluginDescriptor& PluginDescriptor = Plugin->GetDescriptor();
-		if (PluginRef.MarketplaceURL != PluginDescriptor.MarketplaceURL)
+		if (PluginRef.GetMarketplaceURL() != PluginDescriptor.MarketplaceURL)
 		{
-			PluginRef.MarketplaceURL = PluginDescriptor.MarketplaceURL;
+			PluginRef.SetMarketplaceURL(PluginDescriptor.MarketplaceURL);
 			bProjectChanged = true;
 		}
 
-		if (PluginRef.SupportedTargetPlatforms != PluginDescriptor.SupportedTargetPlatforms)
+		if (PluginRef.GetSupportedTargetPlatforms() != PluginDescriptor.SupportedTargetPlatforms)
 		{
-			PluginRef.SupportedTargetPlatforms = PluginDescriptor.SupportedTargetPlatforms;
+			PluginRef.SetSupportedTargetPlatforms(PluginDescriptor.SupportedTargetPlatforms);
 			bProjectChanged = true;
 		}
 	}
 
 	// If the current plugin reference is the default, just remove it from the list
-	if (PluginRef.PlatformAllowList.Num() == 0 && PluginRef.PlatformDenyList.Num() == 0)
+	if (PluginRef.GetPlatformAllowList().Num() == 0 && PluginRef.GetPlatformDenyList().Num() == 0)
 	{
 		// We alway need to be explicit about installed plugins, because they'll be auto-enabled again if we're not.
 		if (!Plugin.IsValid() || !Plugin->GetDescriptor().bInstalled)

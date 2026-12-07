@@ -133,7 +133,7 @@ void SPluginCategoryTree::RebuildAndFilterCategoryTree()
 		}
 
 		// Get the subcategory for this plugin
-		FString CategoryName = Plugin->GetDescriptor().Category;
+		FString CategoryName = Plugin->GetDescriptor().GetCategory();
 		if(CategoryName.IsEmpty())
 		{
 			CategoryName = TEXT("Other");

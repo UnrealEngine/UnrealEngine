@@ -189,7 +189,7 @@ void FGameFeaturePluginTemplateDescription::CustomizeDescriptorBeforeCreation(FP
 {
 	Descriptor.bExplicitlyLoaded = true;
 	Descriptor.AdditionalFieldsToWrite.FindOrAdd(TEXT("BuiltInInitialFeatureState")) = MakeShared<FJsonValueString>(TEXT("Active"));
-	Descriptor.Category = TEXT("Game Features");
+	Descriptor.SetCategory(TEXT("Game Features"));
 
 	// Game features should not be enabled by default if the game wants to strictly manage default settings in the target settings
 	Descriptor.EnabledByDefault = PluginEnabledByDefault;

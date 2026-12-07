@@ -15,6 +15,7 @@
 #include "PluginDisallowedDescriptor.h"
 #include "PluginReferenceDescriptor.h"
 #include "Serialization/JsonWriter.h"
+#include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "VerseScope.h"
 
@@ -49,26 +50,36 @@ struct FPluginDescriptor
 	/** Friendly name of the plugin */
 	FString FriendlyName;
 
+#if !UE_STRIP_DEPRECATED_PROPERTIES
 	/** Description of the plugin */
+	UE_DEPRECATED(6.0, "Use GetDescription and SetDescription instead.")
 	FString Description;
 
 	/** The name of the category this plugin */
+	UE_DEPRECATED(6.0, "Use GetCategory and SetCategory instead.")
 	FString Category;
 
 	/** The company or individual who created this plugin.  This is an optional field that may be displayed in the user interface. */
+	UE_DEPRECATED(6.0, "Use GetCreatedBy and SetCreatedBy instead.")
 	FString CreatedBy;
 
 	/** Hyperlink URL string for the company or individual who created this plugin.  This is optional. */
+	UE_DEPRECATED(6.0, "Use GetCreatedByURL and SetCreatedByURL instead.")
 	FString CreatedByURL;
 
 	/** Documentation URL string. */
+	UE_DEPRECATED(6.0, "Use GetDocsURL and SetDocsURL instead.")
 	FString DocsURL;
+#endif // !UE_STRIP_DEPRECATED_PROPERTIES
 
 	/** Marketplace URL for this plugin. This URL will be embedded into projects that enable this plugin, so we can redirect to the marketplace if a user doesn't have it installed. */
 	FString MarketplaceURL;
 
+#if !UE_STRIP_DEPRECATED_PROPERTIES
 	/** Support URL/email for this plugin. */
+	UE_DEPRECATED(6.0, "Use GetSupportURL and SetSupportURL instead.")
 	FString SupportURL;
+#endif // !UE_STRIP_DEPRECATED_PROPERTIES
 
 	/** Version of the engine that this plugin is compatible with */
 	FString EngineVersion;
@@ -92,8 +103,11 @@ struct FPluginDescriptor
 	/** List of all localization targets associated with this plugin */
 	TArray<FLocalizationTargetDescriptor> LocalizationTargets;
 
+#if !UE_STRIP_DEPRECATED_PROPERTIES
 	/** Set when a plugin is loaded that has the DeprecatedEngineVersion set. */
-	FString DeprecatedEngineVersion; 
+	UE_DEPRECATED(6.0, "Use GetDeprecatedEngineVersion and SetDeprecatedEngineVersion instead.")
+	FString DeprecatedEngineVersion;
+#endif // !UE_STRIP_DEPRECATED_PROPERTIES
 
 	/** The Verse path to the root of this plugin's content directory */
 	FString VersePath;
@@ -215,6 +229,45 @@ struct FPluginDescriptor
 	/** Constructor. */
 	PROJECTS_API FPluginDescriptor();
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FPluginDescriptor(const FPluginDescriptor&) = default;
+	FPluginDescriptor(FPluginDescriptor&&) = default;
+	FPluginDescriptor& operator=(const FPluginDescriptor&) = default;
+	FPluginDescriptor& operator=(FPluginDescriptor&&) = default;
+	~FPluginDescriptor() = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// The references returned by the getters below are only valid for immediate use: assigning or destroying the descriptor
+	// can free the string, and a later set may not be reflected. Copy the value if it is needed later; never store the reference.
+
+	/** Description of the plugin */
+	PROJECTS_API const FString& GetDescription() const;
+	PROJECTS_API void SetDescription(FString InDescription);
+
+	/** The name of the category of this plugin */
+	PROJECTS_API const FString& GetCategory() const;
+	PROJECTS_API void SetCategory(FString InCategory);
+
+	/** The company or individual who created this plugin. This is optional and may be displayed in the user interface. */
+	PROJECTS_API const FString& GetCreatedBy() const;
+	PROJECTS_API void SetCreatedBy(FString InCreatedBy);
+
+	/** Hyperlink URL for the company or individual who created this plugin. This is optional. */
+	PROJECTS_API const FString& GetCreatedByURL() const;
+	PROJECTS_API void SetCreatedByURL(FString InCreatedByURL);
+
+	/** Documentation URL */
+	PROJECTS_API const FString& GetDocsURL() const;
+	PROJECTS_API void SetDocsURL(FString InDocsURL);
+
+	/** Support URL/email for this plugin */
+	PROJECTS_API const FString& GetSupportURL() const;
+	PROJECTS_API void SetSupportURL(FString InSupportURL);
+
+	/** Engine version in which this plugin was deprecated, empty if it is not deprecated */
+	PROJECTS_API const FString& GetDeprecatedEngineVersion() const;
+	PROJECTS_API void SetDeprecatedEngineVersion(FString InDeprecatedEngineVersion);
+
 	/** Loads the descriptor from the given file. */
 	PROJECTS_API bool Load(const TCHAR* FileName, FText* OutFailReason = nullptr);
 
@@ -275,6 +328,15 @@ struct FPluginDescriptor
 	// Custom hook for providing a plugin descriptor (as an FJsonObject) based on a filename
 	DECLARE_DELEGATE_RetVal_FourParams(bool, FPluginDescriptorReaderDelegate, const TCHAR*/*Filename*/, FText*/*OutFailReason*/,  TSharedPtr<FJsonObject>&/*OutJson*/, bool&/*OutRetryWithNative*/);
 	PROJECTS_API static FPluginDescriptorReaderDelegate CustomPluginDescriptorReaderDelegate;
+
+#if UE_STRIP_DEPRECATED_PROPERTIES
+private:
+	/** Storage for the informational fields most plugins leave empty */
+	struct FOptionalFields;
+
+	/** Null until one of the optional fields is set to a non-empty value */
+	TPimplPtr<FOptionalFields, EPimplPtrMode::DeepCopy> OptionalFields;
+#endif // UE_STRIP_DEPRECATED_PROPERTIES
 };
 
 namespace UE::PluginDescriptor::Internal

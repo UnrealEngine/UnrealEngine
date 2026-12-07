@@ -89,7 +89,7 @@ void SPluginBrowser::Construct( const FArguments& Args )
 		{
 			const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
 			StringArray.Add(Plugin->GetFriendlyName());
-			StringArray.Add(Descriptor.Description);
+			StringArray.Add(Descriptor.GetDescription());
 		}
 	};
 

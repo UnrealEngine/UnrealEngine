@@ -78,6 +78,7 @@ const FString& FPluginDescriptor::GetFileExtension()
 	return Extension;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FPluginDescriptor::FPluginDescriptor()
 	: Version(0)
 	, VerseScope(EVerseScope::PublicUser)
@@ -97,6 +98,62 @@ FPluginDescriptor::FPluginDescriptor()
 	, bIsPluginExtension(false)
 {
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+#if UE_STRIP_DEPRECATED_PROPERTIES
+struct FPluginDescriptor::FOptionalFields
+{
+	FString Description;
+	FString Category;
+	FString CreatedBy;
+	FString CreatedByURL;
+	FString DocsURL;
+	FString SupportURL;
+	FString DeprecatedEngineVersion;
+};
+
+// Getters return a shared empty string while OptionalFields is null; setters only allocate it for a non-empty value
+#define UE_PLUGIN_DESCRIPTOR_OPTIONAL_FIELD(FieldName) \
+	const FString& FPluginDescriptor::Get##FieldName() const \
+	{ \
+		static const FString Empty; \
+		return OptionalFields.IsValid() ? OptionalFields->FieldName : Empty; \
+	} \
+	void FPluginDescriptor::Set##FieldName(FString In##FieldName) \
+	{ \
+		if (!OptionalFields.IsValid()) \
+		{ \
+			if (In##FieldName.IsEmpty()) \
+			{ \
+				return; \
+			} \
+			OptionalFields = MakePimpl<FOptionalFields, EPimplPtrMode::DeepCopy>(); \
+		} \
+		OptionalFields->FieldName = MoveTemp(In##FieldName); \
+	}
+#else
+#define UE_PLUGIN_DESCRIPTOR_OPTIONAL_FIELD(FieldName) \
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS \
+	const FString& FPluginDescriptor::Get##FieldName() const \
+	{ \
+		return FieldName; \
+	} \
+	void FPluginDescriptor::Set##FieldName(FString In##FieldName) \
+	{ \
+		FieldName = MoveTemp(In##FieldName); \
+	} \
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // UE_STRIP_DEPRECATED_PROPERTIES
+
+UE_PLUGIN_DESCRIPTOR_OPTIONAL_FIELD(Description)
+UE_PLUGIN_DESCRIPTOR_OPTIONAL_FIELD(Category)
+UE_PLUGIN_DESCRIPTOR_OPTIONAL_FIELD(CreatedBy)
+UE_PLUGIN_DESCRIPTOR_OPTIONAL_FIELD(CreatedByURL)
+UE_PLUGIN_DESCRIPTOR_OPTIONAL_FIELD(DocsURL)
+UE_PLUGIN_DESCRIPTOR_OPTIONAL_FIELD(SupportURL)
+UE_PLUGIN_DESCRIPTOR_OPTIONAL_FIELD(DeprecatedEngineVersion)
+
+#undef UE_PLUGIN_DESCRIPTOR_OPTIONAL_FIELD
 
 bool FPluginDescriptor::Load(const TCHAR* FileName, FText* OutFailReason /*= nullptr*/)
 {
@@ -283,26 +340,39 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 	TryGetNumberField(Object, TEXT("Version"), Result.Version);
 	TryGetStringField(Object, TEXT("VersionName"), Result.VersionName);
 	TryGetStringField(Object, TEXT("FriendlyName"), Result.FriendlyName);
-	TryGetStringField(Object, TEXT("Description"), Result.Description);
+	// The optional fields are read into locals seeded with the current values, so a missing field leaves the value unchanged
+	FString Description = Result.GetDescription();
+	TryGetStringField(Object, TEXT("Description"), Description);
+	Result.SetDescription(MoveTemp(Description));
 
-	if (!TryGetStringField(Object, TEXT("Category"), Result.Category))
+	FString Category = Result.GetCategory();
+	if (!TryGetStringField(Object, TEXT("Category"), Category))
 	{
 		// Category used to be called CategoryPath in .uplugin files
-		TryGetStringField(Object, TEXT("CategoryPath"), Result.Category);
+		TryGetStringField(Object, TEXT("CategoryPath"), Category);
 	}
         
 	// Due to a difference in command line parsing between Windows and Mac, we shipped a few Mac samples containing
 	// a category name with escaped quotes. Remove them here to make sure we can list them in the right category.
-	if (Result.Category.Len() >= 2 && Result.Category.StartsWith(TEXT("\""), ESearchCase::CaseSensitive) && Result.Category.EndsWith(TEXT("\""), ESearchCase::CaseSensitive))
+	if (Category.Len() >= 2 && Category.StartsWith(TEXT("\""), ESearchCase::CaseSensitive) && Category.EndsWith(TEXT("\""), ESearchCase::CaseSensitive))
 	{
-		Result.Category.MidInline(1, Result.Category.Len() - 2, EAllowShrinking::No);
+		Category.MidInline(1, Category.Len() - 2, EAllowShrinking::No);
 	}
+	Result.SetCategory(MoveTemp(Category));
 
-	TryGetStringField(Object, TEXT("CreatedBy"), Result.CreatedBy);
-	TryGetStringField(Object, TEXT("CreatedByURL"), Result.CreatedByURL);
-	TryGetStringField(Object, TEXT("DocsURL"), Result.DocsURL);
+	FString CreatedBy = Result.GetCreatedBy();
+	TryGetStringField(Object, TEXT("CreatedBy"), CreatedBy);
+	Result.SetCreatedBy(MoveTemp(CreatedBy));
+	FString CreatedByURL = Result.GetCreatedByURL();
+	TryGetStringField(Object, TEXT("CreatedByURL"), CreatedByURL);
+	Result.SetCreatedByURL(MoveTemp(CreatedByURL));
+	FString DocsURL = Result.GetDocsURL();
+	TryGetStringField(Object, TEXT("DocsURL"), DocsURL);
+	Result.SetDocsURL(MoveTemp(DocsURL));
 	TryGetStringField(Object, TEXT("MarketplaceURL"), Result.MarketplaceURL);
-	TryGetStringField(Object, TEXT("SupportURL"), Result.SupportURL);
+	FString SupportURL = Result.GetSupportURL();
+	TryGetStringField(Object, TEXT("SupportURL"), SupportURL);
+	Result.SetSupportURL(MoveTemp(SupportURL));
 	TryGetStringField(Object, TEXT("EngineVersion"), Result.EngineVersion);
 	TryGetStringField(Object, TEXT("EditorCustomVirtualPath"), Result.EditorCustomVirtualPath);
 	TryGetStringArrayField(Object, TEXT("SupportedTargetPlatforms"), Result.SupportedTargetPlatforms);
@@ -319,7 +389,9 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 		return ReadError;
 	}
 
-	TryGetStringField(Object, TEXT("DeprecatedEngineVersion"), Result.DeprecatedEngineVersion);
+	FString DeprecatedEngineVersion = Result.GetDeprecatedEngineVersion();
+	TryGetStringField(Object, TEXT("DeprecatedEngineVersion"), DeprecatedEngineVersion);
+	Result.SetDeprecatedEngineVersion(MoveTemp(DeprecatedEngineVersion));
 
 	TryGetStringField(Object, TEXT("VersePath"), Result.VersePath);
 
@@ -520,13 +592,13 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 	JsonObject.SetNumberField(TEXT("Version"), Version);
 	JsonObject.SetStringField(TEXT("VersionName"), VersionName);
 	JsonObject.SetStringField(TEXT("FriendlyName"), FriendlyName);
-	JsonObject.SetStringField(TEXT("Description"), Description);
-	JsonObject.SetStringField(TEXT("Category"), Category);
-	JsonObject.SetStringField(TEXT("CreatedBy"), CreatedBy);
-	JsonObject.SetStringField(TEXT("CreatedByURL"), CreatedByURL);
-	JsonObject.SetStringField(TEXT("DocsURL"), DocsURL);
+	JsonObject.SetStringField(TEXT("Description"), GetDescription());
+	JsonObject.SetStringField(TEXT("Category"), GetCategory());
+	JsonObject.SetStringField(TEXT("CreatedBy"), GetCreatedBy());
+	JsonObject.SetStringField(TEXT("CreatedByURL"), GetCreatedByURL());
+	JsonObject.SetStringField(TEXT("DocsURL"), GetDocsURL());
 	JsonObject.SetStringField(TEXT("MarketplaceURL"), MarketplaceURL);
-	JsonObject.SetStringField(TEXT("SupportURL"), SupportURL);
+	JsonObject.SetStringField(TEXT("SupportURL"), GetSupportURL());
 
 	if (EngineVersion.Len() > 0)
 	{
