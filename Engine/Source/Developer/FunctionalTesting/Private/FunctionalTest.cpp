@@ -33,6 +33,7 @@
 #include "FunctionalTestBase.h"
 #include "UnrealClient.h"
 #include "RenderTimer.h"
+#include "HAL/IConsoleManager.h"
 
 #if WITH_EDITOR
 #include "AutomationControllerSettings.h"
@@ -41,6 +42,18 @@
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FunctionalTest)
+
+// Functional tests forced a full GC at the end of every test (and a full purge when kicking off a
+// batch). In a short automation run that's a stall that lands inside the next test's frames for no
+// correctness benefit. With this on, defer GC and let the engine batch it instead. Left as a toggle
+// so we can fall back to the original forced-GC behavior if wider testing ever turns up a problem.
+// Off in the engine by default; EngineTest turns it on in DefaultEngine.ini.
+// Shared with FunctionalTestingManager.cpp (declared extern there).
+TAutoConsoleVariable<int32> CVarSuppressForcedTestGC(
+	TEXT("FunctionalTest.SuppressForcedGC"),
+	0,
+	TEXT("When 1, defer garbage collection during functional tests instead of forcing a full GC at the end of each test. 0 (default) keeps the original forced-GC behavior."),
+	ECVF_Default);
 
 DECLARE_CYCLE_STAT(TEXT("FunctionalTest - RunTest"), STAT_FunctionalTest_RunTest, STATGROUP_FunctionalTest);
 DECLARE_CYCLE_STAT(TEXT("FunctionalTest - StartTest"), STAT_FunctionalTest_StartTest, STATGROUP_FunctionalTest);
@@ -507,8 +520,17 @@ void AFunctionalTest::FinishTest(EFunctionalTestResult TestResult, const FString
 	
 	AutoDestroyActors.Reset();
 	
-	//Force GC at the end of every test.
-	GEngine->ForceGarbageCollection();
+	// Force GC at the end of every test, unless we've been told to defer it (see
+	// FunctionalTest.SuppressForcedGC above) -- the forced full GC is a stall that lands inside the
+	// next test's frames, which is most of the per-test GC cost in a run.
+	if (CVarSuppressForcedTestGC.GetValueOnGameThread() != 0)
+	{
+		GEngine->SetTimeUntilNextGarbageCollection(300.0f);
+	}
+	else
+	{
+		GEngine->ForceGarbageCollection();
+	}
 	
 	//if (AdditionalDetails.IsEmpty() == false)
 	//{

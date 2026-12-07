@@ -88,7 +88,9 @@ void FBloomFilterSpec::Define()
 				}
 			});
 
-			It("should clamp pathologically large NumEntries to MaxRowCount without exploding allocation.", [this]()
+			// This is disabled because we rely on large allocations to handle huge datasets during optimize delta, however
+			// that allocation is too big for some clients that automatically run these tests.
+			xIt("should clamp pathologically large NumEntries to MaxRowCount without exploding allocation.", [this]()
 			{
 				// Resize internally targets ((N + ColumnCount - 1)/ColumnCount) * TargetBitsPerEntry rows
 				// then clamps to MaxRowCount=1<<28. INT64_MAX/2 well exceeds that, so the clamp must engage.

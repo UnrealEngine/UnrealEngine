@@ -10,6 +10,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "Logging/LogMacros.h"
 #include "Misc/FileHelper.h"
+#include "Trace/Config.h" // UE_TRACE_MINIMAL_ENABLED
 
 // TraceAnalysis
 #include "Trace/StoreConnection.h"
@@ -105,9 +106,30 @@ bool FDeleteTraceFileCommand::Update()
 
 } // namespace LatentCommands::Hub
 
+// GetStoreDir() is empty until the Session Browser reconnects to UTS, which takes about five seconds after losing it.
+FString WaitForTraceStoreDir(UE::Insights::STraceStoreWindow& TraceStoreWindow, FAutomationTestBase* Test, double Timeout = 15.0)
+{
+	const double StartTime = FPlatformTime::Seconds();
+	FString StoreDir = TraceStoreWindow.GetTraceStoreConnection().GetStoreDir();
+	while (StoreDir.IsEmpty() && FPlatformTime::Seconds() - StartTime < Timeout)
+	{
+		FPlatformProcess::Sleep(0.25f);
+		StoreDir = TraceStoreWindow.GetTraceStoreConnection().GetStoreDir();
+	}
+
+	if (StoreDir.IsEmpty())
+	{
+		Test->AddError(FString::Printf(TEXT("Unreal Insights has no trace store connection after %.0f seconds (the store directory is empty)"), Timeout));
+	}
+
+	return StoreDir;
+}
+
 BEGIN_DEFINE_SPEC(FAutomationDriverUnrealInsightsSessionBrowserTest, TestNames::GetFrontendTestBaseName() + TEXT("SessionBrowser"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 	FAutomationDriverPtr Driver;
 	TSharedPtr<SWindow> AutomationWindow;
+	// Cached so cleanup doesn't depend on the store connection still being up.
+	FString TestStoreDir;
 END_DEFINE_SPEC(FAutomationDriverUnrealInsightsSessionBrowserTest)
 
 void FAutomationDriverUnrealInsightsSessionBrowserTest::Define()
@@ -142,11 +164,14 @@ void FAutomationDriverUnrealInsightsSessionBrowserTest::Define()
 					TestTrue("TraceStoreWindow should not be null", TraceStoreWindow.IsValid());
 					TestTrue("TraceStoreWindow should be created", TraceStoreWindow->HasValidTraceStoreConnection());
 
-					UE::Trace::FStoreConnection& TraceStoreConnection = TraceStoreWindow->GetTraceStoreConnection();
-
 					TraceStoreWindow->SetDeleteTraceConfirmationWindowVisibility(false);
 
-					const FString StoreDir = TraceStoreConnection.GetStoreDir();
+					const FString StoreDir = WaitForTraceStoreDir(*TraceStoreWindow, this);
+					if (StoreDir.IsEmpty())
+					{
+						return;
+					}
+					TestStoreDir = StoreDir;
 					const FString ProjectDir = FPaths::ProjectDir();
 
 					const FString SourceTestTracePath = FPaths::RootDir() / TEXT("EngineTest/SourceAssets/Utrace/Test.utrace");
@@ -177,33 +202,34 @@ void FAutomationDriverUnrealInsightsSessionBrowserTest::Define()
 					TestFalse("Renamed cache should not exist before renaming", PlatformFile.FileExists(*StoreTestCachePath));
 
 					// Rename
-					int Index = 0;
-					auto TraceWaiter = [Driver = Driver, &Index](void) -> bool
+					FString TraceToFind = TEXT("Test");
+					FDriverElementPtr TraceElement;
+					auto TraceWaiter = [Driver = Driver, &TraceElement, &TraceToFind]() -> bool
 						{
-							auto Elements = Driver->FindElements(By::Id("TraceList"))->GetElements();
-							for (int i = 0; i < Elements.Num(); ++i)
+							TraceElement.Reset();
+
+							const TArray<FDriverElementRef> Elements = Driver->FindElements(By::Id("TraceList"))->GetElements();
+							for (const FDriverElementRef& Element : Elements)
 							{
-								if (Elements[i]->GetText().ToString() == TEXT("Test"))
+								if (Element->GetText().ToString() == TraceToFind)
 								{
-									Index = i;
+									TraceElement = Element;
 									return true;
 								}
 							}
+
 							return false;
 						};
 
-					bool bTestTraceExists = Driver->Wait(Until::Condition(TraceWaiter, FWaitTimeout::InSeconds(10)));
-					if (!bTestTraceExists)
+					if (!Driver->Wait(Until::Condition(TraceWaiter, FWaitTimeout::InSeconds(10))) || !TraceElement.IsValid())
 					{
-						AddError("Trace should exists in Session Browser");
+						AddError("Trace should exist in Session Browser");
 						return;
 					}
 
-					FDriverElementRef TraceElement = Driver->FindElements(By::Id("TraceList"))->GetElements()[Index];
-
 					FDriverSequenceRef Sequence = Driver->CreateSequence();
 					Sequence->Actions()
-						.Click(TraceElement)
+						.Click(TraceElement.ToSharedRef())
 						.Type(EKeys::F2)
 						.Type(TEXT("UcacheRenaming"))
 						.Type(EKeys::Enter);
@@ -213,12 +239,22 @@ void FAutomationDriverUnrealInsightsSessionBrowserTest::Define()
 					TestTrue("Renamed trace should exists", PlatformFile.FileExists(*StoreTestTracePath));
 					TestTrue("Renamed cache should exists", PlatformFile.FileExists(*StoreTestCachePath));
 
-					// Delete
+					// Delete removes the selected traces, so select the renamed trace in the same sequence.
 					FDriverElementRef OpenTraceButton = Driver->FindElement(By::Id("OpenTraceButton"));
 					Driver->Wait(Until::ElementIsInteractable(OpenTraceButton, FWaitTimeout::InSeconds(10)));
 
-					TraceElement = Driver->FindElements(By::Id("TraceList"))->GetElements()[0];
-					TraceElement->Type(EKeys::Delete);
+					TraceToFind = TEXT("TestUcacheRenaming");
+					if (!Driver->Wait(Until::Condition(TraceWaiter, FWaitTimeout::InSeconds(10))) || !TraceElement.IsValid())
+					{
+						AddError("Renamed trace should exist in Session Browser");
+						return;
+					}
+
+					FDriverSequenceRef DeleteSequence = Driver->CreateSequence();
+					DeleteSequence->Actions()
+						.Click(TraceElement.ToSharedRef())
+						.Type(EKeys::Delete);
+					TestTrue("Renamed trace delete sequence performed", DeleteSequence->Perform());
 
 					TestFalse("Renamed trace should be deleted", PlatformFile.FileExists(*StoreTestTracePath));
 					TestFalse("Renamed cache should be deleted", PlatformFile.FileExists(*StoreTestCachePath));
@@ -226,18 +262,13 @@ void FAutomationDriverUnrealInsightsSessionBrowserTest::Define()
 
 			AfterEach([this]()
 				{
-					ITraceInsightsFrontendModule& TraceInsightsFrontendModule = FModuleManager::LoadModuleChecked<ITraceInsightsFrontendModule>("TraceInsightsFrontend");
-
-					TSharedPtr<UE::Insights::STraceStoreWindow> TraceStoreWindow = TraceInsightsFrontendModule.GetTraceStoreWindow();
-					if (TraceStoreWindow.IsValid() && TraceStoreWindow->HasValidTraceStoreConnection())
+					if (!TestStoreDir.IsEmpty())
 					{
-						UE::Trace::FStoreConnection& TraceStoreConnection = TraceStoreWindow->GetTraceStoreConnection();
-
-						const FString StoreDir = TraceStoreConnection.GetStoreDir();
-						const FString StoreTestTracePath = StoreDir / TEXT("Test.utrace");
-						const FString StoreTestCachePath = StoreDir / TEXT("Test.ucache");
-						IFileManager::Get().Delete(*StoreTestTracePath, false, true);
-						IFileManager::Get().Delete(*StoreTestCachePath, false, true);
+						for (const TCHAR* FileName : { TEXT("Test.utrace"), TEXT("Test.ucache"), TEXT("TestUcacheRenaming.utrace"), TEXT("TestUcacheRenaming.ucache") })
+						{
+							IFileManager::Get().Delete(*(TestStoreDir / FileName), false, true);
+						}
+						TestStoreDir.Reset();
 					}
 				});
 		});
@@ -260,6 +291,13 @@ void FAutomationDriverUnrealInsightsSessionBrowserTest::Define()
 
 void RestoreInsightsTraceStoreDir(TSharedPtr<UE::Trace::FStoreClient> StoreClient, ITraceInsightsFrontendModule& InsightsFrontendModule, const FString& DefaultInsightsTraceStoreDirPath, FAutomationTestBase* Test)
 {
+	// UTS applies and saves whatever it is sent, including an empty path.
+	if (DefaultInsightsTraceStoreDirPath.IsEmpty())
+	{
+		Test->AddError(TEXT("There is no default trace store directory to restore"));
+		return;
+	}
+
 	StoreClient->SetStoreDirectories(*DefaultInsightsTraceStoreDirPath, {}, {});
 
 	TSharedPtr<UE::Insights::STraceStoreWindow> TraceStoreWindow = InsightsFrontendModule.GetTraceStoreWindow();
@@ -280,11 +318,27 @@ void RestoreInsightsTraceStoreDir(TSharedPtr<UE::Trace::FStoreClient> StoreClien
 	Test->AddError(TEXT("Failed to restore trace store directory value back"));
 }
 
-bool ReinitializeUTS(FAutomationTestBase* Test)
+// Don't restart UTS (that drops the Session Browser's store connection); wait until it accepts connections.
+bool EnsureUTSIsRunning(FAutomationTestBase* Test, double Timeout = 10.0)
 {
 	FTestUtils Utils(Test);
-	Utils.KillUTS();
-	return Utils.SetupUTS();
+	if (!Utils.SetupUTS())
+	{
+		return false;
+	}
+
+	const double StartTime = FPlatformTime::Seconds();
+	while (!Utils.IsUnrealTraceServerReady())
+	{
+		if (FPlatformTime::Seconds() - StartTime >= Timeout)
+		{
+			Test->AddError(FString::Printf(TEXT("UTS is running but did not accept a store connection within %.0f seconds"), Timeout));
+			return false;
+		}
+		FPlatformProcess::Sleep(0.5f);
+	}
+
+	return true;
 }
 
 TSharedPtr<UE::Trace::FStoreClient> ConnectToStoreClientChecked(FAutomationTestBase* Test)
@@ -298,12 +352,41 @@ TSharedPtr<UE::Trace::FStoreClient> ConnectToStoreClientChecked(FAutomationTestB
 	return SharedStoreClient;
 }
 
+// FileSaved traces Unreal Insights itself, which needs it built with -Trace.
+class FSessionBrowserSelfTraceTestBase : public FAutomationTestBase
+{
+public:
+	FSessionBrowserSelfTraceTestBase(const FString& InName, const bool bInComplexTask)
+		: FAutomationTestBase(InName, bInComplexTask)
+	{
+	}
+
+	virtual bool CanRunInEnvironment(const FString& TestParams, FString* OutReason, bool* OutWarn) const override
+	{
+#if UE_TRACE_MINIMAL_ENABLED
+		return true;
+#else
+		if (OutReason)
+		{
+			*OutReason = TEXT("Unreal Insights was built without tracing. Build it with -Trace to run this test.");
+		}
+
+		if (OutWarn)
+		{
+			*OutWarn = false;
+		}
+
+		return false;
+#endif
+	}
+};
+
 // The goal of this test is to verify that a new trace is saved to a changed Trace Store Directory in Unreal Insights
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserStoreDirectoryFileSavedEditorTest, TestNames::GetSessionBrowserTestName() + TEXT("StoreDirectory.FileSaved"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FSessionBrowserStoreDirectoryFileSavedEditorTest, FSessionBrowserSelfTraceTestBase, TestNames::GetSessionBrowserTestName() + TEXT("StoreDirectory.FileSaved"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::ProductFilter)
 
 bool FSessionBrowserStoreDirectoryFileSavedEditorTest::RunTest(const FString& Parameters)
 {
-	UTEST_TRUE(TEXT("The UTS should be setup"), ReinitializeUTS(this));
+	UTEST_TRUE(TEXT("The UTS should be running"), EnsureUTSIsRunning(this));
 	TSharedPtr<UE::Trace::FStoreClient> StoreClient = ConnectToStoreClientChecked(this);
 	if (!StoreClient.IsValid())
 	{
@@ -318,7 +401,11 @@ bool FSessionBrowserStoreDirectoryFileSavedEditorTest::RunTest(const FString& Pa
 		AddError(TEXT("Failed to get a valid TraceStoreWindow connection."));
 		return false;
 	}
-	const FString DefaultInsightsTraceStoreDirPath = TraceStoreWindow->GetTraceStoreConnection().GetStoreDir();
+	const FString DefaultInsightsTraceStoreDirPath = WaitForTraceStoreDir(*TraceStoreWindow, this);
+	if (DefaultInsightsTraceStoreDirPath.IsEmpty())
+	{
+		return false;
+	}
 	const FString NewInsightsTraceStoreDirPath = FPaths::GetPath(DefaultInsightsTraceStoreDirPath);
 	double Timeout = 10.0;
 
@@ -353,11 +440,11 @@ bool FSessionBrowserStoreDirectoryFileSavedEditorTest::RunTest(const FString& Pa
 }
 
 // The goal of this test is to verify that it is possible to change the non default Trace Store Directory for Unreal Insights
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserMultipleDirectoryEditorTest, TestNames::GetSessionBrowserTestName() + TEXT("MultipleDirectory"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserMultipleDirectoryEditorTest, TestNames::GetSessionBrowserTestName() + TEXT("MultipleDirectory"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::ProductFilter)
 
 bool FSessionBrowserMultipleDirectoryEditorTest::RunTest(const FString& Parameters)
 {
-	UTEST_TRUE(TEXT("The UTS should be setup"), ReinitializeUTS(this));
+	UTEST_TRUE(TEXT("The UTS should be running"), EnsureUTSIsRunning(this));
 	TSharedPtr<UE::Trace::FStoreClient> StoreClient = ConnectToStoreClientChecked(this);
 	if (!StoreClient.IsValid())
 	{
@@ -372,7 +459,11 @@ bool FSessionBrowserMultipleDirectoryEditorTest::RunTest(const FString& Paramete
 		AddError(TEXT("Failed to get a valid TraceStoreWindow connection."));
 		return false;
 	}
-	const FString DefaultInsightsTraceStoreDirPath = TraceStoreWindow->GetTraceStoreConnection().GetStoreDir();
+	const FString DefaultInsightsTraceStoreDirPath = WaitForTraceStoreDir(*TraceStoreWindow, this);
+	if (DefaultInsightsTraceStoreDirPath.IsEmpty())
+	{
+		return false;
+	}
 	const FString NewInsightsTraceStoreDirPath = FPaths::GetPath(DefaultInsightsTraceStoreDirPath);
 	double Timeout = 10.0;
 
@@ -402,11 +493,11 @@ bool FSessionBrowserMultipleDirectoryEditorTest::RunTest(const FString& Paramete
 }
 
 // The goal of this test is to verify that it is possible to change the default Trace Store Directory for Unreal Insights
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserStoreDirectoryChangeDefaultDirectoryEditorTest, TestNames::GetSessionBrowserTestName() + TEXT("StoreDirectory.ChangeDefaultDirectory"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserStoreDirectoryChangeDefaultDirectoryEditorTest, TestNames::GetSessionBrowserTestName() + TEXT("StoreDirectory.ChangeDefaultDirectory"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::ProductFilter)
 
 bool FSessionBrowserStoreDirectoryChangeDefaultDirectoryEditorTest::RunTest(const FString& Parameters)
 {
-	UTEST_TRUE(TEXT("The UTS should be setup"), ReinitializeUTS(this));
+	UTEST_TRUE(TEXT("The UTS should be running"), EnsureUTSIsRunning(this));
 	TSharedPtr<UE::Trace::FStoreClient> StoreClient = ConnectToStoreClientChecked(this);
 	if (!StoreClient.IsValid())
 	{
@@ -421,7 +512,11 @@ bool FSessionBrowserStoreDirectoryChangeDefaultDirectoryEditorTest::RunTest(cons
 		AddError(TEXT("Failed to get a valid TraceStoreWindow connection."));
 		return false;
 	}
-	const FString DefaultInsightsTraceStoreDirPath = TraceStoreWindow->GetTraceStoreConnection().GetStoreDir();
+	const FString DefaultInsightsTraceStoreDirPath = WaitForTraceStoreDir(*TraceStoreWindow, this);
+	if (DefaultInsightsTraceStoreDirPath.IsEmpty())
+	{
+		return false;
+	}
 	const FString NewInsightsTraceStoreDirPath = FPaths::GetPath(DefaultInsightsTraceStoreDirPath);
 	double Timeout = 10.0;
 

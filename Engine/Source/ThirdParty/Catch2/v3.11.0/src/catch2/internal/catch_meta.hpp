@@ -28,7 +28,8 @@ namespace Catch {
     struct is_callable<Fun(Args...)> : decltype(is_callable_tester::test<Fun, Args...>(0)) {};
 
 
-#if defined(__cpp_lib_is_invocable) && __cpp_lib_is_invocable >= 201703
+// Use std::invoke_result_t for C++17+ (some SDKs don't advertise __cpp_lib_is_invocable)
+#if (defined(__cpp_lib_is_invocable) && __cpp_lib_is_invocable >= 201703) || __cplusplus >= 201703L
     // std::result_of is deprecated in C++17 and removed in C++20. Hence, it is
     // replaced with std::invoke_result here.
     template <typename Func, typename... U>

@@ -25,6 +25,8 @@
 	#include "RHIStrings.h"
 #endif
 
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
 #if WITH_EDITOR
 	#include "AssetRegistry/AssetRegistryModule.h"
 #endif
@@ -75,6 +77,7 @@ bool FAutomationWorkerModule::SupportsDynamicReloading()
 
 void FAutomationWorkerModule::Tick()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(AutomationWorker_Tick);
 	// Executor-owned tests self-tick via FTSTicker and report completion through
 	// OnExecutorTestComplete. Skip the regular latent/network pump only while an
 	// executor test is actively executing — once the executor reports completion
@@ -476,6 +479,7 @@ void FAutomationWorkerModule::HandlePostTestingEvent()
 
 void FAutomationWorkerModule::HandleScreenShotCompared(const FAutomationWorkerImageComparisonResults& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(AutomationWorker_ComparisonResult);
 	UE_LOGF(LogAutomationWorker, Log, "Received ScreenShotCompared from %ls", *Context->GetSender().ToString());
 
 	if (Message.UniqueId != ActiveScreenshotComparisonId)
@@ -539,12 +543,18 @@ void FAutomationWorkerModule::HandleScreenShotCapturedWithName(const TArray<FCol
 void FAutomationWorkerModule::HandleScreenShotAndTraceCapturedWithName(const TArray<FColor>& RawImageData, const TArray<uint8>& CapturedFrameTrace, const FAutomationScreenshotData& Data)
 {
 #if WITH_AUTOMATION_TESTS
+	TRACE_CPUPROFILER_EVENT_SCOPE(AutomationWorker_ScreenshotCapture);
 	LLM_SCOPE_BYNAME(TEXT("AutomationTest/ImageCompare"));
 	int32 NewHeight = Data.Height;
 	int32 NewWidth = Data.Width;
 
 	TArray64<uint8> CompressedBitmap;
-	FImageUtils::PNGCompressImageArray(NewWidth, NewHeight, TArrayView64<const FColor>(RawImageData.GetData(), RawImageData.Num()), CompressedBitmap);
+	{
+		// The synchronous PNG encode of the captured frame, on the game thread. This is
+		// the per-screenshot worker cost (especially visible in the remote/cooked path).
+		TRACE_CPUPROFILER_EVENT_SCOPE(AutomationWorker_PNGCompress);
+		FImageUtils::PNGCompressImageArray(NewWidth, NewHeight, TArrayView64<const FColor>(RawImageData.GetData(), RawImageData.Num()), CompressedBitmap);
+	}
 
 	FAutomationScreenshotMetadata Metadata(Data);
 		

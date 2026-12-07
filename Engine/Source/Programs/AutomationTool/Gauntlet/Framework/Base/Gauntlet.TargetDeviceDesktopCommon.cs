@@ -264,6 +264,14 @@ namespace Gauntlet
 			string BuildDir = Build.BuildPath;
 			if (SystemHelpers.IsNetworkPath(BuildDir))
 			{
+				// Network builds are installed once and shared between local devices (see StagedBuild.InstallBuildParallel),
+				// so the copy may live under another device's InstallRoot. Prefer the registered install over recomputing a
+				// per-device path that was never populated (e.g. a 2nd client role, or a post-crash retry on another device).
+				if (StagedBuild.TryGetParallelInstallPath(Build, out string ParallelInstallDir))
+				{
+					return ParallelInstallDir;
+				}
+
 				string SubDir = string.IsNullOrEmpty(AppConfig.Sandbox) ? AppConfig.ProjectName : AppConfig.Sandbox;
 				string InstallDir = Path.Combine(InstallRoot, SubDir, AppConfig.ProcessType.ToString());
 				BuildDir = InstallDir;
