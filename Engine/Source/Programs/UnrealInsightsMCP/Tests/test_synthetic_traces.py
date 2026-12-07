@@ -194,7 +194,7 @@ def write_object_snapshot_trace(path, traced_totals):
     """An object snapshot with objects, as a UEFN memory snapshot traces them: the classes and the package the analyzer
     validates (ids 0-5), the package /Game/Synth (20) with SynthAsset (8), its sub-object SynthSub (7, an id below its
     outer's) and SynthSub's own SynthLeaf (30), and SynthOrphan (10), whose outer (15) the walk skipped, with its inner
-    SynthOrphanChild (11). With traced_totals, also the totals a Detailed snapshot traces: SynthAsset's holds 200 bytes
+    SynthOrphanChild (11). With traced_totals, also the totals obj.TraceSnapshot totals traces: SynthAsset's holds 200 bytes
     of system memory of an inner the walk skipped, garbage."""
     object_spec = [("Id", UINT32), ("ClassId", UINT32), ("OuterId", UINT32), ("Flags", UINT32), ("NameAnsi", ANSI_STRING)]
     sizes = [("Id", UINT32), ("SystemMemoryBytes", UINT64), ("VideoMemoryBytes", UINT64)]

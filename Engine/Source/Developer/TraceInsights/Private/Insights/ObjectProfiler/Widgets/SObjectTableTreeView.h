@@ -42,13 +42,13 @@ public:
 
 	uint32 GetId() const { return Id; }
 
-	/** Display text, formatted once by UpdateText(); these are polled every frame by the snapshot selector. */
+	/** Display text, set by UpdateText(); these are polled every frame by the snapshot selector. */
 	const FText& GetName() const { return Name; }
 	const FText& GetToolTip() const { return ToolTip; }
 
 private:
-	/** Rebuilds Name and ToolTip from the current field values. Call after the fields change. */
-	void UpdateText();
+	/** Rebuilds Name and ToolTip from the current field values and the view's bUseTracedTotals. Call after either changes. */
+	void UpdateText(bool bUseTracedTotals);
 
 private:
 	uint32 Id = uint32(-1);
@@ -310,6 +310,7 @@ private:
 	bool bIsHierarchyBreadcrumbTrailVisible = false;
 
 	bool bHasTotalEstimatedMemory = false;
+	bool bUseTracedTotals = false; // Insights.MemorySnapshot.UseTracedTotals, read once per resync; the Total columns and the snapshot labels both follow it
 	std::atomic<bool> bHasRowsToShow{ false }; // set at the end of each update on the task thread, read by the window on the game thread
 	std::atomic<bool> bIsUsedContentGroupExpanded{ false }; // copied from the group node on the game thread before each update, read by the grouping on the task thread
 	FUsedContentGroupText UsedContentGroupText; // copied from the asset info provider on the game thread before each update, read by the grouping on the task thread

@@ -272,14 +272,14 @@ bool FObjectOwnershipSummaryBytesTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::Insights::ObjectProfiler::ObjectOwnership;
 
-	TestEqual(TEXT("Quick: a package counts its exclusive size"), int64(GetSummaryBytes(ESummarySize::Exclusive, false, 80, 0)), int64(80));
-	TestEqual(TEXT("Quick: a top-level object counts its exclusive size"), int64(GetSummaryBytes(ESummarySize::Exclusive, true, 10, 100)), int64(10));
-	TestEqual(TEXT("Detailed: a top-level object counts its total"), int64(GetSummaryBytes(ESummarySize::TopLevelTotal, true, 10, 100)), int64(100));
-	TestEqual(TEXT("Detailed: a package counts nothing"), int64(GetSummaryBytes(ESummarySize::TopLevelTotal, false, 80, 0)), int64(0));
-	TestEqual(TEXT("Detailed: a sub-object counts nothing"), int64(GetSummaryBytes(ESummarySize::TopLevelTotal, false, 20, 90)), int64(0));
+	TestEqual(TEXT("Without total sizes: a package counts its exclusive size"), int64(GetSummaryBytes(ESummarySize::Exclusive, false, 80, 0)), int64(80));
+	TestEqual(TEXT("Without total sizes: a top-level object counts its exclusive size"), int64(GetSummaryBytes(ESummarySize::Exclusive, true, 10, 100)), int64(10));
+	TestEqual(TEXT("With total sizes: a top-level object counts its total"), int64(GetSummaryBytes(ESummarySize::TopLevelTotal, true, 10, 100)), int64(100));
+	TestEqual(TEXT("With total sizes: a package counts nothing"), int64(GetSummaryBytes(ESummarySize::TopLevelTotal, false, 80, 0)), int64(0));
+	TestEqual(TEXT("With total sizes: a sub-object counts nothing"), int64(GetSummaryBytes(ESummarySize::TopLevelTotal, false, 20, 90)), int64(0));
 
-	// A Detailed snapshot fed the way the widget feeds it: each bucket must be the sum of the top-level Totals, which is
-	// what the Assets preset's All row adds, even where a Total doesn't match the sizes under it.
+	// A snapshot with total sizes, fed the way the widget feeds it: each bucket must be the sum of the top-level Totals, which
+	// is what the Assets preset's All row adds, even where a traced Total doesn't match the sizes under it.
 	struct FTestObject
 	{
 		uint32 OuterId;
@@ -402,16 +402,16 @@ bool FObjectOwnershipShowOnlyTest::RunTest(const FString& Parameters)
 		ApplyShowOnlyTransition(false, true, true, true, Flags, Saved);
 		TestFlags(TEXT("One of two off keeps the user's choice"), Flags, false, true, false);
 		ApplyShowOnlyTransition(false, true, false, false, Flags, Saved);
-		TestFlags(TEXT("Last off after switching to a Quick snapshot"), Flags, true, true, false);
+		TestFlags(TEXT("Last off after switching to a snapshot without total sizes"), Flags, true, true, false);
 	}
 
-	// The snapshot became Detailed while a filter was on: sub-objects are hidden again.
+	// A snapshot with total sizes was selected while a filter was on: sub-objects are hidden again.
 	{
 		FShowOnlyFilterFlags Flags{ true, true, false };
 		FSavedShowOnlyFilterFlags Saved;
 		ApplyShowOnlyTransition(true, false, true, false, Flags, Saved);
 		ApplyShowOnlyTransition(false, true, false, true, Flags, Saved);
-		TestFlags(TEXT("Quick to Detailed"), Flags, true, true, true);
+		TestFlags(TEXT("Switching to a snapshot with total sizes"), Flags, true, true, true);
 	}
 
 	// Turned back on while the first filter was on, then a second filter clears it: it still comes back at the end.

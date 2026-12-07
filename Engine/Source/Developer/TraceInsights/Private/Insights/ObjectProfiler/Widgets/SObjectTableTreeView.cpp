@@ -91,11 +91,11 @@ static FAutoConsoleVariableRef CVarSkipVersePackageActorAttribution(
 	ECVF_Default
 );
 
-static bool GUseTracedTotals = true;
+static bool GUseTracedTotals = false;
 static FAutoConsoleVariableRef CVarUseTracedTotals(
 	TEXT("Insights.MemorySnapshot.UseTracedTotals"),
 	GUseTracedTotals,
-	TEXT("If enabled, the Total columns of a snapshot taken with traced totals (Detailed) show the totals the runtime traced.")
+	TEXT("If enabled, the Total columns of a snapshot traced with totals (obj.TraceSnapshot totals) show the totals the runtime traced.")
 	TEXT(" If disabled, or for a snapshot without them, they show the inclusive sizes the analyzer sums up the outer chains.")
 	TEXT(" Takes effect the next time a snapshot is loaded."),
 	ECVF_Default
@@ -582,23 +582,32 @@ void SObjectTableTreeView::TreeView_OnMouseButtonDoubleClick(FTableTreeNodePtr N
 // Snapshot
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FObjectSnapshotInfo::UpdateText()
+void FObjectSnapshotInfo::UpdateText(bool bUseTracedTotals)
 {
 	const FText TimestampText = FText::FromString(*UE::Insights::FormatTimeAuto(StartTime));
 	const FText ObjectCountText = FText::AsNumber(ObjectCount);
 
+	const bool bShowsTracedTotals = bUseTracedTotals && bHasTracedTotals;
 	Name = FText::Format(LOCTEXT("SnapshotNameFmt", "{0} ({1} objects) -- {2}"),
 		TimestampText,
 		ObjectCountText,
-		bHasTracedTotals ? LOCTEXT("SnapshotHasTracedTotals", "with traced totals") : LOCTEXT("SnapshotHasInclusiveTotals", "with inclusive totals"));
+		bShowsTracedTotals ? LOCTEXT("SnapshotHasTracedTotals", "with traced totals") : LOCTEXT("SnapshotHasInclusiveTotals", "with inclusive totals"));
+
+	FText TotalMemoryText = LOCTEXT("SnapshotHasInclusiveTotals2", "inclusive sizes, summed from the objects' exclusive sizes up the outer chains");
+	if (bShowsTracedTotals)
+	{
+		TotalMemoryText = LOCTEXT("SnapshotShowsTracedTotals", "traced by the runtime; Insights.MemorySnapshot.UseTracedTotals 0 shows the inclusive sizes once this snapshot is loaded again (select another snapshot, then this one, or reopen the trace)");
+	}
+	else if (bHasTracedTotals)
+	{
+		TotalMemoryText = LOCTEXT("SnapshotHidesTracedTotals", "inclusive sizes, summed from the objects' exclusive sizes up the outer chains; Insights.MemorySnapshot.UseTracedTotals 1 shows the totals this snapshot traced once it is loaded again (select another snapshot, then this one, or reopen the trace)");
+	}
 
 	ToolTip = FText::Format(LOCTEXT("SnapshotToolTipFmt", "Snapshot Id: {0}\nTimestamp: {1}\nObjects: {2}\nTotal Memory: {3}"),
 		Id,
 		TimestampText,
 		ObjectCountText,
-		bHasTracedTotals ?
-		LOCTEXT("SnapshotHasTracedTotals2", "traced by the runtime (shown unless Insights.MemorySnapshot.UseTracedTotals is 0), and inclusive sizes") :
-		LOCTEXT("SnapshotHasInclusiveTotals2", "inclusive sizes, summed from the objects' exclusive sizes up the outer chains"));
+		TotalMemoryText);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -632,7 +641,7 @@ void SObjectTableTreeView::UpdateAvailableSnapshots()
 						SnapshotInfo->ObjectCount = Snapshot->GetObjectCount();
 						SnapshotInfo->bHasTracedTotals = Snapshot->HasTracedTotalMemorySizes();
 					}
-					SnapshotInfo->UpdateText();
+					SnapshotInfo->UpdateText(bUseTracedTotals);
 					AvailableSnapshots.Add(MoveTemp(SnapshotInfo));
 				}
 				check(AvailableSnapshotCount == uint32(AvailableSnapshots.Num()));
@@ -706,8 +715,8 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SWidget> SObjectTableTreeView::Snapshot_OnGenerateWidget(TSharedRef<FObjectSnapshotInfo> InSnapshot)
 {
 	return SNew(STextBlock)
-		.Text(InSnapshot->GetName())
-		.ToolTipText(InSnapshot->GetToolTip())
+		.Text_Lambda([InSnapshot]() { return InSnapshot->GetName(); })
+		.ToolTipText_Lambda([InSnapshot]() { return InSnapshot->GetToolTip(); })
 		.Margin(2.0f);
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
@@ -1577,6 +1586,13 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RebuildTree_Resync);
 
+		// The labels say which totals are shown, and Insights.MemorySnapshot.UseTracedTotals is read again on every resync.
+		bUseTracedTotals = GUseTracedTotals;
+		for (const TSharedRef<FObjectSnapshotInfo>& SnapshotInfo : AvailableSnapshots)
+		{
+			SnapshotInfo->UpdateText(bUseTracedTotals);
+		}
+
 		bListHasChanged = true;
 		ObjectNodes.Empty();
 		Classes.Empty();
@@ -1679,7 +1695,7 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 					UE_LOGF(LogObjectProfiler, Log, "[Obj] Created nodes for %u objects (%u packages, %u functions, %u classes, %u structs, %u fields)",
 						ValidObjectCount, PackageCount, FunctionCount, ClassCount, StructCount, FieldCount);
 
-					const bool bShowTracedTotals = GUseTracedTotals && Snapshot->HasTracedTotalMemorySizes();
+					const bool bShowTracedTotals = bUseTracedTotals && Snapshot->HasTracedTotalMemorySizes();
 					if (bShowTracedTotals)
 					{
 						for (const TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
