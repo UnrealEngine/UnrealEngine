@@ -412,6 +412,14 @@ public:
 	virtual UMaterialInterface* GetSourceAsset() final override { return this; }
 	virtual const UMaterialInterface* GetSourceAsset() const final override { return this; }
 
+	// IMaterial: the asset fixes a UMaterialInterface's parameters, so it is not writable and the setters do nothing;
+	// UMaterialInstanceDynamic overrides them.
+	virtual bool IsWritable() const override { return false; }
+	virtual void SetScalarParameterValue(FName ParameterName, float Value) override {}
+	virtual void SetVectorParameterValue(FName ParameterName, FLinearColor Value) override {}
+	virtual void SetDoubleVectorParameterValue(FName ParameterName, FVector4 Value) override {}
+	virtual void SetTextureParameterValue(FName ParameterName, UTexture* Value) override {}
+
 	UE_API virtual TSharedPtr<const FMaterialCachedTexturesSamplingInfo> GetCachedTexturesSamplingInfo() const override;
 	UE_API virtual bool CalculateTexturesSamplingInfo(UTexture* Texture, FTextureSamplingInfo& OutTextureSamplingInfo) const;
 
@@ -634,9 +642,9 @@ public:
 	UE_API UMaterial* GetBaseMaterial();
 
 	/** Callback triggered when the material has been assigned as an override material */
-	UE_API virtual void OnAssignedAsOverride(const UObject* Owner);
+	UE_API virtual void OnAssignedAsOverride(const UObject* Owner) override;
 	/** Callback triggered when the material has been removed as an override material */
-	UE_API virtual void OnRemovedAsOverride(const UObject* Owner);
+	UE_API virtual void OnRemovedAsOverride(const UObject* Owner) override;
 
 	/**
 	 * Get the material which we are instancing.

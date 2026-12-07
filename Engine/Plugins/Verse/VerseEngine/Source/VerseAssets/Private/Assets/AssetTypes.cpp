@@ -1013,6 +1013,31 @@ void verse::material::SetVectorParameterValue(FName ParameterName, FLinearColor 
 	}
 }
 
+void verse::material::OnAssignedAsOverride(const UObject* Owner)
+{
+	// What the internal MID did when it was the slot's override: replicate this material to the owner.
+	if (MID)
+	{
+		OnMIDAssigned(MID, Owner);
+	}
+}
+
+void verse::material::OnRemovedAsOverride(const UObject* Owner)
+{
+	if (MID)
+	{
+		OnMIDRemoved(MID, Owner);
+	}
+}
+
+void verse::material::SetDoubleVectorParameterValue(FName ParameterName, FVector4 Value)
+{
+	if (UVerseMaterialInstanceDynamic* WritableMID = GetWritableMID())
+	{
+		WritableMID->SetDoubleVectorParameterValue(ParameterName, Value);
+	}
+}
+
 void verse::material::SetTextureParameterValue(FName ParameterName, UTexture* Value)
 {
 	if (UVerseMaterialInstanceDynamic* WritableMID = GetWritableMID())

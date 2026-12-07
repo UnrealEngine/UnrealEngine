@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Math/Color.h"
+#include "Math/Vector4.h"
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
@@ -16,7 +18,6 @@ class UObject;
 class UTexture;
 enum EShaderPlatform : uint16;
 namespace EMaterialQualityLevel { enum Type : uint8; }
-struct FLinearColor;
 struct FMaterialCachedTexturesSamplingInfo;
 struct FMemoryImageMaterialParameterInfo;
 struct FMeshUVChannelInfo;
@@ -101,6 +102,27 @@ public:
 	virtual bool GetScalarParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, float& OutValue, bool bOveriddenOnly = false) const = 0;
 	virtual bool GetVectorParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, FLinearColor& OutValue, bool bOveriddenOnly = false) const = 0;
 	virtual bool GetTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UTexture*& OutValue, bool bOveriddenOnly = false) const = 0;
+
+	/**
+	 * Whether the Set*ParameterValue functions change what this material renders. Code that receives a material it
+	 * cannot name (for example through a UObject-typed channel) writes its parameters through this interface instead
+	 * of casting to UMaterialInstanceDynamic. False for materials whose parameters are fixed by the asset, such as a
+	 * UMaterial or a UMaterialInstanceConstant; their Set*ParameterValue functions do nothing.
+	 */
+	virtual bool IsWritable() const = 0;
+
+	/**
+	 * Called by UMeshComponent when this material starts or stops overriding one of its slots through OverrideMaterials,
+	 * once the component has begun play; Owner is the component's owner. UMaterialInterface overrides both.
+	 */
+	virtual void OnAssignedAsOverride(const UObject* Owner) = 0;
+	virtual void OnRemovedAsOverride(const UObject* Owner) = 0;
+
+	/** Parameter writes, named and typed like UMaterialInstanceDynamic's, which implements them. Do nothing when IsWritable() is false. */
+	virtual void SetScalarParameterValue(FName ParameterName, float Value) = 0;
+	virtual void SetVectorParameterValue(FName ParameterName, FLinearColor Value) = 0;
+	virtual void SetDoubleVectorParameterValue(FName ParameterName, FVector4 Value) = 0;
+	virtual void SetTextureParameterValue(FName ParameterName, UTexture* Value) = 0;
 };
 
 #undef UE_API

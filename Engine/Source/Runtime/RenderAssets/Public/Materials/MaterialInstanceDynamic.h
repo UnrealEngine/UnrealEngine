@@ -22,9 +22,13 @@ class UMaterialInstanceDynamic : public UMaterialInstance
 
 	virtual UE_API void PostInitProperties() override;
 
+	//~ Begin IMaterial Interface
+	virtual bool IsWritable() const override { return true; }
+	//~ End IMaterial Interface
+
 	/** Set a MID scalar (float) parameter value */
 	UFUNCTION(BlueprintCallable, meta=(Keywords = "SetFloatParameterValue"), Category="Rendering|Material")
-	UE_API void SetScalarParameterValue(FName ParameterName, float Value);
+	UE_API virtual void SetScalarParameterValue(FName ParameterName, float Value) override;
 
 	/** Set a MID scalar (float) parameter value using MPI (to allow access to layer parameters) */
 	UFUNCTION(BlueprintCallable, meta = (Keywords = "SetFloatParameterValue"), Category = "Rendering|Material")
@@ -65,7 +69,7 @@ class UMaterialInstanceDynamic : public UMaterialInstance
 
 	/** Set an MID texture parameter value */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
-	UE_API void SetTextureParameterValue(FName ParameterName, class UTexture* Value);
+	UE_API virtual void SetTextureParameterValue(FName ParameterName, class UTexture* Value) override;
 
 	/** Set an MID texture parameter value using MPI (to allow access to layer parameters) */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
@@ -81,7 +85,7 @@ class UMaterialInstanceDynamic : public UMaterialInstance
 
 	/** Set an MID vector parameter value */
 	UFUNCTION(BlueprintCallable, meta=(Keywords = "SetColorParameterValue"), Category="Rendering|Material")
-	UE_API void SetVectorParameterValue(FName ParameterName, FLinearColor Value);
+	UE_API virtual void SetVectorParameterValue(FName ParameterName, FLinearColor Value) override;
 
 	// Conveniences to keep general FLinearColor constructors explicit without adding extra burden to existing users of this function (where the conversion is straightforward).
 	inline void SetVectorParameterValue(FName ParameterName, const FVector& Value) { SetVectorParameterValue(ParameterName, FLinearColor(Value)); }
@@ -89,7 +93,7 @@ class UMaterialInstanceDynamic : public UMaterialInstance
 
 	/** Set an MID vector parameter value */
 	UFUNCTION(BlueprintCallable, meta = (Keywords = "SetVectorParameterValue"), Category = "Rendering|Material")
-	UE_API void SetDoubleVectorParameterValue(FName ParameterName, FVector4 Value);
+	UE_API virtual void SetDoubleVectorParameterValue(FName ParameterName, FVector4 Value) override;
 
 	/** Set an MID vector parameter value, using MPI (to allow access to layer parameters) */
 	UFUNCTION(BlueprintCallable, meta = (Keywords = "SetColorParameterValue"), Category = "Rendering|Material")

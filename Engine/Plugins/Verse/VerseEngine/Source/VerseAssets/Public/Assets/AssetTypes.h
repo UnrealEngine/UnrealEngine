@@ -447,6 +447,11 @@ public:
 	UE_API virtual bool GetScalarParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, float& OutValue, bool bOveriddenOnly = false) const override;
 	UE_API virtual bool GetVectorParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, FLinearColor& OutValue, bool bOveriddenOnly = false) const override;
 	UE_API virtual bool GetTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UTexture*& OutValue, bool bOveriddenOnly = false) const override;
+	/** True when the material has an internal MID, the only place the Set*ParameterValue writes below land. */
+	virtual bool IsWritable() const override { return MID != nullptr; }
+	/** A writable material overriding a mesh component slot replicates to the component's owner, as its MID did. */
+	UE_API virtual void OnAssignedAsOverride(const UObject* Owner) override;
+	UE_API virtual void OnRemovedAsOverride(const UObject* Owner) override;
 	//~ End IMaterial Interface
 
 	/**
@@ -457,9 +462,10 @@ public:
 	 * is set land on an uninitialized MID; initializing it then sets every parameter with a Verse field to
 	 * the Verse value.
 	 */
-	UE_API void SetScalarParameterValue(FName ParameterName, float Value);
-	UE_API void SetVectorParameterValue(FName ParameterName, FLinearColor Value);
-	UE_API void SetTextureParameterValue(FName ParameterName, UTexture* Value);
+	UE_API virtual void SetScalarParameterValue(FName ParameterName, float Value) override;
+	UE_API virtual void SetVectorParameterValue(FName ParameterName, FLinearColor Value) override;
+	UE_API virtual void SetDoubleVectorParameterValue(FName ParameterName, FVector4 Value) override;
+	UE_API virtual void SetTextureParameterValue(FName ParameterName, UTexture* Value) override;
 
 	/** Copies the other material's parameter overrides onto this one, like UMaterialInstanceDynamic::CopyInterpParameters. */
 	UE_API void CopyInterpParameters(const material* Source);
