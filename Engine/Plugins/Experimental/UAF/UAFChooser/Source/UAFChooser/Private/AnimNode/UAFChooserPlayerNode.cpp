@@ -96,7 +96,7 @@ bool FUAFChooserPlayerNode::EvaluateChooser(FUAFAnimGraphUpdateContext& Context,
 
 FUAFAnimNodePtr FUAFChooserPlayerNode::CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerNodeDesc& Desc)
 {
-	const bool bEvaluateOnCreate = Desc.EvaluationFrequency == EChooserEvaluationFrequency::OnInitialUpdate || Desc.EvaluationFrequency == EChooserEvaluationFrequency::OnBecomeRelevant;
+	const bool bEvaluateOnCreate = Desc.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnCreate;
 
 	// A primed decision replaces the evaluation this instance would otherwise do first
 	if (const FUAFChooserPrimedInstanceData* PrimedInstanceData = AnimNodePrimeInstance::ConsumeFromScope<FUAFChooserPrimedInstanceData>(Context, &Desc))
@@ -168,6 +168,16 @@ bool FUAFChooserPlayerNodeDesc::PrimeInstance(FUAFAnimGraphUpdateContext& Contex
 FUAFAnimNodePtr FUAFChooserPlayerNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
 	return FUAFChooserPlayerNode::CreateInstance(Context, *this);
+}
+
+EUAFChooserEvaluationFrequency FUAFChooserPlayerNodeDesc::GetResolvedEvaluationFrequency() const
+{
+	return UUAFAnimChooserTable::ResolveEvaluationFrequency(EvaluationFrequencyMode, Chooser);
+}
+
+bool FUAFChooserPlayerNodeDesc::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+{
+	return FUAFChooserPlayerBaseDesc::ImportTextItem(*StaticStruct(), Buffer, PortFlags, Parent, ErrorText);
 }
 
 void* FUAFChooserPlayerNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack)

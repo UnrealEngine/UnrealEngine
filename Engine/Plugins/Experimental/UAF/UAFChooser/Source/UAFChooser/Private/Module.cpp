@@ -16,6 +16,7 @@
 #include "Injection/InjectionSiteTrait.h"
 #include "Native/UAFSimplePrePhysicsGraphComponent.h"
 #include "UAFAnimChooser.h"
+#include "UAFChooserCustomVersion.h"
 #include "ChooserPlayerTraitData.h"
 #include "ProxyTable.h"
 #include "UAFGraphFactoryAsset_Chooser.h"
@@ -64,7 +65,7 @@ public:
 					ensure(InOutParams.AccessTraitStruct<FChooserPlayerData>(0, [&AssetData, &InOutParams](FChooserPlayerData& InStruct)
 					{
 						InStruct.SetChooser(AssetData.ChooserTable);
-						InStruct.SetEvaluationFrequency(AssetData.EvaluationFrequency);
+						InStruct.SetEvaluationFrequency(Private::ConvertToLegacyEvaluationFrequency(AssetData.GetResolvedEvaluationFrequency()));
 					}));
 				});
 		}
@@ -97,7 +98,7 @@ public:
 					ensure(InOutParams.AccessVariablesStruct<FChooserPlayerData>([&AssetData](FChooserPlayerData& InStruct)
 					{
 						InStruct.SetChooser(AssetData.ChooserTable);
-						InStruct.SetEvaluationFrequency(AssetData.EvaluationFrequency);
+						InStruct.SetEvaluationFrequency(Private::ConvertToLegacyEvaluationFrequency(AssetData.GetResolvedEvaluationFrequency()));
 					}));
 				});
 		}
@@ -120,7 +121,7 @@ public:
 				{
 					FUAFChooserPlayerNodeDesc Desc;
 					Desc.Chooser = const_cast<UUAFAnimChooserTable*>(ChooserData.ChooserTable.Get());
-					Desc.EvaluationFrequency = ChooserData.EvaluationFrequency;
+					Desc.EvaluationFrequencyMode = ChooserData.EvaluationFrequencyMode;
 					return MakeAnimNodeWithDesc<FUAFChooserPlayerNode>(Context, Desc);
 				}
 				return FUAFAnimNodePtr();

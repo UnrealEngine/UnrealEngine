@@ -94,7 +94,7 @@ FUAFAnimNodePtr FUAFProxyPlayerNode::EvaluateProxy(FUAFAnimGraphUpdateContext& C
 
 FUAFAnimNodePtr FUAFProxyPlayerNode::CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFProxyPlayerNodeDesc& Desc)
 {
-	if (Desc.EvaluationFrequency == EChooserEvaluationFrequency::OnInitialUpdate || Desc.EvaluationFrequency == EChooserEvaluationFrequency::OnBecomeRelevant )
+	if (Desc.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnCreate)
 	{
 		// evaluate immediately
 		if (Desc.ProxyAsset)
@@ -122,6 +122,11 @@ void* FUAFProxyPlayerNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAF
 		return static_cast<IUAFAnimNodeDescHasAsset*>(this);
 	}
 	return nullptr;
+}
+
+bool FUAFProxyPlayerNodeDesc::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+{
+	return FUAFChooserPlayerBaseDesc::ImportTextItem(*StaticStruct(), Buffer, PortFlags, Parent, ErrorText);
 }
 
 }

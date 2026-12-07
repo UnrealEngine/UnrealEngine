@@ -1366,11 +1366,11 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 			if (bSetVariableFirst)
 			{
 				AddSetGaitTask(S, SV, TEXT("Gait"), EUAFGait::Run);
-				AddAnimNodeTask(S, MakeChooserPlayerDesc(Chooser, EChooserEvaluationFrequency::OnBecomeRelevant, 0.0f), 0.0f);
+				AddAnimNodeTask(S, MakeChooserPlayerDesc(Chooser, EUAFChooserEvaluationFrequency::OnCreate, 0.0f), 0.0f);
 			}
 			else
 			{
-				AddAnimNodeTask(S, MakeChooserPlayerDesc(Chooser, EChooserEvaluationFrequency::OnBecomeRelevant, 0.0f), 0.0f);
+				AddAnimNodeTask(S, MakeChooserPlayerDesc(Chooser, EUAFChooserEvaluationFrequency::OnCreate, 0.0f), 0.0f);
 				AddSetGaitTask(S, SV, TEXT("Gait"), EUAFGait::Run);
 			}
 			TUniquePtr<FCoverageRunner> Runner;

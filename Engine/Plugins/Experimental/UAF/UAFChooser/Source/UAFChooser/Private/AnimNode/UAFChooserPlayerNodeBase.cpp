@@ -11,11 +11,68 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescContainer.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "UAFChooserCustomVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFChooserPlayerNodeBase)
 
 namespace UE::UAF::Chooser
 {
+
+EUAFChooserEvaluationFrequency ConvertLegacyEvaluationFrequency(EChooserEvaluationFrequency LegacyEvaluationFrequency)
+{
+	switch (LegacyEvaluationFrequency)
+	{
+	case EChooserEvaluationFrequency::OnUpdate:
+		return EUAFChooserEvaluationFrequency::OnUpdate;
+	case EChooserEvaluationFrequency::OnLoop:
+		return EUAFChooserEvaluationFrequency::OnLoop;
+	case EChooserEvaluationFrequency::OnInitialUpdate:
+	case EChooserEvaluationFrequency::OnBecomeRelevant:
+		break;
+	}
+	return EUAFChooserEvaluationFrequency::OnCreate;
+}
+
+EUAFChooserEvaluationFrequency FUAFChooserPlayerBaseDesc::GetResolvedEvaluationFrequency() const
+{
+	return UUAFAnimChooserTable::ResolveEvaluationFrequency(EvaluationFrequencyMode, nullptr);
+}
+
+bool FUAFChooserPlayerBaseDesc::Serialize(FArchive& Ar)
+{
+	// A desc saved before the custom version omits EvaluationFrequency when it holds OnBecomeRelevant.
+	// That data reads the same as a new desc left on Auto, so the version tells them apart.
+	Private::UseChooserCustomVersion(Ar);
+
+#if WITH_EDITORONLY_DATA
+	Private::PreLoadEvaluationFrequency(Ar, EvaluationFrequencyMode, EvaluationFrequency_DEPRECATED);
+#endif
+
+	// Returning false falls back to tagged property serialization.
+	return false;
+}
+
+void FUAFChooserPlayerBaseDesc::PostSerialize(const FArchive& Ar)
+{
+#if WITH_EDITORONLY_DATA
+	Private::PostLoadEvaluationFrequency(Ar, EvaluationFrequency_DEPRECATED, EvaluationFrequencyMode);
+#endif
+}
+
+bool FUAFChooserPlayerBaseDesc::ImportTextItem(const UScriptStruct& Struct, const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+{
+	// A RigVM graph keeps a Run Anim Node pin default as text, so text is a load path for older descs.
+#if WITH_EDITORONLY_DATA
+	Private::ImportStructTextWithLegacyEvaluationFrequency(Struct, this, Buffer, PortFlags, Parent, ErrorText,
+		EvaluationFrequencyMode, EvaluationFrequency_DEPRECATED);
+#else
+	Private::ImportStructText(Struct, this, Buffer, PortFlags, Parent, ErrorText);
+#endif
+
+	// A handled native import returns true, and a null Buffer reports failure without a second reflection import.
+	return true;
+}
+
 FUAFChooserPlayerNodeBase::FUAFChooserPlayerNodeBase(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerBaseDesc &InDesc)
 	: FUAFBlendStackNode(Context)
 	, Desc(InDesc)
@@ -105,15 +162,17 @@ void FUAFChooserPlayerNodeBase::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 
 	FUAFBlendStackNode::PreUpdate(Context);
 
+	const EUAFChooserEvaluationFrequency EvaluationFrequency = Desc.GetResolvedEvaluationFrequency();
+
 	if (bSkipNextChoose)
 	{
 		bSkipNextChoose = false;
 	}
-	else if (!HasValidChild() || Desc.EvaluationFrequency == EChooserEvaluationFrequency::OnUpdate)
+	else if (!HasValidChild() || EvaluationFrequency == EUAFChooserEvaluationFrequency::OnUpdate)
 	{
 		ChooseNewAnimation(Context);
 	}
-	else if (Desc.EvaluationFrequency == EChooserEvaluationFrequency::OnLoop)
+	else if (EvaluationFrequency == EUAFChooserEvaluationFrequency::OnLoop)
 	{
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 		if (const IUAFAnimNodeTimeline* Timeline = FindInterface<IUAFAnimNodeTimeline>(CachedTimelineInterface))
