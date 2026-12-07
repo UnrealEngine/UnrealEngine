@@ -11,6 +11,7 @@
 #include "ContentScopeComponent.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "EntityDynamicLoading.h"
 #include "EntityMassHelper.h"
 #include "EntityNameHelpers.h"
 #include "EntityReferenceCleanup.h"
@@ -22,8 +23,10 @@
 #include "EntityStats.h"
 #include "EntityVerseEngineSubsystem.h"
 #include "EntityWorldHelpers.h"
+#include "Features/IModularFeatures.h"
 #include "IVersePredictsModule.h"
 #include "MassSubsystemBase.h"
+#include "MetaData/EntityMetaDataProvider.h"
 #include "Misc/Paths.h"
 #include "Misc/VersePath.h"
 #include "ObjectTrace.h"
@@ -214,6 +217,9 @@ class FEntityExternalObjectsOverrideHelper : public FExternalObjectsOverrideHelp
 
 	static bool ShouldDelayOverridesLoadForEntity(verse::entity* Entity);
 
+	/** Loads the entity of Outer saved in File unless its package is in memory, and adds it to Outer, with its own children. Only loads the package of a removal placeholder. */
+	void LoadExternalEntity(const UE::SceneGraphAPI::FExternalEntityFile& File);
+
 	private:
 
 	virtual FString GetPackageName(UObject* Object) override;
@@ -339,6 +345,179 @@ void FEntityExternalObjectsOverrideHelper::RemoveSkippedExternalEntities(FOverri
 			});
 		}
 	}
+}
+
+void FEntityExternalObjectsOverrideHelper::LoadExternalEntity(const UE::SceneGraphAPI::FExternalEntityFile& File)
+{
+	// A package in memory holds the entity, or its deletion
+	if (FindPackage(nullptr, *File.PackageName.ToString()))
+	{
+		return;
+	}
+
+	verse::entity* Owner = CastChecked<verse::entity>(Outer);
+	FExternalAsset& ExternalAsset = ExternalAssets.AddDefaulted_GetRef();
+	ExternalAsset.ObjectPackageName = File.PackageName;
+	ExternalAsset.AssetName = File.EntityName;
+	ExternalAsset.AssetPath = FSoftObjectPath(FString::Printf(TEXT("%s.%s"), *Owner->GetPathName(), *File.EntityName.ToString()));
+	bExternalAssetsScanned = true;
+
+	// Not loaded with the tag: the loaded entity brings its whole subtree
+	LoadExternalObjects(true);
+
+	if (File.bRemovalPlaceholder)
+	{
+		// The owner's load applied the removal already
+		return;
+	}
+
+	verse::entity* Child = Cast<verse::entity>(ExternalAsset.AssetObject.Get());
+	if (!Child)
+	{
+		UE_LOGF(LogEntity, Warning, "Could not load %ls", *File.PackageName.ToString());
+		return;
+	}
+
+	if (FEntitySerializedDataAccess::ContainsOwnedEntity(Owner, Child))
+	{
+		return;
+	}
+
+	if (!UE::SceneGraphAPI::AddEntity(Owner, Child))
+	{
+		UE_LOGF(LogEntity, Warning, "Could not add %ls to %ls", *Child->GetName(), *Owner->GetName());
+		return;
+	}
+
+	// Inherited from the prefab when the owner's archetype has a child of that name
+	bool bInherited = false;
+	if (const verse::entity* OwnerArchetype = Cast<verse::entity>(Owner->GetArchetype()))
+	{
+		FEntitySerializedDataAccess::ForEachOwnedEntity(OwnerArchetype, [&File, &bInherited](const verse::entity* ArchetypeChild)
+		{
+			bInherited = ArchetypeChild->GetFName() == File.EntityName;
+			return bInherited ? EIteration::Break : EIteration::Continue;
+		});
+	}
+
+	if (bInherited)
+	{
+		// AddEntity records an Add override, but this child is inherited from the prefab
+		FProperty* OwnedEntitiesProperty = verse::entity::StaticClass()->FindPropertyByName(ExternalsPropertyName);
+		if (FOverriddenPropertySet* OwnerOverrides = FOverridableManager::Get().GetOverriddenProperties(Owner))
+		{
+			if (FOverriddenPropertyNode* OwnedEntitiesNode = OwnerOverrides->RestoreOverriddenPropertyOperation(EOverriddenPropertyOperation::Modified, nullptr, OwnedEntitiesProperty))
+			{
+				OwnedEntitiesNode->RemoveSubPropertyNode(FOverriddenPropertyNodeID(Child));
+			}
+		}
+
+		if (FOverriddenPropertySet* ChildOverrides = FOverridableManager::Get().GetOverriddenProperties(Child))
+		{
+			ChildOverrides->SetWasAdded(false);
+		}
+	}
+
+	UE_LOGF(LogEntity, Display, "Loaded %ls into %ls", *Child->GetName(), *Owner->GetName());
+}
+
+namespace UE::Entity::Private
+{
+	/** Adds to OutFiles the files of Owner from the asset registry, for owners the entity metadata does not cover */
+	static void ListExternalEntityFilesFromAssetRegistry(verse::entity* Owner, TArray<UE::SceneGraphAPI::FExternalEntityFile>& OutFiles)
+	{
+		TArray<FExternalObjectsOverrideHelper::FExternalAsset> Assets;
+		FExternalObjectsOverrideHelper::GetExternalObjectOverrides(Owner->GetPackage()->GetFName(), Owner->GetPathName(), verse::entity::GetOwnedEntitiesPropertyFName(), /*bInConsiderExternalsWithoutPropertyTagsAsAdded*/ true, /*bOnlyDiskAssets*/ true, Assets);
+		for (const FExternalObjectsOverrideHelper::FExternalAsset& Asset : Assets)
+		{
+			const bool bRemoval = Asset.OverrideOperation == EOverriddenPropertyOperation::Remove;
+			OutFiles.Add({ Asset.ObjectPackageName, bRemoval ? NAME_None : Asset.AssetName, bRemoval });
+		}
+	}
+
+	/**
+	 * Calls Visitor with each file on disk of the owners in the subtree of Entity, until Visitor returns false: from the entity metadata, or
+	 * the asset registry for owners it does not cover. The owners are collected first, so Visitor may add entities to the subtree.
+	 */
+	static void ForEachExternalEntityFile(TNotNull<verse::entity*> Entity, TFunctionRef<bool(verse::entity* Owner, const UE::SceneGraphAPI::FExternalEntityFile& File)> Visitor)
+	{
+		TArray<verse::entity*> Owners;
+		FForEachEntityHelper::ForEachEntityAndDescendants(Entity, [&Owners](TNotNull<verse::entity*> Descendant)
+		{
+			if (Descendant->GetSaveOwnedEntitiesAsExternalFiles() && !Descendant->IsTemplate())
+			{
+				Owners.Add(Descendant);
+			}
+			return true;
+		}, true);
+
+		// Registered once the EntityMetaData module loads
+		IModularFeatures& ModularFeatures = IModularFeatures::Get();
+		const FName FeatureName = UE::SceneGraphAPI::IEntityMetaDataProvider::GetModularFeatureName();
+		const UE::SceneGraphAPI::IEntityMetaDataProvider* MetaData = ModularFeatures.IsModularFeatureAvailable(FeatureName) ? &ModularFeatures.GetModularFeature<UE::SceneGraphAPI::IEntityMetaDataProvider>(FeatureName) : nullptr;
+		for (verse::entity* Owner : Owners)
+		{
+			TArray<UE::SceneGraphAPI::FExternalEntityFile> Files;
+			if (!MetaData || !MetaData->ListExternalEntityFiles(Owner, Files))
+			{
+				ListExternalEntityFilesFromAssetRegistry(Owner, Files);
+			}
+			for (const UE::SceneGraphAPI::FExternalEntityFile& File : Files)
+			{
+				if (!Visitor(Owner, File))
+				{
+					return;
+				}
+			}
+		}
+	}
+
+	/** The first package of an external entity or removal placeholder of the subtree of Entity that is on disk only, None if every one is in memory */
+	static FName FindUnloadedExternalEntityPackage(TNotNull<verse::entity*> Entity)
+	{
+		FName Unloaded;
+		ForEachExternalEntityFile(Entity, [&Unloaded](verse::entity*, const UE::SceneGraphAPI::FExternalEntityFile& File)
+		{
+			if (!FindPackage(nullptr, *File.PackageName.ToString()))
+			{
+				Unloaded = File.PackageName;
+			}
+			return Unloaded.IsNone();
+		});
+		return Unloaded;
+	}
+
+	/** Ensures the files of the subtree of Entity that Operation moves or deletes are in memory: the operation should have loaded them first (EnsureExternalEntitiesLoaded) */
+	static void CheckExternalEntitiesLoaded(TNotNull<verse::entity*> Entity, const TCHAR* Operation)
+	{
+		// Game worlds touch no file
+		if (!UE::SceneGraphUtil::IsAuthoringEntityData(Entity))
+		{
+			return;
+		}
+
+		const FName UnloadedPackage = FindUnloadedExternalEntityPackage(Entity);
+		ensureMsgf(UnloadedPackage.IsNone(), TEXT("%s of %s while %s is on disk only: its file is orphaned"), Operation, *Entity->GetPathName(), *UnloadedPackage.ToString());
+	}
+}
+
+void UE::SceneGraphAPI::EnsureExternalEntitiesLoaded(TNotNull<verse::entity*> Entity)
+{
+	// Game worlds touch no file
+	if (!UE::SceneGraphUtil::IsAuthoringEntityData(Entity))
+	{
+		return;
+	}
+
+	// A load from disk, not an edit: undoing the edit that triggered it must not remove the loaded entities
+	TGuardValue<ITransaction*> NoTransaction(GUndo, nullptr);
+
+	// Loaded entities bring their whole subtree
+	UE::Entity::Private::ForEachExternalEntityFile(Entity, [](verse::entity* Owner, const FExternalEntityFile& File)
+	{
+		FEntityExternalObjectsOverrideHelper(Owner).LoadExternalEntity(File);
+		return true;
+	});
 }
 
 void FEntityExternalObjectsOverrideHelper::PostLoadAndSubObjectInstanceFixUp()
@@ -479,6 +658,7 @@ struct FEntityPropertyArrayExternalOverrideHandler : public IClassPropertyArrayE
 
 			// since we're removing the entity all external owned entities need to be removed since there might 
 			// not be any other callback
+			UE::Entity::Private::CheckExternalEntitiesLoaded(RemovedEntity, TEXT("Removal"));
 			FForEachEntityHelper::ForEachEntityAndDescendants(RemovedEntity, [](TNotNull<verse::entity*> OwnedEntity)
 			{
 				if (OwnedEntity->GetSaveOwnedEntitiesAsExternalFiles())
@@ -1999,6 +2179,12 @@ bool entity::Rename(const TCHAR* NewName, UObject* NewOuter, ERenameFlags Flags)
 	const bool bCreateRedirector = !(Flags & REN_DontCreateRedirectors);
 	const bool bIsValid = IsValidChecked(this);
 	const bool bWasAsset = IsAsset();
+
+	// HandleRename below renames the packages of the external entities in memory only
+	if (!bRenameTest && !GIsReinstancing && bChangingName)
+	{
+		UE::Entity::Private::CheckExternalEntitiesLoaded(this, TEXT("Rename"));
+	}
 #endif	
 
 	const bool bResult = Super::Rename(NewName, NewOuter, Flags);
@@ -5068,6 +5254,7 @@ bool UE::SceneGraphAPI::AddEntity(TNotNull<verse::entity*> Entity, TNotNull<vers
 		{
 			// Only RemoveEntity calls NotifyRemove, a move does not: release the external packages of the subtree the same way, while the hierarchy
 			// and the paths are still the old ones. NotifyAdd recreates them at the new paths.
+			UE::Entity::Private::CheckExternalEntitiesLoaded(EntityToAdd, TEXT("Move"));
 			FForEachEntityHelper::ForEachEntityAndDescendants(EntityToAdd, [](TNotNull<verse::entity*> OwnedEntity)
 			{
 				if (OwnedEntity->GetSaveOwnedEntitiesAsExternalFiles())
@@ -5697,6 +5884,7 @@ namespace UE::EntityOverrideHelpers
 
 	void RemoveExternalPackages(TNonNullPtr<verse::entity> Entity, bool bCanDirty)
 	{
+		UE::Entity::Private::CheckExternalEntitiesLoaded(Entity.Get(), TEXT("Removal of the external packages"));
 		FEntityExternalObjectsOverrideHelper Helper(Entity);
 		Helper.RemoveExternalPackages(bCanDirty);
 	}

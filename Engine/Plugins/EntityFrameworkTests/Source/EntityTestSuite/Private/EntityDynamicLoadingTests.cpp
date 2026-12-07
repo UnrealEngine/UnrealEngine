@@ -10,6 +10,7 @@
 #include "EntityPrefab.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "LevelEntity.h"
 #include "Misc/AutomationTest.h"
@@ -17,13 +18,14 @@
 #include "Misc/Paths.h"
 #include "PackageTools.h"
 #include "SceneGraphUtil.h"
+#include "ScopedTransaction.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 
 /**
- * Dynamic loading of external entities: a world opened with DontLoadExternalEntitiesTag (added by SceneGraph.EntityMetaData.Enabled)
- * leaves the external children of its entities on disk. The scene is a prefab with children Alpha and Beta, placed once in the
+ * Dynamic loading of external entities: a world opened with DontLoadExternalEntitiesTag (added by SceneGraph.EntityMetaData.Enabled with
+ * SceneGraph.EntityMetaData.DontLoadExternalEntities) leaves the external children of its entities on disk. The scene is a prefab with children Alpha and Beta, placed once in the
  * level as Instance, whose children are saved as external files and whose Beta is deleted. Everything goes through a real save and
  * a cold reload; objects are resolved by name after each reload.
  */
@@ -52,6 +54,8 @@ BEGIN_DEFINE_SPEC(FEntityDynamicLoadingSpec, "SceneGraph.EntityDynamicLoading", 
 	void SaveRun();
 	void Reload(bool bSkipExternalEntities);
 	void UnloadRunPackages();
+	void SetCVar(const TCHAR* Name, bool bValue);
+	void UnsetCVar(const TCHAR* Name);
 
 END_DEFINE_SPEC(FEntityDynamicLoadingSpec)
 
@@ -135,28 +139,35 @@ void FEntityDynamicLoadingSpec::SaveRun()
 	}
 }
 
-// Drops everything the run has in memory and opens the saved world again, as the editor does with SceneGraph.EntityMetaData.Enabled
-// when bSkipExternalEntities is set
+// Drops everything the run has in memory and opens the saved world again. With bSkipExternalEntities, the entity metadata tags the load
+// to leave the external entities on disk, as the editor does with SceneGraph.EntityMetaData.DontLoadExternalEntities
 void FEntityDynamicLoadingSpec::Reload(bool bSkipExternalEntities)
 {
 	FAutomationEditorCommonUtils::CreateNewMap();
 	UnloadRunPackages();
 
-	FDelegateHandle AddTagHandle;
-	if (bSkipExternalEntities)
-	{
-		AddTagHandle = FEditorDelegates::OnPreLoadWorldPackage.AddLambda([this](FName PackageName, TSet<FName>& LoadTags)
-		{
-			if (PackageName.ToString() == WorldPackageName())
-			{
-				LoadTags.Add(UE::EntityPackage::GetDontLoadExternalEntitiesTag());
-			}
-		});
-	}
+	SetCVar(TEXT("SceneGraph.EntityMetaData.DontLoadExternalEntities"), bSkipExternalEntities);
 	FAutomationEditorCommonUtils::LoadMap(WorldPackageName());
-	FEditorDelegates::OnPreLoadWorldPackage.Remove(AddTagHandle);
 
 	TestEqual(TEXT("The test world is loaded back"), GetWorld()->GetPackage()->GetName(), WorldPackageName());
+}
+
+// Set by code: SceneGraph.EntityMetaData.Enabled is read only from the console. Switching it creates or removes the metadata subsystems at once.
+void FEntityDynamicLoadingSpec::SetCVar(const TCHAR* Name, bool bValue)
+{
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name);
+	if (TestNotNull(FString::Printf(TEXT("%s is registered"), Name), CVar))
+	{
+		CVar->Set(bValue, ECVF_SetByCode);
+	}
+}
+
+void FEntityDynamicLoadingSpec::UnsetCVar(const TCHAR* Name)
+{
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name))
+	{
+		CVar->Unset(ECVF_SetByCode);
+	}
 }
 
 void FEntityDynamicLoadingSpec::UnloadRunPackages()
@@ -189,6 +200,8 @@ void FEntityDynamicLoadingSpec::Define()
 		{
 			RunRoot = FString::Printf(TEXT("%sRun_%d"), MountPoint, ++RunIndex);
 			IFileManager::Get().DeleteDirectory(*RunFolder(), false, true);
+			// The metadata store lists the files of the skipped external entities
+			SetCVar(TEXT("SceneGraph.EntityMetaData.Enabled"), true);
 			CreateScene();
 		});
 
@@ -197,6 +210,8 @@ void FEntityDynamicLoadingSpec::Define()
 			FAutomationEditorCommonUtils::CreateNewMap();
 			UnloadRunPackages();
 			IFileManager::Get().DeleteDirectory(*RunFolder(), false, true);
+			UnsetCVar(TEXT("SceneGraph.EntityMetaData.DontLoadExternalEntities"));
+			UnsetCVar(TEXT("SceneGraph.EntityMetaData.Enabled"));
 		});
 
 		It(TEXT("has no prefab copy of the skipped child, and keeps the deleted child deleted"), [this]()
@@ -234,6 +249,46 @@ void FEntityDynamicLoadingSpec::Define()
 				TestEqual(TEXT("Alpha is in its own package"), Alpha->GetPackage()->GetName(), AlphaPackageName);
 			}
 			TestNull(TEXT("Beta is still deleted"), FindChild(Instance, TEXT("Beta")));
+		});
+
+		It(TEXT("loads the skipped child of a deleted entity, so its file is deleted with it"), [this]()
+		{
+			Reload(/*bSkipExternalEntities*/ true);
+
+			verse::entity* Instance = GetInstance();
+			if (!TestNotNull(TEXT("The instance loads"), Instance))
+			{
+				return;
+			}
+			ALevelEntity::GetLevelEntityActorChecked(Instance)->DestroyEntity(Instance);
+			TestNotNull(TEXT("Deleting the instance loads Alpha's package"), FindPackage(nullptr, *AlphaPackageName));
+
+			SaveRun();
+			TestFalse(TEXT("Alpha's file is deleted with the instance"), FPackageName::DoesPackageExist(AlphaPackageName));
+			TestFalse(TEXT("Beta's deletion is deleted with the instance"), FPackageName::DoesPackageExist(BetaRemovedPackageName));
+		});
+
+		It(TEXT("keeps the loaded child when the deletion is undone"), [this]()
+		{
+			Reload(/*bSkipExternalEntities*/ true);
+
+			verse::entity* Instance = GetInstance();
+			if (!TestNotNull(TEXT("The instance loads"), Instance))
+			{
+				return;
+			}
+			{
+				FScopedTransaction Transaction(INVTEXT("Delete the instance"));
+				ALevelEntity::GetLevelEntityActorChecked(Instance)->DestroyEntity(Instance);
+			}
+			GEditor->UndoTransaction();
+
+			Instance = GetInstance();
+			if (TestNotNull(TEXT("Undo restores the instance"), Instance))
+			{
+				TestNotNull(TEXT("Undo restores Alpha, loaded by the deletion"), FindChild(Instance, TEXT("Alpha")));
+				TestNull(TEXT("Beta is still deleted"), FindChild(Instance, TEXT("Beta")));
+			}
 		});
 	});
 }

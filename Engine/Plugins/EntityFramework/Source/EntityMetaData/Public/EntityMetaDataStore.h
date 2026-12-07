@@ -755,6 +755,13 @@ namespace UE::EntityMetaData
 		 */
 		UE_API const TArray<FSoftObjectPath>* FindRemovalPlaceholderPaths(FEntityMetaDataId InId) const;
 
+		/**
+		 * The packages holding an entity's removal placeholders, null when FindRemovalPlaceholderPaths is.
+		 *
+		 * The pointer is valid until the store next changes.
+		 */
+		UE_API const TArray<FName>* FindRemovalPlaceholderPackages(FEntityMetaDataId InId) const;
+
 		/** The store entities that the removal placeholders read from InPackageName name as their owners, into OutOwners. */
 		UE_API void CollectRemovalPlaceholderOwners(FName InPackageName, TArray<FEntityMetaDataId>& OutOwners) const;
 

@@ -30,6 +30,7 @@
 #include "Editor/UnrealEdEngine.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Engine/Blueprint.h"
+#include "EntityDynamicLoading.h"
 #include "EntityNameHelpers.h"
 #include "EntityReInstancingHelpers.h"
 #include "EntityStreamingSubsystem.h"
@@ -2155,6 +2156,11 @@ void ALevelEntity::AddEntity(TNotNull<verse::entity*> Entity, AEntityProxyActor*
 
 void ALevelEntity::DestroyEntity(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy/*= nullptr*/, bool bKeepProxy /*= false*/, UE::SceneGraphAPI::FScopedEntityReferenceCleanup* ReferenceCleanup /*= nullptr*/)
 {
+#if WITH_EDITOR
+	// Before DestroyEntityInternal modifies the owners, so that their undo state includes the loaded entities
+	UE::SceneGraphAPI::EnsureExternalEntitiesLoaded(Entity);
+#endif
+
 	UE::SceneGraphAPI::FScopedEntityReferenceCleanup TempReferenceCleanup;
 	DestroyEntityInternal(Entity, Proxy, bKeepProxy, ReferenceCleanup != nullptr ? *ReferenceCleanup : TempReferenceCleanup);
 

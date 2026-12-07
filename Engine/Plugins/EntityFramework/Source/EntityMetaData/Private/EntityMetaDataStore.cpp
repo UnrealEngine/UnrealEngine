@@ -1825,6 +1825,21 @@ const TArray<FSoftObjectPath>* FEntityMetaDataStore::FindRemovalPlaceholderPaths
 	return RemovedPathsByOwner.Find(Owner.Path);
 }
 
+const TArray<FName>* FEntityMetaDataStore::FindRemovalPlaceholderPackages(FEntityMetaDataId InId) const
+{
+	// Same gate as FindRemovalPlaceholderPaths
+	if (!IsValid(InId))
+	{
+		return nullptr;
+	}
+	const FEntityRecord& Owner = GetRecord(InId);
+	if (!Owner.bHasExternalChildren)
+	{
+		return nullptr;
+	}
+	return RemovalPackagesByOwner.Find(Owner.Path);
+}
+
 void FEntityMetaDataStore::MarkContentsStale(FEntityMetaDataId InId)
 {
 	if (IsValid(InId))
