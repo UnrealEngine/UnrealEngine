@@ -542,11 +542,19 @@ public:
 			TArray<FString> MissingCurves;
 			if (!ExportAnimationSettings->IsTargetSkeletonCompatible(AnimationCurves, MissingCurves))
 			{
-				if (ExportAnimationSettings->bExportBody && ExportAnimationSettings->bExportFace)
+				if (ExportAnimationSettings->bExportFace)
 				{
 					MissingCurves.RemoveAll([](const FString& InMissingCurveName)
 					{
-						return InMissingCurveName.Contains(TEXT("CTRL_expressions_")) || InMissingCurveName.StartsWith(TEXT("FootContact"));
+						return InMissingCurveName.Contains(TEXT("CTRL_expressions_"));
+					});
+				}
+
+				if (ExportAnimationSettings->bExportBody)
+				{
+					MissingCurves.RemoveAll([](const FString& InMissingCurveName)
+					{
+						return InMissingCurveName.StartsWith(TEXT("FootContact"));
 					});
 				}
 
