@@ -16,6 +16,12 @@ void FContentSourcesViewSpec::Define()
 
 	It("saves whether the source bar shows its labels for its Content Browser", [this]()
 	{
+		// The first Content Browser makes and loads the config, which a test can run before. The test saves the config, so it loads it
+		if (!UContentBrowserConfig::Get())
+		{
+			UContentBrowserConfig::Initialize();
+			UContentBrowserConfig::Get()->LoadEditorConfig();
+		}
 		const FName ContentBrowserName(*FString::Printf(TEXT("ContentSourcesViewTest%s"), *FGuid::NewGuid().ToString()));
 		{
 			const TSharedRef<SContentSourcesView> View = SNew(SContentSourcesView).ContentBrowserName(ContentBrowserName);

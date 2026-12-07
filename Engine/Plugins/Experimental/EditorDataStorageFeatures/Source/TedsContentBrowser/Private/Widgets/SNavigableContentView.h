@@ -63,6 +63,7 @@ namespace TedsContentBrowser::Private
 		FolderFirst,
 	};
 
+	class FAllLevelQueryResultsNode;
 	class FChangedRowsNode;
 	class FContentSourceSearch;
 	class FRowSearchNode;
@@ -553,6 +554,9 @@ private:
 	// bSortGridDescending
 	TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> MakeTableViewerQueryStack();
 
+	// Sets QueryRows to a node after Rows, the results of AllLevelQueryResults, and returns it
+	TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> AddQueryRowsNode(TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> Rows);
+
 	void BindTableViewerDoubleClick(UE::Editor::DataStorage::RowHandle WidgetRow);
 
 	// Broadcasts OnSelectionChanged for each change of the selection of the table viewer which SelectRowsOnNextTick does not make
@@ -782,6 +786,12 @@ private:
 
 	// The rows of all the levels below the current folder, while a search lists them. Null otherwise
 	TSharedPtr<TedsContentBrowser::Private::FChangedRowsNode> AllLevelRows;
+
+	// The query results of all the levels, before the row filters, while a search lists them. Null otherwise
+	TSharedPtr<TedsContentBrowser::Private::FChangedRowsNode> QueryRows;
+
+	// The query results nodes of all the levels, while a search lists them
+	TArray<TSharedPtr<TedsContentBrowser::Private::FAllLevelQueryResultsNode>> AllLevelQueryResults;
 
 	// The rows above the name sort of ShownRows, which give the rows a new revision for a value changed in place
 	TSharedPtr<TedsContentBrowser::Private::FChangedRowsNode> ChangedRows;

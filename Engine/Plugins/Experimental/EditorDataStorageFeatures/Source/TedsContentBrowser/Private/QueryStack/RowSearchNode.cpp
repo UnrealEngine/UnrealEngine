@@ -11,6 +11,7 @@
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Misc/TextFilterUtils.h"
 #include "Misc/StringBuilder.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "String/Find.h"
 #include "String/ParseTokens.h"
 
@@ -234,6 +235,7 @@ namespace TedsContentBrowser::Private
 
 	void FRowSearchNode::Update(FTimespan AllottedTime)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] FRowSearchNode::Update");
 		const double UpdateSeconds = AllottedTime == UnlimitedTime ? MaxUpdateSeconds : AllottedTime.GetTotalSeconds();
 		const double EndSeconds = FPlatformTime::Seconds() + UpdateSeconds;
 		bool bParentRowsChanged = false;
@@ -257,6 +259,7 @@ namespace TedsContentBrowser::Private
 
 	void FRowSearchNode::QueueParentRows()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] FRowSearchNode::QueueParentRows");
 		const UE::Editor::DataStorage::FRowHandleArrayView ParentRows = Parent->GetRows();
 		TMap<UE::Editor::DataStorage::RowHandle, bool> ParentResults;
 		ParentResults.Reserve(ParentRows.Num());
@@ -305,6 +308,7 @@ namespace TedsContentBrowser::Private
 
 	int32 FRowSearchNode::TestQueuedRows(double EndSeconds)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] FRowSearchNode::TestQueuedRows");
 		// The time is read once for this many rows, so the reads of the clock stay a small part of the update
 		constexpr int32 RowsPerTimeCheck = 16;
 
@@ -407,6 +411,7 @@ namespace TedsContentBrowser::Private
 
 	void FRowSearchNode::PublishRows()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] FRowSearchNode::PublishRows");
 		const UE::Editor::DataStorage::FRowHandleArrayView ParentRows = Parent->GetRows();
 		const UE::Editor::DataStorage::FRowHandleArray::EFlags AddFlags = ParentRows.IsUnique()
 			? UE::Editor::DataStorage::FRowHandleArray::EFlags::IsUnique

@@ -2,6 +2,7 @@
 
 #include "SNavigableContentView.h"
 
+#include "QueryStack/AllLevelQueryResultsNode.h"
 #include "QueryStack/ChangedRowsNode.h"
 #include "QueryStack/RowSearchNode.h"
 #include "ContentBrowserItemWidgets.h"
@@ -32,6 +33,7 @@
 #include "Algo/StableSort.h"
 #include "Containers/Ticker.h"
 #include "CoreGlobals.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Settings/ContentBrowserSettings.h"
 #include "Sidebar/SidebarDrawerConfig.h"
 #include "Sidebar/SSidebar.h"
@@ -1422,6 +1424,7 @@ FReply SNavigableContentView::OnKeyDown(const FGeometry& MyGeometry, const FKeyE
 
 bool SNavigableContentView::IsListedBelowCurrentFolders(UE::Editor::DataStorage::RowHandle Row) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] IsListedBelowCurrentFolders");
 	using namespace UE::Editor::DataStorage;
 
 	const TArray<RowHandle> Path = Hierarchy.IsSet() && Storage->IsRowAssigned(Row) ? BuildPathFromRoot(Row) : TArray<RowHandle>();
@@ -1477,6 +1480,15 @@ void SNavigableContentView::OnContentSourceItemsChanged(TConstArrayView<UE::Edit
 	if (AllLevelRows && (bCanChangePaths || TedsContentBrowser::Private::IsAnyRowChanged(ChangedItems, TConstArrayView<UE::Editor::DataStorage::RowHandle>(AllLevelRows->GetRows()))))
 	{
 		AllLevelRows->MarkValuesChanged();
+	}
+	// A changed row can pass ExcludedItems differently, or move to another parent, which keeps its table
+	if (QueryRows && (ChangedItems.IsEmpty() || TedsContentBrowser::Private::IsAnyRowChanged(ChangedItems, TConstArrayView<UE::Editor::DataStorage::RowHandle>(QueryRows->GetRows()))))
+	{
+		QueryRows->MarkValuesChanged();
+	}
+	for (const TSharedPtr<TedsContentBrowser::Private::FAllLevelQueryResultsNode>& QueryResults : AllLevelQueryResults)
+	{
+		QueryResults->RequestRefresh();
 	}
 	// A changed value can show or hide a row in a search
 	if (SearchNode)
@@ -1540,6 +1552,25 @@ void SNavigableContentView::UpdateHighlightText()
 	{
 		UE::Editor::DataStorage::TableViewerUtils::SetHighlightText(Storage, TableViewer->GetWidgetRowHandle(), FText::FromString(Search->GetFilteringSearchText()));
 	}
+}
+
+TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView::AddQueryRowsNode(TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> Rows)
+{
+	// The row filters below test every row, so they test the rows again only when the queries of AllLevelQueryResults run, at most
+	// every RefreshIntervalSeconds, or when their tables change, as for a row which gets a tag. A filter can read values which change
+	// with no change of the rows, so each run of a query tests the rows again
+	QueryRows = MakeShared<TedsContentBrowser::Private::FChangedRowsNode>(Rows, FSimpleDelegate(),
+		[Storage = Storage, QueryResults = AllLevelQueryResults]()
+		{
+			uint64 Hash = 0;
+			for (const TSharedPtr<TedsContentBrowser::Private::FAllLevelQueryResultsNode>& Results : QueryResults)
+			{
+				Hash = (Hash ^ Storage->CalculateQueryTablesTopologyHash(Results->GetQuery())) * 0x100000001B3ull;
+				Hash = (Hash ^ Results->GetRefreshCount()) * 0x100000001B3ull;
+			}
+			return Hash;
+		});
+	return QueryRows.ToSharedRef();
 }
 
 TSharedPtr<const TedsContentBrowser::Private::FRowTextSearch> SNavigableContentView::MakeTextSearch() const
@@ -1946,11 +1977,14 @@ uint32 SNavigableContentView::GetShownRowsRevision() const
 
 TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView::MakeTableViewerQueryStack()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] MakeTableViewerQueryStack");
 	using namespace UE::Editor::DataStorage;
 
 	NameSortNode.Reset();
 	SearchNode.Reset();
 	AllLevelRows.Reset();
+	QueryRows.Reset();
+	AllLevelQueryResults.Reset();
 	ChangedRows.Reset();
 	// A relation condition with InvalidRowHandle matches every row, so the view shows no row with no current folder, such as while the
 	// root is not mapped
@@ -1974,12 +2008,16 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 			: BadgeFilters.QueryConditions.GetValue();
 		Query.Conditions->Compile(Queries::FEditorStorageQueryConditionCompileContext(Storage));
 	}
-	// The query runs again on each update, because a row can pass ExcludedItems with no change in its table
-	auto MakeQueryResults = [this](FQueryDescription FolderQuery) -> TSharedPtr<QueryStack::IRowNode>
+	// The query of a folder runs again on each update, because a row can pass ExcludedItems with no change in its table. The query of
+	// all the levels can hold every row, so it runs again only for a change
+	auto MakeQueryResults = [this, bListsAllLevels](FQueryDescription FolderQuery) -> TSharedPtr<QueryStack::IRowNode>
 	{
-		return MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
-			MakeShared<QueryStack::FQueryNode>(*Storage, MoveTemp(FolderQuery)),
-			QueryStack::FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
+		const TSharedRef<QueryStack::FQueryNode> QueryNode = MakeShared<QueryStack::FQueryNode>(*Storage, MoveTemp(FolderQuery));
+		if (bListsAllLevels)
+		{
+			return AllLevelQueryResults.Add_GetRef(MakeShared<TedsContentBrowser::Private::FAllLevelQueryResultsNode>(*Storage, QueryNode));
+		}
+		return MakeShared<QueryStack::FRowQueryResultsNode>(*Storage, QueryNode, QueryStack::FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
 	};
 	TArray<TSharedPtr<QueryStack::IRowNode>> FolderRows;
 	if (Hierarchy.IsSet())
@@ -2008,6 +2046,10 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	{
 		// Unique, because a search in a folder and in a folder inside it finds the rows of the inner folder twice
 		Rows = MakeShared<QueryStack::FRowMergeNode>(FolderRows, QueryStack::FRowMergeNode::EMergeApproach::Unique);
+	}
+	if (bListsAllLevels)
+	{
+		Rows = AddQueryRowsNode(Rows);
 	}
 	if (ExcludedItems)
 	{

@@ -34,6 +34,7 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	void FRowFilterNode::Update(FTimespan AllottedTime)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TEDS] FRowFilterNode::Update");
 		// Taken before a new pass is set up, since setting it up is part of the step's work.
 		const uint64 StepStartCycles = FPlatformTime::Cycles64();
 

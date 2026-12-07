@@ -5,6 +5,7 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Hash/xxhash.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace UE::Editor::DataStorage::QueryStack
 {
@@ -124,6 +125,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	void FRowQueryResultsNode::RefreshInternal(FRowHandleArray& TargetRows)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TEDS] FRowQueryResultsNode::Refresh");
 		using namespace UE::Editor::DataStorage::Queries;
 
 		FQueryResult Result = Storage.RunQuery(QueryNode->GetQuery()); // This is optimized to only collect the number of rows.

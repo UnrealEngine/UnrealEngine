@@ -5,7 +5,9 @@
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
 #include "Elements/Framework/TypedElementRowHandleArray.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TedsQueryStackInterfaces.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
 namespace TedsContentBrowser::Private
@@ -19,9 +21,12 @@ namespace TedsContentBrowser::Private
 	class FChangedRowsNode final : public UE::Editor::DataStorage::QueryStack::IRowNode
 	{
 	public:
-		FChangedRowsNode(TSharedPtr<UE::Editor::DataStorage::QueryStack::IRowNode> InParent, FSimpleDelegate InOnRowsChanged)
+		/** InGetTablesHash, if set, also gives the rows a new revision when its hash changes, as for a row which moves to another table */
+		FChangedRowsNode(TSharedPtr<UE::Editor::DataStorage::QueryStack::IRowNode> InParent, FSimpleDelegate InOnRowsChanged,
+			TFunction<uint64()> InGetTablesHash = {})
 			: Parent(MoveTemp(InParent))
 			, OnRowsChanged(MoveTemp(InOnRowsChanged))
+			, GetTablesHash(MoveTemp(InGetTablesHash))
 		{
 		}
 
@@ -62,11 +67,15 @@ namespace TedsContentBrowser::Private
 			{
 				return;
 			}
+			TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] FChangedRowsNode::Update");
 			ParentRevision = Parent->GetRevision();
 			const UE::Editor::DataStorage::FRowHandleArrayView ParentRows = Parent->GetRows();
 			const UE::Editor::DataStorage::FRowHandleArrayView LastRows = LastParentRows.GetRows();
+			const uint64 TablesHash = GetTablesHash ? GetTablesHash() : 0;
 			const bool bAreRowsIdentical = ParentRows.Num() == LastRows.Num()
-				&& FMemory::Memcmp(ParentRows.GetData(), LastRows.GetData(), ParentRows.Num() * sizeof(UE::Editor::DataStorage::RowHandle)) == 0;
+				&& FMemory::Memcmp(ParentRows.GetData(), LastRows.GetData(), ParentRows.Num() * sizeof(UE::Editor::DataStorage::RowHandle)) == 0
+				&& TablesHash == LastTablesHash;
+			LastTablesHash = TablesHash;
 			if (Revision == UninitializedRevisionId || !bAreRowsIdentical)
 			{
 				LastParentRows = UE::Editor::DataStorage::FRowHandleArray(ParentRows);
@@ -84,6 +93,8 @@ namespace TedsContentBrowser::Private
 		TSharedPtr<UE::Editor::DataStorage::QueryStack::IRowNode> Parent;
 		// Runs after the rows differ from the last ones
 		FSimpleDelegate OnRowsChanged;
+		TFunction<uint64()> GetTablesHash;
+		uint64 LastTablesHash = 0;
 		RevisionId ParentRevision = UninitializedRevisionId;
 		RevisionId Revision = UninitializedRevisionId;
 	};

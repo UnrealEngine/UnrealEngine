@@ -19,6 +19,7 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "ITedsTableViewer.h"
 #include "Misc/AutomationTest.h"
@@ -29,6 +30,7 @@
 #include "TedsRowSortNode.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "NavigableContentViewTestWidgets.h"
+#include "QueryStack/AllLevelQueryResultsNode.h"
 #include "QueryStack/RowSearchNode.h"
 #include "Sidebar/SSidebar.h"
 #include "Sidebar/SSidebarContainer.h"
@@ -253,6 +255,7 @@ namespace TedsContentBrowser::Tests
 			{
 				ExcludedItems = [this](RowHandle Row)
 				{
+					++NumExcludedItemsTests;
 					return HiddenLabels.Contains(GetLabel(Row).ToString());
 				};
 			}
@@ -284,6 +287,9 @@ namespace TedsContentBrowser::Tests
 
 		// The labels of the rows which the views of MakeView never show
 		TSet<FString> HiddenLabels;
+
+		// The number of rows which the ExcludedItems of the views of MakeView tested
+		mutable int32 NumExcludedItemsTests = 0;
 
 		// True if the views of MakeView have a navigation tree, as the Verse content source, and false for a flat view, as Fab
 		bool bHasNavigationTree = true;
@@ -1114,6 +1120,115 @@ void FNavigableContentViewSpec::Define()
 			ContentSource->OnItemsChanged().Broadcast({ Apple });
 			UpdateShownRows(*View);
 			TestEqual(TEXT("The renamed row which no longer matches leaves"), GetShownRows(*View), TArray<RowHandle>({ Pear }));
+		});
+
+		It("FiltersTheRowsOfAllTheLevelsAgainOnlyWhenTheyChange", [this]()
+		{
+			Fixture->HiddenLabels.Add(TEXT("Beet"));
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			Fixture->AddItem(TEXT("Beet"), Fruits);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->SetSearchText(FText::FromString(TEXT("e")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows below the folder, without the excluded one"), GetShownRows(*View), TArray<RowHandle>({ Apple }));
+
+			// The query of all the levels runs again only at its refresh interval, which the updates can reach on a slow machine
+			const int32 NumTests = Fixture->NumExcludedItemsTests;
+			const double StartSeconds = FPlatformTime::Seconds();
+			UpdateShownRows(*View);
+			UpdateShownRows(*View);
+			if (FPlatformTime::Seconds() - StartSeconds < TedsContentBrowser::Private::FAllLevelQueryResultsNode::RefreshIntervalSeconds)
+			{
+				TestEqual(TEXT("The rows tested by ExcludedItems after the updates with no change"), Fixture->NumExcludedItemsTests, NumTests);
+			}
+
+			const RowHandle Pear = Fixture->AddItem(TEXT("Pear"), Fruits);
+			UpdateShownRows(*View);
+			TestTrue(TEXT("A new row is filtered"), Fixture->NumExcludedItemsTests > NumTests);
+			TestEqual(TEXT("The rows with the new one"), GetShownRows(*View), TArray<RowHandle>({ Apple, Pear }));
+		});
+
+		It("HidesARowOfAllTheLevelsWhichGetsTheHiddenTag", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const RowHandle Apricot = Fixture->AddItem(TEXT("Apricot"), Fruits);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->SetSearchText(FText::FromString(TEXT("ap")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows which match"), GetShownRows(*View), TArray<RowHandle>({ Apple, Apricot }));
+
+			Storage->AddColumn<FHideRowFromUITag>(Apple);
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows without the hidden one"), GetShownRows(*View), TArray<RowHandle>({ Apricot }));
+		});
+
+		It("ExcludesARowOfAllTheLevelsWhenTheContentSourceChangesIt", [this]()
+		{
+			Fixture->HiddenLabels.Add(TEXT("Beet"));
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const RowHandle Apricot = Fixture->AddItem(TEXT("Apricot"), Fruits);
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
+			View->Search->SetSearchText(FText::FromString(TEXT("ap")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows which match"), GetShownRows(*View), TArray<RowHandle>({ Apple, Apricot }));
+
+			// ExcludedItems changes with no change of the rows
+			Fixture->HiddenLabels.Add(TEXT("Apple"));
+			ContentSource->OnItemsChanged().Broadcast({ Apple });
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows without the excluded one"), GetShownRows(*View), TArray<RowHandle>({ Apricot }));
+		});
+
+		It("ListsARowWhichMovesBelowTheCurrentFolderWhenTheContentSourceChangesIt", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Veggies = Fixture->AddFolder(TEXT("Veggies"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Veggies);
+			const RowHandle Apricot = Fixture->AddItem(TEXT("Apricot"), Fruits);
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
+			View->NavigateTo(Fruits);
+			View->Search->SetSearchText(FText::FromString(TEXT("ap")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows below the current folder"), GetShownRows(*View), TArray<RowHandle>({ Apricot }));
+
+			// A move keeps the table of the row
+			if (!TestTrue(TEXT("The row moves"), Fixture->MoveRow(Apple, Fruits)))
+			{
+				return;
+			}
+			ContentSource->OnItemsChanged().Broadcast({ Apple });
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows with the moved one"), GetShownRows(*View), TArray<RowHandle>({ Apple, Apricot }));
+		});
+
+		It("ListsARowWhichMovesBelowTheCurrentFolderWithNoEvent", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Veggies = Fixture->AddFolder(TEXT("Veggies"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Veggies);
+			const RowHandle Apricot = Fixture->AddItem(TEXT("Apricot"), Fruits);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->NavigateTo(Fruits);
+			View->Search->SetSearchText(FText::FromString(TEXT("ap")));
+			UpdateShownRows(*View);
+			if (!TestTrue(TEXT("The row moves"), Fixture->MoveRow(Apple, Fruits)))
+			{
+				return;
+			}
+			// The query of all the levels runs again within its refresh interval
+			const double EndSeconds = FPlatformTime::Seconds() + 4.0 * TedsContentBrowser::Private::FAllLevelQueryResultsNode::RefreshIntervalSeconds;
+			do
+			{
+				FPlatformProcess::Sleep(0.05f);
+				UpdateShownRows(*View);
+			}
+			while (GetShownRows(*View).Num() < 2 && FPlatformTime::Seconds() < EndSeconds);
+			TestEqual(TEXT("The rows with the moved one"), GetShownRows(*View), TArray<RowHandle>({ Apple, Apricot }));
 		});
 
 		It("MatchesEveryWordInTheCurrentFolderOnly", [this]()

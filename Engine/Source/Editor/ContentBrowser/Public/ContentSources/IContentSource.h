@@ -119,8 +119,9 @@ namespace UE::Editor::ContentBrowser
 		// that are children of the current navigable row. Include the navigable rows in this query to show them too.
 		DataStorage::FQueryDescription QueryDescription;
 
-		// Return true to hide the given item from the view, regardless of the query. The view runs the test again on each update of
-		// its rows. Leave unset to show all items
+		// Return true to hide the given item from the view, regardless of the query. The view runs the test again when its rows
+		// change, for the items which OnItemsChanged names, and, while it lists the items of all the levels, at most every half
+		// second. Leave unset to show all items
 		UE_INTERNAL TFunction<bool(DataStorage::RowHandle Row)> ExcludedItems;
 
 		// The columns shown in the table viewer
