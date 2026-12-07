@@ -8,6 +8,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/TypeHash.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMBytecode.h"
 #include "VerseVM/VVMBytecodeEmitter.h"
@@ -186,7 +187,7 @@ inline uint32 GetTypeHash(const CSymbolEntry& InEntry)
 {
 	// We're hashing the bits that we use for tagging here to avoid needing to collide for each class/constructor function.
 	// For more details, see the comment in `VVMCodeGenerator.cpp`, in [Extra placeholders].
-	return UE::Private::MurmurFinalize32(static_cast<uint32>(reinterpret_cast<UPTRINT>(InEntry.Definition)));
+	return UE::MurmurFinalize32(static_cast<uint32>(reinterpret_cast<UPTRINT>(InEntry.Definition)));
 }
 
 /// Symbol table allowing the code generator to lookup previously-compiled definitions' bytecode so that definitions can be compiled out-of-order.
