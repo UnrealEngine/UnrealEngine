@@ -821,7 +821,7 @@ void UPCGNode::SetSettingsInterface(UPCGSettingsInterface* InSettingsInterface, 
 		if (ensure(SettingsInterface->GetOuter() == this))
 		{
 #if WITH_EDITOR
-			SettingsInterface->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+			SettingsInterface->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors);
 #endif
 			SettingsInterface->MarkAsGarbage();
 		}
