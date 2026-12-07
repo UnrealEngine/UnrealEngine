@@ -11,6 +11,7 @@
 #include "EditApi/NiagaraEditApiLiterals.h"
 #include "EditApi/NiagaraEditApiParameterBindings.h"
 #include "EditApi/NiagaraEditApiRenderers.h"
+#include "EditApi/NiagaraEditApiScripts.h"
 #include "EditApi/NiagaraEditApiSimulationStages.h"
 #include "EditApi/NiagaraEditApiSystems.h"
 #include "EditApi/NiagaraEditApiStacks.h"
@@ -30,6 +31,7 @@ void UNiagaraEditApiSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Literals = NewObject<UNiagaraEditApiLiterals>(this);
 	ParameterBindings = NewObject<UNiagaraEditApiParameterBindings>(this);
 	Renderers = NewObject<UNiagaraEditApiRenderers>(this);
+	Scripts = NewObject<UNiagaraEditApiScripts>(this);
 	SimulationStages = NewObject<UNiagaraEditApiSimulationStages>(this);
 	Systems = NewObject<UNiagaraEditApiSystems>(this);
 	Stacks = NewObject<UNiagaraEditApiStacks>(this);

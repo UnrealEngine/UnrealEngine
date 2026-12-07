@@ -16,6 +16,7 @@ class UNiagaraEditApiLightweight;
 class UNiagaraEditApiLiterals;
 class UNiagaraEditApiParameterBindings;
 class UNiagaraEditApiRenderers;
+class UNiagaraEditApiScripts;
 class UNiagaraEditApiSimulationStages;
 class UNiagaraEditApiSystems;
 class UNiagaraEditApiStacks;
@@ -61,6 +62,9 @@ public:
 
 	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UNiagaraEditApiRenderers> Renderers;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UNiagaraEditApiScripts> Scripts;
 
 	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UNiagaraEditApiSimulationStages> SimulationStages;
