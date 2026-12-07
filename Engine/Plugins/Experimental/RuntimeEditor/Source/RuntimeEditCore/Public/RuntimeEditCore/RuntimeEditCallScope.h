@@ -15,7 +15,7 @@ namespace UE::RuntimeEdit
 	 *
 	 * How it is used:
 	 * - The host opens a scope around the tool call, with the requester it built from its own state.
-	 * - The tool calls Capture() once, at entry, and refuses to write when nothing is captured.
+	 * - The tool calls Capture() once, at entry. A write in a game needs a captured requester: ResolveCallTarget gives the rule.
 	 *
 	 * Rules:
 	 * - Covers only what runs before the scope closes. Capture() returns a copy, safe to keep for an asynchronous continuation.
