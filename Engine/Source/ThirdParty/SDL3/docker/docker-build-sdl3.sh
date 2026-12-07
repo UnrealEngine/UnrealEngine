@@ -25,17 +25,39 @@ if [ $UID -eq 0 ]; then
 		sed -i s/^mirrorlist=http/#mirrorlist=http/g /etc/yum.repos.d/*.repo
 
 		# now install stuff
-		yum install -y epel-release
-		yum install -y cmake3 make gcc-c++
-		yum install -y libXcursor-devel libXinerama-devel libxi-dev libXrandr-devel libXScrnSaver-devel libXi-devel libXtst-devel mesa-libGL-devel mesa-libEGL-devel pulseaudio-libs-devel wayland-protocols-devel wayland-devel libxkbcommon-devel mesa-libwayland-egl-devel alsa-lib-devel libudev-devel
+		yum install -y epel-release || exit 1
+		yum install -y cmake3 make gcc-c++ || exit 1
+		yum install -y libXcursor-devel libXinerama-devel libxi-dev libXrandr-devel libXScrnSaver-devel libXi-devel libXtst-devel mesa-libGL-devel mesa-libEGL-devel pulseaudio-libs-devel wayland-protocols-devel wayland-devel libxkbcommon-devel mesa-libwayland-egl-devel alsa-lib-devel libudev-devel || exit 1
 	elif [ ${DISTRO} == "Rocky8" ]; then
-		yum install -y epel-release
+		yum install -y epel-release || exit 1
 		yum install -y gcc gcc-c++ git-core make cmake \
-			alsa-lib-devel pulseaudio-libs-devel pipewire-devel libX11-devel \
+			alsa-lib-devel pulseaudio-libs-devel libX11-devel \
 			libXext-devel libXrandr-devel libXcursor-devel libXfixes-devel \
 			libXi-devel libXScrnSaver-devel libXtst-devel dbus-devel systemd-devel \
 			mesa-libGL-devel libxkbcommon-devel mesa-libGLES-devel \
-			mesa-libEGL-devel vulkan-devel wayland-devel wayland-protocols-devel libdrm-devel
+			mesa-libEGL-devel vulkan-devel wayland-devel wayland-protocols-devel libdrm-devel \
+			python39 python39-pip || exit 1
+
+		# SDL only enables its PipeWire backend against libpipewire-0.3 >= 0.3.44, and Rocky 8 ships 0.3.6,
+		# so without this the backend is silently left out and SDL falls back to PulseAudio. SDL dlopens
+		# libpipewire at runtime, so this build is only used for its headers and library name; nothing from
+		# it is linked into or shipped with SDL. Most features are disabled to keep the dependencies to the
+		# packages above.
+		PipeWireVersion=1.0.5
+		PipeWireSha256=c5a5de26d684a1a84060ad7b6131654fb2835e03fccad85059be92f8e3ffe993
+		python3.9 -m pip install 'meson==1.4.1' 'ninja==1.11.1.1' || exit 1
+		mkdir -p /pipewire-src || exit 1
+		pushd /pipewire-src
+		curl -sSfL -o pipewire-${PipeWireVersion}.tar.gz https://gitlab.freedesktop.org/pipewire/pipewire/-/archive/${PipeWireVersion}/pipewire-${PipeWireVersion}.tar.gz || exit 1
+		echo "${PipeWireSha256}  pipewire-${PipeWireVersion}.tar.gz" | sha256sum -c - || exit 1
+		tar xzf pipewire-${PipeWireVersion}.tar.gz || exit 1
+		cd pipewire-${PipeWireVersion}
+		meson setup build --prefix=/opt/pipewire --libdir=lib64 --buildtype=release \
+			-Dauto_features=disabled -Dsession-managers='[]' -Dexamples=disabled -Dtests=disabled \
+			-Dpipewire-alsa=disabled -Dpipewire-jack=disabled -Dpipewire-v4l2=disabled -Ddocs=disabled -Dman=disabled \
+			-Dflatpak=disabled -Dsystemd-user-service=disabled -Dlegacy-rtkit=false || exit 1
+		ninja -C build install || exit 1
+		popd
 
 	else
 		echo Unsupported distro ${DISTRO}
@@ -55,6 +77,11 @@ fi
 
 export VULKAN_SDK=/Vulkan
 export SDL_DIR=/SDL-gui-backend
+
+# PipeWire built above for the Rocky 8 image.
+if [ -d /opt/pipewire/lib64/pkgconfig ]; then
+	export PKG_CONFIG_PATH=/opt/pipewire/lib64/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}
+fi
 
 export ARCH=$(uname -m)
 
@@ -84,12 +111,20 @@ BuildWithOptions()
 
 	# first build SDL3 lib
 	set -x
-	cmake3 $Options -DCMAKE_C_FLAGS="${Cflags}" $SdlDir
+	cmake3 $Options -DCMAKE_C_FLAGS="${Cflags}" $SdlDir || exit 1
 	set +x
 
-	make -j${CORES}
+	# A missing or too old dependency silently drops an SDL backend, so make sure the PipeWire audio backend
+	# made it in and is loaded at runtime rather than linked.
+	# Match only a real #define: CMake writes a disabled option as a "/* #undef ... */" comment.
+	if [ -d /opt/pipewire ] && ! grep -qsE "^#define SDL_AUDIO_DRIVER_PIPEWIRE_DYNAMIC " include-config-*/build_config/SDL_build_config.h; then
+		echo "error: SDL was configured without its dynamically loaded PipeWire audio backend."
+		exit 1
+	fi
 
-	mv $StaticLibName ../$SdlLibName
+	make -j${CORES} || exit 1
+
+	mv $StaticLibName ../$SdlLibName || exit 1
 	popd
 }
 

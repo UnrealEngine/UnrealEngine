@@ -251,6 +251,13 @@ OPTS+=(-DSDL_STATIC=ON)
 OPTS+=(-DSDL_SHARED=OFF)
 OPTS+=(-DSDL_KMSDRM=OFF)
 OPTS+=(-DSDL_TESTS=${SDL_TESTS})
+# Match the backends in the docker build, which has no dev packages for these. Otherwise they get picked up from
+# the host and local testing runs a different SDL than the one that ships.
+OPTS+=(-DSDL_IBUS=OFF)
+OPTS+=(-DSDL_FRIBIDI=OFF)
+OPTS+=(-DSDL_WAYLAND_LIBDECOR=OFF)
+OPTS+=(-DSDL_SNDIO=OFF)
+OPTS+=(-DSDL_LIBTHAI=OFF)
 
 # build Debug with -fPIC so it's usable in any type of build
 BuildWithOptions Debug            libSDL3.a  libSDL3_fPIC_Debug.a ${SDL_DIR}      "-gdwarf-4 -fPIC"  -DCMAKE_BUILD_TYPE=Debug   -DSDL_STATIC_PIC=ON    "${OPTS[@]}"
