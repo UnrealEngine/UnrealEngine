@@ -2712,7 +2712,15 @@ void JNICALL UE::Jni::FGameActivity::nativeOnThermalStatusChangedListener(JNIEnv
 		break;
 	}
 
-	FCoreDelegates::OnTemperatureChange.Broadcast(Severity);
+	// Java main thread: the bindings are UObjects, and pinning them blocks for the whole of any GC in progress (ANR).
+	// Before the task graph runs nothing can be bound yet; GThermalStatus above already holds the status.
+	if (FTaskGraphInterface::IsRunning())
+	{
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [Severity]()
+		{
+			FCoreDelegates::OnTemperatureChange.Broadcast(Severity);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+	}
 }
 
 static void OnTrimMessage(int MemoryTrimValue)

@@ -45,6 +45,7 @@
 #include "PreLoadScreenManager.h"
 #include "Misc/EmbeddedCommunication.h"
 #include "Async/Async.h"
+#include "Async/ManualResetEvent.h"
 #include <android/sensor.h>
 
 #include "HAL/ExceptionHandling.h"
@@ -328,6 +329,8 @@ static void IssueConsoleCommand(FString Command)
 
 // The event thread locks this whenever the window unavailable during early init, pause and resume.
 FCriticalSection GAndroidWindowLock;
+// Legacy window behavior: AndroidMain must not take GAndroidWindowLock before the event thread's initial lock.
+static UE::FManualResetEvent GEventThreadHoldsInitialWindowLock;
 static bool bAppIsActive_EventThread = false;
 static bool bHasFocus = false;
 static bool bHasWindow = false;
@@ -754,6 +757,10 @@ int32 AndroidMain(struct android_app* state)
 		// Note: this is unlocked after Android's PlatformCreateDynamicRHI when the RHI is then able to process window changes.
 		// We don't wait for all of preinit to complete as PreLoadScreens will need to process events during preinit.
 
+		// The glue no longer blocks onStart until the event thread is running, so it can reach its initial lock after
+		// us; taking the lock first would leave it blocked forever and nothing would ever activate the app.
+		GEventThreadHoldsInitialWindowLock.Wait();
+
 		UE_LOGF(LogAndroid, Log, "PreInit android HW window lock. bAppIsActive_EventThread=%d", bAppIsActive_EventThread);
 		GAndroidWindowLock.Lock();
 	}
@@ -1039,6 +1046,7 @@ static void* AndroidEventThreadWorker( void* param )
 		// window is initially invalid/locked.
 		UE_LOGF(LogAndroid, Log, "AndroidEventThreadWorker, Initial HW window lock.");
 		GAndroidWindowLock.Lock();
+		GEventThreadHoldsInitialWindowLock.Notify();
 	}
 
 	DEVELOPER_LOG_COMMANDCB_CASE(AndroidEventThreadWorker_BeforeWhile);
@@ -2133,6 +2141,12 @@ static void OnAppCommandCB(struct android_app* app, int32_t cmd)
 		 */
 		DEVELOPER_LOG_COMMANDCB_CASE(APP_CMD_WINDOW_RESIZED);
 		UE_LOGF(LogAndroid, Log, "Case APP_CMD_WINDOW_RESIZED");
+		// Reached late, after surfaceDestroyed stopped waiting: the window may already be abandoned (negative size).
+		if (FAndroidWindow::IsWindowGoingAway(app->window))
+		{
+			UE_LOGF(LogAndroid, Log, "Ignoring APP_CMD_WINDOW_RESIZED for window %p that is going away", app->window);
+			break;
+		}
 		FAppEventManager::GetInstance()->EnqueueAppEvent(APP_EVENT_STATE_WINDOW_RESIZED, FAppEventData(app->window));
 		break;
 	case APP_CMD_WINDOW_REDRAW_NEEDED:
