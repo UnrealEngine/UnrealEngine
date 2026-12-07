@@ -316,8 +316,8 @@ public interface IDataStoreTableObject<TObjectType> where TObjectType : struct, 
 	static abstract byte[] Serialize(TObjectType self);
 	static abstract void Deserialize(byte[] payload, out TObjectType record);
 
-	/// <summary>Validate a complete incoming record before importing it.</summary>
-	static virtual void ValidateImport(TObjectType record) { }
+	/// <summary>Describe a source inconsistency that does not prevent importing a complete record.</summary>
+	static virtual string? GetImportWarning(TObjectType record) => null;
 
 	/// <summary>Merge observed state for one key without I/O, use refresh or mutation allocation.</summary>
 	/// <remarks>Only tables declaring merge capabilities implement this; regional presence is not inferred.</remarks>

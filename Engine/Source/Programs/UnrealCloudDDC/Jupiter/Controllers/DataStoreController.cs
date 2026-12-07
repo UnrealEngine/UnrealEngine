@@ -274,7 +274,7 @@ public class DataStoreController : ControllerBase
 
 	private async Task<IActionResult> InsertAsync<T>(string keyspace, string prefix, string key, DataStorePutRequest request, CancellationToken cancellationToken) where T : struct, IDataStoreTableObject<T>
 	{
-		IActionResult? error = Decode(request.Payload, false, out T record);
+		IActionResult? error = Decode(request.Payload, out T record);
 		if (error != null)
 		{
 			return error;
@@ -325,7 +325,7 @@ public class DataStoreController : ControllerBase
 			{
 				return Error(400, "invalid_request", "Each record requires a 40-digit hexadecimal key.");
 			}
-			IActionResult? error = Decode(entry.Payload, true, out records[index]);
+			IActionResult? error = Decode(entry.Payload, out records[index]);
 			if (error != null)
 			{
 				return error;
@@ -340,6 +340,11 @@ public class DataStoreController : ControllerBase
 		for (int index = 0; index < records.Length; index++)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
+			string? warning = T.GetImportWarning(records[index]);
+			if (warning != null)
+			{
+				_logger.LogWarning("Importing {RecordType} record {Keyspace}/{Prefix}/{Key} with inconsistent source data: {Warning}", typeof(T).Name, keyspace, prefix, keys[index], warning);
+			}
 			DataStoreMergeOutcome outcome = await local.MergeAsync(new KeyspaceId(keyspace), prefix, keys[index], T.WithStorageState(records[index], true), cancellationToken);
 			changed[index] = outcome != DataStoreMergeOutcome.NoOp;
 			inserted[index] = outcome == DataStoreMergeOutcome.Inserted;
@@ -357,7 +362,7 @@ public class DataStoreController : ControllerBase
 		return Ok(new DataStoreMergeResponse { Changed = changed, Inserted = inserted });
 	}
 
-	private IActionResult? Decode<T>(ReadOnlyMemory<byte> payload, bool import, out T record) where T : struct, IDataStoreTableObject<T>
+	private IActionResult? Decode<T>(ReadOnlyMemory<byte> payload, out T record) where T : struct, IDataStoreTableObject<T>
 	{
 		record = default;
 		// An absent CB binary field is default memory; an explicitly empty binary field retains its input buffer.
@@ -376,10 +381,6 @@ public class DataStoreController : ControllerBase
 				throw new InvalidDataException("Invalid serialized Blob record length.");
 			}
 			T.Deserialize(payload.ToArray(), out record);
-			if (import)
-			{
-				T.ValidateImport(record);
-			}
 		}
 		catch (Exception exception) when (exception is InvalidDataException or ArgumentException)
 		{

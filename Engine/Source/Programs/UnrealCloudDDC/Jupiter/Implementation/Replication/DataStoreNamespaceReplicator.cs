@@ -602,6 +602,8 @@ namespace Jupiter.Implementation
 								if (!complete)
 								{
 									Interlocked.Increment(ref failures);
+									// Later legacy records must not win before this segment can be retried.
+									return;
 								}
 								if (replicated)
 								{
@@ -612,7 +614,8 @@ namespace Jupiter.Implementation
 							catch (Exception exception) when (exception is not OperationCanceledException)
 							{
 								Interlocked.Increment(ref failures);
-								_logger.LogError(exception, "{Name} failed to replicate segment {Segment} for {Keyspace}/{Prefix}; the next discovery will retry it", _name, segment.SegmentId, segment.Keyspace, segment.Prefix);
+								_logger.LogError(exception, "{Name} failed to replicate segment {Segment} for {Keyspace}/{Prefix}; stopping this prefix until the next discovery retries it", _name, segment.SegmentId, segment.Keyspace, segment.Prefix);
+								return;
 							}
 							finally
 							{

@@ -326,13 +326,15 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 		DataStoreSegmentReplicationLogEvent good = source.Add(Segment(latest));
 		using (DataStoreReplicator importer = Replicator(hub, new ClientFactory(() => new HttpClient(source, false))))
 		{
-			Assert.IsTrue(await importer.TriggerNewReplicationsAsync());
+			Assert.IsFalse(await importer.TriggerNewReplicationsAsync());
+			Assert.IsFalse(source.Downloads.ContainsKey(good.SegmentId.ToString()));
+			Assert.IsNull(await hub.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreRefRecord>().ReadWithoutRefreshAsync(Keyspace, "bucket", Key, default));
+			source.Bytes[bad.SegmentId.ToString()] = Segment(Record(1));
+			Assert.IsTrue(await importer.TriggerNewReplicationsAsync(), "Retry the failed segment before importing later records.");
 			Assert.AreEqual(latest.Metadata, (await ReadAsync(hub)).Metadata);
 			Assert.IsFalse(hubObjects.Contains($"Objects/Ref/{Keyspace}/bucket/{good.SegmentId}.bulk"));
 			await FlushRefsAsync(hub);
 			Assert.AreEqual(1, RefSegments(hubObjects));
-			source.Bytes[bad.SegmentId.ToString()] = Segment(Record(1));
-			Assert.IsTrue(await importer.TriggerNewReplicationsAsync(), "The high water mark cannot skip an earlier failed segment.");
 			Assert.AreEqual(2, source.Downloads[bad.SegmentId.ToString()]);
 			Assert.AreEqual(1, source.Downloads[good.SegmentId.ToString()]);
 			Assert.IsFalse(await importer.TriggerNewReplicationsAsync());
@@ -666,6 +668,63 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 	}
 
 	[TestMethod]
+	[DataRow("missing")]
+	[DataRow("http")]
+	[DataRow("truncated")]
+	[DataRow("record")]
+	public async Task FailedSegmentStopsItsPrefixAndRetriesBeforeLaterLegacyRecordsAsync(string failure)
+	{
+		IHost host = await CreateHostAsync(new());
+		using InventoryHandler source = new();
+		byte[] firstPayload = CbObject.Build(writer => writer.WriteString("version", "first")).GetView().ToArray();
+		byte[] laterPayload = CbObject.Build(writer => writer.WriteString("version", "later")).GetView().ToArray();
+		DataStoreRefRecord firstRecord = new(BlobId.FromBlob(firstPayload), firstPayload);
+		byte[] firstBytes = Segment(firstRecord);
+		DataStoreSegmentReplicationLogEvent first = source.Add(firstBytes);
+		DataStoreSegmentReplicationLogEvent later = source.Add(Segment(new DataStoreRefRecord(BlobId.FromBlob(laterPayload), laterPayload)));
+		DataStoreSegmentReplicationLogEvent independent = source.Add(Segment(Record(1)), "independent");
+		string firstId = first.SegmentId.ToString();
+		string laterId = later.SegmentId.ToString();
+		string independentId = independent.SegmentId.ToString();
+		if (failure == "missing" || failure == "http")
+		{
+			HttpStatusCode status = failure == "missing" ? HttpStatusCode.NotFound : HttpStatusCode.InternalServerError;
+			source.GetDownloadStatus = segment => segment == firstId ? status : HttpStatusCode.OK;
+		}
+		else if (failure == "truncated")
+		{
+			source.Bytes[firstId] = firstBytes[..^1];
+		}
+		else
+		{
+			byte[] invalid = firstBytes.ToArray();
+			// Keep the transport length intact but make the Ref's declared payload length invalid.
+			Array.Fill(invalid, (byte)127, CbObjectStreamHeader.HeaderSize + 24 + 20, 4);
+			source.Bytes[firstId] = invalid;
+		}
+		source.Events.Reverse();
+		using DataStoreReplicator importer = Replicator(host, new ClientFactory(() => new HttpClient(source, false)));
+		Assert.IsTrue(await importer.TriggerNewReplicationsAsync(), "An independent prefix still makes progress.");
+		Assert.AreEqual(1, source.Downloads[firstId]);
+		Assert.IsFalse(source.Downloads.ContainsKey(laterId), "A later segment must not overtake the failed segment.");
+		Assert.AreEqual(1, source.Downloads[independentId]);
+		DataStoreTable<DataStoreRefRecord> refs = host.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreRefRecord>();
+		Assert.IsNull(await refs.ReadWithoutRefreshAsync(Keyspace, "bucket", Key, default));
+		Assert.IsNotNull(await refs.ReadWithoutRefreshAsync(Keyspace, "independent", Key, default));
+		source.GetDownloadStatus = null;
+		source.Bytes[firstId] = firstBytes;
+		Assert.IsTrue(await importer.TriggerNewReplicationsAsync());
+		CollectionAssert.AreEqual(new[] { firstId, firstId, laterId }, source.DownloadOrder.Where(segment => segment != independentId).ToArray());
+		DataStoreRefRecord actual = await ReadAsync(host);
+		Assert.AreEqual(firstRecord.BlobHash, actual.BlobHash, "Retry ordering must preserve the first legacy value.");
+		CollectionAssert.AreEqual(firstPayload, actual.Blob);
+		Assert.IsFalse(await importer.TriggerNewReplicationsAsync(), "Completed segments retain their receipts.");
+		Assert.AreEqual(2, source.Downloads[firstId]);
+		Assert.AreEqual(1, source.Downloads[laterId]);
+		Assert.AreEqual(1, source.Downloads[independentId]);
+	}
+
+	[TestMethod]
 	[DataRow(TableType.Ref)]
 	[DataRow(TableType.Cid)]
 	public async Task OrderedConflictsKeepFirstImportedMappingAsync(TableType type)
@@ -740,6 +799,7 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 		public Func<string, CancellationToken, Task>? BeforeInventory { get; set; }
 		public Func<List<DataStoreReplicationPartition>, List<DataStoreReplicationPartition>>? TransformDiscovery { get; set; }
 		public Func<List<DataStoreSegmentReplicationLogEvent>, List<DataStoreSegmentReplicationLogEvent>>? TransformInventory { get; set; }
+		public Func<string, HttpStatusCode>? GetDownloadStatus { get; set; }
 		public HttpStatusCode DiscoveryStatus { get; set; } = HttpStatusCode.OK;
 		public ConcurrentQueue<string> DownloadOrder { get; } = new();
 		public ConcurrentBag<string> Inventories { get; } = new();
@@ -800,6 +860,11 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 				if (Gate is { } gate)
 				{
 					await gate.Task.WaitAsync(cancellationToken);
+				}
+				HttpStatusCode status = GetDownloadStatus?.Invoke(segment) ?? HttpStatusCode.OK;
+				if (status != HttpStatusCode.OK)
+				{
+					return new(status);
 				}
 				if (CreateContent is { } create)
 				{

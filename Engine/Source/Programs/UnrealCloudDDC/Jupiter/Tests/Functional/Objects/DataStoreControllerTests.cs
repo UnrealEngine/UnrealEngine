@@ -320,17 +320,25 @@ public class DataStoreControllerTests : FunctionalTestBase
 	}
 
 	[TestMethod]
-	public async Task ImportHashValidationDoesNotApplyToOrdinaryPutAsync()
+	[DataRow("application/json")]
+	[DataRow("application/x-ue-cb")]
+	public async Task InconsistentInlineHashIsPreservedByMergeAndOrdinaryPutAsync(string mediaType)
 	{
 		byte[] payload = RefPayload();
 		payload[0] ^= 1;
 		using HttpResponseMessage merge = await SendModelAsync(HttpMethod.Post, MergePath("ref"), new DataStoreMergeRequest
 		{
 			Records = new[] { new DataStoreMergeEntry { Key = Key, Payload = payload } },
-		});
-		await AssertProblemAsync(merge, HttpStatusCode.BadRequest, "invalid_payload");
-		using HttpResponseMessage put = await SendModelAsync(HttpMethod.Put, PathFor("ref"), new DataStorePutRequest { Payload = payload, IsFinalized = true });
+		}, mediaType);
+		Assert.AreEqual(HttpStatusCode.OK, merge.StatusCode, await merge.Content.ReadAsStringAsync());
+		CollectionAssert.AreEqual(payload, (await Local<DataStoreRefRecord>().FindAsync(new KeyspaceId("default"), "ab", NativeKey(), refresh: false)).Payload);
+		_resolver.Verify(r => r.ResolveReferencesAsync(It.IsAny<NamespaceId>(), It.IsAny<CbObject>(), It.IsAny<CancellationToken>()), Times.Never);
+		const string PutPrefix = "fresh-put";
+		Assert.IsFalse((await Local<DataStoreRefRecord>().FindAsync(new KeyspaceId("default"), PutPrefix, NativeKey(), refresh: false)).Found);
+		using HttpResponseMessage put = await SendModelAsync(HttpMethod.Put, PathFor("ref", PutPrefix), new DataStorePutRequest { Payload = payload, IsFinalized = true }, mediaType);
 		Assert.AreEqual(HttpStatusCode.NoContent, put.StatusCode, await put.Content.ReadAsStringAsync());
+		CollectionAssert.AreEqual(payload, (await Local<DataStoreRefRecord>().FindAsync(new KeyspaceId("default"), PutPrefix, NativeKey(), refresh: false)).Payload);
+		_resolver.Verify(r => r.ResolveReferencesAsync(It.IsAny<NamespaceId>(), It.IsAny<CbObject>(), It.IsAny<CancellationToken>()), Times.Once);
 	}
 
 	[TestMethod]

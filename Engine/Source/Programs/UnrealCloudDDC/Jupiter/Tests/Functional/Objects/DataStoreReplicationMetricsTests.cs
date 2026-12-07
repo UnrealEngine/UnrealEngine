@@ -158,7 +158,7 @@ public class DataStoreReplicationMetricsTests : FunctionalTestBase
 		AssertMeasurements(measurements, 0);
 		listener.RecordObservableInstruments();
 		Assert.IsTrue(gauges[Lag] >= 180);
-		Assert.AreEqual(failure == "canceled" ? 0 : 1, gauges[Coverage]);
+		Assert.AreEqual(0, gauges[Coverage], "A failed segment leaves the prefix incompletely examined.");
 		Assert.IsTrue(gauges[Age] >= 0);
 		handler.SetupRequest(Url(segment)).ReturnsResponse(bytes, "application/octet-stream");
 		Assert.IsTrue(await replicator.TriggerNewReplicationsAsync());

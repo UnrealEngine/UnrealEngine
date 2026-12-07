@@ -179,7 +179,11 @@ public class DataStoreTableService : IDataStoreTableService
 			_tables.Add(type, new TableRegistration(table, isLocal, T.MergeCapabilities, (keyspace, prefix, key, payload, cancellationToken) =>
 			{
 				T.Deserialize(payload, out T record);
-				T.ValidateImport(record);
+				string? warning = T.GetImportWarning(record);
+				if (warning != null)
+				{
+					_logger.LogWarning("Importing {TableType} record {Keyspace}/{Prefix}/{Key} with inconsistent source data: {Warning}", type, keyspace, prefix, key, warning);
+				}
 				return table.MergeAsync(keyspace, prefix, key, T.WithStorageState(record, true), cancellationToken);
 			}));
 			_typeToName.Add(typeof(T), type);

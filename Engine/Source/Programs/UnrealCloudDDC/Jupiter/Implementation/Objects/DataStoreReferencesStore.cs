@@ -359,12 +359,16 @@ internal record struct DataStoreRefRecord : IDataStoreTableObject<DataStoreRefRe
 		return record;
 	}
 
-	public static void ValidateImport(DataStoreRefRecord record)
+	public static string? GetImportWarning(DataStoreRefRecord record)
 	{
-		if (record.Blob.Length != 0 && IoHash.Compute(record.Blob) != record.BlobHash)
+		if (record.Blob.Length == 0)
 		{
-			throw new InvalidDataException("Imported Ref payload does not match its content hash.");
+			return null;
 		}
+		IoHash computedHash = IoHash.Compute(record.Blob);
+		return computedHash != record.BlobHash
+			? $"Ref inline payload has hash {computedHash}, but its stored hash is {record.BlobHash} ({record.Blob.Length} bytes); preserving the source record."
+			: null;
 	}
 
 	public static DataStoreMergeResult<DataStoreRefRecord> Merge(DataStoreRefRecord? resident, DataStoreRefRecord incoming)

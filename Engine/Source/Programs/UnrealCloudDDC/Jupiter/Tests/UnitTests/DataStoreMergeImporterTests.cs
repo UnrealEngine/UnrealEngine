@@ -16,6 +16,7 @@ using Jupiter.Controllers;
 using Jupiter.DataStore;
 using Jupiter.Implementation;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -423,12 +424,44 @@ public class DataStoreMergeImporterTests
 	}
 
 	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task InconsistentInlineHashWarnsAndImportsOriginalRecordAsync(int engine)
+	{
+		await using Fixture fixture = new(engine);
+		DataStoreRefRecord inconsistent = Record(2, true) with { Blob = new byte[] { 99 } };
+		byte[] original = DataStoreRefRecord.Serialize(inconsistent);
+		DataStoreRefRecord last = Record(3);
+		byte[] bytes = Segment(DataStoreRefRecord.Serialize(Record(1)), original, DataStoreRefRecord.Serialize(last));
+		DataStoreSegmentReplicationLogEvent source = Event(bytes);
+		Assert.IsTrue(await fixture.ImportAsync(source, bytes));
+		Assert.AreEqual(3, fixture.RefLog.Appends);
+		CollectionAssert.AreEqual(original, fixture.RefLog.Entries[1].Item3, "Preserve the source hash, inline bytes and mutation metadata.");
+		DataStoreRefRecord actual = await fixture.ReadAsync();
+		Assert.AreEqual(last.BlobHash, actual.BlobHash);
+		Assert.AreEqual(last.Metadata, actual.Metadata, "Records after the inconsistency must still be imported.");
+		Assert.AreEqual(1, fixture.ReceiptAppends);
+		fixture.Logger.Verify(logger => logger.Log(LogLevel.Warning, It.IsAny<EventId>(),
+			It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains(Keyspace.ToString(), StringComparison.Ordinal)
+				&& state.ToString()!.Contains("bucket", StringComparison.Ordinal)
+				&& state.ToString()!.Contains(Key.ToString(), StringComparison.Ordinal)
+				&& state.ToString()!.Contains(inconsistent.BlobHash.ToString(), StringComparison.Ordinal)
+				&& state.ToString()!.Contains(BlobId.FromBlob(inconsistent.Blob).AsIoHash().ToString(), StringComparison.Ordinal)),
+			It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+		Assert.IsFalse(await fixture.ImportAsync(source, bytes));
+		Assert.AreEqual(1, fixture.Downloads);
+		Assert.AreEqual(3, fixture.RefLog.Appends);
+		Assert.AreEqual(1, fixture.ReceiptAppends);
+	}
+
+	[TestMethod]
 	[DataRow("size")]
 	[DataRow("oversize")]
 	[DataRow("header")]
 	[DataRow("tail")]
 	[DataRow("payload")]
-	[DataRow("payloadhash")]
 	[DataRow("negative")]
 	[DataRow("metadata")]
 	[DataRow("conflict")]
@@ -440,10 +473,6 @@ public class DataStoreMergeImporterTests
 		if (corruption == "metadata")
 		{
 			second[24] = 255;
-		}
-		if (corruption == "payloadhash")
-		{
-			second[^1] ^= 255;
 		}
 		if (corruption == "conflict")
 		{
@@ -723,6 +752,7 @@ public class DataStoreMergeImporterTests
 		public DataStoreMergeImporter Importer { get; }
 		public ReplicatorStateStore States { get; }
 		public Mock<IReplicationLog> Legacy { get; } = new();
+		public Mock<ILogger<DataStoreTableService>> Logger { get; } = new();
 		public int LegacyResolutions { get; private set; }
 		public DataStoreTable<DataStoreRefRecord> Refs => Tables.GetLocalTableByType<DataStoreRefRecord>();
 		public DataStoreTable<DataStoreCidRecord> Cids => Tables.GetLocalTableByType<DataStoreCidRecord>();
@@ -741,6 +771,7 @@ public class DataStoreMergeImporterTests
 			logs.Setup(log => log.GetLogFor(It.IsAny<KeyspaceId>(), It.IsAny<TableType>(), It.IsAny<string>())).Returns((KeyspaceId keyspace, TableType type, string prefix) => GetLog(keyspace, type, prefix));
 			ServiceCollection services = new();
 			services.AddLogging();
+			services.AddSingleton(Logger.Object);
 			services.AddSingleton(Mock.Of<IOptionsMonitor<DataStoreSettings>>(options => options.CurrentValue == settings));
 			services.Configure<BufferedPayloadOptions>(options => options.FilesystemTempPayloadRoot = Path.Combine(_root, "temp"));
 			services.AddSingleton(logs.Object);
