@@ -432,6 +432,7 @@ namespace Chaos
 				// When reaching the end of a process, 
 				// - either this atomic is INDEX_NONE, meaning there is no other batch to be merged with. So this atomic take the value of the batch
 				// - either this atomic is the index to be merged with, so the merging is called with this current index, and the one stored in the atomic.
+				// The compare-exchange calls use acquire/release order, so that a task sees what the task that published a batch wrote to it.
 				std::atomic<int32> NextBatchToMerge = INDEX_NONE;
 				if (bIsDeterministic)
 				{
@@ -457,7 +458,7 @@ namespace Chaos
 									if (NextExpected != INDEX_NONE)
 									{
 										// Make sure the value hasn't been overwritten by another thread otherwise, retry
-										if (NextBatchToMerge.compare_exchange_weak(NextExpected, INDEX_NONE, std::memory_order_relaxed))
+										if (NextBatchToMerge.compare_exchange_weak(NextExpected, INDEX_NONE, std::memory_order_acq_rel))
 										{
 											int32 SmallIndexToMerge = FMath::Min(NextIndexToMerge, NextExpected);
 											int32 BigIndexToMerge = FMath::Max(NextIndexToMerge, NextExpected);
@@ -470,7 +471,7 @@ namespace Chaos
 									{
 										int32 IndexNone = INDEX_NONE;
 										// Make sure there is no available one, otherwise retry
-										if (NextBatchToMerge.compare_exchange_weak(IndexNone, NextIndexToMerge, std::memory_order_relaxed))
+										if (NextBatchToMerge.compare_exchange_weak(IndexNone, NextIndexToMerge, std::memory_order_acq_rel))
 										{
 											break;
 										}
