@@ -1966,17 +1966,15 @@ void FLogVisualizerSubsystemSpec::Define()
 			Settings->bIgnoreTrivialLogs = true;
 			Settings->TrivialLogsThreshold = 1;
 
-			ULogVisualizerSubsystem::SetOwnerClassFilter({ Owners.TestClass });
+			{
+				// an open window, and the view of a closed one, which outlives it, recompute rows on the filter broadcast
+				FOnFiltersChanged& OnFiltersChanged = FLogVisualizer::Get().GetEvents().OnFiltersChanged;
+				FOnFiltersChanged DetachedListeners = MoveTemp(OnFiltersChanged);
+				ULogVisualizerSubsystem::SetOwnerClassFilter({ Owners.TestClass });
+				OnFiltersChanged = MoveTemp(DetachedListeners);
+			}
+			TestTrue(TEXT("row flag untouched"), FVisualLoggerDatabase::Get().IsRowVisible(Owners.PlainRow));
 			TestTrue(TEXT("other class reported visible"), FRecordingFixture::InfoOf(Owners.PlainRow).bVisibleInWindow);
-			// a real window still receives the broadcast through its own delegates and recomputes the row
-			if (!OpenWindow.IsValid())
-			{
-				TestTrue(TEXT("row flag untouched"), FVisualLoggerDatabase::Get().IsRowVisible(Owners.PlainRow));
-			}
-			else
-			{
-				AddInfo(TEXT("a window is open, so the row flag is the window's to recompute and is not asserted"));
-			}
 		});
 	});
 
