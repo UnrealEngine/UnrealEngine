@@ -4,10 +4,11 @@
 #include "Components/ActorComponent.h"
 #include "Evaluation/IMovieSceneCustomClockSource.h"
 #include "Harmonix/MusicalTimebase.h"
-#include "HarmonixMetasound/Components/MusicTimerManager.h"
 #include "HarmonixMetasound/MusicClock/MusicClockState.h"
+#include "HarmonixMetasound/MusicClock/MusicClockTriggers.h"
 #include "HarmonixMetasound/MusicSource/MusicSource.h"
 #include "HarmonixMidi/MidiSongPos.h"
+#include "HarmonixMidi/MusicTimeInterval.h"
 #include "HarmonixMidi/SongMaps.h"
 #include "MusicEnvironmentClockSource.h"
 #include "MusicClockTypes.h"
@@ -22,7 +23,6 @@ DECLARE_LOG_CATEGORY_EXTERN(LogMusicClock, Log, All)
 namespace Metasound { class FMetasoundGenerator; }
 struct FMusicalTimeSpan;
 class UAudioComponent;
-class FMusicTimer;
 class UMusicClock;
 
 UENUM(BlueprintType)
@@ -222,38 +222,56 @@ public:
 	UE_API const ISongMapEvaluator& GetSongMaps() const;
 
 	/**
-	 * Adds a musical timer.
+	 * Add a trigger that fires each time the clock passes a subdivision of Interval in Timebase. The grid
+	 * starts on the bar, and triggers with the same interval and timebase share it.
 	 *
-	 * @param TimerInterval  Interval configuration for the timer.
-	 * @param StartTime      Optional start time. If unset, the current musical
-	 *                       time (floored) is used.
-	 * @param Timebase       Timebase used to evaluate the timer.
-	 * @param bLooping       Whether the timer should loop.
-	 * @param TimerDelegate  Delegate executed when the timer fires.
+	 * @param Interval   The grid's subdivision and its offset from the bar.
+	 * @param Timebase   The timebase whose position is tested.
+	 * @param bRepeating Whether the trigger stays after it fires. If false, it fires once.
+	 * @param Delegate   Called with the clock's position in Timebase, at most once a frame.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Music|Timer")
-	FMusicTimerHandle BP_AddTimer(const FMusicTimeInterval& TimerInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FOnMusicalTimerExecute TimerDelegate);
+	UFUNCTION(BlueprintCallable, Category = "Music|Triggers", meta = (DisplayName = "Add Subdivision Trigger"))
+	UE_API FMusicSubdivisionTriggerHandle BP_AddSubdivisionTrigger(const FMusicTimeInterval& Interval, ECalibratedMusicTimebase Timebase, bool bRepeating, FOnMusicTrigger Delegate);
+
+	/** Native equivalent of BP_AddSubdivisionTrigger. */
+	UE_API FMusicSubdivisionTriggerHandle AddSubdivisionTrigger(const FMusicTimeInterval& Interval, ECalibratedMusicTimebase Timebase, bool bRepeating, FOnMusicTriggerNative Delegate);
+
+	UFUNCTION(BlueprintCallable, Category = "Music|Triggers")
+	UE_API void RemoveSubdivisionTrigger(const FMusicSubdivisionTriggerHandle& Handle);
 
 	/**
-	 * Adds a musical timer.
+	 * Add a trigger that fires when the clock reaches Timestamp in Timebase.
 	 *
-	 * @param TimerInterval  Interval configuration for the timer.
-	 * @param StartTime      Optional start time. If unset, the current musical
-	 *                       time (floored) is used.
-	 * @param Timebase       Timebase used to evaluate the timer.
-	 * @param bLooping       Whether the timer should loop.
-	 * @param TimerDelegate  Delegate executed when the timer fires.
+	 * @param Timestamp          The musical time to fire at.
+	 * @param Timebase           The timebase whose position is tested.
+	 * @param Quantization       Snaps Timestamp to a subdivision before it is compared.
+	 * @param bTriggerDuringSeek Also fire when the clock seeks forward over Timestamp. Starting the clock counts as a seek.
+	 * @param bRepeating         Whether the trigger stays after it fires, to fire again when the clock next reaches Timestamp.
+	 * @param Delegate           Called with the clock's position in Timebase.
 	 */
-	UE_API FMusicTimerHandle AddTimerNative(const FMusicTimeInterval& TimerInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FOnMusicalTimerExecuteNative TimerDelegate);
+	UFUNCTION(BlueprintCallable, Category = "Music|Triggers", meta = (DisplayName = "Add Timestamp Trigger"))
+	UE_API FMusicTimestampTriggerHandle BP_AddTimestampTrigger(
+		const FMusicTimestamp& Timestamp,
+		ECalibratedMusicTimebase Timebase,
+		EMidiClockSubdivisionQuantization Quantization,
+		bool bTriggerDuringSeek,
+		bool bRepeating,
+		FOnMusicTrigger Delegate);
 
-	UFUNCTION(BlueprintCallable, Category = "Music|Timer")
-	UE_API void RemoveTimer(const FMusicTimerHandle& Handle);
+	/** Native equivalent of BP_AddTimestampTrigger. */
+	UE_API FMusicTimestampTriggerHandle AddTimestampTrigger(
+		const FMusicTimestamp& Timestamp,
+		ECalibratedMusicTimebase Timebase,
+		EMidiClockSubdivisionQuantization Quantization,
+		bool bTriggerDuringSeek,
+		bool bRepeating,
+		FOnMusicTriggerNative Delegate);
 
-	UFUNCTION(BlueprintCallable, Category = "Music|Timer")
-	UE_API void PauseTimer(const FMusicTimerHandle& Handle, bool bPause);
+	UFUNCTION(BlueprintCallable, Category = "Music|Triggers")
+	UE_API void RemoveTimestampTrigger(const FMusicTimestampTriggerHandle& Handle);
 
-	UFUNCTION(BlueprintCallable, Category = "Music|Timer")
-	FMusicTimestamp Quantize(const FMusicTimestamp& Time, EMidiClockSubdivisionQuantization QuantizationInterval, EMidiFileQuantizeDirection InDirection) const;
+	UFUNCTION(BlueprintCallable, Category = "Music|Triggers")
+	UE_API FMusicTimestamp Quantize(const FMusicTimestamp& Time, EMidiClockSubdivisionQuantization QuantizationInterval, EMidiFileQuantizeDirection InDirection) const;
 
 #if !UE_BUILD_SHIPPING
 	// A short string description of the clock, for debugging, like song name or animation name or whatever is driving it.
@@ -403,9 +421,6 @@ private:
 	// Holds a name for display, ideally shows the original source for the clock.
 	FString DisplayName;
 #endif
-	
-	UPROPERTY(Transient)
-	TObjectPtr<UMusicTimerManager> MusicTimerManager;
 
 	static TNotNull<UMusicClockComponent*> CreateMusicClockShared(UObject* WorldContextObject, bool bPersistAcrossLevelTransition);
 	

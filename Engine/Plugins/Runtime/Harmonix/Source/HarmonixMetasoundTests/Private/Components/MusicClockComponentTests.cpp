@@ -6,7 +6,6 @@
 #include "Delegates/Delegate.h"
 #include "FrameBasedMusicMap.h"
 #include "HarmonixMetasound/Components/MusicClockComponent.h"
-#include "HarmonixMetasound/Components/MusicTimerHandle.h"
 #include "HarmonixMidi/MusicTimeInterval.h"
 #include "HarmonixMidi/MidiFile.h"
 #include "Tests/AutomationEditorCommon.h"
@@ -84,34 +83,45 @@ namespace HarmonixMetasound::MidiStream::Tests
 			MusicClockComponent = UMusicClockComponent::CreateWallClockDrivenMusicClock(World, TempoMap, bStart, bPersistAcrossLevelTransitions);
 		}
 
-		void StartTimer(const FMusicTimestamp& InStartTime, const FMusicTimeInterval& InInterval)
+		void StartSubdivisionTrigger(const FMusicTimeInterval& Interval)
 		{
 			if (!MusicClockComponent || !AutomationTestBase)
 			{
 				return;
 			}
 
-			Interval = InInterval;
-			auto OnTimerFinished = FOnMusicalTimerExecuteNative::CreateLambda([this](const FMidiSongPos&)
-			{
-				TimerTriggered->store(true, std::memory_order_release);
-			});
-
-			StartTime = InStartTime;
-			TimerHandle = MusicClockComponent->AddTimerNative(Interval, StartTime, Timebase, bLooping, OnTimerFinished);
-			AutomationTestBase->TestTrue("Valid Timer Handle", TimerHandle.IsValid());
-		}
-
-		FMusicTimestamp GetExpectedEndTime() const
-		{
+			// The first grid position after now, counted from the start of the current bar.
+			const FMusicTimestamp Now = GetCurrentTimestamp();
 			const ISongMapEvaluator& SongMaps = MusicClockComponent->GetSongMaps();
-			const FMusicTimestamp EndTime = SongMaps.IncrementTimestampByInterval(StartTime, Interval);
-			return SongMaps.IncrementTimestampByOffset(EndTime, Interval);
+			ExpectedTime = SongMaps.IncrementTimestampByOffset(FMusicTimestamp(Now.Bar, 1.0f), Interval);
+			while (ExpectedTime <= Now)
+			{
+				ExpectedTime = SongMaps.IncrementTimestampByInterval(ExpectedTime, Interval);
+			}
+
+			const bool bRepeating = false;
+			const FMusicSubdivisionTriggerHandle Handle = MusicClockComponent->AddSubdivisionTrigger(Interval, Timebase, bRepeating, MakeOnTriggered());
+			AutomationTestBase->TestTrue("Valid trigger handle", Handle.IsValid());
 		}
 
-		FMusicTimestamp GetStartTime() const
+		void StartTimestampTrigger(const FMusicTimestamp& Timestamp)
 		{
-			return StartTime;
+			if (!MusicClockComponent || !AutomationTestBase)
+			{
+				return;
+			}
+
+			ExpectedTime = Timestamp;
+
+			const bool bTriggerDuringSeek = false;
+			const bool bRepeating = false;
+			const FMusicTimestampTriggerHandle Handle = MusicClockComponent->AddTimestampTrigger(Timestamp, Timebase, EMidiClockSubdivisionQuantization::None, bTriggerDuringSeek, bRepeating, MakeOnTriggered());
+			AutomationTestBase->TestTrue("Valid trigger handle", Handle.IsValid());
+		}
+
+		FMusicTimestamp GetExpectedTime() const
+		{
+			return ExpectedTime;
 		}
 
 		FMusicTimestamp GetCurrentTimestamp() const
@@ -126,200 +136,157 @@ namespace HarmonixMetasound::MidiStream::Tests
 			return {};
 		}
 
-		void WaitForTimer(TOptional<FSimpleDelegate> OnTimerFinished)
+		FTimeSignature GetTimeSignature() const
+		{
+			return TimeSignature;
+		}
+
+		// Runs Start once the clock has a position, so a trigger added there starts after it rather than on the clock's first frame.
+		void WhenClockHasPosition(TFunction<void()> Start)
 		{
 			if (!AutomationTestBase)
 			{
 				return;
 			}
 
-			AutomationTestBase->AddCommand(new FWaitUntilFireLatentCommand(TimerTriggered, TimeoutInSeconds, OnTimerFinished));
+			// Timed from the first update, since earlier commands may run for a while before this one starts.
+			AutomationTestBase->AddCommand(new FFunctionLatentCommand([this, Start = MoveTemp(Start), StartTimeSeconds = TOptional<double>()]() mutable
+			{
+				if (MusicClockComponent && MusicClockComponent->TryGetSongPos(Timebase))
+				{
+					Start();
+					return true;
+				}
+
+				const double NowSeconds = FPlatformTime::Seconds();
+				if (!StartTimeSeconds)
+				{
+					StartTimeSeconds = NowSeconds;
+				}
+				if (NowSeconds - *StartTimeSeconds > TimeoutInSeconds)
+				{
+					AutomationTestBase->AddError(TEXT("The clock never had a position."));
+					return true;
+				}
+				return false;
+			}));
+		}
+
+		void WaitForTrigger(TOptional<FSimpleDelegate> OnFinished)
+		{
+			if (!AutomationTestBase)
+			{
+				return;
+			}
+
+			AutomationTestBase->AddCommand(new FWaitUntilFireLatentCommand(bTriggered, TimeoutInSeconds, OnFinished));
 		}
 
 		bool WasFired() const
 		{
-			return TimerTriggered->load(std::memory_order_acquire);
+			return bTriggered->load(std::memory_order_acquire);
 		}
 
-		FMusicTimerHandle GetTimerHandle() const
+		void TestFiredAtExpectedTime() const
 		{
-			return TimerHandle;
-		}
-
-		FTimeSignature GetTimeSignature() const
-		{
-			return TimeSignature;
-		}
-
-		TObjectPtr<UMusicClockComponent> GetMusicClockComponent() const
-		{
-			return MusicClockComponent;
+			const FMusicTimestamp CurrentTime = GetCurrentTimestamp();
+			AutomationTestBase->TestTrue("Trigger callback was called", WasFired());
+			AutomationTestBase->TestTrue("Trigger fired at the correct time", CurrentTime.Bar == ExpectedTime.Bar && FMath::IsNearlyEqual(CurrentTime.Beat, ExpectedTime.Beat, 0.5f));
 		}
 
 		int32 TimeoutInSeconds = 60;
-		bool bLooping = false;
 
 	private:
-		FMusicTimeInterval Interval;
+		FOnMusicTriggerNative MakeOnTriggered()
+		{
+			return FOnMusicTriggerNative::CreateLambda([Triggered = bTriggered](const FMidiSongPos&)
+			{
+				Triggered->store(true, std::memory_order_release);
+			});
+		}
+
 		ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::RawAudioRenderTime;
 		FTimeSignature TimeSignature;
-		FMusicTimestamp StartTime;
+		FMusicTimestamp ExpectedTime;
 
-		FMusicTimerHandle TimerHandle;
 		TObjectPtr<UWorld> World = nullptr;
 		TObjectPtr<AActor> Owner = nullptr;
 		TObjectPtr<UMusicClockComponent> MusicClockComponent = nullptr;
 		FAutomationTestBase* AutomationTestBase = nullptr;
 
-		TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe> TimerTriggered = MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(false);
+		TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe> bTriggered = MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(false);
 	};
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTimerBeatTest, "Harmonix.Metasound.Components.MusicClockComponent.Timer.TimerBeat", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FMusicClockTimerBeatTest::RunTest(const FString&)
+	bool RunSubdivisionTriggerTest(FAutomationTestBase& Test, const FMusicTimeInterval& Interval)
+	{
+		TSharedRef<FMusicClockTestHelper> TestHelper = MakeShared<FMusicClockTestHelper>(&Test);
+		TestHelper->CreateMusicClock();
+		TestHelper->WhenClockHasPosition([TestHelper, Interval]()
+		{
+			TestHelper->StartSubdivisionTrigger(Interval);
+			TestHelper->WaitForTrigger(FSimpleDelegate::CreateLambda([TestHelper]()
+			{
+				TestHelper->TestFiredAtExpectedTime();
+			}));
+		});
+
+		// Latent command, test is not over.
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockSubdivisionTriggerBeatTest, "Harmonix.Metasound.Components.MusicClockComponent.Triggers.SubdivisionBeat", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockSubdivisionTriggerBeatTest::RunTest(const FString&)
 	{
 		FMusicTimeInterval Interval;
 		Interval.Interval = EMidiClockSubdivisionQuantization::Beat;
 		Interval.IntervalMultiplier = 25;
-
-		TSharedRef<FMusicClockTestHelper> TestHelper = MakeShared<FMusicClockTestHelper>(this);
-		TestHelper->CreateMusicClock();
-		TestHelper->StartTimer(TestHelper->GetCurrentTimestamp(), Interval);
-
-		auto OnTestFinished = TDelegate<void()>::CreateLambda([this, TestHelper]()
-		{
-			const FMusicTimestamp CurrentTime = TestHelper->GetCurrentTimestamp();
-			const FMusicTimestamp ExpectedEndTime = TestHelper->GetExpectedEndTime();
-			TestTrue("Timer callback was called", TestHelper->WasFired());
-			TestTrue("Timer triggered at the correct time", CurrentTime.Bar == ExpectedEndTime.Bar && FMath::IsNearlyEqual(CurrentTime.Beat, ExpectedEndTime.Beat, 0.5f));
-		});
-
-		TestHelper->WaitForTimer(OnTestFinished);
-
-		// Latent command, test is not over.
-		return true;
+		return RunSubdivisionTriggerTest(*this, Interval);
 	}
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTimerBarTest, "Harmonix.Metasound.Components.MusicClockComponent.Timer.TimerBar", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FMusicClockTimerBarTest::RunTest(const FString&)
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockSubdivisionTriggerBarTest, "Harmonix.Metasound.Components.MusicClockComponent.Triggers.SubdivisionBar", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockSubdivisionTriggerBarTest::RunTest(const FString&)
 	{
 		FMusicTimeInterval Interval;
 		Interval.Interval = EMidiClockSubdivisionQuantization::Bar;
 		Interval.IntervalMultiplier = 10;
-
-		TSharedRef<FMusicClockTestHelper> TestHelper = MakeShared<FMusicClockTestHelper>(this);
-		TestHelper->CreateMusicClock();
-		TestHelper->StartTimer(TestHelper->GetCurrentTimestamp(), Interval);
-
-		auto OnTestFinished = TDelegate<void()>::CreateLambda([this, TestHelper]()
-		{
-			const FMusicTimestamp CurrentTime = TestHelper->GetCurrentTimestamp();
-			const FMusicTimestamp ExpectedEndTime = TestHelper->GetExpectedEndTime();
-			TestTrue("Timer callback was called", TestHelper->WasFired());
-			TestTrue("Timer triggered at the correct time", CurrentTime.Bar == ExpectedEndTime.Bar && FMath::IsNearlyEqual(CurrentTime.Beat, ExpectedEndTime.Beat, 0.5f));
-		});
-
-		TestHelper->WaitForTimer(OnTestFinished);
-
-		// Latent command, test is not over.
-		return true;
+		return RunSubdivisionTriggerTest(*this, Interval);
 	}
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTimerNoteTest, "Harmonix.Metasound.Components.MusicClockComponent.Timer.TimerNote", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FMusicClockTimerNoteTest::RunTest(const FString&)
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockSubdivisionTriggerNoteTest, "Harmonix.Metasound.Components.MusicClockComponent.Triggers.SubdivisionNote", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockSubdivisionTriggerNoteTest::RunTest(const FString&)
 	{
 		FMusicTimeInterval Interval;
 		Interval.Interval = EMidiClockSubdivisionQuantization::DottedEighthNote;
 		Interval.IntervalMultiplier = 25;
-
-		TSharedRef<FMusicClockTestHelper> TestHelper = MakeShared<FMusicClockTestHelper>(this);
-		TestHelper->CreateMusicClock();
-		TestHelper->StartTimer(TestHelper->GetCurrentTimestamp(), Interval);
-
-		auto OnTestFinished = TDelegate<void()>::CreateLambda([this, TestHelper]()
-		{
-			const FMusicTimestamp CurrentTime = TestHelper->GetCurrentTimestamp();
-			const FMusicTimestamp ExpectedEndTime = TestHelper->GetExpectedEndTime();
-			TestTrue("Timer callback was called", TestHelper->WasFired());
-			TestTrue("Timer triggered at the correct time", CurrentTime.Bar == ExpectedEndTime.Bar && FMath::IsNearlyEqual(CurrentTime.Beat, ExpectedEndTime.Beat, 0.5f));
-		});
-
-		TestHelper->WaitForTimer(OnTestFinished);
-
-		// Latent command, test is not over.
-		return true;
+		return RunSubdivisionTriggerTest(*this, Interval);
 	}
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTimerOffsetTest, "Harmonix.Metasound.Components.MusicClockComponent.Timer.TimerOffsets", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FMusicClockTimerOffsetTest::RunTest(const FString&)
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockSubdivisionTriggerOffsetTest, "Harmonix.Metasound.Components.MusicClockComponent.Triggers.SubdivisionOffsets", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockSubdivisionTriggerOffsetTest::RunTest(const FString&)
 	{
 		FMusicTimeInterval Interval;
 		Interval.Interval = EMidiClockSubdivisionQuantization::Bar;
 		Interval.IntervalMultiplier = 5;
 		Interval.Offset = EMidiClockSubdivisionQuantization::Beat;
 		Interval.OffsetMultiplier = 3;
-
-		TSharedRef<FMusicClockTestHelper> TestHelper = MakeShared<FMusicClockTestHelper>(this);
-		TestHelper->CreateMusicClock();
-		TestHelper->StartTimer(TestHelper->GetCurrentTimestamp(), Interval);
-
-		auto OnTestFinished = TDelegate<void()>::CreateLambda([this, TestHelper]()
-		{
-			const FMusicTimestamp CurrentTime = TestHelper->GetCurrentTimestamp();
-			const FMusicTimestamp ExpectedEndTime = TestHelper->GetExpectedEndTime();
-			TestTrue("Timer callback was called", TestHelper->WasFired());
-			TestTrue("Timer triggered at the correct time", CurrentTime.Bar == ExpectedEndTime.Bar && FMath::IsNearlyEqual(CurrentTime.Beat, ExpectedEndTime.Beat, 0.5f));
-		});
-
-		TestHelper->WaitForTimer(OnTestFinished);
-
-		// Latent command, test is not over.
-		return true;
+		return RunSubdivisionTriggerTest(*this, Interval);
 	}
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTimerPauseTest, "Harmonix.Metasound.Components.MusicClockComponent.Timer.TimerPause", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FMusicClockTimerPauseTest::RunTest(const FString&)
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTimestampTriggerTest, "Harmonix.Metasound.Components.MusicClockComponent.Triggers.Timestamp", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTimestampTriggerTest::RunTest(const FString&)
 	{
-		FMusicTimeInterval Interval;
-		Interval.Interval = EMidiClockSubdivisionQuantization::Bar;
-		Interval.IntervalMultiplier = 5;
-
 		TSharedRef<FMusicClockTestHelper> TestHelper = MakeShared<FMusicClockTestHelper>(this);
 		TestHelper->CreateMusicClock();
-		const FMusicTimestamp StartTime = TestHelper->GetCurrentTimestamp();
-		TestHelper->StartTimer(StartTime, Interval);
-		TestHelper->GetMusicClockComponent()->PauseTimer(TestHelper->GetTimerHandle(), true);
-
-		TSharedRef<FMusicTimestamp> PauseTime = MakeShared<FMusicTimestamp>();
-		auto OnTimerTriggered = TDelegate<void()>::CreateLambda([this, TestHelper, PauseTime]()
+		TestHelper->WhenClockHasPosition([TestHelper]()
 		{
-			TestTrue("Timer callback was called", TestHelper->WasFired());
-
-			// Add the time we were paused to the expected end time
-			const FMusicTimestamp CurrentTime = TestHelper->GetCurrentTimestamp();
-			const FMusicTimestamp StartTime = TestHelper->GetStartTime();
-			FMusicTimestamp ExpectedEndTime = TestHelper->GetExpectedEndTime();
-			const FTimeSignature TimeSignature = TestHelper->GetTimeSignature();
-			const int32 BeatsPerBar = TimeSignature.Numerator;
-			const float StartTimeAbsoluteBeats = float(StartTime.Bar - 1) * BeatsPerBar + (StartTime.Beat - 1.0f);
-			const float PausedbsoluteBeats = float(PauseTime->Bar - 1) * BeatsPerBar + (PauseTime->Beat - 1.0f);
-			const float PausedDeltaBeats = PausedbsoluteBeats - StartTimeAbsoluteBeats;
-			ExpectedEndTime.IncrementByBeats(PausedDeltaBeats, TimeSignature);
-
-			TestTrue("Timer triggered at the correct time", CurrentTime.Bar == ExpectedEndTime.Bar && FMath::IsNearlyEqual(CurrentTime.Beat, ExpectedEndTime.Beat, 0.5f));
+			FMusicTimestamp Timestamp = TestHelper->GetCurrentTimestamp();
+			Timestamp.IncrementByBeats(6.0f, TestHelper->GetTimeSignature());
+			TestHelper->StartTimestampTrigger(Timestamp);
+			TestHelper->WaitForTrigger(FSimpleDelegate::CreateLambda([TestHelper]()
+			{
+				TestHelper->TestFiredAtExpectedTime();
+			}));
 		});
-
-		auto OnTimerTimeout = TDelegate<void()>::CreateLambda([this, TestHelper, OnTimerTriggered, PauseTime]()
-		{
-			// Timer was paused so should not have fired.
-			TestFalse("Timer callback was called", TestHelper->WasFired());
-
-			// Unpause
-			TestHelper->GetMusicClockComponent()->PauseTimer(TestHelper->GetTimerHandle(), false);
-			*PauseTime = TestHelper->GetCurrentTimestamp();
-			TestHelper->WaitForTimer(OnTimerTriggered);
-		});
-
-		TestHelper->WaitForTimer(OnTimerTimeout);
 
 		// Latent command, test is not over.
 		return true;

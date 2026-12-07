@@ -12,8 +12,6 @@ namespace MetasoundMusicSourceSmoothing
 	extern bool bUseAnchoredAudioTime;
 }
 
-std::atomic<uint64> UMusicClock::NextTimerId = 1;
-
 UMusicClock::UMusicClock()
 {
 }
@@ -34,6 +32,8 @@ void UMusicClock::SetSource(const TScriptInterface<IMusicSource>& InSource, floa
 	const EMusicClockState PrevClockState = CachedClockState;
 	CachedClockState = EMusicClockState::Stopped;
 	ResetPlayback();
+	// The triggers keep the last source's position otherwise, as an update with no position can't be relied on in between.
+	Triggers.ResetPosition();
 	LastBroadcastBarBeat.Reset();
 	LastBroadcastSection = FSongSection();
 	bPlayStateChangedThisFrame = false;
@@ -77,11 +77,7 @@ void UMusicClock::BroadcastEventsForGameFrame()
 	}
 	LastBroadcastFrame = GFrameCounter;
 	
-	if (CurrentPos)
-	{
-		// A copy: a timer's delegate may reset this clock mid-update.
-		UpdateTimers(FMidiSongPos(*CurrentPos));
-	}
+	UpdateTriggers();
 	BroadcastSongPosChanges();
 	BroadcastTimeDiscontinuities();
 
@@ -92,118 +88,61 @@ void UMusicClock::BroadcastEventsForGameFrame()
 	}
 }
 
-FMusicTimerHandle UMusicClock::BP_AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, bool bLooping, FOnMusicalTimerExecute TimerDelegate)
+FMusicSubdivisionTriggerHandle UMusicClock::BP_AddSubdivisionTrigger(const FMusicTimeInterval& Interval, bool bRepeating, FOnMusicTrigger Delegate)
 {
-	FOnMusicalTimerExecuteNative Lambda = FOnMusicalTimerExecuteNative::CreateLambda([TimerDelegate](const FMidiSongPos& SongPos)
+	return AddSubdivisionTrigger(Interval, bRepeating, FOnMusicTriggerNative::CreateLambda([Delegate](const FMidiSongPos& SongPos)
 	{
-		TimerDelegate.ExecuteIfBound(SongPos);
-	});
-
-	return AddTimer(TimeInterval, StartTime, bLooping, Lambda);
+		Delegate.ExecuteIfBound(SongPos);
+	}));
 }
 
-FMusicTimerHandle UMusicClock::AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, bool bLooping, FOnMusicalTimerExecuteNative TimerDelegate)
+FMusicSubdivisionTriggerHandle UMusicClock::AddSubdivisionTrigger(const FMusicTimeInterval& Interval, bool bRepeating, FOnMusicTriggerNative Delegate)
 {
-	if (!StartTime.IsSet())
-	{
-		// With no position, the timer starts at bar 1.
-		const FMusicTimestamp Now = CurrentPos ? CurrentPos->Timestamp : FMusicTimestamp{};
-		StartTime = Quantize(Now, TimeInterval.Interval, EMidiFileQuantizeDirection::Down);
-	}
-
-	FMusicTimerHandle Handle(GetUniqueTimerId());
-	
-	PendingTimers.Add(MakeUnique<FMusicTimer>(
-		Handle.GetUniqueIdentifier(),
-		TimeInterval,
-		StartTime.GetValue(),
-		ECalibratedMusicTimebase::VideoRenderTime,
-		bLooping,
-		TimerDelegate));
-
-	return Handle;
+	return Triggers.AddSubdivisionTrigger(Interval, bRepeating, MoveTemp(Delegate));
 }
 
-void UMusicClock::RemoveTimer(const FMusicTimerHandle& Handle)
+void UMusicClock::RemoveSubdivisionTrigger(const FMusicSubdivisionTriggerHandle& Handle)
 {
-	PendingTimers.RemoveAll([Handle](const TUniquePtr<FMusicTimer>& Timer) { return Timer && Timer->GetUniqueIdentifier() == Handle.GetUniqueIdentifier(); });
-
-	// Do not remove these immediately as they may be currently being iterated on.
-	// They will be removed as part of the update.
-	for (TUniquePtr<FMusicTimer>& ActiveTimer : ActiveTimers)
-	{
-		if (ActiveTimer && ActiveTimer->GetUniqueIdentifier() == Handle.GetUniqueIdentifier())
-		{
-			ActiveTimer->Reset();
-		}
-	}
+	Triggers.RemoveSubdivisionTrigger(Handle);
 }
 
-FMusicTimer* UMusicClock::FindTimer(const FMusicTimerHandle& Handle)
+FMusicTimestampTriggerHandle UMusicClock::BP_AddTimestampTrigger(
+	const FMusicTimestamp& Timestamp,
+	EMidiClockSubdivisionQuantization Quantization,
+	bool bTriggerDuringSeek,
+	bool bRepeating,
+	FOnMusicTrigger Delegate)
 {
-	const uint64 TimerId = Handle.GetUniqueIdentifier();
-
-	for (TUniquePtr<FMusicTimer>& Timer : PendingTimers)
+	return AddTimestampTrigger(Timestamp, Quantization, bTriggerDuringSeek, bRepeating, FOnMusicTriggerNative::CreateLambda([Delegate](const FMidiSongPos& SongPos)
 	{
-		if (Timer && Timer->GetUniqueIdentifier() == TimerId)
-		{
-			return Timer.Get();
-		}
-	}
-
-	for (TUniquePtr<FMusicTimer>& Timer : ActiveTimers)
-	{
-		if (Timer && Timer->GetUniqueIdentifier() == TimerId)
-		{
-			return Timer.Get();
-		}
-	}
-
-	return nullptr;
+		Delegate.ExecuteIfBound(SongPos);
+	}));
 }
 
-void UMusicClock::PauseTimer(const FMusicTimerHandle& Handle, bool bPause)
+FMusicTimestampTriggerHandle UMusicClock::AddTimestampTrigger(
+	const FMusicTimestamp& Timestamp,
+	EMidiClockSubdivisionQuantization Quantization,
+	bool bTriggerDuringSeek,
+	bool bRepeating,
+	FOnMusicTriggerNative Delegate)
 {
-	if (FMusicTimer* Timer = FindTimer(Handle))
-	{
-		Timer->SetPaused(bPause, CurrentPos);
-	}
+	return Triggers.AddTimestampTrigger(Timestamp, Quantization, bTriggerDuringSeek, bRepeating, MoveTemp(Delegate));
 }
 
-void UMusicClock::UpdateTimers(const FMidiSongPos& SongPos)
+void UMusicClock::RemoveTimestampTrigger(const FMusicTimestampTriggerHandle& Handle)
 {
-	ActiveTimers.Append(MoveTemp(PendingTimers));
-	PendingTimers.Empty();
+	Triggers.RemoveTimestampTrigger(Handle);
+}
 
-	using IteratorType = TArray<TUniquePtr<FMusicTimer>>::TIterator;
-	for (IteratorType Iter = ActiveTimers.CreateIterator(); Iter; ++Iter)
-	{
-		TUniquePtr<FMusicTimer>& CurrentTimer = *Iter;
-		if (!CurrentTimer || !CurrentTimer->GetUniqueIdentifier())
-		{
-			Iter.RemoveCurrentSwap();
-			continue;
-		}
-
-		if (CurrentTimer->IsPaused())
-		{
-			CurrentTimer->UpdatePaused(SongPos);
-			continue;
-		}
-
-		// Timers wait while the source has no song maps.
-		const ISongMapEvaluator* SongMaps = GetSongMaps();
-		if (SongMaps && CurrentTimer->Update(SongPos, *SongMaps))
-		{
-			Iter.RemoveCurrentSwap();
-		}
-
-		// A delegate reset this clock: the rest wait for its next position.
-		if (!CurrentPos)
-		{
-			return;
-		}
-	}
+void UMusicClock::UpdateTriggers()
+{
+	FMusicClockTriggerState State;
+	State.Maps = GetSongMaps();
+	State.CurrentPos = CurrentPos;
+	State.LoopRegion = GetLoopRegion();
+	State.bSeeked = bSeekedThisFrame;
+	State.bLooped = bLoopedThisFrame;
+	Triggers.Update(State);
 }
 
 FMusicTimestamp UMusicClock::Quantize(const FMusicTimestamp& Time, EMidiClockSubdivisionQuantization QuantizationInterval, EMidiFileQuantizeDirection InDirection) const

@@ -12,3 +12,11 @@ FMusicTimeInterval::FMusicTimeInterval(EMidiClockSubdivisionQuantization InInter
 {
 
 }
+
+bool FMusicTimeInterval::operator==(const FMusicTimeInterval& Other) const
+{
+	return Interval == Other.Interval
+		&& Offset == Other.Offset
+		&& IntervalMultiplier == Other.IntervalMultiplier
+		&& OffsetMultiplier == Other.OffsetMultiplier;
+}

@@ -4,7 +4,6 @@
 #include "GameFramework/Actor.h"
 #include "Harmonix.h"
 #include "HarmonixMetasound/Components/MusicClockComponent.h"
-#include "HarmonixMetasound/Components/MusicTimer.h"
 #include "HarmonixMetasound/MusicClock/MusicClock.h"
 #include "HarmonixMetasound/MusicSource/MetasoundMusicSource.h"
 #include "HarmonixMetasound/Subsystems/MidiClockUpdateSubsystem.h"
@@ -55,7 +54,6 @@ UMusicClockComponent::UMusicClockComponent()
 	MakeDefaultSongMap();
 	PrimaryComponentTick.bCanEverTick = false;
 	bAutoActivate = false;
-	MusicTimerManager = CreateDefaultSubobject<UMusicTimerManager>(TEXT("MusicTimerManager_MusicClockComponent"));
 }
 
 TNotNull<UMusicClockComponent*> UMusicClockComponent::CreateMusicClockShared(UObject* WorldContextObject, bool bPersistAcrossLevelTransition)
@@ -746,40 +744,67 @@ void UMusicClockComponent::SetDisplayName(FString Name)
 }
 #endif
 
-FMusicTimerHandle UMusicClockComponent::BP_AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FOnMusicalTimerExecute TimerDelegate)
+FMusicSubdivisionTriggerHandle UMusicClockComponent::BP_AddSubdivisionTrigger(const FMusicTimeInterval& Interval, ECalibratedMusicTimebase Timebase, bool bRepeating, FOnMusicTrigger Delegate)
 {
-	// The clock owns the timer, so the timebase picks the clock instead of riding inside the
-	// timer. It also quantizes an unset start time itself.
-	UMusicClock* Clock = GetMusicClock(Timebase);
-	return Clock ? Clock->BP_AddTimer(TimeInterval, StartTime, bLooping, TimerDelegate) : FMusicTimerHandle();
+	return AddSubdivisionTrigger(Interval, Timebase, bRepeating, FOnMusicTriggerNative::CreateLambda([Delegate](const FMidiSongPos& SongPos)
+	{
+		Delegate.ExecuteIfBound(SongPos);
+	}));
 }
 
-FMusicTimerHandle UMusicClockComponent::AddTimerNative(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FOnMusicalTimerExecuteNative TimerDelegate)
+FMusicSubdivisionTriggerHandle UMusicClockComponent::AddSubdivisionTrigger(const FMusicTimeInterval& Interval, ECalibratedMusicTimebase Timebase, bool bRepeating, FOnMusicTriggerNative Delegate)
 {
+	// The clock owns the trigger, so the timebase picks the clock.
 	UMusicClock* Clock = GetMusicClock(Timebase);
-	return Clock ? Clock->AddTimer(TimeInterval, StartTime, bLooping, TimerDelegate) : FMusicTimerHandle();
+	return Clock ? Clock->AddSubdivisionTrigger(Interval, bRepeating, MoveTemp(Delegate)) : FMusicSubdivisionTriggerHandle();
 }
 
-void UMusicClockComponent::RemoveTimer(const FMusicTimerHandle& Handle)
+void UMusicClockComponent::RemoveSubdivisionTrigger(const FMusicSubdivisionTriggerHandle& Handle)
 {
-	// A handle does not say which clock owns it, but UMusicClock::NextTimerId is a static atomic,
-	// so handles are unique across clocks and asking all of them is safe.
+	// A handle does not say which clock owns it, but handles are unique across clocks, so asking all of them is safe.
 	for (TObjectPtr<UMusicClock>& Clock : Clocks)
 	{
 		if (Clock)
 		{
-			Clock->RemoveTimer(Handle);
+			Clock->RemoveSubdivisionTrigger(Handle);
 		}
 	}
 }
 
-void UMusicClockComponent::PauseTimer(const FMusicTimerHandle& Handle, bool bPause)
+FMusicTimestampTriggerHandle UMusicClockComponent::BP_AddTimestampTrigger(
+	const FMusicTimestamp& Timestamp,
+	ECalibratedMusicTimebase Timebase,
+	EMidiClockSubdivisionQuantization Quantization,
+	bool bTriggerDuringSeek,
+	bool bRepeating,
+	FOnMusicTrigger Delegate)
 {
+	return AddTimestampTrigger(Timestamp, Timebase, Quantization, bTriggerDuringSeek, bRepeating, FOnMusicTriggerNative::CreateLambda([Delegate](const FMidiSongPos& SongPos)
+	{
+		Delegate.ExecuteIfBound(SongPos);
+	}));
+}
+
+FMusicTimestampTriggerHandle UMusicClockComponent::AddTimestampTrigger(
+	const FMusicTimestamp& Timestamp,
+	ECalibratedMusicTimebase Timebase,
+	EMidiClockSubdivisionQuantization Quantization,
+	bool bTriggerDuringSeek,
+	bool bRepeating,
+	FOnMusicTriggerNative Delegate)
+{
+	UMusicClock* Clock = GetMusicClock(Timebase);
+	return Clock ? Clock->AddTimestampTrigger(Timestamp, Quantization, bTriggerDuringSeek, bRepeating, MoveTemp(Delegate)) : FMusicTimestampTriggerHandle();
+}
+
+void UMusicClockComponent::RemoveTimestampTrigger(const FMusicTimestampTriggerHandle& Handle)
+{
+	// As RemoveSubdivisionTrigger does.
 	for (TObjectPtr<UMusicClock>& Clock : Clocks)
 	{
 		if (Clock)
 		{
-			Clock->PauseTimer(Handle, bPause);
+			Clock->RemoveTimestampTrigger(Handle);
 		}
 	}
 }

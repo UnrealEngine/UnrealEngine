@@ -26,6 +26,8 @@ struct FMusicTimeInterval
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Time Interval Settings")
 	int32 OffsetMultiplier = 0;
+
+	UE_API bool operator==(const FMusicTimeInterval& Other) const;
 };
 
 #undef UE_API

@@ -1,0 +1,461 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "HarmonixMetasound/MusicClock/MusicClockTriggers.h"
+#include "HarmonixMidi/MidiSongPos.h"
+#include "HarmonixMidi/MusicTimeRange.h"
+#include "HarmonixMidi/SongMaps.h"
+
+namespace HarmonixMetasound::MusicClock::TriggersTests
+{
+	// Drives FMusicClockTriggers with positions in ticks, one update per call, as a clock does once a frame.
+	class FTriggerTestClock
+	{
+	public:
+		FTriggerTestClock()
+			: Maps(120.0f, 4, 4)
+		{
+		}
+
+		int32 GetBeatTicks() const
+		{
+			return Maps.GetTicksPerQuarterNote();
+		}
+
+		// A tick a fraction of the way into a zero-based beat, never on a beat line.
+		int32 TickInBeat(int32 Beat, float Fraction = 0.5f) const
+		{
+			return Beat * GetBeatTicks() + FMath::RoundToInt32(Fraction * GetBeatTicks());
+		}
+
+		void MoveTo(int32 Tick, bool bSeeked = false, bool bLooped = false)
+		{
+			FMidiSongPos SongPos;
+			SongPos.SetByTick(static_cast<float>(Tick), Maps);
+
+			FMusicClockTriggerState State;
+			State.Maps = &Maps;
+			State.CurrentPos = SongPos;
+			State.LoopRegion = LoopRegion;
+			State.bSeeked = bSeeked;
+			State.bLooped = bLooped;
+			Triggers.Update(State);
+		}
+
+		void Stop()
+		{
+			FMusicClockTriggerState State;
+			State.Maps = &Maps;
+			Triggers.Update(State);
+		}
+
+		FOnMusicTriggerNative MakeCounter(int32& Count) const
+		{
+			return FOnMusicTriggerNative::CreateLambda([&Count](const FMidiSongPos&) { ++Count; });
+		}
+
+		FSongMaps Maps;
+		FMusicClockTriggers Triggers;
+		TOptional<Harmonix::FMusicTimeRange> LoopRegion;
+	};
+
+	FMusicTimeInterval MakeBeatInterval()
+	{
+		return FMusicTimeInterval(EMidiClockSubdivisionQuantization::Beat, EMidiClockSubdivisionQuantization::Beat, 1, 0);
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersSubdivisionRepeatingTest, "Harmonix.Metasound.MusicClock.Triggers.Subdivision.Repeating", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersSubdivisionRepeatingTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		int32 Count = 0;
+		const bool bRepeating = true;
+		Clock.Triggers.AddSubdivisionTrigger(MakeBeatInterval(), bRepeating, Clock.MakeCounter(Count));
+
+		Clock.MoveTo(Clock.TickInBeat(0));
+		UTEST_EQUAL("Starting mid-beat fires nothing", Count, 0);
+
+		Clock.MoveTo(Clock.TickInBeat(1));
+		UTEST_EQUAL("Crossing a beat fires", Count, 1);
+
+		Clock.MoveTo(Clock.TickInBeat(3));
+		UTEST_EQUAL("Crossing two beats in one frame fires once", Count, 2);
+
+		Clock.MoveTo(Clock.TickInBeat(3, 0.75f));
+		UTEST_EQUAL("Moving within a beat fires nothing", Count, 2);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersSubdivisionOneShotTest, "Harmonix.Metasound.MusicClock.Triggers.Subdivision.OneShot", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersSubdivisionOneShotTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		int32 Count = 0;
+		const bool bRepeating = false;
+		Clock.Triggers.AddSubdivisionTrigger(MakeBeatInterval(), bRepeating, Clock.MakeCounter(Count));
+
+		Clock.MoveTo(Clock.TickInBeat(0));
+		Clock.MoveTo(Clock.TickInBeat(1));
+		Clock.MoveTo(Clock.TickInBeat(2));
+		Clock.MoveTo(Clock.TickInBeat(3));
+		UTEST_EQUAL("A one-shot fires once", Count, 1);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersSubdivisionBatchTest, "Harmonix.Metasound.MusicClock.Triggers.Subdivision.Batch", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersSubdivisionBatchTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		int32 CountA = 0;
+		int32 CountB = 0;
+		const bool bRepeating = true;
+		const FMusicSubdivisionTriggerHandle HandleA = Clock.Triggers.AddSubdivisionTrigger(MakeBeatInterval(), bRepeating, Clock.MakeCounter(CountA));
+		Clock.Triggers.AddSubdivisionTrigger(MakeBeatInterval(), bRepeating, Clock.MakeCounter(CountB));
+
+		Clock.MoveTo(Clock.TickInBeat(0));
+		Clock.MoveTo(Clock.TickInBeat(1));
+		UTEST_EQUAL("The first trigger fires", CountA, 1);
+		UTEST_EQUAL("The second trigger fires", CountB, 1);
+
+		Clock.Triggers.RemoveSubdivisionTrigger(HandleA);
+		Clock.MoveTo(Clock.TickInBeat(2));
+		UTEST_EQUAL("A removed trigger stops", CountA, 1);
+		UTEST_EQUAL("The rest of its batch keeps going", CountB, 2);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersRemoveInCallbackTest, "Harmonix.Metasound.MusicClock.Triggers.Subdivision.RemoveInCallback", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersRemoveInCallbackTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		int32 Count = 0;
+		FMusicSubdivisionTriggerHandle Handle;
+		const bool bRepeating = true;
+		Handle = Clock.Triggers.AddSubdivisionTrigger(MakeBeatInterval(), bRepeating, FOnMusicTriggerNative::CreateLambda([&Clock, &Count, &Handle](const FMidiSongPos&)
+		{
+			++Count;
+			Clock.Triggers.RemoveSubdivisionTrigger(Handle);
+		}));
+
+		Clock.MoveTo(Clock.TickInBeat(0));
+		Clock.MoveTo(Clock.TickInBeat(1));
+		Clock.MoveTo(Clock.TickInBeat(2));
+		UTEST_EQUAL("A trigger that removes itself fires once", Count, 1);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersCapturedStateTest, "Harmonix.Metasound.MusicClock.Triggers.CapturedState", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersCapturedStateTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		const bool bRepeating = true;
+		Clock.Triggers.AddSubdivisionTrigger(MakeBeatInterval(), bRepeating, FOnMusicTriggerNative::CreateLambda([&Clock](const FMidiSongPos&)
+		{
+			// As a delegate that stops the clock's music would.
+			Clock.Maps.EmptyAllMaps();
+		}));
+
+		int32 BarCount = 0;
+		int32 TimestampCount = 0;
+		const FMusicTimeInterval BarInterval(EMidiClockSubdivisionQuantization::Bar, EMidiClockSubdivisionQuantization::Beat, 1, 0);
+		Clock.Triggers.AddSubdivisionTrigger(BarInterval, bRepeating, Clock.MakeCounter(BarCount));
+		const bool bTriggerDuringSeek = false;
+		Clock.Triggers.AddTimestampTrigger(FMusicTimestamp(2, 1.0f), EMidiClockSubdivisionQuantization::None, bTriggerDuringSeek, bRepeating, Clock.MakeCounter(TimestampCount));
+
+		Clock.MoveTo(Clock.TickInBeat(3));
+		Clock.MoveTo(Clock.TickInBeat(4));
+		UTEST_EQUAL("A later batch still fires after a delegate empties the song maps", BarCount, 1);
+		UTEST_EQUAL("A timestamp still fires after a delegate empties the song maps", TimestampCount, 1);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersTimeSignatureChangeTest, "Harmonix.Metasound.MusicClock.Triggers.Subdivision.TimeSignatureChange", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersTimeSignatureChangeTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		// Bar 2 is 3/4, so bar 3 starts 7 beats in rather than 8.
+		Clock.Maps.AddTimeSignatureAtBarIncludingCountIn(1, 3, 4);
+
+		int32 Count = 0;
+		const bool bRepeating = true;
+		const FMusicTimeInterval BarInterval(EMidiClockSubdivisionQuantization::Bar, EMidiClockSubdivisionQuantization::Beat, 1, 0);
+		Clock.Triggers.AddSubdivisionTrigger(BarInterval, bRepeating, Clock.MakeCounter(Count));
+
+		Clock.MoveTo(Clock.TickInBeat(0));
+		Clock.MoveTo(Clock.TickInBeat(4));
+		UTEST_EQUAL("Bar 2 fires", Count, 1);
+
+		Clock.MoveTo(Clock.TickInBeat(6));
+		UTEST_EQUAL("Nothing before bar 3", Count, 1);
+
+		Clock.MoveTo(Clock.TickInBeat(7));
+		UTEST_EQUAL("Bar 3 fires on the 3/4 grid", Count, 2);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersTimestampTest, "Harmonix.Metasound.MusicClock.Triggers.Timestamp.Crossing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersTimestampTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		int32 Count = 0;
+		const bool bTriggerDuringSeek = false;
+		const bool bRepeating = false;
+		Clock.Triggers.AddTimestampTrigger(FMusicTimestamp(1, 3.0f), EMidiClockSubdivisionQuantization::None, bTriggerDuringSeek, bRepeating, Clock.MakeCounter(Count));
+
+		Clock.MoveTo(Clock.TickInBeat(0));
+		Clock.MoveTo(Clock.TickInBeat(1));
+		UTEST_EQUAL("Nothing before the timestamp", Count, 0);
+
+		Clock.MoveTo(Clock.TickInBeat(2));
+		UTEST_EQUAL("Crossing the timestamp fires", Count, 1);
+
+		Clock.MoveTo(Clock.TickInBeat(3));
+		UTEST_EQUAL("Nothing after it", Count, 1);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersLoopTest, "Harmonix.Metasound.MusicClock.Triggers.Loop", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersLoopTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		Clock.LoopRegion = Harmonix::FMusicTimeRange::FromBars(1, 1);
+
+		int32 BeatCount = 0;
+		int32 BeforeLoopEndCount = 0;
+		int32 RepeatingCount = 0;
+		const bool bRepeating = true;
+		const bool bTriggerDuringSeek = false;
+		Clock.Triggers.AddSubdivisionTrigger(MakeBeatInterval(), bRepeating, Clock.MakeCounter(BeatCount));
+		// Late in beat 4, between where the clock is before the loop and the loop end.
+		Clock.Triggers.AddTimestampTrigger(FMusicTimestamp(1, 4.9f), EMidiClockSubdivisionQuantization::None, bTriggerDuringSeek, bRepeating, Clock.MakeCounter(BeforeLoopEndCount));
+		Clock.Triggers.AddTimestampTrigger(FMusicTimestamp(1, 2.0f), EMidiClockSubdivisionQuantization::None, bTriggerDuringSeek, bRepeating, Clock.MakeCounter(RepeatingCount));
+
+		Clock.MoveTo(Clock.TickInBeat(0));
+		Clock.MoveTo(Clock.TickInBeat(1));
+		Clock.MoveTo(Clock.TickInBeat(3));
+		UTEST_EQUAL("Two more beats in one frame fire once", BeatCount, 2);
+		UTEST_EQUAL("The beat 2 timestamp fires", RepeatingCount, 1);
+
+		const bool bSeeked = false;
+		const bool bLooped = true;
+		Clock.MoveTo(Clock.TickInBeat(0, 0.25f), bSeeked, bLooped);
+		UTEST_EQUAL("The loop start's beat fires", BeatCount, 3);
+		UTEST_EQUAL("A timestamp before the loop end fires", BeforeLoopEndCount, 1);
+
+		Clock.MoveTo(Clock.TickInBeat(1));
+		UTEST_EQUAL("A repeating timestamp fires again on the next pass", RepeatingCount, 2);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersLoopWithoutRegionTest, "Harmonix.Metasound.MusicClock.Triggers.LoopWithoutRegion", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersLoopWithoutRegionTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		int32 BeatCount = 0;
+		int32 TimestampCount = 0;
+		const bool bRepeating = true;
+		const bool bTriggerDuringSeek = true;
+		Clock.Triggers.AddSubdivisionTrigger(MakeBeatInterval(), bRepeating, Clock.MakeCounter(BeatCount));
+		Clock.Triggers.AddTimestampTrigger(FMusicTimestamp(1, 4.9f), EMidiClockSubdivisionQuantization::None, bTriggerDuringSeek, bRepeating, Clock.MakeCounter(TimestampCount));
+
+		Clock.MoveTo(Clock.TickInBeat(3));
+
+		// The legacy clocks report every loop as a seek.
+		const bool bSeeked = true;
+		Clock.MoveTo(Clock.TickInBeat(0, 0.25f), bSeeked);
+		UTEST_EQUAL("A seek back fires no beat", BeatCount, 0);
+		UTEST_EQUAL("A seek back fires no timestamp", TimestampCount, 0);
+
+		Clock.MoveTo(Clock.TickInBeat(1));
+		UTEST_EQUAL("The grid lines up with the bar after the seek", BeatCount, 1);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersSeekTest, "Harmonix.Metasound.MusicClock.Triggers.Timestamp.Seek", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersSeekTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		int32 DuringSeekCount = 0;
+		int32 NotDuringSeekCount = 0;
+		const bool bRepeating = true;
+		Clock.Triggers.AddTimestampTrigger(FMusicTimestamp(1, 3.0f), EMidiClockSubdivisionQuantization::None, true, bRepeating, Clock.MakeCounter(DuringSeekCount));
+		Clock.Triggers.AddTimestampTrigger(FMusicTimestamp(1, 3.0f), EMidiClockSubdivisionQuantization::None, false, bRepeating, Clock.MakeCounter(NotDuringSeekCount));
+
+		const bool bSeeked = true;
+		Clock.MoveTo(Clock.TickInBeat(0));
+		Clock.MoveTo(Clock.TickInBeat(6), bSeeked);
+		UTEST_EQUAL("A forward seek over the timestamp fires it with Trigger During Seek", DuringSeekCount, 1);
+		UTEST_EQUAL("A forward seek over the timestamp does not fire it without", NotDuringSeekCount, 0);
+
+		Clock.MoveTo(Clock.TickInBeat(0), bSeeked);
+		UTEST_EQUAL("A backward seek over the timestamp never fires it", DuringSeekCount, 1);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersStartTest, "Harmonix.Metasound.MusicClock.Triggers.Timestamp.Start", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersStartTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		int32 DuringSeekCount = 0;
+		int32 NotDuringSeekCount = 0;
+		const bool bRepeating = false;
+		Clock.Triggers.AddTimestampTrigger(FMusicTimestamp(1, 1.0f), EMidiClockSubdivisionQuantization::None, true, bRepeating, Clock.MakeCounter(DuringSeekCount));
+		Clock.Triggers.AddTimestampTrigger(FMusicTimestamp(1, 1.0f), EMidiClockSubdivisionQuantization::None, false, bRepeating, Clock.MakeCounter(NotDuringSeekCount));
+
+		// The first position is already past the timestamp.
+		Clock.MoveTo(Clock.TickInBeat(0, 0.1f));
+		UTEST_EQUAL("Starting past the timestamp fires it with Trigger During Seek", DuringSeekCount, 1);
+		UTEST_EQUAL("Starting past the timestamp does not fire it without", NotDuringSeekCount, 0);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersHeldPositionTest, "Harmonix.Metasound.MusicClock.Triggers.HeldPosition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersHeldPositionTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		int32 Count = 0;
+		const bool bRepeating = true;
+		Clock.Triggers.AddSubdivisionTrigger(MakeBeatInterval(), bRepeating, Clock.MakeCounter(Count));
+
+		Clock.MoveTo(Clock.TickInBeat(0));
+		Clock.MoveTo(Clock.TickInBeat(1));
+		Clock.MoveTo(Clock.TickInBeat(1));
+		Clock.MoveTo(Clock.TickInBeat(1));
+		UTEST_EQUAL("A paused clock fires nothing more", Count, 1);
+
+		Clock.MoveTo(Clock.TickInBeat(0, 0.75f));
+		Clock.MoveTo(Clock.TickInBeat(1, 0.75f));
+		UTEST_EQUAL("Moving back without a seek, then forward again, does not fire the same beat twice", Count, 1);
+
+		Clock.Stop();
+		Clock.MoveTo(Clock.TickInBeat(2));
+		UTEST_EQUAL("Starting again mid-beat fires nothing", Count, 1);
+
+		Clock.MoveTo(Clock.TickInBeat(3));
+		UTEST_EQUAL("The grid keeps going after a restart", Count, 2);
+		return true;
+	}
+
+	// Four beats, which lands on a different beat of the bar in 3/4 than in 4/4.
+	FMusicTimeInterval MakeFourBeatInterval()
+	{
+		return FMusicTimeInterval(EMidiClockSubdivisionQuantization::Beat, EMidiClockSubdivisionQuantization::Beat, 4, 0);
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersTimeSignatureChangeOnFirstTickTest, "Harmonix.Metasound.MusicClock.Triggers.Subdivision.TimeSignatureChangeOnFirstTick", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersTimeSignatureChangeOnFirstTickTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		// Bar 2 is 3/4, so four beats on from its downbeat is beat 2 of bar 3, 8 beats in.
+		Clock.Maps.AddTimeSignatureAtBarIncludingCountIn(1, 3, 4);
+
+		int32 Count = 0;
+		const bool bRepeating = true;
+		Clock.Triggers.AddSubdivisionTrigger(MakeFourBeatInterval(), bRepeating, Clock.MakeCounter(Count));
+
+		Clock.MoveTo(Clock.TickInBeat(0));
+		// The frame ends on the tick before the change, so the next one starts on it.
+		Clock.MoveTo(4 * Clock.GetBeatTicks() - 1);
+		Clock.MoveTo(Clock.TickInBeat(4));
+		UTEST_EQUAL("Bar 2 fires", Count, 1);
+
+		Clock.MoveTo(Clock.TickInBeat(7));
+		UTEST_EQUAL("Nothing four 4/4 beats on", Count, 1);
+
+		Clock.MoveTo(Clock.TickInBeat(8));
+		UTEST_EQUAL("The grid steps in 3/4 from a change on the first tick of a frame", Count, 2);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersLoopTimeSignatureTest, "Harmonix.Metasound.MusicClock.Triggers.Subdivision.LoopTimeSignature", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersLoopTimeSignatureTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		// Bar 1 is 4/4 and bar 2 is 3/4, and the loop holds both.
+		Clock.Maps.AddTimeSignatureAtBarIncludingCountIn(1, 3, 4);
+		Clock.LoopRegion = Harmonix::FMusicTimeRange::FromBars(1, 2);
+
+		// Three beats on from the loop start is beat 4 of bar 1 in 4/4, but the downbeat of bar 2 in 3/4.
+		int32 Count = 0;
+		const bool bRepeating = true;
+		const FMusicTimeInterval ThreeBeatInterval(EMidiClockSubdivisionQuantization::Beat, EMidiClockSubdivisionQuantization::Beat, 3, 0);
+		Clock.Triggers.AddSubdivisionTrigger(ThreeBeatInterval, bRepeating, Clock.MakeCounter(Count));
+
+		Clock.MoveTo(Clock.TickInBeat(0));
+		Clock.MoveTo(Clock.TickInBeat(4));
+		Clock.MoveTo(Clock.TickInBeat(6));
+		UTEST_EQUAL("Beat 4 and bar 2 fire in one frame", Count, 1);
+
+		const bool bSeeked = false;
+		const bool bLooped = true;
+		Clock.MoveTo(Clock.TickInBeat(0), bSeeked, bLooped);
+		UTEST_EQUAL("The loop start fires", Count, 2);
+
+		Clock.MoveTo(Clock.TickInBeat(3));
+		UTEST_EQUAL("After the loop the grid steps in the loop start's 4/4", Count, 3);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersReplacedTimeSignatureTest, "Harmonix.Metasound.MusicClock.Triggers.Subdivision.ReplacedTimeSignature", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersReplacedTimeSignatureTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		int32 Count = 0;
+		const bool bRepeating = true;
+		Clock.Triggers.AddSubdivisionTrigger(MakeFourBeatInterval(), bRepeating, Clock.MakeCounter(Count));
+
+		Clock.MoveTo(Clock.TickInBeat(0));
+		Clock.MoveTo(Clock.TickInBeat(4));
+		UTEST_EQUAL("Bar 2 fires", Count, 1);
+
+		// As URuntimeMusicSource::SetTimeSignature replaces the meter.
+		Clock.Maps.EmptyBarMap();
+		Clock.Maps.EmptyBeatMap();
+		Clock.Maps.AddTimeSignatureAtBarIncludingCountIn(0, 3, 4);
+
+		Clock.MoveTo(Clock.TickInBeat(5));
+		UTEST_EQUAL("A replaced meter restarts the grid where the clock is, as the MIDI clock does", Count, 2);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersResetPositionTest, "Harmonix.Metasound.MusicClock.Triggers.ResetPosition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersResetPositionTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		int32 Count = 0;
+		const bool bRepeating = true;
+		Clock.Triggers.AddSubdivisionTrigger(MakeBeatInterval(), bRepeating, Clock.MakeCounter(Count));
+
+		Clock.MoveTo(Clock.TickInBeat(8));
+
+		// As a clock bound to another source, which is further back with no seek reported.
+		Clock.Triggers.ResetPosition();
+		Clock.MoveTo(Clock.TickInBeat(1));
+		UTEST_EQUAL("The new source's first position counts as a start", Count, 0);
+
+		Clock.MoveTo(Clock.TickInBeat(2));
+		UTEST_EQUAL("The grid follows the new source", Count, 1);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggersPruneWhileStoppedTest, "Harmonix.Metasound.MusicClock.Triggers.PruneWhileStopped", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggersPruneWhileStoppedTest::RunTest(const FString&)
+	{
+		FTriggerTestClock Clock;
+		TSharedRef<int32> Captured = MakeShared<int32>(0);
+		const bool bTriggerDuringSeek = false;
+		const bool bRepeating = true;
+		const FMusicTimestampTriggerHandle Handle = Clock.Triggers.AddTimestampTrigger(FMusicTimestamp(2, 1.0f), EMidiClockSubdivisionQuantization::None, bTriggerDuringSeek, bRepeating,
+			FOnMusicTriggerNative::CreateLambda([Captured](const FMidiSongPos&) { ++*Captured; }));
+
+		Clock.Triggers.RemoveTimestampTrigger(Handle);
+		Clock.Stop();
+		UTEST_TRUE("A removed trigger's delegate is released while the clock has no position", Captured.IsUnique());
+		return true;
+	}
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
