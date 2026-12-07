@@ -121,12 +121,19 @@ public:
 	/**
 	 * Register/unregister a class of terrain actors (e.g. landscape). In the editor, runtime generated content whose graph tracks terrain
 	 * of a registered class is hidden while all of that terrain is hidden.
+	 * InShowFlagIndex is the index, in FEngineShowFlags, of the show flag that stops this terrain from rendering in a view, INDEX_NONE if it has none.
 	 */
-	PCG_API void RegisterTerrainClass(UClass* InTerrainClass);
+	PCG_API void RegisterTerrainClass(UClass* InTerrainClass, int32 InShowFlagIndex = INDEX_NONE);
 	PCG_API void UnregisterTerrainClass(UClass* InTerrainClass);
 
 	/** Whether InClass is, or derives from, a registered terrain class. */
 	PCG_API bool IsTerrainClass(const UClass* InClass) const;
+
+	/** Show flag index registered with the terrain class that InClass is or derives from, INDEX_NONE if there is none. */
+	PCG_API int32 GetTerrainShowFlagIndex(const UClass* InClass) const;
+
+	/** Registered terrain classes, each with its show flag index. */
+	const TMap<const UClass*, int32>& GetTerrainClasses() const { return TerrainClasses; }
 #endif
 
 	TArray<IPCGGraphExecutionSource*> GetExecutionSourcesFromSelectionKey(const FPCGGetExecutionSourcesFromSelectionKeyParams& InParams) const;
@@ -140,7 +147,7 @@ private:
 #if WITH_EDITOR
 	TMap<FName, FPCGCreateTrackerInstance> TrackerFactories;
 	TMap<FName, FPCGCreateHandlerInstance> HandlerFactories;
-	TArray<UClass*> TerrainClasses;
+	TMap<const UClass*, int32> TerrainClasses;
 #endif
 
 	TMap<UClass*, FPCGGetExecutionSourcesFromSelectionKey> GetExecutionSourcesFromSelectionKeyEntries;

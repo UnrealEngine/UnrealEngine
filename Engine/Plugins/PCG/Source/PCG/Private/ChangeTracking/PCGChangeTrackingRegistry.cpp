@@ -53,10 +53,10 @@ TArray<TUniquePtr<IPCGChangeHandler>> FPCGChangeTrackingRegistry::CreateChangeHa
 	return ChangeHandlers;
 }
 
-void FPCGChangeTrackingRegistry::RegisterTerrainClass(UClass* InTerrainClass)
+void FPCGChangeTrackingRegistry::RegisterTerrainClass(UClass* InTerrainClass, int32 InShowFlagIndex)
 {
 	check(InTerrainClass && !TerrainClasses.Contains(InTerrainClass));
-	TerrainClasses.Add(InTerrainClass);
+	TerrainClasses.Add(InTerrainClass, InShowFlagIndex);
 }
 
 void FPCGChangeTrackingRegistry::UnregisterTerrainClass(UClass* InTerrainClass)
@@ -66,7 +66,23 @@ void FPCGChangeTrackingRegistry::UnregisterTerrainClass(UClass* InTerrainClass)
 
 bool FPCGChangeTrackingRegistry::IsTerrainClass(const UClass* InClass) const
 {
-	return InClass && Algo::AnyOf(TerrainClasses, [InClass](const UClass* TerrainClass) { return InClass->IsChildOf(TerrainClass); });
+	return InClass && Algo::AnyOf(TerrainClasses, [InClass](const TPair<const UClass*, int32>& TerrainClass) { return InClass->IsChildOf(TerrainClass.Key); });
+}
+
+int32 FPCGChangeTrackingRegistry::GetTerrainShowFlagIndex(const UClass* InClass) const
+{
+	if (InClass)
+	{
+		for (const TPair<const UClass*, int32>& TerrainClass : TerrainClasses)
+		{
+			if (InClass->IsChildOf(TerrainClass.Key))
+			{
+				return TerrainClass.Value;
+			}
+		}
+	}
+
+	return INDEX_NONE;
 }
 
 #endif // WITH_EDITOR

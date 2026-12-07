@@ -6,6 +6,7 @@
 #include "Data/PCGMeshTerrainSectionData.h"
 #include "Data/PCGTexturePatchChannelData.h"
 #include "MeshPartition.h"
+#include "MeshPartitionCompiledSection.h"
 #include "Modifiers/MeshPartitionPCGModifierExecutionSource.h"
 #include "Visualizations/PCGMeshTerrainSectionDataVisualization.h"
 
@@ -16,6 +17,7 @@
 #include "ChangeTracking/PCGEditorToolTracker.h"
 #include "Data/Registry/PCGDataTypeRegistry.h"
 
+#include "EngineShowFlags.h"
 #include "MeshTerrainMode.h"
 #include "ModelingToolsEditorMode.h"
 #include "Misc/CoreDelegates.h"
@@ -164,14 +166,20 @@ void FPCGMegaMeshInteropEditorModule::UnregisterModifierExecutionSourceProvider(
 
 void FPCGMegaMeshInteropEditorModule::RegisterTerrainClass()
 {
-	FPCGModule::GetMutableChangeTrackingRegistry().RegisterTerrainClass(UE::MeshPartition::AMeshPartition::StaticClass());
+	FPCGChangeTrackingRegistry& TrackingRegistry = FPCGModule::GetMutableChangeTrackingRegistry();
+
+	// Mesh terrain is hidden by the Landscape show flag.
+	TrackingRegistry.RegisterTerrainClass(UE::MeshPartition::AMeshPartition::StaticClass(), FEngineShowFlags::SF_Landscape);
+	TrackingRegistry.RegisterTerrainClass(UE::MeshPartition::ACompiledSection::StaticClass(), FEngineShowFlags::SF_Landscape);
 }
 
 void FPCGMegaMeshInteropEditorModule::UnregisterTerrainClass()
 {
 	if (FPCGModule::IsPCGModuleLoaded())
 	{
-		FPCGModule::GetMutableChangeTrackingRegistry().UnregisterTerrainClass(UE::MeshPartition::AMeshPartition::StaticClass());
+		FPCGChangeTrackingRegistry& TrackingRegistry = FPCGModule::GetMutableChangeTrackingRegistry();
+		TrackingRegistry.UnregisterTerrainClass(UE::MeshPartition::AMeshPartition::StaticClass());
+		TrackingRegistry.UnregisterTerrainClass(UE::MeshPartition::ACompiledSection::StaticClass());
 	}
 }
 

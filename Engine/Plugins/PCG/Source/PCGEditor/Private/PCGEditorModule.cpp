@@ -98,6 +98,7 @@
 #include "EditorBuildUtils.h"
 #include "EditorModeManager.h"
 #include "EditorModes.h"
+#include "EngineShowFlags.h"
 #include "IContentBrowserSingleton.h"
 #include "ISettingsModule.h"
 #include "LandscapeProxy.h"
@@ -1224,7 +1225,7 @@ void FPCGEditorModule::RegisterTrackerFactories()
 	TrackingRegistry.RegisterTrackerFactory(FPCGMiscTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGMiscTracker::MakeInstance));
 	TrackingRegistry.RegisterTrackerFactory(FPCGRuntimeGenVisibilityTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGRuntimeGenVisibilityTracker::MakeInstance));
 
-	TrackingRegistry.RegisterTerrainClass(ALandscapeProxy::StaticClass());
+	TrackingRegistry.RegisterTerrainClass(ALandscapeProxy::StaticClass(), FEngineShowFlags::SF_Landscape);
 
 	TrackingRegistry.RegisterHandlerFactory(FPCGComponentChangeHandler::GetName(), FPCGCreateHandlerInstance::CreateStatic(&FPCGComponentChangeHandler::MakeInstance));
 }

@@ -14,24 +14,90 @@
 #include "Subsystems/PCGSubsystem.h"
 
 #include "Algo/AnyOf.h"
+#include "Algo/NoneOf.h"
+#include "Editor.h"
 #include "EditorSupportDelegates.h"
+#include "EngineShowFlags.h"
 #include "EngineUtils.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "LevelEditorViewport.h"
+#include "Misc/Optional.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace PCGRuntimeGenVisibilityTracker
 {
-	/** Content generated from an original source is hidden while the actor owning it is hidden, or while all the terrain its graph tracks is hidden. */
-	bool ShouldHideGeneratedContent(const IPCGGraphExecutionSource& InOriginalSource, UWorld* InWorld)
+	TOptional<TArray<int32>> GetHiddenTerrainShowFlags(const UWorld* InWorld)
 	{
+		TArray<FEngineShowFlags, TInlineAllocator<8>> ViewShowFlags;
+
+		// The game viewport outlives a switch to simulating, where the level viewports render the play world in its place.
+		if (const UGameViewportClient* GameViewport = InWorld->GetGameViewport(); GameViewport && GameViewport->Viewport && !GameViewport->IsSimulateInEditorViewport())
+		{
+			ViewShowFlags.Add(GameViewport->EngineShowFlags);
+		}
+
+		if (GEditor)
+		{
+			for (const FLevelEditorViewportClient* ViewportClient : GEditor->GetLevelViewportClients())
+			{
+				if (ViewportClient && ViewportClient->IsVisible() && ViewportClient->GetWorld() == InWorld)
+				{
+					ViewShowFlags.Add(ViewportClient->EngineShowFlags);
+				}
+			}
+		}
+
+		// A level viewport stops counting as visible when its tab is in the background, or after a long frame.
+		if (ViewShowFlags.IsEmpty())
+		{
+			return NullOpt;
+		}
+
+		// Views render with the show flag console variables applied over their own flags.
+		for (FEngineShowFlags& ShowFlags : ViewShowFlags)
+		{
+			ShowFlags.ApplyForcedFlags();
+		}
+
+		TArray<int32> HiddenShowFlags;
+
+		for (const TPair<const UClass*, int32>& TerrainClass : FPCGModule::GetConstChangeTrackingRegistry().GetTerrainClasses())
+		{
+			const int32 ShowFlagIndex = TerrainClass.Value;
+			if (ShowFlagIndex == INDEX_NONE || HiddenShowFlags.Contains(ShowFlagIndex))
+			{
+				continue;
+			}
+
+			if (Algo::NoneOf(ViewShowFlags, [ShowFlagIndex](const FEngineShowFlags& InShowFlags) { return InShowFlags.GetSingleFlag(ShowFlagIndex); }))
+			{
+				HiddenShowFlags.Add(ShowFlagIndex);
+			}
+		}
+
+		return HiddenShowFlags;
+	}
+
+	/** Content generated from an original source is hidden while the actor owning it is hidden, or while all the terrain its graph tracks is hidden. */
+	bool ShouldHideGeneratedContent(const IPCGGraphExecutionSource& InOriginalSource, UWorld* InWorld, TConstArrayView<int32> InHiddenTerrainShowFlags)
+	{
+		const bool bIsPlayWorld = InWorld->IsGameWorld();
+
 		const AActor* Owner = InOriginalSource.GetExecutionState().GetTypedTarget<AActor>();
-		if (Owner && Owner->IsHiddenEd())
+		if (!bIsPlayWorld && Owner && Owner->IsHiddenEd())
 		{
 			return true;
 		}
 
 		const FPCGChangeTrackingRegistry& Registry = FPCGModule::GetConstChangeTrackingRegistry();
+
+		auto IsTerrainHidden = [&Registry, InHiddenTerrainShowFlags, bIsPlayWorld](const AActor& InTerrainActor)
+		{
+			return InHiddenTerrainShowFlags.Contains(Registry.GetTerrainShowFlagIndex(InTerrainActor.GetClass())) || (!bIsPlayWorld && InTerrainActor.IsHiddenEd());
+		};
+
 		bool bFoundHiddenTerrain = false;
 
 		// Terrain is tracked by class or by path. Keys by tag are not supported, since a tag cannot be matched to a terrain class without resolving its actors.
@@ -41,7 +107,7 @@ namespace PCGRuntimeGenVisibilityTracker
 			{
 				for (TActorIterator<AActor> It(InWorld, Key.SelectionClass.Get()); It; ++It)
 				{
-					if (!It->IsHiddenEd())
+					if (!IsTerrainHidden(**It))
 					{
 						return false;
 					}
@@ -54,7 +120,7 @@ namespace PCGRuntimeGenVisibilityTracker
 				const AActor* TerrainActor = Cast<AActor>(Key.GetObjectFromPath());
 				if (TerrainActor && Registry.IsTerrainClass(TerrainActor->GetClass()))
 				{
-					if (!TerrainActor->IsHiddenEd())
+					if (!IsTerrainHidden(*TerrainActor))
 					{
 						return false;
 					}
@@ -93,11 +159,20 @@ FName FPCGRuntimeGenVisibilityTracker::GetName()
 
 void FPCGRuntimeGenVisibilityTracker::OnExecutionSourceGeneratedOrCleaned(IPCGGraphExecutionSource* InExecutionSource)
 {
-	// New content comes up visible, so a source that generated while it should be hidden must be hidden again.
-	if (InExecutionSource && InExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem())
+	if (!InExecutionSource || !InExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem())
 	{
-		SourcesToUpdate.Add(Cast<UObject>(InExecutionSource));
+		return;
 	}
+
+	// Only show flags hide content in a play world.
+	const UWorld* World = Owner->GetWorld();
+	if (World && World->IsGameWorld() && HiddenTerrainShowFlags.IsEmpty())
+	{
+		return;
+	}
+
+	// New content comes up visible, so a source that generated while it should be hidden must be hidden again.
+	SourcesToUpdate.Add(Cast<UObject>(InExecutionSource));
 }
 
 void FPCGRuntimeGenVisibilityTracker::OnActorEditorVisibilityChanged(TConstArrayView<AActor*> InActors)
@@ -116,18 +191,25 @@ void FPCGRuntimeGenVisibilityTracker::Tick()
 {
 	using namespace PCGRuntimeGenVisibilityTracker;
 
+	UWorld* World = Owner->GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	// Show flags have no change notification, so they are polled.
+	if (TOptional<TArray<int32>> NewHiddenTerrainShowFlags = GetHiddenTerrainShowFlags(World); NewHiddenTerrainShowFlags && *NewHiddenTerrainShowFlags != HiddenTerrainShowFlags)
+	{
+		HiddenTerrainShowFlags = MoveTemp(*NewHiddenTerrainShowFlags);
+		bUpdateAllSources = true;
+	}
+
 	if (!bUpdateAllSources && SourcesToUpdate.IsEmpty())
 	{
 		return;
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenVisibilityTracker::Tick);
-
-	UWorld* World = Owner->GetWorld();
-	if (!World || World->IsGameWorld())
-	{
-		return;
-	}
 
 	const UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(World);
 	if (!Subsystem)
@@ -192,7 +274,7 @@ void FPCGRuntimeGenVisibilityTracker::Tick()
 		}
 
 		const bool* FoundDecision = OriginalToShouldHide.Find(OriginalSource);
-		const bool bShouldHide = FoundDecision ? *FoundDecision : OriginalToShouldHide.Add(OriginalSource, ShouldHideGeneratedContent(*OriginalSource, World));
+		const bool bShouldHide = FoundDecision ? *FoundDecision : OriginalToShouldHide.Add(OriginalSource, ShouldHideGeneratedContent(*OriginalSource, World, HiddenTerrainShowFlags));
 
 		bool bApplied = true;
 		ContainerHelper.ForEachManagedResource([bShouldHide, &bApplied](UPCGManagedResource* InResource)

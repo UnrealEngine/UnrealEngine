@@ -6,6 +6,7 @@
 
 #include "ChangeTracking/PCGChangeTrackingRegistry.h"
 
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -40,6 +41,9 @@ private:
 	/** Generated sources whose visibility is updated on the next tick. */
 	TSet<TWeakObjectPtr<UObject>> SourcesToUpdate;
 	bool bUpdateAllSources = true;
+
+	/** Show flags of the registered terrain classes that are currently hidden. */
+	TArray<int32> HiddenTerrainShowFlags;
 };
 
 #endif // WITH_EDITOR
