@@ -41,6 +41,7 @@ FPerforceMonitor::~FPerforceMonitor()
 		WorkerThread = nullptr;
 	}
 	FPlatformProcess::ReturnSynchEventToPool(RefreshEvent);
+	FPlatformProcess::ReturnSynchEventToPool(AbortEvent);
 }
 
 void FPerforceMonitor::Start()

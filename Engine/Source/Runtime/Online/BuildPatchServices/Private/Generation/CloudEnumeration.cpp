@@ -3,6 +3,7 @@
 #include "Generation/CloudEnumeration.h"
 
 #include "Async/Async.h"
+#include "Async/EventCount.h"
 #include "Async/Future.h"
 #include "BuildPatchManifest.h"
 #include "BuildPatchUtil.h"
@@ -17,18 +18,6 @@ DEFINE_LOG_CATEGORY(LogCloudEnumeration);
 
 namespace BuildPatchServices
 {
-	struct FTriggerExitScope
-	{
-		FTriggerExitScope(FEvent* InEvent)
-			: Event(InEvent)
-		{}
-		~FTriggerExitScope()
-		{
-			Event->Trigger();
-		}
-		FEvent* Event;
-	};
-
 	class FCloudEnumeration
 		: public ICloudEnumeration
 	{
@@ -71,7 +60,8 @@ namespace BuildPatchServices
 		const FDateTime ManifestAgeThreshold;
 		const TFunction<bool(const IBuildManifest&)> Predicate;
 		const TCHAR* FeatureLevelChunkSubdir;
-		FEvent* ManifestLoadedEvent;
+		// Shared with the manifest load tasks, which notify after their future is set and so can outlive the enumeration thread.
+		TSharedRef<UE::FEventCount> ManifestLoadedEvent;
 		TMap<uint64, TSet<FGuid>> ChunkInventory;
 		TMap<FGuid, int64> ChunkFileSizes;
 		TMap<FGuid, int64> ChunkCompressedSizes;
@@ -102,7 +92,7 @@ namespace BuildPatchServices
 		, ManifestAgeThreshold(InManifestAgeThreshold)
 		, Predicate(InPredicate)
 		, FeatureLevelChunkSubdir(ManifestVersionHelpers::GetChunkSubdir(InOutputFeatureLevel))
-		, ManifestLoadedEvent(FPlatformProcess::GetSynchEventFromPool())
+		, ManifestLoadedEvent(MakeShared<UE::FEventCount>())
 		, StatsCollector(InStatsCollector)
 	{
 		// Create statistics.
@@ -123,7 +113,6 @@ namespace BuildPatchServices
 	FCloudEnumeration::~FCloudEnumeration()
 	{
 		Future.Wait();
-		FPlatformProcess::ReturnSynchEventToPool(ManifestLoadedEvent);
 	}
 
 	bool FCloudEnumeration::IsComplete() const
@@ -259,12 +248,15 @@ namespace BuildPatchServices
 				{
 					ManifestFutures.Add(AsyncLoadManifest(CloudDirectory / AllManifestFilenames.Pop()));
 				}
-				// Wait for any manifest to complete. A load task triggers ManifestLoadedEvent as its lambda returns, just before its future
-				// is set, so a wake-up can find no future ready yet; waiting on the spent event again then slept the whole timeout with the
-				// manifest already loaded. Wait in short slices instead, re-checking the futures, and only while loads are outstanding.
-				while (ManifestFutures.Num() > 0 && !ManifestFutures.ContainsByPredicate([](const TFuture<FBuildPatchAppManifestPtr>& ManifestFuture) { return ManifestFuture.IsReady(); }))
+				// Wait for any manifest to complete. Each load notifies ManifestLoadedEvent after its future is set.
+				while (ManifestFutures.Num() > 0)
 				{
-					ManifestLoadedEvent->Wait(5);
+					UE::FEventCountToken Token = ManifestLoadedEvent->PrepareWait();
+					if (ManifestFutures.ContainsByPredicate([](const TFuture<FBuildPatchAppManifestPtr>& ManifestFuture) { return ManifestFuture.IsReady(); }))
+					{
+						break;
+					}
+					ManifestLoadedEvent->Wait(Token);
 				}
 			}
 		}
@@ -279,7 +271,6 @@ namespace BuildPatchServices
 	{
 		return Async(EAsyncExecution::ThreadPool, [this, ManifestFilename]() -> FBuildPatchAppManifestPtr
 		{
-			FTriggerExitScope TriggerExitScope(ManifestLoadedEvent);
 			FStatsScopedCounter StatsScopedCounter(StatManifestsLoading);
 			const uint64 TimeStampStart = FStatsCollector::GetCycles();
 			const FDateTime TimeStamp = IFileManager::Get().GetTimeStamp(*ManifestFilename);
@@ -319,6 +310,10 @@ namespace BuildPatchServices
 				UE_LOGF(LogCloudEnumeration, Warning, "Could not read Manifest file. Data recognition will suffer (%ls)", *ManifestFilename);
 			}
 			return nullptr;
+		},
+		[ManifestLoadedEvent = ManifestLoadedEvent]()
+		{
+			ManifestLoadedEvent->Notify();
 		});
 	}
 

@@ -47,7 +47,7 @@ bool FTransferQueue::Enqueue(FStringView Key, FIoBuffer Payload)
 
 		if (bEnqueued)
 		{
-			WakeUpEvent->Trigger();
+			WakeUpEvent.Notify();
 			break;
 		}
 
@@ -70,6 +70,11 @@ void FTransferQueue::ThreadEntry()
 
 	for (;;)
 	{
+		// Both taken before the queue is checked: an entry or a flush that comes after the check ends the wait, and the
+		// queue is empty for good only if adding was complete before it was found empty.
+		const UE::FEventCountToken WakeUpToken = WakeUpEvent.PrepareWait();
+		const bool bWasCompleteAdding = bCompleteAdding;
+
 		FQueueEntry Entry;
 		bool bDequeued = false;
 		{
@@ -79,11 +84,11 @@ void FTransferQueue::ThreadEntry()
 
 		if (!bDequeued)
 		{
-			if (bCompleteAdding)
+			if (bWasCompleteAdding)
 			{
 				break;
 			}
-			WakeUpEvent->Wait();
+			WakeUpEvent.Wait(WakeUpToken);
 			continue;
 		}
 
@@ -128,10 +133,7 @@ void FTransferQueue::ThreadEntry()
 bool FTransferQueue::Flush()
 {
 	bCompleteAdding = true;
-	for (int32 Idx = 0; Idx < Threads.Num(); ++Idx)
-	{
-		WakeUpEvent->Trigger();
-	}
+	WakeUpEvent.Notify();
 
 	for (TFuture<void>& Thread : Threads)
 	{

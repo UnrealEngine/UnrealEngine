@@ -122,14 +122,25 @@ void FShaderSymbolExport::Shutdown(FName ShaderFormat, const FString& MetadataDi
 	}
 }
 
+void FShaderSymbolExport::WaitForPendingTasks() const
+{
+	for (;;)
+	{
+		{
+			FScopeLock Lock(&PendingTasks->Lock);
+			if (PendingTasks->Count == 0)
+			{
+				return;
+			}
+		}
+		PendingTasks->DoneEvent->Wait();
+	}
+}
+
 bool FShaderSymbolExport::WasSymbolFileExported(const FString& SymbolFileName) const
 {
 	// Drain in-flight write tasks so ExportedShaders reflects all requested exports.
-	AllTasksDoneEvent->Reset();
-	if (PendingTaskCount.load(std::memory_order_acquire) > 0)
-	{
-		AllTasksDoneEvent->Wait();
-	}
+	WaitForPendingTasks();
 
 	FRWScopeLock ReadLock(SymbolWriteLock, SLT_ReadOnly);
 	return ExportedShaders.Contains(SymbolFileName);
@@ -137,11 +148,7 @@ bool FShaderSymbolExport::WasSymbolFileExported(const FString& SymbolFileName) c
 
 void FShaderSymbolExport::ForEachExportedSymbol(TFunctionRef<void(const FString& SymbolFileName, const FString& DebugInfo)> Visitor) const
 {
-	AllTasksDoneEvent->Reset();
-	if (PendingTaskCount.load(std::memory_order_acquire) > 0)
-	{
-		AllTasksDoneEvent->Wait();
-	}
+	WaitForPendingTasks();
 
 	FRWScopeLock ReadLock(SymbolWriteLock, SLT_ReadOnly);
 	for (const TPair<FString, FString>& Info : ShaderInfos)
@@ -596,16 +603,24 @@ void FShaderSymbolExport::ExportSymbols(TConstArrayView<FShaderSymbolFile> Symbo
 	// the manager populates Contents.
 	for (const FShaderSymbolFile& File : SymbolFiles)
 	{
-		PendingTaskCount.fetch_add(1, std::memory_order_relaxed);
+		{
+			FScopeLock Lock(&PendingTasks->Lock);
+			if (PendingTasks->Count++ == 0)
+			{
+				PendingTasks->DoneEvent->Reset();
+			}
+		}
 
 		UE::Tasks::Launch(TEXT("ShaderSymbolExport::WriteSymbolData"),
-			[this, Name = File.Name, Contents = File.Contents, DebugInfo]()
+			[this, Pending = PendingTasks, Name = File.Name, Contents = File.Contents, DebugInfo]()
 			{
 				WriteSymbolData(Name, DebugInfo, Contents.Get());
 
-				if (PendingTaskCount.fetch_sub(1, std::memory_order_acq_rel) == 1)
+				// Nothing may touch this once the count is released.
+				FScopeLock Lock(&Pending->Lock);
+				if (--Pending->Count == 0)
 				{
-					AllTasksDoneEvent->Trigger();
+					Pending->DoneEvent->Trigger();
 				}
 			},
 			File.ContentsReady,
@@ -616,11 +631,7 @@ void FShaderSymbolExport::ExportSymbols(TConstArrayView<FShaderSymbolFile> Symbo
 void FShaderSymbolExport::Finalize(const FString& MetadataDir)
 {
 	// Wait for all in-flight write tasks to complete before finalizing artifacts.
-	AllTasksDoneEvent->Reset();
-	if (PendingTaskCount.load(std::memory_order_acquire) > 0)
-	{
-		AllTasksDoneEvent->Wait();
-	}
+	WaitForPendingTasks();
 
 	// In deterministic mode, coalesce all hash-suffixed loose files to the lowest-hash variant.
 	// Only the multiprocess owner coalesces (in single-process mode, this is always true).

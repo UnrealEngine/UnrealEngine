@@ -5014,6 +5014,11 @@ private:
 	FEvent* ThreadSuspendedEvent;
 	/** [ASYNC/GAME THREAD] Event used to signal that the async loading thread has resumed */
 	FEvent* ThreadResumedEvent;
+	/**
+	 * [ASYNC/GAME THREAD] True while the async loading thread is suspended. The events above are also triggered by suspends
+	 * that nothing waits for, such as the ones for garbage collection, so a waiter must check this state after it wakes.
+	 */
+	TAsyncAtomic<bool> bThreadSuspended = false;
 	TArray<FAsyncPackage2*> LoadedPackagesToProcess;
 	/** [ASYNC/GAME THREAD] Event used to signal the main thread that new processing is needed. Only used when ALT is active. */
 	UE::FManualResetEvent MainThreadWakeEvent;
@@ -12128,9 +12133,18 @@ uint32 FAsyncLoadingThread2::Run()
 			{
 				if (SuspendRequestedCount.load(std::memory_order_relaxed) == 0 && !IsGarbageCollectionWaiting())
 				{
-					ThreadResumedEvent->Trigger();
-					CurrentState = EMainState::Loading;
-					break;
+					// SuspendLoading increments the count and then reads the state, so clear the state and then read the
+					// count again. Either SuspendLoading sees the cleared state and waits, or this thread sees its request
+					// and stays suspended.
+					bThreadSuspended.store(false);
+					if (SuspendRequestedCount.load() == 0)
+					{
+						ThreadResumedEvent->Trigger();
+						CurrentState = EMainState::Loading;
+						break;
+					}
+					bThreadSuspended.store(true);
+					ThreadSuspendedEvent->Trigger();
 				}
 
 				FPlatformProcess::Sleep(0.001f);
@@ -12165,6 +12179,7 @@ uint32 FAsyncLoadingThread2::Run()
 				if (bShouldSuspend || SuspendRequestedCount.load(std::memory_order_relaxed) > 0 || IsGarbageCollectionWaiting())
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(SuspendAsyncLoading);
+					bThreadSuspended.store(true);
 					ThreadSuspendedEvent->Trigger();
 					CurrentState = EMainState::Suspended;
 					break;
@@ -12293,6 +12308,9 @@ uint32 FAsyncLoadingThread2::Run()
 		}
 	}
 
+	// A stop request leaves the loop in the suspended state, and a thread started later begins in the loading state
+	bThreadSuspended.store(false);
+
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Context.ReleaseForManualStackScanning();
 #endif
@@ -12350,7 +12368,11 @@ void FAsyncLoadingThread2::SuspendLoading()
 		{
 			TRACE_LOADTIME_SUSPEND_ASYNC_LOADING();
 			AltZenaphore.NotifyAll();
-			ThreadSuspendedEvent->Wait();
+			// The event can hold a trigger from an earlier suspend that nothing waited for
+			while (!bThreadSuspended.load())
+			{
+				ThreadSuspendedEvent->Wait();
+			}
 		}
 	}
 	else
@@ -12370,7 +12392,11 @@ void FAsyncLoadingThread2::ResumeLoading()
 		UE_LOGF(LogStreaming, Log, "Resuming async loading");
 		if (IsMultithreaded())
 		{
-			ThreadResumedEvent->Wait();
+			// The event can hold a trigger from an earlier resume that nothing waited for
+			while (bThreadSuspended.load())
+			{
+				ThreadResumedEvent->Wait();
+			}
 			TRACE_LOADTIME_RESUME_ASYNC_LOADING();
 		}
 	}

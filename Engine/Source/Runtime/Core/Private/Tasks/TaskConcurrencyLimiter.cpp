@@ -58,6 +58,10 @@ bool FPimpl::Wait(FTimespan Timeout)
 		}
 	}
 
+	// The event stays triggered after the work item count last reached zero. Reset it before checking the count again,
+	// otherwise the throttling wait below returns immediately for work items that were pushed since then.
+	LocalCompletionEvent->Reset();
+
 	if (NumWorkItems.load(std::memory_order_acquire) == 0)
 	{
 		return true;
@@ -106,9 +110,9 @@ bool FPimpl::Wait(FTimespan Timeout)
 	// can start working on the next task for us.
 	} while (bDidSomething || NumWorkItems.load(std::memory_order_acquire) != 0);
 
-	// This should fall-through immediately because NumWorkItems is 0 and so we called Trigger during the last
-	// CompleteTask.
-	return LocalCompletionEvent->Wait(Timeout);
+	// NumWorkItems is 0. Do not wait on the event here because another thread calling Wait may have reset it since
+	// the last CompleteWorkItem triggered it.
+	return true;
 }
 
 void FPimpl::ProcessQueue(uint32 ConcurrencySlot, bool bSkipFirstWakeUp)

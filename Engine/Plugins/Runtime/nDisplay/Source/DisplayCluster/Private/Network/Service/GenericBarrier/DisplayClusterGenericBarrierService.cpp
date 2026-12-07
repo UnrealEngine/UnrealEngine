@@ -13,8 +13,6 @@
 #include "Misc/DisplayClusterStrings.h"
 #include "Misc/DisplayClusterTypesConverter.h"
 
-#include "HAL/Event.h"
-
 #include "Serialization/MemoryReader.h"
 
 
@@ -286,10 +284,12 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::CreateBarrier(co
 		Barriers.Emplace(BarrierId, MoveTemp(NewBarrier));
 
 		// Notify listeners if there are any
-		if (FEvent** BarrierCreatedEvent = BarrierCreationEvents.Find(BarrierId))
+		for (auto WaiterIt = BarrierCreationWaiters.CreateKeyIterator(BarrierId); WaiterIt; ++WaiterIt)
 		{
-			(*BarrierCreatedEvent)->Trigger();
+			*WaiterIt.Value() = true;
+			WaiterIt.RemoveCurrent();
 		}
+		BarrierCreatedEvent.Notify();
 
 		UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - CreateBarrier - Barrier '%ls' created successfully", *GetName(), *BarrierId);
 
@@ -310,49 +310,47 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::WaitUntilBarrier
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
 
-	FEvent** BarrierAvailableEvent = nullptr;
+	bool bIsWaiting = false;
+	bool bWasCreated = false;
 
+	for (;;)
 	{
-		FScopeLock Lock(&BarriersCS);
+		// The token must be acquired before the state is checked, so that a notification
+		// that arrives between the check and the wait is not missed.
+		const UE::FEventCountToken WaitToken = BarrierCreatedEvent.PrepareWait();
 
-		// Check if the barrier exists already
-		if (Barriers.Contains(BarrierId))
 		{
-			UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - WaitUntilBarrierIsCreated - Barrier '%ls' already exists", *GetName(), *BarrierId);
-			Result = EBarrierControlResult::AlreadyExists;
-			return EDisplayClusterCommResult::Ok;
-		}
-		// If no, set up a notification event
-		else
-		{
-			UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - WaitUntilBarrierIsCreated - Barrier '%ls' not found. Waiting until it's created.", *GetName(), *BarrierId);
+			FScopeLock Lock(&BarriersCS);
 
-			// Check if notification event has been created previously
-			BarrierAvailableEvent = BarrierCreationEvents.Find(BarrierId);
-			if (!BarrierAvailableEvent)
+			// Check if the barrier exists already, or was created while this thread waited
+			if (bWasCreated || Barriers.Contains(BarrierId))
 			{
-				// It hasn't, so create it
-				BarrierAvailableEvent = &BarrierCreationEvents.Emplace(BarrierId, FPlatformProcess::GetSynchEventFromPool(true));
+				BarrierCreationWaiters.RemoveSingle(BarrierId, &bWasCreated);
+				UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - WaitUntilBarrierIsCreated - Barrier '%ls' already exists", *GetName(), *BarrierId);
+				Result = EBarrierControlResult::AlreadyExists;
+				return EDisplayClusterCommResult::Ok;
+			}
+
+			// Nobody is going to create it once the service is down
+			if (bIsShutDown)
+			{
+				BarrierCreationWaiters.RemoveSingle(BarrierId, &bWasCreated);
+				UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - WaitUntilBarrierIsCreated - Barrier '%ls' not found. The service has been shut down.", *GetName(), *BarrierId);
+				Result = EBarrierControlResult::NotFound;
+				return EDisplayClusterCommResult::Ok;
+			}
+
+			if (!bIsWaiting)
+			{
+				UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - WaitUntilBarrierIsCreated - Barrier '%ls' not found. Waiting until it's created.", *GetName(), *BarrierId);
+				BarrierCreationWaiters.Add(BarrierId, &bWasCreated);
+				bIsWaiting = true;
 			}
 		}
+
+		// So the barrier has not been created yet, we need to wait
+		BarrierCreatedEvent.Wait(WaitToken);
 	}
-
-	// So the barrier has not been created yet, we need to wait
-
-	// Make sure the event is valid
-	if (!BarrierAvailableEvent)
-	{
-		Result = EBarrierControlResult::UnknownError;
-		return EDisplayClusterCommResult::InternalError;
-	}
-
-	// Wait until created
-	(*BarrierAvailableEvent)->Wait();
-
-	UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - WaitUntilBarrierIsCreated - Barrier '%ls' already exists", *GetName(), *BarrierId);
-
-	Result = EBarrierControlResult::AlreadyExists;
-	return EDisplayClusterCommResult::Ok;
 }
 
 EDisplayClusterCommResult FDisplayClusterGenericBarrierService::IsBarrierAvailable(const FString& BarrierId, EBarrierControlResult& Result)
@@ -397,13 +395,6 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::ReleaseBarrier(c
 
 			// And forget about it. Once all the clients leave the barrier, the instance will be released.
 			Barriers.Remove(BarrierId);
-
-			// We can safely release the creation event as well
-			if (FEvent** BarrierCreatedEvent = BarrierCreationEvents.Find(BarrierId))
-			{
-				FPlatformProcess::ReturnSynchEventToPool(*BarrierCreatedEvent);
-				BarrierCreationEvents.Remove(BarrierId);
-			}
 
 			// Remove clients info of this barrier
 			ReleaseBarrierInfo(BarrierId);
@@ -524,14 +515,9 @@ void FDisplayClusterGenericBarrierService::ShutdownImpl()
 			Barrier.Value->Deactivate();
 		}
 
-		// Release events
-		for (TPair<FString, FEvent*>& EventIt : BarrierCreationEvents)
-		{
-			EventIt.Value->Trigger();
-			FPlatformProcess::ReturnSynchEventToPool(EventIt.Value);
-		}
-
-		BarrierCreationEvents.Empty();
+		// Release the threads that are waiting for a barrier to be created
+		bIsShutDown = true;
+		BarrierCreatedEvent.Notify();
 	}
 
 	OnSessionClosed().RemoveAll(this);

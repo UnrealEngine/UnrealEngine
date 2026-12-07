@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Async/Mutex.h"
 #include "Misc/Guid.h"
+#include "HAL/Event.h"
 #include "HAL/Runnable.h"
 #include "BuildPatchProgress.h"
 #include "BuildPatchManifest.h"
@@ -361,7 +362,8 @@ namespace BuildPatchServices
 		TUniquePtr<FChunkBackingStore> BackingStore;
 
 		// Fire this to wake up the main thread to process completed tasks.
-		FEvent* WakeUpDispatchThreadEvent = nullptr;
+		// Shared with the cloud source's wakeup function, which outlives this object and can run late.
+		FSharedEventRef WakeUpDispatchThreadEvent;
 
 		IConstructorChunkSource::FRequestProcessFn CreateWriteRequest(FArchive* File, FBatchState& Batch);
 

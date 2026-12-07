@@ -84,14 +84,14 @@ struct FSecureSocketContext
 };
 
 FSecureSocketStream::FSecureSocketStream()
-	: ReadyToReadEvent(FPlatformProcess::GetSynchEventFromPool(false))
+	: ReadyToReadEvent(FPlatformProcess::GetSynchEventFromPool(true))
 	, State(EState::None)
 {
 	AsioContext = MakeUnique<FSecureSocketContext>();
 }
 
 FSecureSocketStream::FSecureSocketStream(TUniquePtr<FArchiveFileWriterGeneric>&& InFileWriter)
-	: ReadyToReadEvent(FPlatformProcess::GetSynchEventFromPool(false))
+	: ReadyToReadEvent(FPlatformProcess::GetSynchEventFromPool(true))
 	, FileWriter(MoveTemp(InFileWriter))
 	, State(EState::None)
 {
@@ -113,6 +113,10 @@ FSecureSocketStream::~FSecureSocketStream()
 	StopIo();
 
 	AsioContext.Reset();
+
+	// The IO thread, which triggers it, has returned.
+	FPlatformProcess::ReturnSynchEventToPool(ReadyToReadEvent);
+	ReadyToReadEvent = nullptr;
 }
 
 void FSecureSocketStream::StopIo()
@@ -516,7 +520,9 @@ void FSecureSocketStream::Stop()
 
 bool FSecureSocketStream::WaitUntilReady()
 {
-	return ReadyToReadEvent->Wait(0, true);
+	// The event is manual reset: the stream stays ready once the connection is open or has failed. The caller polls
+	// this in a loop that also checks for cancellation, so the wait is short.
+	return ReadyToReadEvent->Wait(FTimespan::FromMilliseconds(100), true);
 }
 
 int32 FSecureSocketStream::Read(void* OutData, uint32 Size)

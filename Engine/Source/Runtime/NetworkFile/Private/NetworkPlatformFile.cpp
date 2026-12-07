@@ -205,13 +205,14 @@ bool FNetworkPlatformFile::ReceiveResponse(TArray<uint8> &Out )
 {
 	for (;;)
 	{
-		NewPayloadEvent->Wait();
+		// Check the queue before waiting because one trigger of the event can stand for several queued payloads.
 		TOptional<TArray<uint8>> Payload = PendingPayloads.Dequeue();
 		if (Payload.IsSet())
 		{
 			Out = MoveTemp(Payload.GetValue());
 			break;
 		}
+		NewPayloadEvent->Wait();
 	}
 	return true;
 }

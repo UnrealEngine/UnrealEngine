@@ -328,13 +328,14 @@ bool ADatasmithRuntimeActor::LoadFile(const FString& FilePath)
 
 	if (!TranslationThread->ThreadResult.IsValid())
 	{
+		// Initialized before the thread starts because ~FTranslationThread relies on both to wait for Run() to exit
+		TranslationThread->bKeepRunning = true;
+		TranslationThread->ThreadEvent = FPlatformProcess::GetSynchEventFromPool();
 		TranslationThread->ThreadResult = Async(EAsyncExecution::Thread,
-			[&]() -> void
+			[Thread = TranslationThread.Get()]() -> void
 			{
 				FPlatformProcess::SetThreadName(TEXT("RuntimeTranslation"));
-				TranslationThread->bKeepRunning = true;
-				TranslationThread->ThreadEvent = FPlatformProcess::GetSynchEventFromPool();
-				TranslationThread->Run();
+				Thread->Run();
 			}
 		);
 	}

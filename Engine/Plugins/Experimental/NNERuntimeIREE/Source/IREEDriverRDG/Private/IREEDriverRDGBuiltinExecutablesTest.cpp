@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "CoreMinimal.h"
+#include "HAL/Event.h"
 #include "IREEDriverRDGBuiltinExecutables.h"
 #include "Misc/AutomationTest.h"
 #include "RenderGraphBuilder.h"
@@ -31,9 +32,9 @@ bool FFillBufferMainTest::RunTest(const FString& Parameter)
 		TArray<uint8> ResultRDG;
 		ResultRDG.Init(InitialValue, BufferSize);
 
-		FEvent* Signal = FGenericPlatformProcess::GetSynchEventFromPool(true);
+		FEventRef Signal(EEventMode::ManualReset);
 
-		ENQUEUE_RENDER_COMMAND(NNETransferFunctionTest) ([Signal, &ResultRDG, BufferSize, Pattern, PatternLength, FillOffset, FillLength](FRHICommandListImmediate& RHICmdList) mutable
+		ENQUEUE_RENDER_COMMAND(NNETransferFunctionTest) ([&Signal, &ResultRDG, BufferSize, Pattern, PatternLength, FillOffset, FillLength](FRHICommandListImmediate& RHICmdList) mutable
 		{
 			ERHIPipeline Pipeline = RHICmdList.GetPipeline();
 			if (Pipeline == ERHIPipeline::None)

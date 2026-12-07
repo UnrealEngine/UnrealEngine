@@ -644,7 +644,6 @@ bool FIoStoreReaderZenBuild::FetchRangeAsync(int32 PartitionIndex, uint64 Offset
 	Request->PartitionIndex = PartitionIndex;
 	Request->Offset = Offset;
 	Request->Length = Length;
-	Request->CompletionEvent = FPlatformProcess::GetSynchEventFromPool(false);
 	Request->OutDataPtr = &OutData;
 	Request->bCompleted = false;
 	Request->bFailed = false;
@@ -666,11 +665,7 @@ bool FIoStoreReaderZenBuild::FetchRangeAsync(int32 PartitionIndex, uint64 Offset
 
 	// Wait for completion (blocking this thread until batch completes)
 	const uint32 TimeoutMs = 120000;  // 2 minutes - enough for batch + download
-	bool bSignaled = Request->CompletionEvent->Wait(TimeoutMs);
-
-	// Return event to pool
-	FPlatformProcess::ReturnSynchEventToPool(Request->CompletionEvent);
-	Request->CompletionEvent = nullptr;
+	bool bSignaled = Request->CompletionEvent.WaitFor(UE::FMonotonicTimeSpan::FromMilliseconds(TimeoutMs));
 
 	if (!bSignaled)
 	{
@@ -1036,10 +1031,7 @@ void FIoStoreReaderZenBuild::ProcessBatchSuccess(const TArray<TSharedPtr<FZenChu
 			UE_LOGF(LogZenBuildReader, Error, "Failed to read .part file: %ls", *PartFilePath);
 			Request->bFailed = true;
 			Request->bCompleted = true;
-			if (Request->CompletionEvent)
-			{
-				Request->CompletionEvent->Trigger();
-			}
+			Request->CompletionEvent.Notify();
 			continue;
 		}
 
@@ -1049,10 +1041,7 @@ void FIoStoreReaderZenBuild::ProcessBatchSuccess(const TArray<TSharedPtr<FZenChu
 			UE_LOGF(LogZenBuildReader, Error, "Part file size mismatch: expected %llu, got %lld - failing request to prevent memory corruption", Request->Length, (int64)FileData.Num());
 			Request->bFailed = true;
 			Request->bCompleted = true;
-			if (Request->CompletionEvent)
-			{
-				Request->CompletionEvent->Trigger();
-			}
+			Request->CompletionEvent.Notify();
 			continue;
 		}
 
@@ -1082,10 +1071,7 @@ void FIoStoreReaderZenBuild::ProcessBatchSuccess(const TArray<TSharedPtr<FZenChu
 
 		// Signal completion
 		Request->bCompleted = true;
-		if (Request->CompletionEvent)
-		{
-			Request->CompletionEvent->Trigger();
-		}
+		Request->CompletionEvent.Notify();
 
 		UE_LOGF(LogZenBuildReader, Verbose, "Completed request: partition %d, offset %llu, length %llu",
 			Request->PartitionIndex, Request->Offset, Request->Length);
@@ -1101,10 +1087,7 @@ void FIoStoreReaderZenBuild::SignalBatchFailure(const TArray<TSharedPtr<FZenChun
 		Request->bFailed = true;
 		Request->bCompleted = true;
 
-		if (Request->CompletionEvent)
-		{
-			Request->CompletionEvent->Trigger();
-		}
+		Request->CompletionEvent.Notify();
 	}
 }
 

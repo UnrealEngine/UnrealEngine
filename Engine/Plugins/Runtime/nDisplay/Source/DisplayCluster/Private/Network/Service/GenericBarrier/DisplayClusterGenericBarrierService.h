@@ -9,7 +9,7 @@
 
 #include "Cluster/IDisplayClusterGenericBarriersClient.h"
 
-class FEvent;
+#include "Async/EventCount.h"
 
 
 /**
@@ -100,8 +100,17 @@ private:
 	/** The barriers managed by this server */
 	TMap<FString, TSharedPtr<IDisplayClusterBarrier>> Barriers;
 
-	/** Barrier creation events */
-	TMap<FString, FEvent*> BarrierCreationEvents;
+	/** Notified when a barrier has been created, or the service has been shut down */
+	UE::FEventCount BarrierCreatedEvent;
+
+	/**
+	 * A flag for each thread that waits for a barrier to be created, set when the barrier is created. The barrier can be
+	 * released again before the waiter wakes, so the waiter cannot tell from the barriers alone. Guarded by BarriersCS.
+	 */
+	TMultiMap<FString, bool*> BarrierCreationWaiters;
+
+	/** Whether the service has been shut down. Guarded by BarriersCS. */
+	bool bIsShutDown = false;
 
 	/** Critical section for internal data access synchronization */
 	mutable FCriticalSection BarriersCS;

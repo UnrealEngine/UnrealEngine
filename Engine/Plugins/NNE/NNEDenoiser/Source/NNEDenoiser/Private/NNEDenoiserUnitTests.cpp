@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "HAL/Event.h"
 #include "NNEDenoiserAutoExposure.h"
 #include "NNEDenoiserUtils.h"
 #include "NNERuntimeCPU.h"
@@ -43,11 +44,11 @@ bool FAutoExposureTest::RunTest(const FString& Parameter)
 	TArray<float> ResultRDG;
 	ResultRDG.SetNumZeroed(2);
 
-	FEvent* Signal = FGenericPlatformProcess::GetSynchEventFromPool(true);
+	FEventRef Signal(EEventMode::ManualReset);
 
 	ENQUEUE_RENDER_COMMAND(NNEAutoExposureTest)
 	(
-		[&TestData, &ResultRDG, AutoExposure, Signal](FRHICommandListImmediate& RHICmdList) mutable
+		[&TestData, &ResultRDG, AutoExposure, &Signal](FRHICommandListImmediate& RHICmdList) mutable
 		{
 			ERHIPipeline Pipeline = RHICmdList.GetPipeline();
 			if (Pipeline == ERHIPipeline::None)

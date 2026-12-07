@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Async/ManualResetEvent.h"
 #include "IO/IoStore.h"
 #include "Tasks/Task.h"
 #include "Containers/Map.h"
@@ -97,7 +98,7 @@ private:
 		int32 PartitionIndex = 0;       // Which .ucas partition
 		uint64 Offset = 0;              // Offset within partition
 		uint64 Length = 0;              // Bytes to fetch
-		FEvent* CompletionEvent = nullptr;        // Signal when complete (from pool)
+		UE::FManualResetEvent CompletionEvent;    // Signal when complete (may be notified after the caller timed out)
 		TArray64<uint8>* OutDataPtr = nullptr;    // Where to write fetched data (MAY BE INVALID if bTimedOut=true)
 		std::atomic<bool> bCompleted{false};
 		std::atomic<bool> bFailed{false};

@@ -409,7 +409,7 @@ private:
 		IPackageStoreWriter* PackageWriter = nullptr;
 		int32 SingleThreadedClientsCount = 0;
 		FEvent* PackageCookedEvent = nullptr;
-		FEventRef CookerReadyForRequests;
+		FEventRef CookerReadyForRequests{EEventMode::ManualReset};
 		bool bCookSessionRequested = false;
 		bool bCookSessionRequestInProgress = false;
 	};

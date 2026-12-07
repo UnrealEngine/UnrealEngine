@@ -4,9 +4,12 @@
 
 #include "WebRTCIncludes.h"
 #include "Async/Async.h"
+#include "Async/ManualResetEvent.h"
 #include "CoreMinimal.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
+#include "Misc/MonotonicTime.h"
+#include "Templates/SharedPointer.h"
 
 namespace UE::PixelStreaming
 {
@@ -69,13 +72,20 @@ namespace UE::PixelStreaming
 		}
 		else
 		{
-			FEvent* TaskEvent = FPlatformProcess::GetSynchEventFromPool();
+			// Shared with the task because the task can outlive this wait when it times out
+			TSharedRef<UE::FManualResetEvent> TaskEvent = MakeShared<UE::FManualResetEvent>();
 			AsyncTask(ENamedThreads::GameThread, [Func, TaskEvent]() {
 				Func();
-				TaskEvent->Trigger();
+				TaskEvent->Notify();
 			});
-			TaskEvent->Wait(Timeout);
-			FPlatformProcess::ReturnSynchEventToPool(TaskEvent);
+			if (Timeout == MAX_uint32)
+			{
+				TaskEvent->Wait();
+			}
+			else
+			{
+				TaskEvent->WaitFor(UE::FMonotonicTimeSpan::FromMilliseconds(Timeout));
+			}
 		}
 	}
 

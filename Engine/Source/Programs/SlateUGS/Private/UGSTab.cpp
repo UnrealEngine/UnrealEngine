@@ -404,6 +404,7 @@ void UGSTab::OnCreateWorkspace(const FString& WorkspaceName, const FString& Stre
 
 	TSharedPtr<UGSCore::FPerforceInfoRecord> PerforceInfo;
 	PerforceClient->Info(PerforceInfo, AbortEvent, *CreateWorkspaceLog);
+	FPlatformProcess::ReturnSynchEventToPool(AbortEvent);
 
 	TMap<FString, FString> Tags;
 	Tags.Add(TEXT("client"), WorkspaceName);

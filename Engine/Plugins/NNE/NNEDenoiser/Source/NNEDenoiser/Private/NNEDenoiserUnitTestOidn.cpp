@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "HAL/Event.h"
 #include "NNEDenoiserTransferFunctionOidn.h"
 #include "NNEDenoiserUtils.h"
 #include "NNERuntimeCPU.h"
@@ -46,11 +47,11 @@ bool FTransferFunctionTest::RunTest(const FString& Parameter)
 	TArray<FLinearColor> ResultRDG;
 	ResultRDG.SetNumZeroed(Num);
 
-	FEvent* Signal = FGenericPlatformProcess::GetSynchEventFromPool(true);
+	FEventRef Signal(EEventMode::ManualReset);
 
 	ENQUEUE_RENDER_COMMAND(NNETransferFunctionTest)
 	(
-		[&TestData, &ResultRDG, &InputScale, TransferFunction, Signal](FRHICommandListImmediate& RHICmdList) mutable
+		[&TestData, &ResultRDG, &InputScale, TransferFunction, &Signal](FRHICommandListImmediate& RHICmdList) mutable
 		{
 			ERHIPipeline Pipeline = RHICmdList.GetPipeline();
 			if (Pipeline == ERHIPipeline::None)

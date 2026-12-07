@@ -319,6 +319,8 @@ namespace BuildPatchServices
 		// header updates are written even when cancelled (for download resume support).
 		while (bSuccess)
 		{
+			// Sample this before polling the queue, otherwise messages queued just before processing completes can be missed.
+			const bool bWasProcessingComplete = bProcessingComplete;
 			// See if we have a message.
 			if (DataPipe.Dequeue(DataMessage))
 			{
@@ -409,7 +411,7 @@ namespace BuildPatchServices
 				}
 			}
 			// Quit if no more messages
-			else if (bProcessingComplete)
+			else if (bWasProcessingComplete)
 			{
 				break;
 			}

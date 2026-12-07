@@ -2,6 +2,7 @@
 
 #include "ZenClient.h"
 #include "Async/Async.h"
+#include "Async/EventCount.h"
 #include "Containers/StringView.h"
 #include "HAL/Event.h"
 #include "Math/UnrealMathUtility.h"
@@ -723,7 +724,7 @@ private:
 	FPoolEntry*			PoolTail = nullptr;
 #endif
 	FCriticalSection	PoolCS;
-	FEventRef			PoolAvailable;
+	UE::FEventCount		PoolAvailable;
 	TAtomic<bool>		bConnected{false};
 };
 
@@ -853,6 +854,9 @@ FZenClientPool::FPoolEntry* FZenClientPool::GetClient()
 #else
 	for(;;)
 	{
+		// Taken before the pool is checked, so that a release that comes after the check ends the wait.
+		const UE::FEventCountToken PoolToken = PoolAvailable.PrepareWait();
+
 		{
 			FScopeLock _(&PoolCS);
 
@@ -872,7 +876,7 @@ FZenClientPool::FPoolEntry* FZenClientPool::GetClient()
 			}
 		}
 
-		PoolAvailable->Wait();
+		PoolAvailable.Wait(PoolToken);
 	}
 #endif
 }
@@ -901,7 +905,7 @@ void FZenClientPool::ReleaseClient(FZenClientPool::FPoolEntry* Entry)
 		PoolTail = Entry;
 	}
 	
-	PoolAvailable->Trigger();
+	PoolAvailable.Notify();
 #endif
 }
 

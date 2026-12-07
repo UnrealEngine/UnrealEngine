@@ -226,14 +226,14 @@ struct FDirectSocketContext
 //--------------------------------------------------------------------
 
 FDirectSocketStream::FDirectSocketStream()
-	: ConnectionEvent(FPlatformProcess::GetSynchEventFromPool(false))
+	: ConnectionEvent(FPlatformProcess::GetSynchEventFromPool(true))
 {
 	AsioContext = MakeUnique<FDirectSocketContext>();
 }
 
 FDirectSocketStream::FDirectSocketStream(TUniquePtr<FArchiveFileWriterGeneric>&& InFileWriter)
 	: FileWriter(MoveTemp(InFileWriter)),
-	ConnectionEvent(FPlatformProcess::GetSynchEventFromPool(false))
+	ConnectionEvent(FPlatformProcess::GetSynchEventFromPool(true))
 
 {
 	AsioContext = MakeUnique<FDirectSocketContext>();
@@ -279,6 +279,8 @@ uint16 FDirectSocketStream::StartListening(uint16 Port)
 	{
 		AsioContext->bStopListening = false;
 	}
+	// It is ready again once it has the next connection, not because of one it had before.
+	ConnectionEvent->Reset();
 	if (Port == 0)
 	{
 		Port = DefaultPort;
@@ -485,7 +487,9 @@ void FDirectSocketStream::Stop()
 
 bool FDirectSocketStream::WaitUntilReady()
 {
-	return ConnectionEvent->Wait(0, true);
+	// The event is manual reset: the stream stays ready once it has a connection. The caller polls this in a loop that
+	// also checks for cancellation, so the wait is short.
+	return ConnectionEvent->Wait(FTimespan::FromMilliseconds(100), true);
 }
 
 int32 FDirectSocketStream::Read(void* Data, uint32 Size)

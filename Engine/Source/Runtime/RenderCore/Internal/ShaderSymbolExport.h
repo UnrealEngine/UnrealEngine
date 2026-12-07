@@ -16,6 +16,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "Misc/ScopeLock.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
 #include <atomic>
@@ -103,12 +104,23 @@ private:
 	std::atomic<bool> bInitialized{ false };
 	FCriticalSection InitCs;
 
+	/** Blocks until no write task is in flight. Safe to call from several threads at once. */
+	void WaitForPendingTasks() const;
+
 	// Write task synchronization: tasks run concurrently for decompress/deserialize;
-	// PendingTaskCount tracks in-flight tasks; AllTasksDoneEvent is triggered when it reaches
-	// zero so Finalize can drain without holding references to each task.
+	// Count tracks in-flight tasks; DoneEvent is reset when Count leaves zero and triggered
+	// when it returns to zero, both under Lock, so Finalize can drain without holding
+	// references to each task. Tasks share ownership because the export can be destroyed
+	// as soon as a waiter observes a Count of zero.
+	struct FPendingTasks
+	{
+		FCriticalSection Lock;
+		int32 Count = 0;
+		FEventRef DoneEvent{ EEventMode::ManualReset };
+	};
+
 	mutable FRWLock SymbolWriteLock;
-	std::atomic<int32> PendingTaskCount{ 0 };
-	FEventRef AllTasksDoneEvent{ EEventMode::ManualReset };
+	TSharedRef<FPendingTasks> PendingTasks = MakeShared<FPendingTasks>();
 };
 
 #endif // WITH_EDITOR

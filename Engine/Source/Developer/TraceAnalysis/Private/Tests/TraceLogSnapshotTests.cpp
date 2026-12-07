@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "HAL/CriticalSection.h"
 #include "HAL/Event.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
@@ -11,8 +12,10 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 
 #include "Trace/Trace.h"
 
@@ -35,8 +38,16 @@ namespace TraceLogSnapshotTestHelpers
 	static std::atomic<bool> bHoldNextUpdate{false};
 	static std::atomic<int32> UpdatesInCallback{0};
 	static std::atomic<bool> bUpdatesOverlapped{false};
-	static FEvent* UpdateHeldEvent = nullptr;
-	static FEvent* ReleaseUpdateEvent = nullptr;
+
+	// The events of one run of the test. The update that is held shares them with the test, which can stop waiting for
+	// that update before the update is done with them.
+	struct FUpdateHold
+	{
+		FSharedEventRef UpdateHeldEvent{EEventMode::ManualReset};
+		FSharedEventRef ReleaseUpdateEvent{EEventMode::ManualReset};
+	};
+	static FCriticalSection UpdateHoldLock;
+	static TSharedPtr<FUpdateHold> UpdateHold;
 
 	static void OnTraceUpdate()
 	{
@@ -48,8 +59,16 @@ namespace TraceLogSnapshotTestHelpers
 		// Only the update that takes the flag uses the events, so a call that comes after the test needs neither.
 		if (bHoldNextUpdate.exchange(false))
 		{
-			UpdateHeldEvent->Trigger();
-			ReleaseUpdateEvent->Wait(10 * 1000);
+			TSharedPtr<FUpdateHold> Hold;
+			{
+				FScopeLock Lock(&UpdateHoldLock);
+				Hold = UpdateHold;
+			}
+			if (Hold)
+			{
+				Hold->UpdateHeldEvent->Trigger();
+				Hold->ReleaseUpdateEvent->Wait(10 * 1000);
+			}
 		}
 
 		UpdatesInCallback.fetch_sub(1);
@@ -76,8 +95,11 @@ bool FTraceLogSnapshotUpdateLockTimeoutTest::RunTest(const FString& Parameters)
 		return true;
 	}
 
-	UpdateHeldEvent = FPlatformProcess::GetSynchEventFromPool(true);
-	ReleaseUpdateEvent = FPlatformProcess::GetSynchEventFromPool(true);
+	const TSharedRef<FUpdateHold> Hold = MakeShared<FUpdateHold>();
+	{
+		FScopeLock Lock(&UpdateHoldLock);
+		UpdateHold = Hold;
+	}
 	UpdatesInCallback = 0;
 	bUpdatesOverlapped = false;
 	bHoldNextUpdate = true;
@@ -85,7 +107,7 @@ bool FTraceLogSnapshotUpdateLockTimeoutTest::RunTest(const FString& Parameters)
 	// The engine clears the update callback once it is initialized, and the test clears it again at the end.
 	UE::Trace::SetUpdateCallback(&OnTraceUpdate);
 
-	const bool bUpdateHeld = UpdateHeldEvent->Wait(5 * 1000);
+	const bool bUpdateHeld = Hold->UpdateHeldEvent->Wait(5 * 1000);
 	bool bFirstWritten = false;
 	bool bSecondWritten = false;
 	double SecondSeconds = 0.0;
@@ -99,7 +121,7 @@ bool FTraceLogSnapshotUpdateLockTimeoutTest::RunTest(const FString& Parameters)
 	}
 
 	bHoldNextUpdate = false;
-	ReleaseUpdateEvent->Trigger();
+	Hold->ReleaseUpdateEvent->Trigger();
 	UE::Trace::SetUpdateCallback(nullptr);
 
 	const double WaitStart = FPlatformTime::Seconds();
@@ -122,10 +144,10 @@ bool FTraceLogSnapshotUpdateLockTimeoutTest::RunTest(const FString& Parameters)
 		AddInfo(TEXT("TraceLog's update did not run on a worker thread within 5 s; the test does not apply."));
 	}
 
-	FPlatformProcess::ReturnSynchEventToPool(UpdateHeldEvent);
-	FPlatformProcess::ReturnSynchEventToPool(ReleaseUpdateEvent);
-	UpdateHeldEvent = nullptr;
-	ReleaseUpdateEvent = nullptr;
+	{
+		FScopeLock Lock(&UpdateHoldLock);
+		UpdateHold.Reset();
+	}
 
 	IFileManager::Get().DeleteDirectory(*Folder, false, true);
 	return true;

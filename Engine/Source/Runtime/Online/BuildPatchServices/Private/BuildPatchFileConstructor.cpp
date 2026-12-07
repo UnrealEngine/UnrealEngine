@@ -1652,7 +1652,6 @@ FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 		}
 	}
 	
-	WakeUpDispatchThreadEvent = FPlatformProcess::GetSynchEventFromPool();
 	CloudSource->SetWakeupFunction([WakeUpDispatchThreadEvent = WakeUpDispatchThreadEvent]()
 		{
 			WakeUpDispatchThreadEvent->Trigger();
@@ -1693,9 +1692,6 @@ FBuildPatchFileConstructor::~FBuildPatchFileConstructor()
 		FPlatformProcess::ReturnSynchEventToPool(ThreadCompleteEvents[ThreadIndex]);
 		Configuration.SharedContext->ReleaseThread(Threads[ThreadIndex]);
 	}
-
-	FPlatformProcess::ReturnSynchEventToPool(WakeUpDispatchThreadEvent);
-	WakeUpDispatchThreadEvent = nullptr;
 }
 
 void FBuildPatchFileConstructor::SetPaused(bool bInIsPaused)

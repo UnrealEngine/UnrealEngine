@@ -19,6 +19,11 @@ FMediaIOCoreWaitVSyncThread::FMediaIOCoreWaitVSyncThread(TSharedPtr<IMediaIOCore
 	WaitVSync = FPlatformProcess::GetSynchEventFromPool(bIsManualReset);
 }
 
+FMediaIOCoreWaitVSyncThread::~FMediaIOCoreWaitVSyncThread()
+{
+	FPlatformProcess::ReturnSynchEventToPool(WaitVSync);
+}
+
 bool FMediaIOCoreWaitVSyncThread::Init()
 {
 	bAlive.Store(true);
@@ -50,7 +55,7 @@ void FMediaIOCoreWaitVSyncThread::Stop()
 
 void FMediaIOCoreWaitVSyncThread::Exit()
 {
-	FPlatformProcess::ReturnSynchEventToPool(WaitVSync);
+	// The event is released by the destructor: the game or render thread may still be waiting on it
 }
 
 bool FMediaIOCoreWaitVSyncThread::Wait_GameOrRenderThread()

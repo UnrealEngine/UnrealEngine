@@ -9,6 +9,7 @@
 
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
+#include "HAL/Event.h"
 #include "Math/UnitConversion.h"
 #include "Misc/FileHelper.h"
 #include "ProfilingDebugging/CookStats.h"
@@ -902,7 +903,7 @@ private:
 	TArray<FShaderCommonCompileJob*> DuplicateJobs;
 
 	std::atomic<uint32> NumPendingSubmitJobs{ 0 };
-	FEventRef AllSubmitJobsCompleteEvent;
+	FSharedEventRef AllSubmitJobsCompleteEvent;
 
 	/** Statistics - total number of times we tried to Find() some input hash */
 	uint64 TotalSearchAttempts = 0;
@@ -1341,9 +1342,11 @@ void FShaderJobCache::TransferJobsToLocalWorker(const TArray<FShaderCommonCompil
 
 void FShaderJobCache::OnSubmitJobComplete()
 {
+	// The destructor can return as soon as the count reaches zero, so the event must be reachable without this.
+	FSharedEventRef CompleteEvent = AllSubmitJobsCompleteEvent;
 	if (NumPendingSubmitJobs.fetch_sub(1, std::memory_order_acq_rel) == 1)
 	{
-		AllSubmitJobsCompleteEvent->Trigger();
+		CompleteEvent->Trigger();
 	}
 }
 

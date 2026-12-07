@@ -4,10 +4,14 @@
 
 #if UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
 
+#include "Async/EventCount.h"
 #include "Containers/SpscQueue.h"
 #include "Containers/Ticker.h"
 #include "Misc/Guid.h"
+#include "Templates/SharedPointer.h"
 #include "Trace/DataStream.h"
+
+#include <atomic>
 
 #define UE_API TRACEBASEDDEBUGGERSANALYSIS_API
 
@@ -152,8 +156,9 @@ private:
 
 	TWeakPtr<FRemoteSessionsManager> WeakSessionManager;
 	TSpscQueue<FSerializedDataBuffer> DataQueue;
-	FEvent* CancelEvent = nullptr;
-	FEvent* WaitForDataEvent = nullptr;
+	// Shared with the relay callback and Close, which notify after the state change that lets the reader finish and
+	// the stream be destroyed.
+	TSharedRef<UE::FEventCount> WaitForDataEvent = MakeShared<UE::FEventCount>();
 	TOptional<FSerializedDataBuffer> CurrentPacket;
 
 	FGuid RemoteSessionID = FGuid();
@@ -167,7 +172,7 @@ private:
 	std::atomic<uint64> BytesReadSinceLastMeasurement;
 	FSessionStreamStatsUpdater StatsUpdater;
 	uint32 CurrentPacketOffset = 0;
-	bool bClosed = false;
+	std::atomic<bool> bClosed = false;
 };
 
 } // UE::TraceBasedDebuggers

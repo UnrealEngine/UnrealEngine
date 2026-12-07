@@ -107,20 +107,46 @@ TSharedPtr<IPixelCaptureOutputFrame> FPixelCaptureCapturerMultiFormat::WaitForFo
 	}
 
 	// No current output.
-	// Wait for an event to signify the format capture completed
-	if (FEvent* Event = GetEventForFormat(Format))
+	// Wait for an event to signify the format capture completed. The event is triggered when any layer of the format
+	// completes, so keep waiting until the requested layer has output or the time runs out.
+	const bool bWaitForever = MaxWaitTime == MAX_uint32;
+	const double EndTimeSeconds = FPlatformTime::Seconds() + MaxWaitTime / 1000.0;
+	while (FEvent* Event = GetEventForFormat(Format))
 	{
-		Event->Wait(MaxWaitTime);
+		// Check for output after the event is registered, so that a completion between the check and the wait is not missed
+		TSharedPtr<IPixelCaptureOutputFrame> Frame = RequestFormat(Format, LayerSize);
+		bool bTriggered = false;
+		if (!Frame)
+		{
+			uint32 WaitTime = MaxWaitTime;
+			if (!bWaitForever)
+			{
+				WaitTime = (uint32)FMath::CeilToInt32(FMath::Max(0.0, EndTimeSeconds - FPlatformTime::Seconds()) * 1000.0);
+			}
+			bTriggered = Event->Wait(WaitTime);
+		}
 		FreeEvent(Format, Event);
-		return RequestFormat(Format, LayerSize);
+		if (Frame)
+		{
+			return Frame;
+		}
+		if (!bTriggered)
+		{
+			// Out of time
+			return RequestFormat(Format, LayerSize);
+		}
 	}
 	return nullptr;
 }
 
 void FPixelCaptureCapturerMultiFormat::OnDisconnected()
 {
+	{
+		// Set before the flush so that a waiter woken by it does not wait again
+		FScopeLock Lock(&EventMutex);
+		bDisconnected = true;
+	}
 	FlushWaitingEvents();
-	bDisconnected = true;
 }
 
 void FPixelCaptureCapturerMultiFormat::OnCaptureFormatComplete(int32 Format)
@@ -144,18 +170,17 @@ FEvent* FPixelCaptureCapturerMultiFormat::GetEventForFormat(int32 Format)
 void FPixelCaptureCapturerMultiFormat::CheckFormatEvent(int32 Format)
 {
 	FScopeLock Lock(&EventMutex);
-	if (FormatEvents.Contains(Format))
+	for (auto It = FormatEvents.CreateKeyIterator(Format); It; ++It)
 	{
-		FEvent* Event = FormatEvents[Format];
-		FormatEvents.Remove(Format);
-		Event->Trigger();
+		It.Value()->Trigger();
+		It.RemoveCurrent();
 	}
 }
 
 void FPixelCaptureCapturerMultiFormat::FreeEvent(int32 Format, FEvent* Event)
 {
 	FScopeLock Lock(&EventMutex);
-	FormatEvents.Remove(Format);
+	FormatEvents.RemoveSingle(Format, Event);
 	FPlatformProcess::ReturnSynchEventToPool(Event);
 }
 

@@ -9,7 +9,9 @@
 #include "DirectLinkModule.h"
 
 #include "Async/Future.h"
+#include "Async/Mutex.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Async/UniqueLock.h"
 #include "Containers/Queue.h"
 #include "CoreGlobals.h"
 #include "Delegates/Delegate.h"
@@ -55,11 +57,17 @@ public:
 
 	TQueue<FSimpleDelegate, EQueueMode::Mpsc> CommandQueue;
 
-	FEvent* SyncEvent;
+	/** Wakes the game thread if it is still running. Can be called from any thread. */
+	void WakeUp();
 
 private:
 	void OnInit();
 	void Shutdown();
+
+	// The event is null outside of the engine loop lifetime because the event pool does not survive the engine shutdown.
+	// The mutex guards the pointer against calls to WakeUp() from other threads. Only the game thread writes it.
+	UE::FMutex SyncEventMutex;
+	FEvent* SyncEvent = nullptr;
 
 	bool bKeepRunning;
 	bool bUseMessaging;
@@ -227,6 +235,15 @@ TFuture<bool> FDatasmithGameThread::GetOnInitDoneFuture()
 	return {};
 }
 
+void FDatasmithGameThread::WakeUp()
+{
+	UE::TUniqueLock Lock(SyncEventMutex);
+	if (SyncEvent)
+	{
+		SyncEvent->Trigger();
+	}
+}
+
 void FDatasmithGameThread::RequestExit()
 {
 	FSimpleDelegate RunOnGameThread;
@@ -255,7 +272,10 @@ void FDatasmithGameThread::OnInit()
 	PreInitCommandArgs.Empty();
 	if (bInitSucceded)
 	{
-		SyncEvent = FPlatformProcess::GetSynchEventFromPool();
+		{
+			UE::TUniqueLock Lock(SyncEventMutex);
+			SyncEvent = FPlatformProcess::GetSynchEventFromPool();
+		}
 
 		PreInitCommandArgs.Empty();
 
@@ -292,7 +312,11 @@ void FDatasmithGameThread::Shutdown()
 	FSlateApplication::Get().CloseAllWindowsImmediately();
 	FSlateApplication::Shutdown();
 
-	FPlatformProcess::ReturnSynchEventToPool( SyncEvent );
+	{
+		UE::TUniqueLock Lock(SyncEventMutex);
+		FPlatformProcess::ReturnSynchEventToPool( SyncEvent );
+		SyncEvent = nullptr;
+	}
 
 	DatasmithGameThread::ShutdownInCurrentThread();
 }
@@ -417,9 +441,9 @@ void FDatasmithExporterManager::PushCommandIntoGameThread(FSimpleDelegate&& Comm
 	if (GDatasmithGameThread)
 	{
 		GDatasmithGameThread->CommandQueue.Enqueue(MoveTemp(Command));
-		if ( bWakeUpGameThread && GDatasmithGameThread->SyncEvent )
+		if ( bWakeUpGameThread )
 		{
-			GDatasmithGameThread->SyncEvent->Trigger();
+			GDatasmithGameThread->WakeUp();
 		}
 	}
 	else if (IsInGameThread())

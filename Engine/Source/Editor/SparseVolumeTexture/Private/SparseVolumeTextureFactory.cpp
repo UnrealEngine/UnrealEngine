@@ -704,11 +704,14 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 			int NumFinishedTasks = 0;
 			int NumProcessedFrames = 0;
 
-			while (NumFinishedTasks < NumFrames)
+			// The last task triggers the event after it increments the counter, so the event can only be released once
+			// the trigger has been observed. The counter reaching NumFrames is not enough.
+			bool bAllTasksFinished = NumFrames <= 0;
+			while (!bAllTasksFinished)
 			{
 				// We can't block here because we want to regularly update the progress bar and check for user input.
 				const uint32 WaitTimeMS = 2;
-				AllTasksFinishedEvent->Wait(WaitTimeMS);
+				bAllTasksFinished = AllTasksFinishedEvent->Wait(WaitTimeMS);
 
 				if (!bCanceled.load() && !bErrored.load() && ImportTask.ShouldCancel())
 				{

@@ -4,6 +4,7 @@
 
 #include "IO/IoBuffer.h"
 
+#include <Async/EventCount.h>
 #include <Async/Future.h>
 #include <Containers/Array.h>
 #include <Containers/Queue.h>
@@ -47,7 +48,7 @@ private:
 	FString Bucket;
 	FCriticalSection CriticalSection;
 	TQueue<FQueueEntry> Queue;
-	FEventRef WakeUpEvent;
+	UE::FEventCount WakeUpEvent;
 	FEventRef TransferCompleteEvent;
 	std::atomic_int32_t ConcurrentUploads{ 0 };
 	std::atomic_int32_t ActiveThreadCount{ 0 };

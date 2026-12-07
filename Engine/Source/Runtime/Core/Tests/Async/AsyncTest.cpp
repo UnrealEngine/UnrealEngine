@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreTypes.h"
+#include "HAL/Event.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "Tests/TestHarnessAdapter.h"
 #include "Async/Async.h"
 #if WITH_LOW_LEVEL_TESTS
 #include "TestCommon/Expectations.h"
 #endif
+
+#include <atomic>
 
 #if WITH_TESTS
 
@@ -71,11 +75,12 @@ TEST_CASE_NAMED(FAsyncVoidTaskTest, "System::Core::Async::Async (Void)", "[Edito
 /** Test that asynchronous tasks have their completion callback called. */
 TEST_CASE_NAMED(FAsyncCompletionCallbackTest, "System::Core::Async::Async (Completion Callback)", "[EditorContext][EngineFilter]")
 {
-	bool Completed = false;
-	FEvent* CompletedEvent = FPlatformProcess::GetSynchEventFromPool(true);
+	// The callback shares ownership of the flag and the event because it can run after the timed wait below expires.
+	TSharedRef<std::atomic<bool>> Completed = MakeShared<std::atomic<bool>>(false);
+	FSharedEventRef CompletedEvent(EEventMode::ManualReset);
 
-	auto Future = Async(EAsyncExecution::TaskGraph, AsyncTestUtils::Task, [&] {
-		Completed = true;
+	auto Future = Async(EAsyncExecution::TaskGraph, AsyncTestUtils::Task, [Completed, CompletedEvent] {
+		Completed->store(true);
 		CompletedEvent->Trigger();
 	});
 
@@ -85,10 +90,9 @@ TEST_CASE_NAMED(FAsyncCompletionCallbackTest, "System::Core::Async::Async (Compl
 	// the task is done but before the completion callback has returned!
 
 	bool CompletedEventTriggered = CompletedEvent->Wait(FTimespan(0 /* hours */, 0 /* minutes */, 5 /* seconds */));
-	FPlatformProcess::ReturnSynchEventToPool(CompletedEvent);
 
 	CHECK_EQUALS(TEXT("Async Result"), Result, 123);
-	CHECK_MESSAGE(TEXT("Completion callback to be called"), CompletedEventTriggered && Completed);
+	CHECK_MESSAGE(TEXT("Completion callback to be called"), CompletedEventTriggered && Completed->load());
 }
 
 #endif //WITH_TESTS

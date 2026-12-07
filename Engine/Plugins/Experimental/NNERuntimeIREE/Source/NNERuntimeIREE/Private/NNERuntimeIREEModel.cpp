@@ -5,6 +5,7 @@
 #ifdef WITH_NNE_RUNTIME_IREE
 
 #include "GenericPlatform/GenericPlatformProcess.h"
+#include "HAL/Event.h"
 #include "HAL/FileManager.h"
 #include "HAL/Platform.h"
 #include "IREEDriverRDG.h"
@@ -1212,12 +1213,12 @@ namespace UE::NNERuntimeIREE
 					}
 
 					{
-						FEvent* Signal = FGenericPlatformProcess::GetSynchEventFromPool(true);
+						FEventRef Signal(EEventMode::ManualReset);
 						bool bAppendToSessionSuccess = true;
 
 						ENQUEUE_RENDER_COMMAND(FModelInstanceRDG_Run)
 						(
-							[Signal, &bAppendToSessionSuccess, &InModule, &Session, &InDevice](FRHICommandListImmediate& RHICmdList)
+							[&Signal, &bAppendToSessionSuccess, &InModule, &Session, &InDevice](FRHICommandListImmediate& RHICmdList)
 							{
 								FRDGBuilder	GraphBuilder(RHICmdList);
 								

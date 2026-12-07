@@ -18,6 +18,7 @@ class FMediaIOCoreWaitVSyncThread : public FRunnable
 {
 public:
 	UE_API FMediaIOCoreWaitVSyncThread(TSharedPtr<IMediaIOCoreHardwareSync> InHardwareSync);
+	UE_API virtual ~FMediaIOCoreWaitVSyncThread();
 
 	UE_API virtual bool Init() override;
 	UE_API virtual uint32 Run() override;

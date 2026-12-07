@@ -150,7 +150,7 @@ protected:
 	mutable FCriticalSection							  FormatGuard;
 
 	FCriticalSection	 EventMutex;
-	TMap<int32, FEvent*> FormatEvents;
+	TMultiMap<int32, FEvent*> FormatEvents; // one event for each thread waiting on a format
 
 	bool bDisconnected = false;
 };

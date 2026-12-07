@@ -116,6 +116,7 @@ void FComputeEvent::Close()
 	{
 		((FEventRef*)&Handle)->~FEventRef();
 		Handle = nullptr;
+		Anonymous = false;
 		return;
 	}
 

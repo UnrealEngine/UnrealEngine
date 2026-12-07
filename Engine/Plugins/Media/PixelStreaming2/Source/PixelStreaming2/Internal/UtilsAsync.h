@@ -3,6 +3,9 @@
 #pragma once
 
 #include "Async/Async.h"
+#include "Async/ManualResetEvent.h"
+#include "Misc/MonotonicTime.h"
+#include "Templates/SharedPointer.h"
 
 namespace UE::PixelStreaming2
 {
@@ -28,13 +31,20 @@ namespace UE::PixelStreaming2
 		}
 		else
 		{
-			FEvent* TaskEvent = FPlatformProcess::GetSynchEventFromPool();
+			// Shared with the task because the task can outlive this wait when it times out
+			TSharedRef<UE::FManualResetEvent> TaskEvent = MakeShared<UE::FManualResetEvent>();
 			AsyncTask(ENamedThreads::GameThread, [Func, TaskEvent]() {
 				Func();
-				TaskEvent->Trigger();
+				TaskEvent->Notify();
 			});
-			TaskEvent->Wait(Timeout);
-			FPlatformProcess::ReturnSynchEventToPool(TaskEvent);
+			if (Timeout == MAX_uint32)
+			{
+				TaskEvent->Wait();
+			}
+			else
+			{
+				TaskEvent->WaitFor(UE::FMonotonicTimeSpan::FromMilliseconds(Timeout));
+			}
 		}
 	}
 } // namespace UE::PixelStreaming2

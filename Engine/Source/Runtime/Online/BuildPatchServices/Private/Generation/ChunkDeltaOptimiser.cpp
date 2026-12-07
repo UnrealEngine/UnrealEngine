@@ -455,8 +455,10 @@ namespace BuildPatchServices
 			}
 
 			bool bHasNewMatch = false;
+			bool bMayHaveMoreData = true;
 			FNewMatch NewMatch;
-			while ((bHasNewMatch = NewMatchQueue.Dequeue(NewMatch), bHasNewMatch) || bExpectsMoreData)
+			// Sample bExpectsMoreData before polling the queue, otherwise a match queued just before the flag is cleared can be missed.
+			while ((bMayHaveMoreData = bExpectsMoreData, bHasNewMatch = NewMatchQueue.Dequeue(NewMatch), bHasNewMatch) || bMayHaveMoreData)
 			{
 				if (bHasNewMatch)
 				{

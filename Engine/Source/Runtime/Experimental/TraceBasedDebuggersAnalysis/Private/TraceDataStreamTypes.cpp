@@ -5,6 +5,7 @@
 #include "TraceDataStreamTypes.h"
 
 #include "HAL/IConsoleManager.h"
+#include "Misc/MonotonicTime.h"
 #include "RemoteSessionsManager.h"
 #include "SessionInfo.h"
 
@@ -96,8 +97,6 @@ FRelayDataStream::FRelayDataStream(
 	, const FGuid& InRemoteSessionID
 	, TUniquePtr<FArchiveFileWriterGeneric>&& InFileWriter)
 	: WeakSessionManager(InSessionsManager.ToWeakPtr()),
-	CancelEvent(FPlatformProcess::GetSynchEventFromPool(false)),
-	WaitForDataEvent(FPlatformProcess::GetSynchEventFromPool(false)),
 	RemoteSessionID(InRemoteSessionID),
 	FileWriter(MoveTemp(InFileWriter)),
 #if WITH_TRACE_BASED_DEBUGGERS
@@ -114,9 +113,6 @@ FRelayDataStream::FRelayDataStream(
 
 FRelayDataStream::~FRelayDataStream()
 {
-	FPlatformProcess::ReturnSynchEventToPool(CancelEvent);
-	FPlatformProcess::ReturnSynchEventToPool(WaitForDataEvent);
-
 #if WITH_TRACE_BASED_DEBUGGERS
 	RelayTransportInstance->UnregisterRelayDataReceiverForSessionID(RemoteSessionID);
 #endif
@@ -131,10 +127,13 @@ void FRelayDataStream::EnqueueRelayedData(const TConstArrayView<uint8> InTraceDa
 		return;
 	}
 
-	WaitForDataEvent->Trigger();
+	// Nothing may touch this stream once the packet is in the queue
+	const TSharedRef<UE::FEventCount> DataEvent = WaitForDataEvent;
 
 	FSerializedDataBuffer DataBuffer(InTraceDataBuffer);
 	DataQueue.Enqueue(MoveTemp(DataBuffer));
+
+	DataEvent->Notify();
 }
 
 void FRelayDataStream::EnqueueRelayedData(TArray<uint8>&& InTraceDataBuffer)
@@ -146,10 +145,13 @@ void FRelayDataStream::EnqueueRelayedData(TArray<uint8>&& InTraceDataBuffer)
 		return;
 	}
 
-	WaitForDataEvent->Trigger();
+	// Nothing may touch this stream once the packet is in the queue
+	const TSharedRef<UE::FEventCount> DataEvent = WaitForDataEvent;
 
 	FSerializedDataBuffer DataBuffer(MoveTemp(InTraceDataBuffer));
 	DataQueue.Enqueue(MoveTemp(DataBuffer));
+
+	DataEvent->Notify();
 }
 
 FGuid FRelayDataStream::GetOwningRemoteSessionID() const
@@ -182,18 +184,22 @@ int32 FRelayDataStream::Read(void* Dest, const uint32 DestSize)
 		return 0;
 	}
 
-	if (!ensure(CancelEvent))
-	{
-		return 0;
-	}
-
 	uint8* DestBuffer = static_cast<uint8*>(Dest);
 	uint32 BytesCopied = 0;
 
-	// We need to wait for some data to be queued. Returning 
+	// We need to wait for some data to be queued. Returning
 	// zero bytes read is interpreted as eof.
-	while (!CancelEvent->Wait(0, true))
+	for (;;)
 	{
+		// Taken before the checks of the closed flag and of the queue, so that a close or a packet that comes after
+		// them ends the wait below.
+		const UE::FEventCountToken WaitToken = WaitForDataEvent->PrepareWait();
+
+		if (bClosed)
+		{
+			break;
+		}
+
 		if (!CurrentPacket)
 		{
 			CurrentPacket = DataQueue.Dequeue();
@@ -244,8 +250,7 @@ int32 FRelayDataStream::Read(void* Dest, const uint32 DestSize)
 		}
 		else
 		{
-			WaitForDataEvent->Reset();
-			WaitForDataEvent->Wait();
+			WaitForDataEvent->Wait(WaitToken);
 		}
 	}
 
@@ -254,27 +259,26 @@ int32 FRelayDataStream::Read(void* Dest, const uint32 DestSize)
 
 void FRelayDataStream::Close()
 {
-	if (CancelEvent)
-	{
-		CancelEvent->Trigger();
-	}
-
-	if (WaitForDataEvent)
-	{
-		WaitForDataEvent->Trigger();
-	}
+	bClosed = true;
+	WaitForDataEvent->Notify();
 
 	if (FileWriter.IsValid())
 	{
 		FileWriter->Close();
 		FileWriter.Reset();
 	}
-
-	bClosed = true;
 }
 
 bool FRelayDataStream::WaitUntilReady()
 {
+	const UE::FEventCountToken WaitToken = WaitForDataEvent->PrepareWait();
+	if (DataQueue.Peek() != nullptr)
+	{
+		return true;
+	}
+
+	// The caller polls this in a loop that also checks for cancellation: wait for a packet, but not for long.
+	WaitForDataEvent->WaitFor(WaitToken, UE::FMonotonicTimeSpan::FromMilliseconds(100));
 	return DataQueue.Peek() != nullptr;
 }
 

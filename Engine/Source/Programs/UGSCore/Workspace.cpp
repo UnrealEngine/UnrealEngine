@@ -174,6 +174,14 @@ FWorkspace::FWorkspace(TSharedRef<FPerforceConnection> InPerforce, const FString
 FWorkspace::~FWorkspace()
 {
 	CancelUpdate();
+
+	// CancelUpdate only joins the worker while a sync is in progress; a worker that has finished syncing may still be running.
+	if(WorkerThread != nullptr)
+	{
+		WorkerThread->WaitForCompletion();
+		WorkerThread = nullptr;
+	}
+	FPlatformProcess::ReturnSynchEventToPool(AbortEvent);
 }
 
 void FWorkspace::UpdateStatusPanel()

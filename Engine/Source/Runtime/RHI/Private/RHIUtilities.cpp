@@ -313,17 +313,18 @@ public:
 		}
 		bInitialized = false;
 
-		if (WaitEvent)
-		{
-			FPlatformProcess::ReturnSynchEventToPool(WaitEvent);
-			WaitEvent = nullptr;
-		}
-
+		// The thread triggers the event, so it has to be stopped before the event is released.
 		if (Thread)
 		{
 			Thread->Kill(true);
 			delete Thread;
 			Thread = nullptr;
+		}
+
+		if (WaitEvent)
+		{
+			FPlatformProcess::ReturnSynchEventToPool(WaitEvent);
+			WaitEvent = nullptr;
 		}
 	}
 
