@@ -29,6 +29,9 @@ class UStaticMeshEditorSubsystem : public UEditorSubsystem
 public:
 	STATICMESHEDITOR_API UStaticMeshEditorSubsystem();
 
+	/** Nothing to initialize: it needs neither the module's startup nor editor UI */
+	virtual bool SupportsCreationOnDemand() const override { return true; }
+
 	/**
 	 * Remove then add LODs on a static mesh.
 	 * The static mesh must have at least LOD 0.

@@ -62,6 +62,8 @@ public:
 	// UEditorSubsystem
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
+	/** Initialize only registers the toolset: it needs neither the module's startup nor editor UI */
+	virtual bool SupportsCreationOnDemand() const override { return true; }
 
 	// IToolsetProvider
 	virtual bool UsesInstanceDispatch() const override
