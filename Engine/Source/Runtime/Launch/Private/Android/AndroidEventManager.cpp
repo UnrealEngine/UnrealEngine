@@ -18,17 +18,11 @@
 
 DEFINE_LOG_CATEGORY(LogAndroidEvents);
 
-FAppEventManager* FAppEventManager::sInstance = NULL;
-
-
 FAppEventManager* FAppEventManager::GetInstance()
 {
-	if(!sInstance)
-	{
-		sInstance = new FAppEventManager();
-	}
-
-	return sInstance;
+	// First use can race between the event thread (APP_CMD_START) and AndroidMain: the glue no longer blocks onStart.
+	static FAppEventManager* Instance = new FAppEventManager();
+	return Instance;
 }
 
 static const TCHAR* GetAppEventName(EAppEventState State)
