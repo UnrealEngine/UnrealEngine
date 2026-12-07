@@ -150,10 +150,10 @@ namespace AutomationScripts.Oplog
 		}
 
 		/// <summary>
-		/// Appends a single CbObject to the Zen oplog keyed <c>"ChunkAssignment"</c>. The op
+		/// Appends a single CbObject to the Zen oplog under <paramref name="opKey"/>. The op
 		/// payload uses the same omission rules as the JSON output.
 		/// </summary>
-		public void WriteOp(ChunkAssignments assignments, OplogWriter oplogWriter)
+		public void WriteOp(ChunkAssignments assignments, OplogWriter oplogWriter, string opKey = AutomationTool.ProjectParams.DefaultChunkAssignmentOpKey)
 		{
 			var w = new CbWriter();
 			w.BeginObject();
@@ -166,7 +166,7 @@ namespace AutomationScripts.Oplog
 			w.EndObject();
 
 			CbObject payload = w.ToObject();
-			oplogWriter.AppendOp("ChunkAssignment", payload);
+			oplogWriter.AppendOp(opKey, payload);
 		}
 	}
 #nullable disable

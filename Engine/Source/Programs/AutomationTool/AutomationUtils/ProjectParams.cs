@@ -474,6 +474,7 @@ namespace AutomationTool
 			this.StopAfterChunkAssignment = InParams.StopAfterChunkAssignment;
 			this.SkipChunkAssignerLocalization = InParams.SkipChunkAssignerLocalization;
 			this.ChunkAssigner = InParams.ChunkAssigner;
+			this.ChunkAssignmentOpName = InParams.ChunkAssignmentOpName;
 			this.CustomConfig = InParams.CustomConfig;
 			this.AdditionalCommandlets = InParams.AdditionalCommandlets;
 			this.PreStaged = InParams.PreStaged;
@@ -705,6 +706,7 @@ namespace AutomationTool
 			bool? StopAfterChunkAssignment = null,
 			bool? SkipChunkAssignerLocalization = null,
 			string ChunkAssigner = null,
+			string ChunkAssignmentOpName = null,
 			string CustomConfig = null,
 			List<KeyValuePair<string, string>> AdditionalCommandlets = null,
 			bool? Stage = null,
@@ -1021,7 +1023,8 @@ namespace AutomationTool
 			this.StopAfterChunkAssignment = GetParamValueIfNotSpecified(Command, StopAfterChunkAssignment, this.StopAfterChunkAssignment, "StopAfterChunkAssignment");
 			this.SkipChunkAssignerLocalization = GetParamValueIfNotSpecified(Command, SkipChunkAssignerLocalization, this.SkipChunkAssignerLocalization, "SkipLocalization");
 			this.ChunkAssigner = ParseParamValueIfNotSpecified(Command, ChunkAssigner, "ChunkAssigner", String.Empty);
-			if (!string.IsNullOrEmpty(this.ChunkAssigner))
+			this.ChunkAssignmentOpName = ParseParamValueIfNotSpecified(Command, ChunkAssignmentOpName, "ChunkAssignmentOpName", String.Empty);
+			if (!string.IsNullOrEmpty(this.ChunkAssigner) || IsNamedChunkAssignmentOp)
 			{
 				this.RunChunkAssigner = true;
 			}
@@ -1509,6 +1512,14 @@ namespace AutomationTool
 			}
 
 			AutodetectSettings(false);
+			// Checked here, before the cook, so a wrong name or a run that would not write the op fails before hours of work.
+			// After AutodetectSettings, which can set -NoClient and -Server from the targets.
+			int StagedPlatformCount = (this.NoClient ? 0 : this.ClientTargetPlatforms.Count) + (this.DedicatedServer ? this.ServerTargetPlatforms.Count : 0);
+			string PackageStoreSkipFlag = this.CookOnTheFly ? "-CookOnTheFly" : this.SkipPak ? "-SkipPak" : this.SkipIoStore ? "-SkipIoStore" : null;
+			// The condition CopyBuildToStagingDirectory runs the stage step under, with its ShouldCreatePak for the first client platform
+			Platform.PakType FirstClientPak = this.ClientTargetPlatforms.Count > 0 ? this.ClientTargetPlatformInstances[0].RequiresPak(this) : Platform.PakType.Never;
+			bool RunsStageStep = (this.Stage && !this.SkipStage) || (!this.SkipPak && (FirstClientPak == Platform.PakType.Always || (FirstClientPak == Platform.PakType.DontCare && this.Pak)));
+			ValidateChunkAssignmentOpName(this.ChunkAssignmentOpName, this.StopAfterChunkAssignment, this.PreStaged, StagedPlatformCount, PackageStoreSkipFlag, RunsStageStep);
 			ValidateAndLog();
             if (this.PrePak)
             {
@@ -1848,6 +1859,104 @@ namespace AutomationTool
 		/// </summary>
 		[Help("ChunkAssigner", "Name of a custom chunk assigner")]
 		public string ChunkAssigner { private set; get; }
+
+		/// <summary>
+		/// Staging: write the chunk assignment op under ChunkAssignment.{name} instead of ChunkAssignment. Packaging reads
+		/// only the ChunkAssignment op, so a named run is for comparison. It requires -StopAfterChunkAssignment.
+		/// </summary>
+		[Help("ChunkAssignmentOpName=<name>", "Write the chunk assignment op as ChunkAssignment.<name> (letters, digits and '_', not a Windows device name such as CON), next to the op packaging reads. Skips the steps that feed packaging. A name other than ChunkAssignment implies -RunChunkAssigner and needs -StopAfterChunkAssignment and one staged platform, and cannot run with -PreStaged, -CookOnTheFly, -SkipPak or -SkipIoStore. The assigner still writes the generated inis, IAD files and DefaultTags placeholders from this layout: run a default stage before you pak.")]
+		public string ChunkAssignmentOpName { private set; get; }
+
+		/// <summary>
+		/// The key of the chunk assignment op that packaging, ChunkAssignerCommandlet and LocResChunker read. They match it exactly.
+		/// </summary>
+		public const string DefaultChunkAssignmentOpKey = "ChunkAssignment";
+
+		/// <summary>
+		/// The run writes its chunk assignment op under a name, so it must leave every input of packaging as it is.
+		/// </summary>
+		public bool IsNamedChunkAssignmentOp => ResolveChunkAssignmentOpKey(ChunkAssignmentOpName) != DefaultChunkAssignmentOpKey;
+
+		/// <summary>
+		/// The key the chunk assignment op is written under. An empty name, or "ChunkAssignment", is the op packaging reads.
+		/// Any other name gives "ChunkAssignment.{name}": the readers match the key exactly, so they never see it, and the
+		/// prefix keeps a name from replacing another system's op. The name is also a directory name, so it is limited to
+		/// letters, digits and '_', and a Windows device name (CON, PRN, AUX, NUL, COM0-9, LPT0-9, in any case) is refused.
+		/// </summary>
+		public static string ResolveChunkAssignmentOpKey(string OpName)
+		{
+			if (string.IsNullOrEmpty(OpName) || OpName == DefaultChunkAssignmentOpKey)
+			{
+				return DefaultChunkAssignmentOpKey;
+			}
+			if (!OpName.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
+			{
+				throw new AutomationException("-ChunkAssignmentOpName={0}: use letters, digits and '_' only.", OpName);
+			}
+			if (IsWindowsDeviceName(OpName))
+			{
+				throw new AutomationException("-ChunkAssignmentOpName={0}: a Windows device name cannot name the run's output directory.", OpName);
+			}
+			return $"{DefaultChunkAssignmentOpKey}.{OpName}";
+		}
+
+		private static bool IsWindowsDeviceName(string Name)
+		{
+			string Upper = Name.ToUpperInvariant();
+			if (Upper == "CON" || Upper == "PRN" || Upper == "AUX" || Upper == "NUL")
+			{
+				return true;
+			}
+			return Upper.Length == 4 && (Upper.StartsWith("COM", StringComparison.Ordinal) || Upper.StartsWith("LPT", StringComparison.Ordinal)) && char.IsAsciiDigit(Upper[3]);
+		}
+
+		/// <summary>
+		/// A named op needs -StopAfterChunkAssignment: the pak step reads the ChunkAssignment op, not the named one, so a pak
+		/// in the same run would not match what the run reports. The stop ends the whole run after the chunk assignment of
+		/// the first staged platform, so a named run stages exactly one platform: with none, staging never runs the chunk
+		/// assigner. -PreStaged skips the chunk assignment, and -CookOnTheFly, -SkipPak and -SkipIoStore keep staging from
+		/// loading the cook's Zen package store, which the chunk assigner reads.
+		/// </summary>
+		/// <param name="StagedPlatformCount">Client platforms (unless -NoClient) plus server platforms (with -Server).</param>
+		/// <param name="PackageStoreSkipFlag">The flag that keeps staging from loading the Zen package store, or null.</param>
+		/// <param name="RunsStageStep">The run has the stage or pak step, where the chunk assigner runs.</param>
+		public static void ValidateChunkAssignmentOpName(string OpName, bool StopAfterChunkAssignment, bool PreStaged = false, int StagedPlatformCount = 1, string PackageStoreSkipFlag = null, bool RunsStageStep = true)
+		{
+			string OpKey = ResolveChunkAssignmentOpKey(OpName);
+			if (OpKey == DefaultChunkAssignmentOpKey)
+			{
+				return;
+			}
+			if (!StopAfterChunkAssignment)
+			{
+				throw new AutomationException("-ChunkAssignmentOpName={0} requires -StopAfterChunkAssignment: the pak step reads the {1} op, not {2}.",
+					OpName, DefaultChunkAssignmentOpKey, OpKey);
+			}
+			if (PreStaged)
+			{
+				throw new AutomationException("-ChunkAssignmentOpName={0} cannot run with -PreStaged: a prestaged run skips the chunk assignment, so it would not write {1}.",
+					OpName, OpKey);
+			}
+			if (StagedPlatformCount > 1)
+			{
+				throw new AutomationException("-ChunkAssignmentOpName={0} stages {1} platforms, and -StopAfterChunkAssignment ends the run after the first: run one platform at a time.",
+					OpName, StagedPlatformCount);
+			}
+			if (StagedPlatformCount < 1)
+			{
+				throw new AutomationException("-ChunkAssignmentOpName={0} stages no platform, so the chunk assigner would not run and the run would not write {1}.",
+					OpName, OpKey);
+			}
+			if (!string.IsNullOrEmpty(PackageStoreSkipFlag))
+			{
+				throw new AutomationException("-ChunkAssignmentOpName={0} cannot run with {1}: staging then does not load the cook's Zen package store, so the chunk assigner cannot run.",
+					OpName, PackageStoreSkipFlag);
+			}
+			if (!RunsStageStep)
+			{
+				throw new AutomationException("-ChunkAssignmentOpName={0} needs the stage or pak step, where the chunk assigner runs, and this run has neither.", OpName);
+			}
+		}
 
 		/// <summary>
 		/// Config/Custom/Name layer applied when UAT reads project settings before a deployment context exists (e.g. bRunChunkAssigner at cook time).

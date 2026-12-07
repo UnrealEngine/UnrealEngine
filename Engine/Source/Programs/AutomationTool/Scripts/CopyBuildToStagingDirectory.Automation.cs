@@ -7850,8 +7850,12 @@ namespace AutomationScripts
 			else if (ShouldCreateIoStoreContainerFiles(Params, DeployContext) && Params.ShouldRunChunkAssigner(DeployContext))
 			{
 				// Staging takes the localization chunks under this flag, so delete the output of an earlier run here. The
-				// chunk assigner below can skip its run, and then nothing else clears them.
-				OplogChunkAssigner.ClearLocalizationChunksDir(DeployContext.ProjectRoot, DeployContext.CookPlatform);
+				// chunk assigner below can skip its run, and then nothing else clears them. A run of a named op keeps the
+				// ones of the ChunkAssignment op: it stops before the pak and does not replace them.
+				if (!Params.IsNamedChunkAssignmentOp)
+				{
+					OplogChunkAssigner.ClearLocalizationChunksDir(DeployContext.ProjectRoot, DeployContext.CookPlatform);
+				}
 
 				LoadPackageStoreData(Params, DeployContext);
 				if (DeployContext.PackageStoreData != null && DeployContext.PackageStoreData.ZenServerStore != null)
@@ -7873,6 +7877,12 @@ namespace AutomationScripts
 							OutputFormat = AutomationExceptionOutputFormat.Silent
 						};
 					}
+				}
+				else if (Params.IsNamedChunkAssignmentOp)
+				{
+					// The stop above is the only way out of a named run before staging, which would take the localization
+					// chunks this run kept
+					throw new AutomationException("-ChunkAssignmentOpName={0} needs the Zen package store of the cook, and staging found none for {1} (no zenserver in ue.projectstore, or the platform does not use IoStore), so the chunk assigner cannot run.", Params.ChunkAssignmentOpName, DeployContext.CookPlatform);
 				}
 				else if (!Params.SkipPak)
 				{
@@ -7984,6 +7994,11 @@ namespace AutomationScripts
 				}
 				Logger.LogInformation("Stage command time: {0:0.00} s", (DateTime.UtcNow - StartTime).TotalMilliseconds / 1000);
 				Logger.LogInformation("********** STAGE COMMAND COMPLETED **********");
+			}
+			else if (Params.IsNamedChunkAssignmentOp)
+			{
+				// The chunk assigner runs in the pre-staging commandlets above, so the run would end without the op
+				throw new AutomationException("-ChunkAssignmentOpName={0} needs the stage or pak step, where the chunk assigner runs, and this run has neither.", Params.ChunkAssignmentOpName);
 			}
 		}
 	}

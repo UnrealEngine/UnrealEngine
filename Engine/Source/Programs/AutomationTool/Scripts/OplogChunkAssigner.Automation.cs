@@ -35,6 +35,7 @@ namespace AutomationScripts.Oplog
 	///   -CookDir=&lt;path&gt;     Root of the cooked output directory
 	///   -OutputDir=&lt;path&gt;   Where to write the chunk manifest files
 	///   -GameIni=&lt;path&gt;     Optional: path to a Game.ini used to select a ChunkAssigner
+	///   -ChunkAssignmentOpName={name}  Optional: write the op as ChunkAssignment.{name} (see ProjectParams.ResolveChunkAssignmentOpKey)
 	/// </code>
 	/// The chunk assigner can be overridden per-project via DefaultGame.ini:
 	/// <code>
@@ -58,6 +59,7 @@ namespace AutomationScripts.Oplog
 	[Help("SkipLocalization", "If localization data should not be generated")]
 	[Help("ForceCompressed", "Compress files even when the project packaging settings disable compression")]
 	[Help("ForceUncompressed", "Do not compress files even when the project packaging settings enable compression")]
+	[Help("ChunkAssignmentOpName=<name>", "Write the op as ChunkAssignment.<name> next to the op packaging reads, and skip the steps that feed packaging")]
 	public class OplogChunkAssigner : BuildCommand
 	{
 #nullable enable
@@ -81,11 +83,12 @@ namespace AutomationScripts.Oplog
 			bool skipLocalization = ParseParam("SkipLocalization");
 			bool forceCompressed = ParseParam("ForceCompressed");
 			bool forceUncompressed = ParseParam("ForceUncompressed");
+			string? chunkAssignmentOpName = ParseParamValue("ChunkAssignmentOpName");
 
 			ZenRunContext.GetRobustHostNameAndPortStrings(zenHost, zenPort,
 				out string SocketHostNameAndPort, out string HttpHostNameAndPort);
 			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, this, chunkAssignerName,
-				forceCompressed: forceCompressed, forceUncompressed: forceUncompressed);
+				forceCompressed: forceCompressed, forceUncompressed: forceUncompressed, chunkAssignmentOpName: chunkAssignmentOpName);
 		}
 
 		/// <summary>
@@ -94,12 +97,29 @@ namespace AutomationScripts.Oplog
 		/// </summary>
 		public static DirectoryReference GetLocalizationChunksDir(DirectoryReference ProjectDir, string CookPlatform)
 		{
-			// ClearLocalizationChunksDir deletes this directory recursively, so the platform must be one directory name
+			// ClearLocalizationChunksDir deletes this directory recursively
+			ValidateCookPlatformDirectoryName(CookPlatform);
+			return DirectoryReference.Combine(ProjectDir, "Saved", "LocalizationChunks", CookPlatform);
+		}
+
+		/// <summary>The cook platform names a directory that a run deletes from, so it must be one directory name.</summary>
+		private static void ValidateCookPlatformDirectoryName(string CookPlatform)
+		{
 			if (string.IsNullOrEmpty(CookPlatform) || CookPlatform == "." || CookPlatform == ".." || CookPlatform.IndexOfAny(['/', '\\', ':']) >= 0 || CookPlatform.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
 			{
 				throw new AutomationException("Cook platform '{0}' is not a valid directory name.", CookPlatform);
 			}
-			return DirectoryReference.Combine(ProjectDir, "Saved", "LocalizationChunks", CookPlatform);
+		}
+
+		/// <summary>
+		/// Where a run that writes a named chunk assignment op writes its chunk_assignments.json and assigner metadata. Outside the
+		/// cook output and its Metadata dir, so nothing stages or uploads it, and a run of the default op does not clear it.
+		/// </summary>
+		public static DirectoryReference GetNamedRunOutputDir(DirectoryReference ProjectDir, string CookPlatform, string OpName)
+		{
+			// The run deletes the *.txt and *.json files of an earlier run under it
+			ValidateCookPlatformDirectoryName(CookPlatform);
+			return DirectoryReference.Combine(ProjectDir, "Saved", "ChunkAssignment", CookPlatform, OpName);
 		}
 
 		/// <summary>
@@ -150,7 +170,7 @@ namespace AutomationScripts.Oplog
 			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, context: null, Params.ChunkAssigner, Params.ConfigOverrideParams, stagingContext: SC,
 				forceCompressed: Params.ForceCompressed, forceUncompressed: Params.ForceUncompressed,
 				overrideEncryptionKeyGuid: GetStagingEncryptionKeyOverride(Params.DLCOverrideEncryptionKeyGuid, Params.SkipEncryption),
-				overrideCryptoSettings: Params.DLCOverrideCryptoSettings);
+				overrideCryptoSettings: Params.DLCOverrideCryptoSettings, chunkAssignmentOpName: Params.ChunkAssignmentOpName);
 		}
 
 		/// <summary>
@@ -292,8 +312,17 @@ namespace AutomationScripts.Oplog
 			bool forceCompressed = false,
 			bool forceUncompressed = false,
 			string? overrideEncryptionKeyGuid = null,
-			EncryptionAndSigning.CryptoSettings? overrideCryptoSettings = null)
+			EncryptionAndSigning.CryptoSettings? overrideCryptoSettings = null,
+			string? chunkAssignmentOpName = null)
 		{
+			string opKey = ProjectParams.ResolveChunkAssignmentOpKey(chunkAssignmentOpName);
+			ChunkAssignmentRunSteps steps = ChunkAssignmentRunSteps.For(opKey);
+			if (!steps.IsDefaultOp)
+			{
+				// The chunk_assignments.json and assigner metadata of the ChunkAssignment op stay where they are
+				outputDir = GetNamedRunOutputDir(ProjectFile.Directory, cookPlatform, chunkAssignmentOpName!).FullName;
+			}
+
 			Logger.LogInformation("OplogChunkAssigner starting.");
 			Logger.LogInformation("  Zen:      {HttpHostNameAndPort}, project={ProjectId}, oplog={OplogId}", HttpHostNameAndPort, projectId, oplogId);
 			Logger.LogInformation("  Target:   {Target} {Configuration}", targetName, configName);
@@ -301,6 +330,11 @@ namespace AutomationScripts.Oplog
 			Logger.LogInformation("  CookPlatform: {CookPlatform}", cookPlatform);
 			Logger.LogInformation("  CookDir:  {CookDir}", cookDir);
 			Logger.LogInformation("  OutputDir:{OutputDir}", outputDir);
+			Logger.LogInformation("  Op:       {OpKey}", opKey);
+			if (!steps.IsDefaultOp)
+			{
+				Logger.LogInformation("  {OpKey} is not read by packaging: this run skips the assigner's own ops, GameFeatureVersePaths.bin, ChunkAssignerCommandlet and LocResChunker.", opKey);
+			}
 
 			Logger.LogInformation($"Clearing output dir: {outputDir}");
 			var OutputFilesDir = new DirectoryInfo(outputDir);
@@ -311,8 +345,12 @@ namespace AutomationScripts.Oplog
 			}
 
 			// The localization chunks of an earlier run do not match this chunk assignment, and staging takes every file
-			// in this directory. Clear it on every run, also when this run skips localization.
-			ClearLocalizationChunksDir(ProjectFile.Directory, cookPlatform);
+			// in this directory. Clear it on every run, also when this run skips localization. A named run keeps the ones of
+			// the ChunkAssignment op, which it does not replace.
+			if (steps.RunLocResChunker)
+			{
+				ClearLocalizationChunksDir(ProjectFile.Directory, cookPlatform);
+			}
 
 			// ---- Read target receipt (only when there is a stage target) ----
 			// When SC.StageTargets is empty there is no target to read a receipt from, so Receipt stays null.
@@ -348,9 +386,10 @@ namespace AutomationScripts.Oplog
 			IReadOnlyList<OplogEntry> entries = reader.ReadEntries(ReadRuntimeDependencies);
 
 			// ---- Give the assigner an oplog writer ----
-			// So it can append its own post-assignment ops. Reused below for the ChunkAssignment op.
+			// So it can append its own post-assignment ops (e.g. InstallManifest). Reused below for the ChunkAssignment op.
+			// A named run gives it none: those ops have fixed keys, and packaging would read the named run's versions.
 			var oplogWriter = new OplogWriter(SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId);
-			assigner.OplogWriter = oplogWriter;
+			assigner.OplogWriter = steps.GiveAssignerWriter ? oplogWriter : null;
 			assigner.MetadataOutputDir = outputDir;
 			assigner.StagingContext = stagingContext;
 			if (skipLocalization)
@@ -377,7 +416,7 @@ namespace AutomationScripts.Oplog
 				{
 					FileReference.Delete(versePathsBin);
 				}
-				if (Receipt != null)
+				if (Receipt != null && steps.WriteVersePaths)
 				{
 					// ---- Emit GameFeatureVersePaths.bin during pak ----
 					assigner.WriteGameFeatureVersePaths(Receipt, TargetPlatform, jsonPath: null, binPath: versePathsBin);
@@ -434,11 +473,12 @@ namespace AutomationScripts.Oplog
 			jsonWriter.Write(assignments, outputDir);
 
 			// ---- Append ChunkAssignment op to the Zen oplog ----
+			// A named run exists to write its op, so for it a failed write propagates.
 			try
 			{
-				jsonWriter.WriteOp(assignments, oplogWriter);
+				jsonWriter.WriteOp(assignments, oplogWriter, opKey);
 			}
-			catch (System.Exception ex)
+			catch (System.Exception ex) when (steps.IsDefaultOp)
 			{
 				Logger.LogWarning("Failed to append ChunkAssignment op to oplog ({Proj}.{Oplog}): {Msg}. " +
 					"chunk_assignments.json was still written.",
@@ -446,7 +486,11 @@ namespace AutomationScripts.Oplog
 			}
 
 			// ---- Run Commandlet ----
-			if (!assigner.SkipChunkAssignerCommandlet)
+			if (!steps.RunCommandlet)
+			{
+				Logger.LogInformation("ChunkAssignerCommandlet reads the {DefaultOpKey} op, so it does not run for {OpKey}.", ProjectParams.DefaultChunkAssignmentOpKey, opKey);
+			}
+			else if (!assigner.SkipChunkAssignerCommandlet)
 			{
 				// Commandlet is used to fixup the AssetRegistry.bin; LocResChunker tool below used to write out the localization files.
 				StringBuilder CommandletArgs = new();
@@ -478,7 +522,11 @@ namespace AutomationScripts.Oplog
 			}
 
 			// ---- Generate per-chunk localization with the standalone LocResChunker tool ----
-			if (assigner.SkipLocalization)
+			if (!steps.RunLocResChunker)
+			{
+				Logger.LogInformation("LocResChunker reads the {DefaultOpKey} op, so it does not run for {OpKey}.", ProjectParams.DefaultChunkAssignmentOpKey, opKey);
+			}
+			else if (assigner.SkipLocalization)
 			{
 				Logger.LogInformation("{Assigner} skips the split of the localization into chunks, so LocResChunker does not run.", assigner.GetType().Name);
 			}
@@ -591,5 +639,21 @@ namespace AutomationScripts.Oplog
 
 			return new Dictionary<string, Type>(registry, StringComparer.OrdinalIgnoreCase);
 		}
+	}
+
+	/// <summary>
+	/// The steps of a chunk assignment run that write the inputs of packaging, or that read the ChunkAssignment op by its
+	/// exact key. A run that writes a named op skips them all, so the packaged layout stays the one of the ChunkAssignment op.
+	/// </summary>
+	/// <param name="IsDefaultOp">The run writes the ChunkAssignment op.</param>
+	/// <param name="GiveAssignerWriter">The assigner may append its own ops (e.g. InstallManifest).</param>
+	/// <param name="WriteVersePaths">Write GameFeatureVersePaths.bin into the cook dir.</param>
+	/// <param name="RunCommandlet">Run ChunkAssignerCommandlet, which rewrites AssetRegistry.bin from the ChunkAssignment op.</param>
+	/// <param name="RunLocResChunker">Clear the localization chunks and write them from the ChunkAssignment op.</param>
+	internal readonly record struct ChunkAssignmentRunSteps(bool IsDefaultOp, bool GiveAssignerWriter, bool WriteVersePaths, bool RunCommandlet, bool RunLocResChunker)
+	{
+		public static ChunkAssignmentRunSteps For(string opKey) => opKey == ProjectParams.DefaultChunkAssignmentOpKey
+			? new(true, true, true, true, true)
+			: new(false, false, false, false, false);
 	}
 }
