@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Cooker/CookAssetRegistryAccessTracker_AddPackageDep.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Linker.h"
 #include "UObject/LinkerLoad.h"
@@ -995,7 +996,13 @@ void FExternalObjectsOverrideHelper::ImportExternalOverrides(const FLinkerLoad& 
 	}
 
 	EAssetsWithOuterForPathsFlags OuterForPathsFlags = (EAssetsWithOuterForPathsFlags::RecursivePaths | EAssetsWithOuterForPathsFlags::IncludeOnlyOnDiskAsset | EAssetsWithOuterForPathsFlags::ExactOuter | EAssetsWithOuterForPathsFlags::ScanPaths);
-	if (TArray<FAssetData> Assets = UAssetRegistryHelpers::GetAssetsWithOuterForPaths({ PackageNameOnDisk }, *OuterPath, OuterForPathsFlags); !Assets.IsEmpty())
+	TArray<FAssetData> Assets;
+	{
+		// A cook saves the imported objects into this package, so its output depends on what the packages found contain, not only on which exist
+		UE::CookAssetRegistryAccessTracker::FAddPackageDependenciesScope AddPackageDependenciesScope;
+		Assets = UAssetRegistryHelpers::GetAssetsWithOuterForPaths({ PackageNameOnDisk }, *OuterPath, OuterForPathsFlags);
+	}
+	if (!Assets.IsEmpty())
 	{
 		Assets.SetNum(Algo::RemoveIf(Assets, [](const FAssetData& InAssetData) { return InAssetData.IsRedirector(); }));		
 		
