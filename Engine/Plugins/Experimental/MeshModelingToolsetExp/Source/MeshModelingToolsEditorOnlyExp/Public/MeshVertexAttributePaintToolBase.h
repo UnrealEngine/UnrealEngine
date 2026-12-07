@@ -430,7 +430,8 @@ public:
 
 	void BeginChange();
 	TUniquePtr<UE::MeshVertexAttributePaintToolBase::Private::FMeshChange> EndChange();
-	void CancelChange();
+	// Rolls back the edits made since BeginChange. Returns false if no change was in progress.
+	bool CancelChange();
 
 	bool IsValid() const;
 

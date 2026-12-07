@@ -453,18 +453,31 @@ TUniquePtr<UE::MeshVertexAttributePaintToolBase::Private::FMeshChange> FMeshVert
 	return MoveTemp(MeshChange);
 }
 
-void FMeshVertexAttributePaintToolData::CancelChange()
+bool FMeshVertexAttributePaintToolData::CancelChange()
 {
-	if (!IsValid())
+	if (!IsValid() || !ActiveWeightEditChangeTracker)
 	{
-		return;
+		return false;
 	}
-	
-	if (ensure(ActiveWeightEditChangeTracker))
+
+	// roll back the edits made since BeginChange, the same way undo would
+	const TUniquePtr<UE::Geometry::FDynamicMeshChange> EditResult = ActiveWeightEditChangeTracker->EndChange();
+	ActiveWeightEditChangeTracker = nullptr;
+	if (EditResult)
 	{
-		ActiveWeightEditChangeTracker->EndChange();
-		ActiveWeightEditChangeTracker = nullptr;
+		// skip an empty change: reverting it would also reset attribute state it never captured,
+		// such as the validity of the non-manifold vertex mapping
+		TArray<int> AffectedVertices;
+		EditResult->GetAffectedVertices(AffectedVertices, true);
+		if (!AffectedVertices.IsEmpty())
+		{
+			ToolDynamicMesh->EditMesh([&EditResult](FDynamicMesh3& InMesh)
+			{
+				EditResult->Apply(&InMesh, true);
+			});
+		}
 	}
+	return true;
 }
 
 bool FMeshVertexAttributePaintToolData::IsValid() const
@@ -2876,13 +2889,13 @@ void UMeshVertexAttributePaintToolBase::EndChange()
 
 void UMeshVertexAttributePaintToolBase::CancelChange()
 {
-	if (!VertexData.IsValid())
+	// a cancel can arrive without a begin (missed hit test), so close only a transaction this tool opened
+	if (VertexData.CancelChange())
 	{
-		return;
+		VertexData.SyncPreChangeWeightsToCurrentWeights();
+		UpdatePreview();
+		LongTransactions.Close(GetToolManager());
 	}
-	VertexData.CancelChange();
-	VertexData.SyncPreChangeWeightsToCurrentWeights();
-	LongTransactions.Close(GetToolManager());
 }
 
 
