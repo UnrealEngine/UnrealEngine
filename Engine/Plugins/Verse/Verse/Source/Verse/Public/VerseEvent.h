@@ -70,7 +70,7 @@ public:
 	virtual void Unsubscribe(TNonNullPtr<event_subscription> Subscription) { check(false); }
 };
 
-DECLARE_DELEGATE_OneParam(FEventListenersChanged, const class event&);
+using FEventListenersChanged = TDelegate<void(const class event&), FTransactionallySafeDelegateUserPolicy>;
 
 UCLASS(MinimalAPI, Verse = (name = "event", module = "Verse"))
 class event : public event_base_intrnl VINTERFACES(verse::Isignalable, verse::Ilistenable) // Also implements non-native verse interface awaitable
@@ -116,7 +116,7 @@ private:
 	void NotifyListenersChanged();
 
 	// Broadcasts whenever the set of listeners (awaits or subscriptions) on this event changes.
-	TMulticastDelegate<void(const event&)> OnListenersChanged;
+	TMulticastDelegate<void(const event&), FTransactionallySafeDelegateUserPolicy> OnListenersChanged;
 
 	// Currently tracked Await() calls
 	TArray<TVerseCall<FVerseValue>> SuspendedAwaits;

@@ -36,8 +36,8 @@ public:
 	FProfileLocus Locus;
 };
 
-DECLARE_MULTICAST_DELEGATE(FVerseBeginProfilingEventHandler);
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FVerseEndProfilingEventHandler, const char* /*UserTag*/, double /*TimeInMs*/, const FProfileLocus& /*Locus*/);
+using FVerseBeginProfilingEventHandler = TMulticastDelegate<void(), FTransactionallySafeDelegateUserPolicy>;
+using FVerseEndProfilingEventHandler = TMulticastDelegate<void(const char* UserTag, double TimeInMs, const FProfileLocus& Locus), FTransactionallySafeDelegateUserPolicy>;
 
 class FVerseProfilingDelegates
 {
