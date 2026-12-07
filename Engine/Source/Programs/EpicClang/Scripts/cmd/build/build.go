@@ -2315,6 +2315,9 @@ func (b *Builder) buildLibCxx(llvmVersion LLVMVersion, target compilerRTTarget) 
 		`-DEPIC_CLANG_PROJECT_ROOT=` + b.paths.ProjectRoot,
 		`-DEPIC_CLANG_SDK_ROOT=` + b.paths.UESdksRoot,
 		`-DLLVM_APPEND_VC_REV=OFF`,
+
+		// Pin Python so configure does not rely on one being on PATH.
+		`-DPython3_EXECUTABLE=` + b.tools.python,
 	}
 
 	cmakeArgs, err := expandList(cmakeArgs, llvmVersion.pathReplacements(b.paths))
