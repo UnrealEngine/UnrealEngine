@@ -132,6 +132,16 @@ bool FCadenceInputMergeTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("and every edge"), EnumHasAllFlags(Step.TriggerEventMask, ETriggerEvent::Started | ETriggerEvent::Triggered | ETriggerEvent::Completed));
 	}
 
+	{
+		FCadenceInputEntry Step = MakeEntry(EInputActionValueType::Axis2D, FVector::ZeroVector, ETriggerEvent::Completed);
+		Step.ElapsedProcessedTime = 1.5f;
+		Step.ElapsedTriggeredTime = 1.25f;
+		CadenceMergeInputEntry(Step, MakeStillFrame(), /*bCumulative=*/false);
+		TestEqual(TEXT("a still frame after a release in one step keeps the release's hold time"), Step.ElapsedProcessedTime, 1.5f);
+		TestEqual(TEXT("and its triggered time"), Step.ElapsedTriggeredTime, 1.25f);
+		TestEqual(TEXT("and its edge"), Step.TriggerEventMask, ETriggerEvent::Completed);
+	}
+
 	/** A cumulative action's amount happened once, on its frame. */
 	TestFalse(TEXT("a cumulative action never holds forward (Bounded)"), CadenceCanHoldInputForward(ECadenceInputExtrapolation::Bounded, /*bCumulative=*/true));
 	TestFalse(TEXT("a cumulative action never holds forward (Unbounded)"), CadenceCanHoldInputForward(ECadenceInputExtrapolation::Unbounded, /*bCumulative=*/true));

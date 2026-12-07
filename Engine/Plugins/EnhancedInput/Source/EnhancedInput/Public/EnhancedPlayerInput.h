@@ -344,6 +344,30 @@ protected:
 	 */
 	virtual void OnActionEventDelegateExecuted(UInputComponent* InputComponent, const FEnhancedInputActionEventBinding& Binding, const FInputActionInstance& ActionData) {}
 
+	/** Which results of one action this player input shapes after the action's modifiers: its value (ProcessModifiedActionValue) and its hold times (ProcessActionElapsedTime). */
+	struct FActionProcessing
+	{
+		bool bValue = false;
+		bool bElapsedTime = false;
+	};
+
+	/**
+	 * Override to shape what an action's triggers and listeners read on this player input alone, with no change to the action's asset.
+	 * Like an action modifier, the processing runs after the mapping-level triggers, which see the mapping's value. The evaluation reads
+	 * no action's processing while this returns false. The processing calls must not change which actions are processed.
+	 */
+	virtual bool HasActionProcessing() const { return false; }
+	virtual FActionProcessing GetActionProcessing(const UInputAction& Action) const { return FActionProcessing(); }
+
+	/** The action's value after its modifiers, before its action-level triggers evaluate it; the result keeps the action's value type. */
+	virtual FInputActionValue ProcessModifiedActionValue(const UInputAction& Action, const FInputActionValue& Value) const { return Value; }
+
+	/** A hold time listeners read (the elapsed processed or triggered time); the player input keeps accumulating the unprocessed time. Must not map a positive time to 0, which reads as Enhanced Input's own reset. */
+	virtual float ProcessActionElapsedTime(const UInputAction& Action, float ElapsedTime) const { return ElapsedTime; }
+
+	/** Call before an action's hold-time processing stops or changes, so its hold times continue from the unprocessed time. */
+	UE_API void RestoreUnprocessedElapsedTimes(const UInputAction* Action);
+
 	// Causes key to be consumed if it is affecting an action.
 	UE_API virtual bool IsKeyHandledByAction(FKey Key) const override;
 	
@@ -381,6 +405,22 @@ protected:
 	TSet<TObjectPtr<const UInputAction>> ConsumedInputActions;
 	
 private:
+
+	/** An action's hold times before ProcessActionElapsedTime, while it is processed. */
+	struct FElapsedTimeShadow
+	{
+		float UnprocessedElapsedProcessedTime = 0.f;
+		float UnprocessedElapsedTriggeredTime = 0.f;
+		/** What the processor last wrote to the instance; a different value there means the player input reset the time since. */
+		float ProcessedElapsedProcessedTime = 0.f;
+		float ProcessedElapsedTriggeredTime = 0.f;
+	};
+
+	/** Puts the unprocessed hold times back on the instance before they accumulate, unless the player input reset them. */
+	static void RestoreFromShadow(const FElapsedTimeShadow& Shadow, FInputActionInstance& ActionData);
+
+	/** Keyed by action; FObjectKey keeps a destroyed action's entry inert until it is removed. */
+	TMap<FObjectKey, FElapsedTimeShadow> ElapsedTimeShadows;
 
 	/** Add a player specific action mapping.
 	* Returns index into EnhancedActionMappings array.

@@ -103,6 +103,15 @@ public:
 	/** VerseInput.RaiseInputsOnServerFrame: whether clients stamp their inputs with a server frame and the server raises them on it. */
 	static UE_API bool ShouldRaiseInputsOnServerFrame();
 
+	/** VerseInput.QuantizeInput: whether the owning client's Cadence player input rounds the value and hold times of each action Verse binds before its action-level triggers and listeners read them; mapping-level triggers read the mapping's value. */
+	static UE_API bool ShouldQuantizeInput();
+
+	/** An action value as the owning client's input stack hands it to every reader under VerseInput.QuantizeInput (VerseInput.QuantizeValueSteps per unit). */
+	static UE_API FVector QuantizeInputValue(const FVector& Value);
+
+	/** A hold time as the owning client's input stack hands it to every reader under VerseInput.QuantizeInput (VerseInput.QuantizeHoldTimeSteps per second). */
+	static UE_API float QuantizeHoldTime(float ElapsedTime);
+
 	/**
 	 * Server, game thread: the server frame the input whose listeners run now is raised for; INDEX_NONE outside such a raise or for an input with no stamp.
 	 * It is the input's stamp: the owning client's stamp, or the frame the server clamped it to or the scheduler held it to. It is not the current frame.

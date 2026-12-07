@@ -3,6 +3,9 @@
 #pragma once
 
 #include "InputTriggers.h"
+#include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
+#include "Math/Vector.h"
 #include "Misc/EnumClassFlags.h"
 #include "UObject/StructOpsTypeTraits.h"
 
@@ -63,6 +66,61 @@ struct FVerseReplicatedInputEntry
 	bool IsEdgeEvent() const
 	{
 		return TriggerEvent == ETriggerEvent::Started || TriggerEvent == ETriggerEvent::Canceled || TriggerEvent == ETriggerEvent::Completed;
+	}
+
+	/** A component with a magnitude up to 1 is sent as a whole number of 1/ValueGridScale steps: about a controller stick's own resolution. */
+	static constexpr double ValueGridScale = 32768.0;
+	/** A hold time up to ElapsedGridMaxSeconds is sent as a whole number of 1/ElapsedGridScale second steps, 0.244 ms. */
+	static constexpr double ElapsedGridScale = 4096.0;
+	static constexpr float ElapsedGridMaxSeconds = 256.0f;
+
+	/**
+	 * A value on the network's grid, as the owning client's input stack hands it to every reader:
+	 * a component up to 1 in magnitude rounded to a whole number of 1/StepsPerUnit, and to one step rather than zero, so a held input never
+	 * reads as released; a larger one to the nearest float; and a zero of either sign as +0, the one zero the wire carries. A component beyond
+	 * a float's range, or not finite, is left as is. StepsPerUnit is a power of two up to ValueGridScale.
+	 */
+	static FVector RoundToSentPrecision(const FVector& Value, double StepsPerUnit = ValueGridScale)
+	{
+		FVector Rounded;
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			const double Component = Value[Axis];
+			const double Magnitude = FMath::Abs(Component);
+			if (Component == 0.0)
+			{
+				Rounded[Axis] = 0.0;
+			}
+			else if (Magnitude <= 1.0)
+			{
+				const double Steps = FMath::Max(FMath::RoundHalfFromZero(Magnitude * StepsPerUnit), 1.0);
+				Rounded[Axis] = FMath::Sign(Component) * Steps / StepsPerUnit;
+			}
+			else
+			{
+				Rounded[Axis] = Magnitude <= static_cast<double>(TNumericLimits<float>::Max()) ? static_cast<double>(static_cast<float>(Component)) : Component;
+			}
+		}
+		return Rounded;
+	}
+
+	/**
+	 * A hold time on the network's grid, as the owning client's input stack hands it to every reader:
+	 * rounded to a whole number of 1/StepsPerSecond up to ElapsedGridMaxSeconds, a time under half a step kept as is so it never becomes zero,
+	 * and a negative or non-finite one as 0, as every receiver takes it. StepsPerSecond is a power of two up to ElapsedGridScale.
+	 */
+	static float RoundElapsedToSentPrecision(float ElapsedTime, double StepsPerSecond = ElapsedGridScale)
+	{
+		if (!FMath::IsFinite(ElapsedTime) || ElapsedTime <= 0.0f)
+		{
+			return 0.0f;
+		}
+		if (ElapsedTime <= ElapsedGridMaxSeconds)
+		{
+			const float Rounded = static_cast<float>(FMath::RoundHalfFromZero(static_cast<double>(ElapsedTime) * StepsPerSecond) / StepsPerSecond);
+			return Rounded > 0.0f ? Rounded : ElapsedTime;
+		}
+		return ElapsedTime;
 	}
 
 	// ServerFrameFraction as a fraction of the step, and a fraction floored into the byte so a decoded instant never lands after its frame.

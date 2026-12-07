@@ -180,16 +180,21 @@ bool IsAlignmentFromClientState()
 	return FromClientState != nullptr && FrameModel != nullptr && FromClientState->GetInt() != 0 && FrameModel->GetInt() != 0;
 }
 
-TOptional<TSubclassOf<UPlayerInput>> SwapInCadencePlayerInput()
+TOptional<TSubclassOf<UPlayerInput>> SwapInPlayerInputClass(const TCHAR* ClassPath)
 {
-	UClass* CadencePlayerInputClass = LoadClass<UPlayerInput>(nullptr, TEXT("/Script/CadenceInput.CadencePlayerInput"));
-	if (!CadencePlayerInputClass)
+	UClass* PlayerInputClass = LoadClass<UPlayerInput>(nullptr, ClassPath);
+	if (!PlayerInputClass)
 	{
 		return {};
 	}
 	const TSubclassOf<UPlayerInput> Previous(UInputSettings::GetDefaultPlayerInputClass());
-	UInputSettings::SetDefaultPlayerInputClass(CadencePlayerInputClass);
+	UInputSettings::SetDefaultPlayerInputClass(PlayerInputClass);
 	return Previous;
+}
+
+TOptional<TSubclassOf<UPlayerInput>> SwapInCadencePlayerInput()
+{
+	return SwapInPlayerInputClass(TEXT("/Script/CadenceInput.CadencePlayerInput"));
 }
 
 const TCHAR* FFrameTimes::Name(EMode InMode)
@@ -392,16 +397,14 @@ bool FFixture::SetUp(FAutomationTestBase& InTest, const FFixtureOptions& Options
 	Test = &InTest;
 	ClientId = 0;
 	ApplyCadenceCVars(CVars, Options.CadenceMode);
-	/** CADENCE_VERSE_INPUT_RING=1 in the environment leaves the default player input class in place, so a local player's Verse input is recorded and re-fired by the scene graph's own ring, as in a game that does not use UCadencePlayerInput. */
-	static const bool bKeepPlayerInputClass = FCString::Atoi(*FPlatformMisc::GetEnvironmentVariable(TEXT("CADENCE_VERSE_INPUT_RING"))) != 0;
-	if (Options.bSwapPlayerInput && !bKeepPlayerInputClass)
+	/** CADENCE_VERSE_INPUT_RING=1 in the environment gives every fixture the plain player input class, so a local player's Verse input is recorded and re-fired by the scene graph's own ring, as in a game that does not use UCadencePlayerInput. */
+	static const bool bPlainPlayerInputOnly = FCString::Atoi(*FPlatformMisc::GetEnvironmentVariable(TEXT("CADENCE_VERSE_INPUT_RING"))) != 0;
+	const TCHAR* PlayerInputClassPath = (Options.bSwapPlayerInput && !bPlainPlayerInputOnly) ? TEXT("/Script/CadenceInput.CadencePlayerInput") : TEXT("/Script/EnhancedInput.EnhancedPlayerInput");
+	SavedPlayerInputClass = SwapInPlayerInputClass(PlayerInputClassPath);
+	if (!SavedPlayerInputClass.IsSet())
 	{
-		SavedPlayerInputClass = SwapInCadencePlayerInput();
-		if (!SavedPlayerInputClass.IsSet())
-		{
-			Fail(TEXT("/Script/CadenceInput.CadencePlayerInput could not be loaded"));
-			return false;
-		}
+		Fail(*FString::Printf(TEXT("%s could not be loaded"), PlayerInputClassPath));
+		return false;
 	}
 
 	TestWorld = MakeShared<UE::Net::FTestWorlds, ESPMode::ThreadSafe>(Options.MapName, Options.GameModeName, EReplicationSystem::Iris);

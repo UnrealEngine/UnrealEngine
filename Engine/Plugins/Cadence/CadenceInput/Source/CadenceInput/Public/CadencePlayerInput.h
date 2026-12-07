@@ -10,6 +10,7 @@
 #include "InputTriggers.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -138,6 +139,20 @@ UE_API FCadenceSpanEventPlan CadencePlanSpanEvents(const FCadenceSpanEventTimes&
 
 /** Whether the level at EventIndex of an action's plan stands once the input before the step was raised: no press in a later frame, no other level, and no Completed or Canceled raised there, lies after it. bEndReleasePending leaves out the release the plan raises after the step. */
 UE_API bool CadenceSpanLevelStands(const FCadenceSpanEventTimes& Times, const FCadenceSpanEventPlan& Plan, int32 EventIndex, bool bEndReleasePending);
+
+/**
+ * Shapes what one action's triggers and listeners read on one player input, after the action's own modifiers. It applies to that player
+ * alone and needs no asset change, so a system can register it for the actions it uses. Like an action modifier, it runs after the
+ * mapping-level triggers, which see the mapping's value. Its functions must not set or clear processors on the player input that calls them.
+ */
+struct FCadenceInputActionProcessor
+{
+	/** The action's value after its modifiers, before its action-level triggers evaluate it; the result keeps the action's value type. */
+	TFunction<FInputActionValue(const UInputAction& Action, const FInputActionValue& Value)> ProcessValue;
+
+	/** A hold time listeners read (the elapsed processed or triggered time); the player input keeps accumulating the unprocessed time. Must not map a positive time to 0, which reads as Enhanced Input's own reset. */
+	TFunction<float(const UInputAction& Action, float ElapsedTime)> ProcessElapsedTime;
+};
 
 /** Fired around each recorded input dispatch, with the frame being recorded; never during a resimulation. */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FCadenceInputDispatchDelegate, const UCadencePlayerInput& /*PlayerInput*/, uint64 /*CadenceFrame*/);
@@ -278,10 +293,23 @@ public:
 	/** Makes the frame's level events (Triggered, Ongoing) of Action match TriggerEventMask and replay Value, as an authority applied them; edges stay as recorded, values included; a missing level event is copied from the newest earlier frame that has one, in firing order; returns true if the frame changed. */
 	UE_API bool PatchRecordedFrame(uint64 CadenceFrame, const UInputAction* Action, const FInputActionValue& Value, ETriggerEvent TriggerEventMask);
 
+	/** Game thread. Sets the one processor of Action on this player input, replacing any earlier one. It applies whether or not the input is recorded, so what is recorded is what listeners read. Processors are never copied to an async input mirror. */
+	UE_API void SetActionProcessor(const UInputAction* Action, FCadenceInputActionProcessor Processor);
+
+	/** Game thread. Removes Action's processor; its hold times continue from the unprocessed time. */
+	UE_API void ClearActionProcessor(const UInputAction* Action);
+
 protected:
 
 	//~ Begin UEnhancedPlayerInput interface
 	UE_API virtual void OnActionEventDelegateExecuted(UInputComponent* InputComponent, const FEnhancedInputActionEventBinding& Binding, const FInputActionInstance& ActionData) override;
+	virtual bool HasActionProcessing() const override
+	{
+		return !ActionProcessors.IsEmpty();
+	}
+	UE_API virtual FActionProcessing GetActionProcessing(const UInputAction& Action) const override;
+	UE_API virtual FInputActionValue ProcessModifiedActionValue(const UInputAction& Action, const FInputActionValue& Value) const override;
+	UE_API virtual float ProcessActionElapsedTime(const UInputAction& Action, float ElapsedTime) const override;
 	//~ End UEnhancedPlayerInput interface
 
 private:
@@ -308,6 +336,9 @@ private:
 
 	/** True while a resimulation driver runs (SetRecordingActive). */
 	bool bRecordingActive = false;
+
+	/** Keyed by action; FObjectKey keeps a destroyed action's entry inert until it is cleared. */
+	TMap<FObjectKey, FCadenceInputActionProcessor> ActionProcessors;
 
 	/** See SetPerfCounters; the pointer is only read while the owner lives. */
 	TWeakObjectPtr<const UObject> PerfCountersOwner;

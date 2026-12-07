@@ -604,6 +604,31 @@ void UEnhancedPlayerInput::InjectInputForAction(TObjectPtr<const UInputAction> A
 	InputsInjectedThisTick.FindOrAdd(Action).Injected.Emplace(MoveTemp(Input));
 }
 
+void UEnhancedPlayerInput::RestoreUnprocessedElapsedTimes(const UInputAction* Action)
+{
+	FElapsedTimeShadow Shadow;
+	if (!Action || !ElapsedTimeShadows.RemoveAndCopyValue(FObjectKey(Action), Shadow))
+	{
+		return;
+	}
+	if (FInputActionInstance* ActionData = ActionInstanceData.Find(Action))
+	{
+		RestoreFromShadow(Shadow, *ActionData);
+	}
+}
+
+void UEnhancedPlayerInput::RestoreFromShadow(const FElapsedTimeShadow& Shadow, FInputActionInstance& ActionData)
+{
+	if (ActionData.ElapsedProcessedTime == Shadow.ProcessedElapsedProcessedTime)
+	{
+		ActionData.ElapsedProcessedTime = Shadow.UnprocessedElapsedProcessedTime;
+	}
+	if (ActionData.ElapsedTriggeredTime == Shadow.ProcessedElapsedTriggeredTime)
+	{
+		ActionData.ElapsedTriggeredTime = Shadow.UnprocessedElapsedTriggeredTime;
+	}
+}
+
 bool UEnhancedPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 {
 	const bool bResult = Super::InputKey(Params);
@@ -1587,12 +1612,17 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 		FInputActionInstance& ActionData = ActionPair.Value;
 		ETriggerState TriggerState = ETriggerState::None;
 		bool bSameTickFullPulse = false;
+		const FActionProcessing Processing = (Action && HasActionProcessing()) ? GetActionProcessing(*Action) : FActionProcessing();
 
 		if (ActionsWithEventsThisTick.Contains(Action))
 		{
 			// Apply action modifiers
 			FInputActionValue RawValue = ActionData.Value; 
 			ActionData.Value = ApplyModifiers(ActionData.Modifiers, ActionData.Value, NonDilatedDeltaTime);
+			if (Processing.bValue)
+			{
+				ActionData.Value = FInputActionValue(ActionData.Value.GetValueType(), ProcessModifiedActionValue(*Action, ActionData.Value).Get<FVector>());
+			}
 
 			// Update what state to use for this data in the case of there being no triggers, otherwise we can get incorrect triggered
 			// states even if the modified value is Zero
@@ -1613,7 +1643,11 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 
 			if (bSameTickFullPulse)
 			{
-				const FInputActionValue ReleasedValue = ApplyModifiers(ActionData.Modifiers, FInputActionValue(ActionData.Value.GetValueType(), FVector::ZeroVector), NonDilatedDeltaTime);
+				FInputActionValue ReleasedValue = ApplyModifiers(ActionData.Modifiers, FInputActionValue(ActionData.Value.GetValueType(), FVector::ZeroVector), NonDilatedDeltaTime);
+				if (Processing.bValue)
+				{
+					ReleasedValue = FInputActionValue(ReleasedValue.GetValueType(), ProcessModifiedActionValue(*Action, ReleasedValue).Get<FVector>());
+				}
 				TriggerState = ActionData.TriggerStateTracker.EvaluateTriggers(this, ActionData.Triggers, ReleasedValue, NonDilatedDeltaTime);
 				// Deliberately leave ActionData.Value holding the pressed value: the Started and Triggered
 				// delegates fired for this pulse must still observe it (e.g. the sign of a mouse wheel notch).
@@ -1638,9 +1672,23 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 		// ever arriving to prompt re-evaluation, the next tick would default to None anyway and spuriously
 		// fire a second Completed for a hold that never happened.
 		ActionData.LastTriggerState = (ActionData.TriggerEventInternal == ETriggerEventInternal::StartedTriggeredAndCompleted) ? ETriggerState::None : TriggerState;
+		FElapsedTimeShadow* Shadow = Processing.bElapsedTime ? &ElapsedTimeShadows.FindOrAdd(FObjectKey(Action.Get())) : nullptr;
+		if (Shadow)
+		{
+			RestoreFromShadow(*Shadow, ActionData);
+		}
 		// Evaluate time per action after establishing the internal trigger state across all mappings
 		ActionData.ElapsedProcessedTime += TriggerState != ETriggerState::None ? NonDilatedDeltaTime : 0.f;
 		ActionData.ElapsedTriggeredTime += (ActionData.TriggerEvent == ETriggerEvent::Triggered) ? NonDilatedDeltaTime : 0.f;
+		if (Shadow)
+		{
+			Shadow->UnprocessedElapsedProcessedTime = ActionData.ElapsedProcessedTime;
+			Shadow->UnprocessedElapsedTriggeredTime = ActionData.ElapsedTriggeredTime;
+			ActionData.ElapsedProcessedTime = ProcessActionElapsedTime(*Action, ActionData.ElapsedProcessedTime);
+			ActionData.ElapsedTriggeredTime = ProcessActionElapsedTime(*Action, ActionData.ElapsedTriggeredTime);
+			Shadow->ProcessedElapsedProcessedTime = ActionData.ElapsedProcessedTime;
+			Shadow->ProcessedElapsedTriggeredTime = ActionData.ElapsedTriggeredTime;
+		}
 		// Track the time that this trigger was last used
 		if(TriggerState == ETriggerState::Triggered)
 		{

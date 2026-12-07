@@ -30,6 +30,22 @@ namespace CadenceInputCVars
 	int32 GMaxInputsPerSend = 8;
 	FAutoConsoleVariableRef CVar_MaxInputsPerSend(TEXT("VerseInput.MaxInputsPerSend"), GMaxInputsPerSend,
 		TEXT("The most inputs one client send carries, so that a send fits one packet. A send larger than a packet makes Iris queue the sends behind it into one huge object that every lost fragment delays, so input reaches the server later and later on a lossy connection. Past it the client drops its oldest unacknowledged inputs, Started, Canceled and Completed last, and the server ignores the rest of a send."));
+	bool GQuantizeInput = true;
+	FAutoConsoleVariableRef CVar_QuantizeInput(TEXT("VerseInput.QuantizeInput"), GQuantizeInput,
+		TEXT("If true, the owning client's input stack rounds the value and hold times of each action Verse binds, before its triggers and every listener read them: a value up to 1 to 1/VerseInput.QuantizeValueSteps (never to zero), a larger one to float, a hold time to 1/VerseInput.QuantizeHoldTimeSteps s. If false, they are sent as evaluated, at up to twice the size, so a fast client's forwards can be split across packets."));
+	int32 GQuantizeValueSteps = 32768;
+	FAutoConsoleVariableRef CVar_QuantizeValueSteps(TEXT("VerseInput.QuantizeValueSteps"), GQuantizeValueSteps,
+		TEXT("The steps per unit VerseInput.QuantizeInput rounds a value up to 1 to: a power of two from 2 to 32768 (a value in between is lowered to one), so the rounded value stays on the network's grid. Fewer steps make slow movement visibly stepped."));
+	int32 GQuantizeHoldTimeSteps = 4096;
+	FAutoConsoleVariableRef CVar_QuantizeHoldTimeSteps(TEXT("VerseInput.QuantizeHoldTimeSteps"), GQuantizeHoldTimeSteps,
+		TEXT("The steps per second VerseInput.QuantizeInput rounds a hold time to: a power of two from 2 to 4096 (a value in between is lowered to one), so the rounded time stays on the network's grid."));
+
+	/** The power of two at or below Steps, from 2 to Max, which divides the network grid's Max steps. */
+	static double GetGridSteps(int32 Steps, double Max)
+	{
+		const uint32 Clamped = static_cast<uint32>(FMath::Clamp(Steps, 2, static_cast<int32>(Max)));
+		return static_cast<double>(1u << FMath::FloorLog2(Clamped));
+	}
 	int32 GMaxPendingInputs = 256;
 	FAutoConsoleVariableRef CVar_MaxPendingInputs(TEXT("VerseInput.MaxPendingInputs"), GMaxPendingInputs,
 		TEXT("The most inputs the server holds for a future frame per player. Past it the oldest are raised at once."));
@@ -143,6 +159,32 @@ UCadenceInputReplicationComponent::UCadenceInputReplicationComponent()
 bool UCadenceInputReplicationComponent::ShouldRaiseInputsOnServerFrame()
 {
 	return CadenceInputCVars::GRaiseInputsOnServerFrame;
+}
+
+bool UCadenceInputReplicationComponent::ShouldQuantizeInput()
+{
+	return CadenceInputCVars::GQuantizeInput;
+}
+
+FVector UCadenceInputReplicationComponent::QuantizeInputValue(const FVector& Value)
+{
+	if (!CadenceInputCVars::GQuantizeInput)
+	{
+		return Value;
+	}
+	const FVector Rounded = FVerseReplicatedInputEntry::RoundToSentPrecision(Value, CadenceInputCVars::GetGridSteps(CadenceInputCVars::GQuantizeValueSteps, FVerseReplicatedInputEntry::ValueGridScale));
+	/** Enhanced Input tells an active value from a rest by FInputActionValue::IsNonZero; a value rounding would carry across it is kept as is. */
+	constexpr double ActiveSq = KINDA_SMALL_NUMBER * KINDA_SMALL_NUMBER;
+	return ((Value.SizeSquared() >= ActiveSq) == (Rounded.SizeSquared() >= ActiveSq)) ? Rounded : Value;
+}
+
+float UCadenceInputReplicationComponent::QuantizeHoldTime(float ElapsedTime)
+{
+	if (!CadenceInputCVars::GQuantizeInput)
+	{
+		return ElapsedTime;
+	}
+	return FVerseReplicatedInputEntry::RoundElapsedToSentPrecision(ElapsedTime, CadenceInputCVars::GetGridSteps(CadenceInputCVars::GQuantizeHoldTimeSteps, FVerseReplicatedInputEntry::ElapsedGridScale));
 }
 
 int32 UCadenceInputReplicationComponent::GetRaisingInputServerFrame()
@@ -262,7 +304,7 @@ void UCadenceInputReplicationComponent::ClientAddAggregatedInput(const UInputAct
 		(ExistingAggregatedInputs.Last().SendIndex == 0) &&
 		(TriggerEvent == ETriggerEvent::Ongoing) &&
 		(ExistingAggregatedInputs.Last().TriggerEvent == TriggerEvent) &&
-		(ExistingAggregatedInputs.Last().InputValue.Equals(InputValue, 0.01f)))
+		(ExistingAggregatedInputs.Last().InputValue == InputValue))
 	{
 		FVerseReplicatedInputEntry& LastEntry = ExistingAggregatedInputs.Last();
 		LastEntry.ElapsedTime = ElapsedTime;
@@ -395,7 +437,7 @@ void UCadenceInputReplicationComponent::Server_QueueSimulatedProxyInput(const UI
 		// A zero value is a release edge (a Released trigger's Triggered), not a stream: a held Down trigger or a moving axis
 		// never reports zero, and a quick tap's press and release edges must not pass for a stream.
 		const bool bSameFrame = bContinuesActivation && Forwarded.LastRaisePhase == TriggerEvent && Forwarded.LastRaiseTimeSeconds == Now;
-		if (InputValue.IsNearlyZero())
+		if (InputValue.IsZero())
 		{
 			Forwarded.StreamRaiseCount = 0;
 		}
@@ -417,7 +459,7 @@ void UCadenceInputReplicationComponent::Server_QueueSimulatedProxyInput(const UI
 
 	// Edge events always go. A held input goes when its value or phase changes, when it turns out to be streaming, and
 	// again at every heartbeat, so a proxy that hears nothing for longer than a heartbeat knows the input is stale.
-	const bool bChanged = bNewRecord || Forwarded.TriggerEvent != TriggerEvent || !Forwarded.InputValue.Equals(InputValue, 0.01f);
+	const bool bChanged = bNewRecord || Forwarded.TriggerEvent != TriggerEvent || Forwarded.InputValue != InputValue;
 	const bool bStreamingChanged = !bEdgeEvent && Forwarded.bStreaming != Forwarded.bForwardedStreaming;
 	const bool bHeartbeatDue = bNewRecord || Now - Forwarded.TimeSeconds >= HeartbeatSeconds;
 	if (!bEdgeEvent && !bChanged && !bStreamingChanged && !bHeartbeatDue)

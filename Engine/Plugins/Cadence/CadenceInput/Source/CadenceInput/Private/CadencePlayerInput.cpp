@@ -635,6 +635,49 @@ bool UCadencePlayerInput::PatchRecordedFrame(uint64 CadenceFrame, const UInputAc
 	return bChanged;
 }
 
+void UCadencePlayerInput::SetActionProcessor(const UInputAction* Action, FCadenceInputActionProcessor Processor)
+{
+	check(IsInGameThread());
+	if (!Action)
+	{
+		return;
+	}
+	RestoreUnprocessedElapsedTimes(Action);
+	ActionProcessors.Add(FObjectKey(Action), MoveTemp(Processor));
+}
+
+void UCadencePlayerInput::ClearActionProcessor(const UInputAction* Action)
+{
+	check(IsInGameThread());
+	if (Action && ActionProcessors.Remove(FObjectKey(Action)) > 0)
+	{
+		RestoreUnprocessedElapsedTimes(Action);
+	}
+}
+
+UEnhancedPlayerInput::FActionProcessing UCadencePlayerInput::GetActionProcessing(const UInputAction& Action) const
+{
+	FActionProcessing Processing;
+	if (const FCadenceInputActionProcessor* Processor = ActionProcessors.Find(FObjectKey(&Action)))
+	{
+		Processing.bValue = static_cast<bool>(Processor->ProcessValue);
+		Processing.bElapsedTime = static_cast<bool>(Processor->ProcessElapsedTime);
+	}
+	return Processing;
+}
+
+FInputActionValue UCadencePlayerInput::ProcessModifiedActionValue(const UInputAction& Action, const FInputActionValue& Value) const
+{
+	const FCadenceInputActionProcessor* Processor = ActionProcessors.Find(FObjectKey(&Action));
+	return (Processor && Processor->ProcessValue) ? Processor->ProcessValue(Action, Value) : Value;
+}
+
+float UCadencePlayerInput::ProcessActionElapsedTime(const UInputAction& Action, float ElapsedTime) const
+{
+	const FCadenceInputActionProcessor* Processor = ActionProcessors.Find(FObjectKey(&Action));
+	return (Processor && Processor->ProcessElapsedTime) ? Processor->ProcessElapsedTime(Action, ElapsedTime) : ElapsedTime;
+}
+
 void UCadencePlayerInput::OnActionEventDelegateExecuted(UInputComponent* InputComponent, const FEnhancedInputActionEventBinding& Binding, const FInputActionInstance& ActionData)
 {
 	// A delegate can trim or reset the buffer during the tick. Then there is no open record.

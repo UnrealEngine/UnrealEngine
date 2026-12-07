@@ -372,6 +372,17 @@ namespace
 		TEXT("drives the same Enhanced Input bindings server-side, frame-aligned."),
 		ECVF_Default);
 
+#if !UE_BUILD_SHIPPING
+	int32 GCadenceDebugCheckOwnerRaises = 0;
+	FAutoConsoleVariableRef CVarCadenceDebugCheckOwnerRaises(
+		TEXT("cadence.Debug.CheckOwnerRaises"),
+		GCadenceDebugCheckOwnerRaises,
+		TEXT("When non-zero (server), compares what Cadence raises of each player's own Verse input (cadence.Input.ScheduleOwnerInput) with what\n")
+		TEXT("the server accepted of it, per action and server step, and warns once per action and kind of mismatch: the number of presses,\n")
+		TEXT("a value the owner never sent, a release's hold time, or a cumulative amount. Not in Shipping builds."),
+		ECVF_Default);
+#endif
+
 	int32 GCadenceInputReplicateToSimProxies = 1;
 	FAutoConsoleVariableRef CVarCadenceInputReplicateToSimProxies(
 		TEXT("cadence.Input.ReplicateToSimProxies"),
@@ -2024,6 +2035,16 @@ void UCadenceInputSubsystem::RemovePerActionState(int32 SourcePlayerId)
 	RemoveFor(OwnerRaisers);
 	RemoveFor(RemoteFrames);
 	RemoveFor(LastForwardedSendIndex);
+#if !UE_BUILD_SHIPPING
+	RemoveFor(OwnerRaiseChecks);
+	for (auto It = WarnedOwnerRaiseMismatches.CreateIterator(); It; ++It)
+	{
+		if (It->Key.PlayerId == SourcePlayerId)
+		{
+			It.RemoveCurrent();
+		}
+	}
+#endif
 }
 
 void UCadenceInputSubsystem::AddServerInputSubscription(const UInputAction* Action, ETriggerEvent TriggerEventMask)
@@ -2126,6 +2147,17 @@ void UCadenceInputSubsystem::FireServerInputForFrame(uint64 CadenceFrame)
 			continue;
 		}
 		const int32 SourcePlayerId = PS->GetPlayerId();
+
+#if !UE_BUILD_SHIPPING
+		if (GCadenceDebugCheckOwnerRaises != 0)
+		{
+			CheckOwnerRaises(SourcePlayerId, CadenceFrame);
+		}
+		else if (!OwnerRaiseChecks.IsEmpty())
+		{
+			OwnerRaiseChecks.Reset();
+		}
+#endif
 
 		/** Decided once per action before any dispatch, so every component and the fan-out see the same applied input. */
 		LandLateOwnerInput(SourcePlayerId, CadenceFrame);
@@ -4001,6 +4033,12 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 		Accepted.InputValue = LateEvent.Value.Get<FVector>();
 		Accepted.TriggerEvent = LateEvent.TriggerEventMask;
 		SpendLateBudget();
+#if !UE_BUILD_SHIPPING
+		if (GCadenceDebugCheckOwnerRaises != 0)
+		{
+			NoteOwnerInputAccepted(SourcePlayerId, InputAction, ServerFrame, Accepted.InputValue, Accepted.TriggerEvent, Accepted.ElapsedTime);
+		}
+#endif
 		if (Changed())
 		{
 			Raiser.Server_PatchOwnerInput(&InputAction, Accepted);
@@ -4041,6 +4079,12 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 	Accepted.InputValue = Event.Value.Get<FVector>();
 	Accepted.TriggerEvent = Event.TriggerEventMask;
 	SpendLateBudget();
+#if !UE_BUILD_SHIPPING
+	if (GCadenceDebugCheckOwnerRaises != 0)
+	{
+		NoteOwnerInputAccepted(SourcePlayerId, InputAction, ServerFrame, Accepted.InputValue, Accepted.TriggerEvent, Accepted.ElapsedTime);
+	}
+#endif
 	const bool bChanged = Changed();
 	const bool bStepWasActive = Existing != nullptr && IsEntryActive(*Existing);
 	FCadenceInputEntry Merged = MergeSubStepClientFrame(Owner, Existing, Event, ServerFrame, Accepted.ServerFrameFraction, Fraction, bCumulative);
@@ -4260,7 +4304,8 @@ bool UCadenceInputSubsystem::FireOwnerRaiser(const FPendingSubStepInput& Part, b
 	}
 	for (const ETriggerEvent Event : FiringOrder)
 	{
-		if (!EnumHasAnyFlags(Part.Entry.TriggerEventMask, Event) || (bRelease && Event == ETriggerEvent::Triggered) || (bEndsThenGoesOn && EnumHasAnyFlags(EndEvents, Event)))
+		/** A release holds no level: its zero value raised as Ongoing or Triggered would read as a held input at rest. */
+		if (!EnumHasAnyFlags(Part.Entry.TriggerEventMask, Event) || (bRelease && EnumHasAnyFlags(LevelEvents, Event)) || (bEndsThenGoesOn && EnumHasAnyFlags(EndEvents, Event)))
 		{
 			continue;
 		}
@@ -4280,11 +4325,153 @@ bool UCadenceInputSubsystem::FireOwnerRaiser(const FPendingSubStepInput& Part, b
 
 void UCadenceInputSubsystem::RaiseOwnerInput(UCadenceInputReplicationComponent& Raiser, const UInputAction* InputAction, const FVector& InputValue, const ETriggerEvent TriggerEvent, const float ElapsedTime, FCadenceOwnerInputRaise Raise)
 {
+#if !UE_BUILD_SHIPPING
+	if (GCadenceDebugCheckOwnerRaises != 0)
+	{
+		NoteOwnerInputRaised(Raiser, InputAction, InputValue, TriggerEvent, ElapsedTime, Raise);
+	}
+#endif
 	/** Restored after, not cleared: a listener of this raise can make another, which nests. */
 	Raise.Raiser = &Raiser;
 	TGuardValue<TOptional<FCadenceOwnerInputRaise>> InProgressGuard(OwnerInputRaiseInProgress, Raise);
 	Raiser.RaiseScheduledInput(InputAction, InputValue, TriggerEvent, ElapsedTime, Raise.ServerFrame);
 }
+
+#if !UE_BUILD_SHIPPING
+void UCadenceInputSubsystem::NoteOwnerInputAccepted(int32 SourcePlayerId, const UInputAction& InputAction, uint64 ServerFrame, const FVector& Value, ETriggerEvent TriggerEvent, float ElapsedTime)
+{
+	FOwnerRaiseCheck& Check = OwnerRaiseChecks.FindOrAdd(FSubStepLevelKey{ SourcePlayerId, &InputAction });
+	FOwnerRaiseCheckStep& Step = Check.Steps.FindOrAdd(ServerFrame);
+	Step.AcceptedStarts += EnumHasAnyFlags(TriggerEvent, ETriggerEvent::Started) ? 1 : 0;
+	if (EnumHasAnyFlags(TriggerEvent, EndEvents))
+	{
+		Step.AcceptedEndTimes.Add(ElapsedTime);
+	}
+	/** Every event of a client frame carries its amount: it counts once, on the Triggered event as on the raise side. */
+	if (IsCumulativeAction(&InputAction))
+	{
+		if (EnumHasAnyFlags(TriggerEvent, ETriggerEvent::Triggered))
+		{
+			Step.AcceptedAmount += Value;
+			Step.bAcceptedTriggered = true;
+		}
+		else if (EnumHasAnyFlags(TriggerEvent, ETriggerEvent::Started))
+		{
+			Step.AcceptedStartedAmount += Value;
+		}
+	}
+	else if (EnumHasAnyFlags(TriggerEvent, ETriggerEvent::Started | LevelEvents))
+	{
+		Step.AcceptedValues.AddUnique(Value);
+		Check.RecentAcceptedValues.Remove(Value);
+		if (Check.RecentAcceptedValues.Num() >= 16)
+		{
+			Check.RecentAcceptedValues.RemoveAt(0);
+		}
+		Check.RecentAcceptedValues.Add(Value);
+	}
+}
+
+void UCadenceInputSubsystem::NoteOwnerInputRaised(const UCadenceInputReplicationComponent& Raiser, const UInputAction* InputAction, const FVector& Value, ETriggerEvent TriggerEvent, float ElapsedTime, const FCadenceOwnerInputRaise& Raise)
+{
+	const APlayerState* Source = Cast<APlayerState>(Raiser.GetOwner());
+	if (const APlayerController* Controller = Source ? nullptr : Cast<APlayerController>(Raiser.GetOwner()))
+	{
+		Source = Controller->PlayerState;
+	}
+	if (Source == nullptr || InputAction == nullptr || Raise.ServerFrame < 0)
+	{
+		return;
+	}
+	FOwnerRaiseCheckStep& Step = OwnerRaiseChecks.FindOrAdd(FSubStepLevelKey{ Source->GetPlayerId(), InputAction }).Steps.FindOrAdd(static_cast<uint64>(Raise.ServerFrame));
+	Step.RaisedStarts += TriggerEvent == ETriggerEvent::Started ? 1 : 0;
+	if (TriggerEvent == ETriggerEvent::Completed || TriggerEvent == ETriggerEvent::Canceled)
+	{
+		Step.RaisedEndTimes.Add(ElapsedTime);
+		return;
+	}
+	/** A weighted mean or a frame-end level is a value the server makes on purpose (cadence.VariableFrame.SubStepWeightLevels). */
+	const bool bOwnersValue = Raise.Kind == ECadenceOwnerInputRaiseKind::Whole || Raise.Kind == ECadenceOwnerInputRaiseKind::Part;
+	if (IsCumulativeAction(InputAction))
+	{
+		Step.RaisedAmount += TriggerEvent == ETriggerEvent::Triggered ? Value : FVector::ZeroVector;
+	}
+	else if (bOwnersValue)
+	{
+		Step.RaisedValues.AddUnique(Value);
+	}
+}
+
+void UCadenceInputSubsystem::CheckOwnerRaises(int32 SourcePlayerId, uint64 AppliedFrame)
+{
+	/** Late input of a step is raised once it arrives; a few steps past its apply it has. */
+	constexpr uint64 SettleSteps = 4;
+	enum class EMismatch : uint8 { Presses, Value, HoldTime, Amount };
+	for (auto CheckIt = OwnerRaiseChecks.CreateIterator(); CheckIt; ++CheckIt)
+	{
+		TPair<FSubStepLevelKey, FOwnerRaiseCheck>& Pair = *CheckIt;
+		if (Pair.Key.PlayerId != SourcePlayerId)
+		{
+			continue;
+		}
+		const UInputAction* Action = Pair.Key.Action.ResolveObjectPtr();
+		for (auto It = Pair.Value.Steps.CreateIterator(); It; ++It)
+		{
+			const uint64 StepFrame = It.Key();
+			if (StepFrame + SettleSteps > AppliedFrame)
+			{
+				continue;
+			}
+			const FOwnerRaiseCheckStep& Step = It.Value();
+			auto Report = [this, &Pair, Action, SourcePlayerId, StepFrame](EMismatch Kind, const FString& What)
+			{
+				bool bAlreadyWarned = false;
+				WarnedOwnerRaiseMismatches.Add(TPair<FSubStepLevelKey, uint8>(Pair.Key, static_cast<uint8>(Kind)), &bAlreadyWarned);
+				if (bAlreadyWarned)
+				{
+					UE_CADENCE_LOG(Verbose, "[server] cadence.Debug.CheckOwnerRaises: %ls of player %d at server step %llu: %ls", *GetNameSafe(Action), SourcePlayerId, (unsigned long long)StepFrame, *What);
+				}
+				else
+				{
+					UE_CADENCE_LOG(Warning, "[server] cadence.Debug.CheckOwnerRaises: %ls of player %d at server step %llu: %ls (later ones of this kind log at Verbose)", *GetNameSafe(Action), SourcePlayerId, (unsigned long long)StepFrame, *What);
+				}
+			};
+			if (Step.RaisedStarts != Step.AcceptedStarts)
+			{
+				Report(EMismatch::Presses, FString::Printf(TEXT("the server raised %d presses, the owner sent %d"), Step.RaisedStarts, Step.AcceptedStarts));
+			}
+			/** A step without the owner's events holds a level forward, which the server may decay; only a step the owner sent is judged on its values. */
+			const bool bOwnerSentStep = Step.AcceptedStarts > 0 || !Step.AcceptedValues.IsEmpty() || !Step.AcceptedEndTimes.IsEmpty();
+			for (const FVector& Raised : Step.RaisedValues)
+			{
+				if (bOwnerSentStep && !Step.AcceptedValues.Contains(Raised) && !Pair.Value.RecentAcceptedValues.Contains(Raised))
+				{
+					Report(EMismatch::Value, FString::Printf(TEXT("the server raised a value the owner never sent, (%.9g, %.9g, %.9g)"), Raised.X, Raised.Y, Raised.Z));
+					break;
+				}
+			}
+			for (const float Raised : Step.RaisedEndTimes)
+			{
+				if (!Step.AcceptedEndTimes.Contains(Raised))
+				{
+					Report(EMismatch::HoldTime, FString::Printf(TEXT("the server raised a release hold time the owner never sent, %.9g s"), Raised));
+					break;
+				}
+			}
+			const FVector AcceptedAmount = Step.bAcceptedTriggered ? Step.AcceptedAmount : Step.AcceptedStartedAmount;
+			if (!Step.RaisedAmount.Equals(AcceptedAmount, UE_KINDA_SMALL_NUMBER))
+			{
+				Report(EMismatch::Amount, FString::Printf(TEXT("the server raised an amount of (%.9g, %.9g, %.9g), the owner sent (%.9g, %.9g, %.9g)"), Step.RaisedAmount.X, Step.RaisedAmount.Y, Step.RaisedAmount.Z, AcceptedAmount.X, AcceptedAmount.Y, AcceptedAmount.Z));
+			}
+			It.RemoveCurrent();
+		}
+		if (Pair.Value.Steps.IsEmpty() && Action == nullptr)
+		{
+			CheckIt.RemoveCurrent();
+		}
+	}
+}
+#endif
 
 void UCadenceInputSubsystem::OnClientReceivedInput(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry)
 {

@@ -868,6 +868,40 @@ private:
 	/** Server: the owner raise RaiseOwnerInput is making, set only while it runs. */
 	TOptional<FCadenceOwnerInputRaise> OwnerInputRaiseInProgress;
 
+#if !UE_BUILD_SHIPPING
+	/** Server, cadence.Debug.CheckOwnerRaises: what the server accepted of one player's action in one server step, and what it raised of it. */
+	struct FOwnerRaiseCheckStep
+	{
+		int32 AcceptedStarts = 0;
+		int32 RaisedStarts = 0;
+		TArray<FVector, TInlineAllocator<8>> AcceptedValues;
+		TArray<FVector, TInlineAllocator<8>> RaisedValues;
+		TArray<float, TInlineAllocator<2>> AcceptedEndTimes;
+		TArray<float, TInlineAllocator<2>> RaisedEndTimes;
+		/** A cumulative frame's amount, counted on its Triggered event, or on its Started one when the owner's bindings report no Triggered. */
+		FVector AcceptedAmount = FVector::ZeroVector;
+		FVector AcceptedStartedAmount = FVector::ZeroVector;
+		bool bAcceptedTriggered = false;
+		FVector RaisedAmount = FVector::ZeroVector;
+	};
+	struct FOwnerRaiseCheck
+	{
+		TMap<uint64, FOwnerRaiseCheckStep> Steps;
+		/** The levels accepted lately: a step the owner sent nothing for, or a late one, raises the level held before it. */
+		TArray<FVector, TInlineAllocator<16>> RecentAcceptedValues;
+	};
+	TMap<FSubStepLevelKey, FOwnerRaiseCheck> OwnerRaiseChecks;
+
+	/** Each player's action and kind of mismatch that has warned once; later ones of the same kind log at Verbose. */
+	TSet<TPair<FSubStepLevelKey, uint8>> WarnedOwnerRaiseMismatches;
+
+	void NoteOwnerInputAccepted(int32 SourcePlayerId, const UInputAction& InputAction, uint64 ServerFrame, const FVector& Value, ETriggerEvent TriggerEvent, float ElapsedTime);
+	void NoteOwnerInputRaised(const UCadenceInputReplicationComponent& Raiser, const UInputAction* InputAction, const FVector& Value, ETriggerEvent TriggerEvent, float ElapsedTime, const FCadenceOwnerInputRaise& Raise);
+
+	/** Compares, and drops, a player's steps the server applied a few steps before AppliedFrame, so late input is in. */
+	void CheckOwnerRaises(int32 SourcePlayerId, uint64 AppliedFrame);
+#endif
+
 	/** Server, weighted levels: a frame's due parts, each axis action as one weighted value, bools and cumulative per part. */
 	void FireWeightedSubStepInput(TConstArrayView<FPendingSubStepInput> Due, double FrameStartInstant, double FrameEndInstant, bool bLog);
 

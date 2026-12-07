@@ -38,8 +38,10 @@ inline void CadenceMergeInputEntry(FCadenceInputEntry& Into, const FCadenceInput
 	}
 	const bool bHasPressValue = EnumHasAnyFlags(Into.TriggerEventMask, ETriggerEvent::Started | ETriggerEvent::Triggered);
 	const bool bIsPress = EnumHasAnyFlags(Next.TriggerEventMask, ETriggerEvent::Started | ETriggerEvent::Triggered);
+	/** A frame without events after a release only records that the input stayed released: the release keeps its hold time. */
+	const bool bIdleAfterEnd = Next.TriggerEventMask == ETriggerEvent::None && EnumHasAnyFlags(Into.TriggerEventMask, ETriggerEvent::Completed | ETriggerEvent::Canceled);
 	Into.TriggerEventMask |= Next.TriggerEventMask;
-	if (bIsPress || !bHasPressValue)
+	if (bIsPress || (!bHasPressValue && !bIdleAfterEnd))
 	{
 		Into.Value = Next.Value;
 		Into.ElapsedProcessedTime = Next.ElapsedProcessedTime;

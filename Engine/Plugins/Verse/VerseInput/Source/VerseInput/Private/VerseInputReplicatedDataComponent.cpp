@@ -6,6 +6,7 @@
 #include "Algo/Accumulate.h"
 #include "Application/SlateApplicationBase.h"
 #include "Assets/AssetTypes.h"
+#include "CadencePlayerInput.h"
 #include "CommonInputBaseTypes.h"
 #include "CommonInputSubsystem.h"
 #include "CommonInputTypeEnum.h"
@@ -429,6 +430,48 @@ uint32 UVerseReplicatedInputDataComponent::FindCurrentInputEventsSerial(const UI
 	return Serial;
 }
 
+namespace VerseInputReplicatedDataComponent_Internal
+{
+	/** Rounds what every trigger and listener of a Verse-bound action reads on the owning client (VerseInput.QuantizeInput). A Boolean's value
+	 *  is left as evaluated: its Verse value is X > 0.5, and Cadence's levels read the raw value. */
+	FCadenceInputActionProcessor MakeQuantizeProcessor(const UInputAction& Action)
+	{
+		FCadenceInputActionProcessor Processor;
+		if (Action.ValueType != EInputActionValueType::Boolean)
+		{
+			Processor.ProcessValue = [](const UInputAction&, const FInputActionValue& Value)
+			{
+				return FInputActionValue(Value.GetValueType(), UCadenceInputReplicationComponent::QuantizeInputValue(Value.Get<FVector>()));
+			};
+		}
+		Processor.ProcessElapsedTime = [](const UInputAction&, float ElapsedTime)
+		{
+			return UCadenceInputReplicationComponent::QuantizeHoldTime(ElapsedTime);
+		};
+		return Processor;
+	}
+}
+
+UCadencePlayerInput* UVerseReplicatedInputDataComponent::GetLocalCadencePlayerInput() const
+{
+	const APlayerController* PC = LocalInputController.Get();
+	return PC ? Cast<UCadencePlayerInput>(PC->PlayerInput) : nullptr;
+}
+
+void UVerseReplicatedInputDataComponent::Client_ClearActionProcessorIfUnbound(UCadencePlayerInput& PlayerInput, const UInputAction* Action) const
+{
+	TArray<UVerseReplicatedInputDataComponent*> PlayerComponents;
+	GetComponentsForController(LocalInputController.Get(), PlayerComponents);
+	for (const UVerseReplicatedInputDataComponent* Other : PlayerComponents)
+	{
+		if (Other != this && Other->ClientInputActionBindingHandles.Contains(Action) && Other->GetLocalCadencePlayerInput() == &PlayerInput)
+		{
+			return;
+		}
+	}
+	PlayerInput.ClearActionProcessor(Action);
+}
+
 void UVerseReplicatedInputDataComponent::Client_HandleInputEvent(const FInputActionInstance& Instance)
 {
 	const FVector InputValue = Instance.GetValue().ConvertToType(EInputActionValueType::Axis3D).Get<FVector>();
@@ -816,6 +859,7 @@ bool UVerseReplicatedInputDataComponent::Client_HandleInputActionBindingChange(c
 		return false;
 	}
 
+	const bool bWasBound = ClientInputActionBindingHandles.Contains(Action);
 	FVerseInputBoundInputActionData& BindingData = ClientInputActionBindingHandles.FindOrAdd(Action);
 	bool bChanged = false;
 
@@ -862,6 +906,17 @@ bool UVerseReplicatedInputDataComponent::Client_HandleInputActionBindingChange(c
 		ensureMsgf(Algo::Accumulate(BindingData.BoundHandles, 0u) == 0u, TEXT("Not all bound handles have been removed!"));
 		
 		ClientInputActionBindingHandles.Remove(Action);
+		if (UCadencePlayerInput* PlayerInput = GetLocalCadencePlayerInput())
+		{
+			Client_ClearActionProcessorIfUnbound(*PlayerInput, Action);
+		}
+	}
+	else if (!bWasBound)
+	{
+		if (UCadencePlayerInput* PlayerInput = GetLocalCadencePlayerInput())
+		{
+			PlayerInput->SetActionProcessor(Action, VerseInputReplicatedDataComponent_Internal::MakeQuantizeProcessor(*Action));
+		}
 	}
 
 	return bChanged;
@@ -1764,6 +1819,14 @@ void UVerseReplicatedInputDataComponent::Client_ResetInputBindings()
 
 	// Clear out the client side of input event bindings
 	ClientAggregatedInputMap.Reset();
+
+	if (UCadencePlayerInput* PlayerInput = GetLocalCadencePlayerInput())
+	{
+		for (const TPair<TObjectPtr<const UInputAction>, FVerseInputBoundInputActionData>& Bound : ClientInputActionBindingHandles)
+		{
+			Client_ClearActionProcessorIfUnbound(*PlayerInput, Bound.Key);
+		}
+	}
 
 	// This is what holds all of our bindings to the UInputComponent. We can just clear it out
 	// and do a 'bulk' remove below because all the bindings are to this UObject instead

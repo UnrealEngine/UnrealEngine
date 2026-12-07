@@ -86,6 +86,9 @@ CADENCETESTS_API bool IsAlignmentFromClientState();
 /** Cadence replays only the input of a UCadencePlayerInput: swaps it in as the default player input class and returns the previous one. Unset when it can't be loaded. */
 CADENCETESTS_API TOptional<TSubclassOf<UPlayerInput>> SwapInCadencePlayerInput();
 
+/** Swaps in the player input class at ClassPath as the default and returns the previous one. Unset when it can't be loaded. */
+CADENCETESTS_API TOptional<TSubclassOf<UPlayerInput>> SwapInPlayerInputClass(const TCHAR* ClassPath);
+
 /**
  * Frame times for the spec ticks. Fixed is every frame 0.0166 s on both sides. The variable modes draw each frame from a seeded range like a
  * PIE session's (11 to 25 ms), so a failure reproduces: VariableShared gives the server and the client the same time each frame (one-process
@@ -194,6 +197,7 @@ struct FFixtureOptions
 	bool bConnectObserver = false;
 	/** The cadence.* cvars SetUp applies (ApplyCadenceCVars). */
 	ECadenceMode CadenceMode = ECadenceMode::VariableTick;
+	/** True: the clients' player input is Cadence's recorder (UCadencePlayerInput), as Fortnite's is. False: the plain UEnhancedPlayerInput. Set either way, so the project's default class does not decide. */
 	bool bSwapPlayerInput = true;
 	/** Called once the worlds exist, before the client connects. */
 	TFunction<void(UE::Net::FTestWorlds&)> OnWorldsCreated;

@@ -24,6 +24,7 @@ struct FPlatformUserId;
 class APlayerController;
 class IPlugin;
 class UEnhancedInputLocalPlayerSubsystem;
+class UCadencePlayerInput;
 class ULocalPlayer;
 class UInputMappingContext;
 class UVerseReplicatedInputDataComponent;
@@ -299,6 +300,12 @@ protected:
 
 	/** The Enhanced Input subsystem of the local player this component serves, even after its controller is gone. */
 	UEnhancedInputLocalPlayerSubsystem* GetLocalInputSubsystem() const;
+
+	/** The owning client's player input, where the actions Verse binds get their quantize processor; null on other machines, once the controller is gone, and for a player input class not derived from UCadencePlayerInput, whose input is sent unrounded. */
+	UCadencePlayerInput* GetLocalCadencePlayerInput() const;
+
+	/** Clears Action's quantize processor unless another of the player's Verse input components still binds it: the processor is one per player input and action, and a player's components for the old and the new Verse input module can bind the same action. */
+	void Client_ClearActionProcessorIfUnbound(UCadencePlayerInput& PlayerInput, const UInputAction* Action) const;
 
 	/** The Verse player this component serves. Null until the player's agent exists on this machine. */
 	verse::player* ResolveVersePlayer() const;

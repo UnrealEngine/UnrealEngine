@@ -387,7 +387,7 @@ private:
 // Reusable step definitions
 
 UWorld* AnEmptyWorld();
-UControllablePlayer& AControllablePlayer(UWorld* World);
+UControllablePlayer& AControllablePlayer(UWorld* World, TSubclassOf<UEnhancedPlayerInput> PlayerInputClass = nullptr);
 UInputMappingContext* AnInputContextIsAppliedToAPlayer(UControllablePlayer& PlayerData, FName ContextName, int32 WithPriority);
 UInputMappingContext* AnInputContextWithTrackingModeIsAppliedToAPlayer(UControllablePlayer& PlayerData, FName ContextName, int32 WithPriority, EMappingContextRegistrationTrackingMode TrackingMode);
 UInputMappingContext* AnInputContextIsReappliedToAPlayer(UControllablePlayer& PlayerData, FName ContextName, int32 WithPriority);

@@ -5,6 +5,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CadenceInputReplicatedInputEntryNetSerializer)
 
 #include "CadenceInputReplicatedInputEntry.h"
+#include "CadenceInputReplicatedInputEntryEncoding.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamUtil.h"
@@ -16,25 +17,24 @@ namespace UE::Net
 
 /**
  * Iris NetSerializer for FVerseReplicatedInputEntry. Every field reaches the receiver exactly as FVerseReplicatedInputEntry::NetSerialize delivers it:
- * InputValue quantized as UE::Net::WriteQuantizedVector does at scale 100, ElapsedTime in whole milliseconds, ForwardFlags in two bits.
+ * every field without loss (CadenceInputReplicatedInputEntryEncoding.h), ForwardFlags in two bits.
  */
 struct FVerseReplicatedInputEntryNetSerializer
 {
-	static const uint32 Version = 0;
+	static const uint32 Version = 2;
 
 	struct FQuantizedData
 	{
 		uint64 SendIndex;
-		// Rounded components when InputValueHeader has a component bit count, the components' double bits when it is 0.
+		// Each component's double bits, 0 for a zero of either sign.
 		uint64 InputValue[3];
 		int32 ServerFrame;
-		uint32 ElapsedMilliseconds;
-		// [bit 6: scaled, or 64-bit components when the bit count is 0][bits 0-5: component bit count]
-		uint8 InputValueHeader;
+		// ElapsedTime's float bits, 0 for zero.
+		uint32 ElapsedTimeBits;
 		uint8 TriggerEvent;
 		uint8 ForwardFlags;
 		uint8 ServerFrameFraction;
-		uint8 Padding[4];
+		uint8 Padding[5];
 	};
 
 	typedef FVerseReplicatedInputEntry SourceType;
@@ -52,44 +52,16 @@ struct FVerseReplicatedInputEntryNetSerializer
 	static bool IsEqual(FNetSerializationContext&, const FNetIsEqualArgs&);
 
 private:
-	static constexpr int32 InputValueScale = 100;
-	static constexpr uint32 InputValueHeaderBitCount = 7U;
-	static constexpr uint8 InputValueComponentBitCountMask = 63U;
-	static constexpr uint8 InputValueExtraInfoFlag = 1U << 6U;
-	// Beyond 2^52 scaling cannot improve a double's precision, and scaled values from 2^62 are sent at full precision.
-	static constexpr double MaxValueToScale = double(int64(1) << 52);
-	static constexpr double MaxScaledValue = double(int64(1) << 62);
-
-	static uint32 GetBitsNeeded(int64 Value)
+	static void WriteBits64(FNetBitStreamWriter& Writer, uint64 Value)
 	{
-		const uint64 MassagedValue = uint64(Value ^ (Value >> 63U));
-		return 65U - static_cast<uint32>(FPlatformMath::CountLeadingZeros64(MassagedValue));
+		Writer.WriteBits(static_cast<uint32>(Value), 32U);
+		Writer.WriteBits(static_cast<uint32>(Value >> 32U), 32U);
 	}
 
-	// Rounds half away from zero.
-	static int64 RoundToInt(double Value)
+	static uint64 ReadBits64(FNetBitStreamReader& Reader)
 	{
-		return int64(Value + FPlatformMath::Sign(Value)*0.5);
-	}
-
-	static void WriteBits64(FNetBitStreamWriter& Writer, uint64 Value, uint32 BitCount)
-	{
-		const uint32 LowBitCount = FMath::Min(BitCount, 32U);
-		Writer.WriteBits(static_cast<uint32>(Value), LowBitCount);
-		if (BitCount > 32U)
-		{
-			Writer.WriteBits(static_cast<uint32>(Value >> 32U), BitCount - 32U);
-		}
-	}
-
-	static uint64 ReadBits64(FNetBitStreamReader& Reader, uint32 BitCount)
-	{
-		const uint32 LowBitCount = FMath::Min(BitCount, 32U);
-		uint64 Value = Reader.ReadBits(LowBitCount);
-		if (BitCount > 32U)
-		{
-			Value |= static_cast<uint64>(Reader.ReadBits(BitCount - 32U)) << 32U;
-		}
+		uint64 Value = Reader.ReadBits(32U);
+		Value |= static_cast<uint64>(Reader.ReadBits(32U)) << 32U;
 		return Value;
 	}
 
@@ -112,18 +84,67 @@ UE_NET_IMPLEMENT_SERIALIZER(FVerseReplicatedInputEntryNetSerializer);
 
 void FVerseReplicatedInputEntryNetSerializer::Serialize(FNetSerializationContext& Context, const FNetSerializeArgs& Args)
 {
+	using namespace UE::CadenceInput::Private;
+
 	const QuantizedType& Value = *reinterpret_cast<const QuantizedType*>(Args.Source);
 	FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();
 
-	Writer->WriteBits(Value.InputValueHeader, InputValueHeaderBitCount);
-	const uint32 ComponentBitCount = Value.InputValueHeader & InputValueComponentBitCountMask;
-	for (const uint64 Component : Value.InputValue)
+	for (const uint64 ComponentBits : Value.InputValue)
 	{
-		WriteBits64(*Writer, Component, ComponentBitCount > 0U ? ComponentBitCount : 64U);
+		Writer->WriteBits(ComponentBits != 0U ? 1U : 0U, 1U);
+		if (ComponentBits == 0U)
+		{
+			continue;
+		}
+		double Component = 0.0;
+		FMemory::Memcpy(&Component, &ComponentBits, sizeof(double));
+		int32 Steps = 0;
+		const bool bOnGrid = GetValueGridSteps(Component, Steps);
+		Writer->WriteBits(bOnGrid ? 1U : 0U, 1U);
+		if (bOnGrid)
+		{
+			Writer->WriteBits(static_cast<uint32>(Steps + ValueGridBias), ValueGridBits);
+			continue;
+		}
+		const bool bFloatExact = IsFloatExact(Component);
+		Writer->WriteBits(bFloatExact ? 1U : 0U, 1U);
+		if (bFloatExact)
+		{
+			const float AsFloat = static_cast<float>(Component);
+			uint32 FloatBits = 0U;
+			FMemory::Memcpy(&FloatBits, &AsFloat, sizeof(float));
+			Writer->WriteBits(FloatBits, 32U);
+		}
+		else
+		{
+			WriteBits64(*Writer, ComponentBits);
+		}
 	}
 
-	WritePackedUint32(Writer, Value.ElapsedMilliseconds);
-	Writer->WriteBits(Value.TriggerEvent, 8U);
+	Writer->WriteBits(Value.ElapsedTimeBits != 0U ? 1U : 0U, 1U);
+	if (Value.ElapsedTimeBits != 0U)
+	{
+		float ElapsedTime = 0.0f;
+		FMemory::Memcpy(&ElapsedTime, &Value.ElapsedTimeBits, sizeof(float));
+		uint32 ElapsedSteps = 0U;
+		const bool bElapsedOnGrid = GetElapsedGridSteps(ElapsedTime, ElapsedSteps);
+		Writer->WriteBits(bElapsedOnGrid ? 1U : 0U, 1U);
+		if (bElapsedOnGrid)
+		{
+			WritePackedUint32(Writer, ElapsedSteps);
+		}
+		else
+		{
+			Writer->WriteBits(Value.ElapsedTimeBits, 32U);
+		}
+	}
+
+	const uint32 TriggerEventIndex = GetTriggerEventIndex(Value.TriggerEvent);
+	Writer->WriteBits(TriggerEventIndex, TriggerEventIndexBits);
+	if (TriggerEventIndex == TriggerEventEscapeIndex)
+	{
+		Writer->WriteBits(Value.TriggerEvent, 8U);
+	}
 	WritePackedInt32(Writer, Value.ServerFrame);
 	if (Value.ServerFrame != INDEX_NONE)
 	{
@@ -135,26 +156,50 @@ void FVerseReplicatedInputEntryNetSerializer::Serialize(FNetSerializationContext
 
 void FVerseReplicatedInputEntryNetSerializer::Deserialize(FNetSerializationContext& Context, const FNetDeserializeArgs& Args)
 {
+	using namespace UE::CadenceInput::Private;
+
 	FNetBitStreamReader* Reader = Context.GetBitStreamReader();
 
 	QuantizedType TempValue = {};
-	TempValue.InputValueHeader = static_cast<uint8>(Reader->ReadBits(InputValueHeaderBitCount));
-	const uint32 ComponentBitCount = TempValue.InputValueHeader & InputValueComponentBitCountMask;
-	for (uint64& Component : TempValue.InputValue)
+	for (uint64& ComponentBits : TempValue.InputValue)
 	{
-		if (ComponentBitCount > 0U)
+		if (Reader->ReadBits(1U) == 0U)
 		{
-			const uint64 SignBit = 1ULL << (ComponentBitCount - 1U);
-			Component = (ReadBits64(*Reader, ComponentBitCount) ^ SignBit) - SignBit;
+			continue;
+		}
+		if (Reader->ReadBits(1U) != 0U)
+		{
+			const double Component = GetValueFromGridSteps(static_cast<int32>(Reader->ReadBits(ValueGridBits)) - ValueGridBias);
+			FMemory::Memcpy(&ComponentBits, &Component, sizeof(double));
+		}
+		else if (Reader->ReadBits(1U) != 0U)
+		{
+			const uint32 FloatBits = Reader->ReadBits(32U);
+			float AsFloat = 0.0f;
+			FMemory::Memcpy(&AsFloat, &FloatBits, sizeof(float));
+			const double Component = AsFloat;
+			FMemory::Memcpy(&ComponentBits, &Component, sizeof(double));
 		}
 		else
 		{
-			Component = ReadBits64(*Reader, 64U);
+			ComponentBits = ReadBits64(*Reader);
 		}
 	}
 
-	TempValue.ElapsedMilliseconds = ReadPackedUint32(Reader);
-	TempValue.TriggerEvent = static_cast<uint8>(Reader->ReadBits(8U));
+	if (Reader->ReadBits(1U) != 0U)
+	{
+		if (Reader->ReadBits(1U) != 0U)
+		{
+			const float ElapsedTime = GetElapsedFromGridSteps(ReadPackedUint32(Reader));
+			FMemory::Memcpy(&TempValue.ElapsedTimeBits, &ElapsedTime, sizeof(float));
+		}
+		else
+		{
+			TempValue.ElapsedTimeBits = Reader->ReadBits(32U);
+		}
+	}
+	const uint32 TriggerEventIndex = Reader->ReadBits(TriggerEventIndexBits);
+	TempValue.TriggerEvent = TriggerEventIndex == TriggerEventEscapeIndex ? static_cast<uint8>(Reader->ReadBits(8U)) : GetTriggerEventFromIndex(TriggerEventIndex);
 	TempValue.ServerFrame = ReadPackedInt32(Reader);
 	if (TempValue.ServerFrame != INDEX_NONE)
 	{
@@ -169,6 +214,8 @@ void FVerseReplicatedInputEntryNetSerializer::Deserialize(FNetSerializationConte
 
 void FVerseReplicatedInputEntryNetSerializer::Quantize(FNetSerializationContext& Context, const FNetQuantizeArgs& Args)
 {
+	using namespace UE::CadenceInput::Private;
+
 	const SourceType& Source = *reinterpret_cast<const SourceType*>(Args.Source);
 
 	QuantizedType TempValue = {};
@@ -179,36 +226,21 @@ void FVerseReplicatedInputEntryNetSerializer::Quantize(FNetSerializationContext&
 		logOrEnsureNanError(TEXT("%s"), TEXT("FVerseReplicatedInputEntryNetSerializer: InputValue isn't finite. Clearing for safety."));
 		InputValue = FVector::ZeroVector;
 	}
-
-	const double Factor = double(InputValueScale);
-	// Assigned per component: the three-component constructor's NaN diagnostic would flag finite values that overflow when scaled.
-	FVector ScaledValue;
-	ScaledValue.X = InputValue.X*Factor;
-	ScaledValue.Y = InputValue.Y*Factor;
-	ScaledValue.Z = InputValue.Z*Factor;
-	if (ScaledValue.GetAbsMax() < MaxScaledValue)
+	for (int32 Axis = 0; Axis < 3; ++Axis)
 	{
-		const bool bUseScaledValue = InputValue.GetAbsMin() < MaxValueToScale;
-		const FVector& ValueToRound = bUseScaledValue ? ScaledValue : InputValue;
-		uint32 ComponentBitCount = 0U;
-		for (int32 Axis = 0; Axis < 3; ++Axis)
+		const double Component = InputValue[Axis];
+		if (Component != 0.0)
 		{
-			const int64 Component = RoundToInt(ValueToRound[Axis]);
-			TempValue.InputValue[Axis] = static_cast<uint64>(Component);
-			ComponentBitCount = FMath::Max(ComponentBitCount, GetBitsNeeded(Component));
-		}
-		TempValue.InputValueHeader = static_cast<uint8>((bUseScaledValue ? InputValueExtraInfoFlag : 0U) | ComponentBitCount);
-	}
-	else
-	{
-		TempValue.InputValueHeader = InputValueExtraInfoFlag;
-		for (int32 Axis = 0; Axis < 3; ++Axis)
-		{
-			FMemory::Memcpy(&TempValue.InputValue[Axis], &InputValue[Axis], sizeof(double));
+			FMemory::Memcpy(&TempValue.InputValue[Axis], &Component, sizeof(double));
 		}
 	}
 
-	TempValue.ElapsedMilliseconds = static_cast<uint32>(FMath::Clamp<int64>(FMath::RoundToInt64(Source.ElapsedTime * 1000.0), 0, MAX_uint32));
+	const float ElapsedTime = SanitizeElapsedTime(Source.ElapsedTime);
+	if (ElapsedTime != 0.0f)
+	{
+		FMemory::Memcpy(&TempValue.ElapsedTimeBits, &ElapsedTime, sizeof(float));
+	}
+
 	TempValue.TriggerEvent = static_cast<uint8>(Source.TriggerEvent);
 	TempValue.ServerFrame = Source.ServerFrame;
 	TempValue.ServerFrameFraction = Source.ServerFrame != INDEX_NONE ? Source.ServerFrameFraction : 0;
@@ -221,30 +253,27 @@ void FVerseReplicatedInputEntryNetSerializer::Quantize(FNetSerializationContext&
 
 void FVerseReplicatedInputEntryNetSerializer::Dequantize(FNetSerializationContext& Context, const FNetDequantizeArgs& Args)
 {
+	using namespace UE::CadenceInput::Private;
+
 	const QuantizedType& Source = *reinterpret_cast<const QuantizedType*>(Args.Source);
 	SourceType& Target = *reinterpret_cast<SourceType*>(Args.Target);
 
-	if ((Source.InputValueHeader & InputValueComponentBitCountMask) > 0U)
+	FVector InputValue;
+	for (int32 Axis = 0; Axis < 3; ++Axis)
 	{
-		const FVector Rounded(double(static_cast<int64>(Source.InputValue[0])), double(static_cast<int64>(Source.InputValue[1])), double(static_cast<int64>(Source.InputValue[2])));
-		Target.InputValue = (Source.InputValueHeader & InputValueExtraInfoFlag) ? Rounded / double(InputValueScale) : Rounded;
+		FMemory::Memcpy(&InputValue[Axis], &Source.InputValue[Axis], sizeof(double));
 	}
-	else
+	if (InputValue.ContainsNaN())
 	{
-		FVector FullPrecision;
-		for (int32 Axis = 0; Axis < 3; ++Axis)
-		{
-			FMemory::Memcpy(&FullPrecision[Axis], &Source.InputValue[Axis], sizeof(double));
-		}
-		if (FullPrecision.ContainsNaN())
-		{
-			logOrEnsureNanError(TEXT("%s"), TEXT("FVerseReplicatedInputEntryNetSerializer: received InputValue isn't finite. Clearing for safety."));
-			FullPrecision = FVector::ZeroVector;
-		}
-		Target.InputValue = FullPrecision;
+		logOrEnsureNanError(TEXT("%s"), TEXT("FVerseReplicatedInputEntryNetSerializer: received InputValue isn't finite. Clearing for safety."));
+		InputValue = FVector::ZeroVector;
 	}
+	Target.InputValue = InputValue;
 
-	Target.ElapsedTime = static_cast<float>(Source.ElapsedMilliseconds) * 0.001f;
+	float ElapsedTime = 0.0f;
+	FMemory::Memcpy(&ElapsedTime, &Source.ElapsedTimeBits, sizeof(float));
+	Target.ElapsedTime = SanitizeElapsedTime(ElapsedTime);
+
 	Target.TriggerEvent = static_cast<ETriggerEvent>(Source.TriggerEvent);
 	Target.ServerFrame = Source.ServerFrame;
 	Target.ServerFrameFraction = Source.ServerFrameFraction;

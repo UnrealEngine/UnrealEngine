@@ -85,7 +85,7 @@ UWorld* AnEmptyWorld()
 #endif
 }
 
-UControllablePlayer& AControllablePlayer(UWorld* World)
+UControllablePlayer& AControllablePlayer(UWorld* World, TSubclassOf<UEnhancedPlayerInput> PlayerInputClass)
 {
 	EKeys::Initialize();
 
@@ -93,7 +93,7 @@ UControllablePlayer& AControllablePlayer(UWorld* World)
 
 	PlayerData->Player = NewObject<APlayerController>(World->GetCurrentLevel());
 	PlayerData->Player->InputComponent = NewObject<UEnhancedInputComponent>(PlayerData->Player);
-	PlayerData->Player->PlayerInput = NewObject<UEnhancedPlayerInput>(PlayerData->Player);
+	PlayerData->Player->PlayerInput = NewObject<UEnhancedPlayerInput>(PlayerData->Player, PlayerInputClass ? PlayerInputClass.Get() : UEnhancedPlayerInput::StaticClass());
 	PlayerData->PlayerInput = Cast<UEnhancedPlayerInput>(PlayerData->Player->PlayerInput);
 	PlayerData->InputComponent = Cast<UEnhancedInputComponent>(PlayerData->Player->InputComponent);
 	PlayerData->Player->InitInputSystem();

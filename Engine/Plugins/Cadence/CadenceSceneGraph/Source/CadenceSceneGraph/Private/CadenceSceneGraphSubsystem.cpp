@@ -690,7 +690,7 @@ bool UCadenceSceneGraphSubsystem::PatchClientVerseInput(const APlayerController&
 	FInputActionValue Converted = Accepted.Value;
 	const FVector Value = Converted.ConvertToType(EInputActionValueType::Axis3D).Get<FVector>();
 
-	/** The stamp maps to a frame only to the server step's resolution, and several of the owner's frames can share one step: the record carrying the server's event and elapsed time (whole milliseconds on the wire) is taken from the whole history, the nearest frame first and the newer on a tie, then the one carrying the elapsed time alone; failing that, the server's event alone in the frame or a frame either side, the nearest newest first, else the newest record of the action there. */
+	/** The stamp maps to a frame only to the server step's resolution, and several of the owner's frames can share one step: the record carrying the server's event and elapsed time is taken from the whole history, the nearest frame first and the newer on a tie, then the one carrying the elapsed time alone; failing that, the server's event alone in the frame or a frame either side, the nearest newest first, else the newest record of the action there. */
 	FRecordedVerseInputFrame* FoundSlot = nullptr;
 	int32 FoundIndex = INDEX_NONE;
 	uint64 FoundFrame = LocalFrame;
