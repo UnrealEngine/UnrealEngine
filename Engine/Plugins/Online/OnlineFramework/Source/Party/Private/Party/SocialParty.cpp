@@ -156,6 +156,16 @@ static FAutoConsoleVariableRef CVar_SeedRepDataOnLeaderPromotion(
 	TEXT("false = legacy behavior, the party stays uninitialized unless rep data arrives from elsewhere."),
 	ECVF_Default);
 
+// Temporary cvar to be able to rollback new behavior
+static bool bRemoveLocalMemberCompletesAfterPartyFinalized = true;
+static FAutoConsoleVariableRef CVar_RemoveLocalMemberCompletesAfterPartyFinalized(
+	TEXT("Party.RemoveLocalMemberCompletesAfterPartyFinalized"),
+	bRemoveLocalMemberCompletesAfterPartyFinalized,
+	TEXT("Whether RemoveLocalMember still reports its result to the caller when the party is finalized before the leave completes\n")
+	TEXT("true = report the result (default).\n")
+	TEXT("false = legacy behavior, the result is dropped if the party is gone. Read when the leave starts."),
+	ECVF_Default);
+
 bool USocialParty::IsJoiningDuringLoadEnabled()
 {
 	return AllowPartyJoinsDuringLoad != 0;
@@ -1464,7 +1474,29 @@ void USocialParty::RemoveLocalMember(const FUniqueNetIdRepl& LocalUserId, const 
 		if (LocalUserId.IsValid() && PartyId.IsValid())
 		{
 			const IOnlinePartyPtr PartyInterface = Online::GetPartyInterfaceChecked(GetWorld());
-			FOnLeavePartyComplete OnLeaveComplete = FOnLeavePartyComplete::CreateUObject(this, &USocialParty::HandleRemoveLocalPlayerComplete, OnLeaveAttemptComplete);
+			FOnLeavePartyComplete OnLeaveComplete;
+			if (bRemoveLocalMemberCompletesAfterPartyFinalized)
+			{
+				// Not CreateUObject: if this party is finalized before the leave completes (the primary's leave can complete first),
+				// the caller must still get its result.
+				OnLeaveComplete = FOnLeavePartyComplete::CreateLambda(
+					[WeakThis = TWeakObjectPtr<USocialParty>(this), OnLeaveAttemptComplete]
+					(const FUniqueNetId& LeftUserId, const FOnlinePartyId& LeftPartyId, ELeavePartyCompletionResult LeaveResult)
+					{
+						if (USocialParty* StrongThis = WeakThis.Get())
+						{
+							StrongThis->HandleRemoveLocalPlayerComplete(LeftUserId, LeftPartyId, LeaveResult, OnLeaveAttemptComplete);
+						}
+						else
+						{
+							OnLeaveAttemptComplete.ExecuteIfBound(LeaveResult);
+						}
+					});
+			}
+			else
+			{
+				OnLeaveComplete = FOnLeavePartyComplete::CreateUObject(this, &USocialParty::HandleRemoveLocalPlayerComplete, OnLeaveAttemptComplete);
+			}
 			PartyInterface->LeaveParty(*LocalUserId, PartyId, true, OnLeaveComplete);
 		}
 		else
