@@ -2,17 +2,16 @@
 
 #pragma once
 
-#include "CoreTypes.h"
+#include "CoreMinimal.h"
 #include "Containers/ArrayView.h"
-#include "EngineDefines.h"
-#include "Engine/EngineTypes.h"
-#include "HitProxies.h"
+#include "HitProxyId.h"
 #include "Materials/MaterialHairStrandsCompatibility.h"
+#include "RenderSceneDefines.h"
 #include "RHIDefinitions.h"
-#include "SceneDefinitions.h"
-#include "VT/RuntimeVirtualTextureEnum.h"
 #include "RHIResources.h"
+#include "SceneDefinitions.h"
 
+#define UE_API RENDERSCENE_API
 
 #define USE_MESH_BATCH_VALIDATION !UE_BUILD_SHIPPING
 
@@ -107,7 +106,7 @@ struct FMeshBatchElementDynamicIndexBuffer
 	}
 };
 
-ENGINE_API bool AreCompressedTransformsSupported();
+UE_API bool AreCompressedTransformsSupported();
 
 /**
  * Dynamic primitive/instance data for a mesh batch element.
@@ -463,16 +462,16 @@ struct FMeshBatch
 	EDitherState CachedLODDither = EDitherState::None;
 #endif
 
-	ENGINE_API bool IsTranslucent(ERHIFeatureLevel::Type InFeatureLevel) const;
+	UE_API bool IsTranslucent(ERHIFeatureLevel::Type InFeatureLevel) const;
 
 	// todo: can be optimized with a single function that returns multiple states (Translucent, Decal, Masked) 
-	ENGINE_API bool IsDecal(ERHIFeatureLevel::Type InFeatureLevel) const;
+	UE_API bool IsDecal(ERHIFeatureLevel::Type InFeatureLevel) const;
 
-	ENGINE_API bool IsDualBlend(ERHIFeatureLevel::Type InFeatureLevel) const;
+	bool IsDualBlend(ERHIFeatureLevel::Type InFeatureLevel) const;
 
-	ENGINE_API bool UseForHairStrands(ERHIFeatureLevel::Type InFeatureLevel) const;
+	UE_API bool UseForHairStrands(ERHIFeatureLevel::Type InFeatureLevel) const;
 
-	ENGINE_API bool IsMasked(ERHIFeatureLevel::Type InFeatureLevel) const;
+	bool IsMasked(ERHIFeatureLevel::Type InFeatureLevel) const;
 
 	inline int32 GetNumPrimitives() const
 	{
@@ -496,14 +495,6 @@ struct FMeshBatch
 		return false;
 	}
 
-	ENGINE_API void PreparePrimitiveUniformBuffer(const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIFeatureLevel::Type FeatureLevel);
-
-#if USE_MESH_BATCH_VALIDATION
-	ENGINE_API bool Validate(const FPrimitiveSceneProxy* SceneProxy, ERHIFeatureLevel::Type FeatureLevel) const;
-#else
-	inline bool Validate(const FPrimitiveSceneProxy* SceneProxy, ERHIFeatureLevel::Type FeatureLevel) const { return true; }
-#endif
-
 	/** Default constructor. */
 	FMeshBatch()
 	:	VertexFactory(nullptr)
@@ -520,7 +511,7 @@ struct FMeshBatch
 	,	bUseAsOccluder(true)
 	,	bWireframe(false)
 	,	Type(PT_TriangleList)
-	,	DepthPriorityGroup(SDPG_World)
+	,	DepthPriorityGroup(0) // SDPG_World (Engine checks it is 0)
 	,	bCanApplyViewModeOverrides(false)
 	,	bUseWireframeSelectionColoring(false)
 	,	bUseSelectionOutline(true)
@@ -554,6 +545,4 @@ struct FUniformBufferValue
 	FRHIUniformBuffer* UniformBuffer;
 };
 
-
-
-
+#undef UE_API

@@ -40,11 +40,6 @@ static FAutoConsoleVariableRef CVarForceLODDitherSpeed(
 	TEXT("Force a LOD Dither transition with the next LOD, and have it looping. Useful to debug LOD dithering without moving the camera."),
 	ECVF_Cheat | ECVF_RenderThreadSafe);
 
-bool AreCompressedTransformsSupported()
-{
-	return FDataDrivenShaderPlatformInfo::GetSupportSceneDataCompressedTransforms(GMaxRHIShaderPlatform);
-}
-
 bool DoesPlatformSupportDistanceFieldShadowing(EShaderPlatform Platform)
 {
 	return DoesPlatformSupportDistanceFields(Platform);
@@ -580,12 +575,12 @@ void FMeshElementCollector::AddMesh(int32 ViewIndex, FMeshBatch& MeshBatch)
 			*this);
 	}
 
-	if (!MeshBatch.Validate(PrimitiveSceneProxy, FeatureLevel))
+	if (!ValidateMeshBatch(MeshBatch, PrimitiveSceneProxy, FeatureLevel))
 	{
 		return;
 	}
 
-	MeshBatch.PreparePrimitiveUniformBuffer(PrimitiveSceneProxy, FeatureLevel);
+	PrepareMeshBatchPrimitiveUniformBuffer(MeshBatch, PrimitiveSceneProxy, FeatureLevel);
 
 	if (MeshBatch.VertexFactory->SupportsGPUScene(FeatureLevel))
 	{
@@ -1426,14 +1421,14 @@ ELightInteractionType FLightCacheInterface::GetStaticInteraction(const FLightSce
 	return Ret;
 }
 
-void FMeshBatch::PreparePrimitiveUniformBuffer(const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIFeatureLevel::Type FeatureLevel)
+void PrepareMeshBatchPrimitiveUniformBuffer(FMeshBatch& MeshBatch, const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIFeatureLevel::Type FeatureLevel)
 {
 	// Vertex shaders on mobile may still use PrimitiveUB
 	if (FeatureLevel == ERHIFeatureLevel::ES3_1)
 	{
-		for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ElementIndex++)
+		for (int32 ElementIndex = 0; ElementIndex < MeshBatch.Elements.Num(); ElementIndex++)
 		{
-			FMeshBatchElement& MeshElement = Elements[ElementIndex];
+			FMeshBatchElement& MeshElement = MeshBatch.Elements[ElementIndex];
 
 			if (!MeshElement.PrimitiveUniformBuffer && !MeshElement.PrimitiveUniformBufferResource)
 			{
@@ -1444,14 +1439,14 @@ void FMeshBatch::PreparePrimitiveUniformBuffer(const FPrimitiveSceneProxy* Primi
 }
 
 #if USE_MESH_BATCH_VALIDATION
-bool FMeshBatch::Validate(const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIFeatureLevel::Type FeatureLevel) const
+bool ValidateMeshBatch(const FMeshBatch& MeshBatch, const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIFeatureLevel::Type FeatureLevel)
 {
 	check(PrimitiveSceneProxy);
 
 	const auto LogMeshError = [&](const FString& Error) -> bool
 	{
-		const FString VertexFactoryName = VertexFactory ? VertexFactory->GetType()->GetFName().ToString() : TEXT("nullptr");
-		const uint32 bVertexFactoryInitialized = (VertexFactory && VertexFactory->IsInitialized()) ? 1 : 0;
+		const FString VertexFactoryName = MeshBatch.VertexFactory ? MeshBatch.VertexFactory->GetType()->GetFName().ToString() : TEXT("nullptr");
+		const uint32 bVertexFactoryInitialized = (MeshBatch.VertexFactory && MeshBatch.VertexFactory->IsInitialized()) ? 1 : 0;
 
 		ensureMsgf(false,
 			TEXT("FMeshBatch was not properly setup. %s.\n\tVertexFactory[Name: %s, Initialized: %u]\n\tPrimitiveSceneProxy[Level: %s, Owner: %s, Resource: %s]"),
@@ -1465,35 +1460,35 @@ bool FMeshBatch::Validate(const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIF
 		return false;
 	};
 
-	if (!MaterialRenderProxy)
+	if (!MeshBatch.MaterialRenderProxy)
 	{
 		return LogMeshError(TEXT("Mesh has a null material render proxy!"));
 	}
 
-	if (!PrimitiveSceneProxy->VerifyUsedMaterial(MaterialRenderProxy))
+	if (!PrimitiveSceneProxy->VerifyUsedMaterial(MeshBatch.MaterialRenderProxy))
 	{
 		return LogMeshError(TEXT("Mesh material is not marked as used by the primitive scene proxy."));
 	}
 
-	if (!VertexFactory)
+	if (!MeshBatch.VertexFactory)
 	{
 		return LogMeshError(TEXT("Mesh has a null vertex factory!"));
 }
 
-	if (!VertexFactory->IsInitialized())
+	if (!MeshBatch.VertexFactory->IsInitialized())
 	{
 		return LogMeshError(TEXT("Mesh has an uninitialized vertex factory!"));
 }
 
-	for (int32 Index = 0; Index < Elements.Num(); ++Index)
+	for (int32 Index = 0; Index < MeshBatch.Elements.Num(); ++Index)
 	{
-		const FMeshBatchElement& MeshBatchElement = Elements[Index];
+		const FMeshBatchElement& MeshBatchElement = MeshBatch.Elements[Index];
 
 		if (MeshBatchElement.IndexBuffer)
 		{
 			if (const FRHIBuffer* IndexBufferRHI = MeshBatchElement.IndexBuffer->IndexBufferRHI)
 			{
-				const uint32 IndexCount = GetVertexCountForPrimitiveCount(MeshBatchElement.NumPrimitives, Type);
+				const uint32 IndexCount = GetVertexCountForPrimitiveCount(MeshBatchElement.NumPrimitives, MeshBatch.Type);
 				const uint32 IndexBufferSize = IndexBufferRHI->GetSize();
 
 				// A zero-sized index buffer is valid for streaming.
@@ -1501,7 +1496,7 @@ bool FMeshBatch::Validate(const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIF
 				{
 					return LogMeshError(FString::Printf(
 						TEXT("MeshBatchElement %d, Material '%s', index range extends past index buffer bounds: Start %u, Count %u, Buffer Size %u, Buffer stride %u"),
-						Index, MaterialRenderProxy ? *MaterialRenderProxy->GetFriendlyName() : TEXT("nullptr"),
+						Index, MeshBatch.MaterialRenderProxy ? *MeshBatch.MaterialRenderProxy->GetFriendlyName() : TEXT("nullptr"),
 						MeshBatchElement.FirstIndex, IndexCount, IndexBufferRHI->GetSize(), IndexBufferRHI->GetStride()));
 				}
 			}
@@ -1509,12 +1504,12 @@ bool FMeshBatch::Validate(const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIF
 			{
 				return LogMeshError(FString::Printf(
 					TEXT("FMeshElementCollector::AddMesh - On MeshBatchElement %d, Material '%s', index buffer object has null RHI resource"),
-					Index, MaterialRenderProxy ? *MaterialRenderProxy->GetFriendlyName() : TEXT("nullptr")));
+					Index, MeshBatch.MaterialRenderProxy ? *MeshBatch.MaterialRenderProxy->GetFriendlyName() : TEXT("nullptr")));
 			}
 		}
 	}
 
-	const bool bVFSupportsGPUScene = VertexFactory->SupportsGPUScene(FeatureLevel);
+	const bool bVFSupportsGPUScene = MeshBatch.VertexFactory->SupportsGPUScene(FeatureLevel);
 	const bool bVFRequiresPrimitiveUniformBuffer = PrimitiveSceneProxy->DoesVFRequirePrimitiveUniformBuffer();
 
 	if (!bVFRequiresPrimitiveUniformBuffer && !bVFSupportsGPUScene)
@@ -1523,20 +1518,20 @@ bool FMeshBatch::Validate(const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIF
 	}
 
 	// Some primitives may use several VFs with a mixed support for a GPUScene
-	if (PrimitiveSceneProxy->AllVertexFactoriesSupportGPUScene() && !(VertexFactory->SupportsGPUScene(FeatureLevel) || bVFRequiresPrimitiveUniformBuffer))
+	if (PrimitiveSceneProxy->AllVertexFactoriesSupportGPUScene() && !(MeshBatch.VertexFactory->SupportsGPUScene(FeatureLevel) || bVFRequiresPrimitiveUniformBuffer))
 	{
 		return LogMeshError(TEXT("PrimitiveSceneProxy->AllVertexFactoriesSupportGPUScene() does not match VertexFactory->SupportsGPUScene() or bVFRequiresPrimitiveUniformBuffer"));
 	}
 
 	const bool bPrimitiveHasUniformBuffer = PrimitiveSceneProxy->GetUniformBuffer() != nullptr;
 
-	for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ElementIndex++)
+	for (int32 ElementIndex = 0; ElementIndex < MeshBatch.Elements.Num(); ElementIndex++)
 	{
-		const FMeshBatchElement& MeshElement = Elements[ElementIndex];
+		const FMeshBatchElement& MeshElement = MeshBatch.Elements[ElementIndex];
 
 		// Some primitives may use several VFs with a mixed support for a GPUScene 
 		// in this case all mesh batches get Primitive UB assigned regardless of VF type
-		if (bVFSupportsGPUScene && Elements[ElementIndex].PrimitiveUniformBuffer && !bVFRequiresPrimitiveUniformBuffer)
+		if (bVFSupportsGPUScene && MeshBatch.Elements[ElementIndex].PrimitiveUniformBuffer && !bVFRequiresPrimitiveUniformBuffer)
 		{
 			// on mobile VS has access to PrimitiveUniformBuffer
 			if (FeatureLevel > ERHIFeatureLevel::ES3_1)
@@ -1552,8 +1547,8 @@ bool FMeshBatch::Validate(const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIF
 		const bool bValidPrimitiveData =
 			   bVFSupportsGPUScene
 			|| bPrimitiveHasUniformBuffer
-			|| Elements[ElementIndex].PrimitiveUniformBuffer
-			|| Elements[ElementIndex].PrimitiveUniformBufferResource;
+			|| MeshBatch.Elements[ElementIndex].PrimitiveUniformBuffer
+			|| MeshBatch.Elements[ElementIndex].PrimitiveUniformBufferResource;
 
 		if (!bValidPrimitiveData)
 		{

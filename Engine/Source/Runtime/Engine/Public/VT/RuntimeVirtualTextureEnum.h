@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/EnumRange.h"
+#include "RenderSceneDefines.h"
 #include "RuntimeVirtualTextureEnum.generated.h"
 
 /** Maximum number of texture layers we will have in a runtime virtual texture. Increase if we add a ERuntimeVirtualTextureMaterialType with more layers. */
@@ -47,7 +48,6 @@ enum class ERuntimeVirtualTextureMaterialType : uint8
 	Count UMETA(Hidden),
 };
 
-namespace RuntimeVirtualTexture { enum { MaterialType_NumBits = 3 }; }
 static_assert((uint32)ERuntimeVirtualTextureMaterialType::Count <= (1 << (uint32)RuntimeVirtualTexture::MaterialType_NumBits), "NumBits is too small");
 
 ENUM_RANGE_BY_COUNT(ERuntimeVirtualTextureMaterialType, ERuntimeVirtualTextureMaterialType::Count);

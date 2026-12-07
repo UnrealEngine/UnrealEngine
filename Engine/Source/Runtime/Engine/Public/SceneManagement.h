@@ -1664,6 +1664,16 @@ extern ENGINE_API FLinearColor GetViewSelectionColor(const FLinearColor& BaseCol
  */
 extern ENGINE_API bool IsRichView(const FSceneViewFamily& ViewFamily);
 
+/** On mobile, gives the mesh batch's elements the primitive's uniform buffer when they have none. */
+ENGINE_API void PrepareMeshBatchPrimitiveUniformBuffer(FMeshBatch& MeshBatch, const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIFeatureLevel::Type FeatureLevel);
+
+/** Checks that the mesh batch is set up correctly for the primitive. Ensures and returns false if not. */
+#if USE_MESH_BATCH_VALIDATION
+ENGINE_API bool ValidateMeshBatch(const FMeshBatch& MeshBatch, const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIFeatureLevel::Type FeatureLevel);
+#else
+inline bool ValidateMeshBatch(const FMeshBatch& MeshBatch, const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIFeatureLevel::Type FeatureLevel) { return true; }
+#endif
+
 extern ENGINE_API void ApplyViewModeOverrides(
 	int32 ViewIndex,
 	const FEngineShowFlags& EngineShowFlags,

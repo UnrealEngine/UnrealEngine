@@ -18,9 +18,6 @@ IMPLEMENT_HIT_PROXY(HObject,HHitProxy);
 
 /// @endcond
 
-const FHitProxyId FHitProxyId::InvisibleHitProxyId( FHitProxyId::InvisibleIndex );
-
-
 /** The global list of allocated hit proxies, indexed by hit proxy ID. */
 
 class FHitProxyArray
@@ -90,21 +87,6 @@ static struct FForceInitHitProxyBeforeMain
 	}
 } ForceInitHitProxyBeforeMain;
 
-FHitProxyId::FHitProxyId(FColor Color)
-{
-	Index = ((int32)Color.R << 16) | ((int32)Color.G << 8) | ((int32)Color.B << 0) | ((int32)Color.A << 24);
-}
-
-FColor FHitProxyId::GetColor() const
-{
-	return FColor(
-		((Index >> 16) & 0xff),
-		((Index >> 8) & 0xff),
-		((Index >> 0) & 0xff),
-		((Index >> 24) & 0xff)
-		);
-}
-
 HHitProxy::HHitProxy(EHitProxyPriority InPriority, bool bInAlwaysAllowsTranslucentPrimitives):
 	Priority(InPriority),
 	OrthoPriority(InPriority)
@@ -162,7 +144,7 @@ HHitProxy* GetHitProxyById(FHitProxyId Id)
 
 HHitProxy* GetHitProxyById(FHitProxyId Id, uint64 MaxCreationSerial)
 {
-	int32 IndexIgnoringAlpha = Id.Index & FHitProxyId::RenderedIndexMask;
+	int32 IndexIgnoringAlpha = HHitProxy::GetRenderedIndex(Id);
 	return FHitProxyArray::Get().GetHitProxyById(IndexIgnoringAlpha, MaxCreationSerial);
 }
 

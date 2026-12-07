@@ -378,7 +378,7 @@ public:
 			FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveSceneInfo->Proxy;
 			const ERHIFeatureLevel::Type FeatureLevel = PrimitiveSceneInfo->Scene->GetFeatureLevel();
 
-			if (!Mesh.Validate(PrimitiveSceneProxy, FeatureLevel))
+			if (!ValidateMeshBatch(Mesh, PrimitiveSceneProxy, FeatureLevel))
 			{
 				return;
 			}
@@ -389,7 +389,7 @@ public:
 				CurrentHitProxyId
 			);
 
-			StaticMesh.PreparePrimitiveUniformBuffer(PrimitiveSceneProxy, FeatureLevel);
+			PrepareMeshBatchPrimitiveUniformBuffer(StaticMesh, PrimitiveSceneProxy, FeatureLevel);
 			// Volumetric self shadow mesh commands need to be generated every frame, as they depend on single frame uniform buffers with self shadow data.
 			const bool bSupportsCachingMeshDrawCommands = SupportsCachingMeshDrawCommands(StaticMesh, FeatureLevel) && !PrimitiveSceneProxy->CastsVolumetricTranslucentShadow();
 

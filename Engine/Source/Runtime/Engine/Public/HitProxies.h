@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "HitProxyId.h"
 #include "UObject/ObjectMacros.h"
 #include "Templates/RefCounting.h"
 
@@ -79,88 +80,6 @@ private:
 #define IMPLEMENT_HIT_PROXY(TypeName,ParentTypeName) \
 	IMPLEMENT_HIT_PROXY_BASE(TypeName,ParentTypeName::StaticGetType())
 
-/**
- * Encapsulates a hit proxy ID.
- */
-class FHitProxyId
-{
-	friend class HHitProxy;
-public:
-
-	/** A special hit proxy ID that can be used to omit rendering a primitive to the hit proxy buffer entirely.  This is useful when
-	    rendering translucent primitives that you never want to obscure selection of objects behind them*/
-	ENGINE_API static const FHitProxyId InvisibleHitProxyId;
-
-	/** Default constructor. */
-	FHitProxyId(): Index(INDEX_NONE) {}
-
-	/** Color conversion constructor. */
-	ENGINE_API FHitProxyId(FColor Color);
-
-	/**
-	 * Maps the ID to a color which can be used to represent the ID.
-	 */
-	ENGINE_API FColor GetColor() const;
-
-	/** True unless this is the default (none) or the invisible ID. */
-	bool IsValid() const
-	{
-		return Index != INDEX_NONE && Index != InvisibleIndex;
-	}
-
-	/**
-	 * Whether the hit proxy *always* allows translucent primitives to be associated with it, regardless of any other
-	 * engine/editor setting. Fixed when the hit proxy is constructed, so it can be read without the hit proxy object.
-	 * Carried beside the index, not in the color: the color bits pass through to the GPU untouched, and the editor
-	 * selection pass routes overlay colors through this type.
-	 */
-	bool AlwaysAllowsTranslucentPrimitives() const
-	{
-		return IsValid() && bAlwaysAllowsTranslucentPrimitives;
-	}
-
-	/**
-	 * Maps a hit proxy ID to its hit proxy.  If the ID doesn't map to a valid hit proxy, NULL is returned.
-	 * @param ID - The hit proxy ID to match.
-	 * @return The hit proxy with matching ID, or NULL if no match.
-	 */
-	friend ENGINE_API class HHitProxy* GetHitProxyById(FHitProxyId Id);
-
-	/**
-	 * As GetHitProxyById, but also returns null if the hit proxy was created after MaxCreationSerial (see GetHitProxyCreationSerial),
-	 * i.e., it reused the index of the hit proxy that was rendered.
-	 */
-	friend ENGINE_API class HHitProxy* GetHitProxyById(FHitProxyId Id, uint64 MaxCreationSerial);
-
-	friend bool operator==(FHitProxyId X, FHitProxyId Y)
-	{
-		return X.Index == Y.Index;
-	}
-
-	friend bool operator!=(FHitProxyId X, FHitProxyId Y)
-	{
-		return X.Index != Y.Index;
-	}
-
-private:
-	static constexpr int32 InvisibleIndex = INDEX_NONE - 1;
-
-	/** The 24 bits of the index that reach the hit proxy buffer; the alpha byte of a read-back color is ignored. */
-	static constexpr int32 RenderedIndexMask = 0x00FFFFFF;
-
-	/** Initialization constructor. */
-	FHitProxyId(int32 InIndex, bool bInAlwaysAllowsTranslucentPrimitives = false)
-		: Index(InIndex)
-		, bAlwaysAllowsTranslucentPrimitives(bInAlwaysAllowsTranslucentPrimitives)
-	{
-	}
-
-	/** A uniquely identifying index for the hit proxy. */
-	int32 Index;
-
-	bool bAlwaysAllowsTranslucentPrimitives = false;
-};
-
 /** The creation serial of the most recently created hit proxy. Hit proxies created later have greater serials. */
 ENGINE_API uint64 GetHitProxyCreationSerial();
 
@@ -218,7 +137,28 @@ public:
 
 private:
 	void InitHitProxy(bool bInAlwaysAllowsTranslucentPrimitives);
+
+	/** The index in the hit proxy array; the alpha byte of a read-back color is ignored. */
+	static int32 GetRenderedIndex(FHitProxyId Id)
+	{
+		return Id.Index & FHitProxyId::RenderedIndexMask;
+	}
+
+	friend HHitProxy* GetHitProxyById(FHitProxyId Id, uint64 MaxCreationSerial);
 };
+
+/**
+ * Maps a hit proxy ID to its hit proxy.  If the ID doesn't map to a valid hit proxy, NULL is returned.
+ * @param ID - The hit proxy ID to match.
+ * @return The hit proxy with matching ID, or NULL if no match.
+ */
+HHitProxy* GetHitProxyById(FHitProxyId Id);
+
+/**
+ * As GetHitProxyById, but also returns null if the hit proxy was created after MaxCreationSerial (see GetHitProxyCreationSerial),
+ * i.e., it reused the index of the hit proxy that was rendered.
+ */
+HHitProxy* GetHitProxyById(FHitProxyId Id, uint64 MaxCreationSerial);
 
 // Dynamically cast a HHitProxy object type-safely.
 template<typename DesiredType>

@@ -1,8 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshBatch.h"
+
+#include "DataDrivenShaderPlatformInfo.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialRenderProxy.h"
+
+bool AreCompressedTransformsSupported()
+{
+	return FDataDrivenShaderPlatformInfo::GetSupportSceneDataCompressedTransforms(GMaxRHIShaderPlatform);
+}
 
 bool FMeshBatch::IsTranslucent(ERHIFeatureLevel::Type InFeatureLevel) const
 {

@@ -5,6 +5,7 @@
 #include "GameFramework/Actor.h"
 #include "Engine/CollisionProfile.h"
 #include "Hash/xxhash.h"
+#include "RenderSceneDefines.h"
 #include "Serialization/MemoryHasher.h"
 
 #if WITH_EDITORONLY_DATA
@@ -16,6 +17,10 @@
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EngineTypes)
+
+// FMeshBatch (RenderScene) defaults its depth priority group to 0, the world group.
+static_assert(SDPG_World == 0);
+static_assert(SDPG_MAX <= (1 << SDPG_NumBits), "SDPG_NumBits is too small");
 
 FAttachmentTransformRules FAttachmentTransformRules::KeepRelativeTransform(EAttachmentRule::KeepRelative, false);
 FAttachmentTransformRules FAttachmentTransformRules::KeepWorldTransform(EAttachmentRule::KeepWorld, false);
