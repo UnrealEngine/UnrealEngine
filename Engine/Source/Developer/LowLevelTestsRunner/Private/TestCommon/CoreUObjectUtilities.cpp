@@ -16,6 +16,7 @@
 #include "UObject/PackageResourceManager.h"
 #include "UObject/ReferencerFinder.h"
 #include "UObject/UObjectBase.h"
+#include "UObject/UObjectGlobals.h"
 
 #if WITH_EDITOR
 #include "Serialization/BulkDataRegistry.h"
@@ -66,6 +67,21 @@ namespace
 }
 #endif // WITH_ENGINE && UE_LLT_USE_PLATFORM_FILE_STUB
 
+#if WITH_ENGINE && UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
+namespace
+{
+	// PreCDO fires once per processed module batch, so this runs more than once.
+	void CreateMockDefaultMaterialIfMissing()
+	{
+		const FName MockDefaultMaterialName("MockDefaultMaterial");
+		if (!StaticFindObjectFast(UMaterial::StaticClass(), GetTransientPackage(), MockDefaultMaterialName))
+		{
+			NewObject<UMaterial>(GetTransientPackage(), UMaterial::StaticClass(), MockDefaultMaterialName, RF_Transient | RF_MarkAsRootSet);
+		}
+	}
+}
+#endif // WITH_ENGINE && UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
+
 void LoadUObjectModule()
 {
 	RegisterModularObjectsProcessing();
@@ -112,14 +128,27 @@ void InitializeUObjectSystem()
 
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreObjectSystemReady);
 
+#if WITH_ENGINE && UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
+	// On PreCDO the partials modules add to the material classes are linked, so the mock gets them constructed (made
+	// earlier, it would have none, yet have them destructed when objects are purged), and no CDO has been built yet, so
+	// CDO constructors that resolve the default materials (e.g. ADynamicMeshActor) find the mock.
+	const FDelegateHandle MockDefaultMaterialHandle = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddLambda(
+		[](FName /*Package*/, ECompiledInUObjectsRegisteredStatus Status)
+		{
+			if (Status == ECompiledInUObjectsRegisteredStatus::PreCDO)
+			{
+				CreateMockDefaultMaterialIfMissing();
+			}
+		});
+#endif // WITH_ENGINE && UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
+
 	ProcessNewlyLoadedUObjects();
 
 #if WITH_ENGINE && UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
-	// After the compiled-in classes are registered, so the mock is made with the partials modules add to the material
-	// classes; made before that, it would have none constructed, yet have them destructed when objects are purged.
-	// Before ObjectSystemReady, whose registrants could otherwise be first to make a material and resolve the default
-	// materials (same order as Fuel, CL 61228621).
-	NewObject<UMaterial>(GetTransientPackage(), UMaterial::StaticClass(), TEXT("MockDefaultMaterial"), RF_Transient | RF_MarkAsRootSet);
+	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Remove(MockDefaultMaterialHandle);
+	// Still before ObjectSystemReady, whose registrants could otherwise be first to make a material and resolve the
+	// default materials.
+	CreateMockDefaultMaterialIfMissing();
 #endif // WITH_ENGINE && UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
 
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::ObjectSystemReady);
