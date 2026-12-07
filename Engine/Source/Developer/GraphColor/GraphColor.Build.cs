@@ -6,6 +6,7 @@ public class GraphColor : ModuleRules
 {
 	public GraphColor(ReadOnlyTargetRules Target) : base(Target)
 	{
-        PrivateDependencyModuleNames.AddRange(new string[] { "Core" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Core" });
+		AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 	}
 }

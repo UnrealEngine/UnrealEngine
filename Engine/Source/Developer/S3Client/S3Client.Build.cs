@@ -18,5 +18,6 @@ public class S3Client : ModuleRules
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "libcurl");
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 	}
 }

@@ -23,6 +23,10 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			if (Target.bBuildEditor)
+			{
+				AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
+			}
 		}
 	}
 }

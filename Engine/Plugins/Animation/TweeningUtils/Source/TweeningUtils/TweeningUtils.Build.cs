@@ -21,5 +21,7 @@ public class TweeningUtils : ModuleRules
                 "Engine"
             }
         );
+
+        AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
     }
 }

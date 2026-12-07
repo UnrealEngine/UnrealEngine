@@ -9,6 +9,8 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.Add("Core");
 			PrivateDependencyModuleNames.Add("RenderCore");
 			PrivateDependencyModuleNames.Add("Projects");
+
+			AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 		}
 	}
 }

@@ -28,5 +28,6 @@ public class JOULEViz : ModuleRules
 		MinCpuArchX64 = MinimumCpuArchitectureX64.AVX2;
 		FPSemantics = FPSemanticsMode.Default;
 		bEnableExceptions = false;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 	}
 }

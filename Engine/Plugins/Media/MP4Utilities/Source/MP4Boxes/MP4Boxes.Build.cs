@@ -13,6 +13,8 @@ namespace UnrealBuildTool.Rules
 				"Core",
                 "MP4Utilities"
             });
+
+			AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 		}
 	}
 }

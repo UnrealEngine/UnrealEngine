@@ -20,6 +20,8 @@ namespace UnrealBuildTool.Rules
 				"AIModule"
 			}
 			);
+
+			AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 		}
 	}
 }

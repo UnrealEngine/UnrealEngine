@@ -54,6 +54,8 @@ public class libav : ModuleRules
 			{
 				PublicDefinitions.Add("WITH_LIBAV=0");
 			}
+
+			AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 		}
 	}
 }

@@ -25,6 +25,8 @@ namespace UnrealBuildTool.Rules
 			{
 				PrivateDefinitions.Add("WITH_PYTHON=0");
 			}
+
+			AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 		}
 	}
 }

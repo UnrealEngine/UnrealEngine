@@ -23,6 +23,11 @@ namespace UnrealBuildTool.Rules
 				"HTTP",
 				"InterchangeCore"
 			);
+
+			if (Target.bBuildEditor)
+			{
+				AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
+			}
 		}
 	}
 }

@@ -19,5 +19,6 @@ public class MeshFileUtils : ModuleRules
 			}
 		);
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 	}
 }

@@ -13,6 +13,8 @@ namespace UnrealBuildTool.Rules
                     "MsQuic"
 				}
 			);
+
+			AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 		}
 	}
 }

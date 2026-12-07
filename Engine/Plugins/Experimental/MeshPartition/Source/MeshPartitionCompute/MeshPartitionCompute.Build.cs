@@ -38,5 +38,7 @@ public class MeshPartitionCompute : ModuleRules
 			{
 			}
 			);
+
+		AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 	}
 }
