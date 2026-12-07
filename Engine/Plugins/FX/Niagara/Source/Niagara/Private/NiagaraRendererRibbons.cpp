@@ -14,6 +14,7 @@
 #include "NiagaraGpuComputeDataManager.h"
 #include "NiagaraRendererReadback.h"
 #include "NiagaraStats.h"
+#include "NiagaraSystem.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraComponent.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
@@ -29,6 +30,7 @@
 #include "RenderGraphUtils.h"
 #include "RenderUtils.h"
 #include "PrimitiveDrawingUtils.h"
+#include "UObject/UObjectIterator.h"
 
 DECLARE_CYCLE_STAT(TEXT("Generate Ribbon Vertex Data [GT]"), STAT_NiagaraGenRibbonVertexData, STATGROUP_Niagara);
 DECLARE_CYCLE_STAT(TEXT("Render Ribbons [RT]"), STAT_NiagaraRenderRibbons, STATGROUP_Niagara);
@@ -116,15 +118,35 @@ static FAutoConsoleVariableRef CVarEnableNiagaraRibbonRendering(
 	ECVF_Default
 );
 
-static int32 GNiagaraRibbonGpuEnabled = 1;
+int32 GNiagaraRibbonGpuEnabled = 1;
+int32 GNiagaraRibbonGpuInitMode = 0;
+
+// Lightweight emitters pick their sim target from these cvars when built, so rebuild systems when the outcome flips
+static void OnNiagaraRibbonGpuCVarChanged(IConsoleVariable*)
+{
+	static bool bAllowedGPURibbons = true;
+	const bool bAllowGPURibbons = GNiagaraRibbonGpuEnabled != 0 && GNiagaraRibbonGpuInitMode != 2;
+	if (bAllowGPURibbons != bAllowedGPURibbons)
+	{
+		bAllowedGPURibbons = bAllowGPURibbons;
+		for (TObjectIterator<UNiagaraSystem> It; It; ++It)
+		{
+			if (UNiagaraSystem* System = *It)
+			{
+				System->UpdateScalability();
+			}
+		}
+	}
+}
+
 static FAutoConsoleVariableRef CVarNiagaraRibbonGpuEnabled(
 	TEXT("Niagara.Ribbon.GpuEnabled"),
 	GNiagaraRibbonGpuEnabled,
 	TEXT("Enable any GPU ribbon related code (including GPU init)."),
+	FConsoleVariableDelegate::CreateStatic(&OnNiagaraRibbonGpuCVarChanged),
 	ECVF_Scalability
 );
 
-static int32 GNiagaraRibbonGpuInitMode = 0;
 static FAutoConsoleVariableRef CVarNiagaraRibbonGpuInitMode(
 	TEXT("Niagara.Ribbon.GpuInitMode"),
 	GNiagaraRibbonGpuInitMode,
@@ -132,6 +154,7 @@ static FAutoConsoleVariableRef CVarNiagaraRibbonGpuInitMode(
 	TEXT("0 = Respect bUseGPUInit from properties (Default)\n")
 	TEXT("1 = Force enabled\n")
 	TEXT("2 = Force disabled"),
+	FConsoleVariableDelegate::CreateStatic(&OnNiagaraRibbonGpuCVarChanged),
 	ECVF_Scalability
 );
 

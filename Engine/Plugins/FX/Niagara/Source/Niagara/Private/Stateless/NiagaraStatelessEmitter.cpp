@@ -13,6 +13,7 @@
 #include "NiagaraParameterReferences.h"
 #include "NiagaraRendererProperties.h"
 #include "NiagaraRenderThreadDeletor.h"
+#include "NiagaraRibbonRendererProperties.h"
 #include "NiagaraSettings.h"
 #include "NiagaraSystem.h"
 
@@ -849,11 +850,21 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 
 ENiagaraSimTarget UNiagaraStatelessEmitter::ComputeSimTarget() const
 {
+	extern int32 GNiagaraRibbonGpuEnabled;
+	extern int32 GNiagaraRibbonGpuInitMode;
+	const bool bAllowGPURibbons = GNiagaraRibbonGpuEnabled != 0 && GNiagaraRibbonGpuInitMode != 2;
+
 	for (UNiagaraRendererProperties* Renderer : RendererProperties)
 	{
 		if (Renderer && Renderer->GetIsEnabled())
 		{
 			if (Renderer->IsSimTargetSupported(ENiagaraSimTarget::GPUComputeSim) == false)
+			{
+				return ENiagaraSimTarget::CPUSim;
+			}
+
+			// GPU sims always build ribbon geometry on the GPU
+			if (!bAllowGPURibbons && Renderer->IsA<UNiagaraRibbonRendererProperties>())
 			{
 				return ENiagaraSimTarget::CPUSim;
 			}
