@@ -17,10 +17,10 @@ static constexpr uint32 GModulePartsQueryVersion = 1;
 static void RegisterModuleQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&ProjectModulesQuery, "ProjectModulesQuery")
-		.SetVersion(GProjectModulesQueryVersion);
+		.AddVersion(GProjectModulesQueryVersion);
 
 	Session.RegisterQuery(&ModulePartsQuery, "ModulePartsQuery")
-		.SetVersion(GModulePartsQueryVersion);
+		.AddVersion(GModulePartsQueryVersion);
 }
 static const FQueryRegistrar GModuleQueriesRegistrar(&RegisterModuleQueries);
 

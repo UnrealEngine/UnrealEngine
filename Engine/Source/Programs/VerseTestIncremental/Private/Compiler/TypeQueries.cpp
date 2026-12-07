@@ -20,28 +20,28 @@ static constexpr uint32 GTypeQueryVersion = 3;
 static void RegisterTypeQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&GlobalTypeQuery, "GlobalTypeQuery")
-		.SetVersion(GTypeQueryVersion);
+		.AddVersion(GTypeQueryVersion);
 
 	Session.RegisterQuery(&IntTypeQuery, "IntTypeQuery")
-		.SetVersion(GTypeQueryVersion);
+		.AddVersion(GTypeQueryVersion);
 
 	Session.RegisterQuery(&FloatTypeQuery, "FloatTypeQuery")
-		.SetVersion(GTypeQueryVersion);
+		.AddVersion(GTypeQueryVersion);
 
 	Session.RegisterQuery(&ArrayTypeQuery, "ArrayTypeQuery")
-		.SetVersion(GTypeQueryVersion);
+		.AddVersion(GTypeQueryVersion);
 
 	Session.RegisterQuery(&MapTypeQuery, "MapTypeQuery")
-		.SetVersion(GTypeQueryVersion);
+		.AddVersion(GTypeQueryVersion);
 
 	Session.RegisterQuery(&TypeTypeQuery, "TypeTypeQuery")
-		.SetVersion(GTypeQueryVersion);
+		.AddVersion(GTypeQueryVersion);
 
 	Session.RegisterQuery(&OptionTypeQuery, "OptionTypeQuery")
-		.SetVersion(GTypeQueryVersion);
+		.AddVersion(GTypeQueryVersion);
 
 	Session.RegisterQuery(&TupleTypeQuery, "TupleTypeQuery")
-		.SetVersion(GTypeQueryVersion);
+		.AddVersion(GTypeQueryVersion);
 }
 static const FQueryRegistrar GTypeQueriesRegistrar(&RegisterTypeQueries);
 

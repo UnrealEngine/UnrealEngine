@@ -20,10 +20,10 @@ static constexpr uint32 GDataDefinitionValueQueryVersion = 2;
 static void RegisterDataDefinitionQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&DataDefinitionTypeQuery, "DataDefinitionTypeQuery")
-		.SetVersion(GDataDefinitionTypeQueryVersion);
+		.AddVersion(GDataDefinitionTypeQueryVersion);
 
 	Session.RegisterQuery(&DataDefinitionValueQuery, "DataDefinitionValueQuery")
-		.SetVersion(GDataDefinitionValueQueryVersion);
+		.AddVersion(GDataDefinitionValueQueryVersion);
 }
 static const FQueryRegistrar GDataDefinitionQueriesRegistrar(&RegisterDataDefinitionQueries);
 

@@ -39,7 +39,7 @@ static FTypeExpressionWords MakeTypeExpressionWords()
 static void RegisterTypeExpressionQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&TypeExpressionQuery, "TypeExpressionQuery")
-		.SetVersion(GTypeExpressionQueryVersion)
+		.AddVersion(GTypeExpressionQueryVersion)
 		.AddData(MakeTypeExpressionWords());
 }
 static const FQueryRegistrar GTypeExpressionQueriesRegistrar(&RegisterTypeExpressionQueries);

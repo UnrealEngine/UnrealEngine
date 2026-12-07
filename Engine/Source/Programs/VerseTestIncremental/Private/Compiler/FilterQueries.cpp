@@ -18,7 +18,7 @@ static constexpr uint32 GFilterSnippetQueryVersion = 3;
 static void RegisterFilterQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&FilterSnippetQuery, "FilterSnippetQuery")
-		.SetVersion(GFilterSnippetQueryVersion);
+		.AddVersion(GFilterSnippetQueryVersion);
 }
 static const FQueryRegistrar GFilterQueriesRegistrar(&RegisterFilterQueries);
 

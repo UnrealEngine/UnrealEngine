@@ -27,11 +27,11 @@ static FRootUsing MakeRootUsing()
 static void RegisterLookupQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&LookupNameQuery, "LookupNameQuery")
-		.SetVersion(GLookupNameQueryVersion)
+		.AddVersion(GLookupNameQueryVersion)
 		.AddData(MakeRootUsing());
 
 	Session.RegisterQuery(&ResolveIdentifierQuery, "ResolveIdentifierQuery")
-		.SetVersion(GResolveIdentifierQueryVersion);
+		.AddVersion(GResolveIdentifierQueryVersion);
 }
 static const FQueryRegistrar GLookupQueriesRegistrar(&RegisterLookupQueries);
 

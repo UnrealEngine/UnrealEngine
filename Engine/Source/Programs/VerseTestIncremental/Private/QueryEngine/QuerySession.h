@@ -162,7 +162,10 @@ public:
 	}
 
 	/**
-	 * Call before the requests of a build, with no query in progress.
+	 * Call before the requests of a build, with no query in progress. The first call makes the queries known, so none
+	 * can be requested or found before it.
+	 * Calls the function of every FQueryRegistrar. A query the session has already is the same registration, started
+	 * over, so its version and data are what this call gave it; a result made under others is stale.
 	 * Destroys every live object; one is loaded again when its handle is read. Then runs the stale check, see InvalidateQueries.
 	 * ChangedExternalQueries are the identities of the external queries that would not give the output they have.
 	 * The session cannot tell, so the host works them out from GetExternalQueries. The others keep their results.
@@ -179,12 +182,17 @@ public:
 	virtual void Execute(const TQueryHandleUntyped& Target) = 0;
 
 	/**
-	 * For the function of an FQueryRegistrar only, which the session calls when it is created. Makes the query known
-	 * to the session by Name, which no other query has. Chain the setters on what it returns: SetVersion is required.
+	 * For the function of an FQueryRegistrar only, which the session calls in BeginSession. Makes the query known
+	 * to the session by Name, which no other query has. Chain the setters on what it returns: AddVersion is required.
+	 * Every BeginSession must register the same queries, each once.
 	 */
 	template <typename TOutput, typename... TInputs>
 	FQueryRegistration& RegisterQuery(void (*Function)(IQueryContext&, TOutput, TInputs...), const ANSICHAR* Name)
 	{
+		if (FQueryRegistration* Existing = ReinitializeQueryRegistration(reinterpret_cast<UPTRINT>(Function), Name))
+		{
+			return *Existing;
+		}
 		return AddQueryRegistration(MakeUnique<FQueryRegistration>(Function, Name));
 	}
 
@@ -248,6 +256,9 @@ public:
 
 protected:
 	virtual FQueryRegistration& AddQueryRegistration(TUniquePtr<FQueryRegistration>&& Registration) = 0;
+
+	/** The registration of the function from an earlier BeginSession, initialized again. Null if there is none. */
+	virtual FQueryRegistration* ReinitializeQueryRegistration(UPTRINT Function, const ANSICHAR* Name) = 0;
 	virtual const FQueryRegistration& FindQueryRegistrationByAddress(UPTRINT Function) = 0;
 
 	/** Makes the execution record of the query, queues it, and creates the slot of its output. */

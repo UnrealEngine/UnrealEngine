@@ -36,16 +36,16 @@ static constexpr uint32 GDesugarProjectQueryVersion = 2;
 static void RegisterDesugarQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&DesugarSnippetQuery, "DesugarSnippetQuery")
-		.SetVersion(GDesugarSnippetQueryVersion);
+		.AddVersion(GDesugarSnippetQueryVersion);
 
 	Session.RegisterQuery(&DesugarModuleQuery, "DesugarModuleQuery")
-		.SetVersion(GDesugarModuleQueryVersion);
+		.AddVersion(GDesugarModuleQueryVersion);
 
 	Session.RegisterQuery(&DesugarPackageQuery, "DesugarPackageQuery")
-		.SetVersion(GDesugarPackageQueryVersion);
+		.AddVersion(GDesugarPackageQueryVersion);
 
 	Session.RegisterQuery(&DesugarProjectQuery, "DesugarProjectQuery")
-		.SetVersion(GDesugarProjectQueryVersion);
+		.AddVersion(GDesugarProjectQueryVersion);
 }
 static const FQueryRegistrar GDesugarQueriesRegistrar(&RegisterDesugarQueries);
 

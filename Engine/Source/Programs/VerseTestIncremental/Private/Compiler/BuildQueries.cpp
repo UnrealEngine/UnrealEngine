@@ -25,7 +25,7 @@ static constexpr uint32 GBuildQueryVersion = 7;
 static void RegisterBuildQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&BuildQuery, "BuildQuery")
-		.SetVersion(GBuildQueryVersion);
+		.AddVersion(GBuildQueryVersion);
 }
 static const FQueryRegistrar GBuildQueriesRegistrar(&RegisterBuildQueries);
 

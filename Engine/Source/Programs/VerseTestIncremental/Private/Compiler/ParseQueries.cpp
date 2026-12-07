@@ -22,7 +22,7 @@ static constexpr uint32 GParseSnippetQueryVersion = 5;
 static void RegisterParseQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&ParseSnippetQuery, "ParseSnippetQuery")
-		.SetVersion(GParseSnippetQueryVersion);
+		.AddVersion(GParseSnippetQueryVersion);
 }
 static const FQueryRegistrar GParseQueriesRegistrar(&RegisterParseQueries);
 

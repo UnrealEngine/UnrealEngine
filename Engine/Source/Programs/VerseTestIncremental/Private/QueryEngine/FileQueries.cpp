@@ -28,18 +28,18 @@ static constexpr uint32 GDirectoryListingQueryVersion = 1;
 static void RegisterFileQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&FileHashQuery, "FileHashQuery")
-		.SetVersion(GFileHashQueryVersion)
+		.AddVersion(GFileHashQueryVersion)
 		.SetExternal();
 
 	Session.RegisterQuery(&ReadFileQuery, "ReadFileQuery")
-		.SetVersion(GReadFileQueryVersion);
+		.AddVersion(GReadFileQueryVersion);
 
 	Session.RegisterQuery(&DirectoryHashQuery, "DirectoryHashQuery")
-		.SetVersion(GDirectoryHashQueryVersion)
+		.AddVersion(GDirectoryHashQueryVersion)
 		.SetExternal();
 
 	Session.RegisterQuery(&DirectoryListingQuery, "DirectoryListingQuery")
-		.SetVersion(GDirectoryListingQueryVersion);
+		.AddVersion(GDirectoryListingQueryVersion);
 }
 static const FQueryRegistrar GFileQueriesRegistrar(&RegisterFileQueries);
 

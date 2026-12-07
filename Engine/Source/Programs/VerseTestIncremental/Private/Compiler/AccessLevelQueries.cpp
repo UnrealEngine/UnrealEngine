@@ -42,11 +42,11 @@ static FAccessLevelWords MakeAccessLevelWords()
 static void RegisterAccessLevelQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&DefinitionAccessLevelQuery, "DefinitionAccessLevelQuery")
-		.SetVersion(GDefinitionAccessLevelQueryVersion)
+		.AddVersion(GDefinitionAccessLevelQueryVersion)
 		.AddData(MakeAccessLevelWords());
 
 	Session.RegisterQuery(&ScopedAccessLevelDefinitionQuery, "ScopedAccessLevelDefinitionQuery")
-		.SetVersion(GScopedAccessLevelDefinitionQueryVersion)
+		.AddVersion(GScopedAccessLevelDefinitionQueryVersion)
 		.AddData(MakeAccessLevelWords());
 }
 static const FQueryRegistrar GAccessLevelQueriesRegistrar(&RegisterAccessLevelQueries);

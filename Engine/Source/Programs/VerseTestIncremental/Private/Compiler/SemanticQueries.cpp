@@ -23,7 +23,7 @@ static constexpr uint32 GSemanticBuildQueryVersion = 2;
 static void RegisterSemanticQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&SemanticBuildQuery, "SemanticBuildQuery")
-		.SetVersion(GSemanticBuildQueryVersion);
+		.AddVersion(GSemanticBuildQueryVersion);
 }
 static const FQueryRegistrar GSemanticQueriesRegistrar(&RegisterSemanticQueries);
 

@@ -27,8 +27,8 @@ enum class EQueryValidation : uint8
 	External,     // Opens nothing the session tracks. Out of date when the host says so, see IQuerySession::BeginSession.
 };
 
-// What a session knows of one query function. IQuerySession::RegisterQuery makes it and returns it, for the setters
-// to be chained.
+// What a session knows of one query function. IQuerySession::RegisterQuery makes it, or starts it over if the session
+// has it already, and returns it for the setters to be chained.
 class FQueryRegistration
 {
 public:
@@ -45,8 +45,9 @@ public:
 	FQueryRegistration(const FQueryRegistration&) = delete;
 	FQueryRegistration& operator=(const FQueryRegistration&) = delete;
 
-	// Required. Bump when the query's code changes.
-	FQueryRegistration& SetVersion(uint32 InVersion);
+	// Required, at least once. Each call feeds one more number to the version hash, so their order counts.
+	// Add the query's own number, bumped when its code changes, then one per piece of shared code it uses.
+	FQueryRegistration& AddVersion(uint32 InVersion);
 
 	// See EQueryValidation::External
 	FQueryRegistration& SetExternal();
@@ -60,15 +61,22 @@ public:
 		return *this;
 	}
 
-	// Makes ReuseResult. The setters cannot be called after it.
-	void Close();
+	// Back to what the constructor made, for the setters to be called again
+	void Initialize();
 
-	uint32 GetVersion() const { return Version; }
+	// Makes ReuseResult. The setters cannot be called after it, until Initialize.
+	void Finalize();
+
+	// False from RegisterQuery or Initialize until Finalize
+	bool IsFinalized() const { return !ReuseResult.IsZero(); }
+
+	// Of every number given to AddVersion, in order
+	const FIoHash& GetVersionHash() const { return VersionHash; }
 	EQueryValidation GetValidation() const { return Validation; }
 
-	// Hash of the version, of the schema of the arguments, and of the type name, schema and saved bytes of each struct
-	// of data. Not part of the identity.
-	// A result is reused only while this is what it was when the query ran.
+	// Hash of the version hash, of the validation, of the schema of the arguments, and of the type name, schema and
+	// saved bytes of each struct of data. Not part of the identity.
+	// A result is reused only while this is what it was when the query ran. Must be finalized.
 	const FIoHash& GetReuseResult() const;
 
 	// The saved bytes of the struct of the type. Asserts if none was added.
@@ -140,8 +148,8 @@ private:
 		TArray64<uint8> Bytes;
 	};
 
-	// Zero until it is set
-	uint32 Version = 0;
+	// Zero until AddVersion is called
+	FIoHash VersionHash;
 
 	EQueryValidation Validation = EQueryValidation::Dependencies;
 
@@ -149,10 +157,10 @@ private:
 	TArray<FData> Data;
 
 	FIoHash ReuseResult;
-	bool bClosed = false;
 };
 
-// Names a function that registers queries with IQuerySession::RegisterQuery. Every session calls it when it is created.
+// Names a function that registers queries with IQuerySession::RegisterQuery. A session calls it in every BeginSession,
+// so it must give the same registrations whenever what it reads outside the program is unchanged.
 // Declare one static instance in each file of queries.
 class FQueryRegistrar
 {

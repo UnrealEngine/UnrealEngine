@@ -24,8 +24,6 @@ FQuerySession::FQuerySession(IQueryFileSystem& InFileSystem)
 {
 	check(GCurrentQuerySession == nullptr);
 	GCurrentQuerySession = this;
-
-	RegisterQueries();
 }
 
 void FQuerySession::RegisterQueries()
@@ -39,8 +37,35 @@ void FQuerySession::RegisterQueries()
 
 	for (const TPair<FIoHash, TUniquePtr<FQueryRegistration>>& Registration : Registrations)
 	{
-		Registration.Value->Close();
+		// Still finalized from the time before: nothing registered it this time
+		if (Registration.Value->IsFinalized())
+		{
+			// Logged first: a failed check prints nothing in this host.
+			UE_LOGF(LogVerseQuerySession, Error, "Query %hs was registered before and is not any more.", Registration.Value->Name);
+		}
+		check(!Registration.Value->IsFinalized());
+
+		Registration.Value->Finalize();
 	}
+}
+
+FQueryRegistration* FQuerySession::ReinitializeQueryRegistration(UPTRINT Function, const ANSICHAR* Name)
+{
+	checkf(bRegistering, TEXT("Query `%hs` was registered outside the function of an FQueryRegistrar."), Name);
+
+	FQueryRegistration* const* Found = RegistrationsByAddress.Find(Function);
+	if (Found == nullptr)
+	{
+		return nullptr;
+	}
+
+	FQueryRegistration* Registration = *Found;
+	checkf(FCStringAnsi::Strcmp(Registration->Name, Name) == 0, TEXT("Query `%hs` was registered before as `%hs`."), Name, Registration->Name);
+
+	// Not finalized: registered earlier in this same pass
+	checkf(Registration->IsFinalized(), TEXT("Query `%hs` was registered twice."), Name);
+	Registration->Initialize();
+	return Registration;
 }
 
 FQueryRegistration& FQuerySession::AddQueryRegistration(TUniquePtr<FQueryRegistration>&& Registration)
@@ -59,7 +84,7 @@ FQueryRegistration& FQuerySession::AddQueryRegistration(TUniquePtr<FQueryRegistr
 
 const FQueryRegistration& FQuerySession::FindQueryRegistrationByAddress(UPTRINT Function)
 {
-	const FQueryRegistration* const* Registration = RegistrationsByAddress.Find(Function);
+	FQueryRegistration* const* Registration = RegistrationsByAddress.Find(Function);
 	if (Registration == nullptr)
 	{
 		// Logged first: a failed check prints nothing in this host.
@@ -100,6 +125,8 @@ void FQuerySession::DestroyLiveObjects()
 void FQuerySession::BeginSession(TConstArrayView<FIoHash> ChangedExternalQueries)
 {
 	check(SuspectChecks.IsEmpty() && PendingQueries.IsEmpty() && WaitingForDependency.IsEmpty() && ReadyToExecute.IsEmpty());
+
+	RegisterQueries();
 
 	DestroyLiveObjects();
 	InvalidateQueries(ExecutionRecords, Handles, SchemaTypes, Registrations, TSet<FIoHash>(ChangedExternalQueries));

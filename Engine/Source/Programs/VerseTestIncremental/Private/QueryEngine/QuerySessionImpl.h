@@ -97,12 +97,13 @@ public:
 
 protected:
 	virtual FQueryRegistration& AddQueryRegistration(TUniquePtr<FQueryRegistration>&& Registration) override;
+	virtual FQueryRegistration* ReinitializeQueryRegistration(UPTRINT Function, const ANSICHAR* Name) override;
 	virtual const FQueryRegistration& FindQueryRegistrationByAddress(UPTRINT Function) override;
 	virtual void EnqueueQuery(FQueryRequest&& Query) override;
 	virtual void RequeueQuery(const FIoHash& QueryIdentity) override;
 
 private:
-	// Fills in Registrations: calls the function of every FQueryRegistrar
+	// Calls the function of every FQueryRegistrar, then finalizes every registration. Can be called again.
 	void RegisterQueries();
 
 	// Null if no query with the base identity is registered
@@ -153,7 +154,7 @@ private:
 	TMap<FIoHash, TUniquePtr<FQueryRegistration>> Registrations;
 
 	// By the address of the query function
-	TMap<UPTRINT, const FQueryRegistration*> RegistrationsByAddress;
+	TMap<UPTRINT, FQueryRegistration*> RegistrationsByAddress;
 
 	// True while the functions of the registrars run
 	bool bRegistering = false;

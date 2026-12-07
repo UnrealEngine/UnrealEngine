@@ -88,18 +88,18 @@ static FDeclarationWords MakeDeclarationWords()
 static void RegisterDeclarationQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&DeclarationQuery, "DeclarationQuery")
-		.SetVersion(GDeclarationQueryVersion)
+		.AddVersion(GDeclarationQueryVersion)
 		.AddData(MakeDeclarationWords());
 
 	Session.RegisterQuery(&SnippetDeclarationsQuery, "SnippetDeclarationsQuery")
-		.SetVersion(GSnippetDeclarationsQueryVersion);
+		.AddVersion(GSnippetDeclarationsQueryVersion);
 
 	Session.RegisterQuery(&ModuleMembersQuery, "ModuleMembersQuery")
-		.SetVersion(GModuleMembersQueryVersion)
+		.AddVersion(GModuleMembersQueryVersion)
 		.AddData(MakeBuiltInModule());
 
 	Session.RegisterQuery(&ModuleMemberQuery, "ModuleMemberQuery")
-		.SetVersion(GModuleMemberQueryVersion);
+		.AddVersion(GModuleMemberQueryVersion);
 }
 static const FQueryRegistrar GDeclarationQueriesRegistrar(&RegisterDeclarationQueries);
 

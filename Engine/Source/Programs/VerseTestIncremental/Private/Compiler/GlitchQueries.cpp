@@ -18,7 +18,7 @@ static constexpr uint32 GSnippetGlitchesQueryVersion = 1;
 static void RegisterGlitchQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&SnippetGlitchesQuery, "SnippetGlitchesQuery")
-		.SetVersion(GSnippetGlitchesQueryVersion);
+		.AddVersion(GSnippetGlitchesQueryVersion);
 }
 static const FQueryRegistrar GGlitchQueriesRegistrar(&RegisterGlitchQueries);
 

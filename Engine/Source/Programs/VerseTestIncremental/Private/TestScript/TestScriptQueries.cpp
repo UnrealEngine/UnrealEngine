@@ -39,13 +39,13 @@ static constexpr uint32 GTestScriptQueryVersion = 3;
 static void RegisterTestScriptQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&TestAssertTextQuery, "TestAssertTextQuery")
-		.SetVersion(GTestAssertTextQueryVersion);
+		.AddVersion(GTestAssertTextQueryVersion);
 
 	Session.RegisterQuery(&TestSemanticAssertQuery, "TestSemanticAssertQuery")
-		.SetVersion(GTestSemanticAssertQueryVersion);
+		.AddVersion(GTestSemanticAssertQueryVersion);
 
 	Session.RegisterQuery(&TestScriptQuery, "TestScriptQuery")
-		.SetVersion(GTestScriptQueryVersion);
+		.AddVersion(GTestScriptQueryVersion);
 }
 static const FQueryRegistrar GTestScriptQueriesRegistrar(&RegisterTestScriptQueries);
 

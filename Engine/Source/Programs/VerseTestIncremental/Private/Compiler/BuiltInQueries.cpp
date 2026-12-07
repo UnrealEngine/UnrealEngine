@@ -31,11 +31,11 @@ FBuiltInModule MakeBuiltInModule()
 static void RegisterBuiltInQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&BuiltInTableQuery, "BuiltInTableQuery")
-		.SetVersion(GBuiltInTableQueryVersion)
+		.AddVersion(GBuiltInTableQueryVersion)
 		.AddData(MakeBuiltInModule());
 
 	Session.RegisterQuery(&BuiltInDefinitionQuery, "BuiltInDefinitionQuery")
-		.SetVersion(GBuiltInDefinitionQueryVersion);
+		.AddVersion(GBuiltInDefinitionQueryVersion);
 }
 static const FQueryRegistrar GBuiltInQueriesRegistrar(&RegisterBuiltInQueries);
 

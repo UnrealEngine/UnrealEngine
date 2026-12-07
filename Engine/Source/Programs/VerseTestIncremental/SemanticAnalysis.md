@@ -198,8 +198,8 @@ Next after it, in dependency order: module member list (merge across snippets an
 
 **Query registration and data** [V, 2026-12-03]: `QueryEngine/QueryRegistry.h/.cpp`.
 
-- Each file of queries has one function that registers them, named by a static `FQueryRegistrar`. A session calls every such function when it is created, so the registry is the session's.
-- `Session.RegisterQuery(&Query, "Query")` returns the `FQueryRegistration`, and `SetVersion`, `SetExternal` and `AddData` each return it again. A version is a named constant under its history comment.
+- Each file of queries has one function that registers them, named by a static `FQueryRegistrar`. A session calls every such function in each `BeginSession`, so the registry is the session's and is made again for every build. A query registered before is the same registration, started over; a result made under another version or other data is stale.
+- `Session.RegisterQuery(&Query, "Query")` returns the `FQueryRegistration`, and `AddVersion`, `SetExternal` and `AddData` each return it again. Each `AddVersion` feeds one more number to the registration's version hash: the query's own first, then one per piece of shared code. A version is a named constant under its history comment.
 - `AddData(Struct)` gives the query a Ness-reflected struct of what it uses that is compiled into the program. The registration keeps the saved bytes. The query reads them with `Context.GetQueryData<T>()`, which loads a struct that the engine destroys when the query returns.
 - `ReuseResult` is a hash of the version, of the schema of the query's arguments, and of each data struct's type name, schema and bytes. A schema covers the structs and enums a type reaches, enumerators included, so renumbering an enum that is an argument makes the query's results stale. It is not part of the identity. It is stamped on a query's result, and the stale check makes a query stale whose stamp is not its registration's.
 - [D] That check cannot fail yet: results live in memory for one session, and a session's registrations do not change. It matters once results are saved between runs.

@@ -397,12 +397,13 @@ private:
 	// so that only the hash queries of those that changed run again.
 	void BeginQuerySession()
 	{
-		const FIoHash FileHashQueryIdentity = QuerySession.FindQueryRegistration(&FileHashQuery).BaseIdentity;
-		const FIoHash DirectoryHashQueryIdentity = QuerySession.FindQueryRegistration(&DirectoryHashQuery).BaseIdentity;
-
 		TArray<FIoHash> Changed;
 		for (const FExternalQuery& Query : QuerySession.GetExternalQueries())
 		{
+			// Looked up here: no query is registered before the first BeginSession, and then there is none to check
+			const FIoHash FileHashQueryIdentity = QuerySession.FindQueryRegistration(&FileHashQuery).BaseIdentity;
+			const FIoHash DirectoryHashQueryIdentity = QuerySession.FindQueryRegistration(&DirectoryHashQuery).BaseIdentity;
+
 			FIoHash NewHash;
 			if (Query.BaseIdentity == FileHashQueryIdentity)
 			{
@@ -1552,10 +1553,10 @@ private:
 	static void RegisterQueries(IQuerySession& Session)
 	{
 		Session.RegisterQuery(&FSession::DesugarReportQuery, "DesugarReportQuery")
-			.SetVersion(DesugarReportQueryVersion);
+			.AddVersion(DesugarReportQueryVersion);
 
 		Session.RegisterQuery(&FSession::ReadQuery, "ReadQuery")
-			.SetVersion(ReadQueryVersion);
+			.AddVersion(ReadQueryVersion);
 	}
 	static inline const FQueryRegistrar QueryRegistrar{&FSession::RegisterQueries};
 

@@ -26,23 +26,28 @@ const FQueryRegistrar* FQueryRegistrar::GetFirst()
 	return GFirstQueryRegistrar;
 }
 
-FQueryRegistration& FQueryRegistration::SetVersion(uint32 InVersion)
+FQueryRegistration& FQueryRegistration::AddVersion(uint32 InVersion)
 {
-	check(!bClosed && InVersion != 0);
-	Version = InVersion;
+	check(!IsFinalized() && InVersion != 0);
+
+	// Chained on the hash so far: the same numbers in another order give another hash
+	FIoHashBuilder Builder;
+	Builder.Update(VersionHash.GetBytes(), sizeof(FIoHash::ByteArray));
+	Builder.Update(&InVersion, sizeof(InVersion));
+	VersionHash = Builder.Finalize();
 	return *this;
 }
 
 FQueryRegistration& FQueryRegistration::SetExternal()
 {
-	check(!bClosed);
+	check(!IsFinalized());
 	Validation = EQueryValidation::External;
 	return *this;
 }
 
 void FQueryRegistration::AddDataBytes(const FDataItemType* Type, TArray64<uint8>&& Bytes)
 {
-	check(!bClosed);
+	check(!IsFinalized());
 	for (const FData& Entry : Data)
 	{
 		checkf(Entry.Type != Type, TEXT("Query `%hs` was given two structs of one type."), Name);
@@ -50,18 +55,27 @@ void FQueryRegistration::AddDataBytes(const FDataItemType* Type, TArray64<uint8>
 	Data.Add(FData{Type, MoveTemp(Bytes)});
 }
 
-void FQueryRegistration::Close()
+void FQueryRegistration::Initialize()
 {
-	check(!bClosed);
-	if (Version == 0)
+	VersionHash = FIoHash();
+	Validation = EQueryValidation::Dependencies;
+	Data.Reset();
+	ReuseResult = FIoHash();
+}
+
+void FQueryRegistration::Finalize()
+{
+	check(!IsFinalized());
+	if (VersionHash.IsZero())
 	{
 		// Logged first: a failed check prints nothing in this host.
 		UE_LOGF(LogVerseQueryRegistry, Error, "Query %hs was registered without a version.", Name);
 	}
-	check(Version != 0);
+	check(!VersionHash.IsZero());
 
 	FIoHashBuilder Builder;
-	Builder.Update(&Version, sizeof(Version));
+	Builder.Update(VersionHash.GetBytes(), sizeof(FIoHash::ByteArray));
+	Builder.Update(&Validation, sizeof(Validation));
 
 	// A saved argument or struct of data means what its schema says, enumerators included
 	const FIoHash ArgumentsSchema = GetArgumentsSchemaHash();
@@ -75,12 +89,11 @@ void FQueryRegistration::Close()
 		Builder.Update(Entry.Bytes.GetData(), static_cast<uint64>(Entry.Bytes.Num()));
 	}
 	ReuseResult = Builder.Finalize();
-	bClosed = true;
 }
 
 const FIoHash& FQueryRegistration::GetReuseResult() const
 {
-	check(bClosed);
+	check(IsFinalized());
 	return ReuseResult;
 }
 

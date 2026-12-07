@@ -36,13 +36,13 @@ static constexpr uint32 GPackageModulesQueryVersion = 3;
 static void RegisterProjectQueries(IQuerySession& Session)
 {
 	Session.RegisterQuery(&ProjectLayoutQuery, "ProjectLayoutQuery")
-		.SetVersion(GProjectLayoutQueryVersion);
+		.AddVersion(GProjectLayoutQueryVersion);
 
 	Session.RegisterQuery(&PackageFilesQuery, "PackageFilesQuery")
-		.SetVersion(GPackageFilesQueryVersion);
+		.AddVersion(GPackageFilesQueryVersion);
 
 	Session.RegisterQuery(&PackageModulesQuery, "PackageModulesQuery")
-		.SetVersion(GPackageModulesQueryVersion);
+		.AddVersion(GPackageModulesQueryVersion);
 }
 static const FQueryRegistrar GProjectQueriesRegistrar(&RegisterProjectQueries);
 
