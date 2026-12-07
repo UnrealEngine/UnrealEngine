@@ -95,7 +95,7 @@ public:
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
 	ENGINE_API void ApplyMigratedPhysicsState(Chaos::FSerializedDataBufferPtr MigratedStateData = nullptr);
-	ENGINE_API bool HasValidPhysicsState() const;
+	ENGINE_API virtual bool HasValidPhysicsState() const override;
 	ENGINE_API void GetConstrainedBodyIds(TPair<FRemoteServerId, FRemoteServerId>& OwnerServerIds, TPair<FRemoteObjectId, FRemoteObjectId>& ObjectIds) const;
 	ENGINE_API bool AreConstrainedComponentsInSameActor() const;
 	ENGINE_API void AddReInitDelegatesToComponents();
