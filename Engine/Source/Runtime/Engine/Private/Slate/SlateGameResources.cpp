@@ -233,7 +233,8 @@ void FSlateGameResources::RemoveAsset(const FAssetData& InRemovedAssetData)
 bool FSlateGameResources::ShouldCache( const FAssetData& InAssetData )
 {
 	// Called for every asset added to the AssetRegistry, so do the cheap class comparison first
-	return InAssetData.AssetClassPath == USlateWidgetStyleAsset::StaticClass()->GetClassPathName()
+	static const FTopLevelAssetPath WidgetStyleAssetClassPath = USlateWidgetStyleAsset::StaticClass()->GetClassPathName();
+	return InAssetData.AssetClassPath == WidgetStyleAssetClassPath
 		&& InAssetData.PackageName.ToString().StartsWith( ContentRootDir, ESearchCase::CaseSensitive );
 }
 
