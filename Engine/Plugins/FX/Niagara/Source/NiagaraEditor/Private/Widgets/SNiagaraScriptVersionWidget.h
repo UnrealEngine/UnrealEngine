@@ -16,6 +16,12 @@ protected:
 	NIAGARAEDITOR_API virtual FText GetInfoHeaderText() const override;
 	NIAGARAEDITOR_API virtual void ExecuteSaveAsAssetAction(FNiagaraAssetVersion AssetVersion) override;
 	virtual UObject* GetVersionedUObject() const override;
+	virtual bool CanExposeAssetVersion(const FGuid& Version) const override;
+	virtual bool CanDeleteAssetVersion(const FGuid& Version) const override;
+	virtual bool EnableAssetVersioning() override;
+	virtual FGuid AddAssetVersion(int32 Major, int32 Minor) override;
+	virtual bool ExposeAssetVersion(const FGuid& Version) override;
+	virtual bool DeleteAssetVersion(const FGuid& Version) override;
 
 private:
 	UNiagaraScript* Script = nullptr;

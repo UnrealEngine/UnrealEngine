@@ -2,6 +2,7 @@
 
 #include "SNiagaraEmitterVersionWidget.h"
 
+#include "AssetOperations/NiagaraEmitterAssetOperations.h"
 #include "AssetToolsModule.h"
 #include "Editor.h"
 #include "NiagaraEmitter.h"
@@ -20,6 +21,38 @@ void SNiagaraEmitterVersionWidget::Construct(const FArguments& InArgs, UNiagaraE
 UObject* SNiagaraEmitterVersionWidget::GetVersionedUObject() const
 {
 	return Emitter;
+}
+
+bool SNiagaraEmitterVersionWidget::CanExposeAssetVersion(const FGuid& Version) const
+{
+	FText Reason;
+	return Emitter != nullptr && UE::Niagara::AssetOperations::CanExposeEmitterVersion(*Emitter, Version, Reason);
+}
+
+bool SNiagaraEmitterVersionWidget::CanDeleteAssetVersion(const FGuid& Version) const
+{
+	FText Reason;
+	return Emitter != nullptr && UE::Niagara::AssetOperations::CanDeleteEmitterVersion(*Emitter, Version, Reason);
+}
+
+bool SNiagaraEmitterVersionWidget::EnableAssetVersioning()
+{
+	return Emitter != nullptr && UE::Niagara::AssetOperations::EnableEmitterVersioning(*Emitter, nullptr, false);
+}
+
+FGuid SNiagaraEmitterVersionWidget::AddAssetVersion(int32 Major, int32 Minor)
+{
+	return Emitter != nullptr ? UE::Niagara::AssetOperations::AddEmitterVersion(*Emitter, Major, Minor, nullptr, false) : FGuid();
+}
+
+bool SNiagaraEmitterVersionWidget::ExposeAssetVersion(const FGuid& Version)
+{
+	return Emitter != nullptr && UE::Niagara::AssetOperations::ExposeEmitterVersion(*Emitter, Version, nullptr, false);
+}
+
+bool SNiagaraEmitterVersionWidget::DeleteAssetVersion(const FGuid& Version)
+{
+	return Emitter != nullptr && UE::Niagara::AssetOperations::DeleteEmitterVersion(*Emitter, Version, nullptr, false);
 }
 
 FText SNiagaraEmitterVersionWidget::GetInfoHeaderText() const

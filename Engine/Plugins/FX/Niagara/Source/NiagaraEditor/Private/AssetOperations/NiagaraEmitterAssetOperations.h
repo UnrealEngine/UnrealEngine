@@ -7,9 +7,33 @@
 
 class FText;
 
-/** The parent an emitter inherits from, as the emitter's Parent menu sets and removes it. */
+/** An emitter asset's versions, as its version panel edits them, and the parent it inherits from, as its Parent menu sets and removes it. */
 namespace UE::Niagara::AssetOperations
 {
+	/** Whether EnableEmitterVersioning would turn versioning on for Emitter: one without it. */
+	bool CanEnableEmitterVersioning(const UNiagaraEmitter& Emitter, FText& OutReason);
+
+	/** Turns versioning on, exposing the emitter's only version, 1.0. False, with nothing changed and OutReason saying why, when CanEnableEmitterVersioning refuses it. */
+	bool EnableEmitterVersioning(UNiagaraEmitter& Emitter, FText* OutReason = nullptr, bool bShouldTransact = true);
+
+	/** Whether AddEmitterVersion would add Major.Minor: versioning must be on, Major at least 1, and the version neither 1.0 nor one the emitter has. */
+	bool CanAddEmitterVersion(const UNiagaraEmitter& Emitter, int32 Major, int32 Minor, FText& OutReason);
+
+	/** Adds version Major.Minor as a copy of the latest version before it, without exposing it, and returns its id. Invalid, with nothing changed and OutReason saying why, when CanAddEmitterVersion refuses it. */
+	FGuid AddEmitterVersion(UNiagaraEmitter& Emitter, int32 Major, int32 Minor, FText* OutReason = nullptr, bool bShouldTransact = true);
+
+	/** Whether ExposeEmitterVersion would expose Version: one of the emitter's, other than the exposed one, with versioning on. */
+	bool CanExposeEmitterVersion(const UNiagaraEmitter& Emitter, const FGuid& Version, FText& OutReason);
+
+	/** Exposes Version, the one a new emitter uses, and shows it in the version selector. False, with nothing changed and OutReason saying why, when CanExposeEmitterVersion refuses it. */
+	bool ExposeEmitterVersion(UNiagaraEmitter& Emitter, const FGuid& Version, FText* OutReason = nullptr, bool bShouldTransact = true);
+
+	/** Whether DeleteEmitterVersion would delete Version: one of the emitter's other than 1.0 and the exposed one. */
+	bool CanDeleteEmitterVersion(const UNiagaraEmitter& Emitter, const FGuid& Version, FText& OutReason);
+
+	/** Deletes Version and its data; what still inherits from it is left to the emitter's version fix-ups. False, with nothing changed and OutReason saying why, when CanDeleteEmitterVersion refuses it. */
+	bool DeleteEmitterVersion(UNiagaraEmitter& Emitter, const FGuid& Version, FText* OutReason = nullptr, bool bShouldTransact = true);
+
 	/**
 	 * Whether SetEmitterParent would have Emitter inherit from NewParent: Emitter must have the version, and NewParent must be a version of an emitter asset other than Emitter that does
 	 * not itself inherit from Emitter. When Emitter is an editor's copy of an asset, which saving writes over the asset, pass that asset as EditedAsset so it cannot become its own ancestor.

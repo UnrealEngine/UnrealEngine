@@ -2,6 +2,7 @@
 
 #include "AssetOperations/NiagaraEmitterAssetOperations.h"
 
+#include "AssetOperations/NiagaraVersionAssetOperations.h"
 #include "Internationalization/Text.h"
 #include "ScopedTransaction.h"
 
@@ -89,6 +90,47 @@ bool RemoveEmitterParent(const FVersionedNiagaraEmitter& Emitter, FText* OutReas
 	Emitter.Emitter->Modify();
 	Data->RemoveParent();
 	return true;
+}
+
+
+bool CanEnableEmitterVersioning(const UNiagaraEmitter& Emitter, FText& OutReason)
+{
+	return VersionAssetOperationsPrivate::CanEnableVersioning(Emitter, Emitter, OutReason);
+}
+
+bool EnableEmitterVersioning(UNiagaraEmitter& Emitter, FText* OutReason, bool bShouldTransact)
+{
+	return VersionAssetOperationsPrivate::EnableVersioning(Emitter, Emitter, OutReason, bShouldTransact);
+}
+
+bool CanAddEmitterVersion(const UNiagaraEmitter& Emitter, int32 Major, int32 Minor, FText& OutReason)
+{
+	return VersionAssetOperationsPrivate::CanAddVersion(Emitter, Emitter, Major, Minor, OutReason);
+}
+
+FGuid AddEmitterVersion(UNiagaraEmitter& Emitter, int32 Major, int32 Minor, FText* OutReason, bool bShouldTransact)
+{
+	return VersionAssetOperationsPrivate::AddVersion(Emitter, Emitter, Major, Minor, OutReason, bShouldTransact);
+}
+
+bool CanExposeEmitterVersion(const UNiagaraEmitter& Emitter, const FGuid& Version, FText& OutReason)
+{
+	return VersionAssetOperationsPrivate::CanExposeVersion(Emitter, Emitter, Version, OutReason);
+}
+
+bool ExposeEmitterVersion(UNiagaraEmitter& Emitter, const FGuid& Version, FText* OutReason, bool bShouldTransact)
+{
+	return VersionAssetOperationsPrivate::ExposeVersion(Emitter, Emitter, Version, OutReason, bShouldTransact);
+}
+
+bool CanDeleteEmitterVersion(const UNiagaraEmitter& Emitter, const FGuid& Version, FText& OutReason)
+{
+	return VersionAssetOperationsPrivate::CanDeleteVersion(Emitter, Emitter, Version, OutReason);
+}
+
+bool DeleteEmitterVersion(UNiagaraEmitter& Emitter, const FGuid& Version, FText* OutReason, bool bShouldTransact)
+{
+	return VersionAssetOperationsPrivate::DeleteVersion(Emitter, Emitter, Version, OutReason, bShouldTransact);
 }
 
 }

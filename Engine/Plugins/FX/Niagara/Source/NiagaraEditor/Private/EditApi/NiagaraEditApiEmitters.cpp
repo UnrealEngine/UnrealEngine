@@ -3,7 +3,6 @@
 #include "EditApi/NiagaraEditApiEmitters.h"
 
 #include "AssetOperations/NiagaraEmitterAssetOperations.h"
-#include "AssetOperations/NiagaraVersionAssetOperations.h"
 #include "EditApi/NiagaraEditApiUtilities.h"
 #include "NiagaraDataInterfaceEmitterBinding.h"
 #include "ScopedTransaction.h"
@@ -161,11 +160,10 @@ void UNiagaraEditApiEmitters::EnableVersioning(UNiagaraEmitter* Emitter, bool bS
 	{
 		return RaiseError<void>(TEXT("Supply a standalone Niagara emitter asset."));
 	}
-	if (!UE::Niagara::AssetOperations::CanEnableVersioning(*Emitter, Reason))
+	if (!UE::Niagara::AssetOperations::EnableEmitterVersioning(*Emitter, &Reason, bShouldTransact))
 	{
 		return RaiseError<void>(Reason.ToString());
 	}
-	UE::Niagara::AssetOperations::EnableVersioning(*Emitter, bShouldTransact);
 }
 
 FNiagaraApiEmitterVersionId UNiagaraEditApiEmitters::AddVersion(UNiagaraEmitter* Emitter, int32 MajorVersion, int32 MinorVersion, bool bShouldTransact)
@@ -175,11 +173,12 @@ FNiagaraApiEmitterVersionId UNiagaraEditApiEmitters::AddVersion(UNiagaraEmitter*
 	{
 		return RaiseError<FNiagaraApiEmitterVersionId>(TEXT("Supply a standalone Niagara emitter asset."));
 	}
-	if (!UE::Niagara::AssetOperations::CanAddVersion(*Emitter, MajorVersion, MinorVersion, Reason))
+	const FGuid Added = UE::Niagara::AssetOperations::AddEmitterVersion(*Emitter, MajorVersion, MinorVersion, &Reason, bShouldTransact);
+	if (!Added.IsValid())
 	{
 		return RaiseError<FNiagaraApiEmitterVersionId>(Reason.ToString());
 	}
-	return FNiagaraApiEmitterVersionId(UE::Niagara::AssetOperations::AddVersion(*Emitter, MajorVersion, MinorVersion, bShouldTransact));
+	return FNiagaraApiEmitterVersionId(Added);
 }
 
 void UNiagaraEditApiEmitters::ExposeVersion(UNiagaraEmitter* Emitter, const FNiagaraApiEmitterVersionId& VersionId, bool bShouldTransact)
@@ -189,11 +188,10 @@ void UNiagaraEditApiEmitters::ExposeVersion(UNiagaraEmitter* Emitter, const FNia
 	{
 		return RaiseError<void>(TEXT("Supply a standalone Niagara emitter asset."));
 	}
-	if (!UE::Niagara::AssetOperations::CanExposeVersion(*Emitter, VersionId.GetGuid(), Reason))
+	if (!UE::Niagara::AssetOperations::ExposeEmitterVersion(*Emitter, VersionId.GetGuid(), &Reason, bShouldTransact))
 	{
 		return RaiseError<void>(Reason.ToString());
 	}
-	UE::Niagara::AssetOperations::ExposeVersion(*Emitter, VersionId.GetGuid(), bShouldTransact);
 }
 
 void UNiagaraEditApiEmitters::DeleteVersion(UNiagaraEmitter* Emitter, const FNiagaraApiEmitterVersionId& VersionId, bool bShouldTransact)
@@ -203,11 +201,10 @@ void UNiagaraEditApiEmitters::DeleteVersion(UNiagaraEmitter* Emitter, const FNia
 	{
 		return RaiseError<void>(TEXT("Supply a standalone Niagara emitter asset."));
 	}
-	if (!UE::Niagara::AssetOperations::CanDeleteVersion(*Emitter, VersionId.GetGuid(), Reason))
+	if (!UE::Niagara::AssetOperations::DeleteEmitterVersion(*Emitter, VersionId.GetGuid(), &Reason, bShouldTransact))
 	{
 		return RaiseError<void>(Reason.ToString());
 	}
-	UE::Niagara::AssetOperations::DeleteVersion(*Emitter, VersionId.GetGuid(), bShouldTransact);
 }
 
 void UNiagaraEditApiEmitters::SetParent(UNiagaraEmitter* Emitter, const FNiagaraApiEmitterVersionId& VersionId, UNiagaraEmitter* Parent, const FNiagaraApiEmitterVersionId& ParentVersionId, bool bShouldTransact)

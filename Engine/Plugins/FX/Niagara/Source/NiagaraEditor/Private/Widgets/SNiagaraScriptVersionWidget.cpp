@@ -2,6 +2,7 @@
 
 #include "SNiagaraScriptVersionWidget.h"
 
+#include "AssetOperations/NiagaraScriptAssetOperations.h"
 #include "AssetToolsModule.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
@@ -22,6 +23,38 @@ void SNiagaraScriptVersionWidget::Construct(const FArguments& InArgs, UNiagaraSc
 UObject* SNiagaraScriptVersionWidget::GetVersionedUObject() const
 {
 	return Script;
+}
+
+bool SNiagaraScriptVersionWidget::CanExposeAssetVersion(const FGuid& Version) const
+{
+	FText Reason;
+	return Script != nullptr && UE::Niagara::AssetOperations::CanExposeScriptVersion(*Script, Version, Reason);
+}
+
+bool SNiagaraScriptVersionWidget::CanDeleteAssetVersion(const FGuid& Version) const
+{
+	FText Reason;
+	return Script != nullptr && UE::Niagara::AssetOperations::CanDeleteScriptVersion(*Script, Version, Reason);
+}
+
+bool SNiagaraScriptVersionWidget::EnableAssetVersioning()
+{
+	return Script != nullptr && UE::Niagara::AssetOperations::EnableScriptVersioning(*Script, nullptr, false);
+}
+
+FGuid SNiagaraScriptVersionWidget::AddAssetVersion(int32 Major, int32 Minor)
+{
+	return Script != nullptr ? UE::Niagara::AssetOperations::AddScriptVersion(*Script, Major, Minor, nullptr, false) : FGuid();
+}
+
+bool SNiagaraScriptVersionWidget::ExposeAssetVersion(const FGuid& Version)
+{
+	return Script != nullptr && UE::Niagara::AssetOperations::ExposeScriptVersion(*Script, Version, nullptr, false);
+}
+
+bool SNiagaraScriptVersionWidget::DeleteAssetVersion(const FGuid& Version)
+{
+	return Script != nullptr && UE::Niagara::AssetOperations::DeleteScriptVersion(*Script, Version, nullptr, false);
 }
 
 FText SNiagaraScriptVersionWidget::GetInfoHeaderText() const

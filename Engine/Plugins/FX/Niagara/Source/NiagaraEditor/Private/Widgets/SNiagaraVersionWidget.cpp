@@ -2,7 +2,6 @@
 
 #include "SNiagaraVersionWidget.h"
 
-#include "AssetOperations/NiagaraVersionAssetOperations.h"
 #include "AssetToolsModule.h"
 #include "DetailLayoutBuilder.h"
 #include "Editor.h"
@@ -380,9 +379,8 @@ int32 SNiagaraVersionWidget::GetDetailWidgetIndex() const
 
 FReply SNiagaraVersionWidget::EnableVersioning()
 {
-	UObject* Asset = GetVersionedUObject();
 	FScopedTransaction Transaction(LOCTEXT("EnableVersioning", "Enable versioning"));
-	if (Asset == nullptr || !UE::Niagara::AssetOperations::EnableVersioning(*Asset, false))
+	if (!EnableAssetVersioning())
 	{
 		return FReply::Handled();
 	}
@@ -393,29 +391,23 @@ FReply SNiagaraVersionWidget::EnableVersioning()
 
 bool SNiagaraVersionWidget::CanExecuteDeleteAction(FNiagaraAssetVersion AssetVersion)
 {
-	const UObject* Asset = GetVersionedUObject();
-	FText Reason;
-	return Asset != nullptr && UE::Niagara::AssetOperations::CanDeleteVersion(*Asset, AssetVersion.VersionGuid, Reason);
+	return CanDeleteAssetVersion(AssetVersion.VersionGuid);
 }
 
 bool SNiagaraVersionWidget::CanExecuteExposeAction(FNiagaraAssetVersion AssetVersion)
 {
-	const UObject* Asset = GetVersionedUObject();
-	FText Reason;
-	return Asset != nullptr && UE::Niagara::AssetOperations::CanExposeVersion(*Asset, AssetVersion.VersionGuid, Reason);
+	return CanExposeAssetVersion(AssetVersion.VersionGuid);
 }
 
 void SNiagaraVersionWidget::ExecuteDeleteAction(FNiagaraAssetVersion AssetVersion)
 {
-	UObject* Asset = GetVersionedUObject();
-	FText Reason;
-	if (Asset == nullptr || !UE::Niagara::AssetOperations::CanDeleteVersion(*Asset, AssetVersion.VersionGuid, Reason))
+	if (!CanDeleteAssetVersion(AssetVersion.VersionGuid))
 	{
 		return;
 	}
 	FScopedTransaction Transaction(LOCTEXT("DeleteVersion", "Delete version"));
 	OnChangeToVersion.ExecuteIfBound(VersionedObject->GetExposedVersion().VersionGuid);
-	UE::Niagara::AssetOperations::DeleteVersion(*Asset, AssetVersion.VersionGuid, false);
+	DeleteAssetVersion(AssetVersion.VersionGuid);
 
 	VersionListWidget->RefreshAllActions(true);
 	VersionInListSelected(VersionedObject->GetExposedVersion());
@@ -424,9 +416,8 @@ void SNiagaraVersionWidget::ExecuteDeleteAction(FNiagaraAssetVersion AssetVersio
 
 void SNiagaraVersionWidget::ExecuteExposeAction(FNiagaraAssetVersion AssetVersion)
 {
-	UObject* Asset = GetVersionedUObject();
 	FScopedTransaction Transaction(LOCTEXT("ExposeVersion", "Expose version"));
-	if (Asset == nullptr || !UE::Niagara::AssetOperations::ExposeVersion(*Asset, AssetVersion.VersionGuid, false))
+	if (!ExposeAssetVersion(AssetVersion.VersionGuid))
 	{
 		return;
 	}
@@ -551,10 +542,9 @@ void SNiagaraVersionWidget::VersionInListSelected(FNiagaraAssetVersion InSelecte
 
 void SNiagaraVersionWidget::AddNewMajorVersion()
 {
-	UObject* Asset = GetVersionedUObject();
 	FScopedTransaction Transaction(LOCTEXT("AddMajorVersion", "Add major version"));
 	FNiagaraAssetVersion LatestVersion = VersionedObject->GetAllAvailableVersions().Last();
-	const FGuid NewVersion = Asset != nullptr ? UE::Niagara::AssetOperations::AddVersion(*Asset, LatestVersion.MajorVersion + 1, 0, false) : FGuid();
+	const FGuid NewVersion = AddAssetVersion(LatestVersion.MajorVersion + 1, 0);
 	if (!NewVersion.IsValid())
 	{
 		return;
@@ -572,10 +562,9 @@ void SNiagaraVersionWidget::AddNewMajorVersion()
 
 void SNiagaraVersionWidget::AddNewMinorVersion()
 {
-	UObject* Asset = GetVersionedUObject();
 	FScopedTransaction Transaction(LOCTEXT("AddMinorVersion", "Add minor version"));
 	FNiagaraAssetVersion LatestVersion = VersionedObject->GetAllAvailableVersions().Last();
-	const FGuid NewVersion = Asset != nullptr ? UE::Niagara::AssetOperations::AddVersion(*Asset, LatestVersion.MajorVersion, LatestVersion.MinorVersion + 1, false) : FGuid();
+	const FGuid NewVersion = AddAssetVersion(LatestVersion.MajorVersion, LatestVersion.MinorVersion + 1);
 	if (!NewVersion.IsValid())
 	{
 		return;

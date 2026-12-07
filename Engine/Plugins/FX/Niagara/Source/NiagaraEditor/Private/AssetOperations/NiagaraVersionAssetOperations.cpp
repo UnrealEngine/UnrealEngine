@@ -3,48 +3,30 @@
 #include "AssetOperations/NiagaraVersionAssetOperations.h"
 
 #include "Internationalization/Text.h"
-#include "NiagaraEmitter.h"
-#include "NiagaraScript.h"
+#include "NiagaraVersionedObject.h"
 #include "ScopedTransaction.h"
+#include "UObject/Object.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraVersionAssetOperations"
 
 namespace UE::Niagara::AssetOperations::VersionAssetOperationsPrivate
 {
-	const FNiagaraVersionedObject* AsVersioned(const UObject& Asset)
-	{
-		if (const UNiagaraEmitter* Emitter = Cast<UNiagaraEmitter>(&Asset))
-		{
-			return Emitter;
-		}
-		return Cast<UNiagaraScript>(&Asset);
-	}
 
-	FNiagaraVersionedObject* AsVersioned(UObject& Asset)
-	{
-		return const_cast<FNiagaraVersionedObject*>(AsVersioned(static_cast<const UObject&>(Asset)));
-	}
-
+namespace
+{
 	FText DescribeVersion(int32 Major, int32 Minor)
 	{
 		return FText::FromString(FString::Printf(TEXT("%d.%d"), Major, Minor));
 	}
 
-	/** The versioned asset, if Asset is one with versioning on, or null with OutReason set. */
-	const FNiagaraVersionedObject* FindVersionedWithVersioning(const UObject& Asset, FText& OutReason)
+	bool RequireVersioning(const UObject& Asset, const FNiagaraVersionedObject& Versioned, FText& OutReason)
 	{
-		const FNiagaraVersionedObject* Versioned = AsVersioned(Asset);
-		if (Versioned == nullptr)
-		{
-			OutReason = FText::Format(LOCTEXT("NotVersionedAsset", "'{0}' is not an emitter or script, so it has no versions."), FText::FromString(Asset.GetPathName()));
-			return nullptr;
-		}
-		if (!Versioned->IsVersioningEnabled())
+		if (!Versioned.IsVersioningEnabled())
 		{
 			OutReason = FText::Format(LOCTEXT("VersioningOff", "'{0}' does not have versioning enabled."), FText::FromString(Asset.GetName()));
-			return nullptr;
+			return false;
 		}
-		return Versioned;
+		return true;
 	}
 
 	/** Version's number in the asset, or null with OutReason set when the asset has no such version. */
@@ -57,20 +39,27 @@ namespace UE::Niagara::AssetOperations::VersionAssetOperationsPrivate
 		}
 		return Found;
 	}
+
+	/** Runs a Can* check for a mutation, passing its reason on when the caller wants it. */
+	template<typename CheckType>
+	bool Check(FText* OutReason, CheckType&& CanCheck)
+	{
+		FText Reason;
+		if (!CanCheck(Reason))
+		{
+			if (OutReason != nullptr)
+			{
+				*OutReason = MoveTemp(Reason);
+			}
+			return false;
+		}
+		return true;
+	}
 }
 
-namespace UE::Niagara::AssetOperations
+bool CanEnableVersioning(const UObject& Asset, const FNiagaraVersionedObject& Versioned, FText& OutReason)
 {
-
-bool CanEnableVersioning(const UObject& Asset, FText& OutReason)
-{
-	const FNiagaraVersionedObject* Versioned = VersionAssetOperationsPrivate::AsVersioned(Asset);
-	if (Versioned == nullptr)
-	{
-		OutReason = FText::Format(LOCTEXT("NotVersionedAsset", "'{0}' is not an emitter or script, so it has no versions."), FText::FromString(Asset.GetPathName()));
-		return false;
-	}
-	if (Versioned->IsVersioningEnabled())
+	if (Versioned.IsVersioningEnabled())
 	{
 		OutReason = FText::Format(LOCTEXT("VersioningOn", "'{0}' already has versioning enabled."), FText::FromString(Asset.GetName()));
 		return false;
@@ -78,102 +67,95 @@ bool CanEnableVersioning(const UObject& Asset, FText& OutReason)
 	return true;
 }
 
-bool EnableVersioning(UObject& Asset, bool bShouldTransact)
+bool EnableVersioning(const UObject& Asset, FNiagaraVersionedObject& Versioned, FText* OutReason, bool bShouldTransact)
 {
-	FText Reason;
-	if (!CanEnableVersioning(Asset, Reason))
+	if (!Check(OutReason, [&](FText& Reason) { return CanEnableVersioning(Asset, Versioned, Reason); }))
 	{
 		return false;
 	}
 	const FScopedTransaction Transaction(LOCTEXT("EnableVersioning", "Enable versioning"), bShouldTransact);
-	VersionAssetOperationsPrivate::AsVersioned(Asset)->EnableVersioning();
+	Versioned.EnableVersioning();
 	return true;
 }
 
-bool CanAddVersion(const UObject& Asset, int32 Major, int32 Minor, FText& OutReason)
+bool CanAddVersion(const UObject& Asset, const FNiagaraVersionedObject& Versioned, int32 Major, int32 Minor, FText& OutReason)
 {
-	const FNiagaraVersionedObject* Versioned = VersionAssetOperationsPrivate::FindVersionedWithVersioning(Asset, OutReason);
-	if (Versioned == nullptr)
+	if (!RequireVersioning(Asset, Versioned, OutReason))
 	{
 		return false;
 	}
 	if (Major < 1 || Minor < 0 || (Major == 1 && Minor == 0))
 	{
-		OutReason = FText::Format(LOCTEXT("InvalidVersionNumber", "{0} is not a version to add; a version is above 1.0, with a major version of at least 1."), VersionAssetOperationsPrivate::DescribeVersion(Major, Minor));
+		OutReason = FText::Format(LOCTEXT("InvalidVersionNumber", "{0} is not a version to add; a version is above 1.0, with a major version of at least 1."), DescribeVersion(Major, Minor));
 		return false;
 	}
-	if (Versioned->GetAllAvailableVersions().ContainsByPredicate([Major, Minor](const FNiagaraAssetVersion& Existing) { return Existing.MajorVersion == Major && Existing.MinorVersion == Minor; }))
+	if (Versioned.GetAllAvailableVersions().ContainsByPredicate([Major, Minor](const FNiagaraAssetVersion& Existing) { return Existing.MajorVersion == Major && Existing.MinorVersion == Minor; }))
 	{
-		OutReason = FText::Format(LOCTEXT("VersionExists", "'{0}' already has version {1}."), FText::FromString(Asset.GetName()), VersionAssetOperationsPrivate::DescribeVersion(Major, Minor));
+		OutReason = FText::Format(LOCTEXT("VersionExists", "'{0}' already has version {1}."), FText::FromString(Asset.GetName()), DescribeVersion(Major, Minor));
 		return false;
 	}
 	return true;
 }
 
-FGuid AddVersion(UObject& Asset, int32 Major, int32 Minor, bool bShouldTransact)
+FGuid AddVersion(const UObject& Asset, FNiagaraVersionedObject& Versioned, int32 Major, int32 Minor, FText* OutReason, bool bShouldTransact)
 {
-	FText Reason;
-	if (!CanAddVersion(Asset, Major, Minor, Reason))
+	if (!Check(OutReason, [&](FText& Reason) { return CanAddVersion(Asset, Versioned, Major, Minor, Reason); }))
 	{
 		return FGuid();
 	}
-	const FScopedTransaction Transaction(Major > VersionAssetOperationsPrivate::AsVersioned(Asset)->GetAllAvailableVersions().Last().MajorVersion ? LOCTEXT("AddMajorVersion", "Add major version") : LOCTEXT("AddMinorVersion", "Add minor version"), bShouldTransact);
-	return VersionAssetOperationsPrivate::AsVersioned(Asset)->AddNewVersion(Major, Minor);
+	const FScopedTransaction Transaction(Major > Versioned.GetAllAvailableVersions().Last().MajorVersion ? LOCTEXT("AddMajorVersion", "Add major version") : LOCTEXT("AddMinorVersion", "Add minor version"), bShouldTransact);
+	return Versioned.AddNewVersion(Major, Minor);
 }
 
-bool CanExposeVersion(const UObject& Asset, const FGuid& Version, FText& OutReason)
+bool CanExposeVersion(const UObject& Asset, const FNiagaraVersionedObject& Versioned, const FGuid& Version, FText& OutReason)
 {
-	const FNiagaraVersionedObject* Versioned = VersionAssetOperationsPrivate::FindVersionedWithVersioning(Asset, OutReason);
-	const FNiagaraAssetVersion* Found = Versioned != nullptr ? VersionAssetOperationsPrivate::FindVersion(Asset, *Versioned, Version, OutReason) : nullptr;
+	const FNiagaraAssetVersion* Found = RequireVersioning(Asset, Versioned, OutReason) ? FindVersion(Asset, Versioned, Version, OutReason) : nullptr;
 	if (Found == nullptr)
 	{
 		return false;
 	}
-	if (Versioned->GetExposedVersion().VersionGuid == Version)
+	if (Versioned.GetExposedVersion().VersionGuid == Version)
 	{
-		OutReason = FText::Format(LOCTEXT("AlreadyExposed", "Version {0} of '{1}' is already the exposed one."), VersionAssetOperationsPrivate::DescribeVersion(Found->MajorVersion, Found->MinorVersion), FText::FromString(Asset.GetName()));
+		OutReason = FText::Format(LOCTEXT("AlreadyExposed", "Version {0} of '{1}' is already the exposed one."), DescribeVersion(Found->MajorVersion, Found->MinorVersion), FText::FromString(Asset.GetName()));
 		return false;
 	}
 	return true;
 }
 
-bool ExposeVersion(UObject& Asset, const FGuid& Version, bool bShouldTransact)
+bool ExposeVersion(const UObject& Asset, FNiagaraVersionedObject& Versioned, const FGuid& Version, FText* OutReason, bool bShouldTransact)
 {
-	FText Reason;
-	if (!CanExposeVersion(Asset, Version, Reason))
+	if (!Check(OutReason, [&](FText& Reason) { return CanExposeVersion(Asset, Versioned, Version, Reason); }))
 	{
 		return false;
 	}
 	const FScopedTransaction Transaction(LOCTEXT("ExposeVersion", "Expose version"), bShouldTransact);
-	VersionAssetOperationsPrivate::AsVersioned(Asset)->ExposeVersion(Version);
+	Versioned.ExposeVersion(Version);
 	return true;
 }
 
-bool CanDeleteVersion(const UObject& Asset, const FGuid& Version, FText& OutReason)
+bool CanDeleteVersion(const UObject& Asset, const FNiagaraVersionedObject& Versioned, const FGuid& Version, FText& OutReason)
 {
-	const FNiagaraVersionedObject* Versioned = VersionAssetOperationsPrivate::FindVersionedWithVersioning(Asset, OutReason);
-	const FNiagaraAssetVersion* Found = Versioned != nullptr ? VersionAssetOperationsPrivate::FindVersion(Asset, *Versioned, Version, OutReason) : nullptr;
+	const FNiagaraAssetVersion* Found = RequireVersioning(Asset, Versioned, OutReason) ? FindVersion(Asset, Versioned, Version, OutReason) : nullptr;
 	if (Found == nullptr)
 	{
 		return false;
 	}
-	if (Versioned->GetExposedVersion().VersionGuid == Version || (Found->MajorVersion == 1 && Found->MinorVersion == 0))
+	if (Versioned.GetExposedVersion().VersionGuid == Version || (Found->MajorVersion == 1 && Found->MinorVersion == 0))
 	{
-		OutReason = FText::Format(LOCTEXT("CannotDeleteVersion", "Version {0} of '{1}' is the exposed one or 1.0, which cannot be deleted; expose another version first, or keep 1.0."), VersionAssetOperationsPrivate::DescribeVersion(Found->MajorVersion, Found->MinorVersion), FText::FromString(Asset.GetName()));
+		OutReason = FText::Format(LOCTEXT("CannotDeleteVersion", "Version {0} of '{1}' is the exposed one or 1.0, which cannot be deleted; expose another version first, or keep 1.0."), DescribeVersion(Found->MajorVersion, Found->MinorVersion), FText::FromString(Asset.GetName()));
 		return false;
 	}
 	return true;
 }
 
-bool DeleteVersion(UObject& Asset, const FGuid& Version, bool bShouldTransact)
+bool DeleteVersion(const UObject& Asset, FNiagaraVersionedObject& Versioned, const FGuid& Version, FText* OutReason, bool bShouldTransact)
 {
-	FText Reason;
-	if (!CanDeleteVersion(Asset, Version, Reason))
+	if (!Check(OutReason, [&](FText& Reason) { return CanDeleteVersion(Asset, Versioned, Version, Reason); }))
 	{
 		return false;
 	}
 	const FScopedTransaction Transaction(LOCTEXT("DeleteVersion", "Delete version"), bShouldTransact);
-	VersionAssetOperationsPrivate::AsVersioned(Asset)->DeleteVersion(Version);
+	Versioned.DeleteVersion(Version);
 	return true;
 }
 

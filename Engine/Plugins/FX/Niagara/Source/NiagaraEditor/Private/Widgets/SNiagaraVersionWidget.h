@@ -72,6 +72,14 @@ protected:
 
 	/** The asset that owns the version data, so edits to it can be recorded for undo. */
 	virtual UObject* GetVersionedUObject() const { return nullptr; }
+
+	/** The version operations for the asset's type, which refuse when the widget has no asset. */
+	virtual bool CanExposeAssetVersion(const FGuid& Version) const { return false; }
+	virtual bool CanDeleteAssetVersion(const FGuid& Version) const { return false; }
+	virtual bool EnableAssetVersioning() { return false; }
+	virtual FGuid AddAssetVersion(int32 Major, int32 Minor) { return FGuid(); }
+	virtual bool ExposeAssetVersion(const FGuid& Version) { return false; }
+	virtual bool DeleteAssetVersion(const FGuid& Version) { return false; }
 	
 private:
 	FNiagaraVersionedObject* VersionedObject = nullptr;
