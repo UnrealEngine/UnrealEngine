@@ -493,7 +493,12 @@ void UVerseAssetPtr::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 		{
 			if (!Object)
 			{
-				SetAssetPath(FString());
+				// Assigned like SetAssetPath, but not reported to snapshot consumers: their snapshot is of the deleted asset, which no
+				// path resolves anymore, and the force delete replaces every reference to it, so the cleared path leaves nothing stale.
+				const FSoftObjectPath PreviousPath = AssetForEditor.ToSoftObjectPath();
+				AssetForEditor.Reset();
+				SyncAssetPath(/*bReportToSnapshotConsumers*/ false, &PreviousPath);
+				PostSetAssetPath();
 			}
 		}
 	}
