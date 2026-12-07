@@ -1,9 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import { ContextualLogger } from '../common/logger'
 import { PerforceContext } from '../common/perforce'
 import { SharedAnswer } from '../common/shared-answer'
 import { AutoBranchUpdater, branchmapHeads } from './autobranchupdater'
+import { GraphBot } from './graphbot'
+import { RoboArgs } from './roboargs'
 
 const colors = require('colors')
 colors.enable()
@@ -175,6 +180,95 @@ export async function runTests(parentLogger: ContextualLogger) {
 
 		AutoBranchUpdater.branchmapHeads = null
 		AutoBranchUpdater.config = savedConfig
+	}
+
+	// ---------------- a branchmap whose graph won't build ----------------
+	{
+		const botname = 'loopbot'
+		const loopText = JSON.stringify({
+			slackChannel: 'C1',
+			branches: [
+				{ name: 'A', rootPath: '//Test/A/...', flowsTo: ['B'], forceFlowTo: ['B'] },
+				{ name: 'B', rootPath: '//Test/B/...', flowsTo: ['A'], forceFlowTo: ['A'] },
+			]
+		})
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'robo-abu-'))
+		const savedConfig = AutoBranchUpdater.config
+		const savedArgs = RoboArgs.args
+		const savedDataDirectory = GraphBot.dataDirectory
+		const hadDefaultServer = PerforceContext.servers.has('default')
+		try {
+			fs.writeFileSync(path.join(dir, `${botname}.branchmap.json`), loopText)
+			RoboArgs.Init({vault: '/nonexistent-vault-for-tests', devMode: true} as any)   // devMode keeps alerts off Slack
+			AutoBranchUpdater.config = { rootPath: '', workspace: { directory: dir, name: 'test' }, devMode: true }
+
+			// reload: refused before the bot is stopped
+			let stops = 0
+			const graphBot = {
+				filename: `${botname}.branchmap.json`,
+				branchGraph: { botname },
+				getSlackMessages: () => null,
+				ensureStopping: () => { ++stops; return true },
+				pendingMigrationsIn: async () => ({ refuse: [], retry: [] }),
+			}
+			const errors: string[] = []
+			const updater: any = Object.create(AutoBranchUpdater.prototype)
+			Object.assign(updater, { graphBot, workspace: { directory: dir },
+				abuLogger: Object.assign(Object.create(logger), { error: (msg: string) => { errors.push(msg) } }),
+				lastCl: 2, prevLastCl: 1, filePath: `//x/${botname}.branchmap.json` })
+			await updater._tryReloadBranchDefs()
+			assert(stops === 0 && errors.some(msg => msg.indexOf('forced flow loop') >= 0),
+				'a reload whose graph would not build is refused before the bot stops', {stops, errors})
+
+			// a failed sync once the bot is stopping: the old bots run again and the change is retried
+			const okText = JSON.stringify({ slackChannel: 'C1', branches: [{ name: 'A', rootPath: '//Test/A/...' }] })
+			fs.writeFileSync(path.join(dir, `${botname}.branchmap.json`), okText)
+			let cancels = 0
+			let reinits = 0
+			Object.assign(graphBot, {
+				ensureStopping: () => { ++stops; return false },
+				cancelReload: async () => { ++cancels },
+				reinitFromBranchGraphsObject: async () => { ++reinits },
+			})
+			updater.p4 = { sync: async () => { throw new Error('P4 Error: connect failed') } }
+			Object.assign(updater, { lastCl: 3, prevLastCl: 2 })
+			await updater._tryReloadBranchDefs()
+			for (let wait = 0; wait < 5 && cancels === 0; ++wait) {
+				await new Promise(resolve => setImmediate(resolve))
+			}
+			assert(stops === 1 && cancels === 1 && reinits === 0 && updater.lastCl === 2,
+				'a reload whose sync fails restarts the old bots and is retried', {stops, cancels, reinits, lastCl: updater.lastCl})
+
+			// cancelReload clears the reload, so Restart and later reloads are accepted again
+			for (const state of [{ lastError: 'crashed' }, { shuttingDown: true }]) {
+				const stopped: any = Object.create(GraphBot.prototype)
+				Object.assign(stopped, { reloadPending: true, tickLoopDone: Promise.resolve(), botLogger: logger,
+					waitForQueuedRequests: async () => {}, branchGraph: { botname, branches: [], config: { checkIntervalSecs: 30 } }, ...state })
+				await stopped.cancelReload()
+				assert(stopped.reloadPending === false && !stopped.isRunningBots() && stopped.ensureStopping() === false,
+					'cancelReload clears the reload and starts no bots that should stay stopped', state)
+			}
+
+			// startup: halts, as a branchmap that fails validation does
+			fs.writeFileSync(path.join(dir, `${botname}.branchmap.json`), loopText)
+			GraphBot.dataDirectory = dir
+			if (!hadDefaultServer) {
+				PerforceContext.servers.set('default', {} as any)
+			}
+			const startup = await GraphBot.CreateAsync(botname, {} as any, '').then(() => 'started', (err: Error) => String(err))
+			assert(startup.indexOf('forced flow loop') >= 0, 'a branchmap whose graph would not build halts startup', startup)
+		}
+		finally {
+			if (!hadDefaultServer) {
+				PerforceContext.servers.delete('default')
+			}
+			GraphBot.dataDirectory = savedDataDirectory
+			if (savedArgs) {
+				RoboArgs.Init(savedArgs)
+			}
+			AutoBranchUpdater.config = savedConfig
+			fs.rmSync(dir, { recursive: true, force: true })
+		}
 	}
 
 	if (fails > 0) {

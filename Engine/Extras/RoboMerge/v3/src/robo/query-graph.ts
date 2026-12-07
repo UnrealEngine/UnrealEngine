@@ -12,7 +12,7 @@ import { addBranchGraph, Graph } from './graph';
 export interface PublishedBranchmap {
 	botname: string
 	config: BotConfig
-	definition: BranchGraphDefinition | null // null: the bot runs with no branches, its branchmap having failed to load
+	definition: BranchGraphDefinition | null // null: no branches
 }
 
 // A copy, taken before the bot builds its graph: building changes the definition it is given
@@ -26,7 +26,7 @@ export interface QueryGraph {
 }
 
 // The graph the bot process built from these branchmaps. A bot whose branchmap won't build here has no nodes,
-// as when its branchmap fails to load in the bot process, so it can't hold up the others.
+// so it can't hold up the others.
 export function buildQueryGraph(published: PublishedBranchmap[], logger: ContextualLogger): QueryGraph {
 	const graph = new Graph
 	const branchGraphs: BranchGraph[] = []

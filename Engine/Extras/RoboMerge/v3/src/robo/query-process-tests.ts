@@ -120,7 +120,7 @@ export async function runTests(parentLogger: ContextualLogger): Promise<number> 
 		assert(buildQueryGraph([copiedAfter], logger).branchGraphs[0].branches.length === 0, 'a copy of a built definition does not build')
 	})
 
-	await check('a bot whose branchmap failed to load', async () => {
+	await check('a bot published with no definition', async () => {
 		const parsed = await BranchDefs.parseAndValidate(logger, JSON.stringify(mainBot), false, 'MAINBOT')
 		const query = buildQueryGraph([publishBranchmap('MAINBOT', parsed.config, null)], logger)
 		assert(query.branchGraphs[0].branches.length === 0, 'has no nodes')

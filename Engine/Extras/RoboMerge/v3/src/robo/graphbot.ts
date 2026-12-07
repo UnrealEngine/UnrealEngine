@@ -82,39 +82,30 @@ export class GraphBot implements BotEventHandler {
 		const fileText = require('fs').readFileSync(branchSettingsPath, 'utf8')
 
 		const result = await BranchDefs.parseAndValidate(graphBot.botLogger, fileText, false, botname)
+		let startupError: string | null = null
 		if (!result.branchGraphDef) {
-			const parseError = result.validationErrors.length === 0 ? 'Failed to parse' : result.validationErrors.join('\n')
+			startupError = result.validationErrors.length === 0 ? 'Failed to parse' : result.validationErrors.join('\n')
+		}
+		else {
+			graphBot.branchGraph.config = result.config
+			graphBot.published = publishBranchmap(botname, result.config, result.branchGraphDef)
+			try {
+				graphBot.branchGraph._initFromBranchDefInternal(result.branchGraphDef)
+			}
+			catch (exc) {
+				startupError = String(exc)
+			}
+		}
+
+		// any branchmap error halts the service: a bot left out changes how the others behave
+		if (startupError !== null) {
 			const file: SlackFile = {
-				content: parseError,
+				content: startupError,
 				channels: RoboArgs.slackAlertChannel,
 				filename: "branchspecerrors.txt"
 			}
 			await postToRobomergeAlerts(`@here Failed to create bot ${botname.toUpperCase()}.\nHalting service startup.`, [file])
-			throw new Error(parseError)
-		}
-
-		graphBot.branchGraph.config = result.config
-		graphBot.published = publishBranchmap(botname, result.config, result.branchGraphDef)
-
-		let error: string | null = null
-		try {
-			graphBot.branchGraph._initFromBranchDefInternal(result.branchGraphDef)
-		}
-		catch (exc) {
-			// reset - don't keep a partially configured bot around
-			graphBot.branchGraph = new BranchGraph(botname)
-			graphBot.branchGraph.config = result.config
-			graphBot.branchGraph._initFromBranchDefInternal(null)
-			graphBot.published.definition = null
-			error = String(exc);
-			graphBot.branchmapLoadFailed = true
-		}
-
-		// start empty bot on error - can be fixed up by branch definition check-in
-		if (error) {
-			const msg = `Problem starting up bot ${botname.toUpperCase()}: ${error}`
-			graphBot.botLogger.error(msg);
-			await postToRobomergeAlerts(`@here ${msg}`)
+			throw new Error(startupError)
 		}
 
 		// Former-name -> current-name migrations, applied inside CreateAsync before its
@@ -136,10 +127,6 @@ export class GraphBot implements BotEventHandler {
 			.filter(branch => branch.config.previousNames && branch.config.previousNames.length > 0)
 			.map(branch => ({ newName: branch.upperName, previousNames: branch.config.previousNames! }))
 	}
-
-	/** Set when this bot's branchmap failed to build at startup and it runs empty, so its
-	 *  graph says nothing about what it declares. */
-	branchmapLoadFailed = false
 
 	/** This bot as the migration code sees it, optionally with a different branch graph. */
 	asMigrationBot(branchGraph: BranchGraph = this.branchGraph): MigrationBot {
@@ -166,7 +153,7 @@ export class GraphBot implements BotEventHandler {
 			newGraph._initFromBranchDefInternal(JSON.parse(JSON.stringify(def)))
 		}
 		catch (err) {
-			// the reload itself reports a branchmap that cannot be built
+			// the reload refuses a branchmap that cannot be built before asking
 			return result
 		}
 
@@ -203,9 +190,8 @@ export class GraphBot implements BotEventHandler {
 
 		return result
 	}
-	/** Nodes and edges with persisted state that `newGraph` no longer declares. Normally only
-	 *  what the current branchmap declares; every record if it failed to load at startup (its
-	 *  graph is empty then). Names are this bot's. */
+	/** Nodes and edges with persisted state that the current branchmap declares and `newGraph`
+	 *  no longer does. Names are this bot's. */
 	private droppedWithState(newGraph: BranchGraph) {
 		const dropped: { what: string, node: string[], target?: string[] }[] = []
 		const namesOf = (name: string) => {
@@ -214,9 +200,6 @@ export class GraphBot implements BotEventHandler {
 		}
 		const declares = (node: string, target?: string) => {
 			const branch = this.branchGraph.getBranch(node)
-			if (this.branchmapLoadFailed) {
-				return true
-			}
 			return !!branch && (!target || branch.flowsTo.some(flow => this.branchGraph.getBranch(flow)?.upperName === target))
 		}
 		for (const [node, record] of Object.entries(this.settings.object)) {
@@ -409,7 +392,7 @@ export class GraphBot implements BotEventHandler {
 		// A queued request can crash the bot while a reload is under way: leave it stopped, as
 		// any other crash does, so Restart runs the startup cleanup
 		if (this.lastError) {
-			this.botLogger.info(`Not starting ${this.branchGraph.botname} after reloading branch definitions: it crashed. Use Restart.`)
+			this.botLogger.info(`Not starting ${this.branchGraph.botname}: it crashed. Use Restart.`)
 			return
 		}
 		this.startBotsAsync()
@@ -813,6 +796,19 @@ export class GraphBot implements BotEventHandler {
 		return wasAlreadyStopping
 	}
 
+	/** Undoes ensureStopping when the reload can't go ahead: the bots run again on the graph they had. */
+	async cancelReload() {
+		try {
+			await this.tickLoopDone
+			await this.waitForQueuedRequests()
+		}
+		finally {
+			this.reloadPending = false
+		}
+		this.botLogger.info(`Restarting monitoring ${this.branchGraph.botname} branches: branch definitions not reloaded`)
+		this.runbots()
+	}
+
 	onBlockage(_: Blockage) {
 		// send a red badge if this is the only conflict, i.e. was green before
 		if (this.getNumBlockages() === 1) {
@@ -878,7 +874,6 @@ export class GraphBot implements BotEventHandler {
 			this.branchGraph.config = config
 			this.branchGraph._initFromBranchDefInternal(branchGraphs)
 			this.published = published
-			this.branchmapLoadFailed = false
 
 			// inform listeners of reload (allows main.js to init workspaces)
 			for (const listener of this.reloadAsyncListeners) {

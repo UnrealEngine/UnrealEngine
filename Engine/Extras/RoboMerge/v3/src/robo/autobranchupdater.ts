@@ -8,6 +8,7 @@ import { Change, P4_FORCE, PerforceContext, Workspace } from '../common/perforce
 import { SharedAnswer } from '../common/shared-answer';
 import { Bot } from './bot-interfaces';
 import { BranchDefs } from './branchdefs';
+import { BranchGraph } from './branchgraph';
 import { GraphBot } from './graphbot';
 import { postToRobomergeAlerts } from './notifications';
 import { RoboArgs } from './roboargs';
@@ -248,10 +249,23 @@ export class AutoBranchUpdater implements Bot {
 		const botname = this.graphBot.branchGraph.botname
 
 		const result = await BranchDefs.parseAndValidate(this.abuLogger, branchGraphText, false, botname)
-		if (!result.branchGraphDef) {
+		const validationErrors = result.validationErrors
+		if (result.branchGraphDef) {
+			// building runs checks validation doesn't (e.g. forced flow loops): try it before stopping the bot
+			const trialGraph = new BranchGraph(botname)
+			trialGraph.config = result.config
+			try {
+				// a copy: building changes the definition
+				trialGraph._initFromBranchDefInternal(JSON.parse(JSON.stringify(result.branchGraphDef)))
+			}
+			catch (err) {
+				validationErrors.push(String(err))
+			}
+		}
+		if (!result.branchGraphDef || validationErrors.length > 0) {
 			let errText = `Failed to parse/validate branch specs file for ${botname}`
 			errText += await this.describeLikelyAuthors()
-			const validationErrorText = result.validationErrors.join('\n')
+			const validationErrorText = validationErrors.join('\n')
 			const file: SlackFile = {
 				content: validationErrorText,
 				channels: RoboArgs.slackAlertChannel,
@@ -325,18 +339,35 @@ export class AutoBranchUpdater implements Bot {
 		// NOTE: not awaiting next tick. Waiters on this function carry on as soon as we return
 		// this doesn't wait until all the branch bots have stopped, but that's ok - we're creating a new set of branch bots
 		process.nextTick(async () => {
-			await this.p4.sync(this.workspace, this.filePath, {okToFail:AutoBranchUpdater.config.devMode})
-
-			this.abuLogger.info(`Branch spec change detected: reloading ${botname} from CL#${this.lastCl}`)
-
-			await this.graphBot.reinitFromBranchGraphsObject(result.config, result.branchGraphDef!)
-
-			const mirrorWorkspace = AutoBranchUpdater.getMirrorWorkspace(this.graphBot)
-			if (!mirrorWorkspace) {
+			try {
+				await this.p4.sync(this.workspace, this.filePath, {okToFail:AutoBranchUpdater.config.devMode})
+			}
+			catch (err) {
+				// nothing has changed yet: run the old bots again and pick the change up next tick
+				this.abuLogger.warn(sanitizeError(`Branchmap for ${botname} not reloaded yet, will retry: could not sync it: ${err}`))
+				this.lastCl = this.prevLastCl
+				this.lastModifiedTime = undefined
+				await this.graphBot.cancelReload()
 				return
 			}
 
-			await this.updateMirror(mirrorWorkspace)
+			this.abuLogger.info(`Branch spec change detected: reloading ${botname} from CL#${this.lastCl}`)
+
+			// not caught: a reload that fails part way leaves the bot half built, and a restart loads it cleanly
+			await this.graphBot.reinitFromBranchGraphsObject(result.config, result.branchGraphDef!)
+
+			try {
+				const mirrorWorkspace = AutoBranchUpdater.getMirrorWorkspace(this.graphBot)
+				if (mirrorWorkspace) {
+					await this.updateMirror(mirrorWorkspace)
+				}
+			}
+			catch (err) {
+				// the reload itself worked
+				this.abuLogger.printException(err, `Branchmap for ${botname} reloaded, but updating its mirror failed`)
+				postToRobomergeAlerts(`Branchmap for ${botname} reloaded, but updating its mirror failed: ${err}`)
+					.catch(alertErr => this.abuLogger.printException(alertErr, 'Could not post mirror failure'))
+			}
 		})
 	}
 
