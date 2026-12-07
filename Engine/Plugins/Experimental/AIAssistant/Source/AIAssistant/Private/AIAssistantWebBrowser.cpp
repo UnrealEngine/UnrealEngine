@@ -942,6 +942,13 @@ bool SAIAssistantWebBrowser::SwitchExternalAgentInPlace()
 	return true;
 }
 
+bool SAIAssistantWebBrowser::HasUndeliveredToolResults() const
+{
+	check(IsInGameThread());
+	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+	return MaybeWebApplication.IsValid() && MaybeWebApplication->HasUndeliveredToolResults();
+}
+
 void SAIAssistantWebBrowser::UpdateAvailableAgents()
 {
 	WithWebApplication(

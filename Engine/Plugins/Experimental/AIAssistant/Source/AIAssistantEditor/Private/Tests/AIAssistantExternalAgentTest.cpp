@@ -1241,6 +1241,90 @@ void FAIAssistantExternalAgentTest::Define()
 
 			TestFalse(TEXT("Waits"), Wait.ShouldWait(1.0));
 		});
+
+		It(TEXT("Lets a switch through after a stop while the page still owes tool results"),
+			[this]() -> void
+		{
+			// An in-place switch keeps the page, so the results still reach it.
+			FExternalAgentSwitchWait Wait;
+			Wait.HandleSwitchRequested(1.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Started), 0.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Stopped), 2.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Complete), 2.0);
+
+			TestFalse(TEXT("Waits"), Wait.ShouldWait(2.0, /*bHasUndeliveredToolResults*/ true));
+		});
+
+		It(TEXT("Holds a browser replacement until the page has the editor's tool results"),
+			[this]() -> void
+		{
+			FExternalAgentSwitchWait Wait;
+			Wait.HandleSwitchRequested(1.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Started), 0.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Stopped), 2.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Complete), 2.0);
+
+			if (!TestTrue(
+				TEXT("Holds the replacement"), Wait.ShouldHoldReplacementForToolResults(2.0)))
+			{
+				return;
+			}
+			TestTrue(TEXT("Waits while results are undelivered"),
+				Wait.ShouldWait(3.0, /*bHasUndeliveredToolResults*/ true));
+			TestFalse(TEXT("Waits once the results are delivered"),
+				Wait.ShouldWait(3.0, /*bHasUndeliveredToolResults*/ false));
+		});
+
+		It(TEXT("Releases a held replacement once the page reports nothing for the longest wait"),
+			[this, MaxWait]() -> void
+		{
+			FExternalAgentSwitchWait Wait;
+			Wait.HandleSwitchRequested(1.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Stopped), 2.0);
+			if (!TestTrue(
+				TEXT("Holds the replacement"), Wait.ShouldHoldReplacementForToolResults(2.0)))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Waits just before the longest wait ends"),
+				Wait.ShouldWait(2.0 + MaxWait - 0.01, /*bHasUndeliveredToolResults*/ true));
+			TestFalse(TEXT("Waits once the longest wait ends"),
+				Wait.ShouldWait(2.0 + MaxWait, /*bHasUndeliveredToolResults*/ true));
+			// The retry that follows must replace the browser rather than hold it again.
+			TestFalse(TEXT("Holds again once the longest wait ends"),
+				Wait.ShouldHoldReplacementForToolResults(2.0 + MaxWait));
+		});
+
+		It(TEXT("Forgets a held replacement on reset"), [this]() -> void
+		{
+			FExternalAgentSwitchWait Wait;
+			Wait.HandleSwitchRequested(1.0);
+			if (!TestTrue(
+				TEXT("Holds the replacement"), Wait.ShouldHoldReplacementForToolResults(1.0)))
+			{
+				return;
+			}
+			Wait.Reset();
+
+			TestFalse(TEXT("Waits"), Wait.ShouldWait(1.0, /*bHasUndeliveredToolResults*/ true));
+		});
+
+		It(TEXT("Lets a later switch request decide again instead of waiting on a held replacement"),
+			[this]() -> void
+		{
+			// The later request may switch in place, which keeps the page and its results.
+			FExternalAgentSwitchWait Wait;
+			Wait.HandleSwitchRequested(1.0);
+			if (!TestTrue(
+				TEXT("Holds the replacement"), Wait.ShouldHoldReplacementForToolResults(1.0)))
+			{
+				return;
+			}
+			Wait.HandleSwitchRequested(5.0);
+
+			TestFalse(TEXT("Waits"), Wait.ShouldWait(5.0, /*bHasUndeliveredToolResults*/ true));
+		});
 	});
 
 	Describe(TEXT("GetAvailableAgents"), [this]() -> void

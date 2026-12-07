@@ -1447,17 +1447,33 @@ namespace UE::AIAssistant
 	void FExternalAgentSwitchWait::HandleSwitchRequested(double NowSeconds)
 	{
 		RequestedSeconds = NowSeconds;
+		bReplacementHeldForToolResults = false;
 	}
 
-	bool FExternalAgentSwitchWait::ShouldWait(double NowSeconds) const
+	bool FExternalAgentSwitchWait::ShouldWait(
+		double NowSeconds, bool bHasUndeliveredToolResults) const
 	{
-		const double QuietSinceSeconds = FMath::Max(RequestedSeconds, LastEventSeconds.Get(RequestedSeconds));
-		if (NowSeconds >= QuietSinceSeconds + MaxWaitSeconds)
+		if (HasExpired(NowSeconds))
 		{
 			return false;
 		}
 		return !GeneratingConversations.IsEmpty()
-			|| (LastCompleteSeconds.IsSet() && NowSeconds < *LastCompleteSeconds + NextRoundWaitSeconds);
+			|| (LastCompleteSeconds.IsSet()
+				&& NowSeconds < *LastCompleteSeconds + NextRoundWaitSeconds)
+			|| (bReplacementHeldForToolResults && bHasUndeliveredToolResults);
+	}
+
+	bool FExternalAgentSwitchWait::ShouldHoldReplacementForToolResults(double NowSeconds)
+	{
+		bReplacementHeldForToolResults = !HasExpired(NowSeconds);
+		return bReplacementHeldForToolResults;
+	}
+
+	bool FExternalAgentSwitchWait::HasExpired(double NowSeconds) const
+	{
+		const double QuietSinceSeconds =
+			FMath::Max(RequestedSeconds, LastEventSeconds.Get(RequestedSeconds));
+		return NowSeconds >= QuietSinceSeconds + MaxWaitSeconds;
 	}
 
 	void FExternalAgentSwitchWait::Reset()
@@ -1466,6 +1482,7 @@ namespace UE::AIAssistant
 		StoppedConversations.Reset();
 		LastCompleteSeconds.Reset();
 		LastEventSeconds.Reset();
+		bReplacementHeldForToolResults = false;
 	}
 }
 

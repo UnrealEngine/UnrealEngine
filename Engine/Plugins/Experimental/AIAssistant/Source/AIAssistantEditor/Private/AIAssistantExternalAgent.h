@@ -285,8 +285,9 @@ namespace UE::AIAssistant
 		TMap<FString, TFunction<void()>> Requests;
 	};
 
-	// Delays browser replacement while a turn runs. Rebuilding during a turn can discard the
-	// reply to the tool call that changed the agent settings.
+	// Delays browser replacement while a turn runs, and a held replacement while the page still
+	// lacks the editor's tool results. Rebuilding during a turn can discard the reply to the tool
+	// call that changed the agent settings.
 	class FExternalAgentSwitchWait
 	{
 	public:
@@ -299,15 +300,26 @@ namespace UE::AIAssistant
 		void HandleConversationUpdated(const FConversationUpdateEvent& Event, double NowSeconds);
 
 		// Each request restarts the timeout, so an older request cannot cut a later one short.
+		// It also drops a held replacement: the refresh decides again, and holds again if it
+		// still has to replace the browser.
 		void HandleSwitchRequested(double NowSeconds);
 
-		// Returns whether the requested switch still waits at NowSeconds.
-		bool ShouldWait(double NowSeconds) const;
+		// Returns whether the requested switch still waits at NowSeconds. After
+		// ShouldHoldReplacementForToolResults held the replacement, it also waits while
+		// bHasUndeliveredToolResults says the page still lacks the editor's tool results.
+		bool ShouldWait(double NowSeconds, bool bHasUndeliveredToolResults = false) const;
+
+		// Holds a switch that replaces the browser, whose page still lacks the editor's tool
+		// results, until the page has them or the wait expires. Returns false, holding nothing,
+		// once the wait has expired.
+		bool ShouldHoldReplacementForToolResults(double NowSeconds);
 
 		// Forgets every turn, for a new page.
 		void Reset();
 
 	private:
+		bool HasExpired(double NowSeconds) const;
+
 		// Conversations the page reported started and not yet complete or stopped.
 		TSet<FConversationId> GeneratingConversations;
 		// Conversations the page reported stopped. The Complete it sends right after ends no round.
@@ -315,5 +327,6 @@ namespace UE::AIAssistant
 		TOptional<double> LastCompleteSeconds;
 		TOptional<double> LastEventSeconds;
 		double RequestedSeconds = 0.0;
+		bool bReplacementHeldForToolResults = false;
 	};
 }

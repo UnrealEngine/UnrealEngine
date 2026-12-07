@@ -787,6 +787,11 @@ void FAIAssistantModule::ScheduleExternalAgentRefresh(bool bOpenPanel)
 	// An undo or a run of edits can change several settings, so the panel rebuilds once.
 	bOpenPanelOnExternalAgentRefresh |= bOpenPanel;
 	ExternalAgentSwitchWait.HandleSwitchRequested(FPlatformTime::Seconds());
+	StartExternalAgentRefreshTicker();
+}
+
+void FAIAssistantModule::StartExternalAgentRefreshTicker()
+{
 	if (ExternalAgentRefreshTickerHandle.IsValid())
 	{
 		return;
@@ -794,7 +799,10 @@ void FAIAssistantModule::ScheduleExternalAgentRefresh(bool bOpenPanel)
 	ExternalAgentRefreshTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateLambda([this](float) -> bool
 		{
-			if (ExternalAgentSwitchWait.ShouldWait(FPlatformTime::Seconds()))
+			const bool bHasUndeliveredToolResults = AIAssistantWebBrowserWidget.IsValid()
+				&& AIAssistantWebBrowserWidget->HasUndeliveredToolResults();
+			if (ExternalAgentSwitchWait.ShouldWait(
+				FPlatformTime::Seconds(), bHasUndeliveredToolResults))
 			{
 				return true;
 			}
@@ -836,6 +844,18 @@ void FAIAssistantModule::RefreshExternalAgent()
 	{
 		WebBrowserExternalAgent = LoadedAgent;
 		ExternalAgentSwitchWait.Reset();
+		return;
+	}
+	// Releasing the browser releases its web application, which loses every tool result it has
+	// not delivered yet, such as the aborted answer to a call the user just stopped or the result
+	// of a backgrounded call. The retry decides again, because the settings can change while it
+	// waits.
+	if (AIAssistantWebBrowserWidget.IsValid()
+		&& AIAssistantWebBrowserWidget->HasUndeliveredToolResults()
+		&& ExternalAgentSwitchWait.ShouldHoldReplacementForToolResults(FPlatformTime::Seconds()))
+	{
+		bOpenPanelOnExternalAgentRefresh |= bOpenPanel;
+		StartExternalAgentRefreshTicker();
 		return;
 	}
 	// The engine's browser view queues game thread tasks that use it after a URL change. Game

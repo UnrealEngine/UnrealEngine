@@ -128,6 +128,8 @@ private:
 	void HandleExternalAgentSelectionDeclined();
 	void HandleAgentSelectionConfirmed();
 	void ScheduleExternalAgentRefresh(bool bOpenPanel);
+	// Runs RefreshExternalAgent once ExternalAgentSwitchWait stops waiting.
+	void StartExternalAgentRefreshTicker();
 	void RefreshExternalAgent();
 	// Removes this module's listeners from the current browser, which can outlive the module.
 	void RemoveWebBrowserListeners();

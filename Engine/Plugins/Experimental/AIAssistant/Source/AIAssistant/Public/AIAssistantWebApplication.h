@@ -249,6 +249,16 @@ namespace UE::AIAssistant
 		// service and agents without a reload. Call on the game thread.
 		AIASSISTANT_API bool SupportsAgentSelection() const;
 
+		/**
+		 * Whether this application still owes the page a tool result: a dispatched tool is still
+		 * running, including a stopped or backgrounded one, or a tool response posted to the page
+		 * has not been delivered or failed yet. Releasing the application loses those results.
+		 * Call on the game thread.
+		 *
+		 * @return True while any tool result is outstanding.
+		 */
+		AIASSISTANT_API bool HasUndeliveredToolResults() const;
+
 		// Send the page the agents it can switch between, with the one this application runs
 		// selected. Does nothing unless the page has an agent selector. Call on the game thread.
 		AIASSISTANT_API void UpdateAvailableAgents();
@@ -477,6 +487,11 @@ namespace UE::AIAssistant
 			const TValueOrError<FString, FString>& ToolResult,
 			bool bWasBackgrounded);
 
+		// Post a tool's response to its conversation, counted in HasUndeliveredToolResults until
+		// the delivery settles.
+		TFuture<TValueOrError<FConversationId, FString>> PostToolResponse(
+			FAddMessageToConversationOptions&& Options);
+
 		// IToolCallSink.
 		virtual AIASSISTANT_API void Dispatch(FToolCallRecord Record) override;
 		virtual AIASSISTANT_API void Answer(FToolCallRecord Record) override;
@@ -579,6 +594,9 @@ namespace UE::AIAssistant
 			bool bAgentStopped = false;
 		};
 		TMap<FString, FDispatchedToolCall> DispatchedToolCalls;
+		// Tool responses posted through PostToolResponse whose delivery has not settled. Atomic
+		// because nothing guarantees which thread a delivery settles on.
+		std::atomic<int32> UndeliveredToolResponseCount = 0;
 		// The toolset answering for this application's calls, shared with every other
 		// application on the same registry. Held so this one can detach from it; once the
 		// last application has, the toolset reads as invalid and the registry stops offering

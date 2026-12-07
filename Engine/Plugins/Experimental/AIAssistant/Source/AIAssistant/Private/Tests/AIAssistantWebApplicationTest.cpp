@@ -274,7 +274,23 @@ namespace UE::AIAssistant
 		{
 		}
 
-		virtual ~FSpyWebApplication() override { ResetState(); }
+		// A held promise left unset would assert when it is destroyed.
+		virtual ~FSpyWebApplication() override
+		{
+			DeliverHeldMessages();
+			ResetState();
+		}
+
+		void DeliverHeldMessages()
+		{
+			TArray<TSharedRef<TPromise<TValueOrError<FConversationId, FString>>>> Promises =
+				MoveTemp(HeldAddUserMessageToConversationPromises);
+			for (const TSharedRef<TPromise<TValueOrError<FConversationId, FString>>>& Promise :
+				Promises)
+			{
+				Promise->SetValue(MakeValue(FConversationId{}));
+			}
+		}
 
 		TUniquePtr<FAgentEnvironment> GetAgentEnvironmentForTest(bool bUseUefnMode)
 		{
@@ -318,6 +334,13 @@ namespace UE::AIAssistant
 			if (bCallBaseAddUserMessageToConversation)
 			{
 				return FWebApplication::AddUserMessageToConversation(MoveTemp(Options));
+			}
+			if (bHoldAddUserMessageToConversation)
+			{
+				TSharedRef<TPromise<TValueOrError<FConversationId, FString>>> HeldPromise =
+					MakeShared<TPromise<TValueOrError<FConversationId, FString>>>();
+				HeldAddUserMessageToConversationPromises.Add(HeldPromise);
+				return HeldPromise->GetFuture();
 			}
 			// Resolve immediately with the request's ConversationId (or empty) so tests
 			// that disable the base call don't leave TPromises unset.
@@ -366,6 +389,11 @@ namespace UE::AIAssistant
 		// Consumed by the next call, when the base call is disabled.
 		TOptional<TValueOrError<FConversationId, FString>>
 			AddUserMessageToConversationResult;
+		// When set and the base call is disabled, each message stays undelivered until the
+		// test resolves its promise.
+		bool bHoldAddUserMessageToConversation = false;
+		TArray<TSharedRef<TPromise<TValueOrError<FConversationId, FString>>>>
+			HeldAddUserMessageToConversationPromises;
 
 		bool bCallBaseProcessMessage = true;
 		TArray<FMessage> ProcessMessageCalls;
@@ -4362,6 +4390,94 @@ namespace UE::AIAssistant
 				EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
 
 			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
+		Describe(TEXT("HasUndeliveredToolResults"), [this]
+		{
+			It(TEXT("reports a stopped call's result undelivered until its aborted answer "
+				"reaches the page"),
+				[this]
+			{
+				WebApplication->bHoldAddUserMessageToConversation = true;
+				WebApplication->ProcessMessage(
+					MakeAgentToolCallMessage(1, {
+						MakeToolCallContent(
+							TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+					TEXT("conv-1"));
+
+				WebApplication->OnStopGenerating(MakeConversationId(TEXT("conv-1")));
+				ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+				TestTrue(TEXT("UndeliveredWhileTheAnswerIsInFlight"),
+					WebApplication->HasUndeliveredToolResults());
+
+				WebApplication->DeliverHeldMessages();
+
+				TestFalse(TEXT("UndeliveredOnceTheAnswerArrived"),
+					WebApplication->HasUndeliveredToolResults());
+			});
+
+			It(TEXT("reports a stopped call's result undelivered while its tool still runs"), [this]
+			{
+				// The tool still records its result and completes its staging scope when it
+				// settles, and both go with the application that dispatched it.
+				WebApplication->ProcessMessage(
+					MakeAgentToolCallMessage(1, {
+						MakeToolCallContent(
+							TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+					TEXT("conv-1"));
+
+				WebApplication->OnStopGenerating(MakeConversationId(TEXT("conv-1")));
+
+				TestTrue(TEXT("UndeliveredWhileTheToolRuns"),
+					WebApplication->HasUndeliveredToolResults());
+
+				ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+				TestFalse(TEXT("UndeliveredOnceTheToolSettled"),
+					WebApplication->HasUndeliveredToolResults());
+			});
+
+			It(TEXT("reports a backgrounded call's result undelivered until its tool settles"),
+				[this]
+			{
+				WebApplication->ProcessMessage(
+					MakeAgentToolCallMessage(1, {
+						MakeToolCallContent(
+							TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+					TEXT("conv-1"));
+				FTSTicker::GetCoreTicker().Tick(10.0f);
+
+				TestTrue(TEXT("UndeliveredWhileTheBackgroundedToolRuns"),
+					WebApplication->HasUndeliveredToolResults());
+
+				ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+				// The outcome is posted as its own message, counted until its delivery settles.
+				TestFalse(TEXT("UndeliveredOnceTheToolSettled"),
+					WebApplication->HasUndeliveredToolResults());
+			});
+
+			It(TEXT("reports an ordinary call's result undelivered until its answer reaches "
+				"the page"),
+				[this]
+			{
+				WebApplication->bHoldAddUserMessageToConversation = true;
+				WebApplication->ProcessMessage(
+					MakeAgentToolCallMessage(1, {
+						MakeToolCallContent(
+							TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+					TEXT("conv-1"));
+				ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+				TestTrue(TEXT("UndeliveredWhileTheAnswerIsInFlight"),
+					WebApplication->HasUndeliveredToolResults());
+
+				WebApplication->DeliverHeldMessages();
+
+				TestFalse(TEXT("UndeliveredOnceTheAnswerArrived"),
+					WebApplication->HasUndeliveredToolResults());
+			});
 		});
 
 		Describe(TEXT("when backgrounded outcomes land"), [this]

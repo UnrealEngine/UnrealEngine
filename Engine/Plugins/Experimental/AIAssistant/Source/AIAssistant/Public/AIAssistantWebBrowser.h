@@ -210,6 +210,14 @@ public:
 	// agent, which need a new browser instead.
 	AIASSISTANT_API bool SwitchExternalAgentInPlace();
 
+	/**
+	 * Whether the web application still owes the page a tool result, which replacing this
+	 * browser would lose. Game thread only.
+	 *
+	 * @return True while a tool result is outstanding. False without a web application.
+	 */
+	AIASSISTANT_API bool HasUndeliveredToolResults() const;
+
 	// Game thread only. Sends a page with an agent selector the agents it can switch between.
 	AIASSISTANT_API void UpdateAvailableAgents();
 

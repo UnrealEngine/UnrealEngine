@@ -992,7 +992,7 @@ namespace UE::AIAssistant
 			DispatchedCall->EarlyAnswer = EEarlyToolCallAnswer::Stop;
 		}
 
-		AddUserMessageToConversation(CreateToolResponseMessage(
+		PostToolResponse(CreateToolResponseMessage(
 			Record.ToolName, ToolCallId, Record.ConversationId.ToString(),
 			MakeError(AbortReasonFor(Record.State, bDrainingForPageReset))));
 	}
@@ -1181,7 +1181,7 @@ namespace UE::AIAssistant
 		// ask after, and stop, by id. A user's stop deliberately passes it by - see
 		// RequestStopGeneration.
 		ToolCallScheduler.NotifyWindowExpired(FName(*ToolCallId));
-		AddUserMessageToConversation(
+		PostToolResponse(
 			CreateBackgroundedToolResponseMessage(
 				ToolName, ToolCallId, ConversationId, CanFetchToolCallResults()))
 			.Next([ToolName, ToolCallId](
@@ -1292,7 +1292,7 @@ namespace UE::AIAssistant
 
 		if (!bWasBackgrounded)
 		{
-			AddUserMessageToConversation(
+			PostToolResponse(
 				CreateToolResponseMessage(ToolName, ToolCallId, ConversationId, ToolResult));
 			return;
 		}
@@ -1318,6 +1318,23 @@ namespace UE::AIAssistant
 		ToolCallToolset->SendOutcome(ConversationId, MoveTemp(Outcome.Message.MessageContent));
 	}
 
+	TFuture<TValueOrError<FConversationId, FString>> FWebApplication::PostToolResponse(
+		FAddMessageToConversationOptions&& Options)
+	{
+		++UndeliveredToolResponseCount;
+		return AddUserMessageToConversation(MoveTemp(Options)).Next(
+			[WeakThis = SharedThis(this).ToWeakPtr()](
+				TValueOrError<FConversationId, FString> Delivery)
+				-> TValueOrError<FConversationId, FString>
+			{
+				if (TSharedPtr<FWebApplication> This = WeakThis.Pin())
+				{
+					--This->UndeliveredToolResponseCount;
+				}
+				return Delivery;
+			});
+	}
+
 	void FWebApplication::SendBackgroundedOutcomes(
 		const FString& ConversationId, TArray<FMessageContent>&& Outcomes)
 	{
@@ -1326,7 +1343,7 @@ namespace UE::AIAssistant
 		Options.ConversationId.Emplace(MakeConversationId(ConversationId));
 		Options.Message.MessageRole = EMessageRole::User;
 		Options.Message.MessageContent = MoveTemp(Outcomes);
-		AddUserMessageToConversation(MoveTemp(Options))
+		PostToolResponse(MoveTemp(Options))
 			.Next([ConversationId, OutcomeCount](
 				const TValueOrError<FConversationId, FString>& Delivery)
 			{
@@ -1495,6 +1512,13 @@ namespace UE::AIAssistant
 	bool FWebApplication::SupportsAgentSelection() const
 	{
 		return OnAgentSelectHandle.IsSet();
+	}
+
+	bool FWebApplication::HasUndeliveredToolResults() const
+	{
+		check(IsInGameThread());
+		return !DispatchedToolCalls.IsEmpty()
+			|| UndeliveredToolResponseCount.load() > 0;
 	}
 
 	TOptional<FExternalAgentLaunch> FWebApplication::GetRunningAgent() const
