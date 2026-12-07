@@ -1200,11 +1200,11 @@ namespace UnrealBuildTool
 				}
 				if (ProjectFileGenerator.VisualStudioLinux)
 				{
-					vcProjectFileContent.AppendLine("      <Keyword>Linux</Keyword>");
-					vcProjectFileContent.AppendLine("      <ApplicationType>Linux</ApplicationType>");
-					vcProjectFileContent.AppendLine("      <TargetLinuxPlatform>Generic</TargetLinuxPlatform>");
-					vcProjectFileContent.AppendLine("      <ApplicationTypeRevision>1.0</ApplicationTypeRevision>");
-					vcProjectFileContent.AppendLine("      <LinuxProjectType>{D51BCBC9-82E9-4017-911E-C93873C4EA2B}</LinuxProjectType>");
+					vcProjectFileContent.AppendLine("    <Keyword>Linux</Keyword>");
+					vcProjectFileContent.AppendLine("    <ApplicationType>Linux</ApplicationType>");
+					vcProjectFileContent.AppendLine("    <TargetLinuxPlatform>Generic</TargetLinuxPlatform>");
+					vcProjectFileContent.AppendLine("    <ApplicationTypeRevision>1.0</ApplicationTypeRevision>");
+					vcProjectFileContent.AppendLine("    <LinuxProjectType>{D51BCBC9-82E9-4017-911E-C93873C4EA2B}</LinuxProjectType>");
 				}
 				vcProjectFileContent.AppendLine("  </PropertyGroup>");
 			}
@@ -1811,7 +1811,7 @@ namespace UnrealBuildTool
 
 					if (!CanVCFileTypeBeCompiled(fileType))
 					{
-						vcProjectFileContent.AppendLine("    <{0} Include=\"{1}\"/>", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
+						vcProjectFileContent.AppendLine("    <{0} Include=\"{1}\" />", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
 					}
 					else
 					{
@@ -1842,7 +1842,7 @@ namespace UnrealBuildTool
 
 							if (clCompileInfo.Length == 0)
 							{
-								vcProjectFileContent.AppendLine("    <{0} Include=\"{1}\"/>", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
+								vcProjectFileContent.AppendLine("    <{0} Include=\"{1}\" />", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
 							}
 							else
 							{
@@ -1853,7 +1853,7 @@ namespace UnrealBuildTool
 						}
 						else
 						{
-							vcProjectFileContent.AppendLine("    <{0} Include=\"{1}\"/>", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
+							vcProjectFileContent.AppendLine("    <{0} Include=\"{1}\" />", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
 						}
 					}
 
@@ -2611,7 +2611,7 @@ namespace UnrealBuildTool
 					vcProjectFileContent.AppendLine("    <NMakeBuildCommandLine>@echo {0} is not a supported platform for {1}. Valid platforms are {2}.</NMakeBuildCommandLine>", combination.Platform!, targetName, validPlatforms);
 					vcProjectFileContent.AppendLine("    <NMakeReBuildCommandLine>@echo {0} is not a supported platform for {1}. Valid platforms are {2}.</NMakeReBuildCommandLine>", combination.Platform!, targetName, validPlatforms);
 					vcProjectFileContent.AppendLine("    <NMakeCleanCommandLine>@echo {0} is not a supported platform for {1}. Valid platforms are {2}.</NMakeCleanCommandLine>", combination.Platform!, targetName, validPlatforms);
-					vcProjectFileContent.AppendLine("    <NMakeOutput/>");
+					vcProjectFileContent.AppendLine("    <NMakeOutput />");
 					if (ProjectFileGenerator.VisualStudioLinux)
 					{
 						vcProjectFileContent.AppendLine("    <BuildCommandLine>$(NMakeBuildCommandLine)</BuildCommandLine>");
