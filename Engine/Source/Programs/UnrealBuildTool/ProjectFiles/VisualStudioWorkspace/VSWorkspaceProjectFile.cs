@@ -228,8 +228,9 @@ namespace UnrealBuildTool
 				BuildInfo = ExportBuildInfo(target, architecture, platformProjectGenerators, buildByDefault, logger)
 			};
 
-			UEToolChain targetToolChain = target.CreateToolchain(target.Platform, logger);
-			CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(logger);
+			TargetGlobalEnvironment globalEnvironment = TargetCompileEnvironments.CreateGlobalEnvironment(target, null, TargetGlobalEnvironmentOptions.ForProjectFiles(target), logger);
+			UEToolChain targetToolChain = globalEnvironment.ToolChain;
+			CppCompileEnvironment globalCompileEnvironment = globalEnvironment.CompileEnvironment;
 
 			HashSet<string> moduleNames = [];
 			foreach (UEBuildBinary binary in target.Binaries)
