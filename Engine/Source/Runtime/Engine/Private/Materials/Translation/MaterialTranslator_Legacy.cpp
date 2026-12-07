@@ -9,6 +9,7 @@
 #include "MaterialShaderType.h"
 #include "MaterialShared.h"
 #include "Materials/HLSLMaterialTranslator.h"
+#include "Materials/MaterialShaderMapKey.h"
 #include "Materials/MaterialSharedBuild.h"
 #include "ShaderCompiler.h"
 

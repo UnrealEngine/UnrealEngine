@@ -117,18 +117,6 @@ bool ShouldMaterialShaderCompileLogErrorOnFailure()
 
 
 #if WITH_EDITOR
-/** Blocks until all in-flight async material shader-map DDC key validations complete, asserting on any mismatch. */
-void WaitForPendingMaterialShaderMapDDCKeyValidations();
-#endif
-
-const FGuid& GetMaterialShaderMapDDCGuid()
-{
-	static FGuid MaterialShaderMapDDCGuid = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().MATERIALSHADERMAP_DERIVEDDATA_VER);
-	return MaterialShaderMapDDCGuid;
-}
-
-
-#if WITH_EDITOR
 static bool CheckSingleJob(const FShaderCompileJob& SingleJob, TArray<FString>& OutErrors)
 {
 	if (SingleJob.bSucceeded)

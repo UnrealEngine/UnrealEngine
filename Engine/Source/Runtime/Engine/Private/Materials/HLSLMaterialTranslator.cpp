@@ -44,10 +44,11 @@
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionFirstPersonOutput.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
-#include "Materials/MaterialSourceTemplate.h"
 #include "Materials/SubstrateMaterial.h"
 #if WITH_EDITOR
 #include "Materials/MaterialInsights.h"
+#include "Materials/MaterialShaderMapKey.h"
+#include "Materials/MaterialSourceTemplate.h"
 #include "Materials/StringTemplate.h"
 #include "Shader/ShaderValueCodegen.h"
 #endif
@@ -569,17 +570,6 @@ static FString FormatUnsupportedMaterialDomainError(const FMaterialExternalCodeD
 		SupportedMaterialDomainsString.Append(*MaterialDomainString(Domain));
 	}
 	return FString::Printf(TEXT("External code '%s' (asset: %s) is only available in the following material domains: %s"), *InExternalCode.Name.ToString(), *AssetPathName.ToString(), *SupportedMaterialDomainsString);
-}
-
-void FHLSLMaterialTranslator::AppendVersion(FShaderKeyGenerator& KeyGen, EShaderPlatform Platform)
-{
-	static const FGuid DDCVersion = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().MaterialTranslationDDCVersion);
-	KeyGen.AppendDebugText(TEXT("_MatTransl_"));
-	KeyGen.AppendDebugText(FApp::GetProjectName());
-	KeyGen.Append(FMaterialSourceTemplate::Get().GetTemplateHashString(Platform));
-	KeyGen.AppendSeparator();
-	KeyGen.Append(DDCVersion);
-	KeyGen.AppendSeparator();
 }
 
 FHLSLMaterialTranslator::FHLSLMaterialTranslator(FMaterial* InMaterial,

@@ -7,6 +7,7 @@
 #include "Containers/List.h"
 
 #include "LightDefinitions.h"
+#include "MaterialQualityLevel.h"
 #include "Materials/MaterialProperty.h"
 #include "PrimitiveDirtyState.h"
 #include "PrimitiveComponentId.h"
@@ -84,10 +85,6 @@ enum EShadowMapInteractionType
 
 	SMIT_NumBits = 3
 };
-
-namespace EMaterialQualityLevel { enum Type : uint8; }
-
-ENGINE_API FString LexToString(EMaterialQualityLevel::Type QualityLevel);
 
 /** Blend modes supported for simple element rendering */
 enum ESimpleElementBlendMode : int

@@ -37,6 +37,7 @@
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Engine/Font.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialShaderMapKey.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialStaticSwitchBranchOverrideRegistry.h"

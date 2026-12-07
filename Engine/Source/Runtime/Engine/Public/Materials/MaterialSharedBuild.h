@@ -13,50 +13,17 @@
 
 #define UE_API ENGINE_API
 
-class FMaterial;
 class FMaterialShaderMap;
-class FMaterialShaderMapId;
 class FShaderPipelineType;
 class FShaderType;
 class FVertexFactoryType;
 class ITargetPlatform;
 class UMaterialInterface;
-struct FCompilationShaderParameters;
-struct FConservativeShaderParameters;
 struct FDebugShaderTypeInfo;
 struct FExpressionInput;
-struct FMaterialShaderParametersBase;
 struct FPackageFileVersion;
 
 #if WITH_EDITOR
-class FMaterialKeyGeneratorContext;
-
-extern UE_API FUtf8String GetMaterialShaderMapKeyString(
-	const FMaterialShaderMapId& ShaderMapId,
-	const FConservativeShaderParameters& ShaderParameters,
-	EShaderPlatform Platform,
-	bool bIncludeKeyStringShaderDependencies = true);
-
-extern UE_API void RecordOrEmitMaterialShaderMapKey(
-	FMaterialKeyGeneratorContext& Context,
-	FMaterialShaderMapId& ShaderMapId,
-	FConservativeShaderParameters& ShaderParameters);
-
-// Alternate arguments for RecordOrEmitMaterialShaderMapKey: Support being called with const&
-// when emitting or saving.
-extern UE_API void RecordOrEmitMaterialShaderMapKey(
-	FMaterialKeyGeneratorContext& Context,
-	const FMaterialShaderMapId& ShaderMapId,
-	const FConservativeShaderParameters& ShaderParameters);
-
-UE_API void RecordConservativeShaderParameters(
-	FMaterialKeyGeneratorContext& Context,
-	FConservativeShaderParameters& Parameters);
-
-UE_API void RecordAndEmitMaterialShaderMapId(
-	FMaterialKeyGeneratorContext& Context,
-	FMaterialShaderMapId& ShaderMapId);
-
 /**
  * Utility method for getting the shaders for the current platform, using FCompilationShaderParameters.
  * In case the ShaderMap is available, it uses the Compilation output within to generate the shaders.
@@ -94,18 +61,6 @@ UE_API EMaterialQualityLevel::Type GetMaterialQualityLevelForCooking(
 	UMaterialInterface* InShaderMapOwner,
 	const EShaderPlatform InShaderPlatform,
 	const EMaterialQualityLevel::Type InQualityLevel);
-
-/** Builds a conservative-vs-compilation shader parameter diff string for the given material. */
-UE_API FString DescribeCompilationShaderParametersDifferences(
-	const FMaterial* InMaterial,
-	const FCompilationShaderParameters& InCompilationParams);
-
-/** Returns a field-by-field diff of two FMaterialShaderParametersBase structs. */
-UE_API FString DescribeShaderParameterDifferences(
-	const FMaterialShaderParametersBase& A,
-	const FMaterialShaderParametersBase& B,
-	const TCHAR* LabelA = TEXT("A"),
-	const TCHAR* LabelB = TEXT("B"));
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA

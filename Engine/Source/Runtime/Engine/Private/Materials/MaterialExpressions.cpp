@@ -388,14 +388,6 @@ FUObjectAnnotationSparseBool GMaterialFunctionsThatNeedFeatureLevelSM6Fix;
 
 static const TCHAR* CPD_UI_ErrorMessage = TEXT("Custom Primitive Data can't be used with the UI material domain.");
 
-bool GAllowSkipAlphaComputationForMaterialBlend = true;
-static FAutoConsoleVariableRef CVarAllowSkipAlphaComputationForMaterialBlend(
-	TEXT("r.MaterialEditor.AllowSkipAlphaComputationForMaterialBlend"),
-	GAllowSkipAlphaComputationForMaterialBlend,
-	TEXT("If true, Allow to skip alpha computation when evaluating material blend nodes if the 2 values are equal"),
-	ECVF_ReadOnly
-);
-
 static void ThrowSubstrateUnsupportedSwitchNodeError(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, const FString& NodeClassName)
 {
 	SubstrateTranslatorData.Errorf(FString::Printf(TEXT("%s nodes do not support flowing Substrate data.\nThis is because the Substrate tree representing material topology must be known at translation time.\nBut this node uses branching with usage known at compilation time using #define or at runtime using dynamic branching."), *NodeClassName));

@@ -315,8 +315,6 @@ extern ENGINE_API void EnableLateShaderRegistration();
 #endif // WITH_EDITOR
 
 
-extern ENGINE_API const FGuid& GetMaterialShaderMapDDCGuid();
-
 /**
 * Handles serializing in MeshMaterialMaps or GlobalShaderMap from a CookOnTheFly command and applying them to the in-memory shadermaps.
 *

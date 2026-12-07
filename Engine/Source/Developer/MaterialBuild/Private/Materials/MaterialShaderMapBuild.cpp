@@ -1,47 +1,46 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialShader.h"
+#include "Materials/MaterialShaderMapBuild.h"
 
+#include "MaterialShaderType.h"
 #include "Async/EventCount.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
-#include "HLSLMaterialTranslator.h"
 #include "Hash/Blake3.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "MaterialDomain.h"
+#include "MaterialQualityLevel.h"
 #include "MaterialShaderCompileTimesPrivate.h"
 #include "Materials/MaterialShaderMapLayout.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialAttributeDefinitions.h"
 #include "Materials/MaterialInterface.h"
-#include "Materials/MaterialSharedBuild.h"
-#include "Materials/MaterialSharedPrivate.h"
-#include "Materials/Translation/MaterialTranslator.h"
-#include "MeshMaterialShader.h"
+#include "Materials/MaterialShaderMapKey.h"
+#include "Materials/MaterialSourceTemplate.h"
 #include "MeshMaterialShaderType.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopeRWLock.h"
-#include "ParameterCollection.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "RenderUtils.h"
-#include "SceneInterface.h"
 #include "Serialization/ShaderKeyGenerator.h"
 #include "ShaderCacheSandbox.h"
-#include "ShaderCompiler.h"
+#include "GlobalBeginCompileShader.h"
+#include "GlobalShaderMapCompiling.h"
+#include "ShaderCompileJobManager.h"
+#include "ShaderGenerationUtil.h"
+#include "ShaderPlatformCachedIniValue.h"
 #include "ShaderPlatformConfig.h"
 #include "ShaderSerialization.h"
 #include "Stats/StatsMisc.h"
 #include "Stats/StatsTrace.h"
-
-#if WITH_EDITORONLY_DATA
-#include "RenderCooker/TextureBuildData.h"
-#endif
+#include "UObject/DevObjectVersion.h"
 
 #if WITH_EDITOR
 #include "Algo/Sort.h"
@@ -92,6 +91,245 @@ namespace MaterialShaderMapKeyValidation
 {
 	static std::atomic<int32> PendingCount = 0;
 	static std::atomic<bool> bMismatchDetected = false;
+}
+
+static TAutoConsoleVariable<int32> CVarMaterialParameterCollectionMaxCollectionsPerMaterial(
+	TEXT("r.MPC.MaxCollectionsPerMaterial"),
+	DefaultMaxNumParameterCollectionsPerMaterial,
+	TEXT("Maximum number of parameter collections a material may reference."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);
+
+int32 GetMaxNumParameterCollectionsPerMaterial(EShaderPlatform ShaderPlatform)
+{
+	static FShaderPlatformCachedIniValue<int32> MaxCollectionsPerMaterial(CVarMaterialParameterCollectionMaxCollectionsPerMaterial.AsVariable());
+	return FMath::Max(MaxCollectionsPerMaterial.Get(ShaderPlatform), 0);
+}
+
+// MIR translator DDC versioning: an MIR-specific cache invalidation lever, independent of MaterialTranslationDDCVersion.
+// When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
+const FGuid GMaterialIRTranslationDDCVersion(0x3CFC6E28, 0x4CA34B7A, 0x96D0779F, 0xF9082C49);
+
+static const FGuid& GetMaterialShaderMapDDCGuid()
+{
+	static FGuid MaterialShaderMapDDCGuid = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().MATERIALSHADERMAP_DERIVEDDATA_VER);
+	return MaterialShaderMapDDCGuid;
+}
+
+/** Appends the version of the material translation: the shader template hash and MaterialTranslationDDCVersion. */
+static void AppendMaterialTranslationVersion(FShaderKeyGenerator& KeyGen, EShaderPlatform Platform)
+{
+	static const FGuid DDCVersion = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().MaterialTranslationDDCVersion);
+	KeyGen.AppendDebugText(TEXT("_MatTransl_"));
+	KeyGen.AppendDebugText(FApp::GetProjectName());
+	KeyGen.Append(FMaterialSourceTemplate::Get().GetTemplateHashString(Platform));
+	KeyGen.AppendSeparator();
+	KeyGen.Append(DDCVersion);
+	KeyGen.AppendSeparator();
+}
+
+static void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen)
+{
+	KeyGen.AppendDebugText(TEXT("_MIRVer_"));
+	KeyGen.Append(GMaterialIRTranslationDDCVersion);
+	KeyGen.AppendSeparator();
+}
+
+static void RecordConservativeShaderParameters(FMaterialKeyGeneratorContext& Context, FConservativeShaderParameters& Parameters)
+{
+	Context.Record("MaterialShaderParametersBase", static_cast<FMaterialShaderParametersBase&>(Parameters));
+	Context.Record("MaterialShaderTags", Parameters.MaterialShaderTags);
+}
+
+static FString DescribeShaderParameterDifferences(
+	const FMaterialShaderParametersBase& A,
+	const FMaterialShaderParametersBase& B,
+	const TCHAR* LabelA,
+	const TCHAR* LabelB);
+
+static FString DescribeCompilationShaderParametersDifferences(const FMaterial* InMaterial, const FCompilationShaderParameters& InCompilationParams)
+{
+	const FConservativeShaderParameters ConservativeParams(InMaterial);
+	return DescribeShaderParameterDifferences(ConservativeParams, InCompilationParams, TEXT("Conservative Parameters"), TEXT("Compilation Parameters"));
+}
+
+static FString DescribeShaderParameterDifferences(
+	const FMaterialShaderParametersBase& A,
+	const FMaterialShaderParametersBase& B,
+	const TCHAR* LabelA,
+	const TCHAR* LabelB)
+{
+	TStringBuilder<2048> Result;
+	int32 DiffCount = 0;
+
+#define COMPARE_BOOL(Field) \
+    if (A.Field != B.Field) \
+    { \
+        Result.Appendf(TEXT("  DIFF [%s]: %s=%s vs %s=%s\n"), TEXT(#Field), LabelA, A.Field ? TEXT("true") : TEXT("false"), LabelB, B.Field ? TEXT("true") : TEXT("false")); \
+        ++DiffCount; \
+    }
+
+#define COMPARE_INT(Field) \
+    if (A.Field != B.Field) \
+    { \
+        Result.Appendf(TEXT("  DIFF [%s]: %s=%d vs %s=%d\n"), TEXT(#Field), LabelA, (int32)A.Field, LabelB, (int32)B.Field); \
+        ++DiffCount; \
+    }
+
+	// --- Scalar / Enum fields ---
+	COMPARE_INT(MaterialDomain);
+	COMPARE_INT(BlendMode);
+	COMPARE_INT(FeatureLevel);
+	COMPARE_INT(QualityLevel);
+	COMPARE_INT(PreshaderGap);
+	COMPARE_INT(BlendableLocation);
+	COMPARE_INT(NumCustomizedUVs);
+	COMPARE_INT(StencilCompare);
+	COMPARE_INT(NumMaterialCacheTags);
+
+	if (A.ShadingModels != B.ShadingModels)
+	{
+		Result.Appendf(TEXT("  DIFF [ShadingModels]: %s=0x%X vs %s=0x%X\n"),
+			LabelA, A.ShadingModels.GetShadingModelField(),
+			LabelB, B.ShadingModels.GetShadingModelField());
+		++DiffCount;
+	}
+
+	// --- 16-bit packed flags ---
+	COMPARE_BOOL(bIsUsedWithStaticMesh);
+	COMPARE_BOOL(bIsTranslucentSurfaceLighting);
+	COMPARE_BOOL(bHasFirstPersonInterpolation);
+	COMPARE_BOOL(bIsSubstrateMaterial);
+	COMPARE_BOOL(bUsesTemporalResponsiveness);
+	COMPARE_BOOL(bUsesMotionVectorWorldOffset);
+	COMPARE_BOOL(bSamplesMaterialCache);
+	COMPARE_BOOL(bHasMaterialCacheOutput);
+	COMPARE_BOOL(bIsUsedWithMeshDeformer);
+	COMPARE_BOOL(bIsUsedWithInstancedSkinnedMesh);
+
+	// --- 64-bit packed flags: General ---
+	COMPARE_BOOL(bIsDefaultMaterial);
+	COMPARE_BOOL(bIsSpecialEngineMaterial);
+	COMPARE_BOOL(bIsMasked);
+	COMPARE_BOOL(bIsDitherMasked);
+	COMPARE_BOOL(bIsTwoSided);
+	COMPARE_BOOL(bIsThinSurface);
+	COMPARE_BOOL(bIsDistorted);
+	COMPARE_BOOL(bShouldCastDynamicShadows);
+	COMPARE_BOOL(bWritesEveryPixel);
+	COMPARE_BOOL(bWritesEveryPixelShadowPass);
+	COMPARE_BOOL(bWritesEveryPixelForNullPixelShaderVF);
+	COMPARE_INT(OITWeights);
+
+	// --- Property connected flags ---
+	COMPARE_BOOL(bHasDiffuseAlbedoConnected);
+	COMPARE_BOOL(bHasF0Connected);
+	COMPARE_BOOL(bHasBaseColorConnected);
+	COMPARE_BOOL(bHasNormalConnected);
+	COMPARE_BOOL(bHasRoughnessConnected);
+	COMPARE_BOOL(bHasSpecularConnected);
+	COMPARE_BOOL(bHasMetallicConnected);
+	COMPARE_BOOL(bHasEmissiveColorConnected);
+	COMPARE_BOOL(bHasAmbientOcclusionConnected);
+	COMPARE_BOOL(bHasAnisotropyConnected);
+
+	// --- Mesh modification flags ---
+	COMPARE_BOOL(bIsTessellationEnabled);
+	COMPARE_BOOL(bHasDisplacementConnected);
+	COMPARE_BOOL(bHasVertexPositionOffsetConnected);
+	COMPARE_BOOL(bHasPixelDepthOffsetConnected);
+	COMPARE_BOOL(bMaterialMayModifyMeshPosition);
+
+	// --- Usage flags (bIsUsedWith*) ---
+	COMPARE_BOOL(bIsUsedWithStaticLighting);
+	COMPARE_BOOL(bIsUsedWithParticleSprites);
+	COMPARE_BOOL(bIsUsedWithMeshParticles);
+	COMPARE_BOOL(bIsUsedWithNiagaraSprites);
+	COMPARE_BOOL(bIsUsedWithNiagaraMeshParticles);
+	COMPARE_BOOL(bIsUsedWithNiagaraRibbons);
+	COMPARE_BOOL(bIsUsedWithLandscape);
+	COMPARE_BOOL(bIsUsedWithBeamTrails);
+	COMPARE_BOOL(bIsUsedWithSplineMeshes);
+	COMPARE_BOOL(bIsUsedWithSkeletalMesh);
+	COMPARE_BOOL(bIsUsedWithMorphTargets);
+	COMPARE_BOOL(bIsUsedWithAPEXCloth);
+	COMPARE_BOOL(bIsUsedWithGeometryCache);
+	COMPARE_BOOL(bIsUsedWithGeometryCollections);
+	COMPARE_BOOL(bIsUsedWithHairStrands);
+	COMPARE_BOOL(bIsUsedWithWater);
+	COMPARE_BOOL(bIsUsedWithInstancedStaticMeshes);
+	COMPARE_BOOL(bIsUsedWithLidarPointCloud);
+	COMPARE_BOOL(bIsUsedWithVirtualHeightfieldMesh);
+	COMPARE_BOOL(bIsUsedWithNeuralNetworks);
+	COMPARE_BOOL(bIsUsedWithNanite);
+	COMPARE_BOOL(bIsUsedWithVoxels);
+	COMPARE_BOOL(bIsUsedWithCurves);
+	COMPARE_BOOL(bIsUsedWithNaniteAssemblies);
+	COMPARE_BOOL(bIsUsedWithGridSampleGrass);
+	COMPARE_BOOL(bIsUsedWithVolumetricCloud);
+	COMPARE_BOOL(bIsUsedWithHeterogeneousVolumes);
+
+	// --- Misc flags ---
+	COMPARE_BOOL(bIsTranslucencyWritingVelocity);
+	COMPARE_BOOL(bIsTranslucencyWritingCustomDepth);
+	COMPARE_BOOL(bIsDitheredLODTransition);
+	COMPARE_BOOL(bHasPerInstanceCustomData);
+	COMPARE_BOOL(bHasPerInstanceRandom);
+	COMPARE_BOOL(bHasVertexInterpolator);
+	COMPARE_BOOL(bHasRuntimeVirtualTextureOutput);
+	COMPARE_BOOL(bIsStencilTestEnabled);
+	COMPARE_BOOL(bIsTranslucencySurface);
+	COMPARE_BOOL(bShouldDisableDepthTest);
+	COMPARE_BOOL(bHasRenderTracePhysicalMaterialOutput);
+	COMPARE_BOOL(bIsMobileSeparateTranslucencyEnabled);
+	COMPARE_BOOL(bAlwaysEvaluateWorldPositionOffset);
+	COMPARE_BOOL(bDisablePreExposureScale);
+	COMPARE_BOOL(bAllowVariableRateShading);
+
+#undef COMPARE_BOOL
+#undef COMPARE_INT
+
+	if (DiffCount == 0)
+	{
+		// Make sure no additional properties have been added which have been missed here.
+		if (FMemory::Memcmp(&A, &B, sizeof(FMaterialShaderParametersBase)) == 0)
+		{
+			Result.Appendf(TEXT("FMaterialShaderParametersBase: %s and %s are identical."), LabelA, LabelB);
+		}
+		else
+		{
+			Result.Appendf(TEXT("FMaterialShaderParametersBase: %s and %s are different but properties are missing from DescribeShaderParameterDifferences ."), LabelA, LabelB);
+		}
+	}
+	else
+	{
+		Result.Appendf(TEXT("FMaterialShaderParametersBase: %d difference(s) between %s and %s."), DiffCount, LabelA, LabelB);
+	}
+
+	return FString(Result);
+}
+
+namespace UE::MaterialDebug
+{
+	static bool IsReportingEnabled()
+	{
+		return GShaderCompileJobManager && GShaderCompileJobManager->GetDumpShaderDebugInfo() == FShaderCompileJobManager::EDumpShaderDebugInfo::Always;
+	}
+
+	void ReportShaderDebugInfoPath(const FMaterial& Material, EShaderPlatform ShaderPlatform)
+	{
+		// Ignore transient editor materials (preview or stats materials), to avoid spam during edits.  Also don't bother for cooks.
+		if (!IsReportingEnabled() || Material.IsPreview() || !Material.IsPersistent() || IsRunningCookCommandlet())
+		{
+			return;
+		}
+
+		// Matches the layout the compile jobs use: <debug root>/<platform>/<unique asset name>/<quality>.
+		UE_LOGF(LogMaterial, Display, "Shader debug info: %ls/%ls/%ls",
+			*GShaderCompileJobManager->GetAbsoluteShaderDebugInfoDirectory(),
+			*FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform).ToString(),
+			*Material.GetDebugGroupName());
+	}
 }
 #endif // WITH_EDITOR
 
@@ -212,14 +450,14 @@ void RecordOrEmitMaterialShaderMapKey(FMaterialKeyGeneratorContext& Context,
 
 		if (Context.HasAllFlags(EMaterialKeyInclude::Globals))
 		{
-			FMaterialAttributeDefinitionMap::AppendDDCKey(KeyGen);
+			FMaterialAttributeDefinitions::AppendDDCKey(KeyGen);
 		}
 		FShaderCompileUtilities::AppendGBufferDDCKey(Platform, KeyGen);
-		FHLSLMaterialTranslator::AppendVersion(KeyGen, Platform);
+		AppendMaterialTranslationVersion(KeyGen, Platform);
 
 		if (ShaderMapId.bUsingNewHLSLGenerator)
 		{
-			MaterialTranslation::AppendMaterialIRTranslationVersion(KeyGen);
+			AppendMaterialIRTranslationVersion(KeyGen);
 
 			// Loop iterations are validated against this setting, so whether a translation succeeds depends on it.
 			KeyGen.AppendDebugText(TEXTVIEW("_MaxLoopIterations_"));
@@ -277,6 +515,94 @@ bool LoadFromCompactBinary(FCbFieldView Field, EShaderPermutationFlags& OutPermu
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
+
+namespace UE::MaterialInterface::Private
+{
+
+/**
+ * A copy of the fields saved from an FMaterialResourceForCooking that includes only the data necessary for
+ * calculating non-UObject-based material dependencies. This struct is marshalled to CompactBinary and stored in cook
+ * metadata and read at the beginning of incremental cooks to check whether the material's dependencies have changed.
+ */
+struct FRecordedMaterialResourceForCooking
+{
+	FMaterialShaderMapId ShaderMapId;
+	FConservativeShaderParameters ShaderParameters;
+	EShaderPlatform ShaderPlatform;
+	/**
+	 * We have to handle ExpressionIncludes separately rather than using ShaderMapId.ExpressionIncludesHash,
+	 * because we need to record the filename of each expression include to recalculate it.
+	 */
+	TArray<FString> ExpressionIncludes;
+
+	void Save(FCbWriter& Writer) const;
+	bool TryLoad(FCbFieldView Field);
+};
+
+} // namespace UE::MaterialInterface::Private
+
+///////////////////////////////////////////////////////
+// CompactBinary interface for FRecordedMaterialResourceForCooking
+///////////////////////////////////////////////////////
+
+inline FCbWriter& operator<<(FCbWriter& Writer,
+	const UE::MaterialInterface::Private::FRecordedMaterialResourceForCooking& Value)
+{
+	Value.Save(Writer);
+	return Writer;
+}
+
+///////////////////////////////////////////////////////
+// Implementation details for UE_DEFINEINLINE_COMPACTBINARY_ENUM_INT
+///////////////////////////////////////////////////////
+
+template <typename IntType>
+inline IntType GetViewFieldAsInteger(FCbFieldView FieldView, IntType DefaultValue)
+{
+	static_assert(sizeof(IntType) != 1, "Not implemented");
+}
+template <>
+inline uint8 GetViewFieldAsInteger(FCbFieldView FieldView, uint8 DefaultValue)
+{
+	return FieldView.AsUInt8(DefaultValue);
+}
+template <>
+inline uint16 GetViewFieldAsInteger(FCbFieldView FieldView, uint16 DefaultValue)
+{
+	return FieldView.AsUInt16(DefaultValue);
+}
+
+/**
+ * Declare and Define inline functions for LoadFromCompactBinary and operator<< for an enum, by converting
+ * the enum to an integer.
+ */
+#define UE_DEFINEINLINE_COMPACTBINARY_ENUM_INT(EnumType, IntType, NumValues, InvalidValue)				\
+	inline bool LoadFromCompactBinary(FCbFieldView Field, EnumType& OutValue)							\
+	{																									\
+		IntType IntValue = GetViewFieldAsInteger<IntType>(Field, static_cast<IntType>(InvalidValue));	\
+		if (Field.HasError() || IntValue >= static_cast<IntType>(NumValues))							\
+		{																								\
+			OutValue = static_cast<EnumType>(InvalidValue);												\
+			return false;																				\
+		}																								\
+		OutValue = static_cast<EnumType>(IntValue);														\
+		return true;																					\
+	}																									\
+	inline FCbWriter& operator<<(FCbWriter& Writer, EnumType Value)										\
+	{																									\
+		Writer << static_cast<IntType>(Value);															\
+		return Writer;																					\
+	}
+
+///////////////////////////////////////////////////////
+// CompactBinary functions for enums used by FRecordedMaterialResourceForCooking
+///////////////////////////////////////////////////////
+
+UE_DEFINEINLINE_COMPACTBINARY_ENUM_INT(EShaderPlatform, uint16, SP_NumPlatforms, SP_NumPlatforms);
+UE_DEFINEINLINE_COMPACTBINARY_ENUM_INT(EMaterialQualityLevel::Type, uint8,
+	EMaterialQualityLevel::Num, EMaterialQualityLevel::Low);
+UE_DEFINEINLINE_COMPACTBINARY_ENUM_INT(ERHIFeatureLevel::Type, uint8,
+	ERHIFeatureLevel::Num, ERHIFeatureLevel::ES3_1);
 
 namespace UE::MaterialInterface::Private
 {
@@ -369,7 +695,7 @@ void HashMaterialStaticClassDependenciesForCook(FAppendToClassSchemaContext& Con
 	Context.Update(&GetMaterialShaderMapDDCGuid(), sizeof(GetMaterialShaderMapDDCGuid()));
 
 	FShaderKeyGenerator KeyGen([&Context](const void* Data, uint64 Size) { Context.Update(Data, Size); });
-	FMaterialAttributeDefinitionMap::AppendDDCKey(KeyGen);
+	FMaterialAttributeDefinitions::AppendDDCKey(KeyGen);
 
 	// Record the data used by all FPlatformTypeLayoutParameters by appending a default-constructed one.
 	FPlatformTypeLayoutParameters LayoutParams;
@@ -425,7 +751,7 @@ void HashMaterialDependenciesForCook(FCbFieldViewIterator Args, UE::Cook::FCookD
 
 	// A cook with material shader compilation skipped (-NoMaterialShaderCompile) writes empty shader maps.
 	// The cooked package differs from a normal cook and an incremental cook must not reuse one for the other.
-	const uint8 bShaderCompilationSkipped = GShaderCompilingManager->IsShaderCompilationSkipped() ? 1 : 0;
+	const uint8 bShaderCompilationSkipped = GShaderCompileJobManager->IsShaderCompilationSkipped() ? 1 : 0;
 	Context.Update(&bShaderCompilationSkipped, sizeof(bShaderCompilationSkipped));
 
 	for (FRecordedMaterialResourceForCooking& Resource : CookResources)
@@ -549,7 +875,13 @@ void UpdateMaterialShaderCompilingStats(const FMaterial* Material)
 }
 
 #if WITH_EDITOR
-extern bool GAllowSkipAlphaComputationForMaterialBlend;
+bool GAllowSkipAlphaComputationForMaterialBlend = true;
+static FAutoConsoleVariableRef CVarAllowSkipAlphaComputationForMaterialBlend(
+	TEXT("r.MaterialEditor.AllowSkipAlphaComputationForMaterialBlend"),
+	GAllowSkipAlphaComputationForMaterialBlend,
+	TEXT("If true, Allow to skip alpha computation when evaluating material blend nodes if the 2 values are equal"),
+	ECVF_ReadOnly
+);
 
 void RecordAndEmitMaterialShaderMapId(FMaterialKeyGeneratorContext& Context, FMaterialShaderMapId& ShaderMapId)
 {
@@ -1110,7 +1442,7 @@ struct FMaterialShaderMapBuildAccess
 		if (ShaderMap.CompilingMaterialDependencies.Num() == 0 && ShaderMap.CompilingMaterialNumExternalDependencies == 0)
 		{
 			const TArray<int32> CompilingIdsToCancel = { (int32)ShaderMap.CompilingId };
-			GShaderCompilingManager->CancelCompilation(ShaderMap.GetFriendlyName(), CompilingIdsToCancel);
+			GShaderCompileJobManager->CancelCompilation(ShaderMap.GetFriendlyName(), CompilingIdsToCancel);
 
 			ShaderMap.ReleaseCompilingId();
 		}
@@ -1158,9 +1490,9 @@ struct FMaterialShaderMapBuildAccess
 		UE::MaterialDebug::ReportShaderDebugInfoPath(*Material, ShaderPlatform);
 
 		// Dump translated Material.ush and Material IR (if it exists) to the shader debug directory for this material.
-		if (GShaderCompilingManager->GetDumpShaderDebugInfo() == FShaderCompilingManager::EDumpShaderDebugInfo::Always)
+		if (GShaderCompileJobManager->GetDumpShaderDebugInfo() == FShaderCompileJobManager::EDumpShaderDebugInfo::Always)
 		{
-			const FString MaterialDebugDir = GShaderCompilingManager->GetAbsoluteShaderDebugInfoDirectory() / FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform).ToString() / Material->GetDebugGroupName();
+			const FString MaterialDebugDir = GShaderCompileJobManager->GetAbsoluteShaderDebugInfoDirectory() / FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform).ToString() / Material->GetDebugGroupName();
 			if (const FString* MaterialUsh = MaterialEnvironment->IncludeVirtualPathToContentsMap.Find(TEXT("/Engine/Generated/Material.ush")))
 			{
 				IFileManager::Get().MakeDirectory(*MaterialDebugDir, true);
@@ -1419,7 +1751,7 @@ struct FMaterialShaderMapBuildAccess
 		}
 #endif
 
-		GShaderCompilingManager->SubmitJobs(CompileJobs, Material->GetBaseMaterialPathName(), ShaderMap.GetDebugDescription());
+		GShaderCompileJobManager->SubmitJobs(CompileJobs, Material->GetBaseMaterialPathName(), ShaderMap.GetDebugDescription());
 
 		return CompileJobs.Num();
 	}
@@ -1595,7 +1927,7 @@ struct FMaterialShaderMapBuildAccess
 		{
 			TArray<int32> CurrentShaderMapId;
 			CurrentShaderMapId.Add(ShaderMap.CompilingId);
-			GShaderCompilingManager->FinishCompilation(
+			GShaderCompileJobManager->FinishCompilation(
 				ShaderMap.GetFriendlyName(),
 				CurrentShaderMapId);
 		}
@@ -1784,7 +2116,7 @@ struct FMaterialShaderMapBuildAccess
 	}
 };
 
-void AppendShaderMapIdKeyStringImpl(
+MATERIALBUILD_API void AppendShaderMapIdKeyStringImpl(
 	const FMaterialShaderMapId& ShaderMapId,
 	FUtf8StringBuilderBase& KeyString,
 	bool bIncludeSourceAndMaterialState,
@@ -1796,7 +2128,7 @@ void AppendShaderMapIdKeyStringImpl(
 	RecordAndEmitMaterialShaderMapId(Context, const_cast<FMaterialShaderMapId&>(ShaderMapId));
 }
 
-void BeginCompileMaterialShaderImpl(
+MATERIALBUILD_API void BeginCompileMaterialShaderImpl(
 	const FMaterialShaderType& ShaderType,
 	EShaderCompileJobPriority Priority,
 	uint32 ShaderMapJobId,
@@ -1811,7 +2143,7 @@ void BeginCompileMaterialShaderImpl(
 	const TCHAR* DebugDescription,
 	const TCHAR* DebugExtension)
 {
-	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(ShaderMapJobId, FShaderCompileJobKey(&ShaderType, Platform, nullptr, PermutationId), Priority);
+	FShaderCompileJob* NewJob = GShaderCompileJobManager->PrepareShaderCompileJob(ShaderMapJobId, FShaderCompileJobKey(&ShaderType, Platform, nullptr, PermutationId), Priority);
 	if (NewJob)
 	{
 		PrepareMaterialShaderCompileJob(Platform, PermutationFlags, Material, CompilationOutput, MaterialEnvironment, nullptr, DebugGroupName, DebugDescription, DebugExtension, NewJob);
@@ -1819,7 +2151,7 @@ void BeginCompileMaterialShaderImpl(
 	}
 }
 
-void BeginCompileMaterialShaderPipelineImpl(
+MATERIALBUILD_API void BeginCompileMaterialShaderPipelineImpl(
 	EShaderCompileJobPriority Priority,
 	uint32 ShaderMapJobId,
 	EShaderPlatform Platform,
@@ -1837,7 +2169,7 @@ void BeginCompileMaterialShaderPipelineImpl(
 	UE_LOGF(LogShaders, Verbose, "\tPipeline: %ls", ShaderPipeline->GetName());
 
 	// Add all the jobs as individual first, then add the dependencies into a pipeline job
-	auto* NewPipelineJob = GShaderCompilingManager->PreparePipelineCompileJob(ShaderMapJobId, FShaderPipelineCompileJobKey(ShaderPipeline, Platform, nullptr, kUniqueShaderPermutationId), Priority);
+	auto* NewPipelineJob = GShaderCompileJobManager->PreparePipelineCompileJob(ShaderMapJobId, FShaderPipelineCompileJobKey(ShaderPipeline, Platform, nullptr, kUniqueShaderPermutationId), Priority);
 	if (NewPipelineJob)
 	{
 		for (FShaderCompileJob* StageJob : NewPipelineJob->StageJobs)
@@ -1848,7 +2180,7 @@ void BeginCompileMaterialShaderPipelineImpl(
 	}
 }
 
-FShader* FinishCompileMaterialShaderImpl(
+MATERIALBUILD_API FShader* FinishCompileMaterialShaderImpl(
 	const FMaterialShaderType& ShaderType,
 	const FMaterialUniformView& Uniforms,
 	uint64 MaterialShaderMapHash,
@@ -1870,7 +2202,7 @@ FShader* FinishCompileMaterialShaderImpl(
 	return Shader;
 }
 
-void GetAllOutdatedShaderMapTypesImpl(
+MATERIALBUILD_API void GetAllOutdatedShaderMapTypesImpl(
 	TArray<const FShaderType*>& OutdatedShaderTypes,
 	TArray<const FShaderPipelineType*>& OutdatedShaderPipelineTypes,
 	TArray<const FVertexFactoryType*>& OutdatedFactoryTypes)
@@ -1878,7 +2210,7 @@ void GetAllOutdatedShaderMapTypesImpl(
 	FMaterialShaderMapBuildAccess::GetAllOutdatedTypes(OutdatedShaderTypes, OutdatedShaderPipelineTypes, OutdatedFactoryTypes);
 }
 
-void LoadShaderMapFromDDCImpl(
+MATERIALBUILD_API void LoadShaderMapFromDDCImpl(
 	const FMaterial* Material,
 	const FMaterialShaderMapId& ShaderMapId,
 	EShaderPlatform InPlatform,
@@ -1889,7 +2221,7 @@ void LoadShaderMapFromDDCImpl(
 	InOutShaderMap = FMaterialShaderMap::BeginLoadFromDerivedDataCache(Material, ShaderMapId, InPlatform, TargetPlatform, InOutShaderMap, OutDDCKeyDesc)->Get();
 }
 
-TSharedRef<FMaterialShaderMapAsyncLoadContext> BeginLoadShaderMapFromDDCImpl(
+MATERIALBUILD_API TSharedRef<FMaterialShaderMapAsyncLoadContext> BeginLoadShaderMapFromDDCImpl(
 	const FMaterial* Material,
 	const FMaterialShaderMapId& ShaderMapId,
 	EShaderPlatform InPlatform,
@@ -1995,43 +2327,43 @@ TSharedRef<FMaterialShaderMapAsyncLoadContext> BeginLoadShaderMapFromDDCImpl(
 	return Result;
 }
 
-void SaveShaderMapToDDCImpl(FMaterialShaderMap& ShaderMap, const FConservativeShaderParameters& ShaderParameters)
+MATERIALBUILD_API void SaveShaderMapToDDCImpl(FMaterialShaderMap& ShaderMap, const FConservativeShaderParameters& ShaderParameters)
 {
 	FMaterialShaderMapBuildAccess::SaveToDerivedDataCache(ShaderMap, ShaderParameters);
 }
 
-FMaterialShaderMap* FindCompilingShaderMapImpl(uint32 CompilingId)
+MATERIALBUILD_API FMaterialShaderMap* FindCompilingShaderMapImpl(uint32 CompilingId)
 {
 	FReadScopeLock Locker(GCompilingShaderMapLock);
 	return GetCompilingShaderMapLookup().FindRef(CompilingId);
 }
 
-uint32 AcquireShaderMapCompilingIdImpl(FMaterialShaderMap& ShaderMap, const TRefCountPtr<FSharedShaderCompilerEnvironment>& InMaterialEnvironment)
+MATERIALBUILD_API uint32 AcquireShaderMapCompilingIdImpl(FMaterialShaderMap& ShaderMap, const TRefCountPtr<FSharedShaderCompilerEnvironment>& InMaterialEnvironment)
 {
 	return FMaterialShaderMapBuildAccess::AcquireCompilingId(ShaderMap, InMaterialEnvironment);
 }
 
-void ReleaseShaderMapCompilingIdImpl(FMaterialShaderMap& ShaderMap)
+MATERIALBUILD_API void ReleaseShaderMapCompilingIdImpl(FMaterialShaderMap& ShaderMap)
 {
 	FMaterialShaderMapBuildAccess::ReleaseCompilingId(ShaderMap);
 }
 
-void AddShaderMapCompilingDependencyImpl(FMaterialShaderMap& ShaderMap, FMaterial* Material)
+MATERIALBUILD_API void AddShaderMapCompilingDependencyImpl(FMaterialShaderMap& ShaderMap, FMaterial* Material)
 {
 	FMaterialShaderMapBuildAccess::AddCompilingDependency(ShaderMap, Material);
 }
 
-void RemoveShaderMapCompilingDependencyImpl(FMaterialShaderMap& ShaderMap, FMaterial* Material)
+MATERIALBUILD_API void RemoveShaderMapCompilingDependencyImpl(FMaterialShaderMap& ShaderMap, FMaterial* Material)
 {
 	FMaterialShaderMapBuildAccess::RemoveCompilingDependency(ShaderMap, Material);
 }
 
-void CheckReleaseShaderMapCompilingIdImpl(FMaterialShaderMap& ShaderMap)
+MATERIALBUILD_API void CheckReleaseShaderMapCompilingIdImpl(FMaterialShaderMap& ShaderMap)
 {
 	FMaterialShaderMapBuildAccess::CheckReleaseCompilingId(ShaderMap);
 }
 
-int32 SubmitShaderMapCompileJobsImpl(
+MATERIALBUILD_API int32 SubmitShaderMapCompileJobsImpl(
 	const FMaterialShaderMap& ShaderMap,
 	uint32 CompilingShaderMapId,
 	const FMaterial* Material,
@@ -2041,7 +2373,7 @@ int32 SubmitShaderMapCompileJobsImpl(
 	return FMaterialShaderMapBuildAccess::SubmitCompileJobs(ShaderMap, CompilingShaderMapId, Material, MaterialEnvironment, InPriority);
 }
 
-void CompileShaderMapImpl(
+MATERIALBUILD_API void CompileShaderMapImpl(
 	FMaterialShaderMap& ShaderMap,
 	FMaterial* Material,
 	const FMaterialShaderMapId& InShaderMapId,
@@ -2053,7 +2385,7 @@ void CompileShaderMapImpl(
 	FMaterialShaderMapBuildAccess::Compile(ShaderMap, Material, InShaderMapId, MaterialEnvironment, InMaterialCompilationOutput, InPlatform, PrecompileMode);
 }
 
-FShader* ProcessShaderMapCompilationResultsForSingleJobImpl(
+MATERIALBUILD_API FShader* ProcessShaderMapCompilationResultsForSingleJobImpl(
 	FMaterialShaderMap& ShaderMap,
 	FShaderCompileJob* SingleJob,
 	const FShaderPipelineType* ShaderPipeline,
@@ -2062,12 +2394,12 @@ FShader* ProcessShaderMapCompilationResultsForSingleJobImpl(
 	return FMaterialShaderMapBuildAccess::ProcessCompilationResultsForSingleJob(ShaderMap, SingleJob, ShaderPipeline, MaterialShaderMapHash);
 }
 
-void AppendShaderMapCompileStateDebugInfoImpl(const FMaterialShaderMap& ShaderMap, FStringBuilderBase& OutDebugInfo)
+MATERIALBUILD_API void AppendShaderMapCompileStateDebugInfoImpl(const FMaterialShaderMap& ShaderMap, FStringBuilderBase& OutDebugInfo)
 {
 	FMaterialShaderMapBuildAccess::AppendCompileStateDebugInfo(ShaderMap, OutDebugInfo);
 }
 
-void ProcessShaderMapCompilationResultsImpl(
+MATERIALBUILD_API void ProcessShaderMapCompilationResultsImpl(
 	FMaterialShaderMap& ShaderMap,
 	const TArray<TRefCountPtr<FShaderCommonCompileJob>>& InCompilationResults,
 	int32& InOutJobIndex,

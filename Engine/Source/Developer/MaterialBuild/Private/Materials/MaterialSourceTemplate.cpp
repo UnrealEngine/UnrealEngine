@@ -2,7 +2,7 @@
 
 #if WITH_EDITOR
 
-#include "MaterialSourceTemplate.h"
+#include "Materials/MaterialSourceTemplate.h"
 
 #include "Async/Async.h"
 #include "CoreGlobals.h"

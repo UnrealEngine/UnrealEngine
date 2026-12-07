@@ -77,10 +77,6 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 // Populates OutCompilationOutput and OutMaterialEnvironment (including the generated Material.ush).
 bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment);
 
-// Appends the material IR translation version to the shader key generation so that changing the MIR version triggerrs
-// shader recompilation.
-void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen);
-
 // Caches every owner of an editor bulk recompile (preview platform switch, quality change), typically one UMaterial
 // or UMaterialInstance each, with their translation DDC lookups batched.
 // The first NumLeadingOwners (default materials) are cached completely before the rest begin.

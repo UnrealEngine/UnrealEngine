@@ -9,10 +9,13 @@
 #include "MeshMaterialShaderType.h"
 
 #include "MaterialShared.h"
-#include "Materials/MaterialSharedPrivate.h"
-#include "ShaderCompiler.h"
+#include "GlobalBeginCompileShader.h"
+#include "ShaderCompileJobManager.h"
 #include "ShaderDiagnostics.h"
 #include "VertexFactory.h"
+
+// defined in MaterialShaderMapBuild.cpp
+void UpdateMaterialShaderCompilingStats(const FMaterial* Material);
 
 namespace UE::Materials::Private
 {
@@ -96,7 +99,7 @@ static inline FString GetJobName(const FShaderCompileJob* SingleJob, const FShad
 	return String;
 }
 
-void BeginCompileMeshMaterialShaderImpl(
+MATERIALBUILD_API void BeginCompileMeshMaterialShaderImpl(
 	const FMeshMaterialShaderType& ShaderType,
 	EShaderCompileJobPriority Priority,
 	uint32 ShaderMapJobId,
@@ -112,7 +115,7 @@ void BeginCompileMeshMaterialShaderImpl(
 	const TCHAR* DebugDescription,
 	const TCHAR* DebugExtension)
 {
-	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(ShaderMapJobId, FShaderCompileJobKey(&ShaderType, Platform, VertexFactoryType, PermutationId), Priority);
+	FShaderCompileJob* NewJob = GShaderCompileJobManager->PrepareShaderCompileJob(ShaderMapJobId, FShaderCompileJobKey(&ShaderType, Platform, VertexFactoryType, PermutationId), Priority);
 	if (NewJob)
 	{
 		PrepareMeshMaterialShaderCompileJob(Platform, PermutationFlags, Material, CompilationOutput, MaterialEnvironment, nullptr, DebugGroupName, DebugDescription, DebugExtension, NewJob);
@@ -120,7 +123,7 @@ void BeginCompileMeshMaterialShaderImpl(
 	}
 }
 
-void BeginCompileMeshMaterialShaderPipelineImpl(
+MATERIALBUILD_API void BeginCompileMeshMaterialShaderPipelineImpl(
 	EShaderCompileJobPriority Priority,
 	uint32 ShaderMapJobId,
 	int32 PermutationId,
@@ -140,7 +143,7 @@ void BeginCompileMeshMaterialShaderPipelineImpl(
 	UE_LOGF(LogShaders, Verbose, "\tPipeline: %ls", ShaderPipeline->GetName());
 
 	// Add all the jobs as individual first, then add the dependencies into a pipeline job
-	auto* NewPipelineJob = GShaderCompilingManager->PreparePipelineCompileJob(ShaderMapJobId, FShaderPipelineCompileJobKey(ShaderPipeline, Platform, VertexFactoryType, PermutationId), Priority);
+	auto* NewPipelineJob = GShaderCompileJobManager->PreparePipelineCompileJob(ShaderMapJobId, FShaderPipelineCompileJobKey(ShaderPipeline, Platform, VertexFactoryType, PermutationId), Priority);
 	if (NewPipelineJob)
 	{
 		for (FShaderCompileJob* StageJob : NewPipelineJob->StageJobs)
@@ -151,7 +154,7 @@ void BeginCompileMeshMaterialShaderPipelineImpl(
 	}
 }
 
-FShader* FinishCompileMeshMaterialShaderImpl(
+MATERIALBUILD_API FShader* FinishCompileMeshMaterialShaderImpl(
 	const FMeshMaterialShaderType& ShaderType,
 	const FMaterialUniformView& Uniforms,
 	uint64 MaterialShaderMapHash,

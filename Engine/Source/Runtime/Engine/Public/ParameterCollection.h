@@ -12,17 +12,8 @@
 
 class FSceneInterface;
 
-UE_DEPRECATED(6.0, "The limit is now a project setting, use GetMaxNumParameterCollectionsPerMaterial() instead.")
+UE_DEPRECATED(6.0, "The limit is now a project setting, use GetMaxNumParameterCollectionsPerMaterial() in Materials/MaterialShaderMapKey.h (MaterialBuild, editor only) instead.")
 static const uint32 MaxNumParameterCollectionsPerMaterial = 2;
-
-/** Default of the r.MPC.MaxCollectionsPerMaterial project setting. */
-inline constexpr int32 DefaultMaxNumParameterCollectionsPerMaterial = 2;
-
-/**
- * Maximum number of parameter collections a material compiled for the given platform may reference.
- * Each collection binds its own constant buffer, so the value must stay within the platform's constant buffer slots left over by engine code.
- */
-ENGINE_API int32 GetMaxNumParameterCollectionsPerMaterial(EShaderPlatform ShaderPlatform);
 
 /** 
  * Rendering thread mirror of UMaterialParameterCollectionInstance. 

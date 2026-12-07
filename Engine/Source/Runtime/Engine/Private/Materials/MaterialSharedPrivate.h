@@ -17,6 +17,7 @@
 #include "Materials/MaterialExpressionTransformPosition.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionRuntimeVirtualTextureSample.h"
+#include "Materials/MaterialShaderMapBuild.h"
 #include "RHIFeatureLevel.h"
 #include "RHIShaderPlatform.h"
 #include "SceneTypes.h"
@@ -41,13 +42,7 @@ private:
 	FMaterial& Material;
 };
 
-namespace UE::Cook { class FCookEventContext; }
-struct FAppendToClassSchemaContext;
-struct FMaterialResourceForCooking;
 class UMaterialExpressionCustom;
-
-/** Returns true if the current thread is deserializing a material shader map on its DDC completion callback. */
-bool IsDeserializingMaterialShaderMapOnCompletion();
 
 /** Queues a material whose shader map predates a late type it is asked for; at most once per material per batch. Any thread. */
 void QueueLateShaderMaterialRecompile(const FMaterial* Material);
@@ -61,53 +56,11 @@ void RecompileSpecialEngineMaterialsForLateTypes();
 /** Recompiles queued materials. Game thread, once per frame. Returns the number recompiled. */
 int32 ProcessLateShaderMaterialRecompiles();
 
-/**
- * Waits for the material shader maps being deserialized on the threads completing their DDC request, after which Get
- * deserializes them on the waiting thread until ResumeDeserializingMaterialShaderMapsOnCompletion. Game thread.
- */
-void StopDeserializingMaterialShaderMapsOnCompletion();
-void ResumeDeserializingMaterialShaderMapsOnCompletion();
-
-/** Called for every material shader to update the appropriate stats. */
-void UpdateMaterialShaderCompilingStats(const FMaterial* Material);
-
-#if ALLOW_SHADERMAP_DEBUG_DATA
-/** RW lock held shared while DDC completion threads deserialize shader maps, exclusive when iterating AllMaterialShaderMaps. */
-FRWLock& GetDeserializingMaterialShaderMapsLock();
-#endif
-
 namespace UE::MaterialInterface::Private
 {
 
-/** Record the instance-specific cook dependencies (config, hlsl) from the resources for a UMaterialInterface. */
-void RecordMaterialDependenciesForCook(UE::Cook::FCookEventContext CookContext,
-	TConstArrayView<FMaterialResourceForCooking> Resources);
-
-/** Record the cook dependencies that apply to every UMaterialInterface. */
-void HashMaterialStaticClassDependenciesForCook(FAppendToClassSchemaContext& Context);
-
 /** Warn that a material or material function dropped expressions on load because their class could not be found. */
 void LogDroppedMaterialExpressions(const UObject* Owner, int32 NumDropped);
-
-/**
- * A copy of the fields saved from an FMaterialResourceForCooking that includes only the data necessary for
- * calculating non-UObject-based material dependencies. This struct is marshalled to CompactBinary and stored in cook
- * metadata and read at the beginning of incremental cooks to check whether the material's dependencies have changed.
- */
-struct FRecordedMaterialResourceForCooking
-{
-	FMaterialShaderMapId ShaderMapId;
-	FConservativeShaderParameters ShaderParameters;
-	EShaderPlatform ShaderPlatform;
-	/**
-	 * We have to handle ExpressionIncludes separately rather than using ShaderMapId.ExpressionIncludesHash,
-	 * because we need to record the filename of each expression include to recalculate it.
-	 */
-	TArray<FString> ExpressionIncludes;
-
-	void Save(FCbWriter& Writer) const;
-	bool TryLoad(FCbFieldView Field);
-};
 
 } // namespace UE::MaterialInterface::Private
 
@@ -222,81 +175,6 @@ namespace UE::MaterialTranslatorUtils
 
 
 } // namespace UE::MaterialTranslatorUtils
-
-namespace UE::MaterialDebug
-{
-	/**
-	 * Reports Material's shader debug info directory to the log, when r.DumpShaderDebugInfo=1.  Reports persistent materials only,
-	 * to avoid spam from transient material editor stat or preview materials, on every edit.
-	 */
-	void ReportShaderDebugInfoPath(const FMaterial& Material, EShaderPlatform ShaderPlatform);
-}
-
-///////////////////////////////////////////////////////
-// CompactBinary interface for FRecordedMaterialResourceForCooking
-///////////////////////////////////////////////////////
-
-inline FCbWriter& operator<<(FCbWriter& Writer,
-	const UE::MaterialInterface::Private::FRecordedMaterialResourceForCooking& Value)
-{
-	Value.Save(Writer);
-	return Writer;
-}
-bool LoadFromCompactBinary(FCbFieldView Field,
-	UE::MaterialInterface::Private::FRecordedMaterialResourceForCooking& OutValue);
-
-///////////////////////////////////////////////////////
-// Implementation details for UE_DEFINEINLINE_COMPACTBINARY_ENUM_INT
-///////////////////////////////////////////////////////
-
-template <typename IntType>
-inline IntType GetViewFieldAsInteger(FCbFieldView FieldView, IntType DefaultValue)
-{
-	static_assert(sizeof(IntType) != 1, "Not implemented");
-}
-template <>
-inline uint8 GetViewFieldAsInteger(FCbFieldView FieldView, uint8 DefaultValue)
-{
-	return FieldView.AsUInt8(DefaultValue);
-}
-template <>
-inline uint16 GetViewFieldAsInteger(FCbFieldView FieldView, uint16 DefaultValue)
-{
-	return FieldView.AsUInt16(DefaultValue);
-}
-
-/**
- * Declare and Define inline functions for LoadFromCompactBinary and operator<< for an enum, by converting
- * the enum to an integer.
- */
-#define UE_DEFINEINLINE_COMPACTBINARY_ENUM_INT(EnumType, IntType, NumValues, InvalidValue)				\
-	inline bool LoadFromCompactBinary(FCbFieldView Field, EnumType& OutValue)							\
-	{																									\
-		IntType IntValue = GetViewFieldAsInteger<IntType>(Field, static_cast<IntType>(InvalidValue));	\
-		if (Field.HasError() || IntValue >= static_cast<IntType>(NumValues))							\
-		{																								\
-			OutValue = static_cast<EnumType>(InvalidValue);												\
-			return false;																				\
-		}																								\
-		OutValue = static_cast<EnumType>(IntValue);														\
-		return true;																					\
-	}																									\
-	inline FCbWriter& operator<<(FCbWriter& Writer, EnumType Value)										\
-	{																									\
-		Writer << static_cast<IntType>(Value);															\
-		return Writer;																					\
-	}
-
-///////////////////////////////////////////////////////
-// CompactBinary functions for enums used by FRecordedMaterialResourceForCooking
-///////////////////////////////////////////////////////
-
-UE_DEFINEINLINE_COMPACTBINARY_ENUM_INT(EShaderPlatform, uint16, SP_NumPlatforms, SP_NumPlatforms);
-UE_DEFINEINLINE_COMPACTBINARY_ENUM_INT(EMaterialQualityLevel::Type, uint8,
-	EMaterialQualityLevel::Num, EMaterialQualityLevel::Low);
-UE_DEFINEINLINE_COMPACTBINARY_ENUM_INT(ERHIFeatureLevel::Type, uint8,
-	ERHIFeatureLevel::Num, ERHIFeatureLevel::ES3_1);
-
 
 #else // WITH_EDITOR
 

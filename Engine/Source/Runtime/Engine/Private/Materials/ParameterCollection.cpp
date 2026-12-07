@@ -9,7 +9,6 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "SceneInterface.h"
-#include "ShaderPlatformCachedIniValue.h"
 #include "MaterialShared.h"
 #include "MaterialCachedData.h"
 #include "Materials/Material.h"
@@ -30,19 +29,6 @@ FAutoConsoleVariableRef CVarDeferUpdateRenderStates(
 	TEXT("Whether to defer updating the render states of material parameter collections when a parameter is changed until a rendering command needs them up to date.  Deferring updates is more efficient because multiple SetVectorParameterValue and SetScalarParameterValue calls in a frame will only result in one update."),
 	ECVF_RenderThreadSafe
 );
-
-static TAutoConsoleVariable<int32> CVarMaterialParameterCollectionMaxCollectionsPerMaterial(
-	TEXT("r.MPC.MaxCollectionsPerMaterial"),
-	DefaultMaxNumParameterCollectionsPerMaterial,
-	TEXT("Maximum number of parameter collections a material may reference."),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe
-);
-
-int32 GetMaxNumParameterCollectionsPerMaterial(EShaderPlatform ShaderPlatform)
-{
-	static FShaderPlatformCachedIniValue<int32> MaxCollectionsPerMaterial(CVarMaterialParameterCollectionMaxCollectionsPerMaterial.AsVariable());
-	return FMath::Max(MaxCollectionsPerMaterial.Get(ShaderPlatform), 0);
-}
 
 // The store used when rendering a collection with no FScene (holds each collection's default resource buffer).
 FMaterialParameterCollectionBufferStore GDefaultParameterCollectionBufferStore;

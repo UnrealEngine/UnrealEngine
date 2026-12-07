@@ -15,6 +15,7 @@
 #include "MaterialShader.h"
 #include "MaterialShaderType.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialShaderMapKey.h"
 #include "Materials/MaterialSharedBuild.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/Translation/MaterialTranslator.h"
@@ -29,19 +30,6 @@
 #include "Templates/Tuple.h"
 #include "Templates/TypeHash.h"
 
-// MIR translator DDC versioning.
-//
-// The base shader-map key string already encodes:
-//   - The template hash (FMaterialSourceTemplate::GetTemplateHashString)
-//   - The legacy FDevSystemGuids::MaterialTranslationDDCVersion
-// both via FHLSLMaterialTranslator::AppendVersion()
-//
-// This local FGuid is an MIR-specific cache invalidation lever, independent of the legacy bump path.
-// Bump this GUID when changing anything that affects what we serialize into MIR DDC entries
-//
-// When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
-static FGuid const GMaterialIRTranslationDDCVersion(0x3CFC6E28, 0x4CA34B7A, 0x96D0779F, 0xF9082C49);
-
 static UE::DerivedData::FCacheBucket const GMaterialIRTranslationDDCBucket = UE::DerivedData::FCacheBucket(TEXT("MaterialIRTranslation"));
 static UE::DerivedData::FValueId const GMaterialIRCompilationOutputId      = UE::DerivedData::FValueId::FromName("FMaterialIR_CompilationOutput");
 static UE::DerivedData::FValueId const GMaterialIRShaderParamsId           = UE::DerivedData::FValueId::FromName("FMaterialIR_ShaderParams");
@@ -53,13 +41,6 @@ static TAutoConsoleVariable<bool> CVarPrefetchTranslationDDC(
 	TEXT("When enabled, bulk recompiles (preview platform switch, quality change) issue every MIR translation DDC lookup up front\n")
 	TEXT("as one batched request, instead of blocking on one round trip per material."),
 	ECVF_Default);
-
-void MaterialTranslation::AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen)
-{
-	KeyGen.AppendDebugText(TEXT("_MIRVer_"));
-	KeyGen.Append(GMaterialIRTranslationDDCVersion);
-	KeyGen.AppendSeparator();
-}
 
 // Same policy as the legacy translator (HLSLMaterialTranslator.cpp:1200-1208).
 bool MaterialTranslation::IsMIRTranslationDDCAllowed(const FMaterial& Material)
@@ -74,7 +55,7 @@ static FString GetMIRTranslationRequestName(const FMaterial& Material)
 	return MaterialInterface ? MaterialInterface->GetName() : Material.GetFriendlyName();
 }
 
-// The shader map key string plus a MIR-specific suffix. Bumping the local GMaterialIRTranslationDDCVersion invalidates only
+// The shader map key string plus a MIR-specific suffix. Bumping GMaterialIRTranslationDDCVersion invalidates only
 // MIR entries, bumping the legacy MaterialTranslationDDCVersion invalidates both.
 static FIoHash ComputeMIRTranslationDDCKeyHash(const FMaterialShaderMapId& ShaderMapId, const FConservativeShaderParameters& ShaderParameters, EShaderPlatform ShaderPlatform)
 {

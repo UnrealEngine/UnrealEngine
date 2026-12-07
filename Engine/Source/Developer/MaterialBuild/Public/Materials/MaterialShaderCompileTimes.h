@@ -7,6 +7,8 @@
 
 #if WITH_EDITOR
 
+#define UE_API MATERIALBUILD_API
+
 class FShaderPipelineType;
 class FShaderType;
 class FVertexFactoryType;
@@ -37,10 +39,12 @@ namespace UE::MaterialShaderCompileTimes
 	 * Each call needs its own StopRecording: requests that share a compiling shader map each record it, and its times are
 	 * kept until the last of them stops.
 	 */
-	ENGINE_API void StartRecording(uint32 CompilingId);
+	UE_API void StartRecording(uint32 CompilingId);
 
 	/** Ends one recording of CompilingId and returns the times kept so far. */
-	ENGINE_API TArray<FMaterialShaderCompileTime> StopRecording(uint32 CompilingId);
+	UE_API TArray<FMaterialShaderCompileTime> StopRecording(uint32 CompilingId);
 }
+
+#undef UE_API
 
 #endif // WITH_EDITOR

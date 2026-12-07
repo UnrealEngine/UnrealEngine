@@ -8,20 +8,22 @@
 #if WITH_EDITOR
 #include "Materials/StringTemplate.h"
 
+#define UE_API MATERIALBUILD_API
+
 /** Cache of material templates to be used for material source generation. */
 struct FMaterialSourceTemplate
 {
 	/** Returns the singleton instance */
-	static FMaterialSourceTemplate& Get();
+	UE_API static FMaterialSourceTemplate& Get();
 
 	FMaterialSourceTemplate();
 
 	/** Creates and returns a string template resolver for the specified shader platform.
 	 * The appropriate template is loaded for the first time if it wasn't loaded before.*/
-	FStringTemplateResolver BeginResolve(EShaderPlatform ShaderPlatform, int32* MaterialTemplateLineNumber = nullptr);
+	UE_API FStringTemplateResolver BeginResolve(EShaderPlatform ShaderPlatform, int32* MaterialTemplateLineNumber = nullptr);
 
 	/* Returns the string template for specified shader platform.  */
-	const FStringTemplate& GetTemplate(EShaderPlatform ShaderPlatform);
+	UE_API const FStringTemplate& GetTemplate(EShaderPlatform ShaderPlatform);
 
 	/** Return the hash of the material template for specified shader platform 
 	  * The information hashed is the string contained within "$TemplateVersion{...}" and the name of the parameters
@@ -50,5 +52,7 @@ struct FMaterialSourceTemplate
 	/** RW locks for thread safe access */
 	FRWLock RWLocks[SP_NumPlatforms];
 };
+
+#undef UE_API
 
 #endif // WITH_EDITOR
