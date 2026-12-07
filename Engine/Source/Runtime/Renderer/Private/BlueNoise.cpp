@@ -5,11 +5,11 @@
 =============================================================================*/
 
 #include "BlueNoise.h"
-#include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
-#include "TextureResource.h"
-#include "SystemTextures.h"
 #include "GlobalRenderResources.h"
+#include "SystemTextures.h"
+#include "TextureResource.h"
+#include "Textures/DefaultTextures.h"
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FBlueNoise, "BlueNoise");
 
@@ -42,22 +42,22 @@ static void FillUpBlueNoiseParametersFromTexture(FBlueNoiseParameters& Out)
 		&& (Out.ModuloMasks.Z + 1) == Out.Dimensions.Z);
 }
 
+static FTextureResource* GetBlueNoiseResource(UE::Textures::EDefaultTexture Texture)
+{
+	UTexture2D* BlueNoiseTexture = UE::Textures::GetDefaultTexture<UTexture2D>(Texture);
+	return BlueNoiseTexture ? BlueNoiseTexture->GetResource() : nullptr;
+}
+
 FBlueNoiseParameters GetBlueNoiseParameters()
 {
 	FBlueNoiseParameters Out;
-	check(GEngine);
 
-	check(GEngine->BlueNoiseScalarTexture && GEngine->BlueNoiseScalarTexture->GetResource());
-	Out.ScalarTexture = GEngine->BlueNoiseScalarTexture->GetResource()->TextureRHI;
+	const FTextureResource* ScalarResource = GetBlueNoiseResource(UE::Textures::EDefaultTexture::BlueNoiseScalar);
+	check(ScalarResource);
+	Out.ScalarTexture = ScalarResource->TextureRHI;
 
-	if (GEngine->BlueNoiseVec2Texture != nullptr && GEngine->BlueNoiseVec2Texture->GetResource() != nullptr)
-	{
-		Out.Vec2Texture = GEngine->BlueNoiseVec2Texture->GetResource()->TextureRHI;
-	}
-	else
-	{
-		Out.Vec2Texture = GSystemTextures.BlackDummy->GetRHI();
-	}
+	const FTextureResource* Vec2Resource = GetBlueNoiseResource(UE::Textures::EDefaultTexture::BlueNoiseVec2);
+	Out.Vec2Texture = Vec2Resource ? Vec2Resource->TextureRHI.GetReference() : GSystemTextures.BlackDummy->GetRHI();
 
 	FillUpBlueNoiseParametersFromTexture(Out);
 	return Out;
@@ -66,7 +66,7 @@ FBlueNoiseParameters GetBlueNoiseParameters()
 FBlueNoise GetBlueNoiseGlobalParameters()
 {
 	FBlueNoise Out;
-	if (GEngine->BlueNoiseScalarTexture != nullptr && GEngine->BlueNoiseScalarTexture->GetResource() != nullptr)
+	if (GetBlueNoiseResource(UE::Textures::EDefaultTexture::BlueNoiseScalar))
 	{
 		Out.BlueNoise = GetBlueNoiseParameters();
 	}
@@ -81,27 +81,13 @@ FBlueNoise GetBlueNoiseGlobalParameters()
 FBlueNoiseParameters GetBlueNoiseParametersWithFallbackTextures()
 {
 	FBlueNoiseParameters Out;
-	check(GEngine);
 
 	// This function explicitly does not use GSystemTextures as it may not have been initialised yet.
+	const FTextureResource* ScalarResource = GetBlueNoiseResource(UE::Textures::EDefaultTexture::BlueNoiseScalar);
+	Out.ScalarTexture = ScalarResource ? ScalarResource->TextureRHI.GetReference() : GBlackTexture->TextureRHI.GetReference();
 
-	if (GEngine->BlueNoiseScalarTexture != nullptr && GEngine->BlueNoiseScalarTexture->GetResource() != nullptr)
-	{
-		Out.ScalarTexture = GEngine->BlueNoiseScalarTexture->GetResource()->TextureRHI;
-	}
-	else
-	{
-		Out.ScalarTexture = GBlackTexture->TextureRHI.GetReference();
-	}
-
-	if (GEngine->BlueNoiseVec2Texture != nullptr && GEngine->BlueNoiseVec2Texture->GetResource() != nullptr)
-	{
-		Out.Vec2Texture = GEngine->BlueNoiseVec2Texture->GetResource()->TextureRHI;
-	}
-	else
-	{
-		Out.Vec2Texture = GBlackTexture->TextureRHI.GetReference();
-	}
+	const FTextureResource* Vec2Resource = GetBlueNoiseResource(UE::Textures::EDefaultTexture::BlueNoiseVec2);
+	Out.Vec2Texture = Vec2Resource ? Vec2Resource->TextureRHI.GetReference() : GBlackTexture->TextureRHI.GetReference();
 
 	FillUpBlueNoiseParametersFromTexture(Out);
 	return Out;

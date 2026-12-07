@@ -8,6 +8,7 @@
 #include "SceneView.h"
 #include "ScreenPass.h"
 #include "PostProcess/SubpixelMorphologicalAA.h"
+#include "Textures/DefaultTextures.h"
 
 DECLARE_GPU_STAT_NAMED(FCompositeSMAA, TEXT("Composite.SMAA"));
 
@@ -91,10 +92,8 @@ FCompositeCorePassProxy* UCompositePassSMAA::GetProxy(const UE::CompositeCore::F
 	using namespace UE::Composite;
 
 	UE_CALL_ONCE([&]{
-		if (ensure(GEngine))
-		{
-			GEngine->LoadSMAATextures();
-		}
+		UE::Textures::LoadDefaultTexture(UE::Textures::EDefaultTexture::SMAAArea);
+		UE::Textures::LoadDefaultTexture(UE::Textures::EDefaultTexture::SMAASearch);
 	});
 
 	FSMAAPassProxy* Proxy = InFrameAllocator.Create<FSMAAPassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });

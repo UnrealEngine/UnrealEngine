@@ -942,30 +942,6 @@ public:
 	UPROPERTY(globalconfig)
 	FSoftObjectPath HighFrequencyNoiseTextureName;
 
-	/** Texture used to blur out of focus content, mimics the Bokeh shape of actual cameras */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> DefaultBokehTexture;
-
-	/** Path of the texture used to blur out of focus content, mimics the Bokeh shape of actual cameras */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath DefaultBokehTextureName;
-
-	/** Texture used to bloom when using FFT, mimics characteristic bloom produced in a camera from a signle bright source */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> DefaultBloomKernelTexture;
-
-	/** Path of the texture used to bloom when using FFT, mimics characteristic bloom produced in a camera from a signle bright source */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath DefaultBloomKernelTextureName;
-	
-	/** Texture used to film grain by default. */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> DefaultFilmGrainTexture;
-
-	/** Path of the texture used by film grain by default. */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath DefaultFilmGrainTextureName;
-
 	/** The material used to render wireframe meshes. */
 	UPROPERTY()
 	TObjectPtr<class UMaterial> WireframeMaterial;
@@ -1483,148 +1459,6 @@ public:
 	UPROPERTY(config)
 	TArray<FStructRedirect> ActiveStructRedirects;
 
-	/** Texture used for pre-integrated skin shading */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> PreIntegratedSkinBRDFTexture;
-
-	/** Path of the texture used for pre-integrated skin shading */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath PreIntegratedSkinBRDFTextureName;
-
-	/** Tiled blue-noise texture */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> BlueNoiseScalarTexture;
-
-	/** Spatial-temporal blue noise texture with two channel output */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> BlueNoiseVec2Texture;
-
-	/** Path of the tiled blue-noise texture */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath BlueNoiseScalarTextureName;
-
-	/** Path of the tiled blue-noise texture */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath BlueNoiseScalarMobileTextureName;
-
-	/** Path of the tiled blue-noise texture */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath BlueNoiseVec2TextureName;
-
-	/** Texture used for GGX LTC integration (Amplitude Texture) */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> GGXLTCAmpTexture;
-	/** Path of the texture used for GGX LTC integration (Amplitude Texture) */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath GGXLTCAmpTextureName;
-
-	/** Texture used for GGX LTC integration (Matrix Texture) */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> GGXLTCMatTexture;
-	/** Path of the texture used for GGX LTC integration (Matrix Texture) */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath GGXLTCMatTextureName;
-
-	/** Texture used for Sheen LTC integration (Matrix Texture) */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> SheenLTCTexture;	
-	/** Path of the texture used for Sheen LTC integration (Matrix Texture) */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath SheenLTCTextureName;
-
-	/** Texture used for specular reflection energy conservation */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> GGXReflectionEnergyTexture;
-	/** Path of the texture used for specular reflection energy conservation */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath GGXReflectionEnergyTextureName;
-
-	/** Texture used for specular transmission energy conservation */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> GGXTransmissionEnergyTexture;
-	/** Path of the texture used for specular transmission energy conservation */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath GGXTransmissionEnergyTextureName;
-		
-	/** Texture used for sheen energy conservation */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> SheenEnergyTexture;
-	/** Path of the texture used for sheen energy conservation */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath SheenLegacyEnergyTextureName;		
-	/** Path of the texture used for sheen energy conservation */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath SheenEnergyTextureName;
-		
-	/** Texture used for rough diffuse energy conservation */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> DiffuseEnergyTexture;
-	/** Path of the texture used for rough diffuse energy conservation */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath DiffuseEnergyTextureName;
-
-	/** Texture used for maximum/peak value of GGX specular reflection lobe */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> GGXMaxSpecEnergyTexture;
-	/** Path of the texture used for maximum/peak value of GGX specular reflection lobe */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath GGXMaxSpecEnergyTextureName;
-
-	/** Stable glint BSDF texture */
-	UPROPERTY()
-	TObjectPtr<class UTexture2DArray> GlintTexture;
-	/** Stable glint BSDF texture with more variety to cover slope space and avoid circular artifact */
-	UPROPERTY()
-	TObjectPtr<class UTexture2DArray> GlintTexture2;
-
-	/** Path of the glint BSDF texture */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath GlintTextureName;
-
-	/** Path of the glint BSDF texture 2 */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath GlintTexture2Name;
-	
-	/** Hair DualScattering (3D volume texture) */
-	UPROPERTY()
-	TObjectPtr<class UVolumeTexture> HairDualScatteringTexture;
-
-	/** Path of the hair DualScattering volume texture */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath HairDualScatteringTextureName;
-
-	/** Hair Directional Alebdo (3D volume texture) */
-	UPROPERTY()
-	TObjectPtr<class UVolumeTexture> HairDirectionalAlbedoTexture;
-
-	/** Path of the hair Directional Alebdo volume texture */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath HairDirectionalAlbedoTextureName;
-
-	/** Hair Coverage (2D texture) */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> HairCoverageTexture;
-
-	/** Path of the hair Coverage texture */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath HairCoverageTextureName;
-
-	/** Simple volume LUT texture */
-	UPROPERTY()
-	TObjectPtr<class UVolumeTexture> SimpleVolumeTexture;
-
-	/** Path of the simple volume LUT texture */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath SimpleVolumeTextureName;
-	
-	/** Simple volume environment LUT texture */
-	UPROPERTY()
-	TObjectPtr<class UVolumeTexture> SimpleVolumeEnvTexture;
-
-	/** Path of the simple volume environment LUT texture */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath SimpleVolumeEnvTextureName;
-
 	/** Texture used to do font rendering in shaders */
 	UPROPERTY()
 	TObjectPtr<class UTexture2D> MiniFontTexture;
@@ -1646,30 +1480,6 @@ public:
 
 	UPROPERTY(globalconfig)
 	FSoftObjectPath WeightMapArrayPlaceholderTextureName;
-
-	/** Texture used to display LightMapDensity */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> LightMapDensityTexture;
-
-	/** Path of the texture used to display LightMapDensity */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath LightMapDensityTextureName;
-
-	/** SMAA Area Texture */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> SMAAAreaTexture;
-
-	/** Path of the SMAA Area Texture */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath SMAAAreaTextureName;
-
-	/** SMAA Search Texture */
-	UPROPERTY()
-	TObjectPtr<class UTexture2D> SMAASearchTexture;
-
-	/** Path of the SMAA Search Texture */
-	UPROPERTY(globalconfig)
-	FSoftObjectPath SMAASearchTextureName;
 
 	// Variables.
 
@@ -2169,45 +1979,14 @@ public:
 		#endif
 	}
 
-	/** Delay loading this texture until it is needed by the renderer.
-	* The texture is uncompressed and contains no mips so it can't be streamed.
-	*/
-	ENGINE_API void LoadDefaultBloomTexture();
-
-	/** Delay loading this texture until it is needed by the renderer.
-	* The texture is uncompressed and contains no mips so it can't be streamed.
-	*/
-	ENGINE_API void LoadBlueNoiseTexture(bool LoadVector2BlueNoiseTexture);
-
 	/** Delay loading this texture until it is needed by the renderer. */
 	ENGINE_API void LoadDefaultFilmGrainTexture();
 
 	/** Conditionally load this texture for a platform. Always loaded in Editor */
 	ENGINE_API void ConditionallyLoadPreIntegratedSkinBRDFTexture();
 
-	/** Delay loading the LTC texture until it is needed by the renderer. */
-	ENGINE_API void LoadLTCTextures();
-
 	/** Delay loading the energy shading texture until it is needed by the renderer. */
 	ENGINE_API void LoadEnergyTextures();
-
-	/** Delay loading the glint texture until it is needed by the renderer.
-	* This texture is not going to be streamed to be available right away.
-	*/
-	ENGINE_API void LoadGlintTextures();
-
-	/** Delay loading Hair LUT textures until they are needed by the renderer. */
-	ENGINE_API void LoadHairLUTTextures();
-
-	/** Delay loading the SimpleVolume texture until it is needed by the renderer.
-	* This texture is not going to be streamed to be available right away.
-	*/
-	ENGINE_API void LoadSimpleVolumeTextures();
-
-	/** Delay loading these textures until they are needed by the renderer.
-	* The textures are uncompressed and contains no mips so they can't be streamed.
-	*/
-	ENGINE_API void LoadSMAATextures();
 
 private:
 	#if WITH_DYNAMIC_RESOLUTION

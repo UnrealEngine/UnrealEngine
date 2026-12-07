@@ -4,7 +4,6 @@
 #include "Algo/StableSort.h"
 #include "BufferVisualizationData.h"
 #include "Curves/CurveFloat.h"
-#include "Engine/Engine.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
 #include "FinalPostProcessSettings.h"
@@ -13,6 +12,7 @@
 #include "Materials/MaterialRenderProxyDependencies.h"
 #include "SceneView.h"
 #include "TextureResource.h"
+#include "Textures/DefaultTextures.h"
 
 #if WITH_EDITORONLY_DATA
 #include "RenderCooker/TextureBuildData.h"
@@ -169,7 +169,7 @@ void CapturePostProcessRenderInputs(const FSceneView& View, FPostProcessRenderIn
 	OutInputs.BloomDirtMask = GetTextureResource(Settings.BloomDirtMask);
 	OutInputs.AutoExposureMeterMask = GetTextureResource(Settings.AutoExposureMeterMask);
 	OutInputs.LensFlareBokehShape = GetTextureResource(Settings.LensFlareBokehShape);
-	OutInputs.DefaultLensFlareBokehShape = GetTextureResource(GEngine->DefaultBokehTexture);
+	OutInputs.DefaultLensFlareBokehShape = GetTextureResource(UE::Textures::GetDefaultTexture<UTexture2D>(UE::Textures::EDefaultTexture::DefaultBokeh));
 	OutInputs.VignetteTexture = GetTextureResource(Settings.VignetteTexture);
 
 	OutInputs.AmbientCubemaps.Reserve(Settings.ContributingCubemaps.Num());

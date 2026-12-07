@@ -13,8 +13,8 @@
 #include "Math/PackedVector.h"
 #include "GlobalRenderResources.h"
 #include "Engine/Texture2D.h"
-#include "Engine/Engine.h"
 #include "Containers/ResourceArray.h"
+#include "Textures/DefaultTextures.h"
 
 /*-----------------------------------------------------------------------------
  Export System textures (LTC / EnergyConservation / Hair LUT / ...)
@@ -168,8 +168,8 @@ void FSystemTextures::InitializeTextures(FRHICommandListImmediate& RHICmdList, c
 	}
 	// there's no needed setup for those feature levels lower or identical to the current one
 
-	// Initialized resources depending on GEngine data
-	if (!bEngineDependentTexturesInitialized && GEngine)
+	// Initialized resources depending on engine textures
+	if (!bEngineDependentTexturesInitialized)
 	{
 		InitializeEngineDependentTextures(RHICmdList);
 	}
@@ -190,8 +190,9 @@ static FTextureRHIRef CreateDummyTexture(FRHICommandListImmediate& RHICmdList, c
 	return RHICmdList.CreateTexture(CreateDesc);
 }
 
-static TRefCountPtr<IPooledRenderTarget> CreateTexture(FRHICommandListImmediate& RHICmdList, TObjectPtr<class UTexture2D>& InCPUTexture, EPixelFormat InFormat, const TCHAR* InName)
+static TRefCountPtr<IPooledRenderTarget> CreateTexture(FRHICommandListImmediate& RHICmdList, UE::Textures::EDefaultTexture InTexture, EPixelFormat InFormat, const TCHAR* InName)
 {
+	UTexture2D* InCPUTexture = UE::Textures::GetDefaultTexture<UTexture2D>(InTexture);
 	check(InCPUTexture->Availability == ETextureAvailability::CPU);
 	FSharedImageConstRef Data = InCPUTexture->GetCPUCopy();
 	check(Data && Data->Format == ERawImageFormat::RGBA16F);
@@ -232,8 +233,7 @@ static TRefCountPtr<IPooledRenderTarget> CreateTexture(FRHICommandListImmediate&
 
 	// Release CPU data which are no longer needed
 	#if !WITH_EDITORONLY_DATA
-	InCPUTexture->RemoveFromRoot();
-	InCPUTexture = nullptr;
+	UE::Textures::ReleaseDefaultTexture(InTexture);
 	#endif
 
 	return CreateRenderTarget(Texture, Desc.DebugName);
@@ -972,25 +972,24 @@ void FSystemTextures::InitializeFeatureLevelDependentTextures(FRHICommandListImm
 
 void FSystemTextures::InitializeEngineDependentTextures(FRHICommandListImmediate& RHICmdList)
 {	
-	if (GEngine)
-	{
-		// LTC Textures	(used by Rect Lights and/or BSDF evaluation)
+	// LTC Textures	(used by Rect Lights and/or BSDF evaluation)
+	using UE::Textures::EDefaultTexture;
+	using UE::Textures::GetDefaultTexture;
 
-		// GGX - LTC matrix coefficients (4-coefficients)
-		if (GGXLTCMat == nullptr && IsTextureDataValid(GEngine->GGXLTCMatTexture))
-		{
-			GGXLTCMat = CreateTexture(RHICmdList, GEngine->GGXLTCMatTexture, PF_FloatRGBA, TEXT("GGX.LTCMat"));
-		}
-		// GGX - Split-Sum Amplitude coefficients (2-components)
-		if (GGXLTCAmp == nullptr && IsTextureDataValid(GEngine->GGXLTCAmpTexture))
-		{
-			GGXLTCAmp = CreateTexture(RHICmdList, GEngine->GGXLTCAmpTexture, PF_G16R16F, TEXT("GGX.LTCAmp"));
-		}
-		// Sheen - Matrix & directional albedo (3-components)
-		if (SheenLTC == nullptr && IsTextureDataValid(GEngine->SheenLTCTexture))
-		{
-			SheenLTC  = CreateTexture(RHICmdList, GEngine->SheenLTCTexture,  PF_FloatRGBA, TEXT("Sheen.LTC"));
-		}
+	// GGX - LTC matrix coefficients (4-coefficients)
+	if (GGXLTCMat == nullptr && IsTextureDataValid(GetDefaultTexture<UTexture2D>(EDefaultTexture::GGXLTCMat)))
+	{
+		GGXLTCMat = CreateTexture(RHICmdList, EDefaultTexture::GGXLTCMat, PF_FloatRGBA, TEXT("GGX.LTCMat"));
+	}
+	// GGX - Split-Sum Amplitude coefficients (2-components)
+	if (GGXLTCAmp == nullptr && IsTextureDataValid(GetDefaultTexture<UTexture2D>(EDefaultTexture::GGXLTCAmp)))
+	{
+		GGXLTCAmp = CreateTexture(RHICmdList, EDefaultTexture::GGXLTCAmp, PF_G16R16F, TEXT("GGX.LTCAmp"));
+	}
+	// Sheen - Matrix & directional albedo (3-components)
+	if (SheenLTC == nullptr && IsTextureDataValid(GetDefaultTexture<UTexture2D>(EDefaultTexture::SheenLTC)))
+	{
+		SheenLTC  = CreateTexture(RHICmdList, EDefaultTexture::SheenLTC,  PF_FloatRGBA, TEXT("Sheen.LTC"));
 	}
 
 	// Initialize textures only once

@@ -6,11 +6,13 @@
 
 #include "LightMapDensityRendering.h"
 #include "DeferredShadingRenderer.h"
+#include "Engine/Texture2D.h"
 #include "LightMap.h"
 #include "LightMapRendering.h"
 #include "Materials/Material.h"
 #include "ScenePrivate.h"
 #include "TextureResource.h"
+#include "Textures/DefaultTextures.h"
 #include "MeshPassProcessor.inl"
 
 #if !UE_BUILD_DOCS
@@ -50,7 +52,7 @@ void SetupLightmapDensityPassUniformBuffer(FRDGBuilder& GraphBuilder, const FSce
 {
 	SetupSceneTextureUniformParameters(GraphBuilder, SceneTextures, FeatureLevel, ESceneTextureSetupMode::None, LightmapDensityPassParameters.SceneTextures);
 
-	LightmapDensityPassParameters.GridTexture = GEngine->LightMapDensityTexture->GetResource()->TextureRHI;
+	LightmapDensityPassParameters.GridTexture = UE::Textures::GetDefaultTexture<UTexture2D>(UE::Textures::EDefaultTexture::LightMapDensity)->GetResource()->TextureRHI;
 	LightmapDensityPassParameters.GridTextureSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
 
 	LightmapDensityPassParameters.LightMapDensity = FVector4f(

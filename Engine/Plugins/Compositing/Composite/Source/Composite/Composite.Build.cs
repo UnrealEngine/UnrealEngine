@@ -28,6 +28,7 @@ public class Composite : ModuleRules
 			new string[]
 			{
 				"Projects",
+				"RenderAssets",
 				"RenderCore",
 				"Renderer",
 				"RHI",

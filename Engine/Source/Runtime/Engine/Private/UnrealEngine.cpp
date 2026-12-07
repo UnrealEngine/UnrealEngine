@@ -52,6 +52,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Serialization/ObjectReader.h"
 #include "Misc/PackageName.h"
 #include "TextureResource.h"
+#include "Textures/DefaultTextures.h"
 #include "UObject/LinkerLoad.h"
 #include "GameMapsSettings.h"
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
@@ -3978,16 +3979,23 @@ void UEngine::InitializeObjectReferences()
 	LoadEngineTexture(DefaultTexture, *DefaultTextureName.ToString());
 	LoadEngineTexture(DefaultDiffuseTexture, *DefaultDiffuseTextureName.ToString());
 	LoadEngineTexture(HighFrequencyNoiseTexture, *HighFrequencyNoiseTextureName.ToString());
-	LoadEngineTexture(DefaultBokehTexture, *DefaultBokehTextureName.ToString());
 	LoadEngineTexture(MiniFontTexture, *MiniFontTextureName.ToString());
 	LoadEngineTexture(WeightMapPlaceholderTexture, *WeightMapPlaceholderTextureName.ToString());
 	LoadEngineTexture(WeightMapArrayPlaceholderTexture,  *WeightMapArrayPlaceholderTextureName.ToString());
-	LoadEngineTexture(LightMapDensityTexture, *LightMapDensityTextureName.ToString());
+
+	// The renderer's default textures live in RenderAssets, which keeps them loaded; the renderer drops the CPU-only lookup tables once they are on the GPU.
+	UE::Textures::LoadDefaultTexture(UE::Textures::EDefaultTexture::DefaultBokeh);
+	UE::Textures::LoadDefaultTexture(UE::Textures::EDefaultTexture::LightMapDensity);
+	UE::Textures::LoadDefaultTexture(UE::Textures::EDefaultTexture::GGXLTCAmp);
+	UE::Textures::LoadDefaultTexture(UE::Textures::EDefaultTexture::GGXLTCMat);
+	UE::Textures::LoadDefaultTexture(UE::Textures::EDefaultTexture::SheenLTC);
 	ConditionallyLoadPreIntegratedSkinBRDFTexture();
-	LoadLTCTextures();
 	LoadEnergyTextures();
 
 #if WITH_EDITOR
+	// UEngine no longer has config properties for these paths, so register them all for the cook here.
+	UE::Textures::RegisterDefaultTexturePathsForCook();
+
 	// Avoid breaking some engine textures that might be cached very early (i.e. BlueNoise)
 	FTextureCompilingManager::Get().FinishAllCompilation();
 #endif
@@ -4224,72 +4232,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	PublishedDefaultPhysMaterial.store(ReachablePhysicalMaterial, std::memory_order_release);
 }
 
-void UEngine::LoadDefaultBloomTexture()
-{
-	if (DefaultBloomKernelTexture == nullptr)
-	{
-		LoadEngineTexture(DefaultBloomKernelTexture, *DefaultBloomKernelTextureName.ToString());
-	}
-}
-
-void UEngine::LoadBlueNoiseTexture(bool LoadVector2BlueNoiseTexture)
-{
-	// Always load the scalar blue noise texture.
-	if (BlueNoiseScalarTexture == nullptr)
-	{
-		if (GetFeatureLevelShadingPath(GMaxRHIFeatureLevel) == EShadingPath::Mobile)
-		{
-			LoadEngineTexture(BlueNoiseScalarTexture, *BlueNoiseScalarMobileTextureName.ToString());
-		}
-		else
-		{
-			LoadEngineTexture(BlueNoiseScalarTexture, *BlueNoiseScalarTextureName.ToString());
-		}
-	}
-
-	// Only load the vector2 blue noise texture if required.
-	if (LoadVector2BlueNoiseTexture && BlueNoiseVec2Texture == nullptr)
-	{
-		LoadEngineTexture(BlueNoiseVec2Texture, *BlueNoiseVec2TextureName.ToString());
-	}
-}
-
 void UEngine::LoadDefaultFilmGrainTexture()
 {
-	if (DefaultFilmGrainTexture == nullptr && DefaultFilmGrainTextureName.IsValid())
-	{
-		LoadEngineTexture(DefaultFilmGrainTexture, *DefaultFilmGrainTextureName.ToString());
-	}
+	UE::Textures::LoadDefaultTexture(UE::Textures::EDefaultTexture::DefaultFilmGrain);
 }
 
 void UEngine::ConditionallyLoadPreIntegratedSkinBRDFTexture()
 {
-	if (PreIntegratedSkinBRDFTexture == nullptr)
+	uint32 ShadingModelsMask = GetPlatformShadingModelsMask(GMaxRHIShaderPlatform);
+	uint32 SkinShadingMask = (1u << (uint32)MSM_PreintegratedSkin);
+	if (GIsEditor || (ShadingModelsMask & SkinShadingMask) != 0)
 	{
-		uint32 ShadingModelsMask = GetPlatformShadingModelsMask(GMaxRHIShaderPlatform);
-		uint32 SkinShadingMask = (1u << (uint32)MSM_PreintegratedSkin);
-		if (GIsEditor || (ShadingModelsMask & SkinShadingMask) != 0)
-		{
-			LoadEngineTexture(PreIntegratedSkinBRDFTexture, *PreIntegratedSkinBRDFTextureName.ToString());
-		}
-	}
-}
-
-void UEngine::LoadLTCTextures()
-{
-	const bool bGGX = true;
-	const bool bSheen = true;
-	if (bGGX && GGXLTCAmpTexture == nullptr && GGXLTCAmpTextureName.IsValid())
-	{
-		LoadEngineTexture(GGXLTCAmpTexture, *GGXLTCAmpTextureName.ToString());
-	}
-	if (bGGX && GGXLTCMatTexture == nullptr && GGXLTCMatTextureName.IsValid())
-	{
-		LoadEngineTexture(GGXLTCMatTexture, *GGXLTCMatTextureName.ToString());
-	}
-	if (bSheen && SheenLTCTexture == nullptr && SheenLTCTextureName.IsValid())
-	{
-		LoadEngineTexture(SheenLTCTexture, *SheenLTCTextureName.ToString());
+		UE::Textures::LoadDefaultTexture(UE::Textures::EDefaultTexture::PreIntegratedSkinBRDF);
 	}
 }
 
@@ -4310,88 +4264,22 @@ void UEngine::LoadEnergyTextures()
 	// NOTE: this logic must match GetSettings from ShadingEnergyConservation.cpp
 	const bool bLoadEnergyConservationTextures = bPathTracingEnabled || bSubstrateEnabled || bEnergyConservationEnabled;
 
-	if (bLoadEnergyConservationTextures && GGXReflectionEnergyTexture == nullptr && GGXReflectionEnergyTextureName.IsValid())
+	// As with the LTC textures, the renderer drops these from RenderAssets once they are on the GPU.
+	using UE::Textures::EDefaultTexture;
+	if (bLoadEnergyConservationTextures)
 	{
-		LoadEngineTexture(GGXReflectionEnergyTexture, *GGXReflectionEnergyTextureName.ToString());
-	}
-	if (bLoadEnergyConservationTextures && GGXMaxSpecEnergyTexture == nullptr && GGXMaxSpecEnergyTextureName.IsValid())
-	{
-		LoadEngineTexture(GGXMaxSpecEnergyTexture, *GGXMaxSpecEnergyTextureName.ToString());
+		UE::Textures::LoadDefaultTexture(EDefaultTexture::GGXReflectionEnergy);
+		UE::Textures::LoadDefaultTexture(EDefaultTexture::GGXMaxSpecEnergy);
 	}
 
 	if (bPathTracingEnabled)
 	{
-		if (GGXTransmissionEnergyTexture == nullptr && GGXTransmissionEnergyTextureName.IsValid())
+		UE::Textures::LoadDefaultTexture(EDefaultTexture::GGXTransmissionEnergy);
+		UE::Textures::LoadDefaultTexture(bSubstrateEnabled ? EDefaultTexture::SheenEnergy : EDefaultTexture::SheenLegacyEnergy);
+		if (bSubstrateEnabled)
 		{
-			LoadEngineTexture(GGXTransmissionEnergyTexture, *GGXTransmissionEnergyTextureName.ToString());
+			UE::Textures::LoadDefaultTexture(EDefaultTexture::DiffuseEnergy);
 		}
-
-		if (!bSubstrateEnabled && SheenEnergyTexture == nullptr && SheenLegacyEnergyTextureName.IsValid())
-		{
-			LoadEngineTexture(SheenEnergyTexture, *SheenLegacyEnergyTextureName.ToString());
-		}
-
-		if (bSubstrateEnabled && SheenEnergyTexture == nullptr && SheenEnergyTextureName.IsValid())
-		{
-			LoadEngineTexture(SheenEnergyTexture, *SheenEnergyTextureName.ToString());
-		}
-
-		if (bSubstrateEnabled && DiffuseEnergyTexture == nullptr && DiffuseEnergyTextureName.IsValid())
-		{
-			LoadEngineTexture(DiffuseEnergyTexture, *DiffuseEnergyTextureName.ToString());
-		}
-	}
-}
-
-void UEngine::LoadGlintTextures()
-{
-	if (GlintTexture == nullptr && GlintTextureName.IsValid())
-	{
-		LoadEngineTexture(GlintTexture, *GlintTextureName.ToString());
-	}
-	if (GlintTexture2 == nullptr && GlintTexture2Name.IsValid())
-	{
-		LoadEngineTexture(GlintTexture2, *GlintTexture2Name.ToString());
-	}
-}
-
-void UEngine::LoadHairLUTTextures()
-{
-	if (HairDualScatteringTexture == nullptr && HairDualScatteringTextureName.IsValid())
-	{
-		LoadEngineTexture(HairDualScatteringTexture, *HairDualScatteringTextureName.ToString());
-	}
-	if (HairDirectionalAlbedoTexture == nullptr && HairDirectionalAlbedoTextureName.IsValid())
-	{
-		LoadEngineTexture(HairDirectionalAlbedoTexture, *HairDirectionalAlbedoTextureName.ToString());
-	}
-	if (HairCoverageTexture == nullptr && HairCoverageTextureName.IsValid())
-	{
-		LoadEngineTexture(HairCoverageTexture, *HairCoverageTextureName.ToString());
-	}
-}
-
-void UEngine::LoadSimpleVolumeTextures()
-{
-	if (SimpleVolumeTexture == nullptr && SimpleVolumeTextureName.IsValid())
-	{
-		LoadEngineTexture(SimpleVolumeTexture, *SimpleVolumeTextureName.ToString());
-	}
-	if (SimpleVolumeEnvTexture == nullptr && SimpleVolumeEnvTextureName.IsValid())
-	{
-		LoadEngineTexture(SimpleVolumeEnvTexture, *SimpleVolumeEnvTextureName.ToString());
-	}
-}
-
-void UEngine::LoadSMAATextures()
-{
-	if (SMAAAreaTexture == nullptr && SMAAAreaTextureName.IsValid())
-	{
-		LoadEngineTexture(SMAAAreaTexture, *SMAAAreaTextureName.ToString());
-	}
-	if (SMAASearchTexture == nullptr && SMAASearchTextureName.IsValid())
-	{
-		LoadEngineTexture(SMAASearchTexture, *SMAASearchTextureName.ToString());
 	}
 }
 

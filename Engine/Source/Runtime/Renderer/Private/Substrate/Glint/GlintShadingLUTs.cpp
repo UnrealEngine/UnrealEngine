@@ -6,11 +6,11 @@
 
 #include "GlintShadingLUTs.h"
 #include "SceneRendering.h"
-#include "Engine/Engine.h"
 #include "RenderUtils.h"
 #include "TextureResource.h"
 #include "Engine/Texture2DArray.h"
 #include "SceneViewState.h"
+#include "Textures/DefaultTextures.h"
 
 #include "GlintShadingLUTsData.h"
 
@@ -131,7 +131,7 @@ FGlintShadingLUTsStateData FGlintShadingLUTsStateData::GetParameters(const FView
 	FGlintShadingLUTsStateData Out;
 
 	// Resolve the texture on demand.
-	auto ResolveRHI = [](UTexture2DArray* Texture) -> FRHITexture*
+	auto ResolveRHI = [](const UTexture2DArray* Texture) -> FRHITexture*
 	{
 		const FTextureResource* Resource = Texture ? Texture->GetResource() : nullptr;
 		return (Resource && Resource->TextureRHI) ? Resource->TextureRHI->GetTexture2DArray() : nullptr;
@@ -139,12 +139,12 @@ FGlintShadingLUTsStateData FGlintShadingLUTsStateData::GetParameters(const FView
 
 	if (Substrate::GlintLUTIndex() == 0)
 	{
-		Out.RHIGlintShadingLUTs = ResolveRHI(GEngine->GlintTexture);
+		Out.RHIGlintShadingLUTs = ResolveRHI(UE::Textures::GetDefaultTexture<UTexture2DArray>(UE::Textures::EDefaultTexture::Glint));
 		Out.SetDictionaryParameter(16, 64, 0.5);	// Match the embedded LUT
 	}
 	else
 	{
-		Out.RHIGlintShadingLUTs = ResolveRHI(GEngine->GlintTexture2);
+		Out.RHIGlintShadingLUTs = ResolveRHI(UE::Textures::GetDefaultTexture<UTexture2DArray>(UE::Textures::EDefaultTexture::Glint2));
 		Out.SetDictionaryParameter(8, 256, 0.5);	// Match the embedded LUT
 	}
 

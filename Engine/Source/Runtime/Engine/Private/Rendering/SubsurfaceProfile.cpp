@@ -15,6 +15,7 @@
 #include "RenderingThread.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Serialization/CustomVersion.h"
+#include "Textures/DefaultTextures.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubsurfaceProfile)
 
@@ -319,9 +320,9 @@ IMPLEMENT_GLOBAL_SHADER(FSSProfilePreIntegratedBRDFPS, "/Engine/Private/SSProfil
 // Returns the pre-integrated skin BRDF texture, or null if it is not available yet
 static FRHITexture* GetPreIntegratedSkinBRDFTexture()
 {
-	if (GEngine && GEngine->PreIntegratedSkinBRDFTexture)
+	if (const UTexture2D* PreIntegratedSkinBRDFTexture = UE::Textures::GetDefaultTexture<UTexture2D>(UE::Textures::EDefaultTexture::PreIntegratedSkinBRDF))
 	{
-		const FTextureResource* TextureResource = GEngine->PreIntegratedSkinBRDFTexture->GetResource();
+		const FTextureResource* TextureResource = PreIntegratedSkinBRDFTexture->GetResource();
 		if (TextureResource)
 		{
 			return TextureResource->TextureRHI;

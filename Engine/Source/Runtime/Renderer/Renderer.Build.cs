@@ -50,6 +50,7 @@ public class Renderer : ModuleRules
 				"AutoRTFM",
 				"CoreUObject",
 				"ApplicationCore",
+				"RenderAssets",
 				"RenderCore",
 				"ImageWriteQueue",
 				"RHI",

@@ -21,7 +21,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FBlueNoise, RENDERER_API)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 // These GetBlueNoiseXXX functions should only be called from a rendering system, when this system make it possible 
-// to load the blue noise textures when calling GEngine->LoadBlueNoiseTexture from SceneRendering.cpp.
+// to load the blue noise textures, which SceneRendering.cpp does through RenderAssets' default textures.
 extern RENDERER_API FBlueNoise GetBlueNoiseGlobalParameters();
 extern RENDERER_API FBlueNoiseParameters GetBlueNoiseParameters();
 extern RENDERER_API FBlueNoiseParameters GetBlueNoiseDummyParameters();

@@ -10,9 +10,9 @@
 #include "SceneRendering.h"
 #include "PixelShaderUtils.h"
 #include "Substrate/Substrate.h"
-#include "Engine/VolumeTexture.h"
-#include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
 #include "RenderTargetPool.h"
+#include "Textures/DefaultTextures.h"
 
 static TAutoConsoleVariable<int32> CVarShadingEnergyConservation(
 	TEXT("r.Shading.EnergyConservation"),
@@ -135,8 +135,9 @@ namespace ShadingEnergyConservationData
 		return In && In->GetPlatformData() && In->GetCPUCopy();
 	}
 
-	static TRefCountPtr<IPooledRenderTarget> CreateTexture2D(FRHICommandListImmediate& RHICmdList, TObjectPtr<class UTexture2D>& InCPUTexture, EPixelFormat InFormat, const TCHAR* InName)
+	static TRefCountPtr<IPooledRenderTarget> CreateTexture2D(FRHICommandListImmediate& RHICmdList, UE::Textures::EDefaultTexture InTexture, EPixelFormat InFormat, const TCHAR* InName)
 	{
+		UTexture2D* InCPUTexture = UE::Textures::GetDefaultTexture<UTexture2D>(InTexture);
 		if (!IsTextureDataValid(InCPUTexture))
 		{
 			return nullptr;
@@ -203,15 +204,15 @@ namespace ShadingEnergyConservationData
 
 		// Release CPU data which are no longer needed
 		#if !WITH_EDITORONLY_DATA
-		InCPUTexture->RemoveFromRoot();
-		InCPUTexture = nullptr;
+		UE::Textures::ReleaseDefaultTexture(InTexture);
 		#endif
 
 		return OutTexture;
 	}
 
-	static TRefCountPtr<IPooledRenderTarget> CreateTexture3D(FRHICommandListImmediate& RHICmdList, TObjectPtr<class UTexture2D>& InCPUTexture, EPixelFormat InFormat, const TCHAR* InName)
+	static TRefCountPtr<IPooledRenderTarget> CreateTexture3D(FRHICommandListImmediate& RHICmdList, UE::Textures::EDefaultTexture InTexture, EPixelFormat InFormat, const TCHAR* InName)
 	{
+		UTexture2D* InCPUTexture = UE::Textures::GetDefaultTexture<UTexture2D>(InTexture);
 		if (!IsTextureDataValid(InCPUTexture))
 		{
 			return nullptr;
@@ -287,8 +288,7 @@ namespace ShadingEnergyConservationData
 
 		// Release CPU data which are no longer needed
 		#if !WITH_EDITORONLY_DATA
-		InCPUTexture->RemoveFromRoot();
-		InCPUTexture = nullptr;
+		UE::Textures::ReleaseDefaultTexture(InTexture);
 		#endif
 
 		return OutTexture;
@@ -576,16 +576,19 @@ void Init(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& Views)
 				check(DiffFormat == PF_G16 || DiffFormat == PF_R8);
 				check(MaxSpecFormat == PF_A16B16G16R16 || MaxSpecFormat == PF_R8G8B8A8);
 
+				using UE::Textures::EDefaultTexture;
+				const EDefaultTexture SheenEnergy = Substrate::IsSubstrateEnabled() ? EDefaultTexture::SheenEnergy : EDefaultTexture::SheenLegacyEnergy;
+
 				if (bNeedEnergyConservationLutData)
 				{
-					Out.GGXSpecEnergyTexture    = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->GGXReflectionEnergyTexture,   SpecFormat,    TEXT("Shading.GGXReflectionEnergy"));
-					Out.GGXGlassEnergyTexture   = ShadingEnergyConservationData::CreateTexture3D(GraphBuilder.RHICmdList, GEngine->GGXTransmissionEnergyTexture, SpecFormat,    TEXT("Shading.GGXTransmissionEnergy"));
-					Out.ClothEnergyTexture      = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->SheenEnergyTexture,           SpecFormat,    TEXT("Shading.SheenEnergy"));
-					Out.DiffuseEnergyTexture    = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->DiffuseEnergyTexture,         DiffFormat,    TEXT("Shading.DiffuseEnergy"));
+					Out.GGXSpecEnergyTexture    = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, EDefaultTexture::GGXReflectionEnergy,   SpecFormat,    TEXT("Shading.GGXReflectionEnergy"));
+					Out.GGXGlassEnergyTexture   = ShadingEnergyConservationData::CreateTexture3D(GraphBuilder.RHICmdList, EDefaultTexture::GGXTransmissionEnergy, SpecFormat,    TEXT("Shading.GGXTransmissionEnergy"));
+					Out.ClothEnergyTexture      = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, SheenEnergy,                            SpecFormat,    TEXT("Shading.SheenEnergy"));
+					Out.DiffuseEnergyTexture    = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, EDefaultTexture::DiffuseEnergy,         DiffFormat,    TEXT("Shading.DiffuseEnergy"));
 				}
 
 				// LUTs that are always loaded.
-				Out.GGXMaxSpecEnergyTexture = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->GGXMaxSpecEnergyTexture,      MaxSpecFormat, TEXT("Shading.GGXMaxSpecEnergyTexture"));
+				Out.GGXMaxSpecEnergyTexture = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, EDefaultTexture::GGXMaxSpecEnergy,      MaxSpecFormat, TEXT("Shading.GGXMaxSpecEnergyTexture"));
 
 				// Fallback
 				if (!Out.GGXSpecEnergyTexture )   { Out.GGXSpecEnergyTexture    = GSystemTextures.BlackDummy; }

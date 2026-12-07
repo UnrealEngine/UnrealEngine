@@ -12,7 +12,8 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/VolumeTexture.h"
 #include "TextureResource.h"
-#include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
+#include "Textures/DefaultTextures.h"
 
 static int32 GHairLUTIncidentAngleCount = 64;
 static int32 GHairLUTRoughnessCount = 64;
@@ -443,9 +444,9 @@ static FRDGTextureRef InternalGetHairLUT(FRDGBuilder& GraphBuilder, const FViewI
 
 	if (Type == FHairLUTType::HairLUTType_DualScattering)
 	{
-		if (GEngine && UseBakedHairLUTAssets())
+		if (UseBakedHairLUTAssets())
 		{
-			if (FRHITexture* AssetRHI = GetVolumeTextureRHI(GEngine->HairDualScatteringTexture))
+			if (FRHITexture* AssetRHI = GetVolumeTextureRHI(UE::Textures::GetDefaultTexture<UVolumeTexture>(UE::Textures::EDefaultTexture::HairDualScattering)))
 			{
 				if (GSystemTextures.HairLUT0 == nullptr || GSystemTextures.HairLUT0->GetRHI() != AssetRHI)
 				{
@@ -462,9 +463,9 @@ static FRDGTextureRef InternalGetHairLUT(FRDGBuilder& GraphBuilder, const FViewI
 	}
 	else if (Type == FHairLUTType::HairLUTType_MeanEnergy)
 	{
-		if (GEngine && UseBakedHairLUTAssets())
+		if (UseBakedHairLUTAssets())
 		{
-			if (FRHITexture* AssetRHI = GetVolumeTextureRHI(GEngine->HairDirectionalAlbedoTexture))
+			if (FRHITexture* AssetRHI = GetVolumeTextureRHI(UE::Textures::GetDefaultTexture<UVolumeTexture>(UE::Textures::EDefaultTexture::HairDirectionalAlbedo)))
 			{
 				if (GSystemTextures.HairLUT1 == nullptr || GSystemTextures.HairLUT1->GetRHI() != AssetRHI)
 				{
@@ -481,9 +482,9 @@ static FRDGTextureRef InternalGetHairLUT(FRDGBuilder& GraphBuilder, const FViewI
 	}
 	else if (Type == FHairLUTType::HairLUTType_Coverage)
 	{
-		if (GEngine && UseBakedHairLUTAssets())
+		if (UseBakedHairLUTAssets())
 		{
-			if (FRHITexture* AssetRHI = GetTexture2DRHI(GEngine->HairCoverageTexture))
+			if (FRHITexture* AssetRHI = GetTexture2DRHI(UE::Textures::GetDefaultTexture<UTexture2D>(UE::Textures::EDefaultTexture::HairCoverage)))
 			{
 				if (GSystemTextures.HairLUT2 == nullptr || GSystemTextures.HairLUT2->GetRHI() != AssetRHI)
 				{

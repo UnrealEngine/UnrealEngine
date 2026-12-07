@@ -231,6 +231,7 @@
 #include "TemporalUpscaler.h"
 #include "TextureFallbacks.h"
 #include "TextureResource.h"
+#include "Textures/DefaultTextures.h"
 #include "TranslucentLighting.h"
 #include "UniformBuffer.h"
 #include "UnrealClient.h"
@@ -1951,9 +1952,9 @@ void FViewInfo::SetupSharedUniformBufferParameters(
 		}
 	}
 
-	if (GEngine->PreIntegratedSkinBRDFTexture)
+	if (const UTexture2D* PreIntegratedSkinBRDFTexture = UE::Textures::GetDefaultTexture<UTexture2D>(UE::Textures::EDefaultTexture::PreIntegratedSkinBRDF))
 	{
-		const FTextureResource* TextureResource = GEngine->PreIntegratedSkinBRDFTexture->GetResource();
+		const FTextureResource* TextureResource = PreIntegratedSkinBRDFTexture->GetResource();
 		if (TextureResource)
 		{
 			ViewUniformShaderParameters.PreIntegratedBRDF = TextureResource->TextureRHI;
@@ -2064,9 +2065,9 @@ void FViewInfo::SetupSharedUniformBufferParameters(
 	ViewUniformShaderParameters.SimpleVolumeTextureSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	ViewUniformShaderParameters.SimpleVolumeEnvTextureSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
-	if (GEngine->SimpleVolumeTexture)
+	if (const UVolumeTexture* SimpleVolumeTexture = UE::Textures::GetDefaultTexture<UVolumeTexture>(UE::Textures::EDefaultTexture::SimpleVolume))
 	{
-		const FTextureResource* SimpleVolumeTextureResources = GEngine->SimpleVolumeTexture->GetResource();
+		const FTextureResource* SimpleVolumeTextureResources = SimpleVolumeTexture->GetResource();
 		if (SimpleVolumeTextureResources)
 		{
 			ViewUniformShaderParameters.SimpleVolumeTexture = SimpleVolumeTextureResources->TextureRHI->GetTexture3D();
@@ -2074,9 +2075,9 @@ void FViewInfo::SetupSharedUniformBufferParameters(
 	}
 	ViewUniformShaderParameters.SimpleVolumeTexture = OrBlack3DIfNull(ViewUniformShaderParameters.SimpleVolumeTexture);
 
-	if (GEngine->SimpleVolumeEnvTexture)
+	if (const UVolumeTexture* SimpleVolumeEnvTexture = UE::Textures::GetDefaultTexture<UVolumeTexture>(UE::Textures::EDefaultTexture::SimpleVolumeEnv))
 	{
-		const FTextureResource* SimpleVolumeEnvTextureResources = GEngine->SimpleVolumeEnvTexture->GetResource();
+		const FTextureResource* SimpleVolumeEnvTextureResources = SimpleVolumeEnvTexture->GetResource();
 		if (SimpleVolumeEnvTextureResources)
 		{
 			ViewUniformShaderParameters.SimpleVolumeEnvTexture = SimpleVolumeEnvTextureResources->TextureRHI->GetTexture3D();
@@ -2815,22 +2816,33 @@ static void PrepareViewRenderInputs(FScene& Scene, FViewRenderInputs& ViewInputs
 		IsHairStrandsSupported(EHairStrandsShaderType::Strands, View.GetShaderPlatform()) ||
 		IsTranslucencyLightingVolumeUsingBlueNoise() ||
 		GetSubstrateEnabledUseRoughRefraction();
-	GEngine->LoadBlueNoiseTexture(LoadVector2BlueNoiseTexture);
-	GEngine->LoadHairLUTTextures();
+	using UE::Textures::EDefaultTexture;
+	using UE::Textures::LoadDefaultTexture;
+	LoadDefaultTexture(EDefaultTexture::BlueNoiseScalar);
+	if (LoadVector2BlueNoiseTexture)
+	{
+		LoadDefaultTexture(EDefaultTexture::BlueNoiseVec2);
+	}
+	LoadDefaultTexture(EDefaultTexture::HairDualScattering);
+	LoadDefaultTexture(EDefaultTexture::HairDirectionalAlbedo);
+	LoadDefaultTexture(EDefaultTexture::HairCoverage);
 
 	if (Substrate::IsGlintEnabled(View.GetShaderPlatform()))
 	{
-		GEngine->LoadGlintTextures();
+		LoadDefaultTexture(EDefaultTexture::Glint);
+		LoadDefaultTexture(EDefaultTexture::Glint2);
 	}
 
 	if (Substrate::IsSubstrateEnabled())
 	{
-		GEngine->LoadSimpleVolumeTextures();
+		LoadDefaultTexture(EDefaultTexture::SimpleVolume);
+		LoadDefaultTexture(EDefaultTexture::SimpleVolumeEnv);
 	}
 
 	if (View.AntiAliasingMethod == AAM_SMAA)
 	{
-		GEngine->LoadSMAATextures();
+		LoadDefaultTexture(EDefaultTexture::SMAAArea);
+		LoadDefaultTexture(EDefaultTexture::SMAASearch);
 	}
 
 	// Handle the FFT bloom kernel texture
@@ -2839,9 +2851,7 @@ static void PrepareViewRenderInputs(FScene& Scene, FViewRenderInputs& ViewInputs
 		UTexture2D* BloomConvolutionTexture = View.FinalPostProcessSettings.BloomConvolutionTexture;
 		if (BloomConvolutionTexture == nullptr)
 		{
-			GEngine->LoadDefaultBloomTexture();
-
-			BloomConvolutionTexture = GEngine->DefaultBloomKernelTexture;
+			BloomConvolutionTexture = Cast<UTexture2D>(LoadDefaultTexture(EDefaultTexture::DefaultBloomKernel));
 		}
 
 		if (PreparePostProcessSettingTextureForRenderer(View, BloomConvolutionTexture, TEXT("convolution bloom")))
@@ -2859,8 +2869,7 @@ static void PrepareViewRenderInputs(FScene& Scene, FViewRenderInputs& ViewInputs
 		UTexture2D* FilmGrainTexture = View.FinalPostProcessSettings.FilmGrainTexture;
 		if (FilmGrainTexture == nullptr)
 		{
-			GEngine->LoadDefaultFilmGrainTexture();
-			FilmGrainTexture = GEngine->DefaultFilmGrainTexture;
+			FilmGrainTexture = Cast<UTexture2D>(LoadDefaultTexture(EDefaultTexture::DefaultFilmGrain));
 		}
 
 		if (PreparePostProcessSettingTextureForRenderer(View, FilmGrainTexture, TEXT("film grain")))

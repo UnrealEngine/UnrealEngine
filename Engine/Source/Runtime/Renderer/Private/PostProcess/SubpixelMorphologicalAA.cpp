@@ -7,6 +7,7 @@
 #include "PixelShaderUtils.h"
 #include "TextureResource.h"
 #include "SceneRendering.h"
+#include "Textures/DefaultTextures.h"
 
 DECLARE_GPU_STAT(SMAA);
 
@@ -260,11 +261,12 @@ void AddSMAABlendingWeightCalculationPass(FRDGBuilder& GraphBuilder, const FScen
 	PassParameters->PointSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	PassParameters->LinearSampler = BilinearClampSampler;
 
-	check(GEngine);
-	check(GEngine->SMAAAreaTexture && GEngine->SMAASearchTexture);
+	const UTexture2D* AreaTexture = UE::Textures::GetDefaultTexture<UTexture2D>(UE::Textures::EDefaultTexture::SMAAArea);
+	const UTexture2D* SearchTexture = UE::Textures::GetDefaultTexture<UTexture2D>(UE::Textures::EDefaultTexture::SMAASearch);
+	check(AreaTexture && SearchTexture);
 
-	PassParameters->AreaTex = GEngine->SMAAAreaTexture->GetResource()->TextureRHI;
-	PassParameters->SearchTex = GEngine->SMAASearchTexture->GetResource()->TextureRHI;
+	PassParameters->AreaTex = AreaTexture->GetResource()->TextureRHI;
+	PassParameters->SearchTex = SearchTexture->GetResource()->TextureRHI;
 	
 	FSMAABlendingWeightCalculationPS::FPermutationDomain PixelPermutationVector;
 	SetupSMAAQualityPermutations<FSMAABlendingWeightCalculationPS>(PixelPermutationVector, Quality);
