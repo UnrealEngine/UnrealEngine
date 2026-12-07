@@ -289,7 +289,11 @@ namespace UE::UAF
 	template<typename T>
 	inline void TVQVTransform<T>::InterpolateFast(const TVQVTransform<T>& InputA, const TVQVTransform<T>& InputB, T WeightB)
 	{
-		this->Blend(InputA, InputB, WeightB);
+		const RegisterType VWeightB = VectorSetFloat1(WeightB);
+
+		this->Rotation = VectorNormalizeQuaternion(VectorLerpQuat(InputA.Rotation, InputB.Rotation, VWeightB));
+		this->Translation = FMath::Lerp<RegisterType>(InputA.Translation, InputB.Translation, VWeightB);
+		this->Scale3D = FMath::Lerp<RegisterType>(InputA.Scale3D, InputB.Scale3D, VWeightB);
 	}
 
 	template<typename T>
