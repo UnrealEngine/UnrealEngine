@@ -62,9 +62,7 @@ struct FEntityPrefabTreeItem
 
 namespace UE::EntityPrefabEditor::Private
 {
-	// Whether a prefab in DestinationPath can derive from Class, telling the user why not. An entry still on disk when the list was built was
-	// only checked by the asset reference rules, so the loaded class is checked again here.
-	static bool CanCreatePrefabOf(const FString& DestinationPath, const UClass* Class)
+	bool CanCreatePrefabOf(const FString& DestinationPath, const UClass* Class)
 	{
 		using namespace UE::EntityEditor;
 

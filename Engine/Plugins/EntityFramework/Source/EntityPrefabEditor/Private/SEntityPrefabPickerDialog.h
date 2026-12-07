@@ -15,6 +15,15 @@ typedef TSharedPtr<FEntityPrefabTreeItem> FEntityPrefabTreeItemPtr;
 
 class SEntityPrefabPickerDialog;
 
+namespace UE::EntityPrefabEditor::Private
+{
+	/**
+	 * Whether a prefab in DestinationPath can derive from Class, telling the user why not. An entry still on disk when a picker's list was
+	 * built was only checked by the asset reference rules, so the loaded class is checked again here.
+	 */
+	bool CanCreatePrefabOf(const FString& DestinationPath, const UClass* Class);
+}
+
 template <>
 struct TWidgetTypeTraits<SEntityPrefabPickerDialog>
 {

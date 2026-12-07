@@ -1036,61 +1036,60 @@ void UE::SceneGraphEditorUIUtil::AddReplaceEntitySubMenu(FToolMenuSection& InSec
 		TEXT("EntityContextMenu_ReplaceEntity"));
 }
 
+TArray<UE::SceneGraphEditorUIUtil::FLevelPrefabEntry> UE::SceneGraphEditorUIUtil::GatherLevelPrefabs(TFunctionRef<bool(const FAssetData& PrefabAsset)> IsListed)
+{
+	TArray<FLevelPrefabEntry> Entries;
+
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	TSet<FTopLevelAssetPath> DerivedClassPaths;
+	AssetRegistry.GetDerivedClassNames({ verse::level_entity::StaticClass()->GetClassPathName() }, TSet<FTopLevelAssetPath>(), DerivedClassPaths);
+	DerivedClassPaths.Remove(verse::level_entity::StaticClass()->GetClassPathName());
+
+	for (const FTopLevelAssetPath& ClassPath : DerivedClassPaths)
+	{
+		// The asset registry names the generated class, which is the prefab asset's name followed by "_C". Skeleton and
+		// reinstanced classes have no asset of their own and drop out here.
+		FString AssetName = ClassPath.GetAssetName().ToString();
+		AssetName.RemoveFromEnd(TEXT("_C"));
+		const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(FTopLevelAssetPath(ClassPath.GetPackageName(), FName(*AssetName))));
+		if (!AssetData.IsValid() || (AssetData.GetTagValueRef<uint32>(FBlueprintTags::ClassFlags) & (CLASS_Abstract | CLASS_Deprecated)))
+		{
+			continue;
+		}
+		if (!IsListed(AssetData))
+		{
+			continue;
+		}
+
+		FLevelPrefabEntry& Entry = Entries.AddDefaulted_GetRef();
+		Entry.ClassPath = ClassPath;
+		Entry.DisplayName = UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(FName(*AssetName));
+		Entry.Icon = FSlateIconFinder::FindIconForClass(FClassIconFinder::GetIconClassForAssetData(AssetData));
+		Entry.AssetPath = AssetData.ToSoftObjectPath();
+	}
+
+	Entries.Sort([](const FLevelPrefabEntry& A, const FLevelPrefabEntry& B)
+	{
+		return A.DisplayName.CompareTo(B.DisplayName) < 0;
+	});
+	return Entries;
+}
+
 namespace UE::ReplaceLevelEntityMenuLocals
 {
-	struct FLevelPrefabEntry
-	{	
-		FText DisplayName;
-		FSlateIcon Icon;
-		FTopLevelAssetPath ClassPath;
-		FSoftObjectPath AssetPath;
-	};
+	using UE::SceneGraphEditorUIUtil::FLevelPrefabEntry;
 
-	/**
-	 * Lists the prefabs created from level_entity that the level entity can be replaced with. The entity type registry keeps
-	 * them out of its list because they are not placeable, so they come from the asset registry.
-	 */
+	/** Lists the level prefabs that LevelEntity's level may reference, so the level entity can be replaced with them. */
 	static TArray<FLevelPrefabEntry> GatherLevelPrefabs(TNotNull<const verse::level_entity*> LevelEntity)
 	{
 		using namespace UE::EntityEditor;
 
-		TArray<FLevelPrefabEntry> Entries;
 		const FAssetReferenceValidator AssetReferenceValidator = FAssetReferenceValidator::ForEntity(LevelEntity);
-
-		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-		TSet<FTopLevelAssetPath> DerivedClassPaths;
-		AssetRegistry.GetDerivedClassNames({ verse::level_entity::StaticClass()->GetClassPathName() }, TSet<FTopLevelAssetPath>(), DerivedClassPaths);
-		DerivedClassPaths.Remove(verse::level_entity::StaticClass()->GetClassPathName());
-
-		for (const FTopLevelAssetPath& ClassPath : DerivedClassPaths)
+		return UE::SceneGraphEditorUIUtil::GatherLevelPrefabs([&AssetReferenceValidator](const FAssetData& PrefabAsset)
 		{
-			// The asset registry names the generated class, which is the prefab asset's name followed by "_C". Skeleton and
-			// reinstanced classes have no asset of their own and drop out here.
-			FString AssetName = ClassPath.GetAssetName().ToString();
-			AssetName.RemoveFromEnd(TEXT("_C"));
-			const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(FTopLevelAssetPath(ClassPath.GetPackageName(), FName(*AssetName))));
-			if (!AssetData.IsValid() || (AssetData.GetTagValueRef<uint32>(FBlueprintTags::ClassFlags) & (CLASS_Abstract | CLASS_Deprecated)))
-			{
-				continue;
-			}
-			const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> PrefabAccess = AssetReferenceValidator.GetAssetAccess(AssetData);
-			if (PrefabAccess.HasError() || !PrefabAccess.GetValue().IsAllowed())
-			{
-				continue;
-			}
-
-			FLevelPrefabEntry& Entry = Entries.AddDefaulted_GetRef();
-			Entry.ClassPath = ClassPath;
-			Entry.DisplayName = UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(FName(*AssetName));
-			Entry.Icon = FSlateIconFinder::FindIconForClass(FClassIconFinder::GetIconClassForAssetData(AssetData));
-			Entry.AssetPath = AssetData.ToSoftObjectPath();
-		}
-
-		Entries.Sort([](const FLevelPrefabEntry& A, const FLevelPrefabEntry& B)
-		{
-			return A.DisplayName.CompareTo(B.DisplayName) < 0;
+			const TValueOrError<FClassAccessDecision, UE::UnifiedError::FError> PrefabAccess = AssetReferenceValidator.GetAssetAccess(PrefabAsset);
+			return PrefabAccess.HasValue() && PrefabAccess.GetValue().IsAllowed();
 		});
-		return Entries;
 	}
 
 	static TSubclassOf<verse::level_entity> LoadLevelPrefabClass(const FLevelPrefabEntry& Entry)

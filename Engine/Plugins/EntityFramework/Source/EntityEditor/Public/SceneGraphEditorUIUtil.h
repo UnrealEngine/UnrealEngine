@@ -4,7 +4,11 @@
 
 #include "Component.h"
 #include "DataStorage/Handles.h"
+#include "Templates/FunctionFwd.h"
+#include "Textures/SlateIcon.h"
 #include "ToolMenus.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/TopLevelAssetPath.h"
 
 namespace verse
 {
@@ -13,6 +17,7 @@ namespace verse
 	class mesh_component;
 }
 
+struct FAssetData;
 class UToolMenu;
 class SLayeredImage;
 class UTypedElementSelectionSet;
@@ -118,5 +123,22 @@ namespace UE::SceneGraphEditorUIUtil
 	 * @param LevelEntity The level entity to replace.
 	 */
 	ENTITYEDITOR_API void AddReplaceLevelEntityMenuEntries(FToolMenuSection& InSection, TNotNull<verse::level_entity*> LevelEntity);
+
+	/** A prefab created from level_entity, directly or through another level prefab, as listed by GatherLevelPrefabs. */
+	struct FLevelPrefabEntry
+	{
+		FText DisplayName;
+		FSlateIcon Icon;
+		FTopLevelAssetPath ClassPath;
+		FSoftObjectPath AssetPath;
+	};
+
+	/**
+	 * Lists the level prefabs on disk or in memory, sorted by display name. The entity type registry keeps them out of its list because
+	 * they are not placeable, so they come from the asset registry. Abstract and deprecated prefabs are left out.
+	 *
+	 * @param IsListed Whether the caller may use the prefab asset, e.g. by the asset reference rules of whoever would reference it.
+	 */
+	ENTITYEDITOR_API TArray<FLevelPrefabEntry> GatherLevelPrefabs(TFunctionRef<bool(const FAssetData& PrefabAsset)> IsListed);
 
 }//end UE::SceneGraphEditorUIUtil

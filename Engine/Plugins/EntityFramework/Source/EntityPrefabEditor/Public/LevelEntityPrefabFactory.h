@@ -8,8 +8,14 @@
 
 #define UE_API ENTITYPREFABEDITOR_API
 
+namespace verse
+{
+	class level_entity;
+}
+
 /**
  * Creates a prefab derived from level_entity: the kind of prefab a level's level_entity can be replaced with.
+ * When level prefabs exist, the user may pick one of them as the new prefab's parent instead.
  * Only offered while LevelEntity.AllowLevelEntityPrefabs is set.
  */
 UCLASS(MinimalAPI, HideCategories=Object)
@@ -26,6 +32,14 @@ public:
 
 	UE_API virtual FText GetDisplayName() const override;
 	UE_API virtual bool CanCreateNew() const override;
+
+private:
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
+	virtual bool ConfigureProperties() override;
+
+	/** The level prefab picked as the new prefab's parent, or null for level_entity itself. */
+	TSubclassOf<verse::level_entity> ParentLevelPrefabClass;
 };
 
 #undef UE_API
