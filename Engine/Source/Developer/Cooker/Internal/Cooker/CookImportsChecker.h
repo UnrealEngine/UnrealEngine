@@ -12,6 +12,7 @@
 #include "HAL/CriticalSection.h"
 #include "HAL/ThreadSingleton.h"
 #include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
@@ -21,7 +22,9 @@ class FCbWriter;
 class ITargetPlatform;
 namespace UE { class FLogRecord; }
 namespace UE::Cook { class FCookDirector; }
+namespace UE::Cook { struct FCookImportsChecker; }
 namespace UE::Cook { struct FCookImportsCheckerThreadState; }
+namespace UE::SavePackageUtilities { struct FPreloadDependency; }
 namespace UE::SavePackageUtilities { struct FSavePackageImport; }
 
 namespace UE::Cook
@@ -75,8 +78,12 @@ private:
 	/**
 	 * Convert a list of Objects into a list of ImportExportNodes, creating parents as necessary. The resultant list
 	 * holds all input objects and any required parents.
+	 *
+	 * @param OutObjectNodeIndices For each element of Objects, the index of its node in the resultant list, or -1 if
+	 *                             the element is null.
 	 */
-	static TArray<FImportExportNode> ObjectListToNodeList(TConstArrayView<UObject*> Objects);
+	static TArray<FImportExportNode> ObjectListToNodeList(TConstArrayView<UObject*> Objects,
+		TArray<int32>& OutObjectNodeIndices);
 	/**
 	 * Convert a list of SoftObjectPaths into a list of ImportExportNodes, creating parents as necessary. Ignores nodes
 	 * that are not valid for FImportsCheckerData such as objects in script packages. The resultant list holds all input
@@ -103,6 +110,16 @@ private:
 	{
 		return Data.TryLoad(Field);
 	}
+	friend FCookImportsChecker;
+};
+
+/** Where a process sends the data it records for the CookImportsChecker. */
+enum class ECookImportsRecordDestination : uint8
+{
+	/** This process's checker, which verifies it. */
+	ThisProcess,
+	/** The CookCoordinator, which receives each package's data with the package's results. */
+	CookCoordinator,
 };
 
 /**
@@ -115,13 +132,10 @@ struct FCookImportsChecker
 
 	void Reset();
 
-	void Add(const ITargetPlatform* InTargetPlatform, const FImportsCheckerData& ImportsCheckerData,
-		FName PackageName);
-	void AddArc(const ITargetPlatform* InTargetPlatform, UObject* DepObject, bool bDepIsSerialize,
-		UObject* Export, bool bExportIsSerialize);
 	bool HasTargetPlatform(const ITargetPlatform* InTargetPlatform) const;
 
-	static void StartSavingCookImportsInfoForVerification(const ITargetPlatform* InTargetPlatform);
+	static void StartSavingCookImportsInfoForVerification(const ITargetPlatform* InTargetPlatform,
+		ECookImportsRecordDestination Destination);
 	static void Shutdown();
 
 	/**
@@ -140,13 +154,18 @@ struct FCookImportsChecker
 	TMultiMap<FName, FName> GetReferencesOfUncookedPackages(FCookDirector& Cooker,
 		const ITargetPlatform* InTargetPlatform) const;
 	void Verify(FCookDirector& Cooker, const ITargetPlatform* InTargetPlatform, bool bFullReferencesExpected);
-	static void MoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData);
-	static bool AppendFromCompactBinary(FCbFieldView Field);
+	/**
+	 * On a CookWorker, remove the data recorded for PackageName and write it to Writer. Returns false, and writes
+	 * nothing, if no data was recorded for the package.
+	 */
+	static bool TryMovePackageRecordToCompactBinary(FName PackageName, FCbWriter& Writer);
+	/** On a CookWorker, remove the data recorded for PackageName, if any, without sending it. */
+	static void DiscardPackageRecord(FName PackageName);
+	/** On the CookCoordinator, add the data that a CookWorker recorded for PackageName. */
+	static void AddPackageRecordFromCompactBinary(const ITargetPlatform* InTargetPlatform, FName PackageName,
+		FCbFieldView Field);
 
 private:
-	void WriteToCompactBinary(FCbWriter& Writer);
-	bool ReadFromCompactBinary(FCbFieldView Field);
-
 	typedef uint32 FNodeID;
 	static const FNodeID NodeIDInvalid = static_cast<FNodeID>(-1);
 
@@ -160,15 +179,14 @@ public: // FNodeHash is public only so that GetTypeHash can be defined
 	};
 
 	/**
-	 * Wrapper around an FNodeData (or around a UObject when searching for an FNodeData corresponding to the UObject)
-	 * that provides the hash-by-objectpath to lookup the FNodeData for an objectpath.
+	 * Wrapper around an FNodeData (or around a name and parent node when searching for the FNodeData of an object that
+	 * might not have one yet) that provides the hash-by-objectpath to lookup the FNodeData for an objectpath.
 	 */
 	struct FNodeHash
 	{
 		FNodeHash(); // creates an uninitialized node; only use this to provide as an out parameter
 		FNodeHash(const TArray<FNodeData>* InNodes, FNodeID InNodeID, EObjectEvent InObjectEvent);
 		FNodeHash(const TArray<FNodeData>* InNodes, FNodeID InParentNodeID, FName InObjectName, EObjectEvent InObjectEvent);
-		FNodeHash(TObjectPtr<UObject> InObject, EObjectEvent InObjectEvent);
 		FNodeHash(const FNodeHash& Other);
 		bool operator==(const FNodeHash& Other) const;
 		FNodeHash& operator=(const FNodeHash& Other);
@@ -198,20 +216,14 @@ public: // FNodeHash is public only so that GetTypeHash can be defined
 			const TArray<FNodeData>* Nodes;
 			FNodeID ParentID;
 		};
-		struct FObjectTypeData
-		{
-			TObjectPtr<const UObject> Object;
-		};
 		enum class ENodeHashType : uint8
 		{
 			Node,
-			Object,
 			NameAndParentNode,
 		};
 		union
 		{
 			FNodeTypeData NodeTypeData;
-			FObjectTypeData ObjectTypeData;
 			FNameTypeData NameTypeData;
 		};
 		ENodeHashType NodeHashType;
@@ -311,10 +323,16 @@ private:
 	FNodeID FindOrAddNode(const FNodeHash& NodeHash);
 	FNodeID FindOrAddNode(FNodeData&& NodeData, const FCookImportsChecker& OldOwnerOfNode, FNodeID ParentIDInThis, bool& bNew);
 	FNodeID FindNodeByHash(uint32 TypeHash, const FNodeHash& NodeHash) const;
+	/** Find or add the Serialize node of each element of NodeList, and return their ids in the order of NodeList. */
 	template <typename AddNodeType>
-	void AddImportExportNodeList(TConstArrayView<FImportExportNode> NodeList, AddNodeType&& AddNode);
+	TArray<FNodeID> AddImportExportNodeList(TConstArrayView<FImportExportNode> NodeList, AddNodeType&& AddNode);
 	void RecordImportFromPackage(FNodeID NodeId, FName ImportingPackageName, bool bHard);
 	void Merge(FCookImportsChecker&& Other);
+
+	struct FPackageRecord;
+	class FPackageRecordStore;
+
+	void Add(const ITargetPlatform* InTargetPlatform, const FPackageRecord& Record, FName PackageName);
 
 	/** The edges of Edges grouped by source node; the targets of each source are sorted and unique. */
 	struct FEdgeLists
@@ -375,6 +393,12 @@ private:
 	static const ITargetPlatform* GlobalTargetPlatform;
 	/** The queue behind FCookImportsCheckerThreadState::AddAsync; null until a cook records a platform. */
 	static FAsyncAddQueue* AsyncAddQueue;
+	/**
+	 * Non-null only in a process that records for ECookImportsRecordDestination::CookCoordinator. Holds what that
+	 * process records instead of the checkers, until it is sent to the CookCoordinator. Set and cleared only between
+	 * cook sessions, when nothing is recording.
+	 */
+	static TUniquePtr<FPackageRecordStore> PackageRecordStore;
 	/** Wait until all data given to FCookImportsCheckerThreadState::AddAsync has been added. */
 	static void FlushAsyncAdds();
 
@@ -386,20 +410,16 @@ struct FCookImportsCheckerThreadState : public TThreadSingleton<FCookImportsChec
 {
 	FCookImportsCheckerThreadState();
 
-	void Add(const ITargetPlatform* InTargetPlatform, const FImportsCheckerData& ImportsCheckerData, FName PackageName)
-	{
-		Checker.Add(InTargetPlatform, ImportsCheckerData, PackageName);
-	}
+	/** Record the data from a cook-save of PackageName. */
+	void AddSavedPackage(const ITargetPlatform* InTargetPlatform, FName PackageName,
+		FImportsCheckerData&& ImportsCheckerData,
+		TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies);
 	/**
-	 * Add that returns before the data is recorded; AccumulateAndClear includes it. Takes ImportsCheckerData only
-	 * when this checker records InTargetPlatform. Call from one thread at a time.
+	 * Add that returns before the data is recorded; AccumulateAndClear includes it. Call from one thread at a
+	 * time. Must not be called on CookWorkers.
 	 */
 	void AddAsync(const ITargetPlatform* InTargetPlatform, FImportsCheckerData&& ImportsCheckerData,
 		FName PackageName);
-	void AddArc(const ITargetPlatform* InTargetPlatform, UObject* DepObject, bool bDepIsSerialize, UObject* Export, bool bExportIsSerialize)
-	{
-		Checker.AddArc(InTargetPlatform, DepObject, bDepIsSerialize, Export, bExportIsSerialize);
-	}
 
 private:
 	FCookImportsChecker Checker;

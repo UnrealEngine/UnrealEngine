@@ -21,9 +21,9 @@
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Optional.h"
 #include "Misc/PackageName.h"
 #include "Misc/PackagePath.h"
-#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/ScopedTimers.h"
@@ -45,15 +45,15 @@ namespace UE::Cook
 {
 
 FCookImportsChecker::FNodeHash::FNodeHash()
-	: ObjectTypeData { nullptr }
-	, NodeHashType(ENodeHashType::Object)
+	: NodeTypeData { nullptr, NodeIDInvalid }
+	, NodeHashType(ENodeHashType::Node)
 	, ObjectEvent(EObjectEvent::Create)
 {
 }
 
 FCookImportsChecker::FNodeHash::FNodeHash(const FNodeHash& Other)
-	: ObjectTypeData{ nullptr }
-	, NodeHashType(ENodeHashType::Object)
+	: NodeTypeData{ nullptr, NodeIDInvalid }
+	, NodeHashType(ENodeHashType::Node)
 	, ObjectEvent(EObjectEvent::Create)
 {
 	*this = Other;
@@ -71,13 +71,6 @@ FCookImportsChecker::FNodeHash::FNodeHash(const TArray<FNodeData>* InNodes, FNod
 	FName InObjectName, EObjectEvent InObjectEvent)
 	: NameTypeData{ InObjectName, InNodes, InParentNodeID }
 	, NodeHashType(ENodeHashType::NameAndParentNode)
-	, ObjectEvent(InObjectEvent)
-{
-}
-
-FCookImportsChecker::FNodeHash::FNodeHash(TObjectPtr<UObject> InObject, EObjectEvent InObjectEvent)
-	: ObjectTypeData{ InObject }
-	, NodeHashType(ENodeHashType::Object)
 	, ObjectEvent(InObjectEvent)
 {
 }
@@ -118,9 +111,6 @@ FCookImportsChecker::FNodeHash& FCookImportsChecker::FNodeHash::operator=(const 
 	case ENodeHashType::Node:
 		NodeTypeData.Nodes = Other.NodeTypeData.Nodes;
 		NodeTypeData.NodeID = Other.NodeTypeData.NodeID;
-		break;
-	case ENodeHashType::Object:
-		ObjectTypeData.Object = Other.ObjectTypeData.Object;
 		break;
 	case ENodeHashType::NameAndParentNode:
 		NameTypeData.ObjectName = Other.NameTypeData.ObjectName;
@@ -167,16 +157,6 @@ uint32 FCookImportsChecker::FNodeHash::GetTypeHashInternal(const FCookImportsChe
 		Hash = GetTypeHashFromNodeOuterChain(Hash, Nodes, Node.ParentID, Node.Name);
 		break;
 	}
-	case ENodeHashType::Object:
-	{
-		TObjectPtr<const UObject> Object = A.ObjectTypeData.Object;
-		while (Object)
-		{
-			Hash = HashCombine(Hash, GetTypeHash(Object.GetFName()));
-			Object = Object.GetOuter();
-		}
-		break;
-	}
 	case ENodeHashType::NameAndParentNode:
 	{
 		const TArray<FCookImportsChecker::FNodeData>& Nodes = *A.NameTypeData.Nodes;
@@ -197,8 +177,6 @@ FName FCookImportsChecker::FNodeHash::GetName() const
 	{
 	case ENodeHashType::Node:
 		return (*NodeTypeData.Nodes)[NodeTypeData.NodeID].Name;
-	case ENodeHashType::Object:
-		return ObjectTypeData.Object.GetFName();
 	case ENodeHashType::NameAndParentNode:
 		return NameTypeData.ObjectName;
 	default:
@@ -218,16 +196,6 @@ bool FCookImportsChecker::FNodeHash::TryGetParent(FCookImportsChecker::FNodeHash
 		if (ParentID != NodeIDInvalid)
 		{
 			Parent = FNodeHash(NodeTypeData.Nodes, ParentID, ParentObjectEvent);
-			return true;
-		}
-		return false;
-	}
-	case ENodeHashType::Object:
-	{
-		TObjectPtr<UObject> ParentObject = ObjectTypeData.Object.GetOuter();
-		if (ParentObject)
-		{
-			Parent = FNodeHash(ParentObject, ParentObjectEvent);
 			return true;
 		}
 		return false;
@@ -352,7 +320,189 @@ FCookImportsCheckerThreadState::FCookImportsCheckerThreadState()
 }
 
 /**
- * Adds FImportsCheckerData to a checker of its own on a task thread, in the order given. The checker is one of
+ * The data recorded for the checker from one package: its imports and exports, and the preload dependencies of its
+ * exports.
+ */
+struct FCookImportsChecker::FPackageRecord
+{
+	/** A preload dependency of the Source node on the Target node. Both are indices into ArcNodes. */
+	struct FArc
+	{
+		int32 Source = -1;
+		int32 Target = -1;
+		bool bSourceIsSerialize = false;
+		bool bTargetIsSerialize = false;
+
+		void Save(FCbWriter& Writer) const;
+		bool TryLoad(const FCbFieldView& Field);
+
+	private:
+		friend FCbWriter& operator<<(FCbWriter& Writer, const FArc& Arc)
+		{
+			Arc.Save(Writer);
+			return Writer;
+		}
+		friend bool LoadFromCompactBinary(const FCbFieldView& Field, FArc& Arc)
+		{
+			return Arc.TryLoad(Field);
+		}
+	};
+
+	FImportsCheckerData ImportsCheckerData;
+	/** The objects at the ends of Arcs, and their outers. */
+	TArray<FImportExportNode> ArcNodes;
+	TArray<FArc> Arcs;
+
+	static FPackageRecord FromSave(FImportsCheckerData&& ImportsCheckerData,
+		TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies);
+	void Save(FCbWriter& Writer) const;
+	bool TryLoad(FCbFieldView Field);
+};
+
+FCookImportsChecker::FPackageRecord FCookImportsChecker::FPackageRecord::FromSave(
+	FImportsCheckerData&& ImportsCheckerData,
+	TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies)
+{
+	using namespace UE::SavePackageUtilities;
+
+	FPackageRecord Result;
+	Result.ImportsCheckerData = MoveTemp(ImportsCheckerData);
+	if (PreloadDependencies.IsEmpty())
+	{
+		return Result;
+	}
+
+	// The endpoints of dependency N are elements 2N and 2N+1.
+	TArray<UObject*> Endpoints;
+	Endpoints.Reserve(PreloadDependencies.Num() * 2);
+	for (const FPreloadDependency& PreloadDependency : PreloadDependencies)
+	{
+		Endpoints.Add(PreloadDependency.SourceObject);
+		Endpoints.Add(PreloadDependency.TargetObject);
+	}
+	TArray<int32> EndpointNodeIndices;
+	Result.ArcNodes = FImportsCheckerData::ObjectListToNodeList(Endpoints, EndpointNodeIndices);
+
+	Result.Arcs.Reserve(PreloadDependencies.Num());
+	for (int32 Index = 0; Index < PreloadDependencies.Num(); ++Index)
+	{
+		const FPreloadDependency& PreloadDependency = PreloadDependencies[Index];
+		const int32 Source = EndpointNodeIndices[Index * 2];
+		const int32 Target = EndpointNodeIndices[Index * 2 + 1];
+		// A dependency on a Verse cell has no UObject, so there is no node to record it on.
+		if (Source == -1 || Target == -1)
+		{
+			continue;
+		}
+		Result.Arcs.Add(FArc{ Source, Target, PreloadDependency.bSourceIsSerialize,
+			PreloadDependency.bTargetIsSerialize });
+	}
+	return Result;
+}
+
+void FCookImportsChecker::FPackageRecord::Save(FCbWriter& Writer) const
+{
+	Writer.BeginObject();
+	Writer << "ImportsCheckerData" << ImportsCheckerData;
+	Writer << "ArcNodes" << ArcNodes;
+	Writer << "Arcs" << Arcs;
+	Writer.EndObject();
+}
+
+bool FCookImportsChecker::FPackageRecord::TryLoad(FCbFieldView Field)
+{
+	if (!LoadFromCompactBinary(Field["ImportsCheckerData"], ImportsCheckerData)
+		|| !LoadFromCompactBinary(Field["ArcNodes"], ArcNodes)
+		|| !LoadFromCompactBinary(Field["Arcs"], Arcs))
+	{
+		return false;
+	}
+
+	// Add looks up parents and arc ends by index without checking them.
+	for (int32 Index = 0; Index < ArcNodes.Num(); ++Index)
+	{
+		const int32 ParentId = ArcNodes[Index].ParentId;
+		if (ParentId < -1 || ParentId >= Index)
+		{
+			return false;
+		}
+	}
+	for (const FArc& Arc : Arcs)
+	{
+		if (!ArcNodes.IsValidIndex(Arc.Source) || !ArcNodes.IsValidIndex(Arc.Target))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void FCookImportsChecker::FPackageRecord::FArc::Save(FCbWriter& Writer) const
+{
+	Writer.BeginArray();
+	Writer << Source;
+	Writer << Target;
+	Writer << bSourceIsSerialize;
+	Writer << bTargetIsSerialize;
+	Writer.EndArray();
+}
+
+bool FCookImportsChecker::FPackageRecord::FArc::TryLoad(const FCbFieldView& Field)
+{
+	FCbFieldViewIterator ElementView(Field.CreateViewIterator());
+	return LoadFromCompactBinary(ElementView++, Source)
+		&& LoadFromCompactBinary(ElementView++, Target)
+		&& LoadFromCompactBinary(ElementView++, bSourceIsSerialize)
+		&& LoadFromCompactBinary(ElementView++, bTargetIsSerialize);
+}
+
+/**
+ * The records of the packages a CookWorker has saved, kept until each is sent to the CookCoordinator with the package's
+ * results. Safe to call from any thread.
+ */
+class FCookImportsChecker::FPackageRecordStore
+{
+public:
+	/** Replaces any record already held for PackageName. */
+	void Add(FName PackageName, FPackageRecord&& Record);
+	TOptional<FPackageRecord> TryRemove(FName PackageName);
+	/** Remove every record, and return the names of the packages they were for. */
+	TArray<FName> RemoveAll();
+
+private:
+	/** Guards Records. */
+	FCriticalSection RecordsCritical;
+	TMap<FName, FPackageRecord> Records;
+};
+
+void FCookImportsChecker::FPackageRecordStore::Add(FName PackageName, FPackageRecord&& Record)
+{
+	FScopeLock RecordsLock(&RecordsCritical);
+	Records.Add(PackageName, MoveTemp(Record));
+}
+
+TOptional<FCookImportsChecker::FPackageRecord> FCookImportsChecker::FPackageRecordStore::TryRemove(FName PackageName)
+{
+	FScopeLock RecordsLock(&RecordsCritical);
+	FPackageRecord Record;
+	if (!Records.RemoveAndCopyValue(PackageName, Record))
+	{
+		return TOptional<FPackageRecord>();
+	}
+	return TOptional<FPackageRecord>(MoveTemp(Record));
+}
+
+TArray<FName> FCookImportsChecker::FPackageRecordStore::RemoveAll()
+{
+	FScopeLock RecordsLock(&RecordsCritical);
+	TArray<FName> PackageNames;
+	Records.GenerateKeyArray(PackageNames);
+	Records.Empty();
+	return PackageNames;
+}
+
+/**
+ * Adds FPackageRecords to a checker of its own on a task thread, in the order given. The checker is one of
  * CookCheckerInstances, so AccumulateAndClear merges it with the per-thread checkers.
  * Add and Flush are safe to call from any thread, but an Add that races a Flush can be added after the Flush returns.
  */
@@ -361,8 +511,7 @@ class FCookImportsChecker::FAsyncAddQueue
 public:
 	FAsyncAddQueue();
 
-	void Add(const ITargetPlatform* InTargetPlatform, FImportsCheckerData&& ImportsCheckerData,
-		FName PackageName);
+	void Add(const ITargetPlatform* InTargetPlatform, FPackageRecord&& Record, FName PackageName);
 	/**
 	 * Wait until everything given to Add is in the checker. The tasks lock CookCheckerInstanceCritical, so the caller
 	 * must not hold it.
@@ -372,9 +521,9 @@ public:
 private:
 	struct FPendingAdd
 	{
+		FPackageRecord Record;
 		const ITargetPlatform* TargetPlatform = nullptr;
 		FName PackageName;
-		FImportsCheckerData ImportsCheckerData;
 	};
 
 	/** Caller must hold PendingCritical. */
@@ -404,11 +553,11 @@ FCookImportsChecker::FAsyncAddQueue::FAsyncAddQueue()
 	CookCheckerInstances.Add(&Checker);
 }
 
-void FCookImportsChecker::FAsyncAddQueue::Add(const ITargetPlatform* InTargetPlatform,
-	FImportsCheckerData&& ImportsCheckerData, FName PackageName)
+void FCookImportsChecker::FAsyncAddQueue::Add(const ITargetPlatform* InTargetPlatform, FPackageRecord&& Record,
+	FName PackageName)
 {
 	FScopeLock PendingLock(&PendingCritical);
-	Pending.Add(FPendingAdd{ InTargetPlatform, PackageName, MoveTemp(ImportsCheckerData) });
+	Pending.Add(FPendingAdd{ MoveTemp(Record), InTargetPlatform, PackageName });
 	if (Pending.Num() >= BatchSize)
 	{
 		LaunchPending();
@@ -437,7 +586,7 @@ void FCookImportsChecker::FAsyncAddQueue::LaunchPending()
 			FScopeLock CookCheckerInstanceLock(&CookCheckerInstanceCritical);
 			for (const FPendingAdd& PendingAdd : Batch)
 			{
-				Checker.Add(PendingAdd.TargetPlatform, PendingAdd.ImportsCheckerData, PendingAdd.PackageName);
+				Checker.Add(PendingAdd.TargetPlatform, PendingAdd.Record, PendingAdd.PackageName);
 			}
 		});
 	Pending.Reset(BatchSize);
@@ -451,9 +600,33 @@ void FCookImportsChecker::FlushAsyncAdds()
 	}
 }
 
+void FCookImportsCheckerThreadState::AddSavedPackage(const ITargetPlatform* InTargetPlatform, FName PackageName,
+	FImportsCheckerData&& ImportsCheckerData,
+	TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies)
+{
+	// The test FCookImportsChecker::Add makes, so that data it would ignore is not converted.
+	if (!Checker.TargetPlatform || !Checker.HasTargetPlatform(InTargetPlatform))
+	{
+		return;
+	}
+	LLM_SCOPE_BYTAG(CookImportsChecker);
+	FCookImportsChecker::FPackageRecord Record = FCookImportsChecker::FPackageRecord::FromSave(
+		MoveTemp(ImportsCheckerData), PreloadDependencies);
+	if (FCookImportsChecker::PackageRecordStore)
+	{
+		FCookImportsChecker::PackageRecordStore->Add(PackageName, MoveTemp(Record));
+	}
+	else
+	{
+		Checker.Add(InTargetPlatform, Record, PackageName);
+	}
+}
+
 void FCookImportsCheckerThreadState::AddAsync(const ITargetPlatform* InTargetPlatform,
 	FImportsCheckerData&& ImportsCheckerData, FName PackageName)
 {
+	checkf(!FCookImportsChecker::PackageRecordStore,
+		TEXT("AddAsync is not supported in a process that records for the CookCoordinator."));
 	// The test FCookImportsChecker::Add makes, so that data it would ignore is not queued.
 	if (!Checker.TargetPlatform || !Checker.HasTargetPlatform(InTargetPlatform) || ImportsCheckerData.IsEmpty())
 	{
@@ -461,7 +634,9 @@ void FCookImportsCheckerThreadState::AddAsync(const ITargetPlatform* InTargetPla
 	}
 	// A checker is only active after StartSavingCookImportsInfoForVerification set a platform, which creates the queue.
 	check(FCookImportsChecker::AsyncAddQueue);
-	FCookImportsChecker::AsyncAddQueue->Add(InTargetPlatform, MoveTemp(ImportsCheckerData), PackageName);
+	FCookImportsChecker::FPackageRecord Record;
+	Record.ImportsCheckerData = MoveTemp(ImportsCheckerData);
+	FCookImportsChecker::AsyncAddQueue->Add(InTargetPlatform, MoveTemp(Record), PackageName);
 }
 
 void FCookImportsChecker::SetTargetPlatform(const ITargetPlatform* InTargetPlatform)
@@ -499,7 +674,8 @@ void FCookImportsChecker::RecordImportFromPackage(FNodeID NodeId, FName Importin
 }
 
 template <typename AddNodeType>
-void FCookImportsChecker::AddImportExportNodeList(TConstArrayView<FImportExportNode> NodeList, AddNodeType&& AddNode)
+TArray<FCookImportsChecker::FNodeID> FCookImportsChecker::AddImportExportNodeList(
+	TConstArrayView<FImportExportNode> NodeList, AddNodeType&& AddNode)
 {
 	// See the comment in FImportsCheckerData::ObjectListToNodeList, this is the same algorithm. Recursively
 	// calculate and cache nodes for parent nodes.
@@ -538,10 +714,11 @@ void FCookImportsChecker::AddImportExportNodeList(TConstArrayView<FImportExportN
 			CurrentExternalIndex = !Stack.IsEmpty() ? Stack.Pop(EAllowShrinking::No) : -1;
 		}
 	}
+	return NodeIDForExternalIndex;
 }
 
-void FCookImportsChecker::Add(const ITargetPlatform* InTargetPlatform,
-	const FImportsCheckerData& ImportsCheckerData, FName PackageName)
+void FCookImportsChecker::Add(const ITargetPlatform* InTargetPlatform, const FPackageRecord& Record,
+	FName PackageName)
 {
 	if (!TargetPlatform || InTargetPlatform != TargetPlatform)
 	{
@@ -549,6 +726,7 @@ void FCookImportsChecker::Add(const ITargetPlatform* InTargetPlatform,
 	}
 	LLM_SCOPE_BYTAG(CookImportsChecker);
 
+	const FImportsCheckerData& ImportsCheckerData = Record.ImportsCheckerData;
 	AddImportExportNodeList(ImportsCheckerData.Exports,
 		[this](const FImportExportNode& ExportNode, FNodeID SerializeID, FNodeID ParentNodeID)
 		{
@@ -577,20 +755,30 @@ void FCookImportsChecker::Add(const ITargetPlatform* InTargetPlatform,
 		{
 			RecordImportFromPackage(NodeID, PackageName, false /* bHard */);
 		});
-}
 
-void FCookImportsChecker::AddArc(const ITargetPlatform* InTargetPlatform, UObject* DepObject, bool bDepIsSerialize,
-	UObject* Export, bool bExportIsSerialize)
-{
-	if (!TargetPlatform || InTargetPlatform != TargetPlatform)
+	if (Record.Arcs.IsEmpty())
 	{
 		return;
 	}
-
-	LLM_SCOPE_BYTAG(CookImportsChecker);
-	FNodeID ExportID = FindOrAddNode(FNodeHash(Export, bExportIsSerialize ? EObjectEvent::Serialize : EObjectEvent::Create));
-	FNodeID DepID = FindOrAddNode(FNodeHash(DepObject, bDepIsSerialize ? EObjectEvent::Serialize : EObjectEvent::Create));
-	AddDependency(ExportID, DepID);
+	const TArray<FNodeID> ArcSerializeIDs = AddImportExportNodeList(Record.ArcNodes,
+		[](const FImportExportNode& ArcNode, FNodeID NodeID, FNodeID ParentNodeID)
+		{
+		});
+	auto GetArcNodeID = [this, &Record, &ArcSerializeIDs](int32 ArcNodeIndex, bool bIsSerialize)
+		{
+			if (bIsSerialize)
+			{
+				return ArcSerializeIDs[ArcNodeIndex];
+			}
+			const FImportExportNode& ArcNode = Record.ArcNodes[ArcNodeIndex];
+			const FNodeID ParentNodeID = ArcNode.ParentId != -1 ? ArcSerializeIDs[ArcNode.ParentId] : NodeIDInvalid;
+			return FindOrAddNode(FNodeHash(&Nodes, ParentNodeID, ArcNode.ObjectName, EObjectEvent::Create));
+		};
+	for (const FPackageRecord::FArc& Arc : Record.Arcs)
+	{
+		AddDependency(GetArcNodeID(Arc.Source, Arc.bSourceIsSerialize),
+			GetArcNodeID(Arc.Target, Arc.bTargetIsSerialize));
+	}
 }
 
 bool FCookImportsChecker::HasTargetPlatform(const ITargetPlatform* InTargetPlatform) const
@@ -607,7 +795,8 @@ void FCookImportsChecker::AddDependency(FNodeID SourceID, FNodeID TargetID)
 	Edges.AddElement(FEdge{ SourceID, TargetID });
 }
 
-void FCookImportsChecker::StartSavingCookImportsInfoForVerification(const ITargetPlatform* InTargetPlatform)
+void FCookImportsChecker::StartSavingCookImportsInfoForVerification(const ITargetPlatform* InTargetPlatform,
+	ECookImportsRecordDestination Destination)
 {
 	LLM_SCOPE_BYTAG(CookImportsChecker);
 
@@ -616,6 +805,14 @@ void FCookImportsChecker::StartSavingCookImportsInfoForVerification(const ITarge
 	{
 		// Never destroyed: its checker stays in CookCheckerInstances, and a process can exit with tasks in its pipe.
 		AsyncAddQueue = new FAsyncAddQueue();
+	}
+	if (InTargetPlatform && Destination == ECookImportsRecordDestination::CookCoordinator)
+	{
+		PackageRecordStore = MakeUnique<FPackageRecordStore>();
+	}
+	else
+	{
+		PackageRecordStore.Reset();
 	}
 
 	FScopeLock CookCheckerInstanceLock(&CookCheckerInstanceCritical);
@@ -630,6 +827,24 @@ void FCookImportsChecker::StartSavingCookImportsInfoForVerification(const ITarge
 void FCookImportsChecker::Shutdown()
 {
 	FlushAsyncAdds();
+	if (PackageRecordStore)
+	{
+		TArray<FName> UnsentPackageNames = PackageRecordStore->RemoveAll();
+		if (!UnsentPackageNames.IsEmpty())
+		{
+			constexpr int32 MaxNamesToLog = 10;
+			TStringBuilder<1024> NamesStr;
+			for (int32 Index = 0; Index < FMath::Min(UnsentPackageNames.Num(), MaxNamesToLog); ++Index)
+			{
+				NamesStr << TEXT("\n\t") << UnsentPackageNames[Index];
+			}
+			UE_LOGF(LogCook, Warning,
+				"CookImportsChecker data for %d package(s) was recorded on this CookWorker but never sent to the CookCoordinator."
+				" The CookCoordinator might report that content is missing from cook for objects in these packages.%ls%ls",
+				UnsentPackageNames.Num(), *NamesStr, UnsentPackageNames.Num() > MaxNamesToLog ? TEXT("\n\t...") : TEXT(""));
+		}
+		PackageRecordStore.Reset();
+	}
 	FScopeLock CookCheckerInstanceLock(&CookCheckerInstanceCritical);
 	for (FCookImportsChecker* Checker : CookCheckerInstances)
 	{
@@ -1438,196 +1653,54 @@ void FCookImportsChecker::Verify(FCookDirector& Cooker, const ITargetPlatform* I
 	UE_LOGF(LogSavePackage, Display, "Took %fs to verify the EDL loading graph.", float(FPlatformTime::Seconds() - StartTime));
 }
 
-void FCookImportsChecker::MoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData)
+bool FCookImportsChecker::TryMovePackageRecordToCompactBinary(FName PackageName, FCbWriter& Writer)
 {
-	LLM_SCOPE_BYTAG(CookImportsChecker);
-
-	bOutHasData = false;
-	FCookImportsChecker Accumulator = AccumulateAndClear();
-	if (!Accumulator.TargetPlatform)
-	{
-		return;
-	}
-	if (Accumulator.Nodes.IsEmpty() && Accumulator.Edges.IsEmpty())
-	{
-		return;
-	}
-	bOutHasData = true;
-
-	Accumulator.WriteToCompactBinary(Writer);
-}
-
-bool FCookImportsChecker::AppendFromCompactBinary(FCbFieldView Field)
-{
-	LLM_SCOPE_BYTAG(CookImportsChecker);
-	FCookImportsChecker Instance;
-	if (!Instance.ReadFromCompactBinary(Field))
+	if (!PackageRecordStore)
 	{
 		return false;
 	}
-	if (!Instance.Nodes.IsEmpty() || !Instance.Edges.IsEmpty())
+	TOptional<FPackageRecord> Record = PackageRecordStore->TryRemove(PackageName);
+	if (!Record)
 	{
-		FCookImportsChecker& CurrentChecker = FCookImportsCheckerThreadState::Get().Checker;
-		CurrentChecker.Merge(MoveTemp(Instance));
+		return false;
 	}
-
+	Record->Save(Writer);
 	return true;
 }
 
-void FCookImportsChecker::WriteToCompactBinary(FCbWriter& Writer)
+void FCookImportsChecker::DiscardPackageRecord(FName PackageName)
 {
-	Writer.BeginObject();
+	if (PackageRecordStore)
 	{
-		Writer.BeginArray("Nodes");
-		for (const FNodeData& Node : Nodes)
-		{
-			Writer << Node.Name;
-			// Transmit the importing packages as a flat array of (PackageName, bHard) pairs
-			Writer.BeginArray();
-			for (const FNodeImportData& ImportData : Node.ImportingPackagesSorted)
-			{
-				Writer << ImportData.PackageName;
-				Writer << static_cast<bool>(ImportData.bHard);
-			}
-			Writer.EndArray();
-			Writer << Node.ParentID;
-			Writer << static_cast<uint8>(Node.ObjectEvent);
-			Writer << Node.bIsExport;
-		}
-		Writer.EndArray();
-		Writer.BeginArray("NodePrereqs");
-		const FEdgeLists EdgeLists = BuildEdgeLists();
-		const FNodeID NumNodes = static_cast<FNodeID>(Nodes.Num());
-		uint32 NumSources = 0;
-		for (FNodeID SourceID = 0; SourceID < NumNodes; ++SourceID)
-		{
-			NumSources += EdgeLists.GetTargets(SourceID).IsEmpty() ? 0 : 1;
-		}
-		// NumSources is part of the message format; the reader does not use it.
-		Writer << NumSources;
-		// Transmit the edgelist as (Source, NumEdgeList, EdgeListElements). Use a flat list of concatenated
-		// objects to reduce transmission size.
-		for (FNodeID SourceID = 0; SourceID < NumNodes; ++SourceID)
-		{
-			TConstArrayView<FNodeID> EdgeList = EdgeLists.GetTargets(SourceID);
-			if (EdgeList.IsEmpty())
-			{
-				continue;
-			}
-			Writer << static_cast<uint32>(SourceID);
-			uint32 NumDests = static_cast<uint32>(EdgeList.Num());
-			Writer << NumDests;
-			for (FNodeID Dest : EdgeList)
-			{
-				Writer << static_cast<uint32>(Dest);
-			}
-		}
-		Writer.EndArray();
+		PackageRecordStore->TryRemove(PackageName);
 	}
-	Writer.EndObject();
 }
 
-bool FCookImportsChecker::ReadFromCompactBinary(FCbFieldView Field)
+void FCookImportsChecker::AddPackageRecordFromCompactBinary(const ITargetPlatform* InTargetPlatform,
+	FName PackageName, FCbFieldView Field)
 {
-	Reset();
-
-	bool bSuccess = false;
-	ON_SCOPE_EXIT
+	LLM_SCOPE_BYTAG(CookImportsChecker);
+	FPackageRecord Record;
+	if (!Record.TryLoad(Field))
 	{
-		if (!bSuccess)
-		{
-			Reset();
-		}
-	};
-
-	FCbFieldView NodesField = Field["Nodes"];
-	const uint64 NumNodes = NodesField.AsArrayView().Num() / 5;
-	if (NumNodes > MAX_int32)
-	{
-		return false;
+		UE_LOGF(LogCook, Error,
+			"CookImportsChecker: discarding a malformed message from a CookWorker for package %ls.",
+			*WriteToString<256>(PackageName));
+		return;
 	}
-	Nodes.Reserve(static_cast<int32>(NumNodes));
-	if (NodesField.HasError())
+	// The queue exists in any process whose checker records a platform; without one there is nothing to add to.
+	if (!AsyncAddQueue)
 	{
-		return false;
+		return;
 	}
-	FCbFieldViewIterator NodeIter = NodesField.CreateViewIterator();
-	while (NodeIter)
-	{
-		FNodeID NodeID = Nodes.Num();
-		FNodeData& Node = Nodes.Emplace_GetRef();
-		Node.ID = NodeID;
-		if (!LoadFromCompactBinary(NodeIter, Node.Name)) { return false; }
-		++NodeIter;
-		{
-			FCbArrayView ImportsArrayView = (*NodeIter).AsArrayView();
-			const uint64 NumImports = ImportsArrayView.Num() / 2;
-			if (NumImports > MAX_int32) { return false; }
-			Node.ImportingPackagesSorted.Reserve(static_cast<int32>(NumImports));
-			for (FCbFieldViewIterator ImportIter = ImportsArrayView.CreateViewIterator(); ImportIter;)
-			{
-				FNodeImportData& ImportData = Node.ImportingPackagesSorted.Emplace_GetRef();
-				if (!LoadFromCompactBinary(ImportIter, ImportData.PackageName)) { return false; }
-				++ImportIter;
-				bool bHard;
-				if (!LoadFromCompactBinary(ImportIter, bHard)) { return false; }
-				ImportData.bHard = bHard;
-				++ImportIter;
-			}
-		}
-		++NodeIter;
-		if (!LoadFromCompactBinary(NodeIter, Node.ParentID)) { return false; }
-		++NodeIter;
-		uint8 LocalObjectEvent;
-		if (!LoadFromCompactBinary(NodeIter, LocalObjectEvent)) { return false; }
-		if (LocalObjectEvent > static_cast<uint8>(EObjectEvent::Max)) { return false; }
-		Node.ObjectEvent = static_cast<EObjectEvent>(LocalObjectEvent);
-		++NodeIter;
-		if (!LoadFromCompactBinary(NodeIter, Node.bIsExport)) { return false; }
-		++NodeIter;
-	}
-
-	FCbFieldView PrereqsField = Field["NodePrereqs"];
-	FCbFieldViewIterator PrereqsIter = PrereqsField.CreateViewIterator();
-	uint32 NumSources = 0;
-	if (!LoadFromCompactBinary(PrereqsIter++, NumSources)) { return false; }
-	const uint32 NumReadNodes = static_cast<uint32>(Nodes.Num());
-	while (PrereqsIter)
-	{
-		uint32 SourceAsInt;
-		if (!LoadFromCompactBinary(PrereqsIter++, SourceAsInt)) { return false; }
-		uint32 NumDests;
-		if (!LoadFromCompactBinary(PrereqsIter++, NumDests)) { return false; }
-		for (uint32 DestIndex = 0; DestIndex < NumDests; ++DestIndex)
-		{
-			uint32 DestAsInt;
-			if (!LoadFromCompactBinary(PrereqsIter++, DestAsInt)) { return false; }
-			// Edges are stored and merged by index, so an edge to a node that was not sent is a malformed message.
-			if (SourceAsInt >= NumReadNodes || DestAsInt >= NumReadNodes)
-			{
-				UE_LOGF(LogCook, Error,
-					"FCookImportsChecker: discarding a message with an edge %u -> %u between nodes it did not send; it sent %u nodes.",
-					SourceAsInt, DestAsInt, NumReadNodes);
-				return false;
-			}
-			AddDependency(static_cast<FNodeID>(SourceAsInt), static_cast<FNodeID>(DestAsInt));
-		}
-	}
-
-	NodeLookup.Reserve(Nodes.Num());
-	for (const FNodeData& Node : Nodes)
-	{
-		NodeLookup.Add(GetTypeHash(Node.GetNodeHash(*this)), Node.ID);
-	}
-
-	bSuccess = true;
-	return true;
+	AsyncAddQueue->Add(InTargetPlatform, MoveTemp(Record), PackageName);
 }
 
 FCriticalSection FCookImportsChecker::CookCheckerInstanceCritical;
 TArray<FCookImportsChecker*> FCookImportsChecker::CookCheckerInstances;
 const ITargetPlatform* FCookImportsChecker::GlobalTargetPlatform = nullptr;
 FCookImportsChecker::FAsyncAddQueue* FCookImportsChecker::AsyncAddQueue = nullptr;
+TUniquePtr<FCookImportsChecker::FPackageRecordStore> FCookImportsChecker::PackageRecordStore;
 
 void FImportExportNode::Save(FCbWriter& Writer) const
 {
@@ -1754,16 +1827,19 @@ FImportsCheckerData FImportsCheckerData::FromObjectLists(TConstArrayView<UObject
 		SortedExports.Add(MoveTemp(Pair.Value));
 	}
 
-	Result.Exports = ObjectListToNodeList(SortedExports);
+	TArray<int32> ExportNodeIndices;
+	Result.Exports = ObjectListToNodeList(SortedExports, ExportNodeIndices);
 	Result.Imports = SoftObjectListToNodeList(HardImports, OwnerPackageName);
 	Result.SoftImports = SoftObjectListToNodeList(SoftImports, OwnerPackageName);
 	RemoveUnneededDuplicates(Result.Imports, Result.SoftImports);
 	return Result;
 }
 
-TArray<FImportExportNode> FImportsCheckerData::ObjectListToNodeList(TConstArrayView<UObject*> Objects)
+TArray<FImportExportNode> FImportsCheckerData::ObjectListToNodeList(TConstArrayView<UObject*> Objects,
+	TArray<int32>& OutObjectNodeIndices)
 {
 	TArray<FImportExportNode> Result;
+	OutObjectNodeIndices.Reset(Objects.Num());
 
 	// Iterate each LeafObject in the array of Objects, and walk up the outer chain of each Object recursively adding
 	// a node for each outer in the outer chain, and then add a node for the object as a child of the outer's node. If
@@ -1810,6 +1886,8 @@ TArray<FImportExportNode> FImportsCheckerData::ObjectListToNodeList(TConstArrayV
 			ParentIndex = CurrentIndex;
 			Current = !Stack.IsEmpty() ? Stack.Pop(EAllowShrinking::No) : nullptr;
 		}
+		// The LeafObject is the last object handled in its outer chain.
+		OutObjectNodeIndices.Add(ParentIndex);
 	}
 
 	return Result;

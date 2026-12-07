@@ -11505,6 +11505,11 @@ void FCookDirector::BeginCookCoordinator(FBeginCookContext& BeginContext,
 class FCookImportsMPCollector : public IMPCollector
 {
 public:
+	explicit FCookImportsMPCollector(const ITargetPlatform* InCheckerPlatform)
+		: CheckerPlatform(InCheckerPlatform)
+	{
+	}
+
 	virtual FGuid GetMessageType() const override { return MessageType; }
 	virtual const TCHAR* GetDebugName() const override { return TEXT("FCookImportsMPCollector"); }
 
@@ -11512,25 +11517,28 @@ public:
 	virtual void ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message) override;
 
 	static FGuid MessageType;
+
+private:
+	/** The one platform that the CookImportsChecker records. */
+	const ITargetPlatform* CheckerPlatform = nullptr;
 };
 FGuid FCookImportsMPCollector::MessageType(TEXT("0164FD08F6884F6A82D2D00F8F70B182"));
 
 void FCookImportsMPCollector::ClientTickPackage(FMPCollectorClientTickPackageContext& Context)
 {
 	FCbWriter Writer;
-	bool bHasData;
-
-	// For simplicity, instead of sending only information related to the given Package, we send all data.
-	FCookImportsChecker::MoveToCompactBinaryAndClear(Writer, bHasData);
-	if (bHasData)
+	if (FCookImportsChecker::TryMovePackageRecordToCompactBinary(Context.GetPackageName(), Writer))
 	{
-		Context.AddMessage(Writer.Save().AsObject());
+		// The CookCoordinator receives a platform message only if it accepts this CookWorker's result for the platform.
+		// When it does not, the process whose result it accepts provides the package's data.
+		Context.AddPlatformMessage(CheckerPlatform, Writer.Save().AsObject());
 	}
 }
 
 void FCookImportsMPCollector::ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message)
 {
-	FCookImportsChecker::AppendFromCompactBinary(Message.AsFieldView());
+	FCookImportsChecker::AddPackageRecordFromCompactBinary(Context.GetTargetPlatform(), Context.GetPackageName(),
+		Message.AsFieldView());
 }
 
 bool FCookDirector::IsCookImportsCheckerEnabled() const
@@ -11597,14 +11605,15 @@ void FCookDirector::BeginCookCookImportsChecker(FBeginCookContext& BeginContext)
 				*CheckerPlatform->PlatformName());
 		}
 	}
-	FCookImportsChecker::StartSavingCookImportsInfoForVerification(CheckerPlatform);
+	FCookImportsChecker::StartSavingCookImportsInfoForVerification(CheckerPlatform, IsCookWorkerMode()
+		? ECookImportsRecordDestination::CookCoordinator : ECookImportsRecordDestination::ThisProcess);
 	if (Coordinator)
 	{
-		Coordinator->Register(new FCookImportsMPCollector());
+		Coordinator->Register(new FCookImportsMPCollector(CheckerPlatform));
 	}
 	else if (CookWorkerClient)
 	{
-		CookWorkerClient->Register(new FCookImportsMPCollector());
+		CookWorkerClient->Register(new FCookImportsMPCollector(CheckerPlatform));
 	}
 }
 

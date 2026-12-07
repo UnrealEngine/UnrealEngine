@@ -1421,13 +1421,9 @@ void FSaveCookedPackageContext::RecordCookImportsCheckerData()
 {
 	if (HasSavePackageResult())
 	{
-		FCookImportsCheckerThreadState& CookChecker = FCookImportsCheckerThreadState::Get();
-		CookChecker.Add(TargetPlatform, ImportsCheckerData, Package->GetFName());
-		for (UE::SavePackageUtilities::FPreloadDependency& PreloadDependency : SavePackageResult.PreloadDependencies)
-		{
-			CookChecker.AddArc(TargetPlatform, PreloadDependency.TargetObject, PreloadDependency.bTargetIsSerialize,
-				PreloadDependency.SourceObject, PreloadDependency.bSourceIsSerialize);
-		}
+		// This is the last reader of ImportsCheckerData, so we can MoveTemp instead of copying it.
+		FCookImportsCheckerThreadState::Get().AddSavedPackage(TargetPlatform, Package->GetFName(),
+			MoveTemp(ImportsCheckerData), SavePackageResult.PreloadDependencies);
 	}
 }
 

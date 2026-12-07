@@ -6,6 +6,7 @@
 #include "CompactBinaryTCP.h"
 #include "Cooker/CookCoordinator.h"
 #include "Cooker/CookGenerationHelper.h"
+#include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookLogPrivate.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
@@ -192,6 +193,9 @@ void FCookWorkerClient::ReportDemotion(const FPackageData& PackageData, ESuppres
 	PackageRuntimeDependencies.Remove(PackageData.GetPackageName());
 	if (Reason == ESuppressCookReason::RetractedByCoordinator)
 	{
+		// No package message is sent for a retraction, so the collector does not get to remove the record that a
+		// timed-out save left behind.
+		FCookImportsChecker::DiscardPackageRecord(PackageData.GetPackageName());
 		return;
 	}
 	TUniquePtr<FPackageRemoteResult> ResultOwner(new FPackageRemoteResult());
