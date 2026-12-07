@@ -25,13 +25,13 @@ namespace UE::Niagara::AssetOperations
 	void FinishStatelessEmitterChange(UNiagaraStatelessEmitter& Emitter);
 
 	/** Finishes, so rows rebuild, then posts the SpawnInfos change. Suppressing it must suppress the post too, which would read rows a resize invalidated. */
-	void FinishSpawnInfosChange(UNiagaraStatelessEmitter& Emitter);
+	NIAGARAEDITOR_API void FinishSpawnInfosChange(UNiagaraStatelessEmitter& Emitter);
 
 	/** "Action: Emitter / Type", the undo title the stack also uses for spawn entry edits. */
 	FText MakeSpawnInfoTransactionText(const FText& Action, const UNiagaraStatelessEmitter& Emitter, ENiagaraStatelessSpawnInfoType Type);
 
 	/** Appends a copy of InitialValue under a new SourceId and returns that id. */
-	FGuid CreateSpawnInfo(UNiagaraStatelessEmitter& Emitter, const FNiagaraStatelessSpawnInfo& InitialValue, bool bShouldTransact = true, bool bFinishChange = true);
+	NIAGARAEDITOR_API FGuid CreateSpawnInfo(UNiagaraStatelessEmitter& Emitter, const FNiagaraStatelessSpawnInfo& InitialValue, bool bShouldTransact = true, bool bFinishChange = true);
 
 	/** Target must belong to Emitter and keeps its SourceId. */
 	void SetSpawnInfo(UNiagaraStatelessEmitter& Emitter, FNiagaraStatelessSpawnInfo& Target, const FNiagaraStatelessSpawnInfo& NewValue, bool bShouldTransact = true, bool bFinishChange = true);
@@ -39,10 +39,10 @@ namespace UE::Niagara::AssetOperations
 	/** False, with no edit, when no entry has SourceId. */
 	bool RemoveSpawnInfo(UNiagaraStatelessEmitter& Emitter, const FGuid& SourceId, bool bShouldTransact = true, bool bFinishChange = true);
 
-	void SetEmitterState(UNiagaraStatelessEmitter& Emitter, const FNiagaraEmitterStateData& State, bool bShouldTransact = true, bool bFinishChange = true);
+	NIAGARAEDITOR_API void SetEmitterState(UNiagaraStatelessEmitter& Emitter, const FNiagaraEmitterStateData& State, bool bShouldTransact = true, bool bFinishChange = true);
 
 	/** Callers check CanDisableModule first. */
-	void SetModuleEnabled(UNiagaraStatelessModule& Module, bool bEnabled, bool bShouldTransact = true, bool bFinishChange = true);
+	NIAGARAEDITOR_API void SetModuleEnabled(UNiagaraStatelessModule& Module, bool bEnabled, bool bShouldTransact = true, bool bFinishChange = true);
 
 	/** The stack's delete: resets the module to its class defaults, disables it and hides it in the stack. Callers check CanDisableModule first. */
 	void RemoveModule(UNiagaraStatelessModule& Module, bool bShouldTransact = true, bool bFinishChange = true);
@@ -51,5 +51,5 @@ namespace UE::Niagara::AssetOperations
 	 * Runs Edit, which must update the authored and runtime values together, on a distribution of Owner: a module, or the emitter for its state.
 	 * RootProperty is Owner's outermost member holding it, named in the change event. The undo title is "Action: Emitter / Module / DistributionProperty".
 	 */
-	void EditDistribution(UObject& Owner, FProperty& RootProperty, FProperty& DistributionProperty, const FText& Action, TFunctionRef<void()> Edit, bool bShouldTransact = true, bool bFinishChange = true);
+	NIAGARAEDITOR_API void EditDistribution(UObject& Owner, FProperty& RootProperty, FProperty& DistributionProperty, const FText& Action, TFunctionRef<void()> Edit, bool bShouldTransact = true, bool bFinishChange = true);
 }
