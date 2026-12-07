@@ -279,14 +279,26 @@ class Graph {
         const link = { src: srcInfo.id, dst: dstInfo.id, styles, tooltip: tooltipcontent, isForced };
         this.links.push(link);
     }
+    // Nodes of different bots in the same stream share one node, whatever their streamSubpath.
+    // A bot with two nodes in one stream keeps them apart, keyed by rootPath.
     findSharedNodes() {
+        const byStream = new Map();
+        for (const branchStatus of this.branchList) {
+            const def = branchStatus.def;
+            const key = def.uniqueBranch ? def.name : (def.stream || def.rootPath);
+            setDefault(byStream, key, []).push(branchStatus);
+        }
+        const keyOf = new Map();
+        for (const [key, members] of byStream) {
+            const bots = new Set(members.map(b => b.bot));
+            for (const b of members) {
+                keyOf.set(b, bots.size === members.length ? key : b.def.rootPath);
+            }
+        }
+
         const streamMap = new Map();
         for (const branchStatus of this.branchList) {
-            let key = branchStatus.def.rootPath;
-            if(branchStatus.def.uniqueBranch)
-            {
-                key = branchStatus.def.name;
-            }
+            const key = keyOf.get(branchStatus);
 
             const [color, streams] = setDefault(streamMap, key, [null, []]);
             streams.push(branchStatus);

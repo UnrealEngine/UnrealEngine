@@ -18,7 +18,7 @@ function liveStatus(): any {
 		available: {type: 'available', startedAt: new Date(0)},
 		queue: [{cl: 5, who: 'someone', timestamp: 1}],
 		def: {
-			name: 'Main', upperName: 'MAIN', rootPath: '//Proj/Main', visibility: ['fte'], isMonitored: true,
+			name: 'Main', upperName: 'MAIN', rootPath: '//Proj/Main/Sub/...', stream: '//Proj/Main', visibility: ['fte'], isMonitored: true,
 			flowsTo: ['DEV-A', 'DEV-B'], aliases: ['M'],
 			config: {graphNodeColor: '#fff', slackChannel: 'C123', excludeAuthors: ['bot']},
 			edgeProperties: [['DEV-A', {lastGoodCLPath: '//Proj/Gate/cl.txt', approval: {channelId: 'C9', description: 'ask'}}], ['DEV-B', {incognitoMode: true}]],
@@ -99,6 +99,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const plain: any = await projectBranchStatus({bot: 'BOT', def: {name: 'Plain'}} as any, 'ux', viewer('x', false))
 	assert(JSON.stringify(plain.def.config) === '{}', 'def always has a config, which the graph reads graphNodeColor from')
 	assert(ux.def.visibility.join() === 'fte', 'def keeps visibility, which the web process filters on')
+	assert(ux.def.stream === '//Proj/Main', 'def keeps the stream, which the all-bots graph shares nodes by')
 	const edgeA = ux.edges['DEV-A']
 	assert(!('incognitoMode' in edgeA) && !('excludeAuthors' in edgeA) && edgeA.disallowSkip === false, 'edge config copies are left out')
 	assert(edgeA.blockage.message === 'Merge conflict', 'the message is the failure kind')
