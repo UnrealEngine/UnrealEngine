@@ -339,7 +339,7 @@ struct FGridSampleGrassQualityLevel
 	UPROPERTY(EditAnywhere, Category = "Quality")
 	bool bDemoteRings = false;
 
-	/** Scales the blade triangle budget. Zero keeps one triangle per blade. */
+	/** Scales the platform's triangle budget. Zero keeps one triangle per blade. */
 	UPROPERTY(EditAnywhere, Category = "Quality", meta = (ClampMin = 0.0, ClampMax = 1.0))
 	float BladeTriangleScale = 1.0f;
 
@@ -354,7 +354,7 @@ struct FGridSampleGrassQualityLevel
 	GRIDSAMPLEGRASS_API int32 ResolveGridResolution(int32 AuthoredResolution) const;
 };
 
-/** Each field starts with the same quality reductions. */
+/** Each field and platform ring setup starts with the same quality reductions. */
 USTRUCT(BlueprintType)
 struct FGridSampleGrassQualitySettings
 {
@@ -413,31 +413,44 @@ struct FGridSampleGrassRingSet
 	GRIDSAMPLEGRASS_API bool UsesImpostorCards(int32 Quality, int32 GridResolution, float CellSizeCm, float DefaultJitterCm, int32 ForceRing) const;
 };
 
-/** The shape rings were saved in while they had per-platform overrides. Only used to read old assets, the overrides are not loaded. */
-USTRUCT()
+namespace GridSampleGrassPlatform
+{
+	/** Platform name every per-platform lookup here resolves against: the editor's preview platform while one is active, this build's otherwise. */
+	GRIDSAMPLEGRASS_API FName GetEffectivePlatformName();
+
+	/** Cooked builds strip the PerPlatform map, so resolving against a name only exists in the editor. */
+	inline int32 ResolvePerPlatformInt(const FPerPlatformInt& Value)
+	{
+#if WITH_EDITOR
+		return Value.GetValueForPlatform(GetEffectivePlatformName());
+#else
+		return Value.GetValue();
+#endif
+	}
+}
+
+/** Distance bands, with optional per-platform overrides so a phone can use a shorter, cheaper set than a
+ *  PC. Platforms must be named exactly - see the PerPlatform entry below. */
+USTRUCT(BlueprintType)
 struct FGridSampleGrassPerPlatformRings
+#if CPP
+	: public TPerPlatformProperty<FGridSampleGrassPerPlatformRings, FGridSampleGrassRingSet, NAME_StructProperty>
+#endif
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = PerPlatform)
 	FGridSampleGrassRingSet Default;
 
-	/** True once an asset actually stored rings in this shape. */
-	bool bLoadedFromAsset = false;
+	/** Overrides for particular platforms. Use the exact platform name (Windows, Android, IOS) */
+	UPROPERTY(EditAnywhere, Category = PerPlatform)
+	TMap<FName, FGridSampleGrassRingSet> PerPlatform;
 
-	void PostSerialize(const FArchive& Ar)
-	{
-		if (Ar.IsLoading())
-		{
-			bLoadedFromAsset = true;
-		}
-	}
-};
+	/** The ring set this build should use: the exact platform name, then Default. Platform group names are not resolved. */
+	GRIDSAMPLEGRASS_API const FGridSampleGrassRingSet& GetRuntimeValue() const;
 
-template<>
-struct TStructOpsTypeTraits<FGridSampleGrassPerPlatformRings> : public TStructOpsTypeTraitsBase2<FGridSampleGrassPerPlatformRings>
-{
-	enum { WithPostSerialize = true };
+	/** Sanitizes Default and every override. Returns true if anything changed. */
+	GRIDSAMPLEGRASS_API bool SanitizeAll();
 };
 
 /** How far each level of detail reaches, and how one blends into the next. */
@@ -449,29 +462,16 @@ struct FGridSampleGrassLodTuning
 	GRIDSAMPLEGRASS_API FGridSampleGrassLodTuning();
 	GRIDSAMPLEGRASS_API void PostSerialize(const FArchive& Ar);
 
-	/** Most triangles one blade may use, snapped to a power of two (1 to 32). Quality levels scale it down. */
-	UPROPERTY(EditAnywhere, Category = "Blade Detail", meta = (ClampMin = 1, ClampMax = 32, DisplayName = "Max Triangles Per Blade"))
-	int32 MaxBladeTriangles = 1;
-
-#if WITH_EDITORONLY_DATA
-	// Old assets saved the triangle count with per-platform overrides. Only its default is carried over on load.
-	UPROPERTY()
-	FPerPlatformInt MaxTrianglesPerBlade_DEPRECATED = INDEX_NONE;
-#endif
+	/** Most triangles one blade may use on this platform, snapped to a power of two (1 to 32). */
+	UPROPERTY(EditAnywhere, Category = "Blade Detail", meta = (ClampMin = 1, ClampMax = 32))
+	FPerPlatformInt MaxTrianglesPerBlade = 1;
 
 	/** How fast blade detail falls per step: 2 halves the triangles, 4 quarters them. Power of two. */
 	UPROPERTY(EditAnywhere, Category = "Blade Detail", meta = (ClampMin = 2, ClampMax = 32))
 	int32 LodSimplifyRate = 2;
 
-	/** Distance bands and their quality levels. Platforms differ only through the quality level they run. */
 	UPROPERTY(EditAnywhere, Category = "Rings")
-	FGridSampleGrassRingSet RingSet;
-
-#if WITH_EDITORONLY_DATA
-	// Old assets saved the rings with per-platform overrides. Only the default set is carried over on load.
-	UPROPERTY()
-	FGridSampleGrassPerPlatformRings Rings_DEPRECATED;
-#endif
+	FGridSampleGrassPerPlatformRings Rings;
 
 	/** Default boundary jitter for rings. */
 	UPROPERTY(EditAnywhere, Category = "Rings", AdvancedDisplay, meta = (ClampMin = 0.0, ForceUnits = "cm", DisplayName = "Default Boundary Jitter"))
