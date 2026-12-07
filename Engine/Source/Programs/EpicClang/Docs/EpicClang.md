@@ -1,6 +1,6 @@
 # EpicClang Toolchain
 
-Last updated: 2026-12-04
+Last updated: 2026-12-07
 
 EpicClang is Epic's customized Clang/LLVM toolchain. It is an otherwise-normal
 build of Clang, LLD, clangd, and compiler-rt from a pinned upstream LLVM release,
@@ -54,6 +54,8 @@ tree are in [StyleGuide.md](StyleGuide.md).
     - [Running Specific Tests](#running-specific-tests)
     - [Flags](#flags)
     - [What the Build Does](#what-the-build-does)
+    - [Building on a Mac](#building-on-a-mac)
+    - [Building on Horde](#building-on-horde)
     - [Directory Layout](#directory-layout)
     - [PGO (Profile-Guided Optimization)](#pgo-profile-guided-optimization)
     - [Working on LLVM Source Changes](#working-on-llvm-source-changes)
@@ -77,21 +79,31 @@ compiler driver, the language server, and the linker for a given host platform,
 together with the compiler-rt runtime libraries for every supported target
 architecture.
 
-The toolchain is built for four **host** platforms (the machine the compiler
-binaries run on) and ships compiler-rt runtimes for four **target**
-architectures (the platform the compiled code runs on), spanning
-`{windows, linux} x {x64, arm64}` in both dimensions:
+The toolchain is built for several **host** platforms (the machine the compiler
+binaries run on) and ships compiler-rt runtimes for several **target**
+platforms (the platform the compiled code runs on). Each host OS root carries
+the runtimes for its own OS's targets.
 
-| Host | Targets (compiler-rt) |
-|------|-----------------------|
-| Windows x64 | `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnueabi` |
-| Windows arm64 | (same four target triples) |
-| Linux x64 | (same four target triples) |
-| Linux arm64 | (same four target triples) |
+| Host | Built on | Targets (compiler-rt) |
+|------|----------|-----------------------|
+| Windows x64 | Windows x64 | `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnueabi` |
+| Windows arm64 | Windows x64 | (same four target triples) |
+| Linux x64 | Windows x64 | (same four target triples) |
+| Linux arm64 | Windows x64 | (same four target triples) |
+| macOS arm64 | arm64 Mac | macOS arm64 and x86_64 |
+| macOS x64 | arm64 Mac | (same as macOS arm64) |
+
+The Windows x64 machine builds every host except macOS, cross-compiling all but
+its own. The macOS hosts and the Darwin runtimes need Xcode's tools and the
+macOS SDK, so an arm64 Mac builds them, cross-compiling the x64 host. Each
+machine builds and deploys only its own set of hosts, and the
+[EpicClang BuildGraph](#building-on-horde) joins the two sets into one
+changelist.
 
 The per-host binaries produced by the build are:
 
-- `EpicClang-cl.exe` / `EpicClang++` — the compiler driver.
+- `EpicClang-cl.exe` on Windows, and `EpicClang++` on Linux and macOS, are the
+  compiler driver.
 - `EpicClangd.exe` / `EpicClangd` — the language server (with AutoRTFM
   hover/inlay support). Not shipped from a PGO-instrumented build.
 - `clang-tidy` — the linter that the coding standards checks in
@@ -281,11 +293,14 @@ cannot serve as a reference for these names.
 ## Building the Compiler
 
 Build the toolchain by running the `build.bat` (Windows) or `build.sh`
-(Linux/macOS) wrapper from any directory. It drives the Go build tool that
+(macOS) wrapper from any directory. It drives the Go build tool that
 fetches and patches LLVM, builds the compiler for each host, and deploys the
 result.
 
 ### Prerequisites
+
+These are the prerequisites on a Windows x64 machine. A Mac needs fewer, which
+[Building on a Mac](#building-on-a-mac) lists.
 
 - **Go compiler** -- download from https://go.dev/doc/install
 - **`UE_SDKS_ROOT`** environment variable -- must point to the UE SDK root directory
@@ -312,7 +327,7 @@ build.bat                 # or ./build.sh
 ```
 
 With no arguments the wrapper runs the default actions: **build**, **test**, and
-**deploy**. The examples below use `build.bat`; `./build.sh` is the Linux/macOS
+**deploy**. The examples below use `build.bat`; `./build.sh` is the macOS
 equivalent.
 
 ### Actions
@@ -325,8 +340,8 @@ only those phases.
 |--------|---------|-------------|
 | `clean` | no | Deletes build/install/test directories before building |
 | `genpgo` | no | Builds a PGO-instrumented compiler, compiles the profiling targets with it, and merges the resulting profraw files into profdata |
-| `build` | yes | Builds compiler-rt for every target and each host toolchain in `hostsToBuild` (Windows x64/arm64, Linux x64/arm64) |
-| `test` | yes | Runs the lit test suite four times, with and without `-autortfm-verify`, in each AutoRTFM instrumentation mode. Naming tests after this action runs only those. See [Running Specific Tests](#running-specific-tests) |
+| `build` | yes | Builds compiler-rt for every target and each host toolchain in `hostsToBuild` that this machine builds (see [Overview](#overview)) |
+| `test` | yes | Runs the lit test suite four times, with and without `-autortfm-verify`, in each AutoRTFM instrumentation mode. Naming tests after this action runs only those. See [Running Specific Tests](#running-specific-tests). Does nothing on a Mac |
 | `bundle` | no | Assembles the distributable Linux toolchain from a previous build. See [Bundles](#bundles) |
 | `deploy` | yes | Copies built binaries to the deployment directories and p4 reconciles them into the default changelist |
 
@@ -420,7 +435,8 @@ build.bat build test
 
 ### What the Build Does
 
-The build script performs these steps in order:
+On a Windows x64 machine the build script performs these steps in order.
+[Building on a Mac](#building-on-a-mac) covers how a Mac differs.
 
 1. **Sync LLVM source** -- Fetches LLVM from `github.com/llvm/llvm-project.git` at
    the tag pinned for the version in `allLLVMVersions` (for example
@@ -490,28 +506,32 @@ The build script performs these steps in order:
 
    The suite covers every hosted feature, with one top-level directory each for
    AutoRTFM, EpicTSAN, the Unreal Engine diagnostics and CodeView debug
-   information. Tests run only for the
-   native Windows x64 host; the cross-built hosts cannot execute on the build
-   machine. Naming tests after the action runs only those, which is how to run
-   a single test while working on it. See
+   information. Tests run only for the native Windows x64 host. The cross-built
+   hosts cannot execute on the build machine, and the macOS host is not tested
+   (see [Building on a Mac](#building-on-a-mac)). Naming tests after the action
+   runs only those, which is how to run a single test while working on it. See
    [Running Specific Tests](#running-specific-tests).
 
 8. **Deploy** -- For versions with `deployToP4` enabled, copies the built
    binaries to the deployment directories, one root per host operating system:
    - Windows: `Engine/Binaries/Win64/EpicClang/<version>/`
    - Linux: `Engine/Binaries/Linux/EpicClang/<version>/`
+   - macOS: `Engine/Binaries/Mac/EpicClang/<version>/`
 
    Beneath each root the layout is keyed by architecture. Each host's compiler
    binaries live under `bin/<hostArch>` (`bin/x64`, `bin/arm64`), the shared
    clang resource headers under `include`, and the per-target compiler-rt
    runtimes under `lib/<targetArch>`. Linux roots also retain `lib/<triple>`
-   for the clang driver's resource-directory lookup. System sanitizer ignorelists
-   and the DFSan ABI list live under `share` in both roots.
-   The per-host binaries are the ones listed
-   in [Overview](#overview).
+   for the clang driver's resource-directory lookup. The macOS root keeps its
+   runtimes in `lib/darwin` instead, because each Darwin runtime is one library
+   for every architecture and that is where the driver looks for them. System
+   sanitizer ignorelists live under `share` in every root, and the Windows and
+   Linux roots also keep the DFSan ABI list there. The per-host binaries are
+   the ones listed in [Overview](#overview).
 
-   Deploy clears both roots and recopies every deployed version, so the
-   `deploy` action is an error unless `--version` selects all of them.
+   Deploy clears the roots of the hosts this machine builds and recopies every
+   deployed version, so the `deploy` action is an error unless `--version`
+   selects all of them. It leaves the other machine's root alone.
 
 For Windows AutoRTFM targets, UnrealBuildTool ranks in-tree EpicClang versions
 by `PreferredClangVersions` in `Engine/Config/Windows/Windows_SDK.json`.
@@ -531,6 +551,47 @@ It also makes the stamp a canary for reproducibility, because two builds of the
 same sources can disagree on it only if they disagree on the bytes.
 `windowsLinkerFlags` in `build.go` covers the details.
 
+### Building on a Mac
+
+Run `./build.sh` on an arm64 Mac to build the macOS arm64 and x64 hosts and the
+Darwin runtimes. A Mac needs Go, Git, Perforce, Xcode, and ninja on `PATH`, because the
+engine tree's ninja is Windows only. It does not need `UE_SDKS_ROOT`, a
+bootstrap compiler or a sysroot. CMake and Python come from the engine tree, as
+they do on Windows.
+
+The build differs from the Windows one in these ways.
+
+- The macOS hosts are built by Xcode's compiler against the macOS SDK, for the
+  oldest macOS that the editor supports. They link only libraries that ship
+  with macOS. The arm64 host is built natively, and the x64 host is
+  cross-compiled with the arm64 build's LLVM build tools.
+- The Darwin runtimes are built after the hosts, by the arm64 host compiler
+  just built. Each runtime is one library with an arm64 and an x86_64 slice,
+  which serves both hosts.
+- There is no subst drive. The build uses the real project root, and the
+  prefix maps keep it out of compiled output.
+- PGO and rpmalloc are Windows only, and there is no sysroot or libc++ to
+  build, because Darwin targets use the libc++ in the macOS SDK.
+- The `test` action does nothing. The lit suite compiles for Windows and Linux
+  targets, against the Windows SDK headers and the Linux sysroots, which only
+  the Windows machine has.
+- Deploy writes only the macOS root, and the arm64 binaries keep the ad-hoc
+  signature that Xcode's linker gives every arm64 binary.
+
+### Building on Horde
+
+The `EpicClang` BuildGraph class builds every host on the farm. A Windows
+agent builds, tests and deploys the Windows and Linux hosts and signs the
+Windows binaries, and a Mac agent builds, deploys and signs the macOS hosts.
+The Windows agent's Submit node receives the signed macOS binaries from the
+Mac agent and reconciles all three deploy roots into one changelist. The
+deploy, sign and submit steps run only with `-DeliverBinariesOnSuccess=true`.
+
+The Windows agent's AutoSDK doesn't carry the sysroot store, so its Acquire
+node copies the HostWin64 archive of each generation from the depot into
+`Engine/Intermediate/EpicClang/sysroot-store/Linux` and points
+`UE_SYSROOTS_ROOT` there.
+
 ### Directory Layout
 
 ```
@@ -542,6 +603,7 @@ Engine/Intermediate/EpicClang/
   llvm-repo/                          # Clean LLVM git checkout (fetch-only)
   rpmalloc/                           # rpmalloc source
   sysroots/<tag>/HostWin64/           # Sysroot extracted for compiling
+  sysroot-store/Linux/<tag>/          # Horde Windows agent's copy of the sysroot store
   llvm-<N>/                           # Separate trees for each supported version
     source/                           # LLVM source with patches applied
     compiler-rt-release-<tag>/
@@ -598,6 +660,12 @@ Engine/Binaries/Linux/EpicClang/<version>/   # Linux deployment
   lib/x86_64-unknown-linux-gnu/              #   identical runtimes in clang driver layout
   lib/aarch64-unknown-linux-gnueabi/         #   identical runtimes in clang driver layout
   share/                                     #   system sanitizer ignorelists and DFSan ABI list
+Engine/Binaries/Mac/EpicClang/<version>/     # macOS deployment
+  Build.version                              #   semantic version and build id
+  bin/x64/  bin/arm64/                       #   macOS host compiler binaries
+  include/                                   #   shared clang resource headers
+  lib/darwin/                                #   Darwin compiler-rt runtimes (arm64 and x86_64)
+  share/                                     #   system sanitizer ignorelists
 ```
 
 ### PGO (Profile-Guided Optimization)

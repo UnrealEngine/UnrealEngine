@@ -145,6 +145,8 @@ func DeployRoot(root string, hostOS platform.OS) string {
 		return path.Join(root, "Engine/Binaries/Win64/EpicClang")
 	case platform.Linux:
 		return path.Join(root, "Engine/Binaries/Linux/EpicClang")
+	case platform.Mac:
+		return path.Join(root, "Engine/Binaries/Mac/EpicClang")
 	default:
 		panic(fmt.Sprintf("no deploy root for host operating system %q", hostOS))
 	}

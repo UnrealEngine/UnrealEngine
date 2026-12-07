@@ -6,7 +6,7 @@
 // Prerequisites:
 //   - Go compiler. Download from https://go.dev/doc/install
 //
-// Usage: run the build.bat (Windows) or build.sh (Linux/macOS) wrapper from any
+// Usage: run the build.bat (Windows) or build.sh (macOS) wrapper from any
 // directory. Pass "--help" to see the available actions and flags.
 //
 // # LLVM Source Patching
@@ -60,6 +60,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -111,7 +112,13 @@ const (
 	tripleWinArm64   = "aarch64-pc-windows-msvc"
 	tripleLinuxX64   = "x86_64-unknown-linux-gnu"
 	tripleLinuxArm64 = "aarch64-unknown-linux-gnueabi"
+	tripleMacArm64   = "arm64-apple-darwin"
 )
+
+// macDeploymentTarget is the oldest macOS release the Mac host toolchain runs
+// on. It matches MinSoftwareVersion in Engine/Config/Mac/Mac_SDK.json, the
+// oldest macOS that the editor supports.
+const macDeploymentTarget = "15.0"
 
 var (
 	// Paths for the build directory.
@@ -145,8 +152,8 @@ var (
 		UbaBin:                 "${ProjectRoot}/Engine/Binaries/Win64/UnrealBuildAccelerator/x64",
 		NSISBin:                "C:/Program Files (x86)/NSIS/Bin",
 		PythonBin:              "", // set from PythonVersions.txt by enginePythonBin
-		// LinuxDeployDir and WindowsDeployDir are filled in from uepaths once the
-		// project root is known; see run.
+		// LinuxDeployDir, MacDeployDir and WindowsDeployDir are filled in from
+		// uepaths once the project root is known; see run.
 	}
 
 	allLLVMVersions = []LLVMVersion{
@@ -164,10 +171,11 @@ var (
 		},
 	}
 
-	// The compiler-rt runtimes to build. These are target artifacts (the code
-	// runs on the target, not the host), so each is built once by the Windows
-	// x64 bootstrap regardless of which host toolchains are produced. Each
-	// runtime deploys under its host OS root's lib/<arch>.
+	// The compiler-rt runtimes a Windows x64 machine builds. These are target
+	// artifacts (the code runs on the target, not the host), so each is built
+	// once by the bootstrap regardless of which host toolchains are produced.
+	// Each runtime deploys under its host OS root's lib/<arch>. A Mac replaces
+	// this list in configureForBuildMachine.
 	compilerRTTargets = []compilerRTTarget{
 		{tripleWinX64, platform.Windows, platform.X64},
 		{tripleWinArm64, platform.Windows, platform.Arm64},
@@ -201,22 +209,73 @@ var (
 		"llvm-dwarfdump",
 	}
 
-	// The libc++ runtimes to build. Like compiler-rt these are target
-	// artifacts, built once by the Windows x64 bootstrap and deployed under
-	// their host OS root's lib/<arch>. Linux targets only: Windows targets use
-	// the MSVC STL, so there is no libc++ to produce for them.
+	// The libc++ runtimes a Windows x64 machine builds. Like compiler-rt these
+	// are target artifacts, built once by the bootstrap and deployed under
+	// their host OS root's lib/<arch>. Only Linux targets need one, because
+	// Windows targets use the MSVC STL. A Mac builds none.
 	libCxxTargets = []compilerRTTarget{
 		{tripleLinuxX64, platform.Linux, platform.X64},
 		{tripleLinuxArm64, platform.Linux, platform.Arm64},
 	}
 
-	// The set of host toolchains to build and deploy. A host is the platform
-	// the compiler binaries run on. New hosts are added here without further
-	// structural changes. windowsX64 must come first: it is built natively and
-	// provides the native LLVM build tools (tblgen, etc.) and the PGO profile
-	// that the cross-built hosts reuse.
+	// The host toolchains a Windows x64 machine builds and deploys. A host is
+	// the platform the compiler binaries run on. windowsX64 must come first,
+	// because it is built natively and provides the native LLVM build tools
+	// (tblgen, etc.) and the PGO profile that the cross-built hosts reuse. A
+	// Mac replaces this list in configureForBuildMachine.
 	hostsToBuild = []HostType{windowsX64, windowsArm64, linuxX64, linuxArm64}
+
+	// nativeHost is the host toolchain built for the machine this script runs
+	// on, and the only one whose build tools can run here. The lit tests run
+	// only when it is windowsX64.
+	nativeHost = windowsX64
 )
+
+// configureForBuildMachine selects the hosts and targets this machine builds.
+//
+// A Windows x64 machine builds the Windows and Linux hosts and their runtimes,
+// cross-compiling all but its own. An arm64 Mac builds the macOS hosts and the
+// Darwin runtimes, because they need Xcode's tools and SDK. It builds the arm64
+// host natively and cross-compiles the x64 host. The two sets deploy to
+// separate roots, so each machine's deploy leaves the other's binaries alone,
+// and the EpicClang BuildGraph joins them into one changelist.
+func configureForBuildMachine() error {
+	switch {
+	case runtime.GOOS == "windows" && runtime.GOARCH == "amd64":
+		return nil
+	case runtime.GOOS == "darwin" && runtime.GOARCH == "arm64":
+		nativeHost = macArm64
+		// macArm64 comes first, because the x64 host uses its LLVM build
+		// tools.
+		hostsToBuild = []HostType{macArm64, macX64}
+		// One Darwin runtimes build serves both macOS hosts, because every
+		// Darwin runtime is a single library that holds an arm64 and an x86_64
+		// slice.
+		compilerRTTargets = []compilerRTTarget{{tripleMacArm64, platform.Mac, platform.Arm64}}
+		// Darwin targets use the libc++ that ships in the macOS SDK.
+		libCxxTargets = nil
+		return nil
+	default:
+		return fmt.Errorf("EpicClang builds on a Windows x64 machine or an arm64 Mac, not on %v/%v", runtime.GOOS, runtime.GOARCH)
+	}
+}
+
+// hostOSes returns the operating systems of hostsToBuild, each once, in the
+// order they first appear.
+func hostOSes() []platform.OS {
+	oses := []platform.OS{}
+	for _, host := range hostsToBuild {
+		if !slices.Contains(oses, host.os) {
+			oses = append(oses, host.os)
+		}
+	}
+	return oses
+}
+
+// deployRootFor returns the P4 binaries root for a host operating system.
+func deployRootFor(hostOS platform.OS, paths RootPaths) string {
+	return HostType{os: hostOS}.deployRoot(paths)
+}
 
 // HostType identifies the platform that a built compiler toolchain runs on. The
 // arch value is used verbatim as the deployed host-architecture directory name
@@ -233,6 +292,8 @@ var (
 	windowsArm64 = HostType{os: platform.Windows, arch: platform.Arm64}
 	linuxX64     = HostType{os: platform.Linux, arch: platform.X64}
 	linuxArm64   = HostType{os: platform.Linux, arch: platform.Arm64}
+	macArm64     = HostType{os: platform.Mac, arch: platform.Arm64}
+	macX64       = HostType{os: platform.Mac, arch: platform.X64}
 )
 
 // String returns the "<os>-<arch>" form used as the intermediate flavor and in
@@ -246,6 +307,8 @@ func (h HostType) deployRoot(paths RootPaths) string {
 		return paths.WindowsDeployDir
 	case platform.Linux:
 		return paths.LinuxDeployDir
+	case platform.Mac:
+		return paths.MacDeployDir
 	default:
 		panic(fmt.Sprintf("no deploy root for host operating system %q", h.os))
 	}
@@ -269,10 +332,10 @@ func (h HostType) sysrootDirName() string {
 // exeExt returns the executable suffix for binaries that run on this host.
 // Unix.cmake computes the same value as TOOL_EXT from WIN32.
 func (h HostType) exeExt() string {
-	if h.os == platform.Linux {
-		return ""
+	if h.os == platform.Windows {
+		return ".exe"
 	}
-	return ".exe"
+	return ""
 }
 
 // compilerRTTarget describes one compiler-rt runtime build. triple is the target
@@ -363,6 +426,7 @@ type RootPaths struct {
 	NSISBin string
 
 	WindowsDeployDir string
+	MacDeployDir     string
 }
 
 type LLVMVersion struct {
@@ -536,15 +600,20 @@ flags:
 		}
 	}
 
+	if err := configureForBuildMachine(); err != nil {
+		return err
+	}
+
 	// Find the project root.
 	projectRoot, err := uepaths.ProjectRoot()
 	if err != nil {
 		return err
 	}
 
-	// Find the UE SDK root directory from the environment variables.
+	// Find the UE SDK root directory from the environment variables. A Mac
+	// builds with Xcode and needs nothing from it.
 	ueSdksRoot, ok := os.LookupEnv("UE_SDKS_ROOT")
-	if !ok {
+	if !ok && nativeHost.os == platform.Windows {
 		return fmt.Errorf("environment variable 'UE_SDKS_ROOT' not set")
 	}
 
@@ -556,8 +625,13 @@ flags:
 		return fmt.Errorf("failed to expand root paths: %v", err)
 	}
 
-	// The engine's Python, at the version PythonVersions.txt selects for Win64
-	pythonBin, err := enginePythonBin(projectRoot, "Win64")
+	// The engine's Python, at the version PythonVersions.txt selects for this
+	// machine's platform.
+	pythonPlatform := "Win64"
+	if nativeHost.os == platform.Mac {
+		pythonPlatform = "Mac"
+	}
+	pythonBin, err := enginePythonBin(projectRoot, pythonPlatform)
 	if err != nil {
 		return err
 	}
@@ -567,6 +641,7 @@ flags:
 	// read the deployed toolchain back share one definition of the layout.
 	rootPaths.WindowsDeployDir = uepaths.DeployRoot(projectRoot, platform.Windows)
 	rootPaths.LinuxDeployDir = uepaths.DeployRoot(projectRoot, platform.Linux)
+	rootPaths.MacDeployDir = uepaths.DeployRoot(projectRoot, platform.Mac)
 	// The sysroot store lives outside any UE stream, so one copy can serve
 	// builds of many streams. Its location is therefore configuration rather
 	// than a tree-relative path: UE_SYSROOTS_ROOT overrides the default. Empty
@@ -581,14 +656,18 @@ flags:
 		rootPaths.NSISBin = filepath.ToSlash(nsisBin)
 	}
 
-	// Create any root directories that may be missing.
-	for _, path := range []string{
+	// Create any root directories that may be missing. Only the deploy roots of
+	// the hosts this machine builds are created, so that a build never leaves
+	// an empty deploy root for another machine's hosts in the workspace.
+	rootsToCreate := []string{
 		rootPaths.Intermediate,
 		rootPaths.LLVMCleanRepo,
 		rootPaths.RpmallocSource,
-		rootPaths.LinuxDeployDir,
-		rootPaths.WindowsDeployDir,
-	} {
+	}
+	for _, hostOS := range hostOSes() {
+		rootsToCreate = append(rootsToCreate, deployRootFor(hostOS, rootPaths))
+	}
+	for _, path := range rootsToCreate {
 		if err := mkdir(path); err != nil {
 			return err
 		}
@@ -615,6 +694,36 @@ flags:
 		"NSISBin": true,
 	}
 
+	// The deploy roots of hosts that another machine builds may be absent.
+	for name, hostOS := range map[string]platform.OS{
+		"WindowsDeployDir": platform.Windows,
+		"LinuxDeployDir":   platform.Linux,
+		"MacDeployDir":     platform.Mac,
+	} {
+		if !slices.Contains(hostOSes(), hostOS) {
+			optionalPaths[name] = true
+		}
+	}
+
+	// A Mac builds with Xcode's compiler and SDK, so UE_SDKS_ROOT, the Windows
+	// SDK, the bootstrap compiler and the Linux sysroots are not needed there.
+	// Nor is the in-tree ninja, which is Windows only, so ninja comes from PATH
+	// instead.
+	if nativeHost.os == platform.Mac {
+		for _, name := range []string{
+			"UESdksRoot",
+			"CarefullyRedist",
+			"VSInclude",
+			"WindowsKitInclude",
+			"VSLibX64",
+			"WindowsKitLibUcrtX64",
+			"WindowsKitLibUmX64",
+			"NinjaBin",
+		} {
+			optionalPaths[name] = true
+		}
+	}
+
 	// Check all paths use forward slashes and that the required ones exist.
 	for name, path := range structToMap(rootPaths) {
 		if strings.ContainsRune(path, '\\') {
@@ -627,7 +736,7 @@ flags:
 
 	for _, llvmVersion := range llvmVersionsToBuild {
 		bootstrap := llvmVersion.bootstrapDir(rootPaths)
-		if !isDir(bootstrap) {
+		if nativeHost.os == platform.Windows && !isDir(bootstrap) {
 			return fmt.Errorf("bootstrap prerequisite for LLVM %v not found at '%v'", llvmVersion.semver(), bootstrap)
 		}
 	}
@@ -789,7 +898,19 @@ func (b *Builder) realSysrootDir(llvmVersion LLVMVersion) string {
 // cmake records into compiled outputs are stable across drives and checkouts.
 // Use realSysrootDir for file operations, this for anything handed to cmake.
 func (b *Builder) sysrootDir(llvmVersion LLVMVersion) string {
-	return substDrive + strings.TrimPrefix(b.realSysrootDir(llvmVersion), b.paths.ProjectRoot)
+	return b.substRoot() + strings.TrimPrefix(b.realSysrootDir(llvmVersion), b.paths.ProjectRoot)
+}
+
+// substRoot returns the spelling of the project root in every path handed to
+// cmake. That is substDrive on Windows, where ensureSubst maps it onto the
+// project root. Elsewhere it is the project root itself, and the
+// -ffile-prefix-map flags built from EPIC_CLANG_PROJECT_ROOT keep the root out
+// of compiled output.
+func (b *Builder) substRoot() string {
+	if nativeHost.os == platform.Windows {
+		return substDrive
+	}
+	return b.paths.ProjectRoot
 }
 
 // ensureSysrootExtracted unpacks the HostWin64 sysroot archive into the
@@ -874,7 +995,9 @@ func (b *Builder) build(llvmVersion LLVMVersion) error {
 	// as CAREFULLY_REDIST_DIR and lit as SYSROOT_*_DIR, while bundling stages
 	// straight from the archive, so unpacking a gigabyte for a bundle-only run
 	// would be wasted.
-	if b.actions.Build || b.actions.Test {
+	//
+	// Only a Windows machine builds for Linux targets, so only it needs one.
+	if (b.actions.Build || b.actions.Test) && nativeHost.os == platform.Windows {
 		if err := b.ensureSysrootExtracted(llvmVersion); err != nil {
 			return err
 		}
@@ -884,32 +1007,44 @@ func (b *Builder) build(llvmVersion LLVMVersion) error {
 		return err
 	}
 
-	if atHead, _ := b.isHeadAt(b.paths.RpmallocSource, rpmallocGitTag); !atHead {
-		b.do("syncing rpmalloc source", func() error {
-			return b.syncRpmallocSource()
-		})
-	}
-
-	if b.actions.Clean || b.actions.Build {
-		for _, target := range compilerRTTargets {
-			b.do(fmt.Sprintf("building compiler-rt for %v", target.triple), func() error {
-				return b.buildCompilerRT(llvmVersion, target)
+	// rpmalloc is only linked into the Windows x64 host (see buildClang).
+	if nativeHost == windowsX64 {
+		if atHead, _ := b.isHeadAt(b.paths.RpmallocSource, rpmallocGitTag); !atHead {
+			b.do("syncing rpmalloc source", func() error {
+				return b.syncRpmallocSource()
 			})
 		}
 	}
 
-	if b.actions.Clean || b.actions.Build {
-		for _, target := range libCxxTargets {
-			b.do(fmt.Sprintf("building libc++ for %v", target.triple), func() error {
-				return b.buildLibCxx(llvmVersion, target)
-			})
+	buildRuntimes := func() {
+		if b.actions.Clean || b.actions.Build {
+			for _, target := range compilerRTTargets {
+				b.do(fmt.Sprintf("building compiler-rt for %v", target.triple), func() error {
+					return b.buildCompilerRT(llvmVersion, target)
+				})
+			}
 		}
+
+		if b.actions.Clean || b.actions.Build {
+			for _, target := range libCxxTargets {
+				b.do(fmt.Sprintf("building libc++ for %v", target.triple), func() error {
+					return b.buildLibCxx(llvmVersion, target)
+				})
+			}
+		}
+	}
+
+	// The Windows and Linux runtimes are built by the bootstrap compiler, so
+	// they come first. The Darwin runtimes are built by the Mac host compiler,
+	// as upstream builds them, so on a Mac they come after it.
+	if nativeHost.os != platform.Mac {
+		buildRuntimes()
 	}
 
 	// The PGO-instrumented native (Windows x64) build. Its profile is generated
 	// by running the instrumented compiler and is reused by every Windows host,
 	// including the cross-built arm64 host.
-	if b.actions.Clean || (b.actions.GenPGO && llvmVersion.profdata != "") {
+	if nativeHost == windowsX64 && (b.actions.Clean || (b.actions.GenPGO && llvmVersion.profdata != "")) {
 		b.do("PGO-instrumented clang for windows", func() error {
 			cfg := ClangBuildConfig{
 				Version:           llvmVersion,
@@ -934,11 +1069,10 @@ func (b *Builder) build(llvmVersion LLVMVersion) error {
 		})
 	}
 
-	// Build each host toolchain. windowsX64 comes first: it builds natively and
-	// its build directory supplies the native LLVM tools (tblgen, etc.) that the
-	// cross-built hosts consume via LLVM_NATIVE_TOOL_DIR. Tests only run for the
-	// native host, since a cross-built compiler cannot execute on the build
-	// machine.
+	// Build each host toolchain. The native host comes first: it builds natively
+	// and its build directory supplies the native LLVM tools (tblgen, etc.) that
+	// the cross-built hosts consume via LLVM_NATIVE_TOOL_DIR. Tests only run for
+	// the Windows x64 host.
 	if b.actions.Clean || b.actions.Build || b.actions.Test {
 		for _, host := range hostsToBuild {
 			b.do(fmt.Sprintf("clang for %v", host), func() error {
@@ -964,13 +1098,22 @@ func (b *Builder) build(llvmVersion LLVMVersion) error {
 		}
 	}
 
+	if nativeHost.os == platform.Mac {
+		buildRuntimes()
+		// The suite compiles for Windows and Linux targets, against the Windows
+		// SDK headers and the Linux sysroots that only the Windows build has.
+		if b.actions.Test {
+			b.log("note: not running the lit tests, which run on a Windows x64 machine only")
+		}
+	}
+
 	// Assemble distributable bundles. Separate from the build loop above: a
 	// bundle merges the sysroot with a finished clang and libc++ install, so
 	// every host's build must have completed first.
 	if b.actions.Bundle {
 		for _, host := range hostsToBuild {
-			if host.arch != platform.X64 {
-				b.log("bundle: skipping %v (x64 hosts only for now)", host)
+			if host.arch != platform.X64 || host.os == platform.Mac {
+				b.log("bundle: skipping %v (Windows and Linux x64 hosts only for now)", host)
 				continue
 			}
 			b.do(fmt.Sprintf("bundle for %v", host), func() error {
@@ -1015,6 +1158,9 @@ const (
 // Paired with tearDownSubst at build() exit so the alias does not leak across
 // branch switches.
 func (b *Builder) ensureSubst(llvmVersion LLVMVersion) error {
+	if nativeHost.os != platform.Windows {
+		return nil // see substRoot
+	}
 	lastWaitedPID := 0
 	for {
 		existing, err := substMapping()
@@ -1148,6 +1294,9 @@ func substMapping() (string, error) {
 // developers who hop between branches do not end up with a stale alias
 // pointing at the previous checkout.
 func (b *Builder) tearDownSubst() {
+	if nativeHost.os != platform.Windows {
+		return
+	}
 	if err := exec.Command("subst", substDrive, "/D").Run(); err == nil {
 		b.log("removed subst mapping %v", substDrive)
 	}
@@ -1210,7 +1359,7 @@ func (b *Builder) realIntermediateDir(llvmVersion LLVMVersion) string {
 // that cmake records a drive-independent absolute path. ensureSubst must
 // have been called before any file operation through this path.
 func (b *Builder) intermediateDir(llvmVersion LLVMVersion) string {
-	return substDrive + strings.TrimPrefix(b.realIntermediateDir(llvmVersion), b.paths.ProjectRoot)
+	return b.substRoot() + strings.TrimPrefix(b.realIntermediateDir(llvmVersion), b.paths.ProjectRoot)
 }
 
 // returns the source directory path for the given LLVM version.
@@ -1373,6 +1522,9 @@ func (b *Builder) writeBuildVersionFile(host HostType, llvmVersion LLVMVersion) 
 // sees only drive-independent absolute paths and the .obj output paths it
 // derives from them are stable across drives.
 func (b *Builder) substedCmakeArgs(args []string) []string {
+	if nativeHost.os != platform.Windows {
+		return args
+	}
 	realRoot := filepath.ToSlash(b.paths.ProjectRoot)
 	nativeRoot := filepath.FromSlash(realRoot)
 	out := make([]string, len(args))
@@ -1769,8 +1921,8 @@ func (b *Builder) crossToolchainEnv(llvmVersion LLVMVersion, triple string) map[
 	realRoot := filepath.ToSlash(b.paths.ProjectRoot)
 	nativeRoot := filepath.FromSlash(realRoot)
 	subst := func(v string) string {
-		v = strings.ReplaceAll(v, realRoot, substDrive)
-		return strings.ReplaceAll(v, nativeRoot, substDrive)
+		v = strings.ReplaceAll(v, realRoot, b.substRoot())
+		return strings.ReplaceAll(v, nativeRoot, b.substRoot())
 	}
 	return map[string]string{
 		"EPIC_TOOLCHAIN_CAREFULLY_REDIST_DIR":    subst(b.sysrootDir(llvmVersion)),
@@ -1803,6 +1955,11 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 		return nil
 	}
 
+	// The Windows and Linux runtimes are built by the bootstrap and linked by
+	// lld. The Darwin runtimes are built by the Mac host compiler and linked by
+	// Xcode's linker, so they take none of the lld settings.
+	usesBootstrap := target.os != platform.Mac
+
 	cmakeArgs := []string{
 		"-S" + sourceDir,
 		"-B" + buildDir,
@@ -1810,10 +1967,16 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 		"-DCMAKE_MAKE_PROGRAM=" + b.tools.ninja,
 		`-DEPIC_CLANG_ARCH=` + target.triple,
 		`-DCMAKE_BUILD_TYPE:STRING=` + strings.ToUpper(b.cmakeBuildType),
-		`-DLLVM_CONFIG_PATH=${Bootstrap}/bin/llvm-config.exe`,
-		`-DSANITIZER_COMMON_LINK_FLAGS=-fuse-ld=lld`,
-		`-DSCUDO_LINK_FLAGS=-fuse-ld=lld`,
-		`-DCMAKE_INSTALL_PREFIX=` + installDir,
+	}
+	if usesBootstrap {
+		cmakeArgs = append(cmakeArgs,
+			`-DLLVM_CONFIG_PATH=${Bootstrap}/bin/llvm-config.exe`,
+			`-DSANITIZER_COMMON_LINK_FLAGS=-fuse-ld=lld`,
+			`-DSCUDO_LINK_FLAGS=-fuse-ld=lld`,
+		)
+	}
+	cmakeArgs = append(cmakeArgs,
+		`-DCMAKE_INSTALL_PREFIX=`+installDir,
 		`-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON`,
 		`-DCMAKE_CXX_STANDARD=17`, // Force C++17
 
@@ -1822,17 +1985,27 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 		// clang's auto-linked /DEFAULTLIB directives (e.g. clang_rt.profile.lib)
 		// resolvable at link time.
 		`-DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON`,
+	)
 
-		// Pin the install library directory that compiler-rt would otherwise
-		// derive from LLVM_ENABLE_PER_TARGET_RUNTIME_DIR. base-config-ix.cmake
-		// publishes COMPILER_RT_INSTALL_LIBRARY_DIR with set(... CACHE PATH ...),
-		// which writes only when the entry is absent, so a build tree is fixed by
-		// whatever the flag was on its first configure and no reconfigure can
-		// change it. A tree holding the non-per-target value installs into
-		// lib/<os>/<triple>, where deploy does not look. Passing it on the command
-		// line overrides the cache and spares an existing tree from being wiped.
-		`-DCOMPILER_RT_INSTALL_LIBRARY_DIR:PATH=lib`,
+	// Pin the install library directory that compiler-rt would otherwise
+	// derive from LLVM_ENABLE_PER_TARGET_RUNTIME_DIR. base-config-ix.cmake
+	// publishes COMPILER_RT_INSTALL_LIBRARY_DIR with set(... CACHE PATH ...),
+	// which writes only when the entry is absent, so a build tree is fixed by
+	// whatever the flag was on its first configure and no reconfigure can
+	// change it. A tree holding the non-per-target value installs into
+	// lib/<os>/<triple>, where deploy does not look. Passing it on the command
+	// line overrides the cache and spares an existing tree from being wiped.
+	//
+	// compiler-rt ignores the per-target layout on Apple platforms and installs
+	// into lib/darwin, which is also where the clang driver looks for them, so
+	// the Darwin runtimes pin that instead.
+	if target.os == platform.Mac {
+		cmakeArgs = append(cmakeArgs, `-DCOMPILER_RT_INSTALL_LIBRARY_DIR:PATH=lib/darwin`)
+	} else {
+		cmakeArgs = append(cmakeArgs, `-DCOMPILER_RT_INSTALL_LIBRARY_DIR:PATH=lib`)
+	}
 
+	cmakeArgs = append(cmakeArgs,
 		// Build all compiler-rt sanitizer libraries.
 		"-DCOMPILER_RT_BUILD_SANITIZERS=ON",
 		"-DCOMPILER_RT_SANITIZERS_TO_BUILD=all",
@@ -1850,28 +2023,66 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 		`-DCOMPILER_RT_BUILD_LIBFUZZER=ON`,
 		`-DCOMPILER_RT_BUILD_XRAY=ON`,
 		`-DCOMPILER_RT_BUILD_ORC=ON`,
+	)
 
-		// libFuzzer merges its private libc++ into the fuzzer runtimes with a
-		// relocatable link that receives only the per-arch compile flags, so it
-		// cannot otherwise be told which linker to use and falls back to
-		// searching for the target's default one. There is no such linker on a
-		// Windows host. See Patches/LLVM23/0010 for the cache variable this
-		// feeds, which is empty upstream.
-		`-DCOMPILER_RT_PARTIAL_LINK_FLAGS=-fuse-ld=lld`,
+	// libFuzzer merges its private libc++ into the fuzzer runtimes with a
+	// relocatable link that receives only the per-arch compile flags, so it
+	// cannot otherwise be told which linker to use and falls back to
+	// searching for the target's default one. There is no such linker on a
+	// Windows host. See Patches/LLVM23/0010 for the cache variable this
+	// feeds, which is empty upstream. Darwin builds libFuzzer without a
+	// private libc++, so it has no such link.
+	if usesBootstrap {
+		cmakeArgs = append(cmakeArgs, `-DCOMPILER_RT_PARTIAL_LINK_FLAGS=-fuse-ld=lld`)
+	}
 
+	cmakeArgs = append(cmakeArgs,
 		`-DLLVM_USE_RELATIVE_PATHS_IN_FILES=TRUE`,
 		`-DLLVM_USE_RELATIVE_PATHS_IN_DEBUG_INFO=TRUE`,
 
 		// Reproducible builds.
-		`-DEPIC_CLANG_PROJECT_ROOT=` + b.paths.ProjectRoot,
-		`-DEPIC_CLANG_SDK_ROOT=` + b.paths.UESdksRoot,
+		`-DEPIC_CLANG_PROJECT_ROOT=`+b.paths.ProjectRoot,
+		`-DEPIC_CLANG_SDK_ROOT=`+b.paths.UESdksRoot,
 		`-DLLVM_APPEND_VC_REV=OFF`,
 
 		// Pin Python so configure does not rely on one being on PATH.
-		`-DPython3_EXECUTABLE=` + b.tools.python,
-	}
+		`-DPython3_EXECUTABLE=`+b.tools.python,
+	)
 
 	switch target.os {
+	case platform.Mac:
+		// Built by the Mac host compiler from the same LLVM release, which is
+		// how upstream builds the Darwin runtimes. compiler-rt finds libtool
+		// and lipo through xcrun.
+		clangInstall := b.installDir(llvmVersion, clang, macArm64.String())
+		cmakeArgs = append(cmakeArgs,
+			`-DCMAKE_C_COMPILER=`+clangInstall+`/bin/clang`,
+			`-DCMAKE_CXX_COMPILER=`+clangInstall+`/bin/clang++`,
+			// Take LLVM's CMake package from the host compiler's install, and
+			// keep Homebrew's prefixes out of every search, as the host build
+			// does, so an LLVM installed there is never picked up instead.
+			`-DLLVM_CMAKE_DIR=`+clangInstall,
+			`-DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew;/usr/local`,
+			// The host compiler has no default sysroot, and CMake no longer
+			// picks an SDK by itself, so name the macOS SDK for every compile,
+			// including CMake's own compiler checks.
+			`-DCMAKE_OSX_SYSROOT=macosx`,
+			// Build macOS arm64 and x86_64 only, one slice for each macOS host.
+			// Without these, compiler-rt also builds for x86_64h and arm64e, and
+			// for every Apple OS whose SDK is installed.
+			`-DDARWIN_osx_ARCHS=arm64;x86_64`,
+			`-DDARWIN_osx_BUILTIN_ARCHS=arm64;x86_64`,
+			`-DCOMPILER_RT_ENABLE_IOS=OFF`,
+			`-DCOMPILER_RT_ENABLE_WATCHOS=OFF`,
+			`-DCOMPILER_RT_ENABLE_TVOS=OFF`,
+			`-DCOMPILER_RT_ENABLE_XROS=OFF`,
+			// compiler-rt's standalone cmake does not include
+			// HandleLLVMOptions.cmake, so the prefix map that strips the project
+			// root from compiled output is passed directly.
+			`-DCMAKE_C_FLAGS=-ffile-prefix-map=`+b.paths.ProjectRoot+`/=`,
+			`-DCMAKE_CXX_FLAGS=-ffile-prefix-map=`+b.paths.ProjectRoot+`/=`,
+			`-DCMAKE_ASM_FLAGS=-ffile-prefix-map=`+b.paths.ProjectRoot+`/=`,
+		)
 	case platform.Linux:
 		cmakeArgs = append(cmakeArgs,
 			`-DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON`,
@@ -2027,8 +2238,15 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 	}
 
 	if b.actions.Build {
+		// A Linux target builds libFuzzer's private libc++ as a nested CMake
+		// project, whose configure step fails when it runs under UbaNinja. The
+		// runtimes are small, so a Linux target builds with local ninja.
+		ninja := b.buildNinja()
+		if target.os == platform.Linux {
+			ninja = b.tools.ninja
+		}
 		b.do("building", func() error {
-			_, err := b.invokeWithEnv(b.buildNinja(), buildDir, toolchainEnv, "all")
+			_, err := b.invokeWithEnv(ninja, buildDir, toolchainEnv, "all")
 			return err
 		})
 		b.do("installing", func() error {
@@ -2071,6 +2289,7 @@ func (b *Builder) buildLibCxx(llvmVersion LLVMVersion, target compilerRTTarget) 
 		`-DBOOTSTRAP_INSTALL_DIR=${Bootstrap}`,
 		`-DCMAKE_TOOLCHAIN_FILE=${CMakeFiles}/CrossCompileForLinuxToolchain.cmake`,
 		`-DCMAKE_INSTALL_PREFIX=` + installDir,
+		`-DPython3_EXECUTABLE=` + b.tools.python,
 
 		// Static only, and without LLVM's unwinder, which is the shape the
 		// toolchain ships.
@@ -2288,9 +2507,9 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 		// CLANG_BUILD_STATIC definitions, so clang-cl rejects its reuse.
 		cmakeArgs = append(cmakeArgs, `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`)
 	}
-	// Cross builds (Linux, and Windows arm64) consume the native LLVM build
-	// tools (tblgen, etc.) from the natively-built Windows x64 clang build.
-	nativeToolDir := b.buildDir(cfg.Version, clang, windowsX64.String()) + "/bin"
+	// Cross builds (Linux, Windows arm64 and macOS x64) consume the native LLVM
+	// build tools (tblgen, etc.) from the native host's clang build.
+	nativeToolDir := b.buildDir(cfg.Version, clang, nativeHost.String()) + "/bin"
 
 	switch cfg.Host.os {
 	case platform.Linux:
@@ -2431,6 +2650,41 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 			`-DCMAKE_EXE_LINKER_FLAGS=`+linkerFlags,
 			`-DCMAKE_SHARED_LINKER_FLAGS=`+linkerFlags,
 		)
+	case platform.Mac:
+		// Built by Xcode's compiler, which cmake finds through the DEVELOPER_DIR
+		// or xcode-select setting, against the macOS SDK. Xcode's linker gives
+		// every arm64 binary the ad-hoc signature macOS needs to run it.
+		switch cfg.Host.arch {
+		case platform.Arm64:
+			cmakeArgs = append(cmakeArgs, `-DCMAKE_OSX_ARCHITECTURES=arm64`)
+		case platform.X64:
+			// Cross-built on the arm64 Mac. LLVM would otherwise take the host
+			// triple, and so the default target, from the build machine.
+			cmakeArgs = append(cmakeArgs,
+				`-DCMAKE_OSX_ARCHITECTURES=x86_64`,
+				`-DLLVM_HOST_TRIPLE=x86_64-apple-darwin`,
+				`-DLLVM_NATIVE_TOOL_DIR=`+nativeToolDir,
+			)
+		default:
+			panic(fmt.Sprintf("no macOS host configuration for architecture %q", cfg.Host.arch))
+		}
+		cmakeArgs = append(cmakeArgs,
+			`-DCMAKE_OSX_DEPLOYMENT_TARGET=`+macDeploymentTarget,
+
+			// We need to build against zlib for debug info compression. The
+			// macOS SDK provides it, and every macOS release has the library.
+			`-DLLVM_ENABLE_ZLIB=FORCE_ON`,
+
+			// The deployed binaries must depend on nothing outside macOS, but
+			// LLVM links optional libraries whenever configure finds them, and a
+			// build machine may have Homebrew copies. Keep configure out of the
+			// Homebrew prefixes, and turn off the optional libraries the other
+			// hosts do not use.
+			`-DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew;/usr/local`,
+			`-DLLVM_ENABLE_ZSTD=OFF`,
+			`-DLLVM_ENABLE_LIBXML2=OFF`,
+			`-DLLVM_ENABLE_LIBEDIT=OFF`,
+		)
 	default:
 		panic(fmt.Sprintf("no clang configuration for host operating system %q", cfg.Host.os))
 	}
@@ -2523,10 +2777,10 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 		})
 	}
 
-	if cfg.Host == windowsX64 {
+	if cfg.Host == nativeHost {
 		// Copy the compile_commands.json from the native build directory to the
 		// source directory so that clangd (editing the LLVM source) can do its
-		// thing. Only the native x64 build's commands are useful here.
+		// thing. Only the native build's commands are useful here.
 		src := path.Join(buildDir, "compile_commands.json")
 		dst := path.Join(b.sourceDir(cfg.Version), "compile_commands.json")
 		if err := copyFile(dst, src); err != nil {
@@ -2564,7 +2818,7 @@ func (b *Builder) generatePGOProfdata(cfg ClangBuildConfig) error {
 			os.RemoveAll(deployDir)
 			os.Rename(deployBackupDir, deployDir)
 		}()
-		if err := os.MkdirAll(deployDir, 0666); err != nil {
+		if err := os.MkdirAll(deployDir, 0o777); err != nil {
 			return fmt.Errorf("failed to create new deploy directory:\n%w", err)
 		}
 	}
@@ -2589,7 +2843,7 @@ func (b *Builder) generatePGOProfdata(cfg ClangBuildConfig) error {
 
 	profrawDir := path.Join(b.intermediateDir(cfg.Version), "profraw")
 	os.RemoveAll(profrawDir)
-	if err := os.MkdirAll(profrawDir, 0666); err != nil {
+	if err := os.MkdirAll(profrawDir, 0o777); err != nil {
 		return fmt.Errorf("failed to create profraw directory:\n%w", err)
 	}
 	defer os.RemoveAll(profrawDir)
@@ -2829,7 +3083,7 @@ func (b *Builder) copyHostBinaries(cfg ClangBuildConfig) error {
 	switch cfg.Host.os {
 	case platform.Windows:
 		exeSuffix, driver, epicDriver = ".exe", "clang-cl", "EpicClang-cl"
-	case platform.Linux:
+	case platform.Linux, platform.Mac:
 		exeSuffix, driver, epicDriver = "", "clang++", "EpicClang++"
 	default:
 		panic(fmt.Sprintf("no deployable binaries for host operating system %q", cfg.Host.os))
@@ -2867,7 +3121,8 @@ func (b *Builder) copyHostBinaries(cfg ClangBuildConfig) error {
 // produces identical headers). Only the targets applicable to the host OS are
 // shipped, keyed by target architecture: Windows-target runtimes under the Win64
 // root's lib/{x64,arm64}, Linux targets under the Linux root's lib/{x64,arm64}
-// and lib/<triple>. System sanitizer ignorelists live under share/ in both roots.
+// and lib/<triple>, and Darwin runtimes under the Mac root's lib/darwin. System
+// sanitizer ignorelists live under share/ in every root.
 // This is idempotent and only needs to run once per OS root.
 func (b *Builder) copySharedResources(cfg ClangBuildConfig) error {
 	clangInstall := b.realInstallDir(cfg.Version, clang, cfg.flavor())
@@ -2890,8 +3145,13 @@ func (b *Builder) copySharedResources(cfg ClangBuildConfig) error {
 		return err
 	}
 
-	// System sanitizer ignorelists are target independent.
-	shareSrc := path.Join(b.realInstallDir(cfg.Version, compilerRT, "x86_64-unknown-linux-gnu"), "share")
+	// System sanitizer ignorelists are target independent. A Mac builds no
+	// Linux runtimes, so it takes them from its Darwin runtimes.
+	shareTriple := tripleLinuxX64
+	if cfg.Host.os == platform.Mac {
+		shareTriple = tripleMacArm64
+	}
+	shareSrc := path.Join(b.realInstallDir(cfg.Version, compilerRT, shareTriple), "share")
 	if err := copyDir(path.Join(b.deployVersionDir(cfg.Host, cfg.Version), "share"), shareSrc); err != nil {
 		return err
 	}
@@ -2911,6 +3171,21 @@ func (b *Builder) copyCompilerRTRuntimes(host HostType, llvmVersion LLVMVersion)
 			continue
 		}
 		rtInstall := b.realInstallDir(llvmVersion, compilerRT, target.triple)
+
+		// The Darwin runtimes go to lib/darwin, where the clang driver looks for
+		// them, rather than under an architecture. Each one is a fat library
+		// named for the OS, so the directory holds every architecture built.
+		if target.os == platform.Mac {
+			src := path.Join(rtInstall, "lib", "darwin")
+			if !isDir(src) {
+				return fmt.Errorf("directory '%s' does not exist", src)
+			}
+			if err := copyDir(path.Join(b.deployVersionDir(host, llvmVersion), "lib", "darwin"), src); err != nil {
+				return err
+			}
+			continue
+		}
+
 		src := path.Join(rtInstall, "lib", target.triple)
 		if !isDir(src) {
 			return fmt.Errorf("directory '%s' does not exist", src)
@@ -2932,11 +3207,13 @@ func (b *Builder) copyCompilerRTRuntimes(host HostType, llvmVersion LLVMVersion)
 
 // copies the required files out of compiler-rt and clang to the deploy
 // directories for all LLVM versions in allLLVMVersions with deployToP4 set to
-// true, and then p4 reconciles the deploy directory.
+// true, and then p4 reconciles the deploy directory. Only the deploy roots of
+// the hosts this machine builds are touched.
 func (b *Builder) deploy() error {
-	windowsDeployDir := b.paths.WindowsDeployDir
-	linuxDeployDir := b.paths.LinuxDeployDir
-	deployDirs := []string{windowsDeployDir, linuxDeployDir}
+	deployDirs := []string{}
+	for _, hostOS := range hostOSes() {
+		deployDirs = append(deployDirs, deployRootFor(hostOS, b.paths))
+	}
 
 	// Special handling for clangd as it might be in use, and that would cause
 	// deletion to fail. Check every built Windows host's bin directory.
@@ -2993,18 +3270,16 @@ func (b *Builder) deploy() error {
 				return err
 			}
 		}
-		if err := b.copySharedResources(ClangBuildConfig{Version: llvmVersion, Host: windowsX64}); err != nil {
-			return err
-		}
-		if err := b.copySharedResources(ClangBuildConfig{Version: llvmVersion, Host: linuxX64}); err != nil {
-			return err
-		}
-		// Write the build version file once per host OS root, next to the shared resources.
-		if err := b.writeBuildVersionFile(windowsX64, llvmVersion); err != nil {
-			return err
-		}
-		if err := b.writeBuildVersionFile(linuxX64, llvmVersion); err != nil {
-			return err
+		// The shared resources and the build version file are written once per
+		// host OS root, from the first host built for that OS.
+		for _, hostOS := range hostOSes() {
+			host := hostsToBuild[slices.IndexFunc(hostsToBuild, func(h HostType) bool { return h.os == hostOS })]
+			if err := b.copySharedResources(ClangBuildConfig{Version: llvmVersion, Host: host}); err != nil {
+				return err
+			}
+			if err := b.writeBuildVersionFile(host, llvmVersion); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -3054,6 +3329,14 @@ type Tools struct {
 
 // finds all the executable tools from rootPaths or on PATH
 func findTools(rootPaths RootPaths) (Tools, error) {
+	// The engine tree carries Windows builds of every tool it supplies. A Mac
+	// takes CMake from the same directory, Python from the bin directory of the
+	// engine's Mac Python, and ninja from PATH.
+	exeExt, python, pythonDir, ninjaDir := ".exe", "python", rootPaths.PythonBin, rootPaths.NinjaBin
+	if nativeHost.os == platform.Mac {
+		exeExt, python, pythonDir, ninjaDir = "", "python3", path.Join(rootPaths.PythonBin, "bin"), ""
+	}
+
 	tools := Tools{}
 	for _, tool := range []struct {
 		name     string
@@ -3063,14 +3346,14 @@ func findTools(rootPaths RootPaths) (Tools, error) {
 	}{
 		{name: "cmake", path: &tools.cmake, dir: rootPaths.CMakeBin},
 		{name: "git", path: &tools.git},
-		{name: "ninja", path: &tools.ninja, dir: rootPaths.NinjaBin},
+		{name: "ninja", path: &tools.ninja, dir: ninjaDir},
 		{name: "p4", path: &tools.p4},
-		{name: "python", path: &tools.python, dir: rootPaths.PythonBin},
+		{name: python, path: &tools.python, dir: pythonDir},
 		{name: "UbaNinja", path: &tools.ubaNinja, dir: rootPaths.UbaBin, optional: true},
 		{name: "makensis", path: &tools.makensis, dir: rootPaths.NSISBin, optional: true},
 	} {
 		if tool.dir != "" {
-			path := path.Join(tool.dir, tool.name+".exe")
+			path := path.Join(tool.dir, tool.name+exeExt)
 			if !tool.optional && !isFile(path) {
 				return Tools{}, fmt.Errorf("could not '%v' at '%v'", tool.name, path)
 			}
@@ -3109,10 +3392,41 @@ func (b *Builder) isHeadAt(repo string, revision string) (bool, error) {
 	return head == query, nil
 }
 
+// mkdirUsable creates dir and any missing parents. On a Unix host it also gives
+// the owner full access to every directory between paths.Intermediate and dir,
+// because a directory that lacks the owner's execute bit cannot be entered, so
+// nothing beneath it could be created or read.
+func (b *Builder) mkdirUsable(dir string) error {
+	rel, err := filepath.Rel(b.paths.Intermediate, dir)
+	if runtime.GOOS == "windows" || err != nil || rel == ".." || strings.HasPrefix(filepath.ToSlash(rel), "../") {
+		return os.MkdirAll(dir, 0o777)
+	}
+	current := b.paths.Intermediate
+	for _, part := range append([]string{"."}, strings.Split(filepath.ToSlash(rel), "/")...) {
+		current = path.Join(current, part)
+		info, err := os.Stat(current)
+		if os.IsNotExist(err) {
+			if err := os.Mkdir(current, 0o777); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if info.IsDir() && info.Mode().Perm()&0o700 != 0o700 {
+			if err := os.Chmod(current, info.Mode().Perm()|0o700); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // fetches (but does not check out) the git tag from the remote repo
 func (b *Builder) fetchTag(repo string, remote string, tag string) error {
 	if !isDir(path.Join(repo, ".git")) {
-		if err := os.MkdirAll(repo, 0666); err != nil {
+		if err := b.mkdirUsable(repo); err != nil {
 			return fmt.Errorf("could not create directory at '%v'\n%w", repo, err)
 		}
 		if _, err := b.invoke(b.tools.git, repo, "init"); err != nil {

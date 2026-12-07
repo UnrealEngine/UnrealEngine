@@ -16,7 +16,7 @@ One deployment serves every host and target, and covers the compiler driver, cla
 
 ## Testing
 
-- Compiler behavior is covered by the FileCheck lit suite in [Lit/](Lit/), which runs for the native Windows x64 host alone. The cross-built Windows arm64 and Linux hosts are never executed, so a change specific to one of them needs validating by hand.
+- Compiler behavior is covered by the FileCheck lit suite in [Lit/](Lit/), which runs for the native Windows x64 host alone. The cross-built Windows arm64 and Linux hosts and the Mac-built macOS hosts are never executed, so a change specific to one of them needs validating by hand.
 - Runtime behavior of the instrumentation is deliberately not covered here. It belongs to the runtime and its suites, starting with [AutoRTFMTests](../AutoRTFMTests).
 - Tests follow [Docs/StyleGuide.md](Docs/StyleGuide.md).
 

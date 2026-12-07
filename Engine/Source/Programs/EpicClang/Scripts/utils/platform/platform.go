@@ -19,6 +19,7 @@ type OS string
 const (
 	Windows OS = "windows"
 	Linux   OS = "linux"
+	Mac     OS = "mac"
 )
 
 // Arch is a processor architecture. It describes both the host that a toolchain

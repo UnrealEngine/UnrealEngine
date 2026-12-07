@@ -6,15 +6,10 @@
 // Windows virtual-terminal processing so the escapes are honoured.
 package term
 
-import (
-	"os"
-	"syscall"
-)
-
 // ANSI escape sequences. CSI is the control sequence introducer; the remaining
 // values are complete sequences built on top of it.
 const (
-	CSI        = "["
+	CSI        = "\x1b["
 	EraseLine  = CSI + "2K"
 	CursorLeft = CSI + "G"
 	Normal     = CSI + "0m"
@@ -26,27 +21,7 @@ const (
 
 // StdoutIsTerminal is true if stdout is connected to a console (not a pipe or
 // file). It is evaluated once at package initialisation.
-var StdoutIsTerminal = func() bool {
-	var mode uint32
-	err := syscall.GetConsoleMode(syscall.Handle(os.Stdout.Fd()), &mode)
-	return err == nil
-}()
-
-// EnableColors turns on virtual-terminal processing for stdout so ANSI escape
-// sequences are interpreted rather than printed literally. It is a no-op when
-// stdout is not a console.
-func EnableColors() {
-	if !StdoutIsTerminal {
-		return
-	}
-	const enableVirtualTerminalProcessing = 0x0004
-	stdout := syscall.Handle(os.Stdout.Fd())
-	var mode uint32
-	syscall.GetConsoleMode(stdout, &mode)
-	syscall.MustLoadDLL("kernel32").
-		MustFindProc("SetConsoleMode").
-		Call(uintptr(stdout), uintptr(mode|enableVirtualTerminalProcessing))
-}
+var StdoutIsTerminal = stdoutIsTerminal()
 
 // Paint wraps s in the given ANSI colour sequence, returning s unchanged when
 // stdout is not a console (so redirected output stays clean).
