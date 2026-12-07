@@ -2,14 +2,19 @@
 
 #include "AccessSpecifier/VerseAccessUtil.h"
 
+#include "AccessSpecifier/VerseAccessPreview.h"
+#include "Columns/EntityIdentificationColumns.h"
 #include "Columns/VerseAccessSpecifierColumns.h"
 #include "Containers/VersePath.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementUObjectColumn
 #include "Elements/Columns/TypedElementTypeInfoColumns.h" // FTypedElementClassTypeInfoColumn
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Framework/TypedElementQueryContext.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "HAL/IConsoleManager.h"
 #include "ISolarisEditorModule.h"
+#include "MetaDataOutliner/EntityMetaDataOutlinerIntegration.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SceneGraphEditorUtil.h"
 #include "TedsVersePathRegistry.h"
@@ -393,6 +398,41 @@ UE::Editor::DataStorage::FVerseAccessDecision UE::EntityEditor::AccessSpecifier:
 	}
 
 	return ValueDecision;
+}
+
+UE::Editor::DataStorage::Queries::TConstQueryFunction<bool> UE::EntityEditor::AccessSpecifier::MakeHierarchyAccessFilter(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	FTedsRowHandle EditingContextRow)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	return BuildConstQueryFunction<bool>([&Storage, EditingContextRow](TConstQueryContext<CurrentRowInfo> Context) -> bool
+	{
+		const RowHandle Row = Context.GetCurrentRow();
+
+		// Only entities, components, the placeholders of removed ones and the rows of unloaded entities have access to check
+		if (!Storage.HasColumns<FEntityComponentTag>(Row)
+			&& !Storage.HasColumns<FEntityTag>(Row)
+			&& !Storage.HasColumns<FPrefabRemovedEntityTag>(Row)
+			&& !Storage.HasColumns<FPrefabRemovedComponentColumn>(Row)
+			&& !UE::EntityEditor::MetaDataOutliner::IsMetaDataRow(Storage, Row))
+		{
+			return true;
+		}
+
+		// A row is reachable only when the rows above it are visible too
+		const FTedsRowHandle ScopeRow = EditingContextRow != FTedsRowHandle{} ? EditingContextRow : FTedsRowHandle(Scope::GetCurrentScope());
+		if (!CanReachValueFieldFromScope(Storage, ScopeRow, Row, EVisibleAs::OwnClass).bAllowed)
+		{
+			return false;
+		}
+
+		const TValueOrError<FVerseAccessPreviewColumn, UE::UnifiedError::FError> AccessPreview = GetAccessPreview(Storage, ScopeRow);
+		return !AccessPreview.HasValue()
+			|| AccessPreview.GetValue().Visualization != EVerseAccessPreviewVisualization::Preview
+			|| GetAccessPreviewDecision(Storage, ScopeRow, Row, AccessPreview.GetValue()).bAllowed;
+	});
 }
 
 bool UE::EntityEditor::AccessSpecifier::AreAccessSpecifiersEnforced(

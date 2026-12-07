@@ -24,6 +24,11 @@ namespace UE::Editor::DataStorage
 {
 	class FTedsFilter;
 	class STedsCompositeHierarchyViewer;
+
+	namespace QueryStack
+	{
+		class FRowFilterNode;
+	}
 }
 
 class AEntityProxyActor;
@@ -52,7 +57,6 @@ namespace verse
 namespace EntityPrefabToolkitLocals
 {
 	class FPrefabEditorWorldNode;
-	class FVerseAccessNode;
 }
 
 /*
@@ -394,7 +398,8 @@ private:
 	FDelegateHandle OnActorDestroyedHandle;
 
 	TSharedPtr<EntityPrefabToolkitLocals::FPrefabEditorWorldNode> PrefabEditorWorldNode;
-	TSharedPtr<EntityPrefabToolkitLocals::FVerseAccessNode> VerseAccessNode;
+	// Filters out rows the prefab editor's editing scope can't show
+	TSharedPtr<UE::Editor::DataStorage::QueryStack::FRowFilterNode> VerseAccessNode;
 
 	// Cached counts for the prefab editor, gets recalculated on ModelChanged
 	int32 OutlinerTotalItemCount, OutlinerEntityCount, OutlinerPrefabCount;

@@ -380,29 +380,9 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::Dat
 		false /* bInteractiveFilter */
 	));
 
-	// Hide entity and component rows not readable from the current editing scope, checked via the per-field access specifier on the owning field row.
-	// A row is only reachable when every ancestor below its editing scope root is readable too, so each ancestor's owning field is checked as well.
-	TConstQueryFunction<bool> HideVerseInaccessibleFilter = BuildConstQueryFunction<bool>(
-		[DataStorage](TConstQueryContext<CurrentRowInfo> Context) -> bool
-		{
-			using namespace UE::Editor::DataStorage;
-			const RowHandle Row = Context.GetCurrentRow();
-
-			// Always pass things that are not verse::entity, verse::component, placeholder rows for removed entities, and rows of entities that are not loaded
-			if (!DataStorage->HasColumns<FEntityTag>(Row) &&
-				!DataStorage->HasColumns<FEntityComponentTag>(Row) &&
-				!DataStorage->HasColumns<FPrefabRemovedEntityTag>(Row) &&
-				!UE::EntityEditor::MetaDataOutliner::IsMetaDataRow(*DataStorage, Row))
-			{
-				return true;
-			}
-
-			// A removed entity placeholder and an entity that is not loaded have no field representation today, use the ancestor path to decide for now
-			// This will change in the future with more explicit verse representation of entity + component fields
-			return UE::EntityEditor::AccessSpecifier::CanReachValueFieldFromScope(
-				*DataStorage, Scope::GetCurrentScope(), Row, UE::EntityEditor::AccessSpecifier::EVisibleAs::OwnClass).bAllowed;
-		});
-	Filters.Add(MakeShared<UE::EntityEditor::Private::FHideVerseInaccessibleRowsFilter>(*DataStorage, MoveTemp(HideVerseInaccessibleFilter)));
+	// Hide entity and component rows the outliner's editing scope can't show. The outliner makes its scope current while it filters.
+	Filters.Add(MakeShared<UE::EntityEditor::Private::FHideVerseInaccessibleRowsFilter>(
+		*DataStorage, UE::EntityEditor::AccessSpecifier::MakeHierarchyAccessFilter(*DataStorage)));
 }
 
 void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TMap<FName, TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const

@@ -4,6 +4,7 @@
 
 #include "DataStorage/Handles.h"
 #include "DataStorage/Scope/EditorDataScope.h"
+#include "Elements/Framework/TypedElementQueryFunctions.h"
 #include "IVerseAccessSpecifierProvider.h"
 
 class FProperty;
@@ -90,6 +91,15 @@ namespace UE::EntityEditor::AccessSpecifier
 		FTedsRowHandle ValueRow,
 		EVisibleAs VisibleAs,
 		FTedsRowHandle ScopeVersePathRowOverride = FTedsRowHandle{});
+
+	/**
+	 * A row filter for views that list entities and components, such as outliners, keeping the rows the view's editing scope can read as their
+	 * own class. While the access preview is in Preview mode, rows its path can't see are left out too. Checks from EditingContextRow, or from
+	 * the current scope when it's invalid, for views that make their scope current while they filter.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API UE::Editor::DataStorage::Queries::TConstQueryFunction<bool> MakeHierarchyAccessFilter(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		FTedsRowHandle EditingContextRow = FTedsRowHandle{});
 
 	/**
 	 * Reports whether Verse access specifiers are being enforced in editor workflows. On when the current Verse project

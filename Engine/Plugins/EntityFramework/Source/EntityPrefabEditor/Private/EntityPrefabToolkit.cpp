@@ -55,6 +55,7 @@
 #include "TedsAlertColumns.h"
 #include "TedsFilter.h"
 #include "TedsQueryNode.h"
+#include "TedsRowFilterNode.h"
 #include "TedsRowHandleSortNode.h"
 #include "TedsRowQueryResultsNode.h"
 #include "TedsTableViewerColumn.h"
@@ -430,96 +431,6 @@ namespace EntityPrefabToolkitLocals
 		UE::Editor::DataStorage::ICoreProvider* Storage;
 		TSharedRef<IRowNode> Parent;
 		TWeakObjectPtr<UWorld> World;
-		UE::Editor::DataStorage::FRowHandleArray Rows;
-		RevisionId CachedParentRevision = TNumericLimits<RevisionId>::Max();
-	};
-
-	// A custom query stack node to filter out rows the current Verse editing scope cannot access
-	class FVerseAccessNode : public UE::Editor::DataStorage::QueryStack::IRowNode
-	{
-	public:
-		FVerseAccessNode(UE::Editor::DataStorage::ICoreProvider* InStorage, TSharedRef<IRowNode> InParent,
-			UE::Editor::DataStorage::RowHandle InEditingContextRow)
-			: Storage(InStorage)
-			, Parent(MoveTemp(InParent))
-			, EditingContextRow(InEditingContextRow)
-		{
-			UpdateRows();
-		}
-
-		virtual ~FVerseAccessNode() override = default;
-
-		virtual UE::Editor::DataStorage::FRowHandleArrayView GetRows() const override
-		{
-			return Rows.GetRows();
-		}
-
-		virtual UE::Editor::DataStorage::FRowHandleArray& GetMutableRows() override
-		{
-			return Rows;
-		}
-
-		virtual RevisionId GetRevision() const override
-		{
-			return Revision;
-		}
-
-		virtual void VisitParents(ParentListCallback Callback) override
-		{
-			Callback(Parent);
-		}
-
-		void UpdateRows()
-		{
-			using namespace UE::EntityEditor::AccessSpecifier;
-
-			// No preview if the editor's scope row is unavailable
-			const TValueOrError<FVerseAccessPreviewColumn, UE::UnifiedError::FError> PublishedAccessPreview =
-				GetAccessPreview(*Storage, EditingContextRow);
-			const FVerseAccessPreviewColumn AccessPreview = PublishedAccessPreview.HasValue()
-				? PublishedAccessPreview.GetValue()
-				: FVerseAccessPreviewColumn();
-
-			Rows.Empty();
-			for (UE::Editor::DataStorage::RowHandle Row : Parent->GetRows())
-			{
-				if (UE::EntityEditor::AccessSpecifier::CanReachValueFieldFromScope(
-					*Storage, EditingContextRow, Row, UE::EntityEditor::AccessSpecifier::EVisibleAs::OwnClass).bAllowed)
-				{
-					// Rows the previewed path can't see are left out in Preview, and their cells are marked as they're built in Mark.
-					if (AccessPreview.Visualization == EVerseAccessPreviewVisualization::Preview
-						&& !GetAccessPreviewDecision(*Storage, EditingContextRow, Row, AccessPreview).bAllowed)
-					{
-						continue;
-					}
-					Rows.Add(Row);
-				}
-			}
-		}
-
-		// Explicit, immediate re-filter called when something is known to have changed a row's Verse access verdict
-		void RefreshVerseAccessFilter()
-		{
-			UpdateRows();
-			Revision++;
-		}
-
-	protected:
-		virtual void Update(FTimespan AllottedTime) override
-		{
-			if (Parent->GetRevision() != CachedParentRevision)
-			{
-				UpdateRows();
-				CachedParentRevision = Parent->GetRevision();
-				Revision++;
-			}
-		}
-
-		RevisionId Revision = 0;
-		UE::Editor::DataStorage::ICoreProvider* Storage;
-		TSharedRef<IRowNode> Parent;
-		// The prefab editor's scope row
-		UE::Editor::DataStorage::RowHandle EditingContextRow;
 		UE::Editor::DataStorage::FRowHandleArray Rows;
 		RevisionId CachedParentRevision = TNumericLimits<RevisionId>::Max();
 	};
@@ -1401,7 +1312,8 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 		MakeShared<EntityPrefabToolkitLocals::FPrefabEditorWorldNode>(DataStorage, QueryResultsNode, AdvancedPreviewScene->GetWorld());
 
 	// Then we add a node to filter the remaining rows by verse read access based on the current editor scope
-	VerseAccessNode = MakeShared<EntityPrefabToolkitLocals::FVerseAccessNode>(DataStorage, PrefabEditorWorldNode.ToSharedRef(), PrefabEditorScopeRow);
+	VerseAccessNode = MakeShared<QueryStack::FRowFilterNode>(DataStorage, PrefabEditorWorldNode,
+		UE::EntityEditor::AccessSpecifier::MakeHierarchyAccessFilter(*DataStorage, PrefabEditorScopeRow));
 
 	// Using the Teds Outliner Purpose for matching customization for now
 	IUiProvider::FPurposeID CellPurposeId = IUiProvider::FPurposeInfo("PrefabEditor", "Outliner", NAME_None).GeneratePurposeID();
@@ -1869,7 +1781,7 @@ void FEntityPrefabToolkit::RefreshOutlinerAccessPreview()
 {
 	if (VerseAccessNode)
 	{
-		VerseAccessNode->RefreshVerseAccessFilter();
+		VerseAccessNode->ForceRefresh();
 	}
 
 	if (!DataStorage || MarkOutlinerForAccessPreviewActivationName.IsNone())
@@ -2432,10 +2344,10 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 		DataStorage->SetScopeData<FEditingVerseScopeStack>(PrefabEditorScopeRow, MoveTemp(ScopeStack));
 		DataStorage->SetScopeData<FEditorModeToolsScope>(PrefabEditorScopeRow, FEditorModeToolsScope{ .ModeTools = GetEditorModeManager().AsWeak()});
 
-		// VerseAccessNode's first filter pass ran in CreateWidgets before any scope was published, leaving rows unfiltered; re-evaluate now that the scope exists
+		// VerseAccessNode's first filter pass can run before the scope is published, leaving rows unfiltered; re-evaluate now that it exists
 		if (VerseAccessNode)
 		{
-			VerseAccessNode->RefreshVerseAccessFilter();
+			VerseAccessNode->ForceRefresh();
 		}
 	}
 
