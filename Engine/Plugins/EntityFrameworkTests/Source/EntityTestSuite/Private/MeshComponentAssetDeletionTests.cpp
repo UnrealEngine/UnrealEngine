@@ -22,7 +22,8 @@
 
 namespace FMeshComponentAssetDeletionTests
 {
-	BEGIN_DEFINE_SPEC(FMeshComponentAssetDeletionSpec, "SceneGraph.MeshComponent.AssetDeletion", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	// Editor only: ObjectTools::ForceDeleteObjects updates the asset registry, which asserts outside the editor.
+	BEGIN_DEFINE_SPEC(FMeshComponentAssetDeletionSpec, "SceneGraph.MeshComponent.AssetDeletion", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		TUniquePtr<FEntityTestHelpers::FEntityTestContext> TestContext;
 		TUniquePtr<FScopedCVar<bool>> MassRenderingCVar;
 		// Not GC-tracked: the world is owned by TestContext and the entity is outered to it, and AfterEach nulls both before TestContext is reset.
