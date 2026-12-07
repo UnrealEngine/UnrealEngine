@@ -139,11 +139,13 @@ bool FPropertyPathName::FromJsonValue(const TSharedPtr<FJsonValue>& JsonValue, F
 	uint32 Hash = 0;
 	for (const FPropertyPathName::FSegment& Segment : Path.Segments)
 	{
-		Hash = HashMixStep(Hash, GetTypeHash(Segment.Name));
-		Hash = HashMixStep(Hash, ::GetTypeHash(Segment.Index));
-		Hash = HashMixStep(Hash, GetTypeHash(Segment.Type));
+		// Each field is fully mixed; an unfinalized step or GetTypeHash(FName) can collide for adjacent numbers.
+		Hash = HashCombineFast(Hash, GetTypeHash(Segment.Name.GetComparisonIndex()));
+		Hash = HashCombineFast(Hash, (uint32)Segment.Name.GetNumber());
+		Hash = HashCombineFast(Hash, (uint32)Segment.Index);
+		Hash = HashCombineFast(Hash, GetTypeHash(Segment.Type));
 	}
-	return HashMixFinalize(Hash);
+	return Hash;
 }
 
 TSharedRef<FJsonValue> FPropertyPathNameSegment::ToJsonValue() const
