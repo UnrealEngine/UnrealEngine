@@ -461,6 +461,27 @@ void FAssetToolsetSpec::Define()
 			}
 		});
 
+#if PLATFORM_WINDOWS
+		// Holding a file open for reading stops anything else deleting it on Windows.
+		It(TEXT("returns false when the old file cannot be removed"), [this]()
+		{
+			if (ISourceControlModule::Get().IsEnabled())
+			{
+				return;
+			}
+			const FString Folder = Sandbox->UniqueSubfolder(TEXT("MoveLocked"));
+			Sandbox->CreateSavedAssetIn(Folder, TEXT("Locked"));
+			const FString Path = Folder / TEXT("Locked");
+			const TUniquePtr<FArchive> Lock(IFileManager::Get().CreateFileReader(*AssetToolsetTest::OnDiskPathFor(Path)));
+			if (!TestNotNull(TEXT("file held open"), Lock.Get()))
+			{
+				return;
+			}
+			AddExpectedErrorPlain(TEXT("could not be removed"), EAutomationExpectedErrorFlags::Contains, -1);
+			TestFalse(TEXT("rename reported as failed"), UAssetToolset::Move(Path, Folder / TEXT("Renamed")));
+		});
+#endif
+
 		It(TEXT("rejects a destination outside the project's valid asset roots"), [this]()
 		{
 			const FString Folder = Sandbox->UniqueSubfolder(TEXT("MoveOutsideDest"));
@@ -503,6 +524,31 @@ void FAssetToolsetSpec::Define()
 			UAssetToolset::Delete(SubFolder);
 			TestFalse(TEXT("gone after delete"), UAssetToolset::Exists(SubFolder));
 		});
+
+#if PLATFORM_WINDOWS
+		// Holding a file open for reading stops anything else deleting it on Windows.
+		It(TEXT("raises when the asset's file cannot be removed"), [this]()
+		{
+			if (ISourceControlModule::Get().IsEnabled())
+			{
+				return;
+			}
+			const FString Folder = Sandbox->UniqueSubfolder(TEXT("DeleteLocked"));
+			Sandbox->CreateSavedAssetIn(Folder, TEXT("Locked"));
+			const FString Path = Folder / TEXT("Locked");
+			const TUniquePtr<FArchive> Lock(IFileManager::Get().CreateFileReader(*AssetToolsetTest::OnDiskPathFor(Path)));
+			if (!TestNotNull(TEXT("file held open"), Lock.Get()))
+			{
+				return;
+			}
+			AddExpectedErrorPlain(TEXT("could not be removed"), EAutomationExpectedErrorFlags::Contains, -1);
+			const FString Error = CaptureError([&]()
+			{
+				UAssetToolset::Delete(Path);
+			});
+			TestTrue(TEXT("failure raised"), Error.Contains(TEXT("Failed to delete asset")));
+		});
+#endif
 
 		It(TEXT("raises for a path that is neither an existing asset nor folder"), [this]()
 		{
@@ -570,6 +616,18 @@ void FAssetToolsetSpec::Define()
 			const TArray<FString> Deps = UAssetToolset::GetDependencies(Graph.ReferencerPath);
 			TestTrue(TEXT("referencer now points at Target2"), Deps.ContainsByPredicate(
 				[](const FString& Dep) { return Dep.EndsWith(TEXT("Target2.Target2")); }));
+		});
+
+		It(TEXT("a rename of a referenced asset reports success whether or not a redirector stays at the old path"), [this]()
+		{
+			if (ISourceControlModule::Get().IsEnabled())
+			{
+				return;
+			}
+			const FString Folder = Sandbox->UniqueSubfolder(TEXT("RenameReferenced"));
+			FReferenceGraph Graph = MakeSavedReferenceGraph(Folder, TEXT("Target"), TEXT("Referencer"));
+			TestTrue(TEXT("renamed"), UAssetToolset::Move(Graph.TargetPath, Graph.TargetFolder / TEXT("Target2")));
+			TestTrue(TEXT("target at its new path"), UAssetToolset::Exists(Graph.TargetFolder / TEXT("Target2")));
 		});
 
 		It(TEXT("deletes the redirector when bDeleteRedirectors is true"), [this]()

@@ -53,6 +53,52 @@ static bool EnsureSavingAllowed()
 	}
 	return true;
 }
+
+// Whether a package's file is still on disk although the asset registry holds nothing in it. This is
+// what a delete or rename leaves when it cannot remove the old file (locked by another process, or not
+// openable for delete in source control) yet still reports success. A rename that left a redirector is
+// not this case: the registry holds the redirector.
+static bool IsPackageFileLeftBehind(FName PackageName)
+{
+	if (!FPackageName::DoesPackageExist(PackageName.ToString()))
+	{
+		return false;
+	}
+	TArray<FAssetData> RemainingAssets;
+	IAssetRegistry::GetChecked().GetAssetsByPackageName(PackageName, RemainingAssets, /*bIncludeOnlyOnDiskAssets=*/false);
+	return RemainingAssets.IsEmpty();
+}
+
+// ForceDeleteObjects counts an object as deleted even when its package file could not be removed, so
+// check the files too.
+static bool DeleteObjectsAndFiles(const TArray<UObject*>& ObjectsToDelete, const TCHAR* Caller)
+{
+	TArray<FName> PackageNames;
+	for (const UObject* Object : ObjectsToDelete)
+	{
+		if (Object)
+		{
+			PackageNames.AddUnique(Object->GetPackage()->GetFName());
+		}
+	}
+
+	const bool bShowConfirmation = false;
+	if (ObjectTools::ForceDeleteObjects(ObjectsToDelete, bShowConfirmation) != ObjectsToDelete.Num())
+	{
+		return false;
+	}
+
+	bool bAllFilesRemoved = true;
+	for (const FName PackageName : PackageNames)
+	{
+		if (IsPackageFileLeftBehind(PackageName))
+		{
+			UE_LOGF(LogEditorAssetSubsystem, Error, "%ls failed: The file for package '%ls' could not be removed and is still on disk. It may be locked by another process or not openable for delete in source control.", Caller, *PackageName.ToString());
+			bAllFilesRemoved = false;
+		}
+	}
+	return bAllFilesRemoved;
+}
 }
 
 namespace UE::EditorAssetUtils
@@ -898,8 +944,7 @@ bool UEditorAssetSubsystem::DeleteLoadedAsset(UObject* AssetToDelete)
 
 	TArray<UObject*> AssetsToDelete;
 	AssetsToDelete.Add(AssetToDelete);
-	const bool bShowConfirmation = false;
-	return ObjectTools::ForceDeleteObjects(AssetsToDelete, bShowConfirmation) == AssetsToDelete.Num();
+	return UE::EditorAssetUtils::DeleteObjectsAndFiles(AssetsToDelete, TEXT("DeleteLoadedAsset"));
 }
 
 bool UEditorAssetSubsystem::DeleteLoadedAssets(const TArray<UObject*>& AssetsToDelete)
@@ -921,8 +966,7 @@ bool UEditorAssetSubsystem::DeleteLoadedAssets(const TArray<UObject*>& AssetsToD
 		}
 	}
 	
-	const bool bShowConfirmation = false;
-	return ObjectTools::ForceDeleteObjects(AssetsToDelete, bShowConfirmation) == AssetsToDelete.Num();
+	return UE::EditorAssetUtils::DeleteObjectsAndFiles(AssetsToDelete, TEXT("DeleteLoadedAssets"));
 }
 
 bool UEditorAssetSubsystem::DeleteAsset(const FString& AssetPathToDelete)
@@ -943,8 +987,7 @@ bool UEditorAssetSubsystem::DeleteAsset(const FString& AssetPathToDelete)
 
 	TArray<UObject*> AssetsToDelete;
 	AssetsToDelete.Add(AssetToDeleteResult.GetValue());
-	const bool bShowConfirmation = false;
-	return ObjectTools::ForceDeleteObjects(AssetsToDelete, bShowConfirmation) == AssetsToDelete.Num();
+	return UE::EditorAssetUtils::DeleteObjectsAndFiles(AssetsToDelete, TEXT("DeleteAsset"));
 }
 
 bool UEditorAssetSubsystem::DeleteDirectory(const FString& DirectoryPath)
@@ -1198,8 +1241,21 @@ namespace UE::EditorAssetUtils
 		TArray<FAssetRenameData> AssetToRename;
 		AssetToRename.Add(FAssetRenameData(SourceObject, DestinationLongPackagePath, DestinationObjectName));
 
+		const FName SourcePackageName = SourceObject->GetPackage()->GetFName();
+
 		FAssetToolsModule& Module = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
-		return Module.Get().RenameAssets(AssetToRename);
+		if (!Module.Get().RenameAssets(AssetToRename))
+		{
+			return false;
+		}
+
+		// RenameAssets reports success even when it could not remove the old file.
+		if (IsPackageFileLeftBehind(SourcePackageName))
+		{
+			UE_LOGF(LogEditorAssetSubsystem, Error, "RenameAsset failed: The asset was renamed but the file for package '%ls' could not be removed and is still on disk. It may be locked by another process or not openable for delete in source control.", *SourcePackageName.ToString());
+			return false;
+		}
+		return true;
 	}
 }
 
