@@ -312,6 +312,15 @@ public:
 	// per variant, any other producer serves every variant with its default build.
 	[[nodiscard]] UE_API MIR::FValueRef TryInput(const FExpressionInput* Input, uint64 InVariant);
 
+	// TryInput for the pin of MaterialAttributes attribute AttributeIndex, reading the default build of the producer.
+	// Compatibility mode: like legacy, a MaterialAttributes value flowing in reads as that attribute, and a producer
+	// split per attribute is read in that attribute's slice, see FMaterialGraph::RequestInputValue.
+	[[nodiscard]] UE_API MIR::FValueRef TryAttributePinInput(const FExpressionInput* Input, int32 AttributeIndex);
+
+	// TryInput for an input the expression forwards unchanged to its output. Compatibility mode: a MaterialAttributes
+	// value flowing in stays whole whatever type the input declares, see FMaterialGraph::RequestInputValue.
+	[[nodiscard]] UE_API MIR::FValueRef TryWholeInput(const FExpressionInput* Input);
+
 	// Retrieves the value flowing into given input, in the current variant like TryInput.
 	// If the value is missing, it returns the error value (see Error). In the compatibility mode only a disconnected
 	// input is an error: a connected input with no value gives null, like the legacy translator propagating INDEX_NONE.

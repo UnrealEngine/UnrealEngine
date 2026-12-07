@@ -602,17 +602,13 @@ static FValueRef TransformNormalFromRequestedBasisToWorld(FMaterialEmitter& Em, 
 
 // Compatibility mode: when Substrate hidden conversion reads a root node pin carrying a MaterialAttributes value, select the
 // attribute of that pin's property, like the legacy translator which compiles the pin with that property as the current attribute.
-static FValueRef SelectRootPinMaterialAttribute(FMaterialEmitter& Em, FValueRef Value, const FExpressionInput& Input)
+// Returns MP_MAX if Input is not a root node pin.
+static EMaterialProperty FindRootPinProperty(FMaterialEmitter& Em, const FExpressionInput& Input)
 {
-	if (!Em.IsCompatibilityMode() || !Value.IsValid() || !Em.IsMaterialAttributes(Value->Type))
-	{
-		return Value;
-	}
-
 	const UMaterialEditorOnlyData* EditorOnlyData = Em.GetBaseMaterial()->GetEditorOnlyData();
 	if (!EditorOnlyData)
 	{
-		return Value;
+		return MP_MAX;
 	}
 
 	const TPair<const FExpressionInput*, EMaterialProperty> RootPins[] =
@@ -629,22 +625,47 @@ static FValueRef SelectRootPinMaterialAttribute(FMaterialEmitter& Em, FValueRef 
 		{ &EditorOnlyData->SubsurfaceColor, MP_SubsurfaceColor },
 		{ &EditorOnlyData->ClearCoat, MP_CustomData0 },
 		{ &EditorOnlyData->ClearCoatRoughness, MP_CustomData1 },
+		{ &EditorOnlyData->AmbientOcclusion, MP_AmbientOcclusion },
+		{ &EditorOnlyData->ShadingModelFromMaterialExpression, MP_ShadingModel },
+		{ &EditorOnlyData->SurfaceThickness, MP_SurfaceThickness },
 	};
 	for (const TPair<const FExpressionInput*, EMaterialProperty>& RootPin : RootPins)
 	{
 		if (RootPin.Key == &Input)
 		{
-			return Value.To(Em.Subscript(Value, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(RootPin.Value)));
+			return RootPin.Value;
 		}
 	}
-	return Value;
+	return MP_MAX;
+}
+
+static FValueRef SelectRootPinMaterialAttribute(FMaterialEmitter& Em, FValueRef Value, const FExpressionInput& Input)
+{
+	if (!Em.IsCompatibilityMode() || !Value.IsValid() || !Em.IsMaterialAttributes(Value->Type))
+	{
+		return Value;
+	}
+
+	const EMaterialProperty Property = FindRootPinProperty(Em, Input);
+	return Property != MP_MAX ? Value.To(Em.Subscript(Value, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property))) : Value;
+}
+
+// Reads a root node pin as an attribute pin in compatibility mode, see FMaterialEmitter::TryAttributePinInput.
+static FValueRef TryRootPinInput(FMaterialEmitter& Em, const FExpressionInput& Input)
+{
+	if (!Em.IsCompatibilityMode())
+	{
+		return Em.TryInput(&Input);
+	}
+	const EMaterialProperty Property = FindRootPinProperty(Em, Input);
+	return Property != MP_MAX ? Em.TryAttributePinInput(&Input, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property)) : Em.TryInput(&Input);
 }
 
 // Reads Input as a float vector of NumComponents components, Default when it is unconnected or has no valid value.
 // Substrate shader functions take no large world coordinates, so those are demoted.
 static FValueRef CompileWithDefault(FMaterialEmitter& Em, FExpressionInput& Input, int32 NumComponents, FValueRef Default)
 {
-	FValueRef Value = Input.GetTracedInput().Expression ? Em.TryInput(&Input) : Default;
+	FValueRef Value = Input.GetTracedInput().Expression ? TryRootPinInput(Em, Input) : Default;
 	Value = SelectRootPinMaterialAttribute(Em, Value, Input);
 	Value = Em.CastToFloatKind(Value);
 	Value = Em.CastToFloat(Value, NumComponents);
@@ -692,7 +713,7 @@ static FValueRef CompileWithDefaultDirectionWS(FMaterialEmitter& Em, FExpression
 		return Default;
 	}
 
-	FValueRef Direction = Em.TryInput(&DirectionInput);
+	FValueRef Direction = TryRootPinInput(Em, DirectionInput);
 	Direction = SelectRootPinMaterialAttribute(Em, Direction, DirectionInput);
 	if (!Direction)
 	{
@@ -2383,7 +2404,8 @@ MIR::FValueRef MaterialTranslation::EmitSubstrateFrontMaterial(FMaterialEmitter&
 
 		if (const FExpressionInput* SurfaceThicknessInput = GetSubstrateSurfaceThicknessInput(Em))
 		{
-			SurfaceThickness = Em.TryInput(SurfaceThicknessInput);
+			SurfaceThickness = TryRootPinInput(Em, *SurfaceThicknessInput);
+			SurfaceThickness = SelectRootPinMaterialAttribute(Em, SurfaceThickness, *SurfaceThicknessInput);
 		}
 	}
 	else if (Translation.TranslatorData.bMaterialUsesRootNodeToSubstrateHiddenConversion)

@@ -361,6 +361,16 @@ MIR::FValueRef FMaterialEmitter::TryInput(const FExpressionInput* InInput, uint6
 	return ResolveRequestedInput(InInput, Graph->RequestInputValue(InInput, InVariant), true);
 }
 
+MIR::FValueRef FMaterialEmitter::TryAttributePinInput(const FExpressionInput* InInput, int32 AttributeIndex)
+{
+	return ResolveRequestedInput(InInput, Graph->RequestInputValue(InInput, 0, IsCompatibilityMode() ? AttributeIndex : INDEX_NONE), true);
+}
+
+MIR::FValueRef FMaterialEmitter::TryWholeInput(const FExpressionInput* InInput)
+{
+	return ResolveRequestedInput(InInput, Graph->RequestInputValue(InInput, GetVariant(), INDEX_NONE, /*bWhole*/ true), true);
+}
+
 MIR::FValueRef FMaterialEmitter::ResolveRequestedInput(const FExpressionInput* InInput, TOptional<MIR::FValue*> Result, bool bPassthrough)
 {
 	if (!Result.IsSet())

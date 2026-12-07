@@ -24467,6 +24467,23 @@ EMaterialValueType UMaterialExpressionBlend::GetOutputValueType(int32 OutputInde
 	return MCT_Unknown;
 }
 
+// Blends MaterialAttributes values through, like the switches.
+// MIR_TODO: shared with the switch, If and reroute overrides:
+//  - Results are not memoized, so a chain of nodes each reading the previous one on both inputs takes exponential time.
+//  - A static switch with a MaterialAttributes branch and a primitive branch reports MaterialAttributes whichever
+//    branch is selected, so a Blend of it too, which breaks the node preview of the primitive case.
+bool UMaterialExpressionBlend::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
+{
+	if (RecursionGuard.Contains(this))
+	{
+		return false;
+	}
+	RecursionGuard.Set(this);
+
+	return (A.GetTracedInput().Expression && A.Expression->IsResultMaterialAttributes(A.OutputIndex, RecursionGuard))
+		|| (B.GetTracedInput().Expression && B.Expression->IsResultMaterialAttributes(B.OutputIndex, RecursionGuard));
+}
+
 #endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////

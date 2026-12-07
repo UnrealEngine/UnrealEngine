@@ -530,8 +530,9 @@ bool FMaterialLoopExpressionTest::RunTest(const FString& Parameters)
 	}
 
 	// A loop over material attributes whose iteration value feeds the coordinates of a texture sample reports an error.
+	// The standard profile, as the compatibility one reads material attributes in a primitive socket as an attribute.
 	{
-		TStrongObjectPtr<UMaterial> Material = NewTestMaterial();
+		TStrongObjectPtr<UMaterial> Material = NewTestMaterial(EMaterialTranslatorProfile::Standard);
 
 		UMaterialExpressionMakeMaterialAttributes* Init = AddExpression<UMaterialExpressionMakeMaterialAttributes>(*Material);
 		UMaterialExpressionLoop* Loop = AddExpression<UMaterialExpressionLoop>(*Material);

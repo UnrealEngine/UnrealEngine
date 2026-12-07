@@ -195,6 +195,42 @@ static bool PropertyIsActiveInMaterial(FTranslation& T, const EMaterialProperty 
 	return true;
 }
 
+// Returns the MaterialAttributes attribute index the root pin Input of Property requests, see FMaterialGraph::RequestInputValue.
+// None for FrontMaterial (SubstrateData) and the node preview.
+static int32 GetRootPinAttributeIndex(FTranslation& T, EMaterialProperty Property, const FExpressionInput* Input)
+{
+	return Property == MP_FrontMaterial || Input == &T.PreviewInput ? INDEX_NONE : MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property);
+}
+
+// GetRootPinAttributeIndex for Input, INDEX_NONE if it is not a root pin.
+static int32 FindRootPinAttributeIndex(FTranslation& T, const FExpressionInput* Input)
+{
+	for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
+	{
+		FMaterialInputDescription InputDesc;
+		GetExpressionInputDescription(T, Property, InputDesc);
+		if (InputDesc.Input == Input)
+		{
+			return GetRootPinAttributeIndex(T, Property, Input);
+		}
+	}
+	return INDEX_NONE;
+}
+
+// Requests the value of the root pin of Property.
+static TOptional<MIR::FValue*> RequestRootPinValue(FTranslation& T, EMaterialProperty Property, const FExpressionInput* Input)
+{
+	return T.Graph->RequestInputValue(Input, 0, T.Emitter.IsCompatibilityMode() ? GetRootPinAttributeIndex(T, Property, Input) : INDEX_NONE);
+}
+
+// Whether the MaterialAttributes root requests AttributeIndex when split per attribute. Never FrontMaterial, which the
+// root reads from its own pin.
+static bool IsRootMaterialAttributeRequested(FTranslation& T, int32 AttributeIndex)
+{
+	const EMaterialProperty Property = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(AttributeIndex);
+	return Property != MP_FrontMaterial && (Property == MP_CustomOutput || Property == MP_ShadingModel || PropertyIsActiveInMaterial(T, Property));
+}
+
 // Seeds the expression stack with the expressions linked to final material outputs.
 static void PushRootExpressionDependencies(FTranslation& T)
 {
@@ -203,7 +239,23 @@ static void PushRootExpressionDependencies(FTranslation& T)
 	{
 		FMaterialInputDescription Input;
 		GetExpressionInputDescription(T, MP_MaterialAttributes, Input);
-		T.Graph->RequestInputValue(Input.Input);
+		if (T.Graph->bSplitRootMaterialAttributes)
+		{
+			// Compatibility mode: a primitive socket on the MaterialAttributes path needed per-attribute slicing,
+			// so request each attribute slice separately instead of the whole aggregate.
+			const MIR::FAggregate* MaterialAttributes = T.Emitter.GetMaterialAttributesAggregate();
+			for (int32 AttributeIndex = 0; AttributeIndex < MaterialAttributes->Attributes.Num(); ++AttributeIndex)
+			{
+				if (IsRootMaterialAttributeRequested(T, AttributeIndex))
+				{
+					T.Graph->RequestInputValue(Input.Input, 0, AttributeIndex);
+				}
+			}
+		}
+		else
+		{
+			T.Graph->RequestInputValue(Input.Input);
+		}
 
 		// The node preview input is separate from the material attributes aggregate, so seed it explicitly.
 		if (T.PreviewInput.IsConnected())
@@ -227,7 +279,7 @@ static void PushRootExpressionDependencies(FTranslation& T)
 			GetExpressionInputDescription(T, Property, Input);
 
 			// Push the connected expression to this material attribute input as a dependency, if any.
-			T.Graph->RequestInputValue(Input.Input);
+			RequestRootPinValue(T, Property, Input.Input);
 		}
 	}
 
@@ -293,18 +345,24 @@ static bool BuildMaterialExpressionsToIRGraph(FTranslation& T)
 // Builds the expressions the given inputs, read from the material root scope, depend on.
 static void BuildRootInputs(FTranslation& T, TConstArrayView<const FExpressionInput*> Inputs)
 {
-	// Requesting an input queues the expressions it depends on. Building them can declare subgraphs or break loops (see
-	// TryBreakLoop), which changes how the inputs resolve, so request them again until every one has its value.
+	// Requesting an input queues the expressions it depends on. Building them can declare subgraphs, break loops (see
+	// TryBreakLoop) or split expressions per attribute, which changes how the inputs resolve, so request them again
+	// until every one has its value.
 	bool bPending;
 	do
 	{
-		const int32 NumPerOutputExpressions = T.Graph->PerOutputExpressions.Num();
+		const int32 NumSplitExpressions = T.Graph->PerOutputExpressions.Num() + T.Graph->PerAttributeExpressions.Num();
 
 		T.Graph->ResetToRootScope();
 		bPending = false;
 		for (const FExpressionInput* Input : Inputs)
 		{
+			// Hidden conversion reads a root pin either whole or as an attribute pin, see TryRootPinInput.
 			bPending |= !T.Graph->RequestInputValue(Input).IsSet();
+			if (T.Emitter.IsCompatibilityMode())
+			{
+				bPending |= !T.Graph->RequestInputValue(Input, 0, FindRootPinAttributeIndex(T, Input)).IsSet();
+			}
 		}
 		const bool bQueued = !T.Graph->ExpressionStack.IsEmpty();
 
@@ -312,7 +370,7 @@ static void BuildRootInputs(FTranslation& T, TConstArrayView<const FExpressionIn
 		// FMaterialEmitter::TryInput, producing a fatal crash instead of reporting encountered errors normally.
 		BuildExpressionStack(T);
 
-		bPending &= bQueued || NumPerOutputExpressions != T.Graph->PerOutputExpressions.Num();
+		bPending &= bQueued || NumSplitExpressions != T.Graph->PerOutputExpressions.Num() + T.Graph->PerAttributeExpressions.Num();
 	}
 	while (bPending && !T.Frontend.HasErrors());
 
@@ -383,7 +441,7 @@ static MIR::FValueRef GetBakeSourcePropertyValue(FTranslation& T, EMaterialPrope
 
 	MIR::FValueRef Value = MaterialAttributesValue
 		? T.Emitter.Subscript(MaterialAttributesValue, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property))
-		: MIR::FValueRef(T.Graph->RequestInputValue(InputDesc.Input).Get(nullptr));
+		: MIR::FValueRef(RequestRootPinValue(T, Property, InputDesc.Input).Get(nullptr));
 
 	// Same as the material outputs: the compatibility mode reads a MaterialAttributes value wired into a property pin as that property's attribute.
 	if (!MaterialAttributesValue && T.Emitter.IsCompatibilityMode() && Value && T.Emitter.IsMaterialAttributes(Value->Type))
@@ -700,7 +758,41 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 		GetExpressionInputDescription(T, MP_MaterialAttributes, InputDesc);
 
 		// Fetch the value from the material attributes input.
-		MaterialAttributesValue = T.Graph->RequestInputValue(InputDesc.Input).Get(nullptr);
+		if (T.Graph->bSplitRootMaterialAttributes)
+		{
+			// Assemble the root aggregate from each attribute's slice build so downstream consumers read the per-attribute value.
+			const MIR::FAggregate* MaterialAttributes = T.Emitter.GetMaterialAttributesAggregate();
+			MIR::TTemporaryArray<MIR::FValueRef> AttributeValues{ MaterialAttributes->Attributes.Num() };
+			for (int32 AttributeIndex = 0; AttributeIndex < MaterialAttributes->Attributes.Num(); ++AttributeIndex)
+			{
+				if (!IsRootMaterialAttributeRequested(T, AttributeIndex))
+				{
+					AttributeValues[AttributeIndex] = T.Emitter.Subscript(T.DefaultMaterialAggregate, AttributeIndex);
+					continue;
+				}
+
+				MIR::FValue* SliceValue = T.Graph->RequestInputValue(InputDesc.Input, 0, AttributeIndex).Get(nullptr);
+				if (!SliceValue)
+				{
+					AttributeValues[AttributeIndex] = T.Emitter.Subscript(T.DefaultMaterialAggregate, AttributeIndex);
+					continue;
+				}
+				if (SliceValue->Type.IsPoison() || !T.Emitter.IsMaterialAttributes(SliceValue->Type))
+				{
+					MaterialAttributesValue = SliceValue;
+					break;
+				}
+				AttributeValues[AttributeIndex] = T.Emitter.Subscript(SliceValue, AttributeIndex);
+			}
+			if (!MaterialAttributesValue)
+			{
+				MaterialAttributesValue = T.Emitter.Aggregate(MaterialAttributes, {}, AttributeValues);
+			}
+		}
+		else
+		{
+			MaterialAttributesValue = T.Graph->RequestInputValue(InputDesc.Input).Get(nullptr);
+		}
 		if (!MaterialAttributesValue)
 		{
 			MaterialAttributesValue = T.DefaultMaterialAggregate;
@@ -786,7 +878,7 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 			else
 			{
 				// Otherwise grab the value from the individual attribute pin.
-				PropertyValue = T.Graph->RequestInputValue(InputDesc.Input).Get(nullptr);
+				PropertyValue = RequestRootPinValue(T, Property, InputDesc.Input).Get(nullptr);
 
 				// Compatibility mode: the legacy translator compiles a MaterialAttributes value wired into a property pin as that property's attribute.
 				if (T.Emitter.IsCompatibilityMode() && PropertyValue && T.Emitter.IsMaterialAttributes(PropertyValue->Type))
@@ -976,7 +1068,7 @@ static bool BuildMaterialModule(FTranslation& T)
 	T.Emitter.Initialize(T.Params, T.BuildUserData);
 
 	FMemMark MemMark { FMemStack::Get() };
-	T.Graph.Emplace(T.Emitter, T.Frontend, T.Params.bBreakLoopsPerOutput);
+	T.Graph.Emplace(T.Emitter, T.Frontend, T.Params.bBreakLoopsPerOutput, static_cast<bool>(T.Params.MaterialInterface->GetMaterial()->bUseMaterialAttributes));
 	T.Emitter.SetGraph(&T.Graph.GetValue());
 	ON_SCOPE_EXIT
 	{

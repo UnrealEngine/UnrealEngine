@@ -786,9 +786,9 @@ void UMaterialExpressionFunctionInput::Build(FMaterialEmitter& Em)
 
 	FValueRef OutputValue{};
 
-	// Only an aggregate input passes the variant through. A primitive one is read whole, as it may be extracted from an
-	// aggregate below.
-	const uint64 InputVariant = InputType == FunctionInput_MaterialAttributes || InputType == FunctionInput_Aggregate ? Em.GetVariant() : 0;
+	// Only an aggregate input passes the variant through. Compatibility mode: a primitive one does too, as it reads a
+	// MaterialAttributes value as the attribute of the slice, see FMaterialGraph::RequestInputValue.
+	const uint64 InputVariant = InputType == FunctionInput_MaterialAttributes || InputType == FunctionInput_Aggregate || Em.IsCompatibilityMode() ? Em.GetVariant() : 0;
 
 	// When inside the scope of a function (a function call, or a layer or blend of a layer stack), find our input index
 	// and fetch the value the scope provides.
@@ -848,16 +848,6 @@ void UMaterialExpressionFunctionInput::Build(FMaterialEmitter& Em)
 	if (OutputValue)
 	{
 		MIR::FType Type = Em.TypeFromMaterialValue(GetInputValueType(0));
-
-		// Compatibility mode: UI prevents connecting an aggregate to a primitive input. But there is legacy content that has that pattern.
-		// The legacy translator "handles" this by selecting the chunk for the compiler's current MaterialAttribute stack entry.
-		// The eager nature of MIR can't fully simulate that, but in compatibility mode we avoid an error by selecting the EmissiveColor slot.
-		// We choose that because that is what legacy translation does when there is no current material attribute on the compiler stack.
-		if (Em.IsCompatibilityMode() && Type.AsPrimitive() && Em.IsMaterialAttributes(OutputValue->Type))
-		{
-			const int32 EmissiveColorIndex = MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(MP_EmissiveColor);
-			OutputValue = Em.Subscript(OutputValue, EmissiveColorIndex);
-		}
 
 		// A MaterialAttributes input has no primitive type to widen, compatibility mode passes the value through below.
 		if (OutputValue->Type.IsDouble() && Type.IsPrimitive())
@@ -1190,7 +1180,7 @@ void UMaterialExpressionStaticSwitch::Build(FMaterialEmitter& Em)
 		UE_MIR_CHECK(Em, Em.ToConstantBool(ConditionValue, bCondition));
 		FExpressionInput* ActiveInput = bCondition ? &A : &B;
 
-		const FValueRef ActiveValue = Em.IsCompatibilityMode() ? Em.TryInput(ActiveInput) : Em.Input(ActiveInput);
+		const FValueRef ActiveValue = Em.IsCompatibilityMode() ? Em.TryWholeInput(ActiveInput) : Em.Input(ActiveInput);
 		if (!ActiveValue)
 		{
 			return;
@@ -1253,7 +1243,8 @@ void UMaterialExpressionStaticSwitchParameter::Build(FMaterialEmitter& Em)
 	{
 		bool bCondition;
 		UE_MIR_CHECK(Em, Em.ToConstantBool(Condition, bCondition));
-		Result = CompileStaticSwitchActiveBranch(Em, this, Em.Input(bCondition ? &A : &B));
+		const FExpressionInput* ActiveInput = bCondition ? &A : &B;
+		Result = CompileStaticSwitchActiveBranch(Em, this, Em.IsCompatibilityMode() ? Em.TryWholeInput(ActiveInput) : Em.Input(ActiveInput));
 	}
 	else if (Em.IsCompatibilityMode())
 	{
@@ -3946,22 +3937,6 @@ static int32 GetMaterialAttributeIndex(const FGuid& AttributeID)
 	return MaterialAttributesAggregate::Get()->FindAttributeIndexByName(*FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID));
 }
 
-// A full FMaterialAttributes value is prevented by UI from feeding a single attribute pin of Make/SetMaterialAttributes.
-// But there are legacy materials created before the UI restriction and the legacy translator handles this by subscripting the matching slot out of the aggregate.
-// We will error on this setup in strict mode.
-static FValueRef ExtractAttributeIfMaterialAttributes(FMaterialEmitter& Em, FValueRef Value, FString const& AttributeName)
-{
-	if (Em.IsCompatibilityMode() && Value.IsValid() && Em.IsMaterialAttributes(Value->Type))
-	{
-		int32 const SlotIndex = MaterialAttributesAggregate::Get()->FindAttributeIndexByName(*AttributeName);
-		if (SlotIndex != INDEX_NONE)
-		{
-			return Em.Subscript(Value, SlotIndex);
-		}
-	}
-	return Value;
-}
-
 void UMaterialExpressionMakeMaterialAttributes::Build(FMaterialEmitter& Em)
 {
 	MIR::TTemporaryArray<MIR::FAttributeAssignment> Assignments{ MP_MAX };
@@ -3978,16 +3953,9 @@ void UMaterialExpressionMakeMaterialAttributes::Build(FMaterialEmitter& Em)
 		}
 
 		// Attribute pins hold whole values, whatever attribute this expression is built for.
-		if (FValueRef Value = Em.TryInput(Input, 0))
+		if (FValueRef Value = Em.TryAttributePinInput(Input, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property)))
 		{
-			FString const& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(Property);
-			Value = ExtractAttributeIfMaterialAttributes(Em, Value, AttributeName);
-			if (!Value)
-			{
-				return;
-			}
-
-			Assignments[NumAssignments++] = { *AttributeName, Value };
+			Assignments[NumAssignments++] = { *FMaterialAttributeDefinitionMap::GetAttributeName(Property), Value };
 		}
 	};
 
@@ -4284,11 +4252,10 @@ void UMaterialExpressionSetMaterialAttributes::Build(FMaterialEmitter& Em)
 		SlicePinIndex = AttributeSetTypes.IndexOfByPredicate([&Slice](const FGuid& AttributeID) { return GetMaterialAttributeIndex(AttributeID) == Slice.GetAttributeIndex(); });
 		if (SlicePinIndex != INDEX_NONE)
 		{
-			// Extracted like in the pin loop below, which skips a pin whose aggregate slot is unassigned.
-			FValueRef SlicePinValue = Em.TryInput(&Inputs[SlicePinIndex + 1], 0);
+			// Read like in the pin loop below.
+			FValueRef SlicePinValue = Em.TryAttributePinInput(&Inputs[SlicePinIndex + 1], GetMaterialAttributeIndex(AttributeSetTypes[SlicePinIndex]));
 			UE_MIR_CHECK(Em);
-			bSlicePinHasValue = static_cast<bool>(ExtractAttributeIfMaterialAttributes(Em, SlicePinValue, FMaterialAttributeDefinitionMap::GetAttributeName(AttributeSetTypes[SlicePinIndex])))
-				|| (!SlicePinValue && IsConnectedPinWithoutValueDefaulted(Em, Inputs[SlicePinIndex + 1], AttributeSetTypes[SlicePinIndex]));
+			bSlicePinHasValue = static_cast<bool>(SlicePinValue) || IsConnectedPinWithoutValueDefaulted(Em, Inputs[SlicePinIndex + 1], AttributeSetTypes[SlicePinIndex]);
 		}
 	}
 
@@ -4332,7 +4299,7 @@ void UMaterialExpressionSetMaterialAttributes::Build(FMaterialEmitter& Em)
 		}
 
 		// Attribute pins hold whole values, whatever attribute this expression is built for.
-		FValueRef Value = Em.TryInput(&Inputs[i + 1], 0);
+		FValueRef Value = Em.TryAttributePinInput(&Inputs[i + 1], GetMaterialAttributeIndex(AttributeSetTypes[i]));
 		if (!Value && IsConnectedPinWithoutValueDefaulted(Em, Inputs[i + 1], AttributeSetTypes[i]))
 		{
 			const int32 SlotIndex = GetMaterialAttributeIndex(AttributeSetTypes[i]);
@@ -4342,12 +4309,6 @@ void UMaterialExpressionSetMaterialAttributes::Build(FMaterialEmitter& Em)
 		{
 			FGuid const& AttributeID = AttributeSetTypes[i];
 			FString const& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID);
-			Value = ExtractAttributeIfMaterialAttributes(Em, Value, AttributeName);
-			if (!Value)
-			{
-				continue;
-			}
-
 			Assignments[NumAssignments++] = { *AttributeName, Value };
 			UserSetGuids.Add(AttributeID);
 

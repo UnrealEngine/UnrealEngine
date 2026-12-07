@@ -12,6 +12,7 @@
 #include "MIR/MIRModule.h"
 #include "MIR/MIRUtils.h"
 #include "Misc/Optional.h"
+#include "RHIDefinitions.h"
 
 class UMaterialExpression;
 class UMaterialExpressionNamedRerouteDeclaration;
@@ -160,9 +161,11 @@ struct FMaterialGraph
 		}
 	};
 
+	// bInUsesMaterialAttributes is whether the root scope outputs a MaterialAttributes value rather than one value per
+	// property pin.
 	// InRootFunction is the material function whose expressions build in the root scope, null when the root scope holds
 	// the expressions of a material. Its function inputs read their preview or default value.
-	FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFrontend, bool bInBreakLoopsPerOutput, UMaterialFunctionInterface* InRootFunction = nullptr);
+	FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFrontend, bool bInBreakLoopsPerOutput, bool bInUsesMaterialAttributes, UMaterialFunctionInterface* InRootFunction = nullptr);
 
 	// Returns to the root material scope: no current expression, root subgraph context and no variant. New values are
 	// attributed to the material itself.
@@ -186,7 +189,15 @@ struct FMaterialGraph
 	// defer). Returns TOptional with the value (possibly nullptr for disconnected inputs) when
 	// available.
 	// Variant selects the build of the producer to read, see FMaterialEmitter::TryInput.
-	TOptional<MIR::FValue*> RequestInputValue(const FExpressionInput* Input, uint64 Variant = 0);
+	// AttributePinIndex is the MaterialAttributes attribute index of the attribute pin Input is, INDEX_NONE for other
+	// inputs. A producer split per attribute is read in that attribute's slice, see PerAttributeExpressions.
+	//
+	// Compatibility mode: legacy compiles one material attribute at a time, and a MaterialAttributes producer yields the
+	// attribute being compiled to whatever reads it. So a MaterialAttributes value the current expression reads in a
+	// primitive socket gives the attribute of the attribute pin, or of the slice being built. Outside a slice, the
+	// expressions from the current one back to the consuming attribute pin get split per attribute and the traversal
+	// restarts, like when breaking a loop. bWhole keeps the value whole instead, see FMaterialEmitter::TryWholeInput.
+	TOptional<MIR::FValue*> RequestInputValue(const FExpressionInput* Input, uint64 Variant = 0, int32 AttributePinIndex = INDEX_NONE, bool bWhole = false);
 
 	// Fetches the value of the input of the current subgraph scope at the given index, resolving in the parent scope.
 	TOptional<MIR::FValue*> RequestSubgraphInputValue(int32 InputIndex, uint64 Variant = 0);
@@ -253,6 +264,13 @@ struct FMaterialGraph
 	// Whether loops are broken by building on-demand expressions per requested output, see PerOutputExpressions.
 	bool bBreakLoopsPerOutput = false;
 
+	// Whether the root scope outputs a MaterialAttributes value rather than one value per property pin.
+	bool bUsesMaterialAttributes = false;
+
+	// Compatibility mode: whether the MaterialAttributes root output must be requested per attribute slice because
+	// an expression on its path reads a MaterialAttributes value as a primitive.
+	bool bSplitRootMaterialAttributes = false;
+
 	// Root context (no subgraph, no parent), used for top-level expressions.
 	FMaterialSubgraphContext* RootContext{};
 
@@ -264,11 +282,24 @@ struct FMaterialGraph
 	// Whether the current expression opts into on-demand input resolution via UMaterialExpression::GetBuildParams.
 	bool bCurrentRequestsInputsOnDemand = false;
 
+	// Compatibility mode state from here to bRestartTraversal, see MaterialGraphCompatibility.h.
+
 	// Expressions found on a loop, built once per requested output from then on. A graph can loop at the granularity of
 	// whole values while no output depends on itself, e.g. an aggregate with a pin fed by another slot of that aggregate.
 	TSet<UMaterialExpression*> PerOutputExpressions;
 
-	// Values the expression being built read from its inputs once a loop was broken, used for its connection insights.
+	// Compatibility mode: expressions built once per MaterialAttributes attribute slice, whatever their build params.
+	// The slice travels as the variant: the attribute index plus one.
+	TSet<UMaterialExpression*> PerAttributeExpressions;
+
+	// The first attribute each per attribute expression was read for, per subgraph instance and shader stage. Legacy
+	// compiles an expression not producing MaterialAttributes once per stage, for the first attribute reaching it, so a
+	// second attribute of that stage is where results may differ.
+	TMap<TTuple<UMaterialExpression*, FMaterialSubgraphContext*, EShaderFrequency>, int32> FirstAttributeIndices;
+	bool bReportedAttributeDivergence = false;
+
+	// Values the expression being built read from its inputs once a loop was broken or an expression split per
+	// attribute, used for its connection insights.
 	TMap<const FExpressionInput*, MIR::FValue*> BuiltInputValues;
 
 	// Set when a loop was broken; in-flight builds must be discarded before the traversal continues.

@@ -3,6 +3,7 @@
 #if WITH_EDITOR
 
 #include "Materials/Translation/MaterialGraph.h"
+#include "Materials/Translation/MaterialGraphCompatibility.h"
 #include "Materials/Translation/MaterialFrontend.h"
 #include "Materials/Translation/Utility.h"
 #include "Algo/Reverse.h"
@@ -109,60 +110,6 @@ static void EnterExpression(FMaterialGraph& Graph, const FMaterialGraph::FExpres
 {
 	Graph.Current = Build;
 	Graph.Frontend->SetCurrentSource(Graph.Frontend->FindOrAddSource(Build.Expression, Build.Context));
-}
-
-// Compatibility mode only: honor the legacy connection-mask form.
-// When Input->Mask is set with MaskR/G/B/A flags that mismatch the connected output's natural mask
-// flags, the asset was serialized with a stale mask (see VER_UE4_FIX_REFRACTION_INPUT_MASKING).
-// Legacy translation applies the input mask AFTER resolving OutputIndex against the upstream value.
-// MIR pre-masks at producer time, so to mirror legacy we re-fetch the unmasked source and apply
-// Input->Mask as a swizzle. Returns the remapped value when the legacy mask applies, or the
-// original value otherwise.
-static MIR::FValue* ApplyLegacyComponentMask(FMaterialGraph& Graph, FExpressionInput const* Input, FMaterialGraph::FOutputKey const& OutputKey, MIR::FValue* Value)
-{
-	FExpressionOutput const* Output = OutputKey.Output;
-	if (!Value || !Output || Input->Mask == 0)
-	{
-		return Value;
-	}
-
-	const bool bMatchesNaturalMask =
-		Output->Mask == Input->Mask &&
-		Output->MaskR == Input->MaskR &&
-		Output->MaskG == Input->MaskG &&
-		Output->MaskB == Input->MaskB &&
-		Output->MaskA == Input->MaskA;
-
-	if (bMatchesNaturalMask)
-	{
-		return Value;
-	}
-
-	MIR::FValue** PreMaskValue = Graph.PreMaskOutputValues.Find(OutputKey);
-	if (!PreMaskValue)
-	{
-		return Value;
-	}
-
-	MIR::FSwizzleMask SwizzleMask{(bool)Input->MaskR, (bool)Input->MaskG, (bool)Input->MaskB, (bool)Input->MaskA};
-	if (SwizzleMask.NumComponents <= 0)
-	{
-		return Value;
-	}
-
-	// Guard against a pathological producer that registered a value too narrow
-	// for the requested channels, which would produce FInvalid out of Swizzle.
-	int32 MaxComponentIndex = 0;
-	for (int32 SwizzleIndex = 0; SwizzleIndex < SwizzleMask.NumComponents; ++SwizzleIndex)
-	{
-		MaxComponentIndex = FMath::Max(MaxComponentIndex, (int32)SwizzleMask.Components[SwizzleIndex]);
-	}
-	const TOptional<MIR::FPrimitive> PreMaskPrimitive = (*PreMaskValue)->Type.AsPrimitive();
-	if (PreMaskPrimitive && PreMaskPrimitive->NumComponents() > MaxComponentIndex)
-	{
-		return Graph.Emitter.Swizzle(MIR::FValueRef{*PreMaskValue, Input}, SwizzleMask);
-	}
-	return Value;
 }
 
 // Outcome of trying to push an expression build onto the build stack.
@@ -272,63 +219,6 @@ static FString FormatCycle(const FMaterialGraph& Graph, const FMaterialGraph::FE
 	return Result;
 }
 
-// A graph can loop at the granularity of whole values while no output depends on itself, e.g. an aggregate with a
-// pin fed by another slot of that same aggregate. When allowed, the on-demand expressions with several outputs on
-// the cycle switch to one build per requested output, so each can request only the variant of its inputs that output
-// needs, and the traversal restarts keeping built work. Returns false when there is nothing new to switch, meaning
-// the loop is real.
-static bool TryBreakLoop(FMaterialGraph& Graph, const FMaterialGraph::FExpressionKey& CycleTarget)
-{
-	if (!Graph.bBreakLoopsPerOutput)
-	{
-		return false;
-	}
-
-	bool bAddedAny = false;
-	auto AddIfSplittable = [&Graph, &bAddedAny](UMaterialExpression* Expression)
-	{
-		if (Expression->GetBuildParams().bOnDemandInputRequest && Expression->GetOutputs().Num() > 1)
-		{
-			bool bAlreadyInSet = false;
-			Graph.PerOutputExpressions.Add(Expression, &bAlreadyInSet);
-			bAddedAny |= !bAlreadyInSet;
-		}
-	};
-
-	// The cycle is the target plus the expressions still building above its last stack entry, see FormatCycle.
-	AddIfSplittable(CycleTarget.Expression);
-	const int32 TargetIndex = Graph.ExpressionStack.FindLast(CycleTarget);
-	for (int32 Index = TargetIndex + 1; TargetIndex != INDEX_NONE && Index < Graph.ExpressionStack.Num(); ++Index)
-	{
-		FMaterialGraph::EExpressionBuildState State;
-		if (MIR::Find(Graph.ExpressionStates, Graph.ExpressionStack[Index], State) && State == FMaterialGraph::EExpressionBuildState::Building)
-		{
-			AddIfSplittable(Graph.ExpressionStack[Index].Expression);
-		}
-	}
-
-	// In-flight builds may be waiting on keys that now resolve per output, so they get discarded once
-	// BuildTopExpression unwinds, see RestartTraversal.
-	Graph.bRestartTraversal = bAddedAny;
-	return bAddedAny;
-}
-
-// Discards the in-flight builds, keeping everything already built. The build loops re-request their roots once the
-// stack is empty, which traverses the graph again with the new per-output expressions.
-static void RestartTraversal(FMaterialGraph& Graph)
-{
-	for (const FMaterialGraph::FExpressionKey& Key : Graph.ExpressionStack)
-	{
-		FMaterialGraph::EExpressionBuildState State;
-		if (MIR::Find(Graph.ExpressionStates, Key, State) && State != FMaterialGraph::EExpressionBuildState::Built)
-		{
-			Graph.ExpressionStates.Remove(Key);
-		}
-	}
-	Graph.ExpressionStack.Reset();
-	Graph.bRestartTraversal = false;
-}
-
 // The value an expression produced, used as the precision fallback for the wires feeding into it: an operand that
 // carries no precision of its own is emitted at whatever precision its consumer resolved to.  Only valid once the
 // expression's Build() has bound its outputs.  The fallback generally applies to constants (which adopt the precision
@@ -363,9 +253,10 @@ static void PushInputConnectionInsight(FMaterialGraph& Graph, const UObject* Inp
 		return;
 	}
 
-	// Once a loop was broken, producers can be built per variant or per output under keys only their consumer knows (see
-	// RequestInputValue), so use the value the expression read from this input while being built.
-	if (!Graph.PerOutputExpressions.IsEmpty())
+	// Once a loop was broken or an expression split per attribute, producers can be built per variant or per output under
+	// keys only their consumer knows (see RequestInputValue), so use the value the expression read from this input while
+	// being built.
+	if (MaterialTranslation::HasSplitExpressions(Graph))
 	{
 		if (MIR::FValue** ValuePtr = Graph.BuiltInputValues.Find(Input))
 		{
@@ -441,12 +332,13 @@ static void PushExpressionConnectionInsights(FMaterialGraph& Graph, UMaterialExp
 	}
 }
 
-FMaterialGraph::FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFrontend, bool bInBreakLoopsPerOutput, UMaterialFunctionInterface* InRootFunction)
+FMaterialGraph::FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFrontend, bool bInBreakLoopsPerOutput, bool bInUsesMaterialAttributes, UMaterialFunctionInterface* InRootFunction)
 	: Emitter(InEmitter)
 	, Module(&InEmitter.GetModule())
 	, ContextAllocator(InEmitter.GetModule().GetAllocator())
 	, Frontend(&InFrontend)
 	, bBreakLoopsPerOutput(bInBreakLoopsPerOutput)
+	, bUsesMaterialAttributes(bInUsesMaterialAttributes)
 {
 	// Root scope for values emitted at the material level.
 	RootContext = CreateSubgraphContext(ContextAllocator, nullptr, nullptr, NAME_None, 0, 0);
@@ -489,8 +381,9 @@ void FMaterialGraph::BindPreMaskOutputs(MIR::FValue* Value)
 
 // Resolves the value output OutputIndex of Expression produces in Context, resolving through the subgraph scopes the
 // expression declares. Pushes the producer and returns an empty TOptional when it is not built yet. Input is the
-// connection the value is read through, null when it is read as the output of a nested scope.
-static TOptional<MIR::FValue*> RequestOutputValue(FMaterialGraph& Graph, UMaterialExpression* Expression, int32 OutputIndex, FMaterialSubgraphContext* Context, uint64 Variant, const FExpressionInput* Input)
+// connection the value is read through, null when it is read as the output of a nested scope. See
+// FMaterialGraph::RequestInputValue for AttributePinIndex and bWhole.
+static TOptional<MIR::FValue*> RequestOutputValue(FMaterialGraph& Graph, UMaterialExpression* Expression, int32 OutputIndex, FMaterialSubgraphContext* Context, uint64 Variant, const FExpressionInput* Input, int32 AttributePinIndex, bool bWhole)
 {
 	int32 CurrentOutputIndex = OutputIndex;
 	FExpressionOutput* Output = Expression->GetOutput(CurrentOutputIndex);
@@ -519,24 +412,17 @@ static TOptional<MIR::FValue*> RequestOutputValue(FMaterialGraph& Graph, UMateri
 		CurrentOutputIndex = OutputMapping.OutputIndex;
 	}
 
-	// Only an on-demand expression chooses which inputs it reads, so only it can build a variant or a single output.
-	// Any other expression's default build serves every request.
-	uint64 ProducerVariant = 0;
-	int32 ProducerRequestedOutput = INDEX_NONE;
-	if ((Variant != 0 || !Graph.PerOutputExpressions.IsEmpty()) && Expression->GetBuildParams().bOnDemandInputRequest)
+	// Only an on-demand expression chooses which inputs it reads, so only it can build a variant. Any other expression's
+	// default build serves every request.
+	FMaterialGraph::FExpressionKey Key{ Expression, Context, Expression->GetBuildParams().bOnDemandInputRequest ? Variant : 0 };
+	if (Graph.Emitter.IsCompatibilityMode())
 	{
-		ProducerVariant = Variant;
-		if (Graph.PerOutputExpressions.Contains(Expression))
-		{
-			ProducerRequestedOutput = CurrentOutputIndex;
-		}
+		MaterialTranslation::SetSplitKey(Graph, Key, CurrentOutputIndex, Variant, AttributePinIndex);
 	}
-
-	const FMaterialGraph::FExpressionKey Key{ Expression, Context, ProducerVariant, ProducerRequestedOutput };
 	switch (PushDependencyOnStack(Graph, Key))
 	{
 		case EPushResult::Cycle:
-			if (TryBreakLoop(Graph, Key))
+			if (MaterialTranslation::TryBreakLoop(Graph, Key))
 			{
 				return {};
 			}
@@ -549,14 +435,14 @@ static TOptional<MIR::FValue*> RequestOutputValue(FMaterialGraph& Graph, UMateri
 			MIR::FValue** ValuePtr = Graph.OutputValues.Find(OutputKey);
 			MIR::FValue* Value = ValuePtr ? *ValuePtr : nullptr;
 
-			if (Input && ValuePtr && Graph.Frontend->IsCollectingInsights() && !Graph.PerOutputExpressions.IsEmpty())
+			if (Input && ValuePtr && Graph.Frontend->IsCollectingInsights() && MaterialTranslation::HasSplitExpressions(Graph))
 			{
 				Graph.BuiltInputValues.Add(Input, *ValuePtr);
 			}
 
 			if (Input && Graph.Emitter.IsCompatibilityMode())
 			{
-				Value = ApplyLegacyComponentMask(Graph, Input, OutputKey, Value);
+				return MaterialTranslation::ReadBuiltValue(Graph, Input, OutputKey, Value, AttributePinIndex, bWhole);
 			}
 
 			return Value;
@@ -567,7 +453,7 @@ static TOptional<MIR::FValue*> RequestOutputValue(FMaterialGraph& Graph, UMateri
 	}
 }
 
-TOptional<MIR::FValue*> FMaterialGraph::RequestInputValue(const FExpressionInput* Input, uint64 Variant)
+TOptional<MIR::FValue*> FMaterialGraph::RequestInputValue(const FExpressionInput* Input, uint64 Variant, int32 AttributePinIndex, bool bWhole)
 {
 	if (bRestartTraversal)
 	{
@@ -591,7 +477,7 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestInputValue(const FExpressionInput
 		return Error;
 	}
 
-	return RequestOutputValue(*this, Expression, OutputIndex, Current.Context, Variant, Input);
+	return RequestOutputValue(*this, Expression, OutputIndex, Current.Context, Variant, Input, AttributePinIndex, bWhole);
 }
 
 void FMaterialGraph::DeclareSubgraph(const FMaterialSubgraphDeclaration& Declaration)
@@ -737,7 +623,7 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestSubgraphInputValue(int32 InputInd
 		else if (ContextInput.NestedScopeOutputIndex < NestedScope->NumOutputs && NestedScope->Outputs[ContextInput.NestedScopeOutputIndex].Expression)
 		{
 			const FMaterialSubgraphContext::FOutput& NestedOutput = NestedScope->Outputs[ContextInput.NestedScopeOutputIndex];
-			Result = RequestOutputValue(*this, NestedOutput.Expression, NestedOutput.OutputIndex, NestedOutput.Context, Variant, nullptr);
+			Result = RequestOutputValue(*this, NestedOutput.Expression, NestedOutput.OutputIndex, NestedOutput.Context, Variant, nullptr, INDEX_NONE, false);
 		}
 		else
 		{
@@ -751,6 +637,18 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestSubgraphInputValue(int32 InputInd
 	}
 	Frontend->SetCurrentSource(InnerSource);
 	Current.Context = SubgraphCtx;
+
+	// The subgraph's input expression reads the value as typed by the subgraph expression's pin. A nested scope has no
+	// pin of its own, so the expression reading the input types it.
+	if (Emitter.IsCompatibilityMode() && Result.IsSet())
+	{
+		MaterialTranslation::FInputReader Reader{ SubgraphCtx->SubgraphExpression, InputIndex };
+		if (SubgraphCtx->Parent->SubgraphExpression == SubgraphCtx->SubgraphExpression)
+		{
+			Reader = { const_cast<UMaterialExpression*>(ContextInput.Reader), 0 };
+		}
+		Result = MaterialTranslation::ReadMaterialAttributesInPrimitiveSocket(*this, SubgraphInput, Result.GetValue(), Reader, INDEX_NONE);
+	}
 
 	// Push a parent-side connection insight so the edge into the subgraph expression gets colored.
 	// Only for top-level subgraphs (parent is root), for an input that reads a connection and not a nested scope, and
@@ -827,14 +725,15 @@ UMaterialExpression* FMaterialGraph::BeginTopExpression()
 	if (!bCurrentRequestsInputsOnDemand)
 	{
 		const int32 FirstDependencyIndex = ExpressionStack.Num();
+		// Requested in the variant Build() reads them in, which is not the default one when split per attribute.
 		for (FExpressionInputIterator It { Top.Expression }; It; ++It)
 		{
-			RequestInputValue(It.Input);
+			RequestInputValue(It.Input, Top.Variant);
 		}
 
 		if (bRestartTraversal)
 		{
-			RestartTraversal(*this);
+			MaterialTranslation::RestartTraversal(*this);
 			return nullptr;
 		}
 
@@ -855,7 +754,7 @@ void FMaterialGraph::EndTopExpression()
 {
 	if (bRestartTraversal)
 	{
-		RestartTraversal(*this);
+		MaterialTranslation::RestartTraversal(*this);
 		return;
 	}
 

@@ -58,7 +58,7 @@ static bool BuildLayerModule(FTranslation& T, UMaterialFunctionInterface& InLaye
 	T.Emitter.Initialize(T.Params, T.BuildUserData);
 
 	FMemMark MemMark { FMemStack::Get() };
-	T.Graph.Emplace(T.Emitter, T.Frontend, T.Params.bBreakLoopsPerOutput, &InLayerRoot);
+	T.Graph.Emplace(T.Emitter, T.Frontend, T.Params.bBreakLoopsPerOutput, /*bInUsesMaterialAttributes*/ true, &InLayerRoot);
 	T.Emitter.SetGraph(&T.Graph.GetValue());
 	ON_SCOPE_EXIT
 	{
