@@ -12,6 +12,7 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "IInputDevice.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -45,6 +46,11 @@ void FGenericPlatformInputPump::HandleDeviceMappingChangedImmediate(FInputDevice
 void FGenericPlatformInputPump::NotifyInputFlushAllConsumers(EInputFlushReason Reason)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FGenericPlatformInputPump::NotifyInputFlushAllConsumers);
+
+#if ALLOW_CONSOLE
+	// Held until the flush is queued, so an event that is being fanned out cannot land behind it.
+	FScopeLock BlockLock(&GameplayInputBlockLock);
+#endif
 
 	// Unlike input events, flush requests reach EVERY consumer regardless of channel. Each copy is
 	// stamped with the consumer's own channel so the marker is indistinguishable from a routed event
@@ -121,7 +127,7 @@ TSharedPtr<GenericApplication> FGenericPlatformInputPump::GetApplication() const
 	return WeakApplication.Pin();
 }
 
-void FGenericPlatformInputPump::RegisterConsumer(const TSharedRef<FAsyncInputConsumer>& InConsumer, EInputEventChannel InChannel)
+void FGenericPlatformInputPump::RegisterConsumer(const TSharedRef<FAsyncInputConsumer>& InConsumer, EInputEventChannel InChannel, EInputConsumerRouting InRouting)
 {
 	FScopeLock Lock(&ConsumersLock);
 
@@ -133,8 +139,65 @@ void FGenericPlatformInputPump::RegisterConsumer(const TSharedRef<FAsyncInputCon
 			return;
 		}
 	}
-	Consumers.Add(FRegisteredConsumer{ InConsumer, InChannel });
+	Consumers.Add(FRegisteredConsumer{ InConsumer, InChannel, InRouting });
 }
+
+#if ALLOW_CONSOLE
+void FGenericPlatformInputPump::AddGameplayInputBlock()
+{
+	FScopeLock BlockLock(&GameplayInputBlockLock);
+
+	if (GameplayInputBlockCount++ != 0)
+	{
+		return;
+	}
+
+	// The releases of the keys these consumers hold are dropped with the rest, so they release them now.
+	struct FBlockedConsumer
+	{
+		TSharedPtr<FAsyncInputConsumer> Consumer;
+		EInputEventChannel              Channel;
+	};
+	TArray<FBlockedConsumer, TInlineAllocator<8>> Blocked;
+	{
+		FScopeLock Lock(&ConsumersLock);
+		for (const FRegisteredConsumer& Slot : Consumers)
+		{
+			if (Slot.Routing == EInputConsumerRouting::DirectToGameplay)
+			{
+				if (TSharedPtr<FAsyncInputConsumer> Pinned = Slot.Consumer.Pin())
+				{
+					Blocked.Add({ MoveTemp(Pinned), Slot.Channel });
+				}
+			}
+		}
+	}
+
+	for (FBlockedConsumer& Entry : Blocked)
+	{
+		FGenericPlatformInputEvent Event;
+		Event.EventTimestamp = FPlatformTime::Cycles64();
+		Event.Channel        = Entry.Channel;
+		Event.Payload.Emplace<FInputEventFlush>(FInputEventFlush{ EInputFlushReason::Requested });
+		Entry.Consumer->EnqueueEvent(MoveTemp(Event));
+	}
+}
+
+void FGenericPlatformInputPump::RemoveGameplayInputBlock()
+{
+	FScopeLock BlockLock(&GameplayInputBlockLock);
+	if (ensureMsgf(GameplayInputBlockCount > 0, TEXT("RemoveGameplayInputBlock without a matching AddGameplayInputBlock")))
+	{
+		--GameplayInputBlockCount;
+	}
+}
+
+bool FGenericPlatformInputPump::IsGameplayInputBlocked() const
+{
+	FScopeLock BlockLock(&GameplayInputBlockLock);
+	return GameplayInputBlockCount > 0;
+}
+#endif // ALLOW_CONSOLE
 
 void FGenericPlatformInputPump::UnregisterConsumer(const TSharedRef<FAsyncInputConsumer>& InConsumer)
 {
@@ -348,6 +411,15 @@ void FGenericPlatformInputPump::EnqueueToAllConsumers(const FGenericPlatformInpu
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FGenericPlatformInputPump::EnqueueToAllConsumers);
 
+#if ALLOW_CONSOLE
+	// Held until the event is queued, so it cannot land behind the flush of a block that is added meanwhile.
+	// Releases are held back too: one that got through would fire the bindings on it for a key the console uses.
+	FScopeLock BlockLock(&GameplayInputBlockLock);
+	const bool bGameplayInputBlocked = GameplayInputBlockCount > 0;
+#else
+	const bool bGameplayInputBlocked = false;
+#endif
+
 	// Collect the registered consumers whose channel matches this event, and compact any that may now
 	// be invalid. Routing (not broadcast-and-filter): an event reaches only the consumers registered on
 	// its own channel.
@@ -363,6 +435,10 @@ void FGenericPlatformInputPump::EnqueueToAllConsumers(const FGenericPlatformInpu
 			if (!Pinned.IsValid())
 			{
 				bAnyExpired = true;
+				continue;
+			}
+			if (bGameplayInputBlocked && Slot.Routing == EInputConsumerRouting::DirectToGameplay)
+			{
 				continue;
 			}
 			if (Slot.Channel == InEvent.Channel)

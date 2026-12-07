@@ -15,6 +15,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerInputDebugging.h"
 #include "GameFramework/WorldSettings.h"
+#include "GenericPlatform/GenericPlatformInputPump.h"
 #include "HAL/IConsoleManager.h"
 #include "InputKeyEventArgs.h"
 #include "InputMappingContext.h"
@@ -2120,6 +2121,29 @@ void UEnhancedPlayerInput::FlushPressedKeys()
 			}
 		}
 	}
+
+#if ALLOW_CONSOLE
+	// The events taken in since the last evaluation are still waiting to be applied when the flush runs. While
+	// gameplay input is blocked (the developer console is open), no later event replaces them, and an analog
+	// value or a press applied after the flush would stay active until the block ends. Drop them.
+	// Before the base flush, so the releases it synthesizes for held keys are kept.
+	if (FGenericPlatformInputPump::Get().IsGameplayInputBlocked())
+	{
+		for (TPair<FKey, FKeyState>& KeyStatePair : GetKeyStateMap())
+		{
+			FKeyState& KeyState = KeyStatePair.Value;
+			KeyState.RawValueAccumulator = FVector::ZeroVector;
+			KeyState.SampleCountAccumulator = 0;
+			for (TArray<uint32>& Events : KeyState.EventAccumulator)
+			{
+				Events.Reset();
+			}
+		}
+
+		// A dropped release would otherwise leave the AnyKey mapping tied to a key that is no longer down.
+		CurrentlyInUseAnyKeySubstitute = NAME_None;
+	}
+#endif // ALLOW_CONSOLE
 
 	Super::FlushPressedKeys();
 

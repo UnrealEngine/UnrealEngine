@@ -6,6 +6,7 @@
 #include "Containers/Map.h"
 #include "GenericPlatform/GenericPlatformInputEvent.h"
 #include "HAL/CriticalSection.h"
+#include "Misc/Build.h"
 #include "Templates/SharedPointer.h"
 
 class FAsyncInputConsumer;
@@ -43,6 +44,22 @@ enum class EInputDevicePollWait : uint8
 	SkipIfPassInFlight,
 };
 
+/** How the input a consumer receives gets to gameplay. Decides whether FGenericPlatformInputPump::AddGameplayInputBlock applies to it. */
+enum class EInputConsumerRouting : uint8
+{
+	/**
+	 * The consumer receives every event. For the game-thread consumers, whose input the game-thread
+	 * routing (Slate, the viewport, the developer console) gates later, and for observers such as recorders.
+	 */
+	Unfiltered,
+
+	/**
+	 * The consumer hands device input to gameplay itself, without the game-thread routing. It receives
+	 * no input events while gameplay input is blocked.
+	 */
+	DirectToGameplay,
+};
+
 class FGenericPlatformInputPump
 {
 public:
@@ -64,7 +81,24 @@ public:
 	 * whose EInputEventChannel matches (events are routed, not broadcast-and-filtered). Holds a weak
 	 * reference; consumer owns lifetime.
 	 */
-	APPLICATIONCORE_API void RegisterConsumer(const TSharedRef<FAsyncInputConsumer>& InConsumer, EInputEventChannel InChannel);
+	APPLICATIONCORE_API void RegisterConsumer(const TSharedRef<FAsyncInputConsumer>& InConsumer, EInputEventChannel InChannel, EInputConsumerRouting InRouting = EInputConsumerRouting::Unfiltered);
+
+#if ALLOW_CONSOLE
+	/**
+	 * Stop delivering input events to DirectToGameplay consumers until the matching RemoveGameplayInputBlock.
+	 * The developer console calls this while it is open: it consumes keys in the game-thread routing, which
+	 * those consumers do not pass through. Blocks are counted. The first one also sends those consumers an
+	 * FInputEventFlush, because the releases of the keys they hold are dropped with the rest.
+	 * Thread-safe.
+	 */
+	APPLICATIONCORE_API void AddGameplayInputBlock();
+
+	/** Remove one block added by AddGameplayInputBlock. Thread-safe. */
+	APPLICATIONCORE_API void RemoveGameplayInputBlock();
+
+	/** Whether a gameplay input block is in place. Thread-safe. */
+	APPLICATIONCORE_API bool IsGameplayInputBlocked() const;
+#endif // ALLOW_CONSOLE
 
 	/** Unregister a consumer (from whichever channel it was registered on). Safe to call from any thread. */
 	APPLICATIONCORE_API void UnregisterConsumer(const TSharedRef<FAsyncInputConsumer>& InConsumer);
@@ -178,9 +212,19 @@ private:
 	{
 		TWeakPtr<FAsyncInputConsumer> Consumer;
 		EInputEventChannel            Channel;
+		EInputConsumerRouting         Routing;
 	};
 	FCriticalSection                  ConsumersLock;
 	TArray<FRegisteredConsumer>       Consumers;
+
+#if ALLOW_CONSOLE
+	// Serializes the fan-out of an event with a block being added and with a flush. Without it a producer
+	// that saw "not blocked" could deliver its event behind the flush. Taken before ConsumersLock.
+	mutable FCriticalSection          GameplayInputBlockLock;
+
+	// Outstanding AddGameplayInputBlock calls. Under GameplayInputBlockLock.
+	int32                             GameplayInputBlockCount = 0;
+#endif
 
 	// Per-device last-tick cycle counter, in FPlatformTime::Cycles64() units. Used to
 	// compute correct per-device delta times when the game thread and the input thread

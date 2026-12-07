@@ -864,8 +864,8 @@ void UPhysicsPlayerInputListenerSubsystem::RegisterConsumers(FPhysicsInputRegist
 		Consumer->SetUserFilter(Registration.PlatformUser, /*bInAcceptUserlessEvents*/ bIsPrimary);
 	}
 
-	FGenericPlatformInputPump::Get().RegisterConsumer(Registration.PlatformConsumer.ToSharedRef(), EInputEventChannel::Platform);
-	FGenericPlatformInputPump::Get().RegisterConsumer(Registration.GameConsumer.ToSharedRef(), EInputEventChannel::Game);
+	FGenericPlatformInputPump::Get().RegisterConsumer(Registration.PlatformConsumer.ToSharedRef(), EInputEventChannel::Platform, EInputConsumerRouting::DirectToGameplay);
+	FGenericPlatformInputPump::Get().RegisterConsumer(Registration.GameConsumer.ToSharedRef(), EInputEventChannel::Game, EInputConsumerRouting::DirectToGameplay);
 }
 
 void UPhysicsPlayerInputListenerSubsystem::UnregisterConsumers(FPhysicsInputRegistration& Registration)
