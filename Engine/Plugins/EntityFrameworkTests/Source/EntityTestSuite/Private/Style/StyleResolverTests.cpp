@@ -151,8 +151,9 @@ bool FStyleNativeCascadeObjectsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The accessible component cascades too"), Native.Contains(Visible));
 	}
 
+	const FEntityTestHelpers::FScopedVerseCaller VerseCaller;
 	FCascadeObjects Caller;
-	CollectCascadeObjects(*Entity, UE::Core::InvalidVersePathHandle, Caller);
+	CollectCascadeObjects(*Entity, VerseCaller.GetPath(), Caller);
 	TestFalse(TEXT("The caller-path overload still hides it"), Caller.Contains(Hidden));
 	TestTrue(TEXT("and keeps the accessible component"), Caller.Contains(Visible));
 	return true;
