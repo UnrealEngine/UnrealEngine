@@ -706,6 +706,13 @@ void UWidgetBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
 
+	// The rebuild below is for a blueprint that was edited and saved without a compile. A cook compiles every blueprint
+	// it loads, so the generated class is already up to date, and a loading thread may be reading it while it is saved.
+	if (ObjectSaveContext.IsCooking())
+	{
+		return;
+	}
+
 	if (UWidgetBlueprintGeneratedClass* BPGC = Cast< UWidgetBlueprintGeneratedClass>(GeneratedClass))
 	{
 		FWidgetBlueprintCompilerContext::ClearGeneratedClassWidgetTree(BPGC, false);
