@@ -5412,8 +5412,7 @@ TStaticArray<FOnDemandInstallCacheEstimate, EOnDemandInstallCasType::Count> FOnD
 {
 	TArray<FSharedOnDemandContainer>	Containers;
 	TArray<TBitArray<>>					ChunkEntryIndices;
-	IoStore.GetReferencedContent(Containers, ChunkEntryIndices);
-	check(Containers.Num() == ChunkEntryIndices.Num());
+	bool								bGatheredReferencedContent = false;
 
 	TStaticArray<FOnDemandInstallCacheEstimate, EOnDemandInstallCasType::Count> Estimates;
 	for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
@@ -5422,6 +5421,21 @@ TStaticArray<FOnDemandInstallCacheEstimate, EOnDemandInstallCasType::Count> FOnD
 		if (CacheState == nullptr)
 		{
 			continue;
+		}
+
+		// Without a download nothing is evicted and nothing can fail, so the cache need not be measured. Looking up every
+		// chunk entry of every container in the CAS is most of the cost of a dry run for content that is already installed.
+		if (DownloadSizeByCasType[CasType] == 0)
+		{
+			Estimates[CasType].CasType = CasType;
+			continue;
+		}
+
+		if (bGatheredReferencedContent == false)
+		{
+			IoStore.GetReferencedContent(Containers, ChunkEntryIndices);
+			check(Containers.Num() == ChunkEntryIndices.Num());
+			bGatheredReferencedContent = true;
 		}
 
 		FCasBlockInfoMap	BlockInfo;
@@ -10023,6 +10037,30 @@ TEST_CASE("IoStore::OnDemand::InstallCache::DiskQuota", "[IoStoreOnDemand][Insta
 		CHECK(Cache->Prune(EOnDemandInstallCasType::GfpSharedCache, { MountId }, PrunedSize, RewrittenSize).HasError());
 		CHECK_FALSE(Cache->IsPrunePending(EOnDemandInstallCasType::GfpSharedCache));
 	}
+
+	SECTION("EstimateInstallMeasuresOnlyCachesWithADownload")
+	{
+		FScopedInstallCache Cache = OpenCache();
+		PutChunks(*Cache, 6);
+
+		const TStaticArray<uint64, EOnDemandInstallCasType::Count> NoDownload(InPlace, 0);
+		const TStaticArray<FOnDemandInstallCacheEstimate, EOnDemandInstallCasType::Count> Estimates = Cache->EstimateInstall(NoDownload, NoDownload);
+		for (EOnDemandInstallCasType EstimateCasType : TEnumRange<EOnDemandInstallCasType>())
+		{
+			const FOnDemandInstallCacheEstimate& Estimate = Estimates[EstimateCasType];
+			CHECK(Estimate.CasType == (EstimateCasType == CasType ? CasType : EOnDemandInstallCasType::None));
+			CHECK(Estimate.DownloadSize == 0);
+			CHECK(Estimate.EvictSize == 0);
+			CHECK_FALSE(Estimate.bWouldFail);
+		}
+
+		TStaticArray<uint64, EOnDemandInstallCasType::Count> Download(InPlace, 0);
+		Download[CasType] = 2 * ConfiguredDiskQuota;
+		const FOnDemandInstallCacheEstimate Estimate = Cache->EstimateInstall(Download, NoDownload)[CasType];
+		CHECK(Estimate.CasType == CasType);
+		CHECK(Estimate.DownloadSize == Download[CasType]);
+		CHECK(Estimate.bWouldFail);
+	}
 }
 
 TEST_CASE("IoStore::OnDemand::InstallCache::Compact", "[IoStoreOnDemand][InstallCache]")
@@ -10523,6 +10561,11 @@ TEST_CASE("IoStore::OnDemand::InstallCache::EstimateInstall", "[IoStoreOnDemand]
 
 	SECTION("NothingToDownloadNeverFails")
 	{
+		// EstimateInstall skips measuring a cache it downloads nothing into, which relies on this estimate being empty
+		const FOnDemandInstallCacheEstimate Estimate = EstimateCacheInstall(MaxCacheSize, MaxCacheSize * 2, PendingSize, 95, 0);
+		CHECK(Estimate.DownloadSize == 0);
+		CHECK(Estimate.EvictSize == 0);
+		CHECK_FALSE(Estimate.bWouldFail);
 		CHECK_FALSE(EstimateCacheInstall(MaxCacheSize, MaxCacheSize, PendingSize, 95, 0).bWouldFail);
 		CHECK(EstimateCacheInstall(MaxCacheSize, MaxCacheSize, PendingSize, 95, 1).bWouldFail);
 	}
