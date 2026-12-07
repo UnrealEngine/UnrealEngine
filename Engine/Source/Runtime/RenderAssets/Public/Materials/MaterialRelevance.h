@@ -5,8 +5,6 @@
 
 #include "CoreMinimal.h"
 
-struct FPrimitiveViewRelevance;
-
 // the class is only storing bits, initialized to 0 and has an |= operator
 // to provide a combined set of multiple materials (component / mesh)
 struct FMaterialRelevance
@@ -73,8 +71,11 @@ struct FMaterialRelevance
 		return *this;
 	}
 
-	/** Copies the material's relevance flags to a primitive's view relevance flags. */
-	RENDERSCENE_API void SetPrimitiveViewRelevance(FPrimitiveViewRelevance& OutViewRelevance) const;
+	/** Copies the material's relevance flags to a primitive's view relevance flags (FPrimitiveViewRelevance derives from this). */
+	void SetPrimitiveViewRelevance(FMaterialRelevance& OutViewRelevance) const
+	{
+		OutViewRelevance.Raw = Raw;
+	}
 };
 
 static_assert(sizeof(FMaterialRelevance) == sizeof(FMaterialRelevance::Raw), "Union Raw type is too small");

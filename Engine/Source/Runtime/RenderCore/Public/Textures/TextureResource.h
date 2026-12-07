@@ -4,7 +4,7 @@
 
 #include "RenderResource.h"
 
-#define UE_API RENDERSCENE_API
+#define UE_API RENDERCORE_API
 
 class FStreamableTextureResource;
 class FTexture2DArrayResource;

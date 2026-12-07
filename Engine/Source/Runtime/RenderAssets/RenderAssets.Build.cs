@@ -19,7 +19,6 @@ public class RenderAssets : ModuleRules
 			"CoreUObject",
 			"RHI",
 			"RenderCore",
-			"RenderScene",
 			"ImageCore",
 			"MaterialShaderQualitySettings",
 		]);

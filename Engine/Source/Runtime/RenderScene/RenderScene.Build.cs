@@ -11,6 +11,7 @@ public class RenderScene : ModuleRules
 			"Core",
 			"RHI",
 			"RenderCore",
+			"RenderAssets",
 		]);
 	}
 }

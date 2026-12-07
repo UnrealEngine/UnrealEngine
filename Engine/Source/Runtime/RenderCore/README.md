@@ -14,7 +14,8 @@ passes. The membership test is that the code is useful to a renderer that has no
 - Render graph: passes, transient resources, scheduling and execution.
 - Shader runtime: shader types and permutations, parameter structs, uniform buffers, the global shader map,
   vertex factory types, the shader code library and pipeline cache.
-- Resources: render resources, the render target pool, global fallback textures, static states.
+- Resources: render resources (including the texture resource base), the render target pool, global fallback
+  textures, static states.
 - Small generic passes: clear, copy, resolve, generate mips, draw rectangle.
 
 ## Where we are going

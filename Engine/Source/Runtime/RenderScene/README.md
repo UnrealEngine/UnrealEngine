@@ -22,12 +22,16 @@ Today it holds the `View` and `InstancedView` uniform buffers, so shaders can be
 
 ## Dependencies
 
-- Core, RHI and RenderCore. It must not depend on Renderer, EngineCore or Engine.
+- Core, RHI, RenderCore and RenderAssets. Scene types can name the render assets they draw (materials, textures),
+  so RenderScene sits above RenderAssets; RenderAssets must not depend on RenderScene.
+- It must not depend on Renderer, EngineCore or Engine.
 - EngineCore (game side) and Renderer (render side) both depend on it and not on each other.
 
 ## Adding new code
 
-- Is it a UObject or does it reference one? Then it belongs on the game side, in EngineCore or above.
+- Is it a UObject? Then it is a render asset (RenderAssets) or belongs on the game side, in EngineCore or above.
+- Is it part of a render asset, used without a scene (texture or material data, material relevance)? Then it
+  belongs in RenderAssets.
 - Does it draw or own a render pass? Then it belongs in Renderer.
 - Is it useful without a scene? Then it belongs in RenderCore.
 
