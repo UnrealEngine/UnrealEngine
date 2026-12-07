@@ -31,8 +31,10 @@ void FNamingTokensUncookedOnlyModule::OnAssetAdded(const FAssetData& InAssetData
 	// Check with fast methods to determine if we are dealing with our asset or not. The asset should
 	// already be loaded into memory. This is called for every asset, so check the class before IsAssetLoaded, which
 	// has to find the object.
-	const bool bIsBlueprintClass = InAssetData.AssetClassPath == UBlueprint::StaticClass()->GetClassPathName()
-		|| InAssetData.AssetClassPath == UEditorUtilityBlueprint::StaticClass()->GetClassPathName();
+	static const FTopLevelAssetPath BlueprintClassPath = UBlueprint::StaticClass()->GetClassPathName();
+	static const FTopLevelAssetPath EditorUtilityBlueprintClassPath = UEditorUtilityBlueprint::StaticClass()->GetClassPathName();
+	const bool bIsBlueprintClass = InAssetData.AssetClassPath == BlueprintClassPath
+		|| InAssetData.AssetClassPath == EditorUtilityBlueprintClassPath;
 	if (!bIsBlueprintClass)
 	{
 		return;
