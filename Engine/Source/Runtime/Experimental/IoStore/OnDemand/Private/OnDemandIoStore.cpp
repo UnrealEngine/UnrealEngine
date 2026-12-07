@@ -3138,7 +3138,7 @@ FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsage
 
 	if (FSharedInstallCache Cache = GetInstallCacheForWrite())
 	{
-		CacheUsage.InstallCache = Cache->GetCacheUsage();
+		CacheUsage.InstallCache = Cache->GetCacheUsage(Args.Options);
 
 		// InstallCache can be valid while Installer is still null -- gate on Installer
 		if (Installer.IsValid() && EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToLog | EOnDemandGetCacheUsageOptions::DumpHandlesToResults))
@@ -3158,6 +3158,13 @@ FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsage
 	}
 
 	FOnDemandIoBackendStats::Get()->GetIasCacheStats(CacheUsage.StreamingCache.TotalSize, CacheUsage.StreamingCache.MaxSize);
+
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::IncludeLayout))
+	{
+		GetIasCacheLayout(CacheUsage.StreamingCache.Layout, Args.NumStreamingCacheRegions);
+	}
+#endif
 
 	return CacheUsage;
 }

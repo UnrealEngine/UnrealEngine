@@ -113,7 +113,8 @@ public:
 	virtual bool								IsEagerDefragRequired(FInstallCacheHandle& Handle) = 0;
 	virtual FResult								ConditionallyFlushInstall(FInstallCacheHandle& Handle) = 0;
 	virtual FResult								Verify() = 0;
-	virtual FOnDemandInstallCacheUsage			GetCacheUsage() = 0;
+	/** Only IncludeLayout changes the result, adding the per-block usage. */
+	virtual FOnDemandInstallCacheUsage			GetCacheUsage(EOnDemandGetCacheUsageOptions Options) = 0;
 };
 
 struct FOnDemandInstallCasConfig

@@ -77,6 +77,11 @@
 #define UE_IAD_DEBUG_CONSOLE_CMDS (1 && !NO_CVARS && !UE_BUILD_SHIPPING)
 #endif
 
+// When enabled the install cache tracks its defrag progress and last write for debug displays such as the IAX debug HUD
+#ifndef UE_IAD_CACHE_LAYOUT_DEBUG
+#define UE_IAD_CACHE_LAYOUT_DEBUG !UE_BUILD_SHIPPING
+#endif
+
 namespace UE::IoStore
 {
 /*
@@ -3230,6 +3235,19 @@ private:
 		// or prune, and only compared, so relaxed accesses are enough.
 		std::atomic<uint64>			BuildVersion{ 0 };
 		uint32						EagerDefragBlockCount{ 0 };
+#if UE_IAD_CACHE_LAYOUT_DEBUG
+		// Progress of the running defrag for debug displays, all zero or invalid when no defrag is running. Each value is
+		// read on its own, so a reader can see them from slightly different moments.
+		std::atomic<FCasBlockId>	DefragSourceBlock{ FCasBlockId::Invalid };
+		std::atomic<int32>			DefragBlockCount{ 0 };
+		std::atomic<int32>			DefraggedBlockCount{ 0 };
+		std::atomic<uint64>			DefragMoveSize{ 0 };
+		std::atomic<uint64>			DefragMovedSize{ 0 };
+		// Chunk bytes of the last write cycle, for debug displays
+		std::atomic<uint64>			LastWriteSize{ 0 };
+		// Block the last write cycle wrote chunks to, for debug displays
+		std::atomic<FCasBlockId>	LastWriteBlock{ FCasBlockId::Invalid };
+#endif
 		// See FOnDemandInstallCasConfig::PruneMinStaleRatio
 		float						PruneMinStaleRatio{ 0.0f };
 		FString						StorageCategory;
@@ -3345,7 +3363,7 @@ public:
 	virtual bool								IsEagerDefragRequired(FInstallCacheHandle& Handle) override;
 	virtual FResult								ConditionallyFlushInstall(FInstallCacheHandle& Handle) override;
 	virtual FResult								Verify() override;
-	virtual FOnDemandInstallCacheUsage			GetCacheUsage() override;
+	virtual FOnDemandInstallCacheUsage			GetCacheUsage(EOnDemandGetCacheUsageOptions Options) override;
 
 private:
 	void										RegisterConsoleCommands();
@@ -3356,7 +3374,8 @@ private:
 													const TArray<FSharedOnDemandContainer>& Containers, 
 													const TArray<TBitArray<>>& ChunkEntryIndices,
 													FCasBlockInfoMap& BlockInfoMap,
-													uint64& OutTotalReferencedBytes) const;
+													uint64& OutTotalReferencedBytes,
+													bool bVerifyReferences = true) const;
 	FResult										PurgeInternal(
 													FCacheState& CacheState, 
 													FCasBlockInfoMap& BlockInfo, 
@@ -6312,9 +6331,12 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 	const FCacheState& InCacheState,
 	const TArray<FSharedOnDemandContainer>& Containers, 
 	const TArray<TBitArray<>>& ChunkEntryIndices, 
-	FCasBlockInfoMap& BlockInfoMap, 
-	uint64& OutTotalReferencedBytes) const
+	FCasBlockInfoMap& BlockInfoMap,
+	uint64& OutTotalReferencedBytes,
+	bool bVerifyReferences) const
 {
+	// Callers that only sample the cache pass bVerifyReferences false, because a sample can race with a flush.
+	// A chunk may then point at a block written after BlockInfoMap was taken. It is skipped without an error and counted by the next sample.
 	OutTotalReferencedBytes = 0;
 
 	TConstArrayView<FSharedInstallCache> AllCachesForRead = IoStore.GetInstallCachesForRead();
@@ -6356,7 +6378,7 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 						{
 							BlockInfo->UsedSize += Entry.GetDiskSize();
 						}
-						else
+						else if (bVerifyReferences)
 						{
 							UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find CAS block info for valid CAS Location, CAS=%ls, ChunkId='%ls', Container='%ls'",
 								LexToString(InCacheState.Cas.GetType()), *LexToString(Container->ChunkIds[EntryIndex]), *Container->Name());
@@ -6369,7 +6391,7 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 			}
 
 			auto VisitChunk = 
-				[&InCacheState, &BlockInfoMap, &OutTotalReferencedBytes, &AlreadyVisitedCasChunk, &Container, &Entry, EntryIndex]
+				[&InCacheState, &BlockInfoMap, &OutTotalReferencedBytes, &AlreadyVisitedCasChunk, &Container, &Entry, EntryIndex, bVerifyReferences]
 				(const FCacheState& CacheState, const FOnDemandChunkHash& Hash, bool bSearchPending) -> bool
 			{
 				bool bFound = false;
@@ -6384,7 +6406,7 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 							FCasBlockInfo* BlockInfo = BlockInfoMap.Find(Loc.BlockId);
 							if (!BlockInfo)
 							{
-								UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find CAS block info for referenced chunk, CAS=%ls, ChunkId='%ls', Container='%ls'",
+								UE_CLOGF(bVerifyReferences, LogIoStoreOnDemand, Error, "Failed to find CAS block info for referenced chunk, CAS=%ls, ChunkId='%ls', Container='%ls'",
 									LexToString(CacheState.Cas.GetType()), *LexToString(Container->ChunkIds[EntryIndex]), *Container->Name());
 							}
 							else
@@ -6413,7 +6435,7 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 				return bFound;
 			};
 
-			if (CVars::GIoStoreOnDemandVerifyReferencedChunksOnPurge)
+			if (CVars::GIoStoreOnDemandVerifyReferencedChunksOnPurge && bVerifyReferences)
 			{
 				bool bFound = false;
 				constexpr bool bSearchPendingTrue = true;
@@ -6695,6 +6717,14 @@ FResult FOnDemandInstallCache::RewriteDefragBlock(
 			}
 
 			DefragPendingChunks.Append(MoveTemp(Buffer), ReffedChunk.Hash, ChunkCreationTime);
+
+#if UE_IAD_CACHE_LAYOUT_DEBUG
+			// Compaction also rewrites blocks but never sets the defrag source block
+			if (CacheState.DefragSourceBlock.load(std::memory_order_relaxed) == DefragBlock.BlockId)
+			{
+				CacheState.DefragMovedSize.fetch_add(ReffedChunk.DiskSize, std::memory_order_relaxed);
+			}
+#endif
 		}
 
 		FileHandle.Reset();
@@ -6791,6 +6821,14 @@ FResult FOnDemandInstallCache::Defrag(
 	ON_SCOPE_EXIT
 	{
 		CacheState.Cas.ResetAllPendingDefrag();
+
+#if UE_IAD_CACHE_LAYOUT_DEBUG
+		CacheState.DefragSourceBlock.store(FCasBlockId::Invalid, std::memory_order_relaxed);
+		CacheState.DefragBlockCount.store(0, std::memory_order_relaxed);
+		CacheState.DefraggedBlockCount.store(0, std::memory_order_relaxed);
+		CacheState.DefragMoveSize.store(0, std::memory_order_relaxed);
+		CacheState.DefragMovedSize.store(0, std::memory_order_relaxed);
+#endif
 	};
 
 	TDynamicUniqueLock<FCas> CasUniqueLock;
@@ -7031,14 +7069,26 @@ FResult FOnDemandInstallCache::Defrag(
 	// Move chunks to new blocks and delete old blocks
 	FPendingChunks DefragPendingChunks;
 	DefragPendingChunks.Configure(CacheState.PendingChunks.MaxSize, CacheState.Cas.IsChunkCreationTimeEnabled());
+#if UE_IAD_CACHE_LAYOUT_DEBUG
+	CacheState.DefragBlockCount.store(BlocksToDefrag.Num(), std::memory_order_relaxed);
+	CacheState.DefragMoveSize.store(TotalRefBytes, std::memory_order_relaxed);
+#endif
 	for (FDefragBlock& DefragBlock : BlocksToDefrag)
 	{
+#if UE_IAD_CACHE_LAYOUT_DEBUG
+		CacheState.DefragSourceBlock.store(DefragBlock.BlockId, std::memory_order_relaxed);
+#endif
+
 		const uint64 RequestedBytes = TotalBytesToFree ? *TotalBytesToFree : TotalFragmentedBytes;
 		if (FResult Result = RewriteDefragBlock(CacheState, DefragBlock, DefragPendingChunks, TotalCachedBytes, RequestedBytes); Result.HasError())
 		{
 			FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 			return Result;
 		}
+
+#if UE_IAD_CACHE_LAYOUT_DEBUG
+		CacheState.DefraggedBlockCount.fetch_add(1, std::memory_order_relaxed);
+#endif
 	}
 
 	UE_LOGF(LogIoStoreOnDemand, Display, "Defrag removed %" UINT64_FMT " fragmented bytes of %" UINT64_FMT " total bytes in %i blocks from CAS %ls.",
@@ -7507,7 +7557,7 @@ bool FOnDemandInstallCache::IsPrunePending(EOnDemandInstallCasType CasType) cons
 	return CacheState != nullptr && CacheState->IsPrunePending();
 }
 
-FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
+FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage(EOnDemandGetCacheUsageOptions Options)
 {
 	// If this is called from a thread other than the OnDemandIoStore tick thread
 	// then its possible the block info and containers may not be in sync with each other
@@ -7515,6 +7565,12 @@ FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
 	// This should only be used for debugging and telemetry purposes.
 
 	FOnDemandInstallCacheUsage CacheUsage;
+
+	// Walking the referenced content is the expensive part, so it is shared by every CAS
+	TArray<FSharedOnDemandContainer>	Containers;
+	TArray<TBitArray<>>					ChunkEntryIndices;
+	IoStore.GetReferencedContent(Containers, ChunkEntryIndices);
+	check(Containers.Num() == ChunkEntryIndices.Num());
 
 	for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
 	{
@@ -7530,13 +7586,9 @@ FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
 		FCasBlockInfoMap	BlockInfo;
 		const uint64		TotalCachedBytes = CacheState->Cas.GetBlockInfo(BlockInfo);
 
-		TArray<FSharedOnDemandContainer>	Containers;
-		TArray<TBitArray<>>					ChunkEntryIndices;
-		IoStore.GetReferencedContent(Containers, ChunkEntryIndices);
-		check(Containers.Num() == ChunkEntryIndices.Num());
-
 		uint64 ReferencedBytes = 0;
-		AddReferencesToBlocks(*CacheState, Containers, ChunkEntryIndices, BlockInfo, ReferencedBytes);
+		constexpr bool bVerifyReferences = false;
+		AddReferencesToBlocks(*CacheState, Containers, ChunkEntryIndices, BlockInfo, ReferencedBytes, bVerifyReferences);
 
 		uint64 FragmentedBytes = 0;
 		uint64 ReferencedBlockBytes = 0;
@@ -7556,6 +7608,36 @@ FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
 			}
 		}
 
+#if UE_IAD_CACHE_LAYOUT_DEBUG
+		CasUsage.NumDefragBlocks = CacheState->DefragBlockCount.load(std::memory_order_relaxed);
+		CasUsage.NumDefraggedBlocks = CacheState->DefraggedBlockCount.load(std::memory_order_relaxed);
+		CasUsage.DefragMoveSize = CacheState->DefragMoveSize.load(std::memory_order_relaxed);
+		CasUsage.DefragMovedSize = CacheState->DefragMovedSize.load(std::memory_order_relaxed);
+		CasUsage.LastWriteSize = CacheState->LastWriteSize.load(std::memory_order_relaxed);
+
+		if (EnumHasAnyFlags(Options, EOnDemandGetCacheUsageOptions::IncludeLayout))
+		{
+			const FCasBlockId DefragSourceBlock = CacheState->DefragSourceBlock.load(std::memory_order_relaxed);
+			const FCasBlockId LastWriteBlock = CacheState->LastWriteBlock.load(std::memory_order_relaxed);
+			CasUsage.Blocks.Reserve(BlockInfo.Num());
+			for (const TPair<FCasBlockId, FCasBlockInfo>& Kv : BlockInfo)
+			{
+				const FCasBlockInfo& Info = Kv.Value;
+				CasUsage.Blocks.Add(FOnDemandInstallCacheBlockUsage
+				{
+					.FileSize = Info.FileSize,
+					.UsedSize = Info.UsedSize,
+					.ReferencedSize = Info.RefSize,
+					.CreationUtcTicks = Info.CreationTime,
+					.bHasOpenHandles = Info.bHasOpenHandles,
+					.bDefragSource = Kv.Key == DefragSourceBlock,
+					.bLastWritten = Kv.Key == LastWriteBlock
+				});
+			}
+			Algo::SortBy(CasUsage.Blocks, &FOnDemandInstallCacheBlockUsage::CreationUtcTicks);
+		}
+#endif
+
 		// Read the quota once so MaxSize matches it while a resize is applying a new quota
 		const uint64 DiskQuota = CacheState->GetDiskQuota();
 		CasUsage.MaxSize = CacheState->GetMaxCacheSize(DiskQuota);
@@ -7565,6 +7647,15 @@ FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
 		CasUsage.FragmentedChunksSize = FragmentedBytes;
 		CasUsage.DiskQuota = DiskQuota;
 		CasUsage.MinDiskQuota = CacheState->MinDiskQuota;
+
+#if UE_IAD_CACHE_LAYOUT_DEBUG
+		{
+			TSharedLock Lock(CacheState->PendingChunks.SharedMutex);
+			CasUsage.PendingSize = CacheState->PendingChunks.TotalSize;
+			CasUsage.MaxPendingSize = CacheState->PendingChunks.MaxSize;
+			CasUsage.NumPendingChunks = CacheState->PendingChunks.ChunkAddrs.Num();
+		}
+#endif
 	}
 
 	return CacheUsage;
@@ -7771,6 +7862,11 @@ FResult FOnDemandInstallCache::WriteDedicatedCasBlock(
 		return Result;
 	}
 
+#if UE_IAD_CACHE_LAYOUT_DEBUG
+	// Set only on success, like the caller's LastWriteSize, so the two always describe the same write
+	CacheState.LastWriteBlock.store(DedicatedBlockId, std::memory_order_relaxed);
+#endif
+
 	return MakeValue();
 }
 
@@ -7853,6 +7949,10 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 				FOnDemandInstallCacheStats::OnFlush(CacheState.Cas.GetType(), Result, TotalCasBytes, bFromDefrag);
 				return Result;
 			}
+
+#if UE_IAD_CACHE_LAYOUT_DEBUG
+			CacheState.LastWriteSize.store(ChunkSize, std::memory_order_relaxed);
+#endif
 
 			// The dedicated block is newer than the compaction output block, so later chunks start a new one after it
 			if (Chunks.bCompactionOutput && CurrentBlockId.IsValid())
@@ -8069,6 +8169,14 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 
 		TotalJournalBytes	+= JrnlBytesWritten;
 		TotalOpCount		+= JrnlOps;
+
+#if UE_IAD_CACHE_LAYOUT_DEBUG
+		CacheState.LastWriteSize.store(CycleBytesWritten, std::memory_order_relaxed);
+		if (BytesToWrite > 0)
+		{
+			CacheState.LastWriteBlock.store(CurrentBlockId, std::memory_order_relaxed);
+		}
+#endif
 
 		const uint32 UnusedAllowance = uint32(FMath::Max(int64(0), int64(Allowance) - int64(CycleBytesWritten)));
 		Governor.EndWriteToInstallCache(UnusedAllowance, IadDemand, uint32(FMath::Min(JrnlBytesWritten, uint64(MAX_uint32))));
@@ -9714,7 +9822,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::DiskQuota", "[IoStoreOnDemand][Insta
 
 	auto GetUsage = [](IOnDemandInstallCache& Cache)
 	{
-		return Cache.GetCacheUsage().CasUsage[CasType];
+		return Cache.GetCacheUsage(EOnDemandGetCacheUsageOptions::None).CasUsage[CasType];
 	};
 
 	// Leaves the last chunks in the pending buffer, so check the size on disk with GetUsage
@@ -10194,7 +10302,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Compact", "[IoStoreOnDemand][Install
 			FScopedInstallCache Cache = OpenCache();
 			FullBlock = FAccess::FindChunk(*Cache, CasType, ChunkAddrs[8]).BlockId;
 			FirstBlockCreationTime = FAccess::GetBlockCreationTime(*Cache, CasType, FAccess::FindChunk(*Cache, CasType, ChunkAddrs[0]).BlockId);
-			const uint64 TotalSize = Cache->GetCacheUsage().CasUsage[CasType].TotalSize;
+			const uint64 TotalSize = Cache->GetCacheUsage(EOnDemandGetCacheUsageOptions::None).CasUsage[CasType].TotalSize;
 			REQUIRE(TotalSize == ChunkCount * ChunkSize);
 
 			uint64 FreedBytes = 0, RewrittenBytes = 0;
@@ -10202,7 +10310,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Compact", "[IoStoreOnDemand][Install
 			CHECK(FreedBytes == (ChunkCount - UE_ARRAY_COUNT(Kept)) * ChunkSize);
 			// The full block is left as it is
 			CHECK(RewrittenBytes == 4 * ChunkSize);
-			CHECK(Cache->GetCacheUsage().CasUsage[CasType].TotalSize == UE_ARRAY_COUNT(Kept) * ChunkSize);
+			CHECK(Cache->GetCacheUsage(EOnDemandGetCacheUsageOptions::None).CasUsage[CasType].TotalSize == UE_ARRAY_COUNT(Kept) * ChunkSize);
 
 			CHECK(FAccess::FindChunk(*Cache, CasType, ChunkAddrs[8]).BlockId == FullBlock);
 			// The chunks from block 0 and 1 share a block dated by block 0

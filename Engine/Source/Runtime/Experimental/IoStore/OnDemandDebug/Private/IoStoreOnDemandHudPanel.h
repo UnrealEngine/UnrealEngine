@@ -7,6 +7,7 @@
 #include "Debug/DebugDrawerHandle.h"
 #include "Delegates/IDelegateInstance.h"
 #include "IO/IoStoreOnDemand.h"
+#include "Tasks/Task.h"
 #include "Templates/UniquePtr.h"
 
 class UCanvas;
@@ -21,6 +22,8 @@ class FPersistentCVarSettings;
 
 namespace UE::IoStore
 {
+
+struct FCacheBarSection;
 
 class FIoStoreOnDemandHudPanel
 {
@@ -63,6 +66,18 @@ private:
 
 	/** Samples the HTTP throughput, advances the history by the sample-marker delta (buckets elapsed since the last poll), and returns this frame's readout. */
 	FThroughputReadout UpdateThroughputHistory();
+
+	/**
+	 * Returns the last finished sample of the cache usage with its layout. A new sample starts on a background task once
+	 * iax.HudCacheLayoutInterval has passed, as it walks every referenced chunk and takes too long for the game thread.
+	 */
+	const FOnDemandCacheUsage& UpdateCacheLayout();
+
+	/** Adds a section for each cache in the latest UpdateCacheLayout sample that has something in memory or on disk. */
+	void GatherCacheBarSections(TArray<FCacheBarSection>& OutSections);
+
+	/** Draws the iax.ShowCacheBars strip of cache bars across the bottom of the screen. */
+	void DrawCacheBarStrip(UCanvas* Canvas, APlayerController* PlayerController);
 
 	FDebugDrawerHandle DebugDrawDelegateHandle;
 
@@ -108,6 +123,18 @@ private:
 	/** False until the first poll seeds LastRecvSampleMarker, so the pre-existing backlog is not treated as a catch-up burst. */
 	bool bHasThroughputBaseline = false;
 
+	/** Last cache usage sampled by UpdateCacheLayout. */
+	FOnDemandCacheUsage CacheLayoutUsage;
+
+	/** The cache usage sample in flight, if any. Only one runs at a time. */
+	UE::Tasks::TTask<FOnDemandCacheUsage> CacheLayoutTask;
+
+	/** Platform seconds when the last UpdateCacheLayout sample started, negative before the first one. */
+	double LastCacheLayoutSampleSeconds = -1.0;
+
+	/** The IAS memory cache gauge is highlighted until this time, after a sample shows that more bytes were dropped. */
+	double StreamingDropHighlightEndSeconds = 0.0;
+
 	/** Tracks a stable width for the panel that may be a bit wider than the panel strictly needs so we avoid frequent and distracting resizing. */
 	float StableBoxWidth = 0.0f;
 
@@ -124,6 +151,9 @@ private:
 
 		float Update(bool bWantsVisible, float TargetHoverScale);
 	} Fade;
+
+	/** Fades the iax.ShowCacheBars strip, apart from the main hud. */
+	FFade CacheBarStripFade;
 };
 
 } // namespace UE::IoStore

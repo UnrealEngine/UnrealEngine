@@ -14,8 +14,15 @@ struct FIoHash;
 
 #define UE_ALLOW_DROP_CACHE !UE_BUILD_SHIPPING
 
+// When enabled the IAS cache tracks its layout and write counters for debug displays such as the IAX debug HUD
+#ifndef UE_IAS_CACHE_LAYOUT_DEBUG
+#define UE_IAS_CACHE_LAYOUT_DEBUG !UE_BUILD_SHIPPING
+#endif
+
 namespace UE::IoStore
 {
+
+struct FOnDemandStreamingCacheLayout;
 
 struct FIasCacheConfig
 {
@@ -90,5 +97,13 @@ public:
 };
 
 TUniquePtr<IIasCache> MakeIasCache(const TCHAR* RootDir, const FIasCacheConfig& Config, class IDiskCacheGovernor& Governor);
+
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+/**
+ * Fills OutLayout from the first live IAS cache, for debug displays. Walks every cache entry under the cache locks.
+ * @return False if there is no live cache, in which case OutLayout is left invalid.
+ */
+bool GetIasCacheLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumRegions);
+#endif
 
 } // namespace UE::IoStore

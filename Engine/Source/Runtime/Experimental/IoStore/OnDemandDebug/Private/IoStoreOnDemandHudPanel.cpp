@@ -131,12 +131,33 @@ static FAutoConsoleVariableRef CVar_IaxHudScale(
 	TEXT("Scale of the IAX debug hud as a percentage. 100 = normal size, 50 = half size."),
 	ECVF_Default);
 
+static bool GIaxHudShowCacheLayout = false;
+static FAutoConsoleVariableRef CVar_IaxHudShowCacheLayout(
+	TEXT("iax.HudShowCacheLayout"),
+	GIaxHudShowCacheLayout,
+	TEXT("Show bars of the IAS streaming cache ring buffer and the IAD install cache blocks in the IAX debug hud."),
+	ECVF_Default);
+
+static bool GIaxShowCacheBars = false;
+static FAutoConsoleVariableRef CVar_IaxShowCacheBars(
+	TEXT("iax.ShowCacheBars"),
+	GIaxShowCacheBars,
+	TEXT("Show the IAS and IAD cache bars along the bottom of the screen, with or without the IAX debug hud. While it is on, the hud leaves out its own cache bars."),
+	ECVF_Default);
+
+static float GIaxHudCacheLayoutInterval = 0.5f;
+static FAutoConsoleVariableRef CVar_IaxHudCacheLayoutInterval(
+	TEXT("iax.HudCacheLayoutInterval"),
+	GIaxHudCacheLayoutInterval,
+	TEXT("Seconds between samples of the cache layout shown by iax.HudShowCacheLayout. Each sample walks every cache entry."),
+	ECVF_Default);
+
 #if !UE_BUILD_SHIPPING
 
 /**
  * The hud customization cvars persisted across sessions, managed by the panel's FPersistentCVarSettings. The
- * names double as the keys written to its config section. The top-level iax.ShowDebugHud visibility toggle is
- * deliberately absent, so a debug hud left on does not silently reappear next session.
+ * names double as the keys written to its config section. The top-level iax.ShowDebugHud and iax.ShowCacheBars
+ * visibility toggles are deliberately absent, so a debug hud left on does not silently reappear next session.
  */
 static const TCHAR* const GHudPersistentCVarNames[] =
 {
@@ -153,6 +174,8 @@ static const TCHAR* const GHudPersistentCVarNames[] =
 	TEXT("iax.HudStatDetail"),
 	TEXT("iax.HudHostGroupDetail"),
 	TEXT("iax.HudScale"),
+	TEXT("iax.HudShowCacheLayout"),
+	TEXT("iax.HudCacheLayoutInterval"),
 };
 
 #endif // !UE_BUILD_SHIPPING
@@ -178,8 +201,72 @@ static constexpr double MaxFadeDeltaTimeSeconds = 0.1;
  */
 static constexpr float HoverAreaExpansion = 8.0f;
 
+/** Hud box background opacity that DefaultGraphBackgroundAlpha is matched to. */
+static constexpr float DefaultPanelAlpha = 0.82f;
+
+/** Graph and cache bar background opacity for a hud box background of DefaultPanelAlpha. Both scale with iax.HudOpacity.Background. */
+static constexpr float DefaultGraphBackgroundAlpha = 0.9f;
+
 /** Horizontal gap between the columns of a stat line row, in natural (unscaled) units. */
 static constexpr float StatColumnGap = 14.0f;
+
+/** Horizontal gap between the colored segments of a cache bar label, in natural (unscaled) units. */
+static constexpr float CacheLabelSegmentGap = 10.0f;
+
+/** Number of equal-size regions the IAS ring buffer layout is sampled into. The bar sums them into its own segments, so this sets the finest detail it can show. */
+static constexpr int32 NumStreamingCacheRegions = 4096;
+
+/** Narrowest IAS bar segment, in pixels, that keeps a 1px gap after it, so at least 2px of fill shows. */
+static constexpr double MinGappedStreamingSegmentWidth = 3.0;
+
+/** Largest share of its width the IAS bar may lose so its gapped segments are whole pixels wide. Beyond it, the segments touch and fill the bar. */
+static constexpr double MaxStreamingBarShortfall = 0.1;
+
+/** Height of a cache bar, in natural (unscaled) units. */
+static constexpr float CacheBarHeight = 14.0f;
+
+/** Narrowest the cache bars may be, in natural (unscaled) units. */
+static constexpr float MinCacheBarWidth = 320.0f;
+
+/** Share of a cache row used by the memory cache gauge. */
+static constexpr double MemoryGaugeFraction = 0.12;
+
+/** Widest the memory cache gauge may be, in natural (unscaled) units, so a wide cache bar strip gives the room to the disk bar. */
+static constexpr double MaxMemoryGaugeWidth = 100.0;
+
+/**
+ * Space the cache bar strip leaves free at the right of the screen, in pixels. Not scaled, as it makes room for
+ * other debug huds in the bottom right corner, such as the PlatformWrite hud, which don't follow iax.HudScale.
+ */
+static constexpr float CacheBarStripRightReserve = 280.0f;
+
+/** Gap between the memory cache gauge and the disk bar, in natural (unscaled) units. */
+static constexpr float MemoryGaugeGap = 5.0f;
+
+/** How far the IAS write head markers stick out above and below the disk bar, in natural (unscaled) units. */
+static constexpr float StreamingHeadMarkerLength = 3.0f;
+
+/** Narrowest IAS region or IAD block, in pixels, that gives up its right edge for the 1px gap between neighbors. Narrower ones touch, so they don't vanish. */
+static constexpr double MinGappedSpanWidth = 4.0;
+
+/** How long the memory gauge frame stays red after a sample shows new dropped bytes. */
+static constexpr double DropHighlightSeconds = 1.5;
+
+/** Colors of the cache bars and their labels, before the hud opacity scale is applied. */
+static const FLinearColor CacheLabelColor(0.65f, 0.65f, 0.65f, 1.0f);
+static const FLinearColor CacheTitleColor(0.9f, 0.9f, 0.9f, 1.0f);
+static const FLinearColor StreamingNewestColor(0.45f, 0.8f, 1.0f, 1.0f);
+static const FLinearColor StreamingRecentColor(0.25f, 0.5f, 0.8f, 1.0f);
+static const FLinearColor StreamingOldestColor(0.12f, 0.22f, 0.5f, 1.0f);
+static const FLinearColor StreamingHeadColor(1.0f, 1.0f, 1.0f, 1.0f);
+static const FLinearColor StreamingPendingColor(0.75f, 0.6f, 1.0f, 1.0f);
+static const FLinearColor InstallReferencedColor(0.3f, 0.8f, 0.35f, 1.0f);
+static const FLinearColor InstallPurgeableColor(0.85f, 0.6f, 0.2f, 1.0f);
+static const FLinearColor InstallDeadColor(0.8f, 0.2f, 0.2f, 1.0f);
+static const FLinearColor InstallReserveColor(0.35f, 0.35f, 0.35f, 0.5f);
+static const FLinearColor InstallDefragColor(0.0f, 1.0f, 1.0f, 1.0f);
+static const FLinearColor InstallLastWriteColor(1.0f, 1.0f, 1.0f, 1.0f);
+static const FLinearColor CacheLossColor(1.0f, 0.35f, 0.3f, 1.0f);
 
 } // namespace HudConstants
 
@@ -629,6 +716,24 @@ static bool IsMouseOverHud(const APlayerController* PlayerController, FVector2D 
 	return FBox2D(BoxPosition, BoxPosition + BoxSize).ExpandBy(HudConstants::HoverAreaExpansion).IsInsideOrOn(MousePosition);
 }
 
+/** Opacity of the graph and cache bar backgrounds from iax.HudOpacity.Background, before the hud opacity scale is applied. */
+static float GetGraphBackgroundAlpha()
+{
+	const float PanelAlpha = float(FMath::Clamp(GIaxHudOpacityBackground, 0, 100)) / 100.0f;
+	return FMath::Clamp(PanelAlpha * (HudConstants::DefaultGraphBackgroundAlpha / HudConstants::DefaultPanelAlpha), 0.0f, 1.0f);
+}
+
+/** Draws the semi-transparent background and 1px black border of a hud box. */
+static void DrawHudBackground(UCanvas* Canvas, FVector2D Position, FVector2D Size, float OpacityScale)
+{
+	const float PanelAlpha = float(FMath::Clamp(GIaxHudOpacityBackground, 0, 100)) / 100.0f;
+	FCanvasTileItem Background(Position, Size, WithScaledAlpha(FLinearColor(0.08f, 0.08f, 0.08f, PanelAlpha), OpacityScale));
+	Background.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Background);
+
+	DrawTranslucentBox(Canvas, Position, Size, 1.0f, WithScaledAlpha(FLinearColor::Black, OpacityScale));
+}
+
 /** Natural (unscaled) width of Text in Font. */
 static float MeasureTextWidth(UCanvas* Canvas, const UFont* Font, const FString& Text)
 {
@@ -786,6 +891,537 @@ static void DrawStatLines(
 	}
 }
 
+/** Sizes shared by the hud panel and the cache bar strip, in pixels at the current hud scale. */
+struct FHudLayoutMetrics
+{
+	float ScaleFactor = 1.0f;
+	float LineHeight = 0.0f;
+	float LineSpacing = 0.0f;
+	float Padding = 0.0f;
+	float GraphGap = 0.0f;
+	float LabelGap = 0.0f;
+	float CacheBarHeight = 0.0f;
+
+	/** Distance from the screen edge. Not scaled. */
+	float Margin = 30.0f;
+};
+
+/** Scales the hud's natural (unscaled) sizes by ScaleFactor. */
+static FHudLayoutMetrics MakeHudLayoutMetrics(const UFont* Font, float ScaleFactor)
+{
+	FHudLayoutMetrics Metrics;
+	Metrics.ScaleFactor = ScaleFactor;
+	Metrics.LineHeight = Font->GetMaxCharHeight() * ScaleFactor;
+	Metrics.LineSpacing = 1.0f * ScaleFactor;
+	Metrics.Padding = 6.0f * ScaleFactor;
+	Metrics.GraphGap = 6.0f * ScaleFactor;
+	Metrics.LabelGap = 4.0f * ScaleFactor;
+	Metrics.CacheBarHeight = HudConstants::CacheBarHeight * ScaleFactor;
+	return Metrics;
+}
+
+/** One colored piece of a cache bar label. */
+struct FCacheLabelSegment
+{
+	FString Text;
+	FLinearColor Color = FLinearColor::White;
+};
+
+/** The two label lines and the data drawn for one cache bar. Points into the panel's sampled cache usage. */
+struct FCacheBarSection
+{
+	TArray<FCacheLabelSegment> Summary;
+	TArray<FCacheLabelSegment> Legend;
+
+	/** The cache drawn by the disk bar. Only one of the two is set. */
+	const FOnDemandStreamingCacheLayout* StreamingLayout = nullptr;
+	const FOnDemandInstallCacheUsage::FCasUsage* InstallUsage = nullptr;
+
+	/** The memory cache in front of the disk cache, drawn as its own gauge left of the disk bar. */
+	uint64 MemoryUsedBytes = 0;
+	uint64 MemoryMaxBytes = 0;
+
+	/** The memory cache dropped data recently, so its gauge gets a red frame. */
+	bool bMemoryDropping = false;
+};
+
+/** Formats a byte count in MiB, or in GiB from 1 GiB up. */
+static FString FormatCacheBytes(uint64 Bytes)
+{
+	if (Bytes >= (1ull << 30))
+	{
+		return FString::Printf(TEXT("%.2f GiB"), double(Bytes) / double(1ull << 30));
+	}
+	return FString::Printf(TEXT("%.1f MiB"), double(Bytes) / double(1ull << 20));
+}
+
+enum class ECacheShareAccuracy : uint8
+{
+	Exact,
+	Approximate,
+};
+
+/** Formats a labeled byte count followed by its share of TotalBytes, for example "pinned 88.0 MiB 34%", or "dead ~2.1 MiB ~0.1%" when approximate. */
+static FString FormatCacheShare(const TCHAR* Label, uint64 Bytes, uint64 TotalBytes, ECacheShareAccuracy Accuracy = ECacheShareAccuracy::Exact)
+{
+	const double Percent = TotalBytes > 0 ? 100.0 * double(Bytes) / double(TotalBytes) : 0.0;
+	const TCHAR* Approx = Accuracy == ECacheShareAccuracy::Approximate ? TEXT("~") : TEXT("");
+
+	// Small shares keep a decimal, so they don't all read as 0% next to a large free space
+	if (Percent < 9.95)
+	{
+		return FString::Printf(TEXT("%s %s%s %s%.1f%%"), Label, Approx, *FormatCacheBytes(Bytes), Approx, Percent);
+	}
+	return FString::Printf(TEXT("%s %s%s %s%.0f%%"), Label, Approx, *FormatCacheBytes(Bytes), Approx, Percent);
+}
+
+/** Bytes the full width of the IAD bar stands for, so the legend shares match the bar. */
+static uint64 GetInstallCacheBarScaleBytes(const FOnDemandInstallCacheUsage::FCasUsage& CasUsage)
+{
+	return FMath::Max3(CasUsage.DiskQuota, CasUsage.MaxSize, CasUsage.TotalSize);
+}
+
+/** Natural (unscaled) width of the segments when drawn in one row. */
+static float MeasureCacheLabelWidth(UCanvas* Canvas, const UFont* Font, TConstArrayView<FCacheLabelSegment> Segments)
+{
+	float Width = 0.0f;
+	for (const FCacheLabelSegment& Segment : Segments)
+	{
+		Width += MeasureTextWidth(Canvas, Font, Segment.Text);
+	}
+	return Width + HudConstants::CacheLabelSegmentGap * float(FMath::Max(Segments.Num() - 1, 0));
+}
+
+/** Draws the segments left to right in one row from Position, each in its own color. */
+static void DrawCacheLabel(
+	UCanvas* Canvas,
+	const UFont* Font,
+	TConstArrayView<FCacheLabelSegment> Segments,
+	FVector2D Position,
+	float ScaleFactor,
+	float OpacityScale)
+{
+	for (const FCacheLabelSegment& Segment : Segments)
+	{
+		DrawStatText(Canvas, Font, Segment.Text, Position, ScaleFactor, WithScaledAlpha(Segment.Color, OpacityScale));
+		Position.X += (MeasureTextWidth(Canvas, Font, Segment.Text) + HudConstants::CacheLabelSegmentGap) * ScaleFactor;
+	}
+}
+
+/** Returns X1 pulled in by the 1px gap that separates a span from its right neighbor, or X1 unchanged if the span is too narrow to spare it. */
+static double GetGappedSpanEndX(double X0, double X1)
+{
+	return X1 - X0 >= HudConstants::MinGappedSpanWidth ? X1 - 1.0 : X1;
+}
+
+/** Fills the span from X0 to X1 with a translucent tile. Empty spans draw nothing. */
+static void DrawCacheBarSpan(UCanvas* Canvas, double X0, double X1, double Y, double Height, const FLinearColor& Color)
+{
+	if (X1 <= X0 || Height <= 0.0)
+	{
+		return;
+	}
+
+	FCanvasTileItem Tile(FVector2D(X0, Y), FVector2D(X1 - X0, Height), Color);
+	Tile.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Tile);
+}
+
+/** Fills the labels and bar data of the IAS streaming cache section from its sampled layout. */
+static void BuildStreamingCacheSection(const FOnDemandStreamingCacheLayout& Layout, FCacheBarSection& OutSection)
+{
+	uint64 UsedBytes = 0;
+	for (uint64 RegionBytes : Layout.RegionBytes)
+	{
+		UsedBytes += RegionBytes;
+	}
+
+	const double HeadPercent = Layout.DataSize > 0 ? 100.0 * double(Layout.WriteOffset) / double(Layout.DataSize) : 0.0;
+
+	OutSection.StreamingLayout = &Layout;
+	OutSection.MemoryUsedBytes = Layout.PendingBytes;
+	OutSection.MemoryMaxBytes = Layout.PendingMaxBytes;
+	OutSection.Summary =
+	{
+		{ TEXT("IAS cache"), HudConstants::CacheTitleColor },
+		{ FString::Printf(TEXT("memory %s / %s (%d)"), *FormatCacheBytes(Layout.PendingBytes), *FormatCacheBytes(Layout.PendingMaxBytes), Layout.NumPendingEntries), HudConstants::StreamingPendingColor },
+		{ FString::Printf(TEXT("disk %s / %s (%d)"), *FormatCacheBytes(UsedBytes), *FormatCacheBytes(Layout.DataSize), Layout.NumEntries), HudConstants::StreamingNewestColor },
+		{ FString::Printf(TEXT("head at %.0f%%"), HeadPercent), HudConstants::StreamingHeadColor },
+		{ FString::Printf(TEXT("wrapped %ux"), Layout.WrapCount), HudConstants::CacheLabelColor },
+		{ FString::Printf(TEXT("last write %s"), *FormatCacheBytes(Layout.LastWriteBytes)), HudConstants::CacheLabelColor },
+	};
+	OutSection.Legend =
+	{
+		{ TEXT("disk newest"), HudConstants::StreamingNewestColor },
+		{ TEXT("disk oldest"), HudConstants::StreamingOldestColor },
+		{ FString::Printf(TEXT("written %s"), *FormatCacheBytes(Layout.WrittenBytes)), HudConstants::CacheLabelColor },
+		{ FString::Printf(TEXT("overwritten %s"), *FormatCacheBytes(Layout.OverwrittenBytes)), HudConstants::CacheLabelColor },
+		{ FString::Printf(TEXT("dropped %s"), *FormatCacheBytes(Layout.DroppedBytes)), Layout.DroppedBytes > 0 ? HudConstants::CacheLossColor : HudConstants::CacheLabelColor },
+	};
+
+	if (Layout.EvictedBytes > 0)
+	{
+		OutSection.Legend.Add({ FString::Printf(TEXT("evicted %s"), *FormatCacheBytes(Layout.EvictedBytes)), HudConstants::CacheLossColor });
+	}
+}
+
+/** Fills the labels and bar data of one IAD install cache section from its sampled CAS usage. */
+static void BuildInstallCacheSection(const FOnDemandInstallCacheUsage::FCasUsage& CasUsage, FCacheBarSection& OutSection)
+{
+	uint64 ReferencedBytes = 0;
+	uint64 PurgeableBytes = 0;
+	uint64 DeadBytes = 0;
+	int32 NumOpenBlocks = 0;
+	for (const FOnDemandInstallCacheBlockUsage& Block : CasUsage.Blocks)
+	{
+		const uint64 UsedSize = FMath::Min(Block.UsedSize, Block.FileSize);
+		const uint64 ReferencedSize = FMath::Min(Block.ReferencedSize, UsedSize);
+		ReferencedBytes += ReferencedSize;
+		PurgeableBytes += UsedSize - ReferencedSize;
+		DeadBytes += Block.FileSize - UsedSize;
+		NumOpenBlocks += Block.bHasOpenHandles ? 1 : 0;
+	}
+
+	OutSection.InstallUsage = &CasUsage;
+	OutSection.MemoryUsedBytes = CasUsage.PendingSize;
+	OutSection.MemoryMaxBytes = CasUsage.MaxPendingSize;
+	OutSection.Summary =
+	{
+		{ FString::Printf(TEXT("IAD cache (%s)"), LexToString(CasUsage.CasType)), HudConstants::CacheTitleColor },
+		{ FString::Printf(TEXT("memory %s / %s (%d)"), *FormatCacheBytes(CasUsage.PendingSize), *FormatCacheBytes(CasUsage.MaxPendingSize), CasUsage.NumPendingChunks), HudConstants::StreamingPendingColor },
+		{ FString::Printf(TEXT("disk %s / %s (%d blocks)"), *FormatCacheBytes(CasUsage.TotalSize), *FormatCacheBytes(CasUsage.MaxSize), CasUsage.Blocks.Num()), HudConstants::CacheLabelColor },
+		{ FString::Printf(TEXT("%d open"), NumOpenBlocks), HudConstants::StreamingHeadColor },
+		{ FString::Printf(TEXT("last write %s"), *FormatCacheBytes(CasUsage.LastWriteSize)), HudConstants::InstallLastWriteColor },
+	};
+
+	if (CasUsage.NumDefragBlocks > 0)
+	{
+		OutSection.Summary.Add({ FString::Printf(TEXT("defrag %d/%d blocks, %s / %s moved"),
+			CasUsage.NumDefraggedBlocks, CasUsage.NumDefragBlocks, *FormatCacheBytes(CasUsage.DefragMovedSize), *FormatCacheBytes(CasUsage.DefragMoveSize)),
+			HudConstants::InstallDefragColor });
+	}
+
+	const uint64 ScaleBytes = GetInstallCacheBarScaleBytes(CasUsage);
+	OutSection.Legend =
+	{
+		{ FormatCacheShare(TEXT("pinned"), ReferencedBytes, ScaleBytes), HudConstants::InstallReferencedColor },
+		{ FormatCacheShare(TEXT("unreferenced"), PurgeableBytes, ScaleBytes), HudConstants::InstallPurgeableColor },
+		// Cached chunks of containers that are not loaded are not counted as used, so they show as dead
+		{ FormatCacheShare(TEXT("dead"), DeadBytes, ScaleBytes, ECacheShareAccuracy::Approximate), HudConstants::InstallDeadColor },
+		{ FormatCacheShare(TEXT("free"), CasUsage.MaxSize > CasUsage.TotalSize ? CasUsage.MaxSize - CasUsage.TotalSize : 0, ScaleBytes), HudConstants::CacheLabelColor },
+	};
+
+	if (CasUsage.DiskQuota > CasUsage.MaxSize)
+	{
+		OutSection.Legend.Add({ FormatCacheShare(TEXT("defrag reserve"), CasUsage.DiskQuota - CasUsage.MaxSize, ScaleBytes), HudConstants::InstallReserveColor });
+	}
+}
+
+/**
+ * Draws how full a memory cache is, filling from the left. The fill rounds up so any pending data shows at least one
+ * pixel. Pending data can briefly overshoot the maximum.
+ */
+static void DrawMemoryCacheGauge(UCanvas* Canvas, FVector2D Origin, FVector2D Size, uint64 UsedBytes, uint64 MaxBytes, float OpacityScale)
+{
+	if (MaxBytes == 0 || UsedBytes == 0)
+	{
+		return;
+	}
+
+	const double Fill = FMath::Clamp(double(UsedBytes) / double(MaxBytes), 0.0, 1.0);
+	const double FillWidth = FMath::Min(FMath::CeilToDouble(Size.X * Fill), Size.X);
+	DrawCacheBarSpan(Canvas, Origin.X, Origin.X + FillWidth, Origin.Y, Size.Y, WithScaledAlpha(HudConstants::StreamingPendingColor, OpacityScale));
+}
+
+/** How the IAS ring buffer bar is split into segments, and how wide it is drawn. */
+struct FStreamingCacheBarGeometry
+{
+	/** Segments across the bar, each covering an equal share of the ring buffer. */
+	int32 NumSegments = 0;
+	/** Whole-pixel width of each segment including its 1px gap, or 0 when the segments touch and their edges are rounded to pixels instead. */
+	double SegmentWidth = 0.0;
+	/** Whole-pixel width of the bar. With gaps it is the segment width times the count, so it can be shorter than the space it was given. */
+	double Width = 0.0;
+};
+
+/**
+ * Splits the IAS bar into one segment per memory budget of disk. The segments get whole-pixel widths and 1px gaps when
+ * each is at least MinGappedStreamingSegmentWidth wide and the bar loses at most MaxStreamingBarShortfall of its width.
+ * Otherwise they touch and fill the bar. Without a memory budget, the bar has one segment per pixel.
+ */
+static FStreamingCacheBarGeometry GetStreamingCacheBarGeometry(const FOnDemandStreamingCacheLayout& Layout, double MaxWidth)
+{
+	FStreamingCacheBarGeometry Geometry;
+	Geometry.Width = FMath::FloorToDouble(MaxWidth);
+	const int32 MaxSegments = int32(Geometry.Width);
+	if (MaxSegments <= 0 || Layout.DataSize == 0)
+	{
+		return Geometry;
+	}
+
+	if (Layout.PendingMaxBytes == 0)
+	{
+		Geometry.NumSegments = MaxSegments;
+		return Geometry;
+	}
+
+	const uint64 MemorySizedSegments = (Layout.DataSize + Layout.PendingMaxBytes / 2) / Layout.PendingMaxBytes;
+	Geometry.NumSegments = int32(FMath::Clamp<uint64>(MemorySizedSegments, 1, uint64(MaxSegments)));
+	const double SegmentWidth = FMath::FloorToDouble(Geometry.Width / double(Geometry.NumSegments));
+	const double GappedWidth = SegmentWidth * double(Geometry.NumSegments);
+	if (SegmentWidth >= HudConstants::MinGappedStreamingSegmentWidth && GappedWidth >= Geometry.Width * (1.0 - HudConstants::MaxStreamingBarShortfall))
+	{
+		Geometry.SegmentWidth = SegmentWidth;
+		Geometry.Width = GappedWidth;
+	}
+	return Geometry;
+}
+
+/** Returns the bytes of entries from ByteStart up to ByteEnd, taking each sampled region's bytes as spread evenly across it. */
+static double GetStreamingCacheBytesInRange(const FOnDemandStreamingCacheLayout& Layout, uint64 ByteStart, uint64 ByteEnd)
+{
+	const int32 NumRegions = Layout.RegionBytes.Num();
+	const uint64 RegionSize = FMath::DivideAndRoundUp(Layout.DataSize, uint64(NumRegions));
+	double Bytes = 0.0;
+	for (uint64 Region = ByteStart / RegionSize; Region < uint64(NumRegions) && Region * RegionSize < ByteEnd; Region++)
+	{
+		const uint64 RegionStart = Region * RegionSize;
+		const uint64 RegionEnd = FMath::Min(RegionStart + RegionSize, Layout.DataSize);
+		const uint64 OverlapStart = FMath::Max(RegionStart, ByteStart);
+		const uint64 OverlapEnd = FMath::Min(RegionEnd, ByteEnd);
+		if (OverlapEnd > OverlapStart)
+		{
+			Bytes += double(Layout.RegionBytes[int32(Region)]) * double(OverlapEnd - OverlapStart) / double(RegionEnd - RegionStart);
+		}
+	}
+	return Bytes;
+}
+
+/**
+ * Draws the IAS disk ring buffer. A segment's height is how full it is, and its color is how long ago the write head
+ * passed it. The data just in front of the head is the oldest, and the head overwrites it next.
+ */
+static void DrawStreamingCacheBar(
+	UCanvas* Canvas,
+	FVector2D Origin,
+	FVector2D Size,
+	const FStreamingCacheBarGeometry& Geometry,
+	const FOnDemandStreamingCacheLayout& Layout,
+	float ScaleFactor,
+	float OpacityScale)
+{
+	const int32 NumSegments = Geometry.NumSegments;
+	if (NumSegments == 0 || Layout.RegionBytes.Num() == 0 || Layout.DataSize == 0)
+	{
+		return;
+	}
+
+	auto GetSegmentStartOffset = [&Layout, NumSegments](int32 SegmentIndex) -> uint64
+	{
+		return Layout.DataSize * uint64(SegmentIndex) / uint64(NumSegments);
+	};
+	auto GetSegmentIndex = [&Layout, NumSegments](uint64 Offset) -> int32
+	{
+		return FMath::Min(int32(((Offset + 1) * uint64(NumSegments) - 1) / Layout.DataSize), NumSegments - 1);
+	};
+	auto GetSegmentStartX = [Origin, Size, &Geometry](int32 SegmentIndex) -> double
+	{
+		if (Geometry.SegmentWidth > 0.0)
+		{
+			return Origin.X + Geometry.SegmentWidth * double(SegmentIndex);
+		}
+		return SnapSlotEdgeX(Origin.X, Size.X, Geometry.NumSegments, SegmentIndex);
+	};
+	// With gaps, a segment gives up its right pixel to the gap before the next one
+	auto GetSegmentEndX = [&GetSegmentStartX, &Geometry](int32 SegmentIndex) -> double
+	{
+		const double EndX = GetSegmentStartX(SegmentIndex + 1);
+		return Geometry.SegmentWidth > 0.0 ? EndX - 1.0 : EndX;
+	};
+
+	// The segment holding the last byte written, which is behind the head and wraps to the end of the ring at offset 0.
+	const uint64 LastWrittenOffset = (Layout.WriteOffset + Layout.DataSize - 1) % Layout.DataSize;
+	const int32 NewestSegmentIndex = GetSegmentIndex(LastWrittenOffset);
+	bool bNewestSegmentHasData = false;
+
+	for (int32 SegmentIndex = 0; SegmentIndex < NumSegments; SegmentIndex++)
+	{
+		const uint64 SegmentStart = GetSegmentStartOffset(SegmentIndex);
+		const uint64 SegmentEnd = GetSegmentStartOffset(SegmentIndex + 1);
+		if (SegmentEnd <= SegmentStart)
+		{
+			continue;
+		}
+
+		const double Fill = FMath::Clamp(GetStreamingCacheBytesInRange(Layout, SegmentStart, SegmentEnd) / double(SegmentEnd - SegmentStart), 0.0, 1.0);
+		if (Fill <= 0.0)
+		{
+			continue;
+		}
+
+		// The newest segment gets its own color so a partly written segment stands out from the older ones.
+		FLinearColor Color = HudConstants::StreamingNewestColor;
+		if (SegmentIndex == NewestSegmentIndex)
+		{
+			bNewestSegmentHasData = true;
+		}
+		else
+		{
+			const uint64 SegmentCenter = SegmentStart + (SegmentEnd - SegmentStart) / 2;
+			const uint64 BytesBehindHead = (Layout.WriteOffset + Layout.DataSize - SegmentCenter) % Layout.DataSize;
+			const float Age = float(double(BytesBehindHead) / double(Layout.DataSize));
+			Color = FMath::Lerp(HudConstants::StreamingRecentColor, HudConstants::StreamingOldestColor, Age);
+		}
+
+		const double Height = FMath::Max(1.0, FMath::RoundToDouble(Size.Y * Fill));
+		DrawCacheBarSpan(Canvas, GetSegmentStartX(SegmentIndex), GetSegmentEndX(SegmentIndex), Origin.Y + Size.Y - Height, Height, WithScaledAlpha(Color, OpacityScale));
+	}
+
+	// The head can be anywhere inside the newest segment, so it is marked at the segment's right edge, in the gap after
+	// it, to line up with the newest color. Before the first write there is no newest segment, so it marks the start of
+	// the segment the head writes next.
+	const double HeadX = bNewestSegmentHasData ? GetSegmentEndX(NewestSegmentIndex) : GetSegmentStartX(GetSegmentIndex(Layout.WriteOffset));
+
+	// Drawn as markers above and below the bar, so it never covers the region it is writing.
+	const double HeadMarkerLength = HudConstants::StreamingHeadMarkerLength * ScaleFactor;
+	const FLinearColor HeadColor = WithScaledAlpha(HudConstants::StreamingHeadColor, OpacityScale);
+	DrawCacheBarSpan(Canvas, HeadX, HeadX + 1.0, Origin.Y - HeadMarkerLength, HeadMarkerLength, HeadColor);
+	DrawCacheBarSpan(Canvas, HeadX, HeadX + 1.0, Origin.Y + Size.Y, HeadMarkerLength, HeadColor);
+}
+
+/**
+ * Draws the IAD CAS blocks oldest first, each as wide as its file. A block is split into the bytes content handles
+ * reference, the valid bytes nothing references (a purge frees them) and the dead bytes (only a defrag frees them).
+ * The block a running defrag is moving chunks out of is underlined below the bar, and the block the last write went
+ * to is overlined above it.
+ */
+static void DrawInstallCacheBar(UCanvas* Canvas, FVector2D Origin, FVector2D Size, const FOnDemandInstallCacheUsage::FCasUsage& CasUsage, float OpacityScale)
+{
+	const uint64 ScaleBytes = GetInstallCacheBarScaleBytes(CasUsage);
+	if (ScaleBytes == 0)
+	{
+		return;
+	}
+
+	auto BytesToX = [Origin, Size, ScaleBytes](uint64 Bytes) -> double
+	{
+		return FMath::RoundToDouble(Origin.X + Size.X * double(Bytes) / double(ScaleBytes));
+	};
+
+	if (CasUsage.DiskQuota > CasUsage.MaxSize)
+	{
+		DrawCacheBarSpan(Canvas, BytesToX(CasUsage.MaxSize), Origin.X + Size.X, Origin.Y, Size.Y, WithScaledAlpha(HudConstants::InstallReserveColor, OpacityScale));
+	}
+
+	uint64 BlockStart = 0;
+	for (const FOnDemandInstallCacheBlockUsage& Block : CasUsage.Blocks)
+	{
+		const uint64 UsedEnd = BlockStart + FMath::Min(Block.UsedSize, Block.FileSize);
+		const uint64 ReferencedEnd = FMath::Min(BlockStart + Block.ReferencedSize, UsedEnd);
+		const uint64 BlockEnd = BlockStart + Block.FileSize;
+
+		// The block's spans stop short of the gap that separates it from the next block.
+		const double BlockX0 = BytesToX(BlockStart);
+		const double BlockX1 = GetGappedSpanEndX(BlockX0, BytesToX(BlockEnd));
+		const double ReferencedEndX = FMath::Min(BytesToX(ReferencedEnd), BlockX1);
+		const double UsedEndX = FMath::Min(BytesToX(UsedEnd), BlockX1);
+
+		DrawCacheBarSpan(Canvas, BlockX0, ReferencedEndX, Origin.Y, Size.Y, WithScaledAlpha(HudConstants::InstallReferencedColor, OpacityScale));
+		DrawCacheBarSpan(Canvas, ReferencedEndX, UsedEndX, Origin.Y, Size.Y, WithScaledAlpha(HudConstants::InstallPurgeableColor, OpacityScale));
+		DrawCacheBarSpan(Canvas, UsedEndX, BlockX1, Origin.Y, Size.Y, WithScaledAlpha(HudConstants::InstallDeadColor, OpacityScale));
+
+		// An open block can not be deleted or defragmented.
+		if (Block.bHasOpenHandles)
+		{
+			DrawCacheBarSpan(Canvas, BlockX0, BlockX1, Origin.Y, 2.0, WithScaledAlpha(HudConstants::StreamingHeadColor, OpacityScale));
+		}
+
+		// Overlined above the bar, mirroring the defrag underline, so it never covers the block's own colors.
+		if (Block.bLastWritten)
+		{
+			DrawCacheBarSpan(Canvas, BlockX0, BlockX1, Origin.Y - 3.0, 2.0, WithScaledAlpha(HudConstants::InstallLastWriteColor, OpacityScale));
+		}
+
+		// Underlined below the bar, like the IAS head marker, so it never covers the block's own colors.
+		if (Block.bDefragSource)
+		{
+			DrawCacheBarSpan(Canvas, BlockX0, BlockX1, Origin.Y + Size.Y + 1.0, 2.0, WithScaledAlpha(HudConstants::InstallDefragColor, OpacityScale));
+		}
+
+		BlockStart = BlockEnd;
+	}
+}
+
+/** Height of one cache row: the gap above it, its two label lines and its bar. */
+static float GetCacheSectionHeight(const FHudLayoutMetrics& Metrics)
+{
+	return Metrics.GraphGap + Metrics.LineHeight * 2.0f + Metrics.LineSpacing + Metrics.LabelGap + Metrics.CacheBarHeight;
+}
+
+/** Draws one cache row per section, top down from Origin. Each row starts with the gap above it. */
+static void DrawCacheBarSections(
+	UCanvas* Canvas,
+	const UFont* Font,
+	TConstArrayView<FCacheBarSection> Sections,
+	FVector2D Origin,
+	double RowWidth,
+	const FHudLayoutMetrics& Metrics,
+	float OpacityScale,
+	float TextScale)
+{
+	const float CacheBarBackgroundAlpha = GetGraphBackgroundAlpha() * OpacityScale;
+	const FLinearColor GridColor = WithScaledAlpha(FLinearColor(0.25f, 0.25f, 0.25f, 0.4f), OpacityScale);
+	const FLinearColor CacheBarBackgroundColor(0.03f, 0.05f, 0.05f, CacheBarBackgroundAlpha);
+	const double MemoryBarWidth = FMath::RoundToDouble(FMath::Min(RowWidth * HudConstants::MemoryGaugeFraction, HudConstants::MaxMemoryGaugeWidth * Metrics.ScaleFactor));
+	const FVector2D MemoryBarSize(MemoryBarWidth, Metrics.CacheBarHeight);
+	const double MemoryGaugeGap = HudConstants::MemoryGaugeGap * Metrics.ScaleFactor;
+	const FVector2D BarSize(RowWidth - MemoryBarWidth - MemoryGaugeGap, Metrics.CacheBarHeight);
+
+	double SectionY = Origin.Y;
+	for (const FCacheBarSection& Section : Sections)
+	{
+		SectionY += Metrics.GraphGap;
+		DrawCacheLabel(Canvas, Font, Section.Summary, FVector2D(Origin.X, SectionY), Metrics.ScaleFactor, TextScale);
+		SectionY += Metrics.LineHeight + Metrics.LineSpacing;
+		DrawCacheLabel(Canvas, Font, Section.Legend, FVector2D(Origin.X, SectionY), Metrics.ScaleFactor, TextScale);
+		SectionY += Metrics.LineHeight + Metrics.LabelGap;
+
+		const FVector2D MemoryBarOrigin(Origin.X, SectionY);
+		DrawCacheBarSpan(Canvas, MemoryBarOrigin.X, MemoryBarOrigin.X + MemoryBarSize.X, MemoryBarOrigin.Y, MemoryBarSize.Y, CacheBarBackgroundColor);
+		DrawMemoryCacheGauge(Canvas, MemoryBarOrigin, MemoryBarSize, Section.MemoryUsedBytes, Section.MemoryMaxBytes, OpacityScale);
+		if (Section.bMemoryDropping)
+		{
+			DrawTranslucentBox(Canvas, MemoryBarOrigin, MemoryBarSize, 2.0f, WithScaledAlpha(HudConstants::CacheLossColor, OpacityScale));
+		}
+		else
+		{
+			DrawTranslucentBox(Canvas, MemoryBarOrigin, MemoryBarSize, 1.0f, GridColor);
+		}
+
+		// Starts on a whole pixel so whole-pixel segment widths keep sharp edges
+		const FVector2D BarOrigin(FMath::RoundToDouble(MemoryBarOrigin.X + MemoryBarSize.X + MemoryGaugeGap), SectionY);
+		FVector2D SectionBarSize = BarSize;
+		FStreamingCacheBarGeometry StreamingGeometry;
+		if (Section.StreamingLayout != nullptr)
+		{
+			StreamingGeometry = GetStreamingCacheBarGeometry(*Section.StreamingLayout, BarSize.X);
+			SectionBarSize.X = StreamingGeometry.Width;
+		}
+
+		DrawCacheBarSpan(Canvas, BarOrigin.X, BarOrigin.X + SectionBarSize.X, BarOrigin.Y, SectionBarSize.Y, CacheBarBackgroundColor);
+		if (Section.StreamingLayout != nullptr)
+		{
+			DrawStreamingCacheBar(Canvas, BarOrigin, SectionBarSize, StreamingGeometry, *Section.StreamingLayout, Metrics.ScaleFactor, OpacityScale);
+		}
+		else if (Section.InstallUsage != nullptr)
+		{
+			DrawInstallCacheBar(Canvas, BarOrigin, SectionBarSize, *Section.InstallUsage, OpacityScale);
+		}
+		DrawTranslucentBox(Canvas, BarOrigin, SectionBarSize, 1.0f, GridColor);
+		SectionY += Metrics.CacheBarHeight;
+	}
+}
+
 FIoStoreOnDemandHudPanel::FIoStoreOnDemandHudPanel()
 {
 #if !UE_BUILD_SHIPPING
@@ -816,6 +1452,11 @@ FIoStoreOnDemandHudPanel::FIoStoreOnDemandHudPanel()
 FIoStoreOnDemandHudPanel::~FIoStoreOnDemandHudPanel()
 {
 	UDebugDrawService::Unregister(DebugDrawDelegateHandle);
+
+	if (CacheLayoutTask.IsValid())
+	{
+		CacheLayoutTask.Wait();
+	}
 }
 
 bool FIoStoreOnDemandHudPanel::FFade::IsVisible() const
@@ -984,8 +1625,121 @@ FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThr
 	return Readout;
 }
 
+const FOnDemandCacheUsage& FIoStoreOnDemandHudPanel::UpdateCacheLayout()
+{
+	const double NowSeconds = FPlatformTime::Seconds();
+	if (CacheLayoutTask.IsValid() && CacheLayoutTask.IsCompleted())
+	{
+		// The first sample has no baseline, so drops from before it don't count as new.
+		const bool bHadPreviousLayout = CacheLayoutUsage.StreamingCache.Layout.bIsValid;
+		const uint64 PreviousDroppedBytes = CacheLayoutUsage.StreamingCache.Layout.DroppedBytes;
+		CacheLayoutUsage = MoveTemp(CacheLayoutTask.GetResult());
+		CacheLayoutTask = UE::Tasks::TTask<FOnDemandCacheUsage>();
+
+		if (bHadPreviousLayout && CacheLayoutUsage.StreamingCache.Layout.DroppedBytes > PreviousDroppedBytes)
+		{
+			StreamingDropHighlightEndSeconds = NowSeconds + HudConstants::DropHighlightSeconds;
+		}
+	}
+
+	if (!CacheLayoutTask.IsValid()
+		&& (LastCacheLayoutSampleSeconds < 0.0 || NowSeconds - LastCacheLayoutSampleSeconds >= double(GIaxHudCacheLayoutInterval)))
+	{
+		LastCacheLayoutSampleSeconds = NowSeconds;
+		CacheLayoutTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
+			{
+				FOnDemandGetCacheUsageArgs Args;
+				Args.Options = EOnDemandGetCacheUsageOptions::IncludeLayout;
+				Args.NumStreamingCacheRegions = HudConstants::NumStreamingCacheRegions;
+
+				if (const IOnDemandIoStore* IoStore = TryGetOnDemandIoStore())
+				{
+					return IoStore->GetCacheUsage(Args);
+				}
+
+				return FOnDemandCacheUsage();
+			},
+			UE::Tasks::ETaskPriority::BackgroundNormal);
+	}
+
+	return CacheLayoutUsage;
+}
+
+void FIoStoreOnDemandHudPanel::GatherCacheBarSections(TArray<FCacheBarSection>& OutSections)
+{
+	// Caches with nothing in memory or on disk are hidden, so the unused ones on a platform don't take up rows. An IAS
+	// cache that only dropped data stays visible so the loss shows.
+	const FOnDemandCacheUsage& CacheUsage = UpdateCacheLayout();
+	const FOnDemandStreamingCacheLayout& StreamingLayout = CacheUsage.StreamingCache.Layout;
+	if (StreamingLayout.bIsValid && (StreamingLayout.NumEntries > 0 || StreamingLayout.PendingBytes > 0 || StreamingLayout.DroppedBytes > 0))
+	{
+		FCacheBarSection& Section = OutSections.AddDefaulted_GetRef();
+		BuildStreamingCacheSection(StreamingLayout, Section);
+		Section.bMemoryDropping = FPlatformTime::Seconds() < StreamingDropHighlightEndSeconds;
+	}
+
+	for (const FOnDemandInstallCacheUsage::FCasUsage& CasUsage : CacheUsage.InstallCache.CasUsage)
+	{
+		if (CasUsage.IsValid() && (CasUsage.TotalSize > 0 || CasUsage.PendingSize > 0))
+		{
+			BuildInstallCacheSection(CasUsage, OutSections.AddDefaulted_GetRef());
+		}
+	}
+}
+
+void FIoStoreOnDemandHudPanel::DrawCacheBarStrip(UCanvas* Canvas, APlayerController* PlayerController)
+{
+	const bool bWantsVisible = GIaxShowCacheBars;
+	if (!bWantsVisible && !CacheBarStripFade.IsVisible())
+	{
+		CacheBarStripFade.Reset();
+		return;
+	}
+
+	TArray<FCacheBarSection> CacheSections;
+	GatherCacheBarSections(CacheSections);
+	if (CacheSections.IsEmpty())
+	{
+		CacheBarStripFade.Reset();
+		return;
+	}
+
+	const float ScaleFactor = float(FMath::Max(GIaxHudScale, 1)) / 100.0f;
+	const UFont* Font = GEngine->GetSmallFont();
+	const FHudLayoutMetrics Metrics = MakeHudLayoutMetrics(Font, ScaleFactor);
+
+	const float BoxWidth = FMath::Max(
+		float(Canvas->ClipX) - Metrics.Margin * 2.0f - HudConstants::CacheBarStripRightReserve,
+		HudConstants::MinCacheBarWidth * ScaleFactor + Metrics.Padding * 2.0f);
+
+	// The strip's top padding takes the place of the first row's gap.
+	const float BoxHeight = Metrics.Padding * 2.0f + GetCacheSectionHeight(Metrics) * float(CacheSections.Num()) - Metrics.GraphGap;
+	const FVector2D BoxPosition(Metrics.Margin, float(Canvas->ClipY) - Metrics.Margin - BoxHeight);
+	const FVector2D BoxSize(BoxWidth, BoxHeight);
+
+	const bool bMouseOverStrip = IsMouseOverHud(PlayerController, BoxPosition, BoxSize, Canvas->GetDPIScale());
+	const float TargetHoverScale = bMouseOverStrip
+		? float(FMath::Clamp(GIaxHudHoverOpacityScale, 0, 100)) / 100.0f
+		: 1.0f;
+	const float OpacityScale = CacheBarStripFade.Update(bWantsVisible, TargetHoverScale);
+	const float TextScale = OpacityScale * float(FMath::Clamp(GIaxHudOpacityText, 0, 100)) / 100.0f;
+
+	DrawHudBackground(Canvas, BoxPosition, BoxSize, OpacityScale);
+	DrawCacheBarSections(
+		Canvas,
+		Font,
+		CacheSections,
+		FVector2D(BoxPosition.X + Metrics.Padding, BoxPosition.Y + Metrics.Padding - Metrics.GraphGap),
+		double(BoxWidth - Metrics.Padding * 2.0f),
+		Metrics,
+		OpacityScale,
+		TextScale);
+}
+
 void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* PlayerController)
 {
+	DrawCacheBarStrip(Canvas, PlayerController);
+
 	const bool bShowFromLegacyCVar = GIasDisplayOnScreenStatistics;
 	const bool bWantsVisible = GIaxShowDebugHud || bShowFromLegacyCVar;
 
@@ -1018,14 +1772,21 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* Player
 	const float ScaleFactor = float(FMath::Max(GIaxHudScale, 1)) / 100.0f;
 
 	const UFont* Font = GEngine->GetSmallFont();
-	const float LineHeight = Font->GetMaxCharHeight() * ScaleFactor;
-	const float LineSpacing = 1.0f * ScaleFactor;
-	const float Padding = 6.0f * ScaleFactor;
-	const float GraphGap = 6.0f * ScaleFactor;
+	const FHudLayoutMetrics Metrics = MakeHudLayoutMetrics(Font, ScaleFactor);
+	const float LineHeight = Metrics.LineHeight;
+	const float LineSpacing = Metrics.LineSpacing;
+	const float Padding = Metrics.Padding;
+	const float GraphGap = Metrics.GraphGap;
 	const float LabelHeight = LineHeight;
-	const float LabelGap = 4.0f * ScaleFactor;
+	const float LabelGap = Metrics.LabelGap;
 	const float GraphHeight = 120.0f * ScaleFactor;
-	const float Margin = 30.0f;
+
+	// While the cache bar strip is on, the bars are drawn there instead.
+	TArray<FCacheBarSection> CacheSections;
+	if (GIaxHudShowCacheLayout && !GIaxShowCacheBars)
+	{
+		GatherCacheBarSections(CacheSections);
+	}
 
 	// Canvas->TextSize returns natural (unscaled) dimensions; text renders at ScaleFactor size via TextItem.Scale.
 	TArray<FStatColumnRun> ColumnRuns;
@@ -1045,6 +1806,19 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* Player
 		MaxTextWidth = FMath::Max(MaxTextWidth, GetStatColumnRunWidth(Run) * ScaleFactor);
 	}
 
+	for (const FCacheBarSection& Section : CacheSections)
+	{
+		MaxTextWidth = FMath::Max3(
+			MaxTextWidth,
+			MeasureCacheLabelWidth(Canvas, Font, Section.Summary) * ScaleFactor,
+			MeasureCacheLabelWidth(Canvas, Font, Section.Legend) * ScaleFactor);
+	}
+
+	if (!CacheSections.IsEmpty())
+	{
+		MaxTextWidth = FMath::Max(MaxTextWidth, HudConstants::MinCacheBarWidth * ScaleFactor);
+	}
+
 	const float TotalTextHeight = float(Lines.Num()) * LineHeight + float(FMath::Max(Lines.Num() - 1, 0)) * LineSpacing;
 
 	// Grow to fit new content immediately, but only shrink once it is meaningfully narrower.
@@ -1061,13 +1835,12 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* Player
 	const float LegendGap = FMath::Max(6.0f * ScaleFactor, 6.0f);
 	const float LegendHeight = bShowLegend ? LegendGap + LineHeight : 0.0f;
 
-	const float BoxHeight = GIaxHudShowDataRate
-		? Padding + TotalTextHeight + GraphGap + LabelHeight + LabelGap + GraphHeight + LegendHeight + Padding
-		: Padding + TotalTextHeight + Padding;
+	const float DataRateHeight = GIaxHudShowDataRate ? GraphGap + LabelHeight + LabelGap + GraphHeight + LegendHeight : 0.0f;
+	const float BoxHeight = Padding + TotalTextHeight + DataRateHeight + GetCacheSectionHeight(Metrics) * float(CacheSections.Num()) + Padding;
 
 	const float ViewW = float(Canvas->ClipX);
 	const float ViewH = float(Canvas->ClipY);
-	const FVector2D BoxPosition = ResolveHudBoxPosition(GIaxHudPos, ViewW, ViewH, BoxWidth, BoxHeight, Margin);
+	const FVector2D BoxPosition = ResolveHudBoxPosition(GIaxHudPos, ViewW, ViewH, BoxWidth, BoxHeight, Metrics.Margin);
 	const float BoxX = float(BoxPosition.X);
 	const float BoxY = float(BoxPosition.Y);
 
@@ -1080,23 +1853,11 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* Player
 	// The combined fade multiplies every element's alpha (background, border, text, graph) below.
 	const float HudOpacityScale = Fade.Update(bWantsVisible, TargetHoverScale);
 
-	const float DefaultPanelAlpha = 0.82f;
-	const float DefaultGraphBackgroundAlpha = 0.9f;
-	const float PanelAlpha = float(FMath::Clamp(GIaxHudOpacityBackground, 0, 100)) / 100.0f;
-
 	// Text opacity is independent of the background opacity, but still fades with the rest of the HUD on hover.
 	const float TextScale = HudOpacityScale * float(FMath::Clamp(GIaxHudOpacityText, 0, 100)) / 100.0f;
 
 	// Semi-transparent background enclosing text + label + graph
-	FCanvasTileItem Background(
-		FVector2D(BoxX, BoxY),
-		FVector2D(BoxWidth, BoxHeight),
-		WithScaledAlpha(FLinearColor(0.08f, 0.08f, 0.08f, PanelAlpha), HudOpacityScale));
-	Background.BlendMode = SE_BLEND_Translucent;
-	Canvas->DrawItem(Background);
-
-	// 1px black border
-	DrawTranslucentBox(Canvas, FVector2D(BoxX, BoxY), FVector2D(BoxWidth, BoxHeight), 1.0f, WithScaledAlpha(FLinearColor::Black, HudOpacityScale));
+	DrawHudBackground(Canvas, FVector2D(BoxX, BoxY), FVector2D(BoxWidth, BoxHeight), HudOpacityScale);
 
 	// Draw text lines
 	DrawStatLines(Canvas, Font, Lines, ColumnRuns, FVector2D(BoxX + Padding, BoxY + Padding), ScaleFactor, LineHeight, LineSpacing, TextScale);
@@ -1142,7 +1903,7 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* Player
 		GraphLabel.Scale = FVector2D(ScaleFactor, ScaleFactor);
 		Canvas->DrawItem(GraphLabel);
 
-		const float GraphBackgroundAlpha = FMath::Clamp(PanelAlpha * (DefaultGraphBackgroundAlpha / DefaultPanelAlpha), 0.0f, 1.0f) * HudOpacityScale;
+		const float GraphBackgroundAlpha = GetGraphBackgroundAlpha() * HudOpacityScale;
 		const FGraphData GraphData = BuildDataRateGraphData(
 			ThroughputHistory, RateLimitHistory,
 			GIaxHudDataRateSplit ? TConstArrayView<uint32>(IasCompletedHistory) : TConstArrayView<uint32>(),
@@ -1182,6 +1943,16 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* Player
 			}
 		}
 	}
+
+	DrawCacheBarSections(
+		Canvas,
+		Font,
+		CacheSections,
+		FVector2D(BoxX + Padding, BoxY + Padding + TotalTextHeight + DataRateHeight),
+		double(BoxWidth - Padding * 2.0f),
+		Metrics,
+		HudOpacityScale,
+		TextScale);
 }
 
 } // namespace UE::IoStore

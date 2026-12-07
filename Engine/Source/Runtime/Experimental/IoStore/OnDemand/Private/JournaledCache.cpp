@@ -132,6 +132,9 @@ public:
 	uint32			GetCount() const	{ return Items.Num(); }
 	uint32			GetUsed() const		{ return UsedSize; }
 	uint32			GetMax() const		{ return MaxSize; }
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	uint64			GetDroppedBytes() const	{ return DroppedBytes; }
+#endif
 	const FIoBuffer*Get(uint64 Key) const;
 	bool			Put(uint64 Key, FIoBuffer&& Data);
 	bool			Evict(uint64 Key, bool bAlways);
@@ -145,6 +148,9 @@ private:
 	int32			Drop(uint32 Size);
 	uint32			MaxSize;
 	uint32			UsedSize = 0;
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	uint64			DroppedBytes = 0;
+#endif
 	ItemArray		Items;
 };
 
@@ -187,12 +193,18 @@ bool FMemCache::Put(uint64 Key, FIoBuffer&& Data)
 	uint32 Size = uint32(Data.GetSize());
 	if (Size == 0 || MaxSize < Size)
 	{
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+		DroppedBytes += Size;
+#endif
 		return false;
 	}
 
 	if (UsedSize + Size > MaxSize)
 	{
 		int32 DroppedSize = Drop(Size);
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+		DroppedBytes += uint64(FMath::Max(DroppedSize, 0));
+#endif
 		FOnDemandIoBackendStats::Get()->OnCachePutReject(DroppedSize);
 	}
 
@@ -667,6 +679,9 @@ public:
 	void					Drop();
 	uint64					RemainingUntilWrap();
 	uint32					DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback);
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	void					GetDebugLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumRegions) const;
+#endif
 
 	static void				UpdateMagicValue(FDiskCache* Cache, uint32 MagicValue);
 
@@ -696,6 +711,18 @@ private:
 	TUniquePtr<IFileHandle>	DataHandle;
 	uint32					OverRemoval = 0;
 	FDiskJournal			Journal;
+
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	// Written under Lock
+	uint64					OverwrittenBytes = 0;
+	// DataCursor is written by the service thread outside Lock, so debug readers on other threads use this copy
+	std::atomic<uint64>		DebugDataCursor{0};
+	std::atomic<uint64>		WrittenBytes{0};
+	std::atomic<uint32>		LastWriteBytes{0};
+	std::atomic<uint32>		WrapCount{0};
+	// Written under Lock
+	uint64					EvictedBytes = 0;
+#endif
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -746,6 +773,10 @@ void FDiskCache::Wrap()
 	check(DataCursor >= MaxDataSize);
 	OverRemoval = 0;
 	DataCursor = 0;
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	DebugDataCursor.store(0, std::memory_order_relaxed);
+	WrapCount.fetch_add(1, std::memory_order_relaxed);
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -795,6 +826,11 @@ void FDiskCache::ClosePhrase(FDiskPhrase&& Phrase)
 
 	Journal.ClosePhrase(MoveTemp(Phrase), DataCursor);
 	DataCursor += WriteSize;
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	DebugDataCursor.store(DataCursor, std::memory_order_relaxed);
+	WrittenBytes.fetch_add(WriteSize, std::memory_order_relaxed);
+	LastWriteBytes.store(WriteSize, std::memory_order_relaxed);
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -817,6 +853,9 @@ bool FDiskCache::Evict(uint64 Key)
 
 	const TPair<uint64, FMapEntry>& Element = DataMap.Get(Id);
 	MappedBytes -= Element.Value.Size;
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	EvictedBytes += Element.Value.Size;
+#endif
 
 	FOnDemandIoBackendStats::Get()->OnCacheEvictedBytes(Element.Value.Size);
 
@@ -968,6 +1007,9 @@ void FDiskCache::Prune(uint64 DataBase, uint32 Size)
 		Iter.RemoveCurrent();
 
 		MappedBytes -= CandidateSize;
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+		OverwrittenBytes += uint64(CandidateSize);
+#endif
 		FOnDemandIoBackendStats::Get()->OnCacheEvictedBytes(CandidateSize);
 
 		Overage = FMath::Max(Overage, B[1] - A[1]);
@@ -1003,6 +1045,9 @@ void FDiskCache::Drop()
 	Journal.Drop();
 
 	DataCursor = 0;
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	DebugDataCursor.store(0, std::memory_order_relaxed);
+#endif
 	OverRemoval = 0;
 	MappedBytes = 0;
 	DataMap.Reset();
@@ -1052,6 +1097,45 @@ uint32 FDiskCache::DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback)
 	}
 	return DataMap.Num();
 }
+
+////////////////////////////////////////////////////////////////////////////////
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+void FDiskCache::GetDebugLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumRegions) const
+{
+	FReadScopeLock _(Lock);
+
+	OutLayout.DataSize = MaxDataSize;
+	OutLayout.WriteOffset = FMath::Min(DebugDataCursor.load(std::memory_order_relaxed), MaxDataSize);
+	OutLayout.WrapCount = WrapCount.load(std::memory_order_relaxed);
+	OutLayout.NumEntries = DataMap.Num();
+	OutLayout.WrittenBytes = WrittenBytes.load(std::memory_order_relaxed);
+	OutLayout.LastWriteBytes = LastWriteBytes.load(std::memory_order_relaxed);
+	OutLayout.OverwrittenBytes = OverwrittenBytes;
+	OutLayout.EvictedBytes = EvictedBytes;
+
+	OutLayout.RegionBytes.Reset();
+	if (NumRegions <= 0 || MaxDataSize == 0)
+	{
+		return;
+	}
+
+	OutLayout.RegionBytes.SetNumZeroed(NumRegions);
+	const uint64 RegionSize = FMath::DivideAndRoundUp(MaxDataSize, uint64(NumRegions));
+	for (const TPair<uint64, FMapEntry>& Entry : DataMap)
+	{
+		// Split an entry across every region it spans, so a large entry next to a region edge shows on both sides
+		uint64 Start = Entry.Value.DataCursor;
+		const uint64 End = FMath::Min<uint64>(Start + Entry.Value.Size, MaxDataSize);
+		while (Start < End)
+		{
+			const uint64 Region = Start / RegionSize;
+			const uint64 RegionEnd = FMath::Min((Region + 1) * RegionSize, End);
+			OutLayout.RegionBytes[int32(Region)] += RegionEnd - Start;
+			Start = RegionEnd;
+		}
+	}
+}
+#endif // UE_IAS_CACHE_LAYOUT_DEBUG
 
 ////////////////////////////////////////////////////////////////////////////////
 void FDiskCache::UpdateMagicValue(FDiskCache* Cache, uint32 MagicValue)
@@ -1385,6 +1469,9 @@ static int32 LoadCache(FDiskCache& DiskCache)
 		);
 		return -1;
 	}
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	DiskCache.DebugDataCursor.store(DiskCache.DataCursor, std::memory_order_relaxed);
+#endif
 
 	return 1;
 }
@@ -1418,6 +1505,9 @@ public:
 	uint32			Flush();
 	uint32			WriteMemToDisk(int32 Allowance);
 	uint32			DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback);
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	void			GetDebugLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumRegions) const;
+#endif
 
 	void			UpdateMagicValue(uint32 MagicValue);
 
@@ -1724,6 +1814,27 @@ uint32 FCache::DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback)
 	}
 	return Count;
 }
+
+////////////////////////////////////////////////////////////////////////////////
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+void FCache::GetDebugLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumRegions) const
+{
+	DiskCache.GetDebugLayout(OutLayout, NumRegions);
+
+	FReadScopeLock _(MemLock);
+	OutLayout.PendingBytes = MemCache.GetUsed();
+	OutLayout.PendingMaxBytes = MemCache.GetMax();
+	OutLayout.NumPendingEntries = int32(MemCache.GetCount());
+	if (Partial.Key)
+	{
+		// A split entry is in neither the memory cache nor the disk map until its last slice is written
+		OutLayout.PendingBytes += uint32(Partial.Data.GetSize()) - Partial.Cursor;
+		++OutLayout.NumPendingEntries;
+	}
+	OutLayout.DroppedBytes = MemCache.GetDroppedBytes();
+	OutLayout.bIsValid = true;
+}
+#endif // UE_IAS_CACHE_LAYOUT_DEBUG
 
 ////////////////////////////////////////////////////////////////////////////////
 void FCache::UpdateMagicValue(uint32 MagicValue)
@@ -2303,6 +2414,14 @@ namespace UE::IoStore {
 // {{{1 journaled-cache ........................................................
 
 ////////////////////////////////////////////////////////////////////////////////
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+// @todo: convert to debug member function
+// Live caches for GetIasCacheLayout(). A cache leaves the list before it is handed back to the service thread for deletion.
+static FRWLock GDebugCacheListLock;
+static TArray<const JournaledCache::FCache*> GDebugCacheList;
+#endif
+
+////////////////////////////////////////////////////////////////////////////////
 class FJournaledCache final
 	: public IIasCache
 	, public JournaledCache::FServiceThread::FReadSink
@@ -2350,6 +2469,12 @@ FJournaledCache::~FJournaledCache()
 {
 	if (Cache != nullptr)
 	{
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+		{
+			FWriteScopeLock _(GDebugCacheListLock);
+			GDebugCacheList.Remove(Cache);
+		}
+#endif
 		JournaledCache::FServiceThread::Get().UnregisterCache(Cache);
 	}
 	JournaledCache::FServiceThread::Get().SetGovernor(nullptr);
@@ -2401,6 +2526,13 @@ bool FJournaledCache::Initialize(const TCHAR* RootDir, const FIasCacheConfig& Co
 	FServiceThread& ServiceThread = FServiceThread::Get();
 	ServiceThread.SetGovernor(&DiskCacheGovernor);
 	ServiceThread.RegisterCache(MoveTemp(NewCache));
+
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+	{
+		FWriteScopeLock _(GDebugCacheListLock);
+		GDebugCacheList.Add(Cache);
+	}
+#endif
 
 	return true;
 }
@@ -2581,6 +2713,23 @@ TUniquePtr<IIasCache> MakeIasCache(const TCHAR* RootPath, const FIasCacheConfig&
 	delete Cache;
 	return nullptr;
 }
+
+////////////////////////////////////////////////////////////////////////////////
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+bool GetIasCacheLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumRegions)
+{
+	OutLayout = FOnDemandStreamingCacheLayout();
+
+	FReadScopeLock _(GDebugCacheListLock);
+	if (GDebugCacheList.IsEmpty())
+	{
+		return false;
+	}
+
+	GDebugCacheList[0]->GetDebugLayout(OutLayout, NumRegions);
+	return true;
+}
+#endif // UE_IAS_CACHE_LAYOUT_DEBUG
 
 
 

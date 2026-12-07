@@ -667,6 +667,8 @@ enum class EOnDemandGetCacheUsageOptions : uint8
 	DumpHandlesToLog = 1 << 0,
 	/** Dump Handle information to returned FOnDemandInstallCacheUsage */
 	DumpHandlesToResults = 1 << 1,
+	/** Fill in the install cache blocks and the streaming cache layout. Walks every cache entry, so it is meant for debug displays. */
+	IncludeLayout = 1 << 2,
 };
 ENUM_CLASS_FLAGS(EOnDemandGetCacheUsageOptions);
 
@@ -674,6 +676,59 @@ ENUM_CLASS_FLAGS(EOnDemandGetCacheUsageOptions);
 struct FOnDemandGetCacheUsageArgs
 {
 	EOnDemandGetCacheUsageOptions Options = EOnDemandGetCacheUsageOptions::None;
+	/** Number of equal-size regions the streaming cache layout splits its disk ring buffer into. Only used with IncludeLayout. */
+	int32 NumStreamingCacheRegions = 128;
+};
+
+/** One block of an install cache CAS. Only populated if IncludeLayout is specified. */
+struct FOnDemandInstallCacheBlockUsage
+{
+	/** Size of the block on disk. */
+	uint64 FileSize = 0;
+	/** Bytes of the block that still hold valid chunks (<= FileSize). The rest is dead space that only a defrag frees. */
+	uint64 UsedSize = 0;
+	/** Bytes of the block referenced by content handles (<= UsedSize). Valid but unreferenced bytes can be purged. */
+	uint64 ReferencedSize = 0;
+	int64 CreationUtcTicks = 0;
+	/** The block has open handles, so it can not be deleted or defragmented. */
+	bool bHasOpenHandles = false;
+	/** The running defrag is moving the referenced chunks out of this block, and deletes it when they are moved. */
+	bool bDefragSource = false;
+	/** The last write of chunks to the CAS went to this block. */
+	bool bLastWritten = false;
+};
+
+/** Layout of the streaming cache. Only populated if IncludeLayout is specified. */
+struct FOnDemandStreamingCacheLayout
+{
+	/** False if there is no streaming cache. */
+	bool bIsValid = false;
+	/** Size of the disk ring buffer. */
+	uint64 DataSize = 0;
+	/** Offset of the ring buffer write head. New data is written here, overwriting the oldest data just after it. */
+	uint64 WriteOffset = 0;
+	/** Times the write head wrapped back to the start of the ring buffer this session. */
+	uint32 WrapCount = 0;
+	/** Number of entries on disk. */
+	int32 NumEntries = 0;
+	/** Bytes held in memory waiting to be written to disk. */
+	uint32 PendingBytes = 0;
+	/** Memory budget for the pending bytes. */
+	uint32 PendingMaxBytes = 0;
+	/** Number of entries held in memory waiting to be written to disk. */
+	int32 NumPendingEntries = 0;
+	/** Bytes written to the ring buffer this session. */
+	uint64 WrittenBytes = 0;
+	/** Bytes of the last write to the ring buffer. Each write is at most one governor allowance. */
+	uint32 LastWriteBytes = 0;
+	/** Bytes of older entries removed by the write head this session. */
+	uint64 OverwrittenBytes = 0;
+	/** Bytes of entries removed explicitly this session, for example corrupt ones. */
+	uint64 EvictedBytes = 0;
+	/** Bytes dropped from memory this session before they were written to disk, because the memory budget was full or the entry was too big. */
+	uint64 DroppedBytes = 0;
+	/** Bytes of entries in each equal-size region of the ring buffer, from offset 0. */
+	TArray<uint64> RegionBytes;
 };
 
 struct FOnDemandInstallHandleCacheUsage
@@ -697,9 +752,27 @@ struct FOnDemandInstallCacheUsage
 		uint64 DiskQuota = 0;
 		/** Configured disk quota, the smallest IOnDemandIoStore::Resize can set. */
 		uint64 MinDiskQuota = 0;
+		/** Bytes of chunks waiting in memory to be written to the CAS. Can exceed MaxPendingSize by one chunk until the next put or flush. */
+		uint64 PendingSize = 0;
+		/** Pending size that makes the next put flush the pending chunks to the CAS. */
+		uint64 MaxPendingSize = 0;
+		int32 NumPendingChunks = 0;
+		/** Blocks the running defrag rewrites, 0 when no defrag is running. */
+		int32 NumDefragBlocks = 0;
+		/** Blocks the running defrag has rewritten and deleted. */
+		int32 NumDefraggedBlocks = 0;
+		/** Referenced bytes the running defrag moves out of its blocks. */
+		uint64 DefragMoveSize = 0;
+		/** Referenced bytes the running defrag has copied so far. They reach the disk when the next block is flushed. */
+		uint64 DefragMovedSize = 0;
+		/** Bytes of the last write of chunks to the CAS. Each write is at most one governor allowance. */
+		uint64 LastWriteSize = 0;
 		EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
 
 		bool IsValid() const { return CasType != EOnDemandInstallCasType::None && MaxSize != 0; }
+
+		/** Sorted oldest first. Only populated if IncludeLayout is specified. */
+		TArray<FOnDemandInstallCacheBlockUsage> Blocks;
 
 		UE_API friend FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Sb, const FCasUsage& CasUsage);
 	};
@@ -717,6 +790,9 @@ struct FOnDemandStreamingCacheUsage
 {
 	uint64 MaxSize = 0;
 	uint64 TotalSize = 0;
+
+	/** Only populated if IncludeLayout is specified. */
+	FOnDemandStreamingCacheLayout Layout;
 
 	UE_API friend FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Sb, const FOnDemandStreamingCacheUsage& CacheUsage);
 };
