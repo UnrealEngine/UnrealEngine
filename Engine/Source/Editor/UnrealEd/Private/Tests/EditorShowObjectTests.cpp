@@ -11,7 +11,10 @@
 #include "Curves/CurveFloat.h"
 #include "Editor.h"
 #include "EditorShowObject.h"
+#include "Engine/Blueprint.h"
 #include "Engine/World.h"
+#include "Factories/BlueprintFactory.h"
+#include "GameFramework/Actor.h"
 #include "IContentBrowserSingleton.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/App.h"
@@ -34,6 +37,45 @@ namespace UE::Editor::Tests
 			UCurveFloat* Curve = NewObject<UCurveFloat>(Package, *Name, RF_Public | RF_Standalone);
 			FAssetRegistryModule::AssetCreated(Curve);
 			return Curve;
+		}
+
+		// An unsaved Actor Blueprint in the sandbox. Creating it compiles it, so its generated
+		// class and default object exist.
+		UBlueprint* CreateFixtureBlueprint()
+		{
+			const FString Name = FTestAssetSandbox::UniqueName(TEXT("BP_ShowObject"));
+			UPackage* Package = CreatePackage(*(Sandbox->Folder() / Name));
+			UBlueprintFactory* Factory = NewObject<UBlueprintFactory>();
+			Factory->ParentClass = AActor::StaticClass();
+			UBlueprint* Blueprint = Cast<UBlueprint>(Factory->FactoryCreateNew(
+				UBlueprint::StaticClass(), Package, *Name, RF_Public | RF_Standalone,
+				/*Context=*/nullptr, GWarn));
+			FAssetRegistryModule::AssetCreated(Blueprint);
+			return Blueprint;
+		}
+
+		// Shows the link that MakeLink builds for a fixture Blueprint, and tests that the
+		// Blueprint's editor opened.
+		void TestOpensBlueprintEditor(TFunctionRef<FSoftObjectPath(const UBlueprint&)> MakeLink)
+		{
+			if (!CanShowEditorUI())
+			{
+				AddInfo(TEXT("Skipping: ShowObject requires an active editor UI."));
+				return;
+			}
+			UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			UBlueprint* Blueprint = CreateFixtureBlueprint();
+			if (!TestNotNull(TEXT("Blueprint"), Blueprint) || !Blueprint
+				|| !TestNotNull(TEXT("generated class"), Blueprint->GeneratedClass.Get()))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+
+			FString FailureReason;
+			TestTrue(TEXT("shown"), ShowObject(MakeLink(*Blueprint), &FailureReason));
+			TestEqual(TEXT("reason"), FailureReason, FString());
+			TestNotNull(TEXT("editor opened"), Subsystem->FindEditorForAsset(Blueprint, false));
 		}
 
 		static bool CanShowEditorUI()
@@ -155,6 +197,73 @@ namespace UE::Editor::Tests
 			TestFalse(TEXT("shown"), ShowObject(MissingSubobject, &FailureReason));
 			TestEqual(TEXT("reason"), FailureReason, TEXT("Subobject not found, so only its asset is open: ") + MissingSubobject.ToString());
 			TestNotNull(TEXT("editor opened"), Subsystem->FindEditorForAsset(Curve, false));
+		});
+
+		It(TEXT("opens a Blueprint's editor for a link to the Blueprint"), [this]()
+		{
+			TestOpensBlueprintEditor([](const UBlueprint& Blueprint)
+			{
+				return FSoftObjectPath(&Blueprint);
+			});
+		});
+
+		It(TEXT("opens a Blueprint's editor for a link to its generated class"), [this]()
+		{
+			// The fixture's class is loaded, so the registry maps it to its Blueprint. The class
+			// default object test covers finding a Blueprint from its class's name.
+			TestOpensBlueprintEditor([](const UBlueprint& Blueprint)
+			{
+				return FSoftObjectPath(Blueprint.GeneratedClass);
+			});
+		});
+
+		It(TEXT("opens a Blueprint's editor for a link to its class default object"), [this]()
+		{
+			TestOpensBlueprintEditor([](const UBlueprint& Blueprint)
+			{
+				return FSoftObjectPath(Blueprint.GeneratedClass->GetDefaultObject());
+			});
+		});
+
+		It(TEXT("opens a Blueprint's editor and fails when its default object has no such subobject"),
+			[this]()
+		{
+			if (!CanShowEditorUI())
+			{
+				AddInfo(TEXT("Skipping: ShowObject requires an active editor UI."));
+				return;
+			}
+			UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			UBlueprint* Blueprint = CreateFixtureBlueprint();
+			if (!TestNotNull(TEXT("Blueprint"), Blueprint) || !Blueprint
+				|| !TestNotNull(TEXT("generated class"), Blueprint->GeneratedClass.Get()))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+			const FSoftObjectPath MissingSubobject(
+				FSoftObjectPath(Blueprint->GeneratedClass->GetDefaultObject()).GetAssetPath(),
+				TEXT("Missing"));
+
+			FString FailureReason;
+			TestFalse(TEXT("shown"), ShowObject(MissingSubobject, &FailureReason));
+			TestEqual(TEXT("reason"), FailureReason,
+				TEXT("Subobject not found, so only its asset is open: ") + MissingSubobject.ToString());
+			TestNotNull(TEXT("editor opened"), Subsystem->FindEditorForAsset(Blueprint, false));
+		});
+
+		It(TEXT("fails for a native class and its default object, which have no editor"), [this]()
+		{
+			const FString NoEditorSuffix = TEXT(" is part of a native class, which has no editor.");
+			FString FailureReason;
+			TestFalse(TEXT("class shown"),
+				ShowObject(FSoftObjectPath(AActor::StaticClass()), &FailureReason));
+			TestEqual(TEXT("class reason"), FailureReason,
+				TEXT("/Script/Engine.Actor") + NoEditorSuffix);
+			TestFalse(TEXT("default object shown"),
+				ShowObject(FSoftObjectPath(GetDefault<AActor>()), &FailureReason));
+			TestEqual(TEXT("default object reason"), FailureReason,
+				TEXT("/Script/Engine.Default__Actor") + NoEditorSuffix);
 		});
 	}
 }

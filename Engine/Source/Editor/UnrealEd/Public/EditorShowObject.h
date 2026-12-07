@@ -10,12 +10,15 @@ namespace UE::Editor
 {
 	/**
 	 * Shows an asset, or an object inside one, to the user, without loading an asset just to reveal it.
-	 * An asset is revealed in the Content Browser. So is a map, for anything inside it, because opening a map reloads
-	 * the level without asking to save it. Anything inside another asset opens that asset's editor, and a Blueprint
-	 * graph or node is also focused, as a Find in Blueprints result is.
+	 * A Blueprint opens its editor. Any other asset is revealed in the Content Browser. So is a
+	 * map, for anything inside it, because opening a map reloads the level without asking to save
+	 * it. Anything inside another asset opens that asset's editor, and a Blueprint graph or node is
+	 * also focused, as a Find in Blueprints result is. A Blueprint's generated class or class
+	 * default object, or anything inside them, opens the Blueprint's editor.
 	 * @param ObjectPath The object to show. Redirected paths are followed.
 	 * @param OutFailureReason If set, receives why the object was not shown.
-	 * @return False if no asset was found at the path, if the asset's editor could not be opened, or if it opened but the
+	 * @return False if no asset was found at the path, if the path is in a native class or its
+	 * class default object, if the asset's editor could not be opened, or if it opened but the
 	 * object was not found in it.
 	 */
 	UNREALED_API bool ShowObject(const FSoftObjectPath& ObjectPath, FString* OutFailureReason = nullptr);

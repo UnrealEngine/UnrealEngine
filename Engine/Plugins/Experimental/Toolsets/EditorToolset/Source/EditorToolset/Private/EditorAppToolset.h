@@ -309,8 +309,9 @@ public:
 	/*
 	 * Shows an object to the user. An actor in the editor's level is framed in the level viewport, and a Blueprint's class,
 	 * class default object, or something they own, such as a component template, opens that Blueprint's editor. Anything else is shown as clicking an asset link in the assistant shows
-	 * it: an asset or map is revealed in the content browser without opening it, and anything inside an asset opens that
-	 * asset's editor; a Blueprint graph or node is also zoomed to.
+	 * it: a Blueprint opens its editor, any other asset or map is revealed in the content
+	 * browser without opening it, and anything inside an asset opens that asset's editor; a
+	 * Blueprint graph or node is also zoomed to.
 	 * @param Object The object to show.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
