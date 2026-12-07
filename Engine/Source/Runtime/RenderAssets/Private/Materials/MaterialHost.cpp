@@ -139,8 +139,7 @@ static struct FDefaultMaterialHost final : IMaterialHost
 	virtual void RegisterFallbackProxyDependent(const UE::MaterialInstance::FRenderProxyDependencyContext&, const UMaterialInstance&) override {}
 	virtual void FlushComponentFallbackProxyDependents(UMaterialInstance&) override {}
 	virtual void PurgeFallbackProxyDependents(const UMaterialInstance&) override {}
-	virtual void QueueDeferredRenderProxyInitialization(UMaterialInstance&) override {}
-	virtual void QueueDeferredFallbackDependentFlush(UMaterialInstance&) override {}
+	virtual void MarkFallbackProxyDependentDirty(UObject&) override {}
 
 	virtual uint64 GetActiveMaterialUpdateTraceID() override { return 0; }
 	virtual void TraceMaterialUpdateShaderMapsApplied(uint64, int32, TConstArrayView<bool>) override {}

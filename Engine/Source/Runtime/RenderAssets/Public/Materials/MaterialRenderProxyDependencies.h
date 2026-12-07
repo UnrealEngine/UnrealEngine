@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "CoreTypes.h"
 
 #define UE_API RENDERASSETS_API
@@ -16,9 +17,19 @@
 class FPrimitiveSceneInfo;
 class FSceneInterface;
 class IPrimitiveComponent;
+class UObject;
 
 namespace UE::MaterialInstance
 {
+
+/** Queues dependents whose render state the material host marks dirty at the next drain, where marking is legal. Any thread. Engine's host takes UPrimitiveComponents only. */
+UE_API void QueueFallbackProxyDependentDirty(TConstArrayView<UObject*> Dependents);
+
+/**
+ * Runs the work queued while it could not run: game-thread completion of proxies made off the game thread, their dependent flushes, then
+ * the dependents to mark dirty. Game thread, at frame start: Engine drains from its frame start and core ticker; a loop without Engine calls it itself.
+ */
+UE_API void DrainDeferredRenderProxyWork();
 
 /**
  * Identifies who is currently baking material render proxy pointers into cached render state, so that

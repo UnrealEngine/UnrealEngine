@@ -113,8 +113,7 @@ extern void CheckEngineUniformParametersEmptyImpl(const UMaterialInstance& Insta
 extern void RegisterFallbackProxyDependentImpl(const UE::MaterialInstance::FRenderProxyDependencyContext& Context, const UMaterialInstance& Instance);
 extern void FlushComponentFallbackProxyDependentsImpl(UMaterialInstance& Instance);
 extern void PurgeFallbackProxyDependentsImpl(const UMaterialInstance& Instance);
-extern void QueueDeferredRenderProxyInitializationImpl(UMaterialInstance& Instance);
-extern void QueueDeferredFallbackDependentFlushImpl(UMaterialInstance& Instance);
+extern void MarkFallbackProxyDependentDirtyImpl(UObject& Dependent);
 
 #if WITH_EDITORONLY_DATA
 extern const UClass* GetMaterialEditorOnlyDataClassImpl();
@@ -616,14 +615,9 @@ static struct FEngineMaterialHost final : IMaterialHost
 		PurgeFallbackProxyDependentsImpl(Instance);
 	}
 
-	virtual void QueueDeferredRenderProxyInitialization(UMaterialInstance& Instance) override
+	virtual void MarkFallbackProxyDependentDirty(UObject& Dependent) override
 	{
-		QueueDeferredRenderProxyInitializationImpl(Instance);
-	}
-
-	virtual void QueueDeferredFallbackDependentFlush(UMaterialInstance& Instance) override
-	{
-		QueueDeferredFallbackDependentFlushImpl(Instance);
+		MarkFallbackProxyDependentDirtyImpl(Dependent);
 	}
 
 	virtual uint64 GetActiveMaterialUpdateTraceID() override

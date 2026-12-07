@@ -21,6 +21,7 @@
 #include "Materials/MaterialInstanceSupport.h"
 #include "Materials/MaterialInterfaceEditorOnlyData.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialRenderProxyDeferredWork.h"
 #include "Materials/MaterialRenderProxyDependencies.h"
 #include "Materials/MaterialSharedInternal.h"
 #include "Math/PerspectiveMatrix.h"
@@ -1324,7 +1325,7 @@ void UMaterialInstance::InitResourcesAfterOverrideCopy()
 		}
 		else
 		{
-			UE::Materials::GetMaterialHost().QueueDeferredFallbackDependentFlush(*this);
+			UE::MaterialInstance::Private::QueueDeferredFallbackDependentFlush(*this);
 		}
 	}
 }
@@ -1386,7 +1387,7 @@ bool UMaterialInstance::InitializeRenderProxy(ERenderProxyInitMode InitMode)
 			}
 			NewProxy->GameThread_UpdateCachedData(GetCachedInstanceData());
 			NewProxy->CacheUniformExpressions_GameThread(/*bRecreateUniformBuffer*/ false);
-			UE::Materials::GetMaterialHost().QueueDeferredRenderProxyInitialization(*this);
+			UE::MaterialInstance::Private::QueueDeferredRenderProxyInitialization(*this);
 			return true;
 		}
 
@@ -4608,7 +4609,7 @@ bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool Re
 			if (bMaterializedForNewParent && !IsInGameThread())
 			{
 				// The wiring below is game-thread work: the frame-start drain repeats it with the proxy in place and flushes the dependents.
-				UE::Materials::GetMaterialHost().QueueDeferredRenderProxyInitialization(*this);
+				UE::MaterialInstance::Private::QueueDeferredRenderProxyInitialization(*this);
 			}
 		}
 		if (bSetParent)
@@ -4661,7 +4662,7 @@ bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool Re
 					}
 					else
 					{
-						UE::Materials::GetMaterialHost().QueueDeferredFallbackDependentFlush(*this);
+						UE::MaterialInstance::Private::QueueDeferredFallbackDependentFlush(*this);
 					}
 				}
 			}

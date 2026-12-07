@@ -167,8 +167,8 @@ public:
 	virtual void RegisterFallbackProxyDependent(const UE::MaterialInstance::FRenderProxyDependencyContext& Context, const UMaterialInstance& Instance) = 0;
 	virtual void FlushComponentFallbackProxyDependents(UMaterialInstance& Instance) = 0;
 	virtual void PurgeFallbackProxyDependents(const UMaterialInstance& Instance) = 0;
-	virtual void QueueDeferredRenderProxyInitialization(UMaterialInstance& Instance) = 0;
-	virtual void QueueDeferredFallbackDependentFlush(UMaterialInstance& Instance) = 0;
+	// Marks a dependent queued with QueueFallbackProxyDependentDirty, at the frame-start drain.
+	virtual void MarkFallbackProxyDependentDirty(UObject& Dependent) = 0;
 
 	// 2d. Render Tracing (coarse shader-map apply batch)
 	virtual uint64 GetActiveMaterialUpdateTraceID() = 0;

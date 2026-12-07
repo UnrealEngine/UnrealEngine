@@ -39,15 +39,6 @@ struct FFallbackProxyDependents
 	TMap<TWeakObjectPtr<const UMaterialInstance>, FDependentSet> Map;
 };
 
-// Materializations and dependent marks that arrived while marking render state dirty was illegal; drained at the next frame start.
-struct FPendingRenderProxyWork
-{
-	UE::FTransactionallySafeMutex Mutex;
-	TArray<TWeakObjectPtr<UMaterialInstance>> PendingInitResources;
-	TArray<TWeakObjectPtr<UMaterialInstance>> PendingDependentFlushes;
-	TArray<TWeakObjectPtr<UPrimitiveComponent>> PendingDirtyDependents;
-};
-
 // Constructed in the open: the first use can be a closed transaction, and programs that stop before EndOfEngineInit skip the priming below.
 static FFallbackProxyDependents& GetFallbackProxyDependents()
 {
@@ -59,72 +50,16 @@ static FFallbackProxyDependents& GetFallbackProxyDependents()
 	return *Dependents;
 }
 
-static FPendingRenderProxyWork& GetPendingRenderProxyWork()
-{
-	FPendingRenderProxyWork* Work = nullptr;
-	UE_AUTORTFM_OPEN
-	{
-		Work = &TLazySingleton<FPendingRenderProxyWork>::Get();
-	};
-	return *Work;
-}
-
-static void DrainPendingRenderProxyWork()
-{
-	FPendingRenderProxyWork& Work = GetPendingRenderProxyWork();
-
-	TArray<TWeakObjectPtr<UMaterialInstance>> PendingInitResources;
-	TArray<TWeakObjectPtr<UMaterialInstance>> PendingDependentFlushes;
-	TArray<TWeakObjectPtr<UPrimitiveComponent>> PendingDirtyDependents;
-	{
-		UE::TUniqueLock Lock(Work.Mutex);
-		if (Work.PendingInitResources.IsEmpty() && Work.PendingDependentFlushes.IsEmpty() && Work.PendingDirtyDependents.IsEmpty())
-		{
-			return;
-		}
-		PendingInitResources = MoveTemp(Work.PendingInitResources);
-		PendingDependentFlushes = MoveTemp(Work.PendingDependentFlushes);
-		PendingDirtyDependents = MoveTemp(Work.PendingDirtyDependents);
-	}
-
-	for (const TWeakObjectPtr<UMaterialInstance>& WeakInstance : PendingInitResources)
-	{
-		if (UMaterialInstance* Instance = WeakInstance.Get())
-		{
-			Instance->FinishDeferredRenderProxyInitialization();
-		}
-	}
-
-	for (const TWeakObjectPtr<UMaterialInstance>& WeakInstance : PendingDependentFlushes)
-	{
-		if (UMaterialInstance* Instance = WeakInstance.Get())
-		{
-			Instance->FlushFallbackProxyDependents();
-		}
-	}
-
-	// Frame start: SendAllEndOfFrameUpdates is not running, so marking is always legal.
-	for (const TWeakObjectPtr<UPrimitiveComponent>& WeakComponent : PendingDirtyDependents)
-	{
-		if (UPrimitiveComponent* Component = WeakComponent.Get())
-		{
-			CSV_CUSTOM_STAT(MaterialInstance, DependentsDirtied, 1, ECsvCustomStatOp::Accumulate);
-			Component->MarkRenderStateDirty();
-		}
-	}
-}
-
 static FDelayedAutoRegisterHelper GPendingRenderProxyWorkDrainRegistration(EDelayedRegisterRunPhase::EndOfEngineInit, []
 {
 	// Constructed up front so no first use pays for it mid-frame.
 	GetFallbackProxyDependents();
-	GetPendingRenderProxyWork();
 
-	FCoreDelegates::OnBeginFrame.AddStatic(&DrainPendingRenderProxyWork);
+	FCoreDelegates::OnBeginFrame.AddStatic(&UE::MaterialInstance::DrainDeferredRenderProxyWork);
 	// Commandlets never broadcast OnBeginFrame but do pump the core ticker; draining twice a frame is cheap because it early-outs on empty queues.
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
 	{
-		DrainPendingRenderProxyWork();
+		UE::MaterialInstance::DrainDeferredRenderProxyWork();
 		return true;
 	}));
 });
@@ -178,9 +113,8 @@ void RegisterFallbackProxyDependentImpl(const UE::MaterialInstance::FRenderProxy
 			}
 		}
 
-		FPendingRenderProxyWork& Work = GetPendingRenderProxyWork();
-		UE::TUniqueLock Lock(Work.Mutex);
-		Work.PendingDirtyDependents.Add(DependentComponent);
+		UObject* DirtyDependents[] = { DependentComponent };
+		UE::MaterialInstance::QueueFallbackProxyDependentDirty(DirtyDependents);
 	}
 	else if (Context.BakingScene)
 	{
@@ -198,7 +132,7 @@ void FlushComponentFallbackProxyDependentsImpl(UMaterialInstance& Instance)
 		Dependents.Map.RemoveAndCopyValue(&Instance, DependentSet);
 	}
 
-	TArray<TWeakObjectPtr<UPrimitiveComponent>, TInlineAllocator<8>> DeferredComponents;
+	TArray<UObject*, TInlineAllocator<8>> DeferredComponents;
 	for (const TWeakObjectPtr<UPrimitiveComponent>& WeakComponent : DependentSet.Components)
 	{
 		if (UPrimitiveComponent* Component = WeakComponent.Get())
@@ -221,9 +155,7 @@ void FlushComponentFallbackProxyDependentsImpl(UMaterialInstance& Instance)
 	}
 	if (DeferredComponents.Num() > 0)
 	{
-		FPendingRenderProxyWork& Work = GetPendingRenderProxyWork();
-		UE::TUniqueLock Lock(Work.Mutex);
-		Work.PendingDirtyDependents.Append(DeferredComponents);
+		UE::MaterialInstance::QueueFallbackProxyDependentDirty(DeferredComponents);
 	}
 }
 
@@ -234,20 +166,10 @@ void PurgeFallbackProxyDependentsImpl(const UMaterialInstance& Instance)
 	Dependents.Map.Remove(&Instance);
 }
 
-// Queues the game-thread completion (InitResources plus the dependent flush) of a proxy created off the game thread for the frame-start drain.
-void QueueDeferredRenderProxyInitializationImpl(UMaterialInstance& Instance)
+// Frame start (the deferred work drain): SendAllEndOfFrameUpdates is not running, so marking is always legal.
+void MarkFallbackProxyDependentDirtyImpl(UObject& Dependent)
 {
-	FPendingRenderProxyWork& Work = GetPendingRenderProxyWork();
-	UE::TUniqueLock Lock(Work.Mutex);
-	Work.PendingInitResources.Add(&Instance);
-}
-
-// Queues only the dependent flush for an instance whose proxy was already wired off the game thread.
-void QueueDeferredFallbackDependentFlushImpl(UMaterialInstance& Instance)
-{
-	FPendingRenderProxyWork& Work = GetPendingRenderProxyWork();
-	UE::TUniqueLock Lock(Work.Mutex);
-	Work.PendingDependentFlushes.Add(&Instance);
+	CastChecked<UPrimitiveComponent>(&Dependent)->MarkRenderStateDirty();
 }
 
 } // namespace UE::Materials::Private
