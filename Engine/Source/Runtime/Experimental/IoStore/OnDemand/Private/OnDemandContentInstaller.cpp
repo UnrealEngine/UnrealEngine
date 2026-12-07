@@ -445,6 +445,10 @@ void VisitPackageDependencies(
 
 	TRingBuffer<FQueuedPackage> Queue;
 	TSet<FPackageId>            Visited;
+	/** Packages a redirect resolved to. Any other visited package was looked up and is not a redirect. */
+	TSet<FPackageId>            RedirectTargets;
+	/** Soft references already queued or filtered out, and whether they were queued. Many packages share a soft reference. */
+	TMap<FPackageId, bool>      SoftRefsQueued;
 #if WITH_EDITORONLY_DATA
 	TSet<FPackageId>            EditorOnlyMissing;
 	// Read once so the whole walk sees one value
@@ -462,7 +466,7 @@ void VisitPackageDependencies(
 
 	// Packages are queued by their redirect target, so Visited and EditorOnlyMissing only ever hold IDs the walk visits.
 	// Redirects are a single level: a redirect target is always a cooked package, never another redirect.
-	auto ResolveRedirect = [&PackageStore](FQueuedPackage& Queued) -> bool
+	auto ResolveRedirect = [&PackageStore, &RedirectTargets](FQueuedPackage& Queued) -> bool
 	{
 		FName		SourcePackageName;
 		FPackageId	RedirectedToPackageId;
@@ -477,10 +481,11 @@ void VisitPackageDependencies(
 		Queued.RedirectedFrom = Queued.PackageId;
 #endif // WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
 		Queued.PackageId = RedirectedToPackageId;
+		RedirectTargets.Add(RedirectedToPackageId);
 		return true;
 	};
 
-	auto Enqueue = [&Queue, &Visited, &ResolveRedirect
+	auto Enqueue = [&Queue, &Visited, &RedirectTargets, &ResolveRedirect
 #if WITH_EDITORONLY_DATA
 		, &EditorOnlyMissing
 #endif // WITH_EDITORONLY_DATA
@@ -488,6 +493,12 @@ void VisitPackageDependencies(
 	{
 		if (!bRedirectResolved)
 		{
+			// Skips the redirect lookup for a package that was already looked up
+			if (Visited.Contains(Queued.PackageId) && !RedirectTargets.Contains(Queued.PackageId))
+			{
+				return;
+			}
+
 			ResolveRedirect(Queued);
 		}
 
@@ -646,6 +657,13 @@ void VisitPackageDependencies(
 						continue;
 					}
 
+					if (const bool* WasQueued = SoftRefsQueued.Find(SoftRef))
+					{
+						UE_CLOGF(*WasQueued == false, LogIoStoreOnDemandGraphAudit, Log, "skip '%ls' via=softref('%ls') reason=filtered",
+							*GetPackageIdDebugString(SoftRef), *GetPackageIdDebugString(PackageId));
+						continue;
+					}
+
 					FQueuedPackage SoftRefPackage
 					{
 						.PackageId   = SoftRef,
@@ -668,10 +686,12 @@ void VisitPackageDependencies(
 						{
 							UE_LOGF(LogIoStoreOnDemandGraphAudit, Log, "skip '%ls' via=softref('%ls') reason=filtered",
 								*GetPackageIdDebugString(SoftRef), *GetPackageIdDebugString(PackageId));
+							SoftRefsQueued.Add(SoftRef, false);
 							continue;
 						}
 					}
 
+					SoftRefsQueued.Add(SoftRef, true);
 					Enqueue(MoveTemp(SoftRefPackage), bRedirectResolved);
 				}
 			}
@@ -1031,14 +1051,36 @@ void ResolveChunksToInstall(
 		}
 	}
 
-	// Resolve all chunk entries from the resolved package ID's
-	TMap<FPackageId, FOnDemandChunkInfoList*> PackageContainers;
-	for (const FPackageId& PackageId : ResolvedPackageIds)
-	{
-		const FIoChunkId PackageChunkId				= CreatePackageDataChunkId(PackageId);
-		int32 EntryIndex							= INDEX_NONE;
-		FOnDemandChunkInfoList* ResolvedChunks		= FindChunkEntry(PackageChunkId, EntryIndex);
+	// Resolve all chunk entries from the resolved package ID's. The packages are sorted in chunk ID order so that each
+	// container's chunk IDs are read in one pass.
+	const FPackageIdsInChunkIdOrder PackageIdsInChunkIdOrder(ResolvedPackageIds.Array());
+	const TConstArrayView<FPackageId> SortedPackageIds = PackageIdsInChunkIdOrder.GetPackageIds();
 
+	// The package chunk of each package, from the first container that has it
+	TArray<FOnDemandChunkInfoList*> PackageChunkLists;
+	TArray<int32> PackageEntryIndices;
+	PackageChunkLists.SetNumZeroed(SortedPackageIds.Num());
+	PackageEntryIndices.Init(INDEX_NONE, SortedPackageIds.Num());
+	for (FOnDemandChunkInfoList& ContainerChunks : OutResolvedContainerChunks)
+	{
+		ContainerChunks.SharedContainer->ForEachPackageChunk(PackageIdsInChunkIdOrder,
+			[&ContainerChunks, &SortedPackageIds, &PackageChunkLists, &PackageEntryIndices](int32 PackageIndex, const FIoChunkId& ChunkId, int32 ChunkEntryIndex)
+			{
+				if (PackageChunkLists[PackageIndex] == nullptr
+					&& ChunkId.GetChunkType() == EIoChunkType::ExportBundleData
+					&& ChunkId == CreatePackageDataChunkId(SortedPackageIds[PackageIndex]))
+				{
+					PackageChunkLists[PackageIndex] = &ContainerChunks;
+					PackageEntryIndices[PackageIndex] = ChunkEntryIndex;
+				}
+			});
+	}
+
+	TMap<FPackageId, FOnDemandChunkInfoList*> PackageContainers;
+	for (int32 PackageIndex = 0; PackageIndex < SortedPackageIds.Num(); ++PackageIndex)
+	{
+		const FPackageId& PackageId = SortedPackageIds[PackageIndex];
+		FOnDemandChunkInfoList* ResolvedChunks = PackageChunkLists[PackageIndex];
 		if (ResolvedChunks == nullptr)
 		{
 			++AuditCounts.ChunksUnresolved;
@@ -1046,36 +1088,47 @@ void ResolveChunksToInstall(
 			continue;
 		}
 
-		check(EntryIndex != INDEX_NONE);
-		ResolvedChunkAdds.Add(*ResolvedChunks, EntryIndex);
-		LogResolvedChunk(PackageChunkId, *ResolvedChunks, &PackageId);
+		ResolvedChunkAdds.Add(*ResolvedChunks, PackageEntryIndices[PackageIndex]);
+		LogResolvedChunk(CreatePackageDataChunkId(PackageId), *ResolvedChunks, &PackageId);
 		if (bResolveOneShaderMapCopy)
 		{
 			PackageContainers.Add(PackageId, ResolvedChunks);
 		}
+	}
 
-		for (FOnDemandChunkInfoList& ContainerChunks : OutResolvedContainerChunks)
+	if (bResolveOneShaderMapCopy)
+	{
+		// ResolveOneShaderMapCopy prefers the containers of the packages the walk reached first
+		TMap<FPackageId, FOnDemandChunkInfoList*> PackageContainersInWalkOrder;
+		PackageContainersInWalkOrder.Reserve(PackageContainers.Num());
+		for (const FPackageId& PackageId : ResolvedPackageIds)
 		{
-			ContainerChunks.SharedContainer->ForEachPackageChunk(PackageId,
-				[&ContainerChunks, &PackageId, &ResolvedChunkAdds
-#if WITH_EDITOR
-				, &PackageChunkId
-#endif // WITH_EDITOR
-				](const FIoChunkId& ChunkId, int32 ChunkEntryIndex)
-				{
-					const EIoChunkType ChunkType = ChunkId.GetChunkType();
-					bool bInstallChunk = ChunkType == EIoChunkType::BulkData || ChunkType == EIoChunkType::MemoryMappedBulkData;
-#if WITH_EDITOR
-					// The package's manual optional segment, stored in a .o container under its own chunk index
-					bInstallChunk = bInstallChunk || (ChunkType == EIoChunkType::ExportBundleData && ChunkId != PackageChunkId);
-#endif // WITH_EDITOR
-					if (bInstallChunk)
-					{
-						ResolvedChunkAdds.Add(ContainerChunks, ChunkEntryIndex);
-						LogResolvedChunk(ChunkId, ContainerChunks, &PackageId);
-					}
-				});
+			if (FOnDemandChunkInfoList* const* ResolvedChunks = PackageContainers.Find(PackageId))
+			{
+				PackageContainersInWalkOrder.Add(PackageId, *ResolvedChunks);
+			}
 		}
+		PackageContainers = MoveTemp(PackageContainersInWalkOrder);
+	}
+
+	// The bulk data of every container, for the packages whose package chunk resolved
+	for (FOnDemandChunkInfoList& ContainerChunks : OutResolvedContainerChunks)
+	{
+		ContainerChunks.SharedContainer->ForEachPackageChunk(PackageIdsInChunkIdOrder,
+			[&ContainerChunks, &SortedPackageIds, &PackageChunkLists, &ResolvedChunkAdds](int32 PackageIndex, const FIoChunkId& ChunkId, int32 ChunkEntryIndex)
+			{
+				const EIoChunkType ChunkType = ChunkId.GetChunkType();
+				bool bInstallChunk = ChunkType == EIoChunkType::BulkData || ChunkType == EIoChunkType::MemoryMappedBulkData;
+#if WITH_EDITOR
+				// The package's manual optional segment, stored in a .o container under its own chunk index
+				bInstallChunk = bInstallChunk || (ChunkType == EIoChunkType::ExportBundleData && ChunkId != CreatePackageDataChunkId(SortedPackageIds[PackageIndex]));
+#endif // WITH_EDITOR
+				if (PackageChunkLists[PackageIndex] != nullptr && bInstallChunk)
+				{
+					ResolvedChunkAdds.Add(ContainerChunks, ChunkEntryIndex);
+					LogResolvedChunk(ChunkId, ContainerChunks, &SortedPackageIds[PackageIndex]);
+				}
+			});
 	}
 
 	if (bResolveOneShaderMapCopy)

@@ -8,7 +8,9 @@
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
 #include "Algo/RemoveIf.h"
+#include "Algo/Sort.h"
 #include "Algo/Transform.h"
+#include "Algo/Unique.h"
 #include "Algo/IsSorted.h"
 #include "Async/UniqueLock.h"
 #include "Containers/BitArray.h"
@@ -39,6 +41,7 @@
 #include "Serialization/PackageStore.h"
 #include "IasCache.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/ByteSwap.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
@@ -553,21 +556,56 @@ FString FOnDemandContainer::UniqueName() const
 	return OnDemandContainerUniqueName(MountId, Name());
 }
 
-void FOnDemandContainer::ForEachPackageChunk(FPackageId PackageId, TFunctionRef<void(const FIoChunkId& ChunkId, int32 EntryIndex)> Visitor) const
+FPackageIdsInChunkIdOrder::FPackageIdsInChunkIdOrder(TArray<FPackageId>&& InPackageIds)
+	: PackageIds(MoveTemp(InPackageIds))
+{
+	// A chunk ID holds the package ID in native byte order. memcmp compares it from the lowest address, which orders it by
+	// the value in network byte order on any host.
+	Algo::SortBy(PackageIds, [](FPackageId PackageId)
+	{
+		return NETWORK_ORDER64(PackageId.Value());
+	});
+	PackageIds.SetNum(Algo::Unique(PackageIds));
+}
+
+void FOnDemandContainer::ForEachPackageChunk(
+	const FPackageIdsInChunkIdOrder& PackageIds,
+	TFunctionRef<void(int32 PackageIndex, const FIoChunkId& ChunkId, int32 EntryIndex)> Visitor) const
 {
 	using namespace UE::IoChunkId::Private;
 
-	/** ChunkIds is memcmp sorted and the package id is the leading 8 bytes, so a package's chunks are contiguous and start at or after this id. */
-	const FIoChunkId FirstPossibleChunkId = CreateIoChunkId(PackageId.Value(), 0, EIoChunkType::Invalid);
-	for (int32 Index = Algo::LowerBound(ChunkIds, FirstPossibleChunkId); Index < ChunkIds.Num(); ++Index)
+	const TConstArrayView<FPackageId> SortedPackageIds = PackageIds.GetPackageIds();
+	const int32 NumChunks = ChunkIds.Num();
+	int32 Index = 0;
+	for (int32 PackageIndex = 0; PackageIndex < SortedPackageIds.Num(); ++PackageIndex)
 	{
-		const FIoChunkId& ChunkId = ChunkIds[Index];
-		if (FMemory::Memcmp(ChunkId.GetData() + ChunkIdOffset, FirstPossibleChunkId.GetData() + ChunkIdOffset, sizeof(uint64)) != 0)
+		// ChunkIds is memcmp sorted and the package id is the leading 8 bytes, so a package's chunks are contiguous and
+		// start at or after this id
+		const FIoChunkId FirstPossibleChunkId = CreateIoChunkId(SortedPackageIds[PackageIndex].Value(), 0, EIoChunkType::Invalid);
+
+		// The packages are sorted, so the search starts where the previous package ended. Doubling steps bound the lower
+		// bound, so the search reads ChunkIds in order instead of from all over it as a search per package does.
+		int32 Begin = Index;
+		int32 End = Index;
+		int32 Step = 1;
+		while (End < NumChunks && ChunkIds[End] < FirstPossibleChunkId)
 		{
-			break;
+			Begin = End + 1;
+			End = FMath::Min(Begin + Step, NumChunks);
+			Step *= 2;
 		}
 
-		Visitor(ChunkId, Index);
+		Index = Begin + Algo::LowerBound(ChunkIds.Mid(Begin, End - Begin), FirstPossibleChunkId);
+		for (; Index < NumChunks; ++Index)
+		{
+			const FIoChunkId& ChunkId = ChunkIds[Index];
+			if (FMemory::Memcmp(ChunkId.GetData() + ChunkIdOffset, FirstPossibleChunkId.GetData() + ChunkIdOffset, sizeof(uint64)) != 0)
+			{
+				break;
+			}
+
+			Visitor(PackageIndex, ChunkId, Index);
+		}
 	}
 }
 
@@ -3674,6 +3712,92 @@ TEST_CASE("IoStore::OnDemand::IoStore::ChunkInfoListMergeMatchesAdd", "[IoStoreO
 		}
 
 		Handle.ReleaseRefs();
+	}
+}
+
+TEST_CASE("IoStore::OnDemand::IoStore::ForEachPackageChunk", "[IoStoreOnDemand]")
+{
+	FRandomStream Random(0x5EED);
+	auto RandomPackageId = [&Random]()
+	{
+		return FPackageId::FromValue((uint64(Random.GetUnsignedInt()) << 32) | Random.GetUnsignedInt());
+	};
+
+	// Packages with several chunks, including bulk data, and packages close together so their chunk runs are adjacent
+	TArray<FPackageId> ContainerPackageIds;
+	for (int32 Index = 0; Index < 200; ++Index)
+	{
+		ContainerPackageIds.Add(RandomPackageId());
+	}
+	// Adjacent in chunk ID order on a little endian host
+	ContainerPackageIds.Add(FPackageId::FromValue(0));
+	ContainerPackageIds.Add(FPackageId::FromValue(uint64(1) << 56));
+	ContainerPackageIds.Add(FPackageId::FromValue(MAX_uint64));
+
+	TArray<FIoChunkId> ChunkIdStorage;
+	for (int32 Index = 0; const FPackageId PackageId : ContainerPackageIds)
+	{
+		ChunkIdStorage.Add(CreatePackageDataChunkId(PackageId));
+		for (int32 BulkDataIndex = 0; BulkDataIndex < Index % 4; ++BulkDataIndex)
+		{
+			ChunkIdStorage.Add(CreateBulkDataIoChunkId(PackageId.Value(), 0, uint8(BulkDataIndex), EIoChunkType::BulkData));
+		}
+		++Index;
+	}
+	Algo::Sort(ChunkIdStorage);
+
+	FOnDemandContainer Container;
+	Container.ChunkIds = ChunkIdStorage;
+
+	auto ExpectedChunks = [&ChunkIdStorage](FPackageId PackageId)
+	{
+		const uint64 PackageIdValue = PackageId.Value();
+		TArray<int32> EntryIndices;
+		for (int32 Index = 0; Index < ChunkIdStorage.Num(); ++Index)
+		{
+			if (FMemory::Memcmp(ChunkIdStorage[Index].GetData(), &PackageIdValue, sizeof(PackageIdValue)) == 0)
+			{
+				EntryIndices.Add(Index);
+			}
+		}
+		return EntryIndices;
+	};
+
+	// Every other package of the container and packages that are not in it, so runs are skipped in both small and large steps
+	TArray<FPackageId> PackageIds;
+	for (int32 Index = 0; Index < ContainerPackageIds.Num(); Index += 2)
+	{
+		PackageIds.Add(ContainerPackageIds[Index]);
+	}
+	for (int32 Index = 0; Index < 50; ++Index)
+	{
+		PackageIds.Add(RandomPackageId());
+	}
+	PackageIds.Add(FPackageId::FromValue(MAX_uint64));
+	PackageIds.Add(FPackageId::FromValue(0));
+	PackageIds.Add(FPackageId::FromValue(uint64(1) << 56));
+	PackageIds.Add(FPackageId::FromValue(2));
+	// Duplicates, which the sort removes
+	PackageIds.Add(FPackageId::FromValue(2));
+	PackageIds.Add(ContainerPackageIds[0]);
+	const FPackageIdsInChunkIdOrder SortedPackageIds(MoveTemp(PackageIds));
+	const TConstArrayView<FPackageId> SortedPackageIdView = SortedPackageIds.GetPackageIds();
+	for (int32 PackageIndex = 1; PackageIndex < SortedPackageIdView.Num(); ++PackageIndex)
+	{
+		CHECK(NETWORK_ORDER64(SortedPackageIdView[PackageIndex - 1].Value()) < NETWORK_ORDER64(SortedPackageIdView[PackageIndex].Value()));
+	}
+
+	TArray<TArray<int32>> VisitedChunks;
+	VisitedChunks.SetNum(SortedPackageIdView.Num());
+	Container.ForEachPackageChunk(SortedPackageIds, [&VisitedChunks, &ChunkIdStorage](int32 PackageIndex, const FIoChunkId& ChunkId, int32 EntryIndex)
+	{
+		CHECK(ChunkIdStorage[EntryIndex] == ChunkId);
+		VisitedChunks[PackageIndex].Add(EntryIndex);
+	});
+
+	for (int32 PackageIndex = 0; PackageIndex < SortedPackageIdView.Num(); ++PackageIndex)
+	{
+		CHECK(VisitedChunks[PackageIndex] == ExpectedChunks(SortedPackageIdView[PackageIndex]));
 	}
 }
 

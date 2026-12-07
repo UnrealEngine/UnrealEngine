@@ -154,6 +154,25 @@ struct FOnDemandAttachedChunkFile
 };
 
 ///////////////////////////////////////////////////////////////////////////////
+/**
+ * Unique package IDs in the order of their chunks in a container's ChunkIds, for FOnDemandContainer::ForEachPackageChunk.
+ * The constructor sorts and removes duplicates, so the order cannot be broken after construction.
+ */
+class FPackageIdsInChunkIdOrder
+{
+public:
+	explicit FPackageIdsInChunkIdOrder(TArray<FPackageId>&& InPackageIds);
+
+	TConstArrayView<FPackageId> GetPackageIds() const
+	{
+		return PackageIds;
+	}
+
+private:
+	TArray<FPackageId> PackageIds;
+};
+
+///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandContainer
 {
 	FString									UniqueName() const;
@@ -164,8 +183,13 @@ struct FOnDemandContainer
 	inline int32							GetNumChunks() const;
 	inline int32							FindChunkEntryIndex(const FIoChunkId& ChunkId) const;
 	inline const FOnDemandChunkEntry*		FindChunkEntry(const FIoChunkId& ChunkId, int32* OutIndex = nullptr) const;
-											/** Visits every chunk of the package in this container, whatever its chunk index, cooked index or type. */
-	void									ForEachPackageChunk(FPackageId PackageId, TFunctionRef<void(const FIoChunkId& ChunkId, int32 EntryIndex)> Visitor) const;
+	/**
+	 * Visits every chunk of each package in this container, whatever its chunk index, cooked index or type, with
+	 * one pass over the chunk IDs. PackageIndex is the index in PackageIds.GetPackageIds().
+	 */
+	void									ForEachPackageChunk(
+												const FPackageIdsInChunkIdOrder& PackageIds,
+												TFunctionRef<void(int32 PackageIndex, const FIoChunkId& ChunkId, int32 EntryIndex)> Visitor) const;
 	inline TBitArray<>						GetReferencedChunkEntries() const;
 	inline bool								IsContainerHeaderMounted() const;
 											/** Finds the entry of an encoded chunk stored in the TOC, readable without being installed. */

@@ -49,7 +49,10 @@ using FPackageDependencyVisitor = TFunctionRef<
 		bool /*bOnDemand*/
 	)>;
 
-/** Returns true if the soft package reference should be included. Referencer is the package holding the soft reference. */
+/**
+ * Returns true if the soft package reference should be included. Referencer is the package holding the soft reference.
+ * The answer is reused for every other package that holds the same soft reference, so it must only depend on SoftRef.
+ */
 using FFPackageDependencySoftRefFilter = TFunctionRef<bool(FPackageId /*SoftRef*/, FPackageId /*Referencer*/)>;
 
 void VisitPackageDependencies(
