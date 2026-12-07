@@ -132,6 +132,22 @@ namespace UE::AIAssistant
 			}
 		}
 
+		// Record one transaction in the editor's own buffer, outside any call, as a
+		// user's edit is. False, with the failure reported, when nothing was recorded.
+		bool RecordEditorHistory()
+		{
+			if (!TestNotNull(TEXT("EditorBuffer"), OriginalTransBuffer) || !OriginalTransBuffer)
+			{
+				return false;
+			}
+			GEditor->BeginTransaction(FText::FromString(TEXT("Edit made outside the calls")));
+			Object->Modify();
+			MutateState();
+			GEditor->EndTransaction();
+			return TestTrue(
+				TEXT("EditorHistoryRecorded"), OriginalTransBuffer->GetQueueLength() > 0);
+		}
+
 		// Begin a call, modify the test object in a span, and finalize an entry.
 		bool CommitOneMutation(const FString& ConversationId)
 		{
@@ -555,6 +571,128 @@ namespace UE::AIAssistant
 				(void)TestEqual(TEXT("LaterValueKept"), Object->IntValue, 4242);
 
 				Manager->DiscardToolCall(TEXT("conv-2-call"));
+			});
+
+			It(TEXT("clears the editor's undo history when the editor resets undo during a call"),
+				[this]
+			{
+				// A map load resets undo through GEditor->Trans, which a span points at the
+				// call's buffer. History the editor kept would hold the outgoing world alive
+				// and fail the editor's world-leak check.
+				if (!RecordEditorHistory())
+				{
+					return;
+				}
+
+				AddExpectedError(TEXT("cancelled the transaction this span opened"),
+					EAutomationExpectedErrorFlags::Contains, 1);
+				if (!TestTrue(TEXT("Opened"), Manager->BeginToolCall(
+					TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				EditInSpan(TEXT("conv-1-call"), []
+				{
+					GEditor->ResetTransaction(FText::FromString(TEXT("AgentUndoManagerSpec")));
+				});
+				Manager->DiscardToolCall(TEXT("conv-1-call"));
+
+				TestEqual(TEXT("EditorHistoryCleared"), OriginalTransBuffer->GetQueueLength(), 0);
+			});
+
+			It(TEXT("clears the editor's undo history for a call begun inside another call's span"),
+				[this]
+			{
+				// Inside the outer span GEditor->Trans is the outer call's buffer, so the
+				// inner call has to take the editor's buffer from the outer call's record.
+				if (!RecordEditorHistory())
+				{
+					return;
+				}
+
+				AddExpectedError(TEXT("cancelled the transaction this span opened"),
+					EAutomationExpectedErrorFlags::Contains, 1);
+				if (!TestTrue(TEXT("OuterOpened"), Manager->BeginToolCall(
+					TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				bool bInnerOpened = false;
+				EditInSpan(TEXT("conv-1-call"), [this, &bInnerOpened]
+				{
+					bInnerOpened = Manager->BeginToolCall(
+						TEXT("conv-2-call"), TEXT("conv-2"), TEXT("test-tool")).HasValue();
+				});
+				if (!TestTrue(TEXT("InnerOpened"), bInnerOpened))
+				{
+					Manager->DiscardToolCall(TEXT("conv-1-call"));
+					return;
+				}
+				EditInSpan(TEXT("conv-2-call"), []
+				{
+					GEditor->ResetTransaction(FText::FromString(TEXT("AgentUndoManagerSpec")));
+				});
+				Manager->DiscardToolCall(TEXT("conv-2-call"));
+				Manager->DiscardToolCall(TEXT("conv-1-call"));
+
+				TestEqual(TEXT("EditorHistoryCleared"), OriginalTransBuffer->GetQueueLength(), 0);
+			});
+
+			It(TEXT("keeps the editor's undo history when a call's buffer is reset outside a span"),
+				[this]
+			{
+				// Only a reset made through GEditor->Trans stands in for the editor's own.
+				if (!RecordEditorHistory())
+				{
+					return;
+				}
+				const int32 HistoryBefore = OriginalTransBuffer->GetQueueLength();
+
+				if (!TestTrue(TEXT("Opened"), Manager->BeginToolCall(
+					TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				UTransactor* const CallBuffer =
+					Manager->GetCaptureBuffer(TEXT("conv-1-call")).Get();
+				if (!TestNotNull(TEXT("CallBuffer"), CallBuffer) || !CallBuffer)
+				{
+					Manager->DiscardToolCall(TEXT("conv-1-call"));
+					return;
+				}
+				CallBuffer->Reset(FText::FromString(TEXT("AgentUndoManagerSpec")));
+				Manager->DiscardToolCall(TEXT("conv-1-call"));
+
+				TestEqual(TEXT("EditorHistoryKept"),
+					OriginalTransBuffer->GetQueueLength(), HistoryBefore);
+			});
+
+			It(TEXT("clears the editor's undo history when a reset follows a world cleanse"),
+				[this]
+			{
+				// A new map broadcasts the cleanse, which closes the capture, before its own
+				// reset, so the reset still has to reach the editor's buffer after the close.
+				if (!RecordEditorHistory())
+				{
+					return;
+				}
+
+				AddExpectedError(TEXT("cancelled the transaction this span opened"),
+					EAutomationExpectedErrorFlags::Contains, 1);
+				if (!TestTrue(TEXT("Opened"), Manager->BeginToolCall(
+					TEXT("conv-1-call"), TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				TStrongObjectPtr<UWorld> OutgoingWorld(NewObject<UWorld>(GetTransientPackage()));
+				EditInSpan(TEXT("conv-1-call"), [this, &OutgoingWorld]
+				{
+					FAgentUndoManagerTestAccessor::PrepareToCleanse(*Manager, OutgoingWorld.Get());
+					GEditor->ResetTransaction(FText::FromString(TEXT("AgentUndoManagerSpec")));
+				});
+
+				TestFalse(TEXT("CaptureClosed"), Manager->IsToolCallOpen(TEXT("conv-1-call")));
+				TestEqual(TEXT("EditorHistoryCleared"), OriginalTransBuffer->GetQueueLength(), 0);
 			});
 
 			It(TEXT("destroys objects created in the window when aborted"), [this]
