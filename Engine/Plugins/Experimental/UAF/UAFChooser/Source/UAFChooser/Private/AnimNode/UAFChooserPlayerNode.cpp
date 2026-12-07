@@ -3,6 +3,8 @@
 #include "AnimNode/UAFChooserPlayerNode.h"
 #include "AnimNode/AnimNodeResult.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeFactory.h"
+#include "UAF/AnimNodeCore/UAFGraphFactoryAssetAnimNodeFactory.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/UAFAssetTraceInfo.h"
 
@@ -64,47 +66,66 @@ UStruct* FUAFChooserPlayerNode::GetDebugStruct() const
 }
 #endif
 
-FUAFAnimNodePtr FUAFChooserPlayerNode::EvaluateChooser(FUAFAnimGraphUpdateContext& Context,
-		TObjectPtr<const UUAFAnimChooserTable> Chooser,
-		TObjectPtr<UMirrorDataTable> MirrorTable,
-		EChooserEvaluationFrequency EvaluationFrequency)
+bool FUAFChooserPlayerNode::EvaluateChooser(FUAFAnimGraphUpdateContext& Context, const UUAFAnimChooserTable* Chooser, UObject*& OutChosenObject, FUAFChooserPlayerNodeSettings& OutChosenSettings)
 {
-	if (Chooser)
+	OutChosenObject = nullptr;
+	OutChosenSettings = FUAFChooserPlayerNodeSettings();
+	if (Chooser == nullptr)
 	{
-		FChooserEvaluationContext ChooserContext;
-		ChooserContext.AddStructViewParam(FStructView::Make(*Context.GetVariablesOwner()));
-
-		FUAFChooserPlayerNodeSettings Settings;
-		ChooserContext.AddStructViewParam(FStructView::Make(Settings));
-
-		// Add outer object, only for Debugging
-		ChooserContext.AddObjectParam(const_cast<UObject*>(Context.GetHostObject()));
-
-		UObject* Result = nullptr;
-		UChooserTable::EvaluateChooser(ChooserContext, Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([&Result](UObject* InResult)
-		{
-			if (InResult)
-			{
-				Result = InResult;
-				return FObjectChooserBase::EIteratorStatus::Stop;
-			}
-			return FObjectChooserBase::EIteratorStatus::Failed;
-		}));
-
-		return CreateChildInstance(Context, Result, Settings, MirrorTable);
+		return false;
 	}
 
-	return nullptr;
+	FChooserEvaluationContext ChooserContext;
+	ChooserContext.AddStructViewParam(FStructView::Make(*Context.GetVariablesOwner()));
+	ChooserContext.AddStructViewParam(FStructView::Make(OutChosenSettings));
+
+	// Add outer object, only for Debugging
+	ChooserContext.AddObjectParam(const_cast<UObject*>(Context.GetHostObject()));
+
+	// The first result decides, as in ChooseNewObject, so priming picks the row an update would
+	UChooserTable::EvaluateChooser(ChooserContext, Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([&OutChosenObject](UObject* InResult)
+	{
+		OutChosenObject = InResult;
+		return FObjectChooserBase::EIteratorStatus::Stop;
+	}));
+
+	// The inputs ApplySelection accepts. Whether a factory is registered for them is left to the caller,
+	// because CreateChildInstance looks the factory up again.
+	return OutChosenSettings.AnimNodeData != nullptr || OutChosenSettings.AssetData.IsValid() || OutChosenObject != nullptr;
 }
 
 FUAFAnimNodePtr FUAFChooserPlayerNode::CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerNodeDesc& Desc)
 {
-	if (Desc.EvaluationFrequency == EChooserEvaluationFrequency::OnInitialUpdate || Desc.EvaluationFrequency == EChooserEvaluationFrequency::OnBecomeRelevant )
+	const bool bEvaluateOnCreate = Desc.EvaluationFrequency == EChooserEvaluationFrequency::OnInitialUpdate || Desc.EvaluationFrequency == EChooserEvaluationFrequency::OnBecomeRelevant;
+
+	// A primed decision replaces the evaluation this instance would otherwise do first
+	if (const FUAFChooserPrimedInstanceData* PrimedInstanceData = AnimNodePrimeInstance::ConsumeFromScope<FUAFChooserPrimedInstanceData>(Context, &Desc))
 	{
-		// evaluate immediately
-		if (Desc.Chooser)
+		if (bEvaluateOnCreate)
 		{
-			if (FUAFAnimNodePtr Instance = EvaluateChooser(Context, Desc.Chooser, Desc.MirrorDataTable, Desc.EvaluationFrequency))
+			if (FUAFAnimNodePtr Instance = CreateChildInstance(Context, PrimedInstanceData->ChosenObject, PrimedInstanceData->ChosenSettings, Desc.MirrorDataTable))
+			{
+				return Instance;
+			}
+		}
+		else
+		{
+			// Started here, while the primed instance data is in scope, instead of by the first update
+			FUAFAnimNodePtr Instance = MakeAnimNode<FUAFChooserPlayerNode>(Context, Desc);
+			FUAFChooserPlayerNode* ChooserNode = static_cast<FUAFChooserPlayerNode*>(Instance.GetReference());
+			ChooserNode->ApplySelection(Context, PrimedInstanceData->ChosenObject, PrimedInstanceData->ChosenSettings);
+			ChooserNode->bSkipNextChoose = ChooserNode->HasValidChild();
+			return Instance;
+		}
+	}
+
+	if (bEvaluateOnCreate && Desc.Chooser)
+	{
+		UObject* ChosenObject = nullptr;
+		FUAFChooserPlayerNodeSettings ChosenSettings;
+		if (EvaluateChooser(Context, Desc.Chooser, ChosenObject, ChosenSettings))
+		{
+			if (FUAFAnimNodePtr Instance = CreateChildInstance(Context, ChosenObject, ChosenSettings, Desc.MirrorDataTable))
 			{
 				return Instance;
 			}
@@ -114,10 +135,39 @@ FUAFAnimNodePtr FUAFChooserPlayerNode::CreateInstance(FUAFAnimGraphUpdateContext
 	return MakeAnimNode<FUAFChooserPlayerNode>(Context, Desc);
 }
 
+bool FUAFChooserPlayerNodeDesc::PrimeInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePrimedInstanceData& OutPrimedInstanceData) const
+{
+	// Evaluated into a local, so Data is filled only when the chooser picked something playable
+	FUAFChooserPrimedInstanceData PrimedInstanceData;
+
+	// TODO: Output columns write variables while priming and are not undone when the decision is discarded.
+	UObject* ChosenObject = nullptr;
+	if (!FUAFChooserPlayerNode::EvaluateChooser(Context, Chooser, ChosenObject, PrimedInstanceData.ChosenSettings))
+	{
+		return false;
+	}
+
+	// Asset data and asset results need a registered factory to become a node, checked in CreateChildInstance's order.
+	// Only deciding ahead of time checks it here, so the create paths look the factory up once.
+	const FUAFChooserPlayerNodeSettings& ChosenSettings = PrimedInstanceData.ChosenSettings;
+	if (ChosenSettings.AnimNodeData == nullptr)
+	{
+		const bool bHasFactory = ChosenSettings.AssetData.IsValid()
+			? FUAFGraphFactoryAssetAnimNodeFactory::IsStructRegistered(const_cast<UScriptStruct*>(ChosenSettings.AssetData.GetScriptStruct()))
+			: ChosenObject != nullptr && FUAFAnimNodeFactory::IsAssetRegistered(ChosenObject->GetClass());
+		if (!bHasFactory)
+		{
+			return false;
+		}
+	}
+	PrimedInstanceData.ChosenObject = ChosenObject;
+	OutPrimedInstanceData.Data.InitializeAs<FUAFChooserPrimedInstanceData>(MoveTemp(PrimedInstanceData));
+	return true;
+}
+
 FUAFAnimNodePtr FUAFChooserPlayerNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
 	return FUAFChooserPlayerNode::CreateInstance(Context, *this);
-
 }
 
 void* FUAFChooserPlayerNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack)
@@ -125,6 +175,10 @@ void* FUAFChooserPlayerNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FU
 	if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
 	{
 		return static_cast<IUAFAnimNodeDescHasAsset*>(this);
+	}
+	if (Id == IUAFAnimNodeDescPrimeInstance::InterfaceId)
+	{
+		return static_cast<IUAFAnimNodeDescPrimeInstance*>(this);
 	}
 	return nullptr;
 }

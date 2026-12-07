@@ -13,6 +13,7 @@
 #include "UAF/AnimNodeCore/UAFAssetTraceInfo.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
+#include "UAF/AnimNodes/UAFPrimeInstanceNode.h"
 #include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
 #include "UAF/AnimNodeCore/UAFGraphFactoryAssetAnimNodeFactory.h"
 #include "ObjectTrace.h"
@@ -96,6 +97,9 @@ FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, const 
 		{
 			StateTreeExecutionContext.Start(); // todo: call Stop in destructor?
 		}
+
+		// A decision no creation used belongs to a state that was not entered
+		PendingPrimedInstances.Reset();
 	}
 }
 
@@ -158,6 +162,9 @@ void FUAFStateTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 		   }));
 
 			StateTreeExecutionContext.Tick(Context.GetDeltaTime());
+
+			// A decision no creation used belongs to a state that was not entered
+			PendingPrimedInstances.Reset();
 		}
 	}
 
@@ -182,9 +189,42 @@ void FUAFStateTreeNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceColle
 	
 void FUAFStateTreeNode::BlendTo(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodeDesc* NodeDesc, const FUAFTransitionDesc* TransitionBlend)
 {
-	FUAFAnimNodePtr TargetInstance = NodeDesc->CreateInstance(Context);
+	FUAFAnimNodePtr TargetInstance;
+	const int32 PendingIndex = PendingPrimedInstances.IndexOfByPredicate([NodeDesc](const FPendingPrimedInstance& Pending) { return Pending.NodeDesc == NodeDesc; });
+	if (PendingIndex != INDEX_NONE)
+	{
+		// The descriptors consume what was primed for them, then the temporary node goes away
+		FUAFAnimNodePtr PrimeInstanceNode = MoveTemp(PendingPrimedInstances[PendingIndex].PrimeInstanceNode);
+		PendingPrimedInstances.RemoveAtSwap(PendingIndex, EAllowShrinking::No);
+		TargetInstance = static_cast<FUAFPrimeInstanceNode*>(PrimeInstanceNode.GetReference())->CreatePrimedInstance(Context, *NodeDesc);
+	}
+	else
+	{
+		TargetInstance = NodeDesc->CreateInstance(Context);
+	}
 	TransitionTo(Context, TargetInstance,  TransitionBlend);
 }
+
+bool FUAFStateTreeNode::PrimeAnimNodeInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodeDesc& NodeDesc, bool& bOutSupported)
+{
+	// A node considered again in the same Tick decides again, replacing the earlier decision
+	PendingPrimedInstances.RemoveAllSwap([&NodeDesc](const FPendingPrimedInstance& Pending) { return Pending.NodeDesc == &NodeDesc; }, EAllowShrinking::No);
+
+	FUAFAnimNodePrimedInstanceDataArray PrimedInstanceData;
+	if (!AnimNodePrimeInstance::PrimeInstance(Context, NodeDesc, PrimedInstanceData, bOutSupported))
+	{
+		return false;
+	}
+
+	if (!PrimedInstanceData.IsEmpty())
+	{
+		FPendingPrimedInstance& Pending = PendingPrimedInstances.AddDefaulted_GetRef();
+		Pending.NodeDesc = &NodeDesc;
+		Pending.PrimeInstanceNode = MakeAnimNode<FUAFPrimeInstanceNode>(Context, MoveTemp(PrimedInstanceData));
+	}
+	return true;
+}
+
 	
 void FUAFStateTreeNode::BlendTo(FUAFAnimGraphUpdateContext& Context, TConstStructView<FUAFGraphFactoryAsset> AssetData, FUAFTransitionDesc* TransitionBlend)
 {

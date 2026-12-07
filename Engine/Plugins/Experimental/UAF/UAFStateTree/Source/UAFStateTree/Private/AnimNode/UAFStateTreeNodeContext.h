@@ -35,7 +35,8 @@ struct FUAFStateTreeNodeContext : public FUAFStateTreeContext
     virtual void QueryPlaybackInfo(FPlaybackInfo& OutPlaybackInfo) const override;
 	
 	virtual bool StartAnimation(const FUAFAnimNodeDesc* NodeDesc, const FUAFTransitionDesc* TransitionDesc) const override;
-	
+	virtual bool PrimeAnimNodeInstance(const FUAFAnimNodeDesc* NodeDesc, bool& bOutSupported) const override;
+
 	virtual FUAFAssetInstance* GetVariablesOwner() const override;
 	virtual FUAFAnimGraphUpdateContext* GetUpdateContext() const override { return Context; }
 

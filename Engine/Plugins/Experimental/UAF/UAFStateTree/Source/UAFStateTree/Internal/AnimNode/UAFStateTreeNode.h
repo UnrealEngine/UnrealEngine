@@ -10,6 +10,7 @@
 
 #include "UAFAssetInstance.h"
 #include "UAF/UAFAssetData.h"
+#include "UAF/AnimNodeCore/IUAFAnimNodeDescPrimeInstance.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
 #include "UAF/AnimNodeCore/UAFAssetParameterOverride.h"
@@ -44,6 +45,9 @@ public:
 
 	UAFSTATETREE_API void BlendTo(FUAFAnimGraphUpdateContext& Context, TConstStructView<FUAFGraphFactoryAsset> AssetData, FUAFTransitionDesc* TransitionBlend = nullptr);
 
+	// Primes NodeDesc ahead of creation; a BlendTo in the same StateTree Tick consumes it (see IUAFAnimNodeDescPrimeInstance)
+	UAFSTATETREE_API bool PrimeAnimNodeInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodeDesc& NodeDesc, bool& bOutSupported);
+
 #if UAF_TRACE_ENABLED
 		virtual FString GetDebugName() const override;
 		virtual UStruct* GetDebugStruct() const override;
@@ -61,6 +65,17 @@ private:
 
 	// Applies the desc's parameter bindings, and the nearest Asset Parameter Override, to AssetInstance.
 	FAssetParameterSource ParameterSource;
+
+	// A decision primed for one node, held until BlendTo creates that node or the StateTree Start or Tick ends.
+	// The prime instance node is only created when priming succeeded and left primed instance data.
+	struct FPendingPrimedInstance
+	{
+		const FUAFAnimNodeDesc* NodeDesc = nullptr;
+		FUAFAnimNodePtr PrimeInstanceNode;
+	};
+
+	// Decisions primed during the current StateTree Start or Tick; empty outside of them
+	TArray<FPendingPrimedInstance, TInlineAllocator<2>> PendingPrimedInstances;
 };
 
 USTRUCT(DisplayName = "State Tree")
