@@ -22,6 +22,7 @@
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/Event.h"
+#include "Hash/ShaderHash.h"
 #include "IO/IoBuffer.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoDispatcher.h"
@@ -958,13 +959,14 @@ void ResolveChunksToInstall(
 
 	TSet<FPackageId> ResolvedPackageIds;
 	TSet<FIoChunkId> ShaderMapChunkIds;
+	TSet<FShaderHash> ShaderMapHashes;
 	TArray<FShaderMapCopies> ShaderMapCopies;
 	int32 LocalPackageCount = 0;
 	VisitPackageDependencies(
 		OnDemandPackageStore,
 		PackageIds,
 		bIncludeSoftReferences,
-		[&ResolvedPackageIds, &ShaderMapChunkIds, &ShaderMapCopies, &OutMissing, &AuditCounts, &LocalPackageCount, bResolveOneShaderMapCopy](
+		[&ResolvedPackageIds, &ShaderMapHashes, &ShaderMapCopies, &OutMissing, &AuditCounts, &LocalPackageCount, bResolveOneShaderMapCopy](
 			FPackageId PackageId,
 			EPackageStoreEntryStatus EntryStatus,
 			const FPackageStoreEntry& PackageStoreEntry,
@@ -1002,12 +1004,12 @@ void ResolveChunksToInstall(
 						}
 						else
 						{
-							FCoreDelegates::ResolvePackageShaderMaps.ExecuteIfBound(
-								PackageStoreEntry.ShaderMapHashes,
-								[&ShaderMapChunkIds](const FIoChunkId& ChunkId)
-								{
-									ShaderMapChunkIds.Add(ChunkId);
-								});
+							// Many packages share a shader map, so each one is resolved once after the walk.
+							// Add grows the set geometrically, Append would resize it to fit for each package.
+							for (const FShaderHash& ShaderMapHash : PackageStoreEntry.ShaderMapHashes)
+							{
+								ShaderMapHashes.Add(ShaderMapHash);
+							}
 						}
 					}
 				}
@@ -1022,6 +1024,17 @@ void ResolveChunksToInstall(
 			/*InReadScope=*/nullptr,
 			bPreferOnDemandPackageStore
 		);
+
+	if (ShaderMapHashes.IsEmpty() == false && FCoreDelegates::ResolvePackageShaderMaps.IsBound())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ResolvePackageShaderMaps);
+		FCoreDelegates::ResolvePackageShaderMaps.Execute(
+			ShaderMapHashes.Array(),
+			[&ShaderMapChunkIds](const FIoChunkId& ChunkId)
+			{
+				ShaderMapChunkIds.Add(ChunkId);
+			});
+	}
 
 	UE_LOGF(LogIoStoreOnDemand, Verbose,
 		"Dependency walk resolved MountId='%ls', Roots=%d, SoftReferences=%d, OnDemand=%d, Local=%d, Missing=%d, ContentFilters='%ls', FilteredReferences=%d",
