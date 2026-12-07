@@ -2,6 +2,7 @@
 
 #include "ViewModels/NiagaraEmitterViewModel.h"
 
+#include "AssetOperations/NiagaraEmitterAssetOperations.h"
 #include "AssetOperations/NiagaraEventHandlerAssetOperations.h"
 #include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
 #include "NiagaraTrace.h"
@@ -28,6 +29,9 @@
 #include "Framework/Application/SlateApplication.h"
 #include "ContentBrowserModule.h"
 #include "Framework/Docking/TabManager.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "UObject/Package.h"
 #include "Widgets/SWindow.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/HierarchyEditor/NiagaraSummaryViewViewModel.h"
@@ -248,16 +252,27 @@ void FNiagaraEmitterViewModel::UpdateParentEmitter(const TArray<FAssetData> & Ac
 	{
 		if (EmitterWeakPtr.IsValid())
 		{
-			FAssetData NewParentData = ActivatedAssets[0];
-			UNiagaraEmitter* NewParentPtr = Cast<UNiagaraEmitter>(NewParentData.GetAsset());
-			UNiagaraEmitter* Emitter = EmitterWeakPtr.Emitter.Get();
-			if (NewParentPtr && NewParentPtr != Emitter)
+			UNiagaraEmitter* NewParentPtr = Cast<UNiagaraEmitter>(ActivatedAssets[0].GetAsset());
+			if (NewParentPtr)
 			{
-				Emitter->PreEditChange(nullptr);
-				EmitterWeakPtr.GetEmitterData()->Reparent(FVersionedNiagaraEmitter(NewParentPtr, NewParentPtr->GetExposedVersion().VersionGuid));
-				Emitter->MergeChangesFromParent();
-				Emitter->PostEditChange();
-				EmitterHandleViewModel->GetOwningSystemViewModel()->ResetStack();
+				// The emitter asset editor edits a copy that saving writes over the asset, so the operation also checks the asset.
+				const TSharedRef<FNiagaraSystemViewModel> SystemViewModel = EmitterHandleViewModel->GetOwningSystemViewModel();
+				const UPackage* Package = SystemViewModel->GetEditMode() == ENiagaraSystemViewModelEditMode::EmitterAsset ? FindPackage(nullptr, *SystemViewModel->GetTraceAssetPackageName().ToString()) : nullptr;
+				const UNiagaraEmitter* EditedAsset = Package != nullptr ? Cast<UNiagaraEmitter>(Package->FindAssetInPackage()) : nullptr;
+				const FVersionedNiagaraEmitter Emitter = EmitterWeakPtr.ResolveWeakPtr();
+				FText Reason;
+				if (!UE::Niagara::AssetOperations::SetEmitterParent(Emitter, FVersionedNiagaraEmitter(NewParentPtr, NewParentPtr->GetExposedVersion().VersionGuid), EditedAsset, &Reason, nullptr, false))
+				{
+					FNotificationInfo Info(Reason);
+					Info.ExpireDuration = 5.f;
+					FSlateNotificationManager::Get().AddNotification(Info);
+					const FVersionedNiagaraEmitterData* EmitterData = Emitter.GetEmitterData();
+					if (EmitterData == nullptr || EmitterData->GetParent().Emitter != NewParentPtr)
+					{
+						return;
+					}
+				}
+				SystemViewModel->ResetStack();
 				NewParentWindow->RequestDestroyWindow();
 			}
 		}
@@ -267,8 +282,7 @@ void FNiagaraEmitterViewModel::UpdateParentEmitter(const TArray<FAssetData> & Ac
 void FNiagaraEmitterViewModel::RemoveParentEmitter()
 {
 	FScopedTransaction ScopedTransaction(LOCTEXT("RemoveParentEmitterTransaction", "Remove Parent Emitter"));
-	EmitterWeakPtr.Emitter->Modify();
-	EmitterWeakPtr.GetEmitterData()->RemoveParent();
+	UE::Niagara::AssetOperations::RemoveEmitterParent(EmitterWeakPtr.ResolveWeakPtr(), nullptr, false);
 	OnParentRemovedDelegate.Broadcast();
 }
 

@@ -229,4 +229,31 @@ public:
 	/** Every version of a standalone emitter asset, lowest first. */
 	UFUNCTION(meta = (PythonCallable))
 	TArray<FNiagaraApiEmitterVersion> GetVersions(UNiagaraEmitter* Emitter) const;
+
+	/** Turns on versioning for a standalone emitter asset, whose data becomes version 1.0. Raises when it is already on. */
+	UFUNCTION(meta = (PythonCallable))
+	void EnableVersioning(UNiagaraEmitter* Emitter, bool bShouldTransact = true);
+
+	/** Adds version Major.Minor to a standalone emitter asset with versioning on and returns its id; the exposed version stays as it is. Raises for 1.0, a major version below 1 or a version it has. */
+	UFUNCTION(meta = (PythonCallable))
+	FNiagaraApiEmitterVersionId AddVersion(UNiagaraEmitter* Emitter, int32 MajorVersion, int32 MinorVersion, bool bShouldTransact = true);
+
+	/** Makes a version of a standalone emitter asset the one new users get. Raises for an unknown version or the exposed one. */
+	UFUNCTION(meta = (PythonCallable))
+	void ExposeVersion(UNiagaraEmitter* Emitter, const FNiagaraApiEmitterVersionId& VersionId, bool bShouldTransact = true);
+
+	/** Deletes a version of a standalone emitter asset and its data. Raises for the exposed version or 1.0. */
+	UFUNCTION(meta = (PythonCallable))
+	void DeleteVersion(UNiagaraEmitter* Emitter, const FNiagaraApiEmitterVersionId& VersionId, bool bShouldTransact = true);
+
+	/**
+	 * Has a version of a standalone emitter asset inherit from Parent, as the emitter's Parent menu does, and merges the parent's changes in. An unset ParentVersionId uses the parent's
+	 * exposed version. Raises when Parent is not an emitter asset, is the emitter or inherits from it, or the merge fails.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	void SetParent(UNiagaraEmitter* Emitter, const FNiagaraApiEmitterVersionId& VersionId, UNiagaraEmitter* Parent, const FNiagaraApiEmitterVersionId& ParentVersionId, bool bShouldTransact = true);
+
+	/** Stops a version of a standalone emitter asset inheriting, keeping what it inherited as its own. Raises when it has no parent. */
+	UFUNCTION(meta = (PythonCallable))
+	void RemoveParent(UNiagaraEmitter* Emitter, const FNiagaraApiEmitterVersionId& VersionId, bool bShouldTransact = true);
 };

@@ -158,6 +158,58 @@ void FNiagaraEditApiEmittersSpec::Define()
 		System->KillAllActiveCompilations();
 	});
 
+	It("enables, adds, exposes and deletes versions of an emitter asset, raising why it refuses", [this]()
+	{
+		UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Temp/NiagaraEditApiEmitters_%s"), *FGuid::NewGuid().ToString()));
+		TStrongObjectPtr<UNiagaraEmitter> Asset(NewObject<UNiagaraEmitter>(Package, TEXT("Emitter"), RF_Public | RF_Transactional));
+		UNiagaraEmitterFactoryNew::InitializeEmitter(Asset.Get(), false);
+		UNiagaraEmitter* Emitter = Asset.Get();
+		TestRaised(TEXT("A null emitter"), [this]() { Api->EnableVersioning(nullptr); }, TEXT("standalone Niagara emitter asset"));
+		TestRaised(TEXT("Adding a version before versioning is on"), [this, Emitter]() { Api->AddVersion(Emitter, 2, 0); }, TEXT("does not have versioning enabled"));
+		TestNotRaised(TEXT("Enabling versioning"), [this, Emitter]() { Api->EnableVersioning(Emitter); });
+		TestRaised(TEXT("Enabling versioning again"), [this, Emitter]() { Api->EnableVersioning(Emitter); }, TEXT("already has versioning enabled"));
+		const FNiagaraApiEmitterVersionId First(Emitter->GetExposedVersion().VersionGuid);
+		TestRaised(TEXT("Adding 1.0"), [this, Emitter]() { Api->AddVersion(Emitter, 1, 0); }, TEXT("is not a version to add"));
+		FNiagaraApiEmitterVersionId Second;
+		TestNotRaised(TEXT("Adding 2.0"), [this, Emitter, &Second]() { Second = Api->AddVersion(Emitter, 2, 0); });
+		TestTrue(TEXT("Adding 2.0 returns its id"), Second.GetGuid().IsValid() && Emitter->GetEmitterData(Second.GetGuid()) != nullptr);
+		TestEqual(TEXT("Adding a version keeps the exposed one"), Emitter->GetExposedVersion().VersionGuid, First.GetGuid());
+		TestRaised(TEXT("Adding 2.0 again"), [this, Emitter]() { Api->AddVersion(Emitter, 2, 0); }, TEXT("already has version"));
+		TestRaised(TEXT("Exposing the exposed version"), [this, Emitter, &First]() { Api->ExposeVersion(Emitter, First); }, TEXT("already the exposed one"));
+		TestRaised(TEXT("Exposing an unknown version"), [this, Emitter]() { Api->ExposeVersion(Emitter, FNiagaraApiEmitterVersionId(FGuid::NewGuid())); }, TEXT("has no version"));
+		TestNotRaised(TEXT("Exposing 2.0"), [this, Emitter, &Second]() { Api->ExposeVersion(Emitter, Second); });
+		TestEqual(TEXT("2.0 is exposed"), Emitter->GetExposedVersion().VersionGuid, Second.GetGuid());
+		TestRaised(TEXT("Deleting the exposed version"), [this, Emitter, &Second]() { Api->DeleteVersion(Emitter, Second); }, TEXT("cannot be deleted"));
+		TestRaised(TEXT("Deleting 1.0"), [this, Emitter, &First]() { Api->DeleteVersion(Emitter, First); }, TEXT("cannot be deleted"));
+		TestNotRaised(TEXT("Exposing 1.0"), [this, Emitter, &First]() { Api->ExposeVersion(Emitter, First); });
+		TestNotRaised(TEXT("Deleting 2.0"), [this, Emitter, &Second]() { Api->DeleteVersion(Emitter, Second); });
+		TestEqual(TEXT("Only 1.0 remains"), Api->GetVersions(Emitter).Num(), 1);
+	});
+
+	It("sets and removes an emitter asset's parent, raising why it refuses", [this]()
+	{
+		UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Temp/NiagaraEditApiEmitters_%s"), *FGuid::NewGuid().ToString()));
+		TStrongObjectPtr<UNiagaraEmitter> ChildAsset(NewObject<UNiagaraEmitter>(Package, TEXT("Child"), RF_Public | RF_Transactional));
+		TStrongObjectPtr<UNiagaraEmitter> ParentAsset(NewObject<UNiagaraEmitter>(Package, TEXT("Parent"), RF_Public | RF_Transactional));
+		UNiagaraEmitterFactoryNew::InitializeEmitter(ChildAsset.Get(), false);
+		UNiagaraEmitterFactoryNew::InitializeEmitter(ParentAsset.Get(), false);
+		UNiagaraEmitter* Child = ChildAsset.Get();
+		UNiagaraEmitter* Parent = ParentAsset.Get();
+		const FNiagaraApiEmitterVersionId ChildVersion(Child->GetExposedVersion().VersionGuid);
+		const FNiagaraApiEmitterVersionId ParentVersion(Parent->GetExposedVersion().VersionGuid);
+		const FNiagaraApiEmitterVersionId Unset;
+		TestRaised(TEXT("Removing a parent it lacks"), [this, Child, &ChildVersion]() { Api->RemoveParent(Child, ChildVersion); }, TEXT("does not inherit"));
+		TestRaised(TEXT("An unknown version"), [this, Child, Parent, &Unset]() { Api->SetParent(Child, FNiagaraApiEmitterVersionId(FGuid::NewGuid()), Parent, Unset); }, TEXT("has no version"));
+		TestRaised(TEXT("A null parent"), [this, Child, &ChildVersion, &Unset]() { Api->SetParent(Child, ChildVersion, nullptr, Unset); }, TEXT("emitter asset to inherit from"));
+		TestRaised(TEXT("Inheriting from itself"), [this, Child, &ChildVersion, &Unset]() { Api->SetParent(Child, ChildVersion, Child, Unset); }, TEXT("cannot inherit from itself"));
+		TestNotRaised(TEXT("Inheriting from the parent's exposed version"), [this, Child, Parent, &ChildVersion, &Unset]() { Api->SetParent(Child, ChildVersion, Parent, Unset); });
+		const FVersionedNiagaraEmitter Inherited = Child->GetEmitterData(ChildVersion.GetGuid())->GetParent();
+		TestTrue(TEXT("The child inherits from the parent's exposed version"), Inherited.Emitter == Parent && Inherited.Version == ParentVersion.GetGuid());
+		TestRaised(TEXT("A parent inheriting from its child"), [this, Child, Parent, &ChildVersion, &ParentVersion]() { Api->SetParent(Parent, ParentVersion, Child, ChildVersion); }, TEXT("cannot inherit from itself"));
+		TestNotRaised(TEXT("Removing the parent"), [this, Child, &ChildVersion]() { Api->RemoveParent(Child, ChildVersion); });
+		TestNull(TEXT("The child no longer inherits"), Child->GetEmitterData(ChildVersion.GetGuid())->GetParent().Emitter.Get());
+	});
+
 	It("validates dependencies, updates execution order and goes stale when its handle is rebound", [this]()
 	{
 		TStrongObjectPtr<UNiagaraEmitter> Source(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
