@@ -2063,3 +2063,46 @@ void DrawUVs(FViewport* InViewport, FCanvas* InCanvas, int32 InTextYPos, const i
 		check(false); // Must supply either StaticMeshRenderData or SkeletalMeshRenderData
 	}
 }
+
+void DrawFrustumWireframe(
+	FPrimitiveDrawInterface* PDI,
+	const FMatrix& FrustumToWorld,
+	FColor Color,
+	uint8 DepthPriority
+	)
+{
+	FVector Vertices[2][2][2];
+	for(uint32 Z = 0;Z < 2;Z++)
+	{
+		for(uint32 Y = 0;Y < 2;Y++)
+		{
+			for(uint32 X = 0;X < 2;X++)
+			{
+				FVector4 UnprojectedVertex = FrustumToWorld.TransformFVector4(
+					FVector4(
+						(X ? -1.0f : 1.0f),
+						(Y ? -1.0f : 1.0f),
+						(Z ?  0.0f : 1.0f),
+						1.0f
+						)
+					);
+				Vertices[X][Y][Z] = FVector(UnprojectedVertex) / UnprojectedVertex.W;
+			}
+		}
+	}
+
+	PDI->DrawLine(Vertices[0][0][0],Vertices[0][0][1],Color,DepthPriority);
+	PDI->DrawLine(Vertices[1][0][0],Vertices[1][0][1],Color,DepthPriority);
+	PDI->DrawLine(Vertices[0][1][0],Vertices[0][1][1],Color,DepthPriority);
+	PDI->DrawLine(Vertices[1][1][0],Vertices[1][1][1],Color,DepthPriority);
+
+	PDI->DrawLine(Vertices[0][0][0],Vertices[0][1][0],Color,DepthPriority);
+	PDI->DrawLine(Vertices[1][0][0],Vertices[1][1][0],Color,DepthPriority);
+	PDI->DrawLine(Vertices[0][0][1],Vertices[0][1][1],Color,DepthPriority);
+	PDI->DrawLine(Vertices[1][0][1],Vertices[1][1][1],Color,DepthPriority);
+
+	PDI->DrawLine(Vertices[0][0][0],Vertices[1][0][0],Color,DepthPriority);
+	PDI->DrawLine(Vertices[0][1][0],Vertices[1][1][0],Color,DepthPriority);
+	PDI->DrawLine(Vertices[0][0][1],Vertices[1][0][1],Color,DepthPriority);
+	PDI->DrawLine(Vertices[0][1][1],Vertices[1][1][1],Color,DepthPriority);
+}

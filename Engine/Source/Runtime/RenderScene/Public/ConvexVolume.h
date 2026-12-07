@@ -2,7 +2,14 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "CoreMinimal.h"
+#include "Math/Matrix.h"
+#include "Math/Plane.h"
+#include "Math/Vector.h"
+#include "Serialization/Archive.h"
+
+#define UE_API RENDERSCENE_API
 
 /*=============================================================================
 	ConvexVolume.h: Convex volume definitions.
@@ -70,21 +77,12 @@ public:
 	/**
 	 * Builds the permuted planes for SSE/Altivec fast clipping
 	 */
-	ENGINE_API void Init(void);
+	UE_API void Init(void);
 
-	/**
-	 * Clips a polygon to the volume.
-	 *
-	 * @param	Polygon - The polygon to be clipped.  If the true is returned, contains the
-	 *			clipped polygon.
-	 *
-	 * @return	Returns false if the polygon is entirely outside the volume and true otherwise.
-	 */
-	ENGINE_API bool ClipPolygon(class FPoly& Polygon) const;
 
 	// Intersection tests.
 
-	ENGINE_API FOutcode GetBoxIntersectionOutcode(const FVector& Origin,const FVector& Extent) const;
+	UE_API FOutcode GetBoxIntersectionOutcode(const FVector& Origin,const FVector& Extent) const;
 
     /**
      * Intersection test with a translated axis-aligned box.
@@ -93,7 +91,7 @@ public:
      * @param Extent of the box along each axis.
      * @returns true if this convex volume intersects the given translated box.
      */
-	ENGINE_API bool IntersectBox(const FVector& Origin,const FVector& Extent) const;
+	UE_API bool IntersectBox(const FVector& Origin,const FVector& Extent) const;
 
     /**
      * Intersection test with a translated axis-aligned box.
@@ -103,7 +101,7 @@ public:
 	 * param bOutFullyContained to know if the box was fully contained 
      * @returns true if this convex volume intersects the given translated box.
      */
-	ENGINE_API bool IntersectBox(const FVector& Origin,const FVector& Extent, bool& bOutFullyContained) const;
+	UE_API bool IntersectBox(const FVector& Origin,const FVector& Extent, bool& bOutFullyContained) const;
 
 	/**
      * Intersection test with a sphere
@@ -111,7 +109,7 @@ public:
      * @param Radius of the sphere.
      * @returns true if this convex volume intersects the given sphere (the result is conservative at the corners)
      */
-	ENGINE_API bool IntersectSphere(const FVector& Origin,const float& Radius) const;
+	UE_API bool IntersectSphere(const FVector& Origin,const float& Radius) const;
 
 	/**
      * Intersection test with a sphere
@@ -120,14 +118,14 @@ public:
 	 * param bOutFullyContained to know if the sphere was fully contained 
      * @returns true if this convex volume intersects the given sphere (the result is conservative at the corners)
      */
-	ENGINE_API bool IntersectSphere(const FVector& Origin,const float& Radius, bool& bOutFullyContained) const;
+	UE_API bool IntersectSphere(const FVector& Origin,const float& Radius, bool& bOutFullyContained) const;
 
 	/**
      * Intersection test with a triangle
 	 * param bOutFullyContained to know if the triangle was fully contained 
      * @returns true if this convex volume intersects the given triangle.
      */
-	ENGINE_API bool IntersectTriangle(const FVector& PointA, const FVector& PointB, const FVector& PointC, bool& bOutFullyContained) const;
+	UE_API bool IntersectTriangle(const FVector& PointA, const FVector& PointB, const FVector& PointC, bool& bOutFullyContained) const;
 
 	/**
      * Intersection test with line segment
@@ -136,7 +134,7 @@ public:
 	 * param bOutFullyContained to know if the sphere was fully contained 
      * @returns true if this convex volume intersects the given line segment
      */
-	ENGINE_API bool IntersectLineSegment(const FVector& Start, const FVector& End) const;
+	UE_API bool IntersectLineSegment(const FVector& Start, const FVector& End) const;
 
 	/**
 	 * Calculates the maximum perpendicular distance of a point to the plains of the convex volume.
@@ -144,7 +142,7 @@ public:
 	 * @param 	Point to calculate the distance to.
 	 * @return 	Returns the maximum perpendicular distance to then plains (the distance is conservative at the corners)
 	 */
-	ENGINE_API float DistanceTo(const FVector& Point) const;
+	UE_API float DistanceTo(const FVector& Point) const;
 
 	/**
 	 * Intersection test with a translated axis-aligned box.
@@ -153,7 +151,7 @@ public:
 	 * @param Extent - Extent of the box along each axis.
 	 * @returns true if this convex volume intersects the given translated box.
 	 */
-	ENGINE_API bool IntersectBox(const FVector& Origin,const FVector& Translation,const FVector& Extent) const;
+	UE_API bool IntersectBox(const FVector& Origin,const FVector& Translation,const FVector& Extent) const;
 
 	/** 
 	 * Determines whether the given point lies inside the convex volume
@@ -173,7 +171,7 @@ public:
 	 *
 	 * @return passed in archive
 	 */
-	friend ENGINE_API FArchive& operator<<(FArchive& Ar,FConvexVolume& ConvexVolume);
+	friend UE_API FArchive& operator<<(FArchive& Ar,FConvexVolume& ConvexVolume);
 };
 
 /**
@@ -183,7 +181,7 @@ public:
  * @param		ViewProjectionMatrix - The view-projection matrix which defines the view frustum.
  * @param		bUseNearPlane - True if the convex volume should be bounded by the view frustum's near clipping plane.
  */
-extern ENGINE_API void GetViewFrustumBounds(FConvexVolume& OutResult, const FMatrix& ViewProjectionMatrix, bool bUseNearPlane);
+UE_API void GetViewFrustumBounds(FConvexVolume& OutResult, const FMatrix& ViewProjectionMatrix, bool bUseNearPlane);
 
 /**
  * Creates a convex volume bounding the view frustum for a view-projection matrix.
@@ -193,7 +191,7 @@ extern ENGINE_API void GetViewFrustumBounds(FConvexVolume& OutResult, const FMat
  * @param		bUseNearPlane - True if the convex volume should be bounded by the view frustum's near clipping plane.
  * @param		bUseNearPlane - True if the convex volume should be bounded by the view frustum's far clipping plane.
  */
-extern ENGINE_API void GetViewFrustumBounds(FConvexVolume& OutResult, const FMatrix& ViewProjectionMatrix, bool bUseNearPlane, bool bUseFarPlane);
+UE_API void GetViewFrustumBounds(FConvexVolume& OutResult, const FMatrix& ViewProjectionMatrix, bool bUseNearPlane, bool bUseFarPlane);
 
 /**
  * Creates a convex volume bounding the view frustum for a view-projection matrix, with an optional far plane override.
@@ -204,4 +202,6 @@ extern ENGINE_API void GetViewFrustumBounds(FConvexVolume& OutResult, const FMat
  * @param		bOverrideFarPlane - Whether to override the far plane.
  * @param		bUseNearPlane - True if the convex volume should be bounded by the view frustum's near clipping plane.
  */
-extern ENGINE_API void GetViewFrustumBounds(FConvexVolume& OutResult, const FMatrix& ViewProjectionMatrix, const FPlane& InFarPlane, bool bOverrideFarPlane, bool bUseNearPlane);
+UE_API void GetViewFrustumBounds(FConvexVolume& OutResult, const FMatrix& ViewProjectionMatrix, const FPlane& InFarPlane, bool bOverrideFarPlane, bool bUseNearPlane);
+
+#undef UE_API

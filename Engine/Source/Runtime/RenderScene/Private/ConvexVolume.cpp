@@ -5,8 +5,7 @@
 =============================================================================*/
 
 #include "ConvexVolume.h"
-#include "PrimitiveDrawingUtils.h"
-#include "Engine/Polys.h"
+#include "Math/VectorRegister.h"
 
 /**
  * Builds the permuted planes for SIMD fast clipping
@@ -68,22 +67,6 @@ void FConvexVolume::Init(void)
 		new(PermutedPlanes)FPlane(Last1.W,Last2.W,Last3.W,Last4.W);
 	}
 }
-
-//
-//	FConvexVolume::ClipPolygon
-//
-
-bool FConvexVolume::ClipPolygon(FPoly& Polygon) const
-{
-	for(int32 PlaneIndex = 0;PlaneIndex < Planes.Num();PlaneIndex++)
-	{
-		const FPlane&	Plane = Planes[PlaneIndex];
-		if(!Polygon.Split(-FVector3f(Plane), (FVector3f)Plane * Plane.W))
-			return 0;
-	}
-	return 1;
-}
-
 
 //
 //	FConvexVolume::GetBoxIntersectionOutcode
@@ -531,7 +514,7 @@ bool FConvexVolume::IntersectTriangle(const FVector& PointA, const FVector& Poin
 			for (int32 Index = 0; Index < Vertices.Num(); ++Index)
 			{
 				// Calculate the distance of the point and the plane (x * x) + (y * y) + (z * z) - w and use it to determine on which side the point is
-				const float DotProduct = VectorDot3Scalar(VectorLoadFloat3(&Vertices[Index]), PlaneRegist);
+				const float DotProduct = static_cast<float>(VectorDot3Scalar(VectorLoadFloat3(&Vertices[Index]), PlaneRegist));
 				if (DotProduct - Plane.W <= 0.0)
 				{
 					bVertexInside = true;
@@ -628,8 +611,8 @@ bool FConvexVolume::IntersectLineSegment(const FVector& InStart, const FVector& 
 	// it is completely outside (doesn't intersect)
 	for (const FPlane& Plane : Planes)
 	{
-		const float DistanceFromStart = Plane.PlaneDot(Start);
-		const float DistanceFromEnd = Plane.PlaneDot(End);
+		const float DistanceFromStart = static_cast<float>(Plane.PlaneDot(Start));
+		const float DistanceFromEnd = static_cast<float>(Plane.PlaneDot(End));
 
 		if (DistanceFromStart > 0.0f && DistanceFromEnd > 0.0f)
 		{
@@ -711,7 +694,7 @@ float FConvexVolume::DistanceTo(const FVector& Point) const
 	return MinDistance;
 }
 
-void GetViewFrustumBoundsInternal(FConvexVolume& OutResult, const FMatrix& ViewProjectionMatrix, bool bUseNearPlane, bool bUseFarPlane, const FPlane* InFarPlaneOverride)
+static void GetViewFrustumBoundsInternal(FConvexVolume& OutResult, const FMatrix& ViewProjectionMatrix, bool bUseNearPlane, bool bUseFarPlane, const FPlane* InFarPlaneOverride)
 {
 	OutResult.Planes.Empty(6);
 	FPlane Temp;
@@ -793,47 +776,4 @@ FArchive& operator<<(FArchive& Ar,FConvexVolume& ConvexVolume)
 	Ar << ConvexVolume.Planes;
 	Ar << ConvexVolume.PermutedPlanes;
 	return Ar;
-}
-
-void DrawFrustumWireframe(
-	FPrimitiveDrawInterface* PDI,
-	const FMatrix& FrustumToWorld,
-	FColor Color,
-	uint8 DepthPriority
-	)
-{
-	FVector Vertices[2][2][2];
-	for(uint32 Z = 0;Z < 2;Z++)
-	{
-		for(uint32 Y = 0;Y < 2;Y++)
-		{
-			for(uint32 X = 0;X < 2;X++)
-			{
-				FVector4 UnprojectedVertex = FrustumToWorld.TransformFVector4(
-					FVector4(
-						(X ? -1.0f : 1.0f),
-						(Y ? -1.0f : 1.0f),
-						(Z ?  0.0f : 1.0f),
-						1.0f
-						)
-					);
-				Vertices[X][Y][Z] = FVector(UnprojectedVertex) / UnprojectedVertex.W;
-			}
-		}
-	}
-
-	PDI->DrawLine(Vertices[0][0][0],Vertices[0][0][1],Color,DepthPriority);
-	PDI->DrawLine(Vertices[1][0][0],Vertices[1][0][1],Color,DepthPriority);
-	PDI->DrawLine(Vertices[0][1][0],Vertices[0][1][1],Color,DepthPriority);
-	PDI->DrawLine(Vertices[1][1][0],Vertices[1][1][1],Color,DepthPriority);
-
-	PDI->DrawLine(Vertices[0][0][0],Vertices[0][1][0],Color,DepthPriority);
-	PDI->DrawLine(Vertices[1][0][0],Vertices[1][1][0],Color,DepthPriority);
-	PDI->DrawLine(Vertices[0][0][1],Vertices[0][1][1],Color,DepthPriority);
-	PDI->DrawLine(Vertices[1][0][1],Vertices[1][1][1],Color,DepthPriority);
-
-	PDI->DrawLine(Vertices[0][0][0],Vertices[1][0][0],Color,DepthPriority);
-	PDI->DrawLine(Vertices[0][1][0],Vertices[1][1][0],Color,DepthPriority);
-	PDI->DrawLine(Vertices[0][0][1],Vertices[1][0][1],Color,DepthPriority);
-	PDI->DrawLine(Vertices[0][1][1],Vertices[1][1][1],Color,DepthPriority);
 }

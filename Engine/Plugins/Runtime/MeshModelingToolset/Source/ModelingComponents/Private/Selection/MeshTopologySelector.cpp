@@ -738,10 +738,13 @@ bool FMeshTopologySelector::FindSelectedElement(const FSelectionSettings& Settin
 					TrianglePolygon.Vertices.Add((FVector3f)Mesh->GetVertex(TriVids[i]));
 				}
 
-				if (!LocalFrustum.ClipPolygon(TrianglePolygon))
+				for (const FPlane& Plane : LocalFrustum.Planes)
 				{
-					// Triangle was fully outside the frustum
-					return;
+					if (!TrianglePolygon.Split(-FVector3f(Plane), (FVector3f)Plane * Plane.W))
+					{
+						// Triangle was fully outside the frustum
+						return;
+					}
 				}
 			}
 
