@@ -21,6 +21,7 @@
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeState.h"
+#include "AnimNode/UAFConditions/UAFStateAnimTaskIsValidCondition.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
 #include "Graph/AnimNextAnimationGraphSchema.h"
@@ -157,9 +158,19 @@ void UAnimNextStateTree_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InS
 	};
 
 	// Refresh any cached property bag on Call-Function nodes whose function signature has changed since the node was last edited.
-	StateTreeEditorData->VisitHierarchy([&RefreshOwnerParameterBindings, &PreCompileTask](UStateTreeState& State, UStateTreeState* /*ParentState*/)
+	StateTreeEditorData->VisitHierarchy([&RefreshOwnerParameterBindings, &PreCompileTask, &Log](UStateTreeState& State, UStateTreeState* /*ParentState*/)
 	{
 		RefreshOwnerParameterBindings(State);
+
+		// UAF State Anim Task Is Valid primes the state's anim nodes, so the other enter conditions run before it
+		for (int32 Index = 0; Index < State.EnterConditions.Num() - 1; ++Index)
+		{
+			if (State.EnterConditions[Index].Node.GetPtr<UE::UAF::StateTree::FUAFStateAnimTaskIsValidCondition>() != nullptr)
+			{
+				Log.Warning(*NSLOCTEXT("AnimNextStateTree_EditorData", "IsValidNotLast", "@@ must have 'UAF State Anim Task Is Valid' as its last enter condition.").ToString(), &State);
+				break;
+			}
+		}
 
 		for (FStateTreeEditorNode& Node : State.EnterConditions)
 		{

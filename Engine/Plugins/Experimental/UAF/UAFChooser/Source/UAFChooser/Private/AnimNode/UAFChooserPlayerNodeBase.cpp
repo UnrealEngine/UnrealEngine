@@ -67,42 +67,49 @@ void FUAFChooserPlayerNodeBase::ChooseNewAnimation(FUAFAnimGraphUpdateContext& C
 	UObject* Result = nullptr;
 	if (ChooseNewObject(Context, ChooserContext, Result))
 	{
-		// if we have a NodeData to create an instance from, or an Object to call into the Factory to create an instance
-		if (Settings.AnimNodeData || Settings.AssetData.IsValid() || Result)
+		ApplySelection(Context, Result, Settings);
+	}
+}
+
+void FUAFChooserPlayerNodeBase::ApplySelection(FUAFAnimGraphUpdateContext& Context, UObject* Result, const FUAFChooserPlayerNodeSettings& Settings)
+{
+	// if we have a NodeData to create an instance from, or an Object to call into the Factory to create an instance
+	if (Settings.AnimNodeData || Settings.AssetData.IsValid() || Result)
+	{
+		// check if this result is different from the most recently selected one
+		if (Settings.bForceBlendTo || Result != CurrentSelectionObject || Settings.AnimNodeData != CurrentSelectionNodeData || Settings.AssetData.GetPtr() != CurrentSelectionAssetData ||
+				 CurrentMirror != Settings.bMirror ||
+				 (!FMath::IsNearlyEqual(CurrentStartTime, Settings.StartTime, Settings.MinDeltaTimeToForceBlendTo) && Settings.PlaybackRate == 0.0f) ||
+				 CurrentCurveOverridesHash != Settings.CurveOverrides.Hash)
 		{
-			// check if this result is different from the most recently selected one
-			if (Settings.bForceBlendTo || Result != CurrentSelectionObject || Settings.AnimNodeData != CurrentSelectionNodeData || Settings.AssetData.GetPtr() != CurrentSelectionAssetData ||
-					 CurrentMirror != Settings.bMirror ||
-					 (!FMath::IsNearlyEqual(CurrentStartTime, Settings.StartTime, Settings.MinDeltaTimeToForceBlendTo) && Settings.PlaybackRate == 0.0f) ||
-					 CurrentCurveOverridesHash != Settings.CurveOverrides.Hash)
+			FUAFAnimNodePtr TargetChild = CreateChildInstance(Context, Result, Settings, Desc.MirrorDataTable);
+
+			if (ensure(TargetChild))
 			{
-				FUAFAnimNodePtr TargetChild = CreateChildInstance(Context, Result, Settings, Desc.MirrorDataTable);
+				TransitionTo(Context, TargetChild, Desc.Transition.GetPtr());
 
-				if (ensure(TargetChild))
-				{
-					TransitionTo(Context, TargetChild, Desc.Transition.GetPtr());
-
-					CurrentSelectionObject = Result;
-					CurrentSelectionNodeData = Settings.AnimNodeData;
-					CurrentSelectionAssetData = Settings.AssetData.GetPtr();
-					CurrentStartTime = Settings.StartTime;
-					CurrentMirror = Settings.bMirror;
-					CurrentStartTime = Settings.StartTime;
-					CurrentCurveOverridesHash = Settings.CurveOverrides.Hash;
-				}
+				CurrentSelectionObject = Result;
+				CurrentSelectionNodeData = Settings.AnimNodeData;
+				CurrentSelectionAssetData = Settings.AssetData.GetPtr();
+				CurrentStartTime = Settings.StartTime;
+				CurrentMirror = Settings.bMirror;
+				CurrentCurveOverridesHash = Settings.CurveOverrides.Hash;
 			}
 		}
 	}
-}	
-	
-	
+}
+
 void FUAFChooserPlayerNodeBase::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	SCOPED_NAMED_EVENT(AnimNode_ChooserPlayer_Update, FColor::Red);
 
 	FUAFBlendStackNode::PreUpdate(Context);
 
-	if (!HasValidChild() || Desc.EvaluationFrequency == EChooserEvaluationFrequency::OnUpdate)
+	if (bSkipNextChoose)
+	{
+		bSkipNextChoose = false;
+	}
+	else if (!HasValidChild() || Desc.EvaluationFrequency == EChooserEvaluationFrequency::OnUpdate)
 	{
 		ChooseNewAnimation(Context);
 	}
@@ -134,7 +141,7 @@ UStruct* FUAFChooserPlayerNodeBase::GetDebugStruct() const
 }
 #endif
 
-FUAFAnimNodePtr FUAFChooserPlayerNodeBase::CreateChildInstance(FUAFAnimGraphUpdateContext& Context, UObject* Result, FUAFChooserPlayerNodeSettings& Settings, TObjectPtr<UMirrorDataTable> MirrorTable)
+FUAFAnimNodePtr FUAFChooserPlayerNodeBase::CreateChildInstance(FUAFAnimGraphUpdateContext& Context, UObject* Result, const FUAFChooserPlayerNodeSettings& Settings, TObjectPtr<UMirrorDataTable> MirrorTable)
 {
 	// The child and the nodes added over it below are made as one. The scope lets them see each other.
 	// This exists so that a dynamically generated notify injection site can come after the nodes that ask for it, such as the mirror.

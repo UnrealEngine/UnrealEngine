@@ -2,6 +2,7 @@
 
 #include "UAFStateTreeNodeContext.h"
 #include "AnimNode/UAFStateTreeNode.h"
+#include "UAF/AnimNodeCore/IUAFAnimNodeDescPrimeInstance.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
 
@@ -36,6 +37,16 @@ bool FUAFStateTreeNodeContext::StartAnimation(const FUAFAnimNodeDesc* NodeData, 
 		return true;
 	}	
 	return false;
+}
+
+bool FUAFStateTreeNodeContext::PrimeAnimNodeInstance(const FUAFAnimNodeDesc* NodeDesc, bool& bOutSupported) const
+{
+	bOutSupported = false;
+	if (Context == nullptr || AnimNode == nullptr || NodeDesc == nullptr)
+	{
+		return false;
+	}
+	return AnimNode->PrimeAnimNodeInstance(*Context, *NodeDesc, bOutSupported);
 }
 
 bool FUAFStateTreeNodeContext::PushAssetOntoBlendStack(FGraphAssetHandleConstView InAsset, const FAlphaBlendArgs& InBlendArguments, const UUAFBlendProfile* BlendProfile) const

@@ -33,6 +33,8 @@ struct FUAFStateTreeContext
 
 	virtual bool PushAssetOntoBlendStack(UE::UAF::FGraphAssetHandleConstView InAsset, const FAlphaBlendArgs& InBlendArguments, const UUAFBlendProfile* InBlendProfile) const { return false; };
 	virtual bool StartAnimation(const UE::UAF::FUAFAnimNodeDesc* NodeDesc, const UE::UAF::FUAFTransitionDesc* TransitionDesc) const { return false; }
+	// The return value is meaningful only when bOutSupported is true
+	virtual bool PrimeAnimNodeInstance(const UE::UAF::FUAFAnimNodeDesc* NodeDesc, bool& bOutSupported) const { bOutSupported = false; return false; }
     virtual void QueryPlaybackInfo(FPlaybackInfo& OutPlaybackInfo) const {};
 	virtual FUAFAssetInstance* GetVariablesOwner() const { return nullptr; }
 	virtual UE::UAF::FUAFAnimGraphUpdateContext* GetUpdateContext() const { return nullptr; }

@@ -20,7 +20,21 @@ struct FUAFChooserPlayerNodeSettings : public FUAFChooserPlayerSettings
 
 	const FUAFAnimNodeDesc* AnimNodeData = nullptr;
 };
-	
+
+// A chooser result decided ahead of CreateInstance
+USTRUCT()
+struct FUAFChooserPrimedInstanceData
+{
+	GENERATED_BODY()
+
+	// UObject::StaticClass() when a row chose a node without an asset
+	UPROPERTY()
+	TObjectPtr<UObject> ChosenObject = nullptr;
+
+	UPROPERTY()
+	FUAFChooserPlayerNodeSettings ChosenSettings;
+};
+
 struct FUAFChooserPlayerBaseDesc;
 
 // Base class for Chooser Player and Proxy Player nodes
@@ -41,12 +55,15 @@ protected:
 	// Selects a new animation and transitions the blend stack towards it.
 	void ChooseNewAnimation(FUAFAnimGraphUpdateContext& Context);
 
+	// Transitions to the selection when it differs from the current one
+	void ApplySelection(FUAFAnimGraphUpdateContext& Context, UObject* Result, const FUAFChooserPlayerNodeSettings& Settings);
+
 	// Child classes override this to select anim node desc / asset
 	virtual bool ChooseNewObject(FUAFAnimGraphUpdateContext& AnimContext, FChooserEvaluationContext& ChooserContext, UObject* &OutObject) = 0;
 	
 	// helper for creating a node instance after selection from Context + Result Object
 	static FUAFAnimNodePtr CreateChildInstance(FUAFAnimGraphUpdateContext& Context, UObject* Result,
-										FUAFChooserPlayerNodeSettings& Settings, TObjectPtr<UMirrorDataTable> MirrorTable);
+										const FUAFChooserPlayerNodeSettings& Settings, TObjectPtr<UMirrorDataTable> MirrorTable);
 
 	// properties for determining if a new selection is actually new
 	const FUAFAnimNodeDesc* CurrentSelectionNodeData = nullptr;
@@ -57,6 +74,9 @@ protected:
 	uint32 CurrentCurveOverridesHash = 0;
 
 	float CachedCurrentTime = 0;
+
+	// Set when creation already started the child from primed instance data, so the first update does not choose again
+	bool bSkipNextChoose = false;
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 	TUAFAnimNodeInterfaceCache<IUAFAnimNodeTimeline> CachedTimelineInterface;
@@ -86,3 +106,13 @@ struct FUAFChooserPlayerBaseDesc : public FUAFAnimNodeDesc
 };
 
 }
+
+template<>
+struct TStructOpsTypeTraits<UE::UAF::Chooser::FUAFChooserPrimedInstanceData> : public TStructOpsTypeTraitsBase2<UE::UAF::Chooser::FUAFChooserPrimedInstanceData>
+{
+	enum
+	{
+		// AnimNodeData and AssetData are not properties
+		WithCopy = true,
+	};
+};

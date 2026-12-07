@@ -9,6 +9,7 @@
 #include "ChooserTypes.h"
 #include "EvaluationVM/EvaluationProgram.h"
 #include "Graph/RigUnit_AnimNextBase.h"
+#include "UAF/AnimNodeCore/IUAFAnimNodeDescPrimeInstance.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "AnimNode/UAFChooserPlayerNodeBase.h"
 
@@ -31,6 +32,9 @@ public:
 	// if EvaluationFrequency is not set to OnLoop or OnUpdate, this function will evaluate the chooser immediately, and create an instance for the selected result
 	UAFCHOOSER_API static FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerNodeDesc& Desc);
 
+	// Evaluates the chooser; returns true when a row chose something
+	UAFCHOOSER_API static bool EvaluateChooser(FUAFAnimGraphUpdateContext& Context, const UUAFAnimChooserTable* Chooser, UObject*& OutChosenObject, FUAFChooserPlayerNodeSettings& OutChosenSettings);
+
 	UAFCHOOSER_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 
 #if UAF_TRACE_ENABLED
@@ -42,10 +46,6 @@ protected:
 	virtual bool ChooseNewObject(FUAFAnimGraphUpdateContext& AnimContext, FChooserEvaluationContext& ChooserContext, UObject*& OutObject) override;
 
 private:
-	static FUAFAnimNodePtr EvaluateChooser(FUAFAnimGraphUpdateContext& Context, TObjectPtr<const UUAFAnimChooserTable> Chooser,
-									TObjectPtr<UMirrorDataTable> MirrorTable,
-									EChooserEvaluationFrequency EvaluationFrequency);
-
 	const FUAFChooserPlayerNodeDesc& Desc;
 };
 	
@@ -58,6 +58,7 @@ USTRUCT(DisplayName="Chooser Player")
 struct FUAFChooserPlayerNodeDesc : public FUAFChooserPlayerBaseDesc
 #if CPP
 , public IUAFAnimNodeDescHasAsset
+, public IUAFAnimNodeDescPrimeInstance
 #endif
 {
 	GENERATED_BODY()
@@ -70,6 +71,9 @@ struct FUAFChooserPlayerNodeDesc : public FUAFChooserPlayerBaseDesc
 
 	virtual UObject* GetAsset() const override { return Chooser; }
 	virtual FName GetAssetPropertyName() const override { return GET_MEMBER_NAME_CHECKED(FUAFChooserPlayerNodeDesc, Chooser); }
+
+	// Evaluates the chooser once, ahead of CreateInstance
+	UAFCHOOSER_API virtual bool PrimeInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePrimedInstanceData& OutPrimedInstanceData) const override;
 
 	UAFCHOOSER_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	UAFCHOOSER_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId InterfaceId, FUAFAnimNodeDescVisitorStack& VisitorStack) override;
