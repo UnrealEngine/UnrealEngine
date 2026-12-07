@@ -4854,7 +4854,12 @@ void FPythonScriptPlugin::OnAssetRegistryPathsChanged(TConstArrayView<FStringVie
 {
 	for (const FStringView Path : InPaths)
 	{
-		// Only a content root's top-level Python folder matters, eg "/MyPlugin/Python"; the root may span several path components
+		// Only a content root's top-level Python folder matters, eg "/MyPlugin/Python"; the root may span several path components.
+		// The AssetRegistry initial scan adds every path of the project at once, so reject everything else before the mount point lookup.
+		if (!Path.EndsWith(TEXTVIEW("/Python"), ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
 		const FName MountPoint = FPackageName::GetPackageMountPoint(Path, /*InWithoutSlashes*/false);
 		if (MountPoint.IsNone() || !Path.RightChop(MountPoint.GetStringLength()).Equals(TEXTVIEW("Python"), ESearchCase::IgnoreCase))
 		{
