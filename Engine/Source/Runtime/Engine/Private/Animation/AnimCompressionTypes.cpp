@@ -990,7 +990,11 @@ bool FCompressibleAnimData::FetchData(const ITargetPlatform* InPlatform)
 	const FFrameRate FrameRateToSampleWith = UE::Anim::Compression::GetCompressionFrameRate(*AnimSequence, InPlatform);
 	
 	const FFrameTime SampleFrameTime = FrameRateToSampleWith.AsFrameTime(SequenceLength);
-	check(FMath::IsNearlyZero(SampleFrameTime.GetSubFrame()));	
+
+	// An asset can carry a play length its sampling rate cannot represent exactly, for instance an odd number of source
+	// frames with a per-platform target rate that halves the source rate. Warn and truncate rather than assert.
+	ensureMsgf(FMath::IsNearlyZero(SampleFrameTime.GetSubFrame()), TEXT("Incompatible sampling frame rate for animation sequence %s, frame remainder of %1.8f"), *FullName, SampleFrameTime.GetSubFrame());
+
 	NumberOfKeys = SampleFrameTime.FrameNumber.Value + 1;
 	
 	RefLocalPoses = Skeleton->GetRefLocalPoses();
