@@ -169,7 +169,15 @@ UE_ENGINE_LOCATION=`cd $UE_SOURCE_THIRD_PARTY_LOCATION/../..; pwd`
 . "$UE_MODULE_LOCATION/python_versions.sh"
 python_versions "$LIBRARY_MAJOR_MINOR" Linux || exit 1
 
-OPENSSL_VERSION=1.1.1t
+# The OpenSSL the engine links on Linux: OpenSSL.Build.cs puts Linux (x64 and arm64) on its OpenSSL3VersionString,
+# so read it from there rather than pinning a version here, and Python follows the engine when it moves.
+OPENSSL_BUILD_CS="$UE_SOURCE_THIRD_PARTY_LOCATION/OpenSSL/OpenSSL.Build.cs"
+OPENSSL_VERSION=`sed -n 's/.*OpenSSL3VersionString[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$OPENSSL_BUILD_CS"`
+if [ -z "$OPENSSL_VERSION" ]
+then
+    echo "Couldn't read OpenSSL3VersionString from $OPENSSL_BUILD_CS"
+    exit 1
+fi
 OPENSSL_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/OpenSSL/$OPENSSL_VERSION"
 OPENSSL_INCLUDE_LOCATION="$OPENSSL_LOCATION/include/Unix"
 OPENSSL_LIB_LOCATION="$OPENSSL_LOCATION/lib/Unix/$ARCH_NAME"
@@ -228,7 +236,12 @@ esac
 DOWNLOAD_LOCATION="$PYTHON_BUILD_ROOT/downloads"
 SOURCE_LOCATION="$PYTHON_BUILD_ROOT/src"
 DEPS_LOCATION="$PYTHON_BUILD_ROOT/deps"
-INSTALL_LOCATION="$PYTHON_BUILD_ROOT/install"
+# CPython compiles its configure --prefix into libpython (getpath's fallback when it can't find its own lib/ next
+# to the executable), so configure with a fixed prefix that names no machine and install it under the scratch folder
+# with DESTDIR. Python never uses the fixed prefix at runtime: it finds its real prefix from the executable.
+PYTHON_INSTALL_PREFIX="/ue-python-$LIBRARY_VERSION"
+INSTALL_DESTDIR="$PYTHON_BUILD_ROOT/install"
+INSTALL_LOCATION="$INSTALL_DESTDIR$PYTHON_INSTALL_PREFIX"
 LOG_LOCATION="$PYTHON_BUILD_ROOT/logs"
 PYTHON_SOURCE_LOCATION="$SOURCE_LOCATION/Python-$LIBRARY_VERSION"
 
@@ -294,7 +307,12 @@ export CXX="$TOOL_WRAPPER_LOCATION/clang++"
 export AR="$UE_TOOLCHAIN_BIN/llvm-ar"
 export RANLIB="$UE_TOOLCHAIN_BIN/llvm-ranlib"
 export LLVM_PROFDATA="$UE_TOOLCHAIN_BIN/llvm-profdata"
-DEPS_CFLAGS="-fPIC -O2"
+# Map the build's paths in debug info and __FILE__ to relative ones, so libpython, the SDK's libpython<X.Y>.a and the
+# modules (with the libraries built below) don't record this machine's paths:
+# sources relative to PYTHON_BUILD_ROOT (src/Python-<version>/...), the toolchain and the engine as the names of
+# this script's variables. Clang takes the first matching map, so the toolchain (which may be inside the engine) comes first.
+PREFIX_MAP_CFLAGS="-ffile-prefix-map=$UE_TOOLCHAIN_LOCATION/=UE_TOOLCHAIN_LOCATION/ -ffile-prefix-map=$UE_ENGINE_LOCATION/=UE_ENGINE_LOCATION/ -ffile-prefix-map=$PYTHON_BUILD_ROOT/="
+DEPS_CFLAGS="-fPIC -O2 $PREFIX_MAP_CFLAGS"
 DEPS_LDFLAGS="-fuse-ld=lld"
 
 # --------------------------------------------------------------------------------
@@ -322,7 +340,7 @@ Download()
 
 if [ "$ALREADY_HAVE_SOURCES" != "1" ]
 then
-    rm -rf "$SOURCE_LOCATION" "$DEPS_LOCATION" "$INSTALL_LOCATION" "$LOG_LOCATION"
+    rm -rf "$SOURCE_LOCATION" "$DEPS_LOCATION" "$INSTALL_DESTDIR" "$LOG_LOCATION"
     mkdir -p "$DOWNLOAD_LOCATION" "$SOURCE_LOCATION"
 
     Download "https://www.python.org/ftp/python/$LIBRARY_VERSION/Python-$LIBRARY_VERSION.tgz" $PYTHON_SHA256
@@ -341,7 +359,7 @@ then
     done
 else
     Log Reusing the sources in $SOURCE_LOCATION
-    rm -rf "$DEPS_LOCATION" "$INSTALL_LOCATION" "$LOG_LOCATION"
+    rm -rf "$DEPS_LOCATION" "$INSTALL_DESTDIR" "$LOG_LOCATION"
 fi
 
 mkdir -p "$DEPS_LOCATION/include" "$DEPS_LOCATION/lib" "$LOG_LOCATION"
@@ -368,8 +386,10 @@ AutotoolsStatic libffi "$SOURCE_LOCATION/libffi-$LIBFFI_VERSION" --disable-docs 
 AutotoolsStatic xz "$SOURCE_LOCATION/xz-$XZ_VERSION" --disable-xz --disable-xzdec --disable-lzmadec \
     --disable-lzmainfo --disable-lzma-links --disable-scripts --disable-doc --disable-nls
 
+# libuuid compiles in where it keeps its time-based UUID clock state (<localstatedir>/lib/libuuid/clock.txt) and
+# uuidd's socket (<runstatedir>/uuidd): use the system locations, as the distros' libuuid does, not the scratch prefix.
 AutotoolsStatic libuuid "$SOURCE_LOCATION/util-linux-$UTIL_LINUX_VERSION" --disable-all-programs --enable-libuuid \
-    --disable-nls --disable-bash-completion --disable-asciidoc --without-python --without-systemd \
+    --localstatedir=/var --runstatedir=/run --disable-nls --disable-bash-completion --disable-asciidoc --without-python --without-systemd \
     --without-udev --without-tinfo --without-ncurses --without-ncursesw --without-readline --without-cryptsetup
 
 if [ $BUILD_NCURSES_LIBRARY -eq 1 ]
@@ -473,8 +493,9 @@ Log Configuring $LIBRARY_NAME $LIBRARY_VERSION...
 # No LTO: libpython<X.Y>.a would then hold LLVM bitcode, and every engine link of it would redo the LTO.
 # LINKFORSHARED is only used for the python executable: export its symbols (as CPython's default does)
 # for extension modules, and find libpython in ../lib.
+# CFLAGS_NODIST: CPython's own build only, not passed on to extensions built later.
 RunLogged python-configure ./configure \
-    --prefix="$INSTALL_LOCATION" \
+    --prefix="$PYTHON_INSTALL_PREFIX" \
     --enable-shared \
     --enable-optimizations \
     --with-computed-gotos \
@@ -484,6 +505,7 @@ RunLogged python-configure ./configure \
     --with-openssl-rpath=no \
     "${OPTIONAL_CONFIGURE_ARGS[@]}" \
     CFLAGS="-fPIC" \
+    CFLAGS_NODIST="$PREFIX_MAP_CFLAGS" \
     LDFLAGS="-fuse-ld=lld -Wl,--build-id" \
     LINKFORSHARED="-Xlinker -export-dynamic -Wl,-rpath,'\$\$ORIGIN/../lib'" \
     LIBFFI_CFLAGS="-I$DEPS_LOCATION/include" LIBFFI_LIBS="`StaticLib $DEPS_LOCATION/lib/libffi.a`" \
@@ -500,9 +522,80 @@ RunLogged python-make make -j$NUM_CPU
 RunLogged python-static-lib make -j$NUM_CPU libpython$PYTHON_VERSION.a
 
 Log Installing $LIBRARY_NAME $LIBRARY_VERSION into $INSTALL_LOCATION...
-RunLogged python-install make install
+RunLogged python-install make install DESTDIR="$INSTALL_DESTDIR"
 
 popd > /dev/null
+
+# --------------------------------------------------------------------------------
+# Machine paths out of the installed text files
+# --------------------------------------------------------------------------------
+
+# CPython writes the build's absolute paths into a few installed text files: the install prefix (the fixed
+# PYTHON_INSTALL_PREFIX), the scratch deps and sources, the toolchain and the engine's zlib. Checked in, they'd name
+# the build machine, and every rebuild elsewhere would change them. So:
+#  - the install prefix becomes relative to the file that names it, so it's right wherever the tree is:
+#    _sysconfigdata resolves it from its own location when imported, the .pc files use ${pcfiledir},
+#    python3*-config uses the prefix it already works out from its own path, the config Makefile its own
+#    location, and python-config.py's shebang runs python3.<minor> from PATH;
+#  - every other build path becomes the variable this script builds it from (${PYTHON_BUILD_ROOT},
+#    ${UE_TOOLCHAIN_LOCATION}, ${UE_ENGINE_LOCATION}), left unexpanded: they only record how the build was made.
+# The binaries get the same treatment at compile time (PREFIX_MAP_CFLAGS and PYTHON_INSTALL_PREFIX above).
+Log Removing build machine paths from the installed text files...
+SedEscape()
+{
+    printf '%s' "$1" | sed 's/[][\.*^$|/]/\\&/g'
+}
+RELOCATE_PREFIX_TOKEN="@UE_PYTHON_PREFIX@"
+RELOCATE_SED=(
+    -e "s|`SedEscape "$INSTALL_LOCATION"`|$RELOCATE_PREFIX_TOKEN|g"
+    -e "s|`SedEscape "$PYTHON_INSTALL_PREFIX"`|$RELOCATE_PREFIX_TOKEN|g"
+    -e "s|`SedEscape "$PYTHON_BUILD_ROOT"`|\${PYTHON_BUILD_ROOT}|g"
+    -e "s|`SedEscape "$UE_TOOLCHAIN_LOCATION"`|\${UE_TOOLCHAIN_LOCATION}|g"
+    -e "s|`SedEscape "$UE_ENGINE_LOCATION"`|\${UE_ENGINE_LOCATION}|g")
+# The paths a text file that goes into the tree mustn't name (fixed strings for grep -F).
+MACHINE_PATHS=(-e "$PYTHON_INSTALL_PREFIX" -e "$PYTHON_BUILD_ROOT" -e "$UE_TOOLCHAIN_LOCATION" -e "$UE_ENGINE_LOCATION")
+RELOCATED_FILES=`grep -rlIF --exclude-dir=__pycache__ "${MACHINE_PATHS[@]}" "$INSTALL_LOCATION" || true`
+for f in $RELOCATED_FILES
+do
+    sed -i "${RELOCATE_SED[@]}" "$f"
+    case "$f" in
+        */lib/pkgconfig/*.pc)
+            sed -i "s|^prefix=$RELOCATE_PREFIX_TOKEN\$|prefix=\${pcfiledir}/../..|" "$f" ;;
+        */bin/python*-config)
+            # The script already maps $prefix to $prefix_real, the prefix it finds from its own path.
+            sed -i "s|^prefix=\"$RELOCATE_PREFIX_TOKEN\"\$|prefix=\"\$prefix_real\"|" "$f" ;;
+        */bin/*)
+            # Python scripts (pip, idle, pydoc): run the python next to them, as the copy into the tree does below.
+            sed -i "1s|^#!$RELOCATE_PREFIX_TOKEN/bin/python.*\$|#!/bin/sh\n\"exec\" \"\`dirname \$0\`/python$PYTHON_VERSION\" \"\$0\" \"\$@\"|" "$f" ;;
+        */config-*/python-config.py)
+            sed -i "1s|^#!$RELOCATE_PREFIX_TOKEN/bin/python.*\$|#!/usr/bin/env python$PYTHON_VERSION|" "$f" ;;
+        */config-*/Makefile)
+            # This Makefile is lib/python<X.Y>/config-<X.Y>-<triple>/Makefile, three levels below the prefix.
+            sed -i -e "s|^prefix=\([[:space:]]*\)$RELOCATE_PREFIX_TOKEN\$|prefix:=\1\$(abspath \$(dir \$(firstword \$(MAKEFILE_LIST)))../../..)|" \
+                -e "s|$RELOCATE_PREFIX_TOKEN|\$(prefix)|g" "$f" ;;
+        */_sysconfigdata_*.py)
+            cat >> "$f" <<_EOF_
+
+# Added by BuildForLinux.sh: the install prefix is recorded as $RELOCATE_PREFIX_TOKEN and resolved here,
+# relative to this file (<prefix>/lib/python<X.Y>/), so the values are right wherever Python is installed.
+def _ue_relocate(variables):
+    import os
+    prefix = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir))
+    for name, value in variables.items():
+        if isinstance(value, str) and '$RELOCATE_PREFIX_TOKEN' in value:
+            variables[name] = value.replace('$RELOCATE_PREFIX_TOKEN', prefix)
+_ue_relocate(build_time_vars)
+del _ue_relocate
+_EOF_
+            ;;
+    esac
+    if grep -q "$RELOCATE_PREFIX_TOKEN" "$f" && ! case "$f" in */_sysconfigdata_*.py) true ;; *) false ;; esac
+    then
+        echo "    $f still names the install prefix in a way this script can't make relative."
+        exit 1
+    fi
+    echo "    ${f#$INSTALL_LOCATION/}"
+done
 
 # --------------------------------------------------------------------------------
 # Checks, on the install before it goes into the tree
@@ -513,6 +606,32 @@ INSTALL_LIB_LOCATION="$INSTALL_LOCATION/lib"
 INSTALL_STDLIB_LOCATION="$INSTALL_LIB_LOCATION/python$PYTHON_VERSION"
 INSTALL_EXE="$INSTALL_LOCATION/bin/python$PYTHON_VERSION"
 CHECK_FAILED=0
+
+# No text file that goes into the tree names a build machine path, and the relative prefixes resolve to the install.
+LEFT_PATHS=`grep -rlIF --exclude-dir=__pycache__ "${MACHINE_PATHS[@]}" "$INSTALL_LOCATION" || true`
+for f in $LEFT_PATHS
+do
+    echo "    $f names a build machine path."
+    CHECK_FAILED=1
+done
+# Nor does any binary, debug info included (the fixed PYTHON_INSTALL_PREFIX is allowed there: it names no machine).
+for f in `{ find "$INSTALL_LOCATION" -path '*/__pycache__' -prune -o -type f ! -name '*.py' -print; echo "$PYTHON_SOURCE_LOCATION/libpython$PYTHON_VERSION.a"; } | xargs grep -laF -e "$PYTHON_BUILD_ROOT" -e "$UE_TOOLCHAIN_LOCATION" -e "$UE_ENGINE_LOCATION" || true`
+do
+    echo "    $f has a build machine path compiled in."
+    CHECK_FAILED=1
+done
+RESOLVED_LIBDIR=`"$INSTALL_EXE" -I -B -c "import sysconfig; print(sysconfig.get_config_var('LIBDIR'))"`
+if [ "$RESOLVED_LIBDIR" != "$INSTALL_LIB_LOCATION" ]
+then
+    echo "    sysconfig's LIBDIR is $RESOLVED_LIBDIR, not $INSTALL_LIB_LOCATION."
+    CHECK_FAILED=1
+fi
+RESOLVED_PREFIX=`"$INSTALL_LOCATION/bin/python$PYTHON_VERSION-config" --prefix`
+if [ "$RESOLVED_PREFIX" != "$INSTALL_LOCATION" ]
+then
+    echo "    python$PYTHON_VERSION-config --prefix is $RESOLVED_PREFIX, not $INSTALL_LOCATION."
+    CHECK_FAILED=1
+fi
 
 # Only glibc's libraries and libpython may be loaded from outside the install.
 ALLOWED_NEEDED="^(libc\.so\.6|libm\.so\.6|libpthread\.so\.0|libdl\.so\.2|libutil\.so\.1|librt\.so\.1|ld-linux-x86-64\.so\.2|libgcc_s\.so\.1|libpython$PYTHON_VERSION\.so\.1\.0)$"

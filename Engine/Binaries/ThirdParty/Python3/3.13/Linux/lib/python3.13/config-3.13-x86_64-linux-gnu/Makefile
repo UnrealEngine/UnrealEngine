@@ -31,14 +31,14 @@ MODLIBS=           $(LOCALMODLIBS) $(BASEMODLIBS)
 VERSION=	3.13
 srcdir=		.
 
-abs_srcdir=	/mnt/data/build/python-3.13.17/src/Python-3.13.17
-abs_builddir=	/mnt/data/build/python-3.13.17/src/Python-3.13.17
+abs_srcdir=	${PYTHON_BUILD_ROOT}/src/Python-3.13.17
+abs_builddir=	${PYTHON_BUILD_ROOT}/src/Python-3.13.17
 
 
-CC=		/mnt/data/build/python-3.13.17/toolchain-bin/clang -pthread
-CXX=		/mnt/data/build/python-3.13.17/toolchain-bin/clang++ -pthread
+CC=		${PYTHON_BUILD_ROOT}/toolchain-bin/clang -pthread
+CXX=		${PYTHON_BUILD_ROOT}/toolchain-bin/clang++ -pthread
 LINKCC=		$(PURIFY) $(CC)
-AR=		/mnt/data/toolchains/v26_clang-20.1.8-rockylinux8/v26_clang-20.1.8-rockylinux8/x86_64-unknown-linux-gnu/bin/llvm-ar
+AR=		${UE_TOOLCHAIN_LOCATION}/x86_64-unknown-linux-gnu/bin/llvm-ar
 READELF=	@READELF@
 SOABI=		cpython-313-x86_64-linux-gnu
 ABIFLAGS=	
@@ -50,7 +50,7 @@ GITTAG=
 GITBRANCH=	
 PGO_PROF_GEN_FLAG=-fprofile-instr-generate
 PGO_PROF_USE_FLAG=-fprofile-instr-use="$(shell pwd)/code.profclangd"
-LLVM_PROF_MERGER= /mnt/data/toolchains/v26_clang-20.1.8-rockylinux8/v26_clang-20.1.8-rockylinux8/x86_64-unknown-linux-gnu/bin/llvm-profdata merge -output="$(shell pwd)/code.profclangd" "$(shell pwd)"/*.profclangr 
+LLVM_PROF_MERGER= ${UE_TOOLCHAIN_LOCATION}/x86_64-unknown-linux-gnu/bin/llvm-profdata merge -output="$(shell pwd)/code.profclangd" "$(shell pwd)"/*.profclangr 
 LLVM_PROF_FILE=LLVM_PROFILE_FILE="$(shell pwd)/code-%p.profclangr"
 LLVM_PROF_ERR=no
 DTRACE=         
@@ -89,7 +89,7 @@ CONFIGURE_CFLAGS=	-fPIC
 # CFLAGS_NODIST is used for building the interpreter and stdlib C extensions.
 # Use it when a compiler flag should _not_ be part of the distutils CFLAGS
 # once Python is installed (Issue #21121).
-CONFIGURE_CFLAGS_NODIST= -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden
+CONFIGURE_CFLAGS_NODIST=-ffile-prefix-map=${UE_TOOLCHAIN_LOCATION}/=UE_TOOLCHAIN_LOCATION/ -ffile-prefix-map=${UE_ENGINE_LOCATION}/=UE_ENGINE_LOCATION/ -ffile-prefix-map=${PYTHON_BUILD_ROOT}/= -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden
 # LDFLAGS_NODIST is used in the same manner as CFLAGS_NODIST.
 # Use it when a linker flag should _not_ be part of the distutils LDFLAGS
 # once Python is installed (bpo-35257)
@@ -137,7 +137,7 @@ MULTIARCH=	x86_64-linux-gnu
 MULTIARCH_CPPFLAGS = -DMULTIARCH=\"x86_64-linux-gnu\"
 
 # Install prefix for architecture-independent files
-prefix=		/mnt/data/build/python-3.13.17/install
+prefix:=		$(abspath $(dir $(firstword $(MAKEFILE_LIST)))../../..)
 
 # Install prefix for architecture-dependent files
 exec_prefix=	${prefix}
@@ -213,7 +213,7 @@ LIPO_32BIT_FLAGS=
 LIPO_INTEL64_FLAGS=
 
 # Environment to run shared python without installed libraries
-RUNSHARED=       LD_LIBRARY_PATH=/mnt/data/build/python-3.13.17/src/Python-3.13.17
+RUNSHARED=       LD_LIBRARY_PATH=${PYTHON_BUILD_ROOT}/src/Python-3.13.17
 
 # ensurepip options
 ENSUREPIP=      install
@@ -304,8 +304,8 @@ MODULE__BLAKE2_STATE=yes
 MODULE__BLAKE2_CFLAGS=
 MODULE__BLAKE2_LDFLAGS=
 MODULE__CTYPES_STATE=yes
-MODULE__CTYPES_CFLAGS=-fno-strict-overflow -I/mnt/data/build/python-3.13.17/deps/include
-MODULE__CTYPES_LDFLAGS=-L/mnt/data/build/python-3.13.17/deps/lib -lffi -Wl,--exclude-libs,libffi.a -ldl
+MODULE__CTYPES_CFLAGS=-fno-strict-overflow -I${PYTHON_BUILD_ROOT}/deps/include
+MODULE__CTYPES_LDFLAGS=-L${PYTHON_BUILD_ROOT}/deps/lib -lffi -Wl,--exclude-libs,libffi.a -ldl
 MODULE__CURSES_STATE=missing
 MODULE__CURSES_PANEL_STATE=missing
 MODULE__DECIMAL_STATE=yes
@@ -315,30 +315,30 @@ MODULE__DBM_STATE=missing
 MODULE__GDBM_STATE=missing
 MODULE_READLINE_STATE=missing
 MODULE__SQLITE3_STATE=yes
-MODULE__SQLITE3_CFLAGS=-I/mnt/data/build/python-3.13.17/deps/include -I$(srcdir)/Modules/_sqlite
-MODULE__SQLITE3_LDFLAGS=-L/mnt/data/build/python-3.13.17/deps/lib -lsqlite3 -Wl,--exclude-libs,libsqlite3.a -lm -lpthread
+MODULE__SQLITE3_CFLAGS=-I${PYTHON_BUILD_ROOT}/deps/include -I$(srcdir)/Modules/_sqlite
+MODULE__SQLITE3_LDFLAGS=-L${PYTHON_BUILD_ROOT}/deps/lib -lsqlite3 -Wl,--exclude-libs,libsqlite3.a -lm -lpthread
 MODULE__TKINTER_STATE=missing
 MODULE__UUID_STATE=yes
-MODULE__UUID_CFLAGS=-I/mnt/data/build/python-3.13.17/deps/include/uuid
-MODULE__UUID_LDFLAGS=-L/mnt/data/build/python-3.13.17/deps/lib -luuid -Wl,--exclude-libs,libuuid.a
+MODULE__UUID_CFLAGS=-I${PYTHON_BUILD_ROOT}/deps/include/uuid
+MODULE__UUID_LDFLAGS=-L${PYTHON_BUILD_ROOT}/deps/lib -luuid -Wl,--exclude-libs,libuuid.a
 MODULE_ZLIB_STATE=yes
-MODULE_ZLIB_CFLAGS=-I/mnt/data/vfx-cy2026-python-upgrade/dev-release-5.9/Engine/Source/ThirdParty/zlib/1.3/include
-MODULE_ZLIB_LDFLAGS=-L/mnt/data/vfx-cy2026-python-upgrade/dev-release-5.9/Engine/Source/ThirdParty/zlib/1.3/lib/Unix/x86_64-unknown-linux-gnu/Release -lz -Wl,--exclude-libs,libz.a
+MODULE_ZLIB_CFLAGS=-I${UE_ENGINE_LOCATION}/Source/ThirdParty/zlib/1.3/include
+MODULE_ZLIB_LDFLAGS=-L${UE_ENGINE_LOCATION}/Source/ThirdParty/zlib/1.3/lib/Unix/x86_64-unknown-linux-gnu/Release -lz -Wl,--exclude-libs,libz.a
 MODULE_BINASCII_STATE=yes
-MODULE_BINASCII_CFLAGS=-DUSE_ZLIB_CRC32 -I/mnt/data/vfx-cy2026-python-upgrade/dev-release-5.9/Engine/Source/ThirdParty/zlib/1.3/include
-MODULE_BINASCII_LDFLAGS=-L/mnt/data/vfx-cy2026-python-upgrade/dev-release-5.9/Engine/Source/ThirdParty/zlib/1.3/lib/Unix/x86_64-unknown-linux-gnu/Release -lz -Wl,--exclude-libs,libz.a
+MODULE_BINASCII_CFLAGS=-DUSE_ZLIB_CRC32 -I${UE_ENGINE_LOCATION}/Source/ThirdParty/zlib/1.3/include
+MODULE_BINASCII_LDFLAGS=-L${UE_ENGINE_LOCATION}/Source/ThirdParty/zlib/1.3/lib/Unix/x86_64-unknown-linux-gnu/Release -lz -Wl,--exclude-libs,libz.a
 MODULE__BZ2_STATE=yes
-MODULE__BZ2_CFLAGS=-I/mnt/data/build/python-3.13.17/deps/include
-MODULE__BZ2_LDFLAGS=-L/mnt/data/build/python-3.13.17/deps/lib -lbz2 -Wl,--exclude-libs,libbz2.a
+MODULE__BZ2_CFLAGS=-I${PYTHON_BUILD_ROOT}/deps/include
+MODULE__BZ2_LDFLAGS=-L${PYTHON_BUILD_ROOT}/deps/lib -lbz2 -Wl,--exclude-libs,libbz2.a
 MODULE__LZMA_STATE=yes
-MODULE__LZMA_CFLAGS=-I/mnt/data/build/python-3.13.17/deps/include
-MODULE__LZMA_LDFLAGS=-L/mnt/data/build/python-3.13.17/deps/lib -llzma -Wl,--exclude-libs,liblzma.a
+MODULE__LZMA_CFLAGS=-I${PYTHON_BUILD_ROOT}/deps/include
+MODULE__LZMA_LDFLAGS=-L${PYTHON_BUILD_ROOT}/deps/lib -llzma -Wl,--exclude-libs,liblzma.a
 MODULE__SSL_STATE=yes
-MODULE__SSL_CFLAGS=-I/mnt/data/build/python-3.13.17/deps/openssl/include
-MODULE__SSL_LDFLAGS=-L/mnt/data/build/python-3.13.17/deps/openssl/lib  -lssl -lcrypto
+MODULE__SSL_CFLAGS=-I${PYTHON_BUILD_ROOT}/deps/openssl/include
+MODULE__SSL_LDFLAGS=-L${PYTHON_BUILD_ROOT}/deps/openssl/lib  -lssl -lcrypto
 MODULE__HASHLIB_STATE=yes
-MODULE__HASHLIB_CFLAGS=-I/mnt/data/build/python-3.13.17/deps/openssl/include
-MODULE__HASHLIB_LDFLAGS=-L/mnt/data/build/python-3.13.17/deps/openssl/lib   -lcrypto
+MODULE__HASHLIB_CFLAGS=-I${PYTHON_BUILD_ROOT}/deps/openssl/include
+MODULE__HASHLIB_LDFLAGS=-L${PYTHON_BUILD_ROOT}/deps/openssl/lib   -lcrypto
 MODULE__TESTCAPI_STATE=yes
 MODULE__TESTCAPI_LDFLAGS=
 MODULE__TESTCLINIC_STATE=yes
@@ -371,7 +371,7 @@ EXEMODE=	755
 FILEMODE=	644
 
 # configure script arguments
-CONFIG_ARGS=	 '--prefix=/mnt/data/build/python-3.13.17/install' '--enable-shared' '--enable-optimizations' '--with-computed-gotos' '--enable-ipv6' '--with-ensurepip=install' '--with-openssl=/mnt/data/build/python-3.13.17/deps/openssl' '--with-openssl-rpath=no' '--without-readline' 'CFLAGS=-fPIC' 'LDFLAGS=-fuse-ld=lld -Wl,--build-id' 'LINKFORSHARED=-Xlinker -export-dynamic -Wl,-rpath,'\''$$ORIGIN/../lib'\''' 'LIBFFI_CFLAGS=-I/mnt/data/build/python-3.13.17/deps/include' 'LIBFFI_LIBS=-L/mnt/data/build/python-3.13.17/deps/lib -lffi -Wl,--exclude-libs,libffi.a' 'LIBLZMA_CFLAGS=-I/mnt/data/build/python-3.13.17/deps/include' 'LIBLZMA_LIBS=-L/mnt/data/build/python-3.13.17/deps/lib -llzma -Wl,--exclude-libs,liblzma.a' 'BZIP2_CFLAGS=-I/mnt/data/build/python-3.13.17/deps/include' 'BZIP2_LIBS=-L/mnt/data/build/python-3.13.17/deps/lib -lbz2 -Wl,--exclude-libs,libbz2.a' 'LIBSQLITE3_CFLAGS=-I/mnt/data/build/python-3.13.17/deps/include' 'LIBSQLITE3_LIBS=-L/mnt/data/build/python-3.13.17/deps/lib -lsqlite3 -Wl,--exclude-libs,libsqlite3.a -lm -lpthread' 'LIBUUID_CFLAGS=-I/mnt/data/build/python-3.13.17/deps/include/uuid' 'LIBUUID_LIBS=-L/mnt/data/build/python-3.13.17/deps/lib -luuid -Wl,--exclude-libs,libuuid.a' 'ZLIB_CFLAGS=-I/mnt/data/vfx-cy2026-python-upgrade/dev-release-5.9/Engine/Source/ThirdParty/zlib/1.3/include' 'ZLIB_LIBS=-L/mnt/data/vfx-cy2026-python-upgrade/dev-release-5.9/Engine/Source/ThirdParty/zlib/1.3/lib/Unix/x86_64-unknown-linux-gnu/Release -lz -Wl,--exclude-libs,libz.a' 'CC=/mnt/data/build/python-3.13.17/toolchain-bin/clang'
+CONFIG_ARGS=	 '--prefix=$(prefix)' '--enable-shared' '--enable-optimizations' '--with-computed-gotos' '--enable-ipv6' '--with-ensurepip=install' '--with-openssl=${PYTHON_BUILD_ROOT}/deps/openssl' '--with-openssl-rpath=no' '--without-readline' 'CFLAGS=-fPIC' 'CFLAGS_NODIST=-ffile-prefix-map=${UE_TOOLCHAIN_LOCATION}/=UE_TOOLCHAIN_LOCATION/ -ffile-prefix-map=${UE_ENGINE_LOCATION}/=UE_ENGINE_LOCATION/ -ffile-prefix-map=${PYTHON_BUILD_ROOT}/=' 'LDFLAGS=-fuse-ld=lld -Wl,--build-id' 'LINKFORSHARED=-Xlinker -export-dynamic -Wl,-rpath,'\''$$ORIGIN/../lib'\''' 'LIBFFI_CFLAGS=-I${PYTHON_BUILD_ROOT}/deps/include' 'LIBFFI_LIBS=-L${PYTHON_BUILD_ROOT}/deps/lib -lffi -Wl,--exclude-libs,libffi.a' 'LIBLZMA_CFLAGS=-I${PYTHON_BUILD_ROOT}/deps/include' 'LIBLZMA_LIBS=-L${PYTHON_BUILD_ROOT}/deps/lib -llzma -Wl,--exclude-libs,liblzma.a' 'BZIP2_CFLAGS=-I${PYTHON_BUILD_ROOT}/deps/include' 'BZIP2_LIBS=-L${PYTHON_BUILD_ROOT}/deps/lib -lbz2 -Wl,--exclude-libs,libbz2.a' 'LIBSQLITE3_CFLAGS=-I${PYTHON_BUILD_ROOT}/deps/include' 'LIBSQLITE3_LIBS=-L${PYTHON_BUILD_ROOT}/deps/lib -lsqlite3 -Wl,--exclude-libs,libsqlite3.a -lm -lpthread' 'LIBUUID_CFLAGS=-I${PYTHON_BUILD_ROOT}/deps/include/uuid' 'LIBUUID_LIBS=-L${PYTHON_BUILD_ROOT}/deps/lib -luuid -Wl,--exclude-libs,libuuid.a' 'ZLIB_CFLAGS=-I${UE_ENGINE_LOCATION}/Source/ThirdParty/zlib/1.3/include' 'ZLIB_LIBS=-L${UE_ENGINE_LOCATION}/Source/ThirdParty/zlib/1.3/lib/Unix/x86_64-unknown-linux-gnu/Release -lz -Wl,--exclude-libs,libz.a' 'CC=${PYTHON_BUILD_ROOT}/toolchain-bin/clang'
 
 
 # Subdirectories with code
@@ -3300,10 +3300,10 @@ MODULE__MULTIBYTECODEC_DEPS=$(srcdir)/Modules/cjkcodecs/multibytecodec.h
 
 # Rules appended by makesetup
 
-Modules/_ssl.o: $(srcdir)/Modules/_ssl.c $(MODULE__SSL_DEPS) $(MODULE_DEPS_SHARED) $(PYTHON_HEADERS); $(CC)  -I/mnt/data/build/python-3.13.17/deps/openssl/include $(PY_STDMODULE_CFLAGS) $(CCSHARED) -c $(srcdir)/Modules/_ssl.c -o Modules/_ssl.o
-Modules/_ssl$(EXT_SUFFIX):  Modules/_ssl.o; $(BLDSHARED)  Modules/_ssl.o  /mnt/data/build/python-3.13.17/deps/openssl/lib/libssl.a /mnt/data/build/python-3.13.17/deps/openssl/lib/libcrypto.a -Wl,--exclude-libs,libssl.a -Wl,--exclude-libs,libcrypto.a -lpthread $(MODULE_LDFLAGS_SHARED) -o Modules/_ssl$(EXT_SUFFIX)
-Modules/_hashopenssl.o: $(srcdir)/Modules/_hashopenssl.c $(MODULE__HASHLIB_DEPS) $(MODULE_DEPS_SHARED) $(PYTHON_HEADERS); $(CC)  -I/mnt/data/build/python-3.13.17/deps/openssl/include $(PY_STDMODULE_CFLAGS) $(CCSHARED) -c $(srcdir)/Modules/_hashopenssl.c -o Modules/_hashopenssl.o
-Modules/_hashlib$(EXT_SUFFIX):  Modules/_hashopenssl.o; $(BLDSHARED)  Modules/_hashopenssl.o  /mnt/data/build/python-3.13.17/deps/openssl/lib/libcrypto.a -Wl,--exclude-libs,libcrypto.a -lpthread $(MODULE_LDFLAGS_SHARED) -o Modules/_hashlib$(EXT_SUFFIX)
+Modules/_ssl.o: $(srcdir)/Modules/_ssl.c $(MODULE__SSL_DEPS) $(MODULE_DEPS_SHARED) $(PYTHON_HEADERS); $(CC)  -I${PYTHON_BUILD_ROOT}/deps/openssl/include $(PY_STDMODULE_CFLAGS) $(CCSHARED) -c $(srcdir)/Modules/_ssl.c -o Modules/_ssl.o
+Modules/_ssl$(EXT_SUFFIX):  Modules/_ssl.o; $(BLDSHARED)  Modules/_ssl.o  ${PYTHON_BUILD_ROOT}/deps/openssl/lib/libssl.a ${PYTHON_BUILD_ROOT}/deps/openssl/lib/libcrypto.a -Wl,--exclude-libs,libssl.a -Wl,--exclude-libs,libcrypto.a -lpthread $(MODULE_LDFLAGS_SHARED) -o Modules/_ssl$(EXT_SUFFIX)
+Modules/_hashopenssl.o: $(srcdir)/Modules/_hashopenssl.c $(MODULE__HASHLIB_DEPS) $(MODULE_DEPS_SHARED) $(PYTHON_HEADERS); $(CC)  -I${PYTHON_BUILD_ROOT}/deps/openssl/include $(PY_STDMODULE_CFLAGS) $(CCSHARED) -c $(srcdir)/Modules/_hashopenssl.c -o Modules/_hashopenssl.o
+Modules/_hashlib$(EXT_SUFFIX):  Modules/_hashopenssl.o; $(BLDSHARED)  Modules/_hashopenssl.o  ${PYTHON_BUILD_ROOT}/deps/openssl/lib/libcrypto.a -Wl,--exclude-libs,libcrypto.a -lpthread $(MODULE_LDFLAGS_SHARED) -o Modules/_hashlib$(EXT_SUFFIX)
 Modules/arraymodule.o: $(srcdir)/Modules/arraymodule.c $(MODULE_ARRAY_DEPS) $(MODULE_DEPS_SHARED) $(PYTHON_HEADERS); $(CC) $(MODULE_ARRAY_CFLAGS) $(PY_STDMODULE_CFLAGS) $(CCSHARED) -c $(srcdir)/Modules/arraymodule.c -o Modules/arraymodule.o
 Modules/array$(EXT_SUFFIX):  Modules/arraymodule.o; $(BLDSHARED)  Modules/arraymodule.o $(MODULE_ARRAY_LDFLAGS) $(MODULE_LDFLAGS_SHARED) -o Modules/array$(EXT_SUFFIX)
 Modules/_asynciomodule.o: $(srcdir)/Modules/_asynciomodule.c $(MODULE__ASYNCIO_DEPS) $(MODULE_DEPS_SHARED) $(PYTHON_HEADERS); $(CC) $(MODULE__ASYNCIO_CFLAGS) $(PY_STDMODULE_CFLAGS) $(CCSHARED) -c $(srcdir)/Modules/_asynciomodule.c -o Modules/_asynciomodule.o

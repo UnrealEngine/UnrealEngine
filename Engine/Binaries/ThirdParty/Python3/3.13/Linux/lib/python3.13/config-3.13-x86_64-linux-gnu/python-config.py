@@ -1,4 +1,4 @@
-#!/mnt/data/build/python-3.13.17/install/bin/python3.13
+#!/usr/bin/env python3.13
 # -*- python -*-
 
 # Keep this script in sync with python-config.sh.in

@@ -26,7 +26,7 @@ endif()
 
 # layout=tagged
 
-# toolset=clang20
+# toolset=clang23
 
 # link=static
 

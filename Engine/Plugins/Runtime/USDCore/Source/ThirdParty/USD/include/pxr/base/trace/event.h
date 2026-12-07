@@ -16,6 +16,8 @@
 
 #include "pxr/base/arch/timing.h"
 
+#include <type_traits>
+
 PXR_NAMESPACE_OPEN_SCOPE
 
 class TraceEventData;

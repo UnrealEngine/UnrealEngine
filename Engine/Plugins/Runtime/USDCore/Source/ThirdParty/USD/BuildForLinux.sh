@@ -153,8 +153,16 @@ pushd $BUILD_LOCATION > /dev/null
 UE_TOOLCHAIN_ARCH_INCLUDE_LOCATION="$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/include/c++/v1"
 UE_TOOLCHAIN_ARCH_LIB_LOCATION="$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/lib64"
 
-C_FLAGS=""
-CXX_FLAGS="-nostdinc++ -I$UE_TOOLCHAIN_ARCH_INCLUDE_LOCATION -I$PYTHON_INCLUDE_LOCATION"
+# OpenUSD compiles source paths into its binaries (__FILE__ in its diagnostics, lambda names in
+# __PRETTY_FUNCTION__, debug info). Map them to relative ones so the checked-in libraries don't name this machine:
+# OpenUSD's sources relative to their root (pxr/...), the toolchain and the engine tree (the build folder and the
+# deployed dependencies are inside it) as the names of this script's variables. Clang takes the first matching
+# map, so the toolchain (which may be inside the engine) comes first.
+OPENUSD_SOURCE_LOCATION=`cd "$OPENUSD_SOURCE_LOCATION"; pwd`
+PREFIX_MAP_FLAGS="-ffile-prefix-map=$UE_TOOLCHAIN_LOCATION/=UE_TOOLCHAIN_LOCATION/ -ffile-prefix-map=$OPENUSD_SOURCE_LOCATION/= -ffile-prefix-map=$UE_ENGINE_LOCATION/=UE_ENGINE_LOCATION/"
+
+C_FLAGS="$PREFIX_MAP_FLAGS"
+CXX_FLAGS="$PREFIX_MAP_FLAGS -nostdinc++ -I$UE_TOOLCHAIN_ARCH_INCLUDE_LOCATION -I$PYTHON_INCLUDE_LOCATION"
 LINKER_FLAGS="-fuse-ld=lld -nodefaultlibs -stdlib=libc++ $UE_TOOLCHAIN_ARCH_LIB_LOCATION/libc++.a $UE_TOOLCHAIN_ARCH_LIB_LOCATION/libc++abi.a $PYTHON_LIBRARY_LOCATION -lm -lc -lgcc_s -lgcc"
 
 # Determine whether we're cross compiling for an architecture that doesn't
@@ -343,5 +351,16 @@ for USD_SHARED_LIB in `find $INSTALL_LIB_LOCATION -name '*.so'`
 do
     patchelf --set-rpath "\$ORIGIN/.:\$ORIGIN/$USD_LIBS_TO_ENGINE_BINARIES_REL_PATH" --force-rpath $USD_SHARED_LIB
 done
+
+echo Checking that no library names this machine...
+# The binaries are what's checked in (headers and resources are shared and never copied from a build), so none of
+# them may hold the source, toolchain or engine paths PREFIX_MAP_FLAGS maps away.
+LEAKS=`find $INSTALL_LOCATION -type f -name '*.so*' -print0 | xargs -0 grep -laF -e "$OPENUSD_SOURCE_LOCATION" -e "$UE_TOOLCHAIN_LOCATION" -e "$UE_ENGINE_LOCATION" || true`
+if [ -n "$LEAKS" ]
+then
+    echo "These libraries have a build machine path compiled in:"
+    echo "$LEAKS"
+    exit 1
+fi
 
 echo Done.
