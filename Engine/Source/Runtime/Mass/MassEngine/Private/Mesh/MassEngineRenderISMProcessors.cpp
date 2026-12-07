@@ -559,9 +559,19 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 	// Handles rather than pointers, so the fragments are re-resolved after the query iteration that could invalidate them.
 	TSet<FMassEntityHandle> GroupsToRefresh;
 
-	TArray<FName> SignalsForEntity;
+	// A signal not registered in this pass has no flag, which leaves its bit out of the mask.
+	uint64 TransformSignalFlags = 0;
+	for (const FName Signal : UE::MassEngine::RenderPose::GetSignals())
+	{
+		TransformSignalFlags |= EntitySignals.FindSignalFlag(Signal);
+	}
+	// Every entity of the pass raised at least one registered signal, so a pass that registered only transform signals needs no lookup per entity.
+	// A name is registered before its entities are matched against this processor.
+	// Another signal raised only on entities that are not ISM instances therefore still turns this off for the pass.
+	const uint64 RegisteredSignalFlags = EntitySignals.GetRegisteredSignalFlags();
+	const bool bPassHoldsOnlyTransformSignals = RegisteredSignalFlags != 0 && (RegisteredSignalFlags & ~TransformSignalFlags) == 0;
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[&EntitySignals, &SignalsForEntity, &BatchingContext, &GroupsToRefresh, &SlowPathGroups](FMassExecutionContext& Context)
+		[&EntitySignals, TransformSignalFlags, bPassHoldsOnlyTransformSignals, &BatchingContext, &GroupsToRefresh, &SlowPathGroups](FMassExecutionContext& Context)
 		{
 			const TArrayView<FMassRenderISMInstanceFragment> ISMInfoFragments = Context.GetMutableFragmentView<FMassRenderISMInstanceFragment>();
 			const FMassRenderISMLinkFragment LinkedISMEntityFragment = Context.GetConstSharedFragment<FMassRenderISMLinkFragment>();
@@ -596,12 +606,14 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 				checkf(ISMDescFragment->PerInstanceSMData.Num() == ISMDescFragment->PerInstanceHitProxy.Num(), TEXT("The ISM entity is out of sync"));
 #endif // WITH_EDITOR
 
-				SignalsForEntity.Reset();
-				EntitySignals.GetSignalsForEntity(Context.GetEntity(*EntityIt), SignalsForEntity);
-
 				// A simulated move and a render pose change can land in the same frame.
 				// Both only rewrite the slot.
-				const int32 NumTransformSignals = UE::MassEngine::RenderPose::CountSignals(SignalsForEntity);
+				bool bOnlyTransformSignals = bPassHoldsOnlyTransformSignals;
+				if (!bOnlyTransformSignals)
+				{
+					const uint64 SignalFlags = EntitySignals.GetSignalFlagsForEntity(Context.GetEntity(*EntityIt));
+					bOnlyTransformSignals = (SignalFlags & TransformSignalFlags) != 0 && (SignalFlags & ~TransformSignalFlags) == 0;
+				}
 				const FTransform RenderTransform = RenderPoseView.GetMeshRenderTransform(*EntityIt);
 				// Only a mirror-split mesh keeps a separate reverse-culled group, so only there does a determinant sign flip change
 				// group membership; the in-place fast path cannot move the instance, so a mismatch takes the slow path's re-key.
@@ -610,7 +622,7 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 					|| (ISMDescFragment->InstancedStaticMeshSceneProxyDesc
 						&& static_cast<bool>(ISMDescFragment->InstancedStaticMeshSceneProxyDesc->bReverseCulling)
 							== UE::MassEngine::Mesh::IsMirrored(RenderTransform));
-				if (NumTransformSignals > 0 && SignalsForEntity.Num() == NumTransformSignals && bMirrorStillMatchesGroup)
+				if (bOnlyTransformSignals && bMirrorStillMatchesGroup)
 				{
 					// Fast path: just update the CPU-side slot.
 					// The group is queued for one UpdateInstances after the signal pass (instances can span chunks), pushing the change to the GPU without tearing the SceneProxy down.

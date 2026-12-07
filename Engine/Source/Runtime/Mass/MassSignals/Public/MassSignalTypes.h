@@ -15,6 +15,7 @@ struct FMassSignalNameLookup
 {
 	/** Max number of names each entity can contain */
 	static constexpr int32 MaxSignalNames = 64;
+	static_assert(MaxSignalNames <= 64, "Signal flags are stored in a uint64, one bit per signal name.");
 
 	/** 
 	 * Retrieve if it is already registered or adds new signal to the lookup and return the bitflag for that Signal
@@ -35,6 +36,26 @@ struct FMassSignalNameLookup
 	 * @return Array of signal names raised for this entity 
 	 */
 	MASSSIGNALS_API void GetSignalsForEntity(const FMassEntityHandle Entity, TArray<FName>& OutSignals) const;
+
+	/**
+	 * The bitflag of a signal name registered in this lookup, without registering it.
+	 * @return the bitflag, or 0 when the name is not registered.
+	 */
+	MASSSIGNALS_API uint64 FindSignalFlag(FName SignalName) const;
+
+	/**
+	 * The signals raised for an entity as a bitmask of the flags GetOrAddSignalName and FindSignalFlag return.
+	 * Cheaper than GetSignalsForEntity for a caller that only tests which signals are present.
+	 * @return the bitmask, or 0 when the entity raised no signal.
+	 */
+	MASSSIGNALS_API uint64 GetSignalFlagsForEntity(FMassEntityHandle Entity) const;
+
+	/**
+	 * The bitmask of every signal name registered in this lookup.
+	 * A caller whose signals of interest cover the whole mask knows every entity of the lookup raised only such signals, without a lookup per entity.
+	 * @return the bitmask, or 0 when no name is registered.
+	 */
+	MASSSIGNALS_API uint64 GetRegisteredSignalFlags() const;
 
 	/** Empties the name lookup and entity signals */
 	MASSSIGNALS_API void Reset();

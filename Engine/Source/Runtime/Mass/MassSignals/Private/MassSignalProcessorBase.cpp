@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassSignalProcessorBase)
 
@@ -102,6 +103,8 @@ void UMassSignalProcessorBase::Execute(FMassEntityManager& EntityManager, FMassE
 		int32 SignalsToProcess = ReceivedSignalRanges.Num();
 		while(SignalsToProcess > 0)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(MassSignals::SignalPass);
+
 			SignalNameLookup.Reset();
 
 			// Convert signals with entity ids into arrays of entities per archetype.
@@ -147,8 +150,14 @@ void UMassSignalProcessorBase::Execute(FMassEntityManager& EntityManager, FMassE
 			{
 				if (Set.Entities.Num() > 0)
 				{
-					Context.SetEntityCollection(FMassArchetypeEntityCollection(Set.Archetype, Set.Entities, FMassArchetypeEntityCollection::FoldDuplicates));
-					SignalEntities(EntityManager, Context, SignalNameLookup);
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(MassSignals::BuildEntityCollection);
+						Context.SetEntityCollection(FMassArchetypeEntityCollection(Set.Archetype, Set.Entities, FMassArchetypeEntityCollection::FoldDuplicates));
+					}
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(MassSignals::SignalEntities);
+						SignalEntities(EntityManager, Context, SignalNameLookup);
+					}
 					Context.ClearEntityCollection();
 				}
 				Set.Reset();

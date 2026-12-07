@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "Async/ParallelFor.h"
+#include "Containers/Array.h"
 #include "InstanceData/InstanceDataHelpers.h"
 #include "InstancedStaticMeshComponentHelper.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
@@ -8,6 +10,7 @@
 #include "Mass/ExecutionContext.h"
 #include "Mass/ObserverProcessor.h"
 #include "Materials/Material.h"
+#include "Math/Box.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -15,6 +18,15 @@
 
 namespace UE::MassEngine::Mesh
 {
+	namespace Private
+	{
+		/** Slots walked by one task of the instanced static mesh bounds walk. */
+		static constexpr int32 BoundsWalkRangeSize = 4096;
+
+		/** Below this slot count the bounds walk stays on the calling thread, where waking workers costs more than the walk. */
+		static constexpr int32 BoundsWalkParallelMinSlotCount = 4 * BoundsWalkRangeSize;
+	}
+
 	bool IsDestroyEntityPass(FMassExecutionContext& ExecutionContext)
 	{
 		const FMassObserverExecutionContext* ObserverContext = ExecutionContext.GetAuxData().GetPtr<FMassObserverExecutionContext>();
@@ -88,31 +100,77 @@ namespace UE::MassEngine::Mesh
 		// Tombstoning decrements the live count in place, so a live count equal to the slot count proves there is no tombstone to filter.
 		const bool bHasTombstones = RenderISMFragment.NumLiveInstances != RenderISMFragment.PerInstanceSMData.Num();
 		const FMatrix ComponentTransformMatrix = bIdentityTransform ? FMatrix::Identity : ComponentTransform.ToMatrixWithScale();
-		FBoxSphereBounds::Builder LocalBoundsBuilder;
-		FBoxSphereBounds::Builder WorldBoundsBuilder;
-		for (const FInstancedStaticMeshInstanceData& InstanceSMData : RenderISMFragment.PerInstanceSMData)
-		{
-			// Tombstoned slots would stretch the bounds back to the group origin with nothing rendering there.
-			if (bHasTombstones && IsTombstoneInstance(InstanceSMData))
-			{
-				continue;
-			}
+		// Boxes only: a box union is exact in any order, so the ranges can be walked in parallel and merged.
+		// The sphere is derived once from the merged box.
+		// It is the box's circumscribed sphere, which can be larger than the one a per-instance sphere union would give.
+		const int32 NumSlots = RenderISMFragment.PerInstanceSMData.GetMaxIndex();
+		const int32 NumRanges = FMath::DivideAndRoundUp(NumSlots, Private::BoundsWalkRangeSize);
+		TArray<FBox, TInlineAllocator<64>> LocalRangeBoxes;
+		TArray<FBox, TInlineAllocator<64>> WorldRangeBoxes;
+		LocalRangeBoxes.Init(FBox(ForceInit), NumRanges);
+		WorldRangeBoxes.Init(FBox(ForceInit), bIdentityTransform ? 0 : NumRanges);
 
-			LocalBoundsBuilder += InstanceBounds.TransformBy(InstanceSMData.Transform);
-			if (!bIdentityTransform)
+		const TSparseArray<FInstancedStaticMeshInstanceData>& PerInstanceSMData = RenderISMFragment.PerInstanceSMData;
+		ParallelFor(TEXT("MassEngine::CalculateISMBounds"), NumRanges, 1,
+			[&PerInstanceSMData, &LocalRangeBoxes, &WorldRangeBoxes, &InstanceBounds, &ComponentTransformMatrix, NumSlots, bHasTombstones, bIdentityTransform](const int32 RangeIndex)
 			{
-				WorldBoundsBuilder += InstanceBounds.TransformBy(InstanceSMData.Transform * ComponentTransformMatrix);
-			}
+				FBox LocalBox(ForceInit);
+				FBox WorldBox(ForceInit);
+				const int32 EndSlot = FMath::Min(NumSlots, (RangeIndex + 1) * Private::BoundsWalkRangeSize);
+				for (int32 SlotIndex = RangeIndex * Private::BoundsWalkRangeSize; SlotIndex < EndSlot; ++SlotIndex)
+				{
+					if (!PerInstanceSMData.IsValidIndex(SlotIndex))
+					{
+						continue;
+					}
+
+					const FInstancedStaticMeshInstanceData& InstanceSMData = PerInstanceSMData[SlotIndex];
+					// Tombstoned slots would stretch the bounds back to the group origin with nothing rendering there.
+					if (bHasTombstones && IsTombstoneInstance(InstanceSMData))
+					{
+						continue;
+					}
+
+					LocalBox += InstanceBounds.TransformBy(InstanceSMData.Transform);
+					if (!bIdentityTransform)
+					{
+						WorldBox += InstanceBounds.TransformBy(InstanceSMData.Transform * ComponentTransformMatrix);
+					}
+				}
+
+				LocalRangeBoxes[RangeIndex] = LocalBox;
+				if (!bIdentityTransform)
+				{
+					WorldRangeBoxes[RangeIndex] = WorldBox;
+				}
+			},
+			NumSlots < Private::BoundsWalkParallelMinSlotCount ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None);
+
+		FBox LocalBox(ForceInit);
+		for (const FBox& RangeBox : LocalRangeBoxes)
+		{
+			LocalBox += RangeBox;
+		}
+		if (LocalBox.IsValid)
+		{
+			OutLocalBounds = FBoxSphereBounds(LocalBox);
 		}
 
-		OutLocalBounds = LocalBoundsBuilder;
 		if (bIdentityTransform)
 		{
 			OutWorldBounds = OutLocalBounds;
 		}
 		else
 		{
-			OutWorldBounds = WorldBoundsBuilder;
+			FBox WorldBox(ForceInit);
+			for (const FBox& RangeBox : WorldRangeBoxes)
+			{
+				WorldBox += RangeBox;
+			}
+			if (WorldBox.IsValid)
+			{
+				OutWorldBounds = FBoxSphereBounds(WorldBox);
+			}
 		}
 	}
 

@@ -14,7 +14,7 @@ status: production
 
 ## Testing
 
-No in-tree automation tests. The double-buffered receive path and 64-name overflow are exercised only end-to-end by downstream consumers (notably MassAI behavior/StateTree processors); validate changes against such a consumer.
+`System.Engine.Mass.MassSignals.NameLookup.Flags` covers the `FMassSignalNameLookup` flag accessors, up to a full lookup. The double-buffered receive path and the drain of a 64-name overflow across passes are exercised only end-to-end by downstream consumers (notably MassAI behavior/StateTree processors); validate changes against such a consumer.
 
 ## Dependencies
 

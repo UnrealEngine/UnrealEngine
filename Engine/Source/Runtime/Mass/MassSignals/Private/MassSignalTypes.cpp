@@ -41,6 +41,24 @@ void FMassSignalNameLookup::GetSignalsForEntity(const FMassEntityHandle Entity, 
 	}
 }
 
+uint64 FMassSignalNameLookup::FindSignalFlag(const FName SignalName) const
+{
+	const int32 Index = SignalNames.Find(SignalName);
+	return Index != INDEX_NONE ? 1ULL << Index : 0;
+}
+
+uint64 FMassSignalNameLookup::GetSignalFlagsForEntity(const FMassEntityHandle Entity) const
+{
+	const uint64* Signals = EntitySignals.Find(Entity);
+	return Signals ? *Signals : 0;
+}
+
+uint64 FMassSignalNameLookup::GetRegisteredSignalFlags() const
+{
+	const int32 NumNames = SignalNames.Num();
+	return NumNames >= MaxSignalNames ? ~0ULL : (1ULL << NumNames) - 1;
+}
+
 void FMassSignalNameLookup::Reset()
 {
 	SignalNames.Reset();
