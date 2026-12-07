@@ -868,6 +868,11 @@ export class ScheduledShelfGateAndSkip extends ScheduledShelvesTestBase {
 		// G1 and G2 merged from their shelves, and the last CL moved to the gate
 		await this.checkShelf(this.shelves[0], false)
 		await this.checkShelf(this.shelves[1], false)
+		// a clean scheduled shelf still says who scheduled it
+		const g1Merge = (await this.getClient('Main').changes(2)).find(change => change.description.indexOf(`#ROBOMERGE-SOURCE: CL ${this.cls[0]} in`) >= 0)
+		if (!g1Merge || g1Merge.description.indexOf('#ROBOMERGE-CONFLICT scheduled by ART') < 0) {
+			throw new Error(`G1's merge should say it was scheduled by ART: ${g1Merge && g1Merge.description}`)
+		}
 		const atGate = (await this.getEdgeState('Release', 'Main')).getLastCL()
 		if (atGate !== this.cls[1]) {
 			throw new Error(`The edge's last CL should be ${this.cls[1]} at the gate, is ${atGate}`)

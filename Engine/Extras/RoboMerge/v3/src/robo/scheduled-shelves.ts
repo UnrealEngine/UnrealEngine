@@ -112,9 +112,12 @@ export function parseClList(text: string | undefined): number[] | string {
 }
 
 /** The lines a merge from a scheduled shelf adds to its description, one for each thing the caller did.
- * A clean resolve adds none. */
+ * A clean resolve still says who scheduled it: the content is the caller's, not an integrate's. */
 export function scheduledShelfLines(resolvedBy: string, what: { conflict?: boolean, fixed?: boolean }) {
 	const name = resolvedByName(resolvedBy)
+	if (!what.conflict && !what.fixed) {
+		return `#ROBOMERGE-CONFLICT scheduled by ${name}\n`
+	}
 	return (what.conflict ? `#ROBOMERGE-CONFLICT resolved by ${name}\n` : '') + (what.fixed ? `#ROBOMERGE-FIXED by ${name}\n` : '')
 }
 

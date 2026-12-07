@@ -326,7 +326,11 @@ export async function runTests(parentLogger: ContextualLogger) {
 	}
 
 	testName = 'schedule_shelves description lines'
-	assert(scheduledShelfLines('ART', {}) === '', 'a clean resolve adds no line')
+	assert(scheduledShelfLines('ART', {}) === '#ROBOMERGE-CONFLICT scheduled by ART\n', 'a clean resolve says who scheduled it')
+	const cleanParsed = parseDescription(`Change text\n${scheduledShelfLines('ART', {})}`, {
+		isDefaultBot: true, graphBotName: 'BOT', cl: 303, aliasesUpper: [], macros: {}, logger })
+	assert(cleanParsed.errors.length === 0 && !cleanParsed.descFinal.some(line => /ROBOMERGE-CONFLICT/.test(line)),
+		'the scheduled-by line is no syntax error and isn\'t carried into further merges')
 	assert(scheduledShelfLines('ART', { conflict: true }) === '#ROBOMERGE-CONFLICT resolved by ART\n', 'a resolved conflict')
 	assert(scheduledShelfLines('ART', { fixed: true }) === '#ROBOMERGE-FIXED by ART\n', 'a fix')
 	assert(scheduledShelfLines('<@U0CCRP80DGR|Robomerge ART>', { conflict: true, fixed: true }) ===
