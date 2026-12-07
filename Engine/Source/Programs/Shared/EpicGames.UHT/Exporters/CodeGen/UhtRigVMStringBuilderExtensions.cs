@@ -9,11 +9,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 {
 	internal static class UhtRigVMStringBuilderExtensions
 	{
-		public static StringBuilder AppendArgumentsName(this StringBuilder builder, UhtStruct structObj, UhtRigVMMethodInfo methodInfo)
-		{
-			return builder.Append("Arguments_").Append(structObj.SourceName).Append('_').Append(methodInfo.Name);
-		}
-
 		public static StringBuilder AppendParameterNames(this StringBuilder builder, IEnumerable<UhtRigVMParameter> parameters,
 			bool leadingSeparator = false, string separator = ", ", bool castName = false, bool includeEditorOnly = false)
 		{
@@ -70,17 +65,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append(parameterTypeSpan).Append('&');
 			}
 			return builder;
-		}
-
-		public static StringBuilder AppendTypeNoRef(this StringBuilder builder, UhtRigVMParameter parameter, bool castType = false)
-		{
-			string paramterType = parameter.TypeOriginal(castType);
-			ReadOnlySpan<char> parameterTypeSpan = paramterType.AsSpan();
-			if (parameterTypeSpan.EndsWith("&", StringComparison.Ordinal))
-			{
-				parameterTypeSpan = parameterTypeSpan[0..^1];
-			}
-			return builder.Append(parameterTypeSpan);
 		}
 
 		public static StringBuilder AppendTypeVariableRef(this StringBuilder builder, UhtRigVMParameter parameter, bool castType = false)

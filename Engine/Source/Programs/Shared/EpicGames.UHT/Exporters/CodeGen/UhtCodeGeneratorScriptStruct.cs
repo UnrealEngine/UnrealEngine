@@ -505,14 +505,14 @@ static class UhtCodeGeneratorScriptStruct
 				{
 					builder.AppendConstInitBlock(session, () =>
 					{
-						builder.Append($"\tstatic inline UE_CONSTINIT_UOBJECT_DECL UScriptStruct::TCppStructOps<{scriptStruct.Namespace.FullSourceName}{scriptStruct.SourceName}> StructOps").Append("{};\r\n");
+						builder.Append($"\tstatic inline UE_CONSTINIT_UOBJECT_DECL UScriptStruct::TCppStructOps<{scriptStruct.FullyQualifiedSourceName}> StructOps").Append("{};\r\n");
 					});
 
 					builder.AppendParamsBlock(session, () =>
 					{
 						builder.Append("\tstatic void* NewStructOps()\r\n");
 						builder.Append("\t{\r\n");
-						builder.Append($"\t\treturn (UScriptStruct::ICppStructOps*)new UScriptStruct::TCppStructOps<{scriptStruct.Namespace.FullSourceName}{scriptStruct.SourceName}>();\r\n");
+						builder.Append($"\t\treturn (UScriptStruct::ICppStructOps*)new UScriptStruct::TCppStructOps<{scriptStruct.FullyQualifiedSourceName}>();\r\n");
 						builder.Append("\t}\r\n");
 					});
 				}
@@ -745,8 +745,7 @@ static class UhtCodeGeneratorScriptStruct
 					builder
 						.Append(methodInfo.ReturnType)
 						.Append(' ')
-						.Append(scriptStruct.Namespace.FullSourceName)
-						.Append(scriptStruct.SourceName)
+						.Append($"{scriptStruct.FullyQualifiedSourceName}")
 						.Append("::")
 						.Append(methodInfo.Name)
 						.Append("()\r\n");
@@ -774,8 +773,7 @@ static class UhtCodeGeneratorScriptStruct
 					builder
 						.Append(methodInfo.ReturnType)
 						.Append(' ')
-						.Append(scriptStruct.Namespace.FullSourceName)
-						.Append(scriptStruct.SourceName)
+						.Append($"{scriptStruct.FullyQualifiedSourceName}")
 						.Append("::")
 						.Append(methodInfo.Name)
 						.Append('(')

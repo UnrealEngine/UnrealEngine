@@ -107,8 +107,6 @@ static class UhtCodeGeneratorClass
 				if (usesLegacy)
 				{
 					using UhtPreprocessorDefine macro = defineFactory.Make(builder, classObj, UhtSuffix.GeneratedBodyLegacy);
-					builder.Append('\t');
-					AppendGeneratedMacroDeprecationWarning(builder, "GENERATED_UINTERFACE_BODY");
 					builder.Append($"\t{UhtCodeGenerator.DisableDeprecationWarnings} \\\r\n");
 					defineFactory.AppendDefines(builder, classObj, UhtSuffixOutput.Constructor);
 					builder.Append($"\t{UhtCodeGenerator.EnableDeprecationWarnings} \\\r\n");
@@ -134,7 +132,7 @@ static class UhtCodeGeneratorClass
 				}
 
 				builder.AppendPrologDecl(defineFactory, classObj);
-				builder.AppendGeneratedBodyMacroBlockDecl(defineFactory, classObj, classObj.NativeInterfaceClass, alternateUsesLegacy, null);
+				builder.AppendGeneratedBodyMacroBlockDecl(defineFactory, classObj, classObj.NativeInterfaceClass, alternateUsesLegacy);
 			}
 			else
 			{
@@ -158,7 +156,7 @@ static class UhtCodeGeneratorClass
 				builder.AppendFieldNotifyDecl(defineFactory, classObj);
 				builder.AppendAutoGettersSetterDecls(defineFactory, classObj, api);
 				builder.AppendPrologDecl(defineFactory, classObj);
-				builder.AppendGeneratedBodyMacroBlockDecl(defineFactory, classObj, classObj, usesLegacy, usesLegacy ? "GENERATED_UCLASS_BODY" : null);
+				builder.AppendGeneratedBodyMacroBlockDecl(defineFactory, classObj, classObj, usesLegacy);
 			}
 
 			// For interfaces, the VINTERFACES macro generates nothing
@@ -886,19 +884,6 @@ static class UhtCodeGeneratorClass
 			return builder;
 		}
 
-		/// <summary>
-		/// Appends preprocessor string to emit GENERATED_U*_BODY() macro is deprecated.
-		/// </summary>
-		/// <param name="macroName">Name of the macro to deprecate</param>
-		/// <returns>Output builder</returns>
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Referencing code commented out")]
-		private StringBuilder AppendGeneratedMacroDeprecationWarning(string macroName)
-		{
-			// Deprecation warning is disabled right now. After people get familiar with the new macro it should be re-enabled.
-			//Builder.Append("EMIT_DEPRECATED_WARNING_MESSAGE(\"").Append(MacroName).Append("() macro is deprecated. Please use GENERATED_BODY() macro instead.\") \\\r\n");
-			return builder;
-		}
-
 		private StringBuilder AppendInClassIInterfaceDecl(UhtClass classObj, List<UhtFunction> callbackFunctions, string api)
 		{
 			UhtSession session = classObj.Session;
@@ -1048,15 +1033,11 @@ static class UhtCodeGeneratorClass
 			return builder;
 		}
 
-		private StringBuilder AppendGeneratedBodyMacroBlockDecl(UhtPreprocessorDefineFactory defineFactory, UhtClass classObj, UhtClass bodyClassObj, bool isLegacy, string? deprecatedMacroName)
+		private StringBuilder AppendGeneratedBodyMacroBlockDecl(UhtPreprocessorDefineFactory defineFactory, UhtClass classObj, UhtClass bodyClassObj, bool isLegacy)
 		{
 			using (UhtPreprocessorDefine macro = defineFactory.Make(builder, bodyClassObj, isLegacy ? UhtSuffix.GeneratedBodyLegacy : UhtSuffix.GeneratedBody))
 			{
 				UhtSession session = classObj.Session;
-				if (deprecatedMacroName != null)
-				{
-					AppendGeneratedMacroDeprecationWarning(builder, deprecatedMacroName);
-				}
 				builder.Append(UhtCodeGenerator.DisableDeprecationWarnings).Append(" \\\r\n");
 				builder.Append("public: \\\r\n");
 				defineFactory.AppendDefines(builder, classObj, classObj != bodyClassObj ? UhtSuffixOutput.Implementation : UhtSuffixOutput.ConstructorOrImplementation);
@@ -1096,11 +1077,11 @@ static class UhtCodeGeneratorClass
 					switch (classObj.ConstructorType)
 					{
 						case UhtConstructorType.ObjectInitializer:
-							builder.Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::").Append(classObj.SourceName).Append("(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer) {}\r\n");
+							builder.Append($"{classObj.FullyQualifiedSourceName}::{classObj.SourceName}(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer) {{}}\r\n");
 							break;
 
 						case UhtConstructorType.Default:
-							builder.Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::").Append(classObj.SourceName).Append("() {}\r\n");
+							builder.Append($"{classObj.FullyQualifiedSourceName}::{classObj.SourceName}() {{}}\r\n");
 							break;
 					}
 				}
@@ -1113,7 +1094,7 @@ static class UhtCodeGeneratorClass
 
 			if (!classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.HasDestructor) && !classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 			{
-				builder.Append($"{classObj.Namespace.FullSourceName}{classObj.SourceName}::~{classObj.SourceName}() {{}}\r\n");
+				builder.Append($"{classObj.FullyQualifiedSourceName}::~{classObj.SourceName}() {{}}\r\n");
 			}
 
 			builder.AppendFieldNotifyDef(classObj);
@@ -1169,7 +1150,7 @@ static class UhtCodeGeneratorClass
 					if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedAuto))
 					{
 						string getterCallText = property.Getter ?? "Get" + property.SourceName;
-						builder.AppendPropertyText(property, UhtPropertyTextType.GetterRetVal).Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::").Append(getterCallText).Append("() const\r\n");
+						builder.AppendPropertyText(property, UhtPropertyTextType.GetterRetVal).Append($"{classObj.FullyQualifiedSourceName}::{getterCallText}() const\r\n");
 						builder.Append("{\r\n");
 						builder.Append("\treturn ").Append(property.SourceName).Append(";\r\n");
 						builder.Append("}\r\n");
@@ -1177,7 +1158,7 @@ static class UhtCodeGeneratorClass
 					if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecifiedAuto))
 					{
 						string setterCallText = property.Setter ?? "Set" + property.SourceName;
-						builder.Append("void ").Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::").Append(setterCallText).Append('(').AppendPropertyText(property, UhtPropertyTextType.SetterParameterArgType).Append("InValue").Append(")\r\n");
+						builder.Append($"void {classObj.FullyQualifiedSourceName}::{setterCallText}(").AppendPropertyText(property, UhtPropertyTextType.SetterParameterArgType).Append("InValue").Append(")\r\n");
 						builder.Append("{\r\n");
 						// @todo: setter definition
 						builder.Append("}\r\n");
@@ -1335,7 +1316,7 @@ static class UhtCodeGeneratorClass
 			if (!classObj.SerializerArchiveType.HasAnyFlags(serializerType))
 			{
 				builder.AppendScoped(classObj.SerializerDefineScope,
-					builder => builder.Append(macroText).Append('(').Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append(")\r\n"));
+					builder => builder.Append($"{macroText}({classObj.FullyQualifiedSourceName})\r\n"));
 			}
 			return builder;
 		}
@@ -1611,17 +1592,17 @@ static class UhtCodeGeneratorClass
 						.Append("\t\t.FirstChild = UHT_STATICS::GetFirstFunction(),\r\n")
 						.Append("\t\t.BaseChain = MakeArrayView(UHT_STATICS::StructBases),\r\n")
 						.Append("\t\t.ChildProperties = UHT_STATICS::GetFirstProperty(),\r\n")
-						.Append($"\t\t.PropertiesSize = DataSizeOf<{classObj.Namespace.FullSourceName}{classObj.SourceName}>(),\r\n")
-						.Append($"\t\t.MinAlignment = alignof({classObj.Namespace.FullSourceName}{classObj.SourceName}),\r\n")
+						.Append($"\t\t.PropertiesSize = DataSizeOf<{classObj.FullyQualifiedSourceName}>(),\r\n")
+						.Append($"\t\t.MinAlignment = alignof({classObj.FullyQualifiedSourceName}),\r\n")
 						.Append("\t\tIF_WITH_METADATA(.MetaData = ").AppendMetaDataArrayView(classObj.MetaData, UhtNames.StaticsTypeId, 0, ",)\r\n")
 						.Append("\t},\r\n")
 						.Append("\tUE::CodeGen::ConstInit::FClassParams{\r\n")
-						.Append($"\t\t.ConfigName = {classObj.Namespace.FullSourceName}{classObj.SourceName}::StaticConfigName(),\r\n")
-						.Append($"\t\t.ClassConstructor = InternalConstructor<{classObj.Namespace.FullSourceName}{classObj.SourceName}>,\r\n")
-						.Append($"\t\t.ClassVTableHelperCtorCaller = InternalVTableHelperCtorCaller<{classObj.Namespace.FullSourceName}{classObj.SourceName}>,\r\n")
-						.Append($"\t\t.CppClassStaticFunctions = FUObjectCppClassStaticFunctions::ForClass<{classObj.Namespace.FullSourceName}{classObj.SourceName}>(),\r\n")
+						.Append($"\t\t.ConfigName = {classObj.FullyQualifiedSourceName}::StaticConfigName(),\r\n")
+						.Append($"\t\t.ClassConstructor = InternalConstructor<{classObj.FullyQualifiedSourceName}>,\r\n")
+						.Append($"\t\t.ClassVTableHelperCtorCaller = InternalVTableHelperCtorCaller<{classObj.FullyQualifiedSourceName}>,\r\n")
+						.Append($"\t\t.CppClassStaticFunctions = FUObjectCppClassStaticFunctions::ForClass<{classObj.FullyQualifiedSourceName}>(),\r\n")
 						.Append($"\t\t.ClassFlags = (EClassFlags)0x{(uint)classFlags:X8}u | TCppClassTypeTraits<{classObj.Namespace.FullSourceName}{classObj.SourceName}>::ClassFlags,\r\n")
-						.Append($"\t\t.ClassCastFlags = {classObj.Namespace.FullSourceName}{classObj.SourceName}::StaticAllClassCastFlags(),\r\n") // Propagate cast flags at compile time
+						.Append($"\t\t.ClassCastFlags = {classObj.FullyQualifiedSourceName}::StaticAllClassCastFlags(),\r\n") // Propagate cast flags at compile time
 						.Append("\t\t.CppClassTypeInfo = &UHT_STATICS::StaticCppClassTypeInfo,\r\n");
 					if (hasNativeFunctions)
 					{
@@ -1713,7 +1694,7 @@ static class UhtCodeGeneratorClass
 					registerNativesFuncName = $"{classObj.SourceName}_StaticRegisterNatives{classObj.SourceName}";
 					builder.Append($"static void {registerNativesFuncName}()\r\n");
 					builder.Append("{\r\n");
-					builder.Append($"\tUClass* Class = {classObj.Namespace.FullSourceName}{classObj.SourceName}::StaticClass();\r\n");
+					builder.Append($"\tUClass* Class = {classObj.FullyQualifiedSourceName}::StaticClass();\r\n");
 					builder.Append($"\tFNativeFunctionRegistrar::RegisterFunctions(Class, ").AppendArrayView(nativeFunctions, UhtNames.StaticsFuncsId, 2, ");\r\n");
 					if (hasVerseCallableFunctions)
 					{
@@ -1729,7 +1710,7 @@ static class UhtCodeGeneratorClass
 				builder.Append("{\r\n");
 				builder.Append("\tif (Phase == ETypeConstructPhase::Inner)\r\n");
 				builder.Append("\t{\r\n");
-				builder.Append("\t\tusing TClass = ").Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append(";\r\n");
+				builder.Append($"\t\tusing TClass = {classObj.FullyQualifiedSourceName};\r\n");
 				builder.Append("\t\tif (!").Append(registrationName).Append(".InnerSingleton)\r\n");
 				builder.Append("\t\t{\r\n");
 				builder.Append("\t\t\t").Append(classObj.IsVerseField ? "Verse::CodeGen::Private::ConstructUVerseClassNoInit" : "GetPrivateStaticClassBody").Append("(\r\n");

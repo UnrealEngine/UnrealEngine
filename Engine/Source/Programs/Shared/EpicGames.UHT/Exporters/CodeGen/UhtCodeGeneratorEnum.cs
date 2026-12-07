@@ -45,7 +45,7 @@ static class UhtCodeGeneratorEnum
 				});
 
 				// Add TIsUEnumClass type traits
-				builder.Append("template<> struct TIsUEnumClass<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append("> { enum { Value = true }; };\r\n");
+				builder.Append($"template<> struct TIsUEnumClass<{enumObj.FullyQualifiedCppType}> {{ enum {{ Value = true }}; }};\r\n");
 			}
 			else if (enumObj.CppForm == UhtEnumCppForm.Regular && enumObj.UnderlyingType != UhtEnumUnderlyingType.Unspecified)
 			{
@@ -69,11 +69,11 @@ static class UhtCodeGeneratorEnum
 				// Forward declare the StaticEnum<> specialization for enum classes
 				if (module.Module.AlwaysExportEnums || enumObj.EnumExportFlags.HasAnyFlags(UhtEnumExportFlags.MinimalAPI))
 				{
-					builder.Append("template<> UE_NODEBUG ").Append(module.NonAttributedApi).Append("UEnum* StaticEnum<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append(">();\r\n");
+					builder.Append($"template<> UE_NODEBUG {module.NonAttributedApi}UEnum* StaticEnum<{enumObj.FullyQualifiedCppType}>();\r\n");
 				}
 				else
 				{
-					builder.Append("template<> UE_NODEBUG ").Append("UEnum* StaticEnum<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append(">();\r\n");
+					builder.Append($"template<> UE_NODEBUG UEnum* StaticEnum<{enumObj.FullyQualifiedCppType}>();\r\n");
 				}
 			}
 
@@ -120,11 +120,11 @@ static class UhtCodeGeneratorEnum
 			}
 			if (module.Module.AlwaysExportEnums)
 			{
-				builder.Append("template<> ").Append(module.NonAttributedApi).Append("UEnum* StaticEnum<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append(">()\r\n");
+				builder.Append($"template<> {module.NonAttributedApi}UEnum* StaticEnum<{enumObj.FullyQualifiedCppType}>()\r\n");
 			}
 			else
 			{
-				builder.Append("template<> ").Append("UEnum* StaticEnum<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append(">()\r\n");
+				builder.Append($"template<> UEnum* StaticEnum<{enumObj.FullyQualifiedCppType}>()\r\n");
 			}
 			builder.Append("{\r\n");
 			builder.AppendConstInitBlock(session, () =>

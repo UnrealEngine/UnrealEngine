@@ -199,7 +199,7 @@ static class UhtCodeGeneratorPartial
 			// Forward declare the partial class for partial function compilation
 			if (partial.Functions.Count > 0)
 			{
-				builder.Append($"class {partial.OwnerClass!.Namespace.FullSourceName}{partial.OwnerClass.SourceName};\r\n\r\n");
+				builder.Append($"class {partial.OwnerClass!.FullyQualifiedSourceName};\r\n\r\n");
 			}
 
 			// Only native functions have thunks to register, net requests are only called remotely like on classes
