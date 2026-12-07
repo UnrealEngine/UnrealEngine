@@ -13,6 +13,7 @@
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "IVerseAccessSpecifierProvider.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "TedsVersePathRegistry.h"
@@ -30,6 +31,12 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 	using EPathKind = UE::VersePathRegistry::EPathKind;
 	using FPathHandle = UE::VersePathRegistry::FPathHandle;
 	using FWriterImpl = UTedsVersePathRegistryFactory::FWriterImpl;
+
+	enum class EExpectRead : uint8
+	{
+		Allowed,
+		Denied
+	};
 
 	/**
 	 * Drives a private FWriterImpl from a FFakeVersePathRegistry. The writer writes into the live TEDS storage, tables and
@@ -50,6 +57,7 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 
 		RelationTypeHandle ChildOfRelation = InvalidRelationTypeHandle;
 		RelationTypeHandle SubClassRelation = InvalidRelationTypeHandle;
+		RelationTypeHandle ImplementsRelation = InvalidRelationTypeHandle;
 		RelationTypeHandle GrantsReadRelation = InvalidRelationTypeHandle;
 		RelationTypeHandle GrantsWriteRelation = InvalidRelationTypeHandle;
 		RelationTypeHandle GrantsConstructionRelation = InvalidRelationTypeHandle;
@@ -215,6 +223,46 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 			return true;
 		}
 
+		/**
+		 * Declares a Protected Sides field on the shape interface, plus in another module: square implements shape, fancy_square
+		 * extends square, hexagon implements polygon (which extends shape), and unrelated implements neither.
+		 */
+		void DeclareShapes()
+		{
+			Registry->Add({.Path = Path(TEXT("/Shapes")), .Kind = EPathKind::Module});
+			Registry->Add({.Path = Path(TEXT("/Shapes/shape")), .Kind = EPathKind::Interface});
+			Registry->Add({.Path = Path(TEXT("/Shapes/shape/Sides")), .Kind = EPathKind::Data, .ReadAccess = EVerseAccessLevel::Protected});
+			Registry->Add({.Path = Path(TEXT("/Shapes/polygon")), .Kind = EPathKind::Interface, .Interfaces = {Path(TEXT("/Shapes/shape"))}});
+			Registry->Add({.Path = Path(TEXT("/Game")), .Kind = EPathKind::Module});
+			Registry->Add({.Path = Path(TEXT("/Game/square")), .Kind = EPathKind::Class, .Interfaces = {Path(TEXT("/Shapes/shape"))}});
+			Registry->Add({.Path = Path(TEXT("/Game/fancy_square")), .Kind = EPathKind::Class, .ClassSuper = Path(TEXT("/Game/square"))});
+			Registry->Add({.Path = Path(TEXT("/Game/hexagon")), .Kind = EPathKind::Class, .Interfaces = {Path(TEXT("/Shapes/polygon"))}});
+			Registry->Add({.Path = Path(TEXT("/Game/unrelated")), .Kind = EPathKind::Class});
+		}
+
+		/** Asks the access provider whether ScopeRow can read TargetRow. Fails unless the answer is Expected and any denial is by access level. */
+		bool TestRead(const TCHAR* What, FTedsRowHandle ScopeRow, FTedsRowHandle TargetRow, EExpectRead Expected)
+		{
+			const IVerseAccessSpecifierProvider* Provider = GetVerseAccessSpecifierProvider();
+			if (!TestNotNull(TEXT("The access provider is registered"), Provider))
+			{
+				return false;
+			}
+			const FVerseAccessResult Result = Provider->CanRead(*Storage, ScopeRow, TargetRow);
+			if (!Result.HasValue())
+			{
+				AddError(FString::Printf(TEXT("%s: the access provider couldn't answer."), What));
+				return false;
+			}
+			const FVerseAccessDecision& Decision = Result.GetValue();
+			if (Expected == EExpectRead::Allowed)
+			{
+				return TestTrue(What, Decision.bAllowed);
+			}
+			return TestFalse(What, Decision.bAllowed)
+				&& TestTrue(*FString::Printf(TEXT("%s, by its access level"), What), Decision.Denial.Reason == EVerseAccessDenial::AccessLevel);
+		}
+
 	END_DEFINE_SPEC(FTedsVersePathSyncSpec)
 
 	void FTedsVersePathSyncSpec::Define()
@@ -229,6 +277,7 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 
 			ChildOfRelation = Storage->FindRelationType(VersePathChildOfRelationName);
 			SubClassRelation = Storage->FindRelationType(VersePathSubClassRelationName);
+			ImplementsRelation = Storage->FindRelationType(VersePathImplementsRelationName);
 			GrantsReadRelation = Storage->FindRelationType(VersePathGrantsReadAccessRelationName);
 			GrantsWriteRelation = Storage->FindRelationType(VersePathGrantsWriteAccessRelationName);
 			GrantsConstructionRelation = Storage->FindRelationType(VersePathGrantsConstructionAccessRelationName);
@@ -245,7 +294,7 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 				.VersePathAliasTable = Storage->FindTable(VersePathAliasTableName),
 				.VersePathChildOfRelation = ChildOfRelation,
 				.VersePathSubClassRelation = SubClassRelation,
-				.VersePathImplementsRelation = Storage->FindRelationType(VersePathImplementsRelationName),
+				.VersePathImplementsRelation = ImplementsRelation,
 				.VersePathGrantsReadAccessRelation = GrantsReadRelation,
 				.VersePathGrantsWriteAccessRelation = GrantsWriteRelation,
 				.VersePathGrantsConstructionAccessRelation = GrantsConstructionRelation,
@@ -541,6 +590,158 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 				TArray<RowHandle> Grantees;
 				Storage->GetRelationObjects(GrantsReadRelation, Row, Grantees);
 				TestEqual(TEXT("A module scoped to itself gets no read grant"), Grantees.Num(), 0);
+			});
+		});
+
+		Describe("Implements", [this]()
+		{
+			It("LinksAClassToEachInterfaceItImplementsOnInitialSync", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Shape")), .Kind = EPathKind::Interface});
+				Registry->Add({.Path = Path(TEXT("/Mod/Named")), .Kind = EPathKind::Interface});
+				Registry->Add({.Path = Path(TEXT("/Mod/Square")), .Kind = EPathKind::Class,
+					.Interfaces = {Path(TEXT("/Mod/Shape")), Path(TEXT("/Mod/Named"))}});
+				InitialSync();
+
+				const FTedsRowHandle SquareRow = RowAt(Path(TEXT("/Mod/Square")));
+				const FTedsRowHandle ShapeRow = RowAt(Path(TEXT("/Mod/Shape")));
+				const FTedsRowHandle NamedRow = RowAt(Path(TEXT("/Mod/Named")));
+				TestTrue(TEXT("The class implements its first interface"), Storage->HasRelation(ImplementsRelation, SquareRow, ShapeRow));
+				TestTrue(TEXT("The class implements its second interface"), Storage->HasRelation(ImplementsRelation, SquareRow, NamedRow));
+				TArray<RowHandle> ShapeImplements;
+				Storage->GetRelationObjects(ImplementsRelation, ShapeRow, ShapeImplements);
+				TestEqual(TEXT("An interface that extends nothing has no implements edge"), ShapeImplements.Num(), 0);
+			});
+
+			It("LinksAnInterfaceToEachInterfaceItExtends", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Shape")), .Kind = EPathKind::Interface});
+				Registry->Add({.Path = Path(TEXT("/Mod/Polygon")), .Kind = EPathKind::Interface, .Interfaces = {Path(TEXT("/Mod/Shape"))}});
+				Fire();
+
+				TestTrue(TEXT("The interface extends its super interface"),
+					Storage->HasRelation(ImplementsRelation, RowAt(Path(TEXT("/Mod/Polygon"))), RowAt(Path(TEXT("/Mod/Shape")))));
+			});
+
+			It("ReplacesTheEdgesWhenAnUpdateChangesTheInterfaces", [this]()
+			{
+				const FFakeVersePathDesc Square{
+					.Path = Path(TEXT("/Mod/Square")), .Kind = EPathKind::Class, .Interfaces = {Path(TEXT("/Mod/Shape"))}};
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Shape")), .Kind = EPathKind::Interface});
+				Registry->Add({.Path = Path(TEXT("/Mod/Named")), .Kind = EPathKind::Interface});
+				Registry->Add(Square);
+				Fire();
+				const FTedsRowHandle SquareRow = RowAt(Square.Path);
+				const FTedsRowHandle ShapeRow = RowAt(Path(TEXT("/Mod/Shape")));
+				const FTedsRowHandle NamedRow = RowAt(Path(TEXT("/Mod/Named")));
+				if (!TestTrue(TEXT("The class implements its interface before the update"),
+					Storage->HasRelation(ImplementsRelation, SquareRow, ShapeRow)))
+				{
+					return;
+				}
+
+				FFakeVersePathDesc Swapped = Square;
+				Swapped.Interfaces = {Path(TEXT("/Mod/Named"))};
+				Registry->Update(Swapped);
+				Fire();
+				TestFalse(TEXT("An update without the interface clears its edge"), Storage->HasRelation(ImplementsRelation, SquareRow, ShapeRow));
+				TestTrue(TEXT("An update with a new interface adds its edge"), Storage->HasRelation(ImplementsRelation, SquareRow, NamedRow));
+			});
+
+			It("ClearsTheEdgesWhenAClassBecomesAModule", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Shape")), .Kind = EPathKind::Interface});
+				Registry->Add({.Path = Path(TEXT("/Mod/Square")), .Kind = EPathKind::Class, .Interfaces = {Path(TEXT("/Mod/Shape"))}});
+				Fire();
+				const FTedsRowHandle SquareRow = RowAt(Path(TEXT("/Mod/Square")));
+				const FTedsRowHandle ShapeRow = RowAt(Path(TEXT("/Mod/Shape")));
+				if (!TestTrue(TEXT("The class implements its interface before the update"),
+					Storage->HasRelation(ImplementsRelation, SquareRow, ShapeRow)))
+				{
+					return;
+				}
+
+				Registry->Update({.Path = Path(TEXT("/Mod/Square")), .Kind = EPathKind::Module});
+				Fire();
+				const FTedsRowHandle ModuleRow = RowAt(Path(TEXT("/Mod/Square")));
+				if (!TestTrue(TEXT("The path is now a module row"), Storage->HasColumns<FVersePathKindModuleTag>(ModuleRow)))
+				{
+					return;
+				}
+				TestFalse(TEXT("A module has no implements edge"), Storage->HasRelation(ImplementsRelation, ModuleRow, ShapeRow));
+			});
+
+			It("TakesCompiledEdgesOnAnAuthoredRow", [this]()
+			{
+				const FFakeVersePathDesc Square{
+					.Path = Path(TEXT("/Mod/Square")), .Kind = EPathKind::Class, .Interfaces = {Path(TEXT("/Mod/Shape"))}};
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Shape")), .Kind = EPathKind::Interface});
+				Registry->Add({.Path = Path(TEXT("/Mod/Named")), .Kind = EPathKind::Interface});
+				Registry->Add(Square);
+				Fire();
+				const FTedsRowHandle SquareRow = RowAt(Square.Path);
+				Storage->AddColumn<FVersePathAccessAuthoredTag>(SquareRow);
+
+				// Implements edges are structural, so the compile owns them even on a row the author owns.
+				FFakeVersePathDesc Swapped = Square;
+				Swapped.Interfaces = {Path(TEXT("/Mod/Named"))};
+				Registry->Update(Swapped);
+				Fire();
+				TestFalse(TEXT("The authored row loses the interface the compile dropped"),
+					Storage->HasRelation(ImplementsRelation, SquareRow, RowAt(Path(TEXT("/Mod/Shape")))));
+				TestTrue(TEXT("The authored row gains the interface the compile added"),
+					Storage->HasRelation(ImplementsRelation, SquareRow, RowAt(Path(TEXT("/Mod/Named")))));
+			});
+		});
+
+		// A Verse compile reaches the writer, then the editor asks the access provider what each class can read. Every class is in a
+		// different module from the interface, so only the Protected rule can let it read Sides.
+		Describe("ProtectedInterfaceFields", [this]()
+		{
+			It("ReachImplementersAndTheirSubclassesAfterTheInitialSync", [this]()
+			{
+				DeclareShapes();
+				InitialSync();
+
+				const FTedsRowHandle SidesRow = RowAt(Path(TEXT("/Shapes/shape/Sides")));
+				TestRead(TEXT("A class that implements the interface reads the field"),
+					RowAt(Path(TEXT("/Game/square"))), SidesRow, EExpectRead::Allowed);
+				// A prefab made from square is in the same position: it reaches the interface only through its parent.
+				TestRead(TEXT("A subclass of an implementing class reads the field"),
+					RowAt(Path(TEXT("/Game/fancy_square"))), SidesRow, EExpectRead::Allowed);
+				TestRead(TEXT("An unrelated class can't read the field"), RowAt(Path(TEXT("/Game/unrelated"))), SidesRow, EExpectRead::Denied);
+			});
+
+			It("ReachAClassThatImplementsAnExtendingInterface", [this]()
+			{
+				DeclareShapes();
+				Fire();
+
+				TestRead(TEXT("A class that implements an interface extending the declaring one reads the field"),
+					RowAt(Path(TEXT("/Game/hexagon"))), RowAt(Path(TEXT("/Shapes/shape/Sides"))), EExpectRead::Allowed);
+			});
+
+			It("StopReachingClassesOnceARecompileDropsTheInterface", [this]()
+			{
+				DeclareShapes();
+				Fire();
+				const FTedsRowHandle SidesRow = RowAt(Path(TEXT("/Shapes/shape/Sides")));
+				const FTedsRowHandle SquareRow = RowAt(Path(TEXT("/Game/square")));
+				const FTedsRowHandle FancySquareRow = RowAt(Path(TEXT("/Game/fancy_square")));
+				if (!TestRead(TEXT("The subclass reads the field before the recompile"), FancySquareRow, SidesRow, EExpectRead::Allowed))
+				{
+					return;
+				}
+
+				Registry->Update({.Path = Path(TEXT("/Game/square")), .Kind = EPathKind::Class});
+				Fire();
+				TestRead(TEXT("The class can't read the field once it no longer implements the interface"), SquareRow, SidesRow, EExpectRead::Denied);
+				TestRead(TEXT("Nor can its subclass, though the recompile didn't report it"), FancySquareRow, SidesRow, EExpectRead::Denied);
 			});
 		});
 

@@ -3,6 +3,7 @@
 #include "TedsVerseAccessProviderImpl.h"
 
 #include "Algo/Reverse.h"
+#include "Containers/Set.h"
 #include "Containers/StringFwd.h"
 #include "Containers/VersePath.h"
 #include "DataStorage/Features.h"
@@ -142,7 +143,7 @@ namespace
 		using namespace UE::Editor::DataStorage;
 
 		RowHandle Current = Row;
-		for (int32 Guard = 0; Current != InvalidRowHandle && Guard < 64; ++Guard)
+		for (int32 Guard = 0; Current != InvalidRowHandle && Guard < VersePathMaxAncestorDepth; ++Guard)
 		{
 			if (Predicate(Current))
 			{
@@ -288,6 +289,66 @@ UE::Editor::DataStorage::RowHandle UTedsVersePathRegistryFactory::FAccessProvide
 		});
 }
 
+bool UTedsVersePathRegistryFactory::FAccessProviderImpl::IsSubtypeOf(ICoreProvider& Storage, RowHandle ContextClass, RowHandle TargetClass) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (ContextClass == InvalidRowHandle || TargetClass == InvalidRowHandle)
+	{
+		return false;
+	}
+
+	// A class has one superclass, so the subclass hierarchy answers this with a single lookup.
+	if (ContextClass == TargetClass || Storage.IsDescendantOf(VersePathSubClassRelation, ContextClass, TargetClass))
+	{
+		return true;
+	}
+
+	if (!Storage.HasColumns<FVersePathKindInterfaceTag>(TargetClass))
+	{
+		return false;
+	}
+
+	// Interfaces can have many parents and aren't in that hierarchy, so walk them. A class inherits its superclasses' interfaces, and an
+	// interface extends the interfaces it implements.
+	TArray<RowHandle, TInlineAllocator<16>> TypesToVisit;
+	for (RowHandle Class = ContextClass; Class != InvalidRowHandle && TypesToVisit.Num() < VersePathMaxAncestorDepth;
+		Class = Storage.GetRelationObject(VersePathSubClassRelation, Class))
+	{
+		// A superclass edge can outlive its object being a class.
+		if (Class != ContextClass && !Storage.HasColumns<FVersePathKindClassTag>(Class))
+		{
+			break;
+		}
+		TypesToVisit.Add(Class);
+	}
+
+	TSet<RowHandle> VisitedInterfaces;
+	bool bImplementsTarget = false;
+	while (!TypesToVisit.IsEmpty() && !bImplementsTarget)
+	{
+		const RowHandle Current = TypesToVisit.Pop(EAllowShrinking::No);
+		Storage.ForEachRelationObject(VersePathImplementsRelation, Current,
+			[&Storage, TargetClass, &TypesToVisit, &VisitedInterfaces, &bImplementsTarget](RowHandle Interface)
+			{
+				// An implements edge can outlive its object being an interface.
+				if (!Storage.HasColumns<FVersePathKindInterfaceTag>(Interface))
+				{
+					return;
+				}
+				bool bAlreadyVisited = false;
+				VisitedInterfaces.Add(Interface, &bAlreadyVisited);
+				if (bAlreadyVisited)
+				{
+					return;
+				}
+				bImplementsTarget |= Interface == TargetClass;
+				TypesToVisit.Add(Interface);
+			});
+	}
+	return bImplementsTarget;
+}
+
 UE::Editor::DataStorage::RelationTypeHandle UTedsVersePathRegistryFactory::FAccessProviderImpl::SelectGrantsRelation(EAccessVerb Verb) const
 {
 	using namespace UE::Editor::DataStorage;
@@ -363,38 +424,7 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 				}
 
 			case EVerseAccessLevel::Protected:
-				{
-					RowHandle ContextClass = FindEnclosingScopeClass(Storage, ScopeVersePathRow);
-					RowHandle TargetClass = FindEnclosingScopeClass(Storage, SubjectRow);
-					if (ContextClass == InvalidRowHandle || TargetClass == InvalidRowHandle)
-					{
-						return false;
-					}
-
-					if (Storage.IsDescendantOf(VersePathSubClassRelation, ContextClass, TargetClass) || ContextClass == TargetClass)
-					{
-						return true;
-					}
-
-					if (Storage.HasColumns<FVersePathKindInterfaceTag>(TargetClass))
-					{
-						bool bImplementsTarget = false;
-						Storage.ForEachRelationObject(VersePathImplementsRelation, ContextClass,
-							[TargetClass, &bImplementsTarget](RowHandle Iface)
-							{
-								if (Iface == TargetClass)
-								{
-									bImplementsTarget = true;
-								}
-								// TODO: ForEachRelationObject has no mechanism to early out
-							});
-						if (bImplementsTarget)
-						{
-							return true;
-						}
-					}
-					return false;
-				}
+				return IsSubtypeOf(Storage, FindEnclosingScopeClass(Storage, ScopeVersePathRow), FindEnclosingScopeClass(Storage, SubjectRow));
 
 			case EVerseAccessLevel::Private:
 				{
@@ -853,9 +883,8 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 		}
 	}
 
-	const RowHandle ContextClass = Storage.HasColumns<FVersePathKindClassTag>(ScopeVersePathRow)
-		? ScopeVersePathRow
-		: InvalidRowHandle;
+	// A scope nested in a class, such as one of its functions, counts as that class.
+	const RowHandle ContextClass = FindEnclosingScopeClass(Storage, ScopeVersePathRow);
 	
 	if (Verb == EAccessVerb::Read && DeclaringClassVersePathRow != InvalidRowHandle && ContextClass == DeclaringClassVersePathRow)
 	{
@@ -895,6 +924,11 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 			? NoDenial
 			: AccessLevelDenial;
 
+	case EVerseAccessLevel::Protected:
+		return IsSubtypeOf(Storage, ContextClass, DeclaringClassVersePathRow)
+			? NoDenial
+			: AccessLevelDenial;
+
 	case EVerseAccessLevel::EpicInternal:
 		return FindEnclosingRow(Storage, VersePathChildOfRelation, ScopeVersePathRow,
 			[&Storage](RowHandle Candidate)
@@ -905,7 +939,7 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 			: AccessLevelDenial;
 
 	default:
-		// Protected isn't supported for fields yet, so there is no scope to name.
+		// Scoped isn't supported for fields yet, so there is no scope to name.
 		return FVerseAccessDenial{ .Reason = EVerseAccessDenial::Unspecified, .SubjectRow = FieldRow, .Verb = Verb };
 	}
 }

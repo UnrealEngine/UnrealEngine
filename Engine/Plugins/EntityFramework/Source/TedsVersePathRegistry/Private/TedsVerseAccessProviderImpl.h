@@ -175,6 +175,10 @@ private:
 	// Walk VersePathChildOf ancestors until a FVersePathKindClassTag or FVersePathKindInterfaceTag row is found.
 	RowHandle FindEnclosingScopeClass(ICoreProvider& Storage, RowHandle Row) const;
 
+	// Whether ContextClass is TargetClass, a subclass of it, or, when TargetClass is an interface, implements it directly, through a superclass
+	// or through an interface that extends it. False when either is invalid.
+	bool IsSubtypeOf(ICoreProvider& Storage, RowHandle ContextClass, RowHandle TargetClass) const;
+
 	const RelationTypeHandle VersePathChildOfRelation;
 	const RelationTypeHandle VersePathSubClassRelation;
 	const RelationTypeHandle VersePathImplementsRelation;

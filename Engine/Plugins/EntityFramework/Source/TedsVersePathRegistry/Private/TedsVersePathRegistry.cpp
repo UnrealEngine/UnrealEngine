@@ -467,6 +467,15 @@ namespace UE::Editor::DataStorage
 		return SubClass != InvalidRelationTypeHandle && Storage.HasRelation(SubClass, ClassRow, SuperClassRow);
 	}
 
+	void AddVersePathImplementsForTesting(ICoreProvider& Storage, RowHandle ClassRow, RowHandle InterfaceRow)
+	{
+		const RelationTypeHandle Implements = Storage.FindRelationType(VersePathImplementsRelationName);
+		if (Implements != InvalidRelationTypeHandle && Storage.IsRowAvailable(ClassRow) && Storage.IsRowAvailable(InterfaceRow))
+		{
+			Storage.CreateRelation(Implements, ClassRow, InterfaceRow);
+		}
+	}
+
 	void SetVersePathFlagForTesting(ICoreProvider& Storage, RowHandle Row, EVersePathFlag Flag, bool bSet)
 	{
 		if (!Storage.IsRowAvailable(Row))

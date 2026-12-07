@@ -271,9 +271,31 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 		VersePathRowUtils::ClearRelationsWhereSubject(Storage, VersePathSubClassRelation, Row);
 	}
 
+	// A class implements the interfaces it lists, and an interface extends them. Cleared first, since a recompile can drop interfaces.
+	VersePathRowUtils::ClearRelationsWhereSubject(Storage, VersePathImplementsRelation, Row);
+	if (PathData.Kind == EPathKind::Class || PathData.Kind == EPathKind::Interface)
+	{
+		for (const FPathHandle InterfaceHandle : PathData.Interfaces)
+		{
+			FPathData InterfaceData;
+			if (!Registry->TryGetPathData(InterfaceHandle, InterfaceData))
+			{
+				continue;
+			}
+			const RowHandle InterfaceRow = Storage.LookupMappedRow(
+				VersePathMappingDomain, FMapKeyView(UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(InterfaceData.Path.ToString()))));
+			// TEDS does not accept a relation from a row to itself.
+			if (InterfaceRow == InvalidRowHandle || InterfaceRow == Row || Storage.HasRelation(VersePathImplementsRelation, Row, InterfaceRow))
+			{
+				continue;
+			}
+			Storage.CreateRelation(VersePathImplementsRelation, Row, InterfaceRow);
+		}
+	}
+
 	// Everything below is grant relations, i.e. access state the author owns once the row is
-	// tagged; see FVersePathAccessAuthoredTag. The subclass edge above is structural, so it
-	// stays on the VPR side of the precedence rule.
+	// tagged; see FVersePathAccessAuthoredTag. The subclass and implements edges above are
+	// structural, so they stay on the VPR side of the precedence rule.
 	if (Storage.HasColumns<FVersePathAccessAuthoredTag>(Row))
 	{
 		return;

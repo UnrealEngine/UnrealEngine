@@ -975,12 +975,12 @@ namespace UE::Editor::DataStorage::VersePathRegistryApi::Tests
 
 		Describe("Field access", [this]()
 		{
-			It("OffersPublicInternalAndPrivateToReadAndWrite", [this]()
+			It("OffersPublicInternalProtectedAndPrivateToReadAndWrite", [this]()
 			{
 				const RowHandle FieldRow = AddFieldRow(/*bIsVar=*/ true);
 				const TArray<EVerseAccessLevel> FieldAccessLevels =
-					{ EVerseAccessLevel::Public, EVerseAccessLevel::Internal, EVerseAccessLevel::Private };
-				TestTrue(TEXT("Read offers public, internal and private"),
+					{ EVerseAccessLevel::Public, EVerseAccessLevel::Internal, EVerseAccessLevel::Protected, EVerseAccessLevel::Private };
+				TestTrue(TEXT("Read offers public, internal, protected and private"),
 					FieldAccessLevelsFor(FieldRow, EVerseAccessVerb::Read) == FieldAccessLevels);
 				TestTrue(TEXT("Write on a var field offers the same"), FieldAccessLevelsFor(FieldRow, EVerseAccessVerb::Write) == FieldAccessLevels);
 
@@ -1001,7 +1001,7 @@ namespace UE::Editor::DataStorage::VersePathRegistryApi::Tests
 			{
 				const RowHandle FieldRow = AddFieldRow(/*bIsVar=*/ true);
 				TestFailsWith(TEXT("A level editors don't offer is refused"),
-					CanSetFieldAccess(*Storage, FieldRow, EVerseAccessVerb::Read, EVerseAccessLevel::Protected),
+					CanSetFieldAccess(*Storage, FieldRow, EVerseAccessVerb::Read, EVerseAccessLevel::Scoped),
 					VersePathRegistry::FieldAccessLevelNotAllowed);
 				TestFailsWith(TEXT("epic_internal is refused the same way when no class declares the field"),
 					CanSetFieldAccess(*Storage, FieldRow, EVerseAccessVerb::Read, EVerseAccessLevel::EpicInternal),
@@ -1016,7 +1016,7 @@ namespace UE::Editor::DataStorage::VersePathRegistryApi::Tests
 			{
 				const RowHandle FieldRow = AddFieldRow(/*bIsVar=*/ true);
 				TestFailsWith(TEXT("A level editors don't offer isn't written"),
-					SetFieldAccess(*Storage, FieldRow, EVerseAccessVerb::Read, EVerseAccessLevel::Protected),
+					SetFieldAccess(*Storage, FieldRow, EVerseAccessVerb::Read, EVerseAccessLevel::Scoped),
 					VersePathRegistry::FieldAccessLevelNotAllowed);
 				TestFailsWith(TEXT("Nor is one on a field declared elsewhere"),
 					SetFieldAccess(*Storage, FieldRow, EVerseAccessVerb::Read, EVerseAccessLevel::Public), VerseFields::FieldNotDeclaredHere);

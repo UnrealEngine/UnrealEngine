@@ -112,6 +112,7 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 		if (Desc.Kind == UE::VersePathRegistry::EPathKind::Class || Desc.Kind == UE::VersePathRegistry::EPathKind::Interface)
 		{
 			PathData.ClassSuper = FindHandle(Desc.ClassSuper);
+			ResolveAll(Desc.Interfaces, PathData.Interfaces);
 		}
 
 		AddScopeAccessPaths(Desc.ReadGrants, PathData.ReadScopeAccessPaths);

@@ -32,7 +32,7 @@ namespace UE::Editor::DataStorage
 	extern const FName VersePathFieldTableName;
 	extern const FName VersePathAliasTableName;
 
-	/** Upper bound on walks up or down the parent chain, so a cycle can't loop forever. Far deeper than any real Verse nesting. */
+	/** Upper bound on parent and superclass walks, so a cycle can't loop forever. Far deeper than any real Verse nesting. */
 	inline constexpr int32 VersePathMaxAncestorDepth = 64;
 
 	/** Relation type names. Look up handles via ICoreProvider::FindRelationType(). */

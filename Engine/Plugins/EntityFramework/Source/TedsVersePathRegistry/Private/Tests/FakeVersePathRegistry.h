@@ -33,6 +33,7 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 		EVerseAccessLevel ConstructorAccess = EVerseAccessLevel::Public;
 		UE::VersePathRegistry::EFlags Flags = UE::VersePathRegistry::EFlags::None;
 		FString ClassSuper;
+		TArray<FString> Interfaces;
 		TArray<FString> ReadGrants;
 		TArray<FString> WriteGrants;
 		TArray<FString> ConstructorGrants;

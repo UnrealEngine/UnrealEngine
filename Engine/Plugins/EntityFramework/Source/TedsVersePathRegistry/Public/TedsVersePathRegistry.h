@@ -185,6 +185,9 @@ namespace UE::Editor::DataStorage
 	/** Whether ClassRow is recorded as a direct subclass of SuperClassRow. */
 	UE_INTERNAL UE_API bool IsVersePathSubClassForTesting(ICoreProvider& Storage, RowHandle ClassRow, RowHandle SuperClassRow);
 
+	/** Records ClassRow as implementing InterfaceRow. */
+	UE_INTERNAL UE_API void AddVersePathImplementsForTesting(ICoreProvider& Storage, RowHandle ClassRow, RowHandle InterfaceRow);
+
 	/** Sets or clears Flag on Row, for tests that stage Verse path rows directly. */
 	UE_INTERNAL UE_API void SetVersePathFlagForTesting(ICoreProvider& Storage, RowHandle Row, EVersePathFlag Flag, bool bSet);
 

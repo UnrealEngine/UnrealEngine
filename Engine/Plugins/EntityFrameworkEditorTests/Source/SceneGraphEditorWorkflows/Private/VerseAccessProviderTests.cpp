@@ -1369,12 +1369,15 @@ namespace FVerseAccessProviderTests
 			SetFieldReadAccess(ScopedFieldRow, EVerseAccessLevel::Scoped);
 			const RowHandle PrivateFieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("ExternalPrivate"));
 			SetFieldReadAccess(PrivateFieldRow, EVerseAccessLevel::Private);
+			const RowHandle ProtectedFieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("ExternalProtected"));
+			SetFieldReadAccess(ProtectedFieldRow, EVerseAccessLevel::Protected);
 			const RowHandle EpicInternalFieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("ExternalEpicInternal"));
 			SetFieldReadAccess(EpicInternalFieldRow, EVerseAccessLevel::EpicInternal);
 
 			ExpectRead(TEXT("The root denies an Internal field"), RootRow, InternalFieldRow, EExpectedAccess::NotAllowed);
 			ExpectRead(TEXT("The root denies a Scoped field"), RootRow, ScopedFieldRow, EExpectedAccess::NotAllowed);
 			ExpectRead(TEXT("The root denies a Private field"), RootRow, PrivateFieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("The root denies a Protected field"), RootRow, ProtectedFieldRow, EExpectedAccess::NotAllowed);
 			ExpectRead(TEXT("The root denies an EpicInternal field"), RootRow, EpicInternalFieldRow, EExpectedAccess::NotAllowed);
 			ExpectRead(TEXT("The root allows a Public field"), RootRow, PublicFieldRow, EExpectedAccess::Allowed);
 		});
@@ -1453,6 +1456,113 @@ namespace FVerseAccessProviderTests
 			ExpectRead(TEXT("Private field denies unrelated class"), Unrelated.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 		});
 
+		It("ResolvesProtectedFieldFromRegisteredDeclaringOwner", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("RegisteredProtected"));
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Protected);
+
+			ExpectRead(TEXT("Protected field allows declaring class"), Base.VerseRow, FieldRow, EExpectedAccess::Allowed);
+			// Derived sits in a different module than Base, so only the subclass edge can grant this.
+			ExpectRead(TEXT("Protected field allows subclass"), Derived.VerseRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Protected field denies unrelated class"), Unrelated.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("Protected field denies another class in the declaring module"),
+				ValueType.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("Protected field denies the declaring module itself"), ModuleARow, FieldRow, EExpectedAccess::NotAllowed);
+			TestTrue(TEXT("A protected field read with no scope is a ScopeUnresolved error."),
+				IsError(Provider->CanRead(*Storage, InvalidRowHandle, FieldRow), EVerseAccessError::ScopeUnresolved));
+		});
+
+		It("ResolvesProtectedFieldFromGrandchildInItsOwnModule", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle ModuleCRow = AddModuleRow(MakeSyntheticPath(TEXT("module_c")), DomainRow);
+			UEntityPrefab* GrandchildPrefab = CreateTestPrefab(TEXT("AccessGrandchild"), Derived.Class);
+			UEntityPrefab* NeighborPrefab = CreateTestPrefab(TEXT("AccessGrandchildNeighbor"));
+			if (!GrandchildPrefab || !NeighborPrefab)
+			{
+				return;
+			}
+			const FRegisteredClass Grandchild = RegisterClassInModule(*GrandchildPrefab, ModuleCRow);
+			const FRegisteredClass Neighbor = RegisterClassInModule(*NeighborPrefab, ModuleCRow);
+			RegisterSubclass(Grandchild, Derived);
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("GrandchildProtected"));
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Protected);
+
+			// Grandchild only reaches Base through Derived, in a module that is neither Base's nor Derived's.
+			ExpectRead(TEXT("Protected field allows a grandchild in its own module"), Grandchild.VerseRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Protected field denies an unrelated class in the grandchild's module"),
+				Neighbor.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("Protected field denies the grandchild's module"), ModuleCRow, FieldRow, EExpectedAccess::NotAllowed);
+		});
+
+		It("ResolvesFieldAccessFromScopesNestedInAClass", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle ProtectedFieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("NestedScopeProtected"));
+			SetFieldReadAccess(ProtectedFieldRow, EVerseAccessLevel::Protected);
+			const RowHandle PrivateFieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("NestedScopePrivate"));
+			SetFieldReadAccess(PrivateFieldRow, EVerseAccessLevel::Private);
+
+			const RowHandle BaseFunctionRow = AddPathRow(EVersePathKind::Function, Base.Path + TEXT("/ReadsOwnFields"), Base.VerseRow);
+			const RowHandle DerivedFunctionRow = AddPathRow(EVersePathKind::Function, Derived.Path + TEXT("/ReadsInheritedFields"), Derived.VerseRow);
+			const RowHandle UnrelatedFunctionRow =
+				AddPathRow(EVersePathKind::Function, Unrelated.Path + TEXT("/ReadsOtherFields"), Unrelated.VerseRow);
+
+			// Each function reads with the access of the class it is declared in.
+			ExpectRead(TEXT("A function in the declaring class reads its private field"),
+				BaseFunctionRow, PrivateFieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("A function in the declaring class reads its protected field"),
+				BaseFunctionRow, ProtectedFieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("A function in a subclass reads a protected field"), DerivedFunctionRow, ProtectedFieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("A function in a subclass can't read a private field"), DerivedFunctionRow, PrivateFieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("A function in an unrelated class can't read a protected field"),
+				UnrelatedFunctionRow, ProtectedFieldRow, EExpectedAccess::NotAllowed);
+		});
+
 		It("UsesRegisteredArchetypeDeclarationForInheritedField", [this]()
 		{
 			if (!RequireReady())
@@ -1475,6 +1585,80 @@ namespace FVerseAccessProviderTests
 
 			ExpectRead(TEXT("Inherited registered field allows declaring module"), Base.VerseRow, InstanceFieldRow, EExpectedAccess::Allowed);
 			ExpectRead(TEXT("Inherited registered field denies instance module"), Derived.VerseRow, InstanceFieldRow, EExpectedAccess::NotAllowed);
+		});
+
+		It("UsesRegisteredArchetypeDeclarationForInheritedProtectedField", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UBaseVerseSubobject* DeclaredValue = nullptr;
+			AddRegisteredDeclarationField(Base, ValueType, EVerseAccessLevel::Protected, FName("InheritedProtected"), &DeclaredValue);
+			const RowHandle InstanceFieldRow = AddInheritedFieldInstance(Derived, Base, ValueType, FName("InheritedProtected"));
+			TestNotNull(TEXT("Expected registered declaration value."), DeclaredValue);
+
+			const TOptional<EVerseAccessLevel> Access = Provider->GetFieldAccessLevel(*Storage, InstanceFieldRow, EVerseAccessVerb::Read);
+			TestTrue(TEXT("Inherited field resolves the declaration's Protected level."),
+				Access.IsSet() && Access.GetValue() == EVerseAccessLevel::Protected);
+			ExpectRead(TEXT("Inherited protected field allows declaring class"), Base.VerseRow, InstanceFieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Inherited protected field allows the inheriting subclass"),
+				Derived.VerseRow, InstanceFieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Inherited protected field denies unrelated class"), Unrelated.VerseRow, InstanceFieldRow, EExpectedAccess::NotAllowed);
+		});
+
+		It("ShowsInheritedProtectedFieldWhileEditingDerivedPrefab", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			UEntityPrefab* BasePrefab = CreateTestPrefab(TEXT("EditedProtectedBase"));
+			UEntityPrefab* DerivedPrefab = BasePrefab && BasePrefab->GeneratedClass
+				? CreateTestPrefab(TEXT("EditedProtectedDerived"), BasePrefab->GeneratedClass.Get())
+				: nullptr;
+			UEntityPrefab* UnrelatedPrefab = CreateTestPrefab(TEXT("EditedProtectedUnrelated"));
+			UEntityPrefab* ValuePrefab = CreateTestPrefab(TEXT("EditedProtectedValue"));
+			if (!BasePrefab || !DerivedPrefab || !UnrelatedPrefab || !ValuePrefab)
+			{
+				return;
+			}
+
+			const FRegisteredClass Base = RegisterClassInModule(*BasePrefab, ModuleARow);
+			const FRegisteredClass Derived = RegisterClassInModule(*DerivedPrefab, ModuleBRow);
+			const FRegisteredClass Unrelated = RegisterClassInModule(*UnrelatedPrefab, ModuleBRow);
+			FRegisteredClass ValueType = RegisterClassInModule(*ValuePrefab, ModuleARow);
+			ValueType.TypeRow = RegisterTypeForClass(ValueType);
+			// No RegisterSubclass here: the link has to come from creating the derived prefab.
+			if (!TestTrue(TEXT("Creating the derived prefab links its class row to the base's."),
+				IsVersePathSubClassForTesting(*Storage, Derived.VerseRow, Base.VerseRow)))
+			{
+				return;
+			}
+
+			AddRegisteredDeclarationField(Base, ValueType, EVerseAccessLevel::Protected, FName("EditedProtected"));
+			const RowHandle InstanceFieldRow = AddInheritedFieldInstance(Derived, Base, ValueType, FName("EditedProtected"));
+
+			const RowHandle DerivedScopeVerseRow =
+				UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, AddEditingScope(Derived.Path, AddCdoObjectRow(Derived)));
+			const RowHandle UnrelatedScopeVerseRow =
+				UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, AddEditingScope(Unrelated.Path, AddCdoObjectRow(Unrelated)));
+			TestEqual(TEXT("Editing the derived prefab resolves to its class row."), DerivedScopeVerseRow, Derived.VerseRow);
+			TestEqual(TEXT("Editing the unrelated prefab resolves to its class row."), UnrelatedScopeVerseRow, Unrelated.VerseRow);
+
+			ExpectRead(TEXT("Editing the derived prefab shows the inherited protected field"),
+				DerivedScopeVerseRow, InstanceFieldRow, EExpectedAccess::Allowed);
+			TestTrue(TEXT("Editing an unrelated prefab hides the protected field with an AccessLevel denial."),
+				IsDenied(Provider->CanRead(*Storage, UnrelatedScopeVerseRow, InstanceFieldRow), EVerseAccessDenial::AccessLevel));
 		});
 
 		It("UsesSerializedDeclaringScopeForNestedRegisteredField", [this]()
@@ -1951,6 +2135,40 @@ namespace FVerseAccessProviderTests
 			TestTrue(TEXT("The provider resolves the authored level."), Effective.IsSet() && Effective.GetValue() == EVerseAccessLevel::Private);
 			ExpectRead(TEXT("Authored Private allows the declaring class"), Base.VerseRow, FieldRow, EExpectedAccess::Allowed);
 			ExpectRead(TEXT("Authored Private denies a subclass"), Derived.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
+		});
+
+		It("AuthorsProtectedAccessOnDeclaringFieldRow", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle BaseOwnerRow = AddCdoObjectRow(Base);
+			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("AuthoredProtected"));
+
+			const TValueOrError<void, UE::UnifiedError::FError> SetResult =
+				UE::Editor::DataStorage::SetFieldAccess(*Storage, FieldRow, EVerseAccessVerb::Read, EVerseAccessLevel::Protected);
+			TestTrue(TEXT("The checked setter accepts Protected on a declaring field row."), SetResult.HasValue());
+
+			const TOptional<EVerseAccessLevel> Authored = FindAuthoredAccess(FieldRow, EFieldVerb::Read);
+			TestTrue(TEXT("The authored Protected level reads back."), Authored.IsSet() && Authored.GetValue() == EVerseAccessLevel::Protected);
+
+			const TOptional<EVerseAccessLevel> Effective = Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Read);
+			TestTrue(TEXT("The provider resolves the authored Protected level."),
+				Effective.IsSet() && Effective.GetValue() == EVerseAccessLevel::Protected);
+			ExpectRead(TEXT("Authored Protected allows the declaring class"), Base.VerseRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Authored Protected allows a subclass"), Derived.VerseRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Authored Protected denies an unrelated class"), Unrelated.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("RefusesToAuthorAccessOnInheritedFieldRow", [this]()
@@ -2820,6 +3038,8 @@ namespace FVerseAccessProviderTests
 		const FLevelFieldAccessCase LevelAccessCases[] =
 		{
 			{ TEXT("DeniesPrivatePrefabFieldsInLevel"), EVerseAccessLevel::Private, EExpectedAccess::NotAllowed, EExpectedAccess::NotAllowed },
+			// A level is not a subclass of the prefab, so not even the prefab's own module can read a protected field there.
+			{ TEXT("DeniesProtectedPrefabFieldsInLevel"), EVerseAccessLevel::Protected, EExpectedAccess::NotAllowed, EExpectedAccess::NotAllowed },
 			{ TEXT("AllowsInternalPrefabFieldsFromLevelModule"), EVerseAccessLevel::Internal, EExpectedAccess::Allowed, EExpectedAccess::NotAllowed },
 		};
 		for (const FLevelFieldAccessCase& AccessCase : LevelAccessCases)
@@ -3102,6 +3322,136 @@ namespace FVerseAccessProviderTests
 
 			ExpectReadNoVisibleType(TEXT("Ungranted scoped member allows declaring module"), Base.VerseRow, MemberRow, EExpectedAccess::Allowed);
 			ExpectReadNoVisibleType(TEXT("Ungranted scoped member denies sibling module"), Derived.VerseRow, MemberRow, EExpectedAccess::NotAllowed);
+		});
+
+		It("ProtectedVprMemberAllowsDeclaringClassAndSubclasses", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle MemberRow = AddPathRow(EVersePathKind::Field, Base.Path + TEXT("/ProtectedMember"), Base.VerseRow);
+			SetPathReadAccess(MemberRow, EVerseAccessLevel::Protected);
+			const RowHandle DerivedFunctionRow = AddPathRow(EVersePathKind::Function, Derived.Path + TEXT("/ReadsProtectedMember"), Derived.VerseRow);
+
+			ExpectReadNoVisibleType(TEXT("Protected member allows its declaring class"), Base.VerseRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Protected member allows a subclass in another module"),
+				Derived.VerseRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Protected member allows a scope nested in a subclass"),
+				DerivedFunctionRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Protected member denies an unrelated class"), Unrelated.VerseRow, MemberRow, EExpectedAccess::NotAllowed);
+			ExpectReadNoVisibleType(TEXT("Protected member denies another class in the declaring module"),
+				ValueType.VerseRow, MemberRow, EExpectedAccess::NotAllowed);
+			ExpectReadNoVisibleType(TEXT("Protected member denies the declaring module"), ModuleARow, MemberRow, EExpectedAccess::NotAllowed);
+			TestTrue(TEXT("A protected member hidden from an unrelated class is an AccessLevel denial."),
+				IsDenied(Provider->CanRead(*Storage, Unrelated.VerseRow, MemberRow), EVerseAccessDenial::AccessLevel));
+		});
+
+		It("ProtectedVprInterfaceMemberAllowsImplementingClass", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle InterfaceRow = AddPathRow(EVersePathKind::Interface, MakeSyntheticPath(TEXT("module_a/ProtectedInterface")), ModuleARow);
+			SetClassAccess(InterfaceRow, EVerseAccessLevel::Public);
+			const RowHandle MemberRow =
+				AddPathRow(EVersePathKind::Field, MakeSyntheticPath(TEXT("module_a/ProtectedInterface/ProtectedMember")), InterfaceRow);
+			SetPathReadAccess(MemberRow, EVerseAccessLevel::Protected);
+			// Derived lives in another module, so only the implements edge can grant this.
+			AddVersePathImplementsForTesting(*Storage, Derived.VerseRow, InterfaceRow);
+
+			ExpectReadNoVisibleType(TEXT("Protected interface member allows the interface"), InterfaceRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Protected interface member allows an implementing class"),
+				Derived.VerseRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Protected interface member denies a class that doesn't implement it"),
+				Unrelated.VerseRow, MemberRow, EExpectedAccess::NotAllowed);
+			ExpectReadNoVisibleType(TEXT("Protected interface member denies another class in the interface's module"),
+				ValueType.VerseRow, MemberRow, EExpectedAccess::NotAllowed);
+		});
+
+		It("ProtectedVprInterfaceMemberAllowsSubclassOfImplementingClass", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle InterfaceRow = AddPathRow(EVersePathKind::Interface, MakeSyntheticPath(TEXT("module_a/InheritedInterface")), ModuleARow);
+			SetClassAccess(InterfaceRow, EVerseAccessLevel::Public);
+			const RowHandle MemberRow =
+				AddPathRow(EVersePathKind::Field, MakeSyntheticPath(TEXT("module_a/InheritedInterface/ProtectedMember")), InterfaceRow);
+			SetPathReadAccess(MemberRow, EVerseAccessLevel::Protected);
+			// Only Base implements the interface, so Derived can only reach it through its superclass.
+			AddVersePathImplementsForTesting(*Storage, Base.VerseRow, InterfaceRow);
+
+			ExpectReadNoVisibleType(TEXT("Protected interface member allows the implementing class"), Base.VerseRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Protected interface member allows a subclass of the implementing class"),
+				Derived.VerseRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Protected interface member denies a class that doesn't implement it"),
+				Unrelated.VerseRow, MemberRow, EExpectedAccess::NotAllowed);
+		});
+
+		It("ProtectedVprInterfaceMemberAllowsClassImplementingAnExtendingInterface", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle ParentInterfaceRow = AddPathRow(EVersePathKind::Interface, MakeSyntheticPath(TEXT("module_a/ParentInterface")), ModuleARow);
+			SetClassAccess(ParentInterfaceRow, EVerseAccessLevel::Public);
+			const RowHandle MemberRow =
+				AddPathRow(EVersePathKind::Field, MakeSyntheticPath(TEXT("module_a/ParentInterface/ProtectedMember")), ParentInterfaceRow);
+			SetPathReadAccess(MemberRow, EVerseAccessLevel::Protected);
+			const RowHandle ChildInterfaceRow = AddPathRow(EVersePathKind::Interface, MakeSyntheticPath(TEXT("module_b/ChildInterface")), ModuleBRow);
+			SetClassAccess(ChildInterfaceRow, EVerseAccessLevel::Public);
+			AddVersePathImplementsForTesting(*Storage, ChildInterfaceRow, ParentInterfaceRow);
+			// Derived only implements the child, so it can only reach the parent through the child.
+			AddVersePathImplementsForTesting(*Storage, Derived.VerseRow, ChildInterfaceRow);
+
+			ExpectReadNoVisibleType(TEXT("Protected interface member allows an interface that extends it"),
+				ChildInterfaceRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Protected interface member allows a class that implements an extending interface"),
+				Derived.VerseRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Protected interface member denies the superclass of an implementing class"),
+				Base.VerseRow, MemberRow, EExpectedAccess::NotAllowed);
+			ExpectReadNoVisibleType(TEXT("Protected interface member denies a class that doesn't implement it"),
+				Unrelated.VerseRow, MemberRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("VprModuleAtADomainPathShowsItsContentToItself", [this]()
@@ -3932,8 +4282,17 @@ namespace FVerseAccessProviderTests
 				IsError(Provider->CanRead(*Storage, InvalidRowHandle, FieldRow), EVerseAccessError::ScopeUnresolved));
 
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Protected);
-			TestTrue(TEXT("A protected field, which fields don't support yet, is an Unspecified denial."),
-				IsDenied(Provider->CanRead(*Storage, Derived.VerseRow, FieldRow), EVerseAccessDenial::Unspecified));
+			const FVerseAccessResult ProtectedResult = Provider->CanRead(*Storage, Unrelated.VerseRow, FieldRow);
+			TestTrue(TEXT("A protected field is hidden from an unrelated class by an access level denial."),
+				IsDenied(ProtectedResult, EVerseAccessDenial::AccessLevel));
+			if (!ProtectedResult.HasValue())
+			{
+				return;
+			}
+			const FString ProtectedReason = Provider->DescribeDenial(*Storage, ProtectedResult.GetValue().Denial).ToString();
+			TestTrue(TEXT("The protected reason names the declaring class's subtypes as the only place it is accessible from."),
+				ProtectedReason.Contains(
+					FString::Printf(TEXT("from subtypes of %s"), *GetVersePathStringForRow(*Storage, Base.VerseRow).GetValueOr(FString()))));
 		});
 
 		It("ExplainsFieldRefusalByValueType", [this]()

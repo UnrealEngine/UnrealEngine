@@ -622,8 +622,9 @@ namespace UE::Editor::DataStorage
 			return MakeValue(TArray<EVerseAccessLevel>());
 		}
 
-		// TODO: Verse also allows protected and scoped access on a field. Offer them once editors can author them.
-		TArray<EVerseAccessLevel> AccessLevels = { EVerseAccessLevel::Public, EVerseAccessLevel::Internal, EVerseAccessLevel::Private };
+		// TODO: Verse also allows scoped access on a field. Offer it once editors can author its scopes.
+		TArray<EVerseAccessLevel> AccessLevels = {
+			EVerseAccessLevel::Public, EVerseAccessLevel::Internal, EVerseAccessLevel::Protected, EVerseAccessLevel::Private };
 		const RowHandle DeclaringClassRow = ResolveFieldDeclaringClassVersePathRow(Storage, FieldRow).GetValueOr(FTedsRowHandle{});
 		if (IsEpicInternalAccessAllowed(Storage, DeclaringClassRow).GetValueOr(false))
 		{
