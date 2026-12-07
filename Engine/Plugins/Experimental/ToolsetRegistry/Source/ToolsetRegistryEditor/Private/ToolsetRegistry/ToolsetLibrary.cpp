@@ -856,6 +856,77 @@ FString UToolsetLibrary::StructToJson(const FInstancedStruct& Value)
 	return JsonToString(Json.ToSharedRef());
 }
 
+FString UToolsetLibrary::GetStructProperties(const UScriptStruct* Struct, const void* StructMemory)
+{
+	using namespace UE::ToolsetRegistry::Internal;
+
+	if (!Struct || !StructMemory)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetStructProperties: a struct and its memory are required"));
+		return FString();
+	}
+	const TSharedPtr<FJsonObject> Json = ToolsetJson::StructToJsonData(Struct, StructMemory);
+	if (!Json.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("GetStructProperties: could not convert a %s"), *Struct->GetName()));
+		return FString();
+	}
+	return JsonToString(Json.ToSharedRef());
+}
+
+bool UToolsetLibrary::SetStructProperties(const UScriptStruct* Struct, void* StructMemory, const FString& PropertiesJson, UObject* Outer)
+{
+	using namespace UE::ToolsetRegistry::Internal;
+
+	if (!Struct || !StructMemory)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetStructProperties: a struct and its memory are required"));
+		return false;
+	}
+	const TSharedPtr<FJsonObject> Json = JsonStringToJsonObject(PropertiesJson);
+	if (!Json.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("SetStructProperties on %s: the properties argument is not a JSON object such as {\"MemberName\":value}"),
+			*Struct->GetName()));
+		return false;
+	}
+
+	TArray<FJsonImportDiagnostic> Diagnostics;
+	FText FailReason;
+	if (ToolsetJson::JsonDataToStruct(Json.ToSharedRef(), Struct, StructMemory, &Diagnostics, Outer, EJsonObjectImportFlags::ValidateValues, &FailReason)
+		&& Diagnostics.IsEmpty())
+	{
+		return true;
+	}
+
+	TArray<FString> Problems;
+	for (const FJsonImportDiagnostic& Diagnostic : Diagnostics)
+	{
+		switch (Diagnostic.Kind)
+		{
+		case EJsonImportDiagnosticKind::UnmatchedKey:
+			Problems.Add(FString::Printf(TEXT("'%s' is not a member of %s"), *Diagnostic.Path, *Struct->GetName()));
+			break;
+		case EJsonImportDiagnosticKind::TypeMismatch:
+			Problems.Add(FString::Printf(TEXT("'%s' was given a value of the wrong type"), *Diagnostic.Path));
+			break;
+		default:
+			Problems.Add(FString::Printf(TEXT("'%s' %s"), *Diagnostic.Path, *Diagnostic.Message));
+			break;
+		}
+	}
+	if (!FailReason.IsEmpty())
+	{
+		Problems.Add(FailReason.ToString());
+	}
+	UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+		TEXT("SetStructProperties on %s: %s"), *Struct->GetName(),
+		Problems.IsEmpty() ? TEXT("a value could not be set") : *FString::Join(Problems, TEXT("; "))));
+	return false;
+}
+
 bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson,
 	ESetObjectPropertiesFlags Flags, const FString& PropertyListHint)
 {

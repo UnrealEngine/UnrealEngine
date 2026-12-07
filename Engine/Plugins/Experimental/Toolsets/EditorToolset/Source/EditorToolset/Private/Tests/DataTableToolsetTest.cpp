@@ -265,6 +265,26 @@ void FDataTableToolsetSpec::Define()
 			TestTrue(TEXT("Duplicate name raises"), Error.Contains(TEXT("same name")));
 		});
 
+		It(TEXT("adds rows holding the struct's default values"), [this]()
+		{
+			UDataTable* Table = UDataTableToolset::Create(
+				Sandbox->Folder(), Sandbox->UniqueName(TEXT("Defaults")),
+				FDataTableToolsetReferenceTestRow::StaticStruct());
+			if (!TestNotNull(TEXT("Table created"), Table))
+			{
+				return;
+			}
+			UDataTableToolset::AddRows(Table, {TEXT("RowA")});
+			const FDataTableToolsetReferenceTestRow* Row =
+				Table->FindRow<FDataTableToolsetReferenceTestRow>(TEXT("RowA"), TEXT(""));
+			if (TestNotNull(TEXT("Row exists"), Row))
+			{
+				TestEqual(TEXT("Priority default"), Row->Priority, 7);
+				TestEqual(TEXT("Label default"), Row->Label, FString(TEXT("default")));
+				TestNull(TEXT("Asset default"), Row->Asset.Get());
+			}
+		});
+
 		It(TEXT("renames rows, preserves their data, and marks the package dirty"), [this]()
 		{
 			UDataTable* Table = Sandbox->CreateTable();
@@ -276,6 +296,41 @@ void FDataTableToolsetSpec::Define()
 			TestEqual(TEXT("Renamed"), UDataTableToolset::ListRows(Table), TArray<FString>{TEXT("RowX")});
 			const FString Rows = UDataTableToolset::GetRows(Table, {TEXT("RowX")});
 			TestTrue(TEXT("Value preserved"), Rows.Contains(TEXT("7")));
+		});
+
+		It(TEXT("renaming leaves every row's data exactly as it was"), [this]()
+		{
+			UDataTable* Table = Sandbox->CreateTable();
+			UDataTableToolset::AddRows(Table, {TEXT("RowA"), TEXT("RowB"), TEXT("RowC")});
+			// Written straight into the rows, so the values are not shaped by any tool's conversion.
+			FDataTableToolsetTestRow* A = Table->FindRow<FDataTableToolsetTestRow>(TEXT("RowA"), TEXT(""));
+			A->BaseValue = 1.906294f;
+			A->bFlag = true;
+			A->Description = TEXT("alpha");
+			FDataTableToolsetTestRow* C = Table->FindRow<FDataTableToolsetTestRow>(TEXT("RowC"), TEXT(""));
+			C->BaseValue = 3.141592f;
+			const FDataTableToolsetTestRow BeforeA = *A;
+			const FDataTableToolsetTestRow BeforeC = *C;
+			const FDataTableToolsetTestRow BeforeB = *Table->FindRow<FDataTableToolsetTestRow>(TEXT("RowB"), TEXT(""));
+
+			UDataTableToolset::RenameRows(Table, {{TEXT("RowA"), TEXT("RowX")}});
+
+			const UScriptStruct* Struct = FDataTableToolsetTestRow::StaticStruct();
+			TestTrue(TEXT("Renamed row identical"), Struct->CompareScriptStruct(
+				Table->FindRow<FDataTableToolsetTestRow>(TEXT("RowX"), TEXT("")), &BeforeA, PPF_None));
+			TestTrue(TEXT("Row not renamed identical"), Struct->CompareScriptStruct(
+				Table->FindRow<FDataTableToolsetTestRow>(TEXT("RowB"), TEXT("")), &BeforeB, PPF_None));
+			TestTrue(TEXT("Other row identical"), Struct->CompareScriptStruct(
+				Table->FindRow<FDataTableToolsetTestRow>(TEXT("RowC"), TEXT("")), &BeforeC, PPF_None));
+		});
+
+		It(TEXT("keeps table order when renaming"), [this]()
+		{
+			UDataTable* Table = Sandbox->CreateTable();
+			UDataTableToolset::AddRows(Table, {TEXT("RowA"), TEXT("RowB"), TEXT("RowC")});
+			UDataTableToolset::RenameRows(Table, {{TEXT("RowA"), TEXT("RowX")}, {TEXT("RowC"), TEXT("RowZ")}});
+			TestEqual(TEXT("Order"), UDataTableToolset::ListRows(Table),
+				TArray<FString>({TEXT("RowX"), TEXT("RowB"), TEXT("RowZ")}));
 		});
 
 		It(TEXT("swaps two rows' names"), [this]()
@@ -335,6 +390,39 @@ void FDataTableToolsetSpec::Define()
 				UDataTableToolset::RenameRows(Table, {{TEXT("RowA"), TEXT("RowX")}, {TEXT("RowB"), TEXT("RowX")}});
 			});
 			TestTrue(TEXT("Duplicate new names raise"), Error.Contains(TEXT("same name")));
+		});
+
+		It(TEXT("raises when a rename is blocked by a row whose own rename is empty, and changes nothing"), [this]()
+		{
+			UDataTable* Table = Sandbox->CreateTable();
+			UDataTableToolset::AddRows(Table, {TEXT("RowA"), TEXT("RowB")});
+			const FString Error = CaptureError([&]()
+			{
+				UDataTableToolset::RenameRows(Table, {{TEXT("RowA"), TEXT("RowB")}, {TEXT("RowB"), TEXT("")}});
+			});
+			TestTrue(TEXT("Conflict raises"), Error.Contains(TEXT("already exist")));
+			TestEqual(TEXT("Names unchanged"), UDataTableToolset::ListRows(Table),
+				TArray<FString>({TEXT("RowA"), TEXT("RowB")}));
+		});
+
+		It(TEXT("refreshes rows that derive from the table when rows are added or renamed"), [this]()
+		{
+			UDataTable* Table = UDataTableToolset::Create(
+				Sandbox->Folder(), Sandbox->UniqueName(TEXT("HookTable")), FDataTableToolsetHookTestRow::StaticStruct());
+			if (!TestNotNull(TEXT("Table created"), Table))
+			{
+				return;
+			}
+			UDataTableToolset::AddRows(Table, {TEXT("RowA")});
+			int32 Before = Table->FindRow<FDataTableToolsetHookTestRow>(TEXT("RowA"), TEXT(""))->Refreshes;
+			UDataTableToolset::AddRows(Table, {TEXT("RowB")});
+			int32 After = Table->FindRow<FDataTableToolsetHookTestRow>(TEXT("RowA"), TEXT(""))->Refreshes;
+			TestTrue(TEXT("Adding refreshed the existing row"), After > Before);
+
+			Before = After;
+			UDataTableToolset::RenameRows(Table, {{TEXT("RowA"), TEXT("RowC")}});
+			After = Table->FindRow<FDataTableToolsetHookTestRow>(TEXT("RowB"), TEXT(""))->Refreshes;
+			TestTrue(TEXT("Renaming refreshed the other rows"), After > 0);
 		});
 
 		It(TEXT("does not rename to an empty string"), [this]()
@@ -635,6 +723,120 @@ void FDataTableToolsetSpec::Define()
 			TestTrue(TEXT("Contains RowA"), Rows.Contains(TEXT("RowA")));
 			TestTrue(TEXT("Contains RowB"), Rows.Contains(TEXT("RowB")));
 			TestFalse(TEXT("Excludes RowC"), Rows.Contains(TEXT("RowC")));
+		});
+
+		It(TEXT("keeps a float exactly in a row it did not edit, and reads it back unrounded"), [this]()
+		{
+			UDataTable* Table = Sandbox->CreateTable();
+			UDataTableToolset::AddRows(Table, {TEXT("RowA"), TEXT("RowB")});
+			constexpr float Precise = 1.906294f;
+			Table->FindRow<FDataTableToolsetTestRow>(TEXT("RowA"), TEXT(""))->BaseValue = Precise;
+			UDataTableToolset::SetRows(Table, TEXT("{\"RowB\":{\"Description\":\"edited\"}}"));
+			TestEqual(TEXT("RowA float untouched"),
+				Table->FindRow<FDataTableToolsetTestRow>(TEXT("RowA"), TEXT(""))->BaseValue, Precise);
+			TestEqual(TEXT("RowB edited"),
+				Table->FindRow<FDataTableToolsetTestRow>(TEXT("RowB"), TEXT(""))->Description, FString(TEXT("edited")));
+
+			TSharedPtr<FJsonObject> Parsed;
+			const TSharedRef<TJsonReader<TCHAR>> Reader =
+				TJsonReaderFactory<TCHAR>::Create(UDataTableToolset::GetRows(Table, {TEXT("RowA")}));
+			if (TestTrue(TEXT("Result parses"), FJsonSerializer::Deserialize(Reader, Parsed) && Parsed.IsValid()))
+			{
+				const TSharedPtr<FJsonObject>* RowA = nullptr;
+				if (TestTrue(TEXT("Has RowA"), Parsed->TryGetObjectField(TEXT("RowA"), RowA)))
+				{
+					double Value = 0.0;
+					(*RowA)->TryGetNumberField(TEXT("BaseValue"), Value);
+					TestEqual(TEXT("Read back as the float's value"), static_cast<float>(Value), Precise);
+				}
+			}
+		});
+
+		It(TEXT("sets an object column from a refPath and reads it back the same way"), [this]()
+		{
+			UDataTable* Table = UDataTableToolset::Create(
+				Sandbox->Folder(), Sandbox->UniqueName(TEXT("RefTable")),
+				FDataTableToolsetReferenceTestRow::StaticStruct());
+			if (!TestNotNull(TEXT("Table created"), Table))
+			{
+				return;
+			}
+			UDataTableToolset::AddRows(Table, {TEXT("RowA")});
+			// The table itself is an asset the reference converter can resolve.
+			const FString Path = Table->GetPathName();
+			FString Error = CaptureError([&]()
+			{
+				UDataTableToolset::SetRows(Table, FString::Printf(TEXT("{\"RowA\":{\"Asset\":{\"refPath\":\"%s\"}}}"), *Path));
+			});
+			TestEqual(TEXT("No error"), Error, FString());
+			TestEqual(TEXT("Object set"),
+				Table->FindRow<FDataTableToolsetReferenceTestRow>(TEXT("RowA"), TEXT(""))->Asset.Get(),
+				static_cast<UObject*>(Table));
+			TestTrue(TEXT("Read back as a refPath"), UDataTableToolset::GetRows(Table, {TEXT("RowA")}).Contains(TEXT("refPath")));
+		});
+
+		It(TEXT("gives an edited row its post-import fix-up and keeps the edit"), [this]()
+		{
+			UDataTable* Table = UDataTableToolset::Create(
+				Sandbox->Folder(), Sandbox->UniqueName(TEXT("HookTable")), FDataTableToolsetHookTestRow::StaticStruct());
+			if (!TestNotNull(TEXT("Table created"), Table))
+			{
+				return;
+			}
+			UDataTableToolset::AddRows(Table, {TEXT("RowA")});
+			UDataTableToolset::SetRows(Table, TEXT("{\"RowA\":{\"Source\":21}}"));
+			const FDataTableToolsetHookTestRow* Row = Table->FindRow<FDataTableToolsetHookTestRow>(TEXT("RowA"), TEXT(""));
+			TestEqual(TEXT("Edit kept"), Row->Source, 21);
+			TestEqual(TEXT("Derived value computed"), Row->Derived, 42);
+		});
+
+		It(TEXT("raises the row's import problems and changes nothing"), [this]()
+		{
+			UDataTable* Table = UDataTableToolset::Create(
+				Sandbox->Folder(), Sandbox->UniqueName(TEXT("HookTable")), FDataTableToolsetHookTestRow::StaticStruct());
+			if (!TestNotNull(TEXT("Table created"), Table))
+			{
+				return;
+			}
+			UDataTableToolset::AddRows(Table, {TEXT("RowA")});
+			const FString Error = CaptureError([&]()
+			{
+				UDataTableToolset::SetRows(Table, TEXT("{\"RowA\":{\"Source\":-1}}"));
+			});
+			TestTrue(TEXT("Problem reported"), Error.Contains(TEXT("must not be negative")));
+			TestEqual(TEXT("Row unchanged"),
+				Table->FindRow<FDataTableToolsetHookTestRow>(TEXT("RowA"), TEXT(""))->Source, 0);
+		});
+
+		It(TEXT("raises a converter's rejection of an object column, naming the column"), [this]()
+		{
+			UDataTable* Table = UDataTableToolset::Create(
+				Sandbox->Folder(), Sandbox->UniqueName(TEXT("RefTable")),
+				FDataTableToolsetReferenceTestRow::StaticStruct());
+			if (!TestNotNull(TEXT("Table created"), Table))
+			{
+				return;
+			}
+			UDataTableToolset::AddRows(Table, {TEXT("RowA")});
+			const FString Error = CaptureError([&]()
+			{
+				UDataTableToolset::SetRows(Table, TEXT("{\"RowA\":{\"Asset\":{\"refPath\":\"/Game/DoesNotExist.DoesNotExist\"}}}"));
+			});
+			TestTrue(TEXT("Error names the column"), Error.Contains(TEXT("Asset")));
+		});
+
+		It(TEXT("raises for a wrong-typed value, naming the column, and changes nothing"), [this]()
+		{
+			UDataTable* Table = Sandbox->CreateTable();
+			UDataTableToolset::AddRows(Table, {TEXT("RowA"), TEXT("RowB")});
+			const FString Error = CaptureError([&]()
+			{
+				UDataTableToolset::SetRows(Table, TEXT(
+					"{\"RowA\":{\"Description\":\"changed\"},\"RowB\":{\"bFlag\":\"notabool\"}}"));
+			});
+			TestTrue(TEXT("Error names the column"), Error.Contains(TEXT("bFlag")));
+			TestEqual(TEXT("Earlier row not written"),
+				Table->FindRow<FDataTableToolsetTestRow>(TEXT("RowA"), TEXT(""))->Description, FString());
 		});
 
 		It(TEXT("raises for set_rows with an unknown property"), [this]()

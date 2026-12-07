@@ -121,6 +121,26 @@ public:
 	static UE_API FString StructToJson(const FInstancedStruct& Value);
 
 	/*
+	 * Returns the members of a struct as a JSON object, the inverse of SetStructProperties. Unlike StructToJson, the
+	 * struct is never converted whole, so the result is always an object of its members.
+	 * @param Struct The type of the struct.
+	 * @param StructMemory The struct to read, which must be an instance of Struct.
+	 * @return A JSON formatted object of the member names and values.
+	 */
+	static UE_API FString GetStructProperties(const UScriptStruct* Struct, const void* StructMemory);
+
+	/*
+	 * Sets members of a struct from JSON, the inverse of GetStructProperties. Members the JSON omits keep their value.
+	 * Raises an error naming each member it refuses; values already applied are not rolled back.
+	 * @param Struct The type of the struct.
+	 * @param StructMemory The struct to modify, which must be an instance of Struct.
+	 * @param PropertiesJson The member names and values in a JSON formatted object.
+	 * @param Outer The outer of any object the JSON creates, or null.
+	 * @return True when every value applied.
+	 */
+	static UE_API bool SetStructProperties(const UScriptStruct* Struct, void* StructMemory, const FString& PropertiesJson, UObject* Outer = nullptr);
+
+	/*
 	 * Sets the values of specific properties in an Object. The whole call is one undo transaction.
 	 *
 	 * Each value is written on its own, and only once it has converted and differs from the live value.

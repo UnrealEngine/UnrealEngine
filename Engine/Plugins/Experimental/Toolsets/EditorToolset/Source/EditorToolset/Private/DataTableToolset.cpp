@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "DataTableEditorUtils.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "EditorToolsetHelpers.h"
@@ -16,9 +17,11 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
+#include "ScopedTransaction.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "StructUtils/InstancedStruct.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
@@ -26,8 +29,6 @@
 
 namespace
 {
-	constexpr const TCHAR* GNameColumn = TEXT("Name");
-
 	// Reads SourceFile into a throwaway table as the import would, and returns the reader's
 	// problems if it yields no rows, or empty if the file is usable. The import empties an
 	// existing table before reading the file, so an unreadable file would leave it empty (and a
@@ -54,6 +55,18 @@ namespace
 			return FString();
 		}
 		return FString::Join(Problems, TEXT(" "));
+	}
+
+	// Returns the table's row struct, or null after raising an error if it has none.
+	const UScriptStruct* RequireRowStruct(const UDataTable* DataTable)
+	{
+		const UScriptStruct* RowStruct = DataTable->GetRowStruct();
+		if (!RowStruct)
+		{
+			UKismetSystemLibrary::RaiseScriptError(
+				FString::Printf(TEXT("%s has no row struct."), *DataTable->GetName()));
+		}
+		return RowStruct;
 	}
 }
 
@@ -167,29 +180,29 @@ void UDataTableToolset::AddRows(UDataTable* DataTable, const TArray<FString>& Ro
 		UKismetSystemLibrary::RaiseScriptError(TEXT("DataTable must not be null."));
 		return;
 	}
-	if (!RequireNoDuplicateNames(RowNames, TEXT("add")) || !RequireRowsDontExist(DataTable, RowNames))
-	{
-		return;
-	}
 	if (!UE::EditorToolset::RequireEditable(DataTable))
 	{
 		return;
 	}
-	TArray<TSharedPtr<FJsonValue>> Rows;
-	if (!ReadTable(DataTable, Rows))
+	if (!RequireNoDuplicateNames(RowNames, TEXT("add")) || !RequireRowsDontExist(DataTable, RowNames))
 	{
 		return;
 	}
+	const UScriptStruct* RowStruct = RequireRowStruct(DataTable);
+	if (!RowStruct)
+	{
+		return;
+	}
+	DataTable->Modify();
 	for (const FString& RowName : RowNames)
 	{
-		const TSharedRef<FJsonObject> NewRow = MakeShared<FJsonObject>();
-		NewRow->SetStringField(GNameColumn, RowName);
-		Rows.Add(MakeShared<FJsonValueObject>(NewRow));
+		// A new row holds the struct's defaults.
+		const FStructOnScope NewRow(RowStruct);
+		DataTable->AddRow(FName(*RowName), NewRow.GetStructMemory(), RowStruct);
 	}
-	if (!WriteTable(DataTable, Rows))
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error adding rows to data table."));
-	}
+	DataTable->MarkPackageDirty();
+	// Rows that derive values from other rows are refreshed, as the import this replaced did.
+	DataTable->HandleDataTableChanged();
 }
 
 void UDataTableToolset::RemoveRows(UDataTable* DataTable, const TArray<FString>& RowNames)
@@ -199,11 +212,11 @@ void UDataTableToolset::RemoveRows(UDataTable* DataTable, const TArray<FString>&
 		UKismetSystemLibrary::RaiseScriptError(TEXT("DataTable must not be null."));
 		return;
 	}
-	if (!RequireNoDuplicateNames(RowNames, TEXT("remove")) || !RequireRowsExist(DataTable, RowNames))
+	if (!UE::EditorToolset::RequireEditable(DataTable))
 	{
 		return;
 	}
-	if (!UE::EditorToolset::RequireEditable(DataTable))
+	if (!RequireNoDuplicateNames(RowNames, TEXT("remove")) || !RequireRowsExist(DataTable, RowNames))
 	{
 		return;
 	}
@@ -227,10 +240,24 @@ void UDataTableToolset::RenameRows(UDataTable* DataTable, const TMap<FString, FS
 		UKismetSystemLibrary::RaiseScriptError(TEXT("DataTable must not be null."));
 		return;
 	}
+	if (!UE::EditorToolset::RequireEditable(DataTable))
+	{
+		return;
+	}
+	// Only a different, non-empty target moves a row. An explicit empty-string target name means "no rename,"
+	// not "rename to empty string," so a row it leaves in place still holds its name.
+	TMap<FString, FString> Effective;
+	for (const TPair<FString, FString>& Rename : Renames)
+	{
+		if (!Rename.Value.IsEmpty() && !Rename.Value.Equals(Rename.Key, ESearchCase::CaseSensitive))
+		{
+			Effective.Add(Rename.Key, Rename.Value);
+		}
+	}
 	TArray<FString> OldNames;
 	TArray<FString> NewNames;
 	Renames.GetKeys(OldNames);
-	Renames.GenerateValueArray(NewNames);
+	Effective.GenerateValueArray(NewNames);
 	if (!RequireNoDuplicateNames(NewNames, TEXT("rename to")) || !RequireRowsExist(DataTable, OldNames))
 	{
 		return;
@@ -238,7 +265,7 @@ void UDataTableToolset::RenameRows(UDataTable* DataTable, const TMap<FString, FS
 	TArray<FString> Conflicts;
 	for (const FString& NewName : NewNames)
 	{
-		if (!OldNames.Contains(NewName)
+		if (!Effective.Contains(NewName)
 			&& UDataTableFunctionLibrary::DoesDataTableRowExist(DataTable, FName(*NewName)))
 		{
 			Conflicts.AddUnique(NewName);
@@ -252,37 +279,47 @@ void UDataTableToolset::RenameRows(UDataTable* DataTable, const TMap<FString, FS
 		return;
 	}
 
-	if (!UE::EditorToolset::RequireEditable(DataTable))
+	TArray<TPair<FName, FName>> Moves;
+	for (const FName& OldName : DataTable->GetRowNames())
+	{
+		if (const FString* Target = Effective.Find(OldName.ToString()))
+		{
+			Moves.Emplace(OldName, FName(**Target));
+		}
+	}
+	if (Moves.IsEmpty())
 	{
 		return;
 	}
 
-	TArray<TSharedPtr<FJsonValue>> Rows;
-	if (!ReadTable(DataTable, Rows))
+	// Each row moves through a temporary name, so swapped names and chains don't collide. The row
+	// keeps its place in the table and its data is never copied.
+	const FScopedTransaction Transaction(NSLOCTEXT("DataTableToolset", "RenameRows", "Rename Data Table Rows"));
+	const FGuid Unique = FGuid::NewGuid();
+	TArray<FName> Temporaries;
+	for (int32 Index = 0; Index < Moves.Num(); ++Index)
 	{
-		return;
-	}
-	for (const TSharedPtr<FJsonValue>& RowValue : Rows)
-	{
-		const TSharedPtr<FJsonObject> RowObject = RowValue->AsObject();
-		FString OldName;
-		if (RowObject.IsValid() && RowObject->TryGetStringField(GNameColumn, OldName))
+		Temporaries.Add(FName(*FString::Printf(TEXT("%s_%d"), *Unique.ToString(), Index)));
+		if (!FDataTableEditorUtils::RenameRow(DataTable, Moves[Index].Key, Temporaries[Index]))
 		{
-			if (const FString* NewName = Renames.Find(OldName))
-			{
-				// An explicit empty-string target name means "no rename," not "rename to
-				// empty string."
-				if (!NewName->IsEmpty())
-				{
-					RowObject->SetStringField(GNameColumn, *NewName);
-				}
-			}
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Error renaming row '%s' in data table."), *Moves[Index].Key.ToString()));
+			return;
 		}
 	}
-	if (!WriteTable(DataTable, Rows))
+	for (int32 Index = 0; Index < Moves.Num(); ++Index)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error renaming rows in data table."));
+		if (!FDataTableEditorUtils::RenameRow(DataTable, Temporaries[Index], Moves[Index].Value))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Error renaming row '%s' to '%s' in data table."),
+				*Moves[Index].Key.ToString(), *Moves[Index].Value.ToString()));
+			return;
+		}
 	}
+	DataTable->MarkPackageDirty();
+	// Rows that derive values from other rows' names are refreshed, as the import this replaced did.
+	DataTable->HandleDataTableChanged();
 }
 
 FString UDataTableToolset::GetRows(UDataTable* DataTable, const TArray<FString>& RowNames)
@@ -302,34 +339,19 @@ FString UDataTableToolset::GetRows(UDataTable* DataTable, const TArray<FString>&
 	const TMap<FString, FString> LowerToSchema = GetSchemaLowerToKey(DataTable);
 	const TSet<FString> Requested(RowNames);
 
-	TArray<TSharedPtr<FJsonValue>> Rows;
-	if (!ReadTable(DataTable, Rows))
-	{
-		return FString();
-	}
-
 	const TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
-	for (const TSharedPtr<FJsonValue>& RowValue : Rows)
+	for (const FName& RowName : DataTable->GetRowNames())
 	{
-		const TSharedPtr<FJsonObject> RowObject = RowValue->AsObject();
-		FString Name;
-		if (!RowObject.IsValid() || !RowObject->TryGetStringField(GNameColumn, Name) || !Requested.Contains(Name))
+		if (!Requested.Contains(RowName.ToString()))
 		{
 			continue;
 		}
-		const TSharedRef<FJsonObject> RowResult = MakeShared<FJsonObject>();
-		for (const TPair<FString, TSharedPtr<FJsonValue>> Pair : RowObject->Values)
+		const TSharedPtr<FJsonObject> RowResult = RowToJson(DataTable, RowName, LowerToSchema);
+		if (!RowResult.IsValid())
 		{
-			if (Pair.Key == GNameColumn)
-			{
-				continue;
-			}
-			if (const FString* SchemaKey = LowerToSchema.Find(Pair.Key.ToLower()))
-			{
-				RowResult->SetField(*SchemaKey, Pair.Value);
-			}
+			return FString();
 		}
-		Result->SetObjectField(Name, RowResult);
+		Result->SetObjectField(RowName.ToString(), RowResult);
 	}
 
 	FString OutJson;
@@ -345,6 +367,10 @@ void UDataTableToolset::SetRows(UDataTable* DataTable, const FString& Values)
 	if (!DataTable)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("DataTable must not be null."));
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(DataTable))
+	{
 		return;
 	}
 
@@ -398,72 +424,59 @@ void UDataTableToolset::SetRows(UDataTable* DataTable, const FString& Values)
 		}
 	}
 
-	if (!UE::EditorToolset::RequireEditable(DataTable))
+	const UScriptStruct* RowStruct = RequireRowStruct(DataTable);
+	if (!RowStruct)
 	{
 		return;
 	}
 
-	TArray<TSharedPtr<FJsonValue>> Rows;
-	if (!ReadTable(DataTable, Rows))
+	// Edit a copy of each row so a refused value leaves the table untouched, and write nothing
+	// until every row has been set. The copy shares the row's instanced subobjects, which an inline value
+	// edits in place, so a refusal after such an edit leaves that subobject changed.
+	TArray<TPair<FName, TSharedPtr<FStructOnScope>>> Edited;
+	for (const TPair<FString, TSharedPtr<FJsonValue>> Pair : RowsData->Values)
 	{
-		return;
-	}
+		const FName RowName(*Pair.Key);
+		const TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+		for (const TPair<FString, TSharedPtr<FJsonValue>> KeyValue : Pair.Value->AsObject()->Values)
+		{
+			Properties->SetField(ValidLower.FindChecked(KeyValue.Key.ToLower()), KeyValue.Value);
+		}
+		FString PropertiesJson;
+		const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
+			TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&PropertiesJson);
+		FJsonSerializer::Serialize(Properties, Writer);
 
-	// Case-insensitive lookup from schema key to the export-format key actually present in the
-	// row, since the export and GetSchema may differ in casing for the same property.
-	TMap<FString, FString> SchemaLowerToExport;
-	for (const TSharedPtr<FJsonValue>& RowValue : Rows)
-	{
-		const TSharedPtr<FJsonObject> RowObject = RowValue->AsObject();
-		if (!RowObject.IsValid())
+		const TSharedPtr<FStructOnScope> Row = MakeShared<FStructOnScope>(RowStruct);
+		RowStruct->CopyScriptStruct(Row->GetStructMemory(), DataTable->FindRowUnchecked(RowName));
+		if (!UToolsetLibrary::SetStructProperties(RowStruct, Row->GetStructMemory(), PropertiesJson, DataTable))
 		{
-			continue;
+			return;
 		}
-		for (const TPair<FString, TSharedPtr<FJsonValue>> Pair : RowObject->Values)
+		// The import this replaced gave the row its post-import fix-up, which derives values from the columns just
+		// set. It must come before the write, as the table's change callback may derive them the other way.
+		if (RowStruct->IsChildOf(FTableRowBase::StaticStruct()))
 		{
-			if (Pair.Key == GNameColumn)
-			{
-				continue;
-			}
-			const FString Lower = Pair.Key.ToLower();
-			if (ValidLower.Contains(Lower))
-			{
-				SchemaLowerToExport.Add(Lower, Pair.Key);
-			}
-		}
-	}
-
-	for (const TSharedPtr<FJsonValue>& RowValue : Rows)
-	{
-		const TSharedPtr<FJsonObject> RowObject = RowValue->AsObject();
-		FString RowName;
-		if (!RowObject.IsValid() || !RowObject->TryGetStringField(GNameColumn, RowName))
-		{
-			continue;
-		}
-		const TSharedPtr<FJsonValue>* RowValuesPtr = RowsData->Values.Find(UE::FSharedString(RowName));
-		if (!RowValuesPtr)
-		{
-			continue;
-		}
-		for (const TPair<FString, TSharedPtr<FJsonValue>> Pair : (*RowValuesPtr)->AsObject()->Values)
-		{
-			const FString* ExportKey = SchemaLowerToExport.Find(Pair.Key.ToLower());
-			if (!ExportKey)
+			TArray<FString> Problems;
+			reinterpret_cast<FTableRowBase*>(Row->GetStructMemory())->OnPostDataImport(DataTable, RowName, Problems);
+			if (!Problems.IsEmpty())
 			{
 				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-					TEXT("Property '%s' is in the schema but not present in the table export and "
-						 "cannot be set."), *Pair.Key));
+					TEXT("Row '%s' could not be set: %s"), *Pair.Key, *FString::Join(Problems, TEXT(" "))));
 				return;
 			}
-			RowObject->SetField(*ExportKey, Pair.Value);
 		}
+		Edited.Emplace(RowName, Row);
 	}
 
-	if (!WriteTable(DataTable, Rows))
+	DataTable->Modify();
+	for (const TPair<FName, TSharedPtr<FStructOnScope>>& Row : Edited)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error writing rows to data table."));
+		DataTable->AddRow(Row.Key, Row.Value->GetStructMemory(), RowStruct);
 	}
+	DataTable->MarkPackageDirty();
+	// Rows that derive values from other rows are refreshed, as the import this replaced did.
+	DataTable->HandleDataTableChanged();
 }
 
 FString UDataTableToolset::Diff(const FString& OldAssetPath, const FString& NewAssetPath)
@@ -549,58 +562,52 @@ TMap<FString, FString> UDataTableToolset::GetSchemaLowerToKey(UDataTable* DataTa
 	return Result;
 }
 
-bool UDataTableToolset::ReadTable(UDataTable* DataTable, TArray<TSharedPtr<FJsonValue>>& OutRows)
+TSharedPtr<FJsonObject> UDataTableToolset::RowToJson(
+	UDataTable* DataTable, FName RowName, const TMap<FString, FString>& SchemaLowerToKey)
 {
-	FString JsonStr;
-	if (!UDataTableFunctionLibrary::ExportDataTableToJSONString(DataTable, JsonStr) || JsonStr.IsEmpty())
+	const UScriptStruct* RowStruct = RequireRowStruct(DataTable);
+	if (!RowStruct)
 	{
-		UKismetSystemLibrary::RaiseScriptError(
-			FString::Printf(TEXT("%s cannot be read."), *DataTable->GetName()));
-		return false;
+		return nullptr;
 	}
-	const TSharedRef<TJsonReader<TCHAR>> Reader = TJsonReaderFactory<TCHAR>::Create(JsonStr);
-	if (!FJsonSerializer::Deserialize(Reader, OutRows))
+	const FString RowJson = UToolsetLibrary::GetStructProperties(RowStruct, DataTable->FindRowUnchecked(RowName));
+	if (RowJson.IsEmpty())
 	{
-		UKismetSystemLibrary::RaiseScriptError(
-			FString::Printf(TEXT("%s returned an invalid format."), *DataTable->GetName()));
-		return false;
+		return nullptr;
 	}
-	return true;
-}
 
-bool UDataTableToolset::WriteTable(UDataTable* DataTable, const TArray<TSharedPtr<FJsonValue>>& Rows)
-{
-	FString JsonStr;
-	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
-		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&JsonStr);
-	FJsonSerializer::Serialize(Rows, Writer);
-	return UDataTableFunctionLibrary::FillDataTableFromJSONString(
-		DataTable, JsonStr, const_cast<UScriptStruct*>(DataTable->GetRowStruct()));
+	TSharedPtr<FJsonObject> Members;
+	const TSharedRef<TJsonReader<TCHAR>> Reader = TJsonReaderFactory<TCHAR>::Create(RowJson);
+	if (!FJsonSerializer::Deserialize(Reader, Members) || !Members.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("Row '%s' of %s cannot be read."), *RowName.ToString(), *DataTable->GetName()));
+		return nullptr;
+	}
+
+	// Only the schema's columns are returned, under the schema's spelling, so deprecated members
+	// are omitted and the keys match GetSchema.
+	const TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+	for (const TPair<FString, TSharedPtr<FJsonValue>> Pair : Members->Values)
+	{
+		if (const FString* SchemaKey = SchemaLowerToKey.Find(Pair.Key.ToLower()))
+		{
+			Result->SetField(*SchemaKey, Pair.Value);
+		}
+	}
+	return Result;
 }
 
 TSharedPtr<FJsonValue> UDataTableToolset::Canonicalize(UDataTable* DataTable)
 {
-	TArray<TSharedPtr<FJsonValue>> RowValues;
-	ReadTable(DataTable, RowValues);
-
+	const TMap<FString, FString> LowerToSchema = GetSchemaLowerToKey(DataTable);
 	const TSharedRef<FJsonObject> Rows = MakeShared<FJsonObject>();
-	for (const TSharedPtr<FJsonValue>& RowValue : RowValues)
+	for (const FName& RowName : DataTable->GetRowNames())
 	{
-		const TSharedPtr<FJsonObject> RowObject = RowValue->AsObject();
-		FString Name;
-		if (!RowObject.IsValid() || !RowObject->TryGetStringField(GNameColumn, Name))
+		if (const TSharedPtr<FJsonObject> Row = RowToJson(DataTable, RowName, LowerToSchema))
 		{
-			continue;
+			Rows->SetObjectField(RowName.ToString(), Row.ToSharedRef());
 		}
-		const TSharedRef<FJsonObject> RowCopy = MakeShared<FJsonObject>();
-		for (const TPair<FString, TSharedPtr<FJsonValue>> Pair : RowObject->Values)
-		{
-			if (Pair.Key != GNameColumn)
-			{
-				RowCopy->SetField(Pair.Key, Pair.Value);
-			}
-		}
-		Rows->SetObjectField(Name, RowCopy);
 	}
 
 	const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();

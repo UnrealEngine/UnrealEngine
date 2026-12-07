@@ -77,7 +77,7 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	 * @param UserVisiblePropertiesOnly Whether to export all properties or only the ones that appear in editor.
 	 * @return JSON data that represents the UStruct instance.
 	 */
-	TSharedPtr<FJsonObject> StructToJsonData(
+	TOOLSETREGISTRY_API TSharedPtr<FJsonObject> StructToJsonData(
 		TNotNull<const UStruct*> StructDefinition, TNotNull<const void*> Struct,
 		bool UserVisiblePropertiesOnly = false);
 	/*
@@ -92,7 +92,7 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	 *        script error instead.
 	 * @return True if the data was applied successfully.
 	 */
-	bool JsonDataToStruct(
+	TOOLSETREGISTRY_API bool JsonDataToStruct(
 		const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition,
 		TNotNull<void*> OutStruct, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr,
 		UObject* Outer = nullptr,

@@ -144,17 +144,11 @@ private:
 	static TMap<FString, FString> GetSchemaLowerToKey(UDataTable* DataTable);
 
 	/**
-	 * Exports DataTable as a JSON array of row objects (see UDataTableFunctionLibrary's
-	 * ExportToJSONString). Raises and returns false on failure.
+	 * Returns one row as a JSON object keyed by the schema's column names, in the form SetRows takes.
+	 * Raises and returns null on failure.
 	 */
-	static bool ReadTable(UDataTable* DataTable, TArray<TSharedPtr<FJsonValue>>& OutRows);
-
-	/**
-	 * Replaces every row in DataTable with Rows (see UDataTableFunctionLibrary's
-	 * FillFromJSONString). Rows must use the same export-format keys ReadTable produced.
-	 * Returns whether the write succeeded.
-	 */
-	static bool WriteTable(UDataTable* DataTable, const TArray<TSharedPtr<FJsonValue>>& Rows);
+	static TSharedPtr<FJsonObject> RowToJson(
+		UDataTable* DataTable, FName RowName, const TMap<FString, FString>& SchemaLowerToKey);
 
 	static TSharedPtr<FJsonValue> Canonicalize(UDataTable* DataTable);
 

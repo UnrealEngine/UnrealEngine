@@ -35,6 +35,54 @@ struct FDataTableToolsetTestRow : public FTableRowBase
 	bool bDeprecatedFlag_DEPRECATED = false;
 };
 
+/** Row schema with an object column, set through a {"refPath": ...} value. */
+USTRUCT()
+struct FDataTableToolsetReferenceTestRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UObject> Asset;
+
+	// Non-zero defaults, so a new row can be told apart from a zeroed one.
+	UPROPERTY()
+	int32 Priority = 7;
+
+	UPROPERTY()
+	FString Label = TEXT("default");
+};
+
+/** Row schema with the table-import hooks: Derived follows Source, and Refreshes counts table changes. */
+USTRUCT()
+struct FDataTableToolsetHookTestRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Source = 0;
+
+	UPROPERTY()
+	int32 Derived = 0;
+
+	UPROPERTY()
+	int32 Refreshes = 0;
+
+	virtual void OnPostDataImport(
+		const UDataTable* InDataTable, const FName InRowName, TArray<FString>& OutCollectedImportProblems) override
+	{
+		if (Source < 0)
+		{
+			OutCollectedImportProblems.Add(TEXT("Source must not be negative."));
+		}
+		Derived = Source * 2;
+	}
+
+	virtual void OnDataTableChanged(const UDataTable* InDataTable, const FName InRowName) override
+	{
+		++Refreshes;
+	}
+};
+
 /**
  * Row schema with optional (TOptional) members. Used to check that editing a table through the toolset's
  * export/import round trip doesn't drop optional values on rows that weren't edited.
