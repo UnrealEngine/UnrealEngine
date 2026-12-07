@@ -2,6 +2,10 @@
 
 #include "Windows/WindowsD3D.h"
 
+#if UE_GAME
+#include "ASDPSDBRegistration.h"
+#endif
+
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CommandLine.h"
@@ -506,6 +510,12 @@ uint64 FWindowsD3D::ChooseD3D11Adapter(uint64 DesiredAdapterLuid)
 uint64 FWindowsD3D::ChooseD3D12Adapter(uint64 DesiredAdapterLuid)
 {
 	SCOPED_BOOT_TIMING("ChooseD3D12Adapter");
+
+#if UE_GAME
+	// Temporary devices that we create need to match the same D3D12 identity as the final device,
+	// or the D3D12 shader cache can reset at each launch.
+	ASDCore::InitializeD3D12ApplicationIdentity();
+#endif
 
 	static uint64 CachedAdapterLuid = 0;
 	if (!DesiredAdapterLuid && CachedAdapterLuid)

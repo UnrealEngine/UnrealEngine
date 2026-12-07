@@ -14,6 +14,7 @@
 
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
 
@@ -696,10 +697,33 @@ bool RegisterASDApplication(
 	return bRegistered;
 }
 
+const FApplicationDesc& GetCurrentApplicationDesc()
+{
+	static const FApplicationDesc Application = []()
+	{
+		FApplicationDesc Desc;
+		Desc.AppName = FApp::GetProjectName();
+		Desc.EngineName = GetDefaultEngineName();
+		Desc.ExePath = FPlatformProcess::ExecutablePath();
+		Desc.ExeFilename = FPaths::GetCleanFilename(Desc.ExePath);
+		Desc.AppVersion = GetDefaultAppVersion();
+		Desc.EngineVersion = GetDefaultEngineVersion();
+		return Desc;
+	}();
+	return Application;
+}
+
+bool InitializeD3D12ApplicationIdentity()
+{
+	static const bool bIdentitySet = SetD3D12ApplicationIdentity(GetCurrentApplicationDesc());
+	return bIdentitySet;
+}
+
 bool SetD3D12ApplicationIdentity(const FApplicationDesc& Desc)
 {
 #if defined(D3D12_SUPPORTS_EXPLICIT_PSDBS) && D3D12_SUPPORTS_EXPLICIT_PSDBS
-	void* D3D12DllHandle = FPlatformProcess::GetDllHandle(TEXT("d3d12.dll"));
+	// Keep the runtime loaded so the first D3D12 device sees the identity set here.
+	static void* const D3D12DllHandle = FPlatformProcess::GetDllHandle(TEXT("d3d12.dll"));
 	if (!D3D12DllHandle)
 	{
 		UE_LOGF(LogASDCore, Warning, "ASD application identity: failed to load d3d12.dll");
@@ -711,7 +735,6 @@ bool SetD3D12ApplicationIdentity(const FApplicationDesc& Desc)
 		FPlatformProcess::GetDllExport(D3D12DllHandle, TEXT("D3D12GetInterface")));
 	if (!D3D12GetInterfaceFnPtr)
 	{
-		FPlatformProcess::FreeDllHandle(D3D12DllHandle);
 		UE_LOGF(LogASDCore, Warning, "ASD application identity: D3D12GetInterface not found in d3d12.dll");
 		return false;
 	}
@@ -720,8 +743,6 @@ bool SetD3D12ApplicationIdentity(const FApplicationDesc& Desc)
 	HRESULT Result = D3D12GetInterfaceFnPtr(CLSID_D3D12ApplicationIdentity, IID_PPV_ARGS(&Identity));
 	if (FAILED(Result))
 	{
-		Identity.Reset();
-		FPlatformProcess::FreeDllHandle(D3D12DllHandle);
 		UE_LOGF(LogASDCore, Warning, "ASD application identity: D3D12GetInterface(ApplicationIdentity) failed (hr=0x%08X)", static_cast<uint32>(Result));
 		return false;
 	}
@@ -744,8 +765,6 @@ bool SetD3D12ApplicationIdentity(const FApplicationDesc& Desc)
 	static_assert(sizeof(AppId) == sizeof(Digest));
 	FMemory::Memcpy(&AppId, Digest, sizeof(AppId));
 	Result = Identity->SetApplicationIdentity(&AppDesc, AppId);
-	Identity.Reset();
-	FPlatformProcess::FreeDllHandle(D3D12DllHandle);
 	if (FAILED(Result))
 	{
 		UE_LOGF(LogASDCore, Warning, "ASD application identity: SetApplicationIdentity failed (hr=0x%08X)", static_cast<uint32>(Result));

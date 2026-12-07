@@ -12,6 +12,11 @@ public class WindowsD3D : ModuleRules
 			}
 		);
 
+		if (Target.Type == TargetType.Game || Target.Type == TargetType.Client)
+		{
+			PrivateDependencyModuleNames.Add("ASDCore");
+		}
+
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11", "DX12", "IntelExtensionsFramework");
 	}
 }
