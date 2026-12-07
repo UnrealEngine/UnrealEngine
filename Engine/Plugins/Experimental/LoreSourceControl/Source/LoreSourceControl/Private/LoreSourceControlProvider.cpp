@@ -40,6 +40,7 @@
 #include "Algo/Find.h"
 #include "Algo/ForEach.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformTime.h"
 
 #if SOURCE_CONTROL_WITH_SLATE
 #include "SLoreSourceControlSettings.h"
@@ -925,6 +926,8 @@ void FLoreSourceControlProvider::TickInternal()
 
 	bool bStatesUpdated = false;
 
+	const double TimeBudgetEnd = FPlatformTime::Seconds() + 0.005;
+
 	for (int32 CommandIndex = 0; CommandIndex < CommandQueue.Num(); ++CommandIndex)
 	{
 		FLoreSourceControlCommand& Command = *CommandQueue[CommandIndex];
@@ -1133,9 +1136,14 @@ void FLoreSourceControlProvider::TickInternal()
 				delete &Command;
 			}
 
-			// Only do one command per tick loop, as we dont want concurrent modification
-			// of the command queue (which can happen in the completion delegate)
-			break;
+			// Spread heavy post-processing (cached states, TEDS, asset registry, result callbacks) over multiple ticks.
+			if (FPlatformTime::Seconds() >= TimeBudgetEnd)
+			{
+				break;
+			}
+
+			// Revisit this index, as the next command shifted into it.
+			--CommandIndex;
 		}
 	}
 
