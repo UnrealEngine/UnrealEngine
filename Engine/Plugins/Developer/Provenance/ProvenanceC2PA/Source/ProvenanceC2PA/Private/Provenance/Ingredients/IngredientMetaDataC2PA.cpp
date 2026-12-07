@@ -140,6 +140,14 @@ TSharedPtr<FJsonObject> MakeIngredientObject(
 	return Ingredient;
 }
 
+TSharedRef<FJsonObject> MakeArchiveIngredientObject(FStringView InId, EIngredientRelationshipC2PA InRelationship)
+{
+	const TSharedRef<FJsonObject> Ingredient = MakeShared<FJsonObject>();
+	Ingredient->SetStringField(TEXT("label"), MakeCallerIngredientLabel(InId));
+	Ingredient->SetStringField(TEXT("relationship"), FString(IngredientMetaDataDetail::ToRelationshipName(InRelationship)));
+	return Ingredient;
+}
+
 TSharedRef<FJsonObject> MakePromptIngredientObject(FStringView InId, FStringView InResourceId)
 {
 	// The same mirror every ingredient of ours carries, for the same reason: the action naming this one resolves against

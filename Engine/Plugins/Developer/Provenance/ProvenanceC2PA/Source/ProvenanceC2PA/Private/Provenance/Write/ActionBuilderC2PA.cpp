@@ -24,7 +24,6 @@
 #include "Provenance/Data/History/HistoryConversionUtils.h"
 #include "Provenance/Data/History/ManifestHistory.h"
 #include "Provenance/Ingredients/IngredientMetaDataC2PA.h"
-#include "Provenance/Payload/ActionCustomDataUtils.h"
 #include "Provenance/Write/HistoryRecordUtils.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -285,8 +284,7 @@ static bool MakeArchiveFromContentFile(
 	C2paFFI::C2paContext& InContext,
 	IFileHandle& InContentFile,
 	FStringView InFormat,
-	const AssetProvenance::FUnrealIngredientData& InIngredientData,
-	const TSet<FString>& InSensitiveCustomDataIds,
+	const FString& InId,
 	EIngredientRelationshipC2PA InRelationship,
 	TArray<uint8>& OutArchive)
 {
@@ -296,37 +294,22 @@ static bool MakeArchiveFromContentFile(
 	const TUniquePtr<FC2paFileHandleStream> ContentStream = FC2paFileHandleStream::Create(InContentFile);
 	if (!ContentStream)
 	{
-		UE_LOGF(LogProvenanceC2PA, Warning, "Could not wrap the content of '%ls' in a C2PA stream. %ls",
-			*InIngredientData.ID, *C2paErrorUtils::ConsumeLastError());
+		UE_LOGF(LogProvenanceC2PA, Warning, "Could not wrap the content of '%ls' in a C2PA stream. %ls", *InId, *C2paErrorUtils::ConsumeLastError());
 		return false;
 	}
 
 	C2paFFI::FC2paBuilder* const Builder = C2paFFI::c2pa_builder_from_context(&InContext);
 	if (!Builder)
 	{
-		UE_LOGF(LogProvenanceC2PA, Warning, "Could not create a C2PA builder to capture '%ls'. %ls",
-			*InIngredientData.ID, *C2paErrorUtils::ConsumeLastError());
+		UE_LOGF(LogProvenanceC2PA, Warning, "Could not create a C2PA builder to capture '%ls'. %ls", *InId, *C2paErrorUtils::ConsumeLastError());
 		return false;
 	}
 	ON_SCOPE_EXIT { C2paFFI::c2pa_free(Builder); };
 
-	// Marked entries are left out so the archive does not hold them. Signing does not read the archive's metadata: it
-	// states the ingredient's metadata again from the History, and the library replaces the archive's whole with it.
-	// TODO UE-407064: Write only the label and relationship into the archive; the History is the source of truth for the rest.
-	TMap<FString, FString> CustomDataText = ActionCustomData::ToPayloadTexts(InIngredientData.CustomData);
-	for (const FString& SensitiveId : InSensitiveCustomDataIds)
-	{
-		CustomDataText.Remove(SensitiveId);
-	}
-	const TSharedPtr<FJsonObject> Ingredient = IngredientMetaData::MakeIngredientObject(
-		InIngredientData.ID, InIngredientData.Label, InIngredientData.Description, InIngredientData.Tags, CustomDataText, InRelationship
-		);
-	if (!Ingredient)
-	{
-		return false;
-	}
-
-	const FString IngredientJson = SerializeIngredient(Ingredient.ToSharedRef());
+	// The archive carries only what the library computes from the file. Signing states everything recorded about the
+	// ingredient from the History, and the library replaces the archive's fields with it.
+	const TSharedRef<FJsonObject> Ingredient = IngredientMetaData::MakeArchiveIngredientObject(InId, InRelationship);
+	const FString IngredientJson = SerializeIngredient(Ingredient);
 	const auto IngredientJsonUtf8 = StringCast<UTF8CHAR>(*IngredientJson);
 	const FString Format(InFormat);
 	const auto FormatUtf8 = StringCast<UTF8CHAR>(*Format);
@@ -339,7 +322,7 @@ static bool MakeArchiveFromContentFile(
 	if (IngredientErrorCode != SuccessCode)
 	{
 		UE_LOGF(LogProvenanceC2PA, Warning, "'%ls' could not be read as an ingredient using the format '%ls'. %ls",
-			*InIngredientData.ID, *Format, *C2paErrorUtils::ConsumeLastError()
+			*InId, *Format, *C2paErrorUtils::ConsumeLastError()
 			);
 		return false;
 	}
@@ -349,23 +332,21 @@ static bool MakeArchiveFromContentFile(
 	if (!ArchiveStream)
 	{
 		UE_LOGF(LogProvenanceC2PA, Warning, "Could not create a C2PA stream over the archive buffer for '%ls'. %ls",
-			*InIngredientData.ID, *C2paErrorUtils::ConsumeLastError()
+			*InId, *C2paErrorUtils::ConsumeLastError()
 			);
 		return false;
 	}
 
 	// Found by the label the JSON above gave it, which is the caller's identifier prefixed, rather than by the identifier
-	// itself. A builder keys its ingredients by label and knows nothing of the mirror.
-	const FString IngredientLabel = IngredientMetaData::MakeCallerIngredientLabel(InIngredientData.ID);
+	// itself.
+	const FString IngredientLabel = IngredientMetaData::MakeCallerIngredientLabel(InId);
 	const auto IdUtf8 = StringCast<UTF8CHAR>(*IngredientLabel);
 	const int32 ArchiveErrorCode = C2paFFI::c2pa_builder_write_ingredient_archive(
 		Builder, reinterpret_cast<const char*>(IdUtf8.Get()), ArchiveStream->GetStream()
 		);
 	if (ArchiveErrorCode != SuccessCode)
 	{
-		UE_LOGF(LogProvenanceC2PA, Warning, "Could not capture '%ls' as an ingredient archive. %ls",
-			*InIngredientData.ID, *C2paErrorUtils::ConsumeLastError()
-			);
+		UE_LOGF(LogProvenanceC2PA, Warning, "Could not capture '%ls' as an ingredient archive. %ls", *InId, *C2paErrorUtils::ConsumeLastError());
 		return false;
 	}
 
@@ -575,13 +556,16 @@ bool CapturePendingIngredients(
 			break;
 
 		case EIngredientSourceC2PA::ContentFile:
-			if (!ActionBuilderDetail::MakeArchiveFromContentFile(
-				InContext, *Pending.ContentFile, Pending.Format, Pending.Data, Pending.SensitiveCustomDataIds, InRelationship, Archive
-				))
+		{
+			const bool bCaptured = ActionBuilderDetail::MakeArchiveFromContentFile(
+				InContext, *Pending.ContentFile, Pending.Format, Pending.Data.ID, InRelationship, Archive
+				);
+			if (!bCaptured)
 			{
 				return false;
 			}
 			break;
+		}
 
 		default:
 			checkNoEntry();

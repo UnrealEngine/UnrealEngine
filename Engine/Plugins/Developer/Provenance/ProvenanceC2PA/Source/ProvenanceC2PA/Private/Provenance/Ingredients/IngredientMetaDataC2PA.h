@@ -72,6 +72,14 @@ TSharedPtr<FJsonObject> MakeIngredientObject(
 	);
 
 /**
+ * @return An ingredient holding only its label and relationship, for turning a content file into an archive.
+ *
+ * @param InId Becomes the `label` by way of MakeCallerIngredientLabel. c2pa_builder_write_ingredient_archive finds the ingredient by it.
+ * @param InRelationship The relationship of the action recording the ingredient. Signing states it again from the History.
+ */
+TSharedRef<FJsonObject> MakeArchiveIngredientObject(FStringView InId, EIngredientRelationshipC2PA InRelationship);
+
+/**
  * @return An ingredient whose content *is* a prompt, pointed at the resource holding its text.
  *
  * The prompt's text is not a field of the ingredient. It goes in an embedded data assertion of its own, which the
