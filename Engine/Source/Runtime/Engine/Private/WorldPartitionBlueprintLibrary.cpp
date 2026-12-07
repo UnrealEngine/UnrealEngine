@@ -8,9 +8,11 @@
 #if WITH_EDITOR
 #include "Editor/IEditorWorldProvider.h"
 #include "Engine/World.h" // UWorld::GetWorldPartition()
+#include "GameFramework/Actor.h"
 #include "Internationalization/Internationalization.h"
 #include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/LoaderAdapter/LoaderAdapterActorList.h"
+#include "WorldPartition/LoaderAdapter/LoaderAdapterPinnedActors.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
@@ -281,40 +283,72 @@ void UWorldPartitionBlueprintLibrary::PinActors(const TArray<FGuid>& InActorsToP
 	}
 
 	TArray<FWorldPartitionHandle> PinnableActors;
+	TArray<FWorldPartitionHandle> UnpinnableActors;
+	TArray<FGuid> PinnableActorGuids;
 	TArray<FText> Refusals;
 	for (const FGuid& ActorGuid : InActorsToPin)
 	{
 		FWorldPartitionHandle ActorHandle(WorldPartition, ActorGuid);
 		if (ActorHandle.IsValid())
 		{
-			PinnableActors.Add(MoveTemp(ActorHandle));
+			// An actor that cannot be pinned stays off the pin list, which would clear its unloaded reason.
+			if (FLoaderAdapterPinnedActors::SupportsPinning(*ActorHandle))
+			{
+				PinnableActorGuids.Add(ActorGuid);
+				PinnableActors.Add(MoveTemp(ActorHandle));
+			}
+			else
+			{
+				UnpinnableActors.Add(MoveTemp(ActorHandle));
+			}
 			continue;
 		}
 		if (const FWorldPartitionActorDescInstance* ActorDescInstance = UE::WorldPartitionBlueprintLibrary::Private::FindActorDescInstance(WorldPartition, ActorGuid))
 		{
 			Refusals.Add(FText::Format(LOCTEXT("ActorInLevelInstance", "{0} ({1}): inside a level instance, it cannot be pinned individually. It loads and unloads with its level instance."),
-				FText::FromName(ActorDescInstance->GetActorLabelOrName()), FText::FromString(ActorGuid.ToString())));
+				FText::FromName(ActorDescInstance->GetActorLabelOrName()),
+				FText::FromString(ActorGuid.ToString(EGuidFormats::DigitsWithHyphensLower))));
 		}
 		else
 		{
-			Refusals.Add(FText::Format(LOCTEXT("UnknownActorGuid", "{0}: the editor world has no actor descriptor with that GUID."), FText::FromString(ActorGuid.ToString())));
+			Refusals.Add(FText::Format(LOCTEXT("UnknownActorGuid", "{0}: the editor world has no actor descriptor with that GUID."),
+				FText::FromString(ActorGuid.ToString(EGuidFormats::DigitsWithHyphensLower))));
 		}
 	}
 
-	WorldPartition->PinActors(InActorsToPin);
+	WorldPartition->PinActors(PinnableActorGuids);
 
-	for (const FWorldPartitionHandle& ActorHandle : PinnableActors)
+	// Listed after the pin, which also loads the actors a pinned actor references, pinnable or not.
+	const auto ListUnloadedActors = [&Refusals](const TArray<FWorldPartitionHandle>& ActorHandles, const FText& RefusalFormat)
 	{
-		if (!ActorHandle->IsLoaded())
+		for (const FWorldPartitionHandle& ActorHandle : ActorHandles)
 		{
-			Refusals.Add(FText::Format(LOCTEXT("ActorPinnedUnloaded", "{0} ({1}): pinned but still unloaded ({2})."),
-				FText::FromName(ActorHandle->GetActorLabelOrName()), FText::FromString(ActorHandle->GetGuid().ToString()), ActorHandle->GetUnloadedReason()));
+			// An unloaded actor stays findable until it is garbage collected, but its components are no longer registered.
+			const AActor* Actor = ActorHandle->IsLoaded() ? ActorHandle->GetActor() : nullptr;
+			if (!Actor || !Actor->HasActorRegisteredAllComponents())
+			{
+				Refusals.Add(FText::Format(RefusalFormat,
+					FText::FromName(ActorHandle->GetActorLabelOrName()),
+					FText::FromString(ActorHandle->GetGuid().ToString(EGuidFormats::DigitsWithHyphensLower)),
+					ActorHandle->GetUnloadedReason()));
+			}
 		}
+	};
+	ListUnloadedActors(UnpinnableActors, LOCTEXT("ActorUnpinnableUnloaded", "{0} ({1}): cannot be pinned ({2})."));
+	ListUnloadedActors(PinnableActors, LOCTEXT("ActorPinnedUnloaded", "{0} ({1}): pinned but still unloaded ({2})."));
+
+	constexpr int32 MaxListedRefusals = 10;
+	const int32 NumRefusedActors = Refusals.Num();
+	if (Refusals.Num() > MaxListedRefusals)
+	{
+		const int32 NumUnlistedRefusals = Refusals.Num() - MaxListedRefusals;
+		Refusals.SetNum(MaxListedRefusals);
+		Refusals.Add(FText::Format(LOCTEXT("PinRefusalsNotListed", "and {0} more."), FText::AsNumber(NumUnlistedRefusals)));
 	}
 	if (!Refusals.IsEmpty())
 	{
 		FWorldPartitionHelpers::ReportScriptError(FText::Format(LOCTEXT("PinActorsLeftUnloaded", "PinActors left {0} of {1} actors unloaded:\n{2}"),
-			FText::AsNumber(Refusals.Num()), FText::AsNumber(InActorsToPin.Num()), FText::Join(INVTEXT("\n"), Refusals)));
+			FText::AsNumber(NumRefusedActors), FText::AsNumber(InActorsToPin.Num()), FText::Join(INVTEXT("\n"), Refusals)));
 	}
 #endif
 }

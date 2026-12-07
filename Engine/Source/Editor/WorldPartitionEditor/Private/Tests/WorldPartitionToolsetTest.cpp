@@ -27,7 +27,6 @@
 #include "TickableEditorObject.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "UObject/Class.h"
-#include "UObject/GarbageCollection.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -106,6 +105,30 @@ BEGIN_DEFINE_SPEC(FWorldPartitionToolsetSpec, "AIAssistant.Toolsets.WorldPartiti
 			Actor->SetActorLabel(Label);
 		}
 		return Actor;
+	}
+
+	// Spawns an actor in a new private data layer of the open level and saves the level. Returns the data layer, or null
+	// after reporting why.
+	UDataLayerInstance* SpawnSavedActorInDataLayer(const TCHAR* Label, bool bIsSpatiallyLoaded, FGuid& OutGuid, FString& OutPath)
+	{
+		AStaticMeshActor* Actor = SpawnLabelledActor(Label, FVector::ZeroVector);
+		UDataLayerEditorSubsystem* DataLayerEditorSubsystem = UDataLayerEditorSubsystem::Get();
+		FDataLayerCreationParameters DataLayerParameters;
+		DataLayerParameters.bIsPrivate = true;
+		UDataLayerInstance* DataLayer = DataLayerEditorSubsystem ? DataLayerEditorSubsystem->CreateDataLayerInstance(DataLayerParameters) : nullptr;
+		if (!TestNotNull(TEXT("Actor spawned"), Actor) || !TestNotNull(TEXT("Private data layer created"), DataLayer) ||
+			!TestTrue(TEXT("Actor added to the data layer"), DataLayerEditorSubsystem->AddActorToDataLayer(Actor, DataLayer)))
+		{
+			return nullptr;
+		}
+		Actor->SetIsSpatiallyLoaded(bIsSpatiallyLoaded);
+		OutGuid = Actor->GetActorGuid();
+		OutPath = Actor->GetPathName();
+		if (!TestTrue(TEXT("Level saved"), LevelEditorSubsystem()->SaveCurrentLevel()))
+		{
+			return nullptr;
+		}
+		return DataLayer;
 	}
 
 	// Places a loaded level instance of LevelPath in the open level, or null after reporting why.
@@ -305,7 +328,7 @@ void FWorldPartitionToolsetSpec::Define()
 			TestTrue(TEXT("UnpinActors raises nothing"), UnpinActors({ Actor->GetActorGuid() }).IsEmpty());
 		});
 
-		It(TEXT("accepts an always loaded actor, which the pin list keeps without loading anything"), [this]()
+		It(TEXT("accepts an always loaded actor without listing it as pinned"), [this]()
 		{
 			if (OpenNewSandboxLevel(TEXT("ActorsToolsetAlwaysLoaded"), /*bWorldPartition=*/true).IsEmpty())
 			{
@@ -324,9 +347,8 @@ void FWorldPartitionToolsetSpec::Define()
 				return;
 			}
 			TestTrue(TEXT("PinActors raises nothing"), PinActors({ Guid }).IsEmpty());
-			TestTrue(TEXT("Listed as pinned: the pin list keeps every GUID it resolves"), IsActorPinned(Guid));
+			TestFalse(TEXT("Not listed as pinned, as the Outliner offers no pin for it"), IsActorPinned(Guid));
 			TestTrue(TEXT("UnpinActors raises nothing"), UnpinActors({ Guid }).IsEmpty());
-			TestFalse(TEXT("Unlisted"), IsActorPinned(Guid));
 			TestTrue(TEXT("Still loaded, since nothing but itself keeps it loaded"), IsActorResident(Path));
 		});
 
@@ -364,7 +386,7 @@ void FWorldPartitionToolsetSpec::Define()
 			const FGuid UnknownGuid = FGuid::NewGuid();
 			const FString BatchError = PinActors({ Guid, UnknownGuid, FGuid() });
 			TestTrue(TEXT("A batch with unknown GUIDs raises once, counting them"), BatchError.Contains(TEXT("PinActors left 2 of 3 actors unloaded")));
-			TestTrue(TEXT("Both unknown GUIDs are named"), BatchError.Contains(UnknownGuid.ToString()) && BatchError.Contains(FGuid().ToString()));
+			TestTrue(TEXT("Both unknown GUIDs are named"), BatchError.Contains(UnknownGuid.ToString(EGuidFormats::DigitsWithHyphensLower), ESearchCase::CaseSensitive) && BatchError.Contains(FGuid().ToString(EGuidFormats::DigitsWithHyphensLower)));
 			TestTrue(TEXT("The pinnable actor of that batch is loaded anyway"), IsActorResident(Path));
 			TestTrue(TEXT("And pinned"), IsActorPinned(Guid));
 			TestTrue(TEXT("UnpinActors raises nothing"), UnpinActors({ Guid }).IsEmpty());
@@ -385,29 +407,51 @@ void FWorldPartitionToolsetSpec::Define()
 			{
 				return;
 			}
-			AStaticMeshActor* Actor = SpawnLabelledActor(TEXT("ActorsToolsetDataLayerActor"), FVector::ZeroVector);
+			FGuid Guid;
+			FString Path;
+			UDataLayerInstance* DataLayer = SpawnSavedActorInDataLayer(TEXT("ActorsToolsetDataLayerActor"), /*bIsSpatiallyLoaded=*/true, Guid, Path);
+			if (DataLayer == nullptr)
+			{
+				return;
+			}
 			UDataLayerEditorSubsystem* DataLayerEditorSubsystem = UDataLayerEditorSubsystem::Get();
-			FDataLayerCreationParameters DataLayerParameters;
-			DataLayerParameters.bIsPrivate = true;
-			UDataLayerInstance* DataLayer = DataLayerEditorSubsystem ? DataLayerEditorSubsystem->CreateDataLayerInstance(DataLayerParameters) : nullptr;
-			if (!TestNotNull(TEXT("Actor spawned"), Actor) || !TestNotNull(TEXT("Private data layer created"), DataLayer) ||
-				!TestTrue(TEXT("Actor added to the data layer"), DataLayerEditorSubsystem->AddActorToDataLayer(Actor, DataLayer)))
-			{
-				return;
-			}
-			const FGuid Guid = Actor->GetActorGuid();
-			const FString Path = Actor->GetPathName();
-			if (!TestTrue(TEXT("Level saved"), LevelEditorSubsystem()->SaveCurrentLevel()))
-			{
-				return;
-			}
 			const FScopedLoadingInEditor LoadingInEditor;
 			TickEditor();
 			TestTrue(TEXT("The editor pins an actor it has just saved"), IsActorPinned(Guid));
 			DataLayerEditorSubsystem->SetDataLayerIsLoadedInEditor(DataLayer, /*bIsLoadedInEditor=*/false, /*bIsFromUserChange=*/false);
-			// The unload leaves the actor object alive until the collection World Partition requests for the next tick, and
-			// its descriptor reports it loaded until then. Run it now, as the editor would before an agent's next call.
-			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+			if (!TestFalse(TEXT("Unloading the data layer in editor unloaded the actor"), IsActorResident(Path)))
+			{
+				return;
+			}
+
+			// No garbage collection has run since the unload, so the actor object is still alive.
+			const FString Error = PinActors({ Guid });
+			TestTrue(TEXT("Raises for the actor the data layer keeps unloaded"), Error.Contains(TEXT("PinActors left 1 of 1 actors unloaded")));
+			TestTrue(TEXT("Names the data layer as the reason"), Error.Contains(TEXT("pinned but still unloaded")) && Error.Contains(TEXT("Datalayer")));
+			TestFalse(TEXT("Still unloaded"), IsActorResident(Path));
+			TestTrue(TEXT("Pinned all the same, as the Outliner would"), IsActorPinned(Guid));
+
+			DataLayerEditorSubsystem->SetDataLayerIsLoadedInEditor(DataLayer, /*bIsLoadedInEditor=*/true, /*bIsFromUserChange=*/false);
+			TestTrue(TEXT("The pin loads it once the data layer is loaded"), IsActorResident(Path));
+			TestTrue(TEXT("UnpinActors raises nothing"), UnpinActors({ Guid }).IsEmpty());
+			TestFalse(TEXT("Unpinned"), IsActorPinned(Guid));
+		});
+
+		It(TEXT("reports the data layer of an unloaded actor it cannot pin, and leaves it off the pin list"), [this]()
+		{
+			if (OpenNewSandboxLevel(TEXT("ActorsToolsetDataLayerAlwaysLoaded"), /*bWorldPartition=*/true).IsEmpty())
+			{
+				return;
+			}
+			FGuid Guid;
+			FString Path;
+			UDataLayerInstance* DataLayer = SpawnSavedActorInDataLayer(TEXT("ActorsToolsetDataLayerAlwaysLoadedActor"), /*bIsSpatiallyLoaded=*/false, Guid, Path);
+			if (DataLayer == nullptr)
+			{
+				return;
+			}
+			TickEditor();
+			UDataLayerEditorSubsystem::Get()->SetDataLayerIsLoadedInEditor(DataLayer, /*bIsLoadedInEditor=*/false, /*bIsFromUserChange=*/false);
 			if (!TestFalse(TEXT("Unloading the data layer in editor unloaded the actor"), IsActorResident(Path)))
 			{
 				return;
@@ -416,13 +460,9 @@ void FWorldPartitionToolsetSpec::Define()
 			const FString Error = PinActors({ Guid });
 			TestTrue(TEXT("Raises for the actor the data layer keeps unloaded"), Error.Contains(TEXT("PinActors left 1 of 1 actors unloaded")));
 			TestTrue(TEXT("Names the data layer as the reason"), Error.Contains(TEXT("Datalayer")));
+			TestTrue(TEXT("Says it cannot be pinned"), Error.Contains(TEXT("cannot be pinned (")));
+			TestFalse(TEXT("Not listed as pinned"), IsActorPinned(Guid));
 			TestFalse(TEXT("Still unloaded"), IsActorResident(Path));
-			TestTrue(TEXT("Pinned all the same, as the Outliner would"), IsActorPinned(Guid));
-
-			DataLayerEditorSubsystem->SetDataLayerIsLoadedInEditor(DataLayer, /*bIsLoadedInEditor=*/true, /*bIsFromUserChange=*/false);
-			TestTrue(TEXT("The pin loads it once the data layer is loaded"), IsActorResident(Path));
-			TestTrue(TEXT("UnpinActors raises nothing"), UnpinActors({ Guid }).IsEmpty());
-			TestFalse(TEXT("Unpinned"), IsActorPinned(Guid));
 		});
 
 		It(TEXT("refuses an actor inside an unloaded level instance"), [this]()
