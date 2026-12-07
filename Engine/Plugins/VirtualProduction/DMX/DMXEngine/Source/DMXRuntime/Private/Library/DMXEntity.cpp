@@ -10,7 +10,7 @@
 
 UDMXEntity::UDMXEntity()
 {
-	FPlatformMisc::CreateGuid(Id);
+	Id = FGuid::NewGuid();
 }
 
 void UDMXEntity::PostInitProperties()
@@ -58,7 +58,7 @@ void UDMXEntity::SetParentLibrary(UDMXLibrary* InParent)
 
 void UDMXEntity::RefreshID()
 {
-	FPlatformMisc::CreateGuid(Id);
+	Id = FGuid::NewGuid();
 }
 
 void UDMXEntity::ReplicateID(UDMXEntity* Other)

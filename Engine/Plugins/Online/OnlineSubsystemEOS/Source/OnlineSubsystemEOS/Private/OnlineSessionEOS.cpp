@@ -405,8 +405,7 @@ void FOnlineSessionInfoEOS::InitLAN(FOnlineSubsystemEOS* Subsystem)
 	// Now set the port that was configured
 	HostAddr->SetPort(GetPortFromNetDriver(Subsystem->GetInstanceName()));
 
-	FGuid OwnerGuid;
-	FPlatformMisc::CreateGuid(OwnerGuid);
+	FGuid OwnerGuid = FGuid::NewGuid();
 	SessionId = FUniqueNetIdEOSSession::Create(OwnerGuid.ToString());
 }
 

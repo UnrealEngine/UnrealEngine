@@ -3504,8 +3504,7 @@ FString FAndroidMisc::GetLoginId()
 	}
 
 	// Generate a new one and write to file
-	FGuid DeviceGuid;
-	FPlatformMisc::CreateGuid(DeviceGuid);
+	FGuid DeviceGuid = FGuid::NewGuid();
 	LoginId = DeviceGuid.ToString();
 	FFileHelper::SaveStringToFile(LoginId, *InternalLoginIdFilename);
 

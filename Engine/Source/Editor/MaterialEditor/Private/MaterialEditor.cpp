@@ -404,7 +404,7 @@ FMatExpressionPreview::FMatExpressionPreview(UMaterialExpression* InExpression, 
 	, BlendMode(InExpression->Material && InExpression->Material->MaterialDomain == MD_LightFunction ? BLEND_Opaque : BLEND_Translucent)
 {
 	FMaterial::AddEditorLoadedMaterialResource(this);
-	FPlatformMisc::CreateGuid(Id);
+	Id = FGuid::NewGuid();
 
 	check(InExpression->Material && InExpression->Material->GetPartial<FMaterialBuildData>().GetExpressions().Contains(InExpression));
 	SetQualityLevelProperties(GMaxRHIShaderPlatform);

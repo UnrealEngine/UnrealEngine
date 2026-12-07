@@ -2288,8 +2288,7 @@ public:
 			PlatformName = LegacyShaderPlatformToShaderFormat(Platform);
 
 
-			FGuid UniqueFileGuid;
-			FPlatformMisc::CreateGuid(UniqueFileGuid);  // not very unique on android, but won't matter much here
+			FGuid UniqueFileGuid = FGuid::NewGuid();
 
 			RecordingFilename = FString::Printf(TEXT("%s-CL-%u-"), *FEngineVersion::Current().GetBranchDescriptor(), FEngineVersion::Current().GetChangelist());
 			RecordingFilename += FString::Printf(TEXT("%s_%s_%s.rec.upipelinecache"), *Name, *PlatformName.ToString(), *UniqueFileGuid.ToString());

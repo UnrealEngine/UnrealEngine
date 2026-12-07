@@ -723,8 +723,7 @@ void FShaderCompileThreadRunnable::WriteNewTasks()
 			FString TransferFileName;
 			do
 			{
-				FGuid Guid;
-				FPlatformMisc::CreateGuid(Guid);
+				FGuid Guid = FGuid::NewGuid();
 				TransferFileName = FPaths::Combine(WorkingDirectory, Guid.ToString());
 			} while (IFileManager::Get().FileSize(*TransferFileName) != INDEX_NONE);
 

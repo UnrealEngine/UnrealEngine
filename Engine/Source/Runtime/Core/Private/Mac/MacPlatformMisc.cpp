@@ -480,7 +480,7 @@ struct FMacApplicationInfo
 		static FGuid Guid;
 		if(!Guid.IsValid())
 		{
-			FPlatformMisc::CreateGuid(Guid);
+			Guid = FGuid::NewGuid();
 		}
 		return Guid;
 	}

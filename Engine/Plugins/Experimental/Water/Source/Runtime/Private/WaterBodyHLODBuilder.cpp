@@ -107,7 +107,7 @@ TArray<UActorComponent*> UWaterBodyHLODBuilder::Build(const FHLODBuildContext& I
 
 			StaticMesh->AddSourceModel();
 			StaticMesh->CreateMeshDescription(0, HLODMesh);
-			// Commit with a content-hash GUID (not the default random FPlatformMisc::CreateGuid) so this
+			// Commit with a content-hash GUID (not the default random FGuid::NewGuid()) so this
 			// procedurally-built HLOD mesh has a deterministic DerivedDataKey run to run - otherwise a random
 			// source GUID makes the cooked output (render DDC key, LightingGuid, BodySetupGuid) non-deterministic.
 			// Matches the sibling WaterBodyMeshBuilder and the engine convention for generated meshes.

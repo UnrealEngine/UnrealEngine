@@ -65,8 +65,7 @@ public:
 	 */
 	virtual bool StartSession(const TArray<FAnalyticsEventAttribute>& Attributes) override
 	{
-		FGuid SessionGUID;
-		FPlatformMisc::CreateGuid(SessionGUID);
+		FGuid SessionGUID = FGuid::NewGuid();
 		return StartSession(SessionGUID.ToString(EGuidFormats::DigitsWithHyphensInBraces), Attributes);
 	}
 

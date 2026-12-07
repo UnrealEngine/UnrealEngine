@@ -38,13 +38,13 @@ void UPaperSpriteAtlas::GetAssetRegistryTags(FAssetRegistryTagsContext Context) 
 void UPaperSpriteAtlas::PostDuplicate(bool bDuplicateForPIE)
 {
 	Super::PostDuplicate(bDuplicateForPIE);
-	FPlatformMisc::CreateGuid(AtlasGUID);
+	AtlasGUID = FGuid::NewGuid();
 }
 
 void UPaperSpriteAtlas::PostInitProperties()
 {
 	Super::PostInitProperties();
-	FPlatformMisc::CreateGuid(AtlasGUID);
+	AtlasGUID = FGuid::NewGuid();
 }
 
 #endif

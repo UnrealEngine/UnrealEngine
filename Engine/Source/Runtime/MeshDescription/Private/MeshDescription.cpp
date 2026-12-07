@@ -2551,7 +2551,7 @@ void FMeshDescriptionBulkData::Serialize( FArchive& Ar, UObject* Owner )
 
 	if( Ar.IsLoading() && Ar.CustomVer( FEditorObjectVersion::GUID ) < FEditorObjectVersion::MeshDescriptionBulkDataGuid )
 	{
-		FPlatformMisc::CreateGuid( Guid );
+		Guid = FGuid::NewGuid();
 	}
 	else
 	{
@@ -2612,7 +2612,7 @@ void FMeshDescriptionBulkData::SaveMeshDescription( FMeshDescription& MeshDescri
 	}
 	else
 	{
-		FPlatformMisc::CreateGuid( Guid );
+		Guid = FGuid::NewGuid();
 	}
 
 	// Mark the MeshDescriptionBulkData as having been updated.

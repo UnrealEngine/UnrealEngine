@@ -4,11 +4,10 @@
 #include "AutoRTFM.h"
 #include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
-#include "HAL/PlatformMisc.h"
 #include "Misc/Guid.h"
 
 
-TEST_CASE("FPlatformMisc.CreateGUID")
+TEST_CASE("FGuid.NewGuid")
 {
 	FGuid Guid;
 
@@ -18,7 +17,7 @@ TEST_CASE("FPlatformMisc.CreateGUID")
 		{
 			AutoRTFM::Testing::Commit([&]
 			{
-				FPlatformMisc::CreateGuid(Guid);
+				Guid = FGuid::NewGuid();
 			});
 		}
 
@@ -26,8 +25,7 @@ TEST_CASE("FPlatformMisc.CreateGUID")
 		{
 			AutoRTFM::Testing::Commit([&]
 			{
-				FGuid InnerGuid;
-				FPlatformMisc::CreateGuid(InnerGuid);
+				FGuid InnerGuid = FGuid::NewGuid();
 				AutoRTFM::Open([&]{ Guid = InnerGuid; });
 			});
 		}
@@ -41,7 +39,7 @@ TEST_CASE("FPlatformMisc.CreateGUID")
 		{
 			AutoRTFM::Testing::Abort([&]
 			{
-				FPlatformMisc::CreateGuid(Guid);
+				Guid = FGuid::NewGuid();
 				AutoRTFM::AbortTransaction();
 			});
 		}
@@ -50,8 +48,7 @@ TEST_CASE("FPlatformMisc.CreateGUID")
 		{
 			AutoRTFM::Testing::Abort([&]
 			{
-				FGuid InnerGuid;
-				FPlatformMisc::CreateGuid(InnerGuid);
+				FGuid InnerGuid = FGuid::NewGuid();
 				Guid = InnerGuid;
 				AutoRTFM::AbortTransaction();
 			});

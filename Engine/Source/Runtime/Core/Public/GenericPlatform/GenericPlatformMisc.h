@@ -1129,6 +1129,7 @@ public:
 	static CORE_API const TCHAR* GetSystemErrorMessage(TCHAR* OutBuffer, int32 BufferCount, int32 Error);
 
 	/** Create a new globally unique identifier. **/
+	UE_DEPRECATED(6.0, "Use FGuid::NewGuid().")
 	static CORE_API void CreateGuid(struct FGuid& Result);
 
 	/**

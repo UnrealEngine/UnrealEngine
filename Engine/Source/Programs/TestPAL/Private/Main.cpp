@@ -1088,6 +1088,7 @@ struct FCreateGuidThread : public FRunnable
 	{
 		FGuid Result;
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		for (int32 IdxRun = 0; IdxRun < NumCalls; ++IdxRun)
 		{
 			if (bUseGenericMisc)
@@ -1099,6 +1100,7 @@ struct FCreateGuidThread : public FRunnable
 				FPlatformMisc::CreateGuid(Result);
 			}
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		return 0;
 	}
@@ -1184,8 +1186,10 @@ int32 CreateGuidTest(const TCHAR* CommandLine)
 		FGuid GuidPlatform;
 		FGuid GuidGeneric;
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FPlatformMisc::CreateGuid(GuidPlatform);
 		FGenericPlatformMisc::CreateGuid(GuidGeneric);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		UE_LOGF(LogTestPAL, Display, "%3d GuidGeneric:%ls GuidPlatform:%ls", Idx,
 			*GuidGeneric.ToString(EGuidFormats::DigitsWithHyphensInBraces),

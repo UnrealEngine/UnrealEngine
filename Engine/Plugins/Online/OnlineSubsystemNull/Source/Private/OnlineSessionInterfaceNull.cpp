@@ -48,8 +48,7 @@ void FOnlineSessionInfoNull::Init(const FOnlineSubsystemNull& Subsystem)
 	HostAddr->SetPort(GetPortFromNetDriver(Subsystem.GetInstanceName()));
 #endif //WITH_ENGINE
 
-	FGuid OwnerGuid;
-	FPlatformMisc::CreateGuid(OwnerGuid);
+	FGuid OwnerGuid = FGuid::NewGuid();
 	SessionId = FUniqueNetIdNull::Create(OwnerGuid.ToString());
 }
 

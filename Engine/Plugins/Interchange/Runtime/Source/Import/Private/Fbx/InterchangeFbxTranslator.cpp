@@ -181,8 +181,7 @@ UInterchangeFbxTranslator::UInterchangeFbxTranslator()
 		return;
 	}
 	
-	FGuid RandomGuid;
-	FPlatformMisc::CreateGuid(RandomGuid);
+	FGuid RandomGuid = FGuid::NewGuid();
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	const FString ProjectSavedDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir());
 	const FString RamdomGuidDir = RandomGuid.ToString(EGuidFormats::Base36Encoded);

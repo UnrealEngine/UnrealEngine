@@ -262,7 +262,7 @@ void FRawMeshBulkData::SaveRawMesh(FRawMesh& InMesh)
 	check(Ar.AtEnd());
 	check(Dest == Ar.GetWriterData());
 	BulkData.Unlock();
-	FPlatformMisc::CreateGuid(Guid);
+	Guid = FGuid::NewGuid();
 }
 
 void FRawMeshBulkData::LoadRawMesh(FRawMesh& OutMesh)

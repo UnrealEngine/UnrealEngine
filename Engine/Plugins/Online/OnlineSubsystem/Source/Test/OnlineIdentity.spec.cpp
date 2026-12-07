@@ -639,8 +639,7 @@ void FOnlineIdentitySpec::Define()
 					It("When calling CreateUniquePlayerId with a valid series of binary data and size, this subsystem creates a unique player id",  [this]()
 					{
 						FString PlayerGUIDString;
-						FGuid PlayerGUID;
-						FPlatformMisc::CreateGuid(PlayerGUID);
+						FGuid PlayerGUID = FGuid::NewGuid();
 						PlayerGUIDString = PlayerGUID.ToString();
 
 						// using PlayerGUIDString.Len() and not NumBytesWithoutNull because CreateUniquePlayerId specifically requires 32 bytes of data on windows and an FGuid string is 32 *characters*
@@ -659,8 +658,7 @@ void FOnlineIdentitySpec::Define()
 					It("When calling CreateUniquePlayerId with a valid series of binary data but no size, this subsystem does not create a unique player id",  [this]()
 					{
 						FString PlayerGUIDString;
-						FGuid PlayerGUID;
-						FPlatformMisc::CreateGuid(PlayerGUID);
+						FGuid PlayerGUID = FGuid::NewGuid();
 						PlayerGUIDString = PlayerGUID.ToString();
 
 						FUniqueNetIdPtr UniquePlayerId = OnlineIdentity->CreateUniquePlayerId((uint8*)const_cast<TCHAR*>(*PlayerGUIDString), 0);
@@ -671,8 +669,7 @@ void FOnlineIdentitySpec::Define()
 					It("When calling CreateUniquePlayerId with a valid size but no valid series of binary data, this subsystem does not create a unique player id",  [this]()
 					{
 						FString PlayerGUIDString;
-						FGuid PlayerGUID;
-						FPlatformMisc::CreateGuid(PlayerGUID);
+						FGuid PlayerGUID = FGuid::NewGuid();
 						PlayerGUIDString = PlayerGUID.ToString();
 
 						FUniqueNetIdPtr UniquePlayerId = OnlineIdentity->CreateUniquePlayerId(0, PlayerGUIDString.Len());
@@ -683,8 +680,7 @@ void FOnlineIdentitySpec::Define()
 					It("When calling CreateUniquePlayerId with no size or data, this subsystem does not create a unique player id",  [this]()
 					{
 						FString PlayerGUIDString;
-						FGuid PlayerGUID;
-						FPlatformMisc::CreateGuid(PlayerGUID);
+						FGuid PlayerGUID = FGuid::NewGuid();
 						PlayerGUIDString = PlayerGUID.ToString();
 
 						FUniqueNetIdPtr UniquePlayerId = OnlineIdentity->CreateUniquePlayerId(0, 0);
@@ -695,8 +691,7 @@ void FOnlineIdentitySpec::Define()
 					It("When calling CreateUniquePlayerId with a string, this subsystem creates a unique player id",  [this]()
 					{
 						FString PlayerGUIDString;
-						FGuid PlayerGUID;
-						FPlatformMisc::CreateGuid(PlayerGUID);
+						FGuid PlayerGUID = FGuid::NewGuid();
 						PlayerGUIDString = PlayerGUID.ToString();
 
 						FUniqueNetIdPtr UniquePlayerId = OnlineIdentity->CreateUniquePlayerId(PlayerGUIDString);

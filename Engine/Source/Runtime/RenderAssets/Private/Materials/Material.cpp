@@ -1165,7 +1165,7 @@ void UMaterial::PostInitProperties()
 		DefaultMaterialInstance = new FDefaultMaterialInstance(this);
 
 		// Initialize StateId to something unique, in case this is a new material
-		FPlatformMisc::CreateGuid(StateId);
+		StateId = FGuid::NewGuid();
 	}
 }
 
@@ -2348,7 +2348,7 @@ void UMaterial::ReleaseResourcesAndMutateDDCKey(const FGuid& TransformationId)
 	}
 	else
 	{
-		FPlatformMisc::CreateGuid(StateId);
+		StateId = FGuid::NewGuid();
 	}
 
 	if(FApp::CanEverRender())
@@ -2535,7 +2535,7 @@ void UMaterial::PostDuplicate(bool bDuplicateForPIE)
 	if (!CVarMaterialsDuplicateVerbatim.GetValueOnAnyThread())
 	{
 		// Reset the StateId on duplication since it needs to be unique for each material.
-		FPlatformMisc::CreateGuid(StateId);
+		StateId = FGuid::NewGuid();
 	}
 }
 
@@ -2669,7 +2669,7 @@ void UMaterial::PostLoad()
 	{
 		// Fixup for some legacy content
 		// This path means recompiling every time the material is loaded until it is saved
-		FPlatformMisc::CreateGuid(StateId);
+		StateId = FGuid::NewGuid();
 	}
 #endif
 

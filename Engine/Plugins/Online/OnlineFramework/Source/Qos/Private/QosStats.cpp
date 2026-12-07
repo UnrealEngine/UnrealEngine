@@ -156,8 +156,7 @@ void FQosDatacenterStats::Upload(TSharedPtr<IAnalyticsProvider>& AnalyticsProvid
 	}
 
 	// GUID representing the entire datacenter determination attempt
-	FGuid QosStatsGuid;
-	FPlatformMisc::CreateGuid(QosStatsGuid);
+	FGuid QosStatsGuid = FGuid::NewGuid();
 
 	ParseQosResults(AnalyticsProvider, QosStatsGuid);
 }

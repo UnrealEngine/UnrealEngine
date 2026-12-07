@@ -597,8 +597,7 @@ private:
 		{
 			do
 			{
-				FGuid Guid;
-				FPlatformMisc::CreateGuid(Guid);
+				FGuid Guid = FGuid::NewGuid();
 				TempFilePath = WorkingDirectory + Guid.ToString() + TEXT(".tmp");
 			} while (IFileManager::Get().FileSize(*TempFilePath) != INDEX_NONE);
 		}

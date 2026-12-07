@@ -508,7 +508,7 @@ void UNNEModelData::Init(const FString& Type, TConstArrayView64<uint8> Buffer, c
 		AdditionalFileData.Emplace(Element.Key, Element.Value);
 	}
 	RuntimeSettings.Empty();
-	FPlatformMisc::CreateGuid(FileId);
+	FileId = FGuid::NewGuid();
 	ModelData.Empty();
 }
 

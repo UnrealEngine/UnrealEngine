@@ -15,8 +15,7 @@
 IDENTITY_TEST_CASE("Verify calling Identity CreateUniquePlayerId from Binary Data with valid inputs returns the expected result(Success Case)", EG_IDENTITY_CREATEUNIQUEPLAYERID_TAG)
 {
 	FString PlayerGUIDString;
-	FGuid PlayerGUID;
-	FPlatformMisc::CreateGuid(PlayerGUID);
+	FGuid PlayerGUID = FGuid::NewGuid();
 	PlayerGUIDString = PlayerGUID.ToString();
 	int32 NumUsersToImplicitLogin = 0;
 

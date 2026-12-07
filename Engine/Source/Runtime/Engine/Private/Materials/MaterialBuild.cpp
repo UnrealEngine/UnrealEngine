@@ -2980,7 +2980,7 @@ struct FMaterialBuildAccess
 		{
 			// Fixup for some legacy content
 			// This path means recompiling every time the material is loaded until it is saved
-			FPlatformMisc::CreateGuid(Material.StateId);
+			Material.StateId = FGuid::NewGuid();
 		}
 
 		Material.BackwardsCompatibilityInputConversion();

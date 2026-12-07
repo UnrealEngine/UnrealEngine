@@ -5,7 +5,6 @@
 #include "CoreTypes.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/UnrealMemory.h"
-#include "Misc/Guid.h"
 #include "Tests/TestHarnessAdapter.h"
 
 namespace UE::Core::Private::PlatformRandomTest
@@ -56,20 +55,6 @@ TEST_CASE_NAMED(FPlatformMiscRandomBytesTest, "System::Core::HAL::PlatformMisc::
 	TestRandomBytes(&FPlatformMisc::GetFastRandomBytes);
 	TestRandomBytes(&FPlatformMisc::GetSecureRandomBytes);
 	TestRandomBytes(&FGenericPlatformMisc::GetFastRandomBytes);
-}
-
-TEST_CASE_NAMED(FGenericPlatformMiscCreateGuidTest, "System::Core::HAL::PlatformMisc::GenericCreateGuid", "[ApplicationContextMask][SmokeFilter]")
-{
-	FGuid First;
-	FGuid Second;
-	FGenericPlatformMisc::CreateGuid(First);
-	FGenericPlatformMisc::CreateGuid(Second);
-	CHECK(First != Second);
-	for (const FGuid& Guid : { First, Second })
-	{
-		CHECK(((Guid.B >> 12) & 0xf) == 4);
-		CHECK((Guid.C >> 30) == 0b10);
-	}
 }
 
 #endif // WITH_TESTS

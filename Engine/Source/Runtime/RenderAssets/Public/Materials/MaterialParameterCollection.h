@@ -30,7 +30,7 @@ struct FCollectionParameterBase
 	
 	FCollectionParameterBase()
 	{
-		FPlatformMisc::CreateGuid(Id);
+		Id = FGuid::NewGuid();
 	}
 	
 	/** The name of the parameter.  Changing this name will break any blueprints that reference the parameter. */

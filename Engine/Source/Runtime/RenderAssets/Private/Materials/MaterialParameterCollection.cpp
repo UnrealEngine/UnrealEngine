@@ -339,7 +339,7 @@ void UMaterialParameterCollection::SanitizeParameters(TArray<FCollectionParamete
 		// Ensure the parameter has a unique id.
 		while (ActiveParameterIds.Contains(CollectionParameter.Id))
 		{
-			FPlatformMisc::CreateGuid(CollectionParameter.Id);
+			CollectionParameter.Id = FGuid::NewGuid();
 		}
 		ActiveParameterIds.Add(CollectionParameter.Id);
 
