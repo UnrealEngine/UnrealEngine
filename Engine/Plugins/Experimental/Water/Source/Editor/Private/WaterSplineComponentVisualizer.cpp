@@ -4,7 +4,9 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "EditorViewportClient.h"
+#include "SceneView.h"
 #include "ScopedTransaction.h"
+#include "WaterBodyActor.h"
 #include "WaterEditorSettings.h"
 #include "WaterSplineComponent.h"
 
@@ -103,6 +105,11 @@ void FWaterSplineComponentVisualizer::DrawVisualization(const UActorComponent* C
 
 	if (const UWaterSplineComponent* WaterSplineComp = Cast<const UWaterSplineComponent>(Component))
 	{
+		if (const AWaterBody* WaterBody = Cast<AWaterBody>(WaterSplineComp->GetOwner()))
+		{
+			WaterBody->DrawOccupancy(View->ViewMatrices.GetViewOrigin(), PDI);
+		}
+
 		if (WaterSplineComp == GetEditedWaterSplineComponent())
 		{
 			if (const UWaterSplineMetadata* Metadata = Cast<const UWaterSplineMetadata>(WaterSplineComp->GetSplinePointsMetadata()))

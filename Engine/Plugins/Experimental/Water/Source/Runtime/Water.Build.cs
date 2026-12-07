@@ -64,7 +64,9 @@ public class Water : ModuleRules
 					"SourceControl",
 					"UnrealEd",
 					"StaticMeshDescription",
-					"MeshMergeUtilities"
+					"MeshMergeUtilities",
+					"RenderCooker",
+					"TargetPlatform"
 				}
 			);
 

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "GerstnerWaterWaves.h"
 #include "WaterWaves.h"
 #include "Inputs/IWaterInput.h"
 #include "Inputs/Components/WaterInputWavesComponent.h"
@@ -37,12 +38,29 @@ class UWaterGenerationTestWaves : public UWaterWaves
 
 public:
 	virtual FWaterInputWavesProxy* CreateRenderProxy() const override { return ProxyFactory ? ProxyFactory() : nullptr; }
+#if WITH_EDITOR
+	virtual bool SupportsDirectionMode(EWaterWaveDirectionMode Mode) const override { return !RestrictedDirectionModes.Contains(Mode); }
+#endif
 	virtual float GetMaxWaveHeight() const override { return 50.0f; }
 	virtual float GetWaveHeightAtPosition(const FVector&, float, float, FVector& OutNormal) const override { OutNormal = FVector::UpVector; return 0.0f; }
 	virtual float GetSimpleWaveHeightAtPosition(const FVector&, float, float) const override { return 0.0f; }
 	virtual float GetWaveAttenuationFactor(const FVector&, float, float) const override { return 1.0f; }
 
 	TFunction<FWaterInputWavesProxy*()> ProxyFactory;
+#if WITH_EDITOR
+	TArray<EWaterWaveDirectionMode> RestrictedDirectionModes;
+#endif
+};
+
+/** Supplies arbitrary custom-generator output to verify the shared Gerstner validation boundary. */
+UCLASS(Transient, Hidden, HideDropdown, NotBlueprintable)
+class UWaterGenerationTestGerstnerGenerator : public UGerstnerWaterWaveGeneratorBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual void GenerateGerstnerWaves_Implementation(TArray<FGerstnerWave>& OutWaves) const override { OutWaves = Waves; }
+	TArray<FGerstnerWave> Waves;
 };
 
 /** Exposes authored settings to component tests without adding production setters. */

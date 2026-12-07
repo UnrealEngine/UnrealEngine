@@ -1,0 +1,41 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "../DynamicData/WaterPageHashTable.ush"
+
+#include "/Engine/Private/Common.ush"
+
+Buffer<uint> InPageIndicesPerInput;
+Buffer<uint> InSlotToAtlasPage;
+uint InPageListIndex;
+uint InPageListStride;
+
+StructuredBuffer<uint4> InHashTablePayload;
+
+
+float InPageExtentLOD0;
+uint InPageResTotal;
+
+#include "WaterInputCommon.ush"
+
+// Generates displacement atlas texels for one input's page list; dispatched per input and kind.
+[numthreads(WATER_ATLAS_THREADS_PER_GROUP, 1, 1)]
+void MainCS(const uint2 GroupID : SV_GroupID, const uint GroupThreadID : SV_GroupThreadID)
+{
+	const FWaterInputData InputData = WaterResolveInputData(GroupID, GroupThreadID);
+	if (!InputData.bValid)
+	{
+		return;
+	}
+
+	float UnusedSplinePointIndex;
+	const float Weight = GetWaterInputWeight(InputData.PosViewRelativeXY, UnusedSplinePointIndex);
+	if (Weight < 0.001f)
+	{
+		return;
+	}
+
+	const float Factor = 1.0f - saturate(Weight);
+
+	// XYZ scales with amplitude; W stores slope variance, so flattening scales it by amplitude squared.
+	StoreWaterDisplacement(InputData.OutputCoords, LoadWaterDisplacement(InputData.OutputCoords) * float4(Factor, Factor, Factor, Factor * Factor));
+}

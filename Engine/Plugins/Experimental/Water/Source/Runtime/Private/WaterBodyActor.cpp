@@ -17,10 +17,15 @@
 #include "WaterBodyRiverComponent.h"
 #include "WaterBodyInfoMeshComponent.h"
 #include "WaterBodyStaticMeshComponent.h"
+#include "DynamicData/WaterInputWavesProxy.h"
+#include "Inputs/WaterInputOccupancyTileCull.h"
+#include "Engine/Texture2D.h"
+#include "WaterInputsSubsystem.h"
 #include "WaterModule.h"
 #include "WaterVersion.h"
 #include "AI/NavigationSystemBase.h"
 #include "Algo/RemoveIf.h"
+#include "TextureResource.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WaterBodyActor)
 
@@ -169,6 +174,12 @@ void AWaterBody::PostEditMove(bool bFinished)
 	Params.bShapeOrPositionChanged = true;
 	Params.bUserTriggered = true;
 	WaterBodyComponent->OnWaterBodyChanged(Params);
+
+	// The input proxy bakes the body's transform (wave origins, bounds), so a move must rebuild it.
+	if (UWaterInputsSubsystem* WaterInputsSubsystem = GetWorld() ? GetWorld()->GetSubsystem<UWaterInputsSubsystem>() : nullptr)
+	{
+		WaterInputsSubsystem->DirtyRenderState(this);
+	}
 }
 
 void AWaterBody::PreEditChange(FProperty* PropertyThatWillChange)
@@ -178,6 +189,7 @@ void AWaterBody::PreEditChange(FProperty* PropertyThatWillChange)
 	const FName PropertyName = PropertyThatWillChange ? PropertyThatWillChange->GetFName() : NAME_None;
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(AWaterBody, WaterWaves))
 	{
+		RegisterOnUpdateWavesData(/*bRegister = */false);
 		WaterBodyComponent->RegisterOnUpdateWavesData(WaterWaves, /* bRegister = */false);
 	}
 }
@@ -198,6 +210,8 @@ void AWaterBody::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 		// the CDO from generating and adding collision components to the Blueprint unintentionally
 		if (!IsTemplate())
 		{
+			RegisterOnUpdateWavesData(/*bRegister = */true);
+
 			WaterBodyComponent->RegisterOnUpdateWavesData(WaterWaves, /* bRegister = */true);
 
 			WaterBodyComponent->RequestGPUWaveDataUpdate();
@@ -208,13 +222,111 @@ void AWaterBody::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 			WaterBodyComponent->OnWaterBodyChanged(Params);
 		}
 	}
+	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(AWaterBody, OccupancyWorldCellSize))
+	{
+		UpdateOccupancy(PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive);
+	}
+
+	if (UWaterInputsSubsystem* WaterInputsSubsystem = GetWorld() ? GetWorld()->GetSubsystem<UWaterInputsSubsystem>() : nullptr)
+	{
+		WaterInputsSubsystem->DirtyRenderState(this);
+	}
 }
 
 void AWaterBody::PostDuplicate(bool bDuplicateForPIE)
 {
 	Super::PostDuplicate(bDuplicateForPIE);
 }
+
+void AWaterBody::RegisterOnUpdateWavesData(bool bRegister)
+{
+	if (WaterWaves != nullptr)
+	{
+		if (bRegister)
+		{
+			WaterWaves->OnUpdateWavesData.RemoveAll(this);
+			WaterWaves->OnUpdateWavesData.AddUObject(this, &AWaterBody::OnWavesDataUpdated);
+		}
+		else
+		{
+			WaterWaves->OnUpdateWavesData.RemoveAll(this);
+		}
+	}
+}
+
+void AWaterBody::OnWavesDataUpdated(UWaterWavesBase* InWaterWaves, EPropertyChangeType::Type InChangeType)
+{
+	if (WaterWaves && WaterWaves == InWaterWaves)
+	{
+		if (UWaterInputsSubsystem* WaterInputsSubsystem = GetWorld() ? GetWorld()->GetSubsystem<UWaterInputsSubsystem>() : nullptr)
+		{
+			WaterInputsSubsystem->DirtyRenderState(this);
+		}
+	}
+}
 #endif
+
+#if WITH_EDITOR
+TArray<FString> AWaterBody::GetRestrictedWaveDirectionModes() const
+{
+	return FWaterInputDirectionSettings::GetRestrictedModes(WaterWaves);
+}
+#endif
+
+bool AWaterBody::IsReady() const
+{
+	return WaveDirection.IsReady();
+}
+
+AWaterZone* AWaterBody::GetWaterZone() const
+{
+	return WaterBodyComponent ? WaterBodyComponent->GetWaterZone() : nullptr;
+}
+
+FWaterInputProxy* AWaterBody::CreateWaterInputProxy() const
+{
+	if (Weight <= UE_KINDA_SMALL_NUMBER)
+	{
+		return nullptr;
+	}
+
+	// Reachable with null waves: clearing Waves Source in the editor dirties the render state while the body is still registered.
+	if (!WaterWaves)
+	{
+		return nullptr;
+	}
+
+	FWaterInputWavesProxy* Proxy = WaterWaves->CreateRenderProxy();
+	if (!Proxy)
+	{
+		UE_LOGF(LogWater, Verbose, "No proxy for waves '%ls'", *WaterWaves->GetFullName());
+		return nullptr;
+	}
+
+	Proxy->ScaleWeight(Weight);
+
+	// Collision volumes extend below the water; only the displaced surface band needs atlas pages.
+	const UWaterBodyComponent* Component = GetWaterBodyComponent();
+	const FFloatInterval SurfaceZ = Component ? Component->GetSurfaceZRange() : FFloatInterval(GetActorLocation().Z, GetActorLocation().Z);
+	const double WaveMargin = double(WaterWaves->GetMaxWaveHeight()) * FMath::Abs(Proxy->GetWeight()) + (Component ? Component->MaxWaveHeightOffset : 0.0f);
+	UE::Geometry::FOrientedBox3d Bounds = UE::Water::MakeInputBoundsFromActor(*this);
+	Bounds.Frame.Origin.Z = 0.5 * (double(SurfaceZ.Min) + double(SurfaceZ.Max));
+	Bounds.Extents.Z = 0.5 * (double(SurfaceZ.Max) - double(SurfaceZ.Min)) + WaveMargin;
+	Proxy->SetBounds(Bounds);
+	Proxy->BoundsMode = EWaterInputBoundsMode::FromActorBounds;
+
+	Proxy->SetCenter(GetActorLocation());
+
+	WaveDirection.FillProxy(*Proxy);
+
+	if (!OccupancyData.bNeedsRebuild && OccupancyData.Texture && Component && OccupancyData.Resolution.X > 0 && OccupancyData.Resolution.Y > 0)
+	{
+		Proxy->SetTileCuller(
+			MakeUnique<FWaterInputOccupancyTileCuller>(OccupancyData.Texture->TextureReference.TextureReferenceRHI, Component->GetComponentTransform(), OccupancyData.Origin, OccupancyData.LocalCellSize, OccupancyData.Resolution));
+	}
+
+	return Proxy;
+}
 
 void AWaterBody::SetWaterWaves(UWaterWavesBase* InWaterWaves)
 {
@@ -226,14 +338,36 @@ void AWaterBody::SetWaterWavesInternal(UWaterWavesBase* InWaterWaves)
 	if (InWaterWaves != WaterWaves)
 	{
 #if WITH_EDITOR
+		RegisterOnUpdateWavesData(/*bRegister = */false);
 		WaterBodyComponent->RegisterOnUpdateWavesData(WaterWaves, /*bRegister = */false);
 #endif // WITH_EDITOR
 
 		WaterWaves = InWaterWaves;
 
 #if WITH_EDITOR
+		RegisterOnUpdateWavesData(/*bRegister = */true);
 		WaterBodyComponent->RegisterOnUpdateWavesData(WaterWaves, /*bRegister = */true);
 #endif // WITH_EDITOR		
+
+		// Keep the inputs subsystem in step with runtime waves swaps; before component registration the register-all path handles it.
+		if (HasActorRegisteredAllComponents())
+		{
+			if (UWaterInputsSubsystem* WaterInputsSubsystem = GetWorld() ? GetWorld()->GetSubsystem<UWaterInputsSubsystem>() : nullptr)
+			{
+				if (WaterWaves)
+				{
+					WaveInputHandle = WaterInputsSubsystem->RegisterWaterInput(this);
+				}
+				else
+				{
+					// Unregister the wave input and queue removal of its render proxy.
+					WaveInputHandle.Reset();
+				}
+				
+				// Refresh any existing proxy after changing its wave data.
+				WaterInputsSubsystem->DirtyRenderState(this);
+			}
+		}
 
 		WaterBodyComponent->RequestGPUWaveDataUpdate();
 
@@ -713,11 +847,30 @@ void AWaterBody::PostRegisterAllComponents()
 
 		WaterBodyComponent->OnPostRegisterAllComponents();
 
+#if WITH_EDITOR
+		if (GetWorld() && !GetWorld()->IsGameWorld() && (!OccupancyData.Texture || OccupancyData.bNeedsRebuild))
+		{
+			RebuildOccupancy();
+		}
+#endif // WITH_EDITOR
+
 		// Now that all components are registered and setup we can notify the navigation system.
 		if (WaterBodyComponent->IsNavigationRelevant())
 		{
 			FNavigationSystem::UpdateActorAndComponentData(*this);
 		}
+	}
+
+	if (WaterWaves)
+	{
+		if (UWaterInputsSubsystem* WaterInputsSubsystem = GetWorld() ? GetWorld()->GetSubsystem<UWaterInputsSubsystem>() : nullptr)
+		{
+			WaveInputHandle = WaterInputsSubsystem->RegisterWaterInput(this);
+		}
+
+#if WITH_EDITOR
+		RegisterOnUpdateWavesData(/*bRegister = */true);
+#endif // WITH_EDITOR
 	}
 }
 
@@ -835,6 +988,13 @@ void AWaterBody::UnregisterAllComponents(bool bForReregister)
 		WaterBodyComponent->WaterBodyIndex = INDEX_NONE;
 		WaterBodyIndex = INDEX_NONE;
 	}
+
+#if WITH_EDITOR
+	RegisterOnUpdateWavesData(/*bRegister = */false);
+#endif // WITH_EDITOR
+
+	// Unregister the wave input and queue removal of its render proxy.
+	WaveInputHandle.Reset();
 
 	Super::UnregisterAllComponents(bForReregister);
 }
