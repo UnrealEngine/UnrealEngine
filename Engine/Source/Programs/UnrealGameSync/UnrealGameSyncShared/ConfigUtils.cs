@@ -1128,11 +1128,19 @@ namespace UnrealGameSync
 				// Execute script
 				List<string> capturedLines = new List<string>();
 				string arguments;
+
+				// The root of a workspace that is a drive ends with a backslash (R:\), which would escape the closing
+				// quote and make the rest of the command line part of this argument: it is doubled inside the quotes.
+				// Not for cmd.exe, which hands the text between the quotes to the script as it is.
+				string quotedRootPath = localRootPath.FullName.EndsWith('\\')
+					? $"\"{localRootPath.FullName}\\\""
+					: $"\"{localRootPath.FullName}\"";
+
 				if (String.Equals(interpreter, localPath, StringComparison.OrdinalIgnoreCase))
 				{
 					// Direct execution (.exe or extensionless): the script is the
 					// process itself, so only pass the workspace root as an argument.
-					arguments = $"\"{localRootPath.FullName}\"";
+					arguments = quotedRootPath;
 				}
 				else if (String.Equals(interpreter, "cmd", StringComparison.OrdinalIgnoreCase))
 				{
@@ -1146,13 +1154,13 @@ namespace UnrealGameSync
 				{
 					// Interpreter without extra args (e.g. python, bash): pass the
 					// script path followed by the workspace root.
-					arguments = $"\"{localPath}\" \"{localRootPath.FullName}\"";
+					arguments = $"\"{localPath}\" {quotedRootPath}";
 				}
 				else
 				{
 					// Interpreter with args (e.g. pwsh -ExecutionPolicy Bypass -File):
 					// pass interpreter args, then script path, then workspace root.
-					arguments = $"{interpreterArgs} \"{localPath}\" \"{localRootPath.FullName}\"";
+					arguments = $"{interpreterArgs} \"{localPath}\" {quotedRootPath}";
 				}
 				
 				ClientRecord clientRecord = await perforce.GetClientAsync(null, cancellationToken);
