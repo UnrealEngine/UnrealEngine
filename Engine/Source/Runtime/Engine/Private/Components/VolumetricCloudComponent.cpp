@@ -157,7 +157,7 @@ void UVolumetricCloudComponent::CreateRenderState_Concurrent(FRegisterComponentC
 	{
 		if (UE::StateStream::FStateStreamProducer* GameProducer = UE::StateStream::GetGameProducer(GetWorld()))
 		{
-			GameProducer->CreateEntityData(StateStreamHandle, UE::StateStream::VolumetricCloud::FEntity{ .Serial = UE::StateStream::Private::MakeEntitySerial() },
+			GameProducer->CreateEntityData(StateStreamHandle, UE::StateStream::VolumetricCloud::FEntity{ .Serial = UE::StateStream::MakeEntitySerial() },
 				UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility));
 		}
 		SendRenderParameters();

@@ -17,7 +17,7 @@ FFastGeoDestroyRenderStateContext::~FFastGeoDestroyRenderStateContext()
 	{
 		// The scene's remove command destroys the resources and takes the primitives out at the next scene update, whichever tick the
 		// releases land in: no scene update sees a primitive whose resources are gone.
-		UE::StateStream::Primitive::ReleaseSceneProxies(*Scene, MoveTemp(PrimitiveProxyReleases));
+		UE::StateStream::Primitive::ReleaseSceneProxy(PrimitiveProxyReleases);
 	}
 	for (FDecalPrimitive* DecalPrimitive : DecalPrimitives)
 	{
@@ -32,11 +32,11 @@ void FFastGeoDestroyRenderStateContext::DestroyProxy(FFastGeoDestroyRenderStateC
 
 	if (InContext)
 	{
-		InContext->PrimitiveProxyReleases.Add(UE::StateStream::Primitive::TakeProxyRelease(InSceneData));
+		InContext->PrimitiveProxyReleases.Add(UE::StateStream::Primitive::MakeProxyRelease(InSceneData));
 	}
 	else
 	{
-		UE::StateStream::Primitive::ReleaseSceneProxy(*InScene, InSceneData);
+		UE::StateStream::Primitive::ReleaseSceneProxy(&InSceneData);
 	}
 }
 

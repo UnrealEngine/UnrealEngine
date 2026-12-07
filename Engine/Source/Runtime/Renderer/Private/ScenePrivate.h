@@ -526,10 +526,8 @@ public:
 
 	// FSceneInterface interface.
 	virtual void AddPrimitive(UPrimitiveComponent* Primitive) override;
-	virtual void RemovePrimitive(UPrimitiveComponent* Primitive) override;
 	virtual void ReleasePrimitive(UPrimitiveComponent* Primitive) override;
 	virtual void BatchAddPrimitives(TArrayView<UPrimitiveComponent*> InPrimitives) override;
-	virtual void BatchRemovePrimitives(TArrayView<UPrimitiveComponent*> InPrimitives) override;
 	virtual void BatchReleasePrimitives(TArrayView<UPrimitiveComponent*> InPrimitives) override;
 	virtual void UpdateAllPrimitiveSceneInfos(FRDGBuilder& GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps AsyncOps = EUpdateAllPrimitiveSceneInfosAsyncOps::None) override;
 	virtual void UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHICmdList, const FGameTime* Time = nullptr) override;
@@ -629,11 +627,9 @@ public:
 	FVirtualShadowMapArrayCacheManager* GetVirtualShadowMapCache();
 
 	virtual void AddPrimitive(FPrimitiveSceneDesc* Primitive) override;
-	virtual void RemovePrimitive(FPrimitiveSceneDesc* Primitive) override;
 	virtual void ReleasePrimitive(FPrimitiveSceneDesc* Primitive) override;
 
 	virtual void BatchAddPrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override;
-	virtual void BatchRemovePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override;
 	virtual void BatchReleasePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override;
 
 	virtual void BatchRemovePrimitives(TConstArrayView<FPrimitiveProxyRelease> InPrimitives) override;
@@ -944,9 +940,6 @@ private:
 
 	template<class T> 	
 	void BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives);
-
-	template<class T> 	
-	void BatchRemovePrimitivesInternal(TArrayView<T*> InPrimitives);
 
 	template<class T> 	
 	void BatchReleasePrimitivesInternal(TArrayView<T*> InPrimitives);	

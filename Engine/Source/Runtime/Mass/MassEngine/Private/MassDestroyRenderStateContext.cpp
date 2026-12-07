@@ -31,8 +31,8 @@ TArray<FDecalPrimitive*>& FMassDestroyRenderStateContext::GetBatch<FDecalPrimiti
 
 void FMassDestroyRenderStateContext::RemoveBatch(const TNotNull<FSceneInterface*> InScene, TArray<FPrimitiveProxyRelease>&& InEntries)
 {
-	// The scene releases the entities and destroys the proxies' resources in one write scope.
-	UE::StateStream::Primitive::ReleaseSceneProxies(*InScene, MoveTemp(InEntries));
+	// The scene the proxies were added to releases the entities and destroys the proxies' resources in one write scope.
+	UE::StateStream::Primitive::ReleaseSceneProxy(InEntries);
 }
 
 void FMassDestroyRenderStateContext::RemoveBatch(const TNotNull<FSceneInterface*> InScene, TArray<FDecalPrimitive*>&& InEntries)
@@ -82,7 +82,7 @@ void FMassDestroyRenderStateContext::Process()
 void FMassDestroyRenderStateContext::DestroyProxy(FMassDestroyRenderStateContext* InContext, FPrimitiveSceneInfoData& InSceneData, FSceneInterface* InScene)
 {
 	check(InSceneData.SceneProxy);
-	DestroyProxyInternal(InContext, UE::StateStream::Primitive::TakeProxyRelease(InSceneData), InScene);
+	DestroyProxyInternal(InContext, UE::StateStream::Primitive::MakeProxyRelease(InSceneData), InScene);
 }
 
 void FMassDestroyRenderStateContext::DestroyProxy(FMassDestroyRenderStateContext* InContext, FDecalPrimitive* InDecalPrimitive, FSceneInterface* InScene)

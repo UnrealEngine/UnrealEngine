@@ -1040,6 +1040,13 @@ int32 FPrimitiveSceneInfo::GetInstancePayloadDataStride() const
 
 void FPrimitiveSceneInfo::UpdateComponentLastRenderTime(float CurrentWorldTime, bool bUpdateLastRenderTimeOnScreen)
 {
+	// Null once the primitive's remove command ran, until the scene update that removes it: a scene render builder's later renderers
+	// render without an update, after game commands between them may have released primitives.
+	if (!SceneData)
+	{
+		return;
+	}
+
 	SceneData->SetLastRenderTime(CurrentWorldTime, bUpdateLastRenderTimeOnScreen);
 
 	// Cheap inline gate: UpdateLastRenderTime is ENGINE_API (cross-DLL call from the Renderer

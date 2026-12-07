@@ -2249,7 +2249,7 @@ void UInstancedStaticMeshComponent::SendRenderInstanceData_Concurrent()
 		else
 		{
 			UpdateBounds();
-			UE::StateStream::Primitive::AddSceneProxy(*GetWorld()->Scene, this);
+			UE::StateStream::Primitive::CreateSceneProxy(GetWorld(), this);
 
 			// A scene proxy was not created during render state creation possibly due to lacking instance data.
 			// In that case, this component hasn't been added to the streamers so do it now

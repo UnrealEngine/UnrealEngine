@@ -166,7 +166,7 @@ FDebugDraw::FDebugDraw(UObject* InOwner)
 
 	Scene = InOwner->GetWorld()->Scene;
 
-	UE::StateStream::Primitive::AddSceneProxy(*Scene, &SceneDesc);
+	UE::StateStream::Primitive::CreateSceneProxy(InOwner->GetWorld(), &SceneDesc);
 	bIsRegistered = true;
 }
 
@@ -188,7 +188,7 @@ void FDebugDraw::RemovePrimitive()
 		return;
 	}
 
-	UE::StateStream::Primitive::RemoveSceneProxy(*Scene, &SceneDesc);
+	UE::StateStream::Primitive::ReleaseSceneProxy(&SceneDesc);
 	bIsRegistered = false;
 
 	// Delete the scene info data on the RT as we no longer own it

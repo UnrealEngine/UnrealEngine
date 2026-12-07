@@ -110,14 +110,14 @@ void FFastGeoLocalLightComponent::CreateRenderState(FRegisterComponentContext* C
 		// FLightSceneExtension adds the light when it consumes the entity. Without an entity (no state stream on the world) the proxy built
 		// here is deleted and SceneProxy left null.
 		const FLocalLightSceneProxyDesc& SceneProxyDesc = GetLocalLightSceneProxyDesc();
-		SceneProxy = UE::StateStream::Light::CreateSceneProxy(GetOwnerContainer()->GetProxyBuilder(), UE::StateStream::Light::TSceneDesc<UE::StateStream::Light::FEntity>
+		SceneProxy = UE::StateStream::Light::CreateSceneProxy(GetOwnerContainer()->GetProxyBuilder(), UE::StateStream::Light::TLightSceneDesc<UE::StateStream::Light::FEntity>
 		{
 			.EntityHandle = &StateStreamHandle,
 			.ComponentId = SceneProxyDesc.LightComponentId,
 			.LightTransform = UE::StateStream::Light::MakeTransformComponent(WorldTransform, FVector4(WorldTransform.GetLocation(), 1.0)),
 			.SourceTypeId = UE::StateStream::GetSourceTypeId<FFastGeoLocalLightComponent>(),
 			.ComponentMobility = SceneProxyDesc.bMovable ? EComponentMobility::Movable : EComponentMobility::Static
-		}, [NewSceneProxy]() { return NewSceneProxy; });
+		}, [NewSceneProxy](const UE::StateStream::Light::TLightSceneDesc<UE::StateStream::Light::FEntity>&) { return NewSceneProxy; });
 		if (!SceneProxy)
 		{
 			delete NewSceneProxy;
@@ -165,7 +165,7 @@ void FFastGeoLocalLightComponent::DestroyRenderState(FFastGeoDestroyRenderStateC
 
 		// FLightSceneExtension removes the light and deletes the proxy when it consumes the release, from an async render state job too
 		// (the wrapper opens the write scope).
-		UE::StateStream::Light::ReleaseSceneProxy(StateStreamHandle, SceneProxy);
+		UE::StateStream::Light::ReleaseSceneProxy(UE::StateStream::Light::MakeProxyRelease(StateStreamHandle, SceneProxy));
 		ProxyState = EProxyCreationState::None;
 		bRenderStateDirty = false;
 	}

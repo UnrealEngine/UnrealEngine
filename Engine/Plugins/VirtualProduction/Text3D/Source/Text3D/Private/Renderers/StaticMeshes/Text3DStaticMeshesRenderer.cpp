@@ -124,7 +124,7 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 		{
 			if (bShouldBatchAddMeshes)
 			{
-				UE::StateStream::Primitive::RemoveSceneProxies(*World->Scene, StaticMeshComponents);
+				UE::StateStream::Primitive::ReleaseSceneProxy(StaticMeshComponents);
 				World->Scene->BatchReleasePrimitives(StaticMeshComponents);
 			}
 			SetBulkReregister(true);
@@ -165,7 +165,7 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 		{
 			if (bShouldBatchAddMeshes)
 			{
-				UE::StateStream::Primitive::AddSceneProxies(*World->Scene, StaticMeshComponents);
+				UE::StateStream::Primitive::CreateSceneProxy(World, StaticMeshComponents);
 			}
 			SetBulkReregister(false);
 		}

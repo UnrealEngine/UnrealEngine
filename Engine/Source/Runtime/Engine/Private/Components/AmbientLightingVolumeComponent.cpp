@@ -98,7 +98,7 @@ void UAmbientLightingVolumeComponent::CreateRenderState_Concurrent(FRegisterComp
 		&& IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject)) 
 		&& (bUseSkyLightingTint || CaptureSource != EAmbientLightingVolumeCaptureSource::None))
 	{
-		CaptureRecord.Id = { UE::StateStream::Private::MakeEntitySerial() };
+		CaptureRecord.Id = { UE::StateStream::MakeEntitySerial() };
 		SceneProxy = CreateSceneProxy();
 		GetWorld()->Scene->AddAmbientLightingVolume(SceneProxy);
 	}

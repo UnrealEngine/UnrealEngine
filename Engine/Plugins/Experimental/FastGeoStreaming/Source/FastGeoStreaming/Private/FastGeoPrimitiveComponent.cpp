@@ -375,7 +375,7 @@ void FFastGeoPrimitiveComponent::CreateRenderState(FRegisterComponentContext* Co
 	// components are never shifted (they have no ApplyWorldOffset), as the scene's AddPrimitive after the shift's command did before the stream.
 	ESceneProxyCreationError Error = ESceneProxyCreationError::None;
 	FPrimitiveSceneDesc Desc = BuildSceneDesc();
-	FPrimitiveSceneProxy* SceneProxy = UE::StateStream::Primitive::CreateSceneProxy(GetOwnerContainer()->GetProxyBuilder(), Desc, [this, &Error]()
+	FPrimitiveSceneProxy* SceneProxy = UE::StateStream::Primitive::CreateSceneProxy(GetOwnerContainer()->GetProxyBuilder(), &Desc, [this, &Error](FPrimitiveSceneDesc*)
 	{
 		// No backing UPrimitiveComponent here, so an elided material instance force-materializes instead of going untracked.
 		UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(this);

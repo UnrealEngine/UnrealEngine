@@ -1000,14 +1000,7 @@ void ULightComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Co
 #endif
 
 			// The renderer adds the light with its transform when it consumes the entity, see FLightSceneExtension.
-			SceneProxy = UE::StateStream::Light::CreateSceneProxy(UE::StateStream::MakeProxyBuilder(World), UE::StateStream::Light::TSceneDesc<UE::StateStream::Light::FEntity>
-			{
-				.EntityHandle = &StateStreamHandle,
-				.ComponentId = GetLightComponentId(),
-				.LightTransform = UE::StateStream::Light::MakeTransformComponent(GetComponentTransform(), GetLightPosition()),
-				.SourceTypeId = UE::StateStream::GetClassTypeId(GetClass()),
-				.ComponentMobility = Mobility
-			}, [this]() { return CreateSceneProxy(); });
+			UE::StateStream::Light::CreateSceneProxy(World, this);
 			bAddedToSceneVisible = true;
 			InitializeStaticShadowDepthMap();
 		}
@@ -1022,14 +1015,14 @@ void ULightComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Co
 			&& !HasStaticLighting())
 		{
 			// The transform the light is added with: an invisible light takes no later updates.
-			SceneProxy = UE::StateStream::Light::CreateSceneProxy(UE::StateStream::MakeProxyBuilder(World), UE::StateStream::Light::TSceneDesc<UE::StateStream::Light::FInvisibleEntity>
+			SceneProxy = UE::StateStream::Light::CreateSceneProxy(World, UE::StateStream::Light::TLightSceneDesc<UE::StateStream::Light::FInvisibleEntity>
 			{
 				.EntityHandle = &InvisibleLightStateStreamHandle,
 				.ComponentId = GetLightComponentId(),
 				.LightTransform = UE::StateStream::Light::MakeTransformComponent(GetComponentTransform(), GetLightPosition()),
 				.SourceTypeId = UE::StateStream::GetClassTypeId(GetClass()),
 				.ComponentMobility = Mobility
-			}, [this]() { return CreateSceneProxy(); });
+			}, [this](const UE::StateStream::Light::TLightSceneDesc<UE::StateStream::Light::FInvisibleEntity>&) { return CreateSceneProxy(); });
 			InitializeStaticShadowDepthMap();
 		}
 #endif // WITH_EDITOR
@@ -1055,18 +1048,9 @@ void ULightComponent::DestroyRenderState_Concurrent()
 	Super::DestroyRenderState_Concurrent();
 	UWorld* MyWorld = GetWorld();
 	check(MyWorld != nullptr);
-	// No scene call: the renderer removes the light and deletes the proxy when it consumes the deletion.
-	if (bAddedToSceneVisible)
-	{
-		UE::StateStream::Light::ReleaseSceneProxy(StateStreamHandle, SceneProxy);
-	}
-#if WITH_EDITOR
-	// The proxy is only kept when there is an entity to own it.
-	else if (SceneProxy)
-	{
-		UE::StateStream::Light::ReleaseSceneProxy(InvisibleLightStateStreamHandle, SceneProxy);
-	}
-#endif // WITH_EDITOR
+	// No scene call: the renderer removes the light and deletes the proxy when it consumes the deletion. Releases the visible light's
+	// entity, or in the editor the invisible stationary light's, whichever holds the proxy.
+	UE::StateStream::Light::ReleaseSceneProxy(this);
 	bAddedToSceneVisible = false;
 }
 

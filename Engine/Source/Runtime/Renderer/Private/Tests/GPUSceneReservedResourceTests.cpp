@@ -366,7 +366,7 @@ public:
 			{
 				if (Primitive->Proxy)
 				{
-					UE::StateStream::Primitive::RemoveSceneProxy(*Scene, &Primitive->SceneDesc);
+					UE::StateStream::Primitive::ReleaseSceneProxy(&Primitive->SceneDesc);
 				}
 			}
 			FlushRenderingCommands();
@@ -420,7 +420,7 @@ public:
 		FTestPrimitive* Primitive = Primitives.Add_GetRef(MakeUnique<FTestPrimitive>()).Get();
 		Primitive->ProxyDesc.Scene = Scene;
 		InitSceneDesc(*Primitive);
-		UE::StateStream::Primitive::CreateSceneProxy(UE::StateStream::MakeProxyBuilder(World.Get()), Primitive->SceneDesc, [Primitive]()
+		UE::StateStream::Primitive::CreateSceneProxy(World.Get(), &Primitive->SceneDesc, [Primitive](FPrimitiveSceneDesc*)
 		{
 			GetRendererModule().UpdateStaticDrawListsForMaterials(TArray<const FMaterial*>());
 			FlushRenderingCommands();
@@ -431,9 +431,31 @@ public:
 		return Primitive;
 	}
 
+	/** Adds a single instance primitive whose proxy its producer builds (CreateSceneProxy with a build function) */
+	FTestPrimitive* AddProducerBuiltPrimitive()
+	{
+		FTestPrimitive* Primitive = Primitives.Add_GetRef(MakeUnique<FTestPrimitive>()).Get();
+		Primitive->ProxyDesc.Scene = Scene;
+		InitSceneDesc(*Primitive);
+		UE::StateStream::Primitive::CreateSceneProxy(World.Get(), &Primitive->SceneDesc, [Primitive](FPrimitiveSceneDesc*)
+		{
+			Primitive->Proxy = new FSingleInstanceSceneProxy(Primitive->ProxyDesc);
+			Primitive->SceneData.SceneProxy = Primitive->Proxy;
+			return Primitive->Proxy;
+		});
+		return Primitive;
+	}
+
 	void RemovePrimitive(FTestPrimitive* Primitive)
 	{
-		UE::StateStream::Primitive::RemoveSceneProxy(*Scene, &Primitive->SceneDesc);
+		UE::StateStream::Primitive::ReleaseSceneProxy(&Primitive->SceneDesc);
+		Primitive->Proxy = nullptr;
+	}
+
+	/** Removes the primitive through its scene data alone, as the batching producers (Mass, FastGeo) do */
+	void RemoveSceneData(FTestPrimitive* Primitive)
+	{
+		UE::StateStream::Primitive::ReleaseSceneProxy(&Primitive->SceneData);
 		Primitive->Proxy = nullptr;
 	}
 
@@ -476,7 +498,7 @@ private:
 		Primitive.SceneData.SceneProxy = Primitive.Proxy;
 		Primitive.SceneDesc.SceneProxy = Primitive.Proxy;
 		InitSceneDesc(Primitive);
-		UE::StateStream::Primitive::AddSceneProxy(*Scene, &Primitive.SceneDesc);
+		UE::StateStream::Primitive::CreateSceneProxy(World.Get(), &Primitive.SceneDesc);
 	}
 
 	// Everything of the scene desc but its proxy.
@@ -576,6 +598,47 @@ bool FGPUSceneMaterialUpdateInProxyBuildTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A primitive whose proxy build updated the material draw lists is added to the scene"), bIsAdded);
 
 	TestScene.RemovePrimitive(Primitive);
+	TestScene.Process();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGPUSceneReleaseDecrementsAttachmentCounterTest,
+	"System.Renderer.GPUScene.StateStream.ReleaseDecrementsAttachmentCounter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FGPUSceneReleaseDecrementsAttachmentCounterTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::GPUSceneReservedResourceTests;
+
+	if (!CanTestGPUScene(*this))
+	{
+		return true;
+	}
+
+	FTestScene TestScene;
+	if (!TestNotNull(TEXT("Initialized world has a real renderer scene"), TestScene.GetScene()))
+	{
+		return false;
+	}
+
+	// Each add counts its primitive attached and each removal's command uncounts it, whichever way the primitive was added and removed: an
+	// owner waiting for the count to drop before freeing its scene data must not wait forever.
+	FTestPrimitive* SceneTaken = TestScene.AddSingleInstancePrimitive();
+	FTestPrimitive* ProducerBuilt = TestScene.AddProducerBuiltPrimitive();
+	FTestPrimitive* RemovedBySceneData = TestScene.AddProducerBuiltPrimitive();
+	TestScene.Process();
+	TestEqual(TEXT("A primitive added with its proxy set is attached"), SceneTaken->SceneData.AttachmentCounter.GetValue(), 1);
+	TestEqual(TEXT("A primitive its producer built a proxy for is attached"), ProducerBuilt->SceneData.AttachmentCounter.GetValue(), 1);
+	TestEqual(TEXT("A primitive to remove through its scene data is attached"), RemovedBySceneData->SceneData.AttachmentCounter.GetValue(), 1);
+
+	// The remove commands alone uncount them, before any scene update consumes the releases.
+	TestScene.RemovePrimitive(SceneTaken);
+	TestScene.RemovePrimitive(ProducerBuilt);
+	TestScene.RemoveSceneData(RemovedBySceneData);
+	FlushRenderingCommands();
+	TestEqual(TEXT("Removing a primitive added with its proxy set detaches it"), SceneTaken->SceneData.AttachmentCounter.GetValue(), 0);
+	TestEqual(TEXT("Removing a primitive its producer built a proxy for detaches it"), ProducerBuilt->SceneData.AttachmentCounter.GetValue(), 0);
+	TestEqual(TEXT("Removing a primitive through its scene data detaches it"), RemovedBySceneData->SceneData.AttachmentCounter.GetValue(), 0);
 	TestScene.Process();
 	return true;
 }

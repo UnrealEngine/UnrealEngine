@@ -17,11 +17,12 @@
 
 /**
  * The primitive producers' side of the primitive state stream (the setup is described in StateStreamSceneProxyUtils.h).
- * Producers add and remove a primitive through AddSceneProxy / RemoveSceneProxy when the scene builds or takes its proxy, and through
- * CreateSceneProxy / ReleaseSceneProxy when they build it. The helpers create and release the entity, held by the primitive's
- * FPrimitiveSceneInfoData, around the scene's add and remove, which build and destroy what only the renderer can: the scene info, the
- * render resources. FPrimitiveSceneExtension adds the primitive when it consumes the entity's creation, and removes it when it consumes
- * the release, which the scene's remove command always runs ahead of.
+ * Producers add a primitive with CreateSceneProxy, whether the scene builds its proxy or they build it, and remove it with
+ * ReleaseSceneProxy, given what holds the proxy: the component, the scene desc, or the scene data alone, one or a batch; a producer that
+ * releases later makes the release first (MakeProxyRelease). The helpers create and release
+ * the entity, held by the primitive's FPrimitiveSceneInfoData, around the scene's add and remove, which build and destroy what only the
+ * renderer can: the scene info, the render resources. FPrimitiveSceneExtension adds the primitive when it consumes the entity's creation,
+ * and removes it when it consumes the release, which the scene's remove command always runs ahead of.
  * A component written whole goes through the handle (SceneData.GetStateStreamHandle()); the updates here carry logic of their own. A
  * primitive without an entity (not in a renderer scene) ignores the writes.
  */
@@ -164,32 +165,28 @@ namespace Private
 		return SceneData.GetStateStreamHandle().GetStateStream();
 	}
 
-	/** The builder of a primitive added to PrimitiveScene, whose world's game producer creates its entity: a lookup, so not from the producers
-	 *  whose creations run on a worker (FastGeo), which pass the builder they made. */
-	inline FGameProxyBuilder MakeSceneBuilder(FSceneInterface& PrimitiveScene)
+	/** Creates each primitive's entity: its source type from its class or its desc's SourceTypeId, its mobility from the primitive. Without a
+	 *  game producer (no renderer scene, no subscribed consumer) the handles stay invalid. PrimitiveType is UPrimitiveComponent or FPrimitiveSceneDesc. */
+	template<typename PrimitiveType>
+	void CreateEntityData(const FGameProxyBuilder ProxyBuilder, TArrayView<PrimitiveType*> ScenePrimitives)
 	{
-		return FGameProxyBuilder{ .ProxyScene = &PrimitiveScene, .GameProducer = GetGameProducer(PrimitiveScene.GetWorld()) };
+		if (!ProxyBuilder.GameProducer)
+		{
+			return;
+		}
+		for (PrimitiveType* ScenePrimitive : ScenePrimitives)
+		{
+			FPrimitiveSceneInfoData& SceneData = ScenePrimitive->GetSceneData();
+			ProxyBuilder.GameProducer->CreateEntityData(SceneData.GetStateStreamHandle(), FEntity{ .PrimitiveComponentId = SceneData.PrimitiveSceneId },
+				GetPrimitiveTypeId(ScenePrimitive), GetEntityMobility(ScenePrimitive));
+		}
 	}
 
-	/** Creates the entities, has the scene add the primitives, then gives each one added its proxy, all in one tick (entity first: the scene's
-	 *  proxy build can write the entity). An entity whose primitive got no proxy is released in the tick that created it. */
+	/** After the scene's add, in the tick that created the entities: gives each entity whose primitive got a proxy that proxy with its first
+	 *  transform (SetPrimitiveProxy), and releases the others. */
 	template<typename PrimitiveType>
-	void AddScenePrimitives(const FGameProxyBuilder ProxyBuilder, TArrayView<PrimitiveType*> ScenePrimitives)
+	void PublishProxyData(TArrayView<PrimitiveType*> ScenePrimitives)
 	{
-		FStreamWriteScope WriteScope(ProxyBuilder.GameProducer);
-		FEntityCreationScope CreationScope(ProxyBuilder.GameProducer);
-		if (ProxyBuilder.GameProducer)
-		{
-			for (PrimitiveType* ScenePrimitive : ScenePrimitives)
-			{
-				FPrimitiveSceneInfoData& SceneData = ScenePrimitive->GetSceneData();
-				ProxyBuilder.GameProducer->CreateEntityData(SceneData.GetStateStreamHandle(), FEntity{ .PrimitiveComponentId = SceneData.PrimitiveSceneId },
-					GetPrimitiveTypeId(ScenePrimitive), GetEntityMobility(ScenePrimitive));
-			}
-		}
-
-		ProxyBuilder.ProxyScene->BatchAddPrimitives(ScenePrimitives);
-
 		for (PrimitiveType* ScenePrimitive : ScenePrimitives)
 		{
 			TStateStreamHandle<FEntity>& StateStreamHandle = ScenePrimitive->GetSceneData().GetStateStreamHandle();
@@ -208,159 +205,223 @@ namespace Private
 		}
 	}
 
-	/** Has the scene remove the primitives, which destroys their resources, then releases their entities in the same tick: the renderer
-	 *  removes each primitive when it consumes the release, after the remove command ran. */
-	template<typename PrimitiveType>
-	void RemoveScenePrimitives(FSceneInterface& PrimitiveScene, TArrayView<PrimitiveType*> ScenePrimitives)
+	/** Gives the component the proxy its producer built, which the scene's add then takes rather than building one. */
+	inline void SetBuiltSceneProxy(UPrimitiveComponent* ScenePrimitive, FPrimitiveSceneProxy* SceneProxy)
 	{
-		// Every primitive entity is on the one primitive stream: the first one found gives the scope.
-		IStateStream* PrimitiveStream = nullptr;
-		for (int32 PrimitiveIndex = 0; !PrimitiveStream && PrimitiveIndex < ScenePrimitives.Num(); ++PrimitiveIndex)
-		{
-			PrimitiveStream = FindPrimitiveStream(ScenePrimitives[PrimitiveIndex]->GetSceneData());
-		}
-		FStreamWriteScope WriteScope(PrimitiveStream);
-
-		PrimitiveScene.BatchRemovePrimitives(ScenePrimitives);
-
-		for (PrimitiveType* ScenePrimitive : ScenePrimitives)
-		{
-			ScenePrimitive->GetSceneData().GetStateStreamHandle().ReleaseEntityData();
-		}
+		ScenePrimitive->AssignSceneProxy(SceneProxy);
 	}
+
+	/** Gives the scene desc and its scene data the proxy its producer built, which the scene's add then takes. */
+	inline void SetBuiltSceneProxy(FPrimitiveSceneDesc* ScenePrimitive, FPrimitiveSceneProxy* SceneProxy)
+	{
+		ScenePrimitive->SceneProxy = SceneProxy;
+		ScenePrimitive->GetSceneData().SceneProxy = SceneProxy;
+	}
+
+	/** The type a primitive is handled as: a component of any class as UPrimitiveComponent, a scene desc or scene data as itself. */
+	template<typename PrimitiveType>
+	using TPrimitiveBaseType = std::conditional_t<std::is_base_of_v<UPrimitiveComponent, PrimitiveType>, UPrimitiveComponent, PrimitiveType>;
+
+	/** True for one primitive (a pointer), false for a TArray or TArrayView of them. */
+	template<typename PrimitivesType>
+	inline constexpr bool IsSinglePrimitive = std::is_pointer_v<std::decay_t<PrimitivesType>>;
+
+	/** The primitive type of one primitive or of an array of them. */
+	template<typename PrimitivesType, bool bIsSingle = IsSinglePrimitive<PrimitivesType>>
+	struct TPrimitiveElementType
+	{
+		using Type = std::remove_pointer_t<std::decay_t<PrimitivesType>>;
+	};
+	template<typename PrimitivesType>
+	struct TPrimitiveElementType<PrimitivesType, false>
+	{
+		using Type = std::remove_pointer_t<typename std::decay_t<PrimitivesType>::ElementType>;
+	};
+
+	/** One primitive or an array of them, seen as a view of base pointers (TPrimitiveBaseType): an array holds them already, one is held here.
+	 *  An array holds UPrimitiveComponent*, FPrimitiveSceneDesc* or FPrimitiveSceneInfoData* exactly, as the scene's batches take them. */
+	template<typename PrimitivesType>
+	class TScenePrimitiveView
+	{
+	public:
+		using FScenePrimitive = TPrimitiveBaseType<typename TPrimitiveElementType<PrimitivesType>::Type>;
+
+		explicit TScenePrimitiveView(PrimitivesType& InPrimitives)
+		{
+			if constexpr (IsSinglePrimitive<PrimitivesType>)
+			{
+				SinglePrimitive = InPrimitives;
+				ScenePrimitives = MakeArrayView(&SinglePrimitive, 1);
+			}
+			else
+			{
+				static_assert(std::is_same_v<typename std::decay_t<PrimitivesType>::ElementType, FScenePrimitive*>,
+					"An array of primitives holds UPrimitiveComponent*, FPrimitiveSceneDesc* or FPrimitiveSceneInfoData* exactly");
+				ScenePrimitives = TArrayView<FScenePrimitive*>(InPrimitives);
+			}
+		}
+
+		TScenePrimitiveView(const TScenePrimitiveView&) = delete;
+		TScenePrimitiveView& operator=(const TScenePrimitiveView&) = delete;
+
+		/** The primitives, one or the array's */
+		TArrayView<FScenePrimitive*> ScenePrimitives;
+
+	private:
+		/** The one primitive the view shows, when given one */
+		FScenePrimitive* SinglePrimitive = nullptr;
+	};
+
+	/** Moves the component's entity and proxy out (it may build a new proxy at once), with the attachment counter its add incremented. Its
+	 *  streaming registration and hit proxies go now, on the game thread. */
+	ENGINE_API FPrimitiveProxyRelease MakeProxyRelease(UPrimitiveComponent& ScenePrimitive);
+
+	/** Moves the scene desc's entity and proxy out of the desc and its scene data, as the component's (see the UPrimitiveComponent overload). */
+	ENGINE_API FPrimitiveProxyRelease MakeProxyRelease(FPrimitiveSceneDesc& SceneDesc);
+
+	/** Moves the entity and proxy out of scene data no component or desc holds the proxy beside, as the component's. */
+	ENGINE_API FPrimitiveProxyRelease MakeProxyRelease(FPrimitiveSceneInfoData& SceneData);
+
+	/** Removes the releases' proxies in one batch, from the scene they were added to, and releases their entities in the same write scope. */
+	ENGINE_API void ReleaseProxyData(TArrayView<FPrimitiveProxyRelease> ProxyReleases);
 }
 
 	/*
 	 * The helpers below can be called off the game thread (FastGeo's async render state jobs, the concurrent end-of-frame render state tasks),
 	 * never from the render thread: a release from there would land in a tick the game thread has yet to close, after its remove command ran.
-	 * Each writes the entity, and enqueues the render command paired with it, in one write scope, so the game producer never seals in between
-	 * and the renderer always runs the command before it consumes the write. Each opens an FStreamWriteScope: the adds on the world's game
-	 * producer, as there is no entity yet; the removes and updates from the entity's stream. On the game thread it opens nothing.
+	 * Each writes the entities, and enqueues the render command paired with them, in one write scope, so the game producer never seals in
+	 * between and the renderer always runs the command before it consumes the writes. Each opens an FStreamWriteScope: the creates on the
+	 * world's game producer, as there is no entity yet; the releases and updates from the entity's stream. On the game thread it opens nothing.
 	 */
 
-	/** Adds the component to the scene, which builds its proxy. Pairs with RemoveSceneProxy. */
-	inline void AddSceneProxy(FSceneInterface& PrimitiveScene, UPrimitiveComponent* ScenePrimitive)
+	/**
+	 * Adds primitives to the scene, which builds or takes each one's proxy, with each entity created first in the same tick (the scene's
+	 * proxy build can write it). ScenePrimitives is a UPrimitiveComponent* or FPrimitiveSceneDesc*, or a TArray / TArrayView of either. A desc
+	 * holds the proxy its producer built beforehand, or has the scene build one through its component interface; its producer sets its
+	 * SourceTypeId to GetSourceTypeId<ProducerType>(), or leaves it 0 for its UObject's class. One primitive under a bulk reregister is added
+	 * with its batch, and a batch is added whatever the flag (it is how the bulk reregister adds them). Returns the proxy of one primitive,
+	 * null when none was built, and nothing for a batch. Pairs with ReleaseSceneProxy.
+	 */
+	template<typename PrimitivesType>
+	auto CreateSceneProxy(const FGameProxyBuilder ProxyBuilder, PrimitivesType&& ScenePrimitives)
 	{
-		// The bulk reregister context adds it with its batch.
-		if (!ScenePrimitive->bBulkReregister)
+		Private::TScenePrimitiveView<std::remove_reference_t<PrimitivesType>> PrimitiveView(ScenePrimitives);
+		using PrimitiveType = typename decltype(PrimitiveView)::FScenePrimitive;
+		static_assert(std::is_same_v<PrimitiveType, UPrimitiveComponent> || std::is_same_v<PrimitiveType, FPrimitiveSceneDesc>,
+			"The scene adds components and scene descs: scene data alone has no transform, bounds or mobility");
+
+		// The scene takes no empty batch
+		if (!PrimitiveView.ScenePrimitives.IsEmpty() && !(Private::IsSinglePrimitive<PrimitivesType> && PrimitiveView.ScenePrimitives[0]->bBulkReregister))
 		{
-			Private::AddScenePrimitives(Private::MakeSceneBuilder(PrimitiveScene), MakeArrayView(&ScenePrimitive, 1));
+			FStreamWriteScope WriteScope(ProxyBuilder.GameProducer);
+			FEntityCreationScope CreationScope(ProxyBuilder.GameProducer);
+			Private::CreateEntityData(ProxyBuilder, PrimitiveView.ScenePrimitives);
+			ProxyBuilder.ProxyScene->BatchAddPrimitives(PrimitiveView.ScenePrimitives);
+			Private::PublishProxyData(PrimitiveView.ScenePrimitives);
+		}
+		if constexpr (Private::IsSinglePrimitive<PrimitivesType>)
+		{
+			return PrimitiveView.ScenePrimitives[0]->GetSceneProxy();
 		}
 	}
 
-	/** Adds the scene desc's primitive to the scene, which builds its proxy through the desc's component interface when the desc has none. The
-	 *  producer sets the desc's SourceTypeId to GetSourceTypeId<ProducerType>(), or leaves it 0 for its UObject's class. Pairs with RemoveSceneProxy. */
-	inline void AddSceneProxy(FSceneInterface& PrimitiveScene, FPrimitiveSceneDesc* SceneDesc)
+	/**
+	 * For proxies their producer builds: creates each primitive's entity, runs BuildFunc(Primitive), which builds its proxy and may write the
+	 * entity (an instance data flush), then adds the primitives with their proxies, all in one tick. ScenePrimitives as for the other
+	 * CreateSceneProxy; BuildFunc gets each one as a UPrimitiveComponent* or FPrimitiveSceneDesc*. A primitive without an entity (no state
+	 * stream on the world) is not built, and a build returning no proxy releases its entity. Returns the proxy of one primitive, null when
+	 * none was built, and nothing for a batch. Pairs with ReleaseSceneProxy.
+	 */
+	template<typename PrimitivesType, typename BuildFunction>
+	auto CreateSceneProxy(const FGameProxyBuilder ProxyBuilder, PrimitivesType&& ScenePrimitives, BuildFunction&& BuildFunc)
 	{
-		if (!SceneDesc->bBulkReregister)
-		{
-			Private::AddScenePrimitives(Private::MakeSceneBuilder(PrimitiveScene), MakeArrayView(&SceneDesc, 1));
-		}
-	}
+		Private::TScenePrimitiveView<std::remove_reference_t<PrimitivesType>> PrimitiveView(ScenePrimitives);
+		using PrimitiveType = typename decltype(PrimitiveView)::FScenePrimitive;
+		static_assert(std::is_same_v<PrimitiveType, UPrimitiveComponent> || std::is_same_v<PrimitiveType, FPrimitiveSceneDesc>,
+			"The scene adds components and scene descs: scene data alone has no transform, bounds or mobility");
 
-	/** Adds the components to the scene in one batch (the bulk reregister). Pairs with RemoveSceneProxies. */
-	inline void AddSceneProxies(FSceneInterface& PrimitiveScene, TArrayView<UPrimitiveComponent*> ScenePrimitives)
-	{
-		Private::AddScenePrimitives(Private::MakeSceneBuilder(PrimitiveScene), ScenePrimitives);
-	}
-
-	/** Entity first, for a proxy its producer builds itself: creates the primitive's entity, runs BuildFunc(), which builds the proxy, sets it in
-	 *  the desc's scene data and returns it, and may write the entity (an instance data flush), then adds the desc's primitive with it. SceneDesc
-	 *  is filled but for its proxy, which this sets. A build returning no proxy releases the entity; without an entity (no state stream on the
-	 *  world) nothing is built. Returns the proxy. Pairs with ReleaseSceneProxy. */
-	template<typename BuildFunction>
-	FPrimitiveSceneProxy* CreateSceneProxy(const FGameProxyBuilder ProxyBuilder, FPrimitiveSceneDesc& SceneDesc, BuildFunction&& BuildFunc)
-	{
 		FStreamWriteScope WriteScope(ProxyBuilder.GameProducer);
 		FEntityCreationScope CreationScope(ProxyBuilder.GameProducer);
-		FPrimitiveSceneInfoData& SceneData = SceneDesc.GetSceneData();
-		TStateStreamHandle<FEntity>& StateStreamHandle = SceneData.GetStateStreamHandle();
-		if (ProxyBuilder.GameProducer)
+		Private::CreateEntityData(ProxyBuilder, PrimitiveView.ScenePrimitives);
+
+		TArray<PrimitiveType*, TInlineAllocator<1>> BuiltPrimitives;
+		FPrimitiveSceneProxy* SingleProxy = nullptr;
+		for (PrimitiveType* ScenePrimitive : PrimitiveView.ScenePrimitives)
 		{
-			ProxyBuilder.GameProducer->CreateEntityData(StateStreamHandle, FEntity{ .PrimitiveComponentId = SceneData.PrimitiveSceneId },
-				Private::GetPrimitiveTypeId(&SceneDesc), Private::GetEntityMobility(&SceneDesc));
-		}
-		if (!StateStreamHandle.IsHandleValid())
-		{
-			return nullptr;
+			TStateStreamHandle<FEntity>& StateStreamHandle = ScenePrimitive->GetSceneData().GetStateStreamHandle();
+			if (!StateStreamHandle.IsHandleValid())
+			{
+				continue;
+			}
+			FPrimitiveSceneProxy* SceneProxy = BuildFunc(ScenePrimitive);
+			if (!SceneProxy)
+			{
+				StateStreamHandle.ReleaseEntityData();
+				continue;
+			}
+			Private::SetBuiltSceneProxy(ScenePrimitive, SceneProxy);
+			BuiltPrimitives.Add(ScenePrimitive);
+			SingleProxy = SceneProxy;
 		}
 
-		FPrimitiveSceneProxy* SceneProxy = BuildFunc();
-		if (!SceneProxy)
+		// Nothing to add when no proxy was built (no state stream, a build that failed or waits on its PSOs): the scene takes no empty batch
+		if (!BuiltPrimitives.IsEmpty() && !(Private::IsSinglePrimitive<PrimitivesType> && PrimitiveView.ScenePrimitives[0]->bBulkReregister))
 		{
-			StateStreamHandle.ReleaseEntityData();
-			return nullptr;
+			ProxyBuilder.ProxyScene->BatchAddPrimitives(MakeArrayView(BuiltPrimitives));
+			Private::PublishProxyData(MakeArrayView(BuiltPrimitives));
 		}
-
-		SceneDesc.SceneProxy = SceneProxy;
-		if (!SceneDesc.bBulkReregister)
+		if constexpr (Private::IsSinglePrimitive<PrimitivesType>)
 		{
-			FPrimitiveSceneDesc* AddedDesc = &SceneDesc;
-			Private::AddScenePrimitives(ProxyBuilder, MakeArrayView(&AddedDesc, 1));
-		}
-		return SceneProxy;
-	}
-
-	/** Removes the component from the scene: the scene destroys its proxy's resources, then its entity is released. */
-	inline void RemoveSceneProxy(FSceneInterface& PrimitiveScene, UPrimitiveComponent* ScenePrimitive)
-	{
-		// The bulk reregister context removes it with its batch.
-		if (!ScenePrimitive->bBulkReregister)
-		{
-			Private::RemoveScenePrimitives(PrimitiveScene, MakeArrayView(&ScenePrimitive, 1));
+			return SingleProxy;
 		}
 	}
 
-	/** Removes the scene desc's primitive from the scene: the scene destroys its proxy's resources, then its entity is released. */
-	inline void RemoveSceneProxy(FSceneInterface& PrimitiveScene, FPrimitiveSceneDesc* SceneDesc)
+	/**
+	 * Moves the primitive's entity, its proxy and the attachment counter its add incremented into a release, to remove later with
+	 * ReleaseSceneProxy: the primitive can build a new proxy at once. A component's or desc's streaming registration and the hit proxies go
+	 * now, on the game thread. PrimitiveType is a UPrimitiveComponent (of any class), FPrimitiveSceneDesc or FPrimitiveSceneInfoData: batching
+	 * producers (FMassDestroyRenderStateContext, FFastGeoDestroyRenderStateContext) make these from scene data and release them together.
+	 */
+	template<typename PrimitiveType>
+	FPrimitiveProxyRelease MakeProxyRelease(PrimitiveType& ScenePrimitive)
 	{
-		if (!SceneDesc->bBulkReregister)
+		return Private::MakeProxyRelease(static_cast<Private::TPrimitiveBaseType<PrimitiveType>&>(ScenePrimitive));
+	}
+
+	/**
+	 * Removes primitives from the scene they were added to: the scene destroys their resources, decrements their attachment counters, then
+	 * deletes them at its next update; their entities are released in the same write scope. ScenePrimitives is a UPrimitiveComponent*,
+	 * FPrimitiveSceneDesc* or FPrimitiveSceneInfoData*, a TArray / TArrayView of any of them, or a TArray / TArrayView of FPrimitiveProxyRelease
+	 * made earlier (MakeProxyRelease), whose owners keep their scene data alive until the scene's remove command ran (a render command enqueued
+	 * here). One component or desc under a bulk reregister is removed with its batch.
+	 */
+	template<typename PrimitivesType>
+	void ReleaseSceneProxy(PrimitivesType&& ScenePrimitives)
+	{
+		if constexpr (std::is_convertible_v<std::remove_reference_t<PrimitivesType>&, TArrayView<FPrimitiveProxyRelease>>)
 		{
-			Private::RemoveScenePrimitives(PrimitiveScene, MakeArrayView(&SceneDesc, 1));
+			Private::ReleaseProxyData(ScenePrimitives);
 		}
-	}
-
-	/** Removes the components from the scene in one batch (the bulk reregister). */
-	inline void RemoveSceneProxies(FSceneInterface& PrimitiveScene, TArrayView<UPrimitiveComponent*> ScenePrimitives)
-	{
-		Private::RemoveScenePrimitives(PrimitiveScene, ScenePrimitives);
-	}
-
-	/** Takes the primitive's entity and proxy out of its scene data, which is left empty (a new proxy may be created at once), to remove
-	 *  later with ReleaseSceneProxies: batching producers (FMassDestroyRenderStateContext, FFastGeoDestroyRenderStateContext) gather these. */
-	inline FPrimitiveProxyRelease TakeProxyRelease(FPrimitiveSceneInfoData& SceneData)
-	{
-		FPrimitiveProxyRelease ProxyRelease{ MoveTemp(SceneData.GetStateStreamHandle()), SceneData.SceneProxy };
-		SceneData.SceneProxy = nullptr;
-		return ProxyRelease;
-	}
-
-	/** Removes proxies their producers built, in one batch: the scene destroys their resources, then deletes them at its next update, and
-	 *  their entities are released. */
-	inline void ReleaseSceneProxies(FSceneInterface& PrimitiveScene, TArray<FPrimitiveProxyRelease>&& ProxyReleases)
-	{
-		// Every primitive entity is on the one primitive stream: the first one found gives the scope.
-		IStateStream* PrimitiveStream = nullptr;
-		for (int32 ReleaseIndex = 0; !PrimitiveStream && ReleaseIndex < ProxyReleases.Num(); ++ReleaseIndex)
+		else
 		{
-			PrimitiveStream = ProxyReleases[ReleaseIndex].EntityHandle.GetStateStream();
+			Private::TScenePrimitiveView<std::remove_reference_t<PrimitivesType>> PrimitiveView(ScenePrimitives);
+			using PrimitiveType = typename decltype(PrimitiveView)::FScenePrimitive;
+			if constexpr (Private::IsSinglePrimitive<PrimitivesType> && !std::is_same_v<PrimitiveType, FPrimitiveSceneInfoData>)
+			{
+				if (PrimitiveView.ScenePrimitives[0]->bBulkReregister)
+				{
+					return;
+				}
+			}
+
+			TArray<FPrimitiveProxyRelease, TInlineAllocator<1>> ProxyReleases;
+			ProxyReleases.Reserve(PrimitiveView.ScenePrimitives.Num());
+			for (PrimitiveType* ScenePrimitive : PrimitiveView.ScenePrimitives)
+			{
+				ProxyReleases.Add(Private::MakeProxyRelease(*ScenePrimitive));
+			}
+			Private::ReleaseProxyData(ProxyReleases);
 		}
-		FStreamWriteScope WriteScope(PrimitiveStream);
-
-		PrimitiveScene.BatchRemovePrimitives(ProxyReleases);
-
-		for (FPrimitiveProxyRelease& ProxyRelease : ProxyReleases)
-		{
-			ProxyRelease.EntityHandle.ReleaseEntityData();
-		}
-	}
-
-	/** Removes the proxy its producer built, held by the scene data: a batch of one (see ReleaseSceneProxies). Pairs with CreateSceneProxy. */
-	inline void ReleaseSceneProxy(FSceneInterface& PrimitiveScene, FPrimitiveSceneInfoData& SceneData)
-	{
-		TArray<FPrimitiveProxyRelease> ProxyReleases;
-		ProxyReleases.Add(TakeProxyRelease(SceneData));
-		ReleaseSceneProxies(PrimitiveScene, MoveTemp(ProxyReleases));
 	}
 
 namespace Private
@@ -372,17 +433,17 @@ namespace Private
 		SCOPE_CYCLE_COUNTER(STAT_UpdatePrimitiveTransformGT);
 		if (!ScenePrimitive->GetSceneProxy())
 		{
-			AddSceneProxy(PrimitiveScene, ScenePrimitive);
+			CreateSceneProxy(PrimitiveScene.GetWorld(), ScenePrimitive);
 			return;
 		}
 
 		FStreamWriteScope WriteScope(FindPrimitiveStream(ScenePrimitive->GetSceneData()));
 		if (ScenePrimitive->ShouldRecreateProxyOnUpdateTransform())
 		{
-			// The Remove/Add sequence rebuilds the proxy through the component interface, with a new entity.
+			// The Release/Create sequence rebuilds the proxy through the component interface, with a new entity.
 			check(ScenePrimitive->GetPrimitiveComponentInterface());
-			RemoveSceneProxy(PrimitiveScene, ScenePrimitive);
-			AddSceneProxy(PrimitiveScene, ScenePrimitive);
+			ReleaseSceneProxy(ScenePrimitive);
+			CreateSceneProxy(PrimitiveScene.GetWorld(), ScenePrimitive);
 		}
 		else
 		{
@@ -397,7 +458,7 @@ namespace Private
 		SCOPE_CYCLE_COUNTER(STAT_UpdatePrimitiveInstanceGT);
 		if (!ScenePrimitive->GetSceneProxy())
 		{
-			AddSceneProxy(PrimitiveScene, ScenePrimitive);
+			CreateSceneProxy(PrimitiveScene.GetWorld(), ScenePrimitive);
 			return;
 		}
 

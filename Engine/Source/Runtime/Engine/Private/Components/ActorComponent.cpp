@@ -276,7 +276,7 @@ void FRegisterComponentContext::Process()
 						// Skip if SceneProxy is already created
 						if (Component->SceneProxy == nullptr)
 						{
-							UE::StateStream::Primitive::AddSceneProxy(*Scene, Component);
+							UE::StateStream::Primitive::CreateSceneProxy(World, Component);
 						}
 					}
 					else // Fallback for some edge case where the component renderstate are missing

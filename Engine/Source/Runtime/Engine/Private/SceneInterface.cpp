@@ -134,10 +134,8 @@ public:
 	FNullScene(UWorld* InWorld, bool bCreateFXSystem);
 
 	virtual void AddPrimitive(UPrimitiveComponent* Primitive) override {}
-	virtual void RemovePrimitive(UPrimitiveComponent* Primitive) override {}
 	virtual void ReleasePrimitive(UPrimitiveComponent* Primitive) override {}
 	virtual void BatchAddPrimitives(TArrayView<UPrimitiveComponent*> InPrimitives) override {}
-	virtual void BatchRemovePrimitives(TArrayView<UPrimitiveComponent*> InPrimitives) override {}
 	virtual void BatchReleasePrimitives(TArrayView<UPrimitiveComponent*> InPrimitives) override {}
 	virtual void UpdateAllPrimitiveSceneInfos(FRDGBuilder& GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps = EUpdateAllPrimitiveSceneInfosAsyncOps::None) override {}
 	virtual FPrimitiveSceneInfo* GetPrimitiveSceneInfo(int32 PrimiteIndex) const final { return nullptr; }
@@ -255,11 +253,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool HasAnyLights() const override { return false; }
 
 	virtual void AddPrimitive(FPrimitiveSceneDesc* Primitive) override {};
-	virtual void RemovePrimitive(FPrimitiveSceneDesc* Primitive) override {};
 	virtual void ReleasePrimitive(FPrimitiveSceneDesc* Primitive) override {};
 
 	virtual void BatchAddPrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override {};
-	virtual void BatchRemovePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override {};
 	virtual void BatchReleasePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override {};
 
 	virtual void BatchRemovePrimitives(TConstArrayView<FPrimitiveProxyRelease> InPrimitives) override {}

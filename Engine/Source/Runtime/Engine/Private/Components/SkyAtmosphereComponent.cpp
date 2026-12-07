@@ -254,7 +254,7 @@ void USkyAtmosphereComponent::CreateRenderState_Concurrent(FRegisterComponentCon
 		bStaticLightingBuiltAtCreate = SkyAtmosphereComponentStaticLightingBuilt(this);
 		if (UE::StateStream::FStateStreamProducer* GameProducer = UE::StateStream::GetGameProducer(GetWorld()))
 		{
-			GameProducer->CreateEntityData(StateStreamHandle, UE::StateStream::SkyAtmosphere::FEntity{ .Serial = UE::StateStream::Private::MakeEntitySerial() },
+			GameProducer->CreateEntityData(StateStreamHandle, UE::StateStream::SkyAtmosphere::FEntity{ .Serial = UE::StateStream::MakeEntitySerial() },
 				UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility));
 		}
 		SendRenderParameters();

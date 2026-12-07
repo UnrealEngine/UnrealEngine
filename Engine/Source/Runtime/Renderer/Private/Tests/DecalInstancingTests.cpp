@@ -160,7 +160,7 @@ namespace UE::DecalInstancingTests
 			SceneDesc.World = InScene.GetWorld();
 			SceneDesc.SourceTypeId = UE::StateStream::GetSourceTypeId<FInstancedDecalTestOwner>();
 
-			UE::StateStream::Primitive::AddSceneProxy(InScene, &SceneDesc);
+			UE::StateStream::Primitive::CreateSceneProxy(InScene.GetWorld(), &SceneDesc);
 
 			if (bGPUWritten)
 			{
@@ -215,7 +215,7 @@ namespace UE::DecalInstancingTests
 			check(IsInGameThread());
 			if (InOwner->SceneData.SceneProxy && InOwner->Scene)
 			{
-				UE::StateStream::Primitive::RemoveSceneProxy(*InOwner->Scene, &InOwner->SceneDesc);
+				UE::StateStream::Primitive::ReleaseSceneProxy(&InOwner->SceneDesc);
 				InOwner->Scene->ReleasePrimitive(&InOwner->SceneDesc);
 			}
 			ENQUEUE_RENDER_COMMAND(FDeleteInstancedDecalTestOwner)(

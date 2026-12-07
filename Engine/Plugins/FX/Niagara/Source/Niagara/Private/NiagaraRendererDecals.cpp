@@ -149,7 +149,7 @@ namespace NiagaraRendererDecalsLocal
 			SceneDesc.World = InScene.GetWorld();
 			SceneDesc.SourceTypeId = UE::StateStream::GetSourceTypeId<FDecalPrimitive>();
 
-			UE::StateStream::Primitive::AddSceneProxy(InScene, &SceneDesc);
+			UE::StateStream::Primitive::CreateSceneProxy(InScene.GetWorld(), &SceneDesc);
 		}
 
 		/** Removes the primitive from the scene and deletes it on the render thread. Game thread or a concurrent render state task. */
@@ -173,7 +173,7 @@ namespace NiagaraRendererDecalsLocal
 
 			if (RawPrimitive->SceneData.SceneProxy)
 			{
-				UE::StateStream::Primitive::RemoveSceneProxy(*RawPrimitive->Scene, &RawPrimitive->SceneDesc);
+				UE::StateStream::Primitive::ReleaseSceneProxy(&RawPrimitive->SceneDesc);
 			}
 			RawPrimitive->Scene->ReleasePrimitive(&RawPrimitive->SceneDesc);
 			// After the remove command queued above, which takes the primitive out at the next scene update (every render starts with one):

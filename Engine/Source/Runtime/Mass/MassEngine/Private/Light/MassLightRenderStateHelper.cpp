@@ -111,14 +111,14 @@ EMassRenderStateCreateResult FMassLightRenderStateHelper::CreateRenderStateAfter
 	// Creates the entity and gives it the proxy and its transform; builds no proxy when no renderer would consume the entity (a null scene,
 	// no state stream).
 	const FTransform Transform = GetTransform();
-	SceneProxy = UE::StateStream::Light::CreateSceneProxy(UE::StateStream::MakeProxyBuilder(Scene->GetWorld()), UE::StateStream::Light::TSceneDesc<UE::StateStream::Light::FEntity>
+	SceneProxy = UE::StateStream::Light::CreateSceneProxy(Scene->GetWorld(), UE::StateStream::Light::TLightSceneDesc<UE::StateStream::Light::FEntity>
 	{
 		.EntityHandle = &StateStreamHandle,
 		.ComponentId = LightComponentId,
 		.LightTransform = UE::StateStream::Light::MakeTransformComponent(Transform, FVector4(Transform.GetLocation(), 1.0)),
 		.SourceTypeId = UE::StateStream::GetSourceTypeId<FMassLightRenderStateHelper>(),
 		.ComponentMobility = Desc.bMovable ? EComponentMobility::Movable : EComponentMobility::Static
-	}, [this]() { return Builder->CreateSceneProxy(); });
+	}, [this](const UE::StateStream::Light::TLightSceneDesc<UE::StateStream::Light::FEntity>&) { return Builder->CreateSceneProxy(); });
 	return EMassRenderStateCreateResult::Done;
 }
 
@@ -197,7 +197,7 @@ void FMassLightRenderStateHelper::ReleaseRenderState(FMassDestroyRenderStateCont
 	}
 
 	// No scene call: the renderer removes the light and deletes the proxy when it consumes the deletion.
-	UE::StateStream::Light::ReleaseSceneProxy(StateStreamHandle, SceneProxy);
+	UE::StateStream::Light::ReleaseSceneProxy(UE::StateStream::Light::MakeProxyRelease(StateStreamHandle, SceneProxy));
 }
 
 TNotNull<const UScriptStruct*> FMassLightRenderStateHelper::GetSceneProxyCreatedTagType() const

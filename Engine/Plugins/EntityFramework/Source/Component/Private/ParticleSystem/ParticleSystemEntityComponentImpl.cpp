@@ -1525,7 +1525,7 @@ void FParticleSystemEntityComponentImpl::CreateRenderStateInternal()
 	// We build the proxy rather than letting the scene call CreateSceneProxy, so the entity is created first and the proxy
 	// exists before the add. With no renderer scene or state stream producer (-nullrhi) nothing is built and the proxy
 	// stays null; the render state still counts as created, and UpdatePrimitiveTransform and DestroyRenderState skip the scene.
-	UE::StateStream::Primitive::CreateSceneProxy(UE::StateStream::MakeProxyBuilder(Scene->GetWorld()), PrimitiveSceneDesc, [this, &SceneProxyDesc]() -> FPrimitiveSceneProxy*
+	UE::StateStream::Primitive::CreateSceneProxy(Scene->GetWorld(), &PrimitiveSceneDesc, [this, &SceneProxyDesc](FPrimitiveSceneDesc*) -> FPrimitiveSceneProxy*
 	{
 		PrimitiveSceneData.SceneProxy = new FNiagaraSceneProxy(SceneProxyDesc);
 		return PrimitiveSceneData.SceneProxy;
@@ -1572,7 +1572,7 @@ void FParticleSystemEntityComponentImpl::DestroyRenderState()
 	{
 		// The scene takes the proxy we built and deletes it, so do not delete it ourselves. ReleaseSceneProxy would leave the attachment
 		// counter IsReadyForOwnerFinishDestroy waits on raised: only the remove through the desc lowers it.
-		UE::StateStream::Primitive::RemoveSceneProxy(*Scene, &PrimitiveSceneDesc);
+		UE::StateStream::Primitive::ReleaseSceneProxy(&PrimitiveSceneDesc);
 	}
 
 	PrimitiveSceneData.SceneProxy = nullptr;

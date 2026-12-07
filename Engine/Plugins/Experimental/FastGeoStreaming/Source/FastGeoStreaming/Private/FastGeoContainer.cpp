@@ -1105,9 +1105,9 @@ UE::StateStream::FGameProxyBuilder UFastGeoContainer::GetProxyBuilder() const
 {
 	if (AsyncContext.IsInitialized())
 	{
-		return UE::StateStream::FGameProxyBuilder{ .ProxyScene = AsyncContext.GetScene(), .GameProducer = AsyncContext.GetGameProducer() };
+		return UE::StateStream::FGameProxyBuilder(AsyncContext.GetScene(), AsyncContext.GetGameProducer());
 	}
-	return UE::StateStream::MakeProxyBuilder(GetWorld());
+	return UE::StateStream::FGameProxyBuilder(GetWorld());
 }
 
 FPhysScene* UFastGeoContainer::GetPhysicsScene() const

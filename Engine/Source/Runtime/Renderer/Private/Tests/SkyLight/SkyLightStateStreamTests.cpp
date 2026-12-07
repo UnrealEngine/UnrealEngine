@@ -400,7 +400,7 @@ bool FSkyLightStateStreamPurgedSceneTest::RunTest(const FString& Parameters)
 	UE::StateStream::TStateStreamHandle<UE::StateStream::SkyLight::FEntity> Handle;
 	TestNull(TEXT("Purged: no game producer"), UE::StateStream::GetGameProducer(World));
 	bool bBuilt = false;
-	FCountedProxy* Proxy = UE::StateStream::BuildSceneProxy<FCountedProxyComponent>(UE::StateStream::MakeProxyBuilder(World), Handle,
+	FCountedProxy* Proxy = UE::StateStream::BuildSceneProxy<FCountedProxyComponent>(World, Handle,
 		UE::StateStream::SkyLight::FEntity{ .Serial = 1 }, [&bBuilt]() { bBuilt = true; return new FCountedProxy(); }, 0, UE::StateStream::EEntityMobility::Static);
 	TestNull(TEXT("Purged: no proxy is returned"), Proxy);
 	TestFalse(TEXT("Purged: no proxy is built"), bBuilt);

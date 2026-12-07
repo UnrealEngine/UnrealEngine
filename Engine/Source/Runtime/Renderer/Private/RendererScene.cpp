@@ -918,7 +918,7 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 	SCOPE_CYCLE_COUNTER(STAT_AddScenePrimitiveGT);
 
 	// The entities bring the primitives to the renderer: FPrimitiveSceneExtension adds each one when it consumes its entity's creation. The
-	// caller (UE::StateStream::Primitive::AddSceneProxy) created them before and gives them their proxies after.
+	// caller (UE::StateStream::Primitive::CreateSceneProxy) created them before and gives them their proxies after.
 	struct FCreateCommand
 	{
 		FCreateCommand(
@@ -1111,27 +1111,6 @@ FPrimitiveSceneInfo* FScene::GetPrimitiveSceneInfo(const SceneData::FPrimitiveId
 	return PrimitiveData.IsValidIndex(ScenePrimitiveId) ? PrimitiveData.SceneInfos[ScenePrimitiveId] : nullptr;
 }
 
-void FScene::RemovePrimitive(UPrimitiveComponent* Primitive)
-{
-	// If the bulk reregister flag is set, add / remove will be handled in bulk by the FStaticMeshComponentBulkReregisterContext
-	if (Primitive->bBulkReregister)
-	{
-		return;
-	}
-	BatchRemovePrimitives(MakeArrayView(&Primitive, 1));
-}
-
-void FScene::RemovePrimitive(FPrimitiveSceneDesc* Primitive)
-{
-	// If the bulk reregister flag is set, add / remove will be handled in bulk by the FStaticMeshComponentBulkReregisterContext
-	if (Primitive->bBulkReregister)
-	{
-		return;
-	}
-
-	BatchRemovePrimitives(MakeArrayView(&Primitive, 1));
-}
-
 /** The entity of a primitive whose release reaches no stream, INDEX_NONE otherwise: released once the world's state stream subsystem
  *  deinitialized, which no scene update will consume, so the remove command takes the primitive out (RemoveStreamlessPrimitive). */
 static int32 GetStreamlessIndex(const UE::StateStream::TStateStreamHandle<UE::StateStream::Primitive::FEntity>& EntityHandle)
@@ -1139,113 +1118,57 @@ static int32 GetStreamlessIndex(const UE::StateStream::TStateStreamHandle<UE::St
 	return EntityHandle.IsHandleValid() && !EntityHandle.GetStateStream() ? int32(EntityHandle.GetEntityIndex()) : INDEX_NONE;
 }
 
-template <class T>
-void FScene::BatchRemovePrimitivesInternal(TArrayView<T*> InPrimitives)
+void FScene::BatchRemovePrimitives(TConstArrayView<FPrimitiveProxyRelease> InPrimitives)
 {
 	SCOPE_CYCLE_COUNTER(STAT_RemoveScenePrimitiveGT);
 
-	struct FDetachCommand
+	struct FRemoveCommand
 	{
-		FPrimitiveSceneProxy* PrimitiveSceneProxy;
+		FPrimitiveSceneProxy* SceneProxy;
 		FAttachmentCounter* AttachmentCounter;
 		/** See GetStreamlessIndex */
 		int32 StreamlessIndex;
 	};
 
-	TArray<FDetachCommand, SceneRenderingAllocator> DestroyCommands;
-
-	for (T* Primitive : InPrimitives)
+	TArray<FRemoveCommand, SceneRenderingAllocator> RemoveCommands;
+	RemoveCommands.Reserve(InPrimitives.Num());
+	for (const FPrimitiveProxyRelease& Release : InPrimitives)
 	{
-		FPrimitiveSceneProxy* PrimitiveSceneProxy = Primitive->GetSceneProxy();
-		if (PrimitiveSceneProxy)
+		// The renderer takes the primitive out when it consumes the release, after the command below destroyed its resources: the caller
+		// (UE::StateStream::Primitive::ReleaseSceneProxy) releases the entity after this, in its write scope, which a scene update's seal and
+		// enqueue wait for (ENQUEUE_SCENE_UPDATE).
+		if (Release.SceneProxy)
 		{
-			FSimpleStreamableAssetManager::Unregister(Primitive->GetPrimitiveComponentInterface(), PrimitiveSceneProxy);
-
-			// Disassociate the primitive's scene proxy.
-			Primitive->ReleaseSceneProxy();
-			Primitive->GetSceneData().ReleaseHitProxies();
-
-			// The renderer takes the primitive out when it consumes the release, after the command below destroyed its resources: the caller
-			// (UE::StateStream::Primitive::RemoveSceneProxy) releases the entity after this, in its write scope, which a scene update's seal and
-			// enqueue wait for (ENQUEUE_SCENE_UPDATE).
-			const int32 StreamlessIndex = GetStreamlessIndex(Primitive->GetSceneData().GetStateStreamHandle());
-			DestroyCommands.Add({ PrimitiveSceneProxy, Primitive->GetAttachmentCounter(), StreamlessIndex });
+			RemoveCommands.Add({ Release.SceneProxy, Release.AttachmentCounter, GetStreamlessIndex(Release.EntityHandle) });
 		}
 	}
 
-	if (!DestroyCommands.IsEmpty())
+	if (!RemoveCommands.IsEmpty())
 	{
-		// A render command, so the game thread's wait on the attachment counter does not depend on a scene update. The resources are destroyed
-		// in order with the producer's next render commands, which may expect it (an asset rebuilding its render data).
+		// A render command, so the resources are destroyed in order with the producer's next render commands, which may expect it (an asset
+		// rebuilding its render data), and the attachment counter drops without waiting for a scene update.
 		ENQUEUE_RENDER_COMMAND(FRemovePrimitiveCommand)(
-			[this, DestroyCommands = MoveTemp(DestroyCommands)](FRHICommandListBase&)
+			[this, RemoveCommands = MoveTemp(RemoveCommands)](FRHICommandListBase&)
 		{
 			FPrimitiveSceneExtension& PrimitiveExtension = GetExtension<FPrimitiveSceneExtension>();
-			for (const FDetachCommand& Command : DestroyCommands)
+			for (const FRemoveCommand& Command : RemoveCommands)
 			{
-				Command.PrimitiveSceneProxy->DestroyRenderThreadResources();
-				if (Command.StreamlessIndex != INDEX_NONE)
-				{
-					PrimitiveExtension.RemoveStreamlessPrimitive(*Command.PrimitiveSceneProxy, Command.StreamlessIndex);
-				}
-				if(Command.AttachmentCounter)
-				{
-					Command.AttachmentCounter->Decrement();
-				}
-			}
-		});
-	}
-}
+				// A component's registration was cleared with its own handle when its proxy was taken, on the game thread: this finds it gone.
+				FSimpleStreamableAssetManager::Unregister(nullptr, Command.SceneProxy);
 
-void FScene::BatchRemovePrimitives(TArrayView<UPrimitiveComponent*> InPrimitives)
-{
-	BatchRemovePrimitivesInternal(InPrimitives);
-}
-
-void FScene::BatchRemovePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives)
-{
-	BatchRemovePrimitivesInternal(InPrimitives);
-}
-
-void FScene::BatchRemovePrimitives(TConstArrayView<FPrimitiveProxyRelease> InPrimitives)
-{
-	// A released proxy, with the entity of a release that reaches no stream (see GetStreamlessIndex).
-	struct FReleasedProxy
-	{
-		FPrimitiveSceneProxy* SceneProxy;
-		int32 StreamlessIndex;
-	};
-	TArray<FReleasedProxy, SceneRenderingAllocator> ReleasedProxies;
-	ReleasedProxies.Reserve(InPrimitives.Num());
-	for (const FPrimitiveProxyRelease& Release : InPrimitives)
-	{
-		// Taken out of the scene when the renderer consumes the release, which the caller (UE::StateStream::Primitive::ReleaseSceneProxies)
-		// makes after this (see BatchRemovePrimitivesInternal).
-		ReleasedProxies.Add({ Release.SceneProxy, GetStreamlessIndex(Release.EntityHandle) });
-	}
-
-	if (!ReleasedProxies.IsEmpty())
-	{
-		ENQUEUE_RENDER_COMMAND(BatchRemovePrimitives)(
-			[this, ReleasedProxies = MoveTemp(ReleasedProxies)](FRHICommandListBase&)
-		{
-			FPrimitiveSceneExtension& PrimitiveExtension = GetExtension<FPrimitiveSceneExtension>();
-			for (const FReleasedProxy& ReleasedProxy : ReleasedProxies)
-			{
-				// Proxy-only removal: no component to touch, so Unregister's component-field write
-				// is skipped via the nullptr arg (which also lets the GT check short-circuit
-				// -- we're on RT here inside the render command).
-				FSimpleStreamableAssetManager::Unregister(nullptr, ReleasedProxy.SceneProxy);
-
-				ReleasedProxy.SceneProxy->DestroyRenderThreadResources();
-				// Its owner may free the scene data once the proxy is released: the scene info, removed at the next update, keeps no pointer to it
-				if (FPrimitiveSceneInfo* PrimitiveSceneInfo = ReleasedProxy.SceneProxy->GetPrimitiveSceneInfo())
+				Command.SceneProxy->DestroyRenderThreadResources();
+				// Its owner may free the scene data once this command ran: the scene info, removed at the next update, keeps no pointer to it
+				if (FPrimitiveSceneInfo* PrimitiveSceneInfo = Command.SceneProxy->GetPrimitiveSceneInfo())
 				{
 					PrimitiveSceneInfo->SceneData = nullptr;
 				}
-				if (ReleasedProxy.StreamlessIndex != INDEX_NONE)
+				if (Command.StreamlessIndex != INDEX_NONE)
 				{
-					PrimitiveExtension.RemoveStreamlessPrimitive(*ReleasedProxy.SceneProxy, ReleasedProxy.StreamlessIndex);
+					PrimitiveExtension.RemoveStreamlessPrimitive(*Command.SceneProxy, Command.StreamlessIndex);
+				}
+				if (Command.AttachmentCounter)
+				{
+					Command.AttachmentCounter->Decrement();
 				}
 			}
 		});

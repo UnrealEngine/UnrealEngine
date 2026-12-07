@@ -180,7 +180,7 @@ void FDecalPrimitive::Register(FDecalSceneProxy* InProxy, FBoxSphereBounds const
 	SceneDesc.World = Scene->GetWorld();
 	SceneDesc.SourceTypeId = UE::StateStream::GetSourceTypeId<FDecalPrimitive>();
 
-	UE::StateStream::Primitive::AddSceneProxy(*Scene, &SceneDesc);
+	UE::StateStream::Primitive::CreateSceneProxy(Scene->GetWorld(), &SceneDesc);
 	UE::Decal::Batching::Private::GNumLiveDecalPrimitives.Increment();
 }
 
@@ -193,7 +193,7 @@ void FDecalPrimitive::RemoveAndDelete(FDecalPrimitive* InPrimitive)
 
 	if (InPrimitive->SceneData.SceneProxy && InPrimitive->Scene)
 	{
-		UE::StateStream::Primitive::RemoveSceneProxy(*InPrimitive->Scene, &InPrimitive->SceneDesc);
+		UE::StateStream::Primitive::ReleaseSceneProxy(&InPrimitive->SceneDesc);
 		InPrimitive->Scene->ReleasePrimitive(&InPrimitive->SceneDesc);
 		UE::Decal::Batching::Private::GNumLiveDecalPrimitives.Decrement();
 	}

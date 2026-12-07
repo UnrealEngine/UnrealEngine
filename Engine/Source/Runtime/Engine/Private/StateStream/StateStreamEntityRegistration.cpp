@@ -12,7 +12,7 @@
 
 #include <atomic>
 
-namespace UE::StateStream::Private
+namespace UE::StateStream
 {
 	uint64 MakeEntitySerial()
 	{

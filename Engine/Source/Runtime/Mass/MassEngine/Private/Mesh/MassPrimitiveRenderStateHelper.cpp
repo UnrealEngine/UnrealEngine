@@ -267,7 +267,7 @@ void FMassPrimitiveRenderStateHelper::CreateRenderState(FRegisterComponentContex
 	FPrimitiveSceneDesc Desc = BuildSceneDesc();
 	// Created with a render-only pose: the return to the simulated transform once it is cleared snaps, as from a later update
 	bPoseOverridden = UE::MassEngine::Mesh::HasRenderOnlyPose(FMassEntityView(GetEntityManager(), GetEntityHandle()));
-	FPrimitiveSceneProxy* SceneProxy = UE::StateStream::Primitive::CreateSceneProxy(UE::StateStream::MakeProxyBuilder(Scene->GetWorld()), Desc, [this, &Error]()
+	FPrimitiveSceneProxy* SceneProxy = UE::StateStream::Primitive::CreateSceneProxy(Scene->GetWorld(), &Desc, [this, &Error](FPrimitiveSceneDesc*)
 	{
 		// No UPrimitiveComponent to dirty later, so a proxy-less material instance materializes instead of going untracked.
 		UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);

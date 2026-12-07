@@ -17,7 +17,7 @@
  * - Entity: UE::StateStream::<Type>::FEntity holds only the type's stable component id. A proxy the game builds is in
  *   <Type>::FProxyComponent, set once when the entity is created: a new proxy gets a new entity.
  * - Handle: DECLARE_STATE_STREAM_HANDLE(<Type>::FEntity) beside the pointer to the proxy it goes with.
- * - Creation, entity first, in one tick: FStateStreamProducer::CreateEntityData on the producer of an FGameProxyBuilder (MakeProxyBuilder),
+ * - Creation, entity first, in one tick: FStateStreamProducer::CreateEntityData on the producer of an FGameProxyBuilder (the world's),
  *   then the build (it may write the entity), then the proxy component: the renderer adds what it sees created with a proxy component.
  *   BuildSceneProxy does all three; a build returning no proxy releases the entity. The typed helpers in StateStream<Type>Utils.h do
  *   the same around their scene's functions (a primitive's scene info only the renderer can build). No entity without a renderer scene
@@ -25,8 +25,8 @@
  *   GetClassTypeId(GetClass()) for a UObject producer, GetSourceTypeId<ProducerType>() for the others; mobility from GetEntityMobility:
  *   entities of one class and mobility share their value pages.
  * - Release: ReleaseEntityData on the handle, or the typed helper paired with the creation (<Type>::ReleaseSceneProxy);
- *   batching primitive producers take the proxy and its entity out of the scene data (Primitive::TakeProxyRelease)
- *   and remove them later with Primitive::ReleaseSceneProxies. The renderer removes the proxy from the deleted walk. A primitive's remove
+ *   batching primitive producers move the proxy and its entity out of the scene data at once and remove them later,
+ *   in one batch. The renderer removes the proxy from the deleted walk. A primitive's remove
  *   command, which destroys its resources, runs ahead of the scene update consuming the release: both are made in one write scope, and
  *   ENQUEUE_SCENE_UPDATE seals and enqueues under the producer's tick lock.
  * - Writes: producers write the handle directly, on a producer thread. A write with logic of its own that more than one producer
@@ -86,24 +86,32 @@ namespace UE::StateStream
 		return ComponentMobility == EComponentMobility::Movable ? EEntityMobility::Dynamic : EEntityMobility::Static;
 	}
 
-	/** What a producer creates its entities and proxies with: its world's renderer scene and game producer. Made by MakeProxyBuilder, or,
-	 *  where the creation runs on a thread that may not look them up (FastGeo's async render state jobs), from the two looked up beforehand
-	 *  on the game thread. */
+	/** What a producer creates its entities and proxies with: its world's renderer scene and game producer. The create helpers take one, made
+	 *  from the world (a producer passes its world), or, where the creation runs on a thread that may not look them up (FastGeo's async
+	 *  render state jobs), from the two looked up beforehand on the game thread. */
 	struct FGameProxyBuilder
 	{
+		/** The world's scene and game producer, looked up now (GetGameProducer): from the game thread or a parallel game thread task only,
+		 *  as the lookup reads the world's subsystems. Implicit, so a producer passes its world to the create helpers. */
+		FGameProxyBuilder(UWorld* World)
+		:	ProxyScene(World ? World->Scene : nullptr)
+		,	GameProducer(GetGameProducer(World))
+		{
+		}
+
+		/** A scene and producer looked up beforehand on the game thread, for creations on a worker (FastGeo's async render state jobs) */
+		FGameProxyBuilder(FSceneInterface* InProxyScene, FStateStreamProducer* InGameProducer)
+		:	ProxyScene(InProxyScene)
+		,	GameProducer(InGameProducer)
+		{
+		}
+
 		/** The scene the proxies are added to */
 		FSceneInterface* ProxyScene = nullptr;
 
 		/** The producer the entities are created in: null without a state stream, and whenever ProxyScene is null */
 		FStateStreamProducer* GameProducer = nullptr;
 	};
-
-	/** The builder of the producers of World, from the game thread or a parallel game thread task: it looks up the world's scene and its state
-	 *  stream subsystem (GetGameProducer). */
-	inline FGameProxyBuilder MakeProxyBuilder(UWorld* World)
-	{
-		return FGameProxyBuilder{ .ProxyScene = World ? World->Scene : nullptr, .GameProducer = GetGameProducer(World) };
-	}
 
 	/**
 	 * Creates the entity of a proxy the producer builds, builds the proxy, then gives the entity the proxy in ProxyComponentType, in one
@@ -138,7 +146,7 @@ namespace UE::StateStream
 	}
 }
 
-namespace UE::StateStream::Private
+namespace UE::StateStream
 {
 	/** Increasing across all worlds: orders entities by registration, which reused entity indices cannot.
 	 *  Not transactional: an aborted registration only leaves a gap. */

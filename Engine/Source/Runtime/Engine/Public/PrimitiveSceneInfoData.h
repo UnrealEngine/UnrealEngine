@@ -231,8 +231,8 @@ public:
 };
 
 /**
- * A proxy to remove from the scene with the entity that brought it to the renderer, both taken out of its owner's scene data
- * (UE::StateStream::Primitive::TakeProxyRelease). The scene releases the entity as it enqueues the proxy's resource destruction.
+ * A proxy to remove from the scene with the entity that brought it to the renderer, both moved out of its owner's scene data
+ * (UE::StateStream::Primitive::MakeProxyRelease). The scene releases the entity as it enqueues the proxy's resource destruction.
  */
 struct FPrimitiveProxyRelease
 {
@@ -241,4 +241,8 @@ struct FPrimitiveProxyRelease
 
 	/** The proxy the scene destroys the resources of, then deletes once the renderer removed the primitive */
 	FPrimitiveSceneProxy* SceneProxy = nullptr;
+
+	/** The counter of the scene data the proxy was taken from, which the scene's add incremented and its remove command decrements: the
+	 *  owner keeps the scene data alive until that command ran */
+	FAttachmentCounter* AttachmentCounter = nullptr;
 };

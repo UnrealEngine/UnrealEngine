@@ -41,8 +41,8 @@ public:
 	void Process();
 
 	/**
-	 * Queues the primitive's proxy for the batched removal, or removes it from InScene right away when InContext is null. Takes the proxy and
-	 * its entity out of the scene data (UE::StateStream::Primitive::TakeProxyRelease): the scene releases the entity with the batch.
+	 * Queues the primitive's proxy for the batched removal, or removes it from InScene right away when InContext is null. Moves the proxy and
+	 * its entity out of the scene data (UE::StateStream::Primitive::MakeProxyRelease): the scene releases the entity with the batch.
 	 */
 	static void DestroyProxy(FMassDestroyRenderStateContext* InContext, FPrimitiveSceneInfoData& InSceneData, FSceneInterface* InScene);
 	/** Queues the decal primitive for the batched removal, or removes it from InScene right away when InContext is null. */

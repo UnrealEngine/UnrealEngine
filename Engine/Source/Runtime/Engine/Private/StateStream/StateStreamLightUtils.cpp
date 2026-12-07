@@ -1,0 +1,46 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "StateStream/StateStreamLightUtils.h"
+
+#include "Components/LightComponent.h"
+
+namespace UE::StateStream::Light
+{
+	TLightSceneDesc<FEntity> Private::MakeLightSceneDesc(ULightComponent* LightComponent)
+	{
+		return TLightSceneDesc<FEntity>
+		{
+			.EntityHandle = &LightComponent->GetStateStreamHandle(),
+			.ComponentId = LightComponent->GetLightComponentId(),
+			.LightTransform = MakeTransformComponent(LightComponent->GetComponentTransform(), LightComponent->GetLightPosition()),
+			.SourceTypeId = GetClassTypeId(LightComponent->GetClass()),
+			.ComponentMobility = LightComponent->Mobility
+		};
+	}
+
+	FLightSceneProxy* Private::BuildLightSceneProxy(ULightComponent* LightComponent)
+	{
+		return LightComponent->CreateSceneProxy();
+	}
+
+	void Private::SetLightSceneProxy(ULightComponent* LightComponent, FLightSceneProxy* SceneProxy)
+	{
+		LightComponent->SceneProxy = SceneProxy;
+	}
+
+	void Private::ReleaseLightComponent(ULightComponent* LightComponent)
+	{
+		// One entity at most holds the proxy: the visible light's, or in the editor the invisible stationary light's.
+		if (LightComponent->GetStateStreamHandle().IsHandleValid())
+		{
+			ReleaseLightEntity(LightComponent->GetStateStreamHandle(), LightComponent->SceneProxy);
+		}
+#if WITH_EDITOR
+		else if (LightComponent->GetInvisibleLightStateStreamHandle().IsHandleValid())
+		{
+			ReleaseLightEntity(LightComponent->GetInvisibleLightStateStreamHandle(), LightComponent->SceneProxy);
+		}
+#endif
+		LightComponent->SceneProxy = nullptr;
+	}
+}

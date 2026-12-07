@@ -140,18 +140,12 @@ public:
 	 * @param Primitive - primitive component to add
 	 */
 	virtual void AddPrimitive(UPrimitiveComponent* Primitive) = 0;
-	/** 
-	 * Removes a primitive component from the scene
-	 * 
-	 * @param Primitive - primitive component to remove
-	 */
-	virtual void RemovePrimitive(UPrimitiveComponent* Primitive) = 0;
 	/** Called when a primitive is being unregistered and will not be immediately re-registered. */
 	virtual void ReleasePrimitive(UPrimitiveComponent* Primitive) = 0;
 
-	/** Batched versions of Add / Remove / ReleasePrimitive, for improved CPU performance */
+	/** Batched versions of Add / ReleasePrimitive, for improved CPU performance. Primitives are removed with
+	 *  BatchRemovePrimitives(TConstArrayView<FPrimitiveProxyRelease>). */
 	virtual void BatchAddPrimitives(TArrayView<UPrimitiveComponent*> InPrimitives) = 0;
-	virtual void BatchRemovePrimitives(TArrayView<UPrimitiveComponent*> InPrimitives) = 0;
 	virtual void BatchReleasePrimitives(TArrayView<UPrimitiveComponent*> InPrimitives) = 0;
 
 	/**
@@ -492,16 +486,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// FPrimtiveDesc version for primitive/light scene interactions
 	virtual void AddPrimitive(FPrimitiveSceneDesc* Primitive) = 0;
-	virtual void RemovePrimitive(FPrimitiveSceneDesc* Primitive) = 0;
 	virtual void ReleasePrimitive(FPrimitiveSceneDesc* Primitive) = 0;
 
 	virtual void BatchAddPrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) = 0;
-	virtual void BatchRemovePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) = 0;
 	virtual void BatchReleasePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) = 0;
 
-	/** Removes proxies their producers built, in one batch: destroys each one's resources, then deletes it once the renderer removed the
-	 *  primitive. Use UE::StateStream::Primitive::ReleaseSceneProxies, which opens the write scope off the game thread and releases the
-	 *  entities after this. */
+	/** Removes primitives moved out of their owners (UE::StateStream::Primitive::MakeProxyRelease), in one batch: destroys each proxy's
+	 *  resources and decrements its attachment counter, then deletes the proxy once the renderer removed the primitive. Use
+	 *  UE::StateStream::Primitive::ReleaseSceneProxy, which opens the write scope off the game thread and releases the entities
+	 *  after this. */
 	virtual void BatchRemovePrimitives(TConstArrayView<FPrimitiveProxyRelease> InPrimitives) = 0;
 	
 	virtual void UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bIsDrawn) = 0;

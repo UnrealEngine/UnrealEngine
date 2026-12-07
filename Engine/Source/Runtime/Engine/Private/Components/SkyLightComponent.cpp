@@ -522,9 +522,9 @@ void USkyLightComponent::CreateRenderState_Concurrent(FRegisterComponentContext*
 	{
 		UWorld* World = GetWorld();
 
-		const uint64 Serial = UE::StateStream::Private::MakeEntitySerial();
+		const uint64 Serial = UE::StateStream::MakeEntitySerial();
 
-		bHasSceneProxy = UE::StateStream::BuildSceneProxy<UE::StateStream::SkyLight::FProxyComponent>(UE::StateStream::MakeProxyBuilder(World), SkyLightStateStreamHandle,
+		bHasSceneProxy = UE::StateStream::BuildSceneProxy<UE::StateStream::SkyLight::FProxyComponent>(World, SkyLightStateStreamHandle,
 			UE::StateStream::SkyLight::FEntity{ .Serial = Serial }, [this]() { return CreateSceneProxy(); },
 			UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility)) != nullptr;
 

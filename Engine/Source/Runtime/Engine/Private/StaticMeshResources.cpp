@@ -177,7 +177,7 @@ FStaticMeshComponentBulkReregisterContext::FStaticMeshComponentBulkReregisterCon
 	{
 		// NOTE:  We deliberately don't bother clearing the physics render debug data via SendRenderDebugPhysics
 		// (or a batched equivalent), as removing the primitive deletes the scene proxy, including the debug data.
-		UE::StateStream::Primitive::RemoveSceneProxies(*Scene, ComponentsWithRenderState);
+		UE::StateStream::Primitive::ReleaseSceneProxy(ComponentsWithRenderState);
 
 		// When running a render state update, we don't need to run "BatchReleasePrimitives", since the component isn't
 		// being regenerated, just the render state (see DoDeferredRenderUpdates_Concurrent in LevelTick.cpp).
@@ -195,7 +195,7 @@ FStaticMeshComponentBulkReregisterContext::~FStaticMeshComponentBulkReregisterCo
 
 	if (StaticMeshComponents.Num())
 	{
-		UE::StateStream::Primitive::AddSceneProxies(*Scene, StaticMeshComponents);
+		UE::StateStream::Primitive::CreateSceneProxy(Scene->GetWorld(), StaticMeshComponents);
 #if UE_ENABLE_DEBUG_DRAWING
 		UPrimitiveComponent::BatchSendRenderDebugPhysics(StaticMeshComponents);
 #endif

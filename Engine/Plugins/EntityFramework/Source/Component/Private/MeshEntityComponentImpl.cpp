@@ -781,9 +781,9 @@ void FMeshEntityComponentImpl::DestroyRenderState()
 	{
 		if (FSceneInterface* Scene = GetWorldChecked()->Scene)
 		{
-			// From closed (AutoRTFM) code the entity's proxy component is written at commit, ahead of this release (Private::CreateSceneEntity):
+			// From closed (AutoRTFM) code the entity's proxy component is written at commit, ahead of this release (Private::SetPrimitiveProxy):
 			// an entity created and released in one transaction still brings the renderer the proxy it deletes.
-			UE::StateStream::Primitive::RemoveSceneProxy(*Scene, &PrimitiveSceneDesc);
+			UE::StateStream::Primitive::ReleaseSceneProxy(&PrimitiveSceneDesc);
 		}
 
 		bRenderStateDirty = false;
@@ -821,7 +821,7 @@ void FMeshEntityComponentImpl::CreateRenderState(FRegisterComponentContext* Cont
 	if (FSceneInterface* Scene = GetScene())
 	{
 		// Its source type is the mesh component's class (PrimitiveUObject).
-		UE::StateStream::Primitive::AddSceneProxy(*Scene, &PrimitiveSceneDesc);
+		UE::StateStream::Primitive::CreateSceneProxy(Scene->GetWorld(), &PrimitiveSceneDesc);
 	}
 
 	ProxyState = ProxyCreationState::Created;

@@ -703,7 +703,7 @@ void UPrimitiveComponent::CreateRenderState_Concurrent(FRegisterComponentContext
 		}
 		else
 		{
-			UE::StateStream::Primitive::AddSceneProxy(*GetWorld()->Scene, this);
+			UE::StateStream::Primitive::CreateSceneProxy(GetWorld(), this);
 		}
 	}
 
@@ -985,7 +985,7 @@ void UPrimitiveComponent::DestroyRenderState_Concurrent()
 	UWorld* World = GetWorld();
 	if(World && World->Scene)
 	{
-		UE::StateStream::Primitive::RemoveSceneProxy(*World->Scene, this);
+		UE::StateStream::Primitive::ReleaseSceneProxy(this);
 	}
 
 	Super::DestroyRenderState_Concurrent();

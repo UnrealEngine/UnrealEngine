@@ -467,7 +467,7 @@ void UDecalComponent::AddDecalPrimitive(FSceneInterface* InScene)
 	bSentNegativeDeterminant = PrimitiveSceneDesc.RenderMatrix.Determinant() < 0.0f;
 
 	// The scene creates the proxy through IPrimitiveComponent::CreateSceneProxy.
-	UE::StateStream::Primitive::AddSceneProxy(*InScene, &PrimitiveSceneDesc);
+	UE::StateStream::Primitive::CreateSceneProxy(InScene->GetWorld(), &PrimitiveSceneDesc);
 }
 
 void UDecalComponent::RemoveDecalPrimitive(FSceneInterface* InScene)
@@ -477,7 +477,7 @@ void UDecalComponent::RemoveDecalPrimitive(FSceneInterface* InScene)
 		return;
 	}
 
-	UE::StateStream::Primitive::RemoveSceneProxy(*InScene, &PrimitiveSceneDesc);
+	UE::StateStream::Primitive::ReleaseSceneProxy(&PrimitiveSceneDesc);
 }
 
 void UDecalComponent::UpdateDecalPrimitiveTransform(FSceneInterface* InScene)

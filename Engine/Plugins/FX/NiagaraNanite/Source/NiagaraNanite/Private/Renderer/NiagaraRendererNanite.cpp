@@ -82,7 +82,7 @@ namespace NiagaraRendererNaniteLocal
 		{
 			if (PrimitiveSceneData.SceneProxy && Scene)
 			{
-				UE::StateStream::Primitive::RemoveSceneProxy(*Scene, &SceneDesc);
+				UE::StateStream::Primitive::ReleaseSceneProxy(&SceneDesc);
 				PrimitiveSceneData.SceneProxy = nullptr;
 			}
 		}
@@ -209,7 +209,7 @@ namespace NiagaraRendererNaniteLocal
 			SceneDesc.LocalBounds					= Bounds;
 			SceneDesc.SourceTypeId					= UE::StateStream::GetSourceTypeId<FNiagaraNaniteMeshPrimitive>();
 
-			UE::StateStream::Primitive::AddSceneProxy(*Scene, &SceneDesc);
+			UE::StateStream::Primitive::CreateSceneProxy(Scene->GetWorld(), &SceneDesc);
 		}
 
 		FPrimitiveSceneProxy* CreateSceneProxy()

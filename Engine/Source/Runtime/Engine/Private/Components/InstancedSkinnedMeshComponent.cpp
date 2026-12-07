@@ -713,7 +713,7 @@ void UInstancedSkinnedMeshComponent::SendRenderInstanceData_Concurrent()
 		else
 		{
 			UpdateBounds();
-			UE::StateStream::Primitive::AddSceneProxy(*GetWorld()->Scene, this);
+			UE::StateStream::Primitive::CreateSceneProxy(GetWorld(), this);
 		}
 	}
 }
