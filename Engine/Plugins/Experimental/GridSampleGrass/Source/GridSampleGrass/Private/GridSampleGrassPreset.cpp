@@ -335,20 +335,12 @@ UGridSampleGrassPreset* UGridSampleGrassFieldSubsystem::FindOrAddSharedPreset(UG
 	// Preview summaries describe settings, they do not change the grass.
 	Settings.ResolvedBladeSummary.Reset();
 	Settings.ResolvedGridSummary.Reset();
-	const auto ClearRingSummaries = [](FGridSampleGrassRingSet& RingSet)
+	for (FGridSampleGrassRing& Ring : Settings.Lod.RingSet.Rings)
 	{
-		for (FGridSampleGrassRing& Ring : RingSet.Rings)
-		{
-			Ring.ResolvedSummary.Reset();
-		}
-	};
-	ClearRingSummaries(Settings.Lod.Rings.Default);
-	for (TPair<FName, FGridSampleGrassRingSet>& Override : Settings.Lod.Rings.PerPlatform)
-	{
-		ClearRingSummaries(Override.Value);
+		Ring.ResolvedSummary.Reset();
 	}
 #endif
-	// Hash common differences first. The full comparison also checks nested settings and platform overrides.
+	// Hash common differences first. The full comparison also checks nested settings.
 	uint32 SettingsHash = HashCombineFast(GetTypeHash(Settings.BladeMaterial), GetTypeHash(Settings.ImpostorMaterial));
 	SettingsHash = HashCombineFast(SettingsHash, GetTypeHash(Settings.GridResolution));
 	SettingsHash = HashCombineFast(SettingsHash, GetTypeHash(Settings.MaxSlotsPerCell));

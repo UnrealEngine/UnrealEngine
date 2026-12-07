@@ -355,7 +355,7 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 	int32 RingClumpLods[GridSampleGrassMaxRings] = {};
 	int32 RingAuthoredBlades[GridSampleGrassMaxRings] = {};
 	// Sanitize a copy: tuning can arrive from Blueprint, and the shader assumes rings only grow outward and only lose detail.
-	FGridSampleGrassRingSet SafeRings = Tuning.Lod.Rings.GetRuntimeValue();
+	FGridSampleGrassRingSet SafeRings = Tuning.Lod.RingSet;
 	SafeRings.Sanitize();
 	{
 		Config.NumRings = (uint32)SafeRings.Rings.Num();
@@ -420,11 +420,11 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 			ForcedRingReachCm = FMath::Max(ForcedRingReachCm, Config.RingEndsCm[RingIndex] + Config.RingBoundaryJitterCm[RingIndex]);
 		}
 		const bool bDemoteRings = QualityLevel.bDemoteRings;
-		const int32 PlatformMaxTris = GridSampleGrassBladeTopology::SnapToPowerOfTwo(GridSampleGrassPlatform::ResolvePerPlatformInt(Tuning.Lod.MaxTrianglesPerBlade));
-		const int32 EffectiveMaxTris = FMath::Max(1, FMath::FloorToInt32((float)PlatformMaxTris * QualityLevel.BladeTriangleScale));
-		const int32 SimplifyRate = (PlatformMaxTris > 1) ? FMath::Min(GridSampleGrassBladeTopology::SnapToPowerOfTwo(FMath::Clamp(Tuning.Lod.LodSimplifyRate, 2, GridSampleGrassBladeTopology::MaxTrianglesPerBlade)), PlatformMaxTris) : 2;
+		const int32 AuthoredMaxTris = GridSampleGrassBladeTopology::SnapToPowerOfTwo(Tuning.Lod.MaxBladeTriangles);
+		const int32 EffectiveMaxTris = FMath::Max(1, FMath::FloorToInt32((float)AuthoredMaxTris * QualityLevel.BladeTriangleScale));
+		const int32 SimplifyRate = (AuthoredMaxTris > 1) ? FMath::Min(GridSampleGrassBladeTopology::SnapToPowerOfTwo(FMath::Clamp(Tuning.Lod.LodSimplifyRate, 2, GridSampleGrassBladeTopology::MaxTrianglesPerBlade)), AuthoredMaxTris) : 2;
 		// Full-detail capture can keep curved blades when the quality tier simplifies them.
-		Config.CaptureTrianglesPerBlade = Config.bAnyCardRing && Config.Tuning.Impostor.bCaptureFullDetail ? PlatformMaxTris : EffectiveMaxTris;
+		Config.CaptureTrianglesPerBlade = Config.bAnyCardRing && Config.Tuning.Impostor.bCaptureFullDetail ? AuthoredMaxTris : EffectiveMaxTris;
 		Config.CaptureBladesPerClump = Config.bAnyCardRing ? Config.Tuning.Impostor.CaptureBladesPerClump : GridSampleGrassBladesPerClumpLod0;
 		const int32 LastBladeLod = GridSampleGrassBladeTopology::NumBladeLodLevels(EffectiveMaxTris, SimplifyRate) - 1;
 		int32 PreviousRingTriangles = GridSampleGrassBladeTopology::MaxTrianglesPerBlade;
