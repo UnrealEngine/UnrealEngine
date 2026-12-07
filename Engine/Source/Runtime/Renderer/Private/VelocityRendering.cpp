@@ -404,7 +404,6 @@ bool FDeferredShadingSceneRenderer::ShouldRenderVelocities(bool bAnyViewRendersD
 
 		const bool bTemporalAA = IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod) && !View.bCameraCut;
 		const bool bMotionBlur = IsMotionBlurEnabled(View);
-		const bool bVisualizeMotionblur = View.Family->EngineShowFlags.VisualizeMotionBlur || View.Family->EngineShowFlags.VisualizeTemporalUpscaler;
 
 		const bool bSceneSSREnabled = ViewPipelineState.ReflectionsMethod == EReflectionsMethod::SSR && ScreenSpaceRayTracing::ShouldRenderScreenSpaceReflections(View);
 		const bool bWaterSSREnabled = ViewPipelineState.ReflectionsMethodWater == EReflectionsMethod::SSR && ScreenSpaceRayTracing::ShouldRenderScreenSpaceReflectionsWater(View);
@@ -415,7 +414,7 @@ bool FDeferredShadingSceneRenderer::ShouldRenderVelocities(bool bAnyViewRendersD
 
 		const bool bLumen = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
 
-		bNeedsVelocity |= bVisualizeMotionblur || bMotionBlur || bTemporalAA || bSSRTemporal || bDenoise || bLumen;
+		bNeedsVelocity |= bMotionBlur || bTemporalAA || bSSRTemporal || bDenoise || bLumen;
 	}
 
 	return bNeedsVelocity;

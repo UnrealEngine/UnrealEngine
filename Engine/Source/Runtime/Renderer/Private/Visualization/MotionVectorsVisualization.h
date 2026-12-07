@@ -3,7 +3,9 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
+#include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessEndpoints.h"
+#include "ScreenPass.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
@@ -28,25 +30,70 @@ struct FMotionVectorsVisualizationResponseData
 	EDisplayColorEncoding Encoding = EDisplayColorEncoding::OutputDevice;
 };
 
+/** How PostProcess.MotionBlur.Velocity colors each pixel by its velocity. The values are the shader's VisualizeMode. */
+UENUM()
+enum class EMotionBlurVisualizationColor : uint8
+{
+	/** Gray, tinted yellow where velocity was rendered. */
+	VelocityRendered,
+	/** Hue from the direction, value from the magnitude, with a color wheel legend in the top left corner. */
+	Direction,
+	/** Plasma color map of the magnitude, with a legend in the top left corner. */
+	Magnitude,
+};
+
+/** FRequest::Parameters of PostProcess.MotionBlur.Velocity. */
+USTRUCT()
+struct FMotionBlurVisualizationParameters
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EMotionBlurVisualizationColor Color = EMotionBlurVisualizationColor::VelocityRendered;
+
+	/** Whether to darken the colors with a world space checkerboard. */
+	UPROPERTY()
+	bool bCheckerboard = true;
+};
+
+struct FVisualizeMotionVectorsInputs
+{
+	FScreenPassTexture SceneColor;
+	FScreenPassTexture SceneDepth;
+	FScreenPassTexture SceneVelocity;
+
+	// [Optional] Lens distortion applied on the scene color.
+	FLensDistortionLUT LensDistortionLUT;
+};
+
 namespace UE::Renderer::MotionVectors
 {
 	inline const FLazyName VisualizationEndpoint(TEXT("PostProcess.MotionVectors"));
+	inline const FLazyName PixelAnimationEndpoint(TEXT("PostProcess.MotionVectors.PixelAnimation"));
 
-	/** The output of PostProcess.MotionVectors. */
+	/** The output of PostProcess.MotionVectors and PostProcess.MotionVectors.PixelAnimation. */
 	inline const FLazyName VisualizationEndpointOutput(TEXT("Color"));
 
-	/**
-	 * Whether the render of the views has requests for PostProcess.MotionVectors, which then renders opaque velocity for it. Not
-	 * translucency velocity: it also writes scene depth, so the request would change the rendered image.
-	 */
 	bool IsVisualizationEndpointRequested(TConstArrayView<FViewInfo> Views);
+
+	void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeMotionVectorsInputs& Inputs, EDisplayColorEncoding SceneColorEncoding);
+}
+
+namespace UE::Renderer::MotionBlur
+{
+	inline const FLazyName VelocityEndpoint(TEXT("PostProcess.MotionBlur.Velocity"));
+
+	/** The output of PostProcess.MotionBlur.Velocity. */
+	inline const FLazyName VelocityEndpointOutput(TEXT("Color"));
 }
 
 /**
- * The motion vector view mode of FRenderTargetViewModeCompositor: translates the VisualizeMotionVectors and VisualizeReprojection
- * show flags to requests for PostProcess.MotionVectors, and draws the result over the view.
+ * Draws the VisualizeMotionVectors, VisualizeReprojection and VisualizeMotionBlur show flags
  */
 namespace UE::Renderer::MotionVectors::ViewModes
 {
 	TUniquePtr<UE::Renderer::ViewModes::IRenderTargetViewModeCompositor> CreateRenderTargetCompositor();
+
+	/** The parameters of the view modes' PostProcess.MotionBlur.Velocity requests, from r.MotionBlur.Visualize and r.MotionBlur.VisualizeDebugInformation. */
+	FMotionBlurVisualizationParameters GetMotionBlurVisualizationParameters();
 }

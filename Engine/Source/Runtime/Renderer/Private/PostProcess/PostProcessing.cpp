@@ -86,7 +86,7 @@
 #include "PostProcess/SubpixelMorphologicalAA.h"
 #include "PostProcess/TemporalAA.h"
 #include "PostProcess/VisualizeColorGrading.h"
-#include "PostProcess/VisualizeMotionVectors.h"
+#include "Visualization/MotionVectorsVisualization.h"
 #include "RenderBroker.h"
 #include "RendererInterface.h"
 #include "RenderGraphBuilder.h"
@@ -130,6 +130,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "Visualization/HDRVisualization.h"
 #include "Visualization/RenderTargetViewModeCompositor.h"
+#include "Visualization/TemporalUpscalerVisualization.h"
 #include "Visualization/VisualizeTexture.h"
 #include "SceneViewState.h"
 
@@ -618,8 +619,6 @@ void AddPostProcessingPasses(
 	FRDGTextureRef LocalExposureBlurredLogLumTexture = BlackDummy.Texture;
 	FExposureFusionData ExposureFusionData;
 
-	FVisualizeTemporalUpscalerInputs VisualizeTemporalUpscalerInputs;
-
 	const FEngineShowFlags& EngineShowFlags = View.Family->EngineShowFlags;
 	const bool bVisualizeHDR = EngineShowFlags.VisualizeHDR && !EngineShowFlags.Wireframe;
 	const bool bViewFamilyOutputInHDR = View.Family->RenderTarget->GetSceneHDREnabled();
@@ -663,7 +662,6 @@ void AddPostProcessingPasses(
 		VisualizeLumenSceneOverview,
 		VisualizeMegaLightsOverview,
 		VisualizeLumenPTOverview,
-		VisualizeTemporalUpscaler,
 		HMDDistortion,
 		HighResolutionScreenshotMask,
 
@@ -716,7 +714,6 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeLumenSceneOverview"),
 		TEXT("VisualizeMegaLightsOverview"),
 		TEXT("VisualizeLumenPTOverview"),
-		TEXT("VisualizeTemporalUpscaler"),
 		TEXT("HMDDistortion"),
 		TEXT("HighResolutionScreenshotMask"),
 
@@ -754,7 +751,6 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeLumenSceneOverview, (LumenVisualizeMode == VISUALIZE_MODE_OVERVIEW || LumenVisualizeMode == VISUALIZE_MODE_PERFORMANCE_OVERVIEW) && bPostProcessingEnabled && !EngineShowFlags.PathTracing);
 	PassSequence.SetEnabled(EPass::VisualizeMegaLightsOverview, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries, /*bOverview*/ true));
 	PassSequence.SetEnabled(EPass::VisualizeLumenPTOverview, LumenPT::ShouldAddVisualizePostProcessingPass(View, ViewIndex, LumenPTFrameTemporaries, /*bOverview*/ true));
-	PassSequence.SetEnabled(EPass::VisualizeTemporalUpscaler, EngineShowFlags.VisualizeTemporalUpscaler);
 	PassSequence.SetEnabled(EPass::HMDDistortion, EngineShowFlags.As<FPostProcessShowFlags>().StereoRendering && EngineShowFlags.As<FPostProcessShowFlags>().HMDDistortion);
 	PassSequence.SetEnabled(EPass::HighResolutionScreenshotMask, IsHighResolutionScreenshotMaskEnabled(View));
 	PassSequence.SetEnabled(EPass::PrimaryUpscale, (bApplyLensDistortion && !bApplyLensDistortionInTSR) || (View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::SpatialUpscale && PrimaryViewRect.Size() != View.GetSecondaryViewRectSize()));
@@ -842,8 +838,6 @@ void AddPostProcessingPasses(
 		const bool bPrimaryView = IStereoRendering::IsAPrimaryView(View);
 		const bool bHasViewState = View.ViewState != nullptr;
 		const bool bDepthOfFieldEnabled = DiaphragmDOF::IsEnabled(View);
-		const bool bVisualizeMotionBlur = IsVisualizeMotionBlurEnabled(View);
-		const bool bVisualizeTSR = IsVisualizeTSREnabled(View);
 
 		const EAutoExposureMethod AutoExposureMethod = GetAutoExposureMethod(View);
 		const EAntiAliasingMethod AntiAliasingMethod = View.AntiAliasingMethod;
@@ -854,11 +848,8 @@ void AddPostProcessingPasses(
 		// Previous transforms are nonsensical on camera cuts, unless motion vector simulation is enabled (providing FrameN+1 transforms to FrameN+0)
 		const bool bMotionBlurValid = FMotionVectorSimulation::IsEnabled() || (!View.bCameraCut && !View.bPrevTransformsReset);
 
-		// Motion blur gets replaced by the visualization pass.
-		const bool bMotionBlurEnabled = !bVisualizeMotionBlur && IsMotionBlurEnabled(View) && bMotionBlurValid && !bVisualizeTSR;
+		const bool bMotionBlurEnabled = IsMotionBlurEnabled(View) && bMotionBlurValid;
 
-		// Skip tonemapping for visualizers which overwrite the HDR scene color.
-		const bool bTonemapEnabled = !bVisualizeMotionBlur;
 		const bool bTonemapOutputInHDR = View.Family->SceneCaptureSource == SCS_FinalColorHDR || View.Family->SceneCaptureSource == SCS_FinalToneCurveHDR || bOutputInHDR || bViewFamilyOutputInHDR;
 
 		// We don't test for the EyeAdaptation engine show flag here. If disabled, the auto exposure pass is still executes but performs a clamp.
@@ -892,14 +883,14 @@ void AddPostProcessingPasses(
 		const FPostProcessMaterialChain PostProcessMaterialBeforeBloomChain = GetPostProcessMaterialChain(View, BL_SceneColorBeforeBloom);
 		const FPostProcessMaterialChain PostProcessMaterialAfterTonemappingChain = GetPostProcessMaterialChain(View, BL_SceneColorAfterTonemapping);
 
-		PassSequence.SetEnabled(EPass::MotionBlur, bVisualizeMotionBlur || bMotionBlurEnabled);
+		PassSequence.SetEnabled(EPass::MotionBlur, bMotionBlurEnabled);
 		PassSequence.SetEnabled(EPass::PostProcessMaterialBeforeBloom, PostProcessMaterialBeforeBloomChain.Num() != 0 || bVisualizeGBuffer);
-		PassSequence.SetEnabled(EPass::Tonemap, bTonemapEnabled);
+		PassSequence.SetEnabled(EPass::Tonemap, true);
 		PassSequence.SetEnabled(EPass::FXAA, AntiAliasingMethod == AAM_FXAA);
 		PassSequence.SetEnabled(EPass::SMAA, AntiAliasingMethod == AAM_SMAA);
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, PostProcessMaterialAfterTonemappingChain.Num() != 0 || bVisualizeGBuffer);
-		PassSequence.SetEnabled(EPass::AfterTonemapMaterialsToHDR, bTonemapEnabled && !PostProcessMaterialAfterTonemappingChain.IsEmpty() && !bVisualizeGBuffer && IsSDRReferredAfterTonemapMaterials(*View.Family));
-		PassSequence.SetEnabled(EPass::SDRSceneToHDR, bTonemapEnabled && IsSDRSceneInHDROutput(*View.Family));
+		PassSequence.SetEnabled(EPass::AfterTonemapMaterialsToHDR, !PostProcessMaterialAfterTonemappingChain.IsEmpty() && !bVisualizeGBuffer && IsSDRReferredAfterTonemapMaterials(*View.Family));
+		PassSequence.SetEnabled(EPass::SDRSceneToHDR, IsSDRSceneInHDROutput(*View.Family));
 		// Only the scene view extensions' hook after it: the view mode is drawn by DepthOfField::ViewModes.
 		PassSequence.SetEnabled(EPass::VisualizeDepthOfField, false);
 
@@ -941,8 +932,7 @@ void AddPostProcessingPasses(
 			View.ViewportFeedback->Data().BloomMethod = bFFTBloomEnabled ? EBloomMethod::BM_FFT : EBloomMethod::BM_SOG;
 		}
 #endif
-		const bool bBloomEnabled = !bVisualizeTSR
-			&& View.FinalPostProcessSettings.BloomIntensity > 0.0f
+		const bool bBloomEnabled = View.FinalPostProcessSettings.BloomIntensity > 0.0f
 			&& (bFFTBloomEnabled ? View.FinalPostProcessSettings.BloomConvolutionIntensity : View.FinalPostProcessSettings.BloomGaussianIntensity) > 0.0f;
 		bFFTBloomEnabled = bFFTBloomEnabled && bBloomEnabled;
 
@@ -953,7 +943,7 @@ void AddPostProcessingPasses(
 
 		const bool bProcessQuarterResolution = CVarPostProcessingQuarterResolutionDownsample.GetValueOnRenderThread() == 1;
 		const bool bProcessEighthResolution = CVarPostProcessingQuarterResolutionDownsample.GetValueOnRenderThread() == 2;
-		const bool bMotionBlurNeedsHalfResInput = IsMotionBlurEnabled(View) && DoesMotionBlurNeedsHalfResInput() && !bVisualizeMotionBlur && !bVisualizeTSR;
+		const bool bMotionBlurNeedsHalfResInput = IsMotionBlurEnabled(View) && DoesMotionBlurNeedsHalfResInput();
 
 		const float FFTBloomResolutionFraction = GetFFTBloomResolutionFraction(PostTAAViewSize);
 
@@ -1212,14 +1202,7 @@ void AddPostProcessingPasses(
 			UpscalerPassInputs.bGenerateOutputMip1 = bMotionBlurNeedsHalfResInput;
 			if (PassSequence.IsEnabled(EPass::MotionBlur))
 			{
-				if (bVisualizeMotionBlur)
-				{
-					// NOP
-				}
-				else
-				{
-					UpscalerPassInputs.bGenerateVelocityFlattenTextures = FVelocityFlattenTextures::AllowExternal(View) && !bVisualizeMotionBlur && !bApplyLensDistortionInTSR;
-				}
+				UpscalerPassInputs.bGenerateVelocityFlattenTextures = FVelocityFlattenTextures::AllowExternal(View) && !bApplyLensDistortionInTSR;
 			}
 			else if (PostProcessMaterialBeforeBloomChain.Num() > 0)
 			{
@@ -1283,13 +1266,24 @@ void AddPostProcessingPasses(
 			EighthResSceneColor = Outputs.EighthRes;
 			VelocityFlattenTextures = Outputs.VelocityFlattenTextures;
 
-			if (PassSequence.IsEnabled(EPass::VisualizeTemporalUpscaler))
+			UE::Renderer::TemporalUpscaler::FEndpointInputs EndpointInputs;
+			EndpointInputs.TAAConfig = TAAConfig;
+			EndpointInputs.SceneColor = UpscalerPassInputs.SceneColor;
+			EndpointInputs.SceneDepth = UpscalerPassInputs.SceneDepth;
+			if (TAAConfig == EMainTAAPassConfig::TSR)
 			{
-				VisualizeTemporalUpscalerInputs.TAAConfig = TAAConfig;
-				VisualizeTemporalUpscalerInputs.UpscalerUsed = View.Family->GetTemporalUpscalerInterface();
-				VisualizeTemporalUpscalerInputs.Inputs = UpscalerPassInputs;
-				VisualizeTemporalUpscalerInputs.Outputs = Outputs;
+				if (PostDOFTranslucencyResources.IsValid())
+				{
+					EndpointInputs.Translucency = FScreenPassTexture(PostDOFTranslucencyResources.ColorTexture.Resolve, PostDOFTranslucencyResources.ViewRect);
+				}
+				// Without the flickering luma measurement, the texture holds only thin geometry coverage, or nothing.
+				if (ShouldAddTSRMainFlickeringLumaPass())
+				{
+					EndpointInputs.FlickeringLuma = TSRFlickeringInput;
+				}
 			}
+			EndpointInputs.Output = Outputs.FullRes;
+			UE::Renderer::TemporalUpscaler::RespondToEndpointRequests(GraphBuilder, View, &EndpointInputs);
 		}
 		else if (ReflectionsMethod == EReflectionsMethod::SSR)
 		{
@@ -1310,6 +1304,11 @@ void AddPostProcessingPasses(
 			}
 		}
 
+		if (TAAConfig == EMainTAAPassConfig::Disabled)
+		{
+			// We skipped the branch that handles requests above, so do it now.
+			UE::Renderer::TemporalUpscaler::RespondToEndpointRequests(GraphBuilder, View, nullptr);
+		}
 
 		ensure(SceneColorSlice.ViewRect.Size() == PostTAAViewSize);
 
@@ -1360,18 +1359,10 @@ void AddPostProcessingPasses(
 				PassInputs.LensDistortionLUT = View.LensDistortionLUT;
 			}
 
-			// Motion blur visualization replaces motion blur when enabled.
-			if (bVisualizeMotionBlur)
-			{
-				SceneColorSlice = AddVisualizeMotionBlurPass(GraphBuilder, View, PassInputs);
-			}
-			else
-			{
-				FMotionBlurOutputs PassOutputs = AddMotionBlurPass(GraphBuilder, View, PassInputs);
-				SceneColorSlice = PassOutputs.FullRes;
-				HalfResSceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, PassOutputs.HalfRes);
-				QuarterResSceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, PassOutputs.QuarterRes);
-			}
+			FMotionBlurOutputs PassOutputs = AddMotionBlurPass(GraphBuilder, View, PassInputs);
+			SceneColorSlice = PassOutputs.FullRes;
+			HalfResSceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, PassOutputs.HalfRes);
+			QuarterResSceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, PassOutputs.QuarterRes);
 		}
 		else if (PostMotionBlurTranslucencyResources.IsValid())
 		{
@@ -1890,6 +1881,8 @@ void AddPostProcessingPasses(
 		PassSequence.SetEnabled(EPass::VisualizeDepthOfField, false);
 		PassSequence.Finalize();
 
+		UE::Renderer::TemporalUpscaler::RespondToEndpointRequests(GraphBuilder, View, nullptr);
+
 		{
 			FPostProcessMaterialInputs PostProcessMaterialInputs = GetPostProcessMaterialInputs(FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor));
 			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorBeforeFog, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
@@ -2143,14 +2136,6 @@ void AddPostProcessingPasses(
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLumenPTOverview, OverrideOutput);
 		SceneColor = LumenPT::AddVisualizePass(GraphBuilder, View, ViewIndex, SceneColor, SceneDepth, OverrideOutput, LumenPTFrameTemporaries);
-	}
-
-	if (PassSequence.IsEnabled(EPass::VisualizeTemporalUpscaler))
-	{
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeTemporalUpscaler, VisualizeTemporalUpscalerInputs.OverrideOutput);
-		VisualizeTemporalUpscalerInputs.SceneColor = SceneColor;
-
-		SceneColor = AddVisualizeTemporalUpscalerPass(GraphBuilder, View, VisualizeTemporalUpscalerInputs);
 	}
 
 	if (PassSequence.IsEnabled(EPass::HMDDistortion))
@@ -2743,6 +2728,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 	
 	//The input scene color has been encoded to non-linear space and needs to decode somewhere if MSAA enabled on Metal platform
 	bool bMetalMSAAHDRDecode = GSupportsShaderFramebufferFetch && IsMetalMobilePlatform(View.GetShaderPlatform()) && GetDefaultMSAACount(ERHIFeatureLevel::ES3_1) > 1;
+	bool bAnsweredTemporalUpscalerRequests = false;
 
 	// add the passes we want to add to the graph (commenting a line means the pass is not inserted into the graph) ---------
 
@@ -3386,6 +3372,14 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 				unimplemented();
 			}
 			SceneColor = FScreenPassTexture(Outputs.FullRes);
+
+			UE::Renderer::TemporalUpscaler::FEndpointInputs EndpointInputs;
+			EndpointInputs.TAAConfig = TAAConfig;
+			EndpointInputs.SceneColor = UpscalerPassInputs.SceneColor;
+			EndpointInputs.SceneDepth = UpscalerPassInputs.SceneDepth;
+			EndpointInputs.Output = Outputs.FullRes;
+			UE::Renderer::TemporalUpscaler::RespondToEndpointRequests(GraphBuilder, View, &EndpointInputs);
+			bAnsweredTemporalUpscalerRequests = true;
 		}
 		else if (IsMobileSSREnabled(View))
 		{
@@ -3426,6 +3420,11 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		PassSequence.Finalize();
 	}
 
+	if (!bAnsweredTemporalUpscalerRequests)
+	{
+		// We skipped the branch that handles requests above, so do it now.
+		UE::Renderer::TemporalUpscaler::RespondToEndpointRequests(GraphBuilder, View, nullptr);
+	}
 
 	AddPostProcessMaterialPass(BL_SceneColorBeforeBloom);
 

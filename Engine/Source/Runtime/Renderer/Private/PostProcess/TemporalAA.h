@@ -193,11 +193,14 @@ bool NeedTSRAntiFlickeringPass(const FViewInfo& View);
 
 bool NeedTSRThinGeometryDetectionPass(const FViewInfo& View);
 
+/** Returns whether TSR measures the flickering luma, in slice 0 of AddTSRMeasureFlickeringLuma's texture. */
+bool ShouldAddTSRMainFlickeringLumaPass();
+
+/** Returns whether TSR processes the alpha channel (r.TSR.AlphaChannel, by default r.PostProcessing.PropagateAlpha). */
+bool IsTSRAlphaChannelEnabled();
+
 /** Returns whether TSR needs the bits set by translucent clipped depth pass*/
 bool NeedTSRTranslucentClippedDepthPass(const FViewInfo& View);
-
-/** Returns whether TSR internal visualization is enabled on the view. */
-bool IsVisualizeTSREnabled(const FViewInfo& View);
 
 /** Measure different metrics of the scene for anti-flickering */
 FScreenPassTexture AddTSRMainAntiFlickeringPass(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FScreenPassTexture SceneColor, const FSceneTextures& SceneTextures);
@@ -289,8 +292,6 @@ struct FTSRPassConfig
 	
 	bool  MotionBlurValidInCurrentFrame = true;
 
-	int32  Visualize = -1;
-
 	ETSRPassConfig Pass = ETSRPassConfig::MainUpsampling;
 };
 
@@ -308,24 +309,6 @@ FDefaultTemporalUpscaler::FOutputs AddMainTemporalSuperResolutionPasses(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FDefaultTemporalUpscaler::FInputs& PassInputs);
-
-/** Interface for the VisualizeTSR showflag. */
-struct FVisualizeTemporalUpscalerInputs
-{
-	// [Optional] Render to the specified output. If invalid, a new texture is created and returned.
-	FScreenPassRenderTarget OverrideOutput;
-
-	// Scene color.
-	FScreenPassTexture SceneColor;
-
-	// Temporal upscaler used and its inputs and outputs.
-	EMainTAAPassConfig TAAConfig = EMainTAAPassConfig::Disabled;
-	const UE::Renderer::Private::ITemporalUpscaler* UpscalerUsed = nullptr;
-	FDefaultTemporalUpscaler::FInputs Inputs;
-	FDefaultTemporalUpscaler::FOutputs Outputs;
-};
-
-FScreenPassTexture AddVisualizeTemporalUpscalerPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeTemporalUpscalerInputs& Inputs);
 
 UE::Renderer::Private::IMegaFilters::FOutputs AddMegaFiltersPass(
 	FRDGBuilder& GraphBuilder, 

@@ -29,6 +29,7 @@
 #include "SkyAtmosphereVisualization.h"
 #include "SparseVolumeTextureStreamingVisualization.h"
 #include "SubsurfaceVisualization.h"
+#include "TemporalUpscalerVisualization.h"
 #include "ToonProfileVisualization.h"
 #include "VirtualShadowMaps/VirtualShadowMapVisualization.h"
 #include "VisualizeTexture.h"
@@ -385,6 +386,7 @@ namespace UE::Renderer::ViewModes
 			DistanceField::ViewModes::CreateRenderTargetCompositor(),
 			LocalExposure::ViewModes::CreateRenderTargetCompositor(),
 			MotionVectors::ViewModes::CreateRenderTargetCompositor(),
+			TemporalUpscaler::ViewModes::CreateRenderTargetCompositor(),
 			EyeAdaptation::ViewModes::CreateRenderTargetCompositor(),
 			ColorScopes::ViewModes::CreateRenderTargetCompositor(),
 			DepthOfField::ViewModes::CreateRenderTargetCompositor(),

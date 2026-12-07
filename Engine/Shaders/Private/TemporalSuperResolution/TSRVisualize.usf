@@ -28,6 +28,9 @@ static tsr_half3 kPink   = tsr_half3(1.00, 0.10, 0.50);
 
 //------------------------------------------------------- PARAMETERS
 
+// Request pixels are in the requested texture, a crop of TSR's output at another scale. Output pixels are in TSR's output, at the
+// secondary resolution, which the visualizations sample.
+FScreenTransform RequestPixelPosToOutputPixelPos;
 FScreenTransform OutputPixelPosToScreenPos;
 FScreenTransform ScreenPosToHistoryUV;
 FScreenTransform ScreenPosToInputPixelPos;
@@ -38,6 +41,8 @@ float2 MoireHistoryUVBilinearMax;
 float4x4 ClipToResurrectionClip;
 uint2 OutputViewRectMin;
 uint2 OutputViewRectMax;
+uint2 RequestViewRectMin;
+uint2 RequestViewRectMax;
 uint VisualizeId;
 uint bCanResurrectHistory;
 uint bCanSpatialAntiAlias;
@@ -612,11 +617,16 @@ void VisualizeCS(
 
 	Debug = 0.0;
 	
-	FContext Ctx;
-	Ctx.OutputPixelPos = (
-		tsr_short2(OutputViewRectMin) +
+	tsr_short2 RequestPixelPos = (
+		tsr_short2(RequestViewRectMin) +
 		tsr_short2(GroupId) * tsr_short2(TILE_SIZE, TILE_SIZE) +
 		Map8x8Tile2x2Lane(GroupThreadIndex));
+
+	const tsr_short2 ClampedRequestPixelPos = min(RequestPixelPos, tsr_short2(RequestViewRectMax) - tsr_short2(1, 1));
+
+	FContext Ctx;
+	Ctx.OutputPixelPos = tsr_short2(floor(ApplyScreenTransform(float2(ClampedRequestPixelPos) + 0.5, RequestPixelPosToOutputPixelPos)));
+	Ctx.OutputPixelPos = clamp(Ctx.OutputPixelPos, tsr_short2(OutputViewRectMin), tsr_short2(OutputViewRectMax) - tsr_short2(1, 1));
 	Ctx.ScreenPos = ApplyScreenTransform(float2(Ctx.OutputPixelPos), OutputPixelPosToScreenPos);
 	Ctx.InputUV = ApplyScreenTransform(ApplyLensDistortionOnScreenPos(UndistortingDisplacementTexture, Ctx.ScreenPos), ScreenPosToInputUV);
 	Ctx.InputUV = fastClamp(Ctx.InputUV, InputInfo_UVViewportBilinearMin, InputInfo_UVViewportBilinearMax);
@@ -708,13 +718,13 @@ void VisualizeCS(
 	}
 
 	{
-		tsr_short2 OutputPixelPos = InvalidateOutputPixelPos(Ctx.OutputPixelPos, OutputViewRectMax);
+		RequestPixelPos = InvalidateOutputPixelPos(RequestPixelPos, RequestViewRectMax);
 		
-		Output[OutputPixelPos] = tsr_half4(OutputColor, 0.0);
+		Output[RequestPixelPos] = tsr_half4(OutputColor, 0.0);
 		
 		#if DEBUG_OUTPUT
 		{
-			DebugOutput[tsr_short3(OutputPixelPos, 0)] = Debug;
+			DebugOutput[tsr_short3(RequestPixelPos, 0)] = Debug;
 		}
 		#endif
 	}

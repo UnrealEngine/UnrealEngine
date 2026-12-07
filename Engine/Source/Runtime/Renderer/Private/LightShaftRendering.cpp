@@ -115,8 +115,7 @@ bool ShouldRenderLightShafts(const FSceneViewFamily& ViewFamily)
 		&& !ViewFamily.UseDebugViewPS()
 		&& !ViewFamily.EngineShowFlags.VisualizeDOF
 		&& !ViewFamily.EngineShowFlags.VisualizeBuffer
-		&& !ViewFamily.EngineShowFlags.VisualizeHDR
-		&& !ViewFamily.EngineShowFlags.VisualizeMotionBlur;
+		&& !ViewFamily.EngineShowFlags.VisualizeHDR;
 }
 
 bool ShouldRenderLightShaftsForLight(const FViewInfo& View, const FLightSceneProxy& LightSceneProxy)

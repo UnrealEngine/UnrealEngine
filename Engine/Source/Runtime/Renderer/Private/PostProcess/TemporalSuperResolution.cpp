@@ -12,7 +12,8 @@
 #include "SceneTextureParameters.h"
 #include "PixelShaderUtils.h"
 #include "ShaderPlatformCachedIniValue.h"
-#include "PostProcess/PostProcessVisualizeBuffer.h"
+#include "Visualization/RenderTargetViewModeCompositor.h"
+#include "Visualization/TemporalUpscalerVisualization.h"
 #include "DynamicResolutionState.h"
 #include "ShaderPermutationUtils.h"
 #include "Quantization.h"
@@ -20,11 +21,6 @@
 #include "ShaderCompilerCore.h"
 #include "UnrealEngine.h"
 #include "ShowFlags/PostProcessShowFlags.h"
-
-#define VISUALIZE_TSR_SHOW_FLAGS(Flag, FixedFlag) \
-	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeTSRSF", "Temporal Super Resolution"), .DefaultOn = EShowFlagInitModes::None)
-
-UE_DEFINE_MODULAR_SHOW_FLAGS(FVisualizeTSRShowFlags, VisualizeTSR, SFG_Visualize, VISUALIZE_TSR_SHOW_FLAGS)
 
 #define COMPILE_TSR_DEBUG_PASSES (!UE_BUILD_SHIPPING)
 
@@ -1595,6 +1591,7 @@ class FTSRVisualizeCS : public FTSRShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FTSRCommonParameters, CommonParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FTSRPrevHistoryParameters, PrevHistoryParameters)
+		SHADER_PARAMETER(FScreenTransform, RequestPixelPosToOutputPixelPos)
 		SHADER_PARAMETER(FScreenTransform, OutputPixelPosToScreenPos)
 		SHADER_PARAMETER(FScreenTransform, ScreenPosToHistoryUV)
 		SHADER_PARAMETER(FScreenTransform, ScreenPosToInputPixelPos)
@@ -1605,6 +1602,8 @@ class FTSRVisualizeCS : public FTSRShader
 		SHADER_PARAMETER(FMatrix44f, ClipToResurrectionClip)
 		SHADER_PARAMETER(FIntPoint, OutputViewRectMin)
 		SHADER_PARAMETER(FIntPoint, OutputViewRectMax)
+		SHADER_PARAMETER(FIntPoint, RequestViewRectMin)
+		SHADER_PARAMETER(FIntPoint, RequestViewRectMax)
 		SHADER_PARAMETER(int32, VisualizeId)
 		SHADER_PARAMETER(int32, bCanResurrectHistory)
 		SHADER_PARAMETER(int32, bCanSpatialAntiAlias)
@@ -1867,22 +1866,16 @@ bool ShouldAddTSRMainFlickeringLumaPass()
 		(CVarTSRThinGeometryCoverageMinKeepLineContrast.GetValueOnRenderThread() > 0 && ShouldAddTSRMainThinGeometryCoveragePass());
 }
 
+bool IsTSRAlphaChannelEnabled()
+{
+	const int32 AlphaChannel = CVarTSRAlphaChannel.GetValueOnRenderThread();
+	return AlphaChannel >= 0 ? (AlphaChannel > 0) : IsPostProcessingWithAlphaChannelSupported();
+}
+
 int32 GetTSRMainFlickeringLumaTextureArraySize()
 {
 	return FMath::Max(1, static_cast<int32>(ShouldAddTSRMainFlickeringLumaPass()) + static_cast<int32>(ShouldAddTSRMainThinGeometryCoveragePass()));
 };
-
-bool IsVisualizeTSREnabled(const FViewInfo& View)
-#if UE_BUILD_OPTIMIZED_SHOWFLAGS
-{
-	return false;
-}
-#else
-{
-	int32 VisualizeSettings = CVarTSRVisualize.GetValueOnRenderThread();
-	return GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR && (View.Family->EngineShowFlags.As<FVisualizeTSRShowFlags>().Enabled || VisualizeSettings != -1);
-}
-#endif
 
 FScreenPassTexture AddTSRMeasureFlickeringLuma(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FScreenPassTexture SceneColor, const FViewInfo* View)
 {
@@ -2106,11 +2099,6 @@ FTSRPassConfig GetTSRMainPassConfig(const FViewInfo& View)
 		bool MotionVectorSimulation = CVar ? CVar->GetInt() != 0 : false;
 		PassConfig.MotionBlurValidInCurrentFrame = (MotionVectorSimulation || (!View.bCameraCut && !View.bPrevTransformsReset));
 	}
-#if UE_BUILD_OPTIMIZED_SHOWFLAGS
-	PassConfig.Visualize = false;
-#else
-	PassConfig.Visualize = CVarTSRVisualize.GetValueOnRenderThread();
-#endif
 
 	PassConfig.Pass = (View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::TemporalUpscale) ? ETSRPassConfig::MainUpsampling : ETSRPassConfig::Main;
 
@@ -4032,275 +4020,218 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		}
 	}
 
-#if !UE_BUILD_OPTIMIZED_SHOWFLAGS
-	if (IsVisualizeTSREnabled(View))
+#if UE_WITH_RENDER_VISUALIZATION
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "VisualizeTSR %dx%d", OutputRect.Width(), OutputRect.Height());
+		using namespace UE::Renderer::Requests;
+		using UE::Renderer::TSR::EVisualization;
 
-		enum class EVisualizeId : int32
+		struct FVisualizationEndpoint
 		{
-			ReprojectionFieldOverview = -3,
-			Overview = -2,
-			ShowFlag = -1,
-			HistorySampleCount = 0,
-			ParallaxDisocclusionMask = 1,
-			HistoryRejection = 2,
-			HistoryClamp = 3,
-			ResurrectionMask = 4,
-			ResurrectedColor = 5,
-			SpatialAntiAliasingMask = 6,
-			AntiFlickering = 7,
-			ReprojectionFieldSummary = 8,
-			ReprojectionFieldOffset = 9,
-			ReprojectionFieldOffsetCoverage = 10,
-			ReprojectionFieldAA = 11,
-			ReprojectionFieldNullJacobian = 12,
-			ReprojectionFieldClampedJacobian = 13,
-			ReprojectionFieldDilatedJacobian = 14,
-			ThinGeometry = 15,
-			Outline = 16,
-			OutlineHistory = 17,
-			OutlineDeltaV = 18,
-			OutlineValidityFlip = 19,
-			MAX,
+			EVisualization Visualization;
+			FText Description;
 		};
 
-		static const TCHAR* kVisualizationName[] = {
-			TEXT("HistorySampleCount"),
-			TEXT("ParallaxDisocclusionMask"),
-			TEXT("HistoryRejection"),
-			TEXT("HistoryClamp"),
-			TEXT("ResurrectionMask"),
-			TEXT("ResurrectedColor"),
-			TEXT("SpatialAntiAliasingMask"),
-			TEXT("AntiFlickering"),
-			TEXT("ReprojectionFieldSummary"),
-			TEXT("ReprojectionFieldOffset"),
-			TEXT("ReprojectionFieldOffsetCoverage"),
-			TEXT("ReprojectionFieldAA"),
-			TEXT("ReprojectionFieldNullJacobian"),
-			TEXT("ReprojectionFieldClampedJacobian"),
-			TEXT("ReprojectionFieldDilatedJacobian"),
-			TEXT("ThinGeometry"),
-			TEXT("Outline"),
-			TEXT("OutlineHistory"),
-			TEXT("OutlineDeltaV"),
-			TEXT("OutlineValidityFlip")
+		// Concatenated into each literal, rather than formatted, as the descriptions are offered every frame for each view.
+#define TSR_VISUALIZATION_COLOR_DESCRIPTION "\n" \
+			"Color: at TSR's output resolution, PF_FloatRGBA with r.TSR.AlphaChannel, else PF_FloatR11G11B10; scene-referred\n" \
+			"linear, pre-exposed like scene color before the tonemapper (the colors are meant to be tonemapped); alpha 0.\n" \
+			"Data: the pre-exposure."
+
+		static const FVisualizationEndpoint Endpoints[] = {
+			{ EVisualization::HistorySampleCount, INVTEXT(
+				"Number of samples accumulated in the history, to tune r.TSR.ShadingRejection.SampleCount and\n"
+				"r.TSR.Velocity.WeightClampingSampleCount." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::ParallaxDisocclusionMask, INVTEXT("Parallax disocclusion, from the depth and velocity buffers." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::HistoryRejection, INVTEXT("Mask where the history is rejected." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::HistoryClamp, INVTEXT("Mask where the history is clamped." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::ResurrectionMask, INVTEXT("Mask where the history is resurrected (r.TSR.Resurrection=1)." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::ResurrectedColor, INVTEXT(
+				"Mask where the history is resurrected, over the resurrected frame, to tune r.TSR.Resurrection.PersistentFrameInterval.\n"
+				"Only offered when the history can be resurrected." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::SpatialAntiAliasingMask, INVTEXT("Mask where spatial anti-aliasing is computed, in green." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::AntiFlickering, INVTEXT(
+				"Where the flickering temporal analysis takes effect (r.TSR.ShadingRejection.Flickering=1): orange and red, pink where\n"
+				"it is disabled." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::ReprojectionFieldSummary, INVTEXT("Summary of the reprojection field: the jacobian on X in green, on Y in blue." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::ReprojectionFieldOffset, INVTEXT("The reprojection field's dilating offset applied in the history update." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::ReprojectionFieldOffsetCoverage, INVTEXT(
+				"Coverage of the reprojection field's dilating offset: red close to 0, green close to 1, blue fully dilated to 1 without\n"
+				"spatial anti-aliasing from the depth buffer." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::ReprojectionFieldAA, INVTEXT(
+				"Mask where the reprojection field is anti-aliased from the depth buffer, in green, to tune\n"
+				"r.TSR.ReprojectionField.AntiAliasPixelSpeed." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::ReprojectionFieldNullJacobian, INVTEXT("Mask where the pixel's jacobian is null in the reprojection field, in orange." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::ReprojectionFieldClampedJacobian, INVTEXT(
+				"Mask where the pixel's jacobian reached its encoding limit in the reprojection field, in red." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::ReprojectionFieldDilatedJacobian, INVTEXT(
+				"Mask where the reprojected history is upscaled (red) or downscaled (green) by the reprojection field's jacobian." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::ThinGeometry, INVTEXT(
+				"Thin geometry detection: edge lines red, potential cluster holes with partial coverage green, others yellow. Only offered\n"
+				"with r.TSR.ThinGeometryDetection." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::Outline, INVTEXT(
+				"TSR outline path (Outline Lerp node): this frame's lines darken the view; red = outline history invalid, orange = moving\n"
+				"silhouette ring, cyan = next to a depth silhouette (never responsive), green = responsive (history clamped to the frame),\n"
+				"pink = camera cut, half gray = outline path off." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::OutlineHistory, INVTEXT(
+				"TSR outline history alone: accumulated line coverage (white = no line, black = full line, out of focus hidden), half gray =\n"
+				"outline path off." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::OutlineDeltaV, INVTEXT(
+				"TSR outline ring classifier input: delta-v white / yellow (above half the threshold) / orange (above\n"
+				"r.TSR.Outline.MovingSilhouetteThreshold), depth dilation marks cyan, marks above the threshold (the ring) red, invalid blue." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
+			{ EVisualization::OutlineValidityFlip, INVTEXT(
+				"TSR outline history validity change: red = reset this frame, orange = dropped, green = refilling, white = full; darker\n"
+				"where the history holds a line." TSR_VISUALIZATION_COLOR_DESCRIPTION) },
 		};
-		static_assert(UE_ARRAY_COUNT(kVisualizationName) == int32(EVisualizeId::MAX), "kVisualizationName doesn't match EVisualizeId");
+#undef TSR_VISUALIZATION_COLOR_DESCRIPTION
+		static_assert(UE_ARRAY_COUNT(Endpoints) == int32(EVisualization::MAX), "Endpoints doesn't match EVisualization");
 
-		const EVisualizeId Visualization = EVisualizeId(FMath::Clamp(PassConfig.Visualize, int32(EVisualizeId::ReprojectionFieldOverview), int32(EVisualizeId::MAX) - 1));
-		const bool bIsOverviewVisualize =
-			Visualization == EVisualizeId::ShowFlag ||
-			Visualization == EVisualizeId::Overview ||
-			Visualization == EVisualizeId::ReprojectionFieldOverview;
-		
-		FIntRect VisualizeRect = bIsOverviewVisualize ? FIntRect(OutputRect.Min + OutputRect.Size() / 4, OutputRect.Min + (OutputRect.Size() * 3) / 4) : OutputRect;
-
-		auto Visualize = [&](EVisualizeId VisualizeId, FString Label)
+		FBroker& Broker = FBroker::Get(View);
+		for (const FVisualizationEndpoint& Endpoint : Endpoints)
 		{
-			check(int32(VisualizeId) >= 0);
+			if ((Endpoint.Visualization == EVisualization::ResurrectedColor && !bCanResurrectHistory)
+				|| (Endpoint.Visualization == EVisualization::ThinGeometry && !PassConfig.ThinGeometryDetectionEnable))
+			{
+				continue;
+			}
 
-			FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(
+			const FName EndpointName = UE::Renderer::TSR::GetVisualizationEndpoint(Endpoint.Visualization);
+			const TConstArrayView<const FRequest*> Requests = Broker.Offer(View, {
+				.EndpointName = EndpointName,
+				.PrimaryOutput = UE::Renderer::TSR::VisualizationEndpointOutput,
+				.Description = Endpoint.Description });
+			if (Requests.IsEmpty())
+			{
+				continue;
+			}
+
+			RDG_EVENT_SCOPE(GraphBuilder, "%s", *EndpointName.ToString());
+
+			const FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(
 				OutputExtent,
 				ColorFormat,
 				FClearValueBinding::None,
-				/* InFlags = */ TexCreate_ShaderResource | TexCreate_UAV | ((VisualizeId == EVisualizeId::Outline || VisualizeId == EVisualizeId::OutlineHistory || VisualizeId == EVisualizeId::OutlineDeltaV || VisualizeId == EVisualizeId::OutlineValidityFlip) ? TexCreate_RenderTargetable : TexCreate_None));
+				/* InFlags = */ TexCreate_ShaderResource | TexCreate_UAV);
 
-			FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("TSR.Visualize"));
-
-			FTSRVisualizeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FTSRVisualizeCS::FParameters>();
-			PassParameters->CommonParameters = CommonParameters;
-			PassParameters->PrevHistoryParameters = PrevHistoryParameters;
-			PassParameters->OutputPixelPosToScreenPos = (FScreenTransform::Identity - OutputRect.Min + 0.5f) / OutputRect.Size() * FScreenTransform::ViewportUVToScreenPos;
-			PassParameters->ScreenPosToHistoryUV = FScreenTransform::ChangeTextureBasisFromTo(HistoryExtent, FIntRect(FIntPoint::ZeroValue, HistorySize), FScreenTransform::ETextureBasis::ScreenPosition, FScreenTransform::ETextureBasis::TextureUV);
-			PassParameters->ScreenPosToInputPixelPos = FScreenTransform::ChangeTextureBasisFromTo(InputExtent, InputRect, FScreenTransform::ETextureBasis::ScreenPosition, FScreenTransform::ETextureBasis::TexelPosition);
-			PassParameters->ScreenPosToInputUV = FScreenTransform::ChangeTextureBasisFromTo(InputExtent, InputRect, FScreenTransform::ETextureBasis::ScreenPosition, FScreenTransform::ETextureBasis::TextureUV);
+			FTSRVisualizeCS::FParameters SharedParameters;
+			SharedParameters.CommonParameters = CommonParameters;
+			SharedParameters.PrevHistoryParameters = PrevHistoryParameters;
+			SharedParameters.OutputPixelPosToScreenPos = (FScreenTransform::Identity - OutputRect.Min + 0.5f) / OutputRect.Size() * FScreenTransform::ViewportUVToScreenPos;
+			SharedParameters.OutputViewRectMin = OutputRect.Min;
+			SharedParameters.OutputViewRectMax = OutputRect.Max;
+			SharedParameters.ScreenPosToHistoryUV = FScreenTransform::ChangeTextureBasisFromTo(HistoryExtent, FIntRect(FIntPoint::ZeroValue, HistorySize), FScreenTransform::ETextureBasis::ScreenPosition, FScreenTransform::ETextureBasis::TextureUV);
+			SharedParameters.ScreenPosToInputPixelPos = FScreenTransform::ChangeTextureBasisFromTo(InputExtent, InputRect, FScreenTransform::ETextureBasis::ScreenPosition, FScreenTransform::ETextureBasis::TexelPosition);
+			SharedParameters.ScreenPosToInputUV = FScreenTransform::ChangeTextureBasisFromTo(InputExtent, InputRect, FScreenTransform::ETextureBasis::ScreenPosition, FScreenTransform::ETextureBasis::TextureUV);
 			{
 				FScreenPassTextureViewport PrevHistoryGuideViewport(History.GuideArray->Desc.Extent, InputHistory.InputViewportRect - InputHistory.InputViewportRect.Min);
-				PassParameters->ScreenPosToMoireHistoryUV = FScreenTransform::ChangeTextureBasisFromTo(PrevHistoryGuideViewport, FScreenTransform::ETextureBasis::ScreenPosition, FScreenTransform::ETextureBasis::TextureUV);
-				PassParameters->MoireHistoryUVBilinearMin = GetScreenPassTextureViewportParameters(PrevHistoryGuideViewport).UVViewportBilinearMin;
-				PassParameters->MoireHistoryUVBilinearMax = GetScreenPassTextureViewportParameters(PrevHistoryGuideViewport).UVViewportBilinearMax;
+				SharedParameters.ScreenPosToMoireHistoryUV = FScreenTransform::ChangeTextureBasisFromTo(PrevHistoryGuideViewport, FScreenTransform::ETextureBasis::ScreenPosition, FScreenTransform::ETextureBasis::TextureUV);
+				SharedParameters.MoireHistoryUVBilinearMin = GetScreenPassTextureViewportParameters(PrevHistoryGuideViewport).UVViewportBilinearMin;
+				SharedParameters.MoireHistoryUVBilinearMax = GetScreenPassTextureViewportParameters(PrevHistoryGuideViewport).UVViewportBilinearMax;
 			}
 
-			PassParameters->ClipToResurrectionClip = ClipToResurrectionClip;
-			PassParameters->OutputViewRectMin = VisualizeRect.Min;
-			PassParameters->OutputViewRectMax = VisualizeRect.Max;
-			PassParameters->VisualizeId = int32(VisualizeId);
-			PassParameters->bCanResurrectHistory = bCanResurrectHistory;
-			PassParameters->bCanSpatialAntiAlias = RejectionAntiAliasingQuality > 0;
-			PassParameters->bReprojectionField = bReprojectionField;
-			PassParameters->MaxHistorySampleCount = MaxHistorySampleCount;
-			PassParameters->OutputToHistoryResolutionFractionSquare = OutputToHistoryResolutionFractionSquare;
-			PassParameters->FlickeringFramePeriod = FlickeringFramePeriod;
-			PassParameters->ExposureOffsetFactor = PassConfig.ShadingRejectionExposureOffsetFactor;
+			SharedParameters.ClipToResurrectionClip = ClipToResurrectionClip;
+			SharedParameters.VisualizeId = int32(Endpoint.Visualization);
+			SharedParameters.bCanResurrectHistory = bCanResurrectHistory;
+			SharedParameters.bCanSpatialAntiAlias = RejectionAntiAliasingQuality > 0;
+			SharedParameters.bReprojectionField = bReprojectionField;
+			SharedParameters.MaxHistorySampleCount = MaxHistorySampleCount;
+			SharedParameters.OutputToHistoryResolutionFractionSquare = OutputToHistoryResolutionFractionSquare;
+			SharedParameters.FlickeringFramePeriod = FlickeringFramePeriod;
+			SharedParameters.ExposureOffsetFactor = PassConfig.ShadingRejectionExposureOffsetFactor;
 
-			PassParameters->PrevDistortingDisplacementTexture = PrevDistortingDisplacementTexture;
-			PassParameters->ResurrectedDistortingDisplacementTexture = ResurrectedDistortingDisplacementTexture;
-			PassParameters->UndistortingDisplacementTexture = BlackDummy;
+			SharedParameters.PrevDistortingDisplacementTexture = PrevDistortingDisplacementTexture;
+			SharedParameters.ResurrectedDistortingDisplacementTexture = ResurrectedDistortingDisplacementTexture;
+			SharedParameters.UndistortingDisplacementTexture = BlackDummy;
 			if (bLensDistortion && PassInputs.LensDistortionLUT.IsEnabled())
 			{
-				PassParameters->UndistortingDisplacementTexture = PassInputs.LensDistortionLUT.UndistortingDisplacementTexture;
+				SharedParameters.UndistortingDisplacementTexture = PassInputs.LensDistortionLUT.UndistortingDisplacementTexture;
 			}
 
-			PassParameters->InputTexture = PassInputs.SceneColor.Texture;
+			SharedParameters.InputTexture = PassInputs.SceneColor.Texture;
 			// Same condition as RejectShading.
 			if (PassInputs.FlickeringInputTexture.IsValid() && FlickeringFramePeriod > 0.0f)
 			{
 				ensure(InputRect == PassInputs.FlickeringInputTexture.ViewRect);
-				PassParameters->InputMoireLumaTexture = GraphBuilder.CreateSRV(
+				SharedParameters.InputMoireLumaTexture = GraphBuilder.CreateSRV(
 					FRDGTextureSRVDesc::CreateForSlice(PassInputs.FlickeringInputTexture.Texture, 0));
 			}
 			else
 			{
-				PassParameters->InputMoireLumaTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackDummy));
+				SharedParameters.InputMoireLumaTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackDummy));
 			}
-			PassParameters->InputSceneTranslucencyTexture = SeparateTranslucencyTexture;
-			PassParameters->SceneColorTexture = SceneColorOutputTextureSRV;
-			PassParameters->ClosestDepthTexture = ClosestDepthTexture;
-			PassParameters->ReprojectionBoundaryTexture = ReprojectionBoundaryTexture ? ReprojectionBoundaryTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackUintDummy));
-			PassParameters->ReprojectionJacobianTexture = ReprojectionJacobianTexture ? ReprojectionJacobianTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackUintDummy));
-			PassParameters->ReprojectionVectorTexture = ReprojectionVectorTexture;
-			PassParameters->IsMovingMaskTexture = IsMovingMaskTexture ? IsMovingMaskTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackUintDummy));
-			PassParameters->ThinGeometryTexture = PassConfig.ThinGeometryDetectionEnable ? ThinGeometryTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackUintDummy));
-			PassParameters->DecimateMaskTexture = DecimateMaskTexture;
-			PassParameters->HistoryRejectionTexture = HistoryRejectionTexture;
-			PassParameters->MoireHistoryTexture = MoireHistoryTexture ? MoireHistoryTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackDummy));
-			PassParameters->AntiAliasMaskTexture = AntiAliasMaskTexture ? AntiAliasMaskTexture : BlackUintDummy;
-			PassParameters->HistoryMetadataTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(History.MetadataArray, CurrentFrameSliceIndex));
-			PassParameters->bOutlineVisualize = bOutline ? 1 : 0;
-			PassParameters->bOutlineInputHistory = bOutlineInputHistory ? 1 : 0;
-			PassParameters->OutlineAccumulatedTexture = History.OutlineInputArray ? History.OutlineInputArray : BlackArrayDummy;
-			PassParameters->OutlineAccumulatedValidityTexture = History.OutlineInputValidityArray ? History.OutlineInputValidityArray : BlackArrayDummy;
-			PassParameters->HistoryOutlineTexture = (bOutline && History.OutlineArray) ? History.OutlineArray : BlackArrayDummy;
-			PassParameters->HistoryOutlineValidityTexture = (bOutline && History.OutlineValidityArray) ? History.OutlineValidityArray : BlackArrayDummy;
-			PassParameters->OutlineInputTexture = bOutline ? PassInputs.Outline.SideOutput.Texture : BlackUintDummy;
-			PassParameters->PrevHistoryOutlineValidityTexture = PrevHistory.OutlineValidityArray;
-			PassParameters->OutlineMovingSilhouetteThreshold = GetTSROutlineMovingSilhouetteThreshold();
-			PassParameters->OutlineFocusFadeRadius = bOutline ? PassInputs.Outline.Constants.FocusFadeRadius : 0.0f;
-			PassParameters->OutlineDepthTexture = (bOutline && History.DepthArray) ? History.DepthArray : BlackArrayDummy;
+			SharedParameters.InputSceneTranslucencyTexture = SeparateTranslucencyTexture;
+			SharedParameters.SceneColorTexture = SceneColorOutputTextureSRV;
+			SharedParameters.ClosestDepthTexture = ClosestDepthTexture;
+			SharedParameters.ReprojectionBoundaryTexture = ReprojectionBoundaryTexture ? ReprojectionBoundaryTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackUintDummy));
+			SharedParameters.ReprojectionJacobianTexture = ReprojectionJacobianTexture ? ReprojectionJacobianTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackUintDummy));
+			SharedParameters.ReprojectionVectorTexture = ReprojectionVectorTexture;
+			SharedParameters.IsMovingMaskTexture = IsMovingMaskTexture ? IsMovingMaskTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackUintDummy));
+			SharedParameters.ThinGeometryTexture = PassConfig.ThinGeometryDetectionEnable ? ThinGeometryTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackUintDummy));
+			SharedParameters.DecimateMaskTexture = DecimateMaskTexture;
+			SharedParameters.HistoryRejectionTexture = HistoryRejectionTexture;
+			SharedParameters.MoireHistoryTexture = MoireHistoryTexture ? MoireHistoryTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackDummy));
+			SharedParameters.AntiAliasMaskTexture = AntiAliasMaskTexture ? AntiAliasMaskTexture : BlackUintDummy;
+			SharedParameters.HistoryMetadataTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(History.MetadataArray, CurrentFrameSliceIndex));
+			SharedParameters.bOutlineVisualize = bOutline ? 1 : 0;
+			SharedParameters.bOutlineInputHistory = bOutlineInputHistory ? 1 : 0;
+			SharedParameters.OutlineAccumulatedTexture = History.OutlineInputArray ? History.OutlineInputArray : BlackArrayDummy;
+			SharedParameters.OutlineAccumulatedValidityTexture = History.OutlineInputValidityArray ? History.OutlineInputValidityArray : BlackArrayDummy;
+			SharedParameters.HistoryOutlineTexture = (bOutline && History.OutlineArray) ? History.OutlineArray : BlackArrayDummy;
+			SharedParameters.HistoryOutlineValidityTexture = (bOutline && History.OutlineValidityArray) ? History.OutlineValidityArray : BlackArrayDummy;
+			SharedParameters.OutlineInputTexture = bOutline ? PassInputs.Outline.SideOutput.Texture : BlackUintDummy;
+			SharedParameters.PrevHistoryOutlineValidityTexture = PrevHistory.OutlineValidityArray;
+			SharedParameters.OutlineMovingSilhouetteThreshold = GetTSROutlineMovingSilhouetteThreshold();
+			SharedParameters.OutlineFocusFadeRadius = bOutline ? PassInputs.Outline.Constants.FocusFadeRadius : 0.0f;
+			SharedParameters.OutlineDepthTexture = (bOutline && History.DepthArray) ? History.DepthArray : BlackArrayDummy;
 			if (PrevHistory.ColorArray == BlackArrayDummy)
 			{
-				PassParameters->ResurrectedHistoryColorTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(PrevHistory.ColorArray, 0));
+				SharedParameters.ResurrectedHistoryColorTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(PrevHistory.ColorArray, 0));
 			}
 			else
 			{
-				PassParameters->ResurrectedHistoryColorTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(PrevHistory.ColorArray, bCanResurrectHistory ? ResurrectionFrameSliceIndex : PrevFrameSliceIndex));
+				SharedParameters.ResurrectedHistoryColorTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(PrevHistory.ColorArray, bCanResurrectHistory ? ResurrectionFrameSliceIndex : PrevFrameSliceIndex));
 			}
 
-			PassParameters->Output = GraphBuilder.CreateUAV(OutputTexture);
-			PassParameters->DebugOutput = CreateDebugUAV(OutputExtent, TEXT("Debug.TSR.Visualize"));
+			FTSRVisualizationResponseData Data;
+			Data.PreExposure = View.PreExposure;
+			const FInstancedStruct ResponseData = FInstancedStruct::Make(Data);
 
 			TShaderMapRef<FTSRVisualizeCS> ComputeShader(View.ShaderMap);
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("TSR Visualize(%s) %dx%d", kVisualizationName[int32(VisualizeId)], VisualizeRect.Width(), VisualizeRect.Height()),
-				AsyncComputePasses >= 3 ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
-				ComputeShader,
-				PassParameters,
-				FComputeShaderUtils::GetGroupCount(VisualizeRect.Size(), 8));
-
-			FVisualizeBufferTile Tile;
-			Tile.Input = FScreenPassTexture(OutputTexture, VisualizeRect);
-			Tile.Label = FString::Printf(TEXT("%s (r.TSR.Visualize=%d)"), *Label, int32(VisualizeId));
-			return Tile;
-		};
-
-		FRDGTextureRef OutputTexture;
-		if (bIsOverviewVisualize)
-		{
-			TArray<FVisualizeBufferTile> Tiles;
-			Tiles.SetNum(16);
-			if (Visualization == EVisualizeId::Overview || Visualization == EVisualizeId::ShowFlag)
+			for (const FRequest* Request : Requests)
 			{
-				Tiles[4 * 0 + 0] = Visualize(EVisualizeId::HistorySampleCount, TEXT("Accumulated Sample Count"));
-				Tiles[4 * 0 + 1] = Visualize(EVisualizeId::ParallaxDisocclusionMask, TEXT("Parallax Disocclusion"));
-				Tiles[4 * 0 + 2] = Visualize(EVisualizeId::HistoryRejection, TEXT("History Rejection"));
-				Tiles[4 * 0 + 3] = Visualize(EVisualizeId::HistoryClamp, TEXT("History Clamp"));
-				Tiles[4 * 1 + 0] = Visualize(EVisualizeId::ResurrectionMask, TEXT("Resurrection Mask"));
-				if (bCanResurrectHistory)
+				// Only the pixels the request shows are computed, e.g. the center of the view at a reduced scale for an overview tile.
+				FOutputTextureMapping Mapping;
+				if (!Broker.MapOutputTexture(GraphBuilder, *Request, UE::Renderer::TSR::VisualizationEndpointOutput, FScreenPassTextureViewport(OutputExtent, OutputRect),
+					OutputDesc, Mapping))
 				{
-					Tiles[4 * 2 + 0] = Visualize(EVisualizeId::ResurrectedColor, TEXT("Resurrected Frame"));
+					continue;
 				}
-				Tiles[4 * 3 + 0] = Visualize(EVisualizeId::SpatialAntiAliasingMask, TEXT("Spatial Anti-Aliasing"));
-				Tiles[4 * 3 + 1] = Visualize(EVisualizeId::ReprojectionFieldSummary, TEXT("Reprojection Field"));
-				Tiles[4 * 3 + 1].Label = FString::Printf(TEXT("Reprojection Field (r.TSR.Visualize=%d)"), int32(EVisualizeId::ReprojectionFieldOverview));
-				Tiles[4 * 1 + 3] = Visualize(EVisualizeId::AntiFlickering, TEXT("Flickering Temporal Analysis"));
-				if (PassConfig.ThinGeometryDetectionEnable)
-				{
-					Tiles[4 * 2 + 3] = Visualize(EVisualizeId::ThinGeometry, TEXT("Thin Geometry Detection"));
-				}
-			}
-			else if (Visualization == EVisualizeId::ReprojectionFieldOverview)
-			{
-				Tiles[4 * 0 + 0] = Visualize(EVisualizeId::ReprojectionFieldSummary, TEXT("Reprojection Field Summary"));
-				Tiles[4 * 0 + 1] = Visualize(EVisualizeId::ReprojectionFieldNullJacobian, TEXT("Reprojection Field's Null Jacobian"));
-				Tiles[4 * 0 + 2] = Visualize(EVisualizeId::ReprojectionFieldClampedJacobian, TEXT("Reprojection Field's Clamped Jacobian"));
-				Tiles[4 * 0 + 3] = Visualize(EVisualizeId::ReprojectionFieldDilatedJacobian, TEXT("Reprojection Field's Dilated Jacobian"));
-				Tiles[4 * 1 + 0] = Visualize(EVisualizeId::ReprojectionFieldOffset, TEXT("Reprojection Field's Offset"));
-				Tiles[4 * 2 + 0] = Visualize(EVisualizeId::ReprojectionFieldOffsetCoverage, TEXT("Reprojection Field's Offset Coverage"));
-				Tiles[4 * 3 + 0] = Visualize(EVisualizeId::ReprojectionFieldAA, TEXT("Reprojection Field's Anti-Aliasing"));
-			}
-			else
-			{
-				unimplemented();
-			}
 
-			{
-				FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(
-					OutputExtent,
-					ColorFormat,
-					FClearValueBinding::Black,
-					/* InFlags = */ TexCreate_ShaderResource | TexCreate_RenderTargetable);
+				const FIntRect RequestRect = Mapping.Output.ViewRect;
+				FTSRVisualizeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FTSRVisualizeCS::FParameters>();
+				*PassParameters = SharedParameters;
+				PassParameters->RequestPixelPosToOutputPixelPos = Mapping.OutputToInput;
+				PassParameters->RequestViewRectMin = RequestRect.Min;
+				PassParameters->RequestViewRectMax = RequestRect.Max;
+				PassParameters->Output = GraphBuilder.CreateUAV(Mapping.Output.Texture);
+				PassParameters->DebugOutput = CreateDebugUAV(Mapping.Output.Texture->Desc.Extent, TEXT("Debug.TSR.Visualize"));
 
-				OutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("TSR.VisualizeOverview"));
+				FComputeShaderUtils::AddPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("TSR Visualize %dx%d", RequestRect.Width(), RequestRect.Height()),
+					AsyncComputePasses >= 3 ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
+					ComputeShader,
+					PassParameters,
+					FComputeShaderUtils::GetGroupCount(RequestRect.Size(), 8));
 
-				FVisualizeBufferInputs VisualizeBufferInputs;
-				VisualizeBufferInputs.OverrideOutput = FScreenPassRenderTarget(FScreenPassTexture(OutputTexture, OutputRect), ERenderTargetLoadAction::EClear);
-				VisualizeBufferInputs.SceneColor = FScreenPassTexture::CopyFromSlice(GraphBuilder, FScreenPassTextureSlice(SceneColorOutputTextureSRV, OutputRect));
-				VisualizeBufferInputs.Tiles = Tiles;
-				AddVisualizeBufferPass(GraphBuilder, View, VisualizeBufferInputs);
+				FResponseBuilder Response;
+				Response.Textures.Add({
+					.Name = UE::Renderer::TSR::VisualizationEndpointOutput,
+					.Texture = Mapping.Output,
+					.Flags = EResourceExportFlags::TransformApplied });
+				Response.Data = ResponseData;
+				Broker.Respond(GraphBuilder, *Request, MoveTemp(Response));
 			}
 		}
-		else
-		{
-			OutputTexture = Visualize(Visualization, TEXT("")).Input.Texture;
-
-			if (Visualization == EVisualizeId::Outline || Visualization == EVisualizeId::OutlineHistory)
-			{
-				// Colors = the k* constants of TSRVisualize.usf.
-				struct FLegendEntry { const TCHAR* Text; FLinearColor Color; };
-				static const FLegendEntry Legend[] = {
-					{ TEXT("TSR Outline (r.TSR.Visualize=16)"), FLinearColor(1.00f, 1.00f, 0.00f) },
-					{ TEXT("dark: this frame's lines"), FLinearColor(0.75f, 0.75f, 0.75f) },
-					{ TEXT("red: outline history invalid (geometry)"), FLinearColor(1.00f, 0.10f, 0.10f) },
-					{ TEXT("orange: moving silhouette ring"), FLinearColor(1.00f, 0.75f, 0.10f) },
-					{ TEXT("cyan: next to a depth silhouette (never responsive)"), FLinearColor(0.10f, 1.00f, 1.00f) },
-					{ TEXT("green: responsive (history clamped to the frame)"), FLinearColor(0.10f, 1.00f, 0.10f) },
-					{ TEXT("pink: camera cut"), FLinearColor(1.00f, 0.10f, 0.50f) },
-					{ TEXT("half gray: outline path off for this view"), FLinearColor(0.40f, 0.40f, 0.40f) },
-				};
-				static const FLegendEntry HistoryLegend[] = {
-					{ TEXT("TSR Outline History 17: black = line drawn by TSR (out of focus hidden)"), FLinearColor(1.00f, 1.00f, 0.00f) },
-				};
-				const TArrayView<const FLegendEntry> Entries = Visualization == EVisualizeId::Outline ? MakeArrayView(Legend) : MakeArrayView(HistoryLegend);
-				AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("TSR Outline Legend"), View, FScreenPassRenderTarget(OutputTexture, OutputRect, ERenderTargetLoadAction::ELoad), [Entries](FCanvas& Canvas)
-				{
-					Canvas.SetBaseTransform(FMatrix(FScaleMatrix(Canvas.GetDPIScale()) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
-					const float DPIScale = Canvas.GetDPIScale();
-					float Y = 8.0f / DPIScale;
-					for (const FLegendEntry& Entry : Entries)
-					{
-						Canvas.DrawShadowedString(8.0f / DPIScale, Y, Entry.Text, GetStatsFont(), Entry.Color);
-						Y += 14.0f;
-					}
-				});
-			}
-		}
-
-		FDefaultTemporalUpscaler::FOutputs Outputs;
-		Outputs.FullRes = FScreenPassTextureSlice(GraphBuilder.CreateSRV(FRDGTextureSRVDesc(OutputTexture)), OutputRect);
-		return Outputs;
 	}
 #endif
 

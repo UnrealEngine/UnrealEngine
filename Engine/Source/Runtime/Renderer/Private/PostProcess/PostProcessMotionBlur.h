@@ -11,11 +11,11 @@
 #include "PostProcess/LensDistortion.h"
 #include "TranslucentPassResource.h"
 
+struct FMotionBlurVisualizationParameters;
+struct FVisualizeMotionVectorsInputs;
+
 // Returns whether motion blur is enabled for the requested view.
 bool IsMotionBlurEnabled(const FViewInfo& View);
-
-// Returns whether visualization of motion blur is enabled for the requested view.
-bool IsVisualizeMotionBlurEnabled(const FViewInfo& View);
 
 // The quality level of the motion blur pass.
 enum class EMotionBlurQuality : uint32
@@ -112,4 +112,7 @@ struct FMotionBlurOutputs
 };
 
 FMotionBlurOutputs AddMotionBlurPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FMotionBlurInputs& Inputs);
-FScreenPassTextureSlice AddVisualizeMotionBlurPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FMotionBlurInputs& Inputs);
+
+void AddVisualizeMotionBlurPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeMotionVectorsInputs& Inputs, const FMotionBlurVisualizationParameters& Parameters,
+	const FScreenPassRenderTarget& Output, const FScreenTransform& SvPositionToViewportPixelPos);
+

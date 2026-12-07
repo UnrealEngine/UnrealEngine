@@ -1058,9 +1058,8 @@ struct FPreviousViewInfo
 	// View size of the EyeAdaptation texture
 	FIntRect MobileBloomSetup_EyeAdaptationViewSize;
 
-	// Scene colors reprojected by the next frame's reprojection alignment visualizations, one per visualization since they visualize different scene colors.
+	// Scene color reprojected by the next frame's PostProcess.MotionVectors endpoint.
 	FVisualizeMotionVectorsHistory MotionVectorsEndpointHistory;
-	FVisualizeMotionVectorsHistory TemporalUpscalerVisualizationHistory;
 
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;
 };

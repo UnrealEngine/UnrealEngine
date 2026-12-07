@@ -29,7 +29,8 @@ Texture2D DepthTexture;
 SamplerState VelocitySampler;
 SamplerState DepthSampler;
 
-FScreenTransform SvPositionToScreenPos;
+FScreenTransform SvPositionToViewportPixelPos;
+FScreenTransform ViewportPixelPosToScreenPos;
 FScreenTransform ScreenPosToColorUV;
 FScreenTransform ScreenPosToVelocityUV;
 int CheckerboardEnabled;
@@ -137,7 +138,10 @@ void MainPS(
 {
 	const float TileSize = TILE_SIZE;
 
-	float2 DistortedScreenPos = ApplyScreenTransform(SvPosition.xy, SvPositionToScreenPos);
+	// Where the pixel is in the view rect, relative to its min: the output can be a crop of the view at another scale.
+	const float2 ViewportPixelPos = ApplyScreenTransform(SvPosition.xy, SvPositionToViewportPixelPos);
+
+	float2 DistortedScreenPos = ApplyScreenTransform(ViewportPixelPos, ViewportPixelPosToScreenPos);
 	float2 UndistortedScreenPos = ApplyLensDistortionOnScreenPos(UndistortingDisplacementTexture, UndistortingDisplacementSampler, DistortedScreenPos);
 
 	float2 VelocityUV = ApplyScreenTransform(UndistortedScreenPos, ScreenPosToVelocityUV);
@@ -223,7 +227,7 @@ void MainPS(
 		float Magnitude = clamp(length(Velocity)/COLOR_METER_LENGTH, 0.0f, 1.0f);
 		float AdjustedMagnitude = pow(Magnitude, Gamma);
 		float Satuation = 1.0f;
-		int2 TexCoord = SvPosition.xy;
+		int2 TexCoord = ViewportPixelPos;
 
 		if (VisualizeMode == 1)
 		{

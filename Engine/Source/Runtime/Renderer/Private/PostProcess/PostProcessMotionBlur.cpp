@@ -13,6 +13,7 @@
 #include "UnrealEngine.h"
 #include "PixelShaderUtils.h"
 #include "SceneViewState.h"
+#include "Visualization/MotionVectorsVisualization.h"
 
 namespace
 {
@@ -69,21 +70,6 @@ namespace
 		TEXT("vr.AllowMotionBlurInVR"),
 		0,
 		TEXT("For projects with motion blur enabled, this allows motion blur to be enabled even while in VR."));
-
-	TAutoConsoleVariable<bool> CVarVisualizeMotionBlurEnableDebugInformation(
-		TEXT("r.MotionBlur.VisualizeDebugInformation"),
-		true,
-		TEXT("Enables checkerboard and debug text visualization when Visualize Motion Blur show flag is enabled.\n"),
-		ECVF_RenderThreadSafe
-	);
-
-	TAutoConsoleVariable<int32> CVarMotionBlurVisualize(
-		TEXT("r.MotionBlur.Visualize"),
-		0,
-		TEXT("0: Default view.\n")
-		TEXT("1: HSV view. Encode direction in H, and magnitude in V.\n")
-		TEXT("2: Plasma view. Encode motion vector magnitude only.")
-	);
 
 	TAutoConsoleVariable<int32> CVarOrthoUsePreviousMotionVelocityFlattenPass(
 		TEXT("r.Ortho.UsePreviousMotionVelocityFlattenPass"),
@@ -146,11 +132,6 @@ bool IsMotionBlurEnabled(const FViewInfo& View)
 		&& MotionBlurQuality > 0
 		&& (CVarAllowMotionBlurInVR->GetInt() != 0 || !GEngine->StereoRenderingDevice.IsValid() || !GEngine->StereoRenderingDevice->IsStereoEnabled())
 		&& (!ViewFamily.EngineShowFlags.PathTracing || PathTracing::NeedsPostProcessMotionBlur());
-}
-
-bool IsVisualizeMotionBlurEnabled(const FViewInfo& View)
-{
-	return View.Family->EngineShowFlags.VisualizeMotionBlur && View.GetFeatureLevel() >= ERHIFeatureLevel::SM5;
 }
 
 bool IsMotionBlurScatterRequired(const FViewInfo& View, const FScreenPassTextureViewport& SceneViewport)
@@ -558,7 +539,8 @@ class FMotionBlurVisualizePS : public FMotionBlurShader
 		SHADER_PARAMETER_SAMPLER(SamplerState, VelocitySampler)
 		SHADER_PARAMETER_SAMPLER(SamplerState, DepthSampler)
 
-		SHADER_PARAMETER(FScreenTransform, SvPositionToScreenPos)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToViewportPixelPos)
+		SHADER_PARAMETER(FScreenTransform, ViewportPixelPosToScreenPos)
 		SHADER_PARAMETER(FScreenTransform, ScreenPosToVelocityUV)
 		SHADER_PARAMETER(int, CheckerboardEnabled)
 		SHADER_PARAMETER(int, VisualizeMode)
@@ -1179,162 +1161,54 @@ FMotionBlurOutputs AddMotionBlurFilterPass(
 	return Output;
 }
 
-FScreenPassTextureSlice AddVisualizeMotionBlurPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FMotionBlurInputs& Inputs)
+void AddVisualizeMotionBlurPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeMotionVectorsInputs& Inputs, const FMotionBlurVisualizationParameters& Parameters,
+	const FScreenPassRenderTarget& Output, const FScreenTransform& SvPositionToViewportPixelPos)
 {
 	check(Inputs.SceneColor.IsValid());
 	check(Inputs.SceneDepth.IsValid());
-	check(Inputs.SceneVelocity.IsValid());
-	checkf(Inputs.SceneDepth.ViewRect == Inputs.SceneVelocity.ViewRect, TEXT("The implementation requires that depth and velocity have the same viewport."));
 
-	FScreenPassRenderTarget Output;
-	bool bOverrideMissingSRFlag = false;
-	if (Inputs.OverrideOutput.IsValid())
-	{
-		/**
-		 * If the override texture is used, check whether the output texture supports SRVs before assigning it, as this causes a crash in
-		 * FScreenPassTextureSlice::CreateFromScreenPassTexture at the end of this function if not.
-		 */
-		if(static_cast<uint64>(Inputs.OverrideOutput.Texture->Desc.Flags) & static_cast<uint64>(ETextureCreateFlags::ShaderResource))
-		{
-			Output = Inputs.OverrideOutput;
-		}
-		else
-		{
-			bOverrideMissingSRFlag = true;
-		}
-	}
-
-	if (!Output.IsValid())
-	{
-		FIntPoint OutputExtent;
-		EPixelFormat OutputFormat;
-		FIntRect OutputRect;
-		if (bOverrideMissingSRFlag)
-		{
-			//If the Override texture does not support SRVs, we need to create one that does so we can call/return via FScreenPassTextureSlice::CreateFromScreenPassTexture
-			OutputExtent = Inputs.OverrideOutput.Texture->Desc.Extent;
-			OutputFormat = Inputs.OverrideOutput.Texture->Desc.Format;
-			OutputRect = Inputs.OverrideOutput.ViewRect;
-		}
-		else
-		{
-			OutputExtent = Inputs.SceneColor.TextureSRV->Desc.Texture->Desc.Extent;
-			OutputFormat = Inputs.SceneColor.TextureSRV->Desc.Texture->Desc.Format;
-			OutputRect = Inputs.SceneColor.ViewRect;
-		}
-
-		FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(
-			OutputExtent,
-			OutputFormat,
-			FClearValueBinding::None,
-			ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable);
-			
-		Output = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("MotionBlur.Visualize")), OutputRect, View.GetOverwriteLoadAction());
-	}
+	// Without velocity, every pixel's velocity is reconstructed from camera motion.
+	const FScreenPassTexture SceneVelocity = Inputs.SceneVelocity.IsValid() ? Inputs.SceneVelocity : FScreenPassTexture(GSystemTextures.GetBlackDummy(GraphBuilder));
 
 	// NOTE: Scene depth is used as the velocity viewport because velocity can actually be a 1x1 black texture.
-	const FMotionBlurViewports Viewports(FScreenPassTextureViewport(Inputs.SceneColor), FScreenPassTextureViewport(Inputs.SceneDepth));
+	const FScreenPassTextureViewport VelocityViewport(Inputs.SceneDepth);
 
-	const bool bVisualizeDebugInfo = CVarVisualizeMotionBlurEnableDebugInformation.GetValueOnRenderThread();
-	const int32 VisualizeMode = CVarMotionBlurVisualize.GetValueOnRenderThread();
+	FMotionBlurVisualizePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMotionBlurVisualizePS::FParameters>();
+	PassParameters->WorldToClipPrev = FMatrix44f(GetPreviousWorldToClipMatrix(View));		// LWC_TODO: Precision loss
+	PassParameters->View = View.ViewUniformBuffer;
 
+	PassParameters->UndistortingDisplacementTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
+	PassParameters->UndistortingDisplacementSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	if (Inputs.LensDistortionLUT.IsEnabled())
 	{
-		FMotionBlurVisualizePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMotionBlurVisualizePS::FParameters>();
-		PassParameters->WorldToClipPrev = FMatrix44f(GetPreviousWorldToClipMatrix(View));		// LWC_TODO: Precision loss
-		PassParameters->View = View.ViewUniformBuffer;
-
-		PassParameters->UndistortingDisplacementTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
-		PassParameters->UndistortingDisplacementSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		if (Inputs.LensDistortionLUT.IsEnabled())
-		{
-			PassParameters->UndistortingDisplacementTexture = Inputs.LensDistortionLUT.UndistortingDisplacementTexture;
-		}
-
-		PassParameters->DepthTexture = Inputs.SceneDepth.Texture;
-		PassParameters->VelocityTexture = Inputs.SceneVelocity.Texture;
-		PassParameters->Velocity = Viewports.VelocityParameters;
-		PassParameters->VelocitySampler = GetMotionBlurVelocitySampler();
-		PassParameters->DepthSampler = GetMotionBlurVelocitySampler();
-		PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
-
-		PassParameters->SvPositionToScreenPos = (
-			FScreenTransform::SvPositionToViewportUV(Output.ViewRect) *
-			FScreenTransform::ViewportUVToScreenPos);
-		PassParameters->ScreenPosToVelocityUV = FScreenTransform::ChangeTextureBasisFromTo(
-			Inputs.SceneDepth, FScreenTransform::ETextureBasis::ScreenPosition, FScreenTransform::ETextureBasis::TextureUV);
-
-		PassParameters->CheckerboardEnabled = bVisualizeDebugInfo;
-		PassParameters->VisualizeMode = VisualizeMode;
-
-		TShaderMapRef<FMotionBlurVisualizePS> PixelShader(View.ShaderMap);
-		FPixelShaderUtils::AddFullscreenPass(
-			GraphBuilder,
-			View.ShaderMap,
-			RDG_EVENT_NAME("VisualizeMotionVectors %dx%d", Output.ViewRect.Width(), Output.ViewRect.Height()),
-			PixelShader,
-			PassParameters,
-			Output.ViewRect);
+		PassParameters->UndistortingDisplacementTexture = Inputs.LensDistortionLUT.UndistortingDisplacementTexture;
 	}
 
-	Output.LoadAction = ERenderTargetLoadAction::ELoad;
+	PassParameters->DepthTexture = Inputs.SceneDepth.Texture;
+	PassParameters->VelocityTexture = SceneVelocity.Texture;
+	PassParameters->Velocity = GetScreenPassTextureViewportParameters(VelocityViewport);
+	PassParameters->VelocitySampler = GetMotionBlurVelocitySampler();
+	PassParameters->DepthSampler = GetMotionBlurVelocitySampler();
+	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
-	if (bVisualizeDebugInfo)
-	{
-		AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("VisualizeMotionBlurOverlay"), View, Output,
-			[&View](FCanvas& Canvas)
-			{
-				float X = 20;
-				float Y = 38;
-				const float YStep = 14;
-				const float ColumnWidth = 200;
+	PassParameters->SvPositionToViewportPixelPos = SvPositionToViewportPixelPos;
+	PassParameters->ViewportPixelPosToScreenPos = (
+		FScreenTransform::SvPositionToViewportUV(FIntRect(FIntPoint::ZeroValue, Inputs.SceneColor.ViewRect.Size())) *
+		FScreenTransform::ViewportUVToScreenPos);
+	PassParameters->ScreenPosToVelocityUV = FScreenTransform::ChangeTextureBasisFromTo(
+		Inputs.SceneDepth, FScreenTransform::ETextureBasis::ScreenPosition, FScreenTransform::ETextureBasis::TextureUV);
 
-				FString Line;
+	PassParameters->CheckerboardEnabled = Parameters.bCheckerboard;
+	PassParameters->VisualizeMode = int32(Parameters.Color);
 
-				Line = FString::Printf(TEXT("Visualize MotionBlur"));
-				Canvas.DrawShadowedString(X, Y += YStep, *Line, GetStatsFont(), FLinearColor(1, 1, 0));
-
-				static const auto MotionBlurDebugVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MotionBlurDebug"));
-				const int32 MotionBlurDebug = MotionBlurDebugVar ? MotionBlurDebugVar->GetValueOnRenderThread() : 0;
-
-				Line = FString::Printf(TEXT("%d, %d"), View.Family->FrameNumber, MotionBlurDebug);
-				Canvas.DrawShadowedString(X, Y += YStep, TEXT("FrameNo, r.MotionBlurDebug:"), GetStatsFont(), FLinearColor(1, 1, 0));
-				Canvas.DrawShadowedString(X + ColumnWidth, Y, *Line, GetStatsFont(), FLinearColor(1, 1, 0));
-
-				static const auto VelocityTestVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VelocityTest"));
-				const int32 VelocityTest = VelocityTestVar ? VelocityTestVar->GetValueOnRenderThread() : 0;
-
-				Line = FString::Printf(TEXT("%d, %d, %d"), View.Family->bWorldIsPaused, VelocityTest, FVelocityRendering::IsParallelVelocity(View.GetShaderPlatform()));
-				Canvas.DrawShadowedString(X, Y += YStep, TEXT("Paused, r.VelocityTest, Parallel:"), GetStatsFont(), FLinearColor(1, 1, 0));
-				Canvas.DrawShadowedString(X + ColumnWidth, Y, *Line, GetStatsFont(), FLinearColor(1, 1, 0));
-
-				const FSceneViewState* SceneViewState = GetSceneViewState(View);
-
-				Line = FString::Printf(TEXT("View=%.4x PrevView=%.4x"),
-					View.ViewMatrices.GetWorldToView().ComputeHash() & 0xffff,
-					View.PrevViewInfo.ViewMatrices.GetWorldToView().ComputeHash() & 0xffff);
-				Canvas.DrawShadowedString(X, Y += YStep, TEXT("ViewMatrix:"), GetStatsFont(), FLinearColor(1, 1, 0));
-				Canvas.DrawShadowedString(X + ColumnWidth, Y, *Line, GetStatsFont(), FLinearColor(1, 1, 0));
-			});
-	}
-
-	if (bOverrideMissingSRFlag)
-	{
-		const FIntPoint ViewSize = Output.ViewRect.Size();
-		const FIntPoint ViewMin = Output.ViewRect.Min;
-
-		/**
-		 * The OverrideOutput texture did not support SRVs, so we created one that did, but we still need to resolve the output image back
-		 * to the OverrideOutput texture too.
-		 */
-		FRHICopyTextureInfo CopyInfo = {
-			.Size = FIntVector(ViewSize.X, ViewSize.Y, 1),
-			.SourcePosition = FIntVector(ViewMin.X, ViewMin.Y, 0),
-			.DestPosition = FIntVector(ViewMin.X, ViewMin.Y, 0)
-		};
-		AddCopyTexturePass(GraphBuilder, Output.Texture, Inputs.OverrideOutput.Texture, CopyInfo);
-	}
-
-	return FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, Output);
+	TShaderMapRef<FMotionBlurVisualizePS> PixelShader(View.ShaderMap);
+	FPixelShaderUtils::AddFullscreenPass(
+		GraphBuilder,
+		View.ShaderMap,
+		RDG_EVENT_NAME("VisualizeMotionBlur %dx%d", Output.ViewRect.Width(), Output.ViewRect.Height()),
+		PixelShader,
+		PassParameters,
+		Output.ViewRect);
 }
 
 FMotionBlurOutputs AddMotionBlurPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FMotionBlurInputs& Inputs)
