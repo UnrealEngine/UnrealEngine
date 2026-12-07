@@ -1097,7 +1097,7 @@ static class UhtCodeGeneratorFunction
 				builder.Append("TVerseTask<");
 				if (returnProperty != null)
 				{
-					builder.Append($"{returnProperty.TypeTokens.GetFullDeclarationTokensWithoutWrapper("TVerseTask").CppText}");
+					builder.AppendTokens(returnProperty.TypeTokens.GetFullDeclarationTokensWithoutWrapper("TVerseTask"));
 				}
 				else
 				{
@@ -1107,7 +1107,7 @@ static class UhtCodeGeneratorFunction
 			}
 			else if (returnProperty != null)
 			{
-				builder.Append($"{returnProperty.TypeTokens.AllTokens.CppText} ");
+				builder.AppendTokens(returnProperty.TypeTokens.AllTokens).Append(' ');
 			}
 			else
 			{
@@ -1123,7 +1123,7 @@ static class UhtCodeGeneratorFunction
 					builder.Append(", ");
 				}
 				needsComma = true;
-				builder.Append($"{property.TypeTokens.AllTokens.CppText} {property.SourceName}");
+				builder.AppendTokens(property.TypeTokens.AllTokens).Append(' ').Append(property.SourceName);
 			}
 			builder.Append(')');
 			return builder;
@@ -1140,7 +1140,7 @@ static class UhtCodeGeneratorFunction
 			// Result value declaration
 			if (isSuspends)
 			{
-				builder.Append($"\t{functionObj.VerseNativeCallableReturnType} Result;\r\n");
+				builder.Append('\t').AppendVerseNativeCallableReturnType(functionObj).Append("Result;\r\n");
 			}
 
 			// The bodies must differ based on the VM
@@ -1217,7 +1217,7 @@ static class UhtCodeGeneratorFunction
 			}
 			else
 			{
-				builder.Append($"{returnProperty.TypeTokens.FullDeclarationTokens.CppText}");
+				builder.AppendTokens(returnProperty.TypeTokens.FullDeclarationTokens);
 			}
 
 			// The parameters are in the order they are declared.  The incomplete result of a verse_callable function is the last
@@ -1228,7 +1228,7 @@ static class UhtCodeGeneratorFunction
 			foreach (UhtProperty property in functionObj.ParameterProperties.Span)
 			{
 				firstAppend.AppendNotFirst(", ");
-				builder.Append($"{property.TypeTokens.FullDeclarationTokens.CppText}");
+				builder.AppendTokens(property.TypeTokens.FullDeclarationTokens);
 			}
 			builder.Append(')');
 			return builder;
@@ -1318,20 +1318,20 @@ static class UhtCodeGeneratorFunction
 					}
 
 					// We have to strip the TVerseCall<> from the macro arguments, but not the other wrappers such as TNonNullPtr
-					ReadOnlyMemory<UhtToken> resultTokens =
+					ReadOnlySpan<UhtToken> resultTokens =
 						adjustedReturnProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseCall)
-						? adjustedReturnProperty.TypeTokens.GetFullDeclarationTokensWithoutWrapper("TVerseCall")
-						: adjustedReturnProperty.TypeTokens.FullDeclarationTokens;
+						? adjustedReturnProperty.TypeTokens.GetFullDeclarationTokensWithoutWrapper("TVerseCall").Span
+						: adjustedReturnProperty.TypeTokens.FullDeclarationTokens.Span;
 
 					// The result argument of an incomplete result is passed by reference, but the macro needs the value type
 					if (isIncompleteResultArgument && adjustedReturnProperty == resultProperty)
 					{
-						while (!resultTokens.IsEmpty && resultTokens.Span[^1].IsSymbol('&'))
+						while (!resultTokens.IsEmpty && resultTokens[^1].IsSymbol('&'))
 						{
 							resultTokens = resultTokens[..^1];
 						}
 					}
-					builder.Append($"{resultTokens.CppText}");
+					builder.AppendTokens(resultTokens);
 				}
 				builder.Append("))\r\n");
 			}
@@ -1350,7 +1350,7 @@ static class UhtCodeGeneratorFunction
 				{
 					UhtProperty thisProperty = (UhtProperty)arguments[0];
 					arguments = arguments[1..];
-					builder.Append($"\t\t{thisProperty.TypeTokens.FullDeclarationTokens.CppText} {thisProperty.SourceName};\r\n");
+					builder.Append("\t\t").AppendTokens(thisProperty.TypeTokens.FullDeclarationTokens).Append($" {thisProperty.SourceName};\r\n");
 				}
 				if (!arguments.IsEmpty)
 				{
@@ -1359,13 +1359,13 @@ static class UhtCodeGeneratorFunction
 					foreach (UhtType argument in arguments)
 					{
 						UhtProperty property = (UhtProperty)argument;
-						builder.Append($"\t\t\t{property.TypeTokens.FullDeclarationTokens.CppText} {property.SourceName};\r\n");
+						builder.Append("\t\t\t").AppendTokens(property.TypeTokens.FullDeclarationTokens).Append($" {property.SourceName};\r\n");
 					}
 					builder.Append("\t\t};\r\n");
 				}
 				if (returnProperty != null)
 				{
-					builder.Append($"\t\t{returnProperty.TypeTokens.FullDeclarationTokens.CppText} _RetVal;\r\n");
+					builder.Append("\t\t").AppendTokens(returnProperty.TypeTokens.FullDeclarationTokens).Append(" _RetVal;\r\n");
 				}
 				builder.Append("\t};\r\n");
 			}
@@ -1487,7 +1487,7 @@ static class UhtCodeGeneratorFunction
 			}
 			else
 			{
-				builder.Append($"\t\tconst TCHAR* CalleePath = TEXT(\"{verseScopeAndName.EncodedVerseName}\");\r\n");
+				builder.Append("\t\tconst TCHAR* CalleePath = TEXT(\"").AppendEncodedVerseName(verseScopeAndName).Append("\");\r\n");
 			}
 
 			// Callee declaration
@@ -1557,7 +1557,7 @@ static class UhtCodeGeneratorFunction
 				}
 				builder.Append(classObj.Module.Api);
 			}
-			builder.Append($"{functionObj.VerseNativeCallableReturnType} ");
+			builder.AppendVerseNativeCallableReturnType(functionObj);
 			builder.Append($"{(isDeclaration ? implementationName.Name : implementationName)}(V_EXEC_CONTEXT_PARAM");
 			if (functionObj.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides))
 			{
@@ -1568,9 +1568,56 @@ static class UhtCodeGeneratorFunction
 			}
 			foreach (UhtProperty property in functionObj.ParameterProperties.Span)
 			{
-				builder.Append($", {property.TypeTokens.AllTokens.CppText} {property.SourceName}");
+				builder.Append(", ").AppendTokens(property.TypeTokens.AllTokens).Append(' ').Append(property.SourceName);
 			}
 			builder.Append(')');
+			return builder;
+		}
+
+		/// <summary>
+		/// Append just the overall return type of the native callable verse function
+		/// </summary>
+		/// <param name="functionObj">Function in question</param>
+		/// <returns>Builder</returns>
+		private StringBuilder AppendVerseNativeCallableReturnType(UhtFunction functionObj)
+		{
+			UhtProperty? returnProperty = functionObj.ReturnProperty;
+			bool isIncompleteReturn = functionObj.Session.IsIncompleteReturn(returnProperty);
+			bool isSuspends = functionObj.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
+			bool isIfNoRuntimeError = returnProperty != null && !isIncompleteReturn;
+
+			if (isSuspends)
+			{
+				builder.Append("TVerseTask<");
+			}
+			else if (isIfNoRuntimeError)
+			{
+				builder.Append("TIfNoRuntimeError<");
+			}
+
+			if (returnProperty == null)
+			{
+				builder.Append("void");
+			}
+			else if (isIncompleteReturn)
+			{
+				builder.Append("EVerseNativeCallResult");
+			}
+			else
+			{
+				// The result of a coroutine is the R of TVerseTask<R> (see AppendVerseNativeCallableStubSignature)
+				builder.AppendTokens(isSuspends ? returnProperty.TypeTokens.GetFullDeclarationTokensWithoutWrapper("TVerseTask") : returnProperty.TypeTokens.AllTokens);
+			}
+
+			if (isSuspends || isIfNoRuntimeError)
+			{
+				builder.Append("> ");
+			}
+			else
+			{
+				builder.Append(' ');
+			}
+
 			return builder;
 		}
 
@@ -1600,11 +1647,11 @@ static class UhtCodeGeneratorFunction
 			else
 			{
 				// The result of a coroutine is the R of TVerseTask<R> (see AppendVerseNativeCallableStubSignature)
-				builder.Append($"{(isSuspends ? returnProperty.TypeTokens.GetFullDeclarationTokensWithoutWrapper("TVerseTask") : returnProperty.TypeTokens.FullDeclarationTokens).CppText}");
+				builder.AppendTokens(isSuspends ? returnProperty.TypeTokens.GetFullDeclarationTokensWithoutWrapper("TVerseTask") : returnProperty.TypeTokens.FullDeclarationTokens);
 			}
 
 			// A coroutine is FVerseResult(TVerseCall<R>, Params...), so its parameters follow the TVerseCall
-			builder.Append(isSuspends ? '>' : '(').AppendVerseFunctionArgs(functionObj, isSuspends, true, property => builder.Append($"{property.TypeTokens.FullDeclarationTokens.CppText}"), () => builder.Append("FDecidesContext")).Append(")>");
+			builder.Append(isSuspends ? '>' : '(').AppendVerseFunctionArgs(functionObj, isSuspends, true, property => builder.AppendTokens(property.TypeTokens.FullDeclarationTokens), () => builder.Append("FDecidesContext")).Append(")>");
 			return builder;
 		}
 

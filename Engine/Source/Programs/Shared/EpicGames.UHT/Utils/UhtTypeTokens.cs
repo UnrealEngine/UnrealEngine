@@ -3,6 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
 
@@ -152,7 +154,19 @@ namespace EpicGames.UHT.Utils
 		/// <inheritdoc/>
 		public override readonly string ToString()
 		{
-			return AllTokens.CppText.ToString();
+			return ToString(AllTokens.Span);
+		}
+
+		/// <summary>
+		/// Convert the token span to a string
+		/// </summary>
+		/// <param name="tokens">Tokens to convert</param>
+		/// <returns>Resulting string</returns>
+		public static string ToString(ReadOnlySpan<UhtToken> tokens)
+		{
+			StringBuilder builder = new();
+			builder.AppendTokens(tokens);
+			return builder.ToString();
 		}
 
 		/// <summary>
@@ -162,7 +176,7 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Resulting string</returns>
 		public static string ToString(List<UhtToken>? tokens)
 		{
-			return tokens != null ? tokens.CppText.ToString() : "";
+			return tokens != null ? ToString(CollectionsMarshal.AsSpan(tokens)) : "";
 		}
 
 		private static int Gather(List<UhtToken> typeTokens, List<UhtTypeSegment> segments, IUhtTokenReader tokenReader, int depth)
@@ -446,7 +460,73 @@ namespace EpicGames.UHT.Utils
 		/// <inheritdoc/>
 		public override readonly string ToString()
 		{
-			return DeclarationTokens.CppText.ToString();
+			return UhtTypeTokens.ToString(DeclarationTokens.Span);
+		}
+	}
+
+	/// <summary>
+	/// Helper methods to append type tokens to a string builder
+	/// </summary>
+	public static class UhtTypeTokensStringBuilderExtensions
+	{
+
+		/// <summary>
+		/// Append the type tokens to the given builder
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="tokens">Tokens to append</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendTokens(this StringBuilder builder, ReadOnlySpan<UhtToken> tokens)
+		{
+			if (tokens.IsEmpty)
+			{
+				builder.Append("(empty type)");
+			}
+			else
+			{
+				bool priorIsIdentifier = false;
+				foreach (UhtToken token in tokens)
+				{
+					bool isIdentifier = token.IsIdentifier();
+					if (priorIsIdentifier && token.IsIdentifier())
+					{
+						builder.Append(' ');
+					}
+					builder.Append(token.ToString());
+					if (token.IsSymbol(','))
+					{
+						builder.Append(' ');
+					}
+					priorIsIdentifier = isIdentifier;
+				}
+			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the type tokens to the given builder
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="tokens">Tokens to append</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendTokens(this StringBuilder builder, ReadOnlyMemory<UhtToken> tokens)
+		{
+			return builder.AppendTokens(tokens.Span);
+		}
+
+		/// <summary>
+		/// Append the type tokens to the given builder
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="tokens">Tokens to append</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendTokens(this StringBuilder builder, List<UhtToken>? tokens)
+		{
+			if (tokens != null)
+			{
+				builder.AppendTokens(CollectionsMarshal.AsSpan(tokens));
+			}
+			return builder;
 		}
 	}
 }

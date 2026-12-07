@@ -434,7 +434,7 @@ namespace EpicGames.UHT.Utils
 					Config.RedirectTypeIdentifier(ref copiedArray[i]);
 				}
 			}
-			string fullType = copiedArray.AsMemory().CppText.ToString();
+			string fullType = UhtTypeTokens.ToString(copiedArray);
 			return Session.TryGetPropertyType(fullType, out propertyType);
 		}
 

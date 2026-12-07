@@ -174,15 +174,15 @@ namespace EpicGames.UHT.Types
 		{
 			if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm))
 			{
-				builder.Append($"{enumObj.FullyQualifiedCppType}({property.FunctionThunkParameterName})");
+				builder.Append($"{enumObj.FullyQualifiedCppType}(").AppendFunctionThunkParameterName(property).Append(')');
 			}
 			else if (enumObj.CppForm == UhtEnumCppForm.EnumClass)
 			{
-				builder.Append($"({enumObj.FullyQualifiedCppType}&)({property.FunctionThunkParameterName})");
+				builder.Append($"({enumObj.FullyQualifiedCppType}&)(").AppendFunctionThunkParameterName(property).Append(')');
 			}
 			else
 			{
-				builder.Append($"(TEnumAsByte<{enumObj.FullyQualifiedCppType}>&)({property.FunctionThunkParameterName})");
+				builder.Append($"(TEnumAsByte<{enumObj.FullyQualifiedCppType}>&)(").AppendFunctionThunkParameterName(property).Append(')');
 			}
 			return builder;
 		}
