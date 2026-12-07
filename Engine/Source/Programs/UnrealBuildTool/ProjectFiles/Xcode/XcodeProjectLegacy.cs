@@ -1421,112 +1421,102 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 
 			//string ProjectName = ProjectFilePath.GetFileNameWithoutExtension();
 
-			foreach (UnrealTargetConfiguration configuration in configurations)
+			ProjectTargetMatrixPolicy policy = ProjectTargetMatrixPolicy.XcodeLegacy;
+			foreach (UnrealTargetConfiguration configuration in configurations.Where(policy.IsValidConfiguration))
 			{
-				if (InstalledPlatformInfo.IsValidConfiguration(configuration, EProjectType.Code))
+				foreach (UnrealTargetPlatform platform in platforms.Where(policy.IsValidPlatform)) // @todo support other platforms
 				{
-					foreach (UnrealTargetPlatform platform in platforms)
+					UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(platform);
+
+					// Check we have targets (Expected to be no Engine targets when generating for a single .uproject)
+					if (ProjectTargets.Count == 0 && BaseDir != Unreal.EngineDirectory)
 					{
-						if (InstalledPlatformInfo.IsValidPlatform(platform, EProjectType.Code) && (platform == UnrealTargetPlatform.Mac || platform == UnrealTargetPlatform.IOS || platform == UnrealTargetPlatform.TVOS)) // @todo support other platforms
+						throw new BuildException("Expecting at least one ProjectTarget to be associated with project '{0}' in the TargetProjects list ", ProjectFilePath);
+					}
+
+					// Now go through all of the target types for this project
+					foreach (ProjectTarget projectTarget in ProjectTargets.OfType<ProjectTarget>().Where(projectTarget => policy.IsValidTarget(configuration, platform, projectTarget)))
+					{
+						// Figure out if this is a monolithic build
+						bool shouldCompileMonolithic = buildPlatform.ShouldCompileMonolithicBinary(platform);
+						try
 						{
-							UEBuildPlatform? buildPlatform;
-							if (UEBuildPlatform.TryGetBuildPlatform(platform, out buildPlatform) && (buildPlatform.HasRequiredSDKsInstalled() == SDKStatus.Valid))
+							shouldCompileMonolithic |= (projectTarget.CreateRulesDelegate(platform, configuration).LinkType == TargetLinkType.Monolithic);
+						}
+						catch (BuildException)
+						{
+						}
+
+						string configName = configuration.ToString();
+						if (!_makeProjectPerTarget && projectTarget.TargetRules!.Type != TargetType.Game && projectTarget.TargetRules.Type != TargetType.Program)
+						{
+							configName += " " + projectTarget.TargetRules.Type.ToString();
+						}
+
+						if (buildConfigs.Where(config => config.DisplayName == configName).ToList().Count == 0)
+						{
+							string targetName = projectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions();
+							// Get the .uproject directory
+							DirectoryReference? uprojectDirectory = DirectoryReference.FromFile(projectTarget.UnrealProjectFilePath);
+
+							bool outputExecutableToEngineBinaries = UEBuildTarget.ShouldOutputExecutableToEngineBinaries(new ReadOnlyTargetRules(projectTarget.TargetRules!), shouldCompileMonolithic);
+
+							// Get the output directory
+							DirectoryReference rootDirectory;
+							if (uprojectDirectory != null &&
+								(shouldCompileMonolithic || projectTarget.TargetRules!.BuildEnvironment == TargetBuildEnvironment.Unique) &&
+								projectTarget.TargetRules!.File!.IsUnderDirectory(uprojectDirectory))
 							{
-								// Check we have targets (Expected to be no Engine targets when generating for a single .uproject)
-								if (ProjectTargets.Count == 0 && BaseDir != Unreal.EngineDirectory)
-								{
-									throw new BuildException("Expecting at least one ProjectTarget to be associated with project '{0}' in the TargetProjects list ", ProjectFilePath);
-								}
+								rootDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(uprojectDirectory, projectTarget.TargetRules.File!);
+							}
+							else if (outputExecutableToEngineBinaries)
+							{
+								rootDirectory = Unreal.EngineDirectory;
+							}
+							else
+							{
+								rootDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(Unreal.EngineDirectory, projectTarget.TargetRules!.File!);
+							}
 
-								// Now go through all of the target types for this project
-								foreach (ProjectTarget projectTarget in ProjectTargets.OfType<ProjectTarget>())
+							string exeName = targetName;
+							if (!shouldCompileMonolithic && projectTarget.TargetRules!.Type != TargetType.Program && !outputExecutableToEngineBinaries)
+							{
+								// Figure out what the compiled binary will be called so that we can point the IDE to the correct file
+								if (projectTarget.TargetRules.Type != TargetType.Game)
 								{
-									if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(projectTarget, platform, configuration))
+									// Only if shared - unique retains the Target Name
+									if (projectTarget.TargetRules.BuildEnvironment == TargetBuildEnvironment.Shared)
 									{
-										// Figure out if this is a monolithic build
-										bool shouldCompileMonolithic = buildPlatform.ShouldCompileMonolithicBinary(platform);
-										try
-										{
-											shouldCompileMonolithic |= (projectTarget.CreateRulesDelegate(platform, configuration).LinkType == TargetLinkType.Monolithic);
-										}
-										catch (BuildException)
-										{
-										}
-
-										string configName = configuration.ToString();
-										if (!_makeProjectPerTarget && projectTarget.TargetRules!.Type != TargetType.Game && projectTarget.TargetRules.Type != TargetType.Program)
-										{
-											configName += " " + projectTarget.TargetRules.Type.ToString();
-										}
-
-										if (buildConfigs.Where(config => config.DisplayName == configName).ToList().Count == 0)
-										{
-											string targetName = projectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions();
-											// Get the .uproject directory
-											DirectoryReference? uprojectDirectory = DirectoryReference.FromFile(projectTarget.UnrealProjectFilePath);
-
-											bool outputExecutableToEngineBinaries = UEBuildTarget.ShouldOutputExecutableToEngineBinaries(new ReadOnlyTargetRules(projectTarget.TargetRules!), shouldCompileMonolithic);
-
-											// Get the output directory
-											DirectoryReference rootDirectory;
-											if (uprojectDirectory != null &&
-												(shouldCompileMonolithic || projectTarget.TargetRules!.BuildEnvironment == TargetBuildEnvironment.Unique) &&
-												projectTarget.TargetRules!.File!.IsUnderDirectory(uprojectDirectory))
-											{
-												rootDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(uprojectDirectory, projectTarget.TargetRules.File!);
-											}
-											else if (outputExecutableToEngineBinaries)
-											{
-												rootDirectory = Unreal.EngineDirectory;
-											}
-											else
-											{
-												rootDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(Unreal.EngineDirectory, projectTarget.TargetRules!.File!);
-											}
-
-											string exeName = targetName;
-											if (!shouldCompileMonolithic && projectTarget.TargetRules!.Type != TargetType.Program && !outputExecutableToEngineBinaries)
-											{
-												// Figure out what the compiled binary will be called so that we can point the IDE to the correct file
-												if (projectTarget.TargetRules.Type != TargetType.Game)
-												{
-													// Only if shared - unique retains the Target Name
-													if (projectTarget.TargetRules.BuildEnvironment == TargetBuildEnvironment.Shared)
-													{
-														exeName = "Unreal" + projectTarget.TargetRules.Type.ToString();
-													}
-												}
-											}
-
-											// Get the output directory
-											DirectoryReference outputDirectory = DirectoryReference.Combine(rootDirectory, "Binaries");
-											DirectoryReference macBinaryDir = DirectoryReference.Combine(outputDirectory, "Mac");
-											DirectoryReference iosBinaryDir = DirectoryReference.Combine(outputDirectory, "IOS");
-											DirectoryReference tvosBinaryDir = DirectoryReference.Combine(outputDirectory, "TVOS");
-											if (!String.IsNullOrEmpty(projectTarget.TargetRules!.ExeBinariesSubFolder))
-											{
-												macBinaryDir = DirectoryReference.Combine(macBinaryDir, projectTarget.TargetRules.ExeBinariesSubFolder);
-												iosBinaryDir = DirectoryReference.Combine(iosBinaryDir, projectTarget.TargetRules.ExeBinariesSubFolder);
-												tvosBinaryDir = DirectoryReference.Combine(tvosBinaryDir, projectTarget.TargetRules.ExeBinariesSubFolder);
-											}
-
-											if (buildPlatform.Platform == UnrealTargetPlatform.Mac)
-											{
-												string macExecutableName = MakeExecutableFileName(exeName, UnrealTargetPlatform.Mac, configuration, projectTarget.TargetRules.Architectures, projectTarget.TargetRules.UndecoratedConfiguration);
-												string iosExecutableName = macExecutableName.Replace("-Mac-", "-IOS-", StringComparison.Ordinal);
-												string tvosExecutableName = macExecutableName.Replace("-Mac-", "-TVOS-", StringComparison.Ordinal);
-												buildConfigs.Add(new XcodeBuildConfig(configName, targetName, FileReference.Combine(macBinaryDir, macExecutableName), FileReference.Combine(iosBinaryDir, iosExecutableName), FileReference.Combine(tvosBinaryDir, tvosExecutableName), projectTarget, configuration));
-											}
-											else if (buildPlatform.Platform == UnrealTargetPlatform.IOS || buildPlatform.Platform == UnrealTargetPlatform.TVOS)
-											{
-												string iosExecutableName = MakeExecutableFileName(exeName, UnrealTargetPlatform.IOS, configuration, projectTarget.TargetRules.Architectures, projectTarget.TargetRules.UndecoratedConfiguration);
-												string tvosExecutableName = iosExecutableName.Replace("-IOS-", "-TVOS-", StringComparison.Ordinal);
-												//string MacExecutableName = IOSExecutableName.Replace("-IOS-", "-Mac-", StringComparison.Ordinal);
-												buildConfigs.Add(new XcodeBuildConfig(configName, targetName, FileReference.Combine(macBinaryDir, iosExecutableName), FileReference.Combine(iosBinaryDir, iosExecutableName), FileReference.Combine(tvosBinaryDir, tvosExecutableName), projectTarget, configuration));
-											}
-										}
+										exeName = "Unreal" + projectTarget.TargetRules.Type.ToString();
 									}
 								}
+							}
+
+							// Get the output directory
+							DirectoryReference outputDirectory = DirectoryReference.Combine(rootDirectory, "Binaries");
+							DirectoryReference macBinaryDir = DirectoryReference.Combine(outputDirectory, "Mac");
+							DirectoryReference iosBinaryDir = DirectoryReference.Combine(outputDirectory, "IOS");
+							DirectoryReference tvosBinaryDir = DirectoryReference.Combine(outputDirectory, "TVOS");
+							if (!String.IsNullOrEmpty(projectTarget.TargetRules!.ExeBinariesSubFolder))
+							{
+								macBinaryDir = DirectoryReference.Combine(macBinaryDir, projectTarget.TargetRules.ExeBinariesSubFolder);
+								iosBinaryDir = DirectoryReference.Combine(iosBinaryDir, projectTarget.TargetRules.ExeBinariesSubFolder);
+								tvosBinaryDir = DirectoryReference.Combine(tvosBinaryDir, projectTarget.TargetRules.ExeBinariesSubFolder);
+							}
+
+							if (buildPlatform.Platform == UnrealTargetPlatform.Mac)
+							{
+								string macExecutableName = MakeExecutableFileName(exeName, UnrealTargetPlatform.Mac, configuration, projectTarget.TargetRules.Architectures, projectTarget.TargetRules.UndecoratedConfiguration);
+								string iosExecutableName = macExecutableName.Replace("-Mac-", "-IOS-", StringComparison.Ordinal);
+								string tvosExecutableName = macExecutableName.Replace("-Mac-", "-TVOS-", StringComparison.Ordinal);
+								buildConfigs.Add(new XcodeBuildConfig(configName, targetName, FileReference.Combine(macBinaryDir, macExecutableName), FileReference.Combine(iosBinaryDir, iosExecutableName), FileReference.Combine(tvosBinaryDir, tvosExecutableName), projectTarget, configuration));
+							}
+							else if (buildPlatform.Platform == UnrealTargetPlatform.IOS || buildPlatform.Platform == UnrealTargetPlatform.TVOS)
+							{
+								string iosExecutableName = MakeExecutableFileName(exeName, UnrealTargetPlatform.IOS, configuration, projectTarget.TargetRules.Architectures, projectTarget.TargetRules.UndecoratedConfiguration);
+								string tvosExecutableName = iosExecutableName.Replace("-IOS-", "-TVOS-", StringComparison.Ordinal);
+								//string MacExecutableName = IOSExecutableName.Replace("-IOS-", "-Mac-", StringComparison.Ordinal);
+								buildConfigs.Add(new XcodeBuildConfig(configName, targetName, FileReference.Combine(macBinaryDir, iosExecutableName), FileReference.Combine(iosBinaryDir, iosExecutableName), FileReference.Combine(tvosBinaryDir, tvosExecutableName), projectTarget, configuration));
 							}
 						}
 					}
@@ -1781,7 +1771,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				{
 					foreach (UnrealTargetConfiguration config in GetSupportedConfigurations())
 					{
-						if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(projectTarget, platform, config))
+						if (ProjectTargetMatrix.IsValidPlatformAndConfiguration(projectTarget, platform, config))
 						{
 							return true;
 						}

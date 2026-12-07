@@ -1149,46 +1149,26 @@ namespace UnrealBuildTool
 			outSolutionVcxProjectParamsList = [];
 			Dictionary<string, Tuple<UnrealTargetConfiguration, Tuple<ProjectTarget, TargetType>>> solutionConfigurationsValidForProjects = [];
 
-			foreach (UnrealTargetConfiguration curConfiguration in allConfigurations)
+			List<ProjectTarget> projectTargets = [.. allProjectFiles.Where(project => !project.IsStubProject).SelectMany(project => project.ProjectTargets.OfType<ProjectTarget>())];
+			// Figure out the set of valid target configuration names
+			foreach ((UnrealTargetConfiguration curConfiguration, UnrealTargetPlatform curPlatform, ProjectTarget projectTarget) in ProjectTargetMatrix.Enumerate(ProjectTargetMatrixPolicy.VCSolution, allConfigurations, allPlatforms, projectTargets))
 			{
-				if (InstalledPlatformInfo.IsValidConfiguration(curConfiguration, EProjectType.Code))
+				outValidPlatforms.Add(curPlatform);
+
+				// Default to a target configuration name of "Game", since that will collapse down to an empty string
+				TargetType targetType = TargetType.Game;
+				if (projectTarget.TargetRules != null)
 				{
-					foreach (UnrealTargetPlatform curPlatform in allPlatforms)
+					if (!projectTarget.TargetRules.IsTestTarget)
 					{
-						if (InstalledPlatformInfo.IsValidPlatform(curPlatform, EProjectType.Code))
-						{
-							foreach (ProjectFile curProject in allProjectFiles)
-							{
-								if (!curProject.IsStubProject)
-								{
-									// Figure out the set of valid target configuration names
-									foreach (ProjectTarget projectTarget in curProject.ProjectTargets.OfType<ProjectTarget>())
-									{
-										if (VCProjectFile.IsValidProjectPlatformAndConfiguration(projectTarget, curPlatform, curConfiguration))
-										{
-											outValidPlatforms.Add(curPlatform);
-
-											// Default to a target configuration name of "Game", since that will collapse down to an empty string
-											TargetType targetType = TargetType.Game;
-											if (projectTarget.TargetRules != null)
-											{
-												if (!projectTarget.TargetRules.IsTestTarget)
-												{
-													targetType = projectTarget.TargetRules.Type;
-												}
-											}
-
-											string solutionConfigName =
-												MakeSolutionConfigurationName(curConfiguration, targetType, makeProjectPerTarget);
-											solutionConfigurationsValidForProjects[solutionConfigName] =
-												new Tuple<UnrealTargetConfiguration, Tuple<ProjectTarget, TargetType>>(curConfiguration, new Tuple<ProjectTarget, TargetType>(projectTarget, targetType));
-										}
-									}
-								}
-							}
-						}
+						targetType = projectTarget.TargetRules.Type;
 					}
 				}
+
+				string solutionConfigName =
+					MakeSolutionConfigurationName(curConfiguration, targetType, makeProjectPerTarget);
+				solutionConfigurationsValidForProjects[solutionConfigName] =
+					new Tuple<UnrealTargetConfiguration, Tuple<ProjectTarget, TargetType>>(curConfiguration, new Tuple<ProjectTarget, TargetType>(projectTarget, targetType));
 			}
 
 			foreach (UnrealTargetPlatform curPlatform in outValidPlatforms)

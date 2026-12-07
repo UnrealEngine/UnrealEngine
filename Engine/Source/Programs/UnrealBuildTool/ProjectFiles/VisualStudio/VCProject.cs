@@ -189,80 +189,7 @@ namespace UnrealBuildTool
 		/// <returns>True if this is a valid combination for this project, otherwise false</returns>
 		public static bool IsValidProjectPlatformAndConfiguration(Project projectTarget, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration)
 		{
-			if (!ProjectFileGenerator.IncludeTestAndShippingConfigs)
-			{
-				if (configuration == UnrealTargetConfiguration.Test || configuration == UnrealTargetConfiguration.Shipping)
-				{
-					return false;
-				}
-			}
-
-			if (!ProjectFileGenerator.IncludeDebugConfigs)
-			{
-				if (configuration == UnrealTargetConfiguration.Debug || configuration == UnrealTargetConfiguration.DebugGame)
-				{
-					return false;
-				}
-			}
-
-			if (!ProjectFileGenerator.IncludeDevelopmentConfigs)
-			{
-				if (configuration == UnrealTargetConfiguration.Development)
-				{
-					return false;
-				}
-			}
-
-			UEBuildPlatform? buildPlatform;
-			if (!UEBuildPlatform.TryGetBuildPlatform(platform, out buildPlatform))
-			{
-				return false;
-			}
-
-			if (buildPlatform.HasRequiredSDKsInstalled() != SDKStatus.Valid)
-			{
-				return false;
-			}
-
-			List<UnrealTargetConfiguration> supportedConfigurations = [];
-			List<UnrealTargetPlatform> supportedPlatforms = [];
-			if (projectTarget.TargetRules != null)
-			{
-				supportedPlatforms.AddRange(projectTarget.SupportedPlatforms);
-				supportedConfigurations.AddRange(projectTarget.TargetRules.GetSupportedConfigurations());
-			}
-
-			// Add all of the extra platforms/configurations for this target
-			{
-				foreach (UnrealTargetPlatform extraPlatform in projectTarget.ExtraSupportedPlatforms)
-				{
-					if (!supportedPlatforms.Contains(extraPlatform))
-					{
-						supportedPlatforms.Add(extraPlatform);
-					}
-				}
-				foreach (UnrealTargetConfiguration extraConfig in projectTarget.ExtraSupportedConfigurations)
-				{
-					if (!supportedConfigurations.Contains(extraConfig))
-					{
-						supportedConfigurations.Add(extraConfig);
-					}
-				}
-			}
-
-			// Only build for supported platforms
-			if (supportedPlatforms.Contains(platform) == false)
-			{
-				return false;
-			}
-
-			// Only build for supported configurations
-			if (supportedConfigurations.Contains(configuration) == false)
-			{
-				return false;
-			}
-
-			return true;
+			return ProjectTargetMatrix.IsValidPlatformAndConfiguration(projectTarget, platform, configuration);
 		}
 
 		/// <summary>
@@ -451,7 +378,7 @@ namespace UnrealBuildTool
 				List<Project> matchingProjectTargets = [];
 				foreach (Project projectTarget in ProjectTargets)
 				{
-					if (VCProjectFile.IsValidProjectPlatformAndConfiguration(projectTarget, projectParams.ProjectPlatform, projectParams.ProjectConfiguration))
+					if (ProjectTargetMatrix.IsValidPlatformAndConfiguration(projectTarget, projectParams.ProjectPlatform, projectParams.ProjectConfiguration))
 					{
 						if (projectTarget.TargetRules != null)
 						{
@@ -792,101 +719,79 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					// Figure out all the desired configurations
-					foreach (UnrealTargetConfiguration configuration in inConfigurations)
+					List<ProjectTarget> projectTargets = [.. ProjectTargets.OfType<ProjectTarget>()];
+					foreach ((UnrealTargetConfiguration configuration, UnrealTargetPlatform platform, ProjectTarget projectTarget) in ProjectTargetMatrix.Enumerate(ProjectTargetMatrixPolicy.VCProject, inConfigurations, inPlatforms, projectTargets))
 					{
-						//@todo.Rocket: Put this in a commonly accessible place?
-						if (InstalledPlatformInfo.IsValidConfiguration(configuration, EProjectType.Code) == false)
+						UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(platform);
+
+						Action<UnrealArch?> addProjectAndTargetCombination = (UnrealArch? arch) =>
 						{
-							continue;
-						}
-						foreach (UnrealTargetPlatform platform in inPlatforms)
-						{
-							if (InstalledPlatformInfo.IsValidPlatform(platform, EProjectType.Code) == false)
+							PlatformProjectGenerator? platformProjectGenerator = platformProjectGenerators.GetPlatformProjectGenerator(platform, inAllowFailure: true);
+							string projectPlatformName;
+							string projectConfigurationName = configuration.ToString();
+							bool createDistinctConfigName = false;
+
+							VSSettings vsSettings = new(platform, configuration, _projectFileFormat, arch);
+
+							// Check to see if this platform is supported directly by Visual Studio projects.
+							if (platformProjectGenerator != null && platformProjectGenerator.HasVisualStudioSupport(vsSettings))
 							{
-								continue;
-							}
-							UEBuildPlatform? buildPlatform;
-							if (UEBuildPlatform.TryGetBuildPlatform(platform, out buildPlatform) && (buildPlatform.HasRequiredSDKsInstalled() == SDKStatus.Valid))
-							{
-								foreach (ProjectTarget projectTarget in ProjectTargets.OfType<ProjectTarget>())
+								// Allow the platform to specify the name used in VisualStudio.
+								// Note that the actual name of the platform on the Visual Studio side may be different than what
+								// UnrealBuildTool calls it (e.g. "Win64" -> "x64".) GetVisualStudioPlatformName() will figure this out.
+								projectPlatformName = platformProjectGenerator.GetVisualStudioPlatformName(vsSettings);
+
+								// The project generator may require a distinct configuration name - typically when two UnrealTargetPlatforms need the same ProjectPlatformName - otherwise the properties overwrite each oter.
+								if (platformProjectGenerator.RequiresDistinctVisualStudioConfigurationName(vsSettings))
 								{
-									if (!IsValidProjectPlatformAndConfiguration(projectTarget, platform, configuration))
-									{
-										continue;
-									}
-
-									Action<UnrealArch?> addProjectAndTargetCombination = (UnrealArch? arch) =>
-									{
-										PlatformProjectGenerator? platformProjectGenerator = platformProjectGenerators.GetPlatformProjectGenerator(platform, inAllowFailure: true);
-										string projectPlatformName;
-										string projectConfigurationName = configuration.ToString();
-										bool createDistinctConfigName = false;
-
-										VSSettings vsSettings = new(platform, configuration, _projectFileFormat, arch);
-
-										// Check to see if this platform is supported directly by Visual Studio projects.
-										if (platformProjectGenerator != null && platformProjectGenerator.HasVisualStudioSupport(vsSettings))
-										{
-											// Allow the platform to specify the name used in VisualStudio.
-											// Note that the actual name of the platform on the Visual Studio side may be different than what
-											// UnrealBuildTool calls it (e.g. "Win64" -> "x64".) GetVisualStudioPlatformName() will figure this out.
-											projectPlatformName = platformProjectGenerator.GetVisualStudioPlatformName(vsSettings);
-
-											// The project generator may require a distinct configuration name - typically when two UnrealTargetPlatforms need the same ProjectPlatformName - otherwise the properties overwrite each oter.
-											if (platformProjectGenerator.RequiresDistinctVisualStudioConfigurationName(vsSettings))
-											{
-												createDistinctConfigName = true;
-											}
-										}
-										else
-										{
-											// Visual Studio doesn't natively support this platform, so we fake it by mapping it to
-											// a project configuration that has the platform name in that configuration as a suffix,
-											// and then using "x64" as the actual VS platform name
-											createDistinctConfigName = true;
-											projectPlatformName = DefaultPlatformName;
-										}
-
-										if (createDistinctConfigName)
-										{
-											projectConfigurationName = String.Format("{0}{1}_{2}", platform.ToString(), arch != null ? "_" + arch.ToString() : String.Empty, configuration.ToString());
-										}
-
-										TargetType targetConfigurationType = projectTarget.TargetRules!.Type;
-										if (!_makeProjectPerTarget && targetConfigurationType != TargetType.Game && targetConfigurationType != TargetType.Program)
-										{
-											projectConfigurationName += "_" + targetConfigurationType.ToString();
-										}
-
-										if (_projectConfigAndTargetCombinations.Any(combination => combination.ProjectPlatformName == projectPlatformName && combination.ProjectConfigurationName == projectConfigurationName))
-										{
-											throw new BuildException("'{0}' '{1} is already in the platform/config list. This means a platform generator is not marking that the config needs to be distinct.", projectPlatformName, projectConfigurationName);
-										}
-
-										_projectConfigAndTargetCombinations.Add(new ProjectConfigAndTargetCombination(platform, configuration, projectPlatformName, projectConfigurationName, projectTarget, arch));
-									};
-
-									UnrealArchitectures? architectures = VCProjectFileGenerator.GetPlatformArchitecturesToGenerate(buildPlatform, projectTarget);
-									if (architectures == null)
-									{
-										addProjectAndTargetCombination(null);
-									}
-									else
-									{
-										IEnumerable<UnrealArch> archs = architectures.Architectures;
-										if (buildPlatform.ArchitectureConfig.Mode == UnrealArchitectureMode.SingleTargetLinkSeparately && buildPlatform.Platform == UnrealTargetPlatform.Android)
-										{
-											// Order project Architectures first, as they are preferred
-											archs = archs.Concat(buildPlatform.ArchitectureConfig.AllSupportedArchitectures.Architectures.Except(archs));
-										}
-
-										foreach (UnrealArch arch in archs)
-										{
-											addProjectAndTargetCombination(arch);
-										}
-									}
+									createDistinctConfigName = true;
 								}
+							}
+							else
+							{
+								// Visual Studio doesn't natively support this platform, so we fake it by mapping it to
+								// a project configuration that has the platform name in that configuration as a suffix,
+								// and then using "x64" as the actual VS platform name
+								createDistinctConfigName = true;
+								projectPlatformName = DefaultPlatformName;
+							}
+
+							if (createDistinctConfigName)
+							{
+								projectConfigurationName = String.Format("{0}{1}_{2}", platform.ToString(), arch != null ? "_" + arch.ToString() : String.Empty, configuration.ToString());
+							}
+
+							TargetType targetConfigurationType = projectTarget.TargetRules!.Type;
+							if (!_makeProjectPerTarget && targetConfigurationType != TargetType.Game && targetConfigurationType != TargetType.Program)
+							{
+								projectConfigurationName += "_" + targetConfigurationType.ToString();
+							}
+
+							if (_projectConfigAndTargetCombinations.Any(combination => combination.ProjectPlatformName == projectPlatformName && combination.ProjectConfigurationName == projectConfigurationName))
+							{
+								throw new BuildException("'{0}' '{1} is already in the platform/config list. This means a platform generator is not marking that the config needs to be distinct.", projectPlatformName, projectConfigurationName);
+							}
+
+							_projectConfigAndTargetCombinations.Add(new ProjectConfigAndTargetCombination(platform, configuration, projectPlatformName, projectConfigurationName, projectTarget, arch));
+						};
+
+						UnrealArchitectures? architectures = VCProjectFileGenerator.GetPlatformArchitecturesToGenerate(buildPlatform, projectTarget);
+						if (architectures == null)
+						{
+							addProjectAndTargetCombination(null);
+						}
+						else
+						{
+							IEnumerable<UnrealArch> archs = architectures.Architectures;
+							if (buildPlatform.ArchitectureConfig.Mode == UnrealArchitectureMode.SingleTargetLinkSeparately && buildPlatform.Platform == UnrealTargetPlatform.Android)
+							{
+								// Order project Architectures first, as they are preferred
+								archs = archs.Concat(buildPlatform.ArchitectureConfig.AllSupportedArchitectures.Architectures.Except(archs));
+							}
+
+							foreach (UnrealArch arch in archs)
+							{
+								addProjectAndTargetCombination(arch);
 							}
 						}
 					}
@@ -1114,7 +1019,7 @@ namespace UnrealBuildTool
 				{
 					continue;
 				}
-				if (combination.ProjectTarget != null && !IsValidProjectPlatformAndConfiguration(combination.ProjectTarget, (UnrealTargetPlatform)combination.Platform, combination.Configuration))
+				if (combination.ProjectTarget != null && !ProjectTargetMatrix.IsValidPlatformAndConfiguration(combination.ProjectTarget, (UnrealTargetPlatform)combination.Platform, combination.Configuration))
 				{
 					continue;
 				}

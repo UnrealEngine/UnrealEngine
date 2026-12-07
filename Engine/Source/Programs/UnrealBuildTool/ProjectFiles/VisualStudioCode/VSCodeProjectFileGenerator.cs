@@ -515,35 +515,19 @@ namespace UnrealBuildTool
 					foreach (ProjectTarget target in project.ProjectTargets.OfType<ProjectTarget>())
 					{
 						UnrealTargetConfiguration[] configs = (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration));
-						List<UnrealTargetPlatform> platforms = [.. target.TargetRules!.GetSupportedPlatforms()];
 
-						ProjectData.Target newTarget = new(newProject, target.TargetRules);
+						ProjectData.Target newTarget = new(newProject, target.TargetRules ?? throw new BuildException("Target {0} has no rules", target.Name));
 
-						if (_hostPlatform != UnrealTargetPlatform.Win64)
+						foreach ((UnrealTargetConfiguration config, UnrealTargetPlatform platform, ProjectTarget _) in ProjectTargetMatrix.Enumerate(ProjectTargetMatrixPolicy.VSCode(_hostPlatform), configs, SupportedPlatforms, [target]))
 						{
-							platforms.Remove(UnrealTargetPlatform.Win64);
-						}
-
-						foreach (UnrealTargetPlatform platform in platforms)
-						{
-							UEBuildPlatform.TryGetBuildPlatform(platform, out UEBuildPlatform? buildPlatform);
-							if (SupportedPlatforms.Contains(platform) && (buildPlatform != null) && (buildPlatform.HasRequiredSDKsInstalled() == SDKStatus.Valid))
+							newTarget.BuildProducts.Add(new ProjectData.BuildProduct(GetExecutableFilename(project, target, platform, config))
 							{
-								foreach (UnrealTargetConfiguration config in configs)
-								{
-									if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(target, platform, config))
-									{
-										newTarget.BuildProducts.Add(new ProjectData.BuildProduct(GetExecutableFilename(project, target, platform, config))
-										{
-											Platform = platform,
-											Config = config,
-											UProjectFile = target.UnrealProjectFilePath,
-											OutputType = ProjectData.EOutputType.Exe,
-											CSharpInfo = null
-										});
-									}
-								}
-							}
+								Platform = platform,
+								Config = config,
+								UProjectFile = target.UnrealProjectFilePath,
+								OutputType = ProjectData.EOutputType.Exe,
+								CSharpInfo = null
+							});
 						}
 					}
 

@@ -184,51 +184,22 @@ namespace UnrealBuildTool
 			Dictionary<string, AvailableConfiguration>? projectGenerationDescriptionData,
 			Func<UnrealTargetConfiguration, UnrealTargetPlatform, ProjectTarget, Task> handler)
 		{
+			ProjectTargetMatrixPolicy policy = ProjectTargetMatrixPolicy.VSWorkspace(_targetTypes, (configuration, platform, projectTarget) => ShouldSkipConfiguration(projectGenerationDescriptionData, configuration, platform, projectTarget));
+			List<ProjectTarget> projectTargets = [.. ProjectTargets.OfType<ProjectTarget>()];
 			List<Task> tasks = [];
-			foreach (UnrealTargetConfiguration configuration in inConfigurations)
+			UnrealTargetConfiguration? previousConfiguration = null;
+			foreach ((UnrealTargetConfiguration configuration, UnrealTargetPlatform platform, ProjectTarget projectTarget) in ProjectTargetMatrix.Enumerate(policy, inConfigurations, inPlatforms, projectTargets))
 			{
-				foreach (UnrealTargetPlatform platform in inPlatforms)
+				if (previousConfiguration != null && previousConfiguration != configuration)
 				{
-					foreach (ProjectTarget projectTarget in ProjectTargets.OfType<ProjectTarget>())
-					{
-						if (_targetTypes.Count != 0 && !_targetTypes.Contains(projectTarget.TargetRules!.Type))
-						{
-							continue;
-						}
-
-						// Skip Programs for all configs except for current platform + Development & Debug configurations
-						if (projectTarget.TargetRules!.Type == TargetType.Program &&
-							(BuildHostPlatform.Current.Platform != platform ||
-							 !(configuration == UnrealTargetConfiguration.Development || configuration == UnrealTargetConfiguration.Debug)))
-						{
-							continue;
-						}
-
-						// Skip Editor for all platforms except for current platform
-						if (projectTarget.TargetRules.Type == TargetType.Editor &&
-							(BuildHostPlatform.Current.Platform != platform ||
-							(configuration == UnrealTargetConfiguration.Test || configuration == UnrealTargetConfiguration.Shipping)))
-						{
-							continue;
-						}
-
-						// Skip invalid platforms for the current TargetType
-						if (!projectTarget.SupportedPlatforms.Contains(platform))
-						{
-							continue;
-						}
-
-						if (ShouldSkipConfiguration(projectGenerationDescriptionData, configuration, platform, projectTarget))
-						{
-							continue;
-						}
-
-						tasks.Add(handler(configuration, platform, projectTarget));
-					}
+					Task.WaitAll([.. tasks]);
 				}
+				previousConfiguration = configuration;
 
-				Task.WaitAll([.. tasks]);
+				tasks.Add(handler(configuration, platform, projectTarget));
 			}
+
+			Task.WaitAll([.. tasks]);
 		}
 
 		/// <summary>

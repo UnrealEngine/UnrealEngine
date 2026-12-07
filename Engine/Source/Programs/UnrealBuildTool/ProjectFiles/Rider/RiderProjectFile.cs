@@ -67,63 +67,35 @@ namespace UnrealBuildTool
 			DirectoryReference projectRootFolder = _rootPath;
 			List<TargetEntry> fileToTarget = [];
 
-			foreach (UnrealTargetPlatform platform in inPlatforms)
+			List<ProjectTarget> projectTargets = [.. ProjectTargets.OfType<ProjectTarget>()];
+			foreach ((UnrealTargetConfiguration configuration, UnrealTargetPlatform platform, ProjectTarget projectTarget) in ProjectTargetMatrix.Enumerate(ProjectTargetMatrixPolicy.Rider(_targetTypes), inConfigurations, inPlatforms, projectTargets))
 			{
-				foreach (UnrealTargetConfiguration configuration in inConfigurations)
+				TargetType targetType = projectTarget.TargetRules?.Type ?? throw new BuildException("Target {0} has no rules", projectTarget.Name);
+
+				bool buildByDefault = ShouldBuildByDefaultForSolutionTargets && projectTarget.SupportedPlatforms.Contains(platform);
+
+				DirectoryReference configurationFolder = DirectoryReference.Combine(projectRootFolder, platform.ToString(), configuration.ToString());
+
+				DirectoryReference targetFolder =
+					DirectoryReference.Combine(configurationFolder, targetType.ToString());
+
+				UnrealArchitectures projectArchitectures = UEBuildPlatform
+					.GetBuildPlatform(platform)
+					.ArchitectureConfig.ActiveArchitectures(projectTarget.UnrealProjectFilePath, projectTarget.Name);
+				TargetDescriptor targetDesc = new(projectTarget.UnrealProjectFilePath, projectTarget.Name,
+					platform, configuration, projectArchitectures, _arguments);
+				targetDesc.GenerationContext = _generationContext;
+				try
 				{
-					foreach (ProjectTarget projectTarget in ProjectTargets.OfType<ProjectTarget>())
-					{
-						if (_targetTypes.Count != 0 && !_targetTypes.Contains(projectTarget.TargetRules!.Type))
-						{
-							continue;
-						}
+					UEBuildTarget buildTarget = UEBuildTarget.Create(targetDesc, false, false, false, UnrealIntermediateEnvironment.GenerateProjectFiles, logger);
 
-						// Skip Programs for all configs except for current platform + Development & Debug configurations
-						if (projectTarget.TargetRules!.Type == TargetType.Program &&
-							(BuildHostPlatform.Current.Platform != platform ||
-							 !(configuration == UnrealTargetConfiguration.Development || configuration == UnrealTargetConfiguration.Debug)))
-						{
-							continue;
-						}
-
-						// Skip Editor for all platforms except for current platform
-						if (projectTarget.TargetRules.Type == TargetType.Editor && (BuildHostPlatform.Current.Platform != platform || (configuration == UnrealTargetConfiguration.Test || configuration == UnrealTargetConfiguration.Shipping)))
-						{
-							continue;
-						}
-
-						// Skip invalid platforms for the current TargetType
-						if (!projectTarget.SupportedPlatforms.Contains(platform))
-						{
-							continue;
-						}
-
-						bool buildByDefault = ShouldBuildByDefaultForSolutionTargets && projectTarget.SupportedPlatforms.Contains(platform);
-
-						DirectoryReference configurationFolder = DirectoryReference.Combine(projectRootFolder, platform.ToString(), configuration.ToString());
-
-						DirectoryReference targetFolder =
-							DirectoryReference.Combine(configurationFolder, projectTarget.TargetRules.Type.ToString());
-
-						UnrealArchitectures projectArchitectures = UEBuildPlatform
-							.GetBuildPlatform(platform)
-							.ArchitectureConfig.ActiveArchitectures(projectTarget.UnrealProjectFilePath, projectTarget.Name);
-						TargetDescriptor targetDesc = new(projectTarget.UnrealProjectFilePath, projectTarget.Name,
-							platform, configuration, projectArchitectures, _arguments);
-						targetDesc.GenerationContext = _generationContext;
-						try
-						{
-							UEBuildTarget buildTarget = UEBuildTarget.Create(targetDesc, false, false, false, UnrealIntermediateEnvironment.GenerateProjectFiles, logger);
-
-							FileReference outputFile = FileReference.Combine(targetFolder, $"{projectName}.json");
-							fileToTarget.Add(new TargetEntry(outputFile, buildTarget, buildByDefault));
-						}
-						catch (Exception ex)
-						{
-							logger.LogWarning("Exception while generating include data for Target:{Target}, Platform: {Platform}, Configuration: {Configuration}", targetDesc.Name, platform.ToString(), configuration.ToString());
-							logger.LogWarning("{Ex}", ex.ToString());
-						}
-					}
+					FileReference outputFile = FileReference.Combine(targetFolder, $"{projectName}.json");
+					fileToTarget.Add(new TargetEntry(outputFile, buildTarget, buildByDefault));
+				}
+				catch (Exception ex)
+				{
+					logger.LogWarning("Exception while generating include data for Target:{Target}, Platform: {Platform}, Configuration: {Configuration}", targetDesc.Name, platform.ToString(), configuration.ToString());
+					logger.LogWarning("{Ex}", ex.ToString());
 				}
 			}
 			foreach (TargetEntry targetEntry in fileToTarget)

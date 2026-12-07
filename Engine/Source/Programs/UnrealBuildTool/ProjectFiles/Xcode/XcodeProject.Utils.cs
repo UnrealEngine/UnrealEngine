@@ -59,7 +59,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				{
 					foreach (UnrealTargetConfiguration config in GetSupportedConfigurations())
 					{
-						if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(projectTarget, platform, config))
+						if (ProjectTargetMatrix.IsValidPlatformAndConfiguration(projectTarget, platform, config))
 						{
 							return true;
 						}
