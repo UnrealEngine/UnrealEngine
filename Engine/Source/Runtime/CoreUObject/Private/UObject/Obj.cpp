@@ -661,7 +661,8 @@ void UObject::PreEditChange( FEditPropertyChain& PropertyAboutToChange )
 
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.Broadcast(this, PropertyAboutToChange);
 
-	if (bIsEditingArchetypeProperty)
+	// PropagatePreEditChange does nothing under overridable serialization: don't scan every object of the class for instances.
+	if (bIsEditingArchetypeProperty && !FOverridableManager::Get().IsEnabled(this))
 	{
 		// Get a list of all objects which will be affected by this change; 
 		TArray<UObject*> Objects;
@@ -696,7 +697,8 @@ void UObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyCh
 	}
 
 	// Propagate change to archetype instances first if necessary.
-	if (!FApp::IsGame())
+	// PropagatePostEditChange does nothing under overridable serialization: don't scan every object of the class for instances.
+	if (!FApp::IsGame() && !FOverridableManager::Get().IsEnabled(this))
 	{
 		if (HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) && PropertyChangedEvent.PropertyChain.GetActiveMemberNode() == PropertyChangedEvent.PropertyChain.GetHead())
 		{
