@@ -8,35 +8,13 @@
 
 #include "CoreMinimal.h"
 #include "RenderGraphFwd.h"
+#include "StereoscopicPass.h"
 
 class UWorld;
 class FSceneView;
 class IStereoLayers;
 class IStereoRenderTargetManager;
 class FSceneViewStateInterface;
-
-/**
-* Stereoscopic rendering passes.  FULL implies stereoscopic rendering isn't enabled for this pass
-* PRIMARY implies the view needs its own pass, while SECONDARY implies the view can be instanced
-*/
-enum class EStereoscopicPass
-{
-	eSSP_FULL,
-	eSSP_PRIMARY,
-	eSSP_SECONDARY
-};
-
-/**
-* Helper enum to identify eye view indices.
-*/
-enum EStereoscopicEye : int32
-{
-	eSSE_MONOSCOPIC = INDEX_NONE,
-	eSSE_LEFT_EYE = 0,
-	eSSE_RIGHT_EYE = 1,
-	eSSE_LEFT_EYE_SIDE = 2,
-	eSSE_RIGHT_EYE_SIDE = 3,
-};
 
 class IStereoRendering
 {

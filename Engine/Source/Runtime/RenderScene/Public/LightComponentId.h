@@ -2,7 +2,10 @@
 
 #pragma once
 
+#include "HAL/ThreadSafeCounter.h"
 #include "Templates/TypeHash.h"
+
+#define UE_API RENDERSCENE_API
 
 /**
  * Class used to identify ULightComponents on the rendering thread without having to pass the pointer around,
@@ -36,15 +39,17 @@ public:
 		return GetTypeHash(Id.IDValue);
 	}
 
-	ENGINE_API static FLightComponentId GetNextId();
+	UE_API static FLightComponentId GetNextId();
 
 private:
 	uint32 IDValue;
 
-	static ENGINE_API FThreadSafeCounter NextLightId;
+	static UE_API FThreadSafeCounter NextLightId;
 
 	FLightComponentId(uint32 InIDValue)
 	: IDValue(InIDValue)
 	{
 	}
 };
+
+#undef UE_API
