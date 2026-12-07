@@ -25,6 +25,7 @@
 			struct FFunctionNameCheck : ClassName \
 			{ \
 				FFunctionNameCheck() = delete; \
+				virtual ~FFunctionNameCheck() = default; \
 				using ClassName::FunctionName; \
 			}; \
 			return FName(#FunctionName); \

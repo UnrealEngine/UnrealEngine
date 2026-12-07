@@ -9,7 +9,7 @@
 // Partial in another module than its class (FoundationTestsPartialOwner). The modules are loaded together, so the class is laid out with it.
 // Implements an interface on behalf of the class
 UPARTIAL(UCrossModulePartialOwnerObject)
-struct FCrossModulePartial : public ICrossModulePartialInterface
+struct FCrossModulePartial final : public ICrossModulePartialInterface
 {
 	GENERATED_BODY()
 

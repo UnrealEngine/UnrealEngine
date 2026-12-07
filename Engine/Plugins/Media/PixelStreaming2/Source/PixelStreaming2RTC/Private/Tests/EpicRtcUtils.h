@@ -26,7 +26,7 @@ namespace UE::PixelStreaming2
 	// A mock manager class for tests to receive callbacks from EpicRtc. Typically, the controlling class will inherit from the relevant observer interfaces
 	// and implement the methods itself (see streamer.cpp). However, we can't force the tests to inherit the class, so instead we have the
 	// mock manager and the test bodies bind to the event delegates they're interested in
-	class FMockManager :
+	class FMockManager final :
 		public TSharedFromThis<FMockManager>,
 		public IPixelStreaming2SessionObserver,
 		public IPixelStreaming2RoomObserver,

@@ -408,7 +408,7 @@ protected:
 
 // Implements the interfaces on behalf of UPartialInterfaceOwnerObject
 UPARTIAL(UPartialInterfaceOwnerObject)
-struct FTestInterfacePartial : public ITestPartialCallableInterface, public ITestPartialEventInterface
+struct FTestInterfacePartial final : public ITestPartialCallableInterface, public ITestPartialEventInterface
 {
 	GENERATED_BODY()
 
@@ -456,6 +456,8 @@ struct FOverridablePartial : public ITestPartialCallableInterface, public ITestP
 
 	UPROPERTY()
 	int32 PartialValue = 10;
+
+	virtual ~FOverridablePartial() = default;
 
 	// Identifies the partial type constructed in the object
 	virtual int32 GetKind() const { return 1; }
@@ -517,7 +519,7 @@ struct FOverridingObjectExtraPartial
 
 // Second level override, constructed in place of FOverridablePartial in UMoreDerivedOverridingPartialObject
 UPARTIAL(UMoreDerivedOverridingPartialObject)
-struct FMoreDerivedOverridingPartial : public FOverridingPartial
+struct FMoreDerivedOverridingPartial final : public FOverridingPartial
 {
 	GENERATED_BODY()
 

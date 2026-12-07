@@ -9,7 +9,7 @@
 /**
  * Internal handler for the system cluster events
  */
-class FDisplayClusterClusterEventHandler
+class FDisplayClusterClusterEventHandler final
 	: public IDisplayClusterClusterEventListener
 {
 protected:

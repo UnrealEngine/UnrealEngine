@@ -23,7 +23,7 @@ constexpr int32 TestAgentIndex = 1;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 /** Custom link only implementing the deprecated GetLinkData, as custom links written before GetLinkGeometry. */
-class FLegacyPointLink : public INavLinkCustomInterface
+class FLegacyPointLink final : public INavLinkCustomInterface
 {
 public:
 	virtual void GetLinkData(FVector& LeftPt, FVector& RightPt, ENavLinkDirection::Type& Direction) const override
@@ -36,12 +36,12 @@ public:
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** Custom link not providing any link data, as a custom link not representing a single link. */
-class FNoDataLink : public INavLinkCustomInterface
+class FNoDataLink final : public INavLinkCustomInterface
 {
 };
 
 /** Custom link providing a segment link and the data common to all links. */
-class FSegmentLink : public INavLinkCustomInterface
+class FSegmentLink final : public INavLinkCustomInterface
 {
 public:
 	virtual void GetLinkGeometry(FNavLinkGeometry& OutGeometry) const override

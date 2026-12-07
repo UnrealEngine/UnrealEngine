@@ -60,8 +60,10 @@ static class UhtCodeGeneratorPartial
 				if (partial.Interfaces.Any())
 				{
 					// The owner's UObject is at the start of the owner, so it can be found without the owner type being complete
+					builder.Append($"\t{UhtCodeGenerator.DisableDeprecationWarnings} \\\r\n");
 					builder.Append("\t[[deprecated(\"Do not call _getUObject(), use Cast.\")]] virtual UObject* _getUObject() const override {");
 					builder.Append(" return reinterpret_cast<UObject*>(const_cast<uint8*>((const uint8*)this - PartialOffset)); } \\\r\n");
+					builder.Append($"\t{UhtCodeGenerator.EnableDeprecationWarnings} \\\r\n");
 				}
 				if (partial.Functions.Count > 0)
 				{
