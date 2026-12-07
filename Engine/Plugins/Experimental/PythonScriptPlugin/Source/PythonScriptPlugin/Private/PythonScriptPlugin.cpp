@@ -837,7 +837,12 @@ bool FPythonScriptPlugin::ForceEnablePythonAtRuntime(const FString& Location)
 		{
 			// ForceEnablePythonAtRuntime was called after OnPostEngineInit, so re-run this now that bIsForceEnabledAtRuntime is true
 			ConfigureAndInitializePython();
-			if (bIsInterpreterInitialized && bHasTicked)
+			if (!bIsInterpreterInitialized)
+			{
+				// Initialization failed, so let a later call retry
+				bIsForceEnabledAtRuntime = false;
+			}
+			else if (bHasTicked)
 			{
 				// If we've already ticked once, then we can also run the start-up scripts
 				RunStartupScripts();
@@ -1528,8 +1533,8 @@ bool FPythonScriptPlugin::InitializePython()
 		if (PyStatus Status = Py_PreInitialize(&PreConfig);
 			!ensure(!PyStatus_Exception(Status)))
 		{
-			PyUtil::LogPythonError();
 			UE_LOGF(LogPython, Error, "Py_PreInitialize failed! Error: '%s'. Python will be disabled.", Status.err_msg)
+			bIsInterpreterInitialized = false;
 			return false;
 		}
 
@@ -1558,8 +1563,8 @@ bool FPythonScriptPlugin::InitializePython()
 		if (PyStatus Status = Py_InitializeFromConfig(&ModulePyConfig);
 			!ensure(!PyStatus_Exception(Status)))
 		{
-			PyUtil::LogPythonError();
 			UE_LOGF(LogPython, Error, "Py_InitializeFromConfig failed! Error: '%s'. Python will be disabled.", Status.err_msg)
+			bIsInterpreterInitialized = false;
 			return false;
 		}
 #else
