@@ -235,3 +235,63 @@ void UTestPushModelConditionalsObject::SetCustomIntConditionActive(bool bActive)
 {
 	DOREPCUSTOMCONDITION_SETACTIVE_FAST(ThisClass, CustomInt, bActive);
 }
+
+//////////////////////////////////////////////////////////////////////////
+// FTestPushModelNativeFastArray
+//////////////////////////////////////////////////////////////////////////
+void FTestPushModelNativeFastArray::AddItem(int32 Value, UObject* ObjectRef)
+{
+	FTestPushModelFastArrayItem& Item = Items.AddDefaulted_GetRef();
+	Item.Value = Value;
+	Item.ObjectRef = ObjectRef;
+	MarkItemDirty(Item);
+}
+
+void FTestPushModelNativeFastArray::AddItemThroughBaseSerializer(int32 Value)
+{
+	FTestPushModelFastArrayItem& Item = Items.AddDefaulted_GetRef();
+	Item.Value = Value;
+	FFastArraySerializer::MarkItemDirty(Item);
+}
+
+//////////////////////////////////////////////////////////////////////////
+// UTestPushModelNativeFastArrayObject
+//////////////////////////////////////////////////////////////////////////
+void UTestPushModelNativeFastArrayObject::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	FDoRepLifetimeParams Params{ .bIsPushBased = true };
+	DOREPLIFETIME_WITH_PARAMS(ThisClass, FastArray, Params);
+
+	Params.Condition = COND_SkipOwner;
+	DOREPLIFETIME_WITH_PARAMS(ThisClass, ConditionalFastArray, Params);
+}
+
+void UTestPushModelNativeFastArrayObject::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
+{
+	UE::Net::FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(this, Context, RegistrationFlags);
+}
+
+//////////////////////////////////////////////////////////////////////////
+// FTestPushModelFastArray
+//////////////////////////////////////////////////////////////////////////
+void FTestPushModelFastArray::AddItem(int32 Value, UObject* ObjectRef)
+{
+	FTestPushModelFastArrayItem& Item = Items.AddDefaulted_GetRef();
+	Item.Value = Value;
+	Item.ObjectRef = ObjectRef;
+	MarkItemDirty(Item);
+}
+
+//////////////////////////////////////////////////////////////////////////
+// UTestPushModelFastArrayObject
+//////////////////////////////////////////////////////////////////////////
+void UTestPushModelFastArrayObject::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	FDoRepLifetimeParams Params{ .bIsPushBased = true };
+	DOREPLIFETIME_WITH_PARAMS(ThisClass, FastArray, Params);
+}
+
+void UTestPushModelFastArrayObject::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
+{
+	UE::Net::FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(this, Context, RegistrationFlags);
+}

@@ -3,6 +3,7 @@
 #include "Iris/ReplicationState/Private/IrisFastArraySerializerInternal.h"
 #include "Iris/ReplicationState/ReplicationStateUtil.h"
 #include "Net/Core/NetBitArray.h"
+#include "HAL/UnrealMemory.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IrisFastArraySerializer)
 
@@ -10,6 +11,8 @@ FIrisFastArraySerializer::FIrisFastArraySerializer()
 : FFastArraySerializer()
 {
 	static_assert(offsetof(FIrisFastArraySerializer, ChangeMaskStorage) - sizeof(UE::Net::FReplicationStateHeader) == offsetof(FIrisFastArraySerializer, ReplicationStateHeader), "GetReplicationStateHeader is no longer compatible with FIrisFastArraySerializer");
+	static_assert(ConditionalChangeMaskStorageIndex == MemberChangeMaskStorageIndex + UE::Net::FNetBitArrayView::CalculateRequiredWordCount(IrisFastArrayChangeMaskBits + 1U), "ConditionalChangeMaskStorageIndex must follow the member changemask");
+	static_assert(ChangeMaskStorageWordCount == 2U * UE::Net::FNetBitArrayView::CalculateRequiredWordCount(IrisFastArrayChangeMaskBits + 1U) + UE::Net::FNetBitArrayView::CalculateRequiredWordCount(1U), "ChangeMaskStorage must hold the member changemask, the conditional changemask and the member poll mask");
 	InitChangeMask();
 }
 
@@ -56,19 +59,9 @@ FIrisFastArraySerializer& FIrisFastArraySerializer::operator=(FIrisFastArraySeri
 
 void FIrisFastArraySerializer::InitChangeMask()
 {
-	// Init changemask and conditional changemask
-	for (uint32& Storage : ChangeMaskStorage)
-	{
-		const SIZE_T Index = &Storage - &ChangeMaskStorage[0];
-		if (Index < ConditionalChangeMaskStorageIndex)
-		{
-			Storage = 0U;
-		}
-		else
-		{
-			Storage = 0xFFFFFFFFU;
-		}
-	}
+	// Clear the storage, then set all bits in the conditional changemask. Without lifetime conditionals the member poll mask shares its first word.
+	FMemory::Memzero(ChangeMaskStorage, sizeof(ChangeMaskStorage));
+	UE::Net::Private::FIrisFastArraySerializerPrivateAccessor::GetConditionalChangeMask(*this).SetAllBits();
 }
 
 void FIrisFastArraySerializer::InternalMarkAllItemsChanged()

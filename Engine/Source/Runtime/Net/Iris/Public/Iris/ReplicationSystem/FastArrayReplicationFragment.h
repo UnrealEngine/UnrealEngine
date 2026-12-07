@@ -104,6 +104,9 @@ protected:
 
 	bool IsDirty() const;
 
+	// Returns true if the FastArray should be polled
+	bool IsDirtyForPolling() const;
+
 	// Get FastArraySerializer from owner
 	inline FastArrayType* GetFastArraySerializerFromOwner() const;
 
@@ -423,12 +426,13 @@ template <typename FastArrayItemType, typename FastArrayType, typename PollingPo
 bool TNativeFastArrayReplicationFragment<FastArrayItemType, FastArrayType, PollingPolicyType>::PollReplicatedState(FReplicationStatePollContext& Context)
 {
 	// We ignore object references polling. Since the source state will have references cleaned up they will be valid once any affected item is dirtied.
-	if (EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::PollAllState | EReplicationFragmentPollFlags::PollDirtyState))
+	// We can early out if we are pushbased and not dirty for polling
+	const bool bPoll = EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::PollAllState) ||
+		(EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::PollDirtyState) && (!EnumHasAnyFlags(EReplicationFragmentTraits::HasPushBasedDirtiness, Traits) || IsDirtyForPolling()));
+
+	if (bPoll)
 	{
-		if (!EnumHasAnyFlags(EReplicationFragmentTraits::HasPushBasedDirtiness, Traits) || IsDirty())
-		{
-			return PollAllState();
-		}
+		return PollAllState();
 	}
 
 	return IsDirty();
@@ -477,6 +481,12 @@ bool TNativeFastArrayReplicationFragment<FastArrayItemType, FastArrayType, Polli
 
 		FPollingState::FEntry* DstItems = PollingState->ItemPollData.GetData();
 		FastArrayItemType* SrcItems = SrcWrappedArray->GetData();
+
+#if WITH_PUSH_MODEL
+		// Disable push model by temporarily setting the FastArray's RepIndex to none.
+		// This prevents the array from adding itself to the global dirty list via MarkItemDirty while we are polling it.
+		TGuardValue DisablePushModel(SrcArraySerializer->RepIndex, (int32)INDEX_NONE);
+#endif
 
 		// Iterate over array entries and copy the statedata using internal data if it has changed
 		for (uint32 ElementIt = 0, ElementEndIt = ElementCount; ElementIt < ElementEndIt; ++ElementIt)
@@ -547,6 +557,13 @@ bool TNativeFastArrayReplicationFragment<FastArrayItemType, FastArrayType, Polli
 	FastArrayType* SrcArraySerializer = GetFastArraySerializerFromOwner();
 	const FReplicationStateHeader& ReplicationStateHeader = Private::FIrisFastArraySerializerPrivateAccessor::GetReplicationStateHeader(*SrcArraySerializer);
 	return Private::FReplicationStateHeaderAccessor::GetIsStateDirty(ReplicationStateHeader);
+}
+
+template <typename FastArrayItemType, typename FastArrayType, typename PollingPolicyType>
+bool TNativeFastArrayReplicationFragment<FastArrayItemType, FastArrayType, PollingPolicyType>::IsDirtyForPolling() const
+{
+	// MarkItemDirty and MarkArrayDirty called through FFastArraySerializer only reach the push model, which sets the poll mask and not the header.
+	return IsDirty() || Private::GetMemberPollMask(reinterpret_cast<uint8*>(GetFastArraySerializerFromOwner()), ReplicationStateDescriptor).IsAnyBitSet();
 }
 
 template <typename FastArrayItemType, typename FastArrayType, typename PollingPolicyType>

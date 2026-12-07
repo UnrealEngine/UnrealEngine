@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Tests/ReplicationSystem/ReplicatedTestObject.h"
+#include "Iris/ReplicationState/IrisFastArraySerializer.h"
 #include "PushModelTestTypes.generated.h"
 
 USTRUCT()
@@ -152,4 +153,101 @@ public:
 	int32 InitialOrOwnerInt = 0;
 
 	TArray<UE::Net::FReplicationFragment*> ReplicationFragments;
+};
+
+USTRUCT()
+struct FTestPushModelFastArrayItem : public FFastArraySerializerItem
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Value = 0;
+
+	UPROPERTY()
+	TObjectPtr<UObject> ObjectRef;
+};
+
+/** Native Iris fast array. */
+USTRUCT()
+struct FTestPushModelNativeFastArray : public FIrisFastArraySerializer
+{
+	GENERATED_BODY()
+
+	bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParams)
+	{
+		return FFastArraySerializer::FastArrayDeltaSerialize<FTestPushModelFastArrayItem, FTestPushModelNativeFastArray>(Items, DeltaParams, *this);
+	}
+
+	/** Adds an item and marks it dirty through FIrisFastArraySerializer. */
+	void AddItem(int32 Value, UObject* ObjectRef = nullptr);
+
+	/** Adds an item and marks it dirty through FFastArraySerializer, which only reaches the push model. */
+	void AddItemThroughBaseSerializer(int32 Value);
+
+	UPROPERTY()
+	TArray<FTestPushModelFastArrayItem> Items;
+};
+
+template<>
+struct TStructOpsTypeTraits<FTestPushModelNativeFastArray> : public TStructOpsTypeTraitsBase2<FTestPushModelNativeFastArray>
+{
+	enum
+	{
+		WithNetDeltaSerializer = true,
+	};
+};
+
+/** Fast array with the same items as FTestPushModelNativeFastArray. */
+USTRUCT()
+struct FTestPushModelFastArray : public FFastArraySerializer
+{
+	GENERATED_BODY()
+
+	bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParams)
+	{
+		return FFastArraySerializer::FastArrayDeltaSerialize<FTestPushModelFastArrayItem, FTestPushModelFastArray>(Items, DeltaParams, *this);
+	}
+
+	void AddItem(int32 Value, UObject* ObjectRef = nullptr);
+
+	UPROPERTY()
+	TArray<FTestPushModelFastArrayItem> Items;
+};
+
+template<>
+struct TStructOpsTypeTraits<FTestPushModelFastArray> : public TStructOpsTypeTraitsBase2<FTestPushModelFastArray>
+{
+	enum
+	{
+		WithNetDeltaSerializer = true,
+	};
+};
+
+/** Object with push based native Iris fast arrays, one without and one with a lifetime condition. */
+UCLASS()
+class UTestPushModelNativeFastArrayObject : public UReplicatedTestObject
+{
+	GENERATED_BODY()
+
+public:
+	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
+
+	UPROPERTY(Transient, Replicated)
+	FTestPushModelNativeFastArray FastArray;
+
+	UPROPERTY(Transient, Replicated)
+	FTestPushModelNativeFastArray ConditionalFastArray;
+};
+
+/** Object with a push based fast array. */
+UCLASS()
+class UTestPushModelFastArrayObject : public UReplicatedTestObject
+{
+	GENERATED_BODY()
+
+public:
+	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
+
+	UPROPERTY(Transient, Replicated)
+	FTestPushModelFastArray FastArray;
 };

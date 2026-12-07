@@ -21,6 +21,9 @@ struct FIrisFastArraySerializerPrivateAccessor;
  * NOTE: IrisFastArraySerializer, does not support having local not replicated items in the array.
  * If ShouldWriteFastArrayItem is overridden and filters out items, an ensure will be triggered. 
  * Logic should still work, but extra elements will be replicated and filtered out on receiving end.
+ *
+ * NOTE: IrisFastArraySerializer keeps no copy of the items to compare against, only items marked dirty are replicated.
+ * This includes object references cleared by garbage collection, the item must be marked dirty for clients to see the change.
  */
 USTRUCT(Experimental)
 struct FIrisFastArraySerializer : public FFastArraySerializer
@@ -76,6 +79,8 @@ private:
 	{
 		MemberChangeMaskStorageIndex = 0U,
 		ConditionalChangeMaskStorageIndex = 2U,
+		// Member changemask (2 words), conditional changemask (2 words), member poll mask (1 word, at word 2 without lifetime conditionals)
+		ChangeMaskStorageWordCount = 5U,
 	};
 
 	// Mark item at index as changed, and set the array as dirty
@@ -87,8 +92,8 @@ private:
 	// Header for dirty state tracking needs to be just before ChangeMaskStorage. See GetReplicationStateHeader for more info.
 	UE::Net::FReplicationStateHeader ReplicationStateHeader;
 
-	// Storage for changemask, this is currently hardcoded
+	// Storage for changemask, conditional changemask and member poll mask. See ChangeMaskStorageWordCount for the layout.
 	UPROPERTY(Transient, NotReplicated)
-	uint32 ChangeMaskStorage[4];
+	uint32 ChangeMaskStorage[ChangeMaskStorageWordCount];
 };
 
