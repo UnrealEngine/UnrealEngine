@@ -7,6 +7,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Set.h"
 #include "Engine/AssetManager.h"
+#include "FuelPythonSupport.h"
 #include "HAL/PlatformTime.h"
 #include "Interfaces/IPluginManager.h"
 #include "IPythonScriptPlugin.h"
@@ -308,6 +309,7 @@ namespace UE::Fuel::OnDemandModules
 			{
 				RunPendingPostEngineInit();
 				ReportUnresolvedMakeBreakFunctions();
+				UE::Fuel::PythonSupport::RunReadyStartupScripts();
 			}
 		};
 
@@ -351,7 +353,10 @@ namespace UE::Fuel::OnDemandModules
 		{
 			return;
 		}
-		TGuardValue<bool> WalkGuard(bInWalk, true);
+
+		// Scripts released by an earlier walk and not run yet: this load may be one of them loading content that
+		// needs another, already walked, so it is checked and walks nothing
+		UE::Fuel::PythonSupport::RunStartupScriptsForImports();
 
 		const FName RootPackage(PackageNameView);
 		if (GCheckedPackages.Contains(RootPackage) || FPackageName::IsScriptPackage(PackageNameView) || FPackageName::IsMemoryPackage(PackageNameView))
@@ -364,6 +369,13 @@ namespace UE::Fuel::OnDemandModules
 		{
 			return;
 		}
+
+		// Run once the walk is over: a script can load content, and that content's walk releases the scripts it needs
+		ON_SCOPE_EXIT
+		{
+			UE::Fuel::PythonSupport::RunStartupScriptsForImports();
+		};
+		TGuardValue<bool> WalkGuard(bInWalk, true);
 
 		const double StartTime = FPlatformTime::Seconds();
 		int32 NumPackages = 0;
@@ -386,6 +398,11 @@ namespace UE::Fuel::OnDemandModules
 			if (FPackageName::IsScriptPackage(PackageName.ToView()))
 			{
 				ScriptPackages.Add(Package);
+				continue;
+			}
+			// Python types a held-back plugin start-up script defines: run the script before the package that imports them loads
+			if (UE::Fuel::PythonSupport::ReleaseStartupScriptForPackage(PackageName.ToView()))
+			{
 				continue;
 			}
 

@@ -288,6 +288,18 @@ struct FPythonScopedArgv
 {
 	FPythonScopedArgv(const TCHAR* InArgs)
 	{
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 11
+		// A file can run inside another's execution (a start-up script run from a mount or a module start), so the
+		// caller's arguments are put back afterwards. A copy: a file run without arguments shares the caller's list.
+		if (PyObject* CallerArgv = PySys_GetObject("argv"))
+		{
+			PreviousArgv = FPyObjectPtr::StealReference(PySequence_List(CallerArgv));
+			if (!PreviousArgv)
+			{
+				PyErr_Clear();
+			}
+		}
+#endif
 		if (InArgs && *InArgs)
 		{
 #if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 11
@@ -324,8 +336,15 @@ struct FPythonScopedArgv
 	~FPythonScopedArgv()
 	{
 #if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 11
-		FPyObjectPtr PyArgvList = UE::Python::Private::MakeEmptyArgvList();
-		PySys_SetObject("argv", PyArgvList.Get());
+		if (PreviousArgv)
+		{
+			PySys_SetObject("argv", PreviousArgv.Get());
+		}
+		else
+		{
+			FPyObjectPtr PyArgvList = UE::Python::Private::MakeEmptyArgvList();
+			PySys_SetObject("argv", PyArgvList.Get());
+		}
 #else
 		PySys_SetArgvEx(1, UE::Python::Private::NullPyArgPtrs, 0);
 #endif
@@ -333,6 +352,9 @@ struct FPythonScopedArgv
 
 	TArray<PyUtil::FPyApiBuffer> PyCommandLineArgs;
 	TArray<PyUtil::FPyApiChar*> PyCommandLineArgPtrs;
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 11
+	FPyObjectPtr PreviousArgv;
+#endif
 };
 
 struct FScopedEncodingGuard
@@ -1049,6 +1071,11 @@ FOnPythonResolveMissingUnrealMethod& FPythonScriptPlugin::OnResolveMissingUnreal
 	return OnResolveMissingUnrealMethodDelegate;
 }
 
+FOnPythonShouldDeferContentModuleStartup& FPythonScriptPlugin::OnShouldDeferContentModuleStartup()
+{
+	return OnShouldDeferContentModuleStartupDelegate;
+}
+
 void FPythonScriptPlugin::ReportUnresolvedMakeBreakFunctions()
 {
 #if WITH_PYTHON
@@ -1149,7 +1176,8 @@ bool FPythonScriptPlugin::LoadPythonContentModule(const FString& InContentModule
 		{
 			return false;
 		}
-		if (bIsFullyInitialized)
+		// During the start-up pass too: a script there can load content that needs this module's types
+		if (bIsFullyInitialized || bRunningStartupScripts)
 		{
 			CompletePythonContentModuleLoad(InContentModuleName, BuildStartupScriptPermissionList());
 		}
@@ -1161,6 +1189,18 @@ bool FPythonScriptPlugin::LoadPythonContentModule(const FString& InContentModule
 		return false;
 	}
 	return RegisterPythonContentModuleFromMountPoint(MountPoint, FPackageName::LongPackageNameToFilename(MountPoint / TEXT("")));
+#else
+	return false;
+#endif
+}
+
+bool FPythonScriptPlugin::IsPythonContentModulePending(const FString& InContentModuleName) const
+{
+#if WITH_PYTHON
+	check(IsInGameThread());
+	const int32 ContentModuleIndex = FindPythonContentModuleIndex(InContentModuleName);
+	return ContentModuleIndex != INDEX_NONE && !PythonContentModules[ContentModuleIndex].bLoaded
+		&& !PythonContentModules[ContentModuleIndex].bPendingUnload && !PythonContentModules[ContentModuleIndex].bStartupScriptRun;
 #else
 	return false;
 #endif
@@ -4029,6 +4069,11 @@ void FPythonScriptPlugin::CompletePythonContentModuleLoad(const FString& InConte
 		{
 			UE_LOGF(LogPython, Log, "Skipping start-up script %ls: none of the modules of plugin '%ls' are auto-loaded in this process", *StartupScript, *ContentModuleInfo.Name);
 			PythonContentModules[ContentModuleIndex].bStartupScriptRun = true;
+		}
+		else if (OnShouldDeferContentModuleStartupDelegate.IsBound() && OnShouldDeferContentModuleStartupDelegate.Execute(ContentModuleInfo))
+		{
+			UE_LOGF(LogPython, Log, "Deferring start-up script %ls until the host loads Python Content Module '%ls'", *StartupScript, *ContentModuleInfo.Name);
+			return;
 		}
 		else
 		{

@@ -145,6 +145,7 @@ public:
 	virtual FSimpleMulticastDelegate& OnPythonShutdown() override;
 	virtual FOnPythonResolveMissingUnrealName& OnResolveMissingUnrealName() override;
 	virtual FOnPythonResolveMissingUnrealMethod& OnResolveMissingUnrealMethod() override;
+	virtual FOnPythonShouldDeferContentModuleStartup& OnShouldDeferContentModuleStartup() override;
 	virtual void ReportUnresolvedMakeBreakFunctions() override;
 	virtual FOnPythonContentModuleEvent& OnPythonContentModuleLoaded() override;
 	virtual FDelegateHandle RegisterOnPythonContentModuleLoaded(FOnPythonContentModuleEvent::FDelegate&& Callback) override;
@@ -152,6 +153,7 @@ public:
 	virtual FOnPythonContentModuleEvent& OnPythonContentModuleUnloaded() override;
 	virtual void GetPythonContentModules(TArray<FPythonContentModuleInfo>& OutContentModules) const override;
 	virtual bool LoadPythonContentModule(const FString& InContentModuleName) override;
+	virtual bool IsPythonContentModulePending(const FString& InContentModuleName) const override;
 	virtual bool UnloadPythonContentModule(const FString& InContentModuleName) override;
 	virtual int32 UnloadPythonContentModules(TConstArrayView<FString> InContentModuleNames) override;
 
@@ -674,6 +676,7 @@ private:
 	FSimpleMulticastDelegate OnPythonShutdownDelegate;
 	FOnPythonResolveMissingUnrealName OnResolveMissingUnrealNameDelegate;
 	FOnPythonResolveMissingUnrealMethod OnResolveMissingUnrealMethodDelegate;
+	FOnPythonShouldDeferContentModuleStartup OnShouldDeferContentModuleStartupDelegate;
 
 	/** Nesting depth of Python garbage collections in progress on the game thread (gc.callbacks), whose finalizers may miss unreal.<Name> lookups */
 	int32 PythonGarbageCollectionDepth = 0;

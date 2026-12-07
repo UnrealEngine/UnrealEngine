@@ -10,6 +10,7 @@
 #include "Common/TcpSocketBuilder.h"
 #include "Containers/Ticker.h"
 #include "ForeignContentMount.h"
+#include "FuelPythonSupport.h"
 #include "NativeClassIndex.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -274,6 +275,13 @@ namespace
 	// process a command string, either a builtin or a commandlet name
 	FCommandResult DispatchCommand(const FString& Line, const FDispatchContext& Context, FRunCommandletFn RunCommandletFn)
 	{
+		// The interactive and daemon loops don't tick, so a built-in that loaded a module releases its plugin's
+		// held-back start-up script here, before the result goes back
+		ON_SCOPE_EXIT
+		{
+			UE::Fuel::PythonSupport::RunReadyStartupScripts();
+		};
+
 		FCommandResult Result;
 
 		if (Line.IsEmpty())
@@ -1221,6 +1229,13 @@ int FFuel::RunCommandletFromCmdLine(const FString& CmdLine, TArray<FString>* Out
 		{
 			GLog->RemoveOutputDevice(Capture.Get());
 		}
+	};
+	// A module the command loaded outside an on-demand start releases its plugin's held-back start-up script by the end
+	// of the command, in every mode. Runs after commandlet mode is cleared and before the capture is removed, so its
+	// errors are in the diagnostics.
+	ON_SCOPE_EXIT
+	{
+		UE::Fuel::PythonSupport::RunReadyStartupScripts();
 	};
 
 	FString CommandletName;

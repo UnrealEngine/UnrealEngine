@@ -7,14 +7,23 @@
 #include "NativeClassIndex.h"
 #include "OnDemandModules.h"
 
+#include "Containers/Array.h"
 #include "Containers/Set.h"
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/Crc.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+#include "PythonScriptTypes.h"
+#include "Templates/Tuple.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectThreadContext.h"
 
 // The paths within a /Script package that a type Python calls PythonName may have. A ScriptName, current or
 // deprecated, names its type directly, and a type that has one is exposed under nothing else - not its engine name
@@ -215,6 +224,224 @@ static TArray<const UClass*> ResolveMissingPythonMethod(const UStruct* Type, con
 	return LibraryClasses;
 }
 
+// Content modules whose start-up scripts are held back, by plugin name
+static TSet<FString> GDeferredContentModules;
+
+// Content modules released by content that imports their Python types, which run their scripts whether or not one of
+// their plugin's modules has loaded
+static TSet<FString> GContentModulesReleasedByImport;
+
+// A plugin's start-up script is written against its modules, and the types it names would start them and everything
+// they depend on. Hold it back until one of the plugin's modules starts. A plugin with toolsets runs its script now:
+// toolsets register there, and an agent can only find a toolset that is already registered.
+static bool ShouldDeferContentModuleStartup(const FPythonContentModuleInfo& ContentModule)
+{
+	// This host mounts plugin content itself, so the plugin manager reports these plugins neither enabled nor mounted.
+	// The content module is the plugin's when its Python folder is the plugin's.
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(ContentModule.Name);
+	if (!Plugin || !FPaths::IsSamePath(Plugin->GetContentDir() / TEXT("Python"), ContentModule.PythonPath))
+	{
+		return false;
+	}
+	if (GContentModulesReleasedByImport.Contains(ContentModule.Name))
+	{
+		return false;
+	}
+
+	const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
+	if (Descriptor.Modules.IsEmpty())
+	{
+		return false;
+	}
+	if (Descriptor.Plugins.ContainsByPredicate([](const FPluginReferenceDescriptor& Reference) { return Reference.Name == TEXT("ToolsetRegistry"); }))
+	{
+		return false;
+	}
+	for (const FModuleDescriptor& Module : Descriptor.Modules)
+	{
+		if (FModuleManager::Get().IsModuleLoaded(Module.Name))
+		{
+			GDeferredContentModules.Remove(ContentModule.Name);
+			return false;
+		}
+	}
+
+	GDeferredContentModules.Add(ContentModule.Name);
+	return true;
+}
+
+// Held-back content modules released since, with what released them (for the log)
+static TArray<TPair<FString, FString>> GReadyContentModules;
+static bool GIsReadyTickerQueued = false;
+
+// A start-up script is running. Ready scripts its module starts release wait until it has finished, not run inside it,
+// where they could import from a script that is only partly run.
+static bool GIsRunningStartupScripts = false;
+
+static void QueueReadyStartupScriptsTick()
+{
+	if (!GReadyContentModules.IsEmpty() && !GIsReadyTickerQueued)
+	{
+		GIsReadyTickerQueued = true;
+		FTSTicker::GetCoreTicker().AddTicker(TEXT("FuelDeferredPythonStartup"), 0.0f, [](float)
+		{
+			GIsReadyTickerQueued = false;
+			UE::Fuel::PythonSupport::RunReadyStartupScripts();
+			return false;
+		});
+	}
+}
+
+// A loaded module releases its plugin's held-back script. It runs once the module start that loaded it has finished,
+// not from inside the module load: at the end of the outermost on-demand start, or for a module loaded some other way,
+// at the end of the command that loaded it or on the next tick, whichever comes first.
+static void OnModuleLoadedForDeferredStartup(FName Module)
+{
+	for (auto It = GDeferredContentModules.CreateIterator(); It; ++It)
+	{
+		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(*It);
+		if (Plugin && Plugin->GetDescriptor().Modules.ContainsByPredicate([Module](const FModuleDescriptor& Descriptor) { return Descriptor.Name == Module; }))
+		{
+			GReadyContentModules.Emplace(*It, FString::Printf(TEXT("module '%s'"), *Module.ToString()));
+			It.RemoveCurrent();
+		}
+	}
+	QueueReadyStartupScriptsTick();
+}
+
+void UE::Fuel::PythonSupport::RunReadyStartupScripts()
+{
+	IPythonScriptPlugin* Python = IPythonScriptPlugin::Get();
+	if (Python == nullptr || GReadyContentModules.IsEmpty())
+	{
+		return;
+	}
+	// A package load can start modules from PostLoad, where script can't call reflected functions or resolve names.
+	// The scripts stay ready for the next drain: the end of the command, the next module start, or a tick.
+	if (FUObjectThreadContext::Get().IsRoutingPostLoad)
+	{
+		return;
+	}
+	// A script can start modules and release more scripts, which run in this loop once it has finished
+	if (GIsRunningStartupScripts)
+	{
+		return;
+	}
+	TGuardValue<bool> RunningGuard(GIsRunningStartupScripts, true);
+
+	while (!GReadyContentModules.IsEmpty())
+	{
+		const TPair<FString, FString> Ready = GReadyContentModules[0];
+		GReadyContentModules.RemoveAt(0);
+		// Unloaded since it was held back, or loaded another way: loading it now would undo that
+		if (Python->IsPythonContentModulePending(Ready.Key))
+		{
+			UE_LOGF(LogFuel, Display, "Running Python start-up script of plugin '%ls' for %ls", *Ready.Key, *Ready.Value);
+			Python->LoadPythonContentModule(Ready.Key);
+		}
+	}
+}
+
+// A Python content module generates its types under /<Plugin>/Python, so content saved with one of them imports from there
+static bool IsUnderPythonPackageOf(FStringView PackageName, const FString& ContentModuleName)
+{
+	const FString PackageRoot = TEXT("/") + ContentModuleName + TEXT("/Python");
+	return PackageName.Equals(PackageRoot, ESearchCase::IgnoreCase)
+		|| (PackageName.StartsWith(PackageRoot, ESearchCase::IgnoreCase) && PackageName[PackageRoot.Len()] == TEXT('/'));
+}
+
+// Scripts released by content that imports their Python types, not run yet, with the importing package (for the log)
+static TArray<TPair<FString, FString>> GImportReleasedContentModules;
+
+bool UE::Fuel::PythonSupport::ReleaseStartupScriptForPackage(FStringView PackageName)
+{
+	IPythonScriptPlugin* Python = IPythonScriptPlugin::Get();
+	if (Python == nullptr)
+	{
+		return false;
+	}
+
+	FString ContentModuleName;
+	bool bReleased = false;
+	for (auto It = GDeferredContentModules.CreateIterator(); It; ++It)
+	{
+		if (IsUnderPythonPackageOf(PackageName, *It))
+		{
+			ContentModuleName = *It;
+			It.RemoveCurrent();
+			bReleased = true;
+			break;
+		}
+	}
+	// Released by a module load but not run yet: the importing package can't wait for the next drain
+	if (!bReleased)
+	{
+		const int32 ReadyIndex = GReadyContentModules.IndexOfByPredicate([PackageName](const TPair<FString, FString>& Ready)
+		{
+			return IsUnderPythonPackageOf(PackageName, Ready.Key);
+		});
+		if (ReadyIndex != INDEX_NONE)
+		{
+			ContentModuleName = GReadyContentModules[ReadyIndex].Key;
+			GReadyContentModules.RemoveAt(ReadyIndex);
+			bReleased = true;
+		}
+	}
+	// Unloaded since it was held back: loading it now would undo that
+	if (!bReleased || !Python->IsPythonContentModulePending(ContentModuleName))
+	{
+		return false;
+	}
+	GContentModulesReleasedByImport.Add(ContentModuleName);
+	GImportReleasedContentModules.Emplace(MoveTemp(ContentModuleName), FString(PackageName));
+	return true;
+}
+
+void UE::Fuel::PythonSupport::RunStartupScriptsForImports()
+{
+	IPythonScriptPlugin* Python = IPythonScriptPlugin::Get();
+	if (Python == nullptr)
+	{
+		return;
+	}
+	// A script can't call reflected functions from PostLoad. Leave these to the next drain: the importing package
+	// loads without their types, which fails its exports of them but doesn't end the process.
+	if (FUObjectThreadContext::Get().IsRoutingPostLoad)
+	{
+		for (TPair<FString, FString>& Released : GImportReleasedContentModules)
+		{
+			UE_LOGF(LogFuel, Warning, "Python start-up script of plugin '%ls' can't run during PostLoad; %ls loads without its types", *Released.Key, *Released.Value);
+			Released.Value = TEXT("an import during PostLoad of ") + Released.Value;
+			GReadyContentModules.Add(MoveTemp(Released));
+		}
+		GImportReleasedContentModules.Reset();
+		QueueReadyStartupScriptsTick();
+		return;
+	}
+
+	// Run now, not through the ready list: the importing package can't load without the type. Nested: a script here
+	// can load content needing another released script, and that load runs it first.
+	if (GImportReleasedContentModules.IsEmpty())
+	{
+		return;
+	}
+	{
+		TGuardValue<bool> RunningGuard(GIsRunningStartupScripts, true);
+		while (!GImportReleasedContentModules.IsEmpty())
+		{
+			const TPair<FString, FString> Released = GImportReleasedContentModules[0];
+			GImportReleasedContentModules.RemoveAt(0);
+			if (Python->IsPythonContentModulePending(Released.Key))
+			{
+				UE_LOGF(LogFuel, Display, "Running Python start-up script of plugin '%ls' for an import of %ls", *Released.Key, *Released.Value);
+				Python->LoadPythonContentModule(Released.Key);
+			}
+		}
+	}
+	// Scripts these released by starting modules; does nothing while an outer script is still running
+	UE::Fuel::PythonSupport::RunReadyStartupScripts();
+}
+
 void UE::Fuel::PythonSupport::BindResolvers()
 {
 	IPythonScriptPlugin* Python = IPythonScriptPlugin::Get();
@@ -246,6 +473,30 @@ void UE::Fuel::PythonSupport::BindResolvers()
 			{
 				PythonAtShutdown->OnResolveMissingUnrealMethod().Unbind();
 			}
+		});
+	}
+
+	FOnPythonShouldDeferContentModuleStartup& DeferStartup = Python->OnShouldDeferContentModuleStartup();
+	if (ensureMsgf(!DeferStartup.IsBound(), TEXT("Another host already owns OnShouldDeferContentModuleStartup")))
+	{
+		DeferStartup.BindStatic(&ShouldDeferContentModuleStartup);
+		const FDelegateHandle ModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddLambda([](FName Module, EModuleChangeReason Reason)
+		{
+			if (Reason == EModuleChangeReason::ModuleLoaded && !GDeferredContentModules.IsEmpty())
+			{
+				OnModuleLoadedForDeferredStartup(Module);
+			}
+		});
+		UE::Fuel::AddShutdownCleanup(TEXT("Python deferred start-up scripts"), [ModulesChangedHandle]()
+		{
+			FModuleManager::Get().OnModulesChanged().Remove(ModulesChangedHandle);
+			if (IPythonScriptPlugin* PythonAtShutdown = IPythonScriptPlugin::Get())
+			{
+				PythonAtShutdown->OnShouldDeferContentModuleStartup().Unbind();
+			}
+			GDeferredContentModules.Empty();
+			GReadyContentModules.Empty();
+			GContentModulesReleasedByImport.Empty();
 		});
 	}
 }

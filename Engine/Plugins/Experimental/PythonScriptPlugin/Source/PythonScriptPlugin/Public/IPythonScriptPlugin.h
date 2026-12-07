@@ -112,6 +112,16 @@ public:
 	virtual FOnPythonResolveMissingUnrealMethod& OnResolveMissingUnrealMethod() = 0;
 
 	/**
+	 * Delegate asked on the game thread before a Python Content Module's init_unreal.py runs, for a host that starts
+	 * modules on demand: a script can reference types whose modules this host hasn't started, and running it would
+	 * start them all. Return true to leave the content module pending, with its paths on sys.path but its start-up
+	 * script not run and no OnPythonContentModuleLoaded broadcast; call LoadPythonContentModule later to run it, which
+	 * asks again. Unbound by default, which runs every script; it has a single owner, the host process, which should
+	 * check IsBound before binding it.
+	 */
+	virtual FOnPythonShouldDeferContentModuleStartup& OnShouldDeferContentModuleStartup() = 0;
+
+	/**
 	 * Log an error for each native function that a struct names as its make/break ('HasNativeMake'/'HasNativeBreak'
 	 * meta-data) and that still hasn't been found, typically because its module isn't loaded; once per function. Python
 	 * does this once the PostEngineInit loading phase completes; a host that starts modules later can call it once they
@@ -192,6 +202,13 @@ public:
 	 * ran successfully or OnPythonContentModuleLoaded fired. Startup may still be pending initialization or permission;
 	 */
 	virtual bool LoadPythonContentModule(const FString& InContentModuleName) = 0;
+
+	/**
+	 * Whether the named Python Content Module is tracked but its start-up script hasn't run, such as one a host deferred through
+	 * OnShouldDeferContentModuleStartup or one awaiting permission. False once it loads, and for one unloaded or never mounted.
+	 * Call on the game thread.
+	 */
+	virtual bool IsPythonContentModulePending(const FString& InContentModuleName) const = 0;
 
 	/**
 	 * Unload the named Python Content Module, notifying listeners and running teardown before removing its types, imports, and paths.
