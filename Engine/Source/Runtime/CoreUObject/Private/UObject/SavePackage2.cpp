@@ -1817,6 +1817,32 @@ AUTORTFM_DISABLE ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 			ensureMsgf(Export.OuterIndex != FPackageIndex() || Export.Object->IsA(UPackage::StaticClass()) || Export.Object->GetOuter() == SaveContext.GetPackage(), TEXT("Export %s has no valid outer!"), *Export.Object->GetPathName());
 		}
 
+		// Exports are found by outer and name when the package is loaded, so two of them sharing both cannot both be loaded.
+		// Cooked saves are skipped so that this report cannot change the outcome of a cook.
+		if (!SaveContext.IsCooking())
+		{
+			TMap<TPair<FPackageIndex, FName>, const FObjectExport*> ExportsByOuterAndName;
+			ExportsByOuterAndName.Reserve(Linker->ExportMap.Num());
+			for (const FObjectExport& Export : Linker->ExportMap)
+			{
+				const FObjectExport*& ExistingExport = ExportsByOuterAndName.FindOrAdd(TPair<FPackageIndex, FName>(Export.OuterIndex, Export.ObjectName));
+				if (ExistingExport)
+				{
+					UE_LOGF(LogSavePackage, Warning,
+						"Package %ls is saved with two exports that share an outer and a name: %ls (%ls) and %ls (%ls). Only one of them can be found by name when the package is loaded.",
+						*SaveContext.GetPackage()->GetName(),
+						*ExistingExport->Object->GetFullName(),
+						*LexToString(ExistingExport->Object->GetFlags()),
+						*Export.Object->GetFullName(),
+						*LexToString(Export.Object->GetFlags()));
+				}
+				else
+				{
+					ExistingExport = &Export;
+				}
+			}
+		}
+
 		for (FObjectImport& Import : Linker->ImportMap)
 		{
 			if (Import.XObject)

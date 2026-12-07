@@ -117,13 +117,33 @@ void UObject::SetLinker( FLinkerLoad* LinkerLoad, int32 LinkerIndex, bool bShoul
 	{
 		if (HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
 		{
-			UE_CLOGF(!bSilenceLogs, LogUObjectLinker, Error,
-				"Detaching from existing linker %ls while object %ls needs loading (%ls). Setting linker to %ls. See log for more information.",
-				*Existing.Linker->GetArchiveName(),
-				*GetFullName(),
-				*LexToString(GetFlags()),
-				LinkerLoad ? *LinkerLoad->GetDebugName() : TEXT("nullptr"));
-			FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
+			// Two exports of one package that share an outer and a name both resolve to the same object when it is found
+			// by name, so each takes it from the other. The package content is invalid, but the object still loads.
+			const bool bIsDuplicatedExport = Existing.Linker == LinkerLoad
+				&& Existing.Linker->ExportMap[Existing.LinkerIndex].ObjectName == LinkerLoad->ExportMap[LinkerIndex].ObjectName
+				&& Existing.Linker->ExportMap[Existing.LinkerIndex].OuterIndex == LinkerLoad->ExportMap[LinkerIndex].OuterIndex;
+			if (bIsDuplicatedExport)
+			{
+				UE_CLOGF(!bSilenceLogs, LogUObjectLinker, Warning,
+					"Package %ls has two exports (%d and %d) with the same outer and name. Object %ls (%ls) is moved from export %d to export %d while it needs loading.",
+					*Existing.Linker->GetArchiveName(),
+					Existing.LinkerIndex,
+					LinkerIndex,
+					*GetFullName(),
+					*LexToString(GetFlags()),
+					Existing.LinkerIndex,
+					LinkerIndex);
+			}
+			else
+			{
+				UE_CLOGF(!bSilenceLogs, LogUObjectLinker, Error,
+					"Detaching from existing linker %ls while object %ls needs loading (%ls). Setting linker to %ls. See log for more information.",
+					*Existing.Linker->GetArchiveName(),
+					*GetFullName(),
+					*LexToString(GetFlags()),
+					LinkerLoad ? *LinkerLoad->GetDebugName() : TEXT("nullptr"));
+				FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
+			}
 		}
 
 		FObjectExport& ExportObject = Existing.Linker->ExportMap[Existing.LinkerIndex];
