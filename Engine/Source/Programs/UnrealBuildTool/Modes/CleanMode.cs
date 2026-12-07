@@ -175,6 +175,13 @@ namespace UnrealBuildTool
 					if (target.InnerTestTargetRules?.ModuleTestsFamily is string moduleTestsFamily)
 					{
 						namePrefixes.Add(moduleTestsFamily);
+
+						// One in its own build environment writes everything to its project, so the family's binaries elsewhere, in the engine above all, belong to other targets
+						if (target.BuildEnvironment == TargetBuildEnvironment.Unique && target.ProjectFile != null)
+						{
+							DirectoryReference projectDirectory = target.ProjectFile.Directory;
+							baseDirs.RemoveWhere(x => !x.IsUnderDirectory(projectDirectory));
+						}
 					}
 
 					// Get the suffixes for this configuration

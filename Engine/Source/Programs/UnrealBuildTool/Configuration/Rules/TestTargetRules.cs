@@ -378,10 +378,6 @@ namespace UnrealBuildTool
 				// Only the launch module holds tests: no other module compiles its Tests folder
 				ExclusiveTestModuleNames = [LaunchModuleName!];
 				LinkType = TestedTarget!.LinkType;
-				if (LinkType == TargetLinkType.Modular)
-				{
-					BuildEnvironment = TargetBuildEnvironment.Shared;
-				}
 			}
 			else if (requestModularLinking)
 			{
