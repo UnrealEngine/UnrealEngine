@@ -204,7 +204,9 @@ static void DumpBakedAnalysisData(const TArray<FString>& Args)
 				if (SoundWaveToDump.Equals(It->GetName()))
 				{
 #if WITH_EDITOR
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					It->LogBakedData();
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 				}
 			}
@@ -214,7 +216,7 @@ static void DumpBakedAnalysisData(const TArray<FString>& Args)
 
 static FAutoConsoleCommand DumpBakedAnalysisDataCmd(
 	TEXT("au.DumpBakedAnalysisData"),
-	TEXT("debug command to dump the baked analysis data of a sound wave to a csv file."),
+	TEXT("debug command to dump the baked analysis data of a sound wave to a csv file. Baked analysis is deprecated: use a UConstantQNRT or ULoudnessNRT asset from AudioSynesthesia."),
 	FConsoleCommandWithArgsDelegate::CreateStatic(&DumpBakedAnalysisData)
 );
 #endif
@@ -1278,12 +1280,15 @@ USoundWave::USoundWave(const FObjectInitializer& ObjectInitializer)
 	RawPCMDataSize = 0;
 	SetPrecacheState(ESoundWavePrecacheState::NotStarted);
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FrequenciesToAnalyze.Add(100.0f);
 	FrequenciesToAnalyze.Add(500.0f);
 	FrequenciesToAnalyze.Add(1000.0f);
 	FrequenciesToAnalyze.Add(5000.0f);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FFTSize = ESoundWaveFFTSize::Medium_512;
 	FFTAnalysisFrameSize = 1024;
 	FFTAnalysisAttackTime = 10;
@@ -1291,6 +1296,7 @@ USoundWave::USoundWave(const FObjectInitializer& ObjectInitializer)
 	EnvelopeFollowerFrameSize = 1024;
 	EnvelopeFollowerAttackTime = 10;
 	EnvelopeFollowerReleaseTime = 100;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bEnableCloudStreaming = false;
 
 	CuePointOrigin = ESoundWaveCuePointOrigin::MarkerTransformation;
@@ -1326,6 +1332,7 @@ void USoundWave::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(USoundWave));
 
 	// Add all cooked spectral and envelope data:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(FrequenciesToAnalyze.Num() * sizeof(float));
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(CookedSpectralTimeData.Num() * sizeof(FSoundWaveSpectralTimeData));
 
@@ -1335,6 +1342,7 @@ void USoundWave::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 	}
 
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(CookedEnvelopeTimeData.Num() * sizeof(FSoundWaveEnvelopeTimeData));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Add zeroth chunk data, if it's used (if this USoundWave isn't streaming,
 	// or the bulk data is culled on this platform, this won't report).
@@ -3252,6 +3260,8 @@ float USoundWave::GetSizeOfFirstAudioChunkInSeconds(const ITargetPlatform* InPla
 
 #endif //WITH_EDTIOR
 
+// The deprecated baked analysis, which still bakes the way it always has so existing content keeps working.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void USoundWave::LogBakedData()
 {
 	const FString AnalysisPathName = *(FPaths::ProjectLogDir() + TEXT("BakedAudioAnalysisData/"));
@@ -3642,6 +3652,7 @@ void USoundWave::BakeEnvelopeAnalysis()
 		}
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -4564,6 +4575,7 @@ bool USoundWave::IsSeekable() const
 	return GetWorkingSoundWaveData()->bIsSeekable;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool USoundWave::GetSoundWavesWithCookedAnalysisData(TArray<USoundWave*>& OutSoundWaves)
 {
 	if (CookedSpectralTimeData.Num() > 0 || CookedEnvelopeTimeData.Num() > 0)
@@ -4583,6 +4595,7 @@ bool USoundWave::HasCookedAmplitudeEnvelopeData() const
 {
 	return CookedEnvelopeTimeData.Num() > 0;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 int32 USoundWave::GetCompressionQuality() const
 {
@@ -4835,6 +4848,7 @@ void USoundWave::OverrideWaveData(int32 InNumChannels, int32 InNumFrames, int32 
 #endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 uint32 USoundWave::GetInterpolatedCookedFFTDataForTimeInternal(float InTime, uint32 StartingIndex, TArray<FSoundWaveSpectralData>& OutData, bool bLoop)
 {
 	// Find the two entries on either side of the input time
@@ -4851,7 +4865,8 @@ uint32 USoundWave::GetInterpolatedCookedFFTDataForTimeInternal(float InTime, uin
 		{
 			// Lerping alpha is fraction from current to next data
 			const float Alpha = (InTime - CurrentData.TimeSec) / (NextData.TimeSec - CurrentData.TimeSec);
-			for (int32 FrequencyIndex = 0; FrequencyIndex < FrequenciesToAnalyze.Num(); ++FrequencyIndex)
+			const int32 NumBands = FMath::Min3(FrequenciesToAnalyze.Num(), CurrentData.Data.Num(), NextData.Data.Num());
+			for (int32 FrequencyIndex = 0; FrequencyIndex < NumBands; ++FrequencyIndex)
 			{
 				FSoundWaveSpectralData InterpolatedData;
 				InterpolatedData.FrequencyHz = FrequenciesToAnalyze[FrequencyIndex];
@@ -4898,8 +4913,10 @@ bool USoundWave::GetInterpolatedCookedFFTDataForTime(float InTime, uint32& InOut
 			// If we were either case before we have a non-nullptr here
 			if (SpectralTimeData != nullptr)
 			{
-				// Create an entry for this clamped output
-				for (int32 FrequencyIndex = 0; FrequencyIndex < FrequenciesToAnalyze.Num(); ++FrequencyIndex)
+				// Create an entry for this clamped output. The frequencies can change without a re-bake (a script or code
+				// write that skips the edit path), so only read bands the baked frame has.
+				const int32 NumBands = FMath::Min(FrequenciesToAnalyze.Num(), SpectralTimeData->Data.Num());
+				for (int32 FrequencyIndex = 0; FrequencyIndex < NumBands; ++FrequencyIndex)
 				{
 					FSoundWaveSpectralData InterpolatedData;
 					InterpolatedData.FrequencyHz = FrequenciesToAnalyze[FrequencyIndex];
@@ -4926,7 +4943,8 @@ bool USoundWave::GetInterpolatedCookedFFTDataForTime(float InTime, uint32& InOut
 				float TimeLeftFromLastDataToEnd = Duration - CurrentData.TimeSec;
 				float Alpha = (TimeLeftFromLastDataToEnd + InTime) / (TimeLeftFromLastDataToEnd + NextData.TimeSec);
 
-				for (int32 FrequencyIndex = 0; FrequencyIndex < FrequenciesToAnalyze.Num(); ++FrequencyIndex)
+				const int32 NumBands = FMath::Min3(FrequenciesToAnalyze.Num(), CurrentData.Data.Num(), NextData.Data.Num());
+				for (int32 FrequencyIndex = 0; FrequencyIndex < NumBands; ++FrequencyIndex)
 				{
 					FSoundWaveSpectralData InterpolatedData;
 					InterpolatedData.FrequencyHz = FrequenciesToAnalyze[FrequencyIndex];
@@ -5043,6 +5061,7 @@ bool USoundWave::GetInterpolatedCookedEnvelopeDataForTime(float InTime, uint32& 
 	}
 	return InOutLastIndex != INDEX_NONE;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void USoundWave::GetHandleForChunkOfAudio(TFunction<void(FAudioChunkHandle&&)> OnLoadCompleted, bool bForceSync /*= false*/, int32 ChunkIndex /*= 1*/, ENamedThreads::Type CallbackThread /*= ENamedThreads::GameThread*/)
 {

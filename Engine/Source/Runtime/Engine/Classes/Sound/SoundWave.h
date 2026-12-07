@@ -545,58 +545,99 @@ public:
 
 	using FSoundWaveClientPtr = ISoundWaveClient*;
 
+	// Baked analysis is deprecated: AudioSynesthesia's UConstantQNRT and ULoudnessNRT analyze a sound into their own asset
+	// instead of baking into the wave. The data below still loads, cooks and plays back so existing content keeps working.
+	// Don't rely on the baked spectrum: most baked spectra hold one value, or alternate between two, for the whole sound.
 #if WITH_EDITORONLY_DATA
-	/** Specify a sound to use for the baked analysis (bEnableBakedFFTAnalysis, bEnableAmplitudeEnvelopeAnalysis). Will default to this USoundWave if not set. */
-	UPROPERTY(EditAnywhere, Category = "Info|Analysis")
+	/**
+	 * Deprecated, like all baked analysis: use a UConstantQNRT or ULoudnessNRT asset.
+	 * Specify a sound to use for the baked analysis (bEnableBakedFFTAnalysis, bEnableAmplitudeEnvelopeAnalysis). Will default to this USoundWave if not set.
+	 */
+	UE_DEPRECATED(6.0, "Baked sound wave analysis is deprecated. Use a UConstantQNRT or ULoudnessNRT asset from AudioSynesthesia.")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis", meta = (DeprecatedProperty, DeprecationMessage = "Baked sound wave analysis is deprecated. Use a UConstantQNRT or ULoudnessNRT asset from AudioSynesthesia."))
 	TObjectPtr<USoundWave> OverrideSoundToUseForAnalysis;
 
 	/**
+		Deprecated, like all baked analysis: use a UConstantQNRT or ULoudnessNRT asset.
 		Whether or not we should treat the sound wave used for analysis (this or the override) as looping while performing analysis.
 		A looping sound may include the end of the file for inclusion in analysis for envelope and FFT analysis.
 	*/
-	UPROPERTY(EditAnywhere, Category = "Info|Analysis")
+	UE_DEPRECATED(6.0, "Baked sound wave analysis is deprecated. Use a UConstantQNRT or ULoudnessNRT asset from AudioSynesthesia.")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis", meta = (DeprecatedProperty, DeprecationMessage = "Baked sound wave analysis is deprecated. Use a UConstantQNRT or ULoudnessNRT asset from AudioSynesthesia."))
 	uint8 TreatFileAsLoopingForAnalysis : 1;
 
 	/**
+	 * Deprecated: use a UConstantQNRT asset, which analyzes a sound's spectrum into its own asset.
 	 * Whether to bake a spectrum of this wave into the asset, for gameplay to read while it plays (UAudioComponent::GetCookedFFTData).
-	 * To measure a sound's spectrum, use UConstantQNRT instead.
+	 * The baked spectrum is unreliable: for most sounds it holds one value, or alternates between two, for the whole sound.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT")
+	UE_DEPRECATED(6.0, "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia.")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (DeprecatedProperty, DeprecationMessage = "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia."))
 	uint8 bEnableBakedFFTAnalysis : 1;
 
 	/**
+	 * Deprecated: use a ULoudnessNRT asset, which analyzes a sound's loudness over time into its own asset.
 	 * Whether to bake an amplitude envelope of this wave into the asset, for gameplay to read while it plays (UAudioComponent::GetCookedEnvelopeData).
 	 * To measure a sound's level over time, use UAudioAnalysisSubsystem::AnalyzeSoundWaves with bAnalyzeLoudnessCurve instead.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope")
+	UE_DEPRECATED(6.0, "Baked envelope analysis is deprecated. Use a ULoudnessNRT asset from AudioSynesthesia.")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (DeprecatedProperty, DeprecationMessage = "Baked envelope analysis is deprecated. Use a ULoudnessNRT asset from AudioSynesthesia."))
 	uint8 bEnableAmplitudeEnvelopeAnalysis : 1;
 
-	/** The FFT window size of the baked FFT analysis. */
-	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis"))
+	/**
+	 * Deprecated, like baked FFT analysis: use a UConstantQNRT asset.
+	 * The FFT window size of the baked FFT analysis.
+	 */
+	UE_DEPRECATED(6.0, "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia.")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", DeprecatedProperty, DeprecationMessage = "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia."))
 	ESoundWaveFFTSize FFTSize;
 
-	/** How many audio frames the baked FFT analysis measures at a time. */
-	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "512", UIMin = "512"))
+	/**
+	 * Deprecated, like baked FFT analysis: use a UConstantQNRT asset.
+	 * How many audio frames the baked FFT analysis measures at a time.
+	 */
+	UE_DEPRECATED(6.0, "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia.")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "512", UIMin = "512", DeprecatedProperty, DeprecationMessage = "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia."))
 	int32 FFTAnalysisFrameSize;
 
-	/** Attack time in milliseconds of the baked FFT analysis' spectral envelope follower. */
-	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0"))
+	/**
+	 * Deprecated, like baked FFT analysis: use a UConstantQNRT asset.
+	 * Attack time in milliseconds of the baked FFT analysis' spectral envelope follower.
+	 */
+	UE_DEPRECATED(6.0, "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia.")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0", DeprecatedProperty, DeprecationMessage = "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia."))
 	int32 FFTAnalysisAttackTime;
 
-	/** Release time in milliseconds of the baked FFT analysis' spectral envelope follower. */
-	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0"))
+	/**
+	 * Deprecated, like baked FFT analysis: use a UConstantQNRT asset.
+	 * Release time in milliseconds of the baked FFT analysis' spectral envelope follower.
+	 */
+	UE_DEPRECATED(6.0, "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia.")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0", DeprecatedProperty, DeprecationMessage = "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia."))
 	int32 FFTAnalysisReleaseTime;
 
-	/** How many audio frames the baked envelope averages for each value. Larger values use less memory for audio envelope data but will result in lower envelope accuracy. */
-	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "512", UIMin = "512"))
+	/**
+	 * Deprecated, like baked envelope analysis: use a ULoudnessNRT asset.
+	 * How many audio frames the baked envelope averages for each value. Larger values use less memory for audio envelope data but will result in lower envelope accuracy.
+	 */
+	UE_DEPRECATED(6.0, "Baked envelope analysis is deprecated. Use a ULoudnessNRT asset from AudioSynesthesia.")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "512", UIMin = "512", DeprecatedProperty, DeprecationMessage = "Baked envelope analysis is deprecated. Use a ULoudnessNRT asset from AudioSynesthesia."))
 	int32 EnvelopeFollowerFrameSize;
 
-	/** The baked envelope's attack time in milliseconds. Describes how quickly the envelope analyzer responds to increasing amplitudes. */
-	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0"))
+	/**
+	 * Deprecated, like baked envelope analysis: use a ULoudnessNRT asset.
+	 * The baked envelope's attack time in milliseconds. Describes how quickly the envelope analyzer responds to increasing amplitudes.
+	 */
+	UE_DEPRECATED(6.0, "Baked envelope analysis is deprecated. Use a ULoudnessNRT asset from AudioSynesthesia.")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0", DeprecatedProperty, DeprecationMessage = "Baked envelope analysis is deprecated. Use a ULoudnessNRT asset from AudioSynesthesia."))
 	int32 EnvelopeFollowerAttackTime;
 
-	/** The baked envelope's release time in milliseconds. Describes how quickly the envelope analyzer responds to decreasing amplitudes. */
-	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0"))
+	/**
+	 * Deprecated, like baked envelope analysis: use a ULoudnessNRT asset.
+	 * The baked envelope's release time in milliseconds. Describes how quickly the envelope analyzer responds to decreasing amplitudes.
+	 */
+	UE_DEPRECATED(6.0, "Baked envelope analysis is deprecated. Use a ULoudnessNRT asset from AudioSynesthesia.")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0", DeprecatedProperty, DeprecationMessage = "Baked envelope analysis is deprecated. Use a ULoudnessNRT asset from AudioSynesthesia."))
 	int32 EnvelopeFollowerReleaseTime;
 #endif // WITH_EDITORONLY_DATA
 
@@ -604,20 +645,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Modulation")
 	FSoundModulationDefaultRoutingSettings ModulationSettings;
 
-	/** The frequencies (in Hz) the baked FFT analysis measures. To measure a spectrum yourself, see bEnableBakedFFTAnalysis. */
-	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis"))
+	/**
+	 * Deprecated, like baked FFT analysis: use a UConstantQNRT asset.
+	 * The frequencies (in Hz) the baked FFT analysis measures.
+	 */
+	UE_DEPRECATED(6.0, "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia.")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", DeprecatedProperty, DeprecationMessage = "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia."))
 	TArray<float> FrequenciesToAnalyze;
 
-	/** The spectrum baked by bEnableBakedFFTAnalysis. */
+	/**
+	 * Deprecated, like baked FFT analysis: use a UConstantQNRT asset.
+	 * The spectrum baked by bEnableBakedFFTAnalysis. Unreliable: see bEnableBakedFFTAnalysis.
+	 */
+	UE_DEPRECATED(6.0, "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia.")
 	UPROPERTY()
 	TArray<FSoundWaveSpectralTimeData> CookedSpectralTimeData;
 
-	/** The envelope baked by bEnableAmplitudeEnvelopeAnalysis. */
+	/**
+	 * Deprecated, like baked envelope analysis: use a ULoudnessNRT asset.
+	 * The envelope baked by bEnableAmplitudeEnvelopeAnalysis.
+	 */
+	UE_DEPRECATED(6.0, "Baked envelope analysis is deprecated. Use a ULoudnessNRT asset from AudioSynesthesia.")
 	UPROPERTY()
 	TArray<FSoundWaveEnvelopeTimeData> CookedEnvelopeTimeData;
 
 	/** Helper function to get interpolated cooked FFT data for a given time value. */
+	UE_DEPRECATED(6.0, "Baked FFT analysis is deprecated and its data is unreliable. Use UConstantQNRT::GetChannelConstantQAtTime from AudioSynesthesia.")
 	ENGINE_API bool GetInterpolatedCookedFFTDataForTime(float InTime, uint32& InOutLastIndex, TArray<FSoundWaveSpectralData>& OutData, bool bLoop);
+	UE_DEPRECATED(6.0, "Baked envelope analysis is deprecated. Use ULoudnessNRT::GetNormalizedLoudnessAtTime from AudioSynesthesia.")
 	ENGINE_API bool GetInterpolatedCookedEnvelopeDataForTime(float InTime, uint32& InOutLastIndex, float& OutAmplitude, bool bLoop);
 
 	/** If stream caching is enabled, allows the user to retain a strong handle to the first chunk of audio in the cache.
@@ -1261,8 +1316,11 @@ public:
 	ENGINE_API virtual float GetDuration() const override;
 	ENGINE_API virtual float GetSubtitlePriority() const override;
 	ENGINE_API virtual bool SupportsSubtitles() const override;
+	UE_DEPRECATED(6.0, "Baked sound wave analysis is deprecated. Use a UConstantQNRT or ULoudnessNRT asset from AudioSynesthesia.")
 	ENGINE_API virtual bool GetSoundWavesWithCookedAnalysisData(TArray<USoundWave*>& OutSoundWaves) override;
+	UE_DEPRECATED(6.0, "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia.")
 	ENGINE_API virtual bool HasCookedFFTData() const override;
+	UE_DEPRECATED(6.0, "Baked envelope analysis is deprecated. Use a ULoudnessNRT asset from AudioSynesthesia.")
 	ENGINE_API virtual bool HasCookedAmplitudeEnvelopeData() const override;
 	virtual bool IsProcedurallyGenerated() const override { return bProcedural; }
 	//~ End USoundBase Interface.
@@ -1440,7 +1498,11 @@ private:
 public:
 
 #if WITH_EDITOR
-	/** Logs the baked spectrum and envelope, as au.DumpBakedAnalysisData does. */
+	/**
+	 * Deprecated, like all baked sound wave analysis.
+	 * Logs the baked spectrum and envelope, as au.DumpBakedAnalysisData does.
+	 */
+	UE_DEPRECATED(6.0, "Baked sound wave analysis is deprecated. Use a UConstantQNRT or ULoudnessNRT asset from AudioSynesthesia.")
 	ENGINE_API void LogBakedData();
 
 	/** Returns if an async task for a certain platform has finished. */

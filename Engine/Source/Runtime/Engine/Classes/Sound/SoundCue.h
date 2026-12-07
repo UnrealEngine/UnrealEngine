@@ -184,8 +184,11 @@ public:
 	ENGINE_API virtual float GetDuration() const override;
 	ENGINE_API virtual const FSoundAttenuationSettings* GetAttenuationSettingsToApply() const override;
 	ENGINE_API virtual float GetSubtitlePriority() const override;
+	UE_DEPRECATED(6.0, "Baked sound wave analysis is deprecated. Use a UConstantQNRT or ULoudnessNRT asset from AudioSynesthesia.")
 	ENGINE_API virtual bool GetSoundWavesWithCookedAnalysisData(TArray<USoundWave*>& OutSoundWaves) override;
+	UE_DEPRECATED(6.0, "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia.")
 	ENGINE_API virtual bool HasCookedFFTData() const override;
+	UE_DEPRECATED(6.0, "Baked envelope analysis is deprecated. Use a ULoudnessNRT asset from AudioSynesthesia.")
 	ENGINE_API virtual bool HasCookedAmplitudeEnvelopeData() const override;
 	ENGINE_API virtual TSharedPtr<Audio::IParameterTransmitter> CreateParameterTransmitter(Audio::FParameterTransmitterInitParams&& InParams) const override;
 	virtual bool IsAttenuationSettingsEditable() const override { return !bOverrideAttenuation; }
