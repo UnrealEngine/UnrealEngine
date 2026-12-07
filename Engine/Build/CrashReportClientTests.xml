@@ -1,0 +1,102 @@
+<?xml version='1.0' ?>
+<BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph Graph/Schema.xsd" >
+
+	<Option Name="WorkingDir" DefaultValue="$(RootDir)/LocalBuilds/CrashReportClientTests" Description="Folder for the test projects and packages"/>
+	<Option Name="RunEditorTests" Restrict="true|false" DefaultValue="true" Description="Run the editor crash reporter tests"/>
+	<Option Name="RunPackageTests" Restrict="true|false" DefaultValue="true" Description="Package the blank template projects and test the packages"/>
+	<Option Name="RunSendTests" Restrict="true|false" DefaultValue="false" Description="With RunEditorTests, also run the editor tests that send crash and ensure reports; their analytics events go to the production telemetry address"/>
+	<Option Name="BuildAgentType" DefaultValue="Win64" Description="Agent type that compiles the editor and packages the projects"/>
+	<Option Name="TestAgentType" DefaultValue="TestWin64" Description="Agent type that runs the tests; it needs a desktop session"/>
+
+	<Property Name="BlueprintTemplateDir" Value="$(RootDir)/Templates/TP_BlankBP"/>
+	<Property Name="CodeTemplateDir" Value="$(RootDir)/Templates/TP_Blank"/>
+	<Property Name="EditorProjectsDir" Value="$(WorkingDir)/EditorProjects"/>
+	<Property Name="PackagesDir" Value="$(WorkingDir)/Packages"/>
+	<Property Name="GauntletArgs" Value="-platform=Win64 -configuration=Development"/>
+	<Property Name="BuildCookRunArgs" Value="-platform=Win64 -clientconfig=Development -build -cook -stage -pak -archive -NoP4 -NoCodeSign"/>
+
+	<Macro Name="CopyBlueprintTemplate" Arguments="ProjectDir;ProjectName">
+		<Copy From="$(BlueprintTemplateDir)/TP_BlankBP.uproject" To="$(ProjectDir)/$(ProjectName).uproject" ErrorIfNotFound="true"/>
+		<Copy From="$(BlueprintTemplateDir)/Config/..." To="$(ProjectDir)/Config/..." ErrorIfNotFound="true"/>
+	</Macro>
+
+	<!-- UAT treats any .uproject that mentions "Modules" as a code project, so this one is written without it. -->
+	<Macro Name="MakeBlueprintPackageProject" Arguments="ProjectDir;ProjectName">
+		<Copy From="$(BlueprintTemplateDir)/Config/..." To="$(ProjectDir)/Config/..." ErrorIfNotFound="true"/>
+		<WriteTextFile File="$(ProjectDir)/$(ProjectName).uproject" Text="{ &quot;FileVersion&quot;: 3, &quot;EngineAssociation&quot;: &quot;&quot;, &quot;Category&quot;: &quot;&quot;, &quot;Description&quot;: &quot;&quot; }"/>
+		<Delete Files="$(ProjectDir)/Config/TemplateDefs.ini"/>
+	</Macro>
+
+	<!-- Renamed: a copy named TP_Blank loads the template's binaries. -->
+	<Macro Name="CopyCodeTemplate" Arguments="ProjectDir">
+		<Copy From="$(CodeTemplateDir)/TP_Blank.uproject" To="$(ProjectDir)/CrcPackageCode.uproject" ErrorIfNotFound="true"/>
+		<Copy From="$(CodeTemplateDir)/Config/..." To="$(ProjectDir)/Config/..." ErrorIfNotFound="true"/>
+		<Copy From="$(CodeTemplateDir)/Source/..." To="$(ProjectDir)/Source/..." ErrorIfNotFound="true"/>
+		<Delete Files="$(ProjectDir)/Config/TemplateDefs.ini"/>
+	</Macro>
+
+	<Macro Name="PackageProject" Arguments="NodeName;Tag;PackageName;Template;ProjectFile;ExtraArguments">
+		<Node Name="$(NodeName)" Requires="#CrcEditorBinaries" Produces="$(Tag)">
+			<Delete Files="$(PackagesDir)/$(PackageName)/..."/>
+			<Expand Name="MakeBlueprintPackageProject" ProjectDir="$(PackagesDir)/$(PackageName)/Project" ProjectName="CrcPackageBlueprint" If="'$(Template)' == 'Blueprint'"/>
+			<Expand Name="CopyCodeTemplate" ProjectDir="$(PackagesDir)/$(PackageName)/Project" If="'$(Template)' == 'Code'"/>
+			<Compile Target="TP_BlankEditor" Platform="Win64" Configuration="Development" Project="$(ProjectFile)" If="'$(Template)' == 'Code'"/>
+			<Command Name="BuildCookRun" Arguments="-project=$(ProjectFile) $(BuildCookRunArgs) -archivedirectory=$(PackagesDir)/$(PackageName)/Archive $(ExtraArguments)"/>
+			<Tag Files="$(PackagesDir)/$(PackageName)/Archive/...;$(ProjectFile)" With="$(Tag)"/>
+		</Node>
+	</Macro>
+
+	<Macro Name="EditorTest" Arguments="Scenario">
+		<Node Name="CrashReportClient Editor $(Scenario) Win64" Requires="#CrcEditorBinaries">
+			<Delete Files="$(EditorProjectsDir)/$(Scenario)/..."/>
+			<Expand Name="CopyBlueprintTemplate" ProjectDir="$(EditorProjectsDir)/$(Scenario)/CrcEditorA" ProjectName="CrcEditorA"/>
+			<Expand Name="CopyBlueprintTemplate" ProjectDir="$(EditorProjectsDir)/$(Scenario)/CrcEditorB" ProjectName="CrcEditorB" If="'$(Scenario)' == 'SecondEditor'"/>
+			<Command Name="RunUnreal" Arguments="-project=$(EditorProjectsDir)/$(Scenario)/CrcEditorA/CrcEditorA.uproject -build=Editor -test=&quot;UE.CrashReportClientEditorTest(Scenario=$(Scenario),SecondProject=$(EditorProjectsDir)/$(Scenario)/CrcEditorB/CrcEditorB.uproject)&quot; $(GauntletArgs)"/>
+		</Node>
+	</Macro>
+
+	<Macro Name="PackageTest" Arguments="NodeName;Tag;PackageName;ProjectFile;Expect;ExtraArguments">
+		<Node Name="$(NodeName)" Requires="$(Tag)">
+			<Command Name="RunUnreal" Arguments="-project=$(ProjectFile) -build=$(PackagesDir)/$(PackageName)/Archive -test=&quot;UE.CrashReportClientPackageTest(Expect=$(Expect),StagedBuild=$(PackagesDir)/$(PackageName)/Archive/Windows)&quot; $(GauntletArgs) $(ExtraArguments)"/>
+		</Node>
+	</Macro>
+
+	<Property Name="BlueprintWithoutProject" Value="$(PackagesDir)/BlueprintWithout/Project/CrcPackageBlueprint.uproject"/>
+	<Property Name="CodeWithoutProject" Value="$(PackagesDir)/CodeWithout/Project/CrcPackageCode.uproject"/>
+	<Property Name="BlueprintWithProject" Value="$(PackagesDir)/BlueprintWith/Project/CrcPackageBlueprint.uproject"/>
+
+	<Agent Name="CrashReportClient Build Win64" Type="$(BuildAgentType)">
+		<Node Name="CrashReportClient Compile Editor Win64" Produces="#CrcEditorBinaries">
+			<Compile Target="ShaderCompileWorker" Platform="Win64" Configuration="Development" Tag="#CrcEditorBinaries"/>
+			<Compile Target="UnrealEditor" Platform="Win64" Configuration="Development" Tag="#CrcEditorBinaries"/>
+			<Compile Target="CrashReportClientEditor" Platform="Win64" Configuration="Shipping" Tag="#CrcEditorBinaries"/>
+		</Node>
+		<Expand Name="PackageProject" NodeName="CrashReportClient Package Blueprint Without Crash Reporter Win64" Tag="#CrcPackageBlueprintWithout" PackageName="BlueprintWithout" Template="Blueprint" ProjectFile="$(BlueprintWithoutProject)" ExtraArguments="-NoCompileEditor"/>
+		<Expand Name="PackageProject" NodeName="CrashReportClient Package Code Without Crash Reporter Win64" Tag="#CrcPackageCodeWithout" PackageName="CodeWithout" Template="Code" ProjectFile="$(CodeWithoutProject)" ExtraArguments=""/>
+		<Expand Name="PackageProject" NodeName="CrashReportClient Package Blueprint With Crash Reporter Win64" Tag="#CrcPackageBlueprintWith" PackageName="BlueprintWith" Template="Blueprint" ProjectFile="$(BlueprintWithProject)" ExtraArguments="-NoCompileEditor -CrashReporter"/>
+	</Agent>
+
+	<Agent Name="CrashReportClient Desktop Tests Win64" Type="$(TestAgentType)">
+		<Expand Name="EditorTest" Scenario="CloseWindow"/>
+		<Expand Name="EditorTest" Scenario="SystemClose"/>
+		<Expand Name="EditorTest" Scenario="Kill"/>
+		<Expand Name="EditorTest" Scenario="SecondEditor"/>
+		<Expand Name="EditorTest" Scenario="Crash"/>
+		<Expand Name="EditorTest" Scenario="Ensure"/>
+		<!-- RunSendTests: they send real reports to a local receiver, and their analytics events to the production telemetry address. -->
+		<Expand Name="EditorTest" Scenario="CrashSend"/>
+		<Expand Name="EditorTest" Scenario="EnsureSend"/>
+		<Expand Name="PackageTest" NodeName="CrashReportClient Package Test Blueprint Without Crash Reporter Win64" Tag="#CrcPackageBlueprintWithout" PackageName="BlueprintWithout" ProjectFile="$(BlueprintWithoutProject)" Expect="Excluded" ExtraArguments=""/>
+		<Expand Name="PackageTest" NodeName="CrashReportClient Package Test Code Without Crash Reporter Win64" Tag="#CrcPackageCodeWithout" PackageName="CodeWithout" ProjectFile="$(CodeWithoutProject)" Expect="Excluded" ExtraArguments="-target=TP_Blank"/>
+		<Expand Name="PackageTest" NodeName="CrashReportClient Package Test Blueprint With Crash Reporter Win64" Tag="#CrcPackageBlueprintWith" PackageName="BlueprintWith" ProjectFile="$(BlueprintWithProject)" Expect="Included" ExtraArguments=""/>
+	</Agent>
+
+	<Property Name="EditorTestNodes" Value="CrashReportClient Editor CloseWindow Win64;CrashReportClient Editor SystemClose Win64;CrashReportClient Editor Kill Win64;CrashReportClient Editor SecondEditor Win64;CrashReportClient Editor Crash Win64;CrashReportClient Editor Ensure Win64"/>
+	<Property Name="SendTestNodes" Value="CrashReportClient Editor CrashSend Win64;CrashReportClient Editor EnsureSend Win64"/>
+	<Property Name="PackageTestNodes" Value="CrashReportClient Package Test Blueprint Without Crash Reporter Win64;CrashReportClient Package Test Code Without Crash Reporter Win64;CrashReportClient Package Test Blueprint With Crash Reporter Win64"/>
+	<Property Name="TestNodes" Value=""/>
+	<Property Name="TestNodes" Value="$(TestNodes);$(EditorTestNodes)" If="'$(RunEditorTests)' == 'true'"/>
+	<Property Name="TestNodes" Value="$(TestNodes);$(SendTestNodes)" If="'$(RunEditorTests)' == 'true' And '$(RunSendTests)' == 'true'"/>
+	<Property Name="TestNodes" Value="$(TestNodes);$(PackageTestNodes)" If="'$(RunPackageTests)' == 'true'"/>
+	<Aggregate Name="CrashReportClient Tests Win64" Requires="$(TestNodes)"/>
+</BuildGraph>
