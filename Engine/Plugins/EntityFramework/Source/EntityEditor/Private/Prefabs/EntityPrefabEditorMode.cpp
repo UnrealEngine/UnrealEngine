@@ -206,6 +206,19 @@ static void HideEntityTree(TNotNull<verse::entity*> Entity, bool bHide)
 			Storage->AddColumn(Row, FVisibleInEditorColumn{.bIsVisibleInEditor = !bHide});
 			Storage->AddColumn<FVisibilityChangedTag>(Row);
 			
+			// Write the component rows now too: the deferred entity-to-component sync is lost when a save recompiles the archetype in this
+			// frame, and archetype component rows are never unregistered, so they would keep a stale hidden state into the next edit.
+			FForEachEntityComponentHelper::ForEachComponent(Other, [Compatibility, Storage, bHide](TNotNull<verse::component*> Component)
+			{
+				const RowHandle ComponentRow = Compatibility->FindRowWithCompatibleObject(Component);
+				if (Storage->IsRowAvailable(ComponentRow))
+				{
+					Storage->AddColumn(ComponentRow, FVisibleInEditorColumn{.bIsVisibleInEditor = !bHide});
+					Storage->AddColumn<FVisibilityChangedTag>(ComponentRow);
+				}
+				return true;
+			});
+
 			return true;
 		});
 
