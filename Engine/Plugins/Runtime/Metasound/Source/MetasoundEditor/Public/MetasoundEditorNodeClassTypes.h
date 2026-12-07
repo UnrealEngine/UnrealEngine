@@ -53,104 +53,67 @@ struct FMetaSoundNodeClassPins
 	TArray<FMetaSoundNodeClassPin> Outputs;
 };
 
-/**
- * One node: its matching classes, which differ only in variant or name suffix. Best first.
- *
- * Class triple: Namespace, Name and a Variants entry. Where Suffixes is populated, the name is Name,
- * a space and a suffix, and Variants holds the one variant those classes share.
- */
+/** A registered node class at its highest version, as GetAllNodeClasses lists it. */
 USTRUCT(MinimalAPI, meta = (PythonType))
-struct FMetaSoundNodeClassGroup
+struct FMetaSoundNodeClassInfo
 {
 	GENERATED_BODY()
 
-	/** Empty for an asset. */
+	/** In the form AddNode and DescribeNodeClass take. An asset's Name is a GUID. */
 	UPROPERTY(meta = (PythonReadOnly))
-	FString Namespace;
+	FMetasoundFrontendClassName ClassName;
 
-	/** Shared prefix where Suffixes is populated. A GUID for an asset. */
-	UPROPERTY(meta = (PythonReadOnly))
-	FString Name;
-
-	/**
-	 * Highest registered. A node's classes at different majors form separate groups. Informational:
-	 * describing and adding resolve the highest themselves.
-	 */
 	UPROPERTY(meta = (PythonReadOnly))
 	int32 MajorVersion = 0;
 
-	/** Highest registered, of the best-ranked class. */
 	UPROPERTY(meta = (PythonReadOnly))
 	int32 MinorVersion = 0;
 
-	/** Editor label, empty unless every class shares it. For an asset, its asset name. */
+	/** Editor label. For an asset, its asset name. */
 	UPROPERTY(meta = (PythonReadOnly))
 	FString DisplayName;
 
-	/** Of the best-ranked class. */
 	UPROPERTY(meta = (PythonReadOnly))
 	FString Description;
 
-	/** Palette category path of the best-ranked class, outermost first. */
+	/** Palette category path, outermost first. */
 	UPROPERTY(meta = (PythonReadOnly))
 	TArray<FString> Category;
 
-	/** Variant segments, best first. Never empty; an entry is empty for a class registering none. */
 	UPROPERTY(meta = (PythonReadOnly))
-	TArray<FString> Variants;
+	TArray<FString> Keywords;
+
+	/** One data type per input, in pin order. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FName> InputTypeNames;
+
+	/** One data type per output, in pin order. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FName> OutputTypeNames;
 
 	/**
-	 * Name suffixes, best first, e.g. "(Mono, 2)", for nodes generated per channel or input count.
-	 * Usually empty.
+	 * False for what AddNode refuses: Input / Output / Literal / Variable / Template scaffolding, and
+	 * MetaSounds that aren't Referenceable.
 	 */
 	UPROPERTY(meta = (PythonReadOnly))
-	TArray<FString> Suffixes;
-
-	/** The listed classes, best first, in the form AddNode and DescribeNodeClass take. One per listed suffix or variant. */
-	UPROPERTY(meta = (PythonReadOnly))
-	TArray<FMetasoundFrontendClassName> ClassNames;
-
-	/** Classes matched. More than listed when the list was capped. */
-	UPROPERTY(meta = (PythonReadOnly))
-	int32 TotalClasses = 0;
+	bool bIsAddable = false;
 };
 
-/**
- * One page of matching groups, best first. Order depends only on the query and the registered
- * classes.
- */
-USTRUCT(MinimalAPI, meta = (PythonType))
-struct FMetaSoundNodeClassSearchResult
-{
-	GENERATED_BODY()
-
-	/** Groups matched across all pages. */
-	UPROPERTY(meta = (PythonReadOnly))
-	int32 TotalMatches = 0;
-
-	/** Index of this page's first group, clamped to TotalMatches. */
-	UPROPERTY(meta = (PythonReadOnly))
-	int32 FirstResult = 0;
-
-	UPROPERTY(meta = (PythonReadOnly))
-	TArray<FMetaSoundNodeClassGroup> Results;
-};
-
-/** Pending node class search. On a cold editor, completes only once the asset scan settles. */
+/** Pending node class listing. On a cold editor, completes only once the asset scan settles. */
 UCLASS(MinimalAPI)
-class UMetaSoundNodeClassSearchAsyncResult : public UAsyncFunctionResult
+class UMetaSoundNodeClassListAsyncResult : public UAsyncFunctionResult
 {
 	GENERATED_BODY()
 
 public:
 	// The base resolves schema and payload by this name.
-	bool SetValue(FMetaSoundNodeClassSearchResult&& InValue)
+	bool SetValue(TArray<FMetaSoundNodeClassInfo>&& InValue)
 	{
 		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
 	}
 
 	UPROPERTY(meta = (PythonReadOnly))
-	FMetaSoundNodeClassSearchResult Value;
+	TArray<FMetaSoundNodeClassInfo> Value;
 };
 
 #undef UE_API

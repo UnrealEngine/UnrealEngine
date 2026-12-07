@@ -23,6 +23,7 @@
 #include "MetasoundEditorGraphSchema.h"
 #include "MetasoundEditorGraphMemberDefaults.h"
 #include "MetasoundEditorModule.h"
+#include "MetasoundEditorNodeClassList.h"
 #include "MetasoundEditorNodeClassSearch.h"
 #include "MetasoundEditorSettings.h"
 #include "MetasoundEnum.h"
@@ -894,20 +895,29 @@ namespace Metasound::Editor::SubsystemPrivate
 	}
 }
 
-UMetaSoundNodeClassSearchAsyncResult* UMetaSoundEditorSubsystem::FindNodeClasses(
-	const FString& Pattern,
-	const TArray<FString>& Inputs,
-	const TArray<FString>& Outputs,
-	bool bIncludeNonAddable,
-	int32 MaxResults,
-	int32 FirstResult,
-	int32 MaxPerGroup) const
+UMetaSoundNodeClassListAsyncResult* UMetaSoundEditorSubsystem::GetAllNodeClasses()
 {
 	using namespace Metasound::Editor;
 
 	if (SubsystemPrivate::IsRestrictedMode())
 	{
-		return UE::AsyncFunctionResult::MakeErrorResult<UMetaSoundNodeClassSearchAsyncResult>(
+		return UE::AsyncFunctionResult::MakeErrorResult<UMetaSoundNodeClassListAsyncResult>(
+			FString::Printf(TEXT("GetAllNodeClasses: %s"), SubsystemPrivate::RestrictedModeError));
+	}
+	return NodeClass::StartListing();
+}
+
+UMetaSoundNodeClassListAsyncResult* UMetaSoundEditorSubsystem::FindNodeClasses(
+	const FString& Pattern,
+	const TArray<FString>& Inputs,
+	const TArray<FString>& Outputs,
+	bool bIncludeNonAddable)
+{
+	using namespace Metasound::Editor;
+
+	if (SubsystemPrivate::IsRestrictedMode())
+	{
+		return UE::AsyncFunctionResult::MakeErrorResult<UMetaSoundNodeClassListAsyncResult>(
 			FString::Printf(TEXT("FindNodeClasses: %s"), SubsystemPrivate::RestrictedModeError));
 	}
 
@@ -916,10 +926,10 @@ UMetaSoundNodeClassSearchAsyncResult* UMetaSoundEditorSubsystem::FindNodeClasses
 	Args.Inputs = Inputs;
 	Args.Outputs = Outputs;
 	Args.bIncludeNonAddable = bIncludeNonAddable;
-	Args.MaxResults = MaxResults;
-	Args.FirstResult = FirstResult;
-	Args.MaxPerGroup = MaxPerGroup;
-	return NodeClass::StartSearch(MoveTemp(Args));
+	return NodeClass::StartListing([Args = MoveTemp(Args)](TArray<FMetaSoundNodeClassInfo>&& Classes)
+	{
+		return NodeClass::SearchNodeClasses(MoveTemp(Classes), Args);
+	});
 }
 
 TOptional<FMetasoundFrontendClass> UMetaSoundEditorSubsystem::FindOrRegisterHighestClass(
@@ -956,7 +966,7 @@ FMetaSoundNodeClassPins UMetaSoundEditorSubsystem::DescribeNodeClass(const FMeta
 	if (!Match.IsSet() || !Metasound::Frontend::IsNodeClassOffered(Match->Metadata.GetAccessFlags()))
 	{
 		UE::Audio::EditorScripting::RaiseError(TEXT("DescribeNodeClass"), FString::Printf(
-			TEXT("No registered MetaSound class '%s.%s.%s'. FindNodeClasses lists each group's classes in ClassNames."),
+			TEXT("No registered MetaSound class '%s.%s.%s'. FindNodeClasses lists the class names."),
 			*NodeClass::SegmentName(ClassName.Namespace), *NodeClass::SegmentName(ClassName.Name),
 			*NodeClass::SegmentName(ClassName.Variant)));
 		return FMetaSoundNodeClassPins();

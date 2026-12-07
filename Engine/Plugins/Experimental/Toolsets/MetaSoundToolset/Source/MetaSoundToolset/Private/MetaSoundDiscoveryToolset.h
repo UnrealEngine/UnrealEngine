@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MetaSoundToolsetNodeClassSearch.h"
 #include "MetaSoundToolsetTypes.h"
 #include "MetasoundEditorDataTypes.h"
 #include "MetasoundEditorInterfaceTypes.h"

@@ -45,6 +45,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
+#include "NodeTemplates/MetasoundFrontendNodeTemplateAudioAnalyzer.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "ScopedTransaction.h"
 #include "Sound/SoundAttenuation.h"
@@ -2644,13 +2645,19 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 
 		It(TEXT("AddNode raises on a class that can't be added"), [this]()
 		{
-			ExpectRaise(TEXT("No node class 'UE.NoSuchNode.Audio' can be added. FindNodeClasses lists each group's classes in ClassNames"),
+			ExpectRaise(TEXT("No node class 'UE.NoSuchNode.Audio' can be added. GetAllNodeClasses lists the classes; pick one with bIsAddable set"),
 				[this]() { UMetaSoundEditorSubsystem::AddNode(MetaSound.Get(), DefaultPage, FMetasoundFrontendClassName(TEXT("UE"), TEXT("NoSuchNode"), TEXT("Audio"))); });
+		});
+
+		It(TEXT("AddNode raises on a template class"), [this]()
+		{
+			ExpectRaise(FString::Printf(TEXT("No node class '%s' can be added. GetAllNodeClasses lists the classes; pick one with bIsAddable set"), *Metasound::Frontend::FAudioAnalyzerNodeTemplate::ClassName.ToString()),
+				[this]() { UMetaSoundEditorSubsystem::AddNode(MetaSound.Get(), DefaultPage, Metasound::Frontend::FAudioAnalyzerNodeTemplate::ClassName); });
 		});
 
 		It(TEXT("AddNode raises on a suffix group's name"), [this]()
 		{
-			ExpectRaise(TEXT("No node class 'AudioMixer.Audio Mixer' can be added. FindNodeClasses lists each group's classes in ClassNames"),
+			ExpectRaise(TEXT("No node class 'AudioMixer.Audio Mixer' can be added. GetAllNodeClasses lists the classes; pick one with bIsAddable set"),
 				[this]() { UMetaSoundEditorSubsystem::AddNode(MetaSound.Get(), DefaultPage, FMetasoundFrontendClassName(TEXT("AudioMixer"), TEXT("Audio Mixer"))); });
 		});
 

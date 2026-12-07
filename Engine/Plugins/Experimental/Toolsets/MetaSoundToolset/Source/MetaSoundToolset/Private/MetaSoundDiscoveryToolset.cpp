@@ -23,8 +23,15 @@ UMetaSoundNodeClassSearchAsyncResult* UMetaSoundDiscoveryToolset::FindNodeClasse
 	int32 FirstResult,
 	int32 MaxPerGroup)
 {
-	return UMetaSoundEditorSubsystem::GetConstChecked().FindNodeClasses(
-		Pattern, Inputs, Outputs, bIncludeNonAddable, MaxResults, FirstResult, MaxPerGroup);
+	UE::MetaSoundToolset::NodeClassSearch::FSearchArgs Args;
+	Args.Pattern = Pattern;
+	Args.Inputs = Inputs;
+	Args.Outputs = Outputs;
+	Args.bIncludeNonAddable = bIncludeNonAddable;
+	Args.MaxResults = MaxResults;
+	Args.FirstResult = FirstResult;
+	Args.MaxPerGroup = MaxPerGroup;
+	return UE::MetaSoundToolset::NodeClassSearch::StartSearch(MoveTemp(Args));
 }
 
 FMetaSoundNodeClassPins UMetaSoundDiscoveryToolset::DescribeNodeClass(

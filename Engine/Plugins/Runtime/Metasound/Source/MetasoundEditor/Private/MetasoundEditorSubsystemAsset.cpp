@@ -39,6 +39,7 @@
 #include "MetasoundEditorGraphTypes.h"
 #include "MetasoundEditorLiteralValue.h"
 #include "MetasoundEditorModule.h"
+#include "MetasoundEditorNodeClassList.h"
 #include "MetasoundEditorSettings.h"
 #include "MetasoundEnum.h"
 #include "MetasoundFactory.h"
@@ -2933,13 +2934,13 @@ FMetaSoundNodeInstance UMetaSoundEditorSubsystem::AddNode(UObject* MetaSound, FN
 		return { };
 	}
 	Metasound::Frontend::FMetaSoundClassInfo ClassInfo;
-	const bool bIsOffered = Class.IsSet()
+	const bool bCanAdd = Class.IsSet()
 		&& Metasound::Frontend::ISearchEngine::Get().FindRegisteredClass(ClassName, Class->Metadata.GetVersion().Major, ClassInfo)
-		&& EnumHasAnyFlags(ClassInfo.AccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable)
+		&& Metasound::Editor::NodeClass::IsAddable(ClassInfo)
 		&& Metasound::Frontend::IsNodeClassOffered(ClassInfo.AccessFlags);
-	if (!bIsOffered)
+	if (!bCanAdd)
 	{
-		RaiseError(FunctionName, FString::Printf(TEXT("No node class '%s' can be added. FindNodeClasses lists each group's classes in ClassNames"), *ClassName.ToString()));
+		RaiseError(FunctionName, FString::Printf(TEXT("No node class '%s' can be added. GetAllNodeClasses lists the classes; pick one with bIsAddable set"), *ClassName.ToString()));
 		return { };
 	}
 

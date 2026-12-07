@@ -175,31 +175,25 @@ BEGIN_DEFINE_SPEC(
 		return Offered;
 	}
 
-	/** Whether a search result lists the experimental and the hidden test node. */
-	static TPair<bool, bool> GetSearchOffers(const UMetaSoundNodeClassSearchAsyncResult& Result)
+	/** Whether a class listing lists the experimental and the hidden test node. */
+	static TPair<bool, bool> GetListingOffers(const UMetaSoundNodeClassListAsyncResult& Result)
 	{
 		using namespace Metasound::Editor::ExperimentalNodesTestPrivate;
 
 		TPair<bool, bool> Offered{ false, false };
-		for (const FMetaSoundNodeClassGroup& Group : Result.Value.Results)
+		for (const FMetaSoundNodeClassInfo& Info : Result.Value)
 		{
-			Offered.Key |= Group.Name == FExperimentalOperator::GetName().ToString();
-			Offered.Value |= Group.Name == FHiddenOperator::GetName().ToString();
+			Offered.Key |= Info.ClassName.Name == FExperimentalOperator::GetName();
+			Offered.Value |= Info.ClassName.Name == FHiddenOperator::GetName();
 		}
 		return Offered;
 	}
 
-	// Asks for non-addable classes too, which must not bring gated ones back.
-	UMetaSoundNodeClassSearchAsyncResult* Search() const
-	{
-		return Subsystem->FindNodeClasses(TEXT("Flagged"), {}, {}, /*bIncludeNonAddable*/ true, /*MaxResults*/ 0);
-	}
-
 	// Polls rather than binding OnCompleted, which is a dynamic delegate and needs a UFUNCTION target.
-	void WhenComplete(UMetaSoundNodeClassSearchAsyncResult* Result, const FDoneDelegate& Done, TFunction<void(const UMetaSoundNodeClassSearchAsyncResult&)>&& Check)
+	void WhenComplete(UMetaSoundNodeClassListAsyncResult* Result, const FDoneDelegate& Done, TFunction<void(const UMetaSoundNodeClassListAsyncResult&)>&& Check)
 	{
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
-			[Pending = TStrongObjectPtr<UMetaSoundNodeClassSearchAsyncResult>(Result), Done, Check = MoveTemp(Check)](float) -> bool
+			[Pending = TStrongObjectPtr<UMetaSoundNodeClassListAsyncResult>(Result), Done, Check = MoveTemp(Check)](float) -> bool
 			{
 				if (!Pending->bIsComplete)
 				{
@@ -398,26 +392,26 @@ void FMetasoundEditorExperimentalNodesSpec::Define()
 		TestFalse(TEXT("CVar on still hides the hidden node"), Offered.Value);
 	});
 
-	LatentIt(TEXT("keeps them out of FindNodeClasses the same way"), [this](const FDoneDelegate& Done)
+	LatentIt(TEXT("keeps them out of GetAllNodeClasses the same way"), [this](const FDoneDelegate& Done)
 	{
 		CVar->Set(TEXT("0"), ECVF_SetByCode);
-		WhenComplete(Search(), Done, [this](const UMetaSoundNodeClassSearchAsyncResult& Result)
+		WhenComplete(UMetaSoundEditorSubsystem::GetAllNodeClasses(), Done, [this](const UMetaSoundNodeClassListAsyncResult& Result)
 		{
-			// A search that errored lists nothing, which would pass the checks below for the wrong reason.
-			if (!TestEqual(TEXT("First search error"), Result.Error, FString()))
+			// A listing that errored lists nothing, which would pass the checks below for the wrong reason.
+			if (!TestEqual(TEXT("First listing error"), Result.Error, FString()))
 			{
 				return;
 			}
-			const TPair<bool, bool> Offered = GetSearchOffers(Result);
+			const TPair<bool, bool> Offered = GetListingOffers(Result);
 			TestFalse(TEXT("CVar off hides the experimental node"), Offered.Key);
 			TestFalse(TEXT("CVar off hides the hidden node"), Offered.Value);
 
 			// The listing settled above, so this one completes on return.
 			CVar->Set(TEXT("1"), ECVF_SetByCode);
-			const UMetaSoundNodeClassSearchAsyncResult* Shown = Search();
-			if (TestTrue(TEXT("Second search complete"), Shown->bIsComplete) && TestEqual(TEXT("Second search error"), Shown->Error, FString()))
+			const UMetaSoundNodeClassListAsyncResult* Shown = UMetaSoundEditorSubsystem::GetAllNodeClasses();
+			if (TestTrue(TEXT("Second listing complete"), Shown->bIsComplete) && TestEqual(TEXT("Second listing error"), Shown->Error, FString()))
 			{
-				const TPair<bool, bool> ShownOffered = GetSearchOffers(*Shown);
+				const TPair<bool, bool> ShownOffered = GetListingOffers(*Shown);
 				TestTrue(TEXT("CVar on shows the experimental node"), ShownOffered.Key);
 				TestFalse(TEXT("CVar on still hides the hidden node"), ShownOffered.Value);
 			}

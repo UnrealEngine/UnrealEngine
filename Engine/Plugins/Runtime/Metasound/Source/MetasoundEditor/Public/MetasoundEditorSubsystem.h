@@ -155,36 +155,34 @@ public:
 	UE_API void SetBuildPage(UMetaSoundBuilderBase* Builder, FName PageName, EMetaSoundBuilderResult& OutResult) const;
 
 	/**
-	 * Registered node classes matching Pattern, best first, one group per node. Highest versions only;
-	 * no deprecated classes. No pins: describe the chosen class before wiring it.
+	 * Returns every registered node class at its highest version, sorted by class name. Deprecated classes and
+	 * classes the editor hides are left out. Asset MetaSounds are listed whether loaded or not.
 	 *
-	 * The session's first call completes late, once the asset scan settles; until then the result is
-	 * empty, so await it or check is_complete. Fails in restricted (preset-only) mode.
-	 *
-	 * Every term must match the class triple, display name, description, keywords or category.
-	 * Ranked by match strength, an exact name first; ties rank UE before Experimental. Asset
-	 * MetaSounds are listed loaded or not, and match by asset name.
-	 *
-	 * @param Pattern Whitespace-separated terms. Empty matches all.
-	 * @param Inputs Keep classes with these input types. Entries AND; "|" ORs within one, e.g.
-	 *               ["Audio", "Float|Int32"]. Exact, case-insensitive: "Float" misses "Float:Array".
-	 * @param Outputs Same, for outputs.
-	 * @param bIncludeNonAddable Include what cannot be added to a graph: Input / Output / Literal /
-	 *                           Variable / Template scaffolding, non-Referenceable MetaSounds.
-	 * @param MaxResults Groups to return. 0 or less returns all.
-	 * @param FirstResult Groups to skip.
-	 * @param MaxPerGroup Variants or suffixes to list per group, applied only where it at least
-	 *                    halves the list. 0 or less lists all.
+	 * The session's first call completes late, once the asset scan settles. Await it or check is_complete. Fails in
+	 * restricted (preset-only) mode.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Discovery")
-	UE_API UMetaSoundNodeClassSearchAsyncResult* FindNodeClasses(
+	static UE_API UMetaSoundNodeClassListAsyncResult* GetAllNodeClasses();
+
+	/**
+	 * Returns the node classes GetAllNodeClasses lists that match Pattern, best first. Same input, same order.
+	 *
+	 * Every term must match the class name, display name, description, keywords or category. An exact name ranks
+	 * first. Ties rank UE before Experimental, then sort by class name. Completes late and fails as
+	 * GetAllNodeClasses does.
+	 *
+	 * @param Pattern Whitespace-separated terms. Empty matches all.
+	 * @param Inputs Keep classes with these input types. Entries AND; "|" ORs within one, e.g. ["Audio", "Float|Int32"].
+	 *               Exact, case-insensitive: "Float" misses "Float:Array".
+	 * @param Outputs Same, for outputs.
+	 * @param bIncludeNonAddable Include classes whose bIsAddable is false.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Discovery")
+	static UE_API UMetaSoundNodeClassListAsyncResult* FindNodeClasses(
 		const FString& Pattern,
 		const TArray<FString>& Inputs,
 		const TArray<FString>& Outputs,
-		bool bIncludeNonAddable = false,
-		int32 MaxResults = 20,
-		int32 FirstResult = 0,
-		int32 MaxPerGroup = 8) const;
+		bool bIncludeNonAddable = false);
 
 	/**
 	 * A registered class's default pins, without adding a node. Resolves the highest version. Raises
@@ -624,7 +622,7 @@ public:
 	 * menu offers has that name. Also raises if the class's MetaSound asset is this
 	 * MetaSound or references it.
 	 *
-	 * @param ClassName As FindNodeClasses lists it.
+	 * @param ClassName As GetAllNodeClasses lists it, with bIsAddable set.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
 	static UE_API FMetaSoundNodeInstance AddNode(UObject* MetaSound, FName PageName, const FMetasoundFrontendClassName& ClassName);
