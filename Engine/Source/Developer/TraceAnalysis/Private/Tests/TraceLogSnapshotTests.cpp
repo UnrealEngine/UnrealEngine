@@ -11,6 +11,8 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
+#include "Templates/Function.h"
 
 #include "Trace/Trace.h"
 
@@ -124,6 +126,84 @@ bool FTraceLogSnapshotUpdateLockTimeoutTest::RunTest(const FString& Parameters)
 	FPlatformProcess::ReturnSynchEventToPool(ReleaseUpdateEvent);
 	UpdateHeldEvent = nullptr;
 	ReleaseUpdateEvent = nullptr;
+
+	IFileManager::Get().DeleteDirectory(*Folder, false, true);
+	return true;
+}
+
+// A snapshot taken while the process traces leaves that trace alone. The snapshot closes its handle as a connection's,
+// which called the trace's close callback: FTraceAuxiliary then forgot where the trace goes, reporting no trace, and
+// broadcast OnClosed, while the trace went on.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTraceLogSnapshotKeepsTraceTest, "UnrealInsights.UnitTest.TraceLog.Snapshot.KeepsTrace", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FTraceLogSnapshotKeepsTraceTest::RunTest(const FString& Parameters)
+{
+	if (FTraceAuxiliary::IsConnected())
+	{
+		AddInfo(TEXT("This process traces already; the test, which starts a trace of its own, does not apply."));
+		return true;
+	}
+
+	// A snapshot writes the tail, and none is written without one (Writer_WriteSnapshot).
+	if (!UE::Trace::IsTailing())
+	{
+		AddInfo(TEXT("This process's TraceLog keeps no trace tail, which a snapshot writes; the test does not apply."));
+		return true;
+	}
+
+	const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Tests") / TEXT("TraceLogSnapshot") / FGuid::NewGuid().ToString());
+	IFileManager::Get().MakeDirectory(*Folder, true);
+	constexpr uint32 MaxTailSize = 1 << 20;
+
+	// OnClosed is broadcast from the thread that closes the connection: the worker's, or this one.
+	std::atomic<int32> ClosedCount{0};
+	const FDelegateHandle ClosedHandle = FTraceAuxiliary::OnClosed.AddLambda([&ClosedCount]() { ++ClosedCount; });
+	auto WaitFor = [](TFunctionRef<bool()> Condition)
+	{
+		const double Start = FPlatformTime::Seconds();
+		while (!Condition() && FPlatformTime::Seconds() - Start < 5.0)
+		{
+			// The worker thread's updates make and close the trace's connection; without one, this thread's do.
+			UE::Trace::Update();
+			FPlatformProcess::Sleep(0.01f);
+		}
+		return Condition();
+	};
+
+	// No channel is changed: the trace carries what this process traces.
+	const bool bStarted = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::File, *(Folder / TEXT("Trace.utrace")), nullptr);
+	TestTrue(TEXT("A trace to a file starts"), bStarted);
+	// The next update makes the trace's connection. The trace is this test's only while FTraceAuxiliary gives its file
+	// (with -tracefiletimestamps, its name with the time): a trace that another start made instead is left alone.
+	const bool bTracing = bStarted && WaitFor([]() { return UE::Trace::IsTracing(); });
+	const FString Destination = FTraceAuxiliary::GetTraceDestinationString();
+	const bool bOwnTrace = bStarted && FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Destination), Folder);
+	TestTrue(TEXT("The trace's connection is made, to the test's file"), bTracing && bOwnTrace);
+	if (bTracing && bOwnTrace)
+	{
+		TestTrue(TEXT("A snapshot is written while the trace runs"), FTraceAuxiliary::WriteSnapshot(*(Folder / TEXT("Snapshot.utrace")), MaxTailSize));
+		TestEqual(TEXT("The snapshot broadcasts no OnClosed"), ClosedCount.load(), 0);
+		TestEqual(TEXT("FTraceAuxiliary still knows where the trace goes"), FTraceAuxiliary::GetTraceDestinationString(), Destination);
+		TestTrue(TEXT("and still reports a trace to a file"), FTraceAuxiliary::GetConnectionType() == FTraceAuxiliary::EConnectionType::File);
+		TestTrue(TEXT("The trace goes on"), UE::Trace::IsTracing());
+	}
+	if (bOwnTrace)
+	{
+		// A stop fails while a connection is pending (Writer_Stop): it gets tries until it is taken, or the trace has ended.
+		bool bStopped = false;
+		const double StopStart = FPlatformTime::Seconds();
+		while (!(bStopped = FTraceAuxiliary::Stop()) && UE::Trace::IsTracing() && FPlatformTime::Seconds() - StopStart < 5.0)
+		{
+			UE::Trace::Update();
+			FPlatformProcess::Sleep(0.01f);
+		}
+		if (bTracing)
+		{
+			TestTrue(TEXT("The trace's stop is taken"), bStopped);
+			TestTrue(TEXT("The trace ends at its stop"), WaitFor([]() { return !UE::Trace::IsTracing(); }));
+			TestTrue(TEXT("and its end broadcasts OnClosed, once"), WaitFor([&ClosedCount]() { return ClosedCount.load() >= 1; }) && ClosedCount.load() == 1);
+		}
+	}
+	FTraceAuxiliary::OnClosed.Remove(ClosedHandle);
 
 	IFileManager::Get().DeleteDirectory(*Folder, false, true);
 	return true;

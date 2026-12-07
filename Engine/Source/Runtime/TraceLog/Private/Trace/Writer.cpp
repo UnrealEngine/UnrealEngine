@@ -1602,6 +1602,9 @@ bool Writer_WriteSnapshot(const FSnapshotTarget& Target)
 		TStashGlobal SyncPacketCountdown(GSyncPacketCountdown, GNumSyncPackets);
 		TStashAtomicGlobal BytesSent(GTraceStatistics.BytesSent);
 		TStashAtomicGlobal BytesTraced(GTraceStatistics.BytesTraced);
+		// The snapshot closes its handle as a connection's (Writer_Close), and the close callback is the trace's: it would
+		// tell the trace's owner (FTraceAuxiliary) that the trace ended while it goes on.
+		TStashGlobal OnClose(GOnClose);
 
 		GWriterState = { &IoWrite, &IoClose, nullptr, nullptr };
 
