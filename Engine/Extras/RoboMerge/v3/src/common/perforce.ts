@@ -1410,10 +1410,16 @@ export class PerforceContext {
 			}
 		})
 
-		let promises: Promise<any>[] = []
+		// run later, at most PARALLEL_TRANSFER_OPS at a time, so a big change doesn't swamp the target server
+		const tasks: (() => Promise<any>)[] = []
 		let printCommands: any[] = []
 
-		const FILES_PER_ACTION = 100
+		// [file, targetDepotFile] pairs in batches that fit on a command line
+		const batches = (files: any[], argOf: (targetDepotFile: string) => string) => {
+			let start = 0
+			return chunkByArgLength(files.map(([_, targetDepotFile]) => argOf(targetDepotFile)))
+				.map(chunk => files.slice(start, start += chunk.length))
+		}
 
 		const HandleCaughtError = (reason: any, filterOut?: (s: string) => boolean) => {
 			if (!isExecP4Error(reason)) {
@@ -1460,13 +1466,12 @@ export class PerforceContext {
 		sortedFiles.forEach((files, action) => {
 			if (action.startsWith('add')) {
 				const fileType = action.slice(4)
-				for (let i=0; i < files.length; i += FILES_PER_ACTION) {
-					const filesSlice = files.slice(i,i+FILES_PER_ACTION)
-					// add -f encodes @#*% itself, so it gets decoded paths; results come back encoded
+				// add -f encodes @#*% itself, so it gets decoded paths; results come back encoded
+				for (const filesSlice of batches(files, decodeP4Path)) {
 					const addPaths = filesSlice.map(([_, targetDepotFile]) => decodeP4Path(targetDepotFile))
 					const sourceByTarget = new Map<string, string>(
 						filesSlice.map(([file, targetDepotFile]) => [targetDepotFile, file.depotFile]))
-					promises.push(
+					tasks.push(() =>
 						targetP4.add(roboWorkspace, dest_changelist, addPaths, fileType, p4quiet)
 						        .then(adds => buildPrintCommands(adds, sourceByTarget, 'add'))
 						        .catch(reason => HandleCaughtError(reason))
@@ -1475,12 +1480,11 @@ export class PerforceContext {
 			}
 			else if (action.startsWith('edit')) {
 				const fileType = action.slice(5)
-				for (let i=0; i < files.length; i += FILES_PER_ACTION) {
-					const filesSlice = files.slice(i,i+FILES_PER_ACTION)
+				for (const filesSlice of batches(files, targetDepotFile => targetDepotFile)) {
 					const targetDepotFiles = filesSlice.map(([_, targetDepotFile]) => targetDepotFile)
 					const sourceByTarget = new Map<string, string>(
 						filesSlice.map(([file, targetDepotFile]) => [targetDepotFile, file.depotFile]))
-					promises.push(
+					tasks.push(() =>
 						targetP4.sync(roboWorkspace, targetDepotFiles, {opts: ['-k'], quiet: p4quiet})
 						        .then(syncs => {
 									buildPrintCommands(syncs, sourceByTarget, 'sync -k')
@@ -1492,15 +1496,15 @@ export class PerforceContext {
 				}
 			}
 			else if (action === 'delete') {
-				for (let i=0; i < files.length; i += FILES_PER_ACTION) {
-					promises.push(
-						targetP4.delete(roboWorkspace, dest_changelist, files.slice(i,i+FILES_PER_ACTION).map(([_, targetDepotFile]) => targetDepotFile), p4quiet)
+				for (const filesSlice of batches(files, targetDepotFile => targetDepotFile)) {
+					tasks.push(() =>
+						targetP4.delete(roboWorkspace, dest_changelist, filesSlice.map(([_, targetDepotFile]) => targetDepotFile), p4quiet)
 						.catch(reason => HandleCaughtError(reason, s => s.endsWith("file(s) not on client.")))
 					)
 				}
 			}
 			else if (action === 'move') {
-				promises.push(...files.map(([file]) => (async () => {
+				tasks.push(...files.map(([file]) => async () => {
 					const integrated = await this.integrated(null, file.depotFile, {intoOnly: true, startCL: source.changelist, quiet: p4quiet})
 					const integ = integrated.find(integ => integ.change == source.changelist)
 					if (!integ) {
@@ -1544,7 +1548,7 @@ export class PerforceContext {
 						catch (reason) { HandleCaughtError(reason, s => s.endsWith("file(s) not on client.")) }
 					}
 					// neither side in view: nothing to transfer
-				})()))
+				}))
 			}
 			else {
 				throw new Error(`Unexpected action ${action} in sortedFiles map`)
@@ -1552,7 +1556,22 @@ export class PerforceContext {
 		})
 
 		// these open files in the client, so all must stop before an error releases it
-		await allSettledOrThrow(promises)
+		const PARALLEL_TRANSFER_OPS = 10
+		const runTasks = async (startIndex: number) => {
+			let error: any = null
+			for (let i = startIndex; i < tasks.length; i += PARALLEL_TRANSFER_OPS) {
+				try {
+					await tasks[i]()
+				}
+				catch (err) {
+					error = error || err
+				}
+			}
+			if (error) {
+				throw error
+			}
+		}
+		await allSettledOrThrow(Array.from(Array(PARALLEL_TRANSFER_OPS).keys()).map(n => runTasks(n)))
 
 		const MAX_PRINT_FAILURES = 10
 		let failedPrints = 0
