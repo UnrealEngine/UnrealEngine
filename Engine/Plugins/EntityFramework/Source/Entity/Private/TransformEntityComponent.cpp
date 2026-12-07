@@ -1172,13 +1172,20 @@ void transform_component::ApplyReplicatedLocalTransform()
 	if (IsInitialized())
 	{
 		// If the dependent transform component didn't change, call UpdateTransforms here
-		// otherwise wait for the OnRep_Origin
+		// otherwise wait for what changed it, an OnRep_Origin most of the time
 		FTransform NewDependentTransform;
 		FUpdateConnectorList NewDependentTransformUpdateConnector;
 		GetDependentInformation(NewDependentTransform, NewDependentTransformUpdateConnector);
 		if (NewDependentTransformUpdateConnector == LastDependentTransformUpdateConnectors)
 		{
 			ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal, ChangedTransformBehavior);
+		}
+		else if (ChangedTransformBehavior == EOriginChangedTransformBehavior::ForceOnTransformUpdate)
+		{
+			// The reevaluation is left to what changed the dependent transform component, which is not always an OnRep_Origin:
+			// an origin whose entity became relevant on this client only signals.
+			// That reevaluation finds the global transform written above already in place and notifies nothing, so the move is notified here.
+			OnTransformUpdated(ETransformChangedSignal::Signal);
 		}
 	}
 }

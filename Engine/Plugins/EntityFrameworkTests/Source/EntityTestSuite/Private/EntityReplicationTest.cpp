@@ -5,11 +5,14 @@
 #include "Component.h"
 #include "Entity.h"
 #include "EntityPrefab.h"
+#include "EntityMassHelper.h"
 #include "EntityReplicationTestClasses.h"
 #include "EntityReplicationUtil.h"
 #include "EntityTestUtils.h"
 #include "ExecutionManager.h"
 #include "LevelEntity.h"
+#include "Mass/EntityView.h"
+#include "MassCommonFragments.h"
 #include "MeshEntityComponent.h"
 #include "ReplicationEntityComponent.h"
 #include "SceneGraphUtil.h"
@@ -4652,6 +4655,72 @@ void FEntityReplication_TransformComponent::Define()
 				FTransform ClientTransform = ClientEntityWithOrigin.TransformComponent->GetGlobalFTransform();
 				ENTITY_TEST_TRUE(TEXT("Entity with reset origin has correct replicated location"), ServerTransform.Equals(ClientTransform));
 			}
+		});
+
+		It("Test replicated local transform reaches Mass when the origin entity becomes relevant with it", [this]()
+		{
+			const float DefaultNetCullDistance = GetDefault<verse::replication_component>()->GetNetCullDistance();
+
+			verse::simulation_entity* SimulationEntity = ASimulationEntity::GetRootSimulationEntity(ServerContext.World);
+			ENTITY_TEST_NOT_NULL(TEXT("Server simulation entity exists"), SimulationEntity);
+
+			// The origin entity starts out of relevancy, so the client follows the transform the server published for it.
+			verse::entity* ServerOriginEntity = NewObject<verse::entity>(ServerContext.World);
+			verse::transform_component* ServerOriginTransform = ServerOriginEntity->GetOrCreateComponentByType<verse::transform_component>();
+			ServerOriginTransform->SetLocalFTransform(FTransform(FVector(DefaultNetCullDistance, DefaultNetCullDistance, DefaultNetCullDistance)));
+
+			verse::entity* ServerFollower = NewObject<verse::entity>(ServerContext.World);
+			verse::transform_component* ServerFollowerTransform = ServerFollower->GetOrCreateComponentByType<verse::transform_component>();
+			ServerFollowerTransform->SetLocalFTransform(FTransform(FVector(100.0, 100.0, 100.0)));
+
+			SimulationEntity->AddEntitiesNative({ ServerOriginEntity });
+			SimulationEntity->AddEntitiesNative({ ServerFollower });
+			TestWorld->TickAll();
+
+			// Taking the origin keeps the follower where it is, in relevancy.
+			verse::entity_origin* Origin = NewObject<verse::entity_origin>(ServerFollower);
+			Origin->SetEntityNative(ServerOriginEntity);
+			ServerFollowerTransform->SetOrigin(Origin);
+			TestWorld->TickAll();
+			TestWorld->TickAll();
+
+			ENTITY_TEST_FALSE(TEXT("The origin entity is not relevant to the client"), TestWorld->DoesReplicatedObjectExistOnClient(ServerOriginEntity, ClientId));
+			verse::entity* ClientFollower = TestWorld->FindReplicatedObjectOnClient<verse::entity>(ServerFollower, ClientId);
+			ENTITY_TEST_NOT_NULL(TEXT("The follower is replicated to the client"), ClientFollower);
+			verse::transform_component* ClientFollowerTransform = ClientFollower->GetComponentByType<verse::transform_component>();
+			ENTITY_TEST_NOT_NULL(TEXT("The follower has a transform component on the client"), ClientFollowerTransform);
+
+			auto GetMassLocation = [ClientFollower](FVector& OutLocation)
+			{
+				const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(ClientFollower);
+				const FTransformFragment* Fragment = View.IsValid() ? View.GetFragmentDataPtr<FTransformFragment>() : nullptr;
+				if (Fragment == nullptr)
+				{
+					return false;
+				}
+				OutLocation = Fragment->GetTransform().GetLocation();
+				return true;
+			};
+
+			FVector MassLocation = FVector::ZeroVector;
+			ENTITY_TEST_TRUE(TEXT("The follower has a Mass transform on the client"), GetMassLocation(MassLocation));
+			ENTITY_TEST_TRUE(TEXT("Mass has the follower where the server has it"), MassLocation.Equals(ServerFollowerTransform->GetGlobalFTransform().GetLocation()));
+
+			// The origin entity enters relevancy in the tick the follower's local transform changes.
+			// The origin of the follower stays the same object, so no OnRep_Origin comes with it on the client.
+			ServerOriginTransform->SetLocalFTransform(FTransform::Identity);
+			ServerFollowerTransform->SetLocalFTransform(FTransform(FVector(20.0, 0.0, 0.0)));
+			TestWorld->TickAll();
+
+			ENTITY_TEST_TRUE(TEXT("The origin entity became relevant to the client"), TestWorld->DoesReplicatedObjectExistOnClient(ServerOriginEntity, ClientId));
+			const FVector ServerLocation = ServerFollowerTransform->GetGlobalFTransform().GetLocation();
+			ENTITY_TEST_TRUE(TEXT("The follower is where the server has it"), ClientFollowerTransform->GetGlobalFTransform().GetLocation().Equals(ServerLocation));
+			ENTITY_TEST_TRUE(TEXT("The follower still has a Mass transform on the client"), GetMassLocation(MassLocation));
+			ENTITY_TEST_TRUE(TEXT("Mass has the follower where the server has it after the move"), MassLocation.Equals(ServerLocation));
+
+			ServerFollower->RemoveFromParent();
+			ServerOriginEntity->RemoveFromParent();
+			TestWorld->TickAll();
 		});
 
 		It("Test SetOrigin before entity is added to simulation", [this]()
