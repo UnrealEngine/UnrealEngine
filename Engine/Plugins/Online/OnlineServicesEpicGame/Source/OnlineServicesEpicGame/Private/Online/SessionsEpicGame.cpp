@@ -7,9 +7,9 @@
 #include "IEOSSDKManager.h"
 #include "Online/Auth.h"
 #include "Online/EpicProductUserIdResolver.h"
-#include "Online/LobbiesCommonTypes.h"
 #include "Online/NboSerializerEpicGameSvc.h"
 #include "Online/OnlineErrorEpicCommon.h"
+#include "Online/OnlineFutureUtils.h"
 #include "Online/OnlineServicesEpicCommon.h"
 #include "Online/SessionsEpicGameTypes.h"
 

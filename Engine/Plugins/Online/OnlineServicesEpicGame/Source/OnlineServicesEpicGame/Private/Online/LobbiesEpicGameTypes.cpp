@@ -7,6 +7,7 @@
 #include "Online/EpicProductUserIdResolver.h"
 #include "Online/OnlineAsyncOp.h"
 #include "Online/OnlineErrorEpicCommon.h"
+#include "Online/OnlineFutureUtils.h"
 #include "Online/OnlineIdEpicGame.h"
 #include "Online/OnlineServicesLog.h"
 #include "Online/OnlineUtils.h"
