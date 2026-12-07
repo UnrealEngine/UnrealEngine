@@ -588,6 +588,7 @@ namespace UE::ToolsetRegistry
 					// (the offset is relative to the struct, not a UObject), so we never do it.
 					UObject* ImportOuter = Context.Outer;
 					UObject* Target = nullptr;
+					UObject* Replaced = nullptr;
 					bool bCreateNew = false;
 					if (ResolvedObj)
 					{
@@ -623,7 +624,22 @@ namespace UE::ToolsetRegistry
 								return FToolsetJsonImportResult::Rejected(MoveTemp(*Rejection));
 							}
 						}
-						Target = bCreateNew ? NewObject<UObject>(ImportOuter, SubClass) : Existing;
+						if (bCreateNew)
+						{
+							// Same flags as the details panel (SPropertyEditorEditInline): a subobject of a CDO or archetype must itself
+							// be a public archetype, or a child blueprint's copy imports a private template and fails to cook.
+							EObjectFlags NewFlags = ImportOuter->GetMaskedFlags(RF_PropagateToSubObjects);
+							if (ImportOuter->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+							{
+								NewFlags |= RF_ArchetypeObject;
+							}
+							Target = NewObject<UObject>(ImportOuter, SubClass, NAME_None, NewFlags);
+							Replaced = (Existing && Existing->IsIn(ImportOuter)) ? Existing : nullptr;
+						}
+						else
+						{
+							Target = Existing;
+						}
 					}
 
 					// "refPath" is the selector, not a member, so it's stripped to avoid a spurious
@@ -655,6 +671,12 @@ namespace UE::ToolsetRegistry
 					}
 
 					ObjectProperty->SetObjectPropertyValue(OutValue, Target);
+					if (Replaced)
+					{
+						// Like the details panel, move the replaced subobject out of the outer: left under a CDO it is still a
+						// public export, so the cook would save it and its dependencies though nothing references it.
+						Replaced->Rename(nullptr, GetTransientOuterForRename(Replaced->GetClass()), REN_DontCreateRedirectors);
+					}
 					return FToolsetJsonImportResult::Imported();
 				}
 				else

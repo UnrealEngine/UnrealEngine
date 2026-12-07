@@ -67,6 +67,13 @@ public:
 	void TestDefault(UObject* TestObject = nullptr) {}
 };
 
+/// A different class an instanced UReferenceConverterTestObject property can be switched to.
+UCLASS()
+class UReferenceConverterTestSubObject : public UReferenceConverterTestObject
+{
+	GENERATED_BODY()
+};
+
 UINTERFACE()
 class UReferenceConverterTestInterface : public UInterface
 {

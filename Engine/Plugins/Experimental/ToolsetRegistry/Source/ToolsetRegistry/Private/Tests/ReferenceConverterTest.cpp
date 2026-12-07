@@ -1048,6 +1048,51 @@ void FToolsetReferenceConverterSpec::Define()
 		if (!TestNotNull("Instance created", Created)) return;
 		TestTrue("Correct class", Created->IsA(UReferenceConverterTestObject::StaticClass()));
 		TestTrue("Outer is correct", Created->GetOuter() == Outer.Get());
+		TestFalse("Not an archetype under a plain outer", Created->HasAnyFlags(RF_ArchetypeObject));
+	});
+
+	It("Creates instanced sub-object of a template outer as a public archetype", [this]()
+	{
+		// Stands in for a blueprint CDO: child blueprints copy its subobjects and import them as templates, which the cook
+		// rejects unless they are public.
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>(
+			GetTransientPackage(), NAME_None, RF_Public | RF_ArchetypeObject | RF_Transient);
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
+		JsonRef->SetStringField(TEXT("refPath"), UReferenceConverterTestObject::StaticClass()->GetPathName());
+		TestTrue("Import", JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get()));
+
+		UObject* Created = CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr);
+		if (!TestNotNull("Instance created", Created)) return;
+		TestTrue("Public archetype", Created->HasAllFlags(RF_Public | RF_ArchetypeObject));
+	});
+
+	It("Moves a replaced instanced sub-object out of its outer when the class changes", [this]()
+	{
+		// Left under a template outer, the replaced object stays a public export the cook saves though nothing references it.
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>(
+			GetTransientPackage(), NAME_None, RF_Public | RF_ArchetypeObject | RF_Transient);
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+		auto ImportClass = [&](UClass* Class)
+		{
+			TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
+			JsonRef->SetStringField(TEXT("refPath"), Class->GetPathName());
+			return JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get());
+		};
+
+		TestTrue("First import", ImportClass(UReferenceConverterTestObject::StaticClass()));
+		UObject* First = Outer->TestInstancedObject;
+		if (!TestNotNull("First instance", First)) return;
+
+		TestTrue("Second import", ImportClass(UReferenceConverterTestSubObject::StaticClass()));
+		UObject* Second = Outer->TestInstancedObject;
+		if (!TestNotNull("Second instance", Second)) return;
+		TestTrue("Property points at the new class", Second->IsA<UReferenceConverterTestSubObject>());
+		TestTrue("New instance is under the outer", Second->IsIn(Outer.Get()));
+		TestFalse("Replaced instance left the outer", First->IsIn(Outer.Get()));
 	});
 
 	It("Reuses existing instanced object when class matches", [this]()
