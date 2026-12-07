@@ -6,6 +6,7 @@
 #include "VerseContextMenu.h"
 #include "VerseFilterMenu.h"
 #include "VersePathKinds.h"
+#include "VerseReadOnlyDomains.h"
 #include "VerseSyntax.h"
 #include "VerseTileWidget.h"
 
@@ -37,6 +38,8 @@
 #define LOCTEXT_NAMESPACE "VerseContentSource"
 
 const FName FVerseContentSource::ContentSourceName(TEXT("VerseContentSource"));
+TSet<UE::Editor::DataStorage::RowHandle> FVerseContentSource::ReadOnlyDomainRows;
+int32 FVerseContentSource::NumEnabledSources = 0;
 
 FName FVerseContentSource::GetName()
 {
@@ -68,6 +71,13 @@ void FVerseContentSource::OnContentSourceEnabled()
 	// The Verse rows and the assets can change while no view shows the content source
 	ResetTypeCaches();
 	StartObservingItems();
+	if (!bIsCountedAsEnabled)
+	{
+		bIsCountedAsEnabled = true;
+		++NumEnabledSources;
+	}
+	bAreReadOnlyDomainsStale = true;
+	StartItemsChangedTicker();
 }
 
 void FVerseContentSource::OnContentSourceDisabled()
@@ -88,6 +98,7 @@ void FVerseContentSource::StartObservingItems()
 	VersePathRegistryUpdatedHandle = UE::VersePathRegistry::FVersePathRegistry::Get().OnRegistryUpdated().AddLambda(
 		[this](const UE::VersePathRegistry::FRegistryEvents&)
 		{
+			bAreReadOnlyDomainsStale = true;
 			RequestItemsChangedBroadcastForAllItems();
 		});
 	// TEDS adds the asset rows over several frames after the asset registry scan, so the observers below see each new asset
@@ -170,7 +181,8 @@ void FVerseContentSource::StopObservingItems()
 	UE::VersePathRegistry::FVersePathRegistry::Get().OnRegistryUpdated().Remove(VersePathRegistryUpdatedHandle);
 	VersePathRegistryUpdatedHandle.Reset();
 	// The data storage can shut down before the content source
-	if (Storage && GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName) == Storage)
+	const bool bIsStorageAlive = Storage && GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName) == Storage;
+	if (bIsStorageAlive)
 	{
 		for (const QueryHandle Observer : AssetObservers)
 		{
@@ -178,6 +190,19 @@ void FVerseContentSource::StopObservingItems()
 		}
 	}
 	AssetObservers.Reset();
+	// The tags stay while another Content Browser shows the content source
+	if (bIsCountedAsEnabled)
+	{
+		bIsCountedAsEnabled = false;
+		if (--NumEnabledSources == 0)
+		{
+			if (bIsStorageAlive)
+			{
+				VerseContentBrowser::ClearReadOnlyDomains(*Storage, ReadOnlyDomainRows);
+			}
+			ReadOnlyDomainRows.Reset();
+		}
+	}
 	if (ItemsChangedTicker.IsValid())
 	{
 		FTSTicker::RemoveTicker(ItemsChangedTicker);
@@ -278,6 +303,11 @@ void FVerseContentSource::StartItemsChangedTicker()
 	ItemsChangedTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float)
 	{
 		ItemsChangedTicker.Reset();
+		if (bAreReadOnlyDomainsStale && Storage)
+		{
+			bAreReadOnlyDomainsStale = false;
+			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, VerseContentBrowser::FindVersePackagePaths(), ReadOnlyDomainRows);
+		}
 		// The observers of the asset rows run inside the update of the data storage, so the relations are read on the tick after it.
 		// A save of an asset with no Verse row, such as an engine asset, changes no view
 		const RelationTypeHandle VerseTypeAssetRelation = Storage

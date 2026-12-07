@@ -159,4 +159,16 @@ private:
 	/** The Verse type row of each row which a type filter tested, until the Verse rows or the assets change */
 	TSharedRef<TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle>> TypeRows
 		= MakeShared<TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle>>();
+
+	/** The domains which UpdateReadOnlyDomains tagged as read-only, shared by the content sources of all the Content Browsers */
+	static TSet<UE::Editor::DataStorage::RowHandle> ReadOnlyDomainRows;
+
+	/** The enabled content sources, so the last one stopped removes the tags */
+	static int32 NumEnabledSources;
+
+	/** True while this counts in NumEnabledSources */
+	bool bIsCountedAsEnabled = false;
+
+	/** True when ItemsChangedTicker must find the read-only domains again, after a Verse compile */
+	bool bAreReadOnlyDomainsStale = false;
 };

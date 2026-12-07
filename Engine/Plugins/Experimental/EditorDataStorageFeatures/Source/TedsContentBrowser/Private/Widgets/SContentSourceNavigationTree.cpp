@@ -28,6 +28,108 @@
 
 namespace TedsContentBrowser::Private
 {
+	// Sorts the rows with FReadOnlyNavigableRowTag after the others, then by the name sorter of the view
+	class FReadOnlyLastSorter final : public UE::Editor::DataStorage::FColumnSorterInterface
+	{
+	public:
+		explicit FReadOnlyLastSorter(TSharedPtr<const FColumnSorterInterface> InNameSorter)
+			: NameSorter(MoveTemp(InNameSorter))
+		{
+		}
+
+		virtual ESortType GetSortType() const override { return ESortType::ComparativeSort; }
+		virtual FText GetShortName() const override { return NameSorter ? NameSorter->GetShortName() : FText::GetEmpty(); }
+		virtual FName GetIdentifier() const override { return TEXT("TedsContentBrowser.ReadOnlyLastThenName"); }
+
+		virtual int32 Compare(const UE::Editor::DataStorage::ICoreProvider& InStorage, UE::Editor::DataStorage::RowHandle Left,
+			UE::Editor::DataStorage::RowHandle Right) const override
+		{
+			const int32 Order = CompareReadOnly(InStorage, Left, Right);
+			if (Order != 0 || !NameSorter)
+			{
+				return Order;
+			}
+			return UsesPrefixesOnly()
+				? ComparePrefixes([&](UE::Editor::DataStorage::RowHandle Row, uint32 ByteIndex) { return NameSorter->CalculatePrefix(InStorage, Row, ByteIndex); }, Left, Right)
+				: NameSorter->Compare(InStorage, Left, Right);
+		}
+
+		virtual int32 CachedCompare(const UE::Editor::DataStorage::ICoreProvider& InStorage, UE::Editor::DataStorage::RowHandle Left,
+			UE::Editor::DataStorage::FScratchEntry LeftScratch, UE::Editor::DataStorage::RowHandle Right,
+			UE::Editor::DataStorage::FScratchEntry RightScratch) const override
+		{
+			const int32 Order = CompareReadOnly(InStorage, Left, Right);
+			if (Order != 0 || !NameSorter)
+			{
+				return Order;
+			}
+			return UsesPrefixesOnly()
+				? ComparePrefixes([&](UE::Editor::DataStorage::RowHandle Row, uint32 ByteIndex)
+					{
+						return NameSorter->CachedCalculatePrefix(InStorage, Row, Row == Left ? LeftScratch : RightScratch, ByteIndex);
+					}, Left, Right)
+				: NameSorter->CachedCompare(InStorage, Left, LeftScratch, Right, RightScratch);
+		}
+
+		virtual UE::Editor::DataStorage::FPrefixInfo CalculatePrefix(const UE::Editor::DataStorage::ICoreProvider&,
+			UE::Editor::DataStorage::RowHandle, uint32) const override
+		{
+			return {};
+		}
+
+		virtual UE::Editor::DataStorage::FPrefixInfo CachedCalculatePrefix(const UE::Editor::DataStorage::ICoreProvider&,
+			UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::FScratchEntry, uint32) const override
+		{
+			return {};
+		}
+
+		virtual const UScriptStruct* GetScratchType() const override { return NameSorter ? NameSorter->GetScratchType() : nullptr; }
+
+		virtual void CacheRows(const UE::Editor::DataStorage::ICoreProvider& InStorage, TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows,
+			FStructArrayView Scratch) const override
+		{
+			if (NameSorter)
+			{
+				NameSorter->CacheRows(InStorage, Rows, Scratch);
+			}
+		}
+
+	private:
+		// A fixed size sorter only gives prefixes: its Compare returns 0
+		bool UsesPrefixesOnly() const
+		{
+			const ESortType Type = NameSorter->GetSortType();
+			return Type == ESortType::FixedSize64 || Type == ESortType::FixedSizeOnly;
+		}
+
+		template<typename FGetPrefix>
+		static int32 ComparePrefixes(const FGetPrefix& GetPrefix, UE::Editor::DataStorage::RowHandle Left, UE::Editor::DataStorage::RowHandle Right)
+		{
+			for (uint32 ByteIndex = 0;; ByteIndex += sizeof(uint64))
+			{
+				const UE::Editor::DataStorage::FPrefixInfo LeftPrefix = GetPrefix(Left, ByteIndex);
+				const UE::Editor::DataStorage::FPrefixInfo RightPrefix = GetPrefix(Right, ByteIndex);
+				if (LeftPrefix.Prefix != RightPrefix.Prefix)
+				{
+					return LeftPrefix.Prefix < RightPrefix.Prefix ? -1 : 1;
+				}
+				if (!LeftPrefix.bHasRemainingBytes || !RightPrefix.bHasRemainingBytes)
+				{
+					return LeftPrefix.bHasRemainingBytes == RightPrefix.bHasRemainingBytes ? 0 : (LeftPrefix.bHasRemainingBytes ? 1 : -1);
+				}
+			}
+		}
+
+		static int32 CompareReadOnly(const UE::Editor::DataStorage::ICoreProvider& InStorage, UE::Editor::DataStorage::RowHandle Left,
+			UE::Editor::DataStorage::RowHandle Right)
+		{
+			const bool bIsLeftReadOnly = InStorage.HasColumns<FReadOnlyNavigableRowTag>(Left);
+			return bIsLeftReadOnly == InStorage.HasColumns<FReadOnlyNavigableRowTag>(Right) ? 0 : (bIsLeftReadOnly ? 1 : -1);
+		}
+
+		TSharedPtr<const FColumnSorterInterface> NameSorter;
+	};
+
 	// The paths of the expanded folders of the navigation tree of the last closed view of each settings name. The next view with the
 	// same name expands them, so the tree stays the same after a switch to another content source and back. It holds paths, not rows,
 	// because a compile can replace the rows while no view exists
@@ -170,9 +272,9 @@ namespace TedsContentBrowser::Private
 				QueryStack::FRowMergeNode::EMergeApproach::Unique);
 		}
 		// The tree is sorted again only when its rows change, because RefreshOnUpdate runs the query again only when a table
-		// of the query gains or loses a row. A folder row which changes its name in place keeps its old position until then
-		const TSharedPtr<const FColumnSorterInterface> NameSorter = InView.GetNameSorter();
-		return NameSorter ? MakeShared<QueryStack::FRowSortNode>(*Storage, Rows, NameSorter) : Rows;
+		// of the query gains or loses a row. A folder row which changes its name in place keeps its old position until then. A new
+		// FReadOnlyNavigableRowTag moves the row to another table, so it sorts again
+		return MakeShared<QueryStack::FRowSortNode>(*Storage, Rows, MakeShared<FReadOnlyLastSorter>(InView.GetNameSorter()));
 	}
 
 	void SContentSourceNavigationTree::RebuildNavigationTree()

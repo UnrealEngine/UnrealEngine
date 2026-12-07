@@ -6,10 +6,12 @@
 
 #include "VerseContentSource.h"
 #include "VerseContextMenu.h"
+#include "VerseReadOnlyDomains.h"
 
 #include "Algo/Count.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "ContentSources/IContentSource.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
@@ -218,6 +220,57 @@ void FVerseContentSourceSpec::Define()
 		}
 		StagedRows.Reset();
 		StagedPaths.Reset();
+	});
+
+	Describe("ReadOnlyDomains", [this]()
+	{
+		It("MakesADomainReadOnlyWhenNoneOfItsPackagesCanBeEdited", [this]()
+		{
+			using VerseContentBrowser::FVersePackagePath;
+			using VerseContentBrowser::IsReadOnlyVerseDomain;
+			const FString Below = Domain + TEXT("/Mod");
+			TestTrue(TEXT("A read-only package below the domain"), IsReadOnlyVerseDomain(Domain, { FVersePackagePath{ Below, true } }));
+			TestTrue(TEXT("A read-only package at the domain, in another case"),
+				IsReadOnlyVerseDomain(Domain, { FVersePackagePath{ Domain.ToUpper(), true } }));
+			TestTrue(TEXT("A read-only package above the domain"),
+				IsReadOnlyVerseDomain(Below, { FVersePackagePath{ Domain + TEXT("/"), true } }));
+			TestFalse(TEXT("An editable package below the domain"),
+				IsReadOnlyVerseDomain(Domain, { FVersePackagePath{ Below, true }, FVersePackagePath{ Domain + TEXT("/Other"), false } }));
+			TestFalse(TEXT("No package"), IsReadOnlyVerseDomain(Domain, {}));
+			TestFalse(TEXT("Only the package of another domain which starts with the same letters"),
+				IsReadOnlyVerseDomain(Domain, { FVersePackagePath{ Domain + TEXT("x"), true } }));
+		});
+
+		It("TagsTheReadOnlyDomainsAndKeepsTheTagsOfOthers", [this]()
+		{
+			using VerseContentBrowser::FVersePackagePath;
+			const RowHandle RootRow = GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{});
+			const RowHandle ReadOnlyRow = AddRow(EVersePathKind::Domain, TEXT(""), RootRow);
+			const RowHandle EditableRow = AddRow(EVersePathKind::Domain, TEXT("e"), RootRow);
+			const RowHandle TaggedByOthersRow = AddRow(EVersePathKind::Domain, TEXT("t"), RootRow);
+			Storage->AddColumn<FReadOnlyNavigableRowTag>(TaggedByOthersRow);
+			const TArray<FVersePackagePath> Packages({
+				FVersePackagePath{ Domain + TEXT("/Mod"), true },
+				FVersePackagePath{ Domain + TEXT("e"), false },
+				FVersePackagePath{ Domain + TEXT("e/Lib"), true },
+				FVersePackagePath{ Domain + TEXT("t"), true } });
+
+			TSet<RowHandle> TaggedRows;
+			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, Packages, TaggedRows);
+			TestTrue(TEXT("The read-only domain is tagged"), Storage->HasColumns<FReadOnlyNavigableRowTag>(ReadOnlyRow));
+			TestFalse(TEXT("A domain with an editable package is not"), Storage->HasColumns<FReadOnlyNavigableRowTag>(EditableRow));
+			TestEqual(TEXT("Only the rows tagged by the update"), TaggedRows.Array(), TArray<RowHandle>({ ReadOnlyRow }));
+
+			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, { FVersePackagePath{ Domain, false }, FVersePackagePath{ Domain + TEXT("t"), false } }, TaggedRows);
+			TestFalse(TEXT("A domain which turns editable loses its tag"), Storage->HasColumns<FReadOnlyNavigableRowTag>(ReadOnlyRow));
+			TestTrue(TEXT("The tag of others stays"), Storage->HasColumns<FReadOnlyNavigableRowTag>(TaggedByOthersRow));
+
+			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, Packages, TaggedRows);
+			VerseContentBrowser::UpdateReadOnlyDomains(*Storage, {}, TaggedRows);
+			TestFalse(TEXT("No package, as with no Verse compiler, tags no domain"), Storage->HasColumns<FReadOnlyNavigableRowTag>(ReadOnlyRow));
+			TestTrue(TEXT("The clear keeps the tag of others"), Storage->HasColumns<FReadOnlyNavigableRowTag>(TaggedByOthersRow));
+			TestTrue(TEXT("No tagged row left"), TaggedRows.IsEmpty());
+		});
 	});
 
 	Describe("Queries", [this]()

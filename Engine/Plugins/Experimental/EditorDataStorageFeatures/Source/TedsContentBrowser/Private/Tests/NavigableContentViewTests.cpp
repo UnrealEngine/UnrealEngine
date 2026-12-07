@@ -913,6 +913,76 @@ void FNavigableContentViewSpec::Define()
 
 	Describe("Names", [this]()
 	{
+		It("ShowsTheReadOnlyFoldersOfTheTreeLastWithSubduedNames", [this]()
+		{
+			const RowHandle Apple = Fixture->AddFolder(TEXT("Apple"), Fixture->Root);
+			const RowHandle Beet = Fixture->AddFolder(TEXT("Beet"), Fixture->Root);
+			const RowHandle Corn = Fixture->AddFolder(TEXT("Corn"), Fixture->Root);
+			Storage->AddColumn<FReadOnlyNavigableRowTag>(Apple);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			const TSharedPtr<TedsContentBrowser::Private::SContentSourceNavigationTree> Tree = GetUpdatedNavigationTree(*View);
+			if (!TestTrue(TEXT("The view has a navigation tree"), Tree.IsValid() && Tree->NavigationTree.IsValid() && Tree->NavigationTreeRows.IsValid()))
+			{
+				return;
+			}
+			// The sort runs on worker threads over several updates
+			auto GetFolderOrder = [&Tree, Apple, Beet, Corn]()
+			{
+				TArray<RowHandle> Order;
+				for (const RowHandle Row : Tree->NavigationTreeRows->GetRows())
+				{
+					if (Row == Apple || Row == Beet || Row == Corn)
+					{
+						Order.Add(Row);
+					}
+				}
+				return Order;
+			};
+			const TArray<RowHandle> ExpectedOrder({ Beet, Corn, Apple });
+			QueryStack::FExplicitUpdateExecutor Executor("NavigableContentViewTestExecutor", Tree->NavigationTreeRows.ToSharedRef());
+			const double StartSeconds = FPlatformTime::Seconds();
+			while (GetFolderOrder() != ExpectedOrder && FPlatformTime::Seconds() - StartSeconds < 5.0)
+			{
+				Executor.Update();
+			}
+			TestEqual(TEXT("The read-only folder after the others"), GetFolderOrder(), ExpectedOrder);
+
+			// The tree makes the widget of a row on a tick with a size
+			Tree->OnNavigableRowsChanged();
+			const TSharedRef<SWidget> TreeWidget = Tree->NavigationTree->AsWidget();
+			const FGeometry Geometry = FGeometry::MakeRoot(FVector2f(400.f, 400.f), FSlateLayoutTransform());
+			for (int32 Tick = 0; Tick < 4; ++Tick)
+			{
+				FTSTicker::GetCoreTicker().Tick(0.f);
+				TreeWidget->SlatePrepass(1.f);
+				TickWidgetTree(TreeWidget, Geometry);
+			}
+			TMap<FString, FSlateColor> LabelColors;
+			TFunction<void(const TSharedRef<SWidget>&)> FindLabels = [&LabelColors, &FindLabels](const TSharedRef<SWidget>& Widget)
+			{
+				if (Widget->GetType() == FName("STextBlock"))
+				{
+					const TSharedRef<STextBlock> TextBlock = StaticCastSharedRef<STextBlock>(Widget);
+					LabelColors.Add(TextBlock->GetText().ToString(), TextBlock->GetColorAndOpacity());
+				}
+				FChildren* Children = Widget->GetChildren();
+				for (int32 Index = 0; Children && Index < Children->Num(); ++Index)
+				{
+					FindLabels(Children->GetChildAt(Index));
+				}
+			};
+			FindLabels(TreeWidget);
+			const FSlateColor* AppleColor = LabelColors.Find(TEXT("Apple"));
+			const FSlateColor* BeetColor = LabelColors.Find(TEXT("Beet"));
+			TestTrue(TEXT("The tree shows the labels"), AppleColor && BeetColor);
+			if (!AppleColor || !BeetColor)
+			{
+				return;
+			}
+			TestTrue(TEXT("The read-only folder in the subdued foreground"), *AppleColor == FSlateColor::UseSubduedForeground());
+			TestTrue(TEXT("The other folder in the foreground"), *BeetColor == FSlateColor::UseForeground());
+		});
+
 		It("SortsTheFoldersFirstThenTheNamesWithTheirNumbers", [this]()
 		{
 			const RowHandle Item10 = Fixture->AddItem(TEXT("Item10"), Fixture->Root);

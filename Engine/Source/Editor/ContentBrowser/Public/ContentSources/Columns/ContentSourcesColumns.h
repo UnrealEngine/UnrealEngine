@@ -42,3 +42,13 @@ struct FContentSourceViewParamsColumn : public FEditorDataStorageColumn
 	// The name of the root row
 	FText RootDisplayName;
 };
+
+/**
+ * On a navigable row whose content the user can't edit, such as the code of a dependency. The navigation tree shows it after its other
+ * siblings, with its name in the subdued foreground
+ */
+USTRUCT(meta = (DisplayName = "Read-only navigable row"))
+struct FReadOnlyNavigableRowTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};

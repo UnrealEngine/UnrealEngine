@@ -80,7 +80,14 @@ TSharedPtr<SWidget> FNavigationTreeRowWidgetConstructor::CreateWidget(
 			*DataStorageUi,
 			TargetRow,
 			WidgetRow,
-			TedsContentBrowser::Private::FItemLabelLook{ .Font = FAppStyle::GetFontStyle("NormalFont") });
+			TedsContentBrowser::Private::FItemLabelLook{
+				.Font = FAppStyle::GetFontStyle("NormalFont"),
+				.OnGetColor = FOnGetWidgetColorAndOpacity::CreateLambda([DataStorage, TargetRow]()
+				{
+					return DataStorage->HasColumns<FReadOnlyNavigableRowTag>(TargetRow)
+						? FSlateColor::UseSubduedForeground()
+						: FSlateColor::UseForeground();
+				}) });
 	}
 
 	return SNew(SHorizontalBox)

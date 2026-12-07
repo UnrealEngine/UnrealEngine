@@ -27,6 +27,7 @@ public class VerseTedsContentBrowser : ModuleRules
 			"Projects",
 			"Slate",
 			"SlateCore",
+			"Solaris",
 			"TedsAssetData",
 			"TedsContentBrowser",
 			"TedsTableViewer",
