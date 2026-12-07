@@ -84,7 +84,7 @@ bool FCascadeConvMaterialBatchPersistenceTest::RunTest(const FString& Parameters
 	Unrelated->MarkPackageDirty();
 
 	TStrongObjectPtr<UCascadeConvBatchConvertCommandlet> Commandlet(NewObject<UCascadeConvBatchConvertCommandlet>());
-	const int32 Result = Commandlet->Main(FString::Printf(TEXT("-Assets=%s -Save -OutDir=\"%s\""), *Source->GetPathName(), *ReportDir));
+	const int32 Result = Commandlet->Main(FString::Printf(TEXT("-Assets=%s -Save -MaterialUsagePolicy=CreateCopies -OutDir=\"%s\""), *Source->GetPathName(), *ReportDir));
 	TestEqual(TEXT("Batch conversion and save succeeds"), Result, 0);
 	FString ReportText;
 	TestTrue(TEXT("JSON summary written"), FFileHelper::LoadFileToString(ReportText, *(ReportDir / TEXT("report.json"))));

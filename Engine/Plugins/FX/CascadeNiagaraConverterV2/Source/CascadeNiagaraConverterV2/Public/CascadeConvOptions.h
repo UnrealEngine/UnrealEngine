@@ -17,7 +17,7 @@ enum class ECascadeConvMaterialUsagePolicy : uint8
 	CreateCopies UMETA(DisplayName = "Create Copies"),
 	/**
 	 * Keep the existing material assignments and enable missing Niagara usage flags directly on the referenced materials or material instances. Updating an instance leaves its parent unchanged.
-	 * This modifies shared assets used by other effects and may compile additional shaders. Save the changed materials along with the converted system. This option must be selected again for each conversion.
+	 * This modifies shared assets used by other effects and may compile additional shaders. Save the changed materials along with the converted system. Converting with this on several machines at once makes each one edit the same locked materials, so set their usage first with one batch -MaterialsOnly pass.
 	 */
 	UpdateExisting UMETA(DisplayName = "Update Existing"),
 	/**
@@ -69,11 +69,11 @@ struct FCascadeConvOptions
 
 	/** How to handle materials that lack the Niagara usage flags the converted renderers need. Hover each choice for details. */
 	UPROPERTY(EditAnywhere, Category = "Materials", meta = (DisplayName = "Material Usage", SegmentedDisplay))
-	ECascadeConvMaterialUsagePolicy MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::CreateCopies;
+	ECascadeConvMaterialUsagePolicy MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::UpdateExisting;
 
 	/** How Cascade parameter distributions handle Blueprints that pass Scalar Rand or Vector Rand instance parameters. Hover each choice for details. */
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Random Parameters", SegmentedDisplay))
-	ECascadeConvRandomParameterMode RandomParameterMode = ECascadeConvRandomParameterMode::IgnoreAndWarn;
+	ECascadeConvRandomParameterMode RandomParameterMode = ECascadeConvRandomParameterMode::LowWithMarkerValue;
 
 	/** After the batch finishes, show created or updated materials and their enabled usage flags, alongside conversion warnings and errors, sorted by asset, emitter, then message. */
 	UPROPERTY(EditAnywhere, Category = "Output", meta = (DisplayName = "Show Summary Window"))

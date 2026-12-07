@@ -9,6 +9,7 @@
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "NiagaraRendererProperties.h"
+#include "Particles/Collision/ParticleModuleCollisionBase.h"
 #include "Particles/Light/ParticleModuleLight.h"
 #include "Particles/ParticleModuleRequired.h"
 #include "Particles/ParticleSpriteEmitter.h"
@@ -42,6 +43,11 @@ public:
 		{
 			// Light radius is derived from SpriteSize; the light renderer may not have been added yet.
 			ConvertSpriteSize(Module, Args.RequiredModule, Emitter);
+		}
+		else if (Args.TypeDataModule == nullptr && Args.FindEnabledModule(UParticleModuleLight::StaticClass()) == nullptr && Args.FindEnabledModule(UParticleModuleCollisionBase::StaticClass()) == nullptr)
+		{
+			// Cascade's collision traces by particle size, so only an emitter that also doesn't collide has no use for it.
+			Emitter->Log(TEXT("Size By Life skipped: the emitter draws no sprites, has no light and doesn't collide, so its size isn't used."), ENiagaraMessageSeverity::Info, true);
 		}
 		else
 		{

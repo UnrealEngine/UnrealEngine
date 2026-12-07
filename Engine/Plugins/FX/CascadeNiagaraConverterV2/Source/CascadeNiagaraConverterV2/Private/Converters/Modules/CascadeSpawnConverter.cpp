@@ -175,7 +175,7 @@ private:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_SpawnRate), FCascadeConvScriptVersion(1, 0)),
 			ECascadeConvScriptExecutionCategory::EmitterUpdate);
 
-		SpawnRateScript->Log(TEXT("Skipped converting bApplyGlobalSpawnRateScale."), ENiagaraMessageSeverity::Warning);
+		SpawnRateScript->Log(TEXT("Skipped converting bApplyGlobalSpawnRateScale (r.EmitterSpawnRateScale); in Niagara, spawn scaling by quality comes from the system's Effect Type."), ENiagaraMessageSeverity::Info, true);
 
 		if (RateScaleDistribution != nullptr && !DistributionAlwaysEqualsFloat(RateScaleDistribution, 1.0f))
 		{

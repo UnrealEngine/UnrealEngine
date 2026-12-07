@@ -21,21 +21,29 @@
 namespace SCascadeConvertOptionsDialogPrivate
 {
 	const TCHAR* GConfigSection = TEXT("CascadeNiagaraConverterV2");
+	// Before version 2 the dialog forced Create Copies on every load and defaulted random parameters to Ignore, so those two saved
+	// values mostly record old defaults rather than choices; older settings start from the new defaults instead.
+	const TCHAR* GOptionsVersionKey = TEXT("OptionsVersion");
+	constexpr int32 GOptionsVersion = 2;
 
 	// Each option is remembered under its property name.
 	void LoadOptions(FCascadeConvOptions& Options)
 	{
+		int32 SavedVersion = 1;
+		GConfig->GetInt(GConfigSection, GOptionsVersionKey, SavedVersion, GEditorPerProjectIni);
 		for (TFieldIterator<FProperty> It(FCascadeConvOptions::StaticStruct()); It; ++It)
 		{
+			const bool bDefaultChanged = It->GetFName() == GET_MEMBER_NAME_CHECKED(FCascadeConvOptions, MaterialUsagePolicy) || It->GetFName() == GET_MEMBER_NAME_CHECKED(FCascadeConvOptions, RandomParameterMode);
+			if (SavedVersion < GOptionsVersion && bDefaultChanged)
+			{
+				continue;
+			}
 			FString Value;
 			if (GConfig->GetString(GConfigSection, *It->GetName(), Value, GEditorPerProjectIni))
 			{
 				It->ImportText_InContainer(*Value, &Options, nullptr, PPF_None);
 			}
 		}
-
-		// Updating shared assets requires a fresh choice for each conversion.
-		Options.MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::CreateCopies;
 	}
 
 	void SaveOptions(const FCascadeConvOptions& Options)
@@ -46,6 +54,7 @@ namespace SCascadeConvertOptionsDialogPrivate
 			It->ExportText_InContainer(0, Value, &Options, nullptr, nullptr, PPF_None);
 			GConfig->SetString(GConfigSection, *It->GetName(), *Value, GEditorPerProjectIni);
 		}
+		GConfig->SetInt(GConfigSection, GOptionsVersionKey, GOptionsVersion, GEditorPerProjectIni);
 	}
 }
 

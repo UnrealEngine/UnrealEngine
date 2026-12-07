@@ -425,9 +425,10 @@ namespace
 		bool bLWEOnly = false; // -LWEOnly: classify each emitter's lightweight (stateless) eligibility; skip conversion/rendering
 		bool bLWE = false;     // -LWE: during conversion, emit Lightweight (stateless) emitters where eligible
 		bool bLWEWorldSpace = false; // -LWEWorldSpace: also convert world-space emitters to Lightweight (motion may differ)
-		ECascadeConvMaterialUsagePolicy MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::CreateCopies;
+		ECascadeConvMaterialUsagePolicy MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::UpdateExisting;
 		bool bValidMaterialUsagePolicy = true;
-		ECascadeConvRandomParameterMode RandomParameterMode = ECascadeConvRandomParameterMode::IgnoreAndWarn;
+		bool bMaterialsOnly = false; // -MaterialsOnly: save only the materials whose usage the conversions update, not the systems
+		ECascadeConvRandomParameterMode RandomParameterMode = ECascadeConvRandomParameterMode::LowWithMarkerValue;
 		bool bValidRandomParameterMode = true;
 		FString SkelMeshPath; // -SkelMesh=<path>: bind this skeletal mesh to the systems' bone/socket and vert/surface sources
 		bool bGpuAsCpu = false; // -GpuAsCpu: simulate the Cascade side's GPU emitters on the CPU so their attributes can be read
@@ -611,6 +612,7 @@ namespace
 
 		FParse::Value(*Params, TEXT("AssetDir="), Args.AssetDir);
 		Args.bSave = FParse::Param(*Params, TEXT("Save"));
+		Args.bMaterialsOnly = FParse::Param(*Params, TEXT("MaterialsOnly"));
 		Args.bCapture = FParse::Param(*Params, TEXT("Capture"));
 		FParse::Value(*Params, TEXT("CaptureInterval="), Args.CaptureInterval);
 		FParse::Value(*Params, TEXT("CaptureSize="), Args.CaptureSize);
@@ -891,6 +893,29 @@ namespace
 					}
 				}
 			});
+	}
+
+	// Saves the materials a conversion changed and leaves the converted system unsaved.
+	bool SaveMaterialPackages(FCascadeConvConversionReport& Report)
+	{
+		bool bSaved = true;
+		for (const FString& PackageName : Report.ModifiedMaterialPackages)
+		{
+			UPackage* Package = FindPackage(nullptr, *PackageName);
+			const FString FileName = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
+			FSavePackageArgs SaveArgs;
+			SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+			if (Package == nullptr || !UPackage::SavePackage(Package, nullptr, *FileName, SaveArgs))
+			{
+				FString Error = FString::Printf(TEXT("Failed to save material package \"%s\"."), *PackageName);
+				UE_LOGF(LogFXConverterV2, Error, "%ls", *Error);
+				Report.SaveErrors.Add(MoveTemp(Error));
+				bSaved = false;
+				continue;
+			}
+			UE_LOGF(LogFXConverterV2, Display, "Saved material package \"%ls\".", *PackageName);
+		}
+		return bSaved;
 	}
 
 	bool SaveConvertedAssets(UNiagaraSystem* NiagaraSystem, FCascadeConvConversionReport& Report,
@@ -1355,6 +1380,11 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 		UE_LOGF(LogFXConverterV2, Error, "Invalid -MaterialUsagePolicy. Expected CreateCopies, UpdateExisting, or Preserve.");
 		return 1;
 	}
+	if (Args.bMaterialsOnly && (Args.MaterialUsagePolicy != ECascadeConvMaterialUsagePolicy::UpdateExisting || Args.bSave || Args.bCapture || Args.bAttributes || Args.bLWEOnly))
+	{
+		UE_LOGF(LogFXConverterV2, Error, "-MaterialsOnly updates shared materials in place, so it needs -MaterialUsagePolicy=UpdateExisting and can't be combined with -Save, -Capture, -Attributes or -LWEOnly.");
+		return 1;
+	}
 	if (!Args.bValidRandomParameterMode)
 	{
 		UE_LOGF(LogFXConverterV2, Error, "Invalid -RandomParameterMode. Expected IgnoreAndWarn, LowWithMarkerValue, or LowWithBoolGate.");
@@ -1477,7 +1507,13 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 		ConvOptions.OwnerScaleMode = Args.bIgnoreOwnerScale ? ECascadeConvOwnerScaleMode::Ignore : ECascadeConvOwnerScaleMode::EmulateCascade;
 		UNiagaraSystem* NiagaraSystem = FCascadeToNiagaraConverterV2::ConvertSystem(CascadeSystem, TEXT("_ConvertedV2"), &Report, ConvOptions);
 
-		if (NiagaraSystem != nullptr)
+		bool bMaterialsSaved = true;
+		if (NiagaraSystem != nullptr && Args.bMaterialsOnly)
+		{
+			bMaterialsSaved = SaveMaterialPackages(Report);
+			Report.bSuccess &= bMaterialsSaved;
+		}
+		else if (NiagaraSystem != nullptr)
 		{
 			// Block on compilation, then record any compile errors (the key "didn't compile" diagnostic).
 			NiagaraSystem->WaitForCompilationComplete(false, false);
@@ -1503,8 +1539,9 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 			CaptureComparison(*PreviewScene, CascadeSystem, NiagaraSystem, Args, AssetOutDir);
 		}
 
-		if (Args.bSave && Args.MaterialUsagePolicy == ECascadeConvMaterialUsagePolicy::UpdateExisting &&
-			!Report.bSuccess && !Report.ModifiedMaterialPackages.IsEmpty())
+		// A materials-only pass saves materials even when the system has other errors, so only a failed material save leaves one unsaved.
+		const bool bLeftSharedMaterialUnsaved = Args.bMaterialsOnly ? !bMaterialsSaved : (Args.bSave && !Report.bSuccess && !Report.ModifiedMaterialPackages.IsEmpty());
+		if (Args.MaterialUsagePolicy == ECascadeConvMaterialUsagePolicy::UpdateExisting && bLeftSharedMaterialUnsaved)
 		{
 			// A later conversion could reuse a shared material changed in memory but not successfully saved.
 			for (int32 SkippedIndex = AssetIndex + 1; SkippedIndex < AssetPaths.Num(); ++SkippedIndex)

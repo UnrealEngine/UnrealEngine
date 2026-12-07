@@ -100,6 +100,7 @@ bool FCascadeConvMaterialBothEmitterPathsTest::RunTest(const FString& Parameters
 	Source->Emitters.Add(Emitter);
 
 	FCascadeConvOptions StatefulOptions;
+	StatefulOptions.MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::CreateCopies;
 	FCascadeConvConversionReport StatefulReport;
 	UNiagaraSystem* Stateful = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_StatefulTest"), &StatefulReport, StatefulOptions);
 	TestNotNull(TEXT("Stateful system created"), Stateful);
@@ -115,6 +116,7 @@ bool FCascadeConvMaterialBothEmitterPathsTest::RunTest(const FString& Parameters
 
 	FCascadeConvOptions LightweightOptions;
 	LightweightOptions.bConvertToLightweightEmitters = true;
+	LightweightOptions.MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::CreateCopies;
 	FCascadeConvConversionReport LightweightReport;
 	UNiagaraSystem* Lightweight = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_LightweightTest"), &LightweightReport, LightweightOptions);
 	TestNotNull(TEXT("Lightweight system created"), Lightweight);
