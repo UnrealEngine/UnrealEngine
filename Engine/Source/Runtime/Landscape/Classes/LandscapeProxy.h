@@ -862,6 +862,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Rendering, meta=(LandscapeOverridable), Interp)
 	uint8 bHoldout : 1;
 
+	/**
+	 * Translucent objects with a lower sort priority draw behind objects with a higher priority.
+	 * Translucent objects with the same priority are rendered from back-to-front based on their bounds origin.
+	 * This setting is also used to sort objects being drawn into a runtime virtual texture.
+	 *
+	 * Ignored if the object is not translucent.  The default priority for landscape is -1, so that it is the first thing rendered in any runtime virtual texture (RVT doesn't render with a depth buffer, so draw order matters).
+	 * Warning: This should never be set to a non-default value unless you know what you are doing, as it will prevent the renderer from sorting correctly.
+	 */
+	UPROPERTY(EditAnywhere, Category = Rendering, AdvancedDisplay, meta = (LandscapeOverridable))
+	int32 TranslucencySortPriority;
+
 	/** If true, the Landscape will be rendered in the CustomDepth pass (usually used for outlines) */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Rendering, meta=(DisplayName = "Render CustomDepth Pass", LandscapeOverridable))
 	uint32 bRenderCustomDepth:1;

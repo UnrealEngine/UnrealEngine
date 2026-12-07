@@ -361,9 +361,6 @@ ULandscapeComponent::ULandscapeComponent(const FObjectInitializer& ObjectInitial
 
 	// We don't want to load this on the server, this component is for graphical purposes only
 	AlwaysLoadOnServer = false;
-
-	// Default sort priority of landscape to -1 so that it will default to the first thing rendered in any runtime virtual texture
-	TranslucencySortPriority = -1;
 }
 
 int32 ULandscapeComponent::GetMaterialInstanceCount(bool InDynamic) const
@@ -1371,6 +1368,7 @@ void ULandscapeComponent::UpdatedSharedPropertiesFromActor()
 	LightingChannels = LandscapeProxy->LightingChannels;
 	ShadowCacheInvalidationBehavior = LandscapeProxy->ShadowCacheInvalidationBehavior;
 	bHoldout = LandscapeProxy->bHoldout;
+	TranslucencySortPriority = LandscapeProxy->TranslucencySortPriority;
 
 	UpdateNavigationRelevance();
 	UpdateRejectNavmeshUnderneath();
@@ -1819,6 +1817,7 @@ ALandscapeProxy::ALandscapeProxy(const FObjectInitializer& ObjectInitializer)
 	bAffectDynamicIndirectLighting = true;
 	bAffectIndirectLightingWhileHidden = false;
 	bHoldout = false;
+	TranslucencySortPriority = -1;
 
 	RootComponent->SetRelativeScale3D(FVector(128.0f, 128.0f, 256.0f)); // Old default scale, preserved for compatibility. See ULandscapeEditorObject::NewLandscape_Scale
 	RootComponent->Mobility = EComponentMobility::Static;
