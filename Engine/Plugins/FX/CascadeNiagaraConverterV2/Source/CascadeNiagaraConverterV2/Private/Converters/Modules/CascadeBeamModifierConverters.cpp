@@ -5,6 +5,7 @@
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Conversion/CascadeNiagaraUtils.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "Particles/Beam/ParticleModuleBeamModifier.h"
@@ -12,10 +13,65 @@
 #include "Particles/Beam/ParticleModuleBeamSource.h"
 #include "Particles/Beam/ParticleModuleBeamTarget.h"
 
-namespace
+namespace CascadeBeamModifierConvertersPrivate
 {
-	// Convert a vector distribution to a position input and set it (plus its absolute flag) on the BeamEmitterSetup script. The
-	// last enabled Beam Modifier of the endpoint's type then offsets or scales it, as Cascade's UpdatePosition does.
+	// The last enabled Beam Modifier of the endpoint's type that modifies anything, as Cascade's TypeDataBeam2 keeps.
+	const UParticleModuleBeamModifier* FindBeamModifier(const FFXModuleConverterArgs& Args, BeamModifierType ModifierType)
+	{
+		const UParticleModuleBeamModifier* Modifier = nullptr;
+		for (const UParticleModule* SiblingModule : Args.AllModules)
+		{
+			const UParticleModuleBeamModifier* Candidate = Cast<UParticleModuleBeamModifier>(SiblingModule);
+			if (Candidate != nullptr && Candidate->bEnabled && Candidate->ModifierType == ModifierType && (Candidate->PositionOptions.bModify || Candidate->TangentOptions.bModify || Candidate->StrengthOptions.bModify))
+			{
+				Modifier = Candidate;
+			}
+		}
+		return Modifier;
+	}
+
+	// The first enabled module of the class, the one Cascade's TypeDataBeam2 uses for a beam endpoint.
+	const UParticleModule* FindFirstEnabled(const FFXModuleConverterArgs& Args, const UClass* ModuleClass)
+	{
+		for (const UParticleModule* SiblingModule : Args.AllModules)
+		{
+			if (SiblingModule != nullptr && SiblingModule->bEnabled && SiblingModule->IsA(ModuleClass))
+			{
+				return SiblingModule;
+			}
+		}
+		return nullptr;
+	}
+
+	UCascadeConvScriptInput* TransformBetweenSpaces(UCascadeConvScriptInput* Input, const TCHAR* SourceSpace, const TCHAR* DestinationSpace, bool bAsPosition)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvScriptContext* TransformScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_TransformVector)));
+		TransformScript->SetParameter(TEXT("Vector"), Input);
+		TransformScript->SetParameter(TEXT("Source Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, SourceSpace));
+		TransformScript->SetParameter(TEXT("Destination Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, DestinationSpace));
+		TransformScript->SetParameter(TEXT("Transform Vector as Position"), CreateScriptInputBool(bAsPosition));
+		if (Utils::EmulatesCascadeOwnerScale())
+		{
+			TransformScript->SetParameter(TEXT("Apply Scale"), CreateScriptInputBool(false));
+		}
+		return CreateScriptInputDynamic(TransformScript, ECascadeConvScriptInputType::Vec3);
+	}
+
+	UCascadeConvScriptInput* CombineVectors(const TCHAR* ScriptPath, UCascadeConvScriptInput* A, UCascadeConvScriptInput* B)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvScriptContext* Script = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(ScriptPath)));
+		Script->SetParameter(TEXT("A"), A);
+		Script->SetParameter(TEXT("B"), B);
+		return CreateScriptInputDynamic(Script, ECascadeConvScriptInputType::Vec3);
+	}
+
+	// Set a beam endpoint (plus its absolute flag) on the BeamEmitterSetup script; a null distribution is the component's
+	// position, as Cascade uses without a Source module. The last enabled Beam Modifier of the endpoint's type then offsets or
+	// scales it in world space, after Cascade has placed the endpoint, as its UpdatePosition does.
 	void SetBeamEndpoint(const FFXModuleConverterArgs& Args, UDistribution* Distribution, bool bAbsolute, BeamModifierType ModifierType, const TCHAR* PositionParam, const TCHAR* AbsoluteParam)
 	{
 		using namespace CascadeConv;
@@ -26,22 +82,24 @@ namespace
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_BeamEmitterSetup)),
 			ECascadeConvScriptExecutionCategory::EmitterUpdate);
 
-		UCascadeConvScriptInput* Endpoint = CreateScriptInputForDistribution(Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
-		const UParticleModuleBeamModifier* Modifier = nullptr;
-		for (const UParticleModule* SiblingModule : Args.AllModules)
-		{
-			const UParticleModuleBeamModifier* Candidate = Cast<UParticleModuleBeamModifier>(SiblingModule);
-			if (Candidate != nullptr && Candidate->bEnabled && Candidate->ModifierType == ModifierType)
-			{
-				Modifier = Candidate;
-			}
-		}
+		UCascadeConvScriptInput* Endpoint = Distribution != nullptr ? CreateScriptInputForDistribution(Distribution, CascadeConvPaths::Attr_EmitterLoopedAge) : CreateScriptInputVector(FVector::ZeroVector);
+		const UParticleModuleBeamModifier* Modifier = FindBeamModifier(Args, ModifierType);
 		if (Modifier != nullptr && Modifier->PositionOptions.bModify)
 		{
-			UCascadeConvScriptContext* ModifyScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(Modifier->PositionOptions.bScale ? CascadeConvPaths::DI_MultiplyVector : CascadeConvPaths::DI_AddVector)));
-			ModifyScript->SetParameter(TEXT("A"), Endpoint);
-			ModifyScript->SetParameter(TEXT("B"), CreateScriptInputForDistribution(Modifier->Position.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
-			Endpoint = CreateScriptInputDynamic(ModifyScript, ECascadeConvScriptInputType::Vec3);
+			UCascadeConvScriptInput* Change = CreateScriptInputForDistribution(Modifier->Position.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
+			if (bAbsolute)
+			{
+				Endpoint = CombineVectors(Modifier->PositionOptions.bScale ? CascadeConvPaths::DI_MultiplyVector : CascadeConvPaths::DI_AddVector, Endpoint, Change);
+			}
+			else if (Modifier->PositionOptions.bScale)
+			{
+				UCascadeConvScriptInput* WorldEndpoint = TransformBetweenSpaces(Endpoint, TEXT("Local"), TEXT("World"), true);
+				Endpoint = TransformBetweenSpaces(CombineVectors(CascadeConvPaths::DI_MultiplyVector, WorldEndpoint, Change), TEXT("World"), TEXT("Local"), true);
+			}
+			else
+			{
+				Endpoint = CombineVectors(CascadeConvPaths::DI_AddVector, Endpoint, TransformBetweenSpaces(Change, TEXT("World"), TEXT("Local"), false));
+			}
 
 			ECascadeConvDistributionType DistributionType = ECascadeConvDistributionType::NONE;
 			ECascadeConvDistributionValueType ValueType;
@@ -68,7 +126,13 @@ public:
 
 	virtual void Convert(const FFXModuleConverterArgs& Args) override
 	{
+		using namespace CascadeBeamModifierConvertersPrivate;
+
 		UParticleModuleBeamSource* Module = CastChecked<UParticleModuleBeamSource>(Args.CascadeModule);
+		if (FindFirstEnabled(Args, UParticleModuleBeamSource::StaticClass()) != Module)
+		{
+			return;
+		}
 		SetBeamEndpoint(Args, Module->Source.Distribution, Module->bSourceAbsolute != 0, PEB2MT_Source, TEXT("Beam Start"), TEXT("Absolute Beam Start"));
 	}
 };
@@ -81,12 +145,19 @@ public:
 
 	virtual void Convert(const FFXModuleConverterArgs& Args) override
 	{
+		using namespace CascadeBeamModifierConvertersPrivate;
+
 		UParticleModuleBeamTarget* Module = CastChecked<UParticleModuleBeamTarget>(Args.CascadeModule);
+		if (FindFirstEnabled(Args, UParticleModuleBeamTarget::StaticClass()) != Module)
+		{
+			return;
+		}
 		SetBeamEndpoint(Args, Module->Target.Distribution, Module->bTargetAbsolute != 0, PEB2MT_Target, TEXT("Beam End"), TEXT("Absolute Beam End"));
 	}
 };
 
-// The position change is applied by the Beam Source and Target converters, which build the endpoint it modifies.
+// The position change is applied by the Beam Source and Target converters, which build the endpoint it modifies; without a
+// Source module it applies to the component's position, which Cascade uses instead.
 class FCascadeBeamModifierConverter : public IFXModuleConverter
 {
 public:
@@ -95,11 +166,21 @@ public:
 
 	virtual void Convert(const FFXModuleConverterArgs& Args) override
 	{
+		using namespace CascadeBeamModifierConvertersPrivate;
+
 		UParticleModuleBeamModifier* Module = CastChecked<UParticleModuleBeamModifier>(Args.CascadeModule);
-		const UClass* EndpointClass = Module->ModifierType == PEB2MT_Source ? UParticleModuleBeamSource::StaticClass() : UParticleModuleBeamTarget::StaticClass();
-		if (Module->PositionOptions.bModify && Args.FindModule(EndpointClass) == nullptr)
+		const bool bSource = Module->ModifierType == PEB2MT_Source;
+		const UClass* EndpointClass = bSource ? UParticleModuleBeamSource::StaticClass() : UParticleModuleBeamTarget::StaticClass();
+		if (Module->PositionOptions.bModify && FindFirstEnabled(Args, EndpointClass) == nullptr && FindBeamModifier(Args, Module->ModifierType) == Module)
 		{
-			Args.EmitterContext->Log(TEXT("Beam Modifier has no Beam Source or Target module whose position it changes; nothing to convert."), ENiagaraMessageSeverity::Info, true);
+			if (bSource)
+			{
+				SetBeamEndpoint(Args, nullptr, false, PEB2MT_Source, TEXT("Beam Start"), TEXT("Absolute Beam Start"));
+			}
+			else
+			{
+				Args.EmitterContext->Log(TEXT("Beam Modifier changes the target of a beam with no Beam Target module, which is not converted; its position change is skipped."), ENiagaraMessageSeverity::Warning, true);
+			}
 		}
 		// Converted beams have no tangents or strength.
 		if (Module->TangentOptions.bModify || Module->StrengthOptions.bModify)
