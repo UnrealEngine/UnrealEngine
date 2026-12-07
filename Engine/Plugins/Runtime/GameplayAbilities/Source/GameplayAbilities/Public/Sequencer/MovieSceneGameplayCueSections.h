@@ -15,7 +15,11 @@
 #include "MovieSceneGameplayCueSections.generated.h"
 
 
-USTRUCT()
+/**
+ * A gameplay cue a Gameplay Cue section executes, and its parameters; also the value of a key of a trigger section.
+ * Its properties are editor properties without Blueprint access, so scripts read and set them with get_editor_property and set_editor_property.
+ */
+USTRUCT(meta = (PythonType))
 struct FMovieSceneGameplayCueKey
 {
 	GENERATED_BODY()

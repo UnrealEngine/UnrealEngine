@@ -10,8 +10,13 @@
 #include "GameplayEffect.h"
 #include "GameplayEffectComponent.h"
 #include "GameplayEffectExecutionCalculation.h"
+#include "Channels/MovieSceneChannelProxy.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/FrameRate.h"
+#include "MovieScene.h"
+#include "MovieSceneTrack.h"
 #include "ScopedTransaction.h"
+#include "Sequencer/MovieSceneGameplayCueSections.h"
 #include "Templates/Function.h"
 #include "UObject/UnrealType.h"
 
@@ -392,6 +397,118 @@ namespace UE::GameplayAbilitiesEditor::Private
 			FScopedPropertyEdit OwnerEdit(Owner, &MapProperty, Description);
 			Edit(*Mappings);
 		}
+	}
+
+	/** The channel of a Gameplay Cue trigger section, and the movie scene whose frame rates convert its key times. */
+	FMovieSceneGameplayCueChannel* GetTriggerChannel(UMovieSceneGameplayCueTriggerSection* Section, const TCHAR* FunctionName, const UMovieScene*& OutMovieScene)
+	{
+		OutMovieScene = nullptr;
+		if (Section == nullptr)
+		{
+			RaiseScriptError(FString::Printf(TEXT("%s needs a Gameplay Cue trigger section, not None"), FunctionName));
+			return nullptr;
+		}
+		// UMovieSceneSection::ExpandToFrame checks for the track. A section removed from its track keeps the track as its outer.
+		const UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
+		const UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
+		if (MovieScene == nullptr || Track == nullptr || !Track->HasSection(*Section))
+		{
+			RaiseScriptError(FString::Printf(TEXT("%s: %s is not on a track of a sequence"), FunctionName, *Section->GetPathName()));
+			return nullptr;
+		}
+		FMovieSceneGameplayCueChannel* Channel = Section->GetChannelProxy().GetChannel<FMovieSceneGameplayCueChannel>(0);
+		if (!ensureMsgf(Channel, TEXT("Gameplay Cue trigger section %s has no gameplay cue channel"), *Section->GetPathName()))
+		{
+			RaiseScriptError(FString::Printf(TEXT("%s: %s has no gameplay cue channel"), FunctionName, *Section->GetPathName()));
+			return nullptr;
+		}
+		OutMovieScene = MovieScene;
+		return Channel;
+	}
+
+	/** The channel of a Gameplay Cue trigger section to change; Sequencer does not key a locked section, or any in a read-only sequence. */
+	FMovieSceneGameplayCueChannel* GetTriggerChannelToEdit(UMovieSceneGameplayCueTriggerSection* Section, const TCHAR* FunctionName, const UMovieScene*& OutMovieScene)
+	{
+		FMovieSceneGameplayCueChannel* Channel = GetTriggerChannel(Section, FunctionName, OutMovieScene);
+		if (Channel && Section->IsReadOnly())
+		{
+			RaiseScriptError(FString::Printf(TEXT("%s: %s is locked, or its sequence is read-only"), FunctionName, *Section->GetPathName()));
+			OutMovieScene = nullptr;
+			return nullptr;
+		}
+		return Channel;
+	}
+
+	bool IsValidTriggerKeyIndex(const FMovieSceneGameplayCueChannel& Channel, int32 Index, const UMovieSceneGameplayCueTriggerSection& Section, const TCHAR* FunctionName)
+	{
+		const int32 NumKeys = Channel.GetData().GetTimes().Num();
+		if (Index < 0 || Index >= NumKeys)
+		{
+			RaiseScriptError(FString::Printf(TEXT("%s: Index %d is outside the %d keys of %s"), FunctionName, Index, NumKeys, *Section.GetPathName()));
+			return false;
+		}
+		return true;
+	}
+
+	/** Checks the parts of a key value its details constrain: a gameplay cue tag, or none yet, and a magnitude within its clamp. */
+	bool IsValidTriggerKeyValue(const FMovieSceneGameplayCueKey& Value, const TCHAR* FunctionName)
+	{
+		const FGameplayTag& CueTag = Value.Cue.GameplayCueTag;
+		if (CueTag.IsValid() && !CueTag.MatchesTag(UGameplayCueSet::BaseGameplayCueTag()))
+		{
+			RaiseScriptError(FString::Printf(TEXT("%s: '%s' is not a gameplay cue tag (one under %s)"),
+				FunctionName, *CueTag.ToString(), *UGameplayCueSet::BaseGameplayCueTag().ToString()));
+			return false;
+		}
+		if (!(Value.NormalizedMagnitude >= 0.0f && Value.NormalizedMagnitude <= 1.0f))
+		{
+			RaiseScriptError(FString::Printf(TEXT("%s: NormalizedMagnitude %f is outside 0 to 1"), FunctionName, Value.NormalizedMagnitude));
+			return false;
+		}
+		return true;
+	}
+
+	FFrameNumber TriggerFrameToTicks(const UMovieScene& MovieScene, FFrameNumber Frame, EMovieSceneTimeUnit TimeUnit)
+	{
+		return TimeUnit == EMovieSceneTimeUnit::DisplayRate
+			? FFrameRate::TransformTime(FFrameTime(Frame), MovieScene.GetDisplayRate(), MovieScene.GetTickResolution()).RoundToFrame()
+			: Frame;
+	}
+
+	/**
+	 * Converts a frame a script gives to ticks. The conversion clamps a display-rate frame whose ticks do not fit in a frame number, so this
+	 * refuses one past half the range, as Sequencer scripting does. A frame given in tick resolution is used as it is, as there.
+	 */
+	bool TryTriggerFrameToTicks(const UMovieScene& MovieScene, FFrameNumber Frame, EMovieSceneTimeUnit TimeUnit, const UMovieSceneGameplayCueTriggerSection& Section,
+		const TCHAR* FunctionName, FFrameNumber& OutTicks)
+	{
+		if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)
+		{
+			const double Ticks = static_cast<double>(Frame.Value) * MovieScene.GetTickResolution().AsDecimal() / MovieScene.GetDisplayRate().AsDecimal();
+			if (!(FMath::Abs(Ticks) <= static_cast<double>(MAX_int32) / 2.0))
+			{
+				RaiseScriptError(FString::Printf(TEXT("%s: Frame %d is out of range for the tick resolution of the sequence of %s"),
+					FunctionName, Frame.Value, *Section.GetPathName()));
+				return false;
+			}
+		}
+		OutTicks = TriggerFrameToTicks(MovieScene, Frame, TimeUnit);
+		return true;
+	}
+
+	/**
+	 * Keys between display-rate frames read as the frame before them. A key written on a frame is rounded to the nearest tick, which can fall just
+	 * before the frame when a frame is not a whole number of ticks (as at 29.97 fps), so a key where writing a frame puts it reads as that frame.
+	 */
+	FFrameNumber TriggerTicksToFrame(const UMovieScene& MovieScene, FFrameNumber Ticks, EMovieSceneTimeUnit TimeUnit)
+	{
+		if (TimeUnit != EMovieSceneTimeUnit::DisplayRate)
+		{
+			return Ticks;
+		}
+		const FFrameTime DisplayTime = FFrameRate::TransformTime(FFrameTime(Ticks), MovieScene.GetTickResolution(), MovieScene.GetDisplayRate());
+		const FFrameNumber NearestFrame = DisplayTime.RoundToFrame();
+		return TriggerFrameToTicks(MovieScene, NearestFrame, EMovieSceneTimeUnit::DisplayRate) == Ticks ? NearestFrame : DisplayTime.FloorToFrame();
 	}
 }
 
@@ -833,6 +950,126 @@ void UGameplayAbilitiesEditorSubsystem::RemoveGameplayTagPropertyMapping(UObject
 		{
 			EditedMappings.RemoveAt(Index);
 		});
+}
+
+TArray<FGameplayCueTriggerKeyInfo> UGameplayAbilitiesEditorSubsystem::GetGameplayCueTriggerKeys(UMovieSceneGameplayCueTriggerSection* Section, EMovieSceneTimeUnit TimeUnit) const
+{
+	using namespace UE::GameplayAbilitiesEditor::Private;
+
+	TArray<FGameplayCueTriggerKeyInfo> Keys;
+	const UMovieScene* MovieScene = nullptr;
+	const FMovieSceneGameplayCueChannel* Channel = GetTriggerChannel(Section, TEXT("GetGameplayCueTriggerKeys"), MovieScene);
+	if (Channel && MovieScene)
+	{
+		const TMovieSceneChannelData<const FMovieSceneGameplayCueKey> Data = Channel->GetData();
+		const TArrayView<const FFrameNumber> Times = Data.GetTimes();
+		const TArrayView<const FMovieSceneGameplayCueKey> Values = Data.GetValues();
+		Keys.Reserve(Times.Num());
+		for (int32 Index = 0; Index < Times.Num(); ++Index)
+		{
+			FGameplayCueTriggerKeyInfo& Key = Keys.AddDefaulted_GetRef();
+			Key.Frame = TriggerTicksToFrame(*MovieScene, Times[Index], TimeUnit);
+			Key.Value = Values[Index];
+		}
+	}
+	return Keys;
+}
+
+int32 UGameplayAbilitiesEditorSubsystem::AddGameplayCueTriggerKey(UMovieSceneGameplayCueTriggerSection* Section, FFrameNumber Frame, const FMovieSceneGameplayCueKey& Value,
+	EMovieSceneTimeUnit TimeUnit)
+{
+	using namespace UE::GameplayAbilitiesEditor::Private;
+	static const TCHAR* FunctionName = TEXT("AddGameplayCueTriggerKey");
+
+	const UMovieScene* MovieScene = nullptr;
+	FMovieSceneGameplayCueChannel* Channel = GetTriggerChannelToEdit(Section, FunctionName, MovieScene);
+	FFrameNumber Ticks;
+	if (Channel == nullptr || Section == nullptr || MovieScene == nullptr || !IsValidTriggerKeyValue(Value, FunctionName)
+		|| !TryTriggerFrameToTicks(*MovieScene, Frame, TimeUnit, *Section, FunctionName, Ticks))
+	{
+		return INDEX_NONE;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("AddGameplayCueTriggerKey", "Add Gameplay Cue Trigger Key"));
+	Section->Modify();
+	Section->ExpandToFrame(Ticks);
+	// As UE::MovieScene::AddKeyToChannel, which Sequencer keys with: a key at the same time takes the value.
+	TMovieSceneChannelData<FMovieSceneGameplayCueKey> Data = Channel->GetData();
+	const int32 ExistingIndex = Data.FindKey(Ticks);
+	if (ExistingIndex != INDEX_NONE)
+	{
+		Data.GetValues()[ExistingIndex] = Value;
+		return ExistingIndex;
+	}
+	return Data.AddKey(Ticks, Value);
+}
+
+void UGameplayAbilitiesEditorSubsystem::SetGameplayCueTriggerKeyValue(UMovieSceneGameplayCueTriggerSection* Section, int32 Index, const FMovieSceneGameplayCueKey& Value)
+{
+	using namespace UE::GameplayAbilitiesEditor::Private;
+	static const TCHAR* FunctionName = TEXT("SetGameplayCueTriggerKeyValue");
+
+	const UMovieScene* MovieScene = nullptr;
+	FMovieSceneGameplayCueChannel* Channel = GetTriggerChannelToEdit(Section, FunctionName, MovieScene);
+	if (Channel == nullptr || Section == nullptr
+		|| !IsValidTriggerKeyIndex(*Channel, Index, *Section, FunctionName) || !IsValidTriggerKeyValue(Value, FunctionName))
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetGameplayCueTriggerKeyValue", "Set Gameplay Cue Trigger Key"));
+	Section->Modify();
+	Channel->GetData().GetValues()[Index] = Value;
+}
+
+int32 UGameplayAbilitiesEditorSubsystem::SetGameplayCueTriggerKeyFrame(UMovieSceneGameplayCueTriggerSection* Section, int32 Index, FFrameNumber Frame,
+	EMovieSceneTimeUnit TimeUnit)
+{
+	using namespace UE::GameplayAbilitiesEditor::Private;
+	static const TCHAR* FunctionName = TEXT("SetGameplayCueTriggerKeyFrame");
+
+	const UMovieScene* MovieScene = nullptr;
+	FMovieSceneGameplayCueChannel* Channel = GetTriggerChannelToEdit(Section, FunctionName, MovieScene);
+	FFrameNumber Ticks;
+	if (Channel == nullptr || Section == nullptr || MovieScene == nullptr || !IsValidTriggerKeyIndex(*Channel, Index, *Section, FunctionName)
+		|| !TryTriggerFrameToTicks(*MovieScene, Frame, TimeUnit, *Section, FunctionName, Ticks))
+	{
+		return INDEX_NONE;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetGameplayCueTriggerKeyFrame", "Move Gameplay Cue Trigger Key"));
+	Section->Modify();
+	Section->ExpandToFrame(Ticks);
+	// As SequencerHelpers::RemoveDuplicateKeys does when a key is dropped: other keys at the new time are removed, so a cue never triggers twice
+	// there. Done by hand because MoveKey's bRemoveDuplicateKeys removes nothing with its default predicate.
+	TMovieSceneChannelData<FMovieSceneGameplayCueKey> Data = Channel->GetData();
+	const FKeyHandle MovedKey = Data.GetHandle(Index);
+	TArray<FFrameNumber> TimesAtFrame;
+	TArray<FKeyHandle> KeysAtFrame;
+	Data.GetKeys(TRange<FFrameNumber>(Ticks, Ticks), &TimesAtFrame, &KeysAtFrame);
+	KeysAtFrame.Remove(MovedKey);
+	if (!KeysAtFrame.IsEmpty())
+	{
+		Data.DeleteKeys(KeysAtFrame);
+	}
+	return Data.MoveKey(Data.GetIndex(MovedKey), Ticks);
+}
+
+void UGameplayAbilitiesEditorSubsystem::RemoveGameplayCueTriggerKey(UMovieSceneGameplayCueTriggerSection* Section, int32 Index)
+{
+	using namespace UE::GameplayAbilitiesEditor::Private;
+	static const TCHAR* FunctionName = TEXT("RemoveGameplayCueTriggerKey");
+
+	const UMovieScene* MovieScene = nullptr;
+	FMovieSceneGameplayCueChannel* Channel = GetTriggerChannelToEdit(Section, FunctionName, MovieScene);
+	if (Channel == nullptr || Section == nullptr || !IsValidTriggerKeyIndex(*Channel, Index, *Section, FunctionName))
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RemoveGameplayCueTriggerKey", "Remove Gameplay Cue Trigger Key"));
+	Section->Modify();
+	Channel->GetData().RemoveKey(Index);
 }
 
 #undef LOCTEXT_NAMESPACE

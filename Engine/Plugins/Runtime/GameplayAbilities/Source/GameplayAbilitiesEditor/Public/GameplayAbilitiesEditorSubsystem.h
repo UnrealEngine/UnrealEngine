@@ -6,6 +6,9 @@
 #include "EditorSubsystem.h"
 #include "GameplayEffectTypes.h"
 #include "GameplayTagContainer.h"
+#include "Misc/FrameNumber.h"
+#include "MovieSceneTimeUnit.h"
+#include "Sequencer/MovieSceneGameplayCueSections.h"
 #include "Templates/SubclassOf.h"
 #include "GameplayAbilitiesEditorSubsystem.generated.h"
 
@@ -61,9 +64,24 @@ struct FGameplayTagPropertyMappingInfo
 	FName PropertyName;
 };
 
+/** A key of a Gameplay Cue trigger section in Sequencer: the frame it triggers its gameplay cue at, and the cue. */
+USTRUCT(meta = (PythonType))
+struct FGameplayCueTriggerKeyInfo
+{
+	GENERATED_BODY()
+
+	/** The frame of the key, in the time unit it was asked for. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FFrameNumber Frame;
+
+	/** The gameplay cue the key triggers, and its parameters. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FMovieSceneGameplayCueKey Value;
+};
+
 /**
  * Gameplay Ability System editing for scripts, for what the editor does through its attribute picker, Gameplay Effect details,
- * Gameplay Cue Editor and Gameplay Tag Blueprint Property Map details.
+ * Gameplay Cue Editor, Gameplay Tag Blueprint Property Map details and the keys of Sequencer's Gameplay Cue trigger sections.
  * Functions taking a Gameplay Effect accept a Gameplay Effect Blueprint, its generated class, or a Gameplay Effect object
  * (such as a class default object); a Blueprint or class is edited through its class default object. Functions that change a
  * Gameplay Effect do not edit the class default object of a native class, such as GameplayEffect itself: Gameplay Effect
@@ -159,6 +177,40 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "GameplayAbilities|GameplayCue")
 	UE_API TArray<FGameplayCueTranslationInfo> GetGameplayCueTranslations(FGameplayTag CueTag, bool bIncludePossibleTags = false) const;
+
+	/**
+	 * Returns the keys of a Gameplay Cue trigger section, in order of their frames. A key between two display-rate frames (as dragging it
+	 * without snapping leaves it) reads as the frame before it; read it in tick resolution to find exactly where it is.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "GameplayAbilities|GameplayCue")
+	UE_API TArray<FGameplayCueTriggerKeyInfo> GetGameplayCueTriggerKeys(UMovieSceneGameplayCueTriggerSection* Section,
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate) const;
+
+	/**
+	 * Keys a gameplay cue trigger at Frame on a Gameplay Cue trigger section, as keying the section in Sequencer does, and returns the key's
+	 * index: a key the section already has at that frame gets the new cue, otherwise a key is added. The cue may be left empty, as a key added
+	 * in Sequencer is, and set later. A bounded section grows to include the frame, as keying it in Sequencer grows it. The change is undoable.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "GameplayAbilities|GameplayCue")
+	UE_API int32 AddGameplayCueTriggerKey(UMovieSceneGameplayCueTriggerSection* Section, FFrameNumber Frame, const FMovieSceneGameplayCueKey& Value,
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/** Sets the cue of the key at Index of a Gameplay Cue trigger section, leaving the key where it is. The change is undoable. */
+	UFUNCTION(meta = (PythonCallable), Category = "GameplayAbilities|GameplayCue")
+	UE_API void SetGameplayCueTriggerKeyValue(UMovieSceneGameplayCueTriggerSection* Section, int32 Index, const FMovieSceneGameplayCueKey& Value);
+
+	/**
+	 * Moves the key at Index of a Gameplay Cue trigger section to Frame, as dragging it in Sequencer does, and returns the key's new index, which
+	 * changes when the key moves past others or a key before it is replaced. Keys the section has at Frame are removed, as dropping a dragged
+	 * key there in Sequencer removes them. A bounded section grows to include the frame, as moving a key in Sequencer grows it. The change is undoable.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "GameplayAbilities|GameplayCue")
+	UE_API int32 SetGameplayCueTriggerKeyFrame(UMovieSceneGameplayCueTriggerSection* Section, int32 Index, FFrameNumber Frame,
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/** Removes the key at Index from a Gameplay Cue trigger section. The removal is undoable. */
+	UFUNCTION(meta = (PythonCallable), Category = "GameplayAbilities|GameplayCue")
+	UE_API void RemoveGameplayCueTriggerKey(UMovieSceneGameplayCueTriggerSection* Section, int32 Index);
 
 	/**
 	 * Returns the entries of a Gameplay Tag Blueprint Property Map, in order. Owner is a Blueprint or class (read through its class default

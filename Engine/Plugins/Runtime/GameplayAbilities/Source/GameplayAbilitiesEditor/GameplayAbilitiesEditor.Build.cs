@@ -14,6 +14,7 @@ namespace UnrealBuildTool.Rules
 					"EditorSubsystem",
 					"GameplayAbilities",
 					"GameplayTags",
+					"MovieScene",
 				}
 			);
 
@@ -48,7 +49,6 @@ namespace UnrealBuildTool.Rules
 					"SequencerCore",
 					"Sequencer",
 					"MovieSceneTools",
-					"MovieScene",
 					"DataRegistry",
 					"DataRegistryEditor",
 					"ToolMenus",

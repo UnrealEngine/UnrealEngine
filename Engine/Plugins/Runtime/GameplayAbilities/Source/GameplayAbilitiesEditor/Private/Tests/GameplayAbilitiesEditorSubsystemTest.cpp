@@ -70,9 +70,13 @@ void UGameplayAbilitiesEditorTestCueTranslator::GetTranslationNameSpawns(TArray<
 #include "GameplayTagsManager.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "LevelSequence.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/DataValidation.h"
 #include "Misc/ScopeExit.h"
+#include "MovieScene.h"
+#include "Sequencer/MovieSceneGameplayCueSections.h"
+#include "Sequencer/MovieSceneGameplayCueTrack.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -809,6 +813,254 @@ bool FGameplayAbilitiesEditorSubsystemTagPropertyMapTest::RunTest(const FString&
 	});
 	TestEqual(TEXT("Refused changes leave the map as it was"), Subsystem->GetGameplayTagPropertyMappings(Blueprint.Get(), TagMap).Num(), 2);
 	TestEqual(TEXT("and the object's defaults-only map with only the entry its class defaults gave it"), Subsystem->GetGameplayTagPropertyMappings(ChangedInstance.Get(), DefaultsOnlyTagMap).Num(), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGameplayAbilitiesEditorSubsystemCueTriggerKeysTest, "System.AbilitySystem.EditorSubsystem.GameplayCueTriggerKeys",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FGameplayAbilitiesEditorSubsystemCueTriggerKeysTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::GameplayAbilitiesEditor::Tests;
+
+	UGameplayAbilitiesEditorSubsystem* Subsystem = GetSubsystem(*this);
+	if (Subsystem == nullptr)
+	{
+		return false;
+	}
+	for (const TCHAR* Name : { TEXT("GetGameplayCueTriggerKeys"), TEXT("AddGameplayCueTriggerKey"), TEXT("SetGameplayCueTriggerKeyValue"), TEXT("SetGameplayCueTriggerKeyFrame"),
+		TEXT("RemoveGameplayCueTriggerKey") })
+	{
+		TestTrue(FString::Printf(TEXT("%s is script-only"), Name), IsPythonOnly(*UGameplayAbilitiesEditorSubsystem::StaticClass(), Name));
+	}
+
+	const FGameplayTag CueTag = UGameplayTagsManager::Get().AddNativeGameplayTag(TEXT("GameplayCue.GASEdTest.GASEdTestHero.Burst"), TEXT("Gameplay Abilities editor subsystem test"));
+	// Defined by the Gameplay Abilities runtime tests; editor modules cannot define native tags.
+	const FGameplayTag NonCueTag = FGameplayTag::RequestGameplayTag(TEXT("Tests.GenericTag"), false);
+	if (!TestTrue(TEXT("The test tags exist"), CueTag.IsValid() && NonCueTag.IsValid()))
+	{
+		return false;
+	}
+	if (!TestFalse(TEXT("No editor transaction is open"), GEditor->Trans->IsActive()))
+	{
+		return false;
+	}
+	const FScopedUndoBuffer UndoBuffer;
+
+	const TStrongObjectPtr<ULevelSequence> Sequence(NewObject<ULevelSequence>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional));
+	Sequence->Initialize();
+	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	// 800 ticks a display-rate frame.
+	MovieScene->SetDisplayRate(FFrameRate(30, 1));
+	MovieScene->SetTickResolutionDirectly(FFrameRate(24000, 1));
+	UMovieSceneGameplayCueTrack* Track = MovieScene->AddTrack<UMovieSceneGameplayCueTrack>();
+	if (!TestNotNull(TEXT("A Gameplay Cue track is added"), Track))
+	{
+		return false;
+	}
+	// As MovieSceneTrackExtensions::AddSectionOfClass adds one.
+	UMovieSceneGameplayCueTriggerSection* Section = NewObject<UMovieSceneGameplayCueTriggerSection>(Track, NAME_None, RF_Transactional);
+	Track->AddSection(*Section);
+
+	const auto GetFrames = [Subsystem, Section](EMovieSceneTimeUnit TimeUnit)
+	{
+		TArray<int32> Frames;
+		for (const FGameplayCueTriggerKeyInfo& Key : Subsystem->GetGameplayCueTriggerKeys(Section, TimeUnit))
+		{
+			Frames.Add(Key.Frame.Value);
+		}
+		return Frames;
+	};
+	// Returns no tag for a missing key, which the frame checks before each use rule out.
+	const auto GetKeyCue = [Subsystem, Section](int32 Index)
+	{
+		const TArray<FGameplayCueTriggerKeyInfo> CurrentKeys = Subsystem->GetGameplayCueTriggerKeys(Section);
+		return CurrentKeys.IsValidIndex(Index) ? CurrentKeys[Index].Value.Cue.GameplayCueTag : FGameplayTag();
+	};
+
+	TestTrue(TEXT("A new trigger section has no keys"), Subsystem->GetGameplayCueTriggerKeys(Section).IsEmpty());
+
+	FMovieSceneGameplayCueKey Burst;
+	Burst.Cue.GameplayCueTag = CueTag;
+	Burst.NormalizedMagnitude = 0.5f;
+	TestEqual(TEXT("The first key is at index 0"), Subsystem->AddGameplayCueTriggerKey(Section, FFrameNumber(10), Burst), 0);
+	TestEqual(TEXT("A key with no cue yet can be added, and is ordered by its frame"), Subsystem->AddGameplayCueTriggerKey(Section, FFrameNumber(5), FMovieSceneGameplayCueKey()), 0);
+	const TArray<FGameplayCueTriggerKeyInfo> Keys = Subsystem->GetGameplayCueTriggerKeys(Section);
+	TestTrue(TEXT("The keys read back in display-rate frames, with their cues"), Keys.Num() == 2
+		&& Keys[0].Frame == FFrameNumber(5) && !Keys[0].Value.Cue.GameplayCueTag.IsValid()
+		&& Keys[1].Frame == FFrameNumber(10) && Keys[1].Value.Cue.GameplayCueTag == CueTag && Keys[1].Value.NormalizedMagnitude == 0.5f);
+	TestTrue(TEXT("and in tick resolution"), GetFrames(EMovieSceneTimeUnit::TickResolution) == TArray<int32>({ 4000, 8000 }));
+
+	TestTrue(TEXT("Adding records a transaction to undo"), GEditor->UndoTransaction());
+	TestTrue(TEXT("Undo takes the key away"), GetFrames(EMovieSceneTimeUnit::DisplayRate) == TArray<int32>({ 10 }));
+	TestTrue(TEXT("and to redo"), GEditor->RedoTransaction());
+	TestTrue(TEXT("Redo adds it back"), GetFrames(EMovieSceneTimeUnit::DisplayRate) == TArray<int32>({ 5, 10 }));
+
+	TestEqual(TEXT("A key moved past another gets its new index"), Subsystem->SetGameplayCueTriggerKeyFrame(Section, 0, FFrameNumber(20)), 1);
+	const TArray<FGameplayCueTriggerKeyInfo> MovedKeys = Subsystem->GetGameplayCueTriggerKeys(Section);
+	TestTrue(TEXT("and its frame, keeping its cue"), MovedKeys.Num() == 2 && MovedKeys[1].Frame == FFrameNumber(20) && !MovedKeys[1].Value.Cue.GameplayCueTag.IsValid());
+	TestTrue(TEXT("Moving records a transaction to undo"), GEditor->UndoTransaction());
+	TestTrue(TEXT("Undo puts the key back"), GetFrames(EMovieSceneTimeUnit::DisplayRate) == TArray<int32>({ 5, 10 }));
+
+	Subsystem->SetGameplayCueTriggerKeyValue(Section, 0, Burst);
+	const TArray<FGameplayCueTriggerKeyInfo> SetKeys = Subsystem->GetGameplayCueTriggerKeys(Section);
+	TestTrue(TEXT("Setting a key's cue leaves it at its frame"), SetKeys.Num() == 2 && SetKeys[0].Frame == FFrameNumber(5) && SetKeys[0].Value.Cue.GameplayCueTag == CueTag);
+	TestTrue(TEXT("Setting records a transaction to undo"), GEditor->UndoTransaction());
+	TestFalse(TEXT("Undo takes the cue back"), GetKeyCue(0).IsValid());
+
+	// A key between two display-rate frames, as dragging it without snapping leaves it.
+	TestEqual(TEXT("A key can be added in tick resolution"), Subsystem->AddGameplayCueTriggerKey(Section, FFrameNumber(8400), Burst, EMovieSceneTimeUnit::TickResolution), 2);
+	TestTrue(TEXT("It reads as the display-rate frame before it"), GetFrames(EMovieSceneTimeUnit::DisplayRate) == TArray<int32>({ 5, 10, 10 }));
+	TestTrue(TEXT("and exactly in tick resolution"), GetFrames(EMovieSceneTimeUnit::TickResolution) == TArray<int32>({ 4000, 8000, 8400 }));
+	Subsystem->SetGameplayCueTriggerKeyValue(Section, 2, FMovieSceneGameplayCueKey());
+	TestTrue(TEXT("Setting its cue leaves it between the frames"), GetFrames(EMovieSceneTimeUnit::TickResolution) == TArray<int32>({ 4000, 8000, 8400 }));
+	TestTrue(TEXT("Undoing the cue change"), GEditor->UndoTransaction());
+
+	TestEqual(TEXT("As in Sequencer, keying a frame that has a key sets that key"), Subsystem->AddGameplayCueTriggerKey(Section, FFrameNumber(10), FMovieSceneGameplayCueKey()), 1);
+	TestTrue(TEXT("rather than adding another"), GetFrames(EMovieSceneTimeUnit::TickResolution) == TArray<int32>({ 4000, 8000, 8400 }));
+	TestFalse(TEXT("and the key has the new cue"), GetKeyCue(1).IsValid());
+	TestTrue(TEXT("Keying it records a transaction to undo"), GEditor->UndoTransaction());
+	TestTrue(TEXT("Undo gives the key its cue back"), GetKeyCue(1) == CueTag);
+
+	TestEqual(TEXT("A key moved onto a frame that has a key returns its index"), Subsystem->SetGameplayCueTriggerKeyFrame(Section, 0, FFrameNumber(10)), 0);
+	TestTrue(TEXT("and, as dropping a dragged key in Sequencer does, replaces the key there"),
+		GetFrames(EMovieSceneTimeUnit::TickResolution) == TArray<int32>({ 8000, 8400 }));
+	TestFalse(TEXT("The key left there is the moved one, with its own cue"), GetKeyCue(0).IsValid());
+	TestTrue(TEXT("Undoing the move"), GEditor->UndoTransaction());
+	TestTrue(TEXT("restores the replaced key"), GetFrames(EMovieSceneTimeUnit::TickResolution) == TArray<int32>({ 4000, 8000, 8400 }) && GetKeyCue(1) == CueTag);
+
+	Subsystem->RemoveGameplayCueTriggerKey(Section, 1);
+	TestTrue(TEXT("Remove takes the key at the index"), GetFrames(EMovieSceneTimeUnit::TickResolution) == TArray<int32>({ 4000, 8400 }));
+	TestTrue(TEXT("Removing records a transaction to undo"), GEditor->UndoTransaction());
+	TestTrue(TEXT("Undo restores the removed key"), GetFrames(EMovieSceneTimeUnit::TickResolution) == TArray<int32>({ 4000, 8000, 8400 }));
+
+	Section->SetRange(TRange<FFrameNumber>(FFrameNumber(0), FFrameNumber(24000)));
+	Subsystem->AddGameplayCueTriggerKey(Section, FFrameNumber(60), Burst);
+	TestTrue(TEXT("As keying in Sequencer does, a bounded section grows to include a key's frame"), Section->GetRange().Contains(FFrameNumber(48000)));
+	Subsystem->RemoveGameplayCueTriggerKey(Section, 3);
+
+	ExpectScriptError(*this, TEXT("GetGameplayCueTriggerKeys needs a Gameplay Cue trigger section, not None"), [Subsystem]()
+	{
+		Subsystem->GetGameplayCueTriggerKeys(nullptr);
+	});
+	UMovieSceneGameplayCueTriggerSection* LooseSection = NewObject<UMovieSceneGameplayCueTriggerSection>(MovieScene);
+	ExpectScriptError(*this, FString::Printf(TEXT("%s is not on a track of a sequence"), *LooseSection->GetPathName()), [Subsystem, LooseSection]()
+	{
+		Subsystem->AddGameplayCueTriggerKey(LooseSection, FFrameNumber(1), FMovieSceneGameplayCueKey());
+	});
+	// A section removed from its track still has the track as its outer.
+	UMovieSceneGameplayCueTriggerSection* RemovedSection = NewObject<UMovieSceneGameplayCueTriggerSection>(Track, NAME_None, RF_Transactional);
+	Track->AddSection(*RemovedSection);
+	Track->RemoveSection(*RemovedSection);
+	ExpectScriptError(*this, FString::Printf(TEXT("%s is not on a track of a sequence"), *RemovedSection->GetPathName()), [Subsystem, RemovedSection]()
+	{
+		Subsystem->GetGameplayCueTriggerKeys(RemovedSection);
+	});
+	FMovieSceneGameplayCueKey NonCue;
+	NonCue.Cue.GameplayCueTag = NonCueTag;
+	ExpectScriptError(*this, TEXT("AddGameplayCueTriggerKey: 'Tests.GenericTag' is not a gameplay cue tag (one under GameplayCue)"), [Subsystem, Section, &NonCue]()
+	{
+		Subsystem->AddGameplayCueTriggerKey(Section, FFrameNumber(1), NonCue);
+	});
+	ExpectScriptError(*this, TEXT("SetGameplayCueTriggerKeyValue: 'Tests.GenericTag' is not a gameplay cue tag"), [Subsystem, Section, &NonCue]()
+	{
+		Subsystem->SetGameplayCueTriggerKeyValue(Section, 0, NonCue);
+	});
+	FMovieSceneGameplayCueKey TooStrong = Burst;
+	TooStrong.NormalizedMagnitude = 2.0f;
+	ExpectScriptError(*this, TEXT("AddGameplayCueTriggerKey: NormalizedMagnitude 2.000000 is outside 0 to 1"), [Subsystem, Section, &TooStrong]()
+	{
+		Subsystem->AddGameplayCueTriggerKey(Section, FFrameNumber(1), TooStrong);
+	});
+	ExpectScriptError(*this, TEXT("SetGameplayCueTriggerKeyFrame: Index 9 is outside the 3 keys of"), [Subsystem, Section]()
+	{
+		Subsystem->SetGameplayCueTriggerKeyFrame(Section, 9, FFrameNumber(1));
+	});
+	ExpectScriptError(*this, TEXT("SetGameplayCueTriggerKeyValue: Index 3 is outside the 3 keys of"), [Subsystem, Section, &Burst]()
+	{
+		Subsystem->SetGameplayCueTriggerKeyValue(Section, 3, Burst);
+	});
+	ExpectScriptError(*this, TEXT("RemoveGameplayCueTriggerKey: Index -1 is outside the 3 keys of"), [Subsystem, Section]()
+	{
+		Subsystem->RemoveGameplayCueTriggerKey(Section, -1);
+	});
+	// At 30 fps over 24000 ticks these are 2.4 billion ticks from 0, which a frame number cannot hold.
+	const TRange<FFrameNumber> BoundedRange = Section->GetRange();
+	ExpectScriptError(*this, TEXT("AddGameplayCueTriggerKey: Frame 3000000 is out of range for the tick resolution of the sequence of"), [Subsystem, Section, &Burst]()
+	{
+		Subsystem->AddGameplayCueTriggerKey(Section, FFrameNumber(3000000), Burst);
+	});
+	ExpectScriptError(*this, TEXT("SetGameplayCueTriggerKeyFrame: Frame -3000000 is out of range for the tick resolution of the sequence of"), [Subsystem, Section]()
+	{
+		Subsystem->SetGameplayCueTriggerKeyFrame(Section, 0, FFrameNumber(-3000000));
+	});
+	TestTrue(TEXT("A refused frame does not grow the section"), Section->GetRange() == BoundedRange);
+
+	const auto ReadOnlyError = [Section](const TCHAR* FunctionName)
+	{
+		return FString::Printf(TEXT("%s: %s is locked, or its sequence is read-only"), FunctionName, *Section->GetPathName());
+	};
+	Section->SetIsLocked(true);
+	ExpectScriptError(*this, ReadOnlyError(TEXT("AddGameplayCueTriggerKey")), [Subsystem, Section, &Burst]()
+	{
+		Subsystem->AddGameplayCueTriggerKey(Section, FFrameNumber(1), Burst);
+	});
+	ExpectScriptError(*this, ReadOnlyError(TEXT("RemoveGameplayCueTriggerKey")), [Subsystem, Section]()
+	{
+		Subsystem->RemoveGameplayCueTriggerKey(Section, 0);
+	});
+	TestEqual(TEXT("A locked section's keys can still be read"), Subsystem->GetGameplayCueTriggerKeys(Section).Num(), 3);
+	Section->SetIsLocked(false);
+	MovieScene->SetReadOnly(true);
+	ExpectScriptError(*this, ReadOnlyError(TEXT("SetGameplayCueTriggerKeyFrame")), [Subsystem, Section]()
+	{
+		Subsystem->SetGameplayCueTriggerKeyFrame(Section, 0, FFrameNumber(1));
+	});
+	ExpectScriptError(*this, ReadOnlyError(TEXT("SetGameplayCueTriggerKeyValue")), [Subsystem, Section, &Burst]()
+	{
+		Subsystem->SetGameplayCueTriggerKeyValue(Section, 0, Burst);
+	});
+	MovieScene->SetReadOnly(false);
+
+	TestTrue(TEXT("Refused changes leave the keys as they were"), GetFrames(EMovieSceneTimeUnit::TickResolution) == TArray<int32>({ 4000, 8000, 8400 }));
+
+	// Keys written on display-rate frames read back on them when a frame is not a whole number of ticks: at 29.97 fps a frame is 800.8 ticks,
+	// so frame 3 is rounded to tick 2402, just before it; and at 30 fps over a tick resolution of 10, a tick is three frames.
+	struct FRateCase
+	{
+		const TCHAR* Description;
+		FFrameRate DisplayRate;
+		FFrameRate TickResolution;
+		TArray<int32> Frames;
+	};
+	const FRateCase RateCases[] =
+	{
+		{ TEXT("29.97 fps over 24000 ticks"), FFrameRate(30000, 1001), FFrameRate(24000, 1), { 1, 2, 3 } },
+		{ TEXT("30 fps over 10 ticks"), FFrameRate(30, 1), FFrameRate(10, 1), { 3, 6 } },
+	};
+	for (const FRateCase& RateCase : RateCases)
+	{
+		const TStrongObjectPtr<ULevelSequence> RateSequence(NewObject<ULevelSequence>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional));
+		RateSequence->Initialize();
+		RateSequence->GetMovieScene()->SetDisplayRate(RateCase.DisplayRate);
+		RateSequence->GetMovieScene()->SetTickResolutionDirectly(RateCase.TickResolution);
+		UMovieSceneGameplayCueTrack* RateTrack = RateSequence->GetMovieScene()->AddTrack<UMovieSceneGameplayCueTrack>();
+		if (!TestNotNull(TEXT("A Gameplay Cue track is added to the sequence"), RateTrack))
+		{
+			return false;
+		}
+		UMovieSceneGameplayCueTriggerSection* RateSection = NewObject<UMovieSceneGameplayCueTriggerSection>(RateTrack, NAME_None, RF_Transactional);
+		RateTrack->AddSection(*RateSection);
+		for (const int32 Frame : RateCase.Frames)
+		{
+			Subsystem->AddGameplayCueTriggerKey(RateSection, FFrameNumber(Frame), Burst);
+		}
+		TArray<int32> ReadFrames;
+		for (const FGameplayCueTriggerKeyInfo& Key : Subsystem->GetGameplayCueTriggerKeys(RateSection))
+		{
+			ReadFrames.Add(Key.Frame.Value);
+		}
+		TestTrue(FString::Printf(TEXT("Keys written on frames at %s read back on them"), RateCase.Description), ReadFrames == RateCase.Frames);
+	}
 	return true;
 }
 

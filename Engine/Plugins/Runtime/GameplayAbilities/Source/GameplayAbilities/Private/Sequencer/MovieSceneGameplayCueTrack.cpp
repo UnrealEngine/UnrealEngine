@@ -20,7 +20,7 @@ void UMovieSceneGameplayCueTrack::AddSection(UMovieSceneSection& Section)
 
 bool UMovieSceneGameplayCueTrack::SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const
 {
-	return SectionClass == UMovieSceneGameplayCueSection::StaticClass();
+	return SectionClass == UMovieSceneGameplayCueSection::StaticClass() || SectionClass == UMovieSceneGameplayCueTriggerSection::StaticClass();
 }
 
 UMovieSceneSection* UMovieSceneGameplayCueTrack::CreateNewSection()
