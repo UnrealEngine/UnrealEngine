@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/ObjectKey.h"
 #include "VerseContentScope.h"
 
 #include "ContentScopeRepository.generated.h"
@@ -62,7 +63,9 @@ private:
 
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
-	TMap<TObjectPtr<const UObject>, TSharedRef<verse::FContentScope>> Repository;
+	void RemoveScopesOfGCedOwners();
+
+	TMap<FObjectKey, TSharedRef<verse::FContentScope>> Repository;
 };
 
 template<>
