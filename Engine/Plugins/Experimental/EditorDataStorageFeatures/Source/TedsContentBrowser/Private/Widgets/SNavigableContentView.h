@@ -19,6 +19,7 @@
 #include "Internationalization/Text.h"
 #include "Layout/Visibility.h"
 #include "Misc/Optional.h"
+#include "Sidebar/SidebarState.h"
 #include "Styling/SlateColor.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
@@ -31,6 +32,8 @@
 class FMenuBuilder;
 class FNavigableContentViewSpec;
 class SBox;
+class SSidebar;
+class SSidebarContainer;
 class SWidget;
 class UScriptStruct;
 enum class EThumbnailSize : uint8;
@@ -231,12 +234,15 @@ public:
 	// Returns true if the navigation tree shows the root as the All folder, a setting of the Settings menu
 	bool ShowsAllFolder() const;
 
-	// Returns true if the view shows the details panel, a setting of the Settings menu
+	// Returns true if the details panel shows: its drawer is open or docked
 	bool ShowsDetailsPanel() const;
 
-	// Returns true if the Filters panel shows the filters of the search: the sources panel is shown and its Filters area is expanded.
-	// The search box then shows no badge
+	// Returns true if the Filters panel shows the filters of the search: its drawer is docked. The search box then shows no badge. An
+	// open drawer closes when it loses focus, so the search box keeps the badges
 	bool ShowsFiltersPanel() const;
+
+	// Returns true if the view has a Filters drawer, which a view with no hierarchy has not
+	bool HasFiltersPanel() const;
 
 	// The queries pinned to the Filters panel, such as "type:mesh", with no "not(...)"
 	TConstArrayView<FString> GetPinnedQueries() const;
@@ -392,8 +398,11 @@ public:
 	// Broadcasts after a setting of the Show section of the Settings menu changes
 	FSimpleMulticastDelegate OnShowSettingChanged;
 
-	// Broadcasts after ShowsFiltersPanel may have changed
+	// Broadcasts after ShowsFiltersPanel changes
 	FSimpleMulticastDelegate OnFiltersPanelShownChanged;
+
+	// Broadcasts after ShowsDetailsPanel changes
+	FSimpleMulticastDelegate OnDetailsPanelShownChanged;
 
 	// Broadcasts after the pinned queries change
 	FSimpleMulticastDelegate OnPinnedQueriesChanged;
@@ -549,19 +558,31 @@ private:
 	// Broadcasts OnSelectionChanged for each change of the selection of the table viewer which SelectRowsOnNextTick does not make
 	void BindTableViewerSelectionChanged(UE::Editor::DataStorage::RowHandle WidgetRow);
 
-	// Returns the sources panel with the navigation tree, the Favorites list and the Filters panel, beside the content panel
+	// Returns the content panel between the drawers of the panels: the Domains and Filters drawers on its left, the Details drawer on
+	// its right. A drawer slides over the items until it loses focus, or docks beside them
 	TSharedRef<SWidget> MakeHierarchyView();
 
-	// Returns the Filters area of the sources panel, which holds the Filters panel
-	TSharedRef<SWidget> MakeFiltersArea();
+	// Builds the left sidebar once, and the right sidebar around it in SidebarsBox, with the Details drawer below the items when
+	// bDetailsBelow
+	void BuildSidebars(bool bDetailsBelow);
 
-	// Sets bExpanded, the state of an area of the sources panel, and saves it
-	void SetAreaExpanded(bool& bExpanded, bool bIsExpanded);
+	// Returns the smallest width of the details panel: the width of its buttons, and at least DetailsMinWidth
+	float GetDetailsMinWidth() const;
+
+	// Returns true if the Details drawer goes below the items of a view Width wide: right of the items at its minimum width, the drawer
+	// would leave them less than ItemsMinWidth beside the docked left drawers
+	bool IsDetailsDrawerBelowForWidth(float Width) const;
+
+	// Returns the navigation tree with the Favorites below it, the content of the Domains drawer
+	TSharedRef<SWidget> MakeDomainsDrawerContent();
+
+	// Broadcasts OnFiltersPanelShownChanged and OnDetailsPanelShownChanged for the panels whose drawer changed
+	void UpdatePanelsShown();
 
 	// Replaces the pinned queries, each as its query text, with no duplicate, and saves them
 	void SetPinnedQueries(TConstArrayView<FString> Queries);
 
-	// Returns the Favorites area of the sources panel, which holds the Favorites panel and is collapsed while the Favorites show setting
+	// Returns the Favorites area of the Domains drawer, which holds the Favorites panel and is collapsed while the Favorites show setting
 	// is off
 	TSharedRef<SWidget> MakeFavoritesArea();
 
@@ -578,7 +599,7 @@ private:
 	// Runs UpdateFavoriteRows on the next tick of the core ticker, once for all the changes of a frame
 	void RequestFavoriteRowsUpdate();
 
-	// Returns an area of the sources panel, as SContentBrowserSourceTreeArea: a header above Body, which collapses Body. bExpanded is
+	// Returns an area of the Domains drawer, as SContentBrowserSourceTreeArea: a header above Body, which collapses Body. bExpanded is
 	// a member of this view, which keeps the state of the area
 	TSharedRef<SWidget> MakeSourceTreeArea(const FText& Title, const TSharedRef<SWidget>& Body, bool& bExpanded);
 
@@ -671,18 +692,39 @@ private:
 	// The settings of the Show section of the Settings menu, as in SAssetView and SContentBrowser
 	bool bShowFolders = true;
 	bool bShowFavorites = true;
-	bool bShowSourcesPanel = true;
 	// Shows the root as the All folder of the navigation tree
 	bool bShowAllFolder = false;
-	bool bShowDetailsPanel = false;
 
-	// The state of the areas of the sources panel, and their sizes, as in SContentBrowserSourceTree
+	// The state of the areas of the Domains drawer, and their sizes, as in SContentBrowserSourceTree
 	bool bTreeAreaExpanded = true;
 	bool bFavoritesAreaExpanded = true;
-	bool bFiltersAreaExpanded = false;
 	float TreeAreaSize = 0.8f;
 	float FavoritesAreaSize = 0.2f;
-	float FiltersAreaSize = 0.3f;
+
+	// The sidebars of the drawers, which BuildSidebars replaces, and their saved states
+	TSharedPtr<SSidebar> LeftSidebar;
+	TSharedPtr<SSidebar> RightSidebar;
+	FSidebarState LeftSidebarState;
+	FSidebarState RightSidebarState;
+	TSharedPtr<SBox> SidebarsBox;
+	TSharedPtr<SSidebarContainer> LeftSidebarContainer;
+	bool bIsDetailsDrawerBelow = false;
+	// Registering the drawers changes the states, which BuildSidebars doesn't save: the view can be made before its root, with no
+	// current folder to save yet
+	bool bIsBuildingSidebars = false;
+
+	// The content panel and the content of each drawer
+	TSharedPtr<SWidget> ContentPanelWidget;
+	TSharedPtr<SWidget> DomainsDrawerContent;
+	TSharedPtr<SWidget> FiltersDrawerContent;
+	TSharedPtr<SWidget> DetailsDrawerContent;
+
+	// The boxes which hold widgets in the right sidebar, which BuildSidebars empties so the widgets have one parent
+	TArray<TSharedRef<SBox>> SidebarContentBoxes;
+
+	// The last values of ShowsFiltersPanel and ShowsDetailsPanel, which UpdatePanelsShown compares
+	bool bWasFiltersPanelShown = false;
+	bool bWasDetailsPanelShown = false;
 
 	// See GetPinnedQueries
 	TArray<FString> PinnedQueries;

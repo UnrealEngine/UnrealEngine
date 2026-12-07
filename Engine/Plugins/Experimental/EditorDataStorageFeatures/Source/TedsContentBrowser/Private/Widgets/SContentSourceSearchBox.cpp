@@ -93,9 +93,7 @@ namespace TedsContentBrowser::Private
 		OnTextChanged = InArgs._OnTextChanged;
 		OnTextCommitted = InArgs._OnTextCommitted;
 		OnGetSuggestions = InArgs._OnGetSuggestions;
-		OnBadgeRemoved = InArgs._OnBadgeRemoved;
 		OnBadgeToggled = InArgs._OnBadgeToggled;
-		OnBadgeInverted = InArgs._OnBadgeInverted;
 		OnRecentSearchChosen = InArgs._OnRecentSearchChosen;
 
 		const FSearchBoxStyle& SearchBoxStyle = FAppStyle::Get().GetWidgetStyle<FSearchBoxStyle>("SearchBox");
@@ -521,10 +519,14 @@ namespace TedsContentBrowser::Private
 			SuggestionAnchor->SetIsOpen(false);
 			return FReply::Handled();
 		}
-		// Backspace in an empty text removes the last badge, as in a box of tokens
-		if (Key == EKeys::BackSpace && TextBox->GetText().IsEmpty() && !Badges.IsEmpty())
+		// Backspace in an empty text turns the last badge which is on off, as a click on it
+		const int32 LastActiveBadgeIndex = Badges.FindLastByPredicate([](const FSearchBoxBadge& Badge)
 		{
-			OnBadgeRemoved.ExecuteIfBound(Badges.Num() - 1);
+			return Badge.bIsActive;
+		});
+		if (Key == EKeys::BackSpace && TextBox->GetText().IsEmpty() && LastActiveBadgeIndex != INDEX_NONE)
+		{
+			OnBadgeToggled.ExecuteIfBound(LastActiveBadgeIndex);
 			return FReply::Handled();
 		}
 		return FReply::Unhandled();
@@ -686,17 +688,11 @@ namespace TedsContentBrowser::Private
 	{
 		const FSearchBoxBadge& Badge = Badges[BadgeIndex];
 		const FText ToolTip = FText::Format(
-			LOCTEXT("BadgeToolTip", "{0}\nClick to turn the filter off or on. Alt+click to show or to hide its items"),
+			Badge.bIsActive ? LOCTEXT("ActiveBadgeToolTip", "{0}\nClick to turn the filter off") : LOCTEXT("InactiveBadgeToolTip", "{0}\nClick to turn the filter on"),
 			Badge.ToolTip.IsEmpty() ? FText::FromString(Badge.Query) : Badge.ToolTip);
 		const FTextBlockStyle& TextStyle = FAppStyle::Get().GetWidgetStyle<FSearchBoxStyle>("SearchBox").TextBoxStyle.TextStyle;
-		// The left and the right halves of the rounded shape of the filter pill of SFilter, in white, so each border gives its part
-		// the color of the state of the badge
-		static const FSlateRoundedBoxBrush ToggleBackground(FStyleColors::White, FVector4(3.f, 0.f, 0.f, 3.f));
-		static const FSlateRoundedBoxBrush RemoveBackground(FStyleColors::White, FVector4(0.f, 3.f, 3.f, 0.f));
-		// SimpleButton without its hovered and pressed backgrounds, so the X shows the badge colors
-		static const FButtonStyle RemoveButtonStyle = FButtonStyle(FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
-			.SetHovered(FSlateNoResource())
-			.SetPressed(FSlateNoResource());
+		// The rounded shape of the filter pill of SFilter, in white, so the border gives the badge the color of its state
+		static const FSlateRoundedBoxBrush ToggleBackground(FStyleColors::White, FVector4(3.f, 3.f, 3.f, 3.f));
 		const bool bIsActive = Badge.bIsActive;
 		const TSharedRef<SCheckBox> ToggleButton = SNew(SCheckBox)
 			.Style(FAppStyle::Get(), "FilterBar.FilterButton")
@@ -707,14 +703,7 @@ namespace TedsContentBrowser::Private
 			.IsChecked(bIsActive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
 			.OnCheckStateChanged_Lambda([this, BadgeIndex](ECheckBoxState)
 			{
-				if (FSlateApplication::Get().GetModifierKeys().IsAltDown())
-				{
-					OnBadgeInverted.ExecuteIfBound(BadgeIndex);
-				}
-				else
-				{
-					OnBadgeToggled.ExecuteIfBound(BadgeIndex);
-				}
+				OnBadgeToggled.ExecuteIfBound(BadgeIndex);
 			})
 			[
 				SNew(SHorizontalBox)
@@ -740,64 +729,20 @@ namespace TedsContentBrowser::Private
 					]
 				]
 			];
-		// The X which removes the badge, a button of its own over the whole height of the right end of the badge
-		const TSharedRef<SButton> RemoveButton = SNew(SButton)
-			.ButtonStyle(&RemoveButtonStyle)
-			.ContentPadding(FMargin(4.f, 0.f))
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			// On the press, as the toggle of the badge
-			.ClickMethod(EButtonClickMethod::MouseDown)
-			.ToolTipText(LOCTEXT("RemoveBadgeToolTip", "Remove the filter"))
-			.OnClicked_Lambda([this, BadgeIndex]()
-			{
-				OnBadgeRemoved.ExecuteIfBound(BadgeIndex);
-				return FReply::Handled();
-			})
-			[
-				SNew(SImage)
-				.Image(FAppStyle::GetBrush("Icons.X"))
-				.DesiredSizeOverride(FVector2D(8.f, 8.f))
-				.ColorAndOpacity(FSlateColor::UseForeground())
-			];
 		const TWeakPtr<SCheckBox> WeakToggleButton = ToggleButton;
-		const TWeakPtr<SButton> WeakRemoveButton = RemoveButton;
-		const TSharedRef<SWidget> Widget = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
+		const TSharedRef<SWidget> Widget = SNew(SBorder)
+			.BorderImage(&ToggleBackground)
+			.BorderBackgroundColor_Lambda([this, WeakToggleButton, bIsActive]()
+			{
+				const TSharedPtr<SCheckBox> PinnedToggleButton = WeakToggleButton.Pin();
+				return GetBadgeBackgroundColor(
+					bIsActive,
+					PinnedToggleButton && PinnedToggleButton->IsHovered(),
+					PinnedToggleButton && PinnedToggleButton->IsPressed());
+			})
+			.Padding(0.f)
 			[
-				SNew(SBorder)
-				.BorderImage(&ToggleBackground)
-				.BorderBackgroundColor_Lambda([this, WeakToggleButton, bIsActive]()
-				{
-					const TSharedPtr<SCheckBox> PinnedToggleButton = WeakToggleButton.Pin();
-					return GetBadgeBackgroundColor(
-						bIsActive,
-						PinnedToggleButton && PinnedToggleButton->IsHovered(),
-						PinnedToggleButton && PinnedToggleButton->IsPressed());
-				})
-				.Padding(0.f)
-				[
-					ToggleButton
-				]
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SNew(SBorder)
-				.BorderImage(&RemoveBackground)
-				.BorderBackgroundColor_Lambda([this, WeakRemoveButton, bIsActive]()
-				{
-					const TSharedPtr<SButton> PinnedRemoveButton = WeakRemoveButton.Pin();
-					return GetBadgeBackgroundColor(
-						bIsActive,
-						PinnedRemoveButton && PinnedRemoveButton->IsHovered(),
-						PinnedRemoveButton && PinnedRemoveButton->IsPressed());
-				})
-				.Padding(0.f)
-				[
-					RemoveButton
-				]
+				ToggleButton
 			];
 		return { .Widget = Widget, .ToggleButton = ToggleButton };
 	}

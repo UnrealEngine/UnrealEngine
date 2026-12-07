@@ -38,8 +38,8 @@ namespace TedsContentBrowser::Private
 		// Shows the badges of the search in the search box, with the color and the tooltip of the value of each query
 		void ShowSearchBadges();
 
-		// Runs Action on the badge of the search shown at BoxBadgeIndex in the search box
-		void OnBoxBadgeAction(int32 BoxBadgeIndex, void (FContentSourceSearch::*Action)(int32));
+		// Turns off, or back on, the badge of the search shown at BoxBadgeIndex in the search box
+		void ToggleBoxBadge(int32 BoxBadgeIndex);
 
 		// Shows the search text and its error in the search box
 		void ShowSearchText();

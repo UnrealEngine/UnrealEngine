@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Delegates/Delegate.h"
+#include "Sidebar/SidebarState.h"
 #include "Containers/UnrealString.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
@@ -63,15 +64,9 @@ struct FNavigableContentViewSavedSettings
 	bool bShowFavorites = true;
 
 	UPROPERTY()
-	bool bShowSourcesPanel = true;
-
-	UPROPERTY()
 	bool bShowAllFolder = false;
 
-	UPROPERTY()
-	bool bShowDetailsPanel = false;
-
-	/** The state of the areas of the sources panel, and their shares of the panel */
+	/** The state of the areas of the Domains drawer, and their shares of the drawer */
 	UPROPERTY()
 	bool bTreeAreaExpanded = true;
 
@@ -84,12 +79,13 @@ struct FNavigableContentViewSavedSettings
 	UPROPERTY()
 	float FavoritesAreaSize = 0.2f;
 
-	/** Collapsed by default, so the filters show as badges until the user expands the area */
+	/** The Domains and Filters drawers left of the items: which are docked, their shares, and the size */
 	UPROPERTY()
-	bool bFiltersAreaExpanded = false;
+	FSidebarState LeftSidebarState;
 
+	/** The Details drawer right of the items */
 	UPROPERTY()
-	float FiltersAreaSize = 0.3f;
+	FSidebarState RightSidebarState;
 
 	/** The queries of the badges of the search box, in their order, such as "type:mesh" or "not(type:mesh)" */
 	UPROPERTY()

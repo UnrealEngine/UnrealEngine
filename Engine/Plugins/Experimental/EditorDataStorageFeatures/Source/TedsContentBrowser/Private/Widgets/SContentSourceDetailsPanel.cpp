@@ -76,11 +76,19 @@ namespace TedsContentBrowser::Private
 		return SharedTexts;
 	}
 
+	// Centered in the panel. The text fills the width, as a wrapped text aligned in its slot gets only its desired width, which comes
+	// from its last layout
 	static TSharedRef<SWidget> MakeNoSelectedItemText()
 	{
-		return SNew(STextBlock)
-			.Text(LOCTEXT("NoSelectedItem", "Select an item to see its details"))
-			.ColorAndOpacity(FSlateColor::UseSubduedForeground());
+		return SNew(SBox)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("NoSelectedItem", "Select an item to see its details"))
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Justification(ETextJustify::Center)
+				.AutoWrapText(true)
+			];
 	}
 
 	void SContentSourceDetailsPanel::Construct(const FArguments& InArgs, const TSharedRef<SNavigableContentView>& InView)
@@ -93,50 +101,13 @@ namespace TedsContentBrowser::Private
 		}
 		InView->OnSelectionChanged.AddSP(this, &SContentSourceDetailsPanel::UpdateDetails);
 		InView->OnCurrentFoldersChanged.AddSP(this, &SContentSourceDetailsPanel::UpdateDetails);
-		InView->OnShowSettingChanged.AddSP(this, &SContentSourceDetailsPanel::UpdateDetails);
+		InView->OnDetailsPanelShownChanged.AddSP(this, &SContentSourceDetailsPanel::UpdateDetails);
 		// TEDS sends no event for a change of a value, so the panel builds its details again on the event of the content source
 		InView->OnItemsChanged.AddSPLambda(this, [this](TConstArrayView<UE::Editor::DataStorage::RowHandle> ChangedItems)
 		{
-			const TSharedPtr<SNavigableContentView> PinnedView = View.Pin();
-			const bool bShowsChangedItem = IsAnyRowChanged(ChangedItems, DetailsRows)
-				|| (bIsRootSummary && PinnedView && IsAnyRowChanged(ChangedItems, TConstArrayView<UE::Editor::DataStorage::RowHandle>(PinnedView->GetShownRows())));
-			if (bShowsChangedItem)
+			if (IsAnyRowChanged(ChangedItems, DetailsRows))
 			{
 				RebuildDetails();
-			}
-		});
-		// The summary of the root builds again for each set of search results, once for each update of the rows at most, as the view
-		// shows the results as they come. A summary which waits for the end of the search can miss the last set, which sends no event
-		// when it holds the rows of the set before it
-		InView->OnShownRowsChanged.AddSPLambda(this, [this]()
-		{
-			// Once per frame at most, as a search updates its rows several times in a frame. The view holds its last rows during a
-			// search and replaces them with no event, so the timer follows the revision of the shown rows until the search ends
-			if (bIsRootSummary && !PendingRootSummaryRebuild.IsValid())
-			{
-				PendingRootSummaryRebuild = RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSPLambda(this, [this](double, float)
-				{
-					const TSharedPtr<SNavigableContentView> PinnedView = View.Pin();
-					if (!PinnedView || !bIsRootSummary || !PinnedView->ShowsDetailsPanel())
-					{
-						PendingRootSummaryRebuild.Reset();
-						return EActiveTimerReturnType::Stop;
-					}
-					const uint32 Revision = PinnedView->GetShownRowsRevision();
-					const bool bIsChanged = Revision != RootSummaryRevision;
-					if (bIsChanged)
-					{
-						RootSummaryRevision = Revision;
-						RebuildDetails();
-					}
-					// One more frame after the search ends, in which the view replaces the rows which it held
-					if (bIsChanged || PinnedView->IsSearchingOrSorting())
-					{
-						return EActiveTimerReturnType::Continue;
-					}
-					PendingRootSummaryRebuild.Reset();
-					return EActiveTimerReturnType::Stop;
-				}));
 			}
 		});
 		// One preview world for all the details which the panel shows
@@ -156,6 +127,8 @@ namespace TedsContentBrowser::Private
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
 			.Padding(8.f)
+			// Details taller than a short panel, such as one docked below the items, don't paint over the tab of its drawer
+			.Clipping(EWidgetClipping::ClipToBounds)
 			[
 				SNew(SOverlay)
 				+ SOverlay::Slot()
@@ -217,13 +190,12 @@ namespace TedsContentBrowser::Private
 		if (!PinnedView->ShowsDetailsPanel())
 		{
 			// A hidden panel keeps no details, so its preview removes the shown asset, and the panel builds them again when it shows
-			if (!DetailsRows.IsEmpty() || bIsRootSummary)
+			if (!DetailsRows.IsEmpty())
 			{
 				RemoveWidgetRows();
 				DetailsBox->SetContent(MakeNoSelectedItemText());
 				DetailsRows.Reset();
 				bAreDetailsRowsSelected = false;
-				bIsRootSummary = false;
 				DetailsView->ScrollOffset.Reset();
 				DetailsView->Camera.Reset();
 			}
@@ -257,7 +229,6 @@ namespace TedsContentBrowser::Private
 		DetailsRows = Rows;
 		bAreDetailsRowsSelected = bAreRowsSelected;
 		RemoveWidgetRows();
-		bIsRootSummary = false;
 
 		if (Rows.Num() > 1)
 		{
@@ -281,13 +252,8 @@ namespace TedsContentBrowser::Private
 			});
 		if (!Details.IsValid() && !bAreRowsSelected && Row == PinnedView->GetRootLocation())
 		{
-			// The root has no details of its own, so the panel shows the rows which the view shows inside it as if they were selected
-			bIsRootSummary = true;
-			RootSummaryRevision = PinnedView->GetShownRowsRevision();
-			const UE::Editor::DataStorage::FRowHandleArrayView ShownRows = PinnedView->GetShownRows();
-			Details = ShownRows.IsEmpty()
-				? MakeNoSelectedItemText()
-				: MakeRowsSummary(*PinnedView, *StorageUi, TConstArrayView<RowHandle>(ShownRows), /*bAreRowsSelected=*/ false);
+			// The root has no details of its own
+			Details = MakeNoSelectedItemText();
 		}
 		if (!Details.IsValid())
 		{

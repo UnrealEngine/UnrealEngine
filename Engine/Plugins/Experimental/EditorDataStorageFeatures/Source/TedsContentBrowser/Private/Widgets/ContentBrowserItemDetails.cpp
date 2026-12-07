@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetIdentifier.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetThumbnail.h"
+#include "CanvasTypes.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "ContentBrowserItemWidgetFactory.h"
@@ -21,6 +22,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -53,11 +55,13 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/SOverlay.h"
+#include "Widgets/SPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
 
@@ -383,6 +387,8 @@ namespace TedsContentBrowser::Private
 			, BackgroundMaterial(InBackgroundMaterial)
 		{
 			Widget->SetDefaultVisibility(false);
+			// DrawCanvas draws the axes at the scale of the preview
+			bDrawAxes = false;
 			ViewportType = LVT_Perspective;
 			// The direction of the camera of the thumbnails, from the default OrbitPitch and OrbitYaw of USceneThumbnailInfo
 			SetViewRotation(FRotator(-11.25f, -112.5f, 0.f));
@@ -446,6 +452,19 @@ namespace TedsContentBrowser::Private
 		{
 			OutPivot = OrbitPivot;
 			return true;
+		}
+
+		// The axes of the editor viewports, which DrawAxes places at a fixed distance from the corner, near the center of a small
+		// preview. They scale with the preview, down to half their size
+		virtual void DrawCanvas(FViewport& InViewport, FSceneView& View, FCanvas& Canvas) override
+		{
+			FEditorViewportClient::DrawCanvas(InViewport, View, Canvas);
+			const FVector2f Size = FVector2f(InViewport.GetSizeXY()) / Canvas.GetDPIScale();
+			const float Scale = FMath::Clamp(FMath::Min(Size.X, Size.Y) / PreviewAreaHeight, 0.5f, 1.f);
+			// DrawAxes places the axes from the bottom of the viewport, which the scale moves up, so the translation moves them back
+			Canvas.PushRelativeTransform(FScaleMatrix(FVector(Scale, Scale, 1.f)) * FTranslationMatrix(FVector(0.f, Size.Y * (1.f - Scale), 0.f)));
+			DrawAxes(&InViewport, &Canvas, nullptr, AxisDisplayInfo::GetAxisDisplayCoordinateSystem());
+			Canvas.PopTransform();
 		}
 
 		using FEditorViewportClient::Draw;
@@ -549,6 +568,8 @@ namespace TedsContentBrowser::Private
 				SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("Brushes.Recessed"))
 				.Padding(0.f)
+				// SItemDetailsLayout can give the preview less than PreviewAreaHeight
+				.Clipping(EWidgetClipping::ClipToBounds)
 				[
 					ContentBox.ToSharedRef()
 				]
@@ -690,11 +711,17 @@ namespace TedsContentBrowser::Private
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
 				[
-					SNew(SBox)
-					.WidthOverride(PreviewAreaHeight)
-					.HeightOverride(PreviewAreaHeight)
+					// The thumbnail shrinks with a smaller preview area
+					SNew(SScaleBox)
+					.Stretch(EStretch::ScaleToFit)
+					.StretchDirection(EStretchDirection::DownOnly)
 					[
-						Thumbnail->MakeThumbnailWidget(ThumbnailConfig)
+						SNew(SBox)
+						.WidthOverride(PreviewAreaHeight)
+						.HeightOverride(PreviewAreaHeight)
+						[
+							Thumbnail->MakeThumbnailWidget(ThumbnailConfig)
+						]
 					]
 				];
 			// Only an unloaded asset gets the Load button. A loaded asset with no visible part, such as a sound, shows its thumbnail alone
@@ -853,6 +880,86 @@ struct TWidgetTypeTraits<TedsContentBrowser::Private::SItemDetailsScrollBox>
 
 namespace TedsContentBrowser::Private
 {
+	// The preview above the body, the header and the lines, with the buttons below. A layout too short for the body under the full
+	// preview, such as a details panel docked below the items, keeps half its height for the body
+	class SItemDetailsLayout final : public SPanel
+	{
+	public:
+		SLATE_BEGIN_ARGS(SItemDetailsLayout) {}
+			SLATE_ARGUMENT(TSharedPtr<SWidget>, Preview)
+			SLATE_ARGUMENT(TSharedPtr<SWidget>, Body)
+			SLATE_ARGUMENT(TSharedPtr<SWidget>, Buttons)
+		SLATE_END_ARGS()
+
+		SItemDetailsLayout()
+			: Children(this)
+		{
+		}
+
+		void Construct(const FArguments& InArgs)
+		{
+			Children.Add(InArgs._Preview.ToSharedRef());
+			Children.Add(InArgs._Body.ToSharedRef());
+			Children.Add(InArgs._Buttons.ToSharedRef());
+		}
+
+		virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override
+		{
+			const FVector2f Size = AllottedGeometry.GetLocalSize();
+			const float ButtonsHeight = Children.GetChildAt(ButtonsIndex)->GetDesiredSize().Y;
+			const float ButtonsSpace = ButtonsHeight > 0.f ? ButtonsHeight + Gap : 0.f;
+			const bool bFitsBodyUnderPreview = Size.Y >= PreviewAreaHeight + Gap + MinBodyHeight + ButtonsSpace;
+			const float PreviewHeight = bFitsBodyUnderPreview ? PreviewAreaHeight : FMath::Min(PreviewAreaHeight, Size.Y * 0.5f);
+			const float BodyY = PreviewHeight + Gap;
+			Arrange(AllottedGeometry, ArrangedChildren, PreviewIndex, FVector2f::ZeroVector, FVector2f(Size.X, PreviewHeight));
+			Arrange(AllottedGeometry, ArrangedChildren, BodyIndex, FVector2f(0.f, BodyY), FVector2f(Size.X, FMath::Max(Size.Y - BodyY - ButtonsSpace, 0.f)));
+			Arrange(AllottedGeometry, ArrangedChildren, ButtonsIndex, FVector2f(0.f, Size.Y - ButtonsHeight), FVector2f(Size.X, ButtonsHeight));
+		}
+
+		virtual FVector2D ComputeDesiredSize(float) const override
+		{
+			const FVector2f PreviewSize = Children.GetChildAt(PreviewIndex)->GetDesiredSize();
+			const FVector2f BodySize = Children.GetChildAt(BodyIndex)->GetDesiredSize();
+			const FVector2f ButtonsSize = Children.GetChildAt(ButtonsIndex)->GetDesiredSize();
+			return FVector2D(
+				FMath::Max3(PreviewSize.X, BodySize.X, ButtonsSize.X),
+				PreviewSize.Y + Gap + BodySize.Y + (ButtonsSize.Y > 0.f ? ButtonsSize.Y + Gap : 0.f));
+		}
+
+		virtual FChildren* GetChildren() override
+		{
+			return &Children;
+		}
+
+	private:
+		static constexpr int32 PreviewIndex = 0;
+		static constexpr int32 BodyIndex = 1;
+		static constexpr int32 ButtonsIndex = 2;
+		static constexpr float Gap = 8.f;
+		// The height of the header and a few lines
+		static constexpr float MinBodyHeight = 96.f;
+
+		void Arrange(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren, int32 Index, const FVector2f& Offset, const FVector2f& ChildSize) const
+		{
+			const TSharedRef<const SWidget> Child = Children.GetChildAt(Index);
+			if (ArrangedChildren.Accepts(Child->GetVisibility()))
+			{
+				ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(ConstCastSharedRef<SWidget>(Child), Offset, ChildSize));
+			}
+		}
+
+		TSlotlessChildren<SWidget> Children;
+	};
+}
+
+template <>
+struct TWidgetTypeTraits<TedsContentBrowser::Private::SItemDetailsLayout>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+namespace TedsContentBrowser::Private
+{
 	// The drag of a line of the details, which a drop on another line moves above or below that line
 	class FItemDetailsLineDragDropOp final : public FDecoratedDragDropOp
 	{
@@ -909,9 +1016,10 @@ namespace TedsContentBrowser::Private
 						.Text(Property.Label)
 						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 					]
+					// The value fills the rest of the line, so it wraps at the width of the line. A wrapped text aligned right gets
+					// only its desired width, which comes from its last layout, and can stay too narrow for a short value
 					+ SHorizontalBox::Slot()
 					.FillWidth(1.f)
-					.HAlign(HAlign_Right)
 					[
 						SNew(STextBlock)
 						.Text(Property.Value)
@@ -1329,19 +1437,11 @@ TSharedRef<SWidget> UE::Editor::ContentBrowser::MakeItemDetailsWidget(FItemDetai
 		MoveTemp(Details.Properties),
 		ContentSourceName ? FName(**ContentSourceName) : NAME_None,
 		Details.LayoutType);
-	return SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(0.f, 0.f, 0.f, 8.f)
-		[
-			SNew(SItemDetailsPreview)
+	return SNew(SItemDetailsLayout)
+		.Preview(SNew(SItemDetailsPreview)
 			.Asset(Details.Asset)
-			.Preview(Details.Preview)
-		]
-		+ SVerticalBox::Slot()
-		.FillHeight(1.f)
-		[
-			SNew(SBorder)
+			.Preview(Details.Preview))
+		.Body(SNew(SBorder)
 			.BorderImage(FAppStyle::GetNoBrush())
 			.Padding(0.f)
 			.OnMouseButtonUp(FPointerEventHandler::CreateSP(Lines, &SItemDetailsLines::HandleMouseButtonUp))
@@ -1349,14 +1449,8 @@ TSharedRef<SWidget> UE::Editor::ContentBrowser::MakeItemDetailsWidget(FItemDetai
 				SNew(SItemDetailsScrollBox)
 				.Header(Header)
 				.Lines(Lines)
-			]
-		]
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(0.f, 8.f, 0.f, 0.f)
-		[
-			bHasAsset ? MakeAssetButtons(Details.Asset, Details.OnOpen) : SNullWidget::NullWidget
-		];
+			])
+		.Buttons(bHasAsset ? MakeAssetButtons(Details.Asset, Details.OnOpen) : SNullWidget::NullWidget);
 }
 
 #undef LOCTEXT_NAMESPACE

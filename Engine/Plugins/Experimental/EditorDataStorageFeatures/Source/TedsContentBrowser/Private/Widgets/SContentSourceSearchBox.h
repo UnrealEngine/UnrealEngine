@@ -89,14 +89,9 @@ namespace TedsContentBrowser::Private
 			// Returns the suggestions for the last word of the search text, or none to close the drop-down
 			SLATE_EVENT(FOnGetSuggestions, OnGetSuggestions)
 
-			// Runs on a click on the X of a badge, and on Backspace in an empty search text for the last badge
-			SLATE_EVENT(FOnBadgeAction, OnBadgeRemoved)
-
-			// Runs on a click on a badge outside its X, which turns the badge off, or back on
+			// Runs on a click on a badge, which turns its filter off, or back on, and on Backspace in an empty search text for the last
+			// badge which is on
 			SLATE_EVENT(FOnBadgeAction, OnBadgeToggled)
-
-			// Runs on an Alt+click on a badge, which turns a query which shows its rows into one which hides them, and back
-			SLATE_EVENT(FOnBadgeAction, OnBadgeInverted)
 
 			// Runs when the user picks a recent search, before the search text changes to the text of the recent search, to show
 			// its badges
@@ -186,9 +181,7 @@ namespace TedsContentBrowser::Private
 		FOnTextChanged OnTextChanged;
 		FOnTextCommitted OnTextCommitted;
 		FOnGetSuggestions OnGetSuggestions;
-		FOnBadgeAction OnBadgeRemoved;
 		FOnBadgeAction OnBadgeToggled;
-		FOnBadgeAction OnBadgeInverted;
 		FOnRecentSearchChosen OnRecentSearchChosen;
 
 		TArray<FSearchBoxBadge> Badges;

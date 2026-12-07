@@ -82,9 +82,7 @@ namespace TedsContentBrowser::Private
 					}
 				})
 				.OnGetSuggestions(InSearch, &FContentSourceSearch::GetSearchSuggestions)
-				.OnBadgeRemoved(this, &SContentSourceSearchPanel::OnBoxBadgeAction, &FContentSourceSearch::RemoveSearchBadge)
-				.OnBadgeToggled(this, &SContentSourceSearchPanel::OnBoxBadgeAction, &FContentSourceSearch::ToggleSearchBadge)
-				.OnBadgeInverted(this, &SContentSourceSearchPanel::OnBoxBadgeAction, &FContentSourceSearch::InvertSearchBadge)
+				.OnBadgeToggled(this, &SContentSourceSearchPanel::ToggleBoxBadge)
 				.OnRecentSearchChosen_Lambda([this](const FRecentSearch& RecentSearch)
 				{
 					const TSharedPtr<FContentSourceSearch> PinnedSearch = Search.Pin();
@@ -132,18 +130,21 @@ namespace TedsContentBrowser::Private
 		const TSharedPtr<SNavigableContentView> PinnedView = View.Pin();
 		if (!PinnedView || !PinnedView->ShowsFiltersPanel())
 		{
+			// The Filters panel keeps the filters which are off. A view with no Filters panel shows them, off, so a click turns them
+			// back on
+			const bool bShowsInactiveBadges = !PinnedView || !PinnedView->HasFiltersPanel();
 			const TConstArrayView<FSearchBadgeQuery> SearchBadges = PinnedSearch->GetSearchBadges();
 			for (int32 BadgeIndex = 0; BadgeIndex < SearchBadges.Num(); ++BadgeIndex)
 			{
 				const FSearchBadgeQuery& SearchBadge = SearchBadges[BadgeIndex];
-				if (!SearchBadge.bIsActive)
+				if (!SearchBadge.bIsActive && !bShowsInactiveBadges)
 				{
 					continue;
 				}
 				ShownBadgeIndices.Add(BadgeIndex);
 				Badges.Add({
 					.Query = SearchBadge.ToString(),
-					.bIsActive = true,
+					.bIsActive = SearchBadge.bIsActive,
 					.ToolTip = SearchBadge.Filter->GetToolTipText(),
 					.Color = SearchBadge.Filter->GetColor() });
 			}
@@ -151,12 +152,12 @@ namespace TedsContentBrowser::Private
 		SearchBox->SetBadges(MoveTemp(Badges));
 	}
 
-	void SContentSourceSearchPanel::OnBoxBadgeAction(int32 BoxBadgeIndex, void (FContentSourceSearch::*Action)(int32))
+	void SContentSourceSearchPanel::ToggleBoxBadge(int32 BoxBadgeIndex)
 	{
 		const TSharedPtr<FContentSourceSearch> PinnedSearch = Search.Pin();
 		if (PinnedSearch && ShownBadgeIndices.IsValidIndex(BoxBadgeIndex))
 		{
-			(PinnedSearch.Get()->*Action)(ShownBadgeIndices[BoxBadgeIndex]);
+			PinnedSearch->ToggleSearchBadge(ShownBadgeIndices[BoxBadgeIndex]);
 		}
 	}
 

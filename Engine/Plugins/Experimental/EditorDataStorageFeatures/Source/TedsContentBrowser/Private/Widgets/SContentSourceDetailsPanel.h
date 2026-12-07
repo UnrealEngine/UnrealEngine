@@ -13,7 +13,6 @@
 #include "Widgets/SCompoundWidget.h"
 
 class FNavigableContentViewSpec;
-class FActiveTimerHandle;
 class SBox;
 class SNavigableContentView;
 class SWidget;
@@ -83,20 +82,11 @@ namespace TedsContentBrowser::Private
 		// The rows of the details, sorted by their handle
 		TArray<UE::Editor::DataStorage::RowHandle> DetailsRows;
 
-		// True if DetailsRows are the selected rows, false if they are the current folder or the rows inside the root
+		// True if DetailsRows are the selected rows, false if they are the current folder
 		bool bAreDetailsRowsSelected = false;
-
-		// True while the panel shows the summary of the rows inside the root, also with no row inside it
-		bool bIsRootSummary = false;
 
 		// True from RebuildDetails to the next UpdateDetails, which then builds the details of DetailsRows again
 		bool bIsRebuildRequested = false;
-
-		// The timer which builds the summary of the root again after a change of the shown rows
-		TSharedPtr<FActiveTimerHandle> PendingRootSummaryRebuild;
-
-		// The revision of the shown rows of the view in the summary of the root
-		uint32 RootSummaryRevision = 0;
 
 		// The view which the details of DetailsRows give to their next build, in the metadata of the panel
 		TSharedPtr<FItemDetailsView> DetailsView;

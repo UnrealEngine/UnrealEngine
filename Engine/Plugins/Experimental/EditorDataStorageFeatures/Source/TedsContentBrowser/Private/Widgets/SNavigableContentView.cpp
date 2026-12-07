@@ -33,6 +33,9 @@
 #include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "Settings/ContentBrowserSettings.h"
+#include "Sidebar/SidebarDrawerConfig.h"
+#include "Sidebar/SSidebar.h"
+#include "Sidebar/SSidebarContainer.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "DataStorage/Features.h"
@@ -76,12 +79,33 @@ namespace TedsContentBrowser::Private
 	// The header padding of SContentBrowserSourceTreeArea
 	const FMargin SourceTreeHeaderPadding(10.f, 4.f);
 
-	// The split used by SContentBrowser between its path tree and its asset view
-	constexpr float NavigationTreeSlotSize = 0.2f;
-	constexpr float TableViewerSlotSize = 0.8f;
+	// The title of the header of an area of a drawer. The header of SContentBrowserSourceTreeArea is 32 high with its padding
+	TSharedRef<SWidget> MakeAreaHeaderTitle(const FText& Title)
+	{
+		constexpr float HeaderHeight = 32.f;
+		return SNew(SBox)
+			.HeightOverride(HeaderHeight - SourceTreeHeaderPadding.GetTotalSpaceAlong<Orient_Vertical>())
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(Title)
+				.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+			];
+	}
 
-	// The share of the details panel, beside the two slots above
-	constexpr float DetailsPanelSlotSize = 0.25f;
+	// The first sizes of the drawers. The left one is the share of the sources panel of SContentBrowser
+	constexpr float LeftDrawerSize = 0.2f;
+	constexpr float RightDrawerSize = 0.25f;
+
+	// The smallest sizes which decide where the Details drawer goes and which its size keeps: the width of the details right of the
+	// items, the width of the items, and the height of the details below the items, as the details beside their preview
+	constexpr float DetailsMinWidth = 250.f;
+	constexpr float ItemsMinWidth = 300.f;
+	constexpr float DetailsMinHeight = 160.f;
+
+	const FName DomainsDrawerId(TEXT("Domains"));
+	const FName FiltersDrawerId(TEXT("Filters"));
+	const FName DetailsDrawerId(TEXT("Details"));
 
 	// The most entries NavigationHistory keeps, the limit of FHistoryManager
 	constexpr int32 MaxHistoryEntries = 300;
@@ -651,10 +675,10 @@ void SNavigableContentView::LoadSettings()
 	// The areas of the sources panel have no view settings: their headers collapse them, and the splitter sizes them
 	bTreeAreaExpanded = Saved->bTreeAreaExpanded;
 	bFavoritesAreaExpanded = Saved->bFavoritesAreaExpanded;
-	bFiltersAreaExpanded = Saved->bFiltersAreaExpanded;
 	TreeAreaSize = Saved->TreeAreaSize;
 	FavoritesAreaSize = Saved->FavoritesAreaSize;
-	FiltersAreaSize = Saved->FiltersAreaSize;
+	LeftSidebarState = Saved->LeftSidebarState;
+	RightSidebarState = Saved->RightSidebarState;
 	PinnedQueries = Saved->PinnedQueries;
 	if (!bShowViewSettings)
 	{
@@ -696,9 +720,7 @@ void SNavigableContentView::LoadSettings()
 	bSortGridDescending = Saved->bSortGridDescending;
 	bShowFolders = Saved->bShowFolders;
 	bShowFavorites = Saved->bShowFavorites;
-	bShowSourcesPanel = Saved->bShowSourcesPanel;
 	bShowAllFolder = Saved->bShowAllFolder;
-	bShowDetailsPanel = Saved->bShowDetailsPanel;
 	Search->SetSearchBadges(Saved->SearchQueries, Saved->InactiveSearchQueries);
 }
 
@@ -724,15 +746,14 @@ void SNavigableContentView::SaveSettings()
 	Saved.bSortGridDescending = bSortGridDescending;
 	Saved.bShowFolders = bShowFolders;
 	Saved.bShowFavorites = bShowFavorites;
-	Saved.bShowSourcesPanel = bShowSourcesPanel;
 	Saved.bShowAllFolder = bShowAllFolder;
-	Saved.bShowDetailsPanel = bShowDetailsPanel;
 	Saved.bTreeAreaExpanded = bTreeAreaExpanded;
 	Saved.bFavoritesAreaExpanded = bFavoritesAreaExpanded;
-	Saved.bFiltersAreaExpanded = bFiltersAreaExpanded;
 	Saved.TreeAreaSize = TreeAreaSize;
 	Saved.FavoritesAreaSize = FavoritesAreaSize;
-	Saved.FiltersAreaSize = FiltersAreaSize;
+	// A sidebar sends no event for a drawer dragged to a new size
+	Saved.LeftSidebarState = LeftSidebar ? LeftSidebar->GetState() : LeftSidebarState;
+	Saved.RightSidebarState = RightSidebar ? RightSidebar->GetState() : RightSidebarState;
 	Saved.SearchQueries = Search->GetSearchBadgeQueries();
 	Saved.InactiveSearchQueries = Search->GetInactiveSearchBadgeQueries();
 	Saved.PinnedQueries = PinnedQueries;
@@ -822,12 +843,19 @@ const TSharedPtr<UE::Editor::ContentBrowser::IContentSource>& SNavigableContentV
 
 bool SNavigableContentView::ShowsDetailsPanel() const
 {
-	return bShowViewSettings && bShowDetailsPanel;
+	using TedsContentBrowser::Private::DetailsDrawerId;
+	return RightSidebar && (RightSidebar->IsDrawerOpened(DetailsDrawerId) || RightSidebar->IsDrawerDocked(DetailsDrawerId));
+}
+
+bool SNavigableContentView::HasFiltersPanel() const
+{
+	// The view builds the drawers for a hierarchy, after the search panel
+	return Hierarchy.IsSet();
 }
 
 bool SNavigableContentView::ShowsFiltersPanel() const
 {
-	return Hierarchy.IsSet() && bShowSourcesPanel && bFiltersAreaExpanded;
+	return LeftSidebar && LeftSidebar->IsDrawerDocked(TedsContentBrowser::Private::FiltersDrawerId);
 }
 
 TConstArrayView<FString> SNavigableContentView::GetPinnedQueries() const
@@ -2183,6 +2211,148 @@ TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView()
 {
 	const FPanelWidgets DetailsWidgets = MakePanel(UNavigableContentViewPanelFactory::GetDetailsPanelPurpose());
 	DetailsPanel = DetailsWidgets.Panel;
+	DetailsDrawerContent = DetailsWidgets.Container;
+	const FPanelWidgets FiltersWidgets = MakePanel(UNavigableContentViewPanelFactory::GetFiltersPanelPurpose());
+	FiltersPanel = FiltersWidgets.Panel;
+	// Under a header, as the areas of the Domains drawer
+	FiltersDrawerContent = SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
+		.Padding(2.f)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
+				.Padding(TedsContentBrowser::Private::SourceTreeHeaderPadding)
+				[
+					TedsContentBrowser::Private::MakeAreaHeaderTitle(LOCTEXT("FiltersHeader", "Filters"))
+				]
+			]
+			+ SVerticalBox::Slot()
+			.FillHeight(1.f)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("Brushes.Recessed"))
+				[
+					FiltersWidgets.Container
+				]
+			]
+		];
+	DomainsDrawerContent = MakeDomainsDrawerContent();
+	ContentPanelWidget = MakeContentPanel();
+
+	SAssignNew(SidebarsBox, SBox)
+		.Visibility(this, &SNavigableContentView::GetHierarchyViewVisibility);
+	BuildSidebars(/*bDetailsBelow*/ false);
+	// The panels were built before their drawers, which can be docked
+	UpdatePanelsShown();
+	return SidebarsBox.ToSharedRef();
+}
+
+void SNavigableContentView::BuildSidebars(bool bDetailsBelow)
+{
+	using namespace TedsContentBrowser::Private;
+
+	if (RightSidebar)
+	{
+		RightSidebarState = RightSidebar->GetState();
+	}
+	for (const TSharedRef<SBox>& Box : SidebarContentBoxes)
+	{
+		Box->SetContent(SNullWidget::NullWidget);
+	}
+	SidebarContentBoxes.Reset();
+	bIsDetailsDrawerBelow = bDetailsBelow;
+	TGuardValue<bool> BuildingSidebarsGuard(bIsBuildingSidebars, true);
+
+	auto MakeContentBox = [this](const TSharedPtr<SWidget>& Content, bool bIsInRightSidebar)
+	{
+		const TSharedRef<SBox> Box = SNew(SBox)
+			[
+				Content.ToSharedRef()
+			];
+		if (bIsInRightSidebar)
+		{
+			SidebarContentBoxes.Add(Box);
+		}
+		return Box;
+	};
+	auto MakeSidebar = [this](TSharedPtr<SSidebar>& OutSidebar, FSidebarState& State, ESidebarTabLocation TabLocation, float DefaultDrawerSize,
+		const TSharedRef<SWidget>& Content, TAttribute<float> MinDrawerSize = TAttribute<float>())
+	{
+		const TSharedRef<SSidebarContainer> Container = SNew(SSidebarContainer);
+		OutSidebar = SNew(SSidebar, Container)
+			.TabLocation(TabLocation)
+			.InitialDrawerSize(State.IsValid() ? State.GetDrawerSize() : DefaultDrawerSize)
+			.MinDrawerSize(MoveTemp(MinDrawerSize))
+			// Two states: a drawer slides over the items, or docks beside them
+			.DisablePin(true)
+			.AllowMultipleDocked(true)
+			.OnGetContent(FOnGetContent::CreateLambda([Content]()
+			{
+				return Content;
+			}))
+			.OnStateChanged_Lambda([this, &State](const FSidebarState& NewState)
+			{
+				State = NewState;
+				if (!bIsBuildingSidebars)
+				{
+					SaveSettings();
+				}
+				UpdatePanelsShown();
+			});
+		Container->RebuildSidebar(OutSidebar.ToSharedRef(), State);
+		return Container;
+	};
+	// Registering a drawer changes the state, so the saved states are read from copies
+	auto RegisterDrawer = [&MakeContentBox](SSidebar& Sidebar, FSidebarState SavedState, FName DrawerId, const FText& Label, FName IconName,
+		float SortOrder, bool bDockedByDefault, const TSharedPtr<SWidget>& Content, bool bIsInRightSidebar)
+	{
+		FSidebarDrawerConfig Config;
+		Config.UniqueId = DrawerId;
+		Config.SortOrder = SortOrder;
+		Config.ButtonText = Label;
+		Config.ToolTipText = Label;
+		Config.Icon = FAppStyle::GetBrush(IconName);
+		Config.OverrideContentWidget = MakeContentBox(Content, bIsInRightSidebar);
+		const FSidebarDrawerState* SavedDrawerState = SavedState.FindDrawerState(FSidebarDrawerState(DrawerId));
+		Config.InitialState = SavedDrawerState ? *SavedDrawerState : FSidebarDrawerState(DrawerId);
+		if (!SavedDrawerState)
+		{
+			Config.InitialState.bIsDocked = bDockedByDefault;
+		}
+		Sidebar.RegisterDrawer(MoveTemp(Config));
+	};
+
+	if (!LeftSidebar)
+	{
+		const FSidebarState SavedLeftState = LeftSidebarState;
+		LeftSidebarContainer = MakeSidebar(LeftSidebar, LeftSidebarState, ESidebarTabLocation::Left, LeftDrawerSize, MakeContentBox(ContentPanelWidget, false));
+		const FText DomainsLabel = Hierarchy->TreeTitle.IsEmpty() ? GetNavigableRowsDisplayName() : Hierarchy->TreeTitle;
+		RegisterDrawer(*LeftSidebar, SavedLeftState, DomainsDrawerId, DomainsLabel, "Icons.FolderClosed", 0.f, /*bDockedByDefault*/ true,
+			DomainsDrawerContent, false);
+		// In a drawer by default, so the filters show as badges until the drawer docks
+		RegisterDrawer(*LeftSidebar, SavedLeftState, FiltersDrawerId, LOCTEXT("FiltersDrawer", "Filters"), "Icons.Filter", 1.f, /*bDockedByDefault*/ false,
+			FiltersDrawerContent, false);
+	}
+	if (!bShowViewSettings)
+	{
+		SidebarsBox->SetContent(LeftSidebarContainer.ToSharedRef());
+		return;
+	}
+	const FSidebarState SavedRightState = RightSidebarState;
+	const TSharedRef<SSidebarContainer> RightContainer = MakeSidebar(RightSidebar, RightSidebarState,
+		bDetailsBelow ? ESidebarTabLocation::Bottom : ESidebarTabLocation::Right, RightDrawerSize, MakeContentBox(LeftSidebarContainer, true),
+		bDetailsBelow ? TAttribute<float>(DetailsMinHeight) : TAttribute<float>::CreateSP(this, &SNavigableContentView::GetDetailsMinWidth));
+	RegisterDrawer(*RightSidebar, SavedRightState, DetailsDrawerId, LOCTEXT("DetailsDrawer", "Details"), "Icons.Details", 0.f, /*bDockedByDefault*/ false,
+		DetailsDrawerContent, true);
+	SidebarsBox->SetContent(RightContainer);
+}
+
+TSharedRef<SWidget> SNavigableContentView::MakeDomainsDrawerContent()
+{
 	const FPanelWidgets NavigationTreeWidgets = MakePanel(UNavigableContentViewPanelFactory::GetNavigationTreePanelPurpose());
 	NavigationTreePanel = NavigationTreeWidgets.Panel;
 	const TSharedRef<SWidget> TreeArea = Hierarchy->TreeTitle.IsEmpty()
@@ -2199,7 +2369,7 @@ TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView()
 			return bAreaExpanded ? SSplitter::ESizeRule::FractionOfParent : SSplitter::ESizeRule::SizeToContent;
 		});
 	};
-	const TSharedRef<SWidget> SourcesPanel = SNew(SSplitter)
+	const TSharedRef<SWidget> Areas = SNew(SSplitter)
 		.Orientation(Orient_Vertical)
 		.Style(ContentBrowserStyle ? &ContentBrowserStyle->GetWidgetStyle<FSplitterStyle>("ContentBrowser.Splitter") : &FAppStyle::Get().GetWidgetStyle<FSplitterStyle>("Splitter"))
 		.PhysicalSplitterHandleSize(2.f)
@@ -2233,63 +2403,47 @@ TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView()
 		})
 		[
 			MakeFavoritesArea()
-		]
-		+ SSplitter::Slot()
-		.Value_Lambda([this]()
-		{
-			return FiltersAreaSize;
-		})
-		.SizeRule(MakeAreaSizeRule(bFiltersAreaExpanded))
-		.OnSlotResized_Lambda([this](float NewSize)
-		{
-			FiltersAreaSize = NewSize;
-		})
-		[
-			MakeFiltersArea()
 		];
 
-	// The splitter handle of SContentBrowser between its sources panel and its asset view
-	return SNew(SSplitter)
-		.Orientation(Orient_Horizontal)
-		.PhysicalSplitterHandleSize(2.f)
-		.Visibility(this, &SNavigableContentView::GetHierarchyViewVisibility)
-		+ SSplitter::Slot()
-		.Value(TedsContentBrowser::Private::NavigationTreeSlotSize)
+	// The sources panel border of SContentBrowser
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
+		.Padding(2.f)
 		[
-			// The sources panel border of SContentBrowser
-			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
-			.Padding(2.f)
-			.Visibility_Lambda([this]()
-			{
-				return bShowSourcesPanel ? EVisibility::Visible : EVisibility::Collapsed;
-			})
-			[
-				SourcesPanel
-			]
-		]
-		+ SSplitter::Slot()
-		.Value(TedsContentBrowser::Private::TableViewerSlotSize)
-		[
-			MakeContentPanel()
-		]
-		+ SSplitter::Slot()
-		.Value(TedsContentBrowser::Private::DetailsPanelSlotSize)
-		// The share of the slot can be narrower than the desired width of the panel, which holds its buttons
-		.MinSize_Lambda([DetailsContainer = DetailsWidgets.Container]()
-		{
-			return DetailsContainer->GetDesiredSize().X;
-		})
-		[
-			SNew(SBox)
-			.Visibility_Lambda([this]()
-			{
-				return ShowsDetailsPanel() ? EVisibility::Visible : EVisibility::Collapsed;
-			})
-			[
-				DetailsWidgets.Container
-			]
+			Areas
 		];
+}
+
+float SNavigableContentView::GetDetailsMinWidth() const
+{
+	const float ButtonsWidth = DetailsDrawerContent ? DetailsDrawerContent->GetDesiredSize().X : 0.f;
+	return FMath::Max(ButtonsWidth, TedsContentBrowser::Private::DetailsMinWidth);
+}
+
+bool SNavigableContentView::IsDetailsDrawerBelowForWidth(float Width) const
+{
+	// The docked left drawers take their share of the width beside the details
+	const float WidthBesideDetails = Width - GetDetailsMinWidth();
+	const float ItemsWidth = LeftSidebar && LeftSidebar->HasDrawerDocked()
+		? WidthBesideDetails * (1.f - LeftSidebarContainer->GetCurrentDrawerSize())
+		: WidthBesideDetails;
+	return ItemsWidth < TedsContentBrowser::Private::ItemsMinWidth;
+}
+
+void SNavigableContentView::UpdatePanelsShown()
+{
+	const bool bIsFiltersPanelShown = ShowsFiltersPanel();
+	if (bIsFiltersPanelShown != bWasFiltersPanelShown)
+	{
+		bWasFiltersPanelShown = bIsFiltersPanelShown;
+		OnFiltersPanelShownChanged.Broadcast();
+	}
+	const bool bIsDetailsPanelShown = ShowsDetailsPanel();
+	if (bIsDetailsPanelShown != bWasDetailsPanelShown)
+	{
+		bWasDetailsPanelShown = bIsDetailsPanelShown;
+		OnDetailsPanelShownChanged.Broadcast();
+	}
 }
 
 TSharedRef<SWidget> SNavigableContentView::MakeFavoritesArea()
@@ -2304,32 +2458,14 @@ TSharedRef<SWidget> SNavigableContentView::MakeFavoritesArea()
 	return FavoritesArea;
 }
 
-TSharedRef<SWidget> SNavigableContentView::MakeFiltersArea()
-{
-	const FPanelWidgets FiltersWidgets = MakePanel(UNavigableContentViewPanelFactory::GetFiltersPanelPurpose());
-	FiltersPanel = FiltersWidgets.Panel;
-	return MakeSourceTreeArea(LOCTEXT("FiltersHeader", "Filters"), FiltersWidgets.Container, bFiltersAreaExpanded);
-}
-
-void SNavigableContentView::SetAreaExpanded(bool& bExpanded, bool bIsExpanded)
-{
-	bExpanded = bIsExpanded;
-	SaveSettings();
-	if (&bExpanded == &bFiltersAreaExpanded)
-	{
-		OnFiltersPanelShownChanged.Broadcast();
-	}
-}
-
 TSharedRef<SWidget> SNavigableContentView::MakeSourceTreeArea(const FText& Title, const TSharedRef<SWidget>& Body, bool& bExpanded)
 {
-	// The header of SContentBrowserSourceTreeArea is 32 high with its padding
-	constexpr float HeaderHeight = 32.f;
 	return SNew(SExpandableArea)
 		.InitiallyCollapsed(!bExpanded)
 		.OnAreaExpansionChanged_Lambda([this, &bExpanded](bool bIsExpanded)
 		{
-			SetAreaExpanded(bExpanded, bIsExpanded);
+			bExpanded = bIsExpanded;
+			SaveSettings();
 		})
 		.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
 		.BodyBorderImage(FAppStyle::GetBrush("Brushes.Recessed"))
@@ -2337,14 +2473,7 @@ TSharedRef<SWidget> SNavigableContentView::MakeSourceTreeArea(const FText& Title
 		.Padding(FMargin(0.f, 1.f, 0.f, 0.f))
 		.HeaderContent()
 		[
-			SNew(SBox)
-			.HeightOverride(HeaderHeight - TedsContentBrowser::Private::SourceTreeHeaderPadding.GetTotalSpaceAlong<Orient_Vertical>())
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(Title)
-				.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
-			]
+			TedsContentBrowser::Private::MakeAreaHeaderTitle(Title)
 		]
 		.BodyContent()
 		[
@@ -2667,11 +2796,9 @@ TSharedRef<SWidget> SNavigableContentView::MakeSettingsMenu()
 
 	if (Hierarchy.IsSet())
 	{
-		// The entries and the texts of the Show section of SAssetView and SContentBrowser, in a section for the sources panel and a section
-		// for the view. The sources panel is the navigation tree, named by its heading when it has one
+		// The entries and the texts of the Show section of SAssetView and SContentBrowser, in a section for the Domains drawer and a
+		// section for the view. The drawers show the panels
 		MenuBuilder.BeginSection("SourcesPanelShow", LOCTEXT("ShowInSourcesPanelHeading", "Show in Sources Panel"));
-		AddShowEntry(MenuBuilder, Hierarchy->TreeTitle.IsEmpty() ? LOCTEXT("ShowSourcesPanel", "Sources Panel") : Hierarchy->TreeTitle,
-			LOCTEXT("ShowSourcesPanelToolTip", "Show or hide the sources panel"), bShowSourcesPanel);
 		AddShowEntry(MenuBuilder, LOCTEXT("ShowFavorites", "Favorites"), LOCTEXT("ShowFavoritesToolTip", "Show the favorite folders in the view?"), bShowFavorites);
 		const FText RootName = GetRootDisplayName();
 		AddShowEntry(MenuBuilder, FText::Format(LOCTEXT("ShowRootFolderFormat", "{0} Folder"), RootName),
@@ -2681,7 +2808,6 @@ TSharedRef<SWidget> SNavigableContentView::MakeSettingsMenu()
 		MenuBuilder.BeginSection("AssetViewShow", LOCTEXT("ShowInViewHeading", "Show in View"));
 		const FText FoldersName = GetNavigableRowsDisplayName();
 		AddShowEntry(MenuBuilder, FoldersName, FText::Format(LOCTEXT("ShowFoldersToolTipFormat", "Show {0} in the view as well as assets?"), FoldersName), bShowFolders);
-		AddShowEntry(MenuBuilder, LOCTEXT("ShowDetailsPanel", "Details Panel"), LOCTEXT("ShowDetailsPanelToolTip", "Show the details of the selected items on the right?"), bShowDetailsPanel);
 		MenuBuilder.EndSection();
 	}
 
@@ -2748,10 +2874,6 @@ void SNavigableContentView::SetShowSetting(bool& bShowSetting, bool bShow)
 		UpdateShownRowsKeepingSelection();
 	}
 	OnShowSettingChanged.Broadcast();
-	if (&bShowSetting == &bShowSourcesPanel)
-	{
-		OnFiltersPanelShownChanged.Broadcast();
-	}
 }
 
 FContentSourceViewParamsColumn SNavigableContentView::MakeViewParamsColumn() const
@@ -2776,6 +2898,20 @@ void SNavigableContentView::Tick(const FGeometry& AllottedGeometry, const double
 	{
 		return;
 	}
+
+	// A view too narrow for the details and the items side by side puts the Details drawer below the items. The rule reads only the
+	// width, which the place of the drawer doesn't change
+	const float Width = AllottedGeometry.GetLocalSize().X;
+	if (RightSidebar && Width > 0.f)
+	{
+		const bool bDetailsBelow = IsDetailsDrawerBelowForWidth(Width);
+		if (bDetailsBelow != bIsDetailsDrawerBelow)
+		{
+			BuildSidebars(bDetailsBelow);
+		}
+	}
+	// A sidebar sends no event when a drawer opens or closes
+	UpdatePanelsShown();
 
 	const RowHandle MappedRoot = Storage->LookupMappedRow(Hierarchy->RootLocationDomain, Hierarchy->RootLocationKey);
 	if (MappedRoot != RootLocation)

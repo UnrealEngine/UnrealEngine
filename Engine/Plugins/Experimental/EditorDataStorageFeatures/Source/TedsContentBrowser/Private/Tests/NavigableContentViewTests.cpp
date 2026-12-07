@@ -30,6 +30,8 @@
 #include "Columns/SlateDelegateColumns.h"
 #include "NavigableContentViewTestWidgets.h"
 #include "QueryStack/RowSearchNode.h"
+#include "Sidebar/SSidebar.h"
+#include "Sidebar/SSidebarContainer.h"
 #include "Widgets/ContentBrowserItemWidgetFactory.h"
 #include "Widgets/ContentSourceFavorites.h"
 #include "Widgets/ContentSourceSearch.h"
@@ -416,10 +418,63 @@ BEGIN_DEFINE_SPEC(FNavigableContentViewSpec, "Editor.TedsContentBrowser.Navigabl
 		return StaticCastSharedPtr<TedsContentBrowser::Private::SContentSourceSearchPanel>(View.SearchPanel.Pin());
 	}
 
-	// Turns on the Details Panel setting of View, as its Show entry does
-	static void ShowDetailsPanel(SNavigableContentView& View)
+	// Docks or undocks the Details drawer of View, as the menu of its tab does
+	static void ShowDetailsPanel(SNavigableContentView& View, bool bShow = true)
 	{
-		View.SetShowSetting(View.bShowDetailsPanel, true);
+		View.RightSidebar->SetDrawerDocked(TEXT("Details"), bShow);
+	}
+
+	// Docks or undocks the Filters drawer of View
+	static void ShowFiltersPanel(SNavigableContentView& View, bool bShow = true)
+	{
+		View.LeftSidebar->SetDrawerDocked(TEXT("Filters"), bShow);
+	}
+
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	// The structural audit of Slate.Invalidation.Audit over the widgets of View: the number of widgets which Slate marks as having an
+	// invalid parent, or whose parent is not the widget which holds them, which building an invalidation widget list over is Fatal.
+	// Adds the classes which don't opt into invalidation to NotSupportingClasses
+	int32 CountInvalidParents(const SNavigableContentView& View, TSet<FName>& NotSupportingClasses)
+	{
+		View.SupportsInvalidationRecursive(SWidget::EInvalidationStrategy::RecomputeSelf);
+		int32 Count = 0;
+		TArray<TSharedRef<SWidget>> Queue = { ConstCastSharedRef<SWidget>(View.AsShared()) };
+		for (int32 Index = 0; Index < Queue.Num(); ++Index)
+		{
+			const TSharedRef<SWidget> Widget = Queue[Index];
+			if (!Widget->SupportsInvalidation())
+			{
+				NotSupportingClasses.Add(Widget->GetType());
+			}
+			if (Widget->Debug_GetCachedInvalidationResult() == SWidget::ECachedInvalidationResult::InvalidParent)
+			{
+				++Count;
+			}
+			FChildren* Children = Widget->GetAllChildren();
+			for (int32 ChildIndex = 0; Children && ChildIndex < Children->Num(); ++ChildIndex)
+			{
+				const TSharedRef<SWidget> Child = Children->GetChildAt(ChildIndex);
+				if (Child == SNullWidget::NullWidget)
+				{
+					continue;
+				}
+				if (Child->GetParentWidget() != Widget)
+				{
+					AddError(FString::Printf(TEXT("%s is held by %s but its parent is %s"), *Child->GetTypeAsString(), *Widget->GetTypeAsString(),
+						Child->GetParentWidget() ? *Child->GetParentWidget()->GetTypeAsString() : TEXT("none")));
+					++Count;
+				}
+				Queue.Add(Child);
+			}
+		}
+		return Count;
+	}
+#endif
+
+	// Ticks View at Size, which sets the place of its drawers
+	static void TickViewAtSize(SNavigableContentView& View, const FVector2f& Size)
+	{
+		View.Tick(FGeometry::MakeRoot(Size, FSlateLayoutTransform()), 0.0, 0.f);
 	}
 
 	// Returns the texts of the visible text blocks inside Widget, after a prepass, which reads the bound visibilities again
@@ -1311,10 +1366,10 @@ void FNavigableContentViewSpec::Define()
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
 			View->Search->AddSearchBadge(TEXT("food:Apple"));
 			View->Search->AddSearchBadge(TEXT("kind:item"));
-			TestFalse(TEXT("The Filters area is collapsed by default"), View->ShowsFiltersPanel());
+			TestFalse(TEXT("The Filters drawer is not docked by default"), View->ShowsFiltersPanel());
 			TestEqual(TEXT("The badges while the panel is hidden"), GetBadgeQueries(*View), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
 
-			View->SetAreaExpanded(View->bFiltersAreaExpanded, true);
+			ShowFiltersPanel(*View);
 			TestTrue(TEXT("The Filters panel shows"), View->ShowsFiltersPanel());
 			TestTrue(TEXT("No badge while the panel shows the filters"), GetBadgeQueries(*View).IsEmpty());
 			const TSharedPtr<TedsContentBrowser::Private::SContentSourceFiltersPanel> FiltersPanel = GetFiltersPanel(*View);
@@ -1323,16 +1378,11 @@ void FNavigableContentViewSpec::Define()
 				TestEqual(TEXT("The filters of the panel"), FiltersPanel->GetFilterQueries(), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
 			}
 
-			// A hidden sources panel hides the Filters panel, and so does its collapsed area
-			View->SetShowSetting(View->bShowSourcesPanel, false);
-			TestEqual(TEXT("The badges come back with the sources panel hidden"), GetBadgeQueries(*View), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
-			View->SetShowSetting(View->bShowSourcesPanel, true);
-			TestTrue(TEXT("No badge with the sources panel back"), GetBadgeQueries(*View).IsEmpty());
-			View->SetAreaExpanded(View->bFiltersAreaExpanded, false);
-			TestEqual(TEXT("The badges come back with the area collapsed"), GetBadgeQueries(*View), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
+			ShowFiltersPanel(*View, false);
+			TestEqual(TEXT("The badges come back with the drawer undocked"), GetBadgeQueries(*View), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
 		});
 
-		It("ShowsOnlyTheBadgesWhichAreOnAndActsOnTheRightBadge", [this]()
+		It("ShowsOnlyTheBadgesWhichAreOnAndTurnsOffTheRightBadge", [this]()
 		{
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
 			View->Search->AddSearchBadge(TEXT("food:Apple"));
@@ -1347,17 +1397,36 @@ void FNavigableContentViewSpec::Define()
 				return;
 			}
 			// The second badge of the box is the third of the search
-			SearchPanel->OnBoxBadgeAction(1, &TedsContentBrowser::Private::FContentSourceSearch::ToggleSearchBadge);
+			SearchPanel->ToggleBoxBadge(1);
 			TestEqual(TEXT("The badge turned off leaves the box"), GetBadgeQueries(*View), TArray<FString>({ TEXT("food:Beet") }));
 			TestEqual(TEXT("It stays in the search, off"), View->Search->GetInactiveSearchBadgeQueries(), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
-			SearchPanel->OnBoxBadgeAction(0, &TedsContentBrowser::Private::FContentSourceSearch::RemoveSearchBadge);
-			TestEqual(TEXT("The removed badge is the one the box showed"), View->Search->GetSearchBadgeQueries(), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
+			SearchPanel->ToggleBoxBadge(0);
+			TestTrue(TEXT("No badge is on"), GetBadgeQueries(*View).IsEmpty());
+			TestEqual(TEXT("Every filter stays in the search"), View->Search->GetSearchBadgeQueries(), TArray<FString>({ TEXT("food:Apple"), TEXT("food:Beet"), TEXT("kind:item") }));
+		});
+
+		It("ShowsTheBadgesWhichAreOffInAViewWithNoFiltersPanel", [this]()
+		{
+			Fixture->bHasNavigationTree = false;
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			TestFalse(TEXT("A view with no hierarchy has no Filters panel"), View->HasFiltersPanel());
+			View->Search->AddSearchBadge(TEXT("food:Apple"));
+			View->Search->AddSearchBadge(TEXT("kind:item"));
+			const TSharedPtr<TedsContentBrowser::Private::SContentSourceSearchPanel> SearchPanel = GetSearchPanel(*View);
+			if (!TestTrue(TEXT("The view has a search panel"), SearchPanel.IsValid()))
+			{
+				return;
+			}
+			SearchPanel->ToggleBoxBadge(0);
+			TestEqual(TEXT("The badge turned off stays in the box"), GetBadgeQueries(*View), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
+			SearchPanel->ToggleBoxBadge(0);
+			TestEqual(TEXT("A click turns it back on"), View->Search->GetActiveSearchBadgeQueries(), TArray<FString>({ TEXT("food:Apple"), TEXT("kind:item") }));
 		});
 
 		It("ListsThePinnedFiltersThenTheOtherBadges", [this]()
 		{
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
-			View->SetAreaExpanded(View->bFiltersAreaExpanded, true);
+			ShowFiltersPanel(*View);
 			const TSharedPtr<TedsContentBrowser::Private::SContentSourceFiltersPanel> FiltersPanel = GetFiltersPanel(*View);
 			if (!TestTrue(TEXT("The view has a Filters panel"), FiltersPanel.IsValid()))
 			{
@@ -1396,7 +1465,7 @@ void FNavigableContentViewSpec::Define()
 		It("ShowsOnlyOneFilterAndInvertsAFilter", [this]()
 		{
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
-			View->SetAreaExpanded(View->bFiltersAreaExpanded, true);
+			ShowFiltersPanel(*View);
 			const TSharedPtr<TedsContentBrowser::Private::SContentSourceFiltersPanel> FiltersPanel = GetFiltersPanel(*View);
 			if (!TestTrue(TEXT("The view has a Filters panel"), FiltersPanel.IsValid()))
 			{
@@ -1415,17 +1484,127 @@ void FNavigableContentViewSpec::Define()
 			TestTrue(TEXT("Every filter is off"), View->Search->GetActiveSearchBadgeQueries().IsEmpty());
 		});
 
-		It("SavesThePinnedFiltersAndTheFiltersArea", [this]()
+		It("KeepsTheSavedFolderOfAViewMadeBeforeItsRoot", [this]()
+		{
+			const FName SettingsName = MakeSavedSettingsName();
+			FNavigableContentViewSavedSettings& Saved = UNavigableContentViewSettings::Get()->Views.FindOrAdd(SettingsName);
+			Saved.Version = FNavigableContentViewSavedSettings::CurrentVersion;
+			Saved.CurrentFolderPaths = { TEXT("Fruits") };
+			Saved.LeftSidebarState.FindOrAddDrawerState(FSidebarDrawerState(TEXT("Filters"))).bIsDocked = true;
+			Fixture->MakeView(EAssetViewType::Tile, SettingsName);
+			TestEqual(TEXT("Building the drawers saves no settings"), UNavigableContentViewSettings::Get()->Views.FindChecked(SettingsName).CurrentFolderPaths,
+				TArray<FString>({ TEXT("Fruits") }));
+		});
+
+		It("SavesThePinnedFiltersAndTheDrawers", [this]()
 		{
 			const FName SettingsName = MakeSavedSettingsName();
 			{
 				const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
-				View->SetAreaExpanded(View->bFiltersAreaExpanded, true);
+				TestTrue(TEXT("The Domains drawer is docked by default"), View->LeftSidebar->IsDrawerDocked(TEXT("Domains")));
+				View->LeftSidebar->SetDrawerDocked(TEXT("Domains"), false);
+				ShowFiltersPanel(*View);
 				View->PinFilter(TEXT("kind:item"));
 			}
 			const TSharedRef<SNavigableContentView> NextView = Fixture->MakeView(EAssetViewType::Tile, SettingsName);
 			TestTrue(TEXT("The next view shows the Filters panel"), NextView->ShowsFiltersPanel());
+			TestFalse(TEXT("The Domains drawer of the next view is not docked"), NextView->LeftSidebar->IsDrawerDocked(TEXT("Domains")));
 			TestEqual(TEXT("The pinned filters of the next view"), TArray<FString>(NextView->GetPinnedQueries()), TArray<FString>({ TEXT("kind:item") }));
+		});
+	});
+
+	Describe("Drawers", [this]()
+	{
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+		It("KeepsOneParentForEachWidgetInEachPlaceOfTheDrawers", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			TSet<FName> NotSupportingClasses;
+			auto Audit = [this, &View, &NotSupportingClasses](const TCHAR* State)
+			{
+				TestEqual(FString::Printf(TEXT("No widget with an invalid parent: %s"), State), CountInvalidParents(*View, NotSupportingClasses), 0);
+			};
+			Audit(TEXT("the Domains drawer docked"));
+			ShowFiltersPanel(*View);
+			Audit(TEXT("the Domains and Filters drawers docked"));
+			ShowDetailsPanel(*View);
+			Audit(TEXT("the Details drawer docked right of the items"));
+			TickViewAtSize(*View, FVector2f(400.f, 900.f));
+			TestTrue(TEXT("The Details drawer is below the items"), View->RightSidebar->GetTabLocation() == ESidebarTabLocation::Bottom);
+			Audit(TEXT("the Details drawer docked below the items"));
+			TickViewAtSize(*View, FVector2f(2000.f, 900.f));
+			Audit(TEXT("the Details drawer back right of the items"));
+			View->LeftSidebar->UndockAllDrawers();
+			ShowDetailsPanel(*View, false);
+			Audit(TEXT("no drawer docked"));
+			NotSupportingClasses.Sort(FNameLexicalLess());
+			AddInfo(FString::Printf(TEXT("Widget classes which don't opt into invalidation: %s"),
+				*FString::JoinBy(NotSupportingClasses, TEXT(", "), [](FName Name) { return Name.ToString(); })));
+		});
+#endif
+
+		It("IsDestroyedWithItsLastReference", [this]()
+		{
+			TWeakPtr<SNavigableContentView> WeakView;
+			TWeakPtr<SWidget> WeakLeftSidebar;
+			TWeakPtr<SWidget> WeakRightSidebar;
+			TWeakPtr<SWidget> WeakContentPanel;
+			TWeakPtr<SWidget> WeakFiltersPanel;
+			TWeakPtr<SWidget> WeakDetailsPanel;
+			TWeakPtr<SWidget> WeakNavigationTreePanel;
+			{
+				const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+				ShowFiltersPanel(*View);
+				WeakView = View;
+				WeakLeftSidebar = View->LeftSidebar;
+				WeakRightSidebar = View->RightSidebar;
+				WeakContentPanel = View->ContentPanelWidget;
+				WeakFiltersPanel = View->FiltersPanel;
+				WeakDetailsPanel = View->DetailsPanel;
+				WeakNavigationTreePanel = View->NavigationTreePanel;
+			}
+			TestFalse(TEXT("The view is destroyed"), WeakView.IsValid());
+			TestFalse(TEXT("The left sidebar is destroyed"), WeakLeftSidebar.IsValid());
+			TestFalse(TEXT("The right sidebar is destroyed"), WeakRightSidebar.IsValid());
+			TestFalse(TEXT("The content panel is destroyed"), WeakContentPanel.IsValid());
+			TestFalse(TEXT("The Filters panel is destroyed"), WeakFiltersPanel.IsValid());
+			TestFalse(TEXT("The details panel is destroyed"), WeakDetailsPanel.IsValid());
+			TestFalse(TEXT("The navigation tree is destroyed"), WeakNavigationTreePanel.IsValid());
+		});
+
+		It("PutsTheDetailsDrawerBelowTheItemsOfAViewTooNarrowForBoth", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			ShowDetailsPanel(*View);
+			const TSharedPtr<SSidebar> LeftSidebar = View->LeftSidebar;
+			const TSharedPtr<SWidget> DetailsPanel = View->DetailsPanel.Pin();
+			if (!TestTrue(TEXT("The view has a details panel"), DetailsPanel.IsValid()))
+			{
+				return;
+			}
+			// The Domains drawer is docked at its default share of the width
+			const float DetailsMinWidth = View->GetDetailsMinWidth();
+			TestTrue(TEXT("The details are at least 250 wide"), DetailsMinWidth >= 250.f);
+			const float LeftShare = View->LeftSidebarContainer->GetCurrentDrawerSize();
+			// The left drawers take their share of the width beside the details
+			const float BothWidth = DetailsMinWidth + 300.f / (1.f - LeftShare);
+			TestTrue(TEXT("The Details drawer is on the right"), View->RightSidebar->GetTabLocation() == ESidebarTabLocation::Right);
+			TestEqual(TEXT("Right of the items, the drawer keeps the width of the details"), View->RightSidebar->GetMinDrawerSize(), DetailsMinWidth);
+
+			TickViewAtSize(*View, FVector2f(BothWidth + 10.f, 300.f));
+			TestTrue(TEXT("A view wide enough for both keeps the Details drawer on the right, however short"), View->RightSidebar->GetTabLocation() == ESidebarTabLocation::Right);
+			TickViewAtSize(*View, FVector2f(BothWidth - 10.f, 2000.f));
+			TestTrue(TEXT("A view too narrow for both puts the Details drawer below the items"), View->RightSidebar->GetTabLocation() == ESidebarTabLocation::Bottom);
+			TestEqual(TEXT("Below the items, the drawer keeps the height of the details"), View->RightSidebar->GetMinDrawerSize(), 160.f);
+			TestTrue(TEXT("The left drawers stay, on the left"), View->LeftSidebar == LeftSidebar && LeftSidebar->GetTabLocation() == ESidebarTabLocation::Left);
+			TestTrue(TEXT("The details panel still shows"), View->ShowsDetailsPanel());
+			TestTrue(TEXT("The drawer keeps its panel"), View->DetailsPanel.Pin() == DetailsPanel && DetailsPanel->GetParentWidget().IsValid());
+
+			// The width which the left drawers took goes to the items
+			LeftSidebar->SetDrawerDocked(TEXT("Domains"), false);
+			TickViewAtSize(*View, FVector2f(BothWidth - 10.f, 2000.f));
+			TestTrue(TEXT("With no left drawer docked, the Details drawer is on the right again"), View->RightSidebar->GetTabLocation() == ESidebarTabLocation::Right);
+			TestTrue(TEXT("The details panel still shows"), View->ShowsDetailsPanel());
 		});
 	});
 
@@ -1792,7 +1971,7 @@ void FNavigableContentViewSpec::Define()
 
 	Describe("Details", [this]()
 	{
-		It("ShowsTheSelectedRowsElseTheCurrentFolderOnceTheSettingIsOn", [this]()
+		It("ShowsTheSelectedRowsElseTheCurrentFolderOnceTheDrawerIsDocked", [this]()
 		{
 			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
@@ -1805,7 +1984,7 @@ void FNavigableContentViewSpec::Define()
 				return;
 			}
 			View->NavigateToFolders({ Fruits });
-			TestFalse(TEXT("The panel is off by default"), View->ShowsDetailsPanel());
+			TestFalse(TEXT("The Details drawer is not docked by default"), View->ShowsDetailsPanel());
 			TestTrue(TEXT("A hidden panel builds no details"), Panel->DetailsRows.IsEmpty());
 
 			ShowDetailsPanel(*View);
@@ -1827,14 +2006,14 @@ void FNavigableContentViewSpec::Define()
 			View->ClearSelection();
 			TestEqual(TEXT("The current folder again"), Panel->DetailsRows, TArray<RowHandle>({ Fruits }));
 
-			View->SetShowSetting(View->bShowDetailsPanel, false);
+			ShowDetailsPanel(*View, false);
 			TestTrue(TEXT("A hidden panel keeps no details"), Panel->DetailsRows.IsEmpty());
 			TestFalse(TEXT("A hidden panel keeps no name"), GetVisibleTexts(GetShownDetails(*View)).Contains(TEXT("Fruits")));
 			ShowDetailsPanel(*View);
 			TestEqual(TEXT("The details again once the panel shows"), Panel->DetailsRows, TArray<RowHandle>({ Fruits }));
 		});
 
-		It("SummarizesTheRowsInsideTheRootWithNoSelection", [this]()
+		It("ShowsNoDetailsForTheRootWithNoSelection", [this]()
 		{
 			Fixture->AddItem(TEXT("Apple"), Fixture->Root);
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
@@ -1846,8 +2025,10 @@ void FNavigableContentViewSpec::Define()
 				return;
 			}
 			UpdateShownRows(*View);
-			TestTrue(TEXT("The root, which has no details constructor, shows a summary"), Panel->bIsRootSummary);
 			TestEqual(TEXT("The root as the details row"), Panel->DetailsRows, TArray<RowHandle>({ Fixture->Root }));
+			const TArray<FString> Texts = GetVisibleTexts(GetShownDetails(*View));
+			TestTrue(TEXT("The root, which has no details constructor, shows no details"), Texts.Contains(TEXT("Select an item to see its details")));
+			TestFalse(TEXT("No summary of the rows inside the root"), Texts.Contains(TEXT("Apple")));
 		});
 
 		It("BuildsTheDetailsAgainWhenTheContentSourceChangesTheirRow", [this]()
@@ -1883,7 +2064,7 @@ void FNavigableContentViewSpec::Define()
 				FName(FNavigableContentViewTestPathColumnDummyTag::StaticStruct()->GetPathName()) }));
 		});
 
-		It("SavesTheDetailsPanelSetting", [this]()
+		It("SavesTheDetailsDrawer", [this]()
 		{
 			const FName SettingsName = MakeSavedSettingsName();
 			{
@@ -1891,6 +2072,37 @@ void FNavigableContentViewSpec::Define()
 				ShowDetailsPanel(*View);
 			}
 			TestTrue(TEXT("The next view shows the panel"), Fixture->MakeView(EAssetViewType::Tile, SettingsName)->ShowsDetailsPanel());
+		});
+
+		It("KeepsHalfTheHeightOfShortDetailsForTheLinesUnderThePreview", [this]()
+		{
+			using namespace UE::Editor::ContentBrowser;
+
+			FItemDetails ItemDetails;
+			ItemDetails.Name = FText::FromString(TEXT("Apple"));
+			ItemDetails.Properties.Add({ .Id = TEXT("Size"), .Label = FText::FromString(TEXT("Size")), .Value = FText::FromString(TEXT("Small")) });
+			const TSharedRef<SWidget> Details = MakeItemDetailsWidget(MoveTemp(ItemDetails), FGenericMetaDataView(UE::Editor::DataStorage::FMetaData()));
+			Details->SlatePrepass(1.f);
+			auto ArrangeAt = [&Details](const FVector2f& Size)
+			{
+				FArrangedChildren Arranged(EVisibility::Visible);
+				Details->ArrangeChildren(FGeometry::MakeRoot(Size, FSlateLayoutTransform()), Arranged);
+				return Arranged;
+			};
+
+			const FArrangedChildren Tall = ArrangeAt(FVector2f(300.f, 800.f));
+			if (TestTrue(TEXT("The preview and the lines"), Tall.Num() >= 2))
+			{
+				TestEqual(TEXT("The full preview"), Tall[0].Geometry.GetLocalSize().Y, 256.f);
+				TestEqual(TEXT("The lines are below the preview"), Tall[1].Geometry.Position.Y, 256.f + 8.f);
+			}
+			// Short and wide, as a Details drawer below the items
+			const FArrangedChildren Short = ArrangeAt(FVector2f(900.f, 200.f));
+			if (TestTrue(TEXT("The preview and the lines of short details"), Short.Num() >= 2))
+			{
+				TestEqual(TEXT("The preview takes half the height of short details"), Short[0].Geometry.GetLocalSize().Y, 100.f);
+				TestEqual(TEXT("The lines stay below the preview"), Short[1].Geometry.Position, FVector2f(0.f, 108.f));
+			}
 		});
 
 		It("ShowsTheLinesWhichTheLayoutOfTheirTypeShowsForEachContentSource", [this]()
