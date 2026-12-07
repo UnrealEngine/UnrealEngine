@@ -5,6 +5,7 @@
 #include "Algo/AllOf.h"
 #include "Algo/Find.h"
 #include "CoreGlobals.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "IO/IoStatus.h"
@@ -169,7 +170,16 @@ static void FindTocFiles(const FString& WildCard, TArray<FString>& OutFiles)
 
 		Sb.Reset();
 		Sb << FPaths::ProjectContentDir() << TEXT("Paks/") << FileName;
-		OutFiles.Add(Sb.ToString());
+		FString FilePath = Sb.ToString();
+
+		// The skip wildcards match the container's mountable file, which has the FPakFileExt::Pak extension
+		if (UE::IsSkippedStartupContainerFile(FPaths::ChangeExtension(FilePath, FPakFileExt::Pak)))
+		{
+			UE_LOGF(LogIoStoreOnDemand, Display, "Skipping on-demand TOC '%ls', it matches the skip wildcard '%ls'", *FilePath, UE::GetSkipStartupContainersWildCard());
+			continue;
+		}
+
+		OutFiles.Add(MoveTemp(FilePath));
 	}
 }
 

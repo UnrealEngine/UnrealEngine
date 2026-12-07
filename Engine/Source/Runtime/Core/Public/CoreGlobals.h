@@ -854,6 +854,24 @@ namespace UE {
 	bool CORE_API IsUsingPakFiles();
 }
 
+namespace UE
+{
+/** Get the '+' separated wildcards of containers that are never mounted by a directory scan. */
+CORE_API const TCHAR* GetSkipStartupContainersWildCard();
+
+/**
+ * True if the filename matches one of the skip wildcards.
+ * Wildcards with an extension have it changed to FPakFileExt::Pak, so pass other container files, such as .uondemandtoc, with that extension.
+ */
+CORE_API bool IsSkippedStartupContainerFile(const FString& ContainerFilename);
+} // namespace UE
+
+namespace UE::Private
+{
+/** Sets the skip wildcards. Not thread safe, only call during platform file initialization. */
+CORE_API void SetSkipStartupContainersWildCard(const FString& WildCard);
+} // namespace UE::Private
+
 /* Used to wrap around null checks with `this` which should be optimized out when not using -fno-delete-null-pointer-checks.
  * The aim is to give the opportunity to the client code to fix any potential causes of `this` being null and stop relying
  * on undefined behavior.

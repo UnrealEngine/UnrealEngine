@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IPlatformFilePak.h"
+#include "CoreGlobals.h"
 #include "HAL/FileManager.h"
 #include "IO/IoDispatcherInternal.h"
 #include "IO/PlatformIoDispatcher.h"
@@ -95,23 +96,7 @@ bool FPakPlatformFile::bMountFailOnMissingUtoc = true;
 #define MOUNT_STARTUP_PAKS_WILDCARD ALL_PAKS_WILDCARD
 #endif
 
-// '+' separated wildcards. Paks matching any of them are left out of every directory scan mount and of the bulk install bundle source
-// -SkipStartupPaksWildCard= overrides the list.
-// They can still be mounted explicitly by path, e.g. by another install bundle source.
-#ifndef SKIP_STARTUP_PAKS_WILDCARD
-#define SKIP_STARTUP_PAKS_WILDCARD ""
-#endif
-
 static FString GMountStartupPaksWildCard = TEXT(MOUNT_STARTUP_PAKS_WILDCARD);
-static FString GSkipStartupPaksWildCard = TEXT(SKIP_STARTUP_PAKS_WILDCARD);
-
-// GSkipStartupPaksWildCard split on '+', so per-file checks don't reparse it
-static TArray<FString> GSkipStartupPaksWildCards = []()
-{
-	TArray<FString> WildCards;
-	GSkipStartupPaksWildCard.ParseIntoArray(WildCards, TEXT("+"), true);
-	return WildCards;
-}();
 
 bool ShouldCheckPak()
 {
@@ -5908,9 +5893,9 @@ void FPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFile, cons
 					}
 #endif
 
-					if (FPakPlatformFile::IsSkippedStartupPakFile(Filename))
+					if (UE::IsSkippedStartupContainerFile(Filename))
 					{
-						UE_LOGF(LogPakFile, Display, "Skipping pak file %ls, it matches the skip wildcard %ls.", *Filename, *GSkipStartupPaksWildCard);
+						UE_LOGF(LogPakFile, Display, "Skipping pak file %ls, it matches the skip wildcard %ls.", *Filename, UE::GetSkipStartupContainersWildCard());
 						return true;
 					}
 
@@ -7255,34 +7240,10 @@ void FPakPlatformFile::SetMountStartupPaksWildCard(const FString& WildCard)
 	GMountStartupPaksWildCard = WildCard;
 }
 
-const TCHAR* FPakPlatformFile::GetSkipStartupPaksWildCard()
-{
-	return *GSkipStartupPaksWildCard;
-}
-
-void FPakPlatformFile::SetSkipStartupPaksWildCard(const FString& WildCard)
-{
-	GSkipStartupPaksWildCard = WildCard;
-	GSkipStartupPaksWildCards.Reset();
-	GSkipStartupPaksWildCard.ParseIntoArray(GSkipStartupPaksWildCards, TEXT("+"), true);
-}
-
-bool FPakPlatformFile::IsSkippedStartupPakFile(const FString& PakFilename)
-{
-	for (const FString& WildCard : GSkipStartupPaksWildCards)
-	{
-		if (PakFilename.MatchesWildcard(WildCard))
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
 void FPakPlatformFile::ConfigureStartupWildcards(const TCHAR* CmdLine)
 {
 	FString MountStartupPaksWildCard = GMountStartupPaksWildCard;
-	FString SkipStartupPaksWildCard = GSkipStartupPaksWildCard;
+	FString SkipStartupPaksWildCard = UE::GetSkipStartupContainersWildCard();
 #if !UE_BUILD_SHIPPING
 	FParse::Value(CmdLine, TEXT("StartupPaksWildcard="), MountStartupPaksWildCard);
 	FParse::Value(CmdLine, TEXT("SkipStartupPaksWildCard="), SkipStartupPaksWildCard);
@@ -7296,7 +7257,7 @@ void FPakPlatformFile::ConfigureStartupWildcards(const TCHAR* CmdLine)
 	{
 		WildCard = FPaths::ChangeExtension(WildCard, FPakFileExt::Pak);
 	}
-	SetSkipStartupPaksWildCard(FString::Join(SkipWildCards, TEXT("+")));
+	UE::Private::SetSkipStartupContainersWildCard(FString::Join(SkipWildCards, TEXT("+")));
 }
 
 

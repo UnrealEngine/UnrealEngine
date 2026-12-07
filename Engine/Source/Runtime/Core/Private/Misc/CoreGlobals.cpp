@@ -235,7 +235,7 @@ bool					GFirstFrameIntraFrameDebugging	= false;
 bool					GEdSelectionLock				= false;					/* Are selections locked? (you can't select/deselect additional actors) */
 bool					GIsClient						= false;					/* Whether engine was launched as a client */
 bool					GIsServer						= false;					/* Whether engine was launched as a server, true if GIsClient */
-TSAN_ATOMIC(bool)		GIsCriticalError				= false;					/* An appError() has occured */
+TSAN_ATOMIC(bool)		GIsCriticalError				= false;					/* An appError() has occurred */
 bool					GIsGuarded						= false;					/* Whether execution is happening within main()/WinMain()'s try/catch handler */
 TSAN_ATOMIC(bool)		GIsRunning(false);											/* Whether execution is happening within MainLoop() */
 FIsDuplicatingClassForReinstancing	GIsDuplicatingClassForReinstancing;					        /* Whether we are currently using SDO on a UClass or CDO for live reinstancing */
@@ -1086,6 +1086,56 @@ bool IsUsingPakFiles()
 }
 
 }
+
+/** '+' separated wildcards of containers that are not mounted by directory scans. They can still be mounted by path. */
+#ifndef SKIP_STARTUP_PAKS_WILDCARD
+#define SKIP_STARTUP_PAKS_WILDCARD ""
+#endif
+
+static FString GSkipStartupContainersWildCard = TEXT(SKIP_STARTUP_PAKS_WILDCARD);
+
+/** GSkipStartupContainersWildCard split on '+' */
+static TArray<FString> GSkipStartupContainersWildCards = []()
+{
+	TArray<FString> WildCards;
+	GSkipStartupContainersWildCard.ParseIntoArray(WildCards, TEXT("+"), true);
+	return WildCards;
+}();
+
+namespace UE
+{
+
+const TCHAR* GetSkipStartupContainersWildCard()
+{
+	return *GSkipStartupContainersWildCard;
+}
+
+bool IsSkippedStartupContainerFile(const FString& ContainerFilename)
+{
+	for (const FString& WildCard : GSkipStartupContainersWildCards)
+	{
+		if (ContainerFilename.MatchesWildcard(WildCard))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+} // namespace UE
+
+namespace UE::Private
+{
+
+void SetSkipStartupContainersWildCard(const FString& WildCard)
+{
+	GSkipStartupContainersWildCard = WildCard;
+	GSkipStartupContainersWildCards.Reset();
+	GSkipStartupContainersWildCard.ParseIntoArray(GSkipStartupContainersWildCards, TEXT("+"), true);
+}
+
+} // namespace UE::Private
 
 bool IsThisNotNull(const void* This, const ANSICHAR* Function)
 {

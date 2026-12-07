@@ -2142,15 +2142,6 @@ public:
 	/** Overrides the wildcard used for searching paks. Call before initialization */
 	PAKFILE_API static void SetMountStartupPaksWildCard(const FString& WildCard);
 
-	/** Get the '+' separated wildcards of paks that are never mounted by a directory scan, at startup or later */
-	PAKFILE_API static const TCHAR* GetSkipStartupPaksWildCard();
-
-	/** Overrides the '+' separated skip wildcards. Call before initialization */
-	PAKFILE_API static void SetSkipStartupPaksWildCard(const FString& WildCard);
-
-	/** True if the pak file matches one of the skip wildcards, so neither directory scan mounts nor the bulk install bundle source mount it */
-	PAKFILE_API static bool IsSkippedStartupPakFile(const FString& PakFilename);
-
 	/** Gets all pak file locations. */
 	PAKFILE_API static void GetPakFolders(const TCHAR* CmdLine, TArray<FString>& OutPakFolders);
 

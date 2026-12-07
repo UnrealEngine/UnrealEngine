@@ -3,6 +3,7 @@
 #include "InstallBundleSourceBulk.h"
 
 #include "Algo/AnyOf.h"
+#include "CoreGlobals.h"
 #include "DefaultInstallBundleManagerPrivate.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformFile.h"
@@ -323,9 +324,9 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 		for (int i = 0; i < FoundFiles->Num();)
 		{
 			const FString& File = (*FoundFiles)[i];
-			if (FPakPlatformFile::IsSkippedStartupPakFile(File))
+			if (UE::IsSkippedStartupContainerFile(File))
 			{
-				LOG_SOURCE_BULK(Display, "Skipping %ls, it matches the skip wildcard %ls", *File, FPakPlatformFile::GetSkipStartupPaksWildCard());
+				LOG_SOURCE_BULK(Display, "Skipping %ls, it matches the skip wildcard %ls", *File, UE::GetSkipStartupContainersWildCard());
 				FoundFiles->RemoveAtSwap(i);
 			}
 			else if (File.MatchesWildcard(FPakPlatformFile::GetMountStartupPaksWildCard()))
