@@ -9,21 +9,8 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "RenderUtils.h"
-#include "Modules/ModuleManager.h"
 #include "RenderingThread.h"
 #include "RHIResourceReplace.h"
-
-#if WITH_EDITOR
-#include "MeshUtilities.h"
-template<typename IndexDataType, typename Allocator>
-void CacheOptimizeIndexBuffer(TArray<IndexDataType,Allocator>& Indices)
-{
-	TArray<IndexDataType> TempIndices(Indices);
-	IMeshUtilities& MeshUtilities = FModuleManager::LoadModuleChecked<IMeshUtilities>("MeshUtilities");
-	MeshUtilities.CacheOptimizeIndexBuffer(TempIndices);
-	Indices = TempIndices;
-}
-#endif // #if WITH_EDITOR
 
 /**
  * Whether buffers should have ShaderResource usage flag, so that systems can optionally opt in to create SRVs for them 
@@ -39,16 +26,6 @@ static bool AreIndexBuffersShaderResources(EShaderPlatform ShaderPlatform)
 /*-----------------------------------------------------------------------------
 FRawIndexBuffer
 -----------------------------------------------------------------------------*/
-
-/**
-* Orders a triangle list for better vertex cache coherency.
-*/
-void FRawIndexBuffer::CacheOptimize()
-{
-#if WITH_EDITOR
-	CacheOptimizeIndexBuffer(Indices);
-#endif
-}
 
 void FRawIndexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
@@ -78,16 +55,6 @@ FArchive& operator<<(FArchive& Ar,FRawIndexBuffer& I)
 /*-----------------------------------------------------------------------------
 	FRawIndexBuffer16or32
 -----------------------------------------------------------------------------*/
-
-/**
-* Orders a triangle list for better vertex cache coherency.
-*/
-void FRawIndexBuffer16or32::CacheOptimize()
-{
-#if WITH_EDITOR
-	CacheOptimizeIndexBuffer(Indices);
-#endif
-}
 
 void FRawIndexBuffer16or32::ComputeIndexWidth()
 {
@@ -547,15 +514,4 @@ FBufferRHIRef FRawStaticIndexBuffer16or32Interface::CreateRHIIndexBufferInternal
 FRawStaticIndexBuffer16or32
 -----------------------------------------------------------------------------*/
 
-/**
-* Orders a triangle list for better vertex cache coherency.
-*/
-template <typename INDEX_TYPE>
-void FRawStaticIndexBuffer16or32<INDEX_TYPE>::CacheOptimize()
-{
-#if WITH_EDITOR
-	CacheOptimizeIndexBuffer(Indices);
-	CachedNumIndices = Indices.Num();
-#endif
-}
 

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
+#include "UObject/ObjectMacros.h"
 #include "MeshUVChannelInfo.generated.h"
 
 #define UE_API RENDERASSETS_API

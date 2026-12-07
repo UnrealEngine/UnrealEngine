@@ -4,12 +4,11 @@
 
 #include "Components.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "EngineUtils.h"
-#include "LocalVertexFactory.h"
-#include "MeshUVChannelInfo.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
+#include "RHICommandList.h"
 #include "RHIResourceReplace.h"
 #include "StaticMeshVertexData.h"
+#include "StripDataFlags.h"
 
 	
 static uint32 GetNumTexCoordInVertexBuffer(uint32 NumTexCoords, uint32 NumVertices)

@@ -6,6 +6,8 @@
 #include "RenderResource.h"
 #include "RHIFwd.h"
 
+#define UE_API RENDERASSETS_API
+
 class FPositionVertexData;
 struct FStaticMeshBuildVertex;
 struct FConstMeshBuildVertexView;
@@ -28,30 +30,30 @@ class FPositionVertexBuffer : public FVertexBuffer
 public:
 
 	/** Default constructor. */
-	ENGINE_API FPositionVertexBuffer();
+	UE_API FPositionVertexBuffer();
 
 	/** Destructor. */
-	ENGINE_API ~FPositionVertexBuffer();
+	UE_API ~FPositionVertexBuffer();
 
 	/** Delete existing resources */
-	ENGINE_API void CleanUp();
+	UE_API void CleanUp();
 
-	void ENGINE_API Init(uint32 NumVertices, bool bInNeedsCPUAccess = true);
+	UE_API void Init(uint32 NumVertices, bool bInNeedsCPUAccess = true);
 
 	/**
 	* Initializes the buffer with the given vertices, used to convert legacy layouts.
 	* @param InVertices - The vertices to initialize the buffer with.
 	*/
-	ENGINE_API void Init(const TArray<FStaticMeshBuildVertex>& InVertices, bool bInNeedsCPUAccess = true);
-	ENGINE_API void Init(const FConstMeshBuildVertexView& InVertices, bool bInNeedsCPUAccess = true);
+	UE_API void Init(const TArray<FStaticMeshBuildVertex>& InVertices, bool bInNeedsCPUAccess = true);
+	UE_API void Init(const FConstMeshBuildVertexView& InVertices, bool bInNeedsCPUAccess = true);
 	
 	/**
 	* Initializes this vertex buffer with the contents of the given vertex buffer.
 	* @param InVertexBuffer - The vertex buffer to initialize from.
 	*/
-	ENGINE_API void Init(const FPositionVertexBuffer& InVertexBuffer, bool bInNeedsCPUAccess = true);
+	void Init(const FPositionVertexBuffer& InVertexBuffer, bool bInNeedsCPUAccess = true);
 
-	ENGINE_API void Init(const TArray<FVector3f>& InPositions, bool bInNeedsCPUAccess = true);
+	UE_API void Init(const TArray<FVector3f>& InPositions, bool bInNeedsCPUAccess = true);
 
 	/**
 	 * Appends the specified vertices to the end of the buffer
@@ -60,7 +62,7 @@ public:
 	 * @param	NumVerticesToAppend		How many vertices should be added
 	 * @return	true if append operation is successful
 	 */
-	ENGINE_API bool AppendVertices( const FStaticMeshBuildVertex* Vertices, const uint32 NumVerticesToAppend );
+	bool AppendVertices( const FStaticMeshBuildVertex* Vertices, const uint32 NumVerticesToAppend );
 
 	/**
 	* Serializer
@@ -68,18 +70,18 @@ public:
 	* @param	Ar					Archive to serialize with
 	* @param	bInNeedsCPUAccess	Whether the elements need to be accessed by the CPU
 	*/
-	ENGINE_API void Serialize(FArchive& Ar, bool bInNeedsCPUAccess);
+	UE_API void Serialize(FArchive& Ar, bool bInNeedsCPUAccess);
 
-	void SerializeMetaData(FArchive& Ar);
+	UE_API void SerializeMetaData(FArchive& Ar);
 
-	ENGINE_API void SetMetaData(uint32 InStride, uint32 InNumVertices);
+	UE_API void SetMetaData(uint32 InStride, uint32 InNumVertices);
 
-	void ClearMetaData();
+	UE_API void ClearMetaData();
 
 	/**
 	* Specialized assignment operator, only used when importing LOD's.
 	*/
-	ENGINE_API void operator=(const FPositionVertexBuffer &Other);
+	UE_API void operator=(const FPositionVertexBuffer &Other);
 
 	// Vertex data accessors.
 	inline FVector3f& VertexPosition(uint32 VertexIndex)
@@ -101,23 +103,23 @@ public:
 	{
 		return NumVertices;
 	}
-	ENGINE_API bool GetAllowCPUAccess() const;
+	UE_API bool GetAllowCPUAccess() const;
 	
 	inline SIZE_T GetAllocatedSize() const { return (Data != nullptr) ? Stride * NumVertices : 0; }
 
 	/** Create an RHI vertex buffer with CPU data. CPU data may be discarded after creation (see TResourceArray::Discard) */
-	FBufferRHIRef CreateRHIBuffer(FRHICommandListBase& RHICmdList);
+	UE_API FBufferRHIRef CreateRHIBuffer(FRHICommandListBase& RHICmdList);
 
 	/** Similar to Init/ReleaseRHI but only update existing SRV so references to the SRV stays valid */
-	void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, FRHIResourceReplaceBatcher& Batcher);
-	void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
+	UE_API void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, FRHIResourceReplaceBatcher& Batcher);
+	UE_API void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
 
 	// FRenderResource interface.
-	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-	ENGINE_API virtual void ReleaseRHI() override;
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	virtual void ReleaseRHI() override;
 	virtual FString GetFriendlyName() const override { return TEXT("PositionOnly Static-mesh vertices"); }
 
-	ENGINE_API void BindPositionVertexBuffer(const class FVertexFactory* VertexFactory, struct FStaticMeshDataType& Data) const;
+	UE_API void BindPositionVertexBuffer(const class FVertexFactory* VertexFactory, struct FStaticMeshDataType& Data) const;
 
 	void* GetVertexData() { return Data; }
 	const void* GetVertexData() const { return Data; }
@@ -146,4 +148,4 @@ private:
 	void AllocateData(bool bInNeedsCPUAccess = true);
 };
 
-
+#undef UE_API

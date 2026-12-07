@@ -12,17 +12,14 @@
 #include "RenderResource.h"
 #include "Containers/DynamicRHIResourceArray.h"
 
+#define UE_API RENDERASSETS_API
+
 
 class FRawIndexBuffer : public FIndexBuffer
 {
 public:
 
 	TArray<uint16> Indices;
-
-	/**
-	 * Orders a triangle list for better vertex cache coherency.
-	 */
-	void CacheOptimize();
 
 	// FRenderResource interface.
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
@@ -43,14 +40,9 @@ public:
 	TArray<uint32> Indices;
 
 	/**
-	 * Orders a triangle list for better vertex cache coherency.
-	 */
-	void CacheOptimize();
-
-	/**
 	 * Computes whether index buffer should be 32 bit
 	 */
-	void ComputeIndexWidth();
+	UE_API void ComputeIndexWidth();
 
 	/**
 	 * Forces (or not) usage of 32 bits indices. No validation is made as to whether Indices can all be stored in 16 bits indices (if bIn32Bit == false) or not : 
@@ -59,7 +51,7 @@ public:
 	void ForceUse32Bit(bool bIn32Bit) { b32Bit = bIn32Bit; }
 
 	// FRenderResource interface.
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	UE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 
 	// Serialization.
 	friend FArchive& operator<<(FArchive& Ar,FRawIndexBuffer16or32& I);
@@ -133,8 +125,8 @@ public:
 	 * Initialization constructor.
 	 * @param InNeedsCPUAccess	True if resource array data should be accessible by the CPU.
 	 */
-	ENGINE_API FRawStaticIndexBuffer(bool InNeedsCPUAccess=false);
-	ENGINE_API virtual ~FRawStaticIndexBuffer();
+	UE_API FRawStaticIndexBuffer(bool InNeedsCPUAccess=false);
+	UE_API virtual ~FRawStaticIndexBuffer();
 
 	/**
 	 * Copy everything, keeping reference to the same RHI resources.
@@ -175,7 +167,7 @@ public:
 	 * @param InIndices		The new indices to copy in to the buffer.
 	 * @param DesiredStride	The desired stride (16 or 32 bits).
 	 */
-	ENGINE_API void SetIndices(const TArray<uint32>& InIndices, EIndexBufferStride::Type DesiredStride);
+	UE_API void SetIndices(const TArray<uint32>& InIndices, EIndexBufferStride::Type DesiredStride);
 
 	/**
 	 * Insert indices at the given position in the buffer
@@ -183,14 +175,14 @@ public:
 	 * @param	IndicesToAppend		Pointer to the array of indices to insert
 	 * @param	NumIndicesToAppend	How many indices are in the IndicesToAppend array
 	 */
-	ENGINE_API void InsertIndices( const uint32 At, const uint32* IndicesToAppend, const uint32 NumIndicesToAppend );
+	void InsertIndices( const uint32 At, const uint32* IndicesToAppend, const uint32 NumIndicesToAppend );
 
 	/**
 	 * Append indices to the end of the buffer
 	 * @param	IndicesToAppend		Pointer to the array of indices to add to the end
 	 * @param	NumIndicesToAppend	How many indices are in the IndicesToAppend array
 	 */
-	ENGINE_API void AppendIndices( const uint32* IndicesToAppend, const uint32 NumIndicesToAppend );
+	void AppendIndices( const uint32* IndicesToAppend, const uint32 NumIndicesToAppend );
 
 	/** @return Gets a specific index value */
 	inline uint32 GetIndex( const uint32 At ) const
@@ -218,14 +210,14 @@ public:
 	 * @param	At	The index of the first index to remove
 	 * @param	NumIndicesToRemove	How many indices to remove
 	 */
-	ENGINE_API void RemoveIndicesAt( const uint32 At, const uint32 NumIndicesToRemove );
+	void RemoveIndicesAt( const uint32 At, const uint32 NumIndicesToRemove );
 
 	/**
 	 * Retrieve a copy of the indices in this buffer. Only valid if created with
 	 * NeedsCPUAccess set to true or the resource has not yet been initialized.
 	 * @param OutIndices	Array in which to store the copy of the indices.
 	 */
-	ENGINE_API void GetCopy(TArray<uint32>& OutIndices) const;
+	UE_API void GetCopy(TArray<uint32>& OutIndices) const;
 
 	/** Expands the 16bit index buffer to 32bit */
 	void ExpandTo32Bit();
@@ -234,13 +226,13 @@ public:
 	 * Get the direct read access to index data 
 	 * Only valid if NeedsCPUAccess = true and indices are 16 bit
 	 */
-	ENGINE_API const uint16* AccessStream16() const;
+	UE_API const uint16* AccessStream16() const;
 
 	/**
 	 * Get the direct read access to index data
 	 * Only valid if NeedsCPUAccess = true and indices are 32 bit
 	 */
-	ENGINE_API const uint32* AccessStream32() const;
+	UE_API const uint32* AccessStream32() const;
 
 	/**
 	 * Retrieves an array view in to the index buffer. The array view allows code
@@ -250,7 +242,7 @@ public:
 	 *		  OR the resource has not yet been initialized
 	 *		  AND SetIndices has not been called since.
 	 */
-	ENGINE_API FIndexArrayView GetArrayView() const;
+	UE_API FIndexArrayView GetArrayView() const;
 
 	/**
 	 * Computes the number of indices stored in this buffer.
@@ -277,34 +269,34 @@ public:
 	int32 GetIndexDataSize() const { return IndexStorage.Num(); }
 
 	/** Create an RHI index buffer with CPU data. CPU data may be discarded after creation (see TResourceArray::Discard) */
-	FBufferRHIRef CreateRHIBuffer(FRHICommandListBase& RHICmdList);
+	UE_API FBufferRHIRef CreateRHIBuffer(FRHICommandListBase& RHICmdList);
 
 	/** Take over ownership of IntermediateBuffer */
-	void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, FRHIResourceReplaceBatcher& Batcher);
+	UE_API void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, FRHIResourceReplaceBatcher& Batcher);
 
 	/** Release any GPU resource owned by the RHI object */
-	void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
+	UE_API void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
 
 	/**
 	 * Serialization.
 	 * @param	Ar				Archive to serialize with
 	 * @param	bNeedsCPUAccess	Whether the elements need to be accessed by the CPU
 	 */
-	ENGINE_API void Serialize(FArchive& Ar, bool bNeedsCPUAccess);
+	UE_API void Serialize(FArchive& Ar, bool bNeedsCPUAccess);
 
 	/** Serialize only meta data (e.g. number of indices) but not the actual index data */
-	void SerializeMetaData(FArchive& Ar);
+	UE_API void SerializeMetaData(FArchive& Ar);
 
-	void ClearMetaData();
+	UE_API void ClearMetaData();
 
     /**
      * Discard
      * discards the serialized data when it is not needed
      */
-    void Discard();
+    UE_API void Discard();
     
 	// FRenderResource interface.
-	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 
 	inline bool Is32Bit() const { return b32Bit; }
 
@@ -358,17 +350,17 @@ public:
 	virtual FShaderResourceViewRHIRef GetOrCreateSRV(FRHICommandListBase& RHICmdList) const = 0;
 
 protected:
-	ENGINE_API bool IsSRVCreatedByDefault(bool bAllowCPUAccess) const;
-	ENGINE_API bool IsShaderResource(bool bAllowCPUAccess) const;
+	UE_API bool IsSRVCreatedByDefault(bool bAllowCPUAccess) const;
+	UE_API bool IsShaderResource(bool bAllowCPUAccess) const;
 
 	UE_DEPRECATED(5.7, "Use IsSRVCreatedByDefault or IsShaderResource instead, which gives more granular control over platform specific behavior")	
-	ENGINE_API bool IsSRVNeeded(bool bAllowCPUAccess) const;
+	bool IsSRVNeeded(bool bAllowCPUAccess) const;
 	
 	/** Similar to Init/ReleaseRHI but only update existing SRV so references to the SRV stays valid */
-	void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, size_t IndexSize, FRHIResourceReplaceBatcher& Batcher);
-	void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
+	UE_API void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, size_t IndexSize, FRHIResourceReplaceBatcher& Batcher);
+	UE_API void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
 
-	static ENGINE_API FBufferRHIRef CreateRHIIndexBufferInternal(
+	static UE_API FBufferRHIRef CreateRHIIndexBufferInternal(
 		FRHICommandListBase& RHICmdList,
 		const TCHAR* InDebugName,
 		const FName& InOwnerName,
@@ -464,12 +456,6 @@ public:
 		CachedNumIndices = InCachedNumIndices;
 	}
 
-	/**
-	* Orders a triangle list for better vertex cache coherency.
-	*/
-	void CacheOptimize();
-
-	
 	/**
 	 * The following methods are basically just accessors that allow us
 	 * to hide the implementation by making the index array a private member
@@ -568,3 +554,5 @@ private:
 	int32 CachedNumIndices;
 
 };
+
+#undef UE_API

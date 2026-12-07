@@ -6,6 +6,8 @@
 #include "StaticMeshVertexData.h"
 #include "RHI.h"
 
+#define UE_API RENDERASSETS_API
+
 struct FStaticMeshBuildVertex;
 struct FConstMeshBuildVertexView;
 
@@ -22,22 +24,22 @@ public:
 	};
 
 	/** Default constructor. */
-	ENGINE_API FColorVertexBuffer();
+	UE_API FColorVertexBuffer();
 
 	/** Destructor. */
-	ENGINE_API ~FColorVertexBuffer();
+	UE_API ~FColorVertexBuffer();
 
 	/** Delete existing resources */
-	ENGINE_API void CleanUp();
+	UE_API void CleanUp();
 
-	ENGINE_API void Init(uint32 InNumVertices, bool bNeedsCPUAccess = true);
+	UE_API void Init(uint32 InNumVertices, bool bNeedsCPUAccess = true);
 
 	/**
 	* Initializes the buffer with the given vertices, used to convert legacy layouts.
 	* @param InVertices - The vertices to initialize the buffer with.
 	*/
-	ENGINE_API void Init(const TArray<FStaticMeshBuildVertex>& InVertices, bool bNeedsCPUAccess = true);
-	ENGINE_API void Init(const FConstMeshBuildVertexView& InVertices, bool bNeedsCPUAccess = true);
+	UE_API void Init(const TArray<FStaticMeshBuildVertex>& InVertices, bool bNeedsCPUAccess = true);
+	UE_API void Init(const FConstMeshBuildVertexView& InVertices, bool bNeedsCPUAccess = true);
 
 	/**
 	* Initializes this vertex buffer with the contents of the given vertex buffer.
@@ -52,7 +54,7 @@ public:
 	 * @param	NumVerticesToAppend		How many vertices should be added
 	 * @return	true if append operation is successful
 	 */
-	ENGINE_API bool AppendVertices( const FStaticMeshBuildVertex* Vertices, const uint32 NumVerticesToAppend );
+	bool AppendVertices( const FStaticMeshBuildVertex* Vertices, const uint32 NumVerticesToAppend );
 	
 	/**
 	* Serializer
@@ -60,30 +62,30 @@ public:
 	* @param	Ar					Archive to serialize with
 	* @param	bInNeedsCPUAccess	Whether the elements need to be accessed by the CPU
 	*/
-	ENGINE_API void Serialize(FArchive& Ar, bool bNeedsCPUAccess);
+	UE_API void Serialize(FArchive& Ar, bool bNeedsCPUAccess);
 
-	void SerializeMetaData(FArchive& Ar);
+	UE_API void SerializeMetaData(FArchive& Ar);
 
-	ENGINE_API void SetMetaData(uint32 InStride, uint32 InNumVertices);
+	UE_API void SetMetaData(uint32 InStride, uint32 InNumVertices);
 
-	void ClearMetaData();
+	UE_API void ClearMetaData();
 
 	/**
 	* Export the data to a string, used for editor Copy&Paste.
 	* The method must not be called if there is no data.
 	*/
-	void ExportText(FString &ValueStr) const;
+	UE_API void ExportText(FString &ValueStr) const;
 
 	/**
 	* Export the data from a string, used for editor Copy&Paste.
 	* @param SourceText - must not be 0
 	*/
-	void ImportText(const TCHAR* SourceText);
+	UE_API void ImportText(const TCHAR* SourceText);
 
 	/**
 	* Specialized assignment operator, only used when importing LOD's.
 	*/
-	ENGINE_API void operator=(const FColorVertexBuffer &Other);
+	UE_API void operator=(const FColorVertexBuffer &Other);
 
 	inline FColor& VertexColor(uint32 VertexIndex)
 	{
@@ -106,17 +108,17 @@ public:
 	{
 		return NumVertices;
 	}
-	ENGINE_API bool GetAllowCPUAccess() const;
+	UE_API bool GetAllowCPUAccess() const;
 
 	/** Useful for memory profiling. */
-	ENGINE_API uint32 GetAllocatedSize() const;
+	UE_API uint32 GetAllocatedSize() const;
 
 	/**
 	* Gets all vertex colors in the buffer
 	*
 	* @param OutColors	The populated list of colors
 	*/
-	ENGINE_API void GetVertexColors(TArray<FColor>& OutColors) const;
+	UE_API void GetVertexColors(TArray<FColor>& OutColors) const;
 
 	/**
 	* Load from a array of colors
@@ -124,7 +126,7 @@ public:
 	* @param Count - must be > 0
 	* @param Stride - in bytes, usually sizeof(FColor) but can be 0 to use a single input color or larger.
 	*/
-	ENGINE_API void InitFromColorArray(const FColor *InColors, uint32 Count, uint32 Stride = sizeof(FColor), bool bNeedsCPUAccess = true);
+	UE_API void InitFromColorArray(const FColor *InColors, uint32 Count, uint32 Stride = sizeof(FColor), bool bNeedsCPUAccess = true);
 
 	/**
 	* Load from raw color array.
@@ -145,19 +147,19 @@ public:
 	}
 
 	/** Create an RHI vertex buffer with CPU data. CPU data may be discarded after creation (see TResourceArray::Discard) */
-	FBufferRHIRef CreateRHIBuffer(FRHICommandListBase& RHICmdList);
+	UE_API FBufferRHIRef CreateRHIBuffer(FRHICommandListBase& RHICmdList);
 
 	/** Similar to Init/ReleaseRHI but only update existing SRV so references to the SRV stays valid */
-	void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, FRHIResourceReplaceBatcher& Batcher);
-	void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
+	UE_API void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, FRHIResourceReplaceBatcher& Batcher);
+	UE_API void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
 
 	// FRenderResource interface.
-	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-	ENGINE_API virtual void ReleaseRHI() override;
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	virtual void ReleaseRHI() override;
 	virtual FString GetFriendlyName() const override { return TEXT("ColorOnly Mesh Vertices"); }
 
-	ENGINE_API void BindColorVertexBuffer(const class FVertexFactory* VertexFactory, struct FStaticMeshDataType& StaticMeshData) const;
-	ENGINE_API static void BindDefaultColorVertexBuffer(const class FVertexFactory* VertexFactory, struct FStaticMeshDataType& StaticMeshData, NullBindStride BindStride);
+	UE_API void BindColorVertexBuffer(const class FVertexFactory* VertexFactory, struct FStaticMeshDataType& StaticMeshData) const;
+	UE_API static void BindDefaultColorVertexBuffer(const class FVertexFactory* VertexFactory, struct FStaticMeshDataType& StaticMeshData, NullBindStride BindStride);
 
 	inline FRHIShaderResourceView* GetColorComponentsSRV() const { return ColorComponentsSRV; }
 
@@ -186,5 +188,7 @@ private:
 	void AllocateData(bool bNeedsCPUAccess = true);
 
 	/** Purposely hidden */
-	ENGINE_API FColorVertexBuffer(const FColorVertexBuffer &rhs);
+	FColorVertexBuffer(const FColorVertexBuffer &rhs);
 };
+
+#undef UE_API

@@ -2,15 +2,15 @@
 
 #include "Rendering/ColorVertexBuffer.h"
 #include "Components.h"
-#include "EngineLogs.h"
-#include "EngineUtils.h"
-#include "ProfilingDebugging/LoadTimeTracker.h"
-#include "StaticMeshVertexData.h"
-#include "VertexFactory.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalRenderResources.h"
+#include "ProfilingDebugging/LoadTimeTracker.h"
+#include "RenderAssetsLogs.h"
 #include "RHICommandList.h"
 #include "RHIResourceReplace.h"
+#include "StaticMeshVertexData.h"
+#include "StripDataFlags.h"
+#include "VertexFactory.h"
 
 /*-----------------------------------------------------------------------------
 FColorVertexBuffer

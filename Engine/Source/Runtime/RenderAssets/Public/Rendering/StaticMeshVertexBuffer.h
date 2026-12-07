@@ -10,6 +10,8 @@
 #include "Math/Vector2DHalf.h"
 #include "RenderMath.h"
 
+#define UE_API RENDERASSETS_API
+
 class FVertexFactory;
 class FStaticMeshVertexDataInterface;
 class FVertexFactory;
@@ -153,15 +155,15 @@ class FStaticMeshVertexBuffer : public FRenderResource
 public:
 
 	/** Default constructor. */
-	ENGINE_API FStaticMeshVertexBuffer();
+	UE_API FStaticMeshVertexBuffer();
 
 	/** Destructor. */
-	ENGINE_API ~FStaticMeshVertexBuffer();
+	UE_API ~FStaticMeshVertexBuffer();
 
 	/** Delete existing resources */
-	ENGINE_API void CleanUp();
+	UE_API void CleanUp();
 
-	ENGINE_API void Init(uint32 InNumVertices, uint32 InNumTexCoords, bool bNeedsCPUAccess = true);
+	UE_API void Init(uint32 InNumVertices, uint32 InNumTexCoords, bool bNeedsCPUAccess = true);
 	
 	/**
 	* Initializes the buffer with the given vertices.
@@ -169,8 +171,8 @@ public:
 	* @param InNumTexCoords - The number of texture coordinate to store in the buffer.
 	* @param Flags - Options for Init ; FStaticMeshVertexBufferFlags can be default constructed for default options
 	*/
-	ENGINE_API void Init(const TArray<FStaticMeshBuildVertex>& InVertices, uint32 InNumTexCoords, const FStaticMeshVertexBufferFlags & InInitFlags );
-	ENGINE_API void Init(const FConstMeshBuildVertexView& InVertices, const FStaticMeshVertexBufferFlags& InInitFlags);
+	UE_API void Init(const TArray<FStaticMeshBuildVertex>& InVertices, uint32 InNumTexCoords, const FStaticMeshVertexBufferFlags & InInitFlags );
+	UE_API void Init(const FConstMeshBuildVertexView& InVertices, const FStaticMeshVertexBufferFlags& InInitFlags);
 
 	/**
 	* Initializes the buffer with the given vertices.
@@ -207,7 +209,7 @@ public:
 	 * @param	NumVerticesToAppend		How many vertices should be added
 	 * @param bUseBackwardsCompatibleF16TruncUVs - Whether backwards compatible legacy truncation mode should be used for F16 UVs (default false)
 	 */
-	ENGINE_API void AppendVertices( const FStaticMeshBuildVertex* Vertices, const uint32 NumVerticesToAppend, bool bUseBackwardsCompatibleF16TruncUVs = false);
+	UE_API void AppendVertices( const FStaticMeshBuildVertex* Vertices, const uint32 NumVerticesToAppend, bool bUseBackwardsCompatibleF16TruncUVs = false);
 
 	/**
 	* Serializer
@@ -215,18 +217,18 @@ public:
 	* @param	Ar				Archive to serialize with
 	* @param	bNeedsCPUAccess	Whether the elements need to be accessed by the CPU
 	*/
-	ENGINE_API void Serialize(FArchive& Ar, bool bNeedsCPUAccess);
+	UE_API void Serialize(FArchive& Ar, bool bNeedsCPUAccess);
 
-	void SerializeMetaData(FArchive& Ar);
+	UE_API void SerializeMetaData(FArchive& Ar);
 
-	ENGINE_API void SetMetaData(uint32 NumTexCoords, uint32 NumVertices, bool bUseFullPrecisionUVs, bool bUseHighPrecisionTangentBasis);
+	UE_API void SetMetaData(uint32 NumTexCoords, uint32 NumVertices, bool bUseFullPrecisionUVs, bool bUseHighPrecisionTangentBasis);
 
-	void ClearMetaData();
+	UE_API void ClearMetaData();
 
 	/**
 	* Specialized assignment operator, only used when importing LOD's.
 	*/
-	ENGINE_API void operator=(const FStaticMeshVertexBuffer &Other);
+	UE_API void operator=(const FStaticMeshVertexBuffer &Other);
 
 	template<EStaticMeshVertexTangentBasisType TangentBasisTypeT>
 	inline FVector4f VertexTangentX_Typed(uint32 VertexIndex)const
@@ -439,24 +441,24 @@ public:
 	}
 
 	/** Create an RHI vertex buffer with CPU data. CPU data may be discarded after creation (see TResourceArray::Discard) */
-	FBufferRHIRef CreateTangentsRHIBuffer(FRHICommandListBase& RHICmdList);
-	FBufferRHIRef CreateTexCoordRHIBuffer(FRHICommandListBase& RHICmdList);
+	UE_API FBufferRHIRef CreateTangentsRHIBuffer(FRHICommandListBase& RHICmdList);
+	UE_API FBufferRHIRef CreateTexCoordRHIBuffer(FRHICommandListBase& RHICmdList);
 
 	/** Similar to Init/ReleaseRHI but only update existing SRV so references to the SRV stays valid */
-	void InitRHIForStreaming(FRHIBuffer* IntermediateTangentsBuffer, FRHIBuffer* IntermediateTexCoordBuffer, FRHIResourceReplaceBatcher& Batcher);
-	void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
+	UE_API void InitRHIForStreaming(FRHIBuffer* IntermediateTangentsBuffer, FRHIBuffer* IntermediateTexCoordBuffer, FRHIResourceReplaceBatcher& Batcher);
+	UE_API void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
 
 	// FRenderResource interface.
-	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-	ENGINE_API virtual void ReleaseRHI() override;
-	ENGINE_API virtual void InitResource(FRHICommandListBase& RHICmdList) override;
-	ENGINE_API virtual void ReleaseResource() override;
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	virtual void ReleaseRHI() override;
+	UE_API virtual void InitResource(FRHICommandListBase& RHICmdList) override;
+	UE_API virtual void ReleaseResource() override;
 	virtual FString GetFriendlyName() const override { return TEXT("Static-mesh vertices"); }
 
-	ENGINE_API void BindTangentVertexBuffer(const FVertexFactory* VertexFactory, struct FStaticMeshDataType& Data) const;
-	ENGINE_API void BindTexCoordVertexBuffer(const FVertexFactory* VertexFactory, struct FStaticMeshDataType& Data, int ClampedNumTexCoords = -1) const;
-	ENGINE_API void BindPackedTexCoordVertexBuffer(const FVertexFactory* VertexFactory, struct FStaticMeshDataType& Data, int32 MaxNumTexCoords = -1) const;
-	ENGINE_API void BindLightMapVertexBuffer(const FVertexFactory* VertexFactory, struct FStaticMeshDataType& Data, int LightMapCoordinateIndex) const;
+	UE_API void BindTangentVertexBuffer(const FVertexFactory* VertexFactory, struct FStaticMeshDataType& Data) const;
+	UE_API void BindTexCoordVertexBuffer(const FVertexFactory* VertexFactory, struct FStaticMeshDataType& Data, int ClampedNumTexCoords = -1) const;
+	UE_API void BindPackedTexCoordVertexBuffer(const FVertexFactory* VertexFactory, struct FStaticMeshDataType& Data, int32 MaxNumTexCoords = -1) const;
+	UE_API void BindLightMapVertexBuffer(const FVertexFactory* VertexFactory, struct FStaticMeshDataType& Data, int LightMapCoordinateIndex) const;
 
 	inline void* GetTangentData() { return TangentsDataPtr; }
 	inline const void* GetTangentData() const { return TangentsDataPtr; }
@@ -464,9 +466,9 @@ public:
 	inline void* GetTexCoordData() { return TexcoordDataPtr; }
 	inline const void* GetTexCoordData() const { return TexcoordDataPtr; }
 
-	ENGINE_API int GetTangentSize() const;
+	UE_API int GetTangentSize() const;
 
-	ENGINE_API int GetTexCoordSize() const;
+	UE_API int GetTexCoordSize() const;
 
 	inline bool GetAllowCPUAccess() const
 	{
@@ -496,8 +498,8 @@ public:
 
 	// Allows for creating SRV on demand
 	// Note: consider cache the SRV locally if multiple compute tasks all need access to one in a single frame
-	ENGINE_API FShaderResourceViewRHIRef GetOrCreateTangentsSRV(FRHICommandListBase& RHICmdList) const;
-	ENGINE_API FShaderResourceViewRHIRef GetOrCreateTexCoordsSRV(FRHICommandListBase& RHICmdList) const;
+	UE_API FShaderResourceViewRHIRef GetOrCreateTangentsSRV(FRHICommandListBase& RHICmdList) const;
+	UE_API FShaderResourceViewRHIRef GetOrCreateTexCoordsSRV(FRHICommandListBase& RHICmdList) const;
 
 private:
 
@@ -537,3 +539,5 @@ private:
 	   
 	void InitTangentAndTexCoordStrides();
 };
+
+#undef UE_API
