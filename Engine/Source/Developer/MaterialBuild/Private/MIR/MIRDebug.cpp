@@ -254,7 +254,7 @@ static FString BuildValueFlags(const FValue* Value)
 static FString BuildGraphProperties(const FValue* Value, const MIR::FModule& Module)
 {
 	FString Out;
-	for (int32 EntryPointIndex = 0; EntryPointIndex < Module.GetNumEntryPoints(); ++EntryPointIndex)
+	for (const int32 EntryPointIndex : Module.GetAnalyzedEntryPoints())
 	{
 		FString PerEntryPoint;
 		auto Add = [&](const TCHAR* Name)
@@ -404,7 +404,7 @@ struct FDebugDumpIRUseGraphState
 		// Crawl each entry point separately so we can tag every visited use with the stage it
 		// originated from. Edges shared across entry points get their stage bits OR-merged in
 		// FEdgeSlot, which the JS later renders as a striped multi-color edge.
-		for (int32 EntryIdx = 0; EntryIdx < Module->GetNumEntryPoints(); ++EntryIdx)
+		for (const int32 EntryIdx : Module->GetAnalyzedEntryPoints())
 		{
 			CrawlEntryPoint(EntryIdx, Module->GetEntryPoint(EntryIdx));
 		}
@@ -856,6 +856,10 @@ struct FDebugDumpIRState
 				ReferencedFunctionHLSLs.AddUnique(static_cast<const MIR::FFunctionHLSL*>(Call->Function));
 				Out.Appendf(TEXT(" FunctionHLSL=\"%s\""), Call->Function->Name.GetData());
 			}
+			else if (Call->Function->Kind == MIR::FFunctionKind::Graph)
+			{
+				Out.Appendf(TEXT(" FunctionGraph=\"%.*s\""), Call->Function->Name.Len(), Call->Function->Name.GetData());
+			}
 		}
 		else if (const FCallParameterOutput* CallOutput = Instr->As<FCallParameterOutput>())
 		{
@@ -945,6 +949,10 @@ struct FDebugDumpIRState
 		{
 			Out.Appendf(TEXT("[Uniform %s \"%s\"]"), *BuildUniformId(TextureUniform), *GetUniformName(TextureUniform));
 			ReferencedUniforms.AddUnique({ (uint32)GetUniformIndex(TextureUniform), TextureUniform });
+		}
+		else if (const FFunctionParameterValue* FunctionParameter = Value->As<FFunctionParameterValue>())
+		{
+			Out.Appendf(TEXT("[%s Parameter=%d]"), LexToString(Value->Kind), FunctionParameter->ParameterIndex);
 		}
 		else
 		{
@@ -1273,7 +1281,7 @@ FString DebugDumpIR(FStringView ModuleName, const MIR::FModule& Module, const FM
 
 	// Dump the IR instructions in the root block.
 	static const TCHAR* Header = TEXT("; Material \"%s\" translated IR dump\n\n");
-	for (int32 EntryPointIndex = 0; EntryPointIndex < Module.GetNumEntryPoints(); ++EntryPointIndex)
+	for (const int32 EntryPointIndex : Module.GetAnalyzedEntryPoints())
 	{
 		const MIR::FModule::FEntryPoint& EntryPoint = Module.GetEntryPoint(EntryPointIndex);
 		State.Out.Appendf(TEXT("\n; Entry Point %d \"%s\" (stage \"%s\")\n"), EntryPointIndex, EntryPoint.Name.GetData(), MIR::LexToString(EntryPoint.Stage));

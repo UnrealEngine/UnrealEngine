@@ -62,6 +62,9 @@ namespace UE::MIRTests
 		// Returns the entry point of the given stage, adding it on first use.
 		UE_API int32 GetStageEntryPoint(MIR::EStage Stage);
 
+		// Returns VertexInterpolator(InVertexValue), with the interpolator writes evaluated in the vertex stage entry point.
+		MIR::FValueRef TestVertexInterpolator(MIR::FValueRef InVertexValue);
+
 		// Returns the uniform table of the module, the one its entry points read their uniforms from unless told otherwise,
 		// adding it with UniformTableSettings on first use.
 		UE_API MIR::FUniformTableId GetUniformTable();

@@ -1281,7 +1281,7 @@ static FFirstUseRanks ComputeFirstUseRanks(FPreshaderEmitter const* Preshader, M
 	}
 
 	uint32 Counters[MIR::NumStages] = {};
-	for (int32 EntryPointIndex = 0; EntryPointIndex < Module->GetNumEntryPoints(); EntryPointIndex++)
+	for (const int32 EntryPointIndex : Module->GetAnalyzedEntryPoints())
 	{
 		MIR::FModule::FEntryPoint const& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
 		FFirstUseWalker Walker{ EntryPointIndex, EntryPoint.Stage, Table, Ranks.Rank[EntryPoint.Stage], Counters[EntryPoint.Stage] };

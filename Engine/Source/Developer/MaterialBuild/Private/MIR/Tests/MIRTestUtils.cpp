@@ -112,6 +112,15 @@ namespace UE::MIRTests
 		return EntryPointIndex;
 	}
 
+	MIR::FValueRef FTestEmitter::TestVertexInterpolator(MIR::FValueRef InVertexValue)
+	{
+		if (VertexInterpolatorsEntryPointIndex == INDEX_NONE)
+		{
+			VertexInterpolatorsEntryPointIndex = GetStageEntryPoint(MIR::Stage_Vertex);
+		}
+		return VertexInterpolator(InVertexValue);
+	}
+
 	MIR::FUniformTableId FTestEmitter::GetUniformTable()
 	{
 		FTestUniforms& TestUniforms = ModuleUserData().GetOrSetNew<FTestUniforms>();

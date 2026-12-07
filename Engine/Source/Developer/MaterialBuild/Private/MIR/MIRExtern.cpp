@@ -89,6 +89,7 @@ MIR::FExternInfo FExternSimpleHLSL::GetInfo() const
 		.Type = ToType(Type),
 		.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 		.EstimatedTextureSamples = EstimatedTextureSamples,
+		.FrontendFlags = FrontendFlags,
 	};
 }
 
@@ -107,6 +108,7 @@ void FExternSimpleHLSL::CopyTo(FExternSimpleHLSL& Other) const
 	Other.CodeHLSL = CodeHLSL;
 	Other.Type = Type;
 	Other.EstimatedTextureSamples = EstimatedTextureSamples;
+	Other.FrontendFlags = FrontendFlags;
 }
 
 //------------------------------------------------------------------------

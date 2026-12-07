@@ -80,6 +80,27 @@ public:
 
 		// The uniform table of the uniforms this entry point reads.
 		FUniformTableId UniformTable{ 0 };
+
+		// The graph function whose body this entry point holds, null for the entry point of a stage.
+		MIR::FFunctionGraph const* Function = nullptr;
+	};
+
+	// Iterates the indices of the entry points the module analyzer analyzed, in index order, see GetAnalyzedEntryPoints().
+	struct FAnalyzedEntryPoints
+	{
+		struct FIterator
+		{
+			uint64 Mask;
+
+			int32 operator*() const { return static_cast<int32>(FMath::CountTrailingZeros64(Mask)); }
+			FIterator& operator++() { Mask &= Mask - 1; return *this; }
+			bool operator!=(FIterator const& InOther) const { return Mask != InOther.Mask; }
+		};
+
+		uint64 Mask;
+
+		FIterator begin() const { return { Mask }; }
+		FIterator end() const { return { 0 }; }
 	};
 
 public:
@@ -107,6 +128,14 @@ public:
 	FEntryPoint& GetEntryPoint(int32 Index) { return EntryPoints[Index]; }
 	const FEntryPoint& GetEntryPoint(int32 Index) const { return EntryPoints[Index]; }
 
+	// Returns whether the module analyzer analyzed the entry point. Only an analyzed entry point has its instructions
+	// linked into its root block and its per-entry-point storage allocated. The analyzer skips the body of a graph function nothing calls.
+	bool IsEntryPointAnalyzed(int32 InIndex) const { return InIndex >= 0 && InIndex < 64 && (AnalyzedEntryPointsMask & (1ull << InIndex)) != 0; }
+
+	// Returns the indices of the entry points the module analyzer analyzed, see IsEntryPointAnalyzed(). Code reading the
+	// per-entry-point storage of instructions iterates these rather than every entry point.
+	FAnalyzedEntryPoints GetAnalyzedEntryPoints() const { return { AnalyzedEntryPointsMask }; }
+
 	// Adds a value to the module's list of all values.
 	void AddValue(MIR::FValue* Value) { Values.Add(Value); }
 
@@ -118,6 +147,15 @@ public:
 
 	// Returns the array of HLSL-defined user-functions in the module.
 	TConstArrayView<const MIR::FFunctionHLSL*> GetFunctionHLSLs() const { return FunctionHLSLs; };
+
+	// Registers a graph-bodied user-function in the module. Called by FEmitter::BeginFunctionGraph.
+	void AddFunctionGraph(MIR::FFunctionGraph const* InFunction);
+
+	// Returns the graph-bodied user-functions in the module, in declaration order.
+	TConstArrayView<MIR::FFunctionGraph const*> GetFunctionGraphs() const { return FunctionGraphs; }
+
+	// Returns the next module-unique user-function id. Shared by HLSL and graph functions so their "C<Id>_<Name>" identifiers never collide.
+	uint16 AllocateFunctionUniqueId();
 
 	// Stores a user-defined string and returns a view of it.
 	UE_API FStringView InternString(FStringView InString);
@@ -144,6 +182,16 @@ public:
 	FMemStackBase& GetAllocator() { return Allocator; }
 
 private:
+	// The module analyzer is the only one marking entry points analyzed.
+	friend Internal::FModuleAnalyzer;
+
+	// Marks the entry point as analyzed. Called by the module analyzer, which supports up to 64 entry points.
+	void MarkEntryPointAnalyzed(int32 InIndex)
+	{
+		check(InIndex >= 0 && InIndex < 64);
+		AnalyzedEntryPointsMask |= 1ull << InIndex;
+	}
+
 	// The chunk allocator used to contain child allocations (e.g., values, interned strings, etc)
 	FMemStackBase Allocator;
 
@@ -155,6 +203,9 @@ private:
 
 	// Array of entry points in this module.
 	TArray<FEntryPoint> EntryPoints;
+
+	// One bit per entry point the module analyzer analyzed, see IsEntryPointAnalyzed().
+	uint64 AnalyzedEntryPointsMask = 0;
 
 	// Case-sensitive: HLSL names and string constants differing only by case are different strings.
 	struct FInternedStringKeyFuncs : DefaultKeyFuncs<FStringView>
@@ -186,6 +237,12 @@ private:
 
 	// Array of HLSL-defined user-functions in the module.
 	TArray<const MIR::FFunctionHLSL*> FunctionHLSLs;
+
+	// Array of graph-bodied user-functions in the module, in declaration order.
+	TArray<MIR::FFunctionGraph const*> FunctionGraphs;
+
+	// Number of user-function ids handed out so far, see AllocateFunctionUniqueId().
+	uint16 NumAllocatedFunctionIds = 0;
 
 	// Array of uniform tables in this module.
 	TArray<FUniformTable> UniformTables;

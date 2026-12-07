@@ -201,6 +201,18 @@ struct FFunctionHLSLDesc : FFunctionDesc
 
 	// User-specified HLSL pasted as-is before the function (after includes). Intended for helper functions.
 	FStringView Preamble{};
+
+	// Opaque flags set and interpreted by the frontend.
+	// MIR carries them and compares them for function identity, and never reads them otherwise.
+	uint32 FrontendFlags = 0;
+};
+
+// Describes a user-specified function whose body is a graph of IR instructions, see FEmitter::BeginFunctionGraph.
+// Defines and Includes do not apply to it.
+struct FFunctionGraphDesc : FFunctionDesc
+{
+	// The stage the body is built and lowered for, pixel or compute.
+	EStage BodyStage = Stage_Pixel;
 };
 
 // Helper structure to simplify passing attributes to texture sampling emitter functions that share the same attributes.
@@ -778,6 +790,22 @@ public:
 
 	// Emits an instruction that retrieves the output parameter value from a function call.
 	[[nodiscard]] UE_API FValueRef CallParameterOutput(FValueRef Call, uint32 ParameterIndex);
+
+	// Declares a graph-bodied user function: assigns it a module-unique id and a dedicated entry point holding its
+	// body, for the stage in InDesc.BodyStage. Only input-only parameters are supported. Build the body reading
+	// parameters with FunctionParameter(Function, Index), finish it with EndFunctionGraph, then call it with Call().
+	// Returns null after reporting an error.
+	// The body is analyzed in its own entry point when the first call to it is analyzed, and the call carries the graph
+	// properties of the body. The caller is responsible for calls in a loop: the derivative check against divergent
+	// control flow and the loop iteration budget only see the body, not the loop around its call.
+	UE_API FFunction* BeginFunctionGraph(FFunctionGraphDesc const& InDesc);
+
+	// Emits the value of input parameter InIndex of the given graph function.
+	[[nodiscard]] UE_API FValueRef FunctionParameter(FFunction const* InFunction, int32 InIndex);
+
+	// Terminates a graph function body with InReturnValue, cast to the declared return type, as the single output of the body entry point.
+	// Returns false after reporting an error.
+	UE_API bool EndFunctionGraph(FFunction* InFunction, FValueRef InReturnValue);
 	
 	/*--------------------------- Unary operators shortcuts ----------------------------*/
 

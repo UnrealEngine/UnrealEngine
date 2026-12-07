@@ -179,6 +179,9 @@ struct FExternInfo
 
 	// Bit i marks argument i as a texture coordinate or derivative for full-precision coordinate propagation.
 	uint32 TextureCoordinateArgumentMask = 0;
+
+	// Set and interpreted by the frontend. MIR carries them and never reads them.
+	uint32 FrontendFlags = 0;
 };
 
 // This concept represents the static interface of a user-specified extern instruction definition.
@@ -396,10 +399,14 @@ struct FExternSimpleHLSL
 	// Number of texture samplers the snippet consumes.
 	int32 EstimatedTextureSamples;
 
-	FExternSimpleHLSL(EExternSimpleType Type, const TCHAR* CodeHLSL, int32 EstimatedTextureSamples = 0)
+	// Set and interpreted by the frontend, copied into FExternInfo::FrontendFlags. MIR carries them and never reads them.
+	uint32 FrontendFlags;
+
+	FExternSimpleHLSL(EExternSimpleType Type, const TCHAR* CodeHLSL, int32 EstimatedTextureSamples = 0, uint32 InFrontendFlags = 0)
 	: CodeHLSL{ CodeHLSL }
 	, Type{ Type }
 	, EstimatedTextureSamples{ EstimatedTextureSamples }
+	, FrontendFlags{ InFrontendFlags }
 	{}
 
 	// Implementation of the CExternDefinition concept.
@@ -458,6 +465,9 @@ struct FExternPrinterHLSL
 
 	// Internal state used by the argument-list helpers (BeginArgs/ListSeparator/EndArgs). See those tags for usage.
 	bool bFirstListItem = false;
+
+	// The uniform table of the entry point being printed, the one the uniforms the extern reads are in.
+	FUniformTableId UniformTable;
 
 	// Whether or not we are printing the regular value or its differential.
 	bool IsNotDifferential() const { return Differential == EExternDifferential::None; }

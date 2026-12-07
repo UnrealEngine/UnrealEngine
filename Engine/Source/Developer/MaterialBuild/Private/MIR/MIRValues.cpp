@@ -27,6 +27,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_TextureUniformRef: return TEXT("TextureUniform");
 		case VK_TextureCollectionUniformRef: return TEXT("TextureCollectionUniform");
 		case VK_GetVertexInterpolator: return TEXT("GetVertexInterpolator");
+		case VK_FunctionParameter: return TEXT("FunctionParameter");
 		case VK_Nop: return TEXT("Nop");
 		case VK_SideEffect: return TEXT("SideEffect");
 		case VK_Composite: return TEXT("Composite");
@@ -49,6 +50,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_LoopIterationValue: return TEXT("LoopIterationValue");
 		case VK_LoopIterationIndex: return TEXT("LoopIterationIndex");
 		case VK_Loop: return TEXT("Loop");
+		case VK_Return: return TEXT("Return");
 		/* invalid entries */
 		case VK_InstructionBegin:
 		case VK_InstructionEnd:
@@ -119,6 +121,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_TextureUniformRef: return sizeof(FTextureUniformRef);
 		case VK_TextureCollectionUniformRef: return sizeof(FTextureCollectionUniformRef);
 		case VK_GetVertexInterpolator: return sizeof(FGetVertexInterpolator);
+		case VK_FunctionParameter: return sizeof(FFunctionParameterValue);
 		case VK_Nop: return sizeof(FNop) + sizeof(FValue*) * static_cast<const FNop*>(this)->NumArguments;
 		case VK_SideEffect: return sizeof(FSideEffect);
 		case VK_Composite: return sizeof(FComposite) + sizeof(FValue*) * static_cast<const FComposite*>(this)->GetComponents().Num();
@@ -140,6 +143,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_LoopIterationValue: return sizeof(FLoopIterationValue);
 		case VK_LoopIterationIndex: return sizeof(FLoopIterationIndex);
 		case VK_Loop: return sizeof(FLoop);
+		case VK_Return: return sizeof(FReturn);
 		case VK_Extern: return static_cast<const FExtern*>(this)->Impl->ByteSize;
 
 			/* invalid entries */
@@ -287,6 +291,12 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		{
 			auto This = static_cast<const FLoop*>(this);
 			return { &This->InitArg, FLoop::NumStaticUses };
+		}
+
+		case VK_Return:
+		{
+			auto This = static_cast<const FReturn*>(this);
+			return { &This->Value, FReturn::NumStaticUses };
 		}
 
 		default: UE_MIR_UNREACHABLE();
@@ -1151,6 +1161,10 @@ int32 FInstruction::GetOutputPriority() const
 	{
 		return RootOutput->Priority;
 	}
+	if (Kind == VK_Return)
+	{
+		return 0;
+	}
 	// Otherwise use a large priority based on this instruction kind
 	return 1024 + Kind;
 }
@@ -1392,7 +1406,8 @@ bool FFunctionHLSL::Equals(const FFunctionHLSL* Other) const
 		&& Code == Other->Code
 		&& Preamble == Other->Preamble
 		&& MIR::ArrayViewEquals(Defines, Other->Defines)
-		&& MIR::ArrayViewEquals(Includes, Other->Includes);
+		&& MIR::ArrayViewEquals(Includes, Other->Includes)
+		&& FrontendFlags == Other->FrontendFlags;
 }
 
 uint32 GetTypeHash(const FFunctionHLSL& F)
@@ -1402,6 +1417,7 @@ uint32 GetTypeHash(const FFunctionHLSL& F)
 	Hash = HashCombine(Hash, GetTypeHash(F.Preamble));
 	Hash = HashCombine(Hash, ArrayViewHash(F.Defines));
 	Hash = HashCombine(Hash, ArrayViewHash(F.Includes));
+	Hash = HashCombine(Hash, ::GetTypeHash(F.FrontendFlags));
 	return Hash;
 }
 

@@ -26,9 +26,12 @@ void FModule::Empty()
 {
 	UniformTables.Empty();
 	FunctionHLSLs.Empty();
+	FunctionGraphs.Empty();
+	NumAllocatedFunctionIds = 0;
 	InternedStrings.Empty();
 	TupleTypes.Empty();
 	EntryPoints.Empty();
+	AnalyzedEntryPointsMask = 0;
 	Values.Empty();
 	MyUserData.Empty();
 	Allocator.Flush();
@@ -145,6 +148,17 @@ const FTupleType* FModule::FindOrAddTupleType(TConstArrayView<FType> Elements)
 void FModule::AddFunctionHLSL(const MIR::FFunctionHLSL* Function)
 {
 	FunctionHLSLs.Add(Function);
+}
+
+void FModule::AddFunctionGraph(MIR::FFunctionGraph const* InFunction)
+{
+	FunctionGraphs.Add(InFunction);
+}
+
+uint16 FModule::AllocateFunctionUniqueId()
+{
+	check(NumAllocatedFunctionIds < MAX_uint16);
+	return ++NumAllocatedFunctionIds;
 }
 
 

@@ -93,6 +93,7 @@ enum EValueKind
 	VK_TextureUniformRef,
 	VK_TextureCollectionUniformRef,
 	VK_GetVertexInterpolator,
+	VK_FunctionParameter,
 
 	// Instructions
 
@@ -120,6 +121,7 @@ enum EValueKind
 	VK_LoopIterationValue,
 	VK_LoopIterationIndex,
 	VK_Loop,
+	VK_Return,
 
 	VK_InstructionEnd,
 };
@@ -1248,7 +1250,11 @@ struct FSetVertexInterpolator : TInstruction<VK_SetVertexInterpolator, 1>
 // Kind of user-specified function.
 enum class FFunctionKind : uint8
 {
+	// The body is user-provided HLSL text.
 	HLSL,
+
+	// The body is a graph of IR instructions held in a dedicated module entry point.
+	Graph,
 };
 
 // Describes a function parameter.
@@ -1351,6 +1357,9 @@ struct FFunctionHLSL : FFunction
 	// Array of include directives to declare in the material shader.
 	TConstArrayView<FStringView> Includes;
 
+	// Set and interpreted by the frontend. MIR carries them and compares them for function identity, and never reads them otherwise.
+	uint32 FrontendFlags = 0;
+
 	// Whether this function equals specified (they have the same data).
 	UE_API bool Equals(const FFunctionHLSL* Other) const;
 
@@ -1378,6 +1387,35 @@ struct FCallParameterOutput : TInstruction<VK_CallParameterOutput, 1>
 	
 	// The index of the output parameter to fetch the value from.
 	int32 	Index;
+};
+
+// A user-function whose body is a graph of IR instructions rather than HLSL text. The body lives in its own
+// module entry point, so it is analyzed, linked and lowered with the same machinery as a stage entry point,
+// and terminates in a single FReturn. Graph functions only support input-only parameters.
+struct FFunctionGraph : FFunction
+{
+	// Index of the module entry point holding this function's body.
+	int32 EntryPointIndex;
+
+	// Set by analysis when a Call instruction to this function is analyzed. Only called functions are printed.
+	bool Analysis_bCalled = false;
+};
+
+// Reads an input parameter of a graph function. Only meaningful inside that function's body entry point.
+struct FFunctionParameterValue : TValue<VK_FunctionParameter>
+{
+	// The function declaring the parameter.
+	FFunction const* Function;
+
+	// Index of the parameter in Function->Parameters.
+	int32 ParameterIndex;
+};
+
+// Terminates a graph function body with its return value. It is the single output of the body entry point.
+struct FReturn : TInstruction<VK_Return, 1>
+{
+	// The value returned to the caller.
+	FValue* Value;
 };
 
 // The iteration value of a loop: the value at the beginning of the current iteration. It is the InitArg of its FLoop on

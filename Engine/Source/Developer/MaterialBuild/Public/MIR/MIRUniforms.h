@@ -31,6 +31,10 @@ struct FUniformTableSettings
 	// Whether everything the vertex stage reads from the primitive buffer is laid out at its start.
 	bool bVertexStageUniformsFirst = false;
 
+	// Whether the primitive buffer can have half precision regions. Without it every value of the buffer is laid out at
+	// full precision, explicit half precision markup included, and the buffer has no half precision head or tail.
+	bool bAllowHalfUniforms = true;
+
 	// Whether the primitive buffer is filled in allocation order with a float4 left empty after each allocation, instead
 	// of packed.
 	bool bPadUniforms = false;

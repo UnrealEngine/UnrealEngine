@@ -5575,6 +5575,7 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 		case VK_TextureRead:
 		case VK_Call:
 		case VK_CallParameterOutput:
+		case VK_FunctionParameter:
 		case VK_PartialDerivative:
 			return {};
 
@@ -5685,6 +5686,7 @@ FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
 	Prototype.Preamble = TrimmedPreamble;
 	Prototype.Defines = Desc.Defines;
 	Prototype.Includes = Desc.Includes;
+	Prototype.FrontendFlags = Desc.FrontendFlags;
 
 	// Return existing function if an equivalent one was already emitted.
 	if (FFunctionHLSL* const* Found = FunctionHLSLSet.Find(&Prototype))
@@ -5783,6 +5785,102 @@ FValueRef FEmitter::CallParameterOutput(FValueRef InCall, uint32 ParameterIndex)
 	Proto.Index = ParameterIndex;
 
 	return EmitPrototype(*this, Proto);
+}
+
+FFunction* FEmitter::BeginFunctionGraph(FFunctionGraphDesc const& InDesc)
+{
+	check(InDesc.GetNumParameters() <= MIR::MaxNumFunctionParameters);
+
+	if (InDesc.NumInputOutputParams != 0 || InDesc.NumOutputOnlyParams != 0)
+	{
+		(void)Errorf(TEXT("Graph function '%.*s': only input-only parameters are supported."), InDesc.Name.Len(), InDesc.Name.GetData());
+		return nullptr;
+	}
+
+	// A texture parameter would need its sampler passed alongside it at every call and read in the body, which graph
+	// functions do not do. Reject it rather than print a declaration the call sites do not match.
+	for (uint32 ParameterIndex = 0; ParameterIndex < InDesc.GetNumParameters(); ++ParameterIndex)
+	{
+		if (InDesc.Parameters[ParameterIndex].Type.IsTexture())
+		{
+			(void)Errorf(TEXT("Graph function '%.*s': texture parameter '%s' is not supported."), InDesc.Name.Len(), InDesc.Name.GetData(), *InDesc.Parameters[ParameterIndex].Name.ToString());
+			return nullptr;
+		}
+	}
+
+	if (InDesc.BodyStage != MIR::Stage_Pixel && InDesc.BodyStage != MIR::Stage_Compute)
+	{
+		(void)Errorf(TEXT("Graph function '%.*s': the body must be built for the pixel or compute stage."), InDesc.Name.Len(), InDesc.Name.GetData());
+		return nullptr;
+	}
+
+	FFunctionGraph* Function = new (FPrivate::Allocate(*this, sizeof(FFunctionGraph), alignof(FFunctionGraph))) FFunctionGraph{};
+	SetFunctionFromDesc(*Function, FFunctionKind::Graph, InDesc);
+	Function->Name = Module->InternString(InDesc.Name);
+	Function->UniqueId = Module->AllocateFunctionUniqueId();
+	Function->EntryPointIndex = Module->AddEntryPoint(Function->Name, InDesc.BodyStage, 1);
+	Module->GetEntryPoint(Function->EntryPointIndex).Function = Function;
+
+	Module->AddFunctionGraph(Function);
+	return Function;
+}
+
+FValueRef FEmitter::FunctionParameter(FFunction const* InFunction, int32 InIndex)
+{
+	if (!InFunction)
+	{
+		return Invalid();
+	}
+
+	if (InFunction->Kind != FFunctionKind::Graph)
+	{
+		return Errorf(TEXT("Function '%.*s' is not a graph function, its parameters cannot be read."), InFunction->Name.Len(), InFunction->Name.GetData());
+	}
+
+	if (InIndex < 0 || InIndex >= static_cast<int32>(InFunction->NumInputAndOutputParams))
+	{
+		return Errorf(TEXT("Function '%.*s' has no input parameter %d."), InFunction->Name.Len(), InFunction->Name.GetData(), InIndex);
+	}
+
+	FFunctionParameterValue Proto = MakePrototype<FFunctionParameterValue>(InFunction->Parameters[InIndex].Type);
+	Proto.Function = InFunction;
+	Proto.ParameterIndex = InIndex;
+	return EmitPrototype(*this, Proto);
+}
+
+bool FEmitter::EndFunctionGraph(FFunction* InFunction, FValueRef InReturnValue)
+{
+	if (!InFunction || InFunction->Kind != FFunctionKind::Graph)
+	{
+		(void)Error(TEXT("EndFunctionGraph requires a function declared with BeginFunctionGraph."));
+		return false;
+	}
+	FFunctionGraph* Function = static_cast<FFunctionGraph*>(InFunction);
+
+	if (!InReturnValue)
+	{
+		(void)Errorf(TEXT("Graph function '%.*s' has no return value."), Function->Name.Len(), Function->Name.GetData());
+		return false;
+	}
+
+	// A poison return value already carries its own error.
+	const FValueRef ReturnValue = Cast(InReturnValue, Function->ReturnType);
+	if (ReturnValue.IsNullOrPoison())
+	{
+		return false;
+	}
+
+	MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(Function->EntryPointIndex);
+	if (!EntryPoint.Outputs.IsEmpty())
+	{
+		(void)Errorf(TEXT("Graph function '%.*s' already has a return value."), Function->Name.Len(), Function->Name.GetData());
+		return false;
+	}
+
+	FReturn* Instr = EmitNew<FReturn>(*this, FType::MakeVoid());
+	Instr->Value = ReturnValue;
+	EntryPoint.Outputs.Push(Instr);
+	return true;
 }
 
 FUserData& FEmitter::ModuleUserData()

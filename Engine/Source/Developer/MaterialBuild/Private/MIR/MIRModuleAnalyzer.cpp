@@ -835,9 +835,6 @@ struct MIR::Internal::FModuleAnalyzer
 	// Information produced for the frontend.
 	FModuleAnalysisResult Result;
 
-	// Bit mask of the entry points analyzed so far.
-	uint64 AnalyzedEntryPointsMask = 0;
-
 	// Vertex interpolator pages externs reserved, see FExternAnalysisContext::ReserveVertexInterpolatorPage().
 	uint32 ReservedVertexInterpolatorPagesMask = 0;
 
@@ -870,6 +867,10 @@ struct MIR::Internal::FModuleAnalyzer
 	// Entry point currently driving Analyze / AnalyzeInStage. INDEX_NONE outside an analyzer call.
 	// Hooks read this to address per-entry-point linkage (graph properties, num users, blocks, ...).
 	int32 CurrentEntryPointIndex{ INDEX_NONE };
+
+	// One bit per entry point whose analysis has started and not ended. More than one when the analysis of a call
+	// analyzes the body of the function it calls, see AnalyzeCalledFunctionGraph().
+	uint64 EntryPointsInAnalysisMask = 0;
 
 	// The owner of the block-scoped value given each bit of FInstructionLinkage::ScopeMask in the entry point being
 	// analyzed, by bit index. A block-scoped value takes the next bit once its owner's priority uses are analyzed, before
@@ -908,7 +909,7 @@ struct MIR::Internal::FModuleAnalyzer
 	// Adds an output to the given entry point, which must not be analyzed yet.
 	void AddEntryPointOutput(int32 EntryPointIndex, MIR::FInstruction* Output)
 	{
-		checkf((AnalyzedEntryPointsMask & (1ull << EntryPointIndex)) == 0, TEXT("Cannot add an output to an entry point already analyzed."));
+		checkf(!Module->IsEntryPointAnalyzed(EntryPointIndex), TEXT("Cannot add an output to an entry point already analyzed."));
 		Module->GetEntryPoint(EntryPointIndex).Outputs.AddUnique(Output);
 	}
 
@@ -976,7 +977,7 @@ struct MIR::Internal::FModuleAnalyzer
 	{
 		const FString Name = Value->IsUniformRef() ? Params.Frontend->GetUniformName(Value) : FString();
 		const FString Uniform = Name.IsEmpty() ? FString(TEXT("A uniform")) : FString::Printf(TEXT("Uniform '%s'"), *Name);
-		ReportError(Value, FString::Printf(TEXT("%s is read by the code of two uniform tables. The code of an entry point only reads the uniforms of its own table."), *Uniform));
+		ReportError(Value, FString::Printf(TEXT("%s is read by the code of two uniform tables. The code of an entry point only reads the uniforms of its own table, pass other values as function arguments."), *Uniform));
 	}
 
 	// Checks a use of a value live in the entry point being analyzed. Uniform refs and externs reading uniforms are the
@@ -1101,13 +1102,12 @@ struct MIR::Internal::FModuleAnalyzer
 
 	void Call_Analyze(MIR::FCall* Call)
 	{
-		if (Call->Function->UniqueId == 0)
+		// Graph functions register themselves and take their id when declared, see FEmitter::BeginFunctionGraph.
+		if (Call->Function->Kind == MIR::FFunctionKind::HLSL && Call->Function->UniqueId == 0)
 		{
 			const MIR::FFunctionHLSL* FunctionHLSL = static_cast<const MIR::FFunctionHLSL*>(Call->Function);
 			Module->AddFunctionHLSL(FunctionHLSL);
-			uint32 UniqueId = Module->GetFunctionHLSLs().Num();
-			check(UniqueId <= UINT16_MAX);
-			Call->Function->UniqueId = UniqueId;
+			Call->Function->UniqueId = Module->AllocateFunctionUniqueId();
 		}
 	}
 
@@ -1133,6 +1133,60 @@ struct MIR::Internal::FModuleAnalyzer
 	void Call_AnalyzeInStage(MIR::FCall* Call, MIR::EStage Stage)
 	{
 		Call->Function->Analysis_CallStageMask |= MIR::StageToMask(Stage);
+	}
+
+	// Analyzes the body of the graph function InCall calls when it is not analyzed yet, before the call itself, and adds
+	// the graph properties of the body to OutProperties, so the call carries what the body does.
+	void AnalyzeCalledFunctionGraph(MIR::FCall* InCall, MIR::EStage InStage, MIR::EGraphProperties& OutProperties)
+	{
+		MIR::FFunctionGraph* FunctionGraph = static_cast<MIR::FFunctionGraph*>(InCall->Function);
+		const int32 BodyIndex = FunctionGraph->EntryPointIndex;
+		MIR::FModule::FEntryPoint const& Body = Module->GetEntryPoint(BodyIndex);
+
+		// EndFunctionGraph gives the body entry point its return output. Without it there is no body to lower.
+		if (Body.Outputs.IsEmpty())
+		{
+			ReportError(InCall, FString::Printf(TEXT("Graph function '%.*s' is called but its body was never ended with EndFunctionGraph."), FunctionGraph->Name.Len(), FunctionGraph->Name.GetData()));
+			return;
+		}
+
+		// A body is analyzed and printed for the stage it is built for only, so only that stage can call it.
+		if (InStage != Body.Stage)
+		{
+			ReportError(InCall, FString::Printf(TEXT("Graph function '%.*s' is built for the %s stage and cannot be called from the %s stage."),
+				FunctionGraph->Name.Len(), FunctionGraph->Name.GetData(), MIR::LexToString(Body.Stage), MIR::LexToString(InStage)));
+			return;
+		}
+
+		// A body still being analyzed holds this call, directly or through the bodies of other graph functions.
+		if ((EntryPointsInAnalysisMask & (1ull << BodyIndex)) != 0)
+		{
+			ReportError(InCall, FString::Printf(TEXT("Graph function '%.*s' calls itself, directly or through other graph functions. HLSL does not allow recursion."),
+				FunctionGraph->Name.Len(), FunctionGraph->Name.GetData()));
+			return;
+		}
+
+		FunctionGraph->Analysis_bCalled = true;
+
+		if (!Module->IsEntryPointAnalyzed(BodyIndex))
+		{
+			// The body is analyzed as an entry point of its own, so keep the state of the entry point the call is in.
+			const int32 CallerEntryPointIndex = CurrentEntryPointIndex;
+			decltype(ScopeBitOwners) CallerScopeBitOwners = ScopeBitOwners;
+			const uint32 CallerClosedScopeBits = ClosedScopeBits;
+
+			AnalyzeEntryPoint(BodyIndex);
+
+			CurrentEntryPointIndex = CallerEntryPointIndex;
+			ScopeBitOwners = MoveTemp(CallerScopeBitOwners);
+			ClosedScopeBits = CallerClosedScopeBits;
+		}
+
+		// The body is not analyzed when an earlier error stopped the analysis.
+		if (Module->IsEntryPointAnalyzed(BodyIndex))
+		{
+			OutProperties |= Body.Outputs[0]->GetAccumulatedGraphProperties(BodyIndex);
+		}
 	}
 
 	// Performs pre-analysis on the given value before its arguments are traversed.
@@ -1278,6 +1332,16 @@ struct MIR::Internal::FModuleAnalyzer
 		ResolveAnalysisPrecision(Value, bDefaultUniformsHalf, ReadsUnboundedTupleElement(Value));
 
 		ResolveUniformTable(Value);
+
+		// A uniform table without half precision regions holds every value at full precision, explicit half markup
+		// included, so a uniform value of the table is read at full precision. Resolved here, before the values that
+		// read it resolve their own precision from it.
+		if (Value->HasFlags(MIR::EValueFlags::Uniform) && Value->Analysis_UniformTableIndex != 0
+			&& !UniformAllocators[Value->Analysis_UniformTableIndex - 1].Table.Settings.bAllowHalfUniforms)
+		{
+			Value->ClearFlags(MIR::EValueFlags::Analysis_Half);
+		}
+
 		AnalyzeForPreshader(Preshaders, Value);
 	}
 
@@ -1628,6 +1692,15 @@ struct MIR::Internal::FModuleAnalyzer
 				continue;
 			}
 
+			// A parameter only has a value in the body of its function.
+			MIR::FFunctionParameterValue const* Parameter = UseValue->As<MIR::FFunctionParameterValue>();
+			if (Parameter && Parameter->Function != EntryPoint.Function)
+			{
+				ReportError(UseValue, FString::Printf(TEXT("Parameter %d of graph function '%.*s' is read outside the body of the function."),
+					Parameter->ParameterIndex, Parameter->Function->Name.Len(), Parameter->Function->Name.GetData()));
+				continue;
+			}
+
 			// Make sure the use, if it's an instruction, has a chance to allocate its per-entry-point linkage data.
 			MIR::FInstruction* UseInstr = MIR::AsInstruction(UseValue);
 			if (UseInstr)
@@ -1703,6 +1776,13 @@ struct MIR::Internal::FModuleAnalyzer
 
 				// Propagate the graph properties from the use.
 				Properties |= UseValue->GetAccumulatedGraphProperties(EntryPointIndex);
+			}
+
+			// A call to a graph function also depends on the body of the function.
+			MIR::FCall* Call = TopValue->As<MIR::FCall>();
+			if (Call && Call->Function->Kind == MIR::FFunctionKind::Graph)
+			{
+				AnalyzeCalledFunctionGraph(Call, Stage, Properties);
 			}
 			if (TopInstr)
 			{
@@ -1810,7 +1890,8 @@ struct MIR::Internal::FModuleAnalyzer
 		// Crawl and analyze each live value in the IR graph by draining the dependency stack. When a value is considered
 		// for analysis, first all its uses must have been processed. If not, they're pushed onto the dependency stack
 		// and the cycle repets.
-		AnalyzedEntryPointsMask |= 1ull << EntryPointIndex;
+		Module->MarkEntryPointAnalyzed(EntryPointIndex);
+		EntryPointsInAnalysisMask |= 1ull << EntryPointIndex;
 		ScopeBitOwners.Reset();
 		ClosedScopeBits = 0;
 		CurrentEntryPointIndex = EntryPointIndex;
@@ -1819,6 +1900,7 @@ struct MIR::Internal::FModuleAnalyzer
 			AnalyzeTopDependency(DependencyStack, EntryPointIndex);
 		}
 		CurrentEntryPointIndex = INDEX_NONE;
+		EntryPointsInAnalysisMask &= ~(1ull << EntryPointIndex);
 
 		// Values only available in the pixel stage cannot be output by a vertex stage entry point.
 		if (EntryPoint.Stage == MIR::Stage_Vertex)
@@ -1916,7 +1998,7 @@ struct MIR::Internal::FModuleAnalyzer
 			}
 		};
 
-		for (int32 EntryPointIndex = 0; EntryPointIndex < Module->GetNumEntryPoints(); ++EntryPointIndex)
+		for (const int32 EntryPointIndex : Module->GetAnalyzedEntryPoints())
 		{
 			const MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
 			for (MIR::FInstruction* Output : EntryPoint.Outputs)
@@ -2444,7 +2526,7 @@ struct MIR::Internal::FModuleAnalyzer
 		TArray<const MIR::FBlock*, TInlineAllocator<MIR::MaxNumBlockScopedValues>> DivergentBlocks;
 
 		bool bValid = true;
-		for (int32 EntryPointIndex = 0; EntryPointIndex < Module->GetNumEntryPoints(); ++EntryPointIndex)
+		for (const int32 EntryPointIndex : Module->GetAnalyzedEntryPoints())
 		{
 			FMemMark MemMark { FMemStack::Get() };
 
@@ -2620,12 +2702,16 @@ struct MIR::Internal::FModuleAnalyzer
 			return false;
 		}
 
-		// Values of later stages enable the vertex interpolators they read in the vertex stage, so analyze entry points in
-		// reverse stage order (vertex last).
+		// Values of later stages enable the vertex interpolators and root outputs they read in the vertex stage, so analyze
+		// the entry points in reverse stage order (vertex last). The body of a graph function is not one of them, it is
+		// analyzed when the first call to it is, see AnalyzeCalledFunctionGraph().
 		TArray<int32, TInlineAllocator<8>> SortedEntryPointIndices;
 		for (int32 EntryPointIndex = 0; EntryPointIndex < Module->GetNumEntryPoints(); ++EntryPointIndex)
 		{
-			SortedEntryPointIndices.Add(EntryPointIndex);
+			if (!Module->GetEntryPoint(EntryPointIndex).Function)
+			{
+				SortedEntryPointIndices.Add(EntryPointIndex);
+			}
 		}
 		Algo::StableSort(SortedEntryPointIndices, [this](int32 A, int32 B)
 		{

@@ -64,9 +64,11 @@ struct FModuleAnalysisResult
 //
 // Every live value analyzes itself, crawling the graph backwards from the outputs of each entry point. Entry points
 // are analyzed in reverse stage order, so that the vertex interpolators later stages read are enabled before the
-// vertex stage is analyzed. Precision is then resolved over all live values, the analyzed instructions of each entry
-// point are ordered into blocks a backend can lower, and the live uniforms of each uniform table are allocated in its
-// buffer, which the module records in the table.
+// vertex stage is analyzed. The body of a graph function is analyzed when the first call to it is, before the call, so
+// a body nothing calls is not analyzed, see FModule::IsEntryPointAnalyzed(). A graph function can only be called from
+// the stage its body is built for. Precision is then resolved over all live values, the analyzed instructions of each
+// entry point are ordered into blocks a backend can lower, and the live uniforms of each uniform table are allocated in
+// its buffer, which the module records in the table.
 //
 // Returns false if an error was reported.
 UE_API bool AnalyzeModule(const FModuleAnalysisParams& Params, FModuleAnalysisResult& OutResult);
