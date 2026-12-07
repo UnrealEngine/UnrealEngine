@@ -6,6 +6,7 @@
 #include "TraceStore.h"
 #include "UnrealInsightsMCP.h"
 
+#include "Algo/Sort.h"
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Ticker.h"
@@ -39,6 +40,7 @@
 #include "SocketSubsystem.h"
 #include "Sockets.h"
 #include "Tasks/Task.h"
+#include "Templates/Greater.h"
 
 namespace UE::InsightsMCP::LiveTrace
 {
@@ -722,6 +724,19 @@ namespace
 	}
 
 	/**
+	 * Whether the status shows a trace whose destination the process has forgotten: it traces (its trace writer has a
+	 * connection) while its trace system reports no trace and no endpoint. A snapshot taken while a process traces makes
+	 * it forget in processes built before the TraceLog fix, where Writer_WriteSnapshot calls the trace's close callback.
+	 */
+	bool HasLostTraceDestination(const FTraceStatus& Status)
+	{
+		return Status.bIsTracing && Status.TraceSystemStatus == FTraceStatus::ETraceSystemStatus::Available && Status.Endpoint.IsEmpty();
+	}
+
+	/** What trace_stop and trace_snapshot say of a trace whose destination the process has forgotten (HasLostTraceDestination). */
+	constexpr const TCHAR* LostDestinationWarning = TEXT("The process reports no destination for the trace it runs, which goes on: a snapshot taken while a process traces makes it forget where its trace goes, in processes built before a TraceLog fix. trace_stop still stops that trace, and finds this server's recorder that receives it, if one does.");
+
+	/**
 	 * Whether the session's process runs on this computer: its instance name is exactly <computer name>-<pid>, so a
 	 * computer whose name only starts with this one's does not count. Unset until its session service has answered.
 	 */
@@ -737,10 +752,10 @@ namespace
 	}
 
 	/** Whether Name is Base with the timestamp that -tracefiletimestamps appends to a trace file's name: _YYYYMMDD_HHMMSS. */
-	bool IsTimestampedName(FStringView Name, FStringView Base)
+	bool IsTimestampedName(FStringView Name, FStringView Base, ESearchCase::Type NameCase = ESearchCase::IgnoreCase)
 	{
 		constexpr int32 SuffixLength = 16;
-		if (Name.Len() != Base.Len() + SuffixLength || !Name.StartsWith(Base, ESearchCase::IgnoreCase))
+		if (Name.Len() != Base.Len() + SuffixLength || !Name.StartsWith(Base, NameCase))
 		{
 			return false;
 		}
@@ -857,11 +872,12 @@ namespace
 	};
 
 	/**
-	 * Waits until the file's size has not changed for half a second (half of WaitSeconds when that is shorter), up to
-	 * WaitSeconds. The target closes a trace file before its status reports the trace stopped, so this only guards
-	 * against a file system that shows the last writes late, such as a network share.
+	 * Waits until the file's size has not changed for SteadySeconds (half of WaitSeconds when that is shorter), up to
+	 * WaitSeconds. The target closes a trace file before its status reports the trace stopped, so for trace_stop this
+	 * only guards against a file system that shows the last writes late, such as a network share; a snapshot file, which
+	 * no status reports, has only this to tell that it is complete.
 	 */
-	EFileState AwaitFileSettled(FLiveHost& Host, const FString& Path, double WaitSeconds)
+	EFileState AwaitFileSettled(FLiveHost& Host, const FString& Path, double WaitSeconds, double InSteadySeconds = 0.5)
 	{
 		IFileManager& FileManager = IFileManager::Get();
 		if (FileManager.FileSize(*Path) < 0)
@@ -870,7 +886,7 @@ namespace
 		}
 		int64 LastSize = -1;
 		double SameSizeSince = 0.0;
-		const double SteadySeconds = FMath::Min(0.5, WaitSeconds / 2.0);
+		const double SteadySeconds = FMath::Min(InSteadySeconds, WaitSeconds / 2.0);
 		const bool bSettled = Host.Pump(WaitSeconds, []() {},
 			[&FileManager, &Path, &LastSize, &SameSizeSince, SteadySeconds]()
 			{
@@ -1049,6 +1065,40 @@ namespace
 			.Set(TEXT("file"), Trace.FilePath)
 			.Set(TEXT("receiving"), Trace.bReceiving);
 		return Object;
+	}
+
+	/**
+	 * auto_open's end, for trace_stop and trace_snapshot: loads OpenPath with OpenTraceFile unless it is empty, and adds
+	 * opened (trace_open's result) or open_error (OpenError, or trace_open's error) to Result.
+	 */
+	void AddOpenResult(FJsonDomBuilder::FObject& Result, const TFunction<bool(const FString& FilePath, FString& OutResult)>& OpenTraceFile,
+		const FString& OpenPath, FString OpenError)
+	{
+		if (!OpenPath.IsEmpty())
+		{
+			FString Opened;
+			TSharedPtr<FJsonValue> OpenedJson;
+			if (!OpenTraceFile(OpenPath, Opened))
+			{
+				// trace_open answers {"error": ...}; its text, not the JSON.
+				TSharedPtr<FJsonObject> OpenErrorJson;
+				FString OpenErrorText;
+				OpenError = FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Opened), OpenErrorJson) && OpenErrorJson.IsValid()
+					&& OpenErrorJson->TryGetStringField(TEXT("error"), OpenErrorText) ? OpenErrorText : Opened;
+			}
+			else if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Opened), OpenedJson) && OpenedJson.IsValid())
+			{
+				Result.Set(TEXT("opened"), OpenedJson);
+			}
+			else
+			{
+				Result.Set(TEXT("opened"), Opened);
+			}
+		}
+		if (!OpenError.IsEmpty())
+		{
+			Result.Set(TEXT("open_error"), OpenError);
+		}
 	}
 
 	/**
@@ -1254,6 +1304,18 @@ namespace
 	}
 
 	/**
+	 * Whether the recorder's file holds the trace the status shows: the trace guid that opens the file (ReadTracePreamble)
+	 * is the status's. For a trace whose destination the process has forgotten (HasLostTraceDestination), whose status
+	 * names no endpoint: the guid is kept, since the trace's connection is.
+	 */
+	bool IsRecorderTrace(const FTraceRecorder& Recorder, const FTraceStatus& Status)
+	{
+		FGuid FileSessionGuid;
+		FGuid FileTraceGuid;
+		return Status.TraceGuid.IsValid() && ReadTracePreamble(Recorder.GetStatus().FilePath, FileSessionGuid, FileTraceGuid) && FileTraceGuid == Status.TraceGuid;
+	}
+
+	/**
 	 * Records that the MCP ends the recorder's trace (trace_stop, or daemon_shutdown), unless its stream has ended already
 	 * or something else was recorded first. Returns whether it recorded it, so that a stop that could not be sent can
 	 * take it back (ClearRecorderStoppedBy).
@@ -1350,10 +1412,12 @@ namespace
 	}
 
 	/**
-	 * The recorder's file: the path asked for (a relative one goes under the Recordings folder), or a name made of the
-	 * time and the instance's name in that folder, numbered when such a file exists. The extension becomes .utrace.
+	 * The recorder's file, or trace_snapshot's: the path asked for (a relative one goes under the Recordings folder), or a
+	 * name made of the time, the instance's name and NameSuffix in that folder, numbered when such a file exists. The
+	 * extension becomes .utrace.
 	 */
-	FString GetRecorderFilePath(const FString& RequestedPath, const TSharedPtr<ISessionInstanceInfo>& Session, const FGuid& InstanceId)
+	FString GetRecorderFilePath(const FString& RequestedPath, const TSharedPtr<ISessionInstanceInfo>& Session, const FGuid& InstanceId,
+		const TCHAR* NameSuffix = TEXT(""))
 	{
 		const FString Directory = GetRecordingsDirectory();
 		FString Path;
@@ -1375,7 +1439,8 @@ namespace
 		}
 		else
 		{
-			const FString Name = FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S_")) + ToFileNamePart(Session.IsValid() ? Session->GetInstanceName() : GuidToString(InstanceId));
+			const FString Name = FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S_")) + ToFileNamePart(Session.IsValid() ? Session->GetInstanceName() : GuidToString(InstanceId))
+				+ NameSuffix;
 			Path = FPaths::Combine(Directory, Name + TEXT(".utrace"));
 			for (int32 Number = 2; IFileManager::Get().FileExists(*Path); ++Number)
 			{
@@ -1386,16 +1451,16 @@ namespace
 	}
 
 	/**
-	 * The host:port the instance is told to send its trace to: 127.0.0.1 for a process on this computer, otherwise this
-	 * computer's IPv4 address: the one the socket subsystem reports, or else (none, or a loopback one, as a host name that
-	 * maps to 127.0.1.1 gives) the first of its adapters'. The recorder
-	 * listens on IPv4 only, and the runtime splits host:port at the first colon. Empty, with OutError, when there is none.
+	 * The address the instance is told to send a trace to this computer at: 127.0.0.1 for a process on this computer,
+	 * otherwise this computer's IPv4 address: the one the socket subsystem reports, or else (none, or a loopback one, as a
+	 * host name that maps to 127.0.1.1 gives) the first of its adapters'. The recorder listens on IPv4 only, and the
+	 * runtime splits host:port at the first colon. Empty, with OutError, when there is none.
 	 */
-	FString GetRecorderEndpoint(bool bOnThisComputer, uint16 Port, FString& OutError)
+	FString GetAddressForTarget(bool bOnThisComputer, FString& OutError)
 	{
 		if (bOnThisComputer)
 		{
-			return FString::Printf(TEXT("127.0.0.1:%u"), static_cast<uint32>(Port));
+			return TEXT("127.0.0.1");
 		}
 		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 		bool bCanBindAll = false;
@@ -1417,21 +1482,29 @@ namespace
 		}
 		if (!Address.IsValid() || !Address->IsValid())
 		{
-			OutError = TEXT("The recorder cannot tell the instance where to send its trace: this computer has no IPv4 network address.");
+			OutError = TEXT("The instance cannot be told where to send its trace to this computer: this computer has no IPv4 network address.");
 			return FString();
 		}
-		Address->SetPort(Port);
-		return Address->ToString(/*bAppendPort*/ true);
+		return Address->ToString(/*bAppendPort*/ false);
+	}
+
+	/** The host:port the instance is told to send its trace to the recorder at: GetAddressForTarget, with the recorder's port. */
+	FString GetRecorderEndpoint(bool bOnThisComputer, uint16 Port, FString& OutError)
+	{
+		const FString Address = GetAddressForTarget(bOnThisComputer, OutError);
+		return Address.IsEmpty() ? FString() : FString::Printf(TEXT("%s:%u"), *Address, static_cast<uint32>(Port));
 	}
 
 	/**
 	 * Before the controller goes: stops the recorder traces still running, so that their files are complete. A recorder
 	 * that waits for a connection is abandoned. A connected one's instance gets a stop when a status asked for now, within
-	 * ShutdownStatusSeconds, shows it still tracing to that recorder's endpoint: an instance that has ended that trace and
-	 * started another while the recorder reads the rest of the connection keeps the new one, and one that does not answer
-	 * gets no stop, since an older status cannot tell. No other trace can have that endpoint while the recorder's
-	 * connection holds its port. The streams get up to RecorderShutdownSeconds to end. A recorder still reading after that is left to the process's exit, since
-	 * only the end of its stream ends its read; its file then misses what the writer had not written yet.
+	 * ShutdownStatusSeconds, shows it still tracing to that recorder's endpoint, or tracing with no destination (it has
+	 * forgotten it, HasLostTraceDestination) with the trace guid that opens the recorder's file: an instance that has ended
+	 * that trace and started another while the recorder reads the rest of the connection keeps the new one, and one that
+	 * does not answer gets no stop, since an older status cannot tell. No other trace can have that endpoint while the
+	 * recorder's connection holds its port. The streams get up to RecorderShutdownSeconds to end. A recorder still reading
+	 * after that is left to the process's exit, since only the end of its stream ends its read; its file then misses what
+	 * the writer had not written yet.
 	 */
 	void StopRecorders()
 	{
@@ -1469,7 +1542,10 @@ namespace
 			}
 			FKnownStatus Known;
 			const bool bFresh = bHasController && GHost->FindStatus(Entry.InstanceId, Known) && Known.StatusSeconds > AskedSeconds;
-			const bool bTracesToRecorder = bFresh && Known.Status.bIsTracing && Known.Status.Endpoint.Equals(Entry.Endpoint, ESearchCase::IgnoreCase);
+			// Or to the recorder's trace, whose destination it has forgotten.
+			const bool bTracesToRecorder = bFresh && Known.Status.bIsTracing
+				&& (Known.Status.Endpoint.Equals(Entry.Endpoint, ESearchCase::IgnoreCase)
+					|| (HasLostTraceDestination(Known.Status) && IsRecorderTrace(*Entry.Recorder, Known.Status)));
 			const FString FilePath = Entry.Recorder->GetStatus().FilePath;
 			if (!bTracesToRecorder)
 			{
@@ -2019,8 +2095,16 @@ FString Stop(const FStopRequest& Request, bool& bOutIsError)
 	const FString Endpoint = Before.Status.Endpoint;
 	const FTraceStatus::ETraceSystemStatus TracedTo = Before.Status.TraceSystemStatus;
 	const bool bWasPaused = Before.Status.bIsPaused;
-	const TSharedPtr<FTraceRecorder> Recorder = TracedTo == FTraceStatus::ETraceSystemStatus::TracingToServer
-		? FindRecorder(InstanceId, &Endpoint, Before.StatusSeconds) : nullptr;
+	const bool bDestinationLost = HasLostTraceDestination(Before.Status);
+	// A trace whose destination the process has forgotten can still be this daemon's recorder's: the instance's newest
+	// one, when its file opens with the trace's guid.
+	TSharedPtr<FTraceRecorder> Recorder = TracedTo == FTraceStatus::ETraceSystemStatus::TracingToServer
+		? FindRecorder(InstanceId, &Endpoint, Before.StatusSeconds)
+		: bDestinationLost ? FindRecorder(InstanceId, nullptr, Before.StatusSeconds) : nullptr;
+	if (bDestinationLost && Recorder.IsValid() && !IsRecorderTrace(*Recorder, Before.Status))
+	{
+		Recorder.Reset();
+	}
 
 	// auto_open of a trace sent to a trace server: the trace is looked up in the server's store before the stop, by its
 	// trace guid, which the store keeps only while it receives the trace (FindReceivingTrace).
@@ -2067,11 +2151,20 @@ FString Stop(const FStopRequest& Request, bool& bOutIsError)
 		Result.Set(TEXT("on_this_computer"), bOnThisComputer.GetValue());
 	}
 	Result.Set(TEXT("is_tracing"), false);
+	TArray<FString> Warnings;
 	if (bWasPaused)
 	{
 		// FTraceAuxiliaryImpl::Stop empties the paused channel set without turning those channels back on.
-		Result.Set(TEXT("was_paused"), true)
-			.Set(TEXT("warning"), TEXT("The trace was paused. The runtime forgets the paused channels when a trace stops, so they stay off; trace_channels turns them back on."));
+		Result.Set(TEXT("was_paused"), true);
+		Warnings.Add(TEXT("The trace was paused. The runtime forgets the paused channels when a trace stops, so they stay off; trace_channels turns them back on."));
+	}
+	if (bDestinationLost)
+	{
+		Warnings.Add(LostDestinationWarning);
+	}
+	if (!Warnings.IsEmpty())
+	{
+		Result.Set(TEXT("warning"), FString::Join(Warnings, TEXT(" ")));
 	}
 
 	if (!Request.DisableChannels.IsEmpty())
@@ -2238,32 +2331,392 @@ FString Stop(const FStopRequest& Request, bool& bOutIsError)
 		{
 			OpenPath = Endpoint;
 		}
+		AddOpenResult(Result, Request.OpenTraceFile, OpenPath, OpenError);
+	}
+	bOutIsError = false;
+	return Result.ToString<TCondensedJsonPrintPolicy>();
+}
 
-		if (!OpenPath.IsEmpty())
+namespace
+{
+	/** How long a snapshot file's size must hold before trace_snapshot takes it as complete: the process writes it in one go. */
+	constexpr double SnapshotSteadySeconds = 1.0;
+
+	/**
+	 * The files a snapshot to Path can be: Path, and Path with the time the process adds to a trace file's name when it
+	 * runs with -tracefiletimestamps (FinalizeFilePath in TraceAuxiliary.cpp). trace_snapshot sends none while one exists,
+	 * so the one that exists after it is the snapshot. Newest first. NameCase is how the names with the time match: in any
+	 * case before the snapshot, since on Windows and Mac a name that differs by case only is the same file, which the
+	 * process would overwrite; by case after it, since the process writes the name it is given, with the time added. Path
+	 * itself is asked of the file system, which on Linux this program asks in any case too (FUnixPlatformFile).
+	 */
+	TArray<FString> FindSnapshotFiles(const FString& Path, ESearchCase::Type NameCase)
+	{
+		IFileManager& FileManager = IFileManager::Get();
+		TArray<FString> Files;
+		if (FileManager.FileSize(*Path) >= 0)
 		{
-			FString Opened;
-			TSharedPtr<FJsonValue> OpenedJson;
-			if (!Request.OpenTraceFile(OpenPath, Opened))
+			Files.Add(Path);
+		}
+		const FString Folder = FPaths::GetPath(Path);
+		const FString Base = FPaths::GetBaseFilename(Path);
+		TArray<FString> Names;
+		// Not Base in the pattern: a name can hold * and ? on Linux and Mac, which FindFiles would take as wildcards.
+		FileManager.FindFiles(Names, *FPaths::Combine(Folder, TEXT("*.utrace")), /*Files*/ true, /*Directories*/ false);
+		for (const FString& Name : Names)
+		{
+			if (Name.EndsWith(TEXT(".utrace"), NameCase) && IsTimestampedName(FPaths::GetBaseFilename(Name), Base, NameCase))
 			{
-				// trace_open answers {"error": ...}; its text, not the JSON.
-				TSharedPtr<FJsonObject> OpenErrorJson;
-				FString OpenErrorText;
-				OpenError = FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Opened), OpenErrorJson) && OpenErrorJson.IsValid()
-					&& OpenErrorJson->TryGetStringField(TEXT("error"), OpenErrorText) ? OpenErrorText : Opened;
+				Files.Add(FPaths::Combine(Folder, Name));
 			}
-			else if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Opened), OpenedJson) && OpenedJson.IsValid())
+		}
+		Algo::SortBy(Files, [&FileManager](const FString& File) { return FileManager.GetTimeStamp(*File); }, TGreater<>());
+		return Files;
+	}
+
+	/**
+	 * The most characters a snapshot file's path can have: the runtime takes the path as ASCII, in a buffer of 512
+	 * (WriteSnapshotTo in Trace.cpp, ToAnsiCheap), after FinalizeFilePath may add -tracefiletimestamps' _YYYYMMDD_HHMMSS.
+	 */
+	constexpr int32 MaxSnapshotPathLength = 511 - 16;
+
+	/** What trace_snapshot's store gives before the snapshot, from its thread. */
+	struct FPreparedStore
+	{
+		FSnapshotStore Store;
+		FString Error;
+		bool bReady = false;
+	};
+
+	/** What trace_snapshot's store gives after the snapshot, from its thread. */
+	struct FSnapshotLookup
+	{
+		FStoreTrace Trace;
+		TArray<uint32> NewTraceIds;
+		FString Error;
+		ESnapshotTrace Answer = ESnapshotTrace::Failed;
+	};
+}
+
+FString Snapshot(const FSnapshotRequest& Request, bool& bOutIsError)
+{
+	bOutIsError = true;
+	FGuid InstanceId;
+	FKnownStatus Before;
+	FString Error;
+	FLiveHost* Host = BeginInstanceCall(Request.InstanceId, Request.WaitSeconds, InstanceId, Before, Error);
+	if (Host == nullptr)
+	{
+		return Error;
+	}
+	if (Before.Status.TraceSystemStatus == FTraceStatus::ETraceSystemStatus::NotAvailable)
+	{
+		return ErrorJson(FString::Printf(TEXT("Instance %s has trace compiled out: it keeps no recent history to take a snapshot of."), *GuidToString(InstanceId)));
+	}
+	// A snapshot writes the tail, and the runtime writes none without one (Writer_WriteSnapshot).
+	if (Before.Status.Settings.TailSizeBytes == 0)
+	{
+		return ErrorJson(FString::Printf(TEXT("Instance %s keeps no tail, the recent history a snapshot writes: it runs with -tracetailmb=0. trace_start traces it from now on."),
+			*GuidToString(InstanceId)));
+	}
+
+	// Where the process runs decides the mode, and where a snapshot for the store goes: its session service tells it, so
+	// it gets a moment when it has not answered yet.
+	TSharedPtr<ISessionInstanceInfo> Session = Host->FindSessionInstance(InstanceId);
+	if (!Session.IsValid())
+	{
+		Host->Pump(FMath::Min(Request.WaitSeconds, 3.0), []() {}, [Host, &InstanceId]() { return Host->FindSessionInstance(InstanceId).IsValid(); });
+		Session = Host->FindSessionInstance(InstanceId);
+	}
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return ErrorJson(TEXT("trace_snapshot was cancelled before the snapshot was asked for."));
+	}
+	const TOptional<bool> bOnThisComputer = IsOnThisComputer(Session);
+	ESnapshotMode Mode = Request.Mode;
+	if (Mode == ESnapshotMode::Auto)
+	{
+		if (!bOnThisComputer.IsSet())
+		{
+			return ErrorJson(FString::Printf(TEXT("Instance %s has not told which computer it runs on (its session service did not answer), which mode auto needs; mode store takes a snapshot of a process on any computer."),
+				*GuidToString(InstanceId)));
+		}
+		Mode = bOnThisComputer.GetValue() ? ESnapshotMode::TargetFile : ESnapshotMode::Store;
+		// What the request gave for the other mode would go unused.
+		if (Mode == ESnapshotMode::Store && !Request.Path.IsEmpty())
+		{
+			return ErrorJson(FString::Printf(TEXT("Instance %s runs on another computer, so mode auto sends the snapshot to the trace server on this computer (mode store), which names its file itself: path goes with mode target_file, for a process on this computer."),
+				*GuidToString(InstanceId)));
+		}
+		if (Mode == ESnapshotMode::TargetFile && Request.bStorePortGiven)
+		{
+			return ErrorJson(FString::Printf(TEXT("Instance %s runs on this computer, so mode auto has it write the snapshot to a file (mode target_file), which store_port does not go with: mode store sends the snapshot to the trace server on this computer."),
+				*GuidToString(InstanceId)));
+		}
+	}
+	if (Mode == ESnapshotMode::TargetFile && !bOnThisComputer.Get(false))
+	{
+		const FString Where = Session.IsValid()
+			? FString::Printf(TEXT("runs on another computer (%s)"), *Session->GetInstanceName())
+			: FString(TEXT("has not told which computer it runs on (its session service did not answer)"));
+		return ErrorJson(FString::Printf(TEXT("Instance %s %s, and mode target_file takes a process on this computer only, since this server must find the file the process writes. Mode store sends the snapshot to the trace server on this computer."),
+			*GuidToString(InstanceId), *Where));
+	}
+
+	FJsonDomBuilder::FObject Result;
+	Result.Set(TEXT("instance_id"), GuidToString(InstanceId))
+		.Set(TEXT("mode"), Mode == ESnapshotMode::TargetFile ? TEXT("target_file") : TEXT("store"));
+	if (bOnThisComputer.IsSet())
+	{
+		Result.Set(TEXT("on_this_computer"), bOnThisComputer.GetValue());
+	}
+	FString OpenPath;
+	FString OpenError;
+	TArray<FString> Warnings;
+	if (Mode == ESnapshotMode::TargetFile)
+	{
+		// A new file: the process overwrites an existing one only when it truncates trace files (-tracefiletrunc, or
+		// trace_start's truncate), and would refuse it otherwise.
+		const FString Path = GetRecorderFilePath(Request.Path, Session, InstanceId, TEXT("_snapshot"));
+		// The runtime masks each character to 7 bits and cuts the path at its buffer's end (ToAnsiCheap): the snapshot
+		// would go to another file.
+		for (const TCHAR Char : Path)
+		{
+			if (Char >= 128)
 			{
-				Result.Set(TEXT("opened"), OpenedJson);
+				return ErrorJson(FString::Printf(TEXT("The snapshot's path %s is not ASCII, and the process takes it as ASCII: path takes an ASCII one."), *Path));
+			}
+		}
+		if (Path.Len() > MaxSnapshotPathLength)
+		{
+			return ErrorJson(FString::Printf(TEXT("The snapshot's path %s has %d characters, and the process takes %d at most, with the time it adds with -tracefiletimestamps: path takes a shorter one."),
+				*Path, Path.Len(), MaxSnapshotPathLength));
+		}
+		// The file that exists after the snapshot is the snapshot only when none did before.
+		if (const TArray<FString> Existing = FindSnapshotFiles(Path, ESearchCase::IgnoreCase); !Existing.IsEmpty())
+		{
+			return ErrorJson(FString::Printf(TEXT("The file %s exists; a snapshot goes to a new file, under a name that no file has, in any case, with or without the time -tracefiletimestamps adds."), *Existing[0]));
+		}
+		if (const TOptional<FGuid> Writer = FindRecorderWriting(Path))
+		{
+			return ErrorJson(FString::Printf(TEXT("The recorder of instance %s writes %s; a snapshot goes to a file of its own."), *GuidToString(Writer.GetValue()), *Path));
+		}
+		// The folder's listing above takes its time: a cancel that came meanwhile sends nothing.
+		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+		{
+			return ErrorJson(TEXT("trace_snapshot was cancelled before the snapshot was asked for."));
+		}
+		const double SentSeconds = FPlatformTime::Seconds();
+		if (!SendCommand(*Host, InstanceId, [&Path](ITraceControllerCommands& Commands) { Commands.SnapshotFile(Path); }))
+		{
+			return InstanceLeftError(InstanceId);
+		}
+		// No reply comes (protocol gap G9): the file tells. The folder is listed every 100 ms, not at each pump.
+		FString Written;
+		double NextLookSeconds = 0.0;
+		Host->Pump(Request.WaitSeconds, []() {}, [&Path, &Written, &NextLookSeconds]()
+		{
+			const double NowSeconds = FPlatformTime::Seconds();
+			if (NowSeconds < NextLookSeconds)
+			{
+				return false;
+			}
+			NextLookSeconds = NowSeconds + 0.1;
+			const TArray<FString> Files = FindSnapshotFiles(Path, ESearchCase::CaseSensitive);
+			Written = Files.IsEmpty() ? FString() : Files[0];
+			return !Written.IsEmpty();
+		});
+		if (Written.IsEmpty())
+		{
+			FString LongPath;
+#if PLATFORM_WINDOWS
+			// The runtime creates the file with CreateFileA, without the long-path prefix: a path of MAX_PATH (260)
+			// characters or more needs long paths enabled in Windows and in the process.
+			constexpr int32 TimestampLength = 16;
+			if (Path.Len() + TimestampLength >= 260)
+			{
+				LongPath = FString::Printf(TEXT(" The path has %d characters (%d with the time -tracefiletimestamps adds), and Windows creates a file at a path of 260 or more only where long paths are enabled."),
+					Path.Len(), Path.Len() + TimestampLength);
+			}
+#endif
+			return UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled()
+				? ErrorJson(FString::Printf(TEXT("The request was cancelled before instance %s wrote its snapshot to %s, which it may still write."), *GuidToString(InstanceId), *Path))
+				: ErrorJson(FString::Printf(TEXT("Instance %s wrote no snapshot to %s within %.1f s: it writes none when it cannot create the file, and its log says why.%s"),
+					*GuidToString(InstanceId), *Path, Request.WaitSeconds, *LongPath));
+		}
+		// The size must hold for SnapshotSteadySeconds, so the wait gets at least twice that.
+		const double LeftSeconds = FMath::Max(Request.WaitSeconds - (FPlatformTime::Seconds() - SentSeconds), 2.0 * SnapshotSteadySeconds);
+		const EFileState FileState = AwaitFileSettled(*Host, Written, LeftSeconds, SnapshotSteadySeconds);
+		const int64 Size = IFileManager::Get().FileSize(*Written);
+		if (FileState == EFileState::Settled && Size <= 0)
+		{
+			return ErrorJson(FString::Printf(TEXT("Instance %s left its snapshot file %s empty: the snapshot failed, and its log says why."), *GuidToString(InstanceId), *Written));
+		}
+		Result.Set(TEXT("file"), Written)
+			.Set(TEXT("size_bytes"), static_cast<double>(FMath::Max<int64>(Size, 0)))
+			.Set(TEXT("settled"), FileState == EFileState::Settled);
+		if (FileState == EFileState::Settled)
+		{
+			OpenPath = Written;
+		}
+		else
+		{
+			// A file that is still growing could load cut short.
+			OpenError = FString::Printf(TEXT("The snapshot file %s was still growing when the wait ended; trace_open it once its size stops changing."), *Written);
+			Warnings.Add(OpenError);
+		}
+	}
+	else
+	{
+		const FString StoreLabel = MakeStoreLabel(TEXT("127.0.0.1"), Request.StorePort);
+		// The store on this computer, or a trace server started for it: that thread gives a server it starts its own
+		// time, then waits up to WaitSeconds for its store.
+		FPreparedStore Prepared;
+		const double PrepareSeconds = TraceServerStartSeconds + Request.WaitSeconds + StoreAnswerSeconds;
+		const EOffMainThread PrepareOutcome = RunOffMainThread<FPreparedStore>(*Host, PrepareSeconds,
+			[Port = Request.StorePort, WaitSeconds = Request.WaitSeconds](const std::atomic<bool>& bAbandon)
+			{
+				FPreparedStore Store;
+				Store.bReady = PrepareSnapshotStore(Port, WaitSeconds, bAbandon, Store.Store, Store.Error);
+				return Store;
+			}, Prepared);
+		if (PrepareOutcome != EOffMainThread::Done)
+		{
+			return ErrorJson(StoreNotAskedError(PrepareOutcome, StoreLabel, PrepareSeconds, TEXT(" before the snapshot")));
+		}
+		if (!Prepared.bReady)
+		{
+			return ErrorJson(Prepared.Error);
+		}
+		Result.Set(TEXT("trace_server_started"), Prepared.Store.bStartedServer);
+		if (Prepared.Store.RecorderPort != TraceRecorderPort)
+		{
+			return ErrorJson(FString::Printf(TEXT("The trace server on this computer receives traces on port %u, and a snapshot can be sent to port %u only: the trace control protocol takes no port for it (protocol gap G9). Mode target_file writes the snapshot to a file, for a process on this computer."),
+				Prepared.Store.RecorderPort, TraceRecorderPort));
+		}
+		const FString SnapshotHost = GetAddressForTarget(bOnThisComputer.Get(false), Error);
+		if (SnapshotHost.IsEmpty())
+		{
+			return ErrorJson(Error);
+		}
+		// For a process on another computer, the address can take a look-up of this computer's name: a cancel that came
+		// meanwhile sends nothing.
+		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+		{
+			return ErrorJson(TEXT("trace_snapshot was cancelled before the snapshot was asked for."));
+		}
+		if (!SendCommand(*Host, InstanceId, [&SnapshotHost](ITraceControllerCommands& Commands) { Commands.SnapshotSend(SnapshotHost); }))
+		{
+			return InstanceLeftError(InstanceId);
+		}
+		const FString SentTo = FString::Printf(TEXT("%s:%u"), *SnapshotHost, TraceRecorderPort);
+		Result.Set(TEXT("sent_to"), SentTo);
+
+		// No reply comes (protocol gap G9): the store tells, by a trace it did not hold before that opens with the
+		// process's session guid. The runtime opens every trace with the one it got at its start (-tracesessionguid, or
+		// else the application's session id), which a status gives only while the process traces: the session id stands
+		// in for it otherwise.
+		const FGuid SessionGuid = Before.Status.SessionGuid.IsValid() ? Before.Status.SessionGuid : Before.Status.SessionId;
+		FSnapshotLookup Lookup;
+		const double LookupSeconds = Request.WaitSeconds + StoreAnswerSeconds;
+		const EOffMainThread LookupOutcome = RunOffMainThread<FSnapshotLookup>(*Host, LookupSeconds,
+			[Port = Request.StorePort, Store = Prepared.Store, SessionGuid, WaitSeconds = Request.WaitSeconds](const std::atomic<bool>& bAbandon)
+			{
+				FSnapshotLookup Found;
+				Found.Answer = AwaitSnapshotTrace(Port, Store, SessionGuid, WaitSeconds, bAbandon, Found.Trace, Found.NewTraceIds, Found.Error);
+				return Found;
+			}, Lookup);
+		if (LookupOutcome != EOffMainThread::Done)
+		{
+			return ErrorJson(StoreNotAskedError(LookupOutcome, StoreLabel, LookupSeconds, TEXT(" after the snapshot")));
+		}
+		switch (Lookup.Answer)
+		{
+		case ESnapshotTrace::Failed:
+			return ErrorJson(Lookup.Error);
+		case ESnapshotTrace::None:
+		{
+			// The store tells of the traces of other processes that came meanwhile.
+			FString Others = Lookup.Error.IsEmpty() ? FString() : TEXT(" ") + Lookup.Error;
+			if (!Before.Status.SessionGuid.IsValid() && Lookup.Error.Contains(TEXT("with another session guid")))
+			{
+				// A process started with -tracesessionguid opens its traces with that guid, which its status gives only
+				// while it traces.
+				Others += TEXT(" The instance did not trace, so its session id stood in for the session guid its traces open with: one started with -tracesessionguid opens them with that guid instead, and its snapshot is then among the traces with another session guid.");
+			}
+			return ErrorJson(FString::Printf(TEXT("No new trace of instance %s reached the trace store at %s within %.1f s of the snapshot sent to %s. It sends none when it cannot reach that address (a firewall), and its log says why.%s"),
+				*GuidToString(InstanceId), *StoreLabel, Request.WaitSeconds, *SentTo, *Others));
+		}
+		case ESnapshotTrace::Several:
+		{
+			FJsonDomBuilder::FArray Ids;
+			for (const uint32 TraceId : Lookup.NewTraceIds)
+			{
+				Ids.Add(static_cast<double>(TraceId));
+			}
+			Result.Set(TEXT("new_store_traces"), Ids);
+			OpenError = FString::Printf(TEXT("Several new traces of instance %s reached the trace store at %s while the snapshot was sent (a trace it started meanwhile, or another snapshot); the snapshot is one of them, which this server cannot tell apart."),
+				*GuidToString(InstanceId), *StoreLabel);
+			Warnings.Add(OpenError);
+			break;
+		}
+		case ESnapshotTrace::Found:
+		{
+			// An absolute path on this computer: AwaitSnapshotTrace has read the file's preamble.
+			const FString& File = Lookup.Trace.FilePath;
+			Result.Set(TEXT("store"), StoreTraceJson(StoreLabel, Lookup.Trace, true))
+				.Set(TEXT("file"), File)
+				.Set(TEXT("size_bytes"), static_cast<double>(FMath::Max<int64>(IFileManager::Get().FileSize(*File), 0)));
+			if (Lookup.Trace.bReceiving)
+			{
+				// A trace the process started to this store meanwhile is received too, and has its session guid.
+				OpenError = FString::Printf(TEXT("The trace server still received trace %u %.1f s after the snapshot was sent: the snapshot, still being written, or a trace that instance %s started to this trace server meanwhile, which this server cannot tell apart. trace_open opens %s once the server has closed it."),
+					Lookup.Trace.TraceId, Request.WaitSeconds, *GuidToString(InstanceId), *File);
+				Warnings.Add(OpenError);
+			}
+			else if (IsRelativePath(File))
+			{
+				// A store directory given to the server as a relative path (--storedir) stays relative.
+				OpenError = FString::Printf(TEXT("The trace store on this computer gives the snapshot's file as %s, relative to the trace server's working directory, which this server does not know."), *File);
+			}
+			else if (IFileManager::Get().FileSize(*File) < 0)
+			{
+				OpenError = FString::Printf(TEXT("This PC has no file %s, which the trace store on this computer gives for the snapshot."), *File);
 			}
 			else
 			{
-				Result.Set(TEXT("opened"), Opened);
+				OpenPath = File;
 			}
+			break;
 		}
-		if (!OpenError.IsEmpty())
+		}
+	}
+
+	// A process built before the TraceLog fix forgets where the trace it runs goes when it writes a snapshot: a status
+	// asked for now tells.
+	if (Before.Status.bIsTracing && !HasLostTraceDestination(Before.Status))
+	{
+		const double AskedSeconds = FPlatformTime::Seconds();
+		FKnownStatus After;
+		if (AwaitStatus(*Host, InstanceId, Request.WaitSeconds, [AskedSeconds](const FKnownStatus& Known) { return Known.StatusSeconds > AskedSeconds; })
+			&& Host->FindStatus(InstanceId, After) && HasLostTraceDestination(After.Status))
 		{
-			Result.Set(TEXT("open_error"), OpenError);
+			Warnings.Add(LostDestinationWarning);
 		}
+	}
+	if (!Warnings.IsEmpty())
+	{
+		Result.Set(TEXT("warning"), FString::Join(Warnings, TEXT(" ")));
+	}
+	if (Request.OpenTraceFile)
+	{
+		// A cancel ends the wait for the status above too: a request that has been cancelled loads no trace.
+		if (!OpenPath.IsEmpty() && UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+		{
+			OpenError = FString::Printf(TEXT("trace_snapshot was cancelled before it opened %s."), *OpenPath);
+			OpenPath.Reset();
+		}
+		AddOpenResult(Result, Request.OpenTraceFile, OpenPath, OpenError);
 	}
 	bOutIsError = false;
 	return Result.ToString<TCondensedJsonPrintPolicy>();

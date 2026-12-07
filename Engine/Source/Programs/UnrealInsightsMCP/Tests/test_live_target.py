@@ -8,12 +8,17 @@ this script) sends the trace there, and trace_stop ends the connection (with sto
 trace_stop's auto_open finds a trace sent to the UnrealTraceServer on this computer (the one the target's engine starts
 as it starts; skipped when no store answers) in its store and loads it, and the trace is then deleted from the store;
 trace_start to the MCP recorder has the target send its trace to the daemon, which writes it to a file, and trace_stop
-waits for the file and loads it; a relative path goes under the target's Profiling folder, and stopping a paused trace
+waits for the file and loads it; trace_snapshot writes the target's tail to a new file in the Recordings folder (by
+default, or at a relative path), also while it traces, which goes on, refuses an existing file (or one with the time
+-tracefiletimestamps adds), a path that is not ASCII or too long, and store_port when mode auto picks a file, and sends it to the
+UnrealTraceServer on this computer (started when none answers), whose store gives its file, each loaded with auto_open;
+a relative path goes under the target's Profiling folder, and stopping a paused trace
 warns that its paused channels stay off; the daemon's shutdown stops a recorder trace first, so its file is complete;
 once the target is gone, it drops out of the list and the daemon forgets it. Heavy (an editor takes tens of seconds to
 start). Any platform with such a target and UDP multicast between the processes."""
 import atexit
 import os
+import re
 import shlex
 import socket
 import subprocess
@@ -98,6 +103,16 @@ def same_path(a, b):
         return bool(a) and os.path.samefile(a, b)
     except OSError:
         return False
+
+
+def is_snapshot_file(path, expected):
+    """Whether path is the snapshot file expected: that file, or, for a target run with -tracefiletimestamps, that file
+    with the time the runtime adds to its name (_YYYYMMDD_HHMMSS)."""
+    if not path or not os.path.isfile(path):
+        return False
+    (stem, extension), (expected_stem, expected_extension) = os.path.splitext(os.path.basename(path)), os.path.splitext(os.path.basename(expected))
+    named = stem == expected_stem or re.fullmatch(re.escape(expected_stem) + r"_\d{8}_\d{6}", stem) is not None
+    return named and extension == expected_extension and same_path(os.path.dirname(path), os.path.dirname(expected))
 
 
 def call(name, args, timeout=120):
@@ -232,6 +247,59 @@ listener.close()
 section("trace_stop's auto_open finds a trace sent to the UnrealTraceServer on this computer in its store, and loads it once the server has closed its file")
 
 
+def trace_server_runs():
+    """Whether an UnrealTraceServer process runs on this computer, or None when the processes cannot be listed. They are
+    told by their executable's name: ps gives its first 15 characters on Linux, its path on Mac."""
+    if IS_WINDOWS:
+        command = ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                   '''Get-CimInstance Win32_Process -Filter "Name='UnrealTraceServer.exe'" | ForEach-Object ProcessId''']
+    else:
+        command = ["ps", "-A", "-o", "comm="]
+    try:
+        listed = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if listed.returncode != 0:
+        return None
+    names = [line.strip() for line in listed.stdout.splitlines() if line.strip()]
+    return bool(names) if IS_WINDOWS else any(os.path.basename(name).startswith("UnrealTraceServ") for name in names)
+
+
+def trace_server_settings_ports():
+    """The store and recorder ports UnrealTraceServer takes from its settings as it starts (Settings.ini in the folder
+    that GetUnrealTraceHome in its Main.cpp names), or its defaults, (1989, 1981), for those they do not set."""
+    if IS_WINDOWS:
+        home = os.path.join(os.environ.get("LOCALAPPDATA", ""), "UnrealEngine", "Common", "UnrealTrace")
+    else:
+        home = os.path.join(os.path.expanduser("~"), "UnrealEngine", "UnrealTrace")
+    ports = {"storeport": 1989, "recorderport": 1981}
+    try:
+        with open(os.path.join(home, "Settings.ini"), "rb") as settings:
+            content = settings.read()
+    except OSError:
+        content = b""
+    # The server opens it in text mode (fopen "r"), which on Windows reads CRLF as LF.
+    if IS_WINDOWS:
+        content = content.replace(b"\r\n", b"\n")
+    lines = content.decode("utf-8", errors="replace").split("\n")
+    # As the server's reader takes them (FIniReader in its StoreSettings.cpp): up to the first empty line, the first line
+    # with the name, which is not trimmed, and a value of a character at least, whose leading integer counts
+    # (RecorderPort=-1 turns the recorder off), if it fits in 32 bits.
+    named = set()
+    for line in lines:
+        if not line:
+            break
+        key, equals, value = line.partition("=")
+        name = key.lower()
+        if not equals or not value or name not in ports or name in named:
+            continue
+        named.add(name)
+        number = re.match(r"-?\d+", value)
+        if number and -2 ** 31 <= int(number.group()) < 2 ** 31:
+            ports[name] = int(number.group())
+    return ports["storeport"], ports["recorderport"]
+
+
 def store_answers():
     try:
         with socket.create_connection(("127.0.0.1", 1989), timeout=1):
@@ -322,6 +390,124 @@ recorder = stopped.get("recorder") or {}
 size = os.path.getsize(recorder_file) if os.path.isfile(recorder_file) else -1
 check(not failed and not failed_stop and recorder.get("state") == "complete" and 0 < size == recorder.get("bytes_received"),
       f"with truncate it overwrites the file, which then holds that trace only ({size} bytes; {recorder or str(again)[:120] + ' / ' + str(stopped)[:120]})")
+
+section("trace_snapshot writes the target's recent history to a new file on this computer, also while it traces, and loads it")
+recordings = os.path.join(state, "Recordings")
+# The runtime takes a snapshot's path as ASCII, so a state directory under another path gets no target_file snapshot.
+if not recordings.isascii():
+    info(f"skipped: the state directory's path is not ASCII ({recordings!a}), so no snapshot can go to its Recordings folder")
+else:
+    snapped, failed = call("trace_snapshot", {"auto_open": True}, timeout=300)
+    snap_file = snapped.get("file") or ""
+    snap_size = os.path.getsize(snap_file) if os.path.isfile(snap_file) else -1
+    opened = snapped.get("opened") or {}
+    check(not failed and snapped.get("mode") == "target_file" and snapped.get("on_this_computer") is True and snapped.get("settled") is True
+          and same_path(os.path.dirname(snap_file), recordings) and re.search(r"_snapshot(_\d{8}_\d{6})?\.utrace$", snap_file)
+          and 0 < snap_size == snapped.get("size_bytes"),
+          f"mode auto takes a file for a target on this computer: a new one in the Recordings folder, its name ending in _snapshot, "
+          f"complete ({snap_file}, {snap_size} bytes; {str(snapped.get('error', ''))[:160]})")
+    check(opened.get("session_id") and same_path(opened.get("file"), snap_file) and (opened.get("game_frame_count") or 0) > 0,
+          f"and auto_open loads it, the tail's frames in it ({opened.get('session_id')}, {opened.get('game_frame_count')} game frames; {snapped.get('open_error', '')})")
+    rid += 1
+    p.tool(rid, "call_tool", {"toolset_name": "trace-session", "tool_name": "trace_close", "arguments": {"session_id": opened.get("session_id") or ""}}, timeout=60)
+    after_snapshot, _ = call("trace_target_status", {})
+    check(after_snapshot.get("is_tracing") is False, f"the snapshot starts no trace ({after_snapshot.get('trace_system_status')})")
+    snap_name = f"snaps/live_target_snapshot_{instance_id[:8]}"
+    snap_expected = os.path.join(recordings, "snaps", f"live_target_snapshot_{instance_id[:8]}.utrace")
+    started, failed_start = call("trace_start", {"destination": "recorder", "channels": ["cpu"]})
+    snapped, failed = call("trace_snapshot", {"mode": "target_file", "path": snap_name})
+    traced, _ = call("trace_target_status", {})
+    stopped, failed_stop = call("trace_stop", {})
+    check(not failed_start and not failed and is_snapshot_file(snapped.get("file"), snap_expected) and snapped.get("settled") is True
+          and (snapped.get("size_bytes") or 0) > 0,
+          f"while the target traces, a snapshot goes to the path given, a relative one under the Recordings folder with .utrace "
+          f"({snapped.get('file')}; {str(snapped.get('error', '') or started.get('error', ''))[:160]})")
+    check(traced.get("is_tracing") is True and not failed_stop and (stopped.get("recorder") or {}).get("state") == "complete",
+          f"and the trace goes on, to its end at trace_stop, which finds the recorder ({traced.get('is_tracing')}, {stopped.get('recorder')})")
+    # A target built before the TraceLog fix forgets where its trace goes when it writes a snapshot; one with it keeps it.
+    kept = traced.get("endpoint") == started.get("endpoint") and traced.get("trace_system_status") == "tracing_to_server"
+    lost = not traced.get("endpoint") and traced.get("trace_system_status") == "available"
+    warned = "reports no destination" in str(snapped.get("warning", ""))
+    check((kept and not warned) or (lost and warned),
+          f"the target keeps the trace's destination, or the snapshot warns that it forgot it ({traced.get('trace_system_status')}, "
+          f"{traced.get('endpoint')!r}; {str(snapped.get('warning', ''))[:80]})")
+    info("the target " + ("keeps its trace's destination through a snapshot" if kept else "forgot its trace's destination at the snapshot (built without the TraceLog fix)"))
+    again, failed = call("trace_snapshot", {"mode": "target_file", "path": snap_name})
+    check(failed and "exists" in str(again.get("error", "")), f"a snapshot to an existing file is refused ({str(again.get('error', ''))[:100]})")
+    # With -tracefiletimestamps the target writes the path with a time added: a file with that name would be taken for it.
+    variant_name = f"snaps/live_target_variant_{instance_id[:8]}"
+    variant_file = os.path.join(recordings, "snaps", f"live_target_variant_{instance_id[:8]}_20250101_000000.utrace")
+    # The folder, made by the snapshot above, unless that failed.
+    os.makedirs(os.path.dirname(variant_file), exist_ok=True)
+    with open(variant_file, "wb") as variant:
+        variant.write(b"not a trace")
+    refused, failed = call("trace_snapshot", {"mode": "target_file", "path": variant_name})
+    check(failed and "exists" in str(refused.get("error", "")) and f"live_target_variant_{instance_id[:8]}_20250101_000000" in str(refused.get("error", "")),
+          f"and so is one whose path a file has with the time -tracefiletimestamps adds ({str(refused.get('error', ''))[:160]})")
+    delete_file(variant_file)
+    # The runtime takes the path as ASCII, in 512 bytes (ToAnsiCheap): another path would get the snapshot.
+    refused, failed = call("trace_snapshot", {"mode": "target_file", "path": "snaps/caf\u00e9"})
+    check(failed and "not ASCII" in str(refused.get("error", "")), f"a path that is not ASCII is refused ({str(refused.get('error', ''))[:120]})")
+    refused, failed = call("trace_snapshot", {"mode": "target_file", "path": "snaps/" + "a" * 500})
+    check(failed and "characters" in str(refused.get("error", "")), f"and so is a path too long for the runtime ({str(refused.get('error', ''))[-120:]})")
+    refused, failed = call("trace_snapshot", {"store_port": 1990})
+    check(failed and "store_port does not go with" in str(refused.get("error", "")),
+          f"mode auto picks target_file for a target on this computer, and store_port given with it is an error ({str(refused.get('error', ''))[:120]})")
+
+section("trace_snapshot sends the recent history to the UnrealTraceServer on this computer, which it starts when none answers, and finds it in its store")
+had_store = store_answers()
+section_began = time.time()
+# The snapshot reaches only recorder port 1981, and the default store port 1989 is the one a server is started for. A
+# store that answers there has the store port, and its status gives its recorder port, which the call checks. With none,
+# a trace server that runs serves another store port (its settings or command line gave it as it started), and one the
+# call starts takes its settings' ports.
+server_runs = None if had_store else trace_server_runs()
+settings_ports = trace_server_settings_ports() if server_runs is False else None
+# The target does not trace here, so its status gives no trace session guid: one set with -tracesessionguid is not the
+# session id that stands in for it, and the snapshot is not found (LiveTrace.h).
+own_session_guid = "-tracesessionguid" in LIVE_TARGET.lower()
+if own_session_guid or not (had_store or settings_ports == (1989, 1981)):
+    snapped, failed = {}, False
+else:
+    snapped, failed = call("trace_snapshot", {"mode": "store", "auto_open": True}, timeout=300)
+store = snapped.get("store") or {}
+opened = snapped.get("opened") or {}
+store_file = store.get("file") or ""
+if own_session_guid:
+    info("skipped: UIMCP_TEST_LIVE_TARGET gives the target a -tracesessionguid, which a target that does not trace does "
+         "not report, so its store snapshot is not found")
+elif not had_store and server_runs is None:
+    info("skipped: no store answers on 127.0.0.1:1989, and the UnrealTraceServer processes on this computer could not be listed")
+elif not had_store and server_runs:
+    info("skipped: no store answers on 127.0.0.1:1989, but an UnrealTraceServer runs on this computer: it serves another "
+         "store port, or is still starting")
+elif not had_store and settings_ports != (1989, 1981):
+    info(f"skipped: no store answers on 127.0.0.1:1989, and a trace server started for the snapshot takes store port "
+         f"{settings_ports[0]} and recorder port {settings_ports[1]} from its settings, not 1989 and 1981")
+elif snapped.get("new_store_traces"):
+    info(f"skipped: other traces reached the store with the snapshot ({snapped.get('new_store_traces')}), so it is not told apart")
+elif failed and "a snapshot can be sent to port 1981 only" in str(snapped.get("error", "")):
+    # The running trace server's own status gave another recorder port.
+    info(f"skipped: the trace server on this computer receives traces on another port than 1981 ({str(snapped.get('error', ''))[:160]})")
+else:
+    # Whether a server was started depends on the store at the call, which can differ from the probe's.
+    started_server = snapped.get("trace_server_started")
+    if started_server is not (not had_store):
+        info(f"the store changed between the probe and the snapshot (answered before: {had_store}; trace_server_started: {started_server})")
+    check(not failed and snapped.get("mode") == "store" and isinstance(started_server, bool)
+          and snapped.get("sent_to") == "127.0.0.1:1981" and store.get("address") == "127.0.0.1:1989"
+          and store.get("on_this_computer") is True and store.get("receiving") is False and store.get("trace_id")
+          and os.path.isfile(store_file) and os.path.getsize(store_file) == snapped.get("size_bytes"),
+          f"the snapshot goes to 127.0.0.1:1981, and the store gives its trace once it has closed the file (a store answered "
+          f"before: {had_store}; {store or str(snapped)[:240]})")
+    check(opened.get("session_id") and same_path(opened.get("file"), store_file) and (opened.get("game_frame_count") or 0) > 0,
+          f"and auto_open loads that file ({opened.get('session_id')}, {opened.get('game_frame_count')} game frames; {snapped.get('open_error', '')})")
+rid += 1
+p.tool(rid, "call_tool", {"toolset_name": "trace-session", "tool_name": "trace_close", "arguments": {"session_id": opened.get("session_id") or ""}}, timeout=60)
+if store_file and store.get("on_this_computer") and os.path.isfile(store_file):
+    is_new = os.path.getmtime(store_file) >= section_began - 2
+    check(is_new and wait_until(lambda: delete_file(store_file), 10),
+          f"the snapshot, a file the trace server wrote during this section, is deleted from its store ({store_file})")
 
 section("trace_start puts a relative path under the target's Profiling folder, and trace_stop warns when it stops a paused trace")
 # A name of this run's own: the start does not overwrite a file that an aborted run left behind.

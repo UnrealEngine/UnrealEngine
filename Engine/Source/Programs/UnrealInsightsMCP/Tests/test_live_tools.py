@@ -1,16 +1,19 @@
 """The trace-live toolset without a target: the daemon hosts MessageBus (GEngineLoop.PreInit, messaging started on the
-first live call, its log lines in the daemon log) and leaves on its grace afterwards; describe_toolset lists the nine
+first live call, its log lines in the daemon log) and leaves on its grace afterwards; describe_toolset lists the ten
 live tools; they wait as long as they are asked; their arguments, the control tools' too (trace_start's destination and
-its arguments, the recorder's included), are checked by JSON type in both server modes; the single-process server and a daemon with
+its arguments, the recorder's included, and trace_snapshot's mode and its arguments), are checked by JSON type in both
+server modes; the single-process server and a daemon with
 UNREAL_INSIGHTS_MCP_ENABLE_MESSAGING=0 refuse the live tools; recording a target on another computer is off unless
 UNREAL_INSIGHTS_MCP_ALLOW_REMOTE_RECORDING allows it; the idle daemon stays small (the task graph's workers are
 capped). test_live_target.py runs them against a real target. Any platform."""
 import json
 import os
+import select
+import socket
 import time
 import uuid
 
-from common import (INIT, Proxy, check, daemon_log, daemon_state, env_for, fresh_state, need, pid_alive, report,
+from common import (INIT, Proxy, check, daemon_log, daemon_state, env_for, fresh_state, info, need, pid_alive, report,
                     require_exe, section, stop_daemons, tool_json, wait_until)
 
 require_exe()
@@ -22,8 +25,8 @@ ZERO_INSTANCE = str(uuid.UUID(int=0))
 # The daemon's log line when messaging starts tells whether the recorder takes a target on another computer.
 REMOTE_OFF = "recording a target on another computer is off (UNREAL_INSIGHTS_MCP_ALLOW_REMOTE_RECORDING)"
 REMOTE_ON = "recording a target on another computer is on (UNREAL_INSIGHTS_MCP_ALLOW_REMOTE_RECORDING)"
-LIVE_TOOLS = ["trace_targets", "trace_target_status", "trace_start", "trace_stop", "trace_channels", "trace_pause",
-              "trace_resume", "trace_bookmark", "trace_screenshot"]
+LIVE_TOOLS = ["trace_targets", "trace_target_status", "trace_start", "trace_stop", "trace_snapshot", "trace_channels",
+              "trace_pause", "trace_resume", "trace_bookmark", "trace_screenshot"]
 
 
 def live(proxy, rid, name, args, timeout=60):
@@ -41,6 +44,15 @@ def live_text(proxy, rid, name, args_text, timeout=60):
     proxy.proc.stdin.flush()
     response = proxy.wait_for(rid, timeout)
     return response[1] if response else None
+
+
+def store_answers(port):
+    """Whether something accepts a connection on 127.0.0.1:port."""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1):
+            return True
+    except OSError:
+        return False
 
 
 def protocol_error(msg):
@@ -118,6 +130,22 @@ MALFORMED = [
     ("trace_stop", {"instance_id": UNKNOWN_INSTANCE, "auto_open": True, "open_options": {"include_memroy": True}}),
     ("trace_stop", {"instance_id": UNKNOWN_INSTANCE, "auto_open": True, "open_options": {"include_memory": "yes"}}),
     ("trace_channels", {"instance_id": UNKNOWN_INSTANCE, "enable": ["Cpu"], "disable": ["Cpus"]}),
+    ("trace_snapshot", {}),
+    ("trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "mode": "file"}),
+    ("trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "mode": 1}),
+    ("trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "mode": "store", "path": "a"}),
+    ("trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "mode": "target_file", "store_port": 1990}),
+    ("trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "path": "a", "store_port": 1990}),
+    ("trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "path": "a/../../outside"}),
+    ("trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "path": "Profiling/"}),
+    ("trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "path": ".utrace"}),
+    ("trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "path": "name\u0000.utrace"}),
+    ("trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "store_port": 0}),
+    ("trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "auto_open": "yes"}),
+    ("trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "open_options": {"include_memory": True}}),
+    ("trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "auto_open": True, "open_options": {"include_memroy": True}}),
+    ("trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "wait_s": 0}),
+    ("trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "max_tail_bytes": 1000}),
 ]
 if os.name == "nt":
     # A drive-relative path names a file in the drive's current folder: neither under Recordings nor a full path.
@@ -188,6 +216,33 @@ recorded, seconds = live(p, 14, "trace_start", {"instance_id": UNKNOWN_INSTANCE,
 recordings = os.path.join(state, "Recordings")
 check("did not answer" in tool_error(recorded) and 0.9 <= seconds < 10 and not (os.path.isdir(recordings) and os.listdir(recordings)),
       f"and trace_start to the recorder, which creates no file for an instance that does not answer ({seconds:.2f} s: {tool_error(recorded)[:80]})")
+# A listener of this script stands for a store: the call must not reach it, nor start a trace server (only after a store
+# on the default port does not answer).
+store_listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+store_listener.bind(("127.0.0.1", 0))
+store_listener.listen(1)
+store_port = store_listener.getsockname()[1]
+snapped, seconds = live(p, 16, "trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "mode": "store", "store_port": store_port, "wait_s": 1})
+store_asked = bool(select.select([store_listener], [], [], 0.5)[0])
+store_listener.close()
+check("did not answer" in tool_error(snapped) and 0.9 <= seconds < 10 and not store_asked,
+      f"and trace_snapshot, which takes mode store with a store_port, before it asks that store: a listener on the port "
+      f"gets no connection ({seconds:.2f} s, {'asked' if store_asked else 'not asked'}: {tool_error(snapped)[:80]})")
+# A trace server is started only when no store answers on the default port: with none there, none may answer after the
+# call either.
+if store_answers(1989):
+    info("skipped: a trace store answers on 127.0.0.1:1989, so a trace server started by the call would not be seen")
+else:
+    snapped, seconds = live(p, 18, "trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "mode": "store", "wait_s": 1})
+    started = store_answers(1989)
+    check("did not answer" in tool_error(snapped) and not started,
+          f"and with mode store on the default store port, where no store answers, it starts no trace server ({seconds:.2f} s, "
+          f"{'a store answers now' if started else 'none answers'}: {tool_error(snapped)[:80]})")
+snapped, seconds = live(p, 17, "trace_snapshot", {"instance_id": UNKNOWN_INSTANCE, "mode": "target_file", "path": "snaps/accepted",
+                                                   "auto_open": True, "open_options": {"include_memory": True}, "wait_s": 1})
+check("did not answer" in tool_error(snapped) and 0.9 <= seconds < 10 and not os.path.exists(os.path.join(recordings, "snaps")),
+      f"and with mode target_file and a path, creating no folder or file; it takes auto_open with trace_open's options "
+      f"({seconds:.2f} s: {tool_error(snapped)[:80]})")
 log = daemon_log(state)
 check("Live trace control: messaging started" in log and "LogUdpMessaging" in log,
       "the daemon log reports that messaging started, and carries the engine's log lines")
@@ -200,7 +255,8 @@ check(codes == [-32602] * len(codes),
       f"session_id or another unknown argument; no instance_id; trace_start without a destination or with another destination's "
       f"arguments; a path that names a folder or only an extension; a relative recorder path that leads out of the Recordings folder; a path with a NUL or a DEL; channels that are no array of names; a control tool's wait_s of 0; open_options without auto_open, with an "
       f"option trace_open does not have, or of the wrong type; "
-      f"enable and disable naming one channel (as the controller matches): "
+      f"enable and disable naming one channel (as the controller matches); trace_snapshot's path or store_port with a mode "
+      f"they do not go with, or both with mode auto: "
       f"all -32602 ({len(codes)} calls: {sorted(set(codes), key=str)})")
 wrong = wrong_store_port_refusals(p, 300)
 check(not wrong, f"a store_port out of 1..65535, not an integer, or without auto_open is a -32602 error that says so, not an "

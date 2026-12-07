@@ -459,6 +459,134 @@ namespace
 		return false;
 	}
 
+	/** Reads auto_open's open_options: an object of trace_open's options, without file_path. Empty, or the error. */
+	FString ReadOpenOptions(const TSharedPtr<FJsonValue>& Value, TSharedPtr<FJsonObject>& OutOptions)
+	{
+		if (!Value.IsValid() || Value->Type != EJson::Object || !Value->AsObject().IsValid())
+		{
+			return TEXT("Invalid params: open_options must be an object of trace_open's options");
+		}
+		OutOptions = Value->AsObject();
+		if (OutOptions->HasField(TEXT("file_path")))
+		{
+			return TEXT("Invalid params: open_options takes trace_open's options, not file_path");
+		}
+		return FString();
+	}
+
+	/**
+	 * Checks a trace file's path (trace_start's and trace_snapshot's): a file, with a name before its extension, and no
+	 * control character. A folder would get a name the target makes up, and a name that is only an extension (".utrace")
+	 * leaves no name to compare: no check could tell either from another trace. Empty, or the error.
+	 */
+	FString CheckTraceFilePath(const FString& Path)
+	{
+		const FStringView FileName = FPathViews::GetCleanFilename(Path);
+		if (FileName.IsEmpty() || FileName == TEXT(".") || FileName == TEXT(".."))
+		{
+			return TEXT("Invalid params: path must name a file, not a folder");
+		}
+		// A NUL would end the name that the file system sees before the one checked here.
+		for (const TCHAR Char : Path)
+		{
+			if (Char < TEXT(' ') || Char == TEXT('\x7F'))
+			{
+				return TEXT("Invalid params: path must not contain control characters");
+			}
+		}
+		if (FPathViews::GetBaseFilename(Path).IsEmpty())
+		{
+			return TEXT("Invalid params: path must name a file with a name before its extension");
+		}
+		return FString();
+	}
+
+	/**
+	 * Puts a path on this computer (the recorder's, trace_snapshot's) the way it will be used, with forward slashes as UE's
+	 * paths take it on every platform (not FPaths::NormalizeFilename, which expands a leading ~ on Linux and Mac), and
+	 * checks it: on Windows a path with a drive goes on from its root, and a relative path stays in the Recordings folder.
+	 * Context names the call in the error. Empty, or the error.
+	 */
+	FString CheckRecordingsPath(FString& InOutPath, const TCHAR* Context)
+	{
+		InOutPath.ReplaceInline(TEXT("\\"), TEXT("/"));
+#if PLATFORM_WINDOWS
+		// "C:name" names a file in the current folder of drive C: neither under Recordings nor a full path.
+		if (InOutPath.Len() >= 2 && InOutPath[1] == TEXT(':') && (InOutPath.Len() == 2 || InOutPath[2] != TEXT('/')))
+		{
+			return FString::Printf(TEXT("Invalid params: %s, a path with a drive must go on from its root (C:\\...)"), Context);
+		}
+#endif
+		if (!InOutPath.IsEmpty() && UE::InsightsMCP::LiveTrace::IsRelativePath(InOutPath) && LeadsOutOfFolder(InOutPath))
+		{
+			return FString::Printf(TEXT("Invalid params: %s, a relative path stays in the Recordings folder; its .. cannot lead out of it"), Context);
+		}
+		return FString();
+	}
+
+	/**
+	 * Checks auto_open's open_options (trace_stop's and trace_snapshot's) against trace_open's schema, since trace_open
+	 * reads its options leniently (it ignores an unknown or mistyped one) and the live command goes out before it runs.
+	 * Empty, or the error.
+	 */
+	FString CheckOpenOptions(const FMcpToolRegistry& Registry, const FJsonObject& OpenOptions)
+	{
+		const TSharedRef<FJsonObject> OpenSchema = Registry.FindByName(FName("trace_open"))->GetInputJsonSchema();
+		const TSharedPtr<FJsonObject>* OpenProperties = nullptr;
+		OpenSchema->TryGetObjectField(TEXT("properties"), OpenProperties);
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Option : OpenOptions.Values)
+		{
+			const TSharedPtr<FJsonObject>* OptionSchema = nullptr;
+			if (OpenProperties == nullptr || !(*OpenProperties)->TryGetObjectField(Option.Key, OptionSchema))
+			{
+				TArray<FString> Names;
+				if (OpenProperties != nullptr)
+				{
+					for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Property : (*OpenProperties)->Values)
+					{
+						if (!MakeStringView(Property.Key).Equals(TEXT("file_path"), ESearchCase::IgnoreCase))
+						{
+							Names.Add(FString(Property.Key));
+						}
+					}
+				}
+				return FString::Printf(TEXT("Invalid params: open_options has no option '%s'; trace_open takes %s"),
+					*FString(Option.Key), *FString::Join(Names, TEXT(", ")));
+			}
+			FString Type;
+			(*OptionSchema)->TryGetStringField(TEXT("type"), Type);
+			const EJson Expected = Type == TEXT("boolean") ? EJson::Boolean
+				: Type == TEXT("string") ? EJson::String
+				: (Type == TEXT("number") || Type == TEXT("integer")) ? EJson::Number : EJson::None;
+			if (Expected != EJson::None && (!Option.Value.IsValid() || Option.Value->Type != Expected))
+			{
+				return FString::Printf(TEXT("Invalid params: open_options.%s must be of type %s"), *FString(Option.Key), *Type);
+			}
+		}
+		return FString();
+	}
+
+	/**
+	 * auto_open's loader: trace_open itself, with the call's context, so that it adds the session for this conversation,
+	 * as a direct trace_open would.
+	 */
+	TFunction<bool(const FString& FilePath, FString& OutResult)> MakeTraceOpener(const FMcpToolRegistry& Registry, FMcpToolContext& Context,
+		const TSharedPtr<FJsonObject>& OpenOptions)
+	{
+		return [&Registry, &Context, OpenOptions](const FString& FilePath, FString& OutResult)
+		{
+			TSharedRef<FJsonObject> OpenArgs = MakeShared<FJsonObject>();
+			if (OpenOptions.IsValid())
+			{
+				OpenArgs->Values = OpenOptions->Values;
+			}
+			OpenArgs->SetStringField(TEXT("file_path"), FilePath);
+			const FMcpToolResult Opened = Registry.FindByName(FName("trace_open"))->Run(Context, OpenArgs);
+			OutResult = Opened.Text;
+			return !Opened.bProtocolError && !Opened.bToolError;
+		};
+	}
+
 	/**
 	 * Reads start_time or end_time, which the trace-gpu tools with a time window take: true when Key names one of them,
 	 * with OutInvalid set when its value is not a finite number or is out of range.
@@ -2758,25 +2886,10 @@ void FMcpToolRegistry::PopulateTools()
 					}
 					else if (Key.Equals(TEXT("path"), ESearchCase::IgnoreCase))
 					{
-						// A folder would get a name the target makes up, and a name that is only an extension (".utrace")
-						// leaves no name to compare: no check could tell either from another controller's trace.
-						FStringView FileName;
-						if (ReadNonEmptyString(Value, Request.Path) != EArgRead::Valid ||
-							(FileName = FPathViews::GetCleanFilename(Request.Path)).IsEmpty() || FileName == TEXT(".") || FileName == TEXT(".."))
+						ReadNonEmptyString(Value, Request.Path);
+						if (const FString PathError = CheckTraceFilePath(Request.Path); !PathError.IsEmpty())
 						{
-							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: path must name a file, not a folder"));
-						}
-						// A NUL would end the name that the file system sees before the one checked here.
-						for (const TCHAR Char : Request.Path)
-						{
-							if (Char < TEXT(' ') || Char == TEXT('\x7F'))
-							{
-								return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: path must not contain control characters"));
-							}
-						}
-						if (FPathViews::GetBaseFilename(Request.Path).IsEmpty())
-						{
-							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: path must name a file with a name before its extension"));
+							return FMcpToolResult::MakeProtocolError(-32602, PathError);
 						}
 					}
 					else if (Key.Equals(TEXT("host"), ESearchCase::IgnoreCase))
@@ -2841,19 +2954,9 @@ void FMcpToolRegistry::PopulateTools()
 					{
 						return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: host goes with destination host, not recorder"));
 					}
-					// With forward slashes, as UE's paths take it on every platform: checked as the recorder will use it. Not
-					// FPaths::NormalizeFilename, which expands a leading ~ on Linux and Mac.
-					Request.Path.ReplaceInline(TEXT("\\"), TEXT("/"));
-#if PLATFORM_WINDOWS
-					// "C:name" names a file in the current folder of drive C: neither under Recordings nor a full path.
-					if (Request.Path.Len() >= 2 && Request.Path[1] == TEXT(':') && (Request.Path.Len() == 2 || Request.Path[2] != TEXT('/')))
+					if (const FString PathError = CheckRecordingsPath(Request.Path, TEXT("with destination recorder")); !PathError.IsEmpty())
 					{
-						return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: with destination recorder, a path with a drive must go on from its root (C:\\...)"));
-					}
-#endif
-					if (!Request.Path.IsEmpty() && UE::InsightsMCP::LiveTrace::IsRelativePath(Request.Path) && LeadsOutOfFolder(Request.Path))
-					{
-						return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: with destination recorder, a relative path stays in the Recordings folder; its .. cannot lead out of it"));
+						return FMcpToolResult::MakeProtocolError(-32602, PathError);
 					}
 				}
 				else
@@ -2926,14 +3029,9 @@ void FMcpToolRegistry::PopulateTools()
 					}
 					else if (Key.Equals(TEXT("open_options"), ESearchCase::IgnoreCase))
 					{
-						if (!Value.IsValid() || Value->Type != EJson::Object || !Value->AsObject().IsValid())
+						if (const FString OptionsError = ReadOpenOptions(Value, OpenOptions); !OptionsError.IsEmpty())
 						{
-							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: open_options must be an object of trace_open's options"));
-						}
-						OpenOptions = Value->AsObject();
-						if (OpenOptions->HasField(TEXT("file_path")))
-						{
-							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: open_options takes trace_open's options, not file_path"));
+							return FMcpToolResult::MakeProtocolError(-32602, OptionsError);
 						}
 					}
 					else if (Key.Equals(TEXT("store_port"), ESearchCase::IgnoreCase))
@@ -2966,63 +3064,147 @@ void FMcpToolRegistry::PopulateTools()
 				}
 				if (OpenOptions.IsValid())
 				{
-					// trace_open reads its options leniently (it ignores an unknown or mistyped one), and the trace stops before
-					// it runs: check them against its schema now.
-					const TSharedRef<FJsonObject> OpenSchema = FindByName(FName("trace_open"))->GetInputJsonSchema();
-					const TSharedPtr<FJsonObject>* OpenProperties = nullptr;
-					OpenSchema->TryGetObjectField(TEXT("properties"), OpenProperties);
-					for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Option : OpenOptions->Values)
+					if (const FString OptionsError = CheckOpenOptions(*this, *OpenOptions); !OptionsError.IsEmpty())
 					{
-						const TSharedPtr<FJsonObject>* OptionSchema = nullptr;
-						if (OpenProperties == nullptr || !(*OpenProperties)->TryGetObjectField(Option.Key, OptionSchema))
-						{
-							TArray<FString> Names;
-							if (OpenProperties != nullptr)
-							{
-								for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Property : (*OpenProperties)->Values)
-								{
-									if (!MakeStringView(Property.Key).Equals(TEXT("file_path"), ESearchCase::IgnoreCase))
-									{
-										Names.Add(FString(Property.Key));
-									}
-								}
-							}
-							return FMcpToolResult::MakeProtocolError(-32602,
-								FString::Printf(TEXT("Invalid params: open_options has no option '%s'; trace_open takes %s"),
-									*FString(Option.Key), *FString::Join(Names, TEXT(", "))));
-						}
-						FString Type;
-						(*OptionSchema)->TryGetStringField(TEXT("type"), Type);
-						const EJson Expected = Type == TEXT("boolean") ? EJson::Boolean
-							: Type == TEXT("string") ? EJson::String
-							: (Type == TEXT("number") || Type == TEXT("integer")) ? EJson::Number : EJson::None;
-						if (Expected != EJson::None && (!Option.Value.IsValid() || Option.Value->Type != Expected))
-						{
-							return FMcpToolResult::MakeProtocolError(-32602,
-								FString::Printf(TEXT("Invalid params: open_options.%s must be of type %s"),
-									*FString(Option.Key), *Type));
-						}
+						return FMcpToolResult::MakeProtocolError(-32602, OptionsError);
 					}
 				}
 				if (bAutoOpen)
 				{
-					// trace_open itself, with this call's context: it adds the session for this conversation, as a direct
-					// trace_open would.
-					Request.OpenTraceFile = [this, &Context, OpenOptions](const FString& FilePath, FString& OutResult)
-					{
-						TSharedRef<FJsonObject> OpenArgs = MakeShared<FJsonObject>();
-						if (OpenOptions.IsValid())
-						{
-							OpenArgs->Values = OpenOptions->Values;
-						}
-						OpenArgs->SetStringField(TEXT("file_path"), FilePath);
-						const FMcpToolResult Opened = FindByName(FName("trace_open"))->Run(Context, OpenArgs);
-						OutResult = Opened.Text;
-						return !Opened.bProtocolError && !Opened.bToolError;
-					};
+					Request.OpenTraceFile = MakeTraceOpener(*this, Context, OpenOptions);
 				}
 				bool bIsError = false;
 				const FString ResultText = UE::InsightsMCP::LiveTrace::Stop(Request, bIsError);
+				return FMcpToolResult::MakeResult(ResultText, bIsError);
+			});
+	}
+
+	{
+		TSharedRef<FJsonObject> Props = MakeShared<FJsonObject>();
+		Props->SetObjectField(TEXT("instance_id"), MakeStringProp(InstanceIdDescription));
+		Props->SetObjectField(TEXT("mode"), MakeEnumStringProp(TEXT("Where the snapshot goes: target_file, a file the process writes on this computer (a process on this computer only, since this server must find the file); store, the UnrealTraceServer on this computer, which this server starts when none runs and finds the snapshot in; auto (default), target_file for a process on this computer and store otherwise."),
+			{ TEXT("auto"), TEXT("target_file"), TEXT("store") }));
+		Props->SetObjectField(TEXT("path"), MakeStringProp(TEXT("With target_file (optional): the file's path on this computer, for a new file, in ASCII (the process takes the path as ASCII); a relative path goes under the Recordings folder of the server's state directory, and the extension becomes .utrace. Default: a name made of the time and the process's instance name, ending in _snapshot, in that folder. An error when mode auto picks store.")));
+		Props->SetObjectField(TEXT("store_port"), MakeIntegerProp(TEXT("With store: the port the store on this computer answers on, for a server set to another store port (StorePort in its Settings.ini). Default 1989; a server is started only when none answers on it. An error when mode auto picks target_file.")));
+		Props->SetObjectField(TEXT("auto_open"), MakeBoolProp(TEXT("Load the snapshot once it is written, as trace_open does. Default false.")));
+		Props->SetObjectField(TEXT("open_options"), MakeAnyObjectProp(TEXT("With auto_open: trace_open's options, checked before the snapshot, for example {\"include_memory\": true}; file_path is the snapshot's.")));
+		Props->SetObjectField(TEXT("wait_s"), MakeNumberProp(TEXT("How long to wait at each step, in seconds: above 0, up to 30, default 5. The steps are the process's answer, then the snapshot's file or its trace in the store; a trace server started for the snapshot gets 10 s more to start.")));
+		Register(
+			"trace_snapshot",
+			TEXT("Take a snapshot of a running process's recent history: the tail its trace keeps (sized by -tracetailmb), which the process writes in one go to a new trace, whether or not it is tracing; a trace it runs goes on. With mode target_file (the default for a process on this computer) the process writes a file on this computer, in the Recordings folder of the server's state directory or at path; with mode store (the default for one on another computer) it sends the snapshot to the UnrealTraceServer on this computer, on port 1981, which this server starts when none runs, and finds it in its store. Returns the snapshot's file and size, and for store the store's trace; auto_open loads it, returning its session_id and trace_open summary under opened (or why not, under open_error). A snapshot holds the whole tail, and two snapshots share what their tails hold. The process tells nothing of its snapshot (protocol gap G9): a file counts as written once its size has held for 1 s, and a store trace once the store has closed it, so a snapshot the process stopped writing partway looks complete too. An error when the process keeps no tail (-tracetailmb=0). Needs the daemon (-mcp-proxy)."),
+			MakeSchema(Props, RequiredList({ TEXT("instance_id") })),
+			EMcpToolAccessMode::Execute,
+			ToolsetLive,
+			[this](FMcpToolContext& Context, const TSharedRef<FJsonObject>& Args) -> FMcpToolResult
+			{
+				UE::InsightsMCP::LiveTrace::FSnapshotRequest Request;
+				FString Mode;
+				bool bAutoOpen = false;
+				TSharedPtr<FJsonObject> OpenOptions;
+				for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Arg : Args->Values)
+				{
+					const FStringView Key = MakeStringView(Arg.Key);
+					const TSharedPtr<FJsonValue>& Value = Arg.Value;
+					FString Invalid;
+					if (ReadLiveControlArg(Key, Value, Request.InstanceId, Request.WaitSeconds, Invalid))
+					{
+						if (!Invalid.IsEmpty())
+						{
+							return FMcpToolResult::MakeProtocolError(-32602, Invalid);
+						}
+					}
+					else if (Key.Equals(TEXT("mode"), ESearchCase::IgnoreCase))
+					{
+						if (ReadNonEmptyString(Value, Mode) != EArgRead::Valid ||
+							!(Mode.Equals(TEXT("auto"), ESearchCase::IgnoreCase) ||
+							  Mode.Equals(TEXT("target_file"), ESearchCase::IgnoreCase) ||
+							  Mode.Equals(TEXT("store"), ESearchCase::IgnoreCase)))
+						{
+							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: mode must be auto, target_file or store"));
+						}
+					}
+					else if (Key.Equals(TEXT("path"), ESearchCase::IgnoreCase))
+					{
+						ReadNonEmptyString(Value, Request.Path);
+						if (const FString PathError = CheckTraceFilePath(Request.Path); !PathError.IsEmpty())
+						{
+							return FMcpToolResult::MakeProtocolError(-32602, PathError);
+						}
+					}
+					else if (Key.Equals(TEXT("store_port"), ESearchCase::IgnoreCase))
+					{
+						int32 Port = 0;
+						if (ReadIntValue(Value, Port) != EArgRead::Valid || Port < 1 || Port > 65535)
+						{
+							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: store_port must be a port number, from 1 to 65535"));
+						}
+						Request.StorePort = static_cast<uint16>(Port);
+						Request.bStorePortGiven = true;
+					}
+					else if (Key.Equals(TEXT("auto_open"), ESearchCase::IgnoreCase))
+					{
+						if (ReadBoolValue(Value, bAutoOpen) != EArgRead::Valid)
+						{
+							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: auto_open must be true or false"));
+						}
+					}
+					else if (Key.Equals(TEXT("open_options"), ESearchCase::IgnoreCase))
+					{
+						if (const FString OptionsError = ReadOpenOptions(Value, OpenOptions); !OptionsError.IsEmpty())
+						{
+							return FMcpToolResult::MakeProtocolError(-32602, OptionsError);
+						}
+					}
+					else
+					{
+						return FMcpToolResult::MakeProtocolError(-32602,
+							FString::Printf(TEXT("Invalid params: unknown argument '%s'"), *Arg.Key));
+					}
+				}
+				if (Request.InstanceId.IsEmpty())
+				{
+					return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: instance_id is required"));
+				}
+				using UE::InsightsMCP::LiveTrace::ESnapshotMode;
+				Request.Mode = Mode.Equals(TEXT("target_file"), ESearchCase::IgnoreCase) ? ESnapshotMode::TargetFile
+					: Mode.Equals(TEXT("store"), ESearchCase::IgnoreCase) ? ESnapshotMode::Store : ESnapshotMode::Auto;
+				if (!Request.Path.IsEmpty())
+				{
+					if (Request.Mode == ESnapshotMode::Store)
+					{
+						return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: path goes with mode target_file or auto, not store"));
+					}
+					if (const FString PathError = CheckRecordingsPath(Request.Path, TEXT("with trace_snapshot")); !PathError.IsEmpty())
+					{
+						return FMcpToolResult::MakeProtocolError(-32602, PathError);
+					}
+				}
+				if (Request.bStorePortGiven && Request.Mode == ESnapshotMode::TargetFile)
+				{
+					return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: store_port goes with mode store or auto, not target_file"));
+				}
+				// Whichever mode auto picks, one of them would go unused.
+				if (Request.bStorePortGiven && !Request.Path.IsEmpty())
+				{
+					return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: path goes with mode target_file and store_port with mode store, so mode auto takes one of them at most"));
+				}
+				if (OpenOptions.IsValid())
+				{
+					if (!bAutoOpen)
+					{
+						return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: open_options goes with auto_open"));
+					}
+					if (const FString OptionsError = CheckOpenOptions(*this, *OpenOptions); !OptionsError.IsEmpty())
+					{
+						return FMcpToolResult::MakeProtocolError(-32602, OptionsError);
+					}
+				}
+				if (bAutoOpen)
+				{
+					Request.OpenTraceFile = MakeTraceOpener(*this, Context, OpenOptions);
+				}
+				bool bIsError = false;
+				const FString ResultText = UE::InsightsMCP::LiveTrace::Snapshot(Request, bIsError);
 				return FMcpToolResult::MakeResult(ResultText, bIsError);
 			});
 	}

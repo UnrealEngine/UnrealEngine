@@ -179,7 +179,10 @@ namespace UE::InsightsMCP::LiveTrace
 	 * names no trace, and a status after it gives none: a trace that replaces the instance's trace at the same endpoint
 	 * (another controller stops it and starts one) while the store is asked is the one stopped and opened; one that
 	 * replaces it after the last status, as the stop goes out, is stopped while the trace looked up is opened. After the
-	 * stop, the call waits for the store to close the trace's file.
+	 * stop, the call waits for the store to close the trace's file. A process that traces but reports no destination
+	 * (one built before a TraceLog fix forgets it when it writes a snapshot) is stopped too, with a warning, and its
+	 * trace is taken for this daemon's recorder's when that recorder still receives from it and its file opens with the
+	 * trace's guid.
 	 *
 	 * @return JSON: {instance_id, stopped, destination (file, host, recorder for this daemon's recorder, secure, relay,
 	 *               or unknown when the status names none), recorder (destination recorder: {file, state,
@@ -195,6 +198,76 @@ namespace UE::InsightsMCP::LiveTrace
 	 *               then).
 	 */
 	[[nodiscard]] FString Stop(const FStopRequest& Request, bool& bOutIsError);
+
+	/** Where trace_snapshot writes the snapshot. */
+	enum class ESnapshotMode : uint8
+	{
+		/** TargetFile for a process on this computer, Store otherwise. */
+		Auto,
+		/** A file the process writes (SnapshotFile): a process on this computer only, since this server must find the file. */
+		TargetFile,
+		/** The trace server on this computer (SnapshotSend), started when none runs. */
+		Store,
+	};
+
+	/** trace_snapshot's arguments, as parsed. */
+	struct FSnapshotRequest
+	{
+		FString InstanceId;
+		ESnapshotMode Mode = ESnapshotMode::Auto;
+
+		/**
+		 * TargetFile: the file's path on this computer (a relative one goes under the Recordings folder of the daemon's state
+		 * directory); empty for a name made of the time and the instance's name, in that folder.
+		 */
+		FString Path;
+
+		/** Store: the port the store on this computer answers on. */
+		uint16 StorePort = TraceStorePort;
+
+		/** Whether the request gave StorePort: an error when Auto picks TargetFile, as Path is when it picks Store. */
+		bool bStorePortGiven = false;
+
+		/** Set for auto_open: loads the snapshot's file, as FStopRequest's does. */
+		TFunction<bool(const FString& FilePath, FString& OutResult)> OpenTraceFile;
+
+		double WaitSeconds = 5.0;
+	};
+
+	/**
+	 * Takes a snapshot of the instance: its tail (the recent history it keeps), which it writes in one go to a new trace,
+	 * whether or not it traces, connecting no trace. The commands have no reply (protocol gap G9). For TargetFile the call
+	 * waits for the file, or the file with the time the process adds to its name (-tracefiletimestamps), to appear and
+	 * hold its size for a second; it sends no snapshot while either exists, under its name in any case, and none to a
+	 * path that is not ASCII or too long for the runtime, which takes it as ASCII in 512 bytes. For Store it waits for a
+	 * trace that the store did not hold before to come with the instance's session guid in its preamble, and be closed;
+	 * traces of other processes are left aside. One is taken only once every other trace that came is known to be another
+	 * process's, or when the wait ends: a trace whose preamble cannot be read (one the store gives as a relative path,
+	 * from the trace server's folder, which this server does not know) holds it until then. The session guid tells the
+	 * process, not the trace: a trace the process starts to the same store during the call is one of its new
+	 * traces too. With the snapshot, that makes several (none opened); one the store still receives when the wait ends is
+	 * reported with a warning that it may be either, and not opened; but one that another controller starts and stops
+	 * during the call, before the snapshot reaches the store or when it fails, is taken for the snapshot (protocol gap G9:
+	 * the snapshot commands have no reply). Processes that share a session guid (-tracesessionguid, or the same
+	 * -SessionId) are one process to this: a trace another of them sends during the call counts as the instance's. A
+	 * process that does not trace has a status without the session guid its traces open with, and its session id stands
+	 * in for it: one started with -tracesessionguid then sends a snapshot that is not found, and the error gives the id
+	 * of every trace with another session guid that came meanwhile. Neither mode tells a snapshot that the process
+	 * stopped writing partway from a complete one. The snapshot of a store goes to port 1981, the only one SnapshotSend
+	 * reaches: to 127.0.0.1 for a process on this computer, otherwise to this computer's address. Where the process runs
+	 * comes from its session service, which gets up to 3 s (within WaitSeconds) to answer.
+	 *
+	 * @return JSON: {instance_id, mode (target_file or store), on_this_computer, file (the snapshot's file, on this
+	 *               computer), size_bytes, settled (target_file: whether its size held), store (store: {address,
+	 *               on_this_computer, trace_id, file, receiving}), trace_server_started (store), new_store_traces[] (store,
+	 *               when several traces came: the snapshot is one of them), warning (then, when the file or the store's
+	 *               trace was not complete yet, or when the instance traced and a status asked for after the snapshot
+	 *               shows that it forgot where its trace goes, as processes built before a TraceLog fix do); with
+	 *               OpenTraceFile: opened or open_error}. A tool error when the instance keeps no tail, has trace compiled
+	 *               out, runs elsewhere for TargetFile, writes no file or sends no trace within WaitSeconds, when the store
+	 *               cannot be asked, and when Auto picks a mode that the request's Path or StorePort does not go with.
+	 */
+	[[nodiscard]] FString Snapshot(const FSnapshotRequest& Request, bool& bOutIsError);
 
 	/** A channel name as the trace controller matches it (HashName in TraceControllerCommands.cpp): upper case, without a trailing lowercase s. */
 	[[nodiscard]] FString ControllerChannelKey(const FString& Name);
