@@ -6,6 +6,7 @@
 #include "Engine/NetworkSettings.h"
 #include "Engine/NetDriver.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/FeedbackContext.h"
 
 #if DO_ENABLE_NET_TEST
 
@@ -445,7 +446,7 @@ bool FPacketSimulationSettings::LoadEmulationProfile(const TCHAR* ProfileName)
 			// If using the one line struct definition
 			if (VarName.Equals(TEXT("PacketSimulationSettings"), ESearchCase::IgnoreCase))
 			{
-				ThisStruct->ImportText(*VarValue, this, nullptr, 0, (FOutputDevice*)GWarn, TEXT("FPacketSimulationSettings"));
+				ThisStruct->ImportText(*VarValue, this, nullptr, 0, GWarn, TEXT("FPacketSimulationSettings"));
 			}
 			else if (FProperty* StructProperty = ThisStruct->FindPropertyByName(FName(*VarName, FNAME_Find)))
 			{

@@ -26,6 +26,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/FeedbackContext.h"
 #include "Misc/NotNull.h"
 #include "Misc/Optional.h"
 #include "Serialization/Archive.h"
@@ -675,7 +676,7 @@ public:
 	 * @param ErrorText	Output device for throwing warnings or errors on import
 	 * @returns Buffer pointer advanced by the number of characters consumed when reading the text value
 	 */
-	const TCHAR* ImportText_InContainer(const TCHAR* Buffer, TNotNull<void*> Container, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText = (FOutputDevice*)GWarn) const
+	const TCHAR* ImportText_InContainer(const TCHAR* Buffer, TNotNull<void*> Container, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText = GWarn) const
 	{
 		if (!ValidateImportFlags(PortFlags, ErrorText) || Buffer == nullptr)
 		{
@@ -694,7 +695,7 @@ public:
 	 * @param ErrorText	Output device for throwing warnings or errors on import
 	 * @returns Buffer pointer advanced by the number of characters consumed when reading the text value
 	 */
-	const TCHAR* ImportText_Direct(const TCHAR* Buffer, TNotNull<void*> PropertyPtr, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText = (FOutputDevice*)GWarn) const
+	const TCHAR* ImportText_Direct(const TCHAR* Buffer, TNotNull<void*> PropertyPtr, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText = GWarn) const
 	{
 		if (!ValidateImportFlags(PortFlags, ErrorText) || Buffer == NULL)
 		{
@@ -3901,7 +3902,7 @@ public:
 	UE_API static void ExportTextInnerItem(FString& ValueStr, const FProperty* Inner, const void* PropertyValue, int32 NumElements, const void* DefaultValue, int32 DefaultSize, UObject* Parent = nullptr, int32 PortFlags = 0, UObject* ExportRootScope = nullptr);
 
 	/** Called by ImportTextItem, but can also be used by a non-ArrayProperty whose ArrayDim is > 1. ArrayHelper should be supplied by ArrayProperties and nullptr for fixed-size arrays. */
-	UE_API static const TCHAR* ImportTextInnerItem(const TCHAR* Buffer, const FProperty* Inner, void* Data, int32 PortFlags, UObject* OwnerObject, FScriptArrayHelper* ArrayHelper = nullptr, FOutputDevice* ErrorText = (FOutputDevice*)GWarn);
+	UE_API static const TCHAR* ImportTextInnerItem(const TCHAR* Buffer, const FProperty* Inner, void* Data, int32 PortFlags, UObject* OwnerObject, FScriptArrayHelper* ArrayHelper = nullptr, FOutputDevice* ErrorText = GWarn);
 #if WITH_EDITORONLY_DATA
 	UE_API virtual void AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly) const override;
 #endif

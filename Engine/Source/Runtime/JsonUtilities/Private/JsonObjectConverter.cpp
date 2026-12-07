@@ -9,6 +9,7 @@
 #include "CoreGlobals.h"
 #include "Containers/VersePath.h"
 #include "Internationalization/Culture.h"
+#include "Misc/FeedbackContext.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/PackageName.h"
 #include "Misc/Variant.h"
@@ -1660,7 +1661,7 @@ namespace
 				const TCHAR* ImportTextPtr = *ImportTextString;
 				// The struct reports why it rejects text only to its error device, so keep its first message for the
 				// failure reason while still forwarding everything to GWarn.
-				FFirstMessageCapture ImportErrors((FOutputDevice*)GWarn);
+				FFirstMessageCapture ImportErrors(GWarn);
 				if (!TheCppStructOps->ImportTextItem(ImportTextPtr, OutValue, PPF_None, nullptr, &ImportErrors))
 				{
 					// Fall back to trying the tagged property approach if custom ImportTextItem couldn't get it done

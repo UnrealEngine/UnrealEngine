@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/FeedbackContext.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
@@ -344,7 +345,7 @@ namespace PropertyAccessUtil
 	 *
 	 * @return True if the default value could be imported, false otherwise.
 	 */
-	COREUOBJECT_API bool ImportDefaultPropertyValue(const FProperty* InProp, void* InPropValue, const FString& InDefaultValue, FOutputDevice* ErrorText = (FOutputDevice*)GWarn);
+	COREUOBJECT_API bool ImportDefaultPropertyValue(const FProperty* InProp, void* InPropValue, const FString& InDefaultValue, FOutputDevice* ErrorText = GWarn);
 
 	/**
 	 * Low-level function to determine if two properties are compatible with each other (for use by CopySinglePropertyValue/CopyCompletePropertyValue).

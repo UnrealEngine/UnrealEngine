@@ -15,6 +15,7 @@
 #include "Misc/AsciiSet.h"
 #include "Misc/AssetAccessRestrictions.h"
 #include "Misc/AssetRegistryInterface.h"
+#include "Misc/FeedbackContext.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/TransactionallySafeRWLock.h"
@@ -205,13 +206,13 @@ static TSharedPtr<FAssetBundleData, ESPMode::ThreadSafe> ParseAssetBundles(const
 	FSoftObjectPathSerializationScope SerializationScope(NAME_None, NAME_None, ESoftObjectPathCollectType::NonPackage, ESoftObjectPathSerializeType::AlwaysSerialize);
 
 	FAssetBundleData Temp;
-	if (!Temp.ImportTextItem(Text, PPF_None, nullptr, (FOutputDevice*)GWarn))
+	if (!Temp.ImportTextItem(Text, PPF_None, nullptr, GWarn))
 	{
 		// Native UScriptStruct isn't available during early cooked asset registry preloading.
 		// Preloading should not require this fallback.
 		
 		UScriptStruct& Struct = *TBaseStructure<FAssetBundleData>::Get();
-		Struct.ImportText(Text, &Temp, nullptr, PPF_None, (FOutputDevice*)GWarn, 
+		Struct.ImportText(Text, &Temp, nullptr, PPF_None, GWarn,
 							[&]() { return Context.AssetName.ToString(); });
 	}
 	
