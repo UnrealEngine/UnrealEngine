@@ -456,4 +456,44 @@ TEST_CASE_NAMED(FConfigRulesLineEndingsTest, "System::ApplicationCore::ConfigRul
 	CHECK_EQUALS_SENSITIVE(TEXT("CRLF: second line runs"), Get(Vars, TEXT("B")), FString(TEXT("2")));
 }
 
+TEST_CASE_NAMED(FConfigRulesCohortsTest, "System::ApplicationCore::ConfigRules::Cohorts", "[ApplicationContextMask][SmokeFilter]")
+{
+	const FVars Vars{
+		{ TEXT("ABCohort_zeta"), TEXT("control") },
+		{ TEXT("ABCohort_alpha"), TEXT("test") },
+		{ TEXT("SRC_ABBucket_alpha"), TEXT("42") },
+		{ TEXT("WindowsCompat.r.Some.CVar"), TEXT("1") },
+	};
+
+	TArray<FConfigRulesCohort> Cohorts = FGenericConfigRules::GetCohorts(Vars);
+	Cohorts.Sort();
+	CHECK_EQUALS(TEXT("Only ABCohort_ variables are cohorts"), Cohorts.Num(), 2);
+	if (Cohorts.Num() == 2)
+	{
+		CHECK_EQUALS_SENSITIVE(TEXT("Experiment name drops the prefix"), Cohorts[0].Experiment, FString(TEXT("alpha")));
+		CHECK_EQUALS_SENSITIVE(TEXT("Group is the variable's value"), Cohorts[0].Group, FString(TEXT("test")));
+		CHECK_EQUALS_SENSITIVE(TEXT("Second experiment"), Cohorts[1].Experiment, FString(TEXT("zeta")));
+	}
+
+	CHECK_EQUALS_SENSITIVE(TEXT("FormatCohorts sorts and joins"), FGenericConfigRules::FormatCohorts(Vars), FString(TEXT("alpha=test;zeta=control")));
+	CHECK_EQUALS_SENSITIVE(TEXT("No cohorts formats as empty"), FGenericConfigRules::FormatCohorts(FVars()), FString());
+
+	const FVars Delimiters{
+		{ TEXT("ABCohort_a"), TEXT("test;b=control") },
+		{ TEXT("ABCohort_c=d"), TEXT("test") },
+		{ TEXT("ABCohort_e"), TEXT("control") },
+		{ TEXT("ABCohort_"), TEXT("test") },
+		{ TEXT("ABCohort_f"), TEXT("te\x01st") },
+	};
+	CHECK_EQUALS_SENSITIVE(TEXT("Cohorts with an empty name, ';', '=' or a control character are skipped"), FGenericConfigRules::FormatCohorts(Delimiters), FString(TEXT("e=control")));
+
+	bool bTruncated = true;
+	CHECK_EQUALS_SENSITIVE(TEXT("Exactly MaxLen keeps every cohort"), FGenericConfigRules::FormatCohorts(Vars, 23, bTruncated), FString(TEXT("alpha=test;zeta=control")));
+	CHECK_FALSE_MESSAGE(TEXT("Exactly MaxLen isn't truncated"), bTruncated);
+	CHECK_EQUALS_SENSITIVE(TEXT("Below MaxLen drops whole cohorts"), FGenericConfigRules::FormatCohorts(Vars, 22, bTruncated), FString(TEXT("alpha=test")));
+	CHECK_MESSAGE(TEXT("Dropping a cohort sets bOutTruncated"), bTruncated);
+	CHECK_EQUALS_SENSITIVE(TEXT("No cohort fits"), FGenericConfigRules::FormatCohorts(Vars, 9, bTruncated), FString());
+	CHECK_MESSAGE(TEXT("No cohort fitting is truncated"), bTruncated);
+}
+
 #endif // WITH_TESTS

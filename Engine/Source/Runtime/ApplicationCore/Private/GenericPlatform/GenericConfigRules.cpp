@@ -6,6 +6,8 @@
 #include "String/RemoveFrom.h"
 #include "Containers/StringConv.h"
 #include "Internationalization/Regex.h"
+#include "Misc/Char.h"
+#include "Misc/StringBuilder.h"
 
 DEFINE_LOG_CATEGORY(LogConfigRules);
 
@@ -321,6 +323,69 @@ TMap<FString, FString> FGenericConfigRules::ParseConfigRules(TConstArrayView<uin
 		});
 
 	return ConfigRuleVars;
+}
+
+TArray<FConfigRulesCohort> FGenericConfigRules::GetCohorts(const TMap<FString, FString>& ConfigRuleVars)
+{
+	constexpr FStringView CohortPrefix = TEXTVIEW("ABCohort_");
+
+	auto IsValidName = [](FStringView Name)
+	{
+		for (TCHAR Char : Name)
+		{
+			if (Char == TEXT(';') || Char == TEXT('=') || FChar::IsControl(Char))
+			{
+				return false;
+			}
+		}
+		return !Name.IsEmpty();
+	};
+
+	TArray<FConfigRulesCohort> Cohorts;
+	for (const TPair<FString, FString>& Var : ConfigRuleVars)
+	{
+		if (Var.Key.StartsWith(CohortPrefix))
+		{
+			const FStringView Experiment = FStringView(Var.Key).RightChop(CohortPrefix.Len());
+			if (IsValidName(Experiment) && IsValidName(Var.Value))
+			{
+				Cohorts.Add({ FString(Experiment), Var.Value });
+			}
+		}
+	}
+	return Cohorts;
+}
+
+FString FGenericConfigRules::FormatCohorts(const TMap<FString, FString>& ConfigRuleVars)
+{
+	bool bTruncated = false;
+	return FormatCohorts(ConfigRuleVars, MAX_int32, bTruncated);
+}
+
+FString FGenericConfigRules::FormatCohorts(const TMap<FString, FString>& ConfigRuleVars, int32 MaxLen, bool& bOutTruncated)
+{
+	TArray<FConfigRulesCohort> Cohorts = GetCohorts(ConfigRuleVars);
+	Cohorts.Sort();
+
+	bOutTruncated = false;
+	TStringBuilder<256> Formatted;
+	for (const FConfigRulesCohort& Cohort : Cohorts)
+	{
+		const bool bNeedsSeparator = Formatted.Len() > 0;
+		const int32 CohortLen = (bNeedsSeparator ? 1 : 0) + Cohort.Experiment.Len() + 1 + Cohort.Group.Len();
+		if (CohortLen > MaxLen - Formatted.Len())
+		{
+			bOutTruncated = true;
+			break;
+		}
+
+		if (bNeedsSeparator)
+		{
+			Formatted << TEXT(';');
+		}
+		Formatted << Cohort.Experiment << TEXT('=') << Cohort.Group;
+	}
+	return FString(Formatted.ToView());
 }
 
 static FStringView ConfigRulesUtil::RemoveSurrounds(FStringView Input, FStringView Entry, FStringView Exit)

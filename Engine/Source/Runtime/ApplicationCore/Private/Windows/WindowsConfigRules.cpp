@@ -2,6 +2,109 @@
 
 #include "Windows/WindowsConfigRules.h"
 
+#include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "Containers/StringConv.h"
+#include "Containers/StringView.h"
+#include "Containers/UnrealString.h"
+#include "HAL/PlatformMisc.h"
+#include "Misc/Optional.h"
+#include "Misc/StringBuilder.h"
+
+// Also built with WITH_TESTS, so the automation tests can run in Windows builds without config rules, such as the editor.
+#if WITH_WINDOWS_CONFIGRULES || WITH_TESTS
+namespace UE::WindowsConfigRules::Private
+{
+	/** Bucket in [0, 9999] for an A/B experiment: big-endian uint64 of the first 8 bytes of SHA-256(UTF-8(Salt + "." + LoginId)), mod 10000. */
+	static TOptional<uint32> ComputeABBucket(FStringView Salt, FStringView LoginId)
+	{
+		TStringBuilder<128> Input;
+		Input << Salt << TEXT('.') << LoginId;
+		const FTCHARToUTF8 Utf8Input(Input.GetData(), Input.Len());
+
+		FSHA256Signature Digest;
+		if (!FPlatformMisc::GetSHA256Signature(Utf8Input.Get(), static_cast<uint32>(Utf8Input.Length()), Digest))
+		{
+			return {};
+		}
+
+		// Assemble one byte at a time; a plain load would read the bytes in little-endian order on x86
+		uint64 Value = 0;
+		for (int32 ByteIndex = 0; ByteIndex < 8; ++ByteIndex)
+		{
+			Value = (Value << 8) | Digest.Signature[ByteIndex];
+		}
+		return static_cast<uint32>(Value % 10000);
+	}
+
+	/**
+	 * Adds an SRC_ABBucket_<Experiment> variable to OutVars for each such name that appears anywhere in RulesBytes.
+	 * The salt is the lowercased experiment name, because rule variable lookups ignore case. Adds nothing if LoginId is
+	 * empty, and skips any experiment whose hash fails, so conditions on those variables are false.
+	 *
+	 * NOTE: This text scan is a deliberate stopgap that gives the rules per-experiment buckets without changing the shared
+	 * parser. It also matches names in comments, which only costs an unused hash. The cleaner design is a resolver callback
+	 * in FGenericConfigRules::ParseConfigRules for missing variables (covering SourceType, $() expansion and [EXIST]).
+	 * Move to that once the parser can change, or when a second family of computed variables is needed.
+	 */
+	void AddABBucketVars(TConstArrayView<uint8> RulesBytes, FStringView LoginId, TMap<FString, FString>& OutVars)
+	{
+		if (LoginId.IsEmpty())
+		{
+			return;
+		}
+
+		// Names end where the parser's do: at ',' or ')' (condition values and $() expansion), at '=' (key/value split),
+		// at a quote, or at whitespace (values are trimmed). A name starts a value, so it follows '(' or one of those.
+		// A name the parser reads differently (inner whitespace, escapes, a quoted ',' or ')', a ',' inside $(), a '$' or
+		// '(', or non-ASCII characters, which the parser's ANSI conversion replaces) is left unset. Stopping at '$' and '('
+		// lets the scan find a reference nested in such a name, such as "$(SRC_ABBucket_Other)".
+		auto EndsName = [](UTF8CHAR Char)
+		{
+			return Char == ',' || Char == ')' || Char == '=' || Char == '"' || Char == ' ' || Char == '\t' || Char == '\r' || Char == '\n'
+				|| Char == '$' || Char == '(';
+		};
+		auto StartsName = [&EndsName](UTF8CHAR PrevChar)
+		{
+			return PrevChar == '(' || EndsName(PrevChar);
+		};
+
+		const FUtf8StringView Rules(reinterpret_cast<const UTF8CHAR*>(RulesBytes.GetData()), RulesBytes.Num());
+		constexpr FUtf8StringView Prefix = UTF8TEXTVIEW("SRC_ABBucket_");
+
+		TSet<FString> Salts;
+		for (int32 Index = Rules.Find(Prefix, 0, ESearchCase::IgnoreCase); Index != INDEX_NONE; Index = Rules.Find(Prefix, Index, ESearchCase::IgnoreCase))
+		{
+			const bool bStartsToken = Index == 0 || StartsName(Rules[Index - 1]);
+			Index += Prefix.Len();
+
+			int32 NameEnd = Index;
+			bool bIsAscii = true;
+			while (NameEnd < Rules.Len() && !EndsName(Rules[NameEnd]))
+			{
+				bIsAscii = bIsAscii && static_cast<uint8>(Rules[NameEnd]) < 0x80;
+				++NameEnd;
+			}
+
+			const bool bEndsAtNested = NameEnd < Rules.Len() && (Rules[NameEnd] == '$' || Rules[NameEnd] == '(');
+			if (bStartsToken && bIsAscii && !bEndsAtNested && NameEnd > Index)
+			{
+				Salts.Add(FString(Rules.Mid(Index, NameEnd - Index)).ToLower());
+			}
+			Index = NameEnd;
+		}
+
+		for (const FString& Salt : Salts)
+		{
+			if (const TOptional<uint32> Bucket = ComputeABBucket(Salt, LoginId))
+			{
+				OutVars.Emplace(FString(Prefix) + Salt, FString::FromInt(*Bucket));
+			}
+		}
+	}
+}
+#endif // WITH_WINDOWS_CONFIGRULES || WITH_TESTS
+
 #if WITH_WINDOWS_CONFIGRULES
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "GenericPlatform/GenericPlatformDriver.h"
@@ -65,12 +168,35 @@ union FConfigRuleFileHeader // NOTE: Packed to match layout on disk
 };
 #pragma pack(pop)
 
+/** Which copy of the rules a file is */
+enum class EConfigRulesSource : uint8
+{
+	Cdn,
+	Disk,
+	Bundled,
+	Debug
+};
+
+static constexpr const TCHAR* LexToString(EConfigRulesSource Source)
+{
+	switch (Source)
+	{
+	case EConfigRulesSource::Cdn:		return TEXT("cdn");
+	case EConfigRulesSource::Disk:		return TEXT("disk");
+	case EConfigRulesSource::Bundled:	return TEXT("bundled");
+	case EConfigRulesSource::Debug:		return TEXT("debug");
+	}
+	checkNoEntry();
+	return TEXT("");
+}
+
 struct FConfigRuleFile
 {
 	TArray<uint8> FileBytes;
 	TArray<uint8> RulesBytes;
 	FConfigRuleFileHeader Header;
 	const TCHAR *FilePath;
+	EConfigRulesSource Source = EConfigRulesSource::Disk;
 
 	void ParseHeader();
 	bool Decrypt(TArray<uint8>& DecryptedBytes) const;
@@ -247,6 +373,15 @@ TArray<uint8> FWindowsConfigRules::ConfigRulesBytes;
 
 void FWindowsConfigRules::Init()
 {
+	// Exposed as a predefined variable so game code can read it through FPlatformMisc::GetConfigRulesVariable.
+	// Like other SRC_ variables it is set by the engine; rules should not assign it.
+	auto RecordSource = [](EConfigRulesSource Source)
+	{
+		const TCHAR* SourceName = LexToString(Source);
+		PredefinedConfigRuleVars.Emplace(TEXT("SRC_ConfigRulesSource"), SourceName);
+		FGenericCrashContext::SetEngineData(TEXT("ConfigRules.Source"), SourceName);
+	};
+
 #if !UE_BUILD_SHIPPING
 	// Use a raw .txt file for quickly testing rule behavior.
 	// Does not consider any other config rule file, nor does it check version.
@@ -259,21 +394,26 @@ void FWindowsConfigRules::Init()
 			ConfigRulesBytes.Reset();
 			UE_LOGF(LogConfigRules, Error, "Failed to load Testing file: %ls", *TestRawConfigRulesPath);
 		}
+		else
+		{
+			RecordSource(EConfigRulesSource::Debug);
+		}
 		return;
 	}
 #endif
 
 	const FString& DownloadPath = WINDOWS_CONFIGRULES_DOWNLOAD_PATH;
-	TArray<FString> FilePaths = {
-		DownloadPath, /* Previously downloaded file */
-		WINDOWS_CONFIGRULES_BUNDLED_PATH
+	// Path and source of each local candidate
+	TArray<TPair<FString, EConfigRulesSource>> FilePaths = {
+		{ DownloadPath, EConfigRulesSource::Disk }, /* Previously downloaded file */
+		{ WINDOWS_CONFIGRULES_BUNDLED_PATH, EConfigRulesSource::Bundled }
 	};
 
 #if !UE_BUILD_SHIPPING
 	FString DebugConfigRulesPath = TEXT("");
 	if (FParse::Value(FCommandLine::Get(), TEXT("-DebugConfigRulesPath="), DebugConfigRulesPath))
 	{
-		FilePaths.Add(DebugConfigRulesPath);
+		FilePaths.Emplace(DebugConfigRulesPath, EConfigRulesSource::Debug);
 	}
 #endif // !UE_BUILD_SHIPPING
 
@@ -297,14 +437,17 @@ void FWindowsConfigRules::Init()
 	};
 
 	// Load file in to memory and find the one with highest version
-	for (const FString& FilePath : FilePaths)
+	for (const TPair<FString, EConfigRulesSource>& Candidate : FilePaths)
 	{
+		const FString& FilePath = Candidate.Key;
+		const EConfigRulesSource Source = Candidate.Value;
 		const bool bExists = FPaths::FileExists(*FilePath);
 		if (bExists)
 		{
 			const int32 Index = Files.AddDefaulted();
 			FConfigRuleFile& File = Files[Index];
 			File.FilePath = *FilePath;
+			File.Source = Source;
 
 			bool bLoadFileResult = FFileHelper::LoadFileToArray(File.FileBytes, *FilePath);
 			if (bLoadFileResult)
@@ -322,6 +465,8 @@ void FWindowsConfigRules::Init()
 		}
 	}
 
+	bool bDownloadMatchesUsedVersion = false;
+
 	// The wait result is irrelevant; the exchange below decides who owns the download
 	::WaitForSingleObject(GWindowsConfigRulesDownload.HDownloadThread, WINDOWS_CONFIGRULES_DOWNLOAD_TIMEOUT);
 
@@ -331,6 +476,7 @@ void FWindowsConfigRules::Init()
 		const int32 Index = Files.AddDefaulted();
 		FConfigRuleFile& File = Files[Index];
 		File.FilePath = *DownloadPath;
+		File.Source = EConfigRulesSource::Cdn;
 		File.FileBytes = MoveTemp(GWindowsConfigRulesDownload.DownloadContent);
 
 		if (ConsiderFile(Index))
@@ -343,6 +489,9 @@ void FWindowsConfigRules::Init()
 		{
 			UE_LOGF(LogConfigRules, Log, "Downloaded file (version %d) not used, keeping version %d", File.Header.Version, LatestVersion);
 		}
+
+		// Decode() leaves RulesBytes empty unless the file fully decodes
+		bDownloadMatchesUsedVersion = !File.RulesBytes.IsEmpty() && File.Header.Version == LatestVersion;
 	}
 	else
 	{
@@ -352,8 +501,14 @@ void FWindowsConfigRules::Init()
 	if (LatestFileIndex != INDEX_NONE)
 	{
 		FConfigRuleFile& File = Files[LatestFileIndex];
-		UE_LOGF(LogConfigRules, Log, "Using file %ls with version %d", File.FilePath, LatestVersion);
+
+		// cdn means this launch's download confirmed the version in use, whichever copy was read; a debug override still reports debug
+		const bool bIsDebugOverride = File.Source == EConfigRulesSource::Debug;
+		const EConfigRulesSource Source = (bDownloadMatchesUsedVersion && !bIsDebugOverride) ? EConfigRulesSource::Cdn : File.Source;
+
+		UE_LOGF(LogConfigRules, Log, "Using file %ls with version %d (source: %ls)", File.FilePath, LatestVersion, LexToString(Source));
 		ConfigRulesBytes = MoveTemp(File.RulesBytes);
+		RecordSource(Source);
 	}
 	else
 	{
@@ -373,6 +528,13 @@ void FWindowsConfigRules::Parse()
 			FGenericCrashContext::SetEngineData(TEXT("ConfigRules.Version"), *ConfigRulesVersion);
 		}
 	}
+
+	// Set on every parse, even when empty (which removes the field), so crash reports match the latest parse. Capped so a
+	// long list can't crowd other data out of the crash context's fixed-size buffer.
+	constexpr int32 MaxCrashCohortsLen = 1024;
+	bool bCohortsTruncated = false;
+	FGenericCrashContext::SetEngineData(TEXT("ConfigRules.Cohorts"), FormatCohorts(ConfigRuleVariablesMap, MaxCrashCohortsLen, bCohortsTruncated));
+	FGenericCrashContext::SetEngineData(TEXT("ConfigRules.CohortsTruncated"), bCohortsTruncated ? TEXT("true") : TEXT(""));
 }
 
 void FWindowsConfigRules::SetStandardPredefinedVars()
@@ -419,6 +581,8 @@ void FWindowsConfigRules::SetStandardPredefinedVars()
 		PredefinedConfigRuleVars.Emplace(TEXT("SRC_DeviceBucket"), FString::FromInt(FCrc::StrCrc32(*LoginId) % 10000));
 	}
 
+	// Per-experiment buckets for the SRC_ABBucket_* names used by the rules. Relies on Init() having loaded ConfigRulesBytes.
+	UE::WindowsConfigRules::Private::AddABBucketVars(ConfigRulesBytes, LoginId, PredefinedConfigRuleVars);
 
 	const FWindowsGPUInfo GPUInfo = FWindowsD3D::GetExpectedGPUInfo();
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_ExpectedGPUVendorId"), FString::Printf(TEXT("%u"), GPUInfo.VendorId));
