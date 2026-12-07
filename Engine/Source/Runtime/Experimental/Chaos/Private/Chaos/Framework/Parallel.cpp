@@ -3,6 +3,7 @@
 #include "Chaos/Framework/Parallel.h"
 #include "Algo/AllOf.h"
 #include "Async/ParallelFor.h"
+#include "AutoRTFM.h"
 #include "Tasks/Task.h"
 #include "Framework/Threading.h"
 #include "ChaosDebugDraw/ChaosDDContext.h"
@@ -209,9 +210,8 @@ void Chaos::PhysicsParallelForWithContext(int32 InNum, TFunctionRef<int32 (int32
 
 bool Chaos::ShouldExecuteTasks(int32 InInstanceNum)
 {
-	if (bSingleWorkerPhysics)
+	if (bSingleWorkerPhysics || AutoRTFM::IsClosed())
 	{
-		// Single threaded physics should not run in parallel
 		return false;
 	}
 	else if (InInstanceNum >= GlobalSmallBatchSize)
