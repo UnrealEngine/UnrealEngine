@@ -160,7 +160,9 @@ public:
 
 
 	/**
-	 * Enable the matching attributes and overlay layers as the ToMatch set, but do not copy any data across.
+	 * Enable the matching attributes and overlay layers as the ToMatch set, but do not copy any per-vertex,
+	 * per-triangle or per-element data across.
+	 * Mesh-global attribute data, like bone attributes, is copied across to newly enabled attributes.
 	 * If bClearExisting=true, all existing attributes are cleared, so after the function there is an exact match
 	 * but any existing attribute data is lost (!)
 	 * If bClearExisting=false, new attributes are added, but existing attributes and data are preserved

@@ -2615,8 +2615,7 @@ namespace BoneAttributeHelpers
  	void EnableIfMatching(FDynamicMesh3* Mesh,
 						  TUniquePtr<TDynamicBoneAttributeBase<ParentType, AttribValueType>>& Attribute,
 						  const TDynamicBoneAttributeBase<ParentType, AttribValueType>* ToMatch,
-						  const AttribValueType& InitialValue,
-						  bool bClearExisting, 
+						  bool bClearExisting,
 						  bool bDiscardExtraAttributes)
 	{
 		const bool bToMatchIsNotNull = ToMatch != nullptr;
@@ -2626,13 +2625,12 @@ namespace BoneAttributeHelpers
 			Attribute.Reset();
 		}
 		if (bWantAttrib)
-		{	
-			const int32 NumBones = ToMatch ? ToMatch->Num() : 0;
-			if (!Attribute)
+		{
+			if (!Attribute && ToMatch)
 			{
 				TDynamicBoneAttributeBase<ParentType, AttribValueType>* Ptr = new TDynamicBoneAttributeBase<ParentType, AttribValueType>(Mesh);
 				Attribute = TUniquePtr<TDynamicBoneAttributeBase<ParentType, AttribValueType>>(Ptr);
-				Attribute->Initialize(NumBones, InitialValue);
+				Attribute->Copy(*ToMatch);
 			}
 		}
 	}
@@ -2744,10 +2742,10 @@ void FDynamicMeshAttributeSet::CopyBoneAttributesWithRemapping(const FDynamicMes
 
 void FDynamicMeshAttributeSet::EnableMatchingBoneAttributes(const FDynamicMeshAttributeSet& ToMatch, bool bClearExisting, bool bDiscardExtraAttributes)
 {
-	BoneAttributeHelpers::EnableIfMatching(ParentMesh, BoneNameAttrib, ToMatch.GetBoneNames(), (FName)NAME_None, bClearExisting, bDiscardExtraAttributes);
-	BoneAttributeHelpers::EnableIfMatching(ParentMesh, BoneParentIndexAttrib, ToMatch.GetBoneParentIndices(), (int32)INDEX_NONE, bClearExisting, bDiscardExtraAttributes);
-	BoneAttributeHelpers::EnableIfMatching(ParentMesh, BonePoseAttrib, ToMatch.GetBonePoses(), FTransform::Identity, bClearExisting, bDiscardExtraAttributes);
-	BoneAttributeHelpers::EnableIfMatching(ParentMesh, BoneColorAttrib, ToMatch.GetBoneColors(), FVector4f::One(), bClearExisting, bDiscardExtraAttributes);
+	BoneAttributeHelpers::EnableIfMatching(ParentMesh, BoneNameAttrib, ToMatch.GetBoneNames(), bClearExisting, bDiscardExtraAttributes);
+	BoneAttributeHelpers::EnableIfMatching(ParentMesh, BoneParentIndexAttrib, ToMatch.GetBoneParentIndices(), bClearExisting, bDiscardExtraAttributes);
+	BoneAttributeHelpers::EnableIfMatching(ParentMesh, BonePoseAttrib, ToMatch.GetBonePoses(), bClearExisting, bDiscardExtraAttributes);
+	BoneAttributeHelpers::EnableIfMatching(ParentMesh, BoneColorAttrib, ToMatch.GetBoneColors(), bClearExisting, bDiscardExtraAttributes);
 }
 
 void FDynamicMeshAttributeSet::EnableBones(const int InBonesNum)
