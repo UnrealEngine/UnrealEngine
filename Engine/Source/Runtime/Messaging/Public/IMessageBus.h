@@ -24,6 +24,7 @@ enum class EMessageScope : uint8;
 enum class EMessageFlags : uint32;
 
 struct FDateTime;
+struct FGuid;
 struct FMessageAddress;
 struct FTimespan;
 
@@ -256,6 +257,19 @@ public:
 	 * @see Register
 	 */
 	virtual void Unregister(const FMessageAddress& Address) = 0;
+
+	/**
+	 * Unregisters a message recipient, but only if the address is still routed to the given recipient.
+	 *
+	 * Use this instead of Unregister when more than one recipient can register the same address, for example
+	 * one message bridge per transport, so that one of them cannot remove a route that another one owns.
+	 * The default implementation ignores RecipientId and calls Unregister.
+	 *
+	 * @param Address The address of the recipient to unregister.
+	 * @param RecipientId The id of the recipient that must own the route (see IMessageReceiver::GetRecipientId).
+	 * @see Register, Unregister
+	 */
+	MESSAGING_API virtual void UnregisterIfRoutedTo(const FMessageAddress& Address, const FGuid& RecipientId);
 
 	/**
 	 * Cancels the specified message subscription.

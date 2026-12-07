@@ -367,6 +367,23 @@ void FMessageRouter::HandleRemoveRecipient(FMessageAddress Address)
 }
 
 
+void FMessageRouter::HandleRemoveRecipientIfRoutedTo(FMessageAddress Address, FGuid RecipientId)
+{
+	auto Recipient = ActiveRecipients.FindRef(Address).Pin();
+
+	// Another recipient may have registered the same address since, e.g. the bridge of a second transport
+	// that reaches the same remote endpoint. Its route must survive.
+	if (Recipient.IsValid() && Recipient->GetRecipientId() == RecipientId)
+	{
+		UE_LOGF(LogMessaging, Verbose, "Removing %ls on %ls as recipient", *Recipient->GetDebugName().ToString(), *Address.ToString());
+
+		ActiveRecipients.Remove(Address);
+		Tracer->TraceRemovedRecipient(Address);
+		NotifyRegistration(Address, EMessageBusNotification::Unregistered);
+	}
+}
+
+
 void FMessageRouter::HandleRemoveSubscriber(TWeakPtr<IMessageReceiver, ESPMode::ThreadSafe> SubscriberPtr, FTopLevelAssetPath MessageType)
 {
 	auto Subscriber = SubscriberPtr.Pin();

@@ -103,6 +103,17 @@ public:
 	}
 
 	/**
+	 * Removes a recipient, but only if the address is still routed to the recipient with the given id.
+	 *
+	 * @param Address The address of the recipient to remove.
+	 * @param RecipientId The id of the recipient that must own the route.
+	 */
+	FORCEINLINE void RemoveRecipientIfRoutedTo(const FMessageAddress& Address, const FGuid& RecipientId)
+	{
+		EnqueueCommand(FSimpleDelegate::CreateRaw(this, &FMessageRouter::HandleRemoveRecipientIfRoutedTo, Address, RecipientId));
+	}
+
+	/**
 	 * Removes a subscription.
 	 *
 	 * @param Subscriber The subscriber to stop routing messages to.
@@ -277,6 +288,9 @@ private:
 
 	/** Handles the removal of message recipients. */
 	void HandleRemoveRecipient(FMessageAddress Address);
+
+	/** Handles the removal of message recipients that are still routed to a given recipient id. */
+	void HandleRemoveRecipientIfRoutedTo(FMessageAddress Address, FGuid RecipientId);
 
 	/** Handles the removal of subscribers. */
 	void HandleRemoveSubscriber(TWeakPtr<IMessageReceiver, ESPMode::ThreadSafe> SubscriberPtr, FTopLevelAssetPath MessageType);

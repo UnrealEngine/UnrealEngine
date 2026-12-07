@@ -216,6 +216,16 @@ void FMessageBus::Unregister(const FMessageAddress& Address)
 }
 
 
+void FMessageBus::UnregisterIfRoutedTo(const FMessageAddress& Address, const FGuid& RecipientId)
+{
+	UE_LOGF(LogMessaging, Verbose, "Attempting to unregister %ls if routed to %ls", *Address.ToString(), *RecipientId.ToString());
+	if (!RecipientAuthorizer.IsValid() || RecipientAuthorizer->AuthorizeUnregistration(Address))
+	{
+		Router->RemoveRecipientIfRoutedTo(Address, RecipientId);
+	}
+}
+
+
 void FMessageBus::Unsubscribe(const TSharedRef<IMessageReceiver, ESPMode::ThreadSafe>& Subscriber, const FTopLevelAssetPath& MessageType)
 {
 	if (!MessageType.IsNull())
@@ -263,4 +273,11 @@ void IMessageBus::Unintercept(const TSharedRef<IMessageInterceptor, ESPMode::Thr
 void IMessageBus::Unsubscribe(const TSharedRef<IMessageReceiver, ESPMode::ThreadSafe>& Subscriber, const FName& MessageType)
 {
 	Unsubscribe(Subscriber, UClass::TryConvertShortTypeNameToPathName<UStruct>(MessageType.ToString()));
+}
+
+// IMessageBus default implementations
+
+void IMessageBus::UnregisterIfRoutedTo(const FMessageAddress& Address, const FGuid& RecipientId)
+{
+	Unregister(Address);
 }

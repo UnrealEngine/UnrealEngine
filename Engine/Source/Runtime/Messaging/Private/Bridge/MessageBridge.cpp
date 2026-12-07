@@ -39,7 +39,7 @@ FMessageBridge::~FMessageBridge()
 
 		for (const auto& RemovedAddress : RemovedAddresses)
 		{
-			Bus->Unregister(RemovedAddress);
+			Bus->UnregisterIfRoutedTo(RemovedAddress, Id);
 		}
 	}
 }
@@ -208,12 +208,12 @@ void FMessageBridge::ForgetTransportNode(const FGuid& NodeId)
 	// update address book
 	AddressBook.RemoveNode(NodeId, RemovedAddresses);
 
-	// unregister endpoints
+	// unregister endpoints, leaving any that another bridge now routes
 	if (Bus.IsValid())
 	{
 		for (const auto& RemovedAddress : RemovedAddresses)
 		{
-			Bus->Unregister(RemovedAddress);
+			Bus->UnregisterIfRoutedTo(RemovedAddress, Id);
 		}
 	}
 }
