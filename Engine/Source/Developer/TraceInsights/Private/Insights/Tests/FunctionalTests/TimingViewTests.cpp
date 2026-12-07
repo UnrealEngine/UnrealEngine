@@ -3,6 +3,7 @@
 #include "CoreTypes.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Commands/InputBindingManager.h"
@@ -15,13 +16,17 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxDefs.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
+#include "GenericPlatform/GenericApplication.h"
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
 #include "Layout/Children.h"
+#include "Layout/Geometry.h"
+#include "Math/Vector2D.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
+#include "Rendering/SlateLayoutTransform.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 #include "Textures/SlateIcon.h"
@@ -50,17 +55,19 @@
 #include "Insights/Tests/TimingProfilerTests.h"
 #include "Insights/TimingProfiler/GraphTracks/TimingGraphTrack.h"
 #include "Insights/TimingProfiler/TimingProfilerCommands.h"
+#include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/Tracks/MarkersTimingTrack.h"
 #include "Insights/TimingProfiler/Widgets/GoToFrameTimingViewFeature.h"
 #include "Insights/Widgets/STimingView.h"
+#include "Insights/Widgets/TimingViewServices.h"
 
 #include <limits>
 
 #if WITH_AUTOMATION_TESTS
 
-// The tests in this file pin the observable order of what a timing view does when it is constructed, reset,
-// destroyed and when it builds its menus. Each test creates its own view, named TimingViewTestName, which is not
-// added to any window, and registers an extender that records the calls it receives for that view only.
+// The tests in this file pin what a timing view does, and in which order, when it is constructed, reset, ticked and
+// destroyed, the commands it maps and the menus it builds. Each test creates its own views, which are not added to
+// any window; an extender a test registers records the calls it receives for that test's view.
 
 namespace UE::Insights::Automation::TimingViewTests
 {
@@ -1270,6 +1277,265 @@ bool FTimingViewGoToFrameFeatureTest::RunTest(const FString& Parameters)
 		TestFalse(FString::Printf(TEXT("%s: the view is destroyed"), What), WeakView.IsValid());
 	}
 
+	return !HasAnyErrors();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+namespace TimingViewTests
+{
+
+/**
+ * The names of the two test views. They are not the names of the views of the Insights windows, so extenders that
+ * handle a view by its name ignore them.
+ */
+static const FName ServicesTestViewName(TEXT("TimingViewServicesAutomationTest"));
+static const FName BaseViewTestName(TEXT("TimingViewBaseAutomationTest"));
+
+/** An extender that records the commands of the context menu of one view, when the extenders extend that menu. */
+class FBaseTimingViewTestExtender : public Timing::ITimingViewExtender
+{
+public:
+	FBaseTimingViewTestExtender()
+	{
+		IModularFeatures::Get().RegisterModularFeature(Timing::TimingViewExtenderFeatureName, this);
+	}
+
+	virtual ~FBaseTimingViewTestExtender()
+	{
+		IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, this);
+	}
+
+	/** The view whose context menu is recorded. */
+	const Timing::ITimingViewSession* View = nullptr;
+
+	/** The names of the menu's commands, in menu order, when this extender is called; earlier extenders may have added some. */
+	TArray<FString> ContextMenuCommands;
+	int32 NumExtendGlobalContextMenuCalls = 0;
+
+	virtual void OnBeginSession(Timing::ITimingViewSession& InSession) override {}
+	virtual void OnEndSession(Timing::ITimingViewSession& InSession) override {}
+
+	virtual bool ExtendGlobalContextMenu(Timing::ITimingViewSession& InSession, FMenuBuilder& InMenuBuilder) override
+	{
+		if (&InSession != View)
+		{
+			return false;
+		}
+		++NumExtendGlobalContextMenuCalls;
+		ContextMenuCommands.Reset();
+		for (const TSharedRef<const FMultiBlock>& Block : InMenuBuilder.GetMultiBox()->GetBlocks())
+		{
+			if (const TSharedPtr<const FUICommandInfo> Action = Block->GetAction())
+			{
+				ContextMenuCommands.Add(Action->GetCommandName().ToString());
+			}
+		}
+		return false;
+	}
+
+	// The view calls an extender in simplified mode only if it allows it; the test needs the call.
+	virtual bool IsAllowedInSimplifiedMode() const override
+	{
+		return true;
+	}
+};
+
+/** A view with no service delegates and no override of a service. It gives the test access to the default services. */
+class SBaseTimingViewServicesTestView : public SBaseTimingView
+{
+public:
+	SLATE_BEGIN_ARGS(SBaseTimingViewServicesTestView)
+		{
+			_Clipping = EWidgetClipping::ClipToBounds;
+		}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, FName InViewName)
+	{
+		SBaseTimingView::Construct(SBaseTimingView::FArguments(), InViewName);
+	}
+
+	bool IsDebugInfoEnabledForTest() const
+	{
+		return IsDebugInfoEnabled();
+	}
+
+	FName GetLogListingNameForTest() const
+	{
+		return GetLogListingName();
+	}
+
+	void LoadSettingsForTest(FSettings& OutSettings) const
+	{
+		LoadSettings(OutSettings);
+	}
+
+	double AlignAutoScrollStartTimeForTest(double DefaultStartTime) const
+	{
+		return AlignAutoScrollStartTime(DefaultStartTime);
+	}
+
+	void LoadGoToTimeSettingsForTest(FGoToTimeSettings& OutSettings) const
+	{
+		LoadGoToTimeSettings(OutSettings);
+	}
+};
+
+/** The geometry the tests tick a view with: 800 x 600 at the screen origin, so that local and screen positions are equal. */
+static FGeometry GetTestViewGeometry()
+{
+	return FGeometry::MakeRoot(FVector2f(800.0f, 600.0f), FSlateLayoutTransform());
+}
+
+static FString SettingsToString(const SBaseTimingView::FSettings& Settings)
+{
+	return FString::Printf(TEXT("DefaultZoomLevel=%g AutoHideEmptyTracks=%d AllowPanningOnScreenEdges=%d SmoothZooming=%d AutoScroll=%d AutoScrollFrameAlignment=%d AutoScrollViewportOffsetPercent=%g AutoScrollMinDelay=%g"),
+		Settings.DefaultZoomLevel, Settings.bAutoHideEmptyTracks, Settings.bAllowPanningOnScreenEdges, Settings.bSmoothZooming, Settings.bAutoScroll,
+		Settings.AutoScrollFrameAlignment, Settings.AutoScrollViewportOffsetPercent, Settings.AutoScrollMinDelay);
+}
+
+static FString GoToTimeSettingsToString(const SBaseTimingView::FGoToTimeSettings& Settings)
+{
+	return FString::Printf(TEXT("Time=%g TimeRangeDuration=%g ZoomTimingView=%d SelectTimeRange=%d"),
+		Settings.Time, Settings.TimeRangeDuration, Settings.bZoomTimingView, Settings.bSelectTimeRange);
+}
+
+} // namespace TimingViewTests
+
+// A view with no TraceInsights subclass, set up the way a window sets up a base view that it hosts directly: the Unreal
+// Insights services as delegates, then the Go To Frame feature, then Reset(true). Its command list maps Go to Frame and
+// Go to Time, but not Show Main Graph Track, as the view has no main graph track. Its context menu has the Quick Find,
+// Go To Frame and Go To Time entries, once each and in this order, and no Trim and Save As entry. Reset loads the
+// settings and Tick gets the analysis session, each through its delegate.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTimingViewBaseViewTest, TestNames::GetTimingInsightsName() + TEXT("TimingView.BaseView"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FTimingViewBaseViewTest::RunTest(const FString& Parameters)
+{
+	using namespace TimingViewTests;
+
+	// The view is not in a window, so the menu is built but cannot be shown.
+	AddExpectedMessage(TEXT("Menu could not be pushed"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+
+	TGuardValue<bool> DownSamplingGuard(FTimingEventsTrack::bUseDownSampling, FTimingEventsTrack::bUseDownSampling);
+	FBaseTimingViewTestExtender Extender;
+
+	// Each delegate does what the matching STimingView override does; the load settings and session delegates also
+	// count their calls. The test changes no setting and opens no Go To Time dialog, so the save delegates change no
+	// stored value.
+	const TSharedRef<int32> NumLoadSettingsCalls = MakeShared<int32>(0);
+	const TSharedRef<int32> NumGetAnalysisSessionCalls = MakeShared<int32>(0);
+	TSharedPtr<SBaseTimingView> View = SNew(SBaseTimingView, ServicesTestViewName)
+		.SimplifiedMode(FInsightsManager::Get()->IsInSimplifiedMode())
+		.OnGetAnalysisSession_Lambda([NumGetAnalysisSessionCalls]()
+			{
+				++(*NumGetAnalysisSessionCalls);
+				return FInsightsManager::Get()->GetSession();
+			})
+		.OnIsDebugInfoEnabled_Lambda([]() { return FInsightsManager::Get()->IsDebugInfoEnabled(); })
+		.OnGetLogListingName_Lambda([]() { return TimingProfiler::FTimingProfilerManager::Get()->GetLogListingName(); })
+		.OnLoadSettings_Lambda([NumLoadSettingsCalls](SBaseTimingView::FSettings& OutSettings)
+			{
+				++(*NumLoadSettingsCalls);
+				TimingProfiler::LoadTimingViewSettings(OutSettings);
+			})
+		.OnSaveSetting_Static(&TimingProfiler::SaveTimingViewSetting)
+		.OnAlignAutoScrollStartTime_Static(&TimingProfiler::AlignAutoScrollStartTimeToFrame)
+		.OnLoadGoToTimeSettings_Static(&TimingProfiler::LoadTimingViewGoToTimeSettings)
+		.OnSaveGoToTimeSettings_Static(&TimingProfiler::SaveTimingViewGoToTimeSettings);
+	View->AddFeature(MakeShared<TimingProfiler::FGoToFrameTimingViewFeature>());
+	Extender.View = View.Get();
+
+	TestEqual(TEXT("Construct loads no settings"), *NumLoadSettingsCalls, 0);
+	View->Reset(true);
+	TestEqual(TEXT("Reset loads the settings once, through the delegate"), *NumLoadSettingsCalls, 1);
+
+	const TSharedPtr<FUICommandList> CommandList = View->GetCommandList();
+	if (TestTrue(TEXT("The view has a command list"), CommandList.IsValid())
+		&& TestTrue(TEXT("TimingViewCommands is registered"), TimingProfiler::FTimingViewCommands::IsRegistered()))
+	{
+		TestTrue(TEXT("Go to Frame is mapped"), CommandList->IsActionMapped(TimingProfiler::FTimingViewCommands::Get().GoToFrame));
+		TestTrue(TEXT("Go to Time is mapped"), CommandList->IsActionMapped(FBaseTimingViewCommands::Get().GoToTime));
+		TestFalse(TEXT("Show Main Graph Track is not mapped"), CommandList->IsActionMapped(FBaseTimingViewCommands::Get().ShowMainGraphTrack));
+	}
+
+	const FGeometry Geometry = GetTestViewGeometry();
+	const int32 NumGetAnalysisSessionCallsBeforeTick = *NumGetAnalysisSessionCalls;
+	View->Tick(Geometry, 0.0, 0.0f);
+	TestTrue(TEXT("Tick gets the analysis session through the delegate"), *NumGetAnalysisSessionCalls > NumGetAnalysisSessionCallsBeforeTick);
+
+	// A right click below the top docked tracks.
+	const FVector2f ClickPosition(400.0f, 500.0f);
+	View->OnMouseButtonDown(Geometry, FPointerEvent(0, ClickPosition, ClickPosition, TSet<FKey>({ EKeys::RightMouseButton }), EKeys::RightMouseButton, 0.0f, FModifierKeysState()));
+	View->OnMouseButtonUp(Geometry, FPointerEvent(0, ClickPosition, ClickPosition, TSet<FKey>(), EKeys::RightMouseButton, 0.0f, FModifierKeysState()));
+	if (TestEqual(TEXT("A right click opens the context menu"), Extender.NumExtendGlobalContextMenuCalls, 1))
+	{
+		AddInfo(FString::Printf(TEXT("Context menu commands: [%s]"), *FString::Join(Extender.ContextMenuCommands, TEXT(", "))));
+		const TArray<FString> ViewCommands = { TEXT("QuickFind"), TEXT("GoToFrame"), TEXT("GoToTime") };
+		TestStartsWith(*this, TEXT("Context menu commands"), Extender.ContextMenuCommands, ViewCommands);
+		for (const FString& ViewCommand : ViewCommands)
+		{
+			const int32 Count = Extender.ContextMenuCommands.FilterByPredicate([&ViewCommand](const FString& Command) { return Command == ViewCommand; }).Num();
+			TestEqual(FString::Printf(TEXT("Number of %s entries in the context menu"), *ViewCommand), Count, 1);
+		}
+		TestFalse(TEXT("The context menu has no Trim and Save As entry"), Extender.ContextMenuCommands.Contains(TEXT("TrimAndSaveAs")));
+	}
+
+	const FName QuickFindTabId(TEXT("InsightsQuickFind_") + ServicesTestViewName.ToString());
+	TestTrue(TEXT("Construct registers the Quick Find tab spawner"), FGlobalTabmanager::Get()->HasTabSpawner(QuickFindTabId));
+	const TWeakPtr<SBaseTimingView> WeakView = View;
+	View.Reset();
+	TestFalse(TEXT("The view is destroyed"), WeakView.IsValid());
+	TestFalse(TEXT("The Quick Find tab spawner is unregistered"), FGlobalTabmanager::Get()->HasTabSpawner(QuickFindTabId));
+	return !HasAnyErrors();
+}
+
+// Without the service delegates, a view with no TraceInsights subclass has no analysis session, no debug info box and
+// no message log; its settings and Go To Time options keep the values they are loaded into, and it does no frame
+// alignment. It resets and ticks without them.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTimingViewBaseViewWithoutServicesTest, TestNames::GetTimingInsightsName() + TEXT("TimingView.BaseViewWithoutServices"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FTimingViewBaseViewWithoutServicesTest::RunTest(const FString& Parameters)
+{
+	using namespace TimingViewTests;
+
+	TGuardValue<bool> DownSamplingGuard(FTimingEventsTrack::bUseDownSampling, FTimingEventsTrack::bUseDownSampling);
+	TSharedPtr<SBaseTimingViewServicesTestView> View = SNew(SBaseTimingViewServicesTestView, BaseViewTestName);
+	View->Reset(true);
+	View->Tick(GetTestViewGeometry(), 0.0, 0.0f);
+
+	TestFalse(TEXT("The view has no analysis session"), View->GetAnalysisSession().IsValid());
+	TestFalse(TEXT("The view draws no debug info box"), View->IsDebugInfoEnabledForTest());
+	TestEqual(TEXT("The view has no message log"), View->GetLogListingNameForTest(), FName(NAME_None));
+	TestEqual(TEXT("The view does no frame alignment"), View->AlignAutoScrollStartTimeForTest(12.5), 12.5);
+
+	// Values that differ from the defaults, so that a load that resets a member shows.
+	SBaseTimingView::FSettings Settings;
+	Settings.DefaultZoomLevel = 1.0;
+	Settings.bAutoHideEmptyTracks = false;
+	Settings.bAllowPanningOnScreenEdges = true;
+	Settings.bSmoothZooming = true;
+	Settings.bAutoScroll = true;
+	Settings.AutoScrollFrameAlignment = -1;
+	Settings.AutoScrollViewportOffsetPercent = -0.2;
+	Settings.AutoScrollMinDelay = 1.5;
+	const FString ExpectedSettings = SettingsToString(Settings);
+	View->LoadSettingsForTest(Settings);
+	TestEqual(TEXT("Loading the settings changes no member"), SettingsToString(Settings), ExpectedSettings);
+
+	SBaseTimingView::FGoToTimeSettings GoToTimeSettings;
+	GoToTimeSettings.Time = 2.0;
+	GoToTimeSettings.TimeRangeDuration = 3.0;
+	GoToTimeSettings.bZoomTimingView = false;
+	GoToTimeSettings.bSelectTimeRange = false;
+	const FString ExpectedGoToTimeSettings = GoToTimeSettingsToString(GoToTimeSettings);
+	View->LoadGoToTimeSettingsForTest(GoToTimeSettings);
+	TestEqual(TEXT("Loading the Go To Time options changes no member"), GoToTimeSettingsToString(GoToTimeSettings), ExpectedGoToTimeSettings);
+
+	const FName QuickFindTabId(TEXT("InsightsQuickFind_") + BaseViewTestName.ToString());
+	TestTrue(TEXT("Construct registers the Quick Find tab spawner"), FGlobalTabmanager::Get()->HasTabSpawner(QuickFindTabId));
+	const TWeakPtr<SBaseTimingViewServicesTestView> WeakView = View;
+	View.Reset();
+	TestFalse(TEXT("The view is destroyed"), WeakView.IsValid());
+	TestFalse(TEXT("The Quick Find tab spawner is unregistered"), FGlobalTabmanager::Get()->HasTabSpawner(QuickFindTabId));
 	return !HasAnyErrors();
 }
 
