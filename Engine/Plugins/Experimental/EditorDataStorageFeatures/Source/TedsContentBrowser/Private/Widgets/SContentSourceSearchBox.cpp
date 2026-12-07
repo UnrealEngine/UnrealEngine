@@ -13,12 +13,13 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SEditableText.h"
 #include "Widgets/Input/SMenuAnchor.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
-#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
 
@@ -88,6 +89,131 @@ namespace TedsContentBrowser::Private
 		return Label;
 	}
 
+	/**
+	 * The badges and the text of the search box on one line. When the badges don't fit, the overflow button follows the shown badges,
+	 * and the text fills the rest of the line
+	 */
+	class SBadgeLine final : public SPanel
+	{
+	public:
+		SLATE_BEGIN_ARGS(SBadgeLine) {}
+		SLATE_END_ARGS()
+
+		SBadgeLine()
+			: Children(this)
+		{
+		}
+
+		void Construct(const FArguments& InArgs)
+		{
+		}
+
+		void SetWidgets(TConstArrayView<TSharedRef<SWidget>> InBadges, const TSharedRef<SWidget>& InOverflowButton, const TSharedRef<SWidget>& InText)
+		{
+			Children.Empty();
+			for (const TSharedRef<SWidget>& Badge : InBadges)
+			{
+				Children.Add(Badge);
+			}
+			Children.Add(InOverflowButton);
+			Children.Add(InText);
+			NumBadges = InBadges.Num();
+			NumShownBadges = NumBadges;
+			Invalidate(EInvalidateWidgetReason::Layout);
+		}
+
+		int32 GetNumShownBadges() const
+		{
+			return NumShownBadges;
+		}
+
+		int32 GetNumHiddenBadges() const
+		{
+			return NumBadges - NumShownBadges;
+		}
+
+		virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override
+		{
+			if (Children.Num() != NumBadges + 2)
+			{
+				return;
+			}
+			const FVector2f Size = AllottedGeometry.GetLocalSize();
+			const float TextWidth = Children.GetChildAt(NumBadges + 1)->GetDesiredSize().X;
+			float BadgesWidth = 0.f;
+			for (int32 Index = 0; Index < NumBadges; ++Index)
+			{
+				BadgesWidth += Children.GetChildAt(Index)->GetDesiredSize().X + Spacing;
+			}
+			// Every badge, or the badges which fit before the overflow button
+			float BadgesEnd = Size.X - TextWidth;
+			if (BadgesWidth > BadgesEnd)
+			{
+				BadgesEnd -= Children.GetChildAt(NumBadges)->GetDesiredSize().X + Spacing;
+			}
+			auto Arrange = [&AllottedGeometry, &ArrangedChildren, &Size](const TSharedRef<const SWidget>& Child, float ChildX, float ChildWidth)
+			{
+				const EVisibility ChildVisibility = Child->GetVisibility();
+				if (ArrangedChildren.Accepts(ChildVisibility))
+				{
+					const float ChildHeight = FMath::Min<float>(Child->GetDesiredSize().Y, Size.Y);
+					ArrangedChildren.AddWidget(ChildVisibility, AllottedGeometry.MakeChild(
+						ConstCastSharedRef<SWidget>(Child), FVector2f(ChildX, (Size.Y - ChildHeight) * 0.5f), FVector2f(ChildWidth, ChildHeight)));
+				}
+			};
+			float X = 0.f;
+			int32 NumShown = 0;
+			for (; NumShown < NumBadges; ++NumShown)
+			{
+				const TSharedRef<const SWidget> Badge = Children.GetChildAt(NumShown);
+				const float BadgeWidth = Badge->GetDesiredSize().X;
+				if (X + BadgeWidth > BadgesEnd)
+				{
+					break;
+				}
+				Arrange(Badge, X, BadgeWidth);
+				X += BadgeWidth + Spacing;
+			}
+			NumShownBadges = NumShown;
+			if (NumShown < NumBadges)
+			{
+				const TSharedRef<const SWidget> OverflowButton = Children.GetChildAt(NumBadges);
+				const float OverflowWidth = OverflowButton->GetDesiredSize().X;
+				Arrange(OverflowButton, X, OverflowWidth);
+				X += OverflowWidth + Spacing;
+			}
+			// The rest of the line, which is less than the text width only when the overflow button alone leaves no room for it
+			Arrange(Children.GetChildAt(NumBadges + 1), X, FMath::Max(0.f, Size.X - X));
+		}
+
+		virtual FVector2D ComputeDesiredSize(float) const override
+		{
+			FVector2D LineSize = FVector2D::ZeroVector;
+			for (int32 Index = 0; Index < Children.Num(); ++Index)
+			{
+				LineSize.Y = FMath::Max<double>(LineSize.Y, Children.GetChildAt(Index)->GetDesiredSize().Y);
+			}
+			// Only the text box, so the badges never widen the search box
+			if (Children.Num() > 0)
+			{
+				LineSize.X = Children.GetChildAt(Children.Num() - 1)->GetDesiredSize().X;
+			}
+			return LineSize;
+		}
+
+		virtual FChildren* GetChildren() override
+		{
+			return &Children;
+		}
+
+	private:
+		static constexpr float Spacing = 4.f;
+
+		TSlotlessChildren<SWidget> Children;
+		int32 NumBadges = 0;
+		mutable int32 NumShownBadges = 0;
+	};
+
 	void SContentSourceSearchBox::Construct(const FArguments& InArgs)
 	{
 		OnTextChanged = InArgs._OnTextChanged;
@@ -141,9 +267,7 @@ namespace TedsContentBrowser::Private
 						.MinDesiredHeight(FAppStyle::GetBrush("FilterBar.FilterImage")->ImageSize.Y)
 						.VAlign(VAlign_Center)
 						[
-							SAssignNew(Content, SWrapBox)
-							.UseAllottedSize(true)
-							.InnerSlotPadding(FVector2D(4.f, 2.f))
+							SAssignNew(Content, SBadgeLine)
 						]
 					]
 					+ SHorizontalBox::Slot()
@@ -249,6 +373,20 @@ namespace TedsContentBrowser::Private
 			// The text box keeps the focus after Enter, as SSearchBox, so the user can type the next query
 			.ClearKeyboardFocusOnCommit(false)
 			.MinDesiredWidth(60.f);
+		SAssignNew(OverflowButton, SComboButton)
+			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
+			.ContentPadding(FMargin(2.f, 0.f))
+			.IsFocusable(false)
+			.ToolTipText(LOCTEXT("OverflowBadgesToolTip", "The filters which don't fit in the search box"))
+			.OnGetMenuContent(this, &SContentSourceSearchBox::MakeOverflowMenu)
+			.ButtonContent()
+			[
+				SNew(STextBlock)
+				.Text_Lambda([this]()
+				{
+					return FText::Format(LOCTEXT("OverflowBadgesCount", "+{0}"), GetNumHiddenBadges());
+				})
+			];
 		SetBadges({});
 	}
 
@@ -265,27 +403,27 @@ namespace TedsContentBrowser::Private
 			}
 		}
 		Badges = MoveTemp(InBadges);
-		Content->ClearChildren();
+		// The badges of an open overflow menu are stale now
+		if (OverflowButton->IsOpen())
+		{
+			OverflowButton->SetIsOpen(false);
+		}
+		TArray<TSharedRef<SWidget>> BadgeWidgets;
+		TSharedPtr<SWidget> FocusedToggleButton;
 		for (int32 BadgeIndex = 0; BadgeIndex < Badges.Num(); ++BadgeIndex)
 		{
 			const FBadgeWidget BadgeWidget = MakeBadgeWidget(BadgeIndex);
-			Content->AddSlot()
-				.VAlign(VAlign_Center)
-				[
-					BadgeWidget.Widget
-				];
+			BadgeWidgets.Add(BadgeWidget.Widget);
 			if (BadgeIndex == FocusedBadgeIndex)
 			{
-				FSlateApplication::Get().SetKeyboardFocus(BadgeWidget.ToggleButton, EFocusCause::Navigation);
+				FocusedToggleButton = BadgeWidget.ToggleButton;
 			}
 		}
-		// The text fills the rest of the line after the badges, and a new line when the badges fill the line
-		Content->AddSlot()
-			.FillEmptySpace(true)
-			.VAlign(VAlign_Center)
-			[
-				TextBox.ToSharedRef()
-			];
+		Content->SetWidgets(BadgeWidgets, OverflowButton.ToSharedRef(), TextBox.ToSharedRef());
+		if (FocusedToggleButton)
+		{
+			FSlateApplication::Get().SetKeyboardFocus(FocusedToggleButton.ToSharedRef(), EFocusCause::Navigation);
+		}
 		// With no badge left at the place of the focused one, the text box takes the focus, so the user can type on
 		if (FocusedBadgeIndex >= Badges.Num())
 		{
@@ -296,6 +434,11 @@ namespace TedsContentBrowser::Private
 	TConstArrayView<FSearchBoxBadge> SContentSourceSearchBox::GetBadges() const
 	{
 		return Badges;
+	}
+
+	int32 SContentSourceSearchBox::GetNumHiddenBadges() const
+	{
+		return Content.IsValid() ? Content->GetNumHiddenBadges() : 0;
 	}
 
 	void SContentSourceSearchBox::SetText(const FText& InText)
@@ -745,6 +888,27 @@ namespace TedsContentBrowser::Private
 				ToggleButton
 			];
 		return { .Widget = Widget, .ToggleButton = ToggleButton };
+	}
+
+	TSharedRef<SWidget> SContentSourceSearchBox::MakeOverflowMenu()
+	{
+		const TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+		for (int32 BadgeIndex = Content->GetNumShownBadges(); BadgeIndex < Badges.Num(); ++BadgeIndex)
+		{
+			List->AddSlot()
+				.AutoHeight()
+				.HAlign(HAlign_Left)
+				.Padding(4.f, 2.f)
+				[
+					MakeBadgeWidget(BadgeIndex).Widget
+				];
+		}
+		return SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+			.Padding(4.f)
+			[
+				List
+			];
 	}
 
 	FSlateColor SContentSourceSearchBox::GetBadgeBackgroundColor(bool bIsActive, bool bIsHovered, bool bIsPressed) const

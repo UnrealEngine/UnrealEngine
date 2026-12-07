@@ -2,7 +2,11 @@
 
 #include "SContentSourcesView.h"
 
+#include "ContentBrowserConfig.h"
 #include "ContentBrowserStyle.h"
+#include "ContentBrowserUtils.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IContentBrowserSingleton.h"
 #include "SLegacyContentSource.h"
 #include "Misc/CoreDelegates.h"
@@ -57,6 +61,9 @@ namespace UE::Editor::ContentBrowser
 				{
 					if (const TSharedPtr<SContentSourcesView> ContentSourceWidgetPin = Context->ContentSourcesWidget.Pin())
 					{
+						// A button with no label shows only its icon, with its name in its tooltip
+						const bool bShowLabels = ContentSourceWidgetPin->AreSourceBarLabelsShown();
+						const FText ProjectName = LOCTEXT("LegacyContentSourceName", "Project");
 						// Legacy Content Source entry
 						InSection.AddEntry(
 							FToolMenuEntry::InitToolBarButton(
@@ -86,15 +93,15 @@ namespace UE::Editor::ContentBrowser
 										}
 										return false;
 									})),
-									LOCTEXT("LegacyContentSourceName", "Project"),
-									FText(),
+									bShowLabels ? ProjectName : FText::GetEmpty(),
+									ProjectName,
 									FSlateIcon(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetStyleSetName(),
 										"ContentBrowser.Sources.ProjectIcon"),
 								EUserInterfaceActionType::ToggleButton
 							));
 
 						// Regular Content Sources
-						auto MakeSourceEntry = [Context, &InSection](const TSharedRef<IContentSource>& ContentSource)
+						auto MakeSourceEntry = [Context, &InSection, bShowLabels](const TSharedRef<IContentSource>& ContentSource)
 						{
 							return InSection.AddEntry(
 							FToolMenuEntry::InitToolBarButton(
@@ -122,8 +129,8 @@ namespace UE::Editor::ContentBrowser
 										}
 										return false;
 									})),
+									bShowLabels ? ContentSource->GetDisplayName() : FText::GetEmpty(),
 									ContentSource->GetDisplayName(),
-									FText(),
 									ContentSource->GetIcon(),
 								EUserInterfaceActionType::ToggleButton
 							));
@@ -138,10 +145,17 @@ namespace UE::Editor::ContentBrowser
 	void SContentSourcesView::Construct(const FArguments& InArgs)
 	{
 		LegacyContentSource = InArgs._LegacyContentSource;
+		ContentBrowserName = InArgs._ContentBrowserName;
+		if (const FContentBrowserInstanceConfig* Config = ContentBrowserName.IsNone() ? nullptr : ContentBrowserUtils::GetConstInstanceConfig(ContentBrowserName))
+		{
+			bShowSourceBarLabels = Config->bShowSourceBarLabels;
+		}
 		OnLegacyContentSourceEnabledEvent = InArgs._OnLegacyContentSourceEnabled;
 		OnLegacyContentSourceDisabledEvent = InArgs._OnLegacyContentSourceDisabled;
 		
+		// The widths of the bar with and without labels: a button of the style of the bar and its padding
 		constexpr float ContentSourceBarWidth = 64.0f;
+		constexpr float UnlabeledContentSourceBarWidth = 44.0f;
 
 		UpdateContentSourcesList();
 		IContentBrowserSingleton::Get().OnContentSourceFactoriesChanged().AddSP(this, &SContentSourcesView::OnContentSourcesChanged);
@@ -163,9 +177,13 @@ namespace UE::Editor::ContentBrowser
 					return bShowContentSourcesBar ? EVisibility::Visible : EVisibility::Collapsed;
 				})
 				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+				.OnMouseButtonUp(this, &SContentSourcesView::OnSourceBarMouseButtonUp)
 				[
 					SAssignNew(SourcesBarContainer, SBox)
-					.WidthOverride(ContentSourceBarWidth)
+					.WidthOverride_Lambda([this, ContentSourceBarWidth, UnlabeledContentSourceBarWidth]()
+					{
+						return bShowSourceBarLabels ? ContentSourceBarWidth : UnlabeledContentSourceBarWidth;
+					})
 					[
 						CreateSourceBar()
 					]
@@ -278,13 +296,61 @@ namespace UE::Editor::ContentBrowser
 		}
 	}
 
+	bool SContentSourcesView::AreSourceBarLabelsShown() const
+	{
+		return bShowSourceBarLabels;
+	}
+
+	void SContentSourcesView::SetSourceBarLabelsShown(bool bInShown)
+	{
+		if (bShowSourceBarLabels == bInShown)
+		{
+			return;
+		}
+		bShowSourceBarLabels = bInShown;
+		UContentBrowserConfig* Config = UContentBrowserConfig::Get();
+		if (!ContentBrowserName.IsNone() && Config)
+		{
+			Config->Instances.FindOrAdd(ContentBrowserName).bShowSourceBarLabels = bInShown;
+			Config->SaveEditorConfig();
+		}
+		SourcesBarContainer->SetContent(CreateSourceBar());
+	}
+
+	FReply SContentSourcesView::OnSourceBarMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		if (MouseEvent.GetEffectingButton() != EKeys::RightMouseButton)
+		{
+			return FReply::Unhandled();
+		}
+		FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection*/ true, nullptr);
+		MenuBuilder.AddMenuEntry(
+			bShowSourceBarLabels ? LOCTEXT("HideSourceBarLabels", "Hide Labels") : LOCTEXT("ShowSourceBarLabels", "Show Labels"),
+			FText(),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSPLambda(this, [this]()
+			{
+				SetSourceBarLabelsShown(!bShowSourceBarLabels);
+			})));
+		const FWidgetPath WidgetPath = MouseEvent.GetEventPath() ? *MouseEvent.GetEventPath() : FWidgetPath();
+		FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuBuilder.MakeWidget(), MouseEvent.GetScreenSpacePosition(),
+			FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+		return FReply::Handled();
+	}
+
 	TSharedRef<SWidget> SContentSourcesView::CreateSourceBar()
 	{
 		FToolMenuContext MenuContext;
 		UContentSourcesViewMenuContext* CommonContextObject = NewObject<UContentSourcesViewMenuContext>();
 		CommonContextObject->ContentSourcesWidget = SharedThis(this);
 		MenuContext.AddObject(CommonContextObject);
-		return UToolMenus::Get()->GenerateWidget("ContentBrowser.SourceBar", MenuContext);
+		// The smaller buttons of a bar with no labels
+		UToolMenu* const Menu = UToolMenus::Get()->GenerateMenu("ContentBrowser.SourceBar", MenuContext);
+		if (!bShowSourceBarLabels)
+		{
+			Menu->StyleName = "ContentBrowser.SourceBar.Unlabeled";
+		}
+		return UToolMenus::Get()->GenerateWidget(Menu);
 	}
 
 	void SContentSourcesView::OnContentSourcesChanged()

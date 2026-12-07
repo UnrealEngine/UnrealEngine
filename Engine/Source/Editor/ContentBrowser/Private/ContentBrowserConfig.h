@@ -39,6 +39,10 @@ struct FContentBrowserInstanceConfig
 	UPROPERTY()
 	bool bSourcesExpanded = true;
 
+	/** False when the buttons of the source bar show only their icons */
+	UPROPERTY()
+	bool bShowSourceBarLabels = true;
+
 	UPROPERTY()
 	bool bFilterRecursively = false;
 	

@@ -65,8 +65,16 @@ namespace UE::Editor::ContentBrowser
 		// Pick the first valid content source that is found
 		void ChooseActiveContentSource();
 
+		// Whether the buttons of the source bar show their labels, or only their icons. Saved for the Content Browser of
+		// ContentBrowserName
+		bool AreSourceBarLabelsShown() const;
+		void SetSourceBarLabelsShown(bool bInShown);
+
 	private:
 		TSharedRef<SWidget> CreateSourceBar();
+
+		// The right-click menu of the source bar, which hides or shows the labels of its buttons, as the category bar of Place Actors
+		FReply OnSourceBarMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 		void OnContentSourcesChanged();
 		void UpdateContentSourcesList();
 		void OnEnginePreExit();
@@ -92,6 +100,12 @@ namespace UE::Editor::ContentBrowser
 		TSharedPtr<SLegacyContentSource> LegacyContentSource;
 		
 		bool bIsLegacyContentSourceActive = false;
+
+		// See AreSourceBarLabelsShown
+		bool bShowSourceBarLabels = true;
+
+		// The instance name of the Content Browser which shows this widget, which saves the labels setting of the source bar
+		FName ContentBrowserName;
 		FOnLegacyContentSourceEnabled OnLegacyContentSourceEnabledEvent;
 		FOnLegacyContentSourceDisabled OnLegacyContentSourceDisabledEvent;
 

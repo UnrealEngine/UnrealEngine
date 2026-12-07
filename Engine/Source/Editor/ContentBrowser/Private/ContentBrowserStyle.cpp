@@ -407,6 +407,13 @@ namespace UE::ContentBrowser::Private
 			ContentBrowserSourceBarStyle.SetBackgroundPadding(FMargin(4.0f));
 			
 			Set("ContentBrowser.SourceBar", ContentBrowserSourceBarStyle);
+
+			// The buttons with no label, as the unlabeled category buttons of Place Actors
+			static constexpr float UnlabeledButtonSize = 36.0f;
+			FToolBarStyle UnlabeledSourceBarStyle = ContentBrowserSourceBarStyle;
+			UnlabeledSourceBarStyle.SetUniformBlockWidth(UnlabeledButtonSize);
+			UnlabeledSourceBarStyle.SetUniformBlockHeight(UnlabeledButtonSize);
+			Set("ContentBrowser.SourceBar.Unlabeled", UnlabeledSourceBarStyle);
 			Set("ContentBrowser.Sources.PanelIcon.Opened", new CORE_IMAGE_BRUSH_SVG("Starship/Common/SidePanelLeft", DefaultIconSize));
 			Set("ContentBrowser.Sources.PanelIcon.Closed", new CORE_IMAGE_BRUSH_SVG("Starship/Common/SidePanelLeftClosed", DefaultIconSize));
 			Set("ContentBrowser.Sources.ProjectIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/folder-closed", DefaultIconSize));

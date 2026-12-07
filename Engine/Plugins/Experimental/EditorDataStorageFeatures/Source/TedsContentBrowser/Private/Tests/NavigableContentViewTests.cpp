@@ -1140,6 +1140,32 @@ void FNavigableContentViewSpec::Define()
 
 	Describe("SearchBadges", [this]()
 	{
+		It("KeepsTheBadgesWhichDoNotFitOnOneLineInTheOverflowButton", [this]()
+		{
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			const TSharedPtr<TedsContentBrowser::Private::SContentSourceSearchBox> SearchBox = GetSearchBox(*View);
+			if (!TestValid(TEXT("The view has a search box"), SearchBox))
+			{
+				return;
+			}
+			SearchBox->SlatePrepass(1.f);
+			const float EmptyWidth = SearchBox->GetDesiredSize().X;
+			for (const TCHAR* Query : { TEXT("food:Apple"), TEXT("food:Beet"), TEXT("food:Corn"), TEXT("food:Durian"), TEXT("food:Eggplant") })
+			{
+				View->Search->AddSearchBadge(Query);
+			}
+			SearchBox->SlatePrepass(1.f);
+			TestEqual(TEXT("The badges don't widen the search box"), SearchBox->GetDesiredSize().X, EmptyWidth);
+
+			TickWidgetTree(SearchBox.ToSharedRef(), FGeometry::MakeRoot(FVector2f(2000.f, 24.f), FSlateLayoutTransform()));
+			TestEqual(TEXT("Every badge fits on a wide line"), SearchBox->GetNumHiddenBadges(), 0);
+
+			TickWidgetTree(SearchBox.ToSharedRef(), FGeometry::MakeRoot(FVector2f(250.f, 24.f), FSlateLayoutTransform()));
+			const int32 NumHidden = SearchBox->GetNumHiddenBadges();
+			TestTrue(TEXT("Some badges don't fit on a narrow line"), NumHidden > 0 && NumHidden <= 5);
+			TestTrue(TEXT("The overflow button shows their number"), GetVisibleTexts(SearchBox).Contains(FString::Printf(TEXT("+%d"), NumHidden)));
+		});
+
 		It("ShowsTheRowsWhichPassOneBadgeOfEachKey", [this]()
 		{
 			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);

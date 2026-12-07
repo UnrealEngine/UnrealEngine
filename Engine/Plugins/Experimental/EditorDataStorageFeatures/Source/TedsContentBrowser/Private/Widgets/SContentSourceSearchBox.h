@@ -21,12 +21,15 @@ class SBorder;
 class SCheckBox;
 class SEditableText;
 class SMenuAnchor;
+class SWidget;
+class SComboButton;
 class STableViewBase;
-class SWrapBox;
 struct FSlateBrush;
 
 namespace TedsContentBrowser::Private
 {
+	class SBadgeLine;
+
 	/** The color of the bar at the start of a badge with no color of its content source */
 	inline const FLinearColor DefaultSearchBadgeColor(0.6f, 0.6f, 0.6f, 1.f);
 
@@ -105,6 +108,9 @@ namespace TedsContentBrowser::Private
 
 		TConstArrayView<FSearchBoxBadge> GetBadges() const;
 
+		// The number of badges which don't fit on the line, which the +N button lists
+		int32 GetNumHiddenBadges() const;
+
 		// Sets the search text with no OnTextChanged. An open drop-down shows the suggestions of the new text
 		void SetText(const FText& InText);
 
@@ -175,6 +181,9 @@ namespace TedsContentBrowser::Private
 
 		FSlateColor GetBadgeBackgroundColor(bool bIsActive, bool bIsHovered, bool bIsPressed) const;
 
+		// The badges which don't fit on the line of the search box
+		TSharedRef<SWidget> MakeOverflowMenu();
+
 		const FSlateBrush* GetBackgroundImage() const;
 
 	private:
@@ -200,7 +209,8 @@ namespace TedsContentBrowser::Private
 		FText ErrorText;
 
 		TSharedPtr<SBorder> Box;
-		TSharedPtr<SWrapBox> Content;
+		TSharedPtr<SBadgeLine> Content;
+		TSharedPtr<SComboButton> OverflowButton;
 		TSharedPtr<SEditableText> TextBox;
 		TSharedPtr<SMenuAnchor> SuggestionAnchor;
 		TSharedPtr<SListView<TSharedPtr<FSuggestionEntry>>> SuggestionList;
