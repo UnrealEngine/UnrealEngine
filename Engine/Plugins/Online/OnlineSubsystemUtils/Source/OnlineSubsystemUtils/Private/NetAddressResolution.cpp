@@ -599,6 +599,36 @@ void FNetConnectionAddressResolution::OnHandshakePacketBuilt(UIpConnection* Conn
 	}
 }
 
+void FNetConnectionAddressResolution::OnCandidateHardFailure(const int32 CandidateId, const TCHAR* Event, const ESocketErrors Error)
+{
+	Race->OnHardFailure(CandidateId);
+
+	// Log a candidate's first failure at Log verbosity and its later ones at Verbose. A retried candidate can fail at every resend until the
+	// connection times out.
+	FRaceCandidateIo& Io = RaceCandidates[CandidateId];
+	const TCHAR* Outcome = TEXT("candidate dropped");
+	if (!Race->HasFailed(CandidateId))
+	{
+		Outcome = TEXT("ignored, the candidate has answered");
+	}
+	else if (Race->RetriesHardFailures() && !Race->GetWinner().IsSet())
+	{
+		Outcome = TEXT("candidate dropped until the next resend");
+	}
+
+	if (!Io.bHardFailureLogged)
+	{
+		Io.bHardFailureLogged = true;
+		UE_LOGF(LogNet, Log, "AddressSelection: %ls %ls (%ls), %ls", *Io.Address->ToString(true), Event, RaceSocketSubsystem->GetSocketError(Error),
+			Outcome);
+	}
+	else
+	{
+		UE_LOGF(LogNet, Verbose, "AddressSelection: %ls %ls (%ls), %ls", *Io.Address->ToString(true), Event,
+			RaceSocketSubsystem->GetSocketError(Error), Outcome);
+	}
+}
+
 void FNetConnectionAddressResolution::SendInitialPacketTo(const int32 CandidateId)
 {
 	FRaceCandidateIo& Io = RaceCandidates[CandidateId];
@@ -612,8 +642,7 @@ void FNetConnectionAddressResolution::SendInitialPacketTo(const int32 CandidateI
 		const ESocketErrors Error = RaceSocketSubsystem->GetLastErrorCode();
 		if (Error != SE_EWOULDBLOCK)
 		{
-			UE_LOGF(LogNet, Log, "AddressSelection: send to %ls failed (%ls), candidate dropped", *Io.Address->ToString(true), RaceSocketSubsystem->GetSocketError(Error));
-			Race->OnHardFailure(CandidateId);
+			OnCandidateHardFailure(CandidateId, TEXT("send failed"), Error);
 		}
 	}
 }
@@ -675,11 +704,10 @@ void FNetConnectionAddressResolution::ReceiveFromCandidates(const double Now)
 		// An ICMP error on a shared socket names no candidate; the timers absorb it.
 		if (Unreachable != SE_NO_ERROR && !bSharedSocket && !Answered.Contains(Id))
 		{
-			// An ICMP error is a datagram anyone who knows the ports can send, so the race drops the candidate without demoting it, which would
-			// send its family last for DemotionSeconds. Connections to a server with a dead address of one family therefore race in Handshake
+			// Drop the candidate without demoting it. An ICMP error is a datagram anyone who knows the ports can send, and a demotion sends the
+			// candidate's family last for DemotionSeconds. Connections to a server with a dead address of one family therefore race in Handshake
 			// mode each time, at the cost of that candidate's send.
-			UE_LOGF(LogNet, Log, "AddressSelection: %ls unreachable (%ls), candidate dropped", *Io.Address->ToString(true), RaceSocketSubsystem->GetSocketError(Unreachable));
-			Race->OnHardFailure(Id);
+			OnCandidateHardFailure(Id, TEXT("unreachable"), Unreachable);
 		}
 	}
 
@@ -758,7 +786,7 @@ TOptional<TArray<uint8>> FNetConnectionAddressResolution::TickRace(UIpConnection
 		ResolutionState = EAddressResolutionState::Done;
 		WinnerChallenge = MoveTemp(WinnerIo.LatestDatagram);
 	}
-	else if (Race->HasAllCandidatesFailed())
+	else if (Race->IsLost())
 	{
 		ResolutionState = EAddressResolutionState::Error;
 		FinishRace(Connection, /*bAbandoned*/ false);
@@ -818,13 +846,13 @@ void FNetConnectionAddressResolution::FinishRace(UIpConnection* Connection, cons
 			FAddressRttTable::Get().Restore(*RaceCandidates[Id].Address);
 		}
 		const TOptional<double> Rtt = Race->GetHandshakeRttSeconds(Id);
+		if (Race->HadHardFailure(Id))
+		{
+			++Result.HardFailures;
+		}
 		if (Id == WinnerId)
 		{
 			continue;
-		}
-		if (Race->HasFailed(Id))
-		{
-			++Result.HardFailures;
 		}
 		if (Rtt.IsSet() && Result.WinnerFamily.IsSet() && FamilyOf(*RaceCandidates[Id].Address) != Result.WinnerFamily.GetValue()
 			&& (!Result.LosingFamilyHandshakeRttSeconds.IsSet() || Rtt.GetValue() < Result.LosingFamilyHandshakeRttSeconds.GetValue()))

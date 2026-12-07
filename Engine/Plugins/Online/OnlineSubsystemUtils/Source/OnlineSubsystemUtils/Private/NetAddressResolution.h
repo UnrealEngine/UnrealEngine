@@ -265,7 +265,7 @@ private:
 	/**
 	 * Drives the race once per tick, from the first send to the end of the losers' grace period: sends due attempts, reads candidate sockets,
 	 * takes the first answer as the winner, and records the outcome. Returns the winner's challenge datagram on the tick it won; the caller feeds it
-	 * into the connection. Closes the connection once every candidate has failed.
+	 * into the connection. Closes the connection once the race is lost.
 	 */
 	TOptional<TArray<uint8>> TickRace(UIpConnection* Connection, double Now);
 
@@ -315,6 +315,7 @@ private:
 		TSharedRef<FInternetAddr> Address;
 		TSharedPtr<FSocket> Socket;
 		TArray<uint8> LatestDatagram;
+		bool bHardFailureLogged = false;
 	};
 
 	/** Returns the bind socket of Protocol's family, or null when the driver bound none. */
@@ -329,6 +330,8 @@ private:
 	bool ConnectWithoutRace(UIpConnection* Connection, const TArray<TSharedRef<FInternetAddr>>& Addresses, const FString& HostLabel, double Now);
 	void SendInitialPacketTo(int32 CandidateId);
 	void ReceiveFromCandidates(double Now);
+	/** Reports a socket error on a candidate to the race and logs it. Event says what failed, for the log. */
+	void OnCandidateHardFailure(int32 CandidateId, const TCHAR* Event, ESocketErrors Error);
 	/** Writes the race's demotions to the RTT table and the driver's counters. */
 	void ApplyRaceEvents(UIpConnection* Connection, const UE::Net::AddressSelection::FRaceEvents& Events, double Now);
 	static void IncrementMetric(UIpConnection* Connection, UE::Net::AddressSelection::EMetric Metric, int64 Amount = 1);

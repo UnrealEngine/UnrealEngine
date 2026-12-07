@@ -138,12 +138,79 @@ TEST_CASE("Net::AddressSelection::Race::ALoneCandidatesAnswerEndsTheRace", "[Net
 	CHECK(End.Demote.IsEmpty());
 }
 
-TEST_CASE("Net::AddressSelection::Race::ALoneCandidatesHardFailureEndsTheRace", "[Net][AddressSelection]")
+TEST_CASE("Net::AddressSelection::Race::AResendReturnsAFailedCandidateToTheRace", "[Net][AddressSelection]")
 {
+	// A server that has not bound its port yet answers with an ICMP unreachable error. The owner's resend reaches it once it listens.
 	FAddressRace Race({ V4(0) }, EAddressFamily::IPv4, DefaultConfig());
 	(void)Race.Tick(0.0);
+	CHECK_FALSE(Race.HadHardFailure(0));
 	Race.OnHardFailure(0);
+	CHECK(Race.HasFailed(0));
 	CHECK(Race.HasAllCandidatesFailed());
+	CHECK_FALSE(Race.IsLost());
+	CHECK(Race.Tick(0.010).SendInitialPacketTo.IsEmpty());
+
+	CHECK(Race.OnResend() == TArray<int32>({ 0 }));
+	CHECK_FALSE(Race.HasFailed(0));
+	CHECK(Race.HadHardFailure(0));
+
+	Race.OnAnswer(0, 1.010);
+	CHECK(Race.Tick(1.010).Winner.GetValue() == 0);
+	CHECK_FALSE(Race.GetHandshakeRttSeconds(0).IsSet());
+}
+
+TEST_CASE("Net::AddressSelection::Race::AResendReturnsAFailedCandidateWhileAnotherIsInFlight", "[Net][AddressSelection]")
+{
+	// The first candidate never answers and never fails; the second fails while the server is not listening.
+	FAddressRace Race({ V6(0), V4(1) }, EAddressFamily::IPv6, DefaultConfig());
+	(void)Race.Tick(0.0);
+	(void)Race.Tick(0.030);
+	Race.OnHardFailure(1);
+	CHECK_FALSE(Race.HasAllCandidatesFailed());
+	CHECK(Race.OnResend() == TArray<int32>({ 0, 1 }));
+	Race.OnAnswer(1, 1.040);
+	CHECK(Race.Tick(1.040).Winner.GetValue() == 1);
+}
+
+TEST_CASE("Net::AddressSelection::Race::ACandidateThatHadAHardFailureIsNotDemoted", "[Net][AddressSelection]")
+{
+	// The lead fails, a resend returns it to the race, and it stays silent while the other family wins.
+	FAddressRace Race({ V6(0), V4(1) }, EAddressFamily::IPv6, DefaultConfig());
+	(void)Race.Tick(0.0);
+	(void)Race.Tick(0.030);
+	Race.OnHardFailure(0);
+	(void)Race.OnResend();
+	Race.OnAnswer(1, 1.040);
+	(void)Race.Tick(1.040);
+	FRaceEvents End = Race.Tick(1.241);
+	CHECK(End.bGracePeriodOver);
+	CHECK(End.Demote.IsEmpty());
+	CHECK(End.SendInitialPacketTo.IsEmpty());
+}
+
+TEST_CASE("Net::AddressSelection::Race::AResendAfterTheWinLeavesAFailedCandidateOut", "[Net][AddressSelection]")
+{
+	FAddressRace Race({ V6(0), V4(1) }, EAddressFamily::IPv6, DefaultConfig());
+	(void)Race.Tick(0.0);
+	(void)Race.Tick(0.030);
+	Race.OnAnswer(1, 0.040);
+	Race.OnHardFailure(0);
+	CHECK(Race.OnResend().IsEmpty());
+	CHECK(Race.HasFailed(0));
+}
+
+TEST_CASE("Net::AddressSelection::Race::WithoutRetriesTheRaceIsLostOnceEveryCandidateHasFailed", "[Net][AddressSelection]")
+{
+	FRaceConfig Config = DefaultConfig();
+	Config.bRetryHardFailures = false;
+	FAddressRace Race({ V6(0), V4(1) }, EAddressFamily::IPv6, Config);
+	(void)Race.Tick(0.0);
+	Race.OnHardFailure(0);
+	CHECK_FALSE(Race.IsLost());
+	CHECK(Race.Tick(0.006).SendInitialPacketTo == TArray<int32>({ 1 }));
+	Race.OnHardFailure(1);
+	CHECK(Race.IsLost());
+	CHECK(Race.OnResend().IsEmpty());
 	FRaceEvents End = Race.Tick(0.010);
 	CHECK(End.SendInitialPacketTo.IsEmpty());
 	CHECK_FALSE(End.Winner.IsSet());
@@ -246,6 +313,9 @@ TEST_CASE("Net::AddressSelection::Race::AHardFailureBeforeTheSendSkipsTheCandida
 	CHECK(Race.HasFailed(1));
 	CHECK(Race.Tick(0.031).SendInitialPacketTo == TArray<int32>({ 2 }));
 	CHECK(Race.Tick(0.100).SendInitialPacketTo.IsEmpty());
+	// A resend does not return a candidate that was never sent.
+	CHECK(Race.OnResend() == TArray<int32>({ 0, 2 }));
+	CHECK(Race.HasFailed(1));
 }
 
 TEST_CASE("Net::AddressSelection::Race::AStartStepNeverExceedsTwoSeconds", "[Net][AddressSelection]")
@@ -288,6 +358,9 @@ TEST_CASE("Net::AddressSelection::Race::HardFailureSkipsCandidate", "[Net][Addre
 	CHECK(Race.Tick(0.006).SendInitialPacketTo == TArray<int32>({ 1 }));
 	Race.OnHardFailure(1);
 	CHECK(Race.HasAllCandidatesFailed());
+	// A resend returns both to the race.
+	CHECK(Race.OnResend() == TArray<int32>({ 0, 1 }));
+	CHECK_FALSE(Race.HasAllCandidatesFailed());
 }
 
 TEST_CASE("Net::AddressSelection::Race::HardFailureAfterAnswerIsStale", "[Net][AddressSelection]")
@@ -297,6 +370,7 @@ TEST_CASE("Net::AddressSelection::Race::HardFailureAfterAnswerIsStale", "[Net][A
 	Race.OnAnswer(0, 0.020);
 	Race.OnHardFailure(0);
 	CHECK(Race.HasAnswered(0));
+	CHECK_FALSE(Race.HadHardFailure(0));
 	CHECK(Race.GetHandshakeRttSeconds(0).IsSet());
 	CHECK_FALSE(Race.HasAllCandidatesFailed());
 }

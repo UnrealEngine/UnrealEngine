@@ -36,6 +36,10 @@ namespace UE::Net::AddressSelection
 		// How long after the win the losers may still answer; the race ends sooner once no attempt is in flight. A leading-family candidate
 		// still silent at the end is sent to once more and gets a second period before its demotion.
 		double GracePeriodSeconds = 0.200;
+		// Whether the race sends again, at each resend by the owner, to a candidate that a hard failure dropped. The retry covers a caller that
+		// starts connecting before its server has bound the port. The closed port answers with an ICMP unreachable error until the server
+		// listens. When false, the race is lost once every candidate has failed.
+		bool bRetryHardFailures = true;
 
 		// Clamps the fields to their supported ranges.
 		ENGINE_API void Sanitize();
@@ -131,8 +135,10 @@ namespace UE::Net::AddressSelection
 
 		// Records a challenge from this candidate; one that answers a resend (OnResend) yields no RTT.
 		ENGINE_API void OnAnswer(int32 CandidateId, double Now);
+		// Records an ICMP unreachable error or a send failure on this candidate, and drops the candidate from the race.
 		ENGINE_API void OnHardFailure(int32 CandidateId);
-		// The owner is about to resend the initial packet; returns the candidates it should go to and marks them resent.
+		// The owner is about to resend the initial packet; returns the candidates it should go to and marks them resent. Puts the candidates
+		// that a hard failure dropped back in the race beforehand, while the race has no winner and the config retries hard failures.
 		[[nodiscard]] ENGINE_API TArray<int32> OnResend();
 
 		[[nodiscard]] TOptional<int32> GetWinner() const { return Winner; }
@@ -144,8 +150,14 @@ namespace UE::Net::AddressSelection
 			return Winner.IsSet() ? TOptional<double>(WonAt) : TOptional<double>();
 		}
 		[[nodiscard]] ENGINE_API bool HasAnswered(int32 CandidateId) const;
+		// Whether a hard failure has the candidate out of the race now. A resend can put the candidate back.
 		[[nodiscard]] ENGINE_API bool HasFailed(int32 CandidateId) const;
 		[[nodiscard]] ENGINE_API bool HasAllCandidatesFailed() const;
+		// Whether every candidate has failed and none will be sent to again.
+		[[nodiscard]] ENGINE_API bool IsLost() const;
+		// Whether the candidate has had a hard failure during the race. Stays true after a resend puts the candidate back in the race.
+		[[nodiscard]] ENGINE_API bool HadHardFailure(int32 CandidateId) const;
+		[[nodiscard]] bool RetriesHardFailures() const { return Config.bRetryHardFailures; }
 		[[nodiscard]] const TArray<int32>& GetSendOrder() const { return SendOrder; }
 		// Quantized by the server tick and the connection's tick: a figure for the log and the metrics.
 		[[nodiscard]] ENGINE_API TOptional<double> GetHandshakeRttSeconds(int32 CandidateId) const;
@@ -167,6 +179,7 @@ namespace UE::Net::AddressSelection
 			double FirstSendTime = -1.0;
 			double AnswerTime = -1.0;
 			bool bResent = false;
+			bool bHardFailed = false;
 		};
 
 		FCandidateState* Find(int32 CandidateId);

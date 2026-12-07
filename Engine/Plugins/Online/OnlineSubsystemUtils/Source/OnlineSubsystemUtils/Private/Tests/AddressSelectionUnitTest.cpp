@@ -69,14 +69,14 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FAddressSelectionRaceSlowFirstAddress,
 // off, a demoted candidate, a loser that answers in time, a lead whose first datagram is lost, a race IPv6 wins, a client whose net driver
 // reads its socket on a receive thread, a
 // client destroyed before the first send, mid-race or inside the grace period, a datagram from a stranger, a race no candidate answers within
-// the resolution timeout, and a race whose every candidate is unreachable.
+// the resolution timeout, and a race whose candidates are all unreachable, which stays open until that timeout.
 void FAddressSelectionRaceSlowFirstAddress::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
 {
 	for (const TCHAR* Case : { TEXT("HostList"), TEXT("Hostname"), TEXT("AsyncLookupOffThread"), TEXT("Literal"), TEXT("LoneAddress"), TEXT("IPv4OnlyClient"),
 		TEXT("PerFamilyCap"), TEXT("TableMode"), TEXT("FamilyHint"), TEXT("ResolutionDisabledHostList"), TEXT("DemotedCandidateSentLast"),
 		TEXT("LosingFamilyRtt"), TEXT("LostLeadDatagram"), TEXT("IPv6Wins"), TEXT("WrongSourceDatagram"), TEXT("ReceiveThread"), TEXT("ReceiveThreadLoneAddress"),
 		TEXT("AbandonBeforeFirstSend"), TEXT("AbandonWithWinner"), TEXT("TeardownMidRace"), TEXT("ReceiveThreadTeardownMidRace"), TEXT("RaceTimeout"),
-		TEXT("AllCandidatesFail") })
+		TEXT("AllCandidatesUnreachable") })
 	{
 		OutBeautifiedNames.Add(Case);
 		OutTestCommands.Add(Case);
@@ -95,8 +95,8 @@ bool FAddressSelectionRaceSlowFirstAddress::RunTest(const FString& Parameters)
 	const bool bReceiveThread = Parameters.StartsWith(TEXT("ReceiveThread"));
 	const bool bTeardownMidRace = Parameters.EndsWith(TEXT("TeardownMidRace"));
 	const bool bRaceTimeout = Parameters == TEXT("RaceTimeout");
-	const bool bAllCandidatesFail = Parameters == TEXT("AllCandidatesFail");
-	const bool bNoAnswer = bTeardownMidRace || bRaceTimeout || bAllCandidatesFail;
+	const bool bAllCandidatesUnreachable = Parameters == TEXT("AllCandidatesUnreachable");
+	const bool bNoAnswer = bTeardownMidRace || bRaceTimeout || bAllCandidatesUnreachable;
 	const bool bPerFamilyCap = Parameters == TEXT("PerFamilyCap");
 	const bool bTableMode = Parameters == TEXT("TableMode");
 	const bool bFamilyHint = Parameters == TEXT("FamilyHint");
@@ -197,7 +197,7 @@ bool FAddressSelectionRaceSlowFirstAddress::RunTest(const FString& Parameters)
 	{
 		SocketSubsystem->HostnameFamily = FNetworkProtocolTypes::IPv4;
 	}
-	if (bAllCandidatesFail)
+	if (bAllCandidatesUnreachable)
 	{
 		// Every candidate's read reports the ICMP error a closed port sends back.
 		SocketSubsystem->ClientRecvErrorByProtocol.Add(FNetworkProtocolTypes::IPv6, SE_UDP_ERR_PORT_UNREACH);
@@ -265,7 +265,7 @@ bool FAddressSelectionRaceSlowFirstAddress::RunTest(const FString& Parameters)
 	// Advances the clock a tick step, then ticks the world. A receive thread's wait, a pool thread's lookup and the connection's receive timeout
 	// (UNetConnection::Tick, on LastReceiveRealtime) run in real time, so those cases sleep the step as well. A ticked world does not drain the
 	// game thread's task queue, which an off-thread lookup answers through.
-	const bool bRealTimeInvolved = bReceiveThread || bAsyncLookup || bRaceTimeout;
+	const bool bRealTimeInvolved = bReceiveThread || bAsyncLookup || bRaceTimeout || bAllCandidatesUnreachable;
 	auto TickWorld = [&Prerequisites, bAsyncLookup, bRealTimeInvolved, TickStep]()
 	{
 		GVirtualNowSeconds += TickStep;
@@ -448,31 +448,25 @@ bool FAddressSelectionRaceSlowFirstAddress::RunTest(const FString& Parameters)
 		return true;
 	}
 
-	if (bRaceTimeout || bAllCandidatesFail)
+	if (bRaceTimeout || bAllCandidatesUnreachable)
 	{
-		if (bRaceTimeout)
+		// The race's own timeout applies while no candidate has answered; the harness's driver has timeouts off by default. They go on once the
+		// race has sent, a few ticks in: a race that times out before its first send records nothing.
+		for (int32 Tick = 0; Tick < 10; ++Tick)
 		{
-			// The race's own timeout applies while no candidate has answered; the harness's driver has timeouts off by default. They go on once
-			// the race has sent, a few ticks in: a race that times out before its first send records nothing.
-			for (int32 Tick = 0; Tick < 10; ++Tick)
-			{
-				UTEST_TRUE_EXPR(TickWorld());
-			}
-			UTEST_TRUE_EXPR(BeaconClient->GetConnectionState() == EBeaconConnectionState::Pending);
-			// The timeout is a config property without a setter.
-			const FFloatProperty* const TimeoutProperty = CastField<FFloatProperty>(UIpNetDriver::StaticClass()->FindPropertyByName(TEXT("ResolutionConnectionTimeout")));
-			UTEST_NOT_NULL_EXPR(TimeoutProperty);
-			*TimeoutProperty->ContainerPtrToValuePtr<float>(ClientDriver) = 0.5f;
-			UTEST_TRUE_EXPR(BeaconUnitTest::SetTimeoutsEnabled(BeaconClient, true));
-			AddExpectedMessage(TEXT("UEngine::BroadcastNetworkFailure: FailureType = ConnectionTimeout"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			UTEST_TRUE_EXPR(TickWorld());
 		}
-		else
-		{
-			AddExpectedMessage(TEXT("AddressSelection: every candidate failed"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-		}
-		// The failure comes from a tick, so the beacon's driver is destroyed on a later one: the timeout's worth of slept ticks in one case, a
-		// send and a read per candidate in the other.
-		const int32 FailureTicks = TickUntil((bRaceTimeout ? TicksFor(0.5) : 0) + 2 * MarginTicks, [&]()
+		UTEST_TRUE_EXPR(BeaconClient->GetConnectionState() == EBeaconConnectionState::Pending);
+		// The timeout is a config property without a setter.
+		const FFloatProperty* const TimeoutProperty = CastField<FFloatProperty>(UIpNetDriver::StaticClass()->FindPropertyByName(TEXT("ResolutionConnectionTimeout")));
+		UTEST_NOT_NULL_EXPR(TimeoutProperty);
+		*TimeoutProperty->ContainerPtrToValuePtr<float>(ClientDriver) = 0.5f;
+		UTEST_TRUE_EXPR(BeaconUnitTest::SetTimeoutsEnabled(BeaconClient, true));
+		AddExpectedMessage(TEXT("UEngine::BroadcastNetworkFailure: FailureType = ConnectionTimeout"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+
+		// Tick until the beacon's driver is destroyed. The failure comes from a tick after the timeout, and the driver's destruction from a
+		// later tick.
+		const int32 FailureTicks = TickUntil(TicksFor(0.5) + 2 * MarginTicks, [&]()
 		{
 			return Prerequisites->GetStats().Client.OnFailure.InvokeCount != 0 && GEngine->FindNamedNetDriver(World, ClientNetDriverName) == nullptr;
 		});
@@ -486,7 +480,7 @@ bool FAddressSelectionRaceSlowFirstAddress::RunTest(const FString& Parameters)
 		UTEST_TRUE_EXPR(Result.bRaced);
 		UTEST_TRUE_EXPR(Result.Mode == ERaceMode::Handshake);
 		UTEST_FALSE_EXPR(Result.WinnerFamily.IsSet());
-		UTEST_EQUAL_EXPR(Result.HardFailures, bAllCandidatesFail ? 2 : 0);
+		UTEST_EQUAL_EXPR(Result.HardFailures, bAllCandidatesUnreachable ? 2 : 0);
 		return true;
 	}
 

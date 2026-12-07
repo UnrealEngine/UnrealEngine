@@ -446,7 +446,9 @@ namespace UE::Net::AddressSelection
 			{
 				for (FCandidateState& State : States)
 				{
-					if (State.Candidate.Family == LeadFamily && State.State == EState::Sent && !State.Candidate.bDemoted)
+					// Skip a candidate that has had a hard failure. An ICMP error is a datagram anyone who knows the ports can send, and a
+					// demotion on its account would let that sender steer the choice of family.
+					if (State.Candidate.Family == LeadFamily && State.State == EState::Sent && !State.Candidate.bDemoted && !State.bHardFailed)
 					{
 						if (State.bResent)
 						{
@@ -498,6 +500,7 @@ namespace UE::Net::AddressSelection
 		if (State != nullptr && State->State != EState::Answered)
 		{
 			State->State = EState::Failed;
+			State->bHardFailed = true;
 		}
 	}
 
@@ -506,6 +509,13 @@ namespace UE::Net::AddressSelection
 		TArray<int32> Targets;
 		for (FCandidateState& State : States)
 		{
+			// Return a dropped candidate to the race while no candidate has answered. A candidate that failed before its first send stays
+			// dropped.
+			if (State.State == EState::Failed && State.FirstSendTime >= 0.0 && Config.bRetryHardFailures && !Winner.IsSet())
+			{
+				State.State = EState::Sent;
+			}
+
 			if (State.State == EState::Sent)
 			{
 				State.bResent = true;
@@ -518,6 +528,17 @@ namespace UE::Net::AddressSelection
 	bool FAddressRace::HasAllCandidatesFailed() const
 	{
 		return !States.ContainsByPredicate([](const FCandidateState& S) { return S.State != EState::Failed; });
+	}
+
+	bool FAddressRace::IsLost() const
+	{
+		return !Config.bRetryHardFailures && HasAllCandidatesFailed();
+	}
+
+	bool FAddressRace::HadHardFailure(const int32 CandidateId) const
+	{
+		const FCandidateState* State = Find(CandidateId);
+		return State != nullptr && State->bHardFailed;
 	}
 
 	TOptional<double> FAddressRace::GetHandshakeRttSeconds(const int32 CandidateId) const
