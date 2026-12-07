@@ -251,6 +251,15 @@ export function statesMatch(a: FileState, b: FileState): boolean {
 	return false
 }
 
+// The source revision an integration of more than one source revision started from
+// (0 for #none), or null for a single-revision integration, whose base is vApre's revision.
+function integrationBaseRev(r: IntegratedRecord): number | null {
+	const start = parseInt(String(r.startFromRev).replace(/^#/, ''), 10)
+	const end = parseInt(String(r.endFromRev).replace(/^#/, ''), 10)
+	const base = isNaN(start) ? 0 : start
+	return isNaN(end) || end - base <= 1 ? null : base
+}
+
 // What findOriginalTargetCl reads from p4, fetched for all the files at once
 interface OriginalTargetInputs {
 	srcAtXOrig: Map<string, any>                        // fstat of each source file @X_orig, by depotFile
@@ -333,11 +342,10 @@ function findOriginalTargetCl(
 				continue
 			}
 			// Coverage check: source-file rev at X_orig must sit inside the
-			// integrated range. p4 reports startFromRev as #none for a from-the-
-			// start integration (covers source revs 1..endFromRev), which parses to
-			// NaN; treat that as a lower bound of rev 1 so any srcRevAtXOrig at or
-			// below endFromRev still counts.
-			const lower = isNaN(startFromRev) ? 1 : startFromRev
+			// integrated range. startFromRev is the base the integration started
+			// from, so the range is startFromRev+1..endFromRev. p4 reports #none for
+			// a from-the-start integration, which parses to NaN: the range starts at 1.
+			const lower = isNaN(startFromRev) ? 1 : startFromRev + 1
 			if (lower <= srcRevAtXOrig && srcRevAtXOrig <= endFromRev) {
 				clVotes.set(cl, (clVotes.get(cl) || 0) + 1)
 				fileVotes.set(cl, (fileVotes.get(cl) || 0) + 1)
@@ -795,6 +803,41 @@ export async function analyzeBackout(args: {
 			continue
 		}
 		f.states = states
+	}
+
+	// An integration of several source revisions (a bulk copy) starts from an older
+	// source revision than X_orig - 1, so a B that was only behind differs from vApre
+	// without any edit of its own. If vBpre holds the source revision the integration
+	// started from, nothing on B was overwritten: not a stomp.
+	const multiRev = undecided().filter(f => f.onY!.fromFile.startsWith(srcRootTrimmed) && integrationBaseRev(f.onY!) !== null)
+	const baseRecs = await fstatByFile(p4Source,
+		multiRev.filter(f => integrationBaseRev(f.onY!)! > 0).map(f => `${f.onY!.fromFile}#${integrationBaseRev(f.onY!)}`),
+		true, fstatOrAbsent(p4Source), logger)
+	for (const f of multiRev) {
+		const baseRev = integrationBaseRev(f.onY!)!
+		const rec = baseRecs.get(f.onY!.fromFile)
+		if (baseRev > 0 && (!rec || parseInt(String(rec.headRev), 10) !== baseRev)) {
+			continue
+		}
+		const baseRaw = baseRev > 0 ? fstatToState(rec) : { kind: 'absent' as const }
+		if (baseRaw.kind === 'no-digest') {
+			decide(f, {
+				classification: 'no-digest',
+				nB: f.nB!, vBpreRev: f.vBpreRev!,
+				...f.states!,
+				reason: 'missing digest from fstat on the source revision the integration started from',
+				reasonCategory: 'no-digest',
+			})
+			continue
+		}
+		if (statesMatch(baseRaw, f.states!.vBpreState)) {
+			decide(f, {
+				classification: 'normal',
+				nB: f.nB!, vBpreRev: f.vBpreRev!,
+				...f.states!,
+				reason: `B held source #${baseRev} before CL ${f.Yf} integrated a range of source revisions; behind, not stomped`,
+			})
+		}
 	}
 
 	// Already-restored short-circuit for a backout re-processed against a target

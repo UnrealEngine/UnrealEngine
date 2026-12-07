@@ -317,7 +317,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 			},
 			async integrated(_ws: any, depotPath: string) {
 				if (String(depotPath) === tgtFile) {
-					const range = integratedRange || { startFromRev: '#2', endFromRev: '#2' }
+					const range = integratedRange || { startFromRev: '#1', endFromRev: '#2' }
 					return [{ change: Y, how: 'edit', toFile: tgtFile, fromFile: srcFile,
 						startFromRev: range.startFromRev, endFromRev: range.endFromRev, startToRev: '#2', endToRev: '#2' }]
 				}
@@ -515,7 +515,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 			},
 			async integrated(_ws: any, depotPath: string) {
 				if (String(depotPath) === tf) return [{ change: Y, how: 'edit', toFile: tf, fromFile: sf,
-					startFromRev: '#2', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
+					startFromRev: '#1', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
 				return []
 			},
 			async filelog(_ws: any, depotPath: string, begin: string, end: string) {
@@ -574,7 +574,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 			},
 			async integrated(_ws: any, depotPath: string) {
 				if (String(depotPath) === tf) return [{ change: Y, how: 'edit', toFile: tf, fromFile: sf,
-					startFromRev: '#2', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
+					startFromRev: '#1', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
 				return []
 			},
 			async filelog(_ws: any, depotPath: string, begin: string, end: string) {
@@ -688,7 +688,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 			async integrated(_ws: any, depotPath: string) {
 				// The populate: one branch record spanning source revs #1..#7, covering srcRev 7 at X_orig.
 				if (String(depotPath) === tf) {
-					return [{ change: Y_POP, how: 'branch', toFile: tf, fromFile: sf, startFromRev: '#1', endFromRev: '#7', startToRev: '#1', endToRev: '#1' }]
+					return [{ change: Y_POP, how: 'branch', toFile: tf, fromFile: sf, startFromRev: '#none', endFromRev: '#7', startToRev: '#none', endToRev: '#1' }]
 				}
 				return []
 			},
@@ -857,9 +857,9 @@ export async function runTests(parentLogger: ContextualLogger) {
 				}
 			},
 			async integrated(_ws: any, depotPath: string) {
-				if (String(depotPath) === tgtA) return [{ change: YA, how: 'edit', toFile: tgtA, fromFile: srcA, startFromRev: '#2', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
+				if (String(depotPath) === tgtA) return [{ change: YA, how: 'edit', toFile: tgtA, fromFile: srcA, startFromRev: '#1', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
 				// fileB: the only record covers source rev #3, NOT the X_orig rev #2 -> no coverage
-				if (String(depotPath) === tgtB) return [{ change: 170, how: 'edit', toFile: tgtB, fromFile: srcB, startFromRev: '#3', endFromRev: '#3', startToRev: '#3', endToRev: '#3' }]
+				if (String(depotPath) === tgtB) return [{ change: 170, how: 'edit', toFile: tgtB, fromFile: srcB, startFromRev: '#2', endFromRev: '#3', startToRev: '#3', endToRev: '#3' }]
 				return []
 			},
 			async filelog(_ws: any, depotPath: string, begin: string, end: string) {
@@ -911,7 +911,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 				}
 			},
 			async integrated(_ws: any, depotPath: string) {
-				if (String(depotPath) === tgtA) return [{ change: YA, how: 'edit', toFile: tgtA, fromFile: srcA, startFromRev: '#2', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
+				if (String(depotPath) === tgtA) return [{ change: YA, how: 'edit', toFile: tgtA, fromFile: srcA, startFromRev: '#1', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
 				return []
 			},
 			async filelog(_ws: any, depotPath: string, begin: string, end: string) {
@@ -963,7 +963,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 			async integrated(_ws: any, depotPath: string) {
 				if (String(depotPath) === tgtF) return [
 					{ change: 150, how: 'edit', toFile: tgtF, fromFile: srcF, startFromRev: '#1', endFromRev: '#2', startToRev: '#3', endToRev: '#3' },
-					{ change: 180, how: 'edit', toFile: tgtF, fromFile: srcF, startFromRev: '#2', endFromRev: '#2', startToRev: '#4', endToRev: '#4' },
+					{ change: 180, how: 'edit', toFile: tgtF, fromFile: srcF, startFromRev: '#1', endFromRev: '#2', startToRev: '#4', endToRev: '#4' },
 				]
 				return []
 			},
@@ -981,9 +981,72 @@ export async function runTests(parentLogger: ContextualLogger) {
 			`expected normal via the CL 180 record (nB=4), got ${e && e.classification} nB=${e && e.nB}`, [JSON.stringify(e)])
 	}
 
+	// ---------------- multi-revision integrations ----------------
+	// Source rev N has digest SN. CL 120 integrated source #6,#7 (B#5), CL 150 copied
+	// source #8,#9 (B#6). xRev is the source rev at X_orig; bPre is B#5's content.
+	const multiRevMock = (xRev: number, bPre: string) => {
+		const XO = 100
+		const srcF = '//d/A/F', tgtF = '//d/B/F'
+		const rec = (rev: number, digest: string) => [{ headRev: rev, headAction: 'edit', headDigest: digest, headType: 'text' }]
+		return batched({
+			async describe(cl: number) {
+				if (cl === XO) return { description: 'x', entries: [{ depotFile: srcF, action: 'edit', rev: xRev, type: 'text' }] }
+				return { description: '', entries: [] }
+			},
+			async fstat(_ws: any, pathArg: string) {
+				switch (String(pathArg)) {
+					case `${srcF}@${XO}`: return rec(xRev, `S${xRev}`)
+					case `${srcF}@${XO - 1}`: return rec(xRev - 1, `S${xRev - 1}`)
+					case `${srcF}#5`: return rec(5, 'S5')
+					case `${srcF}#7`: return rec(7, 'S7')
+					case `${tgtF}#4`: return rec(4, 'B4')
+					case `${tgtF}#5`: return rec(5, bPre)
+					case `${tgtF}#6`: return rec(6, 'S9')
+					case tgtF: return rec(6, 'S9')
+					default: return []
+				}
+			},
+			async integrated(_ws: any, depotPath: string) {
+				if (String(depotPath) === tgtF) return [
+					{ change: 120, how: 'merge from', toFile: tgtF, fromFile: srcF, startFromRev: '#5', endFromRev: '#7', startToRev: '#4', endToRev: '#5' },
+					{ change: 150, how: 'copy from', toFile: tgtF, fromFile: srcF, startFromRev: '#7', endFromRev: '#9', startToRev: '#5', endToRev: '#6' },
+				]
+				return []
+			},
+			async filelog(_ws: any, depotPath: string, begin: string, end: string) {
+				if (String(depotPath) === tgtF && begin === '1' && end === '#head') {
+					return [{ rev0: '6', change0: 150, action0: 'integrate', rev1: '5', change1: 120, action1: 'integrate', rev2: '4', change2: 90, action2: 'edit' }]
+				}
+				return []
+			},
+		})
+	}
+	const analyzeMultiRev = (xRev: number, bPre: string) => analyzeBackout({ p4Target: multiRevMock(xRev, bPre), p4Source: multiRevMock(xRev, bPre),
+		srcRoot: '//d/A/...', tgtRoot: '//d/B/...', xOrig: 100, xBack: 200, maxFiles: 100000, logger, knownStreamRoots: [] })
+	{
+		// B held S7 before the copy of #8,#9: it was behind, not stomped, though S7 != vApre (S8)
+		testName = 'multi-revision integration: B at the base revision is normal, not a stomp'
+		const a = await analyzeMultiRev(9, 'S7')
+		const e = a.entries.length === 1 ? a.entries[0] : null
+		assert(a.originalTargetCl === 150 && !!e && e.classification === 'normal' && e.nB === 6,
+			`expected normal via CL 150 (nB=6), got ${e && e.classification} nB=${e && e.nB} Y=${a.originalTargetCl}`, [JSON.stringify(e)])
+	}
+	{
+		testName = 'multi-revision integration: B with its own content before the copy is a restore-candidate'
+		const a = await analyzeMultiRev(9, 'M5')
+		const e = a.entries.length === 1 ? a.entries[0] : null
+		assert(!!e && e.classification === 'restore-candidate',
+			`expected restore-candidate, got ${e && e.classification}`, [JSON.stringify(e)])
+	}
+	{
+		// source #7 is in CL 120's range (#6,#7), not CL 150's (#8,#9), though both records name #7
+		testName = 'findOriginalTargetCl: startFromRev is the base, not the first integrated revision'
+		const a = await analyzeMultiRev(7, 'S7')
+		assert(a.originalTargetCl === 120, `expected CL 120, got ${a.originalTargetCl}`, [JSON.stringify(a.entries)])
+	}
+
 	// ---------------- one p4 command per step, not per file ----------------
-	// A 361-file backout made about 2900 p4 commands when each step asked about one file at a
-	// time. Each step must ask about all the files at once, and every answer must still land on
+	// Each step must ask about all the files at once, and every answer must still land on
 	// its own file. Files by i % 4: 0 and 2 were stomped (restore candidates, except f8 and f12,
 	// edited after the stomp, f12 by a change numbered after the backout's: any revision after the
 	// stomp blocks); 1 was added by X_orig, and B had only a deleted file before it (normal:
@@ -1012,7 +1075,9 @@ export async function runTests(parentLogger: ContextualLogger) {
 				}
 			},
 			async integrated(_ws: any, path: string) {
-				return [{ change: YC, how: 'edit', toFile: path, fromFile: path.replace('//d/B/', '//d/A/'), startFromRev: '#1', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
+				const added = Number(path.match(/\/f(\d+)$/)![1]) % 4 === 1
+				return [{ change: YC, how: 'edit', toFile: path, fromFile: path.replace('//d/B/', '//d/A/'),
+					startFromRev: added ? '#none' : '#1', endFromRev: added ? '#1' : '#2', startToRev: '#2', endToRev: '#2' }]
 			},
 			async filelog(_ws: any, path: string, begin: string) {
 				if (begin === '1') return [{ rev0: '2', change0: YC, action0: 'edit', rev1: '1', change1: 90, action1: 'add' }]
@@ -1084,7 +1149,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 				}
 			},
 			async integrated(_ws: any, path: string) {
-				return [{ change: YC, how: 'edit', toFile: path, fromFile: path.replace('//d/B/', '//d/A/'), startFromRev: '#2', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
+				return [{ change: YC, how: 'edit', toFile: path, fromFile: path.replace('//d/B/', '//d/A/'), startFromRev: '#1', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
 			},
 			async filelog(_ws: any, _path: string, begin: string) {
 				return begin === '1' ? [{ rev0: '2', change0: YC, action0: 'edit', rev1: '1', change1: 90, action1: 'add' }] : []
