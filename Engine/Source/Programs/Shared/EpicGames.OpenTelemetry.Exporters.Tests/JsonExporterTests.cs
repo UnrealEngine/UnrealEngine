@@ -51,6 +51,9 @@ namespace EpicGames.OpenTelemetry.Exporters.Tests
 			using (TestTracer.StartActiveSpan("bogusOp2").SetAttribute("Service", "myService").SetAttribute("Resource", "myResource"))
 			{
 			}
+			using (TestTracer.StartActiveSpan("bogusOp3").SetAttribute("service", "lowerService").SetAttribute("resource", "lowerResource"))
+			{
+			}
 
 			TestTracerProvider.ForceFlush();
 
@@ -68,7 +71,49 @@ namespace EpicGames.OpenTelemetry.Exporters.Tests
 				Assert.IsNotNull(spansList[0].GetProperty("FinishTime").GetDateTime());
 				Assert.AreEqual("myService", spansList[1].GetProperty("Service").GetString());
 				Assert.AreEqual("myResource", spansList[1].GetProperty("Resource").GetString());
+				Assert.AreEqual("lowerService", spansList[2].GetProperty("Service").GetString());
+				Assert.AreEqual("lowerResource", spansList[2].GetProperty("Resource").GetString());
+
+				JsonElement metadata = spansList[0].GetProperty("Metadata");
+				Assert.AreEqual("94", metadata.GetProperty("age").GetString());
+				Assert.AreEqual("bar", metadata.GetProperty("foo").GetString());
+				Assert.IsFalse(spansList[1].TryGetProperty("Metadata", out _));
 			}
+		}
+
+		[TestMethod]
+		public void ParentIdNamesExportedParent()
+		{
+			using (TestTracer.StartActiveSpan("parent"))
+			{
+				using (TestTracer.StartActiveSpan("child"))
+				{
+				}
+
+				// The parent is still running, so this file holds the child without it.
+				TestTracerProvider.ForceFlush();
+				using (JsonDocument document = ReadExportedSpans())
+				{
+					JsonElement child = document.RootElement.GetProperty("Spans").EnumerateArray().Single();
+					Assert.IsFalse(child.TryGetProperty("ParentId", out _));
+				}
+			}
+
+			TestTracerProvider.ForceFlush();
+			using (JsonDocument document = ReadExportedSpans())
+			{
+				List<JsonElement> spansList = [.. document.RootElement.GetProperty("Spans").EnumerateArray()];
+				Assert.AreEqual("child", spansList[0].GetProperty("Name").GetString());
+				Assert.AreEqual("parent", spansList[1].GetProperty("Name").GetString());
+				Assert.AreEqual(spansList[1].GetProperty("SpanId").GetString(), spansList[0].GetProperty("ParentId").GetString());
+				Assert.IsFalse(spansList[1].TryGetProperty("ParentId", out _));
+			}
+		}
+
+		private JsonDocument ReadExportedSpans()
+		{
+			FileReference jsonReference = DirectoryReference.EnumerateFiles(TestDirectory, "*.json").Single();
+			return JsonDocument.Parse(FileReference.ReadAllText(jsonReference));
 		}
 	}
 }

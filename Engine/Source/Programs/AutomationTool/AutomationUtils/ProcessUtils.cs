@@ -15,6 +15,7 @@ using EpicGames.Core;
 using UnrealBuildTool;
 using UnrealBuildBase;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 
 using static AutomationTool.CommandUtils;
 
@@ -1161,6 +1162,12 @@ namespace AutomationTool
 			}
 			DateTime StartTime = DateTime.UtcNow;
 
+			// One span per logged, awaited child process, so telemetry names the process a task spent its time in.
+			// Every other run takes its span from a tracer nothing listens to, which records nothing.
+			bool bTraceRun = ServiceProvider != null && !Options.HasFlag(ERunOptions.NoWaitForExit) && !Options.HasFlag(ERunOptions.NoLoggingOfRunCommand);
+			Tracer RunTracer = bTraceRun ? GlobalTracer : TracerProvider.Default.GetTracer("AutomationTool.Untraced");
+			using TelemetrySpan RunSpan = RunTracer.StartActiveSpan("Run").SetAttribute("resource", Path.GetFileName(App));
+
 			LogEventType SpewVerbosity = Options.HasFlag(ERunOptions.SpewIsVerbose) ? LogEventType.Verbose : LogEventType.Console;
 			if (!Options.HasFlag(ERunOptions.NoLoggingOfRunCommand))
 			{
@@ -1264,6 +1271,7 @@ namespace AutomationTool
 				}
 
 				Proc.Start();
+				RunSpan.SetAttribute("pid", Proc.Id);
 
 				if (bRedirectStdOut)
 				{
@@ -1296,6 +1304,7 @@ namespace AutomationTool
 				{
 					Result.ExitCode = Proc.ExitCode;
 				}
+				RunSpan.SetAttribute("exitCode", Result.ExitCode);
 				if (!Options.HasFlag(ERunOptions.NoLoggingOfRunCommand) || Options.HasFlag(ERunOptions.LoggingOfRunDuration))
 				{
 					LogWithVerbosity(SpewVerbosity, "Took {0:n2}s to run {1}, ExitCode={2}", BuildDuration / 1000, Path.GetFileName(App), Result.ExitCode);

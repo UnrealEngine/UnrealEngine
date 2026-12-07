@@ -77,27 +77,64 @@ public class JsonExporter(DirectoryReference exportDirectory) : BaseExporter<Act
 	{
 		writer.WriteStartObject();
 		writer.WriteStartArray("Spans"u8);
+		HashSet<ActivitySpanId> exportedSpanIds = [.. _activities.Select(activity => activity.SpanId)];
 		foreach (Activity activity in _activities)
 		{
 			writer.WriteStartObject();
 			writer.WriteString("Name"u8, activity.OperationName);
 
-			foreach (KeyValuePair<string, string?> tag in activity.Tags)
+			string? resource = null;
+			string? service = null;
+			List<KeyValuePair<string, string>> metadata = [];
+			foreach (KeyValuePair<string, object?> tag in activity.TagObjects)
 			{
-				if (tag is { Key: "Resource", Value: not null })
+				if (tag.Value is null or Array)
 				{
-					writer.WriteString("Resource"u8, tag.Value);
+					continue;
 				}
-				if (tag is { Key: "Service", Value: not null })
+
+				string value = Convert.ToString(tag.Value, CultureInfo.InvariantCulture) ?? String.Empty;
+				if (String.Equals(tag.Key, "Resource", StringComparison.OrdinalIgnoreCase))
 				{
-					writer.WriteString("Service"u8, tag.Value);
+					resource ??= value;
 				}
+				else if (String.Equals(tag.Key, "Service", StringComparison.OrdinalIgnoreCase))
+				{
+					service ??= value;
+				}
+				else
+				{
+					metadata.Add(new(tag.Key, value));
+				}
+			}
+
+			if (resource is not null)
+			{
+				writer.WriteString("Resource"u8, resource);
+			}
+			if (service is not null)
+			{
+				writer.WriteString("Service"u8, service);
 			}
 
 			writer.WriteString("StartTime"u8, activity.StartTimeUtc.ToString("o", CultureInfo.InvariantCulture));
 			writer.WriteString("FinishTime"u8, (activity.StartTimeUtc + activity.Duration).ToString("o", CultureInfo.InvariantCulture));
 			writer.WriteString("SpanId"u8, activity.SpanId.ToHexString());
 			writer.WriteString("ParentSpanId"u8, activity.ParentSpanId.ToHexString());
+			// Horde drops a span whose "ParentId" it cannot find, and nests a span without one by its times.
+			if (exportedSpanIds.Contains(activity.ParentSpanId))
+			{
+				writer.WriteString("ParentId"u8, activity.ParentSpanId.ToHexString());
+			}
+			if (metadata.Count > 0)
+			{
+				writer.WriteStartObject("Metadata"u8);
+				foreach ((string key, string value) in metadata)
+				{
+					writer.WriteString(key, value);
+				}
+				writer.WriteEndObject();
+			}
 			writer.WriteEndObject();
 		}
 		writer.WriteEndArray();
