@@ -55,6 +55,33 @@ public:
 		return Filters.Get().Num();
 	}
 
+#if WITH_EDITOR
+	/**
+	 * Sets the streaming settings of a component from code, for tools that author entities (a map converter, for one).
+	 * An unset value is inherited from the entity above. The distance is in world units.
+	 * Under overridable serialization the caller also records the fields it sets as overridden, or a save drops them.
+	 */
+	inline void InitStreamingSettings(const TOptional<EEntityStreamingPolicy>& InEntityStreamingPolicy,
+		const TOptional<EChildrenStreamingPolicy>& InChildrenStreamingPolicy, const TOptional<double>& InStreamingDistance,
+		TConstArrayView<UClass*> InFilters = {})
+	{
+		EntityStreamingPolicy.Init(InEntityStreamingPolicy, this);
+		ChildrenStreamingPolicy.Init(InChildrenStreamingPolicy, this);
+		StreamingDistance.Init(InStreamingDistance, this);
+
+		TArray<verse::concrete_subtype<verse::streaming_filter>> FilterSubtypes;
+		FilterSubtypes.Reserve(InFilters.Num());
+		for (UClass* FilterClass : InFilters)
+		{
+			if (FilterClass && FilterClass->IsChildOf(verse::streaming_filter::StaticClass()))
+			{
+				FilterSubtypes.Emplace(FilterClass);
+			}
+		}
+		Filters.Init(MoveTemp(FilterSubtypes), this);
+	}
+#endif
+
 protected:
 	TVal<TOptional<EEntityStreamingPolicy>> EntityStreamingPolicy;
 	TVal<TOptional<EChildrenStreamingPolicy>> ChildrenStreamingPolicy;

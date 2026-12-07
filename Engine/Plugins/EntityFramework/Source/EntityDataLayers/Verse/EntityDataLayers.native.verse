@@ -27,6 +27,8 @@ data_layer<native><epic_internal> := class<abstract><computes>(streaming_filter)
 
 # Layer driven by gameplay (light world / dark world): the state last set with SetDataLayerState.
 gameplay_data_layer<native><epic_internal> := class<abstract><computes>(data_layer):
+    # State the layer starts in when the world's data layer runtime discovers it, before any SetDataLayerState call.
+    InitialState<native><epic_internal>:data_layer_state = data_layer_state.Unloaded
     GetState<override>()<reads>:data_layer_state = GetGameplayDataLayerState(Self)
     WaitForChange<override>()<suspends>:void = WaitForDataLayerChange()
 

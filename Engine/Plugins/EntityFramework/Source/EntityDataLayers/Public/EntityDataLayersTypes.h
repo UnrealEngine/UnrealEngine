@@ -29,6 +29,14 @@ namespace verse
 	class gameplay_data_layer : public data_layer
 	{
 		GAMEPLAY_DATA_LAYER_BODY()
+
+	public:
+		inline Edata_layer_state GetInitialState() const
+		{
+			return InitialState.Get();
+		}
+
+		TVal<Edata_layer_state> InitialState;
 	};
 
 	class any_data_layer : public data_layer

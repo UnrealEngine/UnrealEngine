@@ -215,15 +215,26 @@ void UEntityDataLayersSubsystem::DiscoverLayerClasses()
 	for (UClass* Class : NewClasses)
 	{
 		LayerClasses.Add(Class);
-		LayerInstances.Add(NewObject<verse::data_layer>(this, Class, NAME_None, RF_Transient));
+		verse::data_layer* Instance = NewObject<verse::data_layer>(this, Class, NAME_None, RF_Transient);
+		LayerInstances.Add(Instance);
 
-		// Every layer starts Unloaded: its cells are filtered out until its first evaluation says otherwise.
-		States.Add(Class, Edata_layer_state::Unloaded);
-		PushFilterState(Class, Edata_layer_state::Unloaded);
+		// A gameplay layer starts in its declared InitialState (Unloaded by default). Other layers start Unloaded and
+		// report their computed state on their first watcher evaluation (after every gameplay layer is seeded here).
+		Edata_layer_state InitialState = Edata_layer_state::Unloaded;
+		if (const verse::gameplay_data_layer* GameplayLayer = Cast<verse::gameplay_data_layer>(Instance))
+		{
+			InitialState = GameplayLayer->GetInitialState();
+		}
+		States.Add(Class, InitialState);
+		PushFilterState(Class, InitialState);
+		if (InitialState != Edata_layer_state::Unloaded)
+		{
+			++Epoch;
+		}
 		const TCHAR* Kind = Class->IsChildOf(verse::gameplay_data_layer::StaticClass()) ? TEXT("gameplay")
 			: Class->IsChildOf(verse::any_data_layer::StaticClass()) ? TEXT("any")
 			: Class->IsChildOf(verse::all_data_layer::StaticClass()) ? TEXT("all") : TEXT("computed");
-		UE_LOGF(LogEntityDataLayers, Log, "layer class: %ls kind=%ls path=%ls initial=Unloaded", *ShortClassName(Class), Kind, *Class->GetPathName());
+		UE_LOGF(LogEntityDataLayers, Log, "layer class: %ls kind=%ls path=%ls initial=%ls", *ShortClassName(Class), Kind, *Class->GetPathName(), StateName(InitialState));
 	}
 }
 
