@@ -20,6 +20,7 @@ class SColorBlock;
 class SGridPanel;
 class STextBlock;
 class UMaterialInstanceDynamic;
+class UTexture2D;
 struct FSlateImageBrush;
 struct FSlateMaterialBrush;
 

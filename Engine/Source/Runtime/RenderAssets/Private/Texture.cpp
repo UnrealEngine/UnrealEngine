@@ -1639,7 +1639,7 @@ bool UTexture::RequiresVirtualTexturing() const
 {
 #if WITH_EDITOR
 	return GTextureBuildHost->RequiresVirtualTexturing(*this);
-#endif
+#else
 
 	// NOTE: optional: if NumBlocks() > 1 , for UDIM
 	//	it does work as a non-VT and will just show the first block
@@ -1654,6 +1654,7 @@ bool UTexture::RequiresVirtualTexturing() const
 	// also check class == ULightMapVirtualTexture2D ?
 
 	return false;
+#endif
 }
 #endif
 
@@ -1761,8 +1762,9 @@ FGuid UTexture::BuildLightingGuidFromHash()
 {
 #if WITH_EDITOR
 	return GTextureBuildHost->BuildLightingGuidFromHash(*this);
-#endif
+#else
 	return FGuid::NewGuid();
+#endif
 }
 #endif
 
@@ -1877,8 +1879,9 @@ bool UTexture::HasHDRSource(int32 LayerIndex) const
 {
 #if WITH_EDITOR
 	return GTextureBuildHost->HasHDRSource(*this, LayerIndex);
-#endif
+#else
 	return false;
+#endif
 }
 
 #if WITH_EDITOR
