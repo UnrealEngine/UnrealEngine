@@ -7,6 +7,7 @@
 #include "Algo/IsSorted.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/ScriptExceptionCapture.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "DocumentTemplates/MetasoundRandomizerTemplate.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
@@ -525,6 +526,55 @@ BEGIN_DEFINE_SPEC(
 		Options.bForceUniqueClassName = true;
 		Options.bAddToRegistry = true;
 		PresetBuilder->Build(Options);
+	}
+
+	bool PresetOverridesDefault(FName Name)
+	{
+		return ReadMember(UMetaSoundEditorSubsystem::GetGraphInputs(Preset.Get()), Name).bOverridesDefault;
+	}
+
+	float ReadPresetDefault(FName PageName)
+	{
+		const TArray<FMetaSoundGraphInputPageDefault> Defaults = UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(Preset.Get(), InputName);
+		const FMetaSoundGraphInputPageDefault* Default = Defaults.FindByPredicate([PageName](const FMetaSoundGraphInputPageDefault& Candidate) { return Candidate.PageName == PageName; });
+		if (!Default)
+		{
+			AddError(FString::Printf(TEXT("Preset stores no default on page '%s'"), *PageName.ToString()));
+			return 0.0f;
+		}
+		return FloatOf(Default->Value);
+	}
+
+	void SetPresetDefault(FName PageName, float Value)
+	{
+		ExpectNoRaise([this, PageName, Value]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(Preset.Get(), InputName, PageName, FString::SanitizeFloat(Value)); });
+	}
+
+	void SetPresetOverridesDefault(FName Name, bool bOverridesDefault)
+	{
+		ExpectNoRaise([this, Name, bOverridesDefault]() { UMetaSoundEditorSubsystem::SetGraphInputOverridesDefault(Preset.Get(), Name, bOverridesDefault); });
+	}
+
+	void RebuildPreset()
+	{
+		Metasound::Engine::FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(*Preset).GetBuilder().ConfigureDocument();
+	}
+
+	void SetPresetParent(UObject* Parent)
+	{
+		Metasound::Engine::FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(*Preset).GetBuilder().SetTemplateProperties(
+			[Parent](TStructView<FMetaSoundFrontendDocumentTemplate> Template)
+			{
+				if (FMetaSoundFrontendPresetTemplate* PresetTemplate = Template.GetPtr<FMetaSoundFrontendPresetTemplate>())
+				{
+					PresetTemplate->Parent = Parent;
+				}
+			});
+	}
+
+	void ClearPresetParent()
+	{
+		SetPresetParent(nullptr);
 	}
 
 	FMetaSoundGraphMember ReadMember(const TArray<FMetaSoundGraphMember>& Members, FName Name)
@@ -1481,11 +1531,239 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			ExpectRaise(TEXT("is a preset; its graph is rebuilt from its parent, so it can't be edited"), [this]() { UMetaSoundEditorSubsystem::RemoveGraphPage(Preset.Get(), LowPage); });
 		});
 
-		It(TEXT("SetGraphInputPageDefault raises on a preset"), [this]()
+	});
+
+	Describe(TEXT("Preset inputs"), [this]()
+	{
+		const FName TriggerInput = "Fire";
+		const FName AudioInput = "Sidechain";
+		const FName ConstructorInput = "Rate";
+		const FName Attenuation = Audio::AttenuationInterface::Name;
+
+		BeforeEach([this, TriggerInput, AudioInput, ConstructorInput, Attenuation]()
 		{
+			ExpectNoRaise([this, TriggerInput, AudioInput, ConstructorInput, Attenuation]()
+			{
+				constexpr bool bIsConstructorInput = true;
+				UMetaSoundEditorSubsystem::CreateGraphInput(MetaSound.Get(), ConstructorInput, "Int32", bIsConstructorInput);
+				UMetaSoundEditorSubsystem::CreateGraphInput(MetaSound.Get(), TriggerInput, "Trigger");
+				UMetaSoundEditorSubsystem::CreateGraphInput(MetaSound.Get(), AudioInput, "Audio");
+				UMetaSoundEditorSubsystem::AddMetaSoundInterface(MetaSound.Get(), Attenuation);
+			});
 			CreateSavedPreset();
-			ExpectRaise(TEXT("is a preset; its graph is rebuilt from its parent, so it can't be edited"),
-				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(Preset.Get(), InputName, Metasound::Frontend::DefaultPageName, TEXT("1")); });
+		});
+
+		It(TEXT("GetGraphInputs reports no override on a new preset or a source"), [this]()
+		{
+			TestFalse(TEXT("Preset input follows the parent"), PresetOverridesDefault(InputName));
+			TestFalse(TEXT("Source input"), ReadMember(UMetaSoundEditorSubsystem::GetGraphInputs(MetaSound.Get()), InputName).bOverridesDefault);
+		});
+
+		It(TEXT("SetGraphInputPageDefault on a preset overrides the input"), [this]()
+		{
+			SetPresetDefault(DefaultPage, 5.0f);
+			TestTrue(TEXT("Overrides"), PresetOverridesDefault(InputName));
+			SetDefault(DefaultPage, 2.0f);
+			RebuildPreset();
+			TestEqual(TEXT("Keeps its value after a parent change"), ReadPresetDefault(DefaultPage), 5.0f);
+		});
+
+		It(TEXT("SetGraphInputPageDefault on a preset overrides from a non-Default page"), [this]()
+		{
+			SetPresetDefault(LowPage, 3.0f);
+			TestTrue(TEXT("Overrides"), PresetOverridesDefault(InputName));
+			TestEqual(TEXT("Low value"), ReadPresetDefault(LowPage), 3.0f);
+		});
+
+		It(TEXT("SetGraphInputOverridesDefault False resets to the parent's value on every page"), [this]()
+		{
+			SetPresetDefault(DefaultPage, 5.0f);
+			SetPresetDefault(LowPage, 3.0f);
+			SetDefault(DefaultPage, 2.0f);
+			SetPresetOverridesDefault(InputName, false);
+			TestFalse(TEXT("Follows the parent"), PresetOverridesDefault(InputName));
+			TestEqual(TEXT("Parent's value"), ReadPresetDefault(DefaultPage), 2.0f);
+			TestEqual(TEXT("Pages"), UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(Preset.Get(), InputName).Num(), 1);
+		});
+
+		It(TEXT("SetGraphInputOverridesDefault True keeps the current value through a parent change"), [this]()
+		{
+			SetPresetOverridesDefault(InputName, true);
+			TestTrue(TEXT("Overrides"), PresetOverridesDefault(InputName));
+			TestEqual(TEXT("Current value"), ReadPresetDefault(DefaultPage), 1.0f);
+			SetDefault(DefaultPage, 2.0f);
+			RebuildPreset();
+			TestEqual(TEXT("Keeps its value"), ReadPresetDefault(DefaultPage), 1.0f);
+		});
+
+		It(TEXT("SetGraphInputOverridesDefault works on a constructor input"), [this, ConstructorInput]()
+		{
+			SetPresetOverridesDefault(ConstructorInput, true);
+			TestTrue(TEXT("Overrides"), PresetOverridesDefault(ConstructorInput));
+			SetPresetOverridesDefault(ConstructorInput, false);
+			TestFalse(TEXT("Follows the parent"), PresetOverridesDefault(ConstructorInput));
+		});
+
+		It(TEXT("SetGraphInputOverridesDefault does nothing in the current state"), [this]()
+		{
+			SetPresetOverridesDefault(InputName, false);
+			TestFalse(TEXT("Still follows the parent"), PresetOverridesDefault(InputName));
+			SetPresetOverridesDefault(InputName, true);
+			SetPresetOverridesDefault(InputName, true);
+			TestTrue(TEXT("Still overrides"), PresetOverridesDefault(InputName));
+		});
+
+		It(TEXT("SetGraphInputOverridesDefault undoes in one step"), [this]()
+		{
+			SetPresetOverridesDefault(InputName, true);
+			if (TestNotNull(TEXT("Editor"), GEditor))
+			{
+				GEditor->UndoTransaction();
+			}
+			TestFalse(TEXT("Follows the parent after undo"), PresetOverridesDefault(InputName));
+		});
+
+		It(TEXT("SetGraphInputOverridesDefault False undoes in one step"), [this]()
+		{
+			SetPresetDefault(DefaultPage, 5.0f);
+			SetPresetDefault(LowPage, 3.0f);
+			SetDefault(DefaultPage, 2.0f);
+			SetPresetOverridesDefault(InputName, false);
+			if (TestNotNull(TEXT("Editor"), GEditor))
+			{
+				GEditor->UndoTransaction();
+			}
+			TestTrue(TEXT("Overrides after undo"), PresetOverridesDefault(InputName));
+			TestEqual(TEXT("Own value after undo"), ReadPresetDefault(DefaultPage), 5.0f);
+			TestEqual(TEXT("Low value after undo"), ReadPresetDefault(LowPage), 3.0f);
+		});
+
+		It(TEXT("SetGraphInputOverridesDefault raises on a MetaSound that isn't a preset, and on an unknown input"), [this]()
+		{
+			ExpectRaise(TEXT("isn't a preset, so its inputs have no parent value to follow"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputOverridesDefault(MetaSound.Get(), InputName, true); });
+			ExpectRaise(TEXT("has no graph input 'Missing'"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputOverridesDefault(Preset.Get(), "Missing", true); });
+		});
+
+		It(TEXT("preset input writes raise on inputs the details panel can't override"), [this, TriggerInput, AudioInput, Attenuation]()
+		{
+			const FName InterfaceInput = FirstInterfaceInput(Attenuation);
+			const FString TriggerError = TEXT("'Fire' is a Trigger input. A Trigger has no value, so it always follows the parent");
+			const FString AudioError = TEXT("'Sidechain' stores no default value, so it always follows the parent");
+			const FString InterfaceError = FString::Printf(TEXT("belongs to interface '%s', so it always follows the parent"), *Attenuation.ToString());
+			for (const bool bOverridesDefault : { true, false })
+			{
+				ExpectRaise(TriggerError, [this, TriggerInput, bOverridesDefault]() { UMetaSoundEditorSubsystem::SetGraphInputOverridesDefault(Preset.Get(), TriggerInput, bOverridesDefault); });
+				ExpectRaise(AudioError, [this, AudioInput, bOverridesDefault]() { UMetaSoundEditorSubsystem::SetGraphInputOverridesDefault(Preset.Get(), AudioInput, bOverridesDefault); });
+				ExpectRaise(InterfaceError, [this, InterfaceInput, bOverridesDefault]() { UMetaSoundEditorSubsystem::SetGraphInputOverridesDefault(Preset.Get(), InterfaceInput, bOverridesDefault); });
+			}
+			ExpectRaise(TriggerError, [this, TriggerInput]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(Preset.Get(), TriggerInput, DefaultPage, FString()); });
+			ExpectRaise(InterfaceError, [this, InterfaceInput]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(Preset.Get(), InterfaceInput, DefaultPage, TEXT("1")); });
+			ExpectRaise(InterfaceError, [this, InterfaceInput]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(Preset.Get(), InterfaceInput, LowPage); });
+			TestFalse(TEXT("Interface input follows the parent"), PresetOverridesDefault(InterfaceInput));
+		});
+
+		It(TEXT("SetGraphInputOverridesDefault False raises when the parent is missing"), [this]()
+		{
+			SetPresetOverridesDefault(InputName, true);
+			ClearPresetParent();
+			ExpectRaise(TEXT("is a preset, but its parent is missing"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputOverridesDefault(Preset.Get(), InputName, false); });
+			TestTrue(TEXT("Still overrides"), PresetOverridesDefault(InputName));
+		});
+
+		It(TEXT("SetGraphInputOverridesDefault False raises when the enforced Referenceable flag blocks the parent"), [this]()
+		{
+			IConsoleVariable* Enforce = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MetaSound.EnforcePresetParentReferenceable"));
+			if (!TestNotNull(TEXT("Cvar"), Enforce))
+			{
+				return;
+			}
+			const bool bWasEnforced = Enforce->GetBool();
+			ON_SCOPE_EXIT { Enforce->SetWithCurrentPriority(bWasEnforced); };
+			SetPresetOverridesDefault(InputName, true);
+			AssetBuilder().GetBuilder().RemoveAccessFlags(EMetasoundFrontendClassAccessFlags::Referenceable);
+			Enforce->SetWithCurrentPriority(true);
+			ExpectRaise(TEXT("can't follow its parent: the parent doesn't have the Referenceable access flag"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputOverridesDefault(Preset.Get(), InputName, false); });
+			TestTrue(TEXT("Still overrides"), PresetOverridesDefault(InputName));
+			TestTrue(TEXT("Preset keeps its inputs"), HasMember(UMetaSoundEditorSubsystem::GetGraphInputs(Preset.Get()), InputName));
+		});
+
+		It(TEXT("SetGraphInputOverridesDefault False raises when the parent has the wrong class"), [this]()
+		{
+			SetPresetOverridesDefault(InputName, true);
+			SetPresetParent(NewObject<UMetaSoundPatch>(GetTransientPackage()));
+			ExpectRaise(TEXT("can't follow its parent: a MetaSoundSource preset needs a MetaSoundSource parent"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputOverridesDefault(Preset.Get(), InputName, false); });
+			TestTrue(TEXT("Preset keeps its inputs"), HasMember(UMetaSoundEditorSubsystem::GetGraphInputs(Preset.Get()), InputName));
+		});
+
+		It(TEXT("RemoveGraphInputPageDefault on an overriding preset input removes the page and keeps the override"), [this]()
+		{
+			SetPresetDefault(LowPage, 3.0f);
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(Preset.Get(), InputName, LowPage); });
+			TestEqual(TEXT("Pages"), UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(Preset.Get(), InputName).Num(), 1);
+			TestTrue(TEXT("Still overrides"), PresetOverridesDefault(InputName));
+		});
+
+		It(TEXT("RemoveGraphInputPageDefault raises on a preset input that follows the parent"), [this]()
+		{
+			SetDefault(LowPage, 3.0f);
+			RebuildPreset();
+			ExpectRaise(TEXT("'Gain' follows the parent's value on every page. Call SetGraphInputOverridesDefault with True first"),
+				[this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(Preset.Get(), InputName, LowPage); });
+			TestEqual(TEXT("Pages"), UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(Preset.Get(), InputName).Num(), 2);
+		});
+
+		It(TEXT("RemoveGraphInputPageDefault on a preset's Default page names the reset"), [this]()
+		{
+			SetPresetOverridesDefault(InputName, true);
+			ExpectRaise(TEXT("Set it instead, or call SetGraphInputOverridesDefault with False to follow the parent's value"),
+				[this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(Preset.Get(), InputName, DefaultPage); });
+		});
+
+		It(TEXT("preset input writes work in restricted (preset-only) mode, source input writes don't"), [this]()
+		{
+			Metasound::Editor::IMetasoundEditorModule& EditorModule =
+				FModuleManager::GetModuleChecked<Metasound::Editor::IMetasoundEditorModule>(Metasound::Editor::IMetasoundEditorModule::ModuleName);
+			const bool bWasRestricted = EditorModule.IsRestrictedMode();
+			EditorModule.SetRestrictedMode(true);
+			ON_SCOPE_EXIT { EditorModule.SetRestrictedMode(bWasRestricted); };
+
+			SetPresetDefault(LowPage, 3.0f);
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(Preset.Get(), InputName, LowPage); });
+			SetPresetOverridesDefault(InputName, false);
+			const FString Expected = TEXT("MetaSound graphs can't be edited in restricted (preset-only) mode");
+			ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), InputName, LowPage, TEXT("1")); });
+			ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(MetaSound.Get(), InputName, LowPage); });
+		});
+
+		It(TEXT("GetMetaSoundPresetParent returns the parent, or None when the MetaSound isn't a preset"), [this]()
+		{
+			ExpectNoRaise([this]()
+			{
+				TestEqual(TEXT("Preset's parent"), UMetaSoundEditorSubsystem::GetMetaSoundPresetParent(Preset.Get()), MetaSound.Get());
+				TestNull(TEXT("Source's parent"), UMetaSoundEditorSubsystem::GetMetaSoundPresetParent(MetaSound.Get()));
+			});
+		});
+
+		It(TEXT("GetMetaSoundPresetParent raises when the parent is hidden"), [this]()
+		{
+			const FName PermissionOwner("MetaSoundEditorSubsystemAssetPresetParentTest");
+			const TSharedRef<FNamePermissionList>& AssetPermissions = IAssetTools::Get().GetAssetPermissionList();
+			AssetPermissions->AddDenyListItem(PermissionOwner, MetaSound->GetPackage()->GetFName());
+			ON_SCOPE_EXIT { AssetPermissions->UnregisterOwner(PermissionOwner); };
+			UObject* Parent = nullptr;
+			ExpectRaise(TEXT("is not accessible"), [this, &Parent]() { Parent = UMetaSoundEditorSubsystem::GetMetaSoundPresetParent(Preset.Get()); });
+			TestNull(TEXT("Parent"), Parent);
+		});
+
+		It(TEXT("GetMetaSoundPresetParent raises when the parent is missing"), [this]()
+		{
+			ClearPresetParent();
+			ExpectRaise(TEXT("is a preset, but its parent is missing"), [this]() { UMetaSoundEditorSubsystem::GetMetaSoundPresetParent(Preset.Get()); });
 		});
 	});
 

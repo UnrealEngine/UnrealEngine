@@ -9,12 +9,14 @@
 #include "AudioEditorScriptingUtils.h"
 #include "AudioParameter.h"
 #include "Containers/Set.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Editor.h"
 #include "FileHelpers.h"
 #include "GraphEditorSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "Interfaces/MetasoundInputFormatInterfaces.h"
@@ -79,6 +81,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		Read,
 		Write,
 		WriteMetadata,
+		WritePresetInputDefault,
 	};
 
 	UMetaSoundBuilderBase* FindAssetBuilder(const TCHAR* FunctionName, UObject* MetaSound, EAssetAccess Access)
@@ -99,12 +102,6 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is not an asset"), *MetaSound->GetPathName()));
 			return nullptr;
 		}
-		if (Access == EAssetAccess::Write
-			&& FModuleManager::GetModuleChecked<Metasound::Editor::IMetasoundEditorModule>(Metasound::Editor::IMetasoundEditorModule::ModuleName).IsRestrictedMode())
-		{
-			RaiseError(FunctionName, TEXT("MetaSound graphs can't be edited in restricted (preset-only) mode"));
-			return nullptr;
-		}
 		const bool bCanAccess = Access == EAssetAccess::Read
 			? CheckCanReadAsset(FunctionName, MetaSound)
 			: CheckCanWriteAsset(FunctionName, MetaSound);
@@ -116,17 +113,25 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		{
 			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is %s, so its %s locked. Duplicate it to make an editable copy"),
 				*ToDisplayPath(MetaSound), *AssetAccessSpecifierAsText(MetaSound->GetPackage()->GetAssetAccessSpecifier()).ToString(),
-				Access == EAssetAccess::Write ? TEXT("graph is") : TEXT("metadata is")));
+				Access == EAssetAccess::WriteMetadata ? TEXT("metadata is") : TEXT("graph is")));
 			return nullptr;
 		}
 		UMetaSoundBuilderBase& Builder = Metasound::Engine::FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(*MetaSound);
-		if (Access == EAssetAccess::Write && Builder.GetConstBuilder().IsPreset())
+		const bool bIsPreset = Builder.GetConstBuilder().IsPreset();
+		const bool bWritesGraph = Access == EAssetAccess::Write || (Access == EAssetAccess::WritePresetInputDefault && !bIsPreset);
+		if (bWritesGraph
+			&& FModuleManager::GetModuleChecked<Metasound::Editor::IMetasoundEditorModule>(Metasound::Editor::IMetasoundEditorModule::ModuleName).IsRestrictedMode())
+		{
+			RaiseError(FunctionName, TEXT("MetaSound graphs can't be edited in restricted (preset-only) mode"));
+			return nullptr;
+		}
+		if (Access == EAssetAccess::Write && bIsPreset)
 		{
 			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is a preset; its graph is rebuilt from its parent, so it can't be edited"), *ToDisplayPath(MetaSound)));
 			return nullptr;
 		}
 		if (const UScriptStruct* TemplateStruct = Builder.GetConstBuilder().GetConstDocumentTemplate().GetScriptStruct();
-			Access == EAssetAccess::Write && TemplateStruct)
+			TemplateStruct && bWritesGraph)
 		{
 			RaiseError(FunctionName, FString::Printf(TEXT("'%s' uses the %s template; its graph is rebuilt from the template, so it can't be edited"),
 				*ToDisplayPath(MetaSound), *TemplateStruct->GetDisplayNameText().ToString()));
@@ -256,6 +261,122 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		{
 			AssetBase->GetModifyContext().AddMemberIDsModified({ Input.NodeID });
 		}
+	}
+
+	bool OverridesDefault(const FMetaSoundFrontendDocumentBuilder& DocBuilder, const FMetasoundFrontendClassInput& Input)
+	{
+		using namespace Metasound::Frontend;
+
+		const FPresetVertexMetadata* Metadata = DocBuilder.IsPreset() ? DocBuilder.FindConstVertexMetadata<FPresetVertexMetadata>(Input.NodeID) : nullptr;
+		return Metadata && Metadata->bOverrideInheritedDefault;
+	}
+
+	TValueOrError<const Metasound::Frontend::FPresetVertexMetadata*, FString> FindOverridablePresetInput(const FMetaSoundFrontendDocumentBuilder& DocBuilder, const FMetasoundFrontendClassInput& Input)
+	{
+		using namespace Metasound;
+		using namespace Metasound::Frontend;
+
+		if (Input.TypeName == GetMetasoundDataTypeName<FTrigger>())
+		{
+			return MakeError(FString::Printf(TEXT("'%s' is a Trigger input. A Trigger has no value, so it always follows the parent"), *Input.Name.ToString()));
+		}
+		if (const FName InterfaceName = FindOwningInterface(DocBuilder.GetConstDocumentChecked(), Input, EMetasoundFrontendClassType::Input); !InterfaceName.IsNone())
+		{
+			return MakeError(FString::Printf(TEXT("'%s' belongs to interface '%s', so it always follows the parent"), *Input.Name.ToString(), *InterfaceName.ToString()));
+		}
+		const FPresetVertexMetadata* Metadata = DocBuilder.FindConstVertexMetadata<FPresetVertexMetadata>(Input.NodeID);
+		if (!Metadata)
+		{
+			return MakeError(FString::Printf(TEXT("'%s' stores no default value, so it always follows the parent"), *Input.Name.ToString()));
+		}
+		return MakeValue(Metadata);
+	}
+
+	FString MakeMissingParentError(const UObject& MetaSound)
+	{
+		return FString::Printf(TEXT("'%s' is a preset, but its parent is missing"), *ToDisplayPath(&MetaSound));
+	}
+
+	TValueOrError<void, FString> CheckPresetCanFollowParent(const UObject& MetaSound, const FMetaSoundFrontendDocumentBuilder& DocBuilder)
+	{
+		using namespace Metasound::Frontend;
+
+		const FPresetTemplate* PresetTemplate = DocBuilder.GetConstTemplateAs<FPresetTemplate>();
+		UObject* ParentObject = PresetTemplate ? PresetTemplate->Parent.GetObject() : nullptr;
+		const FMetasoundAssetBase* ParentAsset = ParentObject ? IMetaSoundAssetManager::GetChecked().GetAsAsset(*ParentObject) : nullptr;
+		if (!ParentAsset)
+		{
+			return MakeError(MakeMissingParentError(MetaSound));
+		}
+		const UClass& BaseClass = DocBuilder.GetConstDocumentInterfaceChecked().GetBaseMetaSoundUClass();
+		if (!ParentObject || !ParentObject->IsA(&BaseClass))
+		{
+			return MakeError(FString::Printf(TEXT("'%s' can't follow its parent: a %s preset needs a %s parent"),
+				*ToDisplayPath(&MetaSound), *BaseClass.GetName(), *BaseClass.GetName()));
+		}
+		static const IConsoleVariable* EnforceReferenceable = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MetaSound.EnforcePresetParentReferenceable"));
+		const bool bIsReferenceable = EnumHasAnyFlags(ParentAsset->GetConstDocumentChecked().RootGraph.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Referenceable);
+		if (EnforceReferenceable && EnforceReferenceable->GetBool() && !bIsReferenceable)
+		{
+			return MakeError(FString::Printf(TEXT("'%s' can't follow its parent: the parent doesn't have the %s access flag, and au.MetaSound.EnforcePresetParentReferenceable is on"),
+				*ToDisplayPath(&MetaSound), *LexToString(EMetasoundFrontendClassAccessFlags::Referenceable)));
+		}
+		return MakeValue();
+	}
+
+	TValueOrError<void, FString> SetPresetInputOverridesDefault(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, FName InputName, bool bOverridesDefault)
+	{
+		using namespace Metasound::Frontend;
+
+		if (!DocBuilder.IsPreset())
+		{
+			return MakeError(FString::Printf(TEXT("'%s' isn't a preset, so its inputs have no parent value to follow"), *ToDisplayPath(&MetaSound)));
+		}
+		const FMetasoundFrontendClassInput* Input = DocBuilder.FindGraphInput(InputName);
+		if (!Input)
+		{
+			return MakeError(FString::Printf(TEXT("'%s' has no graph input '%s'"), *ToDisplayPath(&MetaSound), *InputName.ToString()));
+		}
+		const TValueOrError<const FPresetVertexMetadata*, FString> Metadata = FindOverridablePresetInput(DocBuilder, *Input);
+		if (Metadata.HasError())
+		{
+			return MakeError(Metadata.GetError());
+		}
+		if (Metadata.GetValue()->bOverrideInheritedDefault == bOverridesDefault)
+		{
+			return MakeValue();
+		}
+		const FMetasoundFrontendLiteral* DefaultPageValue = Input->FindConstDefault(DefaultPageID);
+		if (bOverridesDefault && !DefaultPageValue)
+		{
+			return MakeError(FString::Printf(TEXT("'%s' has no Default page value to keep"), *InputName.ToString()));
+		}
+		if (!bOverridesDefault)
+		{
+			const TValueOrError<void, FString> ParentCheck = CheckPresetCanFollowParent(MetaSound, DocBuilder);
+			if (ParentCheck.HasError())
+			{
+				return MakeError(ParentCheck.GetError());
+			}
+		}
+
+		const FScopedTransaction Transaction(FText::Format(bOverridesDefault
+				? LOCTEXT("OverrideGraphInputDefault", "Override '{0}' Inherited Default")
+				: LOCTEXT("ResetGraphInputToInheritedDefault", "Reset '{0}' to Inherited Default"),
+			FText::FromName(InputName)));
+		MetaSound.Modify();
+		MarkGraphInputModified(MetaSound, *Input);
+		if (bOverridesDefault)
+		{
+			DocBuilder.SetGraphInputDefault(InputName, *DefaultPageValue, &DefaultPageID);
+		}
+		else
+		{
+			DocBuilder.ResetGraphInputDefault(InputName);
+			DocBuilder.ConfigureDocument();
+		}
+		Metasound::Editor::FGraphBuilder::RegisterGraphWithFrontend(MetaSound);
+		return MakeValue();
 	}
 
 	bool CanGraphMemberUseDataType(FName DataTypeName)
@@ -1920,7 +2041,8 @@ TArray<FMetaSoundGraphMember> UMetaSoundEditorSubsystem::GetGraphInputs(UObject*
 		const FMetasoundFrontendDocument& Document = Builder->GetConstBuilder().GetConstDocumentChecked();
 		for (const FMetasoundFrontendClassInput& Input : Document.RootGraph.GetDefaultInterface().Inputs)
 		{
-			Members.Add(MakeMember(Document, Input, EMetasoundFrontendClassType::Input));
+			FMetaSoundGraphMember& Member = Members.Add_GetRef(MakeMember(Document, Input, EMetasoundFrontendClassType::Input));
+			Member.bOverridesDefault = OverridesDefault(Builder->GetConstBuilder(), Input);
 		}
 	}
 	return Members;
@@ -2486,7 +2608,7 @@ void UMetaSoundEditorSubsystem::SetGraphInputPageDefault(UObject* MetaSound, FNa
 	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
 
 	const TCHAR* FunctionName = TEXT("SetGraphInputPageDefault");
-	UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write);
+	UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::WritePresetInputDefault);
 	if (!Builder)
 	{
 		return;
@@ -2494,7 +2616,20 @@ void UMetaSoundEditorSubsystem::SetGraphInputPageDefault(UObject* MetaSound, FNa
 	FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
 	const FMetasoundFrontendClassInput* Input = FindGraphInput(FunctionName, DocBuilder, InputName);
 	const FMetaSoundPageSettings* PageSettings = Input ? FindPageSettings(FunctionName, PageName) : nullptr;
-	if (!PageSettings || RaiseIfTypeTakesNoValue(FunctionName, FString::Printf(TEXT("'%s'"), *InputName.ToString()), Input->TypeName, Value))
+	if (!PageSettings)
+	{
+		return;
+	}
+	if (DocBuilder.IsPreset())
+	{
+		const TValueOrError<const Metasound::Frontend::FPresetVertexMetadata*, FString> Overridable = FindOverridablePresetInput(DocBuilder, *Input);
+		if (Overridable.HasError())
+		{
+			RaiseError(FunctionName, Overridable.GetError());
+			return;
+		}
+	}
+	if (RaiseIfTypeTakesNoValue(FunctionName, FString::Printf(TEXT("'%s'"), *InputName.ToString()), Input->TypeName, Value))
 	{
 		return;
 	}
@@ -2529,7 +2664,7 @@ void UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(UObject* MetaSound, 
 	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
 
 	const TCHAR* FunctionName = TEXT("RemoveGraphInputPageDefault");
-	UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write);
+	UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::WritePresetInputDefault);
 	if (!Builder)
 	{
 		return;
@@ -2543,8 +2678,24 @@ void UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(UObject* MetaSound, 
 	}
 	if (PageSettings->UniqueId == Metasound::Frontend::DefaultPageID)
 	{
-		RaiseError(FunctionName, TEXT("The Default page's value is what other pages fall back to, so it can't be removed. Set it instead"));
+		RaiseError(FunctionName, DocBuilder.IsPreset()
+			? TEXT("The Default page's value is what other pages fall back to, so it can't be removed. Set it instead, or call SetGraphInputOverridesDefault with False to follow the parent's value")
+			: TEXT("The Default page's value is what other pages fall back to, so it can't be removed. Set it instead"));
 		return;
+	}
+	if (DocBuilder.IsPreset())
+	{
+		const TValueOrError<const Metasound::Frontend::FPresetVertexMetadata*, FString> Overridable = FindOverridablePresetInput(DocBuilder, *Input);
+		if (Overridable.HasError())
+		{
+			RaiseError(FunctionName, Overridable.GetError());
+			return;
+		}
+		if (!Overridable.GetValue()->bOverrideInheritedDefault)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' follows the parent's value on every page. Call SetGraphInputOverridesDefault with True first"), *InputName.ToString()));
+			return;
+		}
 	}
 	if (!Input->FindConstDefault(PageSettings->UniqueId))
 	{
@@ -2557,6 +2708,40 @@ void UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(UObject* MetaSound, 
 	MetaSound->Modify();
 	DocBuilder.RemoveGraphInputDefault(InputName, PageSettings->UniqueId);
 	MarkGraphInputModified(*MetaSound, *Input);
+}
+
+void UMetaSoundEditorSubsystem::SetGraphInputOverridesDefault(UObject* MetaSound, FName InputName, bool bOverridesDefault)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphInputOverridesDefault");
+	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::WritePresetInputDefault))
+	{
+		const TValueOrError<void, FString> Result = SetPresetInputOverridesDefault(*MetaSound, Builder->GetBuilder(), InputName, bOverridesDefault);
+		if (Result.HasError())
+		{
+			RaiseError(FunctionName, Result.GetError());
+		}
+	}
+}
+
+UObject* UMetaSoundEditorSubsystem::GetMetaSoundPresetParent(UObject* MetaSound)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("GetMetaSoundPresetParent");
+	const UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Read);
+	if (!Builder || !Builder->GetConstBuilder().IsPreset())
+	{
+		return nullptr;
+	}
+	UObject* Parent = Builder->GetReferencedPresetAsset();
+	if (!Parent)
+	{
+		RaiseError(FunctionName, MakeMissingParentError(*MetaSound));
+		return nullptr;
+	}
+	return CheckCanReadAsset(FunctionName, Parent) ? Parent : nullptr;
 }
 
 void UMetaSoundEditorSubsystem::SetGraphInputDataType(UObject* MetaSound, FName InputName, FName DataTypeName)

@@ -279,6 +279,10 @@ public:
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
 	static UE_API UObject* CreateMetaSoundPreset(const FString& PackagePath, const FString& AssetName, UObject* Parent);
 
+	/** The MetaSound a preset is made from. None when the MetaSound isn't a preset. Raises if the preset's parent is missing or not accessible. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API UObject* GetMetaSoundPresetParent(UObject* MetaSound);
+
 	/** Graph inputs, in declaration order. */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
 	static UE_API TArray<FMetaSoundGraphMember> GetGraphInputs(UObject* MetaSound);
@@ -461,8 +465,9 @@ public:
 	static UE_API TArray<FMetaSoundGraphInputPageDefault> GetGraphInputPageDefaults(UObject* MetaSound, FName InputName);
 
 	/**
-	 * Stores Value as InputName's default on PageName, adding the page default if absent. Raises if the input
-	 * or page doesn't exist, or Value can't be read as the input's data type.
+	 * Stores Value as InputName's default on PageName, adding the page default if absent. On a preset, the input then
+	 * overrides its parent's value, as the details panel does. Raises if the input or page doesn't exist, or Value
+	 * can't be read as the input's data type. On a preset, raises where SetGraphInputOverridesDefault raises.
 	 *
 	 * @param Value As FMetaSoundGraphInputPageDefault::Value reads back. Empty stores no value.
 	 */
@@ -471,10 +476,22 @@ public:
 
 	/**
 	 * Removes InputName's default on PageName, so the page falls back to another. Raises if the input or page
-	 * doesn't exist, PageName is Default, or the input stores no default there.
+	 * doesn't exist, PageName is Default, or the input stores no default there. On a preset, raises unless the input
+	 * overrides its parent's value.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
 	static UE_API void RemoveGraphInputPageDefault(UObject* MetaSound, FName InputName, FName PageName);
+
+	/**
+	 * Sets whether a preset's input keeps its own value or follows the parent's, as the details panel's Override
+	 * Inherited Default does. False resets to the parent's value on every page. True keeps the current value. Setting
+	 * the current state does nothing. Raises if the MetaSound isn't a preset, or the input doesn't exist. Also raises
+	 * on a Trigger input, an input that stores no default, and an interface input. Raises on False if the preset's
+	 * parent is missing, has the wrong class, or lacks the Referenceable flag while
+	 * au.MetaSound.EnforcePresetParentReferenceable is on.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphInputOverridesDefault(UObject* MetaSound, FName InputName, bool bOverridesDefault);
 
 	/**
 	 * Changes graph input InputName to DataTypeName, as the Members panel's type picker does. Stops the editor preview

@@ -50,6 +50,13 @@ struct FMetaSoundGraphMember
 	/** True when the member's pin sits under the advanced arrow on this MetaSound's node in other graphs. False for variables. */
 	UPROPERTY(meta = (PythonReadOnly))
 	bool bIsAdvancedDisplay = false;
+
+	/**
+	 * True when a preset input keeps its own value instead of the parent's. False for inputs that follow the parent,
+	 * for inputs of a MetaSound that isn't a preset, and for outputs and variables.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bOverridesDefault = false;
 };
 
 /** What other graphs show for a MetaSound used as a node: its title, tooltip and place in the node menu. */
