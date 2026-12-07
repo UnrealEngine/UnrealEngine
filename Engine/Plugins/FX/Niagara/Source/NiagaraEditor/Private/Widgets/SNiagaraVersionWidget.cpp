@@ -384,7 +384,6 @@ FReply SNiagaraVersionWidget::EnableVersioning()
 	FScopedTransaction Transaction(LOCTEXT("EnableVersioning", "Enable versioning"));
 	if (Asset == nullptr || !UE::Niagara::AssetOperations::EnableVersioning(*Asset, false))
 	{
-		Transaction.Cancel();
 		return FReply::Handled();
 	}
 	OnVersionDataChanged.ExecuteIfBound(nullptr, SelectedVersion);
@@ -429,7 +428,6 @@ void SNiagaraVersionWidget::ExecuteExposeAction(FNiagaraAssetVersion AssetVersio
 	FScopedTransaction Transaction(LOCTEXT("ExposeVersion", "Expose version"));
 	if (Asset == nullptr || !UE::Niagara::AssetOperations::ExposeVersion(*Asset, AssetVersion.VersionGuid, false))
 	{
-		Transaction.Cancel();
 		return;
 	}
 
