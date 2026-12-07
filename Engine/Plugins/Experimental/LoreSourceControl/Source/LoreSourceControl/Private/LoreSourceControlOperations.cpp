@@ -977,13 +977,19 @@ bool IsRevisionOnRepository(
 	const FString& InRevision,
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,
-	TArray<FString>& OutErrors)
+	TArray<FString>& OutErrors,
+	FString* OutRevisionId = nullptr)
 {
 	TArray<FString> Messages;
 	TArray<FString> Warnings;
 	TArray<FString> Errors;
-	if (LoreSourceControlAPI::RunRevisionInfo(InRepositoryRoot, InRevision, TArray<FString>(), Messages, Warnings, Errors))
+	FLoreSourceControlSnapshotPtr Revision;
+	if (LoreSourceControlAPI::RunRevisionInfo(InRepositoryRoot, InRevision, TArray<FString>(), Messages, Warnings, Errors, Revision))
 	{
+		if (OutRevisionId)
+	{
+			*OutRevisionId = Revision->Id;
+		}
 		OutMessages.Append(Messages);
 		OutWarnings.Append(Warnings);
 		OutErrors.Append(Errors);
@@ -1026,9 +1032,55 @@ bool IsRevisionOnBranch(
 	return BranchId == RevisionBranchId;
 }
 
+// Resolves the revision specifier to sync to (eg: an id, '@6' or '<branch>@6') into the id of the revision it names.
+// On a personal branch a revision number given without a branch (eg: '6' or '@6') only ever names a revision of the personal branch.
+// LoreLib takes it on the current branch, whose numbers continue from its branch point: a number up to the branch point
+// names a revision of the parent branch, which has to be asked for with its branch (eg: '<parent branch>@6') or by its id.
+// What the named revision allows is then up to IsRevisionSyncable.
+bool ResolveSyncRevision(
+	const FString& InRepositoryRoot,
+	const FString& InRevision,
+	TArray<FString>& OutMessages,
+	TArray<FString>& OutWarnings,
+	TArray<FString>& OutErrors,
+	FString& OutRevisionId)
+{
+	const int32 NumErrors = OutErrors.Num();
+	const bool bIsFound = IsRevisionOnRepository(InRepositoryRoot, InRevision, OutMessages, OutWarnings, OutErrors, &OutRevisionId);
+	if (OutErrors.Num() != NumErrors || !LoreSourceControlPersonalBranch::IsActive(InRepositoryRoot))
+	{
+		return bIsFound;
+	}
+
+	const FString Number = InRevision.RightChop(InRevision.StartsWith(TEXT("@")) ? 1 : 0);
+	bool bIsRevisionNumber = Number.Len() > 0 && Number.Len() != 64;
+	for (const TCHAR Char : Number)
+	{
+		bIsRevisionNumber = bIsRevisionNumber && FChar::IsDigit(Char);
+	}
+	if (!bIsRevisionNumber || (bIsFound && IsRevisionOnBranch(InRepositoryRoot, OutRevisionId, LoreSourceControlCached::GetBranchId(InRepositoryRoot))))
+	{
+		return bIsFound;
+	}
+
+	OutErrors.Add(FText::Format(
+		LOCTEXT("SyncRevisionNotOnPersonalBranch", "Cannot sync to revision {0} because your personal branch has no such revision. To sync to a revision of '{1}', use '{1}@{0}'."),
+		FText::FromString(Number),
+		FText::FromString(LoreSourceControlCached::GetLocalBranchName(InRepositoryRoot))
+	).ToString());
+	return false;
+}
+
+// Whether the revision, given by its id and not by a specifier, can be synced to.
+// A personal branch syncs to its own revisions and merges in those of its parent branch. A merge can only take the parent's
+// latest revision: bInParentMustBeLatest refuses any other one, giving the reason as an error.
 bool IsRevisionSyncable(
 	const FString& InRepositoryRoot,
-	const FString& InRevision)
+	const FString& InRevision,
+	bool bInParentMustBeLatest,
+	TArray<FString>& OutMessages,
+	TArray<FString>& OutWarnings,
+	TArray<FString>& OutErrors)
 {
 	if (LoreSourceControlPersonalBranch::IsActive(InRepositoryRoot))
 	{
@@ -1040,6 +1092,50 @@ bool IsRevisionSyncable(
 		if (!bIsOnBranch && !bIsOnParent)
 		{
 			return false;
+		}
+
+		if (bIsOnParent && bInParentMustBeLatest)
+		{
+			// Ask the server: the remembered latest revision is only kept up to date by push notifications, which an unattended editor does not receive.
+			FString ParentHeadLocal;
+			FString ParentHeadRemote;
+			if (!LoreSourceControlAPI::RunBranchHead(InRepositoryRoot, ParentBranchId, OutMessages, OutWarnings, OutErrors, ParentHeadLocal, ParentHeadRemote))
+			{
+				OutErrors.Add(LOCTEXT("SyncUnknownLatestOnPersonalBranch", "Cannot sync because the latest revision could not be determined.").ToString());
+				return false;
+			}
+			const FString ParentHeadId = ParentHeadRemote.IsEmpty() ? ParentHeadLocal : ParentHeadRemote;
+
+			if (InRevision != ParentHeadId)
+			{
+				const uint64 RequestedRevisionNumber = LoreSourceControlCached::GetRevisionNumber(InRevision);
+				const uint64 SyncPointRevisionNumber = LoreSourceControlCached::GetRevisionNumber(LoreSourceControlCached::GetBranchSyncPoint(InRepositoryRoot));
+				const FText ParentBranchName = FText::FromString(LoreSourceControlCached::GetBranchName(InRepositoryRoot, ParentBranchId));
+
+				FText Error;
+				if (SyncPointRevisionNumber > 0 && RequestedRevisionNumber <= SyncPointRevisionNumber)
+				{
+					// Merging can't rewind.
+					Error = FText::Format(
+						LOCTEXT("SyncOlderRevisionWithLocalChanges", "Cannot sync to revision {0} because your personal branch already includes revision {1} from '{2}'. Revert or commit your local changes, then sync again."),
+						FText::AsNumber(RequestedRevisionNumber),
+						FText::AsNumber(SyncPointRevisionNumber),
+						ParentBranchName
+					);
+	}
+	else
+	{
+					// Merging always takes the parent's latest revision.
+					Error = FText::Format(
+						LOCTEXT("SyncNotLatestRevisionOnPersonalBranch", "Cannot sync to revision {0} because on your personal branch only the latest revision ({1}) from '{2}' can be synced. Revert or commit your local changes, then sync again."),
+						FText::AsNumber(RequestedRevisionNumber),
+						FText::AsNumber(LoreSourceControlCached::GetRevisionNumber(ParentHeadId)),
+						ParentBranchName
+					);
+				}
+				OutErrors.Add(Error.ToString());
+				return false;
+			}
 		}
 	}
 	else
@@ -3818,12 +3914,17 @@ bool FLoreSyncPreviewWorker::ExecuteRepository(const FRepositoryInputContext& In
 		Revision = Operation->GetRevision();
 	}
 
-	if (Revision.IsEmpty())
+	const bool bIsLatestRevision = Revision.IsEmpty();
+	if (bIsLatestRevision)
 	{
 		const FString BranchId = LoreSourceControlCached::GetLocalBranchId(InContext.RepositoryRoot);
 
-		// CacheMinimalState just refreshed the remote head; only query when it is unknown.
+		// CacheMinimalState just refreshed the remote head of the current branch; only query when it is unknown.
+		// It did not refresh that of a personal branch's parent, which is the one a personal branch syncs to: always query it.
+		if (!LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
+		{
 		Revision = LoreSourceControlCached::GetBranchHeadIdRemote(InContext.RepositoryRoot, BranchId);
+		}
 		if (Revision.IsEmpty())
 		{
 			FLoreSourceControlBranchPtr Description;
@@ -3837,17 +3938,27 @@ bool FLoreSyncPreviewWorker::ExecuteRepository(const FRepositoryInputContext& In
 		}
 	}
 
-	if (!LoreSourceControlOperationsUtils::IsRevisionOnRepository(InContext.RepositoryRoot, Revision, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
+	FString RevisionId;
+	if (!LoreSourceControlOperationsUtils::ResolveSyncRevision(InContext.RepositoryRoot, Revision, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, RevisionId))
 	{
-		// Intentional silent failure.
+		// A revision that is not found fails without a reason, unless ResolveSyncRevision gave one.
 		OutContext.bCommandSuccessful = false;
 		return OutContext.bCommandSuccessful;
 	}
 
-	if (!LoreSourceControlOperationsUtils::IsRevisionSyncable(InContext.RepositoryRoot, Revision))
+	// The given revision may be any specifier LoreLib resolves (eg: '@6' or '<branch>@6'); continue with its id.
+	Revision = RevisionId;
+
+	// When the latest revision is the one to sync to, it was just asked from the server.
+	const int32 NumErrors = OutContext.ErrorMessages.Num();
+	if (!LoreSourceControlOperationsUtils::IsRevisionSyncable(InContext.RepositoryRoot, Revision, /*bInParentMustBeLatest*/!bIsLatestRevision, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
+	{
+		// Only fall back to the generic warning when no specific reason was given.
+		if (OutContext.ErrorMessages.Num() == NumErrors)
 	{
 		const FString Warning = LOCTEXT("NoSyncPreview", "Could not perform an unexpected sync preview.").ToString();
 		OutContext.WarningMessages.Add(Warning);
+		}
 		OutContext.bCommandSuccessful = false;
 		return OutContext.bCommandSuccessful;
 	}
@@ -4024,12 +4135,17 @@ bool FLoreSyncWorker::ExecuteRepository(const FRepositoryInputContext& InContext
 	FString HeadRevisionId;
 
 	// Determine the incoming revision.
-	if (Revision.IsEmpty())
+	const bool bIsLatestRevision = Revision.IsEmpty();
+	if (bIsLatestRevision)
 	{
 		const FString BranchId = LoreSourceControlCached::GetLocalBranchId(InContext.RepositoryRoot);
 
-		// CacheMinimalState just refreshed the remote head; only query when it is unknown.
+		// CacheMinimalState just refreshed the remote head of the current branch; only query when it is unknown.
+		// It did not refresh that of a personal branch's parent, which is the one a personal branch syncs to: always query it.
+		if (!LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
+		{
 		Revision = LoreSourceControlCached::GetBranchHeadIdRemote(InContext.RepositoryRoot, BranchId);
+		}
 		if (Revision.IsEmpty())
 		{
 			FString RevisionLocal;
@@ -4052,17 +4168,29 @@ bool FLoreSyncWorker::ExecuteRepository(const FRepositoryInputContext& InContext
 		HeadRevisionId = LoreSourceControlCached::GetBranchHeadIdRemote(InContext.RepositoryRoot, BranchId);
 	}
 
-	if (!LoreSourceControlOperationsUtils::IsRevisionOnRepository(InContext.RepositoryRoot, Revision, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
+	FString RevisionId;
+	if (!LoreSourceControlOperationsUtils::ResolveSyncRevision(InContext.RepositoryRoot, Revision, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, RevisionId))
 	{
-		// Intentional silent failure.
+		// A revision that is not found fails without a reason, unless ResolveSyncRevision gave one.
 		OutContext.bCommandSuccessful = false;
 		return OutContext.bCommandSuccessful;
 	}
 
-	if (!LoreSourceControlOperationsUtils::IsRevisionSyncable(InContext.RepositoryRoot, Revision))
+	// The given revision may be any specifier LoreLib resolves (eg: '@6' or '<branch>@6'); continue with its id.
+	Revision = RevisionId;
+
+	// When the latest revision is the one to sync to, it was just asked from the server.
+	// A sync to the last synced revision keeps merging in the parent's latest revision, as it did before.
+	const bool bParentMustBeLatest = !bIsLatestRevision && !Operation->IsLastSyncedFlagSet();
+	const int32 NumErrors = OutContext.ErrorMessages.Num();
+	if (!LoreSourceControlOperationsUtils::IsRevisionSyncable(InContext.RepositoryRoot, Revision, bParentMustBeLatest, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
+	{
+		// Only fall back to the generic warning when no specific reason was given.
+		if (OutContext.ErrorMessages.Num() == NumErrors)
 	{
 		const FString Warning = LOCTEXT("NoSync", "Could not perform an unexpected sync.").ToString();
 		OutContext.WarningMessages.Add(Warning);
+		}
 		OutContext.bCommandSuccessful = false;
 		return OutContext.bCommandSuccessful;
 	}
@@ -4078,6 +4206,7 @@ bool FLoreSyncWorker::ExecuteRepository(const FRepositoryInputContext& InContext
 	FString MergedRevisionId;	// Sync (merge) on personal branch.
 	FString StagedRevisionId;	// Sync (merge) on personal branch.
 	FString CreatedRevisionId;	// Sync (merge) on personal branch.
+	bool bSyncedPersonalRevision = false;	// Sync to a revision of the personal branch itself.
 
 	if (LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
 	{
@@ -4089,24 +4218,10 @@ bool FLoreSyncWorker::ExecuteRepository(const FRepositoryInputContext& InContext
 				OutContext.bCommandSuccessful = false;
 				return OutContext.bCommandSuccessful;
 			}
+			bSyncedPersonalRevision = true;
 		}
 		else
 		{
-			// Merging can't rewind: a parent revision older than the sync point would silently merge nothing.
-			const uint64 RequestedRevisionNumber = LoreSourceControlCached::GetRevisionNumber(Revision);
-			const uint64 SyncPointRevisionNumber = LoreSourceControlCached::GetRevisionNumber(LoreSourceControlCached::GetBranchSyncPoint(InContext.RepositoryRoot));
-			if (RequestedRevisionNumber > 0 && SyncPointRevisionNumber > 0 && RequestedRevisionNumber < SyncPointRevisionNumber)
-			{
-				const FText Error = FText::Format(
-					LOCTEXT("SyncOlderRevisionWithLocalChanges", "Cannot sync to revision {0} because your local changes already include revision {1}. Revert or commit your local changes, then sync again."),
-					FText::AsNumber(RequestedRevisionNumber),
-					FText::AsNumber(SyncPointRevisionNumber)
-				);
-				OutContext.ErrorMessages.Add(Error.ToString());
-				OutContext.bCommandSuccessful = false;
-				return OutContext.bCommandSuccessful;
-			}
-
 			const FString BranchToMergeId = LoreSourceControlCached::GetBranchParentId(InContext.RepositoryRoot, BranchId);
 			const FString BranchToMergeName = LoreSourceControlCached::GetBranchName(InContext.RepositoryRoot, BranchToMergeId);
 			const FText Message = LoreSourceControlTexts::GetAutoSaveMergeMessage(BranchToMergeName); // This automatically commits the merge state if no conflicts are encountered.
@@ -4224,13 +4339,31 @@ bool FLoreSyncWorker::ExecuteRepository(const FRepositoryInputContext& InContext
 	{
 		FormatText = LOCTEXT("MessageSyncMerge", "Revision {0} retrieved on '{1}' - {2} {2}|plural(one=file,other=files) updated - awaiting merge.");
 	}
+	else if (bSyncedPersonalRevision)
+	{
+		// The revision is one of the personal branch, whose numbers continue from its branch point: the name of the parent branch ({1}) does not apply.
+		FormatText = LOCTEXT("MessageSyncPersonal", "Revision {0} retrieved on your personal branch - {2} {2}|plural(one=file,other=files) updated.");
+	}
 	else
 	{
 		FormatText = LOCTEXT("MessageSync", "Revision {0} retrieved on '{1}' - {2} {2}|plural(one=file,other=files) updated.");
 	}
 
-	const uint64 RevisionNumber = LoreSourceControlCached::GetRevisionNumber(Revision);
+	// A merge reports the parent revision it took.
+	const uint64 RevisionNumber = LoreSourceControlCached::GetRevisionNumber(MergedRevisionId.IsEmpty() ? Revision : MergedRevisionId);
 	const FString BranchName = LoreSourceControlCached::GetLocalBranchName(InContext.RepositoryRoot);
+
+	// The merge takes the parent's latest revision, which can be newer than the one that was asked for.
+	if (!MergedRevisionId.IsEmpty() && MergedRevisionId != Revision && !Operation->IsHeadRevisionFlagSet() && !Operation->IsLastSyncedFlagSet())
+	{
+		OutContext.InfoMessages.Emplace(FText::Format(
+			LOCTEXT("MessageSyncNewerRevision", "Revision {0} is no longer the latest on '{1}': revision {2} was retrieved instead."),
+			FText::AsNumber(LoreSourceControlCached::GetRevisionNumber(Revision)),
+			FText::FromString(BranchName),
+			FText::AsNumber(RevisionNumber)
+		).ToString());
+	}
+
 	const FString Message = FText::Format(
 		FormatText,
 		FText::AsNumber(RevisionNumber),
@@ -5787,8 +5920,8 @@ bool FLoreGetFileListWorker::ExecuteRepository(const FRepositoryInputContext& In
 	{
 		if (!LoreSourceControlAPI::RunRevisionTreeWalk(InContext.RepositoryRoot, Revision, InContext.Files, TArray<FString>{ TEXT("--remote") }, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Files))
 		{
-			OutContext.bCommandSuccessful = false;
-			return OutContext.bCommandSuccessful;
+	OutContext.bCommandSuccessful = false;
+	return OutContext.bCommandSuccessful;
 		}
 	}
 	if (Operation->GetMethodUsed() == FGetFileList::FileRegexSearch)
