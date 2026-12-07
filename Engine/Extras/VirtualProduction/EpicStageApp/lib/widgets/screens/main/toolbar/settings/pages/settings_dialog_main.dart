@@ -5,7 +5,7 @@ import 'package:epic_common/theme.dart';
 import 'package:epic_common/utilities/version.dart';
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -29,9 +29,6 @@ class SettingsDialogMain extends StatelessWidget {
   final String _documentationUri =
       'https://dev.epicgames.com/community/learning/courses/OKO/unreal-engine-unreal-stage-ios-app/';
 
-  /// URI for privacy policy
-  final String _privacyPolicyUri = 'https://www.epicgames.com/site/en-US/privacypolicy';
-
   @override
   Widget build(BuildContext context) {
     final actorManager = Provider.of<UnrealActorManager>(context, listen: false);
@@ -48,7 +45,7 @@ class SettingsDialogMain extends StatelessWidget {
           if (bIsConnected)
             StreamBuilder(
               stream: Provider.of<SelectedActorSettings>(context, listen: false).displayClusterRootPath,
-              builder: (_, final AsyncSnapshot<String> rootPath) => SettingsMenuItem(
+              builder: (_, AsyncSnapshot<String> rootPath) => SettingsMenuItem(
                 title: localizations.settingsDialogRootActorSettingLabel,
                 iconPath: 'packages/epic_common/assets/icons/ndisplay.svg',
                 trailing: Text(actorManager.getActorAtPath(rootPath.data ?? '')?.name ?? ''),
@@ -77,11 +74,6 @@ class SettingsDialogMain extends StatelessWidget {
             title: localizations.settingsDialogApplicationAboutLabel,
             iconPath: 'packages/epic_common/assets/icons/info.svg',
             onTap: () => rootNavigatorKey.currentState?.pushNamed(EulaScreen.route, arguments: {'onPressed': () {}}),
-          ),
-          SettingsMenuItem(
-            title: localizations.settingsDialogPrivacyPolicyLabel,
-            iconPath: 'packages/epic_common/assets/icons/info.svg',
-            onTap: () => launchUrl(Uri.parse(_privacyPolicyUri)),
           ),
           SettingsMenuItem(
             title: EpicCommonLocalizations.of(context)!.settingsThirdPartyNoticesTitle,

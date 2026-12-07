@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 
 import '../../models/color.dart';
 import '../../models/property_modify_operations.dart';
@@ -631,7 +631,7 @@ mixin _DrivenColorComponentSliderState<WidgetType extends _DrivenColorComponentS
 
   /// Generate a list of linear values corresponding to each controlled property.
   List<DeltaWidgetValueData<double>?> _makeSliderValueList() {
-    return widget.values.map((final DeltaWidgetValueData<WheelColor>? color) {
+    return widget.values.map((DeltaWidgetValueData<WheelColor>? color) {
       if (color == null) {
         return null;
       }

@@ -7,7 +7,7 @@ import 'package:epic_common/preferences.dart';
 import 'package:epic_common/theme.dart';
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:logging/logging.dart';
 import 'package:provider/provider.dart';
 import 'package:streaming_shared_preferences/streaming_shared_preferences.dart';
@@ -120,7 +120,7 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
           ),
           PreferenceBuilder(
               preference: Provider.of<MainScreenSettings>(context, listen: false).bIsOutlinerPanelOpen,
-              builder: (context, final bool bIsOutlinerPanelOpen) {
+              builder: (context, bool bIsOutlinerPanelOpen) {
                 return Row(children: [
                   if (bIsOutlinerPanelOpen) const SizedBox(width: UnrealTheme.cardMargin),
                   if (bIsOutlinerPanelOpen) OutlinerPanel(),
@@ -216,7 +216,7 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
       final mainScreenSettings = Provider.of<MainScreenSettings>(context, listen: false);
       return PreferenceBuilder(
         preference: mainScreenSettings.bIsOutlinerPanelOpen,
-        builder: (context, final bool bIsOutlinerPanelOpen) => EmptyPlaceholder(
+        builder: (context, bool bIsOutlinerPanelOpen) => EmptyPlaceholder(
           message: AppLocalizations.of(context)!.detailsTabEmptyMessage,
           button: bIsOutlinerPanelOpen
               ? null

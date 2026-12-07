@@ -59,7 +59,7 @@ class _SettingsDialogState extends State<SettingsDialog> with RouteAware {
           child: Navigator(
             key: _innerNavigatorKey,
             initialRoute: widget.initialRoute,
-            onGenerateRoute: (final RouteSettings settings) {
+            onGenerateRoute: (RouteSettings settings) {
               late final Widget page;
 
               switch (settings.name) {

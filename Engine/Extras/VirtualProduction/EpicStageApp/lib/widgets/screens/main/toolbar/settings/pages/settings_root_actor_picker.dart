@@ -2,7 +2,7 @@
 
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../../../models/settings/selected_actor_settings.dart';
@@ -46,7 +46,7 @@ class _SettingsDialogRootActorPickerState extends State<SettingsDialogRootActorP
       title: AppLocalizations.of(context)!.settingsDialogRootActorSettingLabel,
       body: StreamBuilder(
         stream: selectedActorSettings.displayClusterRootPath,
-        builder: (_, final AsyncSnapshot<String> rootActorPath) => Column(
+        builder: (_, AsyncSnapshot<String> rootActorPath) => Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final UnrealObject actor in _actorManager.getActorsOfClass(nDisplayRootActorClassName))

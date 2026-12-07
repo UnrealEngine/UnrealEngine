@@ -6,7 +6,7 @@ import 'package:epic_common/localizations.dart';
 import 'package:epic_common/preferences.dart';
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../models/engine_connection.dart';

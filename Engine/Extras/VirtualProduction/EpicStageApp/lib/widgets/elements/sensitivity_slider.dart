@@ -3,7 +3,7 @@
 import 'package:epic_common/theme.dart';
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:streaming_shared_preferences/streaming_shared_preferences.dart';
 
@@ -35,7 +35,7 @@ class DeltaWidgetSensitivitySlider extends StatelessWidget {
 
     return PreferenceBuilder(
       preference: deltaSettings.sensitivity,
-      builder: (context, final double sensitivity) => DrivenDeltaSlider(
+      builder: (context, double sensitivity) => DrivenDeltaSlider(
         min: _sensitivityToDisplayValue(_minSensitivity),
         max: _sensitivityToDisplayValue(_maxSensitivity),
         bIgnoreSensitivity: true,

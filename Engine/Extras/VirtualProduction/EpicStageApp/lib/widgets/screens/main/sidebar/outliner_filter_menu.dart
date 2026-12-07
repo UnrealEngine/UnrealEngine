@@ -2,7 +2,7 @@
 
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:streaming_shared_preferences/streaming_shared_preferences.dart';
 
@@ -59,7 +59,7 @@ class _OutlinerFilterDropDownMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     return PreferenceBuilder(
       preference: settings.selectedFilters,
-      builder: (context, final Set<UnrealObjectFilter> selectedFilters) => DropDownListMenu(
+      builder: (context, Set<UnrealObjectFilter> selectedFilters) => DropDownListMenu(
         minHeight: 100,
         originTabBuilder: originTabBuilder,
         children: [

@@ -3,7 +3,7 @@
 import 'package:epic_common/preferences.dart';
 import 'package:epic_common/theme.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/engine_connection.dart';
@@ -36,7 +36,7 @@ class _UnrealActorDisplayState extends State<UnrealActorReferenceViewer>
       padding: EdgeInsets.only(bottom: 16),
       child: TransientPreferenceBuilder(
         preference: Provider.of<DeltaWidgetSettings>(context, listen: false).bIsInResetMode,
-        builder: (context, final bool bIsInResetMode) => Row(
+        builder: (context, bool bIsInResetMode) => Row(
           children: [
             Expanded(
               child: Padding(

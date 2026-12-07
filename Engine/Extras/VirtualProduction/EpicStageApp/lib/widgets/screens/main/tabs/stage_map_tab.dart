@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:streaming_shared_preferences/streaming_shared_preferences.dart';
 import 'package:epic_common/theme.dart';
@@ -31,7 +31,7 @@ class _StageMapTabState extends State<StageMapTab> {
   Widget build(BuildContext context) {
     return PreferenceBuilder(
       preference: Provider.of<MainScreenSettings>(context).bIsOutlinerPanelOpen,
-      builder: (context, final bool bIsOutlinerPanelOpen) => Container(
+      builder: (context, bool bIsOutlinerPanelOpen) => Container(
         color: UnrealColors.black,
         child: Row(children: [
           Expanded(

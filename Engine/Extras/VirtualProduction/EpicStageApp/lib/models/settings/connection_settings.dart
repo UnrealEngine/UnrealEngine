@@ -2,7 +2,7 @@
 
 import 'package:epic_common/preferences.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:streaming_shared_preferences/streaming_shared_preferences.dart';
 
 /// Compression modes that can be used for WebSocket traffic.

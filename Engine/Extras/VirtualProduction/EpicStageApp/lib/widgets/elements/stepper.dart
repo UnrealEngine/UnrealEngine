@@ -5,7 +5,7 @@ import 'dart:ui';
 import 'package:epic_common/preferences.dart';
 import 'package:epic_common/theme.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/settings/delta_widget_settings.dart';
@@ -74,7 +74,7 @@ class _UnrealStepperState extends State<UnrealStepper> with UnrealWidgetStateMix
       children.add(Expanded(
         child: TransientPreferenceBuilder(
           preference: Provider.of<DeltaWidgetSettings>(context, listen: false).bIsInResetMode,
-          builder: (context, final bool bIsInResetMode) => _StepButton(
+          builder: (context, bool bIsInResetMode) => _StepButton(
             config: config,
             onPressed: _onStepButtonPressed,
             propertyLabel: propertyLabel,

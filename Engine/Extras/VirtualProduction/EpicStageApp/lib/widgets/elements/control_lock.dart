@@ -4,7 +4,7 @@ import 'package:epic_common/theme.dart';
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 
 /// Widget housing for locking or unlocking the screen, either ignoring touch input on allowing them.
 class ControlLock extends StatefulWidget {

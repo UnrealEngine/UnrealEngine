@@ -7,7 +7,7 @@ import 'package:epic_common/preferences.dart';
 import 'package:epic_common/theme.dart';
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:logging/logging.dart';
 import 'package:provider/provider.dart';
 import 'package:streaming_shared_preferences/streaming_shared_preferences.dart';
@@ -102,7 +102,7 @@ class _ColorGradingTabState extends State<ColorGradingTab> {
 
         return TransientPreferenceBuilder(
           preference: _tabSettings.target,
-          builder: (context, final UnrealProperty? colorGradingTarget) {
+          builder: (context, UnrealProperty? colorGradingTarget) {
             final _ColorGradingTargetListEntryData? targetData = _getTargetEntryDataForProperty(colorGradingTarget);
 
             return Padding(
@@ -132,7 +132,7 @@ class _ColorGradingTabState extends State<ColorGradingTab> {
 
                 PreferenceBuilder(
                   preference: Provider.of<MainScreenSettings>(context).bIsOutlinerPanelOpen,
-                  builder: (context, final bool bIsOutlinerPanelOpen) {
+                  builder: (context, bool bIsOutlinerPanelOpen) {
                     if (!bIsOutlinerPanelOpen) {
                       return const SizedBox();
                     }
@@ -271,7 +271,7 @@ class _ColorGradingTabState extends State<ColorGradingTab> {
 
     if (!bIsValidTarget) {
       // Default to the root actor's entire cluster settings
-      rootActorEntryData.then((final _ColorGradingObjectEntryData? data) {
+      rootActorEntryData.then((_ColorGradingObjectEntryData? data) {
         if (data == null) {
           return;
         }
@@ -747,7 +747,7 @@ class _ColorGradingOutlinerPanelState extends State<_ColorGradingOutlinerPanel> 
   }
 
   /// Make a [TreeViewNode] for a color grading object.
-  TreeViewNode<_ColorGradingObjectEntryData> _makeNode(final _ColorGradingObjectEntryData entry) {
+  TreeViewNode<_ColorGradingObjectEntryData> _makeNode(_ColorGradingObjectEntryData entry) {
     return TreeViewNode(
       key: entry.path,
       data: entry,
@@ -1323,7 +1323,7 @@ class _EnablePropertySwipeRevealer extends StatelessWidget {
   Widget build(BuildContext context) {
     return UnrealPropertyBuilder<bool>(
       property: enableProperty,
-      builder: (_, final bool? bIsEnabled, modify) => SwipeRevealer(
+      builder: (_, bool? bIsEnabled, modify) => SwipeRevealer(
         rightSwipeActionBuilder: (context, onFinished) => CardListTileSwipeAction(
           iconPath: (bIsEnabled == true)
               ? 'packages/epic_common/assets/icons/checkbox_opaque_checked.svg'

@@ -9,7 +9,7 @@ import 'package:epic_common/theme.dart';
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:logging/logging.dart';
 import 'package:provider/provider.dart';
 import 'package:streaming_shared_preferences/streaming_shared_preferences.dart';
@@ -1865,7 +1865,7 @@ class _StageMapPinIcon extends StatelessWidget {
           position: raiseAnimation,
           child: TransientPreferenceBuilder(
             preference: selectedActorsPref,
-            builder: (context, final Set<String> selectedActors) {
+            builder: (context, Set<String> selectedActors) {
               final bool bIsSelected = selectedActors.contains(actor.path);
               final Color mainColor = actor.getUIColor() ?? UnrealColors.highlightBlue;
 
@@ -1922,7 +1922,7 @@ class _StageMapControlModeToggle extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: PreferenceBuilder(
         preference: stageMapSettings.bIsInTransformMode,
-        builder: (_, final bool bIsInTransformMode) => Row(children: [
+        builder: (_, bool bIsInTransformMode) => Row(children: [
           _StageMapControlModeToggleButton(
             iconPath: 'packages/epic_common/assets/icons/world_flat.svg',
             tooltipMessage: AppLocalizations.of(context)!.stageMapControlModeMap,
@@ -1985,7 +1985,7 @@ class _ShowOnlySelectedPinsToggle extends StatelessWidget {
 
     return PreferenceBuilder(
       preference: stageMapSettings.bShowOnlySelectedPins,
-      builder: (_, final bool bShowOnlySelectedPins) => Container(
+      builder: (_, bool bShowOnlySelectedPins) => Container(
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surface,
           borderRadius: BorderRadius.circular(16),

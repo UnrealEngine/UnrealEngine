@@ -4,7 +4,7 @@ import 'package:epic_common/preferences.dart';
 import 'package:epic_common/theme.dart';
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/settings/delta_widget_settings.dart';
@@ -21,7 +21,7 @@ class ResetModeButton extends StatelessWidget {
       padding: EdgeInsets.only(right: UnrealTheme.cardMargin),
       child: TransientPreferenceBuilder(
         preference: Provider.of<DeltaWidgetSettings>(context, listen: false).bIsInResetMode,
-        builder: (context, final bool bIsInResetMode) => EpicIconButton(
+        builder: (context, bool bIsInResetMode) => EpicIconButton(
           iconPath: 'packages/epic_common/assets/icons/reset_small.svg',
           iconSize: 17,
           backgroundSize: const Size(33, 33),

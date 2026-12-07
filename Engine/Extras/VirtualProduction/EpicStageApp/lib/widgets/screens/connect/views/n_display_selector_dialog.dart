@@ -4,7 +4,7 @@ import 'package:epic_common/localizations.dart';
 import 'package:epic_common/theme.dart';
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../models/unreal_actor_manager.dart';
@@ -54,6 +54,9 @@ class _NDisplaySelectorDialogState extends State<NDisplaySelectorDialog> {
   /// Manager used to retrieve the list of root actors.
   late final UnrealActorManager _actorManager;
 
+  /// Controller for the scrollable list of root actors.
+  final ScrollController _scrollController = ScrollController();
+
   @override
   void initState() {
     super.initState();
@@ -65,70 +68,101 @@ class _NDisplaySelectorDialogState extends State<NDisplaySelectorDialog> {
   @override
   void dispose() {
     _actorManager.stopWatchingClassName(nDisplayRootActorClassName, _onRootActorUpdate);
+    _scrollController.dispose();
 
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final List<UnrealObject> rootActors = _actorManager.getActorsOfClass(nDisplayRootActorClassName).toList();
+
     return ModalDialogCard(
-      child: Container(
+      child: SizedBox(
         width: MediaQuery.of(context).size.width * .4,
-        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                AssetIcon(
-                  path: 'packages/epic_common/assets/icons/unreal_u_logo.svg',
-                  size: 24,
-                ),
-                SizedBox(width: 20),
-                Text(
-                  AppLocalizations.of(context)!.connectScreenRootActorDialogTitle,
-                  style: Theme.of(context).textTheme.displayLarge,
-                ),
-              ],
-            ),
-            SizedBox(height: 32),
-            Text(
-              AppLocalizations.of(context)!.connectScreenRootActorDialogMessage,
-            ),
-            SizedBox(height: 32),
-            ..._actorManager.getActorsOfClass(nDisplayRootActorClassName).map(
-                  (e) => NDisplayItem(
-                    e,
-                    bSelected: _selectedActor == e,
-                    onChanged: (value) => setState(() => _selectedActor = value),
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      AssetIcon(
+                        path: 'packages/epic_common/assets/icons/unreal_u_logo.svg',
+                        size: 24,
+                      ),
+                      SizedBox(width: 20),
+                      Flexible(
+                        child: Text(
+                          AppLocalizations.of(context)!.connectScreenRootActorDialogTitle,
+                          style: Theme.of(context).textTheme.displayLarge,
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-            if (!widget.bIsAlreadyConnected || _selectedActor != null)
-              Padding(
-                padding: EdgeInsets.only(top: 20),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    if (!widget.bIsAlreadyConnected)
-                      EpicLozengeButton(
-                        onPressed: () => Navigator.pop(context),
-                        label: EpicCommonLocalizations.of(context)!.menuButtonCancel,
-                        color: (_selectedActor != null) ? Colors.transparent : Theme.of(context).colorScheme.secondary,
-                      ),
-                    if (_selectedActor != null)
-                      Padding(
-                        padding: EdgeInsets.only(left: 10),
-                        child: EpicLozengeButton(
-                            onPressed: () => Navigator.of(context).pop(_selectedActor),
-                            label: widget.bIsAlreadyConnected
-                                ? EpicCommonLocalizations.of(context)!.menuButtonProceed
-                                : AppLocalizations.of(context)!.nDisplaySelectorModalConnectButtonLabel),
-                      ),
-                  ],
+                  SizedBox(height: 32),
+                  Text(
+                    AppLocalizations.of(context)!.connectScreenRootActorDialogMessage,
+                  ),
+                  SizedBox(height: 24),
+                ],
+              ),
+            ),
+
+            // The actor list takes whatever height is left and scrolls, so the buttons below always stay on screen.
+            Flexible(
+              child: Scrollbar(
+                controller: _scrollController,
+                thumbVisibility: true,
+                child: ListView(
+                  controller: _scrollController,
+                  shrinkWrap: true,
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  children: rootActors
+                      .map(
+                        (e) => NDisplayItem(
+                          e,
+                          bSelected: _selectedActor == e,
+                          onChanged: (value) => setState(() => _selectedActor = value),
+                        ),
+                      )
+                      .toList(),
                 ),
               ),
+            ),
+
+            const SettingsMenuDivider(),
+            Container(
+              height: 54,
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (!widget.bIsAlreadyConnected)
+                    EpicLozengeButton(
+                      onPressed: () => Navigator.pop(context),
+                      label: EpicCommonLocalizations.of(context)!.menuButtonCancel,
+                      color: (_selectedActor != null) ? Colors.transparent : Theme.of(context).colorScheme.secondary,
+                    ),
+                  Padding(
+                    padding: EdgeInsets.only(left: 10),
+                    child: EpicLozengeButton(
+                      // Disabled until an actor is selected.
+                      onPressed: (_selectedActor != null) ? () => Navigator.of(context).pop(_selectedActor) : null,
+                      label: widget.bIsAlreadyConnected
+                          ? EpicCommonLocalizations.of(context)!.menuButtonProceed
+                          : AppLocalizations.of(context)!.nDisplaySelectorModalConnectButtonLabel,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),

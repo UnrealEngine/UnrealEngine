@@ -3,7 +3,7 @@
 import 'dart:collection';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 
 import 'actor_data/light_card_actor_data.dart';
 import 'unreal_class_data.dart';

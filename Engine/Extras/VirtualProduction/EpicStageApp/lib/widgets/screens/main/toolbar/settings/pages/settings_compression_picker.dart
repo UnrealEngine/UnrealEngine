@@ -2,7 +2,7 @@
 
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:streaming_shared_preferences/streaming_shared_preferences.dart';
 
@@ -34,7 +34,7 @@ class SettingsCompressionPicker extends StatelessWidget {
                   for (final WebSocketCompressionMode mode in WebSocketCompressionMode.values)
                     PreferenceBuilder(
                       preference: connectionSettings.webSocketCompressionMode,
-                      builder: (context, final WebSocketCompressionMode selectedMode) => SettingsMenuItem(
+                      builder: (context, WebSocketCompressionMode selectedMode) => SettingsMenuItem(
                         title: getNameForWebSocketCompressionMode(context, mode),
                         iconPath: mode == WebSocketCompressionMode.none
                             ? null

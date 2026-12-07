@@ -38,7 +38,7 @@ class _NDisplayConfigNameDisplayState extends State<NDisplayConfigNameDisplay> {
   Widget build(BuildContext context) {
     return StreamBuilder(
       stream: Provider.of<SelectedActorSettings>(context, listen: false).displayClusterRootPath,
-      builder: (context, final AsyncSnapshot<String> displayClusterRootPath) {
+      builder: (context, AsyncSnapshot<String> displayClusterRootPath) {
         final UnrealObject? rootActor = _actorManager.getActorAtPath(displayClusterRootPath.data ?? '');
 
         return Row(

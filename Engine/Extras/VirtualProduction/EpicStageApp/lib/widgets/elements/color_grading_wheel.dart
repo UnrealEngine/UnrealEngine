@@ -8,7 +8,7 @@ import 'package:epic_common/preferences.dart';
 import 'package:epic_common/theme.dart';
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:provider/provider.dart';
 
 import '../../../models/color.dart';
@@ -125,7 +125,7 @@ class _UnrealColorWheelState extends State<UnrealColorWheel>
   Widget build(BuildContext context) {
     return TransientPreferenceBuilder(
       preference: Provider.of<DeltaWidgetSettings>(context, listen: false).bIsInResetMode,
-      builder: (context, final bool bIsInResetMode) => DrivenColorWheel(
+      builder: (context, bool bIsInResetMode) => DrivenColorWheel(
         wheelValues: makeValueDataList(),
         onValueChanged: handleOnChangedByUser,
         onReset: handleOnResetByUser,
@@ -218,7 +218,7 @@ class _UnrealColorGradingWheelState extends State<UnrealColorGradingWheel>
   Widget build(BuildContext context) {
     return TransientPreferenceBuilder(
       preference: Provider.of<DeltaWidgetSettings>(context, listen: false).bIsInResetMode,
-      builder: (context, final bool bIsInResetMode) => DrivenColorWheel(
+      builder: (context, bool bIsInResetMode) => DrivenColorWheel(
         wheelValues: makeValueDataList(),
         onValueChanged: handleOnChangedByUser,
         onReset: handleOnResetByUser,
@@ -495,7 +495,7 @@ class _DrivenColorWheelState extends State<DrivenColorWheel> with DeltaWidgetSta
           case ColorWheelEditMode.sliders:
             mainBody = TransientPreferenceBuilder(
               preference: bIsInResetModePref,
-              builder: (context, final bool bIsInResetMode) => Padding(
+              builder: (context, bool bIsInResetMode) => Padding(
                 // Extra padding at top to fit reset button
                 padding: EdgeInsets.only(top: bIsInResetMode ? 48 : 8),
                 child: Column(
@@ -601,7 +601,7 @@ class _DrivenColorWheelState extends State<DrivenColorWheel> with DeltaWidgetSta
                 // Reset button
                 TransientPreferenceBuilder(
                   preference: bIsInResetModePref,
-                  builder: (context, final bool bIsInResetMode) => bIsInResetMode
+                  builder: (context, bool bIsInResetMode) => bIsInResetMode
                       ? Align(
                           alignment: Alignment.topRight,
                           child: ResetValueButton(onPressed: widget.onReset),

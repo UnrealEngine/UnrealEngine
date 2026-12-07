@@ -3,7 +3,7 @@
 import 'package:epic_common/preferences.dart';
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/property_modify_operations.dart';
@@ -36,7 +36,7 @@ class _UnrealDropdownTextState extends State<UnrealDropdownText>
 
     return TransientPreferenceBuilder(
       preference: Provider.of<DeltaWidgetSettings>(context, listen: false).bIsInResetMode,
-      builder: (context, final bool bIsInResetMode) => DropdownText<SingleSharedValue<String>>(
+      builder: (context, bool bIsInResetMode) => DropdownText<SingleSharedValue<String>>(
         value: sharedValue,
         items: propertyEnumValues
             .map((enumValue) => SingleSharedValue(

@@ -4,7 +4,7 @@ import 'package:epic_common/preferences.dart';
 import 'package:epic_common/theme.dart';
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:epic_stage_app/l10n/generated/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:streaming_shared_preferences/streaming_shared_preferences.dart';
 
@@ -343,7 +343,7 @@ class _BaseColorTabState extends State<BaseColorTab> {
             widgets.add(
               PreferenceBuilder(
                 preference: _tabSettings.colorGradingHighlightsRangeLimitType,
-                builder: (context, final RangeLimitType highlightsRangeLimitType) {
+                builder: (context, RangeLimitType highlightsRangeLimitType) {
                   final String? highlightsPropertyName = _getHighlightsRangePropertyName(highlightsRangeLimitType);
 
                   if (highlightsPropertyName == null) {
