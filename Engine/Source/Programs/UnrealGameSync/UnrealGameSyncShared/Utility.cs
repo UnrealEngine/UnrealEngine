@@ -26,6 +26,11 @@ namespace UnrealGameSync
 	{
 		public int Code { get; }
 
+		/// <summary>
+		/// The project file that couldn't be opened because its p4x virtual workspace isn't mounted; null for any other error
+		/// </summary>
+		public FileReference? OfflineProjectFile { get; init; }
+
 		public UserErrorException(string message, int code = 1) : base(message)
 		{
 			Code = code;

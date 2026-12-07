@@ -123,6 +123,17 @@ namespace UnrealGameSync
 		System.Threading.Timer? _scheduleTimer;
 		System.Threading.Timer? _scheduleSettledTimer;
 
+		/// <summary>
+		/// How often the tabs of projects that failed to open are looked at, in milliseconds, for a p4x virtual workspace that went
+		/// offline or is mounted again (<see cref="PollOfflineTabs"/>)
+		/// </summary>
+		const int OfflineTabsTimerInterval = 2000;
+
+		/// <summary>
+		/// Runs <see cref="PollOfflineTabs"/>
+		/// </summary>
+		System.Windows.Forms.Timer? _offlineTabsTimer;
+
 		readonly string _originalExecutableFileName;
 		readonly bool _preview;
 
@@ -184,7 +195,7 @@ namespace UnrealGameSync
 				else if (startupTask.Failed)
 				{
 					_logger.LogError("StartupProject Error: {Message}", startupTask.Error);
-					CreateErrorPanel(-1, project, startupTask.Error);
+					CreateErrorPanel(-1, project, startupTask);
 				}
 
 				if (tabIdx != -1 && _settings.LastProject != null && project.Equals(_settings.LastProject))
@@ -203,6 +214,10 @@ namespace UnrealGameSync
 			}
 
 			StartScheduleTimer();
+
+			_offlineTabsTimer = new System.Windows.Forms.Timer { Interval = OfflineTabsTimerInterval };
+			_offlineTabsTimer.Tick += (s, e) => PollOfflineTabs();
+			_offlineTabsTimer.Start();
 
 			if (_preview)
 			{
@@ -719,6 +734,12 @@ namespace UnrealGameSync
 
 			StopScheduleTimer();
 
+			if (_offlineTabsTimer != null)
+			{
+				_offlineTabsTimer.Dispose();
+				_offlineTabsTimer = null;
+			}
+
 			foreach (IssueMonitor defaultIssueMonitor in _defaultIssueMonitors)
 			{
 				ReleaseIssueMonitor(defaultIssueMonitor);
@@ -823,18 +844,186 @@ namespace UnrealGameSync
 				workspace.RetryP4XOffline();
 				return;
 			}
-			CreateErrorPanel(tabIdx, workspace.SelectedProject, message, TabControl.GetSelectedTabIndex() == tabIdx);
+			CreateErrorPanel(tabIdx, workspace.SelectedProject, message, TabControl.GetSelectedTabIndex() == tabIdx, offline: true);
+		}
+
+		/// <summary>
+		/// Looks at the tabs of the projects that failed to open (<see cref="BeginOfflineLook"/>)
+		/// </summary>
+		void PollOfflineTabs()
+		{
+			// A modal dialog (eg. Retry, or the settings of a project) may be replacing a tab
+			if (IsDisposed || (IsHandleCreated && !IsWindowEnabled(Handle)))
+			{
+				return;
+			}
+			for (int idx = 0; idx < TabControl.GetTabCount(); idx++)
+			{
+				if (TabControl.GetTabData(idx) is ErrorPanel panel)
+				{
+					BeginOfflineLook(panel);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Looks at the workspace of a project that failed to open, on a thread of the pool, for a p4x virtual workspace that isn't
+		/// mounted: its tab is marked offline, and once the project file is back the project is opened again in the background
+		/// (<see cref="ReopenOfflineProject"/>). Each tab has its own look, so that a folder that doesn't answer holds back its own
+		/// tab only. Nothing here touches a folder on the UI thread: the folder of a virtual workspace whose service hung blocks
+		/// every file call. A project whose local path isn't known isn't looked at.
+		/// </summary>
+		/// <param name="panel">The tab of the project</param>
+		void BeginOfflineLook(ErrorPanel panel)
+		{
+			string? localPath = panel.LocalPath;
+			if (localPath == null || panel.Looking || panel.Reopening)
+			{
+				return;
+			}
+
+			panel.Looking = true;
+			Task.Run(() => GetOfflineProjectState(localPath)).ContinueWith(task =>
+			{
+				panel.Looking = false;
+				if (IsDisposed || !task.IsCompletedSuccessfully || panel.Reopening || TabControl.FindTabIndex(panel) == -1)
+				{
+					return;
+				}
+
+				(bool offline, bool exists) = task.Result;
+				if (offline)
+				{
+					panel.Offline = true;
+				}
+				else if (panel.Offline && exists)
+				{
+					ReopenOfflineProject(panel);
+				}
+			}, TaskScheduler.FromCurrentSynchronizationContext());
+		}
+
+		/// <summary>
+		/// Whether a project is in a p4x virtual workspace that isn't mounted, and whether its file exists
+		/// </summary>
+		/// <param name="localPath">The local path of the project file</param>
+		static (bool Offline, bool Exists) GetOfflineProjectState(string localPath)
+		{
+			try
+			{
+				FileReference file = new FileReference(localPath);
+				return (UnrealGameSync.P4X.P4XWorkspace.IsOffline(file.Directory, null), FileReference.Exists(file));
+			}
+			catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is IOException || ex is UnauthorizedAccessException)
+			{
+				return (false, false);
+			}
+		}
+
+		/// <summary>
+		/// Opens the project of a tab again, whose p4x virtual workspace is mounted again, without the dialog of
+		/// <see cref="TryOpenProject(UserSelectedProjectSettings, int, OpenProjectOptions)"/>: the settings of the project are read
+		/// in the background, and the tab is replaced when they are. A project that can't be opened shows its error in the tab.
+		/// </summary>
+		/// <param name="panel">The tab of the project</param>
+		void ReopenOfflineProject(ErrorPanel panel)
+		{
+			UserSelectedProjectSettings project = panel.SelectedProject;
+			_logger.LogInformation("The p4x virtual workspace of {Project} is mounted again; opening the project", project);
+
+			panel.Offline = false;
+			panel.Reopening = true;
+
+			ILogger<OpenProjectInfo> projectLogger = _serviceProvider.GetRequiredService<ILogger<OpenProjectInfo>>();
+			PerforceSettings perforceSettings = Utility.OverridePerforceSettings(_defaultPerforceSettings, project.ServerAndPort, project.UserName);
+			// Stops reading the settings when the tab is closed or replaced, eg. by another project of the same workspace
+			CancellationToken cancellationToken = panel.Closed;
+
+			async Task<OpenProjectInfo> DetectSettingsAsync()
+			{
+				using IPerforceConnection perforce = await PerforceConnection.CreateAsync(perforceSettings, projectLogger);
+
+				// Logs in as PerforceModalTask does, without asking for a password
+				string? password = perforceSettings.Password;
+				PerforceResponse<LoginRecord> response = String.IsNullOrEmpty(password)
+					? await perforce.TryGetLoginStateAsync(cancellationToken)
+					: await perforce.TryLoginAsync(PerforceModalTask.LoginOptions, null, password, null, cancellationToken);
+				if (!response.Succeeded)
+				{
+					throw new PerforceLoginException(response);
+				}
+
+				return await OpenProjectWindow.DetectSettingsAsync(perforce, project, _settings, false, projectLogger, cancellationToken);
+			}
+
+			Task.Run(DetectSettingsAsync, cancellationToken).ContinueWith(task =>
+			{
+				panel.Reopening = false;
+
+				OpenProjectInfo? openProjectInfo = task.IsCompletedSuccessfully ? task.Result : null;
+
+				int tabIdx = IsDisposed ? -1 : TabControl.FindTabIndex(panel);
+				if (tabIdx == -1)
+				{
+					openProjectInfo?.WorkspaceStateWrapper.Dispose();
+					return;
+				}
+				// A modal dialog is running: the project is opened on a later look instead
+				if (IsHandleCreated && !IsWindowEnabled(Handle))
+				{
+					openProjectInfo?.WorkspaceStateWrapper.Dispose();
+					panel.Offline = true;
+					return;
+				}
+
+				if (openProjectInfo != null)
+				{
+					int newTabIdx = TryOpenProject(openProjectInfo, tabIdx, OpenProjectOptions.Quiet);
+					if (newTabIdx != tabIdx)
+					{
+						// No tab was made of the settings
+						openProjectInfo.WorkspaceStateWrapper.Dispose();
+
+						// The project was opened in another tab in the meantime: this one has nothing left to show
+						tabIdx = TabControl.FindTabIndex(panel);
+						if (newTabIdx != -1 && tabIdx != -1)
+						{
+							TabControl.RemoveTab(tabIdx);
+						}
+					}
+				}
+				else if (!task.IsCanceled)
+				{
+					CreateErrorPanel(tabIdx, project, new ModalTask<OpenProjectInfo>(task), TabControl.GetSelectedTabIndex() == tabIdx);
+				}
+			}, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
 		}
 
 		[DllImport("user32.dll")]
 		[return: MarshalAs(UnmanagedType.Bool)]
 		private static extern bool IsWindowEnabled(IntPtr hWnd);
 
-		private void CreateErrorPanel(int replaceTabIdx, UserSelectedProjectSettings project, string message, bool selectTab = true)
+		/// <summary>
+		/// Shows the error of a project that failed to open in a tab, which opens the project again by itself when the error is
+		/// that its p4x virtual workspace isn't mounted
+		/// </summary>
+		private void CreateErrorPanel(int replaceTabIdx, UserSelectedProjectSettings project, ModalTask task, bool selectTab = true)
+		{
+			FileReference? offlineProjectFile = (task.Exception as UserErrorException)?.OfflineProjectFile;
+			CreateErrorPanel(replaceTabIdx, project, task.Error, selectTab, offlineProjectFile != null, offlineProjectFile?.FullName);
+		}
+
+		private void CreateErrorPanel(int replaceTabIdx, UserSelectedProjectSettings project, string message, bool selectTab = true, bool offline = false, string? localPath = null)
 		{
 			_logger.LogError("{Error}", message ?? "Unknown error");
 
-			ErrorPanel errorPanel = new ErrorPanel(project);
+			if (offline)
+			{
+				message += "\nUGS opens the project again by itself once it's mounted.";
+			}
+
+			ErrorPanel errorPanel = new ErrorPanel(project) { Offline = offline };
+			errorPanel.LocalPath ??= localPath;
 			errorPanel.Parent = TabPanel;
 			errorPanel.BorderStyle = BorderStyle.FixedSingle;
 			errorPanel.BackColor = Theme.BackgroundColor;
@@ -909,6 +1098,9 @@ namespace UnrealGameSync
 			}
 
 			BeginReadCachedWorkspaceInfo(project);
+
+			// Without waiting for the timer: a workspace that is mounted again before the first look isn't seen offline
+			BeginOfflineLook(errorPanel);
 
 			UpdateProgress();
 		}
@@ -1363,7 +1555,7 @@ namespace UnrealGameSync
 			{
 				if (settingsTask != null)
 				{
-					CreateErrorPanel(replaceTabIdx, project, settingsTask.Error);
+					CreateErrorPanel(replaceTabIdx, project, settingsTask);
 				}
 				return -1;
 			}

@@ -2,6 +2,7 @@
 
 using System;
 using System.Drawing;
+using System.Threading;
 
 namespace UnrealGameSync
 {
@@ -10,6 +11,8 @@ namespace UnrealGameSync
 		public ErrorPanel(UserSelectedProjectSettings inSelectedProject)
 		{
 			SelectedProject = inSelectedProject;
+			LocalPath = inSelectedProject.LocalPath;
+			Closed = _closedCancellationSource.Token;
 			SetProjectLogo(Properties.Resources.DefaultErrorLogo, false);
 		}
 
@@ -64,6 +67,47 @@ namespace UnrealGameSync
 		{
 			get;
 			private set;
+		}
+
+		/// <summary>
+		/// Whether the project is in a p4x virtual workspace that was seen offline since this tab was made: the owner opens the
+		/// project again once the workspace is mounted
+		/// </summary>
+		public bool Offline { get; set; }
+
+		/// <summary>
+		/// The local path of the project file, which tells whether its workspace is mounted: the one of the project, or the one
+		/// found when it failed to open; null when it isn't known
+		/// </summary>
+		public string? LocalPath { get; set; }
+
+		/// <summary>
+		/// Whether the owner is looking at the workspace of the project, on a thread of the pool
+		/// </summary>
+		public bool Looking { get; set; }
+
+		/// <summary>
+		/// Whether the owner is opening the project again in the background
+		/// </summary>
+		public bool Reopening { get; set; }
+
+		/// <summary>
+		/// Cancelled when the tab is closed or replaced, to stop the project being opened again in the background
+		/// </summary>
+		public CancellationToken Closed { get; }
+
+		readonly CancellationTokenSource _closedCancellationSource = new CancellationTokenSource();
+		bool _closed;
+
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing && !_closed)
+			{
+				_closed = true;
+				_closedCancellationSource.Cancel();
+				_closedCancellationSource.Dispose();
+			}
+			base.Dispose(disposing);
 		}
 	}
 }

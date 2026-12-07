@@ -57,6 +57,19 @@ namespace UnrealGameSync
 			return await CreateAsync(perforce, selectedProject, userSettings, generateP4Config, logger, cancellationToken);
 		}
 
+		/// <summary>
+		/// Fails when the project is in a p4x virtual workspace that isn't mounted, before its missing file or drive is taken for a
+		/// project that doesn't exist. The error names the project file, for the caller to open it again once it's mounted.
+		/// </summary>
+		/// <param name="projectFile">The local path of the project file</param>
+		static void ThrowIfOffline(FileReference projectFile)
+		{
+			if (P4X.P4XWorkspace.IsOffline(projectFile.Directory, null))
+			{
+				throw new UserErrorException(P4X.P4XWorkspace.GetOfflineMessage(projectFile.Directory)) { OfflineProjectFile = projectFile };
+			}
+		}
+
 		public static async Task<OpenProjectInfo> CreateAsync(IPerforceConnection defaultConnection, UserSelectedProjectSettings selectedProject, UserSettings userSettings, bool generateP4Config, ILogger<OpenProjectInfo> logger, CancellationToken cancellationToken)
 		{
 			using IDisposable? loggerScope = logger.BeginScope("Project {SelectedProject}", selectedProject.ToString());
@@ -106,6 +119,8 @@ namespace UnrealGameSync
 
 					// Use the path as the selected filename
 					newSelectedFileName = new FileReference(selectedProject.LocalPath!);
+
+					ThrowIfOffline(newSelectedFileName);
 
 					// Make sure the project exists
 					if (!FileReference.Exists(newSelectedFileName))
@@ -160,6 +175,8 @@ namespace UnrealGameSync
 
 					newSelectedClientFileName = records[0].ClientFile;
 				}
+
+				ThrowIfOffline(newSelectedFileName);
 
 				// Make sure the drive containing the project exists, to prevent other errors down the line
 				string pathRoot = Path.GetPathRoot(newSelectedFileName.FullName)!;
@@ -219,8 +236,12 @@ namespace UnrealGameSync
 				// couldn't mount the workspace on it then
 				if (P4X.P4XWorkspace.IsOffline(branchDirectoryName, perforceSettings.ClientName))
 				{
-					throw new UserErrorException(P4X.P4XWorkspace.GetOfflineMessage(branchDirectoryName));
+					throw new UserErrorException(P4X.P4XWorkspace.GetOfflineMessage(branchDirectoryName)) { OfflineProjectFile = newSelectedFileName };
 				}
+
+				// Saving the settings can't be interrupted: an open that was cancelled, eg. because another project of the workspace
+				// was opened in its place, must not write its own over those
+				cancellationToken.ThrowIfCancellationRequested();
 
 				UserWorkspaceSettings userWorkspaceSettings = userSettings.FindOrAddWorkspaceSettings(branchDirectoryName, perforceSettings.ServerAndPort, perforceSettings.UserName, perforceSettings.ClientName!, branchPath, projectPath, selectedProject.LocalPath ?? String.Empty, logger);
 
