@@ -2,6 +2,9 @@
 
 #include "AIAssistantAgentTransBuffer.h"
 
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
+
 #include "AIAssistantAgentCaptureTransaction.h"
 #include "AIAssistantAgentUndoRecords.h"
 #include "AIAssistantLog.h"
@@ -43,9 +46,35 @@ void UAIAssistantAgentTransBuffer::SetOnReset(TFunction<void()> InOnReset)
 	OnReset = MoveTemp(InOnReset);
 }
 
+void UAIAssistantAgentTransBuffer::SetEditorBuffer(UTransactor* InEditorBuffer)
+{
+	EditorBuffer = InEditorBuffer;
+}
+
+UTransactor* UAIAssistantAgentTransBuffer::GetEditorBuffer() const
+{
+	return EditorBuffer.Get();
+}
+
 void UAIAssistantAgentTransBuffer::Reset(const FText& Reason)
 {
 	Super::Reset(Reason);
+	UTransactor* const EditorsOwnBuffer = EditorBuffer.Get();
+	if (GEditor && GEditor->Trans == this && EditorsOwnBuffer && EditorsOwnBuffer != this)
+	{
+		if (EditorsOwnBuffer->IsActive())
+		{
+			// Reset cancels an open transaction through GUndo, which names this buffer's
+			// transaction rather than the editor's.
+			UE_LOGF(LogAIAssistant, Warning,
+				"Agent transaction buffer: the editor reset undo during an agent tool call, but "
+				"its own undo buffer has a transaction open, so that history was kept");
+		}
+		else
+		{
+			EditorsOwnBuffer->Reset(Reason);
+		}
+	}
 	if (OnReset)
 	{
 		OnReset();

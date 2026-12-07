@@ -5,6 +5,7 @@
 #include "Editor/TransBuffer.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "AIAssistantAgentTransBuffer.generated.h"
 
@@ -48,8 +49,25 @@ public:
 	/** Set what runs after each reset of this buffer. A reset empties the buffer but not the record store. */
 	void SetOnReset(TFunction<void()> InOnReset);
 
+	/**
+	 * Set the editor's own undo buffer, which a span sets aside while this buffer is
+	 * installed. Kept after the call closes, since the buffer can stay installed until
+	 * its span ends.
+	 *
+	 * @param InEditorBuffer The editor's buffer, or null. Held weakly.
+	 */
+	void SetEditorBuffer(UTransactor* InEditorBuffer);
+
+	/** @return The buffer set with SetEditorBuffer, or null if none was set or it is gone. */
+	UTransactor* GetEditorBuffer() const;
+
 	//~ Begin UTransactor Interface.
 	virtual int32 Begin(const TCHAR* SessionContext, const FText& Description) override;
+	/**
+	 * Also resets the editor's own buffer while this buffer is installed: the editor
+	 * resets undo through GEditor->Trans, and history left in its own buffer keeps what
+	 * it recorded alive, such as the world a map load or new map replaces.
+	 */
 	virtual void Reset(const FText& Reason) override;
 	virtual bool Undo(bool bCanRedo = true) override;
 	virtual bool Redo() override;
@@ -61,4 +79,7 @@ private:
 
 	/** Runs after each reset of this buffer. */
 	TFunction<void()> OnReset;
+
+	/** The editor's own buffer, reset with this one while this one is installed. */
+	TWeakObjectPtr<UTransactor> EditorBuffer;
 };

@@ -319,6 +319,16 @@ private:
 	 */
 	void DropHoldersOfObjectsWithin(const UObject& Outer, const FString& Reason);
 
+	/**
+	 * The editor's own undo buffer, as opposed to an agent call's. Inside a span
+	 * GEditor->Trans names that span's call buffer, so that buffer's record of
+	 * the editor's buffer is used instead.
+	 *
+	 * @return The editor's buffer, or null when there is no editor or the
+	 *         installed call buffer's record of it is gone.
+	 */
+	UTransactor* FindEditorsOwnBuffer() const;
+
 	/** Drop what a capturing call recorded and created so far, keeping those changes for good. Its later spans record into the emptied store. */
 	void DropToolCallRecordsSoFar(const FString& ToolCallId);
 
