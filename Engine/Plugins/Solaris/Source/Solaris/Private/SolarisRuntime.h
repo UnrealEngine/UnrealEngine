@@ -192,7 +192,7 @@ private:
 		FSolarisAddDiagnosticEntry&& AddDiagnosticEntry);
 #endif
 	UPackage* CreateNewUClassPackage(const TCHAR* UClassPackagePath);
-	AUTORTFM_DISABLE void OnContentPathDismounted(const FString& RootPath, const FString& RelativeContentPath);
+	void OnContentPathDismounted(const FString& RootPath, const FString& RelativeContentPath);
 
 	AUTORTFM_DISABLE void EnsureCompiledPackageRegistryExists();
 

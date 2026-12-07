@@ -737,13 +737,13 @@ public:
 	static COREUOBJECT_API void IteratePackagesInDirectory(const FString& RootDir, const FPackageNameStatVisitor& Visitor);
 
 	/** Event triggered when a MountPoint is mounted. */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FMountPointEvent, const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint)
+	using FMountPointEvent = TMulticastDelegate<void(const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint), FTransactionallySafeDelegateUserPolicy>;
 	static FMountPointEvent& OnMountPointMounted()
 	{
 		return OnMountPointMountedEvent;
 	}
 	/** Legacy event triggered when a MountPoint is mounted; passes strings instead of IMountPoint. */
-	DECLARE_MULTICAST_DELEGATE_TwoParams( FOnContentPathMountedEvent, const FString& /* Asset path */, const FString& /* ContentPath */ );
+	using FOnContentPathMountedEvent = TMulticastDelegate<void(const FString& RootPath, const FString& RelativeContentPath), FTransactionallySafeDelegateUserPolicy>;
 	static FOnContentPathMountedEvent& OnContentPathMounted()
 	{
 		return OnContentPathMountedEvent;
@@ -755,7 +755,7 @@ public:
 		return OnMountPointDismountedEvent;
 	}
 	/** Legacy event triggered when a MountPoint is dismounted; passes strings instead of IMountPoint. */
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnContentPathDismountedEvent, const FString& /* Asset path */, const FString& /* ContentPath */ );
+	using FOnContentPathDismountedEvent = TMulticastDelegate<void(const FString& RootPath, const FString& RelativeContentPath), FTransactionallySafeDelegateUserPolicy>;
 	static FOnContentPathDismountedEvent& OnContentPathDismounted()
 	{
 		return OnContentPathDismountedEvent;

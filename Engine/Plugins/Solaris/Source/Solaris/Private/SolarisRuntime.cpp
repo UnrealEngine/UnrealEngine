@@ -788,7 +788,7 @@ void FSolarisRuntime::LoadCookedVersePackagesForHotReload()
 		}
 
 		LoadRequestIds.Add(LoadPackageAsync(UPackageName.ToString(), FLoadPackageAsyncDelegate::CreateLambda(
-			[WeakThis = AsWeak()](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+			[WeakThis = AsWeak()] AUTORTFM_OPEN (const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
 			{
 				if (Result != EAsyncLoadingResult::Succeeded)
 				{
@@ -954,10 +954,13 @@ void FSolarisRuntime::ProcessReinstancingQueue()
 
 void FSolarisRuntime::OnContentPathDismounted(const FString& RootPath, const FString& RelativeContentPath)
 {
-	// Attempt to remove any potentially existing debug data for this mount point
 	FName MountPointName(RootPath.StartsWith(TEXT("/")) ? RootPath.Mid(1, RootPath.Len() - 2) : RootPath);
 
-	ReleasePackage({ MountPointName });
+	// Package release cannot be undone if the dismount transaction aborts.
+	UE_AUTORTFM_ONCOMMIT(this, MountPointName)
+	{
+		ReleasePackage({ MountPointName });
+	};
 }
 
 void FSolarisRuntime::EnsureCompiledPackageRegistryExists()

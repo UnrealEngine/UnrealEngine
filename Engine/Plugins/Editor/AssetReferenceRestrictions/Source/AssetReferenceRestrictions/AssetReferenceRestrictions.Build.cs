@@ -6,6 +6,9 @@ namespace UnrealBuildTool.Rules
 	{
         public AssetReferenceRestrictions(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// This module subscribes to FPackageName::OnMountPointMounted and FPackageName::OnMountPointDismounted. Both events can be broadcast inside an AutoRTFM transaction.
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
                 {

@@ -7,6 +7,9 @@ namespace UnrealBuildTool.Rules
 	{
 		public PythonScriptPlugin(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// This module subscribes to FPackageName::OnContentPathMounted and FPackageName::OnMountPointDismounted. Both events can be broadcast inside an AutoRTFM transaction.
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
 					"AsyncFunctionResult",

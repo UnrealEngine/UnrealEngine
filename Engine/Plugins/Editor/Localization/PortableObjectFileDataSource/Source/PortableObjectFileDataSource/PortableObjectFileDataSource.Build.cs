@@ -6,6 +6,9 @@ namespace UnrealBuildTool.Rules
 	{
 		public PortableObjectFileDataSource(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// This module subscribes to FPackageName::OnContentPathMounted, which can be broadcast inside an AutoRTFM transaction.
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 			ShortName = "POFileDataSource";
 
 			PublicDependencyModuleNames.AddRange(

@@ -6,6 +6,9 @@ namespace UnrealBuildTool.Rules
 	{
 		public FileSandboxCore(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// This module subscribes to FPackageName::OnContentPathMounted, which can be broadcast inside an AutoRTFM transaction.
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
