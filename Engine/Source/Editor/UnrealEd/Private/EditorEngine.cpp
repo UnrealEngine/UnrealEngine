@@ -263,9 +263,6 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "ComponentRecreateRenderStateContext.h"
-#include "RenderTargetPool.h"
-#include "RenderGraphBuilder.h"
-#include "CustomResourcePool.h"
 #include "ToolMenus.h"
 #include "IToolMenusEditorModule.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -2656,13 +2653,6 @@ void UEditorEngine::Tick(const FEngineTickContext& TickContext)
 
 	// Update constraints if dirtied.
 	EditorContext.World()->UpdateConstraintActors();
-
-	ENQUEUE_RENDER_COMMAND(TickPoolElements)([](FRHICommandListImmediate& RHICmdList)
-	{
-		GRenderTargetPool.TickPoolElements();
-		FRDGBuilder::TickPoolElements();
-		ICustomResourcePool::TickPoolElements(RHICmdList);
-	});
 
 	// After the play world has ticked, see if a request was made to end pie
 	if (bEndPlayMapThisFrame)

@@ -9,6 +9,7 @@
 #include "Engine/Engine.h"
 #include "EngineModule.h"
 #include "Misc/App.h"
+#include "RenderFrameBoundary.h"
 #include "RenderingThread.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphEvent.h"
@@ -135,6 +136,12 @@ void CommandletHelpers::TickEngine(UWorld* InWorld, double InDeltaTime)
 
 	// Tick the engine.
 	GEngine->Tick(FEngineTickContext{ .DeltaSeconds = static_cast<float>(FApp::GetDeltaTime()), .bIdleMode = false });
+
+	// This loop never ends a render thread frame, which is where the resource pools age.
+	ENQUEUE_RENDER_COMMAND(TickResourcePools)([](FRHICommandListImmediate& RHICmdList)
+	{
+		UE::RenderCore::TickResourcePools(RHICmdList);
+	});
 
 	// Finalize any completed async asset compilations (shader maps, static meshes, textures, ...)
 	FAssetCompilingManager::Get().ProcessAsyncTasks(/*bLimitExecutionTime=*/true);

@@ -30,6 +30,7 @@
 #include "Engine/UserInterfaceSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
+#include "RenderFrameBoundary.h"
 #include "RenderingThread.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMoviePlayer, Log, All);
@@ -794,6 +795,7 @@ void FDefaultGameMoviePlayer::WaitForMovieToFinish(bool bAllowEngineTick)
 					{
 						GFrameCounterRenderThread = CurrentFrameCounter;
 						GFrameNumberRenderThread++;
+						UE::RenderCore::TickResourcePools(RHICmdList); // this loop never ends a render thread frame
 						InMoviePlayer->TickStreamer(RHICmdList, DeltaTime);
 					}
 				);

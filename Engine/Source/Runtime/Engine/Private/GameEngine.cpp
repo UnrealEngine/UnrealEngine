@@ -66,9 +66,7 @@
 #include "DynamicResolutionProxy.h"
 #include "DynamicResolutionState.h"
 #include "MoviePlayerProxy.h"
-#include "RenderTargetPool.h"
 #include "RenderGraphBuilder.h"
-#include "CustomResourcePool.h"
 #include "ComponentRecreateRenderStateContext.h"
 
 #if PLATFORM_WINDOWS
@@ -2174,13 +2172,6 @@ void UGameEngine::Tick(const FEngineTickContext& TickContext)
 		SCOPE_TIME_GUARD(TEXT("UGameEngine::Tick - Update Audio"));
 		GameAudioDeviceManager->UpdateActiveAudioDevices(bIsAnyNonPreviewWorldUnpaused);
 	}
-
-	ENQUEUE_RENDER_COMMAND(TickPoolElements, LoopTick)([](FRHICommandListImmediate& RHICmdList)
-	{			
-		GRenderTargetPool.TickPoolElements();
-		FRDGBuilder::TickPoolElements();
-		ICustomResourcePool::TickPoolElements(RHICmdList);
-	});
 
 	if (bRenderingSuspended)
 	{

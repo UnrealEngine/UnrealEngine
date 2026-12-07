@@ -17,6 +17,8 @@
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "IPAddress.h"
+#include "RenderFrameBoundary.h"
+#include "RenderingThread.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FileServerCommandlet)
 
@@ -102,6 +104,12 @@ int32 UFileServerCommandlet::Main( const FString& Params )
 	{
 		GEngine->UpdateTimeAndHandleMaxTickRate();
 		GEngine->Tick(FEngineTickContext{ .DeltaSeconds = static_cast<float>(FApp::GetDeltaTime()), .bIdleMode = false });
+
+		// This loop never ends a render thread frame, which is where the resource pools age.
+		ENQUEUE_RENDER_COMMAND(TickResourcePools)([](FRHICommandListImmediate& RHICmdList)
+		{
+			UE::RenderCore::TickResourcePools(RHICmdList);
+		});
 
 		// tick the directory watcher
 		FDirectoryWatcherModule& DirectoryWatcherModule = FModuleManager::Get().LoadModuleChecked<FDirectoryWatcherModule>(TEXT("DirectoryWatcher"));

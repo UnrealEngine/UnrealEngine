@@ -14,6 +14,8 @@
 #include "Engine/Engine.h"
 #include "HAL/PlatformProcess.h"
 #include "Modules/ModuleManager.h"
+#include "RenderFrameBoundary.h"
+#include "RenderingThread.h"
 #if WITH_AUTOMATION_WORKER
 #include "IAutomationWorkerModule.h"
 #endif
@@ -82,6 +84,12 @@ int32 UModularTestCommandlet::Main(const FString& Params)
 		LastTime = CurrentTime;
 
 		GEngine->Tick(FEngineTickContext{ .DeltaSeconds = static_cast<float>(FApp::GetDeltaTime()), .bIdleMode = false });
+
+		// This loop never ends a render thread frame, which is where the resource pools age.
+		ENQUEUE_RENDER_COMMAND(TickResourcePools)([](FRHICommandListImmediate& RHICmdList)
+		{
+			UE::RenderCore::TickResourcePools(RHICmdList);
+		});
 		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 		FTSTicker::GetCoreTicker().Tick(FApp::GetDeltaTime());
 		AutomationWorker.Tick();

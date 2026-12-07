@@ -217,6 +217,7 @@
 	#include "Internationalization/EnginePackageLocalizationCache.h"
 	#include "Rendering/SlateRenderer.h"
 	#include "RenderFrame.h"
+	#include "RenderFrameBoundary.h"
 	#include "Layout/WidgetPath.h"
 	#include "Framework/Application/SlateApplication.h"
 	#include "IMessagingModule.h"
@@ -1438,12 +1439,12 @@ void FEngineLoop::Tick()
 			// Uses _NOMARKER to avoid intersecting "BeginFrame" scope with the "Frame" breadcrumb from BeginFrameRenderThread().
 			ENQUEUE_RENDER_COMMAND_NOMARKER(BeginFrame)([CurrentFrameCounter](FRHICommandListImmediate& RHICmdList)
 			{
-				BeginFrameRenderThread(RHICmdList, CurrentFrameCounter);
+				UE::RenderCore::BeginFrameRenderThread(RHICmdList, CurrentFrameCounter);
 			});
 #else // WITH_RHI_BREADCRUMBS
 			ENQUEUE_RENDER_COMMAND(BeginFrame)([CurrentFrameCounter](FRHICommandListImmediate& RHICmdList)
 			{
-				BeginFrameRenderThread(RHICmdList, CurrentFrameCounter);
+				UE::RenderCore::BeginFrameRenderThread(RHICmdList, CurrentFrameCounter);
 			});
 #endif // WITH_RHI_BREADCRUMBS
 
@@ -1918,7 +1919,7 @@ void FEngineLoop::Tick()
 			ENQUEUE_RENDER_COMMAND(EndFrame)(
 				[CurrentFrameCounter](FRHICommandListImmediate& RHICmdList)
 				{
-					EndFrameRenderThread(RHICmdList, CurrentFrameCounter);
+					UE::RenderCore::EndFrameRenderThread(RHICmdList, CurrentFrameCounter);
 				});
 		}
 

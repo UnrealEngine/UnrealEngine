@@ -20,9 +20,11 @@
 #include "Misc/App.h"
 #include "PipelineStateCache.h"
 #include "PixelFormat.h"
+#include "RenderFrameBoundary.h"
 #include "RenderingThread.h"
 #include "RHI.h"
 #include "RHICommandList.h"
+#include "Stats/ThreadIdleStats.h"
 #include "Templates/Function.h"
 
 namespace UE::MainLoop
@@ -214,8 +216,12 @@ static void PresentViewportStep(FContext& Context)
 	}
 	RHITick(float(FApp::GetDeltaTime()));
 	ENQUEUE_RENDER_COMMAND(MainLoopPresentViewport)(
-		[Viewport = RenderWindow.Viewport, bLockToVsync = RenderWindow.Settings.bLockToVsync, &Draw = RenderWindow.Settings.Draw](FRHICommandListImmediate& RHICmdList)
+		[Viewport = RenderWindow.Viewport, bLockToVsync = RenderWindow.Settings.bLockToVsync, &Draw = RenderWindow.Settings.Draw, FrameCounter = GFrameCounter](FRHICommandListImmediate& RHICmdList)
 		{
+			GFrameCounterRenderThread = FrameCounter;
+			UE::RenderCore::BeginFrameRenderThread(RHICmdList, FrameCounter);
+			// BeginFrameRenderThread ended the critical path; drawing is on it again, as the scene renderer marks it in the engine.
+			UE::Stats::FThreadIdleStats::BeginCriticalPath();
 			FTextureRHIRef BackBuffer = RHIGetViewportBackBuffer(Viewport);
 			RHICmdList.Transition(FRHITransitionInfo(BackBuffer, ERHIAccess::Unknown, ERHIAccess::RTV));
 			RHICmdList.BeginRenderPass(FRHIRenderPassInfo(BackBuffer, ERenderTargetActions::Clear_Store), TEXT("MainLoopViewport"));
@@ -226,7 +232,7 @@ static void PresentViewportStep(FContext& Context)
 			RHICmdList.EndRenderPass();
 			RHICmdList.Transition(FRHITransitionInfo(BackBuffer, ERHIAccess::RTV, ERHIAccess::Present));
 			RHICmdList.EndDrawingViewport(Viewport, FRHIPresentArgs(true, bLockToVsync));
-			RHICmdList.EndFrame();
+			UE::RenderCore::EndFrameRenderThread(RHICmdList, FrameCounter);
 		});
 	FFrameEndSync::Sync(FFrameEndSync::EFlushMode::EndFrame);
 }

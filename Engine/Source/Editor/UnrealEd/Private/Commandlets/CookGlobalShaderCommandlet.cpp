@@ -19,6 +19,8 @@
 #include "DirectoryWatcherModule.h"
 #include "IDirectoryWatcher.h"
 #include "Modules/ModuleManager.h"
+#include "RenderFrameBoundary.h"
+#include "RenderingThread.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCookGlobalShaders, Log, All);
 
@@ -193,6 +195,12 @@ void UCookGlobalShadersCommandlet::CookGlobalShadersOnDirectoriesChanges()
 	{
 		GEngine->UpdateTimeAndHandleMaxTickRate();
 		GEngine->Tick(FEngineTickContext{ .DeltaSeconds = static_cast<float>(FApp::GetDeltaTime()), .bIdleMode = false });
+
+		// This loop never ends a render thread frame, which is where the resource pools age.
+		ENQUEUE_RENDER_COMMAND(TickResourcePools)([](FRHICommandListImmediate& RHICmdList)
+		{
+			UE::RenderCore::TickResourcePools(RHICmdList);
+		});
 		
 		// tick the directory watcher
 		DirectoryWatcherModule.Get()->Tick(static_cast<float>(FApp::GetDeltaTime()));
