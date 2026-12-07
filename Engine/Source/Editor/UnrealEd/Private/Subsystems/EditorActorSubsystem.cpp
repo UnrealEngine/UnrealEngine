@@ -2965,6 +2965,13 @@ TArray<AActor*> UEditorActorSubsystem::DuplicateActors(const TArray<AActor*>& Ac
 		ToLevel = ToWorld->GetCurrentLevel();
 	}
 
+	// Duplication is the UnrealEd engine's copy and paste; an editor host with a plain UEditorEngine has none
+	if (!GUnrealEd)
+	{
+		UE_LOGF(LogUtils, Error, "DuplicateActors. Duplicating actors needs the full editor engine, which this process does not run.");
+		return TArray<AActor*>();
+	}
+
 	FEditorDelegates::OnDuplicateActorsBegin.Broadcast();
 
 	TArray<AActor*> NewActors;

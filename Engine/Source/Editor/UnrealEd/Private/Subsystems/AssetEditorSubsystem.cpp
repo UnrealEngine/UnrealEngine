@@ -19,6 +19,7 @@
 #include "Settings/EditorLoadingSavingSettings.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "PackageTools.h"
 #include "UObject/PackageReload.h"
@@ -522,8 +523,8 @@ bool UAssetEditorSubsystem::OpenEditorForAsset(UObject* Asset, const EToolkitMod
 	FText ErrorMessage;
 	if(!CanOpenEditorForAsset(Asset, OpenedMethod, &ErrorMessage))
 	{
-		// We also log the error if the asset was null
-		if(!Asset)
+		// Log the errors no notification can show
+		if (!Asset || !FSlateApplication::IsInitialized())
 		{
 			UE_LOGF(LogAssetEditorSubsystem, Error, "%ls", *ErrorMessage.ToString());
 		}
@@ -679,6 +680,12 @@ bool UAssetEditorSubsystem::OpenEditorForAssets_Advanced(const TArray <UObject*>
 	else if (NumNullAssets > 0)
 	{
 		UE_LOGF(LogAssetEditorSubsystem, Error, "Opening Asset editor failed because of null asset");
+	}
+
+	if (Assets.Num() > 1 && !FSlateApplication::IsInitialized())
+	{
+		UE_LOGF(LogAssetEditorSubsystem, Error, "Opening asset editors for %d assets failed because this process has no editor UI", Assets.Num());
+		return false;
 	}
 
 	if (Assets.Num() == 1)
@@ -1605,6 +1612,16 @@ bool UAssetEditorSubsystem::CanOpenEditorForAsset(UObject* Asset, const EAssetTy
 			*OutErrorMsg = LOCTEXT("AssetNull", "Opening Asset editor failed because asset is null");
 		}
 		
+		return false;
+	}
+
+	// Asset editors are Slate UI, which commandlets and other hosts without the editor UI don't have
+	if (!FSlateApplication::IsInitialized())
+	{
+		if (OutErrorMsg)
+		{
+			*OutErrorMsg = FText::Format(LOCTEXT("NoEditorUI", "Opening an asset editor for {0} failed because this process has no editor UI"), FText::FromString(Asset->GetPathName()));
+		}
 		return false;
 	}
 	
