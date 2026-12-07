@@ -98,8 +98,9 @@ void FNiagaraEditApiScriptsSpec::Define()
 		Caller->SetUsage(ENiagaraScriptUsage::Module);
 		UNiagaraScriptFactoryNew::InitializeScript(Caller.Get());
 		UNiagaraScriptSource* CallerSource = Cast<UNiagaraScriptSource>(Caller->GetLatestSource());
-		if (!TestTrue(TEXT("The calling module has a graph"), CallerSource != nullptr && CallerSource->NodeGraph != nullptr))
+		if (CallerSource == nullptr || CallerSource->NodeGraph == nullptr)
 		{
+			AddError(TEXT("The calling module has no graph"));
 			return;
 		}
 		FGraphNodeCreator<UNiagaraNodeFunctionCall> Creator(*CallerSource->NodeGraph);
