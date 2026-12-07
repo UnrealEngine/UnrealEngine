@@ -70,24 +70,39 @@ UDeformableAsset* UDeformableComponent::GetAsset() const
 
 void UDeformableComponent::ResetConfigProperties()
 {
-	DeformableSimulationProperties.Reset();
 	if (IsRegistered())
 	{
 		if (GetAsset())
 		{
 			const int32 NumDeformableSimulationModels = GetAsset()->GetNumSimulationModels();
-			DeformableSimulationProperties.SetNum(NumDeformableSimulationModels);
+			DeformableSimulationProperties.SetNum(NumDeformableSimulationModels);  // Keeps the existing interactors, so cached references survive a config reset
 
 			for (int32 ModelIndex = 0; ModelIndex < NumDeformableSimulationModels; ++ModelIndex)
 			{
-				DeformableSimulationProperties[ModelIndex].Initialize(GetAsset()->GetCollections(ModelIndex));
+				FChaosDeformableSimulationProperties& SimulationProperties = DeformableSimulationProperties[ModelIndex];
+
+				// Outered to the component, so cached references survive an Anim Blueprint recompile
+				if (!SimulationProperties.DeformableInteractor)
+				{
+					SimulationProperties.DeformableInteractor = NewObject<UDeformableAssetInteractor>(this, NAME_None, RF_Transient | RF_TextExportTransient);
+				}
+				SimulationProperties.Initialize(GetAsset()->GetCollections(ModelIndex));
 			}
 
+			if (!DeformableSolverProperties.DeformableInteractor)
+			{
+				DeformableSolverProperties.DeformableInteractor = NewObject<UDeformableAssetInteractor>(this, NAME_None, RF_Transient | RF_TextExportTransient);
+			}
 			DeformableSolverProperties.Initialize(GetAsset()->GetSolverPropertyCollections());
+		}
+		else
+		{
+			ReleaseSimulationProperties();
 		}
 	}
 	else
 	{
+		ReleaseSimulationProperties();
 		UE_LOGF(LogChaosDeformableAsset, Warning, "Chaos Deformable Component [%ls]: Trying to reset runtime config properties without being registered.", *GetName());
 	}
 }
@@ -192,6 +207,7 @@ void UDeformableComponent::SetSkinnedAssetAndUpdate(USkinnedAsset* InSkinnedAsse
 			UpdateComponentSpaceTransforms();
 
 			// Fill up the property collection with the new deformable asset properties
+			ReleaseSimulationProperties();  // Drops the previous asset's interactors rather than rebinding them to other models
 			ResetConfigProperties();
 
 			// Hard reset the simulation

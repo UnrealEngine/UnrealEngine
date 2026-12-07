@@ -79,23 +79,33 @@ UChaosClothAsset* UChaosClothComponent::GetClothAsset() const
 
 void UChaosClothComponent::ResetConfigProperties()
 {
-	ClothSimulationProperties.Reset();
-
 	if (IsRegistered())
 	{
 		if (GetAsset())
 		{
 			const int32 NumClothSimulationModels = GetAsset()->GetNumSimulationModels();
-			ClothSimulationProperties.SetNum(NumClothSimulationModels);
+			ClothSimulationProperties.SetNum(NumClothSimulationModels);  // Keeps the existing interactors, so cached references survive a config reset
 
 			for (int32 ModelIndex = 0; ModelIndex < NumClothSimulationModels; ++ModelIndex)
 			{
-				ClothSimulationProperties[ModelIndex].Initialize(GetAsset()->GetCollections(ModelIndex));
+				FChaosClothSimulationProperties& SimulationProperties = ClothSimulationProperties[ModelIndex];
+
+				// Outered to the component, so cached references survive an Anim Blueprint recompile
+				if (!SimulationProperties.ClothOutfitInteractor)
+				{
+					SimulationProperties.ClothOutfitInteractor = NewObject<UChaosClothAssetInteractor>(this, NAME_None, RF_Transient | RF_TextExportTransient);
+				}
+				SimulationProperties.Initialize(GetAsset()->GetCollections(ModelIndex));
 			}
+		}
+		else
+		{
+			ClothSimulationProperties.Reset();
 		}
 	}
 	else
 	{
+		ClothSimulationProperties.Reset();
 		UE_LOGF(LogChaosClothAsset, Warning, "Chaos Cloth Component [%ls]: Trying to reset runtime config properties without being registered.", *GetName());
 	}
 }
@@ -202,6 +212,7 @@ void UChaosClothComponent::SetSkinnedAssetAndUpdate(USkinnedAsset* InSkinnedAsse
 			UpdateComponentSpaceTransforms();
 
 			// Fill up the property collection with the new cloth asset properties
+			ClothSimulationProperties.Reset();  // Drops the previous asset's interactors rather than rebinding them to other models
 			ResetConfigProperties();
 
 			// Hard reset the simulation

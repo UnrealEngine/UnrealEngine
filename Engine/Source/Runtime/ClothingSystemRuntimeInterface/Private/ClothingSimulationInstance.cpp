@@ -17,6 +17,13 @@ FClothingSimulationInstance::FClothingSimulationInstance(USkeletalMeshComponent*
 	check(ClothingSimulation);
 	ClothingSimulation->Initialize();
 
+	if (ClothingSimulationInteractor)
+	{
+		// Outered to the component, so cached references survive an Anim Blueprint recompile
+		ClothingSimulationInteractor->SetFlags(RF_Transient | RF_TextExportTransient);
+		ClothingSimulationInteractor->Rename(nullptr, SkeletalMeshComponent, REN_DoNotDirty | REN_NonTransactional);
+	}
+
 	constexpr bool bIsInitialization = true;
 	FillContextAndPrepareTick(SkeletalMeshComponent, 0.f, bIsInitialization);
 
