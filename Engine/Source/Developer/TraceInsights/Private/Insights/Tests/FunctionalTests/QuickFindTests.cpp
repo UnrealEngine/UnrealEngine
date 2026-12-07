@@ -38,6 +38,8 @@
 
 #include <limits>
 
+#if WITH_AUTOMATION_TESTS
+
 namespace UE::Insights::Automation::QuickFindTests
 {
 
@@ -1303,3 +1305,5 @@ bool FQuickFindWidgetSuggestions::RunTest(const FString& Parameters)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights::Automation::QuickFindTests
+
+#endif // WITH_AUTOMATION_TESTS
