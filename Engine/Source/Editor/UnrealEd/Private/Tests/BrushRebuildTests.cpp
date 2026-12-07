@@ -192,7 +192,7 @@ bool FBrushRebuildScriptGuardsTest::RunTest(const FString& Parameters)
 	// Exercise the active-play guard without starting a PIE session in the automation runner.
 	{
 		TGuardValue<TObjectPtr<UWorld>> PlayWorldGuard(GEditor->PlayWorld, World);
-		AddExpectedError(TEXT("The Editor is currently in a play mode."), EAutomationExpectedErrorFlags::Contains, 1);
+		AddExpectedError(TEXT("not supported in play mode"), EAutomationExpectedErrorFlags::Contains, 1);
 
 		TestFalse(TEXT("Scripting remains blocked during play"), Subsystem->RebuildBrush(Brush, Builder));
 	}
