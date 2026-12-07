@@ -40,8 +40,10 @@
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "SceneView.h"
+#include "SceneViewExtension.h"
 #include "ScreenPass.h"
 #include "TextureResource.h"
+#include "UObject/ObjectKey.h"
 
 namespace UE::DisplayCluster::Bloom::Private
 {
@@ -55,6 +57,191 @@ namespace UE::DisplayCluster::Bloom::Private
 	// How far, in cm, a viewport may render from its map's eye and still get this bloom, and how far a camera's eye may be
 	// from the ViewPoint's for its inner frustum to read the ViewPoint's map.
 	static constexpr double MaxEyeDistance = 1.0;
+
+	static TAutoConsoleVariable<bool> CVarMapEngineTemporalAA(
+		TEXT("nDisplay.Bloom.MapEngineTemporalAA"),
+		true,
+		TEXT("With a bloom map's Temporal Anti-Aliasing on, its cube capture runs the engine's Temporal Anti-Aliasing.\n")
+		TEXT("0: the map averages its last Temporal Frames captures instead, each turned by a fraction of a texel."),
+		ECVF_Default);
+
+	/** Whether a map's capture was made for the engine's Temporal Anti-Aliasing (SpawnCapture). */
+	static bool IsEngineTemporalAACapture(const USceneCaptureComponentCube& InComponent)
+	{
+		return InComponent.CaptureSource == SCS_FinalColorHDR;
+	}
+
+	/**
+	 * Runs the engine's Temporal Anti-Aliasing in a map's cube capture and passes its scene color through in place of the
+	 * tonemapper, so the map keeps linear light; the views keep the project's anti-aliasing. The capture has eye adaptation
+	 * off, so its scene color carries no pre-exposure.
+	 */
+	class FMapCaptureViewExtension final : public FSceneViewExtensionBase
+	{
+	public:
+		FMapCaptureViewExtension(const FAutoRegister& AutoRegister)
+			: FSceneViewExtensionBase(AutoRegister)
+		{
+		}
+
+		/** Captures the scene now; a camera cut starts the capture's anti-aliasing over. */
+		void CaptureScene(USceneCaptureComponentCube& InOutComponent, bool bInCameraCut)
+		{
+			check(IsInGameThread());
+			CurrentCapture = FObjectKey(&InOutComponent);
+			bCameraCut = bInCameraCut;
+			InOutComponent.CaptureScene();
+			CurrentCapture = FObjectKey();
+		}
+
+		/** Forgets a capture about to be destroyed, whose view states may be reused by another. */
+		void ForgetCapture(const USceneCaptureComponentCube& InComponent)
+		{
+			check(IsInGameThread());
+			const FObjectKey Capture(&InComponent);
+			JitterPhases.Remove(Capture);
+
+			FScopeLock Lock(&MapViewsLock);
+			for (auto It = MapViews.CreateIterator(); It; ++It)
+			{
+				if (It.Value().Capture == Capture)
+				{
+					It.RemoveCurrent();
+				}
+			}
+		}
+
+		/**
+		 * Whether a cluster node's capture takes a camera cut this frame to bring its anti-aliasing's jitter in step with the
+		 * frame counter, which the nodes keep in step (frame-locked media relies on it). TAA steps through its samples one a
+		 * frame and starts over at a cut, so after a cut on a frame the counter divides by the number of samples, the nodes
+		 * that render the same map jitter it alike, whenever each started.
+		 */
+		bool UpdateJitterPhase(const USceneCaptureComponentCube& InComponent, bool bInCameraCut)
+		{
+			static const TConsoleVariableData<int32>* const TemporalAASamples = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.TemporalAASamples"));
+			const uint64 NumSamples = static_cast<uint64>(FMath::Clamp(TemporalAASamples ? TemporalAASamples->GetValueOnGameThread() : 8, 1, 255));
+
+			for (auto It = JitterPhases.CreateIterator(); It; ++It)
+			{
+				if (GFrameCounter > It.Value().LastFrame + JitterPhaseFramesKept)
+				{
+					It.RemoveCurrent();
+				}
+			}
+
+			FJitterPhase& Phase = JitterPhases.FindOrAdd(FObjectKey(&InComponent));
+			const bool bOnStartFrame = GFrameCounter % NumSamples == 0;
+			const bool bKeptStep = Phase.bInStep && Phase.LastFrame + 1 == GFrameCounter && Phase.NumSamples == NumSamples;
+			bool bCut = bInCameraCut;
+			if (!bKeptStep && bOnStartFrame)
+			{
+				bCut = true;
+			}
+			Phase.bInStep = bCut ? bOnStartFrame : bKeptStep;
+			Phase.LastFrame = GFrameCounter;
+			Phase.NumSamples = NumSamples;
+			return bCut;
+		}
+
+		virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override
+		{
+			if (CurrentCapture == FObjectKey() || !InView.State || !InViewFamily.EngineShowFlags.TemporalAA)
+			{
+				return;
+			}
+
+			InView.AntiAliasingMethod = AAM_TemporalAA;
+			InView.bCameraCut = InView.bCameraCut || bCameraCut;
+
+			// The render thread finds the capture's views by their state, which the capture keeps, rendered no later than the
+			// frame they were last set up in.
+			FScopeLock Lock(&MapViewsLock);
+			for (auto It = MapViews.CreateIterator(); It; ++It)
+			{
+				if (GFrameCounter > It.Value().LastSetupFrame + MapViewFramesKept)
+				{
+					It.RemoveCurrent();
+				}
+			}
+			MapViews.Add(InView.State, { GFrameCounter, CurrentCapture });
+		}
+
+		virtual void SubscribeToPostProcessingPass(EPostProcessingPass InPass, const FSceneView& InView, FPostProcessingPassDelegateArray& InOutPassCallbacks, bool bInIsPassEnabled) override
+		{
+			if (InPass == EPostProcessingPass::ReplacingTonemapper && bInIsPassEnabled && IsMapView(InView))
+			{
+				InOutPassCallbacks.Add(FPostProcessingPassDelegate::CreateStatic(&PassSceneColorThrough));
+			}
+		}
+
+	private:
+		// Frames a map view's state is still recognized after it was last set up, more than the render thread lags.
+		static constexpr uint64 MapViewFramesKept = 8;
+
+		// Frames a capture's jitter phase is kept after its last capture.
+		static constexpr uint64 JitterPhaseFramesKept = 300;
+
+		struct FMapView
+		{
+			uint64 LastSetupFrame = 0;
+			FObjectKey Capture;
+		};
+
+		struct FJitterPhase
+		{
+			uint64 LastFrame = 0;
+			uint64 NumSamples = 0;
+			bool bInStep = false;
+		};
+
+		/**
+		 * The scene color, into the capture's target when the tonemapper is the last pass. The cube's faces lie side by side in
+		 * it, so the face is drawn into its own rectangle there (ReturnUntouchedSceneColorForPostProcessing would copy each
+		 * face to the target's corner).
+		 */
+		static FScreenPassTexture PassSceneColorThrough(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& InInputs)
+		{
+			const FScreenPassTexture SceneColor = FScreenPassTexture::CopyFromSlice(GraphBuilder, InInputs.GetInput(EPostProcessMaterialInput::SceneColor));
+			if (!InInputs.OverrideOutput.IsValid())
+			{
+				return SceneColor;
+			}
+
+			AddDrawTexturePass(GraphBuilder, FScreenPassViewInfo(InView), SceneColor, InInputs.OverrideOutput);
+			return InInputs.OverrideOutput;
+		}
+
+		bool IsMapView(const FSceneView& InView) const
+		{
+			if (!InView.State)
+			{
+				return false;
+			}
+
+			FScopeLock Lock(&MapViewsLock);
+			const FMapView* MapView = MapViews.Find(InView.State);
+			return MapView && GFrameCounterRenderThread <= MapView->LastSetupFrame && MapView->LastSetupFrame <= GFrameCounterRenderThread + MapViewFramesKept;
+		}
+
+		FObjectKey CurrentCapture;
+		bool bCameraCut = false;
+		TMap<FObjectKey, FJitterPhase> JitterPhases;
+
+		mutable FCriticalSection MapViewsLock;
+		TMap<const FSceneViewStateInterface*, FMapView> MapViews;
+	};
+
+	static TSharedPtr<FMapCaptureViewExtension, ESPMode::ThreadSafe> MapCaptureViewExtension;
+
+	static FMapCaptureViewExtension& GetMapCaptureViewExtension()
+	{
+		if (!MapCaptureViewExtension.IsValid())
+		{
+			MapCaptureViewExtension = FSceneViewExtensions::NewExtension<FMapCaptureViewExtension>();
+		}
+		return *MapCaptureViewExtension;
+	}
 
 	/** Whether post-process settings keep every lighting component of the path tracer, as the maps' captures do. */
 	static bool IncludesAllPathTracingLightingComponents(const FPostProcessSettings& InSettings)
@@ -78,7 +265,7 @@ namespace UE::DisplayCluster::Bloom::Private
 		return Result;
 	}
 
-	static ASceneCaptureCube* SpawnCapture(UWorld& InWorld, ULevel* InLevel)
+	static ASceneCaptureCube* SpawnCapture(UWorld& InWorld, ULevel* InLevel, bool bInEngineTemporalAA)
 	{
 		FActorSpawnParameters SpawnParameters;
 		SpawnParameters.ObjectFlags = RF_Transient;
@@ -95,9 +282,28 @@ namespace UE::DisplayCluster::Bloom::Private
 
 		USceneCaptureComponentCube* Component = Capture->GetCaptureComponentCube();
 		Component->TextureTarget = NewObject<UTextureRenderTargetCube>(Capture);
-		Component->CaptureSource = SCS_SceneColorHDR;
+		Component->CaptureSource = bInEngineTemporalAA ? SCS_FinalColorHDR : SCS_SceneColorHDR;
 		Component->bCaptureEveryFrame = false;
 		Component->bCaptureOnMovement = false;
+
+		// The engine's Temporal Anti-Aliasing runs in post-processing: that capture runs it with the rest of post-processing
+		// off, and without eye adaptation, so its scene color carries no pre-exposure. The tonemapper is passed through
+		// (FMapCaptureViewExtension).
+		if (bInEngineTemporalAA)
+		{
+			TArray<FEngineShowFlagsSetting> ShowFlagSettings;
+			const TPair<const TCHAR*, bool> Flags[] = {
+				{ TEXT("AntiAliasing"), true }, { TEXT("TemporalAA"), true }, { TEXT("EyeAdaptation"), false }, { TEXT("Bloom"), false },
+				{ TEXT("MotionBlur"), false }, { TEXT("DepthOfField"), false }, { TEXT("LensFlares"), false }, { TEXT("Vignette"), false },
+				{ TEXT("Grain"), false }, { TEXT("PostProcessMaterial"), false } };
+			for (const TPair<const TCHAR*, bool>& Flag : Flags)
+			{
+				FEngineShowFlagsSetting& Setting = ShowFlagSettings.AddDefaulted_GetRef();
+				Setting.ShowFlagName = Flag.Key;
+				Setting.Enabled = Flag.Value;
+			}
+			Component->SetShowFlagSettings(ShowFlagSettings);
+		}
 
 		// The faces follow the actor's rotation, which carries the anti-aliasing jitter.
 		Component->bCaptureRotation = true;
@@ -329,8 +535,13 @@ bool UE::DisplayCluster::Bloom::FMapRenderer::RenderCaptureAt_GameThread(ADispla
 		return false;
 	}
 
+	// With the engine's Temporal Anti-Aliasing, the capture anti-aliases itself and the map holds the newest capture alone.
+	const int32 TemporalFrames = FMath::Max(InTemporalFrames, 1);
+	const bool bEngineTemporalAA = TemporalFrames > 1 && CVarMapEngineTemporalAA.GetValueOnGameThread();
+	const int32 NumFrames = bEngineTemporalAA ? 1 : TemporalFrames;
+
 	ASceneCaptureCube* CaptureActor = Capture.Get();
-	if (CaptureActor && CaptureActor->GetWorld() != World)
+	if (CaptureActor && (CaptureActor->GetWorld() != World || IsEngineTemporalAACapture(*CaptureActor->GetCaptureComponentCube()) != bEngineTemporalAA))
 	{
 		Release_GameThread();
 		CaptureActor = nullptr;
@@ -338,13 +549,12 @@ bool UE::DisplayCluster::Bloom::FMapRenderer::RenderCaptureAt_GameThread(ADispla
 
 	// A new capture, another eye, or a capture resuming after more frames than it averages, as when its viewport stopped
 	// rendering, must not be averaged with the captures before it.
-	const int32 NumFrames = FMath::Max(InTemporalFrames, 1);
-	bool bResetHistory = LastEyeId != InEyeId || GFrameCounter > LastFrame.FrameNumber + static_cast<uint64>(NumFrames);
+	bool bResetHistory = LastEyeId != InEyeId || GFrameCounter > LastFrame.FrameNumber + static_cast<uint64>(TemporalFrames);
 	LastEyeId = InEyeId;
 
 	if (!CaptureActor)
 	{
-		CaptureActor = SpawnCapture(*World, InRootActor.GetLevel());
+		CaptureActor = SpawnCapture(*World, InRootActor.GetLevel(), bEngineTemporalAA);
 		if (!CaptureActor)
 		{
 			return false;
@@ -382,7 +592,18 @@ bool UE::DisplayCluster::Bloom::FMapRenderer::RenderCaptureAt_GameThread(ADispla
 	CaptureActor->SetActorLocationAndRotation(InEyeLocation, Rotation);
 
 	// Renders now rather than with a view family, so a map node needs no view.
-	Component->CaptureScene();
+	if (bEngineTemporalAA)
+	{
+		FMapCaptureViewExtension& Extension = GetMapCaptureViewExtension();
+		const bool bCameraCut = IDisplayCluster::Get().GetOperationMode() == EDisplayClusterOperationMode::Cluster
+			? Extension.UpdateJitterPhase(*Component, bResetHistory)
+			: bResetHistory;
+		Extension.CaptureScene(*Component, bCameraCut);
+	}
+	else
+	{
+		Component->CaptureScene();
+	}
 
 	FTextureRenderTargetResource* CaptureResource = Target->GameThread_GetRenderTargetResource();
 	if (!CaptureResource)
@@ -452,8 +673,14 @@ FRDGTexture* UE::DisplayCluster::Bloom::FMapRenderer::AddToHistory_RenderThread(
 
 void UE::DisplayCluster::Bloom::FMapRenderer::Release_GameThread()
 {
+	using namespace UE::DisplayCluster::Bloom::Private;
+
 	if (ASceneCaptureCube* CaptureActor = Capture.Get())
 	{
+		if (MapCaptureViewExtension.IsValid())
+		{
+			MapCaptureViewExtension->ForgetCapture(*CaptureActor->GetCaptureComponentCube());
+		}
 		CaptureActor->Destroy();
 	}
 	Capture.Reset();
