@@ -365,13 +365,10 @@ public:
 	/** Returns the priority to use when evaluating concurrency. */
 	ENGINE_API float GetPriority() const;
 	/** Returns whether the sound has cooked analysis data (e.g. FFT or envelope following data) and returns sound waves which have cooked data. */
-	UE_DEPRECATED(6.0, "Baked sound wave analysis is deprecated. Use a UConstantQNRT or ULoudnessNRT asset from AudioSynesthesia.")
 	ENGINE_API virtual bool GetSoundWavesWithCookedAnalysisData(TArray<USoundWave*>& OutSoundWaves);
 
 	/** Queries if the sound has cooked FFT or envelope data. */
-	UE_DEPRECATED(6.0, "Baked FFT analysis is deprecated and its data is unreliable. Use a UConstantQNRT asset from AudioSynesthesia.")
 	virtual bool HasCookedFFTData() const { return false; }
-	UE_DEPRECATED(6.0, "Baked envelope analysis is deprecated. Use a ULoudnessNRT asset from AudioSynesthesia.")
 	virtual bool HasCookedAmplitudeEnvelopeData() const { return false; }
 
 	//~ Begin IInterface_AssetUserData Interface

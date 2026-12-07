@@ -786,9 +786,7 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 	if (AudioDevice->IsBakedAnalaysisQueryingEnabled())
 	{
 		TArray<USoundWave*> SoundWavesWithCookedData;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		NewActiveSound.bUpdatePlaybackTime = Sound->GetSoundWavesWithCookedAnalysisData(SoundWavesWithCookedData);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Reset the audio component's soundwave playback times
 		SoundWavePlaybackTimes.Reset();
@@ -1722,7 +1720,6 @@ void UAudioComponent::GetPendingBusSends(EBusSendType BusSendType, TArray<FSound
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UAudioComponent::HasCookedFFTData() const
 {
 	if (Sound)
@@ -1740,7 +1737,6 @@ bool UAudioComponent::HasCookedAmplitudeEnvelopeData() const
 	}
 	return false;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UAudioComponent::SetPlaybackTimes(const TMap<uint32, float>& InSoundWavePlaybackTimes)
 {
@@ -1761,7 +1757,6 @@ void UAudioComponent::SetPlaybackTimes(const TMap<uint32, float>& InSoundWavePla
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UAudioComponent::GetCookedFFTData(const TArray<float>& FrequenciesToGet, TArray<FSoundWaveSpectralData>& OutSoundWaveSpectralData)
 {
 	bool bHadData = false;
@@ -1936,7 +1931,6 @@ bool UAudioComponent::GetCookedEnvelopeDataForAllPlayingSounds(TArray<FSoundWave
 	}
 	return bHadData;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UAudioComponent::SetModulationRouting(const TSet<USoundModulatorBase*>& Modulators, const EModulationDestination Destination, const EModulationRouting RoutingMethod)
 {
