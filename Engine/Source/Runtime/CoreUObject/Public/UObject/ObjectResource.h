@@ -627,35 +627,88 @@ struct FCellImport : FCellResource
 	friend COREUOBJECT_API void operator<<(FStructuredArchive::FSlot Slot, FCellImport& I);
 };
 
-/** Represents a dynamically injected import. Eventually turned into a FObjectImport. */
+/** Represents a dynamically injected import. Eventually turned into one or two FObjectImport entries by FLinkerLoad::AddDynamicImports. */
 struct FDynamicImport
 {
-	/**
-	 * Package Name to import.
-	 */
+	/** Describes what the injected object import's OuterIndex should be. */
+	enum class EOuterType : uint8
+	{
+		/** Package-only import (ObjectName is NAME_None); no object import is created. */
+		None,
+		/** The imported object is a top-level object outered directly to the imported package itself. */
+		Package,
+		/** The imported object is an external object whose real outer is OuterIndex in the importing package. */
+		Explicit,
+	};
+
+	/** Creates a dynamic import of a package itself (no object import). */
+	static FDynamicImport MakePackage(FName InPackageName, FName InInstanceName = NAME_None)
+	{
+		FDynamicImport Result;
+		Result.PackageName = InPackageName;
+		Result.InstanceName = InInstanceName;
+		Result.OuterType = EOuterType::None;
+		return Result;
+	}
+
+	/** Creates a dynamic import of a top-level object whose outer is the imported package itself. */
+	static FDynamicImport MakeTopLevelObject(FName InPackageName, FName InObjectName, FName InClassName, FName InClassPackage, FName InInstanceName = NAME_None)
+	{
+		check(!InPackageName.IsNone() && !InObjectName.IsNone() && !InClassName.IsNone() && !InClassPackage.IsNone());
+		FDynamicImport Result;
+		Result.PackageName = InPackageName;
+		Result.InstanceName = InInstanceName;
+		Result.ObjectName = InObjectName;
+		Result.ClassName = InClassName;
+		Result.ClassPackage = InClassPackage;
+		Result.OuterType = EOuterType::Package;
+		return Result;
+	}
+
+	/** Creates a dynamic import of an external object saved in InPackageName whose outer is InOuterIndex in the importing package. */
+	static FDynamicImport MakeExternalObject(FName InPackageName, FName InObjectName, FName InClassName, FName InClassPackage, FPackageIndex InOuterIndex, FName InInstanceName = NAME_None)
+	{
+		check(!InPackageName.IsNone() && !InObjectName.IsNone() && !InClassName.IsNone() && !InClassPackage.IsNone() && !InOuterIndex.IsNull());
+		FDynamicImport Result;
+		Result.PackageName = InPackageName;
+		Result.InstanceName = InInstanceName;
+		Result.ObjectName = InObjectName;
+		Result.ClassName = InClassName;
+		Result.ClassPackage = InClassPackage;
+		Result.OuterIndex = InOuterIndex;
+		Result.OuterType = EOuterType::Explicit;
+		return Result;
+	}
+
+	FName GetPackageName() const { return PackageName; }
+	FName GetInstanceName() const { return InstanceName; }
+	FName GetObjectName() const { return ObjectName; }
+	FName GetClassName() const { return ClassName; }
+	FName GetClassPackage() const { return ClassPackage; }
+	FPackageIndex GetOuterIndex() const { return OuterIndex; }
+	EOuterType GetOuterType() const { return OuterType; }
+
+private:
+	FDynamicImport() = default;
+
+	/** Package Name to import. */
 	FName PackageName;
 
-	/**
-	 * Optional instance name to rename the package.
-	 */
+	/** Optional instance name to rename the package. */
 	FName InstanceName;
 
-	/**
-	 * Object name within the package (optional).
-	 * If NAME_None, imports the package itself.
-	 * If set, imports a specific object within the package.
-	 */
+	/** Object name within the package (NAME_None when OuterType == EOuterType::None). */
 	FName ObjectName;
 
-	/**
-	 * Class name for the object being imported (optional).
-	 * Required when ObjectName is set.
-	 */
+	/** Class name for the object being imported. */
 	FName ClassName;
 
-	/**
-	 * Class package for the object being imported (optional).
-	 * Required when ObjectName is set.
-	 */
+	/** Class package for the object being imported. */
 	FName ClassPackage;
+
+	/** Explicit outer index in the importing package (valid when OuterType == EOuterType::Explicit). */
+	FPackageIndex OuterIndex;
+
+	/** Explicitly chosen outer mode; prevents FLinkerLoad from guessing the outer. */
+	EOuterType OuterType = EOuterType::None;
 };

@@ -10,6 +10,10 @@
 #include "UObject/ObjectMacros.h"
 #include "AsyncLoadingTests_Shared.generated.h"
 
+class FLinkerLoad;
+struct FDynamicImport;
+struct FObjectExport;
+
 UCLASS()
 class UAsyncLoadingTests_Shared : public UObject
 {
@@ -50,6 +54,17 @@ public:
 
 	using FOnIsPostLoadThreadSafeDelegate = TDelegate<bool(const UAsyncLoadingTests_Shared*), FNotThreadSafeNotCheckedDelegateUserPolicy>;
 	ENGINE_API static FOnIsReadyForAsyncPostLoadDelegate OnIsPostLoadThreadSafe;
+
+#if WITH_EDITORONLY_DATA
+	/** Lets a test give dynamic imports to the exports of this class that are saved with RF_HasDynamicImports. */
+	using FOnInjectDynamicImportsDelegate = TDelegate<void(const FLinkerLoad&, const FObjectExport&, TArray<FDynamicImport>&), FNotThreadSafeNotCheckedDelegateUserPolicy>;
+	ENGINE_API static FOnInjectDynamicImportsDelegate OnInjectDynamicImports;
+
+	static void InjectDynamicImportsFor(const FLinkerLoad& Linker, const FObjectExport& Export, TArray<FDynamicImport>& OutDynamicImports)
+	{
+		OnInjectDynamicImports.ExecuteIfBound(Linker, Export, OutDynamicImports);
+	}
+#endif
 
 	virtual void PostLoad() override
 	{

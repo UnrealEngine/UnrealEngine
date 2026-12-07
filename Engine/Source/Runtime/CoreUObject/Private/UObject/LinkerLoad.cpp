@@ -3173,7 +3173,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::AddDynamicImports()
 
 		if (FoundClass != nullptr)
 		{
-			DynamicImports.SetNum(0);
+			DynamicImports.Reset();
 			{
 				// What the class reads to choose the imports is a build input of this package, not of the package
 				// whose load or save requested it.
@@ -3187,7 +3187,8 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::AddDynamicImports()
 
 				for (const FDynamicImport& DynamicImport : DynamicImports)
 				{
-					if (DynamicImport.PackageName == NAME_None)
+					const FName PackageName = DynamicImport.GetPackageName();
+					if (PackageName == NAME_None)
 					{
 						continue;
 					}
@@ -3201,7 +3202,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::AddDynamicImports()
 					// Create package import
 					const int32 PackageImportIndex = ImportMap.Num();
 					FObjectImport& PackageImport = ImportMap.AddDefaulted_GetRef();
-					PackageImport.ObjectName = DynamicImport.PackageName;
+					PackageImport.ObjectName = PackageName;
 					PackageImport.ClassPackage = GLongCoreUObjectPackageName;
 					PackageImport.ClassName = NAME_Package;
 					PackageImport.PackageName = NAME_None;
@@ -3210,25 +3211,36 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::AddDynamicImports()
 					PackageImport.XObject = nullptr;
 					PackageImport.SourceLinker = nullptr;
 
-					if (!DynamicImport.ObjectName.IsNone())
+					if (DynamicImport.GetOuterType() != FDynamicImport::EOuterType::None)
 					{
-						// Outer must be the package import above, not the export: pointing it at the export
-						// resolves the object under this package (e.g. MR_Foo_C:Chain -> [private]). See UE-381080.
+						check(!DynamicImport.GetObjectName().IsNone());
+
 						FObjectImport& ObjectImport = ImportMap.AddDefaulted_GetRef();
-						ObjectImport.ObjectName = DynamicImport.ObjectName;
-						ObjectImport.ClassName = DynamicImport.ClassName;
-						ObjectImport.ClassPackage = DynamicImport.ClassPackage;
-						ObjectImport.OuterIndex = FPackageIndex::FromImport(PackageImportIndex);
-						ObjectImport.PackageName = DynamicImport.PackageName;
+						ObjectImport.ObjectName = DynamicImport.GetObjectName();
+						ObjectImport.ClassName = DynamicImport.GetClassName();
+						ObjectImport.ClassPackage = DynamicImport.GetClassPackage();
+						if (DynamicImport.GetOuterType() == FDynamicImport::EOuterType::Explicit)
+						{
+							check(!DynamicImport.GetOuterIndex().IsNull());
+							ObjectImport.OuterIndex = DynamicImport.GetOuterIndex();
+							ObjectImport.PackageName = PackageName;
+						}
+						else
+						{
+							check(DynamicImport.GetOuterType() == FDynamicImport::EOuterType::Package);
+							ObjectImport.OuterIndex = FPackageIndex::FromImport(PackageImportIndex);
+							ObjectImport.PackageName = NAME_None;
+						}
 						ObjectImport.SourceIndex = -1;
 						ObjectImport.bImportOptional = false;
 						ObjectImport.XObject = nullptr;
 						ObjectImport.SourceLinker = nullptr;
 					}
 
-					if (DynamicImport.InstanceName != NAME_None && DynamicImport.InstanceName != DynamicImport.PackageName)
+					const FName InstanceName = DynamicImport.GetInstanceName();
+					if (InstanceName != NAME_None && InstanceName != PackageName)
 					{
-						InstancingContext.AddPackageMapping(DynamicImport.PackageName, DynamicImport.InstanceName);
+						InstancingContext.AddPackageMapping(PackageName, InstanceName);
 					}
 				}
 

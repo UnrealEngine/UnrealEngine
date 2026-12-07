@@ -187,12 +187,11 @@ void UControlRigRuntimeAsset::InjectDynamicImportsFor(const FLinkerLoad& Linker,
 				continue;
 			}
 
-			FDynamicImport Import;
-			Import.PackageName = Asset.PackageName;
-			Import.ObjectName = *Asset.GetSoftObjectPath().GetAssetName();
-			Import.ClassName = Asset.AssetClassPath.GetAssetName();
-			Import.ClassPackage = Asset.AssetClassPath.GetPackageName();
-			OutDynamicImports.Add(Import);
+			OutDynamicImports.Add(FDynamicImport::MakeTopLevelObject(
+				Asset.PackageName,
+				*Asset.GetSoftObjectPath().GetAssetName(),
+				Asset.AssetClassPath.GetAssetName(),
+				Asset.AssetClassPath.GetPackageName()));
 		}
 	}
 }

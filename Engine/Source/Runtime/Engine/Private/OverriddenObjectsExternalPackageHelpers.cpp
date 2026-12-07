@@ -1014,26 +1014,27 @@ void FExternalObjectsOverrideHelper::ImportExternalOverrides(const FLinkerLoad& 
 			{
 				UE_LOGF(LogExternalOverrides, Verbose, "Adding dynamic import package %ls for %ls", *Asset.PackageName.ToString(), *OuterPath);
 
-				FDynamicImport Import;
-				Import.PackageName = Asset.PackageName;
-				Import.ObjectName = Asset.AssetName;
-				Import.ClassName = Asset.AssetClassPath.GetAssetName();
-				Import.ClassPackage = Asset.AssetClassPath.GetPackageName();
-
+				FName InstanceName = NAME_None;
 				if (bIsInstanced)
 				{
-					Import.InstanceName = InstancingContext.RemapPackage(Asset.PackageName);
+					InstanceName = InstancingContext.RemapPackage(Asset.PackageName);
 
 					// Remap to the instanced package if it wasn't remapped already by the outer instancing context
-					if (Import.InstanceName == Asset.PackageName || Import.InstanceName.IsNone())
+					if (InstanceName == Asset.PackageName || InstanceName.IsNone())
 					{
-						Import.InstanceName = *FLinkerInstancingContext::GetInstancedPackageName(PackageNameInMemory.ToString(), Asset.PackageName.ToString());
+						InstanceName = *FLinkerInstancingContext::GetInstancedPackageName(PackageNameInMemory.ToString(), Asset.PackageName.ToString());
 					}
 
-					checkf(!Import.InstanceName.IsNone(), TEXT("Could find not the remapped package name for dynamic import package %s, in memory name %s"), *Asset.PackageName.ToString(), *PackageNameInMemory.ToString());
+					checkf(!InstanceName.IsNone(), TEXT("Could find not the remapped package name for dynamic import package %s, in memory name %s"), *Asset.PackageName.ToString(), *PackageNameInMemory.ToString());
 				}
 
-				OutDynamicImports.Add(Import);
+				OutDynamicImports.Add(FDynamicImport::MakeExternalObject(
+					Asset.PackageName,
+					Asset.AssetName,
+					Asset.AssetClassPath.GetAssetName(),
+					Asset.AssetClassPath.GetPackageName(),
+					Export.ThisIndex,
+					InstanceName));
 			}
 		}
 	}

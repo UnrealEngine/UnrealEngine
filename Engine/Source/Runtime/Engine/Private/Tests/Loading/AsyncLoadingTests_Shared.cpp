@@ -18,6 +18,9 @@ UAsyncLoadingTests_Shared::FOnSerializeDelegate UAsyncLoadingTests_Shared::OnSer
 UAsyncLoadingTests_Shared::FOnIsReadyForAsyncPostLoadDelegate UAsyncLoadingTests_Shared::OnIsReadyForAsyncPostLoad;
 UAsyncLoadingTests_Shared::FOnIsPostLoadThreadSafeDelegate UAsyncLoadingTests_Shared::OnIsPostLoadThreadSafe;
 UAsyncLoadingTests_SharedClass::FOnPostLoadInstanceDelegate UAsyncLoadingTests_SharedClass::OnPostLoadInstance;
+#if WITH_EDITORONLY_DATA
+UAsyncLoadingTests_Shared::FOnInjectDynamicImportsDelegate UAsyncLoadingTests_Shared::OnInjectDynamicImports;
+#endif
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -156,6 +159,9 @@ void FLoadingTestsScope::CleanupObjects()
 	UAsyncLoadingTests_Shared::OnIsPostLoadThreadSafe.Unbind();
 	UAsyncLoadingTests_Shared::OnIsReadyForAsyncPostLoad.Unbind();
 	UAsyncLoadingTests_SharedClass::OnPostLoadInstance.Unbind();
+#if WITH_EDITORONLY_DATA
+	UAsyncLoadingTests_Shared::OnInjectDynamicImports.Unbind();
+#endif
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
