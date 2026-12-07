@@ -37,6 +37,10 @@
 #include "Tests/EnsureScope.h"
 #include "UAFAnimChooser.h"
 #include "UAFAssetInstance.h"
+#include "UAFGraphFactoryAsset_Chooser.h"
+#include "UAF/AnimNodeCore/UAFMemoryArchive.h"
+#include "Serialization/CustomVersion.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeFactory.h"
 #include "UAF/AnimNodes/UAFBlendSpacePlayerNode.h"
 #include "UObject/Package.h"
@@ -692,7 +696,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 			UUAFSharedVariables* SV = MakeChooserVariables(TEXT("SV_CovChooser_OBR"));
 			ASSERT_THAT(IsNotNull(SV));
 			TUniquePtr<FCoverageRunner> Runner;
-			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(MakeSpeedTable(SV, Low, High), EChooserEvaluationFrequency::OnBecomeRelevant, 0.0f), SV, Mesh, Runner)));
+			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(MakeSpeedTable(SV, Low, High), EUAFChooserEvaluationFrequency::OnCreate, 0.0f), SV, Mesh, Runner)));
 			Runner->Tick(Dt, 2);
 			ASSERT_THAT(IsNear(1.0f, Runner->ReadMarkerOr(-1.0f), 1.e-3f));
 			Runner->Set<float>(SV, TEXT("Speed"), 200.0f);
@@ -704,7 +708,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 			UUAFSharedVariables* SV = MakeChooserVariables(TEXT("SV_CovChooser_OBRControl"));
 			ASSERT_THAT(IsNotNull(SV));
 			TUniquePtr<FCoverageRunner> Runner;
-			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(MakeSpeedTable(SV, Low, High), EChooserEvaluationFrequency::OnUpdate, 0.0f), SV, Mesh, Runner)));
+			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(MakeSpeedTable(SV, Low, High), EUAFChooserEvaluationFrequency::OnUpdate, 0.0f), SV, Mesh, Runner)));
 			Runner->Tick(Dt, 2);
 			Runner->Set<float>(SV, TEXT("Speed"), 200.0f);
 			Runner->Tick(Dt, 2);
@@ -715,7 +719,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 			UUAFSharedVariables* SV = MakeChooserVariables(TEXT("SV_CovChooser_OBREmpty"), /*SpeedDefault=*/-50.0f);
 			ASSERT_THAT(IsNotNull(SV));
 			TUniquePtr<FCoverageRunner> Runner;
-			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(MakeSpeedTable(SV, Low, High), EChooserEvaluationFrequency::OnBecomeRelevant, 0.0f), SV, Mesh, Runner)));
+			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(MakeSpeedTable(SV, Low, High), EUAFChooserEvaluationFrequency::OnCreate, 0.0f), SV, Mesh, Runner)));
 			Runner->Tick(Dt, 3);
 			bool bFound = true;
 			Runner->ReadMarker(bFound);
@@ -737,7 +741,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		ASSERT_THAT(IsNotNull(SV));
 
 		TUniquePtr<FCoverageRunner> Runner;
-		ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(MakeSpeedTable(SV, Low, High), EChooserEvaluationFrequency::OnLoop, 0.0f), SV, Mesh, Runner)));
+		ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(MakeSpeedTable(SV, Low, High), EUAFChooserEvaluationFrequency::OnLoop, 0.0f), SV, Mesh, Runner)));
 		Runner->Tick(Dt);
 		ASSERT_THAT(IsNear(1.0f, Runner->ReadMarkerOr(-1.0f), 1.e-3f));
 		Runner->Tick(Dt);
@@ -757,6 +761,298 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		ASSERT_THAT(IsTrue(SwitchFrame >= 5 && SwitchFrame <= 7, *(TEXT("Re-pick happens at the 0.5 s wrap, not on the change at 0.2 s: ") + Trace)));
 	}
 
+	// Auto follows the Evaluation Frequency set on the chooser asset.
+	// An OnCreate chooser keeps the first pick, and an OnUpdate chooser re-picks.
+	TEST_METHOD(Player_Auto_UsesChooserEvaluationFrequency)
+	{
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* Low = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 1.0f, true);
+		UAnimSequence* High = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 2.0f, true);
+
+		// Picks the Low row, moves Speed onto the High row, and checks which row plays afterwards.
+		auto CheckPickAfterSpeedChange = [this, Mesh, Low, High](const TCHAR* InName, EUAFChooserEvaluationFrequency InAssetFrequency, float InExpectedMarker)
+		{
+			UUAFSharedVariables* SV = MakeChooserVariables(InName);
+			ASSERT_THAT(IsNotNull(SV));
+			UUAFAnimChooserTable* Table = MakeSpeedTable(SV, Low, High);
+			Table->EvaluationFrequency = InAssetFrequency;
+			TUniquePtr<FCoverageRunner> Runner;
+			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(Table, EUAFChooserEvaluationFrequency::Auto, 0.0f), SV, Mesh, Runner)));
+			Runner->Tick(Dt, 2);
+			ASSERT_THAT(IsNear(1.0f, Runner->ReadMarkerOr(-1.0f), 1.e-3f));
+			Runner->Set<float>(SV, TEXT("Speed"), 200.0f);
+			Runner->Tick(Dt, 5);
+			ASSERT_THAT(IsNear(InExpectedMarker, Runner->ReadMarkerOr(-1.0f), 1.e-3f, InName));
+		};
+
+		CheckPickAfterSpeedChange(TEXT("SV_CovChooser_AutoOnCreate"), EUAFChooserEvaluationFrequency::OnCreate, 1.0f);
+		CheckPickAfterSpeedChange(TEXT("SV_CovChooser_AutoOnUpdate"), EUAFChooserEvaluationFrequency::OnUpdate, 2.0f);
+	}
+
+	// Auto on an OnLoop chooser re-picks when the playing clip wraps, like a node set to OnLoop.
+	TEST_METHOD(Player_Auto_OnLoopChooserRepicksOnWrapOnly)
+	{
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* Low = MakeMarkerSequence(Mesh->GetSkeleton(), 0.5f, 1.0f, true);
+		UAnimSequence* High = MakeMarkerSequence(Mesh->GetSkeleton(), 0.5f, 2.0f, true);
+		UUAFSharedVariables* SV = MakeChooserVariables(TEXT("SV_CovChooser_AutoOnLoop"));
+		ASSERT_THAT(IsNotNull(SV));
+		UUAFAnimChooserTable* Table = MakeSpeedTable(SV, Low, High);
+		Table->EvaluationFrequency = EUAFChooserEvaluationFrequency::OnLoop;
+
+		TUniquePtr<FCoverageRunner> Runner;
+		ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(Table, EUAFChooserEvaluationFrequency::Auto, 0.0f), SV, Mesh, Runner)));
+		Runner->Tick(Dt);
+		ASSERT_THAT(IsNear(1.0f, Runner->ReadMarkerOr(-1.0f), 1.e-3f));
+		Runner->Tick(Dt);
+		Runner->Set<float>(SV, TEXT("Speed"), 200.0f);
+		int32 SwitchFrame = INDEX_NONE;
+		FString Trace;
+		for (int32 Frame = 3; Frame <= 10 && SwitchFrame == INDEX_NONE; ++Frame)
+		{
+			Runner->Tick(Dt);
+			const float Marker = Runner->ReadMarkerOr(-1.0f);
+			Trace += FString::Printf(TEXT("%d:%.0f(%.2f) "), Frame, Marker, Runner->ReadTimeOr(-1.0f));
+			if (FMath::IsNearlyEqual(Marker, 2.0f, 1.e-3f))
+			{
+				SwitchFrame = Frame;
+			}
+		}
+		ASSERT_THAT(IsTrue(SwitchFrame >= 5 && SwitchFrame <= 7, *(TEXT("Re-pick happens at the 0.5 s wrap, not on the change at 0.2 s: ") + Trace)));
+	}
+
+	// A chooser row that plays another chooser asset uses the Evaluation Frequency set on the inner asset.
+	TEST_METHOD(NestedChooserRow_UsesInnerChooserEvaluationFrequency)
+	{
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* Low = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 1.0f, true);
+		UAnimSequence* High = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 2.0f, true);
+		UUAFSharedVariables* SV = MakeChooserVariables(TEXT("SV_CovChooser_Nested"));
+		ASSERT_THAT(IsNotNull(SV));
+		UUAFAnimChooserTable* Inner = MakeSpeedTable(SV, Low, High);
+		Inner->EvaluationFrequency = EUAFChooserEvaluationFrequency::OnUpdate;
+		UUAFAnimChooserTable* Outer = NewChooserTable();
+		AddAssetRow(Outer, Inner);
+
+		TUniquePtr<FCoverageRunner> Runner;
+		ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(Outer, EUAFChooserEvaluationFrequency::OnCreate, 0.0f), SV, Mesh, Runner)));
+		Runner->Tick(Dt, 2);
+		ASSERT_THAT(IsNear(1.0f, Runner->ReadMarkerOr(-1.0f), 1.e-3f));
+		Runner->Set<float>(SV, TEXT("Speed"), 200.0f);
+		Runner->Tick(Dt, 2);
+		ASSERT_THAT(IsNear(2.0f, Runner->ReadMarkerOr(-1.0f), 1.e-3f, TEXT("The inner OnUpdate chooser re-picks under an OnCreate outer chooser")));
+	}
+
+	// The chooser asset defaults to OnCreate and hides Auto from the Evaluation Frequency picker.
+	TEST_METHOD(ChooserTable_EvaluationFrequencyHidesAuto)
+	{
+		const FProperty* Property = UUAFAnimChooserTable::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UUAFAnimChooserTable, EvaluationFrequency));
+		ASSERT_THAT(IsNotNull(Property));
+		ASSERT_THAT(AreEqual(FString(TEXT("Auto")), Property->GetMetaData(TEXT("InvalidEnumValues"))));
+		ASSERT_THAT(IsTrue(GetDefault<UUAFAnimChooserTable>()->EvaluationFrequency == EUAFChooserEvaluationFrequency::OnCreate));
+	}
+
+	// The chooser graph factory struct resolves Auto against its chooser asset, and an explicit value overrides the asset.
+	TEST_METHOD(GraphFactoryAsset_ResolvesEvaluationFrequency)
+	{
+		UUAFAnimChooserTable* Table = NewChooserTable();
+		FUAFGraphFactoryAsset_Chooser AssetData(Table);
+		ASSERT_THAT(IsTrue(AssetData.EvaluationFrequencyMode == EUAFChooserEvaluationFrequency::Auto));
+		ASSERT_THAT(IsTrue(AssetData.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnCreate));
+
+		Table->EvaluationFrequency = EUAFChooserEvaluationFrequency::OnUpdate;
+		ASSERT_THAT(IsTrue(AssetData.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnUpdate, TEXT("Auto follows the asset")));
+
+		AssetData.EvaluationFrequencyMode = EUAFChooserEvaluationFrequency::OnLoop;
+		ASSERT_THAT(IsTrue(AssetData.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnLoop, TEXT("An explicit value overrides the asset")));
+
+		AssetData.EvaluationFrequencyMode = EUAFChooserEvaluationFrequency::Auto;
+		AssetData.ChooserTable = nullptr;
+		ASSERT_THAT(IsTrue(AssetData.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnCreate, TEXT("Auto without a chooser resolves to OnCreate")));
+	}
+
+	// Loading a package saved before the UAFChooser custom version converts EvaluationFrequency_DEPRECATED to an explicit frequency, never Auto.
+	// The omitted OnBecomeRelevant default converts to OnCreate.
+	TEST_METHOD(PlayerDesc_UpgradesLegacyEvaluationFrequencyOnLoad)
+	{
+		using namespace UE::UAF::Chooser;
+
+		// A loading archive reports the current custom versions unless it is given a container.
+		// The empty container reads like a package saved before the UAFChooser custom version.
+		const FCustomVersionContainer NoVersions;
+		FArchive LegacyLoad;
+		LegacyLoad.SetIsLoading(true);
+		LegacyLoad.SetIsPersistent(true);
+		LegacyLoad.SetCustomVersions(NoVersions);
+
+		{
+			FUAFChooserPlayerNodeDesc Desc;
+			Desc.PostSerialize(LegacyLoad);
+			ASSERT_THAT(IsTrue(Desc.EvaluationFrequencyMode == EUAFChooserEvaluationFrequency::OnCreate, TEXT("The omitted legacy default converts to OnCreate")));
+		}
+		{
+			FUAFChooserPlayerNodeDesc Desc;
+			Desc.EvaluationFrequency_DEPRECATED = EChooserEvaluationFrequency::OnUpdate;
+			Desc.PostSerialize(LegacyLoad);
+			ASSERT_THAT(IsTrue(Desc.EvaluationFrequencyMode == EUAFChooserEvaluationFrequency::OnUpdate));
+		}
+		{
+			FUAFChooserPlayerNodeDesc Desc;
+			Desc.EvaluationFrequency_DEPRECATED = EChooserEvaluationFrequency::OnLoop;
+			Desc.PostSerialize(LegacyLoad);
+			ASSERT_THAT(IsTrue(Desc.EvaluationFrequencyMode == EUAFChooserEvaluationFrequency::OnLoop));
+		}
+		{
+			FUAFProxyPlayerNodeDesc Desc;
+			Desc.EvaluationFrequency_DEPRECATED = EChooserEvaluationFrequency::OnInitialUpdate;
+			Desc.PostSerialize(LegacyLoad);
+			ASSERT_THAT(IsTrue(Desc.EvaluationFrequencyMode == EUAFChooserEvaluationFrequency::OnCreate));
+		}
+		{
+			FUAFGraphFactoryAsset_Chooser AssetData;
+			AssetData.EvaluationFrequency_DEPRECATED = EChooserEvaluationFrequency::OnUpdate;
+			AssetData.PostSerialize(LegacyLoad);
+			ASSERT_THAT(IsTrue(AssetData.EvaluationFrequencyMode == EUAFChooserEvaluationFrequency::OnUpdate));
+		}
+
+		// Each archive below carries current data or never reaches a package, so a desc left on Auto stays on Auto.
+		auto CheckAutoKept = [this, &NoVersions](FArchive& InArchive, const TCHAR* InWhat)
+		{
+			InArchive.SetCustomVersions(NoVersions);
+			FUAFChooserPlayerNodeDesc Desc;
+			Desc.PostSerialize(InArchive);
+			ASSERT_THAT(IsTrue(Desc.EvaluationFrequencyMode == EUAFChooserEvaluationFrequency::Auto, InWhat));
+		};
+
+		FArchive DuplicateLoad;
+		DuplicateLoad.SetIsLoading(true);
+		DuplicateLoad.SetIsPersistent(true);
+		DuplicateLoad.SetPortFlags(PPF_Duplicate);
+		CheckAutoKept(DuplicateLoad, TEXT("Duplication keeps Auto"));
+
+		FArchive TransientLoad;
+		TransientLoad.SetIsLoading(true);
+		CheckAutoKept(TransientLoad, TEXT("A non-persistent load keeps Auto"));
+
+		FArchive PackageSave;
+		PackageSave.SetIsSaving(true);
+		PackageSave.SetIsPersistent(true);
+		CheckAutoKept(PackageSave, TEXT("A save keeps Auto"));
+	}
+
+	// Saves StructType with each mode through a persistent archive, reloads it, and checks the mode survives.
+	// The version recorded on save keeps a reloaded Auto from converting like legacy data.
+	template<typename StructType>
+	void CheckEvaluationFrequencySurvivesSaveLoad(const TCHAR* InWhat)
+	{
+		for (const EUAFChooserEvaluationFrequency Mode : { EUAFChooserEvaluationFrequency::Auto, EUAFChooserEvaluationFrequency::OnUpdate, EUAFChooserEvaluationFrequency::OnLoop })
+		{
+			StructType Saved;
+			Saved.EvaluationFrequencyMode = Mode;
+			TArray<uint8> Bytes;
+			UE::UAF::FUAFMemoryArchive Writer(Bytes, /*bInIsSaving=*/true);
+			Writer.SetIsPersistent(true);
+			StructType::StaticStruct()->SerializeItem(Writer, &Saved, nullptr);
+
+			const bool bRecordedVersion = Writer.GetCustomVersions().GetAllVersions().ContainsByPredicate([](const FCustomVersion& Version)
+			{
+				return Version.GetFriendlyName() == TEXT("UAFChooser");
+			});
+			ASSERT_THAT(IsTrue(bRecordedVersion, *FString::Printf(TEXT("%s records the UAFChooser custom version"), InWhat)));
+
+			UE::UAF::FUAFMemoryArchive Reader(Bytes, /*bInIsSaving=*/false);
+			Reader.SetIsPersistent(true);
+			Reader.SetCustomVersions(Writer.GetCustomVersions());
+			StructType Loaded;
+			StructType::StaticStruct()->SerializeItem(Reader, &Loaded, nullptr);
+			ASSERT_THAT(IsTrue(Loaded.EvaluationFrequencyMode == Mode, *FString::Printf(TEXT("%s keeps mode %s"), InWhat, *UEnum::GetValueAsString(Mode))));
+		}
+	}
+
+	TEST_METHOD(PlayerDesc_EvaluationFrequencyModeSurvivesSaveLoad)
+	{
+		CheckEvaluationFrequencySurvivesSaveLoad<UE::UAF::Chooser::FUAFChooserPlayerNodeDesc>(TEXT("Chooser Player"));
+		CheckEvaluationFrequencySurvivesSaveLoad<UE::UAF::Chooser::FUAFProxyPlayerNodeDesc>(TEXT("Proxy Player"));
+		CheckEvaluationFrequencySurvivesSaveLoad<FUAFGraphFactoryAsset_Chooser>(TEXT("Chooser graph factory asset"));
+	}
+
+	// A legacy load seeded from a default of the same type keeps the frequency it inherited from that default.
+	// An old instance omitted a frequency that matched its archetype, and the archetype has already converted.
+	TEST_METHOD(PlayerDesc_LegacyLoadKeepsInheritedEvaluationFrequency)
+	{
+		using namespace UE::UAF::Chooser;
+
+		FUAFChooserPlayerNodeDesc Defaults;
+		Defaults.EvaluationFrequencyMode = EUAFChooserEvaluationFrequency::OnUpdate;
+
+		// A delta save against Defaults omits every property that matches Defaults.
+		FUAFChooserPlayerNodeDesc Saved = Defaults;
+		TArray<uint8> Bytes;
+		{
+			UE::UAF::FUAFMemoryArchive Writer(Bytes, /*bInIsSaving=*/true);
+			Writer.SetIsPersistent(true);
+			FUAFChooserPlayerNodeDesc::StaticStruct()->SerializeItem(Writer, &Saved, &Defaults);
+		}
+
+		UE::UAF::FUAFMemoryArchive Reader(Bytes, /*bInIsSaving=*/false);
+		Reader.SetIsPersistent(true);
+		Reader.SetCustomVersions(FCustomVersionContainer());
+		FUAFChooserPlayerNodeDesc Loaded = Defaults;
+		FUAFChooserPlayerNodeDesc::StaticStruct()->SerializeItem(Reader, &Loaded, &Defaults);
+		ASSERT_THAT(IsTrue(Loaded.EvaluationFrequencyMode == EUAFChooserEvaluationFrequency::OnUpdate, TEXT("The inherited OnUpdate survives the legacy conversion")));
+	}
+
+	// Text written before the custom version names EvaluationFrequency, which loads into a deprecated property.
+	// A Run Anim Node pin default and a paste both load through this path.
+	TEST_METHOD(PlayerDesc_ImportsLegacyEvaluationFrequencyText)
+	{
+		using namespace UE::UAF::Chooser;
+
+		struct FTextCase
+		{
+			const TCHAR* Text;
+			EUAFChooserEvaluationFrequency Expected;
+		};
+		const FTextCase Cases[] =
+		{
+			{ TEXT("(EvaluationFrequency=OnUpdate)"), EUAFChooserEvaluationFrequency::OnUpdate },
+			{ TEXT("(EvaluationFrequency=OnLoop)"), EUAFChooserEvaluationFrequency::OnLoop },
+			{ TEXT("(EvaluationFrequency=OnBecomeRelevant)"), EUAFChooserEvaluationFrequency::OnCreate },
+			{ TEXT("(EvaluationFrequency=OnInitialUpdate)"), EUAFChooserEvaluationFrequency::OnCreate },
+			{ TEXT("(EvaluationFrequencyMode=OnLoop)"), EUAFChooserEvaluationFrequency::OnLoop },
+			{ TEXT("()"), EUAFChooserEvaluationFrequency::Auto },
+		};
+		for (const FTextCase& Case : Cases)
+		{
+			FUAFChooserPlayerNodeDesc Desc;
+			const TCHAR* Result = FUAFChooserPlayerNodeDesc::StaticStruct()->ImportText(Case.Text, &Desc, nullptr, PPF_None, nullptr, FUAFChooserPlayerNodeDesc::StaticStruct()->GetName());
+			ASSERT_THAT(IsNotNull(Result, Case.Text));
+			ASSERT_THAT(IsTrue(Desc.EvaluationFrequencyMode == Case.Expected, Case.Text));
+
+			FUAFGraphFactoryAsset_Chooser AssetData;
+			const TCHAR* AssetResult = FUAFGraphFactoryAsset_Chooser::StaticStruct()->ImportText(Case.Text, &AssetData, nullptr, PPF_None, nullptr, FUAFGraphFactoryAsset_Chooser::StaticStruct()->GetName());
+			ASSERT_THAT(IsNotNull(AssetResult, Case.Text));
+			ASSERT_THAT(IsTrue(AssetData.EvaluationFrequencyMode == Case.Expected, Case.Text));
+		}
+
+		// An instanced struct holds the desc in a Run Anim Node pin, and its export writes every property.
+		FInstancedStruct Saved = FInstancedStruct::Make<FUAFChooserPlayerNodeDesc>();
+		FString Text;
+		Saved.ExportTextItem(Text, Saved, nullptr, PPF_None, nullptr);
+		ASSERT_THAT(IsFalse(Text.Contains(TEXT("EvaluationFrequency=")), TEXT("New text does not name the deprecated property")));
+		ASSERT_THAT(AreEqual(1, Text.ReplaceInline(TEXT("EvaluationFrequencyMode=Auto"), TEXT("EvaluationFrequency=OnUpdate")), *Text));
+
+		FInstancedStruct Loaded;
+		const TCHAR* Buffer = *Text;
+		ASSERT_THAT(IsTrue(Loaded.ImportTextItem(Buffer, PPF_None, nullptr, nullptr), *Text));
+		const FUAFChooserPlayerNodeDesc* LoadedDesc = Loaded.GetPtr<FUAFChooserPlayerNodeDesc>();
+		ASSERT_THAT(IsNotNull(LoadedDesc));
+		ASSERT_THAT(IsTrue(LoadedDesc->EvaluationFrequencyMode == EUAFChooserEvaluationFrequency::OnUpdate, TEXT("Legacy pin text keeps OnUpdate")));
+	}
+
 	// CovID: G3-098 - On Update + Randomize re-rolls every frame (the clip flickers)
 	TEST_METHOD(Player_OnUpdate_RandomizeRerollsEveryFrame)
 	{
@@ -774,7 +1070,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		Column.RowValues = { 1.0f, 1.0f };
 
 		TUniquePtr<FCoverageRunner> Runner;
-		ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(Table, EChooserEvaluationFrequency::OnUpdate, 0.0f), SV, Mesh, Runner)));
+		ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(Table, EUAFChooserEvaluationFrequency::OnUpdate, 0.0f), SV, Mesh, Runner)));
 		int32 Switches = 0;
 		float Previous = -1.0f;
 		for (int32 Frame = 0; Frame < 40; ++Frame)
@@ -810,7 +1106,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 			UUAFSharedVariables* SV = MakeChooserVariables(TEXT("SV_CovChooser_StartTime"));
 			ASSERT_THAT(IsNotNull(SV));
 			TUniquePtr<FCoverageRunner> Runner;
-			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(MakeOutputTable(GET_MEMBER_NAME_CHECKED(FChooserPlayerSettings, StartTime), 0.5), EChooserEvaluationFrequency::OnBecomeRelevant, 0.0f), SV, Mesh, Runner)));
+			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(MakeOutputTable(GET_MEMBER_NAME_CHECKED(FChooserPlayerSettings, StartTime), 0.5), EUAFChooserEvaluationFrequency::OnCreate, 0.0f), SV, Mesh, Runner)));
 			Runner->Tick(Dt);
 			const float First = Runner->ReadTimeOr(-1.0f);
 			ASSERT_THAT(IsTrue(First >= 0.5f - 1.e-3f && First <= 0.6f + 1.e-3f, *FString::Printf(TEXT("Playback starts at 0.5 s (time %.3f)"), First)));
@@ -822,7 +1118,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 			UUAFSharedVariables* SV = MakeChooserVariables(TEXT("SV_CovChooser_PlayRate"));
 			ASSERT_THAT(IsNotNull(SV));
 			TUniquePtr<FCoverageRunner> Runner;
-			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(MakeOutputTable(GET_MEMBER_NAME_CHECKED(FChooserPlayerSettings, PlaybackRate), 1.5), EChooserEvaluationFrequency::OnBecomeRelevant, 0.0f), SV, Mesh, Runner)));
+			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(MakeOutputTable(GET_MEMBER_NAME_CHECKED(FChooserPlayerSettings, PlaybackRate), 1.5), EUAFChooserEvaluationFrequency::OnCreate, 0.0f), SV, Mesh, Runner)));
 			Runner->Tick(Dt);
 			const float First = Runner->ReadTimeOr(-1.0f);
 			Runner->Tick(Dt, 2);
@@ -859,7 +1155,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		Mirror.InputValue = MakeContextParam<FBoolContextProperty>(1, GET_MEMBER_NAME_CHECKED(FChooserPlayerSettings, bMirror));
 		Mirror.RowValues = { true };
 
-		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> PlayerDesc = MakeChooserPlayerDesc(Table, EChooserEvaluationFrequency::OnBecomeRelevant, 0.0f);
+		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> PlayerDesc = MakeChooserPlayerDesc(Table, EUAFChooserEvaluationFrequency::OnCreate, 0.0f);
 		PlayerDesc.GetMutable<UE::UAF::Chooser::FUAFChooserPlayerNodeDesc>().MirrorDataTable = MirrorDataTable;
 
 		UE::UAF::FUAFTestNotifySpawnedModifierNode::ResetCounters();
@@ -924,7 +1220,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		}
 
 		TUniquePtr<FCoverageRunner> Runner;
-		ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(Table, EChooserEvaluationFrequency::OnUpdate, /*Transition=*/0.2f), SV, Mesh, Runner)));
+		ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(Table, EUAFChooserEvaluationFrequency::OnUpdate, /*Transition=*/0.2f), SV, Mesh, Runner)));
 		Runner->Watch<float>(SV, TEXT("BlendSeen"));
 		constexpr float StepDt = 0.05f;
 		Runner->Tick(StepDt, 2);
@@ -951,7 +1247,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		UUAFSharedVariables* SV2 = MakeChooserVariables(TEXT("SV_CovChooser_ForceLoop"));
 		ASSERT_THAT(IsNotNull(SV2));
 		TUniquePtr<FCoverageRunner> LoopRunner;
-		ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(LoopTable, EChooserEvaluationFrequency::OnBecomeRelevant, 0.0f), SV2, Mesh, LoopRunner)));
+		ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(LoopTable, EUAFChooserEvaluationFrequency::OnCreate, 0.0f), SV2, Mesh, LoopRunner)));
 		LoopRunner->Tick(Dt, 10);
 		ASSERT_THAT(IsNear(0.3f, LoopRunner->ReadTimeOr(-1.0f), 0.02f, TEXT("Force Looping output ignored: the one-shot holds its last frame")));
 	}
@@ -991,7 +1287,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 			UUAFAnimChooserTable* Table = NewChooserTable();
 			AddAssetRow(Table, Row.Key);
 			TUniquePtr<FCoverageRunner> Runner;
-			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(Table, EChooserEvaluationFrequency::OnBecomeRelevant, 0.0f), SV, Mesh, Runner)));
+			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(Table, EUAFChooserEvaluationFrequency::OnCreate, 0.0f), SV, Mesh, Runner)));
 			Runner->Tick(Dt, 2);
 			ASSERT_THAT(IsNear(Row.Value, Runner->ReadMarkerOr(-1.0f), 1.e-3f, *(TEXT("Row plays: ") + Row.Key->GetClass()->GetName())));
 		}
@@ -1013,7 +1309,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 			UUAFAnimChooserTable* Table = NewChooserTable();
 			AddAssetRow(Table, BlendSpace);
 			TUniquePtr<FCoverageRunner> Runner;
-			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(Table, EChooserEvaluationFrequency::OnBecomeRelevant, 0.0f), SV, Mesh, Runner)));
+			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(Table, EUAFChooserEvaluationFrequency::OnCreate, 0.0f), SV, Mesh, Runner)));
 			FCoverageScopedRearmedEnsures RearmedEnsures;
 			FRefusalEnsures Refusals = TickHandlingRefusal(*Runner, Dt, 2);
 			const uint32 SerialBefore = OutputPoseSerial(*Runner);
@@ -1032,7 +1328,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 			UUAFAnimChooserTable* Table = NewChooserTable();
 			AddBlendSpacePlayerRow(Table, BlendSpace);
 			TUniquePtr<FCoverageRunner> Runner;
-			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(Table, EChooserEvaluationFrequency::OnBecomeRelevant, 0.0f), SV, Mesh, Runner)));
+			ASSERT_THAT(AreEqual(FString(), Launch(MakeChooserPlayerDesc(Table, EUAFChooserEvaluationFrequency::OnCreate, 0.0f), SV, Mesh, Runner)));
 			Runner->Tick(Dt, 3);
 			ASSERT_THAT(IsNear(3.0f, Runner->ReadMarkerOr(-1.0f), 1.e-3f, TEXT("Blend Space Player row plays")));
 		}
@@ -1074,7 +1370,8 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		return InTable->FindProxyObject(InProxy->Guid, Context);
 	}
 
-	inline static TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> MakeProxyPlayerDesc(UProxyAsset* InProxy, const UObject* InSVOwner, FName InTableVariable)
+	inline static TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> MakeProxyPlayerDesc(UProxyAsset* InProxy, const UObject* InSVOwner, FName InTableVariable,
+		EUAFChooserEvaluationFrequency InFrequency = EUAFChooserEvaluationFrequency::OnCreate)
 	{
 		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc;
 		Desc.InitializeAs<UE::UAF::Chooser::FUAFProxyPlayerNodeDesc>();
@@ -1084,7 +1381,7 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		Binding.SourceType = EUAFBindingSourceType::Variable;
 		Binding.SourceVariable = FAnimNextVariableReference::FromName(InTableVariable, InSVOwner);
 		Player.ProxyTable.SetBinding(MoveTemp(Binding));
-		Player.EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant;
+		Player.EvaluationFrequencyMode = InFrequency;
 		Player.Transition = MakeLinearTransition(0.0f);
 		return Desc;
 	}
@@ -1128,6 +1425,40 @@ TEST_CLASS(FUAFChooserTests, "Animation.UAF.Coverage.Chooser")
 		Runner->Set<TObjectPtr<UProxyTable>>(SV, TEXT("Table"), TObjectPtr<UProxyTable>(Table));
 		Runner->Tick(Dt, 2);
 		ASSERT_THAT(IsNear(7.0f, Runner->ReadMarkerOr(-1.0f), 1.e-3f, TEXT("Plays the mapped entry once the table is set")));
+	}
+
+	// A Proxy Player left on Auto looks up its entry once, and an OnUpdate Proxy Player follows a change of table.
+	TEST_METHOD(ProxyPlayer_AutoEvaluatesOnCreate_OnUpdateRepicks)
+	{
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* FirstClip = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 7.0f, true);
+		UAnimSequence* SecondClip = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 8.0f, true);
+		UProxyAsset* Proxy = NewProxyAsset(TEXT("PA_CovFrequency"));
+		UProxyTable* FirstTable = NewProxyTable(TEXT("PT_CovFrequencyFirst"));
+		AddProxyEntry(FirstTable, Proxy, FirstClip);
+		RebuildProxyTable(FirstTable);
+		UProxyTable* SecondTable = NewProxyTable(TEXT("PT_CovFrequencySecond"));
+		AddProxyEntry(SecondTable, Proxy, SecondClip);
+		RebuildProxyTable(SecondTable);
+
+		// Binds the first table, then swaps in the second table and checks which clip plays afterwards.
+		auto CheckPickAfterTableChange = [this, Mesh, Proxy, FirstTable, SecondTable](const TCHAR* InName, EUAFChooserEvaluationFrequency InFrequency, float InExpectedMarker)
+		{
+			UUAFSharedVariables* SV = MakeProxyVariables(InName);
+			ASSERT_THAT(IsNotNull(SV));
+			TUniquePtr<FCoverageRunner> Runner;
+			ASSERT_THAT(AreEqual(FString(), Launch(MakeProxyPlayerDesc(Proxy, SV, TEXT("Table"), InFrequency), SV, Mesh, Runner)));
+			Runner->Set<TObjectPtr<UProxyTable>>(SV, TEXT("Table"), TObjectPtr<UProxyTable>(FirstTable));
+			Runner->Tick(Dt, 2);
+			ASSERT_THAT(IsNear(7.0f, Runner->ReadMarkerOr(-1.0f), 1.e-3f));
+			Runner->Set<TObjectPtr<UProxyTable>>(SV, TEXT("Table"), TObjectPtr<UProxyTable>(SecondTable));
+			Runner->Tick(Dt, 2);
+			ASSERT_THAT(IsNear(InExpectedMarker, Runner->ReadMarkerOr(-1.0f), 1.e-3f, InName));
+		};
+
+		CheckPickAfterTableChange(TEXT("SV_CovProxy_Auto"), EUAFChooserEvaluationFrequency::Auto, 7.0f);
+		CheckPickAfterTableChange(TEXT("SV_CovProxy_OnUpdate"), EUAFChooserEvaluationFrequency::OnUpdate, 8.0f);
 	}
 
 	// CovID: G3-128 - Proxy Table inheritance: the child's own entries win over inherited ones

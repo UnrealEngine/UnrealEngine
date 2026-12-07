@@ -16,6 +16,16 @@ UUAFAnimChooserTable::UUAFAnimChooserTable(const FObjectInitializer& Initializer
 
 }
 
+EUAFChooserEvaluationFrequency UUAFAnimChooserTable::ResolveEvaluationFrequency(EUAFChooserEvaluationFrequency NodeEvaluationFrequency, const UUAFAnimChooserTable* Chooser)
+{
+	const EUAFChooserEvaluationFrequency EvaluationFrequency = NodeEvaluationFrequency == EUAFChooserEvaluationFrequency::Auto && Chooser
+		? Chooser->EvaluationFrequency
+		: NodeEvaluationFrequency;
+
+	// The chooser asset hides Auto in the editor, but code can still set Auto on the asset.
+	return EvaluationFrequency == EUAFChooserEvaluationFrequency::Auto ? EUAFChooserEvaluationFrequency::OnCreate : EvaluationFrequency;
+}
+
 #if WITH_EDITOR
 void AddExportsForChooser(const UChooserTable* Chooser, FWorkspaceOutlinerItemExports& Exports, FWorkspaceOutlinerItemExport ParentExport);
 

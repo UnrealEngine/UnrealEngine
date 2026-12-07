@@ -28,7 +28,7 @@ public:
 	UAFCHOOSER_API FUAFProxyPlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFProxyPlayerNodeDesc& InData);
 
 	// helper function for creating an instance from a Proxy Node Desc.
-	// if EvaluationFrequency is not set to OnLoop or OnUpdate, this function will evaluate the Proxy Asset immediately, and create an instance for the selected result
+	// Evaluates the Proxy Asset immediately and creates an instance of the selected result when the resolved evaluation frequency is OnCreate.
 	UAFCHOOSER_API static FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFProxyPlayerNodeDesc& Desc);
 
 	UAFCHOOSER_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
@@ -51,7 +51,8 @@ private:
 // Proxy Player looks up a Proxy Asset in a Proxy Table, and evaluates the corresponding entry to select an Anim Node to play
 // Bind the Proxy Table to a variable, and assign that variable at runtime to assign an animation set for a character, or easily stream and switch between animation sets.
 // Since Proxy Table entries can contain Chooser evaluations, Proxy Player behaves similarly to Chooser Player.
-// Proxy Lookup and Evaluation can be triggered OnCreate (currently labeled as OnBecomeRelevant/OnInitialUpdate), OnLoop (requires a looping child node), or OnUpdate.
+// Proxy Lookup and Evaluation can be triggered OnCreate, OnLoop (requires a looping child node), or OnUpdate.
+// Auto is the default and resolves to OnCreate.
 // When set to OnCreate, the ProxyPlayerNode instance will not be created at all... the NodeDesc will immediately look up and evaluate the Proxy Asset and instantiate the selected entry.
 // Proxy Table Entries can use regular Asset results for assets which have a registered node factory,
 //   or can use AnimNode results for more control over settings, or to play nodes with no associated asset type.
@@ -76,6 +77,19 @@ struct FUAFProxyPlayerNodeDesc : public FUAFChooserPlayerBaseDesc
 
 	UAFCHOOSER_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	UAFCHOOSER_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId InterfaceId, FUAFAnimNodeDescVisitorStack& VisitorStack) override;
+
+	bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
 };
 
 }
+
+template<>
+struct TStructOpsTypeTraits<UE::UAF::Chooser::FUAFProxyPlayerNodeDesc> : public TStructOpsTypeTraitsBase2<UE::UAF::Chooser::FUAFProxyPlayerNodeDesc>
+{
+	enum
+	{
+		WithSerializer = true,
+		WithPostSerialize = true,
+		WithImportTextItem = true,
+	};
+};

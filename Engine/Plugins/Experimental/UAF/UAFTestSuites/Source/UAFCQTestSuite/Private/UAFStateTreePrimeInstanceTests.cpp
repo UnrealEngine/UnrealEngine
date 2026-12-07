@@ -227,7 +227,7 @@ namespace UE::UAF::Tests::PrimeInstance
 		Ex.AddModifier(Modifier);
 	}
 
-	static FUAFAnimNodeDescEx MakeChooserPlayer(UObject* Outer, const EChooserEvaluationFrequency Frequency)
+	static FUAFAnimNodeDescEx MakeChooserPlayer(UObject* Outer, const EUAFChooserEvaluationFrequency Frequency)
 	{
 		UUAFAnimChooserTable* Table = NewObject<UUAFAnimChooserTable>(Outer);
 		FUAFCountingChooserNodeResult Row;
@@ -237,7 +237,7 @@ namespace UE::UAF::Tests::PrimeInstance
 		TInstancedStruct<FUAFAnimNodeDesc> Base;
 		Base.InitializeAs<Chooser::FUAFChooserPlayerNodeDesc>();
 		Base.GetMutable<Chooser::FUAFChooserPlayerNodeDesc>().Chooser = Table;
-		Base.GetMutable<Chooser::FUAFChooserPlayerNodeDesc>().EvaluationFrequency = Frequency;
+		Base.GetMutable<Chooser::FUAFChooserPlayerNodeDesc>().EvaluationFrequencyMode = Frequency;
 		FUAFAnimNodeDescEx Ex;
 		Ex.SetBase(Base);
 		return Ex;
@@ -608,7 +608,7 @@ TEST_CLASS(FUAFStateTreePrimeInstanceTests, "Animation.UAF.StateTree.PrimeInstan
 		using namespace UE::UAF;
 		using namespace UE::UAF::Tests::PrimeInstance;
 
-		UStateTree* StateTree = BuildTree(GetTransientPackage(), MakeSequencePlayer(), false, MakeChooserPlayer(GetTransientPackage(), EChooserEvaluationFrequency::OnBecomeRelevant));
+		UStateTree* StateTree = BuildTree(GetTransientPackage(), MakeSequencePlayer(), false, MakeChooserPlayer(GetTransientPackage(), EUAFChooserEvaluationFrequency::OnCreate));
 		ASSERT_THAT(IsNotNull(StateTree));
 
 		UAnimNextStateTree* AnimStateTree = NewObject<UAnimNextStateTree>(GetTransientPackage());
@@ -646,7 +646,7 @@ TEST_CLASS(FUAFStateTreePrimeInstanceTests, "Animation.UAF.StateTree.PrimeInstan
 		using namespace UE::UAF;
 		using namespace UE::UAF::Tests::PrimeInstance;
 
-		UStateTree* StateTree = BuildTree(GetTransientPackage(), MakeSequencePlayer(), false, MakeChooserPlayer(GetTransientPackage(), EChooserEvaluationFrequency::OnUpdate));
+		UStateTree* StateTree = BuildTree(GetTransientPackage(), MakeSequencePlayer(), false, MakeChooserPlayer(GetTransientPackage(), EUAFChooserEvaluationFrequency::OnUpdate));
 		ASSERT_THAT(IsNotNull(StateTree));
 
 		UAnimNextStateTree* AnimStateTree = NewObject<UAnimNextStateTree>(GetTransientPackage());

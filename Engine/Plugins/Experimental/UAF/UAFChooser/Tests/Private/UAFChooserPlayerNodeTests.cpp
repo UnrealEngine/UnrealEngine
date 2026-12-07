@@ -8,6 +8,8 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
+#include "UAFAnimChooser.h"
+#include "UObject/Package.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -57,7 +59,7 @@ TEST_CASE("FUAFChooserPlayerNode.WithoutChooserOutputsNullPose", "[UAF][UAFChoos
 	// Without an asset, the desc builds the player node instead of a selected node. OnUpdate also keeps it
 	// from selecting at creation if a later change gives the desc a default asset.
 	FUAFChooserPlayerNodeDesc Desc;
-	Desc.EvaluationFrequency = EChooserEvaluationFrequency::OnUpdate;
+	Desc.EvaluationFrequencyMode = EUAFChooserEvaluationFrequency::OnUpdate;
 
 	const TArray<FUAFAnimOp*> AnimOps = CreateAndUpdate(Desc);
 
@@ -75,10 +77,74 @@ TEST_CASE("FUAFProxyPlayerNode.WithoutProxyAssetOutputsNullPose", "[UAF][UAFChoo
 	// Without an asset, the desc builds the player node instead of a selected node. OnUpdate also keeps it
 	// from selecting at creation if a later change gives the desc a default asset.
 	FUAFProxyPlayerNodeDesc Desc;
-	Desc.EvaluationFrequency = EChooserEvaluationFrequency::OnUpdate;
+	Desc.EvaluationFrequencyMode = EUAFChooserEvaluationFrequency::OnUpdate;
 
 	const TArray<FUAFAnimOp*> AnimOps = CreateAndUpdate(Desc);
 
 	REQUIRE(AnimOps.Num() == 1);
 	CHECK(AnimOps[0] == FUAFNullAnimOp::Get());
+}
+
+// Auto takes the frequency from the chooser asset, and an explicit node setting overrides the asset.
+TEST_CASE("FUAFChooserPlayerNodeDesc.ResolvesEvaluationFrequency", "[UAF][UAFChooser][unit][MustPass]")
+{
+	using namespace UE::UAF::Chooser;
+
+	FUAFChooserPlayerNodeDesc Desc;
+	CHECK(Desc.EvaluationFrequencyMode == EUAFChooserEvaluationFrequency::Auto);
+	CHECK(Desc.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnCreate);
+
+	UUAFAnimChooserTable* Chooser = NewObject<UUAFAnimChooserTable>(GetTransientPackage(), NAME_None, RF_Transient);
+	REQUIRE(Chooser != nullptr);
+	CHECK(Chooser->EvaluationFrequency == EUAFChooserEvaluationFrequency::OnCreate);
+
+	Desc.Chooser = Chooser;
+	CHECK(Desc.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnCreate);
+
+	Chooser->EvaluationFrequency = EUAFChooserEvaluationFrequency::OnUpdate;
+	CHECK(Desc.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnUpdate);
+
+	Desc.EvaluationFrequencyMode = EUAFChooserEvaluationFrequency::OnCreate;
+	CHECK(Desc.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnCreate);
+
+	Desc.EvaluationFrequencyMode = EUAFChooserEvaluationFrequency::OnLoop;
+	CHECK(Desc.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnLoop);
+
+	Chooser->EvaluationFrequency = EUAFChooserEvaluationFrequency::OnLoop;
+	Desc.EvaluationFrequencyMode = EUAFChooserEvaluationFrequency::Auto;
+	CHECK(Desc.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnLoop);
+
+	// The chooser asset hides Auto in the editor, but code can still set Auto on the asset.
+	Chooser->EvaluationFrequency = EUAFChooserEvaluationFrequency::Auto;
+	CHECK(Desc.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnCreate);
+
+	Chooser->EvaluationFrequency = EUAFChooserEvaluationFrequency::OnCreate;
+	Desc.EvaluationFrequencyMode = EUAFChooserEvaluationFrequency::OnUpdate;
+	CHECK(Desc.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnUpdate);
+}
+
+// A proxy player has no chooser asset to read from, so Auto means OnCreate.
+TEST_CASE("FUAFProxyPlayerNodeDesc.AutoEvaluatesOnCreate", "[UAF][UAFChooser][unit][MustPass]")
+{
+	using namespace UE::UAF::Chooser;
+
+	FUAFProxyPlayerNodeDesc Desc;
+	CHECK(Desc.EvaluationFrequencyMode == EUAFChooserEvaluationFrequency::Auto);
+	CHECK(Desc.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnCreate);
+
+	Desc.EvaluationFrequencyMode = EUAFChooserEvaluationFrequency::OnUpdate;
+	CHECK(Desc.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnUpdate);
+
+	Desc.EvaluationFrequencyMode = EUAFChooserEvaluationFrequency::OnLoop;
+	CHECK(Desc.GetResolvedEvaluationFrequency() == EUAFChooserEvaluationFrequency::OnLoop);
+}
+
+TEST_CASE("FUAFChooserPlayerNodeDesc.ConvertsLegacyEvaluationFrequency", "[UAF][UAFChooser][unit][MustPass]")
+{
+	using namespace UE::UAF::Chooser;
+
+	CHECK(ConvertLegacyEvaluationFrequency(EChooserEvaluationFrequency::OnInitialUpdate) == EUAFChooserEvaluationFrequency::OnCreate);
+	CHECK(ConvertLegacyEvaluationFrequency(EChooserEvaluationFrequency::OnBecomeRelevant) == EUAFChooserEvaluationFrequency::OnCreate);
+	CHECK(ConvertLegacyEvaluationFrequency(EChooserEvaluationFrequency::OnLoop) == EUAFChooserEvaluationFrequency::OnLoop);
+	CHECK(ConvertLegacyEvaluationFrequency(EChooserEvaluationFrequency::OnUpdate) == EUAFChooserEvaluationFrequency::OnUpdate);
 }

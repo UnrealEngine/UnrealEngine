@@ -29,7 +29,7 @@ public:
 	UAFCHOOSER_API FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerNodeDesc& InDesc);
 
 	// helper function for creating an instance from a Chooser.
-	// if EvaluationFrequency is not set to OnLoop or OnUpdate, this function will evaluate the chooser immediately, and create an instance for the selected result
+	// Evaluates the chooser immediately and creates an instance of the selected result when the resolved evaluation frequency is OnCreate.
 	UAFCHOOSER_API static FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerNodeDesc& Desc);
 
 	// Evaluates the chooser; returns true when a row chose something
@@ -50,7 +50,8 @@ private:
 };
 	
 // Chooser Player evaluates a UUAFChooserTable to select and play an Anim Node.
-// Chooser can be evaluated OnCreate (currently labeled as OnBecomeRelevant/OnInitialUpdate), OnLoop (requires a looping child node), or OnUpdate.
+// Chooser can be evaluated OnCreate, OnLoop (requires a looping child node), or OnUpdate.
+// Auto is the default and uses the Evaluation Frequency set on the chooser asset.
 // When set to OnCreate, the ChooserPlayerNode instance will not be created at all... the NodeDesc will immediately evaluate Chooser and instantiate the selected entry.
 // Chooser tables can use regular Asset results for assets which have a registered node factory,
 //   or can use AnimNode results for more control over settings, or to play nodes with no associated asset type.
@@ -77,6 +78,23 @@ struct FUAFChooserPlayerNodeDesc : public FUAFChooserPlayerBaseDesc
 
 	UAFCHOOSER_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	UAFCHOOSER_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId InterfaceId, FUAFAnimNodeDescVisitorStack& VisitorStack) override;
+
+	// Resolves Auto to the Evaluation Frequency set on the chooser asset.
+	// Auto resolves to OnCreate when the desc has no chooser or the chooser asset holds Auto.
+	UAFCHOOSER_API virtual EUAFChooserEvaluationFrequency GetResolvedEvaluationFrequency() const override;
+
+	bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
 };
 
 }
+
+template<>
+struct TStructOpsTypeTraits<UE::UAF::Chooser::FUAFChooserPlayerNodeDesc> : public TStructOpsTypeTraitsBase2<UE::UAF::Chooser::FUAFChooserPlayerNodeDesc>
+{
+	enum
+	{
+		WithSerializer = true,
+		WithPostSerialize = true,
+		WithImportTextItem = true,
+	};
+};

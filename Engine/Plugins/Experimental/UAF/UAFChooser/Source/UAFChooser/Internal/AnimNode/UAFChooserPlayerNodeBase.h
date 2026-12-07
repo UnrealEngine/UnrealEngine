@@ -3,6 +3,8 @@
 #pragma once
 
 #include "ChooserPlayerTraitData.h"
+#include "ChooserTypes.h"
+#include "UAFAnimChooser.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFTransitionDesc.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
@@ -12,6 +14,10 @@
 
 namespace UE::UAF::Chooser
 {
+
+// Converts a Chooser plugin evaluation frequency to the UAF evaluation frequency.
+// OnInitialUpdate and OnBecomeRelevant both convert to OnCreate.
+UAFCHOOSER_API EUAFChooserEvaluationFrequency ConvertLegacyEvaluationFrequency(EChooserEvaluationFrequency LegacyEvaluationFrequency);
 
 USTRUCT(BlueprintType)
 struct FUAFChooserPlayerNodeSettings : public FUAFChooserPlayerSettings
@@ -96,13 +102,36 @@ struct FUAFChooserPlayerBaseDesc : public FUAFAnimNodeDesc
 	UPROPERTY(EditAnywhere, Category = Properties)
 	TObjectPtr<UMirrorDataTable> MirrorDataTable;
 
-	// How often the chooser should be evaluated
-	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
-	EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant;
+	// How often the node evaluates its selection.
+	// Auto uses the Evaluation Frequency set on the chooser asset, and resolves to OnCreate on a proxy player.
+	// This property is not named EvaluationFrequency because older assets load that name into EvaluationFrequency_DEPRECATED.
+	UPROPERTY(EditAnywhere, Category = Properties, DisplayName = "Evaluation Frequency", meta = (ShowOnNode))
+	EUAFChooserEvaluationFrequency EvaluationFrequencyMode = EUAFChooserEvaluationFrequency::Auto;
+
+#if WITH_EDITORONLY_DATA
+	// Loading converts this value into EvaluationFrequencyMode when a package predates the UAFChooser custom version.
+	// The default must stay OnBecomeRelevant because older packages omit the property when it holds OnBecomeRelevant.
+	UPROPERTY()
+	EChooserEvaluationFrequency EvaluationFrequency_DEPRECATED = EChooserEvaluationFrequency::OnBecomeRelevant;
+#endif
 
 	// How to transition between animations
 	UPROPERTY(EditAnywhere, NoClear, Category = Properties)
 	TInstancedStruct<FUAFTransitionDesc> Transition = MakeDefaultTransitionDesc();
+
+	// Resolves Auto to the frequency the node runs at.
+	// The result is never Auto.
+	// Auto resolves to OnCreate when no chooser asset sets the frequency.
+	UAFCHOOSER_API virtual EUAFChooserEvaluationFrequency GetResolvedEvaluationFrequency() const;
+
+	// The struct ops of each concrete desc call these functions.
+	// Struct ops traits are not inherited, so each concrete desc declares WithSerializer, WithPostSerialize and WithImportTextItem.
+	bool Serialize(FArchive& Ar);
+	UAFCHOOSER_API void PostSerialize(const FArchive& Ar);
+
+protected:
+	// The concrete desc passes its own struct, which the base cannot name.
+	bool ImportTextItem(const UScriptStruct& Struct, const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
 };
 
 }

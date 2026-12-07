@@ -360,13 +360,13 @@ namespace UE::UAF::Coverage::StateTreeChooserHarness
 		return Data;
 	}
 
-	inline TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> MakeChooserPlayerDesc(UUAFAnimChooserTable* InTable, EChooserEvaluationFrequency InFrequency, float InBlendTime)
+	inline TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> MakeChooserPlayerDesc(UUAFAnimChooserTable* InTable, EUAFChooserEvaluationFrequency InFrequency, float InBlendTime)
 	{
 		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc;
 		Desc.InitializeAs<UE::UAF::Chooser::FUAFChooserPlayerNodeDesc>();
 		UE::UAF::Chooser::FUAFChooserPlayerNodeDesc& Player = Desc.GetMutable<UE::UAF::Chooser::FUAFChooserPlayerNodeDesc>();
 		Player.Chooser = InTable;
-		Player.EvaluationFrequency = InFrequency;
+		Player.EvaluationFrequencyMode = InFrequency;
 		Player.Transition = MakeLinearTransition(InBlendTime);
 		return Desc;
 	}
