@@ -455,6 +455,223 @@ struct FEntityStorageTest_ConcurrentDataLayoutAssumptions : FAITestBase
 IMPLEMENT_AI_INSTANT_TEST(FEntityStorageTest_ConcurrentDataLayoutAssumptions, "System.Mass.Storage.Concurrent.DataLayoutAssumptions");
 
 /**
+ * FConcurrentEntityStorage handle contract.
+ * Generation wrap is not exercised: reaching it takes 2^29 acquire and release cycles of one slot.
+ * Its arithmetic is pinned by the static_asserts in FConcurrentEntityStorage::FEntityData::MarkAcquired.
+ */
+struct FEntityStorageTest_ConcurrentHandleContractBase : FAITestBase
+{
+	static constexpr uint32 MaxEntitiesPerPage = 1 << 4;
+	static constexpr uint32 MaxEntityCount = 1 << 8;
+	static constexpr const TCHAR* UnallocatedMatchEnsureText = TEXT("matches the generation of a slot that is not allocated");
+
+	TSharedPtr<FMassEntityManager> EntityManager;
+
+	virtual bool SetUp() override
+	{
+		EntityManager = MakeShareable(new FMassEntityManager());
+		EntityManager->SetDebugName(TEXT("TestEntityManager_HandleContract"));
+
+		FMassEntityManagerStorageInitParams InitializationParams;
+		InitializationParams.Emplace<FMassEntityManager_InitParams_Concurrent>();
+		FMassEntityManager_InitParams_Concurrent& ConcurrentParams = InitializationParams.Get<FMassEntityManager_InitParams_Concurrent>();
+		ConcurrentParams.MaxEntityCount = MaxEntityCount;
+		ConcurrentParams.MaxEntitiesPerPage = MaxEntitiesPerPage;
+		EntityManager->Initialize(InitializationParams);
+
+		return true;
+	}
+
+	/**
+	 * Queries and releases a forged handle naming a free slot, then acquires twice.
+	 * @param Storage The storage under test.
+	 * @param Forged A handle the storage never issued, carrying the serial number of a slot that is not allocated.
+	 * @return Whether the storage rejected the handle and left its free list unchanged.
+	 */
+	bool TestForgedHandleIsRejected(UE::Mass::IEntityStorageInterface& Storage, const FMassEntityHandle Forged)
+	{
+		AITEST_FALSE("The forged handle is expected to be reported invalid", Storage.IsValidHandle(Forged));
+
+		const int32 FreeSizeBefore = Storage.ComputeFreeSize();
+		AITEST_EQUAL("The forged handle is expected to be skipped", Storage.ReleaseOne(Forged), 0);
+		AITEST_EQUAL("The free list is expected to be unchanged by the skipped release", Storage.ComputeFreeSize(), FreeSizeBefore);
+
+		// a free list holding the forged index twice hands it out twice
+		const FMassEntityHandle First = Storage.AcquireOne();
+		const FMassEntityHandle Second = Storage.AcquireOne();
+		AITEST_NOT_EQUAL("The skipped release is expected to leave the free list without a duplicate index", First.Index, Second.Index);
+
+		return true;
+	}
+};
+
+struct FEntityStorageTest_ConcurrentForgedHandleOnNeverAcquiredSlot : FEntityStorageTest_ConcurrentHandleContractBase
+{
+	virtual bool InstantTest() override
+	{
+		// one report from IsValidHandle and one from Release
+		MASS_SCOPED_ENSURE_TEST(UnallocatedMatchEnsureText, 2);
+
+		UE::Mass::IEntityStorageInterface& Storage = EntityManager->DebugGetEntityStorageInterface();
+
+		const FMassEntityHandle Issued = Storage.AcquireOne();
+		AITEST_TRUE("Acquiring from an empty storage is expected to succeed", Issued.IsSet());
+		// the next index of the page Issued published, which the storage has not handed out yet
+		const FMassEntityHandle Forged(Issued.Index + 1, 0);
+		AITEST_TRUE("The forged index is expected to be in the published page", Forged.Index < static_cast<int32>(MaxEntitiesPerPage));
+		AITEST_EQUAL("The forged index is expected to name a free slot"
+			, Storage.GetEntityState(Forged.Index), UE::Mass::IEntityStorageInterface::EEntityState::Free);
+
+		return TestForgedHandleIsRejected(Storage, Forged);
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FEntityStorageTest_ConcurrentForgedHandleOnNeverAcquiredSlot
+	, "System.Mass.Storage.Concurrent.ForgedHandleOnNeverAcquiredSlot");
+
+struct FEntityStorageTest_ConcurrentForgedHandleOnReleasedSlot : FEntityStorageTest_ConcurrentHandleContractBase
+{
+	virtual bool InstantTest() override
+	{
+		// IsValidHandle and ReleaseOne are each called once with the forged handle, and no other call here names a slot that is not allocated
+		MASS_SCOPED_ENSURE_TEST(UnallocatedMatchEnsureText, 2);
+
+		UE::Mass::IEntityStorageInterface& Storage = EntityManager->DebugGetEntityStorageInterface();
+
+		const FMassEntityHandle Issued = Storage.AcquireOne();
+		AITEST_TRUE("Acquiring from an empty storage is expected to succeed", Issued.IsSet());
+		AITEST_EQUAL("The issued handle is expected to be released", Storage.ReleaseOne(Issued), 1);
+		// the generation the release left in the slot, which no issued handle carries
+		const FMassEntityHandle Forged(Issued.Index, Storage.GetSerialNumber(Issued.Index));
+		AITEST_NOT_EQUAL("The release is expected to advance the generation of the slot", Forged.SerialNumber, Issued.SerialNumber);
+
+		return TestForgedHandleIsRejected(Storage, Forged);
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FEntityStorageTest_ConcurrentForgedHandleOnReleasedSlot, "System.Mass.Storage.Concurrent.ForgedHandleOnReleasedSlot");
+
+struct FEntityStorageTest_ConcurrentForceReleaseOfReleasedSlot : FEntityStorageTest_ConcurrentHandleContractBase
+{
+	virtual bool InstantTest() override
+	{
+		MASS_SCOPED_ENSURE_TEST(TEXT("ForceRelease callers guarantee every handle names an allocated slot"), 1);
+
+		UE::Mass::IEntityStorageInterface& Storage = EntityManager->DebugGetEntityStorageInterface();
+
+		const FMassEntityHandle Issued = Storage.AcquireOne();
+		AITEST_TRUE("Acquiring from an empty storage is expected to succeed", Issued.IsSet());
+		AITEST_EQUAL("The issued handle is expected to be released", Storage.ForceReleaseOne(Issued), 1);
+
+		const int32 FreeSizeBefore = Storage.ComputeFreeSize();
+		AITEST_EQUAL("The slot that is not allocated is expected to be skipped", Storage.ForceReleaseOne(Issued), 0);
+		AITEST_EQUAL("The free list is expected to be unchanged by the skipped release", Storage.ComputeFreeSize(), FreeSizeBefore);
+
+		// a free list holding the index twice hands it out twice
+		const FMassEntityHandle First = Storage.AcquireOne();
+		const FMassEntityHandle Second = Storage.AcquireOne();
+		AITEST_NOT_EQUAL("The skipped release is expected to leave the free list without a duplicate index", First.Index, Second.Index);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FEntityStorageTest_ConcurrentForceReleaseOfReleasedSlot, "System.Mass.Storage.Concurrent.ForceReleaseOfReleasedSlot");
+
+struct FEntityStorageTest_ConcurrentForceReleaseBatchSkipsUnallocatedSlots : FEntityStorageTest_ConcurrentHandleContractBase
+{
+	virtual bool InstantTest() override
+	{
+		// one report for the released slot and one for the second occurrence of a handle
+		MASS_SCOPED_ENSURE_TEST(TEXT("ForceRelease callers guarantee every handle names an allocated slot"), 2);
+
+		UE::Mass::IEntityStorageInterface& Storage = EntityManager->DebugGetEntityStorageInterface();
+
+		const FMassEntityHandle LiveA = Storage.AcquireOne();
+		const FMassEntityHandle Released = Storage.AcquireOne();
+		const FMassEntityHandle LiveB = Storage.AcquireOne();
+		AITEST_EQUAL("The handle is expected to be released", Storage.ReleaseOne(Released), 1);
+		const int32 ReleasedSerialNumber = Storage.GetSerialNumber(Released.Index);
+
+		// skips sit between and after released handles, so the free list loop has to skip the same positions
+		const FMassEntityHandle Batch[] = { LiveA, Released, LiveB, LiveA };
+		const int32 FreeSizeBefore = Storage.ComputeFreeSize();
+		AITEST_EQUAL("Only the two allocated slots are expected to be released", Storage.ForceRelease(Batch), 2);
+		AITEST_EQUAL("The free list is expected to grow by the two released slots only", Storage.ComputeFreeSize(), FreeSizeBefore + 2);
+		AITEST_EQUAL("A skipped slot is expected to keep its generation", Storage.GetSerialNumber(Released.Index), ReleasedSerialNumber);
+		AITEST_EQUAL("A skipped slot is expected to stay free"
+			, Storage.GetEntityState(Released.Index), UE::Mass::IEntityStorageInterface::EEntityState::Free);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FEntityStorageTest_ConcurrentForceReleaseBatchSkipsUnallocatedSlots
+	, "System.Mass.Storage.Concurrent.ForceReleaseBatchSkipsUnallocatedSlots");
+
+struct FEntityStorageTest_ConcurrentStaleHandlesRaiseNoDiagnostic : FEntityStorageTest_ConcurrentHandleContractBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 NumCycles = 2000;
+		// more than one page, so the slots recycled span a page boundary
+		constexpr int32 BatchSize = MaxEntitiesPerPage * 3 / 2;
+		constexpr int32 MaxRecentRetired = BatchSize * 8;
+
+		UE::Mass::IEntityStorageInterface& Storage = EntityManager->DebugGetEntityStorageInterface();
+
+		// the handles of the first cycle, the furthest behind their slots' generations
+		TArray<FMassEntityHandle> OldestRetired;
+		TArray<FMassEntityHandle> RecentRetired;
+		TArray<FMassEntityHandle> Live;
+		int32 NumLiveRejected = 0;
+		int32 NumRetiredAccepted = 0;
+		int32 NumRetiredReleased = 0;
+
+		// a report on a released handle surfaces here as an ensure, which needs DO_ENSURE and fires once per call site in the process
+		// the MassTests twin counts the reports exactly
+		for (int32 CycleIndex = 0; CycleIndex < NumCycles; ++CycleIndex)
+		{
+			// the overload appending to a TArray is not exported from MassCore
+			Live.SetNumZeroed(BatchSize, EAllowShrinking::No);
+			AITEST_EQUAL("Every batch is expected to be acquired in full", Storage.Acquire(MakeArrayView(Live)), BatchSize);
+			for (const FMassEntityHandle& LiveHandle : Live)
+			{
+				NumLiveRejected += Storage.IsValidHandle(LiveHandle) ? 0 : 1;
+			}
+
+			// queried and released both while their slots are allocated, here, and while they are free, after the release below
+			for (int32 PassIndex = 0; PassIndex < 2; ++PassIndex)
+			{
+				for (const TArray<FMassEntityHandle>* RetiredHandles : { &OldestRetired, &RecentRetired })
+				{
+					for (const FMassEntityHandle& RetiredHandle : *RetiredHandles)
+					{
+						NumRetiredAccepted += Storage.IsValidHandle(RetiredHandle) ? 1 : 0;
+						NumRetiredReleased += Storage.ReleaseOne(RetiredHandle);
+					}
+				}
+
+				if (PassIndex == 0)
+				{
+					const int32 NumReleased = (CycleIndex % 2) ? Storage.ForceRelease(Live) : Storage.Release(Live);
+					AITEST_EQUAL("Every live handle is expected to be released", NumReleased, BatchSize);
+					if (CycleIndex == 0)
+					{
+						OldestRetired = Live;
+					}
+					RecentRetired.Append(Live);
+					RecentRetired.RemoveAt(0, FMath::Max(0, RecentRetired.Num() - MaxRecentRetired), EAllowShrinking::No);
+				}
+			}
+		}
+
+		AITEST_EQUAL("Every handle is expected to be valid until it is released", NumLiveRejected, 0);
+		AITEST_EQUAL("No released handle is expected to be reported valid", NumRetiredAccepted, 0);
+		AITEST_EQUAL("No released handle is expected to be released again", NumRetiredReleased, 0);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FEntityStorageTest_ConcurrentStaleHandlesRaiseNoDiagnostic, "System.Mass.Storage.Concurrent.StaleHandlesRaiseNoDiagnostic");
+
+/**
  * Reserves, creates and destroys entities across a page boundary and checks the storage stats after every step. The stats
  * derive the entity count from the slot and free slot counts, so this catches a storage change that breaks that math.
  */

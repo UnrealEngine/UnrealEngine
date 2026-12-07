@@ -91,7 +91,8 @@ namespace UE::Mass
 
 		/**
 		 * Checks if the given handle is valid in the context od this storage, i.e. whether the
-		 * index is valid and the serial number associated with it matches the handle's
+		 * index is valid and the serial number associated with it matches the handle's.
+		 * FConcurrentEntityStorage also requires the entry to be allocated.
 		 */
 		virtual bool IsValidHandle(FMassEntityHandle EntityHandle) const = 0;
 
@@ -240,6 +241,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * be concurrently freed.
 	 * Creation of entities (i.e. assignment of an archetype and addition of data into chunks) cannot be done
 	 * concurrently with this implementation.
+	 *
+	 * IsValidHandle, Release and ReleaseOne accept a handle if and only if its serial number equals that of an allocated slot.
+	 * - A handle issued earlier and since released is rejected.
+	 * - A forged handle carrying the serial number of a free slot is rejected.
+	 *   Examples are {Index, 0} for a slot that was never acquired, and the current generation of a released slot.
+	 * - A forged handle carrying the serial number of an allocated slot is accepted as the handle issued for that slot.
+	 *
+	 * Caller contract:
+	 * - ForceRelease and ForceReleaseOne name allocated slots only.
+	 *   They use the index of a handle alone: FMassEntityManager::BatchDestroyEntityChunks passes handles that carry no serial number.
+	 *   A slot that is not allocated is skipped in every build configuration, as is an out-of-range index, and reported where DO_ENSURE is on.
+	 * - Concurrent calls to Release, ReleaseOne, ForceRelease and ForceReleaseOne never name the same slot.
+	 *   The slot is updated outside FreeListMutex, so two concurrent releases of one handle can both succeed.
+	 * - A handle is not used once the generation of its slot has wrapped, a known limit described at FEntityData::State.
+	 * With WITH_MASSENTITY_DEBUG and DO_ENSURE, IsValidHandle and Release report a handle carrying the serial number of a slot that is not allocated.
 	 */
 	class FConcurrentEntityStorage final : public IEntityStorageInterface
 	{
@@ -284,22 +300,72 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		struct FEntityData
 		{
 			static constexpr int MaxGenerationBits = 30;
+			static constexpr uint32 GenerationMask = (1u << MaxGenerationBits) - 1;
+			static constexpr uint32 AllocatedBit = 1u << MaxGenerationBits;
 
 			TSharedPtr<FMassArchetypeData> CurrentArchetype;
-			/** Generation ID or version of the entity in this slot */
-			uint32 GenerationId : MaxGenerationBits = 0;
-			/** 1 if the entity is NOT free */
-			uint32 bIsAllocated : 1 = 0;
+			/**
+			 * Generation of the entity in this slot in the low MaxGenerationBits bits, and AllocatedBit, set while the slot is not free.
+			 * Both live in one word: a reader copies State into a local once and takes the pair from that value.
+			 * MarkAcquired and MarkReleasedFrom each write the pair with one assignment.
+			 * State is a plain uint32, so the single load and the single store are what compilers emit, not a language guarantee.
+			 * Neither is ordered with accesses to CurrentArchetype.
+			 * Every acquire and every release advances the generation once, so an allocated slot's generation is odd and a free slot's even.
+			 * Known limit: the counter wraps after 2^(MaxGenerationBits - 1) = 2^29 acquire and release cycles of one slot.
+			 * ComputeNextState skips 0 on the wrap, which flips that parity.
+			 * From then on a handle issued before the wrap can carry the serial number of the slot while it is free.
+			 * Such a handle is rejected, as the slot is not allocated.
+			 * After a second wrap it can match the slot while it is allocated to another entity.
+			 */
+			uint32 State = 0;
 
 			~FEntityData();
 			/** Converts EntityData state into a SerialNumber for public usage */
 			int32 GetSerialNumber() const;
 
+			/** @return The serial number held by a value read from State. */
+			UE_REWRITE static int32 GetSerialNumber(const uint32 InState)
+			{
+				return static_cast<int32>(InState & GenerationMask);
+			}
+
+			/** @return Whether the slot is not free. */
+			UE_REWRITE bool IsAllocated() const
+			{
+				return IsAllocated(State);
+			}
+
+			/** @return Whether a value read from State describes a slot that is not free. */
+			UE_REWRITE static bool IsAllocated(const uint32 InState)
+			{
+				return (InState & AllocatedBit) != 0;
+			}
+
 			/**
-			 * Increments GenerationId, skipping 0 when the MaxGenerationBits-wide counter wraps.
+			 * Computes the value State takes on an acquire or a release.
 			 * FMassEntityHandle::IsSet treats SerialNumber == 0 as unset, so a slot in use must never report it.
+			 * @param InState A value read from State.
+			 * @param bAllocated Whether the slot is allocated from now on.
+			 * @return InState advanced by one generation, skipping 0 when the counter wraps, with the allocated flag set to bAllocated.
 			 */
-			void AdvanceGeneration();
+			static constexpr uint32 ComputeNextState(const uint32 InState, const bool bAllocated)
+			{
+				const uint32 Generation = (InState + 1) & GenerationMask;
+				return (Generation != 0 ? Generation : 1) | (bAllocated ? AllocatedBit : 0);
+			}
+
+			/**
+			 * Advances the generation and sets the allocated flag.
+			 * Every change of State goes through MarkAcquired or MarkReleasedFrom.
+			 */
+			void MarkAcquired();
+
+			/**
+			 * Advances the generation and clears the allocated flag, starting from a value the caller already read from State.
+			 * The caller's checks and the update thus use one read.
+			 * @param InState The value the caller read from State.
+			 */
+			void MarkReleasedFrom(uint32 InState);
 
 			bool operator==(const FEntityData& Other) const;
 		};

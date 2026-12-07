@@ -2109,9 +2109,6 @@ inline UE::Mass::FRelationManager& FMassEntityManager::GetRelationManager()
 
 inline bool FMassEntityManager::IsEntityValid(FMassEntityHandle EntityHandle) const
 {
-	// the storage treats the sentinel at index 0 as an ordinary entry; rejecting handles that name it is the manager's job.
-	// IsSet() rather than a bare index test: freed and never-acquired slots store serial number 0, and only IsSet's
-	// serial check treats that state as unset.
 	return EntityHandle.IsSet()
 		&& GetEntityStorageInterface().IsValidHandle(EntityHandle);
 }

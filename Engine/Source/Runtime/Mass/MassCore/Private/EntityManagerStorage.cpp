@@ -393,7 +393,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	IEntityStorageInterface::EEntityState FConcurrentEntityStorage::GetEntityStateInternal(const FEntityData& EntityData) const
 	{
 		//
-		// || Archetype || bIsAllocated || Result    |
+		// || Archetype || IsAllocated  || Result    |
 		//  |  nullptr   |      0       |  Free     |
 		//  |  nullptr   |      1       |  Reserved |
 		//  | !nullptr   |      1       |  Created  |
@@ -403,7 +403,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return EEntityState::Created;
 		}
 
-		return EntityData.bIsAllocated
+		return EntityData.IsAllocated()
 			? EEntityState::Reserved
 			: EEntityState::Free;
 	}
@@ -415,7 +415,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	int32 FConcurrentEntityStorage::GetSerialNumber(int32 Index) const
 	{
-		return LookupEntity(Index).GenerationId;
+		return LookupEntity(Index).GetSerialNumber();
 	}
 
 	bool FConcurrentEntityStorage::IsValidIndex(int32 Index) const
@@ -423,10 +423,50 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return TryLookupEntity(Index) != nullptr;
 	}
 
+#if WITH_MASSENTITY_DEBUG
+	namespace Private
+	{
+		// one function per caller, so that each caller keeps its own ensure site
+		// each is out of line and takes the handle by value, so that the callers keep nothing of the report on their stack
+		UE_COLD static void ReportInvalidHandleMatchingUnallocatedSlot(const FMassEntityHandle EntityHandle)
+		{
+			testableEnsureMsgf(false
+				, "UE::Mass::FConcurrentEntityStorage::IsValidHandle: handle {%d, %d} matches the generation of a slot that is not allocated."
+				" The storage never issued this handle,"
+				" the slot's generation wrapped, or the slot is on the free list twice and an acquire of it raced a release."
+				" Concurrent releases of one handle put a slot there twice. All are outside the storage's contract,"
+				" and the handle is reported invalid."
+				, EntityHandle.Index, EntityHandle.SerialNumber);
+		}
+
+		UE_COLD static void ReportSkippedHandleMatchingUnallocatedSlot(const FMassEntityHandle EntityHandle)
+		{
+			testableEnsureMsgf(false
+				, "UE::Mass::FConcurrentEntityStorage::Release: handle {%d, %d} matches the generation of a slot that is not allocated."
+				" The storage never issued this handle,"
+				" the slot's generation wrapped, or the slot is on the free list twice and an acquire of it raced a release."
+				" Concurrent releases of one handle put a slot there twice. All are outside the storage's contract,"
+				" and the handle is skipped."
+				, EntityHandle.Index, EntityHandle.SerialNumber);
+		}
+	} // namespace Private
+#endif // WITH_MASSENTITY_DEBUG
+
 	bool FConcurrentEntityStorage::IsValidHandle(FMassEntityHandle EntityHandle) const
 	{
 		const FEntityData* EntityData = TryLookupEntity(EntityHandle.Index);
-		return EntityData != nullptr && EntityData->GetSerialNumber() == EntityHandle.SerialNumber;
+		// both fields come from one read of State, so a racing release of this handle cannot pair its old serial number with the cleared flag
+		// State is a plain uint32, so the single read is what compilers emit, not a language guarantee
+		const uint32 State = EntityData != nullptr ? EntityData->State : 0;
+		const bool bIsAllocated = FEntityData::IsAllocated(State);
+		const bool bSerialNumberMatches = EntityData != nullptr && FEntityData::GetSerialNumber(State) == EntityHandle.SerialNumber;
+#if WITH_MASSENTITY_DEBUG
+		if (UNLIKELY(bSerialNumberMatches && bIsAllocated == false))
+		{
+			Private::ReportInvalidHandleMatchingUnallocatedSlot(EntityHandle);
+		}
+#endif // WITH_MASSENTITY_DEBUG
+		return bSerialNumberMatches && bIsAllocated;
 	}
 
 	bool FConcurrentEntityStorage::IsEntityActive(FMassEntityHandle EntityHandle) const
@@ -440,8 +480,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FMassEntityHandle FConcurrentEntityStorage::GetActiveEntityHandle(int32 Index) const
 	{
 		const FEntityData* EntityData = TryLookupEntity(Index);
-		return (EntityData != nullptr && GetEntityStateInternal(*EntityData) == EEntityState::Created)
-			? FMassEntityHandle(Index, EntityData->GetSerialNumber())
+		if (EntityData == nullptr || EntityData->CurrentArchetype == nullptr)
+		{
+			return FMassEntityHandle();
+		}
+		// both fields come from one read of State, so a racing release cannot yield the generation it leaves in the free slot
+		const uint32 State = EntityData->State;
+		return FEntityData::IsAllocated(State)
+			? FMassEntityHandle(Index, FEntityData::GetSerialNumber(State))
 			: FMassEntityHandle();
 	}
 
@@ -521,8 +567,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// Allocate the 0th entity. It will always be the sentinel entity that InvalidEntityIndex points to.
 			// Constructed before the page is published below, so a reader that reaches this page also sees the sentinel
 			FEntityData* SentinelEntity = new (Page + UE::Mass::Private::InvalidEntityIndex) FEntityData();
-			SentinelEntity->bIsAllocated = 1;
-			SentinelEntity->AdvanceGeneration();
+			SentinelEntity->MarkAcquired();
 		}
 
 		EntityPages[NewPageIndex].store(Page, std::memory_order_release);
@@ -564,11 +609,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		FEntityData& EntityData = LookupEntity(EntityIndex);
-		// NOTE: Technically should not be necessary, however FEntityHandle::IsValid() makes the assumption
-		// that SerialNum == 0 means an invalid Entity.  FMassArchetypeEntityCollection uses this assumption
-		// and will fail IsValid() checks otherwise.
-		EntityData.AdvanceGeneration();
-		EntityData.bIsAllocated = 1;
+		// marks the slot allocated and advances its generation
+		// an issued serial number is thus neither 0, which FMassEntityHandle::IsSet treats as unset, nor the generation the last release left
+		EntityData.MarkAcquired();
 		int32 SerialNumber = EntityData.GetSerialNumber();
 
 		FMassEntityHandle Handle;
@@ -604,11 +647,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const int32 EntityIndex = EntityFreeIndexList.Pop(EAllowShrinking::No);
 
 				FEntityData& EntityData = LookupEntity(EntityIndex);
-				// NOTE: Technically should not be necessary, however FEntityHandle::IsValid() makes the assumption
-				// that SerialNum == 0 means an invalid Entity.  FMassArchetypeEntityCollection uses this assumption
-				// and will fail IsValid() checks otherwise.
-				EntityData.AdvanceGeneration();
-				EntityData.bIsAllocated = 1;
+				// marks the slot allocated and advances its generation
+				// an issued serial number is thus neither 0, which FMassEntityHandle::IsSet treats as unset, nor the generation the last release left
+				EntityData.MarkAcquired();
 				const int32 SerialNumber = EntityData.GetSerialNumber();
 
 				OutEntityHandles[CurrentEntityHandleIndex++] = { EntityIndex, SerialNumber };
@@ -652,12 +693,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			const FMassEntityHandle& Handle = Handles[Index];
 			// A stale handle can name an index in a page that was never allocated, so the index is validated before it is dereferenced
 			FEntityData* EntityData = TryLookupEntity(Handle.Index);
-			if (EntityData != nullptr && EntityData->GetSerialNumber() == Handle.SerialNumber)
+			const uint32 State = EntityData != nullptr ? EntityData->State : 0;
+			const bool bIsAllocated = FEntityData::IsAllocated(State);
+			const bool bSerialNumberMatches = EntityData != nullptr && FEntityData::GetSerialNumber(State) == Handle.SerialNumber;
+#if WITH_MASSENTITY_DEBUG
+			if (UNLIKELY(bSerialNumberMatches && bIsAllocated == false))
+			{
+				Private::ReportSkippedHandleMatchingUnallocatedSlot(Handle);
+			}
+#endif // WITH_MASSENTITY_DEBUG
+			if (bSerialNumberMatches && bIsAllocated)
 			{
 				++AllocatedRunLength;
 
-				EntityData->AdvanceGeneration();
-				EntityData->bIsAllocated = 0;
+				EntityData->MarkReleasedFrom(State);
 				EntityData->CurrentArchetype.Reset();
 
 				++DeallocateCount;
@@ -690,13 +739,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	int32 FConcurrentEntityStorage::ForceRelease(TConstArrayView<FMassEntityHandle> Handles)
 	{
 		LLM_SCOPE_BYNAME(TEXT("Mass/ConcurrentStorage"));
-		// ForceRelease assumes the caller knows all handles are allocated
-		// no need to have complexity of tracking "runs" of handles
+		// the serial number of a handle is not checked, so every in-range allocated slot named is released
+		// an out-of-range index and a slot that is not allocated are skipped and reported
 		int32 DeallocateCount = 0;
 		int32 RejectedCount = 0;
 		int32 FirstRejectedIndex = INDEX_NONE;
+		// positions in Handles the first loop skipped, ascending, so the free list loop skips the same ones
+		TArray<int32, TInlineAllocator<8>> SkippedHandlePositions;
 
-		// One snapshot shared by both loops below: they must agree per handle, and a per-handle test can flip from reject to accept between them
 		// The acquire pairs with the PageCount release store in AddPage, publishing every counted slot to the LookupEntity calls below
 		const uint32 PageCountSnapshot = PageCount.load(std::memory_order_acquire);
 		auto IsIndexInSnapshot = [this, PageCountSnapshot](const int32 Index)
@@ -704,18 +754,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return Index >= 0 && (static_cast<uint32>(Index) >> MaxEntitiesPerPageShift) < PageCountSnapshot;
 		};
 
-		for (const FMassEntityHandle& Handle : Handles)
+		for (int32 HandlePosition = 0; HandlePosition < Handles.Num(); ++HandlePosition)
 		{
+			const FMassEntityHandle& Handle = Handles[HandlePosition];
 			if (IsIndexInSnapshot(Handle.Index) == false)
 			{
 				FirstRejectedIndex = RejectedCount == 0 ? Handle.Index : FirstRejectedIndex;
 				++RejectedCount;
+				SkippedHandlePositions.Add(HandlePosition);
 				continue;
 			}
 			FEntityData& EntityData = LookupEntity(Handle.Index);
+			const uint32 State = EntityData.State;
+			const bool bIsAllocated = FEntityData::IsAllocated(State);
+			if (bIsAllocated == false)
+			{
+				testableEnsureMsgf(false
+					, "%hs: slot %d is not allocated. ForceRelease callers guarantee every handle names an allocated slot,"
+					" and the slot is skipped."
+					, __FUNCTION__, Handle.Index);
+				// releasing a free slot would put it on the free list twice
+				SkippedHandlePositions.Add(HandlePosition);
+				continue;
+			}
 
-			EntityData.AdvanceGeneration();
-			EntityData.bIsAllocated = 0;
+			EntityData.MarkReleasedFrom(State);
 			EntityData.CurrentArchetype.Reset();
 			++DeallocateCount;
 		}
@@ -727,12 +790,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			UE::TUniqueLock FreeListLock(FreeListMutex);
 			EntityFreeIndexList.Reserve(EntityFreeIndexList.Num() + DeallocateCount);
-			for (const FMassEntityHandle& Handle : Handles)
+			int32 NextSkipped = 0;
+			for (int32 HandlePosition = 0; HandlePosition < Handles.Num(); ++HandlePosition)
 			{
-				if (IsIndexInSnapshot(Handle.Index))
+				if (NextSkipped < SkippedHandlePositions.Num() && SkippedHandlePositions[NextSkipped] == HandlePosition)
 				{
-					EntityFreeIndexList.Add(Handle.Index);
+					++NextSkipped;
+					continue;
 				}
+				EntityFreeIndexList.Add(Handles[HandlePosition].Index);
 			}
 
 			EntityCount -= DeallocateCount;
@@ -838,22 +904,27 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	int32 FConcurrentEntityStorage::FEntityData::GetSerialNumber() const
 	{
-		return static_cast<int32>(GenerationId);
+		return GetSerialNumber(State);
 	}
 
-	void FConcurrentEntityStorage::FEntityData::AdvanceGeneration()
+	void FConcurrentEntityStorage::FEntityData::MarkAcquired()
 	{
-		++GenerationId;
-		if (UNLIKELY(GenerationId == 0))
-		{
-			++GenerationId;
-		}
+		static_assert(ComputeNextState(0, /*bAllocated=*/true) == (1 | AllocatedBit), "The first acquire of a slot yields generation 1");
+		static_assert(ComputeNextState(1 | AllocatedBit, /*bAllocated=*/false) == 2, "A release advances the generation and clears the flag");
+		static_assert(ComputeNextState(GenerationMask | AllocatedBit, /*bAllocated=*/false) == 1, "A generation wrapping on a release skips 0");
+		static_assert(ComputeNextState(GenerationMask, /*bAllocated=*/true) == (1 | AllocatedBit), "A generation wrapping on an acquire skips 0");
+		static_assert(MaxGenerationBits < 32, "AllocatedBit has to fit in State");
+		State = ComputeNextState(State, /*bAllocated=*/true);
+	}
+
+	void FConcurrentEntityStorage::FEntityData::MarkReleasedFrom(const uint32 InState)
+	{
+		State = ComputeNextState(InState, /*bAllocated=*/false);
 	}
 
 	bool FConcurrentEntityStorage::FEntityData::operator==(const FEntityData& Other) const
 	{
 		return CurrentArchetype == Other.CurrentArchetype
-			&& GenerationId == Other.GenerationId
-			&& bIsAllocated == Other.bIsAllocated;
+			&& State == Other.State;
 	}
 } // namespace UE::Mass
