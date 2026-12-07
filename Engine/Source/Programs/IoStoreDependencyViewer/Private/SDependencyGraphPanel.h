@@ -346,10 +346,20 @@ private:
 	mutable IoStoreViewer::FEdgeIndexCache HardEdgeCache;
 	mutable IoStoreViewer::FEdgeIndexCache SoftEdgeCache;
 	mutable bool bEdgeCacheDirty = true;
+	/** Bumped on every edge cache rebuild: the graph's identity for anything cached against it. */
+	mutable uint32 EdgeCacheVersion = 0;
+	/** Index in AllNodes of each valid node, rebuilt with the edge caches. */
+	mutable TMap<const FGraphNode*, int32> NodeIndexOf;
 	/** Screen-space centre of each AllNodes entry, rebuilt every paint. */
 	mutable TArray<FVector2D> NodeScreenCentres;
 
 	void RefreshEdgeCache() const;
+
+	/** Index of Node in AllNodes, or INDEX_NONE. */
+	int32 IndexOfNode(const TSharedPtr<FGraphNode>& Node) const;
+
+	/** SearchPaths' sets if they were computed for SelectedNode, else empty sets. */
+	const IoStoreViewer::FSearchPathSets& GetCurrentPathSets() const;
 
 public:
 	/** Node count, for scripted UI state dumps -- it is how a test sees that a rebuild happened. */
@@ -448,19 +458,14 @@ private:
 	void BuildTreeTextRecursive(TSharedPtr<FGraphNode> Node, int32 Indent, TSet<TSharedPtr<FGraphNode>>& Visited, FString& OutText, bool bOnlyHighlighted, int32 CurrentDepth = 0, int32 MaxDepth = 999) const;
 	void BuildReferencerTreeTextRecursive(TSharedPtr<FGraphNode> Node, int32 Indent, TSet<TSharedPtr<FGraphNode>>& Visited, FString& OutText, bool bOnlyHighlighted, int32 CurrentDepth = 0, int32 MaxDepth = 999) const;
 
-	/** Helper to collect all unique reference paths from leaf nodes to target node */
-	void CollectReferencePaths(TSharedPtr<FGraphNode> Node, TArray<TSharedPtr<FGraphNode>>& CurrentPath, TSet<TSharedPtr<FGraphNode>>& PathVisited, TArray<TArray<TSharedPtr<FGraphNode>>>& OutPaths, bool bOnlyHighlighted, int32 CurrentDepth, int32 MaxDepth) const;
-
 	/** Build reverse edge map for efficient incoming-edge queries (const to support mutable cache pattern) */
 	void BuildReverseEdges() const;
 
-	/** Compute paths from selected to matched nodes */
+	/**
+	 * Bring SearchPaths up to date with the graph, the matches and the selection. Recomputes only
+	 * what changed, so calling it on every selection change is cheap when nothing did.
+	 */
 	void ComputePathsToMatchedNodes();
-	bool IsReachableFromSelected(TSharedPtr<FGraphNode> Node, TSet<TSharedPtr<FGraphNode>>& Visited) const;
-	bool CanReachMatchedNode(TSharedPtr<FGraphNode> Node, TSet<TSharedPtr<FGraphNode>>& Visited) const;
-	bool CanReachNode(TSharedPtr<FGraphNode> FromNode, TSharedPtr<FGraphNode> ToNode, TSet<TSharedPtr<FGraphNode>>& Visited) const;
-	bool IsReachableFromMatched(TSharedPtr<FGraphNode> Node, TSet<TSharedPtr<FGraphNode>>& Visited) const;
-	bool CanReachSelected(TSharedPtr<FGraphNode> Node, TSet<TSharedPtr<FGraphNode>>& Visited) const;
 
 	/** Search state */
 	FText GraphSearchText;
@@ -469,11 +474,11 @@ private:
 	/** Nodes matching the asset-list filter. Separate from MatchedNodes, which the regex owns. */
 	TSet<TSharedPtr<FGraphNode>> FilterHighlightedNodes;
 
-	/** Path highlighting state - nodes that can reach matched nodes */
-	mutable TMap<TSharedPtr<FGraphNode>, bool> NodeCanReachMatched;
-	mutable TMap<TSharedPtr<FGraphNode>, bool> NodeReachableFromSelected;
-	mutable TMap<TSharedPtr<FGraphNode>, bool> NodeReachableFromMatched;
-	mutable TMap<TSharedPtr<FGraphNode>, bool> NodeCanReachSelected;
+	/** Path highlighting for the graph search, indexed like AllNodes. */
+	IoStoreViewer::FSearchPathCache SearchPaths;
+
+	/** Changes whenever MatchedNodes does, so SearchPaths can tell a new search from a click. */
+	uint32 SearchMatchesVersion = 0;
 
 	/** Reverse edge map: node -> set of nodes that depend on it (for efficient incoming edge queries) */
 	mutable TMap<TSharedPtr<FGraphNode>, TArray<TSharedPtr<FGraphNode>>> ReverseEdges;
@@ -490,3 +495,26 @@ private:
 	int32 CurrentDependencyDepth = 1;
 	int32 CurrentReferencerDepth = 0;
 };
+
+namespace IoStoreViewer
+{
+	/**
+	 * The panel's search path sets over a plain node array, for callers that hold no panel.
+	 *
+	 * Empty when there is no selection or no match, as the panel draws no path then.
+	 */
+	FSearchPathSets ComputeSearchPathSets(const TArray<TSharedPtr<FGraphNode>>& Nodes,
+		const TSet<TSharedPtr<FGraphNode>>& Matched, const TSharedPtr<FGraphNode>& Selected);
+
+	/**
+	 * Every chain of referencers from Node up to a node nothing references, Node first. A referencer already on
+	 * the chain ends it there, so a cycle through the chain does not drop it.
+	 *
+	 * @param Include whether the edge Referencer -> Referenced belongs to a chain.
+	 * @param MaxDepth referencer levels explored from Node.
+	 */
+	void CollectReferencerPaths(const TMap<TSharedPtr<FGraphNode>, TArray<TSharedPtr<FGraphNode>>>& ReverseEdges,
+		const TSharedPtr<FGraphNode>& Node,
+		TFunctionRef<bool(const TSharedPtr<FGraphNode>& Referencer, const TSharedPtr<FGraphNode>& Referenced)> Include,
+		int32 MaxDepth, TArray<TArray<TSharedPtr<FGraphNode>>>& OutPaths);
+}

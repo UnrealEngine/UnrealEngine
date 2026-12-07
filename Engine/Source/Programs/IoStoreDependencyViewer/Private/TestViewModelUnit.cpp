@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IoStoreDependencyViewer.h"
+#include "SDependencyGraphPanel.h"
 #include "ViewerPresentation.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogViewModelTest, Log, All);
@@ -579,6 +580,387 @@ namespace ViewModelTest
 				FString::Printf(TEXT("capacity %d after 1000 edges, %d after 1"), LargeCapacity, Cache.Targets.Max()));
 		}
 	}
+
+	/** Named nodes with edges between them, for the search path cases. */
+	struct FPathTestGraph
+	{
+		TArray<TSharedPtr<FGraphNode>> Nodes;
+
+		void Add(std::initializer_list<const TCHAR*> Names)
+		{
+			for (const TCHAR* Name : Names)
+			{
+				if (Name == nullptr)
+				{
+					Nodes.Add(nullptr);
+					continue;
+				}
+				TSharedPtr<FGraphNode> Node = MakeShared<FGraphNode>();
+				Node->DisplayName = Name;
+				Nodes.Add(Node);
+			}
+		}
+
+		TSharedPtr<FGraphNode> operator[](const TCHAR* Name) const
+		{
+			const TSharedPtr<FGraphNode>* Found = Nodes.FindByPredicate(
+				[Name](const TSharedPtr<FGraphNode>& Node) { return Node.IsValid() && Node->DisplayName == Name; });
+			check(Found);
+			return *Found;
+		}
+
+		void Hard(const TCHAR* From, const TCHAR* To) { (*this)[From]->HardDependencies.Add((*this)[To]); }
+		void Soft(const TCHAR* From, const TCHAR* To) { (*this)[From]->SoftDependencies.Add((*this)[To]); }
+
+		/** Names of the flagged nodes in node order, so a mismatch reads as the sets themselves. */
+		FString Describe(const TBitArray<>& Flags) const
+		{
+			TArray<FString> Names;
+			for (int32 Index = 0; Index < Nodes.Num(); ++Index)
+			{
+				if (Flags.IsValidIndex(Index) && Flags[Index] && Nodes[Index].IsValid())
+				{
+					Names.Add(Nodes[Index]->DisplayName);
+				}
+			}
+			return FString::Join(Names, TEXT(","));
+		}
+
+		FSearchPathSets Compute(std::initializer_list<const TCHAR*> Matched, const TCHAR* Selected) const
+		{
+			TSet<TSharedPtr<FGraphNode>> MatchedNodes;
+			for (const TCHAR* Name : Matched)
+			{
+				MatchedNodes.Add((*this)[Name]);
+			}
+			return ComputeSearchPathSets(Nodes, MatchedNodes, Selected ? (*this)[Selected] : nullptr);
+		}
+	};
+
+	void ReportPathSets(FTestResult& Result, const FString& GraphName, const FPathTestGraph& Graph, const FSearchPathSets& Sets,
+		const TCHAR* ExpectedCanReachMatched, const TCHAR* ExpectedReachableFromMatched, const TCHAR* ExpectedReachableFromSelected)
+	{
+		auto ReportSet = [&](const TCHAR* SetName, const TBitArray<>& Flags, const TCHAR* Expected)
+		{
+			const FString Actual = Graph.Describe(Flags);
+			Result.Report(FString::Printf(TEXT("%s: %s is {%s}"), *GraphName, SetName, Expected),
+				Actual == Expected, FString::Printf(TEXT("got {%s}"), *Actual));
+		};
+		ReportSet(TEXT("can reach a match"), Sets.CanReachMatched, ExpectedCanReachMatched);
+		ReportSet(TEXT("reachable from a match"), Sets.ReachableFromMatched, ExpectedReachableFromMatched);
+		ReportSet(TEXT("reachable from the selection's side"), Sets.ReachableFromSelected, ExpectedReachableFromSelected);
+	}
+
+	void RunSearchPathTests(FTestResult& Result)
+	{
+		UE_LOGF(LogViewModelTest, Display, "Search path sets");
+
+		// These pin what the per-node recursion the panel used to run marked. The sets drive which
+		// edges draw blue, so a different set is a different picture.
+		{
+			// R2 -> R1 -> S, with S's referencer R1 also depending on C. An empty slot checks the sets
+			// stay indexed like the node array.
+			FPathTestGraph Graph;
+			Graph.Add({ TEXT("R2"), TEXT("R1"), TEXT("S"), nullptr, TEXT("A"), TEXT("B"), TEXT("C"), TEXT("M"), TEXT("D"), TEXT("Y"), TEXT("X") });
+			Graph.Hard(TEXT("R2"), TEXT("R1"));
+			Graph.Hard(TEXT("R1"), TEXT("S"));
+			Graph.Soft(TEXT("R1"), TEXT("C"));
+			Graph.Hard(TEXT("S"), TEXT("A"));
+			Graph.Soft(TEXT("S"), TEXT("B"));
+			Graph.Hard(TEXT("A"), TEXT("M"));
+			Graph.Soft(TEXT("Y"), TEXT("M"));
+			Graph.Hard(TEXT("M"), TEXT("D"));
+			Graph.Hard(TEXT("C"), TEXT("D"));
+			ReportPathSets(Result, TEXT("Acyclic graph"), Graph, Graph.Compute({ TEXT("M") }, TEXT("S")),
+				TEXT("R2,R1,S,A,M,Y"), TEXT("M,D"), TEXT("R2,R1,S,A,B,C,M,D"));
+		}
+
+		{
+			// P is both a referencer and a dependency of S; A-B and M-N are cycles; Z reaches the
+			// match but is unconnected to S.
+			FPathTestGraph Graph;
+			Graph.Add({ TEXT("S"), TEXT("P"), TEXT("A"), TEXT("B"), TEXT("M"), TEXT("N"), TEXT("Z") });
+			Graph.Hard(TEXT("S"), TEXT("A"));
+			Graph.Hard(TEXT("S"), TEXT("P"));
+			Graph.Soft(TEXT("P"), TEXT("S"));
+			Graph.Hard(TEXT("A"), TEXT("B"));
+			Graph.Hard(TEXT("B"), TEXT("M"));
+			Graph.Soft(TEXT("B"), TEXT("A"));
+			Graph.Hard(TEXT("M"), TEXT("N"));
+			Graph.Hard(TEXT("N"), TEXT("M"));
+			Graph.Soft(TEXT("Z"), TEXT("M"));
+			ReportPathSets(Result, TEXT("Cycles"), Graph, Graph.Compute({ TEXT("M") }, TEXT("S")),
+				TEXT("S,P,A,B,M,N,Z"), TEXT("M,N"), TEXT("S,P,A,B,M,N"));
+		}
+
+		{
+			// One match is a referencer of the selection, the other one of its dependencies.
+			FPathTestGraph Graph;
+			Graph.Add({ TEXT("S"), TEXT("A"), TEXT("M1"), TEXT("B"), TEXT("M2"), TEXT("Q") });
+			Graph.Hard(TEXT("S"), TEXT("A"));
+			Graph.Hard(TEXT("A"), TEXT("M1"));
+			Graph.Soft(TEXT("S"), TEXT("B"));
+			Graph.Hard(TEXT("M2"), TEXT("S"));
+			Graph.Hard(TEXT("Q"), TEXT("B"));
+			ReportPathSets(Result, TEXT("Matches on both sides"), Graph, Graph.Compute({ TEXT("M1"), TEXT("M2") }, TEXT("S")),
+				TEXT("S,A,M1,M2"), TEXT("S,A,M1,B,M2"), TEXT("S,A,M1,B,M2"));
+		}
+
+		{
+			FPathTestGraph Graph;
+			Graph.Add({ TEXT("R"), TEXT("S"), TEXT("A") });
+			Graph.Hard(TEXT("R"), TEXT("S"));
+			Graph.Soft(TEXT("S"), TEXT("A"));
+			ReportPathSets(Result, TEXT("Selection is the match"), Graph, Graph.Compute({ TEXT("S") }, TEXT("S")),
+				TEXT("R,S"), TEXT("S,A"), TEXT("R,S,A"));
+			ReportPathSets(Result, TEXT("No match"), Graph, Graph.Compute({}, TEXT("S")),
+				TEXT(""), TEXT(""), TEXT(""));
+			ReportPathSets(Result, TEXT("No selection"), Graph, Graph.Compute({ TEXT("A") }, nullptr),
+				TEXT(""), TEXT(""), TEXT(""));
+		}
+
+		{
+			// Changed on purpose. The recursion cached a node as unable to reach a match when the only
+			// way on was back into a node still being visited, so with S's edge to P first it left P
+			// out. Every pass is a whole-graph flood now, which has no visiting order to depend on.
+			FPathTestGraph Graph;
+			Graph.Add({ TEXT("S"), TEXT("P"), TEXT("A"), TEXT("M") });
+			Graph.Hard(TEXT("S"), TEXT("P"));
+			Graph.Hard(TEXT("S"), TEXT("A"));
+			Graph.Soft(TEXT("P"), TEXT("S"));
+			Graph.Hard(TEXT("A"), TEXT("M"));
+			ReportPathSets(Result, TEXT("Cycle through the selection, visited first"), Graph, Graph.Compute({ TEXT("M") }, TEXT("S")),
+				TEXT("S,P,A,M"), TEXT("M"), TEXT("S,P,A,M"));
+		}
+	}
+
+	/** Hard edges only, given as target lists per node. */
+	void BuildTestEdgeCaches(const TArray<TArray<int32>>& Targets, FEdgeIndexCache& OutHard, FEdgeIndexCache& OutSoft)
+	{
+		OutHard = FEdgeIndexCache();
+		OutSoft = FEdgeIndexCache();
+		for (const TArray<int32>& NodeTargets : Targets)
+		{
+			OutHard.Offsets.Add(OutHard.Targets.Num());
+			OutHard.Targets.Append(NodeTargets);
+			OutSoft.Offsets.Add(0);
+		}
+		OutHard.Offsets.Add(OutHard.Targets.Num());
+		OutSoft.Offsets.Add(0);
+	}
+
+	void RunSearchPathCacheTests(FTestResult& Result)
+	{
+		UE_LOGF(LogViewModelTest, Display, "Search path cache");
+
+		// 0 -> 1 -> 3 <- 2, match on 3.
+		FEdgeIndexCache Hard;
+		FEdgeIndexCache Soft;
+		BuildTestEdgeCaches({ { 1 }, { 3 }, { 3 }, {} }, Hard, Soft);
+
+		TArray<int32> MatchedIndices = { 3 };
+		auto FillMatched = [&MatchedIndices](TBitArray<>& Matched)
+		{
+			for (int32 Index : MatchedIndices)
+			{
+				Matched[Index] = true;
+			}
+		};
+		auto Describe = [](const FSearchPathCache::FUpdateResult& Update)
+		{
+			return FString::Printf(TEXT("matched %d, selected %d"), Update.bMatchedSets, Update.bSelectedSet);
+		};
+
+		{
+			FSearchPathCache Unsearched;
+			Unsearched.Update(Hard, Soft, 1, 1, [](TBitArray<>&) {}, 1);
+			Result.Report(TEXT("With no match the reverse index is not built and no set is filled"),
+				!Unsearched.IsReverseIndexBuilt() && !Unsearched.IsComputedFor(1)
+					&& Unsearched.GetSets().CanReachMatched.Num() == 0
+					&& Unsearched.GetSets().ReachableFromMatched.Num() == 0,
+				FString::Printf(TEXT("reverse built %d"), Unsearched.IsReverseIndexBuilt()));
+		}
+
+		FSearchPathCache Cache;
+		FSearchPathCache::FUpdateResult Update = Cache.Update(Hard, Soft, 1, 1, FillMatched, 1);
+		Result.Report(TEXT("The first update computes every set"),
+			Update.bMatchedSets && Update.bSelectedSet && Cache.GetSets().ReachableFromSelectedAt(3), Describe(Update));
+		Result.Report(TEXT("The sets belong only to the selection they were computed for"),
+			Cache.IsComputedFor(1) && !Cache.IsComputedFor(2) && !Cache.IsComputedFor(INDEX_NONE));
+
+		Update = Cache.Update(Hard, Soft, 1, 1, FillMatched, 1);
+		Result.Report(TEXT("Selecting the same node again recomputes nothing"),
+			!Update.bMatchedSets && !Update.bSelectedSet, Describe(Update));
+
+		Update = Cache.Update(Hard, Soft, 1, 1, FillMatched, 2);
+		Result.Report(TEXT("A new selection recomputes only the selection's set"),
+			!Update.bMatchedSets && Update.bSelectedSet
+				&& !Cache.GetSets().ReachableFromSelectedAt(0) && Cache.GetSets().ReachableFromSelectedAt(2),
+			Describe(Update));
+
+		MatchedIndices = { 1 };
+		Update = Cache.Update(Hard, Soft, 1, 2, FillMatched, 2);
+		Result.Report(TEXT("A new search recomputes the match sets and keeps the selection's"),
+			Update.bMatchedSets && !Update.bSelectedSet
+				&& Cache.GetSets().CanReachMatchedAt(0) && !Cache.GetSets().CanReachMatchedAt(2),
+			Describe(Update));
+
+		BuildTestEdgeCaches({ { 1 }, {}, { 1 }, {} }, Hard, Soft);
+		Update = Cache.Update(Hard, Soft, 2, 2, FillMatched, 2);
+		Result.Report(TEXT("A rebuilt graph recomputes every set"),
+			Update.bMatchedSets && Update.bSelectedSet && Cache.GetSets().CanReachMatchedAt(2)
+				&& !Cache.GetSets().ReachableFromSelectedAt(3),
+			Describe(Update));
+
+		MatchedIndices.Empty();
+		Cache.Update(Hard, Soft, 2, 3, FillMatched, 2);
+		Update = Cache.Update(Hard, Soft, 2, 3, FillMatched, 0);
+		Result.Report(TEXT("With no match a new selection recomputes nothing"),
+			!Update.bMatchedSets && !Update.bSelectedSet && Cache.GetSets().ReachableFromSelected.Num() == 0,
+			Describe(Update));
+
+		MatchedIndices = { 1 };
+		Cache.Update(Hard, Soft, 2, 4, FillMatched, 0);
+		Cache.ClearSelection();
+		const bool bCurrentAfterDeselect = Cache.IsComputedFor(0);
+		Update = Cache.Update(Hard, Soft, 2, 4, FillMatched, 0);
+		Result.Report(TEXT("After a deselect the sets belong to no selection"), !bCurrentAfterDeselect);
+		Result.Report(TEXT("Reselecting after a deselect recomputes the selection's set"),
+			!Update.bMatchedSets && Update.bSelectedSet && Cache.GetSets().ReachableFromSelectedAt(1),
+			Describe(Update));
+
+		MatchedIndices = { 3 };
+		Cache.Update(Hard, Soft, 2, 5, FillMatched, 2);
+		MatchedIndices.Empty();
+		Cache.Update(Hard, Soft, 2, 6, FillMatched, 2);
+		{
+			// Nothing is drawn from the matched sets without a selection, so they wait for one.
+			MatchedIndices = { 3 };
+			FSearchPathCache NoSelection;
+			FSearchPathCache::FUpdateResult Waiting = NoSelection.Update(Hard, Soft, 1, 1, FillMatched, INDEX_NONE);
+			Result.Report(TEXT("A search with no selection computes no path sets and builds no reverse index"),
+				!Waiting.bMatchedSets && !NoSelection.IsReverseIndexBuilt() && NoSelection.GetSets().CanReachMatched.Num() == 0,
+				Describe(Waiting));
+			FSearchPathCache::FUpdateResult Selected = NoSelection.Update(Hard, Soft, 1, 1, FillMatched, 0);
+			Result.Report(TEXT("The first selection after a search computes the matched sets"),
+				Selected.bMatchedSets && Selected.bSelectedSet && NoSelection.IsComputedFor(0)
+					&& NoSelection.GetSets().CanReachMatchedAt(3) && NoSelection.GetSets().ReachableFromMatchedAt(3),
+				Describe(Selected));
+		}
+
+		Result.Report(TEXT("Clearing the search leaves the selected node with no path sets"),
+			!Cache.IsComputedFor(2) && Cache.GetSets().CanReachMatched.Num() == 0 && Cache.GetSets().ReachableFromMatched.Num() == 0
+				&& Cache.GetSets().ReachableFromSelected.Num() == 0);
+	}
+
+	/** A cycle through a referencer chain ends the chain there instead of dropping it. */
+	void RunReferencerPathTests(FTestResult& Result)
+	{
+		UE_LOGF(LogViewModelTest, Display, "Referencer paths");
+
+		// A and B reference each other, and A references Selected: B's only referencer is already on the chain.
+		FPathTestGraph Graph;
+		Graph.Add({ TEXT("Selected"), TEXT("A"), TEXT("B") });
+		Graph.Hard(TEXT("A"), TEXT("Selected"));
+		Graph.Hard(TEXT("B"), TEXT("A"));
+		Graph.Hard(TEXT("A"), TEXT("B"));
+
+		TMap<TSharedPtr<FGraphNode>, TArray<TSharedPtr<FGraphNode>>> ReverseEdges;
+		for (const TSharedPtr<FGraphNode>& Node : Graph.Nodes)
+		{
+			for (const TWeakPtr<FGraphNode>& Dependency : Node->HardDependencies)
+			{
+				ReverseEdges.FindOrAdd(Dependency.Pin()).Add(Node);
+			}
+		}
+
+		auto Names = [](const TArray<TArray<TSharedPtr<FGraphNode>>>& Paths)
+		{
+			TArray<FString> Lines;
+			for (const TArray<TSharedPtr<FGraphNode>>& Path : Paths)
+			{
+				TArray<FString> Parts;
+				for (const TSharedPtr<FGraphNode>& Node : Path)
+				{
+					Parts.Add(Node->DisplayName);
+				}
+				Lines.Add(FString::Join(Parts, TEXT(">")));
+			}
+			Lines.Sort();
+			return FString::Join(Lines, TEXT(" "));
+		};
+
+		TArray<TArray<TSharedPtr<FGraphNode>>> Paths;
+		CollectReferencerPaths(ReverseEdges, Graph[TEXT("Selected")],
+			[](const TSharedPtr<FGraphNode>&, const TSharedPtr<FGraphNode>&) { return true; }, 10, Paths);
+		Result.Report(TEXT("A cycle through the chain ends it instead of dropping it"),
+			Names(Paths) == TEXT("Selected>A>B"), Names(Paths));
+
+		Paths.Reset();
+		CollectReferencerPaths(ReverseEdges, Graph[TEXT("Selected")],
+			[](const TSharedPtr<FGraphNode>& Referencer, const TSharedPtr<FGraphNode>&) { return Referencer->DisplayName != TEXT("B"); }, 10, Paths);
+		Result.Report(TEXT("An edge Include rejects ends the chain at the node before it"),
+			Names(Paths) == TEXT("Selected>A"), Names(Paths));
+	}
+
+	void RunLargeGraphSearchPathTest(FTestResult& Result)
+	{
+		// A binary tree of 2^20 nodes, every 1024th also pointing back at its parent with a soft edge
+		// so the floods have cycles to cross. Click cost on this graph was the
+		// measurement for replacing the per-node recursion, which is quadratic and cannot finish.
+		const int32 NodeCount = 1 << 20;
+		FEdgeIndexCache Hard;
+		FEdgeIndexCache Soft;
+		Hard.Offsets.Reserve(NodeCount + 1);
+		Soft.Offsets.Reserve(NodeCount + 1);
+		for (int32 Node = 0; Node < NodeCount; ++Node)
+		{
+			Hard.Offsets.Add(Hard.Targets.Num());
+			for (int32 Child = 2 * Node + 1; Child <= 2 * Node + 2 && Child < NodeCount; ++Child)
+			{
+				Hard.Targets.Add(Child);
+			}
+			Soft.Offsets.Add(Soft.Targets.Num());
+			if (Node > 0 && Node % 1024 == 0)
+			{
+				Soft.Targets.Add((Node - 1) / 2);
+			}
+		}
+		Hard.Offsets.Add(Hard.Targets.Num());
+		Soft.Offsets.Add(Soft.Targets.Num());
+
+		// Match a deep leaf; select a node on another branch. Every node is a descendant of the
+		// root, which reaches the selection, so the selection's side is the whole graph.
+		const int32 MatchedIndex = NodeCount - 1;
+		const int32 FirstSelection = 5;
+		const int32 SecondSelection = 6;
+		auto FillMatched = [MatchedIndex](TBitArray<>& Matched) { Matched[MatchedIndex] = true; };
+
+		FSearchPathCache Cache;
+		const double SearchStart = FPlatformTime::Seconds();
+		Cache.Update(Hard, Soft, 1, 1, FillMatched, FirstSelection);
+		const double SearchSeconds = FPlatformTime::Seconds() - SearchStart;
+
+		const double ClickStart = FPlatformTime::Seconds();
+		const FSearchPathCache::FUpdateResult Click = Cache.Update(Hard, Soft, 1, 1, FillMatched, SecondSelection);
+		const double ClickSeconds = FPlatformTime::Seconds() - ClickStart;
+
+		const double RepeatStart = FPlatformTime::Seconds();
+		const FSearchPathCache::FUpdateResult Repeat = Cache.Update(Hard, Soft, 1, 1, FillMatched, SecondSelection);
+		const double RepeatSeconds = FPlatformTime::Seconds() - RepeatStart;
+
+		UE_LOGF(LogViewModelTest, Display, "  %d nodes, %d edges: search %.1f ms, click %.1f ms, repeated click %.3f ms",
+			NodeCount, Hard.Targets.Num() + Soft.Targets.Num(), SearchSeconds * 1000.0, ClickSeconds * 1000.0, RepeatSeconds * 1000.0);
+
+		const FSearchPathSets& Sets = Cache.GetSets();
+		Result.Report(TEXT("On a 1M-node graph the selection's side is the whole graph"),
+			Sets.ReachableFromSelected.CountSetBits() == NodeCount,
+			FString::Printf(TEXT("%d of %d"), Sets.ReachableFromSelected.CountSetBits(), NodeCount));
+		Result.Report(TEXT("On a 1M-node graph the root and the match's parent can reach the match"),
+			Sets.CanReachMatchedAt(0) && Sets.CanReachMatchedAt((MatchedIndex - 1) / 2) && !Sets.CanReachMatchedAt(MatchedIndex - 1));
+		Result.Report(TEXT("On a 1M-node graph a click recomputes only the selection's set, and a repeat nothing"),
+			!Click.bMatchedSets && Click.bSelectedSet && !Repeat.bMatchedSets && !Repeat.bSelectedSet);
+	}
 }
 
 bool RunTestViewModelUnit()
@@ -596,6 +978,10 @@ bool RunTestViewModelUnit()
 	ViewModelTest::RunEdgeThicknessTests(Result);
 	ViewModelTest::RunVisibilityTests(Result);
 	ViewModelTest::RunEdgeIndexCacheTests(Result);
+	ViewModelTest::RunSearchPathTests(Result);
+	ViewModelTest::RunSearchPathCacheTests(Result);
+	ViewModelTest::RunLargeGraphSearchPathTest(Result);
+	ViewModelTest::RunReferencerPathTests(Result);
 
 	UE_LOGF(LogViewModelTest, Display, "========================================");
 	UE_LOGF(LogViewModelTest, Display, "Summary: %d passed, %d failed", Result.NumPassed, Result.NumFailed);

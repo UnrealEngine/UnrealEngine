@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "AssetGraph.h"
+#include "Containers/BitArray.h"
+#include "Templates/Function.h"
 #include "IoStoreLoader.h"
 
 /**
@@ -242,4 +244,128 @@ namespace IoStoreViewer
 		Out.Offsets.Add(Out.Targets.Num());
 		return Unresolved;
 	}
+
+	/**
+	 * Every edge of the hard and soft caches reversed: Sources[Offsets[N]] up to Offsets[N + 1] are
+	 * the nodes with an edge to N. Indexes the same node array as the caches it was built from.
+	 */
+	struct FReverseEdgeIndex
+	{
+		TArray<int32> Sources;
+		/** NodeCount + 1 entries once built. */
+		TArray<int32> Offsets;
+	};
+
+	/** Out's allocations are sized to this graph. Hard and Soft must be built for the same nodes. */
+	void BuildReverseEdgeIndex(const FEdgeIndexCache& Hard, const FEdgeIndexCache& Soft, FReverseEdgeIndex& Out);
+
+	/**
+	 * Which nodes the graph search's path highlighting marks, as flags indexed like the node array.
+	 *
+	 * The panel colours edge Node->Dep as on a path when, on the dependency side of the selection,
+	 * Node is ReachableFromSelected and Dep CanReachMatched; on the referencer side, when both ends
+	 * are ReachableFromMatched. Hard and soft edges count alike.
+	 */
+	struct FSearchPathSets
+	{
+		/** Matched nodes, and every node with a path to one. */
+		TBitArray<> CanReachMatched;
+
+		/** Matched nodes, and every node one has a path to. */
+		TBitArray<> ReachableFromMatched;
+
+		/**
+		 * Every node with a path from the selection or from anything with a path to the selection.
+		 * Wider than the selection's dependencies: it is what the per-node search it replaced
+		 * marked, which puts a referencer's other dependencies on the selection's side too.
+		 */
+		TBitArray<> ReachableFromSelected;
+
+		bool CanReachMatchedAt(int32 Index) const { return CanReachMatched.IsValidIndex(Index) && CanReachMatched[Index]; }
+		bool ReachableFromMatchedAt(int32 Index) const { return ReachableFromMatched.IsValidIndex(Index) && ReachableFromMatched[Index]; }
+		bool ReachableFromSelectedAt(int32 Index) const { return ReachableFromSelected.IsValidIndex(Index) && ReachableFromSelected[Index]; }
+
+		void Reset()
+		{
+			CanReachMatched.Empty();
+			ReachableFromMatched.Empty();
+			ReachableFromSelected.Empty();
+		}
+	};
+
+	/**
+	 * Fill CanReachMatched and ReachableFromMatched, the two sets a selection change leaves alone.
+	 * One pass over the graph each.
+	 *
+	 * @param Matched one flag per node; fewer flags than nodes counts the rest as unmatched.
+	 */
+	void ComputeMatchedPathSets(const FEdgeIndexCache& Hard, const FEdgeIndexCache& Soft,
+		const FReverseEdgeIndex& Reverse, const TBitArray<>& Matched, FSearchPathSets& Out);
+
+	/**
+	 * Fill ReachableFromSelected: one pass back over referencer edges from the selection, then one
+	 * forward from everything that reached.
+	 *
+	 * @param SelectedIndex INDEX_NONE leaves the set empty.
+	 */
+	void ComputeSelectedPathSet(const FEdgeIndexCache& Hard, const FEdgeIndexCache& Soft,
+		const FReverseEdgeIndex& Reverse, int32 SelectedIndex, FSearchPathSets& Out);
+
+	/**
+	 * FSearchPathSets plus what they were computed for, so a caller can ask after every selection
+	 * change and pay only for what changed: a click recomputes the selection's set alone, and a
+	 * click that changes nothing recomputes nothing.
+	 */
+	class FSearchPathCache
+	{
+	public:
+		/** Which sets an Update recomputed. */
+		struct FUpdateResult
+		{
+			bool bMatchedSets = false;
+			bool bSelectedSet = false;
+		};
+
+		/**
+		 * @param GraphVersion must change whenever Hard or Soft is rebuilt.
+		 * @param MatchesVersion must change whenever the matched nodes do.
+		 * @param FillMatched sets the matched nodes' flags in an all-false array sized to the graph.
+		 *        Called only when the matched sets are recomputed.
+		 * @param SelectedIndex INDEX_NONE for no selection.
+		 */
+		FUpdateResult Update(const FEdgeIndexCache& Hard, const FEdgeIndexCache& Soft, uint32 GraphVersion,
+			uint32 MatchesVersion, TFunctionRef<void(TBitArray<>&)> FillMatched, int32 SelectedIndex);
+
+		/** Drop the selection's set, as a deselect does, keeping the rest. */
+		void ClearSelection();
+
+		/** Forget everything, so the next Update recomputes all of it. */
+		void Reset();
+
+		const FSearchPathSets& GetSets() const { return Sets; }
+
+		/**
+		 * Whether the sets were computed for this selection with a match: anything else has no path
+		 * to show, and sets kept from another selection would colour unrelated edges.
+		 */
+		bool IsComputedFor(int32 SelectedIndex) const
+		{
+			return bComputed && SelectedIndex != INDEX_NONE && ComputedSelectedIndex == SelectedIndex;
+		}
+
+		/** Built on the first update with a match and a selection, so a graph nobody searches never pays for it. */
+		bool IsReverseIndexBuilt() const { return bReverseBuilt; }
+
+	private:
+		FSearchPathSets Sets;
+		FReverseEdgeIndex Reverse;
+		bool bReverseBuilt = false;
+		bool bComputed = false;
+		uint32 ComputedGraphVersion = 0;
+		uint32 ComputedMatchesVersion = 0;
+		bool bHasMatches = false;
+		bool bMatchedSetsStale = false;
+		TBitArray<> PendingMatched;
+		int32 ComputedSelectedIndex = INDEX_NONE;
+	};
 }

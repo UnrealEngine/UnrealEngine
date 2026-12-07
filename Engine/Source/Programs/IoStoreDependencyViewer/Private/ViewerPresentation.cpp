@@ -160,3 +160,210 @@ namespace IoStoreViewer
 		return bNothingToRebuild ? EVariantRefresh::None : EVariantRefresh::WholeGraph;
 	}
 }
+
+namespace IoStoreViewer
+{
+	namespace
+	{
+		int32 NodeCountOf(const FEdgeIndexCache& Cache)
+		{
+			return FMath::Max(Cache.Offsets.Num() - 1, 0);
+		}
+
+		template <typename FnType>
+		void ForEachTarget(const FEdgeIndexCache& Cache, int32 Node, FnType&& Fn)
+		{
+			for (int32 Edge = Cache.Offsets[Node]; Edge < Cache.Offsets[Node + 1]; ++Edge)
+			{
+				Fn(Cache.Targets[Edge]);
+			}
+		}
+
+		/**
+		 * Set every node reachable from the set flags, following the edges ForEachNeighbour gives.
+		 * Each node is pushed once, so a pass is linear in the nodes and edges it reaches.
+		 */
+		template <typename ForEachNeighbourFn>
+		void Flood(TBitArray<>& InOutReached, ForEachNeighbourFn&& ForEachNeighbour)
+		{
+			TArray<int32> Pending;
+			for (TConstSetBitIterator<> It(InOutReached); It; ++It)
+			{
+				Pending.Add(It.GetIndex());
+			}
+
+			while (Pending.Num() > 0)
+			{
+				const int32 Node = Pending.Pop(EAllowShrinking::No);
+				ForEachNeighbour(Node, [&InOutReached, &Pending](int32 Next)
+				{
+					if (Next != INDEX_NONE && !InOutReached[Next])
+					{
+						InOutReached[Next] = true;
+						Pending.Add(Next);
+					}
+				});
+			}
+		}
+
+		void FloodDependencies(const FEdgeIndexCache& Hard, const FEdgeIndexCache& Soft, TBitArray<>& InOutReached)
+		{
+			Flood(InOutReached, [&Hard, &Soft](int32 Node, auto&& Visit)
+			{
+				ForEachTarget(Hard, Node, Visit);
+				ForEachTarget(Soft, Node, Visit);
+			});
+		}
+
+		void FloodReferencers(const FReverseEdgeIndex& Reverse, TBitArray<>& InOutReached)
+		{
+			Flood(InOutReached, [&Reverse](int32 Node, auto&& Visit)
+			{
+				for (int32 Edge = Reverse.Offsets[Node]; Edge < Reverse.Offsets[Node + 1]; ++Edge)
+				{
+					Visit(Reverse.Sources[Edge]);
+				}
+			});
+		}
+	}
+
+	void BuildReverseEdgeIndex(const FEdgeIndexCache& Hard, const FEdgeIndexCache& Soft, FReverseEdgeIndex& Out)
+	{
+		const int32 NodeCount = NodeCountOf(Hard);
+		check(NodeCountOf(Soft) == NodeCount);
+
+		// Counting sort by target: count into Offsets, prefix-sum, then place each source.
+		Out.Offsets.Empty(NodeCount + 1);
+		Out.Offsets.AddZeroed(NodeCount + 1);
+		auto CountEdges = [&Out](int32 Target)
+		{
+			if (Target != INDEX_NONE)
+			{
+				++Out.Offsets[Target + 1];
+			}
+		};
+		for (int32 Node = 0; Node < NodeCount; ++Node)
+		{
+			ForEachTarget(Hard, Node, CountEdges);
+			ForEachTarget(Soft, Node, CountEdges);
+		}
+		for (int32 Node = 0; Node < NodeCount; ++Node)
+		{
+			Out.Offsets[Node + 1] += Out.Offsets[Node];
+		}
+
+		Out.Sources.Empty(Out.Offsets[NodeCount]);
+		Out.Sources.AddUninitialized(Out.Offsets[NodeCount]);
+		TArray<int32> Next(Out.Offsets.GetData(), NodeCount);
+		for (int32 Node = 0; Node < NodeCount; ++Node)
+		{
+			auto PlaceEdge = [&Out, &Next, Node](int32 Target)
+			{
+				if (Target != INDEX_NONE)
+				{
+					Out.Sources[Next[Target]++] = Node;
+				}
+			};
+			ForEachTarget(Hard, Node, PlaceEdge);
+			ForEachTarget(Soft, Node, PlaceEdge);
+		}
+	}
+
+	void ComputeMatchedPathSets(const FEdgeIndexCache& Hard, const FEdgeIndexCache& Soft,
+		const FReverseEdgeIndex& Reverse, const TBitArray<>& Matched, FSearchPathSets& Out)
+	{
+		const int32 NodeCount = NodeCountOf(Hard);
+		Out.CanReachMatched.Init(false, NodeCount);
+		for (TConstSetBitIterator<> It(Matched); It && It.GetIndex() < NodeCount; ++It)
+		{
+			Out.CanReachMatched[It.GetIndex()] = true;
+		}
+		Out.ReachableFromMatched = Out.CanReachMatched;
+
+		FloodReferencers(Reverse, Out.CanReachMatched);
+		FloodDependencies(Hard, Soft, Out.ReachableFromMatched);
+	}
+
+	void ComputeSelectedPathSet(const FEdgeIndexCache& Hard, const FEdgeIndexCache& Soft,
+		const FReverseEdgeIndex& Reverse, int32 SelectedIndex, FSearchPathSets& Out)
+	{
+		const int32 NodeCount = NodeCountOf(Hard);
+		if (SelectedIndex < 0 || SelectedIndex >= NodeCount)
+		{
+			Out.ReachableFromSelected.Empty();
+			return;
+		}
+
+		Out.ReachableFromSelected.Init(false, NodeCount);
+		Out.ReachableFromSelected[SelectedIndex] = true;
+		FloodReferencers(Reverse, Out.ReachableFromSelected);
+		FloodDependencies(Hard, Soft, Out.ReachableFromSelected);
+	}
+
+	FSearchPathCache::FUpdateResult FSearchPathCache::Update(const FEdgeIndexCache& Hard, const FEdgeIndexCache& Soft,
+		uint32 GraphVersion, uint32 MatchesVersion, TFunctionRef<void(TBitArray<>&)> FillMatched, int32 SelectedIndex)
+	{
+		FUpdateResult Result;
+		const bool bGraphChanged = !bComputed || GraphVersion != ComputedGraphVersion;
+		if (bGraphChanged)
+		{
+			Reverse = FReverseEdgeIndex();
+			bReverseBuilt = false;
+		}
+
+		if (bGraphChanged || MatchesVersion != ComputedMatchesVersion)
+		{
+			PendingMatched = TBitArray<>(false, NodeCountOf(Hard));
+			FillMatched(PendingMatched);
+			bHasMatches = PendingMatched.Contains(true);
+			bMatchedSetsStale = bHasMatches;
+			Sets.CanReachMatched.Empty();
+			Sets.ReachableFromMatched.Empty();
+		}
+
+		// With no selection nothing is drawn from the matched sets, so they wait for one.
+		if (bMatchedSetsStale && SelectedIndex != INDEX_NONE)
+		{
+			if (!bReverseBuilt)
+			{
+				BuildReverseEdgeIndex(Hard, Soft, Reverse);
+				bReverseBuilt = true;
+			}
+			ComputeMatchedPathSets(Hard, Soft, Reverse, PendingMatched, Sets);
+			bMatchedSetsStale = false;
+			Result.bMatchedSets = true;
+		}
+
+		// Nothing is on a path without a match, so the selection's set waits until there is one.
+		const int32 EffectiveSelectedIndex = bHasMatches ? SelectedIndex : INDEX_NONE;
+		if (bGraphChanged || EffectiveSelectedIndex != ComputedSelectedIndex)
+		{
+			ComputeSelectedPathSet(Hard, Soft, Reverse, EffectiveSelectedIndex, Sets);
+			Result.bSelectedSet = true;
+		}
+
+		bComputed = true;
+		ComputedGraphVersion = GraphVersion;
+		ComputedMatchesVersion = MatchesVersion;
+		ComputedSelectedIndex = EffectiveSelectedIndex;
+		return Result;
+	}
+
+	void FSearchPathCache::ClearSelection()
+	{
+		Sets.ReachableFromSelected.Empty();
+		ComputedSelectedIndex = INDEX_NONE;
+	}
+
+	void FSearchPathCache::Reset()
+	{
+		Sets.Reset();
+		Reverse = FReverseEdgeIndex();
+		bReverseBuilt = false;
+		bComputed = false;
+		bHasMatches = false;
+		bMatchedSetsStale = false;
+		PendingMatched.Empty();
+		ComputedSelectedIndex = INDEX_NONE;
+	}
+}

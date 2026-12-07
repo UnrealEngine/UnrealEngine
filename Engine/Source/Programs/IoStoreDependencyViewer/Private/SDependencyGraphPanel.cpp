@@ -57,10 +57,7 @@ void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset
 	RightClickedNode.Reset();
 	MatchedNodes.Empty();
 	FilterHighlightedNodes.Empty();
-	NodeCanReachMatched.Empty();
-	NodeReachableFromSelected.Empty();
-	NodeReachableFromMatched.Empty();
-	NodeCanReachSelected.Empty();
+	SearchPaths.Reset();
 	ReverseEdges.Empty();
 
 	// Store depth limits for copy functions
@@ -336,10 +333,7 @@ void SDependencyGraphPanel::RebuildGraphAllAssets(const TArray<TSharedPtr<FIoSto
 	RightClickedNode.Reset();
 	MatchedNodes.Empty();
 	FilterHighlightedNodes.Empty();
-	NodeCanReachMatched.Empty();
-	NodeReachableFromSelected.Empty();
-	NodeReachableFromMatched.Empty();
-	NodeCanReachSelected.Empty();
+	SearchPaths.Reset();
 
 	if (Assets.Num() == 0)
 	{
@@ -426,10 +420,7 @@ void SDependencyGraphPanel::RebuildGraphContainers()
 	RightClickedNode.Reset();
 	MatchedNodes.Empty();
 	FilterHighlightedNodes.Empty();
-	NodeCanReachMatched.Empty();
-	NodeReachableFromSelected.Empty();
-	NodeReachableFromMatched.Empty();
-	NodeCanReachSelected.Empty();
+	SearchPaths.Reset();
 
 	// Keyed and valued by shared pointer, so leaving it populated would keep every node of the
 	// asset graph we just dropped alive for as long as containers are on screen -- millions of
@@ -1056,8 +1047,7 @@ void SDependencyGraphPanel::ClearSelectionInGraph()
 	// A deselect in a view whose node set does not depend on the selection: drop the selection
 	// and its path highlighting, keep the graph.
 	SelectedNode.Reset();
-	NodeReachableFromSelected.Empty();
-	NodeCanReachSelected.Empty();
+	SearchPaths.ClearSelection();
 }
 
 bool SDependencyGraphPanel::SelectBuiltAsset(const TSharedPtr<FIoStoreAssetInfo>& Asset)
@@ -1192,19 +1182,37 @@ void SDependencyGraphPanel::RefreshEdgeCache() const
 		return;
 	}
 
-	const TMap<const FGraphNode*, int32> IndexOf = IoStoreViewer::MakeNodeIndex(AllNodes);
+	NodeIndexOf = IoStoreViewer::MakeNodeIndex(AllNodes);
 	const int32 Unresolved =
-		IoStoreViewer::BuildEdgeIndexCache(AllNodes, IndexOf,
+		IoStoreViewer::BuildEdgeIndexCache(AllNodes, NodeIndexOf,
 			[](const FGraphNode& Node) -> const TArray<TWeakPtr<FGraphNode>>& { return Node.HardDependencies; }, HardEdgeCache)
-		+ IoStoreViewer::BuildEdgeIndexCache(AllNodes, IndexOf,
+		+ IoStoreViewer::BuildEdgeIndexCache(AllNodes, NodeIndexOf,
 			[](const FGraphNode& Node) -> const TArray<TWeakPtr<FGraphNode>>& { return Node.SoftDependencies; }, SoftEdgeCache);
 	bEdgeCacheDirty = false;
+	++EdgeCacheVersion;
 
 	// Every rebuild only links nodes it has added to AllNodes, so this should never fire.
 	if (Unresolved > 0)
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Log, "%d graph edges lead outside the panel's nodes and will not be drawn", Unresolved);
 	}
+}
+
+int32 SDependencyGraphPanel::IndexOfNode(const TSharedPtr<FGraphNode>& Node) const
+{
+	if (!Node.IsValid())
+	{
+		return INDEX_NONE;
+	}
+	RefreshEdgeCache();
+	const int32* Found = NodeIndexOf.Find(Node.Get());
+	return Found ? *Found : INDEX_NONE;
+}
+
+const IoStoreViewer::FSearchPathSets& SDependencyGraphPanel::GetCurrentPathSets() const
+{
+	static const IoStoreViewer::FSearchPathSets NoPaths;
+	return SearchPaths.IsComputedFor(IndexOfNode(SelectedNode)) ? SearchPaths.GetSets() : NoPaths;
 }
 
 int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
@@ -1243,6 +1251,8 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 			: FVector2D::ZeroVector;
 	}
 
+	const IoStoreViewer::FSearchPathSets& PathSets = GetCurrentPathSets();
+
 	// Draw connections first (below nodes)
 	for (int32 NodeIndex = 0; NodeIndex < AllNodes.Num(); ++NodeIndex)
 	{
@@ -1276,7 +1286,6 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 			{
 				continue;
 			}
-			const TSharedPtr<FGraphNode>& DepNode = AllNodes[HardTargets[DepIndex]];
 
 			// Determine line color - Blue if this edge is on a path from selected to matched
 			FLinearColor LineColor = FLinearColor(0.0f, 0.8f, 0.0f); // Default green
@@ -1292,13 +1301,15 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 				if (bIsRightSide)
 				{
 					// Right side (dependencies): Check dependency path only
-					bShouldHighlight = NodeReachableFromSelected.FindRef(Node) && NodeCanReachMatched.FindRef(DepNode);
+					bShouldHighlight = PathSets.ReachableFromSelectedAt(NodeIndex)
+						&& PathSets.CanReachMatchedAt(HardTargets[DepIndex]);
 				}
 				else
 				{
 					// Left side (referencers): Check referencer path only
 					// Both nodes must be reachable from a matched node
-					bShouldHighlight = NodeReachableFromMatched.FindRef(Node) && NodeReachableFromMatched.FindRef(DepNode);
+					bShouldHighlight = PathSets.ReachableFromMatchedAt(NodeIndex)
+						&& PathSets.ReachableFromMatchedAt(HardTargets[DepIndex]);
 				}
 			}
 
@@ -1374,7 +1385,6 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 			{
 				continue;
 			}
-			const TSharedPtr<FGraphNode>& DepNode = AllNodes[SoftTargets[DepIndex]];
 
 			// Determine line color - Blue if this edge is on a path from selected to matched
 			FLinearColor LineColor = FLinearColor(0.9f, 0.6f, 0.0f); // Default orange
@@ -1390,13 +1400,15 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 				if (bIsRightSide)
 				{
 					// Right side (dependencies): Check dependency path only
-					bShouldHighlight = NodeReachableFromSelected.FindRef(Node) && NodeCanReachMatched.FindRef(DepNode);
+					bShouldHighlight = PathSets.ReachableFromSelectedAt(NodeIndex)
+						&& PathSets.CanReachMatchedAt(SoftTargets[DepIndex]);
 				}
 				else
 				{
 					// Left side (referencers): Check referencer path only
 					// Both nodes must be reachable from a matched node
-					bShouldHighlight = NodeReachableFromMatched.FindRef(Node) && NodeReachableFromMatched.FindRef(DepNode);
+					bShouldHighlight = PathSets.ReachableFromMatchedAt(NodeIndex)
+						&& PathSets.ReachableFromMatchedAt(SoftTargets[DepIndex]);
 				}
 			}
 
@@ -1900,6 +1912,7 @@ FReply SDependencyGraphPanel::OnMouseButtonDoubleClick(const FGeometry& MyGeomet
 	// Activate the node: select it and fire the delegate so the widget navigates to the asset
 	// (same effect as picking it from the asset list).
 	SelectedNode = ClickedNode;
+	ComputePathsToMatchedNodes();
 	if (OnNodeActivatedDelegate.IsBound() && ClickedNode->AssetInfo.IsValid())
 	{
 		OnNodeActivatedDelegate.Execute(ClickedNode->AssetInfo);
@@ -2097,6 +2110,7 @@ void SDependencyGraphPanel::OnGraphSearchTextChanged(const FText& InText)
 void SDependencyGraphPanel::PerformSearch()
 {
 	MatchedNodes.Empty();
+	++SearchMatchesVersion;
 
 	FString SearchPattern = GraphSearchText.ToString();
 	if (SearchPattern.IsEmpty())
@@ -2196,319 +2210,20 @@ void SDependencyGraphPanel::BuildReverseEdges() const
 
 void SDependencyGraphPanel::ComputePathsToMatchedNodes()
 {
-	// Clear caches
-	NodeCanReachMatched.Empty();
-	NodeReachableFromSelected.Empty();
-	NodeReachableFromMatched.Empty();
-	NodeCanReachSelected.Empty();
-
-	// No paths to compute if no selected node or no matched nodes
-	if (!SelectedNode.IsValid() || MatchedNodes.Num() == 0)
-	{
-		return;
-	}
-
-	// Build reverse edges for efficient path computation
-	BuildReverseEdges();
-
-	// Pre-compute all reachability for both dependency and referencer trees
-	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
-	{
-		if (Node.IsValid())
+	RefreshEdgeCache();
+	SearchPaths.Update(HardEdgeCache, SoftEdgeCache, EdgeCacheVersion, SearchMatchesVersion,
+		[this](TBitArray<>& OutMatched)
 		{
-			TSet<TSharedPtr<FGraphNode>> Visited;
-
-			// For dependency tree: Selected → Node → Matched
-			CanReachMatchedNode(Node, Visited);
-			Visited.Empty();
-			IsReachableFromSelected(Node, Visited);
-
-			// For referencer tree: Matched → Node → Selected
-			Visited.Empty();
-			IsReachableFromMatched(Node, Visited);
-			Visited.Empty();
-			CanReachSelected(Node, Visited);
-		}
-	}
-}
-
-bool SDependencyGraphPanel::IsReachableFromSelected(TSharedPtr<FGraphNode> Node, TSet<TSharedPtr<FGraphNode>>& Visited) const
-{
-	if (!Node.IsValid())
-	{
-		return false;
-	}
-
-	// Check cache
-	if (NodeReachableFromSelected.Contains(Node))
-	{
-		return NodeReachableFromSelected[Node];
-	}
-
-	// Selected node is always reachable from itself
-	if (Node == SelectedNode)
-	{
-		NodeReachableFromSelected.Add(Node, true);
-		return true;
-	}
-
-	// Prevent infinite recursion
-	if (Visited.Contains(Node))
-	{
-		return false;
-	}
-	Visited.Add(Node);
-
-	bool bReachable = false;
-
-	// Forward direction: Check if any node that points to this node is reachable from selected
-	// This handles the dependency tree (Selected -> Dependency)
-	for (const TSharedPtr<FGraphNode>& OtherNode : AllNodes)
-	{
-		if (!OtherNode.IsValid())
-		{
-			continue;
-		}
-
-		// Check if OtherNode has this Node as a dependency
-		bool bOtherPointsToThis = OtherNode->HardDependencies.Contains(Node) ||
-		                          OtherNode->SoftDependencies.Contains(Node);
-
-		if (bOtherPointsToThis && IsReachableFromSelected(OtherNode, Visited))
-		{
-			bReachable = true;
-			break;
-		}
-	}
-
-	// Backward direction: Check if this node points to selected (directly or indirectly)
-	// This handles the referencer tree (Referencer -> Selected)
-	if (!bReachable)
-	{
-		TSet<TSharedPtr<FGraphNode>> BackwardVisited;
-		if (CanReachNode(Node, SelectedNode, BackwardVisited))
-		{
-			bReachable = true;
-		}
-	}
-
-	NodeReachableFromSelected.Add(Node, bReachable);
-	return bReachable;
-}
-
-bool SDependencyGraphPanel::CanReachMatchedNode(TSharedPtr<FGraphNode> Node, TSet<TSharedPtr<FGraphNode>>& Visited) const
-{
-	if (!Node.IsValid())
-	{
-		return false;
-	}
-
-	// Check cache
-	if (NodeCanReachMatched.Contains(Node))
-	{
-		return NodeCanReachMatched[Node];
-	}
-
-	// If this node is a matched node, it can reach a matched node (itself)
-	if (MatchedNodes.Contains(Node))
-	{
-		NodeCanReachMatched.Add(Node, true);
-		return true;
-	}
-
-	// Prevent infinite recursion
-	if (Visited.Contains(Node))
-	{
-		return false;
-	}
-	Visited.Add(Node);
-
-	// Check if any hard dependency can reach a matched node
-	bool bCanReach = false;
-	for (const TWeakPtr<FGraphNode>& WeakDep : Node->HardDependencies)
-	{
-		if (TSharedPtr<FGraphNode> Dep = WeakDep.Pin())
-		{
-			if (CanReachMatchedNode(Dep, Visited))
+			for (const TSharedPtr<FGraphNode>& Node : MatchedNodes)
 			{
-				bCanReach = true;
-				break;
-			}
-		}
-	}
-
-	// Check soft dependencies if no path found through hard dependencies
-	if (!bCanReach)
-	{
-		for (const TWeakPtr<FGraphNode>& WeakDep : Node->SoftDependencies)
-		{
-			if (TSharedPtr<FGraphNode> Dep = WeakDep.Pin())
-			{
-				if (CanReachMatchedNode(Dep, Visited))
+				const int32 Index = IndexOfNode(Node);
+				if (Index != INDEX_NONE)
 				{
-					bCanReach = true;
-					break;
+					OutMatched[Index] = true;
 				}
 			}
-		}
-	}
-
-	NodeCanReachMatched.Add(Node, bCanReach);
-	return bCanReach;
-}
-
-bool SDependencyGraphPanel::CanReachNode(TSharedPtr<FGraphNode> FromNode, TSharedPtr<FGraphNode> ToNode, TSet<TSharedPtr<FGraphNode>>& Visited) const
-{
-	if (!FromNode.IsValid() || !ToNode.IsValid())
-	{
-		return false;
-	}
-
-	// Found the target
-	if (FromNode == ToNode)
-	{
-		return true;
-	}
-
-	// Prevent infinite recursion
-	if (Visited.Contains(FromNode))
-	{
-		return false;
-	}
-	Visited.Add(FromNode);
-
-	// Check if any hard dependency can reach the target
-	for (const TWeakPtr<FGraphNode>& WeakDep : FromNode->HardDependencies)
-	{
-		if (TSharedPtr<FGraphNode> Dep = WeakDep.Pin())
-		{
-			if (CanReachNode(Dep, ToNode, Visited))
-			{
-				return true;
-			}
-		}
-	}
-
-	// Check soft dependencies
-	for (const TWeakPtr<FGraphNode>& WeakDep : FromNode->SoftDependencies)
-	{
-		if (TSharedPtr<FGraphNode> Dep = WeakDep.Pin())
-		{
-			if (CanReachNode(Dep, ToNode, Visited))
-			{
-				return true;
-			}
-		}
-	}
-
-	return false;
-}
-
-bool SDependencyGraphPanel::IsReachableFromMatched(TSharedPtr<FGraphNode> Node, TSet<TSharedPtr<FGraphNode>>& Visited) const
-{
-	if (!Node.IsValid())
-	{
-		return false;
-	}
-
-	// Check cache
-	if (NodeReachableFromMatched.Contains(Node))
-	{
-		return NodeReachableFromMatched[Node];
-	}
-
-	// Matched nodes are reachable from themselves
-	if (MatchedNodes.Contains(Node))
-	{
-		NodeReachableFromMatched.Add(Node, true);
-		return true;
-	}
-
-	// Prevent infinite recursion
-	if (Visited.Contains(Node))
-	{
-		return false;
-	}
-	Visited.Add(Node);
-
-	// Check if any node that points to this node is reachable from a matched node
-	// Use reverse edge map for O(1) incoming edge lookup instead of O(N) AllNodes scan
-	bool bReachable = false;
-	if (const TArray<TSharedPtr<FGraphNode>>* IncomingNodes = ReverseEdges.Find(Node))
-	{
-		for (const TSharedPtr<FGraphNode>& OtherNode : *IncomingNodes)
-		{
-			if (OtherNode.IsValid() && IsReachableFromMatched(OtherNode, Visited))
-			{
-				bReachable = true;
-				break;
-			}
-		}
-	}
-
-	NodeReachableFromMatched.Add(Node, bReachable);
-	return bReachable;
-}
-
-bool SDependencyGraphPanel::CanReachSelected(TSharedPtr<FGraphNode> Node, TSet<TSharedPtr<FGraphNode>>& Visited) const
-{
-	if (!Node.IsValid())
-	{
-		return false;
-	}
-
-	// Check cache
-	if (NodeCanReachSelected.Contains(Node))
-	{
-		return NodeCanReachSelected[Node];
-	}
-
-	// If this node is the selected node, it can reach itself
-	if (Node == SelectedNode)
-	{
-		NodeCanReachSelected.Add(Node, true);
-		return true;
-	}
-
-	// Prevent infinite recursion
-	if (Visited.Contains(Node))
-	{
-		return false;
-	}
-	Visited.Add(Node);
-
-	// Check if any hard dependency can reach the selected node
-	bool bCanReach = false;
-	for (const TWeakPtr<FGraphNode>& WeakDep : Node->HardDependencies)
-	{
-		if (TSharedPtr<FGraphNode> Dep = WeakDep.Pin())
-		{
-			if (CanReachSelected(Dep, Visited))
-			{
-				bCanReach = true;
-				break;
-			}
-		}
-	}
-
-	// Check soft dependencies if no path found through hard dependencies
-	if (!bCanReach)
-	{
-		for (const TWeakPtr<FGraphNode>& WeakDep : Node->SoftDependencies)
-		{
-			if (TSharedPtr<FGraphNode> Dep = WeakDep.Pin())
-			{
-				if (CanReachSelected(Dep, Visited))
-				{
-					bCanReach = true;
-					break;
-				}
-			}
-		}
-	}
-
-	NodeCanReachSelected.Add(Node, bCanReach);
-	return bCanReach;
+		},
+		IndexOfNode(SelectedNode));
 }
 
 TSharedPtr<SWidget> SDependencyGraphPanel::OnGraphContextMenuOpening()
@@ -2908,12 +2623,14 @@ void SDependencyGraphPanel::BuildTreeTextRecursive(TSharedPtr<FGraphNode> Node, 
 				if (bIsRightSide)
 				{
 					// Right side: use dependency path check
-					bShouldInclude = NodeReachableFromSelected.FindRef(Node) && NodeCanReachMatched.FindRef(Dep);
+					bShouldInclude = GetCurrentPathSets().ReachableFromSelectedAt(IndexOfNode(Node))
+						&& GetCurrentPathSets().CanReachMatchedAt(IndexOfNode(Dep));
 				}
 				else
 				{
 					// Left side: use referencer path check
-					bShouldInclude = NodeReachableFromMatched.FindRef(Node) && NodeReachableFromMatched.FindRef(Dep);
+					bShouldInclude = GetCurrentPathSets().ReachableFromMatchedAt(IndexOfNode(Node))
+						&& GetCurrentPathSets().ReachableFromMatchedAt(IndexOfNode(Dep));
 				}
 			}
 
@@ -2943,10 +2660,14 @@ void SDependencyGraphPanel::BuildReferencerTreeTextRecursive(TSharedPtr<FGraphNo
 
 	// Collect all unique reference paths from leaf nodes to the selected node
 	TArray<TArray<TSharedPtr<FGraphNode>>> AllPaths;
-	TArray<TSharedPtr<FGraphNode>> CurrentPath;
-	TSet<TSharedPtr<FGraphNode>> PathVisited;
-
-	CollectReferencePaths(Node, CurrentPath, PathVisited, AllPaths, bOnlyHighlighted, 0, MaxDepth);
+	IoStoreViewer::CollectReferencerPaths(ReverseEdges, Node,
+		[this, bOnlyHighlighted](const TSharedPtr<FGraphNode>& Referencer, const TSharedPtr<FGraphNode>& Referenced)
+		{
+			return !bOnlyHighlighted
+				|| (GetCurrentPathSets().ReachableFromMatchedAt(IndexOfNode(Referencer))
+					&& GetCurrentPathSets().ReachableFromMatchedAt(IndexOfNode(Referenced)));
+		},
+		MaxDepth, AllPaths);
 
 	// Print each path separately
 	int32 PathIndex = 1;
@@ -2999,72 +2720,95 @@ void SDependencyGraphPanel::BuildReferencerTreeTextRecursive(TSharedPtr<FGraphNo
 	}
 }
 
-void SDependencyGraphPanel::CollectReferencePaths(
-	TSharedPtr<FGraphNode> Node,
-	TArray<TSharedPtr<FGraphNode>>& CurrentPath,
-	TSet<TSharedPtr<FGraphNode>>& PathVisited,
-	TArray<TArray<TSharedPtr<FGraphNode>>>& OutPaths,
-	bool bOnlyHighlighted,
-	int32 CurrentDepth,
-	int32 MaxDepth) const
+namespace IoStoreViewer
 {
-	if (!Node.IsValid() || PathVisited.Contains(Node))
+	namespace
 	{
-		return;
-	}
-
-	// Check depth limit (CurrentDepth is number of referencer levels from selected node)
-	if (CurrentDepth > MaxDepth)
-	{
-		return;
-	}
-
-	// Add current node to the path
-	CurrentPath.Add(Node);
-	PathVisited.Add(Node);
-
-	// Find all nodes that reference this node using ReverseEdges map (O(E) instead of O(N²))
-	TArray<TSharedPtr<FGraphNode>> Referencers;
-	if (const TArray<TSharedPtr<FGraphNode>>* IncomingNodes = ReverseEdges.Find(Node))
-	{
-		for (const TSharedPtr<FGraphNode>& OtherNode : *IncomingNodes)
+		void CollectReferencerPathsFrom(const TMap<TSharedPtr<FGraphNode>, TArray<TSharedPtr<FGraphNode>>>& ReverseEdges,
+			const TSharedPtr<FGraphNode>& Node,
+			TFunctionRef<bool(const TSharedPtr<FGraphNode>&, const TSharedPtr<FGraphNode>&)> Include,
+			int32 MaxDepth, int32 Depth, TArray<TSharedPtr<FGraphNode>>& Chain, TSet<TSharedPtr<FGraphNode>>& OnChain,
+			TArray<TArray<TSharedPtr<FGraphNode>>>& OutPaths)
 		{
-			if (!OtherNode.IsValid())
+			if (!Node.IsValid() || OnChain.Contains(Node) || Depth > MaxDepth)
 			{
-				continue;
+				return;
 			}
 
-			// If only showing highlighted path, check if this edge is highlighted
-			if (bOnlyHighlighted)
+			Chain.Add(Node);
+			OnChain.Add(Node);
+
+			TArray<TSharedPtr<FGraphNode>> Referencers;
+			if (const TArray<TSharedPtr<FGraphNode>>* Incoming = ReverseEdges.Find(Node))
 			{
-				bool bShouldInclude = NodeReachableFromMatched.FindRef(OtherNode) && NodeReachableFromMatched.FindRef(Node);
-				if (!bShouldInclude)
+				for (const TSharedPtr<FGraphNode>& Referencer : *Incoming)
 				{
-					continue;
+					if (Referencer.IsValid() && !OnChain.Contains(Referencer) && Include(Referencer, Node))
+					{
+						Referencers.Add(Referencer);
+					}
 				}
 			}
 
-			Referencers.Add(OtherNode);
+			if (Referencers.IsEmpty())
+			{
+				OutPaths.Add(Chain);
+			}
+			else
+			{
+				for (const TSharedPtr<FGraphNode>& Referencer : Referencers)
+				{
+					CollectReferencerPathsFrom(ReverseEdges, Referencer, Include, MaxDepth, Depth + 1, Chain, OnChain, OutPaths);
+				}
+			}
+
+			Chain.Pop();
+			OnChain.Remove(Node);
 		}
 	}
 
-	// If this is a leaf node (no referencers), save the current path
-	if (Referencers.Num() == 0)
+	void CollectReferencerPaths(const TMap<TSharedPtr<FGraphNode>, TArray<TSharedPtr<FGraphNode>>>& ReverseEdges,
+		const TSharedPtr<FGraphNode>& Node,
+		TFunctionRef<bool(const TSharedPtr<FGraphNode>& Referencer, const TSharedPtr<FGraphNode>& Referenced)> Include,
+		int32 MaxDepth, TArray<TArray<TSharedPtr<FGraphNode>>>& OutPaths)
 	{
-		OutPaths.Add(CurrentPath);
+		TArray<TSharedPtr<FGraphNode>> Chain;
+		TSet<TSharedPtr<FGraphNode>> OnChain;
+		CollectReferencerPathsFrom(ReverseEdges, Node, Include, MaxDepth, 0, Chain, OnChain, OutPaths);
 	}
-	else
+
+	FSearchPathSets ComputeSearchPathSets(const TArray<TSharedPtr<FGraphNode>>& Nodes,
+		const TSet<TSharedPtr<FGraphNode>>& Matched, const TSharedPtr<FGraphNode>& Selected)
 	{
-		// Recursively explore each referencer at next depth level
-		for (const TSharedPtr<FGraphNode>& Referencer : Referencers)
+		if (!Selected.IsValid() || Matched.Num() == 0)
 		{
-			CollectReferencePaths(Referencer, CurrentPath, PathVisited, OutPaths, bOnlyHighlighted, CurrentDepth + 1, MaxDepth);
+			return FSearchPathSets();
 		}
-	}
 
-	// Backtrack
-	CurrentPath.Pop();
-	PathVisited.Remove(Node);
+		const TMap<const FGraphNode*, int32> IndexOf = MakeNodeIndex(Nodes);
+		FEdgeIndexCache Hard;
+		FEdgeIndexCache Soft;
+		BuildEdgeIndexCache(Nodes, IndexOf,
+			[](const FGraphNode& Node) -> const TArray<TWeakPtr<FGraphNode>>& { return Node.HardDependencies; }, Hard);
+		BuildEdgeIndexCache(Nodes, IndexOf,
+			[](const FGraphNode& Node) -> const TArray<TWeakPtr<FGraphNode>>& { return Node.SoftDependencies; }, Soft);
+		const int32* SelectedIndex = IndexOf.Find(Selected.Get());
+
+		FSearchPathCache Cache;
+		Cache.Update(Hard, Soft, 0, 0,
+			[&Matched, &IndexOf](TBitArray<>& OutMatched)
+			{
+				for (const TSharedPtr<FGraphNode>& Node : Matched)
+				{
+					if (const int32* Index = Node.IsValid() ? IndexOf.Find(Node.Get()) : nullptr)
+					{
+						OutMatched[*Index] = true;
+					}
+				}
+			},
+			SelectedIndex ? *SelectedIndex : INDEX_NONE);
+		return Cache.GetSets();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
