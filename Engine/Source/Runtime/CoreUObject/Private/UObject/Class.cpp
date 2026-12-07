@@ -5406,6 +5406,21 @@ FName UClass::GetDefaultObjectName() const
 	return FName(*DefaultNameBuilder);
 }
 
+void UClass::CreateDefaultObjectsOfDerivedClasses() const
+{
+	GetDefaultObject();
+
+	TArray<UClass*> DerivedClasses;
+	GetDerivedClasses(this, DerivedClasses);
+	for (UClass* DerivedClass : DerivedClasses)
+	{
+		if (!DerivedClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+		{
+			DerivedClass->GetDefaultObject();
+		}
+	}
+}
+
 //
 // Register the native class.
 //

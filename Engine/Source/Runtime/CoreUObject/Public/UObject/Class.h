@@ -4640,6 +4640,13 @@ public:
 	 */
 	COREUOBJECT_API FName GetDefaultObjectName() const;
 
+	/**
+	 * Creates the default object of this class and of every class derived from it, for code that finds objects through
+	 * their class default objects in a host that only creates those on first use. Classes replaced by a newer version
+	 * are skipped.
+	 */
+	COREUOBJECT_API void CreateDefaultObjectsOfDerivedClasses() const;
+
 	/** Returns memory used to store temporary data on an instance, used by blueprints */
 	virtual uint8* GetPersistentUberGraphFrame(UObject* Obj, UFunction* FuncToCheck) const
 	{

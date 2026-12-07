@@ -125,6 +125,9 @@ UExporter* UExporter::FindExporter( UObject* Object, const TCHAR* FileType )
 		return NULL;
 	}
 
+	// Exporters register from their class default object, which a host that creates those on first use may not have made yet
+	UExporter::StaticClass()->CreateDefaultObjectsOfDerivedClasses();
+
 	TMap<UClass*,UClass*> Exporters;
 
 	for (TSet< TWeakObjectPtr<UExporter> >::TIterator It(RegisteredExporters); It; ++It)
