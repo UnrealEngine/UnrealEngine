@@ -7,6 +7,7 @@
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "ChildTextureFormat.h"
+#include "Containers/BitArray.h"
 #include "Containers/Map.h"
 #include "Containers/SharedString.h"
 #include "Containers/UnrealString.h"
@@ -24,6 +25,7 @@
 #include "Features/IModularFeatures.h"
 #include "HAL/UnrealMemory.h"
 #include "ImageCore.h"
+#include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITextureFormat.h"
 #include "Memory/CompositeBuffer.h"
 #include "Memory/MemoryView.h"
@@ -36,6 +38,7 @@
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/StrongObjectPtr.h"
+#include "String/Find.h"
 #include "TextureBuildOutput.h"
 #include "TextureBuildUtilities.h"
 #include "TextureCompressorModule.h"
@@ -381,6 +384,29 @@ static void GetCookedSettings(const UTexture& Texture, const ITargetPlatform& Ta
 	OutSettingsPerFormatPerLayer.Append(MoveTemp(SettingsFetch));
 }
 
+/** The cache key of the serialized platform data that the legacy build stores for a format. */
+static FCacheKey GetLegacyCacheKey(const UTexture& Texture, TArrayView<FTextureBuildSettings> SettingsPerLayer)
+{
+	FString KeySuffix;
+	GetTextureDerivedDataKeySuffix(Texture, SettingsPerLayer.GetData(), KeySuffix);
+	FString LegacyKey;
+	GetTextureDerivedDataKeyFromSuffix(KeySuffix, LegacyKey);
+	return ConvertLegacyCacheKey(LegacyKey);
+}
+
+bool IsLegacyCachePlatformDataRequest(FStringView RequestName, FStringView& OutTexturePath)
+{
+	// A request for part of a texture is named with the texture path and a bracketed suffix.
+	const int32 SuffixIndex = UE::String::FindFirst(RequestName, TEXTVIEW(" ["));
+	if (SuffixIndex == INDEX_NONE)
+	{
+		OutTexturePath = RequestName;
+		return true;
+	}
+	OutTexturePath = RequestName.Left(SuffixIndex);
+	return RequestName.RightChop(SuffixIndex) == FetchFirstCacheRequestSuffix;
+}
+
 const TCHAR* LexToString(ETextureCacheCopyResult Result)
 {
 	static const TCHAR* const Names[] =
@@ -404,6 +430,7 @@ const TCHAR* LexToString(ETextureBuildCompareResult Result)
 		TEXT("Identical"),
 		TEXT("Different"),
 		TEXT("Nondeterministic"),
+		TEXT("NotRequested"),
 		TEXT("Unsupported"),
 		TEXT("Failed"),
 	};
@@ -439,18 +466,14 @@ static TOptional<ETextureCacheCopyResult> FetchLegacyCacheFormat(
 	TFunctionRef<bool (const FCacheKey& LegacyKey)> WasLegacyKeyRequested,
 	FLegacyCacheCopyFormat& Format)
 {
+	// Asked first so that the caller is offered the key of every format, including the ones that cannot be copied.
+	if (!WasLegacyKeyRequested(GetLegacyCacheKey(Texture, Format.SettingsPerLayer)))
+	{
+		return ETextureCacheCopyResult::NotRequested;
+	}
 	if (!TryFindTextureBuildFunction(Texture, Format.SettingsPerLayer, Format.Function))
 	{
 		return ETextureCacheCopyResult::Unsupported;
-	}
-
-	FString KeySuffix;
-	GetTextureDerivedDataKeySuffix(Texture, Format.SettingsPerLayer.GetData(), KeySuffix);
-	FString LegacyKey;
-	GetTextureDerivedDataKeyFromSuffix(KeySuffix, LegacyKey);
-	if (!WasLegacyKeyRequested(ConvertLegacyCacheKey(LegacyKey)))
-	{
-		return ETextureCacheCopyResult::NotRequested;
 	}
 
 	const FTextureBuildSettings& Settings = Format.SettingsPerLayer[0];
@@ -646,6 +669,10 @@ void FTextureLegacyCacheCopier::AddTexture(
 	TArray<TArray<FTextureBuildSettings>> SettingsPerFormatPerLayer;
 	for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
 	{
+		if (!Texture.CanBuildPlatformData(TargetPlatform))
+		{
+			continue;
+		}
 		TArray<TArray<FTextureBuildSettings>> PlatformSettingsPerFormatPerLayer;
 		GetCookedSettings(Texture, *TargetPlatform, PlatformSettingsPerFormatPerLayer);
 		SettingsPerFormatPerLayer.Append(MoveTemp(PlatformSettingsPerFormatPerLayer));
@@ -694,79 +721,117 @@ void FTextureLegacyCacheCopier::CopyAddedTextures(
 	State->Textures.Reset();
 }
 
-void CompareTextureBuildConversion(UTexture& Texture, const ITargetPlatform& TargetPlatform, TArray<ETextureBuildCompareResult>& OutResultPerFormat)
+/** Builds one format with the legacy build and with its build function, and compares the two. */
+static ETextureBuildCompareResult CompareTextureBuildFormat(UTexture& Texture, const FString& TexturePath, TArrayView<FTextureBuildSettings> SettingsPerLayer)
+{
+	FUtf8SharedString Function;
+	if (!TryFindTextureBuildFunction(Texture, SettingsPerLayer, Function))
+	{
+		return ETextureBuildCompareResult::Unsupported;
+	}
+	ITextureCompressorModule& Compressor = FModuleManager::LoadModuleChecked<ITextureCompressorModule>(TEXTURE_COMPRESSOR_MODULENAME);
+	const ETextureCacheFlags BuildFlags = ETextureCacheFlags::ForceRebuild | ETextureCacheFlags::InlineMips;
+	const FTextureBuildSettings& Settings = SettingsPerLayer[0];
+
+	FTexturePlatformData LegacyPlatformData;
+	FLoadedMips LegacyMips;
+	{
+		// A forced rebuild skips the cache. The build is allowed in DoWork because a cook builds there,
+		// and only that build detects alpha for a texture source that has no stored color bounds.
+		FTextureCacheDerivedDataWorker Worker(&Compressor, &LegacyPlatformData, &Texture, nullptr, SettingsPerLayer.GetData(), nullptr, nullptr, BuildFlags | ETextureCacheFlags::AllowAsyncBuild);
+		Worker.DoWork();
+		Worker.Finalize();
+	}
+	if (!LegacyMips.Load(LegacyPlatformData, TexturePath))
+	{
+		UE_LOGF(LogTexture, Warning, "Failed to build %ls (%ls) with the legacy build.", *TexturePath, *Settings.TextureFormatName.ToString());
+		return ETextureBuildCompareResult::Failed;
+	}
+
+	FTexturePlatformData BuildPlatformData;
+	FLoadedMips BuildMips;
+	bool bFoundInCache = false;
+	if (!RunTextureBuild(Texture, Settings, BuildFlags, BuildPlatformData, bFoundInCache) || !BuildMips.Load(BuildPlatformData, TexturePath))
+	{
+		UE_LOGF(LogTexture, Warning, "Failed to build %ls (%ls) with its build function.", *TexturePath, *Settings.TextureFormatName.ToString());
+		return ETextureBuildCompareResult::Failed;
+	}
+
+	FString Difference;
+	if (ArePlatformDataIdentical(LegacyPlatformData, LegacyMips, BuildPlatformData, BuildMips, Difference))
+	{
+		return ETextureBuildCompareResult::Identical;
+	}
+
+	// Build again to tell a difference between the two builds from an encoder that is not deterministic.
+	FTexturePlatformData RepeatPlatformData;
+	FLoadedMips RepeatMips;
+	FString RepeatDifference;
+	if (!RunTextureBuild(Texture, Settings, BuildFlags, RepeatPlatformData, bFoundInCache) || !RepeatMips.Load(RepeatPlatformData, TexturePath))
+	{
+		UE_LOGF(LogTexture, Warning, "Failed to build %ls (%ls) with its build function a second time.", *TexturePath, *Settings.TextureFormatName.ToString());
+		return ETextureBuildCompareResult::Failed;
+	}
+	if (ArePlatformDataIdentical(BuildPlatformData, BuildMips, RepeatPlatformData, RepeatMips, RepeatDifference))
+	{
+		UE_LOGF(LogTexture, Display, "The legacy build and the build function built %ls (%ls) differently: %ls.", *TexturePath, *Settings.TextureFormatName.ToString(), *Difference);
+		return ETextureBuildCompareResult::Different;
+	}
+	UE_LOGF(LogTexture, Display, "The build function built %ls (%ls) differently twice: %ls.", *TexturePath, *Settings.TextureFormatName.ToString(), *RepeatDifference);
+	return ETextureBuildCompareResult::Nondeterministic;
+}
+
+/** The formats that a cook of one platform caches for a texture, and which of them to compare. */
+struct FTextureBuildCompare
+{
+	UTexture* Texture = nullptr;
+	const ITargetPlatform* TargetPlatform = nullptr;
+	TArray<TArray<FTextureBuildSettings>> SettingsPerFormatPerLayer;
+	TBitArray<> RequestedFormats;
+};
+
+void CompareTextureBuildConversion(
+	TConstArrayView<UTexture*> Textures,
+	TConstArrayView<const ITargetPlatform*> TargetPlatforms,
+	TFunctionRef<bool (const FCacheKey& LegacyKey)> WasLegacyKeyRequested,
+	TFunctionRef<void (const UTexture& Texture, const ITargetPlatform& TargetPlatform, TConstArrayView<ETextureBuildCompareResult> ResultPerFormat)> OnTextureCompared)
 {
 	check(IsInGameThread());
 
-	const FString TexturePath = Texture.GetPathName();
-	ITextureCompressorModule& Compressor = FModuleManager::LoadModuleChecked<ITextureCompressorModule>(TEXTURE_COMPRESSOR_MODULENAME);
-	const ETextureCacheFlags BuildFlags = ETextureCacheFlags::ForceRebuild | ETextureCacheFlags::InlineMips;
-
-	TArray<TArray<FTextureBuildSettings>> SettingsPerFormatPerLayer;
-	GetCookedSettings(Texture, TargetPlatform, SettingsPerFormatPerLayer);
-
-	OutResultPerFormat.Reset(SettingsPerFormatPerLayer.Num());
-	for (TArray<FTextureBuildSettings>& SettingsPerLayer : SettingsPerFormatPerLayer)
+	// A build changes the legacy cache keys of the textures that share a composite texture with the built one,
+	// so the formats to compare are chosen for every texture before any of them is built.
+	TArray<FTextureBuildCompare> Compares;
+	for (UTexture* Texture : Textures)
 	{
-		ETextureBuildCompareResult& Result = OutResultPerFormat.Add_GetRef(ETextureBuildCompareResult::Failed);
+		for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
+		{
+			if (!Texture->CanBuildPlatformData(TargetPlatform))
+			{
+				continue;
+			}
+			FTextureBuildCompare& Compare = Compares.AddDefaulted_GetRef();
+			Compare.Texture = Texture;
+			Compare.TargetPlatform = TargetPlatform;
+			GetCookedSettings(*Texture, *TargetPlatform, Compare.SettingsPerFormatPerLayer);
+			for (TArray<FTextureBuildSettings>& SettingsPerLayer : Compare.SettingsPerFormatPerLayer)
+			{
+				Compare.RequestedFormats.Add(WasLegacyKeyRequested(GetLegacyCacheKey(*Texture, SettingsPerLayer)));
+			}
+		}
+	}
 
-		FUtf8SharedString Function;
-		if (!TryFindTextureBuildFunction(Texture, SettingsPerLayer, Function))
+	TArray<ETextureBuildCompareResult> ResultPerFormat;
+	for (FTextureBuildCompare& Compare : Compares)
+	{
+		const FString TexturePath = Compare.Texture->GetPathName();
+		ResultPerFormat.Reset(Compare.SettingsPerFormatPerLayer.Num());
+		for (int32 FormatIndex = 0; FormatIndex < Compare.SettingsPerFormatPerLayer.Num(); ++FormatIndex)
 		{
-			Result = ETextureBuildCompareResult::Unsupported;
-			continue;
+			ResultPerFormat.Add(Compare.RequestedFormats[FormatIndex]
+				? CompareTextureBuildFormat(*Compare.Texture, TexturePath, Compare.SettingsPerFormatPerLayer[FormatIndex])
+				: ETextureBuildCompareResult::NotRequested);
 		}
-		const FTextureBuildSettings& Settings = SettingsPerLayer[0];
-
-		FTexturePlatformData LegacyPlatformData;
-		FLoadedMips LegacyMips;
-		{
-			// A forced rebuild skips the cache. The build is allowed in DoWork because a cook builds there,
-			// and only that build detects alpha for a texture source that has no stored color bounds.
-			FTextureCacheDerivedDataWorker Worker(&Compressor, &LegacyPlatformData, &Texture, nullptr, SettingsPerLayer.GetData(), nullptr, nullptr, BuildFlags | ETextureCacheFlags::AllowAsyncBuild);
-			Worker.DoWork();
-			Worker.Finalize();
-		}
-		if (!LegacyMips.Load(LegacyPlatformData, TexturePath))
-		{
-			UE_LOGF(LogTexture, Warning, "Failed to build %ls (%ls) with the legacy build.", *TexturePath, *Settings.TextureFormatName.ToString());
-			continue;
-		}
-
-		FTexturePlatformData BuildPlatformData;
-		FLoadedMips BuildMips;
-		bool bFoundInCache = false;
-		if (!RunTextureBuild(Texture, Settings, BuildFlags, BuildPlatformData, bFoundInCache) || !BuildMips.Load(BuildPlatformData, TexturePath))
-		{
-			UE_LOGF(LogTexture, Warning, "Failed to build %ls (%ls) with its build function.", *TexturePath, *Settings.TextureFormatName.ToString());
-			continue;
-		}
-
-		FString Difference;
-		if (ArePlatformDataIdentical(LegacyPlatformData, LegacyMips, BuildPlatformData, BuildMips, Difference))
-		{
-			Result = ETextureBuildCompareResult::Identical;
-			continue;
-		}
-
-		// Build again to tell a difference between the two builds from an encoder that is not deterministic.
-		FTexturePlatformData RepeatPlatformData;
-		FLoadedMips RepeatMips;
-		FString RepeatDifference;
-		if (!RunTextureBuild(Texture, Settings, BuildFlags, RepeatPlatformData, bFoundInCache) || !RepeatMips.Load(RepeatPlatformData, TexturePath))
-		{
-			UE_LOGF(LogTexture, Warning, "Failed to build %ls (%ls) with its build function a second time.", *TexturePath, *Settings.TextureFormatName.ToString());
-		}
-		else if (ArePlatformDataIdentical(BuildPlatformData, BuildMips, RepeatPlatformData, RepeatMips, RepeatDifference))
-		{
-			UE_LOGF(LogTexture, Display, "The legacy build and the build function built %ls (%ls) differently: %ls.", *TexturePath, *Settings.TextureFormatName.ToString(), *Difference);
-			Result = ETextureBuildCompareResult::Different;
-		}
-		else
-		{
-			UE_LOGF(LogTexture, Display, "The build function built %ls (%ls) differently twice: %ls.", *TexturePath, *Settings.TextureFormatName.ToString(), *RepeatDifference);
-			Result = ETextureBuildCompareResult::Nondeterministic;
-		}
+		OnTextureCompared(*Compare.Texture, *Compare.TargetPlatform, ResultPerFormat);
 	}
 }
 

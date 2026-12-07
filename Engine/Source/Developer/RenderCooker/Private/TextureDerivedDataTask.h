@@ -31,6 +31,12 @@
 
 namespace UE::DerivedData { class FBuildOutput; }
 
+namespace UE::TextureDerivedData
+{
+/** Follows the path of a texture in the name of the cache request for the platform data of the settings that it fetches first. */
+inline constexpr FStringView FetchFirstCacheRequestSuffix = TEXTVIEW(" [Fast]");
+}
+
 RENDERCOOKER_API void GetTextureDerivedDataKeySuffix(const UTexture& Texture, const FTextureBuildSettings* BuildSettingsPerLayer, FString& OutKeySuffix);
 int64 PutDerivedDataInCache(FTexturePlatformData* DerivedData, const FString& DerivedDataKeySuffix, const FStringView& TextureName, bool bForceAllMipsToBeInlined, bool bReplaceExistingDDC);
 

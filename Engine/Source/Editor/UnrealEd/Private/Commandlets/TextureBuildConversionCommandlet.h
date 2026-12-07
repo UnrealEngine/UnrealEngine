@@ -16,6 +16,9 @@
  * -Verify builds textures from scratch with the legacy build and with their build functions and reports the ones that differ. It refuses to run
  * against anything but an empty standalone local cache.
  *
+ * With a replay, both process only the legacy cache keys that the replay contains, load the maps whose actors hold the
+ * textures that do not load by path, and fail when a key of the replay has no texture.
+ *
  * Arguments:
  *   -TargetPlatform=<A+B>   The platforms to process textures for.
  *   -Replay=<Path;Path>     Cache replay files, or directories to search for them, that name the textures to process.
@@ -23,6 +26,7 @@
  *                           Without it, -Verify processes every texture in the asset registry.
  *   -Textures=<Path+Path>   Process these textures instead of the ones that the replays or the asset registry name.
  *   -SampleRate=<Percent>   Process this percentage of the textures, chosen by a hash of their path. Default is 100.
+ *   -FirstTexture=<Index>   Start at this position in the sorted list of textures, to split a long run. Default is 0.
  *   -MaxTextures=<Count>    Process at most this many textures.
  *   -Overwrite              With -Copy, replace build cache records that differ from the legacy cache.
  */

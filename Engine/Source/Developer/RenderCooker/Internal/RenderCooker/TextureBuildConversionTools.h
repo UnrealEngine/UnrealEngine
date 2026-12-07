@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/StringFwd.h"
 #include "CoreTypes.h"
 #include "Templates/FunctionFwd.h"
 #include "Templates/PimplPtr.h"
@@ -53,6 +54,8 @@ enum class ETextureBuildCompareResult : uint8
 	Different,
 	/** The build function built different textures from the same input, so the two cannot be compared. */
 	Nondeterministic,
+	/** The legacy cache key was not one that the caller asked for. */
+	NotRequested,
 	/** Texture build functions do not handle the texture. */
 	Unsupported,
 	/** One of the builds failed. */
@@ -60,6 +63,13 @@ enum class ETextureBuildCompareResult : uint8
 
 	Count,
 };
+
+/**
+ * Splits the name of a legacy texture cache get request into the path of its texture and what the request is for.
+ *
+ * @return Whether the request is for the serialized platform data of the texture rather than for one of its mips.
+ */
+RENDERCOOKER_API bool IsLegacyCachePlatformDataRequest(FStringView RequestName, FStringView& OutTexturePath);
 
 RENDERCOOKER_API const TCHAR* LexToString(ETextureCacheCopyResult Result);
 RENDERCOOKER_API const TCHAR* LexToString(ETextureBuildCompareResult Result);
@@ -98,7 +108,8 @@ public:
 	 * it, until they are reloaded. Add every texture of a batch before copying the batch, and unload the textures of
 	 * the batch before adding more.
 	 *
-	 * @param WasLegacyKeyRequested   Returns whether a legacy cache key should be copied. Called with the key of the serialized platform data.
+	 * @param WasLegacyKeyRequested   Returns whether a legacy cache key should be copied. Called once for each format of each platform,
+	 *                                with the key of its serialized platform data, before anything else is decided about the format.
 	 */
 	RENDERCOOKER_API void AddTexture(
 		UTexture& Texture,
@@ -119,15 +130,21 @@ private:
 };
 
 /**
- * Builds every format that a cook of the platform caches for the texture with the legacy build and with its build
+ * Builds every format that a cook of the platforms caches for the textures with the legacy build and with its build
  * function, without reading the cache, and compares the results. Both builds store their output in the cache. Must be called on the game thread.
  *
- * @param OutResultPerFormat   Receives one result per format.
+ * Comparing a texture changes its legacy cache keys, and those of the textures that share a composite texture with
+ * it, until they are reloaded. Pass every texture of a batch in one call, and unload them before comparing more.
+ *
+ * @param WasLegacyKeyRequested   Returns whether a legacy cache key should be compared. Called once for each format of each platform,
+ *                                with the key of its serialized platform data, before anything else is decided about the format.
+ * @param OnTextureCompared       Called for each texture and each platform that it builds for, with one result per format.
  */
 RENDERCOOKER_API void CompareTextureBuildConversion(
-	UTexture& Texture,
-	const ITargetPlatform& TargetPlatform,
-	TArray<ETextureBuildCompareResult>& OutResultPerFormat);
+	TConstArrayView<UTexture*> Textures,
+	TConstArrayView<const ITargetPlatform*> TargetPlatforms,
+	TFunctionRef<bool (const UE::DerivedData::FCacheKey& LegacyKey)> WasLegacyKeyRequested,
+	TFunctionRef<void (const UTexture& Texture, const ITargetPlatform& TargetPlatform, TConstArrayView<ETextureBuildCompareResult> ResultPerFormat)> OnTextureCompared);
 
 } // UE::TextureDerivedData
 

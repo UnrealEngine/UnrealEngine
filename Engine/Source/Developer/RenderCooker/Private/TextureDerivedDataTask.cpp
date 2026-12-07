@@ -1494,7 +1494,7 @@ static void DDC1_FetchAndFillDerivedData(
 
 	FSharedBuffer RawDerivedData;
 	const FSharedString SharedTexturePathName(TexturePathName);
-	const FSharedString SharedTextureFastPathName(WriteToString<256>(TexturePathName, TEXTVIEW(" [Fast]")));
+	const FSharedString SharedTextureFastPathName(WriteToString<256>(TexturePathName, UE::TextureDerivedData::FetchFirstCacheRequestSuffix));
 
 	FString LocalDerivedDataKeySuffix;
 	FString LocalDerivedDataKey;
