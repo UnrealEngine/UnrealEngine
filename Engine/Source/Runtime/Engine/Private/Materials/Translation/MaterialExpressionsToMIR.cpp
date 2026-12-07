@@ -1996,8 +1996,11 @@ void UMaterialExpressionIf::Build(FMaterialEmitter& Em)
 	}
 
 	// The result width comes from the widest result arm input.
+	// But legacy sizes the result from the greater and less arms only and casts the equals arm to that type.
+	// So in compatibility mode the equals arm does not widen the result.
+	const bool bEqualsArmSetsWidth = !Em.IsCompatibilityMode();
 	int32 ResultNumComponents = 0;
-	for (FValueRef const& Result : { AGreaterThanBValue, AEqualsBValue, ALessThanBValue })
+	for (FValueRef const& Result : { AGreaterThanBValue, ALessThanBValue, bEqualsArmSetsWidth ? AEqualsBValue : FValueRef() })
 	{
 		if (Result.IsValid() && Result->Type.IsPrimitive())
 		{
@@ -2032,6 +2035,12 @@ void UMaterialExpressionIf::Build(FMaterialEmitter& Em)
 	// Note that a NaN operand makes every comparison false, so it resolves to AEqualsB.
 	if (AEqualsBValue.IsValid())
 	{
+		// The legacy path truncates a wider vector, replicates a scalar and pads a narrower vector with zeros.
+		if (!bEqualsArmSetsWidth && OutputValue.IsValid() && OutputValue->Type.IsPrimitive() && AEqualsBValue->Type.IsPrimitive())
+		{
+			AEqualsBValue = Em.Cast(AEqualsBValue, OutputValue->Type);
+		}
+
 		FValueRef NotAlmostEqualsConditionValue = Em.GreaterThan(Em.Abs(Em.Subtract(AValue, BValue)), Em.ConstantFloat(EqualsThreshold));
 		OutputValue = EmitSelectOrBranch(NotAlmostEqualsConditionValue, OutputValue, AEqualsBValue);
 	}
