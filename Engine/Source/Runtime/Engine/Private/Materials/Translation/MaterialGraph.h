@@ -21,6 +21,7 @@ class UObject;
 struct FExpressionInput;
 struct FExpressionOutput;
 class FMaterialFrontend;
+struct FMaterialValueSource;
 namespace MIR { class FEmitter; }
 
 // Where one input of a subgraph scope gets its value.
@@ -218,7 +219,7 @@ struct FMaterialGraph
 	// overrides the given parameter (see FMaterialSubgraphContext::Function). The outermost scope wins.
 	void ApplySubgraphParameterOverride(FName ParameterName, FMaterialParameterMetadata& InOutMeta) const;
 
-	// Binds Value to Output of the current expression build.
+	// Binds Value to Output of the current expression build. Does nothing at root scope.
 	void BindOutput(const FExpressionOutput* Output, MIR::FValue* Value);
 
 	// Binds Value to every output of the current expression build that has no value yet. Does nothing at root scope.
@@ -228,29 +229,57 @@ struct FMaterialGraph
 	// reapplies Input->Mask on it in compatibility mode). Does nothing at root scope.
 	void BindPreMaskOutputs(MIR::FValue* Value);
 
-	// Identifies one value produced by an expression output, see FExpressionKey.
-	struct FOutputKey
-	{
-		const FExpressionOutput* Output{};
-		FMaterialSubgraphContext* Context{};
-		uint64 Variant = 0;
-		int32 RequestedOutput = INDEX_NONE;
-
-		bool operator==(const FOutputKey& Other) const = default;
-
-		friend uint32 GetTypeHash(const FOutputKey& Key)
-		{
-			return MIR::HashCombineAll(Key.Output, Key.Context, Key.Variant, Key.RequestedOutput);
-		}
-	};
-
 	// Depth-first build state of each expression build the traversal has encountered. Only Building entries are inside
 	// Build(), so only those are ancestors that flag real cycles; Queued ones are on the stack but not entered yet.
+	// Unvisited ones are not on the stack: new, or discarded by a traversal restart.
 	enum class EExpressionBuildState : uint8
 	{
+		Unvisited,
 		Queued,
 		Building,
 		Built,
+	};
+
+	// One build of an expression and what it produced.
+	struct FExpressionBuild
+	{
+		FExpressionKey Key;
+		EExpressionBuildState State = EExpressionBuildState::Unvisited;
+
+		// The source the values of the build are attributed to, null until the build is first entered.
+		const FMaterialValueSource* Source{};
+
+		// The values bound to the outputs of the expression, and in compatibility mode the values they were masked from,
+		// see BindPreMaskOutputs. Expressions have few outputs, so these are searched linearly.
+		using FOutputValues = TArray<TPair<const FExpressionOutput*, MIR::FValue*>, TInlineAllocator<2>>;
+		FOutputValues OutputValues;
+		FOutputValues PreMaskOutputValues;
+
+		// Returns the value Values binds to Output, null if none.
+		static MIR::FValue** Find(FOutputValues& Values, const FExpressionOutput* Output)
+		{
+			for (TPair<const FExpressionOutput*, MIR::FValue*>& Pair : Values)
+			{
+				if (Pair.Key == Output)
+				{
+					return &Pair.Value;
+				}
+			}
+			return nullptr;
+		}
+
+		// Binds Value to Output in Values, replacing the value bound before if any.
+		static void Bind(FOutputValues& Values, const FExpressionOutput* Output, MIR::FValue* Value)
+		{
+			if (MIR::FValue** Existing = Find(Values, Output))
+			{
+				*Existing = Value;
+			}
+			else
+			{
+				Values.Emplace(Output, Value);
+			}
+		}
 	};
 
 	// Emitter the expressions are built with. Entering an expression attributes its new values and errors to it.
@@ -279,6 +308,9 @@ struct FMaterialGraph
 	// FMaterialEmitter::GetVariant() and FMaterialEmitter::GetRequestedOutput().
 	FExpressionKey Current;
 
+	// The index in Builds of the current expression build, INDEX_NONE at root scope.
+	int32 CurrentBuild = INDEX_NONE;
+
 	// Whether the current expression opts into on-demand input resolution via UMaterialExpression::GetBuildParams.
 	bool bCurrentRequestsInputsOnDemand = false;
 
@@ -305,14 +337,12 @@ struct FMaterialGraph
 	// Set when a loop was broken; in-flight builds must be discarded before the traversal continues.
 	bool bRestartTraversal = false;
 
-	// Expression build stack, entries from any context interleave naturally.
-	TArray<FExpressionKey> ExpressionStack;
-	TMap<FExpressionKey, EExpressionBuildState> ExpressionStates;
+	// Every expression build the traversal has encountered, and the index of each in Builds.
+	TArray<FExpressionBuild> Builds;
+	TMap<FExpressionKey, int32> BuildIndices;
 
-	// Values bound to expression outputs, and in compatibility mode the values they were masked from, see
-	// BindPreMaskOutputs.
-	TMap<FOutputKey, MIR::FValue*> OutputValues;
-	TMap<FOutputKey, MIR::FValue*> PreMaskOutputValues;
+	// Expression build stack, as indices in Builds. Entries from any context interleave naturally.
+	TArray<int32> ExpressionStack;
 
 	// Maps (SubgraphExpression, ParentContext) to the subgraph context for that instantiation. The scopes nested in it
 	// are not in the map.

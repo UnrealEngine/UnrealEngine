@@ -22,6 +22,7 @@
 #include "MIR/MIRValues.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRTypes.h"
+#include "MIR/MIRValueMap.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/VirtualTextureTranslation.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -33,9 +34,72 @@
 #include "ShaderCore.h"
 #include "ShaderCompiler.h"
 
+#include <charconv>
+
 #define TAB "    "
 
 using namespace MIR::PrintTokens;
+
+// Appends the decimal digits of Value. Several times faster than Appendf, which goes through vsnprintf.
+static void AppendUInt32(FString& Buffer, uint32 Value)
+{
+	TCHAR Digits[10];
+	int32 Num = 0;
+	do
+	{
+		Digits[UE_ARRAY_COUNT(Digits) - ++Num] = TCHAR('0' + Value % 10);
+		Value /= 10;
+	}
+	while (Value);
+	Buffer.Append(Digits + UE_ARRAY_COUNT(Digits) - Num, Num);
+}
+
+// Appends a finite Value as Appendf("%#.8gf") does, byte for byte, through std::to_chars, which is several times faster:
+// 8 significant digits, the decimal point and trailing zeros kept, then the 'f' suffix.
+static void AppendFiniteFloat(FString& Buffer, float Value)
+{
+	// As in printf, the decimal exponent of the value rounded to 8 significant digits picks the notation.
+	char Scientific[32];
+	const std::to_chars_result ScientificResult = std::to_chars(Scientific, Scientific + UE_ARRAY_COUNT(Scientific), Value, std::chars_format::scientific, 7);
+	const int32 ScientificLen = int32(ScientificResult.ptr - Scientific);
+	int32 ExponentStart = ScientificLen - 1;
+	while (Scientific[ExponentStart] != 'e')
+	{
+		--ExponentStart;
+	}
+	int32 Exponent = 0;
+	for (int32 Index = ExponentStart + 2; Index < ScientificLen; ++Index)
+	{
+		Exponent = Exponent * 10 + (Scientific[Index] - '0');
+	}
+	if (Scientific[ExponentStart + 1] == '-')
+	{
+		Exponent = -Exponent;
+	}
+
+	char Fixed[48];
+	const char* Text = Scientific;
+	int32 Len = ScientificLen;
+	if (Exponent >= -4 && Exponent < 8)
+	{
+		// Fixed notation, with as many decimals as make 8 significant digits, and the decimal point even with none.
+		const std::to_chars_result FixedResult = std::to_chars(Fixed, Fixed + UE_ARRAY_COUNT(Fixed) - 1, Value, std::chars_format::fixed, 7 - Exponent);
+		Len = int32(FixedResult.ptr - Fixed);
+		if (Exponent == 7)
+		{
+			Fixed[Len++] = '.';
+		}
+		Text = Fixed;
+	}
+
+	TCHAR Wide[64];
+	for (int32 Index = 0; Index < Len; ++Index)
+	{
+		Wide[Index] = TCHAR(Text[Index]);
+	}
+	Wide[Len++] = TEXT('f');
+	Buffer.Append(Wide, Len);
+}
 
 // The aggregates whose type was printed, which need a struct declaration (see GenerateMaterialAggregatesDeclarations).
 struct FAggregatesRequiringDeclaration
@@ -72,13 +136,13 @@ struct FPrinter
 
 	FPrinter& operator<<(int32 Value)
 	{
-		Buffer.Appendf(TEXT("%d"), Value);
+		Buffer.AppendInt(Value);
 		return *this;
 	}
 
 	FPrinter& operator<<(uint32 Value)
 	{
-		Buffer.Appendf(TEXT("%u"), Value);
+		AppendUInt32(Buffer, Value);
 		return *this;
 	}
 
@@ -94,7 +158,7 @@ struct FPrinter
 		}
 		else
 		{
-			Buffer.Appendf(TEXT("%#.8gf"), Value);
+			AppendFiniteFloat(Buffer, Value);
 		}
 		return *this;
 	}
@@ -368,7 +432,7 @@ struct FEntryPointCodeGen
 	
 	// Mapping from instructions to their corresponding local variable index
 	// Used to map instructions that have more than one use to a local identifier like "_42".
-	TMap<const MIR::FInstruction*, uint32> InstrToLocalIndex{};
+	MIR::TValueMap<uint32> InstrToLocalIndex{};
 
 	// The index of the current entry point being generated.
 	int32 CurrentEntryPointIndex{};
@@ -456,7 +520,8 @@ struct FEntryPointCodeGen
 		CurrentEntryPointIndex = ModuleEntryPointIndex;
 		CurrentStage = EntryPoint.Stage;
 		bCompilingPreviousFrame = bPreviousFrame;
-		InstrToLocalIndex.Empty(InstrToLocalIndex.Num());
+		InstrToLocalIndex.Reset();
+		InstrToLocalIndex.Reserve(*Module);
 
 		LowerBlock(EntryPoint.RootBlock);
 
@@ -2402,9 +2467,10 @@ struct FEntryPointCodeGen
 	{
 		// If the argument is foldable, first assign it to a HLSL local variable to avoid getting it evaluated more than once should
 		// the interpolator spill its base entry to the next.
-		uint32 Local;
 		const MIR::FInstruction* ArgAsInstr = MIR::AsInstruction(SetVertexInterpolator->Arg);
-		if (!ArgAsInstr || !MIR::Find(InstrToLocalIndex, ArgAsInstr, Local))
+		const uint32* ArgLocal = ArgAsInstr ? InstrToLocalIndex.Find(ArgAsInstr) : nullptr;
+		uint32 Local = ArgLocal ? *ArgLocal : 0;
+		if (!ArgLocal)
 		{
 			Local = NumLocals++;
 			Printer << SetVertexInterpolator->Arg->Type << TEXT(" _") << Local << TEXTVIEW(" = ") << LowerValue(SetVertexInterpolator->Arg) << EndOfStatement;

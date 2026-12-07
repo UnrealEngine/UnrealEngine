@@ -1147,8 +1147,42 @@ struct TLexer
 		Scan();
 	}
 
+	// Whether a token scanned once is replayed when the lexer scans from its offset again (see Scan). TDerived turns it on.
+	static constexpr bool bReplaysTokens = false;
+
 	// Scans the next token from the source code and updates lookahead state (Id, Str, Float/Int, Line, Column). Skips whitespace and comments.
 	void Scan()
+	{
+		if constexpr (TDerived::bReplaysTokens)
+		{
+			// The token is the same each time the lexer starts from an offset, so replay it when lexed before.
+			if (ScannedTokenIndices.IsEmpty())
+			{
+				ScannedTokenIndices.SetNumZeroed(Code.Len() + 1);
+			}
+			const int32 StartOffset = CurrOffset;
+			if (const int32 Index = ScannedTokenIndices[StartOffset])
+			{
+				RestoreLexer(ScannedTokens[Index - 1]);
+				return;
+			}
+			bScanFailed = false;
+			ScanToken();
+			// A token with an error isn't kept: its error must be reported if it is scanned again.
+			if (!bScanFailed)
+			{
+				ScannedTokens.Add(SaveLexer());
+				ScannedTokenIndices[StartOffset] = ScannedTokens.Num();
+			}
+		}
+		else
+		{
+			ScanToken();
+		}
+	}
+
+	// Lexes the next token from the code, as Scan does without replaying.
+	void ScanToken()
 	{
 		LookaheadId = TK_EndOfSource;
 		LookaheadStr = {};
@@ -1198,6 +1232,7 @@ struct TLexer
 						}
 						if (!bClosed)
 						{
+							bScanFailed = true;
 							Self().Errorf(TEXT("The block comment has no closing '*/'."));
 							return;
 						}
@@ -1396,6 +1431,7 @@ struct TLexer
 				default:
 					if (!PeekIdentifierRune(true))
 					{
+						bScanFailed = true;
 						Self().Errorf(TEXT("Unexpected character '%c'."), CurrRune);
 						return;
 					}
@@ -1444,6 +1480,7 @@ struct TLexer
 			}
 			if (!FChar::IsDigit(CurrRune))
 			{
+				bScanFailed = true;
 				Self().Errorf(TEXT("Expected digit in exponent."));
 				return;
 			}
@@ -1584,6 +1621,16 @@ struct TLexer
 			LookaheadInt = State.LookaheadInt;
 		}
 	}
+
+	// The lexer state after each token scanned, when TDerived replays tokens: the parser parses a function's body at each
+	// call of it, and a loop's body twice, from a saved state.
+	TArray<FLexerState> ScannedTokens;
+
+	// For each offset of the code, one plus the index in ScannedTokens of the token scanned from it, or zero.
+	TArray<int32> ScannedTokenIndices;
+
+	// Whether the token being scanned reported an error.
+	bool bScanFailed = false;
 
 	// Token ID of the current lookahead token.
 	int32 LookaheadId;

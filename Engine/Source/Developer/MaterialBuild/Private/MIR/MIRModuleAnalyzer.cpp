@@ -13,6 +13,7 @@
 #include "MIR/MIRTypes.h"
 #include "MIR/MIRPreshader.h"
 #include "MIR/MIRUniformAllocator.h"
+#include "MIR/MIRValueMap.h"
 
 static TAutoConsoleVariable<int32> CVarMaterialPrecisionBackwardProp(
 	TEXT("r.Material.Translator.PrecisionBackwardProp"),
@@ -1960,7 +1961,8 @@ struct MIR::Internal::FModuleAnalyzer
 			return;
 		}
 
-		TSet<const MIR::FValue*> Visited;
+		MIR::FValueSet Visited;
+		Visited.Reserve(*Module);
 
 		struct FStackFrame
 		{
@@ -1971,11 +1973,10 @@ struct MIR::Internal::FModuleAnalyzer
 
 		auto VisitRoot = [&](MIR::FValue* Root)
 		{
-			if (!Root || Visited.Contains(Root))
+			if (!Root || Visited.Add(Root))
 			{
 				return;
 			}
-			Visited.Add(Root);
 			Stack.Push({ Root, 0 });
 			while (!Stack.IsEmpty())
 			{
@@ -1984,9 +1985,8 @@ struct MIR::Internal::FModuleAnalyzer
 				if (Top.NextChildIndex < Uses.Num())
 				{
 					MIR::FValue* Child = Uses[Top.NextChildIndex++];
-					if (Child && !Visited.Contains(Child))
+					if (Child && !Visited.Add(Child))
 					{
-						Visited.Add(Child);
 						Stack.Push({ Child, 0 });
 					}
 				}

@@ -25,9 +25,8 @@ namespace MaterialTranslation
 // MIR pre-masks at producer time, so to mirror legacy we re-fetch the unmasked source and apply
 // Input->Mask as a swizzle. Returns the remapped value when the legacy mask applies, or the
 // original value otherwise.
-static MIR::FValue* ApplyLegacyComponentMask(FMaterialGraph& Graph, FExpressionInput const* Input, FMaterialGraph::FOutputKey const& OutputKey, MIR::FValue* Value)
+static MIR::FValue* ApplyLegacyComponentMask(FMaterialGraph& Graph, FExpressionInput const* Input, FExpressionOutput const* Output, FMaterialGraph::FExpressionBuild& Producer, MIR::FValue* Value)
 {
-	FExpressionOutput const* Output = OutputKey.Output;
 	if (!Value || !Output || Input->Mask == 0)
 	{
 		return Value;
@@ -45,7 +44,7 @@ static MIR::FValue* ApplyLegacyComponentMask(FMaterialGraph& Graph, FExpressionI
 		return Value;
 	}
 
-	MIR::FValue** PreMaskValue = Graph.PreMaskOutputValues.Find(OutputKey);
+	MIR::FValue** PreMaskValue = FMaterialGraph::FExpressionBuild::Find(Producer.PreMaskOutputValues, Output);
 	if (!PreMaskValue)
 	{
 		return Value;
@@ -77,7 +76,7 @@ static MIR::FValue* ApplyLegacyComponentMask(FMaterialGraph& Graph, FExpressionI
 // the cycle switch to one build per requested output, so each can request only the variant of its inputs that output
 // needs, and the traversal restarts keeping built work. Returns false when there is nothing new to switch, meaning
 // the loop is real.
-bool TryBreakLoop(FMaterialGraph& Graph, const FMaterialGraph::FExpressionKey& CycleTarget)
+bool TryBreakLoop(FMaterialGraph& Graph, int32 CycleTargetBuild)
 {
 	if (!Graph.bBreakLoopsPerOutput)
 	{
@@ -96,14 +95,14 @@ bool TryBreakLoop(FMaterialGraph& Graph, const FMaterialGraph::FExpressionKey& C
 	};
 
 	// The cycle is the target plus the expressions still building above its last stack entry, see FormatCycle.
-	AddIfSplittable(CycleTarget.Expression);
-	const int32 TargetIndex = Graph.ExpressionStack.FindLast(CycleTarget);
+	AddIfSplittable(Graph.Builds[CycleTargetBuild].Key.Expression);
+	const int32 TargetIndex = Graph.ExpressionStack.FindLast(CycleTargetBuild);
 	for (int32 Index = TargetIndex + 1; TargetIndex != INDEX_NONE && Index < Graph.ExpressionStack.Num(); ++Index)
 	{
-		FMaterialGraph::EExpressionBuildState State;
-		if (MIR::Find(Graph.ExpressionStates, Graph.ExpressionStack[Index], State) && State == FMaterialGraph::EExpressionBuildState::Building)
+		const FMaterialGraph::FExpressionBuild& Build = Graph.Builds[Graph.ExpressionStack[Index]];
+		if (Build.State == FMaterialGraph::EExpressionBuildState::Building)
 		{
-			AddIfSplittable(Graph.ExpressionStack[Index].Expression);
+			AddIfSplittable(Build.Key.Expression);
 		}
 	}
 
@@ -221,12 +220,12 @@ static ESplitPerAttribute TrySplitPerAttribute(FMaterialGraph& Graph)
 	bool bReadByCustomOutput = false;
 	for (int32 Index = Graph.ExpressionStack.Num() - 1; Index >= 0; --Index)
 	{
-		FMaterialGraph::EExpressionBuildState State;
-		if (!MIR::Find(Graph.ExpressionStates, Graph.ExpressionStack[Index], State) || State != FMaterialGraph::EExpressionBuildState::Building)
+		const FMaterialGraph::FExpressionBuild& Build = Graph.Builds[Graph.ExpressionStack[Index]];
+		if (Build.State != FMaterialGraph::EExpressionBuildState::Building)
 		{
 			continue;
 		}
-		UMaterialExpression* Expression = Graph.ExpressionStack[Index].Expression;
+		UMaterialExpression* Expression = Build.Key.Expression;
 		if (Expression->IsA<UMaterialExpressionMakeMaterialAttributes>() || Expression->IsA<UMaterialExpressionSetMaterialAttributes>())
 		{
 			bFoundAttributePin = true;
@@ -308,12 +307,12 @@ TOptional<MIR::FValue*> ReadMaterialAttributesInPrimitiveSocket(FMaterialGraph& 
 // stack is empty, which traverses the graph again with the new per-output expressions.
 void RestartTraversal(FMaterialGraph& Graph)
 {
-	for (const FMaterialGraph::FExpressionKey& Key : Graph.ExpressionStack)
+	for (int32 BuildIndex : Graph.ExpressionStack)
 	{
-		FMaterialGraph::EExpressionBuildState State;
-		if (MIR::Find(Graph.ExpressionStates, Key, State) && State != FMaterialGraph::EExpressionBuildState::Built)
+		FMaterialGraph::FExpressionBuild& Build = Graph.Builds[BuildIndex];
+		if (Build.State != FMaterialGraph::EExpressionBuildState::Built)
 		{
-			Graph.ExpressionStates.Remove(Key);
+			Build.State = FMaterialGraph::EExpressionBuildState::Unvisited;
 		}
 	}
 	Graph.ExpressionStack.Reset();
@@ -347,9 +346,9 @@ void SetSplitKey(FMaterialGraph& Graph, FMaterialGraph::FExpressionKey& Key, int
 	}
 }
 
-TOptional<MIR::FValue*> ReadBuiltValue(FMaterialGraph& Graph, const FExpressionInput* Input, const FMaterialGraph::FOutputKey& OutputKey, MIR::FValue* Value, int32 AttributePinIndex, bool bWhole)
+TOptional<MIR::FValue*> ReadBuiltValue(FMaterialGraph& Graph, const FExpressionInput* Input, const FExpressionOutput* Output, FMaterialGraph::FExpressionBuild& Producer, MIR::FValue* Value, int32 AttributePinIndex, bool bWhole)
 {
-	Value = ApplyLegacyComponentMask(Graph, Input, OutputKey, Value);
+	Value = ApplyLegacyComponentMask(Graph, Input, Output, Producer, Value);
 	if (bWhole)
 	{
 		return Value;

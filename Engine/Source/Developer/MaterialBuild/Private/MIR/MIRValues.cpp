@@ -327,6 +327,30 @@ static FType GetUseType(const FValue& Value, int32 UseIndex)
 
 FComponentMask FValue::MapComponentsToUse(int32 UseIndex, FComponentMask ConsumerMask) const
 {
+	// Most values read each use whole: return before looking up the use type.
+	switch (Kind)
+	{
+		case VK_Composite:
+			// Primitive Composite needs every component whole.
+			if (!Type.IsCompound())
+			{
+				return AllComponentsMask;
+			}
+			break;
+
+		case VK_Subscript:
+		case VK_Branch:
+		case VK_Loop:
+		case VK_LoopIterationIndex:
+		case VK_SideEffect:
+		case VK_StageSwitch:
+			break;
+
+		default:
+			// Opaque kinds read each use as a whole.
+			return AllComponentsMask;
+	}
+
 	const FType UseType = GetUseType(*this, UseIndex);
 
 	// A value with more leaf components than a mask addresses is an error the analyzer reports. Its uses are read whole.
@@ -346,12 +370,6 @@ FComponentMask FValue::MapComponentsToUse(int32 UseIndex, FComponentMask Consume
 	{
 		case VK_Composite:
 		{
-			// Primitive Composite needs every component whole.
-			if (!Type.IsCompound())
-			{
-				return AllComponentsMask;
-			}
-
 			// Aggregate and tuple Composite: a component holding an aggregate or a tuple is read with the leaf
 			// components the consumer reads from it. Any other component is a single leaf component, which gates
 			// whether it is read at all.
@@ -409,8 +427,7 @@ FComponentMask FValue::MapComponentsToUse(int32 UseIndex, FComponentMask Consume
 			return Type.IsCompound() ? ConsumerMask : AllComponentsMask;
 
 		default:
-			// Opaque kinds read each use as a whole.
-			return AllComponentsMask;
+			UE_MIR_UNREACHABLE();
 	}
 }
 
@@ -935,17 +952,6 @@ bool ConsumerImposesPrecisionOnOperands(const FValue* Consumer)
 		default:
 			return true;
 	}
-}
-
-FInvalid* FInvalid::Get()
-{
-	static FInvalid Invalid = [] {
-		FInvalid Value{};
-		Value.Kind = VK_Invalid;
-		Value.Type = FType::MakePoison();
-		return Value;
-	} ();
-	return &Invalid;
 }
 
 TConstArrayView<FValue*> FNop::GetArguments() const

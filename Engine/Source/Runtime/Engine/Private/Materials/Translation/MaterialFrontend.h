@@ -163,8 +163,15 @@ private:
 
 	const FMaterialValueSource* CurrentSource{};
 
-	// The source of the first expression each value was emitted for, see OnValueEmitted().
-	TMap<const MIR::FValue*, const FMaterialValueSource*> ValueSources;
+	// The source of the first expression each value was emitted for, see OnValueEmitted(). Only errors read it, so it is
+	// built lazily: each emission is logged in EmittedValueSources, and FindSource() moves the new log entries into the map.
+	mutable TMap<const MIR::FValue*, const FMaterialValueSource*> ValueSources;
+
+	// Each emission of a value for an expression, in order, with its source.
+	TArray<TPair<const MIR::FValue*, const FMaterialValueSource*>> EmittedValueSources;
+
+	// How many entries of EmittedValueSources are in ValueSources.
+	mutable int32 NumValueSourcesMapped = 0;
 
 	TArray<FError> Errors;
 

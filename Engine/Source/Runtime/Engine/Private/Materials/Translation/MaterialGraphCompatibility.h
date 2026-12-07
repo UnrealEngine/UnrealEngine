@@ -13,7 +13,7 @@
 namespace MaterialTranslation
 {
 	// Switches the expressions on the cycle to one build per requested output. False when the loop is real.
-	bool TryBreakLoop(FMaterialGraph& Graph, const FMaterialGraph::FExpressionKey& CycleTarget);
+	bool TryBreakLoop(FMaterialGraph& Graph, int32 CycleTargetBuild);
 
 	// Discards the in-flight builds after a split, keeping everything already built.
 	void RestartTraversal(FMaterialGraph& Graph);
@@ -32,9 +32,9 @@ namespace MaterialTranslation
 		int32 InputIndex = INDEX_NONE;
 	};
 
-	// Reads the value of a built output like legacy: applies a stale input mask, then ReadMaterialAttributesInPrimitiveSocket
-	// for the expression being built unless bWhole.
-	TOptional<MIR::FValue*> ReadBuiltValue(FMaterialGraph& Graph, const FExpressionInput* Input, const FMaterialGraph::FOutputKey& OutputKey, MIR::FValue* Value, int32 AttributePinIndex, bool bWhole);
+	// Reads Value, built for Output by Producer, like legacy: applies a stale input mask, then
+	// ReadMaterialAttributesInPrimitiveSocket for the expression being built unless bWhole.
+	TOptional<MIR::FValue*> ReadBuiltValue(FMaterialGraph& Graph, const FExpressionInput* Input, const FExpressionOutput* Output, FMaterialGraph::FExpressionBuild& Producer, MIR::FValue* Value, int32 AttributePinIndex, bool bWhole);
 
 	// Reads Value, flowing into Input of Reader, as the attribute being built when it is a MaterialAttributes value read
 	// as a primitive. Unset when the traversal restarts to split per attribute.

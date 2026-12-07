@@ -176,6 +176,9 @@ struct FValueAnalysisData
 	// account lifetimes and aliasing of the registers.
 	int32 Analysis_PreshaderOffset;
 
+	// Index of this value in the list of values that owns it, which TValueMap indexes by.
+	uint32 ModuleIndex;
+
 	// Returns the uniform table of the uniforms this value is computed from or an extern reads, invalid if none.
 	FUniformTableId Analysis_UniformTable() const { return { (int32)Analysis_UniformTableIndex - 1 }; }
 };
@@ -447,11 +450,10 @@ struct TValue : FValue
 	static constexpr EValueKind TypeKind = TTypeKind;
 };
 
-// The singleton value used when emission cannot produce a usable value.
+// The value used when emission cannot produce a usable value.
 // It has poison type so emitter APIs propagate it without attempting the operation.
 struct FInvalid : TValue<VK_Invalid>
 {
-	UE_API static FInvalid* Get();
 };
 
 // A utility value whose sole purpose is to report a semantic error if and when it is analyzed.

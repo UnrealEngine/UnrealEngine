@@ -110,6 +110,12 @@ const FMaterialValueSource* FMaterialFrontend::FindOrAddSource(UMaterialExpressi
 
 const FMaterialValueSource* FMaterialFrontend::FindSource(const MIR::FValue* Value) const
 {
+	// Map the emissions logged since the last call. The first one of each value wins.
+	for (; NumValueSourcesMapped < EmittedValueSources.Num(); ++NumValueSourcesMapped)
+	{
+		const TPair<const MIR::FValue*, const FMaterialValueSource*>& Emission = EmittedValueSources[NumValueSourcesMapped];
+		ValueSources.FindOrAdd(Emission.Key, Emission.Value);
+	}
 	return ValueSources.FindRef(Value);
 }
 
@@ -171,7 +177,7 @@ void FMaterialFrontend::OnValueEmitted(const MIR::FValue* Value)
 	// attributes) take the first expression reusing them, so errors about them name a node.
 	if (CurrentSource && CurrentSource->Expression)
 	{
-		ValueSources.FindOrAdd(Value, CurrentSource);
+		EmittedValueSources.Emplace(Value, CurrentSource);
 	}
 
 	if (Insights && CurrentSource && CurrentSource->OriginInsight)

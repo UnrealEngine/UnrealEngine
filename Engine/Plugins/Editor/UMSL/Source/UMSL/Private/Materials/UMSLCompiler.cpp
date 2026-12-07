@@ -268,6 +268,9 @@ static FValueRef ConstructStructAttribute(MIR::FEmitter& Em, const MIR::FAggrega
 // The parser of UMSL: builds MIR values from the tokens of the lexer, by recursive descent.
 struct FParser : TLexer<FParser>
 {
+	// The parser goes over the bodies of functions and loops more than once (see TLexer::Scan).
+	static constexpr bool bReplaysTokens = true;
+
 	// The memory the symbols, the scopes and the names the code and the host declare are in, which it owns. First, so
 	// that it goes last.
 	FMemStackBase Allocator;

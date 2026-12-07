@@ -117,7 +117,7 @@ static MIR::FValueRef TransformBetweenBases(FMaterialEmitter& Em, MIR::FValueRef
 	InputValue = Em.CastToVector(InputValue, 3);
 	if (!InputValue.IsValid())
 	{
-		return InputValue.ToInvalid();
+		return InputValue.To(Em.GetInvalid());
 	}
 
 	// Only world space position transforms keep LWC precision. 
@@ -126,7 +126,7 @@ static MIR::FValueRef TransformBetweenBases(FMaterialEmitter& Em, MIR::FValueRef
 	InputValue = Em.CastToScalarKind(InputValue, bKeepLWC ? MIR::EScalarKind::Double : MIR::EScalarKind::Float);
 	if (!InputValue.IsValid())
 	{
-		return InputValue.ToInvalid();
+		return InputValue.To(Em.GetInvalid());
 	}
 
 	if (TransformSourceBasis == TransformDestBasis)

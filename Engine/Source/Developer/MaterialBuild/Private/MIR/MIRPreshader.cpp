@@ -5,6 +5,7 @@
 #include "Containers/StaticArray.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRUniforms.h"
+#include "MIR/MIRValueMap.h"
 #include "Shader/Preshader2Build.h"
 
 #if WITH_EDITOR
@@ -1149,7 +1150,7 @@ struct FFirstUseWalker
 	MIR::FUniformTableId Table;
 	TArray<uint32>& Rank;
 	uint32& Counter;
-	TSet<MIR::FValue const*> Visited;
+	MIR::FValueSet Visited;
 
 	void WalkBlock(MIR::FBlock const& Block)
 	{
@@ -1204,9 +1205,7 @@ struct FFirstUseWalker
 		{
 			MIR::FValue const* Value = Stack.Pop();
 
-			bool bAlreadyVisited = false;
-			Visited.Add(Value, &bAlreadyVisited);
-			if (bAlreadyVisited)
+			if (Visited.Add(Value))
 			{
 				continue;
 			}
@@ -1285,6 +1284,7 @@ static FFirstUseRanks ComputeFirstUseRanks(FPreshaderEmitter const* Preshader, M
 	{
 		MIR::FModule::FEntryPoint const& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
 		FFirstUseWalker Walker{ EntryPointIndex, EntryPoint.Stage, Table, Ranks.Rank[EntryPoint.Stage], Counters[EntryPoint.Stage] };
+		Walker.Visited.Reserve(*Module);
 		Walker.WalkBlock(EntryPoint.RootBlock);
 	}
 

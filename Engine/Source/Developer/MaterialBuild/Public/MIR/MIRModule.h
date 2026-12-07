@@ -136,8 +136,12 @@ public:
 	// per-entry-point storage of instructions iterates these rather than every entry point.
 	FAnalyzedEntryPoints GetAnalyzedEntryPoints() const { return { AnalyzedEntryPointsMask }; }
 
-	// Adds a value to the module's list of all values.
-	void AddValue(MIR::FValue* Value) { Values.Add(Value); }
+	// Adds a value to the module's list of all values, and sets its ModuleIndex.
+	void AddValue(MIR::FValue* Value)
+	{
+		Value->ModuleIndex = (uint32)Values.Num();
+		Values.Add(Value);
+	}
 
 	// Returns all the values in the module, in emission order.
 	TConstArrayView<MIR::FValue*> GetValues() const { return Values; }

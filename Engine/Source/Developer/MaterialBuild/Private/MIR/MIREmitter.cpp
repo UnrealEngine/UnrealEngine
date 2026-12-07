@@ -108,11 +108,17 @@ bool FSwizzleMask::IsXYZW() const
 
 struct FEmitter::FPrivate
 {
-	// Searches the emitter’s value set for an existing FValue matching Prototype, or returns nullptr.
-	static FValue* FindValue(FEmitter& Emitter, const FValue* Prototype)
+	// Hashes the bytes that identify a value, which leave out the analysis data at its front.
+	static uint32 HashValue(const FValue* Value)
 	{
-		FValue** Value = Emitter.ValueSet.Find(Prototype);
-		return Value ? *Value : nullptr;
+		return MIR::HashBytes((const uint8*)Value + sizeof(FValueAnalysisData), Value->GetSizeInBytes() - sizeof(FValueAnalysisData));
+	}
+
+	// Searches the emitter’s value set for an existing FValue matching Prototype, whose HashValue is Hash, or returns nullptr.
+	static FValue* FindValue(FEmitter& Emitter, FValue* Prototype, uint32 Hash)
+	{
+		const FHashedValue* Found = Emitter.ValueSet.FindByHash(Hash, FHashedValue{ Prototype, Hash });
+		return Found ? Found->Value : nullptr;
 	}
 
 	// Allocates zero-initialized memory of given size and alignment in the module’s arena.
@@ -121,13 +127,13 @@ struct FEmitter::FPrivate
 		return Emitter.Module->GetAllocator().PushBytes(Size, Alignment);
 	}
 
-	// Registers Value in the module and, if bDeduplicated, in the set later identical values reuse.
-	static void PushValueToModule(FEmitter& Emitter, FValue* Value, bool bDeduplicated = true)
+	// Registers Value in the module and, if bDeduplicated, in the set later identical values reuse, under Hash, its HashValue.
+	static void PushValueToModule(FEmitter& Emitter, FValue* Value, bool bDeduplicated, uint32 Hash)
 	{
 		Emitter.Module->AddValue(Value);
 		if (bDeduplicated)
 		{
-			Emitter.ValueSet.Add(Value);
+			Emitter.ValueSet.AddByHash(Hash, FHashedValue{ Value, Hash });
 		}
 		RecordValueEmission(Emitter, Value);
 	}
@@ -252,7 +258,7 @@ static T* EmitNew(FEmitter& Emitter, FType Type)
 	Value->Kind = T::TypeKind;
 	Value->Type = Type;
 
-	FEmitter::FPrivate::PushValueToModule(Emitter, Value);
+	FEmitter::FPrivate::PushValueToModule(Emitter, Value, true, FEmitter::FPrivate::HashValue(Value));
 
 	return Value;
 }
@@ -290,7 +296,10 @@ static FValueRef EmitPrototype(FEmitter& Emitter, FValue& Prototype)
 	// branch arm, are never reused: each emission runs where it is emitted. Neither are uniform refs: each one is a
 	// uniform of its own.
 	const bool bDeduplicated = Prototype.IsPure() && !Prototype.IsUniformRef();
-	if (FValue* Existing = bDeduplicated ? FEmitter::FPrivate::FindValue(Emitter, &Prototype) : nullptr)
+
+	// Hashed once, for the lookup and the insertion.
+	const uint32 Hash = bDeduplicated ? FEmitter::FPrivate::HashValue(&Prototype) : 0;
+	if (FValue* Existing = bDeduplicated ? FEmitter::FPrivate::FindValue(Emitter, &Prototype, Hash) : nullptr)
 	{
 		FEmitter::FPrivate::RecordValueEmission(Emitter, Existing);
 		return Existing;
@@ -303,10 +312,10 @@ static FValueRef EmitPrototype(FEmitter& Emitter, FValue& Prototype)
 	FMemory::Memcpy(Value, &Prototype, Prototype.GetSizeInBytes());
 
 	// Push the value to the module.
-	FEmitter::FPrivate::PushValueToModule(Emitter, Value, bDeduplicated);
+	FEmitter::FPrivate::PushValueToModule(Emitter, Value, bDeduplicated, Hash);
 
 	// Verify that value hashing is deterministic.
-	checkSlow(!bDeduplicated || Value == FEmitter::FPrivate::FindValue(Emitter, &Prototype));
+	checkSlow(!bDeduplicated || Value == FEmitter::FPrivate::FindValue(Emitter, &Prototype, FEmitter::FPrivate::HashValue(&Prototype)));
 
 	return Value;
 }
@@ -379,11 +388,6 @@ FValueRef FValueRef::To(FValue* InValue) const
 	return { InValue, Source };
 }
 
-FValueRef FValueRef::ToInvalid() const
-{
-	return To(FInvalid::Get());
-}
-
 /*----------------------------------- FFunctionDesc -----------------------------------*/
 
 bool FFunctionDesc::PushInputOnlyParameter(FName InName, FType InType)
@@ -449,7 +453,7 @@ FValueRef FEmitter::Check(TConstArrayView<FValueRef> Values)
 		{
 			if (IsPending())
 			{
-				return FInvalid::Get();
+				return InvalidSentinel;
 			}
 			if (Value.IsInvalid())
 			{
@@ -1151,7 +1155,7 @@ FValueRef FEmitter::Invalid()
 	{
 		UE_DEBUG_BREAK();
 	}
-	return FInvalid::Get();
+	return InvalidSentinel;
 }
 
 FValueRef FEmitter::AnalysisError(FType Type, FStringView Message)
@@ -3021,6 +3025,19 @@ static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FVa
 		return VectorResult;
 	}
 
+	// The components of an argument that is neither a composite nor a constant are subscripts. No per-component rule folds
+	// on those alone: each needs a constant, or arguments that are equal, which TrySimplifyOperator already caught on the
+	// whole arguments, or an inner operator. So when no argument has components to look at, nothing folds: return before
+	// emitting subscripts that would stay unused.
+	auto HasFoldableComponents = [](const FValue* Value)
+	{
+		return Value && (Value->As<FComposite>() || Value->As<FConstant>());
+	};
+	if (!HasFoldableComponents(A) && !HasFoldableComponents(B) && !HasFoldableComponents(C))
+	{
+		return {};
+	}
+
 	// Check that at least one component of the resulting composite value would folded.
 	// If all components of resulting composite value are not folded, then instead of emitting
 	// an individual operator instruction for each component, simply emit a single binary operator
@@ -3535,7 +3552,8 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 
 	// Subtract has a special case option to automatically truncate when subtracting two double-precision inputs from each other, assuming this is a
 	// transition from double-precision space to relative space, and no longer needs to be double-precision.
-	if (UE::MaterialBuild::GetLWCTruncateMode() == 2 && bSubtractOperandsWereBothDouble)
+	// The cheap test first: reading the mode reads a console variable.
+	if (bSubtractOperandsWereBothDouble && UE::MaterialBuild::GetLWCTruncateMode() == 2)
 	{
 		Result = CastToFloatKind(Result);
 	}
@@ -3791,7 +3809,7 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 		{
 			return ErrorValue;
 		}
-		return FInvalid::Get();
+		return InvalidSentinel;
 	}
 
 	True = Cast(True, CommonType);
@@ -4397,7 +4415,7 @@ static FValueRef CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType Targe
 	}
 
 	// Initializer value cannot be used to construct this primitive type.
-	return Value.ToInvalid();
+	return Value.To(Emitter.GetInvalid());
 }
 
 // Casts a tuple to a tuple of the same arity by casting each element. Returns FInvalid if the value is not such a tuple.
@@ -4406,7 +4424,7 @@ static FValueRef CastToTuple(FEmitter& Emitter, FValueRef Value, const FTupleTyp
 	const FTupleType* ValueTuple = Value->Type.AsTuple();
 	if (!ValueTuple || ValueTuple->Elements.Num() != TargetTuple->Elements.Num())
 	{
-		return Value.ToInvalid();
+		return Value.To(Emitter.GetInvalid());
 	}
 
 	TTemporaryArray<FValueRef> Elements{ TargetTuple->Elements.Num() };
@@ -4440,7 +4458,7 @@ FValueRef FEmitter::Cast(FValueRef Value, FType TargetType)
 		return Value.To(*PushedUp);
 	}
 
-	FValueRef Result = FInvalid::Get();
+	FValueRef Result = InvalidSentinel;
 	if (TargetType.AsPrimitive())
 	{
 		Result = CastToPrimitive(*this, Value, TargetType);
@@ -5431,7 +5449,7 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 			TStaticArray<FValueRef, NumStages> StageDerivatives;
 			for (int32 StageIndex = 0; StageIndex < NumStages; StageIndex++)
 			{
-				StageDerivatives[StageIndex] = StageIndex == Stage_Compute ? ComputeDerivative : FInvalid::Get();
+				StageDerivatives[StageIndex] = StageIndex == Stage_Compute ? ComputeDerivative : E.GetInvalid();
 			}
 			return E.StageSwitch(Value->Type, StageDerivatives);
 		}
@@ -5894,6 +5912,12 @@ FEmitter::FEmitter(const FEmitterParams& Params)
 {
 	check(Module && Frontend);
 
+	// Not deduplicated nor reported to the frontend: only Invalid() and GetInvalid() return it.
+	FInvalid InvalidPrototype = MakePrototype<FInvalid>(FType::MakePoison());
+	InvalidSentinel = (FInvalid*)FPrivate::Allocate(*this, InvalidPrototype.GetSizeInBytes(), alignof(FValue));
+	FMemory::Memcpy(InvalidSentinel, &InvalidPrototype, InvalidPrototype.GetSizeInBytes());
+	Module->AddValue(InvalidSentinel);
+
 	// Create and reference the true/false constants.
 	FConstant Temp = MakePrototype<FConstant>(FType::MakeBoolScalar());
 	Temp.SetFlags(EValueFlags::Uniform);
@@ -5921,17 +5945,6 @@ uint32 FEmitter::AllocateReportIndex()
 {
 	check(NextReportIndex != MAX_uint32);
 	return NextReportIndex++;
-}
-
-bool FEmitter::FValueKeyFuncs::Matches(KeyInitType A, KeyInitType B)
-{
-	return A->Equals(B);
-}
-
-uint32 FEmitter::FValueKeyFuncs::GetKeyHash(KeyInitType Key)
-{
-	// Ignore analysis data at front of FValue.
-	return MIR::HashBytes((const uint8*)Key + sizeof(FValueAnalysisData), Key->GetSizeInBytes() - sizeof(FValueAnalysisData));
 }
 
 } // namespace MIR

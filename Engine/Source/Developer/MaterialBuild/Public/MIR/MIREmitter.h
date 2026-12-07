@@ -116,9 +116,6 @@ struct FValueRef
 	// Creates a new reference with the same source but a different value.
 	UE_API FValueRef To(FValue* Value) const;
 
-	// Creates an FInvalid reference with the same source.
-	UE_API FValueRef ToInvalid() const;
-
 	// Returns a value ref with bPassthrough added.
 	FValueRef AsPassthrough() const { FValueRef Ref = *this;  Ref.bPassthrough = true;  return Ref; }
 
@@ -891,6 +888,9 @@ public:
 	// Returns the module values are emitted into.
 	FModule& GetModule() const { return *Module; }
 
+	// Returns the invalid value of the module, the one Invalid() emits, without its debug break.
+	FInvalid* GetInvalid() const { return InvalidSentinel; }
+
 	// Never null.
 	IFrontend* GetFrontend() const { return Frontend; }
 
@@ -941,14 +941,27 @@ protected:
 	EState State = EState::None;
 
 private:
-	struct FValueKeyFuncs : DefaultKeyFuncs<FValue*>
+	// A value of the deduplication set with its hash, so that probes and rehashes never hash a value again.
+	struct FHashedValue
 	{
-		UE_API static bool Matches(KeyInitType A, KeyInitType B);
-		UE_API static uint32 GetKeyHash(KeyInitType Key);
+		FValue* Value;
+		uint32 Hash;
+	};
+
+	// Duplicates are allowed only to skip the search Add would make: a value is only added after a lookup missed it.
+	struct FValueKeyFuncs : BaseKeyFuncs<FHashedValue, FHashedValue, /*bInAllowDuplicateKeys*/ true>
+	{
+		static const FHashedValue& GetSetKey(const FHashedValue& Element) { return Element; }
+		// The hashes are compared first, most probes being for other values.
+		static bool Matches(const FHashedValue& A, const FHashedValue& B) { return A.Hash == B.Hash && A.Value->Equals(B.Value); }
+		static uint32 GetKeyHash(const FHashedValue& Key) { return Key.Hash; }
 	};
 
 	// For internal use. Exposed to UE_API because directly called from inline Extern template below.
 	[[nodiscard]] UE_API FValueRef EmitPrototype_Internal(FValue& Value);
+
+	// The value emitted when emission cannot produce a usable value, the first value of the module.
+	FInvalid* InvalidSentinel{};
 
 	// Global "true" constant.
 	FValue* TrueConstant{};
@@ -959,7 +972,7 @@ private:
 	// The set of all values previously emitted. It is used to avoid duplicating identical
 	// values, explointing the strict SSA data-flow paradigm of MIR to efficiently reuse
 	// calculations.
-	TSet<FValue*, FValueKeyFuncs> ValueSet{};
+	TSet<FHashedValue, FValueKeyFuncs> ValueSet{};
 
 	struct FAnalyticalDerivativeCacheEntry
 	{

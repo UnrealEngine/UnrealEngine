@@ -377,7 +377,7 @@ MIR::FValueRef FMaterialEmitter::ResolveRequestedInput(const FExpressionInput* I
 	{
 		check(Graph->bCurrentRequestsInputsOnDemand);
 		State = EState::Pending;
-		return { MIR::FInvalid::Get(), InInput };
+		return { GetInvalid(), InInput };
 	}
 	MIR::FValueRef Ref { Result.GetValue(), InInput };
 	if (Ref.IsInvalid())

@@ -99,17 +99,17 @@ FString MaterialTranslation::FormatSubgraphCallChain(const FMaterialSubgraphCont
 	return Result;
 }
 
-// Identifies the value Output produces in the expression build Build.
-static FMaterialGraph::FOutputKey MakeOutputKey(const FExpressionOutput* Output, const FMaterialGraph::FExpressionKey& Build)
+// Makes the build at BuildIndex the expression build in progress: errors and new values are attributed to its expression.
+static void EnterExpression(FMaterialGraph& Graph, int32 BuildIndex)
 {
-	return { Output, Build.Context, Build.Variant, Build.RequestedOutput };
-}
-
-// Makes Build the expression build in progress: errors and new values are attributed to its expression.
-static void EnterExpression(FMaterialGraph& Graph, const FMaterialGraph::FExpressionKey& Build)
-{
-	Graph.Current = Build;
-	Graph.Frontend->SetCurrentSource(Graph.Frontend->FindOrAddSource(Build.Expression, Build.Context));
+	FMaterialGraph::FExpressionBuild& Build = Graph.Builds[BuildIndex];
+	if (!Build.Source)
+	{
+		Build.Source = Graph.Frontend->FindOrAddSource(Build.Key.Expression, Build.Key.Context);
+	}
+	Graph.Current = Build.Key;
+	Graph.CurrentBuild = BuildIndex;
+	Graph.Frontend->SetCurrentSource(Build.Source);
 }
 
 // Outcome of trying to push an expression build onto the build stack.
@@ -118,48 +118,58 @@ enum class EPushResult : uint8
 	Pushed,  // First time seen, or surfaced from deeper in the stack: now on top.
 	Pending, // Already on top, a sibling input just pushed it.
 	Cycle,   // One of the ancestors of the current build: the graph loops back on itself.
-	Built,   // Done: the value is ready to read from OutputValues.
+	Built,   // Done: the value is ready to read from the outputs of the build.
 };
 
-// Enqueues the (Expression, Context) key for building if it isn't already known, and classifies the
+// Enqueues the build of Key for building if it isn't already known, and classifies the
 // result for the caller, distinguishing already-built deps, ancestors (cycles), and fresh
 // pushes. A Queued entry deep in the stack is re-pushed so it surfaces before the caller
-// resumes; only Building entries represent true ancestors.
-static EPushResult PushDependencyOnStack(FMaterialGraph& Graph, const FMaterialGraph::FExpressionKey& Key)
+// resumes; only Building entries represent true ancestors. OutBuildIndex is the index of the build in Builds.
+static EPushResult PushDependencyOnStack(FMaterialGraph& Graph, const FMaterialGraph::FExpressionKey& Key, int32& OutBuildIndex)
 {
 	using EExpressionBuildState = FMaterialGraph::EExpressionBuildState;
-	EExpressionBuildState State;
-	if (MIR::Find(Graph.ExpressionStates, Key, State))
+	int32& BuildIndex = Graph.BuildIndices.FindOrAdd(Key, INDEX_NONE);
+	if (BuildIndex == INDEX_NONE)
 	{
-		if (State == EExpressionBuildState::Built)
-		{
+		BuildIndex = Graph.Builds.Num();
+		Graph.Builds.AddDefaulted_GetRef().Key = Key;
+	}
+	OutBuildIndex = BuildIndex;
+
+	FMaterialGraph::FExpressionBuild& Build = Graph.Builds[OutBuildIndex];
+	switch (Build.State)
+	{
+		case EExpressionBuildState::Built:
 			return EPushResult::Built;
-		}
-		if (State == EExpressionBuildState::Building)
-		{
+
+		case EExpressionBuildState::Building:
 			// True ancestor, currently inside Build above us on the stack.
 			return EPushResult::Cycle;
-		}
-		// Queued: already pending on the stack but not yet entered.
-		if (!Graph.ExpressionStack.IsEmpty() && Graph.ExpressionStack.Last() == Key)
-		{
-			// Already at the top, a sibling input request just pushed it.
-			return EPushResult::Pending;
-		}
-		// Lower in the stack (pushed by an earlier sibling of an ancestor). Push a duplicate
-		// so it becomes the new top and gets processed before we resume; the older entry is
-		// reaped when it next reaches the top, by which point its state will be Built.
-		Graph.ExpressionStack.Push(Key);
-		return EPushResult::Pushed;
+
+		case EExpressionBuildState::Queued:
+			// Already pending on the stack but not yet entered.
+			if (!Graph.ExpressionStack.IsEmpty() && Graph.ExpressionStack.Last() == OutBuildIndex)
+			{
+				// Already at the top, a sibling input request just pushed it.
+				return EPushResult::Pending;
+			}
+			// Lower in the stack (pushed by an earlier sibling of an ancestor). Push a duplicate
+			// so it becomes the new top and gets processed before we resume; the older entry is
+			// reaped when it next reaches the top, by which point its state will be Built.
+			Graph.ExpressionStack.Push(OutBuildIndex);
+			return EPushResult::Pushed;
+
+		default:
+			Build.State = EExpressionBuildState::Queued;
+			Graph.ExpressionStack.Push(OutBuildIndex);
+			return EPushResult::Pushed;
 	}
-	Graph.ExpressionStates.Add(Key, EExpressionBuildState::Queued);
-	Graph.ExpressionStack.Push(Key);
-	return EPushResult::Pushed;
 }
 
 // Formats the cycle as a callstack: error Expression, then its consumers walked outward, closed back on the target.
-static FString FormatCycle(const FMaterialGraph& Graph, const FMaterialGraph::FExpressionKey& CycleTarget)
+static FString FormatCycle(const FMaterialGraph& Graph, int32 CycleTargetBuild)
 {
+	const FMaterialGraph::FExpressionKey& CycleTarget = Graph.Builds[CycleTargetBuild].Key;
 	auto FormatExpressionLine = [](int32 CycleIndex, const FMaterialGraph::FExpressionKey& Key) -> FString
 	{
 		const int32 ChopCount = FCString::Strlen(TEXT("MaterialExpression"));
@@ -183,16 +193,8 @@ static FString FormatCycle(const FMaterialGraph& Graph, const FMaterialGraph::FE
 		return Line;
 	};
 
-	const TArray<FMaterialGraph::FExpressionKey>& ExpressionStack = Graph.ExpressionStack;
-	int32 TargetIndex = INDEX_NONE;
-	for (int32 Index = 0; Index < ExpressionStack.Num(); ++Index)
-	{
-		if (ExpressionStack[Index] == CycleTarget)
-		{
-			TargetIndex = Index;
-			break;
-		}
-	}
+	const TArray<int32>& ExpressionStack = Graph.ExpressionStack;
+	const int32 TargetIndex = ExpressionStack.Find(CycleTargetBuild);
 
 	int32 CycleIndex = 0;
 	FString Result = TEXT("\n");
@@ -206,11 +208,11 @@ static FString FormatCycle(const FMaterialGraph& Graph, const FMaterialGraph::FE
 	// Only Building entries are real ancestors; Queued entries are siblings on the stack.
 	for (int32 Index = ExpressionStack.Num() - 1; Index > TargetIndex; --Index)
 	{
-		FMaterialGraph::EExpressionBuildState State;
-		if (MIR::Find(Graph.ExpressionStates, ExpressionStack[Index], State) && State == FMaterialGraph::EExpressionBuildState::Building)
+		const FMaterialGraph::FExpressionBuild& Build = Graph.Builds[ExpressionStack[Index]];
+		if (Build.State == FMaterialGraph::EExpressionBuildState::Building)
 		{
 			Result.Append(TEXT("\n"));
-			Result.Append(FormatExpressionLine(CycleIndex++, ExpressionStack[Index]));
+			Result.Append(FormatExpressionLine(CycleIndex++, Build.Key));
 		}
 	}
 
@@ -231,9 +233,14 @@ static FString FormatCycle(const FMaterialGraph& Graph, const FMaterialGraph::FE
 // AppendVector) and an approximation for multi-output ones.
 static MIR::FValue* FindExpressionConsumerValue(FMaterialGraph& Graph, UMaterialExpression* Expression)
 {
+	if (Graph.CurrentBuild == INDEX_NONE)
+	{
+		return nullptr;
+	}
+	FMaterialGraph::FExpressionBuild& Build = Graph.Builds[Graph.CurrentBuild];
 	for (FExpressionOutput& Output : Expression->GetOutputs())
 	{
-		MIR::FValue** ValuePtr = Graph.OutputValues.Find(MakeOutputKey(&Output, Graph.Current));
+		MIR::FValue** ValuePtr = FMaterialGraph::FExpressionBuild::Find(Build.OutputValues, &Output);
 		if (ValuePtr && *ValuePtr && !(*ValuePtr)->IsInvalid())
 		{
 			return *ValuePtr;
@@ -283,7 +290,8 @@ static void PushInputConnectionInsight(FMaterialGraph& Graph, const UObject* Inp
 		Context = Mapping.Context;
 	}
 
-	if (MIR::FValue** ValuePtr = Graph.OutputValues.Find({ Output, Context }))
+	const int32* BuildIndex = Graph.BuildIndices.Find({ Expression, Context });
+	if (MIR::FValue** ValuePtr = BuildIndex ? FMaterialGraph::FExpressionBuild::Find(Graph.Builds[*BuildIndex].OutputValues, Output) : nullptr)
 	{
 		Graph.Frontend->OnConnection(InputObject, InputIndex, Input->Expression, OutputIndex, *ValuePtr, ConsumerValue);
 	}
@@ -349,32 +357,42 @@ FMaterialGraph::FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFr
 
 void FMaterialGraph::ResetToRootScope()
 {
-	EnterExpression(*this, FExpressionKey{ nullptr, RootContext });
+	Current = FExpressionKey{ nullptr, RootContext };
+	CurrentBuild = INDEX_NONE;
+	Frontend->SetCurrentSource(Frontend->FindOrAddSource(nullptr, RootContext));
 }
 
 void FMaterialGraph::BindOutput(const FExpressionOutput* Output, MIR::FValue* Value)
 {
-	OutputValues.Add(MakeOutputKey(Output, Current), Value);
+	if (CurrentBuild != INDEX_NONE)
+	{
+		FExpressionBuild::Bind(Builds[CurrentBuild].OutputValues, Output, Value);
+	}
 }
 
 void FMaterialGraph::BindUnboundOutputs(MIR::FValue* Value)
 {
-	if (Current.Expression)
+	if (CurrentBuild != INDEX_NONE)
 	{
+		FExpressionBuild& Build = Builds[CurrentBuild];
 		for (const FExpressionOutput& Output : Current.Expression->GetOutputs())
 		{
-			OutputValues.FindOrAdd(MakeOutputKey(&Output, Current), Value);
+			if (!FExpressionBuild::Find(Build.OutputValues, &Output))
+			{
+				Build.OutputValues.Emplace(&Output, Value);
+			}
 		}
 	}
 }
 
 void FMaterialGraph::BindPreMaskOutputs(MIR::FValue* Value)
 {
-	if (Current.Expression)
+	if (CurrentBuild != INDEX_NONE)
 	{
+		FExpressionBuild& Build = Builds[CurrentBuild];
 		for (const FExpressionOutput& Output : Current.Expression->GetOutputs())
 		{
-			PreMaskOutputValues.Add(MakeOutputKey(&Output, Current), Value);
+			FExpressionBuild::Bind(Build.PreMaskOutputValues, &Output, Value);
 		}
 	}
 }
@@ -419,20 +437,21 @@ static TOptional<MIR::FValue*> RequestOutputValue(FMaterialGraph& Graph, UMateri
 	{
 		MaterialTranslation::SetSplitKey(Graph, Key, CurrentOutputIndex, Variant, AttributePinIndex);
 	}
-	switch (PushDependencyOnStack(Graph, Key))
+	int32 BuildIndex;
+	switch (PushDependencyOnStack(Graph, Key, BuildIndex))
 	{
 		case EPushResult::Cycle:
-			if (MaterialTranslation::TryBreakLoop(Graph, Key))
+			if (MaterialTranslation::TryBreakLoop(Graph, BuildIndex))
 			{
 				return {};
 			}
-			Graph.Frontend->AddError(Graph.Frontend->FindOrAddSource(Expression, Context), FString::Printf(TEXT("Loop detected in material expression graph involving this expression. Cycle: %s"), *FormatCycle(Graph, Key)));
-			return MIR::FInvalid::Get();
+			Graph.Frontend->AddError(Graph.Frontend->FindOrAddSource(Expression, Context), FString::Printf(TEXT("Loop detected in material expression graph involving this expression. Cycle: %s"), *FormatCycle(Graph, BuildIndex)));
+			return Graph.Emitter.GetInvalid();
 
 		case EPushResult::Built:
 		{
-			const FMaterialGraph::FOutputKey OutputKey = MakeOutputKey(Output, Key);
-			MIR::FValue** ValuePtr = Graph.OutputValues.Find(OutputKey);
+			FMaterialGraph::FExpressionBuild& Producer = Graph.Builds[BuildIndex];
+			MIR::FValue** ValuePtr = FMaterialGraph::FExpressionBuild::Find(Producer.OutputValues, Output);
 			MIR::FValue* Value = ValuePtr ? *ValuePtr : nullptr;
 
 			if (Input && ValuePtr && Graph.Frontend->IsCollectingInsights() && MaterialTranslation::HasSplitExpressions(Graph))
@@ -442,7 +461,7 @@ static TOptional<MIR::FValue*> RequestOutputValue(FMaterialGraph& Graph, UMateri
 
 			if (Input && Graph.Emitter.IsCompatibilityMode())
 			{
-				return MaterialTranslation::ReadBuiltValue(Graph, Input, OutputKey, Value, AttributePinIndex, bWhole);
+				return MaterialTranslation::ReadBuiltValue(Graph, Input, Output, Producer, Value, AttributePinIndex, bWhole);
 			}
 
 			return Value;
@@ -697,28 +716,28 @@ void FMaterialGraph::ApplySubgraphParameterOverride(FName ParameterName, FMateri
 
 UMaterialExpression* FMaterialGraph::BeginTopExpression()
 {
-	const FExpressionKey Top = ExpressionStack.Last();
+	const int32 Top = ExpressionStack.Last();
 	EnterExpression(*this, Top);
 
 	// Built means this is a stale duplicate, pop and bail. Otherwise transition Queued to
 	// Building on first visit, marking the expression as a real ancestor for cycle detection.
 	// Building means we're resuming after a deferral and continue as-is.
-	EExpressionBuildState TopState;
-	if (MIR::Find(ExpressionStates, Top, TopState))
+	FExpressionBuild& TopBuild = Builds[Top];
+	if (TopBuild.State == EExpressionBuildState::Built)
 	{
-		if (TopState == EExpressionBuildState::Built)
-		{
-			ExpressionStack.Pop(EAllowShrinking::No);
-			return nullptr;
-		}
-		if (TopState == EExpressionBuildState::Queued)
-		{
-			ExpressionStates.Add(Top, EExpressionBuildState::Building);
-		}
+		ExpressionStack.Pop(EAllowShrinking::No);
+		return nullptr;
+	}
+	if (TopBuild.State == EExpressionBuildState::Queued)
+	{
+		TopBuild.State = EExpressionBuildState::Building;
 	}
 
+	// Requesting inputs adds builds, so TopBuild is not used past here.
+	UMaterialExpression* TopExpression = TopBuild.Key.Expression;
+	const uint64 TopVariant = TopBuild.Key.Variant;
 	Emitter.ResetState();
-	bCurrentRequestsInputsOnDemand = Top.Expression->GetBuildParams().bOnDemandInputRequest;
+	bCurrentRequestsInputsOnDemand = TopExpression->GetBuildParams().bOnDemandInputRequest;
 	BuiltInputValues.Reset();
 
 	// Auto-request all inputs unless the expression opts into on-demand input resolution.
@@ -726,9 +745,9 @@ UMaterialExpression* FMaterialGraph::BeginTopExpression()
 	{
 		const int32 FirstDependencyIndex = ExpressionStack.Num();
 		// Requested in the variant Build() reads them in, which is not the default one when split per attribute.
-		for (FExpressionInputIterator It { Top.Expression }; It; ++It)
+		for (FExpressionInputIterator It { TopExpression }; It; ++It)
 		{
-			RequestInputValue(It.Input, Top.Variant);
+			RequestInputValue(It.Input, TopVariant);
 		}
 
 		if (bRestartTraversal)
@@ -747,7 +766,7 @@ UMaterialExpression* FMaterialGraph::BeginTopExpression()
 		}
 	}
 
-	return Top.Expression;
+	return TopExpression;
 }
 
 void FMaterialGraph::EndTopExpression()
@@ -767,7 +786,7 @@ void FMaterialGraph::EndTopExpression()
 	{
 		// Backfill any output the Build() call didn't bind with FInvalid so downstream expressions
 		// propagate the failure rather than treating it as a missing input.
-		BindUnboundOutputs(MIR::FInvalid::Get());
+		BindUnboundOutputs(Emitter.GetInvalid());
 	}
 	else
 	{
@@ -777,14 +796,14 @@ void FMaterialGraph::EndTopExpression()
 
 	// Take the top expression out of the stack as ready for analysis. Also mark it as built
 	// (overwrites the Building entry created when the expression first entered BeginTopExpression).
-	const FExpressionKey Top = Current;
 	ExpressionStack.Pop();
-	ExpressionStates.Add(Top, EExpressionBuildState::Built);
+	Builds[CurrentBuild].State = EExpressionBuildState::Built;
 }
 
 void FMaterialGraph::QueueExpression(UMaterialExpression* Expression)
 {
-	PushDependencyOnStack(*this, FExpressionKey{ Expression, Current.Context });
+	int32 BuildIndex;
+	PushDependencyOnStack(*this, FExpressionKey{ Expression, Current.Context }, BuildIndex);
 }
 
 #endif // WITH_EDITOR

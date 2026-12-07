@@ -122,7 +122,7 @@ bool ArrayViewEquals(TArrayView<T> A, TArrayView<T> B)
 	return true;
 }
 
-// Computes a hash from a byte buffer using word-aligned reads and HashCombineFast.
+// Computes a hash from a byte buffer using word-aligned reads folded with HashMixStep, then avalanched once.
 // The pointer must be 4-byte aligned.
 UE_API uint32 HashBytes(const void* InPtr, uint32 Size);
 
@@ -139,15 +139,29 @@ uint32 ArrayViewHash(TArrayView<T> Array)
 	return Hash;
 }
 
-// Combines the hashes of the given values in order using HashCombineFast.
-// Requires GetTypeHash to be defined for each value type.
+// Combines the hashes of the given values in order: folds each with HashMixStep and avalanches once at the end. A pointer
+// or a 64-bit integer is folded as its two halves, skipping the 64-bit avalanche of its own GetTypeHash.
+// Requires GetTypeHash to be defined for each other value type.
 template <typename T, typename... TArgs>
 uint32 HashCombineAll(const T& Value, const TArgs&... Args)
 {
 	using ::GetTypeHash;
-	uint32 Hash = GetTypeHash(Value);
-	((Hash = HashCombineFast(Hash, GetTypeHash(Args))), ...);
-	return Hash;
+	auto Fold = [](uint32 Hash, const auto& Element)
+	{
+		using FElement = std::decay_t<decltype(Element)>;
+		if constexpr (std::is_pointer_v<FElement> || (std::is_integral_v<FElement> && sizeof(FElement) == 8))
+		{
+			const uint64 Bits = (uint64)(UPTRINT)Element;
+			return HashMixStep(HashMixStep(Hash, uint32(Bits)), uint32(Bits >> 32));
+		}
+		else
+		{
+			return HashMixStep(Hash, GetTypeHash(Element));
+		}
+	};
+	uint32 Hash = Fold(0, Value);
+	((Hash = Fold(Hash, Args)), ...);
+	return HashMixFinalize(Hash);
 }
 
 } // namespace MIR
