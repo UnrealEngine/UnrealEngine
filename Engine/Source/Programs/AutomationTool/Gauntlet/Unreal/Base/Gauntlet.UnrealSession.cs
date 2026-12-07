@@ -667,6 +667,13 @@ namespace Gauntlet
 		public string LogPath { get; protected set; }
 
 		/// <summary>
+		/// Location of the role log within the test artifact tree. This can differ from <see cref="LogPath"/> when the log
+		/// was written elsewhere (e.g. directly to the Horde log folder on build machines). Use this, not <see cref="LogPath"/>,
+		/// to compute artifact-relative names for reports.
+		/// </summary>
+		public string ArtifactLogPath { get; protected set; }
+
+		/// <summary>
 		/// Constructor, all values must be provided
 		/// </summary>
 		/// <param name="InSessionRole"></param>
@@ -674,11 +681,36 @@ namespace Gauntlet
 		/// <param name="InArtifactPath"></param>
 		/// <param name="InLogPath"></param>
 		public UnrealRoleArtifacts(UnrealSessionRole InSessionRole, IAppInstance InAppInstance, string InArtifactPath, string InLogPath)
+			: this(InSessionRole, InAppInstance, InArtifactPath, InLogPath, InLogPath)
+		{
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="InSessionRole"></param>
+		/// <param name="InAppInstance"></param>
+		/// <param name="InArtifactPath"></param>
+		/// <param name="InLogPath">Where the role log was actually written</param>
+		/// <param name="InArtifactLogPath">Where the role log sits within the test artifact tree</param>
+		public UnrealRoleArtifacts(UnrealSessionRole InSessionRole, IAppInstance InAppInstance, string InArtifactPath, string InLogPath, string InArtifactLogPath)
 		{
 			SessionRole = InSessionRole;
 			AppInstance = InAppInstance;
 			ArtifactPath = InArtifactPath;
 			LogPath = InLogPath;
+			ArtifactLogPath = string.IsNullOrEmpty(InLogPath) ? string.Empty : InArtifactLogPath;
+		}
+
+		/// <summary>
+		/// Returns the role log name relative to the provided base directory, based on the log's location in the artifact tree.
+		/// Suitable for use as an attachment name in reports.
+		/// </summary>
+		/// <param name="BaseDirectory"></param>
+		public string GetLogNameRelativeTo(string BaseDirectory)
+		{
+			string LogLocation = string.IsNullOrEmpty(ArtifactLogPath) ? LogPath : ArtifactLogPath;
+			return Path.GetRelativePath(Path.GetFullPath(BaseDirectory), Path.GetFullPath(LogLocation));
 		}
 	}
 
@@ -2246,13 +2278,44 @@ namespace Gauntlet
 				}
 			}
 
-			// Now write the role's log file
+			// Copy the process output to the role's artifact directory
 			string ArtifactLogFilePath = Path.GetFullPath(Path.Combine(DestinationDirectory.FullName, RoleName + "Output.log"));
+
+			// Remember where the log belongs in the artifact tree, so reports can compute artifact-relative names
+			// even when the file itself is written to the Horde log folder below.
+			string ArtifactTreeLogFilePath = ArtifactLogFilePath;
+
+			// On horde build machines, we'll instead just copy to the horde artifact folder to reduce log duplication
+			if (IsBuildMachine && Horde.IsHordeJob)
+			{
+				// Extract the log path portion that includes the Gauntlet test name. ie: UE.BootTest(Win64_Test_Client)\Client\ClientOutput.log
+				// That is to handle situation where multiple tests are run within the same Gauntlet Session and logs get overwritten.
+				string LogName = ArtifactLogFilePath.Replace(Path.GetFullPath(InContext.Options.LogDir), "").TrimStart(Path.DirectorySeparatorChar);
+				if (Path.IsPathFullyQualified(LogName))
+				{
+					// The path was expected to be relative to LogDir, however it appeared to be an absolute path.
+					// So we revert to default behavior and save the log directly in UAT log folder.
+					LogName = RoleName + "Output.log";
+				}
+				ArtifactLogFilePath = Path.GetFullPath(Path.Combine(CommandUtils.CmdEnv.LogFolder, LogName));
+			}
+
+			// Now write the role's log file
 			try
 			{
+				string TargetDirectry = Path.GetDirectoryName(ArtifactLogFilePath);
+				if (!CommandUtils.DirectoryExists(TargetDirectry))
+				{
+					CommandUtils.CreateDirectory(TargetDirectry);
+				}
+
 				if (!InRunningRole.AppInstance.WriteOutputToFile(ArtifactLogFilePath))
 				{
 					ArtifactLogFilePath = string.Empty;
+				}
+				else
+				{
+					Log.Info($"Wrote {RoleName} Log to {ArtifactLogFilePath}");
 				}
 			}
 			catch (Exception Ex)
@@ -2306,36 +2369,12 @@ namespace Gauntlet
 				}
 			}
 
-			if (!string.IsNullOrEmpty(ArtifactLogFilePath))
-			{
-				Log.Info($"Wrote {RoleName} Log to {ArtifactLogFilePath}");
-
-				// On build machines, copy all role logs to Horde.
-				if (IsBuildMachine && Horde.IsHordeJob)
-				{
-					// Extract the log path portion that includes the Gauntlet test name. ie: UE.BootTest(Win64_Test_Client)\Client\ClientOutput.log
-					// That is to handle situation where multiple tests are run within the same Gauntlet Session and logs get overwritten.
-					string LogName = ArtifactLogFilePath.Replace(Path.GetFullPath(InContext.Options.LogDir), "").TrimStart(Path.DirectorySeparatorChar);
-					if (Path.IsPathFullyQualified(LogName))
-					{
-						// The path was expected to be relative to LogDir, however it appeared to be an absolute path.
-						// So we revert to default behavior and save the log directly in UAT log folder.
-						LogName = RoleName + "Output.log";
-					}
-					string HordeLogFilePath = Path.GetFullPath(Path.Combine(CommandUtils.CmdEnv.LogFolder, LogName));
-					Log.Verbose($"Copy log for Horde to {HordeLogFilePath}");
-					string TargetDirectry = Path.GetDirectoryName(HordeLogFilePath);
-					if (!Directory.Exists(TargetDirectry)) { Directory.CreateDirectory(TargetDirectry); }
-					File.Copy(ArtifactLogFilePath, HordeLogFilePath, true);
-				}
-			}
-
 			// TODO REMOVEME- this should go elsewhere, likely a utile that can be called or inserted by relevant test nodes.
 			SavePSOs(InContext, InRunningRole, DestinationDirectory.FullName);
 			// END REMOVEME
 
 			// Save the Artifact filepath
-			return new UnrealRoleArtifacts(InRunningRole.Role, InRunningRole.AppInstance, DestinationDirectory.FullName, ArtifactLogFilePath);
+			return new UnrealRoleArtifacts(InRunningRole.Role, InRunningRole.AppInstance, DestinationDirectory.FullName, ArtifactLogFilePath, ArtifactTreeLogFilePath);
 		}
 
 		/// <summary>

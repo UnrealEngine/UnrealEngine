@@ -81,14 +81,14 @@ namespace Gauntlet
 				return;
 			}
 
-			string ArtifactPath = Artifacts.ArtifactPath;
-			if (string.IsNullOrEmpty(ArtifactPath) || !Directory.Exists(ArtifactPath))
+			// Use the path the session actually wrote the role log to. This may live outside ArtifactPath
+			// (e.g. the Horde log folder on build machines) and its file name accounts for Dummy/CookServer roles.
+			string LogPath = Artifacts.LogPath;
+			if (string.IsNullOrEmpty(LogPath))
 			{
 				return;
 			}
 
-			// Naming convention from UnrealSession.cs.
-			string LogPath = Path.Combine(ArtifactPath, $"{Artifacts.SessionRole.RoleType}Output.log");
 			try
 			{
 				if (File.Exists(LogPath))

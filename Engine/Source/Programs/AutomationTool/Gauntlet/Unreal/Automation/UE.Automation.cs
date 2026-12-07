@@ -1080,7 +1080,7 @@ namespace UE
 							foreach (UnrealRoleArtifacts Artifact in SessionArtifacts)
 							{
 								if (string.IsNullOrEmpty(Artifact.LogPath)) continue;
-								string LogName = Path.GetRelativePath(Path.GetFullPath(Context.Options.LogDir), Path.GetFullPath(Artifact.LogPath));
+								string LogName = Artifact.GetLogNameRelativeTo(Context.Options.LogDir);
 								if (TempReport.AttachArtifact(Artifact.LogPath, LogName) && Artifact.SessionRole.RoleType == MainRole.Type)
 								{
 									// Reference last run instance log. A pass cut before any device joined has none.

@@ -2156,7 +2156,7 @@ namespace Gauntlet
 					string LogPath = RoleResult.Artifacts.LogPath;
 					if (!string.IsNullOrEmpty(LogPath) && File.Exists(LogPath))
 					{
-						string LogName = FileUtils.ConvertPathToUnix(Path.GetRelativePath(Path.GetFullPath(ArtifactPath), Path.GetFullPath(LogPath)));
+						string LogName = FileUtils.ConvertPathToUnix(RoleResult.Artifacts.GetLogNameRelativeTo(ArtifactPath));
 						if (HordeTestReport is BaseHordeReport Report)
 						{
 							string DeviceKey = RoleResult.Artifacts.AppInstance.Device.Name.Replace(".", "-");
@@ -2537,7 +2537,7 @@ namespace Gauntlet
 						string DeviceKey = Artifact.AppInstance.Device.Name.Replace(".", "-"); // Key must not contains dot
 						if (!string.IsNullOrEmpty(Artifact.LogPath))
 						{
-							string LogName = FileUtils.ConvertPathToUnix(Path.GetRelativePath(Path.GetFullPath(Horde.UseTestDataV1 ? Context.Options.LogDir : ArtifactPath), Path.GetFullPath(Artifact.LogPath)));
+							string LogName = FileUtils.ConvertPathToUnix(Artifact.GetLogNameRelativeTo(Horde.UseTestDataV1 ? Context.Options.LogDir : ArtifactPath));
 							if (HordeTestPassResults is BaseHordeReport Report)
 							{
 								Report.AttachDeviceLog(DeviceKey, Artifact.LogPath, LogName);
