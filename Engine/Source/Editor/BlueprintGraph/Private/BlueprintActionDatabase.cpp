@@ -1627,7 +1627,8 @@ void FBlueprintActionDatabase::RefreshClassActions(UClass* const Class)
 		}
 
 		FBlueprintActionDatabaseRegistrar Registrar(ActionRegistry, UnloadedActionRegistry, ActionPrimingQueue);
-		Cast<UBlueprint>(Class->GetDefaultObject(false))->GetTypeActions(Registrar);
+		// A host that creates default objects on demand may not have made this one yet
+		CastChecked<UBlueprint>(Class->GetDefaultObject())->GetTypeActions(Registrar);
 	}
 	else
 	{
