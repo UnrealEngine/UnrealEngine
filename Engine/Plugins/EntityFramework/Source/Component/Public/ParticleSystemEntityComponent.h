@@ -102,9 +102,7 @@ public:
 	COMPONENT_API virtual bool IsReadyForFinishDestroy() override;
 	COMPONENT_API virtual void FinishDestroy() override;
 
-#if WITH_EDITOR
 	verse::particle_system* GetParticleSystem() const { return ParticleSystem.Get(); }
-#endif // WITH_EDITOR
 
 #if WITH_EDITOR
 public:
