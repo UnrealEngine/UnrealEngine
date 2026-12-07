@@ -2964,7 +2964,7 @@ namespace UnrealBuildTool
 					void Gen(UEBuildTarget target)
 					{
 						using TelemetrySpan _ = UbtTracer.StartActiveSpan(target.TargetName);
-						ConcurrentBag<(UEBuildModuleCPP, CppCompileEnvironment)> modulesForTarget = [];
+						List<(UEBuildModuleCPP, CppCompileEnvironment)> modulesForTarget = [];
 
 						// If the project generator just cares about the result of UEBuildTarget.Create, skip generating the compile environments.
 						if (ShouldGenerateIntelliSenseCompileEnvironments() && buildTargetToProjectFile.TryGetValue(target, out ProjectFile? targetProjectFile))
@@ -2980,24 +2980,12 @@ namespace UnrealBuildTool
 								globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(logger, builder);
 							}
 
-							void ProcessBinary(UEBuildBinary binary)
+							TargetModuleEnvironmentOptions moduleOptions = new((binary, module) => ModuleToEditorProjectFileMap.TryGetValue(module.RulesFile, out ProjectFile? projectFileForIDE) && projectFileForIDE == targetProjectFile, () => progress.Write(Interlocked.Increment(ref tasksFinished), totalTasks));
+							foreach (TargetModuleEnvironment moduleEnvironment in TargetCompileEnvironments.CreateModuleEnvironments(target, globalCompileEnvironment, builder, moduleOptions, logger))
 							{
-								CppCompileEnvironment? binaryCompileEnvironment = null;
-								foreach (UEBuildModuleCPP module in binary.Modules.OfType<UEBuildModuleCPP>())
-								{
-									if (ModuleToEditorProjectFileMap.TryGetValue(module.RulesFile, out ProjectFile? projectFileForIDE) && projectFileForIDE == targetProjectFile)
-									{
-										binaryCompileEnvironment ??= binary.CreateBinaryCompileEnvironment(globalCompileEnvironment);
-										CppCompileEnvironment moduleCompileEnvironment = module.CreateCompileEnvironmentForIntellisense(target.Rules, binaryCompileEnvironment, logger, builder);
-
-										ConcurrentBag<(UEBuildModuleCPP, CppCompileEnvironment)> list = toAdd.GetOrAdd(projectFileForIDE, _ => []);
-										list.Add((module, moduleCompileEnvironment));
-										modulesForTarget.Add((module, moduleCompileEnvironment));
-									}
-									progress.Write(Interlocked.Increment(ref tasksFinished), totalTasks);
-								}
+								toAdd.GetOrAdd(targetProjectFile, _ => []).Add((moduleEnvironment.Module, moduleEnvironment.CompileEnvironment));
+								modulesForTarget.Add((moduleEnvironment.Module, moduleEnvironment.CompileEnvironment));
 							}
-							Parallel2.ForEach(target.Binaries, binary => ProcessBinary(binary));
 						}
 
 						AddTargetForIntellisense(target, modulesForTarget, logger);

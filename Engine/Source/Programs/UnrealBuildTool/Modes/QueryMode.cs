@@ -572,79 +572,26 @@ namespace UnrealBuildTool
 					currentTargetIntellisenseInfo = new TargetIntellisenseInfo();
 					// Partially duplicated from UEBuildTarget.Build because we just want to get C++ compile actions without running UHT
 					// or generating link actions / full dependency graph 
-					CppConfiguration cppConfiguration = UEBuildTarget.GetCppConfiguration(currentTarget.Configuration);
-					SourceFileMetadataCache metadataCache = SourceFileMetadataCache.CreateHierarchy(null, logger);
-					CppCompileEnvironment globalCompileEnvironment = new(currentTarget.Platform, cppConfiguration, currentTarget.Architectures, metadataCache);
-					LinkEnvironment globalLinkEnvironment = new(globalCompileEnvironment.Platform, globalCompileEnvironment.Configuration, globalCompileEnvironment.Architectures);
-
-					UEToolChain targetToolChain = currentTarget.CreateToolchain(currentTarget.Platform, logger);
-					targetToolChain.SetEnvironmentVariables();
-					currentTarget.SetupGlobalEnvironment(targetToolChain, globalCompileEnvironment, globalLinkEnvironment);
-
-					if (currentTarget.Rules.bUseSharedPCHs)
+					TargetGlobalEnvironment globalEnvironment = TargetCompileEnvironments.CreateGlobalEnvironment(currentTarget, null, TargetGlobalEnvironmentOptions.TargetDetails, logger);
+					foreach (TargetModuleEnvironment moduleEnvironment in TargetCompileEnvironments.CreateModuleEnvironments(currentTarget, globalEnvironment.CompileEnvironment, null, TargetModuleEnvironmentOptions.TargetDetails, logger))
 					{
-						// Find all the shared PCHs.
-						currentTarget.FindSharedPCHs(currentTarget.Binaries, globalCompileEnvironment, logger);
-
-						// Create all the shared PCH instances before processing the modules
-						UEBuildTarget.CreateSharedPCHInstances(currentTarget.Rules, targetToolChain, currentTarget.Binaries, globalCompileEnvironment, new NullActionGraphBuilder(logger), logger);
-					}
-
-					await Parallel.ForEachAsync(currentTarget.Binaries, async (binary, cancellationToken) =>
-					{
-						CppCompileEnvironment binaryCompileEnvironment = binary.CreateBinaryCompileEnvironment(globalCompileEnvironment);
-
-						IEnumerable<UEBuildModuleCPP> modules = binary.Modules.OfType<UEBuildModuleCPP>().Where(x => x.Binary == binary);
-
-						await Parallel.ForEachAsync(modules, (module, cancellationToken) =>
+						UEBuildModuleCPP module = moduleEnvironment.Module;
+						if (currentTargetIntellisenseInfo.ModuleToCompileSettings.ContainsKey(module))
 						{
-							if (currentTargetIntellisenseInfo.ModuleToCompileSettings.ContainsKey(module))
-							{
-								return ValueTask.CompletedTask;
-							}
+							continue;
+						}
 
-							foreach (DirectoryItem dir in module.ModuleDirectories)
-							{
-								currentTargetIntellisenseInfo.DirToModule.TryAdd(dir.Location, module);
-							}
-							if (module.GeneratedCodeDirectory != null)
-							{
-								currentTargetIntellisenseInfo.DirToModule.TryAdd(module.GeneratedCodeDirectory, module);
-							}
+						foreach (DirectoryItem dir in module.ModuleDirectories)
+						{
+							currentTargetIntellisenseInfo.DirToModule.TryAdd(dir.Location, module);
+						}
+						if (module.GeneratedCodeDirectory != null)
+						{
+							currentTargetIntellisenseInfo.DirToModule.TryAdd(module.GeneratedCodeDirectory, module);
+						}
 
-							CppCompileEnvironment moduleCompileEnvironment = module.CreateCompileEnvironmentForIntellisense(currentTarget.Rules, binaryCompileEnvironment, logger);
-							if (moduleCompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Include)
-							{
-								FileItem includeHeader = FileItem.GetItemByFileReference(moduleCompileEnvironment.PrecompiledHeaderIncludeFilename!);
-								moduleCompileEnvironment.ForceIncludeFiles.Insert(0, includeHeader);
-							}
-
-							// Remove include paths and defintiions from an environment used to get the command line args
-							CppCompileEnvironment moduleCompileEnvironmentForArgs = new(moduleCompileEnvironment);
-							moduleCompileEnvironmentForArgs.SystemIncludePaths.Clear();
-							moduleCompileEnvironmentForArgs.UserIncludePaths.Clear();
-							moduleCompileEnvironmentForArgs.Definitions.Clear();
-
-							TargetIntellisenseInfo.CompileSettings settings = new();
-							settings.IncludePaths.AddRange(moduleCompileEnvironment.UserIncludePaths.Select(x => x.ToString()));
-							settings.IncludePaths.AddRange(moduleCompileEnvironment.SystemIncludePaths.Select(x => x.ToString()));
-							if (targetToolChain is VCToolChain targetVCToolChain)
-							{
-								settings.IncludePaths.AddRange(targetVCToolChain.GetVCIncludePaths().Select(x => x.ToString()));
-							}
-							settings.Defines = moduleCompileEnvironment.Definitions;
-							settings.Standard = moduleCompileEnvironment.CppStandard.ToString();
-							settings.ForcedIncludes = [.. moduleCompileEnvironment.ForceIncludeFiles.Select(x => x.ToString())];
-							settings.CompilerPath = targetToolChain.GetCppCompilerPath()?.ToString();
-							settings.CompilerArgs = [.. targetToolChain.GetGlobalCommandLineArgs(moduleCompileEnvironmentForArgs)];
-							settings.CompilerAdditionalArgs.Add("c", [.. targetToolChain.GetCCommandLineArgs(moduleCompileEnvironmentForArgs)]);
-							settings.CompilerAdditionalArgs.Add("cpp", [.. targetToolChain.GetCPPCommandLineArgs(moduleCompileEnvironmentForArgs)]);
-							settings.WindowsSdkVersion = currentTarget.Rules.WindowsPlatform.WindowsSdkVersion;
-							currentTargetIntellisenseInfo.ModuleToCompileSettings.TryAdd(module, settings);
-
-							return ValueTask.CompletedTask;
-						});
-					});
+						currentTargetIntellisenseInfo.ModuleToCompileSettings.TryAdd(module, TargetCompileEnvironments.CreateCompileSettings(moduleEnvironment.CompileEnvironment, globalEnvironment.ToolChain, currentTarget.Rules.WindowsPlatform.WindowsSdkVersion));
+					}
 				}
 
 				var result = new

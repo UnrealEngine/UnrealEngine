@@ -3068,22 +3068,7 @@ namespace UnrealBuildTool
 		/// <returns>New compile environment</returns>
 		public CppCompileEnvironment CreateCompileEnvironmentForProjectFiles(ILogger logger, NullActionGraphBuilder? builder = null)
 		{
-			CppConfiguration cppConfiguration = GetCppConfiguration(Configuration);
-
-			SourceFileMetadataCache metadataCache = SourceFileMetadataCache.CreateHierarchy(ProjectFile, logger);
-
-			CppCompileEnvironment globalCompileEnvironment = new(Platform, cppConfiguration, Architectures, metadataCache);
-			LinkEnvironment globalLinkEnvironment = new(globalCompileEnvironment.Platform, globalCompileEnvironment.Configuration, globalCompileEnvironment.Architectures);
-
-			UEToolChain targetToolChain = CreateToolchain(Platform, logger);
-			SetupGlobalEnvironment(targetToolChain, globalCompileEnvironment, globalLinkEnvironment);
-
-			FindSharedPCHs(Binaries, globalCompileEnvironment, logger);
-
-			builder ??= new NullActionGraphBuilder(logger);
-			CreateSharedPCHInstances(Rules, targetToolChain, Binaries, globalCompileEnvironment, builder, logger);
-
-			return globalCompileEnvironment;
+			return TargetCompileEnvironments.CreateGlobalEnvironment(this, builder, TargetGlobalEnvironmentOptions.ForProjectFiles(this), logger).CompileEnvironment;
 		}
 
 		/// <summary>
