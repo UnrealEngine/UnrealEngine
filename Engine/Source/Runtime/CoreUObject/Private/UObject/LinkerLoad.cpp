@@ -6747,15 +6747,41 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 				PreloadSubobjects(PreloadClass->GetSuperClass());
 				SubObjects.Reset();
 
-				GetObjectsWithOuter(PreloadClass->GetDefaultObject(), SubObjects, EGetObjectsFlags::None, /*ExclusionFlags=*/ RF_NoFlags, /*InternalExclusionFlags=*/ EInternalObjectFlags::Native);
+				// Subobjects can own instanced subobjects of their own, and constructing the CDO instances the whole tree,
+				// so the nested ones have to be loaded as well. An outer is always listed before its inner objects.
+				GetObjectsWithOuter(PreloadClass->GetDefaultObject(), SubObjects, EGetObjectsFlags::IncludeNestedObjects, /*ExclusionFlags=*/ RF_NoFlags, /*InternalExclusionFlags=*/ EInternalObjectFlags::Native);
 
 				for (UObject* SubObject : SubObjects)
 				{
-					// Matching behavior in UBlueprint::ForceLoad to ensure that the subobject is actually loaded:
-					if (SubObject->HasAnyFlags(RF_WasLoaded) &&
-						(SubObject->HasAnyFlags(RF_NeedLoad) || !SubObject->HasAnyFlags(RF_LoadCompleted)))
+					// A subobject that finished loading is skipped without taking the mutex of its linker: this thread may hold
+					// the mutex of other linkers, and waiting on one more for nothing only adds ways to deadlock.
+					const EObjectFlags SubObjectFlags = SubObject->GetFlags(std::memory_order_acquire);
+					if ((SubObjectFlags & RF_WasLoaded) == 0 || (SubObjectFlags & (RF_NeedLoad | RF_LoadCompleted)) == RF_LoadCompleted)
 					{
-						SubObject->SetFlags(RF_NeedLoad);
+						continue;
+					}
+
+					FLinkerLoad* SubObjectLinker = SubObject->GetLinker();
+					if (SubObjectLinker == nullptr)
+					{
+						continue;
+					}
+
+					// Matching behavior in UBlueprint::ForceLoad to ensure that the subobject is actually loaded.
+					// The flags are only stable under the mutex of the linker that owns the subobject: another thread serializing it
+					// has RF_NeedLoad cleared and RF_LoadCompleted not set yet, and setting RF_NeedLoad then would serialize it twice.
+					bool bNeedsPreload = false;
+					{
+						UE::TUniqueLock LinkerLock(SubObjectLinker->Mutex);
+						bNeedsPreload = SubObject->HasAnyFlags(RF_NeedLoad) || !SubObject->HasAnyFlags(RF_LoadCompleted);
+						if (bNeedsPreload)
+						{
+							SubObject->SetFlags(RF_NeedLoad);
+						}
+					}
+
+					if (bNeedsPreload)
+					{
 						Preload(SubObject);
 					}
 				}
