@@ -201,6 +201,24 @@ void FEditorAppToolsetSpec::Define()
 		TestFalse("Error is set", Result->Error.IsEmpty());
 	});
 
+	It(TEXT("CaptureAssetImage errors in a process that can't render"), [this]()
+	{
+		if (FApp::CanEverRender())
+		{
+			return;
+		}
+
+		UToolCallAsyncResultImage* Result = UEditorAppToolset::CaptureAssetImage(TEXT("/Engine/BasicShapes/Cube.Cube"));
+		if (!TestNotNull(TEXT("Result"), Result))
+		{
+			return;
+		}
+		TestTrue("Complete", Result->bIsComplete);
+		TestTrue(
+			FString::Printf(TEXT("Error says rendering is needed: '%s'"), *Result->Error),
+			Result->Error.Contains(TEXT("needs rendering")));
+	});
+
 	It(TEXT("CaptureAssetImage renders a thumbnail for a static mesh"), [this]()
 	{
 		if (!FApp::CanEverRender())

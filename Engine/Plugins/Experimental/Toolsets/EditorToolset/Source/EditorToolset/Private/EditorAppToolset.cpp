@@ -521,6 +521,13 @@ UToolCallAsyncResultImage* UEditorAppToolset::CaptureAssetImage(const FString& A
 		return MakeErrorResult<UToolCallAsyncResultImage>(FString::Printf(
 			TEXT("Asset type does not support image capture: %s"), *ObjectPath));
 	}
+	// Such a process has no renderer to draw the thumbnail with, and may have no asset manager to load the asset with
+	if (!FApp::CanEverRender())
+	{
+		return MakeErrorResult<UToolCallAsyncResultImage>(TEXT(
+			"CaptureAssetImage needs rendering, and this process renders nothing (it runs with -nullrhi, or as a server or commandlet). "
+			"Bring rendering up first, or restart the editor without -nullrhi (add -RenderOffscreen to run without a visible window)."));
+	}
 	return FAssetThumbnailCapture::Start(AssetToRender.GetObjectPathString()).Get();
 }
 
