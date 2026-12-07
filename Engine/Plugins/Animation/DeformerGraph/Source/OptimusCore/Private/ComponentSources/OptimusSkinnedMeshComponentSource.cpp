@@ -97,10 +97,14 @@ uint32 UOptimusSkinnedMeshComponentSource::GetDefaultNumInvocationsForObject(con
 		return 0;
 	}
 
+	// The predicted LOD of a host that does not report its render LOD is not clamped to the LODs its mesh object holds.
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
-	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[InLod];
+	if (!SkeletalMeshRenderData.LODRenderData.IsValidIndex(InLod))
+	{
+		return 0;
+	}
 
-	return LodRenderData->RenderSections.Num();
+	return SkeletalMeshRenderData.LODRenderData[InLod].RenderSections.Num();
 }
 
 bool UOptimusSkinnedMeshComponentSource::GetElementCountsForExecutionDomainForObject(
@@ -118,6 +122,10 @@ bool UOptimusSkinnedMeshComponentSource::GetElementCountsForExecutionDomainForOb
 	}
 
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
+	if (!SkeletalMeshRenderData.LODRenderData.IsValidIndex(InLodIndex))
+	{
+		return false;
+	}
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[InLodIndex];
 
 	OutInvocationElementCounts.Reset();

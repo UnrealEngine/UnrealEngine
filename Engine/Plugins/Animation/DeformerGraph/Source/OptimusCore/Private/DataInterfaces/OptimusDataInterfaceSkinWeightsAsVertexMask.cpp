@@ -198,7 +198,9 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 	FOptimusSkinWeightsAsVertexMaskDataProviderProxy* Proxy = new FOptimusSkinWeightsAsVertexMaskDataProviderProxy();
 
 	ISkinnedMeshComponent* SkinnedMeshInterface = Optimus::GetSkinnedMesh(SkeletalMesh.Get());
-	if (SkinnedMeshInterface && SkinnedMeshInterface->GetMeshObject())
+	FSkeletalMeshObject* SkeletalMeshObject = SkinnedMeshInterface ? SkinnedMeshInterface->GetMeshObject() : nullptr;
+	const USkinnedAsset* SkinnedMeshAsset = SkinnedMeshInterface ? SkinnedMeshInterface->GetSkinnedAsset() : nullptr;
+	if (SkeletalMeshObject && SkinnedMeshAsset && !SkeletalMeshObject->GetSkeletalMeshRenderData().LODRenderData.IsEmpty())
 	{
 		const UOptimusSkinWeightsAsVertexMaskDataInterface* DataInterface = WeakDataInterface.Get();
 		UOptimusDeformerInstance* DeformerInstance = WeakDeformerInstance.Get();
@@ -285,12 +287,13 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 		ExpandTowardsRoot = FMath::Max(0, ExpandTowardsRoot);
 		ExpandTowardsLeaf = FMath::Max(0, ExpandTowardsLeaf);
 		
-		FSkeletalMeshObject* SkeletalMeshObject = SkinnedMeshInterface->GetMeshObject();
 		// The mesh object's LOD is last frame's until the render thread updates it; this is the LOD sent to it this frame.
 		// Hosts that do not know their render LOD report INDEX_NONE and are sized at their predicted LOD.
-		const int32 RenderLodIndex = SkinnedMeshInterface->GetRenderLODIndex();
-		const int32 CurrentLodIndex = FMath::Max(RenderLodIndex != INDEX_NONE ? RenderLodIndex : SkinnedMeshInterface->GetPredictedLODLevel(), 0);
+		// The predicted LOD is not clamped to the LODs the mesh object holds.
 		FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
+		const int32 RenderLodIndex = SkinnedMeshInterface->GetRenderLODIndex();
+		const int32 CurrentLodIndex = FMath::Clamp(
+			RenderLodIndex != INDEX_NONE ? RenderLodIndex : SkinnedMeshInterface->GetPredictedLODLevel(), 0, SkeletalMeshRenderData.LODRenderData.Num() - 1);
 		FSkeletalMeshLODRenderData const& CurrentLodRenderData = SkeletalMeshRenderData.LODRenderData[CurrentLodIndex];
 
 		if (Optimus::IsSkinWeightProfileLoading(CurrentLodRenderData, SkinWeightProfile))
@@ -306,7 +309,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 				CachedSelectedBones.Reset();
 				CachedBoneIsSelectedPerSectionPerLod.Reset();
 				
-				const FReferenceSkeleton& RefSkeleton = SkinnedMeshInterface->GetSkinnedAsset()->GetRefSkeleton();
+				const FReferenceSkeleton& RefSkeleton = SkinnedMeshAsset->GetRefSkeleton();
 				const bool bUnifiedBoneMap = SkeletalMeshRenderData.HasUnifiedBoneMap();
 
 				// Negative distance : Towards Root
