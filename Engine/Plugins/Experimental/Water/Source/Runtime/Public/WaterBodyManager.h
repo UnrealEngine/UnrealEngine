@@ -60,7 +60,6 @@ public:
 	UE_API void Shrink();
 
 	int32 NumWaterZones() const { return WaterZones.Num(); }
-	AWaterZone* GetWaterZone(int32 Index) const { return WaterZones.IsValidIndex(Index) ? WaterZones[Index].Get() : nullptr; }
 
 	FWaterViewExtension* GetWaterViewExtension() { return WaterViewExtension.Get(); }
 

@@ -10,8 +10,6 @@
 #include "WaterInputBoundedComponent.generated.h"
 
 class FWaterInputProxy;
-class UPrimitiveComponent;
-class USplineComponent;
 
 /** Optional base class for water input components that apply to an area of the world. */
 UCLASS(Abstract, ClassGroup = (Water))
@@ -22,10 +20,9 @@ class UWaterInputBoundedComponent
 
 public:
 	// Begin UActorComponent interface
+#if WITH_EDITOR
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
-#if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	// End UActorComponent interface
 
@@ -35,17 +32,8 @@ public:
 	void FillProxyBoundsData(FWaterInputProxy& InOutProxy) const;
 
 	WATER_API void SetBoundsMode(EWaterInputBoundsMode InBoundsMode);
-	WATER_API virtual void UpdateWaterZone(bool bReassign = true) override;
 
 protected:
-	virtual FBox2D GetWaterInputZoneBounds() const override;
-	UE::Geometry::FOrientedBox3d GetWaterInputFootprint() const;
-	void OnBoundsChanged();
-	void RefreshBoundsObservers();
-	void OnBoundsTransformChanged(USceneComponent* Component, EUpdateTransformFlags Flags, ETeleportType Teleport);
-	TWeakObjectPtr<USplineComponent> ObservedSpline;
-	TArray<TWeakObjectPtr<UPrimitiveComponent>> ObservedBoundsComponents;
-
 	/** Vertical displacement applied around the water surface; inputs that only attenuate it return zero. */
 	virtual FFloatInterval GetDisplacementZRange() const { return FFloatInterval(0.0f, 0.0f); }
 

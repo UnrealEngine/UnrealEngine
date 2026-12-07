@@ -2,10 +2,6 @@
 
 #pragma once
 
-#if WITH_EDITOR
-#include "WaterCommon.h"
-#endif
-
 #include "WaterWaves.generated.h"
 
 #define UE_API WATER_API
@@ -41,7 +37,6 @@ public:
 
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-	UE_API virtual void PostEditUndo() override;
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -58,27 +53,6 @@ class UWaterWaves : public UWaterWavesBase
 
 	virtual const UWaterWaves* GetWaterWaves() const override { return this; }
 	virtual UWaterWaves* GetWaterWaves() override { return this; }
-
-public:
-#if WITH_EDITOR
-	/** Whether atlas generation supports this direction mode. Sources allow all modes unless they override this restriction. */
-	virtual bool SupportsDirectionMode(EWaterWaveDirectionMode DirectionMode) const { return true; }
-#endif
-
-	/** Sets the wave contribution weight and refreshes editor/PIE wave proxies. */
-	UFUNCTION(BlueprintCallable, Category = "Waves")
-	UE_API void SetWeight(float InWeight);
-
-protected:
-	/** Notifies editor listeners after a setter changes wave data; no proxy refresh in packaged builds. */
-	UE_API void BroadcastDataUpdate();
-
-	UPROPERTY(EditAnywhere, Interp, Category = "Waves", meta = (UIMin = "0.0", UIMax = "1.0", EditCondition = "Water.WaterInputsSubsystem.IsWaterAtlasEnabled", EditConditionHides))
-	float Weight = 1.0f;
-
-	/** Gravity (cm/s^2). Affects wave propagation speed. Editing currently disabled as it only works when the water atlas is enabled. */
-	UPROPERTY(VisibleAnywhere, Category = "Waves", meta = (UIMin = "0.0", UIMax = "2000.0", EditCondition = "Water.WaterInputsSubsystem.IsWaterAtlasEnabled", EditConditionHides))
-	float Gravity = 980.0f; // Default value matches #define Gravity 980 in GerstnerWaveFunctions.ush
 };
 
 UCLASS(MinimalAPI, BlueprintType, NotBlueprintable, AutoExpandCategories = "Water Waves")

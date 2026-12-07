@@ -20,8 +20,6 @@ class UWaterWavesBase;
 enum ETextureRenderTargetFormat : int;
 struct FPostProcessVolumeProperties;
 
-#include "Math/Interval.h"
-
 #include "WaterBodyComponent.generated.h"
 
 class UWaterSplineComponent;
@@ -392,9 +390,6 @@ public:
 
 	/** Returns the minimum and maximum Z of the water surface, including waves */
 	WATER_API virtual void GetSurfaceMinMaxZ(float& OutMinZ, float& OutMaxZ) const;
-
-	/** Undisplaced surface heights over this body; rivers include the full spline height range. */
-	WATER_API virtual FFloatInterval GetSurfaceZRange() const;
 
 	WATER_API virtual ALandscapeProxy* FindLandscape() const;
 

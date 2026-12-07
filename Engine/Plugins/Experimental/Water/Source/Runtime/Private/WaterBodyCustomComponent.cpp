@@ -48,17 +48,6 @@ TArray<UPrimitiveComponent*> UWaterBodyCustomComponent::GetStandardRenderableCom
 	return Result;
 }
 
-FFloatInterval UWaterBodyCustomComponent::GetSurfaceZRange() const
-{
-	if (MeshComp && MeshComp->GetStaticMesh())
-	{
-		const FBox MeshBounds = MeshComp->CalcBounds(MeshComp->GetComponentTransform()).GetBox();
-		return FFloatInterval(static_cast<float>(MeshBounds.Min.Z), static_cast<float>(MeshBounds.Max.Z));
-	}
-
-	return Super::GetSurfaceZRange();
-}
-
 FBoxSphereBounds UWaterBodyCustomComponent::CalcBounds(const FTransform& LocalToWorld) const
 {
 	if (MeshComp)

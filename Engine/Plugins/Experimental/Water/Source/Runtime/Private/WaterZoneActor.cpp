@@ -1,10 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WaterZoneActor.h"
-#include "PSOPrecache.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "WaterModule.h"
-#include "WaterInputsSubsystem.h"
 #include "WaterSubsystem.h"
 #include "WaterMeshComponent.h"
 #include "WaterBodyActor.h"
@@ -14,18 +12,17 @@
 #include "LandscapeSubsystem.h"
 #include "WaterUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "PSOPrecache.h"
 #include "WaterViewExtension.h"
 #include "Algo/AnyOf.h"
 #include "Engine/GameViewportClient.h"
 #include "WaterBodyInfoMeshComponent.h"
 #include "WaterTerrainComponent.h"
 #include "UObject/UObjectIterator.h"
-#include "UObject/UObjectThreadContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WaterZoneActor)
 
 #if WITH_EDITOR
-#include "LevelUtils.h"
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 #include "WaterIconHelper.h"
@@ -278,32 +275,6 @@ void AWaterZone::PostLoad()
 	OnExtentChanged();
 }
 
-void AWaterZone::PostActorCreated()
-{
-	Super::PostActorCreated();
-	NotifyWaterInputs(true);
-}
-
-void AWaterZone::NotifyWaterInputs(bool bReassign, bool bDeleted)
-{
-	if (IsTemplate() || IsRunningCookCommandlet() || FUObjectThreadContext::Get().IsRoutingPostLoad || (GetWorld() && GetWorld()->bIsTearingDown))
-	{
-		return;
-	}
-
-#if WITH_EDITOR
-	if (FLevelUtils::IsApplyingLevelTransform())
-	{
-		bReassign = false;
-	}
-#endif
-
-	if (UWaterInputsSubsystem* Inputs = UWorld::GetSubsystem<UWaterInputsSubsystem>(GetWorld()))
-	{
-		Inputs->NotifyWaterZoneChanged(bReassign, bDeleted ? FSoftObjectPath(this) : FSoftObjectPath());
-	}
-}
-
 void AWaterZone::PostRegisterAllComponents()
 {
 	Super::PostRegisterAllComponents();
@@ -314,12 +285,6 @@ void AWaterZone::PostRegisterAllComponents()
 	if (Manager && !IsTemplate() && (WaterZoneIndex == INDEX_NONE))
 	{
 		WaterZoneIndex = Manager->AddWaterZone(this);
-		NotifyWaterInputs(false);
-		GetRootComponent()->TransformUpdated.RemoveAll(this);
-		GetRootComponent()->TransformUpdated.AddWeakLambda(this, [this](USceneComponent*, EUpdateTransformFlags, ETeleportType)
-		{
-			NotifyWaterInputs(true);
-		});
 	}
 
 #if WITH_EDITOR
@@ -344,11 +309,6 @@ void AWaterZone::PostRegisterAllComponents()
 
 void AWaterZone::PostUnregisterAllComponents()
 {
-	if (GetRootComponent())
-	{
-		GetRootComponent()->TransformUpdated.RemoveAll(this);
-	}
-
 	Super::PostUnregisterAllComponents();
 
 #if WITH_EDITOR
@@ -376,11 +336,7 @@ void AWaterZone::PostUnregisterAllComponents()
 	{
 		Manager->RemoveWaterZone(this);
 	}
-
 	WaterZoneIndex = INDEX_NONE;
-
-	const bool bAuthoredDeletion = IsActorBeingDestroyed() && GetWorld() && !GetWorld()->IsGameWorld();
-	NotifyWaterInputs(bAuthoredDeletion, bAuthoredDeletion);
 }
 
 #if WITH_EDITORONLY_DATA
@@ -574,12 +530,7 @@ void AWaterZone::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 	}
 	else if (PropertyName == USceneComponent::GetRelativeScale3DPropertyName())
 	{
-		NotifyWaterInputs(true);
 		MarkForRebuild(EWaterZoneRebuildFlags::All, /* DebugRequestingObject = */ this);
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AWaterZone, OverlapPriority))
-	{
-		UpdateOverlappingWaterBodies();
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AWaterZone, bAutoIncludeLandscapesAsTerrain))
 	{
@@ -668,8 +619,6 @@ void AWaterZone::OnExtentChanged()
 
 bool AWaterZone::UpdateOverlappingWaterBodies()
 {
-	NotifyWaterInputs(true);
-
 	TArray<TWeakObjectPtr<UWaterBodyComponent>> OldOwnedWaterBodies = OwnedWaterBodies;
 	FWaterBodyManager::ForEachWaterBodyComponent(GetWorld(), [](UWaterBodyComponent* WaterBodyComponent)
 		{

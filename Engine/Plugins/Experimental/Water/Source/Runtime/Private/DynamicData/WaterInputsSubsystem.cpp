@@ -4,59 +4,19 @@
 
 #include "RenderingThread.h"
 #include "SceneInterface.h"
-#include "WaterBodyManager.h"
-#include "WaterSubsystem.h"
-#include "WaterViewDataDefinitions.h"
-#include "WaterModule.h"
-#include "WaterZoneActor.h"
-#include "Components/ActorComponent.h"
-#include "DynamicData/WaterStageDisplacement.h"
 #include "WaterSceneExtension.h"
 #include "Engine/World.h"
-#include "HAL/IConsoleManager.h"
 #include "Inputs/IWaterInput.h"
-#include "Inputs/Components/WaterInputComponent.h"
 #include "Inputs/WaterInputProxy.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/ResourceSize.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
-namespace WaterInputsSubsystem
-{
-	/** Owner actor label for debug display, falling back to the input object's own name. */
-	static FString GetOwnerLabel(const UObject* InputObject)
-	{
-		if (const UActorComponent* AsComponent = Cast<UActorComponent>(InputObject))
-		{
-			if (const AActor* Owner = AsComponent->GetOwner())
-			{
-				return Owner->GetActorNameOrLabel();
-			}
-		}
-		else if (const AActor* AsActor = Cast<AActor>(InputObject))
-		{
-			return AsActor->GetActorNameOrLabel();
-		}
-
-		return InputObject ? InputObject->GetName() : FString(TEXT("<null>"));
-	}
-
-
-}
-
-#if WITH_EDITOR
-bool UWaterInputsSubsystem::IsWaterAtlasEnabled()
-{
-	static const IConsoleVariable* AtlasEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.Atlas.Enable"));
-	return AtlasEnabled && AtlasEnabled->GetBool();
-}
-#endif
-
 void UWaterInputsSubsystem::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Inputs.GetAllocatedSize() + NotReadyInputs.GetAllocatedSize() + RegistrationIds.GetAllocatedSize()
-		+ DirtyInputs.GetAllocatedSize() + PublishedInputIds.GetAllocatedSize() + PendingZoneAssignments.GetAllocatedSize());
+		+ DirtyInputs.GetAllocatedSize() + PublishedInputIds.GetAllocatedSize());
 }
 
 void UWaterInputsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -69,23 +29,12 @@ void UWaterInputsSubsystem::Deinitialize()
 {
 	bAcceptingRegistrations = false;
 	UnregisterAllWaterInputs();
-	PendingZoneAssignments.Reset();
-	OnWaterZonesChanged.Clear();
 	Super::Deinitialize();
 }
 
 void UWaterInputsSubsystem::Tick(float DeltaTime)
 {
 	check(IsInGameThread());
-	TMap<TWeakObjectPtr<UWaterInputComponent>, bool> Assignments = MoveTemp(PendingZoneAssignments);
-	for (const TPair<TWeakObjectPtr<UWaterInputComponent>, bool>& Assignment : Assignments)
-	{
-		if (UWaterInputComponent* Component = Assignment.Key.Get())
-		{
-			Component->UpdateWaterZoneFromNotification(Assignment.Value);
-		}
-	}
-
 	for (int32 Index = NotReadyInputs.Num() - 1; Index >= 0; --Index)
 	{
 		const IWaterInput* Input = Cast<IWaterInput>(NotReadyInputs[Index]);
@@ -207,60 +156,6 @@ void UWaterInputsSubsystem::DirtyRenderState(const UObject* Input)
 	}
 }
 
-void UWaterInputsSubsystem::NotifyWaterZoneChanged(bool bReassign, const FSoftObjectPath& DeletedZone)
-{
-	DirtyRenderState();
-	OnWaterZonesChanged.Broadcast(bReassign, DeletedZone);
-}
-
-void UWaterInputsSubsystem::RequestZoneAssignment(UWaterInputComponent* Input, bool bReassign)
-{
-	PendingZoneAssignments.FindOrAdd(Input) |= bReassign;
-}
-
-void UWaterInputsSubsystem::FlushPendingZoneAssignment(UWaterInputComponent* Input)
-{
-	bool bReassign = false;
-	if (PendingZoneAssignments.RemoveAndCopyValue(Input, bReassign))
-	{
-		Input->UpdateWaterZoneFromNotification(bReassign);
-	}
-}
-
-int32 UWaterInputsSubsystem::ResolveInputZoneIndex(const UObject* InputObject) const
-{
-	const IWaterInput* Input = Cast<IWaterInput>(InputObject);
-	const AWaterZone* Zone = Input ? Input->GetWaterZone() : nullptr;
-	const FWaterBodyManager* Manager = UWaterSubsystem::GetWaterBodyManager(GetWorld());
-	const int32 ZoneIndex = Zone ? Zone->GetWaterZoneIndex() : INDEX_NONE;
-	return ZoneIndex >= 0 && ZoneIndex < WATER_MAX_ZONES && Manager && Manager->GetWaterZone(ZoneIndex) == Zone ? ZoneIndex : INDEX_NONE;
-}
-
-TUniquePtr<FWaterInputProxy> UWaterInputsSubsystem::CreateInputProxy(const UObject* InputObject) const
-{
-	const IWaterInput* Input = Cast<IWaterInput>(InputObject);
-	TUniquePtr<FWaterInputProxy> Proxy(Input && Input->IsReady() ? Input->CreateWaterInputProxy() : nullptr);
-	if (!Proxy)
-	{
-		return nullptr;
-	}
-
-	Proxy->SetDebugLabel(WaterInputsSubsystem::GetOwnerLabel(InputObject));
-	if (!Proxy->GetSupportedStages().Contains(GetWaterStageTypeId<FWaterStageDisplacement>()))
-	{
-		return Proxy;
-	}
-
-	Proxy->SetZoneIndex(ResolveInputZoneIndex(InputObject));
-
-	if (Proxy->GetZoneIndex() == INDEX_NONE)
-	{
-		return nullptr;
-	}
-
-	return Proxy;
-}
-
 void UWaterInputsSubsystem::QueueInputProxyUpdate(uint64 RegistrationId, TUniquePtr<FWaterInputProxy> Proxy)
 {
 	check(IsInGameThread());
@@ -310,7 +205,7 @@ void UWaterInputsSubsystem::UpdateRenderState(bool bEnabled)
 		return;
 	}
 
-	if (!bAcceptingRegistrations || !GetWorld() || !GetWorld()->Scene)
+	if (!GetWorld() || !GetWorld()->Scene)
 	{
 		return;
 	}
@@ -355,7 +250,7 @@ void UWaterInputsSubsystem::UpdateRenderState(bool bEnabled)
 			NotReadyInputs.AddUnique(InputObject);
 		}
 
-		TUniquePtr<FWaterInputProxy> Proxy = bReady ? CreateInputProxy(InputObject) : nullptr;
+		TUniquePtr<FWaterInputProxy> Proxy(bReady ? Input->CreateWaterInputProxy() : nullptr);
 
 		// Input callbacks may unregister or replace a component while constructing its proxy.
 		CurrentId = RegistrationIds.Find(Key);

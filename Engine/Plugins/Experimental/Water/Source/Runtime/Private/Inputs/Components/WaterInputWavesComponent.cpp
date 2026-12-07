@@ -71,11 +71,6 @@ FWaterInputProxy* UWaterInputWavesComponent::CreateWaterInputProxy() const
 }
 
 #if WITH_EDITOR
-TArray<FString> UWaterInputWavesComponent::GetRestrictedWaveDirectionModes() const
-{
-	return FWaterInputDirectionSettings::GetRestrictedModes(WaterWaves);
-}
-
 void UWaterInputWavesComponent::OnRegister()
 {
 	Super::OnRegister();

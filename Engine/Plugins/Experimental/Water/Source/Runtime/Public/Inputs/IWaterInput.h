@@ -7,7 +7,6 @@
 #include "IWaterInput.generated.h"
 
 class FWaterInputProxy;
-class AWaterZone;
 
 UINTERFACE(MinimalAPI)
 class UWaterInput : public UInterface
@@ -20,9 +19,6 @@ class IWaterInput
 	GENERATED_BODY()
 
 public:
-	/** Assigned zone for displacement inputs. An unavailable assignment does not select a different zone. */
-	virtual AWaterZone* GetWaterZone() const { return nullptr; }
-
 	/** Game-thread readiness; unready inputs remain registered while their resources become available. */
 	virtual bool IsReady() const { return true; }
 

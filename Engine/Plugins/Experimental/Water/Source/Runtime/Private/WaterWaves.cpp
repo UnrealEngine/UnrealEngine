@@ -2,26 +2,8 @@
 
 #include "WaterWaves.h"
 #include "GerstnerWaterWaves.h"
-#include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WaterWaves)
-
-void UWaterWaves::SetWeight(float InWeight)
-{
-	if (Weight != InWeight)
-	{
-		Weight = InWeight;
-		BroadcastDataUpdate();
-	}
-}
-
-void UWaterWaves::BroadcastDataUpdate()
-{
-#if WITH_EDITOR
-	// Sequencer invokes setters without going through PostEditChangeProperty.
-	OnUpdateWavesData.Broadcast(this, EPropertyChangeType::ValueSet);
-#endif
-}
 
 #if WITH_EDITOR
 void UWaterWavesBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -29,14 +11,6 @@ void UWaterWavesBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	OnUpdateWavesData.Broadcast(this, PropertyChangedEvent.ChangeType);
-}
-
-void UWaterWavesBase::PostEditUndo()
-{
-	Super::PostEditUndo();
-
-	// Dirty waves.
-	OnUpdateWavesData.Broadcast(this, EPropertyChangeType::Unspecified);
 }
 #endif // WITH_EDITOR
 

@@ -8,33 +8,7 @@
 #include "Engine/Texture.h"
 #include "Math/UnrealMathUtility.h"
 
-#if WITH_EDITOR
-#include "WaterWaves.h"
-#include "UObject/Class.h"
-#endif
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WaterInputDirectionSettings)
-
-#if WITH_EDITOR
-TArray<FString> FWaterInputDirectionSettings::GetRestrictedModes(const UWaterWavesBase* Waves)
-{
-	TArray<FString> RestrictedModes;
-	if (const UWaterWaves* Source = Waves ? Waves->GetWaterWaves() : nullptr)
-	{
-		const UEnum* ModeEnum = StaticEnum<EWaterWaveDirectionMode>();
-		for (int32 Index = 0; Index < ModeEnum->NumEnums() - 1; ++Index)
-		{
-			const EWaterWaveDirectionMode Mode = static_cast<EWaterWaveDirectionMode>(ModeEnum->GetValueByIndex(Index));
-			if (!Source->SupportsDirectionMode(Mode))
-			{
-				RestrictedModes.Add(ModeEnum->GetNameStringByIndex(Index));
-			}
-		}
-	}
-
-	return RestrictedModes;
-}
-#endif
 
 bool FWaterInputDirectionSettings::IsReady() const
 {

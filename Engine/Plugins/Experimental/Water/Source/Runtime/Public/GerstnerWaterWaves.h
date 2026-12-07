@@ -109,10 +109,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, meta = (UIMin = 0, ClampMin = 0, Category = "Default"))
 	float Randomness = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (UIMin = 0.00000001, ClampMin = 0.00000001, UIMax = 10000.0, Category = "Wavelengths"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (UIMin = 0, ClampMin = 0, UIMax = 10000.0, Category = "Wavelengths"))
 	float MinWavelength = 521.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (UIMin = 0.00000001, ClampMin = 0.00000001, UIMax = 10000.0, Category = "Wavelengths"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (UIMin = 0, ClampMin = 0, UIMax = 10000.0, Category = "Wavelengths"))
 	float MaxWavelength = 6000.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (UIMin = 0, ClampMin = 0, UIMax = 100.0, Category = "Wavelengths"))
@@ -176,12 +176,6 @@ class UGerstnerWaterWaves : public UWaterWaves
 public:
 	UGerstnerWaterWaves();
 	
-	virtual FWaterInputWavesProxy* CreateRenderProxy() const override;
-
-#if WITH_EDITOR
-	virtual bool SupportsDirectionMode(EWaterWaveDirectionMode Mode) const override { return Mode == EWaterWaveDirectionMode::Directional || Mode == EWaterWaveDirectionMode::Radial; }
-#endif
-
 	/** Returns the maximum wave height that can be reached by those waves */
 	virtual float GetMaxWaveHeight() const override { return MaxWaveHeight; }
 

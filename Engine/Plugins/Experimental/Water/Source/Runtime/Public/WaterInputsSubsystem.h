@@ -9,22 +9,16 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Inputs/WaterInputRegistration.h"
-#include "Math/Box.h"
 #include "Stats/Stats.h"
 #include "Templates/UniquePtr.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/ObjectPtr.h"
-#include "UObject/SoftObjectPath.h"
-#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "WaterInputsSubsystem.generated.h"
 
 class FWaterInputProxy;
-class UWaterInputComponent;
 struct FResourceSizeEx;
-
-DECLARE_MULTICAST_DELEGATE_TwoParams(FWaterInputZonesChanged, bool /* bReassign */, const FSoftObjectPath& /* DeletedZone */);
 
 /** Owns registered input objects on the game thread and tracks readiness independently of rendering, and publishes dirty render proxies. */
 UCLASS(MinimalAPI)
@@ -33,12 +27,6 @@ class UWaterInputsSubsystem : public UTickableWorldSubsystem
 	GENERATED_BODY()
 
 public:
-#if WITH_EDITOR
-	/** Shared Details-panel condition for properties used only by the water atlas. */
-	UFUNCTION()
-	static bool IsWaterAtlasEnabled();
-#endif
-
 	// Begin UObject interface
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	// End UObject interface
@@ -67,14 +55,6 @@ public:
 	/** Mark a registered input for proxy recreation; unregistered objects are ignored. Game thread only. */
 	WATER_API void DirtyRenderState(const UObject* Input);
 
-	/** Availability only dirties publication; authored zone edits also request assignment updates after the edit completes. */
-	void NotifyWaterZoneChanged(bool bReassign, const FSoftObjectPath& DeletedZone = {});
-	FWaterInputZonesChanged OnWaterZonesChanged;
-
-	/** Delay ownership updates until actor registration or the current authoring edit has finished. */
-	void RequestZoneAssignment(UWaterInputComponent* Input, bool bReassign);
-	void FlushPendingZoneAssignment(UWaterInputComponent* Input);
-
 	/** Publish dirty proxies when enabled, otherwise remove published proxies. The caller supplies feature enablement and schedules this update. Game thread only. */
 	void UpdateRenderState(bool bEnabled);
 
@@ -83,22 +63,12 @@ public:
 
 private:
 	friend class FWaterGameThreadInputRegistrationTest;
-	friend class FWaterInputZoneSelectionTest;
-	friend class FWaterInputZonePersistenceTest;
-
-	/** Validate the assigned zone against this world's current registration and actor identity. */
-	int32 ResolveInputZoneIndex(const UObject* InputObject) const;
-
-	/** Creates and assigns displacement inputs; other stages retain their own routing contract. */
-	TUniquePtr<FWaterInputProxy> CreateInputProxy(const UObject* InputObject) const;
 
 	/** Remove the input only if the supplied registration is still current. */
 	void UnregisterWaterInput(FObjectKey InputKey, uint64 RegistrationId);
 
 	/** Transfer a proxy to the render thread, or queue removal for null. Unpublished IDs need no removal command. */
 	void QueueInputProxyUpdate(uint64 RegistrationId, TUniquePtr<FWaterInputProxy> Proxy);
-
-	TMap<TWeakObjectPtr<UWaterInputComponent>, bool> PendingZoneAssignments;
 
 	/** Current registration ID for each input, used to reject stale handles. */
 	TMap<FObjectKey, uint64> RegistrationIds;

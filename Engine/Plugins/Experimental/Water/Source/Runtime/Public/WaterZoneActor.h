@@ -81,7 +81,6 @@ public:
 	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	UE_API virtual void PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph) override;
 	UE_API virtual void PostLoad() override;
-	UE_API virtual void PostActorCreated() override;
 	UE_API virtual void PostRegisterAllComponents() override;
 	UE_API virtual void PostUnregisterAllComponents() override;
 #if WITH_EDITORONLY_DATA
@@ -113,7 +112,6 @@ public:
 	UE_API void SetFarMeshMaterial(UMaterialInterface* InFarMaterial);
 
 private:
-	void NotifyWaterInputs(bool bReassign, bool bDeleted = false);
 
 	/**
 	 * Enqueues a command on the Water Scene View Extension to re-render the water info on the next frame.

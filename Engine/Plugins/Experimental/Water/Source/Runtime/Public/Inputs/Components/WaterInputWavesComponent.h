@@ -21,12 +21,6 @@ public:
 	UFUNCTION(BlueprintSetter, Category = "Waves")
 	WATER_API void SetWaterWaves(UWaterWavesBase* InWaterWaves);
 
-#if WITH_EDITOR
-	/** Details dropdown restrictions for the selected wave source. */
-	UFUNCTION()
-	TArray<FString> GetRestrictedWaveDirectionModes() const;
-#endif
-
 protected:
 	// Begin IWaterInput interface
 	virtual bool IsReady() const override;
