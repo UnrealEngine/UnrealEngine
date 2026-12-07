@@ -122,7 +122,21 @@ namespace
 	FAutoConsoleVariableRef CVarSpatialSkipSettledDetectors(
 		TEXT("AI.PerceptionSpatial.SkipSettledDetectors"),
 		GSpatialSkipSettledDetectors,
-		TEXT("If nonzero, a detector is not swept when its row and its emitter segments have all been kept since its last sweep. It keeps the overlap that sweep found. Settling is tracked per emitter class. One changing or unstamped emitter wakes every detector that matches its class."));
+		TEXT("If nonzero, a detector is not swept when its row has been kept since its last sweep and no emitter row that changed since its last check can enter or leave its overlap. It keeps the overlap that sweep found."));
+
+	/** Backs AI.PerceptionSpatial.MaxChangedRowsPerSegment. */
+	int32 GSpatialMaxChangedRowsPerSegment = 32;
+	FAutoConsoleVariableRef CVarSpatialMaxChangedRowsPerSegment(
+		TEXT("AI.PerceptionSpatial.MaxChangedRowsPerSegment"),
+		GSpatialMaxChangedRowsPerSegment,
+		TEXT("Most changed emitter rows an emitter class tracks one by one for SkipSettledDetectors. With more, any change in the class wakes every detector that matches it. 0 always wakes them."));
+
+	/** Backs AI.PerceptionSpatial.SettledParityCheck. */
+	int32 GSpatialSettledParityCheck = 0;
+	FAutoConsoleVariableRef CVarSpatialSettledParityCheck(
+		TEXT("AI.PerceptionSpatial.SettledParityCheck"),
+		GSpatialSettledParityCheck,
+		TEXT("If nonzero, a settled detector is swept anyway with no kept verdicts, and a result that differs from its kept overlap is logged as an error and repaired."));
 
 	/** Backs AI.PerceptionSpatial.MaxSweepTimePerTick. */
 	float GSpatialMaxSweepTimePerTickMs = 5.0f;
@@ -155,6 +169,55 @@ namespace
 			return nullptr;
 		}
 		return &Segments[Loc.X].Rows[Loc.Y];
+	}
+
+	/** Adds RowIndex to Segment's changed rows. Over the limit, the list is dropped until UpdateChangedRowsSince rebuilds it. */
+	void AddChangedRow(FPerceptionSpatialEmitterSegment& Segment, int32 RowIndex)
+	{
+		if (!Segment.bChangedRowsComplete)
+		{
+			return;
+		}
+		if (Segment.ChangedRows.Num() >= GSpatialMaxChangedRowsPerSegment)
+		{
+			Segment.bChangedRowsComplete = false;
+			Segment.ChangedRows.Reset();
+			return;
+		}
+		Segment.ChangedRows.Add(RowIndex);
+	}
+
+	/** Lists every row of Segment whose LastUnsettledRefresh is at least Since. */
+	void RebuildChangedRows(FPerceptionSpatialEmitterSegment& Segment, uint64 Since)
+	{
+		Segment.ChangedRows.Reset();
+		Segment.ChangedRowsSince = Since;
+		Segment.bChangedRowsComplete = GSpatialMaxChangedRowsPerSegment > 0;
+		for (int32 RowIndex = 0; RowIndex < Segment.Rows.Num() && Segment.bChangedRowsComplete; ++RowIndex)
+		{
+			if (Segment.Rows[RowIndex].LastUnsettledRefresh >= Since)
+			{
+				AddChangedRow(Segment, RowIndex);
+			}
+		}
+	}
+
+	/** Returns whether the sweep's bounding box test, in either direction, lets Det and Row through to the exact test. */
+	bool PassesCull(const FPerceptionSpatialDetectorRow& Det, const FPerceptionSpatialEmitterRow& Row)
+	{
+		// Same lane rules and comparisons as PackSegment and the SIMD cull in SweepAndDiff.
+		const bool bRowResolved = !EnumHasAnyFlags(Row.Flags, ESenseRowFlags::Unresolved);
+		const bool bRowCanContain = bRowResolved && (IsVolume(Row.Flags) || IsRadius(Row.Flags));
+		const bool bDetCanContain = IsVolume(Det.Flags) || IsRadius(Det.Flags);
+
+		const auto IsInside = [](const FVector3f& Point, const FVector3f& Min, const FVector3f& Max)
+		{
+			return Point.X >= Min.X && Point.X <= Max.X
+				&& Point.Y >= Min.Y && Point.Y <= Max.Y
+				&& Point.Z >= Min.Z && Point.Z <= Max.Z;
+		};
+		return (bDetCanContain && bRowResolved && IsInside(Row.Point, Det.AabbMin, Det.AabbMax))
+			|| (bRowCanContain && IsInside(Det.Point, Row.AabbMin, Row.AabbMax));
 	}
 
 
@@ -730,13 +793,30 @@ void UAIPerceptionSpatialRegistry::RefreshRows()
 	{
 		for (int32 RowIndex = 0; RowIndex < EmitterSegments[SegmentIndex].Rows.Num(); ++RowIndex)
 		{
+			const FPerceptionTargetId TargetId = EmitterSegments[SegmentIndex].Rows[RowIndex].Target.GetId();
 			RefreshRow(EmitterSegments[SegmentIndex].Rows[RowIndex],
 				[this](const FPerceptionTarget& Target) -> FPerceptionSpatialRow* { return FindEmitterRowMutable(Target); });
-			// A row not kept long enough can still give a different answer. A new body can be missed for a frame.
+
+			// A callback can swap-remove another row and move this one. Find this row again by its target.
 			FPerceptionSpatialEmitterSegment& Segment = EmitterSegments[SegmentIndex];
-			if (Segment.Rows.IsValidIndex(RowIndex) && Segment.Rows[RowIndex].KeptFrames < KeptFramesForVerdict)
+			int32 CurrentIndex = RowIndex;
+			if (!Segment.Rows.IsValidIndex(CurrentIndex) || Segment.Rows[CurrentIndex].Target.GetId() != TargetId)
+			{
+				const FIntPoint* Location = EmitterRows.Find(TargetId);
+				CurrentIndex = Location && Location->X == SegmentIndex ? Location->Y : INDEX_NONE;
+			}
+
+			// A row not kept long enough can still give a different answer. A new body can be missed for a frame.
+			if (Segment.Rows.IsValidIndex(CurrentIndex) && Segment.Rows[CurrentIndex].KeptFrames < KeptFramesForVerdict)
 			{
 				Segment.LastUnsettledRefresh = RefreshCount;
+				FPerceptionSpatialEmitterRow& Row = Segment.Rows[CurrentIndex];
+				const bool bWasListed = Row.LastUnsettledRefresh >= Segment.ChangedRowsSince;
+				Row.LastUnsettledRefresh = RefreshCount;
+				if (!bWasListed && RefreshCount >= Segment.ChangedRowsSince)
+				{
+					AddChangedRow(Segment, CurrentIndex);
+				}
 			}
 		}
 	}
@@ -1084,6 +1164,11 @@ bool UAIPerceptionSpatialRegistry::RegisterEmitter(const FPerceptionTarget& Targ
 	EmitterRows.Add(TargetId, FIntPoint(SegmentId, RowIndex));
 
 	FPerceptionSpatialEmitterRow& Row = Segment.Rows[RowIndex];
+	Row.LastUnsettledRefresh = RefreshCount;
+	if (RefreshCount >= Segment.ChangedRowsSince)
+	{
+		AddChangedRow(Segment, RowIndex);
+	}
 	Row.Target = Target;
 	Row.Radius = Radius;
 	if (bResolved)
@@ -1128,9 +1213,21 @@ void UAIPerceptionSpatialRegistry::RemoveEmitterRow(const FPerceptionTargetId& T
 		Det.CurrentOverlap.Remove(TargetId);
 	}
 
-	EmitterSegments[Location.X].LastUnsettledRefresh = RefreshCount;
-	TArray<FPerceptionSpatialEmitterRow>& Rows = EmitterSegments[Location.X].Rows;
+	FPerceptionSpatialEmitterSegment& Segment = EmitterSegments[Location.X];
+	Segment.LastUnsettledRefresh = RefreshCount;
+	TArray<FPerceptionSpatialEmitterRow>& Rows = Segment.Rows;
 	const int32 LastIndex = Rows.Num() - 1;
+
+	// The removed row needs no entry, because both overlap sets above have dropped it. The last row moves into its index.
+	if (Segment.bChangedRowsComplete)
+	{
+		Segment.ChangedRows.RemoveSingleSwap(Location.Y, EAllowShrinking::No);
+		const int32 MovedEntry = Segment.ChangedRows.Find(LastIndex);
+		if (Location.Y != LastIndex && MovedEntry != INDEX_NONE)
+		{
+			Segment.ChangedRows[MovedEntry] = Location.Y;
+		}
+	}
 	if (Location.Y != LastIndex)
 	{
 		Rows[Location.Y] = MoveTemp(Rows[LastIndex]);
@@ -1369,12 +1466,89 @@ bool UAIPerceptionSpatialRegistry::IsDetectorSettled(const FPerceptionSpatialDet
 	}
 	for (const int32 SegmentId : Det.MatchingSegments)
 	{
-		if (!EmitterSegments.IsValidIndex(SegmentId) || EmitterSegments[SegmentId].LastUnsettledRefresh >= Det.LastSweptRefresh)
+		if (!EmitterSegments.IsValidIndex(SegmentId))
+		{
+			return false;
+		}
+		const FPerceptionSpatialEmitterSegment& Segment = EmitterSegments[SegmentId];
+		if (Segment.LastUnsettledRefresh >= Det.LastCheckedRefresh && !AreChangedRowsOutOfReach(Det, Segment))
 		{
 			return false;
 		}
 	}
 	return true;
+}
+
+bool UAIPerceptionSpatialRegistry::AreChangedRowsOutOfReach(const FPerceptionSpatialDetectorRow& Det, const FPerceptionSpatialEmitterSegment& Segment) const
+{
+	if (GSpatialMaxChangedRowsPerSegment <= 0 || !Segment.bChangedRowsComplete || Segment.ChangedRowsSince > Det.LastCheckedRefresh)
+	{
+		return false;
+	}
+	for (const int32 RowIndex : Segment.ChangedRows)
+	{
+		if (!Segment.Rows.IsValidIndex(RowIndex))
+		{
+			return false;
+		}
+		const FPerceptionSpatialEmitterRow& Row = Segment.Rows[RowIndex];
+		if (Row.LastUnsettledRefresh < Det.LastCheckedRefresh)
+		{
+			continue;
+		}
+		// A row in the overlap may leave it.
+		if (Det.ComputedOverlap.Contains(Row.Target.GetId()))
+		{
+			return false;
+		}
+		// A row outside the overlap can only enter it through the same tests the sweep runs before the exact test.
+		const bool bSweepSkipsPair = Row.Scope != Det.Scope || (Det.Owner != FObjectKey() && Det.Owner == Row.Owner);
+		if (!bSweepSkipsPair && PassesCull(Det, Row))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void UAIPerceptionSpatialRegistry::UpdateChangedRowsSince()
+{
+	TArray<uint64, TInlineAllocator<32>> OldestCheck;
+	OldestCheck.Init(TNumericLimits<uint64>::Max(), EmitterSegments.Num());
+	for (const FPerceptionSpatialDetectorRow& Det : DetectorRows)
+	{
+		// A detector never checked sweeps anyway, because its LastSweptRefresh is 0.
+		if (!Det.bSwept || Det.LastCheckedRefresh == 0)
+		{
+			continue;
+		}
+		for (const int32 SegmentId : Det.MatchingSegments)
+		{
+			if (OldestCheck.IsValidIndex(SegmentId))
+			{
+				OldestCheck[SegmentId] = FMath::Min(OldestCheck[SegmentId], Det.LastCheckedRefresh);
+			}
+		}
+	}
+
+	for (int32 SegmentId = 0; SegmentId < EmitterSegments.Num(); ++SegmentId)
+	{
+		FPerceptionSpatialEmitterSegment& Segment = EmitterSegments[SegmentId];
+		const uint64 Since = OldestCheck[SegmentId];
+		// A lowered AI.PerceptionSpatial.MaxChangedRowsPerSegment can leave a list longer than the limit.
+		if (!Segment.bChangedRowsComplete || Since < Segment.ChangedRowsSince || Segment.ChangedRows.Num() > GSpatialMaxChangedRowsPerSegment)
+		{
+			RebuildChangedRows(Segment, Since);
+		}
+		else if (Since > Segment.ChangedRowsSince)
+		{
+			Segment.ChangedRows.RemoveAllSwap([&Segment, Since](int32 RowIndex)
+			{
+				return !Segment.Rows.IsValidIndex(RowIndex) || Segment.Rows[RowIndex].LastUnsettledRefresh < Since;
+			});
+			Segment.ChangedRowsSince = Since;
+		}
+	}
 }
 
 void UAIPerceptionSpatialRegistry::SweepAndDiff(ESweepTimeLimit TimeLimit)
@@ -1389,6 +1563,7 @@ void UAIPerceptionSpatialRegistry::SweepAndDiff(ESweepTimeLimit TimeLimit)
 
 	uint32 PairsTested = 0;
 	int32 SweptDetectors = 0;
+	int32 VisitedDetectors = 0;
 	int32 SettledDetectors = 0;
 	int32 DeferredDetectors = 0;
 	TSet<FPerceptionTargetId> NewOverlap;
@@ -1435,14 +1610,8 @@ void UAIPerceptionSpatialRegistry::SweepAndDiff(ESweepTimeLimit TimeLimit)
 		{
 			continue;
 		}
-		if (IsDetectorSettled(Det))
-		{
-			// Its last sweep is still current.
-			Det.bSweepDeferred = false;
-			++SettledDetectors;
-			continue;
-		}
-		if (!bOutOfTime && SliceSeconds > 0.0 && SweptDetectors > 0 && (SweptDetectors % CheckEvery) == 0 && FPlatformTime::Seconds() > SliceEnd)
+		// The time limit counts every detector visited, because the settled check takes time too.
+		if (!bOutOfTime && SliceSeconds > 0.0 && VisitedDetectors > 0 && (VisitedDetectors % CheckEvery) == 0 && FPlatformTime::Seconds() > SliceEnd)
 		{
 			bOutOfTime = true;
 		}
@@ -1452,12 +1621,24 @@ void UAIPerceptionSpatialRegistry::SweepAndDiff(ESweepTimeLimit TimeLimit)
 			++DeferredDetectors;
 			continue;
 		}
+		++VisitedDetectors;
+		const bool bSettled = IsDetectorSettled(Det);
+		if (bSettled && GSpatialSettledParityCheck == 0)
+		{
+			// Its last sweep is still current.
+			Det.LastCheckedRefresh = SweepRefresh;
+			Det.bSweepDeferred = false;
+			++SettledDetectors;
+			continue;
+		}
 		++SweptDetectors;
 		Det.bSweepDeferred = false;
 		// A kept answer comes from this detector's previous sweep.
 		const uint64 PreviousSweptRefresh = Det.LastSweptRefresh;
-		const bool bDetectorKeptSinceSweep = PreviousSweptRefresh != 0 && IsKeptSinceSweep(Det, PreviousSweptRefresh);
+		// The settled parity check queries every pair again and reuses no kept answer.
+		const bool bDetectorKeptSinceSweep = !bSettled && PreviousSweptRefresh != 0 && IsKeptSinceSweep(Det, PreviousSweptRefresh);
 		Det.LastSweptRefresh = SweepRefresh;
+		Det.LastCheckedRefresh = SweepRefresh;
 		Det.bForceSweep = false;
 
 		NewOverlap.Reset();
@@ -1567,6 +1748,14 @@ void UAIPerceptionSpatialRegistry::SweepAndDiff(ESweepTimeLimit TimeLimit)
 			}
 		}
 
+		if (bSettled && (NewOverlap.Num() != Det.ComputedOverlap.Num() || !NewOverlap.Includes(Det.ComputedOverlap)))
+		{
+			UE_LOGF(LogAIPerceptionSpatial, Error,
+				"SettledParityCheck: %ls was settled and kept %d overlapping emitter(s), but a fresh sweep finds %d. "
+				"The settled check missed a change since its last check.",
+				*GetNameSafe(Det.Target.GetObject()), Det.ComputedOverlap.Num(), NewOverlap.Num());
+		}
+
 		// Against the DELIVERED set, not the previous geometry, so a dropped transition re-queues.
 		for (const FPerceptionTargetId& EmitterId : NewOverlap)
 		{
@@ -1615,6 +1804,8 @@ void UAIPerceptionSpatialRegistry::SweepAndDiff(ESweepTimeLimit TimeLimit)
 	SET_DWORD_STAT(STAT_AIPS_SettledDetectors, SettledDetectors);
 	NumDeferredDetectors = DeferredDetectors;
 	SET_DWORD_STAT(STAT_AIPS_DeferredDetectors, DeferredDetectors);
+
+	UpdateChangedRowsSince();
 }
 
 void UAIPerceptionSpatialRegistry::DispatchTransitions(ESweepTimeLimit TimeLimit)

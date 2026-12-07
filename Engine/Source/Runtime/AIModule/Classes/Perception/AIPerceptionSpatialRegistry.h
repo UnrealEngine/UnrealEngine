@@ -294,6 +294,9 @@ USTRUCT()
 struct FPerceptionSpatialEmitterRow : public FPerceptionSpatialRow
 {
 	GENERATED_BODY()
+
+	/** RefreshCount when this row was last added or not yet kept long enough. */
+	uint64 LastUnsettledRefresh = 0;
 };
 
 /** Cull data for four emitter rows, laid out so a detector can test all four at once with SIMD. */
@@ -347,6 +350,15 @@ struct FPerceptionSpatialEmitterSegment
 	/** RefreshCount when a row was last added, removed, or not yet kept long enough. */
 	uint64 LastUnsettledRefresh = 0;
 
+	/** Indices of the rows whose LastUnsettledRefresh is at least ChangedRowsSince. Only valid while bChangedRowsComplete is true. */
+	TArray<int32> ChangedRows;
+
+	/** Oldest refresh ChangedRows covers. A detector last checked before it cannot use ChangedRows. */
+	uint64 ChangedRowsSince = 0;
+
+	/** Whether ChangedRows lists every changed row. False when the list went over AI.PerceptionSpatial.MaxChangedRowsPerSegment. */
+	bool bChangedRowsComplete = false;
+
 	int32 Num() const { return Rows.Num(); }
 };
 
@@ -366,6 +378,9 @@ struct FPerceptionSpatialDetectorRow : public FPerceptionSpatialRow
 
 	/** RefreshCount at this detector's last sweep, or 0 before its first sweep. */
 	uint64 LastSweptRefresh = 0;
+
+	/** RefreshCount when ComputedOverlap was last confirmed current, by a sweep or by the settled check. */
+	uint64 LastCheckedRefresh = 0;
 
 	/** Whether the next sweep must run for this detector, even when it is settled. */
 	bool bForceSweep = false;
@@ -629,8 +644,14 @@ private:
 	/** Diff each swept detector's geometry overlap against what it has been told, into LastTransitions. */
 	void SweepAndDiff(ESweepTimeLimit TimeLimit);
 
-	/** Whether nothing Det reads has changed since its last sweep. A new sweep then finds the same overlap. */
+	/** Whether nothing that can change Det's overlap has changed since its last check. A new sweep then finds the same overlap. */
 	bool IsDetectorSettled(const FPerceptionSpatialDetectorRow& Det) const;
+
+	/** Whether no row in ChangedRows that changed since Det's last check can enter or leave Det's overlap. False when the list is incomplete or starts after Det's last check. */
+	bool AreChangedRowsOutOfReach(const FPerceptionSpatialDetectorRow& Det, const FPerceptionSpatialEmitterSegment& Segment) const;
+
+	/** Rebuild each segment's ChangedRowsSince from the oldest check among the swept detectors that match it. */
+	void UpdateChangedRowsSince();
 
 	/** Rebuild a segment's cull blocks and resolved-row count from its rows. */
 	static void PackSegment(FPerceptionSpatialEmitterSegment& Segment);
