@@ -13,6 +13,7 @@
 #include "Editor.h"
 #include "HAL/FileManager.h"
 #include "Logging/LogScopedVerbosityOverride.h"
+#include "Logging/LogSuppressionInterface.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Misc/App.h"
@@ -49,6 +50,12 @@ UNiagaraEditApiCompilation* Api()
 
 const TCHAR* FountainPath = TEXT("/Niagara/DefaultAssets/Templates/Emitters/Fountain.Fountain");
 const float CompileTimeoutSeconds = 300.0f;
+
+/** A failed compile logs its errors to LogNiagara as a warning, and this module can only reach that category by name. */
+FLogCategoryBase* NiagaraLogCategory()
+{
+	return const_cast<FLogCategoryBase*>(FLogSuppressionInterface::Get().FindCategory(FName(TEXT("LogNiagara"))));
+}
 
 /** Writes zero to every sprite size input, so the particles still spawn but draw at zero size. */
 int32 ZeroSpriteSizeInputs(UNiagaraScript& Script)
@@ -295,8 +302,14 @@ void FNiagaraEditApiCompilationSpec::Define()
 			return;
 		}
 		SpawnRateInput->SetCustomExpression(TEXT("this_is_not_hlsl ++ ;"));
+		FLogCategoryBase* NiagaraLog = NiagaraLogCategory();
+		if (!TestNotNull(TEXT("LogNiagara is registered"), NiagaraLog))
+		{
+			return;
+		}
 		// The compiler's error log is expected here, and its shader error lines would read as real failures in the test output.
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogNiagaraCompiler, ELogVerbosity::Fatal);
+		FLogScopedVerbosityOverride QuietNiagaraLog(NiagaraLog, ELogVerbosity::Error);
 
 		const FNiagaraEditApiCompileState Result = Api()->Compile(System.Get(), false, CompileTimeoutSeconds);
 		TestEqual(TEXT("The compile fails"), Result.Status, ENiagaraEditApiCompileStatus::Failed);
@@ -388,8 +401,14 @@ void FNiagaraEditApiCompilationSpec::Define()
 		}
 		SpawnRateInput->SetCustomExpression(TEXT("this_is_not_hlsl ++ ;"));
 		TestTrue(TEXT("The edit dirties the package"), Package->IsDirty());
+		FLogCategoryBase* NiagaraLog = NiagaraLogCategory();
+		if (!TestNotNull(TEXT("LogNiagara is registered"), NiagaraLog))
+		{
+			return;
+		}
 		// The compiler's error log is expected here.
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogNiagaraCompiler, ELogVerbosity::Fatal);
+		FLogScopedVerbosityOverride QuietNiagaraLog(NiagaraLog, ELogVerbosity::Error);
 		const FNiagaraEditApiCompileState Failed = Api()->Save(System.Get(), CompileTimeoutSeconds);
 		TestEqual(TEXT("The broken system fails to compile"), Failed.Status, ENiagaraEditApiCompileStatus::Failed);
 		TestTrue(TEXT("Nothing is saved, so the package stays dirty"), Package->IsDirty());

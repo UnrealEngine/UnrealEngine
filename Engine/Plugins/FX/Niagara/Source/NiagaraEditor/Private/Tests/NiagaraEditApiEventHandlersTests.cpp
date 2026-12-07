@@ -186,6 +186,8 @@ void FNiagaraEditApiEventHandlersSpec::Define()
 			"    raise AssertionError('A removed handler remained editable')\n"), *System->GetPathName());
 		// Isolate console state and keep assertions enabled regardless of interpreter settings.
 		PythonCommand.Command = FString::Printf(TEXT("exec(compile(\"%s\", \"<NiagaraEventHandlerTest>\", \"exec\", optimize=0), {})"), *PythonSource.ReplaceCharWithEscapedChar());
+		// The removed-handler check raises on purpose, and the script exception it throws is logged as a warning.
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogScript, ELogVerbosity::Error);
 		if (!TestTrue(TEXT("Python can discover and edit handlers"), Python->ExecPythonCommandEx(PythonCommand)))
 		{
 			for (const FPythonLogOutputEntry& Entry : PythonCommand.LogOutput)
