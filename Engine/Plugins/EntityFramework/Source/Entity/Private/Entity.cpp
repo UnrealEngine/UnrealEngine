@@ -962,6 +962,188 @@ namespace UE::Entity::Private
 			CleanupComponentsLegacy(Entity);
 		}
 	}
+
+#if WITH_EDITOR
+	/**
+	 * Tracks active cook-save detachments on the game thread so that overlapping cook saves
+	 * (e.g. UPackage::SaveAsync or UPackage::SaveConcurrent saving multiple streaming cells
+	 * sharing a prefab CDO or an outer entity) keep external packages detached until the last
+	 * overlapping save completes PostSaveRoot.
+	 */
+	struct FExternalPackageCookDetachTracker
+	{
+		static FExternalPackageCookDetachTracker& Get()
+		{
+			static FExternalPackageCookDetachTracker Instance;
+			return Instance;
+		}
+
+		void BeginRootSave(const verse::entity* RootEntity)
+		{
+			check(IsInGameThread());
+			++ActiveRootSaveCounts.FindOrAdd(TObjectKey<const verse::entity>(RootEntity), 0);
+		}
+
+		/** Returns false if PostSaveRoot was called without a matching PreSaveRoot (e.g. UPackage::SaveConcurrent after failed ValidatePackage). */
+		bool EndRootSave(const verse::entity* RootEntity)
+		{
+			check(IsInGameThread());
+			const TObjectKey<const verse::entity> Key(RootEntity);
+			if (int32* Count = ActiveRootSaveCounts.Find(Key))
+			{
+				if (--(*Count) == 0)
+				{
+					ActiveRootSaveCounts.Remove(Key);
+				}
+				return true;
+			}
+			return false;
+		}
+
+		void Detach(verse::entity* Entity)
+		{
+			check(IsInGameThread());
+			const TObjectKey<const verse::entity> Key(Entity);
+			if (int32* Count = DetachCounts.Find(Key))
+			{
+				++(*Count);
+			}
+			else if (Entity->IsPackageExternal())
+			{
+				DetachCounts.Add(Key, 1);
+				Entity->DetachExternalPackage();
+			}
+		}
+
+		void DetachIfEditorOnly(verse::entity* Entity)
+		{
+			check(IsInGameThread());
+			const TObjectKey<const verse::entity> Key(Entity);
+			if (int32* Count = DetachCounts.Find(Key))
+			{
+				++(*Count);
+			}
+			else if (const UPackage* ExternalPackage = Entity->GetExternalPackage(); ExternalPackage && ExternalPackage->HasAnyPackageFlags(PKG_EditorOnly))
+			{
+				DetachCounts.Add(Key, 1);
+				Entity->DetachExternalPackage();
+			}
+		}
+
+		void Reattach(verse::entity* Entity)
+		{
+			check(IsInGameThread());
+			const TObjectKey<const verse::entity> Key(Entity);
+			if (int32* Count = DetachCounts.Find(Key))
+			{
+				if (--(*Count) == 0)
+				{
+					DetachCounts.Remove(Key);
+					Entity->ReattachExternalPackage();
+				}
+			}
+		}
+
+		/** Returns true when this is the first active cook save entering the CDO (so its subtree must be detached). */
+		bool EnterCDO(const verse::entity* PrefabCDO)
+		{
+			check(IsInGameThread());
+			int32& Count = ActiveCDOSaveCounts.FindOrAdd(TObjectKey<const verse::entity>(PrefabCDO), 0);
+			return ++Count == 1;
+		}
+
+		/** Returns true when this is the last active cook save leaving the CDO (so its subtree must be reattached). */
+		bool LeaveCDO(const verse::entity* PrefabCDO)
+		{
+			check(IsInGameThread());
+			const TObjectKey<const verse::entity> Key(PrefabCDO);
+			if (int32* Count = ActiveCDOSaveCounts.Find(Key))
+			{
+				if (--(*Count) == 0)
+				{
+					ActiveCDOSaveCounts.Remove(Key);
+					return true;
+				}
+			}
+			return false;
+		}
+
+	private:
+		TMap<TObjectKey<const verse::entity>, int32> ActiveRootSaveCounts;
+		TMap<TObjectKey<const verse::entity>, int32> DetachCounts;
+		TMap<TObjectKey<const verse::entity>, int32> ActiveCDOSaveCounts;
+	};
+
+	static verse::entity* FindArchetypeCDO(TNotNull<const verse::entity*> Entity)
+	{
+		if (const verse::entity* Archetype = Cast<verse::entity>(Entity->GetArchetype()))
+		{
+			// Discrete prefab children (e.g. House.Door whose archetype is Default__House_C:Door) have a
+			// non-CDO archetype; walk up to its outermost CDO so the whole prefab hierarchy (including
+			// sibling CDO subobjects imported via GetCDOSubobjects) is detached.
+			if (verse::entity* PrefabCDO = Cast<verse::entity>(Archetype->GetOutermostObject()))
+			{
+				if (PrefabCDO != Entity->GetOutermostObject()
+					&& PrefabCDO->HasAllFlags(RF_ClassDefaultObject)
+					&& PrefabCDO->GetClass() != verse::entity::StaticClass())
+				{
+					return PrefabCDO;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	static void PreSaveFromRootInternal(TNotNull<verse::entity*> Entity, FObjectPreSaveRootContext ObjectSaveContext)
+	{
+		FExternalPackageCookDetachTracker& Tracker = FExternalPackageCookDetachTracker::Get();
+
+		if (Entity->HasAllFlags(RF_ClassDefaultObject))
+		{
+			if (!Tracker.EnterCDO(Entity))
+			{
+				return;
+			}
+		}
+
+		if (verse::entity* PrefabCDO = FindArchetypeCDO(Entity))
+		{
+			PreSaveFromRootInternal(PrefabCDO, ObjectSaveContext);
+		}
+
+		FEntitySerializedDataAccess::ForEachOwnedEntity(Entity, [&Tracker, &ObjectSaveContext](verse::entity* OwnedEntity)
+		{
+			PreSaveFromRootInternal(OwnedEntity, ObjectSaveContext);
+			Tracker.Detach(OwnedEntity);
+			return EIteration::Continue;
+		});
+	}
+
+	static void PostSaveFromRootInternal(TNotNull<verse::entity*> Entity, FObjectPostSaveRootContext ObjectSaveContext)
+	{
+		FExternalPackageCookDetachTracker& Tracker = FExternalPackageCookDetachTracker::Get();
+
+		if (Entity->HasAllFlags(RF_ClassDefaultObject))
+		{
+			if (!Tracker.LeaveCDO(Entity))
+			{
+				return;
+			}
+		}
+
+		if (verse::entity* PrefabCDO = FindArchetypeCDO(Entity))
+		{
+			PostSaveFromRootInternal(PrefabCDO, ObjectSaveContext);
+		}
+
+		FEntitySerializedDataAccess::ForEachOwnedEntity(Entity, [&Tracker, &ObjectSaveContext](verse::entity* OwnedEntity)
+		{
+			PostSaveFromRootInternal(OwnedEntity, ObjectSaveContext);
+			Tracker.Reattach(OwnedEntity);
+			return EIteration::Continue;
+		});
+	}
+#endif // WITH_EDITOR
 } // UE::Entity::Private
 
 namespace verse {
@@ -2286,21 +2468,22 @@ void entity::PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext)
 #if WITH_EDITOR
 	if (ObjectSaveContext.IsCooking())
 	{
-		if (verse::entity* Prefab = Cast<verse::entity>(GetArchetype()))
+		using namespace UE::Entity::Private;
+		FExternalPackageCookDetachTracker& Tracker = FExternalPackageCookDetachTracker::Get();
+		Tracker.BeginRootSave(this);
+
+		// When saving a detached root entity (such as a streaming cell root whose outer stays in another
+		// package), PackageHarvester imports its outer chain and each outer's class CDO subobjects.
+		for (entity* OuterEntity = Cast<entity>(GetOuter()); OuterEntity; OuterEntity = Cast<entity>(OuterEntity->GetOuter()))
 		{
-			// only invoke for the CDO so that the CDO trickles it down
-			if (Prefab->HasAllFlags(RF_ClassDefaultObject) && Prefab->GetClass() != StaticClass())
+			Tracker.DetachIfEditorOnly(OuterEntity);
+			if (entity* OuterPrefabCDO = FindArchetypeCDO(OuterEntity))
 			{
-				Prefab->PreSaveFromRoot(ObjectSaveContext);
+				PreSaveFromRootInternal(OuterPrefabCDO, ObjectSaveContext);
 			}
 		}
 
-		FEntitySerializedDataAccess::ForEachOwnedEntity(this, [&ObjectSaveContext](entity* Entity)
-		{
-			Entity->PreSaveFromRoot(ObjectSaveContext);
-			Entity->DetachExternalPackage();
-			return EIteration::Continue;
-		});
+		PreSaveFromRootInternal(this, ObjectSaveContext);
 	}
 #endif
 }
@@ -2310,21 +2493,23 @@ void entity::PostSaveFromRoot(FObjectPostSaveRootContext ObjectSaveContext)
 #if WITH_EDITOR
 	if (ObjectSaveContext.IsCooking())
 	{
-		if (verse::entity* Prefab = Cast<verse::entity>(GetArchetype()))
+		using namespace UE::Entity::Private;
+		FExternalPackageCookDetachTracker& Tracker = FExternalPackageCookDetachTracker::Get();
+		if (!Tracker.EndRootSave(this))
 		{
-			// only invoke for the CDO so that the CDO trickles it down
-			if (Prefab->HasAllFlags(RF_ClassDefaultObject) && Prefab->GetClass() != StaticClass())
-			{
-				Prefab->PostSaveFromRoot(ObjectSaveContext);
-			}
+			return;
 		}
 
-		FEntitySerializedDataAccess::ForEachOwnedEntity(this, [&ObjectSaveContext](entity* Entity)
+		PostSaveFromRootInternal(this, ObjectSaveContext);
+
+		for (entity* OuterEntity = Cast<entity>(GetOuter()); OuterEntity; OuterEntity = Cast<entity>(OuterEntity->GetOuter()))
 		{
-			Entity->PostSaveFromRoot(ObjectSaveContext);
-			Entity->ReattachExternalPackage();
-			return EIteration::Continue;
-		});
+			if (entity* OuterPrefabCDO = FindArchetypeCDO(OuterEntity))
+			{
+				PostSaveFromRootInternal(OuterPrefabCDO, ObjectSaveContext);
+			}
+			Tracker.Reattach(OuterEntity);
+		}
 	}
 #endif
 }

@@ -4,6 +4,9 @@
 
 #include "EntityStreamingCellAsset.generated.h"
 
+class FObjectPreSaveRootContext;
+class FObjectPostSaveRootContext;
+
 UCLASS()
 class UEntityStreamingCellAsset : public UObject
 {
@@ -12,4 +15,9 @@ class UEntityStreamingCellAsset : public UObject
 public:
 	UPROPERTY()
 	TArray<TObjectPtr<UObject>> Entities;
+
+#if WITH_EDITOR
+	virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
+	virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
+#endif
 };
