@@ -2187,7 +2187,7 @@ void UNiagaraStackFunctionInput::GetAvailableDynamicInputs(TArray<UNiagaraScript
 	}
 
 	UNiagaraScratchPadViewModel* ScratchPadViewModel = GetSystemViewModel()->GetScriptScratchPadViewModel();
-	const UNiagaraEmitter* StackEmitter = GetEmitterViewModel().IsValid() ? GetEmitterViewModel()->GetEmitter().Emitter : nullptr;
+	const UNiagaraEmitter* StackEmitter = GetEmitterViewModel().IsValid() ? GetEmitterViewModel()->GetEmitter().Emitter.Get() : nullptr;
 	for (TSharedRef<FNiagaraScratchPadScriptViewModel> ScratchPadScriptViewModel : ScratchPadViewModel->GetScriptViewModels())
 	{
 		if (ScratchPadViewModel->CanStackCallScript(ScratchPadScriptViewModel->GetOriginalScript(), StackEmitter) && MatchesInputType(ScratchPadScriptViewModel->GetOriginalScript()))
@@ -2862,7 +2862,7 @@ void UNiagaraStackFunctionInput::DeleteInput()
 		TSharedRef<FNiagaraSystemViewModel> CachedSysViewModel = GetSystemViewModel();
 		const FNiagaraVariable Var(GetInputType(), GetInputParameterHandle().GetName());
 		// Read first, as the removal can refresh this input and clear its emitter view model.
-		UNiagaraEmitter* Emitter = GetEmitterViewModel().IsValid() ? GetEmitterViewModel()->GetEmitter().Emitter : nullptr;
+		UNiagaraEmitter* Emitter = GetEmitterViewModel().IsValid() ? GetEmitterViewModel()->GetEmitter().Emitter.Get() : nullptr;
 		bool bCleared = false;
 		if (!UE::Niagara::AssetOperations::RemoveSetParametersEntry(CachedSysViewModel->GetSystem(), *NodeAssignment, Var, false, &bCleared))
 		{
