@@ -13,6 +13,7 @@ public class NessUObjectTests : TestModuleRules
 				TestShortName = "NessUObject",
 				ReportType = "testdata"
 			};
+			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Linux);
 
 			string PlatformCompilationArgs;
 			foreach (var Platform in UnrealTargetPlatform.GetValidPlatforms())
@@ -22,6 +23,7 @@ public class NessUObjectTests : TestModuleRules
 			}
 
 			TestMetadata.PlatformTags.Add(UnrealTargetPlatform.Win64, "[Ness]");
+			TestMetadata.PlatformTags.Add(UnrealTargetPlatform.Linux, "[Ness]");
 		}
 	}
 	public NessUObjectTests(ReadOnlyTargetRules Target) : base(Target, true)

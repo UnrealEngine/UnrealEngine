@@ -4,5 +4,6 @@
   <Property Name="TestNames" Value="$(TestNames);NessUObject" />
   <Extend Name="RunAllTests">
     <Expand Name="DeployAndTest" Platform="Win64" TestName="NessUObject" ShortName="NessUObject" TargetName="NessUObjectTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" Tags="[Ness]" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Linux" TestName="NessUObject" ShortName="NessUObject" TargetName="NessUObjectTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" Tags="[Ness]" ExtraCompilationArgs="-allmodules" />
   </Extend>
 </BuildGraph>

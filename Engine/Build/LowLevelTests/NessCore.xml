@@ -4,5 +4,6 @@
   <Property Name="TestNames" Value="$(TestNames);NessCore" />
   <Extend Name="RunAllTests">
     <Expand Name="DeployAndTest" Platform="Win64" TestName="NessCore" ShortName="NessCore" TargetName="NessCoreTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" Tags="[Ness]" ExtraCompilationArgs="-allmodules" />
+    <Expand Name="DeployAndTest" Platform="Linux" TestName="NessCore" ShortName="NessCore" TargetName="NessCoreTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" Tags="[Ness]" ExtraCompilationArgs="-allmodules" />
   </Extend>
 </BuildGraph>
