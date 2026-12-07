@@ -209,6 +209,11 @@ namespace ModelVariants
 			{ OutputRole::Scores, { TEXT("scores"), UE::NNE::FTensorShape::Make({1, 46104, 2}) } },
 			{ OutputRole::Boxes,  { TEXT("boxes"),  UE::NNE::FTensorShape::Make({1, 46104, 4}) } },
 		},
+		// Marker tolerant ONNX and CoreML variant (3,000 detections, explicit output tensor names)
+		{
+			{ OutputRole::Scores, { TEXT("scores"), UE::NNE::FTensorShape::Make({1, 3000, 2}) } },
+			{ OutputRole::Boxes,  { TEXT("boxes"),  UE::NNE::FTensorShape::Make({1, 3000, 4}) } },
+		},
 	};
 
 	static const TArray<FModelVariant> Headpose =

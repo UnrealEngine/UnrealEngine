@@ -116,6 +116,9 @@ namespace UE::MetaHuman::Pipeline
 			const TMap<ETrackerType, TArray<UE::NNE::FTensorShape>>& OutputValidationMap,
 			const TMap<TSharedPtr<UE::NNE::IModelInstanceRunSync>, ETrackerType>& TrackerTypeMap);
 
+		// Face detector anchor counts (dimension 1 of the {1, N, 2} scores and {1, N, 4} boxes outputs) that CheckTrackers accepts.
+		static constexpr int32 SupportedDetectorOutputCounts[] = { 4212, 3000 };
+
 		int32 TrackerInputSizeX = 256;
 		int32 TrackerInputSizeY = 256;
 

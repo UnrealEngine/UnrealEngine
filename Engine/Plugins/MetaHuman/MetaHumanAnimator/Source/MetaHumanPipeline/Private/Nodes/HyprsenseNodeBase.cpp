@@ -180,6 +180,26 @@ namespace UE::MetaHuman::Pipeline
 			check(Shapes != nullptr);
 			if (OutputTensorDesc.Num() == Shapes->Num())
 			{
+				// The face detector may have any of the supported anchor counts, which is read from the first (scores) output.
+				// Both detector outputs must then match that count.
+				const bool bIsFaceDetector = (Tuple.Value == ETrackerType::FaceDetector);
+				int32 DetectorCount = SupportedDetectorOutputCounts[0];
+				if (bIsFaceDetector && OutputTensorDesc.Num() > 0)
+				{
+					TConstArrayView<int32> ScoresShapeData = OutputTensorDesc[0].GetShape().GetData();
+					if (ScoresShapeData.Num() == 3)
+					{
+						for (const int32 SupportedCount : SupportedDetectorOutputCounts)
+						{
+							if (ScoresShapeData[1] == SupportedCount)
+							{
+								DetectorCount = SupportedCount;
+								break;
+							}
+						}
+					}
+				}
+
 				for (int32 ShapeInd = 0; ShapeInd < Shapes->Num(); ++ShapeInd)
 				{
 					TConstArrayView<uint32> ShapeDataExpected = (*Shapes)[static_cast<uint32>(ShapeInd)].GetData();
@@ -202,7 +222,13 @@ namespace UE::MetaHuman::Pipeline
 						{
 							for (int32 ShapeDataInd = 0; ShapeDataInd < ShapeData.Num(); ++ShapeDataInd)
 							{
-								if (static_cast<int32>(ShapeDataExpected[ShapeDataInd]) != ShapeData[ShapeDataInd])
+								int32 ExpectedValue = static_cast<int32>(ShapeDataExpected[ShapeDataInd]);
+								if (bIsFaceDetector && ShapeDataInd == 1)
+								{
+									ExpectedValue = DetectorCount;
+								}
+
+								if (ExpectedValue != ShapeData[ShapeDataInd])
 								{
 									EErrorCode = ErrorCode::InvalidTracker;
 									ErrorMessage = TrackerName + TEXT(" tracker number of outputs is incorrect");
@@ -273,12 +299,24 @@ namespace UE::MetaHuman::Pipeline
 			DetectorInputArray = WarpAffineBilinear(OrgImg, Input.Width, Input.Height, iTransform, DetectorInputSizeX, DetectorInputSizeY, true);
 
 			// Output
-			const int32 OutSize = 4212;
+			int32 OutSize = SupportedDetectorOutputCounts[0];
 			TArray<float, TAlignedHeapAllocator<64>> Scores{}, Boxes{};
 
 			EFFECTIVE_TRACKER(FaceDetector);
 			if (EffectiveFaceDetector.IsValid())
 			{
+				// The anchor count is read from the model rather than cached in a member, since adding a member to this public class would change its layout.
+				// CheckTrackers has already rejected unsupported counts.
+				TConstArrayView<FTensorDesc> DetectorOutputDescs = EffectiveFaceDetector->GetOutputTensorDescs();
+				if (DetectorOutputDescs.Num() > 0)
+				{
+					TConstArrayView<int32> ScoresShapeData = DetectorOutputDescs[0].GetShape().GetData();
+					if (ScoresShapeData.Num() == 3)
+					{
+						OutSize = ScoresShapeData[1];
+					}
+				}
+
 				Scores.SetNumUninitialized(1 * OutSize * 2);
 				Boxes.SetNumUninitialized(1 * OutSize * 4);
 				TArray<FTensorBindingCPU> Inputs = { {(void*)DetectorInputArray.GetData(), DetectorInputArray.Num() * sizeof(float)} };
