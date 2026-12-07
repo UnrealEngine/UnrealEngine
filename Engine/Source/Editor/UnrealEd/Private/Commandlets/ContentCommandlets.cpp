@@ -128,11 +128,36 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 	TArray<FString> Unused;
 	bool bExplicitPackages = !PackageNames.IsEmpty();
 
+	// Adds every package found under each folder in PackageFolderArg (folders separated by '+')
+	auto AddPackagesInFolders = [&PackageNames](const FString& PackageFolderArg)
+	{
+		const int32 NumPackagesBefore = PackageNames.Num();
+
+		TArray<FString> PackageFolders;
+		PackageFolderArg.ParseIntoArray(PackageFolders, TEXT("+"));
+		for (FString& PackageFolder : PackageFolders)
+		{
+			FPaths::NormalizeDirectoryName(PackageFolder);
+
+			TArray<FString> FilesInPackageFolder;
+			FPackageName::FindPackagesInDirectory(FilesInPackageFolder, PackageFolder);
+			for( int32 FileIndex = 0; FileIndex < FilesInPackageFolder.Num(); FileIndex++ )
+			{
+				FString PackageFile(FilesInPackageFolder[FileIndex]);
+				FPaths::MakeStandardFilename(PackageFile);
+				PackageNames.Add( *PackageFile );
+			}
+		}
+
+		UE_CLOGF(PackageNames.Num() == NumPackagesBefore, LogContentCommandlet, Warning, "Failed to find any packages in folder: '%ls'", *PackageFolderArg);
+	};
+
 	// Check to see if we have an explicit list of packages
 	for( int32 SwitchIdx = 0; SwitchIdx < Switches.Num(); SwitchIdx++ )
 	{
 		FString Package;
 		FString PackageFolderArg;
+		FString PackageFolderFile;
 		FString Maps;
 		FString File;
 		FString CollectionArg;
@@ -154,24 +179,36 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 		else if( FParse::Value( *CurrentSwitch, TEXT( "PACKAGEFOLDER="), PackageFolderArg) )
 		{
 			// Allow support for -PACKAGEFOLDER=Value1+Value2+Value3
-			TArray<FString> PackageFolders;
-			PackageFolderArg.ParseIntoArray(PackageFolders, TEXT("+"));
-			for (FString& PackageFolder : PackageFolders)
-			{
-				FPaths::NormalizeDirectoryName(PackageFolder);
-
-				TArray<FString> FilesInPackageFolder;
-				FPackageName::FindPackagesInDirectory(FilesInPackageFolder, PackageFolder);
-				for( int32 FileIndex = 0; FileIndex < FilesInPackageFolder.Num(); FileIndex++ )
-				{
-					FString PackageFile(FilesInPackageFolder[FileIndex]);
-					FPaths::MakeStandardFilename(PackageFile);
-					PackageNames.Add( *PackageFile );
-				}
-			}
-
-			UE_CLOGF(PackageNames.IsEmpty(), LogContentCommandlet, Warning, "Failed to find any packages in folder: '%ls'", *PackageFolderArg);
+			AddPackagesInFolders(PackageFolderArg);
 			bExplicitPackages = true;
+		}
+		else if (FParse::Value(*CurrentSwitch, TEXT("PACKAGEFOLDERFILE="), PackageFolderFile))
+		{
+			// -PACKAGEFOLDERFILE=Path/To/Folders.txt: a text file with one package folder per line,
+			// each handled the same as a -PACKAGEFOLDER= value. Blank lines and lines starting with ';' or '#' are ignored.
+			TArray<FString> Lines;
+			if (FFileHelper::LoadFileToStringArray(Lines, *PackageFolderFile))
+			{
+				int32 NumFolders = 0;
+				for (FString& Line : Lines)
+				{
+					Line.TrimStartAndEndInline();
+					if (Line.IsEmpty() || Line.StartsWith(TEXT(";")) || Line.StartsWith(TEXT("#")))
+					{
+						continue;
+					}
+
+					AddPackagesInFolders(Line);
+					++NumFolders;
+				}
+
+				UE_LOGF(LogContentCommandlet, Display, "Loaded %d package folders from %ls", NumFolders, *PackageFolderFile);
+				bExplicitPackages = true;
+			}
+			else
+			{
+				UE_LOGF(LogContentCommandlet, Error, "Failed to load package folder file %ls", *PackageFolderFile);
+			}
 		}
 		else if (FParse::Value(*CurrentSwitch, TEXT("MAP="), Maps))
 		{
