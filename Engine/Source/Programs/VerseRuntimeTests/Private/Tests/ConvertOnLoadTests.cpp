@@ -17,7 +17,7 @@
 #include "VerseRuntimeTests.ConvertOnLoad.serialize_me.gen.ipp"
 #include "VerseRuntimeTests.ConvertOnLoad.some_class.gen.ipp"
 #include "VerseVM/VBPVMDynamicProperty.h"
-#include "VerseVM/VBPVMFunctionProperty.h"
+#include "VerseVM/LegacyFunctionProperty.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMEnumeration.h"
 #include "VerseVM/VVMFunction.h"
@@ -372,7 +372,7 @@ void FVerseVMConvertOnLoadTestFixture::Define()
 
 				const FUtf8StringView ScopePath = UTF8TEXTVIEW("/Verse.org/Tests/VerseRuntimeTests/ConvertOnLoad");
 				Property->SetPropertyValue_InContainer(BPVMObject,
-					FVerseFunctionRef(
+					Verse::FLegacyFunction(
 						ConvertOnLoadModule,
 						Verse::Names::VerseFuncToUEFName(FString(Verse::Names::GetDecoratedName(ScopePath, DecoratedFunctionName)))));
 			};

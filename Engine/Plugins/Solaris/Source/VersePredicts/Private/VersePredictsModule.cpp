@@ -3533,7 +3533,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		UClass* SelfClass = Self->GetClass();
 		const FVersePredictsID FuncNameStringID = Node.Cells.FindChecked(Call.FuncID).Func.FuncNameStringID;
 		const FName FuncName{StringCast<TCHAR>(*StringCellValue(Node.Cells, FuncNameStringID)).Get()};
-		UFunction* Function = FVerseFunctionRef::FindFunction(SelfClass, FuncName);
+		UFunction* Function = Verse::FLegacyFunction::FindFunction(SelfClass, FuncName);
 		if (!Function)
 		{
 			return;

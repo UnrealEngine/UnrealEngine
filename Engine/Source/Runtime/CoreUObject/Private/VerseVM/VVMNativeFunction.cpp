@@ -1,10 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VerseVM/VVMNativeFunction.h"
-#include "Misc/StringBuilder.h"
 #include "VerseVM/VVMNames.h"
-#include "VerseVM/VVMObjectPrinting.h"
-#include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMVerseFunction.h"
 
 #if WITH_VERSE_BPVM
@@ -16,19 +13,7 @@ FVerseFunction::FVerseFunction(verse::FExecutionContext ExecContext, UObject* In
 
 void FVerseFunction::AppendDiagnosticString(FUtf8StringBuilderBase& Builder, uint32 RecursionDepth) const
 {
-	if (UObject* Object = GetUObject())
-	{
-		// Assume that if the object is a CDO, that this is a global function.
-		if (!Object->HasAnyFlags(RF_ClassDefaultObject))
-		{
-			TSet<const void*> VisitedObjects;
-			::Verse::AppendToString(Builder, Object, ::Verse::EValueStringFormat::Diagnostic, VisitedObjects, RecursionDepth + 1);
-			Builder << UTF8TEXT(".");
-		}
-	}
-	const FName MangledFunctionName = GetFunctionName();
-	const FUtf8String DemangledFunctionName = Verse::Names::Private::DecodeName(MangledFunctionName.ToUtf8String());
-	Builder << DemangledFunctionName;
+	Value.AppendDiagnosticString(Builder, RecursionDepth);
 }
 
 #else

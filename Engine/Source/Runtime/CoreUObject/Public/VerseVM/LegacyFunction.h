@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/StringFwd.h"
 #include "Misc/NotNull.h"
 #include "Serialization/StructuredArchiveSlots.h"
 #include "UObject/UnrealType.h"
@@ -9,53 +10,53 @@
 
 struct FObjectInstancingGraph;
 
-//
-// A Verse function value as BPVM represents it: the object the function is bound to, plus the
-// mangled name of a UFunction on that object's class.
-//
-// VerseNative's FVerseFunction derives from this and adds the machinery to call one.
-// FVerseFunctionProperty is declared over this type, so anything it describes must keep this layout.
-//
-struct FVerseFunctionRef
+namespace Verse
 {
-	FVerseFunctionRef() = default;
-	FVerseFunctionRef(const FVerseFunctionRef&) = default;
+// A Verse function value as stored in uncooked assets (and the BPVM and editor builds at runtime).
+// A pair of the receiver UObject and the mangled name of a UFunction in its UClass.
+//
+// Under BPVM, FVerseFunction wraps this type.
+// FVerseFunctionProperty exposes this type to UObject reflection.
+struct FLegacyFunction
+{
+	FLegacyFunction() = default;
+	FLegacyFunction(const FLegacyFunction&) = default;
 
-	FVerseFunctionRef(UObject* InContext, const FName& InFunction)
+	FLegacyFunction(UObject* InContext, const FName& InFunction)
 		: SelfObject(InContext)
 		, FunctionName(InFunction)
 	{
 	}
 
-	FVerseFunctionRef& operator=(FVerseFunctionRef Right)
+	FLegacyFunction& operator=(FLegacyFunction Right)
 	{
 		Swap(Right);
 		return *this;
 	}
 
-	~FVerseFunctionRef()
+	~FLegacyFunction()
 	{
 		SelfObject = nullptr;
 		FunctionName = NAME_None;
 	}
 
-	void Swap(FVerseFunctionRef& Right)
+	void Swap(FLegacyFunction& Right)
 	{
 		::Swap(SelfObject, Right.SelfObject);
 		::Swap(FunctionName, Right.FunctionName);
 	}
 
-	friend bool operator==(const FVerseFunctionRef& Left, const FVerseFunctionRef& Right)
+	friend bool operator==(const FLegacyFunction& Left, const FLegacyFunction& Right)
 	{
 		return Left.SelfObject == Right.SelfObject && Left.FunctionName == Right.FunctionName;
 	}
 
-	friend uint32 GetTypeHash(const FVerseFunctionRef& Other)
+	friend uint32 GetTypeHash(const FLegacyFunction& Other)
 	{
 		return HashCombine(GetTypeHash(Other.SelfObject), GetTypeHash(Other.FunctionName));
 	}
 
-	friend void operator<<(FStructuredArchiveSlot Slot, FVerseFunctionRef& Function)
+	friend void operator<<(FStructuredArchiveSlot Slot, FLegacyFunction& Function)
 	{
 		FStructuredArchiveRecord Record = Slot.EnterRecord();
 		Record << SA_VALUE(TEXT("Object"), Function.SelfObject);
@@ -109,7 +110,7 @@ struct FVerseFunctionRef
 		return nullptr;
 	}
 
-	COREUOBJECT_API void InstanceSubobjects(FVerseFunctionRef const* DefaultFunction, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph);
+	COREUOBJECT_API void InstanceSubobjects(FLegacyFunction const* DefaultFunction, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph);
 
 	COREUOBJECT_API bool CanBeCalledFromPredicts() const;
 
@@ -137,6 +138,8 @@ struct FVerseFunctionRef
 		return FunctionName;
 	}
 
+	COREUOBJECT_API void AppendDiagnosticString(FUtf8StringBuilderBase& Builder, uint32 RecursionDepth) const;
+
 	TObjectPtr<UObject> SelfObject;
 
 	// FindFunction rewrites this in place when it resolves an unmangled name, so a pair can carry
@@ -146,6 +149,8 @@ struct FVerseFunctionRef
 
 // Needs to be declared to support compilation by VC in non-standards-compliant mode.
 // See https://docs.microsoft.com/en-us/cpp/build/reference/permissive-standards-conformance
-uint32 GetTypeHash(const FVerseFunctionRef&);
+uint32 GetTypeHash(const FLegacyFunction&);
 
-Expose_TNameOf(FVerseFunctionRef)
+} // namespace Verse
+
+Expose_TNameOf(Verse::FLegacyFunction)

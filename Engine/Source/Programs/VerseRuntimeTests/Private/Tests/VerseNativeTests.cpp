@@ -32,7 +32,7 @@
 #include "UObject/ReachabilityAnalysis.h"
 #include "UObject/VerseValueProperty.h"
 #include "Verse/VersePathRegistry.h"
-#include "VerseVM/VBPVMFunctionProperty.h"
+#include "VerseVM/LegacyFunctionProperty.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMContext.h"
@@ -308,7 +308,7 @@ static void CollectGarbageAsHangDetectionOverhead()
 // BPVM named a function value indirectly: the object it is bound to, plus the mangled name of a
 // UFunction on that object's class. For a module-scoped function that object is the module's CDO.
 // Nothing in this program was saved by BPVM, so the tests construct such a pair by hand.
-FVerseFunctionRef GetLegacyFunctionTestLibRecord()
+Verse::FLegacyFunction GetLegacyFunctionTestLibRecord()
 {
 	FString PackagePath = FString(Verse::Names::GetUPackagePathForVni<TCHAR>(TEXT("Engine"), TEXT("VerseRuntimeTests")));
 	UPackage* Package = FindObjectChecked<UPackage>(nullptr, *PackagePath);
@@ -317,14 +317,14 @@ FVerseFunctionRef GetLegacyFunctionTestLibRecord()
 	TUtf8StringBuilder<64> VerseScopePath = WriteToUtf8String<64>(UTF8TEXTVIEW("/Verse.org/Tests/VerseRuntimeTests"), "/", UTF8TEXTVIEW("FunctionTestLib"));
 	TUtf8StringBuilder<Verse::Names::DefaultNameLength> DecoratedName = Verse::Names::GetDecoratedName(VerseScopePath.ToView(), UTF8TEXTVIEW("the_function(:int,:?int)"));
 
-	return FVerseFunctionRef(
+	return Verse::FLegacyFunction(
 		FunctionTestLibClass->GetDefaultObject(),
 		Verse::Names::VerseFuncToUEFName(FString(DecoratedName)));
 }
 
 // As above, but for FunctionTestLib.NestedLib.the_nested_function, whose module class name is
 // flattened from two path segments rather than one.
-FVerseFunctionRef GetLegacyNestedFunctionRecord()
+Verse::FLegacyFunction GetLegacyNestedFunctionRecord()
 {
 	FString PackagePath = FString(Verse::Names::GetUPackagePathForVni<TCHAR>(TEXT("Engine"), TEXT("VerseRuntimeTests")));
 	UPackage* Package = FindObjectChecked<UPackage>(nullptr, *PackagePath);
@@ -333,14 +333,14 @@ FVerseFunctionRef GetLegacyNestedFunctionRecord()
 	TUtf8StringBuilder<96> VerseScopePath = WriteToUtf8String<96>(UTF8TEXTVIEW("/Verse.org/Tests/VerseRuntimeTests"), "/", UTF8TEXTVIEW("FunctionTestLib/NestedLib"));
 	TUtf8StringBuilder<Verse::Names::DefaultNameLength> DecoratedName = Verse::Names::GetDecoratedName(VerseScopePath.ToView(), UTF8TEXTVIEW("the_nested_function(:int,:?int)"));
 
-	return FVerseFunctionRef(
+	return Verse::FLegacyFunction(
 		NestedLibClass->GetDefaultObject(),
 		Verse::Names::VerseFuncToUEFName(FString(DecoratedName)));
 }
 
 // As above, but for FunctionTestLib.the_native_function, which is implemented in C++ and takes a
 // flat parameter list, so it runs on a VNativeProcedure rather than on compiled bytecode.
-FVerseFunctionRef GetLegacyNativeFunctionRecord()
+Verse::FLegacyFunction GetLegacyNativeFunctionRecord()
 {
 	FString PackagePath = FString(Verse::Names::GetUPackagePathForVni<TCHAR>(TEXT("Engine"), TEXT("VerseRuntimeTests")));
 	UPackage* Package = FindObjectChecked<UPackage>(nullptr, *PackagePath);
@@ -349,19 +349,19 @@ FVerseFunctionRef GetLegacyNativeFunctionRecord()
 	auto VerseScopePath = WriteToUtf8String<64>(UTF8TEXTVIEW("/Verse.org/Tests/VerseRuntimeTests"), "/", UTF8TEXTVIEW("FunctionTestLib"));
 	auto DecoratedName = Verse::Names::GetDecoratedName(VerseScopePath.ToView(), UTF8TEXTVIEW("the_native_function(:int)"));
 
-	return FVerseFunctionRef(
+	return Verse::FLegacyFunction(
 		FunctionTestLibClass->GetDefaultObject(),
 		Verse::Names::VerseFuncToUEFName(FString(DecoratedName)));
 }
 
 // The pair BPVM wrote for a method rather than a module-scoped function: the object the method is
 // bound to, plus the mangled name of the UFunction for function_wrapper.call.
-FVerseFunctionRef GetLegacyMethodRecord(UObject* Wrapper)
+Verse::FLegacyFunction GetLegacyMethodRecord(UObject* Wrapper)
 {
 	auto VerseScopePath = WriteToUtf8String<96>(UTF8TEXTVIEW("/Verse.org/Tests/VerseRuntimeTests"), "/", UTF8TEXTVIEW("function_wrapper"));
 	auto DecoratedName = Verse::Names::GetDecoratedName(VerseScopePath.ToView(), UTF8TEXTVIEW("call(:int,:?int)"));
 
-	return FVerseFunctionRef(
+	return Verse::FLegacyFunction(
 		Wrapper,
 		Verse::Names::VerseFuncToUEFName(FString(DecoratedName)));
 }
@@ -376,7 +376,7 @@ FVRestValueProperty* FindTheFunctionProperty(UObject* Wrapper)
 // Serializes Record the way an asset would hold it, then drives ConvertFromType on the VRestValue
 // property with a tag claiming BPVM's property type.
 EConvertFromTypeResult ConvertLegacyFunctionRecord(
-	FVRestValueProperty* RestValueProperty, UObject* Wrapper, const FVerseFunctionRef& Record)
+	FVRestValueProperty* RestValueProperty, UObject* Wrapper, const Verse::FLegacyFunction& Record)
 {
 	TUniquePtr<FVerseFunctionProperty> LegacyProperty =
 		MakeUnique<FVerseFunctionProperty>(GetTransientPackage(), TEXT("LegacyFunctionUnderTest"));
@@ -386,7 +386,7 @@ EConvertFromTypeResult ConvertLegacyFunctionRecord(
 		FMemoryWriter Writer(Buffer);
 		FObjectAndNameAsStringProxyArchive Objects(Writer, /*bInLoadIfFindFails*/ false);
 		FStructuredArchiveFromArchive Adapter(Objects);
-		FVerseFunctionRef Copy = Record;
+		Verse::FLegacyFunction Copy = Record;
 		LegacyProperty->SerializeItem(Adapter.GetSlot(), &Copy, nullptr);
 	}
 
@@ -423,7 +423,7 @@ FUtf8StringView GetProcedureName(Verse::VFunction& Function)
 // Returns nothing for a value BPVM could not have named: anything other than a function, a method
 // bound to a VObject rather than a UObject, or a local function. It also names nothing for a
 // `suspends` function, whose decorated name carries no scope qualifier to recover a module from.
-AUTORTFM_DISABLE TOptional<FVerseFunctionRef> EncodeLegacyFunctionRecord(Verse::VValue Value)
+AUTORTFM_DISABLE TOptional<Verse::FLegacyFunction> EncodeLegacyFunctionRecord(Verse::VValue Value)
 {
 	using namespace Verse;
 
@@ -436,7 +436,7 @@ AUTORTFM_DISABLE TOptional<FVerseFunctionRef> EncodeLegacyFunctionRecord(Verse::
 	// A method carries the object it is bound to, which is what BPVM named directly.
 	if (UObject* SelfObject = Function->Self.Get().ExtractUObject())
 	{
-		return FVerseFunctionRef(
+		return Verse::FLegacyFunction(
 			SelfObject,
 			UVerseFunction::GetUFunctionFName(*Function));
 	}
@@ -458,7 +458,7 @@ AUTORTFM_DISABLE TOptional<FVerseFunctionRef> EncodeLegacyFunctionRecord(Verse::
 		return NullOpt;
 	}
 
-	return FVerseFunctionRef(
+	return Verse::FLegacyFunction(
 		ModuleClass->GetDefaultObject(),
 		UVerseFunction::GetUFunctionFName(*Function));
 }
@@ -2120,7 +2120,7 @@ void FExecutionResultTestFixture::Define()
 				FVRestValueProperty* TheFunction = FindTheFunctionProperty(Wrapper);
 				SOL_TEST_TRUE(TheFunction != nullptr);
 
-				const FVerseFunctionRef Record = GetLegacyFunctionTestLibRecord();
+				const Verse::FLegacyFunction Record = GetLegacyFunctionTestLibRecord();
 				const EConvertFromTypeResult Result = ConvertLegacyFunctionRecord(TheFunction, Wrapper, Record);
 				SOL_TEST_TRUE(Result != EConvertFromTypeResult::CannotConvert);
 
@@ -2128,7 +2128,7 @@ void FExecutionResultTestFixture::Define()
 					TheFunction->GetPropertyValuePtr_InContainer((uint8*)Wrapper, 0)->Get(EXEC_CONTEXT.GetContext());
 				// Names compared as strings so a failure reports what was encoded; SOL_TEST_EQUAL has
 				// no FName overload that prints values.
-				const TOptional<FVerseFunctionRef> Encoded = EncodeLegacyFunctionRecord(Decoded);
+				const TOptional<Verse::FLegacyFunction> Encoded = EncodeLegacyFunctionRecord(Decoded);
 				SOL_TEST_TRUE(Encoded.IsSet());
 				SOL_TEST_EQUAL(Encoded->FunctionName.ToString(), Record.FunctionName.ToString());
 				SOL_TEST_EQUAL(Encoded->SelfObject.Get(), Record.SelfObject.Get());
@@ -2144,7 +2144,7 @@ void FExecutionResultTestFixture::Define()
 				SOL_TEST_TRUE(TheFunction != nullptr);
 
 				const EConvertFromTypeResult Result =
-					ConvertLegacyFunctionRecord(TheFunction, Wrapper, FVerseFunctionRef{});
+					ConvertLegacyFunctionRecord(TheFunction, Wrapper, Verse::FLegacyFunction{});
 				SOL_TEST_TRUE(Result != EConvertFromTypeResult::CannotConvert);
 			});
 
@@ -2156,7 +2156,7 @@ void FExecutionResultTestFixture::Define()
 				FVRestValueProperty* TheFunction = FindTheFunctionProperty(Wrapper);
 				SOL_TEST_TRUE(TheFunction != nullptr);
 
-				const FVerseFunctionRef Record = GetLegacyNestedFunctionRecord();
+				const Verse::FLegacyFunction Record = GetLegacyNestedFunctionRecord();
 				const EConvertFromTypeResult Result = ConvertLegacyFunctionRecord(TheFunction, Wrapper, Record);
 				SOL_TEST_TRUE(Result != EConvertFromTypeResult::CannotConvert);
 
@@ -2165,7 +2165,7 @@ void FExecutionResultTestFixture::Define()
 
 				const Verse::VValue Decoded =
 					TheFunction->GetPropertyValuePtr_InContainer((uint8*)Wrapper, 0)->Get(EXEC_CONTEXT.GetContext());
-				const TOptional<FVerseFunctionRef> Encoded = EncodeLegacyFunctionRecord(Decoded);
+				const TOptional<Verse::FLegacyFunction> Encoded = EncodeLegacyFunctionRecord(Decoded);
 				SOL_TEST_TRUE(Encoded.IsSet());
 				SOL_TEST_EQUAL(Encoded->FunctionName.ToString(), Record.FunctionName.ToString());
 				SOL_TEST_EQUAL(Encoded->SelfObject.Get(), Record.SelfObject.Get());
@@ -2179,7 +2179,7 @@ void FExecutionResultTestFixture::Define()
 				FVRestValueProperty* TheFunction = FindTheFunctionProperty(Wrapper);
 				SOL_TEST_TRUE(TheFunction != nullptr);
 
-				const FVerseFunctionRef Record = GetLegacyNativeFunctionRecord();
+				const Verse::FLegacyFunction Record = GetLegacyNativeFunctionRecord();
 				const EConvertFromTypeResult Result = ConvertLegacyFunctionRecord(TheFunction, Wrapper, Record);
 				SOL_TEST_TRUE(Result != EConvertFromTypeResult::CannotConvert);
 
@@ -2187,7 +2187,7 @@ void FExecutionResultTestFixture::Define()
 				// conversion does not check that. Encoding is what this is here to exercise.
 				const Verse::VValue Decoded =
 					TheFunction->GetPropertyValuePtr_InContainer((uint8*)Wrapper, 0)->Get(EXEC_CONTEXT.GetContext());
-				const TOptional<FVerseFunctionRef> Encoded = EncodeLegacyFunctionRecord(Decoded);
+				const TOptional<Verse::FLegacyFunction> Encoded = EncodeLegacyFunctionRecord(Decoded);
 				SOL_TEST_TRUE(Encoded.IsSet());
 				SOL_TEST_EQUAL(Encoded->FunctionName.ToString(), Record.FunctionName.ToString());
 				SOL_TEST_EQUAL(Encoded->SelfObject.Get(), Record.SelfObject.Get());
@@ -2201,7 +2201,7 @@ void FExecutionResultTestFixture::Define()
 				FVRestValueProperty* TheFunction = FindTheFunctionProperty(Wrapper);
 				SOL_TEST_TRUE(TheFunction != nullptr);
 
-				const FVerseFunctionRef Record = GetLegacyMethodRecord(Wrapper);
+				const Verse::FLegacyFunction Record = GetLegacyMethodRecord(Wrapper);
 				const EConvertFromTypeResult Result = ConvertLegacyFunctionRecord(TheFunction, Wrapper, Record);
 				SOL_TEST_TRUE(Result != EConvertFromTypeResult::CannotConvert);
 
@@ -2209,7 +2209,7 @@ void FExecutionResultTestFixture::Define()
 				// Encoding instead proves the bind, since only a bound method has a UObject self.
 				const Verse::VValue Decoded =
 					TheFunction->GetPropertyValuePtr_InContainer((uint8*)Wrapper, 0)->Get(EXEC_CONTEXT.GetContext());
-				const TOptional<FVerseFunctionRef> Encoded = EncodeLegacyFunctionRecord(Decoded);
+				const TOptional<Verse::FLegacyFunction> Encoded = EncodeLegacyFunctionRecord(Decoded);
 				SOL_TEST_TRUE(Encoded.IsSet());
 				SOL_TEST_EQUAL(Encoded->FunctionName.ToString(), Record.FunctionName.ToString());
 				SOL_TEST_EQUAL(Encoded->SelfObject.Get(), Record.SelfObject.Get());
@@ -2229,11 +2229,11 @@ void FExecutionResultTestFixture::Define()
 				FVRestValueProperty* TheFunction = FindTheFunctionProperty(Wrapper);
 				SOL_TEST_TRUE(TheFunction != nullptr);
 
-				FVerseFunctionRef WithoutName = GetLegacyFunctionTestLibRecord();
+				Verse::FLegacyFunction WithoutName = GetLegacyFunctionTestLibRecord();
 				WithoutName.FunctionName = FName();
 				SOL_TEST_TRUE(ConvertLegacyFunctionRecord(TheFunction, Wrapper, WithoutName) == EConvertFromTypeResult::CannotConvert);
 
-				FVerseFunctionRef WithoutObject = GetLegacyFunctionTestLibRecord();
+				Verse::FLegacyFunction WithoutObject = GetLegacyFunctionTestLibRecord();
 				WithoutObject.SelfObject = nullptr;
 				SOL_TEST_TRUE(ConvertLegacyFunctionRecord(TheFunction, Wrapper, WithoutObject) == EConvertFromTypeResult::CannotConvert);
 			});
@@ -2244,7 +2244,7 @@ void FExecutionResultTestFixture::Define()
 				FVRestValueProperty* TheFunction = FindTheFunctionProperty(Wrapper);
 				SOL_TEST_TRUE(TheFunction != nullptr);
 
-				FVerseFunctionRef Record = GetLegacyFunctionTestLibRecord();
+				Verse::FLegacyFunction Record = GetLegacyFunctionTestLibRecord();
 				Record.FunctionName = FName(TEXT("NoSuchFunctionName"));
 
 				// An asset can name a function that no longer exists, which must degrade rather than crash.

@@ -1,27 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "VerseVM/VBPVMFunctionProperty.h"
+#include "VerseVM/LegacyFunctionProperty.h"
 
 #include "Hash/Blake3.h"
+#include "Misc/StringBuilder.h"
 #include "UObject/Class.h"
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UnrealTypePrivate.h"
+#include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMVerseFunction.h"
 
 #if WITH_VERSE_VM
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/Inline/VVMVerseClassInline.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMGlobalProgram.h"
-#include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMShape.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseModuleClass.h"
 #endif
 
-const TCHAR* FVerseFunctionProperty::ImportValueFromText(FVerseFunctionRef& Function, const UFunction* SignatureFunction, const TCHAR* Buffer, UObject* Parent, FOutputDevice* ErrorText)
+const TCHAR* FVerseFunctionProperty::ImportValueFromText(Verse::FLegacyFunction& Function, const UFunction* SignatureFunction, const TCHAR* Buffer, UObject* Parent, FOutputDevice* ErrorText)
 {
 	while (FChar::IsWhitespace(*Buffer))
 	{
@@ -138,17 +140,17 @@ const TCHAR* FVerseFunctionProperty::ImportValueFromText(FVerseFunctionRef& Func
 
 	if (Object && Func)
 	{
-		Function = FVerseFunctionRef(Object, FuncName);
+		Function = Verse::FLegacyFunction(Object, FuncName);
 		return Buffer;
 	}
 	else
 	{
-		Function = FVerseFunctionRef();
+		Function = Verse::FLegacyFunction();
 		return nullptr;
 	}
 }
 
-void FVerseFunctionProperty::ExportValueToText(FString& OutputString, const FVerseFunctionRef& Function, UObject* Parent)
+void FVerseFunctionProperty::ExportValueToText(FString& OutputString, const Verse::FLegacyFunction& Function, UObject* Parent)
 {
 	OutputString += FString::Printf(TEXT("%s.%s"),
 		Function.GetUObject() != nullptr ? *Function.GetUObject()->GetName() : TEXT("(null)"),
@@ -157,9 +159,10 @@ void FVerseFunctionProperty::ExportValueToText(FString& OutputString, const FVer
 
 IMPLEMENT_FIELD(FVerseFunctionProperty)
 
-FVerseFunctionProperty::FVerseFunctionProperty(FFieldVariant InOwner, const UECodeGen_Private::FGenericPropertyParams& Prop)
+FVerseFunctionProperty::FVerseFunctionProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseFunctionPropertyParams& Prop)
 	: Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop)
 {
+	SignatureFunction = Prop.SignatureFunctionFunc ? Prop.SignatureFunctionFunc(ETypeConstructPhase::Outer) : nullptr;
 }
 
 void FVerseFunctionProperty::PostDuplicate(const FField& InField)
@@ -173,9 +176,9 @@ void FVerseFunctionProperty::InstanceSubobjects(void* Data, void const* DefaultD
 {
 	for (int32 i = 0; i < ArrayDim; i++)
 	{
-		FVerseFunctionRef& DestDelegate = reinterpret_cast<FVerseFunctionRef*>(Data)[i];
+		Verse::FLegacyFunction& DestDelegate = reinterpret_cast<Verse::FLegacyFunction*>(Data)[i];
 		DestDelegate.InstanceSubobjects(
-			DefaultData ? &reinterpret_cast<FVerseFunctionRef const*>(DefaultData)[i] : nullptr,
+			DefaultData ? &reinterpret_cast<Verse::FLegacyFunction const*>(DefaultData)[i] : nullptr,
 			InOwner,
 			InstanceGraph);
 	}
@@ -183,8 +186,8 @@ void FVerseFunctionProperty::InstanceSubobjects(void* Data, void const* DefaultD
 
 bool FVerseFunctionProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
-	const FVerseFunctionRef* DA = (const FVerseFunctionRef*)NotNullGet(A);
-	const FVerseFunctionRef* DB = (const FVerseFunctionRef*)B;
+	const Verse::FLegacyFunction* DA = (const Verse::FLegacyFunction*)NotNullGet(A);
+	const Verse::FLegacyFunction* DB = (const Verse::FLegacyFunction*)B;
 
 	if (!DB)
 	{
@@ -226,13 +229,13 @@ void FVerseFunctionProperty::ExportText_Internal(FString& ValueStr, TNotNull<con
 {
 	if (PropertyPointerType == EPropertyPointerType::Container && HasGetter())
 	{
-		FVerseFunctionRef LocalScriptDelegate;
+		Verse::FLegacyFunction LocalScriptDelegate;
 		GetValue_InContainer(PropertyValueOrContainer, &LocalScriptDelegate);
 		ExportValueToText(ValueStr, LocalScriptDelegate, Parent);
 	}
 	else
 	{
-		FVerseFunctionRef* ScriptDelegate = (FVerseFunctionRef*)PointerToValuePtr(PropertyValueOrContainer, PropertyPointerType);
+		Verse::FLegacyFunction* ScriptDelegate = (Verse::FLegacyFunction*)PointerToValuePtr(PropertyValueOrContainer, PropertyPointerType);
 		ExportValueToText(ValueStr, *ScriptDelegate, Parent);
 	}
 }
@@ -244,14 +247,14 @@ const TCHAR* FVerseFunctionProperty::ImportText_Internal(const TCHAR* Buffer, TN
 	const TCHAR* Result = nullptr;
 	if (PropertyPointerType == EPropertyPointerType::Container && HasSetter())
 	{
-		FVerseFunctionRef LocalScriptDelegate;
+		Verse::FLegacyFunction LocalScriptDelegate;
 		Result = ImportValueFromText(LocalScriptDelegate, SignatureFunction, Buffer, Parent, ErrorText);
 		SetValue_InContainer(ContainerOrPropertyPtr, LocalScriptDelegate);
 	}
 	else
 	{
 		void* PropertyValue = PointerToValuePtr(ContainerOrPropertyPtr, PropertyPointerType);
-		Result = ImportValueFromText(*(FVerseFunctionRef*)PropertyValue, SignatureFunction, Buffer, Parent, ErrorText);
+		Result = ImportValueFromText(*(Verse::FLegacyFunction*)PropertyValue, SignatureFunction, Buffer, Parent, ErrorText);
 	}
 
 	return Result;
@@ -283,8 +286,8 @@ EConvertFromTypeResult FVerseFunctionProperty::ConvertFromType(const FPropertyTa
 		Slot << InDelegate;
 
 		check(Tag.ArrayIndex == 0);
-		FVerseFunctionRef* OutFunction = ContainerPtrToValuePtr<FVerseFunctionRef>(Data);
-		*OutFunction = FVerseFunctionRef(InDelegate.GetUObject(), InDelegate.GetFunctionName());
+		Verse::FLegacyFunction* OutFunction = ContainerPtrToValuePtr<Verse::FLegacyFunction>(Data);
+		*OutFunction = Verse::FLegacyFunction(InDelegate.GetUObject(), InDelegate.GetFunctionName());
 		return EConvertFromTypeResult::Converted;
 	}
 	return EConvertFromTypeResult::UseSerializeItem;
@@ -312,7 +315,7 @@ bool FVerseFunctionProperty::ContainsObjectReference(TArray<const FStructPropert
 void FVerseFunctionProperty::EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath)
 {
 	check(ArrayDim == 1);
-	Schema.Add(UE::GC::DeclareMember(DebugPath, BaseOffset + GetOffset_ForGC() + offsetof(FVerseFunctionRef, SelfObject), UE::GC::EMemberType::Reference));
+	Schema.Add(UE::GC::DeclareMember(DebugPath, BaseOffset + GetOffset_ForGC() + offsetof(Verse::FLegacyFunction, SelfObject), UE::GC::EMemberType::Reference));
 }
 
 #if WITH_VERSE_VM
@@ -321,7 +324,7 @@ Verse::VValue FVerseFunctionProperty::ResolveFunction(Verse::FAllocationContext 
 {
 	using namespace Verse;
 
-	const FVerseFunctionRef* Value = ContainerPtrToValuePtr<FVerseFunctionRef>(Container);
+	const Verse::FLegacyFunction* Value = ContainerPtrToValuePtr<Verse::FLegacyFunction>(Container);
 	UObject* SelfObject = Value->GetUObject();
 	const FName FunctionName = Value->GetFunctionName();
 	if (SelfObject == nullptr && FunctionName.IsNone())

@@ -58,7 +58,7 @@ namespace Private
 	VERSENATIVE_API void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, FName N, uint32 RecursionDepth);
 	VERSENATIVE_API void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, UObject* Object, uint32 RecursionDepth);
 #if !WITH_VERSE_VM
-	inline void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, const FVerseFunction& Function, uint32 RecursionDepth) { Function.AppendDiagnosticString(Builder, RecursionDepth); }
+	inline void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, const ::Verse::FLegacyFunction& Function, uint32 RecursionDepth) { Function.AppendDiagnosticString(Builder, RecursionDepth); }
 #endif
 
 	template<typename CType>
@@ -217,14 +217,14 @@ namespace Private
 
 #if !WITH_VERSE_VM
 	template<>
-	constexpr EContainsReferences TRuntimeTypeFromCType<FVerseFunction>::ContainsReferenceSpecialize = EContainsReferences::Maybe;
+	constexpr EContainsReferences TRuntimeTypeFromCType<::Verse::FLegacyFunction>::ContainsReferenceSpecialize = EContainsReferences::Maybe;
 	template<>
-	inline void TRuntimeTypeFromCType<FVerseFunction>::MarkValueReachable(FVerseFunction& Function, FReferenceCollector& Collector) const
+	inline void TRuntimeTypeFromCType<::Verse::FLegacyFunction>::MarkValueReachable(::Verse::FLegacyFunction& Function, FReferenceCollector& Collector) const
 	{
 		Function.AddReferencedObjects(Collector);
 	}
 	template<>
-	void TRuntimeTypeFromCType<FVerseFunction>::InstanceSubobjects(FVerseFunction& Object, const FVerseFunction* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) const;
+	void TRuntimeTypeFromCType<::Verse::FLegacyFunction>::InstanceSubobjects(::Verse::FLegacyFunction& Object, const ::Verse::FLegacyFunction* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) const;
 #endif // !WITH_VERSE_VM
 	template<>
 	inline bool TRuntimeTypeFromCType<TObjectPtr<UObject>>::HasIntrusiveUnsetOptionalState() const
@@ -253,14 +253,20 @@ namespace Private
 		VERSENATIVE_API virtual void ForEachSubobject(const void* Data, TFunctionRef<void(const UObject*)> ObjectFunc) const override; \
 	protected: \
 		FRuntimeType##RuntimeTypeKind(EKind InKind = EKind::RuntimeTypeKind) : TRuntimeTypeFromCType(InKind) {} \
-	}; \
-	VERSE_DEFINE_NONPARAMETRIC_RUNTIME_TYPE(FRuntimeType##RuntimeTypeKind, CType)
+	};
 
 DEFINE_VERSE_RUNTIME_TYPE_FROM_C_TYPE(Char8, verse::char8, true)
+VERSE_DEFINE_NONPARAMETRIC_RUNTIME_TYPE(FRuntimeTypeChar8, verse::char8)
+
 DEFINE_VERSE_RUNTIME_TYPE_FROM_C_TYPE(Char32, verse::char32, true)
+VERSE_DEFINE_NONPARAMETRIC_RUNTIME_TYPE(FRuntimeTypeChar32, verse::char32)
+
 DEFINE_VERSE_RUNTIME_TYPE_FROM_C_TYPE(Object, TObjectPtr<UObject>, !!*reinterpret_cast<const TObjectPtr<UObject>*>(Data))
+VERSE_DEFINE_NONPARAMETRIC_RUNTIME_TYPE(FRuntimeTypeObject, TObjectPtr<UObject>)
+
 #if !WITH_VERSE_VM
-DEFINE_VERSE_RUNTIME_TYPE_FROM_C_TYPE(Function, FVerseFunction, reinterpret_cast<const FVerseFunction*>(Data)->IsValid())
+DEFINE_VERSE_RUNTIME_TYPE_FROM_C_TYPE(Function, ::Verse::FLegacyFunction, reinterpret_cast<const ::Verse::FLegacyFunction*>(Data)->IsValid())
+VERSE_DEFINE_NONPARAMETRIC_RUNTIME_TYPE(FRuntimeTypeFunction, FVerseFunction)
 #endif
 
 template<typename ObjectType>

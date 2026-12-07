@@ -506,32 +506,33 @@ FVerseFunctionBinding::FVerseFunctionBinding(TPropertySpecifier<2>& Out)
 
 void FVerseFunctionBinding::Save(FMemberBuilder& Dst, const FVerseFunction& Src, const FVerseFunction* Default, const FSaveContext& Ctx) const
 {
-	if (!(Src.FunctionName).IsNone())
+	const ::Verse::FLegacyFunction& Function = Src.GetLegacyFunction();
+	if (!Function.FunctionName.IsNone())
 	{
-		// Todo: There is currently an issue where the FunctionName field of FVerseFunction
+		// Todo: There is currently an issue where the FunctionName field
 		// can be either mangled or unmangled. This is because FunctionName is mutable and
 		// lazily resolved by FindFunction(). We can keep this consistent by calling IsValid
 		// here so that the name we save is always mangled. However, FVerseFunction::FindFunction
 		// will set the name to None when Find fails.
 		//Src.IsValid();
 
-		Dst.AddStruct(GIds.Members.Object, GIds.Structs.ObjectPtr, SaveStruct(&(Src.SelfObject), GIds.Structs.ObjectPtr, Ctx));
-		Dst.AddStruct(GIds.Members.Function, GIds.Structs.Name, SaveStruct(&(Src.FunctionName), GIds.Structs.Name, Ctx));
+		Dst.AddStruct(GIds.Members.Object, GIds.Structs.ObjectPtr, SaveStruct(&Function.SelfObject, GIds.Structs.ObjectPtr, Ctx));
+		Dst.AddStruct(GIds.Members.Function, GIds.Structs.Name, SaveStruct(&Function.FunctionName, GIds.Structs.Name, Ctx));
 	}
 }
 
 void FVerseFunctionBinding::Load(FVerseFunction& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
 {
+	::Verse::FLegacyFunction& Function = Dst.GetLegacyFunction();
 	FMemberLoader Members(Src);
 	if (Members.HasMore())
 	{
-		LoadStruct(&(Dst.SelfObject), Members.GrabStruct());
-		LoadStruct(&(Dst.FunctionName), Members.GrabStruct());
+		LoadStruct(&Function.SelfObject, Members.GrabStruct());
+		LoadStruct(&Function.FunctionName, Members.GrabStruct());
 	}
 	else
 	{
-		Dst.SelfObject = nullptr;
-		Dst.FunctionName = NAME_None;
+		Function = ::Verse::FLegacyFunction();
 	}
 }
 

@@ -33,7 +33,7 @@
 #include "VerseNameStorage.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
-#include "VerseVM/VBPVMFunctionProperty.h"
+#include "VerseVM/LegacyFunctionProperty.h"
 #include "VerseUObjectGenerator.h"
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)

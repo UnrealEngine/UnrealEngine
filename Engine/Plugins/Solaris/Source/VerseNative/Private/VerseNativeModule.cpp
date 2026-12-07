@@ -22,7 +22,7 @@
 #include "VersePredictsContext.h"
 #include "VerseStm.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
-#include "VerseVM/VBPVMFunctionProperty.h"
+#include "VerseVM/LegacyFunctionProperty.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMObjectPrinting.h"

@@ -39,7 +39,7 @@
 #include "UObject/VerseClassProperty.h"
 #include "UObject/VerseStringProperty.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
-#include "VerseVM/VBPVMFunctionProperty.h"
+#include "VerseVM/LegacyFunctionProperty.h"
 
 DEFINE_LOG_CATEGORY(LogNessUObject);
 

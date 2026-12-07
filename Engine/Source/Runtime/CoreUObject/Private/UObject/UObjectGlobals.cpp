@@ -97,7 +97,7 @@
 #include "VerseVM/VVMVerseClass.h"
 #if WITH_VERSE_BPVM
 #include "VerseVM/VBPVMDynamicProperty.h"
-#include "VerseVM/VBPVMFunctionProperty.h"
+#include "VerseVM/LegacyFunctionProperty.h"
 #endif
 #include "UObject/VerseValueProperty.h"
 #include "UObject/UObjectPrivate.h"
@@ -6692,7 +6692,7 @@ namespace UECodeGen_Private
 #if WITH_VERSE_BPVM
 			case EPropertyGenFlags::VerseFunction:
 			{
-				NewProp = NewFProperty<FVerseFunctionProperty, UECodeGen_Private::FGenericPropertyParams>(Outer, *PropBase);
+				NewProp = NewFProperty<FVerseFunctionProperty, UECodeGen_Private::FVerseFunctionPropertyParams>(Outer, *PropBase);
 			}
 			break;
 #endif

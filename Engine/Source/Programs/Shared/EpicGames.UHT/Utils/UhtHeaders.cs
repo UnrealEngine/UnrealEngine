@@ -132,7 +132,7 @@ namespace EpicGames.UHT.Utils
 		public bool VerseValueProperty { get; set; } = false;
 
 		/// <summary>
-		/// If true, VerseVM/VBPVMFunctionProperty.h is required
+		/// If true, VerseVM/LegacyFunctionProperty.h is required
 		/// </summary>
 		public bool VerseFunctionProperty { get; set; } = false;
 
@@ -272,7 +272,7 @@ namespace EpicGames.UHT.Utils
 			}
 			if (VerseFunctionProperty)
 			{
-				includesToAdd.Add("VerseVM/VBPVMFunctionProperty.h");
+				includesToAdd.Add("VerseVM/LegacyFunctionProperty.h");
 			}
 			if (PartialCount > 0)
 			{

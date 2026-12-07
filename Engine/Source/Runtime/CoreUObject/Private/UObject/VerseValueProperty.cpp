@@ -15,7 +15,7 @@
 #include "VerseVM/Inline/VVMMapInline.h"
 #include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
-#include "VerseVM/VBPVMFunctionProperty.h"
+#include "VerseVM/LegacyFunctionProperty.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMNativeRef.h"

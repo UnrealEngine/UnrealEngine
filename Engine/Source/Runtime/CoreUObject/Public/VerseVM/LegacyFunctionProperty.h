@@ -2,15 +2,13 @@
 
 #pragma once
 
-#include "Misc/NotNull.h"
 #include "UObject/UnrealType.h"
-#include "VerseVM/VBPVMFunctionRef.h"
+#include "VerseVM/LegacyFunction.h"
 
 #if WITH_VERSE_VM
 #include "VerseVM/VVMValue.h"
 #endif
 
-// Forward declaration, for the friend declaration on the property below.
 namespace UE::Verse
 {
 struct FRuntimeTypeFunction;
@@ -19,7 +17,7 @@ struct FRuntimeTypeFunction;
 /**
  * Describes a pointer to a function bound to an Object.
  */
-class FVerseFunctionProperty : public TProperty<FVerseFunctionRef, FProperty>
+class FVerseFunctionProperty : public TProperty<Verse::FLegacyFunction, FProperty>
 {
 	DECLARE_FIELD_API(FVerseFunctionProperty, TProperty, CASTFIELD_None, COREUOBJECT_API)
 
@@ -35,7 +33,7 @@ public:
 	{
 	}
 
-	COREUOBJECT_API FVerseFunctionProperty(FFieldVariant InOwner, const UECodeGen_Private::FGenericPropertyParams& Prop);
+	COREUOBJECT_API FVerseFunctionProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseFunctionPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
 	explicit consteval FVerseFunctionProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, UE::CodeGen::ConstInit::TObjectRefParam<UFunction> InSignatureFunction)
@@ -89,7 +87,7 @@ private:
 	friend struct UE::Verse::FRuntimeTypeFunction;
 
 	/**
-	 * Imports a FVerseFunctionRef as "object.function", or "function" (self is object) from a text buffer
+	 * Imports a Verse::FLegacyFunction as "object.function", or "function" (self is object) from a text buffer
 	 *
 	 * @param	Function			The function to import data into
 	 * @param	SignatureFunction	The signature the imported function's parameters are validated against
@@ -99,8 +97,8 @@ private:
 	 *
 	 * @return	The adjusted text buffer pointer on success, or nullptr on failure
 	 */
-	static COREUOBJECT_API const TCHAR* ImportValueFromText(FVerseFunctionRef& Function, const UFunction* SignatureFunction, const TCHAR* Buffer, UObject* Parent, FOutputDevice* ErrorText);
+	static COREUOBJECT_API const TCHAR* ImportValueFromText(Verse::FLegacyFunction& Function, const UFunction* SignatureFunction, const TCHAR* Buffer, UObject* Parent, FOutputDevice* ErrorText);
 
-	/** Exports a FVerseFunctionRef as "object.function" */
-	static COREUOBJECT_API void ExportValueToText(FString& OutputString, const FVerseFunctionRef& Function, UObject* Parent);
+	/** Exports a Verse::FLegacyFunction as "object.function" */
+	static COREUOBJECT_API void ExportValueToText(FString& OutputString, const Verse::FLegacyFunction& Function, UObject* Parent);
 };

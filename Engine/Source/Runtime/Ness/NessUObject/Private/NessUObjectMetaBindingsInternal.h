@@ -9,7 +9,7 @@
 #include "UObject/Class.h"
 #include "UObject/VerseClassProperty.h"
 #include "UObject/VerseStringProperty.h"
-#include "VerseVM/VBPVMFunctionProperty.h"
+#include "VerseVM/LegacyFunctionProperty.h"
 
 class FFieldPathProperty;
 class UUserDefinedStruct;

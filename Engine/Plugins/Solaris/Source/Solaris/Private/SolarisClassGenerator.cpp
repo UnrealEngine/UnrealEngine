@@ -45,7 +45,7 @@
 #include "uLang/Semantics/TypeVariable.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
-#include "VerseVM/VBPVMFunctionProperty.h"
+#include "VerseVM/LegacyFunctionProperty.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMTypeInitOrValidate.h"
 #include "VerseVM/VVMVerse.h"

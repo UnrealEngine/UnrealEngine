@@ -15,7 +15,7 @@
 #include "Templates/UniquePtr.h"
 #include "ULangUEUtils.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
-#include "VerseVM/VBPVMFunctionProperty.h"
+#include "VerseVM/LegacyFunctionProperty.h"
 #include "VerseInteropTypes.h"
 #include "VerseVM/VVMFloatPrinting.h"
 #include "VerseVM/VVMNames.h"
@@ -1193,19 +1193,19 @@ void UE::Verse::Private::TRuntimeTypeFromCType<TObjectPtr<UObject>>::InstanceSub
 #if !WITH_VERSE_VM
 void FRuntimeTypeFunction::ExportValueToText(FString& OutputString, const void* Data, const void* DefaultData, UObject* Parent, UObject* ExportRootScope) const
 {
-	const FVerseFunction& Value = *static_cast<const FVerseFunction*>(Data);
+	const ::Verse::FLegacyFunction& Value = *static_cast<const ::Verse::FLegacyFunction*>(Data);
 	FVerseFunctionProperty::ExportValueToText(OutputString, Value, Parent);
 }
 
 bool FRuntimeTypeFunction::ImportValueFromText(const TCHAR*& InputCursor, void* Data, UObject* Parent, FOutputDevice* ErrorText) const
 {
-	InputCursor = FVerseFunctionProperty::ImportValueFromText(*static_cast<FVerseFunction*>(Data), nullptr, InputCursor, Parent, ErrorText);
+	InputCursor = FVerseFunctionProperty::ImportValueFromText(*static_cast<::Verse::FLegacyFunction*>(Data), nullptr, InputCursor, Parent, ErrorText);
 	return InputCursor != nullptr;
 }
 
 void FRuntimeTypeFunction::ForEachSubobject(const void* Data, TFunctionRef<void(const UObject*)> ObjectFunc) const
 {
-	const FVerseFunction& FunctionValue = *static_cast<const FVerseFunction*>(Data);
+	const ::Verse::FLegacyFunction& FunctionValue = *static_cast<const ::Verse::FLegacyFunction*>(Data);
 	if (FunctionValue.GetUObject())
 	{
 		ObjectFunc(FunctionValue.GetUObject());
@@ -1213,7 +1213,7 @@ void FRuntimeTypeFunction::ForEachSubobject(const void* Data, TFunctionRef<void(
 }
 
 template<>
-void UE::Verse::Private::TRuntimeTypeFromCType<FVerseFunction>::InstanceSubobjects(FVerseFunction& Function, FVerseFunction const* DefaultFunction, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) const
+void UE::Verse::Private::TRuntimeTypeFromCType<::Verse::FLegacyFunction>::InstanceSubobjects(::Verse::FLegacyFunction& Function, ::Verse::FLegacyFunction const* DefaultFunction, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) const
 {
 	Function.InstanceSubobjects(DefaultFunction, Owner, InstanceGraph);
 }

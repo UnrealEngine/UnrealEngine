@@ -15,7 +15,7 @@
 #include "UObject/ScriptDelegates.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
-#include "VerseVM/VBPVMFunctionRef.h"
+#include "VerseVM/LegacyFunction.h"
 #include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMCoroutine.h"
 #include "VerseVM/VVMExecutionContext.h"
@@ -363,35 +363,15 @@ namespace Verse
 struct FRuntimeTypeFunction;
 }
 } // namespace UE
-namespace UE
-{
-namespace Verse
-{
-namespace Private
-{
-template <typename>
-struct TRuntimeTypeFromCType;
-}
-} // namespace Verse
-} // namespace UE
 
-// A Verse function with any signature.
-//
-// The base lives in CoreUObject so FVerseFunctionProperty can be declared over it; what is added
-// here needs the VM to call a function, which CoreUObject cannot do. Add no data members - the
-// property describes this type using the base's layout.
-struct FVerseFunction : public FVerseFunctionRef
+struct FVerseFunction
 {
-	friend struct UE::Verse::FRuntimeTypeFunction;
-	template <typename>
-	friend struct UE::Verse::Private::TRuntimeTypeFromCType;
-
 	FVerseFunction(EDefaultConstructVerseFunction) {}
 
 	COREUOBJECT_API FVerseFunction(verse::FExecutionContext ExecContext, UObject* InContext, FUtf8StringView DecoratedFunctionName);
 
 	FVerseFunction(UObject* InContext, const FName& InFunction)
-		: FVerseFunctionRef(InContext, InFunction)
+		: Value(InContext, InFunction)
 	{
 	}
 
@@ -407,6 +387,31 @@ struct FVerseFunction : public FVerseFunctionRef
 		Swap(Right);
 		return *this;
 	}
+
+	void Swap(FVerseFunction& Right) { Value.Swap(Right.Value); }
+
+	Verse::FLegacyFunction& GetLegacyFunction() { return Value; }
+	const Verse::FLegacyFunction& GetLegacyFunction() const { return Value; }
+
+	bool IsValid() const { return Value.IsValid(); }
+	UFunction* FindFunction() const { return Value.FindFunction(); }
+	static UFunction* FindFunction(UClass* Class, FName InFunctionName) { return Verse::FLegacyFunction::FindFunction(Class, InFunctionName); }
+
+	void InstanceSubobjects(const FVerseFunction* DefaultFunction, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
+	{
+		Value.InstanceSubobjects(DefaultFunction ? &DefaultFunction->Value : nullptr, Owner, InstanceGraph);
+	}
+
+	bool CanBeCalledFromPredicts() const { return Value.CanBeCalledFromPredicts(); }
+	FName CoercedOriginalFunctionName() const { return Value.CoercedOriginalFunctionName(); }
+	void AddReferencedObjects(FReferenceCollector& Collector) { Value.AddReferencedObjects(Collector); }
+	UObject* GetUObject() const { return Value.GetUObject(); }
+	FName GetFunctionName() const { return Value.GetFunctionName(); }
+	FName GetUFunctionName() const { return Value.GetUFunctionName(); }
+
+	friend bool operator==(const FVerseFunction& Left, const FVerseFunction& Right) { return Left.Value == Right.Value; }
+	friend uint32 GetTypeHash(const FVerseFunction& Function) { return GetTypeHash(Function.Value); }
+	friend void operator<<(FStructuredArchiveSlot Slot, FVerseFunction& Function) { Slot << Function.Value; }
 
 	template <typename TResult, typename... TArgs>
 	TIfNoRuntimeError<TResult> Invoke(verse::FExecutionContext ExecContext, TArrayView<const FUtf8StringView> NamedArgs, TArgs... Args) const
@@ -433,7 +438,7 @@ struct FVerseFunction : public FVerseFunctionRef
 		checkSlow(Result);
 		std::memset((void*)Result, 0, ResultSize);
 		_Verse_Private___::FPropertyGuard ResultGuard(ReturnProperty, Result);
-		_Verse_Private___::Invoke(ExecContext, SelfObject, Function, *Result, Args...);
+		_Verse_Private___::Invoke(ExecContext, GetUObject(), Function, *Result, Args...);
 
 		if (verse::FContentScopeGuard::IsActive() && !verse::FContentScopeGuard::GetActiveScope()->ShouldExecuteCodeWithThisScope())
 		{
@@ -460,7 +465,7 @@ struct FVerseFunction : public FVerseFunctionRef
 				VERSE_FUNCTION_AMBIGUOUS_ERROR_TEXT);
 			return EVerseNativeCallResult::Invalid;
 		}
-		_Verse_Private___::Invoke(ExecContext, SelfObject, Function, Result, Args...);
+		_Verse_Private___::Invoke(ExecContext, GetUObject(), Function, Result, Args...);
 		if (verse::FContentScopeGuard::IsActive() && !verse::FContentScopeGuard::GetActiveScope()->ShouldExecuteCodeWithThisScope())
 		{
 			return EVerseNativeCallResult::Invalid;
@@ -486,7 +491,7 @@ struct FVerseFunction : public FVerseFunctionRef
 				VERSE_FUNCTION_AMBIGUOUS_ERROR_TEXT);
 			return;
 		}
-		_Verse_Private___::VoidInvoke(ExecContext, SelfObject, Function, Args...);
+		_Verse_Private___::VoidInvoke(ExecContext, GetUObject(), Function, Args...);
 	}
 
 	template <typename... TArgs>
@@ -507,7 +512,7 @@ struct FVerseFunction : public FVerseFunctionRef
 			return nullptr;
 		}
 		verse::task* Result = nullptr;
-		_Verse_Private___::TaskInvoke(ExecContext, SelfObject, Function, Result, Caller, CallerResumeState, CallerCancelState, Args...);
+		_Verse_Private___::TaskInvoke(ExecContext, GetUObject(), Function, Result, Caller, CallerResumeState, CallerCancelState, Args...);
 		return Result;
 	}
 
@@ -521,12 +526,11 @@ struct FVerseFunction : public FVerseFunctionRef
 	COREUOBJECT_API void AppendDiagnosticString(FUtf8StringBuilderBase& Builder, uint32 RecursionDepth) const;
 
 private:
-	FVerseFunction() = default;
+	Verse::FLegacyFunction Value;
 };
 
-// FVerseFunctionProperty is declared over the base, so it addresses fields of this type using the
-// base's layout. Adding a member here would silently misdescribe every reflected function field.
-static_assert(sizeof(FVerseFunction) == sizeof(FVerseFunctionRef));
+static_assert(sizeof(FVerseFunction) == sizeof(Verse::FLegacyFunction));
+static_assert(alignof(FVerseFunction) == alignof(Verse::FLegacyFunction));
 
 #else
 
@@ -740,12 +744,9 @@ private:
 };
 #endif // WITH_VERSE_BPVM
 
-#if !WITH_VERSE_BPVM
 // Needs to be declared to support compilation by VC in non-standards-compliant mode.
 // See https://docs.microsoft.com/en-us/cpp/build/reference/permissive-standards-conformance
-// BPVM inherits its hash, and its declaration, from FVerseFunctionRef.
 uint32 GetTypeHash(const FVerseFunction&);
-#endif
 
 // A Verse function with a specific function type.
 //

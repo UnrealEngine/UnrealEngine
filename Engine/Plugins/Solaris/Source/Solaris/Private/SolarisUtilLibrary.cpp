@@ -1640,7 +1640,7 @@ namespace
 	};
 }
 
-static TCallSiteCache<FCallKey, UFunction*, [](const FCallKey& Key) { return FVerseFunctionRef::FindFunction(Key.Class, Key.FunctionName); }, 2048> CallCache;
+static TCallSiteCache<FCallKey, UFunction*, [](const FCallKey& Key) { return Verse::FLegacyFunction::FindFunction(Key.Class, Key.FunctionName); }, 2048> CallCache;
 
 UFunction* USolarisUtilLibrary::FindConversionFunction(const Verse::BPVerseInterop::FTypeConversion& Conversion, bool bToVerse)
 {
