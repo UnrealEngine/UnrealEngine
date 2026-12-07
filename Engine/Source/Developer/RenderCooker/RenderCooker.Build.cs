@@ -22,6 +22,7 @@ public class RenderCooker : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange([
 			"AssetRegistry",
+			"BuildSettings",
 			"Cooker",
 			"CookOnTheFly",
 			"CookOnTheFlyNetServer",

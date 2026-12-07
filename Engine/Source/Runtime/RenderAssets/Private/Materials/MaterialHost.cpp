@@ -410,6 +410,8 @@ static struct FDefaultMaterialBuildHost final : IMaterialBuildHost
 	virtual void AsyncCache_LeaveAllowPendingScope(bool) override {}
 	virtual bool AsyncCache_EnterResourceCacheScope(const UMaterialInterface&) override { return false; }
 	virtual void AsyncCache_LeaveResourceCacheScope(const UMaterialInterface&, bool) override {}
+	virtual void RecordMaterialDependenciesForCook(UE::Cook::FCookEventContext&, TConstArrayView<FMaterialResourceForCooking>) override {}
+	virtual void HashMaterialStaticClassDependenciesForCook(FAppendToClassSchemaContext&) override {}
 
 	virtual int32 MaterialInterface_CompileProperty(UMaterialInterface&, FMaterialCompiler*, EMaterialProperty, uint32) override { return INDEX_NONE; }
 	virtual void MaterialInterface_AnalyzeMaterialTranslationOutput(UMaterialInterface&, FMaterialResource*, EShaderPlatform, bool, FMaterialAnalysisResult&) override {}

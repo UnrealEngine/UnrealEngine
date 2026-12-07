@@ -35,7 +35,7 @@ namespace UE::Materials
 
 /**
  * Cook-time material host interface.
- * Registered by Engine (and later RenderCooker) when material cooking is available.
+ * Registered by RenderCooker when material cooking is available.
  */
 class IMaterialCookHost
 {

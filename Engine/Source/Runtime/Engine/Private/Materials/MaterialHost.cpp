@@ -29,7 +29,6 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildHost.h"
 #include "Materials/MaterialCookDeterminism.h"
-#include "Materials/MaterialCookHost.h"
 #include "Materials/MaterialEngineData.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInstance.h"
@@ -74,12 +73,10 @@
 #endif
 
 #if WITH_EDITOR
-#include "Async/SharedLock.h"
-#include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
 #include "Editor/IEditorEngineProvider.h"
 #include "MaterialAsyncCacheTracker.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
-#include "Materials/MaterialInterfaceCookData.h"
 #include "Misc/PackageAccessTracking.h"
 #include "ObjectCacheEventSink.h"
 #include "Rendering/StaticLightingSystemInterface.h"
@@ -258,24 +255,6 @@ extern bool MaterialInstance_SetParentInternalEditorImpl(UMaterialInstance& Inst
 extern void MaterialInstance_PreSaveEditorImpl(UMaterialInstance& Instance, FObjectPreSaveContext ObjectSaveContext);
 extern void MaterialInstance_ForceRecompileForRenderingImpl(UMaterialInstance& Instance, EMaterialShaderPrecompileMode CompileMode);
 extern void MaterialInstance_SetMaterialUsageEditorImpl(UMaterialInstance& UsageTarget, int32 Usage);
-extern void SerializeInlineShaderMapsForCookImpl(UMaterialInterface& Material, FArchive& Ar, TArray<FMaterialResource>& OutLoadedResources);
-extern void AddCookedMaterialResourceReferencesImpl(UMaterial& Material, FReferenceCollector& Collector);
-extern void DumpCookedMaterialResourcesDebugInfoImpl(const UMaterialInterface& Material, FOutputDevice& OutputDevice);
-extern void Material_OnCookEventImpl(UMaterial& Material, UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext);
-extern void Material_BeginCacheForCookedPlatformDataImpl(UMaterial& Material, const ITargetPlatform* TargetPlatform);
-extern bool Material_IsCachedCookedPlatformDataLoadedImpl(UMaterial& Material, const ITargetPlatform* TargetPlatform);
-extern void Material_ClearCachedCookedPlatformDataImpl(UMaterial& Material, const ITargetPlatform* TargetPlatform);
-extern void Material_ClearAllCachedCookedPlatformDataImpl(UMaterial& Material);
-extern void Material_SaveShaderStableKeysInnerImpl(UMaterial& Material, const ITargetPlatform* TP, const FStableShaderKeyAndValue& InSaveKeyVal);
-extern void Material_AppendCompileStateDebugInfoImpl(const UMaterial& Material, FStringBuilderBase& OutDebugInfo);
-extern void Material_CacheResourceShadersForCookingImpl(UMaterial& Material, EShaderPlatform ShaderPlatform, TArray<FMaterialResourceForCooking>& OutCachedMaterialResources, const ITargetPlatform* TargetPlatform, bool bBlocking);
-extern void MaterialInstance_OnCookEventImpl(UMaterialInstance& Instance, UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext);
-extern void MaterialInstance_BeginCacheForCookedPlatformDataImpl(UMaterialInstance& Instance, const ITargetPlatform* TargetPlatform);
-extern bool MaterialInstance_IsCachedCookedPlatformDataLoadedImpl(UMaterialInstance& Instance, const ITargetPlatform* TargetPlatform);
-extern void MaterialInstance_ClearCachedCookedPlatformDataImpl(UMaterialInstance& Instance, const ITargetPlatform* TargetPlatform);
-extern void MaterialInstance_ClearAllCachedCookedPlatformDataImpl(UMaterialInstance& Instance);
-extern void MaterialInstance_SaveShaderStableKeysInnerImpl(UMaterialInstance& Instance, const ITargetPlatform* TP, const FStableShaderKeyAndValue& InSaveKeyVal);
-extern void MaterialInstance_AppendCompileStateDebugInfoImpl(const UMaterialInstance& Instance, FStringBuilderBase& OutDebugInfo);
 #endif // WITH_EDITOR
 
 static struct FEngineMaterialHost final : IMaterialHost
@@ -1752,6 +1731,16 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 		FMaterialAsyncCacheTracker::Get().LeaveResourceCacheScope(Owner, bAddedOwner);
 	}
 
+	virtual void RecordMaterialDependenciesForCook(UE::Cook::FCookEventContext& CookContext, TConstArrayView<FMaterialResourceForCooking> Resources) override
+	{
+		UE::MaterialInterface::Private::RecordMaterialDependenciesForCook(CookContext, Resources);
+	}
+
+	virtual void HashMaterialStaticClassDependenciesForCook(FAppendToClassSchemaContext& Context) override
+	{
+		UE::MaterialInterface::Private::HashMaterialStaticClassDependenciesForCook(Context);
+	}
+
 	virtual int32 MaterialInterface_CompileProperty(UMaterialInterface& Material, FMaterialCompiler* Compiler, EMaterialProperty Property, uint32 ForceCastFlags) override
 	{
 		return MaterialInterface_CompilePropertyImpl(Material, Compiler, Property, ForceCastFlags);
@@ -2093,137 +2082,5 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 
 #endif
 } GEngineMaterialBuildHost;
-
-#if WITH_EDITOR
-static struct FEngineMaterialCookHost final : IMaterialCookHost
-{
-	FEngineMaterialCookHost()
-	{
-		SetMaterialCookHost(this);
-	}
-
-#if WITH_EDITOR
-	virtual void IncrementMaterialCookStat() override
-	{
-		if (GShaderCompilerStats)
-		{
-			GShaderCompilerStats->IncrementMaterialCook();
-		}
-	}
-
-	virtual void HashMaterialStaticClassDependenciesForCook(FAppendToClassSchemaContext& Context) override
-	{
-		UE::MaterialInterface::Private::HashMaterialStaticClassDependenciesForCook(Context);
-	}
-
-	virtual void GetCookedCacheMaterialResources(const UMaterialInterface& Material, TArray<const FMaterialResource*, TInlineAllocator<4>>& OutResources) override
-	{
-		const FMaterialInterfaceCookData& CookData = Material.GetPartial<FMaterialInterfaceCookData>();
-		UE::TSharedLock Lock(CookData.CachedMaterialResourcesForCookingMutex);
-		for (const TPair<const ITargetPlatform*, TArray<FMaterialResourceForCooking>>& It : CookData.CachedMaterialResourcesForCooking)
-		{
-			for (const FMaterialResourceForCooking& ResourceForCooking : It.Value)
-			{
-				if (ResourceForCooking.Resource)
-				{
-					OutResources.Add(ResourceForCooking.Resource.GetReference());
-				}
-			}
-		}
-	}
-
-	virtual void SerializeInlineShaderMapsForCook(UMaterialInterface& Material, FArchive& Ar, TArray<FMaterialResource>& OutLoadedResources) override
-	{
-		SerializeInlineShaderMapsForCookImpl(Material, Ar, OutLoadedResources);
-	}
-
-	virtual void AddCookedMaterialResourceReferences(UMaterial& Material, FReferenceCollector& Collector) override
-	{
-		AddCookedMaterialResourceReferencesImpl(Material, Collector);
-	}
-
-	virtual void DumpCookedMaterialResourcesDebugInfo(const UMaterialInterface& Material, FOutputDevice& OutputDevice) override
-	{
-		DumpCookedMaterialResourcesDebugInfoImpl(Material, OutputDevice);
-	}
-
-	virtual void Material_OnCookEvent(UMaterial& Material, UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override
-	{
-		Material_OnCookEventImpl(Material, CookEvent, CookContext);
-	}
-
-	virtual void Material_BeginCacheForCookedPlatformData(UMaterial& Material, const ITargetPlatform* TargetPlatform) override
-	{
-		Material_BeginCacheForCookedPlatformDataImpl(Material, TargetPlatform);
-	}
-
-	virtual bool Material_IsCachedCookedPlatformDataLoaded(UMaterial& Material, const ITargetPlatform* TargetPlatform) override
-	{
-		return Material_IsCachedCookedPlatformDataLoadedImpl(Material, TargetPlatform);
-	}
-
-	virtual void Material_ClearCachedCookedPlatformData(UMaterial& Material, const ITargetPlatform* TargetPlatform) override
-	{
-		Material_ClearCachedCookedPlatformDataImpl(Material, TargetPlatform);
-	}
-
-	virtual void Material_ClearAllCachedCookedPlatformData(UMaterial& Material) override
-	{
-		Material_ClearAllCachedCookedPlatformDataImpl(Material);
-	}
-
-	virtual void Material_SaveShaderStableKeysInner(UMaterial& Material, const ITargetPlatform* TP, const FStableShaderKeyAndValue& InSaveKeyVal) override
-	{
-		Material_SaveShaderStableKeysInnerImpl(Material, TP, InSaveKeyVal);
-	}
-
-	virtual void Material_AppendCompileStateDebugInfo(const UMaterial& Material, FStringBuilderBase& OutDebugInfo) override
-	{
-		Material_AppendCompileStateDebugInfoImpl(Material, OutDebugInfo);
-	}
-
-	virtual void Material_CacheResourceShadersForCooking(UMaterial& Material, EShaderPlatform ShaderPlatform, TArray<FMaterialResourceForCooking>& OutCachedMaterialResources, const ITargetPlatform* TargetPlatform, bool bBlocking) override
-	{
-		Material_CacheResourceShadersForCookingImpl(Material, ShaderPlatform, OutCachedMaterialResources, TargetPlatform, bBlocking);
-	}
-
-	virtual void MaterialInstance_OnCookEvent(UMaterialInstance& Instance, UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override
-	{
-		MaterialInstance_OnCookEventImpl(Instance, CookEvent, CookContext);
-	}
-
-	virtual void MaterialInstance_BeginCacheForCookedPlatformData(UMaterialInstance& Instance, const ITargetPlatform* TargetPlatform) override
-	{
-		MaterialInstance_BeginCacheForCookedPlatformDataImpl(Instance, TargetPlatform);
-	}
-
-	virtual bool MaterialInstance_IsCachedCookedPlatformDataLoaded(UMaterialInstance& Instance, const ITargetPlatform* TargetPlatform) override
-	{
-		return MaterialInstance_IsCachedCookedPlatformDataLoadedImpl(Instance, TargetPlatform);
-	}
-
-	virtual void MaterialInstance_ClearCachedCookedPlatformData(UMaterialInstance& Instance, const ITargetPlatform* TargetPlatform) override
-	{
-		MaterialInstance_ClearCachedCookedPlatformDataImpl(Instance, TargetPlatform);
-	}
-
-	virtual void MaterialInstance_ClearAllCachedCookedPlatformData(UMaterialInstance& Instance) override
-	{
-		MaterialInstance_ClearAllCachedCookedPlatformDataImpl(Instance);
-	}
-
-	virtual void MaterialInstance_SaveShaderStableKeysInner(UMaterialInstance& Instance, const ITargetPlatform* TP, const FStableShaderKeyAndValue& InSaveKeyVal) override
-	{
-		MaterialInstance_SaveShaderStableKeysInnerImpl(Instance, TP, InSaveKeyVal);
-	}
-
-	virtual void MaterialInstance_AppendCompileStateDebugInfo(const UMaterialInstance& Instance, FStringBuilderBase& OutDebugInfo) override
-	{
-		MaterialInstance_AppendCompileStateDebugInfoImpl(Instance, OutDebugInfo);
-	}
-
-#endif
-} GEngineMaterialCookHost;
-#endif // WITH_EDITOR
 
 } // namespace UE::Materials::Private

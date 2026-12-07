@@ -9,9 +9,6 @@
 #include "Algo/Count.h"
 #include "Algo/Sort.h"
 #include "Algo/Transform.h"
-#include "Async/SharedLock.h"
-#include "Async/UniqueLock.h"
-#include "BuildSettings.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "EditorFramework/ThumbnailInfo.h"
 #include "Engine/Texture.h"
@@ -75,22 +72,18 @@
 #include "MaterialShaderType.h"
 #include "MaterialShared.h"
 #include "Misc/FeedbackContext.h"
-#include "Misc/OutputDeviceArchiveWrapper.h"
 #include "Misc/ScopedSlowTask.h"
 #include "ODSC/ODSCManager.h"
-#include "ProfilingDebugging/LoadTimeTracker.h"
 #include "RenderingThread.h"
 #include "RenderUtils.h"
 #include "ShaderCodeLibrary.h"
 #include "ShaderCompilerCore.h"
 #include "String/ParseTokens.h"
-#include "UObject/EditorObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
-#include "UObject/ReleaseObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "UObject/UObjectAnnotation.h"
@@ -102,8 +95,6 @@
 #endif
 
 #if WITH_EDITOR
-#include "Cooker/CookDependency.h"
-#include "Cooker/CookEvents.h"
 #include "EdGraph/EdGraphNode.h"
 #include "Editor/IEditorEngineProvider.h"
 #include "Editor/IEditorMaterialGraphProvider.h"
@@ -111,9 +102,7 @@
 #include "EditorSupportDelegates.h"
 #include "Logging/MessageLog.h"
 #include "Materials/MaterialEditorBridge.h"
-#include "Materials/MaterialInterfaceCookData.h"
 #include "Materials/Translation/MaterialTranslator.h"
-#include "Misc/PackageAccessTracking.h"
 #include "Misc/UObjectToken.h"
 #include "ScopedTransaction.h"
 #include "UObject/SavePackage.h"
@@ -1145,7 +1134,7 @@ void FMaterialBuildData::UpdateExpressionDynamicParameters(const UMaterialExpres
 			UMaterialExpressionDynamicParameter* CheckParam = Cast<UMaterialExpressionDynamicParameter>(Expression);
 			if (CheckParam && CheckParam->CopyDynamicParameterProperties(DynParam))
 			{
-				CheckParam->GraphNode->ReconstructNode();
+				CastChecked<UEdGraphNode>(CheckParam->GraphNode)->ReconstructNode();
 			}
 		}
 	}
@@ -1177,7 +1166,7 @@ void FMaterialBuildData::PropagateExpressionParameterChanges(const FName& Parame
 				// An expression of an asset no editor shows, e.g. one a script edits, has no node.
 				if (Expression->GraphNode)
 				{
-					Expression->GraphNode->OnUpdateCommentText(Meta.Description);
+					CastChecked<UEdGraphNode>(Expression->GraphNode)->OnUpdateCommentText(Meta.Description);
 				}
 			}
 		}
@@ -4414,40 +4403,6 @@ struct FMaterialBuildAccess
 #endif // WITH_EDITOR
 };
 
-#if WITH_EDITOR
-struct FMaterialCookAccess
-{
-	static void CacheResourceShadersForCooking(UMaterial& Material, EShaderPlatform ShaderPlatform, TArray<FMaterialResourceForCooking>& OutCachedMaterialResources, const ITargetPlatform* TargetPlatform, bool bBlocking)
-	{
-		FMaterialAsyncCacheTracker::FResourceCacheScope ResourceCacheScope(Material);
-		FMaterialAsyncCacheTracker::Get().PrepareForResourceCache(Material);
-
-		// Only new resources need to have CacheShaders() called on them, whereas OutCachedMaterialResources
-		// may already contain resources for another shader platform
-		TArray<FMaterialResource*> NewResourcesToCache;
-		Material.GetNewResources(ShaderPlatform, NewResourcesToCache);
-
-		// The editor needs to block if the caching call comes from cook on the fly, where the polling mechanisms are not active.
-		// This is important so that the jobs finish and the CacheShadersCompletion() callback is triggered via FinishCacheShaders()!
-		if (bBlocking)
-		{
-			Material.CacheShadersForResources(ShaderPlatform, NewResourcesToCache, EMaterialShaderPrecompileMode::Background, TargetPlatform);
-		}
-		else
-		{
-			// For cooking, we can call the begin function and it will be completed as part of the polling mechanism.
-			Material.BeginCacheShadersForResources(ShaderPlatform, NewResourcesToCache, EMaterialShaderPrecompileMode::Background, TargetPlatform);
-		}
-
-		OutCachedMaterialResources.Reserve(OutCachedMaterialResources.Num() + NewResourcesToCache.Num());
-		for (FMaterialResource* Resource : NewResourcesToCache)
-		{
-			OutCachedMaterialResources.Add({ Resource, ShaderPlatform });
-		}
-	}
-};
-#endif // WITH_EDITOR
-
 #if WITH_EDITORONLY_DATA
 const UClass* GetMaterialEditorOnlyDataClassImpl()
 {
@@ -5204,302 +5159,6 @@ void Material_PreSaveEditorImpl(UMaterial& Material, FObjectPreSaveContext Objec
 void Material_RebuildShadingModelFieldImpl(UMaterial& Material)
 {
 	Material.GetPartial<FMaterialBuildData>().RebuildShadingModelField();
-}
-
-// ---- IMaterialCookHost implementations ----
-
-void SerializeInlineShaderMapsForCookImpl(UMaterialInterface& Material, FArchive& Ar, TArray<FMaterialResource>& OutLoadedResources)
-{
-	LLM_SCOPE(ELLMTag::Shaders);
-	SCOPED_LOADTIMER(SerializeInlineShaderMaps);
-
-	Ar.UsingCustomVersion(FEditorObjectVersion::GUID);
-	Ar.UsingCustomVersion(FReleaseObjectVersion::GUID);
-
-	if (Ar.IsSaving())
-	{
-		FMaterialInterfaceCookData& CookData = Material.GetPartial<FMaterialInterfaceCookData>();
-		UE::TSharedLock CookingResourcesLock(CookData.CachedMaterialResourcesForCookingMutex);
-
-		int32 NumResourcesToSave = 0;
-		const TArray<FMaterialResourceForCooking>* MaterialResourcesToSavePtr = nullptr;
-		if (Ar.IsCooking() && Ar.IsPersistent() && !Ar.IsObjectReferenceCollector() && !Ar.ShouldSkipBulkData())
-		{
-			MaterialResourcesToSavePtr = CookData.CachedMaterialResourcesForCooking.Find(Ar.CookingTarget());
-			check(MaterialResourcesToSavePtr != nullptr || Ar.GetLinker() == nullptr);
-			if (MaterialResourcesToSavePtr != nullptr)
-			{
-				NumResourcesToSave = MaterialResourcesToSavePtr->Num();
-			}
-		}
-
-		Ar << NumResourcesToSave;
-
-		if (MaterialResourcesToSavePtr && NumResourcesToSave > 0)
-		{
-			FMaterialResourceMemoryWriter ResourceAr(Ar);
-			for (const FMaterialResourceForCooking& ResourceForCooking : *MaterialResourcesToSavePtr)
-			{
-				FMaterialResource& Resource = *ResourceForCooking.Resource;
-				FMaterialResourceWriteScope Scope(&ResourceAr, Resource);
-				Resource.SerializeInlineShaderMap(ResourceAr);
-			}
-		}
-	}
-	else if (Ar.IsLoading())
-	{
-		int32 NumLoadedResources = 0;
-		Ar << NumLoadedResources;
-
-		if (NumLoadedResources > 0)
-		{
-			ERHIFeatureLevel::Type FeatureLevel = ERHIFeatureLevel::Num;
-			EMaterialQualityLevel::Type QualityLevel = EMaterialQualityLevel::Num;
-			OutLoadedResources.Empty(NumLoadedResources);
-			FMaterialResourceProxyReader ResourceAr(Ar, FeatureLevel, QualityLevel);
-			for (int32 ResourceIndex = 0; ResourceIndex < NumLoadedResources; ++ResourceIndex)
-			{
-				FMaterialResource& LoadedResource = OutLoadedResources[OutLoadedResources.AddDefaulted()];
-				LoadedResource.SerializeInlineShaderMap(ResourceAr, NAME_None);
-			}
-		}
-	}
-}
-
-void AddCookedMaterialResourceReferencesImpl(UMaterial& Material, FReferenceCollector& Collector)
-{
-	for (TPair<const ITargetPlatform*, TArray<FMaterialResourceForCooking>>& It : Material.GetPartial<FMaterialInterfaceCookData>().CachedMaterialResourcesForCooking)
-	{
-		for (FMaterialResourceForCooking& CurrentResource : It.Value)
-		{
-			if (CurrentResource.Resource)
-			{
-				CurrentResource.Resource->AddReferencedObjects(Collector);
-			}
-		}
-	}
-
-}
-
-void DumpCookedMaterialResourcesDebugInfoImpl(const UMaterialInterface& Material, FOutputDevice& OutputDevice)
-{
-	for (const TPair<const ITargetPlatform*, TArray<FMaterialResourceForCooking>>& It : Material.GetPartial<FMaterialInterfaceCookData>().CachedMaterialResourcesForCooking)
-	{
-		for (const FMaterialResourceForCooking& ResourceForCooking : It.Value)
-		{
-			ResourceForCooking.Resource->DumpDebugInfo(OutputDevice);
-		}
-	}
-}
-
-void Material_OnCookEventImpl(UMaterial& Material, UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
-{
-	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
-	{
-		const ITargetPlatform* TargetPlatform = CookContext.GetTargetPlatform();
-		check(TargetPlatform);
-
-		TArray<FMaterialResourceForCooking>* Resources = Material.GetPartial<FMaterialInterfaceCookData>().CachedMaterialResourcesForCooking.Find(TargetPlatform);
-		UE::MaterialInterface::Private::RecordMaterialDependenciesForCook(CookContext,
-			Resources ? *Resources : TArray<FMaterialResourceForCooking>());
-
-		// Functions (nested ones included) and collections feed the shader map and parameter GUIDs; declare them, since
-		// the recorded shader map id is not re-read at key time.
-		{
-			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
-			const FName PackageName = Material.GetPackage()->GetFName();
-			TArray<FName, TInlineAllocator<16>> DependencyPackages;
-			const FMaterialCachedExpressionData& CachedData = Material.GetCachedExpressionData();
-			for (const FMaterialFunctionInfo& Info : CachedData.FunctionInfos)
-			{
-				if (Info.Function && Info.Function->GetPackage()->GetFName() != PackageName)
-				{
-					DependencyPackages.AddUnique(Info.Function->GetPackage()->GetFName());
-				}
-			}
-			for (const FMaterialParameterCollectionInfo& Info : CachedData.ParameterCollectionInfos)
-			{
-				if (Info.ParameterCollection && Info.ParameterCollection->GetPackage()->GetFName() != PackageName)
-				{
-					DependencyPackages.AddUnique(Info.ParameterCollection->GetPackage()->GetFName());
-				}
-			}
-			Algo::Sort(DependencyPackages, FNameLexicalLess());
-			for (FName DependencyPackage : DependencyPackages)
-			{
-				CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Package(DependencyPackage));
-			}
-		}
-	}
-}
-
-void Material_BeginCacheForCookedPlatformDataImpl(UMaterial& Material, const ITargetPlatform* TargetPlatform)
-{
-	LLM_SCOPE(ELLMTag::Materials);
-	FMaterialInterfaceCookData& CookData = Material.GetPartial<FMaterialInterfaceCookData>();
-	if (!CookData.CachedMaterialResourcesForCooking.Contains(TargetPlatform))
-	{
-		TArray<FName> DesiredShaderFormats;
-		TargetPlatform->GetAllTargetedShaderFormats(DesiredShaderFormats);
-		GetCmdLineFilterShaderFormats(DesiredShaderFormats);
-
-		{
-			UE::TUniqueLock Lock(CookData.CachedMaterialResourcesForCookingMutex);
-			CookData.CachedMaterialResourcesForCooking.Add(TargetPlatform);
-		}
-
-		// Begin caching shaders for all the shader formats that the cooking target requires, then publish the material
-		// resources being compiled into CachedMaterialResourcesForCooking in one step
-		TArray<FMaterialResourceForCooking> NewResources;
-		for (int32 FormatIndex = 0; FormatIndex < DesiredShaderFormats.Num(); FormatIndex++)
-		{
-			const EShaderPlatform LegacyShaderPlatform = ShaderFormatToLegacyShaderPlatform(DesiredShaderFormats[FormatIndex]);
-			Material.CacheResourceShadersForCooking(LegacyShaderPlatform, NewResources, TargetPlatform);
-		}
-
-		UE::TUniqueLock Lock(CookData.CachedMaterialResourcesForCookingMutex);
-		CookData.CachedMaterialResourcesForCooking.FindOrAdd(TargetPlatform).Append(MoveTemp(NewResources));
-	}
-}
-
-bool Material_IsCachedCookedPlatformDataLoadedImpl(UMaterial& Material, const ITargetPlatform* TargetPlatform)
-{
-	LLM_SCOPE(ELLMTag::Materials);
-	const TArray<FMaterialResourceForCooking>* CachedMaterialResourcesForPlatform = Material.GetPartial<FMaterialInterfaceCookData>().CachedMaterialResourcesForCooking.Find(TargetPlatform);
-
-	if (UE_LOG_ACTIVE(LogMaterial, VeryVerbose))
-	{
-		TStringBuilder<2048> CookStateInfo;
-		Material.AppendCompileStateDebugInfo(CookStateInfo);
-		UE_LOGF(LogMaterial, VeryVerbose, "Material [%ls] Cook State:", *Material.GetName());
-
-		UE::String::ParseTokens(CookStateInfo.ToView(), TEXT('\n'),
-			[](FStringView Line)
-			{
-				UE_LOGF(LogMaterial, VeryVerbose, "%.*ls", Line.Len(), Line.GetData());
-			}, UE::String::EParseTokensOptions::SkipEmpty);
-	}
-
-	// this should always succeed if BeginCacheForCookedPlatformData is called first
-	if (CachedMaterialResourcesForPlatform != nullptr)
-	{
-		for (const FMaterialResourceForCooking& MaterialResource : *CachedMaterialResourcesForPlatform)
-		{
-			if (MaterialResource.Resource->IsCompilationFinished() == false)
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-	return false;
-}
-
-void Material_ClearCachedCookedPlatformDataImpl(UMaterial& Material, const ITargetPlatform* TargetPlatform)
-{
-	if (GIsBuildMachine)
-	{
-		// Dump debug info for the DefaultMaterial.
-		TRACE_CPUPROFILER_EVENT_SCOPE(DumpDebugShaderInfoDefaultMaterial);
-
-		if (Material.IsDefaultMaterial() && Material.MaterialDomain == EMaterialDomain::MD_Surface)
-		{
-			// Make the file in the automation directory so it will be uploaded as a build artifact.
-			const FString Filename = FString::Printf(TEXT("%s%s-%s-%s.csv"), FApp::GetProjectName(), BuildSettings::GetBuildVersion(), *Material.GetName(), *FDateTime::Now().ToString());
-			const FString FilenameFull = FPaths::Combine(*FPaths::EngineDir(), TEXT("Programs"), TEXT("AutomationTool"), TEXT("Saved"), TEXT("Logs"), Filename);
-
-			if (FArchive* FileArchive = IFileManager::Get().CreateDebugFileWriter(*FilenameFull))
-			{
-				FOutputDeviceArchiveWrapper Wrapper(FileArchive);
-				Material.DumpDebugInfo(Wrapper);
-				FileArchive->Close();
-				delete FileArchive;
-			}
-		}
-	}
-
-	FMaterialInterfaceCookData& CookData = Material.GetPartial<FMaterialInterfaceCookData>();
-	TArray<TRefCountPtr<FMaterialResource>> MaterialsToDelete;
-	{
-		TArray<FMaterialResourceForCooking> CachedMaterialResourcesForPlatform;
-		{
-			UE::TUniqueLock Lock(CookData.CachedMaterialResourcesForCookingMutex);
-			CookData.CachedMaterialResourcesForCooking.RemoveAndCopyValue(TargetPlatform, CachedMaterialResourcesForPlatform);
-		}
-		MaterialsToDelete.Reserve(CachedMaterialResourcesForPlatform.Num());
-		for (FMaterialResourceForCooking& MaterialToDelete : CachedMaterialResourcesForPlatform)
-		{
-			MaterialsToDelete.Add(MoveTemp(MaterialToDelete.Resource));
-		}
-	}
-	FMaterial::DeferredDeleteArray(MaterialsToDelete);
-}
-
-void Material_ClearAllCachedCookedPlatformDataImpl(UMaterial& Material)
-{
-	FMaterialInterfaceCookData& CookData = Material.GetPartial<FMaterialInterfaceCookData>();
-	TMap<const ITargetPlatform*, TArray<FMaterialResourceForCooking>> ResourcesToClear;
-	{
-		UE::TUniqueLock Lock(CookData.CachedMaterialResourcesForCookingMutex);
-		ResourcesToClear = MoveTemp(CookData.CachedMaterialResourcesForCooking);
-		CookData.CachedMaterialResourcesForCooking.Empty();
-	}
-
-	TArray<TRefCountPtr<FMaterialResource>> MaterialsToDelete;
-	for (TPair<const ITargetPlatform*, TArray<FMaterialResourceForCooking>>& It : ResourcesToClear)
-	{
-		MaterialsToDelete.Reserve(MaterialsToDelete.Num() + It.Value.Num());
-		for (FMaterialResourceForCooking& MaterialToDelete : It.Value)
-		{
-			MaterialsToDelete.Add(MoveTemp(MaterialToDelete.Resource));
-		}
-	}
-	FMaterial::DeferredDeleteArray(MaterialsToDelete);
-}
-
-void Material_SaveShaderStableKeysInnerImpl(UMaterial& Material, const ITargetPlatform* TP, const FStableShaderKeyAndValue& InSaveKeyVal)
-{
-	FStableShaderKeyAndValue SaveKeyVal(InSaveKeyVal);
-	SaveKeyVal.MaterialDomain = FName(*MaterialDomainString(Material.MaterialDomain));
-	// Child material instances call this while saving their own package, possibly on a save thread
-	const FMaterialInterfaceCookData& CookData = Material.GetPartial<FMaterialInterfaceCookData>();
-	UE::TSharedLock Lock(CookData.CachedMaterialResourcesForCookingMutex);
-	const TArray<FMaterialResourceForCooking>* MatRes = CookData.CachedMaterialResourcesForCooking.Find(TP);
-	if (MatRes)
-	{
-		for (const FMaterialResourceForCooking& Mat : *MatRes)
-		{
-			if (Mat.Resource)
-			{
-				Mat.Resource->SaveShaderStableKeys(SaveKeyVal);
-			}
-		}
-	}
-}
-
-void Material_AppendCompileStateDebugInfoImpl(const UMaterial& Material, FStringBuilderBase& OutDebugInfo)
-{
-	const FMaterialInterfaceCookData& CookData = Material.GetPartial<FMaterialInterfaceCookData>();
-	if (!CookData.CachedMaterialResourcesForCooking.IsEmpty())
-	{
-		for (auto Iter = CookData.CachedMaterialResourcesForCooking.CreateConstIterator(); Iter; ++Iter)
-		{
-			for (const FMaterialResourceForCooking& Resource : Iter.Value())
-			{
-				OutDebugInfo << "Resource for platform " << LexToString(Resource.Platform) << ", IsCachingShaders=" << (Resource.Resource->IsCachingShaders() ? "true" : "false") << "\n";
-				Resource.Resource->AppendCompileStateDebugInfo(OutDebugInfo);
-			}
-		}
-	}
-	else
-	{
-		OutDebugInfo << "No resources created\n";
-	}
-}
-
-void Material_CacheResourceShadersForCookingImpl(UMaterial& Material, EShaderPlatform ShaderPlatform, TArray<FMaterialResourceForCooking>& OutCachedMaterialResources, const ITargetPlatform* TargetPlatform, bool bBlocking)
-{
-	FMaterialCookAccess::CacheResourceShadersForCooking(Material, ShaderPlatform, OutCachedMaterialResources, TargetPlatform, bBlocking);
 }
 #endif // WITH_EDITOR
 
