@@ -13,6 +13,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstring>
+#include <limits>
 #include <tuple>
 #include <utility>
 #ifdef _MSC_VER
@@ -38,15 +39,38 @@ ensureHasSize(TContainer& target, std::size_t size) {
     }
 }
 
+// The largest value of an index type names no entry: its table would hold one entry more than its count type states -
+// 65536 for the 16-bit tables, 2^32 for a mesh's vertices, the latter not a std::size_t where std::size_t has 32 bits.
+// getAt hands back nothing for it and grows nothing, so a setter given it changes nothing
+template<typename U>
+typename std::enable_if<std::is_integral<U>::value, bool>::type namesEntry(U index) {
+    return index != std::numeric_limits<U>::max();
+}
+
 template<class TContainer, typename U>
-typename std::enable_if<std::is_integral<U>::value, typename TContainer::value_type&>::type getAt(TContainer& target, U index) {
-    ensureHasSize(target, index + 1ul);
-    return target[index];
+typename std::enable_if<std::is_integral<U>::value, typename TContainer::value_type*>::type getAt(TContainer& target, U index) {
+    if (!namesEntry(index)) {
+        return nullptr;
+    }
+    ensureHasSize(target, static_cast<std::size_t>(index) + 1u);
+    return &target[index];
+}
+
+// The entry of a table inside a table: both indices are judged before either table grows
+template<class TContainer, typename U, typename V>
+typename std::enable_if<std::is_integral<U>::value && std::is_integral<V>::value,
+                        typename TContainer::value_type::value_type*>::type
+getAt(TContainer& target, U index, V nestedIndex) {
+    auto nested = namesEntry(nestedIndex) ? getAt(target, index) : nullptr;
+    return (nested == nullptr) ? nullptr : getAt(*nested, nestedIndex);
 }
 
 template<class TContainer, typename TSize, typename TValue>
 typename std::enable_if<std::is_integral<TSize>::value>::type setAt(TContainer& target, TSize index, const TValue& value) {
-    getAt(target, index) = value;
+    auto entry = getAt(target, index);
+    if (entry != nullptr) {
+        *entry = value;
+    }
 }
 
 template<class TWriterBase>
@@ -103,16 +127,20 @@ template<class TWriterBase>
 inline void WriterImpl<TWriterBase>::setJointRegionIndices(std::uint16_t jointIndex,
                                                            const std::uint16_t* regionIndices,
                                                            std::uint16_t count) {
-    auto& jointRegion = getAt(regionAffiliation.jointRegions, jointIndex);
-    jointRegion.regionIndices.assign(regionIndices, regionIndices + count);
+    auto jointRegion = getAt(regionAffiliation.jointRegions, jointIndex);
+    if (jointRegion != nullptr) {
+        jointRegion->regionIndices.assign(regionIndices, regionIndices + count);
+    }
 }
 
 template<class TWriterBase>
 inline void WriterImpl<TWriterBase>::setJointRegionAffiliation(std::uint16_t jointIndex,
                                                                const float* regionAffiliationValues,
                                                                std::uint16_t count) {
-    auto& jointRegion = getAt(regionAffiliation.jointRegions, jointIndex);
-    jointRegion.values.assign(regionAffiliationValues, regionAffiliationValues + count);
+    auto jointRegion = getAt(regionAffiliation.jointRegions, jointIndex);
+    if (jointRegion != nullptr) {
+        jointRegion->values.assign(regionAffiliationValues, regionAffiliationValues + count);
+    }
 }
 
 template<class TWriterBase>
@@ -133,9 +161,10 @@ inline void WriterImpl<TWriterBase>::setVertexRegionIndices(std::uint16_t meshIn
                                                             std::uint32_t vertexIndex,
                                                             const std::uint16_t* regionIndices,
                                                             std::uint16_t count) {
-    auto& mesh = getAt(regionAffiliation.vertexRegions, meshIndex);
-    auto& vertex = getAt(mesh, vertexIndex);
-    vertex.regionIndices.assign(regionIndices, regionIndices + count);
+    auto vertex = getAt(regionAffiliation.vertexRegions, meshIndex, vertexIndex);
+    if (vertex != nullptr) {
+        vertex->regionIndices.assign(regionIndices, regionIndices + count);
+    }
 }
 
 template<class TWriterBase>
@@ -143,9 +172,10 @@ inline void WriterImpl<TWriterBase>::setVertexRegionAffiliation(std::uint16_t me
                                                                 std::uint32_t vertexIndex,
                                                                 const float* regionAffiliationValues,
                                                                 std::uint16_t count) {
-    auto& mesh = getAt(regionAffiliation.vertexRegions, meshIndex);
-    auto& vertex = getAt(mesh, vertexIndex);
-    vertex.values.assign(regionAffiliationValues, regionAffiliationValues + count);
+    auto vertex = getAt(regionAffiliation.vertexRegions, meshIndex, vertexIndex);
+    if (vertex != nullptr) {
+        vertex->values.assign(regionAffiliationValues, regionAffiliationValues + count);
+    }
 }
 
 template<class TWriterBase>
@@ -165,7 +195,7 @@ inline void WriterImpl<TWriterBase>::deleteVertexAffiliation(std::uint16_t meshI
     if (meshIndex < regionAffiliation.vertexRegions.size()) {
         auto& mesh = regionAffiliation.vertexRegions[meshIndex];
         if (vertexIndex < mesh.size()) {
-            mesh.erase(std::next(mesh.begin(), meshIndex));
+            mesh.erase(std::next(mesh.begin(), static_cast<std::ptrdiff_t>(vertexIndex)));
         }
     }
 }
@@ -177,7 +207,7 @@ inline void WriterImpl<TWriterBase>::clearRegionNames() {
 
 template<class TWriterBase>
 inline void WriterImpl<TWriterBase>::setRegionName(std::uint16_t regionIndex, const char* regionName) {
-    getAt(regionAffiliation.regionNames, regionIndex) = regionName;
+    setAt(regionAffiliation.regionNames, regionIndex, regionName);
 }
 
 template<class TWriterBase>

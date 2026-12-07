@@ -2,24 +2,28 @@
 
 #include "triotests/TestStreams.h"
 
+#include "trio/utils/StreamScope.h"
+
+#include <utility>
+
+#ifdef __linux__
+    #include <fcntl.h>
+    #include <sys/stat.h>
+    #include <unistd.h>
+#endif
+
 TYPED_TEST(StreamTest, OpenExistingFileForRead) {
     TestFixture::CreateTestFile("test", 4u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 }
 
 TYPED_TEST(StreamTest, OpenExistingFileForWrite) {
     TestFixture::CreateTestFile("test", 4u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Write);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 }
 
 TYPED_TEST(StreamTest, OpenExistingFileForReadWrite) {
@@ -27,58 +31,49 @@ TYPED_TEST(StreamTest, OpenExistingFileForReadWrite) {
 
     auto stream =
         StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 }
 
 TYPED_TEST(StreamTest, OpenNonExistingFileForRead) {
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_IS(TestFixture::TStream::OpenError);
+    ASSERT_EQ(stream->open(), Result(Status::OpenFailed, 0ul));
+    // A failed open leaves the stream closed, so a second attempt is not refused as already open
+    ASSERT_EQ(stream->open(), Result(Status::OpenFailed, 0ul));
 }
 
 TYPED_TEST(StreamTest, OpenNonExistingFileForWrite) {
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Write);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
+    // The open created the file
+    ASSERT_EQ(FileLength(TestFixture::GetTestFileName()), 0ul);
 }
 
 TYPED_TEST(StreamTest, OpenNonExistingFileForReadWrite) {
     auto stream =
         StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(FileLength(TestFixture::GetTestFileName()), 0ul);
 }
 
 TYPED_TEST(StreamTest, OpenEmptyFile) {
     TestFixture::CreateTestFile();
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 }
 
 TYPED_TEST(StreamTest, OpenAlreadyOpenFile) {
     TestFixture::CreateTestFile("test", 4u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->open(), Result(Status::AlreadyOpen, 0ul));
 
-    stream->open();
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_IS(TestFixture::TStream::AlreadyOpenError);
+    // The refusal did not disturb the open stream
+    char buffer[4ul] = {};
+    ASSERT_EQ(stream->read(buffer, 4ul), Result(Status::Ok, 4ul));
 }
 
 TYPED_TEST(StreamTest, ReadSuccess) {
@@ -86,20 +81,15 @@ TYPED_TEST(StreamTest, ReadSuccess) {
     TestFixture::CreateTestFile(fixture, 4u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
     // Read all data
     char buffer[8ul] = {};
-    ASSERT_EQ(stream->read(buffer, 4ul), 4ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(buffer, 4ul), Result(Status::Ok, 4ul));
     ASSERT_ELEMENTS_EQ(buffer, fixture, 4ul);
 
-    // End of stream reached
-    ASSERT_EQ(stream->read(buffer, 1ul), 0ul);
-    ASSERT_STATUS_OK();
+    // End of stream reached: short with Ok
+    ASSERT_EQ(stream->read(buffer, 1ul), Result(Status::Ok, 0ul));
 }
 
 TYPED_TEST(StreamTest, ReadMoreThanBytesAvailable) {
@@ -107,15 +97,10 @@ TYPED_TEST(StreamTest, ReadMoreThanBytesAvailable) {
     TestFixture::CreateTestFile(fixture, 4u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
-    stream->open();
-    ASSERT_STATUS_OK();
-
-    // Read all data
     char buffer[8ul] = {};
-    ASSERT_EQ(stream->read(buffer, 8ul), 4ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(buffer, 8ul), Result(Status::Ok, 4ul));
     ASSERT_ELEMENTS_EQ(buffer, fixture, 4ul);
 }
 
@@ -123,75 +108,95 @@ TYPED_TEST(StreamTest, ReadFromEmptyFile) {
     TestFixture::CreateTestFile();
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
     char buffer[2ul] = {};
-    ASSERT_EQ(stream->read(buffer, 1ul), 0ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(buffer, 1ul), Result(Status::Ok, 0ul));
 }
 
 TYPED_TEST(StreamTest, ReadFromUnopenedStream) {
+    TestFixture::CreateTestFile("test", 4u);
+
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
 
     char buffer[2ul] = {};
-    ASSERT_EQ(stream->read(buffer, 1ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::ReadError);
+    ASSERT_EQ(stream->read(buffer, 1ul), Result(Status::NotOpen, 0ul));
+    auto destination = pma::makeScoped<trio::MemoryStream>();
+    ASSERT_EQ(stream->read(destination.get(), 1ul), Result(Status::NotOpen, 0ul));
+    ASSERT_EQ(destination->size(), 0ul);
 }
 
 TYPED_TEST(StreamTest, ReadFromWriteOnlyStream) {
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Write);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
     char buffer[2ul] = {};
-    ASSERT_EQ(stream->read(buffer, 1ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::ReadError);
+    ASSERT_EQ(stream->read(buffer, 1ul), Result(Status::NotReadable, 0ul));
+    auto destination = pma::makeScoped<trio::MemoryStream>();
+    ASSERT_EQ(stream->read(destination.get(), 1ul), Result(Status::NotReadable, 0ul));
+    ASSERT_EQ(destination->size(), 0ul);
+    ASSERT_EQ(stream->tell(), 0ul);
 }
 
 TYPED_TEST(StreamTest, ReadIntoNullBuffer) {
-    TestFixture::CreateTestFile();
+    TestFixture::CreateTestFile("test", 4u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
 
+    // The argument is judged before the state, so the verdict is the same closed and open
     char* destination = nullptr;
-    ASSERT_EQ(stream->read(destination, 1ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::ReadError);
+    ASSERT_EQ(stream->read(destination, 1ul), Result(Status::NullArgument, 0ul));
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->read(destination, 1ul), Result(Status::NullArgument, 0ul));
+    ASSERT_EQ(stream->tell(), 0ul);
 }
 
 TYPED_TEST(StreamTest, ReadIntoNullWritable) {
-    TestFixture::CreateTestFile();
+    TestFixture::CreateTestFile("test", 4u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
 
     trio::Writable* destination = nullptr;
-    ASSERT_EQ(stream->read(destination, 1ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::ReadError);
+    ASSERT_EQ(stream->read(destination, 1ul), Result(Status::NullArgument, 0ul));
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->read(destination, 1ul), Result(Status::NullArgument, 0ul));
+    ASSERT_EQ(stream->tell(), 0ul);
+}
+
+TYPED_TEST(StreamTest, StreamIsRefusedAsItsOwnCounterpart) {
+    static const char fixture[4ul] = {'t', 'e', 's', 't'};
+    TestFixture::CreateTestFile(fixture, 4u);
+    const FileImage before = FileBytes(TestFixture::GetTestFileName());
+    ASSERT_TRUE(before.present);
+
+    auto stream =
+        StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->seek(1ul), Result(Status::Ok, 0ul));
+
+    // Judged like a null counterpart, before any byte moves: the nested transfer would move the position under the outer one
+    trio::Writable* self = stream.get();
+    ASSERT_EQ(stream->read(self, 2ul), Result(Status::NullArgument, 0ul));
+    trio::Readable* source = stream.get();
+    ASSERT_EQ(stream->write(source, 2ul), Result(Status::NullArgument, 0ul));
+    ASSERT_EQ(stream->tell(), 1ul);
+    ASSERT_EQ(stream->size(), 4ul);
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(FileBytes(TestFixture::GetTestFileName()), before);
 }
 
 TYPED_TEST(StreamTest, SeekSuccess) {
     TestFixture::CreateTestFile("test", 4u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
     ASSERT_EQ(stream->tell(), 0ul);
 
-    stream->seek(2ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->seek(2ul), Result(Status::Ok, 0ul));
     ASSERT_EQ(stream->tell(), 2ul);
 
     char buffer[2ul] = {};
-    ASSERT_EQ(stream->read(buffer, 2ul), 2ul);
+    ASSERT_EQ(stream->read(buffer, 2ul), Result(Status::Ok, 2ul));
     ASSERT_EQ(stream->tell(), 4ul);
 
     const char expected[] = {'s', 't'};
@@ -202,14 +207,10 @@ TYPED_TEST(StreamTest, SeekToEOF) {
     TestFixture::CreateTestFile("test", 4u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
     ASSERT_EQ(stream->tell(), 0ul);
 
-    stream->seek(4ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->seek(4ul), Result(Status::Ok, 0ul));
     ASSERT_EQ(stream->tell(), 4ul);
 }
 
@@ -217,23 +218,22 @@ TYPED_TEST(StreamTest, SeekOutOfBounds) {
     TestFixture::CreateTestFile("test", 4u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
     ASSERT_EQ(stream->tell(), 0ul);
 
-    stream->seek(5ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::SeekError);
+    ASSERT_EQ(stream->seek(5ul), Result(Status::OutOfBounds, 0ul));
     ASSERT_EQ(stream->tell(), 0ul);
 }
 
 TYPED_TEST(StreamTest, SeekUnopenedStream) {
-    auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
+    TestFixture::CreateTestFile("test", 4u);
 
-    stream->seek(1ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::SeekError);
+    auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
+
+    // The state is judged before the bounds: both an in-range and an out-of-range position are refused as not open
+    ASSERT_EQ(stream->seek(1ul), Result(Status::NotOpen, 0ul));
+    ASSERT_EQ(stream->seek(100ul), Result(Status::NotOpen, 0ul));
+    ASSERT_EQ(stream->tell(), 0ul);
 }
 
 TYPED_TEST(StreamTest, WriteSuccess) {
@@ -242,20 +242,13 @@ TYPED_TEST(StreamTest, WriteSuccess) {
     TestFixture::CreateTestFile(fixture, 4u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Write);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
-    stream->open();
-    ASSERT_STATUS_OK();
-
-    // Write data
-    ASSERT_EQ(stream->write(expected, 5ul), 5ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->write(expected, 5ul), Result(Status::Ok, 5ul));
     ASSERT_EQ(stream->size(), 5ul);
     ASSERT_EQ(stream->tell(), 5ul);
-    stream->close();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
 
-    // Verify data
     TestFixture::CompareTestFile(expected, 5u);
 }
 
@@ -264,107 +257,133 @@ TYPED_TEST(StreamTest, WriteIntoEmptyFile) {
     TestFixture::CreateTestFile();
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Write);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->write(fixture, 4ul), Result(Status::Ok, 4ul));
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
 
-    ASSERT_EQ(stream->write(fixture, 4ul), 4ul);
-    ASSERT_STATUS_OK();
-
-    stream->close();
-    ASSERT_STATUS_OK();
-
-    // Verify data
     TestFixture::CompareTestFile(fixture, 4u);
 }
 
 TYPED_TEST(StreamTest, WriteIntoUnopenedStream) {
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Write);
-    ASSERT_STATUS_OK();
 
-    ASSERT_EQ(stream->write("test", 4ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::WriteError);
+    ASSERT_EQ(stream->write("test", 4ul), Result(Status::NotOpen, 0ul));
+    auto source = pma::makeScoped<trio::MemoryStream>();
+    ASSERT_EQ(source->write("test", 4ul), Result(Status::Ok, 4ul));
+    ASSERT_EQ(source->seek(0ul), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->write(source.get(), 4ul), Result(Status::NotOpen, 0ul));
+    // Nothing was taken from the source and no file came into being
+    ASSERT_EQ(source->tell(), 0ul);
+    ASSERT_EQ(FileLength(TestFixture::GetTestFileName()), static_cast<std::size_t>(-1));
 }
 
 TYPED_TEST(StreamTest, WriteIntoReadOnlyStream) {
     TestFixture::CreateTestFile("test", 4ul);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
-    stream->open();
-    ASSERT_STATUS_OK();
-
-    ASSERT_EQ(stream->write("hello", 5ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::WriteError);
+    ASSERT_EQ(stream->write("hello", 5ul), Result(Status::NotWritable, 0ul));
+    auto source = pma::makeScoped<trio::MemoryStream>();
+    ASSERT_EQ(source->write("hello", 5ul), Result(Status::Ok, 5ul));
+    ASSERT_EQ(source->seek(0ul), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->write(source.get(), 5ul), Result(Status::NotWritable, 0ul));
+    ASSERT_EQ(source->tell(), 0ul);
+    ASSERT_EQ(stream->tell(), 0ul);
+    ASSERT_EQ(stream->size(), 4ul);
 }
 
 TYPED_TEST(StreamTest, WriteFromNullBuffer) {
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Write);
-    ASSERT_STATUS_OK();
 
     const char* source = nullptr;
-    ASSERT_EQ(stream->write(source, 1ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::WriteError);
+    ASSERT_EQ(stream->write(source, 1ul), Result(Status::NullArgument, 0ul));
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->write(source, 1ul), Result(Status::NullArgument, 0ul));
+    ASSERT_EQ(stream->size(), 0ul);
 }
 
 TYPED_TEST(StreamTest, WriteFromNullReadable) {
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Write);
-    ASSERT_STATUS_OK();
 
     trio::Readable* source = nullptr;
-    ASSERT_EQ(stream->write(source, 1ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::WriteError);
+    ASSERT_EQ(stream->write(source, 1ul), Result(Status::NullArgument, 0ul));
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->write(source, 1ul), Result(Status::NullArgument, 0ul));
+    ASSERT_EQ(stream->size(), 0ul);
+}
+
+TYPED_TEST(StreamTest, RefusedWritesLeaveTheFileUnchanged) {
+    static const char fixture[] = {'a', 'b', 'c', 'd'};
+    TestFixture::CreateTestFile(fixture, 4u);
+    const FileImage before = FileBytes(TestFixture::GetTestFileName());
+    ASSERT_TRUE(before.present);
+    ASSERT_EQ(before.bytes.size(), 4ul);
+
+    auto source = pma::makeScoped<trio::MemoryStream>();
+    ASSERT_EQ(source->write("hello", 5ul), Result(Status::Ok, 5ul));
+
+    {
+        // Closed: every write is refused as not open, whichever the access mode
+        auto stream =
+            StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
+        ASSERT_EQ(source->seek(0ul), Result(Status::Ok, 0ul));
+        ASSERT_EQ(stream->write("hello", 5ul), Result(Status::NotOpen, 0ul));
+        ASSERT_EQ(stream->write(source.get(), 5ul), Result(Status::NotOpen, 0ul));
+        ASSERT_EQ(stream->write(static_cast<const char*>(nullptr), 5ul), Result(Status::NullArgument, 0ul));
+    }
+    ASSERT_EQ(FileBytes(TestFixture::GetTestFileName()), before);
+
+    {
+        // Read-only and open: every write is refused as not writable, and so is one after the close
+        auto stream =
+            StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
+        ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+        ASSERT_EQ(stream->seek(2ul), Result(Status::Ok, 0ul));
+        ASSERT_EQ(source->seek(0ul), Result(Status::Ok, 0ul));
+        ASSERT_EQ(stream->write("hello", 5ul), Result(Status::NotWritable, 0ul));
+        ASSERT_EQ(stream->write(source.get(), 5ul), Result(Status::NotWritable, 0ul));
+        ASSERT_EQ(stream->write(static_cast<const char*>(nullptr), 5ul), Result(Status::NullArgument, 0ul));
+        ASSERT_EQ(stream->tell(), 2ul);
+        ASSERT_EQ(stream->size(), 4ul);
+        ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
+        ASSERT_EQ(stream->write("hello", 5ul), Result(Status::NotOpen, 0ul));
+    }
+    ASSERT_EQ(FileBytes(TestFixture::GetTestFileName()), before);
+    // The source gave nothing up to any of the refused transfers
+    ASSERT_EQ(source->tell(), 0ul);
 }
 
 TYPED_TEST(StreamTest, ReadAfterClose) {
     TestFixture::CreateTestFile("test", 4ul);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
-
-    stream->close();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
 
     char buffer[2ul] = {};
-    ASSERT_EQ(stream->read(buffer, 1ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::ReadError);
+    ASSERT_EQ(stream->read(buffer, 1ul), Result(Status::NotOpen, 0ul));
 }
 
 TYPED_TEST(StreamTest, WriteAfterClose) {
     TestFixture::CreateTestFile("test", 4ul);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Write);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
 
-    stream->open();
-    ASSERT_STATUS_OK();
-
-    stream->close();
-    ASSERT_STATUS_OK();
-
-    ASSERT_EQ(stream->write("hello", 5ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::WriteError);
+    ASSERT_EQ(stream->write("hello", 5ul), Result(Status::NotOpen, 0ul));
 }
 
 TYPED_TEST(StreamTest, SeekAfterClose) {
     TestFixture::CreateTestFile("test", 4ul);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
 
-    stream->open();
-    ASSERT_STATUS_OK();
-
-    stream->close();
-    ASSERT_STATUS_OK();
-
-    stream->seek(2ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::SeekError);
+    ASSERT_EQ(stream->seek(2ul), Result(Status::NotOpen, 0ul));
 }
 
 TYPED_TEST(StreamTest, ReadIntoWritableLargerThanInternalBuffer) {
@@ -378,21 +397,17 @@ TYPED_TEST(StreamTest, ReadIntoWritableLargerThanInternalBuffer) {
     TestFixture::CreateTestFile(fixture.data(), static_cast<std::streamsize>(fixtureSize));
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
     auto destination = pma::makeScoped<trio::MemoryStream>();
-    destination->open();
-    ASSERT_EQ(stream->read(destination.get(), fixtureSize), fixtureSize);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(destination->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->read(destination.get(), fixtureSize), Result(Status::Ok, fixtureSize));
     ASSERT_EQ(stream->tell(), fixtureSize);
     ASSERT_EQ(destination->size(), fixtureSize);
 
     std::vector<char> result(fixtureSize);
-    destination->seek(0ul);
-    ASSERT_EQ(destination->read(result.data(), fixtureSize), fixtureSize);
+    ASSERT_EQ(destination->seek(0ul), Result(Status::Ok, 0ul));
+    ASSERT_EQ(destination->read(result.data(), fixtureSize), Result(Status::Ok, fixtureSize));
     ASSERT_ELEMENTS_EQ(result, fixture, fixtureSize);
 }
 
@@ -405,18 +420,18 @@ public:
         capacity{capacity_} {
     }
 
-    std::size_t write(const char* source, std::size_t size) override {
+    Result write(const char* source, std::size_t size) override {
         const std::size_t accepted = std::min(size, capacity - data.size());
         data.insert(data.end(), source, source + accepted);
-        return accepted;
+        return Result{Status::Ok, accepted};
     }
 
-    std::size_t write(trio::Readable* source, std::size_t size) override {
+    Result write(trio::Readable* source, std::size_t size) override {
         // Take from the source only what can be kept, so the returned count matches what the source gave up; its count is
         // not trusted beyond what it was handed
         const std::size_t room = std::min(size, capacity - data.size());
         std::vector<char> chunk(room + 1ul);
-        return write(chunk.data(), std::min(source->read(chunk.data(), room), room));
+        return write(chunk.data(), std::min(source->read(chunk.data(), room).bytes, room));
     }
 
     std::vector<char> data;
@@ -432,18 +447,18 @@ public:
         pieceSize{pieceSize_} {
     }
 
-    std::size_t write(const char* source, std::size_t size) override {
+    Result write(const char* source, std::size_t size) override {
         const std::size_t accepted = std::min(size, pieceSize);
         data.insert(data.end(), source, source + accepted);
-        return accepted;
+        return Result{Status::Ok, accepted};
     }
 
-    std::size_t write(trio::Readable* source, std::size_t size) override {
+    Result write(trio::Readable* source, std::size_t size) override {
         // Take from the source only one piece, so the returned count matches what the source gave up; its count is not
         // trusted beyond what it was handed
         const std::size_t piece = std::min(size, pieceSize);
         std::vector<char> chunk(piece + 1ul);
-        return write(chunk.data(), std::min(source->read(chunk.data(), piece), piece));
+        return write(chunk.data(), std::min(source->read(chunk.data(), piece).bytes, piece));
     }
 
     std::vector<char> data;
@@ -465,12 +480,10 @@ protected:
 
     void SetUp() override {
         std::remove(GetTestFileName());
-        sc::StatusProvider::reset();
     }
 
     void TearDown() override {
         std::remove(GetTestFileName());
-        sc::StatusProvider::reset();
     }
 };
 
@@ -480,13 +493,11 @@ TEST_F(FileStreamTest, WriteIsVisibleAfterFlush) {
     static const char expected[] = {'h', 'e', 'l', 'l', 'o'};
 
     auto stream = pma::makeScoped<trio::FileStream>(GetTestFileName(), trio::AccessMode::Write, trio::OpenMode::Binary);
-    stream->open();
-    ASSERT_EQ(stream->write(expected, 5ul), 5ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->write(expected, 5ul), Result(Status::Ok, 5ul));
 
-    // Before close, only a flush makes the bytes observable through another handle; the mapped stream opens without sharing
-    stream->flush();
-    ASSERT_STATUS_OK();
+    // Before close, only a flush makes the bytes observable through another handle; a mapped writer holds the file to itself
+    ASSERT_EQ(stream->flush(), Result(Status::Ok, 0ul));
     {
         std::ifstream file{GetTestFileName(), std::ios_base::binary};
         char buffer[5ul] = {};
@@ -495,8 +506,7 @@ TEST_F(FileStreamTest, WriteIsVisibleAfterFlush) {
         ASSERT_ELEMENTS_EQ(buffer, expected, 5ul);
     }
 
-    stream->close();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
 }
 
 TEST_F(FileStreamTest, TextModeBehavesAsBinary) {
@@ -504,31 +514,24 @@ TEST_F(FileStreamTest, TextModeBehavesAsBinary) {
     static const char raw[] = {'a', '\n', 'b', '\r', '\n', 'c'};
     {
         auto stream = pma::makeScoped<trio::FileStream>(GetTestFileName(), trio::AccessMode::Write, trio::OpenMode::Text);
-        stream->open();
-        ASSERT_EQ(stream->write(raw, 6ul), 6ul);
+        ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+        ASSERT_EQ(stream->write(raw, 6ul), Result(Status::Ok, 6ul));
         ASSERT_EQ(stream->size(), 6ul);
-        stream->close();
-        ASSERT_STATUS_OK();
+        ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
     }
-    {
-        std::ifstream file{GetTestFileName(), std::ios_base::binary | std::ios_base::ate};
-        ASSERT_EQ(static_cast<std::size_t>(file.tellg()), 6ul);
-    }
+    ASSERT_EQ(FileLength(GetTestFileName()), 6ul);
 
     auto stream = pma::makeScoped<trio::FileStream>(GetTestFileName(), trio::AccessMode::ReadWrite, trio::OpenMode::Text);
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
     ASSERT_EQ(stream->size(), 6ul);
     char buffer[6ul] = {};
-    ASSERT_EQ(stream->read(buffer, 6ul), 6ul);
+    ASSERT_EQ(stream->read(buffer, 6ul), Result(Status::Ok, 6ul));
     ASSERT_ELEMENTS_EQ(buffer, raw, 6ul);
 
     // Read then write at a tracked offset lands exactly there, which translation would have broken
-    stream->seek(3ul);
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->write("X", 1ul), 1ul);
-    stream->close();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->seek(3ul), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->write("X", 1ul), Result(Status::Ok, 1ul));
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
     static const char expected[] = {'a', '\n', 'b', 'X', '\n', 'c'};
     std::ifstream file{GetTestFileName(), std::ios_base::binary};
     char actual[6ul] = {};
@@ -541,15 +544,11 @@ TYPED_TEST(StreamTest, FlushOnReadOnlyStreamIsHarmless) {
     TestFixture::CreateTestFile("test", 4u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
 
     // Nothing to push out, before and after open
-    stream->flush();
-    ASSERT_STATUS_OK();
-    stream->open();
-    ASSERT_STATUS_OK();
-    stream->flush();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->flush(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->flush(), Result(Status::Ok, 0ul));
 }
 
 TYPED_TEST(StreamTest, ReadIntoWritableThatConsumesInPieces) {
@@ -557,15 +556,11 @@ TYPED_TEST(StreamTest, ReadIntoWritableThatConsumesInPieces) {
     TestFixture::CreateTestFile(fixture, 8u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
     // A destination that takes less than offered per call, but never nothing, still receives everything
     PiecewiseWritable destination{3ul};
-    ASSERT_EQ(stream->read(&destination, 8ul), 8ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(&destination, 8ul), Result(Status::Ok, 8ul));
     ASSERT_EQ(stream->tell(), 8ul);
     ASSERT_EQ(destination.data.size(), 8ul);
     ASSERT_ELEMENTS_EQ(destination.data, fixture, 8ul);
@@ -576,25 +571,85 @@ TYPED_TEST(StreamTest, ReadIntoWritableThatStopsConsuming) {
     TestFixture::CreateTestFile(fixture, 8u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
-    stream->open();
-    ASSERT_STATUS_OK();
-
-    // Only the bytes the destination accepted count, and the shortfall is an error
+    // Only the bytes the destination accepted count, and the shortfall is the destination's stall
     CappedWritable destination{3ul};
-    ASSERT_EQ(stream->read(&destination, 8ul), 3ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::ReadError);
+    ASSERT_EQ(stream->read(&destination, 8ul), Result(Status::CounterpartStalled, 3ul));
     ASSERT_EQ(stream->tell(), 3ul);
     ASSERT_EQ(destination.data.size(), 3ul);
     ASSERT_ELEMENTS_EQ(destination.data, fixture, 3ul);
 
     // The stream must resume right after what was delivered, not after what it had fetched internally
-    sc::StatusProvider::reset();
     char buffer[5ul] = {};
-    ASSERT_EQ(stream->read(buffer, 5ul), 5ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(buffer, 5ul), Result(Status::Ok, 5ul));
     ASSERT_ELEMENTS_EQ(buffer, (fixture + 3), 5ul);
+}
+
+namespace {
+
+// Takes everything it is handed but reports a failure of its own on every call
+class FailingWritable : public trio::Writable {
+public:
+    Result write(const char* source, std::size_t size) override {
+        data.insert(data.end(), source, source + size);
+        return Result{Status::WriteFailed, size};
+    }
+
+    Result write(trio::Readable* /*unused*/, std::size_t /*unused*/) override {
+        return Result{Status::WriteFailed, 0ul};
+    }
+
+    std::vector<char> data;
+};
+
+// Delivers everything it is asked for but reports a failure of its own on every call
+class FailingReadable : public trio::Readable {
+public:
+    explicit FailingReadable(const char* data_) :
+        data{data_} {
+    }
+
+    Result read(char* destination, std::size_t size) override {
+        std::copy(data, data + size, destination);
+        data += size;
+        return Result{Status::ReadFailed, size};
+    }
+
+    Result read(trio::Writable* /*unused*/, std::size_t /*unused*/) override {
+        return Result{Status::ReadFailed, 0ul};
+    }
+
+private:
+    const char* data;
+};
+
+}  // namespace
+
+TYPED_TEST(StreamTest, CounterpartThatReportsFailureStopsTheTransferWithWhatItMoved) {
+    static const char fixture[8ul] = {'t', 'e', 's', 't', 'd', 'a', 't', 'a'};
+    TestFixture::CreateTestFile(fixture, 8u);
+
+    auto stream =
+        StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+
+    // The bytes the destination took are counted and the position follows them; nothing more is handed over
+    FailingWritable destination;
+    ASSERT_EQ(stream->read(&destination, 8ul), Result(Status::CounterpartStalled, 8ul));
+    ASSERT_EQ(stream->tell(), 8ul);
+    ASSERT_EQ(destination.data.size(), 8ul);
+    ASSERT_ELEMENTS_EQ(destination.data, fixture, 8ul);
+
+    static const char appended[] = {'W', 'X', 'Y', 'Z'};
+    FailingReadable source{appended};
+    ASSERT_EQ(stream->write(&source, 4ul), Result(Status::CounterpartStalled, 4ul));
+    ASSERT_EQ(stream->tell(), 12ul);
+    ASSERT_EQ(stream->size(), 12ul);
+
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
+    static const char expected[] = {'t', 'e', 's', 't', 'd', 'a', 't', 'a', 'W', 'X', 'Y', 'Z'};
+    TestFixture::CompareTestFile(expected, 12u);
 }
 
 TYPED_TEST(StreamTest, ReadIntoWritableMoreThanBytesAvailable) {
@@ -602,62 +657,53 @@ TYPED_TEST(StreamTest, ReadIntoWritableMoreThanBytesAvailable) {
     TestFixture::CreateTestFile(fixture, 4u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
-    stream->open();
-    ASSERT_STATUS_OK();
-
-    // Only bytes actually read may reach the destination
+    // Only bytes actually read may reach the destination; running out of file is not a failure
     auto destination = pma::makeScoped<trio::MemoryStream>();
-    destination->open();
-    ASSERT_EQ(stream->read(destination.get(), 8ul), 4ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(destination->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->read(destination.get(), 8ul), Result(Status::Ok, 4ul));
     ASSERT_EQ(stream->tell(), 4ul);
     ASSERT_EQ(destination->size(), 4ul);
 
     char buffer[8ul] = {};
-    destination->seek(0ul);
-    ASSERT_EQ(destination->read(buffer, 8ul), 4ul);
+    ASSERT_EQ(destination->seek(0ul), Result(Status::Ok, 0ul));
+    ASSERT_EQ(destination->read(buffer, 8ul), Result(Status::Ok, 4ul));
     ASSERT_ELEMENTS_EQ(buffer, fixture, 4ul);
 }
 
 TYPED_TEST(StreamTest, WriteFromReadableShorterThanRequested) {
     static const char fixture[4ul] = {'t', 'e', 's', 't'};
     auto source = pma::makeScoped<trio::MemoryStream>();
-    source->open();
-    ASSERT_EQ(source->write(fixture, 4ul), 4ul);
-    source->seek(0ul);
+    ASSERT_EQ(source->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(source->write(fixture, 4ul), Result(Status::Ok, 4ul));
+    ASSERT_EQ(source->seek(0ul), Result(Status::Ok, 0ul));
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Write);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
-    stream->open();
-    ASSERT_STATUS_OK();
-
-    // Only bytes the source produced may reach the file; the shortfall is an error, as the source stopped early
-    ASSERT_EQ(stream->write(source.get(), 8ul), 4ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::WriteError);
+    // Only bytes the source produced may reach the file; the shortfall is the source's stall
+    ASSERT_EQ(stream->write(source.get(), 8ul), Result(Status::CounterpartStalled, 4ul));
     ASSERT_EQ(stream->tell(), 4ul);
 
-    stream->close();
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
     TestFixture::CompareTestFile(fixture, 4u);
 }
 
 // FileStream only: the mmap stream grows the file to the requested size up front by design, so the length check cannot be typed
 TEST_F(FileStreamTest, WriteFromReadableShorterThanRequestedDoesNotPadFile) {
     auto source = pma::makeScoped<trio::MemoryStream>();
-    source->open();
-    ASSERT_EQ(source->write("test", 4ul), 4ul);
-    source->seek(0ul);
+    ASSERT_EQ(source->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(source->write("test", 4ul), Result(Status::Ok, 4ul));
+    ASSERT_EQ(source->seek(0ul), Result(Status::Ok, 0ul));
 
     auto stream = pma::makeScoped<trio::FileStream>(GetTestFileName(), trio::AccessMode::Write, trio::OpenMode::Binary);
-    stream->open();
-    ASSERT_EQ(stream->write(source.get(), 8ul), 4ul);
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->write(source.get(), 8ul), Result(Status::CounterpartStalled, 4ul));
     ASSERT_EQ(stream->size(), 4ul);
-    stream->close();
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
 
-    std::ifstream file{GetTestFileName(), std::ios_base::binary | std::ios_base::ate};
-    ASSERT_EQ(static_cast<std::size_t>(file.tellg()), 4ul);
+    ASSERT_EQ(FileLength(GetTestFileName()), 4ul);
 }
 
 namespace {
@@ -665,13 +711,13 @@ namespace {
 // Claims more than it was handed - a hostile counterpart whose count must not be trusted
 class OvershootingWritable : public trio::Writable {
 public:
-    std::size_t write(const char* source, std::size_t size) override {
+    Result write(const char* source, std::size_t size) override {
         data.insert(data.end(), source, source + size);
-        return size + 100ul;
+        return Result{Status::Ok, size + 100ul};
     }
 
-    std::size_t write(trio::Readable* /*unused*/, std::size_t /*unused*/) override {
-        return 0ul;
+    Result write(trio::Readable* /*unused*/, std::size_t /*unused*/) override {
+        return Result{Status::Ok, 0ul};
     }
 
     std::vector<char> data;
@@ -684,15 +730,15 @@ public:
         size{size_} {
     }
 
-    std::size_t read(char* destination, std::size_t count) override {
+    Result read(char* destination, std::size_t count) override {
         const std::size_t available = std::min(count, size - position);
         std::copy(data + position, data + position + available, destination);
         position += available;
-        return available + 100ul;
+        return Result{Status::Ok, available + 100ul};
     }
 
-    std::size_t read(trio::Writable* /*unused*/, std::size_t /*unused*/) override {
-        return 0ul;
+    Result read(trio::Writable* /*unused*/, std::size_t /*unused*/) override {
+        return Result{Status::Ok, 0ul};
     }
 
 private:
@@ -700,12 +746,6 @@ private:
     std::size_t size;
     std::size_t position = 0ul;
 };
-
-// A missing file must not read as an empty one, so it reports the largest size instead
-std::size_t FileLength(const char* path) {
-    std::ifstream file{path, std::ios_base::binary | std::ios_base::ate};
-    return file.is_open() ? static_cast<std::size_t>(file.tellg()) : static_cast<std::size_t>(-1);
-}
 
 }  // namespace
 
@@ -719,19 +759,16 @@ TYPED_TEST(StreamTest, ReadIntoWritableThatStopsInLaterChunk) {
     TestFixture::CreateTestFile(fixture.data(), static_cast<std::streamsize>(fixtureSize));
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
     CappedWritable destination{5000ul};
-    ASSERT_EQ(stream->read(&destination, fixtureSize), 5000ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::ReadError);
+    ASSERT_EQ(stream->read(&destination, fixtureSize), Result(Status::CounterpartStalled, 5000ul));
     ASSERT_EQ(stream->tell(), 5000ul);
+    ASSERT_EQ(destination.data.size(), 5000ul);
     ASSERT_ELEMENTS_EQ(destination.data, fixture, 5000ul);
 
-    sc::StatusProvider::reset();
     char buffer[10ul] = {};
-    ASSERT_EQ(stream->read(buffer, 10ul), 10ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(buffer, 10ul), Result(Status::Ok, 10ul));
     ASSERT_ELEMENTS_EQ(buffer, (fixture.data() + 5000), 10ul);
 }
 
@@ -740,19 +777,15 @@ TYPED_TEST(StreamTest, ReadIntoWritableThatAcceptsNothing) {
     TestFixture::CreateTestFile(fixture, 8u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
     CappedWritable destination{0ul};
-    ASSERT_EQ(stream->read(&destination, 8ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::ReadError);
+    ASSERT_EQ(stream->read(&destination, 8ul), Result(Status::CounterpartStalled, 0ul));
     ASSERT_EQ(stream->tell(), 0ul);
 
     // Nothing was delivered, so nothing may have been consumed
-    sc::StatusProvider::reset();
     char buffer[8ul] = {};
-    ASSERT_EQ(stream->read(buffer, 8ul), 8ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(buffer, 8ul), Result(Status::Ok, 8ul));
     ASSERT_ELEMENTS_EQ(buffer, fixture, 8ul);
 }
 
@@ -761,19 +794,15 @@ TYPED_TEST(StreamTest, ReadIntoWritableThatStopsOnShortFinalChunk) {
     TestFixture::CreateTestFile(fixture, 8u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
     // The request exceeds the file, so the end is hit inside the chunk the destination refuses; the rewind must undo that too
     CappedWritable destination{3ul};
-    ASSERT_EQ(stream->read(&destination, 100ul), 3ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::ReadError);
+    ASSERT_EQ(stream->read(&destination, 100ul), Result(Status::CounterpartStalled, 3ul));
     ASSERT_EQ(stream->tell(), 3ul);
 
-    sc::StatusProvider::reset();
     char buffer[10ul] = {};
-    ASSERT_EQ(stream->read(buffer, 10ul), 5ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(buffer, 10ul), Result(Status::Ok, 5ul));
     ASSERT_ELEMENTS_EQ(buffer, (fixture + 3), 5ul);
 }
 
@@ -782,27 +811,23 @@ TYPED_TEST(StreamTest, WriteFromReadableThatStopsThenRead) {
     TestFixture::CreateTestFile(fixture, 6u);
 
     auto source = pma::makeScoped<trio::MemoryStream>();
-    source->open();
-    ASSERT_EQ(source->write("test", 4ul), 4ul);
-    source->seek(0ul);
+    ASSERT_EQ(source->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(source->write("test", 4ul), Result(Status::Ok, 4ul));
+    ASSERT_EQ(source->seek(0ul), Result(Status::Ok, 0ul));
 
     auto stream =
         StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
-    ASSERT_EQ(stream->write(source.get(), 8ul), 4ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::WriteError);
+    ASSERT_EQ(stream->write(source.get(), 8ul), Result(Status::CounterpartStalled, 4ul));
     ASSERT_EQ(stream->tell(), 4ul);
 
     // The read after the short write continues from where the delivered bytes ended
-    sc::StatusProvider::reset();
     char buffer[2ul] = {};
-    ASSERT_EQ(stream->read(buffer, 2ul), 2ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(buffer, 2ul), Result(Status::Ok, 2ul));
     ASSERT_ELEMENTS_EQ(buffer, (fixture + 4), 2ul);
 
-    stream->close();
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
     static const char expected[] = {'t', 'e', 's', 't', 'e', 'f'};
     TestFixture::CompareTestFile(expected, 6u);
 }
@@ -813,27 +838,22 @@ TYPED_TEST(StreamTest, ZeroSizeTransfersAreNoOps) {
 
     auto stream =
         StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
     char buffer[4ul] = {};
     CappedWritable destination{10ul};
     auto source = pma::makeScoped<trio::MemoryStream>();
-    source->open();
-    ASSERT_EQ(stream->read(buffer, 0ul), 0ul);
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->read(&destination, 0ul), 0ul);
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->write(buffer, 0ul), 0ul);
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->write(source.get(), 0ul), 0ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(source->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->read(buffer, 0ul), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->read(&destination, 0ul), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->write(buffer, 0ul), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->write(source.get(), 0ul), Result(Status::Ok, 0ul));
     ASSERT_EQ(stream->tell(), 0ul);
     ASSERT_EQ(stream->size(), 4ul);
 
-    ASSERT_EQ(stream->read(buffer, 4ul), 4ul);
+    ASSERT_EQ(stream->read(buffer, 4ul), Result(Status::Ok, 4ul));
     ASSERT_ELEMENTS_EQ(buffer, fixture, 4ul);
-    stream->close();
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
     TestFixture::CompareTestFile(fixture, 4u);
 }
 
@@ -843,24 +863,21 @@ TYPED_TEST(StreamTest, OvershootingCounterpartsAreClamped) {
 
     auto stream =
         StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
     // Counts are trusted only up to what was handed over, in both directions
     OvershootingWritable destination;
-    ASSERT_EQ(stream->read(&destination, 8ul), 8ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(&destination, 8ul), Result(Status::Ok, 8ul));
     ASSERT_EQ(stream->tell(), 8ul);
     ASSERT_EQ(destination.data.size(), 8ul);
 
     static const char appended[] = {'W', 'X', 'Y', 'Z'};
     OvershootingReadable source{appended, 4ul};
-    ASSERT_EQ(stream->write(&source, 4ul), 4ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->write(&source, 4ul), Result(Status::Ok, 4ul));
     ASSERT_EQ(stream->tell(), 12ul);
     ASSERT_EQ(stream->size(), 12ul);
 
-    stream->close();
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
     static const char expected[] = {'t', 'e', 's', 't', 'd', 'a', 't', 'a', 'W', 'X', 'Y', 'Z'};
     TestFixture::CompareTestFile(expected, 12u);
 }
@@ -874,20 +891,17 @@ TYPED_TEST(StreamTest, WriteModeTruncatesExistingFile) {
     ASSERT_EQ(stream->size(), 4ul);
 
     // Write-only opens like "w": the previous content is gone, not overlaid
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
     ASSERT_EQ(stream->size(), 0ul);
     ASSERT_EQ(stream->tell(), 0ul);
-    ASSERT_EQ(stream->write(written, 3ul), 3ul);
-    stream->close();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->write(written, 3ul), Result(Status::Ok, 3ul));
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
     ASSERT_EQ(FileLength(TestFixture::GetTestFileName()), 3ul);
     TestFixture::CompareTestFile(written, 3u);
 
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
     ASSERT_EQ(stream->size(), 0ul);
-    stream->close();
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
     ASSERT_EQ(FileLength(TestFixture::GetTestFileName()), 0ul);
 }
 
@@ -897,51 +911,39 @@ TYPED_TEST(StreamTest, SeekPastEndIsRefusedAndWritesContinueAtPosition) {
 
     auto stream =
         StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
-    stream->seek(5ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::SeekError);
+    ASSERT_EQ(stream->seek(5ul), Result(Status::OutOfBounds, 0ul));
     ASSERT_EQ(stream->tell(), 0ul);
 
     // The refused seek left the position alone, so this overwrites the first byte; seeking to the end then appends
-    sc::StatusProvider::reset();
-    ASSERT_EQ(stream->write("Z", 1ul), 1ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->write("Z", 1ul), Result(Status::Ok, 1ul));
     ASSERT_EQ(stream->tell(), 1ul);
-    stream->seek(4ul);
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->write("E", 1ul), 1ul);
+    ASSERT_EQ(stream->seek(4ul), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->write("E", 1ul), Result(Status::Ok, 1ul));
     ASSERT_EQ(stream->size(), 5ul);
 
-    stream->close();
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
     static const char expected[] = {'Z', 'b', 'c', 'd', 'E'};
     TestFixture::CompareTestFile(expected, 5u);
 }
 
 TYPED_TEST(StreamTest, WriteOnlyStreamRefusesReadsAfterSeek) {
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Write);
-    stream->open();
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->write("hello", 5ul), 5ul);
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->write("hello", 5ul), Result(Status::Ok, 5ul));
 
-    stream->seek(0ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->seek(0ul), Result(Status::Ok, 0ul));
     ASSERT_EQ(stream->tell(), 0ul);
 
     char buffer[2ul] = {};
-    ASSERT_EQ(stream->read(buffer, 1ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::ReadError);
-    sc::StatusProvider::reset();
+    ASSERT_EQ(stream->read(buffer, 1ul), Result(Status::NotReadable, 0ul));
     CappedWritable destination{10ul};
-    ASSERT_EQ(stream->read(&destination, 1ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::ReadError);
+    ASSERT_EQ(stream->read(&destination, 1ul), Result(Status::NotReadable, 0ul));
 
     // Refused reads leave the stream writable at the seeked position
-    sc::StatusProvider::reset();
-    ASSERT_EQ(stream->write("J", 1ul), 1ul);
-    ASSERT_STATUS_OK();
-    stream->close();
+    ASSERT_EQ(stream->write("J", 1ul), Result(Status::Ok, 1ul));
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
     static const char expected[] = {'J', 'e', 'l', 'l', 'o'};
     TestFixture::CompareTestFile(expected, 5u);
 }
@@ -952,23 +954,17 @@ TYPED_TEST(StreamTest, CloseTwiceAndFlushAfterCloseAreHarmless) {
 
     auto stream =
         StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
-    stream->open();
-    ASSERT_EQ(stream->write("Z", 1ul), 1ul);
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->write("Z", 1ul), Result(Status::Ok, 1ul));
 
-    stream->close();
-    ASSERT_STATUS_OK();
-    stream->close();
-    ASSERT_STATUS_OK();
-    stream->flush();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->flush(), Result(Status::Ok, 0ul));
     ASSERT_EQ(stream->tell(), 1ul);
 
     char buffer[1ul] = {};
-    ASSERT_EQ(stream->read(buffer, 1ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::ReadError);
-    sc::StatusProvider::reset();
-    ASSERT_EQ(stream->write("Z", 1ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::WriteError);
+    ASSERT_EQ(stream->read(buffer, 1ul), Result(Status::NotOpen, 0ul));
+    ASSERT_EQ(stream->write("Z", 1ul), Result(Status::NotOpen, 0ul));
 
     static const char expected[] = {'Z', 'b', 'c', 'd'};
     TestFixture::CompareTestFile(expected, 4u);
@@ -980,23 +976,18 @@ TYPED_TEST(StreamTest, FlushBetweenReadsAndWritesKeepsPosition) {
 
     auto stream =
         StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
     char buffer[3ul] = {};
-    ASSERT_EQ(stream->read(buffer, 3ul), 3ul);
+    ASSERT_EQ(stream->read(buffer, 3ul), Result(Status::Ok, 3ul));
     // A flush right after a read has nothing to push out and must not move the position
-    stream->flush();
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->read(buffer, 3ul), 3ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->flush(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->read(buffer, 3ul), Result(Status::Ok, 3ul));
     ASSERT_ELEMENTS_EQ(buffer, (fixture + 3), 3ul);
-    ASSERT_EQ(stream->write("Z", 1ul), 1ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->write("Z", 1ul), Result(Status::Ok, 1ul));
     ASSERT_EQ(stream->tell(), 7ul);
 
-    stream->close();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
     static const char expected[] = {'a', 'b', 'c', 'd', 'e', 'f', 'Z', 'h', 'i', 'j'};
     TestFixture::CompareTestFile(expected, 10u);
 }
@@ -1007,22 +998,17 @@ TYPED_TEST(StreamTest, FlushAfterWriteThenReadThenWrite) {
 
     auto stream =
         StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
-    ASSERT_EQ(stream->write("QQ", 2ul), 2ul);
+    ASSERT_EQ(stream->write("QQ", 2ul), Result(Status::Ok, 2ul));
     // The flush pushes the pending output out; the following read must start right behind it
-    stream->flush();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->flush(), Result(Status::Ok, 0ul));
     char buffer[2ul] = {};
-    ASSERT_EQ(stream->read(buffer, 2ul), 2ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(buffer, 2ul), Result(Status::Ok, 2ul));
     ASSERT_ELEMENTS_EQ(buffer, (fixture + 2), 2ul);
-    ASSERT_EQ(stream->write("W", 1ul), 1ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->write("W", 1ul), Result(Status::Ok, 1ul));
 
-    stream->close();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
     static const char expected[] = {'Q', 'Q', 'c', 'd', 'W', 'f', 'g', 'h', 'i', 'j'};
     TestFixture::CompareTestFile(expected, 10u);
 }
@@ -1041,16 +1027,13 @@ TYPED_TEST(StreamTest, OpenDirectoryIsRefused) {
 #endif
     // The working directory always exists and is never a regular file
     auto stream = StreamFactory<typename TestFixture::TStream>::create(".", trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
     ASSERT_EQ(stream->size(), 0ul);
 
-    stream->open();
-    ASSERT_STATUS_IS(TestFixture::TStream::OpenError);
+    ASSERT_EQ(stream->open(), Result(Status::OpenFailed, 0ul));
 
+    // Refused at open, so the stream is still closed
     char buffer[2ul] = {};
-    sc::StatusProvider::reset();
-    ASSERT_EQ(stream->read(buffer, 1ul), 0ul);
-    ASSERT_STATUS_IS(TestFixture::TStream::ReadError);
+    ASSERT_EQ(stream->read(buffer, 1ul), Result(Status::NotOpen, 0ul));
 }
 
 TYPED_TEST(StreamTest, SeekAfterReadingPastEnd) {
@@ -1058,22 +1041,150 @@ TYPED_TEST(StreamTest, SeekAfterReadingPastEnd) {
     TestFixture::CreateTestFile(fixture, 4u);
 
     auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
     char buffer[8ul] = {};
-    ASSERT_EQ(stream->read(buffer, 8ul), 4ul);
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->read(buffer, 1ul), 0ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(buffer, 8ul), Result(Status::Ok, 4ul));
+    ASSERT_EQ(stream->read(buffer, 1ul), Result(Status::Ok, 0ul));
 
     // Running into the end must not pin the stream there
-    stream->seek(1ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->seek(1ul), Result(Status::Ok, 0ul));
     ASSERT_EQ(stream->tell(), 1ul);
-    ASSERT_EQ(stream->read(buffer, 3ul), 3ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(buffer, 3ul), Result(Status::Ok, 3ul));
     ASSERT_ELEMENTS_EQ(buffer, (fixture + 1), 3ul);
 }
+
+TYPED_TEST(StreamTest, StreamScopeKeepsTheOpenVerdict) {
+    auto missing = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
+    trio::StreamScope refused{missing.get()};
+    ASSERT_EQ(refused.status(), Result(Status::OpenFailed, 0ul));
+
+    TestFixture::CreateTestFile("test", 4u);
+    auto present = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
+    trio::StreamScope opened{present.get()};
+    ASSERT_EQ(opened.status(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(present->open(), Result(Status::AlreadyOpen, 0ul));
+    // The verdict travels with the scope
+    trio::StreamScope moved{std::move(opened)};
+    ASSERT_EQ(moved.status(), Result(Status::Ok, 0ul));
+}
+
+TYPED_TEST(StreamTest, StreamScopeLeavesAStreamItDidNotOpenOpen) {
+    TestFixture::CreateTestFile("test", 4u);
+    auto stream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->seek(2ul), Result(Status::Ok, 0ul));
+    {
+        trio::StreamScope scope{stream.get()};
+        ASSERT_EQ(scope.status(), Result(Status::AlreadyOpen, 0ul));
+    }
+    // The open was the caller's, so the scope's end did not close it: still open, still positioned
+    ASSERT_EQ(stream->open(), Result(Status::AlreadyOpen, 0ul));
+    ASSERT_EQ(stream->tell(), 2ul);
+    char buffer[2ul] = {};
+    ASSERT_EQ(stream->read(buffer, 2ul), Result(Status::Ok, 2ul));
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
+}
+
+#ifdef __linux__
+// The verdicts the C runtime alone can produce are reached through devices this platform provides; a mapped stream has no
+// equivalent, as its failures sit in the mapping calls, which no device drives into failure on demand, and the Windows
+// runtime offers no device that fails a stdio transfer on demand either
+
+TEST_F(FileStreamTest, WriteFailedAndFlushFailedOnAFullDevice) {
+    // /dev/full accepts every write with ENOSPC: a small write parks in the stdio buffer and fails at the flush, a write
+    // larger than that buffer fails on the spot
+    auto buffered = pma::makeScoped<trio::FileStream>("/dev/full", trio::AccessMode::Write, trio::OpenMode::Binary);
+    ASSERT_EQ(buffered->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(buffered->write("hello", 5ul), Result(Status::Ok, 5ul));
+    ASSERT_EQ(buffered->flush(), Result(Status::FlushFailed, 0ul));
+    // The C stream is in error now, so the gate refuses the next transfer before it is attempted
+    ASSERT_EQ(buffered->write("hello", 5ul), Result(Status::WriteFailed, 0ul));
+    ASSERT_EQ(buffered->seek(0ul), Result(Status::SeekFailed, 0ul));
+
+    auto closed = pma::makeScoped<trio::FileStream>("/dev/full", trio::AccessMode::Write, trio::OpenMode::Binary);
+    ASSERT_EQ(closed->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(closed->write("hello", 5ul), Result(Status::Ok, 5ul));
+    // Buffered output reaches the device only at the close, which is where the failure surfaces
+    ASSERT_EQ(closed->close(), Result(Status::FlushFailed, 0ul));
+    ASSERT_EQ(closed->close(), Result(Status::Ok, 0ul));
+
+    const std::vector<char> large(1024ul * 1024ul, 'x');
+    auto direct = pma::makeScoped<trio::FileStream>("/dev/full", trio::AccessMode::Write, trio::OpenMode::Binary);
+    ASSERT_EQ(direct->open(), Result(Status::Ok, 0ul));
+    const Result written = direct->write(large.data(), large.size());
+    ASSERT_EQ(written.status, Status::WriteFailed);
+    ASSERT_LT(written.bytes, large.size());
+    ASSERT_EQ(direct->tell(), written.bytes);
+
+    auto source = pma::makeScoped<trio::MemoryStream>();
+    ASSERT_EQ(source->write(large.data(), large.size()), Result(Status::Ok, large.size()));
+    ASSERT_EQ(source->seek(0ul), Result(Status::Ok, 0ul));
+    auto fromReadable = pma::makeScoped<trio::FileStream>("/dev/full", trio::AccessMode::Write, trio::OpenMode::Binary);
+    ASSERT_EQ(fromReadable->open(), Result(Status::Ok, 0ul));
+    const Result relayed = fromReadable->write(source.get(), large.size());
+    ASSERT_EQ(relayed.status, Status::WriteFailed);
+    ASSERT_LT(relayed.bytes, large.size());
+    // The count is what reached the device, not what the source gave up for it
+    ASSERT_EQ(fromReadable->tell(), relayed.bytes);
+    ASSERT_GE(source->tell(), relayed.bytes);
+}
+
+TEST_F(FileStreamTest, ReadFailedWhenTheRuntimeRefusesTheRead) {
+    // The first page of a process is never mapped, so reading it through /proc/self/mem fails with EIO. Sizing it fails
+    // its SEEK_END, which the C runtime does not latch as an error, so the open itself is Ok.
+    auto stream = pma::makeScoped<trio::FileStream>("/proc/self/mem", trio::AccessMode::Read, trio::OpenMode::Binary);
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+    char buffer[16ul] = {};
+    ASSERT_EQ(stream->read(buffer, 16ul), Result(Status::ReadFailed, 0ul));
+    // The C stream is in error now, so the gate refuses the next transfer before it is attempted
+    ASSERT_EQ(stream->read(buffer, 16ul), Result(Status::ReadFailed, 0ul));
+    CappedWritable destination{16ul};
+    ASSERT_EQ(stream->read(&destination, 16ul), Result(Status::ReadFailed, 0ul));
+    ASSERT_EQ(stream->seek(0ul), Result(Status::SeekFailed, 0ul));
+    ASSERT_EQ(stream->tell(), 0ul);
+}
+
+namespace {
+
+// A raw descriptor closed when its scope ends, so a fatal assertion's early return closes it too
+struct Descriptor {
+    explicit Descriptor(int fd_) :
+        fd{fd_} {
+    }
+
+    ~Descriptor() {
+        if (fd != -1) {
+            ::close(fd);
+        }
+    }
+
+    Descriptor(const Descriptor&) = delete;
+    Descriptor& operator=(const Descriptor&) = delete;
+    Descriptor(Descriptor&&) = delete;
+    Descriptor& operator=(Descriptor&&) = delete;
+
+    int fd;
+};
+
+}  // namespace
+
+TEST_F(FileStreamTest, SeekFailedOnAPipe) {
+    // A FIFO cannot be positioned: open reports the initial seek it could not make and leaves the stream open, and any
+    // later seek is refused the same way. Both ends are held open here, as opening one end of a FIFO blocks until the
+    // other exists, and the stream opens the file once to size it and once to use it. The FIFO is the fixture's file, which
+    // the fixture removes before and after the test, however the test ends.
+    ASSERT_EQ(::mkfifo(GetTestFileName(), S_IRUSR | S_IWUSR), 0);
+    const Descriptor reader{::open(GetTestFileName(), O_RDONLY | O_NONBLOCK)};
+    ASSERT_NE(reader.fd, -1);
+    const Descriptor writer{::open(GetTestFileName(), O_WRONLY | O_NONBLOCK)};
+    ASSERT_NE(writer.fd, -1);
+
+    auto stream = pma::makeScoped<trio::FileStream>(GetTestFileName(), trio::AccessMode::Write, trio::OpenMode::Binary);
+    ASSERT_EQ(stream->open(), Result(Status::SeekFailed, 0ul));
+    ASSERT_EQ(stream->open(), Result(Status::AlreadyOpen, 0ul));
+    ASSERT_EQ(stream->seek(0ul), Result(Status::SeekFailed, 0ul));
+    ASSERT_EQ(stream->tell(), 0ul);
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
+}
+#endif  // __linux__

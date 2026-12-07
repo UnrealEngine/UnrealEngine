@@ -23,37 +23,25 @@ namespace tdm {
 #ifndef TDM_FMAT3_SERIALIZER_DEFINED
     #define TDM_FMAT3_SERIALIZER_DEFINED
 
-    #if !defined(__clang__) && defined(__GNUC__)
-        #pragma GCC diagnostic push
-        #pragma GCC diagnostic ignored "-Wattributes"
-    #endif
 template<typename Archive>
 void load(Archive& archive, tdm::fmat3& value) {
     archive.label("value");
-    value.apply([archive](tdm::fmat3::row_type& row, tdm::dim_t ri) mutable {
-        row.apply([archive, ri](tdm::fmat3::value_type& v, tdm::dim_t ci) mutable {
-            RL_UNUSED(ri);
-            RL_UNUSED(ci);
-            archive(v);
-        });
-    });
+    for (tdm::dim_t ri = {}; ri < tdm::fmat3::rows(); ++ri) {
+        for (tdm::dim_t ci = {}; ci < tdm::fmat3::columns(); ++ci) {
+            archive(value[ri][ci]);
+        }
+    }
 }
 
 template<typename Archive>
 void save(Archive& archive, tdm::fmat3& value) {
     archive.label("value");
-    value.apply([archive](tdm::fmat3::row_type& row, tdm::dim_t ri) mutable {
-        row.apply([archive, ri](tdm::fmat3::value_type& v, tdm::dim_t ci) mutable {
-            RL_UNUSED(ri);
-            RL_UNUSED(ci);
-            archive(v);
-        });
-    });
+    for (tdm::dim_t ri = {}; ri < tdm::fmat3::rows(); ++ri) {
+        for (tdm::dim_t ci = {}; ci < tdm::fmat3::columns(); ++ci) {
+            archive(value[ri][ci]);
+        }
+    }
 }
-
-    #if !defined(__clang__) && defined(__GNUC__)
-        #pragma GCC diagnostic pop
-    #endif
 
 #endif  // TDM_FMAT3_SERIALIZER_DEFINED
 

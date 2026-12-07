@@ -1,0 +1,39 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace UnrealBuildTool.Rules
+{
+	// The legacy DNA's conversion to DNA3, Win64 alone: DNA3Tools and the DNACalib2 and GeneSplicer libraries it reads
+	// are built for that editor alone.
+	public class DNA3Converter : ModuleRules
+	{
+		public DNA3Converter(ReadOnlyTargetRules Target) : base(Target)
+		{
+			PublicDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"Core",
+					"CoreUObject",
+					"Engine",
+					"UnrealEd",
+					"DNA3Module",
+					"DNA3Editor"
+				}
+			);
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"AssetRegistry",
+					"Slate",
+					"SlateCore",
+					"ToolMenus",
+					"ContentBrowser",
+					"RigLogicLib",
+					"RigLogicModule",
+					"DNA3Lib",
+					"DNA3ToolsLib"
+				}
+			);
+		}
+	}
+}

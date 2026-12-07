@@ -8,7 +8,7 @@
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
 #endif
-#include <cassert>
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #ifdef _MSC_VER
@@ -25,16 +25,16 @@ public:
         source{source_} {
     }
 
-    std::size_t read(char* destination, std::size_t size) override {
+    Result read(char* destination, std::size_t size) override {
         std::memcpy(destination, source, size);
         source += size;
-        return size;
+        return Result{Status::Ok, size};
     }
 
-    std::size_t read(Writable* destination, std::size_t size) override {
-        destination->write(source, size);
-        source += size;
-        return size;
+    Result read(Writable* destination, std::size_t size) override {
+        const Result accepted = destination->write(source, size);
+        source += accepted.bytes;
+        return accepted;
     }
 
 private:
@@ -47,16 +47,16 @@ public:
         destination{destination_} {
     }
 
-    std::size_t write(const char* source, std::size_t size) override {
+    Result write(const char* source, std::size_t size) override {
         std::memcpy(destination, source, size);
         destination += size;
-        return size;
+        return Result{Status::Ok, size};
     }
 
-    std::size_t write(Readable* source, std::size_t size) override {
-        source->read(destination, size);
-        destination += size;
-        return size;
+    Result write(Readable* source, std::size_t size) override {
+        const Result produced = source->read(destination, size);
+        destination += produced.bytes;
+        return produced;
     }
 
 private:
@@ -89,114 +89,113 @@ MemoryStreamImpl::MemoryStreamImpl(std::size_t initialSize, MemoryResource* memR
     memRes{memRes_} {
 }
 
-void MemoryStreamImpl::open() {
+Result MemoryStreamImpl::open() {
     position = 0ul;
+    return Result{Status::Ok, 0ul};
 }
 
-void MemoryStreamImpl::close() {
+Result MemoryStreamImpl::close() {
     position = 0ul;
+    return Result{Status::Ok, 0ul};
 }
 
 std::uint64_t MemoryStreamImpl::tell() {
     return position;
 }
 
-void MemoryStreamImpl::seek(std::uint64_t position_) {
-    if ((position_ == 0ul) || (position_ <= size())) {
+Result MemoryStreamImpl::seek(std::uint64_t position_) {
+    if (position_ > size()) {
+        return Result{Status::OutOfBounds, 0ul};
+    }
 #if !defined(__clang__) && defined(__GNUC__)
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wuseless-cast"
 #endif
-        position = static_cast<std::size_t>(position_);
+    position = static_cast<std::size_t>(position_);
 #if !defined(__clang__) && defined(__GNUC__)
     #pragma GCC diagnostic pop
 #endif
-    } else {
-        status->set(SeekError);
-    }
+    return Result{Status::Ok, 0ul};
 }
 
-std::size_t MemoryStreamImpl::read(char* destination, std::size_t size) {
+Result MemoryStreamImpl::read(char* destination, std::size_t size) {
     if (destination == nullptr) {
-        status->set(ReadError);
-        return 0ul;
+        return Result{Status::NullArgument, 0ul};
     }
 
     MemoryWriter writer{destination};
     return read(&writer, size);
 }
 
-std::size_t MemoryStreamImpl::read(Writable* destination, std::size_t size) {
-    if (destination == nullptr) {
-        status->set(ReadError);
-        return 0ul;
+Result MemoryStreamImpl::read(Writable* destination, std::size_t size) {
+    // The stream itself is refused as its own counterpart: the nested transfer would move the position under this one
+    if ((destination == nullptr) || (destination == static_cast<Writable*>(this))) {
+        return Result{Status::NullArgument, 0ul};
     }
 
     const std::size_t available = buffer.size() - position;
     const std::size_t bytesToRead = std::min(size, available);
-    // A destination may take the bytes in pieces; only one that takes nothing has stopped consuming, which is an error as
-    // in the file streams
+    // A destination may take the bytes in pieces; one that takes nothing, or reports a failure, has stopped consuming
     std::size_t bytesCopied = 0ul;
+    Status status = Status::Ok;
     while (bytesCopied != bytesToRead) {
         const std::size_t remaining = bytesToRead - bytesCopied;
+        const Result accepted = destination->write(&buffer[position + bytesCopied], remaining);
         // Not trusted beyond what it was handed - an overshoot would put the position past the end of the buffer
-        const std::size_t accepted = std::min(destination->write(&buffer[position + bytesCopied], remaining), remaining);
-        if (accepted == 0ul) {
-            status->set(ReadError);
+        const std::size_t taken = std::min(accepted.bytes, remaining);
+        bytesCopied += taken;
+        if ((taken == 0ul) || (accepted.status != Status::Ok)) {
+            status = Status::CounterpartStalled;
             break;
         }
-        bytesCopied += accepted;
     }
     position += bytesCopied;
-    return bytesCopied;
+    return Result{status, bytesCopied};
 }
 
-std::size_t MemoryStreamImpl::write(const char* source, std::size_t size) {
+Result MemoryStreamImpl::write(const char* source, std::size_t size) {
     if (source == nullptr) {
-        status->set(WriteError);
-        return 0ul;
+        return Result{Status::NullArgument, 0ul};
     }
 
     MemoryReader reader{source};
     return write(&reader, size);
 }
 
-std::size_t MemoryStreamImpl::write(Readable* source, std::size_t size) {
-    if (source == nullptr) {
-        status->set(WriteError);
-        return 0ul;
+Result MemoryStreamImpl::write(Readable* source, std::size_t size) {
+    if ((source == nullptr) || (source == static_cast<Readable*>(this))) {
+        return Result{Status::NullArgument, 0ul};
     }
     const std::size_t previousSize = buffer.size();
     const std::size_t available = previousSize - position;
     if (available < size) {
         const std::size_t newSize = previousSize + (size - available);
-        // Check for overflow / wrap-around
         if (newSize < previousSize) {
-            status->set(WriteError);
-            return 0ul;
+            return Result{Status::Overflow, 0ul};
         }
         // Deliberately the whole request: the source reads straight into the buffer, so the room has to exist beforehand.
         // That makes any caller supplied size an allocation of that size, which is documented on the class.
         buffer.resize(newSize);
     }
-    // A source may deliver in pieces; only one that delivers nothing has stopped producing, which is an error as in the
-    // file streams
+    // A source may deliver in pieces; one that delivers nothing, or reports a failure, has stopped producing
     std::size_t bytesCopied = 0ul;
+    Status status = Status::Ok;
     while (bytesCopied != size) {
         const std::size_t remaining = size - bytesCopied;
+        const Result produced = source->read(&buffer[position + bytesCopied], remaining);
         // Not trusted beyond what it was handed - an overshoot would put the position past what the resize made room for
-        const std::size_t produced = std::min(source->read(&buffer[position + bytesCopied], remaining), remaining);
-        if (produced == 0ul) {
-            status->set(WriteError);
+        const std::size_t delivered = std::min(produced.bytes, remaining);
+        bytesCopied += delivered;
+        if ((delivered == 0ul) || (produced.status != Status::Ok)) {
+            status = Status::CounterpartStalled;
             break;
         }
-        bytesCopied += produced;
     }
     position += bytesCopied;
     // The source may have produced less than the buffer was grown for - give the untouched tail back rather than let size()
     // and mappedData() report it as payload, but never shrink below what the buffer held on entry
     buffer.resize(std::max(previousSize, position));
-    return bytesCopied;
+    return Result{status, bytesCopied};
 }
 
 std::uint64_t MemoryStreamImpl::size() {

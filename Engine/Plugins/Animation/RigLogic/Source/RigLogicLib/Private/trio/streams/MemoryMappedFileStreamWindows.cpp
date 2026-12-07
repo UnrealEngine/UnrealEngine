@@ -60,16 +60,16 @@ public:
         source{source_} {
     }
 
-    std::size_t read(char* destination, std::size_t size) override {
+    Result read(char* destination, std::size_t size) override {
         CopyMemory(destination, source, size);
         source += size;
-        return size;
+        return Result{Status::Ok, size};
     }
 
-    std::size_t read(Writable* destination, std::size_t size) override {
-        destination->write(source, size);
-        source += size;
-        return size;
+    Result read(Writable* destination, std::size_t size) override {
+        const Result accepted = destination->write(source, size);
+        source += accepted.bytes;
+        return accepted;
     }
 
 private:
@@ -82,16 +82,16 @@ public:
         destination{destination_} {
     }
 
-    std::size_t write(const char* source, std::size_t size) override {
+    Result write(const char* source, std::size_t size) override {
         CopyMemory(destination, source, size);
         destination += size;
-        return size;
+        return Result{Status::Ok, size};
     }
 
-    std::size_t write(Readable* source, std::size_t size) override {
-        source->read(destination, size);
-        destination += size;
-        return size;
+    Result write(Readable* source, std::size_t size) override {
+        const Result produced = source->read(destination, size);
+        destination += produced.bytes;
+        return produced;
     }
 
 private:
@@ -115,9 +115,7 @@ MemoryMappedFileStreamWindows::MemoryMappedFileStreamWindows(const char* path_, 
 }
 
 MemoryMappedFileStreamWindows::~MemoryMappedFileStreamWindows() {
-    flush();
-    unmapFile();
-    closeFile();
+    MemoryMappedFileStreamWindows::close();
 }
 
 const char* MemoryMappedFileStreamWindows::mappedData() {
@@ -140,17 +138,14 @@ std::uint64_t MemoryMappedFileStreamWindows::size() {
     return fileSize;
 }
 
-void MemoryMappedFileStreamWindows::open() {
-    status->reset();
+Result MemoryMappedFileStreamWindows::open() {
     if (file != INVALID_HANDLE_VALUE) {
-        status->set(AlreadyOpenError, filePath.c_str());
-        return;
+        return Result{Status::AlreadyOpen, 0ul};
     }
 
     openFile();
     if (file == INVALID_HANDLE_VALUE) {
-        status->set(OpenError, filePath.c_str());
-        return;
+        return Result{Status::OpenFailed, 0ul};
     }
 
     // Retrieve file size
@@ -158,20 +153,15 @@ void MemoryMappedFileStreamWindows::open() {
     if (GetFileSizeEx(file, &size) == 0) {
         fileSize = 0ul;
         closeFile();
-        status->set(OpenError, filePath.c_str());
-        return;
+        return Result{Status::OpenFailed, 0ul};
     }
 
     fileSize = static_cast<std::uint64_t>(size.QuadPart);
 
     // Write-only truncates like FileStream ("w"); done here, before any view exists, so resizeFile has nothing to unmap
-    if ((fileAccessMode == AccessMode::Write) && (fileSize != 0ul)) {
-        resizeFile(0ul);
-        if (fileSize != 0ul) {
-            closeFile();
-            status->set(OpenError, filePath.c_str());
-            return;
-        }
+    if ((fileAccessMode == AccessMode::Write) && (fileSize != 0ul) && (resizeFile(0ul).status != Status::Ok)) {
+        closeFile();
+        return Result{Status::OpenFailed, 0ul};
     }
 
     // close() leaves the position behind, so reset it here - above the empty file return below, which would otherwise skip it
@@ -180,90 +170,95 @@ void MemoryMappedFileStreamWindows::open() {
 
     // Mapping of 0-length files is delayed until the file is resized to a non-zero size.
     if (fileSize == 0ul) {
-        return;
+        return Result{Status::Ok, 0ul};
     }
 
     // Create file mapping
     mapFile(0ul, fileSize);
     if (mapped == nullptr) {
-        status->set(OpenError, filePath.c_str());
         unmapFile();
         closeFile();
         // The file size stays as read above - size() reports the file, not the view, so a failed mapping does not clear it
-        return;
+        return Result{Status::OpenFailed, 0ul};
     }
+    return Result{Status::Ok, 0ul};
 }
 
-void MemoryMappedFileStreamWindows::close() {
-    flush();
+Result MemoryMappedFileStreamWindows::close() {
+    const Result flushed = flush();
     unmapFile();
     closeFile();
+    return flushed;
 }
 
 std::uint64_t MemoryMappedFileStreamWindows::tell() {
     return position;
 }
 
-void MemoryMappedFileStreamWindows::seek(std::uint64_t position_) {
-    const bool seekable = ((position_ == 0ul) || (position_ <= size())) && (file != INVALID_HANDLE_VALUE);
-    if (!seekable) {
-        status->set(SeekError, filePath.c_str());
-        return;
+Result MemoryMappedFileStreamWindows::seek(std::uint64_t position_) {
+    if (file == INVALID_HANDLE_VALUE) {
+        return Result{Status::NotOpen, 0ul};
+    }
+    if (position_ > size()) {
+        return Result{Status::OutOfBounds, 0ul};
     }
 
     // The position cannot be committed before the view it leaves is flushed and unmapped, or read()/write() index outside it
     const bool leavingView = (position_ < viewOffset) || (position_ >= (viewOffset + viewSize));
     if (leavingView) {
-        // Only a dirty view has anything to write back, and flushing a clean one could latch a WriteError behind a good seek
+        // Only a dirty view has anything to write back, and flushing a clean one could turn a good seek into FlushFailed
         if (dirty) {
-            flush();
-            if (dirty) {
-                // Left as flush() reported it - the lost writes matter more than a SeekError, and the position stays put
-                return;
+            const Result flushed = flush();
+            if (flushed.status != Status::Ok) {
+                // The lost writes matter more than the seek, which is not made: the position stays put
+                return flushed;
             }
         }
         unmapFile();
     }
 
-    position = position_;
-
-    // Nothing left to map at end of file - a later write remaps once it has resized
-    if (leavingView && (position < fileSize)) {
-        mapFile(position, fileSize - position);
+    // Nothing left to map at end of file - a later write remaps once it has resized. The position is committed only once
+    // the view at it exists, so a refused seek leaves it where it was (the old view is gone either way).
+    if (leavingView && (position_ < fileSize)) {
+        mapFile(position_, fileSize - position_);
         if (mapped == nullptr) {
-            status->set(SeekError, filePath.c_str());
+            return Result{Status::SeekFailed, 0ul};
         }
     }
+    position = position_;
+    return Result{Status::Ok, 0ul};
 }
 
-std::size_t MemoryMappedFileStreamWindows::read(char* destination, std::size_t size) {
+Result MemoryMappedFileStreamWindows::read(char* destination, std::size_t size) {
     if (destination == nullptr) {
-        status->set(ReadError, filePath.c_str());
-        return 0ul;
+        return Result{Status::NullArgument, 0ul};
     }
 
     MemoryWriterWindows writer{destination};
     return read(&writer, size);
 }
 
-std::size_t MemoryMappedFileStreamWindows::read(Writable* destination, std::size_t size) {
-    if ((destination == nullptr) || !contains(fileAccessMode, AccessMode::Read)) {
-        status->set(ReadError, filePath.c_str());
-        return 0ul;
+Result MemoryMappedFileStreamWindows::read(Writable* destination, std::size_t size) {
+    // The stream itself is refused as its own counterpart: the nested transfer would move the position under this one
+    if ((destination == nullptr) || (destination == static_cast<Writable*>(this))) {
+        return Result{Status::NullArgument, 0ul};
+    }
+    if (file == INVALID_HANDLE_VALUE) {
+        return Result{Status::NotOpen, 0ul};
+    }
+    if (!contains(fileAccessMode, AccessMode::Read)) {
+        return Result{Status::NotReadable, 0ul};
     }
 
     if (mapped == nullptr) {
         // At or past the end of the file there is simply nothing to yield; anywhere earlier a missing view means a failed map
-        const bool nothingToRead = (file != INVALID_HANDLE_VALUE) && (position >= fileSize);
-        if (!nothingToRead) {
-            status->set(ReadError, filePath.c_str());
-        }
-        return 0ul;
+        return Result{(position >= fileSize) ? Status::Ok : Status::ReadFailed, 0ul};
     }
 
     const std::uint64_t bytesAvailable = fileSize - position;
     const std::size_t bytesToRead = static_cast<std::size_t>(std::min(static_cast<std::uint64_t>(size), bytesAvailable));
     std::size_t bytesRead = 0ul;
+    Status status = Status::Ok;
 
     while (bytesRead != bytesToRead) {
         const std::size_t bytesRemaining = bytesToRead - bytesRead;
@@ -272,18 +267,18 @@ std::size_t MemoryMappedFileStreamWindows::read(Writable* destination, std::size
         // If the view is exhausted during reading, remap a new view till the end of file if possible,
         // starting at the current position
         if (bytesReadable == 0ul) {
-            // Only a dirty view has anything to write back, and flushing a clean one could report WriteError out of a read
+            // Only a dirty view has anything to write back, and flushing a clean one could report FlushFailed out of a read
             if (dirty) {
-                flush();
-                if (dirty) {
+                const Result flushed = flush();
+                if (flushed.status != Status::Ok) {
+                    status = flushed.status;
                     break;
                 }
             }
             unmapFile();
             mapFile(position, fileSize - position);
             if (mapped == nullptr) {
-                // Failed to map new view
-                status->set(ReadError, filePath.c_str());
+                status = Status::ReadFailed;
                 break;
             }
             viewPosition = static_cast<std::size_t>(position - viewOffset);
@@ -291,66 +286,66 @@ std::size_t MemoryMappedFileStreamWindows::read(Writable* destination, std::size
         }
 
         const std::size_t chunkSize = std::min(bytesRemaining, bytesReadable);
-        const std::size_t chunkWritten = destination->write(static_cast<char*>(mapped) + viewPosition, chunkSize);
+        const Result accepted = destination->write(static_cast<char*>(mapped) + viewPosition, chunkSize);
         // Not trusted beyond what it was handed - the loop ends on an exact match, so an overshoot would never terminate
-        const std::size_t chunkCopied = std::min(chunkWritten, chunkSize);
-        if (chunkCopied == 0ul) {
-            // Destination stopped consuming, so the loop cannot make progress
-            status->set(ReadError, filePath.c_str());
-            break;
-        }
+        const std::size_t chunkCopied = std::min(accepted.bytes, chunkSize);
         bytesRead += chunkCopied;
         position += chunkCopied;
+        // A destination that takes nothing, or reports a failure, has stopped consuming
+        if ((chunkCopied == 0ul) || (accepted.status != Status::Ok)) {
+            status = Status::CounterpartStalled;
+            break;
+        }
     }
 
-    return bytesRead;
+    return Result{status, bytesRead};
 }
 
-std::size_t MemoryMappedFileStreamWindows::write(const char* source, std::size_t size) {
+Result MemoryMappedFileStreamWindows::write(const char* source, std::size_t size) {
     if (source == nullptr) {
-        status->set(WriteError, filePath.c_str());
-        return 0ul;
+        return Result{Status::NullArgument, 0ul};
     }
 
     MemoryReaderWindows reader{source};
     return write(&reader, size);
 }
 
-std::size_t MemoryMappedFileStreamWindows::write(Readable* source, std::size_t size) {
-    if ((source == nullptr) || !contains(fileAccessMode, AccessMode::Write)) {
-        status->set(WriteError, filePath.c_str());
-        return 0ul;
+Result MemoryMappedFileStreamWindows::write(Readable* source, std::size_t size) {
+    if ((source == nullptr) || (source == static_cast<Readable*>(this))) {
+        return Result{Status::NullArgument, 0ul};
+    }
+    if (file == INVALID_HANDLE_VALUE) {
+        return Result{Status::NotOpen, 0ul};
+    }
+    if (!contains(fileAccessMode, AccessMode::Write)) {
+        return Result{Status::NotWritable, 0ul};
     }
 
-    if (mapped == nullptr) {
-        // At or past the end there is no view yet but the resize below maps one in; earlier it means a mapping failed
-        const bool mappableOnWrite = (file != INVALID_HANDLE_VALUE) && (position >= fileSize);
-        if (!mappableOnWrite) {
-            status->set(WriteError, filePath.c_str());
-            return 0ul;
-        }
+    // At or past the end there is no view yet but the resize below maps one in; earlier a missing view means a failed map
+    if ((mapped == nullptr) && (position < fileSize)) {
+        return Result{Status::WriteFailed, 0ul};
     }
 
     if (size == 0ul) {
-        return 0ul;
+        return Result{Status::Ok, 0ul};
     }
 
     // Wrapped round, the end position would read as a small request and the loop would overrun both the source and the file
     const std::uint64_t endPosition = position + size;
     if (endPosition < position) {
-        status->set(WriteError, filePath.c_str());
-        return 0ul;
+        return Result{Status::Overflow, 0ul};
     }
 
     if (endPosition > fileSize) {
-        resize(endPosition);
-        // resize sets the status; the size alone is not conclusive, as the file can grow on disk and still fail to remap
-        if ((fileSize != endPosition) || (mapped == nullptr)) {
-            return 0ul;
+        // A grown file is mapped again at the position, so a successful resize leaves a view to write into
+        const Result grown = resize(endPosition);
+        if (grown.status != Status::Ok) {
+            return grown;
         }
     }
 
     std::size_t bytesWritten = 0ul;
+    Status status = Status::Ok;
 
     while (bytesWritten != size) {
         const std::size_t bytesRemaining = size - bytesWritten;
@@ -361,16 +356,16 @@ std::size_t MemoryMappedFileStreamWindows::write(Readable* source, std::size_t s
         if (bytesWritable == 0ul) {
             // Only a dirty view has anything to write back, and dirty is set per chunk below so this sees the writes just made
             if (dirty) {
-                flush();
-                if (dirty) {
+                const Result flushed = flush();
+                if (flushed.status != Status::Ok) {
+                    status = flushed.status;
                     break;
                 }
             }
             unmapFile();
             mapFile(position, fileSize - position);
             if (mapped == nullptr) {
-                // Failed to map new view
-                status->set(WriteError, filePath.c_str());
+                status = Status::WriteFailed;
                 break;
             }
             viewPosition = static_cast<std::size_t>(position - viewOffset);
@@ -378,52 +373,52 @@ std::size_t MemoryMappedFileStreamWindows::write(Readable* source, std::size_t s
         }
 
         const std::size_t chunkSize = std::min(bytesRemaining, bytesWritable);
-        const std::size_t chunkRead = source->read(static_cast<char*>(mapped) + viewPosition, chunkSize);
+        const Result produced = source->read(static_cast<char*>(mapped) + viewPosition, chunkSize);
         // Not trusted beyond what it was handed - the loop ends on an exact match, so an overshoot would never terminate
-        const std::size_t chunkCopied = std::min(chunkRead, chunkSize);
-        if (chunkCopied == 0ul) {
-            // Source stopped producing, so the loop cannot make progress
-            status->set(WriteError, filePath.c_str());
-            break;
-        }
+        const std::size_t chunkCopied = std::min(produced.bytes, chunkSize);
         bytesWritten += chunkCopied;
         position += chunkCopied;
-        // Per chunk, so the rotation above sees this call's writes - only a successful flush() clears it again
-        dirty = true;
-    }
-
-    return bytesWritten;
-}
-
-void MemoryMappedFileStreamWindows::flush() {
-    if ((mapped != nullptr) && (fileAccessMode != AccessMode::Read)) {
-        if (!FlushViewOfFile(mapped, 0ul)) {
-            status->set(WriteError, filePath.c_str());
-            return;
+        // Per chunk, so the rotation above sees the writes made so far - only a successful flush() clears it again
+        dirty = (dirty || (chunkCopied != 0ul));
+        // A source that delivers nothing, or reports a failure, has stopped producing
+        if ((chunkCopied == 0ul) || (produced.status != Status::Ok)) {
+            status = Status::CounterpartStalled;
+            break;
         }
     }
-    dirty = false;
+
+    return Result{status, bytesWritten};
 }
 
-void MemoryMappedFileStreamWindows::resize(std::uint64_t size) {
+Result MemoryMappedFileStreamWindows::flush() {
+    if ((mapped != nullptr) && (fileAccessMode != AccessMode::Read) && !FlushViewOfFile(mapped, 0ul)) {
+        return Result{Status::FlushFailed, 0ul};
+    }
+    dirty = false;
+    return Result{Status::Ok, 0ul};
+}
+
+Result MemoryMappedFileStreamWindows::resize(std::uint64_t size) {
+    if (file == INVALID_HANDLE_VALUE) {
+        return Result{Status::NotOpen, 0ul};
+    }
     if (fileAccessMode == AccessMode::Read) {
-        status->set(WriteError, filePath.c_str());
-        return;
+        return Result{Status::NotWritable, 0ul};
+    }
+    // Pure arithmetic, so refused before the view is given up: a size the platform cannot address costs nothing
+    if (size > static_cast<std::uint64_t>(std::numeric_limits<LONGLONG>::max())) {
+        return Result{Status::Overflow, 0ul};
     }
 
-    flush();
-    if (dirty) {
-        return;
+    const Result flushed = flush();
+    if (flushed.status != Status::Ok) {
+        return flushed;
     }
 
     unmapFile();
-
-    resizeFile(size);
     // A refused or failed resize leaves the file as it was, so a view is mapped again below and the stream stays usable;
     // like any remap it invalidates earlier mappedData pointers
-    if (fileSize != size) {
-        status->set(WriteError, filePath.c_str());
-    }
+    const Result resized = resizeFile(size);
 
     // Truncating below the position would strand it past the end of the file - follow the file down, as a seek would have to
     position = std::min(position, fileSize);
@@ -432,18 +427,20 @@ void MemoryMappedFileStreamWindows::resize(std::uint64_t size) {
     if (position < fileSize) {
         mapFile(position, fileSize - position);
         if (mapped == nullptr) {
-            status->set(WriteError, filePath.c_str());
-            return;
+            return (resized.status == Status::Ok ? Result{Status::ResizeFailed, 0ul} : resized);
         }
     }
+    return resized;
 }
 
 void MemoryMappedFileStreamWindows::openFile() {
     DWORD access{GENERIC_READ};
     access |= (contains(fileAccessMode, AccessMode::Write) ? GENERIC_WRITE : access);
 
-    // 0 == no sharing in any way
-    DWORD sharing{};
+    // A reader shares as FileStream does (_SH_DENYNO: other handles may read and write the file alongside it, none may delete
+    // it). A writer keeps the file to itself: it resizes through the size it read at open, so SetEndOfFile from a size another
+    // handle has since changed would truncate that handle's writes, and another handle's view would refuse it
+    const DWORD sharing = static_cast<DWORD>(fileAccessMode == AccessMode::Read ? (FILE_SHARE_READ | FILE_SHARE_WRITE) : 0);
 
     // Non-existing files are created unless in read-only mode. Write-only truncates in open() rather than through
     // CREATE_ALWAYS, which refuses existing hidden or system files (as fopen("w") does on this runtime); here they are
@@ -513,8 +510,8 @@ void MemoryMappedFileStreamWindows::mapFile(std::uint64_t offset, std::uint64_t 
 }
 
 void MemoryMappedFileStreamWindows::unmapFile() {
-    // Not reported through the status channel: this also runs from the destructor and on every view rotation, and both calls
-    // can only fail on an address or handle this class never mapped - a bug rather than a runtime condition, so asserted.
+    // Not a returned verdict: this also runs from the destructor and on every view rotation, and both calls can only fail on
+    // an address or handle this class never mapped - a bug rather than a runtime condition, so asserted.
     if (mapped != nullptr) {
         const BOOL unmapped = UnmapViewOfFile(mapped);
         assert(unmapped != 0);
@@ -533,29 +530,21 @@ void MemoryMappedFileStreamWindows::unmapFile() {
     viewSize = 0ul;
 }
 
-void MemoryMappedFileStreamWindows::resizeFile(std::uint64_t size) {
-    if (file == INVALID_HANDLE_VALUE) {
-        return;
-    }
-
-    // The seek below takes a signed offset, so anything above its range would move backwards - refused instead
-    if (size > static_cast<std::uint64_t>(std::numeric_limits<LONGLONG>::max())) {
-        return;
-    }
-
+Result MemoryMappedFileStreamWindows::resizeFile(std::uint64_t size) {
     // Seek to the new size
     LARGE_INTEGER moveBy{};
     moveBy.QuadPart = static_cast<decltype(moveBy.QuadPart)>(size);
     if (SetFilePointerEx(file, moveBy, nullptr, FILE_BEGIN) == 0) {
-        return;
+        return Result{Status::ResizeFailed, 0ul};
     }
 
-    // Resize the file to it's current position
+    // Resize the file to its current position
     if (SetEndOfFile(file) == 0) {
-        return;
+        return Result{Status::ResizeFailed, 0ul};
     }
 
     fileSize = size;
+    return Result{Status::Ok, 0ul};
 }
 
 }  // namespace trio

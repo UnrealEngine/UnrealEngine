@@ -10,6 +10,7 @@
 #include "terse/types/ArchiveSize.h"
 #include "terse/types/Blob.h"
 #include "terse/types/DynArray.h"
+#include "terse/types/StreamTraits.h"
 #include "terse/types/Transparent.h"
 #include "terse/types/Versioned.h"
 #include "terse/utils/ByteSwap.h"
@@ -82,7 +83,7 @@ protected:
     }
 
     void process(Anchor<OffsetType>& dest) {
-        dest.value = static_cast<OffsetType>(stream->tell());
+        dest.value = static_cast<OffsetType>(StreamTraits<TStream>::tell(*stream));
     }
 
     void process(ArchiveOffset<OffsetType>& dest) {
@@ -93,7 +94,7 @@ protected:
 
     void process(typename ArchiveOffset<OffsetType>::Proxy& dest) {
         // Rely on the offset value stored in the associated `ArchiveOffset` and seek to it
-        stream->seek(dest.target->value);
+        StreamTraits<TStream>::seek(*stream, dest.target->value);
     }
 
     void process(typename ArchiveOffset<OffsetType>::Proxy&& dest) {
@@ -108,7 +109,7 @@ protected:
     void process(typename ArchiveSize<SizeType, OffsetType>::Proxy& dest) {
         // Calculate the offset + size value stored in the associated `ArchiveSize` and `Anchor` and seek to it
         assert(dest.base != nullptr);
-        stream->seek(dest.base->value + dest.target->value);
+        StreamTraits<TStream>::seek(*stream, dest.base->value + dest.target->value);
     }
 
     void process(typename ArchiveSize<SizeType, OffsetType>::Proxy&& dest) {
@@ -198,7 +199,9 @@ protected:
     void process(bool& dest) {
         std::uint8_t wire = {};
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        stream->read(reinterpret_cast<char*>(&wire), sizeof(wire));
+        if (!readBytes(reinterpret_cast<char*>(&wire), sizeof(wire))) {
+            return;
+        }
         if (wire > 1u) {
             malformed = true;
         }
@@ -211,7 +214,9 @@ protected:
                             void>::type
     process(T& dest) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        stream->read(reinterpret_cast<char*>(&dest), sizeof(T));
+        if (!readBytes(reinterpret_cast<char*>(&dest), sizeof(T))) {
+            return;
+        }
         SwapFrom<EByteOrder>::swap(dest);
     }
 
@@ -221,7 +226,7 @@ protected:
         // Blob relies on a predetermined (user specified) size of how much data it should consume
         if (dest.size() != 0ul) {
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-            stream->read(reinterpret_cast<char*>(dest.data()), dest.size() * sizeof(ValueType));
+            readBytes(reinterpret_cast<char*>(dest.data()), dest.size() * sizeof(ValueType));
         }
     }
 
@@ -235,16 +240,25 @@ protected:
     template<typename T, typename... Args>
     void process(std::vector<T, Args...>& dest) {
         const auto size = processSize();
+        if (malformed) {
+            return;
+        }
         processElements(dest, size);
     }
 
     template<typename... Args>
     void process(std::vector<bool, Args...>& dest) {
         const auto size = processSize();
+        if (malformed) {
+            return;
+        }
         dest.assign(size, false);
         for (std::size_t i = 0ul; i < size; ++i) {
             bool value = {};
             BaseArchive::dispatch(value);
+            if (malformed) {
+                return;
+            }
             dest[i] = value;
         }
     }
@@ -252,12 +266,18 @@ protected:
     template<typename T, typename... Args>
     void process(DynArray<T, Args...>& dest) {
         const auto size = processSize();
+        if (malformed) {
+            return;
+        }
         processElements(dest, size);
     }
 
     template<typename T, typename... Args>
     void process(std::basic_string<T, Args...>& dest) {
         const auto size = processSize();
+        if (malformed) {
+            return;
+        }
         processElements(dest, size);
     }
 
@@ -276,6 +296,9 @@ protected:
     std::size_t processSize() {
         SizeType size{};
         process(size);
+        if (malformed) {
+            return 0ul;
+        }
         return static_cast<TExtender*>(this)->boundSize(static_cast<std::size_t>(size));
     }
 
@@ -289,6 +312,9 @@ protected:
         for (std::size_t i = 0ul; i < size; ++i) {
             dest.push_back(impl::ValueFactory<ValueType>::create(dest.get_allocator()));
             BaseArchive::dispatch(dest.back());
+            if (malformed) {
+                return;
+            }
         }
     }
 
@@ -299,6 +325,9 @@ protected:
         resize(dest, size);
         for (auto& element : dest) {
             BaseArchive::dispatch(element);
+            if (malformed) {
+                return;
+            }
         }
     }
 
@@ -306,10 +335,12 @@ protected:
     typename std::enable_if<traits::is_batchable<TContainer>::value && traits::has_wide_elements<TContainer>::value>::type
     processElements(TContainer& dest, std::size_t size) {
         using ValueType = typename TContainer::value_type;
-        if (size != 0ul) {
+        if ((size != 0ul) && !malformed) {
             resize(dest, size);
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-            stream->read(reinterpret_cast<char*>(&dest[0]), size * sizeof(ValueType));
+            if (!readBytes(reinterpret_cast<char*>(&dest[0]), size * sizeof(ValueType))) {
+                return;
+            }
             const std::size_t blockWidth = 16ul / sizeof(ValueType);
             const std::size_t alignedSize = size - (size % blockWidth);
             for (std::size_t i = 0ul; i < alignedSize; i += blockWidth) {
@@ -326,14 +357,25 @@ protected:
     typename std::enable_if<traits::is_batchable<TContainer>::value && !traits::has_wide_elements<TContainer>::value>::type
     processElements(TContainer& dest, std::size_t size) {
         using ValueType = typename TContainer::value_type;
-        if (size != 0ul) {
+        if ((size != 0ul) && !malformed) {
             resize(dest, size);
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-            stream->read(reinterpret_cast<char*>(&dest[0]), size * sizeof(ValueType));
+            readBytes(reinterpret_cast<char*>(&dest[0]), size * sizeof(ValueType));
         }
     }
 
 private:
+    // A read that moves fewer bytes than asked is the stream ending inside the data and is recorded as malformed; once
+    // malformed, no read follows, so a destination keeps what no transfer reached. Returns whether the read completed,
+    // so the caller skips the step that interprets the bytes.
+    bool readBytes(char* destination, std::size_t size) {
+        if (malformed) {
+            return false;
+        }
+        malformed = (StreamTraits<TStream>::read(*stream, destination, size) != size);
+        return !malformed;
+    }
+
     template<class TContainer>
     void resize(TContainer& dest, std::size_t size) {
         dest.resize(size);

@@ -12,6 +12,7 @@
 #include "dna/stream/FilteredBinaryInputArchive.h"
 
 #include <pma/resources/AlignedMemoryResource.h>
+#include <trio/utils/FailurePreservingStreamWrapper.h>
 
 #include <memory>
 
@@ -41,7 +42,8 @@ protected:
         stream->seek(0);
 
         dna::LODConstraint lod{dnaParams.maxLOD, dnaParams.minLOD, &amr};
-        dna::FilteredBinaryInputArchive archive{stream.get(), dna::DataLayer::All, std::move(lod), &amr};
+        trio::FailurePreservingStreamWrapper wrapper{stream.get()};
+        dna::FilteredBinaryInputArchive archive{&wrapper, dna::DataLayer::All, std::move(lod), &amr};
         archive >> *dnaInstance;
     }
 
@@ -224,7 +226,8 @@ protected:
 
 TEST_P(GeometryFilteringTest, IncludeBlendShapeTargets) {
     dna::LODConstraint lod{0u, std::numeric_limits<std::uint16_t>::max(), &amr};
-    dna::FilteredBinaryInputArchive archive{stream.get(), dna::DataLayer::Geometry, std::move(lod), &amr};
+    trio::FailurePreservingStreamWrapper wrapper{stream.get()};
+    dna::FilteredBinaryInputArchive archive{&wrapper, dna::DataLayer::Geometry, std::move(lod), &amr};
     archive >> *dnaInstance;
 
     ASSERT_FALSE(dnaInstance->geometry.meshes.size() == 0ul);
@@ -235,7 +238,8 @@ TEST_P(GeometryFilteringTest, IncludeBlendShapeTargets) {
 
 TEST_P(GeometryFilteringTest, IgnoreBlendShapeTargets) {
     dna::LODConstraint lod{0u, std::numeric_limits<std::uint16_t>::max(), &amr};
-    dna::FilteredBinaryInputArchive archive{stream.get(), dna::DataLayer::GeometryWithoutBlendShapes, std::move(lod), &amr};
+    trio::FailurePreservingStreamWrapper wrapper{stream.get()};
+    dna::FilteredBinaryInputArchive archive{&wrapper, dna::DataLayer::GeometryWithoutBlendShapes, std::move(lod), &amr};
     archive >> *dnaInstance;
 
     ASSERT_FALSE(dnaInstance->geometry.meshes.size() == 0ul);

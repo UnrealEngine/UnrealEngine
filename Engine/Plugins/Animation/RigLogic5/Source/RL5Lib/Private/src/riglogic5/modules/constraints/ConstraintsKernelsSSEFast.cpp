@@ -1,0 +1,68 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// FPModel::Fast instantiations of the constraints kernels over the SSE instruction set's vectors.
+#define TRIMD_TARGET_REGION_SSE
+#include "riglogic5/system/simd/Macros.h"
+
+#if defined(TRIMD_FP_REGIONS_AVAILABLE)
+TRIMD_FAST_FP_BEGIN
+#endif  // defined(TRIMD_FP_REGIONS_AVAILABLE)
+
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4365 4987)
+#endif
+#include <algorithm>
+#include <vector>
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
+#if TRIMD_TARGET_REGION_DECLARED
+TRIMD_TARGET_SSE_BEGIN
+#endif  // TRIMD_TARGET_REGION_DECLARED
+
+#define TDM_INLINE_POLICY TDM_INLINE_POLICY_AGGRESSIVE
+
+#include "riglogic5/modules/constraints/ConstraintsKernels.h"
+#include "riglogic5/modules/constraints/ConstraintsLaneKernel.h"
+#include "riglogic5/system/simd/InstructionSets.h"
+#include "riglogic5/system/simd/Utils.h"
+
+#if defined(TRIMD_FP_REGIONS_AVAILABLE) && defined(RL5_BUILD_WITH_SSE)
+
+namespace rl5 {
+
+namespace constraints {
+
+const ConstraintsKernels& kernelsSSEFast() {
+    using ISA = ISAVectors<InstructionSet::SSE, trimd::FPModel::Fast>;
+    static const ConstraintsKernels table = ISAKernels<ISA>::of();
+    return table;
+}
+
+}  // namespace constraints
+
+}  // namespace rl5
+
+#else
+
+namespace rl5 {
+
+namespace constraints {
+
+const ConstraintsKernels& kernelsSSEFast() {
+    return kernelsSSEPrecise();
+}
+
+}  // namespace constraints
+
+}  // namespace rl5
+
+#endif  // defined(TRIMD_FP_REGIONS_AVAILABLE) && defined(RL5_BUILD_WITH_SSE)
+
+#if TRIMD_TARGET_REGION_DECLARED
+TRIMD_TARGET_SSE_END
+#endif  // TRIMD_TARGET_REGION_DECLARED
+#if defined(TRIMD_FP_REGIONS_AVAILABLE)
+TRIMD_FAST_FP_END
+#endif  // defined(TRIMD_FP_REGIONS_AVAILABLE)

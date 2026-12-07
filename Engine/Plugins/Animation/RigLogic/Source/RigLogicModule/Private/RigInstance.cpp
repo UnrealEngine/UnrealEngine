@@ -7,6 +7,10 @@
 
 #include "riglogic/RigLogic.h"
 
+#if STATS
+#include "RigLogicModule.h"
+#endif  // STATS
+
 void FRigInstance::FRigInstanceDeleter::operator()(rl4::RigInstance* Pointer)
 {
 	rl4::RigInstance::destroy(Pointer);
@@ -14,7 +18,11 @@ void FRigInstance::FRigInstanceDeleter::operator()(rl4::RigInstance* Pointer)
 
 FRigInstance::FRigInstance(FRigLogic* RigLogic) :
 	MemoryResource{FMemoryResource::SharedInstance()},
+#if STATS
+	RigInstance{rl4::RigInstance::create(RigLogic->Unwrap(), UE::RigLogicModule::Private::GetCountedMemoryResource(UE::RigLogicModule::EMemoryCategory::Instance))}
+#else
 	RigInstance{rl4::RigInstance::create(RigLogic->Unwrap(), MemoryResource.Get())}
+#endif  // STATS
 {
 }
 

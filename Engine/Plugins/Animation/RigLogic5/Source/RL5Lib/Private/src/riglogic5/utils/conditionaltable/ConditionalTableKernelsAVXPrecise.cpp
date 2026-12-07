@@ -1,0 +1,52 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// FPModel::Precise instantiation of the conditional table lane kernel over the AVX vectors, the table's only arm.
+#define TRIMD_TARGET_REGION_AVX
+#include "riglogic5/system/simd/Macros.h"
+
+TRIMD_PRECISE_FP_BEGIN
+
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4365 4987)
+#endif
+#include <algorithm>
+#include <vector>
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
+#if TRIMD_TARGET_REGION_DECLARED
+TRIMD_TARGET_AVX_BEGIN
+#endif  // TRIMD_TARGET_REGION_DECLARED
+
+#include "riglogic5/system/simd/InstructionSets.h"
+#include "riglogic5/utils/conditionaltable/ConditionalTableKernels.h"
+#include "riglogic5/utils/conditionaltable/ConditionalTableLaneKernel.h"
+
+namespace rl5 {
+
+namespace conditionaltable {
+
+#ifdef RL5_BUILD_WITH_AVX
+
+ConditionalTableKernels kernelsAVXPrecise() {
+    using ISA = ISAVectors<InstructionSet::AVX, trimd::FPModel::Precise>;
+    return ISAKernels<ISA>::of();
+}
+
+#else
+
+ConditionalTableKernels kernelsAVXPrecise() {
+    return kernelsSSEPrecise();
+}
+
+#endif  // RL5_BUILD_WITH_AVX
+
+}  // namespace conditionaltable
+
+}  // namespace rl5
+
+#if TRIMD_TARGET_REGION_DECLARED
+TRIMD_TARGET_AVX_END
+#endif  // TRIMD_TARGET_REGION_DECLARED
+TRIMD_PRECISE_FP_END

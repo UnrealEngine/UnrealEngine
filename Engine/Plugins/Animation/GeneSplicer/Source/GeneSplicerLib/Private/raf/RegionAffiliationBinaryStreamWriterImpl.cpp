@@ -5,6 +5,9 @@
 #include "raf/RegionAffiliation.h"
 #include "raf/TypeDefs.h"
 
+#include <trio/utils/FailurePreservingStreamWrapper.h>
+#include <trio/utils/StreamScope.h>
+
 namespace raf {
 
 RegionAffiliationBinaryStreamWriter::~RegionAffiliationBinaryStreamWriter() = default;
@@ -31,14 +34,19 @@ RegionAffiliationBinaryStreamWriterImpl::RegionAffiliationBinaryStreamWriterImpl
 
 void RegionAffiliationBinaryStreamWriterImpl::write() {
     status.reset();
-    trio::StreamScope scope{stream};
-    if (!Status::isOk()) {
-        status.set(IOError, Status::get().message);
-        return;
+    stream.reset();
+    {
+        // The scope closes through the wrapper, so the close that writes back what the stream holds is judged too
+        trio::StreamScope scope{&stream};
+        if (scope.status()) {
+            terse::BinaryOutputArchive<trio::FailurePreservingStreamWrapper> archive{&stream};
+            archive << regionAffiliation;
+            archive.sync();
+        }
     }
-    terse::BinaryOutputArchive<BoundedIOStream> archive{stream};
-    archive << regionAffiliation;
-    archive.sync();
+    if (stream.failure() != trio::Status::Ok) {
+        status.set(IOError, trio::statusName(stream.failure()));
+    }
 }
 
 }  // namespace raf

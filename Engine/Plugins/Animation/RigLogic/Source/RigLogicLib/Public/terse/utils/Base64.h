@@ -24,12 +24,13 @@ constexpr std::size_t base64encode(std::size_t size) {
 inline std::size_t base64encode(char* destination, const char* source, std::size_t size) {
     char* out = destination;
 
-    int val = 0;
+    // Unsigned: the bits already written leave through the top, where a signed left shift is undefined.
+    unsigned int val = 0u;
     int valb = -6;
 
     for (std::size_t pos = {}; pos < size; ++pos) {
         const auto c = static_cast<unsigned char>(source[pos]);
-        val = (val << 8) + c;
+        val = (val << 8) + static_cast<unsigned int>(c);
         valb += 8;
         while (valb >= 0) {
             *out++ = (alphabet[(val >> valb) & 0x3F]);
@@ -63,7 +64,7 @@ inline std::size_t base64decode(char* destination, const char* source, std::size
         buffer[static_cast<std::size_t>(alphabet[i])] = i;
     }
 
-    int val = 0;
+    unsigned int val = 0u;
     int valb = -8;
 
     for (std::size_t pos = {}; pos < size; ++pos) {
@@ -71,7 +72,7 @@ inline std::size_t base64decode(char* destination, const char* source, std::size
         if (buffer[c] == -1) {
             break;
         }
-        val = (val << 6) + buffer[c];
+        val = (val << 6) + static_cast<unsigned int>(buffer[c]);
         valb += 6;
         if (valb >= 0) {
             *out++ = static_cast<char>((val >> valb) & 0xFF);

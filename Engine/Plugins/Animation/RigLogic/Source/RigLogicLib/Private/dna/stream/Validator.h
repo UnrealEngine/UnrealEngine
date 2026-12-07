@@ -2,13 +2,13 @@
 
 #pragma once
 
-#include "dna/stream/StreamReaderStatus.h"
+#include "dna/stream/StreamStatusProvider.h"
 
 namespace dna {
 
 struct DNA;
 
-struct Validator : private StreamReaderStatus {
+struct Validator : private StreamStatusProvider {
     static bool validate(const DNA& dna);
 };
 

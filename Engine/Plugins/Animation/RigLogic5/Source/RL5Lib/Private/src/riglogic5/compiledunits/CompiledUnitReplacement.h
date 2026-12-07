@@ -1,0 +1,43 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "riglogic5/TypeDefs.h"
+#include "riglogic5/types/Aliases.h"
+
+#include <n2io/Checkpoint.h>
+#include <n2io/TypeDefs.h>
+#include <n2io/Types.h>
+
+namespace rl5 {
+
+namespace impl {
+
+// One dump's replacement of a fragment's compiled set, all or nothing. `begin` refuses, writing nothing, unless every
+// unit the dump writes is one the writers write: one held Ready at its declaration's unit version, no shorter than its
+// head, its arrays inside its bytes and declared by an extension attached to the fragment, or one not held of a type the compiled
+// units' schema declares at the fragment's file version; it then takes n2io's checkpoint of the image and inserts the others
+// as one list. `revert` after a refusal restores the checkpoint: the image holds, byte for byte, what it held before
+// `begin`. `end` after the last write evicts every compiled unit the fragment holds that the dump did not write. One a
+// dump, on its thread.
+class CompiledUnitReplacement {
+public:
+    CompiledUnitReplacement(Fragment* fragment, MemoryResource* memRes);
+    ~CompiledUnitReplacement();
+    CompiledUnitReplacement(const CompiledUnitReplacement&) = delete;
+    CompiledUnitReplacement& operator=(const CompiledUnitReplacement&) = delete;
+
+    // `keys` the units the dump writes, `version` not read: the type and id of each, each once.
+    bool begin(ConstArrayView<n2io::UnitKey> keys);
+    void revert();
+    void end();
+
+private:
+    Fragment* fragment;
+    Vector<n2io::UnitKey> written;
+    n2io::impl::ImageCheckpoint<PolyAllocator<char>> checkpoint;
+};
+
+}  // namespace impl
+
+}  // namespace rl5

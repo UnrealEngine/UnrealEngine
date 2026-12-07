@@ -1,0 +1,45 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "dna3/Access.h"
+#include "dna3/Defs.h"
+#include "dna3/types/Objects.h"
+
+#include <n2io/Buffer.h>
+#include <n2io/Image.h>
+#include <n2io/PersistentId.h>
+
+namespace dna3 {
+
+// Singleton identity table of the delta groups.
+template<class TAccess>
+class DeltaGroups {
+public:
+    template<class TOther, EnableAccessNarrowing<TOther, TAccess> = 0>
+    DeltaGroups(const DeltaGroups<TOther>& other) :
+        image_{other.image_} {
+    }
+
+    DNA3API_TEMPLATE_MEMBER n2io::Buffer<AccessAs<n2io::PersistentId, TAccess>> ids() const;
+
+    DNA3API_TEMPLATE_MEMBER static constexpr n2io::ObjectType objectType() {
+        return objects::DeltaGroup;
+    }
+
+    DNA3API_TEMPLATE_MEMBER n2io::Buffer<n2io::Buffer<AccessAs<char, TAccess>>> names() const;
+
+private:
+    template<class>
+    friend class DeltaGroups;
+    friend class Fragment;
+
+    DNA3API_TEMPLATE_MEMBER explicit DeltaGroups(n2io::ResidentImage* image);
+
+    n2io::ResidentImage* image_;
+};
+
+extern template class DNA3API_TEMPLATE_DECL DeltaGroups<ReadWrite>;
+extern template class DNA3API_TEMPLATE_DECL DeltaGroups<ReadOnly>;
+
+}  // namespace dna3

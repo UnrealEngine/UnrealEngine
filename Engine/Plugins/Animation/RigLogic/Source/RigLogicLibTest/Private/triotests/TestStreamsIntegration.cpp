@@ -10,45 +10,32 @@ TYPED_TEST(StreamTest, PersistenceIntegrationTest) {
     // Write into a file
     auto outStream =
         StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Write);
-    ASSERT_STATUS_OK();
-    outStream->open();
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(outStream->write(data, dataSize), dataSize);
-    ASSERT_STATUS_OK();
-    outStream->close();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(outStream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(outStream->write(data, dataSize), Result(Status::Ok, dataSize));
+    ASSERT_EQ(outStream->close(), Result(Status::Ok, 0ul));
 
     // Test written data
     char buffer1[dataSize] = {};
     auto inOutStream =
         StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
-    ASSERT_STATUS_OK();
     ASSERT_EQ(inOutStream->size(), dataSize);
-    inOutStream->open();
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(inOutStream->read(buffer1, dataSize), dataSize);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(inOutStream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(inOutStream->read(buffer1, dataSize), Result(Status::Ok, dataSize));
     ASSERT_ELEMENTS_EQ(buffer1, data, dataSize);
     ASSERT_EQ(inOutStream->tell(), 2ul);
 
     // Append to the file
-    ASSERT_EQ(inOutStream->write(data, dataSize), dataSize);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(inOutStream->write(data, dataSize), Result(Status::Ok, dataSize));
     ASSERT_EQ(inOutStream->size(), dataSize * 2ul);
-    ASSERT_STATUS_OK();
-    inOutStream->close();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(inOutStream->close(), Result(Status::Ok, 0ul));
 
     // Test file in read-only mode
     char buffer2[dataSize * 2ul] = {};
     const char expected[dataSize * 2ul] = {0x00, 0x01, 0x00, 0x01};
     auto inStream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
-    ASSERT_STATUS_OK();
     ASSERT_EQ(inStream->size(), dataSize * 2ul);
-    inStream->open();
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(inStream->read(buffer2, dataSize * 2ul), dataSize * 2ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(inStream->open(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(inStream->read(buffer2, dataSize * 2ul), Result(Status::Ok, dataSize * 2ul));
     ASSERT_ELEMENTS_EQ(buffer2, expected, dataSize * 2ul);
 }
 
@@ -57,28 +44,19 @@ TYPED_TEST(StreamTest, ReopenStreamContinueWork) {
 
     auto stream =
         StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
-    stream->open();
-    ASSERT_STATUS_OK();
-
-    stream->seek(2ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->seek(2ul), Result(Status::Ok, 0ul));
     ASSERT_EQ(stream->tell(), 2ul);
 
-    ASSERT_EQ(stream->write("hello", 5ul), 5ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->write("hello", 5ul), Result(Status::Ok, 5ul));
 
-    stream->close();
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
     char buffer[7ul] = {};
     const char expected[] = {'t', 'e', 'h', 'e', 'l', 'l', 'o'};
-    ASSERT_EQ(stream->read(buffer, 7ul), 7ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(buffer, 7ul), Result(Status::Ok, 7ul));
     ASSERT_ELEMENTS_EQ(buffer, expected, 7ul);
 }
 
@@ -89,36 +67,78 @@ TYPED_TEST(StreamTest, ReadWriteInterleavedWithoutSeek) {
 
     auto stream =
         StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
-    ASSERT_STATUS_OK();
-
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
     char buffer[2ul] = {};
-    ASSERT_EQ(stream->read(buffer, 2ul), 2ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(buffer, 2ul), Result(Status::Ok, 2ul));
     ASSERT_ELEMENTS_EQ(buffer, fixture, 2ul);
 
     // Overwrites "cd" in place
-    ASSERT_EQ(stream->write("XY", 2ul), 2ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->write("XY", 2ul), Result(Status::Ok, 2ul));
     ASSERT_EQ(stream->tell(), 4ul);
 
-    ASSERT_EQ(stream->read(buffer, 2ul), 2ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(buffer, 2ul), Result(Status::Ok, 2ul));
     ASSERT_ELEMENTS_EQ(buffer, (fixture + 4), 2ul);
     ASSERT_EQ(stream->tell(), 6ul);
 
     // Appends
-    ASSERT_EQ(stream->write("Z", 1ul), 1ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->write("Z", 1ul), Result(Status::Ok, 1ul));
     ASSERT_EQ(stream->size(), 7ul);
 
-    stream->close();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
 
     static const char expected[] = {'a', 'b', 'X', 'Y', 'e', 'f', 'Z'};
     TestFixture::CompareTestFile(expected, 7u);
+}
+
+TYPED_TEST(StreamTest, RoundTripThroughTheOtherStreamTypeIsByteIdentical) {
+    // The bytes a stream of one type wrote are the bytes a stream of the other type reads back, and a MemoryStream in between
+    // changes nothing: the verdicts carry the counts and the counts carry the bytes
+    static constexpr std::size_t payloadSize = 70000ul;
+    std::vector<char> payload(payloadSize);
+    for (std::size_t i = 0ul; i < payloadSize; ++i) {
+        payload[i] = static_cast<char>(i * 7ul + (i >> 8));
+    }
+    const FileImage expected{true, payload};
+
+    {
+        auto stream =
+            StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Write);
+        ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+        ASSERT_EQ(stream->write(payload.data(), payloadSize), Result(Status::Ok, payloadSize));
+        ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
+    }
+    ASSERT_EQ(FileBytes(TestFixture::GetTestFileName()), expected);
+
+    auto memory = pma::makeScoped<trio::MemoryStream>();
+    {
+        auto stream = StreamFactory<trio::FileStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
+        ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+        ASSERT_EQ(stream->read(memory.get(), payloadSize), Result(Status::Ok, payloadSize));
+        ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
+    }
+    {
+        auto stream = StreamFactory<trio::MemoryMappedFileStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Read);
+        ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+        ASSERT_EQ(stream->read(memory.get(), payloadSize), Result(Status::Ok, payloadSize));
+        ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
+    }
+    ASSERT_EQ(memory->size(), payloadSize * 2ul);
+    const std::vector<char> twice(memory->mappedData(), memory->mappedData() + memory->mappedSize());
+    ASSERT_TRUE(std::equal(payload.begin(), payload.end(), twice.begin()));
+    ASSERT_TRUE(std::equal(payload.begin(), payload.end(), twice.begin() + static_cast<std::ptrdiff_t>(payloadSize)));
+
+    // And back out through the stream under test, fed from the memory stream
+    std::remove(TestFixture::GetTestFileName());
+    {
+        auto stream =
+            StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::Write);
+        ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
+        ASSERT_EQ(memory->seek(payloadSize), Result(Status::Ok, 0ul));
+        ASSERT_EQ(stream->write(memory.get(), payloadSize), Result(Status::Ok, payloadSize));
+        ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
+    }
+    ASSERT_EQ(FileBytes(TestFixture::GetTestFileName()), expected);
 }
 
 #ifdef TRIO_BUILD_LFS_TESTS
@@ -128,55 +148,19 @@ TYPED_TEST(StreamTest, LFSIntegrationTest) {
 
     auto stream =
         StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
-    ASSERT_STATUS_OK();
-    stream->open();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->open(), Result(Status::Ok, 0ul));
 
     std::uint64_t expectedPosition = 0ul;
 
     // Interleave a series of small / large writes
-    ASSERT_EQ(stream->write(smallBuffer.data(), smallBuffer.size()), smallBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += smallBuffer.size()));
+    for (int round = 0; round < 5; ++round) {
+        ASSERT_EQ(stream->write(smallBuffer.data(), smallBuffer.size()), Result(Status::Ok, smallBuffer.size()));
+        ASSERT_EQ(stream->tell(), (expectedPosition += smallBuffer.size()));
 
-    ASSERT_EQ(stream->write(largeBuffer.data(), largeBuffer.size()), largeBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += largeBuffer.size()));
-
-    ASSERT_EQ(stream->write(smallBuffer.data(), smallBuffer.size()), smallBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += smallBuffer.size()));
-
-    ASSERT_EQ(stream->write(largeBuffer.data(), largeBuffer.size()), largeBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += largeBuffer.size()));
-
-    ASSERT_EQ(stream->write(smallBuffer.data(), smallBuffer.size()), smallBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += smallBuffer.size()));
-
-    ASSERT_EQ(stream->write(largeBuffer.data(), largeBuffer.size()), largeBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += largeBuffer.size()));
-
-    ASSERT_EQ(stream->write(smallBuffer.data(), smallBuffer.size()), smallBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += smallBuffer.size()));
-
-    ASSERT_EQ(stream->write(largeBuffer.data(), largeBuffer.size()), largeBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += largeBuffer.size()));
-
-    ASSERT_EQ(stream->write(smallBuffer.data(), smallBuffer.size()), smallBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += smallBuffer.size()));
-
-    ASSERT_EQ(stream->write(largeBuffer.data(), largeBuffer.size()), largeBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += largeBuffer.size()));
-
-    ASSERT_EQ(stream->write(smallBuffer.data(), smallBuffer.size()), smallBuffer.size());
-    ASSERT_STATUS_OK();
+        ASSERT_EQ(stream->write(largeBuffer.data(), largeBuffer.size()), Result(Status::Ok, largeBuffer.size()));
+        ASSERT_EQ(stream->tell(), (expectedPosition += largeBuffer.size()));
+    }
+    ASSERT_EQ(stream->write(smallBuffer.data(), smallBuffer.size()), Result(Status::Ok, smallBuffer.size()));
     ASSERT_EQ(stream->tell(), (expectedPosition += smallBuffer.size()));
 
     #if !defined(__clang__) && defined(__GNUC__)
@@ -192,76 +176,24 @@ TYPED_TEST(StreamTest, LFSIntegrationTest) {
 
     // Verify written data
     expectedPosition = 0ul;
-    stream->seek(0ul);
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->seek(0ul), Result(Status::Ok, 0ul));
 
+    for (int round = 0; round < 5; ++round) {
+        std::fill(smallBuffer.begin(), smallBuffer.end(), char{0});
+        ASSERT_EQ(stream->read(smallBuffer.data(), smallBuffer.size()), Result(Status::Ok, smallBuffer.size()));
+        ASSERT_EQ(stream->tell(), (expectedPosition += smallBuffer.size()));
+        ASSERT_TRUE(std::all_of(smallBuffer.cbegin(), smallBuffer.cend(), [](char c) { return c == 'x'; }));
+
+        std::fill(largeBuffer.begin(), largeBuffer.end(), char{0});
+        ASSERT_EQ(stream->read(largeBuffer.data(), largeBuffer.size()), Result(Status::Ok, largeBuffer.size()));
+        ASSERT_EQ(stream->tell(), (expectedPosition += largeBuffer.size()));
+        ASSERT_TRUE(std::all_of(largeBuffer.cbegin(), largeBuffer.cend(), [](char c) { return c == 'y'; }));
+    }
     std::fill(smallBuffer.begin(), smallBuffer.end(), char{0});
-    ASSERT_EQ(stream->read(smallBuffer.data(), smallBuffer.size()), smallBuffer.size());
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->read(smallBuffer.data(), smallBuffer.size()), Result(Status::Ok, smallBuffer.size()));
     ASSERT_EQ(stream->tell(), (expectedPosition += smallBuffer.size()));
     ASSERT_TRUE(std::all_of(smallBuffer.cbegin(), smallBuffer.cend(), [](char c) { return c == 'x'; }));
 
-    std::fill(largeBuffer.begin(), largeBuffer.end(), char{0});
-    ASSERT_EQ(stream->read(largeBuffer.data(), largeBuffer.size()), largeBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += largeBuffer.size()));
-    ASSERT_TRUE(std::all_of(largeBuffer.cbegin(), largeBuffer.cend(), [](char c) { return c == 'y'; }));
-
-    std::fill(smallBuffer.begin(), smallBuffer.end(), char{0});
-    ASSERT_EQ(stream->read(smallBuffer.data(), smallBuffer.size()), smallBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += smallBuffer.size()));
-    ASSERT_TRUE(std::all_of(smallBuffer.cbegin(), smallBuffer.cend(), [](char c) { return c == 'x'; }));
-
-    std::fill(largeBuffer.begin(), largeBuffer.end(), char{0});
-    ASSERT_EQ(stream->read(largeBuffer.data(), largeBuffer.size()), largeBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += largeBuffer.size()));
-    ASSERT_TRUE(std::all_of(largeBuffer.cbegin(), largeBuffer.cend(), [](char c) { return c == 'y'; }));
-
-    std::fill(smallBuffer.begin(), smallBuffer.end(), char{0});
-    ASSERT_EQ(stream->read(smallBuffer.data(), smallBuffer.size()), smallBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += smallBuffer.size()));
-    ASSERT_TRUE(std::all_of(smallBuffer.cbegin(), smallBuffer.cend(), [](char c) { return c == 'x'; }));
-
-    std::fill(largeBuffer.begin(), largeBuffer.end(), char{0});
-    ASSERT_EQ(stream->read(largeBuffer.data(), largeBuffer.size()), largeBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += largeBuffer.size()));
-    ASSERT_TRUE(std::all_of(largeBuffer.cbegin(), largeBuffer.cend(), [](char c) { return c == 'y'; }));
-
-    std::fill(smallBuffer.begin(), smallBuffer.end(), char{0});
-    ASSERT_EQ(stream->read(smallBuffer.data(), smallBuffer.size()), smallBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += smallBuffer.size()));
-    ASSERT_TRUE(std::all_of(smallBuffer.cbegin(), smallBuffer.cend(), [](char c) { return c == 'x'; }));
-
-    std::fill(largeBuffer.begin(), largeBuffer.end(), char{0});
-    ASSERT_EQ(stream->read(largeBuffer.data(), largeBuffer.size()), largeBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += largeBuffer.size()));
-    ASSERT_TRUE(std::all_of(largeBuffer.cbegin(), largeBuffer.cend(), [](char c) { return c == 'y'; }));
-
-    std::fill(smallBuffer.begin(), smallBuffer.end(), char{0});
-    ASSERT_EQ(stream->read(smallBuffer.data(), smallBuffer.size()), smallBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += smallBuffer.size()));
-    ASSERT_TRUE(std::all_of(smallBuffer.cbegin(), smallBuffer.cend(), [](char c) { return c == 'x'; }));
-
-    std::fill(largeBuffer.begin(), largeBuffer.end(), char{0});
-    ASSERT_EQ(stream->read(largeBuffer.data(), largeBuffer.size()), largeBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += largeBuffer.size()));
-    ASSERT_TRUE(std::all_of(largeBuffer.cbegin(), largeBuffer.cend(), [](char c) { return c == 'y'; }));
-
-    std::fill(smallBuffer.begin(), smallBuffer.end(), char{0});
-    ASSERT_EQ(stream->read(smallBuffer.data(), smallBuffer.size()), smallBuffer.size());
-    ASSERT_STATUS_OK();
-    ASSERT_EQ(stream->tell(), (expectedPosition += smallBuffer.size()));
-    ASSERT_TRUE(std::all_of(smallBuffer.cbegin(), smallBuffer.cend(), [](char c) { return c == 'x'; }));
-
-    stream->close();
-    ASSERT_STATUS_OK();
+    ASSERT_EQ(stream->close(), Result(Status::Ok, 0ul));
 }
 #endif  // TRIO_BUILD_LFS_TESTS

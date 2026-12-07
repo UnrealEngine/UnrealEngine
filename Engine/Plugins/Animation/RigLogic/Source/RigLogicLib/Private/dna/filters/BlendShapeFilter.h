@@ -13,7 +13,7 @@ struct RawMesh;
 
 class BlendShapeFilter {
 public:
-    explicit BlendShapeFilter(MemoryResource* memRes_);
+    BlendShapeFilter(MemoryResource* memRes_, bool* malformed_);
     void configure(std::uint16_t blendShapeCount, UnorderedSet<std::uint16_t> allowedBlendShapeIndices);
     void apply(RawDefinition& dest);
     void apply(RawMesh& dest);
@@ -24,6 +24,7 @@ private:
     MemoryResource* memRes;
     UnorderedSet<std::uint16_t> passingIndices;
     UnorderedMap<std::uint16_t, std::uint16_t> remappedIndices;
+    bool* malformed;
 };
 
 }  // namespace dna

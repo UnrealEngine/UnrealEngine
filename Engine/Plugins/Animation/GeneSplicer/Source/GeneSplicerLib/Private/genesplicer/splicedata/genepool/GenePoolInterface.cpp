@@ -236,8 +236,18 @@ GenePoolInterface* GenePoolInterface::create(MemoryResource* memRes) {
 }
 
 void GenePoolInterface::destroy(GenePoolInterface* instance) {
-    PolyAllocator<Impl> alloc{instance->getMemoryResource()};
-    alloc.deleteObject(instance);
+    // Freed by the allocator of the class create made it with: the size and alignment given back are the ones asked for.
+    if (instance->getIsNullGenePool()) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
+        auto genePoolImpl = static_cast<NullGenePoolImpl*>(instance);
+        PolyAllocator<NullGenePoolImpl> alloc{genePoolImpl->getMemoryResource()};
+        alloc.deleteObject(genePoolImpl);
+    } else {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
+        auto genePoolImpl = static_cast<GenePoolImpl*>(instance);
+        PolyAllocator<GenePoolImpl> alloc{genePoolImpl->getMemoryResource()};
+        alloc.deleteObject(genePoolImpl);
+    }
 }
 
 }  // namespace gs4

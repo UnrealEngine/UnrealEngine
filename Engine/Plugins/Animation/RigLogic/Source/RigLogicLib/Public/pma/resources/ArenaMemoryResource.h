@@ -12,6 +12,9 @@ namespace pma {
 
 /**
     @brief Serves allocations from a preallocated memory region.
+    @note
+        A region is one block of the upstream's: the arena's record of the region at its head, then the region's
+        bytes, as many as its size names.
     @see MemoryResource
 */
 class PMAAPI_TYPE ArenaMemoryResource : public MemoryResource {
@@ -77,7 +80,17 @@ public:
     PMAAPI_MEMBER ArenaMemoryResource& operator=(ArenaMemoryResource&&);
 
     /**
-        @brief All allocations will be served from the currently active memory region.
+        @brief Allocates from the currently active memory region, or from the next region of the growth
+            sequence where the active one has not enough free space.
+        @note
+            A request that the next region of the growth sequence cannot hold with the padding its alignment may need
+            is given a region of its own, sized to hold it, which leaves the active region and the growth sequence
+            as they were.
+        @return
+            nullptr, with the arena as it was, when the upstream refuses a region, or gives a block less aligned
+            than asked that cannot hold the arena's record at its head or the request, which is handed back; and, with
+            nothing asked of the upstream, when the alignment is zero or not a power of two, or when the region the
+            request needs would be larger than PTRDIFF_MAX.
     */
     PMAAPI_MEMBER void* allocate(std::size_t size, std::size_t alignment) override;
     /**

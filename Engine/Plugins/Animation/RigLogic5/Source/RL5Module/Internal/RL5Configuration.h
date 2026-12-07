@@ -1,0 +1,94 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Misc/Optional.h"
+#include "UObject/ObjectMacros.h"
+
+#include <n2io/PersistentId.h>
+
+#include "RL5Configuration.generated.h"
+
+class ITargetPlatform;
+class UDNA3Asset;
+
+// The CPU kernel variant, a ceiling: Any picks the widest set the build and the machine support,
+// a set either lacks runs the widest one below it that both support.
+UENUM()
+enum class ERL5InstructionSet : uint8
+{
+	Any,
+	Scalar,
+	SSE,
+	AVX,
+	AVX512,
+	NEON,
+};
+
+enum class ERL5FloatingPointType : uint8
+{
+	Float,
+	HalfFloat,
+};
+
+// Precise is the kernels' arithmetic in a fixed order without contraction; Fast fuses a * b + c
+// where the hardware fuses and relaxes nothing else. Default names no model and evaluates as Precise.
+UENUM()
+enum class ERL5FloatingPointModel : uint8
+{
+	Default UMETA(Hidden),
+	Precise,
+	Fast,
+};
+
+// The representation the Transform space holds joint rotations in.
+enum class ERL5RotationType : uint8
+{
+	EulerAngles,
+	Quaternions,
+};
+
+// What a rig is created with, read once at FRL5RigLogic::Create; default-constructed it is the
+// library's default configuration.
+struct FRL5Configuration
+{
+	// The first byte of ToCookedConfiguration's bytes, the form of the rest: stepped on any change of what they carry or
+	// of their order. OfAsset reads no other form; the cook key and the cook's record hold it, so a step cooks again.
+	enum : uint8
+	{
+		CookedConfigurationForm = 1
+	};
+
+	// URL5Settings' project-wide values (the pruning thresholds) and Composition, each value URL5Settings sets by platform
+	// at its default. A compiled unit cooked under another floating point type is refused at load and compiled again.
+	static RL5MODULE_API FRL5Configuration OfSettings(n2io::PersistentId Composition);
+#if WITH_EDITOR
+	// OfSettings with URL5Settings' values for Target, the platform the editor runs on where Target is null: the
+	// floating point type, model and instruction set a rig for Target runs, which a cook for Target carries in the asset.
+	static RL5MODULE_API FRL5Configuration OfPlatform(n2io::PersistentId Composition, const ITargetPlatform* Target);
+#endif
+	// The configuration a rig of Asset runs: OfSettings with the values its cooked package carries in
+	// CookedConfigurationForm; else
+	// OfPlatform(Running) where Running is named (an editor names the platform it runs on, a build without the editor
+	// none); else unset, and no rig of Asset is made: no build macro stands in for the platform's setting.
+	static RL5MODULE_API TOptional<FRL5Configuration> OfAsset(const UDNA3Asset& Asset, const ITargetPlatform* Running);
+	// CookedConfigurationForm, then the floating point type, model and instruction set, one byte each in that order: what
+	// a cooked asset carries.
+	RL5MODULE_API TArray<uint8> ToCookedConfiguration() const;
+
+	ERL5RotationType RotationType = ERL5RotationType::Quaternions;
+	float TranslationPruningThreshold = 0.0f;
+	float RotationPruningThreshold = 0.0f;
+	float ScalePruningThreshold = 0.0f;
+	// Default-constructed, raw controls are the inputs; the id of a GUI-to-raw mapping set makes GUI controls the inputs.
+	n2io::PersistentId GUIMapping;
+	// Default-constructed, the image's fragments are on one LOD axis; the id of a composition the image holds
+	// makes the rig's axis the composing asset's, each other asset evaluated at the LOD the composition
+	// pairs with the rig's.
+	n2io::PersistentId Composition;
+	ERL5InstructionSet InstructionSet = ERL5InstructionSet::Any;
+	ERL5FloatingPointType FloatingPointType = ERL5FloatingPointType::HalfFloat;
+	ERL5FloatingPointModel FloatingPointModel = ERL5FloatingPointModel::Precise;
+	bool bPrefetch = true;
+};

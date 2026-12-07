@@ -4,11 +4,11 @@
 
 // HEADER_UNIT_SKIP - Not included directly
 
+#include "trimd/Macros.h"
+
 #ifdef WIN32
-    #ifdef _MSC_VER
-        #pragma warning(push)
-        #pragma warning(disable : 4005 4365 4987)
-    #endif
+TRIMD_IGNORE_MACRO_REDEFINITION_PUSH
+TRIMD_IGNORE_STDLIB_WARNINGS_PUSH
 
     #ifdef TRIMD_CUSTOM_WINDOWS_H
         #include TRIMD_CUSTOM_WINDOWS_H
@@ -54,7 +54,6 @@
         #include <windows.h>
     #endif  // TRIMD_CUSTOM_WINDOWS_H
 
-    #ifdef _MSC_VER
-        #pragma warning(pop)
-    #endif
+TRIMD_IGNORE_STDLIB_WARNINGS_POP
+TRIMD_IGNORE_MACRO_REDEFINITION_POP
 #endif  // WIN32

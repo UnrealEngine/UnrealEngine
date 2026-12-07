@@ -4,10 +4,10 @@
 
 #include "triotests/Defs.h"
 
-#include "status/Provider.h"
 #include "trio/streams/FileStream.h"
 #include "trio/streams/MemoryMappedFileStream.h"
 #include "trio/streams/MemoryStream.h"
+#include "trio/types/Status.h"
 
 #ifdef _MSC_VER
     #pragma warning(push)
@@ -16,18 +16,64 @@
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <ostream>
 #include <type_traits>
 #include <vector>
 #ifdef _MSC_VER
     #pragma warning(pop)
 #endif
 
-#define ASSERT_STATUS_OK()                                                                                                       \
-    if (!trio::Status::isOk()) {                                                                                                 \
-        FAIL() << trio::Status::get().message;                                                                                   \
-    }
+namespace trio {
 
-#define ASSERT_STATUS_IS(candidate) ASSERT_EQ(trio::Status::get(), candidate);
+// Without these gtest prints a verdict as its underlying integer, and a Result not at all
+inline void PrintTo(Status status, std::ostream* os) {
+    *os << statusName(status);
+}
+
+inline bool operator==(const Result& lhs, const Result& rhs) {
+    return (lhs.status == rhs.status) && (lhs.bytes == rhs.bytes);
+}
+
+inline void PrintTo(const Result& result, std::ostream* os) {
+    *os << "{" << statusName(result.status) << ", " << result.bytes << "}";
+}
+
+}  // namespace trio
+
+using trio::Result;
+using trio::Status;
+
+// A missing file must not read as an empty one, so it reports the largest size instead
+inline std::size_t FileLength(const char* path) {
+    std::ifstream file{path, std::ios_base::binary | std::ios_base::ate};
+    return file.is_open() ? static_cast<std::size_t>(file.tellg()) : static_cast<std::size_t>(-1);
+}
+
+// The whole file as bytes and whether it was there at all: the byte-identity oracle for refusals that must leave the file
+// as it was, where a file that went missing must not pass as an empty one
+struct FileImage {
+    bool present;
+    std::vector<char> bytes;
+};
+
+inline bool operator==(const FileImage& lhs, const FileImage& rhs) {
+    return (lhs.present == rhs.present) && (lhs.bytes == rhs.bytes);
+}
+
+inline void PrintTo(const FileImage& image, std::ostream* os) {
+    *os << (image.present ? "present " : "absent ") << ::testing::PrintToString(image.bytes);
+}
+
+inline FileImage FileBytes(const char* path) {
+    std::ifstream file{path, std::ios_base::binary | std::ios_base::ate};
+    if (!file.is_open()) {
+        return FileImage{false, {}};
+    }
+    FileImage image{true, std::vector<char>(static_cast<std::size_t>(file.tellg()))};
+    file.seekg(0);
+    file.read(image.bytes.data(), static_cast<std::streamsize>(image.bytes.size()));
+    return image;
+}
 
 template<typename T>
 struct StreamFactory;
@@ -78,15 +124,11 @@ protected:
     void SetUp() override {
         // Make sure file does not exist
         std::remove(GetTestFileName());
-        // Clear status
-        sc::StatusProvider::reset();
     }
 
     void TearDown() override {
         // Cleanup
         std::remove(GetTestFileName());
-        // Clear status
-        sc::StatusProvider::reset();
     }
 };
 

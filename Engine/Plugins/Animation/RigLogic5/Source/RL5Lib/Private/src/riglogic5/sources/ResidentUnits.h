@@ -1,0 +1,201 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "riglogic5/TypeDefs.h"
+#include "riglogic5/riglogic/Modules.h"
+#include "riglogic5/types/Aliases.h"
+
+#include <dna3/LODSets.h>
+
+#include <n2io/TypeDefs.h>
+#include <n2io/Unit.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+
+namespace rl5 {
+
+// Whether every unit of `unitType` a fragment lists at id 0 is loaded, none listed included: what a read of
+// the unit asks first. `found`, where not null, receives the unit the lookup finds: none where none is listed and
+// where versions of it are.
+bool unitReadable(const Fragment& fragment, UnitType unitType, n2io::Unit* found = nullptr);
+bool descriptorReadable(const Fragment& fragment);
+
+// Whether every unit of `unitTypes` the fragment lists at `unitId` is loaded, none listed included. One enumeration,
+// no allocation, no descriptor read.
+bool unitsReadable(const Fragment& fragment, ConstArrayView<UnitType> unitTypes, n2io::UnitId unitId);
+
+template<std::size_t N>
+bool unitsReadable(const Fragment& fragment, const UnitType (&unitTypes)[N], n2io::UnitId unitId) {
+    return unitsReadable(fragment, ConstArrayView<UnitType>{unitTypes, N}, unitId);
+}
+
+// The unit at `unitId` of `published` as its module's own type; null past it and where it holds none.
+template<typename Unit>
+const Unit* publishedAt(ConstArrayView<const ComputeUnit*> published, n2io::UnitId unitId) {
+    return (unitId < published.size()) ? static_cast<const Unit*>(published[static_cast<std::size_t>(unitId)]) : nullptr;
+}
+
+// Chunk `id`'s stated set, dna3::kNoLOD's where it cannot be read and past the stated sets.
+dna3::LODSet setAt(const dna3::LODSets& sets, n2io::UnitId id);
+
+// The sets the fragment's descriptor states; none where `descriptorReadable` is false or DNA3's extents gate does not hold
+// the descriptor's LOD columns within its bytes, the columns then not read: callers ahead of any check of the fragment
+// (the rig units, a create) read no set past the unit.
+dna3::LODSets lodSetsOf(const Fragment& fragment);
+
+// The set holding LOD `lod` alone.
+inline dna3::LODSet lodSetOf(std::uint32_t lod) {
+    return dna3::LODSet{dna3::LODRange{lod, lod}, {}};
+}
+
+bool holdsALOD(const dna3::LODSet& set);
+
+// The span of `set`'s LODs, empty for a set holding none.
+LODRange spanOf(const dna3::LODSet& set);
+
+// The number of LODs `set` holds, its gaps' none of them.
+std::uint32_t numLODsOf(const dna3::LODSet& set);
+
+// Whether `outer` holds every LOD of `inner`; false for an `inner` holding no LOD. Both canonical, as
+// dna3::LODSets hands them out.
+bool holdsEvery(const dna3::LODSet& outer, const dna3::LODSet& inner);
+
+// Whether `a` orders ahead of `b`: by the first LOD of its span, then the last, then its gaps, lexicographically, each
+// by its first LOD and then its last. Two canonical sets are equivalent only where they are one set.
+bool setAhead(const dna3::LODSet& a, const dna3::LODSet& b);
+
+// Every unit a fragment lists, from one enumeration, and the LOD sets its descriptor states, read with it: `ready`
+// marks the chunks holding a Ready unit among the `numChunks` the stated sets name, up to the last id the fragment
+// carries, so a unit at or past them is dropped and sizes nothing; `of`
+// iterates, for as long as the enumeration lives, the Ready units of a partitioned type whose stated set holds
+// every LOD of a set - a dna3 object or row is stored once, at the chunk whose set is every LOD it is active at,
+// so a compile of chunk c reads the units whose set holds c's, and a LOD the units whose set holds it -, in
+// dna3algo::coarser's order, so a Source that concatenates the units' authored rows reproduces RigLogic 4's row
+// order; a unit whose set cannot be read, or at an id past the stated sets, holds no LOD and no `of` holds it;
+// `listed` answers whether a unit of one of `unitTypes` sits at `id`, loaded or not, and `unitsReadable` whether
+// every such unit is loaded, each from the units listed at `id` alone; `listedFiner` whether one is listed at another
+// chunk whose stated set chunk `unitId`'s holds every LOD of: a compile of that chunk reads `unitId`'s units, so the
+// module keeps (`ComputeUnitFlags::Kept`) what they hold, none where the descriptor is not readable; `numLODs` is the number of
+// LODs the fragment declares, zero for none and where `descriptorReadable` is false, the descriptor then not read, nor its sets:
+// none is stated and `of` holds nothing; `setsRefused` whether a chunk's set holds a LOD at or past `numLODs`, or two chunks
+// state one set holding a LOD, or the fragment declares LODs and no chunk's set holds one.
+class ResidentUnits {
+public:
+    struct Entry {
+        UnitType unitType;  // deltaBlocks
+        n2io::UnitId id;    // 3
+        bool ready;         // false while Unfetched or Pending
+    };
+
+    // A Ready unit holding a LOD; its set is read from `sets()` by its id where `of` filters, so an entry costs what
+    // its type and id do.
+    struct Evaluated {
+        UnitType unitType;
+        n2io::UnitId id;
+    };
+
+    // The Ready units of one type whose set holds every LOD of `subject`.
+    class UnitIds {
+    public:
+        class Iterator {
+        public:
+            using iterator_category = std::forward_iterator_tag;
+            using value_type = n2io::UnitId;
+            using difference_type = std::ptrdiff_t;
+            using pointer = const n2io::UnitId*;
+            using reference = const n2io::UnitId&;
+
+            Iterator(const Evaluated* at_, const Evaluated* end_, const dna3::LODSets* sets_, const dna3::LODSet* subject_);
+            reference operator*() const {
+                return at->id;
+            }
+            Iterator& operator++();
+            Iterator operator++(int);
+            bool operator==(const Iterator& rhs) const {
+                return at == rhs.at;
+            }
+            bool operator!=(const Iterator& rhs) const {
+                return at != rhs.at;
+            }
+
+        private:
+            const Evaluated* at;
+            const Evaluated* stop;
+            const dna3::LODSets* sets;
+            const dna3::LODSet* subject;
+        };
+
+        UnitIds(const Evaluated* first_, const Evaluated* end_, const dna3::LODSets& sets_, const dna3::LODSet& subject_);
+        Iterator begin() const;
+        Iterator end() const;
+        bool empty() const;
+
+    private:
+        const Evaluated* first;
+        const Evaluated* last;
+        dna3::LODSets sets;
+        dna3::LODSet subject;
+    };
+
+    ResidentUnits(const Fragment& fragment, MemoryResource* memRes);
+
+    const Vector<std::uint8_t>& ready() const;
+    std::uint32_t numChunks() const;
+    // Chunk `chunk`'s stated set; dna3::kNoLOD's where it cannot be read and past numChunks().
+    dna3::LODSet setOf(n2io::UnitId chunk) const;
+    UnitIds of(UnitType unitType, const dna3::LODSet& subject) const;
+    const dna3::LODSets& sets() const;
+    bool descriptorReadable() const;
+    std::uint32_t numLODs() const;
+    bool listed(ConstArrayView<UnitType> unitTypes, std::uint32_t id) const;
+    bool unitsReadable(ConstArrayView<UnitType> unitTypes, std::uint32_t id) const;
+    bool listedFiner(ConstArrayView<UnitType> unitTypes, n2io::UnitId unitId) const;
+    // Whether chunk `chunk`'s stated set holds every LOD of another chunk's: a compile of that one reads `chunk`'s units.
+    bool holdsAFinerSet(n2io::UnitId chunk) const;
+    // Whether chunk `chunk`'s stated set holds every LOD the fragment declares, a gap of it holding none: the chunk whose
+    // compile keeps what the compiles of the others read.
+    bool holdsEveryDeclared(n2io::UnitId chunk) const;
+    bool setsRefused() const;
+
+    template<std::size_t N>
+    bool unitsReadable(const UnitType (&unitTypes)[N], std::uint32_t id) const {
+        return unitsReadable(ConstArrayView<UnitType>{unitTypes, N}, id);
+    }
+
+    template<std::size_t N>
+    bool listed(const UnitType (&unitTypes)[N], std::uint32_t id) const {
+        return listed(ConstArrayView<UnitType>{unitTypes, N}, id);
+    }
+
+    template<std::size_t N>
+    bool listedFiner(const UnitType (&unitTypes)[N], n2io::UnitId unitId) const {
+        return listedFiner(ConstArrayView<UnitType>{unitTypes, N}, unitId);
+    }
+
+private:
+    // The units listed at `id`: one span of `entries`.
+    ConstArrayView<Entry> listedAt(std::uint32_t id) const;
+
+    // Every listed unit, by id: those at id c from entryOffsets[c] to entryOffsets[c + 1], those at or past the
+    // size of `readyIds` in its last span.
+    Vector<Entry> entries;
+    Vector<std::uint32_t> entryOffsets;
+    Vector<std::uint8_t> readyIds;  // readyIds[id] = 1 while a Ready unit sits at id
+    bool readable;                  // descriptorReadable(fragment)
+    bool refused;                   // `setsRefused`
+    std::uint32_t declared;         // the descriptor's declared number of LODs, zero where it is not readable
+    dna3::LODSets lodSets;          // views into the descriptor, as long-lived as `entries`' listing
+    Vector<n2io::UnitId> holders;   // the chunks whose stated set holds a LOD, in `setAhead`'s order
+    Vector<Evaluated> evaluated;    // the Ready units holding a LOD, by type, each in dna3algo::coarser's order
+};
+
+// The enumeration behind a compile's `CompileContext::loaded`, for the built-in Sources, which their tests read
+// without a rig.
+struct CompileContextAccess {
+    static const ResidentUnits& units(const CompileContext& context);
+};
+
+}  // namespace rl5

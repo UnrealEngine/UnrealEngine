@@ -1,0 +1,62 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// FPModel::Precise linear lane tile kernels over column table reads in half float values over the AVX vectors.
+#define TRIMD_TARGET_REGION_AVX
+#include "riglogic5/system/simd/Macros.h"
+
+TRIMD_PRECISE_FP_BEGIN
+
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4365 4987)
+#endif
+#include <algorithm>
+#include <vector>
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
+#if defined(__clang__)
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wpragma-clang-attribute"
+#endif  // defined(__clang__)
+#if TRIMD_TARGET_REGION_DECLARED
+TRIMD_TARGET_AVX_BEGIN
+#endif  // TRIMD_TARGET_REGION_DECLARED
+
+#if defined(_MSC_VER) && !defined(__clang__)
+
+    #define TDM_INLINE_POLICY TDM_INLINE_POLICY_AGGRESSIVE
+
+    #include "riglogic5/modules/joints/linear/Kernels.h"
+    #include "riglogic5/system/simd/InstructionSets.h"
+
+    #if defined(RL5_BUILD_WITH_AVX) && defined(RL5_BUILD_WITH_HALF_FLOATS)
+
+namespace rl5 {
+
+namespace linear {
+
+using AVXPreciseVectors = ISAVectors<InstructionSet::AVX, trimd::FPModel::Precise>;
+
+template void
+processLanes<StoredWeights<std::uint16_t, AVXPreciseVectors::TF128>,
+             AVXPreciseVectors::TF256,
+             AVXPreciseVectors::TF256,
+             true,
+             false>(const GroupView&, const LaneRows&, const ColumnReads&, float*, float*, Lane, const TiledLanes&, bool);
+
+}  // namespace linear
+
+}  // namespace rl5
+
+    #endif  // defined(RL5_BUILD_WITH_AVX) && defined(RL5_BUILD_WITH_HALF_FLOATS)
+
+#endif  // defined(_MSC_VER) && !defined(__clang__)
+
+#if TRIMD_TARGET_REGION_DECLARED
+TRIMD_TARGET_AVX_END
+#endif  // TRIMD_TARGET_REGION_DECLARED
+#if defined(__clang__)
+    #pragma clang diagnostic pop
+#endif  // defined(__clang__)
+TRIMD_PRECISE_FP_END

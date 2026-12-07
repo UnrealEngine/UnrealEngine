@@ -39,206 +39,80 @@ void CombineExpressionFunction::setDerivedExpression(std::uint16_t derivedExpres
     splitJointIndices.push_back({splitJointIndices_.begin(), splitJointIndices_.end(), memRes});
 }
 
-bool isJointInJointGroup(std::uint16_t jointIndex,
-                         std::uint16_t jointGroupIndex,
-                         const ExpressionCalculationData& expressionCalculationData) {
-    const auto& jointGroup = expressionCalculationData.jointGroups[jointGroupIndex];
-    return std::find(jointGroup.begin(), jointGroup.end(), jointIndex) != jointGroup.end();
-}
-
-bool canJointBeProcessedUsingThisExpression(std::uint16_t jointIndex,
-                                            ConstArrayView<std::uint16_t> splitJointIndices_,
-                                            const ExpressionCalculationData& expressionCalculationData) {
-    bool isInJointGroup = false;
-
-    for (std::size_t i = 0; i < splitJointIndices_.size(); ++i) {
-        const auto splitJointIndex = splitJointIndices_[i];
-        assert(splitJointIndex < expressionCalculationData.splitJoints.size());
-
-        const auto& splitJoint = expressionCalculationData.splitJoints[splitJointIndex];
-
-        if (isJointInJointGroup(jointIndex, splitJoint.jointGroupIndex, expressionCalculationData)) {
-            isInJointGroup = true;
-            if (splitJoint.multiplier == 0.0f) {
-                return false;
-            }
-        }
-    }
-    return isInJointGroup;
-}
-
-bool isJointInZeroMultipliedJointGroupForExpression(std::uint16_t jointIndex,
-                                                    ConstArrayView<std::uint16_t> splitJointIndices_,
-                                                    const ExpressionCalculationData& expressionCalculationData) {
-    for (std::size_t i = 0; i < splitJointIndices_.size(); ++i) {
-        const auto splitJointIndex = splitJointIndices_[i];
-
-        assert(splitJointIndex < expressionCalculationData.splitJoints.size());
-        const auto& splitJoint = expressionCalculationData.splitJoints[splitJointIndex];
-        if (splitJoint.multiplier == 0.0f) {
-            if (isJointInJointGroup(jointIndex, splitJoint.jointGroupIndex, expressionCalculationData)) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-enum JointState : std::uint8_t {
-    NotProcessed,
-    Processed,
-    MaybeZero
-};
-
-enum JointStatePerExpression : std::uint8_t {
-    NotProcessing,
-    Processing,
-    MaybePruned
-};
-
-struct JointScore {
-    std::uint16_t expressionIndex;
-    std::uint16_t score;
-};
-
-static std::uint16_t calculateJointScore(const JointTransformationRad& joint) {
-    std::array<float, 9> attrValues = {joint.translation[0],
-                                       joint.translation[1],
-                                       joint.translation[2],
-                                       joint.rotation[0].value,
-                                       joint.rotation[1].value,
-                                       joint.rotation[2].value,
-                                       joint.scale[0],
-                                       joint.scale[1],
-                                       joint.scale[2]};
-    return static_cast<std::uint16_t>(
-        std::count_if(attrValues.begin(), attrValues.end(), [](float value) { return std::fabs(value) >= 1e-9f; }));
-}
-
+// Mirrors calculateCBS: each derived expression contributes its joint with the split rotations unwound, weighted by its stacked
+// multiplier M, and the main joint is sum(contributions) / sum(M). When the multipliers add up to 1, this is the sum of the
+// derived values minus the split rotations, as RigLogic evaluates it. Above 1, a derived value pruned to zero still adds its M
+// and pulls the result toward zero. Unlike calculateCBS, joints are computed in place: those held by no derived expression keep
+// their value.
 void CombineExpressionFunction::calculateJoints(const ExpressionCalculationData& expressionCalculationData,
                                                 ConstArrayView<RawExpression> rawExpressions,
                                                 RawExpression& outputExpression) const {
     if (isDeformationTypeOnly(outputExpression, DeformationType::BlendShapesOnly)) {
         return;
     }
+    enum JointState : std::uint8_t {
+        NotProcessed,
+        Processing,
+        Excluded
+    };
     const auto jointCount = expressionCalculationData.getJointCount();
     for (std::size_t phaseIndex = {}; phaseIndex < outputExpression.phases.size(); ++phaseIndex) {
-        outputExpression.phases[phaseIndex].joints.resize(jointCount);
-        Vector<JointState> jointStates{jointCount, JointState::NotProcessed, memRes};
-        // For each joint, a pair of <derived expression index, score> to determine which derived expression
-        // to use for the MaybeZero case
-        Vector<JointScore> jointScores{jointCount, {}, memRes};
+        auto& outputJoints = outputExpression.phases[phaseIndex].joints;
+        outputJoints.resize(jointCount);
+        Vector<JointTransformationRad> contributionSums{jointCount, JointTransformationRad{}, memRes};
+        Vector<float> multiplierSums{jointCount, 0.0f, memRes};
 
         for (std::size_t i = 0; i < derivedExpressionIndices.size(); ++i) {
-            const auto& derivedSplitJointIndices = splitJointIndices[i];
-            Vector<JointStatePerExpression> jointStatesPerExpression{jointCount, JointStatePerExpression::NotProcessing, memRes};
             const auto& derivedExpression = rawExpressions[derivedExpressionIndices[i]];
             assert(outputExpression.phases.size() == derivedExpression.phases.size());
+            const auto& derivedJoints = derivedExpression.phases[phaseIndex].joints;
+            // A blend-shapes-only derived expression has no joints (ExpressionBuilder, Divide) and contributes none, even if
+            // its split joints name a group, which the RDF validator allows
+            if (derivedJoints.size() < jointCount) {
+                continue;
+            }
+            const auto& derivedSplitJointIndices = splitJointIndices[i];
 
+            Vector<JointState> jointStates{jointCount, JointState::NotProcessed, memRes};
+            Vector<JointTransformationRad> contributions{jointCount, JointTransformationRad{}, memRes};
+            Vector<float> multipliers{jointCount, 1.0f, memRes};
+            // Divide applied d = d * m + r in order; unwinding in reverse without dividing by m (which overflows for tiny m)
+            // leaves d - sum(r * multipliers applied after r), i.e. M times the main joint
             for (std::size_t j = derivedSplitJointIndices.size(); j > 0; --j) {
                 const auto splitJointIndex = derivedSplitJointIndices[j - 1];
-
                 assert(splitJointIndex < expressionCalculationData.splitJoints.size());
                 const auto& splitJoint = expressionCalculationData.splitJoints[splitJointIndex];
-
-                if (splitJoint.multiplier == 0.0f) {
-                    continue;
-                }
-
                 assert(splitJoint.jointGroupIndex < expressionCalculationData.jointGroups.size());
                 for (std::uint16_t jointIndex : expressionCalculationData.jointGroups[splitJoint.jointGroupIndex]) {
                     assert(jointIndex < jointCount);
-                    if ((jointStates[jointIndex] == JointState::Processed) ||
-                        (jointStatesPerExpression[jointIndex] == JointStatePerExpression::MaybePruned)) {
+                    if (jointStates[jointIndex] == JointState::Excluded) {
                         continue;
                     }
-                    if (isJointInZeroMultipliedJointGroupForExpression(jointIndex,
-                                                                       ConstArrayView<std::uint16_t>{derivedSplitJointIndices},
-                                                                       expressionCalculationData)) {
-                        // joint cannot be processed using this expression
+                    // Also catches the slightly negative and NaN multipliers the RDF validator lets through
+                    if (!(splitJoint.multiplier > 0.0f)) {
+                        jointStates[jointIndex] = JointState::Excluded;
                         continue;
                     }
-
-                    auto& destJoint = outputExpression.phases[phaseIndex].joints[jointIndex];
-                    if (jointStatesPerExpression[jointIndex] == JointStatePerExpression::NotProcessing) {
-                        const auto& derivedJoint = derivedExpression.phases[phaseIndex].joints[jointIndex];
-                        // For the case where all derived expressions have at least one value for this joint that is maybe pruned,
-                        // we make a list of scores, to later use to determine which expression should we use to calculate main
-                        // expression with (in the calculation of MaybeZero joints after this loop).
-                        // The max joint score is 6 (3 for translation attributes, and 3 for rotation). For each zero in derived
-                        // joint values, the score is decremented. Later, we use the derived expression with highest score to
-                        // calculate value for joint in main expression.
-                        const auto score = calculateJointScore(derivedJoint);
-                        // if this derived expression has higher score than previous, set it as the expression to use
-                        if (score > jointScores[jointIndex].score) {
-                            jointScores[jointIndex].expressionIndex = static_cast<std::uint16_t>(i);
-                            jointScores[jointIndex].score = score;
-                        }
-
-                        constexpr std::uint16_t jointAttributeCount = 9u;
-                        if (score != jointAttributeCount) {
-                            // if the value for this joint in derived expression is zero, maybe it was pruned -> try another
-                            // expression
-                            jointStatesPerExpression[jointIndex] = JointStatePerExpression::MaybePruned;
-                            continue;
-                        }
-                        destJoint = derivedJoint;
+                    if (jointStates[jointIndex] == JointState::NotProcessed) {
+                        contributions[jointIndex] = derivedJoints[jointIndex];
+                        jointStates[jointIndex] = JointState::Processing;
                     }
-
-                    destJoint.rotation -= splitJoint.rotation;
-
-                    destJoint /= splitJoint.multiplier;
-                    jointStatesPerExpression[jointIndex] = JointStatePerExpression::Processing;
+                    contributions[jointIndex].rotation -= splitJoint.rotation * multipliers[jointIndex];
+                    multipliers[jointIndex] *= splitJoint.multiplier;
                 }
             }
 
-            for (std::size_t j = 0; j < jointStatesPerExpression.size(); ++j) {
-                if (jointStatesPerExpression[j] == JointStatePerExpression::Processing) {
-                    jointStates[j] = JointState::Processed;
-                }
-                if (jointStatesPerExpression[j] == JointStatePerExpression::MaybePruned) {
-                    jointStates[j] = JointState::MaybeZero;
+            for (std::uint16_t jointIndex = 0; jointIndex < jointCount; ++jointIndex) {
+                if (jointStates[jointIndex] == JointState::Processing) {
+                    contributionSums[jointIndex] += contributions[jointIndex];
+                    multiplierSums[jointIndex] += multipliers[jointIndex];
                 }
             }
         }
 
-        // If there are joints that haven't been calculated yet because their values were zero in all derived expressions - then
-        // we assume that those values should actually be zero, and that's not the result of pruning in all derived expressions.
-        // This is our best guess, because if the values were actually pruned in all derived expressions, we cannot retrieve the
-        // value for the main expressions, because the information was lost. So, we assume that that cannot happen, and even if it
-        // can, we cannot detect that it did.
-        for (std::uint16_t jointIndex = 0; jointIndex < static_cast<std::uint16_t>(jointStates.size()); ++jointIndex) {
-            if (jointStates[jointIndex] == JointState::MaybeZero) {
-                const std::uint16_t expressionToUse = jointScores[jointIndex].expressionIndex;
-                const auto& derivedSplitJointIndices = splitJointIndices[expressionToUse];
-                if (!canJointBeProcessedUsingThisExpression(jointIndex,
-                                                            ConstArrayView<std::uint16_t>{derivedSplitJointIndices},
-                                                            expressionCalculationData)) {
-                    continue;
-                }
-                bool startedProcessing = false;
-                for (std::size_t j = derivedSplitJointIndices.size(); j > 0; --j) {
-                    const auto splitJointIndex = derivedSplitJointIndices[j - 1];
-
-                    assert(splitJointIndex < expressionCalculationData.splitJoints.size());
-                    const auto& splitJoint = expressionCalculationData.splitJoints[splitJointIndex];
-
-                    if (!isJointInJointGroup(jointIndex, splitJoint.jointGroupIndex, expressionCalculationData)) {
-                        continue;
-                    }
-                    auto& destJoint = outputExpression.phases[phaseIndex].joints[jointIndex];
-
-                    if (!startedProcessing) {
-                        destJoint =
-                            rawExpressions[derivedExpressionIndices[expressionToUse]].phases[phaseIndex].joints[jointIndex];
-                    }
-
-                    destJoint.rotation -= splitJoint.rotation;
-
-                    destJoint /= splitJoint.multiplier;
-                    startedProcessing = true;
-                }
-                jointStates[jointIndex] = JointState::Processed;
+        for (std::uint16_t jointIndex = 0; jointIndex < jointCount; ++jointIndex) {
+            if (multiplierSums[jointIndex] > 0.0f) {
+                outputJoints[jointIndex] = contributionSums[jointIndex] / multiplierSums[jointIndex];
             }
         }
     }

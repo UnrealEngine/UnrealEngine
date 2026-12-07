@@ -7,6 +7,8 @@
 #include "rdf/RigDefinitionStreamReaderStatus.h"
 #include "rdf/TypeDefs.h"
 
+#include <trio/utils/FailurePreservingStreamWrapper.h>
+
 namespace rdf {
 
 class RigDefinitionJSONStreamReaderImpl : public ReaderImpl<RigDefinitionJSONStreamReader>, RigDefinitionStreamReaderStatus {
@@ -17,7 +19,10 @@ public:
     void validate() const override;
 
 private:
-    BoundedIOStream* stream;
+    void readOpenStream();
+
+private:
+    trio::FailurePreservingStreamWrapper stream;
     Configuration config;
 };
 

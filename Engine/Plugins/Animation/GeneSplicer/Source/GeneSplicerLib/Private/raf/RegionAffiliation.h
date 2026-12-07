@@ -11,6 +11,7 @@
 #endif
 #include <array>
 #include <cstdint>
+#include <limits>
 #ifdef _MSC_VER
     #pragma warning(pop)
 #endif
@@ -62,14 +63,21 @@ struct RegionAffiliation {
     }
 
     // Validates the semantic invariants that deserialization does not enforce: every vertex/joint entry must
-    // pair one region index with one affiliation value, and every region index must reference an existing
-    // region. A crafted file can violate these, so consumers that zip the two arrays or index by region must
-    // not be handed data that fails this check.
+    // pair one region index with one affiliation value, every region index must reference an existing
+    // region, and no table - the meshes, the joints, the regions, the regions of one entry - may hold more
+    // than the 65535 entries that the 16-bit counts of the reader and writer interfaces state. A crafted file
+    // can violate these, so consumers that zip the two arrays, index by region or walk a table by its count
+    // must not be handed data that fails this check.
     bool isValid() const {
         const std::size_t regionCount = regionNames.size();
+        const std::size_t countLimit = std::numeric_limits<std::uint16_t>::max();
+        if ((vertexRegions.size() > countLimit) || (jointRegions.size() > countLimit) || (regionCount > countLimit)) {
+            return false;
+        }
 
         auto entryValid = [regionCount](const RawRegionAffiliation& entry) {
-            if (entry.regionIndices.size() != entry.values.size()) {
+            if ((entry.regionIndices.size() != entry.values.size()) ||
+                (entry.regionIndices.size() > std::numeric_limits<std::uint16_t>::max())) {
                 return false;
             }
             for (std::size_t i = 0u; i < entry.regionIndices.size(); ++i) {

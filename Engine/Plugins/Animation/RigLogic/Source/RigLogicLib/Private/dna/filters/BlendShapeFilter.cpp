@@ -9,10 +9,11 @@
 
 namespace dna {
 
-BlendShapeFilter::BlendShapeFilter(MemoryResource* memRes_) :
+BlendShapeFilter::BlendShapeFilter(MemoryResource* memRes_, bool* malformed_) :
     memRes{memRes_},
     passingIndices{memRes},
-    remappedIndices{memRes} {
+    remappedIndices{memRes},
+    malformed{malformed_} {
 }
 
 void BlendShapeFilter::configure(std::uint16_t blendShapeCount, UnorderedSet<std::uint16_t> allowedBlendShapeIndices) {
@@ -25,7 +26,10 @@ void BlendShapeFilter::configure(std::uint16_t blendShapeCount, UnorderedSet<std
 void BlendShapeFilter::apply(RawDefinition& dest) {
     // Fix indices so they match the same elements as earlier (but their
     // actual position changed with the deletion of the unneeded entries)
-    dest.lodBlendShapeMapping.mapIndices([this](std::uint16_t value) { return remappedIndices.at(value); });
+    dest.lodBlendShapeMapping.mapIndices([this](std::uint16_t value) { return remapped(value); });
+    if (*malformed) {
+        return;
+    }
     // Delete elements that are not referenced by the new subset of LODs
     extd::filter(dest.blendShapeChannelNames, extd::byPosition(passingIndices));
     // Delete entries from other mappings that reference any of the deleted elements
@@ -33,7 +37,7 @@ void BlendShapeFilter::apply(RawDefinition& dest) {
         return !extd::contains(passingIndices, blendShapeIndex);
     };
     dest.meshBlendShapeChannelMapping.removeIf(ignoredByLODConstraint);
-    dest.meshBlendShapeChannelMapping.updateTo(remappedIndices);
+    dest.meshBlendShapeChannelMapping.updateTo(remappedIndices, *malformed);
 }
 
 void BlendShapeFilter::apply(RawMesh& dest) {
@@ -53,7 +57,7 @@ bool BlendShapeFilter::passes(std::uint16_t index) const {
 }
 
 std::uint16_t BlendShapeFilter::remapped(std::uint16_t index) const {
-    return remappedIndices.at(index);
+    return dna::remapped(remappedIndices, index, *malformed);
 }
 
 }  // namespace dna

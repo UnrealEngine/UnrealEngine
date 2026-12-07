@@ -22,6 +22,9 @@ public:
             A mesh's position in the zero-indexed array of meshes.
         @param vertexIndex
             A vertex's position in the zero-indexed array of meshes.
+        @warning
+            meshIndex and vertexIndex must each be less than the largest value of its type; given either at that
+            value, the call changes nothing.
         @param regionIndices
             The source address from which the region indices are to be copied.
         @param count
@@ -40,6 +43,9 @@ public:
             A mesh's position in the zero-indexed array of meshes.
         @param vertexIndex
             A vertex's position in the zero-indexed array of meshes.
+        @warning
+            meshIndex and vertexIndex must each be less than the largest value of its type; given either at that
+            value, the call changes nothing.
         @param regionAffiliationValues
             The source address from which the region affiliations are to be copied.
         @param count

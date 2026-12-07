@@ -35,10 +35,12 @@ bool dnaReaderDataValid(const Reader* reader) {
         const std::uint32_t vertexCount = reader->getVertexPositionCount(meshIdx);
         const std::uint16_t blendShapeCount = reader->getBlendShapeTargetCount(meshIdx);
 
-        // Position Y/Z arrays are stored separately from the X array that getVertexPositionCount reports; neutral mesh
-        // construction reads all three axes up to that count, so a shorter axis is read past its end.
-        if ((reader->getVertexPositionYs(meshIdx).size() < vertexCount) ||
-            (reader->getVertexPositionZs(meshIdx).size() < vertexCount)) {
+        // The three position views are stored separately and are each the count long: the count sizes the blend shape
+        // and skin weight buffers, the views the neutral mesh, and neutral mesh construction reads every axis up to the
+        // count.
+        if ((reader->getVertexPositionXs(meshIdx).size() != vertexCount) ||
+            (reader->getVertexPositionYs(meshIdx).size() != vertexCount) ||
+            (reader->getVertexPositionZs(meshIdx).size() != vertexCount)) {
             return false;
         }
 
@@ -224,6 +226,18 @@ bool baseArchetypeCompatible(const RawGenes& baseArchetype, const GenePoolInterf
         }
     }
     return true;
+}
+
+bool blendShapeTargetsCompatible(ConstArrayView<RawBlendShapeTarget> baseTargets,
+                                 const GenePoolInterface* genePool,
+                                 std::uint16_t meshIndex) {
+    if (genePool->getBlendShapeTargetCount(meshIndex) != baseTargets.size()) {
+        return false;
+    }
+    const std::size_t vertexCount = genePool->getVertexCount(meshIndex);
+    return std::all_of(baseTargets.begin(), baseTargets.end(), [vertexCount](const RawBlendShapeTarget& target) {
+        return target.deltas.size() == vertexCount;
+    });
 }
 
 bool skinWeightLayoutsCompatible(const GenePoolInterface* lhs, const GenePoolInterface* rhs) {

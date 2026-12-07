@@ -4,6 +4,8 @@
 
 #include "trimd/TRiMD.h"
 
+TRIMD_IGNORE_GLOBAL_CONSTRUCTORS_PUSH
+
 #if defined(TRIMD_ENABLE_AVX) && defined(TRIMD_ENABLE_SSE)
 using T256Types = ::testing::Types<trimd::scalar::F256, trimd::sse::F256, trimd::avx::F256>;
 
@@ -12,6 +14,9 @@ using T256Types = ::testing::Types<trimd::scalar::F256, trimd::avx::F256>;
 
 #elif defined(TRIMD_ENABLE_SSE)
 using T256Types = ::testing::Types<trimd::scalar::F256, trimd::sse::F256>;
+
+#elif defined(TRIMD_ENABLE_NEON)
+using T256Types = ::testing::Types<trimd::scalar::F256, trimd::neon::F256>;
 
 #else
 using T256Types = ::testing::Types<trimd::scalar::F256>;
@@ -53,6 +58,15 @@ static bool equal(const trimd::fallback::T256<trimd::sse::F128>& lhs, const trim
 }
 
 #endif  // TRIMD_ENABLE_SSE
+
+#ifdef TRIMD_ENABLE_NEON
+static bool equal(const trimd::fallback::T256<trimd::neon::F128>& lhs, const trimd::fallback::T256<trimd::neon::F128>& rhs) {
+    const bool data1eq = (std::memcmp(&lhs.data1.data, &rhs.data1.data, sizeof(float) * decltype(lhs.data1)::size()) == 0);
+    const bool data2eq = (std::memcmp(&lhs.data2.data, &rhs.data2.data, sizeof(float) * decltype(lhs.data2)::size()) == 0);
+    return data1eq && data2eq;
+}
+
+#endif  // TRIMD_ENABLE_NEON
 
 static bool equal(const trimd::fallback::T256<trimd::scalar::F128>& lhs, const trimd::fallback::T256<trimd::scalar::F128>& rhs) {
     const bool data1eq =
@@ -116,6 +130,14 @@ TYPED_TEST(T256Test, Equality) {
     ASSERT_TRUE(equal(v1 == v8, m18));
     ASSERT_TRUE(equal(v1 == v9, m19));
     ASSERT_TRUE(equal(v1 == v10, m110));
+
+    // A NaN lane is equal to nothing, itself included, on every backend.
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    F256 vnan{nan, 2.0f, 3.0f, 4.0f, 5.0f, nan, 7.0f, 8.0f};
+    F256 m1nan =
+        frombits<F256>(0x00000000u, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0x00000000u, 0xFFFFFFFFu, 0xFFFFFFFFu);
+    ASSERT_TRUE(equal(v1 == vnan, m1nan));
+    ASSERT_TRUE(equal(vnan == vnan, m1nan));
 }
 
 TYPED_TEST(T256Test, Inequality) {
@@ -160,6 +182,14 @@ TYPED_TEST(T256Test, Inequality) {
     ASSERT_TRUE(equal(v1 != v8, m18));
     ASSERT_TRUE(equal(v1 != v9, m19));
     ASSERT_TRUE(equal(v1 != v10, m110));
+
+    // A NaN lane differs from everything, itself included, on every backend (the unordered comparison).
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    F256 vnan{nan, 2.0f, 3.0f, 4.0f, 5.0f, nan, 7.0f, 8.0f};
+    F256 m1nan =
+        frombits<F256>(0xFFFFFFFFu, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0xFFFFFFFFu, 0x00000000u, 0x00000000u);
+    ASSERT_TRUE(equal(v1 != vnan, m1nan));
+    ASSERT_TRUE(equal(vnan != vnan, m1nan));
 }
 
 TYPED_TEST(T256Test, LessThan) {
@@ -329,6 +359,31 @@ TYPED_TEST(T256Test, ConstructFromSingleValue) {
     ASSERT_TRUE(equal(v, expected));
 }
 
+// The TU's F256, D256 and I256 from two of its 128-bit halves, lo in the low elements and hi in the high ones: a
+// composite's halves, or the AVX vectors' two-halves constructors from the SSE halves.
+TEST(T256Test, ConstructFromHalves) {
+    const trimd::F256 v{trimd::F128{1.0f, 2.0f, 3.0f, 4.0f}, trimd::F128{5.0f, 6.0f, 7.0f, 8.0f}};
+    const trimd::F256Fast fast{trimd::F128Fast{-1.0f}, trimd::F128Fast{-2.0f}};
+    const trimd::D256 d{trimd::D128{1.0, 2.0}, trimd::D128{3.0, 4.0}};
+    const trimd::I256 n{trimd::I128{1, 2, 3, 4}, trimd::I128{5, 6, 7, 8}};
+    float out[8];
+    float fastOut[8];
+    double dOut[4];
+    std::int32_t nOut[8];
+    v.unalignedStore(out);
+    fast.unalignedStore(fastOut);
+    d.unalignedStore(dOut);
+    n.unalignedStore(nOut);
+    for (int i = 0; i < 8; ++i) {
+        ASSERT_EQ(out[i], static_cast<float>(i + 1));
+        ASSERT_EQ(fastOut[i], (i < 4) ? -1.0f : -2.0f);
+        ASSERT_EQ(nOut[i], i + 1);
+    }
+    for (int i = 0; i < 4; ++i) {
+        ASSERT_EQ(dOut[i], static_cast<double>(i + 1));
+    }
+}
+
 TYPED_TEST(T256Test, FromAlignedSource) {
     alignas(TestFixture::T256::alignment()) const float expected[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f};
     auto v = TestFixture::T256::fromAlignedSource(expected);
@@ -453,6 +508,29 @@ TYPED_TEST(T256Test, OperatorDiv) {
     v3.unalignedStore(result);
 
     ASSERT_ELEMENTS_NEAR(result, expected, TestFixture::T256::size(), 0.0001f);
+}
+
+// A lane equals the scalar division of its operands, exactly unless TRIMD_ENABLE_FAST_DIVISION
+// trades that for the reciprocal estimate.
+TYPED_TEST(T256Test, DivisionMatchesTheScalarQuotient) {
+    const float dividends[TestFixture::T256::size()] = {1.0f, 7.0f, 1e-3f, 3.0f, 2.0f, 5.0f, 1e5f, 11.0f};
+    const float divisors[TestFixture::T256::size()] = {3.0f, 9.0f, 7.0f, 1e7f, 3.0f, 6.0f, 3.0f, 13.0f};
+    float expected[TestFixture::T256::size()];
+    for (std::size_t i = 0ul; i < TestFixture::T256::size(); ++i) {
+        expected[i] = dividends[i] / divisors[i];
+    }
+    const auto quotient = TestFixture::T256::fromUnalignedSource(dividends) / TestFixture::T256::fromUnalignedSource(divisors);
+
+    float result[TestFixture::T256::size()];
+    quotient.unalignedStore(result);
+
+#ifdef TRIMD_ENABLE_FAST_DIVISION
+    for (std::size_t i = 0ul; i < TestFixture::T256::size(); ++i) {
+        ASSERT_NEAR(result[i], expected[i], 1e-4f * std::fabs(expected[i]));
+    }
+#else
+    ASSERT_ELEMENTS_EQ(result, expected, TestFixture::T256::size());
+#endif  // TRIMD_ENABLE_FAST_DIVISION
 }
 
 TEST(T256Test, TransposeSquareScalar) {
@@ -609,7 +687,8 @@ TEST(T256Test, RsqrtAVX) {
 }
 #endif  // TRIMD_ENABLE_AVX
 
-#ifdef TRIMD_ENABLE_F16C
+#if (defined(TRIMD_ENABLE_F16C) && (defined(TRIMD_ENABLE_SSE) || defined(TRIMD_ENABLE_AVX))) ||                                  \
+    (defined(TRIMD_ENABLE_NEON_FP16) && defined(TRIMD_HAS_NEON_FP16_CONVERSION))
 
     #if defined(TRIMD_ENABLE_AVX) && defined(TRIMD_ENABLE_SSE)
 using T256HFTypes = ::testing::Types<trimd::sse::F256, trimd::avx::F256>;
@@ -621,13 +700,19 @@ using T256HFTypes = ::testing::Types<trimd::avx::F256>;
 using T256HFTypes = ::testing::Types<trimd::sse::F256>;
 
     #else
-using T256HFTypes = ::testing::Types<>;
-    #endif  // TRIMD_ENABLE_SSE
+using T256HFTypes = ::testing::Types<trimd::neon::F256>;
+    #endif  // TRIMD_ENABLE_AVX && TRIMD_ENABLE_SSE
 
 template<typename T>
 class T256HFTest : public ::testing::Test {
 protected:
     using T256 = T;
+
+    void SetUp() override {
+        if (!trimd::getCPUFeatures().HF2F) {
+            GTEST_SKIP() << "Half-float conversion not supported on this CPU";
+        }
+    }
 };
 
 TYPED_TEST_SUITE(T256HFTest, T256HFTypes, );
@@ -680,4 +765,49 @@ TYPED_TEST(T256HFTest, StoreUnalignedHalfFloats) {
     ASSERT_ELEMENTS_EQ(halfFloats, expected, 8ul);
 }
 
-#endif  // TRIMD_ENABLE_F16C
+// Every half-float bit pattern except NaNs (whose payload the conversion may quiet): half -> float matches the
+// reference bit for bit, and float -> half of the reference value restores the pattern.
+TYPED_TEST(T256HFTest, HalfFloatConversionsMatchReference) {
+    using F256 = typename TestFixture::T256;
+    constexpr std::size_t lanes = F256::size();
+    std::uint16_t halves[lanes];
+    float expected[lanes];
+    float floats[lanes];
+    std::uint16_t result[lanes];
+    for (std::size_t base = 0ul; base < 0x10000ul; base += lanes) {
+        for (std::size_t i = 0ul; i < lanes; ++i) {
+            const auto bits = static_cast<std::uint16_t>(base + i);
+            const bool isNaN = ((bits & 0x7C00u) == 0x7C00u) && ((bits & 0x03FFu) != 0u);
+            halves[i] = isNaN ? std::uint16_t{} : bits;
+            expected[i] = halfToFloat(halves[i]);
+        }
+        F256::fromUnalignedSource(halves).unalignedStore(floats);
+        for (std::size_t i = 0ul; i < lanes; ++i) {
+            ASSERT_EQ(trimd::bitcast<std::uint32_t>(floats[i]), trimd::bitcast<std::uint32_t>(expected[i]));
+        }
+        F256::fromUnalignedSource(expected).unalignedStore(result);
+        ASSERT_ELEMENTS_EQ(result, halves, lanes);
+    }
+}
+
+TYPED_TEST(T256HFTest, LoadSingleHalfFloatMatchesReference) {
+    using F256 = typename TestFixture::T256;
+    float floats[F256::size()];
+    for (std::size_t pattern = 0ul; pattern < 0x10000ul; ++pattern) {
+        const auto bits = static_cast<std::uint16_t>(pattern);
+        if (((bits & 0x7C00u) == 0x7C00u) && ((bits & 0x03FFu) != 0u)) {
+            continue;
+        }
+        const std::uint16_t halves[] = {0x3C00u, bits, 0x3C00u};
+        F256::loadSingleValue(&halves[1]).unalignedStore(floats);
+        ASSERT_EQ(trimd::bitcast<std::uint32_t>(floats[0]), trimd::bitcast<std::uint32_t>(halfToFloat(bits)));
+        for (std::size_t i = 1ul; i < F256::size(); ++i) {
+            ASSERT_EQ(trimd::bitcast<std::uint32_t>(floats[i]), 0u);
+        }
+    }
+}
+
+#endif  // (TRIMD_ENABLE_F16C && (TRIMD_ENABLE_SSE || TRIMD_ENABLE_AVX)) || (TRIMD_ENABLE_NEON_FP16 &&
+        // TRIMD_HAS_NEON_FP16_CONVERSION)
+
+TRIMD_IGNORE_GLOBAL_CONSTRUCTORS_POP

@@ -1,0 +1,131 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/ValueOrError.h"
+
+#include "RL5Configuration.h"
+
+#include <pma/ScopedPtr.h>
+#include <riglogic5/riglogic/CompiledUnits.h>
+#include <riglogic5/riglogic/RigLogic.h>
+#include <riglogic5/riglogic/Stats.h>
+
+class FDNA3LockedImage;
+class FDNA3MemoryResources;
+class FRL5RigInstance;
+struct FDNA3CookedImage;
+
+namespace UE::RL5Module::Private
+{
+	// rl5::CompiledUnits::validate (Metadata) of Locked's compiled units against a rig under Configuration on this machine.
+	RL5MODULE_API rl5::Result ValidateCompiledUnits(const FDNA3LockedImage& Locked, const FRL5Configuration& Configuration);
+}
+
+// The compiled rig of one DNA3 image, every resident (fragment, LOD) of it, on the library's built-in modules: shared
+// read-only by FRL5RigInstances that evaluate concurrently, each on one thread at a time. The const members are any
+// thread's; the non-const ones are reached under an FRL5FrameEnd alone.
+class FRL5RigLogic : public TSharedFromThis<FRL5RigLogic>
+{
+public:
+	// Everything Create refuses, as the code the library names it by.
+	static RL5MODULE_API rl5::Result Validate(const FDNA3LockedImage& Locked, const FRL5Configuration& Configuration);
+
+	// The refusal, Validate's and not logged (the residency logs the one that stands), for an image or a Configuration the library refuses. No DNA3 validation gate
+	// runs here. The image is not retained: the rig holds its own copy of everything it reads later.
+	static RL5MODULE_API TValueOrError<TSharedRef<FRL5RigLogic>, rl5::Result> Create(const FDNA3LockedImage& Locked, const FRL5Configuration& Configuration);
+
+#if WITH_EDITOR
+	// The cook's dump: the whole Image loaded Mutable, its rig's compiled units under Configuration written into each
+	// fragment, then saved Canonical into Bytes; Message names the instruction set run where the machine lacks
+	// Configuration's. Refused: Message names the step and its status. Game thread; MemRes holds every step's memory.
+	static RL5MODULE_API FDNA3CookedImage DumpCompiledUnits(TConstArrayView<uint8> Image, const FRL5Configuration& Configuration, pma::MemoryResource* MemRes);
+#endif
+
+	// The units the rig of Locked under Configuration is made from at the own LODs LODs of each fragment, in
+	// Representation, of those Inner keeps (null: every unit; it outlives the filter): the library's rule alone, each
+	// fragment's compiled units where its compiled-metadata unit is Ready and accepted, or listed and not Ready, under
+	// Compiled, and an id table at a chunk whose set holds no LOD whatever LODs selects. Its tables on Locked's Scratch;
+	// it reads the image here alone.
+	static RL5MODULE_API rl5::RigUnitsFilter MakeUnitsFilter(const FDNA3LockedImage& Locked, const FRL5Configuration& Configuration, dna3::LODRange LODs, rl5::UnitRepresentation Representation, const n2io::ImageFilter* Inner = nullptr);
+
+	// The LOD of Fragment a rig made under Composition evaluates at the rig's LOD: that LOD on the rig's own axis
+	// (under no composition, or as a fragment of the composing asset), else
+	// dna3algo::memberLodOf's (the unit-layout-gated LOD map cell, or its default where the table is not resident), held
+	// to the fragment's last LOD. MAX_uint32 where the fragment declares no LOD count or its descriptor is not resident.
+	static uint32 PairedLODOf(const dna3::DNA& DNA, n2io::PersistentId Composition, const dna3::Fragment& Fragment, uint32 LOD);
+
+	RL5MODULE_API ~FRL5RigLogic();
+	FRL5RigLogic(const FRL5RigLogic&) = delete;
+	FRL5RigLogic& operator=(const FRL5RigLogic&) = delete;
+	FRL5RigLogic(FRL5RigLogic&&) = delete;
+	FRL5RigLogic& operator=(FRL5RigLogic&&) = delete;
+
+	// The authored value of every slot of a space, the neutral joint transforms for Transform; empty
+	// for a space without authored values.
+	RL5MODULE_API TConstArrayView<float> GetValues(rl5::AddressSpace AddressSpace) const;
+	// A null Instance leaves the number of lanes zero.
+	RL5MODULE_API rl5::Stats GetStats(const FRL5RigInstance* Instance) const;
+
+	// Every step of every LOD some lane of the instance is at; StaleGeneration for an instance behind the
+	// rig's generation, which evaluates nothing.
+	RL5MODULE_API rl5::Result Evaluate(FRL5RigInstance& Instance) const;
+	// Brings an instance behind the rig's generation to it, its set values kept; the instance's evaluating
+	// thread, beside evaluations of other instances.
+	rl5::Result Rebind(FRL5RigInstance& Instance) const;
+	// The library's calls a unit arrives and leaves by. Reserve, Retire, Schedule and Discard change the rig; Amend and Link
+	// write only the compilation and the plan they are handed - and the test record - on the thread that holds them, Link
+	// never beside a Reserve, Retire or Schedule.
+	RL5MODULE_API rl5::Result Reserve(const dna3::Fragment& Fragment, TConstArrayView<rl5::CompilationId> Ids, rl5::Reservation* Reservation);
+	RL5MODULE_API rl5::Result Amend(rl5::Compilation* Compilation, rl5::EvaluationPlan* Plan) const;
+	RL5MODULE_API rl5::Result Link(rl5::EvaluationPlan* Plan) const;
+	RL5MODULE_API rl5::Result Retire(rl5::CompilationId Id);
+	RL5MODULE_API rl5::Result Schedule(rl5::EvaluationPlan* Plan);
+	// Closes the reservation a Reserve opened, every compile over it returned. While one is open, a Schedule whose link
+	// leaves out a unit of its fragment answers ReservationOpen, and the rig may not end.
+	RL5MODULE_API rl5::Result Discard(rl5::Reservation* Reservation);
+	// The unit types the rig's modules are registered under, the ones a Reserve names: the library lists none.
+	RL5MODULE_API TConstArrayView<rl5::UnitType> GetUnitTypes() const;
+
+	RL5MODULE_API const rl5::RigLogic& GetLibraryRig() const;
+
+private:
+	explicit FRL5RigLogic(const TSharedRef<FDNA3MemoryResources>& InMemoryResources);
+
+	friend class FRL5MeshMapping;
+	friend class FRL5RigInstance;
+	friend struct FRL5SharedRigsTestSeam;
+
+	// The test record: the Amend and Link calls, and the FRL5MeshMapping::Create calls over the rig, made on the game
+	// thread so far. Written on the game thread alone.
+	struct FTestRecord
+	{
+		uint32 NumPlanCallsOnTheGameThread = 0;
+		uint32 NumMappingsCreatedOnTheGameThread = 0;
+	};
+
+#if WITH_DEV_AUTOMATION_TESTS
+	template <typename FWrite>
+	void ForTestRecord(FWrite&& Write) const
+	{
+		Write(TestRecord);
+	}
+#else
+	template <typename FWrite>
+	void ForTestRecord(FWrite&&) const
+	{
+	}
+#endif
+
+	// The resources of the image the rig was made from: an instance and a mapping made over the rig, on any thread,
+	// allocate from them. Declared ahead of Rig: destroyed behind it.
+	TSharedRef<FDNA3MemoryResources> MemoryResources;
+	pma::ScopedPtr<rl5::RigLogic> Rig;
+#if WITH_DEV_AUTOMATION_TESTS
+	mutable FTestRecord TestRecord;
+#endif
+};

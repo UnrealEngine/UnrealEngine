@@ -17,6 +17,10 @@
 #include "riglogic/RigLogic.h"
 #include "tdm/TDM.h"
 
+#if STATS
+#include "RigLogicModule.h"
+#endif  // STATS
+
 dna::DataLayer CalculateDNADataLayerBitmask(EDNADataLayer Layer)
 {
 	dna::DataLayer mask = static_cast<dna::DataLayer>(Layer);
@@ -92,7 +96,11 @@ static TSharedPtr<IDNAReader> LoadDNAFromStreamImpl(dna::BoundedIOStream* Stream
 	// for later host-vs-cook-target comparisons during cook save.
 	const FDNAConfig ResolvedConfig = ResolveDNAConfigForHost(DNAConfig);
 
+#if STATS
+	auto DNAStreamReader = dna::makeScoped<dna::BinaryStreamReader>(Stream, GetDNAConfiguration(ResolvedConfig), UE::RigLogicModule::Private::GetCountedMemoryResource(UE::RigLogicModule::EMemoryCategory::Reader));
+#else
 	auto DNAStreamReader = dna::makeScoped<dna::BinaryStreamReader>(Stream, GetDNAConfiguration(ResolvedConfig), FMemoryResource::Instance());
+#endif  // STATS
 	DNAStreamReader->read();
 	if (!dna::Status::isOk())
 	{

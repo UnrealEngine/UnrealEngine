@@ -2,7 +2,7 @@
 
 #pragma once
 
-#define RAF_MAJOR_VERSION 5
-#define RAF_MINOR_VERSION 4
-#define RAF_PATCH_VERSION 1
-#define RAF_VERSION_STRING "5.4.1"
+#define RAF_MAJOR_VERSION 6
+#define RAF_MINOR_VERSION 0
+#define RAF_PATCH_VERSION 6
+#define RAF_VERSION_STRING "6.0.6"

@@ -9,6 +9,7 @@
 #include "terse/types/ArchiveSize.h"
 #include "terse/types/Blob.h"
 #include "terse/types/DynArray.h"
+#include "terse/types/StreamTraits.h"
 #include "terse/types/Transparent.h"
 #include "terse/types/Versioned.h"
 #include "terse/utils/ByteSwap.h"
@@ -52,11 +53,12 @@ public:
 public:
     ExtendableBinaryOutputArchive(TExtender* extender, TStream* stream_) :
         BaseArchive{extender},
-        stream{stream_} {
+        stream{stream_},
+        truncated{false} {
     }
 
     bool isOk() {
-        return true;
+        return !truncated;
     }
 
     void sync() {
@@ -81,7 +83,7 @@ protected:
     }
 
     void process(Anchor<OffsetType>& source) {
-        source.value = static_cast<OffsetType>(stream->tell());
+        source.value = static_cast<OffsetType>(StreamTraits<TStream>::tell(*stream));
     }
 
     void process(ArchiveOffset<OffsetType>& source) {
@@ -91,7 +93,7 @@ protected:
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wuseless-cast"
 #endif
-        source.position = static_cast<decltype(source.position)>(stream->tell());
+        source.position = static_cast<decltype(source.position)>(StreamTraits<TStream>::tell(*stream));
 #if !defined(__clang__) && defined(__GNUC__)
     #pragma GCC diagnostic pop
 #endif
@@ -104,14 +106,14 @@ protected:
     void process(typename ArchiveOffset<OffsetType>::Proxy& source) {
         // The current position of the stream needs to be written to the position where the associated
         // `ArchiveOffset` is found.
-        auto current = stream->tell();
+        auto current = StreamTraits<TStream>::tell(*stream);
         assert(current <= std::numeric_limits<OffsetType>::max());
         source.target->value = static_cast<OffsetType>(current);
         // Seek to the actual position of the offset marker and write the stream's above captured position there
-        stream->seek(source.target->position);
+        StreamTraits<TStream>::seek(*stream, source.target->position);
         process(static_cast<OffsetType>(current));
         // Return to the earlier captured stream position so processing can safely resume from there
-        stream->seek(current);
+        StreamTraits<TStream>::seek(*stream, current);
     }
 
     void process(typename ArchiveOffset<OffsetType>::Proxy&& source) {
@@ -125,7 +127,7 @@ protected:
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wuseless-cast"
 #endif
-        source.position = static_cast<decltype(source.position)>(stream->tell());
+        source.position = static_cast<decltype(source.position)>(StreamTraits<TStream>::tell(*stream));
 #if !defined(__clang__) && defined(__GNUC__)
     #pragma GCC diagnostic pop
 #endif
@@ -138,17 +140,17 @@ protected:
     void process(typename ArchiveSize<SizeType, OffsetType>::Proxy& source) {
         // The current position of the stream minus the base offset needs to be written to the position
         // where the associated `ArchiveSize` is found.
-        const auto current = stream->tell();
+        const auto current = StreamTraits<TStream>::tell(*stream);
         assert(source.base != nullptr);
         assert(source.base->value <= current);
         auto size = current - source.base->value;
         assert(size <= std::numeric_limits<SizeType>::max());
         source.target->value = static_cast<SizeType>(size);
         // Seek to the actual position of the size marker and write the above calculated size
-        stream->seek(source.target->position);
+        StreamTraits<TStream>::seek(*stream, source.target->position);
         process(static_cast<SizeType>(size));
         // Return to the earlier captured stream position so processing can safely resume from there
-        stream->seek(current);
+        StreamTraits<TStream>::seek(*stream, current);
     }
 
     void process(typename ArchiveSize<SizeType, OffsetType>::Proxy&& source) {
@@ -244,7 +246,7 @@ protected:
         std::memcpy(&swapped, &source, sizeof(T));
         SwapTo<EByteOrder>::swap(swapped);
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        stream->write(reinterpret_cast<char*>(&swapped), sizeof(T));
+        writeBytes(reinterpret_cast<char*>(&swapped), sizeof(T));
     }
 
     template<typename T, typename... Args>
@@ -252,7 +254,7 @@ protected:
         using ValueType = typename Blob<T, Args...>::value_type;
         if (source.size() != 0ul) {
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-            stream->write(reinterpret_cast<const char*>(source.data()), source.size() * sizeof(ValueType));
+            writeBytes(reinterpret_cast<const char*>(source.data()), source.size() * sizeof(ValueType));
         }
     }
 
@@ -334,12 +336,23 @@ protected:
 #endif
         if (size != 0ul) {
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-            stream->write(reinterpret_cast<const char*>(&source[0]), size * sizeof(ValueType));
+            writeBytes(reinterpret_cast<const char*>(&source[0]), size * sizeof(ValueType));
         }
     }
 
 private:
+    // A write that moves fewer bytes than asked is the stream refusing the rest of the image: it is recorded once and
+    // no write follows it
+    void writeBytes(const char* source, std::size_t size) {
+        if (truncated) {
+            return;
+        }
+        truncated = (StreamTraits<TStream>::write(*stream, source, size) != size);
+    }
+
+private:
     TStream* stream;
+    bool truncated;
 };
 
 template<class TStream, typename TSize = std::uint32_t, typename TOffset = TSize, Endianness EByteOrder = Endianness::Network>

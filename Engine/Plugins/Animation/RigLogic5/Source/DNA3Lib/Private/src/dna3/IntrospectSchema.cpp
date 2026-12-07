@@ -1,0 +1,152 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "dna3/Introspect.h"
+#include "dna3/IntrospectImpl.h"
+
+#include "dna3/Backing.h"
+#include "dna3/DNA.h"
+#include "dna3/FragmentImpl.h"
+#include "dna3/Schema.h"
+#include "dna3/SchemaTypeList.h"
+
+#include <n2io/Schema.h>
+#include <n2io/SchemaFingerprint.h>
+
+#include <cassert>
+#include <cstddef>
+#include <cstring>
+
+namespace dna3 {
+
+Result introspect(n2io::UnitType type, n2io::VersionType version, n2io::SchemaVisitor* sink) {
+    if (sink == nullptr) {
+        return Result{Status::NullArgument, 0u};
+    }
+    return impl::introspect<format::DNASchema>(type, version, *sink);
+}
+
+Result introspect(n2io::SchemaVisitor* sink) {
+    if (sink == nullptr) {
+        return Result{Status::NullArgument, 0u};
+    }
+    return impl::introspect<format::DNASchema>(*sink);
+}
+
+n2io::HashType schemaFingerprint() {
+    return format::DNASchema::fingerprint();
+}
+
+namespace impl {
+
+Result introspect(const Fragment& frag, n2io::SchemaVisitor& sink, Pass pass, const n2io::ImageFilter* filter) {
+    if (pass != Pass::Delta) {
+        const Fragment* partition = &frag;
+        const Result base = introspect<format::DNASchema>(sink, SchemaScope{filter, &partition, 1u});
+        if (pass == Pass::Base || !base) {
+            return base;
+        }
+    }
+    return driveExtensions(ext::image(&frag),
+                           [&sink, filter](ext::ExtensionDispatch& extension) { return extension.introspect(&sink, filter); });
+}
+
+namespace {
+
+#ifndef NDEBUG
+// Two folds agree whole, a label by its text: two translation units'
+// literals of one label need not share an address.
+bool sameFold(const UnitDeclarations& lhs, const UnitDeclarations& rhs) {
+    const char* lhsLabel = lhs.declaration.unitLabel;
+    const char* rhsLabel = rhs.declaration.unitLabel;
+    const bool sameLabel =
+        (lhsLabel == nullptr || rhsLabel == nullptr) ? lhsLabel == rhsLabel : std::strcmp(lhsLabel, rhsLabel) == 0;
+    return sameLabel && lhs.type == rhs.type && lhs.version == rhs.version && lhs.fileVersion == rhs.fileVersion &&
+           lhs.typeDeclared == rhs.typeDeclared && lhs.declared == rhs.declared && lhs.required == rhs.required &&
+           lhs.selected == rhs.selected && lhs.entered == rhs.entered && lhs.selectedVersion == rhs.selectedVersion &&
+           lhs.declaration.type == rhs.declaration.type && lhs.declaration.version == rhs.declaration.version &&
+           lhs.declaration.fileVersion == rhs.declaration.fileVersion && lhs.declaration.flags == rhs.declaration.flags &&
+           lhs.declaration.size == rhs.declaration.size && lhs.declaration.alignment == rhs.declaration.alignment;
+}
+#endif
+
+// The guard on an override of ExtensionDispatch::declarations: its records
+// are its walk's, so it folds what the walk Fragment::validate and dna3algo
+// read folds; one that folds otherwise, or answers another verdict, is a
+// defect.
+Result foldOf(ext::ExtensionDispatch& extension, UnitDeclarations* declarations) {
+#ifndef NDEBUG
+    UnitDeclarations walked{*declarations};
+    const Result walk = extension.ExtensionDispatch::declarations(&walked);
+#endif
+    const Result folded = extension.declarations(declarations);
+    assert(folded.status == walk.status && sameFold(*declarations, walked) &&
+           "an extension's declarations differ from its walk's");
+    return folded;
+}
+
+}  // namespace
+
+void AttachedUnitDeclarations::fold(n2io::UnitType unitType, n2io::VersionType unitVersion) {
+    UnitDeclarations declarations{unitType, unitVersion, FileVersion::latest};
+    N2IO_UNUSED(
+        driveExtensions(image, [&declarations](ext::ExtensionDispatch& extension) { return foldOf(extension, &declarations); }));
+    folded = true;
+    type = unitType;
+    version = unitVersion;
+    declared = declarations.declared;
+    required = declarations.required;
+    // A type no extension declares is looked up in the base schema, which
+    // declares it at other versions alone where it does.
+    if (!declarations.typeDeclared) {
+        foldUnitRecords<format::DNASchema>(&declarations);
+    }
+    typeDeclared = declarations.typeDeclared;
+    declaration = declarations.declaration;
+}
+
+}  // namespace impl
+
+Result introspect(const Fragment& f, n2io::SchemaVisitor* sink, const n2io::ImageFilter* filter) {
+    if (sink == nullptr) {
+        return Result{Status::NullArgument, 0u};
+    }
+    return impl::introspect(f, *sink, impl::Pass::Whole, filter);
+}
+
+Result introspect(const DNA& dna, n2io::SchemaVisitor* sink, const n2io::ImageFilter* filter) {
+    if (sink == nullptr) {
+        return Result{Status::NullArgument, 0u};
+    }
+    const auto fragments = dna.fragments();
+    const Result base = impl::introspect<format::DNASchema>(*sink, impl::SchemaScope{filter, fragments.data(), fragments.size()});
+    if (!base) {
+        return base;
+    }
+    for (std::size_t i = 0; i < fragments.size(); ++i) {
+        const Result attached = impl::introspect(*fragments[i], *sink, impl::Pass::Delta, filter);
+        if (!attached) {
+            return attached;
+        }
+    }
+    return Result{};
+}
+
+namespace {
+
+struct UnitLabelCollector {
+    const char* label = nullptr;
+
+    template<class TUnit>
+    void operator()() {
+        label = TUnit::unitLabel();
+    }
+};
+
+}  // namespace
+
+const char* unitLabel(n2io::UnitType type, n2io::VersionType version) {
+    UnitLabelCollector collector;
+    return format::DNASchema::forUnit(type, version, collector) ? collector.label : nullptr;
+}
+
+}  // namespace dna3

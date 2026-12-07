@@ -20,6 +20,11 @@
     #pragma warning(pop)
 #endif
 
+// Old clang compiler in combination with new libstdc++
+#if defined(__clang__) && (__clang_major__ < 9) && defined(_GLIBCXX_RELEASE) && (_GLIBCXX_RELEASE >= 10)
+    #define PMA_OLD_CLANG_NEW_LIBSTDCPP
+#endif
+
 #ifndef INSTANTIATE_TEST_SUITE_P
     #define INSTANTIATE_TEST_SUITE_P INSTANTIATE_TEST_CASE_P
 #endif

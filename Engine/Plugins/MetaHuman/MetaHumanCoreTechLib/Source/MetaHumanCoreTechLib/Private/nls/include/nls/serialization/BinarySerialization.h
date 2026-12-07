@@ -431,7 +431,7 @@ inline bool FromBinaryFile(trio::BoundedIOStream* stream, std::shared_ptr<Mesh<T
 template <typename T>
 inline bool FromBinaryFile(trio::BoundedIOStream* stream, T& value, typename std::enable_if<std::is_arithmetic<T>::value, int>::type)
 {
-    std::size_t bytesRead = stream->read(reinterpret_cast<char*>(&value), sizeof(T));
+    std::size_t bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(&value), sizeof(T)));
     return (bytesRead == sizeof(T));
 }
 
@@ -439,7 +439,7 @@ template <typename T>
 bool FromBinaryFile(trio::BoundedIOStream* stream, T& str, typename std::enable_if<std::is_same<T, std::string>::value, int>::type)
 {
     uint32_t size = 0;
-    std::size_t bytesRead = stream->read(reinterpret_cast<char*>(&size), sizeof(uint32_t));
+    std::size_t bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(&size), sizeof(uint32_t)));
 
     // Check if we have enough data remaining in the stream
     std::uint64_t currentPos = stream->tell();
@@ -451,7 +451,7 @@ bool FromBinaryFile(trio::BoundedIOStream* stream, T& str, typename std::enable_
     str.resize(size);
     if (size > 0)
     {
-        bytesRead = stream->read(const_cast<char*>(str.data()), size);
+        bytesRead = bytesOf(stream->read(const_cast<char*>(str.data()), size));
         if (bytesRead != size)
         {
             return false;
@@ -471,11 +471,11 @@ bool FromBinaryFile(trio::BoundedIOStream* stream, Eigen::SparseMatrix<T>& mat)
     }
 
     int rows, cols, nnz;
-    std::size_t bytesRead = stream->read(reinterpret_cast<char*>(&rows), sizeof(int));
+    std::size_t bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(&rows), sizeof(int)));
     if (bytesRead != sizeof(int)) return false;
-    bytesRead = stream->read(reinterpret_cast<char*>(&cols), sizeof(int));
+    bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(&cols), sizeof(int)));
     if (bytesRead != sizeof(int)) return false;
-    bytesRead = stream->read(reinterpret_cast<char*>(&nnz), sizeof(int));
+    bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(&nnz), sizeof(int)));
     if (bytesRead != sizeof(int)) return false;
     
     std::vector<Eigen::Triplet<T>> triplets;
@@ -485,11 +485,11 @@ bool FromBinaryFile(trio::BoundedIOStream* stream, Eigen::SparseMatrix<T>& mat)
     {
         int row, col;
         T value;
-        bytesRead = stream->read(reinterpret_cast<char*>(&row), sizeof(int));
+        bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(&row), sizeof(int)));
         if (bytesRead != sizeof(int)) return false;
-        bytesRead = stream->read(reinterpret_cast<char*>(&col), sizeof(int));
+        bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(&col), sizeof(int)));
         if (bytesRead != sizeof(int)) return false;
-        bytesRead = stream->read(reinterpret_cast<char*>(&value), sizeof(T));
+        bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(&value), sizeof(T)));
         if (bytesRead != sizeof(T)) return false;
         triplets.emplace_back(row, col, value);
     }
@@ -509,13 +509,13 @@ bool FromBinaryFile(trio::BoundedIOStream* stream, Eigen::Matrix<T, R, C>& mat)
 
     int r = 0;
     int c = 0;
-    std::size_t bytesRead = stream->read(reinterpret_cast<char*>(&r), sizeof(int));
+    std::size_t bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(&r), sizeof(int)));
     if (bytesRead != sizeof(int))
     {
         return false;
     }
 
-    bytesRead = stream->read(reinterpret_cast<char*>(&c), sizeof(int));
+    bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(&c), sizeof(int)));
     if (bytesRead != sizeof(int))
     {
         return false;
@@ -539,7 +539,7 @@ bool FromBinaryFile(trio::BoundedIOStream* stream, Eigen::Matrix<T, R, C>& mat)
     mat.resize(r, c);
     if (mat.size() > 0)
     {
-        bytesRead = stream->read(reinterpret_cast<char*>(mat.data()), sizeof(T) * r * c);
+        bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(mat.data()), sizeof(T) * r * c));
         if (bytesRead != sizeof(T) * r * c)
             return false;
     }
@@ -556,7 +556,7 @@ inline bool FromBinaryFile(trio::BoundedIOStream* stream, std::vector<T>& values
     }
 
     uint64_t size {};
-    std::size_t bytesRead = stream->read(reinterpret_cast<char*>(&size), sizeof(uint64_t));
+    std::size_t bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(&size), sizeof(uint64_t)));
     if (bytesRead != sizeof(uint64_t))
     {
         return false;
@@ -565,7 +565,7 @@ inline bool FromBinaryFile(trio::BoundedIOStream* stream, std::vector<T>& values
     values.resize(size);
     if (size > 0)
     {
-        bytesRead = stream->read(reinterpret_cast<char*>(values.data()), sizeof(T) * size);
+        bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(values.data()), sizeof(T) * size));
         if (bytesRead != sizeof(T) * size)
         {
             return false;
@@ -583,7 +583,7 @@ bool FromBinaryFile(trio::BoundedIOStream* stream, std::vector<T>& values, typen
     }
 
     uint64_t size {};
-    std::size_t bytesRead = stream->read(reinterpret_cast<char*>(&size), sizeof(uint64_t));
+    std::size_t bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(&size), sizeof(uint64_t)));
     if (bytesRead != sizeof(uint64_t))
     {
         return false;
@@ -610,7 +610,7 @@ inline bool FromBinaryFile(trio::BoundedIOStream* stream, std::map<S, T>& values
 
     values.clear();
     uint32_t size;
-    std::size_t bytesRead = stream->read(reinterpret_cast<char*>(&size), sizeof(uint32_t));
+    std::size_t bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(&size), sizeof(uint32_t)));
     if (bytesRead != sizeof(uint32_t))
     {
         return false;
@@ -723,7 +723,7 @@ inline bool ReadAndCheckOrRevertFromBoundedIOStream(trio::BoundedIOStream* strea
     std::size_t currentPos = stream->tell();
     T value {};
 
-    std::size_t bytesRead = stream->read(reinterpret_cast<char*>(&value), sizeof(T));
+    std::size_t bytesRead = bytesOf(stream->read(reinterpret_cast<char*>(&value), sizeof(T)));
     if (bytesRead != sizeof(T))
     {
         stream->seek(currentPos);

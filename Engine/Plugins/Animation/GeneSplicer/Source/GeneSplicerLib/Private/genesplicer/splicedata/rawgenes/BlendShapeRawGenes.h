@@ -4,6 +4,7 @@
 
 #include "genesplicer/TypeDefs.h"
 #include "genesplicer/dna/Aliases.h"
+#include "genesplicer/splicedata/genepool/GenePoolInterface.h"
 #include "genesplicer/types/VariableWidthMatrix.h"
 
 #include <cstdint>
@@ -15,7 +16,8 @@ public:
     explicit BlendShapeRawGenes(MemoryResource* memRes);
 
     void set(const Reader* dna);
-    void accustomize(ConstArrayView<VariableWidthMatrix<std::uint32_t>> blendShapeTargetVertexIndices);
+    // Takes the pool where JointBehaviorRawGenes takes its matrices: which meshes merge is the pairing's to say.
+    void accustomize(const GenePoolInterface* genePool);
 
     const VariableWidthMatrix<RawBlendShapeTarget>& getBlendShapeTargets() const;
 

@@ -1,0 +1,395 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "riglogic5/sources/ResidentUnits.h"
+
+#include "riglogic5/sources/IdTables.h"
+
+#include <dna3/ExtensionImpl.h>
+#include <dna3/FiltersImpl.h>
+#include <dna3/Schema.h>
+#include <dna3/Views.h>
+#include <dna3algo/LODs.h>
+
+#include <n2io/Manifest.h>
+#include <n2io/Unit.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <iterator>
+#include <numeric>
+
+namespace rl5 {
+
+namespace {
+
+struct ListedUnits : n2io::Enumerator {
+    Vector<ResidentUnits::Entry>* entries;
+    Vector<std::uint8_t>* ready;
+
+    ListedUnits(Vector<ResidentUnits::Entry>* entries_, Vector<std::uint8_t>* ready_) :
+        entries{entries_},
+        ready{ready_} {
+    }
+
+    bool visit(n2io::Unit unit) override {
+        const bool loaded = (unit.status() == n2io::UnitStatus::Ready);
+        entries->push_back(ResidentUnits::Entry{unit.type(), unit.id(), loaded});
+        if (loaded && (unit.id() < ready->size())) {
+            (*ready)[unit.id()] = 1u;
+        }
+        return true;
+    }
+};
+
+// The order `of` iterates the Ready units in: by type, each type's coarsest first.
+struct OrdersBefore {
+    const dna3::LODSets* sets;
+
+    bool operator()(const ResidentUnits::Evaluated& a, const ResidentUnits::Evaluated& b) const {
+        return (a.unitType != b.unitType) ? (a.unitType > b.unitType)
+                                          : dna3algo::coarser(setAt(*sets, a.id), a.id, setAt(*sets, b.id), b.id);
+    }
+};
+
+// False at the first listed unit of a wanted type not loaded at `id`.
+struct WantedUnitsLoaded : n2io::Enumerator {
+    ConstArrayView<UnitType> unitTypes;
+    n2io::UnitId id;
+    bool loaded;
+
+    WantedUnitsLoaded(ConstArrayView<UnitType> unitTypes_, n2io::UnitId id_) :
+        unitTypes{unitTypes_},
+        id{id_},
+        loaded{true} {
+    }
+
+    bool visit(n2io::Unit unit) override {
+        if ((unit.status() != n2io::UnitStatus::Ready) && (unit.id() == id) &&
+            (std::find(unitTypes.begin(), unitTypes.end(), unit.type()) != unitTypes.end())) {
+            loaded = false;
+        }
+        return loaded;
+    }
+};
+
+}  // namespace
+
+dna3::LODSet setAt(const dna3::LODSets& sets, n2io::UnitId id) {
+    dna3::LODSet set{};
+    sets.setOf(id, &set);
+    return set;
+}
+
+dna3::LODSets lodSetsOf(const Fragment& fragment) {
+    if (!descriptorReadable(fragment)) {
+        return dna3::LODSets{};
+    }
+    const dna3::impl::FragmentContext context{fragment};
+    return (context.sets == dna3::impl::FragmentContext::Sets::Held) ? context.statement : dna3::LODSets{};
+}
+
+bool holdsALOD(const dna3::LODSet& set) {
+    return set.span.first <= set.span.last;
+}
+
+LODRange spanOf(const dna3::LODSet& set) {
+    return holdsALOD(set) ? LODRange{set.span.first, set.span.last + 1u} : kNoLOD;
+}
+
+std::uint32_t numLODsOf(const dna3::LODSet& set) {
+    const LODRange span = spanOf(set);
+    std::uint32_t numLODs = span.end - span.first;
+    for (const dna3::LODRange& gap : set.gaps) {
+        numLODs -= gap.last + 1u - gap.first;
+    }
+    return numLODs;
+}
+
+bool holdsEvery(const dna3::LODSet& outer, const dna3::LODSet& inner) {
+    if (!holdsALOD(inner) || (outer.span.first > inner.span.first) || (outer.span.last < inner.span.last)) {
+        return false;
+    }
+    // A canonical set holds both ends of its span and a LOD between any two of its gaps, so the part of an outer gap
+    // inside the inner span is none of the inner set's LODs only where one inner gap covers it.
+    for (const dna3::LODRange& gap : outer.gaps) {
+        const std::uint32_t first = std::max(gap.first, inner.span.first);
+        const std::uint32_t last = std::min(gap.last, inner.span.last);
+        if (first > last) {
+            continue;
+        }
+        const bool covered = std::any_of(inner.gaps.begin(), inner.gaps.end(), [first, last](const dna3::LODRange& own) {
+            return (own.first <= first) && (last <= own.last);
+        });
+        if (!covered) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool setAhead(const dna3::LODSet& a, const dna3::LODSet& b) {
+    const auto before = [](const dna3::LODRange& x, const dna3::LODRange& y) {
+        return (x.first != y.first) ? (x.first < y.first) : (x.last < y.last);
+    };
+    if (before(a.span, b.span) || before(b.span, a.span)) {
+        return before(a.span, b.span);
+    }
+    // By position over the shorter list, not std::lexicographical_compare over the views' pointers: gcc 6 at -O3 follows
+    // a null view's pointer into the comparison (-Wnull-dereference).
+    const std::size_t numGaps = std::min(a.gaps.size(), b.gaps.size());
+    for (std::size_t i = 0u; i < numGaps; ++i) {
+        if (before(a.gaps[i], b.gaps[i]) || before(b.gaps[i], a.gaps[i])) {
+            return before(a.gaps[i], b.gaps[i]);
+        }
+    }
+    return a.gaps.size() < b.gaps.size();
+}
+
+bool unitReadable(const Fragment& fragment, UnitType unitType, n2io::Unit* found) {
+    const n2io::Unit unit = fragment.unit(unitType, 0u);
+    if (found != nullptr) {
+        *found = unit;
+    }
+    if (unit) {
+        return unit.status() == n2io::UnitStatus::Ready;
+    }
+    // The enumeration tells a version of it not loaded.
+    return unitsReadable(fragment, ConstArrayView<UnitType>{&unitType, 1ul}, 0u);
+}
+
+bool descriptorReadable(const Fragment& fragment) {
+    if (!unitReadable(fragment, dna3::units::descriptor)) {
+        return false;
+    }
+    // The load gates hold a unit's size to a multiple of its alignment alone: a descriptor ending ahead of its LOD
+    // count is not readable, so that a check ahead of Structural validation reads no byte past it. The entry asked is
+    // the one the accessors read, at the declared unit version, whatever twin of it the table lists.
+    const n2io::Index* entry = n2io::indexTableOf(dna3::ext::image(&fragment))
+                                   ->get(n2io::UnitKey{dna3::units::descriptor, dna3::format::DescriptorUnit::version(), 0u},
+                                         fragment.assetId(),
+                                         fragment.fragmentId());
+    return (entry == nullptr) ||
+           (entry->size >= offsetof(dna3::format::DescriptorUnit, numLODs) + sizeof(dna3::format::DescriptorUnit::numLODs));
+}
+
+bool unitsReadable(const Fragment& fragment, ConstArrayView<UnitType> unitTypes, n2io::UnitId unitId) {
+    WantedUnitsLoaded sink{unitTypes, unitId};
+    fragment.enumerate(&sink);
+    return sink.loaded;
+}
+
+ResidentUnits::UnitIds::Iterator::Iterator(const Evaluated* at_,
+                                           const Evaluated* end_,
+                                           const dna3::LODSets* sets_,
+                                           const dna3::LODSet* subject_) :
+    at{at_},
+    stop{end_},
+    sets{sets_},
+    subject{subject_} {
+    while ((at != stop) && !holdsEvery(setAt(*sets, at->id), *subject)) {
+        ++at;
+    }
+}
+
+ResidentUnits::UnitIds::Iterator& ResidentUnits::UnitIds::Iterator::operator++() {
+    ++at;
+    while ((at != stop) && !holdsEvery(setAt(*sets, at->id), *subject)) {
+        ++at;
+    }
+    return *this;
+}
+
+ResidentUnits::UnitIds::Iterator ResidentUnits::UnitIds::Iterator::operator++(int) {
+    Iterator before = *this;
+    ++*this;
+    return before;
+}
+
+ResidentUnits::UnitIds::UnitIds(const Evaluated* first_,
+                                const Evaluated* end_,
+                                const dna3::LODSets& sets_,
+                                const dna3::LODSet& subject_) :
+    first{first_},
+    last{end_},
+    sets{sets_},
+    subject{subject_} {
+}
+
+ResidentUnits::UnitIds::Iterator ResidentUnits::UnitIds::begin() const {
+    return Iterator{first, last, &sets, &subject};
+}
+
+ResidentUnits::UnitIds::Iterator ResidentUnits::UnitIds::end() const {
+    return Iterator{last, last, &sets, &subject};
+}
+
+bool ResidentUnits::UnitIds::empty() const {
+    return begin() == end();
+}
+
+ResidentUnits::ResidentUnits(const Fragment& fragment, MemoryResource* memRes) :
+    entries{memRes},
+    entryOffsets{memRes},
+    readyIds{memRes},
+    readable{rl5::descriptorReadable(fragment)},
+    refused{false},
+    declared{readable ? numDeclaredLODsOf(fragment.descriptor()) : 0u},
+    lodSets{rl5::lodSetsOf(fragment)},
+    holders{memRes},
+    evaluated{memRes} {
+    for (n2io::UnitId chunk = 0u; chunk < lodSets.numChunks(); ++chunk) {
+        const dna3::LODSet set = setAt(lodSets, chunk);
+        refused = refused || (holdsALOD(set) && (set.span.last >= declared));
+        if (holdsALOD(set)) {
+            holders.push_back(chunk);
+        }
+    }
+    // Sorted, two chunks stating one set sit side by side.
+    const dna3::LODSets& stating = lodSets;
+    std::sort(holders.begin(), holders.end(), [&stating](n2io::UnitId a, n2io::UnitId b) {
+        return setAhead(setAt(stating, a), setAt(stating, b));
+    });
+    for (std::size_t h = 1ul; (h < holders.size()) && !refused; ++h) {
+        refused = !setAhead(setAt(lodSets, holders[h - 1ul]), setAt(lodSets, holders[h]));
+    }
+    // A fragment declaring LODs and stating no set holding one: no unit of it is ever compiled, the rig would be inert.
+    refused = refused || ((declared != 0u) && holders.empty());
+    readyIds.assign(static_cast<std::size_t>(std::min<std::size_t>(lodSets.numChunks(), fragment.unitIdSpan())),
+                    std::uint8_t{0u});
+    ListedUnits sink{&entries, &readyIds};
+    fragment.enumerate(&sink);
+    const dna3::LODSets& stated = lodSets;
+    const auto evaluates = [&stated](const Entry& entry) {
+        dna3::LODSet set{};
+        return entry.ready && stated.setOf(entry.id, &set) && holdsALOD(set);
+    };
+    evaluated.reserve(static_cast<std::size_t>(std::count_if(entries.begin(), entries.end(), evaluates)));
+    // The index lists a type's units by ascending id, so the walk read backwards is in `of`'s order where the sets
+    // ascend with the ids, as the standard ones below the no-LOD chunk do; a listing that is not is sorted.
+    for (auto entry = entries.rbegin(); entry != entries.rend(); ++entry) {
+        if (evaluates(*entry)) {
+            evaluated.push_back(Evaluated{entry->unitType, entry->id});
+        }
+    }
+    const OrdersBefore ordersBefore{&stated};
+    if (!std::is_sorted(evaluated.begin(), evaluated.end(), ordersBefore)) {
+        std::sort(evaluated.begin(), evaluated.end(), ordersBefore);
+    }
+    // A counting sort by id, each id's units in the listing's order.
+    const std::size_t lastSpan = readyIds.size();
+    const auto spanOfEntry = [lastSpan](const Entry& entry) { return std::min<std::size_t>(entry.id, lastSpan); };
+    entryOffsets.assign(lastSpan + 2ul, 0u);
+    for (const Entry& entry : entries) {
+        ++entryOffsets[spanOfEntry(entry) + 1ul];
+    }
+    std::partial_sum(entryOffsets.begin(), entryOffsets.end(), entryOffsets.begin());
+    Vector<Entry> byId(entries.size(), Entry{}, entries.get_allocator());
+    for (const Entry& entry : entries) {
+        byId[entryOffsets[spanOfEntry(entry)]++] = entry;
+    }
+    // Each offset now ends its span: shifted, it begins the next.
+    std::copy_backward(entryOffsets.begin(), entryOffsets.end() - 1, entryOffsets.end());
+    entryOffsets[0] = 0u;
+    entries.swap(byId);
+}
+
+ConstArrayView<ResidentUnits::Entry> ResidentUnits::listedAt(std::uint32_t id) const {
+    const std::size_t span = std::min<std::size_t>(id, readyIds.size());
+    return ConstArrayView<Entry>{entries.data() + entryOffsets[span],
+                                 static_cast<std::size_t>(entryOffsets[span + 1ul] - entryOffsets[span])};
+}
+
+const Vector<std::uint8_t>& ResidentUnits::ready() const {
+    return readyIds;
+}
+
+ResidentUnits::UnitIds ResidentUnits::of(UnitType unitType, const dna3::LODSet& subject) const {
+    const auto types =
+        std::equal_range(evaluated.begin(), evaluated.end(), Evaluated{unitType, 0u}, [](const Evaluated& a, const Evaluated& b) {
+            return a.unitType > b.unitType;
+        });
+    return UnitIds{evaluated.data() + (types.first - evaluated.begin()),
+                   evaluated.data() + (types.second - evaluated.begin()),
+                   sets(),
+                   subject};
+}
+
+std::uint32_t ResidentUnits::numChunks() const {
+    return static_cast<std::uint32_t>(std::min<std::size_t>(sets().numChunks(), UINT32_MAX));
+}
+
+dna3::LODSet ResidentUnits::setOf(n2io::UnitId chunk) const {
+    return setAt(lodSets, chunk);
+}
+
+const dna3::LODSets& ResidentUnits::sets() const {
+    return lodSets;
+}
+
+bool ResidentUnits::descriptorReadable() const {
+    return readable;
+}
+
+std::uint32_t ResidentUnits::numLODs() const {
+    return declared;
+}
+
+bool ResidentUnits::holdsEveryDeclared(n2io::UnitId chunk) const {
+    return (declared != 0u) && holdsEvery(setOf(chunk), dna3::LODSet{dna3::LODRange{0u, declared - 1u}, {}});
+}
+
+bool ResidentUnits::setsRefused() const {
+    return refused;
+}
+
+bool ResidentUnits::listed(ConstArrayView<UnitType> unitTypes, std::uint32_t id) const {
+    const ConstArrayView<Entry> at = listedAt(id);
+    return std::any_of(at.begin(), at.end(), [unitTypes, id](const Entry& entry) {
+        return (entry.id == id) && (std::find(unitTypes.begin(), unitTypes.end(), entry.unitType) != unitTypes.end());
+    });
+}
+
+bool ResidentUnits::unitsReadable(ConstArrayView<UnitType> unitTypes, std::uint32_t id) const {
+    const ConstArrayView<Entry> at = listedAt(id);
+    return std::none_of(at.begin(), at.end(), [unitTypes, id](const Entry& entry) {
+        return !entry.ready && (entry.id == id) &&
+               (std::find(unitTypes.begin(), unitTypes.end(), entry.unitType) != unitTypes.end());
+    });
+}
+
+bool ResidentUnits::listedFiner(ConstArrayView<UnitType> unitTypes, n2io::UnitId unitId) const {
+    const dna3::LODSet coarser = setOf(unitId);
+    return std::any_of(entries.begin(), entries.end(), [&](const Entry& entry) {
+        return (entry.id != unitId) && (entry.id < numChunks()) &&
+               (std::find(unitTypes.begin(), unitTypes.end(), entry.unitType) != unitTypes.end()) &&
+               holdsEvery(coarser, setOf(entry.id));
+    });
+}
+
+bool ResidentUnits::holdsAFinerSet(n2io::UnitId chunk) const {
+    const dna3::LODSet own = setOf(chunk);
+    const dna3::LODSets& stated = lodSets;
+    const auto ahead = [&stated](n2io::UnitId holder, const dna3::LODSet& set) { return setAhead(setAt(stated, holder), set); };
+    // A set `own` holds every LOD of begins at a LOD of `own` and ends at its last at the latest: in `holders`, each
+    // first LOD's sets from the one holding that LOD alone, up to the first ending past `own`.
+    auto at = holdsALOD(own) ? std::lower_bound(holders.begin(), holders.end(), lodSetOf(own.span.first), ahead) : holders.end();
+    while (at != holders.end()) {
+        const dna3::LODSet set = setAt(stated, *at);
+        if (set.span.first > own.span.last) {
+            return false;
+        }
+        if (set.span.last <= own.span.last) {
+            if ((*at != chunk) && holdsEvery(own, set)) {
+                return true;
+            }
+            ++at;
+        } else if (set.span.first == own.span.last) {
+            return false;
+        } else {
+            at = std::lower_bound(at, holders.end(), lodSetOf(set.span.first + 1u), ahead);
+        }
+    }
+    return false;
+}
+
+}  // namespace rl5

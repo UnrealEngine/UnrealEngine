@@ -3,6 +3,8 @@
 #include "rdf/RigDefinitionStreamReader.h"
 #include "rdf/RigDefinitionStreamReaderStatus.h"
 
+#include <trio/types/Status.h>
+
 #ifdef __clang__
     #pragma clang diagnostic push
     #pragma clang diagnostic ignored "-Wglobal-constructors"
@@ -50,10 +52,17 @@ const sc::StatusCode RigDefinitionStreamReader::SignatureMismatchError{
 const sc::StatusCode RigDefinitionStreamReader::VersionMismatchError{
     2003,
     "RigDefinition version mismatched, expected %hu.%hu, got %hu.%hu"};
+const sc::StatusCode RigDefinitionStreamReader::InvalidDataError{2004, "RigDefinition data is invalid"};
 
 sc::StatusProvider RigDefinitionStreamReaderStatus::status{RigDefinitionStreamReader::IOError,
                                                            RigDefinitionStreamReader::SignatureMismatchError,
-                                                           RigDefinitionStreamReader::VersionMismatchError};
+                                                           RigDefinitionStreamReader::VersionMismatchError,
+                                                           RigDefinitionStreamReader::InvalidDataError};
+
+bool RigDefinitionStreamReaderStatus::isIOFailure(trio::Status streamVerdict) {
+    return (streamVerdict != trio::Status::Ok) && (streamVerdict != trio::Status::OutOfBounds);
+}
+
 }  // namespace rdf
 
 #ifdef __clang__

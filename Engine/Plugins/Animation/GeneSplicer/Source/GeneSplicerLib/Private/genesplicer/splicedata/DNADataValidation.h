@@ -3,8 +3,11 @@
 #pragma once
 
 // GenePoolInterface is an alias for GenePool::Impl, so it cannot be forward declared.
+#include "genesplicer/dna/DNA.h"
 #include "genesplicer/splicedata/genepool/GenePoolInterface.h"
 #include "genesplicer/types/Aliases.h"
+
+#include <cstdint>
 
 namespace gs4 {
 
@@ -24,6 +27,14 @@ bool dnaReaderDataValid(const Reader* reader);
 // accustomized against the pool, because a group's row count only becomes final then. Returns false if splicing the
 // pair would write outside the base archetype's joint group values or read past the pool's per-joint arrays.
 bool baseArchetypeCompatible(const RawGenes& baseArchetype, const GenePoolInterface* genePool, MemoryResource* memRes);
+
+// The blend shape splice walks the pool's buckets by the base archetype's targets and offsets each target's delta
+// buffers by bucket vertex indices the pool bounds by its own vertex count. Returns false unless the mesh's targets
+// are as many as the pool's and each holds the pool's vertex count of deltas: such a pool is left out of the mesh,
+// by the splice and by the merge of its vertex indices into the base archetype alike.
+bool blendShapeTargetsCompatible(ConstArrayView<RawBlendShapeTarget> baseTargets,
+                                 const GenePoolInterface* genePool,
+                                 std::uint16_t meshIndex);
 
 // Pools registered on one SpliceData are spliced together, and the skin weight splice reads every pool's blocks with
 // the first pool's per-vertex joint layout. Returns false if the two pools would be admitted to the same mesh (equal

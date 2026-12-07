@@ -4,27 +4,40 @@
 
 #include "tdm/Types.h"
 
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4365 4987)
+#endif
+#include <limits>
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
+
 namespace tdm {
 
 namespace impl {
 
 template<typename T>
-inline vec3<T> axis_vector(axis_dir axis) {
+TDM_FORCE_INLINE vec3<T> axis_vector(axis_dir axis) {
+    using E = typename element<T>::type;
+    const T zero = {};
+    const T one{static_cast<E>(1.0)};
+    const T minus_one{static_cast<E>(-1.0)};
     switch (axis) {
     case axis_dir::right:
-        return {static_cast<T>(1.0), static_cast<T>(0.0), static_cast<T>(0.0)};
+        return {one, zero, zero};
     case axis_dir::left:
-        return {static_cast<T>(-1.0), static_cast<T>(0.0), static_cast<T>(0.0)};
+        return {minus_one, zero, zero};
     case axis_dir::up:
-        return {static_cast<T>(0.0), static_cast<T>(1.0), static_cast<T>(0.0)};
+        return {zero, one, zero};
     case axis_dir::down:
-        return {static_cast<T>(0.0), static_cast<T>(-1.0), static_cast<T>(0.0)};
+        return {zero, minus_one, zero};
     case axis_dir::front:
-        return {static_cast<T>(0.0), static_cast<T>(0.0), static_cast<T>(1.0)};
+        return {zero, zero, one};
     case axis_dir::back:
-        return {static_cast<T>(0.0), static_cast<T>(0.0), static_cast<T>(-1.0)};
+        return {zero, zero, minus_one};
     }
-    return {static_cast<T>(0.0), static_cast<T>(0.0), static_cast<T>(0.0)};
+    return {zero, zero, zero};
 }
 
 }  // namespace impl
@@ -35,7 +48,7 @@ struct coord_sys {
     axis_dir z;
 
     template<typename T>
-    mat3<T> basis() const {
+    TDM_FORCE_INLINE mat3<T> basis() const {
         // Rows of B are local axes expressed in canonical coordinates.
         // Row-vector: v_dst = v_src * C, with C = B_src * B_dst^T
         const vec3<T> vx = impl::axis_vector<T>(x);
@@ -45,7 +58,7 @@ struct coord_sys {
     }
 
     template<typename T>
-    chirality handedness() const {
+    TDM_FORCE_INLINE chirality handedness() const {
         // The naming convention we use is that "front" is into screen, and "back" is from screen (towards the viewer). However,
         // the basis coordinate system, for a right handed system, would, for a X = right, Y = up, point Z towards the viewer,
         // i.e. it would make Z+ (0,0,1) point toward the viewer ("back") (the opposite of our convention). Because of legacy DNAs
@@ -57,26 +70,35 @@ struct coord_sys {
         return (det < static_cast<T>(0)) ? chirality::right : chirality::left;
     }
 
+    // The basis is a signed permutation: its determinant is exactly +-1 over an integral element, where the three
+    // products and two sums of 0 and +-1 are exact, and within eight epsilon over a floating-point one, the rounding
+    // budget of those five operations with margin for an element whose arithmetic rounds them.
     template<typename T>
-    bool valid() const {
+    TDM_FORCE_INLINE typename std::enable_if<std::is_integral<T>::value, bool>::type valid() const {
         const T det = determinant(basis<T>());
-        return std::fabs(std::fabs(det) - static_cast<T>(1)) < static_cast<T>(1e-6);
+        return det == static_cast<T>(1) || det == static_cast<T>(-1);
+    }
+
+    template<typename T>
+    TDM_FORCE_INLINE typename std::enable_if<std::is_floating_point<T>::value, bool>::type valid() const {
+        const T det = determinant(basis<T>());
+        return std::fabs(std::fabs(det) - static_cast<T>(1)) < static_cast<T>(8) * std::numeric_limits<T>::epsilon();
     }
 };
 
-inline bool operator==(const coord_sys& lhs, const coord_sys& rhs) {
+TDM_FORCE_INLINE bool operator==(const coord_sys& lhs, const coord_sys& rhs) {
     return lhs.x == rhs.x && lhs.y == rhs.y && lhs.z == rhs.z;
 }
 
-inline bool operator!=(const coord_sys& lhs, const coord_sys& rhs) {
+TDM_FORCE_INLINE bool operator!=(const coord_sys& lhs, const coord_sys& rhs) {
     return !(lhs == rhs);
 }
 
-inline bool operator==(const rot_sign& lhs, const rot_sign& rhs) {
+TDM_FORCE_INLINE bool operator==(const rot_sign& lhs, const rot_sign& rhs) {
     return lhs.x == rhs.x && lhs.y == rhs.y && lhs.z == rhs.z;
 }
 
-inline bool operator!=(const rot_sign& lhs, const rot_sign& rhs) {
+TDM_FORCE_INLINE bool operator!=(const rot_sign& lhs, const rot_sign& rhs) {
     return !(lhs == rhs);
 }
 

@@ -1,0 +1,129 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "riglogic5/Defs.h"
+#include "riglogic5/riglogic/Compilation.h"
+#include "riglogic5/riglogic/Configuration.h"
+#include "riglogic5/riglogic/Modules.h"
+#include "riglogic5/types/Aliases.h"
+#include "riglogic5/types/Status.h"
+
+#include <dna3/Types.h>
+
+#include <n2io/Image.h>
+#include <n2io/TypeDefs.h>
+
+#include <cstdint>
+
+namespace rl5 {
+
+enum class CompiledUnitCheck : std::uint8_t {
+    Metadata,
+    Content
+};
+
+// The RigLogic 5 extension over a fragment: alive, it is attached, and the fragment's own verbs (save, load, remap,
+// compact, validate, introspect) type the compiled units through it. It dies before its fragment.
+class RL5API_TYPE CompiledUnits {
+public:
+    // Null `base`: null.
+    RL5API_MEMBER static CompiledUnits* create(Fragment* base, MemoryResource* memRes = nullptr);
+    RL5API_MEMBER static void destroy(const CompiledUnits* instance);
+    // Metadata: of each fragment whose compiled-metadata unit is Ready, that unit against this build (Build: a build
+    // toggle its units need that this build lacks, half floats where the dumping rig held its values as halves; each
+    // module the unit lists and `modules` registers under its compiled unit type at its compiledFormat; a listed module
+    // `modules` does not register is passed over, its units never restored, and nothing reports it: the compiled units of
+    // one module depend on no other's, and a rig of fewer modules than the dump's restores the units of the ones it
+    // registers; a registered module listed at a block layout other than the one its `ModuleMetadata::blockLayout` states
+    // here is no finding), at most as many modules
+    // as the schema declares compiled unit types, each listed module once and each unitless id of a listed module, inside
+    // the fragment's unit id span, in key order, with no unit of its type in the manifest and its type listed at no more
+    // than one unit version (else Damaged), `config` (null: defaults; Configuration: its active floating point type, its
+    // rotation type, pruning thresholds and GUI mapping), and the source units both ways (Source: the schema DependsOn
+    // closure of each listed module `modules` registers not empty, else no edit would stale its unit; the list in key
+    // order, each one in the manifest at its hash and not Dirty, and every unit of the fragment of a type the registered
+    // modules' compiled unit types' schema DependsOn closures hold listed, a recorded one of a type no such closure holds
+    // passed over). Reads that
+    // unit by offset under its own bounds; fetches nothing; a unit at another unit version, or a padding member not zero, is
+    // Damaged. Ok: `data` = units accepted. Content: Metadata, then each compiled unit Ready in `dna` of a registered module, of
+    // a fragment whose compiled-metadata unit is Ready (a fragment with none is not compared, nor a module whose instruction set
+    // the unit records otherwise than this rig runs it, or whose block layout it records otherwise than the module's own: a
+    // unit compiled for another instruction set or block layout is well formed, and this rig cannot compile it again to
+    // compare; the floating point model is not compared, as no compile reads it), compared
+    // byte for byte with the one a dump of the rig `RigLogic::create` makes of `dna` under `config` writes (a dump it refuses
+    // is a finding of Content); its precondition is `create`'s; opt-in; a unit that dump writes at an id the image lists
+    // unitless is a finding. Ok: `data` = the compiled units of a registered module left uncompared (what was not checked,
+    // where Metadata's counts what was), the image's and those of that dump the image lists none of. The pass is Ok with
+    // `data` 0 alone: every unit compared and equal. Ok with `data` above 0 is NOT WHOLE: that many units, which a restore
+    // may still take, were not compared, and a host that needs the guarantee holds it as no pass. `memRes` holds the module
+    // instances and, for Content, the rig and its dumps (null: the default resource). CompiledUnitRefused at the first finding,
+    // `data` its CompilationStatus. NotResident: a compiled-metadata unit listed and not Ready; for Content also a module's
+    // source unit listed and not Ready, or no rig made of `dna`.
+    RL5API_MEMBER static Result validate(const DNA& dna,
+                                         const Modules& modules,
+                                         const Configuration* config,
+                                         CompiledUnitCheck check,
+                                         MemoryResource* memRes = nullptr);
+    RL5API_MEMBER virtual ~CompiledUnits();
+
+protected:
+    CompiledUnits() = default;
+    CompiledUnits(const CompiledUnits&) = default;
+    CompiledUnits& operator=(const CompiledUnits&) = default;
+};
+
+// DNA3's Required units and the compiled-metadata unit: what a host holds in memory ahead of any fetch. By unit type
+// alone: it reads no context, and is asked bare.
+class RL5API_TYPE InlineUnitsFilter : public n2io::ImageFilter {
+public:
+    RL5API_MEMBER InlineUnitsFilter();
+    RL5API_MEMBER bool isUnitNeeded(const n2io::UnitQuery& unit, const n2io::FilterContext* context) const override;
+    RL5API_MEMBER bool isUnitRangeNeeded(const n2io::UnitRangeQuery& range, const n2io::FilterContext* context) const override;
+    RL5API_MEMBER n2io::UnitKeyRange keyRange() const override;
+};
+
+// The units a rig of `modules` under `config` (null: defaults) is made from at the rig's LODs `lods`, both ends
+// inclusive, of the units `inner` keeps (null: every unit; it outlives this one), every fragment of `dna` on the rig's
+// LOD axis. Read once, here: each fragment's compiled-metadata unit, and where it is Ready the Metadata check of
+// `CompiledUnits::validate`, Compiled where that unit is listed and not Ready; where it is Ready, a fragment's verdict
+// holds for every module of it but one the unit does not list at its compiled format or lists at a block layout the
+// rig's does not walk, which stands in for no id and keeps none of its compiled units. A unit of a type the DependsOn closure of
+// a registered module's compiled unit type holds, neither a keyed table (a type the schema declares keyed, its units assigning an
+// object type's ids: kept whoever's closure names it, as a restoring create reads no source unit but the ids of the tables the
+// rig assigns slots from, and a compile from source behind a refused restore reads the others, as GUIToRaw's mapping-set check
+// reads guiIdTable; a unit an id table's widths are read from is not kept for them, the compiled-metadata unit listing that
+// table's length) nor Required, is left out where its fragment's verdict is Compiled and every such module whose closure holds
+// that type lists one unit of its compiled type at least and stands in for each id (a module the unit does not list stands in for
+// none, and its compiled units are left out): where the compiled-metadata unit is Ready, at each id below both the number
+// of chunks its stated sets name and its unit id span, by a unit of its compiled type listed there or by that unit
+// listing the id unitless; where it is listed and not Ready, by any one unit of its compiled type the fragment lists, for
+// every id. An id table the rig assigns slots from at a chunk whose stated set holds no LOD (read once, here, where the
+// descriptor holds its LOD columns within its bytes) is kept whatever `lods` select: a rig lays those tables out at its
+// coarsest LOD. No unit of a fragment `dna` does not hold is kept. An ask reads none of the image but what the LOD rule
+// reads through `context`. One filter a verb: made anew behind a fetch. Movable, not copyable; a moved-from one is only
+// destroyed or assigned. `memRes` holds its tables (null: the default resource).
+class RL5API_TYPE RigUnitsFilter : public n2io::ImageFilter {
+public:
+    RL5API_MEMBER RigUnitsFilter(const DNA& dna,
+                                 const Modules& modules,
+                                 const Configuration* config,
+                                 dna3::LODRange lods,
+                                 UnitRepresentation representation,
+                                 const n2io::ImageFilter* inner = nullptr,
+                                 MemoryResource* memRes = nullptr);
+    RL5API_MEMBER RigUnitsFilter(RigUnitsFilter&& other) noexcept;
+    RL5API_MEMBER RigUnitsFilter& operator=(RigUnitsFilter&& other) noexcept;
+    RigUnitsFilter(const RigUnitsFilter&) = delete;
+    RigUnitsFilter& operator=(const RigUnitsFilter&) = delete;
+    RL5API_MEMBER ~RigUnitsFilter() override;
+
+    RL5API_MEMBER bool isUnitNeeded(const n2io::UnitQuery& unit, const n2io::FilterContext* context) const override;
+    RL5API_MEMBER bool isUnitRangeNeeded(const n2io::UnitRangeQuery& range, const n2io::FilterContext* context) const override;
+
+private:
+    struct Impl;
+    ScopedPtr<Impl, PolyAllocatorDestroy<Impl>> pImpl;
+};
+
+}  // namespace rl5

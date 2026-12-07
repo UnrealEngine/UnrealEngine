@@ -2,10 +2,11 @@
 
 #include "pma/resources/AlignedMemoryResource.h"
 
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <limits>
 
 #if defined(__linux__) || defined(__APPLE__)
     #include <stdlib.h>
@@ -13,7 +14,9 @@
     #include <malloc.h>
 #endif
 
-#if defined(__ANDROID__)
+// PMA_ALIGNED_FALLBACK selects the portable fallback below where a platform allocator exists.
+#if defined(PMA_ALIGNED_FALLBACK)
+#elif defined(__ANDROID__)
     #define ALIGNED_ALLOC(ptr, alignment, size) ptr = ::memalign(alignment, size)
     #define ALIGNED_FREE(ptr) ::free(ptr)
 #elif defined(__cplusplus) && (__cplusplus >= 201703L) &&                                                                        \
@@ -29,52 +32,36 @@
 #elif defined(_MSC_VER)
     #define ALIGNED_ALLOC(ptr, alignment, size) ptr = _aligned_malloc(size, alignment)
     #define ALIGNED_FREE(ptr) _aligned_free(ptr)
-#else
-inline std::uintptr_t alignAddress(std::uintptr_t address, std::size_t alignment) {
-    const std::size_t mask = alignment - 1ul;
-    assert((alignment & mask) == 0ul);
-    return (address + mask) & ~mask;
-}
+#endif
 
-template<typename T>
-inline T* alignPointer(T* ptr, std::size_t alignment) {
-    const std::uintptr_t address = reinterpret_cast<std::uintptr_t>(ptr);
-    const std::uintptr_t aligned = alignAddress(address, alignment);
-    return reinterpret_cast<T*>(aligned);
-}
+#if !defined(ALIGNED_ALLOC)
+namespace {
 
+// The address malloc returned is stored in the pointer-sized room just ahead of the aligned block, so every
+// alignment the resource accepts is freed from the address allocated.
 void* alignedAlloc(std::size_t size, std::size_t alignment) {
-    const std::size_t actualSize = size + alignment;
-    char* pUnalignedChunk = new char[actualSize];
-    char* pAlignedChunk = alignPointer(pUnalignedChunk, alignment);
-    if (pAlignedChunk == pUnalignedChunk) {
-        // There was no need for additional alignment, so an artifical gap
-        // must be added to make room for the shift value
-        pAlignedChunk += alignment;
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory,cppcoreguidelines-no-malloc,hicpp-no-malloc)
+    char* pUnalignedChunk = static_cast<char*>(std::malloc(size + alignment + sizeof(char*)));
+    if (pUnalignedChunk == nullptr) {
+        return nullptr;
     }
-    // Compute and write the shift value into the buffer (it is needed during
-    // deallocation to reconstruct by which amount was the given pointer
-    // offset to meet the alignment requirement)
-    std::ptrdiff_t shift = pAlignedChunk - pUnalignedChunk;
-    // The guaranteed storage size for the shift value is only one byte
-    assert(shift > 0 && shift <= 256);
-    pAlignedChunk[-1] = static_cast<char>(shift & 0xFF);
-    return static_cast<void*>(pAlignedChunk);
+    const std::uintptr_t mask = alignment - 1u;
+    const std::uintptr_t room = reinterpret_cast<std::uintptr_t>(pUnalignedChunk) + sizeof(char*);
+    char* pAlignedChunk = pUnalignedChunk + sizeof(char*) + (((room + mask) & ~mask) - room);
+    std::memcpy(pAlignedChunk - sizeof(char*), &pUnalignedChunk, sizeof(char*));
+    return pAlignedChunk;
 }
 
 void alignedFree(void* ptr) {
-    if (ptr) {
-        auto pAlignedChunk = reinterpret_cast<char*>(ptr);
-        std::ptrdiff_t shift = pAlignedChunk[-1];
-        // There is no 0 alignment, so the value is reused to actually denote alignment by 256
-        if (shift == 0) {
-            shift = 256;
-        }
-        // Compute the actual start address of the chunk, prior to aligning it's address
-        auto pUnalignedChunk = pAlignedChunk - shift;
-        delete[] pUnalignedChunk;
+    if (ptr != nullptr) {
+        char* pUnalignedChunk = nullptr;
+        std::memcpy(&pUnalignedChunk, static_cast<char*>(ptr) - sizeof(char*), sizeof(char*));
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory,cppcoreguidelines-no-malloc,hicpp-no-malloc)
+        std::free(pUnalignedChunk);
     }
 }
+
+}  // namespace
 
     #define ALIGNED_ALLOC(ptr, alignment, size) ptr = alignedAlloc(size, alignment)
     #define ALIGNED_FREE(ptr) alignedFree(ptr)
@@ -83,6 +70,24 @@ void alignedFree(void* ptr) {
 namespace pma {
 
 void* AlignedMemoryResource::allocate(std::size_t size, std::size_t alignment) {
+    // posix_memalign and _aligned_malloc refuse an alignment that is not a power of two (the latter through the
+    // invalid parameter handler), aligned_alloc and memalign need not: every branch refuses it here.
+    if ((alignment == 0u) || ((alignment & (alignment - 1u)) != 0u)) {
+        return nullptr;
+    }
+    // posix_memalign refuses an alignment below the size of a pointer; the larger power of two satisfies the smaller.
+    if (alignment < sizeof(void*)) {
+        alignment = sizeof(void*);
+    }
+    // The largest total a branch adds to the size is the fallback's alignment and stored address: a size that total
+    // would wrap is refused on every branch before an allocator sees the wrapped small size.
+    if (size > std::numeric_limits<std::size_t>::max() - alignment - sizeof(void*)) {
+        return nullptr;
+    }
+    // posix_memalign, aligned_alloc and _aligned_malloc may return nullptr for a size of 0.
+    if (size == 0u) {
+        size = 1u;
+    }
     void* ptr;
     ALIGNED_ALLOC(ptr, alignment, size);
     return ptr;

@@ -7,13 +7,15 @@
 #include "dna/stream/BinaryStreamReaderImpl.h"
 
 #include "dna/TypeDefs.h"
+#include "dna/stream/FilteredBinaryInputArchive.h"
 #include "dna/stream/Validator.h"
 #include "dna/types/CoordinateSystemConverter.h"
 #include "dna/types/Limits.h"
 
 #include <status/Provider.h>
 #include <tdm/TDM.h>
-#include <trio/utils/StreamScope.h>
+#include <trio/types/Status.h>
+#include <trio/utils/FailurePreservingStreamWrapper.h>
 
 #ifdef _MSC_VER
     #pragma warning(push)
@@ -89,8 +91,8 @@ BinaryStreamReaderImpl::BinaryStreamReaderImpl(BoundedIOStream* stream_, const C
     BaseImpl{config_.unknownLayerPolicy, UpgradeFormatPolicy::Disallowed, memRes_},
     ReaderImpl{memRes_},
     stream{stream_},
-    archive{stream_, config_.layer, createLODConstraintFromConfig(config_, memRes), memRes_},
     config{config_},
+    lodConstraint{createLODConstraintFromConfig(config_, memRes_)},
     lodConstrained{(config.maxLOD != LODLimits::max()) || (config.minLOD != LODLimits::min()) || (config.lods.size() != 0ul)} {
 }
 
@@ -126,18 +128,30 @@ void BinaryStreamReaderImpl::unload(DataLayer layer) {
 }
 
 void BinaryStreamReaderImpl::read() {
-    // Due to possible usage of custom stream implementations, the status actually must be cleared at this point
-    // as external streams do not have access to the status reset API
+    // Clear the verdict of a previous read
     status.reset();
 
-    trio::StreamScope scope{stream};
-    if (!sc::Status::isOk()) {
+    stream.reset();
+    // A stream the caller opened is refused and left open, so AlreadyOpen is reported as any other refusal
+    const trio::Result opened = stream.open();
+    if (!opened) {
+        status.set(IOError, trio::statusName(opened.status));
         return;
     }
+    readOpenStream();
+    // The close is the read's last operation: its failure is reported when nothing earlier was
+    stream.close();
+    if ((stream.failure() != trio::Status::Ok) && sc::Status::isOk()) {
+        status.set(IOError, trio::statusName(stream.failure()));
+    }
+}
 
+void BinaryStreamReaderImpl::readOpenStream() {
+    // The archive clamps its constraint to the file, so each read hands it a copy
+    FilteredBinaryInputArchive archive{&stream, config.layer, LODConstraint{lodConstraint}, memRes};
     archive >> dna;
-    if (!archive.isOk()) {
-        status.set(InvalidDataError);
+    if (isIOFailure(stream.failure())) {
+        status.set(IOError, trio::statusName(stream.failure()));
         return;
     }
 
@@ -147,6 +161,13 @@ void BinaryStreamReaderImpl::read() {
     }
     if (!dna.version.supported()) {
         status.set(VersionMismatchError, dna.version.generation, dna.version.version);
+        return;
+    }
+
+    // Judged after signature and version: a stream cut inside the header, or one an unsupported layout misreads, is
+    // reported as the mismatch it reads as, not as a truncation
+    if (!archive.isOk() || (stream.failure() != trio::Status::Ok)) {
+        status.set(InvalidDataError);
         return;
     }
 

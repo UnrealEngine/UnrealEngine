@@ -433,7 +433,10 @@ struct WeightedSumOperationSetBuilder {
             WeightedSumOperationData entry{memRes};
             entry.outputCount = outputCount;
             entry.weights.resize(dependencyCount, 0.0f);
-            std::memcpy(entry.weights.data(), weightParams.data(), dependencyCount * sizeof(std::uint32_t));
+            // An operation without weights has empty storage, and memcpy takes no null pointer even for zero bytes.
+            if (dependencyCount != 0u) {
+                std::memcpy(entry.weights.data(), weightParams.data(), dependencyCount * sizeof(std::uint32_t));
+            }
 
             const auto depSetIndices =
                 reader->getMLOperationDependencyOperationSetIndices(mlTypeIndex, mlOperationSetIndex, opIdx);

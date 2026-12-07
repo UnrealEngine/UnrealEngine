@@ -13,7 +13,7 @@
 
 namespace gs4 {
 
-// Terse ignores short reads and failed seeks; keep their verdict sticky across section jumps.
+// Terse records a short read but discards the seek verdict; keep both sticky across section jumps.
 class InputArchiveStream {
 public:
     explicit InputArchiveStream(BoundedIOStream* stream_);

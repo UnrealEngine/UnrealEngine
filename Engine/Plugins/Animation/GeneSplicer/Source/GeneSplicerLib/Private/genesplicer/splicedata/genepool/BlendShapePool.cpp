@@ -91,7 +91,8 @@ bool BlendShapePool::isValid(ConstArrayView<std::uint32_t> vertexCountPerMesh, s
         }
     }
     // The blend-shape splicer uses each bucket's vertex index as a direct write offset into the mesh's padded delta
-    // buffer, so every bucket start (and the BlockSize-wide store it drives) must fit that mesh's padded vertex count.
+    // buffer, so every bucket start (and the BlockSize-wide store it drives) must fit that mesh's padded vertex count,
+    // and it loads and stores that block through aligned vector operations, so every bucket starts on a block boundary.
     // bucketOffsets partition the flat bucket arrays per mesh, so validate its row layout before trusting the offsets.
     const auto& bucketOffsets = deltas.bucketOffsets;
     const auto& bucketVertexIndices = deltas.bucketVertexIndices;
@@ -135,7 +136,8 @@ bool BlendShapePool::isValid(ConstArrayView<std::uint32_t> vertexCountPerMesh, s
         const std::uint64_t vertexCount = vertexCountPerMesh[meshIdx];
         const std::uint64_t paddedVertexCount = ((vertexCount + blockSize - 1u) / blockSize) * blockSize;
         for (std::size_t bucket = bucketBegin; bucket < bucketEnd; bucket++) {
-            if (static_cast<std::uint64_t>(bucketVertexIndices[bucket]) + blockSize > paddedVertexCount) {
+            const std::uint64_t bucketVertexIndex = bucketVertexIndices[bucket];
+            if ((bucketVertexIndex % blockSize != 0u) || (bucketVertexIndex + blockSize > paddedVertexCount)) {
                 return false;
             }
             // For the same bucket the splicer reads a [bucketDNABlockOffsets[bucket], bucketDNABlockOffsets[bucket + 1])

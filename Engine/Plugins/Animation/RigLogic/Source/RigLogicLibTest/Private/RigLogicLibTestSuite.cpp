@@ -43,6 +43,11 @@ void FRigLogicLibTestSuite::GetTests(TArray<FString>& OutBeautifiedNames, TArray
 	{
 		const ::testing::TestSuite* TestSuite = Instance->GetTestSuite(TestSuiteIndex);
 		const FString TestCaseName = FString::Format(TEXT("{0}"), { TestSuite->name() });
+		// A death test re-launches the running program, here the editor: no suite named *DeathTest is run.
+		if (TestCaseName.EndsWith(TEXT("DeathTest"), ESearchCase::CaseSensitive))
+		{
+			continue;
+		}
 		OutBeautifiedNames.Add(TestCaseName);
 	}
 
@@ -56,7 +61,7 @@ bool FRigLogicLibTestSuite::RunTest(const FString& Parameters)
 	FRigLogicLibTestPrinter TestPrinter;
 	Listeners.Append(&TestPrinter);
 
-	const FString Filter = FString::Format(TEXT("{0}*"), { Parameters });
+	const FString Filter = FString::Format(TEXT("{0}*-*DeathTest.*"), { Parameters });
 	const TArray<ANSICHAR> TestFilter{ TCHAR_TO_ANSI(*Filter), Filter.Len() + 1 };
 	::testing::GTEST_FLAG(filter) = TestFilter.GetData();
 

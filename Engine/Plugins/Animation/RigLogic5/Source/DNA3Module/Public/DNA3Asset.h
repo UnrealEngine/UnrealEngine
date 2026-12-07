@@ -1,0 +1,255 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DNA3RigLODs.h"
+#include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/PerPlatformProperties.h"
+#include "Templates/SharedPointer.h"
+
+#include <n2io/PersistentId.h>
+
+#include "DNA3Asset.generated.h"
+
+class FDNA3Image;
+class FDNA3ImageBulkData;
+class FObjectPostSaveRootContext;
+class FObjectPreSaveContext;
+class ITargetPlatform;
+class UDNA3AssetImportData;
+
+// A DNA3 object's PersistentId where an id is a UPROPERTY; C++ signatures take n2io::PersistentId.
+// Default-constructed it names no object.
+USTRUCT(BlueprintType)
+struct FDNA3PersistentId
+{
+	GENERATED_BODY()
+
+	FDNA3PersistentId() = default;
+
+	explicit FDNA3PersistentId(n2io::PersistentId Id) :
+		Hi(Id.hi),
+		Lo(Id.lo)
+	{
+	}
+
+	n2io::PersistentId GetId() const
+	{
+		return n2io::PersistentId(Hi, Lo);
+	}
+
+	bool operator==(const FDNA3PersistentId& Other) const
+	{
+		return Hi == Other.Hi && Lo == Other.Lo;
+	}
+
+	// The id's high 64 bits.
+	UPROPERTY(EditAnywhere, Category = "DNA3")
+	uint64 Hi = 0;
+
+	// The id's low 64 bits.
+	UPROPERTY(EditAnywhere, Category = "DNA3")
+	uint64 Lo = 0;
+};
+
+UENUM()
+enum class EDNA3ResidencyPolicy : uint8
+{
+	OnDemand UMETA(DisplayName = "On Demand"),
+	Eager UMETA(DisplayName = "Eager"),
+};
+
+UENUM()
+enum class EDNA3EvictionPolicy : uint8
+{
+	Never UMETA(DisplayName = "Never"),
+	WhenUnused UMETA(DisplayName = "When Unused"),
+};
+
+// What a cook for a game keeps of the image: each level keeps all the one before it keeps.
+UENUM()
+enum class EDNA3CookedContent : uint8
+{
+	// The units a rig is made from and names its morph targets by: DNA3's runtime preset, the mesh-to-channel pairs, and
+	// every unit of a type DNA3 does not declare (the compiled units).
+	Runtime UMETA(DisplayName = "RigLogic only"),
+	// Every unit the editor's image holds: the geometry and the names, symmetries, parts and shaders no rig reads besides.
+	Everything UMETA(DisplayName = "Everything"),
+};
+
+// An EDNA3CookedContent by platform.
+USTRUCT()
+struct FPerPlatformDNA3CookedContent : public FPerPlatformInt
+{
+	GENERATED_BODY()
+
+	FPerPlatformDNA3CookedContent()
+		: FPerPlatformInt(static_cast<int32>(EDNA3CookedContent::Runtime))
+	{
+	}
+};
+
+// Fragments of one DNA3 asset, or of the assets one composition names, held as a byte-stable image read
+// zero-copy at runtime. Fully validated at import and at a cook; a cooked image is trusted behind the load and
+// unit layout gates. A game streams the stored layout; an editor holds the whole image unless a.RigLogic5.StreamInEditor.
+UCLASS(MinimalAPI, BlueprintType, meta = (DisplayName = "DNA3"))
+class UDNA3Asset : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UDNA3Asset();
+	// Declared here, not by the generated code: the bulk data has no default and its type is not visible there.
+	UDNA3Asset(FVTableHelper& Helper);
+
+#if WITH_EDITORONLY_DATA
+	// Where the image was imported from, and what it holds.
+	UPROPERTY(VisibleAnywhere, Instanced, Category = "Import")
+	TObjectPtr<UDNA3AssetImportData> AssetImportData;
+#endif
+
+	// Which LODs of a streamed rig are resident: OnDemand the LOD in use and every coarser one, Eager every LOD.
+	// a.RigLogic5.ResidencyPolicy overrides it by the enumerator's name.
+	UPROPERTY(EditAnywhere, Category = "DNA3")
+	EDNA3ResidencyPolicy ResidencyPolicy = EDNA3ResidencyPolicy::OnDemand;
+
+	// Under OnDemand, whether finer LODs no character uses are evicted a.RigLogic5.ResidencyEvictionDelay seconds after
+	// their last use (WhenUnused) or stay (Never). a.RigLogic5.EvictionPolicy overrides it by the enumerator's name.
+	UPROPERTY(EditAnywhere, Category = "DNA3", meta = (EditCondition = "ResidencyPolicy == EDNA3ResidencyPolicy::OnDemand"))
+	EDNA3EvictionPolicy EvictionPolicy = EDNA3EvictionPolicy::Never;
+
+	// The finest rig LOD a platform evaluates (LOD 0, the default, is the finest): a mesh LOD whose rig LOD is finer
+	// evaluates at this one, and no finer LOD is ever loaded.
+	UPROPERTY(EditAnywhere, Category = "LODs", meta = (DisplayName = "Minimum LOD"))
+	FPerPlatformInt FinestLOD;
+
+	// The coarsest rig LOD a platform evaluates: a mesh LOD whose rig LOD is coarser evaluates at this one, and no coarser
+	// LOD's own data is ever loaded. 255, the default, is every rig's last LOD. A value past the rig's LODs is held to
+	// them, with a warning.
+	UPROPERTY(EditAnywhere, Category = "LODs", meta = (DisplayName = "Maximum LOD"))
+	FPerPlatformInt CoarsestLOD;
+
+#if WITH_EDITORONLY_DATA
+	// What a platform's cook for a game keeps, by platform: RigLogic only, the default; Everything (the geometry, names,
+	// symmetries, parts and shaders besides). Every level keeps what the rig reads. Nothing of the
+	// plugin's reads more: a game's own code does, through GetImage's TryLockToFetch. A cook for an editor platform keeps
+	// everything.
+	UPROPERTY(EditAnywhere, Category = "Cooked Content")
+	FPerPlatformDNA3CookedContent CookedContent;
+#endif
+
+	// Null where the stored bytes were refused (one error line said why and what fixes it) or a load ran off the game
+	// thread with no PostLoad. A streamed image holds its Required units alone; units a fetch brings pass the unit
+	// layout gate by whoever reads them. Game thread.
+	DNA3MODULE_API TSharedPtr<const FDNA3Image> GetImage() const;
+	// Changeable, for a fetch lock. Game thread.
+	DNA3MODULE_API TSharedPtr<FDNA3Image> GetImage();
+	// None where the asset holds fragments of one DNA3 asset. Stored: a fragment holds every composition of its
+	// table, so the image cannot say which.
+	DNA3MODULE_API n2io::PersistentId GetComposition() const;
+	// The image extension's GetCookedConfiguration for the target the asset was cooked for, where its cooked package
+	// carries one; empty for an asset no cook wrote.
+	DNA3MODULE_API const TArray<uint8>& GetCookedConfiguration() const;
+	// The DNA3 schema fingerprint (UE::DNA3Module::SchemaFingerprint) of the build that wrote the package the asset was
+	// loaded from; unset for an asset no package was read into.
+	DNA3MODULE_API TOptional<uint64> GetSchemaFingerprint() const;
+	// FinestLOD and CoarsestLOD of the platform that runs: a cooked package's are its target's, which its cook wrote as
+	// the per-platform values' default; an editor's the running platform's. Not yet held to a rig: a negative value is
+	// held to 0 and so marked. Game thread.
+	DNA3MODULE_API FDNA3LODLimit GetLODLimit() const;
+
+#if WITH_EDITOR
+	// The one way an image enters an asset. False, nothing changed, for a streamed image, one failing the unit layout gate
+	// or Create, or one holding a fragment outside the composition (or of a second asset where none). Records the image
+	// and AssetImportData in the open transaction ahead of their first write. Game thread, no reader on another.
+	DNA3MODULE_API bool Import(const TSharedRef<FDNA3Image>& InImage, n2io::PersistentId InComposition = n2io::PersistentId());
+#endif
+
+	// A cook's save fails, archive in error, for no image, a refused PreSave or none for its platform; it may run on a save
+	// worker, so it changes no member. A transaction's archive, or one neither persistent nor counting memory, carries
+	// nothing of the image. A load no PostLoad follows initializes the image here on the game thread.
+	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostLoad() override;
+	// The reads in flight no locked image holds are cancelled; the asset is not ready to finish until they land.
+	virtual void BeginDestroy() override;
+	virtual bool IsReadyForFinishDestroy() override;
+	// A streamed image's inline data and resident units; where a locked image stands, the size the residency recorded.
+	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	// Waits for the fetches in flight over every image the asset handed out that still stands, so none reads the file
+	// being written. Prepares a cook's save of a whole image on the game thread: validated once an image, then the
+	// layout for the target, falling back to the image's own with one Warning where the extension refuses.
+	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+#if WITH_EDITOR
+	// Releases the platform's saved layouts of every DNA3 asset of the package; the engine calls it on the root alone.
+	virtual void PostSaveRoot(FObjectPostSaveRootContext SaveContext) override;
+	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
+	// Choosing Eager sets EvictionPolicy back to Never.
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	// Invalid where no image is held, or a platform's FinestLOD is coarser than its CoarsestLOD.
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+	// An undo or a redo hands back the recorded image and bulk data; nothing is read again.
+	virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const override;
+	virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
+#endif
+#if WITH_EDITORONLY_DATA
+	// From AssetImportData, or from the image where there is none (a cooked package) and a locked image stands.
+	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	// N2IO's and DNA3's revisions, the layout version and DNA3's schema fingerprint: a change of any recooks every asset
+	// of the class. Compile-time facts alone: the engine builds the schema on any thread, so it reads no registered object.
+	static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+#endif
+
+private:
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+	friend struct FDNA3AssetTestSeam;
+#endif
+
+	// Image, or none with one error line.
+	void InitializeImage();
+	// A streamed image replaced is kept for the save's wait while it stands.
+	void ReplaceImage(const TSharedPtr<FDNA3Image>& InImage);
+#if WITH_EDITOR
+	// Once an image: CookRefusal, empty where it passed.
+	void ValidateForCook();
+	// The cache key's one source: every input, "Name=Value".
+	TArray<FString> CookKeyInputs(const ITargetPlatform* Target) const;
+	static FString CookKeyOf(const TArray<FString>& Inputs);
+	// What Target's cooked layout keeps: for a cook for a game its platform's CookedContent, Runtime where the value names
+	// no level; Everything for an editor platform's cook. The one place that asks.
+	EDNA3CookedContent CookedContentOf(const ITargetPlatform* Target) const;
+	// Null where none is made. A cached value under CacheKey is taken only where it passes the gates a built one passes.
+	TSharedPtr<FDNA3ImageBulkData> CreateCookedLayout(const ITargetPlatform* Target, const FString& CacheKey) const;
+#endif
+
+	// The composition the asset holds the DNA3 assets of.
+	UPROPERTY(VisibleAnywhere, Category = "DNA3")
+	FDNA3PersistentId Composition;
+
+	// Of no bytes beside a whole image. Replaced, never changed under a reader, but released ahead of the image's hand-out.
+	TSharedRef<FDNA3ImageBulkData> BulkData;
+	TSharedPtr<FDNA3Image> Image;
+	// Read from a cooked package alone, which alone stores it.
+	TArray<uint8> CookedConfiguration;
+	TOptional<uint64> SchemaFingerprint;
+	// Whether the last load read a cooked package: InitializeImage's schema fingerprint gate passes it, its rig reads on.
+	bool bLoadedFromCookedPackage = false;
+#if WITH_EDITOR
+	struct FSavedLayout
+	{
+		TSharedPtr<FDNA3ImageBulkData> Layout;
+		// The image extension's for the save's target; empty for an editor's save.
+		TArray<uint8> CookedConfiguration;
+		// Why the save's target is not cooked, empty where it is: its Serialize fails the save with it.
+		FString Refusal;
+	};
+	// By platform, since a second platform's PreSave may run ahead of the first's Serialize; held to PostSaveRoot.
+	// Written on the game thread outside a cook's Serialize, which reads it on a save worker.
+	TMap<const ITargetPlatform*, FSavedLayout> SavedLayouts;
+	TArray<TWeakPtr<const FDNA3Image>> ReplacedImages;
+	// Written by ValidateForCook alone, read by a cook's Serialize.
+	TWeakPtr<const FDNA3Image> ValidatedImage;
+	FString CookRefusal;
+#endif
+};

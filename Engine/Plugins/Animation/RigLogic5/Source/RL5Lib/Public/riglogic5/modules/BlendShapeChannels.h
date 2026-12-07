@@ -1,0 +1,26 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "riglogic5/Defs.h"
+#include "riglogic5/riglogic/Modules.h"
+#include "riglogic5/types/Aliases.h"
+
+#include <dna3/DNA.h>
+
+namespace rl5 {
+
+namespace modules {
+
+// Controls to blend shape channel weights, 1:1.
+struct RL5API_TYPE BlendShapeChannels {
+    static constexpr UnitType unitType() {
+        return dna3::units::blendShapeChannelIdTable;
+    }
+    RL5API_MEMBER static ComputeModule* create(const Configuration& config, const void* context, MemoryResource* memRes);
+    RL5API_MEMBER static void destroy(ComputeModule* computeModule, MemoryResource* memRes);
+};
+
+}  // namespace modules
+
+}  // namespace rl5

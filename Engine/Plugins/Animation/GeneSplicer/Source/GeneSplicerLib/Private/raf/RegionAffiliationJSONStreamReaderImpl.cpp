@@ -5,6 +5,8 @@
 #include "raf/RegionAffiliation.h"
 #include "raf/TypeDefs.h"
 
+#include <trio/utils/FailurePreservingStreamWrapper.h>
+
 namespace raf {
 
 RegionAffiliationJSONStreamReader::~RegionAffiliationJSONStreamReader() = default;
@@ -29,15 +31,26 @@ RegionAffiliationJSONStreamReaderImpl::RegionAffiliationJSONStreamReaderImpl(Bou
 
 void RegionAffiliationJSONStreamReaderImpl::read() {
     status.reset();
-    trio::StreamScope scope{stream};
-    if (!Status::isOk()) {
-        status.set(IOError, Status::get().message);
+    stream.reset();
+    // A stream the caller opened is refused and left open, so AlreadyOpen is reported as any other refusal
+    const trio::Result opened = stream.open();
+    if (opened.status != trio::Status::Ok) {
+        status.set(IOError, trio::statusName(opened.status));
         return;
     }
-    terse::JSONInputArchive<BoundedIOStream> archive{stream};
-    archive >> regionAffiliation;
+    readOpenStream();
+    // The close is the read's last operation: its failure is reported when nothing earlier was
+    stream.close();
+    if ((stream.failure() != trio::Status::Ok) && Status::isOk()) {
+        status.set(IOError, trio::statusName(stream.failure()));
+    }
+}
 
-    if (!Status::isOk()) {
+void RegionAffiliationJSONStreamReaderImpl::readOpenStream() {
+    terse::JSONInputArchive<trio::FailurePreservingStreamWrapper> archive{&stream};
+    archive >> regionAffiliation;
+    if (isIOFailure(stream.failure())) {
+        status.set(IOError, trio::statusName(stream.failure()));
         return;
     }
 
@@ -50,6 +63,11 @@ void RegionAffiliationJSONStreamReaderImpl::read() {
 
     if (!regionAffiliation.version.supported()) {
         status.set(VersionMismatchError, regionAffiliation.version.generation, regionAffiliation.version.version);
+        return;
+    }
+
+    if (!archive.isOk() || (stream.failure() != trio::Status::Ok)) {
+        status.set(InvalidDataError);
         return;
     }
 

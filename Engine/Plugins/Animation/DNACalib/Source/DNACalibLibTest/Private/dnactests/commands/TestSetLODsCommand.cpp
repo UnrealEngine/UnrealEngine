@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace {
 
@@ -38,6 +39,56 @@ protected:
 protected:
     dnac::ScopedPtr<dnac::DNACalibDNAReader, dnac::FactoryDestroy<dnac::DNACalibDNAReader>> output;
 };
+
+// One mesh that every LOD lists; the last LOD lists the stray index after it, unless that index is the mesh itself
+class MeshLODsDNAReader : public dna::FakeDNACReader {
+public:
+    MeshLODsDNAReader(std::uint16_t lodCount_, std::uint16_t strayIndex_) :
+        lodCount{lodCount_},
+        indices{{0u, strayIndex_}} {
+    }
+
+    std::uint16_t getLODCount() const override {
+        return lodCount;
+    }
+
+    std::uint16_t getMeshCount() const override {
+        return 1u;
+    }
+
+    dna::StringView getMeshName(std::uint16_t /*unused*/) const override {
+        return dna::StringView{"mesh", 4ul};
+    }
+
+    std::uint16_t getMeshIndexListCount() const override {
+        return lodCount;
+    }
+
+    dna::ConstArrayView<std::uint16_t> getMeshIndicesForLOD(std::uint16_t lod) const override {
+        const bool stray = (lod + 1u == lodCount) && (indices[1] != 0u);
+        return dna::ConstArrayView<std::uint16_t>{indices.data(), stray ? 2ul : 1ul};
+    }
+
+private:
+    std::uint16_t lodCount;
+    std::array<std::uint16_t, 2> indices;
+};
+
+std::vector<char> serialize(const dna::Reader* source) {
+    auto stream = dnac::makeScoped<dnac::MemoryStream>();
+    auto writer = dnac::makeScoped<dnac::BinaryStreamWriter>(stream.get());
+    writer->setFrom(source);
+    writer->write();
+    static_cast<void>(stream->seek(0ul));
+    std::vector<char> bytes;
+    std::array<char, 256> chunk;
+    auto got = stream->read(chunk.data(), chunk.size());
+    while (got.bytes != 0ul) {
+        bytes.insert(bytes.end(), chunk.data(), chunk.data() + got.bytes);
+        got = stream->read(chunk.data(), chunk.size());
+    }
+    return bytes;
+}
 
 }  // namespace
 
@@ -95,4 +146,50 @@ TEST_F(SetLODsCommandTest, SetLOD246) {
     cmd.run(output.get());
 
     ASSERT_EQ(output->getLODCount(), 3u);
+}
+
+TEST(SetLODsCommandRefusedReadTest, MissingMeshIndexLeavesOutputUntouched) {
+    MeshLODsDNAReader fixtures{2u, 5u};
+    auto output = dnac::makeScoped<dnac::DNACalibDNAReader>(&fixtures);
+    const auto before = serialize(output.get());
+    ASSERT_FALSE(before.empty());
+
+    const std::uint16_t lod = 1u;
+    dnac::SetLODsCommand cmd(dnac::ConstArrayView<std::uint16_t>{&lod, 1u});
+    cmd.run(output.get());
+    // Read ahead of the serialization, whose write resets the status
+    const auto code = dnac::Status::get().code;
+
+    ASSERT_EQ(code, dnac::StreamReader::InvalidDataError.code);
+    ASSERT_EQ(serialize(output.get()), before);
+    ASSERT_EQ(output->getLODCount(), 2u);
+}
+
+TEST(SetLODsCommandRefusedReadTest, LODListDroppingMissingMeshIndexApplies) {
+    MeshLODsDNAReader fixtures{2u, 5u};
+    auto output = dnac::makeScoped<dnac::DNACalibDNAReader>(&fixtures);
+
+    const std::uint16_t lod = 0u;
+    dnac::SetLODsCommand cmd(dnac::ConstArrayView<std::uint16_t>{&lod, 1u});
+    cmd.run(output.get());
+
+    ASSERT_TRUE(dnac::Status::isOk());
+    ASSERT_EQ(output->getLODCount(), 1u);
+}
+
+TEST(SetLODsCommandRefusedReadTest, LODCountPastLimitLeavesOutputUntouched) {
+    MeshLODsDNAReader fixtures{40u, 0u};
+    auto output = dnac::makeScoped<dnac::DNACalibDNAReader>(&fixtures);
+    const auto before = serialize(output.get());
+    ASSERT_FALSE(before.empty());
+
+    std::array<std::uint16_t, 2> lods = {2u, 4u};
+    dnac::SetLODsCommand cmd(dnac::ConstArrayView<std::uint16_t>{lods});
+    cmd.run(output.get());
+    // Read ahead of the serialization, whose write resets the status
+    const auto code = dnac::Status::get().code;
+
+    ASSERT_EQ(code, dnac::StreamReader::InvalidDataError.code);
+    ASSERT_EQ(serialize(output.get()), before);
+    ASSERT_EQ(output->getLODCount(), 40u);
 }

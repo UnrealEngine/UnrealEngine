@@ -1,0 +1,256 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "riglogic5/TypeDefs.h"
+#include "riglogic5/modules/ML.h"
+#include "riglogic5/sources/ResidentUnits.h"
+#include "riglogic5/types/AddressSpace.h"
+#include "riglogic5/types/Aliases.h"
+
+#include <dna3/DNA.h>
+#include <dna3/Types.h>
+#include <dna3/Views.h>
+#include <n2io/Buffer.h>
+#include <n2io/Macros.h>
+#include <n2io/TypeDefs.h>
+#include <n2io/Unit.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+
+namespace rl5 {
+
+class ComputeUnit;
+
+namespace ml {
+
+bool operationWidths(const Fragment& fragment,
+                     const ResidentUnits& loaded,
+                     ConstArrayView<const ComputeUnit*> published,
+                     std::uint32_t lod,
+                     Vector<std::uint32_t>* widths);
+
+}  // namespace ml
+
+// The width each object of a table's unit `lod` takes, parallel to its ids, by the module whose
+// objects they are, `published` the rig's published units of that module of the fragment by unit id, empty at
+// create. False, with `widths` as it was, where a unit the widths are read from is listed, held by no published unit
+// and not loaded: the table then waits, assigned by no reserve.
+using WidthsOf = bool (*)(const Fragment& fragment,
+                          const ResidentUnits& loaded,
+                          ConstArrayView<const ComputeUnit*> published,
+                          std::uint32_t lod,
+                          Vector<std::uint32_t>* widths);
+
+// The widths of a table's objects as one module reads them: `read`, handed the published units of the module the
+// create function `creator` returns made, the one that made them of the subclass it reads. A rig hands `read` the units
+// of the module it made with that function alone, under whatever unit type it is registered, and none of a module
+// another function made. A module wrapping that one under its unit type is another module to the rig: `read` is handed
+// none of its units and reads the Ready unit, else answers NotResident - the price of never reading a unit of a
+// subclass it does not know. `sources` are the unit types `read` reads the widths from, `numSources` of them: a table
+// no base holds is reserved once they are read, or by the length its fragment's compiled form lists.
+struct TableWidths {
+    WidthsOf read;
+    ComputeModuleCreator (*creator)();
+    const UnitType* sources;
+    std::size_t numSources;
+};
+
+inline ComputeModuleCreator mlCreator() {
+    return &modules::ML::create;
+}
+
+constexpr UnitType kMLOperationWidthSources[] = {dna3::units::mlOperationIdTable,
+                                                 dna3::units::mlGather,
+                                                 dna3::units::mlNetwork,
+                                                 dna3::units::mlWeightedSum};
+
+constexpr TableWidths kMLOperationWidths{ml::operationWidths,
+                                         mlCreator,
+                                         kMLOperationWidthSources,
+                                         sizeof(kMLOperationWidthSources) / sizeof(kMLOperationWidthSources[0])};
+
+// The id tables slots are assigned from, each with the unit it lives in and the space its objects
+// take their slots in; a Transform table's objects take a WorldTransform block and a RestGeometry
+// table's a SkinnedGeometry block beside. `widths` is null where every object takes the space's stride.
+struct IdTable {
+    UnitType unitType;
+    ObjectType kind;
+    AddressSpace space;
+    const TableWidths* widths;
+};
+
+constexpr IdTable kIdTables[] = {
+    {dna3::units::rawControlIdTable, dna3::objects::RawControl, AddressSpace::Control, nullptr},
+    {dna3::units::guiControlIdTable, dna3::objects::GUIControl, AddressSpace::Control, nullptr},
+    {dna3::units::psdControlIdTable, dna3::objects::PSDControl, AddressSpace::Control, nullptr},
+    {dna3::units::mlControlIdTable, dna3::objects::MLControl, AddressSpace::Control, nullptr},
+    {dna3::units::rbfControlIdTable, dna3::objects::RBFControl, AddressSpace::Control, nullptr},
+    {dna3::units::extensionControlIdTable, dna3::objects::ExtensionControl, AddressSpace::Control, nullptr},
+    {dna3::units::jointIdTable, dna3::objects::Joint, AddressSpace::Transform, nullptr},
+    {dna3::units::blendShapeChannelIdTable, dna3::objects::BlendShapeChannel, AddressSpace::BlendShapeWeight, nullptr},
+    {dna3::units::animatedMapIdTable, dna3::objects::AnimatedMap, AddressSpace::AnimatedMap, nullptr},
+    {dna3::units::meshRegionIdTable, dna3::objects::MeshRegion, AddressSpace::Mask, nullptr},
+    {dna3::units::meshIdTable, dna3::objects::Mesh, AddressSpace::RestGeometry, nullptr},
+    {dna3::units::mlOperationIdTable, dna3::objects::MLOperation, AddressSpace::Intermediate, &kMLOperationWidths},
+};
+
+// The space a table of `space` takes a block of an object in beside, as kIdTables states; `space` itself beside none.
+inline AddressSpace companionOf(AddressSpace space) {
+    if (space == AddressSpace::Transform) {
+        return AddressSpace::WorldTransform;
+    }
+    return (space == AddressSpace::RestGeometry) ? AddressSpace::SkinnedGeometry : space;
+}
+
+// A column in place, valid while its unit stays resident.
+template<typename T>
+ConstArrayView<T> viewOf(n2io::Buffer<const T> buffer) {
+    N2IO_IGNORE_USELESS_CAST_PUSH
+    return ConstArrayView<T>{buffer.data(), static_cast<std::size_t>(buffer.length())};
+    N2IO_IGNORE_USELESS_CAST_POP
+}
+
+inline n2io::Buffer<const PersistentId> idsOf(const Fragment& fragment, ObjectType kind, std::uint32_t lod) {
+    if (kind == dna3::objects::RawControl) {
+        return fragment.rawControls(lod).ids();
+    }
+    if (kind == dna3::objects::GUIControl) {
+        return fragment.guiControls(lod).ids();
+    }
+    if (kind == dna3::objects::PSDControl) {
+        return fragment.psdControls(lod).ids();
+    }
+    if (kind == dna3::objects::MLControl) {
+        return fragment.mlControls(lod).ids();
+    }
+    if (kind == dna3::objects::RBFControl) {
+        return fragment.rbfControls(lod).ids();
+    }
+    if (kind == dna3::objects::ExtensionControl) {
+        return fragment.extensionControls(lod).ids();
+    }
+    if (kind == dna3::objects::Joint) {
+        return fragment.joints(lod).ids();
+    }
+    if (kind == dna3::objects::BlendShapeChannel) {
+        return fragment.blendShapeChannels(lod).ids();
+    }
+    if (kind == dna3::objects::AnimatedMap) {
+        return fragment.animatedMaps(lod).ids();
+    }
+    if (kind == dna3::objects::MeshRegion) {
+        return fragment.meshRegions(lod).ids();
+    }
+    if (kind == dna3::objects::MLOperation) {
+        return fragment.mlOperations(lod).ids();
+    }
+    return fragment.meshes(lod).ids();
+}
+
+// How the composition a Configuration names stands in the resident fragments: a null id names none;
+// Held, the compositions table of the fragment the id names is loaded and keys it; Pending, a compositions
+// table that fragment lists is not loaded, so the pairing it stores is not read yet; Absent, the fragment is
+// not resident, its lookup finds no table or the table keys no such id.
+enum class CompositionState : std::uint8_t {
+    None,
+    Held,
+    Pending,
+    Absent
+};
+
+inline CompositionState compositionStateOf(const DNA& dna, PersistentId composition) {
+    if (composition == PersistentId{}) {
+        return CompositionState::None;
+    }
+    const Fragment* holder = dna.find(composition.assetId(), composition.fragmentId());
+    if (holder == nullptr) {
+        return CompositionState::Absent;
+    }
+    n2io::Unit table;
+    if (!unitReadable(*holder, dna3::units::compositionIdTable, &table)) {
+        return CompositionState::Pending;
+    }
+    if (!table) {
+        return CompositionState::Absent;
+    }
+    return (holder->compositions().ids().slot(composition) != n2io::kInvalidSlot) ? CompositionState::Held
+                                                                                  : CompositionState::Absent;
+}
+
+// Whether a fragment of `asset` is on the rig's LOD axis, read at the rig's own LODs with no LOD map of a
+// composition: every fragment with no composition, the composing asset's under one.
+inline bool onRigAxis(PersistentId composition, AssetId asset) {
+    return (composition == PersistentId{}) || (asset == composition.assetId());
+}
+
+// The member assets the composition `holder` keys names, each once: the asset of every part its attachments and
+// correspondences name and every asset it stores a LOD map of, of its own database, but the composing one.
+inline void memberAssetsOf(const Fragment& holder, PersistentId composition, Vector<AssetId>* members) {
+    const auto compositions = holder.compositions();
+    const n2io::LengthType slot = compositions.ids().slot(composition);
+    const auto add = [composition, members](AssetId asset) {
+        if ((asset != composition.assetId()) && (std::find(members->begin(), members->end(), asset) == members->end())) {
+            members->push_back(asset);
+        }
+    };
+    const n2io::Buffer<n2io::Buffer<const PersistentId>> parts[] = {compositions.attachmentParentPartIds(),
+                                                                    compositions.attachmentChildPartIds(),
+                                                                    compositions.followerPartIds(),
+                                                                    compositions.providerPartIds()};
+    for (const auto& column : parts) {
+        if (slot >= column.length()) {
+            continue;
+        }
+        const n2io::Buffer<const PersistentId> cells = column[slot];
+        for (n2io::LengthType c = 0u; c < cells.length(); ++c) {
+            const PersistentId part = cells[c];
+            if ((part != PersistentId{}) && (part.databaseId() == composition.databaseId())) {
+                add(part.assetId());
+            }
+        }
+    }
+    const auto listed = compositions.memberAssetIds();
+    if (slot < listed.length()) {
+        const n2io::Buffer<const AssetId> assets = listed[slot];
+        for (n2io::LengthType a = 0u; a < assets.length(); ++a) {
+            add(assets[a]);
+        }
+    }
+}
+
+// The LOD count a descriptor declares, held to the ceiling DNA3 holds a declared LOD axis to: a bound on what the
+// rig and its modules size, index or scan by a number of LODs - its pairings, its plans and every span a chunk states -
+// and no verdict on the file. The one read of the stored number of LODs, for a caller that has asked
+// `descriptorReadable`.
+inline std::uint32_t numDeclaredLODsOf(dna3::Descriptor<dna3::ReadOnly> descriptor) {
+    return std::min<std::uint32_t>(descriptor.numLODs(), dna3::kMaxNumLODs);
+}
+
+// The LOD count a fragment declares, zero where its descriptor is not readable.
+inline std::uint32_t numDeclaredLODsOf(const Fragment& fragment) {
+    return descriptorReadable(fragment) ? numDeclaredLODsOf(fragment.descriptor()) : 0u;
+}
+
+// The largest LOD count a resident fragment declares, among those of `asset` or, with `any`, among all.
+inline std::uint32_t numDeclaredLODsOf(const DNA& dna, bool any, AssetId asset) {
+    std::uint32_t declared = 0u;
+    for (const Fragment* fragment : dna.fragments()) {
+        if (any || (fragment->assetId() == asset)) {
+            declared = std::max(declared, numDeclaredLODsOf(*fragment));
+        }
+    }
+    return declared;
+}
+
+// The rig's LOD count is the largest one a resident fragment on its axis declares, so no LOD of one is out
+// of the rig's reach whatever the order they were attached in: a fragment may leave the declaration to
+// another.
+inline std::uint32_t numLODsOf(const DNA& dna, PersistentId composition) {
+    return numDeclaredLODsOf(dna, composition == PersistentId{}, composition.assetId());
+}
+
+}  // namespace rl5

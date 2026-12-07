@@ -281,7 +281,7 @@ public:
                 const auto jointOutputIndices = source->getRBFPoseJointOutputIndices(pi);
                 const auto jointOutputIndicesCount = jointOutputIndices.size();
                 rbfPoseJointOutputValues[pi].resize(jointOutputIndices.size(), 0.0f);
-                for (std::uint16_t oi = {}; oi < jointOutputIndicesCount; ++oi) {
+                for (std::size_t oi = {}; oi < jointOutputIndicesCount; ++oi) {
                     const auto outputIndex = jointOutputIndices[oi];
                     const auto jointIndex = static_cast<std::uint16_t>(outputIndex / 9);
                     // RBF pose joint output attribute of a joint the DNA does not declare.
@@ -326,7 +326,7 @@ public:
         for (std::uint16_t pi = {}; pi < poseCount; ++pi) {
             const auto poseControlIndices = source->getRBFPoseOutputControlIndices(pi);
             for (const auto inputIndex : poseControlIndices) {
-                for (std::uint16_t bi = {}; bi < bscCount; ++bi) {
+                for (std::size_t bi = {}; bi < bscCount; ++bi) {
                     if (bscInputIndices[bi] == inputIndex) {
                         rbfBlendShapeChannelOutputIndices[pi].push_back(bscOutputIndices[bi]);
                     }
@@ -349,7 +349,7 @@ public:
         for (std::uint16_t pi = {}; pi < poseCount; ++pi) {
             const auto poseControlIndices = source->getRBFPoseOutputControlIndices(pi);
             for (const auto inputIndex : poseControlIndices) {
-                for (std::uint16_t ai = {}; ai < amCount; ++ai) {
+                for (std::size_t ai = {}; ai < amCount; ++ai) {
                     if (amInputIndices[ai] == inputIndex) {
                         rbfAnimatedMapOutputIndices[pi].push_back(amOutputIndices[ai]);
                     }

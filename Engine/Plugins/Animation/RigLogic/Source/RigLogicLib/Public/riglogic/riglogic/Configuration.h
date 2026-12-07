@@ -14,8 +14,9 @@ enum class CalculationType : std::uint8_t {
     SSE = 1,       ///< vectorized (SSE) CPU algorithm
     AVX = 2,       ///< vectorized (AVX) CPU algorithm (RigLogic must be built with AVX support,
                    ///< otherwise it falls back to using the Scalar version)
-    AVX512F = 5,   ///< vectorized (AVX-512F) CPU algorithm (RigLogic must be built with AVX-512F
-                   ///< support, otherwise it falls back to AVX / SSE / Scalar)
+    AVX512F = 5,   ///< vectorized (AVX-512) CPU algorithm (RigLogic must be built with AVX-512 support
+                   ///< and the CPU must have AVX-512 F, CD, BW, DQ and VL, otherwise it falls back to
+                   ///< using the Scalar version)
     NEON = 3,      ///< vectorized (NEON) CPU algorithm (RigLogic must be built with NEON support,
                    ///< otherwise it falls back to using the Scalar version)
     AnyVector = 4  ///< Pick any available vectorization
@@ -34,9 +35,11 @@ enum class FloatingPointType : std::uint8_t {
 
     `Precise` (the default) is bit-reproducible across machines. `Fast` opts into relaxed
     FP contraction (FMA fusion where the build's codegen flags allow it); it requires a
-    binary built with RL_BUILD_WITH_FAST=ON and otherwise falls back to `Precise`. The
-    model is orthogonal to the calculation type - Fast uses the same instruction set and
-    needs no additional CPU capability. Results may differ at rounding-error scale.
+    binary built with RL_BUILD_WITH_FAST=ON by a compiler that has TRiMD's floating point
+    model regions (GCC, Clang, MSVC from VS 2022); in every other binary a `Fast` request
+    evaluates as `Precise`, which Stats reports. The model is orthogonal to the calculation
+    type - Fast uses the same instruction set and needs no additional CPU capability.
+    Results may differ at rounding-error scale.
 */
 enum class FloatingPointModel : std::uint8_t {
     Precise,

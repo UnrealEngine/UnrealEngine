@@ -6,6 +6,8 @@
 #include "rdf/RigDefinitionStreamWriterStatus.h"
 #include "rdf/WriterImpl.h"
 
+#include <trio/utils/FailurePreservingStreamWrapper.h>
+
 namespace rdf {
 
 class RigDefinitionJSONStreamWriterImpl : public WriterImpl<RigDefinitionJSONStreamWriter>, RigDefinitionStreamWriterStatus {
@@ -15,7 +17,7 @@ public:
     void write() override;
 
 private:
-    BoundedIOStream* stream;
+    trio::FailurePreservingStreamWrapper stream;
     std::uint32_t indentWidth;
 };
 

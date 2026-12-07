@@ -1,0 +1,504 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "riglogic5/compiledunits/CompiledMetadataCheck.h"
+
+#include "riglogic5/compiledunits/CompiledMetadataReader.h"
+#include "riglogic5/compiledunits/CompiledTables.h"
+#include "riglogic5/compiledunits/CompiledUnitWriter.h"
+#include "riglogic5/compiledunits/CompiledUnitsSchema.h"
+#include "riglogic5/riglogic/Slots.h"
+#include "riglogic5/sources/IdTables.h"
+#include "riglogic5/system/simd/Detect.h"
+#include "riglogic5/system/simd/Utils.h"
+
+#include <dna3/ExtensionImpl.h>
+#include <dna3/Fragment.h>
+#include <dna3/SchemaTypeList.h>
+
+#include <n2io/Flags.h>
+#include <n2io/Insert.h>
+#include <n2io/Manifest.h>
+
+#include <algorithm>
+#include <cstring>
+#include <limits>
+#include <type_traits>
+
+namespace rl5 {
+
+namespace impl {
+
+namespace {
+
+constexpr std::uint32_t kHalfFloatToggle = 1u << 0u;
+
+// The bits of ModuleMetadata::blockLayout that each name a block height.
+constexpr std::uint32_t kBlockHeightBits = 0xFFu;
+
+}  // namespace
+
+static_assert(std::is_same<SourceTypes, CompiledUnitsClosures::Types>::value, "SourceTypes is the closures' Types");
+static_assert(std::is_same<CompiledUnitsGraph::Bits, CompiledUnitsClosures::Bits>::value,
+              "a module's closure is the closures' Bits");
+
+SourceTypes compiledSourceTypes(UnitType compiled) {
+    return compiledSourceTypesOf<format::CompiledUnitsSchema>(compiled);
+}
+
+bool compiledKeyedTable(UnitType type) {
+    return CompiledUnitsClosures::keyedTable(type);
+}
+
+CompiledSources::CompiledSources() :
+    formed{false} {
+}
+
+bool CompiledSources::madeFrom(const Module& sourceModule, UnitType type) const {
+    const std::size_t rank = CompiledUnitsClosures::rankOf(type);
+    return (rank != CompiledUnitsClosures::kNumTypes) && sourceModule.closure.holds(rank);
+}
+
+CompiledSources compiledSources(ConstArrayView<ModuleInstance> modules) {
+    using Closures = CompiledUnitsClosures;
+    CompiledSources sources;
+    Closures::Bits sourceTypes{};
+    for (const ModuleInstance& registered : modules) {
+        const UnitType compiled = registered.computeModule->metadata().compiledUnitType;
+        const auto entered = [compiled](const CompiledSources::Module& m) { return m.compiledUnitType == compiled; };
+        if (!n2io::impl::UnitTypeIn<CompiledUnitsDelta::Units>::holds(compiled) ||
+            std::any_of(sources.modules.begin(), sources.modules.end(), entered)) {
+            continue;
+        }
+        const Closures::Closure closure = Closures::closureOf(compiled);
+        sources.modules.push_back(CompiledSources::Module{compiled, closure.numSourceTypes, closure.sources});
+        sourceTypes = joined(sourceTypes, closure.sources, WordIndices<Closures::kWords>{});
+    }
+    for (std::size_t rank = 0u; rank < Closures::kNumTypes; ++rank) {
+        if (sourceTypes.holds(rank)) {
+            sources.types.push_back(Closures::kRising[rank]);
+        }
+    }
+    sources.formed = true;
+    return sources;
+}
+
+const ModuleInstance* compiledModuleOf(ConstArrayView<ModuleInstance> modules, UnitType compiledUnitType) {
+    for (const ModuleInstance& instance : modules) {
+        const UnitType stated = instance.computeModule->metadata().compiledUnitType;
+        if ((stated != UnitType{}) && (stated == compiledUnitType)) {
+            return &instance;
+        }
+    }
+    return nullptr;
+}
+
+namespace {
+
+bool sourceType(ConstArrayView<UnitType> sourceTypes, UnitType type) {
+    return std::binary_search(sourceTypes.begin(), sourceTypes.end(), type);
+}
+
+bool keyBefore(const format::CompiledSource& a, const format::CompiledSource& b) {
+    if (a.type != b.type) {
+        return a.type < b.type;
+    }
+    if (a.version != b.version) {
+        return a.version < b.version;
+    }
+    return a.id < b.id;
+}
+
+CompiledUnitResidence residenceOf(const n2io::Index* entry) {
+    if (entry == nullptr) {
+        return CompiledUnitResidence::Unlisted;
+    }
+    return (entry->status() == n2io::UnitStatus::Ready) ? CompiledUnitResidence::Ready : CompiledUnitResidence::NotReady;
+}
+
+bool sameFloat(float a, float b) {
+    return std::memcmp(&a, &b, sizeof(float)) == 0;
+}
+
+bool unitlessBefore(const format::CompiledUnitlessId& a, const format::CompiledUnitlessId& b) {
+    return (a.compiledUnitType != b.compiledUnitType) ? (a.compiledUnitType < b.compiledUnitType) : (a.id < b.id);
+}
+
+// The unit versions the manifest lists units of `type` at, of any fragment, read at the first and the last entry of the
+// type's one sorted span: `numVersions` 0 where it lists none, 1 where the two agree (`version`), 2 where they differ, a
+// version twin no dump writes (each writes its compiled units at version 0). Two lookups, whatever the type's entries.
+struct ListedVersions {
+    std::uint32_t numVersions;
+    n2io::VersionType version;
+};
+
+ListedVersions listedVersionsOf(const n2io::IndexTable& table, UnitType type) {
+    const n2io::LengthType length = table.indices.length();
+    n2io::Index key{};
+    key.type = type;
+    const n2io::LengthType first = table.lowerBound(key, length);
+    if ((first == length) || (table.indices[first].type != type)) {
+        return ListedVersions{0u, n2io::VersionType{}};
+    }
+    key.version = std::numeric_limits<n2io::VersionType>::max();
+    key.assetId = std::numeric_limits<n2io::AssetId>::max();
+    key.fragmentId = std::numeric_limits<n2io::FragmentId>::max();
+    key.id = std::numeric_limits<n2io::UnitId>::max();
+    const n2io::LengthType past = table.upperBound(key, first, length);
+    const n2io::VersionType version = table.indices[first].version;
+    return ListedVersions{(table.indices[past - 1u].version == version) ? 1u : 2u, version};
+}
+
+// A unitless id naming no listed module, past `fragment`'s unit id span, not behind the one before it in key order, or
+// at which the manifest lists a unit of its type (Ready or not), is Damaged, and so is one of a type the manifest lists
+// at two unit versions: each id is looked up by its exact key.
+Result checkUnitlessIds(const Fragment& fragment, const CompiledMetadataView& view) {
+    const ConstArrayView<format::CompiledModule> listed = view.modules;
+    const n2io::IndexTable* table = n2io::indexTableOf(dna3::ext::image(&fragment));
+    const ConstArrayView<format::CompiledUnitlessId> unitless = view.unitlessIds;
+    const n2io::UnitId span = (unitless.size() == 0u) ? 0u : fragment.unitIdSpan();
+    ListedVersions versions{0u, n2io::VersionType{}};
+    for (std::size_t i = 0u; i < unitless.size(); ++i) {
+        const format::CompiledUnitlessId& at = unitless[i];
+        const bool named = std::any_of(listed.begin(), listed.end(), [&at](const format::CompiledModule& listedModule) {
+            return listedModule.compiledUnitType == at.compiledUnitType;
+        });
+        if (!named || (at.id >= span) || ((i != 0u) && !unitlessBefore(unitless[i - 1u], at))) {
+            return compiledUnitRefused(CompilationStatus::Damaged);
+        }
+        if ((i == 0u) || (unitless[i - 1u].compiledUnitType != at.compiledUnitType)) {
+            versions = listedVersionsOf(*table, at.compiledUnitType);
+        }
+        const bool held = (versions.numVersions == 1u) && (table->get(n2io::UnitKey{at.compiledUnitType, versions.version, at.id},
+                                                                      fragment.assetId(),
+                                                                      fragment.fragmentId()) != nullptr);
+        if ((versions.numVersions > 1u) || held) {
+            return compiledUnitRefused(CompilationStatus::Damaged);
+        }
+    }
+    return Status::Ok;
+}
+
+// A slot table past `fragment`'s unit id span, of no address space, or not behind the one before it in key order is
+// Damaged; a length of zero is a table of no object. Each length is the rig's to hold against the id table it reads.
+Result checkSlotTables(const Fragment& fragment, const CompiledMetadataView& view) {
+    const ConstArrayView<format::CompiledSlotTable> tables = view.slotTables;
+    const n2io::UnitId span = (tables.size() == 0u) ? 0u : fragment.unitIdSpan();
+    for (std::size_t i = 0u; i < tables.size(); ++i) {
+        const format::CompiledSlotTable& table = tables[i];
+        if ((table.unitId >= span) || (spaceIndex(table.space) >= kNumAddressSpaces) ||
+            ((i != 0u) && !slotTableBefore(tables[i - 1u], table))) {
+            return compiledUnitRefused(CompilationStatus::Damaged);
+        }
+    }
+    return Status::Ok;
+}
+
+// Whether the manifest lists a unit of `compiledUnitType` of `fragment` at an id below `numIds`: one pass over the type's
+// index entries to the first such, with no lookup an entry, so a type listed at many forged versions costs its entries
+// once. A unit a version twin of another counts, though the restore's lookup by id reads it as none: no dump writes
+// twins, and a type whose every unit is one is then held as one listing a unit.
+bool listsCompiledUnit(const Fragment& fragment, UnitType compiledUnitType, std::uint32_t numIds) {
+    const n2io::IndexTable* table = n2io::indexTableOf(dna3::ext::image(&fragment));
+    const n2io::LengthType length = table->indices.length();
+    n2io::Index first{};
+    first.type = compiledUnitType;
+    for (n2io::LengthType i = table->lowerBound(first, length); (i < length) && (table->indices[i].type == compiledUnitType);
+         ++i) {
+        const n2io::Index& entry = table->indices[i];
+        if ((entry.assetId == fragment.assetId()) && (entry.fragmentId == fragment.fragmentId()) && (entry.id < numIds)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// More modules than the schema declares compiled unit types, or one listed twice, is Damaged ahead of any other finding,
+// bounding the walks over them. A listed module `modules` does not register is passed over; one it registers whose
+// compiled unit `fragment`'s manifest lists at an id a restore reads (listsCompiledUnit) is held to its compiled format
+// (Build): a module listed with no unit has none read, so it stops no restore of another's. A block layout not the rig's
+// is no finding here: listedModuleStatus decides whether that module's units alone restore.
+Result checkModules(const Fragment& fragment,
+                    ConstArrayView<format::CompiledModule> listed,
+                    ConstArrayView<ModuleInstance> modules) {
+    if (listed.size() > CompiledUnitTypes::kNumTypes) {
+        return compiledUnitRefused(CompilationStatus::Damaged);
+    }
+    for (std::size_t i = 0u; i < listed.size(); ++i) {
+        for (std::size_t j = 0u; j < i; ++j) {
+            if (listed[j].compiledUnitType == listed[i].compiledUnitType) {
+                return compiledUnitRefused(CompilationStatus::Damaged);
+            }
+        }
+    }
+    // A unit of the fragment sits below its unit id span, so the chunks bound the ids a restore reads alone.
+    const auto numIds = static_cast<std::uint32_t>(
+        std::min<std::size_t>(lodSetsOf(fragment).numChunks(), std::numeric_limits<std::uint32_t>::max()));
+    for (const format::CompiledModule& entry : listed) {
+        const ModuleInstance* registered = compiledModuleOf(modules, entry.compiledUnitType);
+        if ((registered == nullptr) || !listsCompiledUnit(fragment, entry.compiledUnitType, numIds)) {
+            continue;
+        }
+        const ModuleMetadata metadata = registered->computeModule->metadata();
+        if (metadata.compiledFormat != entry.compiledFormat) {
+            return compiledUnitRefused(CompilationStatus::Build);
+        }
+    }
+    return Status::Ok;
+}
+
+Result checkConfiguration(const format::CompiledMetadataUnit& unit, const Configuration& config) {
+    const bool same = (unit.floatingPointType == getActiveFeatures(config.cpu).floatingPointType) &&
+                      (unit.rotationType == config.rotationType) &&
+                      sameFloat(unit.translationPruningThreshold, config.translationPruningThreshold) &&
+                      sameFloat(unit.rotationPruningThreshold, config.rotationPruningThreshold) &&
+                      sameFloat(unit.scalePruningThreshold, config.scalePruningThreshold) &&
+                      (unit.guiMapping == config.guiMapping);
+    return same ? Result{Status::Ok} : compiledUnitRefused(CompilationStatus::Configuration);
+}
+
+// A listed module `modules` registers whose compiled unit type's schema closure is empty, or holds no place in it, is
+// Source: no edit would stale its unit.
+Result checkSources(const Fragment& fragment,
+                    const CompiledMetadataView& view,
+                    ConstArrayView<ModuleInstance> modules,
+                    const CompiledSources& closures) {
+    for (const format::CompiledModule& listed : view.modules) {
+        if (compiledModuleOf(modules, listed.compiledUnitType) == nullptr) {
+            continue;
+        }
+        const auto sourceModule =
+            std::find_if(closures.modules.begin(), closures.modules.end(), [&listed](const CompiledSources::Module& candidate) {
+                return candidate.compiledUnitType == listed.compiledUnitType;
+            });
+        if ((sourceModule == closures.modules.end()) || (sourceModule->numSourceTypes == 0u)) {
+            return compiledUnitRefused(CompilationStatus::Source);
+        }
+    }
+    const ConstArrayView<format::CompiledSource> sources = view.sources;
+    const ConstArrayView<UnitType> sourceTypes = closures.types.view();
+    const n2io::IndexTable* table = n2io::indexTableOf(dna3::ext::image(&fragment));
+    std::size_t recorded = 0u;
+    for (std::size_t i = 0u; i < sources.size(); ++i) {
+        const format::CompiledSource& source = sources[i];
+        if ((i != 0u) && !keyBefore(sources[i - 1u], source)) {
+            return compiledUnitRefused(CompilationStatus::Source);
+        }
+        if (!sourceType(sourceTypes, source.type)) {
+            continue;
+        }
+        ++recorded;
+        const n2io::Index* entry =
+            table->get(n2io::UnitKey{source.type, source.version, source.id}, fragment.assetId(), fragment.fragmentId());
+        if ((entry == nullptr) || ((entry->flags & n2io::flags::Dirty) != 0u) || (entry->hash != source.hash)) {
+            return compiledUnitRefused(CompilationStatus::Source);
+        }
+    }
+    std::size_t held = 0u;
+    for (n2io::LengthType i = 0u; i < table->indices.length(); ++i) {
+        const n2io::Index& entry = table->indices[i];
+        if ((entry.assetId == fragment.assetId()) && (entry.fragmentId == fragment.fragmentId()) &&
+            sourceType(sourceTypes, entry.type)) {
+            ++held;
+        }
+    }
+    return (held == recorded) ? Result{Status::Ok} : compiledUnitRefused(CompilationStatus::Source);
+}
+
+}  // namespace
+
+CompiledModuleSet::CompiledModuleSet(const Modules& table, const Configuration& config, MemoryResource* memRes_) :
+    memRes{memRes_},
+    modules{memRes_} {
+    ModuleInstances::create(table, config, &modules, memRes);
+}
+
+CompiledModuleSet::~CompiledModuleSet() {
+    ModuleInstances::destroy(modules, memRes);
+}
+
+ConstArrayView<ModuleInstance> CompiledModuleSet::instances() const {
+    return ConstArrayView<ModuleInstance>{modules.data(), modules.size()};
+}
+
+std::uint32_t compiledBuildToggles() {
+    std::uint32_t toggles = 0u;
+#ifdef RL5_BUILD_WITH_HALF_FLOATS
+    toggles |= kHalfFloatToggle;
+#endif
+#ifdef RL5_BUILD_WITH_XYZ_ROTATION_ORDER
+    toggles |= 1u << 1u;
+#endif
+#ifdef RL5_BUILD_WITH_XZY_ROTATION_ORDER
+    toggles |= 1u << 2u;
+#endif
+#ifdef RL5_BUILD_WITH_YXZ_ROTATION_ORDER
+    toggles |= 1u << 3u;
+#endif
+#ifdef RL5_BUILD_WITH_YZX_ROTATION_ORDER
+    toggles |= 1u << 4u;
+#endif
+#ifdef RL5_BUILD_WITH_ZXY_ROTATION_ORDER
+    toggles |= 1u << 5u;
+#endif
+#ifdef RL5_BUILD_WITH_ZYX_ROTATION_ORDER
+    toggles |= 1u << 6u;
+#endif
+    return toggles;
+}
+
+std::uint32_t compiledBuildNeeds(const Configuration& config) {
+    return (getActiveFeatures(config.cpu).floatingPointType == FloatingPointType::HalfFloat) ? kHalfFloatToggle : 0u;
+}
+
+CompiledUnitResidence compiledMetadataOf(const Fragment& fragment, ConstArrayView<char>* bytes) {
+    const n2io::ResidentImage* image = dna3::ext::image(&fragment);
+    const n2io::Index* entry =
+        n2io::indexTableOf(image)->get(units::compiledMetadata, 0u, fragment.assetId(), fragment.fragmentId());
+    const CompiledUnitResidence residence = residenceOf(entry);
+    if (residence == CompiledUnitResidence::Ready) {
+        // A unit at another unit version is read as none: its layout is not this one.
+        *bytes = (entry->version == format::CompiledMetadataUnit::version())
+                     ? ConstArrayView<char>{image->get(entry->offset(image->get(0))), static_cast<std::size_t>(entry->size)}
+                     : ConstArrayView<char>{};
+    }
+    return residence;
+}
+
+CompiledUnitResidence compiledUnitOf(const Fragment& fragment, UnitType compiledUnitType, n2io::UnitId id) {
+    return residenceOf(
+        n2io::indexTableOf(dna3::ext::image(&fragment))->get(compiledUnitType, id, fragment.assetId(), fragment.fragmentId()));
+}
+
+n2io::UnitKey slotTableKeyOf(const format::CompiledSlotTable& table, n2io::VersionType fileVersion) {
+    for (const IdTable& idTable : kIdTables) {
+        const bool space = (idTable.space == table.space) || (companionOf(idTable.space) == table.space);
+        if ((idTable.kind != table.objectType) || !space) {
+            continue;
+        }
+        n2io::VersionType version{};
+        if (!selectedUnitVersion<dna3::format::DNASchema>(idTable.unitType, fileVersion, &version)) {
+            return n2io::UnitKey{};
+        }
+        return n2io::UnitKey{idTable.unitType, version, table.unitId};
+    }
+    return n2io::UnitKey{};
+}
+
+CheckedCompiledMetadata checkCompiledMetadata(const Fragment& fragment,
+                                              ConstArrayView<char> bytes,
+                                              ConstArrayView<ModuleInstance> modules,
+                                              const CompiledSources& sources,
+                                              const Configuration& config) {
+    CheckedCompiledMetadata checked{Result{}, CompiledMetadataView{}};
+    const CompiledMetadataView& view = checked.view;
+    if (!readCompiledMetadata(bytes, &checked.view)) {
+        checked.result = compiledUnitRefused(CompilationStatus::Damaged);
+        return checked;
+    }
+    if ((view.unit->buildToggles & ~compiledBuildToggles()) != 0u) {
+        checked.result = compiledUnitRefused(CompilationStatus::Build);
+        return checked;
+    }
+    Result& result = checked.result;
+    result = checkModules(fragment, view.modules, modules);
+    if (result.status == Status::Ok) {
+        result = checkConfiguration(*view.unit, config);
+    }
+    if (result.status == Status::Ok) {
+        result = checkSources(fragment, view, modules, sources);
+    }
+    if (result.status == Status::Ok) {
+        result = checkUnitlessIds(fragment, view);
+    }
+    if (result.status == Status::Ok) {
+        result = checkSlotTables(fragment, view);
+    }
+    return checked;
+}
+
+CompilationStatus listedModuleStatus(const CompiledMetadataView& view, const ModuleMetadata& stated) {
+    const auto listed = std::find_if(view.modules.begin(), view.modules.end(), [&stated](const format::CompiledModule& record) {
+        return (record.compiledUnitType == stated.compiledUnitType) && (record.compiledFormat == stated.compiledFormat);
+    });
+    if (listed == view.modules.end()) {
+        return CompilationStatus::Damaged;
+    }
+    if (listed->blockLayout == stated.blockLayout) {
+        return CompilationStatus::Ok;
+    }
+    const std::uint32_t dumped = listed->blockLayout;
+    const std::uint32_t walked = stated.blockLayout;
+    const bool walks =
+        ((dumped & ~walked & kBlockHeightBits) == 0u) && ((dumped & ~kBlockHeightBits) == (walked & ~kBlockHeightBits));
+    return walks ? CompilationStatus::NarrowerBlockLayout : CompilationStatus::BlockLayout;
+}
+
+ListedForm listedModule(const Fragment& fragment,
+                        bool read,
+                        const CheckedCompiledMetadata& checked,
+                        const ModuleMetadata& stated) {
+    const ListedForm nothing{UnitRepresentation::Source, CompilationStatus::Ok};
+    if ((stated.compiledUnitType == UnitType{}) || !read) {
+        return nothing;
+    }
+    const CompilationStatus listed = checked.result ? listedModuleStatus(checked.view, stated) : CompilationStatus::Damaged;
+    if (listed != CompilationStatus::Damaged) {
+        const bool restores = (listed == CompilationStatus::Ok) || (listed == CompilationStatus::NarrowerBlockLayout);
+        return ListedForm{restores ? UnitRepresentation::Compiled : UnitRepresentation::Source, listed};
+    }
+    const std::uint32_t numIds = numCompiledIdsOf(lodSetsOf(fragment).numChunks(), fragment);
+    if (!listsCompiledUnit(fragment, stated.compiledUnitType, numIds)) {
+        return nothing;
+    }
+    return ListedForm{UnitRepresentation::Source, checked.result ? listed : static_cast<CompilationStatus>(checked.result.data)};
+}
+
+bool listsUnitless(const CompiledMetadataView& view, UnitType compiledUnitType, n2io::UnitId id) {
+    return std::binary_search(view.unitlessIds.begin(),
+                              view.unitlessIds.end(),
+                              format::CompiledUnitlessId{compiledUnitType, id},
+                              unitlessBefore);
+}
+
+const format::CompiledSlotTable* listedSlotTable(const CompiledMetadataView& view,
+                                                 n2io::UnitId unitId,
+                                                 n2io::ObjectType objectType,
+                                                 AddressSpace space) {
+    const format::CompiledSlotTable key{unitId, objectType, space, 0u, 0u, 0u};
+    const format::CompiledSlotTable* at = std::lower_bound(view.slotTables.begin(), view.slotTables.end(), key, slotTableBefore);
+    return ((at != view.slotTables.end()) && !slotTableBefore(key, *at)) ? at : nullptr;
+}
+
+std::uint32_t numCompiledIdsOf(std::size_t numChunks, const Fragment& fragment) {
+    return static_cast<std::uint32_t>(std::min<std::size_t>(numChunks, fragment.unitIdSpan()));
+}
+
+CompiledIdCoverage compiledIdCoverage(const Fragment& fragment,
+                                      const CompiledMetadataView* view,
+                                      UnitType compiledUnitType,
+                                      std::uint32_t numIds) {
+    const n2io::IndexTable* table = n2io::indexTableOf(dna3::ext::image(&fragment));
+    const n2io::LengthType length = table->indices.length();
+    n2io::Index first{};
+    first.type = compiledUnitType;
+    std::uint32_t numHeld = 0u;
+    for (n2io::LengthType i = table->lowerBound(first, length); (i < length) && (table->indices[i].type == compiledUnitType);
+         ++i) {
+        const n2io::Index& entry = table->indices[i];
+        // An id the version-agnostic lookup refuses (version twins) holds no unit, as the restore reads it.
+        const bool own =
+            (entry.assetId == fragment.assetId()) && (entry.fragmentId == fragment.fragmentId()) && (entry.id < numIds);
+        numHeld += (own && (table->get(compiledUnitType, entry.id, entry.assetId, entry.fragmentId) == &entry)) ? 1u : 0u;
+    }
+    std::uint32_t numUnitless = 0u;
+    if (view != nullptr) {
+        for (const format::CompiledUnitlessId& unitless : view->unitlessIds) {
+            numUnitless += ((unitless.compiledUnitType == compiledUnitType) && (unitless.id < numIds)) ? 1u : 0u;
+        }
+    }
+    return CompiledIdCoverage{listsCompiledUnit(fragment, compiledUnitType, numIds), (numHeld + numUnitless) == numIds};
+}
+
+}  // namespace impl
+
+}  // namespace rl5

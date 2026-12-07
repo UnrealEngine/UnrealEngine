@@ -9,9 +9,9 @@
     #define TRIMD_ENABLE_AVX
 #endif  // GS_BUILD_WITH_AVX
 
-#if defined(GS_BUILD_WITH_SSE) && !defined(TRIMD_ENABLE_SSE)
+#if (defined(GS_BUILD_WITH_SSE) || defined(GS_BUILD_WITH_AVX)) && !defined(TRIMD_ENABLE_SSE)
     #define TRIMD_ENABLE_SSE
-#endif  // GS_BUILD_WITH_SSE
+#endif  // GS_BUILD_WITH_SSE || GS_BUILD_WITH_AVX
 
 #include <trimd/TRiMD.h>
 

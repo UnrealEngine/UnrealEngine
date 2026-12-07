@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <vector>
 #ifdef _MSC_VER
     #pragma warning(pop)
@@ -18,10 +19,20 @@
 
 namespace tersetests {
 
+// Holds any amount written unless given a capacity, past which a write moves only the bytes up to it; a read moves the
+// bytes up to the end of the data. Every transfer is tallied, so a test can pin that none followed a short one.
 struct FakeStream {
 
     FakeStream() :
-        position{} {
+        capacity{std::numeric_limits<std::size_t>::max()},
+        position{},
+        transfers{} {
+    }
+
+    explicit FakeStream(std::size_t capacity_) :
+        capacity{capacity_},
+        position{},
+        transfers{} {
     }
 
     void open() {
@@ -48,6 +59,7 @@ struct FakeStream {
     }
 
     std::size_t read(char* buffer, std::size_t size) {
+        ++transfers;
         const std::size_t bytesAvailable = data.size() - position;
         const std::size_t bytesToRead = std::min(bytesAvailable, size);
         if (bytesToRead == 0ul) {
@@ -59,13 +71,18 @@ struct FakeStream {
     }
 
     std::size_t write(const char* buffer, std::size_t size) {
-        std::size_t available = data.size() - position;
-        if (available < size) {
-            data.resize(data.size() + (size - available));
+        ++transfers;
+        const std::size_t bytesToWrite = (position < capacity) ? std::min(capacity - position, size) : 0ul;
+        if (bytesToWrite == 0ul) {
+            return 0ul;
         }
-        std::memcpy(&data[position], buffer, size);
-        position += size;
-        return size;
+        std::size_t available = data.size() - position;
+        if (available < bytesToWrite) {
+            data.resize(data.size() + (bytesToWrite - available));
+        }
+        std::memcpy(&data[position], buffer, bytesToWrite);
+        position += bytesToWrite;
+        return bytesToWrite;
     }
 
     std::uint64_t size() {
@@ -73,7 +90,9 @@ struct FakeStream {
     }
 
     std::vector<char> data;
+    std::size_t capacity;
     std::size_t position;
+    std::size_t transfers;
 };
 
 }  // namespace tersetests

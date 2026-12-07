@@ -15,6 +15,27 @@
 #include <pma/resources/AlignedMemoryResource.h>
 #include <status/Provider.h>
 #include <terse/archives/binary/OutputArchive.h>
+#include <trio/utils/FailurePreservingStreamWrapper.h>
+
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4365 4987)
+#endif
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <thread>
+#include <vector>
+#ifndef _WIN32
+    #include <csignal>
+    #include <unistd.h>
+#endif
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
 
 namespace {
 
@@ -48,11 +69,11 @@ TEST_F(MalformedInputTest, SignatureMismatchSetsError) {
     ASSERT_EQ(dna::Status::get().code, dna::StreamReader::SignatureMismatchError.code);
 }
 
-TEST_F(MalformedInputTest, UnsupportedGenerationOnV21FormatSetsInvalidDataError) {
+TEST_F(MalformedInputTest, UnsupportedGenerationOnV21FormatSetsVersionMismatchError) {
     // Mutate a v21 fixture to have generation=99. Dispatcher falls through to v27 serializer
     // (IndexTable format), which misreads the SectionLookupTable as an IndexTable with
-    // 0x27=39 entries, then seeks 624 bytes past EOF -> SeekError.
-    // archive.isOk() == false catches this and maps it to InvalidDataError.
+    // 0x27=39 entries, then seeks 624 bytes past EOF -> OutOfBounds. The version is judged
+    // before the archive, so the unsupported generation is the diagnosis, not the misread.
     auto bytes = dna::RawV21::getBytes();
     bytes[3] = 0x00;
     bytes[4] = 0x63;  // generation = 99
@@ -64,13 +85,13 @@ TEST_F(MalformedInputTest, UnsupportedGenerationOnV21FormatSetsInvalidDataError)
     reader->read();
 
     ASSERT_FALSE(dna::Status::isOk());
-    ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
+    ASSERT_EQ(dna::Status::get().code, dna::StreamReader::VersionMismatchError.code);
 }
 
 TEST_F(MalformedInputTest, VersionMismatchSetsError) {
-    // Minimal v22+ format DNA: signature + generation=99 (unsupported) + IndexTable(0 entries).
-    // v22+ uses IndexTable; 0 entries means no section seeks, so the archive reads cleanly
-    // and the version check is reached: supported() == (generation == 2) -> false.
+    // Minimal v22+ format DNA: signature + generation=99 (unsupported) + IndexTable(0 entries),
+    // so the archive reads cleanly and the version alone is what refuses it: supported() ==
+    // (generation == 2) -> false.
     const std::vector<char> bytes = {
         '\x44',
         '\x4E',
@@ -125,7 +146,7 @@ TEST_F(MalformedInputTest, OversizedIndexTableCountSetsInvalidDataError) {
 TEST_F(MalformedInputTest, IndexTableEntryWithOffsetPastEOFSetsInvalidDataError) {
     // v22+ format, one IndexTable entry whose offset field = 0xDEADBEEF.
     // After reading the IndexTable, Layer::serialize calls proxy(index->offset) which
-    // seeks to 0xDEADBEEF on a 27-byte stream -> SeekError -> archive.isOk()=false -> InvalidDataError.
+    // seeks to 0xDEADBEEF on a 27-byte stream -> OutOfBounds -> archive.isOk()=false -> InvalidDataError.
     const std::vector<char> bytes = {
         '\x44',
         '\x4E',
@@ -279,7 +300,8 @@ TEST_F(MalformedInputTest, MidFilePayloadInDefinitionSectionSetsInvalidDataError
     ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
 }
 
-TEST_F(MalformedInputTest, EmptyStreamSetsError) {
+// An empty stream is judged by the signature it does not have, not as a truncation
+TEST_F(MalformedInputTest, EmptyStreamSetsSignatureMismatchError) {
     std::vector<char> bytes;
     auto stream = pma::makeScoped<trio::MemoryStream>();
     stream->write(bytes.data(), bytes.size());
@@ -288,9 +310,10 @@ TEST_F(MalformedInputTest, EmptyStreamSetsError) {
     reader->read();
 
     ASSERT_FALSE(dna::Status::isOk());
+    ASSERT_EQ(dna::Status::get().code, dna::StreamReader::SignatureMismatchError.code);
 }
 
-TEST_F(MalformedInputTest, TruncatedHeaderSetsError) {
+TEST_F(MalformedInputTest, TruncatedHeaderSetsInvalidDataError) {
     auto bytes = dna::RawV21::getBytes();
     // Keep only the 7-byte signature+version prefix, omitting the section lookup table
     bytes.resize(7);
@@ -301,6 +324,7 @@ TEST_F(MalformedInputTest, TruncatedHeaderSetsError) {
     reader->read();
 
     ASSERT_FALSE(dna::Status::isOk());
+    ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
 }
 
 TEST_F(MalformedInputTest, InvalidCoordinateSystemSetsError) {
@@ -591,20 +615,22 @@ TEST_F(MalformedInputTest, AnimatedMapIndexArrayLengthMismatchSetsInvalidDataErr
 
 namespace {
 
-// Loads the v28 fixture into a raw DNA, lets `mutate` edit it below the public writer (which keeps parallel arrays in
-// sync), re-serializes it with the writer's archive type, then reads it back with the given reader configuration.
-template<typename TMutate>
-pma::ScopedPtr<dna::BinaryStreamReader> rewriteRawV28(TMutate mutate,
-                                                      trio::MemoryStream* crafted,
-                                                      pma::MemoryResource* memRes,
-                                                      const dna::Configuration& config = dna::Configuration{}) {
-    const auto bytes = dna::RawV28::getBytes();
+// Loads the fixture TRaw (decoded as TDecoded) into a raw DNA, lets `mutate` edit it below the public writer (which
+// keeps parallel arrays in sync), re-serializes it with the writer's archive type, then reads it back with the given
+// reader configuration.
+template<typename TRaw, typename TDecoded, typename TMutate>
+pma::ScopedPtr<dna::BinaryStreamReader> rewriteRaw(TMutate mutate,
+                                                   trio::MemoryStream* crafted,
+                                                   pma::MemoryResource* memRes,
+                                                   const dna::Configuration& config = dna::Configuration{}) {
+    const auto bytes = TRaw::getBytes();
     auto source = pma::makeScoped<trio::MemoryStream>();
     source->write(bytes.data(), bytes.size());
     source->seek(0);
     dna::DNA raw{memRes};
-    dna::LODConstraint unconstrained{0u, static_cast<std::uint16_t>(dna::DecodedV28::lodCount[0] - 1u), memRes};
-    dna::FilteredBinaryInputArchive input{source.get(), dna::DataLayer::All, std::move(unconstrained), memRes};
+    dna::LODConstraint unconstrained{0u, static_cast<std::uint16_t>(TDecoded::lodCount[0] - 1u), memRes};
+    trio::FailurePreservingStreamWrapper wrappedSource{source.get()};
+    dna::FilteredBinaryInputArchive input{&wrappedSource, dna::DataLayer::All, std::move(unconstrained), memRes};
     input >> raw;
     EXPECT_TRUE(input.isOk());
 
@@ -647,7 +673,7 @@ void setMatchedSkinWeights(dna::DNA& raw) {
 TEST_F(MalformedInputTest, SkinWeightArrayLengthMismatchSetsInvalidDataError) {
     pma::AlignedMemoryResource amr;
     auto crafted = pma::makeScoped<trio::MemoryStream>();
-    auto reader = rewriteRawV28(setMismatchedSkinWeights, crafted.get(), &amr);
+    auto reader = rewriteRaw<dna::RawV28, dna::DecodedV28>(setMismatchedSkinWeights, crafted.get(), &amr);
     ASSERT_FALSE(dna::Status::isOk());
     ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
 }
@@ -659,7 +685,7 @@ TEST_F(MalformedInputTest, SkinWeightArrayLengthMismatchUnderLODConstraintSetsIn
     auto crafted = pma::makeScoped<trio::MemoryStream>();
     dna::Configuration config;
     config.maxLOD = 1u;
-    auto reader = rewriteRawV28(setMismatchedSkinWeights, crafted.get(), &amr, config);
+    auto reader = rewriteRaw<dna::RawV28, dna::DecodedV28>(setMismatchedSkinWeights, crafted.get(), &amr, config);
     ASSERT_FALSE(dna::Status::isOk());
     ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
 }
@@ -668,7 +694,7 @@ TEST_F(MalformedInputTest, SkinWeightArrayLengthMismatchUnderLODConstraintSetsIn
 TEST_F(MalformedInputTest, SkinWeightArraysOfEqualLengthLoad) {
     pma::AlignedMemoryResource amr;
     auto crafted = pma::makeScoped<trio::MemoryStream>();
-    auto reader = rewriteRawV28(setMatchedSkinWeights, crafted.get(), &amr);
+    auto reader = rewriteRaw<dna::RawV28, dna::DecodedV28>(setMatchedSkinWeights, crafted.get(), &amr);
     ASSERT_TRUE(dna::Status::isOk());
     ASSERT_EQ(reader->getSkinWeightsValues(lod1MeshIndex, 0u).size(), 2u);
     ASSERT_EQ(reader->getSkinWeightsJointIndices(lod1MeshIndex, 0u).size(), 2u);
@@ -676,8 +702,1023 @@ TEST_F(MalformedInputTest, SkinWeightArraysOfEqualLengthLoad) {
     auto craftedLOD1 = pma::makeScoped<trio::MemoryStream>();
     dna::Configuration config;
     config.maxLOD = 1u;
-    auto readerLOD1 = rewriteRawV28(setMatchedSkinWeights, craftedLOD1.get(), &amr, config);
+    auto readerLOD1 = rewriteRaw<dna::RawV28, dna::DecodedV28>(setMatchedSkinWeights, craftedLOD1.get(), &amr, config);
     ASSERT_TRUE(dna::Status::isOk());
     ASSERT_EQ(readerLOD1->getSkinWeightsValues(0u, 0u).size(), 2u);
     ASSERT_EQ(readerLOD1->getSkinWeightsJointIndices(0u, 0u).size(), 2u);
+}
+
+namespace {
+
+constexpr unsigned int readBoundSeconds = 60u;
+constexpr int notReturnedExitCode = 4;
+const char notReturnedLine[] = "the read did not return within 60 seconds\n";
+
+#ifndef _WIN32
+// A signal handler: `write` and `_exit` alone, both async-signal-safe.
+[[noreturn]] void exitAsNotReturned(int /*unused*/) {
+    const auto written = write(STDERR_FILENO, notReturnedLine, sizeof(notReturnedLine) - 1u);
+    static_cast<void>(written);
+    _exit(notReturnedExitCode);
+}
+#endif
+
+// A read that never returns must fail its test rather than hang the run: `read` runs in the child process of a death
+// test, which a watchdog ends after `readBoundSeconds` with `notReturnedExitCode`. The child exits 0 when `read`
+// returned with no failed assertion and 2 otherwise; what failed is on its standard error, which the parent prints.
+// Off Windows the watchdog is the kernel's alarm, which needs no second thread: not every compiler of the Nightly's
+// matrix can start one.
+template<typename TRead>
+[[noreturn]] void exitWithVerdictOf(TRead read) {
+#ifdef _WIN32
+    std::thread{[]() {
+        std::this_thread::sleep_for(std::chrono::seconds{readBoundSeconds});
+        std::fputs(notReturnedLine, stderr);
+        std::_Exit(notReturnedExitCode);
+    }}.detach();
+#else
+    std::signal(SIGALRM, exitAsNotReturned);
+    // A signal mask is inherited across exec: one that blocks the alarm would hold it back.
+    sigset_t alarmSignal;
+    sigemptyset(&alarmSignal);
+    sigaddset(&alarmSignal, SIGALRM);
+    sigprocmask(SIG_UNBLOCK, &alarmSignal, nullptr);
+    alarm(readBoundSeconds);
+#endif
+    read();
+    const auto* result = ::testing::UnitTest::GetInstance()->current_test_info()->result();
+    for (int i = {}; i < result->total_part_count(); ++i) {
+        const auto& part = result->GetTestPartResult(i);
+        if (part.failed()) {
+            std::fprintf(stderr, "%s:%d: %s\n", part.file_name(), part.line_number(), part.message());
+        }
+    }
+    std::_Exit(result->Failed() ? 2 : 0);
+}
+
+constexpr std::size_t past16Bits = 65536u;
+
+// One joint group whose two columns both read the output control of RBF pose 0 over 32769 rows, so the pose's joint
+// output list holds 65538 entries; the last row alone outputs joint attribute 4, with the value 2.
+void setPoseJointOutputsPast16Bits(dna::DNA& raw) {
+    const std::size_t rowCount = 32769u;
+    auto& groups = raw.behavior.joints.jointGroups;
+    groups.erase(groups.begin() + 1, groups.end());
+    auto& group = groups[0];
+    group.lods.clear();
+    group.lods.resize(raw.descriptor.lodCount, static_cast<std::uint16_t>(rowCount));
+    group.inputIndices.clear();
+    group.inputIndices.resize(2u, raw.rbfBehaviorExt.poses[0].outputControlIndices[0]);
+    group.outputIndices.clear();
+    group.outputIndices.resize(rowCount, 3u);
+    group.outputIndices[rowCount - 1u] = 4u;
+    group.values.clear();
+    group.values.resize(rowCount * 2u, 1.0f);
+    group.values[(rowCount - 1u) * 2u] = 2.0f;
+    group.jointIndices.clear();
+    group.jointIndices.resize(1u, 0u);
+}
+
+// Rows 0 to 65535 read raw control 0; the row past them alone reads the output control of RBF pose 0 into channel 1.
+void setBlendShapeChannelRowsPast16Bits(dna::DNA& raw) {
+    auto& bsc = raw.behavior.blendShapeChannels;
+    bsc.inputIndices.clear();
+    bsc.inputIndices.resize(past16Bits + 1u, 0u);
+    bsc.inputIndices[past16Bits] = raw.rbfBehaviorExt.poses[0].outputControlIndices[0];
+    bsc.outputIndices.clear();
+    bsc.outputIndices.resize(past16Bits + 1u, 0u);
+    bsc.outputIndices[past16Bits] = 1u;
+}
+
+void setAnimatedMapRowsPast16Bits(dna::DNA& raw) {
+    auto& conditionals = raw.behavior.animatedMaps.conditionals;
+    conditionals.inputIndices.clear();
+    conditionals.inputIndices.resize(past16Bits + 1u, 0u);
+    conditionals.inputIndices[past16Bits] = raw.rbfBehaviorExt.poses[0].outputControlIndices[0];
+    conditionals.outputIndices.clear();
+    conditionals.outputIndices.resize(past16Bits + 1u, 0u);
+    conditionals.outputIndices[past16Bits] = 1u;
+    conditionals.fromValues.clear();
+    conditionals.fromValues.resize(past16Bits + 1u, 0.0f);
+    conditionals.toValues.clear();
+    conditionals.toValues.resize(past16Bits + 1u, 1.0f);
+    conditionals.slopeValues.clear();
+    conditionals.slopeValues.resize(past16Bits + 1u, 1.0f);
+    conditionals.cutValues.clear();
+    conditionals.cutValues.resize(past16Bits + 1u, 0.0f);
+}
+
+// Row 0 reads a control the DNA does not hold, so the reader drops it and lowers every LOD bound above it: the one
+// past the 16-bit range is the only bound above row 0.
+void setBlendShapeChannelLODsPast16Bits(dna::DNA& raw) {
+    auto& bsc = raw.behavior.blendShapeChannels;
+    bsc.lods.clear();
+    bsc.lods.resize(past16Bits + 1u, 0u);
+    bsc.lods[past16Bits] = 5u;
+    bsc.inputIndices[0] = 60000u;
+}
+
+// The last mesh stands where a mesh index wrapped to 16 bits would read the mesh LOD 1 keeps, and holds one vertex.
+void setMeshesPast16Bits(dna::DNA& raw) {
+    auto& meshes = raw.geometry.meshes;
+    meshes.reserve(past16Bits + lod1MeshIndex + 1u);
+    while (meshes.size() <= (past16Bits + lod1MeshIndex)) {
+        meshes.emplace_back(raw.memRes);
+    }
+    meshes.back().positions.xs.resize(1u, 0.0f);
+    meshes.back().positions.ys.resize(1u, 0.0f);
+    meshes.back().positions.zs.resize(1u, 0.0f);
+}
+
+void setNothing(dna::DNA& /*unused*/) {
+}
+
+void setMeshNamesAt16BitCount(dna::DNA& raw) {
+    raw.definition.meshNames.resize(past16Bits - 1u);
+}
+
+void setBlendShapeChannelNamesAt16BitCount(dna::DNA& raw) {
+    raw.definition.blendShapeChannelNames.resize(past16Bits - 1u);
+}
+
+void setAnimatedMapNamesAt16BitCount(dna::DNA& raw) {
+    raw.definition.animatedMapNames.resize(past16Bits - 1u);
+}
+
+void setMeshNamesPast16BitCount(dna::DNA& raw) {
+    raw.definition.meshNames.resize(past16Bits);
+}
+
+// LOD 0 lists every joint, so a reader walking the names finds each of them there.
+void setJointNamesPast16BitCount(dna::DNA& raw) {
+    raw.definition.jointNames.resize(past16Bits);
+    std::vector<std::uint16_t> jointIndices(past16Bits);
+    for (std::size_t i = {}; i < jointIndices.size(); ++i) {
+        jointIndices[i] = static_cast<std::uint16_t>(i);
+    }
+    raw.definition.lodJointMapping.addIndices(0u, jointIndices.begin(), jointIndices.end());
+}
+
+void setBlendShapeChannelNamesPast16BitCount(dna::DNA& raw) {
+    raw.definition.blendShapeChannelNames.resize(past16Bits);
+}
+
+void setAnimatedMapNamesPast16BitCount(dna::DNA& raw) {
+    raw.definition.animatedMapNames.resize(past16Bits);
+}
+
+void readPoseJointOutputsPast16Bits() {
+    pma::AlignedMemoryResource amr;
+    auto crafted = pma::makeScoped<trio::MemoryStream>();
+    auto reader = rewriteRaw<dna::RawV28, dna::DecodedV28>(setPoseJointOutputsPast16Bits, crafted.get(), &amr);
+    ASSERT_TRUE(dna::Status::isOk());
+    const auto indices = reader->getRBFPoseJointOutputIndices(0u);
+    const auto values = reader->getRBFPoseJointOutputValues(0u);
+    ASSERT_EQ(indices.size(), 65538u);
+    ASSERT_EQ(values.size(), 65538u);
+    ASSERT_EQ(indices[65537u], 4u);
+    ASSERT_EQ(values[65536u], 1.0f);
+    ASSERT_EQ(values[65537u], 2.0f);
+}
+
+void readBlendShapeChannelRowsPast16Bits() {
+    pma::AlignedMemoryResource amr;
+    auto crafted = pma::makeScoped<trio::MemoryStream>();
+    auto reader = rewriteRaw<dna::RawV28, dna::DecodedV28>(setBlendShapeChannelRowsPast16Bits, crafted.get(), &amr);
+    ASSERT_TRUE(dna::Status::isOk());
+    const auto channels = reader->getRBFPoseBlendShapeChannelOutputIndices(0u);
+    ASSERT_EQ(channels.size(), 1u);
+    ASSERT_EQ(channels[0], 1u);
+}
+
+void readAnimatedMapRowsPast16Bits() {
+    pma::AlignedMemoryResource amr;
+    auto crafted = pma::makeScoped<trio::MemoryStream>();
+    auto reader = rewriteRaw<dna::RawV28, dna::DecodedV28>(setAnimatedMapRowsPast16Bits, crafted.get(), &amr);
+    ASSERT_TRUE(dna::Status::isOk());
+    const auto animatedMaps = reader->getRBFPoseAnimatedMapOutputIndices(0u);
+    ASSERT_EQ(animatedMaps.size(), 1u);
+    ASSERT_EQ(animatedMaps[0], 1u);
+}
+
+void readBlendShapeChannelLODsPast16Bits() {
+    pma::AlignedMemoryResource amr;
+    auto crafted = pma::makeScoped<trio::MemoryStream>();
+    dna::Configuration config;
+    config.unknownLayerPolicy = dna::UnknownLayerPolicy::Ignore;
+    auto reader = rewriteRaw<dna::RawV28, dna::DecodedV28>(setBlendShapeChannelLODsPast16Bits, crafted.get(), &amr, config);
+    ASSERT_TRUE(dna::Status::isOk());
+    const auto lods = reader->getBlendShapeChannelLODs();
+    ASSERT_EQ(lods.size(), past16Bits + 1u);
+    ASSERT_EQ(lods[past16Bits], 4u);
+}
+
+template<typename TRaw, typename TDecoded>
+void readMeshesPast16BitsUnderLODConstraint() {
+    pma::AlignedMemoryResource amr;
+    auto crafted = pma::makeScoped<trio::MemoryStream>();
+    dna::Configuration config;
+    config.maxLOD = 1u;
+    auto reader = rewriteRaw<TRaw, TDecoded>(setMeshesPast16Bits, crafted.get(), &amr, config);
+    ASSERT_TRUE(dna::Status::isOk());
+    ASSERT_EQ(reader->getMeshCount(), 1u);
+    ASSERT_GT(reader->getVertexPositionCount(0u), 1u);
+    ASSERT_EQ(reader->getVertexPositionCount(1u), 0u);
+}
+
+void readMeshesPast16BitsWithoutTheGeometryLayer() {
+    pma::AlignedMemoryResource amr;
+    auto crafted = pma::makeScoped<trio::MemoryStream>();
+    dna::Configuration config;
+    config.layer = dna::DataLayer::Behavior;
+    auto reader = rewriteRaw<dna::RawV21, dna::DecodedV21>(setMeshesPast16Bits, crafted.get(), &amr, config);
+    ASSERT_TRUE(dna::Status::isOk());
+    ASSERT_NE(reader->getJointGroupCount(), 0u);
+    ASSERT_EQ(reader->getVertexPositionCount(0u), 0u);
+}
+
+void readDefinitionTablePast16BitCountUnderLODConstraint(void (*mutate)(dna::DNA&), dna::UnknownLayerPolicy policy) {
+    pma::AlignedMemoryResource amr;
+    auto crafted = pma::makeScoped<trio::MemoryStream>();
+    dna::Configuration config;
+    config.maxLOD = 1u;
+    config.unknownLayerPolicy = policy;
+    rewriteRaw<dna::RawV28, dna::DecodedV28>(mutate, crafted.get(), &amr, config);
+    ASSERT_FALSE(dna::Status::isOk());
+    ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
+}
+
+}  // namespace
+
+namespace {
+
+// The child of each death test is the test binary run anew, not a fork of a process that may hold other threads, so it
+// starts with the watchdog ahead of it and with no assertion of the parent's on record
+class MalformedInputDeathTest : public MalformedInputTest {
+protected:
+    void SetUp() override {
+        MalformedInputTest::SetUp();
+        style = ::testing::GTEST_FLAG(death_test_style);
+        ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+    }
+
+    void TearDown() override {
+        ::testing::GTEST_FLAG(death_test_style) = style;
+        MalformedInputTest::TearDown();
+    }
+
+private:
+    std::string style;
+};
+
+}  // namespace
+
+// The reader counts as wide as the arrays it walks: an entry past the 16-bit range is reached, once.
+TEST_F(MalformedInputDeathTest, RBFPoseJointOutputsPast16BitsAreReadToTheirEnd) {
+    EXPECT_EXIT(exitWithVerdictOf(readPoseJointOutputsPast16Bits), ::testing::ExitedWithCode(0), "");
+}
+
+TEST_F(MalformedInputDeathTest, BlendShapeChannelRowsPast16BitsAreReadToTheirEnd) {
+    EXPECT_EXIT(exitWithVerdictOf(readBlendShapeChannelRowsPast16Bits), ::testing::ExitedWithCode(0), "");
+}
+
+TEST_F(MalformedInputDeathTest, AnimatedMapRowsPast16BitsAreReadToTheirEnd) {
+    EXPECT_EXIT(exitWithVerdictOf(readAnimatedMapRowsPast16Bits), ::testing::ExitedWithCode(0), "");
+}
+
+TEST_F(MalformedInputDeathTest, BlendShapeChannelLODsPast16BitsAreReadToTheirEnd) {
+    EXPECT_EXIT(exitWithVerdictOf(readBlendShapeChannelLODsPast16Bits), ::testing::ExitedWithCode(0), "");
+}
+
+// Under a LOD constraint a mesh past the range of a 16-bit mesh index is passed over like any mesh the kept LODs do
+// not name, and the mesh they do name is loaded.
+TEST_F(MalformedInputDeathTest, MeshesPast16BitsArePassedOverUnderLODConstraint) {
+    EXPECT_EXIT(exitWithVerdictOf(readMeshesPast16BitsUnderLODConstraint<dna::RawV28, dna::DecodedV28>),
+                ::testing::ExitedWithCode(0),
+                "");
+    EXPECT_EXIT(exitWithVerdictOf(readMeshesPast16BitsUnderLODConstraint<dna::RawV21, dna::DecodedV21>),
+                ::testing::ExitedWithCode(0),
+                "");
+}
+
+TEST_F(MalformedInputDeathTest, MeshesPast16BitsArePassedOverWithoutTheGeometryLayer) {
+    EXPECT_EXIT(exitWithVerdictOf(readMeshesPast16BitsWithoutTheGeometryLayer), ::testing::ExitedWithCode(0), "");
+}
+
+// Under a LOD constraint the definition's mesh, joint, blend shape channel and animated map tables are filtered by
+// 16-bit index and counted in 16 bits: a table of 65536 names is refused, under either unknown layer policy.
+TEST_F(MalformedInputDeathTest, DefinitionTablePast16BitCountUnderLODConstraintSetsInvalidDataError) {
+    for (const auto mutate : {setMeshNamesPast16BitCount,
+                              setJointNamesPast16BitCount,
+                              setBlendShapeChannelNamesPast16BitCount,
+                              setAnimatedMapNamesPast16BitCount}) {
+        for (const auto policy : {dna::UnknownLayerPolicy::Preserve, dna::UnknownLayerPolicy::Ignore}) {
+            EXPECT_EXIT(
+                exitWithVerdictOf([mutate, policy]() { readDefinitionTablePast16BitCountUnderLODConstraint(mutate, policy); }),
+                ::testing::ExitedWithCode(0),
+                "");
+        }
+    }
+}
+
+// The matching valid shape: a table of 65535 names, the longest its count states, is filtered, to the counts the
+// fixture alone filters to. The joint table is not read at that length: every joint no LOD names is kept, and the
+// filter finds each kept joint by a linear search of what it keeps, billions of steps for such a table.
+TEST_F(MalformedInputTest, DefinitionTableAt16BitCountLoadsUnderLODConstraint) {
+    pma::AlignedMemoryResource amr;
+    dna::Configuration config;
+    config.maxLOD = 1u;
+    auto fixture = pma::makeScoped<trio::MemoryStream>();
+    auto expected = rewriteRaw<dna::RawV28, dna::DecodedV28>(setNothing, fixture.get(), &amr, config);
+    ASSERT_TRUE(dna::Status::isOk());
+    for (const auto mutate : {setMeshNamesAt16BitCount, setBlendShapeChannelNamesAt16BitCount, setAnimatedMapNamesAt16BitCount}) {
+        auto crafted = pma::makeScoped<trio::MemoryStream>();
+        auto reader = rewriteRaw<dna::RawV28, dna::DecodedV28>(mutate, crafted.get(), &amr, config);
+        ASSERT_TRUE(dna::Status::isOk());
+        ASSERT_EQ(reader->getMeshCount(), expected->getMeshCount());
+        ASSERT_EQ(reader->getJointCount(), expected->getJointCount());
+        ASSERT_EQ(reader->getBlendShapeChannelCount(), expected->getBlendShapeChannelCount());
+        ASSERT_EQ(reader->getAnimatedMapCount(), expected->getAnimatedMapCount());
+    }
+}
+
+// Under UnknownLayerPolicy::Ignore the blend shape filter also runs on a read no LOD constraint filters: there too
+// a channel name table of 65535 names is filtered, to the counts the fixture alone filters to, and one of 65536 names
+// is refused.
+TEST_F(MalformedInputTest, BlendShapeChannelNameTableUnderIgnorePolicyIsCountedIn16Bits) {
+    pma::AlignedMemoryResource amr;
+    dna::Configuration config;
+    config.unknownLayerPolicy = dna::UnknownLayerPolicy::Ignore;
+    auto fixture = pma::makeScoped<trio::MemoryStream>();
+    auto expected = rewriteRaw<dna::RawV28, dna::DecodedV28>(setNothing, fixture.get(), &amr, config);
+    ASSERT_TRUE(dna::Status::isOk());
+
+    auto atCount = pma::makeScoped<trio::MemoryStream>();
+    auto reader = rewriteRaw<dna::RawV28, dna::DecodedV28>(setBlendShapeChannelNamesAt16BitCount, atCount.get(), &amr, config);
+    ASSERT_TRUE(dna::Status::isOk());
+    ASSERT_EQ(reader->getBlendShapeChannelCount(), expected->getBlendShapeChannelCount());
+    ASSERT_EQ(reader->getMeshCount(), expected->getMeshCount());
+
+    auto pastCount = pma::makeScoped<trio::MemoryStream>();
+    rewriteRaw<dna::RawV28, dna::DecodedV28>(setBlendShapeChannelNamesPast16BitCount, pastCount.get(), &amr, config);
+    ASSERT_FALSE(dna::Status::isOk());
+    ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
+}
+
+namespace {
+
+constexpr std::uint16_t pastEveryTable = 999u;
+
+// Every list of the mapping names, beside its own indices, one its table does not hold
+void nameIndexPastTheTable(dna::RawLODMapping& mapping) {
+    for (std::uint16_t list = {}; list < mapping.getIndexListCount(); ++list) {
+        mapping.addIndices(list, &pastEveryTable, 1u);
+    }
+}
+
+void setJointLODIndexPastTheTable(dna::DNA& raw) {
+    nameIndexPastTheTable(raw.definition.lodJointMapping);
+}
+
+// The pair of that mesh index survives the mesh filter, which then remaps it as well
+void setMeshLODIndexPastTheTable(dna::DNA& raw) {
+    nameIndexPastTheTable(raw.definition.lodMeshMapping);
+    raw.definition.meshBlendShapeChannelMapping.add(pastEveryTable, 0u);
+}
+
+void setBlendShapeChannelLODIndexPastTheTable(dna::DNA& raw) {
+    nameIndexPastTheTable(raw.definition.lodBlendShapeMapping);
+}
+
+void setAnimatedMapLODIndexPastTheTable(dna::DNA& raw) {
+    nameIndexPastTheTable(raw.definition.lodAnimatedMapMapping);
+}
+
+// Every mesh region lists that neural network as well
+void setNeuralNetworkLODIndexPastTheTable(dna::DNA& raw) {
+    nameIndexPastTheTable(raw.machineLearnedBehavior.lodNeuralNetworkMapping);
+    for (auto& mesh : raw.machineLearnedBehavior.neuralNetworkToMeshRegion.indices) {
+        for (auto& region : mesh) {
+            region.push_back(pastEveryTable);
+        }
+    }
+}
+
+void setMLOperationLODIndexPastTheTable(dna::DNA& raw) {
+    for (auto& mlbType : raw.machineLearnedBehaviorExt.mlbTypeData) {
+        for (auto& mapping : mlbType.lodMLOperationMappings) {
+            nameIndexPastTheTable(mapping);
+        }
+    }
+}
+
+void setRBFSolverLODIndexPastTheTable(dna::DNA& raw) {
+    nameIndexPastTheTable(raw.rbfBehavior.lodSolverMapping);
+}
+
+// The first row of every joint group outputs an attribute of the joint one past the joint table
+void setJointGroupOutputPastTheJoints(dna::DNA& raw) {
+    const auto attribute = static_cast<std::uint16_t>(raw.definition.jointNames.size() * 9u);
+    for (auto& group : raw.behavior.joints.jointGroups) {
+        if (!group.outputIndices.empty()) {
+            group.outputIndices[0] = attribute;
+        }
+    }
+}
+
+// Row 0 outputs a channel no LOD lists
+void setBlendShapeChannelOutputNoLODLists(dna::DNA& raw) {
+    raw.behavior.blendShapeChannels.outputIndices[0] = pastEveryTable;
+}
+
+void setRBFSolverCount(dna::DNA& raw, std::size_t solverCount) {
+    raw.rbfBehavior.lodSolverMapping.resetIndices();
+    auto& solvers = raw.rbfBehavior.solvers;
+    solvers.reserve(solverCount);
+    while (solvers.size() < solverCount) {
+        solvers.emplace_back(raw.memRes);
+    }
+}
+
+void setRBFSolversAt16BitCount(dna::DNA& raw) {
+    setRBFSolverCount(raw, past16Bits - 1u);
+}
+
+void setRBFSolversPast16BitCount(dna::DNA& raw) {
+    setRBFSolverCount(raw, past16Bits);
+}
+
+// No LOD lists a mesh, a blend shape channel or an animated map and no row outputs a channel, so no index is looked
+// up in a table the filters counted short
+void setNothingListedOrOutput(dna::DNA& raw) {
+    raw.definition.lodMeshMapping.resetIndices();
+    raw.definition.lodBlendShapeMapping.resetIndices();
+    raw.definition.lodAnimatedMapMapping.resetIndices();
+    raw.definition.meshBlendShapeChannelMapping.clear();
+    raw.behavior.blendShapeChannels.inputIndices.clear();
+    raw.behavior.blendShapeChannels.outputIndices.clear();
+    for (auto& rowCount : raw.behavior.blendShapeChannels.lods) {
+        rowCount = 0u;
+    }
+    for (auto& mesh : raw.geometry.meshes) {
+        mesh.blendShapeTargets.clear();
+    }
+}
+
+void setMeshNamesPast16BitCountUnlisted(dna::DNA& raw) {
+    setNothingListedOrOutput(raw);
+    setMeshNamesPast16BitCount(raw);
+}
+
+void setBlendShapeChannelNamesPast16BitCountUnlisted(dna::DNA& raw) {
+    setNothingListedOrOutput(raw);
+    setBlendShapeChannelNamesPast16BitCount(raw);
+}
+
+void setAnimatedMapNamesPast16BitCountUnlisted(dna::DNA& raw) {
+    setNothingListedOrOutput(raw);
+    setAnimatedMapNamesPast16BitCount(raw);
+}
+
+// The archive's own verdict on the crafted stream, which the reader's later checks do not take part in
+bool archiveAccepts(trio::MemoryStream* crafted,
+                    std::uint16_t maxLOD,
+                    dna::UnknownLayerPolicy policy,
+                    pma::MemoryResource* memRes) {
+    crafted->seek(0);
+    dna::DNA decoded{policy, dna::UpgradeFormatPolicy::Disallowed, memRes};
+    dna::LODConstraint constraint{maxLOD, static_cast<std::uint16_t>(dna::DecodedV28::lodCount[0] - 1u), memRes};
+    trio::FailurePreservingStreamWrapper wrapped{crafted};
+    dna::FilteredBinaryInputArchive input{&wrapped, dna::DataLayer::All, std::move(constraint), memRes};
+    input >> decoded;
+    return input.isOk();
+}
+
+std::vector<char> writtenBytes(dna::BinaryStreamWriter* writer, trio::MemoryStream* stream) {
+    writer->write();
+    EXPECT_TRUE(dna::Status::isOk());
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wuseless-cast"
+#endif
+    std::vector<char> bytes(static_cast<std::size_t>(stream->size()));
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic pop
+#endif
+    stream->seek(0);
+    stream->read(bytes.data(), bytes.size());
+    return bytes;
+}
+
+}  // namespace
+
+// Under a LOD constraint every index a kept LOD list names is remapped to its place among the kept entries. An index
+// its table does not hold has no such place: the read is refused, where the lookup used to throw out of read().
+TEST_F(MalformedInputTest, LODListIndexPastItsTableUnderLODConstraintSetsInvalidDataError) {
+    pma::AlignedMemoryResource amr;
+    dna::Configuration config;
+    config.maxLOD = 1u;
+    for (const auto mutate : {setJointLODIndexPastTheTable,
+                              setMeshLODIndexPastTheTable,
+                              setBlendShapeChannelLODIndexPastTheTable,
+                              setAnimatedMapLODIndexPastTheTable,
+                              setNeuralNetworkLODIndexPastTheTable,
+                              setMLOperationLODIndexPastTheTable,
+                              setRBFSolverLODIndexPastTheTable}) {
+        auto crafted = pma::makeScoped<trio::MemoryStream>();
+        rewriteRaw<dna::RawV28, dna::DecodedV28>(mutate, crafted.get(), &amr, config);
+        ASSERT_FALSE(dna::Status::isOk());
+        ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
+    }
+}
+
+// A loaded joint group row is remapped without asking whether the filter kept its joint
+TEST_F(MalformedInputTest, JointGroupOutputOfAJointTheFilterDoesNotHoldSetsInvalidDataErrorUnderLODConstraint) {
+    pma::AlignedMemoryResource amr;
+    dna::Configuration config;
+    config.maxLOD = 1u;
+    auto crafted = pma::makeScoped<trio::MemoryStream>();
+    rewriteRaw<dna::RawV28, dna::DecodedV28>(setJointGroupOutputPastTheJoints, crafted.get(), &amr, config);
+    ASSERT_FALSE(dna::Status::isOk());
+    ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
+}
+
+// Under UnknownLayerPolicy::Ignore the blend shape filter remaps on a read no LOD constraint filters as well
+TEST_F(MalformedInputTest, BlendShapeChannelIndexNoLODListsUnderIgnorePolicySetsInvalidDataError) {
+    pma::AlignedMemoryResource amr;
+    dna::Configuration config;
+    config.unknownLayerPolicy = dna::UnknownLayerPolicy::Ignore;
+    for (const auto mutate : {setBlendShapeChannelOutputNoLODLists, setBlendShapeChannelLODIndexPastTheTable}) {
+        auto crafted = pma::makeScoped<trio::MemoryStream>();
+        rewriteRaw<dna::RawV28, dna::DecodedV28>(mutate, crafted.get(), &amr, config);
+        ASSERT_FALSE(dna::Status::isOk());
+        ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
+    }
+}
+
+// Under a LOD constraint the solvers are counted in 16 bits and the poses are read from where that count ends: 65535
+// solvers no LOD lists are passed over and the fixture's poses are read; one solver more is refused and nothing is
+// read past the count, where the poses used to be read from the first solver's bytes.
+TEST_F(MalformedInputTest, RBFSolverTableIsCountedIn16BitsUnderLODConstraint) {
+    pma::AlignedMemoryResource amr;
+    dna::Configuration config;
+    config.maxLOD = 1u;
+    auto fixture = pma::makeScoped<trio::MemoryStream>();
+    auto expected = rewriteRaw<dna::RawV28, dna::DecodedV28>(setNothing, fixture.get(), &amr, config);
+    ASSERT_TRUE(dna::Status::isOk());
+    ASSERT_NE(expected->getRBFPoseCount(), 0u);
+
+    auto atCount = pma::makeScoped<trio::MemoryStream>();
+    auto reader = rewriteRaw<dna::RawV28, dna::DecodedV28>(setRBFSolversAt16BitCount, atCount.get(), &amr, config);
+    ASSERT_TRUE(dna::Status::isOk());
+    ASSERT_EQ(reader->getRBFSolverCount(), 0u);
+    ASSERT_EQ(reader->getRBFPoseCount(), expected->getRBFPoseCount());
+
+    auto pastCount = pma::makeScoped<trio::MemoryStream>();
+    auto refused = rewriteRaw<dna::RawV28, dna::DecodedV28>(setRBFSolversPast16BitCount, pastCount.get(), &amr, config);
+    ASSERT_FALSE(dna::Status::isOk());
+    ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
+    ASSERT_EQ(refused->getRBFPoseCount(), 0u);
+}
+
+// The archive refuses a name table its filters cannot count by itself, also where no index is looked up in it: under
+// a LOD constraint, and for the channel names under UnknownLayerPolicy::Ignore without one.
+TEST_F(MalformedInputTest, ArchiveRefusesANameTablePastThe16BitCountOfItsFilters) {
+    pma::AlignedMemoryResource amr;
+    auto fixture = pma::makeScoped<trio::MemoryStream>();
+    rewriteRaw<dna::RawV28, dna::DecodedV28>(setNothingListedOrOutput, fixture.get(), &amr);
+    ASSERT_TRUE(archiveAccepts(fixture.get(), 1u, dna::UnknownLayerPolicy::Preserve, &amr));
+    ASSERT_TRUE(archiveAccepts(fixture.get(), 0u, dna::UnknownLayerPolicy::Ignore, &amr));
+
+    for (const auto mutate : {setMeshNamesPast16BitCountUnlisted,
+                              setBlendShapeChannelNamesPast16BitCountUnlisted,
+                              setAnimatedMapNamesPast16BitCountUnlisted}) {
+        auto crafted = pma::makeScoped<trio::MemoryStream>();
+        rewriteRaw<dna::RawV28, dna::DecodedV28>(mutate, crafted.get(), &amr);
+        ASSERT_FALSE(archiveAccepts(crafted.get(), 1u, dna::UnknownLayerPolicy::Preserve, &amr));
+    }
+    auto crafted = pma::makeScoped<trio::MemoryStream>();
+    rewriteRaw<dna::RawV28, dna::DecodedV28>(setBlendShapeChannelNamesPast16BitCountUnlisted, crafted.get(), &amr);
+    ASSERT_FALSE(archiveAccepts(crafted.get(), 0u, dna::UnknownLayerPolicy::Ignore, &amr));
+}
+
+// The reader answers the length of a definition name table as a 16-bit count: 65535 names are read and counted, and
+// one name more, whose count would answer 0, is refused. The definition is read alone: nothing later in the read
+// judges the table.
+TEST_F(MalformedInputTest, DefinitionNameTableIsCountedIn16Bits) {
+    using Names = decltype(dna::RawDefinition::jointNames);
+    struct NameTable {
+        Names dna::RawDefinition::* names;
+        std::uint16_t (*count)(const dna::BinaryStreamReader*);
+    };
+    const NameTable tables[] = {
+        {&dna::RawDefinition::guiControlNames,
+         [](const dna::BinaryStreamReader* reader) { return reader->getGUIControlCount(); }},
+        {&dna::RawDefinition::rawControlNames,
+         [](const dna::BinaryStreamReader* reader) { return reader->getRawControlCount(); }},
+        {&dna::RawDefinition::jointNames, [](const dna::BinaryStreamReader* reader) { return reader->getJointCount(); }},
+        {&dna::RawDefinition::blendShapeChannelNames,
+         [](const dna::BinaryStreamReader* reader) { return reader->getBlendShapeChannelCount(); }},
+        {&dna::RawDefinition::animatedMapNames,
+         [](const dna::BinaryStreamReader* reader) { return reader->getAnimatedMapCount(); }},
+        {&dna::RawDefinition::meshNames, [](const dna::BinaryStreamReader* reader) { return reader->getMeshCount(); }}};
+    pma::AlignedMemoryResource amr;
+    dna::Configuration config;
+    config.layer = dna::DataLayer::Definition;
+    for (const auto& table : tables) {
+        auto atCount = pma::makeScoped<trio::MemoryStream>();
+        auto reader = rewriteRaw<dna::RawV28, dna::DecodedV28>(
+            [&table](dna::DNA& raw) { (raw.definition.*table.names).resize(past16Bits - 1u); },
+            atCount.get(),
+            &amr,
+            config);
+        ASSERT_TRUE(dna::Status::isOk());
+        ASSERT_EQ(table.count(reader.get()), past16Bits - 1u);
+
+        auto pastCount = pma::makeScoped<trio::MemoryStream>();
+        rewriteRaw<dna::RawV28, dna::DecodedV28>([&table](dna::DNA& raw) { (raw.definition.*table.names).resize(past16Bits); },
+                                                 pastCount.get(),
+                                                 &amr,
+                                                 config);
+        ASSERT_FALSE(dna::Status::isOk());
+        ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
+    }
+}
+
+// A copy the archive refuses is all or nothing: the writer holds no part of the source, as one never given a source,
+// and the status names the refusal.
+TEST_F(MalformedInputTest, RefusedCopyLeavesTheWriterEmptyAndSetsInvalidDataError) {
+    pma::AlignedMemoryResource amr;
+    auto crafted = pma::makeScoped<trio::MemoryStream>();
+    auto reader = rewriteRaw<dna::RawV28, dna::DecodedV28>(setMismatchedSkinWeights, crafted.get(), &amr);
+    ASSERT_FALSE(dna::Status::isOk());
+    sc::StatusProvider::reset();
+
+    auto copied = pma::makeScoped<trio::MemoryStream>();
+    auto writer = dna::makeScoped<dna::BinaryStreamWriter>(copied.get());
+    writer->setFrom(reader.get());
+    ASSERT_FALSE(dna::Status::isOk());
+    ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
+
+    auto untouched = pma::makeScoped<trio::MemoryStream>();
+    auto sourceless = dna::makeScoped<dna::BinaryStreamWriter>(untouched.get());
+    const auto expectedBytes = writtenBytes(sourceless.get(), untouched.get());
+    ASSERT_FALSE(expectedBytes.empty());
+    ASSERT_EQ(writtenBytes(writer.get(), copied.get()), expectedBytes);
+}
+
+// A reader that unloaded every layer reads its stream again, into its own layers: the assignment that empties its DNA
+// used to leave it naming the layers of a temporary.
+TEST_F(MalformedInputTest, ReaderReadsAgainAfterUnloadingEveryLayer) {
+    const auto bytes = dna::RawV28::getBytes();
+    auto stream = pma::makeScoped<trio::MemoryStream>();
+    stream->write(bytes.data(), bytes.size());
+    stream->seek(0);
+    auto reader = dna::makeScoped<dna::BinaryStreamReader>(stream.get());
+    reader->read();
+    ASSERT_TRUE(dna::Status::isOk());
+    const auto jointCount = reader->getJointCount();
+    ASSERT_NE(jointCount, 0u);
+
+    reader->unload(dna::DataLayer::All);
+    ASSERT_EQ(reader->getJointCount(), 0u);
+    reader->read();
+    ASSERT_TRUE(dna::Status::isOk());
+    ASSERT_EQ(reader->getJointCount(), jointCount);
+}
+
+namespace {
+
+dna::RawMLOperation& firstOperationOfTheSecondSet(dna::DNA& raw) {
+    return raw.machineLearnedBehaviorExt.mlbTypeData[0].operations[1][0];
+}
+
+// One operation more than sets to find it in
+void setMLOperationSetDependenciesShorterThanOperationDependencies(dna::DNA& raw) {
+    auto& operation = firstOperationOfTheSecondSet(raw);
+    operation.mlOperationDependencyIndices.resize(operation.mlOperationSetDependencyIndices.size() + 1u);
+}
+
+void setMLOperationSetDependenciesLongerThanOperationDependencies(dna::DNA& raw) {
+    auto& operation = firstOperationOfTheSecondSet(raw);
+    operation.mlOperationSetDependencyIndices.resize(operation.mlOperationDependencyIndices.size() + 1u);
+}
+
+// The two sides of the mapping are stored with a length each
+struct MappingTargets : dna::RawSurjectiveMapping<std::uint16_t> {
+    static void dropLast(dna::RawSurjectiveMapping<std::uint16_t>& mapping) {
+        (mapping.*(&MappingTargets::to)).pop_back();
+    }
+};
+
+void setMeshLODIndexPastTheTableAndUnequalMapping(dna::DNA& raw) {
+    nameIndexPastTheTable(raw.definition.lodMeshMapping);
+    MappingTargets::dropLast(raw.definition.meshBlendShapeChannelMapping);
+}
+
+void setBlendShapeChannelLODIndexPastTheTableAndUnequalMapping(dna::DNA& raw) {
+    nameIndexPastTheTable(raw.definition.lodBlendShapeMapping);
+    MappingTargets::dropLast(raw.definition.meshBlendShapeChannelMapping);
+}
+
+void setJointGroupOutputPastTheJointsAndNoValues(dna::DNA& raw) {
+    setJointGroupOutputPastTheJoints(raw);
+    for (auto& group : raw.behavior.joints.jointGroups) {
+        group.values.clear();
+    }
+}
+
+}  // namespace
+
+// Under a LOD constraint the filter looks up, for every operation index an operation depends on, the set at the same
+// place: an operation naming fewer sets than operations is refused, where the filter used to read past the sets.
+TEST_F(MalformedInputTest, MLOperationSetDependenciesShorterThanOperationDependenciesUnderLODConstraintSetInvalidDataError) {
+    pma::AlignedMemoryResource amr;
+    dna::Configuration config;
+    config.maxLOD = 1u;
+    auto crafted = pma::makeScoped<trio::MemoryStream>();
+    rewriteRaw<dna::RawV28, dna::DecodedV28>(setMLOperationSetDependenciesShorterThanOperationDependencies,
+                                             crafted.get(),
+                                             &amr,
+                                             config);
+    ASSERT_FALSE(dna::Status::isOk());
+    ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
+}
+
+// The two lists are judged only against the walk that pairs them: more sets than operations are read under a LOD
+// constraint, and a read no constraint filters hands both lists out as stored.
+TEST_F(MalformedInputTest, MLOperationDependencyListsAreReadWhereTheLODFilterMissesNoSet) {
+    pma::AlignedMemoryResource amr;
+    dna::Configuration config;
+    config.maxLOD = 1u;
+    auto longer = pma::makeScoped<trio::MemoryStream>();
+    rewriteRaw<dna::RawV28, dna::DecodedV28>(setMLOperationSetDependenciesLongerThanOperationDependencies,
+                                             longer.get(),
+                                             &amr,
+                                             config);
+    ASSERT_TRUE(dna::Status::isOk());
+
+    auto shorter = pma::makeScoped<trio::MemoryStream>();
+    auto reader = rewriteRaw<dna::RawV28, dna::DecodedV28>(setMLOperationSetDependenciesShorterThanOperationDependencies,
+                                                           shorter.get(),
+                                                           &amr);
+    ASSERT_TRUE(dna::Status::isOk());
+    ASSERT_EQ(reader->getMLOperationDependencyOperationIndices(0u, 1u, 0u).size(),
+              reader->getMLOperationDependencyOperationSetIndices(0u, 1u, 0u).size() + 1u);
+}
+
+// A read refused for an index its filters do not hold returns ahead of the walk that asserts the shape of what the
+// index belongs to, so a second defect of the same file - a mapping of unequal sides, a joint group without the values
+// of its rows - trips no assert.
+TEST_F(MalformedInputTest, ReadRefusedForAnIndexDoesNotWalkWhatTheIndexBelongsTo) {
+    pma::AlignedMemoryResource amr;
+    dna::Configuration constrained;
+    constrained.maxLOD = 1u;
+    for (const auto mutate : {setMeshLODIndexPastTheTableAndUnequalMapping, setJointGroupOutputPastTheJointsAndNoValues}) {
+        auto crafted = pma::makeScoped<trio::MemoryStream>();
+        rewriteRaw<dna::RawV28, dna::DecodedV28>(mutate, crafted.get(), &amr, constrained);
+        ASSERT_FALSE(dna::Status::isOk());
+        ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
+    }
+
+    // Without a LOD constraint the blend shape filter is the first to walk the mapping
+    dna::Configuration ignoring;
+    ignoring.unknownLayerPolicy = dna::UnknownLayerPolicy::Ignore;
+    auto crafted = pma::makeScoped<trio::MemoryStream>();
+    rewriteRaw<dna::RawV28, dna::DecodedV28>(setBlendShapeChannelLODIndexPastTheTableAndUnequalMapping,
+                                             crafted.get(),
+                                             &amr,
+                                             ignoring);
+    ASSERT_FALSE(dna::Status::isOk());
+    ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
+}
+
+namespace {
+
+// Under maxLOD = 1 joints 0 to 3 are kept and joint 5 is not: the first setup is dropped and the filter writes the
+// second one, three kept output joints with the given blend weights, into its place
+template<typename TSetup>
+void setOutputJointsOfTheSecondSetup(TSetup& first,
+                                     TSetup& second,
+                                     dna::DynArray<std::uint16_t> TSetup::* outputJointIndices,
+                                     dna::DynArray<float> TSetup::* blendWeights,
+                                     std::size_t blendWeightCount) {
+    const std::uint16_t dropped[] = {5u};
+    const std::uint16_t kept[] = {3u, 0u, 1u};
+    const float weights[] = {0.5f, 0.25f, 0.125f, 8.0f};
+    (first.*outputJointIndices).assign(dropped, dropped + 1u);
+    (second.*outputJointIndices).assign(kept, kept + 3u);
+    (second.*blendWeights).assign(weights, weights + blendWeightCount);
+}
+
+void setTwistBlendWeights(dna::DNA& raw, std::size_t blendWeightCount) {
+    auto& twists = raw.twistSwingBehavior.twists;
+    setOutputJointsOfTheSecondSetup(twists[0],
+                                    twists[1],
+                                    &dna::RawTwist::twistOutputJointIndices,
+                                    &dna::RawTwist::twistBlendWeights,
+                                    blendWeightCount);
+}
+
+void setSwingBlendWeights(dna::DNA& raw, std::size_t blendWeightCount) {
+    auto& swings = raw.twistSwingBehavior.swings;
+    setOutputJointsOfTheSecondSetup(swings[0],
+                                    swings[1],
+                                    &dna::RawSwing::swingOutputJointIndices,
+                                    &dna::RawSwing::swingBlendWeights,
+                                    blendWeightCount);
+}
+
+void setTwistBlendWeightsShorterThanOutputJoints(dna::DNA& raw) {
+    setTwistBlendWeights(raw, 1u);
+}
+
+void setSwingBlendWeightsShorterThanOutputJoints(dna::DNA& raw) {
+    setSwingBlendWeights(raw, 1u);
+}
+
+void setTwistAndSwingBlendWeightsLongerThanOutputJoints(dna::DNA& raw) {
+    setTwistBlendWeights(raw, 4u);
+    setSwingBlendWeights(raw, 4u);
+}
+
+template<typename TComponent>
+void resizeByOne(TComponent& component, bool longer) {
+    component.resize(longer ? component.size() + 1u : component.size() - 1u);
+}
+
+using ResizeComponent = void (*)(dna::DNA& raw, bool longer);
+
+// Every component of every table whose components the reader walks together
+const ResizeComponent componentsWalkedTogether[] = {
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.definition.neutralJointTranslations.xs, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.definition.neutralJointTranslations.ys, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.definition.neutralJointTranslations.zs, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.definition.neutralJointRotations.xs, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.definition.neutralJointRotations.ys, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.definition.neutralJointRotations.zs, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.geometry.meshes[0].positions.xs, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.geometry.meshes[0].positions.ys, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.geometry.meshes[0].positions.zs, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.geometry.meshes[0].textureCoordinates.us, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.geometry.meshes[0].textureCoordinates.vs, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.geometry.meshes[0].normals.xs, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.geometry.meshes[0].normals.ys, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.geometry.meshes[0].normals.zs, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.geometry.meshes[0].layouts.positions, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.geometry.meshes[0].layouts.textureCoordinates, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.geometry.meshes[0].layouts.normals, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.geometry.meshes[1].blendShapeTargets[0].deltas.xs, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.geometry.meshes[1].blendShapeTargets[0].deltas.ys, longer); },
+    [](dna::DNA& raw, bool longer) { resizeByOne(raw.geometry.meshes[1].blendShapeTargets[0].deltas.zs, longer); }};
+
+}  // namespace
+
+// Under a LOD constraint the joint filter reads a blend weight for every output joint it keeps: a twist or a swing
+// holding fewer blend weights than output joints is refused, where the filter used to read past the weights.
+TEST_F(MalformedInputTest, TwistSwingBlendWeightsShorterThanOutputJointsUnderLODConstraintSetInvalidDataError) {
+    pma::AlignedMemoryResource amr;
+    dna::Configuration config;
+    config.maxLOD = 1u;
+    for (const auto mutate : {setTwistBlendWeightsShorterThanOutputJoints, setSwingBlendWeightsShorterThanOutputJoints}) {
+        auto crafted = pma::makeScoped<trio::MemoryStream>();
+        rewriteRaw<dna::RawV28, dna::DecodedV28>(mutate, crafted.get(), &amr, config);
+        ASSERT_FALSE(dna::Status::isOk());
+        ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
+    }
+}
+
+// The blend weights are judged only against the filter that reads them: more weights than output joints are read
+// under a LOD constraint and cut to the joints kept, and a read no constraint filters hands both lists out as stored.
+TEST_F(MalformedInputTest, TwistSwingBlendWeightsAreReadWhereTheJointFilterMissesNone) {
+    pma::AlignedMemoryResource amr;
+    dna::Configuration config;
+    config.maxLOD = 1u;
+    auto longer = pma::makeScoped<trio::MemoryStream>();
+    auto filtered =
+        rewriteRaw<dna::RawV28, dna::DecodedV28>(setTwistAndSwingBlendWeightsLongerThanOutputJoints, longer.get(), &amr, config);
+    ASSERT_TRUE(dna::Status::isOk());
+    const float keptWeights[] = {0.5f, 0.25f, 0.125f};
+    ASSERT_EQ(filtered->getTwistCount(), 1u);
+    ASSERT_EQ(filtered->getTwistOutputJointIndices(0u).size(), 3u);
+    ASSERT_EQ(filtered->getTwistBlendWeights(0u).size(), 3u);
+    ASSERT_ELEMENTS_EQ(filtered->getTwistBlendWeights(0u), keptWeights, 3u);
+    ASSERT_EQ(filtered->getSwingCount(), 1u);
+    ASSERT_EQ(filtered->getSwingOutputJointIndices(0u).size(), 3u);
+    ASSERT_EQ(filtered->getSwingBlendWeights(0u).size(), 3u);
+    ASSERT_ELEMENTS_EQ(filtered->getSwingBlendWeights(0u), keptWeights, 3u);
+
+    auto shortTwist = pma::makeScoped<trio::MemoryStream>();
+    auto twistReader =
+        rewriteRaw<dna::RawV28, dna::DecodedV28>(setTwistBlendWeightsShorterThanOutputJoints, shortTwist.get(), &amr);
+    ASSERT_TRUE(dna::Status::isOk());
+    ASSERT_EQ(twistReader->getTwistOutputJointIndices(1u).size(), 3u);
+    ASSERT_EQ(twistReader->getTwistBlendWeights(1u).size(), 1u);
+
+    auto shortSwing = pma::makeScoped<trio::MemoryStream>();
+    auto swingReader =
+        rewriteRaw<dna::RawV28, dna::DecodedV28>(setSwingBlendWeightsShorterThanOutputJoints, shortSwing.get(), &amr);
+    ASSERT_TRUE(dna::Status::isOk());
+    ASSERT_EQ(swingReader->getSwingOutputJointIndices(1u).size(), 3u);
+    ASSERT_EQ(swingReader->getSwingBlendWeights(1u).size(), 1u);
+}
+
+// A table whose components differ in length is refused, with and without the coordinate system conversion, where
+// the read answered Ok and its walks went past the shorter component.
+TEST_F(MalformedInputTest, ComponentsOfOneTableOfUnequalLengthSetInvalidDataError) {
+    pma::AlignedMemoryResource amr;
+    dna::Configuration converting;
+    converting.coordinateSystem = {dna::Direction::left, dna::Direction::up, dna::Direction::front};
+    converting.coordinateSystemTransformPolicy = dna::CoordinateSystemTransformPolicy::Transform;
+    const dna::Configuration configs[] = {dna::Configuration{}, converting};
+    for (const auto& config : configs) {
+        auto fixture = pma::makeScoped<trio::MemoryStream>();
+        rewriteRaw<dna::RawV28, dna::DecodedV28>(setNothing, fixture.get(), &amr, config);
+        ASSERT_TRUE(dna::Status::isOk());
+
+        for (const auto resize : componentsWalkedTogether) {
+            for (const bool longer : {false, true}) {
+                auto crafted = pma::makeScoped<trio::MemoryStream>();
+                rewriteRaw<dna::RawV28, dna::DecodedV28>([resize, longer](dna::DNA& raw) { resize(raw, longer); },
+                                                         crafted.get(),
+                                                         &amr,
+                                                         config);
+                ASSERT_FALSE(dna::Status::isOk());
+                ASSERT_EQ(dna::Status::get().code, dna::StreamReader::InvalidDataError.code);
+            }
+        }
+    }
+}
+
+// A reader refused for such a table still holds it: its accessors answer the entries every component holds and
+// nothing past them, so a caller that walks it by its counts, or copies it, reads inside what was read.
+TEST_F(MalformedInputTest, ReaderRefusedForUnequalComponentsAnswersNoEntryPastTheShortest) {
+    pma::AlignedMemoryResource amr;
+    for (const auto resize : componentsWalkedTogether) {
+        for (const bool longer : {false, true}) {
+            auto crafted = pma::makeScoped<trio::MemoryStream>();
+            auto reader = rewriteRaw<dna::RawV28, dna::DecodedV28>([resize, longer](dna::DNA& raw) { resize(raw, longer); },
+                                                                   crafted.get(),
+                                                                   &amr);
+            ASSERT_FALSE(dna::Status::isOk());
+            sc::StatusProvider::reset();
+
+            const auto translationCount = static_cast<std::uint16_t>(reader->getNeutralJointTranslationXs().size());
+            for (std::uint16_t i = {}; i < translationCount; ++i) {
+                reader->getNeutralJointTranslation(i);
+                reader->getNeutralJointRotation(i);
+            }
+            for (std::uint16_t mi = {}; mi < reader->getMeshCount(); ++mi) {
+                for (std::uint32_t i = {}; i < reader->getVertexPositionCount(mi); ++i) {
+                    reader->getVertexPosition(mi, i);
+                }
+                for (std::uint32_t i = {}; i < reader->getVertexTextureCoordinateCount(mi); ++i) {
+                    reader->getVertexTextureCoordinate(mi, i);
+                }
+                for (std::uint32_t i = {}; i < reader->getVertexNormalCount(mi); ++i) {
+                    reader->getVertexNormal(mi, i);
+                }
+                for (std::uint32_t i = {}; i < reader->getVertexLayoutCount(mi); ++i) {
+                    reader->getVertexLayout(mi, i);
+                }
+                for (std::uint16_t ti = {}; ti < reader->getBlendShapeTargetCount(mi); ++ti) {
+                    for (std::uint32_t i = {}; i < reader->getBlendShapeTargetDeltaCount(mi, ti); ++i) {
+                        reader->getBlendShapeTargetDelta(mi, ti, i);
+                    }
+                }
+            }
+            auto copied = pma::makeScoped<trio::MemoryStream>();
+            auto writer = dna::makeScoped<dna::BinaryStreamWriter>(copied.get());
+            writer->setFrom(static_cast<const dna::Reader*>(reader.get()));
+            sc::StatusProvider::reset();
+        }
+    }
+
+    // One table of each raw type, its last component one entry short: the entry the others still hold is not answered
+    auto shortTranslations = pma::makeScoped<trio::MemoryStream>();
+    auto translations = rewriteRaw<dna::RawV28, dna::DecodedV28>(
+        [](dna::DNA& raw) { resizeByOne(raw.definition.neutralJointTranslations.zs, false); },
+        shortTranslations.get(),
+        &amr);
+    const auto lastTranslation = static_cast<std::uint16_t>(translations->getNeutralJointTranslationZs().size());
+    ASSERT_NE(translations->getNeutralJointTranslationXs()[lastTranslation], 0.0f);
+    ASSERT_EQ(translations->getNeutralJointTranslation(lastTranslation).x, 0.0f);
+
+    auto shortCoordinates = pma::makeScoped<trio::MemoryStream>();
+    auto coordinates = rewriteRaw<dna::RawV28, dna::DecodedV28>(
+        [](dna::DNA& raw) { resizeByOne(raw.geometry.meshes[0].textureCoordinates.vs, false); },
+        shortCoordinates.get(),
+        &amr);
+    const auto lastCoordinate = static_cast<std::uint32_t>(coordinates->getVertexTextureCoordinateVs(0u).size());
+    ASSERT_NE(coordinates->getVertexTextureCoordinateUs(0u)[lastCoordinate], 0.0f);
+    ASSERT_EQ(coordinates->getVertexTextureCoordinate(0u, lastCoordinate).u, 0.0f);
+
+    auto shortLayouts = pma::makeScoped<trio::MemoryStream>();
+    auto layouts = rewriteRaw<dna::RawV28, dna::DecodedV28>(
+        [](dna::DNA& raw) { resizeByOne(raw.geometry.meshes[0].layouts.normals, false); },
+        shortLayouts.get(),
+        &amr);
+    const auto lastLayout = static_cast<std::uint32_t>(layouts->getVertexLayoutNormalIndices(0u).size());
+    ASSERT_NE(layouts->getVertexLayoutPositionIndices(0u)[lastLayout], 0u);
+    ASSERT_EQ(layouts->getVertexLayout(0u, lastLayout).position, 0u);
 }

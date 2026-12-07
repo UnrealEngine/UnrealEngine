@@ -1,0 +1,46 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "DNA3Editor.h"
+
+#include "DNA3Asset.h"
+#include "DNA3AssetDetails.h"
+#include "DNA3CoordinateSystem.h"
+#include "DNA3CoordinateSystemCustomization.h"
+#include "DNA3PerPlatformEnumCustomization.h"
+
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+
+DEFINE_LOG_CATEGORY(LogDNA3Editor);
+
+void FDNA3Editor::StartupModule()
+{
+	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyModule.RegisterCustomClassLayout(
+		UDNA3Asset::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FDNA3AssetDetails::MakeInstance));
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		FDNA3CoordinateSystem::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDNA3CoordinateSystemCustomization::MakeInstance));
+	for (const FDNA3PerPlatformEnum& Setting : UE::DNA3Editor::PerPlatformEnums())
+	{
+		PropertyModule.RegisterCustomPropertyTypeLayout(Setting.Struct->GetFName(),
+			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::DNA3Editor::MakePerPlatformEnumCustomization, Setting.Enum));
+	}
+}
+
+void FDNA3Editor::ShutdownModule()
+{
+	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+	{
+		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.UnregisterCustomClassLayout(UDNA3Asset::StaticClass()->GetFName());
+		PropertyModule.UnregisterCustomPropertyTypeLayout(FDNA3CoordinateSystem::StaticStruct()->GetFName());
+		for (const FDNA3PerPlatformEnum& Setting : UE::DNA3Editor::PerPlatformEnums())
+		{
+			PropertyModule.UnregisterCustomPropertyTypeLayout(Setting.Struct->GetFName());
+		}
+	}
+}
+
+IMPLEMENT_MODULE(FDNA3Editor, DNA3Editor)

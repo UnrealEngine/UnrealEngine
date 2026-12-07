@@ -4,6 +4,7 @@
 
 #include "dna/TypeDefs.h"
 
+#include <cstddef>
 #include <cstdint>
 
 namespace dna {
@@ -13,16 +14,19 @@ struct RawMachineLearnedBehavior;
 
 class MeshFilter {
 public:
-    explicit MeshFilter(MemoryResource* memRes_);
+    MeshFilter(MemoryResource* memRes_, bool* malformed_);
     void configure(std::uint16_t meshCount, UnorderedSet<std::uint16_t> allowedMeshIndices);
     void apply(RawDefinition& dest);
     void apply(RawMachineLearnedBehavior& dest);
-    bool passes(std::uint16_t index) const;
+    // Takes a mesh by its position in the geometry, which a file may state past the range of a 16-bit mesh index: no
+    // LOD names such a mesh, and it does not pass
+    bool passes(std::size_t index) const;
 
 private:
     MemoryResource* memRes;
     UnorderedSet<std::uint16_t> passingIndices;
     UnorderedMap<std::uint16_t, std::uint16_t> remappedIndices;
+    bool* malformed;
 };
 
 }  // namespace dna

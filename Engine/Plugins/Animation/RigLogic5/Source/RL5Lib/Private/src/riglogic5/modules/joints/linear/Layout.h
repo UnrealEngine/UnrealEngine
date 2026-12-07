@@ -1,0 +1,29 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "riglogic5/modules/joints/JointStorage.h"
+#include "riglogic5/types/Aliases.h"
+
+#include <cstdint>
+
+namespace rl5 {
+
+namespace linear {
+
+// The block height of a group of `rows` among the instruction set's `heights`, widest first: the one whose walk
+// reads the fewest rows (the rows padded to half the block height: the vectors over a last block read that many,
+// whatever fewer it stores), a block below sixteen
+// rows weighing six to a wider block's four (measured: a quarter-width block must at least halve the rows to win),
+// ties to the widest.
+std::uint32_t blockHeightOf(std::uint32_t rows, ConstArrayView<std::uint32_t> heights);
+
+// The zeroed values JointStorage::values ends with: the most a walk at the height blockHeightOf selects reads past a
+// group's last column, the rows it reads less the group's. Among the heights weighed alike the selection reads the
+// fewest, so the narrowest of the lightest bounds it at half its height less one (reached a row past a block), and a
+// heavier height wins only where it reads fewer still; the tile reads at most three past. None without heights.
+std::uint32_t slackOf(ConstArrayView<std::uint32_t> heights);
+
+}  // namespace linear
+
+}  // namespace rl5

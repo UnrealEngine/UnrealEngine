@@ -35,6 +35,39 @@ DECLARE_CYCLE_STAT_EXTERN(TEXT("Calculate PSD Controls Time"), STAT_RigLogic_Cal
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Calculate Joints Time"), STAT_RigLogic_CalculateJointsTime, STATGROUP_RigLogic, RIGLOGICMODULE_API);
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Calculate Blend Shapes Time"), STAT_RigLogic_CalculateBlendShapesTime, STATGROUP_RigLogic, RIGLOGICMODULE_API);
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Calculate Animated Maps Time"), STAT_RigLogic_CalculateAnimatedMapsTime, STATGROUP_RigLogic, RIGLOGICMODULE_API);
+
+class FMemoryResource;
+
+namespace UE::RigLogicModule
+{
+	// What an allocation through the module's counted memory resources is for. Without STATS every one of them goes to
+	// FMemoryResource::SharedInstance(), uncounted.
+	enum class EMemoryCategory : uint8
+	{
+		// A DNA reader LoadDNAFromStream or ReadDNAFromStream parses (the file and buffer loads parse through them): what
+		// an asset keeps of the file beside its rig. A reader MigrateLegacyDNAAsset makes in its place is not counted.
+		// The readers hold at most this count: after a terse::DynArray grows behind a shrink (DynArray.h gives the old
+		// block back at its shrunk length), which LOD-filtered skin weights, twists and swings can do, it stays higher.
+		Reader,
+		// An rl4::RigLogic FRigLogic::Create or CreateFromArchive makes, and what its making allocates and gives back.
+		Rig,
+		// An rl4::RigInstance an FRigInstance makes.
+		Instance,
+		Num
+	};
+
+	// The bytes allocated through the category's resource and not yet given back, the whole process's, as they stand: an
+	// allocation on another thread may land beside the read. Any thread, no lock.
+	RIGLOGICMODULE_API int64 GetLiveBytes(EMemoryCategory Category);
+
+	namespace Private
+	{
+		// FMemoryResource's allocation, the same call with the same size and alignment, counting the category's bytes
+		// with interlocked adds, no lock. Made at the first call and never destroyed, so a block given
+		// back behind the module's shutdown or the process's static destructors still finds it.
+		FMemoryResource* GetCountedMemoryResource(EMemoryCategory Category);
+	}
+}
 #endif  // STATS
 
 class FRigLogicModule: public IModuleInterface

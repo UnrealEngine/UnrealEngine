@@ -267,7 +267,7 @@ void CoordinateSystemConverter::convertJointDeltas(DNA& dna,
         }
         // This logic is dependent on the joint group containing output indices in joint order, i.e. no joints are split in half
         // within a joint group.
-        for (std::uint16_t li = 1; li < newLODs.size(); ++li) {
+        for (std::size_t li = 1; li < newLODs.size(); ++li) {
             // The per-LOD row count is an independent DNA scalar; clamp it to the rows that actually exist.
             const auto originalRowCount = std::min(static_cast<std::size_t>(originalLODs[li]), rowCount);
             if (originalRowCount > 0) {

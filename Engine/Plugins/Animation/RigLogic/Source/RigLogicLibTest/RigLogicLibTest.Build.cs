@@ -18,12 +18,15 @@ namespace UnrealBuildTool.Rules
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
 				PrivateDefinitions.Add("RL_BUILD_WITH_HALF_FLOATS");
-				PrivateDefinitions.Add("TRIMD_CUSTOM_WINDOWS_H=\"WindowsPlatformUE.h\"");
-				PrivateDefinitions.Add("TRIO_CUSTOM_WINDOWS_H=\"WindowsPlatformUE.h\"");
+				PrivateDefinitions.Add("TRIO_CUSTOM_WINDOWS_H=" + RigLogicLib.WindowsHeader);
 				PrivateDefinitions.Add("TRIO_WINDOWS_FILE_MAPPING_AVAILABLE");
 				if (Target.Architecture == UnrealArch.X64)
 				{
 					PrivateDefinitions.Add("RL_BUILD_WITH_SSE=1");
+					if (Target.WindowsPlatform.Compiler.IsMSVC())
+					{
+						PrivateDefinitions.Add("RL_BUILD_WITH_AVX=1");
+					}
 				}
 				else if (Target.Architecture == UnrealArch.Arm64 || Target.Architecture == UnrealArch.Arm64ec)
 				{
@@ -67,6 +70,11 @@ namespace UnrealBuildTool.Rules
 			{
 				PrivateDefinitions.Add("RIGLOGIC_MODULE_DISCARD");
 				ConditionalAddModuleDirectory(new DirectoryReference(RigLogicLibPath));
+				// Not a dependent of RigLogicLib here, so what that module publishes is stated for these sources too.
+				if (Target.Platform == UnrealTargetPlatform.Win64)
+				{
+					PrivateDefinitions.Add("TRIMD_CUSTOM_WINDOWS_H=" + RigLogicLib.WindowsHeader);
+				}
 
 				// RigLogicLib has AutoRTFM enabled (implicitly), and shares RigLogicLibPath.
 				// Source shared between modules needs to match AutoRTFM modes.

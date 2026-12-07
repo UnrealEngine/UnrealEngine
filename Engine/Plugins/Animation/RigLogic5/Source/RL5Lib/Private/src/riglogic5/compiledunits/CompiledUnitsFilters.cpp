@@ -1,0 +1,231 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "riglogic5/riglogic/CompiledUnits.h"
+
+#include "riglogic5/compiledunits/CompiledMetadataCheck.h"
+#include "riglogic5/compiledunits/CompiledUnitsSchema.h"
+#include "riglogic5/sources/IdTables.h"
+#include "riglogic5/sources/ResidentUnits.h"
+
+#include <dna3/DNA.h>
+#include <dna3/ExtensionImpl.h>
+#include <dna3/Filters.h>
+
+#include <n2io/Insert.h>
+#include <n2io/Manifest.h>
+#include <n2io/Schema.h>
+
+#include <pma/PolyAllocator.h>
+
+#include <algorithm>
+#include <iterator>
+#include <utility>
+
+namespace rl5 {
+
+namespace {
+
+// What the constructor read of one fragment. `compiled`: its compiled-metadata unit is Ready and accepted, or listed
+// and not Ready (the guess). `restores`: bit m where that unit offers module m of the filter's CompiledSources its units
+// (impl::listedModule states Compiled), every bit under the guess. `listsCompiled`: bit m where module m restores and the
+// fragment lists a unit of its compiled type.
+// `noLODChunks`: the chunks of its stated sets whose set holds no LOD, ascending.
+struct FragmentStanding {
+    AssetId assetId;
+    FragmentId fragmentId;
+    bool listsMetadata;
+    bool compiled;
+    impl::CompiledUnitTypes::Bits restores;
+    impl::CompiledUnitTypes::Bits listsCompiled;
+    Vector<n2io::UnitId> noLODChunks;
+};
+
+}  // namespace
+
+InlineUnitsFilter::InlineUnitsFilter() = default;
+
+bool InlineUnitsFilter::isUnitNeeded(const n2io::UnitQuery& unit, const n2io::FilterContext* context) const {
+    return (unit.type == units::compiledMetadata) || dna3::filters::presets::required().isUnitNeeded(unit, context);
+}
+
+bool InlineUnitsFilter::isUnitRangeNeeded(const n2io::UnitRangeQuery& range, const n2io::FilterContext* context) const {
+    return (range.type == units::compiledMetadata) || dna3::filters::presets::required().isUnitRangeNeeded(range, context);
+}
+
+n2io::UnitKeyRange InlineUnitsFilter::keyRange() const {
+    const n2io::UnitKeyRange required = dna3::filters::presets::required().keyRange();
+    const n2io::UnitKey least{units::compiledMetadata, 0u, 0u};
+    const n2io::UnitKey greatest{units::compiledMetadata, 0xFFFFFFFFu, n2io::kLastUnitId};
+    return n2io::UnitKeyRange{(least < required.first) ? least : required.first,
+                              (required.last < greatest) ? greatest : required.last};
+}
+
+struct RigUnitsFilter::Impl {
+    using Words = impl::WordIndices<impl::CompiledUnitTypes::kWords>;
+
+    // The LOD rule over the compiled units' declarations beside DNA3's: a compiled unit is kept as the Partitioned unit
+    // it is, at a chunk whose stated LOD set holds a selected LOD.
+    dna3::ext::LODFilter<format::CompiledUnitsSchema> lods;
+    const n2io::ImageFilter* inner;
+    UnitRepresentation representation;
+    impl::CompiledSources sources;
+    Vector<FragmentStanding> fragments;
+
+    Impl(dna3::LODRange lods_, UnitRepresentation representation_, const n2io::ImageFilter* inner_, MemoryResource* memRes) :
+        lods{lods_.first, lods_.last, nullptr, memRes},
+        inner{inner_},
+        representation{representation_},
+        sources{},
+        fragments{memRes} {
+    }
+
+    void readModules(ConstArrayView<ModuleInstance> instances) {
+        sources = impl::compiledSources(instances);
+    }
+
+    void readFragment(const Fragment& fragment, ConstArrayView<ModuleInstance> instances, const Configuration& config) {
+        FragmentStanding standing{fragment.assetId(),
+                                  fragment.fragmentId(),
+                                  false,
+                                  false,
+                                  impl::CompiledUnitTypes::Bits{},
+                                  impl::CompiledUnitTypes::Bits{},
+                                  Vector<n2io::UnitId>{fragments.get_allocator()}};
+        // Where the sets are not held no chunk is read as stating no LOD, and the LOD rule, asked under the fetch's
+        // statement, which is not held either, refuses the fetch.
+        const dna3::LODSets sets = lodSetsOf(fragment);
+        for (std::size_t chunk = 0u; chunk < sets.numChunks(); ++chunk) {
+            if (!holdsALOD(setAt(sets, static_cast<n2io::UnitId>(chunk)))) {
+                standing.noLODChunks.push_back(static_cast<n2io::UnitId>(chunk));
+            }
+        }
+        ConstArrayView<char> bytes{};
+        const impl::CompiledUnitResidence metadata = impl::compiledMetadataOf(fragment, &bytes);
+        standing.listsMetadata = (metadata != impl::CompiledUnitResidence::Unlisted);
+        const bool read = (metadata == impl::CompiledUnitResidence::Ready);
+        const impl::CheckedCompiledMetadata checked =
+            read ? impl::checkCompiledMetadata(fragment, bytes, instances, sources, config)
+                 : impl::CheckedCompiledMetadata{Result{}, impl::CompiledMetadataView{}};
+        const impl::CompiledMetadataView& view = checked.view;
+        const bool accepted = !read || (checked.result.status == Status::Ok);
+        standing.compiled = standing.listsMetadata && accepted;
+        const std::uint32_t numIds = impl::numCompiledIdsOf(sets.numChunks(), fragment);
+        for (std::size_t m = 0u; standing.compiled && (m < sources.modules.size()); ++m) {
+            const UnitType compiledUnitType = sources.modules[m].compiledUnitType;
+            const ModuleInstance* stating = impl::compiledModuleOf(instances, compiledUnitType);
+            if (read && (impl::listedModule(fragment, read, checked, stating->computeModule->metadata()).representation !=
+                         UnitRepresentation::Compiled)) {
+                continue;
+            }
+            standing.restores =
+                impl::joined(standing.restores, impl::bitOf<impl::CompiledUnitTypes::kWords>(m, Words{}), Words{});
+            const impl::CompiledIdCoverage coverage =
+                impl::compiledIdCoverage(fragment, read ? &view : nullptr, compiledUnitType, numIds);
+            // Read, the record says of each id whether its unit stands in for the source; the guess takes any unit.
+            if (coverage.lists && (coverage.whole || !read)) {
+                standing.listsCompiled =
+                    impl::joined(standing.listsCompiled, impl::bitOf<impl::CompiledUnitTypes::kWords>(m, Words{}), Words{});
+            }
+        }
+        fragments.push_back(std::move(standing));
+    }
+
+    const FragmentStanding* standingOf(AssetId assetId, FragmentId fragmentId) const {
+        for (const FragmentStanding& standing : fragments) {
+            if ((standing.assetId == assetId) && (standing.fragmentId == fragmentId)) {
+                return &standing;
+            }
+        }
+        return nullptr;
+    }
+
+    static bool asks(const n2io::ImageFilter& filter, const n2io::UnitQuery& unit, const n2io::FilterContext* context) {
+        return filter.isUnitNeeded(unit, context);
+    }
+
+    static bool asks(const n2io::ImageFilter& filter, const n2io::UnitRangeQuery& range, const n2io::FilterContext* context) {
+        return filter.isUnitRangeNeeded(range, context);
+    }
+
+    static bool atANoLODChunk(const FragmentStanding& standing, const n2io::UnitRangeQuery& range) {
+        const auto first = std::lower_bound(standing.noLODChunks.begin(), standing.noLODChunks.end(), range.first);
+        return (first != standing.noLODChunks.end()) && (*first <= range.last);
+    }
+
+    // The LOD rule: a unit at a chunk whose stated set holds a selected LOD; an id table also at a chunk whose set holds no
+    // LOD, as a rig lays that chunk's tables out at its coarsest LOD and numbers every slot behind them.
+    template<typename TQuery>
+    bool laid(const FragmentStanding& standing, const TQuery& query, const n2io::FilterContext* context) const {
+        const n2io::UnitType type = query.type;
+        const bool idTable = std::any_of(std::begin(kIdTables), std::end(kIdTables), [type](const IdTable& table) {
+            return table.unitType == type;
+        });
+        return asks(lods, query, context) || (idTable && atANoLODChunk(standing, n2io::UnitRangeQuery{query}));
+    }
+
+    // Every value it reads was read by the constructor; `inner` is asked about `type` itself.
+    template<typename TQuery>
+    bool keeps(const TQuery& query, const n2io::FilterContext* context) const {
+        const n2io::UnitType type = query.type;
+        const FragmentStanding* standing = standingOf(query.assetId, query.fragmentId);
+        if ((standing == nullptr) || ((inner != nullptr) && !asks(*inner, query, context))) {
+            return false;
+        }
+        if (asks(dna3::filters::presets::required(), query, context)) {
+            return true;
+        }
+        const bool compiled = (representation == UnitRepresentation::Compiled) && standing->compiled;
+        if (type == units::compiledMetadata) {
+            return (representation == UnitRepresentation::Compiled) && standing->listsMetadata;
+        }
+        bool madeFrom = false;
+        bool standsIn = compiled && !impl::compiledKeyedTable(type);
+        for (std::size_t m = 0u; m < sources.modules.size(); ++m) {
+            const impl::CompiledSources::Module& sourceModule = sources.modules[m];
+            if (type == sourceModule.compiledUnitType) {
+                return compiled && standing->restores.holds(m) && laid(*standing, query, context);
+            }
+            if (sources.madeFrom(sourceModule, type)) {
+                madeFrom = true;
+                standsIn = standsIn && standing->listsCompiled.holds(m);
+            }
+        }
+        return !(madeFrom && standsIn) && laid(*standing, query, context);
+    }
+};
+
+RigUnitsFilter::RigUnitsFilter(const DNA& dna,
+                               const Modules& modules,
+                               const Configuration* config,
+                               dna3::LODRange lods,
+                               UnitRepresentation representation,
+                               const n2io::ImageFilter* inner,
+                               MemoryResource* memRes) :
+    pImpl{makeScoped(pma::PolyAllocatorCreate<Impl>{memRes},
+                     PolyAllocatorDestroy<Impl>{memRes},
+                     lods,
+                     representation,
+                     inner,
+                     memRes)} {
+    const Configuration defaults{};
+    const Configuration& configuration = (config == nullptr) ? defaults : *config;
+    const impl::CompiledModuleSet set{modules, configuration, memRes};
+    pImpl->readModules(set.instances());
+    for (const Fragment* fragment : dna.fragments()) {
+        pImpl->readFragment(*fragment, set.instances(), configuration);
+    }
+}
+
+RigUnitsFilter::RigUnitsFilter(RigUnitsFilter&& other) noexcept = default;
+RigUnitsFilter& RigUnitsFilter::operator=(RigUnitsFilter&& other) noexcept = default;
+RigUnitsFilter::~RigUnitsFilter() = default;
+
+bool RigUnitsFilter::isUnitNeeded(const n2io::UnitQuery& unit, const n2io::FilterContext* context) const {
+    return pImpl->keeps(unit, context);
+}
+
+bool RigUnitsFilter::isUnitRangeNeeded(const n2io::UnitRangeQuery& range, const n2io::FilterContext* context) const {
+    return pImpl->keeps(range, context);
+}
+
+}  // namespace rl5

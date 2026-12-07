@@ -3,6 +3,8 @@
 #pragma once
 
 #include "tdm/Ang.h"
+#include "tdm/Arithmetic.h"
+#include "tdm/BasisMap.h"
 #include "tdm/Computations.h"
 #include "tdm/CoordSys.h"
 #include "tdm/Mat.h"

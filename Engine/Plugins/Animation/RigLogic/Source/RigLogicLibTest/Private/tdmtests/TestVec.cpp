@@ -97,6 +97,21 @@ TEST(VecTestConstruction, ConstructFromVec3) {
     ASSERT_EQ(v[2], 3);
 }
 
+// A narrowing conversion: a float vector from a double one, constructed, assigned and read from a double array.
+TEST(VecTestConstruction, ConstructFromNarrowerVec3) {
+    const tdm::vec3<double> wide{0.1, -2.5, 1.0e-3};
+    const tdm::fvec3 constructed{wide};
+    ASSERT_EQ(constructed[0], 0.1f);
+    ASSERT_EQ(constructed[1], -2.5f);
+    ASSERT_EQ(constructed[2], 1.0e-3f);
+    tdm::fvec3 assigned;
+    assigned = wide;
+    ASSERT_EQ(assigned, constructed);
+    const double array[] = {0.1, -2.5, 1.0e-3};
+    const tdm::fvec3 fromArray{array};
+    ASSERT_EQ(fromArray, constructed);
+}
+
 TEST(VecTestConstruction, ConstructFromVec4) {
     tdm::vec4<long int> v{
         tdm::vec4<int>{1, 2, 3, 4}
@@ -449,56 +464,6 @@ TEST(VecTestOperators, TestNonEquality) {
     tdm::vec4<int> v3;
     ASSERT_FALSE(v1 != v2);
     ASSERT_TRUE(v1 != v3);
-}
-
-TEST(VecTestMembers, TestApplyVec1) {
-    tdm::vec<1, int> v{1};
-    int count{};
-    v.apply([&count](int& val, tdm::dim_t /*unused*/) {
-        ASSERT_EQ(val, count + 1);
-        ++count;
-    });
-    ASSERT_EQ(count, 1);
-}
-
-TEST(VecTestMembers, TestApplyVec2) {
-    tdm::vec2<int> v{1, 2};
-    int count{};
-    v.apply([&count](int& val, tdm::dim_t /*unused*/) {
-        ASSERT_EQ(val, count + 1);
-        ++count;
-    });
-    ASSERT_EQ(count, 2);
-}
-
-TEST(VecTestMembers, TestApplyVec3) {
-    tdm::vec3<int> v{1, 2, 3};
-    int count{};
-    v.apply([&count](int& val, tdm::dim_t /*unused*/) {
-        ASSERT_EQ(val, count + 1);
-        ++count;
-    });
-    ASSERT_EQ(count, 3);
-}
-
-TEST(VecTestMembers, TestApplyVec4) {
-    tdm::vec4<int> v{1, 2, 3, 4};
-    int count{};
-    v.apply([&count](int& val, tdm::dim_t /*unused*/) {
-        ASSERT_EQ(val, count + 1);
-        ++count;
-    });
-    ASSERT_EQ(count, 4);
-}
-
-TEST(VecTestMembers, TestApplyVecArbirtary) {
-    tdm::vec<5, int> v{1, 2, 3, 4, 5};
-    int count{};
-    v.apply([&count](int& val, tdm::dim_t /*unused*/) {
-        ASSERT_EQ(val, count + 1);
-        ++count;
-    });
-    ASSERT_EQ(count, 5);
 }
 
 TEST(VecTestMembers, TestNegate) {

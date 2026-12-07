@@ -11,6 +11,7 @@
 #include "dna/filters/JointFilter.h"
 #include "dna/filters/MeshFilter.h"
 #include <terse/archives/binary/InputArchive.h>
+#include <trio/utils/FailurePreservingStreamWrapper.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -22,13 +23,13 @@ class FilteredBinaryInputArchive final : public AnimatedMapFilter,
                                          public JointFilter,
                                          public MeshFilter,
                                          public terse::ExtendableBinaryInputArchive<FilteredBinaryInputArchive,
-                                                                                    BoundedIOStream,
+                                                                                    trio::FailurePreservingStreamWrapper,
                                                                                     std::uint32_t,
                                                                                     std::uint32_t,
                                                                                     terse::Endianness::Network> {
 private:
     using BaseArchive = terse::ExtendableBinaryInputArchive<FilteredBinaryInputArchive,
-                                                            BoundedIOStream,
+                                                            trio::FailurePreservingStreamWrapper,
                                                             std::uint32_t,
                                                             std::uint32_t,
                                                             terse::Endianness::Network>;
@@ -36,7 +37,7 @@ private:
     friend BaseArchive;
 
 public:
-    FilteredBinaryInputArchive(BoundedIOStream* stream_,
+    FilteredBinaryInputArchive(trio::FailurePreservingStreamWrapper* stream_,
                                DataLayer layer_,
                                LODConstraint&& lodConstraint,
                                MemoryResource* memRes_);
@@ -104,8 +105,12 @@ private:
     template<typename TContainer>
     void processSubset(TContainer& dest, std::size_t offset, std::size_t size);
 
+    // The filters and the remaps count a table's entries in 16 bits: the length of a table longer than such a count
+    // states sets malformed and is counted as 0
+    std::uint16_t boundCount(std::size_t size);
+
 private:
-    BoundedIOStream* stream;
+    trio::FailurePreservingStreamWrapper* stream;
     MemoryResource* memRes;
     DataLayerBitmask layerBitmask;
     LODConstraint lodConstraint;

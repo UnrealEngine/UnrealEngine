@@ -3,16 +3,17 @@
 #pragma once
 
 #include "dna/BinaryStreamReader.h"
+#include "dna/LODConstraint.h"
 #include "dna/ReaderImpl.h"
 #include "dna/TypeDefs.h"
-#include "dna/stream/FilteredBinaryInputArchive.h"
-#include "dna/stream/StreamReaderStatus.h"
+#include "dna/stream/StreamStatusProvider.h"
 
 #include <status/Provider.h>
+#include <trio/utils/FailurePreservingStreamWrapper.h>
 
 namespace dna {
 
-class BinaryStreamReaderImpl : public ReaderImpl<BinaryStreamReader>, private StreamReaderStatus {
+class BinaryStreamReaderImpl : public ReaderImpl<BinaryStreamReader>, private StreamStatusProvider {
 public:
     BinaryStreamReaderImpl(BoundedIOStream* stream_, const Configuration& config_, MemoryResource* memRes_);
 
@@ -21,9 +22,13 @@ public:
     bool isLODConstrained() const;
 
 private:
-    BoundedIOStream* stream;
-    FilteredBinaryInputArchive archive;
+    void readOpenStream();
+
+private:
+    trio::FailurePreservingStreamWrapper stream;
     Configuration config;
+    // Owns the LOD selection: config.lods is a view into the caller's memory, alive at creation only
+    LODConstraint lodConstraint;
     bool lodConstrained;
 };
 

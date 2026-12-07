@@ -33,8 +33,9 @@ std::size_t InputArchiveStream::read(char* destination, std::size_t count) {
         const auto length = stream->size();
         valid = (position <= length) && (count <= length - position);
         if (valid) {
-            readCount = stream->read(destination, count);
-            valid = (readCount == count);
+            const trio::Result transferred = stream->read(destination, count);
+            readCount = transferred.bytes;
+            valid = (transferred.status == trio::Status::Ok) && (readCount == count);
         }
     }
     // Terse byte-swaps the whole destination even after a failed read.
@@ -52,8 +53,7 @@ void InputArchiveStream::seek(std::uint64_t position) {
         valid = false;
         return;
     }
-    stream->seek(position);
-    valid = (stream->tell() == position);
+    valid = (stream->seek(position).status == trio::Status::Ok) && (stream->tell() == position);
 }
 
 std::uint64_t InputArchiveStream::tell() {

@@ -6,6 +6,8 @@
 #include "raf/RegionAffiliation.h"
 #include "raf/TypeDefs.h"
 
+#include <trio/utils/FailurePreservingStreamWrapper.h>
+
 namespace raf {
 
 RegionAffiliationBinaryStreamReader::~RegionAffiliationBinaryStreamReader() = default;
@@ -32,22 +34,26 @@ RegionAffiliationBinaryStreamReaderImpl::RegionAffiliationBinaryStreamReaderImpl
 
 void RegionAffiliationBinaryStreamReaderImpl::read() {
     status.reset();
-    trio::StreamScope scope{stream};
-    if (!Status::isOk()) {
-        status.set(IOError, Status::get().message);
+    stream.reset();
+    // A stream the caller opened is refused and left open, so AlreadyOpen is reported as any other refusal
+    const trio::Result opened = stream.open();
+    if (opened.status != trio::Status::Ok) {
+        status.set(IOError, trio::statusName(opened.status));
         return;
     }
-    BoundedInputArchive archive{stream};
+    readOpenStream();
+    // The close is the read's last operation: its failure is reported when nothing earlier was
+    stream.close();
+    if ((stream.failure() != trio::Status::Ok) && Status::isOk()) {
+        status.set(IOError, trio::statusName(stream.failure()));
+    }
+}
+
+void RegionAffiliationBinaryStreamReaderImpl::readOpenStream() {
+    BoundedInputArchive archive{&stream};
     archive >> regionAffiliation;
-
-    // The archive's verdict comes first: a container clamped by boundSize() is the root cause of any short read that
-    // follows it, so the file is invalid data rather than an I/O failure.
-    if (!archive.isOk()) {
-        status.set(InvalidDataError);
-        return;
-    }
-
-    if (!Status::isOk()) {
+    if (isIOFailure(stream.failure())) {
+        status.set(IOError, trio::statusName(stream.failure()));
         return;
     }
 
@@ -60,6 +66,13 @@ void RegionAffiliationBinaryStreamReaderImpl::read() {
 
     if (!regionAffiliation.version.supported()) {
         status.set(VersionMismatchError, regionAffiliation.version.generation, regionAffiliation.version.version);
+        return;
+    }
+
+    // Judged after signature and version: a stream cut inside the header is reported as the mismatch it reads as, not
+    // as a truncation
+    if (!archive.isOk() || (stream.failure() != trio::Status::Ok)) {
+        status.set(InvalidDataError);
         return;
     }
 

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #ifdef _MSC_VER
     #pragma warning(pop)
@@ -135,6 +136,9 @@ const sc::StatusCode PSDNetOutputNotCorrectiveError{2062,
 const sc::StatusCode PSDNetSplitInputNotSplitError{
     2063,
     "PSD net %hu %s references input expression %s, which is Split expression, but its function type is not Split."};
+const sc::StatusCode PSDNetInputExprNotInComplexSumError{
+    2110,
+    "PSD net %hu (%s) has no input expression matching any input of complex expression %hu's sum function"};
 
 // RBF
 const sc::StatusCode RBFSolverInputJointOORError{2064, "RBF solver %hu references input joint index %hu, but joint count is %hu"};
@@ -164,6 +168,7 @@ const sc::StatusCode RBFPoseOutputExpressionOORError{
 
 // Regions
 const sc::StatusCode RegionJointIndexOORError{2073, "Region %hu references joint index %hu, but joint count is %hu"};
+const sc::StatusCode RegionDuplicateNameError{2116, "Region %hu has the same name %s as region %hu."};
 
 // Shaders
 const sc::StatusCode ShaderParameterIndexOORError{2074,
@@ -314,6 +319,7 @@ sc::StatusProvider status{AnimatedMapTextureMapIndexOORError,
                           PSDNetComplexNotSumTypeError,
                           PSDNetOutputNotCorrectiveError,
                           PSDNetSplitInputNotSplitError,
+                          PSDNetInputExprNotInComplexSumError,
 
                           RBFSolverInputJointOORError,
                           RBFSolverOutputPoseOORError,
@@ -326,6 +332,7 @@ sc::StatusProvider status{AnimatedMapTextureMapIndexOORError,
                           RBFPoseOutputExpressionOORError,
 
                           RegionJointIndexOORError,
+                          RegionDuplicateNameError,
 
                           ShaderParameterIndexOORError,
                           ShaderInputIndexOORError,
@@ -500,7 +507,6 @@ bool verifyExpressionData(const rdf::RigDefinitionReader* reader,
     const auto sumFunctionCount = reader->getSumExpressionFunctionCount();
     const auto phaseFunctionCount = reader->getPhaseExpressionFunctionCount();
     const auto regionCount = reader->getRegionCount();
-    const auto jointCount = reader->getJointCount();
     const auto meshCount = reader->getMeshCount();
 
     for (std::uint16_t i = 0; i < expressionCount; ++i) {
@@ -511,7 +517,6 @@ bool verifyExpressionData(const rdf::RigDefinitionReader* reader,
         const auto& deformationTypes = reader->getExpressionMeshDeformationTypes(i);
         const auto& animatedMapIndices = reader->getExpressionAnimatedMapIndices(i);
         const auto& regionIndices = reader->getExpressionRegionIndices(i);
-        const auto& jointsAffected = reader->getJointIndicesAffectedByExpression(i);
         const auto isExported = reader->getExpressionExportedToRig(i);
 
         if (controlIndex == std::numeric_limits<std::uint16_t>::max()) {
@@ -580,7 +585,18 @@ bool verifyExpressionData(const rdf::RigDefinitionReader* reader,
                 return false;
             }
         }
+    }
+    return true;
+}
 
+// Reading the joints an expression affects populates the reader's joint cache, which indexes by every expression region
+// index and PSD definition expression index unchecked, so this runs only after every index verifier has passed.
+bool verifyExpressionJointData(const rdf::RigDefinitionReader* reader) {
+    const auto expressionCount = reader->getExpressionCount();
+    const auto jointCount = reader->getJointCount();
+
+    for (std::uint16_t i = 0; i < expressionCount; ++i) {
+        const auto& jointsAffected = reader->getJointIndicesAffectedByExpression(i);
         for (std::uint16_t ii = 0; ii < jointsAffected.size(); ++ii) {
             if (jointsAffected[ii] >= jointCount) {
                 status.set(ExpressionJointIndexOORError, i, jointsAffected[ii], jointCount);
@@ -800,6 +816,7 @@ bool verifyMeshData(const rdf::RigDefinitionReader* reader) {
         const auto shaderIndex = reader->getMeshShaderIndex(i);
         if (shaderIndex >= shaderCount) {
             status.set(MeshShaderIndexOORError, i, shaderIndex, shaderCount);
+            return false;
         }
     }
     return true;
@@ -1020,6 +1037,7 @@ bool verifyPSDNetData(const rdf::RigDefinitionReader* reader) {
         }
 
         if (!found) {
+            status.set(PSDNetInputExprNotInComplexSumError, i, psdNetName.c_str(), complexExprIndex);
             return false;
         }
 
@@ -1135,6 +1153,14 @@ bool verifyRegionData(const rdf::RigDefinitionReader* reader) {
         for (std::uint16_t ii = 0; ii < regionJointIndices.size(); ++ii) {
             if (regionJointIndices[ii] >= jointCount) {
                 status.set(RegionJointIndexOORError, i, regionJointIndices[ii], jointCount);
+                return false;
+            }
+        }
+        // The joint cache maps DNA joint groups back to regions by name, so a repeated name leaves the later region unmapped.
+        const auto regionName = reader->getRegionName(i);
+        for (std::uint16_t ii = 0; ii < i; ++ii) {
+            if (std::strcmp(reader->getRegionName(ii).c_str(), regionName.c_str()) == 0) {
+                status.set(RegionDuplicateNameError, i, regionName.c_str(), ii);
                 return false;
             }
         }
@@ -1452,6 +1478,8 @@ void validate(const RigDefinitionReader* reader) {
     if (!verifyTwistData(reader))
         return;
     if (!verifySwingData(reader))
+        return;
+    if (!verifyExpressionJointData(reader))
         return;
 }
 

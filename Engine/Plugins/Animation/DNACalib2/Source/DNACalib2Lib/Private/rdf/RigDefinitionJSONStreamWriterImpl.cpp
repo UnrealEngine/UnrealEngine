@@ -5,6 +5,9 @@
 #include "rdf/RigDefinition.h"
 #include "rdf/TypeDefs.h"
 
+#include <trio/utils/FailurePreservingStreamWrapper.h>
+#include <trio/utils/StreamScope.h>
+
 namespace rdf {
 
 RigDefinitionJSONStreamWriter::~RigDefinitionJSONStreamWriter() = default;
@@ -34,14 +37,19 @@ RigDefinitionJSONStreamWriterImpl::RigDefinitionJSONStreamWriterImpl(BoundedIOSt
 
 void RigDefinitionJSONStreamWriterImpl::write() {
     status.reset();
-    trio::StreamScope scope{stream};
-    if (!Status::isOk()) {
-        status.set(IOError, Status::get().message);
-        return;
+    stream.reset();
+    {
+        // The scope closes through the wrapper, so the close that writes back what the stream holds is judged too
+        trio::StreamScope scope{&stream};
+        if (scope.status()) {
+            terse::JSONOutputArchive<trio::FailurePreservingStreamWrapper> archive{&stream, indentWidth};
+            archive << rigDefinition;
+            archive.sync();
+        }
     }
-    terse::JSONOutputArchive<BoundedIOStream> archive{stream, indentWidth};
-    archive << rigDefinition;
-    archive.sync();
+    if (stream.failure() != trio::Status::Ok) {
+        status.set(IOError, trio::statusName(stream.failure()));
+    }
 }
 
 }  // namespace rdf

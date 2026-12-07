@@ -1,0 +1,24 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// FPModel::Precise quaternion kernels over the scalar vectors.
+#include "riglogic5/system/simd/Macros.h"
+
+TRIMD_PRECISE_FP_BEGIN
+
+#include "riglogic5/modules/joints/quaternion/Kernels.h"
+#include "riglogic5/system/simd/InstructionSets.h"
+
+namespace rl5 {
+
+namespace quaternion {
+
+Kernels kernelsScalarPrecise(FloatingPointType type, RotationType rotationType, tdm::rot_seq sequence) {
+    using ISA = ISAVectors<InstructionSet::Scalar, trimd::FPModel::Precise>;
+    return ISAKernels<ISA>::of(type, rotationType, sequence);
+}
+
+}  // namespace quaternion
+
+}  // namespace rl5
+
+TRIMD_PRECISE_FP_END

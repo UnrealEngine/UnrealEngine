@@ -1,0 +1,104 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "riglogic5/types/Aliases.h"
+
+#include <cstdint>
+
+namespace rl5 {
+
+// The CPU backend's kernel variant, a ceiling: `Any` picks the widest one the build and the machine
+// support, a set the build or the machine lacks runs the widest one below it that both support, or
+// Scalar when no set they both support is at or below it (NEON and the x86 sets are two families: a
+// set of the other family runs the widest one of this machine's family), and Scalar names the
+// scalar kernels outright.
+enum class InstructionSet : std::uint8_t {
+    Any = 0,
+    Scalar = 1,
+    SSE = 2,
+    AVX = 3,
+    AVX512 = 4,
+    NEON = 5
+};
+
+enum class FloatingPointType : std::uint8_t {
+    Float,
+    HalfFloat
+};
+
+// Which arm of the kernels a rig evaluates with and answers its local Jacobians with: Joints, Twist and
+// Swing, Constraints and the ML network have both arms, RBF and the conditional table (GUI to raw,
+// animated maps) the Precise one alone, under either request. `Precise` is the kernel's own
+// arithmetic in a fixed order without contraction, bit-reproducible across machines of equal libm;
+// `Fast` fuses `a * b + c` where the hardware fuses and relaxes nothing else; on hardware without
+// fused multiply-add the two arms compute the same bits, and a local Jacobian, one lane of scalar
+// code, fuses where the build's own target has one. The shared helpers a kernel calls (the tdm
+// conversions) and the rest of the evaluation compile as the build environment sets, on every
+// compiler. The arms are pinned with the toolchain's scoped floating point pragmas, and a build
+// with those regions carries both. `Default` asks for no model by name: with the regions on it
+// selects Precise, which Stats reports; with the regions off (RL5_BUILD_WITH_FP_REGIONS off, and
+// every MSVC before VS 2022) the kernels compile as the build's compiler flags set, neither
+// promise above is the library's, and every request evaluates with that model and Stats reports
+// `Default`.
+enum class FloatingPointModel : std::uint8_t {
+    Default,
+    Precise,
+    Fast
+};
+
+// Representation the Transform space stores joint rotations in; a module whose kernel works in
+// the other family converts on write, so every read, by PID, Binding or view, sees this one.
+enum class RotationType : std::uint8_t {
+    EulerAngles,
+    Quaternions
+};
+
+// Read by the CPU built-ins only: the context their creators receive.
+struct CPUOptions {
+    InstructionSet instructionSet = InstructionSet::Any;
+    FloatingPointType floatingPointType = FloatingPointType::HalfFloat;
+    FloatingPointModel floatingPointModel = FloatingPointModel::Precise;
+    // Whether the kernels issue software prefetches: the one-lane Joints and ML network kernels for their weights
+    // ahead of their loads, at the distance the kernels' constant sets per instruction set and value type, and the
+    // RBF kernels for the next solver's record; off runs them as written, for a platform where the prefetch costs. The
+    // one-lane Joints kernels' float-weight prefetch is compiled in by RL5_BUILD_WITH_PREFETCH alone: in a
+    // build without it the flag is accepted and does nothing for them.
+    bool prefetch = true;
+};
+
+// Plain data, read once by RigLogic::create and RigLogic::validate. Which modules a rig holds, built-in or not, and
+// where each runs is the Modules table, not configuration.
+struct Configuration {
+    RotationType rotationType = RotationType::Quaternions;  // the representation the engine consumes
+    // The runtime contract: an unpruned file is valid input, and dna3algo::PruneDeltas erases the
+    // same rows and columns from a file at conversion time for a converter pipeline that runs it.
+    float translationPruningThreshold = 0.0f;
+    float rotationPruningThreshold = 0.0f;
+    float scalePruningThreshold = 0.0f;
+    // Default-constructed: raw controls are the inputs and the GUIToRaw built-in registers nothing.
+    // The id (object kind GUI) of one of a resident fragment's GUI-to-raw mapping sets: the set's entries
+    // are compiled from every resident fragment storing some, GUI controls are the inputs, and the raw
+    // controls the entries name, with those of each unit whose fragment stores an entry of the set at its
+    // id or coarser, are module-owned, a control so owned from two fragments refusing the rig
+    // (SlotWrittenByModule); the raw controls of any other unit, every unit under a set with no
+    // entries, stay the inputs; an id of another kind is an invalid Configuration.
+    PersistentId guiMapping;
+    // Default-constructed: the resident fragments are on one LOD axis, the rig's LOD count the largest one declares,
+    // and a fragment declaring a smaller one is evaluated at the rig's LOD held to its own last.
+    // The id (object kind Composition) of a composition a resident fragment holds, its compositions table loaded:
+    // the rig's LOD axis is the composing asset's, the asset of that fragment, and the rig is made of the fragments
+    // of that asset and of the member assets the composition names - the asset of every part its attachments and
+    // correspondences name and every asset it stores a LOD map of. A member's fragment is evaluated at the rig's
+    // LOD k as at its own LOD dna3algo::memberLodOf gives its asset there, held to the fragment's last LOD: a
+    // composition storing no LOD map for it pairs it as no composition does. A fragment declaring no LOD count is
+    // evaluated at no LOD. The members and their pairing are all the rig reads of the composition: its bindings
+    // (attachments, followers) are not evaluated. An id of another kind, or one no resident fragment holds, is an
+    // invalid Configuration.
+    PersistentId composition;
+    // Typed here, where an extension backend's options arrive as the context of `Modules::add`:
+    // the built-ins are the library's, so their options live where the library can see them.
+    CPUOptions cpu;
+};
+
+}  // namespace rl5

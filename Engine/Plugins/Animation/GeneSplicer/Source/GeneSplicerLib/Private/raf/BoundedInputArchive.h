@@ -9,6 +9,7 @@
     #pragma warning(disable : 4365 4987)
 #endif
 #include <terse/archives/binary/InputArchive.h>
+#include <trio/utils/FailurePreservingStreamWrapper.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -22,15 +23,16 @@ namespace raf {
 // terse reads each container's declared length and allocates for it before any validation runs, so a crafted stream a
 // few bytes long can declare a multi-GB container. Every element occupies at least one byte, so a length larger than
 // the stream itself is corruption: boundSize() records the verdict and clamps the container to zero, and read()
-// refuses the whole file on it rather than trusting what was deserialized around the clamp.
+// refuses the whole file on it rather than trusting what was deserialized around the clamp; a read that ran out of
+// stream is the same corruption one level lower, recorded by the archive itself.
 class BoundedInputArchive final : public terse::ExtendableBinaryInputArchive<BoundedInputArchive,
-                                                                             BoundedIOStream,
+                                                                             trio::FailurePreservingStreamWrapper,
                                                                              std::uint32_t,
                                                                              std::uint32_t,
                                                                              terse::Endianness::Network> {
 private:
     using BaseArchive = terse::ExtendableBinaryInputArchive<BoundedInputArchive,
-                                                            BoundedIOStream,
+                                                            trio::FailurePreservingStreamWrapper,
                                                             std::uint32_t,
                                                             std::uint32_t,
                                                             terse::Endianness::Network>;
@@ -38,7 +40,7 @@ private:
     friend BaseArchive;
 
 public:
-    explicit BoundedInputArchive(BoundedIOStream* stream_) :
+    explicit BoundedInputArchive(trio::FailurePreservingStreamWrapper* stream_) :
         BaseArchive{this, stream_},
         stream{stream_},
         malformed{false} {
@@ -63,7 +65,7 @@ private:
     }
 
 private:
-    BoundedIOStream* stream;
+    trio::FailurePreservingStreamWrapper* stream;
     bool malformed;
 };
 

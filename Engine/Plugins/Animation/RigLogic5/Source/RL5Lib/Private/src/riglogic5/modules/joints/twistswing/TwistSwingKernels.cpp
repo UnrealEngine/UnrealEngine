@@ -1,0 +1,32 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "riglogic5/modules/joints/twistswing/TwistSwingKernels.h"
+
+#include "riglogic5/riglogic/Configuration.h"
+#include "riglogic5/system/simd/InstructionSets.h"
+#include "riglogic5/system/simd/Utils.h"
+
+namespace rl5 {
+
+namespace {
+
+using Entry = TwistSwingKernels (*)(RotationType, tdm::rot_seq);
+
+constexpr InstructionSets<Entry> kPreciseKernels{&twistswing::kernelsScalarPrecise,
+                                                 &twistswing::kernelsSSEPrecise,
+                                                 &twistswing::kernelsAVXPrecise,
+                                                 &twistswing::kernelsAVX512Precise,
+                                                 &twistswing::kernelsNEONPrecise};
+constexpr InstructionSets<Entry> kFastKernels{&twistswing::kernelsScalarFast,
+                                              &twistswing::kernelsSSEFast,
+                                              &twistswing::kernelsAVXFast,
+                                              &twistswing::kernelsAVX512Fast,
+                                              &twistswing::kernelsNEONFast};
+
+}  // namespace
+
+TwistSwingKernels twistSwingKernels(const ActiveFeatures& features, RotationType rotationType, tdm::rot_seq sequence) {
+    return armOf(features, kPreciseKernels, kFastKernels)[features.instructionSet](rotationType, sequence);
+}
+
+}  // namespace rl5

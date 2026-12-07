@@ -187,7 +187,11 @@ static void UpdateAppliedRigLogicConfig(FRigLogicConfiguration& Config, const rl
 TSharedPtr<FRigLogic> FRigLogic::Create(const IDNAReader* Reader, const FRigLogicConfiguration& Config)
 {
 	TSharedPtr<rl4::MemoryResource> MemoryResource = FMemoryResource::SharedInstance();
+#if STATS
+	rl4::RigLogic* NewRigLogic = rl4::RigLogic::create(Reader->Unwrap(), ConvertToRigLogicConfig(Config), UE::RigLogicModule::Private::GetCountedMemoryResource(UE::RigLogicModule::EMemoryCategory::Rig));
+#else
 	rl4::RigLogic* NewRigLogic = rl4::RigLogic::create(Reader->Unwrap(), ConvertToRigLogicConfig(Config), MemoryResource.Get());
+#endif  // STATS
 	if (NewRigLogic == nullptr)
 	{
 		UE_LOGF(LogRigLogic, Error, "Failed to create FRigLogic from DNA reader.");
@@ -215,7 +219,11 @@ TSharedPtr<FRigLogic> FRigLogic::CreateFromArchive(FArchive* Archive, const FRig
 {
 	TSharedPtr<rl4::MemoryResource> MemoryResource = FMemoryResource::SharedInstance();
 	FArchiveMemoryStream Stream(Archive);
+#if STATS
+	rl4::RigLogic* NewRigLogic = rl4::RigLogic::restore(&Stream, UE::RigLogicModule::Private::GetCountedMemoryResource(UE::RigLogicModule::EMemoryCategory::Rig));
+#else
 	rl4::RigLogic* NewRigLogic = rl4::RigLogic::restore(&Stream, FMemoryResource::Instance());
+#endif  // STATS
 	if (NewRigLogic == nullptr)
 	{
 		UE_LOGF(LogRigLogic, Error, "Failed to restore FRigLogic from cooked archive (snapshot version %u.%u).", RL_MAJOR_VERSION, RL_MINOR_VERSION);

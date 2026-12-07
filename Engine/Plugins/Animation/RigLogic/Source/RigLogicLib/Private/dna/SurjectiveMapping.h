@@ -3,6 +3,7 @@
 #pragma once
 
 #include "dna/TypeDefs.h"
+#include "dna/filters/Remap.h"
 
 #ifdef _MSC_VER
     #pragma warning(push)
@@ -71,12 +72,12 @@ public:
         }
     }
 
-    void updateFrom(const UnorderedMap<TFrom, TFrom>& mapping) {
-        update(from, mapping);
+    void updateFrom(const UnorderedMap<TFrom, TFrom>& mapping, bool& malformed) {
+        update(from, mapping, malformed);
     }
 
-    void updateTo(const UnorderedMap<TTo, TTo>& mapping) {
-        update(to, mapping);
+    void updateTo(const UnorderedMap<TTo, TTo>& mapping, bool& malformed) {
+        update(to, mapping, malformed);
     }
 
     // The number of COMPLETE pairs. `from` and `to` are serialized as two independently length-prefixed arrays
@@ -107,8 +108,10 @@ public:
 
 private:
     template<typename U>
-    void update(Vector<U>& target, const UnorderedMap<U, U>& mapping) {
-        std::transform(target.begin(), target.end(), target.begin(), [&mapping](U oldValue) { return mapping.at(oldValue); });
+    void update(Vector<U>& target, const UnorderedMap<U, U>& mapping, bool& malformed) {
+        std::transform(target.begin(), target.end(), target.begin(), [&mapping, &malformed](U oldValue) {
+            return remapped(mapping, oldValue, malformed);
+        });
     }
 
 protected:

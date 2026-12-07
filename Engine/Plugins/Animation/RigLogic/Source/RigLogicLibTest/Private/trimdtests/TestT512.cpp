@@ -4,19 +4,22 @@
 
 #include "trimd/TRiMD.h"
 
+#include <cstdint>
 #include <cstring>
 #include <type_traits>
+
+TRIMD_IGNORE_GLOBAL_CONSTRUCTORS_PUSH
 
 // Type list mirrors the F512 alias chain in TRiMD.h: each available F256 (and
 // the native AVX-512 type when enabled) gets a T512 variant exercised here.
 // scalar fallback is always present.
-#if defined(TRIMD_ENABLE_AVX512F) && defined(TRIMD_ENABLE_AVX) && defined(TRIMD_ENABLE_SSE) && defined(TRIMD_ENABLE_NEON)
+#if defined(TRIMD_ENABLE_AVX512) && defined(TRIMD_ENABLE_AVX) && defined(TRIMD_ENABLE_SSE) && defined(TRIMD_ENABLE_NEON)
 using T512Types = ::testing::Types<trimd::fallback::T512<trimd::scalar::F256>,
                                    trimd::fallback::T512<trimd::sse::F256>,
                                    trimd::fallback::T512<trimd::avx::F256>,
                                    trimd::fallback::T512<trimd::neon::F256>,
                                    trimd::avx512::F512>;
-#elif defined(TRIMD_ENABLE_AVX512F) && defined(TRIMD_ENABLE_AVX) && defined(TRIMD_ENABLE_SSE)
+#elif defined(TRIMD_ENABLE_AVX512) && defined(TRIMD_ENABLE_AVX) && defined(TRIMD_ENABLE_SSE)
 using T512Types = ::testing::Types<trimd::fallback::T512<trimd::scalar::F256>,
                                    trimd::fallback::T512<trimd::sse::F256>,
                                    trimd::fallback::T512<trimd::avx::F256>,
@@ -153,14 +156,14 @@ protected:
     using T512 = T;
 
     void SetUp() override {
-#ifdef TRIMD_ENABLE_AVX512F
+#ifdef TRIMD_ENABLE_AVX512
         if (std::is_same<T512, trimd::avx512::F512>::value) {
             const trimd::CPUFeatures features = trimd::getCPUFeatures();
-            if (!features.AVX512F) {
-                GTEST_SKIP() << "AVX-512F not supported on this CPU";
+            if (!features.AVX512) {
+                GTEST_SKIP() << "AVX-512 not supported on this CPU";
             }
         }
-#endif  // TRIMD_ENABLE_AVX512F
+#endif  // TRIMD_ENABLE_AVX512
     }
 };
 
@@ -204,6 +207,17 @@ TYPED_TEST(T512Test, Equality) {
         diff.unalignedLoad(bumped);
         ASSERT_TRUE(equal(v == diff, maskOneClear<F512>(lane))) << "lane " << lane;
     }
+
+    // A NaN lane is equal to nothing, itself included, on every backend.
+    for (std::size_t lane = 0; lane < 16; ++lane) {
+        F512 withNaN = vsame;
+        float lanes[16];
+        withNaN.unalignedStore(lanes);
+        lanes[lane] = std::numeric_limits<float>::quiet_NaN();
+        withNaN.unalignedLoad(lanes);
+        ASSERT_TRUE(equal(v == withNaN, maskOneClear<F512>(lane))) << "lane " << lane;
+        ASSERT_TRUE(equal(withNaN == withNaN, maskOneClear<F512>(lane))) << "lane " << lane;
+    }
 }
 
 TYPED_TEST(T512Test, Inequality) {
@@ -222,6 +236,17 @@ TYPED_TEST(T512Test, Inequality) {
         bumped[lane] += 0.5f;
         diff.unalignedLoad(bumped);
         ASSERT_TRUE(equal(v != diff, maskOneSet<F512>(lane))) << "lane " << lane;
+    }
+
+    // A NaN lane differs from everything, itself included, on every backend (the unordered comparison).
+    for (std::size_t lane = 0; lane < 16; ++lane) {
+        F512 withNaN = vsame;
+        float lanes[16];
+        withNaN.unalignedStore(lanes);
+        lanes[lane] = std::numeric_limits<float>::quiet_NaN();
+        withNaN.unalignedLoad(lanes);
+        ASSERT_TRUE(equal(v != withNaN, maskOneSet<F512>(lane))) << "lane " << lane;
+        ASSERT_TRUE(equal(withNaN != withNaN, maskOneSet<F512>(lane))) << "lane " << lane;
     }
 }
 
@@ -484,6 +509,38 @@ TYPED_TEST(T512Test, Sum) {
     ASSERT_EQ(v.sum(), 136.0f);
 }
 
+#if defined(TRIMD_ENABLE_AVX512)
+// avx512::F512::sum() adds lane i with lane i + 8, then with lane i + 4, i + 2 and i + 1, on every compiler: over these
+// seeded vectors, of both signs across 24 binades, its bits are the scalar tree's, and each of eight other orders rounds
+// differently on 18 vectors or more. Every lane and sum is finite: no order fixes the sign or payload of a NaN.
+TEST(T512SumTest, AVX512AddsInTheHalvingTree) {
+    if (!trimd::getCPUFeatures().AVX512) {
+        GTEST_SKIP() << "AVX-512 not supported on this CPU";
+    }
+    std::uint64_t state = 0x9E3779B97F4A7C15ull;
+    for (std::size_t vector = 0ul; vector < 64ul; ++vector) {
+        float values[16];
+        volatile float level[16];
+        for (std::size_t i = 0ul; i < 16ul; ++i) {
+            state ^= state >> 12u;
+            state ^= state << 25u;
+            state ^= state >> 27u;
+            const std::uint32_t bits = static_cast<std::uint32_t>((state * 0x2545F4914F6CDD1Dull) >> 32u);
+            values[i] = trimd::bitcast<float>((bits & 0x807FFFFFu) | ((115u + ((bits >> 23u) & 0xFFu) % 24u) << 23u));
+            level[i] = values[i];
+        }
+        for (std::size_t width = 8ul; width != 0ul; width /= 2ul) {
+            for (std::size_t i = 0ul; i < width; ++i) {
+                level[i] = level[i] + level[i + width];
+            }
+        }
+        const float expected = level[0];
+        const float summed = trimd::avx512::F512::fromUnalignedSource(values).sum();
+        ASSERT_EQ(trimd::bitcast<std::uint32_t>(summed), trimd::bitcast<std::uint32_t>(expected)) << "vector " << vector;
+    }
+}
+#endif  // TRIMD_ENABLE_AVX512
+
 TYPED_TEST(T512Test, CompoundAssignmentAdd) {
     typename TestFixture::T512
         v1{1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f, 16.0f};
@@ -645,10 +702,10 @@ TEST(T512Test, RsqrtFallbackScalar) {
     ASSERT_ELEMENTS_NEAR(a, b, F512::size(), threshold);
 }
 
-#ifdef TRIMD_ENABLE_AVX512F
+#ifdef TRIMD_ENABLE_AVX512
 TEST(T512Test, AbsAVX512) {
-    if (!trimd::getCPUFeatures().AVX512F) {
-        GTEST_SKIP() << "AVX-512F not supported on this CPU";
+    if (!trimd::getCPUFeatures().AVX512) {
+        GTEST_SKIP() << "AVX-512 not supported on this CPU";
     }
     trimd::avx512::F512 v{-1.0f, 2.0f, -3.0f, 0.0f, -1.0f, 2.0f, -3.0f, 0.0f, -1.0f, 2.0f, -3.0f, 0.0f, -1.0f, 2.0f, -3.0f, 0.0f};
     v = trimd::avx512::abs(v);
@@ -657,8 +714,8 @@ TEST(T512Test, AbsAVX512) {
 }
 
 TEST(T512Test, AndNotAVX512) {
-    if (!trimd::getCPUFeatures().AVX512F) {
-        GTEST_SKIP() << "AVX-512F not supported on this CPU";
+    if (!trimd::getCPUFeatures().AVX512) {
+        GTEST_SKIP() << "AVX-512 not supported on this CPU";
     }
     using F512 = trimd::avx512::F512;
     F512 v{1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f, 16.0f};
@@ -686,8 +743,8 @@ TEST(T512Test, AndNotAVX512) {
 }
 
 TEST(T512Test, RsqrtAVX512) {
-    if (!trimd::getCPUFeatures().AVX512F) {
-        GTEST_SKIP() << "AVX-512F not supported on this CPU";
+    if (!trimd::getCPUFeatures().AVX512) {
+        GTEST_SKIP() << "AVX-512 not supported on this CPU";
     }
     trimd::avx512::F512 v{1.0f, 2.0f, 3.0f, 9.0f, 9.0f, 3.0f, 2.0f, 1.0f, 1.0f, 2.0f, 3.0f, 9.0f, 9.0f, 3.0f, 2.0f, 1.0f};
     v = trimd::avx512::rsqrt(v);
@@ -721,8 +778,8 @@ TEST(T512Test, RsqrtAVX512) {
 }
 
 TEST(T512Test, FmaAVX512) {
-    if (!trimd::getCPUFeatures().AVX512F) {
-        GTEST_SKIP() << "AVX-512F not supported on this CPU";
+    if (!trimd::getCPUFeatures().AVX512) {
+        GTEST_SKIP() << "AVX-512 not supported on this CPU";
     }
     trimd::avx512::F512 a{1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f, 16.0f};
     trimd::avx512::F512 b{2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f};
@@ -731,4 +788,180 @@ TEST(T512Test, FmaAVX512) {
         expected{3.0f, 5.0f, 7.0f, 9.0f, 11.0f, 13.0f, 15.0f, 17.0f, 19.0f, 21.0f, 23.0f, 25.0f, 27.0f, 29.0f, 31.0f, 33.0f};
     ASSERT_TRUE(equal(trimd::avx512::fma(a, b, c), expected));
 }
-#endif  // TRIMD_ENABLE_AVX512F
+#endif  // TRIMD_ENABLE_AVX512
+
+// The TU's F512, D512 and I512 from two of its 256-bit halves, lo in the low elements and hi in the high ones: a
+// composite's halves, or the AVX-512 vectors' two-halves constructors from the AVX halves.
+TEST(T512Test, ConstructFromHalves) {
+#ifdef TRIMD_ENABLE_AVX512
+    if (!trimd::getCPUFeatures().AVX512) {
+        GTEST_SKIP() << "AVX-512 not supported on this CPU";
+    }
+#endif  // TRIMD_ENABLE_AVX512
+    const trimd::F512 v{trimd::F256{1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f},
+                        trimd::F256{9.0f, 10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f, 16.0f}};
+    const trimd::D512 d{trimd::D256{1.0, 2.0, 3.0, 4.0}, trimd::D256{5.0, 6.0, 7.0, 8.0}};
+    const trimd::I512 n{trimd::I256{1, 2, 3, 4, 5, 6, 7, 8}, trimd::I256{9, 10, 11, 12, 13, 14, 15, 16}};
+    float out[16];
+    double dOut[8];
+    std::int32_t nOut[16];
+    v.unalignedStore(out);
+    d.unalignedStore(dOut);
+    n.unalignedStore(nOut);
+    for (int i = 0; i < 16; ++i) {
+        ASSERT_EQ(out[i], static_cast<float>(i + 1));
+        ASSERT_EQ(nOut[i], i + 1);
+    }
+    for (int i = 0; i < 8; ++i) {
+        ASSERT_EQ(dOut[i], static_cast<double>(i + 1));
+    }
+}
+
+#if (defined(TRIMD_ENABLE_F16C) && (defined(TRIMD_ENABLE_SSE) || defined(TRIMD_ENABLE_AVX) || defined(TRIMD_ENABLE_AVX512))) ||  \
+    (defined(TRIMD_ENABLE_NEON_FP16) && defined(TRIMD_HAS_NEON_FP16_CONVERSION))
+
+    #if defined(TRIMD_ENABLE_AVX512) && defined(TRIMD_ENABLE_AVX) && defined(TRIMD_ENABLE_SSE)
+using T512HFTypes =
+    ::testing::Types<trimd::fallback::T512<trimd::sse::F256>, trimd::fallback::T512<trimd::avx::F256>, trimd::avx512::F512>;
+
+    #elif defined(TRIMD_ENABLE_AVX512) && defined(TRIMD_ENABLE_AVX)
+using T512HFTypes = ::testing::Types<trimd::fallback::T512<trimd::avx::F256>, trimd::avx512::F512>;
+
+    #elif defined(TRIMD_ENABLE_AVX512) && defined(TRIMD_ENABLE_SSE)
+using T512HFTypes = ::testing::Types<trimd::fallback::T512<trimd::sse::F256>, trimd::avx512::F512>;
+
+    #elif defined(TRIMD_ENABLE_AVX512)
+using T512HFTypes = ::testing::Types<trimd::avx512::F512>;
+
+    #elif defined(TRIMD_ENABLE_AVX) && defined(TRIMD_ENABLE_SSE)
+using T512HFTypes = ::testing::Types<trimd::fallback::T512<trimd::sse::F256>, trimd::fallback::T512<trimd::avx::F256>>;
+
+    #elif defined(TRIMD_ENABLE_AVX)
+using T512HFTypes = ::testing::Types<trimd::fallback::T512<trimd::avx::F256>>;
+
+    #elif defined(TRIMD_ENABLE_SSE)
+using T512HFTypes = ::testing::Types<trimd::fallback::T512<trimd::sse::F256>>;
+
+    #else
+using T512HFTypes = ::testing::Types<trimd::fallback::T512<trimd::neon::F256>>;
+    #endif  // TRIMD_ENABLE_AVX512 && TRIMD_ENABLE_AVX && TRIMD_ENABLE_SSE
+
+template<typename T>
+class T512HFTest : public ::testing::Test {
+protected:
+    using T512 = T;
+
+    void SetUp() override {
+        const trimd::CPUFeatures features = trimd::getCPUFeatures();
+        if (!features.HF2F) {
+            GTEST_SKIP() << "Half-float conversion not supported on this CPU";
+        }
+    #ifdef TRIMD_ENABLE_AVX512
+        if (std::is_same<T512, trimd::avx512::F512>::value) {
+            if (!features.AVX512) {
+                GTEST_SKIP() << "AVX-512 not supported on this CPU";
+            }
+        }
+    #endif  // TRIMD_ENABLE_AVX512
+    }
+};
+
+TYPED_TEST_SUITE(T512HFTest, T512HFTypes, );
+
+TYPED_TEST(T512HFTest, LoadAlignedHalfFloats) {
+    using F512 = typename TestFixture::T512;
+    alignas(F512::alignment()) const std::uint16_t halfFloats[] =
+        {15360, 16384, 16896, 17408, 17664, 17920, 18176, 18432, 18560, 18688, 18816, 18944, 19072, 19200, 19328, 19456};
+    F512 expected{1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f, 16.0f};
+
+    auto v = F512::fromAlignedSource(halfFloats);
+    ASSERT_TRUE(equal(v, expected));
+
+    F512 v2;
+    v2.alignedLoad(halfFloats);
+    ASSERT_TRUE(equal(v2, expected));
+}
+
+TYPED_TEST(T512HFTest, LoadUnalignedHalfFloats) {
+    using F512 = typename TestFixture::T512;
+    const std::uint16_t halfFloats[] =
+        {15360, 16384, 16896, 17408, 17664, 17920, 18176, 18432, 18560, 18688, 18816, 18944, 19072, 19200, 19328, 19456};
+    F512 expected{1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f, 16.0f};
+
+    auto v = F512::fromUnalignedSource(halfFloats);
+    ASSERT_TRUE(equal(v, expected));
+
+    F512 v2;
+    v2.unalignedLoad(halfFloats);
+    ASSERT_TRUE(equal(v2, expected));
+}
+
+TYPED_TEST(T512HFTest, StoreAlignedHalfFloats) {
+    using F512 = typename TestFixture::T512;
+    const std::uint16_t expected[] =
+        {15360, 16384, 16896, 17408, 17664, 17920, 18176, 18432, 18560, 18688, 18816, 18944, 19072, 19200, 19328, 19456};
+
+    alignas(F512::alignment()) std::uint16_t halfFloats[16ul] = {};
+    const F512 v{1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f, 16.0f};
+    v.alignedStore(halfFloats);
+
+    ASSERT_ELEMENTS_EQ(halfFloats, expected, 16ul);
+}
+
+TYPED_TEST(T512HFTest, StoreUnalignedHalfFloats) {
+    using F512 = typename TestFixture::T512;
+    const std::uint16_t expected[] =
+        {15360, 16384, 16896, 17408, 17664, 17920, 18176, 18432, 18560, 18688, 18816, 18944, 19072, 19200, 19328, 19456};
+
+    std::uint16_t halfFloats[16ul] = {};
+    const F512 v{1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f, 16.0f};
+    v.unalignedStore(halfFloats);
+
+    ASSERT_ELEMENTS_EQ(halfFloats, expected, 16ul);
+}
+
+// Every half-float bit pattern except NaNs (whose payload the conversion may quiet): half -> float matches the
+// reference bit for bit, and float -> half of the reference value restores the pattern.
+TYPED_TEST(T512HFTest, HalfFloatConversionsMatchReference) {
+    using F512 = typename TestFixture::T512;
+    constexpr std::size_t lanes = F512::size();
+    std::uint16_t halves[lanes];
+    float expected[lanes];
+    float floats[lanes];
+    std::uint16_t result[lanes];
+    for (std::size_t base = 0ul; base < 0x10000ul; base += lanes) {
+        for (std::size_t i = 0ul; i < lanes; ++i) {
+            const auto bits = static_cast<std::uint16_t>(base + i);
+            const bool isNaN = ((bits & 0x7C00u) == 0x7C00u) && ((bits & 0x03FFu) != 0u);
+            halves[i] = isNaN ? std::uint16_t{} : bits;
+            expected[i] = halfToFloat(halves[i]);
+        }
+        F512::fromUnalignedSource(halves).unalignedStore(floats);
+        for (std::size_t i = 0ul; i < lanes; ++i) {
+            ASSERT_EQ(trimd::bitcast<std::uint32_t>(floats[i]), trimd::bitcast<std::uint32_t>(expected[i]));
+        }
+        F512::fromUnalignedSource(expected).unalignedStore(result);
+        ASSERT_ELEMENTS_EQ(result, halves, lanes);
+    }
+}
+
+TYPED_TEST(T512HFTest, LoadSingleHalfFloatMatchesReference) {
+    using F512 = typename TestFixture::T512;
+    float floats[F512::size()];
+    for (std::size_t pattern = 0ul; pattern < 0x10000ul; ++pattern) {
+        const auto bits = static_cast<std::uint16_t>(pattern);
+        if (((bits & 0x7C00u) == 0x7C00u) && ((bits & 0x03FFu) != 0u)) {
+            continue;
+        }
+        const std::uint16_t halves[] = {0x3C00u, bits, 0x3C00u};
+        F512::loadSingleValue(&halves[1]).unalignedStore(floats);
+        ASSERT_EQ(trimd::bitcast<std::uint32_t>(floats[0]), trimd::bitcast<std::uint32_t>(halfToFloat(bits)));
+        for (std::size_t i = 1ul; i < F512::size(); ++i) {
+            ASSERT_EQ(trimd::bitcast<std::uint32_t>(floats[i]), 0u);
+        }
+    }
+}
+#endif  // (TRIMD_ENABLE_F16C && (TRIMD_ENABLE_SSE || TRIMD_ENABLE_AVX || TRIMD_ENABLE_AVX512)) ||
+        // (TRIMD_ENABLE_NEON_FP16 && TRIMD_HAS_NEON_FP16_CONVERSION)
+
+TRIMD_IGNORE_GLOBAL_CONSTRUCTORS_POP

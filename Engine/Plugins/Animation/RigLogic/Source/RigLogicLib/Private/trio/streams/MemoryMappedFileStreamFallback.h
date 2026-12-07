@@ -6,7 +6,6 @@
 
     #include "trio/streams/FileStream.h"
     #include "trio/streams/MemoryMappedFileStream.h"
-    #include "trio/streams/StreamStatus.h"
     #include "trio/types/Aliases.h"
 
     #include <pma/ScopedPtr.h>
@@ -28,17 +27,17 @@ public:
     MemoryMappedFileStreamFallback(MemoryMappedFileStreamFallback&&) = delete;
     MemoryMappedFileStreamFallback& operator=(MemoryMappedFileStreamFallback&&) = delete;
 
-    void open() override;
-    void close() override;
+    Result open() override;
+    Result close() override;
     std::uint64_t tell() override;
-    void seek(std::uint64_t position) override;
+    Result seek(std::uint64_t position) override;
     std::uint64_t size() override;
-    std::size_t read(char* destination, std::size_t size) override;
-    std::size_t read(Writable* destination, std::size_t size) override;
-    std::size_t write(const char* source, std::size_t size) override;
-    std::size_t write(Readable* source, std::size_t size) override;
-    void flush() override;
-    void resize(std::uint64_t size) override;
+    Result read(char* destination, std::size_t size) override;
+    Result read(Writable* destination, std::size_t size) override;
+    Result write(const char* source, std::size_t size) override;
+    Result write(Readable* source, std::size_t size) override;
+    Result flush() override;
+    Result resize(std::uint64_t size) override;
     const char* mappedData() override;
     std::uint64_t mappedOffset() override;
     std::size_t mappedSize() override;
@@ -48,7 +47,6 @@ public:
 private:
     pma::ScopedPtr<FileStream> stream;
     MemoryResource* memRes;
-    StreamStatus status;
 };
 
 }  // namespace trio

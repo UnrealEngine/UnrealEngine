@@ -3,6 +3,8 @@
 #include "raf/RegionAffiliationStreamReader.h"
 #include "raf/RegionAffiliationStreamReaderStatus.h"
 
+#include <trio/types/Status.h>
+
 namespace raf {
 
 VertexRegionAffiliationReader::~VertexRegionAffiliationReader() = default;
@@ -27,5 +29,9 @@ sc::StatusProvider RegionAffiliationStreamReaderStatus::status{RegionAffiliation
                                                                RegionAffiliationStreamReader::VersionMismatchError,
                                                                RegionAffiliationStreamReader::InvalidDataError};
 #pragma clang diagnostic pop
+
+bool RegionAffiliationStreamReaderStatus::isIOFailure(trio::Status streamVerdict) {
+    return (streamVerdict != trio::Status::Ok) && (streamVerdict != trio::Status::OutOfBounds);
+}
 
 }  // namespace raf

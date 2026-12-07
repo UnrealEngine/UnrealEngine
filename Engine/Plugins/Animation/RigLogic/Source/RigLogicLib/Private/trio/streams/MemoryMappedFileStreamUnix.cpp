@@ -48,6 +48,18 @@ inline std::uint64_t getFileSizeUnix(const NativeCharacter* path) {
     return static_cast<std::uint64_t>(st.st_size);
 }
 
+// Mapping a file another handle shortened since it was measured succeeds all the same, and the view's pages past the file's
+// end fault on access, so open measures the file once more after mapping it and refuses a shortened one. A file that cannot
+// be measured again - any field of the structure outgrown the ABI since the first measurement - reads as empty for the same
+// refusal, as nothing says its size still fits the mapping
+inline std::uint64_t getFileSizeUnix(int file) {
+    struct stat st{};
+    if (::fstat(file, &st) != 0) {
+        return 0ul;
+    }
+    return static_cast<std::uint64_t>(st.st_size);
+}
+
 inline std::uint64_t getPageSizeUnix() {
     #ifdef TRIO_PAGE_SIZE_UNIX
     return static_cast<std::uint64_t>(TRIO_PAGE_SIZE_UNIX);
@@ -67,16 +79,16 @@ public:
         source{source_} {
     }
 
-    std::size_t read(char* destination, std::size_t size) override {
+    Result read(char* destination, std::size_t size) override {
         std::memcpy(destination, source, size);
         source += size;
-        return size;
+        return Result{Status::Ok, size};
     }
 
-    std::size_t read(Writable* destination, std::size_t size) override {
-        destination->write(source, size);
-        source += size;
-        return size;
+    Result read(Writable* destination, std::size_t size) override {
+        const Result accepted = destination->write(source, size);
+        source += accepted.bytes;
+        return accepted;
     }
 
 private:
@@ -89,16 +101,16 @@ public:
         destination{destination_} {
     }
 
-    std::size_t write(const char* source, std::size_t size) override {
+    Result write(const char* source, std::size_t size) override {
         std::memcpy(destination, source, size);
         destination += size;
-        return size;
+        return Result{Status::Ok, size};
     }
 
-    std::size_t write(Readable* source, std::size_t size) override {
-        source->read(destination, size);
-        destination += size;
-        return size;
+    Result write(Readable* source, std::size_t size) override {
+        const Result produced = source->read(destination, size);
+        destination += produced.bytes;
+        return produced;
     }
 
 private:
@@ -147,17 +159,14 @@ std::uint64_t MemoryMappedFileStreamUnix::size() {
     return fileSize;
 }
 
-void MemoryMappedFileStreamUnix::open() {
-    status->reset();
+Result MemoryMappedFileStreamUnix::open() {
     if (file != -1) {
-        status->set(AlreadyOpenError, filePath.c_str());
-        return;
+        return Result{Status::AlreadyOpen, 0ul};
     }
 
     openFile();
     if (file == -1) {
-        status->set(OpenError, filePath.c_str());
-        return;
+        return Result{Status::OpenFailed, 0ul};
     }
 
     struct stat st{};
@@ -165,8 +174,7 @@ void MemoryMappedFileStreamUnix::open() {
     if ((::fstat(file, &st) != 0) || S_ISDIR(st.st_mode)) {
         fileSize = 0ul;
         closeFile();
-        status->set(OpenError, filePath.c_str());
-        return;
+        return Result{Status::OpenFailed, 0ul};
     }
 
     fileSize = static_cast<std::uint64_t>(st.st_size);
@@ -176,84 +184,96 @@ void MemoryMappedFileStreamUnix::open() {
 
     // Mapping of 0-length files is delayed until the file is resized to a non-zero size.
     if (fileSize == 0ul) {
-        return;
+        return Result{Status::Ok, 0ul};
     }
 
     mapFile(0ul, fileSize);
     if (mapped == nullptr) {
-        status->set(OpenError, filePath.c_str());
         unmapFile();
         closeFile();
         // The file size stays as read above - size() reports the file, not the view, so a failed mapping does not clear it
-        return;
+        return Result{Status::OpenFailed, 0ul};
     }
+
+    // Refused as never opened: size() reports nothing of a measurement the view no longer matches
+    if (getFileSizeUnix(file) < fileSize) {
+        fileSize = 0ul;
+        unmapFile();
+        closeFile();
+        return Result{Status::OpenFailed, 0ul};
+    }
+    return Result{Status::Ok, 0ul};
 }
 
-void MemoryMappedFileStreamUnix::close() {
-    flush();
+Result MemoryMappedFileStreamUnix::close() {
+    const Result flushed = flush();
     unmapFile();
     closeFile();
+    return flushed;
 }
 
 std::uint64_t MemoryMappedFileStreamUnix::tell() {
     return position;
 }
 
-void MemoryMappedFileStreamUnix::seek(std::uint64_t position_) {
-    const bool seekable = ((position_ == 0ul) || (position_ <= size())) && (file != -1);
-    if (!seekable) {
-        status->set(SeekError, filePath.c_str());
-        return;
+Result MemoryMappedFileStreamUnix::seek(std::uint64_t position_) {
+    if (file == -1) {
+        return Result{Status::NotOpen, 0ul};
+    }
+    if (position_ > size()) {
+        return Result{Status::OutOfBounds, 0ul};
     }
 
     // The position cannot be committed before the view it leaves is flushed and unmapped, or read()/write() index outside it
     const bool leavingView = (position_ < viewOffset) || (position_ >= (viewOffset + viewSize));
     if (leavingView) {
-        // Only a dirty view has anything to write back, and flushing a clean one could latch a WriteError behind a good seek
+        // Only a dirty view has anything to write back, and flushing a clean one could turn a good seek into FlushFailed
         if (dirty) {
-            flush();
-            if (dirty) {
-                // Left as flush() reported it - the lost writes matter more than a SeekError, and the position stays put
-                return;
+            const Result flushed = flush();
+            if (flushed.status != Status::Ok) {
+                // The lost writes matter more than the seek, which is not made: the position stays put
+                return flushed;
             }
         }
         unmapFile();
     }
 
-    position = position_;
-
-    // Nothing left to map at end of file - a later write remaps once it has resized
-    if (leavingView && (position < fileSize)) {
-        mapFile(position, fileSize - position);
+    // Nothing left to map at end of file - a later write remaps once it has resized. The position is committed only once
+    // the view at it exists, so a refused seek leaves it where it was (the old view is gone either way).
+    if (leavingView && (position_ < fileSize)) {
+        mapFile(position_, fileSize - position_);
         if (mapped == nullptr) {
-            status->set(SeekError, filePath.c_str());
+            return Result{Status::SeekFailed, 0ul};
         }
     }
+    position = position_;
+    return Result{Status::Ok, 0ul};
 }
 
-std::size_t MemoryMappedFileStreamUnix::read(char* destination, std::size_t size) {
+Result MemoryMappedFileStreamUnix::read(char* destination, std::size_t size) {
     if (destination == nullptr) {
-        status->set(ReadError, filePath.c_str());
-        return 0ul;
+        return Result{Status::NullArgument, 0ul};
     }
 
     MemoryWriterUnix writer{destination};
     return read(&writer, size);
 }
 
-std::size_t MemoryMappedFileStreamUnix::read(Writable* destination, std::size_t size) {
-    if ((destination == nullptr) || !contains(fileAccessMode, AccessMode::Read)) {
-        status->set(ReadError, filePath.c_str());
-        return 0ul;
+Result MemoryMappedFileStreamUnix::read(Writable* destination, std::size_t size) {
+    // The stream itself is refused as its own counterpart: the nested transfer would move the position under this one
+    if ((destination == nullptr) || (destination == static_cast<Writable*>(this))) {
+        return Result{Status::NullArgument, 0ul};
+    }
+    if (file == -1) {
+        return Result{Status::NotOpen, 0ul};
+    }
+    if (!contains(fileAccessMode, AccessMode::Read)) {
+        return Result{Status::NotReadable, 0ul};
     }
 
     if (mapped == nullptr) {
         // At or past the end of the file there is simply nothing to yield; anywhere earlier a missing view means a failed map
-        const bool nothingToRead = (file != -1) && (position >= fileSize);
-        if (!nothingToRead) {
-            status->set(ReadError, filePath.c_str());
-        }
-        return 0ul;
+        return Result{(position >= fileSize) ? Status::Ok : Status::ReadFailed, 0ul};
     }
 
     const std::uint64_t bytesAvailable = fileSize - position;
@@ -266,6 +286,7 @@ std::size_t MemoryMappedFileStreamUnix::read(Writable* destination, std::size_t 
         #pragma GCC diagnostic pop
     #endif
     std::size_t bytesRead = 0ul;
+    Status status = Status::Ok;
 
     while (bytesRead != bytesToRead) {
         const std::size_t bytesRemaining = bytesToRead - bytesRead;
@@ -281,18 +302,18 @@ std::size_t MemoryMappedFileStreamUnix::read(Writable* destination, std::size_t 
         // If the view is exhausted during reading, remap a new view till the end of file if possible,
         // starting at the current position
         if (bytesReadable == 0ul) {
-            // Only a dirty view has anything to write back, and flushing a clean one could report WriteError out of a read
+            // Only a dirty view has anything to write back, and flushing a clean one could report FlushFailed out of a read
             if (dirty) {
-                flush();
-                if (dirty) {
+                const Result flushed = flush();
+                if (flushed.status != Status::Ok) {
+                    status = flushed.status;
                     break;
                 }
             }
             unmapFile();
             mapFile(position, fileSize - position);
             if (mapped == nullptr) {
-                // Failed to map new view
-                status->set(ReadError, filePath.c_str());
+                status = Status::ReadFailed;
                 break;
             }
     #if !defined(__clang__) && defined(__GNUC__)
@@ -307,66 +328,66 @@ std::size_t MemoryMappedFileStreamUnix::read(Writable* destination, std::size_t 
         }
 
         const std::size_t chunkSize = std::min(bytesRemaining, bytesReadable);
-        const std::size_t chunkWritten = destination->write(static_cast<char*>(mapped) + viewPosition, chunkSize);
+        const Result accepted = destination->write(static_cast<char*>(mapped) + viewPosition, chunkSize);
         // Not trusted beyond what it was handed - the loop ends on an exact match, so an overshoot would never terminate
-        const std::size_t chunkCopied = std::min(chunkWritten, chunkSize);
-        if (chunkCopied == 0ul) {
-            // Destination stopped consuming, so the loop cannot make progress
-            status->set(ReadError, filePath.c_str());
-            break;
-        }
+        const std::size_t chunkCopied = std::min(accepted.bytes, chunkSize);
         bytesRead += chunkCopied;
         position += chunkCopied;
+        // A destination that takes nothing, or reports a failure, has stopped consuming
+        if ((chunkCopied == 0ul) || (accepted.status != Status::Ok)) {
+            status = Status::CounterpartStalled;
+            break;
+        }
     }
 
-    return bytesRead;
+    return Result{status, bytesRead};
 }
 
-std::size_t MemoryMappedFileStreamUnix::write(const char* source, std::size_t size) {
+Result MemoryMappedFileStreamUnix::write(const char* source, std::size_t size) {
     if (source == nullptr) {
-        status->set(WriteError, filePath.c_str());
-        return 0ul;
+        return Result{Status::NullArgument, 0ul};
     }
 
     MemoryReaderUnix reader{source};
     return write(&reader, size);
 }
 
-std::size_t MemoryMappedFileStreamUnix::write(Readable* source, std::size_t size) {
-    if ((source == nullptr) || !contains(fileAccessMode, AccessMode::Write)) {
-        status->set(WriteError, filePath.c_str());
-        return 0ul;
+Result MemoryMappedFileStreamUnix::write(Readable* source, std::size_t size) {
+    if ((source == nullptr) || (source == static_cast<Readable*>(this))) {
+        return Result{Status::NullArgument, 0ul};
+    }
+    if (file == -1) {
+        return Result{Status::NotOpen, 0ul};
+    }
+    if (!contains(fileAccessMode, AccessMode::Write)) {
+        return Result{Status::NotWritable, 0ul};
     }
 
-    if (mapped == nullptr) {
-        // At or past the end there is no view yet but the resize below maps one in; earlier it means a mapping failed
-        const bool mappableOnWrite = (file != -1) && (position >= fileSize);
-        if (!mappableOnWrite) {
-            status->set(WriteError, filePath.c_str());
-            return 0ul;
-        }
+    // At or past the end there is no view yet but the resize below maps one in; earlier a missing view means a failed map
+    if ((mapped == nullptr) && (position < fileSize)) {
+        return Result{Status::WriteFailed, 0ul};
     }
 
     if (size == 0ul) {
-        return 0ul;
+        return Result{Status::Ok, 0ul};
     }
 
     // Wrapped round, the end position would read as a small request and the loop would overrun both the source and the file
     const std::uint64_t endPosition = position + size;
     if (endPosition < position) {
-        status->set(WriteError, filePath.c_str());
-        return 0ul;
+        return Result{Status::Overflow, 0ul};
     }
 
     if (endPosition > fileSize) {
-        resize(endPosition);
-        // resize sets the status; the size alone is not conclusive, as the file can grow on disk and still fail to remap
-        if ((fileSize != endPosition) || (mapped == nullptr)) {
-            return 0ul;
+        // A grown file is mapped again at the position, so a successful resize leaves a view to write into
+        const Result grown = resize(endPosition);
+        if (grown.status != Status::Ok) {
+            return grown;
         }
     }
 
     std::size_t bytesWritten = 0ul;
+    Status status = Status::Ok;
 
     while (bytesWritten != size) {
         const std::size_t bytesRemaining = size - bytesWritten;
@@ -384,16 +405,16 @@ std::size_t MemoryMappedFileStreamUnix::write(Readable* source, std::size_t size
         if (bytesWritable == 0ul) {
             // Only a dirty view has anything to write back, and dirty is set per chunk below so this sees the writes just made
             if (dirty) {
-                flush();
-                if (dirty) {
+                const Result flushed = flush();
+                if (flushed.status != Status::Ok) {
+                    status = flushed.status;
                     break;
                 }
             }
             unmapFile();
             mapFile(position, fileSize - position);
             if (mapped == nullptr) {
-                // Failed to map new view
-                status->set(WriteError, filePath.c_str());
+                status = Status::WriteFailed;
                 break;
             }
     #if !defined(__clang__) && defined(__GNUC__)
@@ -408,51 +429,53 @@ std::size_t MemoryMappedFileStreamUnix::write(Readable* source, std::size_t size
         }
 
         const std::size_t chunkSize = std::min(bytesRemaining, bytesWritable);
-        const std::size_t chunkRead = source->read(static_cast<char*>(mapped) + viewPosition, chunkSize);
+        const Result produced = source->read(static_cast<char*>(mapped) + viewPosition, chunkSize);
         // Not trusted beyond what it was handed - the loop ends on an exact match, so an overshoot would never terminate
-        const std::size_t chunkCopied = std::min(chunkRead, chunkSize);
-        if (chunkCopied == 0ul) {
-            // Source stopped producing, so the loop cannot make progress
-            status->set(WriteError, filePath.c_str());
-            break;
-        }
+        const std::size_t chunkCopied = std::min(produced.bytes, chunkSize);
         bytesWritten += chunkCopied;
         position += chunkCopied;
-        // Per chunk, so the rotation above sees this call's writes - only a successful flush() clears it again
-        dirty = true;
-    }
-
-    return bytesWritten;
-}
-
-void MemoryMappedFileStreamUnix::flush() {
-    if (mapped != nullptr) {
-        if (::msync(mapped, viewSize, MS_SYNC) != 0) {
-            status->set(WriteError, filePath.c_str());
-            return;
+        // Per chunk, so the rotation above sees the writes made so far - only a successful flush() clears it again
+        dirty = (dirty || (chunkCopied != 0ul));
+        // A source that delivers nothing, or reports a failure, has stopped producing
+        if ((chunkCopied == 0ul) || (produced.status != Status::Ok)) {
+            status = Status::CounterpartStalled;
+            break;
         }
     }
-    dirty = false;
+
+    return Result{status, bytesWritten};
 }
 
-void MemoryMappedFileStreamUnix::resize(std::uint64_t size) {
+Result MemoryMappedFileStreamUnix::flush() {
+    // A read-only view is private and holds nothing to write back
+    if ((mapped != nullptr) && (fileAccessMode != AccessMode::Read) && (::msync(mapped, viewSize, MS_SYNC) != 0)) {
+        return Result{Status::FlushFailed, 0ul};
+    }
+    dirty = false;
+    return Result{Status::Ok, 0ul};
+}
+
+Result MemoryMappedFileStreamUnix::resize(std::uint64_t size) {
+    if (file == -1) {
+        return Result{Status::NotOpen, 0ul};
+    }
     if (fileAccessMode == AccessMode::Read) {
-        status->set(WriteError, filePath.c_str());
-        return;
+        return Result{Status::NotWritable, 0ul};
+    }
+    // Pure arithmetic, so refused before the view is given up: a size the platform cannot address costs nothing
+    if (size > static_cast<std::uint64_t>(std::numeric_limits<off_t>::max())) {
+        return Result{Status::Overflow, 0ul};
     }
 
-    flush();
-    if (dirty) {
-        return;
+    const Result flushed = flush();
+    if (flushed.status != Status::Ok) {
+        return flushed;
     }
 
     unmapFile();
-    resizeFile(size);
     // A refused or failed resize leaves the file as it was, so a view is mapped again below and the stream stays usable;
     // like any remap it invalidates earlier mappedData pointers
-    if (fileSize != size) {
-        status->set(WriteError, filePath.c_str());
-    }
+    const Result resized = resizeFile(size);
 
     // Truncating below the position would strand it past the end of the file - follow the file down, as a seek would have to
     position = std::min(position, fileSize);
@@ -461,10 +484,10 @@ void MemoryMappedFileStreamUnix::resize(std::uint64_t size) {
     if (position < fileSize) {
         mapFile(position, fileSize - position);
         if (mapped == nullptr) {
-            status->set(WriteError, filePath.c_str());
-            return;
+            return (resized.status == Status::Ok ? Result{Status::ResizeFailed, 0ul} : resized);
         }
     }
+    return resized;
 }
 
 void MemoryMappedFileStreamUnix::openFile() {
@@ -535,8 +558,8 @@ void MemoryMappedFileStreamUnix::mapFile(std::uint64_t offset, std::uint64_t siz
 }
 
 void MemoryMappedFileStreamUnix::unmapFile() {
-    // Not reported through the status channel: this also runs from the destructor and on every view rotation, and munmap can
-    // only fail on a range this class never mapped - a bug rather than a runtime condition, so it is asserted instead.
+    // Not a returned verdict: this also runs from the destructor and on every view rotation, and munmap can only fail on a
+    // range this class never mapped - a bug rather than a runtime condition, so it is asserted instead.
     if (mapped != nullptr) {
         const int unmapped = ::munmap(mapped, viewSize);
         assert(unmapped == 0);
@@ -548,21 +571,13 @@ void MemoryMappedFileStreamUnix::unmapFile() {
     viewSize = 0ul;
 }
 
-void MemoryMappedFileStreamUnix::resizeFile(std::uint64_t size) {
-    if (file == -1) {
-        return;
-    }
-
-    // Without large file support off_t is narrower, and a truncated cast would resize to some other length - refused instead
-    if (size > static_cast<std::uint64_t>(std::numeric_limits<off_t>::max())) {
-        return;
-    }
-
+Result MemoryMappedFileStreamUnix::resizeFile(std::uint64_t size) {
     if (::ftruncate(file, static_cast<off_t>(size)) != 0) {
-        return;
+        return Result{Status::ResizeFailed, 0ul};
     }
 
     fileSize = size;
+    return Result{Status::Ok, 0ul};
 }
 
 }  // namespace trio

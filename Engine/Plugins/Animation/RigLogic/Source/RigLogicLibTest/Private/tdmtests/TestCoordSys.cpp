@@ -308,6 +308,19 @@ TEST(TestCoordSys, Validity) {
     ASSERT_TRUE(ue_cs.valid<float>());
 }
 
+TEST(TestCoordSys, ValidityOverAnIntegralElement) {
+    tdm::coord_sys valid_cs{tdm::axis_dir::right, tdm::axis_dir::up, tdm::axis_dir::front};
+    tdm::coord_sys invalid_cs{tdm::axis_dir::right, tdm::axis_dir::right, tdm::axis_dir::front};
+    ASSERT_TRUE(valid_cs.valid<int>());
+    ASSERT_FALSE(invalid_cs.valid<int>());
+    ASSERT_EQ(maya_cs.valid<int>(), maya_cs.valid<float>());
+    ASSERT_EQ(ue_cs.valid<int>(), ue_cs.valid<float>());
+    ASSERT_TRUE(valid_cs.valid<double>());
+    ASSERT_FALSE(invalid_cs.valid<double>());
+    ASSERT_TRUE(maya_cs.valid<double>());
+    ASSERT_TRUE(ue_cs.valid<double>());
+}
+
 // Test change_of_basis function
 TEST(TestCoordSys, ChangeOfBasis) {
     // Change of basis from Maya to UE

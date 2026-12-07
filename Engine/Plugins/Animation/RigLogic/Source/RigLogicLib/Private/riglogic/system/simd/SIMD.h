@@ -11,8 +11,8 @@
     #if defined(RL_BUILD_WITH_HALF_FLOATS) && !defined(TRIMD_ENABLE_F16C)
         #define TRIMD_ENABLE_F16C
     #endif  // RL_BUILD_WITH_HALF_FLOATS
-    #if !defined(TRIMD_ENABLE_AVX512F)
-        #define TRIMD_ENABLE_AVX512F
+    #if !defined(TRIMD_ENABLE_AVX512)
+        #define TRIMD_ENABLE_AVX512
     #endif
     #if !defined(TRIMD_ENABLE_AVX)
         #define TRIMD_ENABLE_AVX
@@ -64,8 +64,8 @@
     #define TRIMD_ENABLE_FMA
 #endif  // RL_BUILD_WITH_FMA
 
-#if defined(RL_BUILD_WITH_FAST) && !defined(TRIMD_ENABLE_FAST_FP)
-    #define TRIMD_ENABLE_FAST_FP
+#if defined(RL_BUILD_WITH_FAST) && !defined(TRIMD_ENABLE_FP_REGIONS)
+    #define TRIMD_ENABLE_FP_REGIONS
 #endif  // RL_BUILD_WITH_FAST
 
 #include <trimd/TRiMD.h>

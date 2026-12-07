@@ -5,6 +5,7 @@
 
 #include "riglogic/RigLogic.h"
 #include "riglogic/TypeDefs.h"
+#include "riglogic/system/simd/SIMD.h"
 #include "riglogic/utils/Extd.h"
 
 #include <algorithm>
@@ -149,7 +150,6 @@ TEST_F(RigLogicTest, RestoreRejectsVersionMismatch) {
     rigLogic->dump(dumpedState.get());
     dumpedState->seek(0);
 
-    // Bytes 4-5 are the 2-byte major format version that follows the 4-byte magic.
 #if !defined(__clang__) && defined(__GNUC__)
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wuseless-cast"
@@ -160,14 +160,23 @@ TEST_F(RigLogicTest, RestoreRejectsVersionMismatch) {
 #endif
     rl4::Vector<char> bytes(size, char{}, &memRes);
     dumpedState->read(bytes.data(), size);
-    bytes[4] = static_cast<char>(bytes[4] ^ 0xFF);
-    bytes[5] = static_cast<char>(bytes[5] ^ 0xFF);
 
-    auto mismatchedStream = pma::makeScoped<trio::MemoryStream>();
-    mismatchedStream->write(bytes.data(), bytes.size());
-    mismatchedStream->seek(0);
-    auto restored = rl4::RigLogic::restore(mismatchedStream.get(), &memRes);
-    ASSERT_EQ(restored, nullptr);
+    // The 2-byte major format version (bytes 4-5) and the 2-byte minor (bytes 6-7) follow the 4-byte magic; a snapshot
+    // that differs in either is refused.
+    const std::size_t versionFields[] = {4u, 6u};
+    for (const auto field : versionFields) {
+        bytes[field] = static_cast<char>(bytes[field] ^ 0xFF);
+        bytes[field + 1u] = static_cast<char>(bytes[field + 1u] ^ 0xFF);
+
+        auto mismatchedStream = pma::makeScoped<trio::MemoryStream>();
+        mismatchedStream->write(bytes.data(), bytes.size());
+        mismatchedStream->seek(0);
+        auto restored = rl4::RigLogic::restore(mismatchedStream.get(), &memRes);
+        ASSERT_EQ(restored, nullptr) << "version field at byte " << field;
+
+        bytes[field] = static_cast<char>(bytes[field] ^ 0xFF);
+        bytes[field + 1u] = static_cast<char>(bytes[field + 1u] ^ 0xFF);
+    }
 }
 
 TEST_F(RigLogicTest, RestoreRejectsOversizedLengthPrefix) {
@@ -281,19 +290,20 @@ TEST_F(RigLogicTest, CalculationStatsReportResolvedFloatingPointModel) {
     rigLogic->collectCalculationStats(rigInstance.get(), &stats);
     ASSERT_EQ(stats.floatingPointModel, rl4::FloatingPointModel::Precise);
 
-    // Stats reports the RESOLVED model: a Fast request downgrades to Precise unless the binary
-    // was built with RL_BUILD_WITH_FAST.
+    // Stats reports the RESOLVED model: a Fast request is Precise unless the binary has the Fast kernels, built
+    // with RL_BUILD_WITH_FAST by a compiler that has TRiMD's FP regions. The compiler's capability is asked, not
+    // the opt-in the library reads, so a lost opt-in fails here.
     rl4::Configuration config{};
     config.floatingPointModel = rl4::FloatingPointModel::Fast;
     auto fastRigLogic = pma::makeScoped<rl4::RigLogic>(reader.get(), config);
     auto fastRigInstance = pma::makeScoped<rl4::RigInstance>(fastRigLogic.get(), &memRes);
     rl4::Stats fastStats{};
     fastRigLogic->collectCalculationStats(fastRigInstance.get(), &fastStats);
-#ifdef RL_BUILD_WITH_FAST
+#if defined(RL_BUILD_WITH_FAST) && defined(TRIMD_HAS_FP_REGIONS)
     ASSERT_EQ(fastStats.floatingPointModel, rl4::FloatingPointModel::Fast);
 #else
     ASSERT_EQ(fastStats.floatingPointModel, rl4::FloatingPointModel::Precise);
-#endif  // RL_BUILD_WITH_FAST
+#endif  // RL_BUILD_WITH_FAST && TRIMD_HAS_FP_REGIONS
 }
 
 TEST_F(RigLogicTest, JointOutputBufferInitialized) {

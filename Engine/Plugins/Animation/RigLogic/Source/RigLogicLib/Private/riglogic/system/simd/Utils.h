@@ -29,6 +29,8 @@ static_assert(static_cast<std::uint8_t>(FloatingPointModel::Fast) == static_cast
 struct ActiveFeatures {
     CalculationType calculationType;
     FloatingPointType floatingPointType;
+    // Fast only where the Fast kernels exist (RL_BUILD_WITH_FAST under a compiler that has TRiMD's FP regions), Precise
+    // for every other request: the model that runs, which Stats reports.
     FloatingPointModel floatingPointModel;
 };
 
@@ -50,9 +52,9 @@ inline ActiveFeatures getActiveFeatures(const Configuration& config) {
 
 #ifdef RL_BUILD_WITH_AVX512F
     #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
-    features.AVX512F = true;
+    features.AVX512 = true;
     #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
-    if (features.AVX512F &&
+    if (features.AVX512 &&
         ((config.calculationType == CalculationType::AVX512F) || (config.calculationType == CalculationType::AnyVector))) {
         result.calculationType = CalculationType::AVX512F;
         result.floatingPointType = FloatingPointType::Float;
@@ -64,11 +66,11 @@ inline ActiveFeatures getActiveFeatures(const Configuration& config) {
             result.floatingPointType = FloatingPointType::HalfFloat;
         }
     #endif  // RL_BUILD_WITH_HALF_FLOATS
-    #ifdef RL_BUILD_WITH_FAST
+    #if defined(RL_BUILD_WITH_FAST) && defined(TRIMD_FP_REGIONS_AVAILABLE)
         if (config.floatingPointModel == FloatingPointModel::Fast) {
             result.floatingPointModel = FloatingPointModel::Fast;
         }
-    #endif  // RL_BUILD_WITH_FAST
+    #endif  // RL_BUILD_WITH_FAST && TRIMD_FP_REGIONS_AVAILABLE
         return result;
     }
 #endif  // RL_BUILD_WITH_AVX512F
@@ -89,11 +91,11 @@ inline ActiveFeatures getActiveFeatures(const Configuration& config) {
             result.floatingPointType = FloatingPointType::HalfFloat;
         }
     #endif  // RL_BUILD_WITH_HALF_FLOATS
-    #ifdef RL_BUILD_WITH_FAST
+    #if defined(RL_BUILD_WITH_FAST) && defined(TRIMD_FP_REGIONS_AVAILABLE)
         if (config.floatingPointModel == FloatingPointModel::Fast) {
             result.floatingPointModel = FloatingPointModel::Fast;
         }
-    #endif  // RL_BUILD_WITH_FAST
+    #endif  // RL_BUILD_WITH_FAST && TRIMD_FP_REGIONS_AVAILABLE
         return result;
     }
 #endif  // RL_BUILD_WITH_AVX
@@ -114,11 +116,11 @@ inline ActiveFeatures getActiveFeatures(const Configuration& config) {
             result.floatingPointType = FloatingPointType::HalfFloat;
         }
     #endif  // RL_BUILD_WITH_HALF_FLOATS
-    #ifdef RL_BUILD_WITH_FAST
+    #if defined(RL_BUILD_WITH_FAST) && defined(TRIMD_FP_REGIONS_AVAILABLE)
         if (config.floatingPointModel == FloatingPointModel::Fast) {
             result.floatingPointModel = FloatingPointModel::Fast;
         }
-    #endif  // RL_BUILD_WITH_FAST
+    #endif  // RL_BUILD_WITH_FAST && TRIMD_FP_REGIONS_AVAILABLE
         return result;
     }
 #endif  // RL_BUILD_WITH_SSE
@@ -139,22 +141,22 @@ inline ActiveFeatures getActiveFeatures(const Configuration& config) {
             result.floatingPointType = FloatingPointType::HalfFloat;
         }
     #endif  // RL_BUILD_WITH_HALF_FLOATS
-    #ifdef RL_BUILD_WITH_FAST
+    #if defined(RL_BUILD_WITH_FAST) && defined(TRIMD_FP_REGIONS_AVAILABLE)
         if (config.floatingPointModel == FloatingPointModel::Fast) {
             result.floatingPointModel = FloatingPointModel::Fast;
         }
-    #endif  // RL_BUILD_WITH_FAST
+    #endif  // RL_BUILD_WITH_FAST && TRIMD_FP_REGIONS_AVAILABLE
         return result;
     }
 #endif  // RL_BUILD_WITH_NEON
 
     result.calculationType = CalculationType::Scalar;
     result.floatingPointType = FloatingPointType::Float;
-#ifdef RL_BUILD_WITH_FAST
+#if defined(RL_BUILD_WITH_FAST) && defined(TRIMD_FP_REGIONS_AVAILABLE)
     if (config.floatingPointModel == FloatingPointModel::Fast) {
         result.floatingPointModel = FloatingPointModel::Fast;
     }
-#endif  // RL_BUILD_WITH_FAST
+#endif  // RL_BUILD_WITH_FAST && TRIMD_FP_REGIONS_AVAILABLE
     return result;
 }
 

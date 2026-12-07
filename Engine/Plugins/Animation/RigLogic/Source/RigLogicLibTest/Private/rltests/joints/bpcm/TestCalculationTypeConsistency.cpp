@@ -64,7 +64,7 @@ protected:
         case rl4::CalculationType::AVX:
             return features.AVX;
         case rl4::CalculationType::AVX512F:
-            return features.AVX512F;
+            return features.AVX512;
         case rl4::CalculationType::NEON:
             return features.NEON;
         case rl4::CalculationType::Scalar:
@@ -87,7 +87,7 @@ TEST_P(BPCMCalculationTypeConsistencyTest, CalculationOutputsMatchCanonicalResul
     if (!isSupportedAtRuntime(testParams.calculationType)) {
 #if defined(TRIMD_HAS_SSE)
         // The build already emits SSE: a negative answer means runtime CPU feature detection is broken (a TU reaching
-        // trimd/Platform.h without the TRIMD_ENABLE_RUNTIME_FEATURE_DETECTION gate), not a CPU limit.
+        // trimd/CPUFeatures.h without the TRIMD_ENABLE_RUNTIME_FEATURE_DETECTION gate), not a CPU limit.
         ASSERT_NE(testParams.calculationType, rl4::CalculationType::SSE)
             << "runtime CPU feature detection reports no SSE2 in an SSE build";
 #endif  // TRIMD_HAS_SSE
@@ -136,8 +136,9 @@ TEST_P(BPCMCalculationTypeConsistencyTest, CalculationOutputsMatchCanonicalResul
 
 namespace {
 
-// Fast floating point rows silently degrade to Precise when built without RL_BUILD_WITH_FAST or the CPU lacks FMA, so
-// they are valid in every configuration; outputs must match within the same tolerance - FMA only changes ulp-scale.
+// Fast floating point rows evaluate as Precise where the binary has no Fast kernels (no RL_BUILD_WITH_FAST, or a
+// compiler without TRiMD's FP regions), so they are valid in every configuration; outputs must match within the same
+// tolerance - FMA only changes ulp-scale.
 const CalculationTypeTestParams calculationTypeTestParams[] = {
     {rl4::CalculationType::Scalar, rl4::RotationType::EulerAngles, rl4::FloatingPointModel::Precise},
     {rl4::CalculationType::Scalar, rl4::RotationType::EulerAngles, rl4::FloatingPointModel::Fast},

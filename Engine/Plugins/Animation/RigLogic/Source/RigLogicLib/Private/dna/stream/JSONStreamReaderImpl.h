@@ -8,14 +8,14 @@
     #include "dna/JSONStreamReader.h"
     #include "dna/ReaderImpl.h"
     #include "dna/TypeDefs.h"
-    #include "dna/stream/StreamReaderStatus.h"
+    #include "dna/stream/StreamStatusProvider.h"
 
     #include <status/Provider.h>
-    #include <terse/archives/json/InputArchive.h>
+    #include <trio/utils/FailurePreservingStreamWrapper.h>
 
 namespace dna {
 
-class JSONStreamReaderImpl : public ReaderImpl<JSONStreamReader>, private StreamReaderStatus {
+class JSONStreamReaderImpl : public ReaderImpl<JSONStreamReader>, private StreamStatusProvider {
 public:
     JSONStreamReaderImpl(BoundedIOStream* stream_, MemoryResource* memRes_);
 
@@ -23,8 +23,10 @@ public:
     void read() override;
 
 private:
-    BoundedIOStream* stream;
-    terse::JSONInputArchive<BoundedIOStream> archive;
+    void readOpenStream();
+
+private:
+    trio::FailurePreservingStreamWrapper stream;
 };
 
 }  // namespace dna

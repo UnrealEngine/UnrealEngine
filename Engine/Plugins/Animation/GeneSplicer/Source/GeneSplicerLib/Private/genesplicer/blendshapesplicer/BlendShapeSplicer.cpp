@@ -6,6 +6,7 @@
 #include "genesplicer/Macros.h"
 #include "genesplicer/TypeDefs.h"
 #include "genesplicer/dna/Aliases.h"
+#include "genesplicer/splicedata/DNADataValidation.h"
 #include "genesplicer/splicedata/PoolSpliceParamsFilter.h"
 #include "genesplicer/splicedata/PoolSpliceParamsImpl.h"
 #include "genesplicer/splicedata/SpliceDataImpl.h"
@@ -95,7 +96,7 @@ void BlendShapeSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSp
     auto baseArchBlendShapes = baseArch.getBlendShapeTargets();
 
     auto blendShapePredicate = [](const RawGenes& baseArchetype, const PoolSpliceParamsImpl* pool, std::uint16_t meshIndex) {
-        return pool->getGenePool()->getBlendShapeTargetCount(meshIndex) == baseArchetype.getBlendShapeTargets()[meshIndex].size();
+        return blendShapeTargetsCompatible(baseArchetype.getBlendShapeTargets()[meshIndex], pool->getGenePool(), meshIndex);
     };
     auto poolsToSplicePerMesh = filterPoolSpliceParamsPerMesh(spliceData, blendShapePredicate, outputMemRes);
 
@@ -127,8 +128,10 @@ void BlendShapeSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSp
 
                     const auto blocksOffset = deltas.bucketDNABlockOffsets[bucketIndex];
                     const auto blockCount = deltas.bucketDNABlockOffsets[bucketIndex + 1u] - blocksOffset;
-                    ConstArrayView<std::uint16_t> dnaIndices{&deltas.dnaIndices[blocksOffset], blockCount};
-                    ConstArrayView<XYZBlock<4>> dnaBlocks{&deltas.dnaBlocks[blocksOffset], blockCount};
+                    // A bucket no DNA moves holds no block: its offset is the end of the storage, where nothing is
+                    // to subscript.
+                    ConstArrayView<std::uint16_t> dnaIndices{deltas.dnaIndices.data() + blocksOffset, blockCount};
+                    ConstArrayView<XYZBlock<4>> dnaBlocks{deltas.dnaBlocks.data() + blocksOffset, blockCount};
 
                     // Since our indices are divisible by 4(BlockSize) by design, we will hit our alignment
                     assert(vertexIndex % 4u == 0u);

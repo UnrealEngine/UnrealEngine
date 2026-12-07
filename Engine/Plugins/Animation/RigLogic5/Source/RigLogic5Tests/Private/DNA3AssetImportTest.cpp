@@ -1,0 +1,1232 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "DNA.h"
+#include "DNAAsset.h"
+#include "DNA3Asset.h"
+#include "DNA3AssetDetails.h"
+#include "DNA3AssetFactory.h"
+#include "DNA3AssetImportData.h"
+#include "DNA3CoordinateSystem.h"
+#include "DNA3LegacyDNAConverter.h"
+#include "DNA3EditorTestSupport.h"
+#include "DNA3Image.h"
+#include "DNA3ImportDialogModel.h"
+#include "DNA3ImportOptions.h"
+#include "DNA3ObjectCensus.h"
+#include "DNA3VendoredRevisions.h"
+#include "DNAAssetUserData.h"
+#include "DNACommon.h"
+#include "RL5StoredAsset.h"
+#include "RL5StreamedImage.h"
+
+#include "CoreMinimal.h"
+#include "AssetImportTask.h"
+#include "AssetRegistry/AssetData.h"
+#include "Containers/ArrayView.h"
+#include "EditorFramework/AssetImportData.h"
+#include "EditorReimportHandler.h"
+#include "Engine/SkeletalMesh.h"
+#include "Factories/Factory.h"
+#include "HAL/FileManager.h"
+#include "InterchangeManager.h"
+#include "InterchangeSourceData.h"
+#include "InterchangeTranslatorBase.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "ModuleDescriptor.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "Templates/Casts.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectIterator.h"
+
+#include <dna3/DNA.h>
+#include <dna3/Fragment.h>
+#include <dna3/types/Objects.h>
+#include <dna3/views/Descriptor.h>
+#include <dna3algo/CoordinateSystem.h>
+#include <dna3algo/Validation.h>
+#include <pma/ScopedPtr.h>
+#include <tdm/CoordSys.h>
+#include <tdm/Types.h>
+#include <trio/streams/MemoryStream.h>
+
+namespace UE::DNA3Editor::Tests
+{
+	using namespace UE::DNA3Editor::TestSupport;
+
+	// The DNA test suite: legacy rigs at the root, their DNA3 twins converted by DNA3Tools under dna3/.
+	static FString SuitePath(const TCHAR* Relative)
+	{
+		return FPaths::Combine(FPlatformMisc::GetEnvironmentVariable(TEXT("DNA3_TEST_SUITE_DIR")), Relative);
+	}
+
+	// False, with the skip warning, on a machine that names no suite: the suite's location is never assumed.
+	static bool SuiteNamed(FAutomationTestBase& Test)
+	{
+		if (FPlatformMisc::GetEnvironmentVariable(TEXT("DNA3_TEST_SUITE_DIR")).IsEmpty())
+		{
+			Test.AddWarning(TEXT("skipped: DNA3_TEST_SUITE_DIR is not set; it names the suite directory"));
+			return false;
+		}
+		return true;
+	}
+
+	// The file names under a suite directory that match a wildcard, in name order.
+	static TArray<FString> SuiteFileNames(const TCHAR* Directory, const TCHAR* Wildcard)
+	{
+		TArray<FString> Names;
+		IFileManager::Get().FindFiles(Names, *FPaths::Combine(SuitePath(Directory), Wildcard), true, false);
+		Names.Sort();
+		return Names;
+	}
+
+	// The first DNA3 image of the suite, whichever rig it is; empty on a machine without the suite, which reports
+	// the test as skipped (a warning), never as passed silently.
+	static FString FirstSuiteImage(FAutomationTestBase& Test)
+	{
+		if (!SuiteNamed(Test))
+		{
+			return FString();
+		}
+		const TArray<FString> Names = SuiteFileNames(TEXT("dna3"), TEXT("*.dna3"));
+		if (Names.IsEmpty())
+		{
+			Test.AddWarning(FString::Printf(TEXT("skipped: %s holds no .dna3 image; DNA3_TEST_SUITE_DIR names the suite directory"), *SuitePath(TEXT("dna3"))));
+			return FString();
+		}
+		return SuitePath(*FPaths::Combine(TEXT("dna3"), Names[0]));
+	}
+
+	// The first legacy rig of the suite whose DNA3 twin is present; false, with the skip warning, when there is none.
+	static bool FirstSuiteLegacyPair(FAutomationTestBase& Test, FString& OutLegacyPath, FString& OutTwinPath)
+	{
+		if (!SuiteNamed(Test))
+		{
+			return false;
+		}
+		for (const FString& Name : SuiteFileNames(TEXT(""), TEXT("*.dna")))
+		{
+			const FString TwinPath = SuitePath(*FPaths::Combine(TEXT("dna3"), FPaths::GetBaseFilename(Name) + TEXT(".dna3")));
+			if (FPaths::FileExists(TwinPath))
+			{
+				OutLegacyPath = SuitePath(*Name);
+				OutTwinPath = TwinPath;
+				return true;
+			}
+		}
+		Test.AddWarning(FString::Printf(TEXT("skipped: %s holds no legacy .dna with a twin under dna3/; DNA3_TEST_SUITE_DIR names the suite directory"), *SuitePath(TEXT(""))));
+		return false;
+	}
+
+	static UDNA3Asset* ImportThroughFactory(FAutomationTestBase& Test, const FString& Path, const TCHAR* Name)
+	{
+		UDNA3AssetFactory* Factory = NewObject<UDNA3AssetFactory>(GetTransientPackage());
+		UAssetImportTask* Task = NewObject<UAssetImportTask>(GetTransientPackage());
+		Task->bAutomated = true;
+		Task->Filename = Path;
+		Factory->AssetImportTask = Task;
+
+		UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Temp/RigLogic5Tests/%s"), Name));
+		Package->SetFlags(RF_Transient);
+		bool bCancelled = false;
+		UObject* Object = Factory->ImportObject(UDNA3Asset::StaticClass(), Package, FName(Name), RF_Public | RF_Standalone | RF_Transient, Path, nullptr, bCancelled);
+		UDNA3Asset* Asset = Cast<UDNA3Asset>(Object);
+		if (Asset == nullptr)
+		{
+			Test.AddError(FString::Printf(TEXT("%s did not import"), *Path));
+		}
+		return Asset;
+	}
+
+	// A legacy file's bytes through the converter into a new asset, under Options or the defaults.
+	static UDNA3Asset* ConvertFile(FAutomationTestBase& Test, const FString& Path, const TCHAR* Name, const UDNA3ImportOptions* Options = nullptr)
+	{
+		UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Temp/RigLogic5Tests/%s"), Name));
+		Package->SetFlags(RF_Transient);
+		UDNA3Asset* Asset = NewObject<UDNA3Asset>(Package, FName(Name), RF_Public | RF_Standalone | RF_Transient);
+		const UDNA3ImportOptions& Used = Options != nullptr ? *Options : *GetDefault<UDNA3ImportOptions>();
+		TArray<uint8> Legacy;
+		if (!FFileHelper::LoadFileToArray(Legacy, *Path) || !UDNA3AssetFactory::ImportSource(FDNA3LegacyDNAConverter().ConvertSource(Path, Legacy), Used, Asset))
+		{
+			Test.AddError(FString::Printf(TEXT("%s did not convert"), *Path));
+			Release(Asset);
+			return nullptr;
+		}
+		return Asset;
+	}
+
+	// Every byte the asset serializes: its properties, the image and the import data it instances.
+	// The writer is persistent, or the bulk data writes nothing; object references travel as path names, so the
+	// import data is serialized beside the reference that only names it.
+	static TArray<uint8> SerializedState(UDNA3Asset& Asset)
+	{
+		TArray<uint8> Bytes;
+		FMemoryWriter Writer(Bytes, true);
+		FObjectAndNameAsStringProxyArchive Objects(Writer, /*bInLoadIfFindFails*/ false);
+		Asset.Serialize(Objects);
+		if (UObject* ImportData = Asset.AssetImportData)
+		{
+			ImportData->Serialize(Objects);
+		}
+		return Bytes;
+	}
+
+	// Two coordinate systems in the library's terms, spelled here apart from the factory: the default options'
+	// and another a user may select.
+	struct FSystem
+	{
+		tdm::coord_sys Axes;
+		tdm::rot_sign Signs;
+	};
+	static const FSystem DefaultSystem = {{tdm::axis_dir::left, tdm::axis_dir::front, tdm::axis_dir::up}, {tdm::rot_dir::negative, tdm::rot_dir::negative, tdm::rot_dir::positive}};
+	static const FSystem OtherSystem = {{tdm::axis_dir::left, tdm::axis_dir::down, tdm::axis_dir::front}, {tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive}};
+
+	// OtherSystem as the options name it.
+	static FDNA3CoordinateSystem OtherSystemOption()
+	{
+		FDNA3CoordinateSystem System;
+		System.XAxis = EDNA3AxisDirection::Left;
+		System.YAxis = EDNA3AxisDirection::Down;
+		System.ZAxis = EDNA3AxisDirection::Front;
+		System.XRotation = EDNA3RotationDirection::Positive;
+		System.YRotation = EDNA3RotationDirection::Positive;
+		System.ZRotation = EDNA3RotationDirection::Positive;
+		return System;
+	}
+
+	static bool Declares(const FDNA3LockedImage& LockedImage, const FSystem& System)
+	{
+		for (const dna3::Fragment* Fragment : LockedImage.GetDNA().fragments())
+		{
+			const dna3::Descriptor<dna3::ReadOnly> Descriptor = Fragment->descriptor();
+			const tdm::coord_sys Axes = Descriptor.coordinateSystem();
+			const tdm::rot_sign Signs = Descriptor.rotationSigns();
+			if (Axes.x != System.Axes.x || Axes.y != System.Axes.y || Axes.z != System.Axes.z ||
+				Signs.x != System.Signs.x || Signs.y != System.Signs.y || Signs.z != System.Signs.z ||
+				Descriptor.faceWindingOrder() != dna3::FaceWinding::CW)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// The image's bytes after the library itself converts it to System and saves it canonically: what an import
+	// that converts must store. Empty, with an error, when a step refuses.
+	static TArray<uint8> ConvertedByTheLibrary(FAutomationTestBase& Test, TConstArrayView<uint8> Bytes, const FSystem& System)
+	{
+		pma::MemoryResource* MemRes = FDNA3ImageTestSeam::GetMemoryResources()->Get(EDNA3MemoryCategory::Scratch);
+		pma::ScopedPtr<trio::MemoryStream> Source = pma::makeScoped<trio::MemoryStream>(MemRes);
+		pma::ScopedPtr<dna3::DNA> DNA = pma::makeScoped<dna3::DNA>(MemRes);
+		TArray<uint8> Converted;
+		if (!Source->write(reinterpret_cast<const char*>(Bytes.GetData()), static_cast<std::size_t>(Bytes.Num())) || !Source->seek(0) || !DNA->load(Source.get()))
+		{
+			Test.AddError(TEXT("the library does not load the image for the conversion"));
+			return Converted;
+		}
+		const dna3::DNA& Loaded = *DNA;
+		const dna3::Descriptor<dna3::ReadOnly> Descriptor = Loaded.fragments()[0]->descriptor();
+		const tdm::rot_seq Sequence = dna3algo::detectRotationSequence(Descriptor.coordinateSystem(), Descriptor.rotationSequence(), System.Axes);
+		pma::ScopedPtr<trio::MemoryStream> Target = pma::makeScoped<trio::MemoryStream>(MemRes);
+		if (!dna3algo::convertCoordinateSystem(DNA.get(), System.Axes, Sequence, System.Signs, dna3::FaceWinding::CW, MemRes) || !DNA->save(Target.get(), dna3::SavePolicy::Canonical))
+		{
+			Test.AddError(TEXT("the library does not convert or save the image"));
+			return Converted;
+		}
+		Converted.Append(reinterpret_cast<const uint8*>(Target->mappedData()), static_cast<int32>(Target->mappedSize()));
+		return Converted;
+	}
+
+	static const n2io::ObjectType CensusTypes[] = {
+		dna3::objects::Joint,
+		dna3::objects::RawControl,
+		dna3::objects::GUIControl,
+		dna3::objects::BlendShapeChannel,
+		dna3::objects::AnimatedMap,
+		dna3::objects::Mesh,
+	};
+}
+
+// The factory's asset describes the image as the library reads the same bytes directly, and stores them as the
+// library itself converts them to the default options' coordinate system.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetImportsASuiteDNA3Image,
+	"RigLogic5.DNA3.Import.SuiteDNA3ImageDescribesWhatTheLibraryReads",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetImportsASuiteDNA3Image::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor;
+	using namespace UE::DNA3Editor::Tests;
+
+	const FString Path = FirstSuiteImage(*this);
+	if (Path.IsEmpty())
+	{
+		return true;
+	}
+
+	TArray<uint8> Bytes;
+	if (!TestTrue(TEXT("the suite file reads"), FFileHelper::LoadFileToArray(Bytes, *Path)))
+	{
+		return false;
+	}
+	const TArray<uint8> Converted = ConvertedByTheLibrary(*this, Bytes, DefaultSystem);
+	const TSharedPtr<FDNA3Image> Direct = FDNA3ImageTestSeam::Load(MoveTemp(Bytes)).Image;
+	if (!TestTrue(TEXT("the library loads the suite file directly"), Direct.IsValid()))
+	{
+		return false;
+	}
+	const FDNA3LockedImage LockedDirect = Direct->TryLock();
+
+	UDNA3Asset* Asset = ImportThroughFactory(*this, Path, TEXT("SuiteImage"));
+	if (Asset == nullptr)
+	{
+		return false;
+	}
+
+	TestTrue(TEXT("import data source"), Asset->AssetImportData != nullptr && Asset->AssetImportData->ConvertedFrom.IsNull());
+	TestEqual(TEXT("import data library revision"), Asset->AssetImportData != nullptr ? Asset->AssetImportData->DNA3Revision : FString(), FString(TEXT(DNA3LIB_DNA3_REVISION)));
+	TestTrue(TEXT("import data converter revision is empty for a DNA3 source"), Asset->AssetImportData != nullptr && Asset->AssetImportData->DNA3ToolsRevision.IsEmpty());
+	TestEqual(TEXT("fragment count"), FCString::Atoi(*UE::RL5Module::Tests::RegistryTag(*Asset, TEXT("NumFragments"))), static_cast<int32>(LockedDirect.GetDNA().fragments().size()));
+	TestTrue(TEXT("import data coordinate system is the default options'"), Asset->AssetImportData != nullptr && Asset->AssetImportData->CoordinateSystem == FDNA3CoordinateSystem());
+	const TSharedPtr<const FDNA3Image> Stored = Asset->GetImage();
+	TestEqual(TEXT("image size"), Stored.IsValid() ? static_cast<int64>(Stored->GetBytes().Num()) : int64(-1), static_cast<int64>(Converted.Num()));
+	if (TestTrue(TEXT("the asset's image loads"), Stored.IsValid()))
+	{
+		TestTrue(TEXT("the stored bytes are the source's as the library converts them"), Converted.Num() > 0 && SameBytes(Stored->GetBytes(), Converted));
+		const FDNA3LockedImage LockedStored = Stored->TryLock();
+		TestTrue(TEXT("the stored image declares the default options' system"), Declares(LockedStored, DefaultSystem));
+
+		const int32 StoredJoints = CountDefinedObjects(LockedStored.GetDNA(), dna3::objects::Joint);
+		TestTrue(TEXT("the rig defines joints"), StoredJoints > 0);
+		TestEqual(TEXT("joints through the asset and through the direct load"), StoredJoints, CountDefinedObjects(LockedDirect.GetDNA(), dna3::objects::Joint));
+
+		const dna3::Fragment* First = LockedStored.GetDNA().fragments()[0];
+		const dna3::Descriptor<dna3::ReadOnly> Descriptor = First->descriptor();
+		TestEqual(TEXT("the database id tag is the image's"), UE::RL5Module::Tests::RegistryTag(*Asset, TEXT("DatabaseId")), FString::Printf(TEXT("%u"), static_cast<uint32>(First->databaseId())));
+		TestEqual(TEXT("the asset id tag is the image's"), UE::RL5Module::Tests::RegistryTag(*Asset, TEXT("AssetId")), FString::Printf(TEXT("%u"), static_cast<uint32>(First->assetId())));
+		TestEqual(TEXT("the database name tag is the image's"), UE::RL5Module::Tests::RegistryTag(*Asset, TEXT("DatabaseName")), UE::DNA3Editor::TextOf(Descriptor.databaseName()));
+		TestEqual(TEXT("the asset name tag is the image's"), UE::RL5Module::Tests::RegistryTag(*Asset, TEXT("AssetName")), UE::DNA3Editor::TextOf(Descriptor.assetName()));
+		TestEqual(TEXT("the image size tag is the image's"), UE::RL5Module::Tests::RegistryTag(*Asset, TEXT("ImageSize")), FString::FromInt(Stored->GetBytes().Num()));
+		if (TestNotNull(TEXT("the import made its import data"), Asset->AssetImportData.Get()))
+		{
+			const FDNA3CoordinateSystem& Recorded = Asset->AssetImportData->CoordinateSystem;
+			AddInfo(FString::Printf(TEXT("the suite image stores the rotation sequence %s"), *UEnum::GetDisplayValueAsText(static_cast<EDNA3RotationSequence>(Descriptor.rotationSequence())).ToString()));
+			TestNotEqual(TEXT("which is not the member's default: the record below is a write"), static_cast<int32>(Descriptor.rotationSequence()), static_cast<int32>(FDNA3CoordinateSystem().RotationSequence));
+			TestEqual(TEXT("the import data records the stored descriptor's rotation sequence"), static_cast<int32>(Recorded.RotationSequence), static_cast<int32>(Descriptor.rotationSequence()));
+			FDNA3CoordinateSystem OtherSequence = Recorded;
+			OtherSequence.RotationSequence = Recorded.RotationSequence == EDNA3RotationSequence::ZYX ? EDNA3RotationSequence::XYZ : EDNA3RotationSequence::ZYX;
+			TestTrue(TEXT("a system that differs in its rotation sequence alone is equal: the sequence is no request"), OtherSequence == Recorded);
+		}
+	}
+	TestTrue(TEXT("the LOD count is declared"), FCString::Atoi(*UE::RL5Module::Tests::RegistryTag(*Asset, TEXT("NumLODs"))) > 0);
+	Release(Asset);
+	return true;
+}
+
+// A legacy file's bytes through the converter define the objects its DNA3Tools-converted twin in the suite defines.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetImportsALegacyDNAThroughDNA3Tools,
+	"RigLogic5.DNA3.Import.LegacyDNAConvertsToTheSuiteTwinsObjectCensus",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetImportsALegacyDNAThroughDNA3Tools::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor;
+	using namespace UE::DNA3Editor::Tests;
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+
+	UDNA3Asset* Converted = ConvertFile(*this, LegacyPath, TEXT("ConvertedLegacy"));
+	UDNA3Asset* Twin = ImportThroughFactory(*this, TwinPath, TEXT("SuiteTwin"));
+	if (Converted == nullptr || Twin == nullptr)
+	{
+		Release(Converted);
+		Release(Twin);
+		return false;
+	}
+	TestEqual(TEXT("a converted file's import data records the converter's revision"), Converted->AssetImportData != nullptr ? Converted->AssetImportData->DNA3ToolsRevision : FString(), FString(TEXT(DNA3LIB_DNA3TOOLS_REVISION)));
+	TestTrue(TEXT("and no object it was converted from"), Converted->AssetImportData != nullptr && Converted->AssetImportData->ConvertedFrom.IsNull());
+	// Imported as the factory imports a source, through ImportAt, which records the file CanReimport reads.
+	{
+		TArray<uint8> Legacy;
+		UPackage* Package = CreatePackage(TEXT("/Temp/RigLogic5Tests/ConvertedLegacyImported"));
+		Package->SetFlags(RF_Transient);
+		UDNA3AssetFactory* Factory = NewObject<UDNA3AssetFactory>(GetTransientPackage());
+		UDNA3Asset* Imported = FFileHelper::LoadFileToArray(Legacy, *LegacyPath)
+			? Factory->ImportInteractive(FDNA3LegacyDNAConverter().ConvertSource(LegacyPath, Legacy), *GetDefault<UDNA3ImportOptions>(), UDNA3Asset::StaticClass(), [Package]() -> UObject* { return Package; },
+				TEXT("ConvertedLegacyImported"), RF_Public | RF_Standalone | RF_Transient, nullptr, nullptr).Asset
+			: nullptr;
+		TArray<FString> Files;
+		TestTrue(TEXT("and, imported as the factory imports, no file to reimport from: the factory reads no legacy DNA file"), Imported != nullptr && !Factory->CanReimport(Imported, Files));
+		Release(Imported);
+	}
+
+	const TSharedPtr<const FDNA3Image> ConvertedImage = Converted->GetImage();
+	const TSharedPtr<const FDNA3Image> TwinImage = Twin->GetImage();
+	if (TestTrue(TEXT("both images load"), ConvertedImage.IsValid() && TwinImage.IsValid()))
+	{
+		TestEqual(TEXT("fragment count"), UE::RL5Module::Tests::RegistryTag(*Converted, TEXT("NumFragments")), UE::RL5Module::Tests::RegistryTag(*Twin, TEXT("NumFragments")));
+		TestEqual(TEXT("LOD count"), UE::RL5Module::Tests::RegistryTag(*Converted, TEXT("NumLODs")), UE::RL5Module::Tests::RegistryTag(*Twin, TEXT("NumLODs")));
+		const FDNA3LockedImage LockedConverted = ConvertedImage->TryLock();
+		const FDNA3LockedImage LockedTwin = TwinImage->TryLock();
+		TestTrue(TEXT("the converted rig defines joints"), CountDefinedObjects(LockedConverted.GetDNA(), dna3::objects::Joint) > 0);
+		for (const n2io::ObjectType CensusType : CensusTypes)
+		{
+			TestEqual(*FString::Printf(TEXT("objects of type 0x%02X"), static_cast<uint32>(CensusType.value)),
+				CountDefinedObjects(LockedConverted.GetDNA(), CensusType),
+				CountDefinedObjects(LockedTwin.GetDNA(), CensusType));
+		}
+	}
+	Release(Converted);
+	Release(Twin);
+	return true;
+}
+
+// A refused import - a truncated image, an asset id the image does not hold - leaves every serialized byte of the asset as it was.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetRefusedImportLeavesTheAssetAsItWas,
+	"RigLogic5.DNA3.Import.RefusedImportLeavesTheAssetAsItWas",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetRefusedImportLeavesTheAssetAsItWas::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor;
+	using namespace UE::DNA3Editor::Tests;
+
+	const FString Path = FirstSuiteImage(*this);
+	if (Path.IsEmpty())
+	{
+		return true;
+	}
+
+	UDNA3Asset* Asset = ImportThroughFactory(*this, Path, TEXT("RefusedImports"));
+	if (Asset == nullptr)
+	{
+		return false;
+	}
+	const TArray<uint8> Before = SerializedState(*Asset);
+	TestTrue(TEXT("the asset serializes"), Before.Num() > 0);
+
+	// Each refusal logs its reason as an error; a refusal that logs another reason, or none, fails the test.
+	AddExpectedError(TEXT("the image failed the load gates"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedError(TEXT("the image holds no asset"), EAutomationExpectedErrorFlags::Contains, 1);
+
+	TArray<uint8> Bytes;
+	if (TestTrue(TEXT("the suite file reads"), FFileHelper::LoadFileToArray(Bytes, *Path)))
+	{
+		Bytes.SetNum(Bytes.Num() / 2);
+		const FString TruncatedPath = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("RigLogic5Tests"), TEXT("Truncated.dna3"));
+		if (TestTrue(TEXT("the truncated file writes"), FFileHelper::SaveArrayToFile(Bytes, *TruncatedPath)))
+		{
+			TestFalse(TEXT("a truncated image is refused"), UDNA3AssetFactory::ImportFile(TruncatedPath, *GetDefault<UDNA3ImportOptions>(), Asset));
+			TestTrue(TEXT("the asset is as it was after the truncated image"), SerializedState(*Asset) == Before);
+			IFileManager::Get().Delete(*TruncatedPath);
+		}
+	}
+
+	UDNA3ImportOptions* Options = NewObject<UDNA3ImportOptions>(GetTransientPackage());
+	Options->AssetId = 0xFFFFFF;
+	TestFalse(TEXT("an asset id the image does not hold is refused"), UDNA3AssetFactory::ImportFile(Path, *Options, Asset));
+	TestTrue(TEXT("the asset is as it was after the absent asset id"), SerializedState(*Asset) == Before);
+
+	TestTrue(TEXT("the same file imports again"), UDNA3AssetFactory::ImportFile(Path, *GetDefault<UDNA3ImportOptions>(), Asset));
+	TestTrue(TEXT("a repeated import of one file serializes identically"), SerializedState(*Asset) == Before);
+	Release(Asset);
+	return true;
+}
+
+// An image that passes the load gates with a broken unit layout is refused by the validation of the image as
+// read, before any typed read or conversion of it, and leaves the asset as it was. The image is found, not authored: one word of the
+// suite image after another is overwritten until the library's own gates place the result in that class.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetABrokenUnitLayoutIsRefusedAsRead,
+	"RigLogic5.DNA3.Import.ABrokenUnitLayoutIsRefusedAsRead",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetABrokenUnitLayoutIsRefusedAsRead::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	const FString Path = FirstSuiteImage(*this);
+	if (Path.IsEmpty())
+	{
+		return true;
+	}
+	TArray<uint8> Bytes;
+	if (!TestTrue(TEXT("the suite file reads"), FFileHelper::LoadFileToArray(Bytes, *Path)))
+	{
+		return false;
+	}
+
+	int32 BrokenAt = INDEX_NONE;
+	static constexpr int32 NumWords = 4096;
+	for (int32 Word = 0; Word < NumWords && (Word + 1) * 4 <= Bytes.Num() && BrokenAt == INDEX_NONE; ++Word)
+	{
+		TArray<uint8> Candidate = Bytes;
+		FMemory::Memset(Candidate.GetData() + Word * 4, 0xF0, 4);
+		const TSharedPtr<FDNA3Image> Image = FDNA3ImageTestSeam::Load(MoveTemp(Candidate)).Image;
+		if (Image.IsValid() && !Image->TryLock().Validate(dna3::ValidationTier::UnitLayout))
+		{
+			BrokenAt = Word * 4;
+		}
+	}
+	if (BrokenAt == INDEX_NONE)
+	{
+		AddWarning(FString::Printf(TEXT("skipped: no word among the first %d of the suite image breaks its unit layout behind sound load gates"), NumWords));
+		return true;
+	}
+	AddInfo(FString::Printf(TEXT("the word at byte %d breaks the unit layout behind sound load gates"), BrokenAt));
+	FMemory::Memset(Bytes.GetData() + BrokenAt, 0xF0, 4);
+
+	UDNA3Asset* Asset = ImportThroughFactory(*this, Path, TEXT("BrokenUnitLayout"));
+	if (Asset == nullptr)
+	{
+		return false;
+	}
+	const TArray<uint8> Before = SerializedState(*Asset);
+	const FString BrokenPath = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("RigLogic5Tests"), TEXT("BrokenUnitLayout.dna3"));
+	if (TestTrue(TEXT("the broken file writes"), FFileHelper::SaveArrayToFile(Bytes, *BrokenPath)))
+	{
+		AddExpectedError(TEXT("the image as read failed the structural validation gates"), EAutomationExpectedErrorFlags::Contains, 1);
+		TestFalse(TEXT("the broken image is refused"), UDNA3AssetFactory::ImportFile(BrokenPath, *GetDefault<UDNA3ImportOptions>(), Asset));
+		TestTrue(TEXT("and leaves the asset as it was"), SerializedState(*Asset) == Before);
+		IFileManager::Get().Delete(*BrokenPath);
+	}
+	return true;
+}
+
+// A suite image the semantic validation finds Errors in is refused as read: every error line of the import
+// names the image as read, none the conversion or the image as stored; the file and the asset are as they were.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetAnImageWithSemanticErrorsIsRefusedAsRead,
+	"RigLogic5.DNA3.Import.AnImageWithSemanticErrorsIsRefusedAsRead",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetAnImageWithSemanticErrorsIsRefusedAsRead::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	const FString Valid = FirstSuiteImage(*this);
+	if (Valid.IsEmpty())
+	{
+		return true;
+	}
+	FString Refused;
+	TArray<uint8> RefusedBytes;
+	for (const FString& Name : SuiteFileNames(TEXT("dna3"), TEXT("*.dna3")))
+	{
+		const FString Path = SuitePath(*FPaths::Combine(TEXT("dna3"), Name));
+		TArray<uint8> Bytes;
+		if (FFileHelper::LoadFileToArray(Bytes, *Path))
+		{
+			TArray<uint8> Copy = Bytes;
+			const TSharedPtr<FDNA3Image> Image = FDNA3ImageTestSeam::Load(MoveTemp(Copy)).Image;
+			const FDNA3LockedImage LockedImage = Image.IsValid() ? Image->TryLock() : FDNA3LockedImage();
+			if (Image.IsValid() && LockedImage.Validate(dna3::ValidationTier::All) && !dna3algo::validate(LockedImage.GetDNA()))
+			{
+				Refused = Path;
+				RefusedBytes = MoveTemp(Bytes);
+				break;
+			}
+		}
+	}
+	if (Refused.IsEmpty())
+	{
+		AddWarning(TEXT("skipped: the suite holds no image that passes the structural gates and fails the semantic validation"));
+		return true;
+	}
+
+	UDNA3Asset* Asset = ImportThroughFactory(*this, Valid, TEXT("SemanticErrors"));
+	if (Asset == nullptr)
+	{
+		return false;
+	}
+	const TArray<uint8> Before = SerializedState(*Asset);
+	AddExpectedError(TEXT("the image as read"), EAutomationExpectedErrorFlags::Contains, 0);
+	TestFalse(TEXT("the image is refused"), UDNA3AssetFactory::ImportFile(Refused, *GetDefault<UDNA3ImportOptions>(), Asset));
+	TestTrue(TEXT("and leaves the asset as it was"), SerializedState(*Asset) == Before);
+	TArray<uint8> After;
+	TestTrue(TEXT("and the file as it was"), FFileHelper::LoadFileToArray(After, *Refused) && SameBytes(After, RefusedBytes));
+	return true;
+}
+
+// One source under the default options and under another coordinate system: each import stores what the
+// library's own conversion to that system gives, and the two stored images are one rig (the library takes either
+// to the other's bytes); a source already in the options' system is kept as read; a reimport stores the asset's
+// own system again; two axes in one direction are refused and leave the asset as it was. The stored image
+// declares the rotation sequence the library's detector names for its system, the source's with its axes
+// relabelled, and the library refuses any other sequence there and changes nothing.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetIsStoredInTheOptionsCoordinateSystem,
+	"RigLogic5.DNA3.Import.TheImageIsStoredInTheOptionsCoordinateSystem",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetIsStoredInTheOptionsCoordinateSystem::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	const FString Path = FirstSuiteImage(*this);
+	if (Path.IsEmpty())
+	{
+		return true;
+	}
+	TArray<uint8> SourceBytes;
+	if (!TestTrue(TEXT("the suite file reads"), FFileHelper::LoadFileToArray(SourceBytes, *Path)))
+	{
+		return false;
+	}
+	const TArray<uint8> InDefault = ConvertedByTheLibrary(*this, SourceBytes, DefaultSystem);
+	const TArray<uint8> InOther = ConvertedByTheLibrary(*this, SourceBytes, OtherSystem);
+	if (!TestTrue(TEXT("the library converts the source to both systems, to different bytes"), InDefault.Num() > 0 && InOther.Num() > 0 && !SameBytes(InDefault, InOther)))
+	{
+		return false;
+	}
+	TestTrue(TEXT("the library takes the other system's image to the default system's bytes"), SameBytes(ConvertedByTheLibrary(*this, InOther, DefaultSystem), InDefault));
+
+	const auto Import = [this](const FString& File, const FDNA3CoordinateSystem& System, UDNA3Asset* Asset)
+	{
+		UDNA3ImportOptions* Options = NewObject<UDNA3ImportOptions>(GetTransientPackage());
+		Options->CoordinateSystem = System;
+		return UDNA3AssetFactory::ImportFile(File, *Options, Asset);
+	};
+	const auto StoredBytes = [](const UDNA3Asset* Asset)
+	{
+		const TSharedPtr<const FDNA3Image> Image = Asset->GetImage();
+		return Image.IsValid() ? TArray<uint8>(Image->GetBytes()) : TArray<uint8>();
+	};
+
+	UDNA3Asset* Default = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
+	UDNA3Asset* Other = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
+	TestTrue(TEXT("the source imports under the default options"), UDNA3AssetFactory::ImportFile(Path, *GetDefault<UDNA3ImportOptions>(), Default));
+	TestTrue(TEXT("the source imports under the other system"), Import(Path, OtherSystemOption(), Other));
+	TestTrue(TEXT("the default options store the library's conversion to the default system"), SameBytes(StoredBytes(Default), InDefault));
+	TestTrue(TEXT("the other system's options store the library's conversion to it"), SameBytes(StoredBytes(Other), InOther));
+	TestTrue(TEXT("the default system is recorded"), Default->AssetImportData != nullptr && Default->AssetImportData->CoordinateSystem == FDNA3CoordinateSystem());
+	TestTrue(TEXT("the other system is recorded"), Other->AssetImportData != nullptr && Other->AssetImportData->CoordinateSystem == OtherSystemOption());
+	if (const TSharedPtr<const FDNA3Image> Image = Other->GetImage())
+	{
+		TestTrue(TEXT("the other system's image declares it"), Declares(Image->TryLock(), OtherSystem));
+	}
+
+	// The rotation sequence, read back from the stored images.
+	{
+		const TSharedPtr<FDNA3Image> Source = FDNA3ImageTestSeam::Load(TArray<uint8>(SourceBytes)).Image;
+		const TSharedPtr<const FDNA3Image> InDefaultImage = Default->GetImage();
+		const TSharedPtr<const FDNA3Image> InOtherImage = Other->GetImage();
+		if (TestTrue(TEXT("the source and the two stored images load"), Source.IsValid() && InDefaultImage.IsValid() && InOtherImage.IsValid()))
+		{
+			const FDNA3LockedImage LockedSource = Source->TryLock();
+			const FDNA3LockedImage LockedInDefault = InDefaultImage->TryLock();
+			const FDNA3LockedImage LockedInOther = InOtherImage->TryLock();
+			const dna3::Descriptor<dna3::ReadOnly> Declared = LockedSource.GetDNA().fragments()[0]->descriptor();
+			const tdm::coord_sys SourceAxes = Declared.coordinateSystem();
+			const tdm::rot_seq SourceSequence = Declared.rotationSequence();
+			const tdm::rot_seq DefaultSequence = LockedInDefault.GetDNA().fragments()[0]->descriptor().rotationSequence();
+			const tdm::rot_seq OtherSequence = LockedInOther.GetDNA().fragments()[0]->descriptor().rotationSequence();
+			AddInfo(FString::Printf(TEXT("rotation sequences [0 xyz, 1 xzy, 2 yxz, 3 yzx, 4 zxy, 5 zyx]: the source declares %d in axes (%d, %d, %d); stored in the default system %d, in the other %d"),
+				static_cast<int32>(SourceSequence), static_cast<int32>(SourceAxes.x), static_cast<int32>(SourceAxes.y), static_cast<int32>(SourceAxes.z),
+				static_cast<int32>(DefaultSequence), static_cast<int32>(OtherSequence)));
+			TestTrue(TEXT("the default system's image declares the sequence the detector names"), DefaultSequence == dna3algo::detectRotationSequence(SourceAxes, SourceSequence, DefaultSystem.Axes));
+			TestTrue(TEXT("the other system's image declares the sequence the detector names"), OtherSequence == dna3algo::detectRotationSequence(SourceAxes, SourceSequence, OtherSystem.Axes));
+			// A rig authored XYZ with Y up and Z front: Y and Z change places in the default system and keep
+			// theirs in the other.
+			if (SourceSequence == tdm::rot_seq::xyz && SourceAxes == tdm::coord_sys{tdm::axis_dir::left, tdm::axis_dir::up, tdm::axis_dir::front})
+			{
+				TestTrue(TEXT("an XYZ rig with Y up and Z front is stored XZY in the default system"), DefaultSequence == tdm::rot_seq::xzy);
+				TestTrue(TEXT("and XYZ in a system that keeps its axes' places"), OtherSequence == tdm::rot_seq::xyz);
+			}
+
+			// The library takes no other sequence: twin loads, one asked for the source's own sequence in the
+			// default system, save the same bytes.
+			if (DefaultSequence != SourceSequence)
+			{
+				pma::MemoryResource* MemRes = FDNA3ImageTestSeam::GetMemoryResources()->Get(EDNA3MemoryCategory::Scratch);
+				pma::ScopedPtr<dna3::DNA> Twins[2] = {pma::makeScoped<dna3::DNA>(MemRes), pma::makeScoped<dna3::DNA>(MemRes)};
+				TArray<uint8> Saved[2];
+				bool bSaved = true;
+				for (int32 Twin = 0; Twin < 2; ++Twin)
+				{
+					pma::ScopedPtr<trio::MemoryStream> In = pma::makeScoped<trio::MemoryStream>(MemRes);
+					pma::ScopedPtr<trio::MemoryStream> Out = pma::makeScoped<trio::MemoryStream>(MemRes);
+					bSaved = bSaved && In->write(reinterpret_cast<const char*>(SourceBytes.GetData()), static_cast<std::size_t>(SourceBytes.Num())) && In->seek(0) && Twins[Twin]->load(In.get());
+					if (bSaved && Twin == 1)
+					{
+						const dna3algo::Result Refused = dna3algo::convertCoordinateSystem(Twins[Twin].get(), DefaultSystem.Axes, SourceSequence, DefaultSystem.Signs, dna3::FaceWinding::CW, MemRes);
+						TestTrue(TEXT("the library refuses the source's own sequence in the default system as an invalid rotation sequence"), Refused.status == dna3algo::Status::InvalidRotationSequence);
+					}
+					bSaved = bSaved && Twins[Twin]->save(Out.get(), dna3::SavePolicy::Canonical);
+					if (bSaved)
+					{
+						Saved[Twin].Append(reinterpret_cast<const uint8*>(Out->mappedData()), static_cast<int32>(Out->mappedSize()));
+					}
+				}
+				TestTrue(TEXT("and the refused image saves the bytes of one never asked"), bSaved && Saved[0].Num() > 0 && SameBytes(Saved[0], Saved[1]));
+			}
+		}
+	}
+
+	// A source that is already in the options' system: the stored bytes are the file's.
+	const FString ConvertedPath = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("RigLogic5Tests"), TEXT("InDefault.dna3"));
+	if (TestTrue(TEXT("the converted file writes"), FFileHelper::SaveArrayToFile(InDefault, *ConvertedPath)))
+	{
+		UDNA3Asset* Kept = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
+		TestTrue(TEXT("a source in the options' system imports"), UDNA3AssetFactory::ImportFile(ConvertedPath, *GetDefault<UDNA3ImportOptions>(), Kept));
+		TestTrue(TEXT("and is kept as read"), SameBytes(StoredBytes(Kept), InDefault));
+
+		// A reimport takes no options: the asset's own system decides, whatever the source declares.
+		UDNA3AssetImportData* OtherImportData = Other->AssetImportData.Get();
+		if (!TestNotNull(TEXT("the other system's import data"), OtherImportData))
+		{
+			return false;
+		}
+		OtherImportData->Update(ConvertedPath);
+		UDNA3AssetFactory* Factory = NewObject<UDNA3AssetFactory>(GetTransientPackage());
+		TestTrue(TEXT("the other system's asset reimports from the default system's file"), Factory->Reimport(Other) == EReimportResult::Succeeded);
+		TestTrue(TEXT("it is still recorded in its own system"), Other->AssetImportData != nullptr && Other->AssetImportData->CoordinateSystem == OtherSystemOption());
+		TestTrue(TEXT("and stores that system's conversion again"), SameBytes(StoredBytes(Other), InOther));
+		IFileManager::Get().Delete(*ConvertedPath);
+		Kept->MarkAsGarbage();
+	}
+
+	// Two axes in one direction span no system.
+	FDNA3CoordinateSystem NoSystem;
+	NoSystem.YAxis = NoSystem.XAxis;
+	const TArray<uint8> Before = SerializedState(*Default);
+	AddExpectedError(TEXT("the coordinate system conversion refused the image"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("an import into no system is refused"), Import(Path, NoSystem, Default));
+	TestTrue(TEXT("and leaves the asset as it was"), SerializedState(*Default) == Before);
+
+	Default->MarkAsGarbage();
+	Other->MarkAsGarbage();
+	return true;
+}
+
+// Twin duplicates of one asset: the one holding the bytes as stored hands out its image; the one holding them
+// with their header overwritten hands out none, logs its one line and is whole again after a reimport. A
+// duplicate reads its image anew, as a loaded package does.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetThatHandsOutNoImageIsWholeAfterAReimport,
+	"RigLogic5.DNA3.Asset.AnAssetThatHandsOutNoImageIsWholeAgainAfterAReimport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetThatHandsOutNoImageIsWholeAfterAReimport::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	const FString Path = FirstSuiteImage(*this);
+	if (Path.IsEmpty())
+	{
+		return true;
+	}
+
+	UDNA3Asset* Asset = ImportThroughFactory(*this, Path, TEXT("HeaderTwins"));
+	if (Asset == nullptr)
+	{
+		return false;
+	}
+	const TSharedPtr<const FDNA3Image> Stored = Asset->GetImage();
+
+	UDNA3Asset* Same = DuplicateObject<UDNA3Asset>(Asset, GetTransientPackage());
+	const TSharedPtr<const FDNA3Image> SameImage = Same->GetImage();
+	TestTrue(TEXT("a duplicate holding the bytes as stored hands out its image"), SameImage.IsValid());
+	TestTrue(TEXT("and it is another reading of the same bytes"),
+		Stored.IsValid() && SameImage.IsValid() && SameImage != Stored &&
+		SameImage->GetBytes().Num() == Stored->GetBytes().Num() &&
+		FMemory::Memcmp(SameImage->GetBytes().GetData(), Stored->GetBytes().GetData(), Stored->GetBytes().Num()) == 0);
+
+	UDNA3Asset* Other = DuplicateObject<UDNA3Asset>(Asset, GetTransientPackage());
+	// Exactly once: the load initializes the image and logs the line, a question reads and logs nothing.
+	AddExpectedError(TEXT("import or convert the asset again"), EAutomationExpectedErrorFlags::Contains, 1);
+	if (UE::RL5Module::Tests::LoadInPlace(*this, *Other, *Other, UE::RL5Module::Tests::BreakTheHeader))
+	{
+		TestFalse(TEXT("a duplicate whose bytes the load gates refuse hands out no image"), Other->GetImage().IsValid());
+		TestFalse(TEXT("asked again, it hands out none"), Other->GetImage().IsValid());
+		TestEqual(TEXT("the refused asset still holds as many bytes"), FDNA3AssetTestSeam::GetBulkData(*Other)->GetImageSize(), static_cast<int64>(Stored.IsValid() ? Stored->GetBytes().Num() : -1));
+
+		TestTrue(TEXT("the refused asset re-imports"), UDNA3AssetFactory::ImportFile(Path, *GetDefault<UDNA3ImportOptions>(), Other));
+		TestTrue(TEXT("and hands out its image"), Other->GetImage().IsValid());
+		TestTrue(TEXT("holding the bytes its twin holds"), Stored.IsValid() && SameBytes(ImageBytes(Other), Stored->GetBytes()));
+	}
+
+	Same->MarkAsGarbage();
+	Other->MarkAsGarbage();
+	Release(Asset);
+	return true;
+}
+
+// A legacy .dna file is left to the RigLogic plugin: this plugin's factory names .dna3 alone, no factory and
+// no Interchange translator that claims a .dna file is of this plugin's modules, and the factory refuses one
+// handed to it, making and changing nothing.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetALegacyFileIsLeftToTheLegacyPlugin,
+	"RigLogic5.DNA3.Import.ALegacyFileIsLeftToTheLegacyPlugin",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetALegacyFileIsLeftToTheLegacyPlugin::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	TArray<FString> Extensions;
+	GetDefault<UDNA3AssetFactory>()->GetSupportedFileExtensions(Extensions);
+	TestTrue(TEXT("the factory names .dna3 files alone"), Extensions.Num() == 1 && Extensions[0] == TEXT("dna3"));
+	TestFalse(TEXT("and cannot import a .dna file"), GetMutableDefault<UDNA3AssetFactory>()->FactoryCanImport(TEXT("Rig.dna")));
+	TestTrue(TEXT("and can a .dna3 file"), GetMutableDefault<UDNA3AssetFactory>()->FactoryCanImport(TEXT("Rig.dna3")));
+
+	TArray<FString> Modules;
+	if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("RigLogic5")))
+	{
+		for (const FModuleDescriptor& Module : Plugin->GetDescriptor().Modules)
+		{
+			Modules.Add(TEXT("/Script/") + Module.Name.ToString());
+		}
+	}
+	TestTrue(TEXT("the plugin's descriptor names its modules"), Modules.Contains(TEXT("/Script/DNA3Editor")));
+	const auto IsOfThisPlugin = [&Modules](const UClass* Class)
+	{
+		return Modules.Contains(Class->GetOutermost()->GetName());
+	};
+	FString Claiming;
+	for (TObjectIterator<UClass> Class; Class; ++Class)
+	{
+		if (Class->IsChildOf(UFactory::StaticClass()) && !Class->HasAnyClassFlags(CLASS_Abstract))
+		{
+			const UFactory* Factory = Class->GetDefaultObject<UFactory>();
+			TArray<FString> Claimed;
+			Factory->GetSupportedFileExtensions(Claimed);
+			if (Factory->bEditorImport && Claimed.Contains(TEXT("dna")))
+			{
+				Claiming += (Claiming.IsEmpty() ? TEXT("") : TEXT(", ")) + Class->GetPathName();
+				TestFalse(*FString::Printf(TEXT("%s, which claims .dna files, is of this plugin"), *Class->GetName()), IsOfThisPlugin(*Class));
+			}
+		}
+	}
+
+	const FString LegacyFile = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("RigLogic5Tests"), TEXT("Unclaimed.dna"));
+	const TArray<uint8> Bytes = {uint8('D'), uint8('N'), uint8('A')};
+	if (!TestTrue(TEXT("the file writes"), FFileHelper::SaveArrayToFile(Bytes, *LegacyFile)))
+	{
+		return false;
+	}
+	const UInterchangeTranslatorBase* Translator = UInterchangeManager::GetInterchangeManager().GetTranslatorForSourceData(UInterchangeManager::CreateSourceData(LegacyFile));
+	TestTrue(TEXT("Interchange's translator for a .dna file, where it has one, is none of this plugin's"), Translator == nullptr || !IsOfThisPlugin(Translator->GetClass()));
+	AddInfo(FString::Printf(TEXT("factories claiming .dna files: %s; Interchange's translator for one: %s"),
+		Claiming.IsEmpty() ? TEXT("none") : *Claiming, Translator != nullptr ? *Translator->GetClass()->GetPathName() : TEXT("none")));
+
+	AddExpectedError(TEXT("not a .dna3 file"), EAutomationExpectedErrorFlags::Contains, 2);
+	UDNA3AssetFactory* Factory = NewObject<UDNA3AssetFactory>(GetTransientPackage());
+	UAssetImportTask* Task = NewObject<UAssetImportTask>(GetTransientPackage());
+	Task->bAutomated = true;
+	Task->Filename = LegacyFile;
+	Factory->AssetImportTask = Task;
+	UPackage* Package = CreatePackage(TEXT("/Temp/RigLogic5Tests/Unclaimed"));
+	Package->SetFlags(RF_Transient);
+	bool bCancelled = false;
+	TestNull(TEXT("the factory makes nothing of a .dna file handed to it"), Factory->ImportObject(UDNA3Asset::StaticClass(), Package, TEXT("Unclaimed"), RF_Public | RF_Standalone | RF_Transient, LegacyFile, nullptr, bCancelled));
+	TestFalse(TEXT("and leaves nothing at the destination"), HoldsAnObject(TEXT("/Temp/RigLogic5Tests/Unclaimed"), TEXT("Unclaimed")));
+
+	UDNA3Asset* Asset = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
+	const TArray<uint8> Before = SerializedState(*Asset);
+	TestFalse(TEXT("nor does ImportFile"), UDNA3AssetFactory::ImportFile(LegacyFile, *GetDefault<UDNA3ImportOptions>(), Asset));
+	TestTrue(TEXT("which leaves the asset as it was"), SerializedState(*Asset) == Before);
+	IFileManager::Get().Delete(*LegacyFile);
+	return true;
+}
+
+// A legacy DNA asset converts into a DNA3 asset beside itself, named after it, in the coordinate system the
+// legacy asset's configuration names, recording the converter and no file to reimport from; it defines the objects
+// the same file's bytes define when converted and stored in that system; converted again, the same asset takes
+// the same bytes; a skeletal mesh carrying the legacy asset converts the same DNA beside itself, and so does
+// one carrying the RigLogic plugin's older legacy asset user data.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetALegacyAssetConvertsBesideItself,
+	"RigLogic5.DNA3.Convert.ALegacyAssetConvertsBesideItself",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetALegacyAssetConvertsBesideItself::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor;
+	using namespace UE::DNA3Editor::Tests;
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	UDNA* Legacy = MakeLegacyAsset(*this, LegacyPath, TEXT("LegacyObject"), FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform));
+	if (Legacy == nullptr)
+	{
+		return false;
+	}
+	TestTrue(TEXT("the legacy asset carries a legacy DNA"), FDNA3LegacyDNAConverter::HasLegacyDNA(Legacy));
+
+	UDNA3AssetFactory* Factory = NewObject<UDNA3AssetFactory>(GetTransientPackage());
+	UDNA3Asset* Converted = FDNA3LegacyDNAConverter().Convert(Legacy, *Factory).Asset;
+	if (!TestNotNull(TEXT("the legacy asset converts"), Converted))
+	{
+		Release(Legacy);
+		return false;
+	}
+	TestEqual(TEXT("the DNA3 asset is named after the legacy asset"), Converted->GetName(), FString(TEXT("LegacyObject_DNA3")));
+	TestEqual(TEXT("in a package beside it"), Converted->GetOutermost()->GetName(), FString(TEXT("/Temp/RigLogic5Tests/LegacyObject_DNA3")));
+	TestTrue(TEXT("import data source"), Converted->AssetImportData != nullptr && !Converted->AssetImportData->ConvertedFrom.IsNull());
+	TestEqual(TEXT("import data converter revision"), Converted->AssetImportData != nullptr ? Converted->AssetImportData->DNA3ToolsRevision : FString(), FString(TEXT(DNA3LIB_DNA3TOOLS_REVISION)));
+	TArray<FString> Files;
+	TestFalse(TEXT("it records no file to reimport from"), Factory->CanReimport(Converted, Files));
+	TestTrue(TEXT("its import data names the legacy asset's system"), Converted->AssetImportData != nullptr && Converted->AssetImportData->CoordinateSystem == OtherSystemOption());
+	const TSharedPtr<const FDNA3Image> Stored = Converted->GetImage();
+	TestTrue(TEXT("which its stored image declares"), Stored.IsValid() && Declares(Stored->TryLock(), OtherSystem));
+
+	UDNA3ImportOptions* InThatSystem = NewObject<UDNA3ImportOptions>(GetTransientPackage());
+	InThatSystem->CoordinateSystem = OtherSystemOption();
+	UDNA3Asset* OfTheFile = ConvertFile(*this, LegacyPath, TEXT("LegacyFile"), InThatSystem);
+	if (OfTheFile == nullptr)
+	{
+		Release(Converted);
+		Release(Legacy);
+		return false;
+	}
+	const TSharedPtr<const FDNA3Image> FileImage = OfTheFile->GetImage();
+	if (TestTrue(TEXT("the file's bytes convert into that system"), Stored.IsValid() && FileImage.IsValid()))
+	{
+		TestEqual(TEXT("fragment count"), UE::RL5Module::Tests::RegistryTag(*Converted, TEXT("NumFragments")), UE::RL5Module::Tests::RegistryTag(*OfTheFile, TEXT("NumFragments")));
+		TestEqual(TEXT("LOD count"), UE::RL5Module::Tests::RegistryTag(*Converted, TEXT("NumLODs")), UE::RL5Module::Tests::RegistryTag(*OfTheFile, TEXT("NumLODs")));
+		const FDNA3LockedImage LockedStored = Stored->TryLock();
+		const FDNA3LockedImage LockedFile = FileImage->TryLock();
+		for (const n2io::ObjectType CensusType : CensusTypes)
+		{
+			TestEqual(*FString::Printf(TEXT("objects of type 0x%02X in the asset's conversion and in the file's"), static_cast<uint32>(CensusType.value)),
+				CountDefinedObjects(LockedStored.GetDNA(), CensusType),
+				CountDefinedObjects(LockedFile.GetDNA(), CensusType));
+		}
+	}
+
+	const TArray<uint8> First = ImageBytes(Converted);
+	TestTrue(TEXT("converted again, the same asset is converted into"), FDNA3LegacyDNAConverter().Convert(Legacy, *Factory).Asset == Converted);
+	TestTrue(TEXT("and stores the same bytes"), First.Num() > 0 && SameBytes(ImageBytes(Converted), First));
+
+	UPackage* MeshPackage = CreatePackage(TEXT("/Temp/RigLogic5Tests/LegacyMesh"));
+	MeshPackage->SetFlags(RF_Transient);
+	USkeletalMesh* Mesh = NewObject<USkeletalMesh>(MeshPackage, TEXT("LegacyMesh"), RF_Public | RF_Standalone | RF_Transient);
+	TestFalse(TEXT("a mesh without a legacy asset carries no legacy DNA"), FDNA3LegacyDNAConverter::HasLegacyDNA(Mesh));
+	UDNAAssetUserData* UserData = NewObject<UDNAAssetUserData>(Mesh, NAME_None, RF_Transient);
+	UserData->DNAAsset = Legacy;
+	Mesh->AddAssetUserData(UserData);
+	TestTrue(TEXT("a mesh with one does"), FDNA3LegacyDNAConverter::HasLegacyDNA(Mesh));
+	UDNA3Asset* OfTheMesh = FDNA3LegacyDNAConverter().Convert(Mesh, *Factory).Asset;
+	if (TestNotNull(TEXT("the mesh's legacy DNA converts"), OfTheMesh))
+	{
+		TestEqual(TEXT("into an asset named after the mesh, beside it"), OfTheMesh->GetPathName(), FString(TEXT("/Temp/RigLogic5Tests/LegacyMesh_DNA3.LegacyMesh_DNA3")));
+		TestTrue(TEXT("storing the bytes the legacy asset's own conversion stores"), SameBytes(ImageBytes(OfTheMesh), First));
+	}
+	UPackage* OlderPackage = CreatePackage(TEXT("/Temp/RigLogic5Tests/LegacyOlderMesh"));
+	OlderPackage->SetFlags(RF_Transient);
+	USkeletalMesh* OlderMesh = NewObject<USkeletalMesh>(OlderPackage, TEXT("LegacyOlderMesh"), RF_Public | RF_Standalone | RF_Transient);
+	UDNAAsset* Older = NewObject<UDNAAsset>(OlderMesh, NAME_None, RF_Transient);
+	if (TestTrue(TEXT("the older legacy asset user data initializes from the file"), Older->Init(LegacyPath)))
+	{
+		OlderMesh->AddAssetUserData(Older);
+		UDNA3Asset* OfTheOlder = FDNA3LegacyDNAConverter().Convert(OlderMesh, *Factory).Asset;
+		const TSharedPtr<const FDNA3Image> OlderImage = OfTheOlder != nullptr ? OfTheOlder->GetImage() : nullptr;
+		if (TestTrue(TEXT("the older legacy object's legacy DNA converts"), OlderImage.IsValid() && FileImage.IsValid()))
+		{
+			TestEqual(TEXT("to the joints the file's bytes define"), CountDefinedObjects(OlderImage->TryLock().GetDNA(), dna3::objects::Joint), CountDefinedObjects(FileImage->TryLock().GetDNA(), dna3::objects::Joint));
+		}
+		Release(OfTheOlder);
+	}
+	Release(OlderMesh);
+	Release(OfTheMesh);
+	Release(Mesh);
+	Release(OfTheFile);
+	Release(Converted);
+	Release(Legacy);
+	return true;
+}
+
+// A conversion asks as an import does: the dialog's first state is the legacy asset's coordinate system,
+// closing it without Import makes nothing, leaves no package and is a cancellation, confirming it makes the
+// asset; a legacy object that holds no legacy DNA is refused with one line and nothing made; so is a conversion over
+// an asset of the name that is no earlier conversion, which stays as it was.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetAConversionAsksAsAnImportDoes,
+	"RigLogic5.DNA3.Convert.AConversionAsksAsAnImportDoes",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetAConversionAsksAsAnImportDoes::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	AddExpectedError(TEXT("holds no legacy DNA to convert"), EAutomationExpectedErrorFlags::Contains, 2);
+	UDNA3AssetFactory* Factory = NewObject<UDNA3AssetFactory>(GetTransientPackage());
+	UPackage* EmptyPackage = CreatePackage(TEXT("/Temp/RigLogic5Tests/LegacyEmpty"));
+	EmptyPackage->SetFlags(RF_Transient);
+	UDNA* Empty = NewObject<UDNA>(EmptyPackage, TEXT("LegacyEmpty"), RF_Public | RF_Standalone | RF_Transient);
+	TestFalse(TEXT("a legacy asset never initialized carries no legacy DNA"), FDNA3LegacyDNAConverter::HasLegacyDNA(Empty));
+	const FDNA3ImportResult OfTheEmpty = FDNA3LegacyDNAConverter().Convert(Empty, *Factory);
+	TestNull(TEXT("and converts to nothing"), OfTheEmpty.Asset);
+	const FDNA3ImportResult OfNothing = FDNA3LegacyDNAConverter().Convert(nullptr, *Factory);
+	TestNull(TEXT("as does no legacy object at all"), OfNothing.Asset);
+	TestFalse(TEXT("neither is a cancellation"), OfTheEmpty.bOperationCanceled || OfNothing.bOperationCanceled);
+	TestFalse(TEXT("and nothing is made beside the empty asset"), HoldsAnObject(TEXT("/Temp/RigLogic5Tests/LegacyEmpty_DNA3"), TEXT("LegacyEmpty_DNA3")));
+	Release(Empty);
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	UDNA* Legacy = MakeLegacyAsset(*this, LegacyPath, TEXT("LegacyAsked"), FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform));
+	if (Legacy == nullptr)
+	{
+		return false;
+	}
+	int32 NumShown = 0;
+	bool bFirstStateIsTheLegacySystem = false;
+	bool bCouldImport = false;
+	bool bConfirm = false;
+	Factory->DialogPresenter = [&](FDNA3ImportDialogModel& Model)
+	{
+		++NumShown;
+		bFirstStateIsTheLegacySystem = Model.GetCoordinateSystem() == OtherSystemOption();
+		bCouldImport = Model.CanImport();
+		return bConfirm;
+	};
+	const FDNA3ImportResult Closed = FDNA3LegacyDNAConverter().Convert(Legacy, *Factory);
+	TestNull(TEXT("a dialog closed without Import converts nothing"), Closed.Asset);
+	TestTrue(TEXT("which is a cancellation"), Closed.bOperationCanceled);
+	TestEqual(TEXT("the dialog is shown once"), NumShown, 1);
+	TestTrue(TEXT("over a source it could have imported"), bCouldImport);
+	TestTrue(TEXT("its first state the legacy asset's coordinate system"), bFirstStateIsTheLegacySystem);
+	TestFalse(TEXT("and no package is left beside the legacy asset"), PackageStands(TEXT("/Temp/RigLogic5Tests/LegacyAsked_DNA3")));
+
+	bConfirm = true;
+	const FDNA3ImportResult Confirmed = FDNA3LegacyDNAConverter().Convert(Legacy, *Factory);
+	UDNA3Asset* Converted = Confirmed.Asset;
+	Factory->DialogPresenter = nullptr;
+	TestNotNull(TEXT("a dialog confirmed converts"), Converted);
+	TestFalse(TEXT("and is no cancellation"), Confirmed.bOperationCanceled);
+	TestEqual(TEXT("the dialog is shown again"), NumShown, 2);
+	TestTrue(TEXT("the asset is stored in the legacy asset's system"), Converted != nullptr && Converted->AssetImportData != nullptr && Converted->AssetImportData->CoordinateSystem == OtherSystemOption());
+	Release(Converted);
+	Release(Legacy);
+
+	UDNA* Taken = MakeLegacyAsset(*this, LegacyPath, TEXT("LegacyTaken"), FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform));
+	UDNA3Asset* Held = ImportThroughFactory(*this, TwinPath, TEXT("LegacyTaken_DNA3"));
+	if (Taken != nullptr && Held != nullptr)
+	{
+		const TArray<uint8> Before = ImageBytes(Held);
+		AddExpectedError(TEXT("is no conversion of a legacy DNA"), EAutomationExpectedErrorFlags::Contains, 1);
+		const FDNA3ImportResult OverTheImported = FDNA3LegacyDNAConverter().Convert(Taken, *Factory);
+		TestNull(TEXT("a legacy asset whose DNA3 name an imported asset bears converts to nothing"), OverTheImported.Asset);
+		TestFalse(TEXT("which is no cancellation"), OverTheImported.bOperationCanceled);
+		TestTrue(TEXT("and the imported asset keeps its bytes"), Before.Num() > 0 && SameBytes(ImageBytes(Held), Before));
+		TArray<FString> Files;
+		TestTrue(TEXT("and the file it reimports from"), Factory->CanReimport(Held, Files) && Files.Num() == 1);
+	}
+	Release(Held);
+	Release(Taken);
+	return true;
+}
+
+// A conversion refused at its own checks makes no package and changes none: a legacy object holding no legacy DNA
+// leaves no package beside it, and one whose DNA3 name an object that is no conversion bears leaves that object's
+// package as it stood - not made transient as the legacy object's own package is.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetARefusedConversionLeavesNoPackage,
+	"RigLogic5.DNA3.Convert.ARefusedConversionLeavesNoPackage",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetARefusedConversionLeavesNoPackage::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	UDNA3AssetFactory* Factory = NewObject<UDNA3AssetFactory>(GetTransientPackage());
+	AddExpectedError(TEXT("holds no legacy DNA to convert"), EAutomationExpectedErrorFlags::Contains, 1);
+	UPackage* EmptyPackage = CreatePackage(TEXT("/Temp/RigLogic5Tests/LegacyNone"));
+	EmptyPackage->SetFlags(RF_Transient);
+	UDNA* Empty = NewObject<UDNA>(EmptyPackage, TEXT("LegacyNone"), RF_Public | RF_Standalone | RF_Transient);
+	TestNull(TEXT("a legacy asset holding no legacy DNA converts to nothing"), FDNA3LegacyDNAConverter().Convert(Empty, *Factory).Asset);
+	TestFalse(TEXT("and leaves no package beside it"), PackageStands(TEXT("/Temp/RigLogic5Tests/LegacyNone_DNA3")));
+	Release(Empty);
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	UDNA* Legacy = MakeLegacyAsset(*this, LegacyPath, TEXT("LegacyBorne"), FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform));
+	if (Legacy == nullptr)
+	{
+		return false;
+	}
+	UPackage* Standing = CreatePackage(TEXT("/Temp/RigLogic5Tests/LegacyBorne_DNA3"));
+	UObject* Bearer = NewObject<UDNA3ImportOptions>(Standing, TEXT("LegacyBorne_DNA3"), RF_Public | RF_Standalone | RF_Transient);
+	const EObjectFlags StoodWith = Standing->GetFlags();
+	TestTrue(TEXT("the legacy asset's own package is transient, the one standing at the name is not"), Legacy->GetOutermost()->HasAnyFlags(RF_Transient) && !Standing->HasAnyFlags(RF_Transient));
+	AddExpectedError(TEXT("is no conversion of a legacy DNA"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestNull(TEXT("a legacy asset whose DNA3 name an object that is no conversion bears converts to nothing"), FDNA3LegacyDNAConverter().Convert(Legacy, *Factory).Asset);
+	TestEqual(TEXT("and leaves the package standing at the name as it stood"), static_cast<uint32>(Standing->GetFlags()), static_cast<uint32>(StoodWith));
+	Release(Bearer);
+	Standing->MarkAsGarbage();
+	Release(Legacy);
+	return true;
+}
+
+// A dialog closed without Import makes no package at all, not even one left as garbage for a later conversion to
+// take up; the conversion confirmed after it makes the package and the asset.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetADialogClosedWithoutAnImportLeavesNoPackage,
+	"RigLogic5.DNA3.Convert.ADialogClosedWithoutAnImportLeavesNoPackage",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetADialogClosedWithoutAnImportLeavesNoPackage::RunTest(const FString& Parameters)
+{
+	using namespace UE::DNA3Editor::Tests;
+
+	FString LegacyPath;
+	FString TwinPath;
+	if (!FirstSuiteLegacyPair(*this, LegacyPath, TwinPath))
+	{
+		return true;
+	}
+	UDNA* Legacy = MakeLegacyAsset(*this, LegacyPath, TEXT("LegacyClosed"), FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform));
+	if (Legacy == nullptr)
+	{
+		return false;
+	}
+	const FName PackageName(TEXT("/Temp/RigLogic5Tests/LegacyClosed_DNA3"));
+	const auto AnyPackageAt = [&PackageName]()
+	{
+		return StaticFindObjectFast(UPackage::StaticClass(), nullptr, PackageName, EFindObjectFlags::None, RF_NoFlags, EInternalObjectFlags::None) != nullptr;
+	};
+	UDNA3AssetFactory* Factory = NewObject<UDNA3AssetFactory>(GetTransientPackage());
+	bool bConfirm = false;
+	Factory->DialogPresenter = [&bConfirm](FDNA3ImportDialogModel&) { return bConfirm; };
+	TestFalse(TEXT("no package stands at the name before the conversion"), AnyPackageAt());
+	const FDNA3ImportResult Closed = FDNA3LegacyDNAConverter().Convert(Legacy, *Factory);
+	TestTrue(TEXT("a dialog closed without Import is a cancellation that makes nothing"), Closed.bOperationCanceled && Closed.Asset == nullptr);
+	TestFalse(TEXT("and leaves no package at the name, garbage or not"), AnyPackageAt());
+
+	bConfirm = true;
+	const FDNA3ImportResult Confirmed = FDNA3LegacyDNAConverter().Convert(Legacy, *Factory);
+	Factory->DialogPresenter = nullptr;
+	TestTrue(TEXT("confirmed, the conversion makes a new asset"), Confirmed.Asset != nullptr && Confirmed.bCreated && !Confirmed.bOperationCanceled);
+	TestTrue(TEXT("in a package it made at the name"), Confirmed.Asset != nullptr && Confirmed.Asset->GetOutermost()->GetFName() == PackageName);
+	Release(Confirmed.Asset);
+	Release(Legacy);
+	return true;
+}
+
+// The details of a whole image count the objects of each fragment; those of a streamed one, under
+// a.RigLogic5.StreamInEditor, show the same fragment rows and no object row, every unit fetched included.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetTheDetailsOfAStreamedImageCountNoObject,
+	"RigLogic5.DNA3.Asset.TheDetailsOfAStreamedImageCountNoObject",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetTheDetailsOfAStreamedImageCountNoObject::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::Tests;
+
+	const TArray<uint8> Bytes = AuthorLODImageBytes(*this, 3u);
+	// The fragment rows' names, and the number of object rows.
+	const auto RowsOf = [](const UDNA3Asset& Asset, TArray<FString>& OutFragments)
+	{
+		int32 NumObjectRows = 0;
+		for (const FDNA3AssetDetailsRow& Row : FDNA3AssetDetails::MakeRows(Asset))
+		{
+			if (Row.Name.ToString().StartsWith(TEXT("Asset ")))
+			{
+				OutFragments.Add(Row.Name.ToString());
+			}
+			else if (Row.Group.IsEmpty())
+			{
+				++NumObjectRows;
+			}
+		}
+		return NumObjectRows;
+	};
+	TArray<FString> WholeFragments;
+	int32 NumWholeObjectRows = 0;
+	{
+		FStreamedAsset Whole;
+		if (Bytes.IsEmpty() || !Whole.Store(*this, TEXT("DetailsWhole"), Bytes))
+		{
+			return false;
+		}
+		TestTrue(TEXT("whole in an editor, the asset hands out its whole image"), Whole.Asset->GetImage().IsValid() && !Whole.Asset->GetImage()->IsStreamed());
+		NumWholeObjectRows = RowsOf(*Whole.Asset, WholeFragments);
+	}
+	const FStreamInEditor AsAGame;
+	FStreamedAsset Streamed;
+	if (!TestNotNull(TEXT("the console variable a.RigLogic5.StreamInEditor"), AsAGame.Variable) || !Streamed.Store(*this, TEXT("DetailsStreamed"), Bytes))
+	{
+		return false;
+	}
+	const TSharedPtr<FDNA3Image> Image = Streamed.Asset->GetImage();
+	if (!TestTrue(TEXT("under it, the asset hands out a streamed image"), Image.IsValid() && Image->IsStreamed()))
+	{
+		return false;
+	}
+	// Every unit resident, as behind a fetch no residency's task has validated yet.
+	const auto FetchEveryUnit = [&Image]()
+	{
+		FDNA3FetchLock Locked = Image->TryLockToFetch();
+		const UE::Tasks::FTaskEvent Fetched(UE_SOURCE_LOCATION);
+		if (Locked.IsValid())
+		{
+			Locked.ExpectFetch(Fetched).Fetch(nullptr, Fetched);
+		}
+		return Locked.IsValid() && WaitUntil([&Fetched]() { return Fetched.IsCompleted(); }) && Locked.Commit() == n2io::ReadResult::Status::Done;
+	};
+	if (!TestTrue(TEXT("a fetch of every unit lands and commits Done"), FetchEveryUnit()))
+	{
+		return false;
+	}
+	TArray<FString> StreamedFragments;
+	const int32 NumStreamedObjectRows = RowsOf(*Streamed.Asset, StreamedFragments);
+	TestTrue(TEXT("the whole image's details count its objects"), NumWholeObjectRows > 0 && WholeFragments.Num() > 0);
+	TestTrue(TEXT("the streamed image's show the same fragment rows and no object row"), StreamedFragments == WholeFragments && NumStreamedObjectRows == 0);
+	return true;
+}
+
+// While a streamed image is locked - by its residency's task, or here by the test - the details panel shows
+// the one row saying it is being read, and the registry tags answer what the asset's import data holds of
+// its image, as with no locked image standing.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3AssetALockedImageShowsOneRowAndItsCapturedTags,
+	"RigLogic5.DNA3.Asset.ALockedImageShowsOneDetailsRowAndItsCapturedTags",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3AssetALockedImageShowsOneRowAndItsCapturedTags::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::Tests;
+
+	const TArray<uint8> Bytes = AuthorLODImageBytes(*this, 3u);
+	const FStreamInEditor AsAGame;
+	FStreamedAsset Streamed;
+	if (Bytes.IsEmpty() || !TestNotNull(TEXT("the console variable a.RigLogic5.StreamInEditor"), AsAGame.Variable) || !Streamed.Store(*this, TEXT("DetailsLocked"), Bytes))
+	{
+		return false;
+	}
+	const TSharedPtr<FDNA3Image> Image = Streamed.Asset->GetImage();
+	if (!TestTrue(TEXT("under it, the asset hands out a streamed image"), Image.IsValid() && Image->IsStreamed()))
+	{
+		return false;
+	}
+	const auto TagsOf = [](const UDNA3Asset& Asset)
+	{
+		const FAssetData Data(&Asset);
+		TArray<FString> Values;
+		for (const TCHAR* Name : {TEXT("DatabaseId"), TEXT("DatabaseName"), TEXT("AssetId"), TEXT("AssetName"), TEXT("NumLODs"), TEXT("NumFragments")})
+		{
+			FString Value;
+			Values.Add(Data.GetTagValue(FName(Name), Value) ? Value : FString(TEXT("(absent)")));
+		}
+		return Values;
+	};
+	const auto IsTheReadingRow = [](TConstArrayView<FDNA3AssetDetailsRow> Rows)
+	{
+		return Rows.Num() == 1 && Rows[0].Value.ToString().StartsWith(TEXT("being read"));
+	};
+	const TArray<FString> Unlocked = TagsOf(*Streamed.Asset);
+	TestTrue(TEXT("with no locked image standing the details show the fragment rows"), !IsTheReadingRow(FDNA3AssetDetails::MakeRows(*Streamed.Asset)));
+	{
+		const FDNA3LockedImage Held = Image->TryLock();
+		TestTrue(TEXT("while the image is locked the details panel shows its one row"), Held.IsValid() && IsTheReadingRow(FDNA3AssetDetails::MakeRows(*Streamed.Asset)));
+		const FString Locked = FString::Join(TagsOf(*Streamed.Asset), TEXT(", "));
+		TestEqual(TEXT("and the registry tags answer the import data, as with no locked image standing"), Locked, FString::Join(Unlocked, TEXT(", ")));
+		// The authored image names no database: the registry keeps no tag of an empty value.
+		TestEqual(TEXT("the tags are the authored image's"), Locked, FString(TEXT("0, (absent), 1, streamed test rig, 3, 1")));
+	}
+	TestTrue(TEXT("behind the locked image's end the details show the fragment rows again"), !IsTheReadingRow(FDNA3AssetDetails::MakeRows(*Streamed.Asset)));
+	return true;
+}
+
+#endif

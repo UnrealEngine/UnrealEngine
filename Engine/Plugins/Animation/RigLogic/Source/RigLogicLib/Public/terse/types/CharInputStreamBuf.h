@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "terse/types/StreamTraits.h"
+
 #ifdef _MSC_VER
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
@@ -50,7 +52,8 @@ public:
 
         // If there are still bytes needed (more data than buffer contained), read the rest directly from the stream
         if (bytesNeeded > 0) {
-            const auto bytesRead = static_cast<std::streamsize>(stream->read(destination, static_cast<std::size_t>(bytesNeeded)));
+            const auto bytesRead = static_cast<std::streamsize>(
+                StreamTraits<TStream>::read(*stream, destination, static_cast<std::size_t>(bytesNeeded)));
             bytesNeeded -= bytesRead;
         }
 
@@ -77,7 +80,8 @@ public:
         }
 
         // Now fill the rest of the buffer after the put-back area is moved to the beginning of the buffer
-        const std::size_t bytesRead = stream->read(start, buffer.size() - static_cast<std::size_t>(start - base));
+        const std::size_t bytesRead =
+            StreamTraits<TStream>::read(*stream, start, buffer.size() - static_cast<std::size_t>(start - base));
         if (bytesRead == 0ul) {
             return TraitsType::eof();
         }
@@ -87,7 +91,7 @@ public:
     }
 
     std::streamsize showmanyc() override {
-        return static_cast<std::streamsize>(stream->size() - stream->tell());
+        return static_cast<std::streamsize>(StreamTraits<TStream>::size(*stream) - StreamTraits<TStream>::tell(*stream));
     }
 
 private:

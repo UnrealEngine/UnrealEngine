@@ -646,3 +646,25 @@ TEST(BinaryOutputArchiveTest, SaveVersionedType) {
     ASSERT_ELEMENTS_EQ(bytesv1, expectedv1, sizeof(expectedv1));
     ASSERT_ELEMENTS_EQ(bytesv2, expectedv2, sizeof(expectedv2));
 }
+
+TEST(BinaryOutputArchiveTest, CompleteWritesLeaveTheArchiveOk) {
+    tersetests::FakeStream stream;
+    terse::BinaryOutputArchive<tersetests::FakeStream> archive(&stream);
+    ThreeWords source{1234u, 5678u, 9012u};
+    archive(source);
+
+    ASSERT_TRUE(archive.isOk());
+    ASSERT_EQ(stream.size(), 12ul);
+    ASSERT_EQ(stream.transfers, 3ul);
+}
+
+TEST(BinaryOutputArchiveTest, WriteEndingInsideADatumTruncatesAndEndsWriting) {
+    tersetests::FakeStream stream{6ul};  // room for a word and a half
+    terse::BinaryOutputArchive<tersetests::FakeStream> archive(&stream);
+    ThreeWords source{1234u, 5678u, 9012u};
+    archive(source);
+
+    ASSERT_FALSE(archive.isOk());
+    ASSERT_EQ(stream.size(), 6ul);
+    ASSERT_EQ(stream.transfers, 2ul);  // the full write, the short one, none after
+}

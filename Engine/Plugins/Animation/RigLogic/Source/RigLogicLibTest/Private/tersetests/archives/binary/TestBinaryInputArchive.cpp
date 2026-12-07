@@ -921,3 +921,70 @@ TEST(BinaryInputArchiveTest, LoadVersionedType) {
     ASSERT_EQ(destv2.a, 1234u);
     ASSERT_EQ(destv2.b, 255u);
 }
+
+TEST(BinaryInputArchiveTest, ReadEndingInsideADatumIsMalformedAndEndsReading) {
+    tersetests::FakeStream stream;
+    unsigned char bytes[6ul] = {
+        0x00,
+        0x00,
+        0x04,
+        0xd2,  // a = 1234
+        0x00,
+        0x00  // b ends after two of its four bytes
+    };
+    stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
+    stream.seek(0ul);
+    stream.transfers = 0ul;
+
+    terse::BinaryInputArchive<tersetests::FakeStream> archive(&stream);
+    ThreeWords dest{0xdeadbeefu, 0xdeadbeefu, 0xdeadbeefu};
+    archive(dest);
+
+    ASSERT_FALSE(archive.isOk());
+    ASSERT_EQ(dest.a, 1234u);
+    ASSERT_EQ(dest.c, 0xdeadbeefu);    // never read
+    ASSERT_EQ(stream.transfers, 2ul);  // the full read, the short one, none after
+}
+
+TEST(BinaryInputArchiveTest, ReadEndingInsideAContainerLengthLeavesTheContainerAsItWas) {
+    tersetests::FakeStream stream;
+    unsigned char bytes[2ul] = {0x00, 0x01};  // the length ends after two of its four bytes
+    stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
+    stream.seek(0ul);
+    stream.transfers = 0ul;
+
+    terse::BinaryInputArchive<tersetests::FakeStream> archive(&stream);
+    std::vector<std::uint16_t> dest{7u, 7u};
+    archive(dest);
+
+    ASSERT_FALSE(archive.isOk());
+    ASSERT_EQ(dest.size(), 2ul);
+    ASSERT_EQ(dest[0], 7u);
+    ASSERT_EQ(dest[1], 7u);
+    ASSERT_EQ(stream.transfers, 1ul);
+}
+
+TEST(BinaryInputArchiveTest, ReadEndingInsideContainerElementsIsMalformedAndEndsReading) {
+    tersetests::FakeStream stream;
+    unsigned char bytes[8ul] = {
+        0x00,
+        0x00,
+        0x00,
+        0x03,  // length = 3
+        0x00,
+        0x01,  // 1
+        0x00,
+        0x02  // 2, the third element is missing
+    };
+    stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
+    stream.seek(0ul);
+    stream.transfers = 0ul;
+
+    terse::BinaryInputArchive<tersetests::FakeStream> archive(&stream);
+    std::vector<std::uint16_t> dest;
+    archive(dest);
+
+    ASSERT_FALSE(archive.isOk());
+    ASSERT_EQ(dest.size(), 3ul);       // sized for the declared length before the elements were asked for
+    ASSERT_EQ(stream.transfers, 2ul);  // the length, the one batch read of the elements
+}

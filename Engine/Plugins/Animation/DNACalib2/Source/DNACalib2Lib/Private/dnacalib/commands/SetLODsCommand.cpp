@@ -33,6 +33,10 @@ public:
         config.lods = lods;
         auto reader = makeScoped<BinaryStreamReader>(buffer.get(), config, getMemoryResource());
         reader->read();
+        // A refused read's reader is not copied: the output keeps what it held, under the read's status
+        if (!Status::isOk()) {
+            return;
+        }
         output->setFrom(reader.get());
     }
 

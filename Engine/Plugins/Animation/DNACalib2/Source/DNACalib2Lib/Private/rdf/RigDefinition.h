@@ -1350,7 +1350,6 @@ struct RigDefinition {
             archive(skinTransfers);
             archive.label("eof");
             archive(eof);
-            assert(eof.matches());
         }
     }
 

@@ -13,7 +13,9 @@
     #include "dna/types/Limits.h"
 
     #include <status/Provider.h>
-    #include <trio/utils/StreamScope.h>
+    #include <terse/archives/json/InputArchive.h>
+    #include <trio/types/Status.h>
+    #include <trio/utils/FailurePreservingStreamWrapper.h>
 
     #ifdef _MSC_VER
         #pragma warning(push)
@@ -45,8 +47,7 @@ void JSONStreamReader::destroy(JSONStreamReader* instance) {
 JSONStreamReaderImpl::JSONStreamReaderImpl(BoundedIOStream* stream_, MemoryResource* memRes_) :
     BaseImpl{UnknownLayerPolicy::Preserve, UpgradeFormatPolicy::Disallowed, memRes_},
     ReaderImpl{memRes_},
-    stream{stream_},
-    archive{stream_} {
+    stream{stream_} {
 }
 
 void JSONStreamReaderImpl::unload(DataLayer layer) {
@@ -77,18 +78,29 @@ void JSONStreamReaderImpl::unload(DataLayer layer) {
 }
 
 void JSONStreamReaderImpl::read() {
-    // Due to possible usage of custom stream implementations, the status actually must be cleared at this point
-    // as external streams do not have access to the status reset API
+    // Clear the verdict of a previous read
     status.reset();
 
-    trio::StreamScope scope{stream};
-    if (!sc::Status::isOk()) {
+    stream.reset();
+    // A stream the caller opened is refused and left open, so AlreadyOpen is reported as any other refusal
+    const trio::Result opened = stream.open();
+    if (!opened) {
+        status.set(IOError, trio::statusName(opened.status));
         return;
     }
+    readOpenStream();
+    // The close is the read's last operation: its failure is reported when nothing earlier was
+    stream.close();
+    if ((stream.failure() != trio::Status::Ok) && sc::Status::isOk()) {
+        status.set(IOError, trio::statusName(stream.failure()));
+    }
+}
 
+void JSONStreamReaderImpl::readOpenStream() {
+    terse::JSONInputArchive<trio::FailurePreservingStreamWrapper> archive{&stream};
     archive >> dna;
-    if (!archive.isOk()) {
-        status.set(InvalidDataError);
+    if (isIOFailure(stream.failure())) {
+        status.set(IOError, trio::statusName(stream.failure()));
         return;
     }
 
@@ -98,6 +110,11 @@ void JSONStreamReaderImpl::read() {
     }
     if (!dna.version.supported()) {
         status.set(VersionMismatchError, dna.version.generation, dna.version.version);
+        return;
+    }
+
+    if (!archive.isOk() || (stream.failure() != trio::Status::Ok)) {
+        status.set(InvalidDataError);
         return;
     }
 

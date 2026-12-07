@@ -87,6 +87,17 @@ struct OffsetUtilizer {
     }
 };
 
+struct ThreeWords {
+    std::uint32_t a;
+    std::uint32_t b;
+    std::uint32_t c;
+
+    template<class Archive>
+    void serialize(Archive& archive) {
+        archive(a, b, c);
+    }
+};
+
 struct SerializableByFreeSerialize {
     std::uint32_t a;
     std::uint16_t b;

@@ -1298,6 +1298,38 @@ TEST_F(TestGenePool, BlendShapeRowIndicesNotMonotonicRejected) {
     ASSERT_TRUE(genePoolImpl->getIsNullGenePool());
 }
 
+TEST_F(TestGenePool, BlendShapeBucketOffABlockBoundaryRejected) {
+    // The blend-shape splicer loads and stores each bucket's block through aligned vector operations at the bucket's
+    // vertex index. A bucket moved one vertex past a block boundary still fits the padded vertex count, so only the
+    // boundary check refuses it.
+    auto stream = pma::makeScoped<trio::MemoryStream>();
+    GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size())}.dump(stream.get());
+    std::vector<char> buffer = streamContents(stream.get());
+
+    // bucketVertexIndices is a Vector<uint32_t> serialized as its length, then one big-endian uint32_t per bucket; the
+    // first blend shape's buckets start at vertices 0, 4 and 8. If the layout drifts the search fails loudly.
+    std::vector<char> header;
+    appendUInt64(header, canonical::expectedBlendShapePoolBucketVertexIndices.size());
+    const char firstBuckets[] = {0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 8};
+    header.insert(header.end(), firstBuckets, firstBuckets + sizeof(firstBuckets));
+    auto found = std::search(buffer.begin(), buffer.end(), header.begin(), header.end());
+    ASSERT_NE(found, buffer.end());
+
+    // The second bucket moves from vertex 4 to vertex 5: the low byte of its big-endian index.
+    const auto secondBucketLowByteOffset =
+        static_cast<std::size_t>(std::distance(buffer.begin(), found)) + sizeof(std::uint64_t) + 7u;
+    const char offBoundary = 5;
+    stream->seek(static_cast<std::uint64_t>(secondBucketLowByteOffset));
+    stream->write(&offBoundary, 1u);
+
+    stream->seek(0u);
+    auto genePool = GenePool{stream.get()};
+    auto genePoolImpl = PImplExtractor<GenePool>::get(genePool);
+
+    ASSERT_EQ(Status::get(), GenePool::InvalidGenePool);
+    ASSERT_TRUE(genePoolImpl->getIsNullGenePool());
+}
+
 TEST_F(TestGenePool, MeshBlockShapeExceedingValuesRejected) {
     // Matrix2D serializes rows, columns and values as three independent fields, and rowAt() offsets by
     // index * columns with no relation to values.size(). Inflating only the column count therefore leaves every

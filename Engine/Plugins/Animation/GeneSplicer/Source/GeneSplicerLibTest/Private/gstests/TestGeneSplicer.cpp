@@ -40,6 +40,67 @@ using FixtureReaderPtr = ScopedPtr<FixtureReader>;
 // Allowed delta between floating point test results
 constexpr float threshold = 0.0001f;
 
+// A fixture DNA whose blend shape targets hold either no delta, or a zero delta at every vertex the archetype's move.
+class StillBlendShapesReader : public FixtureReader {
+public:
+    enum class Deltas {
+        Absent,
+        Zero
+    };
+
+    StillBlendShapesReader(std::uint16_t dnaIndex_, Deltas deltas_) :
+        FixtureReader{dnaIndex_},
+        deltas{deltas_},
+        archetypeReader{static_cast<std::uint16_t>(FixtureReader::archetype)},
+        zeros{} {
+        std::size_t longest = 0u;
+        for (std::uint16_t meshIdx = 0u; meshIdx < archetypeReader.getMeshCount(); ++meshIdx) {
+            for (std::uint16_t bsIdx = 0u; bsIdx < archetypeReader.getBlendShapeTargetCount(meshIdx); ++bsIdx) {
+                longest = std::max(longest, archetypeReader.getBlendShapeTargetVertexIndices(meshIdx, bsIdx).size());
+            }
+        }
+        zeros.resize(longest);
+    }
+
+    std::uint32_t getBlendShapeTargetDeltaCount(std::uint16_t meshIndex, std::uint16_t blendShapeTargetIndex) const override {
+        return static_cast<std::uint32_t>(getBlendShapeTargetVertexIndices(meshIndex, blendShapeTargetIndex).size());
+    }
+
+    dna::Delta getBlendShapeTargetDelta(std::uint16_t /*unused*/,
+                                        std::uint16_t /*unused*/,
+                                        std::uint32_t /*unused*/) const override {
+        return {};
+    }
+
+    ConstArrayView<float> getBlendShapeTargetDeltaXs(std::uint16_t meshIndex,
+                                                     std::uint16_t blendShapeTargetIndex) const override {
+        return ConstArrayView<float>{zeros.data(), getBlendShapeTargetVertexIndices(meshIndex, blendShapeTargetIndex).size()};
+    }
+
+    ConstArrayView<float> getBlendShapeTargetDeltaYs(std::uint16_t meshIndex,
+                                                     std::uint16_t blendShapeTargetIndex) const override {
+        return getBlendShapeTargetDeltaXs(meshIndex, blendShapeTargetIndex);
+    }
+
+    ConstArrayView<float> getBlendShapeTargetDeltaZs(std::uint16_t meshIndex,
+                                                     std::uint16_t blendShapeTargetIndex) const override {
+        return getBlendShapeTargetDeltaXs(meshIndex, blendShapeTargetIndex);
+    }
+
+    ConstArrayView<std::uint32_t> getBlendShapeTargetVertexIndices(std::uint16_t meshIndex,
+                                                                   std::uint16_t blendShapeTargetIndex) const override {
+        if (deltas == Deltas::Absent) {
+            return {};
+        }
+        return archetypeReader.getBlendShapeTargetVertexIndices(meshIndex, blendShapeTargetIndex);
+    }
+
+private:
+    Deltas deltas;
+    FixtureReader archetypeReader;
+    std::vector<float> zeros;
+};
+
 }  // namespace
 
 class TestGeneSplicer : public ::testing::TestWithParam<CalculationType> {
@@ -101,6 +162,35 @@ TEST_P(TestGeneSplicer, NeutralMeshSplicer) {
 TEST_P(TestGeneSplicer, BlendShapeSplicer) {
     geneSplicer.spliceBlendShapes(&spliceData, output.get());
     assertBlendShapeTargets(output.get(), expected.get(), threshold);
+}
+
+TEST_P(TestGeneSplicer, DNAsWithoutBlendShapeDeltasSpliceAsDNAsWithZeroDeltas) {
+    using Deltas = StillBlendShapesReader::Deltas;
+    const auto poolName = std::to_string(static_cast<std::uint32_t>(GenePoolMask::BlendShapes));
+    const auto dnaCount = static_cast<std::uint16_t>(dnaRawPtrs.size());
+
+    auto spliceOver = [&](Deltas deltas, GeneSplicerDNAReader* out) {
+        Vector<ScopedPtr<StillBlendShapesReader>> still;
+        Vector<const Reader*> stillRawPtrs;
+        for (std::uint16_t dnaIdx = 0u; dnaIdx < dnaCount; ++dnaIdx) {
+            still.push_back(makeScoped<StillBlendShapesReader>(dnaIdx, deltas));
+            stillRawPtrs.push_back(still.back().get());
+        }
+        GenePool pool{archetype.get(), stillRawPtrs.data(), dnaCount, GenePoolMask::BlendShapes, &memRes};
+        SpliceData sd{&memRes};
+        sd.registerGenePool(poolName.c_str(), regionAffiliations.get(), &pool);
+        sd.getPoolParams(poolName.c_str())
+            ->setSpliceWeights(0u, canonical::spliceWeights.data(), static_cast<std::uint32_t>(canonical::spliceWeights.size()));
+        sd.setBaseArchetype(archetype.get());
+        geneSplicer.spliceBlendShapes(&sd, out);
+    };
+
+    auto absent = ScopedPtr<GeneSplicerDNAReader>(GeneSplicerDNAReader::create(archetype.get(), &memRes));
+    auto zero = ScopedPtr<GeneSplicerDNAReader>(GeneSplicerDNAReader::create(archetype.get(), &memRes));
+    spliceOver(Deltas::Absent, absent.get());
+    spliceOver(Deltas::Zero, zero.get());
+
+    assertBlendShapeTargets(absent.get(), zero.get(), threshold);
 }
 
 TEST_P(TestGeneSplicer, JointBehaviorSplicer) {
@@ -412,6 +502,236 @@ TEST_P(TestGeneSplicer, MaskedPoolWithZeroCountBaseArchetypeMesh) {
         EXPECT_EQ(zeroOutput->getVertexPositionCount(meshIdx), 0u);
         EXPECT_EQ(zeroOutput->getSkinWeightsCount(meshIdx), 0u);
     }
+}
+
+// A base archetype of another mesh size than the suite's: every mesh reports vertexCount vertices and hands out
+// position views of the given lengths, with no blend shape delta and no skin row past the count. Self-consistent, so
+// dnaReaderDataValid accepts it, where every view is the count long.
+class ResizedMeshReader : public FixtureReader {
+public:
+    ResizedMeshReader(std::uint16_t dnaIdx, std::uint32_t vertexCount_, const std::array<std::uint32_t, 3u>& viewLengths_) :
+        FixtureReader{dnaIdx},
+        vertexCount{vertexCount_},
+        viewLengths(viewLengths_),
+        positions(*std::max_element(viewLengths_.begin(), viewLengths_.end())) {
+    }
+
+    ResizedMeshReader(std::uint16_t dnaIdx, std::uint32_t vertexCount_) :
+        ResizedMeshReader{dnaIdx, vertexCount_, {{vertexCount_, vertexCount_, vertexCount_}}} {
+    }
+
+    std::uint32_t getVertexPositionCount(std::uint16_t) const override {
+        return vertexCount;
+    }
+
+    dna::Position getVertexPosition(std::uint16_t, std::uint32_t) const override {
+        return {};
+    }
+
+    ConstArrayView<float> getVertexPositionXs(std::uint16_t) const override {
+        return {positions.data(), viewLengths[0]};
+    }
+
+    ConstArrayView<float> getVertexPositionYs(std::uint16_t) const override {
+        return {positions.data(), viewLengths[1]};
+    }
+
+    ConstArrayView<float> getVertexPositionZs(std::uint16_t) const override {
+        return {positions.data(), viewLengths[2]};
+    }
+
+    std::uint32_t getBlendShapeTargetDeltaCount(std::uint16_t, std::uint16_t) const override {
+        return 0u;
+    }
+
+    ConstArrayView<float> getBlendShapeTargetDeltaXs(std::uint16_t, std::uint16_t) const override {
+        return {};
+    }
+
+    ConstArrayView<float> getBlendShapeTargetDeltaYs(std::uint16_t, std::uint16_t) const override {
+        return {};
+    }
+
+    ConstArrayView<float> getBlendShapeTargetDeltaZs(std::uint16_t, std::uint16_t) const override {
+        return {};
+    }
+
+    ConstArrayView<std::uint32_t> getBlendShapeTargetVertexIndices(std::uint16_t, std::uint16_t) const override {
+        return {};
+    }
+
+    std::uint32_t getSkinWeightsCount(std::uint16_t meshIndex) const override {
+        return std::min(FixtureReader::getSkinWeightsCount(meshIndex), vertexCount);
+    }
+
+    ConstArrayView<float> getSkinWeightsValues(std::uint16_t meshIndex, std::uint32_t vertexIndex) const override {
+        if (vertexIndex < getSkinWeightsCount(meshIndex)) {
+            return FixtureReader::getSkinWeightsValues(meshIndex, vertexIndex);
+        }
+        return {};
+    }
+
+    ConstArrayView<std::uint16_t> getSkinWeightsJointIndices(std::uint16_t meshIndex, std::uint32_t vertexIndex) const override {
+        if (vertexIndex < getSkinWeightsCount(meshIndex)) {
+            return FixtureReader::getSkinWeightsJointIndices(meshIndex, vertexIndex);
+        }
+        return {};
+    }
+
+private:
+    std::uint32_t vertexCount;
+    std::array<std::uint32_t, 3u> viewLengths;
+    std::vector<float> positions;
+};
+
+// A resized base archetype whose every blend shape target states the given vertex indices and, on each axis, the given
+// deltas.
+class StatedDeltasReader : public ResizedMeshReader {
+public:
+    StatedDeltasReader(std::uint16_t dnaIdx,
+                       std::uint32_t vertexCount_,
+                       std::vector<std::uint32_t> indices_,
+                       std::vector<float> deltas_) :
+        ResizedMeshReader{dnaIdx, vertexCount_},
+        indices(std::move(indices_)),
+        deltas(std::move(deltas_)) {
+    }
+
+    std::uint32_t getBlendShapeTargetDeltaCount(std::uint16_t, std::uint16_t) const override {
+        return static_cast<std::uint32_t>(indices.size());
+    }
+
+    ConstArrayView<float> getBlendShapeTargetDeltaXs(std::uint16_t, std::uint16_t) const override {
+        return {deltas.data(), deltas.size()};
+    }
+
+    ConstArrayView<float> getBlendShapeTargetDeltaYs(std::uint16_t, std::uint16_t) const override {
+        return {deltas.data(), deltas.size()};
+    }
+
+    ConstArrayView<float> getBlendShapeTargetDeltaZs(std::uint16_t, std::uint16_t) const override {
+        return {deltas.data(), deltas.size()};
+    }
+
+    ConstArrayView<std::uint32_t> getBlendShapeTargetVertexIndices(std::uint16_t, std::uint16_t) const override {
+        return {indices.data(), indices.size()};
+    }
+
+private:
+    std::vector<std::uint32_t> indices;
+    std::vector<float> deltas;
+};
+
+// Every blend shape target a reader holds as one byte image: counts, vertex indices and deltas as stored.
+std::vector<char> blendShapeTargetBytes(const Reader* reader) {
+    std::vector<char> bytes;
+    const auto append = [&bytes](const void* data, std::size_t size) {
+        if (size != 0u) {
+            const auto first = static_cast<const char*>(data);
+            bytes.insert(bytes.end(), first, first + size);
+        }
+    };
+    const std::uint16_t meshCount = reader->getMeshCount();
+    append(&meshCount, sizeof(meshCount));
+    for (std::uint16_t meshIdx = 0u; meshIdx < meshCount; ++meshIdx) {
+        const std::uint16_t targetCount = reader->getBlendShapeTargetCount(meshIdx);
+        append(&targetCount, sizeof(targetCount));
+        for (std::uint16_t bsIdx = 0u; bsIdx < targetCount; ++bsIdx) {
+            const auto indices = reader->getBlendShapeTargetVertexIndices(meshIdx, bsIdx);
+            const std::size_t indexCount = indices.size();
+            append(&indexCount, sizeof(indexCount));
+            append(indices.data(), indices.size() * sizeof(std::uint32_t));
+            const ConstArrayView<float> axes[] = {reader->getBlendShapeTargetDeltaXs(meshIdx, bsIdx),
+                                                  reader->getBlendShapeTargetDeltaYs(meshIdx, bsIdx),
+                                                  reader->getBlendShapeTargetDeltaZs(meshIdx, bsIdx)};
+            for (const auto& axis : axes) {
+                const std::size_t deltaCount = axis.size();
+                append(&deltaCount, sizeof(deltaCount));
+                append(axis.data(), axis.size() * sizeof(float));
+            }
+        }
+    }
+    return bytes;
+}
+
+TEST_P(TestGeneSplicer, PoolOfAnotherVertexCountIsLeftOutOfTheBlendShapeSplice) {
+    // The blend shape splice offsets each target's delta buffers, sized from the BASE archetype's vertex count, by
+    // bucket vertex indices the POOL bounds by its own. Neither side is malformed, so only the pairing can keep the
+    // pool out of a mesh of another vertex count, fewer or more: the output is the output of a splice with no pool
+    // registered at all, byte for byte.
+    std::uint32_t poolVertexCount = 0u;
+    for (std::uint16_t meshIdx = 0u; meshIdx < archetype->getMeshCount(); ++meshIdx) {
+        poolVertexCount = std::max(poolVertexCount, archetype->getVertexPositionCount(meshIdx));
+    }
+    ASSERT_GT(poolVertexCount, 4u);
+    const auto poolName = std::to_string(static_cast<std::uint32_t>(GenePoolMask::BlendShapes));
+    for (const std::uint32_t vertexCount : {4u, poolVertexCount + 4u}) {
+        auto resized = makeScoped<ResizedMeshReader>(static_cast<std::uint16_t>(FixtureReader::archetype), vertexCount);
+        std::vector<char> spliced[2];
+        for (const bool withPool : {false, true}) {
+            auto resizedOutput = ScopedPtr<GeneSplicerDNAReader>(GeneSplicerDNAReader::create(resized.get(), &memRes));
+            SpliceData sd{&memRes};
+            sd.setBaseArchetype(resized.get());
+            ASSERT_TRUE(Status::isOk());
+            if (withPool) {
+                sd.registerGenePool(poolName.c_str(), regionAffiliations.get(), genePools[1].get());
+                auto* poolParams = sd.getPoolParams(poolName.c_str());
+                ASSERT_NE(poolParams, nullptr);
+                poolParams->setSpliceWeights(0u,
+                                             canonical::spliceWeights.data(),
+                                             static_cast<std::uint32_t>(canonical::spliceWeights.size()));
+            }
+            geneSplicer.spliceBlendShapes(&sd, resizedOutput.get());
+            spliced[withPool ? 1u : 0u] = blendShapeTargetBytes(resizedOutput.get());
+        }
+        ASSERT_EQ(spliced[1], spliced[0]) << "base meshes of " << vertexCount << " vertices";
+    }
+}
+
+TEST_P(TestGeneSplicer, BaseArchetypeWhosePositionViewIsNotItsVertexCountLongRefused) {
+    // The vertex position count sizes the blend shape and skin weight buffers and the position views the neutral mesh,
+    // so a reader with one view on either side of the count is refused before raw genes are built from it.
+    const std::uint32_t viewLength = archetype->getVertexPositionCount(0u);
+    ASSERT_GT(viewLength, 4u);
+    for (std::size_t axis = 0u; axis < 3u; ++axis) {
+        for (const std::uint32_t vertexCount : {4u, viewLength + 4u}) {
+            std::array<std::uint32_t, 3u> viewLengths{{vertexCount, vertexCount, vertexCount}};
+            viewLengths[axis] = viewLength;
+            auto apart =
+                makeScoped<ResizedMeshReader>(static_cast<std::uint16_t>(FixtureReader::archetype), vertexCount, viewLengths);
+            SpliceData sd{&memRes};
+            sd.setBaseArchetype(apart.get());
+            ASSERT_EQ(Status::get(), SpliceData::InvalidBaseArchetype)
+                << "count " << vertexCount << ", view " << axis << " of " << viewLength;
+        }
+    }
+}
+
+TEST_P(TestGeneSplicer, BlendShapeTargetIndicesOutOfOrderSpliceAsTheirAscendingTwin) {
+    // The splice compacts each target's dense deltas in place by its vertex indices, which a reader only bounds: stated
+    // descending and twice over, more of them than the mesh has vertices, they give the output of the reader that
+    // states the same deltas once and ascending, byte for byte.
+    const auto archetypeIndex = static_cast<std::uint16_t>(FixtureReader::archetype);
+    auto outOfOrder = makeScoped<StatedDeltasReader>(archetypeIndex,
+                                                     4u,
+                                                     std::vector<std::uint32_t>{3u, 3u, 2u, 2u, 1u, 0u},
+                                                     std::vector<float>{6.0f, 5.0f, 4.0f, 3.0f, 2.0f, 1.0f});
+    auto ascending = makeScoped<StatedDeltasReader>(archetypeIndex,
+                                                    4u,
+                                                    std::vector<std::uint32_t>{0u, 1u, 2u, 3u},
+                                                    std::vector<float>{1.0f, 2.0f, 3.0f, 5.0f});
+    std::vector<char> spliced[2];
+    StatedDeltasReader* readers[] = {outOfOrder.get(), ascending.get()};
+    for (std::size_t i = 0u; i < 2u; ++i) {
+        auto out = ScopedPtr<GeneSplicerDNAReader>(GeneSplicerDNAReader::create(readers[i], &memRes));
+        SpliceData sd{&memRes};
+        sd.setBaseArchetype(readers[i]);
+        ASSERT_TRUE(Status::isOk());
+        geneSplicer.spliceBlendShapes(&sd, out.get());
+        ASSERT_EQ(out->getBlendShapeTargetDeltaCount(0u, 0u), 4u);
+        spliced[i] = blendShapeTargetBytes(out.get());
+    }
+    ASSERT_EQ(spliced[0], spliced[1]);
 }
 
 // A joint group whose LOD array is SHORTER than the descriptor's LOD count.

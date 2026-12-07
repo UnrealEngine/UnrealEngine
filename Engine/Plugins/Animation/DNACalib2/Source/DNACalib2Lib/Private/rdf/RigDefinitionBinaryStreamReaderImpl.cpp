@@ -7,6 +7,8 @@
 #include "rdf/TypeDefs.h"
 #include "rdf/Validator.h"
 
+#include <trio/utils/FailurePreservingStreamWrapper.h>
+
 #include <limits>
 
 namespace rdf {
@@ -42,15 +44,26 @@ RigDefinitionBinaryStreamReaderImpl::RigDefinitionBinaryStreamReaderImpl(Bounded
 
 void RigDefinitionBinaryStreamReaderImpl::read() {
     status.reset();
-    trio::StreamScope scope{stream};
-    if (!Status::isOk()) {
-        status.set(IOError, Status::get().message);
+    stream.reset();
+    // A stream the caller opened is refused and left open, so AlreadyOpen is reported as any other refusal
+    const trio::Result opened = stream.open();
+    if (opened.status != trio::Status::Ok) {
+        status.set(IOError, trio::statusName(opened.status));
         return;
     }
-    terse::BinaryInputArchive<BoundedIOStream> archive{stream};
-    archive >> rigDefinition;
+    readOpenStream();
+    // The close is the read's last operation: its failure is reported when nothing earlier was
+    stream.close();
+    if ((stream.failure() != trio::Status::Ok) && Status::isOk()) {
+        status.set(IOError, trio::statusName(stream.failure()));
+    }
+}
 
-    if (!Status::isOk()) {
+void RigDefinitionBinaryStreamReaderImpl::readOpenStream() {
+    terse::BinaryInputArchive<trio::FailurePreservingStreamWrapper> archive{&stream};
+    archive >> rigDefinition;
+    if (isIOFailure(stream.failure())) {
+        status.set(IOError, trio::statusName(stream.failure()));
         return;
     }
 
@@ -67,6 +80,13 @@ void RigDefinitionBinaryStreamReaderImpl::read() {
                    rigDefinition.version.version.expected,
                    rigDefinition.version.generation.got,
                    rigDefinition.version.version.got);
+        return;
+    }
+
+    // Judged after signature and version: a stream cut inside the header is reported as the mismatch it reads as, not
+    // as a truncation
+    if (!archive.isOk() || !rigDefinition.eof.matches() || (stream.failure() != trio::Status::Ok)) {
+        status.set(InvalidDataError);
         return;
     }
 

@@ -1,0 +1,1092 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "dna3algo/ValidationContext.h"
+
+#include "dna3algo/Common.h"
+#include "dna3algo/DeltaRows.h"
+#include "dna3algo/GUIToRawRuns.h"
+
+#include <dna3/Fragment.h>
+#include <dna3/Types.h>
+#include <dna3/views/AnimatedMapMappings.h>
+#include <dna3/views/BlendShapeChannels.h>
+#include <dna3/views/DeltaBlockProxy.h>
+#include <dna3/views/DeltaBlocks.h>
+#include <dna3/views/DirectionConstraints.h>
+#include <dna3/views/ExpressionPhases.h>
+#include <dna3/views/Expressions.h>
+#include <dna3/views/GUIToRawMappings.h>
+#include <dna3/views/MLGatherProxy.h>
+#include <dna3/views/MLGathers.h>
+#include <dna3/views/PSDControls.h>
+#include <dna3/views/PSDDefinitions.h>
+#include <dna3/views/RBFPoses.h>
+#include <dna3/views/RawControls.h>
+#include <dna3/views/TransformConstraints.h>
+
+#include <n2io/Buffer.h>
+#include <n2io/Macros.h>
+#include <n2io/PersistentId.h>
+#include <n2io/TypeDefs.h>
+
+N2IO_IGNORE_STDLIB_WARNINGS_PUSH
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+N2IO_IGNORE_STDLIB_WARNINGS_POP
+
+namespace dna3algo {
+
+namespace validation {
+
+namespace {
+
+const ObjectSlot* findExpression(const Context& ctx, PersistentId id) {
+    const auto it = ctx.expressions.find(id);
+    return it != ctx.expressions.end() ? &it->second : nullptr;
+}
+
+const dna3::Fragment& fragmentAt(const Context& ctx, const ObjectSlot& slot) {
+    return *ctx.frames[slot.frame].fragment;
+}
+
+const ObjectSlot* findPhase(const Context& ctx, PersistentId id) {
+    const auto it = ctx.phases.find(id);
+    return it != ctx.phases.end() ? &it->second : nullptr;
+}
+
+dna3::ExpressionFunctionType functionTypeAt(const Context& ctx, const ObjectSlot& phase) {
+    return cellAt(fragmentAt(ctx, phase).expressionPhases().functionTypes(), phase.ordinal);
+}
+
+n2io::Buffer<const PersistentId> inputsAt(const Context& ctx, const ObjectSlot& phase) {
+    return impl::rowOf(fragmentAt(ctx, phase).expressionPhases().inputPhaseIds(), phase.ordinal);
+}
+
+// Phase -> owning expression (the first lister when shared; sharing is
+// OwnershipListing's subject).
+PidToPid collectPhaseOwners(const Context& ctx) {
+    auto owners = impl::makeHashed<PidToPid>(ctx.alloc);
+    for (std::size_t fx = 0; fx < ctx.frames.size(); ++fx) {
+        const auto expressions = ctx.frames[fx].fragment->expressions();
+        const auto ids = expressions.ids();
+        const auto lists = expressions.expressionPhaseIds();
+        const auto numEntries = ids.length() < lists.length() ? ids.length() : lists.length();
+        for (LengthType i = 0; i < numEntries; ++i) {
+            if (isNull(ids[i])) {
+                continue;
+            }
+            const auto list = lists[i];
+            const auto length = list.length();
+            for (LengthType k = 0; k < length; ++k) {
+                if (!isNull(list[k])) {
+                    owners.emplace(list[k], ids[i]);
+                }
+            }
+        }
+    }
+    return owners;
+}
+
+}  // namespace
+
+const PidToPid& Context::phaseOwners() const {
+    return cachedPhaseOwners.fill(*this, &collectPhaseOwners);
+}
+
+namespace {
+
+// Invalid when no owner resolves (an orphan is OwnershipListing's
+// subject) or the owner's cell is outside the enum (ExpressionTypeInvalid's).
+dna3::ExpressionType ownerTypeOf(const Context& ctx, const PidToPid& phaseOwners, PersistentId phase) {
+    const auto it = phaseOwners.find(phase);
+    if (it == phaseOwners.end()) {
+        return dna3::ExpressionType::Invalid;
+    }
+    const auto* owner = findExpression(ctx, it->second);
+    if (owner == nullptr) {
+        return dna3::ExpressionType::Invalid;
+    }
+    const auto types = fragmentAt(ctx, *owner).expressions().types();
+    if (owner->ordinal >= types.length()) {
+        return dna3::ExpressionType::Invalid;
+    }
+    const auto type = types[owner->ordinal];
+    return type == dna3::ExpressionType::Authored || type == dna3::ExpressionType::Computed ? type
+                                                                                            : dna3::ExpressionType::Invalid;
+}
+
+// Member phases of a definition's complex-pose Combine; empty when the
+// complex phase is unresolvable.
+PidSet complexPoseMembers(const Context& ctx, const ObjectSlot& definition) {
+    auto members = impl::makeHashed<PidSet>(ctx.alloc);
+    const auto complexIds = fragmentAt(ctx, definition).psdDefinitions().complexExpressionPhaseIds();
+    if (definition.ordinal >= complexIds.length()) {
+        return members;
+    }
+    const auto* complexSlot = findPhase(ctx, complexIds[definition.ordinal]);
+    if (complexSlot == nullptr) {
+        return members;
+    }
+    const auto inputs = inputsAt(ctx, *complexSlot);
+    const auto length = inputs.length();
+    for (LengthType i = 0; i < length; ++i) {
+        members.insert(inputs[i]);
+    }
+    return members;
+}
+
+// Whether a PSD definition lists a phase of `owner` (an expression the set
+// defines), in any column. An expression of several phases keeps the
+// answer in `ownersListed`, so its list is not walked once per asking
+// phase; one of a single phase has nothing to keep.
+bool ownerListed(const Context& ctx,
+                 const ExpressionIndex& index,
+                 PersistentId ownerId,
+                 const ObjectSlot& owner,
+                 PidToBool& ownersListed) {
+    const auto lists = fragmentAt(ctx, owner).expressions().expressionPhaseIds();
+    if (owner.ordinal >= lists.length()) {
+        return false;
+    }
+    const auto list = lists[owner.ordinal];
+    const auto length = list.length();
+    const bool several = length > 1u;
+    if (several) {
+        const auto kept = ownersListed.find(ownerId);
+        if (kept != ownersListed.end()) {
+            return kept->second;
+        }
+    }
+    bool listed = false;
+    for (LengthType k = 0; k < length && !listed; ++k) {
+        listed = index.complexListed.count(list[k]) != 0u || index.targetListed.count(list[k]) != 0u ||
+                 index.correctiveToDefinition.count(list[k]) != 0u;
+    }
+    if (several) {
+        ownersListed.emplace(ownerId, listed);
+    }
+    return listed;
+}
+
+// The phase a Split chain from `phase` ends in - each Split's first input
+// resolved through the set until a phase that is not a Split; null when a
+// link is missing or the chain returns on itself. Memoised in `chainEnds`
+// for every Split phase walked, each marked null as it is met, so a chain
+// returning to one ends there and a phase is walked once per validate
+// call.
+PersistentId splitChainEnd(const Context& ctx, PidToPid& chainEnds, PersistentId phase) {
+    const PersistentId first = phase;
+    PersistentId end{};
+    bool marked = false;
+    for (;;) {
+        const auto* slot = findPhase(ctx, phase);
+        if (slot == nullptr) {
+            break;
+        }
+        if (functionTypeAt(ctx, *slot) != dna3::ExpressionFunctionType::Split) {
+            end = phase;
+            break;
+        }
+        const auto memo = chainEnds.find(phase);
+        if (memo != chainEnds.end()) {
+            end = memo->second;
+            break;
+        }
+        chainEnds.emplace(phase, end);
+        marked = true;
+        const auto inputs = inputsAt(ctx, *slot);
+        if (inputs.length() == 0u) {
+            break;
+        }
+        phase = inputs[0];
+    }
+    // The phases this walk marked take the end it found.
+    for (phase = first; marked && !isNull(end);) {
+        const auto memo = chainEnds.find(phase);
+        const auto* slot = findPhase(ctx, phase);
+        if (memo == chainEnds.end() || !isNull(memo->second) || slot == nullptr) {
+            break;
+        }
+        memo->second = end;
+        phase = inputsAt(ctx, *slot)[0];
+    }
+    return end;
+}
+
+// Whether the expression owning `phase` is a corrective: a phase of it sits
+// in a PSD corrective list (`correctiveToDefinition`) or is a Split whose
+// source chain ends in one. False when no owner resolves.
+bool ownerIsCorrective(const Context& ctx,
+                       const PidToPid& phaseOwners,
+                       const PidMap& correctiveToDefinition,
+                       PidToPid& chainEnds,
+                       PersistentId phase) {
+    const auto it = phaseOwners.find(phase);
+    if (it == phaseOwners.end()) {
+        return false;
+    }
+    const auto* owner = findExpression(ctx, it->second);
+    if (owner == nullptr) {
+        return false;
+    }
+    const auto lists = fragmentAt(ctx, *owner).expressions().expressionPhaseIds();
+    if (owner->ordinal >= lists.length()) {
+        return false;
+    }
+    const auto list = lists[owner->ordinal];
+    const auto length = list.length();
+    for (LengthType k = 0; k < length; ++k) {
+        if (correctiveToDefinition.count(list[k]) != 0u) {
+            return true;
+        }
+        const auto* slot = findPhase(ctx, list[k]);
+        if (slot == nullptr || functionTypeAt(ctx, *slot) != dna3::ExpressionFunctionType::Split) {
+            continue;
+        }
+        const auto end = splitChainEnd(ctx, chainEnds, list[k]);
+        if (!isNull(end) && correctiveToDefinition.count(end) != 0u) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void insertColumn(PidSet& set, n2io::Buffer<const PersistentId> column, LengthType numIds) {
+    for (LengthType i = 0; i < numIds && i < column.length(); ++i) {
+        if (!isNull(column[i])) {
+            set.insert(column[i]);
+        }
+    }
+}
+
+ExpressionIndex collectExpressionIndex(const Context& ctx) {
+    ExpressionIndex index{impl::makeHashed<PidSet>(ctx.alloc),
+                          impl::makeHashed<PidSet>(ctx.alloc),
+                          impl::makeHashed<PidMap>(ctx.alloc),
+                          impl::makeHashed<PidSet>(ctx.alloc)};
+    for (std::size_t fx = 0; fx < ctx.frames.size(); ++fx) {
+        const dna3::Fragment& f = *ctx.frames[fx].fragment;
+        {
+            const auto definitions = f.psdDefinitions();
+            const auto ids = definitions.ids();
+            const auto complexIds = definitions.complexExpressionPhaseIds();
+            const auto targetIds = definitions.targetExpressionPhaseIds();
+            const auto correctiveIds = definitions.correctiveExpressionPhaseIds();
+            const auto length = ids.length();
+            const auto numComplexes = complexIds.length();
+            const auto numTargets = targetIds.length();
+            const auto numCorrectives = correctiveIds.length();
+            for (LengthType i = 0; i < length; ++i) {
+                if (isNull(ids[i])) {
+                    continue;
+                }
+                if (i < numComplexes && !isNull(complexIds[i])) {
+                    index.complexListed.insert(complexIds[i]);
+                }
+                if (i < numTargets && !isNull(targetIds[i])) {
+                    index.targetListed.insert(targetIds[i]);
+                }
+                if (i < numCorrectives && !isNull(correctiveIds[i])) {
+                    const ObjectSlot definition{static_cast<std::uint32_t>(fx), 0u, i};
+                    index.correctiveToDefinition.emplace(correctiveIds[i], definition);
+                }
+            }
+        }
+        {
+            const auto phases = f.expressionPhases();
+            const auto ids = phases.ids();
+            // Read through the resolved column: the handle tests its data
+            // cache on every index.
+            const PersistentId* phaseIds = ids.data();
+            const auto inputLists = phases.inputPhaseIds();
+            const auto numEntries = ids.length() < inputLists.length() ? ids.length() : inputLists.length();
+            for (LengthType i = 0; i < numEntries; ++i) {
+                // The input row a slot holding no id retains consumes
+                // nothing.
+                if (isNull(phaseIds[i])) {
+                    continue;
+                }
+                const auto inputs = inputLists[i];
+                insertColumn(index.consumed, inputs, inputs.length());
+            }
+        }
+    }
+    return index;
+}
+
+}  // namespace
+
+const ExpressionIndex& Context::expressionIndex() const {
+    return cachedExpressionIndex.fill(*this, &collectExpressionIndex);
+}
+
+namespace {
+
+void checkExpressionsFrame(const Context& ctx, Reporter& reporter, const Frame& frame, PidToBool& ownersListed) {
+    const dna3::Fragment& f = *frame.fragment;
+    const bool shapes = ctx.config.selects(IssueType::Shapes);
+    const bool values = ctx.config.selects(IssueType::Values);
+    const bool coverage = ctx.config.selects(IssueType::Coverage);
+    const std::uint32_t unitId = 0;
+    if (values && unitAdmitted(ctx, frame, dna3::units::expressionIdTable, unitId)) {
+        const auto expressions = f.expressions();
+        const auto ids = expressions.ids();
+        const auto types = expressions.types();
+        forEachAdmittedSlot(ctx, reporter, ids, types.length(), [&](LengthType i) {
+            if (types[i] != dna3::ExpressionType::Authored && types[i] != dna3::ExpressionType::Computed) {
+                Issue issue = makeIssue(IssueCode::ExpressionTypeInvalid, unitId, "types");
+                issue.object = idAt(ids, i);
+                issue.index = i;
+                reporter.report(issue);
+            }
+        });
+    }
+    if ((shapes || coverage) && unitAdmitted(ctx, frame, dna3::units::expressionPhaseIdTable, unitId)) {
+        const ExpressionIndex& index = ctx.expressionIndex();
+        const auto phases = f.expressionPhases();
+        const auto ids = phases.ids();
+        const auto driving = phases.drivingControlIds();
+        const auto flags = phases.flags();
+        const auto functionTypes = phases.functionTypes();
+        const auto inputLists = phases.inputPhaseIds();
+        const auto multiplierLists = phases.multipliers();
+        const auto splitJointLists = phases.splitJointIds();
+        const auto splitMapLists = phases.splitMapIds();
+        forEachAdmittedSlot(ctx, reporter, ids, functionTypes.length(), [&](LengthType i) {
+            const auto id = idAt(ids, i);
+            const auto type = functionTypes[i];
+            const auto inputs = impl::rowOf(inputLists, i);
+            const auto ownerType = isNull(id) ? dna3::ExpressionType::Invalid : ownerTypeOf(ctx, ctx.phaseOwners(), id);
+
+            bool shapeOk = true;
+            switch (type) {
+            case dna3::ExpressionFunctionType::Combine:
+                shapeOk = inputs.length() == impl::rowOf(multiplierLists, i).length() &&
+                          impl::rowOf(splitJointLists, i).length() == 0u && impl::rowOf(splitMapLists, i).length() == 0u;
+                break;
+            case dna3::ExpressionFunctionType::Split:
+                shapeOk = inputs.length() == 1u;
+                break;
+            case dna3::ExpressionFunctionType::Invalid:
+            default:
+                shapeOk = false;  // unbound / unknown tag
+                break;
+            }
+            if (shapeOk && type == dna3::ExpressionFunctionType::Split && ownerType == dna3::ExpressionType::Authored) {
+                shapeOk = false;
+            }
+            if (shapeOk && type == dna3::ExpressionFunctionType::Combine && inputs.length() != 0u &&
+                ownerType == dna3::ExpressionType::Computed) {
+                // ownerTypeOf read Computed off this owner, so both lookups
+                // hit; the tests are for the compiler, which cannot see that.
+                const auto ownerId = ctx.phaseOwners().find(id);
+                const auto* owner = ownerId != ctx.phaseOwners().end() ? findExpression(ctx, ownerId->second) : nullptr;
+                shapeOk =
+                    owner == nullptr || ownerListed(ctx, index, ownerId->second, *owner, ownersListed) || !holdsWholeAsset(ctx);
+            }
+            if (!shapeOk) {
+                if (shapes) {
+                    Issue issue = makeIssue(IssueCode::ExpressionFunctionShape, unitId, "functionTypes");
+                    issue.object = id;
+                    issue.index = i;
+                    reporter.report(issue);
+                }
+            } else if (shapes && type == dna3::ExpressionFunctionType::Combine && ownerType == dna3::ExpressionType::Authored) {
+                const auto numInputs = inputs.length();
+                for (LengthType k = 0; k < numInputs && reporter.keepWalking(); ++k) {
+                    if (ownerTypeOf(ctx, ctx.phaseOwners(), inputs[k]) != dna3::ExpressionType::Computed) {
+                        continue;
+                    }
+                    Issue issue = makeIssue(IssueCode::ExpressionFunctionShape, unitId, "inputPhaseIds");
+                    issue.object = id;
+                    issue.reference = inputs[k];
+                    issue.index = i;
+                    issue.subIndex = k;
+                    reporter.report(issue);
+                }
+            }
+
+            const bool leaf = type == dna3::ExpressionFunctionType::Combine && inputs.length() == 0u;
+            const bool undriven = i < driving.length() && isNull(driving[i]);
+            if (coverage && leaf && undriven && i < flags.length() && (flags[i] & dna3::objectFlags::Exported) != 0u) {
+                Issue issue = makeIssue(IssueCode::ExpressionWithoutValueSource, unitId, "drivingControlIds");
+                issue.object = id;
+                issue.index = i;
+                reporter.report(issue);
+            }
+            if (coverage && leaf && undriven && ownerType == dna3::ExpressionType::Authored && index.consumed.count(id) == 0u &&
+                index.targetListed.count(id) == 0u && holdsWholeAsset(ctx)) {
+                Issue issue = makeIssue(IssueCode::ExpressionOrphan, unitId, "drivingControlIds");
+                issue.object = id;
+                issue.index = i;
+                reporter.report(issue);
+            }
+        });
+    }
+}
+
+// Every phase slot in walk order (fragments, slots): a control's first
+// driven phase claims it, any later phase naming it reports. A slot
+// holding no id is no phase: the cell it retains claims nothing.
+void checkExpressionDrivers(const Context& ctx, Reporter& reporter) {
+    auto driverOf = impl::makeHashed<PidMap>(ctx.alloc);
+    for (std::size_t fx = 0; fx < ctx.frames.size() && reporter.keepWalking(); ++fx) {
+        const dna3::Fragment& f = *ctx.frames[fx].fragment;
+        reporter.setFrame(f);
+        const auto ids = f.expressionPhases().ids();
+        const PersistentId* phaseIds = ids.data();
+        const auto driving = f.expressionPhases().drivingControlIds();
+        const auto numEntries = ids.length() < driving.length() ? ids.length() : driving.length();
+        for (LengthType i = 0; i < numEntries && reporter.keepWalking(); ++i) {
+            if (isNull(driving[i]) || isNull(phaseIds[i])) {
+                continue;
+            }
+            const ObjectSlot slot{static_cast<std::uint32_t>(fx), 0u, i};
+            const auto claim = driverOf.emplace(driving[i], slot);
+            if (claim.second) {
+                continue;
+            }
+            const ObjectSlot& first = claim.first->second;
+            Issue issue = makeIssue(IssueCode::ExpressionDrivingControlDuplicate, 0u, "drivingControlIds");
+            issue.object = driving[i];
+            issue.reference = idAt(fragmentAt(ctx, first).expressionPhases().ids(), first.ordinal);
+            issue.index = i;
+            reporter.report(issue);
+        }
+    }
+}
+
+}  // namespace
+
+void checkExpressions(const Context& ctx, Reporter& reporter) {
+    auto ownersListed = impl::makeHashed<PidToBool>(ctx.alloc);
+    for (std::size_t fx = 0; fx < ctx.frames.size() && reporter.keepWalking(); ++fx) {
+        const dna3::Fragment& f = *ctx.frames[fx].fragment;
+        reporter.setFrame(f);
+        checkExpressionsFrame(ctx, reporter, ctx.frames[fx], ownersListed);
+    }
+    if (ctx.config.selects(IssueType::Coverage)) {
+        checkExpressionDrivers(ctx, reporter);
+    }
+}
+
+void detectCycles(Reporter& reporter,
+                  const pma::Vector<PersistentId>& seeds,
+                  const AdjacencyMap& edges,
+                  IssueCode code,
+                  const char* field,
+                  const pma::PolyAllocator<char>& alloc) {
+    detectCycles(
+        reporter,
+        seeds,
+        edges,
+        [](PersistentId) { return true; },
+        [&](PersistentId object, PersistentId reference) {
+            Issue issue = makeIssue(code, 0u, field);
+            issue.object = object;
+            issue.reference = reference;
+            reporter.report(issue);
+        },
+        alloc);
+}
+
+void checkExpressionGraph(const Context& ctx, Reporter& reporter) {
+    auto seeds = impl::makeVec<PersistentId>(ctx.alloc);
+    auto edges = impl::makeHashed<AdjacencyMap>(ctx.alloc);
+    for (std::size_t fx = 0; fx < ctx.frames.size(); ++fx) {
+        const dna3::Fragment& f = *ctx.frames[fx].fragment;
+        {
+            const auto phases = f.expressionPhases();
+            const auto ids = phases.ids();
+            const auto inputLists = phases.inputPhaseIds();
+            const auto length = inputLists.length();
+            for (LengthType i = 0; i < length; ++i) {
+                const auto id = idAt(ids, i);
+                if (isNull(id)) {
+                    continue;
+                }
+                seeds.push_back(id);
+                const auto inputs = inputLists[i];
+                const auto numInputs = inputs.length();
+                for (LengthType k = 0; k < numInputs; ++k) {
+                    if (ctx.phases.count(inputs[k]) != 0u) {
+                        edges[id].push_back(inputs[k]);
+                    }
+                }
+            }
+        }
+    }
+    detectCycles(reporter, seeds, edges, IssueCode::ExpressionGraphCycle, "inputPhaseIds", ctx.alloc);
+}
+
+namespace {
+
+// Definition triplets carry what their role requires: a complex or
+// corrective phase a Combine with inputs on a Computed expression, a target
+// phase a Combine on an Authored one.
+void checkPSDDefinitionsFrame(const Context& ctx, Reporter& reporter, const Frame& frame) {
+    const dna3::Fragment& f = *frame.fragment;
+    if (unitAdmitted(ctx, frame, dna3::units::psdDefinitionIdTable, 0u)) {
+        const std::uint32_t unitId = 0;
+        const auto definitions = f.psdDefinitions();
+        const auto ids = definitions.ids();
+        const auto complexIds = definitions.complexExpressionPhaseIds();
+        const auto targetIds = definitions.targetExpressionPhaseIds();
+        const auto correctiveIds = definitions.correctiveExpressionPhaseIds();
+        const auto length = ids.length();
+        struct Role {
+            const char* field;
+            n2io::Buffer<const PersistentId> refs;
+            dna3::ExpressionType required;
+            bool inputs;
+        };
+        const Role roles[] = {
+            {"complexExpressionPhaseIds", complexIds, dna3::ExpressionType::Computed, true},
+            {"targetExpressionPhaseIds", targetIds, dna3::ExpressionType::Authored, false},
+            {"correctiveExpressionPhaseIds", correctiveIds, dna3::ExpressionType::Computed, true},
+        };
+        forEachAdmittedSlot(ctx, reporter, ids, length, [&](LengthType i) {
+            for (const auto& role : roles) {
+                if (i >= role.refs.length()) {
+                    continue;
+                }
+                const auto* slot = findPhase(ctx, role.refs[i]);
+                if (slot == nullptr) {
+                    continue;  // null / dangling belongs to DanglingReference
+                }
+                const auto ownerType = ownerTypeOf(ctx, ctx.phaseOwners(), role.refs[i]);
+                if (ownerType == dna3::ExpressionType::Invalid) {
+                    continue;
+                }
+                bool fits = ownerType == role.required && functionTypeAt(ctx, *slot) == dna3::ExpressionFunctionType::Combine;
+                if (fits && role.inputs) {
+                    fits = inputsAt(ctx, *slot).length() != 0u;
+                }
+                if (!fits) {
+                    Issue issue = makeIssue(IssueCode::PSDDefinitionFunctionType, unitId, role.field);
+                    issue.object = ids[i];
+                    issue.reference = role.refs[i];
+                    issue.index = i;
+                    reporter.report(issue);
+                }
+            }
+        });
+    }
+}
+
+// Widens `members` to a fixed point, each expanded once: a Split among them
+// by the phase its chain ends in, a corrective - a member itself or such an
+// end - by its complex pose, so a pose layered on correctives is reached
+// through the members those correctives combine. False when nothing was
+// added.
+bool addMemberCorrectivePoses(const Context& ctx, const PidMap& correctiveToDefinition, PidToPid& chainEnds, PidSet& members) {
+    bool widened = false;
+    auto frontier = impl::makeHashed<PidSet>(ctx.alloc);
+    frontier.insert(members.begin(), members.end());
+    while (!frontier.empty()) {
+        auto added = impl::makeHashed<PidSet>(ctx.alloc);
+        for (PidSet::const_iterator it = frontier.begin(); it != frontier.end(); ++it) {
+            const auto end = splitChainEnd(ctx, chainEnds, *it);
+            const auto inner = correctiveToDefinition.find(end);
+            if (inner == correctiveToDefinition.end()) {
+                if (!isNull(end) && members.insert(end).second) {
+                    widened = true;
+                }
+                continue;
+            }
+            const auto innerMembers = complexPoseMembers(ctx, inner->second);
+            for (PidSet::const_iterator member = innerMembers.begin(); member != innerMembers.end(); ++member) {
+                if (members.insert(*member).second) {
+                    added.insert(*member);
+                    widened = true;
+                }
+            }
+        }
+        frontier = std::move(added);
+    }
+    return widened;
+}
+
+// A PSD control's output is the phase it drives, which must belong to a
+// corrective; its inputs must reach the complex pose of the definition that
+// corrective belongs to.
+void checkPSDControlsFrame(const Context& ctx,
+                           Reporter& reporter,
+                           const Frame& frame,
+                           const PidMap& correctiveToDefinition,
+                           const PidToPid& drivenByControl,
+                           PidToPid& chainEnds) {
+    if (!holdsWholeAsset(ctx)) {
+        return;
+    }
+    const dna3::Fragment& f = *frame.fragment;
+    const PidToPid& phaseOwners = ctx.phaseOwners();
+    for (const auto chunk : frame.chunkIds) {
+        if (!(reporter.keepWalking())) {
+            break;
+        }
+        if (!unitAdmitted(ctx, frame, dna3::units::psdControlIdTable, chunk)) {
+            continue;
+        }
+        const auto controls = f.psdControls(chunk);
+        const auto ids = controls.ids();
+        const auto inputLists = controls.inputControlIds();
+        const auto length = ids.length();
+        for (LengthType i = 0; i < length && reporter.keepWalking(); ++i) {
+            const auto control = ids[i];
+            if (isNull(control) || !objectAdmitted(ctx, control)) {
+                continue;
+            }
+            const auto driven = drivenByControl.find(control);
+            if (driven == drivenByControl.end()) {
+                continue;
+            }
+            const PersistentId& output = driven->second;
+            if (ownerTypeOf(ctx, phaseOwners, output) != dna3::ExpressionType::Invalid &&
+                !ownerIsCorrective(ctx, phaseOwners, correctiveToDefinition, chainEnds, output)) {
+                Issue issue = makeIssue(IssueCode::PSDControlOutputType, chunk, nullptr);
+                issue.object = control;
+                issue.reference = output;
+                issue.index = i;
+                reporter.report(issue);
+                continue;
+            }
+            const auto definition = correctiveToDefinition.find(splitChainEnd(ctx, chainEnds, output));
+            if (definition == correctiveToDefinition.end()) {
+                continue;
+            }
+            // Inputs are CONTROL ids, validated through the expression each
+            // drives. At least one must reach the derived definition's
+            // complex-pose member set - directly, at the end of the Split chain
+            // it drives, or through a corrective that chain ends in whose own
+            // complex pose the derived pose contains. Controls driving no expression
+            // abstain (rigs may author no expressions at all). The set is
+            // widened through its member correctives only when the pose's
+            // own members vouch for no input.
+            auto members = complexPoseMembers(ctx, definition->second);
+            const auto inputs = impl::rowOf(inputLists, i);
+            const auto numInputs = inputs.length();
+            if (!members.empty() && numInputs != 0u) {
+                bool found = false;
+                bool validated = false;
+                for (bool widened = false; !found;) {
+                    for (LengthType k = 0; k < numInputs && !found; ++k) {
+                        const auto drivenIt = drivenByControl.find(inputs[k]);
+                        if (drivenIt == drivenByControl.end()) {
+                            continue;
+                        }
+                        validated = true;
+                        const PersistentId& drivenPhase = drivenIt->second;
+                        if (members.count(drivenPhase) != 0u) {
+                            found = true;
+                            break;
+                        }
+                        const auto* inputSlot = findPhase(ctx, drivenPhase);
+                        if (inputSlot == nullptr || functionTypeAt(ctx, *inputSlot) != dna3::ExpressionFunctionType::Split) {
+                            continue;
+                        }
+                        const auto splitInputs = inputsAt(ctx, *inputSlot);
+                        if (splitInputs.length() == 0u) {
+                            continue;
+                        }
+                        // A chain that resolves nowhere reaches nothing, a null member included.
+                        const auto reached = splitChainEnd(ctx, chainEnds, splitInputs[0]);
+                        if (isNull(reached)) {
+                            continue;
+                        }
+                        if (members.count(reached) != 0u) {
+                            found = true;
+                            break;
+                        }
+                        if (!ownerIsCorrective(ctx, phaseOwners, correctiveToDefinition, chainEnds, reached)) {
+                            continue;
+                        }
+                        const auto sourceDefinition = correctiveToDefinition.find(reached);
+                        if (sourceDefinition == correctiveToDefinition.end()) {
+                            continue;
+                        }
+                        const auto sourceMembers = complexPoseMembers(ctx, sourceDefinition->second);
+                        if (sourceMembers.empty()) {
+                            continue;
+                        }
+                        bool contained = true;
+                        for (PidSet::const_iterator it = sourceMembers.begin(); it != sourceMembers.end(); ++it) {
+                            if (members.count(*it) == 0u) {
+                                contained = false;
+                                break;
+                            }
+                        }
+                        found = contained;
+                    }
+                    if (found || !validated || widened ||
+                        !addMemberCorrectivePoses(ctx, correctiveToDefinition, chainEnds, members)) {
+                        break;
+                    }
+                    widened = true;
+                }
+                if (validated && !found) {
+                    Issue issue = makeIssue(IssueCode::PSDControlDefinitionAgreement, chunk, "inputControlIds");
+                    issue.object = control;
+                    issue.reference =
+                        idAt(fragmentAt(ctx, definition->second).psdDefinitions().ids(), definition->second.ordinal);
+                    issue.index = i;
+                    reporter.report(issue);
+                }
+            }
+        }
+    }
+}
+
+}  // namespace
+
+void checkPSDTopology(const Context& ctx, Reporter& reporter) {
+    // The reverse lookup in frame and table order, first sighting kept, so
+    // the derivation agrees with psdDefinitionOf: driving control -> driven
+    // phase.
+    const PidMap& correctiveToDefinition = ctx.expressionIndex().correctiveToDefinition;
+    auto drivenByControl = impl::makeHashed<PidToPid>(ctx.alloc);
+    auto chainEnds = impl::makeHashed<PidToPid>(ctx.alloc);
+    for (std::size_t fx = 0; fx < ctx.frames.size(); ++fx) {
+        const auto phases = ctx.frames[fx].fragment->expressionPhases();
+        const auto ids = phases.ids();
+        const auto driving = phases.drivingControlIds();
+        const auto numEntries = ids.length() < driving.length() ? ids.length() : driving.length();
+        for (LengthType i = 0; i < numEntries; ++i) {
+            if (!isNull(driving[i]) && !isNull(ids[i])) {
+                drivenByControl.emplace(driving[i], ids[i]);
+            }
+        }
+    }
+    for (std::size_t fx = 0; fx < ctx.frames.size() && reporter.keepWalking(); ++fx) {
+        reporter.setFrame(*ctx.frames[fx].fragment);
+        checkPSDDefinitionsFrame(ctx, reporter, ctx.frames[fx]);
+        checkPSDControlsFrame(ctx, reporter, ctx.frames[fx], correctiveToDefinition, drivenByControl, chainEnds);
+    }
+}
+
+void checkControls(const Context& ctx, Reporter& reporter) {
+    if (!holdsWholeAsset(ctx)) {
+        return;
+    }
+    auto driven = impl::makeHashed<PidSet>(ctx.alloc);
+    bool mappingsAuthored = false;
+    for (std::size_t fx = 0; fx < ctx.frames.size(); ++fx) {
+        for (const auto chunk : ctx.frames[fx].chunkIds) {
+            const auto entries = ctx.frames[fx].fragment->guiToRawMappings(chunk).mappings();
+            const auto entryLength = entries.length();
+            mappingsAuthored = mappingsAuthored || entryLength != 0u;
+            for (LengthType m = 0; m < entryLength; ++m) {
+                if (!isNull(entries[m].rawControlId)) {
+                    driven.insert(entries[m].rawControlId);
+                }
+            }
+        }
+    }
+    if (!mappingsAuthored) {
+        return;
+    }
+    for (std::size_t fx = 0; fx < ctx.frames.size() && reporter.keepWalking(); ++fx) {
+        const dna3::Fragment& f = *ctx.frames[fx].fragment;
+        reporter.setFrame(f);
+        for (const auto chunk : ctx.frames[fx].chunkIds) {
+            if (!(reporter.keepWalking())) {
+                break;
+            }
+            if (!unitAdmitted(ctx, ctx.frames[fx], dna3::units::rawControlIdTable, chunk)) {
+                continue;
+            }
+            const auto ids = f.rawControls(chunk).ids();
+            forEachAdmittedSlot(ctx, reporter, ids, ids.length(), [&](LengthType i) {
+                if (!isNull(ids[i]) && driven.count(ids[i]) == 0u) {
+                    Issue issue = makeIssue(IssueCode::OrphanRawControl, chunk, nullptr);
+                    issue.severity = Severity::Warning;
+                    issue.object = ids[i];
+                    issue.index = i;
+                    reporter.report(issue);
+                }
+            });
+        }
+    }
+}
+
+namespace {
+
+// Whether the closure reports a mapping cell active at the LODs `mapping`
+// holds naming a control active at the LODs `control` holds.
+bool closureReports(const dna3::LODSet& mapping, const dna3::LODSet& control) {
+    std::uint32_t outside = 0u;
+    return !impl::anyLOD(control) || impl::lowestLODOutside(mapping, control, &outside);
+}
+
+// One control cell of a mapping entry of unit `chunk`: a control of the
+// cell's kind stored in another unit reports, unless the closure reports
+// the cell - where `closure`, the mapping's activity, is checked (not null):
+// the control is active at no LOD, or not at every LOD the mapping is.
+void checkGUIToRawMappingCell(const Context& ctx,
+                              Reporter& reporter,
+                              const dna3::LODSet* closure,
+                              PersistentId control,
+                              n2io::ObjectType type,
+                              std::uint32_t chunk,
+                              const char* field,
+                              PersistentId mapping,
+                              LengthType index) {
+    if (control.objectType() != type) {
+        return;
+    }
+    const ActivityMap& activity = ctx.activity();
+    const auto found = activity.find(control);
+    if (found == activity.end()) {
+        return;
+    }
+    const n2io::UnitId controlUnit = found->second.unit;
+    if (controlUnit == chunk) {
+        return;
+    }
+    if (closure != nullptr && closureReports(*closure, found->second.set)) {
+        return;
+    }
+    Issue issue = makeIssue(IssueCode::GUIToRawMappingUnitMismatch, chunk, field);
+    issue.object = mapping;
+    issue.reference = control;
+    issue.index = index;
+    issue.measure = static_cast<float>(controlUnit);
+    reporter.report(issue);
+}
+
+}  // namespace
+
+void checkGUIToRawMappings(const Context& ctx, Reporter& reporter) {
+    const bool placement = ctx.config.selects(IssueType::LODClosure);
+    const bool bands = ctx.config.selects(IssueType::Uniqueness);
+    impl::GUIToRawRuns runs{impl::GUIToRawRuns::Earlier::Every, ctx.alloc};
+    if (bands) {
+        LengthType longest = 0;
+        for (const Frame& frame : ctx.frames) {
+            for (const auto chunk : frame.chunkIds) {
+                if (unitAdmitted(ctx, frame, dna3::units::guiToRawMapping, chunk)) {
+                    longest = std::max(longest, frame.fragment->guiToRawMappings(chunk).mappings().length());
+                }
+            }
+        }
+        runs.reserve(longest);
+    }
+    for (std::size_t fx = 0; fx < ctx.frames.size() && reporter.keepWalking(); ++fx) {
+        const Frame& frame = ctx.frames[fx];
+        const dna3::Fragment& f = *frame.fragment;
+        reporter.setFrame(f);
+        for (const auto chunk : frame.chunkIds) {
+            if (!reporter.keepWalking()) {
+                break;
+            }
+            if (!unitAdmitted(ctx, frame, dna3::units::guiToRawMapping, chunk)) {
+                continue;
+            }
+            const dna3::LODSet placed = entryActivity(frame, chunk);
+            const dna3::LODSet* closure = impl::anyLOD(placed) && ctx.setsChecked ? &placed : nullptr;
+            const auto entries = f.guiToRawMappings(chunk).mappings();
+            const auto entryLength = entries.length();
+            if (bands) {
+                runs.clear(entryLength);
+            }
+            for (LengthType m = 0; m < entryLength && reporter.keepWalking(); ++m) {
+                const dna3::GUIToRawMapping entry = entries[m];
+                if (placement) {
+                    checkGUIToRawMappingCell(ctx,
+                                             reporter,
+                                             closure,
+                                             entry.guiControlId,
+                                             dna3::objects::GUIControl,
+                                             chunk,
+                                             "guiControlId",
+                                             entry.guiId,
+                                             m);
+                    checkGUIToRawMappingCell(ctx,
+                                             reporter,
+                                             closure,
+                                             entry.rawControlId,
+                                             dna3::objects::RawControl,
+                                             chunk,
+                                             "rawControlId",
+                                             entry.guiId,
+                                             m);
+                }
+                if (bands) {
+                    runs.keep(m, entry);
+                }
+            }
+            if (bands && reporter.keepWalking()) {
+                runs.check([&](IssueCode code, LengthType m, LengthType other) {
+                    reporter.report(impl::guiToRawBandIssue(code, chunk, entries[m], m, other));
+                    return reporter.keepWalking();
+                });
+            }
+        }
+    }
+}
+
+namespace {
+
+bool isDrivingControl(n2io::ObjectType type) {
+    return type == dna3::objects::RawControl || type == dna3::objects::PSDControl || type == dna3::objects::MLControl ||
+           type == dna3::objects::RBFControl || type == dna3::objects::ExtensionControl;
+}
+
+void checkControlCell(const Context& ctx,
+                      Reporter& reporter,
+                      PersistentId ref,
+                      std::uint32_t chunk,
+                      const char* field,
+                      PersistentId object,
+                      LengthType index,
+                      LengthType subIndex) {
+    if (isNull(ref) || isDrivingControl(ref.objectType()) || ctx.defined.count(ref) == 0u) {
+        return;
+    }
+    Issue issue = makeIssue(IssueCode::ControlReferenceTargetMismatch, chunk, field);
+    issue.object = object;
+    issue.reference = ref;
+    issue.index = index;
+    issue.subIndex = subIndex;
+    reporter.report(issue);
+}
+
+void checkControlColumn(const Context& ctx,
+                        Reporter& reporter,
+                        n2io::Buffer<const PersistentId> ids,
+                        std::uint32_t chunk,
+                        const char* field,
+                        PersistentId object,
+                        LengthType index) {
+    const auto length = ids.length();
+    for (LengthType k = 0; k < length && reporter.keepWalking(); ++k) {
+        checkControlCell(ctx, reporter, ids[k], chunk, field, object, index, k);
+    }
+}
+
+template<class TView>
+void checkConstraintControls(const Context& ctx, Reporter& reporter, std::uint32_t chunk, const TView& view, const char* field) {
+    const auto ids = view.ids();
+    const auto controls = view.targetWeightControlIds();
+    forEachAdmittedSlot(ctx, reporter, ids, controls.length(), [&](LengthType c) {
+        checkControlColumn(ctx, reporter, controls[c], chunk, field, idAt(ids, c), c);
+    });
+}
+
+void checkControlReferencesFrame(const Context& ctx, Reporter& reporter, const Frame& frame) {
+    const dna3::Fragment& f = *frame.fragment;
+    const auto admitted = [&](n2io::UnitType unit, std::uint32_t chunk) { return unitAdmitted(ctx, frame, unit, chunk); };
+    if (admitted(dna3::units::expressionPhaseIdTable, 0u)) {
+        const auto phases = f.expressionPhases();
+        const auto ids = phases.ids();
+        const auto driving = phases.drivingControlIds();
+        forEachAdmittedSlot(ctx, reporter, ids, driving.length(), [&](LengthType p) {
+            checkControlCell(ctx, reporter, driving[p], 0u, "expressionPhases.drivingControlIds", idAt(ids, p), p, 0u);
+        });
+    }
+    for (const auto chunk : frame.chunkIds) {
+        if (!(reporter.keepWalking())) {
+            break;
+        }
+        if (admitted(dna3::units::psdControlIdTable, chunk)) {
+            const auto controls = f.psdControls(chunk);
+            const auto ids = controls.ids();
+            const auto inputs = controls.inputControlIds();
+            forEachAdmittedSlot(ctx, reporter, ids, inputs.length(), [&](LengthType c) {
+                checkControlColumn(ctx, reporter, inputs[c], chunk, "psdControls.inputControlIds", idAt(ids, c), c);
+            });
+        }
+        if (admitted(dna3::units::deltaBlock, chunk)) {
+            const auto blocks = f.deltaBlocks(chunk).blocks();
+            const auto length = blocks.length();
+            for (LengthType b = 0; b < length && reporter.keepWalking(); ++b) {
+                if (!objectAdmitted(ctx, blocks[b].deltaGroupId())) {
+                    continue;
+                }
+                checkControlColumn(ctx,
+                                   reporter,
+                                   blocks[b].controlIds(),
+                                   chunk,
+                                   "deltaBlocks.controlIds",
+                                   blocks[b].deltaGroupId(),
+                                   b);
+            }
+        }
+        if (admitted(dna3::units::rbfPoseIdTable, chunk)) {
+            const auto poses = f.rbfPoses(chunk);
+            const auto ids = poses.ids();
+            const auto inputs = poses.inputControlIds();
+            forEachAdmittedSlot(ctx, reporter, ids, inputs.length(), [&](LengthType p) {
+                checkControlColumn(ctx, reporter, inputs[p], chunk, "rbfPoses.inputControlIds", idAt(ids, p), p);
+            });
+        }
+        if (admitted(dna3::units::blendShapeChannelIdTable, chunk)) {
+            const auto channels = f.blendShapeChannels(chunk);
+            const auto ids = channels.ids();
+            const auto controlIds = channels.controlIds();
+            forEachAdmittedSlot(ctx, reporter, ids, controlIds.length(), [&](LengthType c) {
+                checkControlCell(ctx, reporter, controlIds[c], chunk, "blendShapeChannels.controlIds", idAt(ids, c), c, 0u);
+            });
+        }
+        if (admitted(dna3::units::animatedMapMapping, chunk) && ctx.nullAdmitted) {
+            const auto entries = f.animatedMapMappings(chunk).mappings();
+            const auto length = entries.length();
+            for (LengthType m = 0; m < length && reporter.keepWalking(); ++m) {
+                checkControlCell(ctx,
+                                 reporter,
+                                 entries[m].controlId,
+                                 chunk,
+                                 "animatedMapMappings.controlId",
+                                 PersistentId{},
+                                 m,
+                                 0u);
+            }
+        }
+        if (admitted(dna3::units::mlGather, chunk)) {
+            const auto gathers = f.mlGathers(chunk).gathers();
+            const auto length = gathers.length();
+            for (LengthType i = 0; i < length && reporter.keepWalking(); ++i) {
+                if (!objectAdmitted(ctx, gathers[i].mlOperationId())) {
+                    continue;
+                }
+                checkControlColumn(ctx,
+                                   reporter,
+                                   gathers[i].inputControlIds(),
+                                   chunk,
+                                   "mlGathers.inputControlIds",
+                                   gathers[i].mlOperationId(),
+                                   i);
+            }
+        }
+        if (admitted(dna3::units::transformConstraintIdTable, chunk)) {
+            checkConstraintControls(ctx,
+                                    reporter,
+                                    chunk,
+                                    f.transformConstraints(chunk),
+                                    "transformConstraints.targetWeightControlIds");
+        }
+        if (admitted(dna3::units::directionConstraintIdTable, chunk)) {
+            checkConstraintControls(ctx,
+                                    reporter,
+                                    chunk,
+                                    f.directionConstraints(chunk),
+                                    "directionConstraints.targetWeightControlIds");
+        }
+    }
+}
+
+}  // namespace
+
+void checkControlReferences(const Context& ctx, Reporter& reporter) {
+    for (std::size_t fx = 0; fx < ctx.frames.size() && reporter.keepWalking(); ++fx) {
+        const dna3::Fragment& f = *ctx.frames[fx].fragment;
+        reporter.setFrame(f);
+        checkControlReferencesFrame(ctx, reporter, ctx.frames[fx]);
+    }
+}
+
+}  // namespace validation
+
+}  // namespace dna3algo

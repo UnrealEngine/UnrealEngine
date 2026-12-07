@@ -3,6 +3,7 @@
 #pragma once
 
 #include "trio/Defs.h"
+#include "trio/types/Status.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -20,9 +21,10 @@ public:
         @param size
             Number of bytes to read from stream.
         @return
-            Number of bytes read.
+            The verdict and the number of bytes read. Fewer bytes than requested with Status::Ok means the end of the
+            stream was reached; fewer bytes with any other status means the transfer failed after that many bytes.
     */
-    virtual std::size_t read(char* destination, std::size_t size) = 0;
+    virtual Result read(char* destination, std::size_t size) = 0;
     /**
         @brief Read bytes from this stream into the given stream.
         @param destination
@@ -30,9 +32,11 @@ public:
         @param size
             Number of bytes to read from stream.
         @return
-            Number of bytes read.
+            The verdict and the number of bytes the destination accepted. A destination that accepts nothing, or reports
+            a failure of its own, stops the transfer with Status::CounterpartStalled; its count is trusted only up to what
+            it was handed.
     */
-    virtual std::size_t read(Writable* destination, std::size_t size) = 0;
+    virtual Result read(Writable* destination, std::size_t size) = 0;
 
 protected:
     TRIOAPI_MEMBER virtual ~Readable();
@@ -47,9 +51,10 @@ public:
         @param size
             Number of bytes to write to the stream.
         @return
-            Number of bytes written.
+            The verdict and the number of bytes written. Fewer bytes than requested always carry a status other than
+            Status::Ok.
     */
-    virtual std::size_t write(const char* source, std::size_t size) = 0;
+    virtual Result write(const char* source, std::size_t size) = 0;
     /**
         @brief Writes bytes from the given stream to this stream.
         @param source
@@ -57,9 +62,11 @@ public:
         @param size
             Number of bytes to write to the stream.
         @return
-            Number of bytes written.
+            The verdict and the number of bytes the source delivered. A source that delivers nothing, or reports a
+            failure of its own, stops the transfer with Status::CounterpartStalled; its count is trusted only up to what
+            it was handed.
     */
-    virtual std::size_t write(Readable* source, std::size_t size) = 0;
+    virtual Result write(Readable* source, std::size_t size) = 0;
 
 protected:
     TRIOAPI_MEMBER virtual ~Writable();
@@ -70,15 +77,19 @@ public:
     /**
         @brief Get the current position in the stream.
         @return
-            Position in the stream relative to it's start, with 0 denoting the start position.
+            Position in the stream relative to its start, with 0 denoting the start position.
     */
     virtual std::uint64_t tell() = 0;
     /**
         @brief Set the current position in the stream.
         @param position
-            Position in the stream relative to it's start, with 0 denoting the start position.
+            Position in the stream relative to its start, with 0 denoting the start position.
+        @return
+            Status::Ok, Status::NotOpen, Status::OutOfBounds for a position past the end, Status::SeekFailed when the
+            backing refuses the position, or Status::FlushFailed when a dirty view could not be written back before the move;
+            a refused seek leaves the position as it was.
     */
-    virtual void seek(std::uint64_t position) = 0;
+    virtual Result seek(std::uint64_t position) = 0;
 
 protected:
     TRIOAPI_MEMBER virtual ~Seekable();
@@ -88,8 +99,11 @@ class TRIOAPI_TYPE Openable {
 public:
     /**
         @brief Open access to the stream.
+        @return
+            Status::Ok, Status::AlreadyOpen, or Status::OpenFailed when the backing could not be opened. A file stream
+            whose backing opened but cannot be positioned (a pipe) stays open and reports Status::SeekFailed.
     */
-    virtual void open() = 0;
+    virtual Result open() = 0;
 
 protected:
     TRIOAPI_MEMBER virtual ~Openable();
@@ -99,8 +113,11 @@ class TRIOAPI_TYPE Closeable {
 public:
     /**
         @brief Close access to the stream.
+        @return
+            Status::Ok, or Status::FlushFailed when output still held back did not reach its destination; closing a
+            stream that is not open is Status::Ok.
     */
-    virtual void close() = 0;
+    virtual Result close() = 0;
 
 protected:
     TRIOAPI_MEMBER virtual ~Closeable();
@@ -128,8 +145,11 @@ class TRIOAPI_TYPE Buffered {
 public:
     /**
         @brief Flush the changes to filesystem.
+        @return
+            Status::Ok, or Status::FlushFailed; a stream with nothing held back, including one that is not open, is
+            Status::Ok.
     */
-    virtual void flush() = 0;
+    virtual Result flush() = 0;
 
 protected:
     TRIOAPI_MEMBER virtual ~Buffered();
@@ -139,8 +159,11 @@ class TRIOAPI_TYPE Resizable {
 public:
     /**
         @brief Resize file to the requested size.
+        @return
+            Status::Ok, or the outcome that refused it: Status::NotOpen, Status::NotWritable, Status::Overflow,
+            Status::FlushFailed, Status::ResizeFailed.
     */
-    virtual void resize(std::uint64_t size) = 0;
+    virtual Result resize(std::uint64_t size) = 0;
 
 protected:
     TRIOAPI_MEMBER virtual ~Resizable();

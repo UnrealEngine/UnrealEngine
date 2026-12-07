@@ -1,0 +1,212 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Misc/Optional.h"
+#include "Tasks/Task.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/WeakObjectPtr.h"
+
+#include "DNA3Image.h"
+#include "RL5Arrival.h"
+#include "RL5KeptAlive.h"
+#include "RL5MeshMapping.h"
+#include "RL5SharedRig.h"
+
+#include <dna3/Types.h>
+#include <n2io/PersistentId.h>
+#include <riglogic5/riglogic/CompiledUnits.h>
+#include <riglogic5/types/Status.h>
+
+class USkeletalMesh;
+
+// What the residency's fetches left: the verdict GetRig hands out, and the misses.
+struct FRL5FetchState
+{
+	ERL5ImageFetch Status = ERL5ImageFetch::Pending;
+	// A fetch was issued since the units were last unloaded; a taken result that unloaded clears it.
+	bool bFetched = false;
+	// The last fetch did not bring every unit, at MissedSeconds.
+	bool bMissed = false;
+	bool bMissLogged = false;
+	double MissedSeconds = 0.0;
+	// The first rig LOD of the window last fetched for.
+	FRL5RigLOD FirstLOD;
+};
+
+// The residency's one task in flight. Every task runs on a worker where the scheduler has one, inline on the launching
+// thread where it has none; a task behind a fetch where its reads land inside the issue: the locked image it is handed is
+// a token no task asks for again, so a task run inside its launch waits for nothing. Game thread.
+class FRL5ResidencyTask
+{
+public:
+	// A mesh a node's Bind named ahead of the rig: the task that makes the rig maps it too.
+	struct FClaimedMesh
+	{
+		TWeakObjectPtr<const USkeletalMesh> Mesh;
+		TSharedRef<const FRL5MeshCapture> Capture;
+	};
+
+	// The task that makes the rig: whole from FirstLOD to LODLimit's coarsest, each mesh told ahead of it mapped there.
+	struct FFirstUse
+	{
+		FRL5RigLOD FirstLOD;
+		// The residency's, held to the rig.
+		FDNA3LODLimit LODLimit;
+		// The residency's at the launch.
+		rl5::UnitRepresentation Representation = rl5::UnitRepresentation::Source;
+		// Of a streamed image, made at the issue of its fetch from the Required units alone, which the fetch leaves as they
+		// are: the gate's and the rig's. Empty for a whole image.
+		TArray<FRL5SharedRig::FFragmentLODs> FragmentLODs;
+		TArray<FClaimedMesh> Meshes;
+		// Parallel to Meshes once the rig is made.
+		TArray<TSharedRef<const FRL5MeshMapping>> Mappings;
+	};
+
+	struct FTaskRecord
+	{
+		// On the task's worker.
+		double TaskSeconds = 0.0;
+		// Of TaskSeconds, the reading of the rig's names: an arrival's behind its compile, a first use's behind the
+		// library's create.
+		double NamesSeconds = 0.0;
+		// The whole reads of the rig's names behind NamesSeconds: a first use's behind the rig it made, an arrival's behind
+		// pass Compile's every compiled id.
+		uint32 NumNamesReads = 0;
+		// Of TaskSeconds: the commit of the fetch the task was launched behind; a first use's units filter and the unit
+		// layout gate over it, its library's create, and its mappings of the meshes it was handed.
+		double CommitSeconds = 0.0;
+		double UnitLayoutSeconds = 0.0;
+		double CreateSeconds = 0.0;
+		double MappingsSeconds = 0.0;
+		uint64 NumBytesUnloaded = 0;
+		// Of the fetch the task was launched behind, as FDNA3FetchLock::Fetch hands them back: the units it asked its byte
+		// source to read, and their payload bytes.
+		uint32 NumUnitsFetched = 0;
+		uint64 NumBytesFetched = 0;
+		// One per FragmentLODsOf made for a first use: at the issue of its fetch.
+		uint32 NumFragmentLODsMade = 0;
+		// On the task that issued the fetch the task was launched behind; of it, the fragments' LODs and the units filter the
+		// fetch is asked through.
+		double IssueSeconds = 0.0;
+		double FilterSeconds = 0.0;
+		bool bIssuedOffTheGameThread = false;
+	};
+
+	struct FTaskResult
+	{
+		// Moved into the task at its launch and back here. Declared first: what the rest holds into the image's fragments
+		// ends ahead of it.
+		FDNA3FetchLock Locked;
+		// The task's Commit of the fetch it was launched behind, its first act; Done behind none. Not Done: nothing else ran.
+		n2io::ReadResult::Status Fetched = n2io::ReadResult::Status::Done;
+		dna3::Result ImageResult;
+		TSharedPtr<FRL5SharedRig> Rig;
+		rl5::Result RigResult;
+		TOptional<FFirstUse> FirstUse;
+		// Set for a task over a rig that stands: its result waits for a frame's end. Neither set: the task unloads alone.
+		TOptional<FRL5Arrival> Arrival;
+		bool bUnloaded = false;
+		// The task's start on its worker: the fetch wait stat's, and the record's.
+		uint64 StartCycles = 0;
+	#if WITH_DEV_AUTOMATION_TESTS
+		FTaskRecord TestRecord;
+	#endif
+
+		template <typename FWrite>
+		void ForTestRecord(FWrite&& Write)
+		{
+	#if WITH_DEV_AUTOMATION_TESTS
+			Write(TestRecord);
+	#endif
+		}
+	};
+
+	struct FRecord
+	{
+		// The tests' hold on the next launch's first task, which that launch takes: the issue behind a fetch, the task
+		// itself behind none; and the last issue task launched.
+		TOptional<UE::Tasks::FTaskEvent> LaunchHeld;
+		UE::Tasks::TTask<FTaskResult> LastIssue;
+		// The waits for a task in flight made on the game thread.
+		uint32 NumTaskWaitsOnTheGameThread = 0;
+	};
+
+	enum class ETask : uint8
+	{
+		FirstUse,
+		Arrival,
+		Unload,
+	};
+
+	// What a launch fetches ahead of the task: nothing, or the window of its first use or its arrival.
+	enum class EFetch : uint8
+	{
+		None,
+		Window,
+	};
+
+	// Where IssueFetch runs: inline at the launch, or on a worker where FDNA3FetchLock::Fetch may run off the game thread
+	// (a cooked game).
+	enum class EIssue : uint8
+	{
+		Inline,
+		OnAWorker,
+	};
+
+	explicit FRL5ResidencyTask(EIssue InIssue);
+	FRL5ResidencyTask(const FRL5ResidencyTask&) = delete;
+	FRL5ResidencyTask& operator=(const FRL5ResidencyTask&) = delete;
+
+	// Moves Locked into the task. Behind Window, OnFetched is made the image's ExpectFetch and Locked moves first into
+	// IssueFetch's task, issued as EIssue says; the task runs behind OnFetched and that task's end, no frame's end between
+	// the reads and it, and none polling them. Configuration: the residency's, copied into the task.
+	void Launch(FDNA3FetchLock&& Locked, EFetch Fetched, TOptional<FFirstUse>&& FirstUse, TOptional<FRL5Arrival>&& Arrival, const FRL5Configuration& Configuration);
+	// From the launch to the take, or the hand-off, that ends what it made.
+	bool IsInFlight() const;
+	// From the task's end on its worker to its take; a true answer stands until then.
+	RL5MODULE_API bool IsComplete() const;
+	ETask GetTaskInFlight() const;
+	// The ended task's result, ahead of its take.
+	RL5MODULE_API const FTaskResult& GetResult();
+	// The ended task's result; none is in flight behind it.
+	FTaskResult Take();
+	// The task in flight, none left here.
+	UE::Tasks::TTask<FTaskResult> HandOff();
+	// Returns once the task in flight, if one is, has ended - one behind a fetch once its issue has ended and its reads
+	// have landed; a task not yet started may run here, on the calling thread.
+	void Wait();
+	// At the last launch: its clock, and whether it was behind a fetch.
+	uint64 GetLaunchCycles() const;
+	bool IsBehindAFetch() const;
+	static uint64 ResidentSizeOf(const FDNA3LockedImage& Locked);
+
+private:
+	friend struct FRL5SharedRigsTestSeam;
+
+	template <typename FWrite>
+	void ForTestRecord(FWrite&& Write)
+	{
+#if WITH_DEV_AUTOMATION_TESTS
+		Write(TestRecord);
+#endif
+	}
+
+	static FTaskResult Run(FTaskResult&& Handed, const FRL5Configuration& Configuration);
+	static FTaskResult RunFirstUse(FTaskResult&& Result, FFirstUse&& FirstUse, const FRL5Configuration& Configuration);
+	static FTaskResult RunArrival(FTaskResult&& Result, FRL5Arrival&& Arrival, const FRL5Configuration& Configuration);
+	static FTaskResult RunUnload(FTaskResult&& Result);
+	// The locked image's holder: what the window of Handed's arrival adds to its rig's, from the rig's fragment LODs, or the
+	// window of its first use from the image under Configuration's composition; then the Fetch of it.
+	static FTaskResult IssueFetch(FTaskResult&& Handed, const FRL5Configuration& Configuration, UE::Tasks::FTaskEvent OnFetched);
+
+	UE::Tasks::TTask<FTaskResult> Task;
+	ETask TaskInFlight = ETask::FirstUse;
+	EIssue Issue = EIssue::Inline;
+	uint64 LaunchCycles = 0;
+	bool bBehindAFetch = false;
+#if WITH_DEV_AUTOMATION_TESTS
+	FRecord TestRecord;
+#endif
+};

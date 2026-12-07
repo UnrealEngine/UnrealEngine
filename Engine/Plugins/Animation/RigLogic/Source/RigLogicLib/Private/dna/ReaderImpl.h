@@ -527,7 +527,7 @@ ReaderImpl<TReaderBase>::getMeshBlendShapeChannelMappingIndicesForLOD(std::uint1
 template<class TReaderBase>
 inline Vector3 ReaderImpl<TReaderBase>::getNeutralJointTranslation(std::uint16_t index) const {
     const auto& translations = dna.definition.neutralJointTranslations;
-    if (index < translations.xs.size()) {
+    if (index < translations.size()) {
         return {translations.xs[index], translations.ys[index], translations.zs[index]};
     }
     return {};

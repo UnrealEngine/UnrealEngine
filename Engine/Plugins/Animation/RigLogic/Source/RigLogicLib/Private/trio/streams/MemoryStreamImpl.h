@@ -3,7 +3,6 @@
 #pragma once
 
 #include "trio/streams/MemoryStream.h"
-#include "trio/streams/StreamStatus.h"
 #include "trio/types/Aliases.h"
 
 #include <pma/TypeDefs.h>
@@ -25,15 +24,15 @@ class MemoryStreamImpl : public MemoryStream {
 public:
     MemoryStreamImpl(std::size_t initialSize, MemoryResource* memRes_);
 
-    void open() override;
-    void close() override;
+    Result open() override;
+    Result close() override;
     std::uint64_t tell() override;
-    void seek(std::uint64_t position_) override;
+    Result seek(std::uint64_t position_) override;
     std::uint64_t size() override;
-    std::size_t read(char* destination, std::size_t size) override;
-    std::size_t read(Writable* destination, std::size_t size) override;
-    std::size_t write(const char* source, std::size_t size) override;
-    std::size_t write(Readable* source, std::size_t size) override;
+    Result read(char* destination, std::size_t size) override;
+    Result read(Writable* destination, std::size_t size) override;
+    Result write(const char* source, std::size_t size) override;
+    Result write(Readable* source, std::size_t size) override;
     const char* mappedData() override;
     std::uint64_t mappedOffset() override;
     std::size_t mappedSize() override;
@@ -41,7 +40,6 @@ public:
     MemoryResource* getMemoryResource();
 
 private:
-    StreamStatus status;
     pma::Vector<char> buffer;
     std::size_t position;
     MemoryResource* memRes;

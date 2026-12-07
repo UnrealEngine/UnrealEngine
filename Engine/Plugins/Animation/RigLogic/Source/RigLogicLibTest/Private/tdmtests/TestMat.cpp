@@ -152,6 +152,23 @@ TEST(MatTestConstruction, ConstructIdentityMat) {
     ASSERT_EQ(m[3], tdm::vec4<int>(0, 0, 0, 1));
 }
 
+// A narrowing conversion: a float matrix from double rows, and from a double matrix.
+TEST(MatTestConstruction, ConstructFromNarrowerRowsAndMat) {
+    const tdm::vec3<double> x{1.0, 0.25, -3.0};
+    const tdm::vec3<double> y{0.1, 2.0, 0.5};
+    const tdm::vec3<double> z{-1.0e-3, 4.0, 7.5};
+    const tdm::fmat3 fromRows{x, y, z};
+    ASSERT_EQ(fromRows[0], tdm::fvec3(1.0f, 0.25f, -3.0f));
+    ASSERT_EQ(fromRows[1], tdm::fvec3(0.1f, 2.0f, 0.5f));
+    ASSERT_EQ(fromRows[2], tdm::fvec3(-1.0e-3f, 4.0f, 7.5f));
+    const tdm::mat3<double> wide{x, y, z};
+    const tdm::fmat3 converted{wide};
+    ASSERT_EQ(converted, fromRows);
+    tdm::fmat3 assigned;
+    assigned = wide;
+    ASSERT_EQ(assigned, fromRows);
+}
+
 namespace {
 
 class MatTestOperators : public ::testing::Test {
@@ -165,11 +182,12 @@ protected:
         m = tdm::mat4<int>{v1, v2, v3, v4};
         m_rev = tdm::mat4<int>{v4, v3, v2, v1};
 
-        invertible = tdm::mat4<int>{
-            tdm::vec4<int>{2, 3, 1,  5},
-            tdm::vec4<int>{1, 0, 3,  1},
-            tdm::vec4<int>{0, 2, -3, 2},
-            tdm::vec4<int>{0, 2, 3,  1}
+        // Unimodular over small integers: its inverse is exact in float, so its quotients are exact.
+        invertible = tdm::mat4<float>{
+            tdm::vec4<float>{2.0f, 3.0f, 1.0f,  5.0f},
+            tdm::vec4<float>{1.0f, 0.0f, 3.0f,  1.0f},
+            tdm::vec4<float>{0.0f, 2.0f, -3.0f, 2.0f},
+            tdm::vec4<float>{0.0f, 2.0f, 3.0f,  1.0f}
         };
     }
 
@@ -180,10 +198,8 @@ protected:
     tdm::vec4<int> v4;
     tdm::mat4<int> m;
     tdm::mat4<int> m_rev;
-    tdm::mat4<int> invertible;
+    tdm::mat4<float> invertible;
 };
-
-}  // namespace
 
 TEST_F(MatTestOperators, AssignMat) {
     tdm::vec4<long int> v{4};
@@ -513,18 +529,16 @@ TEST_F(MatTestOperators, TestDivideMatMat) {
 }
 
 TEST_F(MatTestOperators, TestDivideMatVec) {
-    tdm::vec4<int> v{2, 3, 4, 5};
+    tdm::vec4<float> v{2.0f, 3.0f, 4.0f, 5.0f};
     auto res = invertible / v;
-    ASSERT_EQ(res, tdm::vec4<int>(-176, -87, 20, 119));
+    ASSERT_EQ(res, tdm::vec4<float>(-176.0f, -87.0f, 20.0f, 119.0f));
 }
 
 TEST_F(MatTestOperators, TestDivideVecMat) {
-    tdm::vec4<int> v{2, 3, 4, 5};
+    tdm::vec4<float> v{2.0f, 3.0f, 4.0f, 5.0f};
     auto res = v / invertible;
-    ASSERT_EQ(res, tdm::vec4<int>(-5, 12, 9, 0));
+    ASSERT_EQ(res, tdm::vec4<float>(-5.0f, 12.0f, 9.0f, 0.0f));
 }
-
-namespace {
 
 class MatTestMembers : public ::testing::Test {
 protected:
@@ -543,8 +557,6 @@ protected:
     tdm::vec4<int> v4;
     tdm::mat4<int> m;
 };
-
-}  // namespace
 
 TEST_F(MatTestMembers, TestRow) {
     ASSERT_EQ(m.row(0), v1);
@@ -582,29 +594,6 @@ TEST_F(MatTestMembers, TestSubMatNonSquare) {
     ASSERT_EQ(sm3[2], tdm::vec4<int>(13, 14, 15, 16));
 }
 
-TEST_F(MatTestMembers, TestApplyMat3) {
-    std::size_t count{};
-    tdm::mat3<int> m1{
-        tdm::vec3<int>{1, 2, 3},
-        tdm::vec3<int>{4, 5, 6},
-        tdm::vec3<int>{7, 8, 9}
-    };
-    m1.apply([&](tdm::mat3<int>::row_type& row, tdm::dim_t /*unused*/) {
-        ASSERT_EQ(row, m1[count]);
-        ++count;
-    });
-    ASSERT_EQ(count, 3u);
-}
-
-TEST_F(MatTestMembers, TestApplyMat4) {
-    std::size_t count{};
-    m.apply([&](tdm::mat4<int>::row_type& row, tdm::dim_t /*unused*/) {
-        ASSERT_EQ(row, m[count]);
-        ++count;
-    });
-    ASSERT_EQ(count, 4u);
-}
-
 TEST_F(MatTestMembers, TestTranspose) {
     auto m_copy = m;
     m.transpose();
@@ -613,3 +602,5 @@ TEST_F(MatTestMembers, TestTranspose) {
     ASSERT_EQ(m[2], m_copy.column(2));
     ASSERT_EQ(m[3], m_copy.column(3));
 }
+
+}  // namespace

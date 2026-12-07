@@ -14,15 +14,20 @@
 #include <trio/streams/FileStream.h>
 #include <trio/streams/MemoryMappedFileStream.h>
 #include <trio/streams/MemoryStream.h>
+#include <trio/types/Status.h>
 
 namespace rdf {
 
 using sc::Status;
 using sc::StatusCode;
+// The stream verdict beside the rdf Status it is reported through; the name is the one the Python module uses
+using StreamStatus = trio::Status;
 using trio::BoundedIOStream;
 using trio::FileStream;
 using trio::MemoryMappedFileStream;
 using trio::MemoryStream;
+using trio::Result;
+using trio::statusName;
 
 using av::ArrayView;
 using av::ConstArrayView;

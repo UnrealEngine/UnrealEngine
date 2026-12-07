@@ -24,7 +24,7 @@ public:
     };
 
 public:
-    explicit JointFilter(MemoryResource* memRes_);
+    JointFilter(MemoryResource* memRes_, bool* malformed_);
     void configure(std::uint16_t jointCount, UnorderedSet<std::uint16_t> allowedJointIndices, Option option_ = Option::All);
     void apply(RawDefinition& dest);
     void apply(RawBehavior& dest);
@@ -42,6 +42,7 @@ private:
     UnorderedMap<std::uint16_t, std::uint16_t> remappedIndices;
     Option option;
     std::uint16_t rootJointIndex;
+    bool* malformed;
 };
 
 }  // namespace dna

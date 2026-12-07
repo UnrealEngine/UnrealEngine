@@ -1,0 +1,16 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "riglogic5/compiledunits/CompiledUnitsInstantiations.h"
+
+namespace n2io {
+
+template OperationResult
+resize<rl5::impl::CompiledUnitsDelta>(ResidentImage*, AbsOffType, const LengthType*, LengthType, Propagation);
+template OperationResult insert<rl5::impl::CompiledUnitsDelta>(ResidentImage*, AbsOffType, LengthType, LengthType, Propagation);
+template OperationResult remove<rl5::impl::CompiledUnitsDelta>(ResidentImage*, AbsOffType, LengthType, LengthType, Propagation);
+template OperationResult
+move<rl5::impl::CompiledUnitsDelta>(ResidentImage*, AbsOffType, LengthType, AbsOffType, LengthType, LengthType, Propagation);
+template OperationResult
+copy<rl5::impl::CompiledUnitsDelta>(ResidentImage*, AbsOffType, LengthType, AbsOffType, LengthType, LengthType, Propagation);
+
+}  // namespace n2io

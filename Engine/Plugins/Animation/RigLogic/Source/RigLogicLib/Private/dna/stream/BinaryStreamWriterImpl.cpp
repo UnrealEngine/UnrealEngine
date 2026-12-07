@@ -10,6 +10,10 @@
 #include "dna/stream/BinaryStreamReaderImpl.h"
 #include "dna/stream/JSONStreamReaderImpl.h"
 
+#include <terse/archives/binary/OutputArchive.h>
+#include <trio/types/Status.h>
+#include <trio/utils/FailurePreservingStreamWrapper.h>
+
 #ifdef _MSC_VER
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
@@ -42,15 +46,26 @@ void BinaryStreamWriter::destroy(BinaryStreamWriter* instance) {
 BinaryStreamWriterImpl::BinaryStreamWriterImpl(BoundedIOStream* stream_, MemoryResource* memRes_) :
     BaseImpl{UnknownLayerPolicy::Preserve, UpgradeFormatPolicy::Allowed, memRes_},
     WriterImpl{memRes_},
-    stream{stream_},
-    archive{stream_} {
+    stream{stream_} {
 }
 
 void BinaryStreamWriterImpl::write() {
-    stream->open();
-    archive << dna;
-    archive.sync();
-    stream->close();
+    status.reset();
+    stream.reset();
+    // A stream the caller opened is written through from its position and closed, like one this open opened: that open
+    // is no failure of this write
+    if (stream.open().status == trio::Status::AlreadyOpen) {
+        stream.reset();
+    }
+    if (stream.failure() == trio::Status::Ok) {
+        terse::BinaryOutputArchive<trio::FailurePreservingStreamWrapper> archive{&stream};
+        archive << dna;
+        archive.sync();
+    }
+    stream.close();
+    if (stream.failure() != trio::Status::Ok) {
+        status.set(IOError, trio::statusName(stream.failure()));
+    }
 }
 
 void BinaryStreamWriterImpl::setFrom(const BinaryStreamReader* source,

@@ -3,10 +3,13 @@
 #pragma once
 
 #include "dna/DNA.h"
+#include "dna/StreamReader.h"
 #include "dna/TypeDefs.h"
 #include "dna/stream/FilteredBinaryInputArchive.h"
+#include "dna/stream/StreamStatusProvider.h"
 
 #include <terse/archives/binary/OutputArchive.h>
+#include <trio/utils/FailurePreservingStreamWrapper.h>
 
 namespace dna {
 
@@ -30,8 +33,14 @@ inline void copy(DNA& source, DNA& destination, DataLayer layer, UnknownLayerPol
     stream->seek(0ul);
     const std::uint16_t maxLOD = static_cast<std::uint16_t>(0);
     const std::uint16_t minLOD = static_cast<std::uint16_t>(source.descriptor.lodCount > 0 ? source.descriptor.lodCount - 1 : 0);
-    FilteredBinaryInputArchive inArchive{stream.get(), layer, LODConstraint(maxLOD, minLOD, memRes), memRes};
+    trio::FailurePreservingStreamWrapper wrapper{stream.get()};
+    FilteredBinaryInputArchive inArchive{&wrapper, layer, LODConstraint(maxLOD, minLOD, memRes), memRes};
     inArchive >> destination;
+    // All or nothing: a source the archive refuses leaves the destination empty, under the reader's verdict
+    if (!inArchive.isOk()) {
+        destination = DNA{policy, destination.layers.upgradePolicy, destination.memRes};
+        StreamStatusProvider::status.set(StreamReader::InvalidDataError);
+    }
 }
 
 }  // namespace dna

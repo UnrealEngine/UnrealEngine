@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// TRIMD_ENABLE_FAST_FP only unlocks TRiMD's scoped FP pragma machinery; it does not itself relax FP semantics
-#ifndef TRIMD_ENABLE_FAST_FP
-    #define TRIMD_ENABLE_FAST_FP
+// TRIMD_ENABLE_FP_REGIONS only unlocks TRiMD's scoped FP pragma machinery; it does not itself relax FP semantics
+#ifndef TRIMD_ENABLE_FP_REGIONS
+    #define TRIMD_ENABLE_FP_REGIONS
 #endif
 
 #include "riglogic/system/simd/Macros.h"

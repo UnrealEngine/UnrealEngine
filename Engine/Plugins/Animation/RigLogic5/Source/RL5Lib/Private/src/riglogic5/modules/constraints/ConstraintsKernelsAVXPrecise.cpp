@@ -1,0 +1,56 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// FPModel::Precise instantiations of the constraints kernels over the AVX instruction set's vectors.
+#define TRIMD_TARGET_REGION_AVX
+#include "riglogic5/system/simd/Macros.h"
+
+TRIMD_PRECISE_FP_BEGIN
+
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4365 4987)
+#endif
+#include <algorithm>
+#include <vector>
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
+#if TRIMD_TARGET_REGION_DECLARED
+TRIMD_TARGET_AVX_BEGIN
+#endif  // TRIMD_TARGET_REGION_DECLARED
+
+#define TDM_INLINE_POLICY TDM_INLINE_POLICY_AGGRESSIVE
+
+#include "riglogic5/modules/constraints/ConstraintsKernels.h"
+#include "riglogic5/modules/constraints/ConstraintsLaneKernel.h"
+#include "riglogic5/system/simd/InstructionSets.h"
+#include "riglogic5/system/simd/Utils.h"
+
+namespace rl5 {
+
+namespace constraints {
+
+#ifdef RL5_BUILD_WITH_AVX
+
+const ConstraintsKernels& kernelsAVXPrecise() {
+    using ISA = ISAVectors<InstructionSet::AVX, trimd::FPModel::Precise>;
+    static const ConstraintsKernels table = ISAKernels<ISA>::of();
+    return table;
+}
+
+#else
+
+const ConstraintsKernels& kernelsAVXPrecise() {
+    return kernelsSSEPrecise();
+}
+
+#endif  // RL5_BUILD_WITH_AVX
+
+}  // namespace constraints
+
+}  // namespace rl5
+
+#if TRIMD_TARGET_REGION_DECLARED
+TRIMD_TARGET_AVX_END
+#endif  // TRIMD_TARGET_REGION_DECLARED
+TRIMD_PRECISE_FP_END

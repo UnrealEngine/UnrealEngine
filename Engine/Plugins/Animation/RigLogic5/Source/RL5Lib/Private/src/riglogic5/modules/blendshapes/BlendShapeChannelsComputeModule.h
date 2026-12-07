@@ -1,0 +1,43 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "riglogic5/modules/blendshapes/BlendShapeChannelsComputeState.h"
+#include "riglogic5/modules/blendshapes/BlendShapeChannelsComputeUnit.h"
+#include "riglogic5/riglogic/Modules.h"
+#include "riglogic5/types/Status.h"
+
+#include <cstdint>
+
+namespace rl5 {
+
+// One ComputeUnit per blendShapeChannelIdTable unit, compiled at (fragment, unit id) over that unit's driven
+// channels.
+class BlendShapeChannelsModule : public ComputeModule {
+public:
+    ComputeUnit* createUnit(MemoryResource* memRes) const override;
+    void destroyUnit(ComputeUnit* unit, MemoryResource* memRes) const override;
+    ComputeState* createState(const ComputeUnit* unit,
+                              Lane numLanes,
+                              std::uint32_t numThreads,
+                              MemoryResource* memRes) const override;
+    void destroyState(ComputeState* state, MemoryResource* memRes) const override;
+    ModuleMetadata metadata() const override;
+    Result compile(CompileContext* context, ComputeUnit* unit) const override;
+    Result dump(const ComputeUnit* unit, const Ports& ports, Fragment* fragment, n2io::UnitId unitId) const override;
+    Result restore(CompileContext* context, ComputeUnit* unit) const override;
+    void evaluate(const ComputeUnit* unit, ComputePoolState* pool, ComputeState* state, const Chunk& chunk) const override;
+    LocalJacobian* createLocalJacobian(const ComputeUnit* unit, MemoryResource* memRes) const override;
+    void destroyLocalJacobian(LocalJacobian* jacobian, MemoryResource* memRes) const override;
+    Result differentiate(const RigInstance& instance,
+                         const ComputeUnit* unit,
+                         const ComputeState* state,
+                         std::uint32_t chunk,
+                         Lane lane,
+                         LocalJacobian* out) const override;
+
+    // Views `unit`'s block; compile's last call, and the one a block moved or copied to `unit` takes.
+    Result makeView(BlendShapeChannelsUnit* unit) const;
+};
+
+}  // namespace rl5

@@ -34,7 +34,7 @@ public:
             If a custom memory resource is not given, a default allocation mechanism will be used.
         @note
             Creation only queries the size of the given path; opening is done by open. A missing or unreadable path is not an
-            error here (the size reads as zero), so open is the first call that can fail - through trio::Status.
+            error here (the size reads as zero), so open is the first call that can fail.
         @warning
             User is responsible for releasing the returned pointer by calling destroy.
         @see destroy

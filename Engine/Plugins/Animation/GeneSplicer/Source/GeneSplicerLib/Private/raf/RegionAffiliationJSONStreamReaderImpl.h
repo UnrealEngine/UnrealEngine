@@ -7,6 +7,8 @@
 #include "raf/RegionAffiliationStreamReaderStatus.h"
 #include "raf/TypeDefs.h"
 
+#include <trio/utils/FailurePreservingStreamWrapper.h>
+
 namespace raf {
 
 class RegionAffiliationJSONStreamReaderImpl : public ReaderImpl<RegionAffiliationJSONStreamReader>,
@@ -17,7 +19,10 @@ public:
     void read() override;
 
 private:
-    BoundedIOStream* stream;
+    void readOpenStream();
+
+private:
+    trio::FailurePreservingStreamWrapper stream;
 };
 
 }  // namespace raf

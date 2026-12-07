@@ -1,0 +1,480 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "riglogic5/TypeDefs.h"
+#include "riglogic5/modules/rbf/RBFComputeUnit.h"
+#include "riglogic5/utils/Macros.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+
+namespace rl5 {
+
+namespace rbf {
+
+// The solve is a template over the vector type TF of the instantiating TU and a layout Form. PoseForm
+// runs every per-pose operation on TF::size() consecutive poses of one lane's input (`poseStride`, a
+// multiple of TF::size(), entries of scratch per table; no output depends on the padding past
+// `numPoses`). LaneForm runs it on the TF::size() lanes of one lane vector at once, every buffer
+// lane-major (`[i * TF::size() + lane]`, `numPoses * TF::size()` entries of scratch). Both keep the
+// scalar form's operation order per pose and lane, so every result is bit-identical to it;
+// transcendentals have no vector form and run per pose and lane. Only the normalization differs in
+// algorithm between the forms.
+//
+// A solver of 3 poses with a 2-row metric, TF 4 wide (poseStride 4), one lane: the pose form reads
+// one input row broadcast against a target row's four poses and writes the four distances at once.
+//
+//   targets (row-major, poseStride 4)     input (one lane)    distances[t] = sqrt(sum_r (target - input)^2)
+//   row 0: t0 t1 t2 pad                   row 0: x            [d0 d1 d2 pad]   one TF op per row, 2 ops
+//   row 1: t0 t1 t2 pad                   row 1: y
+//
+// The same solver in the lane form, TF 4 wide over lanes a..d: every buffer is lane-major, row r of
+// the input is the vector of its four lanes, and pose t's distances for the four lanes are one vector.
+//
+//   inputs (lane-major)                   distances (lane-major)
+//   row 0: xa xb xc xd                    t0: d0a d0b d0c d0d   one TF op per (row, pose), 6 ops
+//   row 1: ya yb yc yd                    t1: d1a d1b d1c d1d
+//                                         t2: d2a d2b d2c d2d
+
+// A Form's `target(row, t)` is the vector of pose t of a table row, `input(vector, r)` the vector
+// of row r of the input, `at(t)` the scratch index of pose t, `kStep` the poses one iteration
+// covers up to `bound`, `numDistances` the scratch entries of a table, `numScalars` those that hold a
+// pose.
+template<typename TF>
+struct PoseForm {
+    static constexpr std::size_t kStep = TF::size();
+    static constexpr bool kLaneMajor = false;
+
+    static TF target(const float* row, std::size_t t) {
+        return TF::fromAlignedSource(row + t);
+    }
+
+    static TF input(const float* vector, std::size_t r) {
+        return TF{vector[r]};
+    }
+
+    static std::size_t at(std::size_t t) {
+        return t;
+    }
+
+    static std::size_t bound(const RBFSolver& solver) {
+        return solver.poseStride;
+    }
+
+    static std::size_t numDistances(const RBFSolver& solver) {
+        return solver.poseStride;
+    }
+
+    static std::size_t numScalars(const RBFSolver& solver) {
+        return solver.numPoses;
+    }
+};
+
+template<typename TF>
+struct LaneForm {
+    static constexpr std::size_t kWidth = TF::size();
+    static constexpr std::size_t kStep = 1ul;
+    static constexpr bool kLaneMajor = true;
+
+    static TF target(const float* row, std::size_t t) {
+        return TF{row[t]};
+    }
+
+    static TF input(const float* vector, std::size_t r) {
+        return TF::fromAlignedSource(vector + r * kWidth);
+    }
+
+    static std::size_t at(std::size_t t) {
+        return t * kWidth;
+    }
+
+    static std::size_t bound(const RBFSolver& solver) {
+        return solver.numPoses;
+    }
+
+    static std::size_t numDistances(const RBFSolver& solver) {
+        return solver.numPoses * kWidth;
+    }
+
+    static std::size_t numScalars(const RBFSolver& solver) {
+        return solver.numPoses * kWidth;
+    }
+};
+
+// `Distance` writes the distances of the metric's vector `input` to every pose of `targets` into
+// `distances`; `chords` is scratch of the same length.
+template<typename TF, RBFDistanceMethod Method, typename Form>
+struct Distance;
+
+template<typename TF, typename Form>
+struct Distance<TF, RBFDistanceMethod::Euclidean, Form> {
+    static void compute(const RBFSolver& solver, const float* targets, const float* input, float* distances, float* /*unused*/) {
+        const std::size_t numMetrics = solver.numMetrics;
+        const std::size_t poseStride = solver.poseStride;
+        const std::size_t bound = Form::bound(solver);
+        for (std::size_t t = 0ul; t < bound; t += Form::kStep) {
+            TF sum{};
+            for (std::size_t r = 0ul; r < numMetrics; ++r) {
+                const TF difference = Form::target(targets + r * poseStride, t) - Form::input(input, r);
+                sum += difference * difference;
+            }
+            sum.alignedStore(distances + Form::at(t));
+        }
+        const std::size_t numScalars = Form::numScalars(solver);
+        for (std::size_t i = 0ul; i < numScalars; ++i) {
+            distances[i] = std::sqrt(distances[i]);
+        }
+    }
+};
+
+// The arc length between unit quaternions, squared and summed over the quaternions of the row;
+// SwingAngle rows arrive as swing quaternions and take this metric. The arc is 4 asin(c / 2) of the
+// chord c from the pose to the nearer of the input and its negation, one rotation: the chord of two
+// equal quaternions is exactly zero and keeps its relative precision down to it, where a cosine of
+// their dot moves by 7e-4 rad per float step of the dot. A quaternion is measured as it is held,
+// never renormalized: one off unit length by e reads an arc off by under 3 e, the half chord is cut
+// at a half turn's (so no arc exceeds pi and a zero quaternion is 2 pi / 3 from a unit one, zero
+// from another), and a NaN stays NaN.
+template<typename TF, typename Form>
+struct Distance<TF, RBFDistanceMethod::Quaternion, Form> {
+    static void compute(const RBFSolver& solver, const float* targets, const float* input, float* distances, float* chords) {
+        const std::size_t numQuaternions = solver.numMetrics / 4ul;
+        const std::size_t poseStride = solver.poseStride;
+        const std::size_t bound = Form::bound(solver);
+        const std::size_t numScalars = Form::numScalars(solver);
+        const TF quarter{0.25f};
+        const TF halfTurn{0.70710678f};
+        std::fill(distances, distances + Form::numDistances(solver), 0.0f);
+        for (std::size_t q = 0ul; q < numQuaternions; ++q) {
+            const float* rows = targets + q * 4ul * poseStride;
+            const TF x = Form::input(input, q * 4ul);
+            const TF y = Form::input(input, q * 4ul + 1ul);
+            const TF z = Form::input(input, q * 4ul + 2ul);
+            const TF w = Form::input(input, q * 4ul + 3ul);
+            for (std::size_t t = 0ul; t < bound; t += Form::kStep) {
+                const TF tx = Form::target(rows, t);
+                const TF ty = Form::target(rows + poseStride, t);
+                const TF tz = Form::target(rows + 2ul * poseStride, t);
+                const TF tw = Form::target(rows + 3ul * poseStride, t);
+                TF apart = (tx - x) * (tx - x);
+                apart += (ty - y) * (ty - y);
+                apart += (tz - z) * (tz - z);
+                apart += (tw - w) * (tw - w);
+                TF opposed = (tx + x) * (tx + x);
+                opposed += (ty + y) * (ty + y);
+                opposed += (tz + z) * (tz + z);
+                opposed += (tw + w) * (tw + w);
+                // min gives its second operand on a NaN, so the cut passes one through.
+                min(halfTurn, sqrt(quarter * min(apart, opposed))).alignedStore(chords + Form::at(t));
+            }
+            // The loops over a transcendental stay scalar: MSVC's auto-vectorizer would call its
+            // vector math library, whose exp and asin are not the scalar functions' to the bit.
+#if defined(_MSC_VER) && !defined(__clang__)
+    #pragma loop(no_vector)
+#endif
+            for (std::size_t i = 0ul; i < numScalars; ++i) {
+                const float arc = 4.0f * std::asin(chords[i]);
+                distances[i] += arc * arc;
+            }
+        }
+        for (std::size_t i = 0ul; i < numScalars; ++i) {
+            distances[i] = std::sqrt(distances[i]);
+        }
+    }
+};
+
+template<typename TF, typename Form>
+struct Distance<TF, RBFDistanceMethod::TwistAngle, Form> {
+    static void compute(const RBFSolver& solver, const float* targets, const float* input, float* distances, float* /*unused*/) {
+        const std::size_t numQuaternions = solver.numMetrics / 4ul;
+        const std::size_t poseStride = solver.poseStride;
+        const std::size_t bound = Form::bound(solver);
+        for (std::size_t t = 0ul; t < bound; t += Form::kStep) {
+            TF sum{};
+            for (std::size_t q = 0ul; q < numQuaternions; ++q) {
+                const TF difference = Form::target(targets + q * 4ul * poseStride, t) - Form::input(input, q * 4ul);
+                sum += difference * difference;
+            }
+            sum.alignedStore(distances + Form::at(t));
+        }
+        const std::size_t numScalars = Form::numScalars(solver);
+        for (std::size_t i = 0ul; i < numScalars; ++i) {
+            distances[i] = std::sqrt(distances[i]);
+        }
+    }
+};
+
+// One whole-array pass per solve, so the switch runs once outside every loop.
+template<typename TF, typename Form>
+inline void computeDistances(const RBFSolver& solver, const float* targets, const float* input, float* distances, float* chords) {
+    switch (solver.distanceMethod) {
+    case RBFDistanceMethod::Euclidean:
+        Distance<TF, RBFDistanceMethod::Euclidean, Form>::compute(solver, targets, input, distances, chords);
+        break;
+    case RBFDistanceMethod::Quaternion:
+    case RBFDistanceMethod::SwingAngle:
+        Distance<TF, RBFDistanceMethod::Quaternion, Form>::compute(solver, targets, input, distances, chords);
+        break;
+    case RBFDistanceMethod::TwistAngle:
+        Distance<TF, RBFDistanceMethod::TwistAngle, Form>::compute(solver, targets, input, distances, chords);
+        break;
+    case RBFDistanceMethod::Invalid:
+    default:
+        std::fill(distances, distances + Form::numDistances(solver), 0.0f);
+        break;
+    }
+}
+
+// The kernel weight of every distance in place over `numWeights` entries (a multiple of TF::size()), the
+// transcendental kernels over the first `numScalars` only (the pose form's padding gets none).
+template<typename TF, RBFFunctionType Function>
+struct Weight;
+
+template<typename TF>
+struct Weight<TF, RBFFunctionType::Linear> {
+    static void apply(float* weights, std::size_t numWeights, std::size_t /*unused*/, const RBFSolver& solver) {
+        const TF one{1.0f};
+        const TF zero{};
+        const TF radius{solver.radius};
+        for (std::size_t t = 0ul; t < numWeights; t += TF::size()) {
+            const TF value = one - (TF::fromAlignedSource(weights + t) / radius);
+            (value & (value > zero)).alignedStore(weights + t);
+        }
+    }
+};
+
+template<typename TF>
+struct Weight<TF, RBFFunctionType::Cubic> {
+    static void apply(float* weights, std::size_t numWeights, std::size_t /*unused*/, const RBFSolver& solver) {
+        const TF one{1.0f};
+        const TF zero{};
+        const TF radius{solver.radius};
+        for (std::size_t t = 0ul; t < numWeights; t += TF::size()) {
+            const TF ratio = TF::fromAlignedSource(weights + t) / radius;
+            const TF value = one - (ratio * (ratio * ratio));
+            (value & (value > zero)).alignedStore(weights + t);
+        }
+    }
+};
+
+template<typename TF>
+struct Weight<TF, RBFFunctionType::Quintic> {
+    static void apply(float* weights, std::size_t numWeights, std::size_t /*unused*/, const RBFSolver& solver) {
+        const TF one{1.0f};
+        const TF zero{};
+        const TF radius{solver.radius};
+        for (std::size_t t = 0ul; t < numWeights; t += TF::size()) {
+            const TF ratio = TF::fromAlignedSource(weights + t) / radius;
+            const TF value = one - (ratio * (ratio * (ratio * (ratio * ratio))));
+            (value & (value > zero)).alignedStore(weights + t);
+        }
+    }
+};
+
+template<typename TF>
+struct Weight<TF, RBFFunctionType::Gaussian> {
+    static void apply(float* weights, std::size_t /*unused*/, std::size_t numScalars, const RBFSolver& solver) {
+#if defined(_MSC_VER) && !defined(__clang__)
+    #pragma loop(no_vector)
+#endif
+        for (std::size_t t = 0ul; t < numScalars; ++t) {
+            weights[t] = std::exp(-weights[t] / solver.radiusSquared);
+        }
+    }
+};
+
+template<typename TF>
+struct Weight<TF, RBFFunctionType::Exponential> {
+    static void apply(float* weights, std::size_t /*unused*/, std::size_t numScalars, const RBFSolver& solver) {
+#if defined(_MSC_VER) && !defined(__clang__)
+    #pragma loop(no_vector)
+#endif
+        for (std::size_t t = 0ul; t < numScalars; ++t) {
+            weights[t] = std::exp(-2.0f * weights[t] / solver.radius);
+        }
+    }
+};
+
+template<typename TF>
+inline void applyWeights(const RBFSolver& solver, float* weights, std::size_t numWeights, std::size_t numScalars) {
+    switch (solver.weightFunction) {
+    case RBFFunctionType::Gaussian:
+        Weight<TF, RBFFunctionType::Gaussian>::apply(weights, numWeights, numScalars, solver);
+        break;
+    case RBFFunctionType::Exponential:
+        Weight<TF, RBFFunctionType::Exponential>::apply(weights, numWeights, numScalars, solver);
+        break;
+    case RBFFunctionType::Linear:
+        Weight<TF, RBFFunctionType::Linear>::apply(weights, numWeights, numScalars, solver);
+        break;
+    case RBFFunctionType::Cubic:
+        Weight<TF, RBFFunctionType::Cubic>::apply(weights, numWeights, numScalars, solver);
+        break;
+    case RBFFunctionType::Quintic:
+        Weight<TF, RBFFunctionType::Quintic>::apply(weights, numWeights, numScalars, solver);
+        break;
+    case RBFFunctionType::Invalid:
+    default:
+        std::fill(weights, weights + numWeights, 0.0f);
+        break;
+    }
+}
+
+// Clamped to [0, 1] as std::min(std::max(sum, 0), 1) clamps: a NaN stays NaN.
+template<typename TF>
+inline TF clampedToUnit(const TF& sum) {
+    const TF zero{};
+    const TF one{1.0f};
+    const TF positive = andnot(sum < zero, sum);
+    const TF above = one < positive;
+    return (above & one) | andnot(above, positive);
+}
+
+// The Interpolative output weights: the coefficient rows times the kernel weights, clamped.
+template<typename TF, typename Form>
+inline void interpolate(const RBFSolver& solver, const float* coefficients, const float* weights, float* outputWeights) {
+    const std::size_t numPoses = solver.numPoses;
+    const std::size_t poseStride = solver.poseStride;
+    const std::size_t bound = Form::bound(solver);
+    for (std::size_t t = 0ul; t < bound; t += Form::kStep) {
+        TF sum{};
+        for (std::size_t j = 0ul; j < numPoses; ++j) {
+            sum += Form::target(coefficients + j * poseStride, t) * Form::input(weights, j);
+        }
+        clampedToUnit(sum).alignedStore(outputWeights + Form::at(t));
+    }
+}
+
+// A positive sum of weights under the smallest normal float and its weights are lifted by 2^64 ahead of the division,
+// exact on both: from 2^-128 down, where the reciprocal overflows, the normalized weights come out finite, each within
+// two roundings of w / s, and above it the lift changes no bit of them. Every form decides the lift on the sum: the
+// overflowed reciprocal is an infinity only where rounded to nearest or upward, and gcc 13 compiles its comparison
+// with the largest float away. That one lane and many answer the same bits under a directed mode is what the tests
+// hold on the compilers that build them, no more.
+constexpr float kSubnormalSumLift = 18446744073709551616.0f;
+
+// Every output weight times the ratio and its pose's scale, those not above the threshold cut to zero.
+template<typename TF>
+FORCE_INLINE void scaleAndCutOff(const RBFSolver& solver, const float* scales, float* outputWeights, float normalizationRatio) {
+    const TF ratio{normalizationRatio};
+    const TF threshold{solver.weightThreshold};
+    for (std::size_t t = 0ul; t < solver.poseStride; t += TF::size()) {
+        const TF weight = (TF::fromAlignedSource(outputWeights + t) * ratio) * TF::fromAlignedSource(scales + t);
+        (weight & (weight > threshold)).alignedStore(outputWeights + t);
+    }
+}
+
+// The pose form's normalization by a lifted sum. Out of line and never returning into the solve, whose own code
+// stays that of a normal sum: inlined, the lift costs the AVX one-lane pass 2.3 percent of its instructions on a
+// body rig (gcc 11).
+template<typename TF>
+RL5_NOINLINE void normalizeLiftedAndCutOff(const RBFSolver& solver, const float* scales, float* outputWeights, float sumWeight) {
+    const TF lift{kSubnormalSumLift};
+    for (std::size_t t = 0ul; t < solver.poseStride; t += TF::size()) {
+        (TF::fromAlignedSource(outputWeights + t) * lift).alignedStore(outputWeights + t);
+    }
+    scaleAndCutOff<TF>(solver, scales, outputWeights, 1.0f / (sumWeight * kSubnormalSumLift));
+}
+
+// Normalizes the output weights by their sum when it exceeds one (always under AlwaysNormalize),
+// scales each by its pose's scale and cuts those not above the threshold to zero. The sum runs in
+// pose order, as the scalar form sums; AlwaysNormalize over a zero sum gives NaN, which the cut
+// (`weight > threshold` false) turns to zero.
+template<typename TF>
+inline void normalizeAndCutOff(const RBFSolver& solver, const float* scales, float* outputWeights) {
+    const std::size_t numPoses = solver.numPoses;
+    float sumWeight = 0.0f;
+    for (std::size_t t = 0ul; t < numPoses; ++t) {
+        sumWeight += outputWeights[t];
+    }
+    float normalizationRatio = 1.0f;
+    if ((sumWeight > 1.0f) || (solver.normalizeMethod == RBFNormalizeMethod::AlwaysNormalize)) {
+        // Ahead of the lift's test, which does not read it: behind the test the AVX and scalar one-lane passes take
+        // more instructions than the SSE one saves (gcc 11).
+        normalizationRatio = 1.0f / sumWeight;
+        if ((sumWeight < std::numeric_limits<float>::min()) && (sumWeight > 0.0f)) {
+            normalizeLiftedAndCutOff<TF>(solver, scales, outputWeights, sumWeight);
+            return;
+        }
+    }
+    scaleAndCutOff<TF>(solver, scales, outputWeights, normalizationRatio);
+}
+
+// The lane form's normalization: the sum over poses per lane, the ratio of each lane selected by
+// its own sum. The lift is a factor of each lane's sum and weights, one where the lane is not normalized
+// or its sum is normal: it takes every subnormal sum and a sum of zero, to the bits the pose form answers
+// (no weight is negative, so no sum is).
+template<typename TF>
+inline void laneNormalizeAndCutOff(const RBFSolver& solver, const float* scales, float* outputWeights) {
+    constexpr std::size_t width = TF::size();
+    const std::size_t numPoses = solver.numPoses;
+    const TF one{1.0f};
+    TF sumWeight{};
+    for (std::size_t t = 0ul; t < numPoses; ++t) {
+        sumWeight += TF::fromAlignedSource(outputWeights + t * width);
+    }
+    const TF normalized = (solver.normalizeMethod == RBFNormalizeMethod::AlwaysNormalize) ? (one == one) : (sumWeight > one);
+    const TF subnormal = normalized & (sumWeight < TF{std::numeric_limits<float>::min()});
+    const TF lift = (subnormal & TF{kSubnormalSumLift}) | andnot(subnormal, one);
+    const TF ratio = (normalized & (one / (sumWeight * lift))) | andnot(normalized, one);
+    const TF threshold{solver.weightThreshold};
+    for (std::size_t t = 0ul; t < numPoses; ++t) {
+        float* lanes = outputWeights + t * width;
+        const TF weight = ((TF::fromAlignedSource(lanes) * lift) * ratio) * TF{scales[t]};
+        (weight & (weight > threshold)).alignedStore(lanes);
+    }
+}
+
+// Solves `input` (the metric's vector in the metric's form; a lane-major block of TF::size() of
+// them in the lane form) against the solver's tables in `values`: the per-pose weights of the input
+// are the result for an Additive solver, the interpolation of them for an Interpolative one,
+// normalized and cut off. `weights`, `chords` and `outputWeights` are scratch of `Form::numDistances`
+// floats; the result lives in `weights` or `outputWeights`, the returned one.
+template<typename TF, typename Form>
+inline float*
+solve(const RBFSolver& solver, const float* values, const float* input, float* weights, float* chords, float* outputWeights) {
+    computeDistances<TF, Form>(solver, values + solver.targetOffset, input, weights, chords);
+    applyWeights<TF>(solver, weights, Form::numDistances(solver), Form::numScalars(solver));
+    float* result = weights;
+    if (solver.solverType == RBFSolverType::Interpolative) {
+        interpolate<TF, Form>(solver, values + solver.coefficientOffset, weights, outputWeights);
+        result = outputWeights;
+    }
+    if (Form::kLaneMajor) {
+        laneNormalizeAndCutOff<TF>(solver, values + solver.scaleOffset, result);
+    } else {
+        normalizeAndCutOff<TF>(solver, values + solver.scaleOffset, result);
+    }
+    return result;
+}
+
+// The pose form over the pose vector the solver's `poseStride` was padded for.
+template<typename TFNarrow, typename TFWide>
+inline float*
+poseSolve(const RBFSolver& solver, const float* values, const float* input, float* weights, float* chords, float* outputWeights) {
+    static_assert(kNarrowPoseWidth % TFNarrow::size() == 0ul, "The narrow pose vector divides kNarrowPoseWidth");
+    static_assert(kWidePoseWidth % TFWide::size() == 0ul, "The wide pose vector divides kWidePoseWidth");
+    if (solver.poseStride == kNarrowPoseWidth) {
+        return solve<TFNarrow, PoseForm<TFNarrow>>(solver, values, input, weights, chords, outputWeights);
+    }
+    return solve<TFWide, PoseForm<TFWide>>(solver, values, input, weights, chords, outputWeights);
+}
+
+// The lane form over one lane vector.
+template<typename TF>
+inline float* laneSolve(const RBFSolver& solver,
+                        const float* values,
+                        const float* inputs,
+                        float* weights,
+                        float* chords,
+                        float* outputWeights) {
+    return solve<TF, LaneForm<TF>>(solver, values, inputs, weights, chords, outputWeights);
+}
+
+}  // namespace rbf
+
+}  // namespace rl5

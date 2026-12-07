@@ -1,21 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // FPModel::Fast instantiations of the BPCM strategies; the FPModel tags keep these symbols distinct from the
-// Precise arm's. On MSVC this TU must be compiled with /fp:fast (pragmas can restrict but not relax contraction);
-// without it the Fast arm reports unavailable and callers fall back to Precise.
+// Precise arm's.
 
 #ifdef RL_BUILD_WITH_FAST
 
-    #ifndef TRIMD_ENABLE_FAST_FP
-        #define TRIMD_ENABLE_FAST_FP
+    #ifndef TRIMD_ENABLE_FP_REGIONS
+        #define TRIMD_ENABLE_FP_REGIONS
     #endif
 
     #include "riglogic/system/simd/Utils.h"
 
-    #if !defined(TRIMD_FAST_FP_AVAILABLE)
+    #if !defined(TRIMD_FP_REGIONS_AVAILABLE)
 
         #pragma message(                                                                                                         \
-            "BPCMJointsBuilderFast.cpp is not compiled with /fp:fast - the Fast floating point model will fall back to Precise")
+            "BPCMJointsBuilderFast.cpp has no TRIMD_FP_REGIONS_AVAILABLE - the Fast floating point model will fall back to Precise")
+
+        #include "riglogic/joints/cpu/bpcm/BPCMCalculationStrategy.h"
 
 namespace rl4 {
 
@@ -65,6 +66,6 @@ UniqueInstance<JointGroupLinearCalculationStrategy>::PointerType createFastLinea
 
 TRIMD_FAST_FP_END
 
-    #endif  // !defined(TRIMD_FAST_FP_AVAILABLE)
+    #endif  // !defined(TRIMD_FP_REGIONS_AVAILABLE)
 
 #endif  // RL_BUILD_WITH_FAST

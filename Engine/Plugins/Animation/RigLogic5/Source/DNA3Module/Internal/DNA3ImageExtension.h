@@ -1,0 +1,75 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#if WITH_EDITOR
+#include "Cooker/CookEvents.h"
+#endif
+
+#include <n2io/Filter.h>
+#include <n2io/Image.h>
+#include <n2io/PersistentId.h>
+
+class FDNA3Image;
+class ITargetPlatform;
+
+#if WITH_EDITOR
+// What an image extension made of a cook's image.
+enum class EDNA3CookStatus : uint8
+{
+	// Bytes is the image to store, the extension's units written into it.
+	Cooked,
+	// The extension adds nothing for the target: the source image is stored.
+	NothingToAdd,
+	// Error says why: the source image is stored.
+	Refused,
+};
+
+struct FDNA3CookedImage
+{
+	EDNA3CookStatus Status = EDNA3CookStatus::NothingToAdd;
+	// Empty but where Status is Cooked.
+	TArray<uint8> Bytes;
+	// Refused: why. Cooked: what the cook warns of, empty where nothing; the asset logs it as one warning and puts no such
+	// image into the derived data cache, whose key names what was asked and not what a warned cook made.
+	FString Message;
+};
+#endif
+
+// What a module that adds its own units to a DNA3 image tells the asset. One stands at a time, registered through FDNA3Module::RegisterImageExtension.
+class IDNA3ImageExtension
+{
+public:
+	virtual ~IDNA3ImageExtension() = default;
+	// The whole inline set, by unit type alone: the one filter asked, so it admits DNA3's Required units as well as the extension's own;
+	// never null, held by the extension. Game thread.
+	virtual const n2io::ImageFilter* GetInlineUnits() const = 0;
+#if WITH_EDITOR
+	// The cook's image for Target: SourceImage, a whole image, with the extension's units written into each fragment. Game thread.
+	virtual FDNA3CookedImage CookImage(const FDNA3Image& SourceImage, n2io::PersistentId Composition, const ITargetPlatform* Target) const = 0;
+	// Empty where Cooked, a whole cooked image for Target that the derived data cache held or CookImage built, holds the
+	// extension's units as a game of this build restores them; else why not. The one check of the extension's units that
+	// both pass ahead of their store: a cached image it refuses is cooked again, a built one is not stored. Game thread.
+	virtual FString ValidateCookedImage(const FDNA3Image& Cooked, n2io::PersistentId Composition, const ITargetPlatform* Target) const
+	{
+		return FString();
+	}
+	// Everything CookImage's bytes for Target depend on beside the image and the composition, as text: a part of the
+	// derived data cache's key of the cooked image. Game thread.
+	virtual FString GetCookKey(const ITargetPlatform* Target) const = 0;
+	// What the extension resolved for Target that a cooked game cannot resolve itself, at most 255 bytes, empty for
+	// nothing: the cooked asset stores it, in its cooked package alone, whatever CookImage made;
+	// UDNA3Asset::GetCookedConfiguration hands it back. Game thread.
+	virtual TArray<uint8> GetCookedConfiguration(const ITargetPlatform* Target) const
+	{
+		return TArray<uint8>();
+	}
+	// Declares what CookImage's bytes depend on - the code it dumps by, the settings and console variables it reads for
+	// the cook's target - as the package's own cook dependencies: a change of one cooks again the packages it reaches, on
+	// the platforms it reaches.
+	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) const
+	{
+	}
+#endif
+};

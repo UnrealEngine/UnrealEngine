@@ -3,6 +3,7 @@
 #include "genesplicer/splicedata/rawgenes/BlendShapeRawGenes.h"
 
 #include "genesplicer/TypeDefs.h"
+#include "genesplicer/splicedata/DNADataValidation.h"
 #include "genesplicer/types/Aliases.h"
 #include "genesplicer/types/VariableWidthMatrix.h"
 #include "genesplicer/types/Vec3.h"
@@ -41,36 +42,44 @@ void BlendShapeRawGenes::set(const Reader* dna) {
                 blendShapeTarget.deltas.ys[idx] = dnaDenseView.Ys[i];
                 blendShapeTarget.deltas.zs[idx] = dnaDenseView.Zs[i];
             }
-            blendShapeTarget.vertexIndices.assign(dnaIndices.begin(), dnaIndices.end());
+            // The splice compacts the dense deltas in place by these indices, which takes them ascending and unique; a
+            // reader only bounds them.
+            if (vertexCount != 0u) {
+                auto& vertexIndices = blendShapeTarget.vertexIndices;
+                vertexIndices.resize(dnaIndices.size());
+                auto onePastLastAdded = mergeIndices(ConstArrayView<ConstArrayView<std::uint32_t>>{&dnaIndices, 1u},
+                                                     vertexCount - 1u,
+                                                     vertexIndices.begin(),
+                                                     memRes);
+                vertexIndices.resize(static_cast<std::size_t>(std::distance(vertexIndices.begin(), onePastLastAdded)));
+            }
             blendShapeTarget.blendShapeChannelIndex = dna->getBlendShapeChannelIndex(meshIdx, bsIdx);
         }
     }
 }
 
-void BlendShapeRawGenes::accustomize(ConstArrayView<const VariableWidthMatrix<std::uint32_t>> blendShapeIndicesOther) {
+void BlendShapeRawGenes::accustomize(const GenePoolInterface* genePool) {
     if (blendShapeTargets.size() == 0u) {
         return;
     }
-    // blendShapeIndicesOther comes from the gene pool while blendShapeTargets comes from the base archetype DNA, so the
-    // two are sized independently; walk only the meshes and targets both cover (cf. JointBehaviorRawGenes::accustomize).
+    const auto blendShapeIndicesOther = genePool->getBlendShapeTargetVertexIndices();
+    // The gene pool and the base archetype DNA are sized independently, so walk only the meshes both cover, and of
+    // those only the ones the blend shape splice takes the pool into: a pool it leaves out adds no vertex index.
     std::size_t meshCount = blendShapeIndicesOther.size();
     if (blendShapeTargets.rowCount() < meshCount) {
         meshCount = blendShapeTargets.rowCount();
     }
     for (std::uint16_t meshIdx = 0u; meshIdx < meshCount; meshIdx++) {
-        std::size_t bsCount = blendShapeIndicesOther[meshIdx].rowCount();
-        if (blendShapeTargets[meshIdx].size() < bsCount) {
-            bsCount = blendShapeTargets[meshIdx].size();
+        if (!blendShapeTargetsCompatible(blendShapeTargets[meshIdx], genePool, meshIdx)) {
+            continue;
         }
 
-        for (std::uint16_t bsIdx = 0u; bsIdx < bsCount; bsIdx++) {
+        for (std::uint16_t bsIdx = 0u; bsIdx < blendShapeTargets[meshIdx].size(); bsIdx++) {
             auto& blendShapeTarget = blendShapeTargets[meshIdx][bsIdx];
             auto& vertexIndices = blendShapeTarget.vertexIndices;
             auto otherVertexIndices = blendShapeIndicesOther[meshIdx][bsIdx];
 
-            // deltas is empty when the base archetype's mesh has no vertices, and the pool's vertex counts are its own,
-            // so the two can disagree. mergeIndices would then take maximumIndex = 0xFFFFFFFF and size its mark buffer
-            // zero and mark indices into a zero-length buffer. There is nothing to merge into, so skip the target.
+            // A mesh without vertices has nothing to merge into: mergeIndices would take maximumIndex = 0xFFFFFFFF.
             if (blendShapeTarget.deltas.size() == 0u) {
                 continue;
             }

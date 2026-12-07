@@ -53,7 +53,7 @@ const RawVector3Vector& RawGenes::getNeutralJoints(JointAttribute jointAttribute
 }
 
 void RawGenes::accustomize(const GenePoolInterface* genePool) {
-    blendShapes.accustomize(genePool->getBlendShapeTargetVertexIndices());
+    blendShapes.accustomize(genePool);
     jointBehavior.accustomize(genePool->getJointBehaviorOutputIndices(), genePool->getJointBehaviorLODs());
 }
 

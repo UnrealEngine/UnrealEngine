@@ -37,7 +37,7 @@ StandardControlsInputInstance::StandardControlsInputInstance(std::uint16_t guiCo
     const auto controlCount = static_cast<std::size_t>(rawControlCount_) + static_cast<std::size_t>(psdControlCount_) +
                               static_cast<std::size_t>(mlControlCount_) + static_cast<std::size_t>(rbfControlCount_);
     inputBuffer.resize(controlCount);
-    resetInputBuffer();
+    StandardControlsInputInstance::resetInputBuffer();  //-V1053
 }
 
 void StandardControlsInputInstance::resetInputBuffer() {

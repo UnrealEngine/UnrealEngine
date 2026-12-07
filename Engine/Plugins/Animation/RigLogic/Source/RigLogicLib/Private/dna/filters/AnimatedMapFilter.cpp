@@ -9,10 +9,11 @@
 
 namespace dna {
 
-AnimatedMapFilter::AnimatedMapFilter(MemoryResource* memRes_) :
+AnimatedMapFilter::AnimatedMapFilter(MemoryResource* memRes_, bool* malformed_) :
     memRes{memRes_},
     passingIndices{memRes},
-    remappedIndices{memRes} {
+    remappedIndices{memRes},
+    malformed{malformed_} {
 }
 
 void AnimatedMapFilter::configure(std::uint16_t animatedMapCount, UnorderedSet<std::uint16_t> allowedAnimatedMapIndices) {
@@ -25,7 +26,7 @@ void AnimatedMapFilter::configure(std::uint16_t animatedMapCount, UnorderedSet<s
 void AnimatedMapFilter::apply(RawDefinition& dest) {
     // Fix indices so they match the same elements as earlier (but their
     // actual position changed with the deletion of the unneeded entries)
-    dest.lodAnimatedMapMapping.mapIndices([this](std::uint16_t value) { return remappedIndices.at(value); });
+    dest.lodAnimatedMapMapping.mapIndices([this](std::uint16_t value) { return remapped(remappedIndices, value, *malformed); });
     // Delete elements that are not referenced by the new subset of LODs
     extd::filter(dest.animatedMapNames, extd::byPosition(passingIndices));
 }

@@ -524,6 +524,12 @@ struct LayerContainer<TLayer, TRest...> : LayerContainer<TRest...> {
         layer{layer_} {
     }
 
+    // `layer` names a member of the DNA that holds this container, so an assignment keeps it and takes the rest
+    LayerContainer& operator=(LayerContainer&& rhs) {
+        Super::operator=(std::move(rhs));
+        return *this;
+    }
+
     template<typename TArchive>
     void serialize(TArchive& archive) {
         auto context = static_cast<SerializationContext*>(archive.getUserData());
@@ -757,9 +763,13 @@ struct RawVector3Vector {
         archive(zs);
     }
 
+    bool sizesMatch() const {
+        return (xs.size() == ys.size()) && (ys.size() == zs.size());
+    }
+
+    // The entries every component holds
     std::size_t size() const {
-        assert(xs.size() == ys.size() && ys.size() == zs.size());
-        return xs.size();
+        return std::min(xs.size(), std::min(ys.size(), zs.size()));
     }
 
     void reserve(std::size_t count) {
@@ -1108,9 +1118,12 @@ struct RawTextureCoordinateVector {
         archive(vs);
     }
 
+    bool sizesMatch() const {
+        return us.size() == vs.size();
+    }
+
     std::size_t size() const {
-        assert(us.size() == vs.size());
-        return us.size();
+        return std::min(us.size(), vs.size());
     }
 
     void clear() {
@@ -1140,9 +1153,12 @@ struct RawVertexLayoutVector {
         archive(normals);
     }
 
+    bool sizesMatch() const {
+        return (positions.size() == textureCoordinates.size()) && (textureCoordinates.size() == normals.size());
+    }
+
     std::size_t size() const {
-        assert(positions.size() == textureCoordinates.size() && textureCoordinates.size() == normals.size());
-        return positions.size();
+        return std::min(positions.size(), std::min(textureCoordinates.size(), normals.size()));
     }
 
     void clear() {

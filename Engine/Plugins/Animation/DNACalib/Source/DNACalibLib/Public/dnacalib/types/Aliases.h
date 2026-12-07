@@ -20,6 +20,7 @@
 #include <trio/streams/FileStream.h>
 #include <trio/streams/MemoryMappedFileStream.h>
 #include <trio/streams/MemoryStream.h>
+#include <trio/types/Status.h>
 
 namespace dnac {
 
@@ -40,6 +41,10 @@ using trio::BoundedIOStream;
 using trio::FileStream;
 using trio::MemoryMappedFileStream;
 using trio::MemoryStream;
+using trio::Result;
+using trio::statusName;
+// trio::Status under the name the sc::Status alias leaves free
+using StreamStatus = trio::Status;
 
 using pma::AlignedMemoryResource;
 using pma::ArenaMemoryResource;

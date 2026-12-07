@@ -3,7 +3,6 @@
 #pragma once
 
 #include "trio/streams/FileStream.h"
-#include "trio/streams/StreamStatus.h"
 #include "trio/types/Aliases.h"
 #include "trio/utils/NativeString.h"
 
@@ -32,20 +31,21 @@ public:
     FileStreamImpl(FileStreamImpl&&) = delete;
     FileStreamImpl& operator=(FileStreamImpl&&) = delete;
 
-    void open() override;
-    void close() override;
-    void flush() override;
+    Result open() override;
+    Result close() override;
+    Result flush() override;
     std::uint64_t tell() override;
-    void seek(std::uint64_t position) override;
+    Result seek(std::uint64_t position) override;
     std::uint64_t size() override;
-    std::size_t read(char* destination, std::size_t size) override;
-    std::size_t read(Writable* destination, std::size_t size) override;
-    std::size_t write(const char* source, std::size_t size) override;
-    std::size_t write(Readable* source, std::size_t size) override;
+    Result read(char* destination, std::size_t size) override;
+    Result read(Writable* destination, std::size_t size) override;
+    Result write(const char* source, std::size_t size) override;
+    Result write(Readable* source, std::size_t size) override;
 
     MemoryResource* getMemoryResource();
 
 private:
+    Result gate(AccessMode direction) const;
     bool reposition(AccessMode direction);
 
 private:
@@ -57,7 +57,6 @@ private:
     // Directions the C stream may take next without a positioning call in between
     AccessMode positionedFor;
     MemoryResource* memRes;
-    StreamStatus status;
 };
 
 }  // namespace trio

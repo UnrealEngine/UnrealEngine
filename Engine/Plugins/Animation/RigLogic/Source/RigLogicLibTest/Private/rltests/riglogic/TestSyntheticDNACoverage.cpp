@@ -12,6 +12,15 @@
 
 namespace {
 
+bool allFinite(rl4::ConstArrayView<float> values) {
+    for (const float v : values) {
+        if (!std::isfinite(v)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Everything seeded from examples/Synthetic.dna (fuzz corpus, examples) reaches only the subsystems it activates, so
 // these tests pin that to "all of them". The reader is round-tripped through the binary DNA format first because the
 // contract must hold for the serialized asset, not the in-memory reader (the format drops what it cannot represent).
@@ -280,14 +289,6 @@ TEST_F(SyntheticDNACoverageTest, GUIControlSweepProducesFiniteOutputs) {
     // consumer) would surface as non-finite outputs from clean input.
     createRig(rl4::RotationType::EulerAngles);
     auto instance = pma::makeScoped<rl4::RigInstance>(rig.get(), &memRes);
-    auto allFinite = [](rl4::ConstArrayView<float> values) {
-        for (const float v : values) {
-            if (!std::isfinite(v)) {
-                return false;
-            }
-        }
-        return true;
-    };
     for (std::uint16_t lod = {}; lod < rig->getLODCount(); ++lod) {
         instance->setLOD(lod);
         for (std::uint16_t pass = 0u; pass < 3u; ++pass) {
@@ -321,7 +322,11 @@ TEST_F(SyntheticDNACoverageTest, EvaluatesAndRoundTripsThroughSnapshot) {
     auto restored = rl4::RigLogic::restore(snapshot.get(), &memRes);
     ASSERT_NE(restored, nullptr);
     auto restoredInstance = rl4::RigInstance::create(restored, &memRes);
+    // The neutral GUI pose, not the instance's all-zero raw controls, whose quaternion quad is the zero quaternion.
+    restored->mapGUIToRawControls(restoredInstance);
     restored->calculate(restoredInstance);
+    const bool restoredJointsFinite = allFinite(restoredInstance->getJointOutputs());
     rl4::RigInstance::destroy(restoredInstance);
     rl4::RigLogic::destroy(restored);
+    ASSERT_TRUE(restoredJointsFinite);
 }

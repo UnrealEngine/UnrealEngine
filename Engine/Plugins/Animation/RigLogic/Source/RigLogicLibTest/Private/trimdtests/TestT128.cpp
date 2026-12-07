@@ -4,6 +4,8 @@
 
 #include "trimd/TRiMD.h"
 
+TRIMD_IGNORE_GLOBAL_CONSTRUCTORS_PUSH
+
 using T128Types = ::testing::Types<trimd::scalar::F128
 #ifdef TRIMD_ENABLE_SSE
                                    ,
@@ -73,6 +75,13 @@ TYPED_TEST(T128Test, Equality) {
     ASSERT_TRUE(equal(v1 == v4, m14));
     ASSERT_TRUE(equal(v1 == v5, m15));
     ASSERT_TRUE(equal(v1 == v6, m16));
+
+    // A NaN lane is equal to nothing, itself included, on every backend.
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    F128 vnan{nan, 2.0f, nan, 4.0f};
+    F128 m1nan = frombits<F128>(0x00000000u, 0xFFFFFFFFu, 0x00000000u, 0xFFFFFFFFu);
+    ASSERT_TRUE(equal(v1 == vnan, m1nan));
+    ASSERT_TRUE(equal(vnan == vnan, m1nan));
 }
 
 TYPED_TEST(T128Test, Inequality) {
@@ -95,6 +104,13 @@ TYPED_TEST(T128Test, Inequality) {
     ASSERT_TRUE(equal(v1 != v4, m14));
     ASSERT_TRUE(equal(v1 != v5, m15));
     ASSERT_TRUE(equal(v1 != v6, m16));
+
+    // A NaN lane differs from everything, itself included, on every backend (the unordered comparison).
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    F128 vnan{nan, 2.0f, nan, 4.0f};
+    F128 m1nan = frombits<F128>(0xFFFFFFFFu, 0x00000000u, 0xFFFFFFFFu, 0x00000000u);
+    ASSERT_TRUE(equal(v1 != vnan, m1nan));
+    ASSERT_TRUE(equal(vnan != vnan, m1nan));
 }
 
 TYPED_TEST(T128Test, LessThan) {
@@ -348,6 +364,29 @@ TYPED_TEST(T128Test, OperatorDiv) {
     ASSERT_ELEMENTS_NEAR(result, expected, TestFixture::T128::size(), 0.0001f);
 }
 
+// A lane equals the scalar division of its operands, exactly unless TRIMD_ENABLE_FAST_DIVISION
+// trades that for the reciprocal estimate.
+TYPED_TEST(T128Test, DivisionMatchesTheScalarQuotient) {
+    const float dividends[TestFixture::T128::size()] = {1.0f, 7.0f, 1e-3f, 3.0f};
+    const float divisors[TestFixture::T128::size()] = {3.0f, 9.0f, 7.0f, 1e7f};
+    float expected[TestFixture::T128::size()];
+    for (std::size_t i = 0ul; i < TestFixture::T128::size(); ++i) {
+        expected[i] = dividends[i] / divisors[i];
+    }
+    const auto quotient = TestFixture::T128::fromUnalignedSource(dividends) / TestFixture::T128::fromUnalignedSource(divisors);
+
+    float result[TestFixture::T128::size()];
+    quotient.unalignedStore(result);
+
+#ifdef TRIMD_ENABLE_FAST_DIVISION
+    for (std::size_t i = 0ul; i < TestFixture::T128::size(); ++i) {
+        ASSERT_NEAR(result[i], expected[i], 1e-4f * std::fabs(expected[i]));
+    }
+#else
+    ASSERT_ELEMENTS_EQ(result, expected, TestFixture::T128::size());
+#endif  // TRIMD_ENABLE_FAST_DIVISION
+}
+
 TEST(T128Test, TransposeSquareScalar) {
     trimd::scalar::F128 v1{1.0f, 2.0f, 3.0f, 4.0f};
     trimd::scalar::F128 v2{1.0f, 2.0f, 3.0f, 4.0f};
@@ -448,53 +487,7 @@ TEST(T128Test, RsqrtSSE) {
     #endif  // TRIMD_ENABLE_FAST_INVERSE_SQRT
     ASSERT_TRUE(near(v, e, threshold));
 }
-
-    #ifdef TRIMD_ENABLE_F16C
-TEST(T128Test, LoadAlignedHalfFloatsSSE) {
-    alignas(trimd::sse::F128::alignment()) const std::uint16_t halfFloats[] = {15360, 16384, 16896, 17408};
-    trimd::sse::F128 expected{1.0f, 2.0f, 3.0f, 4.0f};
-
-    auto v = trimd::sse::F128::fromAlignedSource(halfFloats);
-    ASSERT_TRUE(equal(v, expected));
-
-    trimd::sse::F128 v2;
-    v2.alignedLoad(halfFloats);
-    ASSERT_TRUE(equal(v2, expected));
-}
-
-TEST(T128Test, LoadUnalignedHalfFloatsSSE) {
-    const std::uint16_t halfFloats[] = {15360, 16384, 16896, 17408};
-    trimd::sse::F128 expected{1.0f, 2.0f, 3.0f, 4.0f};
-
-    auto v = trimd::sse::F128::fromUnalignedSource(halfFloats);
-    ASSERT_TRUE(equal(v, expected));
-
-    trimd::sse::F128 v2;
-    v2.unalignedLoad(halfFloats);
-    ASSERT_TRUE(equal(v2, expected));
-}
-
-TEST(T128Test, StoreAlignedHalfFloatsSSE) {
-    const std::uint16_t expected[] = {15360, 16384, 16896, 17408};
-
-    alignas(trimd::sse::F128::alignment()) std::uint16_t halfFloats[4ul] = {};
-    const trimd::sse::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
-    v.alignedStore(halfFloats);
-
-    ASSERT_ELEMENTS_EQ(halfFloats, expected, 4ul);
-}
-
-TEST(T128Test, StoreUnalignedHalfFloatsSSE) {
-    const std::uint16_t expected[] = {15360, 16384, 16896, 17408};
-
-    std::uint16_t halfFloats[4ul] = {};
-    const trimd::sse::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
-    v.unalignedStore(halfFloats);
-
-    ASSERT_ELEMENTS_EQ(halfFloats, expected, 4ul);
-}
-    #endif  // TRIMD_ENABLE_F16C
-#endif      // TRIMD_ENABLE_SSE
+#endif  // TRIMD_ENABLE_SSE
 
 #ifdef TRIMD_ENABLE_NEON
 TEST(T128Test, TransposeSquareNEON) {
@@ -546,50 +539,122 @@ TEST(T128Test, RsqrtNEON) {
     #endif  // TRIMD_ENABLE_FAST_INVERSE_SQRT
     ASSERT_TRUE(near(v, e, threshold));
 }
+#endif  // TRIMD_ENABLE_NEON
 
-    #ifdef TRIMD_ENABLE_NEON_FP16
-TEST(T128Test, LoadAlignedHalfFloatsNEON) {
-    alignas(trimd::neon::F128::alignment()) const std::uint16_t halfFloats[] = {15360, 16384, 16896, 17408};
-    trimd::neon::F128 expected{1.0f, 2.0f, 3.0f, 4.0f};
+#if (defined(TRIMD_ENABLE_SSE) && defined(TRIMD_ENABLE_F16C)) ||                                                                 \
+    (defined(TRIMD_ENABLE_NEON) && defined(TRIMD_ENABLE_NEON_FP16) && defined(TRIMD_HAS_NEON_FP16_CONVERSION))
 
-    auto v = trimd::neon::F128::fromAlignedSource(halfFloats);
+    #if defined(TRIMD_ENABLE_SSE) && defined(TRIMD_ENABLE_F16C)
+using T128HFTypes = ::testing::Types<trimd::sse::F128>;
+    #else
+using T128HFTypes = ::testing::Types<trimd::neon::F128>;
+    #endif  // TRIMD_ENABLE_SSE && TRIMD_ENABLE_F16C
+
+template<typename T>
+class T128HFTest : public ::testing::Test {
+protected:
+    using T128 = T;
+
+    void SetUp() override {
+        if (!trimd::getCPUFeatures().HF2F) {
+            GTEST_SKIP() << "Half-float conversion not supported on this CPU";
+        }
+    }
+};
+
+TYPED_TEST_SUITE(T128HFTest, T128HFTypes, );
+
+TYPED_TEST(T128HFTest, LoadAlignedHalfFloats) {
+    using F128 = typename TestFixture::T128;
+    alignas(F128::alignment()) const std::uint16_t halfFloats[] = {15360, 16384, 16896, 17408};
+    F128 expected{1.0f, 2.0f, 3.0f, 4.0f};
+
+    auto v = F128::fromAlignedSource(halfFloats);
     ASSERT_TRUE(equal(v, expected));
 
-    trimd::neon::F128 v2;
+    F128 v2;
     v2.alignedLoad(halfFloats);
     ASSERT_TRUE(equal(v2, expected));
 }
 
-TEST(T128Test, LoadUnalignedHalfFloatsNEON) {
+TYPED_TEST(T128HFTest, LoadUnalignedHalfFloats) {
+    using F128 = typename TestFixture::T128;
     const std::uint16_t halfFloats[] = {15360, 16384, 16896, 17408};
-    trimd::neon::F128 expected{1.0f, 2.0f, 3.0f, 4.0f};
+    F128 expected{1.0f, 2.0f, 3.0f, 4.0f};
 
-    auto v = trimd::neon::F128::fromUnalignedSource(halfFloats);
+    auto v = F128::fromUnalignedSource(halfFloats);
     ASSERT_TRUE(equal(v, expected));
 
-    trimd::neon::F128 v2;
+    F128 v2;
     v2.unalignedLoad(halfFloats);
     ASSERT_TRUE(equal(v2, expected));
 }
 
-TEST(T128Test, StoreAlignedHalfFloatsNEON) {
+TYPED_TEST(T128HFTest, StoreAlignedHalfFloats) {
+    using F128 = typename TestFixture::T128;
     const std::uint16_t expected[] = {15360, 16384, 16896, 17408};
 
-    alignas(trimd::neon::F128::alignment()) std::uint16_t halfFloats[4ul] = {};
-    const trimd::neon::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
+    alignas(F128::alignment()) std::uint16_t halfFloats[4ul] = {};
+    const F128 v{1.0f, 2.0f, 3.0f, 4.0f};
     v.alignedStore(halfFloats);
 
     ASSERT_ELEMENTS_EQ(halfFloats, expected, 4ul);
 }
 
-TEST(T128Test, StoreUnalignedHalfFloatsNEON) {
+TYPED_TEST(T128HFTest, StoreUnalignedHalfFloats) {
+    using F128 = typename TestFixture::T128;
     const std::uint16_t expected[] = {15360, 16384, 16896, 17408};
 
     std::uint16_t halfFloats[4ul] = {};
-    const trimd::neon::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
+    const F128 v{1.0f, 2.0f, 3.0f, 4.0f};
     v.unalignedStore(halfFloats);
 
     ASSERT_ELEMENTS_EQ(halfFloats, expected, 4ul);
 }
-    #endif  // TRIMD_ENABLE_NEON_FP16
-#endif      // TRIMD_ENABLE_NEON
+
+// Every half-float bit pattern except NaNs (whose payload the conversion may quiet): half -> float matches the
+// reference bit for bit, and float -> half of the reference value restores the pattern.
+TYPED_TEST(T128HFTest, HalfFloatConversionsMatchReference) {
+    using F128 = typename TestFixture::T128;
+    constexpr std::size_t lanes = F128::size();
+    std::uint16_t halves[lanes];
+    float expected[lanes];
+    float floats[lanes];
+    std::uint16_t result[lanes];
+    for (std::size_t base = 0ul; base < 0x10000ul; base += lanes) {
+        for (std::size_t i = 0ul; i < lanes; ++i) {
+            const auto bits = static_cast<std::uint16_t>(base + i);
+            const bool isNaN = ((bits & 0x7C00u) == 0x7C00u) && ((bits & 0x03FFu) != 0u);
+            halves[i] = isNaN ? std::uint16_t{} : bits;
+            expected[i] = halfToFloat(halves[i]);
+        }
+        F128::fromUnalignedSource(halves).unalignedStore(floats);
+        for (std::size_t i = 0ul; i < lanes; ++i) {
+            ASSERT_EQ(trimd::bitcast<std::uint32_t>(floats[i]), trimd::bitcast<std::uint32_t>(expected[i]));
+        }
+        F128::fromUnalignedSource(expected).unalignedStore(result);
+        ASSERT_ELEMENTS_EQ(result, halves, lanes);
+    }
+}
+
+TYPED_TEST(T128HFTest, LoadSingleHalfFloatMatchesReference) {
+    using F128 = typename TestFixture::T128;
+    float floats[F128::size()];
+    for (std::size_t pattern = 0ul; pattern < 0x10000ul; ++pattern) {
+        const auto bits = static_cast<std::uint16_t>(pattern);
+        if (((bits & 0x7C00u) == 0x7C00u) && ((bits & 0x03FFu) != 0u)) {
+            continue;
+        }
+        const std::uint16_t halves[] = {0x3C00u, bits, 0x3C00u};
+        F128::loadSingleValue(&halves[1]).unalignedStore(floats);
+        ASSERT_EQ(trimd::bitcast<std::uint32_t>(floats[0]), trimd::bitcast<std::uint32_t>(halfToFloat(bits)));
+        for (std::size_t i = 1ul; i < F128::size(); ++i) {
+            ASSERT_EQ(trimd::bitcast<std::uint32_t>(floats[i]), 0u);
+        }
+    }
+}
+
+#endif  // (TRIMD_ENABLE_SSE && TRIMD_ENABLE_F16C) || (TRIMD_ENABLE_NEON && TRIMD_ENABLE_NEON_FP16 &&
+        // TRIMD_HAS_NEON_FP16_CONVERSION)
+
+TRIMD_IGNORE_GLOBAL_CONSTRUCTORS_POP

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "tdm/Arithmetic.h"
 #include "tdm/Types.h"
 #include "tdm/Vec.h"
 
@@ -27,10 +28,10 @@ struct is_all_scalar<T, T, Us...> : is_all_scalar<T, Us...> {};
 }  // namespace impl
 
 template<dim_t R, dim_t C, typename T>
-inline mat<C, R, T> transpose(const mat<R, C, T>& m);
+TDM_FORCE_INLINE mat<C, R, T> transpose(const mat<R, C, T>& m);
 
 template<dim_t N, typename T>
-inline mat<N, N, T> inverse(const mat<N, N, T>& m);
+TDM_INLINE typename std::enable_if<is_floating_point_element<T>::value, mat<N, N, T>>::type inverse(const mat<N, N, T>& m);
 
 template<dim_t R, dim_t C, typename T>
 struct mat {
@@ -38,11 +39,11 @@ struct mat {
     using row_type = vec<C, value_type>;
     using column_type = vec<R, value_type>;
 
-    static constexpr dim_t rows() {
+    TDM_FORCE_INLINE static constexpr dim_t rows() {
         return column_type::dimensions();
     }
 
-    static constexpr dim_t columns() {
+    TDM_FORCE_INLINE static constexpr dim_t columns() {
         return row_type::dimensions();
     }
 
@@ -50,346 +51,377 @@ private:
     row_type values[R];
 
 public:
-    mat() :
+    TDM_FORCE_INLINE mat() :
         values{} {
     }
 
     ~mat() = default;
 
-    mat(const mat&) = default;
-    mat& operator=(const mat&) = default;
+    TDM_FORCE_INLINE mat(const mat&) = default;
+    TDM_FORCE_INLINE mat& operator=(const mat&) = default;
 
-    mat(mat&&) = default;
-    mat& operator=(mat&&) = default;
+    TDM_FORCE_INLINE mat(mat&&) = default;
+    TDM_FORCE_INLINE mat& operator=(mat&&) = default;
 
     template<typename U, typename std::enable_if<std::is_scalar<U>::value>::type* = nullptr>
-    explicit mat(U scalar) {
-        apply([scalar](row_type& row, dim_t /*unused*/) { row = row_type{scalar}; });
+    TDM_FORCE_INLINE explicit mat(U scalar) {
+        for (dim_t ri = {}; ri < R; ++ri) {
+            values[ri] = row_type{scalar};
+        }
     }
 
     template<typename... Us,
              typename std::enable_if<(sizeof...(Us) == R * C) && impl::is_all_scalar<Us...>::value>::type* = nullptr>
-    mat(Us... scalars) {
+    TDM_FORCE_INLINE mat(Us... scalars) {
         T tmp[sizeof...(Us)] = {static_cast<T>(scalars)...};
-        apply([&tmp](row_type& row, dim_t ri) {
-            row.apply([&tmp, ri](value_type& value, dim_t ci) { value = tmp[ri * columns() + ci]; });
-        });
+        for (dim_t ri = {}; ri < R; ++ri) {
+            for (dim_t ci = {}; ci < C; ++ci) {
+                values[ri][ci] = tmp[ri * C + ci];
+            }
+        }
     }
 
     template<typename U>
-    mat(const mat<R, C, U>& rhs) {
-        apply([&rhs](row_type& row, dim_t ri) { row = rhs[ri]; });
+    TDM_FORCE_INLINE mat(const mat<R, C, U>& rhs) {
+        for (dim_t ri = {}; ri < R; ++ri) {
+            values[ri] = rhs[ri];
+        }
     }
 
     template<typename U>
-    mat& operator=(const mat<R, C, U>& rhs) {
+    TDM_FORCE_INLINE mat& operator=(const mat<R, C, U>& rhs) {
         return operator=(mat<R, C, T>{rhs});
     }
 
+    // Each row initialized from its argument in place: a row of the matrix's own element copies once, another
+    // element's converts through vec's converting constructor.
     template<typename... Us, typename std::enable_if<sizeof...(Us) == R>::type* = nullptr>
-    mat(const vec<C, Us>&... vs) :
-        values{row_type{vs}...} {
+    TDM_FORCE_INLINE mat(const vec<C, Us>&... vs) :
+        values{vs...} {
     }
 
     template<typename... Us, typename std::enable_if<sizeof...(Us) == R>::type* = nullptr>
-    static mat from_rows(const vec<C, Us>&... vs) {
+    TDM_FORCE_INLINE static mat from_rows(const vec<C, Us>&... vs) {
         return mat{vs...};
     }
 
     template<typename... Us, typename std::enable_if<sizeof...(Us) == C>::type* = nullptr>
-    static mat from_columns(const vec<R, Us>&... vs) {
+    TDM_FORCE_INLINE static mat from_columns(const vec<R, Us>&... vs) {
         mat<sizeof...(vs), R, T> tmp{vs...};
         return tdm::transpose(tmp);
     }
 
     template<typename U, typename..., dim_t H = R, dim_t W = C>
-    static typename std::enable_if<H == W, mat>::type diagonal(U scalar) {
+    TDM_FORCE_INLINE static typename std::enable_if<H == W, mat>::type diagonal(U scalar) {
         mat ret;
-        ret.apply([scalar](row_type& row, dim_t ri) { row[ri] = scalar; });
+        for (dim_t ri = {}; ri < R; ++ri) {
+            ret[ri][ri] = scalar;
+        }
         return ret;
     }
 
     template<typename U, typename..., dim_t H = R, dim_t W = C>
-    static typename std::enable_if<H == W, mat>::type diagonal(const vec<W, U>& scalars) {
+    TDM_FORCE_INLINE static typename std::enable_if<H == W, mat>::type diagonal(const vec<W, U>& scalars) {
         mat ret;
-        ret.apply([&scalars](row_type& row, dim_t ri) { row[ri] = scalars[ri]; });
+        for (dim_t ri = {}; ri < R; ++ri) {
+            ret[ri][ri] = scalars[ri];
+        }
         return ret;
     }
 
     template<typename... Us, dim_t H = R, dim_t W = C>
-    static typename std::enable_if<(H == W) && (sizeof...(Us) == H), mat>::type diagonal(Us... scalars) {
+    TDM_FORCE_INLINE static typename std::enable_if<(H == W) && (sizeof...(Us) == H), mat>::type diagonal(Us... scalars) {
         return diagonal(vec<R, T>{scalars...});
     }
 
     template<typename..., dim_t H = R, dim_t W = C>
-    static typename std::enable_if<H == W, mat>::type identity() {
-        return diagonal(static_cast<T>(1));
+    TDM_FORCE_INLINE static typename std::enable_if<H == W, mat>::type identity() {
+        return diagonal(T{static_cast<typename element<T>::type>(1)});
     }
 
-    row_type& operator[](dim_t index) {
+    TDM_FORCE_INLINE row_type& operator[](dim_t index) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-array-to-pointer-decay,hicpp-no-array-decay)
         assert(index < rows());
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-constant-array-index)
         return values[index];
     }
 
-    const row_type& operator[](dim_t index) const {
+    TDM_FORCE_INLINE const row_type& operator[](dim_t index) const {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-array-to-pointer-decay,hicpp-no-array-decay)
         assert(index < rows());
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-constant-array-index)
         return values[index];
     }
 
-    T& operator()(dim_t rowIndex, dim_t colIndex) {
+    TDM_FORCE_INLINE T& operator()(dim_t rowIndex, dim_t colIndex) {
         return operator[](rowIndex)[colIndex];
     }
 
-    const T& operator()(dim_t rowIndex, dim_t colIndex) const {
+    TDM_FORCE_INLINE const T& operator()(dim_t rowIndex, dim_t colIndex) const {
         return operator[](rowIndex)[colIndex];
     }
 
-    template<typename F>
-    mat& apply(F func) {
-        for (dim_t ri{}; ri != rows(); ++ri) {
-            func(values[ri], ri);
+    TDM_FORCE_INLINE mat& operator++() {
+        for (dim_t ri = {}; ri < R; ++ri) {
+            ++values[ri];
         }
         return *this;
     }
 
-    template<typename F>
-    const mat& apply(F func) const {
-        for (dim_t ri{}; ri != rows(); ++ri) {
-            func(values[ri], ri);
+    TDM_FORCE_INLINE mat& operator--() {
+        for (dim_t ri = {}; ri < R; ++ri) {
+            --values[ri];
         }
         return *this;
     }
 
-    mat& operator++() {
-        return apply([](row_type& row, dim_t /*unused*/) { ++row; });
-    }
-
-    mat& operator--() {
-        return apply([](row_type& row, dim_t /*unused*/) { --row; });
+    template<typename U>
+    TDM_FORCE_INLINE mat& operator+=(U rhs) {
+        for (dim_t ri = {}; ri < R; ++ri) {
+            values[ri] += rhs;
+        }
+        return *this;
     }
 
     template<typename U>
-    mat& operator+=(U rhs) {
-        return apply([rhs](row_type& row, dim_t /*unused*/) { row += rhs; });
+    TDM_FORCE_INLINE mat& operator+=(const mat<R, C, U>& rhs) {
+        for (dim_t ri = {}; ri < R; ++ri) {
+            values[ri] += rhs[ri];
+        }
+        return *this;
     }
 
-    template<typename U>
-    mat& operator+=(const mat<R, C, U>& rhs) {
-        return apply([&rhs](row_type& row, dim_t ri) { row += rhs[ri]; });
-    }
-
-    mat& operator+=(const mat& rhs) {
+    TDM_FORCE_INLINE mat& operator+=(const mat& rhs) {
         return operator+= <T>(rhs);
     }
 
     template<typename U>
-    mat& operator-=(U rhs) {
-        return apply([rhs](row_type& row, dim_t /*unused*/) { row -= rhs; });
+    TDM_FORCE_INLINE mat& operator-=(U rhs) {
+        for (dim_t ri = {}; ri < R; ++ri) {
+            values[ri] -= rhs;
+        }
+        return *this;
     }
 
     template<typename U>
-    mat& operator-=(const mat<R, C, U>& rhs) {
-        return apply([&rhs](row_type& row, dim_t ri) { row -= rhs[ri]; });
+    TDM_FORCE_INLINE mat& operator-=(const mat<R, C, U>& rhs) {
+        for (dim_t ri = {}; ri < R; ++ri) {
+            values[ri] -= rhs[ri];
+        }
+        return *this;
     }
 
-    mat& operator-=(const mat& rhs) {
+    TDM_FORCE_INLINE mat& operator-=(const mat& rhs) {
         return operator-= <T>(rhs);
     }
 
     template<typename U>
-    mat& operator*=(U rhs) {
-        return apply([rhs](row_type& row, dim_t /*unused*/) { row *= rhs; });
+    TDM_FORCE_INLINE mat& operator*=(U rhs) {
+        for (dim_t ri = {}; ri < R; ++ri) {
+            values[ri] *= rhs;
+        }
+        return *this;
     }
 
     template<typename U>
-    mat& operator*=(const mat<R, C, U>& rhs) {
+    TDM_FORCE_INLINE mat& operator*=(const mat<R, C, U>& rhs) {
         return (*this = *this * rhs);
     }
 
-    mat& operator*=(const mat& rhs) {
+    TDM_FORCE_INLINE mat& operator*=(const mat& rhs) {
         return operator*= <T>(rhs);
     }
 
     template<typename U>
-    mat& operator/=(U rhs) {
-        return apply([rhs](row_type& row, dim_t /*unused*/) { row /= rhs; });
+    TDM_FORCE_INLINE mat& operator/=(U rhs) {
+        for (dim_t ri = {}; ri < R; ++ri) {
+            values[ri] /= rhs;
+        }
+        return *this;
     }
 
+    // A division by a matrix multiplies by its inverse, so over a floating-point element only, as inverse is. The
+    // integral form is deleted, not absent: the scalar form above would otherwise take the matrix as its scalar and
+    // fail in its body. The same-type form below is no template and cannot be refused at the call: over an integral
+    // element it reaches the deleted form one call in.
     template<typename U>
-    mat& operator/=(const mat<R, C, U>& rhs) {
+    TDM_FORCE_INLINE typename std::enable_if<is_floating_point_element<U>::value, mat&>::type
+    operator/=(const mat<R, C, U>& rhs) {
         return operator*=(inverse(rhs));
     }
 
-    mat& operator/=(const mat& rhs) {
+    template<typename U>
+    typename std::enable_if<!is_floating_point_element<U>::value, mat&>::type operator/=(const mat<R, C, U>& rhs) = delete;
+
+    TDM_FORCE_INLINE mat& operator/=(const mat& rhs) {
         return operator/= <T>(rhs);
     }
 
     template<typename..., dim_t H = R, dim_t W = C>
-    typename std::enable_if<H == W, mat&>::type transpose() {
+    TDM_FORCE_INLINE typename std::enable_if<H == W, mat&>::type transpose() {
         return (*this = tdm::transpose(*this));
     }
 
-    mat& negate() {
-        apply([](row_type& row, dim_t /*unused*/) { row.negate(); });
+    TDM_FORCE_INLINE mat& negate() {
+        for (dim_t ri = {}; ri < R; ++ri) {
+            values[ri].negate();
+        }
         return *this;
     }
 
-    row_type row(dim_t index) const {
+    TDM_FORCE_INLINE row_type row(dim_t index) const {
         return operator[](index);
     }
 
-    column_type column(dim_t index) const {
+    TDM_FORCE_INLINE column_type column(dim_t index) const {
         column_type col;
-        apply([&col, index](const row_type& row, dim_t ri) { col[ri] = row[index]; });
+        for (dim_t ri = {}; ri < R; ++ri) {
+            col[ri] = values[ri][index];
+        }
         return col;
     }
 
     template<dim_t H, dim_t W>
-    typename std::enable_if<(H > 1 && W > 1 && H <= R && W <= C), mat<H, W, T>>::type submat(dim_t y, dim_t x) const {
+    TDM_FORCE_INLINE typename std::enable_if<(H > 1 && W > 1 && H <= R && W <= C), mat<H, W, T>>::type submat(dim_t y,
+                                                                                                              dim_t x) const {
         assert(H + y <= rows());
         assert(W + x <= columns());
         mat<H, W, T> ret;
-#if !defined(__clang__) && defined(__GNUC__)
-    #pragma GCC diagnostic push
-    #pragma GCC diagnostic ignored "-Wattributes"
-#endif
-        ret.apply([this, y, x](typename mat<H, W, T>::row_type& row, dim_t ri) {
-            row.apply([this, y, x, ri](value_type& value, dim_t ci) { value = values[y + ri][x + ci]; });
-        });
-#if !defined(__clang__) && defined(__GNUC__)
-    #pragma GCC diagnostic pop
-#endif
+        for (dim_t ri = {}; ri < H; ++ri) {
+            for (dim_t ci = {}; ci < W; ++ci) {
+                ret[ri][ci] = values[y + ri][x + ci];
+            }
+        }
         return ret;
     }
 };
 
 template<dim_t R, dim_t C, typename T>
-inline bool operator==(const mat<R, C, T>& lhs, const mat<R, C, T>& rhs) {
-    using row_type = typename mat<R, C, T>::row_type;
+TDM_FORCE_INLINE bool operator==(const mat<R, C, T>& lhs, const mat<R, C, T>& rhs) {
     bool retval = true;
-    lhs.apply([&rhs, &retval](const row_type& row, dim_t ri) { retval = retval && (row == rhs[ri]); });
+    for (dim_t ri = {}; ri < R; ++ri) {
+        retval = retval && (lhs[ri] == rhs[ri]);
+    }
     return retval;
 }
 
 template<dim_t R, dim_t C, typename T>
-inline bool operator!=(const mat<R, C, T>& lhs, const mat<R, C, T>& rhs) {
+TDM_FORCE_INLINE bool operator!=(const mat<R, C, T>& lhs, const mat<R, C, T>& rhs) {
     return !(lhs == rhs);
 }
 
 template<dim_t R, dim_t C, typename T>
-inline mat<R, C, T> operator+(const mat<R, C, T>& m) {
+TDM_FORCE_INLINE mat<R, C, T> operator+(const mat<R, C, T>& m) {
     return m;
 }
 
 template<dim_t R, dim_t C, typename T>
-inline mat<R, C, T> operator-(const mat<R, C, T>& m) {
+TDM_FORCE_INLINE mat<R, C, T> operator-(const mat<R, C, T>& m) {
     mat<R, C, T> ret{m};
     ret.negate();
     return ret;
 }
 
 template<dim_t R, dim_t C, typename T>
-inline mat<R, C, T> operator+(const mat<R, C, T>& lhs, T rhs) {
-    return mat<R, C, T>(lhs) += rhs;
+TDM_FORCE_INLINE mat<R, C, T> operator+(const mat<R, C, T>& lhs, T rhs) {
+    return impl::sum<mat<R, C, T>>(lhs, rhs);
 }
 
 template<dim_t R, dim_t C, typename T>
-inline mat<R, C, T> operator+(T lhs, const mat<R, C, T>& rhs) {
-    return mat<R, C, T>(lhs) += rhs;
+TDM_FORCE_INLINE mat<R, C, T> operator+(T lhs, const mat<R, C, T>& rhs) {
+    return impl::sum<mat<R, C, T>>(lhs, rhs);
 }
 
 template<dim_t R, dim_t C, typename T>
-inline mat<R, C, T> operator+(const mat<R, C, T>& lhs, const mat<R, C, T>& rhs) {
-    return mat<R, C, T>(lhs) += rhs;
+TDM_FORCE_INLINE mat<R, C, T> operator+(const mat<R, C, T>& lhs, const mat<R, C, T>& rhs) {
+    return impl::sum<mat<R, C, T>>(lhs, rhs);
 }
 
 template<dim_t R, dim_t C, typename T>
-inline mat<R, C, T> operator-(const mat<R, C, T>& lhs, T rhs) {
-    return mat<R, C, T>(lhs) -= rhs;
+TDM_FORCE_INLINE mat<R, C, T> operator-(const mat<R, C, T>& lhs, T rhs) {
+    return impl::difference<mat<R, C, T>>(lhs, rhs);
 }
 
 template<dim_t R, dim_t C, typename T>
-inline mat<R, C, T> operator-(T lhs, const mat<R, C, T>& rhs) {
-    return mat<R, C, T>(lhs) -= rhs;
+TDM_FORCE_INLINE mat<R, C, T> operator-(T lhs, const mat<R, C, T>& rhs) {
+    return impl::difference<mat<R, C, T>>(lhs, rhs);
 }
 
 template<dim_t R, dim_t C, typename T>
-inline mat<R, C, T> operator-(const mat<R, C, T>& lhs, const mat<R, C, T>& rhs) {
-    return mat<R, C, T>(lhs) -= rhs;
+TDM_FORCE_INLINE mat<R, C, T> operator-(const mat<R, C, T>& lhs, const mat<R, C, T>& rhs) {
+    return impl::difference<mat<R, C, T>>(lhs, rhs);
 }
 
 template<dim_t R, dim_t C, typename T>
-inline mat<R, C, T> operator*(const mat<R, C, T>& lhs, T rhs) {
-    return mat<R, C, T>(lhs) *= rhs;
+TDM_FORCE_INLINE mat<R, C, T> operator*(const mat<R, C, T>& lhs, T rhs) {
+    return impl::product<mat<R, C, T>>(lhs, rhs);
 }
 
 template<dim_t R, dim_t C, typename T>
-inline mat<R, C, T> operator*(T lhs, const mat<R, C, T>& rhs) {
-    return mat<R, C, T>(rhs) *= lhs;
+TDM_FORCE_INLINE mat<R, C, T> operator*(T lhs, const mat<R, C, T>& rhs) {
+    return impl::product<mat<R, C, T>>(rhs, lhs);
 }
 
 template<dim_t R, dim_t C, typename T>
-inline typename mat<R, C, T>::row_type operator*(const typename mat<R, C, T>::column_type& lhs, const mat<R, C, T>& rhs) {
+TDM_INLINE typename mat<R, C, T>::row_type operator*(const typename mat<R, C, T>::column_type& lhs, const mat<R, C, T>& rhs) {
     using row_type = typename mat<R, C, T>::row_type;
     row_type ret;
-    rhs.apply([&ret, &lhs](const row_type& row, dim_t ri) { ret += (row * row_type{lhs[ri]}); });
+    for (dim_t ri = {}; ri < R; ++ri) {
+        ret += (rhs[ri] * row_type{lhs[ri]});
+    }
     return ret;
 }
 
 template<dim_t R, dim_t C, typename T>
-inline typename mat<R, C, T>::column_type operator*(const mat<R, C, T>& lhs, const typename mat<R, C, T>::row_type& rhs) {
+TDM_INLINE typename mat<R, C, T>::column_type operator*(const mat<R, C, T>& lhs, const typename mat<R, C, T>::row_type& rhs) {
     using column_type = typename mat<R, C, T>::column_type;
-    using value_type = typename column_type::value_type;
     column_type ret;
-    rhs.apply([&ret, &lhs](value_type value, dim_t ci) { ret += (lhs.column(ci) * column_type{value}); });
+    for (dim_t ci = {}; ci < C; ++ci) {
+        ret += (lhs.column(ci) * column_type{rhs[ci]});
+    }
     return ret;
 }
 
 template<dim_t R, dim_t S, dim_t C, typename T>
-inline mat<R, C, T> operator*(const mat<R, S, T>& lhs, const mat<S, C, T>& rhs) {
-    using row_type = typename mat<R, C, T>::row_type;
+TDM_INLINE mat<R, C, T> operator*(const mat<R, S, T>& lhs, const mat<S, C, T>& rhs) {
     mat<R, C, T> ret;
-    ret.apply([&lhs, &rhs](row_type& row, dim_t ri) { row = (lhs[ri] * rhs); });
+    for (dim_t ri = {}; ri < R; ++ri) {
+        ret[ri] = (lhs[ri] * rhs);
+    }
     return ret;
 }
 
 template<dim_t R, dim_t C, typename T>
-inline mat<R, C, T> operator/(const mat<R, C, T>& lhs, T rhs) {
-    return mat<R, C, T>(lhs) /= rhs;
+TDM_FORCE_INLINE mat<R, C, T> operator/(const mat<R, C, T>& lhs, T rhs) {
+    return impl::quotient<mat<R, C, T>>(lhs, rhs);
+}
+
+// No componentwise matrix-by-matrix compound exists (`/=` multiplies by the inverse), so the rows divide here.
+template<dim_t R, dim_t C, typename T>
+TDM_FORCE_INLINE mat<R, C, T> operator/(T lhs, const mat<R, C, T>& rhs) {
+    mat<R, C, T> quotient{rhs};
+    for (dim_t ri = {}; ri < R; ++ri) {
+        quotient[ri] = lhs / quotient[ri];
+    }
+    return quotient;
 }
 
 template<dim_t R, dim_t C, typename T>
-inline mat<R, C, T> operator/(T lhs, const mat<R, C, T>& rhs) {
-    using row_type = typename mat<R, C, T>::row_type;
-    mat<R, C, T> tmp{rhs};
-    tmp.apply([lhs](row_type& row, dim_t /*unused*/) { row = lhs / row; });
-    return tmp;
-}
-
-template<dim_t R, dim_t C, typename T>
-inline typename mat<R, C, T>::row_type operator/(const typename mat<R, C, T>::column_type& lhs, const mat<R, C, T>& rhs) {
+TDM_FORCE_INLINE typename std::enable_if<is_floating_point_element<T>::value, typename mat<R, C, T>::row_type>::type
+operator/(const typename mat<R, C, T>::column_type& lhs, const mat<R, C, T>& rhs) {
     return (lhs * inverse(rhs));
 }
 
 template<dim_t R, dim_t C, typename T>
-inline typename mat<R, C, T>::column_type operator/(const mat<R, C, T>& lhs, const typename mat<R, C, T>::row_type& rhs) {
+TDM_FORCE_INLINE typename std::enable_if<is_floating_point_element<T>::value, typename mat<R, C, T>::column_type>::type
+operator/(const mat<R, C, T>& lhs, const typename mat<R, C, T>::row_type& rhs) {
     return (inverse(lhs) * rhs);
 }
 
 template<dim_t R, dim_t C, typename T>
-inline mat<R, C, T> operator/(const mat<R, C, T>& lhs, const mat<R, C, T>& rhs) {
-    return mat<R, C, T>(lhs) /= rhs;
-}
-
-template<dim_t R, dim_t C, typename T, typename F>
-inline mat<R, C, T> applied(const mat<R, C, T>& lhs, F func) {
-    mat<R, C, T> m{lhs};
-    m.apply(func);
-    return m;
+TDM_FORCE_INLINE typename std::enable_if<is_floating_point_element<T>::value, mat<R, C, T>>::type
+operator/(const mat<R, C, T>& lhs, const mat<R, C, T>& rhs) {
+    return impl::quotient<mat<R, C, T>>(lhs, rhs);
 }
 
 }  // namespace tdm

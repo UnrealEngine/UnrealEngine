@@ -1,0 +1,55 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "RL5Release.h"
+
+#include "RL5MeshMapping.h"
+#include "RL5SharedRig.h"
+
+void FRL5Residency::ReleaseOnAWorker(const FRL5SharedRig& Rig, TSharedPtr<const FRL5MeshCapture>&& Mesh, TSharedPtr<const FRL5MeshMapping>&& Mapping)
+{
+	FNodeRelease Released;
+	Released.Mesh = MoveTemp(Mesh);
+	Released.Mapping = MoveTemp(Mapping);
+	if (!Released.Mesh.IsUnique())
+	{
+		Released.Mesh.Reset();
+	}
+	if (!Released.Mapping.IsUnique())
+	{
+		Released.Mapping.Reset();
+	}
+	if (Released.Mesh.IsValid() || Released.Mapping.IsValid())
+	{
+		Released.ForTestRecord([&Rig](TSharedPtr<FRL5ReleaseCounts>& Counts)
+		{
+			Rig.ForTestRecord([&Counts](const TSharedRef<FRL5ReleaseCounts>& Record) { Counts = Record; });
+		});
+		ReleaseOnAWorker(MoveTemp(Released));
+	}
+}
+
+void FRL5Residency::WaitForReleases()
+{
+	FRL5Module::GetReleasePipe().WaitUntilEmpty();
+}
+
+void FRL5Residency::CountTheDestroyed(FRL5Arrival& Released)
+{
+	Released.ForTestRecord([&Released](const TSharedPtr<FRL5ReleaseCounts>& Counts)
+	{
+		for (const TSharedPtr<const FRL5MeshMapping>& Each : Released.Mappings)
+		{
+			Counts->NumMappingsDestroyed += Each.IsUnique() ? 1u : 0u;
+		}
+		Counts->NumRigNamesDestroyed += Released.Names.IsSet() ? 1u : 0u;
+	});
+}
+
+void FRL5Residency::CountTheDestroyed(FNodeRelease& Released)
+{
+	Released.ForTestRecord([&Released](const TSharedPtr<FRL5ReleaseCounts>& Counts)
+	{
+		++Counts->NumNodeReleases;
+		Counts->NumMappingsDestroyed += Released.Mapping.IsUnique() ? 1u : 0u;
+	});
+}

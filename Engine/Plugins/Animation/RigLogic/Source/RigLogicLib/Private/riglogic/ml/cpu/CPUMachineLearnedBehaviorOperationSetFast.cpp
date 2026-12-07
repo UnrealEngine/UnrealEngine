@@ -2,16 +2,16 @@
 
 #ifdef RL_BUILD_WITH_FAST
 
-    #ifndef TRIMD_ENABLE_FAST_FP
-        #define TRIMD_ENABLE_FAST_FP
+    #ifndef TRIMD_ENABLE_FP_REGIONS
+        #define TRIMD_ENABLE_FP_REGIONS
     #endif
 
     #include "riglogic/system/simd/Utils.h"
 
-    #if !defined(TRIMD_FAST_FP_AVAILABLE)
+    #if !defined(TRIMD_FP_REGIONS_AVAILABLE)
 
         #pragma message(                                                                                                         \
-            "CPUMachineLearnedBehaviorOperationSetFast.cpp is not compiled with /fp:fast - the Fast floating point model will fall back to Precise")
+            "CPUMachineLearnedBehaviorOperationSetFast.cpp has no TRIMD_FP_REGIONS_AVAILABLE - the Fast floating point model will fall back to Precise")
 
         #include "riglogic/ml/cpu/Operation.h"
 
@@ -62,6 +62,6 @@ UniqueInstance<OperationSet>::PointerType createFastOperationSet(const Configura
 
 TRIMD_FAST_FP_END
 
-    #endif  // !defined(TRIMD_FAST_FP_AVAILABLE)
+    #endif  // !defined(TRIMD_FP_REGIONS_AVAILABLE)
 
 #endif  // RL_BUILD_WITH_FAST

@@ -20,12 +20,13 @@
 
 namespace dna {
 
-JointFilter::JointFilter(MemoryResource* memRes_) :
+JointFilter::JointFilter(MemoryResource* memRes_, bool* malformed_) :
     memRes{memRes_},
     passingIndices{memRes_},
     remappedIndices{memRes_},
     option{Option::All},
-    rootJointIndex{} {
+    rootJointIndex{},
+    malformed{malformed_} {
 }
 
 void JointFilter::configure(std::uint16_t jointCount, UnorderedSet<std::uint16_t> allowedJointIndices, Option option_) {
@@ -42,7 +43,7 @@ void JointFilter::apply(RawDefinition& dest) {
     }
     // Fix indices so they match the same elements as earlier (but their
     // actual position changed with the deletion of the unneeded entries)
-    dest.lodJointMapping.mapIndices([this](std::uint16_t value) { return remappedIndices.at(value); });
+    dest.lodJointMapping.mapIndices([this](std::uint16_t value) { return remapped(value); });
     // Delete elements that are not referenced by the new subset of LODs
     extd::filter(dest.jointNames, extd::byPosition(passingIndices));
     extd::filter(dest.jointHierarchy, extd::byPosition(passingIndices));
@@ -51,9 +52,9 @@ void JointFilter::apply(RawDefinition& dest) {
         jntIdx = remappedIndices[jntIdx];
     }
     // Find root joint index
-    for (std::uint16_t jointIdx = {}; jointIdx < dest.jointHierarchy.size(); ++jointIdx) {
+    for (std::size_t jointIdx = {}; jointIdx < dest.jointHierarchy.size(); ++jointIdx) {
         if (dest.jointHierarchy[jointIdx] == jointIdx) {
-            rootJointIndex = jointIdx;
+            rootJointIndex = static_cast<std::uint16_t>(jointIdx);
             break;
         }
     }
@@ -192,6 +193,20 @@ void JointFilter::apply(RawTwistSwingBehavior& dest) {
         return;
     }
 
+    // A blend weight is read for every output joint kept
+    for (const auto& twist : dest.twists) {
+        if (twist.twistBlendWeights.size() < twist.twistOutputJointIndices.size()) {
+            *malformed = true;
+            return;
+        }
+    }
+    for (const auto& swing : dest.swings) {
+        if (swing.swingBlendWeights.size() < swing.swingOutputJointIndices.size()) {
+            *malformed = true;
+            return;
+        }
+    }
+
     auto filterTwists = [this](RawTwistSwingBehavior& tsbh) {
         auto& twists = tsbh.twists;
         const auto twistCount = static_cast<std::uint16_t>(twists.size());
@@ -328,7 +343,7 @@ bool JointFilter::passes(std::uint16_t index) const {
 }
 
 std::uint16_t JointFilter::remapped(std::uint16_t oldIndex) const {
-    return remappedIndices.at(oldIndex);
+    return dna::remapped(remappedIndices, oldIndex, *malformed);
 }
 
 std::uint16_t JointFilter::filteredJointCount() const {

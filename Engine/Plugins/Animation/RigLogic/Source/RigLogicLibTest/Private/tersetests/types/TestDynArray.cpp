@@ -8,11 +8,72 @@
 #include <pma/TypeDefs.h>
 #include <pma/resources/AlignedMemoryResource.h>
 
+#include <utility>
+
+namespace {
+
+struct CountingMemoryResource : pma::MemoryResource {
+    void* allocate(std::size_t size, std::size_t alignment) override {
+        ++allocations;
+        return upstream.allocate(size, alignment);
+    }
+
+    void deallocate(void* ptr, std::size_t size, std::size_t alignment) override {
+        ++deallocations;
+        upstream.deallocate(ptr, size, alignment);
+    }
+
+    pma::AlignedMemoryResource upstream;
+    std::size_t allocations{};
+    std::size_t deallocations{};
+};
+
+}  // namespace
+
 TEST(DynArrayTest, CreateEmpty) {
     terse::DynArray<int, pma::PolyAllocator<int>> arr;
     ASSERT_TRUE(arr.empty());
     ASSERT_EQ(arr.size(), 0ul);
     ASSERT_EQ(arr.data(), nullptr);
+}
+
+TEST(DynArrayTest, CreateSizeZero) {
+    using Array = terse::DynArray<int, pma::PolyAllocator<int>>;
+    CountingMemoryResource memRes;
+    pma::PolyAllocator<int> alloc{&memRes};
+    int values[1] = {1};
+    {
+        Array uninitialized{0ul, alloc};
+        Array initialized{0ul, 2, alloc};
+        Array fromPointerSize{values, 0ul, alloc};
+        Array fromRange{values, values, alloc};
+        const std::pair<const char*, const Array*> arrays[] = {{"uninitialized", &uninitialized},
+                                                               {"initialized", &initialized},
+                                                               {"fromPointerSize", &fromPointerSize},
+                                                               {"fromRange", &fromRange}};
+        for (const auto& named : arrays) {
+            SCOPED_TRACE(named.first);
+            ASSERT_TRUE(named.second->empty());
+            ASSERT_EQ(named.second->size(), 0ul);
+            ASSERT_EQ(named.second->data(), nullptr);
+        }
+    }
+    ASSERT_EQ(memRes.allocations, 0ul);
+    ASSERT_EQ(memRes.deallocations, 0ul);
+}
+
+TEST(DynArrayTest, AssignEmptyRange) {
+    CountingMemoryResource memRes;
+    int values[1] = {1};
+    {
+        terse::DynArray<int, pma::PolyAllocator<int>> arr{pma::PolyAllocator<int>{&memRes}};
+        arr.assign(values, values);
+        ASSERT_TRUE(arr.empty());
+        ASSERT_EQ(arr.size(), 0ul);
+        ASSERT_EQ(arr.data(), nullptr);
+    }
+    ASSERT_EQ(memRes.allocations, 0ul);
+    ASSERT_EQ(memRes.deallocations, 0ul);
 }
 
 TEST(DynArrayTest, CreateUninitialized) {
@@ -78,6 +139,19 @@ TEST(DynArrayTest, CopyConstruct) {
     }
 
     ASSERT_NE(arr.data(), arrCopy.data());
+}
+
+TEST(DynArrayTest, CopyConstructEmpty) {
+    CountingMemoryResource memRes;
+    {
+        terse::DynArray<int, pma::PolyAllocator<int>> arr{pma::PolyAllocator<int>{&memRes}};
+        terse::DynArray<int, pma::PolyAllocator<int>> arrCopy = arr;
+        ASSERT_TRUE(arrCopy.empty());
+        ASSERT_EQ(arrCopy.size(), 0ul);
+        ASSERT_EQ(arrCopy.data(), nullptr);
+    }
+    ASSERT_EQ(memRes.allocations, 0ul);
+    ASSERT_EQ(memRes.deallocations, 0ul);
 }
 
 TEST(DynArrayTest, CopyAssign) {

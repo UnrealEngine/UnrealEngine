@@ -80,7 +80,7 @@ std::string HashTrioBoundedStream(trio::BoundedIOStream* stream)
     std::vector<char> buf(static_cast<std::size_t>(totalSize));
     if (totalSize > 0)
     {
-        const std::size_t got = stream->read(buf.data(), static_cast<std::size_t>(totalSize));
+        const std::size_t got = bytesOf(stream->read(buf.data(), static_cast<std::size_t>(totalSize)));
         if (got != static_cast<std::size_t>(totalSize))
         {
             LOG_WARNING("[PCA-CACHE] HashTrioBoundedStream: short read ({} of {} bytes)",

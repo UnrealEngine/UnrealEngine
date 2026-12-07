@@ -5,15 +5,16 @@
 #include "dna/BinaryStreamWriter.h"
 #include "dna/DNA.h"
 #include "dna/WriterImpl.h"
+#include "dna/stream/StreamStatusProvider.h"
 
-#include <terse/archives/binary/OutputArchive.h>
+#include <trio/utils/FailurePreservingStreamWrapper.h>
 
 namespace dna {
 
 class BinaryStreamReader;
 class JSONStreamReader;
 
-class BinaryStreamWriterImpl : public WriterImpl<BinaryStreamWriter> {
+class BinaryStreamWriterImpl : public WriterImpl<BinaryStreamWriter>, private StreamStatusProvider {
 public:
     BinaryStreamWriterImpl(BoundedIOStream* stream_, MemoryResource* memRes_);
 
@@ -26,8 +27,7 @@ public:
 #endif  // DNA_BUILD_WITH_JSON_SUPPORT
 
 private:
-    BoundedIOStream* stream;
-    terse::BinaryOutputArchive<BoundedIOStream> archive;
+    trio::FailurePreservingStreamWrapper stream;
 };
 
 }  // namespace dna

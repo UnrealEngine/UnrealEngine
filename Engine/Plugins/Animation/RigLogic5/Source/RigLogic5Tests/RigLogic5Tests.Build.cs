@@ -1,0 +1,51 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace UnrealBuildTool.Rules
+{
+	// The plugin's automation tests, their fixtures and the preview harness: no other module depends on this one.
+	public class RigLogic5Tests : ModuleRules
+	{
+		public RigLogic5Tests(ReadOnlyTargetRules Target) : base(Target)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"Core",
+					"CoreUObject",
+					"Engine",
+					"UnrealEd",
+					"DeveloperSettings",
+					"DerivedDataCache",
+					"AnimGraph",
+					"BlueprintGraph",
+					"AssetRegistry",
+					"RenderCore",
+					"RHI",
+					"Projects",
+					"PropertyEditor",
+					"Slate",
+					"SlateCore",
+					"InputCore",
+					"MessageLog",
+					"InterchangeCore",
+					"InterchangeEngine",
+					"RigLogicLib",
+					"RigLogicModule",
+					"DNA3Lib",
+					"RL5Lib",
+					"DNA3ToolsLib",
+					"DNA3Module",
+					"RL5Module",
+					"RL5Developer",
+					"DNA3Editor",
+					"DNA3Converter"
+				}
+			);
+
+			PrivateIncludePathModuleNames.Add("TargetPlatform");
+
+			// The local import, render and timing tests' alone: the import factory is an editor module of Win64.
+			PrivateDefinitions.Add(Target.bBuildEditor && Target.Platform == UnrealTargetPlatform.Win64 ? "RIGLOGIC5TESTS_WITH_DNA3EDITOR=1" : "RIGLOGIC5TESTS_WITH_DNA3EDITOR=0");
+		}
+	}
+}

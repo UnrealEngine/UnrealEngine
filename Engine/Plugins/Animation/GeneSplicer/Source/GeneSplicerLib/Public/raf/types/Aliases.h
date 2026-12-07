@@ -10,6 +10,7 @@
 #include <status/StatusCode.h>
 #include <trio/Stream.h>
 #include <trio/streams/FileStream.h>
+#include <trio/types/Status.h>
 
 namespace raf {
 
@@ -17,6 +18,10 @@ using sc::Status;
 using sc::StatusCode;
 using trio::BoundedIOStream;
 using trio::FileStream;
+using trio::Result;
+using trio::statusName;
+// trio::Status cannot share the name raf::Status holds for sc::Status
+using StreamStatus = trio::Status;
 
 using av::ArrayView;
 using av::ConstArrayView;

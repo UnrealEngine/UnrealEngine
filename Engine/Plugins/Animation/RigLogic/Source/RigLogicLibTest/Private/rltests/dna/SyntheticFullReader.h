@@ -14,8 +14,8 @@ namespace dna {
 // A minimal synthetic rig whose data activates every RigLogic subsystem (all nine evaluator kinds build Concrete)
 // under both the EulerAngles and Quaternions configurations.
 //
-// Control input buffer layout (getControlInputCount() == 22):
-//   raw [0,8) | psd [8,10) | ml [10,18) | rbf [18,22)
+// Control input buffer layout (getControlInputCount() == 28):
+//   raw [0,8) | psd [8,10) | ml [10,18) | rbf [18,28)
 class SyntheticFullReader : public FakeReader {
 public:
     ~SyntheticFullReader();
@@ -74,16 +74,18 @@ public:
     }
 
     // joint0-2 are joint group / ML joints outputs, joint3 the twist output, joint4 the driver no evaluator writes,
-    // joint5-8 the rows of the wide joint group, joint9 the swing output. The twist and the swing output to different
-    // joints: on a shared one the evaluator's later write would replace the earlier.
+    // joint5-8 the rows of the wide joint group, joint9 the swing output, joint10 the half joint: a co-located,
+    // co-oriented child of the driver whose rx only solverC's poses drive, the shape the DNA3Tools half-rotation
+    // rewrite turns into a CounterRotation twist entry. The twist and the swing output to different joints: on a
+    // shared one the evaluator's later write would replace the earlier.
     std::uint16_t getJointCount() const override {
-        return 10u;
+        return 11u;
     }
 
     StringView getJointName(std::uint16_t index) const override {
         static const char* names[] =
-            {"joint0", "joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "joint7", "joint8", "joint9"};
-        return (index < 10u) ? sv(names[index]) : StringView{};
+            {"joint0", "joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "joint7", "joint8", "joint9", "joint10"};
+        return (index < 11u) ? sv(names[index]) : StringView{};
     }
 
     std::uint16_t getJointIndexListCount() const override {
@@ -91,14 +93,14 @@ public:
     }
 
     ConstArrayView<std::uint16_t> getJointIndicesForLOD(std::uint16_t lod) const override {
-        static const std::uint16_t full[] = {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u};
-        static const std::uint16_t coarse[] = {0u, 1u, 2u, 4u, 5u};
-        return (lod < 3u) ? ConstArrayView<std::uint16_t>{full, 10ul} : ConstArrayView<std::uint16_t>{coarse, 5ul};
+        static const std::uint16_t full[] = {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u};
+        static const std::uint16_t coarse[] = {0u, 1u, 2u, 4u, 5u, 10u};
+        return (lod < 3u) ? ConstArrayView<std::uint16_t>{full, 11ul} : ConstArrayView<std::uint16_t>{coarse, 6ul};
     }
 
     std::uint16_t getJointParentIndex(std::uint16_t index) const override {
-        static const std::uint16_t parents[] = {0u, 0u, 1u, 2u, 0u, 0u, 0u, 0u, 0u, 0u};
-        return (index < 10u) ? parents[index] : std::uint16_t{};
+        static const std::uint16_t parents[] = {0u, 0u, 1u, 2u, 0u, 0u, 0u, 0u, 0u, 0u, 4u};
+        return (index < 11u) ? parents[index] : std::uint16_t{};
     }
 
     std::uint16_t getBlendShapeChannelCount() const override {
@@ -156,35 +158,36 @@ public:
         return {v, 1ul};
     }
 
-    // Neutral joint values: SoA, jointCount floats each; rotations in degrees.
+    // Neutral joint values: SoA, jointCount floats each; rotations in degrees. joint10 sits on its parent, the
+    // driver, untranslated and unrotated.
     ConstArrayView<float> getNeutralJointTranslationXs() const override {
-        static const float v[] = {0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f};
-        return {v, 10ul};
+        static const float v[] = {0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 0.0f};
+        return {v, 11ul};
     }
 
     ConstArrayView<float> getNeutralJointTranslationYs() const override {
-        static const float v[] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-        return {v, 10ul};
+        static const float v[] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+        return {v, 11ul};
     }
 
     ConstArrayView<float> getNeutralJointTranslationZs() const override {
-        static const float v[] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-        return {v, 10ul};
+        static const float v[] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+        return {v, 11ul};
     }
 
     ConstArrayView<float> getNeutralJointRotationXs() const override {
-        static const float v[] = {0.0f, 10.0f, 0.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-        return {v, 10ul};
+        static const float v[] = {0.0f, 10.0f, 0.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+        return {v, 11ul};
     }
 
     ConstArrayView<float> getNeutralJointRotationYs() const override {
-        static const float v[] = {0.0f, 0.0f, 15.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-        return {v, 10ul};
+        static const float v[] = {0.0f, 0.0f, 15.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+        return {v, 11ul};
     }
 
     ConstArrayView<float> getNeutralJointRotationZs() const override {
-        static const float v[] = {0.0f, 0.0f, 0.0f, 20.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-        return {v, 10ul};
+        static const float v[] = {0.0f, 0.0f, 0.0f, 20.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+        return {v, 11ul};
     }
 
     // Identity mapping gui i -> raw i, plus constant rows pinning raw3 and raw7 to 1 across the GUI range, since the
@@ -243,9 +246,9 @@ public:
 
     // Attr space is 9 per joint (tx..sz); variable attrs are the union of driven attrs per LOD.
     ConstArrayView<std::uint16_t> getJointVariableAttributeIndices(std::uint16_t lod) const override {
-        static std::uint16_t lod01[19 + 36];
-        static std::uint16_t lod2[19 + 32];
-        static std::uint16_t lod3[7 + 8];
+        static std::uint16_t lod01[19 + 36 + 1];
+        static std::uint16_t lod2[19 + 33 + 1];
+        static std::uint16_t lod3[7 + 8 + 1];
         static bool initialized = false;
         if (!initialized) {
             const std::uint16_t head[] =
@@ -257,47 +260,57 @@ public:
                     lod3[i] = head[i];
                 }
             }
-            // Joint group 2's rows: joints 5-8, attribute indices 45-80, cut to 32 then 8 rows at the coarse LODs.
+            // Joint group 2's rows: joints 5-8, attribute indices 45-80, cut to 33 then 8 rows at the coarse LODs.
             for (std::size_t i = {}; i < 36ul; ++i) {
                 const auto attr = static_cast<std::uint16_t>(45ul + i);
                 lod01[19ul + i] = attr;
-                if (i < 32ul) {
+                if (i < 33ul) {
                     lod2[19ul + i] = attr;
                 }
                 if (i < 8ul) {
                     lod3[7ul + i] = attr;
                 }
             }
+            // Joint group 3's one row, joint10's rx (attribute 93), at every LOD.
+            lod01[55] = 93u;
+            lod2[52] = 93u;
+            lod3[15] = 93u;
             initialized = true;
         }
         if (lod < 2u) {
-            return {lod01, 55ul};
+            return {lod01, 56ul};
         }
         if (lod == 2u) {
-            return {lod2, 51ul};
+            return {lod2, 53ul};
         }
-        return {lod3, 15ul};
+        return {lod3, 16ul};
     }
 
     std::uint16_t getJointGroupCount() const override {
-        return 3u;
+        return 4u;
     }
 
     // Group 0: euler joint0 rotation rows (BPCM only). Group 1: quaternion joint1, one translation row (BPCM) plus a
     // contiguous rx,ry,rz triple (quaternion evaluator). Group 2: every attribute of euler joints 5-8, 36 rows x 5
-    // columns, the one group wide enough for kernels that tile 32 rows at a time. Row counts shrink at coarse LODs to
-    // hit unaligned block walks.
+    // columns, the one group wide enough for kernels that tile 32 rows at a time. LOD row counts are prefixes that
+    // shrink at coarse LODs to exercise unaligned block-walk boundaries, and a cut never splits a joint's rotation
+    // rows: DNA3 stores a joint's rotation at one LOD, so the converter would otherwise join the cut row to its
+    // siblings and RigLogic 5 compute it where RigLogic 4 does not. Group 3: joint10's rx under solverC's twist pose
+    // controls, the half-rotation law as the legacy form states it.
     ConstArrayView<std::uint16_t> getJointGroupLODs(std::uint16_t jointGroupIndex) const override {
-        static const std::uint16_t g0[] = {3u, 3u, 2u, 2u};
+        static const std::uint16_t g0[] = {3u, 3u, 3u, 3u};
         static const std::uint16_t g1[] = {4u, 4u, 4u, 1u};
-        static const std::uint16_t g2[] = {36u, 36u, 32u, 8u};
+        static const std::uint16_t g2[] = {36u, 36u, 33u, 8u};
+        static const std::uint16_t g3[] = {1u, 1u, 1u, 1u};
         switch (jointGroupIndex) {
         case 0u:
             return {g0, 4ul};
         case 1u:
             return {g1, 4ul};
-        default:
+        case 2u:
             return {g2, 4ul};
+        default:
+            return {g3, 4ul};
         }
     }
 
@@ -305,13 +318,16 @@ public:
         static const std::uint16_t g0[] = {0u, 1u};
         static const std::uint16_t g1[] = {1u, 8u};
         static const std::uint16_t g2[] = {0u, 1u, 2u, 3u, 9u};
+        static const std::uint16_t g3[] = {23u, 24u, 25u};
         switch (jointGroupIndex) {
         case 0u:
             return {g0, 2ul};
         case 1u:
             return {g1, 2ul};
-        default:
+        case 2u:
             return {g2, 5ul};
+        default:
+            return {g3, 3ul};
         }
     }
 
@@ -319,6 +335,7 @@ public:
         static const std::uint16_t g0[] = {3u, 4u, 5u};
         static const std::uint16_t g1[] = {9u, 12u, 13u, 14u};
         static std::uint16_t g2[36];
+        static const std::uint16_t g3[] = {93u};
         static bool initialized = false;
         if (!initialized) {
             for (std::size_t i = {}; i < 36ul; ++i) {
@@ -331,17 +348,21 @@ public:
             return {g0, 3ul};
         case 1u:
             return {g1, 4ul};
-        default:
+        case 2u:
             return {g2, 36ul};
+        default:
+            return {g3, 1ul};
         }
     }
 
     // rows * cols, row-major; every row and column holds a non-zero value so nothing is pruned. Group 2's values cycle
-    // through 13 distinct multiples of 1/8, so no two adjacent rows or columns repeat.
+    // through 13 distinct multiples of 1/8, so no two adjacent rows or columns repeat. Group 3's are the half joint's
+    // rx per twist pose: -60 at +120 degrees of twist, +120 at -120 and +20 at -20.
     ConstArrayView<float> getJointGroupValues(std::uint16_t jointGroupIndex) const override {
         static const float g0[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
         static const float g1[] = {0.5f, 1.5f, 2.5f, 3.5f, 4.5f, 5.5f, 6.5f, 7.5f};
         static float g2[36 * 5];
+        static const float g3[] = {-60.0f, 120.0f, 20.0f};
         static bool initialized = false;
         if (!initialized) {
             for (std::size_t i = {}; i < 180ul; ++i) {
@@ -354,8 +375,10 @@ public:
             return {g0, 6ul};
         case 1u:
             return {g1, 8ul};
-        default:
+        case 2u:
             return {g2, 180ul};
+        default:
+            return {g3, 3ul};
         }
     }
 
@@ -363,13 +386,16 @@ public:
         static const std::uint16_t g0[] = {0u};
         static const std::uint16_t g1[] = {1u};
         static const std::uint16_t g2[] = {5u, 6u, 7u, 8u};
+        static const std::uint16_t g3[] = {10u};
         switch (jointGroupIndex) {
         case 0u:
             return {g0, 1ul};
         case 1u:
             return {g1, 1ul};
-        default:
+        case 2u:
             return {g2, 4ul};
+        default:
+            return {g3, 1ul};
         }
     }
 
@@ -389,9 +415,11 @@ public:
         return {v, 2ul};
     }
 
-    // Rows 0-1 form an interval group on map0 (same input/output pair, adjacent ranges); row 2 drives map1.
+    // Rows 0-1 form an interval group on map0 (same input/output pair, adjacent ranges); row 2 drives map1. LODs 2-3
+    // keep rows 0-1 alone, so each map's rows sit in one LOD band (DNA3 stores a map's rows in the unit of the coarsest
+    // LOD they are active at, and RigLogic 5 refuses a map two units write).
     ConstArrayView<std::uint16_t> getAnimatedMapLODs() const override {
-        static const std::uint16_t v[] = {3u, 3u, 1u, 1u};
+        static const std::uint16_t v[] = {3u, 3u, 2u, 2u};
         return {v, 4ul};
     }
 
@@ -710,15 +738,24 @@ public:
         return {v, 1ul};
     }
 
-    // Two solvers over the same two targets (the identity and a turn about X) with poses of their own:
-    // Additive/Euclidean/fixed radius and Interpolative/Quaternion/automatic radius.
+    // RBF: four solvers over the driver quad, each with poses and pose controls of its own (pose i outputs control
+    // rbf<i>, control index 18 + i), so every weight stays observable where its solver runs.
+    //   solverA  Additive, Euclidean, Gaussian, fixed radius; poses A/B: the identity and a half turn about X.
+    //   solverB  Interpolative, Quaternion, Gaussian, automatic radius; poses C/D: the identity and a quarter turn
+    //            about X.
+    //   solverC  Interpolative, TwistAngle about X, Linear, radius 360: the finger half joint's shape, which the
+    //            DNA3Tools half-rotation rewrite turns into a CounterRotation twist entry. Poses E/F/G/H are the rest
+    //            pose and twists of +120, -120 and -20 degrees whose controls drive joint10's rx (joint group 3) by
+    //            -60, +120 and +20: a retained fraction of 0.5 for a positive twist and 0 for a negative one. The
+    //            rest pose drives nothing; the rewrite removes it with its control.
+    //   solverD  Additive, SwingAngle about X, Cubic, radius 180; poses I/J: the identity and a quarter turn about Y.
     std::uint16_t getRBFPoseCount() const override {
-        return 4u;
+        return 10u;
     }
 
     StringView getRBFPoseName(std::uint16_t poseIndex) const override {
-        static const char* names[] = {"poseA", "poseB", "poseC", "poseD"};
-        return (poseIndex < 4u) ? sv(names[poseIndex]) : StringView{};
+        static const char* names[] = {"poseA", "poseB", "poseC", "poseD", "poseE", "poseF", "poseG", "poseH", "poseI", "poseJ"};
+        return (poseIndex < 10u) ? sv(names[poseIndex]) : StringView{};
     }
 
     float getRBFPoseScale(std::uint16_t /*unused*/) const override {
@@ -726,19 +763,17 @@ public:
     }
 
     std::uint16_t getRBFPoseControlCount() const override {
-        return 4u;
+        return 10u;
     }
 
     StringView getRBFPoseControlName(std::uint16_t poseControlIndex) const override {
-        static const char* names[] = {"rbf0", "rbf1", "rbf2", "rbf3"};
-        return (poseControlIndex < 4u) ? sv(names[poseControlIndex]) : StringView{};
+        static const char* names[] = {"rbf0", "rbf1", "rbf2", "rbf3", "rbf4", "rbf5", "rbf6", "rbf7", "rbf8", "rbf9"};
+        return (poseControlIndex < 10u) ? sv(names[poseControlIndex]) : StringView{};
     }
 
-    // Pose outputs live in the RBF section of the control buffer, [18, 22), pose i at 18 + i: each solver's weights
-    // land in controls of their own, so both stay observable at the LODs where both solvers run.
     ConstArrayView<std::uint16_t> getRBFPoseOutputControlIndices(std::uint16_t poseIndex) const override {
-        static const std::uint16_t v[] = {18u, 19u, 20u, 21u};
-        return (poseIndex < 4u) ? ConstArrayView<std::uint16_t>{v + poseIndex, 1ul} : ConstArrayView<std::uint16_t>{};
+        static const std::uint16_t v[] = {18u, 19u, 20u, 21u, 22u, 23u, 24u, 25u, 26u, 27u};
+        return (poseIndex < 10u) ? ConstArrayView<std::uint16_t>{v + poseIndex, 1ul} : ConstArrayView<std::uint16_t>{};
     }
 
     ConstArrayView<float> getRBFPoseOutputControlWeights(std::uint16_t /*unused*/) const override {
@@ -747,7 +782,7 @@ public:
     }
 
     std::uint16_t getRBFSolverCount() const override {
-        return 2u;
+        return 4u;
     }
 
     std::uint16_t getRBFSolverIndexListCount() const override {
@@ -755,18 +790,17 @@ public:
     }
 
     ConstArrayView<std::uint16_t> getRBFSolverIndicesForLOD(std::uint16_t lod) const override {
-        static const std::uint16_t full[] = {0u, 1u};
-        static const std::uint16_t coarse[] = {0u};
-        return (lod < 3u) ? ConstArrayView<std::uint16_t>{full, 2ul} : ConstArrayView<std::uint16_t>{coarse, 1ul};
+        static const std::uint16_t full[] = {0u, 1u, 2u, 3u};
+        static const std::uint16_t coarse[] = {0u, 2u};
+        return (lod < 3u) ? ConstArrayView<std::uint16_t>{full, 4ul} : ConstArrayView<std::uint16_t>{coarse, 2ul};
     }
 
     StringView getRBFSolverName(std::uint16_t index) const override {
-        static const char* names[] = {"solverA", "solverB"};
-        return (index < 2u) ? sv(names[index]) : StringView{};
+        static const char* names[] = {"solverA", "solverB", "solverC", "solverD"};
+        return (index < 4u) ? sv(names[index]) : StringView{};
     }
 
-    // The driver quad = one quaternion input, satisfying the multiple-of-4 rule for solver1's
-    // Quaternion distance method.
+    // The driver quad = one quaternion input, satisfying the multiple-of-4 rule of the rotation distance methods.
     ConstArrayView<std::uint16_t> getRBFSolverRawControlIndices(std::uint16_t /*unused*/) const override {
         static const std::uint16_t v[] = {4u, 5u, 6u, 7u};
         return {v, 4ul};
@@ -775,49 +809,97 @@ public:
     ConstArrayView<std::uint16_t> getRBFSolverPoseIndices(std::uint16_t solverIndex) const override {
         static const std::uint16_t s0[] = {0u, 1u};
         static const std::uint16_t s1[] = {2u, 3u};
-        return (solverIndex == 0u) ? ConstArrayView<std::uint16_t>{s0, 2ul} : ConstArrayView<std::uint16_t>{s1, 2ul};
+        static const std::uint16_t s2[] = {4u, 5u, 6u, 7u};
+        static const std::uint16_t s3[] = {8u, 9u};
+        switch (solverIndex) {
+        case 0u:
+            return {s0, 2ul};
+        case 1u:
+            return {s1, 2ul};
+        case 2u:
+            return {s2, 4ul};
+        default:
+            return {s3, 2ul};
+        }
     }
 
-    // Exactly poseCount * inputCount floats: two distinct unit-quaternion targets per solver.
+    // Exactly poseCount * inputCount floats per solver: distinct unit-quaternion targets, the identity first.
     ConstArrayView<float> getRBFSolverRawControlValues(std::uint16_t solverIndex) const override {
         static const float s0[] = {0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f};
         static const float s1[] = {0.0f, 0.0f, 0.0f, 1.0f, 0.70710678f, 0.0f, 0.0f, 0.70710678f};
-        return (solverIndex == 0u) ? ConstArrayView<float>{s0, 8ul} : ConstArrayView<float>{s1, 8ul};
+        static const float s2[] = {0.0f,
+                                   0.0f,
+                                   0.0f,
+                                   1.0f,
+                                   0.8660254f,
+                                   0.0f,
+                                   0.0f,
+                                   0.5f,
+                                   -0.8660254f,
+                                   0.0f,
+                                   0.0f,
+                                   0.5f,
+                                   -0.17364818f,
+                                   0.0f,
+                                   0.0f,
+                                   0.98480775f};
+        static const float s3[] = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.70710678f, 0.0f, 0.70710678f};
+        switch (solverIndex) {
+        case 0u:
+            return {s0, 8ul};
+        case 1u:
+            return {s1, 8ul};
+        case 2u:
+            return {s2, 16ul};
+        default:
+            return {s3, 8ul};
+        }
     }
 
     RBFSolverType getRBFSolverType(std::uint16_t solverIndex) const override {
-        return (solverIndex == 0u) ? RBFSolverType::Additive : RBFSolverType::Interpolative;
+        return ((solverIndex == 1u) || (solverIndex == 2u)) ? RBFSolverType::Interpolative : RBFSolverType::Additive;
     }
 
-    float getRBFSolverRadius(std::uint16_t /*unused*/) const override {
-        return 45.0f;  // degrees; converted via the DNA's rotation unit
+    // Degrees, converted via the DNA's rotation unit; solverB's automatic radius ignores it.
+    float getRBFSolverRadius(std::uint16_t solverIndex) const override {
+        static const float v[] = {45.0f, 45.0f, 360.0f, 180.0f};
+        return (solverIndex < 4u) ? v[solverIndex] : 0.0f;
     }
 
-    // FakeReader's default {} would be AutomaticRadius::On; solver0 wants the fixed radius above.
+    // FakeReader's default {} would be AutomaticRadius::On; the fixed radii above want Off.
     AutomaticRadius getRBFSolverAutomaticRadius(std::uint16_t solverIndex) const override {
-        return (solverIndex == 0u) ? AutomaticRadius::Off : AutomaticRadius::On;
+        return (solverIndex == 1u) ? AutomaticRadius::On : AutomaticRadius::Off;
     }
 
-    float getRBFSolverWeightThreshold(std::uint16_t /*unused*/) const override {
-        return 0.0f;
+    float getRBFSolverWeightThreshold(std::uint16_t solverIndex) const override {
+        return (solverIndex == 2u) ? 0.001f : 0.0f;
     }
 
     RBFDistanceMethod getRBFSolverDistanceMethod(std::uint16_t solverIndex) const override {
-        return (solverIndex == 0u) ? RBFDistanceMethod::Euclidean : RBFDistanceMethod::Quaternion;
+        static const RBFDistanceMethod v[] = {RBFDistanceMethod::Euclidean,
+                                              RBFDistanceMethod::Quaternion,
+                                              RBFDistanceMethod::TwistAngle,
+                                              RBFDistanceMethod::SwingAngle};
+        return (solverIndex < 4u) ? v[solverIndex] : RBFDistanceMethod::Euclidean;
     }
 
     RBFNormalizeMethod getRBFSolverNormalizeMethod(std::uint16_t solverIndex) const override {
-        return (solverIndex == 0u) ? RBFNormalizeMethod::OnlyNormalizeAboveOne : RBFNormalizeMethod::AlwaysNormalize;
+        return ((solverIndex == 1u) || (solverIndex == 2u)) ? RBFNormalizeMethod::AlwaysNormalize
+                                                            : RBFNormalizeMethod::OnlyNormalizeAboveOne;
     }
 
-    // Gaussian for both: a linear kernel saturates solver1's interpolated weights to 0 or 1 under most unit-quaternion
-    // drivers, leaving nothing between the targets to compare.
-    RBFFunctionType getRBFSolverFunctionType(std::uint16_t /*unused*/) const override {
-        return RBFFunctionType::Gaussian;
+    // Gaussian for solverA and solverB: a linear kernel saturates solverB's interpolated weights to 0 or 1 under most
+    // unit-quaternion drivers, leaving nothing between the targets to compare.
+    RBFFunctionType getRBFSolverFunctionType(std::uint16_t solverIndex) const override {
+        static const RBFFunctionType v[] = {RBFFunctionType::Gaussian,
+                                            RBFFunctionType::Gaussian,
+                                            RBFFunctionType::Linear,
+                                            RBFFunctionType::Cubic};
+        return (solverIndex < 4u) ? v[solverIndex] : RBFFunctionType::Gaussian;
     }
 
     TwistAxis getRBFSolverTwistAxis(std::uint16_t solverIndex) const override {
-        return (solverIndex == 0u) ? TwistAxis::X : TwistAxis::Y;
+        return (solverIndex == 1u) ? TwistAxis::Y : TwistAxis::X;
     }
 };
 

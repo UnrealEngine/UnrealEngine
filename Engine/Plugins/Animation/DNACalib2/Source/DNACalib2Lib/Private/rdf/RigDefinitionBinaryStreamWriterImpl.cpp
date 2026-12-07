@@ -5,6 +5,9 @@
 #include "rdf/RigDefinition.h"
 #include "rdf/TypeDefs.h"
 
+#include <trio/utils/FailurePreservingStreamWrapper.h>
+#include <trio/utils/StreamScope.h>
+
 namespace rdf {
 
 RigDefinitionBinaryStreamWriter::~RigDefinitionBinaryStreamWriter() = default;
@@ -29,14 +32,19 @@ RigDefinitionBinaryStreamWriterImpl::RigDefinitionBinaryStreamWriterImpl(Bounded
 
 void RigDefinitionBinaryStreamWriterImpl::write() {
     status.reset();
-    trio::StreamScope scope{stream};
-    if (!Status::isOk()) {
-        status.set(IOError, Status::get().message);
-        return;
+    stream.reset();
+    {
+        // The scope closes through the wrapper, so the close that writes back what the stream holds is judged too
+        trio::StreamScope scope{&stream};
+        if (scope.status()) {
+            terse::BinaryOutputArchive<trio::FailurePreservingStreamWrapper> archive{&stream};
+            archive << rigDefinition;
+            archive.sync();
+        }
     }
-    terse::BinaryOutputArchive<BoundedIOStream> archive{stream};
-    archive << rigDefinition;
-    archive.sync();
+    if (stream.failure() != trio::Status::Ok) {
+        status.set(IOError, trio::statusName(stream.failure()));
+    }
 }
 
 }  // namespace rdf

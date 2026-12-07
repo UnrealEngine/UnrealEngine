@@ -20,6 +20,8 @@ public:
         @brief List of region indices.
         @param jointIndex
             A joint's position in the zero-indexed array of meshes.
+        @warning
+            jointIndex must be less than the largest value of its type; given that value, the call changes nothing.
         @param regionIndices
             The source address from which the region indices are to be copied.
         @param count
@@ -30,6 +32,8 @@ public:
         @brief List of joint-region affiliations (0.0f-1.0f) for specified joint.
         @param jointIndex
             A joint's position in the zero-indexed array of joints.
+        @warning
+            jointIndex must be less than the largest value of its type; given that value, the call changes nothing.
         @param regionAffiliationValues
             The source address from which the region affiliations are to be copied.
         @param count

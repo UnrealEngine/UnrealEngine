@@ -1,0 +1,55 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "dna3/views/Vocabularies.h"
+
+#include "dna3/Schema.h"
+#include "dna3/TypeDefs.h"
+#include "dna3/ViewAccess.h"
+
+#include <n2io/Buffer.h>
+#include <n2io/Image.h>
+#include <n2io/ImageImpl.h>
+#include <n2io/PersistentId.h>
+#include <n2io/Schema.h>
+
+#include <cstddef>
+
+namespace dna3 {
+
+template<class TAccess>
+Vocabularies<TAccess>::Vocabularies(n2io::ResidentImage* image) :
+    image_{image} {
+}
+
+template<class TAccess>
+n2io::Buffer<AccessAs<n2io::PersistentId, TAccess>> Vocabularies<TAccess>::ids() const {
+    return impl::bufferOf<n2io::PersistentId, n2io::TableIdsOf<format::VocabularyIdTableUnit>>(TAccess{},
+                                                                                               image_,
+                                                                                               0u,
+                                                                                               objects::Vocabulary);
+}
+
+template<class TAccess>
+n2io::Buffer<n2io::Buffer<AccessAs<char, TAccess>>> Vocabularies<TAccess>::names() const {
+    return impl::bufferOf<n2io::Buffer<char>,
+                          n2io::TableColumnOf<format::VocabularyIdTableUnit, offsetof(format::VocabularyIdTableUnit, names)>>(
+        TAccess{},
+        image_,
+        0u,
+        objects::Vocabulary);
+}
+
+template<class TAccess>
+n2io::Buffer<n2io::Buffer<AccessAs<char, TAccess>>> Vocabularies<TAccess>::versions() const {
+    return impl::bufferOf<n2io::Buffer<char>,
+                          n2io::TableColumnOf<format::VocabularyIdTableUnit, offsetof(format::VocabularyIdTableUnit, versions)>>(
+        TAccess{},
+        image_,
+        0u,
+        objects::Vocabulary);
+}
+
+template class DNA3API_TEMPLATE_CLASS_DEFN Vocabularies<ReadWrite>;
+template class DNA3API_TEMPLATE_CLASS_DEFN Vocabularies<ReadOnly>;
+
+}  // namespace dna3

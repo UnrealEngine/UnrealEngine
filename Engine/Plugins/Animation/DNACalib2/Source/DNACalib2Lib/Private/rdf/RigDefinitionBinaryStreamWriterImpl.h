@@ -6,6 +6,8 @@
 #include "rdf/RigDefinitionStreamWriterStatus.h"
 #include "rdf/WriterImpl.h"
 
+#include <trio/utils/FailurePreservingStreamWrapper.h>
+
 namespace rdf {
 
 class RigDefinitionBinaryStreamWriterImpl : public WriterImpl<RigDefinitionBinaryStreamWriter>,
@@ -16,7 +18,7 @@ public:
     void write() override;
 
 private:
-    BoundedIOStream* stream;
+    trio::FailurePreservingStreamWrapper stream;
 };
 
 }  // namespace rdf

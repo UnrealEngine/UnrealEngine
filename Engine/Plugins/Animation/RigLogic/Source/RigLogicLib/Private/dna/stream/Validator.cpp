@@ -4,7 +4,18 @@
 
 #include "dna/DNA.h"
 #include "dna/StreamReader.h"
-#include "dna/stream/StreamReaderStatus.h"
+#include "dna/stream/StreamStatusProvider.h"
+
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4365 4987)
+#endif
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
 
 namespace dna {
 
@@ -14,6 +25,41 @@ bool Validator::validate(const DNA& dna) {
     if (dna.definition.meshBlendShapeChannelMapping.sourceSize() != dna.definition.meshBlendShapeChannelMapping.targetSize()) {
         status.set(StreamReader::InvalidDataError);
         return false;
+    }
+
+    // The reader answers the length of each of these tables as a 16-bit count: a table longer than such a count states
+    // would answer a wrapped one
+    const std::size_t countedIn16Bits[] = {dna.definition.guiControlNames.size(),
+                                           dna.definition.rawControlNames.size(),
+                                           dna.definition.jointNames.size(),
+                                           dna.definition.blendShapeChannelNames.size(),
+                                           dna.definition.animatedMapNames.size(),
+                                           dna.definition.meshNames.size()};
+    for (const auto size : countedIn16Bits) {
+        if (size > std::numeric_limits<std::uint16_t>::max()) {
+            status.set(StreamReader::InvalidDataError);
+            return false;
+        }
+    }
+
+    // The components of one table are one list, set by one writer call: their equal length is the table's structure,
+    // and the coordinate-system conversion walks all of them by the length of the first
+    if (!dna.definition.neutralJointTranslations.sizesMatch() || !dna.definition.neutralJointRotations.sizesMatch()) {
+        status.set(StreamReader::InvalidDataError);
+        return false;
+    }
+    for (const auto& mesh : dna.geometry.meshes) {
+        if (!mesh.positions.sizesMatch() || !mesh.textureCoordinates.sizesMatch() || !mesh.normals.sizesMatch() ||
+            !mesh.layouts.sizesMatch()) {
+            status.set(StreamReader::InvalidDataError);
+            return false;
+        }
+        for (const auto& blendShapeTarget : mesh.blendShapeTargets) {
+            if (!blendShapeTarget.deltas.sizesMatch()) {
+                status.set(StreamReader::InvalidDataError);
+                return false;
+            }
+        }
     }
 
     // Joint-group structure, checked before coordinate-system conversion rewrites the groups (the converter and the

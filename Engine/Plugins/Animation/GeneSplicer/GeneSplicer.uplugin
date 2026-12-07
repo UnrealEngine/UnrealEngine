@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
 	"Version": 10.3,
-	"VersionName": "10.3.1",
+	"VersionName": "11.1.7",
 	"FriendlyName": "GeneSplicer Plugin",
 	"Description": "GeneSplicer plugin for facial animation",
 	"Category": "Animation",

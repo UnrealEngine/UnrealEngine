@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "terse/types/StreamTraits.h"
+
 #ifdef _MSC_VER
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
@@ -52,7 +54,7 @@ public:
         if (sync()) {
             return 0;
         }
-        return static_cast<std::streamsize>(stream->write(source, static_cast<std::size_t>(size)));
+        return static_cast<std::streamsize>(StreamTraits<TStream>::write(*stream, source, static_cast<std::size_t>(size)));
     }
 
     IntType overflow(IntType value) override {
@@ -71,7 +73,7 @@ public:
         const std::ptrdiff_t diff = pptr() - pbase();
         if (diff > 0) {
             const std::size_t bytesToWrite = static_cast<std::size_t>(diff);
-            const std::size_t bytesWritten = stream->write(buffer.data(), bytesToWrite);
+            const std::size_t bytesWritten = StreamTraits<TStream>::write(*stream, buffer.data(), bytesToWrite);
             pbump(static_cast<IntType>(-diff));
             return (bytesToWrite == bytesWritten ? 0 : -1);
         }

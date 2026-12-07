@@ -9,10 +9,11 @@
 
 namespace dna {
 
-MeshFilter::MeshFilter(MemoryResource* memRes_) :
+MeshFilter::MeshFilter(MemoryResource* memRes_, bool* malformed_) :
     memRes{memRes_},
     passingIndices{memRes},
-    remappedIndices{memRes} {
+    remappedIndices{memRes},
+    malformed{malformed_} {
 }
 
 void MeshFilter::configure(std::uint16_t meshCount, UnorderedSet<std::uint16_t> allowedMeshIndices) {
@@ -25,7 +26,11 @@ void MeshFilter::configure(std::uint16_t meshCount, UnorderedSet<std::uint16_t> 
 void MeshFilter::apply(RawDefinition& dest) {
     // Fix indices so they match the same elements as earlier (but their
     // actual position changed with the deletion of the unneeded entries)
-    dest.lodMeshMapping.mapIndices([this](std::uint16_t value) { return remappedIndices.at(value); });
+    dest.lodMeshMapping.mapIndices([this](std::uint16_t value) { return remapped(remappedIndices, value, *malformed); });
+    // A definition refused for an index is not filtered further
+    if (*malformed) {
+        return;
+    }
     // Delete elements that are not referenced by the new subset of LODs
     extd::filter(dest.meshNames, extd::byPosition(passingIndices));
     // Delete entries from other mappings that reference any of the deleted elements
@@ -33,7 +38,7 @@ void MeshFilter::apply(RawDefinition& dest) {
         return !extd::contains(passingIndices, meshIndex);
     };
     dest.meshBlendShapeChannelMapping.removeIf(ignoredByLODConstraint);
-    dest.meshBlendShapeChannelMapping.updateFrom(remappedIndices);
+    dest.meshBlendShapeChannelMapping.updateFrom(remappedIndices, *malformed);
 }
 
 void MeshFilter::apply(RawMachineLearnedBehavior& dest) {
@@ -42,7 +47,7 @@ void MeshFilter::apply(RawMachineLearnedBehavior& dest) {
     extd::filter(dest.neuralNetworkToMeshRegion.indices, extd::byPosition(passingIndices));
 }
 
-bool MeshFilter::passes(std::uint16_t index) const {
+bool MeshFilter::passes(std::size_t index) const {
     return extd::contains(passingIndices, index);
 }
 

@@ -1,0 +1,78 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "dna3tools/ImportPasses.h"
+
+#include "dna3tools/DNAConversion.h"
+#include "dna3tools/HalfRotations.h"
+
+#include <dna3tools/Convert.h>
+#include <dna3tools/Report.h>
+
+#include <dna3/Fragment.h>
+#include <dna3/LODSets.h>
+
+#include <dna3algo/Pipeline.h>
+
+#include <n2io/Macros.h>
+
+#include <pma/MemoryResource.h>
+
+N2IO_IGNORE_STDLIB_WARNINGS_PUSH
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+N2IO_IGNORE_STDLIB_WARNINGS_POP
+
+namespace dna3tools {
+
+namespace {
+
+ImportConfig settingsOf(const ImportConfig* config) {
+    return config != nullptr ? *config : ImportConfig{};
+}
+
+}  // namespace
+
+bool importConfigGate(const char* importer, const ImportConfig* config) {
+    const ImportConfig settings = settingsOf(config);
+    if (settings.rewriteHalfRotationsAsTwists && !halfRotationToleranceValid(settings.halfRotationTolerance)) {
+        std::fprintf(stderr, "%s: the half-rotation tolerance must be finite and non-negative; the import refuses\n", importer);
+        return false;
+    }
+    return true;
+}
+
+bool importTargetGate(const char* importer, const dna3::Fragment& fragment) {
+    const dna3::LODSets sets{fragment.descriptor()};
+    const std::size_t numChunks = sets.numChunks();
+    if (numChunks == 0u) {
+        return true;
+    }
+    const std::uint32_t numLODs = fragment.descriptor().numLODs();
+    bool standard = numChunks == std::size_t{2u} * numLODs;
+    for (n2io::UnitId chunk = 0u; standard && chunk < numChunks; ++chunk) {
+        dna3::LODSet set{};
+        const dna3::LODRange expected = chunk < numLODs    ? dna3::LODRange{0u, chunk}
+                                        : chunk == numLODs ? dna3::kNoLOD
+                                                           : dna3::LODRange{chunk - numLODs, chunk - numLODs};
+        standard = sets.setOf(chunk, &set) && set.gaps.size() == 0u && set.span.first == expected.first &&
+                   set.span.last == expected.last;
+    }
+    return standard || passRefused(importer,
+                                   "writing each LOD's entries at the chunks of a fragment stating other LOD sets than "
+                                   "the standard sets");
+}
+
+bool runImportPasses(dna3::Fragment& fragment, const ImportConfig* config, Report& report, pma::MemoryResource* memRes) {
+    const ImportConfig settings = settingsOf(config);
+    if (settings.rewriteHalfRotationsAsTwists &&
+        !rewriteHalfRotations(fragment, settings.halfRotationTolerance, report, memRes)) {
+        return false;
+    }
+    if (settings.pruneDeltas && !static_cast<bool>(dna3algo::pruneDeltas(&fragment, nullptr, nullptr, memRes))) {
+        return passRefused("runImportPasses", "pruning the deltas");
+    }
+    return true;
+}
+
+}  // namespace dna3tools

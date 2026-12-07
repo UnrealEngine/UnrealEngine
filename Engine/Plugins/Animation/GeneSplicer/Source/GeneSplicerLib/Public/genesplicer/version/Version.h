@@ -2,7 +2,7 @@
 
 #pragma once
 
-#define GS_MAJOR_VERSION 10
-#define GS_MINOR_VERSION 3
-#define GS_PATCH_VERSION 1
-#define GS_VERSION_STRING "10.3.1"
+#define GS_MAJOR_VERSION 11
+#define GS_MINOR_VERSION 1
+#define GS_PATCH_VERSION 7
+#define GS_VERSION_STRING "11.1.7"

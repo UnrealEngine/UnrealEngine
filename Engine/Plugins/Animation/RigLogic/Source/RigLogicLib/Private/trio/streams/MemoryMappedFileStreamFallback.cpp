@@ -15,6 +15,7 @@
     #include <algorithm>
     #include <cstddef>
     #include <cstdint>
+    #include <limits>
     #ifdef _MSC_VER
         #pragma warning(pop)
     #endif
@@ -32,68 +33,91 @@ MemoryMappedFileStreamFallback::~MemoryMappedFileStreamFallback() {
     MemoryMappedFileStreamFallback::close();
 }
 
-void MemoryMappedFileStreamFallback::open() {
-    stream->open();
+Result MemoryMappedFileStreamFallback::open() {
+    return stream->open();
 }
 
-void MemoryMappedFileStreamFallback::close() {
-    stream->close();
+Result MemoryMappedFileStreamFallback::close() {
+    return stream->close();
 }
 
 std::uint64_t MemoryMappedFileStreamFallback::tell() {
     return stream->tell();
 }
 
-void MemoryMappedFileStreamFallback::seek(std::uint64_t position) {
-    stream->seek(position);
+Result MemoryMappedFileStreamFallback::seek(std::uint64_t position) {
+    return stream->seek(position);
 }
 
-std::size_t MemoryMappedFileStreamFallback::read(char* destination, std::size_t size) {
+Result MemoryMappedFileStreamFallback::read(char* destination, std::size_t size) {
     return stream->read(destination, size);
 }
 
-std::size_t MemoryMappedFileStreamFallback::read(Writable* destination, std::size_t size) {
+Result MemoryMappedFileStreamFallback::read(Writable* destination, std::size_t size) {
+    // The stream itself is refused as its own counterpart: the nested transfer would move the position under this one,
+    // and the fronted stream judges only its own identity
+    if ((destination == nullptr) || (destination == static_cast<Writable*>(this))) {
+        return Result{Status::NullArgument, 0ul};
+    }
     return stream->read(destination, size);
 }
 
-std::size_t MemoryMappedFileStreamFallback::write(const char* source, std::size_t size) {
+Result MemoryMappedFileStreamFallback::write(const char* source, std::size_t size) {
     return stream->write(source, size);
 }
 
-std::size_t MemoryMappedFileStreamFallback::write(Readable* source, std::size_t size) {
+Result MemoryMappedFileStreamFallback::write(Readable* source, std::size_t size) {
+    if ((source == nullptr) || (source == static_cast<Readable*>(this))) {
+        return Result{Status::NullArgument, 0ul};
+    }
     return stream->write(source, size);
 }
 
-void MemoryMappedFileStreamFallback::flush() {
-    stream->flush();
+Result MemoryMappedFileStreamFallback::flush() {
+    return stream->flush();
 }
 
-void MemoryMappedFileStreamFallback::resize(std::uint64_t size) {
+Result MemoryMappedFileStreamFallback::resize(std::uint64_t size) {
+    static const char zeros[4096] = {};
+    // A zero-length write moves nothing but passes the fronted stream's gate, so a closed or read-only stream is refused
+    // as the mapped backends refuse it
+    const Result gated = stream->write(zeros, 0ul);
+    if ((gated.status == Status::NotOpen) || (gated.status == Status::NotWritable)) {
+        return gated;
+    }
+    if (gated.status != Status::Ok) {
+        return Result{Status::ResizeFailed, 0ul};
+    }
+
     // Growing is appending zeros through the fronted stream; shrinking has no portable path through it, so that is refused
     // rather than silently ignored
     const std::uint64_t current = stream->size();
     if (size < current) {
-        status->set(WriteError);
-        return;
+        return Result{Status::ResizeFailed, 0ul};
     }
     if (size == current) {
-        return;
+        return Result{Status::Ok, 0ul};
+    }
+    // The fronted stream positions through a signed 64-bit offset, the ceiling the mapped backends refuse at too
+    if (size > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+        return Result{Status::Overflow, 0ul};
     }
 
     // Like the mapped backends the position survives the resize
     const std::uint64_t position = stream->tell();
-    stream->seek(current);
-    static const char zeros[4096] = {};
+    if (stream->seek(current).status != Status::Ok) {
+        return Result{Status::ResizeFailed, 0ul};
+    }
     for (std::uint64_t remaining = size - current; remaining > 0ul;) {
         const std::size_t chunk = static_cast<std::size_t>(std::min<std::uint64_t>(remaining, sizeof(zeros)));
-        if (stream->write(zeros, chunk) != chunk) {
-            // The fronted stream has reported the failure and refuses further transfers and seeks until reopened, so a
-            // seek back would only replace that report with a SeekError; the position stays where the writing stopped
-            return;
+        if (stream->write(zeros, chunk).status != Status::Ok) {
+            // The fronted stream refuses further transfers and seeks until reopened, so a seek back would only replace
+            // this verdict; the position stays where the writing stopped
+            return Result{Status::ResizeFailed, 0ul};
         }
         remaining -= chunk;
     }
-    stream->seek(position);
+    return Result{(stream->seek(position).status == Status::Ok) ? Status::Ok : Status::ResizeFailed, 0ul};
 }
 
 std::uint64_t MemoryMappedFileStreamFallback::size() {

@@ -192,6 +192,20 @@ FileStreamImpl::~FileStreamImpl() {
     FileStreamImpl::close();
 }
 
+Result FileStreamImpl::gate(AccessMode direction) const {
+    if (file == nullptr) {
+        return Result{Status::NotOpen, 0ul};
+    }
+    if (!contains(fileAccessMode, direction)) {
+        return Result{direction == AccessMode::Read ? Status::NotReadable : Status::NotWritable, 0ul};
+    }
+    // A C stream in error refuses every further transfer until it is reopened
+    if (inError(file)) {
+        return Result{direction == AccessMode::Read ? Status::ReadFailed : Status::WriteFailed, 0ul};
+    }
+    return Result{Status::Ok, 0ul};
+}
+
 bool FileStreamImpl::reposition(AccessMode direction) {
     // C update streams ("r+") demand a positioning call between a read and a write in either order.
     // Consecutive transfers in one direction need none, so seek only when the direction flips - fseek discards the
@@ -204,11 +218,9 @@ bool FileStreamImpl::reposition(AccessMode direction) {
     return true;
 }
 
-void FileStreamImpl::open() {
-    status->reset();
+Result FileStreamImpl::open() {
     if (file != nullptr) {
-        status->set(AlreadyOpenError, filePath.c_str());
-        return;
+        return Result{Status::AlreadyOpen, 0ul};
     }
 
     if (fileAccessMode == AccessMode::ReadWrite) {
@@ -217,117 +229,122 @@ void FileStreamImpl::open() {
 
     file = openFile(filePath.c_str(), fileMode(fileAccessMode));
     if (file == nullptr) {
-        status->set(OpenError, filePath.c_str());
-        return;
+        return Result{Status::OpenFailed, 0ul};
     }
 
     fileSize = sizeFile(file);
-    seek(0ul);
+    // Sizing moved the C stream to the end; a backing that cannot be positioned stays open and reports it here
+    return seek(0ul);
 }
 
-void FileStreamImpl::flush() {
+Result FileStreamImpl::flush() {
     // Output is pending only when the last transfer was a write; fflush after input is undefined for C update streams, and
-    // on a closed or read-only stream there is nothing to push out, so like the mapped streams this is silent there.
+    // on a closed or read-only stream there is nothing to push out
     if ((file != nullptr) && (positionedFor == AccessMode::Write) && (std::fflush(file) != 0)) {
-        status->set(WriteError, filePath.c_str());
+        return Result{Status::FlushFailed, 0ul};
     }
+    return Result{Status::Ok, 0ul};
 }
 
-void FileStreamImpl::close() {
-    if (file != nullptr) {
-        // Buffered output reaches the disk only now, so this is the last place a write failure can still surface
-        const bool flushed = (std::fclose(file) == 0);
-        file = nullptr;
-        if (!flushed && contains(fileAccessMode, AccessMode::Write)) {
-            status->set(WriteError, filePath.c_str());
-        }
+Result FileStreamImpl::close() {
+    if (file == nullptr) {
+        return Result{Status::Ok, 0ul};
     }
+    // Buffered output reaches the disk only now, so this is the last place a write failure can still surface
+    const bool flushed = (std::fclose(file) == 0);
+    file = nullptr;
+    return Result{(!flushed && contains(fileAccessMode, AccessMode::Write)) ? Status::FlushFailed : Status::Ok, 0ul};
 }
 
 std::uint64_t FileStreamImpl::tell() {
     return filePos;
 }
 
-void FileStreamImpl::seek(std::uint64_t position) {
-    const bool seekable = ((position == 0ul) || (position <= size())) && (file != nullptr) && !inError(file);
-    if (!seekable) {
-        status->set(SeekError, filePath.c_str());
-        return;
+Result FileStreamImpl::seek(std::uint64_t position) {
+    if (file == nullptr) {
+        return Result{Status::NotOpen, 0ul};
     }
-
-    if (seekFile(file, position, SEEK_SET) != 0) {
-        status->set(SeekError, filePath.c_str());
-        return;
+    if (position > size()) {
+        return Result{Status::OutOfBounds, 0ul};
+    }
+    if (inError(file) || (seekFile(file, position, SEEK_SET) != 0)) {
+        return Result{Status::SeekFailed, 0ul};
     }
 
     filePos = position;
     positionedFor = AccessMode::ReadWrite;
+    return Result{Status::Ok, 0ul};
 }
 
-std::size_t FileStreamImpl::read(char* destination, std::size_t size) {
-    if ((destination == nullptr) || (file == nullptr) || inError(file) || !contains(fileAccessMode, AccessMode::Read)) {
-        status->set(ReadError, filePath.c_str());
-        return 0ul;
+Result FileStreamImpl::read(char* destination, std::size_t size) {
+    if (destination == nullptr) {
+        return Result{Status::NullArgument, 0ul};
+    }
+    const Result gated = gate(AccessMode::Read);
+    if (gated.status != Status::Ok) {
+        return gated;
     }
 
     if (atEndOfFile(file)) {
-        return 0ul;
+        return Result{Status::Ok, 0ul};
     }
 
     if (!reposition(AccessMode::Read)) {
-        status->set(ReadError, filePath.c_str());
-        return 0ul;
+        return Result{Status::ReadFailed, 0ul};
     }
 
     const std::size_t bytesRead = readFile(destination, size, file);
-    if (inError(file)) {
-        status->set(ReadError, filePath.c_str());
-    }
-
     filePos += bytesRead;
-    return bytesRead;
+    return Result{inError(file) ? Status::ReadFailed : Status::Ok, bytesRead};
 }
 
-std::size_t FileStreamImpl::read(Writable* destination, std::size_t size) {
-    if ((destination == nullptr) || (file == nullptr) || inError(file) || !contains(fileAccessMode, AccessMode::Read)) {
-        status->set(ReadError, filePath.c_str());
-        return 0ul;
+Result FileStreamImpl::read(Writable* destination, std::size_t size) {
+    // The stream itself is refused as its own counterpart: the nested transfer would move the position under this one
+    if ((destination == nullptr) || (destination == static_cast<Writable*>(this))) {
+        return Result{Status::NullArgument, 0ul};
+    }
+    const Result gated = gate(AccessMode::Read);
+    if (gated.status != Status::Ok) {
+        return gated;
     }
 
     if (atEndOfFile(file)) {
-        return 0ul;
+        return Result{Status::Ok, 0ul};
     }
 
     if (!reposition(AccessMode::Read)) {
-        status->set(ReadError, filePath.c_str());
-        return 0ul;
+        return Result{Status::ReadFailed, 0ul};
     }
 
     char buffer[bufferSize];
     std::size_t bytesRead = 0ul;
+    Status status = Status::Ok;
     while (size > 0ul) {
         const std::size_t chunkSize = std::min(size, bufferSize);
         const std::size_t chunkRead = readFile(buffer, chunkSize, file);
         if (chunkRead == 0ul) {
             break;
         }
-        // A destination may take a chunk in pieces; only one that takes nothing has stopped consuming
+        // A destination may take a chunk in pieces; one that takes nothing, or reports a failure, has stopped consuming
         std::size_t chunkWritten = 0ul;
+        bool stalled = false;
         while (chunkWritten != chunkRead) {
             const std::size_t remaining = chunkRead - chunkWritten;
+            const Result accepted = destination->write(buffer + chunkWritten, remaining);
             // Not trusted beyond what it was handed - an overshoot would count bytes the destination never received
-            const std::size_t accepted = std::min(destination->write(buffer + chunkWritten, remaining), remaining);
-            if (accepted == 0ul) {
+            const std::size_t taken = std::min(accepted.bytes, remaining);
+            chunkWritten += taken;
+            if ((taken == 0ul) || (accepted.status != Status::Ok)) {
+                stalled = true;
                 break;
             }
-            chunkWritten += accepted;
         }
         bytesRead += chunkWritten;
         size -= chunkWritten;
-        if (chunkWritten != chunkRead) {
+        if (stalled) {
+            status = Status::CounterpartStalled;
             // The refused bytes already left the C stream, so move it back to the position the caller observes. That is a
             // positioning call, hence either direction may follow.
-            status->set(ReadError, filePath.c_str());
             if (seekFile(file, filePos + bytesRead, SEEK_SET) == 0) {
                 positionedFor = AccessMode::ReadWrite;
             } else {
@@ -344,67 +361,75 @@ std::size_t FileStreamImpl::read(Writable* destination, std::size_t size) {
     }
 
     if (inError(file)) {
-        status->set(ReadError, filePath.c_str());
+        status = Status::ReadFailed;
     }
 
     filePos += bytesRead;
-    return bytesRead;
+    return Result{status, bytesRead};
 }
 
-std::size_t FileStreamImpl::write(const char* source, std::size_t size) {
-    if ((source == nullptr) || (file == nullptr) || inError(file) || !contains(fileAccessMode, AccessMode::Write)) {
-        status->set(WriteError, filePath.c_str());
-        return 0ul;
+Result FileStreamImpl::write(const char* source, std::size_t size) {
+    if (source == nullptr) {
+        return Result{Status::NullArgument, 0ul};
+    }
+    const Result gated = gate(AccessMode::Write);
+    if (gated.status != Status::Ok) {
+        return gated;
     }
 
     if (!reposition(AccessMode::Write)) {
-        status->set(WriteError, filePath.c_str());
-        return 0ul;
+        return Result{Status::WriteFailed, 0ul};
     }
 
     // Whatever did go out has moved the stdio position, so the tracked one follows it even on a short write
     const std::size_t bytesWritten = writeFile(source, size, file);
     fileSize = std::max(filePos + bytesWritten, fileSize);
     filePos += bytesWritten;
-    if (bytesWritten != size) {
-        status->set(WriteError, filePath.c_str());
-    }
-    return bytesWritten;
+    return Result{(bytesWritten == size) ? Status::Ok : Status::WriteFailed, bytesWritten};
 }
 
-std::size_t FileStreamImpl::write(Readable* source, std::size_t size) {
-    if ((source == nullptr) || (file == nullptr) || inError(file) || !contains(fileAccessMode, AccessMode::Write)) {
-        status->set(WriteError, filePath.c_str());
-        return 0ul;
+Result FileStreamImpl::write(Readable* source, std::size_t size) {
+    if ((source == nullptr) || (source == static_cast<Readable*>(this))) {
+        return Result{Status::NullArgument, 0ul};
+    }
+    const Result gated = gate(AccessMode::Write);
+    if (gated.status != Status::Ok) {
+        return gated;
     }
 
     if (!reposition(AccessMode::Write)) {
-        status->set(WriteError, filePath.c_str());
-        return 0ul;
+        return Result{Status::WriteFailed, 0ul};
     }
 
     char buffer[bufferSize];
     std::size_t bytesWritten = 0ul;
+    Status status = Status::Ok;
     while (bytesWritten != size) {
         const std::size_t chunkSize = std::min(size - bytesWritten, bufferSize);
+        const Result produced = source->read(buffer, chunkSize);
         // Not trusted beyond what it was handed - an overshoot would write stack bytes the source never filled in
-        const std::size_t chunkRead = std::min(source->read(buffer, chunkSize), chunkSize);
+        const std::size_t chunkRead = std::min(produced.bytes, chunkSize);
         if (chunkRead == 0ul) {
             // Source stopped producing, so the loop cannot make progress
-            status->set(WriteError, filePath.c_str());
+            status = Status::CounterpartStalled;
             break;
         }
         const std::size_t chunkWritten = writeFile(buffer, chunkRead, file);
         bytesWritten += chunkWritten;
         if (chunkWritten != chunkRead) {
-            status->set(WriteError, filePath.c_str());
+            status = Status::WriteFailed;
+            break;
+        }
+        // What the source delivered before reporting a failure is written; nothing more is asked of it
+        if (produced.status != Status::Ok) {
+            status = Status::CounterpartStalled;
             break;
         }
     }
 
     fileSize = std::max(filePos + bytesWritten, fileSize);
     filePos += bytesWritten;
-    return bytesWritten;
+    return Result{status, bytesWritten};
 }
 
 std::uint64_t FileStreamImpl::size() {

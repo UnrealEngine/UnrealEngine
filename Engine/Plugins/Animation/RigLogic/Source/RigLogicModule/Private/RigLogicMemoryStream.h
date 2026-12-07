@@ -15,17 +15,18 @@ public:
 	/** The buffer is not copied, the pointer to it is stored inside this object**/
 	explicit FRigLogicMemoryStream(TArray<uint8>* Buffer);
 
-	void seek(std::uint64_t Position) override;
+	trio::Result seek(std::uint64_t Position) override;
 	std::uint64_t tell() override;
-	void open() override;
-	void close() override {}
-	size_t read(char* ReadToBuffer, size_t Size) override;
-	size_t read(Writable* Destination, size_t Size) override;
-	size_t write(const char* WriteFromBuffer, size_t Size) override;
-	size_t write(Readable* Source, size_t Size) override;
+	trio::Result open() override;
+	trio::Result close() override { return trio::Result{}; }
+	trio::Result read(char* ReadToBuffer, size_t Size) override;
+	trio::Result read(Writable* Destination, size_t Size) override;
+	trio::Result write(const char* WriteFromBuffer, size_t Size) override;
+	trio::Result write(Readable* Source, size_t Size) override;
 	std::uint64_t size() override;
 
 private:
+	size_t Available() const;
 	void Grow(size_t NewSize);
 
 private:

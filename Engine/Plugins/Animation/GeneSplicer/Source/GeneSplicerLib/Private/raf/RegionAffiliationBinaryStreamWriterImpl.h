@@ -7,6 +7,8 @@
 #include "raf/TypeDefs.h"
 #include "raf/WriterImpl.h"
 
+#include <trio/utils/FailurePreservingStreamWrapper.h>
+
 namespace raf {
 
 class RegionAffiliationBinaryStreamWriterImpl : public WriterImpl<RegionAffiliationBinaryStreamWriter>,
@@ -17,7 +19,7 @@ public:
     void write() override;
 
 private:
-    BoundedIOStream* stream;
+    trio::FailurePreservingStreamWrapper stream;
 };
 
 }  // namespace raf

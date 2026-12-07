@@ -1,0 +1,52 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#define TRIMD_TARGET_REGION_AVX
+#include "riglogic5/system/simd/Macros.h"
+
+TRIMD_PRECISE_FP_BEGIN
+
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4365 4987)
+#endif
+#include <algorithm>
+#include <vector>
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
+#if TRIMD_TARGET_REGION_DECLARED
+TRIMD_TARGET_AVX_BEGIN
+#endif  // TRIMD_TARGET_REGION_DECLARED
+
+#define TDM_INLINE_POLICY TDM_INLINE_POLICY_AGGRESSIVE
+
+#include "riglogic5/modules/ml/MLKernelTable.h"
+#include "riglogic5/system/simd/InstructionSets.h"
+
+namespace rl5 {
+
+namespace ml {
+
+#ifdef RL5_BUILD_WITH_AVX
+
+MLKernels kernelsAVXPrecise(FloatingPointType type, bool prefetch, tdm::rot_seq sequence) {
+    using ISA = ISAVectors<InstructionSet::AVX, trimd::FPModel::Precise>;
+    return ISAKernels<ISA>::of(type, prefetch, sequence);
+}
+
+#else
+
+MLKernels kernelsAVXPrecise(FloatingPointType type, bool prefetch, tdm::rot_seq sequence) {
+    return kernelsSSEPrecise(type, prefetch, sequence);
+}
+
+#endif  // RL5_BUILD_WITH_AVX
+
+}  // namespace ml
+
+}  // namespace rl5
+
+#if TRIMD_TARGET_REGION_DECLARED
+TRIMD_TARGET_AVX_END
+#endif  // TRIMD_TARGET_REGION_DECLARED
+TRIMD_PRECISE_FP_END

@@ -12,6 +12,10 @@
     #include "dna/stream/BinaryStreamReaderImpl.h"
     #include "dna/stream/JSONStreamReaderImpl.h"
 
+    #include <terse/archives/json/OutputArchive.h>
+    #include <trio/types/Status.h>
+    #include <trio/utils/FailurePreservingStreamWrapper.h>
+
     #ifdef _MSC_VER
         #pragma warning(push)
         #pragma warning(disable : 4365 4987)
@@ -41,18 +45,28 @@ void JSONStreamWriter::destroy(JSONStreamWriter* instance) {
     alloc.deleteObject(writer);
 }
 
-JSONStreamWriterImpl::JSONStreamWriterImpl(BoundedIOStream* stream_, std::uint32_t indentWidth, MemoryResource* memRes_) :
+JSONStreamWriterImpl::JSONStreamWriterImpl(BoundedIOStream* stream_, std::uint32_t indentWidth_, MemoryResource* memRes_) :
     BaseImpl{UnknownLayerPolicy::Preserve, UpgradeFormatPolicy::Allowed, memRes_},
     WriterImpl{memRes_},
     stream{stream_},
-    archive{stream_, indentWidth} {
+    indentWidth{indentWidth_} {
 }
 
 void JSONStreamWriterImpl::write() {
-    stream->open();
-    archive << dna;
-    archive.sync();
-    stream->close();
+    status.reset();
+    stream.reset();
+    if (stream.open().status == trio::Status::AlreadyOpen) {
+        stream.reset();
+    }
+    if (stream.failure() == trio::Status::Ok) {
+        terse::JSONOutputArchive<trio::FailurePreservingStreamWrapper> archive{&stream, indentWidth};
+        archive << dna;
+        archive.sync();
+    }
+    stream.close();
+    if (stream.failure() != trio::Status::Ok) {
+        status.set(IOError, trio::statusName(stream.failure()));
+    }
 }
 
 void JSONStreamWriterImpl::setFrom(const BinaryStreamReader* source,

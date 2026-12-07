@@ -1,6 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include <rdf/RigDefinitionStreamWriter.h>
+#include "rdf/RigDefinitionStreamWriter.h"
+#include "rdf/RigDefinitionStreamWriterStatus.h"
+
+#ifdef __clang__
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wglobal-constructors"
+#endif
 
 namespace rdf {
 
@@ -37,4 +43,10 @@ RigDefinitionStreamWriter::~RigDefinitionStreamWriter() = default;
 
 const sc::StatusCode RigDefinitionStreamWriter::IOError{2201, "%s"};
 
+sc::StatusProvider RigDefinitionStreamWriterStatus::status{RigDefinitionStreamWriter::IOError};
+
 }  // namespace rdf
+
+#ifdef __clang__
+    #pragma clang diagnostic pop
+#endif

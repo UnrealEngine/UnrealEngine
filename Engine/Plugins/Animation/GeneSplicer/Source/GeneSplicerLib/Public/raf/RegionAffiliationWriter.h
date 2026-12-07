@@ -21,6 +21,10 @@ protected:
 
 public:
     virtual void clearRegionNames() = 0;
+    /**
+        @warning
+            regionIndex must be less than the largest value of its type; given that value, the call changes nothing.
+    */
     virtual void setRegionName(std::uint16_t regionIndex, const char* regionName) = 0;
     virtual void setFrom(const RegionAffiliationReader* source) = 0;
 };

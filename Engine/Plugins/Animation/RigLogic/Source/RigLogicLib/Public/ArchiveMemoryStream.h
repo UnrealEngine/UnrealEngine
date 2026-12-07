@@ -18,14 +18,14 @@ class FArchiveMemoryStream: public rl4::BoundedIOStream
 public:
 	RIGLOGICLIB_API explicit FArchiveMemoryStream(FArchive* Archive);
 
-	RIGLOGICLIB_API void seek(std::uint64_t Position) override;
+	RIGLOGICLIB_API trio::Result seek(std::uint64_t Position) override;
 	RIGLOGICLIB_API std::uint64_t tell() override;
-	RIGLOGICLIB_API void open() override;
-	RIGLOGICLIB_API void close() override;
-	RIGLOGICLIB_API size_t read(char* ReadToBuffer, size_t Size) override;
-	RIGLOGICLIB_API size_t read(Writable* Destination, size_t Size) override;
-	RIGLOGICLIB_API size_t write(const char* WriteFromBuffer, size_t Size) override;
-	RIGLOGICLIB_API size_t write(Readable* Source, size_t Size) override;
+	RIGLOGICLIB_API trio::Result open() override;
+	RIGLOGICLIB_API trio::Result close() override;
+	RIGLOGICLIB_API trio::Result read(char* ReadToBuffer, size_t Size) override;
+	RIGLOGICLIB_API trio::Result read(Writable* Destination, size_t Size) override;
+	RIGLOGICLIB_API trio::Result write(const char* WriteFromBuffer, size_t Size) override;
+	RIGLOGICLIB_API trio::Result write(Readable* Source, size_t Size) override;
 	RIGLOGICLIB_API std::uint64_t size() override;
 
 private:

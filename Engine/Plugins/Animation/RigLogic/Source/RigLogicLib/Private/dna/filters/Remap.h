@@ -17,4 +17,16 @@ inline void remap(T originalCount, const UnorderedSet<T>& keptIndices, Unordered
     }
 }
 
+// The index `oldIndex` was remapped to. A file can name an index the mapping holds no entry for: the lookup then
+// answers 0 and sets `malformed`, which refuses the read.
+template<typename T>
+inline T remapped(const UnorderedMap<T, T>& mapping, T oldIndex, bool& malformed) {
+    const auto it = mapping.find(oldIndex);
+    if (it == mapping.end()) {
+        malformed = true;
+        return {};
+    }
+    return it->second;
+}
+
 }  // namespace dna

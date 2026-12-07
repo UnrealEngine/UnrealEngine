@@ -8,15 +8,18 @@
     #include "dna/DNA.h"
     #include "dna/JSONStreamWriter.h"
     #include "dna/WriterImpl.h"
+    #include "dna/stream/StreamStatusProvider.h"
 
-    #include <terse/archives/json/OutputArchive.h>
+    #include <trio/utils/FailurePreservingStreamWrapper.h>
+
+    #include <cstdint>
 
 namespace dna {
 
 class BinaryStreamReader;
 class JSONStreamReader;
 
-class JSONStreamWriterImpl : public WriterImpl<JSONStreamWriter> {
+class JSONStreamWriterImpl : public WriterImpl<JSONStreamWriter>, private StreamStatusProvider {
 public:
     JSONStreamWriterImpl(BoundedIOStream* stream_, std::uint32_t indentWidth, MemoryResource* memRes_);
 
@@ -27,8 +30,8 @@ public:
     void setFrom(const JSONStreamReader* source, DataLayer layer, UnknownLayerPolicy policy, MemoryResource* memRes_) override;
 
 private:
-    BoundedIOStream* stream;
-    terse::JSONOutputArchive<BoundedIOStream> archive;
+    trio::FailurePreservingStreamWrapper stream;
+    std::uint32_t indentWidth;
 };
 
 }  // namespace dna

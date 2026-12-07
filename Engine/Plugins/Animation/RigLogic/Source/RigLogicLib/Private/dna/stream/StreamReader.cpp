@@ -2,9 +2,11 @@
 
 #include "dna/StreamReader.h"
 
-#include "dna/stream/StreamReaderStatus.h"
+#include "dna/StreamWriter.h"
+#include "dna/stream/StreamStatusProvider.h"
 
 #include <status/Provider.h>
+#include <trio/types/Status.h>
 
 #ifdef __clang__
     #pragma clang diagnostic push
@@ -21,10 +23,18 @@ const sc::StatusCode StreamReader::InvalidDataError{202, "Invalid data in DNA"};
 const sc::StatusCode StreamReader::InvalidConfigError{
     203,
     "The coordinate system (x=%s, y=%s, z=%s) set in configuration is not valid."};
-sc::StatusProvider StreamReaderStatus::status{StreamReader::SignatureMismatchError,
-                                              StreamReader::VersionMismatchError,
-                                              StreamReader::InvalidDataError,
-                                              StreamReader::InvalidConfigError};
+// %s is the trio::statusName of the verdict the stream returned
+const sc::StatusCode StreamReader::IOError{204, "Stream I/O failed: %s"};
+sc::StatusProvider StreamStatusProvider::status{StreamReader::SignatureMismatchError,
+                                                StreamReader::VersionMismatchError,
+                                                StreamReader::InvalidDataError,
+                                                StreamReader::InvalidConfigError,
+                                                StreamReader::IOError,
+                                                StreamWriter::IOError};
+
+bool StreamStatusProvider::isIOFailure(trio::Status streamVerdict) {
+    return (streamVerdict != trio::Status::Ok) && (streamVerdict != trio::Status::OutOfBounds);
+}
 
 }  // namespace dna
 

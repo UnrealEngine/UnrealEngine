@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "pmatests/Defs.h"
+#include "pmatests/resources/ArenaRecord.h"
 
 #include <pma/resources/ArenaMemoryResource.h>
 #include <pma/resources/DefaultMemoryResource.h>
@@ -80,7 +81,7 @@ TEST(ArenaMemoryResourceTest, EnsureArenaServesAllocations) {
     ASSERT_EQ(upstream.allocationCount, 0ul);
     ASSERT_EQ(upstream.deallocationCount, 0ul);
 
-    upstream.expectAllocation(256ul);
+    upstream.expectAllocation(256ul + pmatests::alignedSize<pmatests::ArenaRecord>());
 
     pma::ArenaMemoryResource amr{256ul, &upstream};
     // The inner structure of the arena memory resource are allocated through upstream
@@ -130,7 +131,7 @@ TEST(ArenaMemoryResourceTest, EnsureGrowthFactorIsHonored) {
     ASSERT_EQ(upstream.deallocationCount, 0ul);
 
     // Allocation the first region
-    upstream.expectAllocation(256ul);
+    upstream.expectAllocation(256ul + pmatests::alignedSize<pmatests::ArenaRecord>());
     pma::ArenaMemoryResource amr{256ul, 128ul, 3.0f, &upstream};
     ASSERT_EQ(upstream.expectedAllocation.count, 1ul);
 
@@ -140,12 +141,12 @@ TEST(ArenaMemoryResourceTest, EnsureGrowthFactorIsHonored) {
     ASSERT_EQ(prevAllocationCount, upstream.allocationCount);
 
     // Allocate first additional region (==regionSize)
-    upstream.expectAllocation(128ul);
+    upstream.expectAllocation(128ul + pmatests::alignedSize<pmatests::ArenaRecord>());
     amr.allocate(128ul, 4ul);
     ASSERT_EQ(upstream.expectedAllocation.count, 1ul);
 
     // Allocate new 3x larger region
-    upstream.expectAllocation(384ul);
+    upstream.expectAllocation(384ul + pmatests::alignedSize<pmatests::ArenaRecord>());
     amr.allocate(256ul, 4ul);
     ASSERT_EQ(upstream.expectedAllocation.count, 1ul);
 
@@ -156,7 +157,7 @@ TEST(ArenaMemoryResourceTest, EnsureGrowthFactorIsHonored) {
     ASSERT_EQ(prevAllocationCount, upstream.allocationCount);
 
     // Allocate new 3x larger region
-    upstream.expectAllocation(1152ul);
+    upstream.expectAllocation(1152ul + pmatests::alignedSize<pmatests::ArenaRecord>());
     amr.allocate(256ul, 4ul);
     ASSERT_EQ(upstream.expectedAllocation.count, 1ul);
 }

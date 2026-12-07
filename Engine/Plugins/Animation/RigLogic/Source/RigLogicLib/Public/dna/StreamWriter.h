@@ -10,6 +10,9 @@ namespace dna {
 
 class DNAAPI_TYPE StreamWriter : public Writer {
 public:
+    DNAAPI_MEMBER static const sc::StatusCode IOError;
+
+public:
     DNAAPI_MEMBER ~StreamWriter() override;
     /**
         @brief Write data to stream from internal structures.
