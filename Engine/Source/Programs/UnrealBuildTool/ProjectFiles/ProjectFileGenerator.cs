@@ -1912,7 +1912,7 @@ namespace UnrealBuildTool
 					rulesFolder = RootFolder.AddSubFolder("Rules");
 				}
 
-				// Without engine source no engine target records the engine rules assemblies. Record the missing parents of the recorded assemblies so that their projects keep referencing them, and write those projects without adding them to the solution.
+				// Without engine source no engine target records the engine rules assemblies. Record the missing parents of the recorded assemblies so that their projects keep referencing them, and write those projects outside the Rules folder. The dependency scan below adds them to Programs\Dependencies.
 				HashSet<RulesAssembly> referenceOnlyRulesAssemblies = [];
 				if (!IncludeEngineSource && !Unreal.IsEngineInstalled())
 				{
@@ -1953,6 +1953,20 @@ namespace UnrealBuildTool
 				}
 
 				Task.WaitAll([.. dotnetProjectTasks]);
+
+				// Visual Studio cannot restore a project that references a project outside the solution (NU1105)
+				PrimaryProjectFolder dependenciesFolder;
+				lock (programsFolder)
+				{
+					dependenciesFolder = programsFolder.AddSubFolder("Dependencies");
+				}
+				List<Task> dependencyTasks;
+				do
+				{
+					dependencyTasks = GetDotnetDependencies(RootFolder, dependenciesFolder, logger);
+					Task.WaitAll([.. dependencyTasks]);
+				}
+				while (dependencyTasks.Count > 0);
 			}
 		}
 
