@@ -443,6 +443,20 @@ bool UseSingleLayerWaterIndirectDraw(EShaderPlatform ShaderPlatform)
 		&& FDataDrivenShaderPlatformInfo::GetSupportsWaterIndirectDraw(ShaderPlatform);
 }
 
+// Lumen water reflections read the water tile lists through dispatch-indirect only, so they need classification even where the tiled water draws are off.
+static bool SupportsSingleLayerWaterTileClassification(EShaderPlatform ShaderPlatform)
+{
+	return UseSingleLayerWaterIndirectDraw(ShaderPlatform) || DoesPlatformSupportLumenGI(ShaderPlatform);
+}
+
+static bool NeedsSingleLayerWaterTileClassification(EShaderPlatform ShaderPlatform, EReflectionsMethod ReflectionsMethodWater, bool bTiledSceneColorCopy)
+{
+	const bool bTiledComposite = UseSingleLayerWaterIndirectDraw(ShaderPlatform) && CVarWaterSingleLayerTiledComposite.GetValueOnRenderThread() != 0;
+	// Froxel page marking replaces the per-pixel pass that reads the water depth, so water pages are only marked through the froxels classification builds.
+	const bool bVSMFroxels = SupportsSingleLayerWaterTileClassification(ShaderPlatform) && DoesVSMWantFroxels(ShaderPlatform);
+	return bTiledComposite || bTiledSceneColorCopy || bVSMFroxels || ReflectionsMethodWater == EReflectionsMethod::Lumen;
+}
+
 bool IsWaterDistanceFieldShadowEnabled_Runtime(const FStaticShaderPlatform Platform)
 {
 	return IsWaterDistanceFieldShadowEnabled(Platform) && CVarWaterSingleLayerDistanceFieldShadow.GetValueOnAnyThread() > 0;
@@ -660,7 +674,7 @@ class FWaterTileCategorisationMarkCS : public FGlobalShader
 			return false;
 		}
 
-		return UseSingleLayerWaterIndirectDraw(Parameters.Platform);
+		return SupportsSingleLayerWaterTileClassification(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -720,7 +734,7 @@ class FWaterTileClassificationBuildListsCS : public FGlobalShader
 			return false;
 		}
 
-		return UseSingleLayerWaterIndirectDraw(Parameters.Platform);
+		return SupportsSingleLayerWaterTileClassification(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -882,8 +896,7 @@ static FSingleLayerWaterDepthPassParameters* GetSingleLayerWaterDepthPassParamet
 static FSingleLayerWaterTileClassification ClassifyTiles(FRDGBuilder& GraphBuilder, const FViewInfo &View, const FSceneTextures& SceneTextures, FRDGTextureRef DepthPrepassTexture, const Froxel::FViewData* OutFroxelViewData, EReflectionsMethod ReflectionsMethod)
 {
 	FSingleLayerWaterTileClassification Result;
-	const bool bRunTiled = UseSingleLayerWaterIndirectDraw(View.GetShaderPlatform()) && CVarWaterSingleLayerTiledComposite.GetValueOnRenderThread();
-	if (bRunTiled)
+	if (SupportsSingleLayerWaterTileClassification(View.GetShaderPlatform()))
 	{
 		const bool bUseLumenReflections = ReflectionsMethod == EReflectionsMethod::Lumen
 			&& View.Family->EngineShowFlags.Lighting
@@ -896,7 +909,11 @@ static FSingleLayerWaterTileClassification ClassifyTiles(FRDGBuilder& GraphBuild
 		const FIntPoint DownsampledViewResInTiles = FIntPoint::DivideAndRoundUp(ViewRes, DownsampleFactor * SLW_TILE_SIZE_XY);
 
 		const bool bNeedDownsample = DownsampleFactor.X > 1;
-		const bool bNeedClearTiles = bUseLumenReflections && (CVarWaterSingleLayerReflectionDenoising.GetValueOnRenderThread() != 0 || bNeedDownsample);
+		// Lumen clears the unused tracing tiles through these lists when denoising, downsampling or spatial reconstruction reads neighboring tiles.
+		const bool bNeedClearTiles = bUseLumenReflections
+			&& (CVarWaterSingleLayerReflectionDenoising.GetValueOnRenderThread() != 0
+				|| CVarWaterSingleLayerReflectionScreenSpaceReconstruction.GetValueOnRenderThread() != 0
+				|| bNeedDownsample);
 
 		Result.TiledReflection.DrawIndirectParametersBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndirectParameters>(), TEXT("SLW.WaterIndirectDrawParameters"));
 		Result.TiledReflection.DispatchIndirectParametersBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("SLW.WaterIndirectDispatchParameters"));
@@ -1085,12 +1102,9 @@ static void AddCopySceneWithoutWaterPass_Internal(
 	const bool bCopyDepth = DstDepthTexture && SrcDepthTexture;
 	const bool bCopyColor = DstColorTexture && SrcColorTexture;
 	check(bCopyDepth || bCopyColor);
-	const bool bDoTiledCopy = !bCopyDepth 
-		&& RefractionDownsampleFactor == 1 
-		&& SingleLayerWaterPrepassResult 
-		&& !SingleLayerWaterPrepassResult->ViewTileClassification.IsEmpty()
-		&& HasBeenProduced(SingleLayerWaterPrepassResult->RefractionMaskTexture)
-		&& CVarWaterSingleLayerTiledSceneColorCopy.GetValueOnRenderThread() != 0;
+	const bool bDoTiledCopy = !bCopyDepth
+		&& SingleLayerWaterPrepassResult
+		&& SingleLayerWaterPrepassResult->bTiledSceneColorCopy;
 
 	ERenderTargetLoadAction LoadAction = ERenderTargetLoadAction::ENoAction;
 
@@ -1341,8 +1355,29 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 		Result->MotionVectorWorldOffsetPrepassTexture = MotionVectorWorldOffsetPrepassTexture;
 	}
 
+	const float RefractionDistanceCulling = CVarSingleLayerWaterRefractionDistanceCulling.GetValueOnRenderThread();
+	const float RefractionFresnelCulling = CVarSingleLayerWaterRefractionFresnelCulling.GetValueOnRenderThread();
+	const float RefractionDepthCulling = CVarSingleLayerWaterRefractionDepthCulling.GetValueOnRenderThread();
+	const bool bDoRefractionCulling = CVarSingleLayerWaterRefractionCulling.GetValueOnRenderThread() != 0
+		&& (RefractionDistanceCulling > 0.0f || RefractionFresnelCulling > 0.0f || RefractionDepthCulling > 0.0f)
+		&& Location == ESingleLayerWaterPrepassLocation::BeforeBasePass
+		&& GetRendererOutput() != ERendererOutput::DepthPrepassOnly
+		&& !IsForwardShadingEnabled(ShaderPlatform);
+
+	// The tiled copy reads the refraction mask, so it only runs with refraction culling.
+	Result->bTiledSceneColorCopy = bDoRefractionCulling
+		&& GetSingleLayerWaterRefractionDownsampleFactor() == 1
+		&& UseSingleLayerWaterIndirectDraw(ShaderPlatform)
+		&& CVarWaterSingleLayerTiledSceneColorCopy.GetValueOnRenderThread() != 0;
+
 	// Run classification pass.
-	if (UseSingleLayerWaterIndirectDraw(ShaderPlatform) && (CVarWaterSingleLayerTiledComposite.GetValueOnRenderThread() || CVarWaterSingleLayerTiledSceneColorCopy.GetValueOnRenderThread()))
+	bool bNeedsTileClassification = false;
+	for (const FViewInfo& View : InViews)
+	{
+		bNeedsTileClassification |= NeedsSingleLayerWaterTileClassification(ShaderPlatform, GetViewPipelineState(View).ReflectionsMethodWater, Result->bTiledSceneColorCopy);
+	}
+
+	if (bNeedsTileClassification)
 	{
 		Result->Froxels = Froxel::FRenderer(DoesVSMWantFroxels(ShaderPlatform), GraphBuilder, Views);
 
@@ -1355,15 +1390,6 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 	}
 
 	Result->RefractionMaskTexture = nullptr;
-	const float RefractionDistanceCulling = CVarSingleLayerWaterRefractionDistanceCulling.GetValueOnRenderThread();
-	const float RefractionFresnelCulling = CVarSingleLayerWaterRefractionFresnelCulling.GetValueOnRenderThread();
-	const float RefractionDepthCulling = CVarSingleLayerWaterRefractionDepthCulling.GetValueOnRenderThread();
-	const bool bDoRefractionCulling = CVarSingleLayerWaterRefractionCulling.GetValueOnRenderThread() != 0
-		&& (RefractionDistanceCulling > 0.0f || RefractionFresnelCulling > 0.0f || RefractionDepthCulling > 0.0f)
-		&& Location == ESingleLayerWaterPrepassLocation::BeforeBasePass
-		&& GetRendererOutput() != ERendererOutput::DepthPrepassOnly
-		&& !IsForwardShadingEnabled(ShaderPlatform);
-	
 	if (bDoRefractionCulling)
 	{
 		Result->RefractionMaskTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource), TEXT("SLW.RefractionMask"));
@@ -1633,8 +1659,11 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 				|| bWaterDistanceFieldShadow
 				|| ViewPipelineState.ReflectionsMethodWater == EReflectionsMethod::Lumen);
 
+		// Without water tile lists, Lumen falls back to the opaque tile classification, which misses water tiles and leaves them unresolved.
+		const bool bNeedsTileClassification = bRunTiled || ViewPipelineState.ReflectionsMethodWater == EReflectionsMethod::Lumen;
+
 		FSingleLayerWaterTileClassification SingleLayerWaterTileClassification;
-		if (bRunTiled)
+		if (bNeedsTileClassification)
 		{
 			if (SingleLayerWaterPrePassResult)
 			{
@@ -1644,6 +1673,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 			{
 				SingleLayerWaterTileClassification = ClassifyTiles(GraphBuilder, View, SceneTextures, nullptr, nullptr, ViewPipelineState.ReflectionsMethodWater);
 			}
+			check(SingleLayerWaterTileClassification.TiledReflection.DispatchIndirectParametersBuffer);
 		}
 		FTiledReflection& TiledScreenSpaceReflection = SingleLayerWaterTileClassification.TiledReflection;
 
@@ -1838,10 +1868,12 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 			PermutationVector.Set<FSingleLayerWaterCompositePS::FSSRQuality>((int32)SSRQuality);
 			TShaderMapRef<FSingleLayerWaterCompositePS> PixelShader(View.ShaderMap, PermutationVector);
 
+			const bool bTiledCompositeDraw = bRunTiled && !bStenciledComposite;
+
 			FWaterCompositeParameters* PassParameters = GraphBuilder.AllocParameters<FWaterCompositeParameters>();
 
 			PassParameters->VS.ViewUniformBuffer = View.ViewUniformBuffer;
-			PassParameters->VS.TileListData = TiledScreenSpaceReflection.TileListDataBufferSRV;
+			PassParameters->VS.TileListData = bTiledCompositeDraw ? TiledScreenSpaceReflection.TileListDataBufferSRV : nullptr;
 
 			SetCommonParameters(PassParameters->PS.CommonParameters);
 			if (NeedsSeparatedMainDirectionalLightTexture_Runtime(Scene->GetShaderPlatform()))
@@ -1873,7 +1905,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 				}
 			}
 
-			PassParameters->IndirectDrawParameter = TiledScreenSpaceReflection.DrawIndirectParametersBuffer;
+			PassParameters->IndirectDrawParameter = bTiledCompositeDraw ? TiledScreenSpaceReflection.DrawIndirectParametersBuffer : nullptr;
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ELoad);
 			if (bStenciledComposite)
 			{
@@ -1883,7 +1915,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 			ValidateShaderParameters(PixelShader, PassParameters->PS);
 			ClearUnusedGraphResources(PixelShader, &PassParameters->PS);
 
-			if (bRunTiled && !bStenciledComposite)
+			if (bTiledCompositeDraw)
 			{
 				TShaderMapRef<FWaterTileVS> VertexShader(View.ShaderMap);
 				ValidateShaderParameters(VertexShader, PassParameters->VS);
