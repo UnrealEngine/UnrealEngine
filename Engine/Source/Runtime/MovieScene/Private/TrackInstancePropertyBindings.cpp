@@ -612,9 +612,14 @@ void FTrackInstancePropertyBindings::CallFunctionForEnum(UObject& InRuntimeObjec
 	{
 		if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 		{
-			FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-			void* ValueAddr = EnumProperty->ContainerPtrToValuePtr<void>(PropAndFunction.GetContainerAddress());
-			UnderlyingProperty->SetIntPropertyValue(ValueAddr, PropertyValue);
+			// A volatile path can keep a valid leaf property while its container no longer resolves,
+			// for example when the indexed array element has been removed since the binding was cached.
+			if (void* ContainerAddress = PropAndFunction.GetContainerAddress())
+			{
+				FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+				void* ValueAddr = EnumProperty->ContainerPtrToValuePtr<void>(ContainerAddress);
+				UnderlyingProperty->SetIntPropertyValue(ValueAddr, PropertyValue);
+			}
 		}
 		else
 		{
@@ -807,10 +812,13 @@ int64 FTrackInstancePropertyBindings::GetCurrentValueForEnum(const UObject& Obje
 	{
 		if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 		{
-			FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-			void* ValueAddr = EnumProperty->ContainerPtrToValuePtr<void>(PropAndFunction.GetContainerAddress());
-			int64 Result = UnderlyingProperty->GetSignedIntPropertyValue(ValueAddr);
-			return Result;
+			if (void* ContainerAddress = PropAndFunction.GetContainerAddress())
+			{
+				FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+				void* ValueAddr = EnumProperty->ContainerPtrToValuePtr<void>(ContainerAddress);
+				int64 Result = UnderlyingProperty->GetSignedIntPropertyValue(ValueAddr);
+				return Result;
+			}
 		}
 		else
 		{
@@ -841,8 +849,11 @@ template<> void FTrackInstancePropertyBindings::CallFunction<bool>(UObject& InRu
 	{
 		if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
 		{
-			uint8* ValuePtr = BoolProperty->ContainerPtrToValuePtr<uint8>(PropAndFunction.GetContainerAddress());
-			BoolProperty->SetPropertyValue(ValuePtr, PropertyValue);
+			if (void* ContainerAddress = PropAndFunction.GetContainerAddress())
+			{
+				uint8* ValuePtr = BoolProperty->ContainerPtrToValuePtr<uint8>(ContainerAddress);
+				BoolProperty->SetPropertyValue(ValuePtr, PropertyValue);
+			}
 		}
 		else
 		{
@@ -857,9 +868,12 @@ template<> bool FTrackInstancePropertyBindings::TryGetPropertyValue<bool>(const 
 	{
 		if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
 		{
-			const uint8* ValuePtr = BoolProperty->ContainerPtrToValuePtr<uint8>(PropAndFunction.GetContainerAddress());
-			OutValue = BoolProperty->GetPropertyValue(ValuePtr);
-			return true;
+			if (const void* ContainerAddress = PropAndFunction.GetContainerAddress())
+			{
+				const uint8* ValuePtr = BoolProperty->ContainerPtrToValuePtr<uint8>(ContainerAddress);
+				OutValue = BoolProperty->GetPropertyValue(ValuePtr);
+				return true;
+			}
 		}
 		else
 		{
@@ -878,8 +892,11 @@ template<> void FTrackInstancePropertyBindings::SetCurrentValue<bool>(UObject& O
 	{
 		if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
 		{
-			uint8* ValuePtr = BoolProperty->ContainerPtrToValuePtr<uint8>(PropAndFunction.GetContainerAddress());
-			BoolProperty->SetPropertyValue(ValuePtr, InValue);
+			if (void* ContainerAddress = PropAndFunction.GetContainerAddress())
+			{
+				uint8* ValuePtr = BoolProperty->ContainerPtrToValuePtr<uint8>(ContainerAddress);
+				BoolProperty->SetPropertyValue(ValuePtr, InValue);
+			}
 		}
 	}
 }
@@ -904,8 +921,11 @@ template<> void FTrackInstancePropertyBindings::CallFunction<UObject*>(UObject& 
 	{
 		if (FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
 		{
-			uint8* ValuePtr = ObjectProperty->ContainerPtrToValuePtr<uint8>(PropAndFunction.GetContainerAddress());
-			ObjectProperty->SetObjectPropertyValue(ValuePtr, PropertyValue);
+			if (void* ContainerAddress = PropAndFunction.GetContainerAddress())
+			{
+				uint8* ValuePtr = ObjectProperty->ContainerPtrToValuePtr<uint8>(ContainerAddress);
+				ObjectProperty->SetObjectPropertyValue(ValuePtr, PropertyValue);
+			}
 		}
 		else
 		{
@@ -920,9 +940,12 @@ template<> bool FTrackInstancePropertyBindings::TryGetPropertyValue<UObject*>(co
 	{
 		if (FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(PropAndFunction.GetValidProperty()))
 		{
-			const uint8* ValuePtr = ObjectProperty->ContainerPtrToValuePtr<uint8>(PropAndFunction.GetContainerAddress());
-			OutValue = ObjectProperty->GetObjectPropertyValue(ValuePtr);
-			return true;
+			if (const void* ContainerAddress = PropAndFunction.GetContainerAddress())
+			{
+				const uint8* ValuePtr = ObjectProperty->ContainerPtrToValuePtr<uint8>(ContainerAddress);
+				OutValue = ObjectProperty->GetObjectPropertyValue(ValuePtr);
+				return true;
+			}
 		}
 		else
 		{
@@ -941,8 +964,11 @@ template<> void FTrackInstancePropertyBindings::SetCurrentValue<UObject*>(UObjec
 	{
 		if (FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
 		{
-			uint8* ValuePtr = ObjectProperty->ContainerPtrToValuePtr<uint8>(PropAndFunction.GetContainerAddress());
-			ObjectProperty->SetObjectPropertyValue(ValuePtr, InValue);
+			if (void* ContainerAddress = PropAndFunction.GetContainerAddress())
+			{
+				uint8* ValuePtr = ObjectProperty->ContainerPtrToValuePtr<uint8>(ContainerAddress);
+				ObjectProperty->SetObjectPropertyValue(ValuePtr, InValue);
+			}
 		}
 	}
 }

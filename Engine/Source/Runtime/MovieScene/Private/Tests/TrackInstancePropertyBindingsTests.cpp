@@ -471,6 +471,28 @@ bool FTrackInstancePropertyBindingsTests::RunTest(const FString& Parameters)
 		UTEST_VOLATILE_BINDING("MismatchedSetterObject volatile", Bindings, *TestOwner);
 	}
 
+	// Indexed array element removed after the binding was cached. The volatile leaf property stays valid while its
+	// container no longer resolves, so object writes and reads must be skipped rather than dereference a null container.
+	{
+		UTestMovieSceneSetterObject* TestOwner = NewObject<UTestMovieSceneSetterObject>();
+		UTestMovieSceneObject* TestObject = NewObject<UTestMovieSceneObject>();
+		TestOwner->MultipleStructs.AddDefaulted();
+
+		FTrackInstancePropertyBindings Bindings(TEXT("MismatchedSetterObject"), TEXT("MultipleStructs[0].MismatchedSetterObject"));
+		Bindings.CallFunction<UObject*>(*TestOwner, TestObject);
+		UTEST_EQUAL("MismatchedSetterObject assigned while the element exists", TestOwner->MultipleStructs[0].MismatchedSetterObject.Get(), TestObject);
+		UTEST_VOLATILE_BINDING("MismatchedSetterObject volatile", Bindings, *TestOwner);
+
+		TestOwner->MultipleStructs.Empty();
+		UTEST_NOT_NULL("Leaf property still reported valid after removal", Bindings.FindOrAdd(*TestOwner).GetValidProperty());
+		UTEST_NULL("Container no longer resolves after removal", Bindings.FindOrAdd(*TestOwner).GetContainerAddress());
+
+		Bindings.CallFunction<UObject*>(*TestOwner, TestObject);
+		Bindings.SetCurrentValue<UObject*>(*TestOwner, TestObject);
+		UTEST_FALSE("No value read from a removed element", Bindings.GetOptionalValue<UObject*>(*TestOwner).IsSet());
+		UTEST_EQUAL("Mismatched setter not called", TestOwner->NumSetMismatchedSetterObjectCalls, 0);
+	}
+
 	return true;
 }
 
