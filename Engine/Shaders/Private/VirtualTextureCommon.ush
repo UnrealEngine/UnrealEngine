@@ -26,6 +26,12 @@
 #define VT_FEEDBACK_RESERVOIR_SAMPLE 0
 #endif
 
+// Manual trilinear blends two mip levels only in a band of this width centered on each mip transition.
+// Outside of the band it samples the nearest level only. 1.0 blends everywhere.
+#ifndef VIRTUAL_TEXTURE_TRILINEAR_BAND_WIDTH
+#define VIRTUAL_TEXTURE_TRILINEAR_BAND_WIDTH 0.25f
+#endif
+
 #ifndef VT_SUPPORT_DERIVATIVES
 #define VT_SUPPORT_DERIVATIVES ((PIXELSHADER || COMPUTESHADER) && !USE_FORCE_TEXTURE_MIP)
 #endif
@@ -316,11 +322,26 @@ int TextureComputeVirtualMipLevel(
 #endif
 
 	const float MipLevel = ComputedLevel + MipBias + GlobalMipBias + Noise;
+#if VIRTUAL_TEXTURE_MANUAL_TRILINEAR_FILTERING
+	// Shift so the band starts at a whole level. The blend then goes from that level to the next one across the band.
+	const float BandWidth = VIRTUAL_TEXTURE_TRILINEAR_BAND_WIDTH;
+	const float BandLevel = MipLevel - 0.5f + 0.5f * BandWidth;
+	const float BandLevelFloor = floor(BandLevel);
+	const float BandLevelFrac = BandLevel - BandLevelFloor;
+	const bool bInBand = BandLevelFrac < BandWidth;
+	const int vLevel = (int)BandLevelFloor + int(PageTableUniform.vPageTableMipBias);
+
+	// Below level 0 both levels clamp to the same page, so there is nothing to blend.
+	OutResult.MipLevelFrac = (bInBand && vLevel >= 0) ? BandLevelFrac / BandWidth : 0.0f;
+
+	return bInBand ? vLevel : vLevel + 1;
+#else
 	const float MipLevelFloor = floor(MipLevel);
 	
 	OutResult.MipLevelFrac = MipLevel - MipLevelFloor;
 
 	return (int)MipLevelFloor + int(PageTableUniform.vPageTableMipBias);
+#endif
 }
 
 /** Samples page table indirection and any apply changes to UV, vLevel and PageTable information for adaptive page tables. */
@@ -378,22 +399,28 @@ void TextureLoadVirtualPageTableInternal(
 	OutResult.PendingMips = GetVirtualTexturePendingMips(vLevelClamped, OutResult.PageTableValue[0], 0);
 
 #if VIRTUAL_TEXTURE_MANUAL_TRILINEAR_FILTERING
-	// Second page table for trilinear.
-	const uint vLevelClamped2 = clamp(vLevel + 1, 0, int(PageTableUniform.MaxLevel));
-	const uint vPageX2 = (uint(OutResult.UV.x) + PageTableUniform.XOffsetInPages) >> vLevelClamped2;
-	const uint vPageY2 = (uint(OutResult.UV.y) + PageTableUniform.YOffsetInPages) >> vLevelClamped2;
-	
-	OutResult.PageTableValue[2] = PageTable0.Load(int3(vPageX2, vPageY2, vLevelClamped2));
+	// Second page table for trilinear. Zero entries are not valid, which skips the second sample.
+	OutResult.PageTableValue[2] = uint4(0u, 0u, 0u, 0u);
 	OutResult.PageTableValue[3] = uint4(0u, 0u, 0u, 0u);
-	
-	OutResult.PendingMips = GetVirtualTexturePendingMips(vLevelClamped2, OutResult.PageTableValue[2], OutResult.PendingMips);
 
-	// Alternate requests to both mip levels
-	if ((View.FrameNumber & 1u) == 0u)
+	[branch]
+	if (OutResult.MipLevelFrac > 0.0f)
 	{
-		vLevel += 1;
-		vPageX = vPageX2;
-		vPageY = vPageY2;
+		const uint vLevelClamped2 = clamp(vLevel + 1, 0, int(PageTableUniform.MaxLevel));
+		const uint vPageX2 = (uint(OutResult.UV.x) + PageTableUniform.XOffsetInPages) >> vLevelClamped2;
+		const uint vPageY2 = (uint(OutResult.UV.y) + PageTableUniform.YOffsetInPages) >> vLevelClamped2;
+	
+		OutResult.PageTableValue[2] = PageTable0.Load(int3(vPageX2, vPageY2, vLevelClamped2));
+	
+		OutResult.PendingMips = GetVirtualTexturePendingMips(vLevelClamped2, OutResult.PageTableValue[2], OutResult.PendingMips);
+
+		// Alternate requests to both mip levels
+		if ((View.FrameNumber & 1u) == 0u)
+		{
+			vLevel += 1;
+			vPageX = vPageX2;
+			vPageY = vPageY2;
+		}
 	}
 #endif
 
@@ -430,20 +457,27 @@ void TextureLoadVirtualPageTableInternal(
 	OutResult.PendingMips = GetVirtualTexturePendingMips(vLevelClamped, OutResult.PageTableValue[1], OutResult.PendingMips);
 
 #if VIRTUAL_TEXTURE_MANUAL_TRILINEAR_FILTERING
-	// Second page table for trilinear.
-	const uint vLevelClamped2 = clamp(vLevel + 1, 0, int(PageTableUniform.MaxLevel));
-	const uint vPageX2 = (uint(OutResult.UV.x) + PageTableUniform.XOffsetInPages) >> vLevelClamped2;
-	const uint vPageY2 = (uint(OutResult.UV.y) + PageTableUniform.YOffsetInPages) >> vLevelClamped2;
+	// Second page table for trilinear. Zero entries are not valid, which skips the second sample.
+	OutResult.PageTableValue[2] = uint4(0u, 0u, 0u, 0u);
+	OutResult.PageTableValue[3] = uint4(0u, 0u, 0u, 0u);
 
-	OutResult.PageTableValue[2] = PageTable0.Load(int3(vPageX2, vPageY2, vLevelClamped2));
-	OutResult.PageTableValue[3] = PageTable1.Load(int3(vPageX2, vPageY2, vLevelClamped2));
-
-	// Alternate requests to both mip levels
-	if ((View.FrameNumber & 1u) == 0u)
+	[branch]
+	if (OutResult.MipLevelFrac > 0.0f)
 	{
-		vLevel += 1;
-		vPageX = vPageX2;
-		vPageY = vPageY2;
+		const uint vLevelClamped2 = clamp(vLevel + 1, 0, int(PageTableUniform.MaxLevel));
+		const uint vPageX2 = (uint(OutResult.UV.x) + PageTableUniform.XOffsetInPages) >> vLevelClamped2;
+		const uint vPageY2 = (uint(OutResult.UV.y) + PageTableUniform.YOffsetInPages) >> vLevelClamped2;
+
+		OutResult.PageTableValue[2] = PageTable0.Load(int3(vPageX2, vPageY2, vLevelClamped2));
+		OutResult.PageTableValue[3] = PageTable1.Load(int3(vPageX2, vPageY2, vLevelClamped2));
+
+		// Alternate requests to both mip levels
+		if ((View.FrameNumber & 1u) == 0u)
+		{
+			vLevel += 1;
+			vPageX = vPageX2;
+			vPageY = vPageY2;
+		}
 	}
 #endif
 
@@ -868,21 +902,16 @@ MaterialFloat4 TextureVirtualSample(
 	}
 
 #if VIRTUAL_TEXTURE_MANUAL_TRILINEAR_FILTERING
-	bValid = IsValid(PageTableResult, LayerIndex + 8u);
-	MaterialFloat4 Sample2;
-	if (bValid)
+	// Blend inside the branch, so that pixels that skip the second sample don't pay for it.
+	[branch]
+	if (IsValid(PageTableResult, LayerIndex + 8u))
 	{
 		float2 pUV = VTComputePhysicalUVs(PageTableResult, LayerIndex + 8u, Uniform);
-		Sample2 = TextureVirtualSampleAniso(Physical, PhysicalSampler, pUV, PageTableResult.dUVdx, PageTableResult.dUVdy);
+		const MaterialFloat4 Sample2 = TextureVirtualSampleAniso(Physical, PhysicalSampler, pUV, PageTableResult.dUVdx, PageTableResult.dUVdy);
+		Sample1 = lerp(Sample1, Sample2, PageTableResult.MipLevelFrac);
 	}
-	else
-	{
-		Sample2 = Sample1;
-	}
-	return lerp(Sample1, Sample2, PageTableResult.MipLevelFrac);
-#else
-	return Sample1;
 #endif
+	return Sample1;
 }
 
 // SamplePhysicalTexture: Aniso Off
