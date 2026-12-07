@@ -4,6 +4,7 @@
 
 #include "Delegates/IDelegateInstance.h"
 #include "IAssetProvenanceModule.h"
+#include "Misc/ScopeRWLock.h"
 #include "Modules/ModuleManager.h"
 #include "Provenance/Interface/Asset/UnrealAssetProvenanceManager.h"
 #include "Provenance/Settings/ProvenanceSettingsSynchronizer.h"
@@ -30,7 +31,7 @@ public:
 	virtual void RegisterProvenanceStandard(FName InIdentifier, const FProvenanceStandardRegistration& InRegistration) override;
 	virtual void UnregisterProvenanceStandard(FName InIdentifier) override;
 	virtual ISigningSetupWorkflow& GetSigningSetupWorkflow() override { return *SigningSetupWorkflow; }
-	virtual TArray<FProvenanceStandardRef> GetStandards() const override { return RegisteredStandards; }
+	virtual TArray<FProvenanceStandardRef> GetStandards() const override;
 	virtual TOptional<FProvenanceStandardRef> GetDefaultStandard() const override;
 	virtual IUnrealAssetProvenanceManager& GetProvenanceAccess() override { return *ProvenanceAccess; }
 	virtual FProvenanceSettingsSnapshot GetSettingsSnapshot() const override { return SettingsSynchronizer->GetSnapshot(); }
@@ -39,8 +40,14 @@ public:
 
 private:
 
-	/** The standards registered to this module, each wrapped in an FProxyProvenanceStandard. */
+	/** The standards registered to this module, each wrapped in an FProxyProvenanceStandard. Guarded by RegisteredStandardsLock. */
 	TArray<FProvenanceStandardRef> RegisteredStandards;
+
+	/**
+	 * Guards RegisteredStandards. RegisterProvenanceStandard and UnregisterProvenanceStandard write-lock it on the game thread.
+	 * GetStandards and GetDefaultStandard read-lock it.
+	 */
+	mutable FRWLock RegisteredStandardsLock;
 
 	Sensitivity::FSensitiveDataServiceRegistry SensitiveDataServiceRegistry;
 

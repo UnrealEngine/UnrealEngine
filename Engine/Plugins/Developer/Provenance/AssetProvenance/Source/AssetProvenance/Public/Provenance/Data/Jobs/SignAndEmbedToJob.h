@@ -5,6 +5,7 @@
 #include "Containers/UnrealString.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/Optional.h"
 #include "Provenance/Data/Options/SignAndEmbedToOptions.h"
 #include "Provenance/Data/ProvenanceStandardRef.h"
 #include "Provenance/Interface/IDataProvenance.h"
@@ -18,9 +19,6 @@ struct FSignAndEmbedToJob
 	/** The data to sign. Not null until FSignAndEmbedToJobResult::ReleaseProvenance moves it out. */
 	TUniquePtr<IDataProvenance> Provenance;
 
-	/** The standard that created Provenance. Its signing is set up on the game thread at launch. */
-	FProvenanceStandardRef Standard;
-
 	/** The content to embed into, without provenance data. Read from its current position. Not null. */
 	TUniquePtr<IFileHandle> SourceFile;
 
@@ -33,21 +31,27 @@ struct FSignAndEmbedToJob
 	/** Whether to roll forward and to record the conversion. */
 	FSignAndEmbedToOptions Options;
 
+	/**
+	 * The standard that created Provenance, if it is not IAssetProvenanceModule::GetDefaultStandard.
+	 * LaunchSignAndEmbedTo resolves the standard and sets up its signing on the game thread at launch.
+	 */
+	TOptional<FProvenanceStandardRef> OverrideStandard;
+
 	/** Checks that InProvenance, InSourceFile and InDestinationFile are not null. */
 	FSignAndEmbedToJob(
 		TUniquePtr<IDataProvenance> InProvenance,
-		FProvenanceStandardRef InStandard,
 		TUniquePtr<IFileHandle> InSourceFile,
 		TUniquePtr<IFileHandle> InDestinationFile,
 		FString InFormat,
-		FSignAndEmbedToOptions InOptions = {}
+		FSignAndEmbedToOptions InOptions = {},
+		TOptional<FProvenanceStandardRef> InOverrideStandard = {}
 		)
 		: Provenance(MoveTemp(InProvenance))
-		, Standard(MoveTemp(InStandard))
 		, SourceFile(MoveTemp(InSourceFile))
 		, DestinationFile(MoveTemp(InDestinationFile))
 		, Format(MoveTemp(InFormat))
 		, Options(MoveTemp(InOptions))
+		, OverrideStandard(MoveTemp(InOverrideStandard))
 	{
 		check(Provenance && SourceFile && DestinationFile);
 	}

@@ -17,6 +17,12 @@
 
 namespace UE::AssetProvenance::DataProvenanceSigningDetail
 {
+/** @return InOverrideStandard if set, otherwise the default standard. Unset if neither exists. */
+static TOptional<FProvenanceStandardRef> ResolveStandard(const TOptional<FProvenanceStandardRef>& InOverrideStandard)
+{
+	return InOverrideStandard ? InOverrideStandard : FAssetProvenanceModule::GetChecked().GetDefaultStandard();
+}
+
 /** Sets up signing and begins the session the project settings ask for. */
 template<typename ErrorCodeType>
 static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ErrorCodeType> BeginSession(
@@ -95,18 +101,19 @@ UE::Tasks::TTask<FSignAndEmbedToJobResult> LaunchSignAndEmbedTo(FSignAndEmbedToJ
 	check(InJob.Provenance && InJob.SourceFile && InJob.DestinationFile);
 
 	// The worker cannot set up signing, so it happens here.
+	const TOptional<FProvenanceStandardRef> Standard = DataProvenanceSigningDetail::ResolveStandard(InJob.OverrideStandard);
 	ISigningSetupWorkflow& Workflow = FAssetProvenanceModule::GetChecked().GetSigningSetupWorkflow();
-	if (!Workflow.PrepareSigning(InJob.Standard.Identifier))
+	if (!Standard || !Workflow.PrepareSigning(Standard->Identifier))
 	{
 		return UE::Tasks::MakeCompletedTask<FSignAndEmbedToJobResult>(
 			MoveTemp(InJob), MakeError(ESignAndEmbedToWithSettingsErrorCode::SigningNotConfigured)
 			);
 	}
 
-	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [Job = MoveTemp(InJob)]() mutable
+	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [Job = MoveTemp(InJob), ResolvedStandard = *Standard]() mutable
 	{
 		TValueOrError<FSignAndEmbedToWithSettingsResult, FSignAndEmbedToWithSettingsError> Signed = SignAndEmbedTo(
-			*Job.Provenance, Job.Standard, *Job.SourceFile, *Job.DestinationFile, Job.Format, Job.Options
+			*Job.Provenance, *Job.SourceFile, *Job.DestinationFile, Job.Format, Job.Options, ResolvedStandard
 			);
 		return FSignAndEmbedToJobResult(MoveTemp(Job), MoveTemp(Signed));
 	});
@@ -118,18 +125,19 @@ UE::Tasks::TTask<FSignToSidecarJobResult> LaunchSignToSidecar(FSignToSidecarJob 
 	check(InJob.Provenance && InJob.ContentFile && InJob.SidecarFile);
 
 	// The worker cannot set up signing, so it happens here.
+	const TOptional<FProvenanceStandardRef> Standard = DataProvenanceSigningDetail::ResolveStandard(InJob.OverrideStandard);
 	ISigningSetupWorkflow& Workflow = FAssetProvenanceModule::GetChecked().GetSigningSetupWorkflow();
-	if (!Workflow.PrepareSigning(InJob.Standard.Identifier))
+	if (!Standard || !Workflow.PrepareSigning(Standard->Identifier))
 	{
 		return UE::Tasks::MakeCompletedTask<FSignToSidecarJobResult>(
 			MoveTemp(InJob), MakeError(ESignToSidecarWithSettingsErrorCode::SigningNotConfigured)
 			);
 	}
 
-	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [Job = MoveTemp(InJob)]() mutable
+	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [Job = MoveTemp(InJob), ResolvedStandard = *Standard]() mutable
 	{
 		TValueOrError<FSignToSidecarWithSettingsResult, FSignToSidecarWithSettingsError> Signed = SignToSidecar(
-			*Job.Provenance, Job.Standard, *Job.ContentFile, *Job.SidecarFile, Job.Format, Job.Options
+			*Job.Provenance, *Job.ContentFile, *Job.SidecarFile, Job.Format, Job.Options, ResolvedStandard
 			);
 		return FSignToSidecarJobResult(MoveTemp(Job), MoveTemp(Signed));
 	});
@@ -137,26 +145,38 @@ UE::Tasks::TTask<FSignToSidecarJobResult> LaunchSignToSidecar(FSignToSidecarJob 
 
 TValueOrError<FSignAndEmbedToWithSettingsResult, FSignAndEmbedToWithSettingsError> SignAndEmbedTo(
 	IDataProvenance& InProvenance,
-	const FProvenanceStandardRef& InStandard,
 	IFileHandle& InSourceFile,
 	IFileHandle& InDestinationFile,
 	FStringView InFormat,
-	const FSignAndEmbedToOptions& InOptions
+	const FSignAndEmbedToOptions& InOptions,
+	TOptional<FProvenanceStandardRef> InOverrideStandard
 	)
 {
-	return SignAndEmbedTo(InProvenance, InStandard.Identifier, {}, InSourceFile, InDestinationFile, InFormat, InOptions);
+	const TOptional<FProvenanceStandardRef> Standard = DataProvenanceSigningDetail::ResolveStandard(InOverrideStandard);
+	if (!Standard)
+	{
+		return MakeError(ESignAndEmbedToWithSettingsErrorCode::SigningNotConfigured);
+	}
+
+	return SignAndEmbedTo(InProvenance, Standard->Identifier, {}, InSourceFile, InDestinationFile, InFormat, InOptions);
 }
 
 TValueOrError<FSignToSidecarWithSettingsResult, FSignToSidecarWithSettingsError> SignToSidecar(
 	IDataProvenance& InProvenance,
-	const FProvenanceStandardRef& InStandard,
 	IFileHandle& InContentFile,
 	IFileHandle& OutSidecarFile,
 	FStringView InFormat,
-	const FSignToSidecarOptions& InOptions
+	const FSignToSidecarOptions& InOptions,
+	TOptional<FProvenanceStandardRef> InOverrideStandard
 	)
 {
-	return SignToSidecar(InProvenance, InStandard.Identifier, {}, InContentFile, OutSidecarFile, InFormat, InOptions);
+	const TOptional<FProvenanceStandardRef> Standard = DataProvenanceSigningDetail::ResolveStandard(InOverrideStandard);
+	if (!Standard)
+	{
+		return MakeError(ESignToSidecarWithSettingsErrorCode::SigningNotConfigured);
+	}
+
+	return SignToSidecar(InProvenance, Standard->Identifier, {}, InContentFile, OutSidecarFile, InFormat, InOptions);
 }
 
 TValueOrError<FSignAndEmbedToWithSettingsResult, FSignAndEmbedToWithSettingsError> SignAndEmbedTo(

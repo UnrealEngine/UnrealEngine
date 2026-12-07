@@ -38,6 +38,8 @@ void FAssetProvenanceModule::ShutdownModule()
 
 void FAssetProvenanceModule::RegisterProvenanceStandard(FName InIdentifier, const FProvenanceStandardRegistration& InRegistration)
 {
+	// Held until the signing setup is registered: PrepareSigning passes for a standard without one, so a worker must not find the standard first.
+	const UE::TWriteScopeLock WriteLock(RegisteredStandardsLock);
 	const bool bAlreadyContained = RegisteredStandards.ContainsByPredicate([InIdentifier](const FProvenanceStandardRef& Info)
 	{
 		return Info.Identifier == InIdentifier;
@@ -58,6 +60,8 @@ void FAssetProvenanceModule::RegisterProvenanceStandard(FName InIdentifier, cons
 
 void FAssetProvenanceModule::UnregisterProvenanceStandard(FName InIdentifier)
 {
+	// Held while the signing setup is removed, so a worker never finds the standard without it.
+	const UE::TWriteScopeLock WriteLock(RegisteredStandardsLock);
 	SigningSetupWorkflow->UnregisterStandardSetup(InIdentifier);
 
 	const int32 Index = RegisteredStandards.IndexOfByPredicate([InIdentifier](const FProvenanceStandardRef& Info)
@@ -70,8 +74,15 @@ void FAssetProvenanceModule::UnregisterProvenanceStandard(FName InIdentifier)
 	}
 }
 
+TArray<FProvenanceStandardRef> FAssetProvenanceModule::GetStandards() const
+{
+	const UE::TReadScopeLock ReadLock(RegisteredStandardsLock);
+	return RegisteredStandards;
+}
+
 TOptional<FProvenanceStandardRef> FAssetProvenanceModule::GetDefaultStandard() const
 {
+	const UE::TReadScopeLock ReadLock(RegisteredStandardsLock);
 	if (RegisteredStandards.IsEmpty())
 	{
 		UE_LOGF(LogAssetProvenance, Warning, "No provenance standard is registered, so there is nothing to record an asset's history with.");

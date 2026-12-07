@@ -61,11 +61,11 @@ public:
 	/** Sets up signing the first time a standard signs and nothing is configured for it. */
 	virtual ISigningSetupWorkflow& GetSigningSetupWorkflow() = 0;
 
-	/** @return Every standard currently registered, in registration order. */
+	/** @return Every standard currently registered, in registration order. Any thread. */
 	virtual TArray<FProvenanceStandardRef> GetStandards() const = 0;
 
 	/**
-	 * @return The standard to use when the caller has no reason to prefer one, or unset if none is registered.
+	 * @return The standard to use when the caller has no reason to prefer one, or unset if none is registered. Any thread.
 	 *
 	 * Everything that starts provenance data needs a standard, and outside of tests nobody has a reason to choose.
 	 * @see IProvenanceStandard for what to do with it.

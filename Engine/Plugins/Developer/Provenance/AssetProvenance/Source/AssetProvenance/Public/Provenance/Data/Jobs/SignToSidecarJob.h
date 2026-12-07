@@ -5,6 +5,7 @@
 #include "Containers/UnrealString.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/Optional.h"
 #include "Provenance/Data/Options/SignToSidecarOptions.h"
 #include "Provenance/Data/ProvenanceStandardRef.h"
 #include "Provenance/Interface/IDataProvenance.h"
@@ -18,9 +19,6 @@ struct FSignToSidecarJob
 	/** The data to sign. Not null until FSignToSidecarJobResult::ReleaseProvenance moves it out. */
 	TUniquePtr<IDataProvenance> Provenance;
 
-	/** The standard that created Provenance. Its signing is set up on the game thread at launch. */
-	FProvenanceStandardRef Standard;
-
 	/** The content the manifest binds to. Read in full from the start. Not null. */
 	TUniquePtr<IFileHandle> ContentFile;
 
@@ -33,21 +31,27 @@ struct FSignToSidecarJob
 	/** Whether to roll forward and to record the conversion. */
 	FSignToSidecarOptions Options;
 
+	/**
+	 * The standard that created Provenance, if it is not IAssetProvenanceModule::GetDefaultStandard.
+	 * LaunchSignToSidecar resolves the standard and sets up its signing on the game thread at launch.
+	 */
+	TOptional<FProvenanceStandardRef> OverrideStandard;
+
 	/** Checks that InProvenance, InContentFile and InSidecarFile are not null. */
 	FSignToSidecarJob(
 		TUniquePtr<IDataProvenance> InProvenance,
-		FProvenanceStandardRef InStandard,
 		TUniquePtr<IFileHandle> InContentFile,
 		TUniquePtr<IFileHandle> InSidecarFile,
 		FString InFormat,
-		FSignToSidecarOptions InOptions = {}
+		FSignToSidecarOptions InOptions = {},
+		TOptional<FProvenanceStandardRef> InOverrideStandard = {}
 		)
 		: Provenance(MoveTemp(InProvenance))
-		, Standard(MoveTemp(InStandard))
 		, ContentFile(MoveTemp(InContentFile))
 		, SidecarFile(MoveTemp(InSidecarFile))
 		, Format(MoveTemp(InFormat))
 		, Options(MoveTemp(InOptions))
+		, OverrideStandard(MoveTemp(InOverrideStandard))
 	{
 		check(Provenance && ContentFile && SidecarFile);
 	}
