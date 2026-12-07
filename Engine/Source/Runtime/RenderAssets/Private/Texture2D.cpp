@@ -35,7 +35,6 @@
 #include "Streaming/Texture2DMipAllocator_AsyncReallocate.h"
 #include "Streaming/Texture2DMipAllocator_Virtual.h"
 #include "Streaming/Texture2DMipAllocator_Reload.h"
-#include "Streaming/Texture2DMipDataProvider_DDC.h"
 #include "Streaming/Texture2DMipDataProvider_IO.h"
 #include "Engine/TextureMipDataProviderFactory.h"
 #include "VT/VirtualTextureBuiltData.h"
@@ -1560,13 +1559,13 @@ FTextureMipDataProvider* UTexture2D::AllocateDefaultMipDataProvider(bool bHighPr
 #if WITH_EDITOR
 	if (FPlatformProperties::HasEditorOnlyData() && !GetOutermost()->bIsCookedForEditor && !GetOutermost()->HasAnyPackageFlags(PKG_Cooked))
 	{
-		return new FTexture2DMipDataProvider_DDC(this);
+		if (FTextureMipDataProvider* MipDataProvider = GTextureBuildHost->CreateDerivedDataCacheMipDataProvider(*this))
+		{
+			return MipDataProvider;
+		}
 	}
-	else
 #endif
-	{
-		return new FTexture2DMipDataProvider_IO(this, bHighPrio);
-	}
+	return new FTexture2DMipDataProvider_IO(this, bHighPrio);
 }
 
 void UTexture2D::GetMipData(int32 FirstMipToLoad, void** OutMipData)

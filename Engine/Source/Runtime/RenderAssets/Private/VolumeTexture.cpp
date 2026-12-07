@@ -600,10 +600,10 @@ bool UVolumeTexture::StreamIn(int32 NewMipCount, bool bHighPrio)
 #if WITH_EDITOR
 		if (FPlatformProperties::HasEditorOnlyData() && !GetOutermost()->bIsCookedForEditor)
 		{
-			DefaultMipDataProvider = new FVolumeTextureMipDataProvider_DDC(this);
+			DefaultMipDataProvider = GTextureBuildHost->CreateDerivedDataCacheMipDataProvider(*this);
 		}
-		else 
 #endif
+		if (!DefaultMipDataProvider)
 		{
 			DefaultMipDataProvider = new FVolumeTextureMipDataProvider_IO(this, bHighPrio);
 		}

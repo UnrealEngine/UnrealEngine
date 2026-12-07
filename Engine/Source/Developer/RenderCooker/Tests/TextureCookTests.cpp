@@ -4,6 +4,7 @@
 
 #if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION
 
+#include "Engine/TextureHost.h"
 #include "Engine/TextureLODSettings.h"
 #include "Engine/TexturePlatformData.h"
 #include "Engine/TextureSourceBlock.h"
@@ -18,6 +19,7 @@
 #include "Serialization/CompactBinary.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "Streaming/TextureMipDataProvider.h"
 #include "TestHarness.h"
 #include "TextureCompressorModule.h"
 #include "TextureDerivedDataBuildUtils.h"
@@ -486,6 +488,18 @@ TEST_CASE("RenderCooker::TextureCook::The texture answers build questions throug
 		CHECK(FMath::IsNearlyEqual(Min.R, FLinearColor(FColor(102, 0, 0)).R, 1.e-3f));
 		CHECK(FMath::IsNearlyEqual(Max.R, FLinearColor(FColor(204, 0, 0)).R, 1.e-3f));
 	}
+}
+
+TEST_CASE("RenderCooker::TextureStreaming::The build host streams uncooked textures from the derived data cache", "[RenderCooker]")
+{
+	URenderCookerTestTexture* Texture = MakeTestTexture(5);
+	ITextureBuildHost* BuildHost = UTexture::GetBuildHost();
+	REQUIRE(BuildHost != nullptr);
+
+	TUniquePtr<FTextureMipDataProvider> MipDataProvider(BuildHost->CreateDerivedDataCacheMipDataProvider(*Texture));
+	REQUIRE(MipDataProvider.IsValid());
+	// Nothing was requested yet, so there is nothing to cancel
+	CHECK(MipDataProvider->GetCancelThread() == FTextureMipDataProvider::ETickThread::None);
 }
 
 TEST_CASE("RenderCooker::TextureCook::Cooked platform data loads back with the mips the LOD bias keeps", "[RenderCooker]")

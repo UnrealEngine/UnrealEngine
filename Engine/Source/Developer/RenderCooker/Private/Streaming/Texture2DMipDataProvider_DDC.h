@@ -14,8 +14,6 @@ Texture2DMipDataProvider_DDC.h : Implementation of FTextureMipDataProvider using
 #if WITH_EDITOR
 #include "DerivedDataRequestOwner.h"
 
-#define UE_API RENDERASSETS_API
-
 /**
 * FTexture2DMipDataProvider_DDC implements FTextureMipAllocator using DDC requests from FDerivedDataCacheInterface.
 */
@@ -23,8 +21,8 @@ class FTexture2DMipDataProvider_DDC : public FTextureMipDataProvider
 {
 public:
 
-	UE_API FTexture2DMipDataProvider_DDC(UTexture* Texture);
-	UE_API ~FTexture2DMipDataProvider_DDC();
+	FTexture2DMipDataProvider_DDC(UTexture* Texture);
+	~FTexture2DMipDataProvider_DDC();
 
 
 	// ********************************************************
@@ -52,5 +50,3 @@ private:
 };
 
 #endif //WITH_EDITOR
-
-#undef UE_API

@@ -8,6 +8,7 @@ class FAssetRegistryTagsContext;
 class FFeedbackContext;
 class FObjectPreSaveContext;
 class FStripDataFlags;
+class FTextureMipDataProvider;
 class FTextureResource;
 class FVirtualTexture2DResource;
 class ITargetPlatformControls;
@@ -133,6 +134,8 @@ public:
 	virtual void ResetSource(UTexture& Texture) = 0;
 	/** Fills the source of Texture with the TileSizeX x TileSizeY tiles of TiledTexture's source, one tile per slice. Returns false if there is nothing to fill it with. */
 	virtual bool InitVolumeSourceFromTiles(UTexture& Texture, UTexture& TiledTexture, int32 TileSizeX, int32 TileSizeY, int32 MaxNumSlices) = 0;
+	/** A mip data provider that streams the mips of Texture from the derived data cache, or null if there is none. */
+	virtual FTextureMipDataProvider* CreateDerivedDataCacheMipDataProvider(UTexture& Texture) = 0;
 #endif
 
 protected:

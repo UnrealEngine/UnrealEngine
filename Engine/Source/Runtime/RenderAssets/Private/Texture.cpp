@@ -1904,6 +1904,11 @@ void UTexture::SetBuildHost(ITextureBuildHost* Host)
 	GTextureBuildHost = Host;
 }
 
+ITextureBuildHost* UTexture::GetBuildHost()
+{
+	return GTextureBuildHost;
+}
+
 bool UTexture::UsesLegacyGamma() const
 {
 	return GTextureBuildHost->UsesLegacyGamma(*this);

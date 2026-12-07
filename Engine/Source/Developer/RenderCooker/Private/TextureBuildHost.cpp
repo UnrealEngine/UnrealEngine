@@ -16,6 +16,7 @@
 #include "RenderAssetsLogs.h"
 #include "RenderCooker/TextureBuildTask.h"
 #include "RenderCooker/TextureEncodingSettings.h"
+#include "Streaming/Texture2DMipDataProvider_DDC.h"
 #include "TextureDerivedData.h"
 #include "TextureDerivedDataBuildUtils.h"
 #endif
@@ -538,6 +539,11 @@ static struct FTextureBuildHost final : ITextureBuildHost
 
 		FMemory::Free(NewData);
 		return true;
+	}
+
+	virtual FTextureMipDataProvider* CreateDerivedDataCacheMipDataProvider(UTexture& Texture) override
+	{
+		return new FTexture2DMipDataProvider_DDC(&Texture);
 	}
 #endif
 } GTextureBuildHostInstance;

@@ -118,6 +118,7 @@ static struct FDefaultTextureBuildHost final : ITextureBuildHost
 	virtual void InitSource(UTexture&, int32, int32, int32, int32, ETextureSourceFormat, const uint8*) override {}
 	virtual void ResetSource(UTexture&) override {}
 	virtual bool InitVolumeSourceFromTiles(UTexture&, UTexture&, int32, int32, int32) override { return false; }
+	virtual FTextureMipDataProvider* CreateDerivedDataCacheMipDataProvider(UTexture&) override { return nullptr; }
 #endif
 } GDefaultTextureBuildHost;
 

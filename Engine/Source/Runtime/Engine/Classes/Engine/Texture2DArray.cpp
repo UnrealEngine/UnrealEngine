@@ -16,7 +16,6 @@
 #include "RenderUtils.h"
 #include "Rendering/Texture2DArrayResource.h"
 #include "Streaming/Texture2DArrayStreaming.h"
-#include "Streaming/Texture2DMipDataProvider_DDC.h"
 #include "Streaming/TextureStreamIn.h"
 #include "Streaming/Texture2DMipDataProvider_IO.h"
 #include "Streaming/TextureStreamOut.h"
@@ -27,6 +26,7 @@
 #include "ImageCoreUtils.h"
 
 #if WITH_EDITORONLY_DATA
+#include "Engine/TextureHost.h"
 #include "RenderCooker/TextureBuildData.h"
 #endif
 
@@ -697,13 +697,13 @@ bool UTexture2DArray::StreamIn(int32 NewMipCount, bool bHighPrio)
 		FTextureMipAllocator* MipAllocator = new FTexture2DArrayMipAllocator_Reallocate(this);
 		FTextureMipDataProvider* DefaultMipDataProvider = nullptr;
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 		if (FPlatformProperties::HasEditorOnlyData() && !GetOutermost()->bIsCookedForEditor)
 		{
-			DefaultMipDataProvider = new FTexture2DArrayMipDataProvider_DDC(this);
+			DefaultMipDataProvider = UTexture::GetBuildHost()->CreateDerivedDataCacheMipDataProvider(*this);
 		}
-		else
 #endif
+		if (!DefaultMipDataProvider)
 		{
 			DefaultMipDataProvider = new FTexture2DArrayMipDataProvider_IO(this, bHighPrio);
 		}

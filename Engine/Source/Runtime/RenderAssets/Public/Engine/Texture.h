@@ -836,6 +836,7 @@ public:
 	UE_API static class ITextureHost* GetHost();
 #if WITH_EDITORONLY_DATA
 	UE_API static void SetBuildHost(class ITextureBuildHost* Host);
+	UE_API static class ITextureBuildHost* GetBuildHost();
 #endif
 
 	// Bodies of the texture build. They live in RenderCooker and are called through ITextureBuildHost.

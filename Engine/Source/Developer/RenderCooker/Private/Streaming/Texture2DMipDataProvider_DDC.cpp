@@ -5,11 +5,12 @@ Texture2DMipDataProvider_DDC.cpp : Implementation of FTextureMipDataProvider usi
 =============================================================================*/
 
 #include "Streaming/Texture2DMipDataProvider_DDC.h"
-#include "Texture2DMipMap.h"
-#include "TextureHostPrivate.h"
+
+#include "Engine/TextureHost.h"
 #include "RenderAssetsLogs.h"
 #include "Rendering/StreamableTextureResource.h"
 #include "Serialization/MemoryReader.h"
+#include "Texture2DMipMap.h"
 
 #if WITH_EDITOR
 
@@ -98,7 +99,7 @@ void FTexture2DMipDataProvider_DDC::Init(const FTextureUpdateContext& Context, c
 					}
 					else if (Response.Status == EStatus::Error)
 					{
-						GTextureHost->ForceDeferredRebuildAnyThread(Texture);
+						UTexture::GetHost()->ForceDeferredRebuildAnyThread(Texture);
 					}
 				});
 			}
