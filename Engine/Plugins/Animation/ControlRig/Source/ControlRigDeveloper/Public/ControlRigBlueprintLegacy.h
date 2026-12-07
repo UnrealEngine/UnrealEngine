@@ -279,7 +279,7 @@ public:
 	 * Returns true otherwise, also when UModularRigController refuses the change.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
-	[[nodiscard]] CONTROLRIGDEVELOPER_API bool ResolveConnector(const FRigElementKey& ConnectorKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo = true);
+	[[nodiscard]] CONTROLRIGDEVELOPER_API bool ResolveConnector(const FRigElementKey& ConnectorKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo = true) override;
 
 	/**
 	 * Resolves ConnectorKey to the valid keys in TargetKeys, and disconnects ConnectorKey when no key is valid.
@@ -287,7 +287,7 @@ public:
 	 * Returns true otherwise, also when UModularRigController refuses the change.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
-	[[nodiscard]] CONTROLRIGDEVELOPER_API bool ResolveConnectorToArray(const FRigElementKey& ConnectorKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo = true);
+	[[nodiscard]] CONTROLRIGDEVELOPER_API bool ResolveConnectorToArray(const FRigElementKey& ConnectorKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo = true) override;
 
 	UPROPERTY(AssetRegistrySearchable)
 	EControlRigType ControlRigType;
