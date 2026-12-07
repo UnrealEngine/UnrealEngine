@@ -8,15 +8,16 @@ TMulticastDelegate<void(
 	ULevel* LevelIfLoaded,
 	ELevelStreamingState Current,
 	ELevelStreamingTargetState PrevTarget, 
-	ELevelStreamingTargetState NewTarget)> FLevelStreamingDelegates::OnLevelStreamingTargetStateChanged;
+	ELevelStreamingTargetState NewTarget),
+	FTransactionallySafeDelegateUserPolicy> FLevelStreamingDelegates::OnLevelStreamingTargetStateChanged;
 
 TMulticastDelegate<void(
 	UWorld*, 
 	const ULevelStreaming*,
 	ULevel* LevelIfLoaded,
 	ELevelStreamingState PreviousState,
-	ELevelStreamingState NewState
-	)> FLevelStreamingDelegates::OnLevelStreamingStateChanged;
+	ELevelStreamingState NewState),
+	FTransactionallySafeDelegateUserPolicy> FLevelStreamingDelegates::OnLevelStreamingStateChanged;
 
 TMulticastDelegate<void(UWorld*, const ULevelStreaming*, ULevel* LoadedLevel)> FLevelStreamingDelegates::OnLevelBeginMakingVisible;
 TMulticastDelegate<void(UWorld*, const ULevelStreaming*, ULevel* LoadedLevel)> FLevelStreamingDelegates::OnLevelBeginMakingInvisible;

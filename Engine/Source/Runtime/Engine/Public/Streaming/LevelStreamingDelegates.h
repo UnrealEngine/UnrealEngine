@@ -26,7 +26,8 @@ struct FLevelStreamingDelegates
 		ULevel* LevelIfLoaded,
 		ELevelStreamingState Current,
 		ELevelStreamingTargetState PrevTarget, 
-		ELevelStreamingTargetState NewTarget)> OnLevelStreamingTargetStateChanged;
+		ELevelStreamingTargetState NewTarget),
+		FTransactionallySafeDelegateUserPolicy> OnLevelStreamingTargetStateChanged;
 
 	// Called when a streaming level enters a new state.
 	// When a level is newly added to the streaming system, PreviousState and NewState may be equal.
@@ -35,8 +36,8 @@ struct FLevelStreamingDelegates
 		const ULevelStreaming*,
 		ULevel* LevelIfLoaded,
 		ELevelStreamingState PreviousState,
-		ELevelStreamingState NewState
-		)> OnLevelStreamingStateChanged;
+		ELevelStreamingState NewState),
+		FTransactionallySafeDelegateUserPolicy> OnLevelStreamingStateChanged;
 
 	// Notifications on when work actually beings on making a level visible or invisible, so profiling tools can measure the difference between time spent waiting to be added to the world and time spend actively working
 	static ENGINE_API TMulticastDelegate<void(UWorld*, const ULevelStreaming*, ULevel* LoadedLevel)> OnLevelBeginMakingVisible;
