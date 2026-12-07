@@ -238,10 +238,8 @@ void UMeshPartitionEditorComponent::PostRegisterMegaMeshComponents()
 	if (MeshPartition::UMeshPartitionDefinition* Definition = GetMegaMeshDefinition())
 	{
 		BindDefinitionDelegates(Definition);
-
-		UpdateMaterial();
 	}
-	
+
 	SetBaseModifiersHidden(true);
 	SetPreviewSectionsVisibility(true);
 
@@ -267,6 +265,8 @@ void UMeshPartitionEditorComponent::PostRegisterMegaMeshComponents()
 	constexpr bool bIsHidden = true;
 	InteractiveSection->SetParent(Cast<AMeshPartition>(GetOwner()));
 	InteractiveSection->SetIsTemporarilyHiddenInEditor(bIsHidden);
+
+	UpdateMaterial();
 
 	// Forces modifier rediscovery on the next Update (e.g. when this register comes from undoing a delete).
 	bPendingModifierListChange = true;
