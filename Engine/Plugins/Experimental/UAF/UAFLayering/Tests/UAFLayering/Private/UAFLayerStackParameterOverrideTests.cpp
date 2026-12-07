@@ -168,7 +168,7 @@ struct FLayerStackOverrideTestGraph
 	FUAFSubTreeInput MakeSubTree(int32 InTag)
 	{
 		FUAFSubTreeInput SubTreeInput;
-		SubTreeInput.SubTree = FUAFAnimNodeDescEx::Make(MakeProbe(InTag), {});
+		SubTreeInput.SetSubTree(FUAFAnimNodeDescEx::Make(MakeProbe(InTag), {}));
 		return SubTreeInput;
 	}
 
