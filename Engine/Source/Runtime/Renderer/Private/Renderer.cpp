@@ -64,6 +64,9 @@
 #include "SceneViewState.h"
 #include "LogRenderer.h"
 #include "MaterialCache/MaterialCacheVirtualTextureAllocator.h"
+#include "RenderBroker.h"
+#include "TileMeshEndpoints.h"
+#include "TileMeshRendering.h"
 
 DEFINE_LOG_CATEGORY(LogRenderer);
 
@@ -234,18 +237,6 @@ void FRendererModule::DestroyExtensions()
 	});
 	FlushRenderingCommands();
 }
-
-BEGIN_SHADER_PARAMETER_STRUCT(FDrawTileMeshPassParameters, )
-	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMap)
-	SHADER_PARAMETER_STRUCT_REF(FReflectionCaptureShaderData, ReflectionCapture)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FDebugViewModePassUniformParameters, DebugViewMode)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FTranslucentBasePassUniformParameters, TranslucentBasePass)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FOpaqueBasePassUniformParameters, OpaqueBasePass)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
-	RENDER_TARGET_BINDING_SLOTS()
-END_SHADER_PARAMETER_STRUCT()
 
 FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& SceneView, FMeshBatch& Mesh)
 {
@@ -450,6 +441,33 @@ static float GetEmissiveMaxValueForPixelFormat(EPixelFormat PixelFormat)
 	return UE_MAX_FLT; // default for FP32 and all other formats for now
 }
 
+static void RespondToTileMeshEndpointRequests(
+	FRDGBuilder& GraphBuilder,
+	const FCanvasRenderContext& RenderContext,
+	const FScene* Scene,
+	const FViewInfo& View,
+	EShadingPath ShadingPath,
+	const FMeshBatch& Mesh,
+	const FDrawTileMeshPassParameters& TilePassParameters)
+{
+	using namespace UE::Renderer::Requests;
+	using namespace UE::Renderer::TileMesh::Endpoints;
+
+	// Tile renders aren't driven by a scene renderer, so they need a broker of their own: only create it when there is something to answer or discover.
+	if (View.Family->RenderRequests.IsEmpty() && !Private::IsGatheringEndpoints())
+	{
+		return;
+	}
+
+	FBroker& Broker = *GraphBuilder.AllocObject<FBroker>(*View.Family);
+
+#if WITH_DEBUG_VIEW_MODES
+	RespondToMaterialTexCoordScalesRequests(GraphBuilder, Broker, RenderContext, Scene, View, ShadingPath, Mesh, TilePassParameters);
+#endif
+
+	Broker.Finish(GraphBuilder);
+}
+
 void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& SceneView, FMeshBatch& Mesh, bool bIsHitTesting, const FHitProxyId& HitProxyId, bool bUse128bitRT)
 {
 	if (!GUsingNullRHI)
@@ -460,6 +478,7 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 		FViewInfo& View = *RenderContext.Alloc<FViewInfo>(&SceneView, *RenderContext.Alloc<FPostProcessRenderInputs>());
 		View.ViewRect = View.UnscaledViewRect;
 		FViewFamilyInfo* ViewFamily = RenderContext.Alloc<FViewFamilyInfo>(*SceneView.Family);
+		ViewFamily->RenderContext = UE::Renderer::TileMesh::Endpoints::RenderContext;
 		ViewFamily->Views.Add(&View);
 		ViewFamily->AllViews.Add(&View);
 		View.Family = ViewFamily;
@@ -554,35 +573,12 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 		const bool bForceStereoInstancingOff = false;
 		const bool bForceParallelSetupOff = true;
 
-		// handle translucent material blend modes, not relevant in MaterialTexCoordScalesAnalysis since it outputs the scales.
-		if (ViewFamily->GetDebugViewShaderMode() == DVSM_OutputMaterialTextureScales)
-		{
-#if WITH_DEBUG_VIEW_MODES
-			// make sure we are doing opaque drawing
-			DrawRenderState.SetBlendState(TStaticBlendState<>::GetRHI());
-			
-			// is this path used on mobile?
-			if (ShadingPath == EShadingPath::Deferred)
-			{
-				PassParameters->DebugViewMode = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, nullptr);
+		RespondToTileMeshEndpointRequests(GraphBuilder, RenderContext, Scene, View, ShadingPath, Mesh, *PassParameters);
 
-				AddDrawDynamicMeshPass(GraphBuilder, RDG_EVENT_NAME("OutputMaterialTextureScales"), PassParameters, View, RenderContext.GetViewportRect(), RenderContext.GetScissorRect(),
-					[Scene, &View, &Mesh](FMeshPassDrawListContext* InDrawListContext)
-				{
-					FDebugViewModeMeshProcessor PassMeshProcessor(
-						Scene,
-						View.GetFeatureLevel(),
-						&View,
-						false,
-						InDrawListContext);
-					const uint64 DefaultBatchElementMask = ~0ull;
-					PassMeshProcessor.AddMeshBatch(Mesh, DefaultBatchElementMask, nullptr);
+		// With the Rendering show flag off, the tile render only answers requests.
+		const bool bDrawToCanvas = ViewFamily->EngineShowFlags.Rendering;
 
-				}, bForceStereoInstancingOff, bForceParallelSetupOff);
-			}
-#endif // WITH_DEBUG_VIEW_MODES
-		}
-		else if (IsTranslucentBlendMode(MeshMaterial))
+		if (bDrawToCanvas && IsTranslucentBlendMode(MeshMaterial))
 		{
 			if (ShadingPath == EShadingPath::Deferred)
 			{
@@ -648,7 +644,7 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 			}
 		}
 		// handle opaque materials
-		else
+		else if (bDrawToCanvas)
 		{
 			// make sure we are doing opaque drawing
 			DrawRenderState.SetBlendState(TStaticBlendState<>::GetRHI());

@@ -563,11 +563,11 @@ float4 VisualizeSampledTextures(in FDebugPSIn DebugInputs, in bool bIsFrontFace)
 #endif
 
 #if VISUALIZE_SAMPLED_TEXTURES
-	// The front-most (depth-tested) fragment records which material owns the pixel.
+	// The front-most (depth-tested) fragment records which material owns the pixel. Unpacked by UE::DebugViewModes::SampledTextures
+	// in DebugViewModeParameters.h.
 	// Note: the MaterialId + mask words are written non-atomically as a group, so on exact depth ties
-	// they could come from different fragments. The reticle is a single pixel and ties are rare, so this is accepted.
-	int2 TargetPixelPosition = (int2)(View.ViewRectMin.xy + View.ViewSizeAndInvSize.xy * 0.5);
-	if (all((int2)DebugInputs.SvPosition.xy == TargetPixelPosition))
+	// they could come from different fragments. The pick is a single pixel and ties are rare, so this is accepted.
+	if (all((int2)DebugInputs.SvPosition.xy == DebugViewModePass.SampledTexturesPickPosition))
 	{
 		uint EncodedDepth = asuint(DebugInputs.SvPosition.z); // reverse-Z: larger == nearer
 		uint PrevDepth;

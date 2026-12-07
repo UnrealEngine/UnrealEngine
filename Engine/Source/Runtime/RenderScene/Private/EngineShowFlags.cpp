@@ -562,7 +562,6 @@ void FEngineShowFlags::Init(EShowFlagInitMode InitMode)
 	SetPrimitiveDistanceAccuracy(false);
 	SetMeshUVDensityAccuracy(false);
 	SetMaterialTextureScaleAccuracy(false);
-	SetOutputMaterialTextureScales(false);
 	SetRequiredTextureResolution(false);
 	SetSampledTextures(false);
 	SetBones(false);

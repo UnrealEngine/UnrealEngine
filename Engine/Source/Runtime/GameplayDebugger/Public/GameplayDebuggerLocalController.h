@@ -6,6 +6,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "Engine/EngineTypes.h"
+#include "Debug/DebugDrawerHandle.h"
 #include "GameplayDebuggerLocalController.generated.h"
 
 class AActor;
@@ -146,6 +147,8 @@ protected:
 
 	FTimerHandle StartSelectingActorHandle;
 	FTimerHandle SelectActorTickHandle;
+
+	FDebugDrawerHandle DebugDrawHandle;
 
 	bool bDebugDrawEnabled = true;
 

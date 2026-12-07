@@ -606,7 +606,7 @@ bool FMeshDecalMeshProcessor::TryAddMeshBatch(
 						// If we are in the translucent pass then override the blend mode, otherwise maintain additive blending.
 						PassDrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_Zero, BF_One>::GetRHI());
 					}
-					else if (ViewIfDynamicMeshCommand->Family->GetDebugViewShaderMode() != DVSM_OutputMaterialTextureScales)
+					else
 					{
 						// Otherwise, force translucent blend mode (shaders will use an hardcoded alpha).
 						PassDrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI());

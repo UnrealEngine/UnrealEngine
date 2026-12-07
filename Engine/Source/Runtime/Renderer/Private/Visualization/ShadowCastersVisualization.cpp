@@ -2,6 +2,7 @@
 
 #include "ShadowCastersVisualization.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "DebugViewModeVisualizationInternal.h"
 #include "GlobalShader.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "Visualization/Legend.h"
@@ -206,3 +207,135 @@ namespace UE::Renderer::ShadowCasters
 		}
 	}
 }
+
+#if UE_WITH_RENDER_VISUALIZATION && WITH_DEBUG_VIEW_MODES
+
+#define LOCTEXT_NAMESPACE "ShadowCastersVisualization"
+
+namespace UE::Renderer::ShadowCasters
+{
+	using DebugViewModes::Private::FEndpointMode;
+
+	TConstArrayView<FEndpointMode> GetEndpointModes()
+	{
+		using namespace UE::Renderer::DebugViewModes;
+
+		static const FEndpointMode EndpointModes[] =
+		{
+			{
+				.Mode = DVSM_ShadowCasters,
+				.Endpoint = ShadowCastersEndpoint,
+				.Output = ColorEndpointOutput,
+				.Description = INVTEXT(
+					"How the opaque and masked instances cast shadows, classified with the virtual shadow maps rendered this frame.\n"
+					"Color: RGBA16F at render resolution:\n"
+					" RGB: linear color of the instance's class, times a simple shading of the surface (1 for Nanite geometry).\n"
+					"      With virtual shadow maps: green static, red static invalidating the shadow cache, cyan dynamic,\n"
+					"      purple (0.5, 0, 0.5) dynamic invalidating, blue dynamic maybe invalidating, yellow contact shadow only.\n"
+					"      Without (r.Shadow.Virtual.Enable 0), by the primitive's flags: green casts shadows, yellow contact shadow only, grey (0.5) no shadow.\n"
+					" A: 1 where an instance is drawn, 0 elsewhere\n"
+					"Black where nothing or a translucent mesh is drawn.\n"
+					"Needs a platform with virtual shadow maps. Not with ray traced overlays or mobile multi-view, not in shipping builds."),
+			},
+			{
+				.Mode = DVSM_FarShadowCasters,
+				.Endpoint = FarShadowCastersEndpoint,
+				.Output = ColorEndpointOutput,
+				.Description = INVTEXT(
+					"Whether the opaque and masked instances cast far shadows, by their primitive's flags.\n"
+					"Color: RGBA16F at render resolution:\n"
+					" RGB: linear color green (0, 0.7, 0) casts far shadows, grey (0.35) doesn't,\n"
+					"      times a simple shading of the surface (1 for Nanite geometry)\n"
+					" A: 1 where an instance is drawn, 0 elsewhere\n"
+					"Black where nothing or a translucent mesh is drawn.\n"
+					"Not with ray traced overlays or mobile multi-view, not in shipping builds."),
+			},
+		};
+		return EndpointModes;
+	}
+
+	void AddPassOutputs(FRDGBuilder& GraphBuilder, FIntPoint Extent, DebugViewModes::Private::FDebugViewPassOutputs& Outputs)
+	{
+		const FRDGTextureDesc InstanceIdsDesc = FRDGTextureDesc::Create2D(Extent, PF_R32_UINT, FClearValueBinding::None,
+			TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV);
+		Outputs.InstanceIds = GraphBuilder.CreateTexture(InstanceIdsDesc, TEXT("MetaPass.InstanceIds"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Outputs.InstanceIds), 0xFFFFFFFFu);
+	}
+
+	TArray<FClassifyInputs, TInlineAllocator<1>> GetClassifyInputs(const FSceneRenderer& Renderer, const DebugViewModes::Private::FDebugViewPassOutputs& Outputs,
+		EDebugViewShaderMode Mode, TConstArrayView<Nanite::FRasterResults> NaniteRasterResults)
+	{
+		TArray<FClassifyInputs, TInlineAllocator<1>> ViewsInputs;
+		ViewsInputs.SetNum(Renderer.Views.Num());
+		for (int32 ViewIndex = 0; ViewIndex < Renderer.Views.Num(); ++ViewIndex)
+		{
+			const FViewInfo& View = Renderer.Views[ViewIndex];
+			FClassifyInputs& ClassifyInputs = ViewsInputs[ViewIndex];
+			ClassifyInputs.Shading = FScreenPassTexture(Outputs.Color, View.ViewRect);
+			ClassifyInputs.InstanceIds = Outputs.InstanceIds;
+			ClassifyInputs.bFarShadowCasters = Mode == DVSM_FarShadowCasters;
+
+			// Nanite geometry is classified from the visibility buffer.
+			if (const Nanite::FRasterResults* RasterResults = DebugViewModes::Private::FindNaniteRasterResults(NaniteRasterResults, View, ViewIndex))
+			{
+				ClassifyInputs.NaniteVisBuffer64 = RasterResults->VisBuffer64;
+				ClassifyInputs.NaniteVisibleClustersSWHW = RasterResults->VisibleClustersSWHW;
+				ClassifyInputs.NanitePageConstants = RasterResults->PageConstants;
+			}
+		}
+		return ViewsInputs;
+	}
+
+	void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, const DebugViewModes::FDebugViewPass* DrawnPass,
+		TConstArrayView<FClassifyInputs> ClassifyInputs, bool bHasRayTracedOverlay)
+	{
+		using namespace UE::Renderer::Requests;
+
+		for (const FEndpointMode& EndpointMode : GetEndpointModes())
+		{
+			for (int32 ViewIndex = 0; ViewIndex < Renderer.Views.Num(); ++ViewIndex)
+			{
+				const FViewInfo& View = Renderer.Views[ViewIndex];
+				FBroker& Broker = FBroker::Get(View);
+
+				const TConstArrayView<const FRequest*> Requests = DebugViewModes::Private::OfferEndpoint(Broker, View, Renderer.ViewFamily, EndpointMode, DrawnPass, bHasRayTracedOverlay);
+				if (Requests.IsEmpty())
+				{
+					continue;
+				}
+
+				if (!ClassifyInputs.IsValidIndex(ViewIndex))
+				{
+					DebugViewModes::Private::FailRequests(Broker, Requests, LOCTEXT("NotDrawn", "The render didn't draw the scene's meshes."));
+					continue;
+				}
+
+				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+				RDG_EVENT_SCOPE(GraphBuilder, "%s", *EndpointMode.Endpoint.ToString());
+
+				FClassifyInputs ViewInputs = ClassifyInputs[ViewIndex];
+				ViewInputs.VirtualShadowMap = GetVirtualShadowMapClassifier(Renderer, ViewIndex, ViewInputs.bFarShadowCasters);
+				const FScreenPassTexture Classified = AddClassifyPass(GraphBuilder, View, ViewInputs);
+
+				FResponseBuilder Response;
+				Response.Textures.Add({ .Name = EndpointMode.Output, .Texture = Classified, .Flags = EResourceExportFlags::None });
+				DebugViewModes::Private::RespondToDrawnRequests(GraphBuilder, Broker, Requests, EndpointMode, DrawnPass->Parameters, Response);
+			}
+		}
+	}
+
+	void Compose(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, int32 ViewIndex, const FEndpointMode& EndpointMode,
+		const FScreenPassTexture& DebugView, const FScreenPassTexture& AuthoringOverlay, const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding)
+	{
+		const FViewInfo& View = Renderer.Views[ViewIndex];
+		DebugViewModes::Private::AddColorLayersPass(GraphBuilder, View, DebugView, AuthoringOverlay, Output, OutputEncoding);
+
+		const bool bFarShadowCasters = EndpointMode.Mode == DVSM_FarShadowCasters;
+		const bool bVirtualShadowMapClassifier = GetVirtualShadowMapClassifier(Renderer, ViewIndex, bFarShadowCasters) != nullptr;
+		AddLegendPass(GraphBuilder, View, Output, bFarShadowCasters, bVirtualShadowMapClassifier);
+	}
+}
+
+#undef LOCTEXT_NAMESPACE
+
+#endif // UE_WITH_RENDER_VISUALIZATION && WITH_DEBUG_VIEW_MODES

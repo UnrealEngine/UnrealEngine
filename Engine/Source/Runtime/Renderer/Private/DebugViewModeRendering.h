@@ -52,9 +52,17 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FDebugViewModePassUniformParameters, )
 	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
 	SHADER_PARAMETER_STRUCT(FDebugViewModeUniformParameters, DebugViewMode)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, QuadOverdraw)
-	// DVSM_SampledTextures: 10-uint record [0]=reverse-Z depth bits (asuint), [1]=MaterialId+1 (0=empty), [2..9]=256-bit sampled-register mask
+	// DVSM_SampledTextures: the feedback of the pixel at the pick position, see UE::DebugViewModes::SampledTextures.
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWSampledTexturesFeedback)
+	SHADER_PARAMETER(FIntPoint, SampledTexturesPickPosition)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+/** The DVSM_SampledTextures feedback of a view: written at PickPosition, in the view family's texture. */
+struct FSampledTexturesPick
+{
+	FRDGBufferRef Feedback = nullptr;
+	FIntPoint PickPosition = FIntPoint(-1, -1);
+};
 
 #if WITH_DEBUG_VIEW_MODES
 
@@ -70,7 +78,8 @@ void SetupDebugViewModePassUniformBufferConstants(const FViewInfo& ViewInfo, FDe
 /** Compute the worst-case texture streaming deficit across all textures in a material (uncached). */
 int32 ComputeTextureStreamingDeficitForMaterial(const FMaterialRenderProxy& MaterialRenderProxy, const FMaterial& Material, bool bUseWantedMips);
 #endif
-TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef QuadOverdrawTexture, FRDGBufferRef SampledTexturesReadbackBuffer = nullptr);
+
+TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef QuadOverdrawTexture, const FSampledTexturesPick& SampledTexturesPick = {});
 
 /**
  * The target to bind to the debug view pixel shader's second output (SV_Target1) when no instance ID texture is drawn, matching the scene color target.
@@ -204,6 +213,10 @@ class FDebugViewModeMeshProcessor : public FSceneRenderingAllocatorObject<FDebug
 {
 public:
 	FDebugViewModeMeshProcessor(const FScene* InScene, ERHIFeatureLevel::Type InFeatureLevel, const FSceneView* InViewIfDynamicMeshCommand, bool bTranslucentBasePass, FMeshPassDrawListContext* InDrawListContext);
+
+	/** Draws in the given mode, without parameters, instead of the view's debug view mode, e.g. for tile renders that answer an endpoint. */
+	FDebugViewModeMeshProcessor(const FScene* InScene, ERHIFeatureLevel::Type InFeatureLevel, const FSceneView* InViewIfDynamicMeshCommand, EDebugViewShaderMode InDebugViewMode, FMeshPassDrawListContext* InDrawListContext);
+
 	virtual void AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId = -1) override final;
 
 private:
@@ -257,8 +270,8 @@ public:
 bool HasDebugViewPass(const FSceneViewFamily& ViewFamily);
 
 /**
- * The mode of the view's DebugViewMode mesh pass: the mode drawn offscreen (UE::Renderer::DebugViewModes::FindOffscreenPass), otherwise
- * the view family's when its debug view mode replaces the base pass. DVSM_None when the view has no such pass.
+ * The mode of the view's DebugViewMode mesh pass: the debug view pass's (UE::Renderer::DebugViewModes::FindDebugViewPass), otherwise
+ * the view family's when the base pass draws its debug view mode. DVSM_None when the view has no such pass.
  */
 EDebugViewShaderMode GetDebugViewPassMode(const FSceneView& View);
 
@@ -277,6 +290,7 @@ const TArray<FLinearColor>* GetDebugViewLODColors(EDebugViewLODSource LODSource)
 /**
  * Draws the DebugViewMode mesh pass. QuadOverdrawTexture: the quad overdraw modes' quad synchronization texture, see QuadOverdraw.ush.
  * InstanceIdTexture: the shadow caster modes' second target, the instance ID of each pixel.
+ * SampledTexturesPicks: per view, DVSM_SampledTextures' feedback.
  */
 void RenderDebugViewMode(
 	FRDGBuilder& GraphBuilder, 
@@ -284,4 +298,5 @@ void RenderDebugViewMode(
 	FRDGTextureRef QuadOverdrawTexture,
 	FRDGTextureRef InstanceIdTexture,
 	const FRenderTargetBinding& SceneColorRTBinding, 
-	const FDepthStencilBinding& SceneDepthBinding);
+	const FDepthStencilBinding& SceneDepthBinding,
+	TConstArrayView<FSampledTexturesPick> SampledTexturesPicks = {});

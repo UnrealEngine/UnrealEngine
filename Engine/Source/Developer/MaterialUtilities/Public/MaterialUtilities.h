@@ -518,6 +518,9 @@ private:
 
 	/** Call back for garbage collector, cleans up the RenderTargetPool if CurrentlyRendering is set to false */
 	UE_API void OnPreGarbageCollect();
+
+	friend class FMeshRenderer;
+
 private:
 	/** Flag to indicate whether or not a texture is currently being rendered out */
 	static UE_API bool CurrentlyRendering;

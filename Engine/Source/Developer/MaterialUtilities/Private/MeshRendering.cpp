@@ -37,6 +37,8 @@
 #include "DynamicMeshBuilder.h"
 #include "MaterialBakingHelpers.h"
 #include "MaterialShared.h"
+#include "RenderRequest.h"
+#include "TileMeshEndpoints.h"
 
 #define SHOW_WIREFRAME_MESH 0
 #define SAVE_INTERMEDIATE_TEXTURES 0
@@ -762,24 +764,29 @@ bool FMeshRenderer::RenderMaterial(struct FMaterialMergeData& InMaterialData, FM
 	return result;
 }
 
-bool FMeshRenderer::RenderMaterialTexCoordScales(struct FMaterialMergeData& InMaterialData, FMaterialRenderProxy* InMaterialProxy, UTextureRenderTarget2D* InRenderTarget, TArray<FFloat16Color>& OutScales)
+bool FMeshRenderer::RenderMaterialTexCoordScales(struct FMaterialMergeData& InMaterialData, FMaterialRenderProxy* InMaterialProxy, FIntPoint InSize, TArray<FFloat16Color>& OutScales)
 {
 	check(IsInGameThread());
-	check(InRenderTarget);
 
-	// Create a canvas for the render target and clear it to transparent
-	FTextureRenderTargetResource* RTResource = InRenderTarget->GameThread_GetRenderTargetResource();
+	// Nothing is drawn to the canvas render target: it only sets the tile render's viewport, and with it the size of the response.
+	UTextureRenderTarget2D* RenderTarget = FMaterialUtilities::CreateRenderTarget(true, false, PF_FloatRGBA, InSize);
+	FTextureRenderTargetResource* RTResource = RenderTarget->GameThread_GetRenderTargetResource();
 	FCanvas Canvas(RTResource, NULL, FGameTime::GetTimeSinceAppStart(), GMaxRHIShaderPlatform);
 	const FRenderTarget* CanvasRenderTarget = Canvas.GetRenderTarget();
-	Canvas.Clear(FLinearColor::Transparent);
 
-	// Set show flag view mode to output tex coord scale
+	// The scales are drawn offscreen by the tile render, in response to this request.
+	using namespace UE::Renderer::Requests;
+	TSharedRef<FRequest> Request = MakeShared<FRequest>();
+	Request->Endpoint = UE::Renderer::TileMesh::Endpoints::MaterialTexCoordScalesEndpoint;
+	Request->Context = UE::Renderer::TileMesh::Endpoints::RenderContext;
+	Request->AcceptedAccess = ERenderEndpointAccess::Internal;
+
+	// Only the response is read: skip drawing the material to the canvas.
 	FEngineShowFlags ShowFlags(ESFIM_Game);
-	ApplyViewMode(VMI_MaterialTextureScaleAccuracy, false, ShowFlags);
-	ShowFlags.OutputMaterialTextureScales = true; // This will bind the DVSM_OutputMaterialTextureScales
-
+	ShowFlags.SetRendering(false);
 	FSceneViewFamily ViewFamily(FSceneViewFamily::ConstructionValues(CanvasRenderTarget, nullptr, ShowFlags)
 		.SetTime(FGameTime()));
+	ViewFamily.RenderRequests.Add(Request);
 
 	// The next line ensures a constant view vector of (0,0,1) for all pixels. Required because here SVPositionToTranslatedWorld is identity, making excessive view angle increase per pixel.
 	// That creates bad side effects for anything that depends on the view vector, like parallax or bump offset mappings. For those, we want the tangent
@@ -803,7 +810,7 @@ bool FMeshRenderer::RenderMaterialTexCoordScales(struct FMaterialMergeData& InMa
 		InMaterialData.MaterialIndex,
 		InMaterialData.TexcoordBounds,
 		InMaterialData.TexCoords,
-		FVector2D(InRenderTarget->SizeX, InRenderTarget->SizeY),
+		FVector2D(InSize),
 		InMaterialProxy,
 		InMaterialData.LightMap,
 		InMaterialData.ShadowMap,
@@ -817,5 +824,25 @@ bool FMeshRenderer::RenderMaterialTexCoordScales(struct FMaterialMergeData& InMa
 	Canvas.SetRenderTarget_GameThread(NULL);
 	FlushRenderingCommands();
 
-	return RTResource->ReadFloat16Pixels(OutScales);
+	const FResponseHandle Response = Request->DequeueResponse();
+	if (!Response || IsError(Response->ResultCode) || Response->Textures.IsEmpty() || !Response->Textures[0].Texture.IsValid())
+	{
+		return false;
+	}
+
+	const FResponseTexture& Scales = Response->Textures[0];
+	const FIntRect Rect = Scales.Transform.Viewport;
+	ENQUEUE_RENDER_COMMAND(ReadMaterialTexCoordScales)(
+		[Texture = Scales.Texture, Rect, &OutScales](FRHICommandListImmediate& RHICmdList)
+	{
+		// Exported response textures are left in RDG's default final access, SRVMask.
+		FRHITexture* RHITexture = Texture->GetRHI();
+		RHICmdList.Transition(FRHITransitionInfo(RHITexture, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
+		RHICmdList.ReadSurfaceFloatData(RHITexture, Rect, OutScales, CubeFace_PosX, 0, 0);
+		RHICmdList.Transition(FRHITransitionInfo(RHITexture, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
+	});
+	FlushRenderingCommands();
+
+	// Some RHIs leave OutScales empty when the read fails
+	return OutScales.Num() == Rect.Area();
 }

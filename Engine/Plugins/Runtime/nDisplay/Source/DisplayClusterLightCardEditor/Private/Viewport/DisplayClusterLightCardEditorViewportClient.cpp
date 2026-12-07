@@ -354,6 +354,8 @@ void FDisplayClusterLightCardEditorViewportClient::Draw(const FViewportDrawConte
 			GetSceneViewInitOptions(SpriteSceneViewInitOptions);
 		}
 		
+		UDebugDrawService::Setup(DebugDrawContext, ViewFamily);
+
 		GetRendererModule().BeginRenderingViewFamily(Canvas, &ViewFamily);
 	}
 
@@ -391,7 +393,7 @@ void FDisplayClusterLightCardEditorViewportClient::Draw(const FViewportDrawConte
 
 	// NOTE: DebugCanvasObject will be created by UDebugDrawService::Draw() if it doesn't already exist.
 	FCanvas* DebugCanvas = Viewport->GetDebugCanvas();
-	UDebugDrawService::Draw(ViewFamily.EngineShowFlags, Viewport, View, DebugCanvas);
+	UDebugDrawService::Draw(ViewFamily.EngineShowFlags, DebugDrawContext, Viewport, View, DebugCanvas);
 	UCanvas* DebugCanvasObject = FindObjectChecked<UCanvas>(GetTransientPackage(),TEXT("DebugCanvasObject"));
 	DebugCanvasObject->Canvas = DebugCanvas;
 	DebugCanvasObject->Init( Viewport->GetSizeXY().X, Viewport->GetSizeXY().Y, View , DebugCanvas);

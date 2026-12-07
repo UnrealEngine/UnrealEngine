@@ -4824,6 +4824,8 @@ void FEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	ViewFamily.bSplitScreenDebugAllowed = true;
 	ViewFamily.bIsMainViewFamily = !ViewFamily.EngineShowFlags.Wireframe;			// Prefer non-wireframe views as "main" view family
 
+	UDebugDrawService::Setup(DebugDrawContext, ViewFamily);
+
 	// Draw the 3D scene
 	GetRendererModule().BeginRenderingViewFamily(Canvas,&ViewFamily);
 
@@ -4911,7 +4913,7 @@ void FEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	if (FCanvas* DebugCanvas = Viewport->GetDebugCanvas())
 	{
 		// NOTE: DebugCanvasObject will be created by UDebugDrawService::Draw() if it doesn't already exist.
-		UDebugDrawService::Draw(ViewFamily.EngineShowFlags, Viewport, View, DebugCanvas);
+		UDebugDrawService::Draw(ViewFamily.EngineShowFlags, DebugDrawContext, Viewport, View, DebugCanvas);
 		UCanvas* DebugCanvasObject = FindObjectChecked<UCanvas>(GetTransientPackage(), TEXT("DebugCanvasObject"));
 		DebugCanvasObject->Canvas = DebugCanvas;
 		DebugCanvasObject->Init(Viewport->GetSizeXY().X, Viewport->GetSizeXY().Y, View, DebugCanvas);

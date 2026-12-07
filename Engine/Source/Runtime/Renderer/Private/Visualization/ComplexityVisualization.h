@@ -5,6 +5,16 @@
 #include "ScreenPass.h"
 #include "DebugViewModeHelpers.h"
 #include "OverridePassSequence.h"
+#include "UObject/NameTypes.h"
+
+class FSceneRenderer;
+enum class EDisplayColorEncoding : uint8;
+
+namespace UE::Renderer::DebugViewModes::Private
+{
+	struct FEndpointMode;
+	struct FDebugViewPassOutputs;
+}
 
 /**
 * The number of shader complexity colors from the engine ini that will be passed to the shader. 
@@ -55,3 +65,24 @@ FScreenPassTexture AddColorizeComplexityPass(FRDGBuilder& GraphBuilder, const FV
 
 /** Sets up the colors, scale and legend that colorize the complexity drawn by a complexity debug view mode. */
 void SetupDebugViewModeComplexityInputs(FColorizeComplexityInputs& Inputs, EDebugViewShaderMode DebugViewShaderMode, FRDGTextureRef QuadOverdrawTexture);
+
+namespace UE::Renderer::DebugViewModes::Complexity
+{
+	inline const FLazyName ShaderComplexityEndpoint(TEXT("MetaPass.ShaderComplexity"));
+	inline const FLazyName ShaderComplexityContainedQuadOverheadEndpoint(TEXT("MetaPass.ShaderComplexityContainedQuadOverhead"));
+	inline const FLazyName ShaderComplexityBleedingQuadOverheadEndpoint(TEXT("MetaPass.ShaderComplexityBleedingQuadOverhead"));
+	inline const FLazyName QuadComplexityEndpoint(TEXT("MetaPass.QuadComplexity"));
+	inline const FLazyName LWCComplexityEndpoint(TEXT("MetaPass.LWCComplexity"));
+
+	/** The output of the complexity endpoints. */
+	inline const FLazyName ComplexityEndpointOutput(TEXT("Complexity"));
+
+	TConstArrayView<Private::FEndpointMode> GetEndpointModes();
+
+	/** Adds the quad overdraw texture, for the modes with quad overhead. */
+	void AddPassOutputs(FRDGBuilder& GraphBuilder, FIntPoint Extent, EDebugViewShaderMode Mode, Private::FDebugViewPassOutputs& Outputs);
+
+	/** Draws the mode the view mode compositor requested, DebugView being its endpoint's primary output, into the output. */
+	void Compose(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, int32 ViewIndex, const Private::FEndpointMode& EndpointMode,
+		const FScreenPassTexture& DebugView, const FScreenPassTexture& AuthoringOverlay, const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding);
+}

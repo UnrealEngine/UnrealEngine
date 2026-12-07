@@ -26,11 +26,11 @@ public:
 		TArray<FColor>& OutBMP
 		);	
 
-	/** Renders out texcoord scales */
+	/** Renders out texcoord scales, a InSize image of FFloat16Color. See the Material.TexCoordScales render endpoint. */
 	MATERIALUTILITIES_API static bool RenderMaterialTexCoordScales(
 		FMaterialMergeData& InMaterialData, 
 		FMaterialRenderProxy* InMaterialProxy,
-		UTextureRenderTarget2D* InRenderTarget, 
+		FIntPoint InSize, 
 		TArray<FFloat16Color>& OutScales
 		);	
 

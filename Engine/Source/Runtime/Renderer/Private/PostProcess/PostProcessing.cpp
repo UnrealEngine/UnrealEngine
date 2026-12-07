@@ -2427,7 +2427,7 @@ void AddDebugViewPostProcessingPasses(
 
 			break;
 		}
-		// Nothing to visualize: the view mode compositor draws these from their endpoints, and DVSM_SampledTextures draws nothing.
+		// Nothing to visualize: the view mode compositor draws these from their endpoints.
 		case DVSM_QuadComplexity:
 		case DVSM_ShaderComplexity:
 		case DVSM_ShaderComplexityContainedQuadOverhead:

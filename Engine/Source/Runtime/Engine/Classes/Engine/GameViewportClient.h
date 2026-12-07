@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AudioDeviceHandle.h"
+#include "Debug/DebugDrawService.h"
 #include "Engine/GameViewportDelegates.h"
 #include "Engine/ScriptViewportClient.h"
 #include "Engine/ViewportSplitScreen.h"
@@ -1010,6 +1011,9 @@ protected:
 
 	/** Whether or not this audio device is in audio-focus */
 	bool bHasAudioFocus = false;
+
+	/** This viewport's instances of the UDebugDrawService drawers. */
+	FDebugDrawServiceContext DebugDrawContext;
 
 private:
 	/** Cached Slate window that contains this viewport's SViewport widget. */

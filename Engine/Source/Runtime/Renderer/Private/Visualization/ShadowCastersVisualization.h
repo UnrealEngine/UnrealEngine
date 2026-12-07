@@ -2,11 +2,30 @@
 
 #pragma once
 
+#include "DebugViewModeHelpers.h"
 #include "ScreenPass.h"
+#include "UObject/NameTypes.h"
 
 class FSceneRenderer;
 class FViewInfo;
 class FVirtualShadowMapUniformParameters;
+enum class EDisplayColorEncoding : uint8;
+
+namespace Nanite
+{
+	struct FRasterResults;
+}
+
+namespace UE::Renderer::DebugViewModes
+{
+	struct FDebugViewPass;
+}
+
+namespace UE::Renderer::DebugViewModes::Private
+{
+	struct FEndpointMode;
+	struct FDebugViewPassOutputs;
+}
 
 /**
  * The shadow casters debug view modes: the DebugViewMode mesh pass draws the shading and instance ID of the opaque and masked meshes,
@@ -14,6 +33,10 @@ class FVirtualShadowMapUniformParameters;
  */
 namespace UE::Renderer::ShadowCasters
 {
+	// Named with the shadow endpoints they belong with: the shadow casters are classified with the virtual shadow maps.
+	inline const FLazyName ShadowCastersEndpoint(TEXT("Shadow.Virtual.Casters"));
+	inline const FLazyName FarShadowCastersEndpoint(TEXT("Shadow.FarCasters"));
+
 	struct FClassifyInputs
 	{
 		/** The DebugViewMode mesh pass color: the shading in R, at the view rect. */
@@ -41,4 +64,21 @@ namespace UE::Renderer::ShadowCasters
 
 	/** Draws the legend of the classification over the output. */
 	void AddLegendPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassRenderTarget& Output, bool bFarShadowCasters, bool bVirtualShadowMapClassifier);
+
+	TConstArrayView<DebugViewModes::Private::FEndpointMode> GetEndpointModes();
+
+	/** Adds the instance IDs texture. */
+	void AddPassOutputs(FRDGBuilder& GraphBuilder, FIntPoint Extent, DebugViewModes::Private::FDebugViewPassOutputs& Outputs);
+
+	/** The pass's outputs, per view, kept to be classified once the shadows are rendered. */
+	TArray<FClassifyInputs, TInlineAllocator<1>> GetClassifyInputs(const FSceneRenderer& Renderer, const DebugViewModes::Private::FDebugViewPassOutputs& Outputs,
+		EDebugViewShaderMode Mode, TConstArrayView<Nanite::FRasterResults> NaniteRasterResults);
+
+	/** Answers the endpoints, classifying the kept outputs of the drawn pass, if any. Call once the shadows are rendered. */
+	void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, const DebugViewModes::FDebugViewPass* DrawnPass,
+		TConstArrayView<FClassifyInputs> ClassifyInputs, bool bHasRayTracedOverlay);
+
+	/** Draws the mode the view mode compositor requested, DebugView being its endpoint's primary output, into the output. */
+	void Compose(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, int32 ViewIndex, const DebugViewModes::Private::FEndpointMode& EndpointMode,
+		const FScreenPassTexture& DebugView, const FScreenPassTexture& AuthoringOverlay, const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding);
 }

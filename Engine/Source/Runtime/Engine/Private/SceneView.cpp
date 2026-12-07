@@ -3300,10 +3300,6 @@ EDebugViewShaderMode FSceneViewFamily::ChooseDebugViewShaderMode() const
 	{
 		return DVSM_MeshUVDensityAccuracy;
 	}
-	else if (EngineShowFlags.OutputMaterialTextureScales) // Test before accuracy is set since accuracy could also be set.
-	{
-		return DVSM_OutputMaterialTextureScales;
-	}
 	else if (EngineShowFlags.MaterialTextureScaleAccuracy)
 	{
 		return DVSM_MaterialTextureScaleAccuracy;

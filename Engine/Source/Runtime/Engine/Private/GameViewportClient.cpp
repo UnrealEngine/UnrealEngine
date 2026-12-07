@@ -2043,6 +2043,9 @@ void UGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	ViewFamily.bSplitScreenDebugAllowed = true;
 	ViewFamily.bIsMainViewFamily = true;
 
+	// Also when the renderer is skipped, so drawers whose show flag got cleared are destroyed, releasing the responses they hold.
+	UDebugDrawService::Setup(DebugDrawContext, ViewFamily);
+
 	// Draw the player views.
 	if (!bDisableWorldRendering && PlayerViewMap.Num() > 0 && FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender())
 	{
@@ -2146,7 +2149,7 @@ void UGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 						if (DebugCanvas != nullptr)
 						{
 							DebugCanvas->PushAbsoluteTransform(FTranslationMatrix(CanvasOrigin));
-							UDebugDrawService::Draw(ViewFamily.EngineShowFlags, InViewport, View, DebugCanvas, DebugCanvasObject, PlayerController);
+							UDebugDrawService::Draw(ViewFamily.EngineShowFlags, DebugDrawContext, InViewport, View, DebugCanvas, DebugCanvasObject, PlayerController);
 							DebugCanvas->PopTransform();
 						}
 

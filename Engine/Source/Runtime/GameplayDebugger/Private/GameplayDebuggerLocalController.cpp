@@ -89,7 +89,7 @@ void UGameplayDebuggerLocalController::Initialize(AGameplayDebuggerCategoryRepli
 	bSimulateMode = FGameplayDebuggerAddonBase::IsSimulateInEditor() || Replicator.IsEditorWorldReplicator();
 
 #if WITH_GAMEPLAY_DEBUGGER_MENU
-	UDebugDrawService::Register(bSimulateMode ? TEXT("DebugAI") : TEXT("Game"), FDebugDrawDelegate::CreateUObject(this, &UGameplayDebuggerLocalController::OnDebugDraw));
+	DebugDrawHandle = UDebugDrawService::Register(bSimulateMode ? TEXT("DebugAI") : TEXT("Game"), FDebugDrawDelegate::CreateUObject(this, &UGameplayDebuggerLocalController::OnDebugDraw));
 
 #if WITH_EDITOR
 	if (bSimulateMode)
@@ -162,6 +162,11 @@ void UGameplayDebuggerLocalController::Initialize(AGameplayDebuggerCategoryRepli
 
 void UGameplayDebuggerLocalController::Cleanup()
 {
+#if WITH_GAMEPLAY_DEBUGGER_MENU
+	UDebugDrawService::Unregister(DebugDrawHandle);
+	DebugDrawHandle.Reset();
+#endif // WITH_GAMEPLAY_DEBUGGER_MENU
+
 #if WITH_EDITOR
 	USelection::SelectionChangedEvent.RemoveAll(this);
 	USelection::SelectObjectEvent.RemoveAll(this);

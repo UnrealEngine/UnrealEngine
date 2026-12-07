@@ -12,6 +12,7 @@
 #include "SceneViewStateReference.h"
 #include "Engine/Scene.h"
 #include "Camera/CameraTypes.h"
+#include "Debug/DebugDrawService.h"
 #include "UnrealWidgetFwd.h"
 #include "ShowFlags.h"
 #include "IEditorViewportVisualizationClient.h"
@@ -1461,6 +1462,9 @@ public:
 	/** Mouse info is usually transformed to gizmo space before FEdMode handles it, this allows raw delta X and Y access */
 	FMouseDeltaTracker* GetMouseDeltaTracker() const { return  MouseDeltaTracker; }
 
+	/** This viewport's instances of the UDebugDrawService drawers, e.g. to draw its debug canvas elsewhere. */
+	FDebugDrawServiceContext& GetDebugDrawContext() { return DebugDrawContext; }
+
 	virtual uint32 GetCachedMouseX() const { return CachedMouseX; }
 	virtual uint32 GetCachedMouseY() const { return CachedMouseY; }
 
@@ -1850,6 +1854,9 @@ protected:
 	bool bShowWidget;
 
 	FMouseDeltaTracker*		MouseDeltaTracker;
+
+	/** This viewport's instances of the UDebugDrawService drawers. */
+	FDebugDrawServiceContext DebugDrawContext;
 
 	/** If true, the canvas has been been moved using bMoveCanvas Mode*/
 	bool bHasMouseMovedSinceClick;

@@ -3473,7 +3473,7 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 	const FMobileDebugViewPassInputs& Inputs)
 {
 #if WITH_DEBUG_VIEW_MODES
-	// The view mode compositor draws the debug view mode drawn offscreen.
+	// The view mode compositor draws the view family's debug view mode, from the debug view pass.
 	if (!ViewFamily.UseDebugViewPS() || UE::Renderer::DebugViewModes::IsBasePassReplacedByViewMode(ViewFamily))
 	{
 		return;

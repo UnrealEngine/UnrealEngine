@@ -133,7 +133,8 @@ bool DrawDebugCanvas(FEditorViewportClient& InViewportClient, FSceneViewport& In
 
 	FCanvas Canvas(Resource, /*HitProxyConsumer*/nullptr, World, World->GetShaderPlatform(), FCanvas::CDM_DeferDrawing, DPIScale);
 
-	UDebugDrawService::Draw(InViewportClient.EngineShowFlags, &InSceneViewport, View, &Canvas);
+	// The viewport client's drawers, set up for the view family it rendered
+	UDebugDrawService::Draw(InViewportClient.EngineShowFlags, InViewportClient.GetDebugDrawContext(), &InSceneViewport, View, &Canvas);
 	Canvas.Flush_GameThread(/*bForce*/true);
 
 	TArray<FColor> Pixels;

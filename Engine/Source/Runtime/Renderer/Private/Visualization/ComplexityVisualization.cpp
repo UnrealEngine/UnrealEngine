@@ -2,7 +2,9 @@
 
 #include "ComplexityVisualization.h"
 #include "CanvasTypes.h"
+#include "DebugViewModeVisualizationInternal.h"
 #include "UnrealEngine.h"
+#include "RenderGraphUtils.h"
 #include "SceneRendering.h"
 #include "SystemTextures.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -226,3 +228,152 @@ void SetupDebugViewModeComplexityInputs(FColorizeComplexityInputs& Inputs, EDebu
 		Inputs.ComplexityScale = 1.0f;
 	}
 }
+
+#if UE_WITH_RENDER_VISUALIZATION && WITH_DEBUG_VIEW_MODES
+
+namespace UE::Renderer::DebugViewModes::Complexity
+{
+	using Private::FEndpointMode;
+
+	TConstArrayView<FEndpointMode> GetEndpointModes()
+	{
+		static const FEndpointMode EndpointModes[] =
+		{
+			{
+				.Mode = DVSM_ShaderComplexity,
+				.Endpoint = ShaderComplexityEndpoint,
+				.Output = ComplexityEndpointOutput,
+				.NaniteMode = Nanite::EDebugViewMode::ShaderComplexity,
+				.Description = INVTEXT(
+					"The shader cost of the draws covering each pixel, summed over the draws, including occluded and translucent ones.\n"
+					"Complexity: RGBA16F at render resolution:\n"
+					" R: pixel shader instructions / budget\n"
+					" G: vertex shader instructions / budget\n"
+					" B: draw count / 32\n"
+					" A: unused\n"
+					"Budget: MaxPixelShaderAdditiveComplexityCount (ES3.1: MaxES3PixelShaderAdditiveComplexityCount) of the engine ini.\n"
+					"Nanite geometry is costed per material and pixel, against the budget + r.Nanite.Visualize.ComplexityOverhead, and counts as a single draw.\n"
+					"Not with ray traced overlays or mobile multi-view, not in shipping builds."),
+			},
+			{
+				.Mode = DVSM_ShaderComplexityContainedQuadOverhead,
+				.Endpoint = ShaderComplexityContainedQuadOverheadEndpoint,
+				.Output = ComplexityEndpointOutput,
+				.NaniteMode = Nanite::EDebugViewMode::ShaderComplexity,
+				.Description = INVTEXT(
+					"The shader cost of the draws covering each pixel, as MetaPass.ShaderComplexity, with the cost of the helper lanes of partially covered 2x2 quads.\n"
+					"Complexity: RGBA16F at render resolution:\n"
+					" R: pixel shader instructions / budget, per draw scaled by 4 / the number of pixels of the pixel's 2x2 quad the draw covers\n"
+					" G: vertex shader instructions / budget\n"
+					" B: draw count / 32\n"
+					" A: unused\n"
+					"Budget: MaxPixelShaderAdditiveComplexityCount (ES3.1: MaxES3PixelShaderAdditiveComplexityCount) of the engine ini.\n"
+					"Nanite geometry is costed as in MetaPass.ShaderComplexity, without quad overhead.\n"
+					"No quad overhead on Metal. Not with ray traced overlays or mobile multi-view, not in shipping builds."),
+			},
+			{
+				.Mode = DVSM_ShaderComplexityBleedingQuadOverhead,
+				.Endpoint = ShaderComplexityBleedingQuadOverheadEndpoint,
+				.Output = ComplexityEndpointOutput,
+				.NaniteMode = Nanite::EDebugViewMode::ShaderComplexity,
+				.Description = INVTEXT(
+					"The shader cost of the draws covering each pixel, as MetaPass.ShaderComplexity, charging each covered pixel a full 2x2 quad.\n"
+					"Complexity: RGBA16F at render resolution:\n"
+					" R: 4 x pixel shader instructions / budget\n"
+					" G: vertex shader instructions / budget\n"
+					" B: draw count / 32\n"
+					" A: unused\n"
+					"Budget: MaxPixelShaderAdditiveComplexityCount (ES3.1: MaxES3PixelShaderAdditiveComplexityCount) of the engine ini.\n"
+					"Nanite geometry is costed as in MetaPass.ShaderComplexity, without quad overhead.\n"
+					"No quad overhead on Metal. Not with ray traced overlays or mobile multi-view, not in shipping builds."),
+			},
+			{
+				.Mode = DVSM_QuadComplexity,
+				.Endpoint = QuadComplexityEndpoint,
+				.Output = ComplexityEndpointOutput,
+				.NaniteMode = Nanite::EDebugViewMode::ShaderComplexity,
+				.Description = INVTEXT(
+					"The 2x2 quad overdraw of the draws covering each pixel, including occluded and translucent ones.\n"
+					"Complexity: RGBA16F at render resolution:\n"
+					" R: quad overdraw / 16: summed over the draws, 4 / the number of pixels of the pixel's 2x2 quad the draw covers\n"
+					" G: draw count / 16\n"
+					" B: draw count / 16\n"
+					" A: unused\n"
+					"Nanite geometry is drawn as in MetaPass.ShaderComplexity.\n"
+					"Metal counts every draw as a full quad. Not with ray traced overlays or mobile multi-view, not in shipping builds."),
+			},
+			{
+				.Mode = DVSM_LWCComplexity,
+				.Endpoint = LWCComplexityEndpoint,
+				.Output = ComplexityEndpointOutput,
+				.NaniteMode = Nanite::EDebugViewMode::LWCComplexity,
+				.Description = INVTEXT(
+					"The large world coordinate function usage of the materials of the draws covering each pixel, summed over the draws, including occluded and translucent ones.\n"
+					"Complexity: RGBA16F at render resolution:\n"
+					" R: (pixel shader LWC cost + 1) / r.ShaderComplexity.MaxLWCComplexity\n"
+					" G: (vertex shader LWC cost + 1) / r.ShaderComplexity.MaxLWCComplexity\n"
+					" B: unused\n"
+					" A: unused\n"
+					"LWC cost: the material's estimated LWC function usage.\n"
+					"Nanite geometry is costed per material and pixel, with its compute shader cost, if any, in both R and G, and without the + 1.\n"
+					"Not with ray traced overlays or mobile multi-view, not in shipping builds."),
+			},
+		};
+		return EndpointModes;
+	}
+
+	void AddPassOutputs(FRDGBuilder& GraphBuilder, FIntPoint Extent, EDebugViewShaderMode Mode, Private::FDebugViewPassOutputs& Outputs)
+	{
+		if (Mode != DVSM_QuadComplexity && Mode != DVSM_ShaderComplexityContainedQuadOverhead)
+		{
+			return;
+		}
+
+		// See QuadOverdraw.ush.
+		const FIntPoint QuadExtent = FIntPoint::DivideAndRoundUp(Extent, 2);
+		const FRDGTextureDesc QuadOverdrawDesc = FRDGTextureDesc::Create2D(FIntPoint(2 * QuadExtent.X, QuadExtent.Y), PF_R32_UINT,
+			FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV);
+		Outputs.QuadOverdraw = GraphBuilder.CreateTexture(QuadOverdrawDesc, TEXT("MetaPass.QuadOverdraw"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Outputs.QuadOverdraw), 0u);
+	}
+
+	void Compose(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, int32 ViewIndex, const FEndpointMode& EndpointMode,
+		const FScreenPassTexture& DebugView, const FScreenPassTexture& AuthoringOverlay, const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding)
+	{
+		using namespace UE::Renderer::ViewModes;
+
+		const FViewInfo& View = Renderer.Views[ViewIndex];
+
+		// Colorized at the output resolution, so the legend is drawn at its size.
+		const FIntPoint ColorizedSize = Output.ViewRect.Size();
+		const FRDGTextureDesc ColorizedDesc = FRDGTextureDesc::Create2D(ColorizedSize, PF_B8G8R8A8, FClearValueBinding::None,
+			TexCreate_ShaderResource | TexCreate_RenderTargetable);
+		FRDGTextureRef Colorized = GraphBuilder.CreateTexture(ColorizedDesc, TEXT("MetaPass.ComplexityVisualization"));
+
+		// It shows the part of the view that is presented, so the legend isn't cropped or scaled with the view.
+		const FBox2f CropUVRect = GetViewCropUVRect(View);
+		const FVector2f ComplexitySize(DebugView.ViewRect.Size());
+		FScreenPassTexture CroppedComplexity = DebugView;
+		CroppedComplexity.ViewRect = FIntRect(
+			DebugView.ViewRect.Min + FIntPoint(FMath::RoundToInt(CropUVRect.Min.X * ComplexitySize.X), FMath::RoundToInt(CropUVRect.Min.Y * ComplexitySize.Y)),
+			DebugView.ViewRect.Min + FIntPoint(FMath::RoundToInt(CropUVRect.Max.X * ComplexitySize.X), FMath::RoundToInt(CropUVRect.Max.Y * ComplexitySize.Y)));
+
+		FColorizeComplexityInputs PassInputs;
+		PassInputs.OverrideOutput = FScreenPassRenderTarget(Colorized, FIntRect(FIntPoint::ZeroValue, ColorizedSize), ERenderTargetLoadAction::ENoAction);
+		PassInputs.SceneColor = CroppedComplexity;
+		// The quad overhead is already in the complexity.
+		SetupDebugViewModeComplexityInputs(PassInputs, EndpointMode.Mode, /*QuadOverdrawTexture=*/nullptr);
+		AddColorizeComplexityPass(GraphBuilder, View, PassInputs);
+
+		const FViewLayer Layers[] =
+		{
+			// The colors are display-referred, as they were drawn into the view family's target.
+			{ .Texture = FScreenPassTexture(Colorized), .Flags = EDisplayCompositeFlags::SRGB, .bCroppedToOutput = true },
+			{ .Texture = AuthoringOverlay },
+		};
+		AddViewLayersPass(GraphBuilder, View, FScreenPassTexture(), false, Layers, Output, OutputEncoding);
+	}
+}
+
+#endif // UE_WITH_RENDER_VISUALIZATION && WITH_DEBUG_VIEW_MODES
+

@@ -41,6 +41,8 @@ bool FAutoRTFMDebugDrawServiceTest::RunTest(const FString & Parameters)
 	UCanvas* const CanvasObject = NewObject<UCanvas>();
 	CanvasObject->Canvas = &Canvas;
 
+	FDebugDrawServiceContext DebugDrawContext;
+
 	auto Section = [&](const TCHAR* Name, auto&& Test)
 	{
 		bool Result = Test();
@@ -70,7 +72,7 @@ bool FAutoRTFMDebugDrawServiceTest::RunTest(const FString & Parameters)
 
 			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(true);
 
-			UDebugDrawService::Draw(EngineShowFlags, CanvasObject);
+			UDebugDrawService::Draw(EngineShowFlags, DebugDrawContext, CanvasObject);
 
 			UDebugDrawService::Unregister(Handle);
 		});
@@ -102,7 +104,7 @@ bool FAutoRTFMDebugDrawServiceTest::RunTest(const FString & Parameters)
 
 		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(true);
 
-		UDebugDrawService::Draw(EngineShowFlags, CanvasObject);
+		UDebugDrawService::Draw(EngineShowFlags, DebugDrawContext, CanvasObject);
 
 		CHECK_EQ(bHit, false);
 
@@ -130,7 +132,7 @@ bool FAutoRTFMDebugDrawServiceTest::RunTest(const FString & Parameters)
 
 		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(true);
 
-		UDebugDrawService::Draw(EngineShowFlags, CanvasObject);
+		UDebugDrawService::Draw(EngineShowFlags, DebugDrawContext, CanvasObject);
 
 		CHECK_EQ(bHit, false);
 

@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Delegates/IDelegateInstance.h"
+#include "CoreTypes.h"
+#include "Templates/TypeHash.h"
 
 /** Identifies a registration with UDebugDrawService. Invalid when default constructed or when registration failed. */
 class FDebugDrawerHandle
@@ -9,45 +10,30 @@ class FDebugDrawerHandle
 public:
 	FDebugDrawerHandle() = default;
 
-	UE_DEPRECATED(6.0, "UDebugDrawService::Register now returns an FDebugDrawerHandle; store it as one instead of as an FDelegateHandle.")
-	FDebugDrawerHandle(FDelegateHandle InHandle)
-		: Handle(InHandle)
-	{
-	}
-
-	UE_DEPRECATED(6.0, "UDebugDrawService::Register now returns an FDebugDrawerHandle; store it as one instead of as an FDelegateHandle.")
-	operator FDelegateHandle() const
-	{
-		return Handle;
-	}
-
 	bool IsValid() const
 	{
-		return Handle.IsValid();
+		return Id != 0;
 	}
 
 	void Reset()
 	{
-		Handle.Reset();
+		Id = 0;
 	}
 
-	friend bool operator==(const FDebugDrawerHandle& Lhs, const FDebugDrawerHandle& Rhs)
-	{
-		return Lhs.Handle == Rhs.Handle;
-	}
+	bool operator==(const FDebugDrawerHandle& Other) const = default;
 
-	friend bool operator!=(const FDebugDrawerHandle& Lhs, const FDebugDrawerHandle& Rhs)
+	friend uint32 GetTypeHash(const FDebugDrawerHandle& Handle)
 	{
-		return Lhs.Handle != Rhs.Handle;
-	}
-
-	friend uint32 GetTypeHash(const FDebugDrawerHandle& InHandle)
-	{
-		return GetTypeHash(InHandle.Handle);
+		return GetTypeHash(Handle.Id);
 	}
 
 private:
 	friend class UDebugDrawService;
 
-	FDelegateHandle Handle;
+	explicit FDebugDrawerHandle(uint64 InId)
+		: Id(InId)
+	{
+	}
+
+	uint64 Id = 0;
 };

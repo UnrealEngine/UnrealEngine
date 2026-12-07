@@ -43,6 +43,7 @@ DebugViewModeRendering.cpp: Contains definitions for rendering debug viewmodes.
 #include "MultiGPU.h"
 #include "Visualization/ComplexityVisualization.h"
 #include "Visualization/DebugViewModeVisualization.h"
+#include "Visualization/SampledTexturesVisualization.h"
 #include "PrimitiveSceneProxy.h"
 #include "RenderGraphBuilder.h"
 #include "RHIBreadcrumbs.h"
@@ -62,9 +63,7 @@ DebugViewModeRendering.cpp: Contains definitions for rendering debug viewmodes.
 #include "TextureResource.h"
 #include "VelocityRendering.h"
 #include "VertexFactory.h"
-#include "RHIGPUReadback.h"
 #include "RenderGraphUtils.h"
-#include "DVMSampledTexturesSupport.h"
 #if WITH_EDITOR
 #include "Materials/MaterialOnDemandShaders.h"
 #endif
@@ -271,198 +270,25 @@ void SetupDebugViewModePassUniformBufferConstants(const FViewInfo& ViewInfo, FDe
 	}
 }
 
-// DVSM_SampledTextures support: material registry + GPU readback
-namespace
-{
-	struct FDVMSampledTexturesMaterialEntry
-	{
-		FName							MaterialName;
-		TArray<FDVMSampleTexturesTexEntry>	Textures;
-	};
-
-	/**
-	 * Render-thread registry mapping a stable MaterialId -> the material's resolved register->texture table.
-	 */
-	class FDVMSampledTexturesMatRegistry
-	{
-	public:
-		static FDVMSampledTexturesMatRegistry& Get()
-		{
-			static FDVMSampledTexturesMatRegistry Singleton;
-			return Singleton;
-		}
-
-		int32 GetOrAdd(const FMaterialRenderProxy& Proxy, const FMaterial& Material)
-		{
-			FScopeLock Lock(&Cs);
-
-			// If the mode has not run in the last 30 frames, we reset the registry.
-			// This handles both for activation and re-activation.
-			static uint64 LastSampledTexturesFrame = 0;
-			if (GFrameCounterRenderThread > LastSampledTexturesFrame + 30)
-			{
-				Reset();
-			}
-			LastSampledTexturesFrame = GFrameCounterRenderThread;
-
-			// TODO: Ensure that if ever a new FMaterial happens to land at an old FMaterial's ptr,
-			// it doesn't use the wrong data.
-			if (const int32* Existing = Lookup.Find(&Material))
-			{
-				return *Existing;
-			}
-
-			FDVMSampledTexturesMaterialEntry Entry;
-			Entry.MaterialName = FName(*Material.GetFriendlyName());
-
-			FMaterialRenderContext MaterialContext(&Proxy, Material, nullptr);
-			const FMaterialUniformView UniformExpressions = Material.GetUniforms();
-			const EMaterialTextureParameterType TextureTypes[] = { EMaterialTextureParameterType::Standard2D, EMaterialTextureParameterType::Virtual };
-
-			for (EMaterialTextureParameterType TextureType : TextureTypes)
-			{
-				for (int32 ParameterIndex = 0; ParameterIndex < UniformExpressions.GetNumTextures(TextureType); ++ParameterIndex)
-				{
-					const FMaterialTextureParameterInfo& Parameter = UniformExpressions.GetTextureParameter(TextureType, ParameterIndex);
-					if (Parameter.TextureIndex < 0 || Parameter.TextureIndex >= TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL)
-					{
-						continue;
-					}
-
-					const UTexture* Texture = nullptr;
-					UniformExpressions.GetTextureValue(TextureType, ParameterIndex, MaterialContext, Material, Texture);
-					if (!Texture)
-					{
-						continue;
-					}
-
-					FDVMSampleTexturesTexEntry TexEntry;
-					TexEntry.Texture = Texture;
-					// matches the index the material shader passes to StoreTexCoordScale
-					TexEntry.Register = Parameter.TextureIndex;
-					Entry.Textures.Add(MoveTemp(TexEntry));
-				}
-			}
-
-			const int32 NewId = Entries.Add(MoveTemp(Entry));
-			Lookup.Add(&Material, NewId);
-			return NewId;
-		}
-
-		bool GetMatEntry(int32 MaterialId, FDVMSampledTexturesMaterialEntry& OutEntry) const
-		{
-			FScopeLock Lock(&Cs);
-			if (!Entries.IsValidIndex(MaterialId))
-			{
-				return false;
-			}
-			OutEntry = Entries[MaterialId];
-			return true;
-		}
-
-	private:
-		void Reset()
-		{
-			Lookup.Reset();
-			Entries.Reset();
-		}
-
-	private:
-		mutable FCriticalSection		Cs;
-		TMap<const FMaterial*, int32>	Lookup;
-		TArray<FDVMSampledTexturesMaterialEntry>	Entries;
-	};
-
-	/** Render-thread ring of GPU->CPU readbacks for the 10-uint target pixel buffer; decodes into FDVMSampledTexturesResult. */
-	class FDVMSampledTexturesReadback
-	{
-	public:
-		static FDVMSampledTexturesReadback& Get()
-		{
-			static FDVMSampledTexturesReadback Singleton;
-			return Singleton;
-		}
-
-		void Enqueue(FRDGBuilder& GraphBuilder, FRDGBufferRef ReadbackBuffer)
-		{
-			if (bPending[WriteIndex])
-			{
-				return;
-			}
-
-			if (!Readbacks[WriteIndex].IsValid())
-			{
-				Readbacks[WriteIndex] = MakeUnique<FRHIGPUBufferReadback>(TEXT("SampledTexturesReadback"));
-			}
-			AddEnqueueCopyPass(GraphBuilder, Readbacks[WriteIndex].Get(), ReadbackBuffer, NumBufferBytes);
-			bPending[WriteIndex] = true;
-			WriteIndex = (WriteIndex + 1) % NumBuffered;
-		}
-
-		void PollAndDecode()
-		{
-			for (int32 Index = 0; Index < NumBuffered; ++Index)
-			{
-				if (!bPending[Index] || !Readbacks[Index].IsValid() || !Readbacks[Index]->IsReady())
-				{
-					continue;
-				}
-
-				const uint32* Data = static_cast<const uint32*>(Readbacks[Index]->Lock(NumBufferBytes));
-				FDVMSampledTexturesSnapshot Snapshot;
-				if (Data)
-				{
-					const int32 MaterialId = static_cast<int32>(Data[1]) - 1;
-					FDVMSampledTexturesMaterialEntry Entry;
-					if (MaterialId >= 0 && FDVMSampledTexturesMatRegistry::Get().GetMatEntry(MaterialId, Entry))
-					{
-						Snapshot.MaterialName = Entry.MaterialName;
-						for (const FDVMSampleTexturesTexEntry& TexEntry : Entry.Textures)
-						{
-							const uint32 Word = Data[2 + (TexEntry.Register >> 5)];
-							if ((Word >> (TexEntry.Register & 31)) & 1u)
-							{
-								Snapshot.Lines.Add(TexEntry);
-							}
-						}
-					}
-				}
-				Readbacks[Index]->Unlock();
-				bPending[Index] = false;
-
-				// Default constructed Snapshot means no valid data at pixel.
-				FDVMSampledTexturesResult::Get().Publish(MoveTemp(Snapshot));
-			}
-		}
-
-		static constexpr int32 NumBuffered = 4;
-		static constexpr int32 NumBufferWords = 10;
-		static constexpr uint32 NumBufferBytes = NumBufferWords * sizeof(uint32);
-
-	private:
-		TUniquePtr<FRHIGPUBufferReadback> Readbacks[NumBuffered];
-		bool bPending[NumBuffered] = {};
-		int32 WriteIndex = 0;
-	};
-} // namespace
-
-TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef QuadOverdrawTexture, FRDGBufferRef SampledTexturesReadbackBuffer)
+TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef QuadOverdrawTexture, const FSampledTexturesPick& SampledTexturesPick)
 {
 	if (!QuadOverdrawTexture)
 	{
 		QuadOverdrawTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("DummyOverdrawUAV"));
 	}
 
-	if (!SampledTexturesReadbackBuffer)
+	FRDGBufferRef SampledTexturesFeedback = SampledTexturesPick.Feedback;
+	if (!SampledTexturesFeedback)
 	{
-		SampledTexturesReadbackBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FDVMSampledTexturesReadback::NumBufferWords), TEXT("DummySampledTexturesBuffer"));
+		SampledTexturesFeedback = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), UE::DebugViewModes::SampledTextures::FeedbackNumWords), TEXT("DummySampledTexturesFeedback"));
 	}
 
 	FDebugViewModePassUniformParameters* UniformBufferParameters = GraphBuilder.AllocParameters<FDebugViewModePassUniformParameters>();
 	SetupSceneTextureUniformParameters(GraphBuilder, View.GetSceneTexturesChecked(), View.FeatureLevel, ESceneTextureSetupMode::None, UniformBufferParameters->SceneTextures);
 	SetupDebugViewModePassUniformBufferConstants(View, UniformBufferParameters->DebugViewMode);
 	UniformBufferParameters->QuadOverdraw = GraphBuilder.CreateUAV(QuadOverdrawTexture);
-	UniformBufferParameters->RWSampledTexturesFeedback = GraphBuilder.CreateUAV(SampledTexturesReadbackBuffer);
+	UniformBufferParameters->RWSampledTexturesFeedback = GraphBuilder.CreateUAV(SampledTexturesFeedback);
+	UniformBufferParameters->SampledTexturesPickPosition = SampledTexturesPick.Feedback ? SampledTexturesPick.PickPosition : FIntPoint(-1, -1);
 	return GraphBuilder.CreateUniformBuffer(UniformBufferParameters);
 }
 
@@ -590,20 +416,20 @@ END_SHADER_PARAMETER_STRUCT()
 
 namespace
 {
-	const UE::Renderer::DebugViewModes::FOffscreenPass* FindOffscreenDebugViewPass(const FSceneView& View)
+	const UE::Renderer::DebugViewModes::FDebugViewPass* FindDebugViewPassOfView(const FSceneView& View)
 	{
-		return View.bIsViewInfo ? UE::Renderer::DebugViewModes::FindOffscreenPass(*View.Family) : nullptr;
+		return View.bIsViewInfo ? UE::Renderer::DebugViewModes::FindDebugViewPass(*View.Family) : nullptr;
 	}
 }
 
 bool HasDebugViewPass(const FSceneViewFamily& ViewFamily)
 {
-	return ViewFamily.UseDebugViewPS() || UE::Renderer::DebugViewModes::FindOffscreenPass(ViewFamily);
+	return ViewFamily.UseDebugViewPS() || UE::Renderer::DebugViewModes::FindDebugViewPass(ViewFamily);
 }
 
 EDebugViewShaderMode GetDebugViewPassMode(const FSceneView& View)
 {
-	if (const UE::Renderer::DebugViewModes::FOffscreenPass* Pass = FindOffscreenDebugViewPass(View))
+	if (const UE::Renderer::DebugViewModes::FDebugViewPass* Pass = FindDebugViewPassOfView(View))
 	{
 		return Pass->Mode;
 	}
@@ -612,7 +438,7 @@ EDebugViewShaderMode GetDebugViewPassMode(const FSceneView& View)
 
 EDebugViewLODSource GetDebugViewPassLODSource(const FSceneView& View)
 {
-	if (const UE::Renderer::DebugViewModes::FOffscreenPass* Pass = FindOffscreenDebugViewPass(View))
+	if (const UE::Renderer::DebugViewModes::FDebugViewPass* Pass = FindDebugViewPassOfView(View))
 	{
 		return Pass->LODSource;
 	}
@@ -622,7 +448,7 @@ EDebugViewLODSource GetDebugViewPassLODSource(const FSceneView& View)
 const FInstancedStruct& GetDebugViewPassParameters(const FSceneView& View)
 {
 	static const FInstancedStruct NoParameters;
-	if (const UE::Renderer::DebugViewModes::FOffscreenPass* Pass = FindOffscreenDebugViewPass(View))
+	if (const UE::Renderer::DebugViewModes::FDebugViewPass* Pass = FindDebugViewPassOfView(View))
 	{
 		return Pass->Parameters;
 	}
@@ -630,7 +456,7 @@ const FInstancedStruct& GetDebugViewPassParameters(const FSceneView& View)
 }
 
 void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, FRDGTextureRef QuadOverdrawTexture, FRDGTextureRef InstanceIdTexture,
-	const FRenderTargetBinding& SceneColorRTBinding, const FDepthStencilBinding& SceneDepthBinding)
+	const FRenderTargetBinding& SceneColorRTBinding, const FDepthStencilBinding& SceneDepthBinding, TConstArrayView<FSampledTexturesPick> SampledTexturesPicks)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "DebugViewMode");
 
@@ -653,18 +479,6 @@ void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views,
 		DebugRenderTargets[1] = FRenderTargetBinding(DummyDebugAux, ERenderTargetLoadAction::ENoAction);
 	}
 
-	const EDebugViewShaderMode DebugViewMode = GetDebugViewPassMode(Views[0]);
-
-	// DVSM_SampledTextures: drain last frame's readback, (re)set stale state on (re)activation, and allocate this frame's buffer.
-	FRDGBufferRef FeedbackBuffer = nullptr;
-	if (DebugViewMode == DVSM_SampledTextures)
-	{
-		FDVMSampledTexturesReadback::Get().PollAndDecode();
-
-		FeedbackBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FDVMSampledTexturesReadback::NumBufferWords), TEXT("SampledTexturesReadbackBuffer"));
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FeedbackBuffer), 0u);
-	}
-
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
@@ -676,7 +490,8 @@ void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views,
 
 			auto* PassParameters = GraphBuilder.AllocParameters<FDebugViewModePassParameters>();
 			PassParameters->View = View.GetShaderParameters();
-			PassParameters->Pass = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, QuadOverdrawTexture, ViewIndex == 0 ? FeedbackBuffer : nullptr);
+			PassParameters->Pass = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, QuadOverdrawTexture,
+				SampledTexturesPicks.IsValidIndex(ViewIndex) ? SampledTexturesPicks[ViewIndex] : FSampledTexturesPick());
 			PassParameters->RenderTargets = DebugRenderTargets;
 			// Mobile multiview-capable platforms compile the mesh shaders for multiview, so single-view passes still declare one view, like the main pass.
 			PassParameters->RenderTargets.MultiViewCount = View.bIsMobileMultiViewEnabled ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
@@ -696,12 +511,6 @@ void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views,
 				Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 			});
 		}
-	}
-
-	// DVSM_SampledTextures: copy this frame's record to the CPU; it is decoded next frame in PollAndDecode.
-	if (FeedbackBuffer)
-	{
-		FDVMSampledTexturesReadback::Get().Enqueue(GraphBuilder, FeedbackBuffer);
 	}
 }
 
@@ -811,6 +620,13 @@ void FDebugViewModePS::GetElementShaderBindings(
 			ShaderBindings
 		);
 	}
+
+	// The material's index in the render's response data, which the feedback refers to.
+	const bool bRegisterMaterial = (ShaderElementData.DebugViewMode == DVSM_SampledTextures) && ViewIfDynamicMeshCommand;
+	const int32 SamplingMaterialID = bRegisterMaterial
+		? UE::Renderer::DebugViewModes::SampledTextures::RegisterMaterial(*ViewIfDynamicMeshCommand->Family, ShaderElementData.MaterialRenderProxy, ShaderElementData.Material)
+		: INDEX_NONE;
+	ShaderBindings.Add(SamplingMaterialIDParameter, SamplingMaterialID);
 }
 
 /** Unpacks the parameters of a debug view mode into the index and name that FDebugViewModeInterface takes. */
@@ -866,6 +682,21 @@ FDebugViewModeMeshProcessor::FDebugViewModeMeshProcessor(
 
 		DebugViewModeInterface = FDebugViewModeInterface::GetInterface(DebugViewMode);
 	}
+}
+
+FDebugViewModeMeshProcessor::FDebugViewModeMeshProcessor(
+	const FScene* InScene,
+	ERHIFeatureLevel::Type InFeatureLevel,
+	const FSceneView* InViewIfDynamicMeshCommand,
+	EDebugViewShaderMode InDebugViewMode,
+	FMeshPassDrawListContext* InDrawListContext
+)
+	: FMeshPassProcessor(EMeshPass::DebugViewMode, InScene, InFeatureLevel, InViewIfDynamicMeshCommand, InDrawListContext)
+	, DebugViewMode(InDebugViewMode)
+	, LODSource(EDebugViewLODSource::None)
+	, ViewModeParam(INDEX_NONE)
+	, DebugViewModeInterface(FDebugViewModeInterface::GetInterface(InDebugViewMode))
+{
 }
 
 /** Compute the worst-case texture streaming deficit across all textures in a material (uncached). */
@@ -1339,13 +1170,6 @@ void FDebugViewModeImplementation::GetDebugViewModeShaderBindings(
 		bShowQuadOverdraw = DebugViewMode != DVSM_ShaderComplexity ? 1 : 0;
 	}
 
-	// DVSM_SampledTextures: resolve (and cache) this material's register->texture table, binding a stable id to it.
-	int32 SamplingMaterialID = INDEX_NONE;
-	if (DebugViewMode == DVSM_SampledTextures)
-	{
-		SamplingMaterialID = FDVMSampledTexturesMatRegistry::Get().GetOrAdd(MaterialRenderProxy, Material);
-	}
-
 	// Bind Data
 	ShaderBindings.Add(Shader.OneOverCPUTexCoordScalesParameter, OneOverCPUTexCoordScales);
 	ShaderBindings.Add(Shader.TexCoordIndicesParameter, TexCoordIndices);
@@ -1361,7 +1185,6 @@ void FDebugViewModeImplementation::GetDebugViewModeShaderBindings(
 	ShaderBindings.Add(Shader.SkinCacheDebugColorParameter, FVector3f(SkinCacheDebugColor.R / 255.f, SkinCacheDebugColor.G / 255.f, SkinCacheDebugColor.B / 255.f));
 	ShaderBindings.Add(Shader.OutputQuadOverdrawParameter, boolOutputQuadOverdraw);
 	ShaderBindings.Add(Shader.VisualizeModeParameter, DebugViewMode);
-	ShaderBindings.Add(Shader.SamplingMaterialIDParameter, SamplingMaterialID);
 }
 
 FMeshPassProcessor* CreateDebugViewModePassProcessor(ERHIFeatureLevel::Type InFeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
@@ -1407,7 +1230,8 @@ void RenderDebugViewMode(
 	FRDGTextureRef QuadOverdrawTexture, 
 	FRDGTextureRef InstanceIdTexture, 
 	const FRenderTargetBinding& SceneColorRTBinding, 
-	const FDepthStencilBinding& SceneDepthBinding)
+	const FDepthStencilBinding& SceneDepthBinding,
+	TConstArrayView<FSampledTexturesPick> SampledTexturesPicks)
 {}
 
 #endif // WITH_DEBUG_VIEW_MODES

@@ -648,6 +648,16 @@ void UDisplayClusterViewportClient::Draw(const FViewportDrawContext& DrawContext
 			}
 		}
 
+		// The debug draw service draws for the last view family
+		if (GDisplayClusterDebugDraw && !ViewFamilies.IsEmpty())
+		{
+			UDebugDrawService::Setup(DebugDrawContext, *ViewFamilies.Last());
+		}
+		else
+		{
+			DebugDrawContext.Reset();
+		}
+
 		if (GDisplayClusterSingleRender)
 		{
 			GetRendererModule().BeginRenderingViewFamilies(
@@ -718,7 +728,7 @@ void UDisplayClusterViewportClient::Draw(const FViewportDrawContext& DrawContext
 
 		if (GDisplayClusterDebugDraw && !ViewFamilies.IsEmpty())
 		{
-			UDebugDrawService::Draw(ViewFamilies.Last()->EngineShowFlags, InViewport, const_cast<FSceneView*>(ViewFamilies.Last()->Views[0]), DebugCanvas, DebugCanvasObject);
+			UDebugDrawService::Draw(ViewFamilies.Last()->EngineShowFlags, DebugDrawContext, InViewport, const_cast<FSceneView*>(ViewFamilies.Last()->Views[0]), DebugCanvas, DebugCanvasObject);
 		}
 
 		// Reset the debug canvas to be full-screen before drawing the console
