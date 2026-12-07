@@ -10,6 +10,7 @@
 #include "Conversion/CascadeNiagaraUtils.h"
 
 #include "NiagaraClipboard.h"
+#include "NiagaraCommon.h"
 #include "NiagaraDataInterfaceCascadeEmitterParticles.h"
 #include "NiagaraDataInterfaceCascadeEvents.h"
 #include "NiagaraDataInterfaceParticleRead.h"
@@ -77,6 +78,45 @@ namespace CascadeNiagaraConversionContextsPrivate
 			UE_LOGF(LogFXConverterV2, Warning, "Cascade emitter \"%ls\" can't keep its name in Niagara; converting it as \"%ls\".", *RequestedName.ToString(), *AllowedName.ToString());
 		}
 		return AllowedName;
+	}
+
+	/** A rename is refused when the name matches another emitter's without its number, so number it past the other handles first. */
+	FName MakeUniqueAllowedEmitterName(const UNiagaraSystem& System, const FNiagaraEmitterHandle& RenamedHandle, FName RequestedName)
+	{
+		TSet<FName> OtherEmitterNames;
+		for (const FNiagaraEmitterHandle& Handle : System.GetEmitterHandles())
+		{
+			if (Handle.GetId() != RenamedHandle.GetId())
+			{
+				OtherEmitterNames.Add(Handle.GetName());
+			}
+		}
+		const FName SanitizedName(*FNiagaraUtilities::SanitizeNameForObjectsAndPackages(MakeAllowedEmitterName(RequestedName).ToString()));
+		const FName UniqueName = FNiagaraUtilities::GetUniqueName(SanitizedName, OtherEmitterNames);
+		const FName AllowedName = FNiagaraEditorUtilities::MakeAllowedEmitterName(UniqueName);
+		return AllowedName == UniqueName ? UniqueName : FNiagaraUtilities::GetUniqueName(AllowedName, OtherEmitterNames);
+	}
+
+	void RenameConvertedEmitter(FNiagaraEmitterHandleViewModel& HandleViewModel, FName RequestedName)
+	{
+		const FNiagaraEmitterHandle* Handle = HandleViewModel.GetEmitterHandle();
+		if (Handle == nullptr)
+		{
+			return;
+		}
+		const UNiagaraSystem& System = HandleViewModel.GetOwningSystemViewModel()->GetSystem();
+		FName UniqueName = MakeUniqueAllowedEmitterName(System, *Handle, RequestedName);
+		// Nested numbers (Foo_1, Foo_1_1) can number back onto a clash; a suffix that isn't a number can't.
+		FText Reason;
+		for (int32 Attempt = 1; Attempt < 100 && !HandleViewModel.VerifyNameTextChanged(FText::FromName(UniqueName), Reason); ++Attempt)
+		{
+			UniqueName = MakeUniqueAllowedEmitterName(System, *Handle, FName(*FString::Printf(TEXT("%s_Copy%d"), *RequestedName.ToString(), Attempt)));
+		}
+		HandleViewModel.SetName(UniqueName);
+		if (HandleViewModel.GetName() != UniqueName)
+		{
+			UE_LOGF(LogFXConverterV2, Warning, "Cascade emitter \"%ls\" couldn't be named \"%ls\" in Niagara; it keeps the name \"%ls\".", *RequestedName.ToString(), *UniqueName.ToString(), *HandleViewModel.GetName().ToString());
+		}
 	}
 
 	// Spawn modules that set the position outright, matched by prefix since repeated modules get an index suffix.
@@ -1206,7 +1246,7 @@ UCascadeConvEmitterContext* UCascadeConvSystemContext::AddTemplateEmitter(FStrin
 	UNiagaraEmitter* NewEmitter = CastChecked<UNiagaraEmitter>(StaticLoadObject(UNiagaraEmitter::StaticClass(), nullptr, *Template));
 
 	const TSharedPtr<FNiagaraEmitterHandleViewModel>& NewEmitterHandleViewModel = SystemViewModel->AddEmitter(*NewEmitter, NewEmitter->GetExposedVersion().VersionGuid);
-	NewEmitterHandleViewModel->SetName(MakeAllowedEmitterName(RequestedName));
+	RenameConvertedEmitter(*NewEmitterHandleViewModel, RequestedName);
 	const FName NewEmitterName = NewEmitterHandleViewModel->GetName();
 
 	UCascadeConvEmitterContext* EmitterConversionContext = NewObject<UCascadeConvEmitterContext>();
@@ -1229,7 +1269,7 @@ UNiagaraStatelessEmitter* UCascadeConvSystemContext::AddStatelessEmitter(FString
 		return nullptr;
 	}
 
-	NewEmitterHandleViewModel->SetName(CascadeNiagaraConversionContextsPrivate::MakeAllowedEmitterName(FName(NewEmitterNameString)));
+	CascadeNiagaraConversionContextsPrivate::RenameConvertedEmitter(*NewEmitterHandleViewModel, FName(NewEmitterNameString));
 	NewEmitterHandleViewModel->SetIsEnabled(bEnabled, /*bRequestRecompile*/ false);
 	// Registered so a source naming this emitter resolves to it (no stateful context) rather than another emitter's Niagara name.
 	CascadeToEmitterName.FindOrAdd(FName(NewEmitterNameString), NewEmitterHandleViewModel->GetName());

@@ -2,17 +2,24 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "CascadeToNiagaraConverterV2.h"
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraUtils.h"
 #include "Converters/FFXConverterRegistry.h"
+#include "Tests/CascadeConvMaterialTestUtils.h"
+#include "Tools/CascadeConvConversionReport.h"
 
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
+#include "NiagaraEmitterHandle.h"
 #include "NiagaraEmitterScalabilitySettings.h"
 #include "NiagaraScript.h"
 #include "NiagaraSettings.h"
+#include "NiagaraSystem.h"
 #include "Particles/ParticleModule.h"
 #include "Particles/ParticleModuleRequired.h"
+#include "Particles/ParticleSpriteEmitter.h"
+#include "Particles/ParticleSystem.h"
 #include "Particles/TypeData/ParticleModuleTypeDataBase.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
@@ -251,6 +258,47 @@ bool FCascadeConvQualityLevelSpawnScaleTest::RunTest(const FString& Parameters)
 		}
 		TestEqual(FString::Printf(TEXT("Scale %g has no extra overrides"), Scale), OverrideIndex, Overrides.Overrides.Num());
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvEmitterNamesTest, "CascadeConvV2.Invariants.EmitterNamesKept",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvEmitterNamesTest::RunTest(const FString& Parameters)
+{
+	// Repeated names and nested trailing numbers must still give every emitter its own name, never the template's.
+	const TCHAR* const CascadeNames[] = { TEXT("Fast"), TEXT("Fast"), TEXT("Fast"), TEXT("Foo_1"), TEXT("Foo_1_1"), TEXT("Foo_1_2") };
+	const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+	for (const TCHAR* CascadeName : CascadeNames)
+	{
+		UParticleSpriteEmitter* Emitter = NewObject<UParticleSpriteEmitter>(Source);
+		Emitter->SetEmitterName(CascadeName);
+		Emitter->CreateLODLevel(0);
+		Source->Emitters.Add(Emitter);
+	}
+
+	FCascadeConvConversionReport Report;
+	UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_EmitterNames"), &Report, FCascadeConvOptions());
+	if (!TestNotNull(TEXT("System created"), Converted))
+	{
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+		return false;
+	}
+
+	TSet<FName> PlainNames;
+	TestEqual(TEXT("Every Cascade emitter converted"), Converted->GetEmitterHandles().Num(), static_cast<int32>(UE_ARRAY_COUNT(CascadeNames)));
+	for (const FNiagaraEmitterHandle& Handle : Converted->GetEmitterHandles())
+	{
+		const FString Name = Handle.GetName().ToString();
+		TestFalse(FString::Printf(TEXT("%s isn't the template name"), *Name), Name.StartsWith(TEXT("CompletelyEmpty")));
+		TestTrue(FString::Printf(TEXT("%s keeps its Cascade name"), *Name), Name.StartsWith(TEXT("Fast")) || Name.StartsWith(TEXT("Foo_1")));
+		bool bAlreadyUsed = false;
+		PlainNames.Add(FName(Handle.GetName(), 0), &bAlreadyUsed);
+		TestFalse(FString::Printf(TEXT("%s differs from the others by more than a trailing number"), *Name), bAlreadyUsed);
+	}
+
+	CascadeConvMaterialTests::CleanupAssets(Folder);
 	return true;
 }
 
