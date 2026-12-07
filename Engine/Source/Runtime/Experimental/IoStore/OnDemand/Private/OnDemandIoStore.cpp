@@ -688,7 +688,7 @@ FOnDemandIoStore::~FOnDemandIoStore()
 	Installer.Reset();
 	if (FHttpIoDispatcher::IsInitialized())
 	{
-		FHttpIoDispatcher::OnHostGroupRegistered().RemoveAll(this);
+		FOnDemandHostGroupRegistry::Get().OnHostGroupRegistered().RemoveAll(this);
 		if (FIoStatus Status = FHttpIoDispatcher::Shutdown(); Status.IsOk() == false)
 		{
 			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to shutdown HTTP I/O dispatcher, reason: %ls",
@@ -831,7 +831,7 @@ FIoStatus FOnDemandIoStore::Initialize()
 #endif
 		HttpIoBackend = MakeOnDemandHttpIoDispatcherBackend(*this);
 		FIoDispatcher::Get().Mount(HttpIoBackend.ToSharedRef(), HttpBackendPriority);
-		FHttpIoDispatcher::OnHostGroupRegistered().AddRaw(this, &FOnDemandIoStore::OnHostGroupRegistered);
+		FOnDemandHostGroupRegistry::Get().OnHostGroupRegistered().AddSP(this, &FOnDemandIoStore::OnHostGroupRegistered);
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -880,7 +880,7 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 
 	for (const FOnDemandHostGroupConfig& HostConfig : Config.HostConfigs)
 	{
-		if (FIoStatus Status = FHttpIoDispatcher::RegisterHostGroup(HostConfig.HostGroupName, HostConfig.Urls); !Status.IsOk())
+		if (FIoStatus Status = FOnDemandHostGroupRegistry::Get().Register(HostConfig.HostGroupName, HostConfig.Urls, FAnsiStringView()); !Status.IsOk())
 		{
 			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to register host group, reason '%ls'", *Status.ToString());
 		}
@@ -975,64 +975,6 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 	}
 
 	return FIoStatus::Ok;
-}
-
-FOnDemandRegisterHostGroupResult FOnDemandIoStore::RegisterHostGroup(FOnDemandRegisterHostGroupArgs&& Args)
-{
-	using namespace UE::Core;
-
-	auto SanitizeHostNames = [bUseSecureHttp = Args.bUseSecureHttp](TArrayView<FString> HostNames) -> TArray<FAnsiString>
-	{
-		TArray<FAnsiString> OutHostNames;
-		for (FString& HostName : HostNames)
-		{
-			if (HostName.StartsWith(TEXT("http")) == false)
-			{
-				HostName = TEXT("https://") + HostName;
-			}
-			if (bUseSecureHttp == false)
-			{
-				HostName.ReplaceInline(TEXT("https"), TEXT("http"));
-			}
-			HostName.RemoveFromEnd(TEXT("/"));
-			OutHostNames.Add(FAnsiString(StringCast<ANSICHAR>(*HostName)));
-		}
-
-		return OutHostNames;
-	};
-
-	if (Args.HostGroupName.IsNone())
-	{
-		return FOnDemandRegisterHostGroupResult
-		{
-			.Error = ArgumentError(TEXT("HostGroupName"), TEXT("Host group name cannot be empty"))
-		};
-	}
-
-	if (Args.HostNames.IsEmpty())
-	{
-		return FOnDemandRegisterHostGroupResult
-		{
-			.Error = ArgumentError(TEXT("HostNames"), TEXT("No host name(s) specified"))
-		};
-	}
-
-	TArray<FAnsiString> HostNames	= SanitizeHostNames(Args.HostNames);
-	FAnsiString AnsiTestUrl			= FAnsiString(StringCast<ANSICHAR>(*Args.TestUrl));
-
-	if (FIoStatus Status = FHttpIoDispatcher::RegisterHostGroup(Args.HostGroupName, HostNames, AnsiTestUrl); !Status.IsOk())
-	{
-		return FOnDemandRegisterHostGroupResult
-		{
-			.Error = ArgumentError(TEXT("Args"), Status.ToString())
-		};
-	}
-
-	FIASHostGroup RegisteredHostGroup = FHostGroupManager::Get().Find(Args.HostGroupName); // The HTTP I/O dispatcher currenlty uses the host group manager
-	return FOnDemandRegisterHostGroupResult
-	{
-		.HostGroup = RegisteredHostGroup.GetUnderlyingHostGroup()
-	};
 }
 
 void FOnDemandIoStore::Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted)
@@ -2230,7 +2172,7 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 
 	{
 		UE::TUniqueLock Lock(ContainerMutex);
-		for (FSharedOnDemandContainer& Container : RequestedContainers)
+		for (const FSharedOnDemandContainer& Container : RequestedContainers)
 		{
 			const int32 MountIndex = Algo::UpperBound(
 				Containers,
@@ -2246,7 +2188,33 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 
 			UE_LOGF(LogIoStoreOnDemand, Log, "Inserted container '%ls', MountId='%ls', Order=%d, Slot=%d",
 				*Container->Name(), *Container->MountId, Container->MountOrder, MountIndex);
-			Containers.Insert(MoveTemp(Container), MountIndex);
+			Containers.Insert(Container, MountIndex);
+		}
+
+		// A host group registered after SetupHostGroup but before the insert would have missed these containers
+		for (const FSharedOnDemandContainer& Container : RequestedContainers)
+		{
+			TryResolvePendingHostGroup(Container);
+		}
+
+		// The re-check may have mounted every container this mount was waiting on
+		if (MountResult == EIoErrorCode::PendingHostGroup)
+		{
+			bool bPendingHostGroup = false;
+			bool bPendingEncryptionKey = false;
+			for (const FSharedOnDemandContainer& Container : Containers)
+			{
+				if (Container->MountId == Args.MountId)
+				{
+					bPendingHostGroup |= EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup);
+					bPendingEncryptionKey |= EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey);
+				}
+			}
+
+			if (!bPendingHostGroup)
+			{
+				MountResult = bPendingEncryptionKey ? EIoErrorCode::PendingEncryptionKey : EIoErrorCode::Ok;
+			}
 		}
 	}
 
@@ -2301,29 +2269,50 @@ void FOnDemandIoStore::OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey
 			continue;
 		}
 
-		Private::LogMounted(Container);
 		EnumRemoveFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey);
-		EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
 
+		FIoBuffer ContainerHeaderChunk = MoveTemp(Container->ContainerHeaderChunk);
+		if (const FIoStatus Status = Private::DeserializeContainerHeader(Container, ContainerHeaderChunk); Status.IsOk() == false)
 		{
-			FIoBuffer ContainerHeaderChunk = MoveTemp(Container->ContainerHeaderChunk);
-			if (const FIoStatus Status = Private::DeserializeContainerHeader(Container, ContainerHeaderChunk); Status.IsOk())
-			{
-				bAddedContainerHeaders = true;
-			}
-			else
-			{
-				EnumRemoveFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
-				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to deserialize header when mounting container '%ls', Entries=%d, Flags='%ls'",
-					*Container->Name(), Container->ChunkEntries.Num(), *LexToString(Container->Flags));
-			}
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to deserialize header when mounting container '%ls', Entries=%d, Flags='%ls'",
+				*Container->Name(), Container->ChunkEntries.Num(), *LexToString(Container->Flags));
+			continue;
 		}
+
+		bAddedContainerHeaders = true;
+
+		/** TryResolvePendingHostGroup mounts the container once its host group is registered */
+		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup))
+		{
+			continue;
+		}
+
+		Private::LogMounted(Container);
+		EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
 	}
 
 	if (bAddedContainerHeaders && bInstallCacheDisabled == false && ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
 	{
 		PackageStoreBackend->NeedsUpdate();
 	}
+}
+
+FOnDemandRegisterHostGroupResult FOnDemandIoStore::RegisterHostGroup(FOnDemandRegisterHostGroupArgs&& Args)
+{
+	if (const FIoStatus Status = FOnDemandHostGroupRegistry::Get().Register(Args); Status.IsOk() == false)
+	{
+		return FOnDemandRegisterHostGroupResult
+		{
+			.Error = UE::IoStore::ConvertError(Status)
+		};
+	}
+
+	return FOnDemandRegisterHostGroupResult();
+}
+
+bool FOnDemandIoStore::IsHostGroupRegistered(FName HostGroupName) const
+{
+	return FOnDemandHostGroupRegistry::Get().IsRegistered(HostGroupName);
 }
 
 void FOnDemandIoStore::OnHostGroupRegistered(const FName& HostGroup)
@@ -2334,15 +2323,10 @@ void FOnDemandIoStore::OnHostGroupRegistered(const FName& HostGroup)
 
 	for (FSharedOnDemandContainer& Container : Containers)
 	{
-		if (!EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup) || Container->HostGroupName != HostGroup)
+		if (Container->HostGroupName == HostGroup)
 		{
-			continue;
+			bMountedContainers |= TryResolvePendingHostGroup(Container);
 		}
-
-		Private::LogMounted(Container);
-		EnumRemoveFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup);
-		EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
-		bMountedContainers = true;
 	}
 
 	// The package store only picks up newly mounted containers when told to update
@@ -2350,6 +2334,32 @@ void FOnDemandIoStore::OnHostGroupRegistered(const FName& HostGroup)
 	{
 		PackageStoreBackend->NeedsUpdate();
 	}
+}
+
+bool FOnDemandIoStore::TryResolvePendingHostGroup(const FSharedOnDemandContainer& Container)
+{
+	if (!EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup))
+	{
+		return false;
+	}
+
+	if (!FOnDemandHostGroupRegistry::Get().TryApplyTestPath(Container->HostGroupName, Container->GetTestUrl()))
+	{
+		return false;
+	}
+
+	EnumRemoveFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup);
+
+	/** OnEncryptionKeyAdded mounts the container once its key is added */
+	if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey))
+	{
+		return false;
+	}
+
+	Private::LogMounted(Container);
+	EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
+
+	return true;
 }
 
 FIoStatus FOnDemandIoStore::CreateContainersFromToc(
@@ -2535,7 +2545,7 @@ FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Conta
 	if (Container->HostGroupName.IsNone())
 	{
 		Container->HostGroupName = MountArgs.HostGroupName.IsNone()
-			? FOnDemandHostGroup::DefaultName
+			? FOnDemandHostGroupRegistry::DefaultHostGroupName
 			: MountArgs.HostGroupName;
 	}
 	else if (!MountArgs.HostGroupName.IsNone() && MountArgs.HostGroupName != Container->HostGroupName)
@@ -2545,18 +2555,9 @@ FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Conta
 		Container->HostGroupName = MountArgs.HostGroupName;
 	}
 
-	if (FHttpIoDispatcher::IsHostGroupRegistered(Container->HostGroupName))
-	{
-		FHostGroupManager::Get().TrySetTestPath(Container->HostGroupName, Container->GetTestUrl());
-		return FIoStatus::Ok;
-	}
-
-	if (MountArgs.HostGroup.IsEmpty() == false)
-	{
-		return FHttpIoDispatcher::RegisterHostGroup(Container->HostGroupName, MountArgs.HostGroup.Hosts(), Container->GetTestUrl());
-	}
-
-	return FIoStatus(EIoErrorCode::PendingHostGroup); 
+	return FOnDemandHostGroupRegistry::Get().TryApplyTestPath(Container->HostGroupName, Container->GetTestUrl())
+		? FIoStatus::Ok
+		: FIoStatus(EIoErrorCode::PendingHostGroup);
 }
 
 bool FOnDemandIoStore::HasInstallCacheForWrite() const

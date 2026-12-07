@@ -24,8 +24,8 @@
 #include "IO/PlatformIoDispatcher.h"
 #include "IO/OnDemandDevelopmentExtension.h"
 #include "IO/Serialization/OnDemandContainerToc.h"
-#include "IasHostGroup.h"
 #include "OnDemandContentFilter.h"
+#include "OnDemandHostGroupRegistry.h"
 #include "OnDemandPackageLookup.h"
 #include "Misc/AES.h"
 #include "Misc/EnumClassFlags.h"
@@ -217,7 +217,6 @@ struct FOnDemandContainer
 	FOnDemandPackageLookup					PackageLookup;
 	/** iax.CompactPackageStoreEnabled when the container was mounted. */
 	bool									bCompactPackageStore = false;
-	FIASHostGroup							HostGroup;
 	FString									MountId;
 	int32									MountOrder = 0;
 	uint32									MountSeqNo = 0;
@@ -239,7 +238,7 @@ struct FOnDemandContainer
 	FOnDemandChunkEntryReferences			ChunkReferences;
 	FIoRelativeUrl							RelativeUrl;
 	FName									CompressionFormat;
-	FName									HostGroupName = FOnDemandHostGroup::DefaultName;
+	FName									HostGroupName = FOnDemandHostGroupRegistry::DefaultHostGroupName;
 	EOnDemandContainerFlags 				Flags = EOnDemandContainerFlags::None;
 	EOnDemandInstallCasType					InstallCasType = EOnDemandInstallCasType::General;
 };
@@ -377,7 +376,6 @@ struct FOnDemandChunkInfo
 	inline TConstArrayView<FIoBlockHash>	BlockHashes() const;
 	FIoRelativeUrl							RelativeUrl() const { return SharedContainer->RelativeUrl; }
 	const FOnDemandChunkEntry&				ChunkEntry() const { return Entry; }
-	inline const FIASHostGroup&				HostGroup() const;
 	FName									HostGroupName() const { return SharedContainer->HostGroupName; }
 	FString									ContainerName() const { return SharedContainer->Name(); }
 
@@ -439,11 +437,6 @@ TConstArrayView<FIoBlockHash> FOnDemandChunkInfo::BlockHashes() const
 	return TConstArrayView<FIoBlockHash>(Entry.BlockInfo.Data() + 1, 1);
 }
 
-const FIASHostGroup& FOnDemandChunkInfo::HostGroup() const
-{
-	return SharedContainer->HostGroup;
-}
-
 FOnDemandChunkInfo FOnDemandChunkInfo::Find(FSharedOnDemandContainer Container, const FIoChunkId& ChunkId)
 {
 	check(Container.IsValid());
@@ -477,7 +470,6 @@ struct FOnDemandChunkInfoListBase
 	inline TConstArrayView<FIoBlockHash>	BlockHashes(int32 Index) const;
 	FIoRelativeUrl							RelativeUrl() const { return SharedContainer->RelativeUrl; }
 	const FOnDemandChunkEntry&				ChunkEntry(int32 Index) const { return SharedContainer->ChunkEntries[Index]; }
-	inline const FIASHostGroup&				HostGroup() const;
 	FName									HostGroupName() const { return SharedContainer->HostGroupName; }
 
 	bool									IsValid() const { return SharedContainer.IsValid(); }
@@ -507,11 +499,6 @@ TConstArrayView<FIoBlockHash> FOnDemandChunkInfoListBase::BlockHashes(int32 Inde
 			: TConstArrayView<FIoBlockHash>(SharedContainer->BlockHashes.GetData() + E.BlockInfo.Offset(), E.BlockInfo.Count());
 	}
 	return TConstArrayView<FIoBlockHash>(E.BlockInfo.Data() + 1, 1);
-}
-
-const FIASHostGroup& FOnDemandChunkInfoListBase::HostGroup() const
-{
-	return SharedContainer->HostGroup;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -980,7 +967,6 @@ public:
 	// IOnDemandIoStore interface
 	virtual FIoStatus					Initialize() override;
 	virtual FIoStatus					InitializePostHotfix() override;
-	virtual FOnDemandRegisterHostGroupResult RegisterHostGroup(FOnDemandRegisterHostGroupArgs&& Args) override;
 	virtual void						Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted) override;
 	virtual FOnDemandInstallRequest 	Install(FOnDemandInstallArgs&& Args,
 											FOnDemandInstallCompleted&& OnCompleted,
@@ -993,6 +979,8 @@ public:
 	virtual void						DryRunInstall(FOnDemandInstallArgs&& Args, FOnDemandDryRunCompleted&& OnCompleted) override;
 	virtual void						Verify(FOnDemandVerifyCacheCompleted&& OnCompleted) override;	
 	virtual FIoStatus					Unmount(FStringView MountId) override;
+	virtual FOnDemandRegisterHostGroupResult RegisterHostGroup(FOnDemandRegisterHostGroupArgs&& Args) override;
+	virtual bool						IsHostGroupRegistered(FName HostGroupName) const override;
 	virtual TIoStatusOr<FOnDemandInstallSizeResult> GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const override;
 	virtual FIoStatus					GetInstallSizesByMountId(const FOnDemandGetInstallSizeArgs& Args, TMap<FString, uint64>& OutSizesByMountId) const override;
 	virtual FIoStatus					GetIsOnDemand(TConstArrayView<FOnDemandIsOnDemandArgs> Args, TArrayView<FOnDemandIsOnDemandResult> OutResults) const override;
@@ -1085,6 +1073,8 @@ private:
 	void								CompleteMountRequest(FMountRequest& MountRequest, FOnDemandMountResult&& MountResult);
 	void								OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey& Key);
 	void								OnHostGroupRegistered(const FName& HostGroup);
+	/** Mounts a container waiting on its host group if the host group is registered now. Requires ContainerMutex. */
+	static bool							TryResolvePendingHostGroup(const FSharedOnDemandContainer& Container);
 	static FIoStatus					CreateContainersFromToc(
 											FOnDemandMountArgs& MountArgs,
 											const TMap<FIoContainerId, EOnDemandContainerFlags>& Existing,

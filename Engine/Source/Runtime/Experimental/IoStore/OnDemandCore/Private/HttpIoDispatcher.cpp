@@ -6,6 +6,7 @@
 #include "HAL/CriticalSection.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoDispatcherPrioritizer.h"
+#include "IO/IoStoreOnDemand.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
 
@@ -250,41 +251,19 @@ void FHttpIoDispatcher::GetHttpStats(FOnDemandHttpStats& Out)
 	}
 }
 
-FIoStatus FHttpIoDispatcher::RegisterHostGroup(const FName& HostGroup, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl)
+FIoStatus FHttpIoDispatcher::RegisterHostGroup(IoStore::FOnDemandRegisterHostGroupArgs&& Args)
 {
 	if (GHttpIoDispatcher.IsValid())
 	{
-		return GHttpIoDispatcher->RegisterHostGroup(HostGroup, HostNames, TestUrl);
+		return GHttpIoDispatcher->RegisterHostGroup(MoveTemp(Args));
 	}
 
-	return FIoStatus(EIoErrorCode::InvalidCode);
-}
-
-FIoStatus FHttpIoDispatcher::RegisterHostGroup(const FName& HostGroup, TConstArrayView<FAnsiString> HostNames)
-{
-	return RegisterHostGroup(HostGroup, HostNames, FAnsiStringView());
-}
-
-FIoStatus FHttpIoDispatcher::RegisterHostGroup(const FName& HostGroup, FAnsiStringView HostName, FAnsiStringView TestUrl)
-{
-	FAnsiString HostNameString(HostName);
-	TConstArrayView<FAnsiString> HostNames(&HostNameString, 1);
-	return RegisterHostGroup(HostGroup, HostNames, TestUrl);
-}
-
-FIoStatus FHttpIoDispatcher::RegisterHostGroup(const FName& HostGroup, FAnsiStringView HostName)
-{
-	return RegisterHostGroup(HostGroup, HostName, FAnsiStringView());
+	return FIoStatus(EIoErrorCode::InvalidCode, TEXT("HTTP I/O dispatcher is not initialized"));
 }
 
 bool FHttpIoDispatcher::IsHostGroupRegistered(const FName& HostGroup)
 {
 	return GHttpIoDispatcher.IsValid() ? GHttpIoDispatcher->IsHostGroupRegistered(HostGroup) : false;
-}
-
-bool FHttpIoDispatcher::IsHostGroupOk(const FName& HostGroup)
-{
-	return GHttpIoDispatcher.IsValid() ? GHttpIoDispatcher->IsHostGroupOk(HostGroup) : false;
 }
 
 FIoHttpBatch FHttpIoDispatcher::NewBatch()
@@ -355,12 +334,6 @@ FIoStatus FHttpIoDispatcher::EvictFromCache(const FIoHash& CacheKey)
 {
 	check(GHttpIoDispatcher.IsValid());
 	return GHttpIoDispatcher->EvictFromCache(FIoHttpResponse(CacheKey, FIoBuffer(), EIoErrorCode::Ok, 200, EIoHttpResponseFlags::Cached));
-}
-
-FHttpIoDispatcher::FHostGroupRegistered& FHttpIoDispatcher::OnHostGroupRegistered()
-{
-	check(GHttpIoDispatcher.IsValid());
-	return GHttpIoDispatcher->OnHostGroupRegistered();
 }
 
 void FHttpIoDispatcher::SetPrioritizer(TSharedPtr<IIoDispatcherPrioritizer> InPrioritizer)

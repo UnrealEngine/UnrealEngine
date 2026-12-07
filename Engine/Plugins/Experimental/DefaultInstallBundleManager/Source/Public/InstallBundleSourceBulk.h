@@ -7,8 +7,6 @@
 
 #define UE_API DEFAULTINSTALLBUNDLEMANAGER_API
 
-namespace UE::IoStore{ class FOnDemandHostGroup; }
-
 class FInstallBundleSourceBulk : public IInstallBundleSource
 {
 public:

@@ -11,7 +11,7 @@
 #include "Containers/StaticArray.h"
 #include "Delegates/Delegate.h"
 #include "Experimental/UnifiedError/UnifiedError.h"
-#include "IO/OnDemandHostGroup.h"
+#include "IO/IoStatus.h"
 #include "IO/PackageId.h"
 #include "Misc/EnumClassFlags.h"
 #include "Features/IModularFeature.h"
@@ -19,6 +19,7 @@
 #include "Misc/Optional.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 #include "IO/OnDemandContentHandle.h"
@@ -89,30 +90,6 @@ protected:
 };
 
 
-/** Arguments for registering a new host group. */ 
-struct FOnDemandRegisterHostGroupArgs
-{
-	/** Name of the host group. */
-	FName HostGroupName;
-	/** List of host name(s). */ 
-	TArray<FString> HostNames;
-	/** Test URL. */
-	FString TestUrl;
-	/** Whether to use secure https. */
-	bool bUseSecureHttp = false;
-};
-
-/** Holds the result when registering a host group. */
-struct FOnDemandRegisterHostGroupResult
-{
-	/** Returns True if the request succeeded. */
-	bool IsOk() const { return Error.IsSet() == false; }
-	/** The registered host group. */
-	FOnDemandHostGroup HostGroup;
-	/** Error information about the request. */ 
-	TOptional<UE::UnifiedError::FError> Error;
-};
-
 /** Options for controlling the behavior of mounted container(s). */
 enum class EOnDemandMountOptions : uint8
 {
@@ -155,14 +132,39 @@ struct FOnDemandMountArgs
 	FString TocRelativeUrl;
 	/** Serialize the TOC from the specified file path. */
 	FString FilePath;
-	/** Name of a new or existing host group. */
+	/** Overrides the host group name stored in the TOC, see IOnDemandIoStore::RegisterHostGroup. */
 	FName HostGroupName = NAME_None;
-	/** List of URLs from where to download the chunks. */
-	FOnDemandHostGroup HostGroup;
 	/** Mount options. */
 	EOnDemandMountOptions Options = EOnDemandMountOptions::None;
 	/** The mount order. */
 	int32 Order = INDEX_NONE;
+};
+
+/** Arguments for registering a host group. */
+struct FOnDemandRegisterHostGroupArgs
+{
+	/** Name that containers and HTTP requests use to refer to the host group. */
+	FName HostGroupName;
+	/**
+	 * The first url is considered primary, unless another name already registered the same hosts in a different
+	 * order. Raw hostnames will default to https.
+	 */
+	TArray<FString> Urls;
+	/** Relative url used to test the connection to the hosts. Ignored if the host group already has a test path. */
+	FString TestPath;
+};
+
+/** Holds the result when registering a host group. */
+struct FOnDemandRegisterHostGroupResult
+{
+	/** Returns True if the request succeeded. */
+	bool IsOk() const
+	{
+		return Error.IsSet() == false;
+	}
+
+	/** Error information about the request. */
+	TOptional<UE::UnifiedError::FError> Error;
 };
 
 /** The kinds of container an on-demand TOC holds. */
@@ -889,12 +891,6 @@ public:
 	/** Initialize the I/O store. Called after the module feature has been registered. */
 	virtual FIoStatus InitializePostHotfix() = 0;
 	/**
-	 * Register a new host group.
-	 * @param	Args	Request arguments.
-	 * @return			Error information about the request.
-	 */
-	virtual FOnDemandRegisterHostGroupResult RegisterHostGroup(FOnDemandRegisterHostGroupArgs&& Args) = 0;
-	/**
 	 * Mount an on-demand container.
 	 * @param	Args		Mount arguments.
 	 * @param	OnCompleted	Completion callback.
@@ -905,6 +901,23 @@ public:
 	 * @param	MountId	The Mount ID passed to the mount call.
 	 */
 	virtual FIoStatus Unmount(FStringView MountId) = 0;
+	/**
+	 * Register a host group name with the urls to download from. Names stay registered until the process exits.
+	 * Registering a name that is already registered keeps its existing urls. Check IsHostGroupRegistered first to
+	 * skip the url validation on repeated calls.
+	 *
+	 * Names whose urls connect to the same hosts share one host group. Url order, a trailing slash or path, letter
+	 * case and the default port (443 for https, 80 for http) are ignored when matching. Names that share a
+	 * group also share:
+	 * - The url order of the first name registered, so a later name's first url may not be primary.
+	 * - The connection state, so request failures under one name can disconnect every name in the group.
+	 * - The test path of the first name registered with one.
+	 *
+	 * @param	Args	Registration arguments.
+	 */
+	[[nodiscard]] virtual FOnDemandRegisterHostGroupResult RegisterHostGroup(FOnDemandRegisterHostGroupArgs&& Args) = 0;
+	/** Returns whether the host group name is registered. */
+	[[nodiscard]] virtual bool IsHostGroupRegistered(FName HostGroupName) const = 0;
 	/**
 	 * Install content.
 	 * @param	Args				The install arguments.

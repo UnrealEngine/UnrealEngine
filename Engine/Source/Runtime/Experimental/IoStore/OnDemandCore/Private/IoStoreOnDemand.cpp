@@ -11,6 +11,7 @@
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/Parse.h"
+#include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "String/Numeric.h"
 
@@ -97,7 +98,8 @@ namespace Commands
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-static TIoStatusOr<FOnDemandHostGroup> SplitHostAndTocUrl(FStringView Url, FStringView& OutTocRelativUrl)
+/** Registers the host of the url as a host group named after the host and returns the name. */
+static TIoStatusOr<FName> RegisterHostAndSplitTocUrl(UE::IoStore::IOnDemandIoStore& IoStore, FStringView Url, FStringView& OutTocRelativUrl)
 {
 	if (Url.StartsWith(TEXTVIEW("http")) == false)
 	{
@@ -119,7 +121,25 @@ static TIoStatusOr<FOnDemandHostGroup> SplitHostAndTocUrl(FStringView Url, FStri
 	const FStringView Host	= Url.Left(ProtocolDelim + Delim);
 	OutTocRelativUrl		= Url.RightChop(Host.Len());
 
-	return FOnDemandHostGroup::Create(Host);
+	static constexpr FStringView HostGroupNamePrefix = TEXTVIEW("Console:");
+	if (HostGroupNamePrefix.Len() + Host.Len() >= NAME_SIZE)
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, FString::Printf(TEXT("URL host is longer than %d characters"), NAME_SIZE - HostGroupNamePrefix.Len() - 1));
+	}
+
+	TStringBuilder<256> HostGroupNameText = WriteToString<256>(HostGroupNamePrefix, Host);
+	check(HostGroupNameText.Len() < NAME_SIZE);
+	const FName HostGroupName(HostGroupNameText.ToString());
+	if (const UE::IoStore::FOnDemandRegisterHostGroupResult Result = IoStore.RegisterHostGroup(UE::IoStore::FOnDemandRegisterHostGroupArgs
+		{
+			.HostGroupName = HostGroupName,
+			.Urls = { FString(Host) },
+		}); Result.IsOk() == false)
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, LexToString(Result.Error.GetValue()));
+	}
+
+	return HostGroupName;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -404,10 +424,10 @@ static void MountUrl(const TArray<FString>& Args)
 	Url.TrimQuotesInline();
 
 	FStringView TocRelativeUrl;
-	TIoStatusOr<FOnDemandHostGroup> HostGroup = SplitHostAndTocUrl(Url, TocRelativeUrl);
-	if (HostGroup.IsOk() == false)
+	TIoStatusOr<FName> HostGroupName = RegisterHostAndSplitTocUrl(*IoStore, Url, TocRelativeUrl);
+	if (HostGroupName.IsOk() == false)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "%ls", *HostGroup.Status().ToString());
+		UE_LOGF(LogIoStoreOnDemand, Error, "%ls", *HostGroupName.Status().ToString());
 		return;
 	}
 
@@ -418,7 +438,7 @@ static void MountUrl(const TArray<FString>& Args)
 		{
 			.MountId = MountId,
 			.TocRelativeUrl = FString(TocRelativeUrl),
-			.HostGroup = HostGroup.ConsumeValueOrDie()
+			.HostGroupName = HostGroupName.ConsumeValueOrDie()
 		},
 		[](FOnDemandMountResult MountResult)
 		{
@@ -477,21 +497,21 @@ static void MountFile(const TArray<FString>& Args)
 	FString HostPath = Args[1];
 	HostPath.TrimQuotesInline();
 	FStringView TocRelativeUrl;
-	TIoStatusOr<FOnDemandHostGroup> HostResult = SplitHostAndTocUrl(HostPath, TocRelativeUrl);
+	TIoStatusOr<FName> HostResult = RegisterHostAndSplitTocUrl(*IoStore, HostPath, TocRelativeUrl);
 	if (HostResult.IsOk() == false)
 	{
 		UE_LOGF(LogIoStoreOnDemand, Error, "%ls", *HostResult.Status().ToString());
 		return;
 	}
 
-	FOnDemandHostGroup HostGroup = HostResult.ConsumeValueOrDie();
+	const FName HostGroupName = HostResult.ConsumeValueOrDie();
 
 	const FString& MountId = Args.Num() > 2 ? Args[2] : FilePaths[0];
 	for (const FString& FilePath : FilePaths)
 	{
 		FOnDemandMountArgs& MountArgs	= AllMountArgs.AddDefaulted_GetRef();
 		MountArgs.FilePath				= FilePath;
-		MountArgs.HostGroup				= HostGroup;
+		MountArgs.HostGroupName			= HostGroupName;
 		MountArgs.TocRelativeUrl		= TocRelativeUrl;
 		MountArgs.MountId				= MountId;
 	}

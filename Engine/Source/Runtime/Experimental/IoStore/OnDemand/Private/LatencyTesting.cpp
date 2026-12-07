@@ -2,6 +2,7 @@
 
 #include "LatencyTesting.h"
 
+#include "Containers/AnsiString.h"
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
 #include "HAL/PlatformTime.h"

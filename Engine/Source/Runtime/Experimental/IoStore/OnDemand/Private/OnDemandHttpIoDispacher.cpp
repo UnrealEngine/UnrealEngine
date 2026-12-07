@@ -26,7 +26,7 @@
 #include "IO/OnDemandDebugEvents.h"
 #include "IO/Serialization/OnDemandContainerToc.h"
 #include "IasCache.h"
-#include "IasHostGroup.h"
+#include "LatencyTesting.h"
 #include "Logging/LogVerbosity.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
@@ -36,6 +36,7 @@
 #include "Misc/Fork.h"
 #include "Misc/SingleThreadRunnable.h"
 #include "OnDemandConfig.h"
+#include "OnDemandHostGroupRegistry.h"
 #include "OnDemandHttpClient.h"
 #include "OnDemandMisc.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
@@ -1065,7 +1066,7 @@ public:
 	void					TraceRequestCompleted(
 								const FHttpRequest* Request,
 								const FMultiEndpointHttpClientResponse& Response,
-								const FIASHostGroup& HostGroup);
+								const FOnDemandHostGroup& HostGroup);
 	void					TracePackageName(const FIoChunkId& ChunkId);
 	static FTraceContext&	Get();
 
@@ -1125,9 +1126,9 @@ void FTraceContext::TraceRequestStarted(FHttpRequest* Request, const ANSICHAR* U
 void FTraceContext::TraceRequestCompleted(
 	const FHttpRequest* Request,
 	const FMultiEndpointHttpClientResponse& Response,
-	const FIASHostGroup& HostGroup)
+	const FOnDemandHostGroup& HostGroup)
 {
-	FAnsiStringView Host = Response.HostIndex != INDEX_NONE ? HostGroup.GetHostUrls()[Response.HostIndex] : HostGroup.GetPrimaryHostUrl();
+	FAnsiStringView Host = HostGroup.GetUrl(Response.HostIndex != INDEX_NONE ? Response.HostIndex : HostGroup.GetPrimaryIndex());
 	TRACE_HTTP_REQUEST_COMPLETED(uint64(Request), Host.GetData(), Response.StatusCode, uint32(Response.Body.GetSize()));
 }
 
@@ -1850,10 +1851,8 @@ private:
 	// IHttpIoDispatcher
 	virtual void					Shutdown() override;
 	virtual void					GetHttpStats(FOnDemandHttpStats& Out) const override;
-	virtual FIoStatus				RegisterHostGroup(const FName& HostGroupName, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl) override;
-	virtual bool					IsHostGroupRegistered(const FName& HostGroup) override;
-	virtual bool					IsHostGroupOk(const FName& HostGroup) override;
-	virtual FHostGroupRegistered&	OnHostGroupRegistered() override { return HostGroupRegisterd; }
+	virtual FIoStatus				RegisterHostGroup(FOnDemandRegisterHostGroupArgs&& Args) override;
+	virtual bool					IsHostGroupRegistered(const FName& HostGroup) const override;
 	virtual FIoHttpRequest			CreateRequest(
 										IIoHttpRequestHandle*& First,
 										IIoHttpRequestHandle*& Last,
@@ -1897,7 +1896,8 @@ private:
 	void							ApplyCancellationToken(FHttpRequest* RequestChain, FMultiEndpointHttpClient::FHttpTicketId TicketId);
 	void							CompleteCancellationToken(FHttpRequest* RequestChain);
 
-	void							UpdateHostGroup(FIASHostGroup& Hostgroup, const FMultiEndpointHttpClientResponse& Response) const;
+	void							UpdateHostGroup(FOnDemandHostGroup& HostGroup, const FMultiEndpointHttpClientResponse& Response) const;
+	int32							TestHostGroupConnection(TConstArrayView<FAnsiString> Urls, FAnsiStringView TestPath);
 
 	void							SubscribeToBandwidthManager(const FName& FeatureName, IModularFeature* InFeature);
 	void							UnsubscribeFromBandwidthManager();
@@ -1924,7 +1924,6 @@ private:
 	EThreadPriority							ThreadPriority = EThreadPriority::TPri_Normal;
 	FHttpFlowController						FlowController;
 	FHttpQueue								HttpQueue{FlowController};
-	FHostGroupRegistered					HostGroupRegisterd;
 	FEventRef								WakeUp;
 	/** Keeps assignment of the CancellationToken safe between ::CancelRequest and ::ProcessHttpRequests */
 	FMutex									CancellationMutex;
@@ -1932,6 +1931,7 @@ private:
 	mutable FMutex							HttpClientMutex;
 	FDelegateHandle							OnRecreateHttpClientHandle;
 	FDelegateHandle							OnConfigSectionsChangedHandle;
+	FDelegateHandle							OnHostGroupRegisteredHandle;
 #if !NO_CVARS
 	FDelegateHandle							OnJournalMagicChangedHandle;
 #endif // !NO_CVARS
@@ -1984,6 +1984,12 @@ FHttpDispatcher::FHttpDispatcher(TUniquePtr<IIasCache>&& InCache)
 				}
 			});
 	}
+
+	// Wakes ::Run() if it is waiting on FOnDemandHostGroupRegistry::ResolveInitialConnection
+	OnHostGroupRegisteredHandle = FOnDemandHostGroupRegistry::Get().OnHostGroupRegistered().AddLambda([this](const FName&)
+		{
+			WakeUp->Trigger();
+		});
 
 #if !NO_CVARS
 	if (Cache)
@@ -2076,6 +2082,7 @@ FHttpDispatcher::FHttpDispatcher(TUniquePtr<IIasCache>&& InCache)
 FHttpDispatcher::~FHttpDispatcher()
 {
 	bIsAlive->store(false);
+	FOnDemandHostGroupRegistry::Get().OnHostGroupRegistered().Remove(OnHostGroupRegisteredHandle);
 
 #if !UE_BUILD_SHIPPING
 	FCoreDelegates::OnGetOnScreenMessages.Remove(DisplayActiveRequestsHandle);
@@ -2289,7 +2296,7 @@ uint32 FHttpDispatcher::Run()
 			break;
 		}
 
-		WakeUp->Wait(FHostGroupManager::Get().GetNumDisconnctedHosts() > 0 ? GIasHttpHealthCheckWaitTime : MAX_uint32);
+		WakeUp->Wait(FOnDemandHostGroupRegistry::Get().GetNumDisconnectedHostGroups() > 0 ? GIasHttpHealthCheckWaitTime : MAX_uint32);
 	}
 
 	CancelRemainingHttpRequests();
@@ -2316,7 +2323,19 @@ void FHttpDispatcher::Tick()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::Tick);
 
-	FHostGroupManager::Get().Tick(GIasHttpTimeOutMs, bStopRequested);
+	const int32 NumReconnected = FOnDemandHostGroupRegistry::Get().Tick(
+		[this](TConstArrayView<FAnsiString> Urls, FAnsiStringView TestPath)
+		{
+			return TestHostGroupConnection(Urls, TestPath);
+		});
+
+	if (FOnDemandIoBackendStats* Stats = FOnDemandIoBackendStats::Get())
+	{
+		for (int32 Index = 0; Index < NumReconnected; ++Index)
+		{
+			Stats->OnHttpConnected();
+		}
+	}
 
 	// TODO: It would be better to only update connections as they need it, consider doing this on
 	// hostgroup connect/disconnect events.
@@ -2450,48 +2469,9 @@ void FHttpDispatcher::GetHttpStats(FOnDemandHttpStats& Out) const
 	}
 }
 
-FIoStatus FHttpDispatcher::RegisterHostGroup(const FName& HostGroupName, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl)
+int32 FHttpDispatcher::TestHostGroupConnection(TConstArrayView<FAnsiString> Urls, FAnsiStringView TestPath)
 {
-	TIoStatusOr<FHostGroupManager::FRegisterResult> RegisterResult = FHostGroupManager::Get().Register(HostGroupName, HostNames, TestUrl);
-	if (RegisterResult.IsOk() == false)
-	{
-		UE_LOGF(LogHttpIoDispatcher, Warning, "Failed to create host group '%ls'", *HostGroupName.ToString());
-		return RegisterResult.Status();
-	}
-
-	FHostGroupManager::FRegisterResult Registration = RegisterResult.ConsumeValueOrDie();
-	if (Registration.Result == FHostGroupManager::ERegisterResult::AlreadyRegistered)
-	{
-		return FIoStatus::Ok;
-	}
-
-	UE_LOGF(LogHttpIoDispatcher, Log, "Registered new host group '%ls'", *HostGroupName.ToString());
-	for (const FAnsiString& HostName : Registration.HostGroup.GetHostUrls())
-	{
-		UE_LOGF(LogHttpIoDispatcher, Log, "\t* %s", *HostName);
-	}
-
-	if (HostGroupRegisterd.IsBound())
-	{
-		HostGroupRegisterd.Broadcast(HostGroupName);
-	}
-
-	// Trigger a wakeup if we're waiting on FHostGroupManager::ResolveInitialConnection in ::Run()
-	WakeUp->Trigger();
-
-	return FIoStatus::Ok;
-}
-
-bool FHttpDispatcher::IsHostGroupRegistered(const FName& HostGroup)
-{
-	FIASHostGroup Existing = FHostGroupManager::Get().Find(HostGroup);
-	return Existing.GetName() == HostGroup;
-}
-
-bool FHttpDispatcher::IsHostGroupOk(const FName& HostGroup)
-{
-	FIASHostGroup Existing = FHostGroupManager::Get().Find(HostGroup);
-	return Existing.IsConnected();
+	return ConnectionTest(Urls, TestPath, GIasHttpTimeOutMs, bStopRequested);
 }
 
 FIoHttpRequest FHttpDispatcher::CreateRequest(
@@ -2680,6 +2660,16 @@ void FHttpDispatcher::UpdateRequestPriority(FIoHttpRequest Handle, int32 NewPrio
 	HttpQueue.Reprioritize(Request, NewPriority);
 }
 
+FIoStatus FHttpDispatcher::RegisterHostGroup(FOnDemandRegisterHostGroupArgs&& Args)
+{
+	return FOnDemandHostGroupRegistry::Get().Register(Args);
+}
+
+bool FHttpDispatcher::IsHostGroupRegistered(const FName& HostGroup) const
+{
+	return FOnDemandHostGroupRegistry::Get().IsRegistered(HostGroup);
+}
+
 FIoStatus FHttpDispatcher::CacheResponse(const FIoHttpResponse& Response)
 {
 	if (Response.IsCached())
@@ -2719,7 +2709,23 @@ void FHttpDispatcher::PerformInitialConnectionCheck()
 
 	for (;;)
 	{
-		if (FHostGroupManager::Get().ResolveInitialConnection(GIasHttpTimeOutMs, bStopRequested))
+		int32 NumReconnected = 0;
+		const bool bHasHostGroups = FOnDemandHostGroupRegistry::Get().ResolveInitialConnection(
+			[this](TConstArrayView<FAnsiString> Urls, FAnsiStringView TestPath)
+			{
+				return TestHostGroupConnection(Urls, TestPath);
+			},
+			NumReconnected);
+
+		if (FOnDemandIoBackendStats* Stats = FOnDemandIoBackendStats::Get())
+		{
+			for (int32 Index = 0; Index < NumReconnected; ++Index)
+			{
+				Stats->OnHttpConnected();
+			}
+		}
+
+		if (bHasHostGroups)
 		{
 			break;
 		}
@@ -2919,12 +2925,13 @@ bool FHttpDispatcher::ProcessHttpRequests()
 			NextHttpRequest				= nullptr;
 
 			ensure(!HttpRequest->Flags.HasAny(EHttpRequestFlags::HttpQueued | EHttpRequestFlags::CacheInflight));
-			FIASHostGroup HostGroup = FHostGroupManager::Get().Find(HttpRequest->HostGroupName);
-			if (!HostGroup.IsConnected() || ShouldSimulateError(HttpRequest->GetHttpRequestType()))
+			FSharedOnDemandHostGroup HostGroup = FOnDemandHostGroupRegistry::Get().Find(HttpRequest->HostGroupName);
+			const bool bHostGroupConnected = HostGroup.IsValid() && HostGroup->IsConnected();
+			if (!bHostGroupConnected || ShouldSimulateError(HttpRequest->GetHttpRequestType()))
 			{
 				// If the hostgroup is disconnected then we are canceling the request as we cannot process it. If the hostgroup is connected
 				// then we are simulating an error.
-				const bool bWasCanceled = !HostGroup.IsConnected();
+				const bool bWasCanceled = !bHostGroupConnected;
 				FOnDemandIoBackendStats::Get()->OnHttpStarted(HttpRequest->GetHttpRequestType());
 				FOnDemandIoBackendStats::Get()->OnHttpCompleted(HttpRequest->GetHttpRequestType(), 0, 0, 0, 0, 0, bWasCanceled);
 				CompleteRequest(*HttpRequest, HttpRequest->Buffer, 0, false);
@@ -2972,15 +2979,15 @@ bool FHttpDispatcher::ProcessHttpRequests()
 
 			// Note that the requests issued here must be completed before this method can return so the capturing of locals is safe.
 			TRACE_REQUEST_STARTED(HttpRequest, Url.ToString());
-			FMultiEndpointHttpClient::FHttpTicketId TicketId = HttpClient->Get(HostGroup.GetUnderlyingHostGroup(), Url, MoveTemp(Ranges), MoveTemp(Headers), Flags,
-				[this, HttpRequest, HostGroup = MoveTemp(HostGroup)]
+			FMultiEndpointHttpClient::FHttpTicketId TicketId = HttpClient->Get(HostGroup, Url, MoveTemp(Ranges), MoveTemp(Headers), Flags,
+				[this, HttpRequest, HostGroup]
 				(FMultiEndpointHttpClientResponse&& HttpResponse) mutable
 				{
-					TRACE_REQUEST_COMPLETED(HttpRequest, HttpResponse, HostGroup);
+					TRACE_REQUEST_COMPLETED(HttpRequest, HttpResponse, *HostGroup);
 					FlowController.OnRequestCompleted(*HttpRequest, HttpResponse);
 
 					CompleteCancellationToken(HttpRequest);
-					UpdateHostGroup(HostGroup, HttpResponse);
+					UpdateHostGroup(*HostGroup, HttpResponse);
 
 					UE::Tasks::Launch(
 						UE_SOURCE_LOCATION,
@@ -3337,15 +3344,15 @@ void FHttpDispatcher::CompleteCancellationToken(FHttpRequest* RequestChain)
 	}
 }
 
-void FHttpDispatcher::UpdateHostGroup(FIASHostGroup& Hostgroup, const FMultiEndpointHttpClientResponse& Response) const
+void FHttpDispatcher::UpdateHostGroup(FOnDemandHostGroup& HostGroup, const FMultiEndpointHttpClientResponse& Response) const
 {
 	if (Response.IsOk())
 	{
-		Hostgroup.OnSuccessfulResponse();
+		HostGroup.OnSuccessfulResponse();
 	}
 	else if (!Response.IsCanceled())
 	{
-		if (Hostgroup.OnFailedResponse())
+		if (HostGroup.OnFailedResponse())
 		{
 			FOnDemandIoBackendStats::Get()->OnHttpDisconnected(); // A disconnect was triggered
 		}

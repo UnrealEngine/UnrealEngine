@@ -23,6 +23,7 @@
 #include "Misc/Parse.h"
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"
+#include "OnDemandHostGroupRegistry.h"
 #include "OnDemandInstallCache.h"
 #include "String/LexFromString.h"
 
@@ -289,7 +290,7 @@ TIoStatusOr<FOnDemandIoStoreConfig> TryParseConfig(const TCHAR* CommandLine)
 	if (FParse::Value(CommandLine, TEXT("Iax.DefaultHostGroup="), HostsOverride))
 	{
 		FOnDemandHostGroupConfig& HostConfig = OutConfig.HostConfigs.AddDefaulted_GetRef();
-		HostConfig.HostGroupName = FOnDemandHostGroup::DefaultName;
+		HostConfig.HostGroupName = FOnDemandHostGroupRegistry::DefaultHostGroupName;
 		TArray<FString> Urls;
 		HostsOverride.ParseIntoArray(Urls, TEXT(","), true);
 		for (FString& Url : Urls)
@@ -306,7 +307,7 @@ TIoStatusOr<FOnDemandIoStoreConfig> TryParseConfig(const TCHAR* CommandLine)
 	else if (FParse::Param(CommandLine, TEXT("Iax.Zen")))
 	{
 		FOnDemandHostGroupConfig& HostConfig = OutConfig.HostConfigs.AddDefaulted_GetRef();
-		HostConfig.HostGroupName = FOnDemandHostGroup::DefaultName;
+		HostConfig.HostGroupName = FOnDemandHostGroupRegistry::DefaultHostGroupName;
 		HostConfig.Urls.Add(TEXT("http://localhost:8558"));
 	}
 #endif

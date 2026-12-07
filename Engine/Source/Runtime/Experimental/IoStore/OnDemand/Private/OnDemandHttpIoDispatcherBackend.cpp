@@ -12,6 +12,7 @@
 #include "IO/IoStoreOnDemand.h"
 #include "IO/OnDemandDebugEvents.h"
 #include "OnDemandBackendStatus.h"
+#include "OnDemandHostGroupRegistry.h"
 #include "OnDemandIoStore.h"
 #include "OnDemandHttpIoDispatcher.h" // EHttpRequestType
 #include "Statistics.h"
@@ -211,7 +212,7 @@ void FHttpIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 			continue;
 		}
 
-		if (FHttpIoDispatcher::IsHostGroupOk(ChunkInfo.HostGroupName()) == false)
+		if (!FOnDemandHostGroupRegistry::Get().IsConnected(ChunkInfo.HostGroupName()))
 		{
 			OutUnresolved.AddTail(Request);
 			continue;

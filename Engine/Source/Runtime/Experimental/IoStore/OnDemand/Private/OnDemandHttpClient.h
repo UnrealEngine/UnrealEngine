@@ -10,7 +10,7 @@
 #include "IO/IoBuffer.h"
 #include "IO/IoOffsetLength.h"
 #include "IO/IoStatus.h"
-#include "IO/OnDemandHostGroup.h"
+#include "OnDemandHostGroup.h"
 #include "Misc/EnumClassFlags.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
@@ -183,7 +183,7 @@ struct FMultiEndpointHttpClientResponse
  * times. The first retry attempt will use the primary host with each subsequent attempt cycling to the
  * next host in the FOnDemandHostGroup. If the end of the group is reached with retries remaining then
  * the cycle will begin again at the start of the group.
- * @see FOnDemandHostGroup for more info on how the host cycling works.
+ * @see FOnDemandHostGroup::CycleHost
  */
 class FMultiEndpointHttpClient
 {
@@ -200,9 +200,9 @@ public:
 	/** Blocking method */
 	[[nodiscard]] static TIoStatusOr<FMultiEndpointHttpClientResponse> Get(FAnsiStringView Url, const FMultiEndpointHttpClientConfig& Config);
 
-	[[nodiscard]] FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse);
-	[[nodiscard]] FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, TArray<FIoOffsetAndLength>&& ChunkRanges, FOnHttpResponse&& OnResponse);
-	[[nodiscard]] FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, TArray<FIoOffsetAndLength>&& ChunkRanges, TArray<FAnsiString>&& Headers, EMultiEndpointRequestFlags Flags, FOnHttpResponse&& OnResponse);
+	[[nodiscard]] FHttpTicketId Get(const FSharedOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse);
+	[[nodiscard]] FHttpTicketId Get(const FSharedOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, TArray<FIoOffsetAndLength>&& ChunkRanges, FOnHttpResponse&& OnResponse);
+	[[nodiscard]] FHttpTicketId Get(const FSharedOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, TArray<FIoOffsetAndLength>&& ChunkRanges, TArray<FAnsiString>&& Headers, EMultiEndpointRequestFlags Flags, FOnHttpResponse&& OnResponse);
 
 	/**
 	 * Process the underlying http client.
@@ -232,9 +232,10 @@ public:
 private:
 	using FHttpConnectionPools = TArray<TUniquePtr<HTTP::FConnectionPool>, TInlineAllocator<4>>;
 
+	/** Weak so that the connection does not keep the host group alive, pending requests hold it instead. */
 	struct FConnection
 	{
-		FOnDemandHostGroup		HostGroup;
+		FWeakOnDemandHostGroup	HostGroup;
 		FHttpConnectionPools	Pools;
 		int32					CurrentHost = INDEX_NONE;
 	};
@@ -248,6 +249,8 @@ private:
 		TArray<FIoOffsetAndLength>	Ranges; // Consider inline storage?
 		FAnsiString					MultiRangeBoundary;
 		FHttpTicketId				TicketId = 0;
+		/** Keeps the host group, and so the connection, alive until the request completes. */
+		FSharedOnDemandHostGroup	HostGroup;
 		FConnection&				Connection;
 		/** Stored the response body */
 		FIoBuffer					Body;
@@ -291,8 +294,7 @@ private:
 	void								ProcessRetryAttempts(uint32 TicketCount);
 
 	TUniquePtr<HTTP::FConnectionPool>	CreateConnection(FAnsiStringView HostUrl) const;
-	FConnection&						GetConnection(const FOnDemandHostGroup& HostGroup);
-	FConnection*						FindConnection(const FOnDemandHostGroup& HostGroup);
+	FConnection&						GetConnection(const FSharedOnDemandHostGroup& HostGroup);
 
 	uint32								GetRetryLimitForRequest(const FRequest& Request) const;
 

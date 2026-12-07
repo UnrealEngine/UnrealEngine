@@ -10,10 +10,10 @@
 #include "IO/IoChunkId.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoStoreOnDemand.h"
-#include "IasHostGroup.h"
 #include "LatencyTesting.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/ConfigCacheIni.h"
+#include "OnDemandHostGroupRegistry.h"
 #include "OnDemandIoStore.h"
 #include "OnDemandContentInstaller.h"
 #include "OnDemandContentInstallReplay.h"
@@ -42,12 +42,12 @@ void FOnDemandDebugCommands::BindConsoleCommands()
 #if !NO_CVARS
 	DynamicConsoleCommands.Emplace(
 		IConsoleManager::Get().RegisterConsoleCommand(
-			TEXT("ias.InvokeHttpFailure"),
-			TEXT("Marks the current ias http connections as failed and forcing them  to try to reconnect"),
+			TEXT("iax.InvokeHttpFailure"),
+			TEXT("Marks all existing iax http connections as failed and forces them to try to reconnect"),
 			FConsoleCommandDelegate::CreateLambda([this]()
 				{
-					UE_LOGF(LogIas, Display, "User invoked http error via 'ias.InvokeHttpFailure'");
-					FHostGroupManager::Get().DisconnectAll();
+					UE_LOGF(LogIas, Display, "User invoked http error via 'iax.InvokeHttpFailure'");
+					FOnDemandHostGroupRegistry::Get().DisconnectAll();
 				}),
 			ECVF_Default)
 	);
@@ -195,21 +195,20 @@ void FOnDemandDebugCommands::RunLatencyTests() const
 	{
 		bool bLoggedHostGroup = false;
 
-		FHostGroupManager::Get().ForEachHostGroup([&bLoggedHostGroup](const FIASHostGroup& HostGroup)
+		FOnDemandHostGroupRegistry::Get().ForEachHostGroup([&bLoggedHostGroup](TConstArrayView<FName> Names, const FOnDemandHostGroup& HostGroup)
 		{
-			if (!HostGroup.IsResolved() || HostGroup.GetHostUrls().IsEmpty())
-			{
-				return;
-			}
-
 			bLoggedHostGroup = true;
 
-			UE_LOGF(LogIas, Log, "--------------------------------------------------------------------------------");
-			UE_LOGF(LogIas, Log, "Testing Hostgroup '%ls':", *HostGroup.GetName().ToString());
+			TStringBuilder<256> JoinedNames;
+			JoinedNames.Join(Names, TEXT(", "));
 
-			for (const FAnsiString& Url : HostGroup.GetHostUrls())
+			UE_LOGF(LogIas, Log, "--------------------------------------------------------------------------------");
+			UE_LOGF(LogIas, Log, "Testing Hostgroup '%ls':", JoinedNames.ToString());
+
+			const FAnsiString TestPath = HostGroup.GetTestPath();
+			for (const FAnsiString& Url : HostGroup.GetUrls())
 			{
-				ConnectionTest(Url, HostGroup.GetTestPath(), 0);
+				ConnectionTest(Url, TestPath, 0);
 			}
 		});
 

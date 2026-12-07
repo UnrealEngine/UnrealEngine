@@ -33,7 +33,11 @@ class IIoDispatcherPrioritizer;
 namespace UE
 {
 
-namespace IoStore { class FOnDemandHttpStats; }
+namespace IoStore
+{
+class FOnDemandHttpStats;
+struct FOnDemandRegisterHostGroupArgs;
+}
 using FOnDemandHttpStats = IoStore::FOnDemandHttpStats;
 
 class IIoHttpRequestHandle;
@@ -436,12 +440,15 @@ public:
 	[[nodiscard]] UE_API static FIoStatus		Shutdown();
 
 				  UE_API static void			GetHttpStats(FOnDemandHttpStats& Out);
-	[[nodiscard]] UE_API static FIoStatus		RegisterHostGroup(const FName& HostGroup, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl);
-	[[nodiscard]] UE_API static FIoStatus		RegisterHostGroup(const FName& HostGroup, TConstArrayView<FAnsiString> HostNames);
-	[[nodiscard]] UE_API static FIoStatus		RegisterHostGroup(const FName& HostGroup, FAnsiStringView HostName, FAnsiStringView TestUrl);
-	[[nodiscard]] UE_API static FIoStatus		RegisterHostGroup(const FName& HostGroup, FAnsiStringView HostName);
+
+	/**
+	 * Registers a host group, see IOnDemandIoStore::RegisterHostGroup. Both register with the same host
+	 * groups, so a name registered through either can be used by both. Fails if the dispatcher is not
+	 * initialized.
+	 */
+	[[nodiscard]] UE_API static FIoStatus		RegisterHostGroup(IoStore::FOnDemandRegisterHostGroupArgs&& Args);
+	/** Returns whether the host group name is registered. */
 	[[nodiscard]] UE_API static bool			IsHostGroupRegistered(const FName& HostGroup);
-	[[nodiscard]] UE_API static bool			IsHostGroupOk(const FName& HostGroup);
 
 	[[nodiscard]] UE_API static FIoHttpBatch	NewBatch();
 	[[nodiscard]] UE_API static FIoHttpRequest	Get(const FName& HostGroup,
@@ -491,9 +498,6 @@ public:
 	 * the HTTP backend impl. Thread-safe.
 	 */
 	[[nodiscard]] UE_API static TSharedPtr<IIoDispatcherPrioritizer>	GetPrioritizer();
-
-	DECLARE_MULTICAST_DELEGATE_OneParam(FHostGroupRegistered, const FName&);
-	UE_API static FHostGroupRegistered&			OnHostGroupRegistered();
 };
 
 /** A reference counted HTTP I/O dispatcher request handle. */
@@ -508,16 +512,13 @@ public:
 class IHttpIoDispatcher
 {
 public:
-	using FHostGroupRegistered		= FHttpIoDispatcher::FHostGroupRegistered;
-
 	virtual							~IHttpIoDispatcher() = default;
 	virtual void					Shutdown() = 0;
-	
+
 	virtual void					GetHttpStats(FOnDemandHttpStats& Out) const = 0;
-	virtual FIoStatus				RegisterHostGroup(const FName& HostGroup, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl) = 0;
-	virtual bool					IsHostGroupRegistered(const FName& HostGroup) = 0;
-	virtual bool					IsHostGroupOk(const FName& HostGroup) = 0;
-	virtual FHostGroupRegistered&	OnHostGroupRegistered() = 0;
+
+	virtual FIoStatus				RegisterHostGroup(IoStore::FOnDemandRegisterHostGroupArgs&& Args) = 0;
+	virtual bool					IsHostGroupRegistered(const FName& HostGroup) const = 0;
 
 	virtual FIoHttpRequest			CreateRequest(
 										IIoHttpRequestHandle*& First,

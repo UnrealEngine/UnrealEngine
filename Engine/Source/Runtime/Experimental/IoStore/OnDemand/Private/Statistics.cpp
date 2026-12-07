@@ -13,12 +13,12 @@
 #include "HAL/PlatformTime.h"
 #include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
-#include "IasHostGroup.h"
 #include "Internationalization/Internationalization.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Optional.h"
 #include "Logging/StructuredLog.h"
+#include "OnDemandHostGroupRegistry.h"
 #include "OnDemandHttpIoDispatcher.h"
 #include "Templates/Requires.h"
 #include "DownlinkBandwidthAllocatorInterface.h"
@@ -1374,7 +1374,7 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 	// Per install CAS, extended emits usage, writes, reads, analytics totals, peaks, evicted chunk ages
 	// and errors, while condensed emits a single summary line plus errors
 	const int32 NumLinesPerInstallCas = bExtendedInstallCache ? 7 : 2;
-	OutLines.Reset(NumFixedLines + (NumLinesPerInstallCas * EOnDemandInstallCasType::Count) + FHostGroupManager::Get().GetNumHostGroups());
+	OutLines.Reset(NumFixedLines + (NumLinesPerInstallCas * EOnDemandInstallCasType::Count) + FOnDemandHostGroupRegistry::Get().GetNumHostGroups());
 
 	const FBackendStatus* BackendStatus = FOnDemandIoBackendStats::Get()->GetBackendStatus();
 
@@ -1417,41 +1417,54 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 		const bool bExtendedHostGroups = Options.HostGroupDetail == EIaxStatDetail::Extended;
 
 		TArray<FHostGroupStatRow> Rows;
-		Rows.Reserve(FHostGroupManager::Get().GetNumHostGroups());
-
 		int32 NumConnected = 0;
-		int32 NumResolving = 0;
+		int32 NumOnFallback = 0;
 		int32 NumDown = 0;
 
-		FHostGroupManager::Get().ForEachHostGroup([&Rows, &NumConnected, &NumResolving, &NumDown](const FIASHostGroup& HostGroup)
+		FOnDemandHostGroupRegistry::Get().ForEachHostGroup([&Rows, &NumConnected, &NumOnFallback, &NumDown](TConstArrayView<FName> Names, const FOnDemandHostGroup& HostGroup)
 			{
 				FHostGroupStatRow& Row = Rows.AddDefaulted_GetRef();
-				Row.Name = HostGroup.GetName().ToString();
 
-				if (HostGroup.IsConnected())
-				{
-					++NumConnected;
-					Row.bConnected = true;
-					Row.Glyph = TEXT("+");
-					Row.Status = FString::Printf(TEXT("host %d/%d"), HostGroup.GetPrimaryHostIndex() + 1, HostGroup.GetHostUrls().Num());
+				static constexpr int32 MaxNamesLength = 64;
+				static constexpr FStringView Ellipsis = TEXTVIEW("...");
 
-					TStringBuilder<128> UrlText;
-					UrlText << StripUrlScheme(HostGroup.GetPrimaryHostUrl());
-					Row.Url = FString(UrlText.ToView());
-				}
-				else if (HostGroup.IsResolved())
+				TStringBuilder<128> JoinedNames;
+				JoinedNames.Join(Names, TEXT(", "));
+				if (JoinedNames.Len() > MaxNamesLength)
 				{
-					++NumResolving;
-					Row.Glyph = TEXT("~");
-					Row.Status = TEXT("resolving");
-					Row.Type = EIaxStatLineType::Warning;
+					JoinedNames.RemoveSuffix(JoinedNames.Len() - (MaxNamesLength - Ellipsis.Len()));
+					JoinedNames << Ellipsis;
 				}
-				else
+
+				Row.Name = FString(JoinedNames.ToView());
+
+				const int32 PrimaryIndex = HostGroup.GetPrimaryIndex();
+				if (PrimaryIndex == INDEX_NONE)
 				{
 					++NumDown;
 					Row.Glyph = TEXT("!");
 					Row.Status = TEXT("down");
 					Row.Type = EIaxStatLineType::Error;
+					return;
+				}
+
+				Row.Status = FString::Printf(TEXT("host %d/%d"), PrimaryIndex + 1, HostGroup.GetUrls().Num());
+
+				TStringBuilder<128> UrlText;
+				UrlText << StripUrlScheme(HostGroup.GetUrl(PrimaryIndex));
+				Row.Url = FString(UrlText.ToView());
+
+				if (PrimaryIndex == 0)
+				{
+					++NumConnected;
+					Row.bConnected = true;
+					Row.Glyph = TEXT("+");
+				}
+				else
+				{
+					++NumOnFallback;
+					Row.Glyph = TEXT("~");
+					Row.Type = EIaxStatLineType::Warning;
 				}
 			});
 
@@ -1484,7 +1497,7 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 					};
 
 				AppendCount(NumConnected, TEXT("connected"));
-				AppendCount(NumResolving, TEXT("resolving"));
+				AppendCount(NumOnFallback, TEXT("on fallback"));
 				AppendCount(NumDown, TEXT("down"));
 			}
 

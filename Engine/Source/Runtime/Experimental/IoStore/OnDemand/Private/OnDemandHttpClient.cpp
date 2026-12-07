@@ -696,18 +696,18 @@ TIoStatusOr<FMultiEndpointHttpClientResponse> FMultiEndpointHttpClient::Get(FAns
 	return FIoStatus(EIoErrorCode::ReadError, Reason.ToView());
 }
 
-FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse)
+FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(const FSharedOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse)
 {
 	return Get(HostGroup, RelativeUrl, TArray<FIoOffsetAndLength>(), MoveTemp(OnResponse));
 }
 
-FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, TArray<FIoOffsetAndLength>&& ChunkRanges, FOnHttpResponse&& OnResponse)
+FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(const FSharedOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, TArray<FIoOffsetAndLength>&& ChunkRanges, FOnHttpResponse&& OnResponse)
 {
 	return Get(HostGroup, RelativeUrl, MoveTemp(ChunkRanges), TArray<FAnsiString>(), EMultiEndpointRequestFlags::None, MoveTemp(OnResponse));
 }
 
 FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(
-	const FOnDemandHostGroup& HostGroup,
+	const FSharedOnDemandHostGroup& HostGroup,
 	FAnsiStringView RelativeUrl,
 	TArray<FIoOffsetAndLength>&& ChunkRanges,
 	TArray<FAnsiString>&& Headers,
@@ -724,6 +724,7 @@ FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(
 		.RequestHeaders	= MoveTemp(Headers),
 		.RelativeUrl	= FAnsiString(RelativeUrl),
 		.Ranges			= MoveTemp(SortedRanged),
+		.HostGroup		= HostGroup,
 		.Connection		= Connection,
 		.StartTime		= FPlatformTime::Cycles64(),
 		.Host			= Connection.CurrentHost,
@@ -797,13 +798,24 @@ void FMultiEndpointHttpClient::UpdateConnections()
 	{
 		check(Connection.IsValid());
 
-		Connection->CurrentHost = Connection->HostGroup.PrimaryHostIndex();
+		/**
+		 * A connection whose host group has been released is kept rather than removed. The event loop can still
+		 * reference its connection pools through idle keep-alive sockets, so destroying them here would leave the
+		 * loop pointing at freed hosts.
+		 */
+		const FSharedOnDemandHostGroup HostGroup = Connection->HostGroup.Pin();
+		if (HostGroup.IsValid() == false)
+		{
+			continue;
+		}
+
+		Connection->CurrentHost = HostGroup->GetPrimaryIndex();
 
 		if (Connection->CurrentHost != INDEX_NONE)
 		{
 			if (Connection->Pools[Connection->CurrentHost].IsValid() == false)
 			{
-				Connection->Pools[Connection->CurrentHost] = CreateConnection(Connection->HostGroup.PrimaryHost());
+				Connection->Pools[Connection->CurrentHost] = CreateConnection(HostGroup->GetUrl(Connection->CurrentHost));
 			}
 		}
 	}
@@ -859,7 +871,7 @@ FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(F
 		return 0;
 	}
 
-	check(Request.Connection.HostGroup.IsEmpty() == false);
+	check(Request.HostGroup.IsValid());
 	check(Request.Connection.Pools[Request.Connection.CurrentHost].IsValid());
 
 	FAnsiStringView Url				= Request.RelativeUrl;
@@ -1113,7 +1125,7 @@ void FMultiEndpointHttpClient::RetryRequest(FRequest&& Request)
 	// Try a different host URL after the first retry
 	if (Request.RetryCount > 0 && Request.Host == Request.Connection.CurrentHost)
 	{
-		FAnsiStringView HostUrl = Request.Connection.HostGroup.CycleHost(Connection.CurrentHost);
+		FAnsiStringView HostUrl = Request.HostGroup->CycleHost(Connection.CurrentHost);
 		if (Connection.Pools[Connection.CurrentHost].IsValid() == false)
 		{
 			Connection.Pools[Connection.CurrentHost] = CreateConnection(HostUrl);
@@ -1265,12 +1277,13 @@ TUniquePtr<HTTP::FConnectionPool> FMultiEndpointHttpClient::CreateConnection(FAn
 	return MakeUnique<HTTP::FConnectionPool>(Params);
 }
 
-FMultiEndpointHttpClient::FConnection& FMultiEndpointHttpClient::GetConnection(const FOnDemandHostGroup& HostGroup)
+FMultiEndpointHttpClient::FConnection& FMultiEndpointHttpClient::GetConnection(const FSharedOnDemandHostGroup& HostGroup)
 {
 	for (TUniquePtr<FConnection>& Conn : Connections)
 	{
 		check(Conn.IsValid());
-		if (Conn->HostGroup == HostGroup)
+		// An expired connection could match a new host group allocated at the same address
+		if (Conn->HostGroup.IsValid() && Conn->HostGroup.HasSameObject(HostGroup.Get()))
 		{
 			return *Conn;
 		}
@@ -1281,34 +1294,20 @@ FMultiEndpointHttpClient::FConnection& FMultiEndpointHttpClient::GetConnection(c
 			.HostGroup = HostGroup,
 		});
 
-	Conn.Pools.SetNum(HostGroup.Hosts().Num());
-	Conn.CurrentHost = HostGroup.PrimaryHostIndex();
+	Conn.Pools.SetNum(HostGroup->GetUrls().Num());
+	Conn.CurrentHost = HostGroup->GetPrimaryIndex();
 
 	if (Conn.CurrentHost != INDEX_NONE)
 	{
-		Conn.Pools[Conn.CurrentHost] = CreateConnection(HostGroup.PrimaryHost());
+		Conn.Pools[Conn.CurrentHost] = CreateConnection(HostGroup->GetUrl(Conn.CurrentHost));
 	}
 
 	return Conn;
 }
 
-FMultiEndpointHttpClient::FConnection* FMultiEndpointHttpClient::FindConnection(const FOnDemandHostGroup& HostGroup)
-{
-	for (TUniquePtr<FConnection>& Conn : Connections)
-	{
-		check(Conn.IsValid());
-		if (Conn->HostGroup == HostGroup)
-		{
-			return Conn.Get();
-		}
-	}
-
-	return nullptr;
-}
-
 uint32 FMultiEndpointHttpClient::GetRetryLimitForRequest(const FRequest& Request) const
 {
-	return Config.MaxRetryCount == -1 ? Request.Connection.HostGroup.Hosts().Num() : Config.MaxRetryCount;
+	return Config.MaxRetryCount == -1 ? Request.HostGroup->GetUrls().Num() : Config.MaxRetryCount;
 }
 
 void FMultiEndpointHttpClient::Log(const FMultiEndpointHttpClientResponse& Response, const FRequest& Request) const
@@ -1348,7 +1347,7 @@ void FMultiEndpointHttpClient::Log(const FMultiEndpointHttpClientResponse& Respo
 		DurationMs,
 		Size,
 		CDNCacheStatusToString(Request.CDNCacheStatus),
-		WriteToString<512>(Request.Connection.HostGroup.Host(Request.Host), Request.RelativeUrl).ToString(),
+		WriteToString<512>(Request.HostGroup->GetUrl(Request.Host), Request.RelativeUrl).ToString(),
 		Request.RetryCount,
 		GetRetryLimitForRequest(Request),
 		*Reason
