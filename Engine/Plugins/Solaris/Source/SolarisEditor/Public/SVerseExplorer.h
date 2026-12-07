@@ -163,6 +163,9 @@ private:
 	/** Core rename logic without confirmation dialogs. Returns true on success. */
 	bool ExecuteRename(const TSharedPtr<FVerseExplorerItem>& Item, const FString& NewName);
 
+	/** Disk path Item gets when renamed to NewName. Keeps extension. */
+	static FString GetRenamedDiskPath(const TSharedPtr<FVerseExplorerItem>& Item, const FString& NewName);
+
 	/** Core move logic (no confirmation). Moves Item into DestDir. Returns true on success. */
 	bool ExecuteMove(const TSharedPtr<FVerseExplorerItem>& Item, const TSharedPtr<FVerseExplorerItem>& DestDir);
 
@@ -183,6 +186,9 @@ private:
 
 	/** Returns true if Source can be moved (or copied) into DestDir; otherwise sets OutReason. */
 	bool CanMoveItemInto(const TSharedPtr<FVerseExplorerItem>& Source, const TSharedPtr<FVerseExplorerItem>& DestDir, FText& OutReason) const;
+
+	/** Returns true if Item can be renamed to NewName, or can be renamed at all if NewName is empty; otherwise sets OutReason. */
+	bool CanRenameItem(const TSharedPtr<FVerseExplorerItem>& Item, const FString& NewName, FText& OutReason) const;
 
 	/** Shows the "moving/renaming breaks Verse references" confirmation. Returns true if the user confirmed. */
 	bool ConfirmVersePathBreakingChange();

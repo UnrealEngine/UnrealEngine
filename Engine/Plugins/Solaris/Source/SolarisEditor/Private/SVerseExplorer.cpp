@@ -17,6 +17,7 @@
 #include "ISourceControlRevision.h"
 #include "Misc/PackageName.h"
 #include "Misc/PackagePath.h"
+#include "Misc/PathViews.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Widgets/Images/SImage.h"
@@ -29,6 +30,8 @@
 #include "SolEditorSettings.h"
 #include "ISolarisEditorModule.h"
 #include "SourceControlOperations.h"
+#include "ULangUEUtils.h"
+#include "uLang/SourceProject/SourceFileProject.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVerseExplorer, Log, All);
 
@@ -1020,11 +1023,13 @@ TSharedPtr<SWidget> SVerseExplorer::OnContextMenuOpening()
 			FUIAction(FExecuteAction::CreateSP(this, &SVerseExplorer::ContextMenu_OpenWithDefaultEditor, Item)));
 	}
 
+	FText RenameReason;
+	const bool bCanRename = CanRenameItem(Item, FString(), RenameReason);
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("Rename", "Rename"),
-		LOCTEXT("RenameTooltip", "Rename this item"),
+		bCanRename ? LOCTEXT("RenameTooltip", "Rename this item") : RenameReason,
 		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateSP(this, &SVerseExplorer::ContextMenu_Rename, Item)));
+		FUIAction(FExecuteAction::CreateSP(this, &SVerseExplorer::ContextMenu_Rename, Item), FCanExecuteAction::CreateLambda([bCanRename]() { return bCanRename; })));
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("Delete", "Delete"),
 		LOCTEXT("DeleteTooltip", "Delete this item"),
@@ -1359,7 +1364,8 @@ void SVerseExplorer::ContextMenu_CreateModule(TSharedPtr<FVerseExplorerItem> Par
 
 void SVerseExplorer::ContextMenu_Rename(TSharedPtr<FVerseExplorerItem> Item)
 {
-	if (!Item.IsValid())
+	FText Reason;
+	if (!CanRenameItem(Item, FString(), Reason))
 	{
 		return;
 	}
@@ -1396,8 +1402,18 @@ void SVerseExplorer::OnRenameCommitted(const FText& NewText, ETextCommit::Type C
 	}
 
 	const FString NewName = NewText.ToString().TrimStartAndEnd();
-	if (NewName.IsEmpty() || NewName == PinnedItem->DisplayName)
+	// Unchanged, also when the extension was left out. Compared case-sensitively, so a case-only rename gets
+	// CanRenameItem's reason rather than nothing.
+	if (NewName.IsEmpty() || GetRenamedDiskPath(PinnedItem, NewName).Equals(PinnedItem->DiskPath, ESearchCase::CaseSensitive))
 	{
+		return;
+	}
+
+	// Before the warning, which is pointless for a name that can't be used.
+	FText Reason;
+	if (!CanRenameItem(PinnedItem, NewName, Reason))
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, Reason, LOCTEXT("RenameFailedTitle", "Rename"));
 		return;
 	}
 
@@ -1428,28 +1444,33 @@ bool SVerseExplorer::ExecuteRename(const TSharedPtr<FVerseExplorerItem>& Item, c
 		return false;
 	}
 
-	const FString OldDiskPath = Item->DiskPath;
-	const FString ParentDir = FPaths::GetPath(OldDiskPath);
-	FString NewDiskPath;
+	return PerformItemMove(Item, GetRenamedDiskPath(Item, NewName));
+}
+
+FString SVerseExplorer::GetRenamedDiskPath(const TSharedPtr<FVerseExplorerItem>& Item, const FString& NewName)
+{
+	const FStringView OldDiskPath = Item->DiskPath;
+	FString NewDiskPath(FPathViews::GetPath(OldDiskPath));
 
 	if (Item->IsFile())
 	{
 		// Preserve the original extension
-		const FString Extension = FPaths::GetExtension(OldDiskPath, /*bIncludeDot=*/true);
-		FString BaseName = NewName;
+		const FStringView Extension = FPathViews::GetExtension(OldDiskPath, /*bIncludeDot=*/true);
+		FStringView BaseName = NewName;
 		// Strip extension if user typed it
 		if (BaseName.EndsWith(Extension))
 		{
 			BaseName.LeftChopInline(Extension.Len());
 		}
-		NewDiskPath = ParentDir / BaseName + Extension;
+		NewDiskPath /= BaseName;
+		NewDiskPath += Extension;
 	}
 	else
 	{
-		NewDiskPath = ParentDir / NewName;
+		NewDiskPath /= NewName;
 	}
 
-	return PerformItemMove(Item, NewDiskPath);
+	return NewDiskPath;
 }
 
 bool SVerseExplorer::ExecuteMove(const TSharedPtr<FVerseExplorerItem>& Item, const TSharedPtr<FVerseExplorerItem>& DestDir)
@@ -1632,6 +1653,73 @@ TSharedPtr<FVerseExplorerItem> SVerseExplorer::ResolveDropTargetDir(const TShare
 		return Target;
 	}
 	return Target->Parent.Pin();
+}
+
+bool SVerseExplorer::CanRenameItem(const TSharedPtr<FVerseExplorerItem>& Item, const FString& NewName, FText& OutReason) const
+{
+	if (!Item.IsValid())
+	{
+		OutReason = LOCTEXT("RenameInvalidItem", "Invalid item.");
+		return false;
+	}
+
+	// Like for moves, roots (project/content-dir) and read-only items can't be renamed.
+	if (Item->bIsContentRoot || Item->ItemType == EVerseExplorerItemType::ProjectRoot || Item->bIsReadOnly)
+	{
+		OutReason = LOCTEXT("RenameNotRenamable", "This item can't be renamed.");
+		return false;
+	}
+
+	if (NewName.IsEmpty())
+	{
+		return true;
+	}
+
+	// A rename keeps the item in its folder; moving it takes a move.
+	if (NewName.Contains(TEXT("/")) || NewName.Contains(TEXT("\\")) || NewName == TEXT(".") || NewName == TEXT(".."))
+	{
+		OutReason = LOCTEXT("RenameNotAName", "A name can't contain path separators or be \".\" or \"..\".");
+		return false;
+	}
+	if (!FPaths::ValidatePath(NewName, &OutReason))
+	{
+		return false;
+	}
+
+	// The names the compiler accepts, see CSourceFileProject: a folder is a module, and a Verse file a snippet.
+	const FString NewDiskPath = GetRenamedDiskPath(Item, NewName);
+	const FString NewFileName = FPaths::GetCleanFilename(NewDiskPath);
+	const uLang::CUTF8String NewFileNameULang = FULangConversionUtils::FStringToULangStr(NewFileName);
+	if (!Item->IsFile())
+	{
+		if (!uLang::CSourceFileProject::IsValidModuleName(NewFileNameULang.ToStringView()))
+		{
+			OutReason = FText::Format(LOCTEXT("RenameInvalidModuleName", "'{0}' isn't a valid module name. It has to start with a letter or an underscore and may only contain letters, digits and underscores."),
+				FText::FromString(NewFileName));
+			return false;
+		}
+	}
+	else if (NewFileName.EndsWith(TEXT(".verse")))
+	{
+		if (!uLang::CSourceFileProject::IsValidSnippetFileName(NewFileNameULang.ToStringView()))
+		{
+			OutReason = FText::Format(LOCTEXT("RenameInvalidVerseFileName", "'{0}' isn't a valid Verse file name."), FText::FromString(NewFileName));
+			return false;
+		}
+	}
+
+	// PerformItemMove refuses any existing destination, which on a case-insensitive file system includes the item itself.
+	if (FPaths::IsSamePath(NewDiskPath, Item->DiskPath))
+	{
+		OutReason = LOCTEXT("RenameCaseOnly", "A rename can't only change the letter case of a name.");
+		return false;
+	}
+	if (FPaths::FileExists(NewDiskPath) || IFileManager::Get().DirectoryExists(*NewDiskPath))
+	{
+		OutReason = FText::Format(LOCTEXT("RenameNameCollision", "'{0}' already exists in this folder."), FText::FromString(NewFileName));
+		return false;
+	}
+	return true;
 }
 
 bool SVerseExplorer::CanMoveItemInto(const TSharedPtr<FVerseExplorerItem>& Source, const TSharedPtr<FVerseExplorerItem>& DestDir, FText& OutReason) const
