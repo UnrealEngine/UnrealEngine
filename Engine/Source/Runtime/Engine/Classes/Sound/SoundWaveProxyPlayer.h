@@ -390,6 +390,7 @@ private:
 	int32 LoopEndFrameIndex = -1;
 	bool bRequiresResampling = false;
 	bool bHasNearlyFinished = false;
+	bool bLoopWrapFailed = false;
 
 	static constexpr float MinLoopDurationSeconds = 0.05f;
 	static constexpr float MinSpeed = 0.01f;

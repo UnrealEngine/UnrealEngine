@@ -42,6 +42,7 @@ bool FSoundWaveProxyPlayer::SetSoundWave(const TSharedRef<const FSoundWaveData>&
 	SetLoop(bIsLooping, CurrentLoopStartTime, CurrentLoopDuration);
 	bFallbackSeekMethodWarningLogged = false;
 	bHasNearlyFinished = false;
+	bLoopWrapFailed = false;
 	SortedCuePoints = SoundWaveDataPtr->GetCuePointsAndLoopRegions();
 	Algo::SortBy(SortedCuePoints, &FSoundWaveCuePoint::FramePosition);
 
@@ -128,6 +129,7 @@ void FSoundWaveProxyPlayer::Reset(const FSettings& NewSettings)
 	bRequiresResampling = false;
 	bFallbackSeekMethodWarningLogged = false;
 	bHasNearlyFinished = false;
+	bLoopWrapFailed = false;
 
 	SampleRate = -1.0f;
 	NumChannels = -1;
@@ -282,8 +284,20 @@ void FSoundWaveProxyPlayer::GenerateSourceEventsInternal(int32 InSourceStartFram
 void FSoundWaveProxyPlayer::RenderMultiChannelAudio(int32 BlockFrameIndex, Audio::FMultichannelBufferView& OutMultiChannelAudio, TArray<FSourceEvent>& OutEvents)
 {
 	const int32 NumFrames = Audio::GetMultichannelBufferNumFrames(OutMultiChannelAudio);
+	const bool bWasFinished = IsFinished();
+	const int32 FirstEventIndex = OutEvents.Num();
 	GenerateSourceEvents(BlockFrameIndex, NumFrames, OutEvents);
 	RenderMultiChannelAudio(OutMultiChannelAudio);
+
+	if (bLoopWrapFailed && !bWasFinished)
+	{
+		const FSourceEvent* FailedLoopEvent = MakeConstArrayView(OutEvents).RightChop(FirstEventIndex).FindByPredicate([](const FSourceEvent& Event)
+		{
+			return Event.Type == FSourceEvent::Loop;
+		});
+		const int32 FinishedOutputFrameIndex = FailedLoopEvent ? FailedLoopEvent->OutputFrameIndex : BlockFrameIndex;
+		OutEvents.Add(FSourceEvent(FSourceEvent::OnFinished, SourceFrameIndex, FinishedOutputFrameIndex));
+	}
 }
 
 void FSoundWaveProxyPlayer::RenderMultiChannelAudio(const Audio::FMultichannelBufferView& OutMultiChannelAudio)
@@ -393,9 +407,11 @@ int32 FSoundWaveProxyPlayer::GenerateSourceAudio(TArrayView<float> OutAudio)
 		return NumFramesGenerated;
 	}
 
-	if (SourceFrameIndex >= LoopEndFrameIndex)
+	if (SourceFrameIndex >= LoopEndFrameIndex && !SeekToFrame(LoopStartFrameIndex))
 	{
-		SeekToFrame(LoopStartFrameIndex);
+		bLoopWrapFailed = true;
+		FMemory::Memset(OutAudio.GetData(), 0, OutAudio.Num() * sizeof(float));
+		return 0;
 	}
 
 	bool bLoopingThisChunk = (SourceFrameIndex + NumFramesRequested) > LoopEndFrameIndex;
@@ -415,9 +431,11 @@ int32 FSoundWaveProxyPlayer::GenerateSourceAudio(TArrayView<float> OutAudio)
 		GenerateSourceAudioInternal(OutAudio.Slice(SampleOffset, NumSamples));
 		SampleOffset += NumSamples;
 		NumFramesRemaining -= NumFrames;
-		if (NumFramesRemaining > 0)
+		if (NumFramesRemaining > 0 && !SeekToFrame(LoopStartFrameIndex))
 		{
-			SeekToFrame(LoopStartFrameIndex);
+			bLoopWrapFailed = true;
+			FMemory::Memset(OutAudio.GetData() + SampleOffset, 0, (OutAudio.Num() - SampleOffset) * sizeof(float));
+			break;
 		}
 	}
 	return NumFramesRequested;
@@ -591,6 +609,11 @@ bool FSoundWaveProxyPlayer::IsFinished() const
 	if (!SoundWaveDataPtr)
 	{
 		return false;
+	}
+
+	if (bLoopWrapFailed)
+	{
+		return true;
 	}
 
 	if (bIsLooping)
