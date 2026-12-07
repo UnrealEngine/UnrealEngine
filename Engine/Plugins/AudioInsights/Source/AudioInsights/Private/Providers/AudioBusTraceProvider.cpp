@@ -453,6 +453,25 @@ namespace UE::Audio::Insights
 	{
 		using namespace FAudioBusTraceProviderPrivate;
 
+		// We are about to load all assets via softobject path below so kick of async 
+		// loads for all assets beforehand so they are ready when we need them
+		if (!IsGarbageCollecting())
+		{
+			TArray<int32> LoadRequestIds;
+			for (const FString& AssetPath : InAssetPaths)
+			{
+				const FSoftObjectPath SoftPath(AssetPath);
+				if (!SoftPath.IsNull() && SoftPath.ResolveObject() == nullptr)
+				{
+					LoadRequestIds.Add(LoadPackageAsync(SoftPath.GetLongPackageName()));
+				}
+			}
+			if (!LoadRequestIds.IsEmpty())
+			{
+				FlushAsyncLoading(LoadRequestIds);
+			}
+		}
+
 		for (const FString& AssetPath : InAssetPaths)
 		{
 			const TObjectPtr<UAudioBus> AudioBus = ResolveAudioBusFromPath(AssetPath);
