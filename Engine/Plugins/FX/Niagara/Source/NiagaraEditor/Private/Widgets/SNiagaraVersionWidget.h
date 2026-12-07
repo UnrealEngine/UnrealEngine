@@ -90,7 +90,7 @@ private:
 	FText FormatVersionLabel(const FNiagaraAssetVersion& Version) const;
 	TSharedRef<ITableRow> HandleVersionViewGenerateRow(TSharedRef<FNiagaraAssetVersion> Item, const TSharedRef<STableViewBase>& OwnerTable);
 	void OnActionSelected(const TArray<TSharedPtr<FEdGraphSchemaAction>>& SelectedActions, ESelectInfo::Type InSelectionType);
-	TSharedRef<SWidget> GetVersionSelectionHeaderWidget(TSharedRef<SWidget> RowWidget, int32 SectionID);
+	TSharedRef<SWidget> GetVersionSelectionHeaderWidget();
 	void CollectAllVersionActions(FGraphActionListBuilderBase& OutAllActions);
 	void VersionInListSelected(FNiagaraAssetVersion SelectedVersion);
 	static TSharedRef<SExpanderArrow> CreateCustomActionExpander(const FCustomExpanderData& ActionMenuData);

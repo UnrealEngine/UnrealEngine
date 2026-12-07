@@ -2,6 +2,7 @@
 
 #include "SNiagaraVersionWidget.h"
 
+#include "AssetOperations/NiagaraVersionAssetOperations.h"
 #include "AssetToolsModule.h"
 #include "DetailLayoutBuilder.h"
 #include "Editor.h"
@@ -19,6 +20,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
@@ -97,14 +99,11 @@ void SNiagaraVersionWidget::Construct(const FArguments& InArgs, FNiagaraVersione
 	SAssignNew(VersionListWidget, SGraphActionMenu)
 	    .OnActionSelected(this, &SNiagaraVersionWidget::OnActionSelected)
 		.OnCollectAllActions(this, &SNiagaraVersionWidget::CollectAllVersionActions)
-	    .OnCollectStaticSections_Lambda([](TArray<int32>& StaticSectionIDs) {StaticSectionIDs.Add(1);})
-	    .OnGetSectionTitle_Lambda([](int32) {return LOCTEXT("NiagaraVersionManagementTitle", "Versions");})
 	    .AutoExpandActionMenu(true)
 	    .ShowFilterTextBox(false)
 	    .OnCreateCustomRowExpander_Static(&SNiagaraVersionWidget::CreateCustomActionExpander)
 	    .UseSectionStyling(true)
 		.AlphaSortItems(false)
-	    .OnGetSectionWidget(this, &SNiagaraVersionWidget::GetVersionSelectionHeaderWidget)
 		.OnContextMenuOpening(this, &SNiagaraVersionWidget::OnVersionContextMenuOpening)
 	    .OnCreateWidgetForAction_Lambda([](const FCreateWidgetForActionData* InData)
 	    {
@@ -165,6 +164,18 @@ void SNiagaraVersionWidget::Construct(const FArguments& InArgs, FNiagaraVersione
 		            .AutoWidth()
 		            [
 		                SNew(SVerticalBox)
+
+		                // A plain header rather than an action menu section, which collapses the list when clicked.
+		                + SVerticalBox::Slot()
+		                .AutoHeight()
+		                [
+		                    SNew(SBox)
+		                    .MaxDesiredWidth(200)
+		                    .MinDesiredWidth(200)
+		                    [
+		                        GetVersionSelectionHeaderWidget()
+		                    ]
+		                ]
 
 		                // version list
 		                + SVerticalBox::Slot()
@@ -369,29 +380,44 @@ int32 SNiagaraVersionWidget::GetDetailWidgetIndex() const
 
 FReply SNiagaraVersionWidget::EnableVersioning()
 {
+	UObject* Asset = GetVersionedUObject();
 	FScopedTransaction Transaction(LOCTEXT("EnableVersioning", "Enable versioning"));
-	VersionedObject->EnableVersioning();
+	if (Asset == nullptr || !UE::Niagara::AssetOperations::EnableVersioning(*Asset, false))
+	{
+		Transaction.Cancel();
+		return FReply::Handled();
+	}
 	OnVersionDataChanged.ExecuteIfBound(nullptr, SelectedVersion);
-	
+
 	return FReply::Handled();
 }
 
 bool SNiagaraVersionWidget::CanExecuteDeleteAction(FNiagaraAssetVersion AssetVersion)
 {
-	return AssetVersion != VersionedObject->GetExposedVersion() && (AssetVersion.MajorVersion != 1 || AssetVersion.MinorVersion != 0);
+	const UObject* Asset = GetVersionedUObject();
+	FText Reason;
+	return Asset != nullptr && UE::Niagara::AssetOperations::CanDeleteVersion(*Asset, AssetVersion.VersionGuid, Reason);
 }
 
 bool SNiagaraVersionWidget::CanExecuteExposeAction(FNiagaraAssetVersion AssetVersion)
 {
-	return AssetVersion != VersionedObject->GetExposedVersion();
+	const UObject* Asset = GetVersionedUObject();
+	FText Reason;
+	return Asset != nullptr && UE::Niagara::AssetOperations::CanExposeVersion(*Asset, AssetVersion.VersionGuid, Reason);
 }
 
 void SNiagaraVersionWidget::ExecuteDeleteAction(FNiagaraAssetVersion AssetVersion)
 {
+	UObject* Asset = GetVersionedUObject();
+	FText Reason;
+	if (Asset == nullptr || !UE::Niagara::AssetOperations::CanDeleteVersion(*Asset, AssetVersion.VersionGuid, Reason))
+	{
+		return;
+	}
 	FScopedTransaction Transaction(LOCTEXT("DeleteVersion", "Delete version"));
 	OnChangeToVersion.ExecuteIfBound(VersionedObject->GetExposedVersion().VersionGuid);
-	VersionedObject->DeleteVersion(AssetVersion.VersionGuid);
-	
+	UE::Niagara::AssetOperations::DeleteVersion(*Asset, AssetVersion.VersionGuid, false);
+
 	VersionListWidget->RefreshAllActions(true);
 	VersionInListSelected(VersionedObject->GetExposedVersion());
 	OnVersionDataChanged.ExecuteIfBound(nullptr, SelectedVersion);
@@ -399,8 +425,13 @@ void SNiagaraVersionWidget::ExecuteDeleteAction(FNiagaraAssetVersion AssetVersio
 
 void SNiagaraVersionWidget::ExecuteExposeAction(FNiagaraAssetVersion AssetVersion)
 {
+	UObject* Asset = GetVersionedUObject();
 	FScopedTransaction Transaction(LOCTEXT("ExposeVersion", "Expose version"));
-	VersionedObject->ExposeVersion(AssetVersion.VersionGuid);
+	if (Asset == nullptr || !UE::Niagara::AssetOperations::ExposeVersion(*Asset, AssetVersion.VersionGuid, false))
+	{
+		Transaction.Cancel();
+		return;
+	}
 
 	VersionListWidget->RefreshAllActions(true);
 	VersionInListSelected(AssetVersion);
@@ -429,40 +460,61 @@ void SNiagaraVersionWidget::OnActionSelected(const TArray<TSharedPtr<FEdGraphSch
 	}
 }
 
-TSharedRef<SWidget> SNiagaraVersionWidget::GetVersionSelectionHeaderWidget(TSharedRef<SWidget>, int32)
+TSharedRef<SWidget> SNiagaraVersionWidget::GetVersionSelectionHeaderWidget()
 {
-	// creates the add version button
-	return SNew(SComboButton)
-        .ButtonStyle(FAppStyle::Get(), "RoundButton")
-        .ForegroundColor(FAppStyle::GetSlateColor("DefaultForeground"))
-        .ContentPadding(FMargin(2, 0))
-        .OnGetMenuContent(this, &SNiagaraVersionWidget::OnGetAddVersionMenu)
-        .HAlign(HAlign_Center)
-        .VAlign(VAlign_Center)
-        .HasDownArrow(false)
-        .ButtonContent()
-        [
-            SNew(SHorizontalBox)
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
+		.Padding(FMargin(8.0f, 5.0f, 5.0f, 5.0f))
+		[
+			SNew(SHorizontalBox)
 
-            + SHorizontalBox::Slot()
-            .AutoWidth()
-            .Padding(FMargin(0, 1))
-            [
-                SNew(SImage)
-                .Image(FAppStyle::GetBrush("Plus"))
-            ]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("NiagaraVersionManagementTitle", "Versions"))
+				.TransformPolicy(ETextTransformPolicy::ToUpper)
+				.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
+			]
 
-            + SHorizontalBox::Slot()
-            .VAlign(VAlign_Center)
-            .AutoWidth()
-            .Padding(FMargin(2,0,0,0))
-            [
-                SNew(STextBlock)
-                .Font(IDetailLayoutBuilder::GetDetailFontBold())
-                .Text(LOCTEXT("NiagaraVersionManagementAdd", "Add version"))
-                .ShadowOffset(FVector2D(1,1))
-            ]
-        ];
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Right)
+			[
+				SNew(SComboButton)
+				.ButtonStyle(FAppStyle::Get(), "RoundButton")
+				.ForegroundColor(FAppStyle::GetSlateColor("DefaultForeground"))
+				.ContentPadding(FMargin(2, 0))
+				.OnGetMenuContent(this, &SNiagaraVersionWidget::OnGetAddVersionMenu)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.HasDownArrow(false)
+				.ButtonContent()
+				[
+					SNew(SHorizontalBox)
+
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(FMargin(0, 1))
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Plus"))
+					]
+
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(FMargin(2,0,0,0))
+					[
+						SNew(STextBlock)
+						.Font(IDetailLayoutBuilder::GetDetailFontBold())
+						.Text(LOCTEXT("NiagaraVersionManagementAdd", "Add version"))
+						.ShadowOffset(FVector2D(1,1))
+					]
+				]
+			]
+		];
 }
 
 void SNiagaraVersionWidget::CollectAllVersionActions(FGraphActionListBuilderBase& OutAllActions)
@@ -473,7 +525,7 @@ void SNiagaraVersionWidget::CollectAllVersionActions(FGraphActionListBuilderBase
 		FText MenuDesc = FormatVersionLabel(Version);
 		FText Tooltip;
 		auto ExecAction = FNiagaraMenuAction::FOnExecuteStackAction::CreateSP(this, &SNiagaraVersionWidget::VersionInListSelected, Version);
-		TSharedPtr<FNiagaraMenuAction> Action = MakeShared<FNiagaraVersionMenuAction>(FText(), MenuDesc, Tooltip, 0, FText(), ExecAction, 1, Version);
+		TSharedPtr<FNiagaraMenuAction> Action = MakeShared<FNiagaraVersionMenuAction>(FText(), MenuDesc, Tooltip, 0, FText(), ExecAction, 0, Version);
 		OutAllActions.AddAction(Action);
 	}
 }
@@ -501,9 +553,14 @@ void SNiagaraVersionWidget::VersionInListSelected(FNiagaraAssetVersion InSelecte
 
 void SNiagaraVersionWidget::AddNewMajorVersion()
 {
+	UObject* Asset = GetVersionedUObject();
 	FScopedTransaction Transaction(LOCTEXT("AddMajorVersion", "Add major version"));
 	FNiagaraAssetVersion LatestVersion = VersionedObject->GetAllAvailableVersions().Last();
-	FGuid NewVersion = VersionedObject->AddNewVersion(LatestVersion.MajorVersion + 1, 0);
+	const FGuid NewVersion = Asset != nullptr ? UE::Niagara::AssetOperations::AddVersion(*Asset, LatestVersion.MajorVersion + 1, 0, false) : FGuid();
+	if (!NewVersion.IsValid())
+	{
+		return;
+	}
 
 	VersionListWidget->RefreshAllActions(true);
 	
@@ -517,9 +574,14 @@ void SNiagaraVersionWidget::AddNewMajorVersion()
 
 void SNiagaraVersionWidget::AddNewMinorVersion()
 {
+	UObject* Asset = GetVersionedUObject();
 	FScopedTransaction Transaction(LOCTEXT("AddMinorVersion", "Add minor version"));
 	FNiagaraAssetVersion LatestVersion = VersionedObject->GetAllAvailableVersions().Last();
-	FGuid NewVersion = VersionedObject->AddNewVersion(LatestVersion.MajorVersion, LatestVersion.MinorVersion + 1);
+	const FGuid NewVersion = Asset != nullptr ? UE::Niagara::AssetOperations::AddVersion(*Asset, LatestVersion.MajorVersion, LatestVersion.MinorVersion + 1, false) : FGuid();
+	if (!NewVersion.IsValid())
+	{
+		return;
+	}
 
 	VersionListWidget->RefreshAllActions(true);
 	
