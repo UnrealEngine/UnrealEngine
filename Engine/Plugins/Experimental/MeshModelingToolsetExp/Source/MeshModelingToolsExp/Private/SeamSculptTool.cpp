@@ -202,6 +202,20 @@ void USeamSculptTool::OnEndDrag(const FRay& Ray)
 	CaptureState = EActiveCaptureState::NoState;
 }
 
+void USeamSculptTool::OnCancelDrag()
+{
+	UBaseBrushTool::OnCancelDrag();
+
+	// an interrupted draw discards the in-progress path and leaves no open transaction
+	if (CaptureState == EActiveCaptureState::DrawNewPath)
+	{
+		CurDrawPath.Reset();
+		LongTransactions.Close(GetToolManager());
+	}
+
+	CaptureState = EActiveCaptureState::NoState;
+}
+
 bool USeamSculptTool::OnUpdateHover(const FInputDeviceRay& DevicePos)
 {
 	bool bHit = UDynamicMeshBrushTool::OnUpdateHover(DevicePos);

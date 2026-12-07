@@ -505,9 +505,33 @@ void UMeshGroupPaintTool::OnEndStroke()
 void UMeshGroupPaintTool::OnCancelStroke()
 {
 	GetActiveBrushOp()->CancelStroke();
-	ActiveGroupEditBuilder.Reset();
-	ActiveLabelEditBuilder.Reset();
 	bDrawGroupsDataValid = false;
+
+	// an interrupted stroke rolls back its painted groups the way undo would and leaves no change record or
+	// open transaction; close only a stroke this tool opened, since a cancel can arrive without a begin (missed hit test)
+	if (ActiveGroupEditBuilder || ActiveLabelEditBuilder)
+	{
+		WaitForPendingUndoRedoUpdate();
+		if (ActiveLabelEditBuilder)
+		{
+			TUniquePtr<FDynamicMeshTriangleLabelEdit> LabelEdit = ActiveLabelEditBuilder->ExtractResult();
+			if (LabelEdit && !LabelEdit->Triangles.IsEmpty())
+			{
+				FMeshTriangleLabelChange(MoveTemp(LabelEdit)).Revert(DynamicMeshComponent);
+			}
+		}
+		else
+		{
+			TUniquePtr<FDynamicMeshGroupEdit> GroupEdit = ActiveGroupEditBuilder->ExtractResult();
+			if (GroupEdit && !GroupEdit->Triangles.IsEmpty())
+			{
+				FMeshPolygroupChange(MoveTemp(GroupEdit)).Revert(DynamicMeshComponent);
+			}
+		}
+		ActiveGroupEditBuilder.Reset();
+		ActiveLabelEditBuilder.Reset();
+		LongTransactions.Close(GetToolManager());
+	}
 }
 
 

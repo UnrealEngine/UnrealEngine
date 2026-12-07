@@ -3080,6 +3080,28 @@ void USkinWeightsPaintTool::OnEndDrag(const FRay& Ray)
 	}
 }
 
+void USkinWeightsPaintTool::OnCancelDrag()
+{
+	UDynamicMeshBrushTool::OnCancelDrag();
+
+	bInvertStroke = false;
+	bStampPending = false;
+
+	// an interrupted stroke rolls back its weight edits and leaves no change record or open transaction
+	if (ActiveChange)
+	{
+		if (ActiveChange->HasEdits())
+		{
+			ActiveChange->Close(this);
+			ActiveChange->Revert(this);
+		}
+		ActiveChange = nullptr;
+		// always sync: the per-stroke falloff buffer advances even when no edits were recorded
+		Weights.SyncWeightBuffers();
+		LongTransactions.Close(GetToolManager());
+	}
+}
+
 bool USkinWeightsPaintTool::OnUpdateHover(const FInputDeviceRay& DevicePos)
 {
 	UDynamicMeshBrushTool::OnUpdateHover(DevicePos);

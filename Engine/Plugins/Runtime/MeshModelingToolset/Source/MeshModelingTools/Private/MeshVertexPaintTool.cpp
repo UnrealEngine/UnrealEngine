@@ -663,7 +663,19 @@ void UMeshVertexPaintTool::OnEndStroke()
 void UMeshVertexPaintTool::OnCancelStroke()
 {
 	GetActiveBrushOp()->CancelStroke();
-	ActiveChangeBuilder.Reset();
+
+	// an interrupted stroke rolls back its painted colors and leaves no change record or open transaction;
+	// close only a stroke this tool opened, since a cancel can arrive without a begin (missed hit test)
+	if (ActiveChangeBuilder)
+	{
+		const TUniquePtr<FMeshVertexColorPaintChange> Change = ActiveChangeBuilder->ExtractResult();
+		ActiveChangeBuilder.Reset();
+		if (Change && !Change->Indices.IsEmpty())
+		{
+			ExternalUpdateValues(Change->Indices, Change->OldValues);
+		}
+		LongTransactions.Close(GetToolManager());
+	}
 }
 
 

@@ -80,6 +80,7 @@ public:
 	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
 	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
 	UE_API virtual void OnEndDrag(const FRay& Ray) override;
+	UE_API virtual void OnCancelDrag() override;
 	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 	virtual bool SupportsBrushAdjustmentInput() override { return false; }
 
@@ -131,6 +132,7 @@ protected:
 		DrawNewPath
 	};
 	EActiveCaptureState CaptureState = EActiveCaptureState::NoState;
+	friend class FSeamSculptToolCancelDragTest;
 
 	UWorld* TargetWorld;
 

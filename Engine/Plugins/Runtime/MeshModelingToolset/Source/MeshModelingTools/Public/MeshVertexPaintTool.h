@@ -575,6 +575,7 @@ protected:
 	UE_API virtual void OnBeginStroke(const FRay& WorldRay) override;
 	UE_API virtual void OnEndStroke() override;
 	UE_API virtual void OnCancelStroke() override;
+	friend class FMeshVertexPaintToolCancelStrokeTest;
 
 	UE_API virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp() override;
 	// end UMeshSculptToolBase API

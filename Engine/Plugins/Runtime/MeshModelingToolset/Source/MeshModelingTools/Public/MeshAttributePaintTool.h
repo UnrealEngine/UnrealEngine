@@ -277,6 +277,7 @@ public:
 	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
 	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
 	UE_API virtual void OnEndDrag(const FRay& Ray) override;
+	UE_API virtual void OnCancelDrag() override;
 	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 	
 	// UMeshSurfacePointTool
@@ -385,6 +386,7 @@ protected:
 	UE_API void UpdateSelectedAttribute(int32 NewSelectedIndex);
 
 	TUniquePtr<TIndexedValuesChangeBuilder<float, FMeshAttributePaintChange>> ActiveChangeBuilder;
+	friend class FMeshAttributePaintToolCancelDragTest;
 	UE_API void BeginChange();
 	UE_API TUniquePtr<FMeshAttributePaintChange> EndChange();
 	UE_API virtual void ExternalUpdateValues(int32 AttribIndex, const TArray<int32>& VertexIndices, const TArray<float>& NewValues);

@@ -630,6 +630,28 @@ void UMeshAttributePaintTool::OnEndDrag(const FRay& Ray)
 	}
 }
 
+void UMeshAttributePaintTool::OnCancelDrag()
+{
+	UDynamicMeshBrushTool::OnCancelDrag();
+
+	bInRemoveStroke = bInSmoothStroke = false;
+	bStampPending = false;
+
+	// an interrupted stroke rolls back its painted values and leaves no change record or open transaction;
+	// the builder outlives strokes, so gate on its in-progress Change
+	if (ActiveChangeBuilder && ActiveChangeBuilder->Change)
+	{
+		if (TUniquePtr<FMeshAttributePaintChange> Change = EndChange())
+		{
+			if (!Change->Indices.IsEmpty())
+			{
+				Change->Revert(this);
+			}
+		}
+		LongTransactions.Close(GetToolManager());
+	}
+}
+
 
 bool UMeshAttributePaintTool::OnUpdateHover(const FInputDeviceRay& DevicePos)
 {

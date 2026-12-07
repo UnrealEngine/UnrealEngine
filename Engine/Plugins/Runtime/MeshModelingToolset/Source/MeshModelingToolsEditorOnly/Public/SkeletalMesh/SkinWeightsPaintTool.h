@@ -247,6 +247,9 @@ namespace SkinPaintTool
 		// SyncWeightBuffers (which overwrites PreChangeWeights).
 		void Close(USkinWeightsPaintTool* Tool);
 
+		// Whether any weight edits were stored; an empty change has nothing to revert.
+		bool HasEdits() const { return !PerTransactionVertexChangeTracker.Vertices.IsEmpty(); }
+
 	private:
 		static void RestoreVertexFromSnapshot(USkinWeightsPaintTool* Tool, int32 VertexID, const VertexWeights& Snapshot);
 
@@ -827,6 +830,7 @@ public:
 	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
 	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
 	UE_API virtual void OnEndDrag(const FRay& Ray) override;
+	UE_API virtual void OnCancelDrag() override;
 	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 	UE_API virtual double EstimateMaximumTargetDimension() override;
 	UE_API virtual void SetupBrushStampIndicator() override;
@@ -1097,6 +1101,7 @@ protected:
 
 	// storage for weight edits in the current transaction
 	TUniquePtr<SkinPaintTool::FMeshSkinWeightsChange> ActiveChange;
+	friend class FSkinWeightsPaintToolCancelDragTest;
 
 	// Smooth weights data source and operator
 	TUniquePtr<UE::Geometry::TBoneWeightsDataSource<int32, float>> SmoothWeightsDataSource;
