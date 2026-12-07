@@ -313,12 +313,21 @@ void FD3D12Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 	FlushRenderingCommands();
 	Adapter->BlockUntilIdle();
 
-	// Unbind any dangling references to resources.
-	for (uint32 GPUIndex : FRHIGPUMask::All())
+	// Unbind any dangling references to resources. The default context belongs to the RHI thread, and other threads can
+	// queue render commands after the flush above, so the clear runs on the RHI thread, in order with those commands.
+	ENQUEUE_RENDER_COMMAND(D3D12ViewportResizeClearState)([Adapter](FRHICommandListImmediate& RHICmdList)
 	{
-		FD3D12Device* Device = Adapter->GetDevice(GPUIndex);
-		Device->GetDefaultCommandContext().ClearState(FD3D12ContextCommon::EClearStateMode::TransientOnly);
-	}
+		RHICmdList.EnqueueLambda(TEXT("D3D12ViewportResizeClearState"), [Adapter](FRHICommandListImmediate&)
+		{
+			for (uint32 GPUIndex : FRHIGPUMask::All())
+			{
+				FD3D12Device* Device = Adapter->GetDevice(GPUIndex);
+				Device->GetDefaultCommandContext().ClearState(FD3D12ContextCommon::EClearStateMode::TransientOnly);
+			}
+		});
+	});
+	FlushRenderingCommands();
+	Adapter->BlockUntilIdle();
 
 	if (IsValidRef(CustomPresent))
 	{
