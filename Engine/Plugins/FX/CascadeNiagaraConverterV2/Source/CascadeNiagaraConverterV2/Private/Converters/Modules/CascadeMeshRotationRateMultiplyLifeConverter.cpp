@@ -26,7 +26,7 @@ public:
 
 		UCascadeConvScriptInput* LifeMultiplierInput = CreateScriptInputForDistribution(Module->LifeMultiplier.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge);
 
-		if (Args.FindModule(UParticleModuleMeshRotationRate::StaticClass()) == nullptr)
+		if (Args.FindEnabledModule(UParticleModuleMeshRotationRate::StaticClass()) == nullptr)
 		{
 			CascadeConvMeshRotation::EnsureMeshOrientationModules(Emitter, nullptr);
 		}

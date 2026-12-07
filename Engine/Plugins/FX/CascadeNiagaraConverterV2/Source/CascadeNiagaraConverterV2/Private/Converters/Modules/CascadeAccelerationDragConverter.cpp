@@ -85,7 +85,7 @@ public:
 		{
 			Args.EmitterContext->Log(TEXT("Drag Scale/Life is GPU-only in Cascade; ignored on this CPU emitter."), ENiagaraMessageSeverity::Info, true);
 		}
-		else if (Args.FindModule(UParticleModuleAccelerationDrag::StaticClass()) == nullptr)
+		else if (Args.FindEnabledModule(UParticleModuleAccelerationDrag::StaticClass()) == nullptr)
 		{
 			Args.EmitterContext->Log(TEXT("Drag Scale/Life has no Drag module to scale; nothing to convert."), ENiagaraMessageSeverity::Info, true);
 		}

@@ -23,6 +23,8 @@
 #include "Particles/VectorField/ParticleModuleVectorFieldLocal.h"
 #include "Particles/VectorField/ParticleModuleVectorFieldRotation.h"
 #include "Particles/VectorField/ParticleModuleVectorFieldRotationRate.h"
+#include "Particles/VectorField/ParticleModuleVectorFieldScale.h"
+#include "Particles/VectorField/ParticleModuleVectorFieldScaleOverLife.h"
 #include "PreviewScene.h"
 #include "UObject/Package.h"
 #include "VectorField/VectorFieldStatic.h"
@@ -50,7 +52,8 @@ namespace CascadeConvVectorFieldTestsPrivate
 	}
 
 	// A GPU emitter of particles at rest in a uniform +X field. A VF Rotation starts the field turned and a Rotation Rate turns it.
-	UParticleSystem* MakeVectorFieldSource(const FString& Folder, UVectorField* Field, float TurnsPerSecond, float InitialYawTurns, double FieldScale, float Tightness)
+	// Disabled scale modules would zero the field if they were applied.
+	UParticleSystem* MakeVectorFieldSource(const FString& Folder, UVectorField* Field, float TurnsPerSecond, float InitialYawTurns, double FieldScale, float Tightness, bool bDisabledScaleModules)
 	{
 		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
 
@@ -85,6 +88,19 @@ namespace CascadeConvVectorFieldTestsPrivate
 			Rotation->MinInitialRotation = FVector(0.0, 0.0, InitialYawTurns);
 			Rotation->MaxInitialRotation = Rotation->MinInitialRotation;
 			Lod->Modules.Add(Rotation);
+		}
+
+		if (bDisabledScaleModules)
+		{
+			UParticleModuleVectorFieldScale* Scale = NewObject<UParticleModuleVectorFieldScale>(Source);
+			Scale->VectorFieldScaleRaw.Distribution = MakeConstant(Scale, 0.0f);
+			Scale->bEnabled = false;
+			Lod->Modules.Add(Scale);
+
+			UParticleModuleVectorFieldScaleOverLife* ScaleOverLife = NewObject<UParticleModuleVectorFieldScaleOverLife>(Source);
+			ScaleOverLife->VectorFieldScaleOverLifeRaw.Distribution = MakeConstant(ScaleOverLife, 0.0f);
+			ScaleOverLife->bEnabled = false;
+			Lod->Modules.Add(ScaleOverLife);
 		}
 
 		Source->Emitters.Add(Embers);
@@ -145,20 +161,22 @@ bool FCascadeConvVectorFieldTightnessTest::RunTest(const FString& Parameters)
 		double FieldScale;
 		float Tightness;
 		FVector ExpectedDirection;
+		bool bDisabledScaleModules;
 	};
 	const FCase Cases[] = {
-		{ TEXT("Still field"), 0.0f, 0.0f, 100.0, 1.0f, FVector::XAxisVector },
-		{ TEXT("Small field"), 0.0f, 0.0f, 10.0, 1.0f, FVector::XAxisVector },
-		{ TEXT("Low tightness"), 0.0f, 0.0f, 100.0, 0.1f, FVector::XAxisVector },
-		{ TEXT("No tightness"), 0.0f, 0.0f, 100.0, 0.0f, FVector::XAxisVector },
-		{ TEXT("Rotation Rate"), 0.25f, 0.0f, 100.0, 1.0f, FVector::YAxisVector },
-		{ TEXT("Initial Rotation"), 0.0f, 0.25f, 100.0, 1.0f, FVector::YAxisVector },
+		{ TEXT("Still field"), 0.0f, 0.0f, 100.0, 1.0f, FVector::XAxisVector, false },
+		{ TEXT("Small field"), 0.0f, 0.0f, 10.0, 1.0f, FVector::XAxisVector, false },
+		{ TEXT("Low tightness"), 0.0f, 0.0f, 100.0, 0.1f, FVector::XAxisVector, false },
+		{ TEXT("No tightness"), 0.0f, 0.0f, 100.0, 0.0f, FVector::XAxisVector, false },
+		{ TEXT("Rotation Rate"), 0.25f, 0.0f, 100.0, 1.0f, FVector::YAxisVector, false },
+		{ TEXT("Initial Rotation"), 0.0f, 0.25f, 100.0, 1.0f, FVector::YAxisVector, false },
+		{ TEXT("Disabled scale modules"), 0.0f, 0.0f, 100.0, 1.0f, FVector::XAxisVector, true },
 	};
 
 	for (const FCase& Case : Cases)
 	{
 		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
-		UParticleSystem* Source = MakeVectorFieldSource(Folder, Field, Case.TurnsPerSecond, Case.InitialYawTurns, Case.FieldScale, Case.Tightness);
+		UParticleSystem* Source = MakeVectorFieldSource(Folder, Field, Case.TurnsPerSecond, Case.InitialYawTurns, Case.FieldScale, Case.Tightness, Case.bDisabledScaleModules);
 
 		FCascadeConvConversionReport Report;
 		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_VectorField"), &Report, FCascadeConvOptions());

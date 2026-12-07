@@ -19,6 +19,12 @@ void CascadeConvMeshRotation::EnsureMeshOrientationModules(UCascadeConvEmitterCo
 		FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_UpdateMeshOrientation)),
 		ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
+	// Over-life modules without a base rate each ask for the zero base; resetting it again would drop the earlier modules' rates.
+	if (StartRotationRateDistribution == nullptr && Emitter->NextModuleInstanceIndex(TEXT("MeshRotationRateZeroBase")) > 0)
+	{
+		return;
+	}
+
 	UCascadeConvScriptInput* BaseLink;
 	if (StartRotationRateDistribution != nullptr)
 	{

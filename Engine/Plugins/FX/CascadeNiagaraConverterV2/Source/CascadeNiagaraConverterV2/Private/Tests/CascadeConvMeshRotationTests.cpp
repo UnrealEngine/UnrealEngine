@@ -7,9 +7,12 @@
 #include "Tools/CascadeConvConversionReport.h"
 
 #include "Distributions/DistributionFloatConstant.h"
+#include "Distributions/DistributionVectorConstant.h"
 #include "Distributions/DistributionVectorUniform.h"
 #include "Misc/AutomationTest.h"
 #include "NiagaraComponent.h"
+#include "NiagaraEmitterHandle.h"
+#include "NiagaraScript.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraSimCacheFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -18,6 +21,11 @@
 #include "Particles/ParticleSpriteEmitter.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/Rotation/ParticleModuleMeshRotation.h"
+#include "Particles/RotationRate/ParticleModuleMeshRotationRate.h"
+#include "Particles/RotationRate/ParticleModuleMeshRotationRateMultiplyLife.h"
+#include "Particles/RotationRate/ParticleModuleMeshRotationRateOverLife.h"
+#include "Particles/RotationRate/ParticleModuleRotationRate.h"
+#include "Particles/RotationRate/ParticleModuleRotationRateMultiplyLife.h"
 #include "Particles/Spawn/ParticleModuleSpawn.h"
 #include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
 #include "PreviewScene.h"
@@ -31,6 +39,174 @@ namespace CascadeConvMeshRotationTestsPrivate
 		Distribution->Constant = Value;
 		return Distribution;
 	}
+
+	UDistributionVectorConstant* MakeVectorConstant(UObject* Outer, const FVector& Value)
+	{
+		UDistributionVectorConstant* Distribution = NewObject<UDistributionVectorConstant>(Outer);
+		Distribution->Constant = Value;
+		return Distribution;
+	}
+
+	struct FSpinSample
+	{
+		int32 NumParticles = 0;
+		double MaxAngle = 0.0;
+	};
+
+	// The largest turn of any Debris particle from where it started, after half a second at 30 frames a second.
+	FSpinSample SimulateSpin(UNiagaraSystem* System, bool bMesh)
+	{
+		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().ForceUseMovementComponentInNonGameWorld(true));
+		UNiagaraComponent* Component = NewObject<UNiagaraComponent>();
+		Component->SetAllowScalability(false);
+		Component->SetAsset(System);
+		Component->SetForceSolo(true);
+		PreviewScene.AddComponent(Component, FTransform::Identity);
+		Component->Activate(true);
+		Component->SetComponentTickEnabled(false);
+
+		FSpinSample Sample;
+		for (int32 Frame = 0; Frame < 15; ++Frame)
+		{
+			UNiagaraSimCache* CapturedCache = nullptr;
+			UNiagaraSimCache* SimCache = NewObject<UNiagaraSimCache>(GetTransientPackage());
+			if (!UNiagaraSimCacheFunctionLibrary::CaptureNiagaraSimCacheImmediate(SimCache, FNiagaraSimCacheCreateParameters(), Component, CapturedCache, true, 1.0f / 30.0f) || CapturedCache == nullptr)
+			{
+				continue;
+			}
+			Sample = FSpinSample();
+			if (bMesh)
+			{
+				TArray<FQuat> Orientations;
+				CapturedCache->ReadQuatAttribute(Orientations, TEXT("MeshOrientation"), TEXT("Debris"), false);
+				Sample.NumParticles = Orientations.Num();
+				for (const FQuat& Orientation : Orientations)
+				{
+					Sample.MaxAngle = FMath::Max(Sample.MaxAngle, Orientation.GetNormalized().AngularDistance(FQuat::Identity));
+				}
+			}
+			else
+			{
+				// With nothing turning the sprites the converted emitter has no rotation attribute at all.
+				TArray<FVector> Positions;
+				CapturedCache->ReadPositionAttribute(Positions, TEXT("Position"), TEXT("Debris"));
+				Sample.NumParticles = Positions.Num();
+				TArray<float> Rotations;
+				CapturedCache->ReadFloatAttribute(Rotations, TEXT("SpriteRotation"), TEXT("Debris"));
+				for (const float Rotation : Rotations)
+				{
+					Sample.MaxAngle = FMath::Max(Sample.MaxAngle, FMath::Abs(FMath::DegreesToRadians(static_cast<double>(Rotation))));
+				}
+			}
+		}
+		PreviewScene.RemoveComponent(Component);
+		Component->DestroyComponent();
+		return Sample;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvMeshRotationRateDisabledBaseTest, "CascadeConvV2.Rotation.RotationRateDisabledBase",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvMeshRotationRateDisabledBaseTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvMeshRotationTestsPrivate;
+
+	// With the base rate module disabled the rate starts at zero: the over-life rate modules must still compile, an additive
+	// over-life rate still spins the mesh through a later multiplier, and a multiplier alone spins nothing.
+	struct FCase
+	{
+		const TCHAR* Name;
+		bool bMesh;
+		bool bOverLife;
+		bool bScaleOverLife;
+		bool bExpectSpin;
+	};
+	const FCase Cases[] = {
+		{ TEXT("Mesh scaling over life then multiply"), true, true, true, false },
+		{ TEXT("Mesh multiply only"), true, false, false, false },
+		{ TEXT("Mesh additive over life then multiply"), true, true, false, true },
+		{ TEXT("Sprite multiply only"), false, false, false, false },
+	};
+
+	for (const FCase& Case : Cases)
+	{
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+		UParticleSpriteEmitter* Debris = NewObject<UParticleSpriteEmitter>(Source);
+		Debris->SetEmitterName(TEXT("Debris"));
+		Debris->CreateLODLevel(0);
+		UParticleLODLevel* Lod = Debris->GetLODLevel(0);
+		Lod->SpawnModule->Rate.Distribution = MakeConstant(Lod->SpawnModule, 30.0f);
+
+		if (Case.bMesh)
+		{
+			Lod->TypeDataModule = NewObject<UParticleModuleTypeDataMesh>(Source);
+			UParticleModuleMeshRotationRate* RotationRate = NewObject<UParticleModuleMeshRotationRate>(Source);
+			RotationRate->StartRotationRate.Distribution = MakeVectorConstant(RotationRate, FVector(1.0, 0.0, 0.0));
+			RotationRate->bEnabled = false;
+			Lod->Modules.Add(RotationRate);
+			if (Case.bOverLife)
+			{
+				UParticleModuleMeshRotationRateOverLife* OverLife = NewObject<UParticleModuleMeshRotationRateOverLife>(Source);
+				OverLife->RotRate.Distribution = MakeVectorConstant(OverLife, FVector(2.0, 2.0, 2.0));
+				OverLife->bScaleRotRate = Case.bScaleOverLife;
+				Lod->Modules.Add(OverLife);
+			}
+			UParticleModuleMeshRotationRateMultiplyLife* MultiplyLife = NewObject<UParticleModuleMeshRotationRateMultiplyLife>(Source);
+			MultiplyLife->LifeMultiplier.Distribution = MakeVectorConstant(MultiplyLife, FVector(0.5, 0.5, 0.5));
+			Lod->Modules.Add(MultiplyLife);
+		}
+		else
+		{
+			UParticleModuleRotationRate* RotationRate = NewObject<UParticleModuleRotationRate>(Source);
+			RotationRate->StartRotationRate.Distribution = MakeConstant(RotationRate, 1.0f);
+			RotationRate->bEnabled = false;
+			UParticleModuleRotationRateMultiplyLife* MultiplyLife = NewObject<UParticleModuleRotationRateMultiplyLife>(Source);
+			MultiplyLife->LifeMultiplier.Distribution = MakeConstant(MultiplyLife, 1.0f);
+			Lod->Modules.Append({ RotationRate, MultiplyLife });
+		}
+		Source->Emitters.Add(Debris);
+
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_RotationRate"), &Report, FCascadeConvOptions());
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), Case.Name), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			return false;
+		}
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+
+		TestEqual(FString::Printf(TEXT("%s: one emitter"), Case.Name), Converted->GetEmitterHandles().Num(), 1);
+		for (const FNiagaraEmitterHandle& Handle : Converted->GetEmitterHandles())
+		{
+			TArray<UNiagaraScript*> Scripts;
+			Handle.GetEmitterData()->GetScripts(Scripts, false);
+			for (const UNiagaraScript* Script : Scripts)
+			{
+				for (const FNiagaraCompileEvent& Event : Script->GetVMExecutableData().LastCompileEvents)
+				{
+					AddInfo(FString::Printf(TEXT("%s: %s compile: %s"), Case.Name, *Script->GetName(), *Event.Message));
+				}
+				TestTrue(FString::Printf(TEXT("%s: %s compiles"), Case.Name, *Script->GetName()), Script->GetLastCompileStatus() != ENiagaraScriptCompileStatus::NCS_Error);
+			}
+		}
+
+		const FSpinSample Spin = SimulateSpin(Converted, Case.bMesh);
+		TestTrue(FString::Printf(TEXT("%s: Debris simulated (%d)"), Case.Name, Spin.NumParticles), Spin.NumParticles > 5);
+		if (Case.bExpectSpin)
+		{
+			TestTrue(FString::Printf(TEXT("%s: the mesh spins (%.3f rad)"), Case.Name, Spin.MaxAngle), Spin.MaxAngle > 0.005);
+		}
+		else
+		{
+			TestTrue(FString::Printf(TEXT("%s: nothing spins (%.5f rad)"), Case.Name, Spin.MaxAngle), Spin.MaxAngle < 0.0001);
+		}
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvMeshRotationInheritParentTest, "CascadeConvV2.Rotation.MeshRotationInheritParentRoll",

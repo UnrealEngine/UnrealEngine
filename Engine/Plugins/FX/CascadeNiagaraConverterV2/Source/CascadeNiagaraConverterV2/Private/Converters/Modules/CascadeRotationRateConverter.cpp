@@ -37,10 +37,14 @@ public:
 
 		UCascadeConvScriptInput* RotationFromSpawn = CreateScriptInputLinkedParameter(TEXT("Particles.SpriteRotationRate"), ECascadeConvScriptInputType::Float);
 
-		// If a RotationRateMultiplyLife module is present, fold its multiplier in here.
-		if (UParticleModule* MultiplyLifeModule = Args.FindModule(UParticleModuleRotationRateMultiplyLife::StaticClass()))
+		// Fold in every enabled RotationRateMultiplyLife multiplier; each scales the rate Cascade carries.
+		for (UParticleModule* SiblingModule : Args.AllModules)
 		{
-			UParticleModuleRotationRateMultiplyLife* MultiplyLife = CastChecked<UParticleModuleRotationRateMultiplyLife>(MultiplyLifeModule);
+			UParticleModuleRotationRateMultiplyLife* MultiplyLife = Cast<UParticleModuleRotationRateMultiplyLife>(SiblingModule);
+			if (MultiplyLife == nullptr || !MultiplyLife->bEnabled)
+			{
+				continue;
+			}
 			// The MultiplyLife curve is an over-life multiplier, sampled by particle age (not the spawn emitter time above).
 			FDistributionConversionOptions MultiplyOptions;
 			MultiplyOptions.TargetTypeWidth = ECascadeConvScriptInputType::Float;

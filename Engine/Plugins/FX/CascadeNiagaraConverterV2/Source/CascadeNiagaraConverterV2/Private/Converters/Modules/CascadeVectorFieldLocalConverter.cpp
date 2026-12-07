@@ -143,7 +143,7 @@ private:
 		using namespace CascadeConv;
 
 		UCascadeConvScriptInput* Intensity = CreateScriptInputFloat(Module.Intensity * Module.VectorField->Intensity);
-		if (Args.FindModule(UParticleModuleVectorFieldScale::StaticClass()) != nullptr)
+		if (Args.FindEnabledModule(UParticleModuleVectorFieldScale::StaticClass()) != nullptr)
 		{
 			UCascadeConvScriptContext* ScaleScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
 			ScaleScript->SetParameter(TEXT("A"), Intensity);
@@ -154,7 +154,7 @@ private:
 		for (UParticleModule* SiblingModule : Args.AllModules)
 		{
 			UParticleModuleVectorFieldScaleOverLife* OverLifeModule = Cast<UParticleModuleVectorFieldScaleOverLife>(SiblingModule);
-			if (OverLifeModule == nullptr)
+			if (OverLifeModule == nullptr || !OverLifeModule->bEnabled)
 			{
 				continue;
 			}
@@ -178,7 +178,7 @@ public:
 	virtual void Convert(const FFXModuleConverterArgs& Args) override
 	{
 		const bool bGpuEmitter = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
-		const UParticleModuleVectorFieldLocal* VectorField = Cast<UParticleModuleVectorFieldLocal>(Args.FindModule(UParticleModuleVectorFieldLocal::StaticClass()));
+		const UParticleModuleVectorFieldLocal* VectorField = Cast<UParticleModuleVectorFieldLocal>(Args.FindEnabledModule(UParticleModuleVectorFieldLocal::StaticClass()));
 		if (!bGpuEmitter || VectorField == nullptr || VectorField->VectorField == nullptr)
 		{
 			Args.EmitterContext->Log(TEXT("VF Rotation Rate has no GPU local vector field to turn; nothing to convert."), ENiagaraMessageSeverity::Info, true);
@@ -196,7 +196,7 @@ public:
 	virtual void Convert(const FFXModuleConverterArgs& Args) override
 	{
 		const bool bGpuEmitter = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
-		const UParticleModuleVectorFieldLocal* VectorField = Cast<UParticleModuleVectorFieldLocal>(Args.FindModule(UParticleModuleVectorFieldLocal::StaticClass()));
+		const UParticleModuleVectorFieldLocal* VectorField = Cast<UParticleModuleVectorFieldLocal>(Args.FindEnabledModule(UParticleModuleVectorFieldLocal::StaticClass()));
 		if (!bGpuEmitter || VectorField == nullptr || VectorField->VectorField == nullptr)
 		{
 			Args.EmitterContext->Log(TEXT("VF Rotation has no GPU local vector field to turn; nothing to convert."), ENiagaraMessageSeverity::Info, true);

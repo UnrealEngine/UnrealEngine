@@ -21,8 +21,8 @@ struct FFXModuleConverterArgs
 	int32 ModuleIndex = INDEX_NONE;
 	UCascadeConvEmitterContext* EmitterContext = nullptr;
 
-	/** Find the first module in AllModules that is of (or derives from) InClass. */
-	UParticleModule* FindModule(const UClass* InClass) const;
+	/** The first enabled module in AllModules of (or derived from) InClass. Disabled modules are never converted, so a sibling must not rely on one. */
+	UParticleModule* FindEnabledModule(const UClass* InClass) const;
 
 	/** The first enabled module of (or derived from) InClass after ModuleIndex in AllModules, so run after this one in Cascade. */
 	UParticleModule* FindEnabledModuleAfter(const UClass* InClass) const;

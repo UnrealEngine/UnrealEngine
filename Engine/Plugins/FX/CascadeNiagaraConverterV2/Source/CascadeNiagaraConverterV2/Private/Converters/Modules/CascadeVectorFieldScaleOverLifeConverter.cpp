@@ -29,7 +29,7 @@ public:
 			return;
 		}
 
-		if (Args.FindModule(UParticleModuleVectorFieldLocal::StaticClass()) == nullptr)
+		if (Args.FindEnabledModule(UParticleModuleVectorFieldLocal::StaticClass()) == nullptr)
 		{
 			Emitter->Log(TEXT("VF Scale/Life has no vector field module to scale; nothing to convert."), ENiagaraMessageSeverity::Info, true);
 		}

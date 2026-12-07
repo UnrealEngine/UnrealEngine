@@ -7,7 +7,7 @@
 
 #include "Particles/ParticleModule.h"
 
-UParticleModule* FFXModuleConverterArgs::FindModule(const UClass* InClass) const
+UParticleModule* FFXModuleConverterArgs::FindEnabledModule(const UClass* InClass) const
 {
 	if (InClass == nullptr)
 	{
@@ -15,7 +15,7 @@ UParticleModule* FFXModuleConverterArgs::FindModule(const UClass* InClass) const
 	}
 	for (UParticleModule* Module : AllModules)
 	{
-		if (Module && Module->IsA(InClass))
+		if (Module && Module->bEnabled && Module->IsA(InClass))
 		{
 			return Module;
 		}

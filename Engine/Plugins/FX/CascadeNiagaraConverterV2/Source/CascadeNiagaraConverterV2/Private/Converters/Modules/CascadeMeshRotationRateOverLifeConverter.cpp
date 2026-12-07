@@ -24,7 +24,7 @@ public:
 		UParticleModuleMeshRotationRateOverLife* Module = CastChecked<UParticleModuleMeshRotationRateOverLife>(Args.CascadeModule);
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
 
-		if (Args.FindModule(UParticleModuleMeshRotationRate::StaticClass()) == nullptr)
+		if (Args.FindEnabledModule(UParticleModuleMeshRotationRate::StaticClass()) == nullptr)
 		{
 			CascadeConvMeshRotation::EnsureMeshOrientationModules(Emitter, nullptr);
 		}
