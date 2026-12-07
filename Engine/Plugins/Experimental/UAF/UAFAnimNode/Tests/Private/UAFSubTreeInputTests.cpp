@@ -87,37 +87,22 @@ public:
 		return false;
 	}
 
-	virtual TOptional<uint32> GetReachabilityPassCounter() const override
-	{
-		return PassCounter;
-	}
-
 	bool Contains(const UObject* InObject) const
 	{
 		return Referenced.Contains(InObject);
 	}
-
-	// The number of times the collector received InObject.
-	int32 Count(const UObject* InObject) const
-	{
-		const int32* Found = Referenced.Find(InObject);
-		return Found != nullptr ? *Found : 0;
-	}
-
-	// Set to act as the collector of a GC reachability pass.
-	TOptional<uint32> PassCounter;
 
 protected:
 	virtual void HandleObjectReference(UObject*& InObject, const UObject* InReferencingObject, const FProperty* InReferencingProperty) override
 	{
 		if (InObject != nullptr)
 		{
-			++Referenced.FindOrAdd(InObject);
+			Referenced.Add(InObject);
 		}
 	}
 
 private:
-	TMap<const UObject*, int32> Referenced;
+	TSet<const UObject*> Referenced;
 };
 
 } // namespace
@@ -294,36 +279,6 @@ TEST_CASE("FUAFSubTreeInput.ReportsTheObjectsInTheSubTree", "[UAF][UAFAnimNode][
 	FRecordingReferenceCollector Collector;
 	Collector.AddPropertyReferencesWithStructARO(FUAFSubTreeInput::StaticStruct(), &Value);
 	CHECK(Collector.Contains(Tree));
-}
-
-TEST_CASE("FUAFSubTreeInput.AGCPassCollectsASharedSubTreeOnce", "[UAF][UAFAnimNode][unit][MustPass]")
-{
-	UUAFAnimTree* Tree = NewObject<UUAFAnimTree>(GetTransientPackage());
-	FUAFAnimTreeNodeDesc TreeNode;
-	TreeNode.AnimTree = Tree;
-
-	FUAFSubTreeInput Value;
-	Value.SetSubTree(FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFAnimTreeNodeDesc>(TreeNode), {}));
-	const FUAFSubTreeInput Copy = Value;
-
-	// Parallel GC workers would otherwise both walk the node, and both clear a garbage reference in it.
-	FRecordingReferenceCollector FirstPass;
-	FirstPass.PassCounter = 1;
-	FirstPass.AddPropertyReferencesWithStructARO(FUAFSubTreeInput::StaticStruct(), &Value);
-	FirstPass.AddPropertyReferencesWithStructARO(FUAFSubTreeInput::StaticStruct(), const_cast<FUAFSubTreeInput*>(&Copy));
-	CHECK(FirstPass.Count(Tree) == 1);
-
-	// The next pass collects the node again.
-	FRecordingReferenceCollector SecondPass;
-	SecondPass.PassCounter = 2;
-	SecondPass.AddPropertyReferencesWithStructARO(FUAFSubTreeInput::StaticStruct(), const_cast<FUAFSubTreeInput*>(&Copy));
-	CHECK(SecondPass.Count(Tree) == 1);
-
-	// A collector outside a GC pass, such as the copy barrier, always collects.
-	FRecordingReferenceCollector NotAPass;
-	NotAPass.AddPropertyReferencesWithStructARO(FUAFSubTreeInput::StaticStruct(), &Value);
-	NotAPass.AddPropertyReferencesWithStructARO(FUAFSubTreeInput::StaticStruct(), const_cast<FUAFSubTreeInput*>(&Copy));
-	CHECK(NotAPass.Count(Tree) == 2);
 }
 
 } // namespace UE::UAF::SubTreeInputTests

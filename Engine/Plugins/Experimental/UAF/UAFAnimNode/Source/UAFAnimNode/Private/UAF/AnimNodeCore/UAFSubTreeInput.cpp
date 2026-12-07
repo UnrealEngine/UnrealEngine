@@ -126,15 +126,6 @@ void FUAFSharedAnimNodeDescEx::AddStructReferencedObjects(FReferenceCollector& C
 		return;
 	}
 
-	// A GC pass can reach the node through several copies at once, and a worker that removes a garbage reference writes the reference in place.
-	// So only the first copy that the pass reaches collects the node, as FSharedStruct does.
-	// A collector outside a GC pass, such as the copy barrier, has no pass counter and always collects.
-	const TOptional<uint32> PassCounter = Collector.GetReachabilityPassCounter();
-	if (PassCounter.IsSet() && Node->LastGCPassIndex.exchange(PassCounter.GetValue(), std::memory_order_acq_rel) == PassCounter.GetValue())
-	{
-		return;
-	}
-
 	Collector.AddPropertyReferencesWithStructARO(UE::UAF::FUAFAnimNodeDescEx::StaticStruct(), GetMutableDesc());
 }
 

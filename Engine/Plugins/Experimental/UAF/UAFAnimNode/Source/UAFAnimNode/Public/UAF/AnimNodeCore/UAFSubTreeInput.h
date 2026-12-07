@@ -10,8 +10,6 @@
 #include "UObject/PropertyVisitor.h"
 #include "UObject/StructOpsTypeTraits.h"
 
-#include <atomic>
-
 #include "UAFSubTreeInput.generated.h"
 
 #define UE_API UAFANIMNODE_API
@@ -88,7 +86,7 @@ struct FUAFSharedAnimNodeDescEx
 	void* ResolveVisitedPathInfo(const FPropertyVisitorInfo& Info) const;
 
 private:
-	// The node that copies of the struct share, and the GC pass that last collected the node's references.
+	// The node that copies of the struct share.
 	struct FNode
 	{
 		FNode() = default;
@@ -104,10 +102,6 @@ private:
 		}
 
 		UE::UAF::FUAFAnimNodeDescEx Desc;
-
-		// Parallel GC workers can reach the node through several copies in one pass.
-		// Only the first one to swap in the pass index collects the references, as FSharedStruct does.
-		mutable std::atomic<uint32> LastGCPassIndex = 0;
 	};
 
 	// Serialization, GC and visitors take a non-const pointer.
