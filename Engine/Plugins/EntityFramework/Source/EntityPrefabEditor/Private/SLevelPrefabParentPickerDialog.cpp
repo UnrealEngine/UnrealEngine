@@ -333,7 +333,7 @@ bool SLevelPrefabParentPickerDialog::PickParent(const FString& InDestinationPath
 	const TSharedRef<SWindow> PickerWindow = SNew(SWindow)
 		.Title(LOCTEXT("PickerWindowTitle", "Create Level Prefab"))
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(500.f, 600.f))
+		.ClientSize(FVector2f(500.f, 600.f))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false);
 
