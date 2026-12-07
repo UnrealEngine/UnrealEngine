@@ -147,7 +147,7 @@ inline uint32 CalculateSize(const FEnumSchema& In)
 template<typename T>
 TConstArrayView<T> GetConstants(const FEnumSchema& In) requires (UnsignedIntegral<T> || Enumeration<T>)
 {
-	check(In.Width == ReflectLeaf<T>.Width);
+	check(In.Width == LeafWidth<sizeof(T)>);
 	return MakeConstArrayView<T>(reinterpret_cast<const T*>(In.Footer + In.Num), In.ExplicitConstants ? In.Num : 0);
 }
 //////////////////////////////////////////////////////////////////////////

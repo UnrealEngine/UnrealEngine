@@ -278,7 +278,6 @@ UE_API FType			IndexNestedType(FStructId Outer, FAnsiStringView Name);
 namespace Private
 {
 	UE_API FEnumId		IndexUEnum(const UEnum* Enum);
-	UE_API FStructId	IndexUEnumAsByte(const UEnum* EnumAsStruct);
 	UE_API FStructId	IndexUStruct(const UScriptStruct* Struct);
 	UE_API FStructId	IndexUClass(const UClass* Class);
 }
@@ -290,13 +289,6 @@ template<::UE::CUEnum E>
 FEnumId	NameEnum(TId<E>)
 {
 	static FEnumId Cache = Private::IndexUEnum(StaticEnum<E>());
-	return Cache;
-}
-
-template<Enumeration E>
-FStructId NameStruct(TId<TEnumAsByte<E>>)
-{	
-	static FStructId Cache = Private::IndexUEnumAsByte(StaticEnum<E>());
 	return Cache;
 }
 
@@ -364,6 +356,31 @@ template <typename T>
 inline FScopeId GetUEModule(TTypename<TRange<T>>)			{ return Ness::UE::GIds.Scopes.CoreUObject; }
 
 inline FScopeId GetUEModule(TTypename<FFrameNumber>)		{ return Ness::UE::GIds.Scopes.CoreUObject; }
+
+// UHT only allows unscoped UENUMs as TEnumAsByte<E> UPROPERTY members, which are always saved as 8-bit enums.
+// Reject reflecting such an enum E as a leaf of its own size so that no UENUM is saved at two widths.
+// This covers natively bound members and container items as well as hand-written bindings
+// that specify, add or grab leaves as E, e.g. Specify<E>(Id), AddEnum(Name, Id, E) and GrabLeaf().As<E>().
+// Hand-written bindings that spell out another leaf type or width aren't checked statically,
+// but the runtime asserts when binding or saving if the same enum is bound at different widths.
+//
+// UE::CUEnum detects StaticEnum<E>, which UHT declares in the .generated.h that the header defining E includes.
+// Enums only mirrored to UHT under !CPP, e.g. in NoExportTypes.h, are detected only where that .generated.h is included.
+template<class T>
+concept WideUnscopedUEnum = ::UE::CUEnum<T> && std::is_convertible_v<T, int> && sizeof(T) > 1;
+
+namespace Private
+{
+	template<class T>
+	consteval FUnpackedLeafType RejectWideUnscopedUEnum()
+	{
+		static_assert(!WideUnscopedUEnum<T>, "Bind wide unscoped UENUMs as TEnumAsByte<E> or convert them to enum class");
+		return { ELeafType::Enum, LeafWidth<sizeof(T)> };
+	}
+}
+
+template<Enumeration T> requires WideUnscopedUEnum<T>
+inline constexpr FUnpackedLeafType ReflectEnum<T> = Private::RejectWideUnscopedUEnum<T>();
 } // namespace Ness
 
 template<typename T>

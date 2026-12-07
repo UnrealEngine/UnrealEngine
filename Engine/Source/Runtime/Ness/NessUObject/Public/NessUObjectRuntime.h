@@ -148,32 +148,6 @@ using TPropertySpecifier = TCustomSpecifier<FIds, N>;
 
 //////////////////////////////////////////////////////////////////////////
 
-template <Enumeration E>
-struct TUEnumAsByteBinding : ICustomBinding
-{
-	using Type = TEnumAsByte<E>;
-
-	const FMemberId				MemberIds[1];
-	const FEnumId				EnumId;
-
-	TUEnumAsByteBinding(TPropertySpecifier<1>& Spec)
-	: MemberIds{GIds.Members.Value}
-	, EnumId(GetEnumId<FIds, E>())
-	{
-		static_assert(sizeof(Type) == 1);
-		Spec.Members[0] = FMemberSpec(ELeafType::Enum, ELeafWidth::B8, EnumId);
-	}
-
-	void Save(FMemberBuilder& Dst, const TEnumAsByte<E>& Src, const TEnumAsByte<E>* Default, const FSaveContext& Ctx) const
-	{
-		Dst.AddEnum(MemberIds[0], EnumId, Src.GetIntValue());
-	}
-	static void Plan(FMemcpyLoadPlan& Out) { Out.Size = sizeof(Type); }
-	static bool Diff(TEnumAsByte<E> A, TEnumAsByte<E> B, const FBindContext&) { return A != B; }
-};
-
-//////////////////////////////////////////////////////////////////////////
-
 struct FFieldPathBinding : ICustomBinding
 {
 	using Type = FFieldPath;
@@ -212,8 +186,6 @@ struct FMulticastInlineDelegateBinding : ICustomBinding
 } // namespace Ness::UE
 namespace Ness
 {
-template<Enumeration E>
-struct TCustomBind<TEnumAsByte<E>> { using Type = Ness::UE::TUEnumAsByteBinding<E>; };
 template<> struct TCustomBind<FFieldPath> { using Type = Ness::UE::FFieldPathBinding; };
 template<> struct TCustomBind<FScriptDelegate> { using Type = Ness::UE::FDelegateBinding; };
 template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = Ness::UE::FMulticastInlineDelegateBinding; };

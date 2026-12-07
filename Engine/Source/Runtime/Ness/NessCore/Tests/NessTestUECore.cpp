@@ -660,14 +660,26 @@ NESS_REFLECT_ENUM(Ness::Test, EByteFlag, EByteFlag_A, EByteFlag_B);
 
 struct FEnumAsBytes
 {
-	EByteFlat Flat;
+	// EByteFlat Flat; // Not allowed, EByteFlat would be saved as both 32-bit as itself and 8-bit via TEnumAsByte
 	EByteFlag Flag;
 	TEnumAsByte<EByteFlat> FlatAsByte;
 	TEnumAsByte<EByteFlag> FlagAsByte;
+	TArray<TEnumAsByte<EByteFlat>> FlatAsBytes;
+	TOptional<TEnumAsByte<EByteFlag>> MaybeFlagAsByte;
 
-	friend bool operator==(FEnumAsBytes, FEnumAsBytes) = default;
+	friend bool operator==(const FEnumAsBytes&, const FEnumAsBytes&) = default;
 };
-NESS_REFLECT_STRUCT(Ness::Test, FEnumAsBytes, void, Flat, Flag, FlatAsByte, FlagAsByte);
+NESS_REFLECT_STRUCT(Ness::Test, FEnumAsBytes, void, Flag, FlatAsByte, FlagAsByte, FlatAsBytes, MaybeFlagAsByte);
+
+struct FEnumAsByteContainers
+{
+	TSet<TEnumAsByte<EByteFlag>> AsByteSet;
+	TSet<EByteFlag> Set;
+	TSet<TEnumAsByte<EByteFlat>> WideAsByteSet;
+	TMap<TEnumAsByte<EByteFlag>, TEnumAsByte<EByteFlat>> AsByteMap;
+	TMap<EByteFlag, TEnumAsByte<EByteFlat>> Map;
+};
+NESS_REFLECT_STRUCT(Ness::Test, FEnumAsByteContainers, void, AsByteSet, Set, WideAsByteSet, AsByteMap, Map);
 
 struct FArrayMap { TMap<int, TArray<char>> Map; };
 NESS_REFLECT_STRUCT(Ness::Test, FArrayMap, void, Map);
@@ -1133,19 +1145,50 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::Ness::Core", "[Co
 		TScopedDefaultStructBinding<FEnumAsBytes> EnumAsBytes;
 		Run([](FBatchSaver& Batch)
 			{
-				Batch.Save(FEnumAsBytes{EByteFlat_A, EByteFlag_A,  EByteFlat_A,  EByteFlag_A});
-				Batch.Save(FEnumAsBytes{EByteFlat_B, EByteFlag_B,  EByteFlat_B,  EByteFlag_B});
-				Batch.Save(FEnumAsBytes{EByteFlat_A, EByteFlag_A,  EByteFlat_A,  EByteFlag_A});
-				Batch.Save(FEnumAsBytes{EByteFlat_B, EByteFlag_B,  EByteFlat_B,  EByteFlag_B});
-				Batch.Save(FEnumAsBytes{EByteFlat_B, EByteFlag_AB, EByteFlat_B,  EByteFlag_AB});
+				Batch.Save(FEnumAsBytes{EByteFlag_A,  EByteFlat_A,  EByteFlag_A,  {}, {}});
+				Batch.Save(FEnumAsBytes{EByteFlag_B,  EByteFlat_B,  EByteFlag_B,  {EByteFlat_A}, TEnumAsByte<EByteFlag>(EByteFlag_B)});
+				Batch.Save(FEnumAsBytes{EByteFlag_A,  EByteFlat_A,  EByteFlag_A,  {EByteFlat_B, EByteFlat_A}, {}});
+				Batch.Save(FEnumAsBytes{EByteFlag_B,  EByteFlat_B,  EByteFlag_B,  {}, TEnumAsByte<EByteFlag>(EByteFlag_A)});
+				Batch.Save(FEnumAsBytes{EByteFlag_AB, EByteFlat_B,  EByteFlag_AB, {EByteFlat_B}, TEnumAsByte<EByteFlag>(EByteFlag_AB)});
 			},
 			[](FBatchLoader& Batch)
 			{
-				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlat_A, EByteFlag_A,  EByteFlat_A, EByteFlag_A});
-				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlat_B, EByteFlag_B,  EByteFlat_B, EByteFlag_B});
-				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlat_A, EByteFlag_A,  EByteFlat_A, EByteFlag_A});
-				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlat_B, EByteFlag_B,  EByteFlat_B, EByteFlag_B});
-				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlat_B, EByteFlag_AB, EByteFlat_B, EByteFlag_AB});
+				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlag_A,  EByteFlat_A,  EByteFlag_A,  {}, {}});
+				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlag_B,  EByteFlat_B,  EByteFlag_B,  {EByteFlat_A}, TEnumAsByte<EByteFlag>(EByteFlag_B)});
+				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlag_A,  EByteFlat_A,  EByteFlag_A,  {EByteFlat_B, EByteFlat_A}, {}});
+				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlag_B,  EByteFlat_B,  EByteFlag_B,  {}, TEnumAsByte<EByteFlag>(EByteFlag_A)});
+				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlag_AB, EByteFlat_B,  EByteFlag_AB, {EByteFlat_B}, TEnumAsByte<EByteFlag>(EByteFlag_AB)});
+			});
+	}
+
+	SECTION("TEnumAsByteDelta")
+	{
+		TScopedDefaultEnumDeclaration<EByteFlat, EEnumMode::Flat> Flat;
+		TScopedDefaultEnumDeclaration<EByteFlag, EEnumMode::Flag> Flag;
+		TScopedDefaultStructBinding<FEnumAsBytes> EnumAsBytes;
+		Run([](FBatchSaver& Batch)
+			{
+				const FEnumAsBytes Base{EByteFlag_A, EByteFlat_A, EByteFlag_A, {EByteFlat_A}, TEnumAsByte<EByteFlag>(EByteFlag_A)};
+				CHECK(!Batch.SaveDelta(Base, Base));
+
+				FEnumAsBytes Member = Base;
+				Member.FlatAsByte = EByteFlat_B;
+				CHECK(Batch.SaveDelta(Member, Base));
+
+				FEnumAsBytes Range = Base;
+				Range.FlatAsBytes = {EByteFlat_A, EByteFlat_B};
+				CHECK(Batch.SaveDelta(Range, Base));
+
+				FEnumAsBytes Optional = Base;
+				Optional.MaybeFlagAsByte = TEnumAsByte<EByteFlag>(EByteFlag_AB);
+				CHECK(Batch.SaveDelta(Optional, Base));
+			},
+			[](FBatchLoader& Batch)
+			{
+				const FEnumAsBytes Base{EByteFlag_A, EByteFlat_A, EByteFlag_A, {EByteFlat_A}, TEnumAsByte<EByteFlag>(EByteFlag_A)};
+				CHECK(Batch.Load(Base) == FEnumAsBytes{EByteFlag_A, EByteFlat_B, EByteFlag_A, {EByteFlat_A}, TEnumAsByte<EByteFlag>(EByteFlag_A)});
+				CHECK(Batch.Load(Base) == FEnumAsBytes{EByteFlag_A, EByteFlat_A, EByteFlag_A, {EByteFlat_A, EByteFlat_B}, TEnumAsByte<EByteFlag>(EByteFlag_A)});
+				CHECK(Batch.Load(Base) == FEnumAsBytes{EByteFlag_A, EByteFlat_A, EByteFlag_A, {EByteFlat_A}, TEnumAsByte<EByteFlag>(EByteFlag_AB)});
 			});
 	}
 
@@ -1446,6 +1489,44 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::Ness::Core", "[Co
 				CHECK(Same<ECompare::Content>(Batch.Load<FMaps>(), Default));
 				CHECK(Same<ECompare::Content>(Batch.Load<FMaps>(), FMaps{})); // Wipe defaults
 				CHECK(Same<ECompare::Content>(Batch.Load(Default), Changes));
+			},
+			GCustoms);
+	}
+
+	SECTION("TEnumAsByteContainers")
+	{
+		TScopedDefaultEnumDeclaration<EByteFlat, EEnumMode::Flat> Flat;
+		TScopedDefaultEnumDeclaration<EByteFlag, EEnumMode::Flag> Flag;
+		TScopedDefaultStructBinding<TPair<TEnumAsByte<EByteFlag>, TEnumAsByte<EByteFlat>>> AsBytePair;
+		TScopedDefaultStructBinding<TPair<EByteFlag, TEnumAsByte<EByteFlat>>> Pair;
+		TScopedDefaultStructBinding<FEnumAsByteContainers> Containers;
+
+		const FSplitStructId AsByteSet = IndexStruct<FIds, TSet<TEnumAsByte<EByteFlag>>>();
+		const FSplitStructId Set = IndexStruct<FIds, TSet<EByteFlag>>();
+		CHECK(AsByteSet.BindId != Set.BindId);
+		CHECK(AsByteSet.DeclId == Set.DeclId);
+		const FSplitStructId WideAsByteSet = IndexStruct<FIds, TSet<TEnumAsByte<EByteFlat>>>();
+		CHECK(GCustoms.FindStruct(WideAsByteSet.BindId) != nullptr);
+		CHECK(GCustoms.FindStruct(FBindId(WideAsByteSet.DeclId)) == nullptr);
+		const FSplitStructId WideAsBytePair = IndexStruct<FIds, TPair<TEnumAsByte<EByteFlat>, uint8>>();
+		const FSplitStructId WidePair = IndexStruct<FIds, TPair<EByteFlat, uint8>>();
+		CHECK(WideAsBytePair.BindId != WidePair.BindId);
+
+		Run([](FBatchSaver& Batch)
+			{
+				Batch.Save(FEnumAsByteContainers{});
+				Batch.Save(FEnumAsByteContainers{{EByteFlag_A, EByteFlag_B}, {EByteFlag_B}, {EByteFlat_B}, {{EByteFlag_A, EByteFlat_B}, {EByteFlag_AB, EByteFlat_A}}, {{EByteFlag_B, EByteFlat_A}}});
+			},
+			[](FBatchLoader& Batch)
+			{
+				const FEnumAsByteContainers Empty = Batch.Load<FEnumAsByteContainers>();
+				CHECK((Empty.AsByteSet.IsEmpty() && Empty.Set.IsEmpty() && Empty.WideAsByteSet.IsEmpty() && Empty.AsByteMap.IsEmpty() && Empty.Map.IsEmpty()));
+				const FEnumAsByteContainers Loaded = Batch.Load<FEnumAsByteContainers>();
+				CHECK(Equals<ECompare::Content>(Loaded.AsByteSet, TSet<TEnumAsByte<EByteFlag>>{EByteFlag_A, EByteFlag_B}));
+				CHECK(Equals<ECompare::Content>(Loaded.Set, TSet<EByteFlag>{EByteFlag_B}));
+				CHECK(Equals<ECompare::Content>(Loaded.WideAsByteSet, TSet<TEnumAsByte<EByteFlat>>{EByteFlat_B}));
+				CHECK(Equals<ECompare::Content>(Loaded.AsByteMap, TMap<TEnumAsByte<EByteFlag>, TEnumAsByte<EByteFlat>>{{EByteFlag_A, EByteFlat_B}, {EByteFlag_AB, EByteFlat_A}}));
+				CHECK(Equals<ECompare::Content>(Loaded.Map, TMap<EByteFlag, TEnumAsByte<EByteFlat>>{{EByteFlag_B, EByteFlat_A}}));
 			},
 			GCustoms);
 	}

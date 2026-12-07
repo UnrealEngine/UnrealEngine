@@ -476,6 +476,11 @@ private:
 		FEnumId Id = IndexDependency(Property->GetEnum());
 		Out.InnermostId = FInnerId(Id);
 		FUnpackedLeafType Leaf = {ELeafType::Enum, WidthOfEnum(Property->GetEnum())};
+		// Todo: Handle IDOs, they replace an enum with an int64 enum while keeping the storage size
+		// so they may trigger this check, but they aren't active or supported in Ness yet.
+		checkf(SizeOf(Leaf.Width) == Property->GetElementSize(),
+			TEXT("Enum property '%s' stores '%s' in %d bytes rather than in its %d byte underlying type"),
+			*Property->GetFullName(), *Property->GetEnum()->GetPathName(), Property->GetElementSize(), static_cast<int32>(SizeOf(Leaf.Width)));
 		Out.InnermostType = FMemberBindType(Leaf);
 		return Out;
 	}

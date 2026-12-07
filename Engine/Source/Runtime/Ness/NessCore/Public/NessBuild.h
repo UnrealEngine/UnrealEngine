@@ -4,6 +4,7 @@
 
 #include "NessDeclare.h"
 #include "NessDeepMemberType.h"
+#include "NessReflectLeaf.h"
 #include "NessTypes.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -126,6 +127,9 @@ inline uint64 ValueCast(char32_t Value)		{ return static_cast<uint32>(Value); }
 template<Enumeration E>
 inline uint64 ValueCast(E Value)			{ return ValueCast(static_cast<__underlying_type(E)>(Value)); }
 
+template<EnumProxy T>
+inline uint64 ValueCast(T Value)			{ return ValueCast(static_cast<typename TEnumProxy<T>::Enum>(Value)); }
+
 //////////////////////////////////////////////////////////////////////////
 
 struct FTypedRange
@@ -175,7 +179,7 @@ template<UnsignedIntegral T>
 	return { MakeHexRangeType<T>(SizeType), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
 }
 
-template<Enumeration T, typename SizeType>
+template<EnumLeaf T, typename SizeType>
 [[nodiscard]] FTypedRange BuildEnumRange(FScratchAllocator& Scratch, FEnumId Enum, TConstArrayView<T, SizeType> Values)
 {
 	return { MakeEnumRangeType<T, SizeType>(Enum), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
@@ -233,7 +237,7 @@ public:
 		AddLeaf(Name, ReflectArithmetic<T>, NoId, ValueCast(Value));
 	}
 
-	template<Enumeration T>
+	template<EnumLeaf T>
 	void AddEnum(FMemberId Name, FEnumId Id, T Value)
 	{
 		AddLeaf(Name, ReflectEnum<T>, ToOptional(Id), ValueCast(Value));

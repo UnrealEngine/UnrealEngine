@@ -264,11 +264,6 @@ namespace Private
 		return FIds::IndexEnum(IndexType(Enum));
 	}
 
-	FStructId IndexUEnumAsByte(const UEnum* Enum)
-	{
-		return FIds::IndexStruct(IndexType(Enum));
-	}
-
 	FStructId IndexUStruct(const UScriptStruct* Struct)
 	{
 		return FIds::IndexStruct(IndexType(Struct));

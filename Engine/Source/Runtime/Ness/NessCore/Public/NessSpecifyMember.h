@@ -41,7 +41,7 @@ struct TMemberSpec
 	template<typename Ids>
 	static FMemberSpec Materialize(FInnerId& OutId) requires (bInnermostStaticId)
 	{
-		if constexpr (Enumeration<InnermostT>)
+		if constexpr (EnumLeaf<InnermostT>)
 		{
 			OutId = FInnerId(IndexEnum<Ids, InnermostT>());
 			return FMemberSpec(GetRanges(), ReflectedInnermost, OutId);

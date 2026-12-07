@@ -553,38 +553,6 @@ struct TMapBinding : public TSetBinding<TPair<K, V>, KeyFuncs, SetAllocator>
 
 //////////////////////////////////////////////////////////////////////////
 
-template <Enumeration E>
-struct TAuxEnumAsByteBinding : ICustomBinding
-{
-	using Type = TEnumAsByte<E>;
-
-	const FMemberId				MemberIds[1];
-	const FEnumId				EnumId;
-
-	template<class Ids>
-	TAuxEnumAsByteBinding(TCustomSpecifier<Ids, 1>& Spec)
-	: MemberIds{Ids::IndexMember("Value")}
-	, EnumId(GetEnumId<Ids, E>())
-	{
-		Spec.Members[0] = Specify<E>(EnumId);
-	}
-
-	void Save(FMemberBuilder& Dst, const TEnumAsByte<E>& Src, const TEnumAsByte<E>* Default, const FSaveContext& Ctx) const
-	{
-		Dst.AddEnum(MemberIds[0], EnumId, Src.GetValue());
-	}
-		
-	void Load(TEnumAsByte<E>& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-	{
-		FMemberLoader Members(Src);
-		Dst = Members.GrabLeaf().As<E>();
-	}
-
-	static bool Diff(TEnumAsByte<E> A, TEnumAsByte<E> B, const FBindContext& Ctx) { return A != B; }
-};
-
-//////////////////////////////////////////////////////////////////////////
-
 //TODO: Consider macroifying parts of this, e.g NESS_CUSTOM_BIND(UE_API, FTransform, Transform, Translate, Rotate, Scale)
 struct FTransformBinding : ICustomBinding
 {
@@ -1293,13 +1261,6 @@ struct TTypename<TPair<K,V>>
 	using Parameters = std::tuple<K, V>;
 };
 
-template <Enumeration E>
-struct TTypename<TEnumAsByte<E>>
-{
-	inline static constexpr std::string_view DeclName = UEName::EnumAsByte;
-	using Parameters = std::tuple<E>;
-};
-
 template <typename... Ts>
 struct TTypename<TVariant<Ts...>>
 {
@@ -1424,13 +1385,11 @@ struct TCustomBind<TPair<K, V>>
 	using Type = Ness::UE::TPairBinding<K, V>;
 };
 
-template<Enumeration E>
-struct TOccupancyOf<TEnumAsByte<E>> : FRequireAll {};
-
-template<Enumeration E> requires (requires { CttiOfPtr((E*)nullptr); })
-struct TCustomBind<TEnumAsByte<E>>
+template<::UE::CUnscopedEnum E>
+struct TEnumProxy<TEnumAsByte<E>>
 {
-	using Type = Ness::UE::TAuxEnumAsByteBinding<E>;
+	using Enum = E;
+	static constexpr std::string_view BindName = UEName::EnumAsByte;
 };
 
 template<typename... Ts>

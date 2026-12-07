@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "NessReflectLeaf.h"
 #include "NessTypes.h"
 #include "Algo/Compare.h"
 #include "Containers/ArrayView.h"
@@ -72,13 +73,13 @@ FDeepMemberType MakeHexRangeType(ESizeType MaxSize)
 	return { FMemberType(MaxSize), FMemberType(ELeafType::Hex, ReflectArithmetic<T>.Width), 1, NoId, nullptr };
 }
 
-template<Enumeration T>
+template<EnumLeaf T>
 FDeepMemberType MakeEnumRangeType(FEnumId Id, ESizeType MaxSize)
 {
 	return { FMemberType(MaxSize), ReflectEnum<T>.Pack(), 1, FInnerId(Id), nullptr };
 }
 
-template<Enumeration T, typename SizeType>
+template<EnumLeaf T, typename SizeType>
 FDeepMemberType MakeEnumRangeType(FEnumId Id)
 {
 	return MakeEnumRangeType<T>(Id, RangeSizeOf(SizeType{}));

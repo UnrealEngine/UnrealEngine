@@ -231,7 +231,7 @@ FMemberBindType GetInnermostBindType(FOptionalInnerId& OutId, FMemberSpec& OutSp
 	return BindInnerLeaf(OutId, OutSpec, ReflectArithmetic<Type>, NoId);
 }
 
-template<Enumeration Enum, class Ids>
+template<EnumLeaf Enum, class Ids>
 FMemberBindType GetInnermostBindType(FOptionalInnerId& OutId, FMemberSpec& OutSpec)
 {
 	return BindInnerLeaf(OutId, OutSpec, ReflectEnum<Enum>, GetEnumId<Ids, Enum>());

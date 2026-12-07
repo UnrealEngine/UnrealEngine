@@ -8,6 +8,7 @@
 #include "Memory/MemoryView.h"
 #include "NessDeclare.h"
 #include "NessRead.h"
+#include "NessReflectLeaf.h"
 #include "NessSplitTypes.h"
 #include "NessTypes.h"
 

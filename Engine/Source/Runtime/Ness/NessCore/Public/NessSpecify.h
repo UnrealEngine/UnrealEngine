@@ -5,6 +5,7 @@
 #include "Containers/ArrayView.h"
 #include "Memory/MemoryView.h"
 #include "NessDeclare.h"
+#include "NessReflectLeaf.h"
 #include "NessTypes.h"
 #include <type_traits>
 
@@ -86,7 +87,7 @@ inline FMemberSpec Specify()
 	return FMemberSpec(ReflectArithmetic<T>, NoId);
 }
 
-template<Enumeration T>
+template<EnumLeaf T>
 inline FMemberSpec Specify(FEnumId Id)
 {
 	return FMemberSpec(ReflectEnum<T>, Id);

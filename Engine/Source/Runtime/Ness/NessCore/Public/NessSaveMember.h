@@ -7,6 +7,7 @@
 #include "NessBuild.h"
 #include "NessDiff.h"
 #include "NessLoadMember.h"
+#include "NessReflectLeaf.h"
 #include "NessSave.h"
 
 #define UE_API NESSCORE_API
@@ -319,7 +320,7 @@ struct TArithmeticSerializer : TLeafSerializer<T>
 };
 
 // TMemberSerializer helper
-template<Enumeration T>
+template<EnumLeaf T>
 struct TEnumSerializer : TLeafSerializer<T>
 {
 	static constexpr FMemberType MemberType = ReflectEnum<T>.Pack();
@@ -373,7 +374,7 @@ struct TSelectSerializer<T>
 	using Type = TArithmeticSerializer<T>;
 };
 
-template<Enumeration T>
+template<EnumLeaf T>
 struct TSelectSerializer<T>
 {
 	using Type = TEnumSerializer<T>;

@@ -134,8 +134,7 @@ FPropertyBinding::FPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 	Spec.Members[M::ElementSize] = Specify<int32>();
 	Spec.Members[M::PropertyFlags] = Specify<EPropertyFlags>(PropertyFlagsId);
 	Spec.Members[M::RepIndex] = Specify<uint16>();
-	// Todo: Cleanup TEnumAsByte reflection, for now specify/save/load the same enum8 type as the schema version, see FPropertyBinder::BindByte
-	Spec.Members[M::BlueprintReplicationCondition] = FMemberSpec(ELeafType::Enum, ELeafWidth::B8, LifetimeConditionId);
+	Spec.Members[M::BlueprintReplicationCondition] = Specify<TEnumAsByte<ELifetimeCondition>>(LifetimeConditionId);
 #if WITH_METADATA
 	Spec.Members[M::MetaDataMap] = MetaDataMapSerializer.SpecMember();
 #endif
@@ -151,7 +150,7 @@ void FPropertyBinding::Save(FMemberBuilder& Dst, const FProperty& Src, const FPr
 	EPropertyFlags SaveFlags = Src.PropertyFlags & ~CPF_ComputedFlags;
 	Dst.AddEnum(MemberIds[M::PropertyFlags], PropertyFlagsId, SaveFlags);
 	Dst.Add(MemberIds[M::RepIndex], Src.RepIndex);
-	Dst.AddEnum<uint8>(MemberIds[M::BlueprintReplicationCondition], LifetimeConditionId, (Src.*_BlueprintReplicationCondition).GetIntValue());
+	Dst.AddEnum(MemberIds[M::BlueprintReplicationCondition], LifetimeConditionId, Src.*_BlueprintReplicationCondition);
 #if WITH_METADATA
 	using namespace FField_Private;
 	if (const TMap<FName, FString>* MetaDataMap = Src.*_MetaDataMap; MetaDataMap && MetaDataMap->Num())
@@ -171,7 +170,7 @@ void FPropertyBinding::Load(FProperty& Dst, FStructLoadView Src, ECustomLoadMeth
 	EPropertyFlags LoadFlags = Members.GrabLeaf().As<EPropertyFlags>();
 	Dst.PropertyFlags = (LoadFlags & ~CPF_ComputedFlags) | (Dst.PropertyFlags & CPF_ComputedFlags);
 	Dst.RepIndex = Members.GrabLeaf().As<uint16>();
-	Dst.*_BlueprintReplicationCondition = TEnumAsByte<ELifetimeCondition>(Members.GrabLeaf().AsUnderlyingValue<uint8>());
+	Dst.*_BlueprintReplicationCondition = Members.GrabLeaf().As<TEnumAsByte<ELifetimeCondition>>();
 #if WITH_METADATA
 	using namespace FField_Private;
 	if (Members.HasMore() && Members.PeekName() == MemberIds[M::MetaDataMap])

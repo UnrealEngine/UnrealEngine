@@ -4,6 +4,7 @@
 
 #include "NessCtti.h"
 #include "NessBindTraits.h"
+#include "NessReflectLeaf.h"
 #include "NessSplitTypes.h"
 #include "NessTypename.h"
 #include "Containers/StaticArray.h"
@@ -152,6 +153,12 @@ FType IndexEnumName() requires (TaggedEnum<Ids, E>)
 	return Private::ResolveEnum<Ids>(NameEnum(typename Ids::template Tag<E>{}));
 }
 
+template<class Ids, EnumProxy T>
+FType IndexEnumName()
+{
+	return IndexEnumName<Ids, typename TEnumProxy<T>::Enum>();
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 namespace Private // IndexStruct helpers
@@ -210,7 +217,7 @@ consteval bool IsSplitParameterName()
 {
 	if constexpr (LeafType<T> || DecimalTypename<T>)
 	{
-		return false;
+		return EnumProxy<T>;
 	}
 	else if constexpr (std::is_void_v<RangeBind<T>>)
 	{
@@ -242,6 +249,14 @@ template<class Ids, Enumeration Enum>
 auto IndexParameterName()
 {
 	return IndexEnumName<Ids, Enum>();
+}
+
+template<class Ids, EnumProxy T>
+FSplitType IndexParameterName()
+{
+	const FType DeclType = IndexEnumName<Ids, T>();
+	const FType BindName = { NoId, FTypenameId(Ids::IndexTypename(ToAnsiView(TEnumProxy<T>::BindName))) };
+	return { .BindType = Ids::GetIndexer().MakeParametricType(BindName, MakeArrayView(&DeclType, 1)), .DeclType = DeclType };
 }
 
 template<class Ids, DecimalTypename Constant>
@@ -475,6 +490,12 @@ FEnumId IndexEnum() requires (TaggedEnum<Ids, E>)
 	return Private::IndexEnum<Ids>(NameEnum(typename Ids::template Tag<E>{}));
 }
 
+template<class Ids, EnumProxy T>
+FEnumId IndexEnum()
+{
+	return IndexEnum<Ids, typename TEnumProxy<T>::Enum>();
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Below caching heuristics are not tuned, code bloat might be more important than perf.
 // Currently only member struct ids use cache, parameter ids and TScopedStructBinding do not.
@@ -496,13 +517,13 @@ auto GetStructId() requires (TaggedStruct<Ids, T>)
 }
 
 // IndexEnum() with cache for TTypename literal
-template<class Ids, Enumeration E>
+template<class Ids, EnumLeaf E>
 FEnumId GetEnumId()
 {
 	static auto FromTypename = IndexEnum<Ids, E>();
 	return FromTypename;
 }
-template<class Ids, Enumeration E>
+template<class Ids, EnumLeaf E>
 FEnumId GetEnumId() requires (TaggedEnum<Ids, E>)
 {
 	return IndexEnum<Ids, E>();

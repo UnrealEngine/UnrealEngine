@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "NessReflectLeaf.h"
 #include "NessSchemaTypes.h"
 #include "Concepts/Iterable.h"
 #include "Containers/ArrayView.h"
@@ -614,7 +615,7 @@ public:
 
 	// Experimental
 	// @pre Has N more contiguous members of the expected leaf type
-	template<Enumeration T>
+	template<EnumLeaf T>
 	void								GrabEnums(T* Out, uint32 N);
 
 protected: // for unit tests
@@ -677,7 +678,7 @@ void FMemberReader::GrabLeaves(T* Out, uint32 N)
 	}
 }
 
-template<Enumeration T>
+template<EnumLeaf T>
 void FMemberReader::GrabEnums(T* Out, uint32 N)
 {
 	if (N)
