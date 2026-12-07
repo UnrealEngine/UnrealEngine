@@ -13,6 +13,7 @@
 #include "AutoRTFM.h"
 #include "Blueprint/AIAsyncTaskBlueprintProxy.h"
 #include "Blueprint/AIBlueprintHelperLibrary.h"
+#include "Editor.h"
 #include "Engine/Engine.h"
 #include "GameFramework/DefaultPawn.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -141,6 +142,12 @@ TEST_CLASS_WITH_FLAGS(FAIMoveToVisualLoggerTest, "System.AI.Scripting.VisualLogg
 	AFTER_EACH()
 	{
 		Capture.Reset();
+		// AutomationOpenMap leaves the PIE session it starts running, and later tests may require none
+		// ended here rather than through queued commands, which a failed case does not run
+		if (GEditor->PlayWorld != nullptr)
+		{
+			GEditor->EndPlayMap();
+		}
 	}
 
 	// An AI controller possessing a default pawn placed on the navmesh; null when the map has no navigation system or navmesh.

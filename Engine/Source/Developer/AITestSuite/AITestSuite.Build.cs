@@ -30,6 +30,8 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.Add("CQTest");
 				// the Visual Logger reader cases read the LogVisualizer store, which only the CQTest build needs
 				PrivateDependencyModuleNames.Add("LogVisualizer");
+				// the AI Move To cases end the PIE session their test map starts
+				PrivateDependencyModuleNames.Add("UnrealEd");
 			}
 
 			PrivateDefinitions.Add("WITH_AITESTSUITE_CQTEST=" + (bUseCQTest ? "1" : "0"));
