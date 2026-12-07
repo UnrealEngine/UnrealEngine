@@ -170,6 +170,7 @@ const TCHAR* LexToString(EInstallBundleResult Result)
 		TEXT("InitializationError"),
 		TEXT("InitializationPending"),
 		TEXT("MetadataError"),
+		TEXT("AuthorizationError"),
 	};
 
 	return InstallBundleUtil::TLexToString(Result, Strings);

@@ -255,6 +255,7 @@ enum class EInstallBundleResult : uint32
 	InitializationError,
 	InitializationPending,
 	MetadataError,
+	AuthorizationError,
 	Count,
 };
 INSTALLBUNDLEMANAGER_API const TCHAR* LexToString(EInstallBundleResult Result);

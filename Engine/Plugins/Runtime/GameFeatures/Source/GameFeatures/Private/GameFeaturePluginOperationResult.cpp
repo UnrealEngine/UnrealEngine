@@ -92,6 +92,7 @@ namespace UE::GameFeatures
 				//Intentionally just show generic error for all these cases
 				case EInstallBundleResult::InstallError:
 				case EInstallBundleResult::ConnectivityError:
+				case EInstallBundleResult::AuthorizationError:
 				case EInstallBundleResult::InitializationPending:
 				{
 					return Generic_ConnectionError;
