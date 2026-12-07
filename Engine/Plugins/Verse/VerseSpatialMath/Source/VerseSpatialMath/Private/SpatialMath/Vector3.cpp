@@ -6,7 +6,6 @@
 #include "Math/UnitConversion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
-#include "VerseSpatialMath.SpatialMath.gen.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Vector3)	
 

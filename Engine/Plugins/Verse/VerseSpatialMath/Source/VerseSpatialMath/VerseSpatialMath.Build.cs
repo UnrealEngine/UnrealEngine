@@ -6,7 +6,7 @@ public class VerseSpatialMath : ModuleRules
 {
 	public VerseSpatialMath(ReadOnlyTargetRules Target) : base(Target)
 	{
-		SetupVerse("/Verse.org", VerseScope.PublicAPI);
+		SetupVerse("/Verse.org", VerseScope.PublicAPI, VerseVNI.Disabled);
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicDependencyModuleNames.AddRange(
