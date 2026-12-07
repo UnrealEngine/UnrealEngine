@@ -49,6 +49,10 @@ public class RenderCooker : ModuleRules
 
 		PrivateIncludePathModuleNames.Add("ImageWrapper");
 		DynamicallyLoadedModuleNames.Add("ImageWrapper");
+
+		// AutoRTFM needs a closed clone of the ConstructPartial callback for FMaterialInterfaceCookData
+		// when a transaction constructs a UMaterialInterface.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
 
 	// The tests cook in the process Tests/RenderCookerTestSetup.cpp starts, with the shader and texture formats it builds for
