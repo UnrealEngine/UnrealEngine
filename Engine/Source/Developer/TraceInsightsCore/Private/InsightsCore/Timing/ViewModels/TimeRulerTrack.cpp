@@ -152,15 +152,10 @@ void FTimeRulerTrack::StopScrubbing()
 
 void FTimeRulerTrack::PostUpdate(const ITimingTrackUpdateContext& Context)
 {
-	//constexpr float HeaderWidth = 100.0f;
-	//constexpr float HeaderHeight = 14.0f;
-
 	const float MouseY = static_cast<float>(Context.GetMousePosition().Y);
 	if (MouseY >= GetPosY() && MouseY < GetPosY() + GetHeight())
 	{
 		SetHoveredState(true);
-		//const float MouseX = static_cast<float>(Context.GetMousePosition().X);
-		//SetHeaderHoveredState(MouseX < HeaderWidth && MouseY < GetPosY() + HeaderHeight);
 	}
 	else
 	{

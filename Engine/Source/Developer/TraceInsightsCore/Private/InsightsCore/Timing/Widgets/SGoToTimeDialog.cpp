@@ -265,7 +265,7 @@ void SGoToTimeDialog::ExecuteNavigation()
 		TimeRangeDuration = FMath::Max(0.00001, ParsedTimeRangeDuration);
 	}
 
-	// Parameters are valid. Broadcast delegate so that STimingView can execute the command.
+	// Parameters are valid. Execute the navigate delegate; its owner navigates the timing view.
 	NavigateDelegate.ExecuteIfBound(TargetTime, bSelectTimeRange, bZoomTimingView, TimeRangeDuration);
 
 	// Close modal on navigate with valid params

@@ -42,11 +42,12 @@ public:
 	 * feature added later, AddFeature calls it. FBaseTimingViewCommands is already registered when this is called.
 	 * A feature that maps commands of another context registers that context here, before it maps them.
 	 * Map only commands that the view and its other features do not map: FUICommandList::MapAction replaces an
-	 * existing mapping without a warning. For a feature added before the view creates its command list, the feature's
-	 * mapping replaces a mapping of the generic commands made by SBaseTimingView::BindCommands, and a mapping that an
-	 * override of BindCommands makes after the base implementation replaces the feature's; for a feature added later,
-	 * the feature's mapping replaces the view's. Of two features, the one added later replaces the other's mapping.
-	 * The default maps nothing.
+	 * existing mapping without a warning, so the mapping made last wins (see SBaseTimingView::BindCommands and
+	 * AddFeature for when each feature binds).
+	 * SBaseTimingView::OnKeyDown handles some keys itself, before it gives the key event to the command list, so a
+	 * command with one of these chords is not executed from the keyboard: the arrow keys, Enter, Space, =, - and the
+	 * + and - keys of the numeric keypad (each with any modifiers), F without Ctrl or Shift, C and A with Ctrl, and
+	 * D with Ctrl+Shift. A derived view can handle more keys in its OnKeyDown override. The default maps nothing.
 	 *
 	 * @param InView        The view that added the feature.
 	 * @param InCommandList The view's command list.

@@ -60,13 +60,14 @@ class SQuickFind;
 /**
  * The base class of the timing view widget. It holds the generic state of a timing view: the viewport, the tracks,
  * the time ruler, the main graph track, the input, hover and selection state, auto-scroll, panning and zooming, the
- * delegates of ITimingViewSession, the command list and Quick Find. A derived class adds its own tracks, menu entries
- * and commands through the protected hooks, and provides the analysis session, the settings and the message log
- * through the services (virtual functions; GetAnalysisSession is public, the others are protected). A host can
- * provide the services instead through the delegates of FArguments: the default implementation of each service calls
- * its delegate if it is bound; without it, the view has no session, no debug info box and no message log, starts with
- * the default settings, saves nothing and does no frame alignment. An override of a service replaces the default
- * implementation, so the delegate is called only if the override calls the base implementation.
+ * delegates of ITimingViewSession, the command list, Quick Find and the Go To Time feature. A derived class adds its
+ * own tracks, menu entries and commands through the protected hooks; a derived class or a host adds features with
+ * AddFeature. A derived class provides the analysis session, the settings and the message log through the services
+ * (virtual functions; GetAnalysisSession is public, the others are protected). A host can provide the services
+ * instead through the delegates of FArguments: the default implementation of each service calls its delegate if it is
+ * bound; without it, the view has no session, no debug info box and no message log, starts with the default settings,
+ * saves nothing and does no frame alignment. An override of a service replaces the default implementation, so the
+ * delegate is called only if the override calls the base implementation.
  *
  * Contracts for a host and a derived class:
  * - Call Reset(true) once after constructing the view, and Reset() when the session changes. Construct does not
@@ -75,7 +76,8 @@ class SQuickFind;
  * - Do not store the analysis session in the view; the view gets it from GetAnalysisSession() each time it needs it.
  * - A derived class sets _Clipping = EWidgetClipping::ClipToBounds in its own arguments, and passes SimplifiedMode to
  *   Construct.
- * - A derived class that unregisters per-view extenders in its destructor calls ShutdownSession first.
+ * - A derived class with per-view extenders registers them in its C++ constructor, so that Construct and the first
+ *   Reset call them, and calls ShutdownSession in its destructor before it unregisters them.
  */
 class SBaseTimingView : public SCompoundWidget, public Timing::ITimingViewSession
 {
@@ -209,12 +211,15 @@ public:
 	SLATE_END_ARGS()
 
 	/**
-	 * Construct this widget. It calls CreateMainGraphTrack, builds the toolbars, creates the command list
-	 * (BindCommands) and registers the Quick Find tab spawner. It does not reset the view; call Reset(true) after it.
+	 * Construct this widget. It calls CreateMainGraphTrack, adds the Go To Time feature, builds the toolbars, creates
+	 * the command list (BindCommands) and registers the Quick Find tab spawner. It does not reset the view; call
+	 * Reset(true) after it.
 	 *
 	 * @param InArgs     The declaration data for this widget
-	 * @param InViewName The name of the view (see GetName). The id of the view's Quick Find tab is made from
-	 *                   it, with a numeric suffix if that id is already registered or the name is None.
+	 * @param InViewName The name of the view (see GetName). Extenders and their per-view settings identify the
+	 *                   view by this name: give each view a name of its own, and use the name of an Insights host
+	 *                   only for that host's view. The id of the view's Quick Find tab is made from the name, with
+	 *                   a numeric suffix if that id is already registered or the name is None.
 	 */
 	UE_API void Construct(const FArguments& InArgs, FName InViewName);
 
@@ -314,52 +319,6 @@ public:
 	 * @return  Returns whether the event was handled, along with other possible actions
 	 */
 	UE_API virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-
-	/**
-	 * Called when the user is dropping something onto a widget; terminates drag and drop.
-	 *
-	 * @param MyGeometry      The geometry of the widget receiving the event.
-	 * @param DragDropEvent   The drag and drop event.
-	 *
-	 * @return A reply that indicated whether this event was handled.
-	 */
-	UE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-
-	/**
-	 * Called during drag and drop when the drag enters a widget.
-	 *
-	 * Enter/Leave events in slate are meant as lightweight notifications.
-	 * So we do not want to capture mouse or set focus in response to these.
-	 * However, OnDragEnter must also support external APIs (e.g. OLE Drag/Drop)
-	 * Those require that we let them know whether we can handle the content
-	 * being dragged OnDragEnter.
-	 *
-	 * The concession is to return a can_handled/cannot_handle
-	 * boolean rather than a full FReply.
-	 *
-	 * @param MyGeometry      The geometry of the widget receiving the event.
-	 * @param DragDropEvent   The drag and drop event.
-	 *
-	 * @return A reply that indicated whether the contents of the DragDropEvent can potentially be processed by this widget.
-	 */
-	UE_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-
-	/**
-	 * Called during drag and drop when the drag leaves a widget.
-	 *
-	 * @param DragDropEvent   The drag and drop event.
-	 */
-	UE_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
-
-	/**
-	 * Called during drag and drop when the mouse is being dragged over a widget.
-	 *
-	 * @param MyGeometry      The geometry of the widget receiving the event.
-	 * @param DragDropEvent   The drag and drop event.
-	 *
-	 * @return A reply that indicated whether this event was handled.
-	 */
-	UE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 	/**
 	 * Called when the system wants to know which cursor to display for this Widget.  This event is bubbled.
@@ -559,8 +518,8 @@ public:
 	 * Adds a feature to the view (see ITimingViewFeature). The view keeps it until the view is destroyed. A feature
 	 * added before the view creates its command list binds its commands in BindCommands; a feature added later binds
 	 * them at once. Add each feature once, and not from a feature's callbacks.
-	 * Construct adds the view's Go To Time feature, after the features added before Construct, so an extension that
-	 * such a feature adds after "QuickFind" comes before the Go To Time entry.
+	 * Construct adds the view's Go To Time feature right after CreateMainGraphTrack. For a feature added before that
+	 * point, an extension that it adds after "QuickFind" comes before the Go To Time entry.
 	 */
 	UE_API void AddFeature(TSharedRef<ITimingViewFeature> InFeature);
 
@@ -571,7 +530,7 @@ public:
 	 * Gets the applied Quick Find filter: a copy of the Quick Find filter, made by its Filter All action and set on
 	 * the tracks the view has at that time. It is null until then and after Clear Filters.
 	 */
-	TSharedPtr<UE::Insights::FFilterConfigurator> GetFilterConfigurator() { return FilterConfigurator; }
+	TSharedPtr<FFilterConfigurator> GetFilterConfigurator() { return FilterConfigurator; }
 
 	/** Gets all the tracks of the view, by track id. */
 	const TMap<uint64, TSharedPtr<FBaseTimingTrack>>& GetAllTracks() const { return AllTracks; }
@@ -741,9 +700,10 @@ protected:
 	 * Anchor entries on the extension hooks of the view's own entries: "QuickFind", "GoToTime" and the
 	 * section "TimingViewMisc", whose After hook places entries after the view's last entry. Entries at "QuickFind"
 	 * and "GoToTime" go inside the view's section, so do not begin a section there (FMenuBuilder::BeginSection
-	 * checks that no section is open); to add a section, use the After hook of "TimingViewMisc". The extender
-	 * applies to the whole menu, including the hovered track's entries and submenus. The default adds nothing.
-	 * An extension after "QuickFind" comes after the Go To Time entry and its extensions.
+	 * checks that no section is open); to add a section, use the After hook of "TimingViewMisc". An extension that
+	 * this function adds after "QuickFind" comes after the Go To Time entry and its extensions; for the extensions of
+	 * a feature, see AddFeature. The extender applies to the whole menu, including the hovered track's entries and
+	 * submenus. The default adds nothing.
 	 */
 	virtual void ExtendContextMenu(TSharedRef<FExtender> Extender) {}
 
@@ -910,7 +870,7 @@ private:
 	void FrameSelection();
 
 	// Get all the plugin extenders we care about
-	TArray<UE::Insights::Timing::ITimingViewExtender*> GetExtenders() const;
+	TArray<Timing::ITimingViewExtender*> GetExtenders() const;
 
 	FReply AllowTracksToProcessOnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 	FReply AllowTracksToProcessOnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
@@ -929,10 +889,10 @@ private:
 	void PopulateTrackSuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
 
 	typedef TFunctionRef<void(TSharedPtr<const FBaseTimingTrack> Track)> EnumerateFilteredTracksCallback;
-	void EnumerateFilteredTracks(TSharedPtr<UE::Insights::FFilterConfigurator> FilterConfigurator, TSharedPtr<const FBaseTimingTrack> PriorityTrack, EnumerateFilteredTracksCallback Callback);
+	void EnumerateFilteredTracks(TSharedPtr<FFilterConfigurator> FilterConfigurator, TSharedPtr<const FBaseTimingTrack> PriorityTrack, EnumerateFilteredTracksCallback Callback);
 
 	/** The FilterConfigurator needs to be updated so that custom filters work correctly when analysis is still running
-	  * and the timer list can change.
+	  * and the values its filters depend on can change.
 	  */
 	void UpdateFilters();
 

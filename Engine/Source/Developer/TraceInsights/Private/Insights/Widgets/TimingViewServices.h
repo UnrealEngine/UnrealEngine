@@ -12,8 +12,9 @@ class FTimingTrackViewport;
 namespace UE::Insights::TimingProfiler
 {
 
-// The services of the Unreal Insights timing views. Each function has the signature of the SBaseTimingView delegate
-// type named in its comment, so that a host can bind it to the matching SBaseTimingView event.
+// The settings, Go To Time settings and auto-scroll frame alignment of the Unreal Insights timing views. Each function
+// has the signature of the SBaseTimingView delegate type named in its comment, so that a host can bind it to the
+// matching SBaseTimingView event.
 
 /** Fills OutSettings from the Insights settings ([Insights.TimingProfiler]). See SBaseTimingView::FOnLoadSettings. */
 void LoadTimingViewSettings(SBaseTimingView::FSettings& OutSettings);

@@ -521,8 +521,6 @@ void SBaseTimingView::Reset(bool bIsFirstReset)
 
 void SBaseTimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
-	//SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
-
 	FStopwatch TickStopwatch;
 	TickStopwatch.Start();
 
@@ -2644,59 +2642,12 @@ FReply SBaseTimingView::OnMouseWheel(const FGeometry& MyGeometry, const FPointer
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SBaseTimingView::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
-{
-	SCompoundWidget::OnDragEnter(MyGeometry, DragDropEvent);
-
-	//TSharedPtr<FStatIDDragDropOp> Operation = DragDropEvent.GetOperationAs<FStatIDDragDropOp>();
-	//if (Operation.IsValid())
-	//{
-	//	Operation->ShowOK();
-	//}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SBaseTimingView::OnDragLeave(const FDragDropEvent& DragDropEvent)
-{
-	SCompoundWidget::OnDragLeave(DragDropEvent);
-
-	//TSharedPtr<FStatIDDragDropOp> Operation = DragDropEvent.GetOperationAs<FStatIDDragDropOp>();
-	//if (Operation.IsValid())
-	//{
-	//	Operation->ShowError();
-	//}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FReply SBaseTimingView::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
-{
-	return SCompoundWidget::OnDragOver(MyGeometry,DragDropEvent);
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FReply SBaseTimingView::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
-{
-	//TSharedPtr<FStatIDDragDropOp> Operation = DragDropEvent.GetOperationAs<FStatIDDragDropOp>();
-	//if (Operation.IsValid())
-	//{
-	//	return FReply::Handled();
-	//}
-
-	return SCompoundWidget::OnDrop(MyGeometry,DragDropEvent);
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 FCursorReply SBaseTimingView::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
 	if (bIsPanning)
 	{
 		if (bIsDragging)
 		{
-			//return FCursorReply::Cursor(EMouseCursor::GrabHandClosed);
 			return FCursorReply::Cursor(EMouseCursor::GrabHand);
 		}
 	}
@@ -3644,19 +3595,19 @@ void SBaseTimingView::SetAndCenterOnTimeMarker(double Time)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SBaseTimingView::SelectToTimeMarker(double Time)
+void SBaseTimingView::SelectToTimeMarker(double InTimeMarker)
 {
 	const double TimeMarker = GetTimeMarker();
-	if (TimeMarker < Time)
+	if (TimeMarker < InTimeMarker)
 	{
-		SelectTimeInterval(TimeMarker, Time - TimeMarker);
+		SelectTimeInterval(TimeMarker, InTimeMarker - TimeMarker);
 	}
 	else
 	{
-		SelectTimeInterval(Time, TimeMarker - Time);
+		SelectTimeInterval(InTimeMarker, TimeMarker - InTimeMarker);
 	}
 
-	SetTimeMarker(Time);
+	SetTimeMarker(InTimeMarker);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4337,11 +4288,6 @@ void SBaseTimingView::CreateAllTracksMenu(FMenuBuilder& MenuBuilder)
 	if (TopDockedTracks.Num() > 0)
 	{
 		MenuBuilder.BeginSection("TopDockedTracks", LOCTEXT("ContextMenu_Section_TopDockedTracks", "Top Docked Tracks"));
-		//MenuBuilder.AddWidget(
-		//	SNew(STextBlock)
-		//	.Text(LOCTEXT("TopDockedTracks", "Top Docked Tracks")),
-		//	FText(), true);
-
 		MenuBuilder.AddWidget(
 			SNew(SBox)
 			.MaxDesiredHeight(MaxDesiredHeight)
@@ -4358,11 +4304,6 @@ void SBaseTimingView::CreateAllTracksMenu(FMenuBuilder& MenuBuilder)
 	if (ScrollableTracks.Num() > 0)
 	{
 		MenuBuilder.BeginSection("ScrollableTracks", LOCTEXT("ContextMenu_Section_ScrollableTracks", "Scrollable Tracks"));
-		//MenuBuilder.AddWidget(
-		//	SNew(STextBlock)
-		//	.Text(LOCTEXT("ScrollableTracks", "Scrollable Tracks")),
-		//	FText(), true);
-
 		MenuBuilder.AddWidget(
 			SNew(SBox)
 			.Padding(FMargin(0.0f, 0.0f))
@@ -4380,11 +4321,6 @@ void SBaseTimingView::CreateAllTracksMenu(FMenuBuilder& MenuBuilder)
 	if (BottomDockedTracks.Num() > 0)
 	{
 		MenuBuilder.BeginSection("BottomDockedTracks", LOCTEXT("ContextMenu_Section_BottomDockedTracks", "Bottom Docked Tracks"));
-		//MenuBuilder.AddWidget(
-		//	SNew(STextBlock)
-		//	.Text(LOCTEXT("BottomDockedTracks", "Bottom Docked Tracks")),
-		//	FText(), true);
-
 		MenuBuilder.AddWidget(
 			SNew(SBox)
 			.MaxDesiredHeight(MaxDesiredHeight)
@@ -4401,11 +4337,6 @@ void SBaseTimingView::CreateAllTracksMenu(FMenuBuilder& MenuBuilder)
 	if (ForegroundTracks.Num() > 0)
 	{
 		MenuBuilder.BeginSection("ForegroundTracks", LOCTEXT("ContextMenu_Section_ForegroundTracks", "Foreground Tracks"));
-		//MenuBuilder.AddWidget(
-		//	SNew(STextBlock)
-		//	.Text(LOCTEXT("ForegroundTracks", "Foreground Tracks")),
-		//	FText(), true);
-
 		MenuBuilder.AddWidget(
 			SNew(SBox)
 			.MaxDesiredHeight(MaxDesiredHeight)

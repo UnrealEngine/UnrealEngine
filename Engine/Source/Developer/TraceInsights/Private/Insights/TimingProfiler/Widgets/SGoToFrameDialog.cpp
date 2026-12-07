@@ -270,8 +270,7 @@ void SGoToFrameDialog::ExecuteNavigation()
 		return;
 	}
 
-	// All parameters are valid and resolvable. Execute the navigate delegate bound to by STimingView.
-	// STimingView will handle the actual browsing since it has necessary context.
+	// All parameters are valid and resolvable. Execute the navigate delegate; its owner navigates the timing view.
 	NavigateDelegate.ExecuteIfBound(FrameStartTime, FrameEndTime, FrameNumber, bSelectTimeRange, bZoomTimingView, FrameType);
 
 	// Close modal on navigate with valid params

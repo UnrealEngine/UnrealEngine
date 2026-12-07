@@ -9,7 +9,6 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
-#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 
 #define UE_API TRACEINSIGHTSCORE_API
 

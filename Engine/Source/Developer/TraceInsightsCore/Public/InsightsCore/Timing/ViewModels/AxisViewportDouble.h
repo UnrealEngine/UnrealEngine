@@ -167,13 +167,6 @@ private:
 	{
 		MinPosition = GetPosForValue(MinValue);
 		MaxPosition = GetPosForValue(MaxValue);
-
-		//const float NewPosition = FMath::Clamp(Position, MinPosition, MaxPosition);
-		//if (FMath::IsNearlyEqual(NewPosition, Position, SLATE_UNITS_TOLERANCE))
-		//{
-		//	Position = NewPosition;
-		//	OnPositionChanged();
-		//}
 	}
 
 private:
