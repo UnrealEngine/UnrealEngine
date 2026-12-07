@@ -10,6 +10,8 @@
 #include "VerseValue.h"
 #include "VerseVM/VVMVerseEnum.h"
 
+#include "Verse.generated.h"
+
 #define UE_API VERSE_API
 
 namespace verse
@@ -86,5 +88,47 @@ UE_API verse::string Join(TArray<verse::string> const& Strings, verse::string co
 UE_API verse::string ToString(verse::char8 Char);
 UE_API verse::string ToString(verse::char32 Char);
 } // namespace verse::Verse
+
+/**
+ * Native BPVM implementations of synchronous, infallible /Verse.org/Verse math functions,
+ * registered with VerseNative.
+ */
+UCLASS()
+class UVerseMathIntrinsics : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION() static double ClampFloat(double Val, double A, double B);
+	UFUNCTION() static int64 ClampInt(int64 Val, int64 A, int64 B);
+	UFUNCTION() static int64 MinInt(int64 X, int64 Y);
+	UFUNCTION() static int64 MaxInt(int64 X, int64 Y);
+	UFUNCTION() static double MinFloat(double X, double Y);
+	UFUNCTION() static double MaxFloat(double X, double Y);
+	UFUNCTION() static double Sqrt(double X);
+	UFUNCTION() static double Sin(double X);
+	UFUNCTION() static double Cos(double X);
+	UFUNCTION() static double Tan(double X);
+	UFUNCTION() static double ArcSin(double X);
+	UFUNCTION() static double ArcCos(double X);
+	UFUNCTION() static double ArcTan(double X);
+	UFUNCTION() static double ArcTan2(double Y, double X);
+	UFUNCTION() static double Sinh(double X);
+	UFUNCTION() static double Cosh(double X);
+	UFUNCTION() static double Tanh(double X);
+	UFUNCTION() static double ArSinh(double X);
+	UFUNCTION() static double ArCosh(double X);
+	UFUNCTION() static double ArTanh(double X);
+	UFUNCTION() static double Pow(double A, double B);
+	UFUNCTION() static double Exp(double X);
+	UFUNCTION() static double Ln(double X);
+	UFUNCTION() static double Log(double B, double X);
+	UFUNCTION() static double Lerp(double From, double To, double Parameter);
+	UFUNCTION() static double NextUp(double X);
+	UFUNCTION() static double NextDown(double X);
+	UFUNCTION() static double NextAfter(double From, double To);
+	UFUNCTION() static int64 SgnInt(int64 Val);
+	UFUNCTION() static double SgnFloat(double Val);
+};
 
 #undef UE_API

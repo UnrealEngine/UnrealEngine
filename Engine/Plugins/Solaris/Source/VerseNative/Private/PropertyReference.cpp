@@ -1,8 +1,121 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PropertyReference.h"
+#include "UObject/DynamicallyTypedValue.h"
+#include "UObject/GarbageCollectionSchema.h"
+#include "UObject/VerseStringProperty.h"
+#include "VerseVM/VBPVMDynamicProperty.h"
+#include "VerseVM/VVMNativeString.h"
+#include "VerseVM/VVMRuntimeError.h"
 
 IMPLEMENT_FIELD(FReferenceProperty)
+
+// The slot of the element at `Index` in the container at `Container`, or null if the container holds no element there:
+// the element itself, or for a map its pair.
+static const void* FindSlot(const FProperty* ContainerProperty, uint8* Container, int32 Index)
+{
+	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(ContainerProperty))
+	{
+		FScriptArrayHelper ArrayHelper(ArrayProperty, Container);
+		return ArrayHelper.IsValidIndex(Index) ? ArrayHelper.GetRawPtr(Index) : nullptr;
+	}
+	if (const FMapProperty* MapProperty = CastField<FMapProperty>(ContainerProperty))
+	{
+		FScriptMapHelper MapHelper(MapProperty, Container);
+		return MapHelper.IsValidIndex(Index) ? MapHelper.GetPairPtr(Index) : nullptr;
+	}
+	check(CastField<FVerseStringProperty>(ContainerProperty));
+	const Verse::FNativeString& String = *reinterpret_cast<const Verse::FNativeString*>(Container);
+	return Index < String.Len() ? GetData(String) + Index : nullptr;
+}
+
+// For a map, the hash of the key of the pair at `Index`, which must hold one; 0 for other containers.
+static uint32 KeyHashAt(const FProperty* ContainerProperty, uint8* Container, int32 Index)
+{
+	const FMapProperty* MapProperty = CastField<FMapProperty>(ContainerProperty);
+	return MapProperty ? MapProperty->KeyProp->GetValueTypeHash(FScriptMapHelper(MapProperty, Container).GetKeyPtr(Index)) : 0;
+}
+
+void FReferencePropertyValue::InitElement(const FReferencePropertyValue* ContainerReference, const FProperty* InContainerProperty, uint8* InContainer, FProperty* ElementProperty, uint8* Element, int32 InIndex)
+{
+	check(ContainerReference != this);
+	Reset();
+	Parent = ContainerReference;
+	ContainerProperty = InContainerProperty;
+	Container = InContainer;
+	Index = InIndex;
+	Slot = FindSlot(ContainerProperty, Container, Index);
+	check(Slot);
+	KeyHash = KeyHashAt(ContainerProperty, Container, Index);
+	Property = ElementProperty;
+	PropertyAddress = Element;
+}
+
+void FReferencePropertyValue::InitField(UObject* InObject, FProperty* FieldProperty, FName InClassVarName, bool bSetter)
+{
+	Reset();
+	Object = InObject;
+	bInObject = true;
+	Property = FieldProperty;
+	ClassVarName = InClassVarName;
+	bClassVarSetter = bSetter;
+	if (ClassVarName.IsNone())
+	{
+		PropertyAddress = FieldProperty->ContainerPtrToValuePtr<uint8>(InObject);
+	}
+}
+
+void FReferencePropertyValue::InitBoxData(const FReferencePropertyValue* BoxReference, FProperty* DataProperty)
+{
+	check(BoxReference != this);
+	UE::FDynamicallyTypedValue& Box = *reinterpret_cast<UE::FDynamicallyTypedValue*>(BoxReference->PropertyAddress);
+	Reset();
+	Parent = BoxReference;
+	ContainerProperty = BoxReference->Property;
+	Container = BoxReference->PropertyAddress;
+	Slot = Box.GetDataPointer();
+	SlotType = &Box.GetType();
+	Property = DataProperty;
+	PropertyAddress = static_cast<uint8*>(Box.GetDataPointer());
+}
+
+bool FReferencePropertyValue::Validate() const
+{
+	if (!Property || !PropertyAddress || (bInObject && !Object))
+	{
+		return false;
+	}
+	// Outermost first: a container instance lives in its parent's storage, which must be intact before it is read.
+	if (Parent && !Parent->Validate())
+	{
+		return false;
+	}
+	// A root location has no container.
+	if (!ContainerProperty)
+	{
+		return true;
+	}
+	if (CastField<FVerseDynamicProperty>(ContainerProperty))
+	{
+		const UE::FDynamicallyTypedValue& Box = *reinterpret_cast<const UE::FDynamicallyTypedValue*>(Container);
+		return Box.GetDataPointer() == Slot && &Box.GetType() == SlotType;
+	}
+	// The recorded slot is non-null, so a match means there is a pair whose key hash can be read.
+	return FindSlot(ContainerProperty, Container, Index) == Slot && KeyHashAt(ContainerProperty, Container, Index) == KeyHash;
+}
+
+bool FReferencePropertyValue::RaiseRuntimeErrorIfInvalid() const
+{
+	if (Validate())
+	{
+		return false;
+	}
+	// Only loading clears a reference that was derived (FReferenceProperty::SerializeItem).
+	RAISE_VERSE_RUNTIME_ERROR(::Verse::ERuntimeDiagnostic::ErrRuntime_InvalidRef, Property
+		? TEXT("A container that an assignment's left side goes through was reallocated, replaced, or lost the element.")
+		: TEXT("The task was saved and loaded while an assignment's right side was suspended."));
+	return true;
+}
 
 FReferenceProperty::FReferenceProperty(FFieldVariant InOwner, const FName& InName)
 	: FProperty(InOwner, InName)
@@ -12,7 +125,8 @@ FReferenceProperty::FReferenceProperty(FFieldVariant InOwner, const FName& InNam
 void FReferenceProperty::LinkInternal(FArchive& Ar)
 {
 	SetElementSize(sizeof(FReferencePropertyValue));
-	PropertyFlags |= (CPF_ZeroConstructor | CPF_NoDestructor | CPF_IsPlainOldData | CPF_HasGetValueTypeHash);
+	// Not plain old data: a value is copied by assignment, so that copying `Object`, a TObjectPtr, applies its barrier.
+	PropertyFlags |= (CPF_ZeroConstructor | CPF_NoDestructor | CPF_HasGetValueTypeHash);
 }
 
 bool FReferenceProperty::Identical(TNotNull<const void*> Left, const void* Right, uint32 PortFlags) const
@@ -26,44 +140,39 @@ bool FReferenceProperty::Identical(TNotNull<const void*> Left, const void* Right
 		PropertyHelper.Get(Right, &RightPropertyValue);
 		return
 			LeftPropertyValue.Property == RightPropertyValue.Property &&
-			LeftPropertyValue.PropertyAddress == RightPropertyValue.PropertyAddress;
+			LeftPropertyValue.PropertyAddress == RightPropertyValue.PropertyAddress &&
+			LeftPropertyValue.Object == RightPropertyValue.Object &&
+			LeftPropertyValue.ClassVarName == RightPropertyValue.ClassVarName &&
+			LeftPropertyValue.MemberPath == RightPropertyValue.MemberPath;
 	}
 	return false;
 }
 
 void FReferenceProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
-	// we provide an implementation of SerializeItem here because it seems that we have 
-	// some Verse coroutines that end up getting serialized and restored, and any reference
-	// temporaries currently become members of the coroutine task object. However, it should
-	// not be possible to suspend the code between the point where a ReferenceProperty
-	// is written to, and when it is read from (which destructively clears it to zero),
-	// so while this SerializeItem function may get called, it is a no-op because
-	// there is nothing meaningful that should be done
+	// Reference temporaries are members of a coroutine's task object, which may be saved and loaded, though not while an
+	// assignment's right side is suspended, holding a reference. A loaded value is cleared: raw pointers cannot be saved.
 
 	FReferencePropertyHelper PropertyHelper;
 
 	if(Slot.GetUnderlyingArchive().IsLoading())
 	{
-		// initialize the property to null - this shouldn't be necessary,
-		// but in case some invariants change this guards against the property
-		// being left uninitialized
 		PropertyHelper.Set(Value, nullptr, nullptr);
-	}
-	else
-	{
-		// if we're writing, we expect that we're in a state where the
-		// reference has been invalidated
-		FReferencePropertyValue PropertyValue;
-		PropertyHelper.Get(Value, &PropertyValue);
-
-		ensure(PropertyValue.Property == nullptr);
-		ensure(PropertyValue.PropertyAddress == nullptr);
 	}
 
 	// the serialization system requires that we serialize -something-
 	int32 DummyZero = 0;
 	Slot << DummyZero;
+}
+
+bool FReferenceProperty::ContainsObjectReference(TArray<const FStructProperty*>& EncounteredStructProps, EPropertyObjectReferenceType InReferenceType) const
+{
+	return EnumHasAnyFlags(InReferenceType, EPropertyObjectReferenceType::Strong);
+}
+
+void FReferenceProperty::EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath)
+{
+	Schema.Add(UE::GC::DeclareMember(DebugPath, BaseOffset + GetOffset_ForGC() + STRUCT_OFFSET(FReferencePropertyValue, Object), UE::GC::EMemberType::Reference));
 }
 
 void FReferenceProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
@@ -77,9 +186,19 @@ const TCHAR* FReferenceProperty::ImportText_Internal(const TCHAR* Buffer, TNotNu
 	return Buffer;
 }
 
+void FReferenceProperty::CopyValuesInternal(void* Dest, void const* Src, int32 Count) const
+{
+	FReferencePropertyValue* DestValues = static_cast<FReferencePropertyValue*>(Dest);
+	const FReferencePropertyValue* SrcValues = static_cast<const FReferencePropertyValue*>(Src);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		DestValues[Index] = SrcValues[Index];
+	}
+}
+
 void FReferenceProperty::ClearValueInternal(void* Data) const
 {
-	memset(Data, 0, GetElementSize());
+	static_cast<FReferencePropertyValue*>(Data)->Reset();
 }
 
 void FReferenceProperty::InitializeValueInternal(void* Data) const

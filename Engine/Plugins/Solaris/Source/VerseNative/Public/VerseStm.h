@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Misc/CoreMisc.h"
 #include "Templates/Function.h"
 
 class FMapProperty;
@@ -34,6 +35,9 @@ namespace Stm
 	VERSENATIVE_API void StmEnterFrame();
 	// Information related to local variables are pruned when leaving a stack frame.
 	VERSENATIVE_API void StmLeaveFrame();
+#if WITH_VERSE_BPVM && !DO_BLUEPRINT_GUARD
+	VERSENATIVE_API int32 StmFrameDepth();
+#endif
 
 	// Record a map add.  Upon rollback, the added `Key` is removed.
 	VERSENATIVE_API void MapPropertyAdd(const FMapProperty* MapProperty, const void* Map, void* Key, bool bLocal);

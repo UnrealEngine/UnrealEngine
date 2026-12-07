@@ -15,15 +15,6 @@ namespace UE::Verse
 	UE_API bool IsUserVerseCodeDisallowed();
 }
 
-// Thise type is used as a stand-in for unknown element types in the below CustomThunk signatures.
-// The signatures of these generic CustomThunk functions aren't used in the compiled code, and are
-// only written here for the benefit of the reader.
-USTRUCT()
-struct FakeType
-{
-	GENERATED_BODY()
-};
-
 UCLASS(MinimalAPI)
 class UVerseStmLibrary : public UObject
 {
@@ -34,17 +25,17 @@ public:
 	UFUNCTION(CustomThunk) static UE_API /*void*/ void StmBegin();
 	UFUNCTION(CustomThunk) static UE_API /*void*/ void StmRollback();
 	UFUNCTION(CustomThunk) static UE_API /*void*/ void StmCommit();
-	UFUNCTION(CustomThunk) static UE_API /*FReferenceProperty*/ void StmSave(const FakeType& Property);
 	UFUNCTION(CustomThunk) static UE_API /*void*/ void StmEnterFrame();
 	UFUNCTION(CustomThunk) static UE_API /*void*/ void StmLeaveFrame();
+	UFUNCTION(CustomThunk) static UE_API /*void*/ void EnforceClientPredictsBudget();
 
 	DECLARE_FUNCTION(execStmEnabled);
 	DECLARE_FUNCTION(execStmBegin);
 	DECLARE_FUNCTION(execStmRollback);
 	DECLARE_FUNCTION(execStmCommit);
-	DECLARE_FUNCTION(execStmSave);
 	DECLARE_FUNCTION(execStmEnterFrame);
 	DECLARE_FUNCTION(execStmLeaveFrame);
+	DECLARE_FUNCTION(execEnforceClientPredictsBudget);
 };
 
 #undef UE_API

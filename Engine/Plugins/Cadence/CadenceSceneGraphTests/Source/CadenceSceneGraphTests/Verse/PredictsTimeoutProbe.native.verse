@@ -18,6 +18,9 @@ predicts_timeout_probe<native><epic_internal> := class<final_super>(component):
     # Changed by every run while HeartbeatOn is set, the server's included, so a real payload keeps arriving for this object.
     var Heartbeat<predicts>:int = 0
 
+    # Changed by the server alone when a spec asks: one real payload for this object.
+    var ServerOnly<predicts>:int = 0
+
     # Appended to by the server alone when a spec asks: an array, which no cache records, so its payloads carry nothing the timeout knows.
     var ServerLog<predicts>:[]int = array{}
 
@@ -89,6 +92,10 @@ predicts_timeout_probe<native><epic_internal> := class<final_super>(component):
         Current := Entity.GetGlobalTransform()
         Entity.SetGlobalTransform(transform{Translation := Current.Translation + vector3{Left := 1.0}, Rotation := Current.Rotation, Scale := Current.Scale})
 
+    # The specs call this on the server: one real var change, so the client holds a server state of this object to judge a later silence against.
+    BumpServerOnly<native_callable>():void =
+        set ServerOnly += 1
+
     # The specs call this on the server: one payload for this object that holds no var a cache records.
     AppendServerLog<native_callable>():void =
         set ServerLog += array{1}
@@ -99,6 +106,9 @@ predicts_timeout_probe<native><epic_internal> := class<final_super>(component):
 
     ReadHeartbeat<native_callable>():int =
         Heartbeat
+
+    ReadServerOnly<native_callable>():int =
+        ServerOnly
 
     ReadMoveRunsLeft<native_callable>():int =
         MoveRunsLeft

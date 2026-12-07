@@ -79,6 +79,35 @@ private:
 
 namespace _Verse_Private___
 {
+#if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
+/** Register before UObject processing, which can compile a module's Verse before StartupModule. */
+struct FExtraIntrinsicAutoRegistrar
+{
+	// Called during code generation, not registration. The callback must not retain the program or output map.
+	// Bind only synchronous, infallible module functions with the same flattened parameter and return layout
+	// (the native UFunction may omit trailing empty-tuple parameters, such as a zero-argument extension method's `()`).
+	using FBind = void (*)(const uLang::CSemanticProgram&, IVerseNativeModule::FExtraIntrinsicMap&);
+
+	FExtraIntrinsicAutoRegistrar* Prev = nullptr;
+	FExtraIntrinsicAutoRegistrar* Next = nullptr;
+	const FBind Bind;
+
+	explicit FExtraIntrinsicAutoRegistrar(FBind InBind)
+		: Bind(InBind)
+	{
+		IVerseNativeModule::RegisterExtraIntrinsics(this);
+	}
+
+	~FExtraIntrinsicAutoRegistrar()
+	{
+		IVerseNativeModule::UnregisterExtraIntrinsics(this);
+	}
+
+	FExtraIntrinsicAutoRegistrar(const FExtraIntrinsicAutoRegistrar&) = delete;
+	FExtraIntrinsicAutoRegistrar& operator=(const FExtraIntrinsicAutoRegistrar&) = delete;
+};
+#endif
+
 /** Structure which registers itself for C++ module registration. */
 struct FVniPackageAutoRegistrar 
 {

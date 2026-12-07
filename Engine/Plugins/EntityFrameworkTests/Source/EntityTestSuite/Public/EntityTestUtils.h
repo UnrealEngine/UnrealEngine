@@ -25,6 +25,7 @@
 #include "EntityTestSuite.overridden_test_entity.gen.h"
 #include "EntityTestSuite.field_access_test_entity.gen.h"
 #include "EntityTestSuite.transient_test_type.gen.h"
+#include "EntityTestSuite.transform_intrinsic_test_component.gen.h"
 
 #include "Tests/NetTestHelpers.h"
 
@@ -754,6 +755,11 @@ public:
 class transient_test_type : public UObject
 {
 	TRANSIENT_TEST_TYPE_BODY()
+};
+
+class transform_intrinsic_test_component : public component
+{
+	TRANSFORM_INTRINSIC_TEST_COMPONENT_BODY()
 };
 
 } // verse

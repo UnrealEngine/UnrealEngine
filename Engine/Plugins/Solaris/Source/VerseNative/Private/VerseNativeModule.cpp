@@ -87,6 +87,10 @@ class FVerseNativeModule : public IVerseNativeModule
 	virtual void RegisterVniPackagePurgeDelegate(FVniPackagePurgeDelegate Delegate) override;
 	virtual void UnregisterVniPackagePurgeDelegate() override;
 
+#if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
+	AUTORTFM_DISABLE virtual void AddExtraIntrinsics(const uLang::CSemanticProgram& Program, FExtraIntrinsicMap& OutBindings) const override;
+#endif
+
 #if WITH_VERSE_BPVM
 	virtual bool TryBindVniType(const TSharedRef<ISolarisRuntime>& OwningRuntime, UField* Type) override;
 #endif
@@ -374,6 +378,9 @@ namespace
 	// TODO: Move individual type registrars into their package? Or just wait for UHT?
 	_Verse_Private___::FVniPackageAutoRegistrar* GPendingVniPackageRegistrations = nullptr;
 	_Verse_Private___::FVniTypeAutoRegistrar* GPendingVniTypeRegistrations = nullptr;
+#if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
+	_Verse_Private___::FExtraIntrinsicAutoRegistrar* GExtraIntrinsicRegistrations = nullptr;
+#endif
 
 	template <typename RegistrarType>
 	void Insert(RegistrarType*& Registrations, RegistrarType* Desc)
@@ -405,6 +412,26 @@ namespace
 		Desc->Next = nullptr;
 	}
 }
+
+#if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
+void IVerseNativeModule::RegisterExtraIntrinsics(_Verse_Private___::FExtraIntrinsicAutoRegistrar* Registrar)
+{
+	Insert(GExtraIntrinsicRegistrations, Registrar);
+}
+
+void IVerseNativeModule::UnregisterExtraIntrinsics(_Verse_Private___::FExtraIntrinsicAutoRegistrar* Registrar)
+{
+	Remove(GExtraIntrinsicRegistrations, Registrar);
+}
+
+void FVerseNativeModule::AddExtraIntrinsics(const uLang::CSemanticProgram& Program, FExtraIntrinsicMap& OutBindings) const
+{
+	for (const _Verse_Private___::FExtraIntrinsicAutoRegistrar* Registrar = GExtraIntrinsicRegistrations; Registrar; Registrar = Registrar->Next)
+	{
+		Registrar->Bind(Program, OutBindings);
+	}
+}
+#endif
 
 IVerseNativeModule* IVerseNativeModule::GetPtr()
 {
@@ -708,6 +735,11 @@ void FVerseNativeModule::BuildPendingPackages()
 }
 
 #if WITH_VERSE_BPVM
+namespace verse
+{
+void NoteClientPredictsRunawayAbort();
+}
+
 // Called when Verse-invoked C++ raises a Blueprint exception (via `ThrowScriptException`).
 void FVerseNativeModule::HandleBlueprintException(const UObject* Object, const struct FFrame& Frame, const FBlueprintExceptionInfo& ExceptionInfo)
 {
@@ -741,6 +773,10 @@ void FVerseNativeModule::HandleBlueprintException(const UObject* Object, const s
 	if ((ExceptionType == EBlueprintExceptionType::AccessViolation || ExceptionType == EBlueprintExceptionType::InfiniteLoop)
 		&& verse::GetTLSPredictsClientContextNodeID().IsClient())
 	{
+		if (ExceptionType == EBlueprintExceptionType::InfiniteLoop)
+		{
+			verse::NoteClientPredictsRunawayAbort();
+		}
 		const_cast<FFrame&>(Frame).bAbortingExecution = true;
 		Verse::Stm::StmRollbackAll();
 		return;

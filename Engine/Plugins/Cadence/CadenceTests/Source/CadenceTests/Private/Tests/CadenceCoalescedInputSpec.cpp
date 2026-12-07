@@ -616,6 +616,7 @@ void FCadenceCoalescedInputSpec::Define()
 			{
 				return false;
 			}
+			Fixture.CVars.SetInt(TEXT("cadence.Perf.UsePredictsBudget"), 1);
 			/** A roomy predicts budget that charges nothing: only the bucket's level differs between the runs. */
 			UCadenceSubsystem::SetPredictsBudgetReaderForTests([this, Bucket](const UWorld* World, UE::Cadence::FCadencePredictsBudgetState& Out)
 			{

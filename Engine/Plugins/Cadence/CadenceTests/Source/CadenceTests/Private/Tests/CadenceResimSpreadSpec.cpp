@@ -353,6 +353,10 @@ BEGIN_DEFINE_SPEC(FCadenceResimSpreadSpec, "Cadence.Tests.ResimSpread", EAutomat
 		/** Every step counts the same on the wall budget, so the slice counts do not depend on the machine. */
 		Fixture.CVars.SetString(TEXT("cadence.Debug.ResimVirtualStepMs"), TEXT("0.001"));
 		Fixture.CVars.SetString(TEXT("cadence.Debug.ResimVirtualSliceOverheadMs"), TEXT("0"));
+		if (bUseFake)
+		{
+			Fixture.CVars.SetInt(TEXT("cadence.Perf.UsePredictsBudget"), 1);
+		}
 		if (ConfigureCVars)
 		{
 			ConfigureCVars(Fixture.CVars);

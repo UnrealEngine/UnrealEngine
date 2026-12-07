@@ -76,7 +76,6 @@ const FName FCodeGenerator::VarNameAsyncTask(             "$AsyncTask");
 const FName FCodeGenerator::VarNameCallee(                "$Callee");
 const FName FCodeGenerator::VarNameLeftHandSide(          "$LeftHandSide");
 const FName FCodeGenerator::VarNameRightHandSide(         "$RightHandSide");
-const FName FCodeGenerator::VarNameMapReference(          "$MapReference");
 const FName FCodeGenerator::VarNameKey(                   "$Key");
 const FName FCodeGenerator::VarNameValueReference(        "$ValueReference");
 const FName FCodeGenerator::VarNameExprResult(            "$ExprResult");
@@ -93,7 +92,6 @@ const FName FCodeGenerator::VarNameReflectedTemp(         "$ReflectedTemp");
 const FName FCodeGenerator::VarNameOverrideArgument(      "$OverrideArgument");
 const FName FCodeGenerator::VarNameOverrideResult(        "$OverrideResult");
 const FName FCodeGenerator::VarNameRushResult(            "$RushResult");
-const FName FCodeGenerator::VarNameAssignmentScratch(     "$AssignmentScratch");
 const FName FCodeGenerator::VarNameTEMP(                  "$TEMP");
 
 struct SCheckedResult final
@@ -119,6 +117,29 @@ struct SCheckedResult final
 [[nodiscard]] static SCheckedResult Checked(FCodeGenerator::EEmitResult Result)
 {
 	return SCheckedResult{Result};
+}
+
+/// `LValue` without the conversions between a location and a reference to it that may wrap it.
+AUTORTFM_DISABLE static const uLang::CExpressionBase& RemoveReferenceConversions(const uLang::CExpressionBase& LValue)
+{
+	using namespace uLang;
+	if (const CExprPointerToReference* PointerToReference = AsNullable<CExprPointerToReference>(&LValue))
+	{
+		return RemoveReferenceConversions(*PointerToReference->Operand());
+	}
+	if (const CExprReferenceToValue* ReferenceToValue = AsNullable<CExprReferenceToValue>(&LValue))
+	{
+		return RemoveReferenceConversions(*ReferenceToValue->Operand());
+	}
+	return LValue;
+}
+
+/// Whether `DataDefinition` is a field of a class or an interface, which objects hold, rather than of a struct or a module.
+AUTORTFM_DISABLE static bool IsClassField(const uLang::CDataDefinition& DataDefinition)
+{
+	using namespace uLang;
+	const CScope& Scope = DataDefinition._EnclosingScope.GetLogicalScope();
+	return Scope.GetKind() == CScope::EKind::Class && Scope.AsClass()->GetClassKind() == Cases<EClassKind::Class, EClassKind::Interface>;
 }
 
 
@@ -192,6 +213,7 @@ FCodeGenerator::FCodeGenerator(
 		const uLang::SEffectSet                      InEffects,
 		const uLang::CDefinition*                    InDefinition,
 		const uLang::TSRef<uLang::CSemanticProgram>& InProgram,
+		const SolarisIntrinsicMappings::FSemanticFunctionMap& InIntrinsicSemanticToUnrealFunctionMap,
 		FSolClassGenerator&                          InClassDatabase,
 		const uLang::SBuildContext&                  InBuildContext,
 		FDebugMap*                                   OutDebugMap,
@@ -226,7 +248,7 @@ FCodeGenerator::FCodeGenerator(
 	, ClassDatabase(InClassDatabase)
 	, BuildContext(InBuildContext)
 	, LinkTimeEvaluationBindingData(InLinkTimeEvaluationBindingData)
-	, IntrinsicSemanticToUnrealFunctionMap(SolarisIntrinsicMappings::MakeSemanticToUnrealFunctionMap(*InProgram))
+	, IntrinsicSemanticToUnrealFunctionMap(InIntrinsicSemanticToUnrealFunctionMap)
 {
 	ULANG_ASSERTF(InTargetFunction->Script.Num() == 0 || EnumHasAnyFlags(InTargetFunction->GetOuterUClass()->ClassFlags, CLASS_Native), "The script container of the target function must be empty prior to new code generation.");
 
@@ -1070,7 +1092,7 @@ void FCodeGenerator::EmitInitInstanceFunction(const FSolarisScopeBindingData* Cl
 void FCodeGenerator::EmitFunctionBody(const uLang::CFunction* Function)
 {
 	const bool bIsEpicAPI = Function->_EnclosingScope.IsAuthoredByEpic();
-	if(bIsEpicAPI)
+	if (bIsEpicAPI && !Function->CanBeCalledFromPredicts())
 	{	
 		UFunction* DebugReportFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, DebugReportFunction));
 		UFunction* CheckFunctionReportCVarFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, CheckFunctionReportCVar));
@@ -1490,8 +1512,13 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierClass(const uLang::CEx
 	return EEmitResult::HasNoReturn;
 }
 
-FProperty* FCodeGenerator::MaybeFindPropertyForDataDef(const uLang::CDataDefinition& DataDefinition)
+FProperty* FCodeGenerator::MaybeFindPropertyForDataDef(const uLang::CDataDefinition& DataDefinition) const
 {
+	if (DataDefinition._EnclosingScope.IsControlScope()
+		|| DataDefinition.HasAttributeClass(Program->_intrinsicClass, *Program))
+	{
+		return nullptr;
+	}
 	return ClassDatabase.FindPropertyForDataDef(DataDefinition);
 }
 
@@ -1517,15 +1544,8 @@ FProperty* FCodeGenerator::FindPropertyForDataDef(const uLang::CDataDefinition& 
 	return Property;
 }
 
-FCodeGenerator::EEmitResult FCodeGenerator::EmitModuleData(const uLang::CDataDefinition& DataDefinition, const uLang::CExpressionBase* Locus)
+void FCodeGenerator::EmitModuleData(const uLang::CDataDefinition& DataDefinition, FProperty* Property)
 {
-	FProperty* Property = FindPropertyForDataDef(DataDefinition, Locus);
-	if (!Property)
-	{
-		return EEmitResult::HasError;
-	}
-
-	// Emit reference to the variable
 	FContextEmitter Context(*this);
 	Context.StartContext(Property->GetOwnerClass());
 	ScriptWriter << EX_InstanceVariable;
@@ -1539,8 +1559,6 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitModuleData(const uLang::CDataDef
 		ULANG_ASSERTF(BindingData, "Missing binding data for class or module variable scope");
 		EnsureAssembleBeforeLinkTimeEvaluation(BindingData);
 	}
-
-	return EEmitResult::HasNoReturn;
 }
 
 FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierData(const uLang::CExprIdentifierData* Expr, FProperty* ResultDestination)
@@ -1609,29 +1627,23 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierData(const uLang::CExp
 		{
 			return EEmitResult::HasNoReturn;
 		}
+		FProperty* Property = FindPropertyForDataDef(Expr->_DataDefinition, Expr);
+		if (!Property)
+		{
+			return EEmitResult::HasError;
+		}
+
 		if (ResultDestination != (FProperty*)EResultDestination::Stack)
 		{
 			EmitLetLocal(ResultDestination);
 		}
-		if (EmitModuleData(Expr->_DataDefinition, Expr) == EEmitResult::HasError)
-		{
-			return EEmitResult::HasError;
-		}
+		EmitModuleData(Expr->_DataDefinition, Property);
 		return EEmitResult::HasNoReturn;
 	}
 
 	// nb: Property can be null for proxy vars, otherwise not null
 	FProperty* Property = MaybeFindPropertyForDataDef(Expr->_DataDefinition);
-	bool bClassField{}; 	// Is it a class data member?
-	{
-		using namespace uLang;
-		const CScope& Scope = Expr->_DataDefinition._EnclosingScope.GetLogicalScope();
-		bClassField =
-			Scope.GetKind() == uLang::CScope::EKind::Class
-			&& Scope.AsClass()->GetClassKind() == Cases<EClassKind::Class, EClassKind::Interface>;
-	}
-
-	if (bClassField)
+	if (IsClassField(Expr->_DataDefinition))
 	{
 		// Blueprint reads a BlueprintGetter property through the getter (UK2Node_VariableGet::ExpandNode).
 		if (Property && Property->GetOwner<UClass>() && IsReflectedDataMember(ClassDatabase, Expr->_DataDefinition))
@@ -1677,7 +1689,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierData(const uLang::CExp
 			ULANG_ASSERT(Property);
 		}
 
-		if (IsConvertedReflectedField(Property) && Expr != ReflectedFieldWriteTarget)
+		if (IsConvertedReflectedField(Property))
 		{
 			// Validate only checks non-nullable object references; a converted field is never one.
 			return EmitConvertUEToVerse(Property, [this, Expr, Property]()
@@ -1703,7 +1715,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierData(const uLang::CExp
 		if (Expr->Context())
 		{
 			EEmitResult Result;
-			EmitValidateBegin(Property, false);
+			const bool bValidate = EmitValidateBegin(Property, false);
 			{
 				FContextEmitter Context(*this);
 				Result = Context.StartContext(Expr->Context(), *Program);
@@ -1714,7 +1726,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierData(const uLang::CExp
 				ScriptWriter << EX_InstanceVariable;
 				ScriptWriter << Property;
 			}
-			EmitValidateEnd(false);
+			EmitValidateEnd(bValidate);
 
 			return Result;
 		}
@@ -1788,7 +1800,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierData(const uLang::CExp
 			EmitLocal(TargetSelfProperty);
 			return EEmitResult::HasNoReturn;
 		};
-		return bIsConvertedField && Expr != ReflectedFieldWriteTarget ? EmitConvertUEToVerse(Property, EmitMemberAccess) : EmitMemberAccess();
+		return bIsConvertedField ? EmitConvertUEToVerse(Property, EmitMemberAccess) : EmitMemberAccess();
 	}
 }
 
@@ -2018,32 +2030,40 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocation(
 	{
 		return EmitExpressionToLocal(&FCodeGenerator::EmitInvocationCoroutine, Expr, ResultDestination);
 	}
-	else
+
+	if (Expr->GetResolvedCalleeType()->GetEffects()[uLang::EEffect::decides])
 	{
-		const uLang::CTypeBase* ResultType = Expr->GetResultType(*Program);
-
-		if (!IsConstructorInvocation(*Expr) &&
-		    (ResultDestination <= (FProperty*)EResultDestination::Stack) &&
-			(DestinationRequirementForType(ResultType) == EDestinationRequirement::InitializedLocal))
+		bool bHandledAsBranch = false;
+		const EEmitResult BranchResult = TryEmitFallibleAsBranch(Expr, ResultDestination, bHandledAsBranch);
+		if (bHandledAsBranch)
 		{
-			// we're emitting to stack or ignoring the result, but the result type 
-			// requires being assigned to a local, so set up a temp result local here
-			FProperty* TempLocal = CreateLocalTemp((ResultDestination == (FProperty*)EResultDestination::Stack) ? VarNameExprResultStack : VarNameInvokeResultDummy, ResultType, Expr);
-			EEmitResult Result;
-			{
-				FScopedScriptLayer TempLayer(ScriptWriter);
-				Result = EmitInvocationFunction(Expr, TempLocal);
-			}
+			return BranchResult;
+		}
+	}
 
-			if (ResultDestination == (FProperty*)EResultDestination::Stack)
-			{
-				EmitLocal(TempLocal);
-			}
-			return Result;
+	const uLang::CTypeBase* ResultType = Expr->GetResultType(*Program);
+
+	if (!IsConstructorInvocation(*Expr) &&
+	    (ResultDestination <= (FProperty*)EResultDestination::Stack) &&
+		(DestinationRequirementForType(ResultType) == EDestinationRequirement::InitializedLocal))
+	{
+		// we're emitting to stack or ignoring the result, but the result type 
+		// requires being assigned to a local, so set up a temp result local here
+		FProperty* TempLocal = CreateLocalTemp((ResultDestination == (FProperty*)EResultDestination::Stack) ? VarNameExprResultStack : VarNameInvokeResultDummy, ResultType, Expr);
+		EEmitResult Result;
+		{
+			FScopedScriptLayer TempLayer(ScriptWriter);
+			Result = EmitInvocationFunction(Expr, TempLocal);
 		}
 
-		return EmitInvocationFunction(Expr, ResultDestination);
+		if (ResultDestination == (FProperty*)EResultDestination::Stack)
+		{
+			EmitLocal(TempLocal);
+		}
+		return Result;
 	}
+
+	return EmitInvocationFunction(Expr, ResultDestination);
 }
 
 namespace {
@@ -2785,49 +2805,438 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunction(
 	return bHasReturn? EEmitResult::HasReturn : EEmitResult::HasNoReturn;
 }
 
-FCodeGenerator::EEmitResult FCodeGenerator::EmitPersistentVarWeakMapRefCall(
-	const uLang::CExprInvocation* Expr,
-	const uLang::CFunction* FunctionToInvoke)
+UFunction* FCodeGenerator::FindComparisonPredicateFunction(
+	const uLang::CExprInvocation& Expr,
+	const uLang::CFunction& FunctionToInvoke,
+	const uLang::CExpressionBase*& OutLeft,
+	const uLang::CExpressionBase*& OutRight,
+	bool& bOutTypedEquality)
 {
 	using namespace uLang;
-	
-	UFunction* FunctionToCall = USolarisWeakMapLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisWeakMapLibrary, PersistentVarRefCall));
+	OutLeft = nullptr;
+	OutRight = nullptr;
+	bOutTypedEquality = false;
 
-	const TSPtr<CExpressionBase>& Argument = Expr->GetArgument();
-	ULANG_ASSERT(Argument->GetNodeType() == EAstNodeType::Invoke_MakeTuple);
-	const CExprMakeTuple& MakeTuple = static_cast<const CExprMakeTuple&>(*Argument);
-	const uLang::TArray<TSRef<CExpressionBase>>& SubExprs = MakeTuple.GetSubExprs();
+	const TSPtr<CExpressionBase>& Argument = Expr.GetArgument();
+	if (Argument->GetNodeType() != EAstNodeType::Invoke_MakeTuple)
+	{
+		return nullptr;
+	}
+	const CExprMakeTuple& Arguments = static_cast<const CExprMakeTuple&>(*Argument);
+	if (Arguments.SubExprNum() != 2)
+	{
+		return nullptr;
+	}
 
-	ULANG_ASSERT(SubExprs[0]->GetNodeType() == EAstNodeType::Invoke_PointerToReference);
-	const CExprPointerToReference& VarPointerToReference = static_cast<const CExprPointerToReference&>(*SubExprs[0]);
-	ULANG_ASSERT(VarPointerToReference.Operand()->GetNodeType() == EAstNodeType::Identifier_Data);
-	const CExprIdentifierData& VarIdentifierData = static_cast<const CExprIdentifierData&>(*VarPointerToReference.Operand());
-	
-	const CExpressionBase& KeyExpression = *SubExprs[1];
+	auto&& FindMathFunction = [](const UClass* OwnerClass, FName FunctionName) -> UFunction*
+	{
+		UFunction* Function = OwnerClass->FindFunctionByName(FunctionName);
+		ULANG_ASSERT(Function);
+		return Function;
+	};
 
-	ScriptWriter << EX_CallMath;
-	ScriptWriter << FunctionToCall;
-	EmitStringConst(VarIdentifierData._DataDefinition.GetScopePath('/', CScope::EPathMode::Default));
-	EmitStringConst(VarIdentifierData._DataDefinition.GetScopePath('/', CScope::EPathMode::PackageRelative));
-	if (EmitExpression_Internal(&VarIdentifierData, (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+	const CExpressionBase* FirstArg = Arguments.GetSubExprs()[0].Get();
+	const CExpressionBase* SecondArg = Arguments.GetSubExprs()[1].Get();
+	UFunction* OrderingFunction = nullptr;
+	if (&FunctionToInvoke == Program->_IntGreaterOp)
+	{
+		OrderingFunction = FindMathFunction(USolarisMathLibrary_Int::StaticClass(), GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Int, PredicateGreater));
+	}
+	else if (&FunctionToInvoke == Program->_IntGreaterEqualOp)
+	{
+		OrderingFunction = FindMathFunction(USolarisMathLibrary_Int::StaticClass(), GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Int, PredicateGreaterEqual));
+	}
+	else if (&FunctionToInvoke == Program->_IntLessOp)
+	{
+		OrderingFunction = GetFunctionIntLess();
+	}
+	else if (&FunctionToInvoke == Program->_IntLessEqualOp)
+	{
+		OrderingFunction = GetFunctionIntLessOrEqual();
+	}
+	else if (&FunctionToInvoke == Program->_FloatGreaterOp)
+	{
+		OrderingFunction = FindMathFunction(USolarisMathLibrary_Float::StaticClass(), GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Float, PredicateGreater));
+	}
+	else if (&FunctionToInvoke == Program->_FloatGreaterEqualOp)
+	{
+		OrderingFunction = FindMathFunction(USolarisMathLibrary_Float::StaticClass(), GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Float, PredicateGreaterEqual));
+	}
+	else if (&FunctionToInvoke == Program->_FloatLessOp)
+	{
+		OrderingFunction = FindMathFunction(USolarisMathLibrary_Float::StaticClass(), GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Float, PredicateLess));
+	}
+	else if (&FunctionToInvoke == Program->_FloatLessEqualOp)
+	{
+		OrderingFunction = FindMathFunction(USolarisMathLibrary_Float::StaticClass(), GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Float, PredicateLessEqual));
+	}
+	if (OrderingFunction)
+	{
+		OutLeft = FirstArg;
+		OutRight = SecondArg;
+		return OrderingFunction;
+	}
+
+	const bool bEqual = &FunctionToInvoke == Program->_ComparableEqualOp;
+	if (!bEqual && &FunctionToInvoke != Program->_ComparableNotEqualOp)
+	{
+		return nullptr;
+	}
+
+	if (FirstArg->GetNodeType() != EAstNodeType::Ir_ConvertToDynamic || SecondArg->GetNodeType() != EAstNodeType::Ir_ConvertToDynamic)
+	{
+		return nullptr;
+	}
+
+	const CExpressionBase* Left = static_cast<const CIrConvertToDynamic&>(*FirstArg).Operand().Get();
+	const CExpressionBase* Right = static_cast<const CIrConvertToDynamic&>(*SecondArg).Operand().Get();
+	const CNormalType& LeftType = SemanticTypeUtils::Canonicalize(*Left->GetResultType(*Program)).GetNormalType();
+	const CNormalType& RightType = SemanticTypeUtils::Canonicalize(*Right->GetResultType(*Program)).GetNormalType();
+	const ETypeKind Kind = LeftType.GetKind();
+	if (Kind != RightType.GetKind())
+	{
+		return nullptr;
+	}
+
+	OutLeft = Left;
+	OutRight = Right;
+	bOutTypedEquality = true;
+
+	switch (Kind)
+	{
+	case ETypeKind::Int:
+		return bEqual
+			? GetFunctionIntEqual()
+			: FindMathFunction(USolarisMathLibrary_Int::StaticClass(), GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Int, PredicateNotEqual));
+	case ETypeKind::Float:
+		return FindMathFunction(
+			USolarisMathLibrary_Float::StaticClass(),
+			bEqual ? GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Float, PredicateEqual) : GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Float, PredicateNotEqual));
+	case ETypeKind::Enumeration:
+		if (&LeftType != &RightType)
+		{
+			return nullptr;
+		}
+		[[fallthrough]];
+	case ETypeKind::Char8:
+		return FindMathFunction(
+			USolarisMathLibrary_Enum::StaticClass(),
+			bEqual ? GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Enum, PredicateEqual) : GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Enum, PredicateNotEqual));
+	case ETypeKind::Logic:
+		return FindMathFunction(
+			USolarisMathLibrary_Bool::StaticClass(),
+			bEqual ? GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Bool, PredicateEqual) : GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Bool, PredicateNotEqual));
+	case ETypeKind::Char32:
+		return FindMathFunction(
+			USolarisMathLibrary_Enum::StaticClass(),
+			bEqual ? GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Enum, PredicateEqualChar32) : GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Enum, PredicateNotEqualChar32));
+	default:
+		return nullptr;
+	}
+}
+
+bool FCodeGenerator::ResolveNonProxyOptionOperand(const uLang::CExpressionBase& Expr, FNonProxyOptionOperand& OutOperand) const
+{
+	using namespace uLang;
+	const CExpressionBase& Location = RemoveReferenceConversions(Expr);
+	if (ClassVarAccessExpressions.MakeProxy.Contains(&Location)
+		|| ClassVarAccessExpressions.CallProxy.Contains(&Location)
+		|| ClassVarAccessExpressions.StructMember.Contains(&Location))
+	{
+		return false;
+	}
+
+	if (const CExprTupleElement* Element = AsNullable<CExprTupleElement>(&Location))
+	{
+		const CTupleType& TupleType = Element->_TupleExpr->GetResultType(*Program)->GetNormalType().AsChecked<CTupleType>();
+		const FSolarisScopeBindingDataSimple* BindingData = ClassDatabase.FindBindingDataForTuple(TargetFunction.Function->GetOutermost(), &TupleType);
+		ULANG_ASSERT(BindingData && BindingData->UEObject);
+		FField* Field = BindingData->UEObject->ChildProperties;
+		for (Integer ElementIndex = 0; ElementIndex < Element->_ElemIdx; ++ElementIndex)
+		{
+			Field = Field->Next;
+		}
+		OutOperand.Properties.Add(CastFieldChecked<FProperty>(Field));
+		return ResolveNonProxyOptionOperand(*Element->_TupleExpr, OutOperand);
+	}
+
+	const CExprIdentifierData* Data = AsNullable<CExprIdentifierData>(&Location);
+	if (!Data)
+	{
+		return false;
+	}
+	const CDataDefinition& DataDefinition = Data->_DataDefinition;
+	if (DataDefinition._EnclosingScope.IsControlScope())
+	{
+		const ::TArray<FProperty*>* LocalPath = LocalProperties.Find(&DataDefinition);
+		if (DataDefinition._bNamed || !LocalPath || LocalPath->IsEmpty())
+		{
+			return false;
+		}
+
+		// Parameter properties are stored from the argument tuple to the individual parameter.
+		for (int32 Index = LocalPath->Num(); Index > 0; --Index)
+		{
+			OutOperand.Properties.Add((*LocalPath)[Index - 1]);
+		}
+		return true;
+	}
+
+	// A reflected value asset is read as a constant reference (EmitIdentifierData), not as a property to step to.
+	if (Verse::ScriptReflection::FindReflectedObject(DataDefinition))
+	{
+		return false;
+	}
+	// A reflected member is not always an FOptionalProperty (a nullable UE object reference is an FObjectProperty),
+	// and may be read through a BlueprintGetter or a conversion, so it takes the ordinary read.
+	if (IsReflectedDataMember(ClassDatabase, DataDefinition))
+	{
+		return false;
+	}
+
+	FProperty* Property = MaybeFindPropertyForDataDef(DataDefinition);
+	if (!Property || Property->HasGetter())
+	{
+		return false;
+	}
+
+	const bool bHasMemberAccess = !OutOperand.Properties.IsEmpty();
+	OutOperand.Properties.Add(Property);
+	if (DataDefinition._EnclosingScope.GetLogicalScope().GetKind() == CScope::EKind::Module)
+	{
+		OutOperand.ModuleData = &DataDefinition;
+		return true;
+	}
+	if (IsClassField(DataDefinition))
+	{
+		const bool bNeedsValidate = USolarisUtilLibrary::IsCheckedByValidate(Property);
+		// The thunk can validate the option, not a class field containing it.
+		if (bHasMemberAccess && bNeedsValidate)
+		{
+			return false;
+		}
+		OutOperand.bNeedsValidate = bNeedsValidate;
+		OutOperand.bInstance = true;
+		OutOperand.Receiver = Data->Context().Get();
+		return true;
+	}
+	if (Data->Context())
+	{
+		return ResolveNonProxyOptionOperand(*Data->Context(), OutOperand);
+	}
+
+	ULANG_ASSERT(TargetSelfProperty);
+	OutOperand.Properties.Add(TargetSelfProperty);
+	return true;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitNonProxyOptionOperand(const FNonProxyOptionOperand& Operand)
+{
+	for (int32 Index = 0; Index < Operand.Properties.Num() - 1; ++Index)
+	{
+		ScriptWriter << EX_StructMemberContext;
+		ScriptWriter << Operand.Properties[Index];
+	}
+
+	FProperty* BaseProperty = Operand.Properties.Last();
+	if (Operand.ModuleData)
+	{
+		EmitModuleData(*Operand.ModuleData, BaseProperty);
+	}
+	else if (Operand.Receiver)
+	{
+		FContextEmitter ContextEmitter(*this);
+		const EEmitResult Result = ContextEmitter.StartContext(Operand.Receiver, *Program);
+		if (Result != EEmitResult::HasError)
+		{
+			ScriptWriter << EX_InstanceVariable;
+			ScriptWriter << BaseProperty;
+		}
+		return Result;
+	}
+	else if (Operand.bInstance)
+	{
+		EmitInstanceVar(BaseProperty, TargetSelfProperty, /*bIsLValue*/ true);
+	}
+	else
+	{
+		EmitLocal(BaseProperty);
+	}
+	return EEmitResult::HasNoReturn;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::TryEmitFallibleAsBranch(
+	const uLang::CExprInvocation* Expr,
+	FProperty* ResultDestination,
+	bool& bOutHandled)
+{
+	using namespace uLang;
+	bOutHandled = false;
+
+	if (ClassVarAccessExpressions.CallProxy.Contains(Expr))
+	{
+		return EEmitResult::HasNoReturn;
+	}
+
+	const CExpressionBase& Callee = *Expr->GetCallee();
+	if (Callee.GetNodeType() != EAstNodeType::Identifier_Function)
+	{
+		return EEmitResult::HasNoReturn;
+	}
+	const CExprIdentifierFunction& CalleeIdentifierFunction = static_cast<const CExprIdentifierFunction&>(Callee);
+	if (CalleeIdentifierFunction.Context().IsValid())
+	{
+		return EEmitResult::HasNoReturn;
+	}
+	const CFunction& CalleeFunction = CalleeIdentifierFunction._Function;
+	if (!CalleeFunction.HasAttributeClass(Program->_intrinsicClass, *Program))
+	{
+		return EEmitResult::HasNoReturn;
+	}
+
+	if (&CalleeFunction == Program->_LogicQueryOp && ResultDestination == (FProperty*)EResultDestination::None)
+	{
+		bOutHandled = true;
+		// Mark the statement boundary before `EX_JumpIfNot` so statements hoisted out of the operand run ahead of the branch.
+		ScriptWriter.MarkInsertLocation(Expr);
+		EEmitResult OperandResult = EEmitResult::HasNoReturn;
+		const EEmitResult FailResult = EmitConditionalFail(Expr, [this, Expr, &OperandResult]
+		{
+			OperandResult = EmitExpression_Internal(Expr->GetArgument().Get(), (FProperty*)EResultDestination::Stack);
+		});
+		if (OperandResult == EEmitResult::HasError || FailResult == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+		return (OperandResult == EEmitResult::HasReturn || FailResult == EEmitResult::HasReturn)
+			? EEmitResult::HasReturn
+			: EEmitResult::HasNoReturn;
+	}
+
+	if (&CalleeFunction == Program->_OptionQueryOp)
+	{
+		bOutHandled = true;
+		const CExpressionBase* Argument = Expr->GetArgument().Get();
+		FNonProxyOptionOperand Operand;
+		const bool bCanStepOptionDirectly = ResolveNonProxyOptionOperand(*Argument, Operand)
+			&& Operand.Properties[0]->IsA<FOptionalProperty>();
+
+		FScopedScriptLayer StatementLayer;
+		FProperty* UnwrappedDestination = ResultDestination;
+		if (ResultDestination == (FProperty*)EResultDestination::Stack)
+		{
+			UnwrappedDestination = CreateLocalTemp(VarNameExprResultStack, Expr->GetResultType(*Program), Expr);
+			EmitLocal(UnwrappedDestination);
+			StatementLayer = FScopedScriptLayer(ScriptWriter);
+		}
+
+		FProperty* OptionTemp = nullptr;
+		if (!bCanStepOptionDirectly)
+		{
+			OptionTemp = CreateLocalTemp(VarNameExprResultStack, Argument->GetResultType(*Program), Expr);
+			if (EmitExpression_Internal(Argument, OptionTemp) == EEmitResult::HasError)
+			{
+				return EEmitResult::HasError;
+			}
+		}
+
+		ScriptWriter.MarkInsertLocation(Expr);
+		UFunction* OptionQueryFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(
+			UnwrappedDestination
+				? GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, TryGetOptionValue)
+				: GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, IsNonProxyOptionSet));
+		ULANG_ASSERT(OptionQueryFunction);
+		EEmitResult ArgResult = EEmitResult::HasNoReturn;
+		const EEmitResult FailResult = EmitConditionalFail(Expr, [this, OptionQueryFunction, UnwrappedDestination, OptionTemp, &Operand, &ArgResult]
+		{
+			ScriptWriter << EX_CallMath;
+			ScriptWriter << OptionQueryFunction;
+			ScriptWriter << EX_IntConst;
+			ScriptWriter << int32{!OptionTemp && Operand.bNeedsValidate};
+			if (UnwrappedDestination)
+			{
+				EmitLocal(UnwrappedDestination);
+			}
+			if (OptionTemp)
+			{
+				EmitLocal(OptionTemp);
+			}
+			else
+			{
+				ArgResult = EmitNonProxyOptionOperand(Operand);
+			}
+			ScriptWriter << EX_EndFunctionParms;
+		});
+		if (ArgResult == EEmitResult::HasError || FailResult == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+		return EEmitResult::HasNoReturn;
+	}
+
+	if (ResultDestination != (FProperty*)EResultDestination::None)
+	{
+		return EEmitResult::HasNoReturn;
+	}
+
+	const CExpressionBase* Left = nullptr;
+	const CExpressionBase* Right = nullptr;
+	bool bTypedEquality = false;
+	UFunction* PredicateFunction = FindComparisonPredicateFunction(*Expr, CalleeFunction, Left, Right, bTypedEquality);
+	if (!PredicateFunction)
+	{
+		return EEmitResult::HasNoReturn;
+	}
+
+	bOutHandled = true;
+	FProperty* SavedLeftLocal = nullptr;
+	if (bTypedEquality)
+	{
+		SavedLeftLocal = CreateLocalTemp(VarNameExprResult, Left->GetResultType(*Program), Left);
+		if (EmitExpression_Internal(Left, SavedLeftLocal) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+
+	// Mark the statement boundary immediately before `EX_JumpIfNot` so statements hoisted out of `Left` or `Right`
+	// run ahead of the branch (and after `SavedLeftLocal` for typed `=` / `<>`), never inside `EX_CallMath` parameters.
+	ScriptWriter.MarkInsertLocation(Expr);
+	EEmitResult LeftResult = EEmitResult::HasNoReturn;
+	EEmitResult RightResult = EEmitResult::HasNoReturn;
+	const EEmitResult FailResult = EmitConditionalFail(Expr, [this, PredicateFunction, SavedLeftLocal, Left, Right, &LeftResult, &RightResult]
+	{
+		ScriptWriter << EX_CallMath;
+		ScriptWriter << PredicateFunction;
+		if (SavedLeftLocal)
+		{
+			EmitLocal(SavedLeftLocal);
+		}
+		else
+		{
+			LeftResult = EmitExpression_Internal(Left, (FProperty*)EResultDestination::Stack);
+		}
+		if (LeftResult != EEmitResult::HasError)
+		{
+			RightResult = EmitExpression_Internal(Right, (FProperty*)EResultDestination::Stack);
+		}
+		ScriptWriter << EX_EndFunctionParms;
+	});
+	if (LeftResult == EEmitResult::HasError || RightResult == EEmitResult::HasError || FailResult == EEmitResult::HasError)
 	{
 		return EEmitResult::HasError;
 	}
-	if (EmitExpression_Internal(&KeyExpression, (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
-	{
-		return EEmitResult::HasError;
-	}
-	ScriptWriter << EX_EndFunctionParms;
-
 	return EEmitResult::HasNoReturn;
 }
 
 AUTORTFM_DISABLE static UFunction* FindTypedEqualityFunction(
 	const uLang::CSemanticProgram& Program,
 	const uLang::CExprInvocation& Expr,
-	const uLang::CFunction& FunctionToInvoke)
+	const uLang::CFunction& FunctionToInvoke,
+	const uLang::CEnumeration*& OutEnumeration)
 {
 	using namespace uLang;
+	OutEnumeration = nullptr;
 	const bool bEqual = &FunctionToInvoke == Program._ComparableEqualOp;
 	if (!bEqual && &FunctionToInvoke != Program._ComparableNotEqualOp)
 	{
@@ -2851,13 +3260,15 @@ AUTORTFM_DISABLE static UFunction* FindTypedEqualityFunction(
 		return nullptr;
 	}
 
-	auto&& GetUnwrappedKind = [&Program](const CExpressionBase& Operand)
+	auto&& GetUnwrappedType = [&Program](const CExpressionBase& Operand) -> const CNormalType&
 	{
 		const CTypeBase* Type = static_cast<const CIrConvertToDynamic&>(Operand).Operand()->GetResultType(Program);
-		return SemanticTypeUtils::Canonicalize(*Type).GetNormalType().GetKind();
+		return SemanticTypeUtils::Canonicalize(*Type).GetNormalType();
 	};
-	const ETypeKind Kind = GetUnwrappedKind(Left);
-	if (Kind != GetUnwrappedKind(Right))
+	const CNormalType& LeftType = GetUnwrappedType(Left);
+	const CNormalType& RightType = GetUnwrappedType(Right);
+	const ETypeKind Kind = LeftType.GetKind();
+	if (Kind != RightType.GetKind())
 	{
 		return nullptr;
 	}
@@ -2870,10 +3281,15 @@ AUTORTFM_DISABLE static UFunction* FindTypedEqualityFunction(
 	{
 		return USolarisMathLibrary_Int::StaticClass()->FindFunctionByName(bEqual ? GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Int, Equal) : GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Int, NotEqual));
 	}
+	if (Kind == ETypeKind::Enumeration && &LeftType == &RightType)
+	{
+		OutEnumeration = &LeftType.AsChecked<CEnumeration>();
+		return USolarisMathLibrary_Enum::StaticClass()->FindFunctionByName(bEqual ? GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Enum, Equal) : GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Enum, NotEqual));
+	}
 	return nullptr;
 }
 
-FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsic(
+UFunction* FCodeGenerator::FindIntrinsicUnrealFunction(
 	const uLang::CExprInvocation* Expr,
 	const uLang::CExpressionBase* ContextExpr,
 	const uLang::CFunction* FunctionToInvoke)
@@ -2905,35 +3321,50 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsic(
 		FirstArgumentType = &uLang::SemanticTypeUtils::Canonicalize(*FirstArgumentType);
 	}
 
-	if (IsPersistentVarWeakMapRefCall(FunctionToInvoke, Expr))
+	if (IsPersistentVarWeakMapCall(FunctionToInvoke, Expr))
 	{
-		return EmitPersistentVarWeakMapRefCall(Expr, FunctionToInvoke);
-	}
-	UFunction* FunctionToCall;
-	UFunction* TypedEqualityFunction = FindTypedEqualityFunction(*Program, *Expr, *FunctionToInvoke);
-	if (TypedEqualityFunction)
-	{
-		FunctionToCall = TypedEqualityFunction;
-	}
-	else if (IsPersistentVarWeakMapCall(FunctionToInvoke, Expr))
-	{
-		FunctionToCall = USolarisWeakMapLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisWeakMapLibrary, PersistentVarCall));
+		UFunction* FunctionToCall = USolarisWeakMapLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisWeakMapLibrary, PersistentVarCall));
 		check(FunctionToCall);
+		return FunctionToCall;
 	}
-	else
+	UFunction* FunctionToCall = IntrinsicSemanticToUnrealFunctionMap.LookupSemanticUnrealFunction(
+		FunctionToInvoke,
+		FirstArgumentType);
+	if (!FunctionToCall)
 	{
-		FunctionToCall = IntrinsicSemanticToUnrealFunctionMap.LookupSemanticUnrealFunction(
-			FunctionToInvoke,
-			FirstArgumentType);
-		if (!FunctionToCall)
+		AppendGlitch(Expr,
+			uLang::EDiagnostic::ErrAssembler_Internal,
+			uLang::CUTF8String("Intrinsic implementation missing for `%s`.", FunctionToInvoke->GetScopePath().AsCString()));
+	}
+	return FunctionToCall;
+}
+
+AUTORTFM_DISABLE static int32 CountIntrinsicInputParameters(const UFunction* Function)
+{
+	int32 NumInputs = 0;
+	for (TFieldIterator<FProperty> It(Function); It; ++It)
+	{
+		if (It->HasAnyPropertyFlags(CPF_Parm) && !It->HasAnyPropertyFlags(CPF_ReturnParm))
 		{
-			AppendGlitch(Expr,
-				uLang::EDiagnostic::ErrAssembler_Internal,
-				uLang::CUTF8String("Intrinsic implementation missing for `%s`.", FunctionToInvoke->GetScopePath().AsCString()));
-			return EEmitResult::HasError;
+			++NumInputs;
 		}
 	}
+	return NumInputs;
+}
 
+FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsic(
+	const uLang::CExprInvocation* Expr,
+	const uLang::CExpressionBase* ContextExpr,
+	const uLang::CFunction* FunctionToInvoke,
+	UFunction* KnownFunction)
+{
+	const uLang::CEnumeration* EqualityEnumeration = nullptr;
+	UFunction* TypedEqualityFunction = KnownFunction ? nullptr : FindTypedEqualityFunction(*Program, *Expr, *FunctionToInvoke, EqualityEnumeration);
+	UFunction* FunctionToCall = KnownFunction ? KnownFunction : (TypedEqualityFunction ? TypedEqualityFunction : FindIntrinsicUnrealFunction(Expr, ContextExpr, FunctionToInvoke));
+	if (!FunctionToCall)
+	{
+		return EEmitResult::HasError;
+	}
 	const bool bMathCall = FunctionToCall->HasAllFunctionFlags(FUNC_Static | FUNC_Final | FUNC_Native)
 		&& !FunctionToCall->HasAnyFunctionFlags(FUNC_BlueprintAuthorityOnly | FUNC_BlueprintCosmetic | FUNC_NetFuncFlags);
 	if (!ULANG_ENSURE(bMathCall))
@@ -2982,6 +3413,32 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsic(
 				return EEmitResult::HasError;
 			}
 		}
+		else if (FunctionToInvoke == Program->_MapRemoveKey)
+		{
+			const uLang::CExprMakeTuple& Arguments = static_cast<const uLang::CExprMakeTuple&>(*Expr->GetArgument());
+			const uLang::CExpressionBase* MapExpr = Arguments.GetSubExprs()[0].Get();
+			if (FProperty* LocalProperty = FindLocalProperty(RemoveReferenceConversions(*MapExpr)))
+			{
+				EmitLocal(LocalProperty);
+			}
+			else
+			{
+				FProperty* ReferenceProperty;
+				{
+					FScopedScriptLayer TempLayer(ScriptWriter);
+					if (EmitLValueReference(MapExpr, /*bDeferAccessors*/ false, ReferenceProperty) == EEmitResult::HasError)
+					{
+						return EEmitResult::HasError;
+					}
+				}
+				// Dereferencing marks the predicts var reached through the map's reference dirty.
+				EmitDereference(ReferenceProperty);
+			}
+			if (EmitExpression_Internal(Arguments.GetSubExprs()[1].Get(), (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+			{
+				return EEmitResult::HasError;
+			}
+		}
 		else if (FunctionToInvoke == Program->_InitializerSelf)
 		{
 			// Self, like the VerseVM's InitializerSelf op. The analyzer already checked the type argument against it.
@@ -2989,33 +3446,30 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsic(
 		}
 		else if (TypedEqualityFunction)
 		{
-			const uLang::CExprMakeTuple& Arguments = static_cast<const uLang::CExprMakeTuple&>(*Expr->GetArgument());
-			for (const uLang::TSRef<uLang::CExpressionBase>& ArgumentExpr : Arguments.GetSubExprs())
+			if (EqualityEnumeration)
 			{
-				const uLang::CIrConvertToDynamic& ConvertToDynamic = static_cast<const uLang::CIrConvertToDynamic&>(*ArgumentExpr);
-				if (EmitExpression_Internal(ConvertToDynamic.Operand(), (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
-				{
-					return EEmitResult::HasError;
-				}
-			}
-		}
-		else if (FunctionToInvoke == Program->_PredictsGetDataRef
-						 || FunctionToInvoke == Program->_PredictsGetDataValue)
-		{
-			if (auto Err = Checked(EmitInvocationIntrinsicArguments(Expr)))
-			{
-				return Err;
+				const FSolarisEnumerationBindingData* BindingData = ClassDatabase.FindBindingDataForEnum(EqualityEnumeration);
+				ULANG_ASSERT(BindingData);
+				ScriptWriter << EX_ObjectConst;
+				ScriptWriter << BindingData->UEObject;
 			}
 
-			// hack: we pass the value type as an FProperty because we don't support Verse types to
-			//       intrinsics otherwise.
-			ScriptWriter << EX_PropertyConst;
-			ScriptWriter << FindOrAddFPropertyForRuntimeType(
-				uLang::SemanticTypeUtils::RemoveReference(Expr->GetResultType(*Program), uLang::ETypePolarity::Positive),
-				Expr
-			);
+			const uLang::CExprMakeTuple& Arguments = static_cast<const uLang::CExprMakeTuple&>(*Expr->GetArgument());
+			const uLang::CExpressionBase* Left = static_cast<const uLang::CIrConvertToDynamic&>(*Arguments.GetSubExprs()[0]).Operand();
+			const uLang::CExpressionBase* Right = static_cast<const uLang::CIrConvertToDynamic&>(*Arguments.GetSubExprs()[1]).Operand();
+
+			// The left operand is read into a local first: statements hoisted out of the right operand run ahead of
+			// this call, and would otherwise run before the left operand is read.
+			if (EmitExpressionToLocal(&FCodeGenerator::EmitExpression_Internal, Left, (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+			{
+				return EEmitResult::HasError;
+			}
+			if (EmitExpression_Internal(Right, (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+			{
+				return EEmitResult::HasError;
+			}
 		}
-		else if (EmitInvocationIntrinsicArguments(Expr) == EEmitResult::HasError)
+		else if (EmitInvocationIntrinsicArguments(Expr, CountIntrinsicInputParameters(FunctionToCall) - (ContextExpr ? 1 : 0)) == EEmitResult::HasError)
 		{
 			return EEmitResult::HasError;
 		}
@@ -3030,73 +3484,6 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsic(
 
 	// Tell caller if there must be an initialized destination property
 	return EEmitResult::HasNoReturn;
-}
-
-namespace {
-AUTORTFM_DISABLE EExprToken GetLetExprToken(const uLang::CTypeBase& Type)
-{
-	const uLang::CNormalType& NormalType = Type.GetNormalType();
-	switch (NormalType.GetKind())
-	{
-	case uLang::ETypeKind::Object:
-		return EX_LetObj;
-	case uLang::ETypeKind::Class:
-		// Use EX_LetObj for objects and EX_Let for structs.
-		return NormalType.AsChecked<uLang::CClass>().IsStruct()
-			? EX_Let
-			: EX_LetObj;
-
-	case uLang::ETypeKind::Logic:
-		return EX_LetBool;
-
-	case uLang::ETypeKind::Type:
-		return EX_LetObj;
-
-	case uLang::ETypeKind::Unknown:
-	case uLang::ETypeKind::Module:
-	case uLang::ETypeKind::Path:
-	case uLang::ETypeKind::Pointer:
-	case uLang::ETypeKind::Reference:
-		ULANG_UNREACHABLE();
-
-	case uLang::ETypeKind::False:
-	case uLang::ETypeKind::True:
-	case uLang::ETypeKind::Void:
-	case uLang::ETypeKind::Any:
-	case uLang::ETypeKind::Comparable:
-	case uLang::ETypeKind::Persistable:
-	case uLang::ETypeKind::Int:
-	case uLang::ETypeKind::Rational:
-	case uLang::ETypeKind::Float:
-	case uLang::ETypeKind::Char8:
-	case uLang::ETypeKind::Char32:
-	case uLang::ETypeKind::Range:
-	case uLang::ETypeKind::Enumeration:
-	case uLang::ETypeKind::Array:
-	case uLang::ETypeKind::Generator:
-	case uLang::ETypeKind::Map:
-	case uLang::ETypeKind::Option:
-	case uLang::ETypeKind::Named:
-	case uLang::ETypeKind::Tuple:
-	case uLang::ETypeKind::Function:
-	case uLang::ETypeKind::Variable:
-	default:
-		return EX_Let;
-	}
-}
-}
-
-void FCodeGenerator::EmitLet(const uLang::CTypeBase& Type)
-{
-	EExprToken LetOpCode = GetLetExprToken(Type);
-	ScriptWriter << LetOpCode;
-	if (LetOpCode == EX_Let)
-	{
-		// Emit fallback property. EX_Let uses this to allocate and cleanup scratch storage in the event there's a runtime error in the LHS of assignment.
-		// We allocate a local, which imposes some burden on evaluating the function containing the set, but is the simplest way to ensure there's a FProperty of the right type.
-		FProperty* ScratchLocalProperty = CreateLocalTemp(VarNameAssignmentScratch, &Type);
-		ScriptWriter << ScratchLocalProperty;
-	}
 }
 
 AUTORTFM_DISABLE static bool IsPersistentVarIdentifierData(const uLang::CExprIdentifierData& IdentifierData)
@@ -3135,21 +3522,6 @@ AUTORTFM_DISABLE static const uLang::CExprIdentifierData* GetPersistentVarRefIde
 		return nullptr;
 	}
 	return &IdentifierData;
-}
-
-bool FCodeGenerator::IsPersistentVarWeakMapRefCall(const uLang::CFunction* Function, const uLang::CExprInvocation* Invocation) const
-{
-	using namespace uLang;
-	if (Function != Program->_WeakMapRefCallOp0)
-	{
-		return false;
-	}
-	const TSPtr<CExpressionBase>& Argument = Invocation->GetArgument();
-	ULANG_ASSERT(Argument->GetNodeType() == EAstNodeType::Invoke_MakeTuple);
-	auto& MakeTuple = static_cast<const CExprMakeTuple&>(*Argument);
-	ULANG_ASSERT(MakeTuple.SubExprNum() == 2);
-	const TSPtr<CExpressionBase>& SubExpr = MakeTuple.GetSubExprs()[0];
-	return static_cast<bool>(GetPersistentVarRefIdentifierData(*SubExpr));
 }
 
 bool FCodeGenerator::IsPersistentVarWeakMapCall(const uLang::CFunction* Function, const uLang::CExprInvocation* Invocation) const
@@ -3197,171 +3569,268 @@ bool FCodeGenerator::IsMapRefCall(const uLang::CExpressionBase& Expression) cons
 	return false;
 }
 
-FCodeGenerator::EEmitResult FCodeGenerator::EmitMapRefCallAssignment(const uLang::CExprAssignment& Expr, FProperty* ResultDestination, FMapProperty* ReflectedMapProperty)
+const uLang::CExpressionBase* FCodeGenerator::GetLValueStruct(const uLang::CExprIdentifierData& Member)
 {
 	using namespace uLang;
+	const CExpressionBase* Context = Member.Context().Get();
+	if (!Context || !MaybeFindPropertyForDataDef(Member._DataDefinition))
+	{
+		return nullptr;
+	}
+	const CNormalType& ContextType = Context->GetResultType(*Program)->GetNormalType().GetReferenceValueType()->GetNormalType();
+	const CClass* ContextClass = ContextType.AsNullable<CClass>();
+	return ContextClass && ContextClass->IsStruct() ? Context : nullptr;
+}
 
-	ULANG_ASSERT(Expr.Lhs()->GetNodeType() == uLang::EAstNodeType::Invoke_Set);
-	auto& SetExpr = static_cast<const uLang::CExprSet&>(*Expr.Lhs());
-	ULANG_ASSERT(SetExpr.Operand()->GetNodeType() == EAstNodeType::Invoke_Invocation);
-	auto& InvocationExpr = static_cast<const CExprInvocation&>(*SetExpr.Operand());
-	ULANG_ASSERT(InvocationExpr.GetArgument()->GetNodeType() == EAstNodeType::Invoke_MakeTuple);
-	auto& MakeTupleExpr = static_cast<const CExprMakeTuple&>(*InvocationExpr.GetArgument());
-	const uLang::TArray<TSRef<CExpressionBase>>& SubExprs = MakeTupleExpr.GetSubExprs();
-	ULANG_ASSERT(SubExprs.Num() == 2);
-	const CExpressionBase* MapExpr = SubExprs[0];
-	const CExpressionBase* KeyExpr = SubExprs[1];
+bool FCodeGenerator::IsLValueInContainer(const uLang::CExpressionBase& LValue)
+{
+	using namespace uLang;
+	const CExpressionBase& Location = RemoveReferenceConversions(LValue);
+	if (AsNullable<CIrDataOfDynamic>(&Location))
+	{
+		return true;
+	}
+	const CExprInvocation* Subscript = AsSubscriptCall(&Location, *Program);
+	if (Subscript && Subscript->GetResultType(*Program)->GetNormalType().IsA<CReferenceType>())
+	{
+		return true;
+	}
+	const CExprIdentifierData* Member = AsNullable<CExprIdentifierData>(&Location);
+	const CExpressionBase* Struct = Member ? GetLValueStruct(*Member) : nullptr;
+	return Struct && IsLValueInContainer(*Struct);
+}
 
-	// Evaluate `MapReference := &MapExpr`.
-	UFunction* AddressofFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(
-		GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, Addressof)
-	);
-	FProperty* MapReferenceProperty = CreateLocalTemp(VarNameMapReference, MapExpr->GetResultType(*Program), MapExpr);
-	EmitLetLocal(MapReferenceProperty);
+// A step's container or struct is referred to by a local of its own, which the step's reference points back at
+// (FReferencePropertyValue::Parent).
+FProperty* FCodeGenerator::CreateReferenceTemp(const uLang::CExpressionBase* LValue)
+{
+	const uLang::CTypeBase* ValueType = LValue->GetResultType(*Program)->GetNormalType().GetReferenceValueType();
+	return CreateLocalTemp(VarNameLeftHandSide, &Program->GetOrCreateReferenceType(ValueType, ValueType), LValue);
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitLValueReference(const uLang::CExpressionBase* LValue, bool bDeferAccessors, FProperty*& OutReferenceProperty)
+{
+	using namespace uLang;
+	OutReferenceProperty = nullptr;
+
+	if (const CExprPointerToReference* PointerToReference = AsNullable<CExprPointerToReference>(LValue))
+	{
+		return EmitLValueReference(PointerToReference->Operand().Get(), bDeferAccessors, OutReferenceProperty);
+	}
+	if (const CExprReferenceToValue* ReferenceToValue = AsNullable<CExprReferenceToValue>(LValue))
+	{
+		return EmitLValueReference(ReferenceToValue->Operand().Get(), bDeferAccessors, OutReferenceProperty);
+	}
+	if (const CIrDataOfDynamic* DataOfDynamic = AsNullable<CIrDataOfDynamic>(LValue))
+	{
+		// The data of a boxed value is in the box's storage: a step from the box's reference.
+		FProperty* BoxReferenceProperty;
+		if (EmitLValueReference(DataOfDynamic->Operand().Get(), /*bDeferAccessors*/ false, BoxReferenceProperty) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+		OutReferenceProperty = CreateReferenceTemp(LValue);
+		return EmitDataOfDynamicLValueReference(OutReferenceProperty, *DataOfDynamic, BoxReferenceProperty);
+	}
+	const CExprIdentifierData* Member = AsNullable<CExprIdentifierData>(LValue);
+	if (const CExpressionBase* Struct = Member ? GetLValueStruct(*Member) : nullptr)
+	{
+		// A member of a struct is in the struct's storage: a step from the struct's reference, which only names the
+		// member to a proxy that is not made yet.
+		FProperty* StructReferenceProperty;
+		if (EmitLValueReference(Struct, bDeferAccessors, StructReferenceProperty) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+		OutReferenceProperty = CreateReferenceTemp(LValue);
+		return EmitStructFieldLValueReference(OutReferenceProperty, *Member, StructReferenceProperty);
+	}
+	// A subscript yielding a reference is a step from the container, after the container's own steps; one yielding a
+	// value copies the element out.
+	const CExprInvocation* Subscript = AsSubscriptCall(LValue, *Program);
+	if (Subscript && Subscript->GetResultType(*Program)->GetNormalType().IsA<CReferenceType>())
+	{
+		const CExpressionBase* Container = static_cast<const CExprMakeTuple&>(*Subscript->GetArgument()).GetSubExprs()[0].Get();
+		FProperty* ContainerReferenceProperty;
+		if (EmitLValueReference(Container, /*bDeferAccessors*/ false, ContainerReferenceProperty) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+		OutReferenceProperty = CreateReferenceTemp(LValue);
+		return EmitSubscriptLValueReference(OutReferenceProperty, *Subscript, ContainerReferenceProperty);
+	}
+
+	// The root: a var. A field of an object (of `Self` without a context) is a reference into the object, which keeps
+	// the object alive while the right side is suspended. Any other var, a local or a module var, is referred to by
+	// its location.
+	OutReferenceProperty = CreateReferenceTemp(LValue);
+	if (Member && IsClassField(Member->_DataDefinition))
+	{
+		return EmitClassFieldLValueReference(OutReferenceProperty, *Member, bDeferAccessors);
+	}
+	UFunction* AddressofFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, Addressof));
+	ULANG_ASSERT(AddressofFunction);
+	ScriptWriter.MarkInsertLocation();
+	EmitLetLocal(OutReferenceProperty);
 	ScriptWriter << EX_CallMath;
 	ScriptWriter << AddressofFunction;
-	if (EmitExpression_Internal(MapExpr, (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+	if (EmitExpression_Internal(LValue, (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
 	{
 		return EEmitResult::HasError;
 	}
 	ScriptWriter << EX_EndFunctionParms;
+	return EEmitResult::HasNoReturn;
+}
 
-	// Evaluate `KeyExpr`, storing the result in `KeyProperty`.
-	FProperty* KeyProperty = CreateLocalTemp(VarNameKey, KeyExpr->GetResultType(*Program), KeyExpr);
-	if (EmitExpression_Internal(KeyExpr, KeyProperty) == EEmitResult::HasError)
+FCodeGenerator::EEmitResult FCodeGenerator::EmitSubscriptLValueReference(FProperty* ReferenceProperty, const uLang::CExprInvocation& Subscript, FProperty* ContainerReferenceProperty, FProperty* InsertKeyProperty)
+{
+	using namespace uLang;
+	const CExprIdentifierFunction& Callee = static_cast<const CExprIdentifierFunction&>(*Subscript.GetCallee());
+	const CExprMakeTuple& Arguments = static_cast<const CExprMakeTuple&>(*Subscript.GetArgument());
+
+	// Evaluate `ReferenceProperty := Subscript(Container, Key)`, where the container is its reference, which the
+	// intrinsic extends. Given the key's local, the subscript is a map's and inserts a missing entry. A persistent var's
+	// weak map is subscripted by its own intrinsics, which take the var's paths first.
+	const CExprIdentifierData* PersistentVarData = GetPersistentVarRefIdentifierData(*Arguments.GetSubExprs()[0]);
+	UFunction* Function;
+	if (InsertKeyProperty)
 	{
-		return EEmitResult::HasError;
-	}
-
-	// Evaluate `RightExpr`, storing the result in `ResultDestination` (creating
-	// as needed).
-	const TSPtr<CExpressionBase>& RightExpr = Expr.Rhs();
-	if (!ResultDestination)
-	{
-		ResultDestination = CreateLocalTemp(
-			VarNameRightHandSide,
-			RightExpr->GetResultType(*Program),
-			RightExpr.Get());
-	}
-	if (EmitExpression_Internal(RightExpr.Get(), ResultDestination) == EEmitResult::HasError)
-	{
-		return EEmitResult::HasError;
-	}
-
-	FProperty* IntermediateResult{};
-
-	bool bEmitClassVarProxyCall{};
-	{
-		FClassVarAccessExpressions::FAccess* CallInfo = ClassVarAccessExpressions.CallProxy.Find(&InvocationExpr);
-		bEmitClassVarProxyCall = CallInfo && CallInfo->bIsWrite;
-	}
-
-	// Evaluate `ValueReference := &Map[Key]`, possibly allocating an
-	// uninitialized entry in `Map`. This must be evaluated after `RightExpr` to
-	// avoid observing uninitialized memory.
-	FProperty* ValueReferenceProperty = CreateLocalTemp(VarNameValueReference, InvocationExpr.GetResultType(*Program), &InvocationExpr);
-
-	const CExprIdentifierData* PersistentVarData = GetPersistentVarRefIdentifierData(*MapExpr);
-
-	UFunction* CompletelyAssignedRefCallFunction;
-	if (PersistentVarData)
-	{
-		CompletelyAssignedRefCallFunction = USolarisWeakMapLibrary::StaticClass()->FindFunctionByName(
-			GET_FUNCTION_NAME_CHECKED(USolarisWeakMapLibrary, CompletelyAssignedPersistentVarRefCall)
-		);
+		Function = PersistentVarData
+			? USolarisWeakMapLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisWeakMapLibrary, CompletelyAssignedPersistentVarRefCall))
+			: USolarisWeakMapLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisWeakMapLibrary, CompletelyAssignedRefCall));
 	}
 	else
 	{
-		CompletelyAssignedRefCallFunction = USolarisWeakMapLibrary::StaticClass()->FindFunctionByName(
-			GET_FUNCTION_NAME_CHECKED(USolarisWeakMapLibrary, CompletelyAssignedRefCall)
-		);
+		Function = PersistentVarData
+			? USolarisWeakMapLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisWeakMapLibrary, PersistentVarRefCall))
+			: FindIntrinsicUnrealFunction(&Subscript, Callee.Context().Get(), &Callee._Function);
 	}
-
-	EmitLetLocal(ValueReferenceProperty);
+	if (!Function)
+	{
+		return EEmitResult::HasError;
+	}
+	ScriptWriter.MarkInsertLocation();
+	EmitLetLocal(ReferenceProperty);
 	ScriptWriter << EX_CallMath;
-	ScriptWriter << CompletelyAssignedRefCallFunction;
+	ScriptWriter << Function;
 	if (PersistentVarData)
 	{
 		EmitStringConst(PersistentVarData->_DataDefinition.GetScopePath('/', CScope::EPathMode::Default));
 		EmitStringConst(PersistentVarData->_DataDefinition.GetScopePath('/', CScope::EPathMode::PackageRelative));
 	}
-	EmitDereference(MapReferenceProperty);
-
-	if (ReflectedMapProperty)
+	EmitLocal(ContainerReferenceProperty);
+	if (InsertKeyProperty)
 	{
-		// Handle conversion between Verse <-> UE types if necessary
-		auto EmitKey = [this, KeyProperty]() { EmitLocal(KeyProperty); return EEmitResult::HasNoReturn; };
-		if (EmitConvertVerseToUE(ReflectedMapProperty->KeyProp, EmitKey) == EEmitResult::HasError)
-		{
-			return EEmitResult::HasError;
-		}
+		EmitLocal(InsertKeyProperty);
 	}
-	else
+	else if (EmitExpression_Internal(Arguments.GetSubExprs()[1].Get(), (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
 	{
-		EmitLocal(KeyProperty);
+		return EEmitResult::HasError;
 	}
 	ScriptWriter << EX_EndFunctionParms;
 
-	if (bEmitClassVarProxyCall)
+	if (InsertKeyProperty || !Subscript.CanFail(Package))
 	{
-		IntermediateResult = CreateLocalTemp(VarNameExprResultStack, Expr.GetResultType(*Program), &Expr);
-		EmitLetLocal(IntermediateResult);
-		EmitClassVarProxyCallBegin(EClassVarProxyCall::Setter);
+		return EEmitResult::HasNoReturn;
+	}
+	// An absent element fails, as when the subscript is emitted on its own.
+	const EEmitResult FailResult = EmitConditionalFail(&Subscript, [this, ReferenceProperty]
+	{
+		EmitIsReferenceValid(ReferenceProperty);
+	});
+	return FailResult == EEmitResult::HasError ? EEmitResult::HasError : EEmitResult::HasNoReturn;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitClassFieldLValueReference(FProperty* ReferenceProperty, const uLang::CExprIdentifierData& Field, bool bDeferAccessors, FProperty* ObjectProperty)
+{
+	UFunction* RefClassFieldFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, RefClassField));
+	// A field of a type that can have accessors, or of an interface, which an implementing class may give accessors, is
+	// looked up by name in the object's class, and has no property when it is known to have accessors, so the property
+	// of its type stands in. Any other field has no name to look up.
+	FProperty* FieldProperty = MaybeFindPropertyForDataDef(Field._DataDefinition);
+	const FClassVarAccessExpressions::FAccess* ProxyInfo = ClassVarAccessExpressions.MakeProxy.Find(&Field);
+	ULANG_ASSERT(RefClassFieldFunction && (ProxyInfo || FieldProperty));
+	const FName Name = ProxyInfo
+		? Verse::Names::VersePropToUEFName(Field._DataDefinition.AsNameStringView(), uLang::GetCrcNameString(Field._DataDefinition))
+		: FName();
+
+	// Evaluate `ReferenceProperty := RefClassField(Object, Name, Field, bSetter, bDeferAccessors, bPredictsVar)`.
+	ScriptWriter.MarkInsertLocation();
+	EmitLetLocal(ReferenceProperty);
+	ScriptWriter << EX_CallMath;
+	ScriptWriter << RefClassFieldFunction;
+	if (ObjectProperty)
+	{
+		EmitLocal(ObjectProperty);
+	}
+	else if (!Field.Context())
+	{
+		EmitSelf();
+	}
+	else if (EmitExpression_Internal(Field.Context().Get(), (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+	{
+		return EEmitResult::HasError;
+	}
+	ScriptWriter << EX_NameConst;
+	ScriptWriter << Name;
+	ScriptWriter << EX_PropertyConst;
+	if (FieldProperty)
+	{
+		ScriptWriter << FieldProperty;
 	}
 	else
 	{
-		// Evaluate `set *ValueReference = ResultDestination`.
-		if (ReflectedMapProperty)
-		{
-			EmitLet(ReflectedMapProperty->ValueProp);
-		}
-		else
-		{
-			EmitLet(*Expr.GetResultType(*Program));
-		}
+		ScriptWriter << FindOrAddFPropertyForRuntimeType(Field.GetResultType(*Program), &Field);
 	}
+	ScriptWriter << EX_IntConst;
+	ScriptWriter << int32{ProxyInfo && ProxyInfo->bIsWrite};
+	ScriptWriter << EX_IntConst;
+	ScriptWriter << int32{bDeferAccessors};
+	ScriptWriter << EX_IntConst;
+	ScriptWriter << int32{Field._DataDefinition.HasPredictsAttribute()};
+	ScriptWriter << EX_EndFunctionParms;
+	return EEmitResult::HasNoReturn;
+}
 
-	if (!bCodegenUsingAutoRTFM)
-	{
-		EmitIrStmSaveCall();
-	}
+FCodeGenerator::EEmitResult FCodeGenerator::EmitStructFieldLValueReference(FProperty* ReferenceProperty, const uLang::CExprIdentifierData& Member, FProperty* ContainerReferenceProperty)
+{
+	FProperty* MemberProperty = MaybeFindPropertyForDataDef(Member._DataDefinition);
+	ULANG_ASSERT(MemberProperty);
+	UFunction* RefStructFieldFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, RefStructField));
+	ULANG_ASSERT(RefStructFieldFunction);
 
-	EmitDereference(ValueReferenceProperty);
+	// Evaluate `ReferenceProperty := RefStructField(ContainerReferenceProperty, Member)`.
+	ULANG_ASSERT(ContainerReferenceProperty);
+	ScriptWriter.MarkInsertLocation();
+	EmitLetLocal(ReferenceProperty);
+	ScriptWriter << EX_CallMath;
+	ScriptWriter << RefStructFieldFunction;
+	EmitLocal(ContainerReferenceProperty);
+	ScriptWriter << EX_NameConst;
+	ScriptWriter << FName{Member._DataDefinition.GetName().AsCString()};
+	ScriptWriter << EX_PropertyConst;
+	ScriptWriter << MemberProperty;
+	ScriptWriter << EX_EndFunctionParms;
+	return EEmitResult::HasNoReturn;
+}
 
-	if (!bCodegenUsingAutoRTFM)
-	{
-		ScriptWriter << EX_EndFunctionParms; // For StmSave call
-	}
+FCodeGenerator::EEmitResult FCodeGenerator::EmitDataOfDynamicLValueReference(FProperty* ReferenceProperty, const uLang::CIrDataOfDynamic& DataOfDynamic, FProperty* BoxReferenceProperty)
+{
+	UFunction* Function = UVerseDynamicallyTypedValueLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UVerseDynamicallyTypedValueLibrary, RefDataOfDynamicallyTypedValue));
+	ULANG_ASSERT(Function);
+	const uLang::CTypeBase* PositiveValueType = DataOfDynamic.IrGetResultType()->GetNormalType().AsChecked<uLang::CReferenceType>().PositiveValueType();
 
-	if (bEmitClassVarProxyCall)
-	{
-		ScriptWriter << EX_PropertyConst;
-		ScriptWriter << FindOrAddFPropertyForRuntimeType(Expr.Rhs()->GetResultType(*Program), Expr.Rhs());
-	}
-
-	// Produce `ResultDestination`.
-	if (ReflectedMapProperty)
-	{
-		auto EmitValue = [this, ResultDestination]() { EmitLocal(ResultDestination); return EEmitResult::HasNoReturn; };
-		if (EmitConvertVerseToUE(ReflectedMapProperty->ValueProp, EmitValue) == EEmitResult::HasError)
-		{
-			return EEmitResult::HasError;
-		}
-	}
-	else
-	{
-		EmitLocal(ResultDestination);
-	}
-
-	if (bEmitClassVarProxyCall)
-	{
-		EmitClassVarProxyCallEnd();
-		EmitClassVarProxyConditionalFail(&Expr, IntermediateResult);
-		EmitClassVarProxyDestroy(EClassVarProxyDestroy::IgnoreResult, [this, IntermediateResult] {
-			EmitLocal(IntermediateResult);
-		});
-	}
-
+	// Evaluate `ReferenceProperty := RefDataOfDynamicallyTypedValue(RuntimeType, BoxReferenceProperty, Property)`.
+	ULANG_ASSERT(BoxReferenceProperty);
+	ScriptWriter.MarkInsertLocation();
+	EmitLetLocal(ReferenceProperty);
+	ScriptWriter << EX_CallMath;
+	ScriptWriter << Function;
+	EmitRuntimeType(PositiveValueType, &DataOfDynamic);
+	EmitLocal(BoxReferenceProperty);
+	ScriptWriter << EX_PropertyConst;
+	ScriptWriter << FindOrAddFPropertyForRuntimeType(PositiveValueType, &DataOfDynamic);
+	ScriptWriter << EX_EndFunctionParms;
 	return EEmitResult::HasNoReturn;
 }
 
@@ -3610,24 +4079,31 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitClassVarDynamicWrite(const SClas
 {
 	using namespace uLang;
 
-	if (ResultDestination <= (FProperty*)EResultDestination::Stack)
+	if (ResultDestination == nullptr && Assignment.ValueProp)
 	{
-		ScriptWriter.MarkInsertLocation(Assignment.ValueExpr);
-		ResultDestination = CreateLocalTemp(
-			(ResultDestination == (FProperty*)EResultDestination::Stack) ? VarNameExprResultStack : VarNameInvokeResultDummy,
-			Assignment.ValueExpr->GetResultType(*Program),
-			Assignment.ValueExpr
-		);
+		ResultDestination = Assignment.ValueProp;
 	}
+	else
+	{
+		if (ResultDestination <= (FProperty*)EResultDestination::Stack)
+		{
+			ScriptWriter.MarkInsertLocation(Assignment.ValueExpr);
+			ResultDestination = CreateLocalTemp(
+				(ResultDestination == (FProperty*)EResultDestination::Stack) ? VarNameExprResultStack : VarNameInvokeResultDummy,
+				Assignment.ValueExpr->GetResultType(*Program),
+				Assignment.ValueExpr
+			);
+		}
 
-	if (Assignment.ValueProp)
-	{
-		EmitLetLocal(ResultDestination);
-		EmitLocal(Assignment.ValueProp);
-	}
-	else if (auto Err = Checked(EmitExpression_Internal(Assignment.ValueExpr, ResultDestination)))
-	{
-		return Err;
+		if (Assignment.ValueProp)
+		{
+			EmitLetLocal(ResultDestination);
+			EmitLocal(Assignment.ValueProp);
+		}
+		else if (auto Err = Checked(EmitExpression_Internal(Assignment.ValueExpr, ResultDestination)))
+		{
+			return Err;
+		}
 	}
 
 	UFunction* const WriteClassVarFunc = USolarisUtilLibrary::StaticClass()->FindFunctionByName(
@@ -3675,54 +4151,45 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitClassVarDynamicWrite(const SClas
 
 FCodeGenerator::EEmitResult FCodeGenerator::EmitAssignment(const uLang::CExprAssignment* Expr, FProperty* ResultDestination)
 {
-	ULANG_ASSERT(Expr->Op() == uLang::CExprAssignment::EOp::assign);
+	using namespace uLang;
+	ULANG_ASSERT(Expr->Op() == CExprAssignment::EOp::assign);
 
 	if (!ULANG_ENSURE(Expr->Lhs().IsValid() && Expr->Rhs().IsValid()))
 	{
 		return EEmitResult::HasError;
 	}
 
-	ULANG_ASSERT(Expr->Lhs()->GetNodeType() == uLang::EAstNodeType::Invoke_Set);
-
-	const uLang::CExpressionBase* SetOperand = static_cast<const uLang::CExprSet&>(*Expr->Lhs()).Operand().Get();
+	const CExprSet* Set = AsNullable<CExprSet>(Expr->Lhs().Get());
+	ULANG_ASSERT(Set);
+	const CExpressionBase* Location = Set->Operand().Get();
 
 	// A reflected class member is written as Blueprint's Set node writes it: a BlueprintSetter, or a direct write with the
-	// replication steps around it (EmitReflectedMemberAssignment). Dispatched first: that path narrows a converted member
-	// itself and reads the member back as the expression's value, so the write-target guard below must not be in force.
+	// replication steps around it (EmitReflectedMemberAssignment), which reads the member back as the expression's value.
+	if (const CExprIdentifierData* TargetField = AsNullable<CExprIdentifierData>(&RemoveReferenceConversions(*Location)))
 	{
-		const uLang::CExpressionBase* SetTarget = SetOperand;
-		if (const uLang::CExprPointerToReference* PointerToReference = uLang::AsNullable<uLang::CExprPointerToReference>(SetTarget))
+		if (IsReflectedDataMember(ClassDatabase, TargetField->_DataDefinition))
 		{
-			SetTarget = PointerToReference->Operand().Get();
-		}
-		if (const uLang::CExprIdentifierData* TargetField = uLang::AsNullable<uLang::CExprIdentifierData>(SetTarget))
-		{
-			if (IsReflectedDataMember(ClassDatabase, TargetField->_DataDefinition))
+			FProperty* TargetProperty = MaybeFindPropertyForDataDef(TargetField->_DataDefinition);
+			if (TargetProperty && TargetProperty->GetOwner<UClass>())
 			{
-				FProperty* TargetProperty = MaybeFindPropertyForDataDef(TargetField->_DataDefinition);
-				if (TargetProperty && TargetProperty->GetOwner<UClass>())
-				{
-					return EmitReflectedMemberAssignment(Expr, *TargetField, TargetProperty, ResultDestination);
-				}
+				return EmitReflectedMemberAssignment(Expr, *TargetField, TargetProperty, ResultDestination);
 			}
 		}
 	}
 
-	// A converted reflected field is written with its UE property as the EX_Let type and the value narrowed to it. For
-	// `set Field[I] = V` the field itself, not a converted copy of it, is the ref call's operand, so the reference is to the
-	// UE element. While it is the write target the field identifier is emitted without the read conversion.
-	const FConvertedWriteTarget Target = FindConvertedWriteTarget(SetOperand);
-	TGuardValue<const uLang::CExpressionBase*> WriteTargetGuard(ReflectedFieldWriteTarget, Target.Field);
+	// A converted reflected field, or an element of one, holds the UE layout, so the value is narrowed to its UE
+	// property (EmitAssignmentSource), as is the key of a map's entry. For `set Field[I] = V` the field itself, not a
+	// converted copy of it, is the container the reference is derived through.
+	const FConvertedWriteTarget Target = FindConvertedWriteTarget(Location);
+	const FMapProperty* ConvertedMap = CastField<FMapProperty>(Target.Property);
+	FProperty* ConvertedValueProperty = ConvertedMap ? ConvertedMap->ValueProp : Target.Property;
 
-	bool bEmitClassVarProxyCall{};
-	{
-		FClassVarAccessExpressions::FAccess* CallInfo = ClassVarAccessExpressions.CallProxy.Find(SetOperand);
-		bEmitClassVarProxyCall = CallInfo && CallInfo->bIsWrite;
-	}
+	const FClassVarAccessExpressions::FAccess* CallInfo = ClassVarAccessExpressions.CallProxy.Find(Location);
+	const bool bEmitClassVarProxyCall = CallInfo && CallInfo->bIsWrite;
 
 	// A converted field reached through a class `var` of a reflected struct (`set S.Field = V`, `set S.Field[I] = V`) would
 	// go through the var's setter proxy, which takes the Verse value by its Verse type, while the value is narrowed to the UE
-	// type. Checked before the map ref call is dispatched, since that path has no conversion-free proxy form either.
+	// type.
 	if (Target.Field && bEmitClassVarProxyCall)
 	{
 		AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Unsupported,
@@ -3732,92 +4199,133 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitAssignment(const uLang::CExprAss
 
 	// A set field is a Verse map of its elements to the empty tuple, but the map ref call thunks take an FMapProperty
 	// operand and the field is an FSetProperty, so only the whole set can be written.
-	if (Target.Field && Target.Property->IsA<FSetProperty>() && IsMapRefCall(*SetOperand))
+	if (Target.Field && Target.Property->IsA<FSetProperty>() && IsMapRefCall(*Location))
 	{
 		AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Unsupported,
 			uLang::CUTF8String("An element of the reflected set field `%s` cannot be set in place; assign the whole set.", Target.Field->_DataDefinition.AsNameCString()));
 		return EEmitResult::HasError;
 	}
 
-	if (const uLang::CExprIdentifierData* FusedTarget = FindFusedClassVarSetTarget(static_cast<const uLang::CExprSet&>(*Expr->Lhs())))
+	// A right side that may suspend takes the reference path below, as a write through any other location does: the
+	// fused write keeps nothing across the suspension, so a task saved and loaded during it would write where the
+	// reference path raises ErrRuntime_InvalidRef. The fused write saves little next to a suspension.
+	const CExprIdentifierData* FusedTarget = Expr->Rhs()->DetermineInvokeTime(*Program) == EInvokeTime::Async ? nullptr : FindFusedClassVarSetTarget(*Set);
+	if (FusedTarget)
 	{
 		return EmitClassVarSet(Expr, FusedTarget, ResultDestination);
 	}
 
-	if (IsMapRefCall(*SetOperand))
+	// The left side's reference is derived first (EmitLValueReference), then the right side is evaluated into a
+	// temporary, which the store moves into the location (USolarisUtilLibrary::Set) after checking the containers
+	// the reference goes through. A map entry is looked up, or inserted, only after the right side, which must not
+	// observe it uninitialized; its key is evaluated into a local beforehand.
+	const CExprInvocation* MapEntry = IsMapRefCall(*Location) ? static_cast<const CExprInvocation*>(Location) : nullptr;
+	FProperty* ReferenceProperty;
+	FProperty* KeyProperty = nullptr;
+	if (MapEntry)
 	{
-		return EmitMapRefCallAssignment(*Expr, ResultDestination, CastField<FMapProperty>(Target.Property));
-	}
-
-	FProperty* LeftReferenceProperty;
-	if (ResultDestination)
-	{
-		// Evaluate `LeftReference := &Expr->Lhs()`.
-		UFunction* AddressofFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, Addressof));
-		LeftReferenceProperty = CreateLocalTemp(VarNameLeftHandSide, Expr->Lhs()->GetResultType(*Program), Expr->Lhs().Get());
-		EmitLetLocal(LeftReferenceProperty);
-		ScriptWriter << EX_CallMath;
-		ScriptWriter << AddressofFunction;
-		if (EmitExpression_Internal(Expr->Lhs().Get(), (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+		// The map's steps are the location's: its root is not the whole location.
+		const uLang::TArray<TSRef<CExpressionBase>>& Operands = static_cast<const CExprMakeTuple&>(*MapEntry->GetArgument()).GetSubExprs();
+		ULANG_ASSERT(Operands.Num() == 2);
+		if (EmitLValueReference(Operands[0].Get(), /*bDeferAccessors*/ false, ReferenceProperty) == EEmitResult::HasError)
 		{
 			return EEmitResult::HasError;
 		}
-		ScriptWriter << EX_EndFunctionParms;
-
-		// Evaluate `Expr->Rhs()`, storing the result in `ResultDestination`.
-		if (EmitExpression_Internal(Expr->Rhs().Get(), ResultDestination) == EEmitResult::HasError)
+		if (ConvertedMap)
 		{
-			return EEmitResult::HasError;
+			KeyProperty = CreateReflectedTemp(ConvertedMap->KeyProp);
+			EmitLetLocal(KeyProperty);
+			if (EmitConvertVerseToUE(ConvertedMap->KeyProp, [this, &Operands] { return EmitExpression_Internal(Operands[1].Get(), (FProperty*)EResultDestination::Stack); }) == EEmitResult::HasError)
+			{
+				return EEmitResult::HasError;
+			}
+		}
+		else
+		{
+			KeyProperty = CreateLocalTemp(VarNameKey, Operands[1]->GetResultType(*Program), Operands[1].Get());
+			if (EmitExpression_Internal(Operands[1].Get(), KeyProperty) == EEmitResult::HasError)
+			{
+				return EEmitResult::HasError;
+			}
 		}
 	}
-	else
+	else if (FProperty* LocalProperty = FindLocalProperty(RemoveReferenceConversions(*Location)))
 	{
-		LeftReferenceProperty = nullptr;
+		// A local is its own reference: the store steps it as its location.
+		ReferenceProperty = LocalProperty;
 	}
-
-	FProperty* IntermediateResult{};
-	if (bEmitClassVarProxyCall)
-	{
-		IntermediateResult = CreateLocalTemp(VarNameExprResultStack, Expr->GetResultType(*Program), Expr);
-		EmitLetLocal(IntermediateResult);
-		EmitClassVarProxyCallBegin(EClassVarProxyCall::Setter);
-	}
-	else if (Target.Property)
-	{
-		EmitLet(Target.Property);
-	}
-	else
-	{
-		// Evaluate `set *LeftReference = ResultDestination` or `set Expr->Lhs() = Expr->Rhs()`.
-		EmitLet(*Expr->GetResultType(*Program));
-	}
-
-	if (!bCodegenUsingAutoRTFM)
-	{
-		EmitIrStmSaveCall();
-	}
-
-	if (LeftReferenceProperty)
-	{
-		EmitDereference(LeftReferenceProperty);
-	}
-	else if (EmitExpression_Internal(Expr->Lhs().Get(), (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+	else if (EmitLValueReference(Location, /*bDeferAccessors*/ true, ReferenceProperty) == EEmitResult::HasError)
 	{
 		return EEmitResult::HasError;
 	}
 
-	if(!bCodegenUsingAutoRTFM)
+	FProperty* SourceProperty = EmitAssignmentSource(Expr, ConvertedValueProperty, ResultDestination);
+	if (!SourceProperty)
 	{
-		ScriptWriter << EX_EndFunctionParms; // For StmSave call
+		return EEmitResult::HasError;
 	}
 
-	if (bEmitClassVarProxyCall)
+	if (MapEntry)
 	{
-		ScriptWriter << EX_PropertyConst;
-		ScriptWriter << FindOrAddFPropertyForRuntimeType(Expr->Rhs()->GetResultType(*Program), Expr->Rhs());
+		FProperty* EntryReferenceProperty = CreateLocalTemp(VarNameValueReference, MapEntry->GetResultType(*Program), MapEntry);
+		if (EmitSubscriptLValueReference(EntryReferenceProperty, *MapEntry, ReferenceProperty, KeyProperty) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+		ReferenceProperty = EntryReferenceProperty;
 	}
 
-	auto EmitValue = [this, Expr, ResultDestination]()
+	ScriptWriter.MarkInsertLocation();
+	if (!bEmitClassVarProxyCall)
+	{
+		EmitSetCall(ReferenceProperty, SourceProperty);
+		return EEmitResult::HasNoReturn;
+	}
+
+	// Evaluate `set Location = Source` through the var's setter, moving the value.
+	FProperty* IntermediateResult = CreateLocalTemp(VarNameExprResultStack, Expr->GetResultType(*Program), Expr);
+	EmitLetLocal(IntermediateResult);
+	EmitClassVarProxyCallBegin(EClassVarProxyCall::Setter);
+	// The setter saves its actual writes; CallClassVarProxySetter saves the destination itself when there is no proxy.
+	// Don't save the proxy's temporary buffer: it is destroyed before an enclosing transaction rolls back.
+	EmitDereference(ReferenceProperty);
+	ScriptWriter << EX_PropertyConst;
+	ScriptWriter << FindOrAddFPropertyForRuntimeType(Expr->Rhs()->GetResultType(*Program), Expr->Rhs());
+	EmitLocal(SourceProperty);
+	EmitClassVarProxyCallEnd();
+	EmitClassVarProxyConditionalFail(Expr, IntermediateResult);
+	EmitClassVarProxyDestroy(EClassVarProxyDestroy::IgnoreResult, [this, IntermediateResult] {
+		EmitLocal(IntermediateResult);
+	});
+	return EEmitResult::HasNoReturn;
+}
+
+FProperty* FCodeGenerator::EmitAssignmentSource(const uLang::CExprAssignment* Expr, FProperty* ConvertedProperty, FProperty* ResultDestination)
+{
+	// The store moves out of its source, so a used result is copied from it first.
+	if (!ConvertedProperty)
+	{
+		FProperty* SourceProperty = CreateLocalTemp(VarNameRightHandSide, Expr->GetResultType(*Program), Expr->Rhs().Get());
+		if (EmitExpression_Internal(Expr->Rhs().Get(), SourceProperty) == EEmitResult::HasError)
+		{
+			return nullptr;
+		}
+		if (ResultDestination)
+		{
+			EmitLetLocal(ResultDestination);
+			EmitLocal(SourceProperty);
+		}
+		return SourceProperty;
+	}
+
+	// The Verse value is the result; what is stored is the value narrowed to the UE property.
+	if (ResultDestination && EmitExpression_Internal(Expr->Rhs().Get(), ResultDestination) == EEmitResult::HasError)
+	{
+		return nullptr;
+	}
+	FProperty* SourceProperty = CreateReflectedTemp(ConvertedProperty);
+	EmitLetLocal(SourceProperty);
+	auto EmitValue = [this, Expr, ResultDestination]
 	{
 		if (ResultDestination)
 		{
@@ -3826,26 +4334,19 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitAssignment(const uLang::CExprAss
 		}
 		return EmitExpression_Internal(Expr->Rhs().Get(), (FProperty*)EResultDestination::Stack);
 	};
+	return EmitConvertVerseToUE(ConvertedProperty, EmitValue) == EEmitResult::HasError ? nullptr : SourceProperty;
+}
 
-	// Wrap the value in a conversion to UE form if necessary, else just emit the value directly
-	const EEmitResult EmitValueResult = Target.Property
-		? EmitConvertVerseToUE(Target.Property, EmitValue)
-		: EmitValue();
-	if (EmitValueResult == EEmitResult::HasError)
-	{
-		return EEmitResult::HasError;
-	}
-
-	if (bEmitClassVarProxyCall)
-	{
-		EmitClassVarProxyCallEnd();
-		EmitClassVarProxyConditionalFail(Expr, IntermediateResult);
-		EmitClassVarProxyDestroy(EClassVarProxyDestroy::IgnoreResult, [this, IntermediateResult]{
-			EmitLocal(IntermediateResult);
-		});
-	}
-
-	return EEmitResult::HasNoReturn;
+void FCodeGenerator::EmitSetCall(FProperty* ReferenceProperty, FProperty* SourceProperty)
+{
+	// Evaluate `Set(Reference, Source)`, moving the value.
+	UFunction* SetFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, Set));
+	ULANG_ASSERT(SetFunction);
+	ScriptWriter << EX_CallMath;
+	ScriptWriter << SetFunction;
+	EmitLocal(ReferenceProperty);
+	EmitLocal(SourceProperty);
+	ScriptWriter << EX_EndFunctionParms;
 }
 
 FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationArguments(const uLang::CExprInvocation* Expr)
@@ -3895,6 +4396,8 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 	FProperty* ResultDestination)
 {
 	bool bEmitMessageLiteral = false;
+	const uLang::CFunction* ExtraIntrinsic = nullptr;
+	UFunction* ExtraIntrinsicFunction = nullptr;
 
 	// Check for an intrinsic call first.
 	const uLang::CExpressionBase& Callee = *Expr->GetCallee();
@@ -3902,6 +4405,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 	{
 		const uLang::CExprIdentifierFunction& CalleeIdentifierFunction = static_cast<const uLang::CExprIdentifierFunction&>(Callee);
 		const uLang::CFunction& CalleeFunction = CalleeIdentifierFunction._Function;
+		const uLang::CExpressionBase* ContextExpr = CalleeIdentifierFunction.Context().Get();
 
 		if (CalleeFunction.HasAttributeClass(Program->_intrinsicClass, *Program))
 		{
@@ -3909,8 +4413,15 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 			{
 				EmitLetLocal(ResultDestination);
 			}
-			const uLang::CExpressionBase* ContextExpr = CalleeIdentifierFunction.Context().Get();
 			return EmitInvocationIntrinsic(Expr, ContextExpr, &CalleeFunction);
+		}
+		if (!ContextExpr)
+		{
+			if (const IVerseNativeModule::FExtraIntrinsic* FoundExtra = IntrinsicSemanticToUnrealFunctionMap.ExtraFunctionMap.Find(&CalleeFunction))
+			{
+				ExtraIntrinsic = &CalleeFunction;
+				ExtraIntrinsicFunction = FoundExtra->Function;
+			}
 		}
 		if (CalleeFunction.HasAttributeClass(Program->_constructorClass, *Program))
 		{
@@ -3968,6 +4479,25 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 	}
 
 	FScopedScriptLayer TempLayer;
+	if (ExtraIntrinsic && !ExtraIntrinsicFunction->GetReturnProperty())
+	{
+		// A void UFunction leaves any destination untouched, so emit the call ahead of EVerseTrue::Value when its result is used.
+		if (ResultDestination == (FProperty*)EResultDestination::Stack)
+		{
+			ScriptWriter << EX_ByteConst;
+			ScriptWriter << static_cast<uint8>(EVerseTrue::Value);
+			TempLayer = FScopedScriptLayer(ScriptWriter);
+		}
+		else if (ResultDestination > (FProperty*)EResultDestination::Stack)
+		{
+			EmitLetLocal(ResultDestination);
+			ScriptWriter << EX_ByteConst;
+			ScriptWriter << static_cast<uint8>(EVerseTrue::Value);
+			TempLayer = FScopedScriptLayer(ScriptWriter);
+		}
+		return EmitInvocationIntrinsic(Expr, nullptr, ExtraIntrinsic, ExtraIntrinsicFunction);
+	}
+
 	if (!ResultDestination)
 	{
 		ResultDestination = CreateLocalTemp(VarNameInvokeSureResultDummy, Expr->GetResultType(*Program), Expr);
@@ -3984,6 +4514,13 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 	{
 		EmitMessageLiteral(Expr);
 		return EEmitResult::HasNoReturn;
+	}
+
+	// An extra intrinsic replaces a Verse function, so its result goes to a local as that function's would:
+	// the call then runs before any statement that a later operand of the enclosing expression hoists.
+	if (ExtraIntrinsic)
+	{
+		return EmitInvocationIntrinsic(Expr, nullptr, ExtraIntrinsic, ExtraIntrinsicFunction);
 	}
 
 	// Emit the callee.
@@ -4731,30 +5268,20 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitReflectedMemberAssignment(const 
 			return EEmitResult::HasError;
 		}
 
-		// The write: EX_Let typed by the UE property when the field converts, the address through the transaction log,
-		// the value narrowed to the field.
-		if (Plan.Conversion)
-		{
-			EmitLet(Property);
-		}
-		else
-		{
-			EmitLet(*Expr->GetResultType(*Program));
-		}
-		EmitIrStmSaveCall();
-		if (EmitReflectedPropertyLValue(ContextExpr, ContextTemp, Property) == EEmitResult::HasError)
+		// The write goes through a reference to the member, as any assignment's does (EmitLValueReference): the object,
+		// the hooks' local when they evaluated it, stays alive while the right operand runs, and the store saves the member
+		// for the transaction and moves the value in (EmitSetCall), narrowed to the member's UE type when it converts.
+		FProperty* ReferenceProperty = CreateReferenceTemp(&Target);
+		if (EmitClassFieldLValueReference(ReferenceProperty, Target, /*bDeferAccessors*/ true, ContextTemp) == EEmitResult::HasError)
 		{
 			return EEmitResult::HasError;
 		}
-		if (!bCodegenUsingAutoRTFM)
-		{
-			ScriptWriter << EX_EndFunctionParms; // For StmSave call
-		}
-		auto EmitValue = [this, Expr]() { return EmitExpression_Internal(Expr->Rhs().Get(), (FProperty*)EResultDestination::Stack); };
-		if (EmitConvertVerseToUE(Property, Plan.Conversion, EmitValue) == EEmitResult::HasError)
+		FProperty* SourceProperty = EmitAssignmentSource(Expr, Plan.Conversion ? Property : nullptr, nullptr);
+		if (!SourceProperty)
 		{
 			return EEmitResult::HasError;
 		}
+		EmitSetCall(ReferenceProperty, SourceProperty);
 
 		if (Plan.MarkPropertyDirty && EmitHook(Plan.MarkPropertyDirty, [this, ContextTemp, Property]()
 			{
@@ -4866,16 +5393,53 @@ void FCodeGenerator::EmitMessageLiteral(const uLang::CExprInvocation* Expr)
 	ContextEmitter.CloseContext();
 }
 
-FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsicArguments(const uLang::CExprInvocation* Expr)
+AUTORTFM_DISABLE static bool IsEmptyTupleType(const uLang::CTypeBase* Type)
+{
+	const uLang::CTupleType* TupleType = Type->GetNormalType().AsNullable<uLang::CTupleType>();
+	return TupleType && TupleType->Num() == 0;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsicArguments(const uLang::CExprInvocation* Expr, int32 NumInputParameters)
 {
 	using namespace uLang;
 	const TSPtr<CExpressionBase>& Argument = Expr->GetArgument();
 	if (Argument->GetNodeType() == EAstNodeType::Invoke_MakeTuple)
 	{
 		const CExprMakeTuple& Arguments = static_cast<const CExprMakeTuple&>(*Argument);
-		for (uLang::CExpressionBase* ArgumentExpr : Arguments.GetSubExprs())
+		// The operands after an `op=`'s `set` operand are evaluated beforehand when the `set` goes through a container:
+		// the intrinsic checks the containers when it steps the `set` (EmitSet), and nothing may run between the check and
+		// the write. Without a container, nothing the operands do can move the location.
+		bool bAfterSet = false;
+		const int32 NumSubExprs = Arguments.SubExprNum();
+		for (int32 ArgIndex = 0; ArgIndex < NumSubExprs; ++ArgIndex)
 		{
-			EEmitResult Result = EmitExpression_Internal(ArgumentExpr, (FProperty*)EResultDestination::Stack);
+			uLang::CExpressionBase* ArgumentExpr = Arguments.GetSubExprs()[ArgIndex];
+			// A zero-argument extension method lowers `Receiver.Method()` to `MakeTuple(Receiver, MakeTuple())`.
+			// Drop trailing empty-tuple arguments omitted by the UFunction, still evaluating any subexpressions in order ahead of the call.
+			if (ArgIndex >= NumInputParameters && IsEmptyTupleType(ArgumentExpr->GetResultType(*Program)))
+			{
+				FScopedScriptLayer TempLayer(ScriptWriter);
+				if (EmitExpression_Internal(ArgumentExpr, (FProperty*)EResultDestination::None) == EEmitResult::HasError)
+				{
+					return EEmitResult::HasError;
+				}
+				continue;
+			}
+
+			EEmitResult Result;
+			if (bAfterSet)
+			{
+				FProperty* OperandProperty = CreateLocalTemp(VarNameRightHandSide, ArgumentExpr->GetResultType(*Program), ArgumentExpr);
+				EmitLocal(OperandProperty);
+				FScopedScriptLayer TempLayer(ScriptWriter);
+				Result = EmitExpression_Internal(ArgumentExpr, OperandProperty);
+			}
+			else
+			{
+				Result = EmitExpression_Internal(ArgumentExpr, (FProperty*)EResultDestination::Stack);
+				bAfterSet = ArgumentExpr->GetNodeType() == EAstNodeType::Invoke_Set
+					&& IsLValueInContainer(*static_cast<const CExprSet&>(*ArgumentExpr).Operand());
+			}
 			if (Result == EEmitResult::HasError)
 			{
 				return EEmitResult::HasError;
@@ -4885,7 +5449,12 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsicArguments(con
 	}
 	if (const CTupleType* ArgumentType = Argument->GetResultType(*Program)->GetNormalType().AsNullable<CTupleType>())
 	{
-		return EmitInvocationIntrinsicSingleArgumentTuple(Argument, ArgumentType);
+		if (ArgumentType->Num() == 0 && NumInputParameters == 0)
+		{
+			FScopedScriptLayer TempLayer(ScriptWriter);
+			return EmitExpression_Internal(Argument, (FProperty*)EResultDestination::None);
+		}
+		return EmitInvocationIntrinsicSingleArgumentTuple(Argument, ArgumentType, NumInputParameters);
 	}
 	EEmitResult Result = EmitExpression_Internal(Argument, (FProperty*)EResultDestination::Stack);
 	if (Result == EEmitResult::HasError)
@@ -4895,7 +5464,10 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsicArguments(con
 	return EEmitResult::HasNoReturn;
 }
 
-FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsicSingleArgumentTuple(const uLang::CExpressionBase* Argument, const uLang::CTupleType* ArgumentType)
+FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsicSingleArgumentTuple(
+	const uLang::CExpressionBase* Argument,
+	const uLang::CTupleType* ArgumentType,
+	int32 NumInputParameters)
 {
 	FProperty* Temp = CreateLocalTemp(VarNameArgsTuple, ArgumentType, Argument);
 	{
@@ -4910,8 +5482,13 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsicSingleArgumen
 	ULANG_ASSERT(ArgumentBindingData);
 	UStruct* ArgumentStruct = ArgumentBindingData->UEObject;
 	ULANG_ASSERT(ArgumentStruct);
-	for (FField* Field = ArgumentStruct->ChildProperties; Field; Field = Field->Next)
+	int32 ElementIndex = 0;
+	for (FField* Field = ArgumentStruct->ChildProperties; Field; Field = Field->Next, ++ElementIndex)
 	{
+		if (ElementIndex >= NumInputParameters && ElementIndex < ArgumentType->Num() && IsEmptyTupleType((*ArgumentType)[ElementIndex]))
+		{
+			continue;
+		}
 		EmitLocalStructMember(Field, Temp);
 	}
 	return EEmitResult::HasNoReturn;
@@ -4968,6 +5545,275 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitShortCircuitAnd(const uLang::CEx
 	return Result;
 }
 
+bool FCodeGenerator::MayWriteStmState(const uLang::CExpressionBase* Expr)
+{
+	using namespace uLang;
+	if (!Expr)
+	{
+		return false;
+	}
+	if (ClassVarAccessExpressions.MakeProxy.Contains(Expr)
+		|| ClassVarAccessExpressions.CallProxy.Contains(Expr)
+		|| ClassVarAccessExpressions.StructMember.Contains(Expr))
+	{
+		return true;
+	}
+
+	switch (Expr->GetNodeType())
+	{
+	case EAstNodeType::Literal_Logic:
+	case EAstNodeType::Literal_Number:
+	case EAstNodeType::Literal_Char:
+	case EAstNodeType::Literal_String:
+	case EAstNodeType::Literal_Enum:
+	case EAstNodeType::Literal_Type:
+	case EAstNodeType::Identifier_Class:
+	case EAstNodeType::Identifier_Enum:
+	case EAstNodeType::Identifier_Function:
+	case EAstNodeType::Identifier_TypeAlias:
+	case EAstNodeType::Identifier_TypeVariable:
+	case EAstNodeType::Identifier_Self:
+	case EAstNodeType::Invoke_TypeTypeFormer:
+	case EAstNodeType::Invoke_ArrayFormer:
+	case EAstNodeType::Invoke_GeneratorFormer:
+	case EAstNodeType::Invoke_MapFormer:
+	case EAstNodeType::Invoke_OptionFormer:
+	case EAstNodeType::Invoke_Subtype:
+	case EAstNodeType::Invoke_TupleType:
+	case EAstNodeType::Invoke_Arrow:
+	case EAstNodeType::Definition_Class:
+	case EAstNodeType::Definition_Using:
+	case EAstNodeType::External:
+		return false;
+
+	case EAstNodeType::Invoke_PointerToReference:
+		return MayWriteStmState(static_cast<const CExprPointerToReference*>(Expr)->Operand().Get());
+	case EAstNodeType::Invoke_ReferenceToValue:
+		return MayWriteStmState(static_cast<const CExprReferenceToValue*>(Expr)->Operand().Get());
+	case EAstNodeType::Ir_ConvertToDynamic:
+		return MayWriteStmState(static_cast<const CIrConvertToDynamic*>(Expr)->Operand().Get());
+	case EAstNodeType::Ir_ConvertFromDynamic:
+		return MayWriteStmState(static_cast<const CIrConvertFromDynamic*>(Expr)->Operand().Get());
+
+	case EAstNodeType::Identifier_Data:
+	{
+		const CExprIdentifierData& Data = static_cast<const CExprIdentifierData&>(*Expr);
+		if (Data.Context().IsValid() && MayWriteStmState(Data.Context().Get()))
+		{
+			return true;
+		}
+		const FProperty* Property = MaybeFindPropertyForDataDef(Data._DataDefinition);
+		if (!Property)
+		{
+			return false;
+		}
+		if (Property->HasGetter())
+		{
+			return true;
+		}
+		return IsClassField(Data._DataDefinition)
+			&& Property->GetOwner<UClass>()
+			&& IsReflectedDataMember(ClassDatabase, Data._DataDefinition)
+			&& Verse::BPVerseInterop::FindBlueprintAccessor(*Property, /*bSetter*/ false) != nullptr;
+	}
+
+	case EAstNodeType::Definition_Data:
+	{
+		const CExprDataDefinition& DataDef = static_cast<const CExprDataDefinition&>(*Expr);
+		if (DataDef._DataMember->IsVar())
+		{
+			return true;
+		}
+		return DataDef.Value().IsValid() && MayWriteStmState(DataDef.Value().Get());
+	}
+
+	case EAstNodeType::Invoke_TupleElement:
+		return MayWriteStmState(static_cast<const CExprTupleElement*>(Expr)->_TupleExpr.Get());
+
+	case EAstNodeType::Invoke_MakeNamed:
+	{
+		const CExprMakeNamed& MakeNamed = static_cast<const CExprMakeNamed&>(*Expr);
+		return MakeNamed.GetValue().IsValid() && MayWriteStmState(MakeNamed.GetValue().Get());
+	}
+
+	case EAstNodeType::Invoke_MakeTuple:
+	{
+		const CExprMakeTuple& MakeTuple = static_cast<const CExprMakeTuple&>(*Expr);
+		for (const CExpressionBase* SubExpr : MakeTuple.GetSubExprs())
+		{
+			if (MayWriteStmState(SubExpr))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	case EAstNodeType::Invoke_MakeArray:
+	{
+		const CExprMakeArray& MakeArray = static_cast<const CExprMakeArray&>(*Expr);
+		for (const CExpressionBase* SubExpr : MakeArray.GetSubExprs())
+		{
+			if (MayWriteStmState(SubExpr))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	case EAstNodeType::Invoke_MakeMap:
+	{
+		const CExprMakeMap& MakeMap = static_cast<const CExprMakeMap&>(*Expr);
+		for (const CExpressionBase* PairExpr : MakeMap.GetSubExprs())
+		{
+			if (PairExpr->GetNodeType() != EAstNodeType::Literal_Function)
+			{
+				return true;
+			}
+			const CExprFunctionLiteral& Pair = static_cast<const CExprFunctionLiteral&>(*PairExpr);
+			if (MayWriteStmState(Pair.Domain().Get()) || MayWriteStmState(Pair.Range().Get()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	case EAstNodeType::Invoke_MakeRange:
+	{
+		const CExprMakeRange& MakeRange = static_cast<const CExprMakeRange&>(*Expr);
+		return MayWriteStmState(MakeRange._Lhs.Get()) || MayWriteStmState(MakeRange._Rhs.Get());
+	}
+
+	case EAstNodeType::Invoke_MakeOption:
+	{
+		const CExprMakeOption& MakeOption = static_cast<const CExprMakeOption&>(*Expr);
+		return MakeOption.Operand().IsValid() && MayWriteStmState(MakeOption.Operand().Get());
+	}
+
+	case EAstNodeType::Flow_CodeBlock:
+	{
+		const CExprCodeBlock& Block = static_cast<const CExprCodeBlock&>(*Expr);
+		for (const TSRef<CExpressionBase>& SubExpr : Block.GetSubExprs())
+		{
+			if (MayWriteStmState(SubExpr.Get()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	case EAstNodeType::Flow_Let:
+	{
+		const CExprLet& Let = static_cast<const CExprLet&>(*Expr);
+		for (const TSRef<CExpressionBase>& SubExpr : Let.GetSubExprs())
+		{
+			if (MayWriteStmState(SubExpr.Get()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	case EAstNodeType::Invoke_ShortCircuitAnd:
+	{
+		const CExprBinaryOp& And = static_cast<const CExprBinaryOp&>(*Expr);
+		return MayWriteStmState(And.Lhs().Get()) || MayWriteStmState(And.Rhs().Get());
+	}
+
+	case EAstNodeType::Invoke_ShortCircuitOr:
+	{
+		const CExprShortCircuitOr& Or = static_cast<const CExprShortCircuitOr&>(*Expr);
+		return MayWriteStmState(Or.Lhs().Get()) || MayWriteStmState(Or.Rhs().Get());
+	}
+
+	case EAstNodeType::Invoke_LogicalNot:
+		return MayWriteStmState(static_cast<const CExprLogicalNot*>(Expr)->Operand().Get());
+
+	case EAstNodeType::Flow_If:
+	{
+		const CExprIf& If = static_cast<const CExprIf&>(*Expr);
+		if (If._bIsFilter || MayWriteStmState(If.GetCondition()))
+		{
+			return true;
+		}
+		if (If.GetThenClause() && MayWriteStmState(If.GetThenClause()))
+		{
+			return true;
+		}
+		if (If.GetElseClause() && MayWriteStmState(If.GetElseClause()))
+		{
+			return true;
+		}
+		return false;
+	}
+
+	case EAstNodeType::Invoke_Type:
+	{
+		const CExprInvokeType& InvokeType = static_cast<const CExprInvokeType&>(*Expr);
+		if (InvokeType._TypeAst.IsValid() && MayWriteStmState(InvokeType._TypeAst.Get()))
+		{
+			return true;
+		}
+		return MayWriteStmState(InvokeType._Argument.Get());
+	}
+
+	case EAstNodeType::Invoke_Invocation:
+	case EAstNodeType::Invoke_UnaryArithmetic:
+	case EAstNodeType::Invoke_BinaryArithmetic:
+	case EAstNodeType::Invoke_Comparison:
+	case EAstNodeType::Invoke_QueryValue:
+	{
+		const CExprInvocation& Invocation = static_cast<const CExprInvocation&>(*Expr);
+		const CFunctionType* FunctionType = Invocation.GetResolvedCalleeType();
+		if (!FunctionType || FunctionType->GetEffects()[EEffect::suspends])
+		{
+			return true;
+		}
+		if (Invocation.GetResultType(*Program)->GetNormalType().IsA<CReferenceType>())
+		{
+			return true;
+		}
+		const CExpressionBase& Callee = *Invocation.GetCallee();
+		if (Callee.GetNodeType() != EAstNodeType::Identifier_Function)
+		{
+			return true;
+		}
+		const CExprIdentifierFunction& CalleeId = static_cast<const CExprIdentifierFunction&>(Callee);
+		const CFunction& Function = CalleeId._Function;
+		if (CalleeId.Context().IsValid() && MayWriteStmState(CalleeId.Context().Get()))
+		{
+			return true;
+		}
+		if (MayWriteStmState(Invocation.GetArgument().Get()))
+		{
+			return true;
+		}
+
+		if (Function.HasAttributeClass(Program->_intrinsicClass, *Program))
+		{
+			return FunctionType->GetEffects()[EEffect::writes];
+		}
+
+		if (!CalleeId.Context().IsValid())
+		{
+			if (const IVerseNativeModule::FExtraIntrinsic* ExtraIntrinsic = IntrinsicSemanticToUnrealFunctionMap.ExtraFunctionMap.Find(&Function))
+			{
+				return !ExtraIntrinsic->Function || ExtraIntrinsic->bMayWriteState;
+			}
+		}
+
+		return true;
+	}
+
+	default:
+		return true;
+	}
+}
+
 FCodeGenerator::EEmitResult FCodeGenerator::EmitShortCircuitOr(const uLang::CExprShortCircuitOr* Expr, FProperty* ResultDestination)
 {
 	AssertResultDestinationIsNotStack(ResultDestination);
@@ -4976,8 +5822,11 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitShortCircuitOr(const uLang::CExp
 
 	if(!bCodegenUsingAutoRTFM)
 	{
+		const bool bNeedsStm = ResultDestination != (FProperty*)EResultDestination::None || MayWriteStmState(Expr->Lhs().Get());
+
 		// Evaluate the Lhs to the result destination inside a failure context.
 		ScriptWriter.BeginFailureContext();
+		if (bNeedsStm)
 		{
 			FScopedScriptLayer TempLayer(ScriptWriter);
 			EmitIrStmBegin();
@@ -4992,13 +5841,19 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitShortCircuitOr(const uLang::CExp
 		}
 
 		// If the Lhs didn't fail, jump past evaluating the Rhs.
-		EmitIrStmCommit();
+		if (bNeedsStm)
+		{
+			EmitIrStmCommit();
+		}
 		ScriptWriter << EX_Jump;
 		FScriptWriter::LabelId EndJumpPatchLabel = ScriptWriter.EmitJumpTarget();
 
 		// Emit the jump target for Lhs failure.
 		ScriptWriter.CommitJumps(FailureSkipLabels);
-		EmitIrStmRollback();
+		if (bNeedsStm)
+		{
+			EmitIrStmRollback();
+		}
 
 		// Compute Rhs into the result destination - that's the result
 		Result = EmitExpression_Internal(Expr->Rhs().Get(), ResultDestination);
@@ -5056,8 +5911,11 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitLogicalNot(const uLang::CExprLog
 
 	if(!bCodegenUsingAutoRTFM)
 	{
+		const bool bNeedsStm = MayWriteStmState(Expr->Operand().Get());
+
 		// Emit the value expression in a failure context.
 		ScriptWriter.BeginFailureContext();
+		if (bNeedsStm)
 		{
 			FScopedScriptLayer TempLayer(ScriptWriter);
 			EmitIrStmBegin();
@@ -5075,7 +5933,10 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitLogicalNot(const uLang::CExprLog
 
 		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 		// Change it to fail and jump to end of enclosing failure context
-		EmitIrStmRollback(false); // There will be a later rollback that does the decrement
+		if (bNeedsStm)
+		{
+			EmitIrStmRollback(false); // There will be a later rollback that does the decrement
+		}
 
 		ScriptWriter << EX_Jump;
 		if (!ScriptWriter.EmitFailureContextJumpTarget())
@@ -5087,7 +5948,10 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitLogicalNot(const uLang::CExprLog
 		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 		// Jump target if not sub-expression fails - catch it and change it to non-fail
 		ScriptWriter.CommitJumps(FailureSkipLabels);
-		EmitIrStmRollback(); // Need Rollback since sub expression failed and should be rolled back.
+		if (bNeedsStm)
+		{
+			EmitIrStmRollback(); // Need Rollback since sub expression failed and should be rolled back.
+		}
 	}
 	else
 	{
@@ -5556,7 +6420,36 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitPointerToReference(const uLang::
 
 FCodeGenerator::EEmitResult FCodeGenerator::EmitSet(const uLang::CExprSet* Expr, FProperty* ResultDestination)
 {
-	return EmitExpression_Internal(Expr->Operand(), ResultDestination);
+	// What the location needs before the intrinsic's other operands (EmitLValueReference) is evaluated in statements
+	// preceding the intrinsic's own, where code hoisted out of the other operands follows it. A local needs nothing: it
+	// is its own location.
+	FProperty* LocalProperty = FindLocalProperty(RemoveReferenceConversions(*Expr->Operand()));
+	FProperty* ReferenceProperty = nullptr;
+	if (!LocalProperty)
+	{
+		FScopedScriptLayer TempLayer(ScriptWriter);
+		if (EmitLValueReference(Expr->Operand().Get(), /*bDeferAccessors*/ true, ReferenceProperty) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+	if (!ResultDestination)
+	{
+		return EEmitResult::HasNoReturn;
+	}
+	if (ResultDestination != (FProperty*)EResultDestination::Stack)
+	{
+		EmitLetLocal(ResultDestination);
+	}
+	if (LocalProperty)
+	{
+		EmitLocal(LocalProperty);
+	}
+	else
+	{
+		EmitDereference(ReferenceProperty);
+	}
+	return EEmitResult::HasNoReturn;
 }
 
 FCodeGenerator::EEmitResult FCodeGenerator::EmitNewPointer(const uLang::CExprNewPointer* Expr, FProperty* ResultDestination)
@@ -6076,9 +6969,12 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitClassArchetypeInstantiationArgum
 				}
 			};
 
-			// to preserve side-effect order, evaluate the rhs of each data member assignment now, assign to
-			// a temporary local, and do the actual assignment at the end
-			FProperty* LocalProperty = CreateLocalTemp(VarNameArchetypeFieldValue, ArgumentValue->GetResultType(*Program), &ArgumentDefinition);
+			// Evaluate each initializer into a temporary of the field's value type (matching
+			// `IRGenerator::GenArchetypeInstantiation`), then apply the member writes at the end.
+			const uLang::CTypeBase* MemberValueType = BaseDataDef.IsVar()
+				? BaseDataDef.GetType()->GetNormalType().AsChecked<uLang::CPointerType>().PositiveValueType()
+				: BaseDataDef.GetType();
+			FProperty* LocalProperty = CreateLocalTemp(VarNameArchetypeFieldValue, MemberValueType, &ArgumentDefinition);
 			EmitLetLocal(LocalProperty);
 			if (auto Err = Checked(EmitExpression_Internal(MemberWrite.Op.ValueExpr, (FProperty*)EResultDestination::Stack)))
 			{
@@ -7053,11 +7949,13 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIf(const uLang::CExprIf* Expr, F
 	AssertResultDestinationIsNotStack(ResultDestination);
 
 	FScriptWriter::FailureLabelArrayType FailureSkipLabels;
+	const bool bNeedsStm = !bCodegenUsingAutoRTFM && MayWriteStmState(Expr->GetCondition());
 
 	if(!bCodegenUsingAutoRTFM)
 	{
 		// Emit the condition subexpression in a failure context.
 		ScriptWriter.BeginFailureContext();
+		if (bNeedsStm)
 		{
 			FScopedScriptLayer TempLayer(ScriptWriter);
 			EmitIrStmBegin();
@@ -7105,7 +8003,10 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIf(const uLang::CExprIf* Expr, F
 
 	const bool bConditionHasReturn = ConditionResult == EEmitResult::HasReturn;
 
-	EmitIrStmCommit(true);
+	if (bNeedsStm)
+	{
+		EmitIrStmCommit(true);
+	}
 
 	// Emit the then clause subexpression.
 	bool bThenHasReturn = false;
@@ -7135,8 +8036,8 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIf(const uLang::CExprIf* Expr, F
 
 	if(!bCodegenUsingAutoRTFM)
 	{
-		// Unless then contained a return, jump over the rollback (and continue with else if there is any).
-		if (!bThenHasReturn)
+		// Unless then contained a return, jump over the rollback/else when needed.
+		if (!bThenHasReturn && (bNeedsStm || Expr->GetElseClause()))
 		{
 			ScriptWriter << EX_Jump;
 			PatchEndLabels.Add(ScriptWriter.EmitJumpTarget());
@@ -7147,7 +8048,10 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIf(const uLang::CExprIf* Expr, F
 		{
 			ScriptWriter.CommitJumps(FailureSkipLabels);
 		}
-		EmitIrStmRollback(false); // Already decremented after StmCommit
+		if (bNeedsStm)
+		{
+			EmitIrStmRollback(false); // Already decremented after StmCommit
+		}
 	}
 	else
 	{
@@ -8064,16 +8968,6 @@ void FCodeGenerator::EmitIrStmEnd()
 	}
 }
 
-void FCodeGenerator::EmitIrStmSaveCall()
-{
-	if(!bCodegenUsingAutoRTFM)
-	{
-		UFunction* StmSave = UVerseStmLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UVerseStmLibrary, StmSave));
-		ScriptWriter << EX_CallMath;
-		ScriptWriter << StmSave;
-	}
-}
-
 // Stm needs to know about stack frames
 void FCodeGenerator::EmitIrStmEnterFrame()
 {
@@ -8097,6 +8991,17 @@ void FCodeGenerator::EmitIrStmLeaveFrame()
 	}
 }
 
+void FCodeGenerator::EmitEnforceClientPredictsBudget()
+{
+	if (!bCodegenUsingAutoRTFM)
+	{
+		UFunction* EnforceClientPredictsBudget = UVerseStmLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UVerseStmLibrary, EnforceClientPredictsBudget));
+		ScriptWriter << EX_CallMath;
+		ScriptWriter << EnforceClientPredictsBudget;
+		ScriptWriter << EX_EndFunctionParms;
+	}
+}
+
 FCodeGenerator::EEmitResult FCodeGenerator::EmitLoop(const uLang::CExprLoop* Expr, FProperty* ResultDestination)
 {
 	AssertResultDestinationIsNotStack(ResultDestination);
@@ -8110,6 +9015,12 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitLoop(const uLang::CExprLoop* Exp
 	if (EmitExpression_Internal(Expr->Expr(), (FProperty*)EResultDestination::None) == EEmitResult::HasError)
 	{
 		return EEmitResult::HasError;
+	}
+
+	// <predicts> removes dictates from Effects.
+	if (!Effects[uLang::EEffect::dictates])
+	{
+		EmitEnforceClientPredictsBudget();
 	}
 
 	ScriptWriter << EX_Jump;
@@ -8972,7 +9883,7 @@ void FCodeGenerator::EmitLocal(const TArray<FProperty*>& Properties)
 
 void FCodeGenerator::EmitInstanceVar(FProperty* InstanceProperty, FProperty* ContextProperty, bool bIsLValue)
 {
-	EmitValidateBegin(InstanceProperty, bIsLValue);
+	const bool bValidate = EmitValidateBegin(InstanceProperty, bIsLValue);
 	{
 		FContextEmitter Context(*this);
 		if (ContextProperty)
@@ -8985,25 +9896,28 @@ void FCodeGenerator::EmitInstanceVar(FProperty* InstanceProperty, FProperty* Con
 		ScriptWriter << EX_InstanceVariable;
 		ScriptWriter << InstanceProperty;
 	}
-	EmitValidateEnd(bIsLValue);
+	EmitValidateEnd(bValidate);
 }
 
-void FCodeGenerator::EmitValidateBegin(FProperty* InstanceProperty, bool bIsLValue)
+bool FCodeGenerator::EmitValidateBegin(FProperty* InstanceProperty, bool bIsLValue)
 {
-	if (!bIsLValue)
+	if (bIsLValue || !USolarisUtilLibrary::IsCheckedByValidate(InstanceProperty))
 	{
-		UFunction* ValidateFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, Validate));
-		ULANG_ASSERT(ValidateFunction);
-		ScriptWriter << EX_CallMath;
-		ScriptWriter << ValidateFunction;
-		ScriptWriter << EX_PropertyConst;
-		ScriptWriter << InstanceProperty;
+		return false;
 	}
+
+	UFunction* ValidateFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, Validate));
+	ULANG_ASSERT(ValidateFunction);
+	ScriptWriter << EX_CallMath;
+	ScriptWriter << ValidateFunction;
+	ScriptWriter << EX_PropertyConst;
+	ScriptWriter << InstanceProperty;
+	return true;
 }
 
-void FCodeGenerator::EmitValidateEnd(bool bIsLValue)
+void FCodeGenerator::EmitValidateEnd(bool bValidate)
 {
-	if (!bIsLValue)
+	if (bValidate)
 	{
 		ScriptWriter << EX_EndFunctionParms;
 	}
@@ -9696,11 +10610,7 @@ bool FCodeGenerator::FindClassVarAccessExpressions(
 	};
 	auto&& HasImplicitSelf = [&](const uLang::CExprIdentifierData* Expr) -> bool
 	{
-		using namespace uLang;
-		const CScope& Scope = Expr->_DataDefinition._EnclosingScope.GetLogicalScope();
-		return !Expr->Context() &&
-			Scope.GetKind() == uLang::CScope::EKind::Class
-			&& Scope.AsClass()->GetClassKind() == Cases<EClassKind::Class, EClassKind::Interface>;
+		return !Expr->Context() && IsClassField(Expr->_DataDefinition);
 	};
 
 	const uLang::CAstNode* RootNode = Def->GetIrNode();
@@ -9780,7 +10690,11 @@ bool FCodeGenerator::FindClassVarAccessExpressions(
 					ExprSetOperands.Add(Context);
 				}
 			}
-			else if ((IsObject(Context) || HasImplicitSelf(Field)) && (CanHaveCustomAccessors(Field) || Field->_DataDefinition._EnclosingScope.AsClass(uLang::EClassKind::Interface)))
+			// An interface's field may have accessors in the implementing class, unless it is a predicts var. A write to
+			// one goes through a reference into the object, which marks the var dirty.
+			else if ((IsObject(Context) || HasImplicitSelf(Field))
+				&& !(bIsWrite && Field->_DataDefinition.HasPredictsAttribute())
+				&& (CanHaveCustomAccessors(Field) || Field->_DataDefinition._EnclosingScope.AsClass(uLang::EClassKind::Interface)))
 			{
 				ExprAccesses.MakeProxy.Add(Field, {bIsWrite});
 				bMadeProxy = true;

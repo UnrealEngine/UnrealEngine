@@ -179,7 +179,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FMispredictTimeoutTest, UE::Cadence::Tests::FWorldsSpe
 		CallOn(Fixture.ServerContext.World, [this]()
 		{
 			ServerMover->NudgeServer(verse::FExecutionContext::GetActiveContext());
-			ServerSilent->SetHeartbeatOn(verse::FExecutionContext::GetActiveContext(), false);
+			ServerSilent->BumpServerOnly(verse::FExecutionContext::GetActiveContext());
 		});
 		Fixture.Tick(15);
 		CallOn(Fixture.ServerContext.World, [this]() { ServerMover->NudgeServer(verse::FExecutionContext::GetActiveContext()); });

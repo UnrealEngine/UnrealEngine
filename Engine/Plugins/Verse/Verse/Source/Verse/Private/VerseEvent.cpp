@@ -242,20 +242,14 @@ void event::UnsubscribeInternal(TNonNullPtr<event_subscription> Subscription)
 
 void event::Signal(FVerseValue const& Arguments)
 {
-	FVersePredictsNode Node;
+	// TODO: the rest of this function would have to learn about <predicts> if Await() ever
+	// acquires the <predicts> effect
+	if (VersePredicts().ClientInvokePredictsFuncsInContext(this, Arguments))
 	{
-		IVersePredictsModule& Predicts{VersePredicts()};
-		const FVersePredictsID Context{Predicts.ObjectIdOf(this, &Node)};
-
-		if (Node.IsClient() && Context.IsValid())
-		{
-			// TODO: the rest of this function would have to learn about <predicts> if Await() ever
-			// acquires the <predicts> effect
-			Predicts.ClientForEachPredictsFuncInContext(
-				Node, Context, [&Arguments](FVersePredictsFunction& Func) { Func.Invoke(Arguments); });
-			return;
-		}
+		return;
 	}
+
+	FVersePredictsNode Node;
 
 	// Note that this mechanism is similar to `task::PhaseToComplete()`
 

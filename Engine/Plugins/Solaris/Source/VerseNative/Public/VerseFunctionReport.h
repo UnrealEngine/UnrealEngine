@@ -5,6 +5,8 @@
 #include "Containers/Map.h"
 #include "HAL/CriticalSection.h"
 #include "UObject/NameTypes.h"
+#include "VerseNativeCVars.h"
+#include "VersePredictsContext.h"
 
 /**
  * Used in FFunctionReport for storing data from Epic Authored Verse API that gets called during runtime
@@ -65,7 +67,14 @@ public:
 	// Returns a string of a human readable function report
 	VERSENATIVE_API FString GetReadableFunctionReport(); 
 	uint8 GetFunctionReportVersion() { return FunctionReportVersion; }
-	VERSENATIVE_API static bool CheckFunctionReportCVar();
+	FORCEINLINE static bool CheckFunctionReportCVar()
+	{
+#if WITH_SERVER_CODE
+		return Verse::GLogEpicAuthoredVerseAPICalls && !verse::GetTLSPredictsClientContextNodeID().IsClient();
+#else
+		return false;
+#endif
+	}
 	VERSENATIVE_API static FVerseFunctionReport& GetRuntime();
 	VERSENATIVE_API void ReportFunction(const FName FunctionName, const FName FunctionQualifier);
 	// Human readable function report sorted by most calls (descending)

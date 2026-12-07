@@ -17,13 +17,13 @@ using namespace VerseSpatialMath;
 
 namespace
 {
-	constexpr double Tolerance = 1e-6;
+	constexpr double RotationTolerance = 1e-6;
 
 	void CheckLUF(const FVVector3& Actual, double Left, double Up, double Forward)
 	{
-		CHECK_THAT(Actual.Left, Catch::Matchers::WithinAbs(Left, Tolerance));
-		CHECK_THAT(Actual.Up, Catch::Matchers::WithinAbs(Up, Tolerance));
-		CHECK_THAT(Actual.Forward, Catch::Matchers::WithinAbs(Forward, Tolerance));
+		CHECK_THAT(Actual.Left, Catch::Matchers::WithinAbs(Left, RotationTolerance));
+		CHECK_THAT(Actual.Up, Catch::Matchers::WithinAbs(Up, RotationTolerance));
+		CHECK_THAT(Actual.Forward, Catch::Matchers::WithinAbs(Forward, RotationTolerance));
 	}
 
 	FQuat AddNoise(const FQuat& Quat, double DX, double DY, double DZ, double DW)
@@ -174,7 +174,7 @@ TEST_CASE("FindClosestEquivalentLUFEulerDegrees keeps Left and Forward at positi
 			CAPTURE(Residue, Up);
 			const FQuat Quat = MakeQuatFromLUFEulerDegrees(MakeLUFEulerDegrees(Residue, Up, -Residue));
 			const FVVector3 Result = FindClosestEquivalentLUFEulerDegrees(Quat, Previous);
-			CHECK_THAT(Result.Up, Catch::Matchers::WithinAbs(Up, Tolerance));
+			CHECK_THAT(Result.Up, Catch::Matchers::WithinAbs(Up, RotationTolerance));
 			CHECK(Result.Left == 0.0);
 			CHECK_FALSE(FMath::IsNegativeOrNegativeZero(Result.Left));
 			CHECK(Result.Forward == 0.0);

@@ -11,9 +11,10 @@ using { /Verse.org/SpatialMath }
 # that holds the struct vars: a struct, an option of it, an option of an option of it, a rotation, a transform, and
 # two structs a var source does not cache. A <predicts> PrePhysics handler's client runs, when told to, point Target
 # at Decoy's object, set or unset the options, or replace the structs and set or unset their options, where the server
-# does none of that. The server points Target at Other's object, sets, unsets or changes the options, and sets,
-# changes or sends again the structs, when a spec asks. A heartbeat var both sides change alike keeps payloads
-# arriving for the probe, and a var the server alone changes gives the client states it did not predict.
+# does none of that. The server points Target at Other's object, sets, unsets or changes the options, and sets or
+# changes the structs, when a spec asks. While StepRecords is set, every run of the handler, the server's included,
+# switches the structs between two values. A heartbeat var both sides change alike keeps payloads arriving for the
+# probe, and a var the server alone changes gives the client states it did not predict.
 @experimental
 @hide_in_editor
 predicts_var_types_probe<native><epic_internal> := class<final_super>(component):
@@ -40,7 +41,7 @@ predicts_var_types_probe<native><epic_internal> := class<final_super>(component)
 
     # The object that holds the structs the specs follow: a native class cannot hold a struct that is not native.
     # Once the probe simulates, the server changes the structs in SetRecordsOnServer and the functions after it, down
-    # to TurnPlaceOnServer, alone.
+    # to TurnPlaceOnServer, alone, except while StepRecords is set.
     var Records<predicts>:predicts_var_types_records = predicts_var_types_records{}
 
     # Changed by every run while HeartbeatOn is set, the server's included, so a real payload keeps arriving for this object.
@@ -54,6 +55,10 @@ predicts_var_types_probe<native><epic_internal> := class<final_super>(component)
     var ClientSetsOptions<predicts>:logic = false
     var ClientClearsOptions<predicts>:logic = false
     var HeartbeatOn<predicts>:logic = false
+
+    # While set, every run, the server's included, puts Records' StepRecordA and StepRecordB in the structs in turn: a
+    # change both sides make alike, so each state the server sends lands on a prediction that made the same change.
+    var StepRecords<predicts>:logic = false
 
     var Cancelable<private>:?cancelable = false
 
@@ -88,6 +93,9 @@ predicts_var_types_probe<native><epic_internal> := class<final_super>(component)
 
     SetHeartbeatOn<native_callable>(Value:logic):void =
         set HeartbeatOn = Value
+
+    SetStepRecords<native_callable>(Value:logic):void =
+        set StepRecords = Value
 
     NudgeServer<native_callable>():void =
         set ServerNudges += 1
@@ -171,12 +179,6 @@ predicts_var_types_probe<native><epic_internal> := class<final_super>(component)
         NoRecord:?predicts_var_types_record = false
         set Records.DoubleRecord = option{NoRecord}
 
-    # Writes the structs with the values they hold, so the server sends them again unchanged.
-    ResendRecordsOnServer<native_callable>():void =
-        set Records.Record = Records.Record
-        set Records.OptionalRecord = Records.OptionalRecord
-        set Records.DoubleRecord = Records.DoubleRecord
-
     SetLabelsOnServer<native_callable>():void =
         NewLabel := predicts_var_types_label{Text := "seven", Count := 7}
         set Records.Label = NewLabel
@@ -206,6 +208,11 @@ predicts_var_types_probe<native><epic_internal> := class<final_super>(component)
     OnTickPredicts(DeltaTime:float)<predicts>:void =
         if (HeartbeatOn?):
             set Heartbeat += 1
+        if (StepRecords?):
+            Stepped := if (Records.Record.Count = Records.StepRecordA.Count) then Records.StepRecordB else Records.StepRecordA
+            set Records.Record = Stepped
+            set Records.OptionalRecord = option{Stepped}
+            set Records.DoubleRecord = option{option{Stepped}}
         if (IsClientRun()?):
             if (SwapOnClient?):
                 set Target = Decoy
@@ -273,6 +280,25 @@ predicts_var_types_records<epic_internal> := class:
         Inner := predicts_var_types_inner{Level := 99, Core := predicts_var_types_core{Depth := 99}}
         OptionalInner := option{predicts_var_types_inner{Level := 99}}
         Nested := option{option{99}}
+
+    # What every run of the handler puts in the structs in turn while the probe's StepRecords is set. The handler takes
+    # them from here, since <predicts> code cannot construct a struct.
+    StepRecordA<predicts>:predicts_var_types_record = predicts_var_types_record:
+        Count := 21
+        Ratio := 21.5
+        Armed := true
+        Mode := predicts_var_types_mode.Active
+        Inner := predicts_var_types_inner{Level := 21, Core := predicts_var_types_core{Depth := 21}}
+        OptionalInner := option{predicts_var_types_inner{Level := 21}}
+        Nested := option{option{21}}
+    StepRecordB<predicts>:predicts_var_types_record = predicts_var_types_record:
+        Count := 22
+        Ratio := 22.5
+        Armed := true
+        Mode := predicts_var_types_mode.Active
+        Inner := predicts_var_types_inner{Level := 22, Core := predicts_var_types_core{Depth := 22}}
+        OptionalInner := option{predicts_var_types_inner{Level := 22}}
+        Nested := option{option{22}}
 
     # What the handler's client runs put in Turn and Place: neither is a value the server sets.
     ClientTurn<predicts>:rotation = MakeRotationFromYawPitchRollDegrees(45.0, 0.0, 0.0)

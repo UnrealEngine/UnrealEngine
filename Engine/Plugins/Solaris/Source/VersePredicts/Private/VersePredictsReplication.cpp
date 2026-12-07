@@ -44,7 +44,7 @@ static float GPredictsReplicationDelaySeconds = 0;
 static FAutoConsoleVariableRef CVarPredictsReplicationDelaySeconds(
 	TEXT("Verse.Predicts.ReplicationDelaySeconds"),
 	GPredictsReplicationDelaySeconds,
-	TEXT("Seconds from the first dirty mark to the replication pass that sends it. 0 sends on the next tick."));
+	TEXT("Seconds from the first dirty mark to the replication pass that sends it. 0 runs the pass at the end of the same frame."));
 
 using FRepContext = VersePredictsNet::FReplicationContext;
 
@@ -194,7 +194,7 @@ void FVersePredictsReplication::OnPlayerJoined(APlayerController* Player)
 	FreeClientIDs.Remove(Node);
 	Conn->Server_SetNodeID(Node);
 
-	PredictsHooks::CallAfterNextTick(0.1f, FVersePredictsNode::Server(), [MaybeConn = MakeWeakObjectPtr(Conn)]
+	PredictsHooks::CallAfterDelay(0.1f, FVersePredictsNode::Server(), [MaybeConn = MakeWeakObjectPtr(Conn)]
 	{
 		if (AVersePredictsClientConnection* Conn = MaybeConn.Get())
 		{
@@ -408,7 +408,7 @@ void FVersePredictsReplication::MarkDirty()
 	}
 	bReplicating = true;
 
-	PredictsHooks::CallAfterNextTick(FMath::Max(0.0f, GPredictsReplicationDelaySeconds), FVersePredictsNode::Server(), [this]
+	PredictsHooks::CallAfterDelay(FMath::Max(0.0f, GPredictsReplicationDelaySeconds), FVersePredictsNode::Server(), [this]
 	{
 		ServerReplicateToClients();
 	});
@@ -1752,7 +1752,7 @@ bool AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive& Ar)
 		{
 			const float RetryDelaySeconds = FMath::Max(0.0f, Verse::CVarPredictsClientLoadRetryDelaySeconds.GetValueOnAnyThread());
 			bRetryScheduled = true;
-			PredictsHooks::CallAfterNextTick(RetryDelaySeconds, NodeID(), [WeakThis = MakeWeakObjectPtr(this)]
+			PredictsHooks::CallAfterDelay(RetryDelaySeconds, NodeID(), [WeakThis = MakeWeakObjectPtr(this)]
 			{
 				if (AVersePredictsClientConnection* This = WeakThis.Get())
 				{
@@ -1868,13 +1868,7 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 
 	for (const auto& [FuncID, FuncVal] : Pending.FuncCells)
 	{
-		FPredictsCell Cell{FuncVal};
-		RepContext.Cells->Add(FuncID, Cell);
-
-		if (FuncVal.Context.IsValid())
-		{
-			RepContext.ClientFuncIDsByContext->FindOrAdd(FuncVal.Context).Add(FuncID);
-		}
+		RepContext.ClientAddFuncCell(FuncID, FuncVal);
 	}
 
 	for (FVersePredictsID DeadCellID : Pending.DeadCells)

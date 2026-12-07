@@ -7,7 +7,7 @@
 
 namespace UE::Cadence
 {
-	/** The predicts circuit breaker as Cadence reads it at a drive or around a step: the per-tick budget, what the tick has spent and what the budget has left, and the bucket a tick over its budget is charged to. */
+	/** The predicts circuit breaker as Cadence reads it at a drive or around a step: the per-tick target, what the tick has spent and what is left, and the runaway-abort bucket. */
 	struct FCadencePredictsBudgetState
 	{
 		double BudgetSeconds = 0.0;
@@ -15,7 +15,7 @@ namespace UE::Cadence
 		double RemainingSeconds = 0.0;
 		double Level = 0.0;
 		double Capacity = 0.0;
-		/** The tick is past its budget: its handler calls still run, and the overrun is charged to the bucket when the tick ends. */
+		/** Whether a client <predicts> call hit a runaway or stall abort this tick. */
 		bool bAbortedThisFrame = false;
 		bool bTripped = false;
 	};

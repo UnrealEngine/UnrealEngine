@@ -946,7 +946,6 @@ namespace VersePredictsNet
 		/** The live layouts used to read state after the payload's definitions commit. */
 		const TMap<FVersePredictsID, FReceivedFieldLayout>* ClientReceivedFieldLayouts = nullptr;
 		FClientObjectRelevancy* ClientObjectRelevancy = {};
-		TMap<FVersePredictsID, TArray<FVersePredictsID>>* ClientFuncIDsByContext = {};
 
 		// client-only scratch
 		/** Set by a field load that read a reference to an object the client doesn't know yet; the value then holds null for that reference. */
@@ -965,6 +964,8 @@ namespace VersePredictsNet
 		TFunction<void()> ClientRetryPendingHeaders;
 		/** Commit only when every header is ready; otherwise leave live state unchanged. */
 		TFunction<bool()> ClientCommitDefinitions;
+		/** Installs one of the payload's function cells. */
+		TFunction<void(FVersePredictsID, const FPredictsCell::FFunc&)> ClientAddFuncCell;
 		TFunction<void(const TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>>&)> ClientOnFuncCellsApplied;
 	};
 }

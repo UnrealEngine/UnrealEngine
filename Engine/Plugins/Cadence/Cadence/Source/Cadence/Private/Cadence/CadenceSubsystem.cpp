@@ -701,12 +701,12 @@ namespace
 		TEXT("Client: frames in a row a resim may wait because it could not fit its budget even at the time cap, or stop short of the head because the predicts budget could not pay for its next step (each wait re-queues it at the newest server state, so it never deepens); the next frame runs it through, and a drop it records is the breaker's to judge. Default 4."),
 		ECVF_Default);
 
-	int32 GCadencePerfUsePredictsBudget = 1;
+	int32 GCadencePerfUsePredictsBudget = 0;
 	FAutoConsoleVariableRef CVarPerfUsePredictsBudget(
 		TEXT("cadence.Perf.UsePredictsBudget"),
 		GCadencePerfUsePredictsBudget,
-		TEXT("Client, variable frame: 1 (default) = a game-thread resim's allowance is also what the predicts circuit breaker has left of its per-tick budget (Verse.Predicts.ClientPerTickBudgetSeconds), less BudgetReserveMs;\n")
-		TEXT("the lowest of it and the frame budget's remainder sizes the groups and, under cadence.Resim.ResimSpread.Enable, ends a slice that has later slices. A tick past the budget still runs every handler call. The breaker's abort bucket takes no part: it trails the load by minutes, and a resim is sized by what its own tick has left. 0 = the predicts budget is not read: the frame budget (cadence.Perf.FrameBudgetMs) alone sizes the groups, and the slice allowance (cadence.Resim.ResimSpread.SliceFrameFraction of the frame's own time, never above the frame budget) alone shapes the slices; a tripped breaker still disengages Cadence."),
+		TEXT("Client, variable frame: 0 (default) = the predicts budget is not read: the frame budget (cadence.Perf.FrameBudgetMs) alone sizes the groups, and the slice allowance (cadence.Resim.ResimSpread.SliceFrameFraction of the frame's own time, never above the frame budget) alone shapes the slices; a tripped breaker still disengages Cadence. 1 = a game-thread resim's allowance is also what the predicts circuit breaker has left of its per-tick budget (Verse.Predicts.ClientPerTickBudgetSeconds), less BudgetReserveMs;\n")
+		TEXT("the lowest of it and the frame budget's remainder sizes the groups and, under cadence.Resim.ResimSpread.Enable, ends a slice that has later slices. A tick past the budget still runs every handler call, and the breaker's abort bucket takes no part."),
 		ECVF_Default);
 
 	float GCadencePerfPredictsBudgetMarginMs = 1.0f;

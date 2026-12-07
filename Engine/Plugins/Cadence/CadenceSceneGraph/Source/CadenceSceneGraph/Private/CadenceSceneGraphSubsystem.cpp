@@ -954,9 +954,8 @@ void UCadenceSceneGraphSubsystem::GatherSubscribedDrivers(UWorld& World)
 					continue;
 				}
 				ListenForDriverHandlers(Event);
-				Predicts.ClientForEachPredictsFuncInContext(Node, Context, [this, Player](FVersePredictsFunction& Function)
+				Predicts.ClientForEachPredictsFuncInContext(Node, Context, [this, Player](UObject* HandlerObject)
 				{
-					UObject* HandlerObject = Function.GetSelfObject();
 					UObject* DriverKey = UE::CadenceSceneGraph::GetDriverKey(HandlerObject);
 					/** A handler object in no entity names no driver while one of its <predicts> vars cannot be cached: the input would be replayed onto state no rewind restored. */
 					const UVerseClass* HandlerClass = (DriverKey == HandlerObject && HandlerObject != nullptr) ? Cast<UVerseClass>(HandlerObject->GetClass()) : nullptr;

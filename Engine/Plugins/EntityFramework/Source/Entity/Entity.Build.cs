@@ -45,6 +45,11 @@ public class Entity : ModuleRules
 				"TypedElementFramework",
 			});
 
+		if (Target.bBuildWithEditorOnlyData || Target.Type == TargetType.Server)
+		{
+			PrivateDependencyModuleNames.Add("VerseCompiler");
+		}
+
 		if (Target.bBuildEditor == true)
 		{
 			PrivateDependencyModuleNames.AddRange(

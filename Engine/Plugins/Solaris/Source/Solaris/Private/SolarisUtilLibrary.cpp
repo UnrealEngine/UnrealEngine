@@ -18,6 +18,7 @@
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMVerseStruct.h"
 #include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseEnum.h"
 #include "VerseClassVarProxy.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/ScriptInterface.h"
@@ -39,6 +40,7 @@
 
 
 #include "IVersePredictsModule.h"
+#include "VersePredictsContext.h"
 #include "SolarisModule.h"
 
 namespace {
@@ -99,6 +101,87 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execIsOptionSet)
 		: OptionProperty->IsSet(OptionAddr);
 }
 
+bool USolarisUtilLibrary::IsValidSetNonProxyOption(FFrame& Stack, bool bValidate, FOptionalProperty* OptionProperty, void* OptionAddr)
+{
+	if (Stack.bAbortingExecution || !OptionProperty || !OptionAddr)
+	{
+		return false;
+	}
+	checkSlow(!CVerseClassVarProxy::FindProxyOf(OptionAddr));
+	if (!OptionProperty->IsSet(OptionAddr))
+	{
+		return false;
+	}
+	if (bValidate && !ValidateInternal(OptionProperty->GetValueProperty(), OptionProperty->GetValuePointerForRead(OptionAddr)))
+	{
+		return false;
+	}
+	return !Stack.bAbortingExecution;
+}
+
+DEFINE_FUNCTION(USolarisUtilLibrary::execIsNonProxyOptionSet)
+{
+	P_GET_PROPERTY(FIntProperty, bValidate);
+	Stack.MostRecentProperty = nullptr;
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.StepCompiledIn<FOptionalProperty>(nullptr);
+	FOptionalProperty* OptionProperty = CastField<FOptionalProperty>(Stack.MostRecentProperty);
+	void* OptionAddr = Stack.MostRecentPropertyAddress;
+	P_FINISH;
+
+	*reinterpret_cast<bool*>(RESULT_PARAM) = IsValidSetNonProxyOption(Stack, bValidate != 0, OptionProperty, OptionAddr);
+}
+
+DEFINE_FUNCTION(USolarisUtilLibrary::execTryGetOptionValue)
+{
+	P_GET_PROPERTY(FIntProperty, bValidate);
+	Stack.MostRecentProperty = nullptr;
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.StepCompiledIn<FProperty>(nullptr);
+	FProperty* DestinationProperty = Stack.MostRecentProperty;
+	void* DestinationAddr = Stack.MostRecentPropertyAddress;
+
+	Stack.MostRecentProperty = nullptr;
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.StepCompiledIn<FOptionalProperty>(nullptr);
+	FOptionalProperty* OptionProperty = CastField<FOptionalProperty>(Stack.MostRecentProperty);
+	void* OptionAddr = Stack.MostRecentPropertyAddress;
+	P_FINISH;
+
+	if (!IsValidSetNonProxyOption(Stack, bValidate != 0, OptionProperty, OptionAddr) || !DestinationProperty || !DestinationAddr)
+	{
+		*reinterpret_cast<bool*>(RESULT_PARAM) = false;
+		return;
+	}
+
+	FProperty* ValueProperty = OptionProperty->GetValueProperty();
+	const void* ValueAddr = OptionProperty->GetValuePointerForRead(OptionAddr);
+	if (FBoolProperty* DestBool = CastField<FBoolProperty>(DestinationProperty))
+	{
+		if (const FBoolProperty* SrcBool = CastField<FBoolProperty>(ValueProperty))
+		{
+			DestBool->SetPropertyValue(DestinationAddr, SrcBool->GetPropertyValue(ValueAddr));
+		}
+		else if (const FEnumProperty* SrcEnum = CastField<FEnumProperty>(ValueProperty);
+			SrcEnum && SrcEnum->GetEnum() == StaticEnum<EVerseTrue>())
+		{
+			// The only value of the Verse type `true` is `false`.
+			DestBool->SetPropertyValue(DestinationAddr, false);
+		}
+		else
+		{
+			checkNoEntry();
+			*reinterpret_cast<bool*>(RESULT_PARAM) = false;
+			return;
+		}
+	}
+	else
+	{
+		ValueProperty->CopyCompleteValue(DestinationAddr, ValueAddr);
+	}
+	*reinterpret_cast<bool*>(RESULT_PARAM) = true;
+}
+
 DEFINE_FUNCTION(USolarisUtilLibrary::execGetOptionValue)
 {
 	Stack.StepCompiledIn<FOptionalProperty>(nullptr); // This argument's type is really an option
@@ -148,7 +231,6 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execReferenceIsValid)
 	Stack.MostRecentPropertyAddress = nullptr;
 	Stack.MostRecentProperty = nullptr;
 	FReferencePropertyValue ReferenceProperty;
-	FMemory::Memzero(ReferenceProperty);
 	Stack.Step(Stack.Object, &ReferenceProperty);
 
 	P_FINISH;
@@ -201,6 +283,189 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execResetStruct)
 	Struct->InitializeStruct(Stack.MostRecentPropertyAddress);
 }
 
+// The UVerseClass that owns the accessor table for the vars of an object of `ObjectClass`, if any. When the class is a
+// Blueprint-generated subclass of a UVerseClass (e.g. an entity prefab whose parent is an asset-reflected
+// umg_widget_entity subclass), it is a UBlueprintGeneratedClass, not a UVerseClass, so the super chain is walked.
+static UVerseClass* FindClassVarAccessorsClass(UClass* ObjectClass)
+{
+	for (UClass* ClassCandidate = ObjectClass; ClassCandidate; ClassCandidate = ClassCandidate->GetSuperClass())
+	{
+		if (UVerseClass* Class = Cast<UVerseClass>(ClassCandidate))
+		{
+			return Class;
+		}
+	}
+	return nullptr;
+}
+
+// `VarProp`, or for a virtual property (an interface's data member), the property of the same name in `Class`.
+static FProperty* ResolveClassVarProperty(UVerseClass* Class, FProperty* VarProp)
+{
+	if (VarProp->HasAllPropertyFlags(CPF_Virtual))
+	{
+		// Why are ChildProperties FFields and not FProperties?
+		// If linear search is to slow then add map to UVerseClass.
+		for (UStruct* Temp = Class; Temp; Temp = Temp->GetSuperStruct())
+		{
+			for (FField* Child = Temp->ChildProperties; Child; Child = Child->Next)
+			{
+				if (Child->NamePrivate == VarProp->NamePrivate)
+				{
+					return (FProperty*)Child;
+				}
+			}
+		}
+	}
+	return VarProp;
+}
+
+// A proxy invoking `Accessors` (its setters if `bSetter`) for `Obj`'s var of type `VarProp`, deleted if the transaction
+// rolls back.
+static FORCENOINLINE CVerseClassVarProxy* MakeClassVarProxyForAccessors(UObject* Obj, FProperty* VarProp, const FVerseClassVarAccessors* Accessors, bool bSetter);
+
+// Makes `Reference` a reference to the result of `Proxy`, of type `Property`, which finds the proxy by the reference's
+// address. It keeps `Object`, if any, alive for the proxy, which refers to it weakly.
+static void SetReferenceToProxy(FReferencePropertyValue& Reference, CVerseClassVarProxy& Proxy, FProperty* Property, UObject* Object)
+{
+	Reference.Reset();
+	Reference.Object = Object;
+	Reference.Property = Property;
+	Reference.PropertyAddress = Proxy.GetResultAddress();
+	Proxy.MapTo(&Reference);
+}
+
+static UWorld* GetVerseExecutionWorld()
+{
+#if WITH_ENGINE
+	const UObject* WorldContext = verse::FContentScopeGuard::GetActiveScope()->GetWorldContext();
+	return WorldContext ? WorldContext->GetWorld() : nullptr;
+#else
+	return nullptr;
+#endif
+}
+
+// Marks the predicts var of `Obj` whose property is `Prop` dirty for replication.
+static void MarkPredictsVarDirty(UObject* Obj, const FProperty* Prop)
+{
+	// The object's own class is not a UVerseClass when it is a Blueprint-generated subclass of one.
+	const UVerseClass* VerseClass = FindClassVarAccessorsClass(Obj->GetClass());
+	if (!VerseClass)
+	{
+		return;
+	}
+
+	const FAnsiString* FieldName = nullptr;
+	VerseClass->ForEachClassInHierarchy([Prop, &FieldName](const UVerseClass* Class)
+	{
+		for (const TPair<FAnsiString, FPredictsVarInfo>& PredictsVar : Class->PredictsVars)
+		{
+			if (PredictsVar.Value.PropertyName == Prop->GetFName())
+			{
+				FieldName = &PredictsVar.Key;
+				return false;
+			}
+		}
+		return true;
+	});
+	// TODO: a class that implements two interfaces which each declare a <predicts> var of the same name holds two vars,
+	// but UVerseClass::PredictsVars is keyed by the var's unqualified name, so it lists only one of them. The other has
+	// no entry here and is never replicated: its value changes on the server alone. Fixing it means identifying a
+	// predicts var by its qualified name in PredictsVars and wherever Predicts names a field.
+	if (!FieldName)
+	{
+		return;
+	}
+
+	VersePredicts().ServerMarkObjectFieldDirty(GetVerseExecutionWorld(), Obj, verse::string(FString(**FieldName)));
+}
+
+// Whether a store that leaves a predicts var of type `VarProperty` as it is may go unsent. It may only where a client
+// that mispredicted the var corrects it without the server: Cadence keeps the server's value of an int, a float, a
+// logic, an enum and an object reference, and of an option or a struct of those. This must accept no type that
+// IsCopyableVar in CadencePredictsVarStateSource.cpp rejects.
+static bool CanSkipUnchangedStore(const FProperty* VarProperty)
+{
+	if (VarProperty->ArrayDim != 1)
+	{
+		return false;
+	}
+	if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(VarProperty))
+	{
+		return CanSkipUnchangedStore(OptionalProperty->GetValueProperty());
+	}
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(VarProperty))
+	{
+		// A Verse struct replicates its predicts members, and any other struct every member that replicates.
+		const UVerseStruct* VerseStruct = Cast<UVerseStruct>(StructProperty->Struct);
+		if (VerseStruct && !VerseStruct->PredictsAsNativeValue())
+		{
+			for (const TPair<FAnsiString, FName>& PredictsVar : VerseStruct->PredictsVars)
+			{
+				const FProperty* Member = VerseStruct->FindPropertyByName(PredictsVar.Value);
+				if (!Member || !CanSkipUnchangedStore(Member))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		for (TFieldIterator<FProperty> MemberIt(StructProperty->Struct); MemberIt; ++MemberIt)
+		{
+			if (!MemberIt->HasAnyPropertyFlags(CPF_EditorOnly | CPF_RepSkip | CPF_Transient) && !CanSkipUnchangedStore(*MemberIt))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	return VarProperty->IsA<FInt64Property>() || VarProperty->IsA<FDoubleProperty>() || VarProperty->IsA<FBoolProperty>() || VarProperty->IsA<FEnumProperty>() || VarProperty->IsA<FObjectProperty>();
+}
+
+// Whether storing the value at `Source`, of type `SourceProperty`, in `Destination`, of type `Property`, may change the
+// value there.
+static bool StoreMayChangeValue(const FProperty* Property, const void* Destination, const FProperty* SourceProperty, const void* Source)
+{
+	// `Identical` reads both bools with the destination's bit layout, and the source's may differ.
+	if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
+	{
+		const FBoolProperty* SourceBoolProperty = CastFieldChecked<FBoolProperty>(SourceProperty);
+		return BoolProperty->GetPropertyValue(Destination) != SourceBoolProperty->GetPropertyValue(Source);
+	}
+	return !Property->Identical(Destination, Source);
+}
+
+// Marks dirty the predicts var `Reference` refers into, if any. A reference into a container records the reference the
+// container was reached through, which leads to the var's. Given `Source`, of type `SourceProperty`, the value about to
+// be stored through `Reference`, a store that leaves the var as it is marks nothing.
+static void MarkPredictsVarDirtyThrough(const FReferencePropertyValue& Reference, const FProperty* SourceProperty = nullptr, const void* Source = nullptr)
+{
+	// Only the server replicates predicts vars, so a client has nothing to mark.
+	if (verse::GetTLSPredictsClientContextNodeID().IsClient())
+	{
+		return;
+	}
+
+	// A store to an array or map element is not compared: it may have just inserted the map entry it writes.
+	if (Source && Reference.PredictsVarProperty && CanSkipUnchangedStore(Reference.PredictsVarProperty)
+		&& !StoreMayChangeValue(Reference.Property, Reference.PropertyAddress, SourceProperty, Source))
+	{
+		return;
+	}
+
+	for (const FReferencePropertyValue* VarReference = &Reference; VarReference; VarReference = VarReference->Parent)
+	{
+		if (VarReference->PredictsVarProperty)
+		{
+			if (VarReference->Object)
+			{
+				MarkPredictsVarDirty(VarReference->Object, VarReference->PredictsVarProperty);
+			}
+			return;
+		}
+	}
+}
+
 DEFINE_FUNCTION(USolarisUtilLibrary::execDereference)
 {
 	Stack.MostRecentPropertyAddress = nullptr;
@@ -210,6 +475,43 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execDereference)
 	FReferencePropertyValue* ReferenceProperty = reinterpret_cast<FReferencePropertyValue*>(Stack.MostRecentPropertyAddress);
 
 	P_FINISH;
+	// The operand is the referent, which each path that succeeds sets. One that raises an error leaves none: without
+	// AutoRTFM the error doesn't unwind the intrinsic this operand belongs to, which must not take the reference
+	// temporary for its operand.
+	Stack.MostRecentProperty = nullptr;
+	Stack.MostRecentPropertyAddress = nullptr;
+
+	// A reference into a predicts var marks it dirty now, after the right side, which may have suspended.
+	if (ReferenceProperty)
+	{
+		MarkPredictsVarDirtyThrough(*ReferenceProperty);
+	}
+
+	// A reference to a field with accessors that was made before a right side that may suspend makes its proxy now.
+	if (ReferenceProperty && !ReferenceProperty->ClassVarName.IsNone())
+	{
+		UObject* Obj = ReferenceProperty->Object;
+		UVerseClass* Class = Obj ? FindClassVarAccessorsClass(Obj->GetClass()) : nullptr;
+		const FVerseClassVarAccessors* Accessors = Class ? Class->FindAccessors(ReferenceProperty->ClassVarName) : nullptr;
+		if (!Accessors)
+		{
+			RAISE_VERSE_RUNTIME_ERROR(::Verse::ERuntimeDiagnostic::ErrRuntime_InvalidRef, TEXT("The object whose `var` an assignment's left side names was destroyed."));
+			return;
+		}
+		// The proxy is given the struct members the reference goes through, as RefStructField gives an earlier one.
+		FProperty* VarProp = ReferenceProperty->Property;
+		CVerseClassVarProxy* NewProxy = MakeClassVarProxyForAccessors(Obj, VarProp, Accessors, ReferenceProperty->bClassVarSetter);
+		if (!ReferenceProperty->MemberPath.IsNone())
+		{
+			TArray<FString> MemberNames;
+			ReferenceProperty->MemberPath.ToString().ParseIntoArray(MemberNames, TEXT("."));
+			for (const FString& MemberName : MemberNames)
+			{
+				NewProxy->AppendArg(FName(MemberName));
+			}
+		}
+		SetReferenceToProxy(*ReferenceProperty, *NewProxy, VarProp, Obj);
+	}
 
 	auto* Proxy = ReferenceProperty ? CVerseClassVarProxy::FindProxyOf(ReferenceProperty) : nullptr;
 	if (Proxy)
@@ -230,6 +532,11 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execDereference)
 
 	if (ReferenceProperty != nullptr)
 	{
+		if (ReferenceProperty->RaiseRuntimeErrorIfInvalid())
+		{
+			return;
+		}
+
 		if (RESULT_PARAM)
 		{
 			ReferenceProperty->Property->CopyCompleteValueToScriptVM(RESULT_PARAM, ReferenceProperty->PropertyAddress);
@@ -238,11 +545,212 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execDereference)
 		Stack.MostRecentProperty = ReferenceProperty->Property;
 		Stack.MostRecentPropertyAddress = ReferenceProperty->PropertyAddress;
 
-		// these references aren't reused after they're dereferenced, so
-		// clear the source reference value so we don't have to worry about 
-		// dangling pointers and GC implications
-		FMemory::Memzero(*ReferenceProperty);
+		// These references aren't reused after they're dereferenced, nor are those they were derived through, so their
+		// objects, the only members the garbage collector sees, are cleared so as not to keep them alive.
+		ReferenceProperty->ReleaseObjects();
 	}
+}
+
+DEFINE_FUNCTION(USolarisUtilLibrary::execRefStructField)
+{
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FReferenceProperty>(nullptr);
+	FReferencePropertyValue* Reference = reinterpret_cast<FReferencePropertyValue*>(Stack.MostRecentPropertyAddress);
+
+	FName MemberName;
+	Stack.Step(Stack.Object, &MemberName);
+	FProperty* MemberProperty = nullptr;
+	Stack.Step(Stack.Object, &MemberProperty);
+	P_FINISH;
+	if (Stack.bAbortingExecution)
+	{
+		return;
+	}
+	ULANG_ASSERT(Reference && MemberProperty);
+	ULANG_ASSERT(Reference != RESULT_PARAM); // EmitStructFieldLValueReference uses a separate source temporary.
+
+	// A member of a field with accessors whose proxy is not made yet is one more name for Dereference to give the proxy.
+	if (!Reference->ClassVarName.IsNone())
+	{
+		if (RESULT_PARAM)
+		{
+			FReferencePropertyValue* Result = static_cast<FReferencePropertyValue*>(RESULT_PARAM);
+			*Result = *Reference;
+			Result->Property = MemberProperty;
+			Result->MemberPath = Reference->MemberPath.IsNone()
+				? MemberName
+				: FName(*FString::Printf(TEXT("%s.%s"), *Reference->MemberPath.ToString(), *MemberName.ToString()));
+			// The struct's reference isn't used again once the member's is derived from it, so its object moves too.
+			Reference->Object = nullptr;
+		}
+		return;
+	}
+
+	if (auto* Proxy = CVerseClassVarProxy::FindProxyOf(Reference->PropertyAddress))
+	{
+		// As in AccessStructMemberViaClassVarProxy: the proxy resolves the member itself.
+		Proxy->AppendArg(MemberName);
+		Proxy->SetResultTypeReferenceTo(MemberProperty);
+		if (RESULT_PARAM)
+		{
+			SetReferenceToProxy(*static_cast<FReferencePropertyValue*>(RESULT_PARAM), *Proxy, MemberProperty, Reference->Object);
+			Reference->Object = nullptr;
+		}
+		return;
+	}
+
+	if (Reference->RaiseRuntimeErrorIfInvalid())
+	{
+		return;
+	}
+	if (RESULT_PARAM)
+	{
+		// The member is at the struct's level: its reference is the struct's, moved to the member.
+		FReferencePropertyValue* Result = static_cast<FReferencePropertyValue*>(RESULT_PARAM);
+		uint8* MemberAddress = MemberProperty->ContainerPtrToValuePtr<uint8>(Reference->PropertyAddress);
+		*Result = *Reference;
+		Result->Property = MemberProperty;
+		Result->PropertyAddress = MemberAddress;
+		Reference->Object = nullptr;
+	}
+}
+
+// Assigns the value at `Source`, of type `SourceProperty`, to `Destination`, of type `Property`. A container moves: the
+// destination must end up owning storage allocated while its old storage was still live, so that a reference that
+// recorded the old storage detects the replacement (FReferencePropertyValue). An array or map takes over the source's
+// allocation, a string its shared payload, and a generated struct or an option moves member by member. A native struct,
+// whose members need not all be reflected, swaps with the source as a whole, and a value that owns no storage is
+// copied. The source is a local destroyed with its frame, left empty or holding the old value.
+//
+// One Verse type may be several FProperty classes (a native field of type `type` is an FVerseClassProperty and a local
+// of that type an FObjectProperty; a tuple literal's refined type gets its own generated struct), all with one
+// representation, so the destination property drives the move and each case checks only what it needs of the source.
+static void MoveValue(FProperty* Property, void* Destination, FProperty* SourceProperty, void* Source)
+{
+	// A bool is read through its own property and written through the destination's: either may be a packed bitfield,
+	// whose mask and size are its own, where the other is a native bool.
+	if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
+	{
+		const FBoolProperty* SourceBoolProperty = CastField<FBoolProperty>(SourceProperty);
+		ULANG_ASSERT(SourceBoolProperty);
+		BoolProperty->SetPropertyValue(Destination, SourceBoolProperty->GetPropertyValue(Source));
+		return;
+	}
+	ULANG_ASSERTF(SourceProperty->GetSize() == Property->GetSize(),
+		"Moving `%s`, a %s of %d bytes, into `%s`, a %s of %d bytes",
+		TCHAR_TO_UTF8(*SourceProperty->GetName()), TCHAR_TO_UTF8(*SourceProperty->GetClass()->GetName()), SourceProperty->GetSize(),
+		TCHAR_TO_UTF8(*Property->GetName()), TCHAR_TO_UTF8(*Property->GetClass()->GetName()), Property->GetSize());
+	if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+	{
+		ULANG_ASSERT(SourceProperty->IsA<FArrayProperty>());
+		FScriptArrayHelper(ArrayProperty, Destination).MoveAssign(Source);
+	}
+	else if (FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+	{
+		ULANG_ASSERT(SourceProperty->IsA<FMapProperty>());
+		FScriptMapHelper(MapProperty, Destination).MoveAssign(Source);
+	}
+	else if (CastField<FVerseStringProperty>(Property))
+	{
+		ULANG_ASSERT(SourceProperty->IsA<FVerseStringProperty>());
+		*static_cast<verse::string*>(Destination) = MoveTemp(*static_cast<verse::string*>(Source));
+	}
+	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	{
+		FStructProperty* SourceStructProperty = CastField<FStructProperty>(SourceProperty);
+		ULANG_ASSERT(SourceStructProperty);
+		UScriptStruct* Struct = StructProperty->Struct;
+		if (Struct->GetCppStructOps())
+		{
+			ULANG_ASSERT(SourceStructProperty->Struct == Struct);
+			// Bitwise, as UE's containers relocate struct values.
+			FMemory::Memswap(Destination, Source, Struct->GetStructureSize());
+		}
+		else
+		{
+			// Bit-compatible generated structs pun; the destination's fields drive the move.
+			for (TFieldIterator<FProperty> It(Struct); It; ++It)
+			{
+				for (int32 Index = 0; Index < It->ArrayDim; ++Index)
+				{
+					MoveValue(*It, It->ContainerPtrToValuePtr<void>(Destination, Index), *It, It->ContainerPtrToValuePtr<void>(Source, Index));
+				}
+			}
+		}
+	}
+	else if (CastField<FVerseDynamicProperty>(Property))
+	{
+		// A box moves too, taking over the source's data, which was allocated while the box's own still existed. Data
+		// small enough to be inline is in the box itself, so its replacement keeps the address.
+		ULANG_ASSERT(SourceProperty->IsA<FVerseDynamicProperty>());
+		*static_cast<UE::FDynamicallyTypedValue*>(Destination) = MoveTemp(*static_cast<UE::FDynamicallyTypedValue*>(Source));
+	}
+	else if (FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+	{
+		FOptionalProperty* SourceOptionalProperty = CastField<FOptionalProperty>(SourceProperty);
+		ULANG_ASSERT(SourceOptionalProperty);
+		if (OptionalProperty->IsSet(Source))
+		{
+			MoveValue(
+				OptionalProperty->GetValueProperty(),
+				OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(Destination),
+				SourceOptionalProperty->GetValueProperty(),
+				OptionalProperty->GetValuePointerForReplace(Source));
+			OptionalProperty->MarkUnset(Source);
+		}
+		else
+		{
+			OptionalProperty->MarkUnset(Destination);
+		}
+	}
+	else
+	{
+		Property->CopyCompleteValue(Destination, Source);
+	}
+}
+
+DEFINE_FUNCTION(USolarisUtilLibrary::execSet)
+{
+	// The destination is an assignment's reference, or a local, which is its own reference.
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FProperty>(nullptr);
+	FProperty* Property = Stack.MostRecentProperty;
+	uint8* Destination = Stack.MostRecentPropertyAddress;
+
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FProperty>(nullptr);
+	FProperty* SourceProperty = Stack.MostRecentProperty;
+	uint8* Source = Stack.MostRecentPropertyAddress;
+
+	P_FINISH;
+	if (Stack.bAbortingExecution)
+	{
+		return;
+	}
+	if (CastField<FReferenceProperty>(Property))
+	{
+		FReferencePropertyValue* Reference = reinterpret_cast<FReferencePropertyValue*>(Destination);
+		// A var that may have accessors is set through CallClassVarProxySetter instead, so no proxy stands in for the
+		// referent.
+		checkSlow(Reference->ClassVarName.IsNone() && !CVerseClassVarProxy::FindProxyOf(Reference->PropertyAddress));
+		if (Reference->RaiseRuntimeErrorIfInvalid())
+		{
+			return;
+		}
+		// A predicts var is marked dirty now, after the right side, which may have suspended.
+		MarkPredictsVarDirtyThrough(*Reference, SourceProperty, Source);
+
+		// The reference isn't used again, nor are those it was derived through, so their objects are cleared, as
+		// Dereference clears them.
+		Property = Reference->Property;
+		Destination = Reference->PropertyAddress;
+		Reference->ReleaseObjects();
+	}
+	::Verse::Stm::StmSave(Property, Destination, Stack.Node == Property->GetOwnerUObject());
+	MoveValue(Property, Destination, SourceProperty, Source);
 }
 
 void BlockFunctionCallHelper(UObject* TargetObject, UClass* CurrentClass, UClass* AncestorClass, FFrame& Stack, RESULT_DECL)
@@ -291,6 +799,32 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execValidate)
 	}
 
 	ValidateInternal(ValueProperty, RESULT_PARAM);
+}
+
+bool USolarisUtilLibrary::IsCheckedByValidate(const FProperty* Property)
+{
+	if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+	{
+		return ObjectProperty->HasAnyPropertyFlags(CPF_NonNullable);
+	}
+	if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+	{
+		return IsCheckedByValidate(OptionalProperty->GetValueProperty());
+	}
+	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+	{
+		return IsCheckedByValidate(ArrayProperty->Inner);
+	}
+	if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+	{
+		return IsCheckedByValidate(MapProperty->KeyProp) || IsCheckedByValidate(MapProperty->ValueProp);
+	}
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	{
+		// Any Verse struct counts: its fields are not looked at here.
+		return StructProperty->Struct == nullptr || StructProperty->Struct->IsA<UVerseStruct>();
+	}
+	return Property == nullptr || Property->IsA<FVerseDynamicProperty>();
 }
 
 bool USolarisUtilLibrary::ValidateInternal(FProperty* Property, const void* Data)
@@ -343,10 +877,10 @@ bool USolarisUtilLibrary::ValidateInternal(FProperty* Property, const void* Data
 	else if (FMapProperty* MapProperty = CastField<FMapProperty>(Property))
 	{
 		FScriptMapHelper MapHelper(MapProperty, Data);
-		for (int32 Index = 0; Index < MapHelper.Num(); ++Index)
+		for (FScriptMapHelper::FIterator It = MapHelper.CreateIterator(); It; ++It)
 		{
-			if (!ValidateInternal(MapProperty->KeyProp, MapHelper.GetKeyPtr(Index))
-				|| !ValidateInternal(MapProperty->ValueProp, MapHelper.GetValuePtr(Index)))
+			if (!ValidateInternal(MapProperty->KeyProp, MapHelper.GetKeyPtr(It.GetInternalIndex()))
+				|| !ValidateInternal(MapProperty->ValueProp, MapHelper.GetValuePtr(It.GetInternalIndex())))
 			{
 				return false;
 			}
@@ -488,23 +1022,25 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execCallClassVarProxySetter)
 		return;
 	}
 
+	// The var's property and address; reading the RHS type below sets MostRecentProperty to that type's property.
+	FProperty* VarProp = Stack.MostRecentProperty;
+	void* VarAddr = Stack.MostRecentPropertyAddress;
+
 	// read RHS type
 	FProperty* RHSType = nullptr;
 	Stack.Step(Stack.Object, &RHSType);
 
-	auto* Proxy = CVerseClassVarProxy::FindProxyOf(Stack.MostRecentPropertyAddress);
+	auto* Proxy = CVerseClassVarProxy::FindProxyOf(VarAddr);
 	if (!Proxy)
 	{
-		// no proxy; write the value directly
-
-		::Verse::Stm::StmSave(Stack.MostRecentProperty, Stack.MostRecentPropertyAddress, false);
-
-		PropAddr = Stack.MostRecentPropertyAddress;
-
-		// evaluate RHS
-		Stack.Step(Stack.Object, PropAddr);
+		// no proxy: the var takes over the value of the local holding the right operand (see MoveValue)
+		Stack.MostRecentProperty = nullptr;
+		Stack.MostRecentPropertyAddress = nullptr;
+		Stack.Step(Stack.Object, nullptr);
 		P_FINISH;
 
+		::Verse::Stm::StmSave(VarProp, VarAddr, Stack.Node == VarProp->GetOwnerUObject());
+		MoveValue(VarProp, VarAddr, Stack.MostRecentProperty, Stack.MostRecentPropertyAddress);
 		return;
 	}
 
@@ -533,95 +1069,6 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execUnsafeCast)
 		UE::FDynamicallyTypedValue* Result = static_cast<UE::FDynamicallyTypedValue*>(RESULT_PARAM);
 		*Result = DynamicallyTypedValue;
 	}
-}
-
-// Defined with the other call-site caches below.
-static FProperty* FindPredictsVarProperty(const uint8* CallSiteAddress, UClass* Class, const verse::string& FieldName);
-
-static void PredictsGetVar(FFrame& Stack, RESULT_DECL, const bool bIsRef)
-{
-	const uint8* CallSiteAddress = Stack.Code;
-
-	// arg1: "any", with an object (or a reference to one) inside
-
-	Stack.MostRecentProperty = nullptr;
-	Stack.MostRecentPropertyAddress = nullptr;
-	P_GET_PROPERTY(FVerseDynamicProperty, MaybeObjOrRef);
-
-	UObject* Self{};
-	{
-		using namespace UE::Verse;
-		auto& Type = static_cast<FRuntimeType&>(MaybeObjOrRef.GetType());
-		if (Type.Kind == FRuntimeType::EKind::Object)
-		{
-			Self = *static_cast<UObject**>(MaybeObjOrRef.GetDataPointer());
-		}
-		else if (Type.Kind == FRuntimeType::EKind::Reference)
-		{
-			auto& RefType = static_cast<UE::Verse::FRuntimeTypeReference&>(Type);
-			RETURN_RAISE_VERSE_RUNTIME_ERROR_UNLESS(RefType.GetValueType().Kind == FRuntimeType::EKind::Object,
-													ErrRuntime_Internal,
-													TEXT("Attempt to look up <predicts> var of non-object reference."));
-			Self = *static_cast<UObject**>(RefType.GetPointee(MaybeObjOrRef.GetDataPointer()));
-		}
-	}
-	RETURN_RAISE_VERSE_RUNTIME_ERROR_UNLESS(Self,
-											ErrRuntime_Internal,
-											TEXT("Attempt to look up <predicts> var of null object."));
-
-	// arg2: field name (string)
-	Stack.MostRecentProperty = nullptr;
-	Stack.StepCompiledIn<FVerseStringProperty>(nullptr);
-	auto* FieldName = reinterpret_cast<const verse::string*>(Stack.MostRecentPropertyAddress);
-	RETURN_RAISE_VERSE_RUNTIME_ERROR_UNLESS(FieldName,
-											ErrRuntime_Internal,
-											TEXT("Attempt to look up <predicts> var with null FieldName."));
-
-	// arg3: explicit type
-	P_GET_OBJECT(UStruct, Type);
-
-	FProperty* ValueProperty{};
-	Stack.Step(Stack.Object, &ValueProperty);
-	RETURN_RAISE_VERSE_RUNTIME_ERROR_UNLESS(ValueProperty,
-											ErrRuntime_Internal,
-											TEXT("Attempt to look up <predicts> var with null type."));
-	P_FINISH;
-
-	// TODO: this is slightly incomplete, because we have two different "kinds" of references; for eg
-	// intrinsic ops like +=, we use "bpvm references", but for eg array RefCalls we use
-	// FReferenceProperty. the below logic only does "bpvm references", but will have to be updated
-	// once <predicts>-vars support arrays.
-
-#if WITH_ENGINE
-	const UObject* WorldContext = verse::FContentScopeGuard::GetActiveScope()->GetWorldContext();
-	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
-#else
-	UWorld* World = nullptr;
-#endif
-	VersePredicts().ServerMarkObjectFieldDirty(World, Self, *FieldName);
-
-	FProperty* Prop = FindPredictsVarProperty(CallSiteAddress, Self->GetClass(), *FieldName);
-
-	Stack.MostRecentProperty = Prop;
-	Stack.MostRecentPropertyAddress = Prop->ContainerPtrToValuePtr<uint8>(Self);
-	Stack.MostRecentPropertyContainer = reinterpret_cast<uint8*>(Self);
-
-	if (RESULT_PARAM)
-	{
-		UE::Verse::FRuntimeType& ReturnType = UE::Verse::GetRuntimeTypeFromProperty(ValueProperty);
-		ReturnType.DestroyValue(RESULT_PARAM);
-		ReturnType.InitializeValueFromCopy(RESULT_PARAM, Stack.MostRecentPropertyAddress);
-	}
-}
-
-DEFINE_FUNCTION(USolarisUtilLibrary::execPredictsGetVarValue)
-{
-	PredictsGetVar(Stack, RESULT_PARAM, /* bIsRef = */ false);
-}
-
-DEFINE_FUNCTION(USolarisUtilLibrary::execPredictsGetVarRef)
-{
-	PredictsGetVar(Stack, RESULT_PARAM, /* bIsRef = */ true);
 }
 
 DEFINE_FUNCTION(USolarisUtilLibrary::execAccessStructMemberViaClassVarProxy)
@@ -689,21 +1136,20 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execAccessStructMemberViaClassVarProxy)
 
 namespace
 {
-	// Two-way set-associative call-site cache with FIFO replacement.
+	// Call-site cache: a call site hashes to one set of EntriesPerSet entries, and a new entry replaces the set's oldest.
 	// A zeroed key must never match a lookup, because Empty() zeroes every entry.
-	// Arguments after the key go to the slow path only, so the value must follow from the key alone.
+	// The slow path gets only the key, so the value must follow from the key alone.
 	template<typename KeyType, typename ValueType, auto SlowPathFunc, int32 NumSets>
 	class TCallSiteCache
 	{
 		static_assert(FMath::IsPowerOfTwo(NumSets));
 
 	public:
-		template<typename... SlowPathArgTypes>
-		FORCEINLINE const ValueType& FindOrAdd(const uint8* CallSiteAddress, const KeyType& Key, SlowPathArgTypes&&... SlowPathArgs)
+		FORCEINLINE const ValueType& FindOrAdd(const uint8* CallSiteAddress, const KeyType& Key)
 		{
 			const uint64 SetIndex = GetCacheBucketIndex(CallSiteAddress);
 			FEntry* Set = Sets[SetIndex];
-			for (int32 EntryIndex = 0; EntryIndex < Ways; ++EntryIndex)
+			for (int32 EntryIndex = 0; EntryIndex < EntriesPerSet; ++EntryIndex)
 			{
 				if (Set[EntryIndex].Key == Key)
 				{
@@ -711,7 +1157,7 @@ namespace
 				}
 			}
 
-			return Add(SetIndex, Key, Forward<SlowPathArgTypes>(SlowPathArgs)...);
+			return Add(SetIndex, Key);
 		}
 
 		void Empty()
@@ -724,7 +1170,7 @@ namespace
 		}
 
 	private:
-		static constexpr int32 Ways = 2;
+		static constexpr int32 EntriesPerSet = 2;
 		static constexpr int32 SetIndexBits = FMath::ConstExprCeilLogTwo(NumSets);
 
 		static FORCEINLINE uint64 GetCacheBucketIndex(const uint8* CallSiteAddress)
@@ -739,21 +1185,20 @@ namespace
 			ValueType Value;
 		};
 
-		template<typename... SlowPathArgTypes>
-		FORCENOINLINE const ValueType& Add(uint64 SetIndex, const KeyType& Key, SlowPathArgTypes&&... SlowPathArgs)
+		FORCENOINLINE const ValueType& Add(uint64 SetIndex, const KeyType& Key)
 		{
 			FEntry* Set = Sets[SetIndex];
-			for (int32 EntryIndex = Ways - 1; EntryIndex > 0; --EntryIndex)
+			for (int32 EntryIndex = EntriesPerSet - 1; EntryIndex > 0; --EntryIndex)
 			{
 				Set[EntryIndex] = Set[EntryIndex - 1];
 			}
 			Set[0].Key = Key;
-			Set[0].Value = SlowPathFunc(Key, Forward<SlowPathArgTypes>(SlowPathArgs)...);
+			Set[0].Value = SlowPathFunc(Key);
 			bEmpty = false;
 			return Set[0].Value;
 		}
 
-		FEntry Sets[NumSets][Ways];
+		FEntry Sets[NumSets][EntriesPerSet];
 		bool bEmpty = true;
 	};
 
@@ -770,84 +1215,32 @@ namespace
 	{
 		FProperty* Property;
 		const FVerseClassVarAccessors* Accessors;
+		bool bCheckedByValidate;
 	};
 }
 
 static FClassVar FindClassVarInClass(const FClassVarKey& Key)
 {
-	// When the class is a Blueprint-generated subclass of a UVerseClass (e.g. an entity prefab whose parent is an
-	// asset-reflected umg_widget_entity subclass), Obj->GetClass() is a UBlueprintGeneratedClass, not a UVerseClass.
-	// Walk up the super chain to find the UVerseClass that owns the accessor table.
-	UVerseClass* Class = nullptr;
-	for (UClass* ClassCandidate = Key.ObjectClass; ClassCandidate; ClassCandidate = ClassCandidate->GetSuperClass())
-	{
-		Class = Cast<UVerseClass>(ClassCandidate);
-		if (Class)
-		{
-			break;
-		}
-	}
+	UVerseClass* Class = FindClassVarAccessorsClass(Key.ObjectClass);
 	if (!Class)
 	{
 		return FClassVar();
 	}
 
-	FProperty* VarProp = Key.OperandProperty;
-	if (VarProp->HasAllPropertyFlags(CPF_Virtual))
-	{
-		// Why are ChildProperties FFields and not FProperties?
-		// If linear search is to slow then add map to UVerseClass. 
-		bool bNext = true;
-		for (UStruct* Temp = Class; bNext && Temp; Temp = Temp->GetSuperStruct())
-		{
-			for (FField* Child = Temp->ChildProperties; bNext && Child; Child = Child->Next)
-			{
-				if (Child->NamePrivate == VarProp->NamePrivate)
-				{
-					VarProp = (FProperty*)Child;
-					bNext = false;
-				}
-			}
-		}
-	}
-
-	const FVerseClassVarAccessors* Accessors = Class->FindAccessors(Key.VarName);
-	return FClassVar(VarProp, Accessors);
+	FProperty* Property = ResolveClassVarProperty(Class, Key.OperandProperty);
+	return FClassVar(Property, Class->FindAccessors(Key.VarName), USolarisUtilLibrary::IsCheckedByValidate(Property));
 }
 
 // The property and accessors change only when the class is garbage collected or the compiler destroys its properties
 // or adds accessors, all of which clear the cache.
 static TCallSiteCache<FClassVarKey, FClassVar, FindClassVarInClass, 2048> ClassVarCache;
 
-namespace
+// ValidateInternal walks the whole value, so a read of the storage of `ClassVar` runs it only in a client's predicts
+// context, which it aborts when the value holds an object that is not valid on that client, and only for a type it
+// looks at.
+static FORCEINLINE bool ShouldValidateClassVarRead(const FClassVar& ClassVar)
 {
-	struct FPredictsVarKey
-	{
-		UClass* Class;
-		const uint8* CallSite;
-
-		bool operator==(const FPredictsVarKey&) const = default;
-	};
-}
-
-static FProperty* FindPredictsVarInClass(const UClass* ObjectClass, const FAnsiString& FieldName)
-{
-	const UVerseClass* Class = CastChecked<UVerseClass>(ObjectClass);
-	const FPredictsVarInfo* VarInfo = Class->FindPredictsVar(FieldName);
-	checkf(VarInfo, TEXT("missing FProperty for <predicts> field `%hs` for class `%s`"), *FieldName, *Class->GetPathName());
-	FProperty* Prop = Class->FindPropertyByName(VarInfo->PropertyName);
-	check(Prop);
-	return Prop;
-}
-
-// A call site always reads the same field: the compiler passes the field's own name to the <predicts> var intrinsics as a
-// string literal. The bytecode at a call site and the property change only when the function or class is garbage
-// collected or the compiler destroys its properties, all of which clear the cache.
-static TCallSiteCache<FPredictsVarKey, FProperty*, [](const FPredictsVarKey& Key, const verse::string& FieldName) { return FindPredictsVarInClass(Key.Class, FAnsiString{*FieldName}); }, 1024> PredictsVarCache;
-
-static FProperty* FindPredictsVarProperty(const uint8* CallSiteAddress, UClass* Class, const verse::string& FieldName)
-{
-	return PredictsVarCache.FindOrAdd(CallSiteAddress, FPredictsVarKey{Class, CallSiteAddress}, FieldName);
+	return ClassVar.bCheckedByValidate && verse::GetTLSPredictsClientContextNodeID().IsClient();
 }
 
 // The accessor branches of the class var thunks stay out of line so the storage branch, which is what runs when the var
@@ -936,6 +1329,65 @@ static FORCENOINLINE void WriteClassVarViaAccessors(FFrame& Stack, UObject* Obj,
 	}
 }
 
+DEFINE_FUNCTION(USolarisUtilLibrary::execRefClassField)
+{
+	const uint8* CallSiteAddress = Stack.Code;
+	P_GET_OBJECT(UObject, Obj);
+	FName VarName;
+	Stack.Step(Stack.Object, &VarName);
+	FProperty* VarProp = nullptr;
+	Stack.Step(Stack.Object, &VarProp);
+	P_GET_PROPERTY(FIntProperty, bSetter);
+	P_GET_PROPERTY(FIntProperty, bDeferAccessors);
+	P_GET_PROPERTY(FIntProperty, bPredictsVar);
+	P_FINISH;
+	if (Stack.bAbortingExecution)
+	{
+		return;
+	}
+	if (!Obj)
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_InvalidVarRead, TEXT("Attempt to access a `var` out of a NULL object."));
+		return;
+	}
+	ULANG_ASSERT(VarProp);
+	FReferencePropertyValue* Result = static_cast<FReferencePropertyValue*>(RESULT_PARAM);
+	if (!Result)
+	{
+		return;
+	}
+	// A field that cannot have accessors needs no lookup by name, unless it is an interface's, whose property stands
+	// for the one in the object's class.
+	if (VarName.IsNone() && !VarProp->HasAnyPropertyFlags(CPF_Virtual))
+	{
+		Result->InitField(Obj, VarProp);
+		Result->PredictsVarProperty = bPredictsVar ? VarProp : nullptr;
+		return;
+	}
+	const FClassVar& ClassVar = ClassVarCache.FindOrAdd(CallSiteAddress, FClassVarKey(Obj->GetClass(), VarProp, VarName));
+	if (!ClassVar.Property)
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_InvalidVarRead, TEXT("Attempt to access a `var` on an object whose class chain contains no UVerseClass."));
+		return;
+	}
+	VarProp = ClassVar.Property;
+
+	const FVerseClassVarAccessors* Accessors = ClassVar.Accessors;
+	if (!Accessors)
+	{
+		Result->InitField(Obj, VarProp);
+		Result->PredictsVarProperty = bPredictsVar ? VarProp : nullptr;
+	}
+	else if (bDeferAccessors)
+	{
+		Result->InitField(Obj, VarProp, VarName, bSetter != 0);
+	}
+	else
+	{
+		SetReferenceToProxy(*Result, *MakeClassVarProxyForAccessors(Obj, VarProp, Accessors, bSetter != 0), VarProp, Obj);
+	}
+}
+
 DEFINE_FUNCTION(USolarisUtilLibrary::execMakeClassVarProxy)
 {
 	const uint8* CallSiteAddress = Stack.Code;
@@ -988,6 +1440,11 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execMakeClassVarProxy)
 			Proxy->MapTo(RESULT_PARAM);
 		}
 	}
+
+	if (!bSetter && !Proxy && ShouldValidateClassVarRead(ClassVar))
+	{
+		ValidateInternal(VarProp, Stack.MostRecentPropertyAddress);
+	}
 }
 
 // A whole read in one call: the getter, when there is one, is invoked and its proxy deleted before returning, so no
@@ -1037,6 +1494,11 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execReadClassVar)
 		{
 			VarProp->CopyCompleteValueToScriptVM(RESULT_PARAM, Stack.MostRecentPropertyAddress);
 		}
+
+		if (ShouldValidateClassVarRead(ClassVar))
+		{
+			ValidateInternal(VarProp, Stack.MostRecentPropertyAddress);
+		}
 		return;
 	}
 
@@ -1085,14 +1547,19 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execSetClassVar)
 
 	if (!ClassVar.Accessors)
 	{
-		Stack.MostRecentProperty = VarProp;
-		Stack.MostRecentPropertyAddress = VarProp->ContainerPtrToValuePtr<uint8>(Obj);
-		Stack.MostRecentPropertyContainer = reinterpret_cast<uint8*>(Obj);
-
-		::Verse::Stm::StmSave(VarProp, Stack.MostRecentPropertyAddress, false);
-
-		Stack.Step(Stack.Object, Stack.MostRecentPropertyAddress);
+		// The value is evaluated into a temporary and moved in, as Set stores, so the var takes the value's storage
+		// and a reference into the storage it had sees the replacement.
+		void* Source = FMemory_Alloca_Aligned(VarProp->GetSize(), VarProp->GetMinAlignment());
+		VarProp->InitializeValue(Source);
+		Stack.Step(Stack.Object, Source);
 		P_FINISH;
+		if (!Stack.bAbortingExecution)
+		{
+			uint8* Destination = VarProp->ContainerPtrToValuePtr<uint8>(Obj);
+			::Verse::Stm::StmSave(VarProp, Destination, false);
+			MoveValue(VarProp, Destination, VarProp, Source);
+		}
+		VarProp->DestroyValue(Source);
 		return;
 	}
 
@@ -1254,7 +1721,6 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execCallFunction)
 void USolarisUtilLibrary::FlushCallSiteCaches()
 {
 	ClassVarCache.Empty();
-	PredictsVarCache.Empty();
 	CallCache.Empty();
 }
 

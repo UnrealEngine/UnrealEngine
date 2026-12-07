@@ -1614,7 +1614,7 @@ bool AVersePredictsClientConnection::ClientApplyPendingRecords(FRepContext& RepC
 			if (!bHeldRecordsRetryScheduled)
 			{
 				bHeldRecordsRetryScheduled = true;
-				PredictsHooks::CallAfterNextTick(static_cast<float>(UE::VersePredicts::Private::MaxHeldRecordSeconds), NodeID(), [WeakThis = MakeWeakObjectPtr(this)]()
+				PredictsHooks::CallAfterDelay(static_cast<float>(UE::VersePredicts::Private::MaxHeldRecordSeconds), NodeID(), [WeakThis = MakeWeakObjectPtr(this)]()
 				{
 					if (AVersePredictsClientConnection* This = WeakThis.Get())
 					{

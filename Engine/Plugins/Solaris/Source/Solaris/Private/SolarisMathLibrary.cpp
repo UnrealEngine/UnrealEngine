@@ -89,6 +89,11 @@
 		FProperty* Property = Stack.MostRecentProperty; \
 		PARAM_PASSED_BY_VAL(Rhs, PropertyType, OperandType); \
 		P_FINISH; \
+		/* Stepping Lhs raised an error (an invalidated reference) without AutoRTFM to unwind this, leaving no property. */ \
+		if (Stack.bAbortingExecution) \
+		{ \
+			return; \
+		} \
 		OperandType Result; \
 		if (Operation(Lhs, Rhs, &Result)) \
 		{ \
@@ -109,6 +114,11 @@
 		FProperty* Property = Stack.MostRecentProperty; \
 		PARAM_PASSED_BY_VAL(Rhs, PropertyType, OperandType); \
 		P_FINISH; \
+		/* Stepping Lhs raised an error (an invalidated reference) without AutoRTFM to unwind this, leaving no property. */ \
+		if (Stack.bAbortingExecution) \
+		{ \
+			return; \
+		} \
 		::Verse::Stm::StmSave(Property, &Lhs, Property->GetOwnerUObject() == Stack.Node); \
 		Lhs = Operation(Lhs, Rhs); \
 		*(OperandType*)RESULT_PARAM = Lhs; \
@@ -126,6 +136,26 @@
             : TOptional<OperandType>{}); \
 	}
 
+// Writes the result of an equality intrinsic: Lhs, as a value of RuntimeType, if bCondition is true, and failure
+// otherwise. The result destination is an FOptionalProperty of FVerseDynamicProperty, written here as a TOptional.
+template<typename OperandType>
+static FORCEINLINE void SetEqualityResult(void* ResultAddress, bool bCondition, UE::FDynamicallyTypedValueType& RuntimeType, const OperandType& Lhs)
+{
+	static_assert(!HasIntrusiveUnsetOptionalState<UE::FDynamicallyTypedValue>());
+	static_assert(sizeof(TOptional<UE::FDynamicallyTypedValue>) == Align(sizeof(UE::FDynamicallyTypedValue) + 1, alignof(UE::FDynamicallyTypedValue)));
+	TOptional<UE::FDynamicallyTypedValue>& Result = *static_cast<TOptional<UE::FDynamicallyTypedValue>*>(ResultAddress);
+	if (bCondition)
+	{
+		UE::FDynamicallyTypedValue& Value = Result.Emplace();
+		Value.InitializeAsType(RuntimeType);
+		*static_cast<OperandType*>(Value.GetDataPointer()) = Lhs;
+	}
+	else
+	{
+		Result.Reset();
+	}
+}
+
 #define DEFINE_EQUALITY_INTRINSIC(LibraryClass, OperandType, PropertyType, RuntimeType, Condition, Name) \
 	DEFINE_FUNCTION(LibraryClass::exec##Name) \
 	{ \
@@ -136,20 +166,7 @@
 		{ \
 			return; \
 		} \
-		/* The result destination is an FOptionalProperty of FVerseDynamicProperty, written here as a TOptional. */ \
-		static_assert(!HasIntrusiveUnsetOptionalState<UE::FDynamicallyTypedValue>()); \
-		static_assert(sizeof(TOptional<UE::FDynamicallyTypedValue>) == Align(sizeof(UE::FDynamicallyTypedValue) + 1, alignof(UE::FDynamicallyTypedValue))); \
-		TOptional<UE::FDynamicallyTypedValue>& Result = *static_cast<TOptional<UE::FDynamicallyTypedValue>*>(RESULT_PARAM); \
-		if (Condition) \
-		{ \
-			UE::FDynamicallyTypedValue& Value = Result.Emplace(); \
-			Value.InitializeAsType(RuntimeType::Get()); \
-			*static_cast<OperandType*>(Value.GetDataPointer()) = Lhs; \
-		} \
-		else \
-		{ \
-			Result.Reset(); \
-		} \
+		SetEqualityResult(RESULT_PARAM, Condition, RuntimeType::Get(), Lhs); \
 	}
 
 DEFINE_OVERFLOW_UNARY_INTRINSIC(USolarisMathLibrary_Int, int64_t, int64_t, FInt64Property, uLang::CheckedI64Negate, Negate, "integer negate overflow")
@@ -302,6 +319,32 @@ DEFINE_FUNCTION(USolarisMathLibrary_Float::execCheckConstrainedFloat)
 	P_FINISH;
 	int64_t ValueRank = uLang::CMath::FloatRanking(Value);
 	*static_cast<TOptional<double>*>(RESULT_PARAM) = (Min <= ValueRank && ValueRank <= Max) ? Value : TOptional<double>();
+}
+
+static FORCEINLINE void ExecEnumEquality(FFrame& Stack, RESULT_DECL, bool bEqual)
+{
+	P_GET_OBJECT(UEnum, Enum);
+	PARAM_PASSED_BY_VAL_INITED(Lhs, FByteProperty, UE::Verse::EVerseAnyEnum);
+	PARAM_PASSED_BY_VAL_INITED(Rhs, FByteProperty, UE::Verse::EVerseAnyEnum);
+	P_FINISH;
+	if (!RESULT_PARAM || Stack.bAbortingExecution)
+	{
+		return;
+	}
+
+	// The code generator only calls this for two operands of the same enum type.
+	UE::Verse::FRuntimeTypeEnum& RuntimeType = UE::Verse::FRuntimeTypeEnum::Get(Enum);
+	SetEqualityResult(RESULT_PARAM, RuntimeType.AreIdentical(Lhs, Rhs) == bEqual, RuntimeType, Lhs);
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Enum::execEqual)
+{
+	ExecEnumEquality(Stack, RESULT_PARAM, true);
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Enum::execNotEqual)
+{
+	ExecEnumEquality(Stack, RESULT_PARAM, false);
 }
 
 DEFINE_FUNCTION(USolarisMathLibrary_Float::execFloatToBits)
@@ -475,17 +518,23 @@ DEFINE_FUNCTION(USolarisMathLibrary_String::execConcatEquals)
 	Stack.StepCompiledIn<FVerseStringProperty>(NULL);
 	void* LhsStringAddr = Stack.MostRecentPropertyAddress;
 	FVerseStringProperty* LhsStringProperty = ExactCastField<FVerseStringProperty>(Stack.MostRecentProperty);
-	check(LhsStringProperty);
 
 	Stack.MostRecentProperty = nullptr;
 	Stack.StepCompiledIn<FVerseStringProperty>(NULL);
 	void* RhsStringAddr = Stack.MostRecentPropertyAddress;
+
+	P_FINISH;
+	// Stepping the left side raises ErrRuntime_InvalidRef, leaving no property, if a container it goes through changed
+	// during the right side. Without AutoRTFM the error doesn't unwind, so this returns instead.
+	if (Stack.bAbortingExecution)
+	{
+		return;
+	}
+	check(LhsStringProperty);
 	check(Stack.MostRecentProperty->IsA<FVerseStringProperty>());
 
 	verse::string* LhsString = (verse::string*)LhsStringAddr;
 	const verse::string* RhsString = (const verse::string*)RhsStringAddr;
-
-	P_FINISH;
 
 	size_t SummedCount = static_cast<size_t>(LhsString->Len()) + static_cast<size_t>(RhsString->Len());
 	if (UNLIKELY(SummedCount > INT32_MAX))
@@ -561,10 +610,9 @@ DEFINE_FUNCTION(USolarisMathLibrary_String::execCall)
 
 DEFINE_FUNCTION(USolarisMathLibrary_String::execRefCall)
 {
-	Stack.MostRecentProperty = nullptr;
-	Stack.StepCompiledIn<FVerseStringProperty>(NULL);
-	void* StringAddr = Stack.MostRecentPropertyAddress;
-	FVerseStringProperty* StringProperty = ExactCastField<FVerseStringProperty>(Stack.MostRecentProperty);
+	const TReferenceOperand<FVerseStringProperty> StringOperand = TReferenceOperand<FVerseStringProperty>::Step(Stack);
+	FVerseStringProperty* StringProperty = StringOperand.Property;
+	void* StringAddr = StringOperand.Address;
 	check(StringProperty);
 
 	const verse::string* String = (const verse::string*)StringAddr;
@@ -573,6 +621,11 @@ DEFINE_FUNCTION(USolarisMathLibrary_String::execRefCall)
 
 	P_FINISH;
 	P_NATIVE_BEGIN;
+
+	if (StringOperand.RaiseRuntimeErrorIfInvalid())
+	{
+		return;
+	}
 
 	Stack.MostRecentProperty = StringProperty->Inner;
 	FReferencePropertyHelper ResultHelper;
@@ -599,7 +652,7 @@ DEFINE_FUNCTION(USolarisMathLibrary_String::execRefCall)
 		Stack.MostRecentPropertyAddress = (uint8*)ElementPointer;
 		if (RESULT_PARAM)
 		{
-			ResultHelper.Set(RESULT_PARAM, StringProperty->Inner, Stack.MostRecentPropertyAddress);
+			ResultHelper.SetElement(RESULT_PARAM, StringOperand.Reference, StringProperty, StringAddr, StringProperty->Inner, Stack.MostRecentPropertyAddress, IntCastChecked<int32>(Index));
 		}
 	}
 	else if (RESULT_PARAM)

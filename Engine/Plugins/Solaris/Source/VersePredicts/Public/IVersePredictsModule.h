@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Modules/ModuleInterface.h"
+#include "Templates/UniquePtr.h"
 #include "VerseValue.h"
 #include "VerseVM/VVMNativeFunction.h"
 
@@ -39,7 +40,15 @@ public:
 	UE_API void ServerUnregisterPredictsFunc(FVersePredictsID FuncID);
 
 	UE_API void ClientForEachPredictsFuncInContext(
-		FVersePredictsNode Node, FVersePredictsID Context, const TFunction<void(FVersePredictsFunction& Func)>& LoopBody);
+		FVersePredictsNode Node, FVersePredictsID Context, TFunctionRef<void(UObject* SelfObject)> LoopBody);
+
+	/// Client: calls the `<predicts>` functions delivered for `ContextObject` with `Argument`, in one client execution scope.
+	/// Returns false when `ContextObject` is not a client's context, with nothing called.
+	UE_API bool ClientInvokePredictsFuncsInContext(const UObject* ContextObject, const FVerseValue& Argument);
+	/// The same, calling only the functions whose Self `ShouldInvoke` lets through.
+	UE_API bool ClientInvokePredictsFuncsInContext(
+		const UObject* ContextObject, double Argument, TFunctionRef<bool(UObject* SelfObject)> ShouldInvoke);
+
 	UE_API int32 ClientNumPredictsFuncsInContext(FVersePredictsNode Node, FVersePredictsID Context);
 
 	/// Fires after a new `<predicts>` function cell is installed on this client with `Context ==
@@ -125,13 +134,14 @@ public:
 	UClass* DebugClientTryLoadClass(const FString& ClassPath, int32* OutPendingLoadCount = nullptr);
 	void DebugClientCompleteClassPackageLoad(const FString& ClassPath);
 	UE_API UClass* DebugClientTryLoadClassInWorld(const UWorld* ClientWorld, const FString& ClassPath);
-	UE_API void DebugCallAfterNextTick(FVersePredictsNode NodeID, float Delay, TFunction<void()> Func);
-	bool DebugCallPendingNextTickFunctions();
+	UE_API void DebugCallAfterDelay(FVersePredictsNode NodeID, float Delay, TFunction<void()> Func);
+	bool DebugCallPendingTickFunctions();
 	void DebugClientMarkConnectionStale();
 	void DebugClientAssertNoStagedFields(FVersePredictsNode ClientNode, bool bExpectPendingPayload);
-	TOptional<FVersePredictsFunction> DebugClientFindPredictsFunc(FVersePredictsID FuncID);
+	bool DebugClientTryInvokeFunc(FVersePredictsID FuncID);
 	bool DebugServerIsKnownClient(int32 NodeID);
 	void DebugRemoveClientWithID(int32 NodeID);
+	UE_API bool DebugServerIsObjectFieldDirty(UObject* Obj, const FAnsiString& FieldName);
 	/** IsRunnable, for specs outside this module. */
 	UE_API bool DebugIsRunnable(const UObject* WorldContext = nullptr) const;
 	/** Server: whether Obj is a native field root of the reachability walk, for tests outside this module. */
@@ -226,12 +236,13 @@ public:
  private:
 	friend struct VersePredictsCompilerIntrinsics;
 	friend class FVerseVMEngineEnvironment;
-	friend class FVersePredictsFunction;
 #if !WITH_ENGINE || (WITH_EDITOR && WITH_AUTOMATION_WORKER)
 	friend class FScopedPredictsDebugFrame;
 #endif
 
 	bool IsRunnable(const UObject* WorldContext) const;
+	template <typename ArgumentType, typename ShouldInvokeType>
+	bool ClientInvokePredictsFuncs(const UObject* ContextObject, const ArgumentType& Argument, ShouldInvokeType&& ShouldInvoke);
 
 	UE_API FVersePredictsID ServerRegisterPredictsFuncInternal(const UWorld* World, UObject* Context, FVerseFunction F);
 
@@ -276,7 +287,8 @@ public:
 	/** The connection of World's first cut-off node. */
 	class AVersePredictsClientConnection* FindCutOffClientConnection(const UWorld* World) const;
 #endif
-	TMap<uint32, FVersePredictsManagedObjectHandler> _ManagedObjectHandlers;
+	const FVersePredictsManagedObjectHandler* FindManagedObjectHandler(uint32 ManagedContext) const;
+	TMap<uint32, TUniquePtr<FVersePredictsManagedObjectHandler>> _ManagedObjectHandlers;
 	struct FNativeReplicatedField
 	{
 		FName PropertyName;

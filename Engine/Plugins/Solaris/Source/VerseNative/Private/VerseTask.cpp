@@ -340,35 +340,36 @@ ECoroutineResult task::Update(int32 State)
 	}
 
 	FContentScopeGuard ContentScopeGuard(_ContentScope.ToSharedRef());
-	verse::FScopedClientPredictsContext PredictsContext{_PredictsClientNodeID, ContentScopeGuard};
-	if (!PredictsContext.CanExecute())
-	{
-		// TODO: (SOL-10436) When <predicts> supports spawning tasks, reschedule budget-skipped resumes for the next engine frame.
-		return ECoroutineResult::Suspend;
-	}
-
-	// Find `Update()` function on this task's class and invoke it (TODO: Cache)
-	TGuardValue<int32> StateGuard(_State, State);
-
-	static FName UpdateName("Update");
-	UFunction* UpdateFunction = FindFunctionChecked(UpdateName);
-
 	ECoroutineResult Result = ECoroutineResult::Suspend;
+	{
+		verse::FScopedClientPredictsContext PredictsContext{_PredictsClientNodeID, ContentScopeGuard};
+		if (!PredictsContext.CanExecute())
+		{
+			// TODO: (SOL-10436) When <predicts> supports spawning tasks, reschedule budget-skipped resumes for the next engine frame.
+			return ECoroutineResult::Suspend;
+		}
 
-	// Dont start a new transaction if we are already in one
-	if (AutoRTFM::IsTransactional())
-	{
-		ProcessEvent(UpdateFunction, &Result);
-	}
-	else
-	{
-		AutoRTFM::Transact([this, &Result, UpdateFunction]
+		// Find `Update()` function on this task's class and invoke it (TODO: Cache)
+		TGuardValue<int32> StateGuard(_State, State);
+
+		static FName UpdateName("Update");
+		UFunction* UpdateFunction = FindFunctionChecked(UpdateName);
+
+		// Dont start a new transaction if we are already in one
+		if (AutoRTFM::IsTransactional())
 		{
 			ProcessEvent(UpdateFunction, &Result);
-		});
+		}
+		else
+		{
+			AutoRTFM::Transact([this, &Result, UpdateFunction]
+			{
+				ProcessEvent(UpdateFunction, &Result);
+			});
+		}
 	}
 
-	// This task might have cancelled itself during Update - we test again the scope in case that happened
+	// Re-check after PredictsContext exits in case Update or an exit-time stall trip terminated the scope.
 	if (!_ContentScope || _ContentScope->WasTerminated())
 	{
 		return ECoroutineResult::Suspend;

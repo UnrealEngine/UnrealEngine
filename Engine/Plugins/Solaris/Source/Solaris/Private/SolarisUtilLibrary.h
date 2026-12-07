@@ -60,14 +60,13 @@ public:
 	UFUNCTION(CustomThunk) static void DidClassVarProxyCallSucceed();
 	UFUNCTION(CustomThunk) static void DestroyClassVarProxy();
 
-	UFUNCTION(CustomThunk) static void PredictsGetVarRef();
-	UFUNCTION(CustomThunk) static void PredictsGetVarValue();
-
 	UFUNCTION(CustomThunk) static void InstanceFunction(UObject* Object, FName MethodName);
 
 	UFUNCTION(CustomThunk) static bool MakeOptionFromValue(UObject* property, int64 value); // FProperty hidden in UObject pointer
 	UFUNCTION(CustomThunk) static int64 MakeUnsetOption();
 	UFUNCTION(CustomThunk) static bool IsOptionSet(int64 option); // int64 is a placeholder type for the actual value type
+	UFUNCTION(CustomThunk) static bool IsNonProxyOptionSet(int32 bValidate, int64 Option);
+	UFUNCTION(CustomThunk) static bool TryGetOptionValue(int32 bValidate, int64 Destination, int64 Option);
 	UFUNCTION(CustomThunk) static int64 GetOptionValue(int64 option); // int64 is a placeholder type for the actual value type
 	UFUNCTION(CustomThunk) static int64 ReplaceOptionValue(int64 ResultProperty, int64 Option, int64 Value);
 	// A container copied element by element between the UE layout and the Verse one (SolarisReflectedConversion). The
@@ -80,6 +79,20 @@ public:
 	UFUNCTION(CustomThunk) static int64 Addressof(int64 value);
 	UFUNCTION(CustomThunk) static int64 Dereference(int64 reference);
 	UFUNCTION(CustomThunk) static void ResetStruct(int64 value); // Destroys and reinitializes a struct local in place; int64 stands in for the struct type
+
+	// Returns a reference to the field `Field` of `Object`, which keeps the object alive (see `FReferencePropertyValue`). A
+	// field whose `Name` is given may have accessors, looked up by that name in the object's class: with none, the reference
+	// is into the object, and otherwise to a proxy invoking them (its setters if `bSetter`), made now or, with
+	// `bDeferAccessors`, when the reference is dereferenced. With `bPredictsVar`, the field is a predicts var, which is
+	// marked dirty for replication through the reference (see `FReferencePropertyValue`).
+	UFUNCTION(CustomThunk) static int64 RefClassField(int64 Object, FName Name, int64 Field, int32 bSetter, int32 bDeferAccessors, int32 bPredictsVar);
+
+	// Returns a reference to `Member` of the struct that `Reference` refers to, derived through the same containers (see `FReferencePropertyValue`).
+	UFUNCTION(CustomThunk) static int64 RefStructField(int64 Reference, FName MemberName, int64 Member);
+
+	// Moves the local `Source` into `Destination`: a local, or the referent of an assignment's reference, after checking
+	// the containers the reference goes through (see `MoveValue`).
+	UFUNCTION(CustomThunk) static void Set(int64 Destination, int64 Source);
 
 	UFUNCTION(CustomThunk) static int64 Validate(int64 Property, int64 Value); // Passes through the value, and checks for validity based on the associated property
 	
@@ -108,14 +121,13 @@ public:
 	DECLARE_FUNCTION(execDidClassVarProxyCallSucceed);
 	DECLARE_FUNCTION(execDestroyClassVarProxy);
 
-	DECLARE_FUNCTION(execPredictsGetVarRef);
-	DECLARE_FUNCTION(execPredictsGetVarValue);
-
 	DECLARE_FUNCTION(execInstanceFunction);
 
 	DECLARE_FUNCTION(execMakeOptionFromValue);
 	DECLARE_FUNCTION(execMakeUnsetOption);
 	DECLARE_FUNCTION(execIsOptionSet);
+	DECLARE_FUNCTION(execIsNonProxyOptionSet);
+	DECLARE_FUNCTION(execTryGetOptionValue);
 	DECLARE_FUNCTION(execGetOptionValue);
 	DECLARE_FUNCTION(execReplaceOptionValue);
 	DECLARE_FUNCTION(execConvertReflectedContainer);
@@ -124,6 +136,9 @@ public:
 	DECLARE_FUNCTION(execAddressof);
 	DECLARE_FUNCTION(execDereference);
 	DECLARE_FUNCTION(execResetStruct);
+	DECLARE_FUNCTION(execRefClassField);
+	DECLARE_FUNCTION(execRefStructField);
+	DECLARE_FUNCTION(execSet);
 
 	DECLARE_FUNCTION(execValidate);
 
@@ -158,7 +173,11 @@ public:
 
 	static void FlushCallSiteCaches();
 
+	// Whether Validate looks at anything in a value of Property. Must be true wherever ValidateInternal checks something.
+	static bool IsCheckedByValidate(const FProperty* Property);
+
 private:
+	static bool IsValidSetNonProxyOption(FFrame& Stack, bool bValidate, FOptionalProperty* OptionProperty, void* OptionAddr);
 	static bool ValidateInternal(FProperty* Property, const void* Data);
 };
 

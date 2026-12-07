@@ -2192,13 +2192,11 @@ public:
 
 		if (Config.InProgram._ArrayAddAssignOp == IntrinsicFunc)
 		{
-			bool bCanDoFastArrayAppend = !Invocation.bResultUsed && !Arguments[1]->Effects[uLang::EEffect::writes];
-			return CompileAssignmentImpl<FOpAdd>(*Arguments[0], *Arguments[1], bCanDoFastArrayAppend);
+			return CompileAssignmentImpl<FOpAdd>(*Arguments[0], *Arguments[1], /*bIsArrayAppend*/ true, Invocation.bResultUsed);
 		}
 
 		if (Config.InProgram._IntAddAssignOp == IntrinsicFunc
-			|| Config.InProgram._FloatAddAssignOp == IntrinsicFunc
-			|| Config.InProgram._ArrayAddAssignOp == IntrinsicFunc)
+			|| Config.InProgram._FloatAddAssignOp == IntrinsicFunc)
 		{
 			return CompileAssignmentImpl<FOpAdd>(*Arguments[0], *Arguments[1]);
 		}
@@ -3796,10 +3794,61 @@ public:
 		return CCodeResult(Value);
 	}
 
+	// Compiles the rest of `set A += E` on an array, once E has been evaluated into `Right` and the array A holds loaded,
+	// melted, into `MeltedArray`. E's elements are appended to that array in place, keeping the identities of A's
+	// elements (a reference held into A stays valid), whether or not E writes or the result is used. Only a var with a
+	// domain, or one not holding a mutable array, rebinds A to the concatenation instead: `Ref` is the var's ref, which
+	// the fast path checks for a domain, `CallDomain` passes the concatenation through that domain, and `Store` writes
+	// an array to A. `bResultUsed` says whether the appended array is needed as the expression's value.
+	template <typename StoreType, typename CallDomainType>
+	CCodeResult CompileArrayAppend(FLocation Location, FValueOperand Ref, FRegisterIndex MeltedArray, FValueOperand Right, bool bResultUsed, StoreType Store, CallDomainType CallDomain)
+	{
+		FRegisterIndex Result = bResultUsed ? Emitter.AllocateRegister(Location) : FRegisterIndex{};
+
+		FOpEmitter::FLabel SlowPathLabel = Emitter.AllocateLabel();
+		FOpEmitter::FLabel DoneLabel = Emitter.AllocateLabel();
+		auto OldContext = PushFastFailureContext(Location, SlowPathLabel);
+		Emitter.CanFastAppendToArrayFastFail(Location, FastFailureContext->LeniencyIndicator, Ref, MeltedArray, SlowPathLabel);
+		PopFastFailureContext(Location, OldContext, DoneLabel);
+
+		Emitter.FastAppendToArray(Location, MeltedArray, Right);
+		// The result is the array this append produced, so it is frozen before the store, which can resume tasks
+		// awaiting A that change the array before the store returns.
+		if (bResultUsed)
+		{
+			Emitter.Freeze(Location, Result, MeltedArray);
+		}
+		// We need this to fire off the live variable awaiters codepath
+		// and cancel any live task.
+		// TODO: We can create a specialized opcode just for that.
+		Store(MeltedArray);
+		Emitter.Jump(Location, DoneLabel);
+
+		Emitter.BindLabel(SlowPathLabel);
+
+		FRegisterIndex FrozenArray = Emitter.AllocateRegister(Location);
+		Emitter.Freeze(Location, FrozenArray, MeltedArray);
+		FRegisterIndex AppendedArray = Emitter.AllocateRegister(Location);
+		Emitter.Add(Location, AppendedArray, FrozenArray, Right);
+		FValueOperand NewArray = CallDomain(AppendedArray);
+		FRegisterIndex MeltedResult = Emitter.AllocateRegister(Location);
+		Emitter.Melt(Location, MeltedResult, NewArray);
+		Store(MeltedResult);
+		if (bResultUsed)
+		{
+			Emitter.Move(Location, Result, NewArray);
+		}
+
+		Emitter.BindLabel(DoneLabel);
+		return bResultUsed ? CCodeResult(Result) : CCodeResult(GlobalFalse());
+	}
+
 	// This is used to compile both '=' and things like '+=' or '*='.
 	// OpKind tells us what kind of assignment we are.
+	// `bIsArrayAppend` marks `set A += E` on an array (see CompileArrayAppend), and `bResultUsed` says whether the
+	// appended array is needed as the expression's value.
 	template <typename OpKind>
-	CCodeResult CompileAssignmentImpl(const uLang::CExpressionBase& Lhs, const uLang::CExpressionBase& Rhs, bool bIsFastArrayAppend = false)
+	CCodeResult CompileAssignmentImpl(const uLang::CExpressionBase& Lhs, const uLang::CExpressionBase& Rhs, bool bIsArrayAppend = false, bool bResultUsed = true)
 	{
 		// true if we are '='
 		constexpr bool bIsPlainAssignment = std::is_same_v<OpKind, FOpMove>;
@@ -3854,39 +3903,15 @@ public:
 					Left, AsValueOperand(Right));
 			}
 
-			if (CVarEnableFastArrayAppend.GetValueOnAnyThread() && bIsFastArrayAppend)
+			if (bIsArrayAppend)
 			{
 				CCodeResult Right = CompileExpression(Rhs);
 				FRegisterIndex MeltedLeft = Emitter.AllocateRegister(DerefLocation);
 				Emitter.RefGet(DerefLocation, MeltedLeft, Left);
-
-				FOpEmitter::FLabel SlowPathLabel = Emitter.AllocateLabel();
-				FOpEmitter::FLabel DoneLabel = Emitter.AllocateLabel();
-				auto OldContext = PushFastFailureContext(DerefLocation, SlowPathLabel);
-				Emitter.CanFastAppendToArrayFastFail(DerefLocation, FastFailureContext->LeniencyIndicator, Left, MeltedLeft, SlowPathLabel);
-				PopFastFailureContext(DerefLocation, OldContext, DoneLabel);
-
-				Emitter.FastAppendToArray(DerefLocation, MeltedLeft, AsValueOperand(Right));
-				// We need this to fire off the live variable awaiters codepath
-				// and cancel any live task.
-				// TODO: We can create a specialized opcode just for that.
-				Emitter.RefSet(DerefLocation, Left, MeltedLeft);
-				Emitter.Jump(DerefLocation, DoneLabel);
-
-				Emitter.BindLabel(SlowPathLabel);
-
-				FRegisterIndex FrozenLeft = Emitter.AllocateRegister(DerefLocation);
-				Emitter.Freeze(DerefLocation, FrozenLeft, MeltedLeft);
-				FRegisterIndex AppendedArray = Emitter.AllocateRegister(DerefLocation);
-				Emitter.Add(DerefLocation, AppendedArray, FrozenLeft, AsValueOperand(Right));
-				CCodeResult ResultArray = CompileCallDomain(*this, Left, AppendedArray);
-				FRegisterIndex MeltedResult = Emitter.AllocateRegister(DerefLocation);
-				Emitter.Melt(DerefLocation, MeltedResult, AsValueOperand(ResultArray));
-				Emitter.RefSet(DerefLocation, Left, MeltedResult);
-
-				Emitter.BindLabel(DoneLabel);
-				// Our result isn't used, so we just return false.
-				return CCodeResult(GlobalFalse());
+				return CompileArrayAppend(
+					DerefLocation, Left, MeltedLeft, AsValueOperand(Right), bResultUsed,
+					[&](FRegisterIndex Value) { Emitter.RefSet(DerefLocation, Left, Value); },
+					[&](FRegisterIndex Value) -> FValueOperand { return CompileCallDomain(*this, Left, Value); });
 			}
 
 			CCodeResult Right = CompileCallDomain(*this, Left, AsValueOperand(CompileRight(*this, Left)));
@@ -3927,40 +3952,17 @@ public:
 				return CompileFieldSetLive(IdentifierLocation, Base, FieldName, *Set._LiveScope, CompileRight);
 			}
 
-			if (CVarEnableFastArrayAppend.GetValueOnAnyThread() && bIsFastArrayAppend)
+			if (bIsArrayAppend)
 			{
 				CCodeResult Right = CompileExpression(Rhs);
 				FRegisterIndex MeltedLHSArray = Emitter.AllocateRegister(IdentifierLocation);
 				Emitter.LoadField(IdentifierLocation, Config.Context, MeltedLHSArray, Base, FieldName);
-
-				FOpEmitter::FLabel SlowPathLabel = Emitter.AllocateLabel();
-				FOpEmitter::FLabel DoneLabel = Emitter.AllocateLabel();
-				auto OldContext = PushFastFailureContext(IdentifierLocation, SlowPathLabel);
 				// We pass VValue() for the "Ref" because the check ignores non-VRefs.
 				// This is sound because you can't have a domain function on a struct field.
-				Emitter.CanFastAppendToArrayFastFail(IdentifierLocation, FastFailureContext->LeniencyIndicator, Emitter.AllocateConstant(VValue()), MeltedLHSArray, SlowPathLabel);
-				PopFastFailureContext(IdentifierLocation, OldContext, DoneLabel);
-
-				Emitter.FastAppendToArray(IdentifierLocation, MeltedLHSArray, AsValueOperand(Right));
-				// We need this to fire off the live variable awaiters codepath
-				// and cancel any live task.
-				// TODO: We can create a specialized opcode just for that.
-				Emitter.SetField(IdentifierLocation, Config.Context, Base, FieldName, MeltedLHSArray);
-				Emitter.Jump(IdentifierLocation, DoneLabel);
-
-				Emitter.BindLabel(SlowPathLabel);
-
-				FRegisterIndex FrozenLHSArray = Emitter.AllocateRegister(IdentifierLocation);
-				Emitter.Freeze(IdentifierLocation, FrozenLHSArray, MeltedLHSArray);
-				FRegisterIndex FrozenResult = Emitter.AllocateRegister(IdentifierLocation);
-				Emitter.Add(IdentifierLocation, FrozenResult, FrozenLHSArray, AsValueOperand(Right));
-				FRegisterIndex MeltedResult = Emitter.AllocateRegister(IdentifierLocation);
-				Emitter.Melt(IdentifierLocation, MeltedResult, FrozenResult);
-				Emitter.SetField(IdentifierLocation, Config.Context, Base, FieldName, MeltedResult);
-
-				Emitter.BindLabel(DoneLabel);
-				// Our result isn't used, so we just return false.
-				return CCodeResult(GlobalFalse());
+				return CompileArrayAppend(
+					IdentifierLocation, Emitter.AllocateConstant(VValue()), MeltedLHSArray, AsValueOperand(Right), bResultUsed,
+					[&](FRegisterIndex Value) { Emitter.SetField(IdentifierLocation, Config.Context, Base, FieldName, Value); },
+					[](FRegisterIndex Value) -> FValueOperand { return Value; });
 			}
 
 			CCodeResult Right = CompileRight(*this, Base);
@@ -4013,7 +4015,7 @@ public:
 				return CompileCallSetLive(InvocationLocation, Base, Key, *Set._LiveScope, CompileRight);
 			}
 
-			if (CVarEnableFastArrayAppend.GetValueOnAnyThread() && bIsFastArrayAppend)
+			if (bIsArrayAppend)
 			{
 				CCodeResult Right = CompileExpression(Rhs);
 
@@ -4021,53 +4023,23 @@ public:
 				LookupOperands.Push(Base);
 				LookupOperands.Push(Key);
 				FRegisterIndex MeltedLHSArray = EmitRefLookup(Emitter, InvocationLocation, LookupOperands, Config.OutProgram.GetIntrinsics()).AsRegisterIndex();
-
-				FOpEmitter::FLabel SlowPathLabel = Emitter.AllocateLabel();
-				FOpEmitter::FLabel DoneLabel = Emitter.AllocateLabel();
-				auto OldContext = PushFastFailureContext(InvocationLocation, SlowPathLabel);
 				// We pass VValue() for the "Ref" because the check ignores non-VRefs.
 				// This is sound because you can't have a domain function for array elements.
-				Emitter.CanFastAppendToArrayFastFail(InvocationLocation, FastFailureContext->LeniencyIndicator, Emitter.AllocateConstant(VValue()), MeltedLHSArray, SlowPathLabel);
-				PopFastFailureContext(InvocationLocation, OldContext, DoneLabel);
-
-				Emitter.FastAppendToArray(InvocationLocation, MeltedLHSArray, AsValueOperand(Right));
-				// We need this to fire off the live variable awaiters codepath
-				// and cancel any live task.
-				// TODO: We can create a specialized opcode just for that.
-				Emitter.CallSet(InvocationLocation, Base, Key, MeltedLHSArray);
-				if (&Callee._Function == Config.InProgram._WeakMapRefCallOp0)
-				{
-					TArray<FValueOperand, TFixedAllocator<2>> ArgumentOperands{Base, Key};
-					EmitNotifyPersistentMapMutation(
-						Emitter,
-						GetLocation(Invocation),
-						ArgumentOperands,
-						Config.OutProgram.GetIntrinsics());
-				}
-				Emitter.Jump(InvocationLocation, DoneLabel);
-
-				Emitter.BindLabel(SlowPathLabel);
-
-				FRegisterIndex FrozenLHSArray = Emitter.AllocateRegister(InvocationLocation);
-				Emitter.Freeze(InvocationLocation, FrozenLHSArray, MeltedLHSArray);
-				FRegisterIndex FrozenResult = Emitter.AllocateRegister(InvocationLocation);
-				Emitter.Add(InvocationLocation, FrozenResult, FrozenLHSArray, AsValueOperand(Right));
-				FRegisterIndex MeltedResult = Emitter.AllocateRegister(InvocationLocation);
-				Emitter.Melt(InvocationLocation, MeltedResult, FrozenResult);
-				Emitter.CallSet(InvocationLocation, Base, Key, MeltedResult);
-				if (&Callee._Function == Config.InProgram._WeakMapRefCallOp0)
-				{
-					TArray<FValueOperand, TFixedAllocator<2>> ArgumentOperands{Base, Key};
-					EmitNotifyPersistentMapMutation(
-						Emitter,
-						GetLocation(Invocation),
-						ArgumentOperands,
-						Config.OutProgram.GetIntrinsics());
-				}
-
-				Emitter.BindLabel(DoneLabel);
-				// Our result isn't used, so we just return false.
-				return CCodeResult(GlobalFalse());
+				return CompileArrayAppend(
+					InvocationLocation, Emitter.AllocateConstant(VValue()), MeltedLHSArray, AsValueOperand(Right), bResultUsed,
+					[&](FRegisterIndex Value) {
+						Emitter.CallSet(InvocationLocation, Base, Key, Value);
+						if (&Callee._Function == Config.InProgram._WeakMapRefCallOp0)
+						{
+							TArray<FValueOperand, TFixedAllocator<2>> ArgumentOperands{Base, Key};
+							EmitNotifyPersistentMapMutation(
+								Emitter,
+								GetLocation(Invocation),
+								ArgumentOperands,
+								Config.OutProgram.GetIntrinsics());
+						}
+					},
+					[](FRegisterIndex Value) -> FValueOperand { return Value; });
 			}
 
 			CCodeResult Right = CompileRight(*this, Base, Key);

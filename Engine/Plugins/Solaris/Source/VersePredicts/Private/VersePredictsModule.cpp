@@ -120,7 +120,7 @@ struct FNodeState
 		}
 
 #if WITH_ENGINE
-		PendingNextTickThunks.LockRW([](FPendingNextTickThunks& Thunks)
+		PendingTickThunks.LockRW([](FPendingTickThunks& Thunks)
 		{
 			if (Thunks.Timer.IsValid())
 			{
@@ -150,21 +150,24 @@ struct FNodeState
 	VersePredictsNet::TCellTable<FPredictsCell> Cells;
 	TWeakObjMap<UObject, FVersePredictsID> IDFromObject;
 	TMap<FAnsiString, FVersePredictsID> StringIDFromValue;
-	TMap<FVersePredictsID, TArray<FVersePredictsID>> FuncIDsByContext;
 
 	TSet<FVersePredictsTimer> PendingTimers;
 #if !WITH_ENGINE
 	int32 NextTestTimerHandle = 0;
 #endif
 
-	struct FPendingNextTickThunks
+	struct FPendingTickThunks
 	{
 		TArray<TFunction<void()>> Thunks;
 #if WITH_ENGINE
 		FTSTicker::FDelegateHandle Timer;
 #endif
 	};
-	TMutexedValue<FPendingNextTickThunks> PendingNextTickThunks;
+	TMutexedValue<FPendingTickThunks> PendingTickThunks;
+#if WITH_ENGINE
+	/** The frame in which the core ticker last ran the thunks. Game thread only. */
+	uint64 LastTickThunksFrame = MAX_uint64;
+#endif
 
 	FVersePredictsID AllocateID(EPredictsKind Kind)
 	{
@@ -244,18 +247,7 @@ struct FNodeState
 			}
 			break;
 		case EPredictsKind::Function:
-		{
-			FVersePredictsID Context = Cell->Func.Context;
-			if (TArray<FVersePredictsID>* CtxFuncs = FuncIDsByContext.Find(Context))
-			{
-				CtxFuncs->Remove(CellID);
-				if (CtxFuncs->IsEmpty())
-				{
-					FuncIDsByContext.Remove(Context);
-				}
-			}
 			break;
-		}
 		case EPredictsKind::Class:
 			IDFromObject.Remove(Cell->Class.Ptr);
 			break;
@@ -267,7 +259,7 @@ struct FNodeState
 		Cells.Remove(CellID);
 	}
 
-	void AssociateObjectWithID(UObject* Obj, FVersePredictsID ObjectCellID)
+	void AssociateObjectWithID(UObject* Obj, FVersePredictsID ObjectCellID, const FVersePredictsManagedObjectHandler* ManagedHandler = nullptr)
 	{
 		PREDICTS_LOG(VeryVerbose, NodeID, "assoc %ls with %ls", *DebugStr(ObjectCellID), *DebugStr(Obj));
 
@@ -277,7 +269,7 @@ struct FNodeState
 			   *DebugStr(Obj), *DebugStr(ObjectCellID));
 		check(!Cells.Contains(ObjectCellID));
 
-		Cells.Add(ObjectCellID, FPredictsCell{FPredictsCell::FObject{Obj}});
+		Cells.Add(ObjectCellID, FPredictsCell{FPredictsCell::FObject{Obj, ManagedHandler}});
 		IDFromObject.Add(Obj, ObjectCellID);
 		Module._NodeFromObject.Add(Obj, NodeID);
 	}
@@ -309,10 +301,10 @@ struct FNodeState
 #endif
 	}
 
-	bool RunPendingNextTickThunks() // true = "ran something"
+	bool RunPendingTickThunks() // true = "ran something"
 	{
 		TArray<TFunction<void()>> LocalThunks;
-		PendingNextTickThunks.LockRW([&](FPendingNextTickThunks& Thunks) { LocalThunks = ::MoveTemp(Thunks.Thunks); });
+		PendingTickThunks.LockRW([&](FPendingTickThunks& Thunks) { LocalThunks = ::MoveTemp(Thunks.Thunks); });
 		for (TFunction<void()>& Func : LocalThunks)
 		{
 			Func();
@@ -320,9 +312,9 @@ struct FNodeState
 		return !LocalThunks.IsEmpty();
 	}
 
-	void CallAfterNextTick(float Delay, AUTORTFM_IMPLICIT_ENABLE TFunction<void()> Func)
+	void CallAfterDelay(float Delay, AUTORTFM_IMPLICIT_ENABLE TFunction<void()> Func)
 	{
-		PendingNextTickThunks.LockRW([&](FPendingNextTickThunks& Thunks)
+		PendingTickThunks.LockRW([&](FPendingTickThunks& Thunks)
 		{
 			Thunks.Thunks.Add(::MoveTemp(Func));
 
@@ -332,11 +324,8 @@ struct FNodeState
 				return;
 			}
 
-			const bool bScheduledOnGameThread = IsInGameThread();
-			const uint64 ScheduledFrame = bScheduledOnGameThread ? GFrameCounter : uint64{0};
-
 			Thunks.Timer = FTSTicker::GetCoreTicker().AddTicker(
-				FTickerDelegate::CreateLambda([NodeID = NodeID, bScheduledOnGameThread, ScheduledFrame](float DeltaTime)
+				FTickerDelegate::CreateLambda([NodeID = NodeID](float DeltaTime)
 				{
 					if (!GVersePredictsModule)
 					{
@@ -347,18 +336,20 @@ struct FNodeState
 					{
 						return false;
 					}
-					// The core ticker can execute newly added zero-delay delegates in the current frame.
-					if (bScheduledOnGameThread && GFrameCounter == ScheduledFrame)
+					// A node's thunks run at most once per frame. The core ticker also runs delegates added during its tick,
+					// so without this a replication pass that queues the next pass would have it run in the same tick.
+					if (Node->LastTickThunksFrame == GFrameCounter)
 					{
 						return true;
 					}
+					Node->LastTickThunksFrame = GFrameCounter;
 
-					Node->PendingNextTickThunks.LockRW([&](FPendingNextTickThunks& Thunks)
+					Node->PendingTickThunks.LockRW([&](FPendingTickThunks& Thunks)
 					{
-						Thunks.Timer.Reset(); // nb: reset before RunPendingNextTickThunks in case
-											  //	 CallAfterNextTick is reentered
+						Thunks.Timer.Reset(); // nb: reset before RunPendingTickThunks in case
+											  //	 CallAfterDelay is reentered
 					});
-					Node->RunPendingNextTickThunks();
+					Node->RunPendingTickThunks();
 					return false; // one-shot
 				}),
 				Delay);
@@ -679,7 +670,8 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	// Makes the first relevancy decision of the Undecided clients for a cell, or leaves them undecided.
 	void MakeFirstRelevancyDecisions(FVersePredictsID ObjectCellID, const FNodeSet& Undecided)
 	{
-		const TWeakObjectPtr<UObject> WeakObj = Node.Cells.FindChecked(ObjectCellID).Object.Obj;
+		const FPredictsCell::FObject& ObjectEntry = Node.Cells.FindChecked(ObjectCellID).Object;
+		const TWeakObjectPtr<UObject> WeakObj = ObjectEntry.Obj;
 
 		if (!IsKnownAsTracked(WeakObj))
 		{
@@ -689,9 +681,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 				return;
 			}
 
-			const uint32 ManagedContext = Node.Cells.FindChecked(HeaderCellIDFrom(ObjectCellID)).ObjectHeader.ManagedContext;
-			const FVersePredictsManagedObjectHandler* Handler =
-				ManagedContext ? &Node.Module._ManagedObjectHandlers.FindChecked(ManagedContext) : nullptr;
+			const FVersePredictsManagedObjectHandler* Handler = ObjectEntry.ManagedHandler;
 			if (!Handler || !Handler->ServerGetIrisRelevancyInfo)
 			{
 				WriteFirstRelevancyDecision(ObjectCellID, Undecided, true);
@@ -932,11 +922,11 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		const FVersePredictsManagedObjectHandler* ObjHandler = nullptr;
 		for (const auto& [Context, Handler] : Node.Module._ManagedObjectHandlers)
 		{
-			check(Handler.ServerClaimObject);
-			if (Handler.ServerClaimObject(Obj))
+			check(Handler && Handler->ServerClaimObject);
+			if (Handler->ServerClaimObject(Obj))
 			{
 				ObjHandlerContext = Context;
-				ObjHandler = &Handler;
+				ObjHandler = Handler.Get();
 				break;
 			}
 		}
@@ -969,7 +959,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		}
 		Node.Cells.Add(HeaderCellID, HeaderCell);
 
-		Node.AssociateObjectWithID(Obj, ObjectCellID);
+		Node.AssociateObjectWithID(Obj, ObjectCellID, ObjHandler);
 
 		if (bMarkDirty)
 		{
@@ -1040,11 +1030,11 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 			FVersePredictsManagedObjectServer Info{
 				nullptr, Connection, ClientNode, FMemoryWriter{*Header.ManagedID}};
 
-			FVersePredictsManagedObjectHandler& Handler =
-				Node.Module._ManagedObjectHandlers.FindChecked(Header.ManagedContext);
-			if (Handler.ServerGetObjectID)
+			const FVersePredictsManagedObjectHandler* Handler = Node.Cells.FindChecked(ObjectCellID).Object.ManagedHandler;
+			check(Handler);
+			if (Handler->ServerGetObjectID)
 			{
-				Handler.ServerGetObjectID(Obj, Info);
+				Handler->ServerGetObjectID(Obj, Info);
 			}
 		}
 
@@ -1491,7 +1481,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 
 		// FrankenTest clients consume one payload per call, so replicate even when nothing is dirty.
 		ScheduleReplicationToClients();
-		while (Node.RunPendingNextTickThunks())
+		while (Node.RunPendingTickThunks())
 		{
 			// nothing here
 		}
@@ -1740,7 +1730,6 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	{
 		FPredictsCell Cell{FuncValue};
 		Node.Cells.Add(FuncCellID, Cell);
-		Node.FuncIDsByContext.FindOrAdd(FuncValue.Context).Add(FuncCellID);
 		Subscription.FuncCellID = FuncCellID;
 
 		MarkCellDirtyFor(FVersePredictsNode::Server(), FuncCellID);
@@ -2411,7 +2400,7 @@ static UObject* ClientNewObjectShell(FVersePredictsNode Node, UClass* Class, UOb
 }
 
 /** What a vkedit client logs and shows on its screen when execution failures trip its breaker. */
-static const TCHAR* const GWarnOnlyTripMessage = TEXT("<predicts> code on this client repeatedly exceeded its per-tick time budget. It will keep running in this edit session. On a published island, a client that hits this limit will stop running <predicts> code for the rest of the game session, and its player actions will wait for the server before taking effect.");
+static const TCHAR* const GWarnOnlyTripMessage = TEXT("<predicts> code on this client repeatedly exceeded the time, loop, or recursion limit and was stopped. Client-side <predicts> execution remains enabled in this edit session. On a published island, when a client reaches this threshold, <predicts> execution is turned off for that client for the rest of the game session, and its player actions wait for the server before taking effect.");
 
 struct FClientCircuitBreaker
 {
@@ -2441,7 +2430,7 @@ struct FClientCircuitBreaker
 
 	double RemainingExecutionTime() const
 	{
-		if (bTripped || bAbortedThisFrame)
+		if (bTripped)
 		{
 			return 0.0;
 		}
@@ -2449,15 +2438,9 @@ struct FClientCircuitBreaker
 		return static_cast<double>(Verse::CVarPredictsClientPerTickBudgetSeconds.GetValueOnAnyThread()) - ExecutionTimeThisFrame;
 	}
 
-	bool EndExecution(double ElapsedExecutionSeconds)
+	void EndExecution(double ElapsedExecutionSeconds)
 	{
 		ExecutionTimeThisFrame += ElapsedExecutionSeconds;
-		if (bAbortedThisFrame || RemainingExecutionTime() > 0.0)
-		{
-			return false;
-		}
-
-		return RecordAbort();
 	}
 
 	bool Trip()
@@ -2480,6 +2463,16 @@ struct FClientCircuitBreaker
 		}
 
 		bAbortedThisFrame = true;
+		return AddToBucket(1.0);
+	}
+
+private:
+	bool AddToBucket(double Charge)
+	{
+		if (bTripped)
+		{
+			return false;
+		}
 
 		const double Capacity = Verse::CVarPredictsCircuitBreakerCapacity.GetValueOnAnyThread();
 		const double LeakRate = Verse::CVarPredictsCircuitBreakerLeakRate.GetValueOnAnyThread();
@@ -2490,7 +2483,7 @@ struct FClientCircuitBreaker
 			Level = FMath::Max(0.0, Level - Elapsed * LeakRate);
 		}
 		LastUpdateTime = Now;
-		Level += 1.0;
+		Level += Charge;
 
 		if (Level < Capacity)
 		{
@@ -2501,11 +2494,6 @@ struct FClientCircuitBreaker
 		return true;
 	}
 
-private:
-#if !WITH_ENGINE || (WITH_EDITOR && WITH_AUTOMATION_WORKER)
-	friend class FScopedPredictsDebugFrame;
-#endif
-
 	double Level{0.0};
 	double LastUpdateTime{0.0};
 	bool bTripped{false};
@@ -2514,83 +2502,24 @@ private:
 };
 
 #if WITH_VERSE_BPVM
-struct FCachedPredictsFunctions
+namespace UE::VersePredicts::Private
 {
-	struct FEntry
+	static bool IsEmptyTupleType(const UE::Verse::FRuntimeType& Type)
 	{
-		FVersePredictsID FuncID;
-		FName FuncName;
-		TWeakObjectPtr<UClass> SelfClass;
-		UFunction* Function{nullptr};
-	};
-
-	UFunction* FindFunction(VersePredictsNet::TCellTable<FPredictsCell>& Cells, FVersePredictsID FuncID, UClass* SelfClass)
-	{
-		uint32 CurrentGeneration = 0;
-		UE_AUTORTFM_OPEN {
-			CurrentGeneration = UClass::FunctionMapGeneration.load(std::memory_order_relaxed);
-		};
-
-		const int32 Slot = static_cast<int32>(FuncID.Seq());
-		if (LIKELY(ResolvedGeneration == CurrentGeneration && Entries.IsValidIndex(Slot) && Entries[Slot].FuncID == FuncID && Entries[Slot].SelfClass.Get() == SelfClass))
-		{
-			return Entries[Slot].Function;
-		}
-
-		return FindFunctionSlow(Cells, FuncID, SelfClass, CurrentGeneration);
+		// Tuple types are interned, so kind and element count identify the empty tuple.
+		return Type.Kind == UE::Verse::FRuntimeType::EKind::Tuple
+			&& static_cast<const UE::Verse::FRuntimeTypeTuple&>(Type).NumElements() == 0;
 	}
-
-private:
-	FORCENOINLINE UFunction* FindFunctionSlow(VersePredictsNet::TCellTable<FPredictsCell>& Cells, FVersePredictsID FuncID, UClass* SelfClass, uint32 CurrentGeneration)
-	{
-		check(FuncID.Kind() == EPredictsKind::Function);
-
-		if (ResolvedGeneration != CurrentGeneration)
-		{
-			for (FEntry& Entry : Entries)
-			{
-				Entry.SelfClass.Reset();
-			}
-			ResolvedGeneration = CurrentGeneration;
-		}
-
-		const int32 Slot = static_cast<int32>(FuncID.Seq());
-		if (!Entries.IsValidIndex(Slot))
-		{
-			Entries.SetNum(Slot + 1);
-		}
-
-		FEntry& Entry = Entries[Slot];
-		if (Entry.FuncID != FuncID)
-		{
-			Entry = FEntry{FuncID};
-		}
-
-		if (Entry.FuncName.IsNone())
-		{
-			const FVersePredictsID FuncNameStringID = Cells.FindChecked(FuncID).Func.FuncNameStringID;
-			Entry.FuncName = FName{StringCast<TCHAR>(*StringCellValue(Cells, FuncNameStringID)).Get()};
-		}
-
-		Entry.SelfClass = SelfClass;
-		Entry.Function = FVerseFunctionRef::FindFunction(SelfClass, Entry.FuncName);
-
-#if !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
-		if (!CastChecked<UVerseClass>(SelfClass)->CanMemberFunctionBeCalledFromPredicts(Entry.FuncName))
-		{
-			Entry.Function = nullptr;
-		}
+}
 #endif
 
-		return Entry.Function;
-	}
-
-	/** Indexed by the slot of the function cell. */
-	TArray<FEntry> Entries;
-	/** The value of UClass::FunctionMapGeneration that Entries were resolved under. */
-	uint32 ResolvedGeneration{0};
+struct FPredictsCall
+{
+	FVersePredictsID FuncID;
+	FVersePredictsID SelfID;
+	TWeakObjectPtr<UObject> Self;
+	UFunction* Function{nullptr};
 };
-#endif
 
 struct IVersePredictsModule::FClientState final : public FGCObject
 {
@@ -2640,9 +2569,10 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 	TSet<TWeakObjectPtr<const UObject>> ReleasedObjects;
 	VersePredictsNet::FPendingClientUpdate PendingUpdate;
 	TSharedRef<FClassLoadState> ClassLoadState{MakeShared<FClassLoadState>()};
-#if WITH_VERSE_BPVM
-	FCachedPredictsFunctions CachedFunctions;
-#endif
+	/** The function cells of each context, in arrival order. Invoking a context calls them in this order. */
+	TMap<FVersePredictsID, TArray<FPredictsCall>> CallsByContext;
+	/** UClass::FunctionMapGeneration when ForgetCallsIfFunctionMapsChanged last cleared CallsByContext. */
+	uint32 CallsFunctionMapGeneration{0};
 
 	TWeakObjectPtr<UObject> WorldContext;
 	TWeakObjectPtr<AVersePredictsClientConnection> Connection;
@@ -2744,9 +2674,6 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 #if WITH_ENGINE
 			ShowWarnOnlyTripOnScreen();
 #endif
-			// Reached only in vkedit and in VerseTestScriptCmd. A call that is still unwinding is charged to the reset
-			// breaker when it ends, and the frame's execution time so far drops out of its stats. Neither matters for
-			// a frame that has just tripped the breaker.
 			CircuitBreaker.Reset();
 			return;
 		}
@@ -2833,6 +2760,19 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		}
 	}
 
+	bool OnExecutionStall()
+	{
+#if !WITH_ENGINE
+		TestEnv::bClientAborted = true;
+#endif
+		++Stats.NumAborts;
+		if (CircuitBreaker.RecordAbort())
+		{
+			ReportCircuitBreakerTrip(nullptr, EClientCircuitBreakerTripReason::ExecutionFailures);
+		}
+		return !CircuitBreaker.IsTripped();
+	}
+
 	void DispatchFuncRegistrations(const TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>>& FuncCells)
 	{
 		TMap<FVersePredictsID, IVersePredictsModule::FFuncRegListenerDelegate>* Listeners = Node.Module._FuncRegListeners.Find(Node.NodeID.Value);
@@ -2874,11 +2814,11 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			&& _CachedVerseScope->GetWorldContext() == WorldContext.Get();
 	}
 
-	void BindObject(FVersePredictsID ObjectCellID, UObject* Obj)
+	void BindObject(FVersePredictsID ObjectCellID, UObject* Obj, const FVersePredictsManagedObjectHandler* ManagedHandler = nullptr)
 	{
 		check(IsValid(Obj));
 
-		Node.AssociateObjectWithID(Obj, ObjectCellID);
+		Node.AssociateObjectWithID(Obj, ObjectCellID, ManagedHandler);
 		ReleasedObjects.Remove(TWeakObjectPtr<const UObject>{Obj});
 	}
 
@@ -2965,6 +2905,33 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		return IsBoundObjectUsable(Obj, *ObjSelfID);
 	}
 
+	bool IsManagedObjectAccepted(
+		const UObject* Obj,
+		const FVersePredictsManagedObjectHandler* Handler,
+		const TArray<uint8>* ManagedID,
+		UObject* Context,
+		UNetConnection* NetConnection) const
+	{
+		if (!Handler)
+		{
+			return true;
+		}
+		if (Handler->ClientIsObjectValidWithoutID)
+		{
+			return Handler->ClientIsObjectValidWithoutID(Obj);
+		}
+		if (!Handler->ClientIsObjectValid)
+		{
+			return true;
+		}
+
+		TArray<uint8> EmptyManagedID;
+		FVersePredictsManagedObjectClient ClientContext{
+			Context, NetConnection, Node.NodeID,
+			FMemoryReader{ManagedID ? *ManagedID : EmptyManagedID}};
+		return Handler->ClientIsObjectValid(Obj, ClientContext);
+	}
+
 	bool IsBoundObjectUsable(const UObject* Obj, FVersePredictsID ObjectCellID)
 	{
 		if (ObjectCellID.Kind() == EPredictsKind::VObjectStub)
@@ -2972,13 +2939,44 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			return ::IsValid(Obj);
 		}
 
-		if (!ObjectRelevancy.IsRelevant(ObjectCellID))
+		UObject* Context = nullptr;
+		AVersePredictsClientConnection* Conn = nullptr;
+		if (!::IsValid(Obj) || !ObjectRelevancy.IsRelevant(ObjectCellID) || !IsConnectionContextValid(Context, Conn))
 		{
 			return false;
 		}
 
-		const FPredictsCell* HeaderCell = Node.Cells.Find(HeaderCellIDFrom(ObjectCellID));
-		return HeaderCell && !IsObjectDestroyed(Obj, &HeaderCell->ObjectHeader);
+		const FPredictsCell* ObjectCell = Node.Cells.Find(ObjectCellID);
+		return ObjectCell && IsBoundObjectAccepted(Obj, ObjectCellID, ObjectCell->Object.ManagedHandler, Context, Conn->GetNetConnection());
+	}
+
+	/**
+	 * Whether Handler, the managed-object handler of the Object cell Obj is bound to, accepts Obj; true without one.
+	 * Context and NetConnection are of a valid connection context.
+	 */
+	bool IsBoundObjectAccepted(
+		const UObject* Obj,
+		FVersePredictsID ObjectCellID,
+		const FVersePredictsManagedObjectHandler* Handler,
+		UObject* Context,
+		UNetConnection* NetConnection)
+	{
+		const FPredictsCell* HeaderCell = nullptr;
+		if (Handler && Handler->ClientIsObjectValid)
+		{
+			HeaderCell = Node.Cells.Find(HeaderCellIDFrom(ObjectCellID));
+			if (!HeaderCell)
+			{
+				return false;
+			}
+		}
+
+		return IsManagedObjectAccepted(
+			Obj,
+			Handler,
+			HeaderCell ? HeaderCell->ObjectHeader.ManagedID : nullptr,
+			Context,
+			NetConnection);
 	}
 
 	/** Includes world and handler validity. Never call during GC reference collection. */
@@ -3001,22 +2999,9 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			return false;
 		}
 
-		const FVersePredictsManagedObjectHandler* Handler = Node.Module._ManagedObjectHandlers.Find(Header->ManagedContext);
+		const FVersePredictsManagedObjectHandler* Handler = Node.Module.FindManagedObjectHandler(Header->ManagedContext);
 		check(Handler);
-		if (Handler->ClientIsObjectValidWithoutID)
-		{
-			return !Handler->ClientIsObjectValidWithoutID(Obj);
-		}
-		if (!Handler->ClientIsObjectValid)
-		{
-			return false;
-		}
-
-		TArray<uint8> EmptyManagedID;
-		FVersePredictsManagedObjectClient Info{
-			Context, Conn->GetNetConnection(), Node.NodeID,
-			FMemoryReader{Header->ManagedID ? *Header->ManagedID : EmptyManagedID}};
-		return !Handler->ClientIsObjectValid(Obj, Info);
+		return !IsManagedObjectAccepted(Obj, Handler, Header->ManagedID, Context, Conn->GetNetConnection());
 	}
 
 	/** Applies one of the server's tombstones. */
@@ -3036,11 +3021,45 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			// The server sends an object's two cells as dead together, and the Object cell's tombstone removes both.
 			break;
 		case EPredictsKind::Function:
+			RemoveFuncCell(DeadID);
+			break;
 		case EPredictsKind::String:
 		case EPredictsKind::Class:
 			Node.RemoveCell(DeadID);
 			break;
 		}
+	}
+
+	/** Installs a function cell the server delivered. */
+	void AddFuncCell(FVersePredictsID FuncID, const FPredictsCell::FFunc& Func)
+	{
+		check(!Node.Cells.Contains(FuncID));
+		Node.Cells.Add(FuncID, FPredictsCell{Func});
+		if (Func.Context.IsValid())
+		{
+			CallsByContext.FindOrAdd(Func.Context).Add(FPredictsCall{FuncID, Func.SelfID});
+		}
+	}
+
+	void RemoveFuncCell(FVersePredictsID FuncID)
+	{
+		if (const FPredictsCell* Cell = Node.Cells.Find(FuncID))
+		{
+			const FVersePredictsID Context = Cell->Func.Context;
+			if (TArray<FPredictsCall>* Calls = CallsByContext.Find(Context))
+			{
+				const int32 Index = Calls->IndexOfByPredicate([FuncID](const FPredictsCall& Call) { return Call.FuncID == FuncID; });
+				if (Index != INDEX_NONE)
+				{
+					Calls->RemoveAt(Index);
+				}
+				if (Calls->IsEmpty())
+				{
+					CallsByContext.Remove(Context);
+				}
+			}
+		}
+		Node.RemoveCell(FuncID);
 	}
 
 	UClass* TryLoadClass(const FString& ClassPath)
@@ -3182,12 +3201,8 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			return EPendingHeader::Missing;
 		}
 
-		const FVersePredictsManagedObjectHandler* Handler = nullptr;
-		if (Header.ManagedContext)
-		{
-			Handler = Node.Module._ManagedObjectHandlers.Find(Header.ManagedContext);
-			check(Handler);
-		}
+		const FVersePredictsManagedObjectHandler* Handler = Node.Module.FindManagedObjectHandler(Header.ManagedContext);
+		check(!Header.ManagedContext || Handler);
 
 		if (!Handler || !Handler->ClientFindObjectWithID)
 		{
@@ -3287,11 +3302,16 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		{
 			const FPredictsCell::FObjectHeader& Header = Pending.Header;
 			const FVersePredictsID ObjectCellID = ObjectCellIDFrom(Pending.HeaderCellID);
+			const FVersePredictsManagedObjectHandler* Handler = Node.Module.FindManagedObjectHandler(Header.ManagedContext);
 
 			if (FPredictsCell* Existing = Node.Cells.Find(Pending.HeaderCellID))
 			{
 				delete Existing->ObjectHeader.ManagedID;
 				Existing->ObjectHeader = Header;
+				if (FPredictsCell* ExistingObj = Node.Cells.Find(ObjectCellID))
+				{
+					ExistingObj->Object.ManagedHandler = Handler;
+				}
 			}
 			else
 			{
@@ -3325,10 +3345,8 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 				check(Class);
 				Obj = ClientNewObjectShell(Node.NodeID, Class, Outer);
 			}
-			BindObject(ObjectCellID, Obj);
+			BindObject(ObjectCellID, Obj, Handler);
 
-			const FVersePredictsManagedObjectHandler* Handler =
-				Header.ManagedContext ? Node.Module._ManagedObjectHandlers.Find(Header.ManagedContext) : nullptr;
 			if (Handler && Handler->ClientSetObjectID)
 			{
 				DeferSetManagedObjectID(ObjectCellID, Obj);
@@ -3472,55 +3490,302 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		}
 	}
 
-	virtual FString GetReferencerName() const override { return TEXT("VersePredictsModule::Client"); }
-
-	TOptional<FVersePredictsFunction> PredictsFuncFromFuncID(FVersePredictsID FuncID)
-	{
 #if WITH_VERSE_BPVM
-		const FPredictsCell* Cell = Node.Cells.Find(FuncID);
-		if (!Cell)
-		{
-			return NullOpt;
-		}
-
-		UObject* Obj = Node.FindObjectWithID(Cell->Func.SelfID);
-		if (!IsBoundObjectUsable(Obj, Cell->Func.SelfID))
-		{
-			return NullOpt;
-		}
-
-		if (UFunction* Function = CachedFunctions.FindFunction(Node.Cells, FuncID, Obj->GetClass()))
-		{
-			return {FVersePredictsFunction{Node.NodeID, Obj, Function}};
-		}
-
-#else
-		unimplemented();
-#endif
-
-		return NullOpt;
-	}
-
-	void ForEachPredictsFuncInContext(
-		FVersePredictsID Context, const TFunction<void(FVersePredictsFunction& Func)>& LoopBody)
+	/**
+	 * Clears Self and Function in every entry of CallsByContext once a class's function map changed, so each entry looks its
+	 * function up again on next use.
+	 */
+	void ForgetCallsIfFunctionMapsChanged()
 	{
-		const TArray<FVersePredictsID>* FuncIDs = Node.FuncIDsByContext.Find(Context);
-		if (!FuncIDs)
+		uint32 Generation = 0;
+		UE_AUTORTFM_OPEN
+		{
+			Generation = UClass::FunctionMapGeneration.load(std::memory_order_relaxed);
+		};
+		if (LIKELY(Generation == CallsFunctionMapGeneration))
 		{
 			return;
 		}
-		for (FVersePredictsID FuncID : *FuncIDs)
+
+		CallsFunctionMapGeneration = Generation;
+		for (auto& [Context, Calls] : CallsByContext)
 		{
-			TOptional<FVersePredictsFunction> Func = PredictsFuncFromFuncID(FuncID);
-			if (!Func)
+			for (FPredictsCall& Call : Calls)
 			{
-				PREDICTS_LOG(VeryVerbose, Node.NodeID, "skip invocation of %ls; wrong context or invalid Self",
-					*DebugStr(FuncID));
+				Call.Self.Reset();
+				Call.Function = nullptr;
+			}
+		}
+	}
+
+	/** Points Call at Bound, the object bound to the Object cell with ID Call.SelfID, and looks up the function to call on it. */
+	FORCENOINLINE void ResolveCall(FPredictsCall& Call, const TWeakObjectPtr<UObject>& Bound)
+	{
+		Call.Self = Bound;
+		Call.Function = nullptr;
+
+		UObject* Self = Bound.Get();
+		if (!Self || Call.SelfID.Kind() != EPredictsKind::Object)
+		{
+			return;
+		}
+
+		UClass* SelfClass = Self->GetClass();
+		const FVersePredictsID FuncNameStringID = Node.Cells.FindChecked(Call.FuncID).Func.FuncNameStringID;
+		const FName FuncName{StringCast<TCHAR>(*StringCellValue(Node.Cells, FuncNameStringID)).Get()};
+		UFunction* Function = FVerseFunctionRef::FindFunction(SelfClass, FuncName);
+		if (!Function)
+		{
+			return;
+		}
+#if !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
+		if (!CastChecked<UVerseClass>(SelfClass)->CanMemberFunctionBeCalledFromPredicts(FuncName))
+		{
+			return;
+		}
+#endif
+
+		// CallWithFloat writes the parameter at offset 0.
+		check(CastFieldChecked<FProperty>(Function->ChildProperties)->GetOffset_ForUFunction() == 0);
+		Call.Function = Function;
+	}
+
+	/**
+	 * Returns the object to call Call.Function on, or null when the function can't be called now.
+	 * Looks the function up again only when the Object cell with ID Call.SelfID is bound to an object other than Call.Self.
+	 * The caller has checked the connection context that Context and NetConnection come from.
+	 */
+	UObject* FindUsableSelf(FPredictsCall& Call, UObject* Context, UNetConnection* NetConnection)
+	{
+		if (!ObjectRelevancy.IsRelevant(Call.SelfID))
+		{
+			return nullptr;
+		}
+
+		const FPredictsCell* SelfCell = Node.Cells.Find(Call.SelfID);
+		if (!SelfCell)
+		{
+			return nullptr;
+		}
+		if (!SelfCell->Object.Obj.HasSameIndexAndSerialNumber(Call.Self))
+		{
+			ResolveCall(Call, SelfCell->Object.Obj);
+		}
+
+		if (!Call.Function)
+		{
+			return nullptr;
+		}
+		UObject* Self = Call.Self.Get();
+		if (!Self || !IsBoundObjectAccepted(Self, Call.SelfID, SelfCell->Object.ManagedHandler, Context, NetConnection))
+		{
+			return nullptr;
+		}
+		return Self;
+	}
+
+	// CallWithFloat and CallWithValue are not inlined: the parameters are on the stack, and the stack must be released
+	// after each call, not when the caller's loop ends.
+
+	/** Calls Function, whose parameter is a float and which has no return value, on Self. */
+	FORCENOINLINE static void CallWithFloat(UObject* Self, UFunction* Function, double Argument, const verse::FExecutionContext& ExecContext)
+	{
+		char* const Parms = static_cast<char*>(FMemory_Alloca_Aligned(Function->ParmsSize, Function->GetMinAlignment()));
+		check(Parms != nullptr);
+		if (Function->ParmsSize != sizeof(double))
+		{
+			FMemory::Memzero(Parms, Function->ParmsSize);
+		}
+		*reinterpret_cast<double*>(Parms) = Argument;
+
+		_Verse_Private___::InvokeInternal(ExecContext, Self, Function, Parms);
+	}
+
+	/** Calls Function on Self with Argument converted to the type of its parameter. An uninitialized or empty-tuple Argument passes nothing. */
+	FORCENOINLINE static void CallWithValue(UObject* Self, UFunction* Function, const FVerseValue& Argument, const verse::FExecutionContext& ExecContext)
+	{
+		FProperty* ArgProperty = CastFieldChecked<FProperty>(Function->ChildProperties);
+		char* const Parms = static_cast<char*>(FMemory_Alloca_Aligned(Function->ParmsSize, Function->GetMinAlignment()));
+		check(Parms != nullptr);
+		FMemory::Memzero(Parms, Function->ParmsSize);
+		_Verse_Private___::FPropertyInContainerGuard ArgGuard(ArgProperty, Parms);
+		TOptional<_Verse_Private___::FPropertyInContainerGuard> ReturnGuard;
+		if (Function->ReturnValueOffset != MAX_uint16)
+		{
+			if (FProperty* ReturnProperty = Function->GetReturnProperty())
+			{
+				ReturnGuard.Emplace(ReturnProperty, Parms);
+			}
+		}
+
+		if (Argument.IsInitialized() && !UE::VersePredicts::Private::IsEmptyTupleType(Argument.GetType()))
+		{
+			void* ArgDest = Parms + ArgProperty->GetOffset_ForUFunction();
+			if (CastField<FVerseDynamicProperty>(ArgProperty))
+			{
+				*static_cast<UE::FDynamicallyTypedValue*>(ArgDest) = Argument.GetDynamicallyTypedValue();
+			}
+			else
+			{
+				UE::Verse::FRuntimeType& ArgType = UE::Verse::GetRuntimeTypeFromProperty(ArgProperty);
+				ArgType.DestroyValue(ArgDest);
+				ArgType.InitializeValueFrom(ArgDest, &Argument.GetDynamicallyTypedValue(), UE::Verse::FRuntimeTypeDynamic::Get());
+			}
+		}
+
+		_Verse_Private___::InvokeInternal(ExecContext, Self, Function, Parms);
+	}
+
+	/**
+	 * Calls each function of Calls that can be called now with Argument, in order, inside one client execution scope.
+	 * ArgumentType is double or FVerseValue.
+	 * ShouldInvoke is asked with each function's Self, and a function is skipped when it returns false.
+	 * A tripped circuit breaker stops the loop; an abort or runtime error stops only the function that raised it.
+	 */
+	template <typename ArgumentType, typename ShouldInvokeType>
+	void InvokeCalls(TArrayView<FPredictsCall> Calls, const ArgumentType& Argument, ShouldInvokeType&& ShouldInvoke)
+	{
+		UObject* Context = nullptr;
+		AVersePredictsClientConnection* Conn = nullptr;
+		if (Calls.IsEmpty() || !IsConnectionContextValid(Context, Conn))
+		{
+			return;
+		}
+		if (CircuitBreaker.IsTripped())
+		{
+			return;
+		}
+
+		ForgetCallsIfFunctionMapsChanged();
+		UNetConnection* const NetConnection = Conn->GetNetConnection();
+		TOptional<verse::FContentScopeGuard> ContentScopeGuard;
+		TOptional<verse::FScopedClientPredictsContext> PredictsContext;
+		TOptional<verse::FExecutionContext> ExecContext;
+
+		for (FPredictsCall& Call : Calls)
+		{
+			if (CircuitBreaker.IsTripped())
+			{
+				break;
+			}
+
+			UObject* const Self = FindUsableSelf(Call, Context, NetConnection);
+			if (!Self || !ShouldInvoke(Self))
+			{
 				continue;
 			}
 
-			LoopBody(*Func);
+			if (!PredictsContext.IsSet())
+			{
+				TSharedRef<verse::FContentScope> Scope = VerseScope().ToSharedRef();
+				if (!Scope->ShouldExecuteCodeWithThisScope())
+				{
+					break;
+				}
+				ContentScopeGuard.Emplace(Scope);
+				PredictsContext.Emplace(Node.NodeID, *ContentScopeGuard);
+				if (!PredictsContext->CanExecute())
+				{
+					break;
+				}
+				ExecContext.Emplace(verse::FExecutionContext::GetActiveContext());
+			}
+			else
+			{
+				if (!PredictsContext->PrepareNextCallInBatch())
+				{
+					break;
+				}
+				if (!ContentScopeGuard->GetActiveScope()->ShouldExecuteCodeWithThisScope())
+				{
+					// A runtime error in an earlier function terminated the scope. The remaining functions run in a new one.
+					ContentScopeGuard.Reset();
+					if (CircuitBreaker.IsTripped())
+					{
+						break;
+					}
+					TSharedRef<verse::FContentScope> Scope = VerseScope().ToSharedRef();
+					ContentScopeGuard.Emplace(Scope);
+				}
+			}
+
+			// The function can invoke this context again, and that can rewrite Call. Nothing reads Call once the call starts.
+			++Stats.NumInvokes;
+			if constexpr (std::is_same_v<ArgumentType, double>)
+			{
+				if (Call.Function->ReturnValueOffset == MAX_uint16 && CastField<FDoubleProperty>(Call.Function->ChildProperties))
+				{
+					CallWithFloat(Self, Call.Function, Argument, *ExecContext);
+				}
+				else
+				{
+					CallWithValue(Self, Call.Function, FVerseValue{Argument}, *ExecContext);
+				}
+			}
+			else
+			{
+				CallWithValue(Self, Call.Function, Argument, *ExecContext);
+			}
 		}
+	}
+
+	bool DebugTryInvokeFunc(FVersePredictsID FuncID)
+	{
+		const FPredictsCell* Cell = FuncID.Kind() == EPredictsKind::Function ? Node.Cells.Find(FuncID) : nullptr;
+		UObject* Context = nullptr;
+		AVersePredictsClientConnection* Conn = nullptr;
+		if (!Cell || !IsConnectionContextValid(Context, Conn))
+		{
+			return false;
+		}
+
+		ForgetCallsIfFunctionMapsChanged();
+		FPredictsCall Call{FuncID, Cell->Func.SelfID};
+		if (!FindUsableSelf(Call, Context, Conn->GetNetConnection()))
+		{
+			return false;
+		}
+
+		InvokeCalls(MakeArrayView(&Call, 1), FVerseValue{FVerseValue::EConstruct::UninitializedValue}, [](UObject*) { return true; });
+		return true;
+	}
+#endif
+
+	virtual FString GetReferencerName() const override { return TEXT("VersePredictsModule::Client"); }
+
+	void ForEachPredictsFuncInContext(
+		FVersePredictsID Context, TFunctionRef<void(UObject* SelfObject)> LoopBody)
+	{
+		TArray<FPredictsCall>* Calls = CallsByContext.Find(Context);
+		if (!Calls)
+		{
+			return;
+		}
+
+#if WITH_VERSE_BPVM
+		UObject* ContextOuter = nullptr;
+		AVersePredictsClientConnection* Conn = nullptr;
+		if (!IsConnectionContextValid(ContextOuter, Conn))
+		{
+			return;
+		}
+
+		ForgetCallsIfFunctionMapsChanged();
+		UNetConnection* const NetConnection = Conn->GetNetConnection();
+		for (FPredictsCall& Call : *Calls)
+		{
+			UObject* const Self = FindUsableSelf(Call, ContextOuter, NetConnection);
+			if (!Self)
+			{
+				PREDICTS_LOG(VeryVerbose, Node.NodeID, "skip %ls; wrong context or invalid Self", *DebugStr(Call.FuncID));
+				continue;
+			}
+
+			LoopBody(Self);
+		}
+#else
+		unimplemented();
+#endif
 	}
 
 	void OnConnectionReady(UWorld* World, AVersePredictsClientConnection* InConnection)
@@ -3536,19 +3801,10 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		Connection->ClientPendingUpdate = &PendingUpdate;
 	}
 
-	TOptional<FVersePredictsFunction> DebugFindPredictsFunc(FVersePredictsID FuncID)
-	{
-		if (FuncID.Kind() != EPredictsKind::Function)
-		{
-			return NullOpt;
-		}
-		return PredictsFuncFromFuncID(FuncID);
-	}
-
 	int32 NumPredictsFuncsInContext(FVersePredictsID Context)
 	{
-		const TArray<FVersePredictsID>* FuncIDs = Node.FuncIDsByContext.Find(Context);
-		return FuncIDs ? FuncIDs->Num() : 0;
+		const TArray<FPredictsCall>* Calls = CallsByContext.Find(Context);
+		return Calls ? Calls->Num() : 0;
 	}
 
 	void AbortCurrentContext()
@@ -3604,10 +3860,10 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			false /* not repeating */);
 #else
 		// in non-engine (test) builds there is no FTimerManager; enqueue a thunk that
-		// fires on the next RunPendingNextTickThunks pass and self-cancels by checking
+		// fires on the next RunPendingTickThunks pass and self-cancels by checking
 		// whether its PendingTimers entry is still present.
 		Timer.Handle.Handle = ++Node.NextTestTimerHandle;
-		Node.CallAfterNextTick(SecondsBeforeFire, [ModulePtr, Timer, Func = ::MoveTemp(Func)]()
+		Node.CallAfterDelay(SecondsBeforeFire, [ModulePtr, Timer, Func = ::MoveTemp(Func)]()
 		{
 			FClientState* ClientState = ModulePtr->_Clients.Get(Timer.Node);
 			if (ClientState && ClientState->Node.PendingTimers.Remove(Timer) > 0)
@@ -3667,7 +3923,10 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 		RepContext.Cells = &Node.Cells;
 		RepContext.ClientObjectRelevancy = &ObjectRelevancy;
-		RepContext.ClientFuncIDsByContext = &Node.FuncIDsByContext;
+		RepContext.ClientAddFuncCell = [this](FVersePredictsID FuncID, const FPredictsCell::FFunc& Func)
+		{
+			AddFuncCell(FuncID, Func);
+		};
 
 		RepContext.ClientOnFuncCellsApplied = [this](const TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>>& FuncCells)
 		{
@@ -3713,9 +3972,9 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 				FVersePredictsManagedObjectClient Info{
 					Outer, NetConn, Node.NodeID,
 					FMemoryReader{Header.ManagedID ? *Header.ManagedID : EmptyManagedID}};
-				FVersePredictsManagedObjectHandler& Handler =
-					Node.Module._ManagedObjectHandlers.FindChecked(Header.ManagedContext);
-				Handler.ClientSetObjectID(Obj, Info);
+				const FVersePredictsManagedObjectHandler* Handler = Node.Module.FindManagedObjectHandler(Header.ManagedContext);
+				check(Handler);
+				Handler->ClientSetObjectID(Obj, Info);
 			});
 	}
 };
@@ -3942,10 +4201,10 @@ void IVersePredictsModule::StartupModule()
 	ResetAllDataAndCallbacks();
 	verse::FPredictsContextDelegates::IsRunnable.BindLambda(
 		[this](const UObject* WorldContext) { return IsRunnable(WorldContext); });
-	verse::FPredictsContextDelegates::GetClientExecutionTimeRemaining.BindLambda([this](FVersePredictsNode Node)
+	verse::FPredictsContextDelegates::CanClientExecute.BindLambda([this](FVersePredictsNode Node)
 	{
 		const FClientState* Client = FindClient(Node);
-		return Client ? Client->CircuitBreaker.RemainingExecutionTime() : 0.0;
+		return Client && !Client->CircuitBreaker.IsTripped();
 	});
 	verse::FPredictsContextDelegates::EndClientExecution.BindLambda([this](FVersePredictsNode Node, double ElapsedExecutionSeconds)
 	{
@@ -3957,11 +4216,13 @@ void IVersePredictsModule::StartupModule()
 				ElapsedExecutionSeconds = TestEnv::ClientExecutionTimeOverrideSeconds;
 			}
 #endif
-			if (Client->CircuitBreaker.EndExecution(ElapsedExecutionSeconds))
-			{
-				Client->ReportCircuitBreakerTrip(nullptr, EClientCircuitBreakerTripReason::ExecutionFailures);
-			}
+			Client->CircuitBreaker.EndExecution(ElapsedExecutionSeconds);
 		}
+	});
+	verse::FPredictsContextDelegates::OnClientExecutionStalled.BindLambda([this](FVersePredictsNode Node)
+	{
+		FClientState* Client = FindClient(Node);
+		return Client && Client->OnExecutionStall();
 	});
 	verse::FPredictsContextDelegates::IsClientCircuitBreakerTripped.BindLambda([this](const UWorld* World)
 	{
@@ -4074,8 +4335,9 @@ void IVersePredictsModule::ShutdownModule()
 	Verse::FPredictsMutation::SetFieldChangedHandler(nullptr);
 #endif
 	verse::FPredictsContextDelegates::IsRunnable.Unbind();
-	verse::FPredictsContextDelegates::GetClientExecutionTimeRemaining.Unbind();
+	verse::FPredictsContextDelegates::CanClientExecute.Unbind();
 	verse::FPredictsContextDelegates::EndClientExecution.Unbind();
+	verse::FPredictsContextDelegates::OnClientExecutionStalled.Unbind();
 	verse::FPredictsContextDelegates::IsClientCircuitBreakerTripped.Unbind();
 	verse::FPredictsContextDelegates::GetClientCircuitBreakerState.Unbind();
 	FCoreDelegates::OnBeginFrame.Remove(_ClientExecutionOnBeginFrameCallbackHandle);
@@ -4259,7 +4521,7 @@ void IVersePredictsModule::ServerUnregisterPredictsFunc(FVersePredictsID FuncID)
 }
 
 void IVersePredictsModule::ClientForEachPredictsFuncInContext(
-	FVersePredictsNode Node, FVersePredictsID Context, const TFunction<void(FVersePredictsFunction& Func)>& LoopBody)
+	FVersePredictsNode Node, FVersePredictsID Context, TFunctionRef<void(UObject* SelfObject)> LoopBody)
 {
 	if (Node.IsClient() && Context.IsValid())
 	{
@@ -4268,6 +4530,49 @@ void IVersePredictsModule::ClientForEachPredictsFuncInContext(
 		RETURN_UNLESS(IsRunnable(ClientState->WorldContext.Get()));
 		ClientState->ForEachPredictsFuncInContext(Context, LoopBody);
 	}
+}
+
+template <typename ArgumentType, typename ShouldInvokeType>
+bool IVersePredictsModule::ClientInvokePredictsFuncs(const UObject* ContextObject, const ArgumentType& Argument, ShouldInvokeType&& ShouldInvoke)
+{
+	RETURN_UNLESS(Verse::CVarPredictsEnabled.GetValueOnAnyThread(), false);
+	const FVersePredictsNode* Node = ContextObject ? _NodeFromObject.Find(ContextObject) : nullptr;
+	if (!Node || !Node->IsClient())
+	{
+		return false;
+	}
+	FClientState* ClientState = FindClient(*Node);
+	const FVersePredictsID* Context = ClientState ? ClientState->Node.IDFromObject.Find(ContextObject) : nullptr;
+	if (!Context || !Context->IsValid())
+	{
+		return false;
+	}
+#if WITH_VERSE_BPVM
+	if (IsRunnable(ClientState->WorldContext.Get()))
+	{
+		if (TArray<FPredictsCall>* Calls = ClientState->CallsByContext.Find(*Context))
+		{
+			ClientState->InvokeCalls(*Calls, Argument, ShouldInvoke);
+		}
+	}
+	return true;
+#else
+	PREDICTS_DIE("ClientInvokePredictsFuncsInContext is not implemented on VerseVM clients.");
+	return false;
+#endif
+}
+
+bool IVersePredictsModule::ClientInvokePredictsFuncsInContext(const UObject* ContextObject, const FVerseValue& Argument)
+{
+	return ClientInvokePredictsFuncs(ContextObject, Argument, [](UObject*) { return true; });
+}
+
+bool IVersePredictsModule::ClientInvokePredictsFuncsInContext(
+	const UObject* ContextObject,
+	double Argument,
+	TFunctionRef<bool(UObject* SelfObject)> ShouldInvoke)
+{
+	return ClientInvokePredictsFuncs(ContextObject, Argument, ShouldInvoke);
 }
 
 int32 IVersePredictsModule::ClientNumPredictsFuncsInContext(FVersePredictsNode Node, FVersePredictsID Context)
@@ -4338,19 +4643,28 @@ void IVersePredictsModule::ClientRemovePredictsFuncRegistrationListener(
 	}
 }
 
-TOptional<FVersePredictsFunction> IVersePredictsModule::DebugClientFindPredictsFunc(FVersePredictsID FuncID)
+bool IVersePredictsModule::DebugClientTryInvokeFunc(FVersePredictsID FuncID)
 {
 #if WITH_ENGINE
 	unimplemented();
-	return NullOpt;
-#else
+	return false;
+#elif WITH_VERSE_BPVM
 	const FVersePredictsNode Node = FVersePredictsNode{TestEnv::NodeID};
 
-	RETURN_UNLESS(IsRunnable(nullptr), {});
-	ENSURE_OR_RETURN(Node.IsClient(), {});
+	RETURN_UNLESS(IsRunnable(nullptr), false);
+	ENSURE_OR_RETURN(Node.IsClient(), false);
 
-	return GetOrCreateClient(Node)->DebugFindPredictsFunc(FuncID);
+	return GetOrCreateClient(Node)->DebugTryInvokeFunc(FuncID);
+#else
+	PREDICTS_DIE("DebugClientTryInvokeFunc is not implemented on VerseVM clients.");
+	return false;
 #endif
+}
+
+double PredictsHooks::ClientExecutionTimeRemaining(FVersePredictsNode ClientNode)
+{
+	const IVersePredictsModule::FClientState* Client = GVersePredictsModule ? GVersePredictsModule->FindClient(ClientNode) : nullptr;
+	return Client ? Client->CircuitBreaker.RemainingExecutionTime() : 0.0;
 }
 
 FVersePredictsID IVersePredictsModule::ServerRegisterObject(const UWorld* World, UObject* Obj)
@@ -4558,19 +4872,19 @@ static void FlushPendingPredictsWrites()
 }
 #endif
 
-void IVersePredictsModule::DebugCallAfterNextTick(FVersePredictsNode NodeID, float Delay, TFunction<void()> Func)
+void IVersePredictsModule::DebugCallAfterDelay(FVersePredictsNode NodeID, float Delay, TFunction<void()> Func)
 {
-	NodeState(NodeID).CallAfterNextTick(Delay, MoveTemp(Func));
+	NodeState(NodeID).CallAfterDelay(Delay, MoveTemp(Func));
 }
 
-bool IVersePredictsModule::DebugCallPendingNextTickFunctions()
+bool IVersePredictsModule::DebugCallPendingTickFunctions()
 {
 #if WITH_ENGINE
 	unimplemented();
 	return false;
 #else
 	FlushPendingPredictsWrites();
-	return NodeState(FVersePredictsNode{TestEnv::NodeID}).RunPendingNextTickThunks();
+	return NodeState(FVersePredictsNode{TestEnv::NodeID}).RunPendingTickThunks();
 #endif
 }
 
@@ -4617,6 +4931,19 @@ bool IVersePredictsModule::DebugServerIsKnownClient(int32 NodeID)
 void IVersePredictsModule::DebugRemoveClientWithID(int32 NodeID)
 {
 	Server()->Rep()->GetClientPlayer(FVersePredictsNode{NodeID})->MarkAsGarbage();
+}
+
+bool IVersePredictsModule::DebugServerIsObjectFieldDirty(UObject* Obj, const FAnsiString& FieldName)
+{
+#if !WITH_ENGINE
+	FlushPendingPredictsWrites();
+#endif
+
+	FServerState* ServerState = Server();
+	const FVersePredictsID* ObjectCellID = ServerState->Node.IDFromObject.Find(Obj);
+	const TMap<FAnsiString, VersePredictsNet::FNodeSet>* Fields = ObjectCellID ? ServerState->DirtyCells.DirtyFields.Find(*ObjectCellID) : nullptr;
+	const VersePredictsNet::FNodeSet* Nodes = Fields ? Fields->Find(FieldName) : nullptr;
+	return Nodes && !Nodes->IsEmpty();
 }
 
 FVersePredictsID IVersePredictsModule::ObjectIdOf(const UObject* Obj, FVersePredictsNode* OutNode)
@@ -4854,6 +5181,16 @@ FNodeState* IVersePredictsModule::FindNodeState(FVersePredictsNode NodeID)
 	return Client ? &Client->Node : nullptr;
 }
 
+const FVersePredictsManagedObjectHandler* IVersePredictsModule::FindManagedObjectHandler(uint32 ManagedContext) const
+{
+	if (!ManagedContext)
+	{
+		return nullptr;
+	}
+	const TUniquePtr<FVersePredictsManagedObjectHandler>* Found = _ManagedObjectHandlers.Find(ManagedContext);
+	return Found ? Found->Get() : nullptr;
+}
+
 void IVersePredictsModule::WithManagedObjectHandler(
 	const FString& Context,
 	TFunction<void(FVersePredictsManagedObjectHandler&)> ConfigFunc)
@@ -4863,7 +5200,12 @@ void IVersePredictsModule::WithManagedObjectHandler(
 	//	   CityHash32 (instead of eg. GetTypeHash, which is not stable in that sense)
 	const FTCHARToUTF8 ContextUTF8{*Context};
 	const uint32 ContextHash = CityHash32(ContextUTF8.Get(), ContextUTF8.Length());
-	FVersePredictsManagedObjectHandler& Handler = _ManagedObjectHandlers.FindOrAdd(ContextHash);
+	TUniquePtr<FVersePredictsManagedObjectHandler>& HandlerSlot = _ManagedObjectHandlers.FindOrAdd(ContextHash);
+	if (!HandlerSlot)
+	{
+		HandlerSlot = MakeUnique<FVersePredictsManagedObjectHandler>();
+	}
+	FVersePredictsManagedObjectHandler& Handler = *HandlerSlot;
 	Handler.Name = Context;
 	UE_LOGF(LogVersePredicts, Log, "config managed context `%ls` (hash: %u)", *Context, ContextHash);
 	ConfigFunc(Handler);
@@ -4959,81 +5301,6 @@ void IVersePredictsModule::OnClientConnectionReady(FVersePredictsNode CallerNode
 	FClientState* ClientState = GetOrCreateClient(CallerNodeID);
 	ClientState->Stats = CarriedStats;
 	ClientState->OnConnectionReady(World, Connection);
-}
-
-FVersePredictsFunction::FVersePredictsFunction(FVersePredictsNode InNode, UObject* InSelfObject, UFunction* InFunction)
-	: Node{InNode}, SelfObject{InSelfObject}, Function{InFunction}
-{
-}
-
-#if WITH_VERSE_BPVM
-namespace UE::VersePredicts::Private
-{
-	static bool IsEmptyTupleType(const UE::Verse::FRuntimeType& Type)
-	{
-		// Tuple types are interned, so kind and element count identify the empty tuple.
-		return Type.Kind == UE::Verse::FRuntimeType::EKind::Tuple
-			&& static_cast<const UE::Verse::FRuntimeTypeTuple&>(Type).NumElements() == 0;
-	}
-}
-#endif
-
-void FVersePredictsFunction::Invoke(const FVerseValue& Argument)
-{
-#if WITH_VERSE_BPVM
-	if (!(ensure(Node.IsClient()) && ensure(Function)))
-	{
-		return;
-	}
-
-	IVersePredictsModule::FClientState* Client = VersePredicts().FindClient(Node);
-	RETURN_UNLESS(Client);
-	RETURN_UNLESS(VersePredicts().IsRunnable(Client->WorldContext.Get()));
-
-	TSharedRef<verse::FContentScope> Scope = Client->VerseScope().ToSharedRef();
-	if (!Scope->ShouldExecuteCodeWithThisScope())
-	{
-		return;
-	}
-
-	verse::FContentScopeGuard ContentScopeGuard{Scope};
-	verse::FScopedClientPredictsContext PredictsContext{Node, ContentScopeGuard};
-	if (!PredictsContext.CanExecute())
-	{
-		return;
-	}
-
-	FProperty* ArgProperty = CastFieldChecked<FProperty>(Function->ChildProperties);
-	char* const Buffer =
-		static_cast<char*>(FMemory_Alloca_Aligned(Function->ParmsSize, ArgProperty->GetMinAlignment()));
-	check(nullptr != Buffer); // although this can "never be null", this assert exists in order to
-	                          // satisfy the static analyzer that subsequent touches of this pointer
-	                          // don't invoke UB
-	FMemory::Memzero(Buffer, Function->ParmsSize);
-	_Verse_Private___::FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
-
-	if (Argument.IsInitialized() && !UE::VersePredicts::Private::IsEmptyTupleType(Argument.GetType()))
-	{
-		void* ArgDest = Buffer + ArgProperty->GetOffset_ForUFunction();
-		if (CastField<FVerseDynamicProperty>(ArgProperty))
-		{
-			*static_cast<UE::FDynamicallyTypedValue*>(ArgDest) = Argument.GetDynamicallyTypedValue();
-		}
-		else
-		{
-			UE::Verse::FRuntimeType& ExpectedArgType = UE::Verse::GetRuntimeTypeFromProperty(ArgProperty);
-			ExpectedArgType.DestroyValue(ArgDest);
-			ExpectedArgType.InitializeValueFrom(
-				ArgDest, &Argument.GetDynamicallyTypedValue(), UE::Verse::FRuntimeTypeDynamic::Get());
-		}
-	}
-
-	++Client->Stats.NumInvokes;
-	_Verse_Private___::InvokeInternal(
-		verse::FExecutionContext::GetActiveContext(), SelfObject, Function, Buffer);
-#else
-	PREDICTS_DIE("FVersePredictsFunction is not implemented on VerseVM clients.");
-#endif
 }
 
 IVersePredictsModule& VersePredicts()
@@ -5235,7 +5502,7 @@ void PredictsHooks::OnClientConnectionReady(FVersePredictsNode CallerNode, AVers
 	GVersePredictsModule->OnClientConnectionReady(CallerNode, Connection);
 }
 
-void PredictsHooks::CallAfterNextTick(float Delay, FVersePredictsNode NodeID, TFunction<void()> Func)
+void PredictsHooks::CallAfterDelay(float Delay, FVersePredictsNode NodeID, TFunction<void()> Func)
 {
 	if (!GVersePredictsModule)
 	{
@@ -5246,7 +5513,7 @@ void PredictsHooks::CallAfterNextTick(float Delay, FVersePredictsNode NodeID, TF
 	{
 		return;
 	}
-	NodePtr->CallAfterNextTick(Delay, ::MoveTemp(Func));
+	NodePtr->CallAfterDelay(Delay, ::MoveTemp(Func));
 }
 
 void PredictsHooks::RemoveStaleClients(VersePredictsNet::FNodeSet DeadNodes)

@@ -2,10 +2,12 @@
 #pragma once
 
 #include "HAL/IConsoleManager.h"
+#include "Misc/CoreMisc.h"
 
 namespace Verse
 {
-VERSENATIVE_API extern TAutoConsoleVariable<bool> CVarLogEpicAuthoredVerseAPICalls; // Reports Verse API from live VKPlay sessions to our data warehouse
+VERSENATIVE_API extern bool GLogEpicAuthoredVerseAPICalls; // Reports Verse API from live VKPlay sessions to our data warehouse
+VERSENATIVE_API extern FAutoConsoleVariableRef CVarLogEpicAuthoredVerseAPICalls;
                                                                                     
 VERSENATIVE_API extern TAutoConsoleVariable<bool> CVarCheckWorldContextForVerseTasks;
 VERSENATIVE_API extern TAutoConsoleVariable<bool> CVarCheckAutoRTFMForTaskGroups;
@@ -15,7 +17,14 @@ VERSENATIVE_API extern TAutoConsoleVariable<int> CVarPredictsEnabled;
 VERSENATIVE_API extern TAutoConsoleVariable<float> CVarPredictsClientLoadRetryDelaySeconds;
 
 VERSENATIVE_API extern TAutoConsoleVariable<float> CVarPredictsClientPerTickBudgetSeconds;
-VERSENATIVE_API extern TAutoConsoleVariable<int32> CVarPredictsClientCallMaxLoopIterations;
+VERSENATIVE_API extern float GPredictsClientHangThresholdSeconds;
+VERSENATIVE_API extern FAutoConsoleVariableRef CVarPredictsClientHangThresholdSeconds;
+VERSENATIVE_API extern int32 GPredictsClientCallMaxLoopIterations;
+VERSENATIVE_API extern FAutoConsoleVariableRef CVarPredictsClientCallMaxLoopIterations;
+#if WITH_VERSE_BPVM && !DO_BLUEPRINT_GUARD
+VERSENATIVE_API extern int32 GPredictsClientCallMaxRecursionDepth;
+VERSENATIVE_API extern FAutoConsoleVariableRef CVarPredictsClientCallMaxRecursionDepth;
+#endif
 
 VERSENATIVE_API extern TAutoConsoleVariable<float> CVarPredictsCircuitBreakerCapacity;
 VERSENATIVE_API extern TAutoConsoleVariable<float> CVarPredictsCircuitBreakerLeakRate;

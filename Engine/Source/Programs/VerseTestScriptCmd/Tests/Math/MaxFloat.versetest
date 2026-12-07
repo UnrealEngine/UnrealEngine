@@ -35,3 +35,8 @@ assert { Max(-Inf, -Inf) = -Inf }
 assert { Max(Inf, 1.0) = Inf }
 assert { Max(1.0, Inf) = Inf }
 assert { Max(Inf, Inf) = Inf }
+
+# Signed zero is not observable
+assert { Max(-0.0, 0.0) = 0.0 and 1.0 / Max(-0.0, 0.0) = Inf }
+assert { Max(0.0, -0.0) = 0.0 and 1.0 / Max(0.0, -0.0) = Inf }
+assert { Max(-1.0, -0.0) = 0.0 and 1.0 / Max(-1.0, -0.0) = Inf }

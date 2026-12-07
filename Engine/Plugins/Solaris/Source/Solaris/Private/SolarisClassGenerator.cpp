@@ -3388,7 +3388,10 @@ FProperty* FSolClassGenerator::FindPropertyForDataDef(const uLang::CDataDefiniti
 	while (true)
 	{
 		const FSolarisScopeBindingData* ClassBindingData = FindBindingDataForScope(Scope);
-		check(ClassBindingData);
+		if (!ClassBindingData || !ClassBindingData->UEObject)
+		{
+			return nullptr;
+		}
 		if (FProperty* Property = FindPropertyForDataDef(DataDef, ClassBindingData))
 		{
 			return Property;

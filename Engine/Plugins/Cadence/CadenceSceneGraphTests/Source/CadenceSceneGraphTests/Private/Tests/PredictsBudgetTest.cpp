@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Cadence.SceneGraph.PredictsBudget: against the real predicts circuit breaker, a <predicts> handler of a known cost that every resim step
-// re-runs stays inside the per-tick budget with the budget-driven resim on (no drop, an empty bucket) and fills the bucket with it off.
+// re-runs stays inside the per-tick budget with the budget-driven resim on, and never fills the breaker's bucket even when crossing the per-tick budget.
 
 #include "PredictsTimeoutProbe.h"
 
@@ -280,8 +280,8 @@ void FPredictsBudgetTest::Define()
 			TestTrue(FString::Printf(TEXT("no tick spent the whole budget (%s)"), *Describe(On)), On.HighestSpentMs < static_cast<double>(BudgetSeconds) * 1000.0);
 		});
 
-		/** A budget the head step alone nearly spends: every resim stops until the cap, then one runs through, crosses the budget and hands the breaker its drop. */
-		It("with the stops capped at cadence.Perf.MaxBudgetDeferFrames, a resim that can never fit runs through every third frame and the breaker trips later than without the budget", [this]()
+		/** A budget the head step alone nearly spends: every resim stops until the cap, then one runs through without filling the breaker's bucket. */
+		It("with the stops capped at cadence.Perf.MaxBudgetDeferFrames, a resim that can never fit runs through every third frame without filling the breaker's bucket", [this]()
 		{
 			Fixture.CVars.SetString(TEXT("Verse.Predicts.ClientPerTickBudgetSeconds"), *FString::SanitizeFloat(TightBudgetSeconds));
 			Fixture.CVars.SetInt(TEXT("cadence.Perf.UsePredictsBudget"), 1);
@@ -290,13 +290,13 @@ void FPredictsBudgetTest::Define()
 			const FJudged Capped = Judge();
 			AddInfo(FString::Printf(TEXT("PREDICTSBUDGET|capped|%s"), *Describe(Capped)));
 			TestTrue(FString::Printf(TEXT("resims stopped for the budget (%s)"), *Describe(Capped)), Capped.Stopped > 0);
-			TestTrue(FString::Printf(TEXT("past the cap a resim ran into the budget and recorded a drop (%s)"), *Describe(Capped)), Capped.Drops > 0 && Capped.HighestLevel > 0.0);
-			/** One drop in three frames at most against one a frame without the budget: ten drops take at least 28 judged ticks here against about 10. */
-			TestTrue(FString::Printf(TEXT("the breaker tripped no sooner than judged tick 25, or not at all (%s)"), *Describe(Capped)), !Capped.bTripped || Capped.TripTick >= 25);
+			TestTrue(FString::Printf(TEXT("past the cap resims ran through (%s)"), *Describe(Capped)), Capped.Resims > Capped.Stopped);
+			TestEqual(FString::Printf(TEXT("no step recorded a drop without a stall (%s)"), *Describe(Capped)), static_cast<int64>(Capped.Drops), static_cast<int64>(0));
+			TestTrue(FString::Printf(TEXT("the breaker's bucket stayed empty (%s)"), *Describe(Capped)), Capped.HighestLevel <= 0.0 && !Capped.bTripped);
 		});
 
-		/** The default: a resim the budget cannot fit runs on, the breaker skips what it will not pay for, the drop is recorded, and the resim reaches the head, so the depth stays at the lag instead of growing with stops. */
-		It("without the stops, a resim that cannot fit runs on to the head, records its drop and keeps the depth at the lag", [this]()
+		/** Without the stops, a resim the budget cannot fit runs on to the head without filling the breaker's bucket and keeps the depth at the lag instead of growing with stops. */
+		It("without the stops, a resim that cannot fit runs on to the head without filling the breaker's bucket and keeps the depth at the lag", [this]()
 		{
 			Fixture.CVars.SetString(TEXT("Verse.Predicts.ClientPerTickBudgetSeconds"), *FString::SanitizeFloat(TightBudgetSeconds));
 			Fixture.CVars.SetInt(TEXT("cadence.Perf.UsePredictsBudget"), 1);
@@ -306,19 +306,20 @@ void FPredictsBudgetTest::Define()
 			AddInfo(FString::Printf(TEXT("PREDICTSBUDGET|ranon|%s"), *Describe(RanOn)));
 			TestTrue(FString::Printf(TEXT("the resims ran (%s)"), *Describe(RanOn)), RanOn.Resims > 0 && RanOn.ResimFrames > 0);
 			TestEqual(FString::Printf(TEXT("no resim stopped (%s)"), *Describe(RanOn)), static_cast<int64>(RanOn.Stopped), static_cast<int64>(0));
-			TestTrue(FString::Printf(TEXT("the steps that crossed the budget recorded drops (%s)"), *Describe(RanOn)), RanOn.Drops > 0);
+			TestEqual(FString::Printf(TEXT("no step recorded a drop without a stall (%s)"), *Describe(RanOn)), static_cast<int64>(RanOn.Drops), static_cast<int64>(0));
+			TestTrue(FString::Printf(TEXT("the breaker's bucket stayed empty (%s)"), *Describe(RanOn)), RanOn.HighestLevel <= 0.0 && !RanOn.bTripped);
 			TestTrue(FString::Printf(TEXT("the depth stayed at the lag: under 12 frames a resim on average (%s)"), *Describe(RanOn)), RanOn.Resims > 0 && static_cast<double>(RanOn.ResimFrames) / static_cast<double>(RanOn.Resims) < 12.0);
 		});
 
-		It("without the predicts budget, the same handler re-run frame by frame fills the breaker's bucket", [this]()
+		It("without the predicts budget, a non-stalling handler re-run frame by frame crosses the per-tick budget without filling the breaker's bucket", [this]()
 		{
 			Fixture.CVars.SetInt(TEXT("cadence.Perf.UsePredictsBudget"), 0);
 			Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.Enable"), 0);
 			const FJudged Off = Judge();
 			AddInfo(FString::Printf(TEXT("PREDICTSBUDGET|off|%s"), *Describe(Off)));
-			TestTrue(FString::Printf(TEXT("the resims ran before the breaker could trip (%s)"), *Describe(Off)), Off.Resims > 0);
-			TestTrue(FString::Printf(TEXT("the breaker recorded drops (%s)"), *Describe(Off)), Off.HighestLevel > 0.0 || Off.bTripped);
-			TestTrue(FString::Printf(TEXT("the breaker tripped within 20 judged ticks, a drop a frame (%s)"), *Describe(Off)), Off.bTripped && Off.TripTick <= 20);
+			TestTrue(FString::Printf(TEXT("the resims ran (%s)"), *Describe(Off)), Off.Resims > 0);
+			TestTrue(FString::Printf(TEXT("the tick spend crossed the per-tick budget (%s)"), *Describe(Off)), Off.HighestSpentMs >= static_cast<double>(BudgetSeconds) * 1000.0);
+			TestTrue(FString::Printf(TEXT("the breaker's bucket stayed empty and never tripped (%s)"), *Describe(Off)), Off.HighestLevel <= 0.0 && !Off.bTripped);
 		});
 
 		/** ResimSpread against the real breaker: the slices end before the step the budget cannot pay, so the lagged frames are resimulated over several ticks. */

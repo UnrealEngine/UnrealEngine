@@ -1,5 +1,6 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
+using { /Verse.org/Tests/VerseTestScriptCmd }
 using{/Verse.org/Tests/VerseTestScriptCmd/FloatConstants};
 
 # Some constants.
@@ -361,3 +362,65 @@ assert { Round[-0.5]=0 }
 assert { Round[1.5]=2 }
 assert { Round[0.5]=0 }
 assert { Int[-1.5]=-1 }
+
+assert { Sgn(-10) = -1 and Sgn(0) = 0 and Sgn(10) = 1 }
+assert { Sgn(-0.0) = 0.0 and 1.0 / Sgn(-0.0) = Inf }
+assert { Clamp(NaN, -1.0, 1.0) = NaN }
+assert { Clamp(0.0, NaN, 1.0) = NaN }
+assert { Clamp(0.0, -1.0, NaN) = NaN }
+assert { Clamp(NaN, NaN, 1.0) = NaN }
+
+assert:
+    FunctionReportUtils.BeginFunctionReport()
+    Clamp(5, -2, 2) = 2
+    Clamp(5.0, -2.0, 2.0) = 2.0
+    Min(1, 2) = 1
+    Max(1, 2) = 2
+    Min(1.0, 2.0) = 1.0
+    Max(1.0, 2.0) = 2.0
+    Sqrt(4.0) = 2.0
+    Sin(0.0) = 0.0
+    Cos(0.0) = 1.0
+    ArcTan(0.0) = 0.0
+    ArcTan(0.0, 1.0) = 0.0
+    Pow(2.0, 3.0) = 8.0
+    Exp(0.0) = 1.0
+    Ln(1.0) = 0.0
+    Log(2.0, 4.0) = 2.0
+    Lerp(0.0, 4.0, 0.5) = 2.0
+    Sgn(5) = 1
+    Sgn(5.0) = 1.0
+    FunctionReportUtils.GetReportedCallCountInScope("Clamp(:int,:int,:int)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.GetReportedCallCountInScope("Sqrt(:float)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.GetReportedCallCountInScope("Sin(:float)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.GetReportedCallCountInScope("Cos(:float)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.GetReportedCallCountInScope("ArcTan(:float)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.GetReportedCallCountInScope("ArcTan(:float,:float)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.GetReportedCallCountInScope("Pow(:float,:float)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.GetReportedCallCountInScope("Exp(:float)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.GetReportedCallCountInScope("Lerp(:float,:float,:float)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.EndFunctionReport()
+
+bp_vm_only {
+assert:
+    FunctionReportUtils.BeginFunctionReport()
+    Clamp(5.0, -2.0, 2.0) = 2.0
+    Min(1, 2) = 1
+    Max(1, 2) = 2
+    Min(1.0, 2.0) = 1.0
+    Max(1.0, 2.0) = 2.0
+    Log(2.0, 4.0) = 2.0
+    Sgn(5) = 1
+    Sgn(5.0) = 1.0
+    FunctionReportUtils.GetReportedCallCountInScope("Clamp(:float,:float,:float)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.GetReportedCallCountInScope("Min(:int,:int)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.GetReportedCallCountInScope("Max(:int,:int)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.GetReportedCallCountInScope("Min(:float,:float)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.GetReportedCallCountInScope("Max(:float,:float)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.GetReportedCallCountInScope("Log(:float,:float)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.GetReportedCallCountInScope("Ln(:float)", "/Verse.org/Verse") = 0
+    FunctionReportUtils.GetReportedCallCountInScope("Sgn(:int)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.GetReportedCallCountInScope("Sgn(:float)", "/Verse.org/Verse") = 1
+    FunctionReportUtils.EndFunctionReport()
+}
+

@@ -22,7 +22,7 @@ struct PredictsHooks
 	static void ClientForEachStreamConnection(const UNetConnection& ParentConnection, TFunctionRef<void(AVersePredictsClientConnection&)> Func);
 #endif
 	static void OnClientConnectionReady(FVersePredictsNode CallerNode, AVersePredictsClientConnection* Connection);
-	static void CallAfterNextTick(float Delay, FVersePredictsNode NodeID, TFunction<void()> Func);
+	static void CallAfterDelay(float Delay, FVersePredictsNode NodeID, TFunction<void()> Func);
 	static void RemoveStaleClients(VersePredictsNet::FNodeSet DeadNodes);
 	static void PreReplication(VersePredictsNet::FReplicationContext& RepContext);
 	static void PostReplication(VersePredictsNet::FReplicationContext& RepContext);
@@ -39,6 +39,7 @@ struct PredictsHooks
 	static void ClientOnServerRearm(FVersePredictsNode ClientNode, AVersePredictsClientConnection& Connection);
 	/** Client: the server didn't cut ClientNode off for its reported trip, so its circuit breaker reset is its own. */
 	static void ClientResetOwnCircuitBreaker(FVersePredictsNode ClientNode);
+	static double ClientExecutionTimeRemaining(FVersePredictsNode ClientNode);
 	/** Whether World runs a vkedit session, where a network trip only logs. */
 	static bool IsVkEditWorld(const UWorld* World);
 	/** Server: forgets what each of Nodes still has to be sent and its relevancy, as for a client that left, while keeping the nodes allocated. */

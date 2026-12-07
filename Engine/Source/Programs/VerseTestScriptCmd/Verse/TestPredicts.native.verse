@@ -164,6 +164,10 @@ TestPredictsNativeCompatibility<public> := module:
 
 TestPredictsClientExecution<public> := module:
     WaitInClientExecution<public><native>(Seconds:float)<predicts>:void
+    # Shifts the active script timer backward by Seconds without sleeping.
+    AdvanceClientExecutionTime<public><native>(Seconds:float)<predicts>:void
+    # Signals Event outside any active FContentScopeGuard, matching engine tick and input dispatch.
+    SignalEventOutsideContentScope<public><native>(Event:any)<transacts>:void
 
 TestPredictsClientErrorReport<public> := module:
     ResetClientErrorReport<public><native>()<transacts>:void

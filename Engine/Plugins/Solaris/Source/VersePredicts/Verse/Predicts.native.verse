@@ -24,6 +24,7 @@ PredictsDebugFindObjectID<epic_internal><native>(Obj:any)<transacts><decides>:in
 PredictsDebugGetObjectSeq<epic_internal><native>(Obj:any)<transacts><decides>:int
 PredictsDebugGetObjectGen<epic_internal><native>(Obj:any)<transacts><decides>:int
 PredictsDebugFindObject<epic_internal><native>(ObjectID:int)<decides><transacts>:any
+PredictsDebugIsObjectFieldDirty<epic_internal><native>(Obj:any, FieldName:string)<transacts><decides>:void
 
 PredictsDebugNameObject<epic_internal><native>(Obj:any, Name:string)<transacts><decides>:void
 PredictsDebugFindObjectNamed<epic_internal><native>(Name:string)<transacts><decides>:any
@@ -32,9 +33,10 @@ PredictsDebugNameID<epic_internal><native>(ID:int, Name:string)<transacts>:void
 PredictsDebugFindNamedID<epic_internal><native>(Name:string)<transacts><decides>:int
 
 PredictsDebugReplicateToClients<epic_internal><native>()<transacts>:void
-PredictsDebugCallPendingNextTickFunctions<epic_internal><native>()<transacts>:void
+PredictsDebugCallPendingTickFunctions<epic_internal><native>()<transacts>:void
 PredictsDebugUseReachabilityBasedReplication<epic_internal><native>()<transacts>:void
 PredictsDebugSetClientExecutionLimits<epic_internal><native>(FrameBudgetSeconds:float, MaxLoopIterations:int)<transacts>:void
+PredictsDebugSetClientHangThresholdSeconds<epic_internal><native>(Seconds:float)<transacts>:void
 # charges every client call and coroutine resume `Seconds` against the frame budget instead of its wall time;
 # a negative value restores wall-time charging
 PredictsDebugSetClientExecutionTimeOverride<epic_internal><native>(Seconds:float)<transacts>:void

@@ -116,6 +116,8 @@ inline FVersePredictsID HeaderCellIDFrom(FVersePredictsID ObjectCellID)
 	return FVersePredictsID{EPredictsKind::ObjectHeader, ObjectCellID.Seq(), ObjectCellID.Gen()};
 }
 
+struct FVersePredictsManagedObjectHandler;
+
 union FPredictsCell
 {
 	struct FObjectHeader
@@ -128,6 +130,7 @@ union FPredictsCell
 	struct FObject
 	{
 		TWeakObjectPtr<UObject> Obj;
+		const FVersePredictsManagedObjectHandler* ManagedHandler{nullptr};
 	};
 
 	struct FFunc
@@ -159,6 +162,7 @@ union FPredictsCell
 	{
 		static_assert(std::is_trivially_copyable_v<FPredictsCell>);
 		static_assert(std::is_trivially_destructible_v<FPredictsCell>);
+		static_assert(sizeof(FObject) <= sizeof(FObjectHeader));
 	}
 
 	FObjectHeader		ObjectHeader;
@@ -273,23 +277,6 @@ struct FVersePredictsManagedObjectHandler
 	FString Name;
 };
 
-class FVersePredictsFunction
-{
-public:
-	FVersePredictsFunction() = default;
-	explicit FVersePredictsFunction(FVersePredictsNode Node, UObject* SelfObject, UFunction* Function);
-
-	VERSEPREDICTS_API void Invoke(const FVerseValue& Argument);
-
-	/// The Verse object the function is bound to.
-	UObject* GetSelfObject() const { return SelfObject; }
-
-private:
-	FVersePredictsNode Node;
-	UObject* SelfObject{nullptr};
-	UFunction* Function{nullptr};
-};
-
 /// Delivered to consumers of `ClientAddPredictsFuncRegistrationListener` when a new
 /// `<predicts>` function cell arrives on the client for a subscribed context object.
 struct FPredictsFuncRegistration
@@ -331,7 +318,7 @@ struct FVersePredictsServerStats
 	/** Function cells created by `<predicts>` subscriptions, and objects first registered. */
 	uint64 NumFuncCellsRegistered = 0;
 	uint64 NumObjectsRegistered = 0;
-	/** Times a `<predicts>` field was marked dirty for replication; BPVM marks on reads through PredictsGetVar as well as on writes. */
+	/** Times a `<predicts>` field was marked dirty for replication. */
 	uint64 NumFieldDirtyMarks = 0;
 	/** Per-client payloads that carried state, relevancy changes or dead objects, and the bytes handed to the transport: the client RPC's packets (compressed payload and OOB chunks with their framing), or over data streams the definitions payloads plus the field sections of packets sent. The client's BytesReceived counts the same bytes. */
 	uint64 NumPayloads = 0;

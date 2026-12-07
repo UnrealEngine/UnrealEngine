@@ -16,6 +16,9 @@ class USolarisMathLibrary_Bool : public UObject
 	GENERATED_BODY()
 
 public:
+	UFUNCTION() static bool PredicateEqual(bool LHS, bool RHS) { return LHS == RHS; }
+	UFUNCTION() static bool PredicateNotEqual(bool LHS, bool RHS) { return LHS != RHS; }
+
 	UFUNCTION(CustomThunk) static /*TOptional<T>*/void Query(/*T LHS, T RHS*/);
 	DECLARE_FUNCTION(execQuery);
 };
@@ -58,6 +61,7 @@ public:
 	DECLARE_FUNCTION(execSubtractEquals);
 	DECLARE_FUNCTION(execMultiplyEquals);
 	
+	UFUNCTION() static bool PredicateGreater(int64 LHS, int64 RHS) { return LHS > RHS; }
 	UFUNCTION() static bool PredicateGreaterEqual(int64 LHS, int64 RHS) { return LHS >= RHS; }
 	UFUNCTION() static bool PredicateLess(int64 LHS, int64 RHS) { return LHS < RHS; }
 	UFUNCTION() static bool PredicateEqual(int64 LHS, int64 RHS) { return LHS == RHS; }
@@ -121,6 +125,13 @@ public:
 	DECLARE_FUNCTION(execMultiplyEquals);
 	DECLARE_FUNCTION(execDivideEquals);
 
+	UFUNCTION() static bool PredicateGreater(double LHS, double RHS) { return uLang::CMath::FloatGreater(LHS, RHS); }
+	UFUNCTION() static bool PredicateGreaterEqual(double LHS, double RHS) { return uLang::CMath::FloatGreaterEqual(LHS, RHS); }
+	UFUNCTION() static bool PredicateLess(double LHS, double RHS) { return uLang::CMath::FloatLess(LHS, RHS); }
+	UFUNCTION() static bool PredicateEqual(double LHS, double RHS) { return uLang::CMath::FloatEqual(LHS, RHS); }
+	UFUNCTION() static bool PredicateLessEqual(double LHS, double RHS) { return uLang::CMath::FloatLessEqual(LHS, RHS); }
+	UFUNCTION() static bool PredicateNotEqual(double LHS, double RHS) { return !uLang::CMath::FloatEqual(LHS, RHS); }
+
 	UFUNCTION(CustomThunk) static /*TOptional<double>*/void Greater(double LHS, double RHS);
 	UFUNCTION(CustomThunk) static /*TOptional<double>*/void GreaterEqual(double LHS, double RHS);
 	UFUNCTION(CustomThunk) static /*TOptional<double>*/void Less(double LHS, double RHS);
@@ -145,6 +156,23 @@ public:
 	DECLARE_FUNCTION(execBitsToFloat);
 };
 
+
+UCLASS()
+class USolarisMathLibrary_Enum : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION() static bool PredicateEqual(uint8 LHS, uint8 RHS) { return LHS == RHS; }
+	UFUNCTION() static bool PredicateNotEqual(uint8 LHS, uint8 RHS) { return LHS != RHS; }
+	UFUNCTION() static bool PredicateEqualChar32(int32 LHS, int32 RHS) { return LHS == RHS; }
+	UFUNCTION() static bool PredicateNotEqualChar32(int32 LHS, int32 RHS) { return LHS != RHS; }
+
+	UFUNCTION(CustomThunk) static /*TOptional<UE::FDynamicallyTypedValue>*/void Equal(UEnum* Enum, uint8 LHS, uint8 RHS);
+	UFUNCTION(CustomThunk) static /*TOptional<UE::FDynamicallyTypedValue>*/void NotEqual(UEnum* Enum, uint8 LHS, uint8 RHS);
+	DECLARE_FUNCTION(execEqual);
+	DECLARE_FUNCTION(execNotEqual);
+};
 
 UCLASS()
 class USolarisMathLibrary_String : public UObject

@@ -35,23 +35,7 @@ static FString StepStringConst(FFrame& Stack)
 	return FString::ConstructFromPtrSize(reinterpret_cast<const char*>(StringStart), ByteLen);
 }
 
-namespace
-{
-struct FMapReference
-{
-	const FMapProperty* Property;
-	void* Address;
-};
-}
-
-static FMapReference StepMap(FFrame& Stack)
-{
-	Stack.MostRecentProperty = nullptr;
-	Stack.StepCompiledIn<FMapProperty>(nullptr);
-	void* MapAddress = Stack.MostRecentPropertyAddress;
-	FMapProperty* MapProperty = CastField<FMapProperty>(Stack.MostRecentProperty);
-	return {MapProperty, MapAddress};
-}
+using FMapOperand = TReferenceOperand<FMapProperty>;
 
 static FDefaultConstructedPropertyElement StepKey(FFrame& Stack, const FMapProperty* MapProperty)
 {
@@ -94,14 +78,19 @@ static void CallImpl(FFrame& Stack, const FMapProperty* MapProperty, void* Map, 
 	}
 }
 
-static void RefCallImpl(FFrame& Stack, const FMapProperty* MapProperty, void* Map, void* Key, void* Result)
+static void RefCallImpl(FFrame& Stack, const FMapOperand& Map, void* Key, void* Result, bool bInsertIfMissing)
 {
-	check(Result)
-	FScriptMapHelper MapHelper(MapProperty, Map);
+	check(Result);
+	if (Map.RaiseRuntimeErrorIfInvalid())
+	{
+		return;
+	}
+	const FMapProperty* MapProperty = Map.Property;
+	FScriptMapHelper MapHelper(MapProperty, Map.Address);
 	FReferencePropertyHelper ResultHelper;
 
 #if WITH_VERSE_BPVM
-	if (auto* Proxy = CVerseClassVarProxy::FindProxyOf(Map))
+	if (auto* Proxy = CVerseClassVarProxy::FindProxyOf(Map.Address))
 	{
 		Proxy->AppendArg(MapProperty->KeyProp, Key);
 		Proxy->SetResultTypeReferenceTo(MapProperty->ValueProp);
@@ -114,38 +103,24 @@ static void RefCallImpl(FFrame& Stack, const FMapProperty* MapProperty, void* Ma
 	}
 #endif
 
-	uint8* Value = MapHelper.FindValueFromHash(Key);
-	Stack.MostRecentPropertyAddress = Value;
-	ResultHelper.Set(Result, MapProperty->ValueProp, Value);
-}
-
-static void CompletelyAssignedRefCallImpl(FFrame& Stack, const FMapProperty* MapProperty, void* Map, void* Key, void* Result)
-{
-	FScriptMapHelper MapHelper(MapProperty, Map);
-	FReferencePropertyHelper ResultHelper;
-
-#if WITH_VERSE_BPVM
-	if (auto* Proxy = CVerseClassVarProxy::FindProxyOf(Map))
+	int32 PairIndex = MapHelper.FindMapPairIndexFromHash(Key);
+	if (PairIndex < 0 && bInsertIfMissing)
 	{
-		Proxy->AppendArg(MapProperty->KeyProp, Key);
-		Proxy->SetResultTypeReferenceTo(MapProperty->ValueProp);
-		Stack.MostRecentPropertyAddress = Proxy->GetResultAddress();
-
-		Proxy->MapTo(Result);
-		ResultHelper.Set(Result, MapProperty->ValueProp, Stack.MostRecentPropertyAddress);
-
-		return;
+		MapHelper.FindOrAdd(Key);
+		Verse::Stm::MapPropertyAdd(MapProperty, Map.Address, Key, Stack.Node == MapProperty->Owner.ToUObject());
+		PairIndex = MapHelper.FindMapPairIndexFromHash(Key);
 	}
-#endif
-
-	void* Value = MapHelper.FindValueFromHash(Key);
-	if (!Value)
+	if (PairIndex >= 0)
 	{
-		Value = MapHelper.FindOrAdd(Key);
-		Verse::Stm::MapPropertyAdd(MapProperty, Map, Key, Stack.Node == MapProperty->Owner.ToUObject());
+		uint8* Value = MapHelper.GetValuePtr(PairIndex);
+		Stack.MostRecentPropertyAddress = Value;
+		ResultHelper.SetElement(Result, Map.Reference, MapProperty, Map.Address, MapProperty->ValueProp, Value, PairIndex);
 	}
-	Stack.MostRecentPropertyAddress = reinterpret_cast<uint8*>(Value);
-	ResultHelper.Set(Result, MapProperty->ValueProp, Value);
+	else
+	{
+		Stack.MostRecentPropertyAddress = nullptr;
+		ResultHelper.Set(Result, MapProperty->ValueProp, nullptr);
+	}
 }
 
 DEFINE_FUNCTION(USolarisWeakMapLibrary::execType)
@@ -163,7 +138,7 @@ DEFINE_FUNCTION(USolarisWeakMapLibrary::execType)
 
 DEFINE_FUNCTION(USolarisWeakMapLibrary::execCall)
 {
-	FMapReference Map = StepMap(Stack);
+	const FMapOperand Map = FMapOperand::Step(Stack);
 	if (!Map.Property)
 	{
 		check(Stack.bAbortingExecution);
@@ -180,7 +155,7 @@ DEFINE_FUNCTION(USolarisWeakMapLibrary::execCall)
 
 DEFINE_FUNCTION(USolarisWeakMapLibrary::execRefCall)
 {
-	FMapReference Map = StepMap(Stack);
+	const FMapOperand Map = FMapOperand::Step(Stack);
 	if (!Map.Property)
 	{
 		check(Stack.bAbortingExecution);
@@ -191,13 +166,13 @@ DEFINE_FUNCTION(USolarisWeakMapLibrary::execRefCall)
 	P_FINISH;
 
 	P_NATIVE_BEGIN;
-	RefCallImpl(Stack, Map.Property, Map.Address, KeyElement.GetObjAddress(), RESULT_PARAM);
+	RefCallImpl(Stack, Map, KeyElement.GetObjAddress(), RESULT_PARAM, /*bInsertIfMissing*/ false);
 	P_NATIVE_END;
 }
 
 DEFINE_FUNCTION(USolarisWeakMapLibrary::execCompletelyAssignedRefCall)
 {
-	FMapReference Map = StepMap(Stack);
+	const FMapOperand Map = FMapOperand::Step(Stack);
 	if (!Map.Property)
 	{
 		check(Stack.bAbortingExecution);
@@ -208,13 +183,13 @@ DEFINE_FUNCTION(USolarisWeakMapLibrary::execCompletelyAssignedRefCall)
 	P_FINISH;
 
 	P_NATIVE_BEGIN;
-	CompletelyAssignedRefCallImpl(Stack, Map.Property, Map.Address, KeyElement.GetObjAddress(), RESULT_PARAM);
+	RefCallImpl(Stack, Map, KeyElement.GetObjAddress(), RESULT_PARAM, /*bInsertIfMissing*/ true);
 	P_NATIVE_END;
 }
 
 DEFINE_FUNCTION(USolarisWeakMapLibrary::execPersistentVarCall)
 {
-	FMapReference Map = StepMap(Stack);
+	const FMapOperand Map = FMapOperand::Step(Stack);
 	if (!Map.Property)
 	{
 		check(Stack.bAbortingExecution);
@@ -242,7 +217,7 @@ DEFINE_FUNCTION(USolarisWeakMapLibrary::execPersistentVarRefCall)
 {
 	FString VersePath = StepStringConst(Stack);
 	FString RelativeVersePath = StepStringConst(Stack);
-	FMapReference Map = StepMap(Stack);
+	const FMapOperand Map = FMapOperand::Step(Stack);
 	if (!Map.Property)
 	{
 		check(Stack.bAbortingExecution);
@@ -257,7 +232,7 @@ DEFINE_FUNCTION(USolarisWeakMapLibrary::execPersistentVarRefCall)
 	IVersePersistentVarWeakMapKey* Key = Cast<IVersePersistentVarWeakMapKey>(KeyObj);
 	if (Key && Key->IsValidWeakMapKey())
 	{
-		RefCallImpl(Stack, Map.Property, Map.Address, &KeyObj, RESULT_PARAM);
+		RefCallImpl(Stack, Map, &KeyObj, RESULT_PARAM, /*bInsertIfMissing*/ false);
 		Verse::Stm::PersistentVarUpdated(VersePath, RelativeVersePath, Map.Property, Map.Address, KeyObj);
 	}
 	else
@@ -271,7 +246,7 @@ DEFINE_FUNCTION(USolarisWeakMapLibrary::execCompletelyAssignedPersistentVarRefCa
 {
 	FString VersePath = StepStringConst(Stack);
 	FString RelativeVersePath = StepStringConst(Stack);
-	FMapReference Map = StepMap(Stack);
+	const FMapOperand Map = FMapOperand::Step(Stack);
 	if (!Map.Property)
 	{
 		check(Stack.bAbortingExecution);
@@ -286,7 +261,7 @@ DEFINE_FUNCTION(USolarisWeakMapLibrary::execCompletelyAssignedPersistentVarRefCa
 	IVersePersistentVarWeakMapKey* Key = Cast<IVersePersistentVarWeakMapKey>(KeyObj);
 	if (Key && Key->IsValidWeakMapKey())
 	{
-		CompletelyAssignedRefCallImpl(Stack, Map.Property, Map.Address, &KeyObj, RESULT_PARAM);
+		RefCallImpl(Stack, Map, &KeyObj, RESULT_PARAM, /*bInsertIfMissing*/ true);
 		Verse::Stm::PersistentVarUpdated(VersePath, RelativeVersePath, Map.Property, Map.Address, KeyObj);
 	}
 	else

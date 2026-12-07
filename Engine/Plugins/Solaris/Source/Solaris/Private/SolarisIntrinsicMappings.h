@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#if WITH_VERSE_BPVM
+#if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
 #include "CoreMinimal.h"
+#include "AutoRTFM/Defines.h"
+#include "IVerseNativeModule.h"
 #include "Templates/SharedPointer.h"
 #include "Containers/Map.h"
 
@@ -16,10 +18,11 @@ namespace SolarisIntrinsicMappings
 		TMap<const uLang::CFunction*, UFunction*> DefaultFunctionMap;
 		TMap<const uLang::CFunction*, UFunction*> ArrayFunctionMap;
 		TMap<const uLang::CFunction*, UFunction*> StringFunctionMap;
+		IVerseNativeModule::FExtraIntrinsicMap ExtraFunctionMap;
 
 		UFunction* LookupSemanticUnrealFunction(const uLang::CFunction* SemanticFunction, const uLang::CTypeBase* ContextType) const;
 	};
 
 	AUTORTFM_DISABLE FSemanticFunctionMap MakeSemanticToUnrealFunctionMap(const uLang::CSemanticProgram& Program);
 }
-#endif // WITH_VERSE_BPVM
+#endif // WITH_VERSE_COMPILER && WITH_VERSE_BPVM

@@ -3,7 +3,21 @@
 #include "Component.h"
 #include "Entity.h"
 #include "EntityTestUtils.h"
+#include "EntityVerseEngineSubsystem.h"
+#include "IVerseNativeModule.h"
 #include "Misc/AutomationTest.h"
+#include "TransformEntityComponent.h"
+#include "Utils/ContentScopeRepository.h"
+#include "VerseFunctionReport.h"
+#include "VersePredictsContext.h"
+
+#if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
+#include "VerseInteropTypes.h"
+#include "uLang/Semantics/SemanticClass.h"
+#include "uLang/Semantics/SemanticFunction.h"
+#include "uLang/Semantics/SemanticProgram.h"
+#include "uLang/Semantics/Signature.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "EntityTest"
 
@@ -872,6 +886,130 @@ namespace FEntityTest
 
 				ENTITY_TEST_TRUE(TEXT("Expecting the component to stay hidden after being added again as public without being removed first"), !IsVisibleComponent(Entity, Comp1, VerseCaller.GetPath()));
 			});
+		});
+
+		Describe("TransformIntrinsics", [this]()
+		{
+			It("ExecutesVerseTransformIntrinsicsAndReportsServerCalls", [this]()
+			{
+				ENTITY_VERSE_API_TEST_HARNESS
+				FEntityAutomationAccess::NotifyInitialize(Entity, World);
+				FEntityAutomationAccess::NotifyAddedToScene(Entity, World);
+				FEntityAutomationAccess::NotifyBeginSimulation(Entity);
+
+				verse::transform_intrinsic_test_component* Probe = NewObject<verse::transform_intrinsic_test_component>(Entity);
+				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Probe}));
+
+#if WITH_SERVER_CODE
+				TGuardValue<bool> GuardLogEpicCalls(Verse::GLogEpicAuthoredVerseAPICalls, true);
+				FVerseFunctionReport& Report = FVerseFunctionReport::GetRuntime();
+				Report.EmptyFunctionReport();
+				ON_SCOPE_EXIT
+				{
+					Report.EmptyFunctionReport();
+				};
+
+				auto&& GetSceneGraphCount = [&Report](FName Name) -> int64
+				{
+					const FName Qualifier(TEXT("/Verse.org/SceneGraph"));
+					for (const FFunctionReport& Entry : Report.GetFunctionReport())
+					{
+						if (Entry.FunctionData.Qualifier == Qualifier && Entry.FunctionData.Name == Name)
+						{
+							return Entry.NumCalls;
+						}
+					}
+					return 0;
+				};
+#endif
+
+				{
+					verse::simulation_entity* SimulationEntity = ASimulationEntity::GetSimulationEntity(World, World->PersistentLevel);
+					UContentScopeRepository::FScopeGuard ContentScope(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), SimulationEntity);
+					verse::FExecutionContext Context = verse::FExecutionContext::GetActiveContext();
+
+					const TIfNoRuntimeError<double> DirectResult = Probe->SetAndReadGlobalForward(Context, Entity, 125.0);
+					ENTITY_TEST_TRUE(TEXT("SetAndReadGlobalForward succeeded"), DirectResult.IsSet());
+					ENTITY_TEST_NEARLYEQUAL(TEXT("Direct intrinsic SetGlobalTransform and GetGlobalTransform"), DirectResult.GetValue(), 125.0);
+
+					const TIfNoRuntimeError<double> VoidValueResult = Probe->SetGlobalAsVoidValue(Context, Entity, 200.0);
+					ENTITY_TEST_TRUE(TEXT("SetGlobalAsVoidValue succeeded"), VoidValueResult.IsSet());
+					ENTITY_TEST_NEARLYEQUAL(TEXT("Void-valued SetGlobalTransform in local and stack positions"), VoidValueResult.GetValue(), 205.0);
+				}
+
+#if WITH_SERVER_CODE
+				ENTITY_TEST_EQUAL(TEXT("Server GetGlobalTransform calls are reported"), GetSceneGraphCount(TEXT("operator'.GetGlobalTransform'(:entity,:tuple())")), int64(2));
+				ENTITY_TEST_EQUAL(TEXT("Server SetGlobalTransform calls are reported"), GetSceneGraphCount(TEXT("operator'.SetGlobalTransform'(:entity,:transform)")), int64(3));
+
+				{
+					TGuardValue<FVersePredictsNode> GuardClientContext(verse::GetTLSPredictsClientContextNodeID(), FVersePredictsNode{1});
+					UEntityTransformIntrinsics::GetGlobalTransform(Entity);
+					UEntityTransformIntrinsics::SetGlobalTransform(Entity, FVTransform{});
+				}
+
+				ENTITY_TEST_EQUAL(TEXT("Client predicts GetGlobalTransform is not reported"), GetSceneGraphCount(TEXT("operator'.GetGlobalTransform'(:entity,:tuple())")), int64(2));
+				ENTITY_TEST_EQUAL(TEXT("Client predicts SetGlobalTransform is not reported"), GetSceneGraphCount(TEXT("operator'.SetGlobalTransform'(:entity,:transform)")), int64(3));
+#endif
+			});
+
+#if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
+			It("BindsOnlyGlobalTransformExtensionMethods", [this]()
+			{
+				AutoRTFM::Open([this]()
+				{
+					uLang::CSemanticProgram Program;
+					Program.PopulateCoreAPI();
+
+					uLang::CModule* VerseOrg = Program.FindDefinitionByVersePath<uLang::CModule>("/Verse.org");
+					ENTITY_TEST_NOT_NULL(TEXT("/Verse.org module exists"), VerseOrg);
+
+					const uLang::TSRef<uLang::CModule> SpatialMath = VerseOrg->RegisterModule(Program.GetSymbols()->AddChecked("SpatialMath"));
+					VerseOrg->AddRegisteredDefinition(SpatialMath);
+					const uLang::CClass& TransformType = SpatialMath->CreateClass(Program.GetSymbols()->AddChecked("transform"), nullptr, {}, uLang::EClassKind::Struct);
+
+					const uLang::TSRef<uLang::CModule> SceneGraph = VerseOrg->RegisterModule(Program.GetSymbols()->AddChecked("SceneGraph"));
+					VerseOrg->AddRegisteredDefinition(SceneGraph);
+					const uLang::CClass& EntityType = SceneGraph->CreateClass(Program.GetSymbols()->AddChecked("entity"), nullptr);
+
+					auto&& MethodSymbol = [&Program](const char* MethodName) -> uLang::CSymbol
+					{
+						const uLang::CSymbol Base = Program.GetSymbols()->AddChecked(MethodName);
+						return Program.GetSymbols()->AddChecked(Program._IntrinsicSymbols.MakeExtensionFieldOpName(Base));
+					};
+					auto&& AddMethod = [&Program, &SceneGraph](uLang::CSymbol Name, const uLang::CTypeBase& Params, const uLang::CTypeBase& ReturnType) -> uLang::CFunction*
+					{
+						const uLang::TSRef<uLang::CFunction> Function = SceneGraph->CreateFunction(Name);
+						Function->_Signature.SetFunctionType(&Program.GetOrCreateFunctionType(Params, ReturnType));
+						return Function.Get();
+					};
+
+					const uLang::CTupleType& EntityEmpty = Program.GetOrCreateTupleType({ &EntityType, &Program._EmptyTupleType });
+					const uLang::CTupleType& EntityTransform = Program.GetOrCreateTupleType({ &EntityType, &TransformType });
+
+					const uLang::CFunction* GetGlobal = AddMethod(MethodSymbol("GetGlobalTransform"), EntityEmpty, TransformType);
+					const uLang::CFunction* SetGlobal = AddMethod(MethodSymbol("SetGlobalTransform"), EntityTransform, Program._voidType);
+					const uLang::CFunction* GetLocal = AddMethod(MethodSymbol("GetLocalTransform"), EntityEmpty, TransformType);
+					const uLang::CFunction* SetLocal = AddMethod(MethodSymbol("SetLocalTransform"), EntityTransform, Program._voidType);
+
+					IVerseNativeModule::FExtraIntrinsicMap Bindings;
+					IVerseNativeModule::Get().AddExtraIntrinsics(Program, Bindings);
+
+					const IVerseNativeModule::FExtraIntrinsic GetGlobalBinding = Bindings.FindRef(GetGlobal);
+					ENTITY_TEST_EQUAL(TEXT("GetGlobalTransform binds to UEntityTransformIntrinsics::GetGlobalTransform"),
+						GetGlobalBinding.Function,
+						UEntityTransformIntrinsics::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UEntityTransformIntrinsics, GetGlobalTransform)));
+					ENTITY_TEST_TRUE(TEXT("GetGlobalTransform defaults bMayWriteState to true"), GetGlobalBinding.bMayWriteState);
+
+					const IVerseNativeModule::FExtraIntrinsic SetGlobalBinding = Bindings.FindRef(SetGlobal);
+					ENTITY_TEST_EQUAL(TEXT("SetGlobalTransform binds to UEntityTransformIntrinsics::SetGlobalTransform"),
+						SetGlobalBinding.Function,
+						UEntityTransformIntrinsics::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UEntityTransformIntrinsics, SetGlobalTransform)));
+					ENTITY_TEST_TRUE(TEXT("SetGlobalTransform defaults bMayWriteState to true"), SetGlobalBinding.bMayWriteState);
+					ENTITY_TEST_FALSE(TEXT("GetLocalTransform is not bound"), Bindings.Contains(GetLocal));
+					ENTITY_TEST_FALSE(TEXT("SetLocalTransform is not bound"), Bindings.Contains(SetLocal));
+				});
+			});
+#endif
 		});
 	}
 } // FEntityTest

@@ -4,6 +4,7 @@
 #include "Modules/ModuleManager.h"
 #include "VerseNativeCVars.h"
 #include "VersePredictsContext.h"
+#include "VersePredictsModuleHooks.h"
 #include "VersePredictsNetTypes.h"
 #include "VerseString.h"
 #include "VerseVM/VVMContentScope.h"
@@ -187,6 +188,11 @@ void PredictsDebugSetClientExecutionLimits(double FrameBudgetSeconds, int64 MaxL
 	Verse::CVarPredictsClientCallMaxLoopIterations->Set(static_cast<int32>(MaxLoopIterations), ECVF_SetByCode);
 }
 
+void PredictsDebugSetClientHangThresholdSeconds(double Seconds)
+{
+	Verse::CVarPredictsClientHangThresholdSeconds->Set(static_cast<float>(Seconds), ECVF_SetByCode);
+}
+
 void PredictsDebugSetClientExecutionTimeOverride(double Seconds)
 {
 #if WITH_ENGINE
@@ -223,7 +229,7 @@ double PredictsDebugGetClientExecutionTimeLimit()
 
 double PredictsDebugGetClientExecutionTimeRemaining()
 {
-	return verse::FPredictsContextDelegates::GetClientExecutionTimeRemaining.Execute(verse::GetTLSPredictsClientContextNodeID());
+	return PredictsHooks::ClientExecutionTimeRemaining(verse::GetTLSPredictsClientContextNodeID());
 }
 
 void PredictsDebugSetPredictsEnabledCVar(bool bEnabled)
@@ -241,9 +247,9 @@ void PredictsDebugReplicateToClients()
 	VersePredicts().DebugReplicateToClients();
 }
 
-void PredictsDebugCallPendingNextTickFunctions()
+void PredictsDebugCallPendingTickFunctions()
 {
-	VersePredicts().DebugCallPendingNextTickFunctions();
+	VersePredicts().DebugCallPendingTickFunctions();
 }
 
 
@@ -296,6 +302,16 @@ TOptional<FVerseValue> PredictsDebugFindObject(const int64 ObjectID)
 		return {FVerseValue{TObjectPtr<UObject>{MaybeObj}}};
 	}
 	return {};
+}
+
+TOptional<EVerseTrue> PredictsDebugIsObjectFieldDirty(const FVerseValue& MaybeObj, const verse::string& FieldName)
+{
+	const FAnsiString FieldNameAnsi{FUtf8StringView{&FieldName[0], FieldName.Len()}};
+	if (VersePredicts().DebugServerIsObjectFieldDirty(MaybeObj.AsUObjectChecked(), FieldNameAnsi))
+	{
+		return TOptional<EVerseTrue>{EVerseTrue::Value};
+	}
+	return NullOpt;
 }
 
 TOptional<EVerseTrue> PredictsDebugNameObject(const FVerseValue& MaybeObj, const verse::string& Name)
@@ -359,6 +375,7 @@ void PredictsDebugResetAllDataAndCallbacks()
 		CVar->Set(*CVar->GetDefaultValue(), ECVF_SetByCode);
 	};
 	Verse::CVarPredictsClientPerTickBudgetSeconds->Set(9999.0f, ECVF_SetByCode);
+	Verse::CVarPredictsClientHangThresholdSeconds->Set(9999.0f, ECVF_SetByCode);
 	Verse::CVarPredictsClientCallMaxLoopIterations->Set(INT32_MAX, ECVF_SetByCode);
 	ResetCVarToDefault(Verse::CVarPredictsClientLoadRetryDelaySeconds.AsVariable());
 	ResetCVarToDefault(Verse::CVarPredictsCircuitBreakerCapacity.AsVariable());
@@ -398,14 +415,7 @@ void PredictsDebugUnregisterFunc(int64 FuncIDValue)
 
 bool PredictsDebugTryCallFunc(int64 FuncIDValue)
 {
-	TOptional<FVersePredictsFunction> Func =
-		VersePredicts().DebugClientFindPredictsFunc(FVersePredictsID{FuncIDValue});
-	if (!Func)
-	{
-		return false;
-	}
-	Func->Invoke(FVerseValue{FVerseValue::EConstruct::UninitializedValue});
-	return true;
+	return VersePredicts().DebugClientTryInvokeFunc(FVersePredictsID{FuncIDValue});
 }
 
 void PredictsDebugCallFunc(int64 FuncIDValue)

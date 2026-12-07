@@ -616,9 +616,6 @@ public:
     CFunction* _UnsafeCast{nullptr};
     CFunction* _InitializerSelf{nullptr};
 
-    CFunction* _PredictsGetDataValue{nullptr};
-    CFunction* _PredictsGetDataRef{nullptr};
-
     // Quick access names
     CIntrinsicSymbols _IntrinsicSymbols;
 

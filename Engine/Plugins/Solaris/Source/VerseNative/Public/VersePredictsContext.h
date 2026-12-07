@@ -4,8 +4,10 @@
 
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
+#include "Misc/CoreMisc.h"
 
 class UWorld;
+struct FFrame;
 
 struct FVersePredictsNode
 {
@@ -79,6 +81,13 @@ public:
 	FScopedClientPredictsContext& operator=(FScopedClientPredictsContext&&) = delete;
 
 	bool CanExecute() const { return bCanExecute; }
+	VERSENATIVE_API bool PrepareNextCallInBatch();
+#if WITH_VERSE_BPVM && !WITH_ENGINE
+	/** Test-only: shifts the active client execution timer backward by Seconds without sleeping. */
+	static VERSENATIVE_API void DebugAdvanceExecutionTime(double Seconds);
+	/** Test-only: runs Callback with FScriptTimeLimiter at depth 0 (matching engine tick/input dispatch outside any outer content scope). */
+	static VERSENATIVE_API void DebugRunWithZeroScriptTimerDepth(TFunctionRef<void()> Callback);
+#endif
 
 private:
 	struct FBudgetSave
@@ -86,23 +95,40 @@ private:
 		double StartingTime = 0.0;
 		double TotalOverheadTime = 0.0;
 		float HangDetectionThresholdSeconds = 0.0f;
+		double ActiveHangThresholdSeconds = 0.0;
+		bool bExcludeOverhead = false;
+#if DO_BLUEPRINT_GUARD
 		int32 MaxLoopIterations = 0;
+#endif
+		FFrame* OuterStackFrame = nullptr;
+		bool bOuterFrameAbortingExecution = false;
 		bool bRaiseRuntimeErrorOnExecutionTimeLimit = false;
 	};
 
-	static FBudgetSave ApplyBudget(double RemainingBudgetSeconds);
+	static FBudgetSave ApplyBudget();
 	static double RestoreBudget(FBudgetSave& Saved);
+	bool CheckCallStalled(double CallStartingTime, double CallOverheadTime, double CallElapsed) const;
 
 	FVersePredictsNode PreviousPredictsClientNodeID;
 	FBudgetSave BudgetSave;
+	double AccumulatedExecutionSeconds = 0.0;
 	bool bEnteredTopLevel = false;
 	bool bCanExecute = true;
 };
 
+#if WITH_VERSE_BPVM && !DO_BLUEPRINT_GUARD
+/**
+ * Aborts the client <predicts> call running on this thread once it is out of time, has made more of these checks than
+ * Verse.Predicts.ClientCallMaxLoopIterations, or has nested Verse calls deeper than Verse.Predicts.ClientCallMaxRecursionDepth.
+ * Does nothing outside such a call.
+ */
+VERSENATIVE_API void EnforceClientPredictsBudget(FFrame& Stack);
+#endif
+
 /** A client's circuit breaker as read now, for the systems that share its per-tick budget; reading it changes nothing. */
 struct FClientCircuitBreakerState
 {
-	/** Verse.Predicts.ClientPerTickBudgetSeconds, what this tick has spent of it, and what is left: 0 once tripped or once a call aborted this tick. */
+	/** Verse.Predicts.ClientPerTickBudgetSeconds, what this tick has spent of it, and what is left (0 once tripped or once the tick's budget is spent). */
 	double BudgetSeconds = 0.0;
 	double SpentSeconds = 0.0;
 	double RemainingSeconds = 0.0;
@@ -117,8 +143,10 @@ struct FClientCircuitBreakerState
 struct FPredictsContextDelegates
 {
 	static VERSENATIVE_API TDelegate<bool(const UObject*)> IsRunnable;
-	static VERSENATIVE_API TDelegate<double(FVersePredictsNode)> GetClientExecutionTimeRemaining;
+	static VERSENATIVE_API TDelegate<bool(FVersePredictsNode)> CanClientExecute;
 	static VERSENATIVE_API TDelegate<void(FVersePredictsNode, double)> EndClientExecution;
+	/** Reports a top-level call that finished past the hang threshold; returns true if the client may continue executing. */
+	static VERSENATIVE_API TDelegate<bool(FVersePredictsNode)> OnClientExecutionStalled;
 	static VERSENATIVE_API TDelegate<bool(const UWorld*)> IsClientCircuitBreakerTripped;
 	static VERSENATIVE_API TMulticastDelegate<void(const UWorld*)> OnClientCircuitBreakerChanged;
 	/** The circuit breaker of the client bound to World; false with no such client (a server, a world without predicts). */

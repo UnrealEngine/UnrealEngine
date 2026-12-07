@@ -47,5 +47,10 @@ public class Verse : ModuleRules
 				// ... add private dependencies that you statically link with here ...
 			}
 			);
+
+		if (Target.bBuildWithEditorOnlyData || Target.Type == TargetType.Server)
+		{
+			PrivateDependencyModuleNames.Add("VerseCompiler");
+		}
 	}
 }

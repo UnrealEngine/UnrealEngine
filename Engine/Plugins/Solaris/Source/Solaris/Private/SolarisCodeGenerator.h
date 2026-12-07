@@ -123,6 +123,7 @@ public:
 		const uLang::SEffectSet                      InEffects,
 		const uLang::CDefinition*                    Definition,
 		const uLang::TSRef<uLang::CSemanticProgram>& InProgram,
+		const SolarisIntrinsicMappings::FSemanticFunctionMap& InIntrinsicSemanticToUnrealFunctionMap, // must outlive the generator
 		FSolClassGenerator&                          ClassDatabase,  // not const since code may update link dependency information
 		const uLang::SBuildContext&                  InBuildContext,
 		FDebugMap*                                   OutDebugMap = nullptr,
@@ -938,9 +939,9 @@ private:
 	EEmitResult EmitDataDefinition(const uLang::CExprDataDefinition* Expr, FProperty* ResultDestination);
 	EEmitResult EmitIdentifierClass(const uLang::CExprIdentifierClass* Expr, EResultDestination ResultDestination);
 	EEmitResult EmitIdentifierData(const uLang::CExprIdentifierData* Expr, FProperty* ResultDestination);
-	EEmitResult EmitModuleData(const uLang::CDataDefinition&, const uLang::CExpressionBase* Locus);
+	void EmitModuleData(const uLang::CDataDefinition&, FProperty* Property);
 	FProperty* FindPropertyForDataDef(const uLang::CDataDefinition&, const uLang::CExpressionBase* Locus);
-	FProperty* MaybeFindPropertyForDataDef(const uLang::CDataDefinition&);
+	FProperty* MaybeFindPropertyForDataDef(const uLang::CDataDefinition&) const;
 	EEmitResult EmitTupleElement(const uLang::CExprTupleElement* Expr, EResultDestination ResultDestination);
 	EEmitResult EmitIdentifierFunction(const uLang::CExprIdentifierFunction* Expr, EResultDestination ResultDestination);
 	EEmitResult EmitIdentifierTypeAlias(const uLang::CExprIdentifierTypeAlias*, EResultDestination);
@@ -1109,13 +1110,53 @@ private:
 	void EmitIrStmRollback(bool bDecrementDepth = true);
 	void EmitIrStmCommit(bool bDecrementDepth = false);
 	void EmitIrStmEnd();
-	void EmitIrStmSaveCall();
 	void EmitIrStmEnterFrame();
 	void EmitIrStmLeaveFrame();
-	void EmitLet(const uLang::CTypeBase&);
+	void EmitEnforceClientPredictsBudget();
 	EEmitResult EmitAssignment(const uLang::CExprAssignment* Expr, FProperty* ResultDestination);
-	/** ConvertedMap is set when the map is a reflected field whose key or value layout converts: the key and value are then narrowed to it. */
-	EEmitResult EmitMapRefCallAssignment(const uLang::CExprAssignment&, FProperty* ResultDestination, FMapProperty* ConvertedMap = nullptr);
+	/**
+	 * Evaluates the right operand of `Expr` into the temporary the store moves from, and returns it; null on error. With
+	 * `ResultDestination`, the Verse value is left there too. `ConvertedProperty` is set when the location is a converted
+	 * reflected field, or an element of one (FConvertedWriteTarget): the temporary is of that UE type, and the value is
+	 * narrowed to it, as the store moves bytes between like properties.
+	 */
+	FProperty* EmitAssignmentSource(const uLang::CExprAssignment* Expr, FProperty* ConvertedProperty, FProperty* ResultDestination);
+	/** Emits `Set(Reference, Source)`: the store, which moves the value in `SourceProperty` into the location `ReferenceProperty` refers to (USolarisUtilLibrary::Set). */
+	void EmitSetCall(FProperty* ReferenceProperty, FProperty* SourceProperty);
+
+	/**
+	 * Emits what must be evaluated of the location `LValue`, the operand of a `set` or the part of it that the next step
+	 * starts from, before the right operand.
+	 *
+	 * The location is a reference, `OutReferenceProperty` (see FReferencePropertyValue): one reference intrinsic for the
+	 * root and one per step from it. Each is a statement of its own, so that code hoisted out of a key lands after the
+	 * steps before it, and each validates the containers traversed so far, as does the final use.
+	 *
+	 * A root that is a field of an object is a reference into the object (EmitClassFieldLValueReference), which keeps
+	 * the object alive while the right operand is suspended, as it may be when the location goes through no subscript.
+	 * Any other root, a local or a module var, is a reference to its location (USolarisUtilLibrary::Addressof).
+	 *
+	 * With `bDeferAccessors`, only struct members follow `LValue`, and if it is the root, a proxy for its field's
+	 * accessors is made when the reference is dereferenced, after the right operand; otherwise the steps that follow (a
+	 * subscript or a box's data) need the proxy now.
+	 */
+	EEmitResult EmitLValueReference(const uLang::CExpressionBase* LValue, bool bDeferAccessors, FProperty*& OutReferenceProperty);
+	/** A local for a reference to the location `LValue`, the result of the intrinsic that derives it (see FReferencePropertyValue). */
+	FProperty* CreateReferenceTemp(const uLang::CExpressionBase* LValue);
+	/** The struct whose storage the location `Member` is in, or null when `Member` is not a struct's member. */
+	const uLang::CExpressionBase* GetLValueStruct(const uLang::CExprIdentifierData& Member);
+	/** Whether the location `LValue` is in a container's storage: an element, a box's data, or a struct member there. */
+	bool IsLValueInContainer(const uLang::CExpressionBase& LValue);
+	EEmitResult EmitSubscriptLValueReference(FProperty* ReferenceProperty, const uLang::CExprInvocation& Subscript, FProperty* ContainerReferenceProperty, FProperty* InsertKeyProperty = nullptr);
+	/**
+	 * Evaluates `ReferenceProperty := ` a reference to `Field` of its context object, or to a proxy for the accessors the
+	 * object's class may give it, made now or, with `bDeferAccessors`, when the reference is dereferenced
+	 * (RefClassField). `ObjectProperty`, if given, holds the object, evaluated beforehand.
+	 */
+	EEmitResult EmitClassFieldLValueReference(FProperty* ReferenceProperty, const uLang::CExprIdentifierData& Field, bool bDeferAccessors, FProperty* ObjectProperty = nullptr);
+	EEmitResult EmitStructFieldLValueReference(FProperty* ReferenceProperty, const uLang::CExprIdentifierData& Member, FProperty* ContainerReferenceProperty);
+	EEmitResult EmitDataOfDynamicLValueReference(FProperty* ReferenceProperty, const uLang::CIrDataOfDynamic& DataOfDynamic, FProperty* BoxReferenceProperty);
+	UFunction* FindIntrinsicUnrealFunction(const uLang::CExprInvocation* Expr, const uLang::CExpressionBase* ContextExpr, const uLang::CFunction* FunctionToInvoke);
 
 	EEmitResult EmitClassVarProxyCreate(
 		const uLang::CExprIdentifierData* Expr,
@@ -1151,8 +1192,6 @@ private:
 	EEmitResult EmitImplicitOrExplicitReturn(const uLang::CExpressionBase* Value);
 	/** Is this an invocation of the ref-call operator of a `weak_map` or `[t]u`? */
 	bool IsMapRefCall(const uLang::CExpressionBase&) const;
-	/** Is this an invocation of the ref-call operator of a module-scoped `var` `weak_map`? */
-	bool IsPersistentVarWeakMapRefCall(const uLang::CFunction*, const uLang::CExprInvocation*) const;
 	/** Is this an invocation of the call operator of a module-scoped `var` `weak_map`? */
 	bool IsPersistentVarWeakMapCall(const uLang::CFunction*, const uLang::CExprInvocation*) const;
 	/** Emits the function part of an invocation, i.e., only the function not it's arguments */
@@ -1216,8 +1255,22 @@ private:
 	EEmitResult EmitLatentSpawnThroughWrapper(const uLang::CExprInvocation* Expr, const uLang::CFunction& SemanticFunction, const FLatentCall& Call, FProperty* ResultDestination);
 	/** Emits an invocation of a method */
 	EEmitResult EmitInvocationFunction(const uLang::CExprInvocation* Expr, FProperty* ResultDestination);
+	/** Emits a fallible primitive invocation directly via EmitConditionalFail when supported, setting bOutHandled when handled. */
+	EEmitResult TryEmitFallibleAsBranch(const uLang::CExprInvocation* Expr, FProperty* ResultDestination, bool& bOutHandled);
+	struct FNonProxyOptionOperand
+	{
+		// Bytecode order: the option property first, then its enclosing properties, ending at the storage base.
+		TArray<FProperty*, TInlineAllocator<4>> Properties;
+		const uLang::CDataDefinition* ModuleData = nullptr;
+		const uLang::CExpressionBase* Receiver = nullptr;
+		bool bInstance = false;
+		bool bNeedsValidate = false;
+	};
+	bool ResolveNonProxyOptionOperand(const uLang::CExpressionBase& Expr, FNonProxyOptionOperand& OutOperand) const;
+	EEmitResult EmitNonProxyOptionOperand(const FNonProxyOptionOperand& Operand);
+	bool MayWriteStmState(const uLang::CExpressionBase* Expr);
 	/** Emits an explicit/known function call for the specified Expr */
-	EEmitResult EmitInvocationIntrinsic(const uLang::CExprInvocation* Expr, const uLang::CExpressionBase* ContextExpr, const uLang::CFunction* FunctionToInvoke);
+	EEmitResult EmitInvocationIntrinsic(const uLang::CExprInvocation* Expr, const uLang::CExpressionBase* ContextExpr, const uLang::CFunction* FunctionToInvoke, UFunction* KnownFunction = nullptr);
 	/** Emits a sure invocation without testing for failure */
 	EEmitResult EmitInvocationFunctionSure(const uLang::CExprInvocation* Expr, FProperty* ResultDestination);
 	EEmitResult EmitInvocationArguments(const uLang::CExprInvocation* Expr);
@@ -1277,23 +1330,21 @@ private:
 	/** What a `set` of a converted reflected field writes: `set Field = V`, `set Field[I] = V` or `set Field[K] = V`. Empty for any other operand. */
 	struct FConvertedWriteTarget
 	{
-		/** The field identifier; it is emitted as the write destination without the read conversion. */
+		/** The field identifier. */
 		const uLang::CExprIdentifierData* Field = nullptr;
-		/** The UE property the value is narrowed to: the field, its array element, or the map itself (EmitMapRefCallAssignment narrows key and value). */
+		/** The UE property the value is narrowed to: the field, its array element, or the map itself (EmitAssignment narrows key and value). */
 		FProperty* Property = nullptr;
 	};
 	FConvertedWriteTarget FindConvertedWriteTarget(const uLang::CExpressionBase* SetOperand);
 
 	/** True for a field of a non-Verse type that is read and written through a conversion rather than in place. */
 	static bool IsConvertedReflectedField(FProperty* Property);
-	/** Emits an invocation of a module-scoped `var` `weak_map` ref call */
-	EEmitResult EmitPersistentVarWeakMapRefCall(const uLang::CExprInvocation*, const uLang::CFunction*);
 	/** Returns whether EmitMessageLiteral can handle the given MakeMessageLiteral invocation */
 	bool CanEmitMessageLiteral(const uLang::CExprInvocation* Expr);
 	/** Emits a MakeMessageLiteral invocation with literal arguments as a direct EX_FinalFunction call with an in-place argument tuple. The result destination must already have been emitted. */
 	void EmitMessageLiteral(const uLang::CExprInvocation* Expr);
-	EEmitResult EmitInvocationIntrinsicArguments(const uLang::CExprInvocation*);
-	EEmitResult EmitInvocationIntrinsicSingleArgumentTuple(const uLang::CExpressionBase*, const uLang::CTupleType*);
+	EEmitResult EmitInvocationIntrinsicArguments(const uLang::CExprInvocation*, int32 NumInputParameters);
+	EEmitResult EmitInvocationIntrinsicSingleArgumentTuple(const uLang::CExpressionBase*, const uLang::CTupleType*, int32 NumInputParameters);
 	/** Emits the context for a function call or reference. */
 	EEmitResult EmitFunctionContext(FContextEmitter& ContextEmitter, const uLang::CExpressionBase* ContextExpr, const uLang::CFunction* Function, UFunction* UEFunction);
 
@@ -1347,9 +1398,13 @@ private:
 	/** Emits value of converting a local I64 property to I32 */
 	void EmitConvertLocalI32I64(FProperty* LocalI64Property);
 
-	/** Conditionally surrounds a section of bytecode with a call to USolarisUtilLibrary::Validate() */
-	void EmitValidateBegin(FProperty* InstanceProperty, bool bIsLValue);
-	void EmitValidateEnd(bool bIsLValue);
+	/**
+	 * Surround a section of bytecode that reads InstanceProperty with a call to USolarisUtilLibrary::Validate().
+	 * EmitValidateBegin emits nothing and returns false for an lvalue, and for a property Validate looks at nothing in
+	 * (USolarisUtilLibrary::IsCheckedByValidate). EmitValidateEnd takes what EmitValidateBegin returned.
+	 */
+	bool EmitValidateBegin(FProperty* InstanceProperty, bool bIsLValue);
+	void EmitValidateEnd(bool bValidate);
 
 	/** Emits a runtime type value */
 	void EmitRuntimeType(const uLang::CTypeBase* Type, const uLang::CAstNode* Locus);
@@ -1459,6 +1514,12 @@ private:
 	UFunction* GetFunctionIntEqual();
 	UFunction* GetFunctionIntLess();
 	UFunction* GetFunctionIntLessOrEqual();
+	UFunction* FindComparisonPredicateFunction(
+		const uLang::CExprInvocation& Expr,
+		const uLang::CFunction& FunctionToInvoke,
+		const uLang::CExpressionBase*& OutLeft,
+		const uLang::CExpressionBase*& OutRight,
+		bool& bOutTypedEquality);
 
 	/** Coroutine handling */
 	void TaskBlockPush();
@@ -1510,12 +1571,6 @@ private:
 		const FSolClassGenerator& InClassDatabase,
 		FClassVarAccessExpressions* Out);
 	FClassVarAccessExpressions ClassVarAccessExpressions;
-
-	// The `set` operand currently being emitted as a write destination, if it is a converted reflected field or the
-	// converted container field an element write indexes. The destination must stay an lvalue (EX_Let needs its
-	// address), so it is emitted without the read conversion. A reflected class member written through
-	// EmitReflectedMemberAssignment never sets this: that path addresses the property directly.
-	const uLang::CExpressionBase* ReflectedFieldWriteTarget = nullptr;
 
 	FProperty* FindOrAddFPropertyForRuntimeType(const uLang::CTypeBase* Type, const uLang::CAstNode* Locus);
 	TMap<uLang::CUTF8String, FProperty*> SharedRuntimeTypeProperties;
@@ -1650,8 +1705,8 @@ private:
 	/** Cached EmitResult from the last EmitExpression() call. Used when closing the generator to verify there were no errors. */
 	EEmitResult WorkingEmitResult = EEmitResult::HasNoReturn;
 
-	/** The cached intrinsic semantic function to UFunction map. */
-	SolarisIntrinsicMappings::FSemanticFunctionMap IntrinsicSemanticToUnrealFunctionMap;
+	/** The intrinsic semantic function to UFunction map of the program being assembled. */
+	const SolarisIntrinsicMappings::FSemanticFunctionMap& IntrinsicSemanticToUnrealFunctionMap;
 
 	/** Mapping of local and parameter data definitions to arrays of properties.
 	 * Local data can be accessed using a single property.  However, parameter
@@ -1679,7 +1734,6 @@ private:
 	static const FName VarNameCallee;
 	static const FName VarNameLeftHandSide;
 	static const FName VarNameRightHandSide;
-	static const FName VarNameMapReference;
 	static const FName VarNameKey;
 	static const FName VarNameValueReference;
 	static const FName VarNameExprResult;
@@ -1696,7 +1750,6 @@ private:
 	static const FName VarNameOverrideArgument;
 	static const FName VarNameOverrideResult;
 	static const FName VarNameRushResult;
-	static const FName VarNameAssignmentScratch;
 	static const FName VarNameTEMP;
 };
 

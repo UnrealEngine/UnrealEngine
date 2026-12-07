@@ -13,8 +13,6 @@
 #include "Misc/Optional.h"
 #include "TickEvents.h"
 #include "VerseExecution.h"
-#include "VersePredictsTypes.h"
-#include "VerseValue.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CadencePredictsTickSubsystem)
 
@@ -158,33 +156,36 @@ void UCadencePredictsTickSubsystem::RunDeliveredFunctions(float DeltaTime, ETick
 	/** A partial step integrates only the objects the server's state restored, segment by segment: a handler runs for its own object or for its entity's transform. */
 	UCadenceSubsystem* Cadence = UCadenceSubsystem::GetActiveFor(World);
 	const bool bPartialStep = Cadence->IsPartialStepActive();
+	const TSet<UObject*>& PartialStepObjects = Cadence->GetPartialStepObjects();
 	/** Timed as the Verse resim while a resimulated frame or a partial step runs the handlers; a forward frame's handlers are the engine tick's. */
 	TOptional<UE::Cadence::FCadencePerfScope> VerseReplayScope;
 	if (UCadenceSubsystem::IsResimulatingFrame(World))
 	{
 		VerseReplayScope.Emplace(&Cadence->GetPerfCountersMutable(), UE::Cadence::EPerfPhase::VerseReplay);
 	}
+	if (bPartialStep && PartialStepObjects.IsEmpty())
+	{
+		return;
+	}
 
-	/** Without a Predicts context the visit yields the listenable's own nodes, with no function to invoke. */
 	/** Forward predicted work: the forces it applies count as input-driven, as the old predicted ticks' did. */
 	/** The capture opens at the first function that runs, so an empty phase costs none. */
 	/** A forward frame steps by what the physics clock advances, dilation included, so the state keeps to the instant its stamp names; a replay or partial step brings its own delta. */
-	const FVerseValue Argument(static_cast<double>(Cadence->HasForwardFrameDelta() ? Cadence->GetForwardFrameDeltaSeconds() : DeltaTime));
+	const double StepDeltaSeconds = static_cast<double>(Cadence->HasForwardFrameDelta() ? Cadence->GetForwardFrameDeltaSeconds() : DeltaTime);
 	TOptional<UCadenceSubsystem::FInputDispatchCaptureScope> Capture;
-	Listenable->ForEachPredictsHandler([this, World, Group, &Argument, bPartialStep, Cadence, &Capture](UObject* Self, FVersePredictsFunction* ClientFunction)
+	Listenable->InvokePredictsHandlers(StepDeltaSeconds, [this, World, Group, bPartialStep, &PartialStepObjects, &Capture](UObject* Self)
 	{
 		/** In a partial step a handler runs in each segment that holds its own object or its entity's transform; the step holds the states of the objects a segment is not for, and a flag or count a run flips is judged as it landed. */
-		const bool bInStep = bPartialStep && (Cadence->GetPartialStepObjects().Contains(Self) || Cadence->GetPartialStepObjects().Contains(PredictedStateOwnerOf(Self)));
-		if (ClientFunction == nullptr || (bPartialStep && !bInStep))
+		if (bPartialStep && !PartialStepObjects.Contains(Self) && !PartialStepObjects.Contains(PredictedStateOwnerOf(Self)))
 		{
-			return;
+			return false;
 		}
 		if (!Capture.IsSet())
 		{
 			PhaseHandlersBegin.Broadcast(Group);
 			Capture.Emplace(World);
 		}
-		ClientFunction->Invoke(Argument);
+		return true;
 	});
 	if (Capture.IsSet())
 	{
@@ -207,7 +208,7 @@ void UCadencePredictsTickSubsystem::GetReplayedHandlerObjects(TArray<UObject*>& 
 	{
 		if (const verse::execution_listenable* Listenable = TickEvents->GetPhaseListenable(Group))
 		{
-			Listenable->ForEachPredictsHandler([&OutObjects, &Seen](UObject* Self, FVersePredictsFunction*)
+			Listenable->ForEachPredictsHandler([&OutObjects, &Seen](UObject* Self)
 			{
 				bool bAlreadySeen = false;
 				if (Self != nullptr)

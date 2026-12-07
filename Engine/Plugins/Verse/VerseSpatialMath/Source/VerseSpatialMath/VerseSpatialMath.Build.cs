@@ -29,5 +29,10 @@ public class VerseSpatialMath : ModuleRules
 				"VerseSimulationMetadata",
 			}
 		);
+
+		if (Target.bBuildWithEditorOnlyData || Target.Type == TargetType.Server)
+		{
+			PrivateDependencyModuleNames.Add("VerseCompiler");
+		}
 	}
 }

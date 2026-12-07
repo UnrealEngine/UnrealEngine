@@ -11,6 +11,7 @@
 #include "Origin.h"
 
 #include "SceneGraph.transform_component.gen.h"
+#include "TransformEntityComponent.generated.h"
 
 class FTransformComponentBridge;
 class IReplicatedMovementHandler;
@@ -640,3 +641,18 @@ namespace UE::SceneGraphAPI
 	ENTITY_API const verse::transform_component* GetRelevantTransformComponent(TNotNull<const verse::entity*> Entity);
 	
 }
+
+/**
+ * Native BPVM implementations of /Verse.org/SceneGraph entity transform extension methods,
+ * registered with VerseNative.
+ * Struct operands must be passed by value: P_GET_STRUCT_REF returns a stale address for an operand that is an inline call.
+ */
+UCLASS()
+class UEntityTransformIntrinsics : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION() static ENTITY_API FVTransform GetGlobalTransform(UObject* Entity);
+	UFUNCTION() static ENTITY_API void SetGlobalTransform(UObject* Entity, FVTransform NewGlobalTransform);
+};

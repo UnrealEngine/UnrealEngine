@@ -407,10 +407,10 @@ void FPredictsTickEventsTest::Define()
 				ClientDelivered = VersePredicts().ClientNumPredictsFuncsInContext(ClientNode, Context);
 				ClientResolved = 0;
 				ClientOwned = 0;
-				VersePredicts().ClientForEachPredictsFuncInContext(ClientNode, Context, [this, IsOwned](FVersePredictsFunction& Function)
+				VersePredicts().ClientForEachPredictsFuncInContext(ClientNode, Context, [this, IsOwned](UObject* SelfObject)
 				{
 					++ClientResolved;
-					ClientOwned += IsOwned(Function.GetSelfObject()) ? 1 : 0;
+					ClientOwned += IsOwned(SelfObject) ? 1 : 0;
 				});
 			};
 			Fixture.TickUntil([this]() { return ClientDelivered >= 0; }, 30);

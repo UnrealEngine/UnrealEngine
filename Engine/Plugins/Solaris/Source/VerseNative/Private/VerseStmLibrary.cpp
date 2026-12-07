@@ -19,6 +19,18 @@
 
 #include "AutoRTFM.h"
 
+#include <new>
+
+#if WITH_VERSE_BPVM && !DO_BLUEPRINT_GUARD
+#include "VersePredictsContext.h"
+#endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "Templates/SharedPointer.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VerseStmLibrary)
 
 namespace UE::Verse
@@ -166,6 +178,9 @@ namespace
 
 		~CStmList();
 
+		static void* operator new(size_t Size);
+		static void operator delete(void* Storage);
+
 		void Rollback()
 		{
 			switch (_Kind)
@@ -209,9 +224,84 @@ namespace
 		static CStmList* AddFrame(int Level, CStmList* Previous);
 	};
 
+	class FStmNodePool
+	{
+		struct FFreeNode
+		{
+			FFreeNode* Next;
+		};
+
+	public:
+		static constexpr int32 MaxFreeNodes = 512;
+		// CStmList storage, pooled or not, always uses the aligned new and delete, so any alignof(CStmList) is honored
+		static constexpr std::align_val_t StorageAlignment{alignof(CStmList)};
+
+		FStmNodePool() = default;
+		FStmNodePool(const FStmNodePool&) = delete;
+		FStmNodePool& operator=(const FStmNodePool&) = delete;
+
+		~FStmNodePool()
+		{
+			Empty();
+		}
+
+		void* Allocate()
+		{
+			if (FreeNodes)
+			{
+				FFreeNode* Node = FreeNodes;
+				FreeNodes = Node->Next;
+				--NumFreeNodes;
+				return Node;
+			}
+
+			return ::operator new(sizeof(CStmList), StorageAlignment);
+		}
+
+		void Free(void* Storage)
+		{
+			if (NumFreeNodes < MaxFreeNodes)
+			{
+				// Only the storage survives here; delete has already destroyed the CStmList payload.
+				FreeNodes = ::new (Storage) FFreeNode{FreeNodes};
+				++NumFreeNodes;
+				return;
+			}
+
+			::operator delete(Storage, StorageAlignment);
+		}
+
+		void Empty()
+		{
+			while (FreeNodes)
+			{
+				FFreeNode* Node = FreeNodes;
+				FreeNodes = Node->Next;
+				::operator delete(Node, StorageAlignment);
+			}
+			NumFreeNodes = 0;
+		}
+
+		int32 Num() const
+		{
+			return NumFreeNodes;
+		}
+
+	private:
+		FFreeNode* FreeNodes = nullptr;
+		int32 NumFreeNodes = 0;
+	};
+
+	static_assert(sizeof(CStmList) >= sizeof(void*));
+
+	FStmNodePool StmNodePool;
+
 	int       StmLevel{0};
 	CStmList* StmList{nullptr};
 	bool      bStmRollingBack{false};
+#if WITH_VERSE_BPVM && !DO_BLUEPRINT_GUARD
+	int32     NumStmFrames{0}; // The number of Frame entries in StmList
+#endif
 }
 
 // begin Public/VerseStm.h
@@ -220,6 +310,9 @@ namespace Verse::Stm
 	void StmClear()
 	{
 		StmLevel = 0;
+#if WITH_VERSE_BPVM && !DO_BLUEPRINT_GUARD
+		NumStmFrames = 0;
+#endif
 		while (StmList)
 		{
 			CStmList* Previous = StmList->_Previous;
@@ -251,6 +344,9 @@ namespace Verse::Stm
 		}
 		
 		StmLevel = 0;
+#if WITH_VERSE_BPVM && !DO_BLUEPRINT_GUARD
+		NumStmFrames = 0;
+#endif
 	}
 
 	bool IsStmEmpty()
@@ -277,7 +373,17 @@ namespace Verse::Stm
 	{
 		// This is a minimal fix. It would be more efficient to store the current StmList in the frame instead.
 		StmList = CStmList::AddFrame(StmLevel, StmList);
+#if WITH_VERSE_BPVM && !DO_BLUEPRINT_GUARD
+		++NumStmFrames;
+#endif
 	}
+
+#if WITH_VERSE_BPVM && !DO_BLUEPRINT_GUARD
+	int32 StmFrameDepth()
+	{
+		return NumStmFrames;
+	}
+#endif
 
 	static bool IsLocal(const CStmList& List)
 	{
@@ -327,6 +433,9 @@ namespace Verse::Stm
 			CStmList* Previous = (*StmListPtr)->_Previous;
 			delete (*StmListPtr);
 			*StmListPtr = Previous;
+#if WITH_VERSE_BPVM && !DO_BLUEPRINT_GUARD
+			--NumStmFrames;
+#endif
 		}
 	}
 
@@ -405,6 +514,35 @@ namespace Verse::Stm
 	}
 }
 // end Public/VerseStm.h
+
+void* CStmList::operator new(size_t Size)
+{
+	check(Size == sizeof(CStmList));
+
+	// The pool is not transactional, so a node made inside an AutoRTFM transaction comes from the heap.
+	if (AutoRTFM::IsIdle())
+	{
+		return StmNodePool.Allocate();
+	}
+
+	return ::operator new(Size, FStmNodePool::StorageAlignment);
+}
+
+void CStmList::operator delete(void* Storage)
+{
+	if (!Storage)
+	{
+		return;
+	}
+
+	if (AutoRTFM::IsIdle())
+	{
+		StmNodePool.Free(Storage);
+		return;
+	}
+
+	::operator delete(Storage, FStmNodePool::StorageAlignment);
+}
 
 CStmList::~CStmList()
 {
@@ -500,6 +638,10 @@ DEFINE_FUNCTION(UVerseStmLibrary::execStmBegin)
 	P_FINISH;
 	P_NATIVE_BEGIN;
 	++StmLevel;
+#if WITH_VERSE_BPVM && !DO_BLUEPRINT_GUARD
+	// After the increment, because an abort rolls VerseSTM back and that resets StmLevel.
+	verse::EnforceClientPredictsBudget(Stack);
+#endif
 	P_NATIVE_END;
 }
 
@@ -673,28 +815,14 @@ DEFINE_FUNCTION(UVerseStmLibrary::execStmCommit)
 	P_NATIVE_END;
 }
 
-DEFINE_FUNCTION(UVerseStmLibrary::execStmSave)
-{
-	// Retrieve the property
-	Stack.MostRecentProperty = nullptr;
-	Stack.MostRecentPropertyAddress = nullptr;
-	Stack.MostRecentPropertyContainer = nullptr;
-	Stack.StepCompiledIn<FProperty>(NULL);
-
-	P_FINISH;
-	P_NATIVE_BEGIN;
-	if (Stack.MostRecentPropertyAddress)
-	{
-		::Verse::Stm::StmSave(Stack.MostRecentProperty, Stack.MostRecentPropertyAddress, Stack.Node == Stack.MostRecentProperty->GetOwnerUObject());
-	}
-	P_NATIVE_END;
-}
-
 DEFINE_FUNCTION(UVerseStmLibrary::execStmEnterFrame)
 {
 	P_FINISH;
 	P_NATIVE_BEGIN;
 	::Verse::Stm::StmEnterFrame();
+#if WITH_VERSE_BPVM && !DO_BLUEPRINT_GUARD
+	verse::EnforceClientPredictsBudget(Stack);
+#endif
 	P_NATIVE_END;
 }
 
@@ -705,3 +833,90 @@ DEFINE_FUNCTION(UVerseStmLibrary::execStmLeaveFrame)
 	::Verse::Stm::StmLeaveFrame();
 	P_NATIVE_END;
 }
+
+DEFINE_FUNCTION(UVerseStmLibrary::execEnforceClientPredictsBudget)
+{
+	// The compiler can emit this thunk for clients regardless of its own Blueprint guard setting.
+	P_FINISH;
+#if WITH_VERSE_BPVM && !DO_BLUEPRINT_GUARD
+	P_NATIVE_BEGIN;
+	verse::EnforceClientPredictsBudget(Stack);
+	P_NATIVE_END;
+#endif
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseStmNodeReuseTest, "Verse.STM.NodeStorage.Reuse", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVerseStmNodeReuseTest::RunTest(const FString& Parameters)
+{
+	StmNodePool.Empty();
+	ON_SCOPE_EXIT { StmNodePool.Empty(); };
+	if (!TestTrue(TEXT("No AutoRTFM transaction is running"), AutoRTFM::IsIdle()))
+	{
+		return false;
+	}
+
+	CStmList* Frame = CStmList::AddFrame(7, nullptr);
+	void* Storage = Frame;
+	TestTrue(TEXT("Node storage is aligned"), reinterpret_cast<UPTRINT>(Storage) % alignof(CStmList) == 0);
+	delete Frame;
+	TestEqual(TEXT("Frame storage is retained"), StmNodePool.Num(), 1);
+
+	int32 CallbackCount = 0;
+	TSharedPtr<int32> Payload = MakeShared<int32>(0);
+	TWeakPtr<int32> WeakPayload = Payload;
+	CStmList* Callback = CStmList::AddCallback(3, false, [Payload, &CallbackCount]() { ++CallbackCount; }, nullptr);
+	Payload.Reset();
+	TestTrue(TEXT("Callback reuses frame storage"), static_cast<void*>(Callback) == Storage);
+	TestTrue(TEXT("Callback owns its capture"), WeakPayload.IsValid());
+	Callback->Rollback();
+	TestEqual(TEXT("Rollback callback executes once"), CallbackCount, 1);
+	delete Callback;
+	TestFalse(TEXT("Recycling destroys the callback capture"), WeakPayload.IsValid());
+	TestEqual(TEXT("Destruction does not execute the callback again"), CallbackCount, 1);
+
+	Frame = CStmList::AddFrame(2, nullptr);
+	TestTrue(TEXT("Frame reuses callback storage"), static_cast<void*>(Frame) == Storage);
+	TestTrue(TEXT("Reused node has the frame kind"), Frame->_Kind == EKind::Frame);
+	TestEqual(TEXT("Reused node has the new level"), Frame->_Level, 2);
+	TestTrue(TEXT("Reused node has the new predecessor"), Frame->_Previous == nullptr);
+	delete Frame;
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseStmNodeCapacityTest, "Verse.STM.NodeStorage.Capacity", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVerseStmNodeCapacityTest::RunTest(const FString& Parameters)
+{
+	StmNodePool.Empty();
+	ON_SCOPE_EXIT { StmNodePool.Empty(); };
+	if (!TestTrue(TEXT("No AutoRTFM transaction is running"), AutoRTFM::IsIdle()))
+	{
+		return false;
+	}
+
+	CStmList* Nodes[FStmNodePool::MaxFreeNodes + 2];
+	for (CStmList*& Node : Nodes)
+	{
+		Node = CStmList::AddFrame(0, nullptr);
+	}
+	for (CStmList* Node : Nodes)
+	{
+		delete Node;
+	}
+	TestEqual(TEXT("Retained storage is bounded"), StmNodePool.Num(), FStmNodePool::MaxFreeNodes);
+
+	for (CStmList*& Node : Nodes)
+	{
+		Node = CStmList::AddFrame(0, nullptr);
+	}
+	TestEqual(TEXT("Allocation drains retained storage before using the heap"), StmNodePool.Num(), 0);
+	for (CStmList* Node : Nodes)
+	{
+		delete Node;
+	}
+	TestEqual(TEXT("Repeated reuse keeps the same bound"), StmNodePool.Num(), FStmNodePool::MaxFreeNodes);
+	return true;
+}
+
+#endif

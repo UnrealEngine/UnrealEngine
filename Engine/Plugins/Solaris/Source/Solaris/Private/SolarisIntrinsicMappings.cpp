@@ -5,6 +5,7 @@
 #include "SolarisIntrinsicMappings.h"
 
 #if WITH_VERSE_BPVM
+#include "IVerseNativeModule.h"
 #include "SolarisArrayLibrary.h"
 #include "SolarisMapLibrary.h"
 #include "SolarisMathLibrary.h"
@@ -79,8 +80,6 @@ SolarisIntrinsicMappings::FSemanticFunctionMap SolarisIntrinsicMappings::MakeSem
 		{ Program._ToAsciiChar32FromChar, GET_FUNCTION_BY_NAME(USolarisMathLibrary_Char    , ToAsciiChar32)  },
 		{ Program._ToCharsFromChar32, GET_FUNCTION_BY_NAME(USolarisMathLibrary_Char  , ToChars)  },
 		{ Program._UnsafeCast           , GET_FUNCTION_BY_NAME(USolarisUtilLibrary         , UnsafeCast)     },
-		{ Program._PredictsGetDataValue , GET_FUNCTION_BY_NAME(USolarisUtilLibrary         , PredictsGetVarValue) },
-		{ Program._PredictsGetDataRef   , GET_FUNCTION_BY_NAME(USolarisUtilLibrary         , PredictsGetVarRef) },
 		{ Program._InitializerSelf      , GET_FUNCTION_BY_NAME(USolarisUtilLibrary         , InitializerSelf) },
 		{ Program._MapRemoveKey         , GET_FUNCTION_BY_NAME(USolarisMapLibrary          , Remove)         },
 	};
@@ -104,6 +103,11 @@ SolarisIntrinsicMappings::FSemanticFunctionMap SolarisIntrinsicMappings::MakeSem
 	};
 
 #undef GET_FUNCTION_BY_NAME
+
+	if (const IVerseNativeModule* NativeModule = IVerseNativeModule::GetPtr())
+	{
+		NativeModule->AddExtraIntrinsics(Program, Result.ExtraFunctionMap);
+	}
 
 	return Result;
 }
@@ -133,6 +137,13 @@ UFunction* SolarisIntrinsicMappings::FSemanticFunctionMap::LookupSemanticUnrealF
 	if(Result == nullptr)
 	{
 		Result = DefaultFunctionMap.FindRef(SemanticFunction);
+	}
+	if (Result == nullptr)
+	{
+		if (const IVerseNativeModule::FExtraIntrinsic* Extra = ExtraFunctionMap.Find(SemanticFunction))
+		{
+			Result = Extra->Function;
+		}
 	}
 
 	return Result;

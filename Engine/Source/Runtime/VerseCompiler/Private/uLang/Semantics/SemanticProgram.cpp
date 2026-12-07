@@ -2064,65 +2064,6 @@ void CSemanticProgram::PopulateCoreAPI()
         _UnsafeCast->AddAttributeClass(_intrinsicClass);
     }
 
-
-    {
-        // PredictsGetDataValue(:any, :string, t:type):t = intrinsic{}
-        _PredictsGetDataValue = VerseModuleBuiltInPart.CreateFunction(_Symbols->AddChecked("PredictsGetDataValue"));
-
-        auto [ExplicitValueType, ValueType, NegativeValueType] = CreateExplicitTypeParam(
-            _PredictsGetDataValue,
-            _Symbols->AddChecked("ValueType"),
-            _Symbols->AddChecked("t"),
-            _Symbols->AddChecked("u"),
-            _typeType);
-
-        const CFunctionType& FunctionType = GetOrCreateFunctionType(
-            GetOrCreateTupleType({&_anyType, _stringAlias->GetType(), ExplicitValueType->GetType()}),
-            *ValueType,
-            ConvergesEffectSet,
-            /*bClosed*/ false,
-            {ValueType, NegativeValueType});
-
-        _PredictsGetDataValue->_NegativeType = &FunctionType;
-        _PredictsGetDataValue->_Signature = SSignature(
-            FunctionType,
-            {_PredictsGetDataValue->CreateDataDefinition(_Symbols->AddChecked("Object"), &_anyType),
-             _PredictsGetDataValue->CreateDataDefinition(_Symbols->AddChecked("FieldName"), _stringAlias->GetType()),
-             ExplicitValueType});
-
-        _PredictsGetDataValue->SetAccessLevel({SAccessLevel::EKind::EpicInternal});
-        _PredictsGetDataValue->AddAttributeClass(_intrinsicClass);
-    }
-
-    {
-        // PredictsGetDataRef(:any, :string, t:type):ref(t) = intrinsic{}
-        _PredictsGetDataRef = VerseModuleBuiltInPart.CreateFunction(_Symbols->AddChecked("PredictsGetDataRef"));
-
-        auto [ExplicitValueType, ValueType, NegativeValueType] = CreateExplicitTypeParam(
-            _PredictsGetDataRef,
-            _Symbols->AddChecked("ValueType"),
-            _Symbols->AddChecked("t"),
-            _Symbols->AddChecked("u"),
-            _typeType);
-
-        const CFunctionType& FunctionType = GetOrCreateFunctionType(
-            GetOrCreateTupleType({&_anyType, _stringAlias->GetType(), ExplicitValueType->GetType()}),
-            GetOrCreateReferenceType(ValueType, ValueType),
-            ConvergesEffectSet,
-            /*bClosed*/ false,
-            {ValueType, NegativeValueType});
-
-        _PredictsGetDataRef->_NegativeType = &FunctionType;
-        _PredictsGetDataRef->_Signature = SSignature(
-            FunctionType,
-            {_PredictsGetDataRef->CreateDataDefinition(_Symbols->AddChecked("Object"), &_anyType),
-             _PredictsGetDataRef->CreateDataDefinition(_Symbols->AddChecked("FieldName"), _stringAlias->GetType()),
-             ExplicitValueType});
-
-        _PredictsGetDataRef->SetAccessLevel({SAccessLevel::EKind::EpicInternal});
-        _PredictsGetDataRef->AddAttributeClass(_intrinsicClass);
-    }
-
     {
         // InitializerSelf(t:type):t = intrinsic{}
         // The object whose instance data member initializer is running, so a subobject can store a back pointer to it.

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved. 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
+#include "Containers/Map.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
@@ -11,14 +13,17 @@
 #endif
 
 class ISolarisRuntime;
+class UFunction;
 class UPackage;
 struct FTopLevelAssetPath;
 struct FVniPackageDesc;
 struct FVniTypeDesc;
+namespace uLang { class CSemanticProgram; class CFunction; }
 namespace _Verse_Private___ 
 {
 struct FVniPackageAutoRegistrar;
 struct FVniTypeAutoRegistrar;
+struct FExtraIntrinsicAutoRegistrar;
 }
 
 #if !WITH_VERSE_BPVM
@@ -29,12 +34,8 @@ struct VPackage;
 #endif
 
 /**
- * Interface for VNI generated code to bind through. 
- * It is not expected that anyone, other than generated C++ should need to 
- * interact with this module.
- *
- * Created as a standalone module to facilitate the expected load timing -- 
- * generated code should be binding after this module has loaded.
+ * Registers native Verse packages and types, and supplies the extra BPVM intrinsics that other modules register.
+ * Package and type registrations made before this module loads remain pending until startup.
  */
 class IVerseNativeModule : public IModuleInterface
 {
@@ -61,6 +62,19 @@ public:
 	virtual void RegisterVniPackagePurgeDelegate(FVniPackagePurgeDelegate Delegate) = 0;
 	virtual void UnregisterVniPackagePurgeDelegate() = 0;
 
+#if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
+	struct FExtraIntrinsic
+	{
+		UFunction* Function = nullptr;
+		// Defaults to true; only set false when the C++ implementation is verified free of engine and STM writes.
+		bool bMayWriteState = true;
+	};
+	using FExtraIntrinsicMap = TMap<const uLang::CFunction*, FExtraIntrinsic>;
+
+	// Bindings belong to this semantic program. An absent entry leaves the Verse implementation in use.
+	AUTORTFM_DISABLE virtual void AddExtraIntrinsics(const uLang::CSemanticProgram& Program, FExtraIntrinsicMap& OutBindings) const = 0;
+#endif
+
 #if WITH_VERSE_BPVM
 	virtual bool TryBindVniType(const TSharedRef<ISolarisRuntime>& OwningRuntime, UField* Type) = 0;
 #endif
@@ -71,6 +85,12 @@ public:
 private:
 	friend _Verse_Private___::FVniPackageAutoRegistrar;
 	friend _Verse_Private___::FVniTypeAutoRegistrar;
+
+#if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
+	friend _Verse_Private___::FExtraIntrinsicAutoRegistrar;
+	VERSENATIVE_API static void RegisterExtraIntrinsics(_Verse_Private___::FExtraIntrinsicAutoRegistrar*);
+	VERSENATIVE_API static void UnregisterExtraIntrinsics(_Verse_Private___::FExtraIntrinsicAutoRegistrar*);
+#endif
 
 	VERSENATIVE_API static void RegisterVniPackage(_Verse_Private___::FVniPackageAutoRegistrar*);
 	VERSENATIVE_API static void UnregisterVniPackage(_Verse_Private___::FVniPackageAutoRegistrar*);

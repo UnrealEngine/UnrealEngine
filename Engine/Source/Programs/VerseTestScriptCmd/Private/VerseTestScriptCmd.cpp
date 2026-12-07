@@ -608,17 +608,6 @@ bool IsPredictsContextForTest()
     return true;
 }
 
-void OnTopLevelPredictsContextExited()
-{
-#if WITH_VERSE_BPVM && DO_BLUEPRINT_GUARD
-    FBlueprintContextTracker::Get().ResetRunaway();
-    for (FFrame* Frame = FFrame::GetThreadLocalTopStackFrame(); Frame; Frame = Frame->PreviousTrackingFrame)
-    {
-        Frame->bAbortingExecution = false;
-    }
-#endif
-}
-
 void OnScriptException(const UObject* ActiveObject, const FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
 {
     if (Info.GetType() == EBlueprintExceptionType::Tracepoint)
@@ -9503,8 +9492,6 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
         // Register VerseTestScriptCmd's BPVM exception handler.
         FBlueprintCoreDelegates::OnScriptException.AddStatic(&uLang::OnScriptException);
-        verse::FPredictsContextDelegates::OnTopLevelPredictsContextExited.AddStatic(
-            &uLang::OnTopLevelPredictsContextExited);
 
         const bool bPrintDisassembly = uLang::CommandLine::Get()._Switches.Contains("-print-disassembly");
         const bool bTestDisassembly =

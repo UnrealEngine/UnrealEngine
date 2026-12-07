@@ -38,7 +38,6 @@ extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarUObjectLeniency;
 // whose `GetValueOnAnyThread` does a thread check on every read.  Only written by the CVar's change delegate (and once
 // at startup); set the CVar rather than assigning this.
 extern COREUOBJECT_API bool GUObjectLeniency;
-extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableFastArrayAppend;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableVerseUnions;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableReactiveProgramming;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableFunctionReport;

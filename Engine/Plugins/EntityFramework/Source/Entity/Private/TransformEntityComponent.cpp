@@ -26,10 +26,20 @@
 #include "SpatialMath/Transform.h"
 #include "Templates/Function.h"
 #include "Utils/ContentScopeRepository.h"
+#include "VerseFunctionReport.h"
+#include "VerseInteropMacros.h"
 #include "VersePredictsContext.h"
 #include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMRuntimeError.h"
+
+#if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
+#include "VerseInteropTypes.h"
+#include "uLang/Semantics/SemanticClass.h"
+#include "uLang/Semantics/SemanticFunction.h"
+#include "uLang/Semantics/SemanticProgram.h"
+#include "uLang/Semantics/Signature.h"
+#endif
 
 #if WITH_EDITOR
 #include "CoreGlobals.h"
@@ -45,6 +55,81 @@
 #include "Entity.gen.h"
 #include "SceneGraph.transform_component.gen.ipp"
 #include "SceneGraph.origin.gen.ipp"
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TransformEntityComponent)
+
+#if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
+namespace
+{
+	AUTORTFM_DISABLE void BindEntityTransformIntrinsics(const uLang::CSemanticProgram& Program, IVerseNativeModule::FExtraIntrinsicMap& OutBindings)
+	{
+		const uLang::CClass* EntityType = Program.FindDefinitionByVersePath<uLang::CClass>("/Verse.org/SceneGraph/entity");
+		const uLang::CClass* TransformType = Program.FindDefinitionByVersePath<uLang::CClass>("/Verse.org/SpatialMath/transform");
+		if (!EntityType || !TransformType)
+		{
+			return;
+		}
+
+		const uLang::CSymbolTable& SymbolTable = *Program.GetSymbols();
+		const uLang::CIntrinsicSymbols& Symbols = Program._IntrinsicSymbols;
+		auto&& FindMethodSymbol = [&SymbolTable, &Symbols](const char* MethodName) -> uLang::TOptional<uLang::CSymbol>
+		{
+			uLang::TOptional<uLang::CSymbol> Base = SymbolTable.Find(MethodName);
+			return Base ? SymbolTable.Find(Symbols.MakeExtensionFieldOpName(*Base)) : uLang::TOptional<uLang::CSymbol>();
+		};
+
+		const uLang::TOptional<uLang::CSymbol> GetGlobalTransformSymbol = FindMethodSymbol("GetGlobalTransform");
+		const uLang::TOptional<uLang::CSymbol> SetGlobalTransformSymbol = FindMethodSymbol("SetGlobalTransform");
+		const uLang::CNormalType* EmptyTupleType = &Program._EmptyTupleType;
+		const uLang::CNormalType* VoidType = &Program._voidType;
+		const UClass* IntrinsicsClass = UEntityTransformIntrinsics::StaticClass();
+		for (const uLang::CFunction* Function : EntityType->_EnclosingScope.GetLogicalScope().GetDefinitionsOfKind<uLang::CFunction>())
+		{
+			const uLang::CFunctionType* FunctionType = Function->_Signature.GetFunctionType();
+			if (!FunctionType
+				|| FunctionType->GetEffects()[uLang::EEffect::decides]
+				|| FunctionType->GetEffects()[uLang::EEffect::suspends])
+			{
+				continue;
+			}
+
+			const uLang::CTupleType* ParameterTuple = uLang::SemanticTypeUtils::Canonicalize(FunctionType->GetParamsType()).GetNormalType().AsNullable<uLang::CTupleType>();
+			if (!ParameterTuple || ParameterTuple->Num() != 2)
+			{
+				continue;
+			}
+
+			const uLang::CNormalType* FirstParameter = &uLang::SemanticTypeUtils::Canonicalize(*(*ParameterTuple)[0]).GetNormalType();
+			const uLang::CNormalType* SecondParameter = &uLang::SemanticTypeUtils::Canonicalize(*(*ParameterTuple)[1]).GetNormalType();
+			if (FirstParameter != EntityType)
+			{
+				continue;
+			}
+
+			const uLang::CNormalType* ReturnType = &uLang::SemanticTypeUtils::Canonicalize(FunctionType->GetReturnType()).GetNormalType();
+			if (GetGlobalTransformSymbol.IsSet()
+				&& Function->GetName() == *GetGlobalTransformSymbol
+				&& SecondParameter == EmptyTupleType
+				&& ReturnType == TransformType)
+			{
+				UFunction* NativeFunction = IntrinsicsClass->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UEntityTransformIntrinsics, GetGlobalTransform));
+				check(NativeFunction);
+				OutBindings.Add(Function, { NativeFunction });
+			}
+			else if (SetGlobalTransformSymbol.IsSet()
+				&& Function->GetName() == *SetGlobalTransformSymbol
+				&& SecondParameter == TransformType
+				&& ReturnType == VoidType)
+			{
+				UFunction* NativeFunction = IntrinsicsClass->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UEntityTransformIntrinsics, SetGlobalTransform));
+				check(NativeFunction);
+				OutBindings.Add(Function, { NativeFunction });
+			}
+		}
+	}
+
+	_Verse_Private___::FExtraIntrinsicAutoRegistrar EntityTransformIntrinsicRegistration(BindEntityTransformIntrinsics);
+}
+#endif
 
 ETransformElements GetChangedTransformElements(const FTransform& Transform1, const FTransform& Transform2)
 {
@@ -1892,6 +1977,50 @@ void SceneGraph::operator_U_2eResetOrigin_U(TNonNullPtr<entity> Entity)
 }
 
 } // verse
+
+namespace
+{
+	verse::entity* ValidateEntityTransformTarget(UObject* Entity, const TCHAR* MethodName)
+	{
+		if (VersePredicts().ClientShouldAbortOnAccessOf(Entity))
+		{
+			VersePredicts().ClientAbortCurrentPredictsContext();
+			return nullptr;
+		}
+		verse::entity* VerseEntity = Cast<verse::entity>(Entity);
+		if (!VerseEntity)
+		{
+			RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_Internal, TEXT("Attempt to read a NULL entity in `%s`."), MethodName);
+			return nullptr;
+		}
+		return VerseEntity;
+	}
+}
+
+FVTransform UEntityTransformIntrinsics::GetGlobalTransform(UObject* Entity)
+{
+	verse::entity* VerseEntity = ValidateEntityTransformTarget(Entity, TEXT("GetGlobalTransform"));
+	if (!VerseEntity)
+	{
+		return FVTransform{};
+	}
+
+	const FTransform GlobalTransform = UE::SceneGraphAPI::GetGlobalFTransform(VerseEntity);
+	V_REPORT_FUNCTION_CALL("operator'.GetGlobalTransform'(:entity,:tuple())", "/Verse.org/SceneGraph");
+	return VerseSpatialMath::CreateFromFTransform(GlobalTransform);
+}
+
+void UEntityTransformIntrinsics::SetGlobalTransform(UObject* Entity, FVTransform NewGlobalTransform)
+{
+	verse::entity* VerseEntity = ValidateEntityTransformTarget(Entity, TEXT("SetGlobalTransform"));
+	if (!VerseEntity)
+	{
+		return;
+	}
+
+	UE::SceneGraphAPI::SetGlobalFTransform(VerseEntity, VerseSpatialMath::GetFTransform(NewGlobalTransform));
+	V_REPORT_FUNCTION_CALL("operator'.SetGlobalTransform'(:entity,:transform)", "/Verse.org/SceneGraph");
+}
 
 
 // SceneGraphAPI

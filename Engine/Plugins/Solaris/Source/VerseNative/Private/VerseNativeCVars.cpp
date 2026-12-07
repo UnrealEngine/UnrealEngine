@@ -3,7 +3,11 @@
 
 namespace Verse
 {
-TAutoConsoleVariable<bool> CVarLogEpicAuthoredVerseAPICalls(TEXT("Verse.LogEpicAPICalls"), true, TEXT("If true, log Epic API Verse functions that are called during runtime, send the report to analytics"));
+bool GLogEpicAuthoredVerseAPICalls = true;
+FAutoConsoleVariableRef CVarLogEpicAuthoredVerseAPICalls(
+	TEXT("Verse.LogEpicAPICalls"),
+	GLogEpicAuthoredVerseAPICalls,
+	TEXT("If true, log Epic API Verse functions that are called during runtime, send the report to analytics"));
 
 TAutoConsoleVariable<bool> CVarCheckWorldContextForVerseTasks(TEXT("Verse.CheckWorldContextForVerseTasks"), true, TEXT("If true, Verse tasks will suspend unless a valid outer object for the task's content scope exists. This prevents leaking Verse tasks from executing any further Verse code after the server has begun shutting down."));
 
@@ -22,12 +26,27 @@ TAutoConsoleVariable<float> CVarPredictsClientLoadRetryDelaySeconds(
 TAutoConsoleVariable<float> CVarPredictsClientPerTickBudgetSeconds(
 	TEXT("Verse.Predicts.ClientPerTickBudgetSeconds"),
 	0.010f,
-	TEXT("<predicts> code execution time budget in seconds per engine tick, shared by all <predicts> calls in the tick, including those made by every Cadence sub-tick and resimulation step."));
+	TEXT("Reference per-tick <predicts> execution time target in seconds reported through FClientCircuitBreakerState (for opt-in Cadence budgeting and diagnostics); exceeding it does not abort calls or charge the circuit breaker."));
 
-TAutoConsoleVariable<int32> CVarPredictsClientCallMaxLoopIterations(
+float GPredictsClientHangThresholdSeconds = 1.0f;
+FAutoConsoleVariableRef CVarPredictsClientHangThresholdSeconds(
+	TEXT("Verse.Predicts.ClientHangThresholdSeconds"),
+	GPredictsClientHangThresholdSeconds,
+	TEXT("Wall-clock time in seconds one top-level client <predicts> call or coroutine resume may run before it is aborted as a hang and charged to the circuit breaker."));
+
+int32 GPredictsClientCallMaxLoopIterations = 1000000;
+FAutoConsoleVariableRef CVarPredictsClientCallMaxLoopIterations(
 	TEXT("Verse.Predicts.ClientCallMaxLoopIterations"),
-	1000000,
+	GPredictsClientCallMaxLoopIterations,
 	TEXT("Script loop-iteration budget for each top-level client <predicts> execution, shared by nested calls."));
+
+#if WITH_VERSE_BPVM && !DO_BLUEPRINT_GUARD
+int32 GPredictsClientCallMaxRecursionDepth = 120;
+FAutoConsoleVariableRef CVarPredictsClientCallMaxRecursionDepth(
+	TEXT("Verse.Predicts.ClientCallMaxRecursionDepth"),
+	GPredictsClientCallMaxRecursionDepth,
+	TEXT("Deepest nesting of Verse function calls allowed while a client <predicts> execution runs."));
+#endif
 
 TAutoConsoleVariable<float> CVarPredictsCircuitBreakerCapacity(
 	TEXT("Verse.Predicts.CircuitBreakerCapacity"),

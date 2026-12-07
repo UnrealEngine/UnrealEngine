@@ -70,6 +70,11 @@ namespace UnrealBuildTool.Rules
 					]);
 			}
 
+			if (Target.bBuildWithEditorOnlyData || Target.Type == TargetType.Server)
+			{
+				PrivateDependencyModuleNames.Add("VerseCompiler");
+			}
+
 			if (Target.bBuildEditor == true)
 			{
 				PrivateDependencyModuleNames.AddRange(

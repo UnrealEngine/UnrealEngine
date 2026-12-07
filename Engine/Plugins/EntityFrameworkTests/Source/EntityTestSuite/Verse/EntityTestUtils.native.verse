@@ -3,6 +3,7 @@
 using { /Verse.org/Native }
 using { /Verse.org/SceneGraph }
 using { /Verse.org/Simulation }
+using { /Verse.org/SpatialMath }
 
 @hide_in_editor
 test_component<native><epic_internal> := class<final_super>(component):
@@ -151,3 +152,16 @@ transient_test_type<native><epic_internal> := class:
     var TestValue<public>:int = 10
     block:
         set TestValue += 10
+
+@hide_in_editor
+transform_intrinsic_test_component<native><epic_internal> := class<final_super>(component):
+    SetAndReadGlobalForward<native_callable><epic_internal>(Target:entity, Forward:float):float =
+        Target.SetGlobalTransform(transform{Translation := vector3{Forward := Forward, Left := 0.0, Up := 0.0}})
+        Target.GetGlobalTransform().Translation.Forward
+
+    SetGlobalAsVoidValue<native_callable><epic_internal>(Target:entity, Forward:float):float =
+        VoidValue:void = Target.SetGlobalTransform(transform{Translation := vector3{Forward := Forward, Left := 0.0, Up := 0.0}})
+        IgnoreVoid(VoidValue, Target.SetGlobalTransform(transform{Translation := vector3{Forward := Forward + 5.0, Left := 0.0, Up := 0.0}}))
+        Target.GetGlobalTransform().Translation.Forward
+
+    IgnoreVoid<private>(First:void, Second:void):void = {}

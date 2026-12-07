@@ -5779,23 +5779,6 @@ bool SemanticTypeUtils::IsTypeLiteralType(const CTypeType& TypeType)
         && Enum_HasAllFlags(TypeLiteralConstraints(PositiveType), TypeType.Constraints());
 }
 
-CClass* SemanticTypeUtils::EnclosingClassOfDataDefinition(const CDataDefinition* Def)
-{
-    if (!Def)
-    {
-        return nullptr;
-    }
-    if (CDefinition* MaybeClass = const_cast<CDefinition*>(Def->_EnclosingScope.ScopeAsDefinition()))
-    {
-        if (auto* ClassDef = MaybeClass->AsNullable<CClass>();
-            ClassDef && ClassDef->IsClass())
-        {
-            return ClassDef;
-        }
-    }
-    return nullptr;
-}
-
 const CTypeBase* SemanticTypeUtils::DecayReference(const CTypeBase* Type)
 {
     if (!Type)

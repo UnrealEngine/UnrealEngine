@@ -12,9 +12,11 @@
 #include "UObject/Script.h"
 #include "UObject/ScriptMacros.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
+#include "PropertyReference.h"
 #include "VerseRuntimeType.h"
 #include "VerseRuntimeTypeProperty.h"
 #include "VerseValue.h"
+#include "VerseClassVarProxy.h"
 
 
 #define IMPLEMENT_MAKE_RUNTIME_TYPE(TypeName) \
@@ -153,6 +155,20 @@ DEFINE_FUNCTION(UVerseDynamicallyTypedValueLibrary::execConvertFromDynamicallyTy
 		static_cast<const UE::Verse::FRuntimeType&>(DynamicallyTypedValue.GetType()));
 }
 
+// Gives the box the representation `RuntimeType`, keeping its value.
+static void ConvertDynamicallyTypedValue(UE::FDynamicallyTypedValue& DynamicallyTypedValue, UE::Verse::FRuntimeType& RuntimeType)
+{
+	if (&RuntimeType != &DynamicallyTypedValue.GetType())
+	{
+		UE::FDynamicallyTypedValue Copy = DynamicallyTypedValue;
+		DynamicallyTypedValue.InitializeAsType(RuntimeType);
+		RuntimeType.InitializeValueFrom(
+			DynamicallyTypedValue.GetDataPointer(),
+			Copy.GetDataPointer(),
+			static_cast<const UE::Verse::FRuntimeType&>(Copy.GetType()));
+	}
+}
+
 DEFINE_FUNCTION(UVerseDynamicallyTypedValueLibrary::execDataOfDynamicallyTypedValue)
 {
 	P_GET_PROPERTY(FVerseRuntimeTypeProperty, RuntimeType);
@@ -160,15 +176,7 @@ DEFINE_FUNCTION(UVerseDynamicallyTypedValueLibrary::execDataOfDynamicallyTypedVa
 	P_GET_OBJECT(FProperty, Property);
 	P_FINISH;
 
-	if (RuntimeType != &DynamicallyTypedValue.GetType())
-	{
-		UE::FDynamicallyTypedValue Copy = DynamicallyTypedValue;
-		DynamicallyTypedValue.InitializeAsType(*RuntimeType);
-		RuntimeType->InitializeValueFrom(
-			DynamicallyTypedValue.GetDataPointer(),
-			Copy.GetDataPointer(),
-			static_cast<const UE::Verse::FRuntimeType&>(Copy.GetType()));
-	}
+	ConvertDynamicallyTypedValue(DynamicallyTypedValue, *RuntimeType);
 
 	Stack.MostRecentProperty = Property;
 	Stack.MostRecentPropertyAddress = static_cast<uint8*>(DynamicallyTypedValue.GetDataPointer());
@@ -181,6 +189,44 @@ DEFINE_FUNCTION(UVerseDynamicallyTypedValueLibrary::execDataOfDynamicallyTypedVa
 		// must be written to allow rvalue use.
 		DynamicallyTypedValue.GetType().DestroyValue(RESULT_PARAM);
 		DynamicallyTypedValue.GetType().InitializeValueFromCopy(RESULT_PARAM, DynamicallyTypedValue.GetDataPointer());
+	}
+}
+
+// Steps from a reference to a box to a reference to its data, with the box given the representation `RuntimeType` as
+// DataOfDynamicallyTypedValue gives it. The result records the data and is chained to the box's reference, so a use
+// checks that the box still holds the data and the containers the box is in (FReferencePropertyValue::InitBoxData).
+DEFINE_FUNCTION(UVerseDynamicallyTypedValueLibrary::execRefDataOfDynamicallyTypedValue)
+{
+	P_GET_PROPERTY(FVerseRuntimeTypeProperty, RuntimeType);
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FReferenceProperty>(nullptr);
+	const FReferencePropertyValue* BoxReference = reinterpret_cast<const FReferencePropertyValue*>(Stack.MostRecentPropertyAddress);
+	P_GET_OBJECT(FProperty, Property);
+	P_FINISH;
+	if (Stack.bAbortingExecution)
+	{
+		return;
+	}
+	check(BoxReference && Property);
+	check(BoxReference != RESULT_PARAM); // EmitDataOfDynamicLValueReference uses a separate source temporary.
+	check(CastField<FVerseDynamicProperty>(BoxReference->Property));
+	// A box is never reached through an accessor proxy: a field whose type is a type parameter cannot have accessors, and
+	// a parametric interface cannot have mutable members. This would read the proxy's unpopulated result if it were.
+	check(!CVerseClassVarProxy::FindProxyOf(BoxReference->PropertyAddress));
+	if (BoxReference->RaiseRuntimeErrorIfInvalid())
+	{
+		return;
+	}
+
+	UE::FDynamicallyTypedValue& DynamicallyTypedValue = *reinterpret_cast<UE::FDynamicallyTypedValue*>(BoxReference->PropertyAddress);
+	ConvertDynamicallyTypedValue(DynamicallyTypedValue, *RuntimeType);
+
+	Stack.MostRecentProperty = Property;
+	Stack.MostRecentPropertyAddress = static_cast<uint8*>(DynamicallyTypedValue.GetDataPointer());
+	if (RESULT_PARAM)
+	{
+		static_cast<FReferencePropertyValue*>(RESULT_PARAM)->InitBoxData(BoxReference, Property);
 	}
 }
 

@@ -46,6 +46,7 @@
 #include "EntityTestSuite.overridden_test_entity.gen.ipp"
 #include "EntityTestSuite.field_access_test_entity.gen.ipp"
 #include "EntityTestSuite.transient_test_type.gen.ipp"
+#include "EntityTestSuite.transform_intrinsic_test_component.gen.ipp"
 
 namespace verse {
 

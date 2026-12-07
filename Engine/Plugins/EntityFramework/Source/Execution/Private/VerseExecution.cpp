@@ -261,7 +261,7 @@ namespace verse {
 			});
 
 		// A <predicts> callback can run on clients: the server registers it with Predicts,
-		// which delivers it to each client's listenable, for whoever runs the client's phases (ForEachPredictsHandler).
+		// which delivers it to each client's listenable, for whoever runs the client's phases (InvokePredictsHandlers).
 		// Subscribe itself is not <predicts>, so a client world that subscribes one keeps a plain node, registered nowhere.
 		// Either way a <predicts> subscription goes with its transaction, as an event subscription does.
 		// EndFrame is never predicted: it pushes data to rendering, so its handler stays a plain node
@@ -308,17 +308,14 @@ namespace verse {
 		Subscription.PredictsFuncID = Predicts.ServerRegisterPredictsFunc(World, this, Subscription.VerseCallback);
 	}
 
-	void execution_listenable::ForEachPredictsHandler(TFunctionRef<void(UObject*, FVersePredictsFunction*)> Visitor) const
+	void execution_listenable::ForEachPredictsHandler(TFunctionRef<void(UObject*)> Visitor) const
 	{
 		IVersePredictsModule& Predicts = VersePredicts();
 		FVersePredictsNode Node;
 		const FVersePredictsID Context = Predicts.ObjectIdOf(this, &Node);
 		if (Node.IsClient() && Context.IsValid())
 		{
-			Predicts.ClientForEachPredictsFuncInContext(Node, Context, [&Visitor](FVersePredictsFunction& Function)
-			{
-				Visitor(Function.GetSelfObject(), &Function);
-			});
+			Predicts.ClientForEachPredictsFuncInContext(Node, Context, Visitor);
 			return;
 		}
 
@@ -327,9 +324,14 @@ namespace verse {
 		{
 			if (Subscription != nullptr && Subscription->GetPredictsFuncID().IsValid())
 			{
-				Visitor(Subscription->GetPredictsSelf(), nullptr);
+				Visitor(Subscription->GetPredictsSelf());
 			}
 		}
+	}
+
+	void execution_listenable::InvokePredictsHandlers(double DeltaTime, TFunctionRef<bool(UObject* Self)> ShouldInvoke) const
+	{
+		VersePredicts().ClientInvokePredictsFuncsInContext(this, DeltaTime, ShouldInvoke);
 	}
 
 	void execution_listenable::ForEachPredictsSubscription(TFunctionRef<void(const execution_subscription&)> Visitor) const

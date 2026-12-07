@@ -1666,8 +1666,6 @@ namespace SemanticTypeUtils
     /// constraints are then implied by the type.
     VERSECOMPILER_API bool IsTypeLiteralType(const CTypeType& TypeType);
 
-    VERSECOMPILER_API CClass* EnclosingClassOfDataDefinition(const CDataDefinition* Def /* can be null */);
-
     VERSECOMPILER_API const CTypeBase* DecayReference(const CTypeBase*);
     VERSECOMPILER_API const CTypeBase* DecayReference(const CTypeBase&);
 

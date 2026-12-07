@@ -208,6 +208,7 @@ AUTORTFM_DISABLE static void MaybeReportCaseInsensitiveOverrideGlitch(
 AUTORTFM_DISABLE static void GenerateByteCodeForLatentSpawnWrappers(
 	const uLang::SBuildContext& BuildContext,
 	const uLang::TSRef<uLang::CSemanticProgram>& SemanticProgram,
+	const SolarisIntrinsicMappings::FSemanticFunctionMap& IntrinsicFunctionMap,
 	FSolClassGenerator& ClassGenerator)
 {
 	for (const FSolarisLatentSpawnWrapper* Wrapper : ClassGenerator.TakeLatentSpawnWrappersPendingCode())
@@ -227,6 +228,7 @@ AUTORTFM_DISABLE static void GenerateByteCodeForLatentSpawnWrappers(
 				uLang::EffectSets::Computes,
 				Wrapper->SemanticFunction,
 				SemanticProgram,
+				IntrinsicFunctionMap,
 				ClassGenerator,
 				BuildContext);
 
@@ -253,6 +255,7 @@ AUTORTFM_DISABLE static void GenerateByteCodeForLatentSpawnWrappers(
 				Wrapper->SemanticFunction->_Signature.GetFunctionType()->GetEffects(),
 				Wrapper->SemanticFunction,
 				SemanticProgram,
+				IntrinsicFunctionMap,
 				ClassGenerator,
 				BuildContext);
 
@@ -275,6 +278,7 @@ AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 	const uint32_t PackageRevision,
 	const uLang::SBuildContext& BuildContext,
 	const uLang::TSRef<uLang::CSemanticProgram>& SemanticProgram,
+	const SolarisIntrinsicMappings::FSemanticFunctionMap& IntrinsicFunctionMap,
 	FSolClassGenerator& ClassGenerator,
 	const TSharedPtr<FSolarisRuntime>& TargetRuntime)
 {
@@ -333,6 +337,7 @@ AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 				uLang::EffectSets::Computes,
 				Function,
 				SemanticProgram,
+				IntrinsicFunctionMap,
 				ClassGenerator,
 				BuildContext);
 
@@ -368,6 +373,7 @@ AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 			uLang::EffectSets::Computes,
 			Function,
 			SemanticProgram,
+			IntrinsicFunctionMap,
 			ClassGenerator,
 			BuildContext);
 		auto EmitEntryStub = [&StubCodeGenerator, BindingData]()
@@ -434,6 +440,7 @@ AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 			Function->_Signature.GetFunctionType()->GetEffects(),
 			Function,
 			SemanticProgram,
+			IntrinsicFunctionMap,
 			ClassGenerator,
 			BuildContext,
 			bGenerateDebugData ? &DebugMap : nullptr);
@@ -601,6 +608,7 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 	TSharedRef<Verse::FUObjectGenerator> UObjectGenerator = MakeShared<Verse::FUObjectGenerator>(TargetRuntime, BuildContext._Diagnostics, BuildContext._Params._UploadedAtFNVersion);
 
 	FSolClassGenerator ClassGenerator(SemanticResult, TargetRuntime, BuildContext._Params, BuildContext._Diagnostics, *UObjectGenerator);
+	const SolarisIntrinsicMappings::FSemanticFunctionMap IntrinsicFunctionMap = SolarisIntrinsicMappings::MakeSemanticToUnrealFunctionMap(*SemanticResult);
 
 	// Step 1 - Iterate through compilation units (ordered in sequence of dependency) and generate their backend data
 	for (const uLang::CAstCompilationUnit* CompilationUnit : SemanticResult->GetIrProject()->OrderedCompilationUnits())
@@ -657,6 +665,7 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 							PackageRevision,
 							BuildContext,
 							SemanticResult,
+							IntrinsicFunctionMap,
 							ClassGenerator,
 							TargetRuntime);
 					}
@@ -679,6 +688,7 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 							uLang::EffectSets::ClassAndInterfaceDefault,
 							SemanticScope->ScopeAsDefinition(),
 							SemanticResult,
+							IntrinsicFunctionMap,
 							ClassGenerator,
 							BuildContext,
 							nullptr,
@@ -763,6 +773,7 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 							uLang::EffectSets::ClassAndInterfaceDefault,
 							SemanticScope->ScopeAsDefinition(),
 							SemanticResult,
+							IntrinsicFunctionMap,
 							ClassGenerator,
 							BuildContext,
 							nullptr,
@@ -809,6 +820,7 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 							uLang::EffectSets::ClassAndInterfaceDefault,
 							AsClass,
 							SemanticResult,
+							IntrinsicFunctionMap,
 							ClassGenerator,
 							BuildContext,
 							nullptr,
@@ -848,6 +860,7 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 							uLang::EffectSets::ClassAndInterfaceDefault,
 							AsClass,
 							SemanticResult,
+							IntrinsicFunctionMap,
 							ClassGenerator,
 							BuildContext,
 							nullptr,
@@ -867,7 +880,7 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 			}
 
 			// Step 1c - Generate byte code for the latent spawn wrappers the functions above needed (created on demand).
-			GenerateByteCodeForLatentSpawnWrappers(BuildContext, SemanticResult, ClassGenerator);
+			GenerateByteCodeForLatentSpawnWrappers(BuildContext, SemanticResult, IntrinsicFunctionMap, ClassGenerator);
 
 			// Step 1d - Generate digest for this package
 			if (BuildContext._Params._bGenerateDigests && TargetRuntime)

@@ -131,7 +131,7 @@ public:
     int64 GetServerEpoch() const { return bValue.GetServerEpoch(); }
     int64 GetRollbackCount() const { return RollbackCount; }
 
-    void FirePendingTimers() { VersePredicts().DebugCallPendingNextTickFunctions(); }
+    void FirePendingTimers() { VersePredicts().DebugCallPendingTickFunctions(); }
 
 private:
     FPredictedBool bValue;

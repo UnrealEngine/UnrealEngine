@@ -1070,6 +1070,7 @@ void FCadenceCoalescingSpec::Define()
 	/** The predicts budget, against a stand-in breaker (UseFakeBreaker): the fixture has no frame budget and the runs turn the frame's own multiplier back to 1, so the breaker's remainder alone sizes the groups; a step is charged a millisecond, and the fixture's resims run about 26 frames. */
 	auto NoReserve = [](FScopedCVars& CVars)
 	{
+		CVars.SetInt(TEXT("cadence.Perf.UsePredictsBudget"), 1);
 		CVars.SetString(TEXT("cadence.Resim.Coalescing.BudgetMultiplier"), TEXT("1"));
 		CVars.SetString(TEXT("cadence.Perf.BudgetReserveMs"), TEXT("0"));
 		CVars.SetInt(TEXT("cadence.Perf.PredictsBudgetStops"), 1);
@@ -1077,6 +1078,7 @@ void FCadenceCoalescingSpec::Define()
 	/** Half a millisecond kept back, so a plan that spends the allowance to the last step still leaves the breaker something. */
 	auto HalfReserve = [](FScopedCVars& CVars)
 	{
+		CVars.SetInt(TEXT("cadence.Perf.UsePredictsBudget"), 1);
 		CVars.SetString(TEXT("cadence.Resim.Coalescing.BudgetMultiplier"), TEXT("1"));
 		CVars.SetString(TEXT("cadence.Perf.BudgetReserveMs"), TEXT("0.5"));
 		CVars.SetInt(TEXT("cadence.Perf.PredictsBudgetStops"), 1);
@@ -1173,6 +1175,7 @@ void FCadenceCoalescingSpec::Define()
 		/** The same 3.5 ms at a millisecond a step, the default: no stop, no wait, every resim reaches the head and the step that crossed the budget recorded a drop. */
 		ConfigureCVars = [](FScopedCVars& CVars)
 		{
+			CVars.SetInt(TEXT("cadence.Perf.UsePredictsBudget"), 1);
 			CVars.SetString(TEXT("cadence.Resim.Coalescing.BudgetMultiplier"), TEXT("1"));
 			CVars.SetString(TEXT("cadence.Perf.BudgetReserveMs"), TEXT("0"));
 			CVars.SetInt(TEXT("cadence.Perf.PredictsBudgetStops"), 0);
@@ -1203,6 +1206,7 @@ void FCadenceCoalescingSpec::Define()
 		/** No time cap, so the groups show the allowance alone: 8.5 ms of budget whatever the bucket holds. */
 		auto NoCap = [](FScopedCVars& CVars)
 		{
+			CVars.SetInt(TEXT("cadence.Perf.UsePredictsBudget"), 1);
 			CVars.SetString(TEXT("cadence.Resim.Coalescing.BudgetMultiplier"), TEXT("1"));
 			CVars.SetString(TEXT("cadence.Perf.BudgetReserveMs"), TEXT("0"));
 			CVars.SetString(TEXT("cadence.Resim.Coalescing.MaxStepMs"), TEXT("0"));
@@ -1249,6 +1253,7 @@ void FCadenceCoalescingSpec::Define()
 		/** A roomy frame budget with a tight predicts budget folds; a tight frame budget with a roomy predicts budget folds too. */
 		ConfigureCVars = [](FScopedCVars& CVars)
 		{
+			CVars.SetInt(TEXT("cadence.Perf.UsePredictsBudget"), 1);
 			CVars.SetString(TEXT("cadence.Resim.Coalescing.BudgetMultiplier"), TEXT("1"));
 			CVars.SetString(TEXT("cadence.Perf.FrameBudgetPhysicsSteps"), TEXT("1"));
 			CVars.SetString(TEXT("cadence.Perf.FrameBudgetMs"), TEXT("100000"));
@@ -1263,6 +1268,7 @@ void FCadenceCoalescingSpec::Define()
 		Finish();
 		ConfigureCVars = [](FScopedCVars& CVars)
 		{
+			CVars.SetInt(TEXT("cadence.Perf.UsePredictsBudget"), 1);
 			CVars.SetString(TEXT("cadence.Resim.Coalescing.BudgetMultiplier"), TEXT("1"));
 			CVars.SetString(TEXT("cadence.Perf.FrameBudgetPhysicsSteps"), TEXT("1"));
 			CVars.SetString(TEXT("cadence.Perf.FrameBudgetMs"), TEXT("0.001"));

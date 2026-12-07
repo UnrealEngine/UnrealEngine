@@ -23,57 +23,39 @@ namespace verse
 namespace SpatialMath
 {
 
-void MakeShortestRotationBetween(FVRotation const& InitialRotation, FVRotation const& FinalRotation, FVRotation& Output);
-
 VERSESPATIALMATH_API void MakeRotationRadians(FVVector3 const& Axis, double Angle, FVRotation& Output)
 {
-	FVector3d UnNormalizedAxis = VerseSpatialMath::ToDVector(Axis);
-
-	// No check if the SquareSum is near zero, this should just be math
-	const double SquareSum = UnNormalizedAxis.SquaredLength();
-	const double Scale = FMath::InvSqrt(SquareSum);
-	FVector3d NormalizedAxis(UnNormalizedAxis.X * Scale, UnNormalizedAxis.Y * Scale,  UnNormalizedAxis.Z * Scale);
-
-	// FQuat is left handed, so flip the sign here to go from right handed to left handed
-	Output.Quaternion = FQuat4d(NormalizedAxis, -Angle);
+	Output = VerseSpatialMath::MakeRotationRadians(Axis, Angle);
 }
 
 VERSESPATIALMATH_API void MakeRotationFromYawPitchRollDegrees(double YawAngle, double PitchAngle, double RollAngle, FVRotation& Output)
 {
-	FRotator Rotator(PitchAngle, YawAngle, RollAngle);
-	FQuat4d Quaternion(Rotator);
-	Output.Quaternion = Quaternion;
+	Output = VerseSpatialMath::MakeRotationFromYawPitchRollDegrees(YawAngle, PitchAngle, RollAngle);
 }
 
 VERSESPATIALMATH_API void MakeRotationFromEulerRadians(double LeftAxisAngle, double UpAxisAngle, double ForwardAxisAngle, FVRotation& Output)
 {
-	Output.Quaternion = FQuat4d::MakeFromLUFEuler( {LeftAxisAngle, UpAxisAngle, ForwardAxisAngle} );
+	Output = VerseSpatialMath::MakeRotationFromEulerRadians(LeftAxisAngle, UpAxisAngle, ForwardAxisAngle);
 }
 
 VERSESPATIALMATH_API void IdentityRotation(FVRotation& Output)
 {
-	Output.Quaternion = FQuat4d::Identity;
+	Output = VerseSpatialMath::IdentityRotation();
 }
 
 VERSESPATIALMATH_API double Distance(FVRotation const& Rotation1, FVRotation const& Rotation2)
 {
-	return 1 - FMath::Abs(Rotation1.Quaternion | Rotation2.Quaternion);
+	return VerseSpatialMath::RotationDistance(Rotation1, Rotation2);
 }
 
 VERSESPATIALMATH_API double AngularDistanceRadians(FVRotation const& Rotation1, FVRotation const& Rotation2)
 {
-	FVRotation Shortest;
-	MakeShortestRotationBetween(Rotation1, Rotation2, Shortest);
-	return Shortest.Quaternion.GetAngle();
+	return VerseSpatialMath::AngularDistanceRadians(Rotation1, Rotation2);
 }
 
 VERSESPATIALMATH_API void operator_U_2a_U(FVRotation const& InitialRotation, FVRotation const& AdditionalRotation, FVRotation& Output)
 {
-	/* FQuats are C = A * B which yield a quaternion C that logically first applies B then A to any subsequent transformation (right first, then left)
-	 * But in verse it is the opposite, we are doing row vector math so the vector left first, then right and so on
-	 * So we need to reverse the multiplication order here */
-	Output.Quaternion = AdditionalRotation.Quaternion * InitialRotation.Quaternion;
-	Output.Quaternion.Normalize();
+	Output = VerseSpatialMath::MultiplyRotation(InitialRotation, AdditionalRotation);
 }
 
 VERSESPATIALMATH_API tuple<double, double, double> operator_U_2eGetYawPitchRollDegrees_U(FVRotation const& Rotation)
@@ -90,47 +72,37 @@ VERSESPATIALMATH_API tuple<double, double, double> operator_U_2eGetEulerRadians_
 
 VERSESPATIALMATH_API void operator_U_2eGetAxis_U(FVRotation const& Rotation, FVVector3& Output)
 {
-	// Flip the Axis to make it go from LH to RH or to make the angle positive
-	Output = VerseSpatialMath::FromDVector(Rotation.Quaternion.GetRotationAxis() * (Rotation.Quaternion.GetAngle() >= 0.0 ? -1.0 : 1.0) );
+	Output = VerseSpatialMath::GetRotationAxis(Rotation);
 }
 
 VERSESPATIALMATH_API double operator_U_2eGetAngleRadians_U(FVRotation const& Rotation)
 {
-	return FMath::Abs(Rotation.Quaternion.GetAngle());
+	return VerseSpatialMath::GetRotationAngleRadians(Rotation);
 }
 
 void MakeShortestRotationBetween(FVRotation const& InitialRotation, FVRotation const& FinalRotation, FVRotation& Output)
 {
-	FQuat4d ModifiedFinalRotation = FinalRotation.Quaternion;
-	ModifiedFinalRotation.EnforceShortestArcWith(InitialRotation.Quaternion);
-			
-	FVRotation Result;
-	Result.Quaternion = InitialRotation.Quaternion.Inverse() * ModifiedFinalRotation;
-	Result.Quaternion.Normalize();
-	Output = Result;
+	Output = VerseSpatialMath::MakeShortestRotationBetween(InitialRotation, FinalRotation);
 }
 
 VERSESPATIALMATH_API void MakeShortestRotationBetween(FVVector3 const& InitialVector, FVVector3 const& FinalVector, FVRotation& Output)
 {
-	FVRotation Result;
-	Result.Quaternion = FQuat4d::FindBetween(VerseSpatialMath::ToDVector(InitialVector), VerseSpatialMath::ToDVector(FinalVector));
-	Result.Quaternion.Normalize();
-	Output = Result;
+	Output = VerseSpatialMath::MakeShortestRotationBetween(InitialVector, FinalVector);
 }
 
 VERSESPATIALMATH_API void Slerp(FVRotation const& InitialRotation, FVRotation const& FinalRotation, double Ratio, FVRotation& Output)
 {
-	Output.Quaternion = FQuat4d::Slerp(InitialRotation.Quaternion, FinalRotation.Quaternion, Ratio);
+	Output = VerseSpatialMath::SlerpRotation(InitialRotation, FinalRotation, Ratio);
 }
 
 VERSESPATIALMATH_API void operator_U_2a_U(FVVector3 const& Vector, FVRotation const& Rotation, FVVector3& Output)
 {
-	Output = VerseSpatialMath::FromDVector(Rotation.Quaternion.RotateVector(VerseSpatialMath::ToDVector(Vector)));
+	Output = VerseSpatialMath::RotateVector(Vector, Rotation);
 }
 
 VERSESPATIALMATH_API void operator_U_2eInvert_U(FVRotation const& Rotation, FVRotation& Output)
 {
-	Output.Quaternion = Rotation.Quaternion.Inverse();
+	Output = VerseSpatialMath::InvertRotation(Rotation);
 }
 
 VERSESPATIALMATH_API void operator_U_2eIsFinite_U(FVRotation const& Rotation, TOptional<FVRotation>& Output)

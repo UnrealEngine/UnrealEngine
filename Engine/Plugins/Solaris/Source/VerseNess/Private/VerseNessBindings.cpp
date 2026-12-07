@@ -573,11 +573,9 @@ FReferencePropertyBinding::FReferencePropertyBinding(TPropertySpecifier<1>& Spec
 
 void FReferencePropertyBinding::Save(FMemberBuilder& Dst, const FReferencePropertyValue& Src, const FReferencePropertyValue* Default, const FSaveContext& Ctx) const
 {
-	// FReferencePropertyValue holds raw in-memory pointers that cannot be serialized.
-	// A Verse coroutine should never be suspended while holding a live reference, so
-	// this value must always be cleared to null before serialization.
-	check(Src.Property == nullptr);
-	check(Src.PropertyAddress == nullptr);
+	// FReferencePropertyValue holds raw in-memory pointers that cannot be serialized, so nothing is saved. A task is not
+	// expected to be saved while an assignment's right side is suspended, holding a reference; one that is loads with
+	// the reference cleared, and the assignment raises ErrRuntime_InvalidRef when it resumes.
 }
 
 void FReferencePropertyBinding::Load(FReferencePropertyValue& Dst, FStructLoadView Src, ECustomLoadMethod Method) const

@@ -41,3 +41,16 @@ assert{(2 >  1) = 2}
 assert{(2 >= 1) = 2}
 assert{(1 = 1) = 1}
 assert{(1 <> 2) = 1}
+
+# The right operand may write a variable that the left operand reads.
+assert:
+    var Current:int = 1
+    Result := Current <> (set Current = 2; 2)
+    Result = 1
+    Current = 2
+
+assert:
+    var Current:int = 1
+    Result := Current = (set Current = 2; 1)
+    Result = 1
+    Current = 2

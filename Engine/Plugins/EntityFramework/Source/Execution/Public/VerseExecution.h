@@ -159,9 +159,13 @@ namespace verse
 		// Visits the <predicts> callbacks subscribed here: the server's nodes
 		UE_API void ForEachPredictsSubscription(TFunctionRef<void(const execution_subscription&)> Visitor) const;
 
-		// Visits every <predicts> handler of this phase with its Verse object and, on a client,
-		// the function Predicts delivered: on the server the registered nodes, on a client the delivered functions
-		UE_API void ForEachPredictsHandler(TFunctionRef<void(UObject* Self, FVersePredictsFunction* ClientFunction)> Visitor) const;
+		// Visits every <predicts> handler of this phase with its Verse object:
+		// on the server the registered nodes, on a client the delivered functions.
+		UE_API void ForEachPredictsHandler(TFunctionRef<void(UObject* Self)> Visitor) const;
+
+		// Client: invokes each delivered <predicts> handler of this phase for which ShouldInvoke(Self) returns true,
+		// sharing one client execution scope across the phase.
+		UE_API void InvokePredictsHandlers(double DeltaTime, TFunctionRef<bool(UObject* Self)> ShouldInvoke) const;
 
 	private:
 		// A cancelled subscription registers again on rollback

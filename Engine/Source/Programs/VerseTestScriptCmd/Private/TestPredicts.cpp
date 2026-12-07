@@ -33,6 +33,7 @@
 #include "VerseContentScope.h"
 #include "VerseEvent.h"
 #include "VersePredicts.h"
+#include "VersePredictsContext.h"
 #include "VersePredictsTesting.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMRuntimeError.h"
@@ -290,7 +291,7 @@ int64 func_listener_test_class::CurrentEnumeratedCount()
     FVersePredictsNode Node;
     const FVersePredictsID Context = Predicts.ObjectIdOf(Event.Get(), &Node);
     int64 Count = 0;
-    Predicts.ClientForEachPredictsFuncInContext(Node, Context, [&Count](FVersePredictsFunction& Func)
+    Predicts.ClientForEachPredictsFuncInContext(Node, Context, [&Count](UObject*)
     {
         ++Count;
     });
@@ -317,7 +318,7 @@ static bool bClientPretendManagedObjectsHaventReplicatedYet;
 static some_managed_class* SomeManagedObject;
 static TArray<func_listener_test_class*> FuncListenerTestObjects_Server;
 static TMap<FVersePredictsNode, TMap<int32, func_listener_test_class*>> FuncListenerTestObjects_Client;
-void ClientCallPredictsReplicationRetryFunc() { VersePredicts().DebugCallPendingNextTickFunctions(); }
+void ClientCallPredictsReplicationRetryFunc() { VersePredicts().DebugCallPendingTickFunctions(); }
 
 void ClientDiscardPendingPayload()
 {
@@ -354,7 +355,7 @@ void ClientTestAsyncClassLoading()
         UClass* Class = some_managed_class::StaticClass();
         const FString ClassPath{Class->GetPathName()};
         int32 PendingLoadCount = 0;
-        checkf(!Predicts.DebugCallPendingNextTickFunctions(), TEXT("Unexpected initial payload retry"));
+        checkf(!Predicts.DebugCallPendingTickFunctions(), TEXT("Unexpected initial payload retry"));
         checkf(Predicts.DebugClientTryLoadClass(ClassPath, &PendingLoadCount) == Class && PendingLoadCount == 0,
             TEXT("Initial class lookup failed; pending packages: %d"), PendingLoadCount);
 
@@ -376,10 +377,10 @@ void ClientTestAsyncClassLoading()
         FlushAsyncLoading();
         checkf(Predicts.DebugClientTryLoadClass(ClassPath, &PendingLoadCount) == Class && PendingLoadCount == 0,
             TEXT("Class load completion failed; pending packages: %d"), PendingLoadCount);
-        checkf(!Predicts.DebugCallPendingNextTickFunctions(), TEXT("Class load completion scheduled a payload retry"));
+        checkf(!Predicts.DebugCallPendingTickFunctions(), TEXT("Class load completion scheduled a payload retry"));
 
         Predicts.DebugClientCompleteClassPackageLoad(ClassPath);
-        checkf(!Predicts.DebugCallPendingNextTickFunctions(), TEXT("Successful class load scheduled a payload retry"));
+        checkf(!Predicts.DebugCallPendingTickFunctions(), TEXT("Successful class load scheduled a payload retry"));
 
         UPackage* ReadinessPackage = CreatePackage(TEXT("/PredictsAsyncLoadTests/Readiness"));
         TStrongObjectPtr<UClass> ReadinessClass{NewObject<UClass>(ReadinessPackage,
@@ -421,7 +422,7 @@ void ClientTestAsyncClassLoading()
         FlushAsyncLoading();
         checkf(Predicts.DebugClientTryLoadClass(ClassPath, &PendingLoadCount) == Class && PendingLoadCount == 0,
             TEXT("Failed load completion failed; pending packages: %d"), PendingLoadCount);
-        checkf(!Predicts.DebugCallPendingNextTickFunctions(), TEXT("Failed class load scheduled a payload retry"));
+        checkf(!Predicts.DebugCallPendingTickFunctions(), TEXT("Failed class load scheduled a payload retry"));
         checkf(!Predicts.DebugClientTryLoadClass(MissingClassPath, &PendingLoadCount) && PendingLoadCount == 1,
             TEXT("Failed load retry failed; pending packages: %d"), PendingLoadCount);
 
@@ -439,7 +440,7 @@ void ClientTestAsyncClassLoading()
             Predicts.DebugNetModeOverrideClient(1);
             bClientPretendManagedObjectsHaventReplicatedYet = false;
             Predicts.DebugClientMarkConnectionStale();
-            checkf(Predicts.DebugCallPendingNextTickFunctions(), TEXT("Stale retry test did not schedule a retry"));
+            checkf(Predicts.DebugCallPendingTickFunctions(), TEXT("Stale retry test did not schedule a retry"));
             checkf(!Predicts.DebugFindObjectWithID(ObjectID), TEXT("Stale connection resumed its queued payload"));
         }
 
@@ -1002,6 +1003,41 @@ void WaitInClientExecution(double Seconds)
     {
         check(VersePredicts().IsRunningInClientPredictsContext());
         FPlatformProcess::SleepNoStats(static_cast<float>(Seconds));
+    });
+}
+
+void AdvanceClientExecutionTime(double Seconds)
+{
+    AutoRTFM::Open([Seconds]
+    {
+        check(VersePredicts().IsRunningInClientPredictsContext());
+#if WITH_VERSE_BPVM
+        verse::FScopedClientPredictsContext::DebugAdvanceExecutionTime(Seconds);
+#endif
+    });
+}
+
+void SignalEventOutsideContentScope(const FVerseValue& EventValue)
+{
+    UObject* EventObject = EventValue.AsUObjectChecked();
+    TWeakObjectPtr<verse::event> WeakEvent = CastChecked<verse::event>(EventObject);
+    AutoRTFM::OnCommit([WeakEvent]
+    {
+        verse::FContentScopeGuard::OnInactive([WeakEvent]
+        {
+            check(!verse::FContentScopeGuard::IsActive() && !AutoRTFM::IsTransactional());
+            if (verse::event* Event = WeakEvent.Get())
+            {
+#if WITH_VERSE_BPVM
+                verse::FScopedClientPredictsContext::DebugRunWithZeroScriptTimerDepth([Event]
+                {
+                    Event->Signal(FVerseValue{FVerseValue::EConstruct::UninitializedValue});
+                });
+#else
+                Event->Signal(FVerseValue{FVerseValue::EConstruct::UninitializedValue});
+#endif
+            }
+        });
     });
 }
 }

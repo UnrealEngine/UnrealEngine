@@ -13379,67 +13379,6 @@ private:
         }
     }
 
-    //-------------------------------------------------------------------------------------------------
-    enum class EPredictsVarAccess { Read, Write };
-    TSRef<CExpressionBase> SynthesizePredictsVarAccess(EPredictsVarAccess AccessType,
-                                                       TSPtr<CExpressionBase> Context,
-                                                       const CDataDefinition* DataDefinition)
-    {
-        DataDefinition = DataDefinition->GetPrototypeDefinition();
-        ULANG_ASSERT(DataDefinition->HasPredictsAttribute());
-
-
-        ULANG_ASSERT(_Context._Scope);
-        CFunction* CurrentFunction = const_cast<CFunction*>(_Context._Function);
-        ULANG_ASSERT(CurrentFunction);
-
-        const CTypeBase* VarPosValueType = SemanticTypeUtils::RemovePointer(DataDefinition->GetType(), ETypePolarity::Positive);
-        const CTypeBase* VarNegValueType = SemanticTypeUtils::RemovePointer(DataDefinition->GetType(), ETypePolarity::Negative);
-
-        const CTypeType& VarValueTypeType = _Program->GetOrCreateTypeType(VarNegValueType, VarPosValueType);
-
-        const CTupleType& ArgsType = _Program->GetOrCreateTupleType({
-            &_Program->_anyType, 
-            _Program->_stringAlias->GetType(),
-            &VarValueTypeType});
-
-        const bool bIsRead = AccessType == EPredictsVarAccess::Read;
-
-        const CFunction* VarAccessFunc = bIsRead ? _Program->_PredictsGetDataValue : _Program->_PredictsGetDataRef;
-
-        SInstantiatedFunction InstVarAccessFunc = Instantiate(*VarAccessFunc);
-        AssertConstrain(&ArgsType, &InstVarAccessFunc._Type->GetParamsType());
-
-        if (!Context)
-        {
-            ULANG_ASSERT(_Context._Self);
-        }
-        TSRef<CExpressionBase> SelfID = Context ? Context.AsRef() : TSRef<CExprSelf>::New(_Context._Self);
-
-        return
-            // PredictsGetData[Value, Ref](SelfID, "FieldName")
-            TSRef<CExprInvocation>::New(
-                CExprInvocation::EBracketingStyle::Parentheses,
-
-                // callee: PredictsGetDataValue
-                TSRef<CExprIdentifierFunction>::New(*VarAccessFunc, InstVarAccessFunc._Type),
-
-                TSRef<CExprMakeTuple>::New()
-                // arg 1: SelfID,
-                .Map(&CExprMakeTuple::AppendSubExpr, SelfID)
-                // arg 2: "FieldName"
-                .Map(&CExprMakeTuple::AppendSubExpr,
-                     TSRef<CExprString>::New(DataDefinition->AsNameStringView())
-                     .Map(&CExpressionBase::SetResultType, _Program->_stringAlias->GetType()))
-                // arg 3: explicit type
-                .Map(&CExprMakeTuple::AppendSubExpr,
-                    TSRef<CExprTypeTypeFormer>::New(VarValueTypeType))
-                .Map(&CExpressionBase::SetResultType, &ArgsType)
-            )
-            .Map(&CExpressionBase::SetResultType, &InstVarAccessFunc._Type->GetReturnType())
-            .Map(&CExprInvocation::SetResolvedCalleeType, InstVarAccessFunc._Type);
-    }
-
     void MaybeAddCapture(const CDefinition& Definition)
     {
         if (Definition.IsInstanceMember())
@@ -13976,24 +13915,6 @@ private:
                 if (ExprCtx.SetContext == NotInSetContext)
                 {
                     RequireEffects(*Result, EffectSets::Reads, ExprCtx.AllowedEffects, "mutable data read");
-                }
-
-                const bool bIsPredictsAccess =
-                    _BuildParams._TargetVM == SBuildParams::EWhichVM::BPVM
-                    && _Context._Function
-                    && DataDefinition->GetPrototypeDefinition()->HasPredictsAttribute()
-                    && SemanticTypeUtils::EnclosingClassOfDataDefinition(DataDefinition->GetPrototypeDefinition());
-
-                if (ExprCtx.SetContext == InSetContext && bIsPredictsAccess)
-                {
-                    SEffectSet RequiredEffects = EffectSets::Reads & ~EffectSets::Dictates;
-                    Result = ReplaceMapping(
-                        *Result,
-                        SynthesizePredictsVarAccess(
-                            EPredictsVarAccess::Write,
-                            Context,
-                            DataDefinition));
-                    RequireEffects(*Result, RequiredEffects, ExprCtx.AllowedEffects, "mutable data read");
                 }
 
                 if (DataDefinition->_EnclosingScope.GetLogicalScope().GetKind() == CScope::EKind::Module
@@ -23020,6 +22941,13 @@ private:
             }
 
             if (!IsPropertyChangedInterfaceClassVar(IdentifierData->_DataDefinition) || !ImplementsPropertyChangedInterface(Class))
+            {
+                return {};
+            }
+
+            // On BPVM a write to a <predicts> var does not call OnPropertyChangedFromVerse, which is not <predicts>:
+            // the call would not compile where the write is in a <predicts> function.
+            if (_BuildParams._TargetVM == SBuildParams::EWhichVM::BPVM && IdentifierData->_DataDefinition.HasPredictsAttribute())
             {
                 return {};
             }

@@ -6,6 +6,10 @@ mutable_struct<public><native> := struct<computes><persistable>:
 mutable_wrapper_struct<public><native> := struct<computes><persistable>:
     Struct<public><native>:mutable_struct = mutable_struct{}
 
+# Holds a container, so is not a map key.
+mutable_array_struct<public><native> := struct<computes>:
+    Values<public><native>:[]int = array{}
+
 # One native field of each persistable type, plus a non-native field.
 native_persistable_fields<public><native> := struct<computes><persistable>:
     Logic<public><native>:logic = false
@@ -37,6 +41,23 @@ native_deeply_mutable<public><native> := class:
     var MapMap<public><native><predicts>:[int][int]int = map{}
     var MapMapMap<public><native><predicts>:[int][int][int]int = map{}
     var StructStruct<public><native>:mutable_wrapper_struct = mutable_wrapper_struct{}
+
+    # Observe native struct state that is not represented by a reflected field.
+    MakeStructWithUnreflectedValue<public><native>(Value:int)<computes>:mutable_struct
+    GetUnreflectedValue<public><native>(Value:mutable_struct)<computes>:int
+
+    # Native code can remove an element; Verse itself cannot. An array element is removed in place, keeping the
+    # container's storage; a string, being copy-on-write, keeps its storage only when it owns its payload alone; a map
+    # key is removed by rebuilding the map, which keeps its insertion order.
+    RemoveArrayElement<public><native>(Index:int)<transacts>:void
+    RemoveStringChar<public><native>(Index:int)<transacts>:void
+    RemoveMapKey<public><native>(Key:int)<transacts>:void
+    RemoveArrayArrayElement<public><native>(Index:int)<transacts>:void
+    RemoveMapArrayKey<public><native>(Key:int)<transacts>:void
+
+    # Deterministic storage tests: reserve before taking the reference, then append with or without reallocation.
+    ReserveArray<public><native>(Capacity:int)<transacts>:void
+    AppendArrayElement<public><native>(Value:int, Reallocate:logic)<transacts>:void
 
 mutable_map_struct<public><native> := struct<computes>:
     MapMap<public><native>:[int][int]int = map{}

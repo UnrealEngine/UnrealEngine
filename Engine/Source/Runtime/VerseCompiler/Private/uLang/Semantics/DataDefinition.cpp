@@ -142,6 +142,7 @@ bool CDataDefinition::IsPersistenceCompatConstraint() const
 bool CDataDefinition::CanHaveCustomAccessors() const
 {
     return IsVar()
+        && !HasPredictsAttribute()
         && _EnclosingScope.GetLogicalScope().GetKind() == uLang::CScope::EKind::Class
         && GetType()->GetNormalType().AsChecked<uLang::CPointerType>().NegativeValueType()->CanBeCustomAccessorDataType();
 }

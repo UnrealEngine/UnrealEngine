@@ -710,6 +710,12 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsVarTypesTest, UE::Cadence::Tests::FWorldsSpec
 		return FPredictsVarTypesRecord{ .Count = 99, .Ratio = 99.5, .Mode = ModeDone.Get(0), .Level = 99, .Depth = 99, .OptionalLevel = 99, .Nested = FPredictsVarTypesOptions::MakeNested(TOptional<int64>(99)) };
 	}
 
+	/** What every run of the probe puts in each struct var while StepRecords is set: StepRecordA for 21, StepRecordB for 22. */
+	TOptional<FPredictsVarTypesRecord> SteppedRecord(int64 Value) const
+	{
+		return FPredictsVarTypesRecord{ .Count = Value, .Ratio = static_cast<double>(Value) + 0.5, .bArmed = true, .Mode = ModeActive.Get(0), .Level = Value, .Depth = Value, .OptionalLevel = Value, .Nested = FPredictsVarTypesOptions::MakeNested(TOptional<int64>(Value)) };
+	}
+
 	/** What the client holds once it follows the probe's SetOptionsOnServer. The logic is set to false, which only the option being set tells from unset. Target is the client's object for the server's, kept in ClientOptionalTarget. */
 	FPredictsVarTypesOptions ServerSetOptions() const
 	{
@@ -1361,21 +1367,6 @@ void FPredictsVarTypesTest::Define()
 			TestTrue(TEXT("Note kept what the spec wrote in Record and in OptionalRecord: a rewind left the member that is not <predicts> alone"),
 				ReadNote(FindRecord(ClientProbe)) == TOptional<int64>(ClientNote) && ReadNote(FindOptionalRecord(ClientProbe)) == TOptional<int64>(ClientNote));
 
-			/** The server sends the structs again unchanged. Every prediction the client still holds was made with the server's values, so each arrival is compared with a prediction that holds the same members. */
-			constexpr int32 NumResends = 6;
-			RecordsCompares = 0;
-			RecordsMismatches = 0;
-			bool bHeld = true;
-			for (int32 Resend = 0; Resend < NumResends; ++Resend)
-			{
-				CallOn(Fixture.ServerContext.World, [this]() { ServerProbe->ResendRecordsOnServer(verse::FExecutionContext::GetActiveContext()); });
-				bHeld = HoldsForTicks(TicksPerNudge, HoldsExpected) && bHeld;
-			}
-			bHeld = HoldsForTicks(MaxCorrectionTicks, HoldsExpected) && bHeld;
-			TestTrue(FString::Printf(TEXT("the client compared structs the server sent again with its predictions (%d compares)"), RecordsCompares), RecordsCompares > 0);
-			TestEqual(TEXT("and every one of them matched its prediction"), RecordsMismatches, 0);
-			TestTrue(TEXT("the struct vars kept the server's members on the client meanwhile"), bHeld);
-
 #if WITH_CHAOS_VISUAL_DEBUGGER
 			/** The capture a rewind restores from holds the structs' <predicts> members, read here the way the visual debugger reads a capture, and the way it reads the live values of an object it has no capture of. */
 			const UObject& ClientRecords = *FindRecords(ClientProbe);
@@ -1409,6 +1400,27 @@ void FPredictsVarTypesTest::Define()
 			TestTrue(FString::Printf(TEXT("the capture holds Record's Target set to an object (read \"%s\")"), *CapturedTarget), CapturedTarget.StartsWith(TEXT("option{")) && CapturedTarget != TEXT("option{None}"));
 			TestEqual(TEXT("and the live value of Record.Target reads the same"), ReadLiveVarText(ClientRecords, "Record", TEXT("Record.Target")), CapturedTarget);
 #endif // WITH_CHAOS_VISUAL_DEBUGGER
+
+			/** Both sides now switch the vars between the same two structs on every run, so the server sends real changes and each one lands on a prediction that made the same change. The client starts later than the server, by the frames the flag took to arrive, so the counters are reset only after that has been corrected. */
+			/** The partial step's flow from here on: the FromClientState alignment runs the frame a state was received in as two parts, and a handler that switches the structs on every run then ends a switch off the server. */
+			Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.Alignment.FromClientState"), 0);
+			CallOn(Fixture.ServerContext.World, [this]() { ServerProbe->SetStepRecords(verse::FExecutionContext::GetActiveContext(), true); });
+			Fixture.Tick(MaxCorrectionTicks);
+			RecordsCompares = 0;
+			RecordsMismatches = 0;
+			Fixture.Tick(NumNudges * TicksPerNudge);
+			TestTrue(FString::Printf(TEXT("the client compared structs the server changed with its predictions of the same change (%d compares)"), RecordsCompares), RecordsCompares > 0);
+			TestEqual(TEXT("and every one of them matched its prediction"), RecordsMismatches, 0);
+
+			/** Once both sides have stopped, the client holds whichever of the two structs the server stopped on. */
+			CallOn(Fixture.ServerContext.World, [this]() { ServerProbe->SetStepRecords(verse::FExecutionContext::GetActiveContext(), false); });
+			Fixture.Tick(MaxCorrectionTicks);
+			auto&& HoldsStepped = [this]()
+			{
+				const int64 ServerCount = ReadRecords(ServerProbe).Record.Get(FPredictsVarTypesRecord()).Count;
+				return (ServerCount == 21 || ServerCount == 22) && ReadRecords(ClientProbe) == FPredictsVarTypesRecords::AllHolding(SteppedRecord(ServerCount));
+			};
+			TestTrue(FString::Printf(TEXT("the client's struct vars hold the struct the server stopped on once both sides stopped (the client holds %s)"), *ReadRecords(ClientProbe).ToString()), HoldsForTicks(TicksPerNudge, HoldsStepped));
 		});
 
 		It("a struct member the server changes reaches the client and is what a correction restores", [this]()

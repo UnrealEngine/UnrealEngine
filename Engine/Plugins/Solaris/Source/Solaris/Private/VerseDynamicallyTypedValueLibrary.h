@@ -37,6 +37,7 @@ public:
 	UFUNCTION(CustomThunk) static void /*FDynamicallyTypedValue*/ ConvertToDynamicallyTypedValue(/*UE::Verse::FRuntimeType* */int RuntimeType, int Value);
 	UFUNCTION(CustomThunk) static void /*T*/ ConvertFromDynamicallyTypedValue(/*UE::Verse::FRuntimeType* */int RuntimeType, /*UE::FDynamicallyTypedValue*/int Value);
 	UFUNCTION(CustomThunk) static void /*T**/ DataOfDynamicallyTypedValue(/*UE::Verse::FRuntimeType* */int RuntimeType, /*UE::FDynamicallyTypedValue*/int Value, /*FProperty**/int Property);
+	UFUNCTION(CustomThunk) static void /*FReferencePropertyValue*/ RefDataOfDynamicallyTypedValue(/*UE::Verse::FRuntimeType* */int RuntimeType, /*FReferencePropertyValue*/int BoxReference, /*FProperty**/int Property);
 
 	UFUNCTION(CustomThunk) static void /*UE::FDynamicallyTypedValue*/ Equal(/*UE::FDynamicallyTypedValue*/int Left, /*UE::FDynamicallyTypedValue*/int Right);
 	UFUNCTION(CustomThunk) static void /*UE::FDynamicallyTypedValue*/ NotEqual(/*UE::FDynamicallyTypedValue*/int Left, /*UE::FDynamicallyTypedValue*/int Right);
@@ -64,6 +65,7 @@ public:
 	DECLARE_FUNCTION(execConvertToDynamicallyTypedValue);
 	DECLARE_FUNCTION(execConvertFromDynamicallyTypedValue);
 	DECLARE_FUNCTION(execDataOfDynamicallyTypedValue);
+	DECLARE_FUNCTION(execRefDataOfDynamicallyTypedValue);
 
 	DECLARE_FUNCTION(execEqual);
 	DECLARE_FUNCTION(execNotEqual);

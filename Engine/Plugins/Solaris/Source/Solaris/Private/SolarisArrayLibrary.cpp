@@ -271,6 +271,11 @@ DEFINE_FUNCTION(USolarisArrayLibrary::execConcatEquals)
 	Stack.StepCompiledIn<FArrayProperty>(NULL);
 	void* LhsArrayAddr = Stack.MostRecentPropertyAddress;
 	FArrayProperty* LhsArrayProperty = CastField<FArrayProperty>(Stack.MostRecentProperty);
+	// Stepping the LHS raised an error (an invalidated reference) without AutoRTFM to unwind this, leaving no property.
+	if (Stack.bAbortingExecution)
+	{
+		return;
+	}
 	if (!LhsArrayProperty)
 	{
 		Stack.bArrayContextFailed = true;
@@ -408,10 +413,9 @@ DEFINE_FUNCTION(USolarisArrayLibrary::execUnsafeCall)
 DEFINE_FUNCTION(USolarisArrayLibrary::execRefCall)
 {
 	// Retrieve the array
-	Stack.MostRecentProperty = nullptr;
-	Stack.StepCompiledIn<FArrayProperty>(NULL);
-	void* ArrayAddr = Stack.MostRecentPropertyAddress;
-	FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Stack.MostRecentProperty);
+	const TReferenceOperand<FArrayProperty> Array = TReferenceOperand<FArrayProperty>::Step(Stack);
+	FArrayProperty* ArrayProperty = Array.Property;
+	void* ArrayAddr = Array.Address;
 	if (!ArrayProperty)
 	{
 		Stack.bArrayContextFailed = true;
@@ -424,6 +428,11 @@ DEFINE_FUNCTION(USolarisArrayLibrary::execRefCall)
 	P_FINISH;
 	P_NATIVE_BEGIN;
 	
+	if (Array.RaiseRuntimeErrorIfInvalid())
+	{
+		return;
+	}
+
 	Stack.MostRecentProperty = ArrayProperty->Inner;
 	FScriptArrayHelper ArrayHelper(ArrayProperty, ArrayAddr);
 	FReferencePropertyHelper ResultHelper;
@@ -456,7 +465,7 @@ DEFINE_FUNCTION(USolarisArrayLibrary::execRefCall)
 		Stack.MostRecentPropertyAddress = ArrayHelper.GetRawPtr(int32(Index));
 		if (RESULT_PARAM)
 		{
-			ResultHelper.Set(RESULT_PARAM, ArrayProperty->Inner, Stack.MostRecentPropertyAddress);
+			ResultHelper.SetElement(RESULT_PARAM, Array.Reference, ArrayProperty, ArrayAddr, ArrayProperty->Inner, Stack.MostRecentPropertyAddress, int32(Index));
 		}
 	}
 	else if (RESULT_PARAM)
