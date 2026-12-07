@@ -578,6 +578,8 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			}
 			TestTrue(TEXT("Properties are left out by default"), SummaryEntity.Components[0].Properties.IsEmpty());
 			TestFalse(TEXT("The transform component's properties are returned when asked"), DetailedEntity.Components[0].Properties.IsEmpty());
+			TestTrue(TEXT("A property is named by the key ObjectToolset accepts, not by its storage name"), DetailedEntity.Components[0].Properties.ContainsByPredicate(
+				[](const FSceneGraphPropertyValue& Property) { return Property.Name.Equals(TEXT("localTransform"), ESearchCase::CaseSensitive); }));
 			TestTrue(TEXT("Subobjects are left out by default"), SummaryEntity.Subobjects.IsEmpty() && SummaryEntity.Components[0].Subobjects.IsEmpty());
 			TestEqual(TEXT("Subobjects are counted either way"), SummaryEntity.NumSubobjects, DetailedEntity.NumSubobjects);
 			TestEqual(TEXT("Every counted entity subobject is listed when asked"), DetailedEntity.Subobjects.Num(), DetailedEntity.NumSubobjects);

@@ -54,6 +54,7 @@ namespace UnrealBuildTool.Rules
 				"EditorWidgets",
 				"RenderCore",
 				"GraphEditor",
+				"JsonUtilities",
 				"KismetWidgets",
 				"MassCore",
 				"MassEntity",

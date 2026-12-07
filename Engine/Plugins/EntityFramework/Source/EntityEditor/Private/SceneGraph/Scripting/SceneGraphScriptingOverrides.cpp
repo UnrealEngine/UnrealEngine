@@ -2,6 +2,7 @@
 
 #include "SceneGraph/Scripting/SceneGraphScriptingOverrides.h"
 
+#include "JsonObjectConverter.h"
 #include "Misc/NotNull.h"
 #include "Misc/StringBuilder.h"
 #include "SceneGraphEditorUtil.h"
@@ -206,8 +207,7 @@ namespace UE::SceneGraphScripting
 
 	/**
 	 * Stopping at InBase keeps the engine plumbing (owner pointers, notification state, the entity's own owned-entities
-	 * array) out of the answer and leaves what the Verse class actually authored. Verse mangles field names as
-	 * "__verse_0x<hash>_<Name>"; Name is the tail.
+	 * array) out of the answer and leaves what the Verse class actually authored.
 	 */
 	void DescribeProperties(const UObject* InObject, const UClass* InBase, TArray<FSceneGraphPropertyValue>& OutProperties)
 	{
@@ -233,18 +233,7 @@ namespace UE::SceneGraphScripting
 			FSceneGraphPropertyValue& Value = OutProperties.AddDefaulted_GetRef();
 			Value.RawName = Property->GetName();
 			Value.Type = Property->GetCPPType();
-
-			// "__verse_0xC6DF029C_AlwaysRelevant" -> "AlwaysRelevant"
-			Value.Name = Value.RawName;
-			const FStringView VerseManglingPrefix = TEXTVIEW("__verse_0x");
-			if (Value.Name.StartsWith(VerseManglingPrefix))
-			{
-				int32 Underscore = INDEX_NONE;
-				if (Value.Name.RightChop(VerseManglingPrefix.Len()).FindChar(TEXT('_'), Underscore))
-				{
-					Value.Name = Value.Name.RightChop(10 + Underscore + 1);
-				}
-			}
+			Value.Name = FJsonObjectConverter::StandardizeCase(Property->GetAuthoredName());
 
 			// The parent argument only scopes relative object paths in the exported text; ExportText does not write to it.
 			Property->ExportText_InContainer(0, Value.Value, InObject, InObject, const_cast<UObject*>(InObject), PPF_None);

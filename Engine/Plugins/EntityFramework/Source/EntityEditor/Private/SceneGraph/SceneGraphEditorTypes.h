@@ -508,7 +508,7 @@ struct FSceneGraphPropertyValue
 {
 	GENERATED_BODY()
 
-	/** Verse field name with the "__verse_0x..._" mangling removed */
+	/** The authored name as a JSON key, the same key ObjectToolset lists and accepts for this property. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FString Name;
 
