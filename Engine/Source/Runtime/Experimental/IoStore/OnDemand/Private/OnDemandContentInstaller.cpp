@@ -257,7 +257,8 @@ static bool IsPackageStoreEntryMissing(EPackageStoreEntryStatus EntryStatus)
 /** Inputs and outputs for GetPackageStoreEntry. */
 struct FGetPackageStoreEntryParams
 {
-	FPackageStore& PackageStore;
+	/** The package store backends in the order the package store asks them. Only valid in the read scope they were collected in. */
+	TConstArrayView<IPackageStoreBackend*> Backends;
 	IOnDemandPackageStoreBackend* OnDemandPackageStore = nullptr;
 	FPackageId PackageId;
 	FPackageStoreEntry& OutPackageStoreEntry;
@@ -288,37 +289,38 @@ static EPackageStoreEntryStatus GetPackageStoreEntry(FGetPackageStoreEntryParams
 	TOptional<FPackageStoreEntry> LinkerLoadEntry;
 	EPackageStoreEntryStatus LinkerLoadStatus = EPackageStoreEntryStatus::Missing;
 
-	FPackageStoreInternal::IterateBackends(
-		Params.PackageStore,
-		[&Params, &EntryStatus, &LinkerLoadEntry, &LinkerLoadStatus](IPackageStoreBackend& Backend)
+	for (IPackageStoreBackend* Backend : Params.Backends)
+	{
+		const bool bOnDemandPackageStore = Params.OnDemandPackageStore == Backend;
+		if (bOnDemandPackageStore)
 		{
-			const bool bOnDemandPackageStore = Params.OnDemandPackageStore == &Backend;
-			if (bOnDemandPackageStore)
-			{
-				// When running with -iax.devmode, the on-demand package store reports
-				// unreferenced entries as 'Missing' so that lower-priority backends
-				// (e.g., the file backend) can attempt to load the package.
-				// Query the on-demand package store directly to bypass the development mode check.
-				EntryStatus = Params.OnDemandPackageStore->GetPackageStoreEntryInternal(Params.PackageId, Params.OutPackageStoreEntry);
-			}
-			else
-			{
-				EntryStatus = Backend.GetPackageStoreEntry(Params.PackageId, NAME_None, Params.OutPackageStoreEntry);
-			}
+			// When running with -iax.devmode, the on-demand package store reports
+			// unreferenced entries as 'Missing' so that lower-priority backends
+			// (e.g., the file backend) can attempt to load the package.
+			// Query the on-demand package store directly to bypass the development mode check.
+			EntryStatus = Params.OnDemandPackageStore->GetPackageStoreEntryInternal(Params.PackageId, Params.OutPackageStoreEntry);
+		}
+		else
+		{
+			EntryStatus = Backend->GetPackageStoreEntry(Params.PackageId, NAME_None, Params.OutPackageStoreEntry);
+		}
 
-			const bool bMissing = IsMissingPackageStoreEntryStatus(EntryStatus);
-			if (!bMissing && Params.OutPackageStoreEntry.LoaderType == EPackageLoader::LinkerLoad)
-			{
-				LinkerLoadEntry = Params.OutPackageStoreEntry;
-				LinkerLoadStatus = EntryStatus;
-				Params.OutPackageStoreEntry = FPackageStoreEntry();
-				EntryStatus = EPackageStoreEntryStatus::Missing;
-				return true;
-			}
+		const bool bMissing = IsMissingPackageStoreEntryStatus(EntryStatus);
+		if (!bMissing && Params.OutPackageStoreEntry.LoaderType == EPackageLoader::LinkerLoad)
+		{
+			LinkerLoadEntry = Params.OutPackageStoreEntry;
+			LinkerLoadStatus = EntryStatus;
+			Params.OutPackageStoreEntry = FPackageStoreEntry();
+			EntryStatus = EPackageStoreEntryStatus::Missing;
+			continue;
+		}
 
-			Params.bOutOnDemand = !bMissing && bOnDemandPackageStore;
-			return bMissing;
-		});
+		if (!bMissing)
+		{
+			Params.bOutOnDemand = bOnDemandPackageStore;
+			break;
+		}
+	}
 
 	if (LinkerLoadEntry.IsSet() && IsMissingPackageStoreEntryStatus(EntryStatus))
 	{
@@ -465,6 +467,16 @@ void VisitPackageDependencies(
 		ReadScope.Emplace(PackageStore);
 	}
 
+	// The backends the read scope began a read on. Backends are never unmounted, so the pointers stay valid for the walk.
+	// Redirects and soft references are still looked up through the package store, so a backend mounted during the walk
+	// is asked for those but not for package entries.
+	TArray<IPackageStoreBackend*, TInlineAllocator<8>> Backends;
+	FPackageStoreInternal::IterateBackends(PackageStore, [&Backends](IPackageStoreBackend& Backend)
+		{
+			Backends.Add(&Backend);
+			return true;
+		});
+
 	// Packages are queued by their redirect target, so Visited and EditorOnlyMissing only ever hold IDs the walk visits.
 	// Redirects are a single level: a redirect target is always a cooked package, never another redirect.
 	auto ResolveRedirect = [&PackageStore, &RedirectTargets](FQueuedPackage& Queued) -> bool
@@ -540,7 +552,7 @@ void VisitPackageDependencies(
 		FPackageStoreEntry PackageStoreEntry;
 		bool bOnDemand = false;
 		EPackageStoreEntryStatus EntryStatus = GetPackageStoreEntry({
-			PackageStore,
+			Backends,
 			OnDemandPackageStore.Get(),
 			PackageId,
 			PackageStoreEntry,
