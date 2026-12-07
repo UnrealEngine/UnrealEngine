@@ -255,7 +255,7 @@ assert_semantic_error(3695):
             m := module:
                 F<public>():?c = false
 
-# A deprecated override does not shield the base's cutoff
+# Overriding a discontinued definition at or above its cutoff is an error like any other use
 assert_semantic_error(3695):
     vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=2500):
         snippet:
@@ -263,7 +263,6 @@ assert_semantic_error(3695):
                 @deprecated{Message := "Use G instead.", DiscontinuedAtFNVersion := 2000}
                 F<public>():void = {}
             child_class := class(base_class):
-                @deprecated{Message := "Use H instead.", DiscontinuedAtFNVersion := 2000}
                 F<override>():void = {}
 
 # -----------------------------------------------------------------------
@@ -605,17 +604,66 @@ assert_semantic_error(2009, 3593):
             using{/Verse.org/A/DeprecatedModule}
 
 # -----------------------------------------------------------------------
-# Overriding deprecated functions/members: warn only when override is not deprecated
+# Overriding deprecated functions/members: the override inherits the deprecation. A user package hears that it
+# overrides a deprecated definition, an API package (the default scope of a bare snippet) implements its own
+# deprecated members without a warning.
 # -----------------------------------------------------------------------
 
 assert_semantic_error(2009):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            base_class := class:
+                @deprecated{Message := "Use G instead."}
+                F<public>():void = {}
+            child_class := class(base_class):
+                F<override>():void = {}
+
+assert_semantic_error(2009):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            base_class := class:
+                @deprecated{Message := "Use Y instead."}
+                X<public>:int = 0
+            child_class := class(base_class):
+                X<override>:int = 1
+
+# An override inside a deprecated class is deprecated with it
+assert_valid:
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            base_class := class:
+                @deprecated{Message := "Use G instead."}
+                F<public>():void = {}
+            @deprecated{Message := "Use other_class instead."}
+            child_class := class(base_class):
+                F<override>():void = {}
+
+# So is an override inside a deprecated module, body included
+assert_valid:
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            base_class<public> := class:
+                @deprecated{Message := "Use H instead."}
+                G<public>():void = {}
+                @deprecated{Message := "Use K instead."}
+                F<public>():void = {}
+            @deprecated{Message := "Use NewModule instead."}
+            OldModule := module:
+                child_class := class(base_class):
+                    F<override>():void = { G() }
+
+assert_valid:
     base_class := class:
         @deprecated{Message := "Use G instead."}
         F<public>():void = {}
     child_class := class(base_class):
         F<override>():void = {}
 
-assert_valid:
+# -----------------------------------------------------------------------
+# @deprecated on an override is an error (3706): like accessibility, the marker belongs on the overridden definition
+# -----------------------------------------------------------------------
+
+assert_semantic_error(3706):
     base_class := class:
         @deprecated{Message := "Use G instead."}
         F<public>():void = {}
@@ -623,29 +671,187 @@ assert_valid:
         @deprecated{Message := "Use H instead."}
         F<override>():void = {}
 
-# Bare @deprecated on the override also suppresses the warning
-assert_valid:
+# Whether or not the overridden definition is deprecated
+assert_semantic_error(3706):
     base_class := class:
-        @deprecated{Message := "Use G instead."}
         F<public>():void = {}
     child_class := class(base_class):
         @deprecated
         F<override>():void = {}
 
-assert_semantic_error(2009):
-    base_class := class:
-        @deprecated{Message := "Use Y instead."}
-        X<public>:int = 0
-    child_class := class(base_class):
-        X<override>:int = 1
-
-assert_valid:
+assert_semantic_error(3706):
     base_class := class:
         @deprecated{Message := "Use Y instead."}
         X<public>:int = 0
     child_class := class(base_class):
         @deprecated{Message := "Use Z instead."}
         X<override>:int = 1
+
+assert_semantic_error(3706):
+    interface1 := interface:
+        F<public>():void
+    class1 := class(interface1):
+        @deprecated{Message := "Use H instead."}
+        F<override>():void = {}
+
+# A cutoff is a marker like any other. The package sits below the cutoff so the override itself is not a discontinued use.
+assert_semantic_error(3706):
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=1000):
+        snippet:
+            base_class := class:
+                @deprecated{Message := "Use G instead.", DiscontinuedAtFNVersion := 2000}
+                F<public>():void = {}
+            child_class := class(base_class):
+                @deprecated{Message := "Use H instead.", DiscontinuedAtFNVersion := 2000}
+                F<override>():void = {}
+
+# Every override in a chain
+assert_semantic_error(3706, 3706):
+    base_class := class:
+        F<public>():void = {}
+    mid_class := class(base_class):
+        @deprecated{Message := "Use H instead."}
+        F<override>():void = {}
+    leaf_class := class(mid_class):
+        @deprecated{Message := "Use H instead."}
+        F<override>():void = {}
+
+# The class of the override may carry the marker, the override may not
+assert_semantic_error(3706):
+    base_class := class:
+        F<public>():void = {}
+    @deprecated{Message := "Use other_class instead."}
+    child_class := class(base_class):
+        @deprecated{Message := "Use H instead."}
+        F<override>():void = {}
+
+# The marker on an override never governed its body: the base decides, so a live base leaves the body live
+assert_semantic_error(3706, 2009):
+    base_class := class:
+        @deprecated{Message := "Use H instead."}
+        G<public>():void = {}
+        F<public>():void = {}
+    child_class := class(base_class):
+        @deprecated{Message := "Use K instead."}
+        F<override>():void = { G() }
+
+# A digest is compiled by every consumer and is not checked
+assert_valid:
+    vpackage(P0, /Verse.org/A, ?Scope:=PublicAPI, ?Role:=External):
+        snippet:
+            base_class<public> := class:
+                F<public>():void = external {}
+            child_class<public> := class(base_class):
+                @deprecated{Message := "Use H instead."}
+                F<override>():void = external {}
+
+# Nor when a source package derives from the digest class, which links the digest's overrides under the source package
+assert_valid:
+    vpackage(P0, /Verse.org/A, ?Scope:=PublicAPI, ?Role:=External):
+        snippet:
+            base_class<public> := class:
+                F<public>():void = external {}
+            child_class<public> := class(base_class):
+                @deprecated{Message := "Use H instead."}
+                F<override>():void = external {}
+    vpackage(P1, /Verse.org/B, ?Scope:=InternalUser, ?Dependencies:=(P0)):
+        snippet:
+            using { /Verse.org/A }
+            @deprecated{Message := "Use other_class instead."}
+            my_class := class(child_class):
+                F<override>():void = {}
+
+# -----------------------------------------------------------------------
+# The body of an override of a deprecated definition is deprecated with it: references to other deprecated
+# definitions inside it do not warn, in user and API packages alike. The body of a live override still warns.
+# -----------------------------------------------------------------------
+
+# User package: one warning at the override line, none for the calls in the body
+assert_semantic_error(2009):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            @deprecated{Message := "Use NewHelper instead."}
+            Helper():void = {}
+            base_class := class:
+                @deprecated{Message := "Use H instead."}
+                G<public>():void = {}
+                @deprecated{Message := "Use K instead."}
+                F<public>():void = {}
+            child_class := class(base_class):
+                F<override>():void = { G(); Helper() }
+
+# User package: the body of a live override warns at the call
+assert_semantic_error(2009):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            base_class := class:
+                @deprecated{Message := "Use H instead."}
+                G<public>():void = {}
+                F<public>():void = {}
+            child_class := class(base_class):
+                F<override>():void = { G() }
+
+# Creator package overriding Epic API: one warning at the override line, none for the call in the body
+assert_semantic_error(2009):
+    vpackage(P0, /Verse.org/A, ?Scope:=PublicAPI):
+        snippet:
+            base_class<public> := class:
+                @deprecated{Message := "Use H instead."}
+                G<public>():void = {}
+                @deprecated{Message := "Use K instead."}
+                F<public>():void = {}
+    vpackage(P1, /Creator, ?Scope:=PublicUser, ?Dependencies:=(P0)):
+        snippet:
+            using { /Verse.org/A }
+            my_class := class(base_class):
+                F<override>():void = { G() }
+
+# Creator package: the body of a live override warns at the call
+assert_semantic_error(2009):
+    vpackage(P0, /Verse.org/A, ?Scope:=PublicAPI):
+        snippet:
+            base_class<public> := class:
+                @deprecated{Message := "Use H instead."}
+                G<public>():void = {}
+                F<public>():void = {}
+    vpackage(P1, /Creator, ?Scope:=PublicUser, ?Dependencies:=(P0)):
+        snippet:
+            using { /Verse.org/A }
+            my_class := class(base_class):
+                F<override>():void = { G() }
+
+# API package: nothing warns
+assert_valid:
+    @deprecated{Message := "Use NewHelper instead."}
+    Helper():void = {}
+    base_class := class:
+        @deprecated{Message := "Use H instead."}
+        G<public>():void = {}
+        @deprecated{Message := "Use K instead."}
+        F<public>():void = {}
+    child_class := class(base_class):
+        F<override>():void = { G(); Helper() }
+
+# API package: the body of a live override warns at the call
+assert_semantic_error(2009):
+    base_class := class:
+        @deprecated{Message := "Use H instead."}
+        G<public>():void = {}
+        F<public>():void = {}
+    child_class := class(base_class):
+        F<override>():void = { G() }
+
+# Suppression covers the warning alone: a discontinued definition is an error inside the override body too
+assert_semantic_error(2009, 3695):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser, ?UploadedAtFNVersion:=2500):
+        snippet:
+            base_class := class:
+                @deprecated{Message := "Use H instead.", DiscontinuedAtFNVersion := 2000}
+                G<public>():void = {}
+                @deprecated{Message := "Use K instead."}
+                F<public>():void = {}
+            child_class := class(base_class):
+                F<override>():void = { G() }
 
 # -----------------------------------------------------------------------
 # use-of-deprecated-definitions and use-of-discontinued-definitions metadata.
@@ -689,6 +895,53 @@ assert_valid(?ExpectUseOfDeprecatedDefinition:=true, ?ExpectUseOfDiscontinuedDef
             using { /Verse.org/A }
             @deprecated{Message := "Use G instead."}
             F():int = X
+
+# A call through an API override resolves to the deprecated definition it overrides, which carries the only marker
+assert_valid(?ExpectUseOfDeprecatedDefinition:=true, ?ExpectUseOfDiscontinuedDefinition:=false):
+    vpackage(P0, /Verse.org/A, ?Scope:=PublicAPI):
+        snippet:
+            base_class<public> := class:
+                @deprecated{Message := "Use G instead."}
+                F<public>():void = {}
+            child_class<public> := class(base_class):
+                F<override>():void = {}
+    vpackage(P1, /Verse.org/B, ?Scope:=InternalUser, ?Dependencies:=(P0)):
+        snippet:
+            using { /Verse.org/A }
+            @deprecated{Message := "Use H instead."}
+            Use(C:child_class):void = C.F()
+
+# The same through the user package's own override
+assert_valid(?ExpectUseOfDeprecatedDefinition:=true, ?ExpectUseOfDiscontinuedDefinition:=false):
+    vpackage(P0, /Verse.org/A, ?Scope:=PublicAPI):
+        snippet:
+            base_class<public> := class:
+                @deprecated{Message := "Use G instead."}
+                F<public>():void = {}
+    vpackage(P1, /Verse.org/B, ?Scope:=InternalUser, ?Dependencies:=(P0)):
+        snippet:
+            using { /Verse.org/A }
+            @deprecated{Message := "Use other_class instead."}
+            my_class := class(base_class):
+                F<override>():void = {}
+            @deprecated{Message := "Use H instead."}
+            Use(C:my_class):void = C.F()
+
+# A suppressed call inside an override body is still tracked. The override is of a live definition so the body
+# call is the only deprecated reference.
+assert_valid(?ExpectUseOfDeprecatedDefinition:=true, ?ExpectUseOfDiscontinuedDefinition:=false):
+    vpackage(P0, /Verse.org/A, ?Scope:=PublicAPI):
+        snippet:
+            base_class<public> := class:
+                @deprecated{Message := "Use H instead."}
+                G<public>():void = {}
+                F<public>():void = {}
+    vpackage(P1, /Verse.org/B, ?Scope:=InternalUser, ?Dependencies:=(P0)):
+        snippet:
+            using { /Verse.org/A }
+            @deprecated{Message := "Use other_class instead."}
+            my_class := class(base_class):
+                F<override>():void = { G() }
 
 # Cross-package reference from a deprecated caller
 assert_valid(?ExpectUseOfDeprecatedDefinition:=true, ?ExpectUseOfDiscontinuedDefinition:=false):
@@ -1066,15 +1319,17 @@ assert_semantic_error(3695, 3695, 3695):
 
 # Override of a method in a @deprecated base class. Three V2009 warnings fire, one per use site:
 #  1. `class(Base)` - the inheritance reference uses Base directly.
-#  2. `Foo<override>()` - the override declaration sees Base.Foo as deprecated by propagation.
+#  2. `Foo<override>()` - the override declaration sees Base.Foo as deprecated by propagation (user packages only).
 #  3. `D.Foo()` - the call's accessibility root is Base.Foo, so the call site is a use too.
 assert_semantic_error(2009, 2009, 2009):
-    @deprecated{Message := "Use NewBase instead."}
-    Base := class:
-        Foo<public>():void = {}
-    Derived := class(Base):
-        Foo<override>():void = {}
-    F(D:Derived):void = D.Foo()
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            @deprecated{Message := "Use NewBase instead."}
+            Base := class:
+                Foo<public>():void = {}
+            Derived := class(Base):
+                Foo<override>():void = {}
+            F(D:Derived):void = D.Foo()
 
 # Propagation also works through parametric class instantiations. The visitor surfaces the
 # instantiation (e.g. parametric_class(int)); GetDefinitionAccessibilityRoot() walks to the

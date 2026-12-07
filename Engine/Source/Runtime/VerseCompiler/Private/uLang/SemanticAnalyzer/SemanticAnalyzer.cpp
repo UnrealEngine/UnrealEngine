@@ -2087,6 +2087,28 @@ public:
         });
     }
 
+    // Like accessibility, deprecation is inherited from the overridden definition: uses and the telemetry resolve against
+    // the base-most definition, so the marker belongs there and nowhere else in the chain.
+    void DeferredRequireOverrideDoesntChangeDeprecation(const Vst::Node* OverridingVstNode, const CDefinition& OverridingDefinition)
+    {
+        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, OverridingVstNode, &OverridingDefinition]
+        {
+            const CAstPackage* OverridingPackage = OverridingDefinition._EnclosingScope.GetPackage();
+            if (OverridingDefinition.GetPrototypeDefinition() != &OverridingDefinition
+                || !OverridingPackage
+                || OverridingPackage->_Role == ExternalPackageRole
+                || !OverridingDefinition.HasAttributeClass(_Program->_deprecatedClass, *_Program))
+            {
+                return;
+            }
+            AppendGlitch(OverridingVstNode,
+                EDiagnostic::ErrSemantic_OverrideCantChangeDeprecation,
+                CUTF8String("Overridden definition %s cannot be marked @deprecated because it inherits deprecation from the definition it overrides, %s.",
+                    GetQualifiedNameString(OverridingDefinition).AsCString(),
+                    GetQualifiedNameString(OverridingDefinition.GetBaseOverriddenDefinition()).AsCString()));
+        });
+    }
+
     void DeferredRequireOverrideDoesntChangeAccessLevel(TSRef<CExpressionBase> Where, const CDefinition& Definition)
     {
         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Definition, Where = Move(Where)]
@@ -2265,6 +2287,7 @@ public:
         {
             // Link the function to the function it overrides.
             Function->SetOverriddenDefinition(*OverriddenFunctionCandidates[0]);
+            DeferredRequireOverrideDoesntChangeDeprecation(Function->GetAstNode()->GetMappedVstNode(), *Function);
 
             // If qualifier then it is either the same as the enclosing scope (this is a new function)
             // or the defining scope, not one that only overrides.
@@ -2377,6 +2400,7 @@ public:
         {
             // Link to the definition it overrides.
             DataDefinition->SetOverriddenDefinition(*OverriddenCandidates[0]);
+            DeferredRequireOverrideDoesntChangeDeprecation(DataDefinition->GetAstNode()->GetMappedVstNode(), *DataDefinition);
         }
     }
 
@@ -13179,9 +13203,14 @@ private:
                 }
                 // When validating an override, the overriding definition shares its accessibility root
                 // with the base definition, so the loop above skips it. Check it explicitly here.
+                // An override cannot carry the marker itself, so an API package keeps implementing its deprecated
+                // members without a warning. A user package still hears that it overrides a deprecated definition.
                 if (OverridingDefinition)
                 {
-                    bAllowDeprecated = bAllowDeprecated || OverridingDefinition->IsDeprecatedIncludingEnclosing();
+                    const CAstPackage* OverridingPackage = OverridingDefinition->_EnclosingScope.GetPackage();
+                    bAllowDeprecated = bAllowDeprecated
+                        || OverridingDefinition->IsDeprecatedIncludingEnclosing()
+                        || (OverridingPackage && IsAPIScope(OverridingPackage->_VerseScope));
                 }
 
                 // A `using` marked @deprecated acknowledges the deprecated modules it names: references inside that macro do not warn.
