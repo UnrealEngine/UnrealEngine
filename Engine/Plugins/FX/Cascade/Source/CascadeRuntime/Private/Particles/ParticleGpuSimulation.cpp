@@ -5,6 +5,7 @@
 ==============================================================================*/
 
 #include "Engine/World.h"
+#include "CascadeInternalUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Math/Float16.h"
 #include "RHIStaticStates.h"
@@ -2716,6 +2717,96 @@ FGPUSpriteParticleEmitterInstance(IParticleEmitterInstanceOwner& InComponent, FF
 		return AllocatedTiles.Num();
 	}
 
+	/** See FCascadeInternalUtils::ReadbackGPUParticles. */
+	bool ReadbackParticles(TArray<FVector4>& OutPositions, TArray<FVector3f>& OutVelocities) const
+	{
+		OutPositions.Reset();
+		OutVelocities.Reset();
+		FParticleSimulationResources* Resources = FXSystem != nullptr && WeakWorld.IsValid() ? FXSystem->GetParticleSimulationResources() : nullptr;
+		if (Resources == nullptr || Resources->ParticleSimulationTileCount == 0)
+		{
+			return false;
+		}
+
+		// Each tile's first texel, placed as the simulation's tile vertex shader does: within its page, with pages laid out in Morton order
+		// when the textures resize. Only the rectangle around them is read back.
+		const int32 TileSize = GParticleSimulationTileSize;
+		const uint32 TileCountX = Resources->ParticleSimulationTileCountX;
+		const int32 PageSizeX = int32(TileCountX) * TileSize;
+		const int32 PageSizeY = int32(Resources->ParticleSimulationTileCountY) * TileSize;
+		TArray<FIntPoint> TileOrigins;
+		TileOrigins.Reserve(AllocatedTiles.Num());
+		FIntRect Rect;
+		for (const uint32 Tile : AllocatedTiles)
+		{
+			const uint32 TileIndex = Tile % Resources->ParticleSimulationTileCount;
+			const uint32 Page = Tile / Resources->ParticleSimulationTileCount;
+			const FIntPoint Origin(
+				int32(TileIndex % TileCountX) * TileSize + int32(FMath::ReverseMortonCode2(Page)) * PageSizeX,
+				int32(TileIndex / TileCountX) * TileSize + int32(FMath::ReverseMortonCode2(Page >> 1)) * PageSizeY);
+			const FIntPoint End = Origin + FIntPoint(TileSize);
+			Rect = TileOrigins.Num() == 0 ? FIntRect(Origin, End) : FIntRect(Rect.Min.ComponentMin(Origin), Rect.Max.ComponentMax(End));
+			TileOrigins.Add(Origin);
+		}
+		if (TileOrigins.Num() == 0)
+		{
+			return true;
+		}
+
+		TArray<FLinearColor> PositionTexels;
+		TArray<FLinearColor> VelocityTexels;
+		ENQUEUE_RENDER_COMMAND(ReadbackCascadeGPUParticles)(
+			[Resources, Rect, &PositionTexels, &VelocityTexels](FRHICommandListImmediate& RHICmdList)
+			{
+				FParticleStateTextures& StateTextures = Resources->GetVisualizeStateTextures();
+				// A suspended FX system has released its textures.
+				if (!StateTextures.PositionTextureRHI.IsValid() || !StateTextures.VelocityTextureRHI.IsValid() || Rect.Max.X > StateTextures.RenderTargetSize.X || Rect.Max.Y > StateTextures.RenderTargetSize.Y)
+				{
+					return;
+				}
+				RHICmdList.Transition({
+					FRHITransitionInfo(StateTextures.PositionTextureRHI, ERHIAccess::SRVMask, ERHIAccess::CopySrc),
+					FRHITransitionInfo(StateTextures.VelocityTextureRHI, ERHIAccess::SRVMask, ERHIAccess::CopySrc)
+				});
+				RHICmdList.ReadSurfaceData(StateTextures.PositionTextureRHI, Rect, PositionTexels, FReadSurfaceDataFlags(RCM_MinMax));
+				RHICmdList.ReadSurfaceData(StateTextures.VelocityTextureRHI, Rect, VelocityTexels, FReadSurfaceDataFlags(RCM_MinMax));
+				RHICmdList.Transition({
+					FRHITransitionInfo(StateTextures.PositionTextureRHI, ERHIAccess::CopySrc, ERHIAccess::SRVMask),
+					FRHITransitionInfo(StateTextures.VelocityTextureRHI, ERHIAccess::CopySrc, ERHIAccess::SRVMask)
+				});
+			}
+		);
+		FlushRenderingCommands();
+
+		const int32 NumTexels = Rect.Area();
+		if (PositionTexels.Num() != NumTexels || VelocityTexels.Num() != NumTexels)
+		{
+			return false;
+		}
+
+		// World-space emitters store positions relative to the component's large world tile.
+		const bool bUseTileOffset = !EmitterInfo.RequiredModule->bUseLocalSpace && EmitterInfo.RequiredModule->bSupportLargeWorldCoordinates;
+		const FVector TileOffset = bUseTileOffset ? FVector(Component.GetLWCTile()) * FLargeWorldRenderScalar::GetTileSize() : FVector::ZeroVector;
+		for (const FIntPoint& Origin : TileOrigins)
+		{
+			for (int32 Y = 0; Y < TileSize; ++Y)
+			{
+				for (int32 X = 0; X < TileSize; ++X)
+				{
+					const int32 Texel = (Origin.Y - Rect.Min.Y + Y) * Rect.Width() + Origin.X - Rect.Min.X + X;
+					const FLinearColor& Position = PositionTexels[Texel];
+					// Alive through relative time 1, as the sprite renderer's step(RelativeTime, 1) draws; cleared texels hold 2.
+					if (Position.A >= 0.0f && Position.A <= 1.0f)
+					{
+						OutPositions.Emplace(FVector(Position.R, Position.G, Position.B) + TileOffset, Position.A);
+						OutVelocities.Emplace(VelocityTexels[Texel].R, VelocityTexels[Texel].G, VelocityTexels[Texel].B);
+					}
+				}
+			}
+		}
+		return true;
+	}
+
 	/**
 	 *	Checks some common values for GetDynamicData validity
 	 *
@@ -4708,6 +4799,20 @@ void FFXSystem::VisualizeGPUParticles(FCanvas* Canvas)
 FParticleEmitterInstance* FFXSystem::CreateGPUSpriteEmitterInstance(IParticleEmitterInstanceOwner& InComponent, FGPUSpriteEmitterInfo& EmitterInfo )
 {
 	return new FGPUSpriteParticleEmitterInstance(InComponent, this, EmitterInfo );
+}
+
+bool FCascadeInternalUtils::ReadbackGPUParticles(const FParticleEmitterInstance& Instance, TArray<FVector4>& OutPositions, TArray<FVector3f>& OutVelocities)
+{
+	OutPositions.Reset();
+	OutVelocities.Reset();
+
+	// UParticleModuleTypeDataGpu only creates FGPUSpriteParticleEmitterInstance.
+	UParticleLODLevel* Lod = Instance.SpriteTemplate != nullptr ? Instance.SpriteTemplate->GetLODLevel(0) : nullptr;
+	if (Lod == nullptr || Cast<UParticleModuleTypeDataGpu>(Lod->TypeDataModule) == nullptr)
+	{
+		return false;
+	}
+	return static_cast<const FGPUSpriteParticleEmitterInstance&>(Instance).ReadbackParticles(OutPositions, OutVelocities);
 }
 
 /**

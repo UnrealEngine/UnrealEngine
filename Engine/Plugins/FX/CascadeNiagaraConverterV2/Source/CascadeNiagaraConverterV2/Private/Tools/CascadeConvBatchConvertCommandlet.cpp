@@ -13,6 +13,7 @@
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/ARFilter.h"
+#include "CascadeInternalUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/ISlateRHIRendererModule.h"
 #include "CanvasTypes.h"
@@ -78,7 +79,7 @@ namespace CascadeConvBatchConvertCommandletPrivate
 
 	struct FEmitterSamples
 	{
-		// Cascade GPU particles live in GPU textures and are not read back.
+		// Set when Cascade GPU particles could not be read back from the simulation's textures.
 		bool bUnreadable = false;
 		int32 Count = 0;
 		TMap<FString, FAttributeSamples> Attributes;
@@ -99,6 +100,28 @@ namespace CascadeConvBatchConvertCommandletPrivate
 		FAttributeSamples& Samples = Emitter.Attributes.FindOrAdd(Name);
 		Samples.NumComponents = static_cast<int32>(Values.size());
 		Samples.Values.Append(Values);
+	}
+
+	// Speed is compared on its own, as per-component velocity statistics can't bound how fast particles go.
+	void AddSpeeds(FSystemSamples& System)
+	{
+		for (TPair<FString, FEmitterSamples>& Pair : System)
+		{
+			const FAttributeSamples* Velocity = Pair.Value.Attributes.Find(TEXT("Velocity"));
+			if (Velocity == nullptr || Velocity->NumComponents != 3)
+			{
+				continue;
+			}
+			TArray<float> Speeds;
+			Speeds.Reserve(Velocity->Values.Num() / 3);
+			for (int32 Index = 0; Index + 2 < Velocity->Values.Num(); Index += 3)
+			{
+				Speeds.Add(FVector3f(Velocity->Values[Index], Velocity->Values[Index + 1], Velocity->Values[Index + 2]).Size());
+			}
+			FAttributeSamples& Samples = Pair.Value.Attributes.FindOrAdd(TEXT("Speed"));
+			Samples.NumComponents = 1;
+			Samples.Values = MoveTemp(Speeds);
+		}
 	}
 
 	FSystemSamples SampleCascade(const UParticleSystemComponent* Component)
@@ -124,7 +147,27 @@ namespace CascadeConvBatchConvertCommandletPrivate
 			FEmitterSamples& Emitter = Result.FindOrAdd(EmitterName);
 			if (Instance->CurrentLODLevel != nullptr && Cast<UParticleModuleTypeDataGpu>(Instance->CurrentLODLevel->TypeDataModule) != nullptr)
 			{
-				Emitter.bUnreadable = true;
+				// GPU particles are read back from the simulation's state textures: position, velocity and relative time only.
+				TArray<FVector4> Positions;
+				TArray<FVector3f> Velocities;
+				if (!FCascadeInternalUtils::ReadbackGPUParticles(*Instance, Positions, Velocities))
+				{
+					Emitter.bUnreadable = true;
+					continue;
+				}
+				// The GPU simulation runs in LOD 0's space, whichever LOD is current.
+				const UParticleLODLevel* Lod0 = Instance->SpriteTemplate->GetLODLevel(0);
+				const UParticleModuleRequired* Required = Lod0 != nullptr ? Lod0->RequiredModule.Get() : nullptr;
+				const bool bLocalSpace = Required != nullptr && Required->bUseLocalSpace;
+				Emitter.Count += Positions.Num();
+				for (int32 ParticleIndex = 0; ParticleIndex < Positions.Num(); ++ParticleIndex)
+				{
+					const FVector Location(Positions[ParticleIndex]);
+					const FVector WorldLocation = bLocalSpace ? ComponentTransform.TransformPosition(Location) : Location;
+					AddValues(Emitter, TEXT("Position"), { float(WorldLocation.X), float(WorldLocation.Y), float(WorldLocation.Z) });
+					AddValues(Emitter, TEXT("Velocity"), { Velocities[ParticleIndex].X, Velocities[ParticleIndex].Y, Velocities[ParticleIndex].Z });
+					AddValues(Emitter, TEXT("NormalizedAge"), { float(Positions[ParticleIndex].W) });
+				}
 				continue;
 			}
 			if (Instance->ParticleData == nullptr || Instance->ParticleIndices == nullptr)
@@ -1270,6 +1313,8 @@ namespace
 						AttributeFrame.Niagara.FindOrAdd(Handle.GetUniqueInstanceName());
 					}
 				}
+				AddSpeeds(AttributeFrame.Cascade);
+				AddSpeeds(AttributeFrame.Niagara);
 			}
 		}
 
