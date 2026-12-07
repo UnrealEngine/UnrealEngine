@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "GeometryCollection/GeometryCollectionComponent.h"
 
+#include "Misc/App.h"
+#include "PSOPrecache.h"
+
 #include "AI/Navigation/NavCollisionBase.h"
 #include "AI/NavigationSystemHelpers.h"
 #include "Async/ParallelFor.h"
@@ -3682,6 +3685,21 @@ void UGeometryCollectionComponent::OnRegister()
 	InitializeCustomRenderer();
 
 	Super::OnRegister();
+
+#if UE_WITH_PSO_PRECACHING
+	// PostLoad and SetRestCollection precache PSOs for the initial registration, but
+	// OnUnregister resets the precache state, so a re-register (e.g. a global cvar change
+	// like r.CustomDepth or r.RayTracing.Geometry.InstancedStaticMeshes.EvaluateWPO running
+	// FComponentReregisterContext) recreates the scene proxy with no precache data and trips
+	// the ensure in CheckPSOPrecachingAndBoostPriority. Re-precache on register like
+	// UStaticMeshComponent::OnRegister does; skipped when the state survived (the
+	// PostLoad -> first-registration path), so loading doesn't precache twice.
+	// Same defect and fix as UGroomComponent/ULandscapeComponent in CL 55798305.
+	if (FApp::CanEverRender() && IsComponentPSOPrecachingEnabled() && !PSOPrecacheComponentData.IsPSOPrecacheCalled())
+	{
+		PrecachePSOs();
+	}
+#endif
 }
 
 void UGeometryCollectionComponent::OnUnregister()

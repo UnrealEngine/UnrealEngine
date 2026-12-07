@@ -864,7 +864,10 @@ private:
 	bool bAllowZeroTestResults = false;
 };
 
-const float FAutomationExecCmd::DefaultDelayTimer = 5.0f;
+// Worker discovery used to wait a flat 5s before the first RequestAvailableWorkers. In a
+// single-process editor automation run the local worker is there immediately, so that's just dead
+// time at the front of the run -- ask for workers on the first tick instead (1s backoff on retry).
+const float FAutomationExecCmd::DefaultDelayTimer = 0.0f;
 const float FAutomationExecCmd::DefaultFindWorkersTimeout = 30.0f;
 static FAutomationExecCmd AutomationExecCmd;
 

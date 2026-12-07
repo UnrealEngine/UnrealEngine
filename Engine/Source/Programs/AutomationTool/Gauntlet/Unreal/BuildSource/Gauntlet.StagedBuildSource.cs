@@ -251,6 +251,25 @@ namespace Gauntlet
 			return DestPath;
 		}
 
+		/// <summary>
+		/// Returns the location of the shared local copy created by InstallBuildParallel, if one has completed.
+		/// The copy is keyed by build rather than device, so it may live under another device's install root.
+		/// </summary>
+		public static bool TryGetParallelInstallPath(StagedBuild InBuild, out string OutPath)
+		{
+			lock (Globals.MainLock)
+			{
+				if (LocalInstalls.TryGetValue(InBuild, out Install ExistingInstall) && ExistingInstall.Status == InstallStatus.Installed)
+				{
+					OutPath = ExistingInstall.Path;
+					return true;
+				}
+			}
+
+			OutPath = null;
+			return false;
+		}
+
 		public static IEnumerable<T> CreateFromPath<T>(UnrealTargetPlatform InPlatform, string InProjectName, string InPath, string InExecutableExtension, StagedBuildSource<T> VerificationBuildSource = null)
 			where T : StagedBuild
 		{

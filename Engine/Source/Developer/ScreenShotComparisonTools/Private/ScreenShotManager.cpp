@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ScreenShotManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "HAL/IConsoleManager.h"
 #include "AutomationWorkerMessages.h"
 #include "Async/ParallelFor.h"
 #include "Async/Async.h"
@@ -197,6 +199,7 @@ FString FScreenShotManager::GetIdealApprovedFolderForImage(const FAutomationScre
 
 TArray<FString> FScreenShotManager::FindApprovedFiles(const FAutomationScreenshotMetadata& IncomingMetaData, const FString& FilePattern) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ScreenShotManager_FindApprovedFiles);
 	TArray<FString> TriedPaths;
 
 	auto FindImages = [&TriedPaths, FilePattern](TArray<FString>& OutApprovedImages, const FString& InPath)
@@ -305,8 +308,22 @@ TFuture<FImageComparisonResult> FScreenShotManager::CompareScreenshotAsync(const
  *
  * @return FImageComparisonResult
  */
+// Single toggle for whether passing screenshot comparisons still write their result files: the
+// Incoming/Approved/Delta png copies and Report.json here, and the delta difference image produced
+// by the comparer (see ImageComparer.cpp, which externs this). Comparisons pass within a tolerance,
+// so the delta image is the only way to see an allowed-but-real difference -- keep this on when you
+// want that. True (engine default) writes the artifacts for passing tests too, like before;
+// EngineTest sets it false in DefaultEngine.ini to skip them and save the file I/O. Never affects
+// the pass/fail verdict, which comes from the comparison result itself.
+TAutoConsoleVariable<bool> CVarAutomationGeneratePassingReports(
+	TEXT("Automation.GeneratePassingReports"),
+	true,
+	TEXT("When true, passing screenshot comparisons still write their report artifacts (Incoming/Approved/Delta png + Report.json) and the delta difference image. False skips them for passing tests, so only failures write artifacts. Does not change any test's pass/fail result."),
+	ECVF_Default);
+
 FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUnapprovedIncomingFilePath, const FAutomationScreenshotMetadata& IncomingMetaData, const EScreenShotCompareOptions Options)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ScreenShotManager_Compare);
 	// #agrant todo: Handle bad paths
 
 	// get the ideal path for our approved image. This is the path that a file would be at if it matches our platform and RHI
@@ -469,6 +486,19 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 		FPaths::MakePathRelativeTo(ComparisonResult.ComparisonFilePath, *FPaths::ProjectDir());
 	}
 
+	// The on-disk report artifacts (Incoming/Approved/Delta png copies + Report.json) only exist to
+	// triage FAILURES in the HTML report viewer. For a passing comparison they're dead weight
+	// (several file copies + a JSON serialize per test), so skip them unless the comparison failed or
+	// reports are explicitly requested. The pass/fail verdict comes from the comparison result
+	// itself, not these files, so this never changes a test's result.
+	//
+	// A new test has no approved ground truth yet, so its Incoming copy is exactly what gets promoted
+	// to seed that ground truth -- we must always keep it. AreSimilar() already returns false for a new
+	// result, but we check IsNew() here too so the intent is obvious at the guard and stays correct even
+	// if AreSimilar() changes.
+	const bool bGeneratePassingReports = CVarAutomationGeneratePassingReports.GetValueOnAnyThread();
+	if (!ComparisonResult.AreSimilar() || ComparisonResult.IsNew() || bGeneratePassingReports)
+	{
 	// Report path is something like Test/Context/ that can be freely moved around and relocated with the relative paths
 	// to the data remaining intact
 	FString ReportPathOnDisk = FPaths::Combine(ScreenshotResultsFolder, ResultsSubFolder, IncomingMetaData.Platform, GetPathComponentForRHI(IncomingMetaData), TEXT("/"));
@@ -589,6 +619,7 @@ FImageComparisonResult FScreenShotManager::CompareScreenshot(const FString& InUn
 
 		UE_LOGF(LogScreenShotManager, Log, "Saved report to %ls", *ComparisonReportFile);
 	}
+	} // end skip-artifacts-for-passing-comparisons guard
 
 	return ComparisonResult;
 }

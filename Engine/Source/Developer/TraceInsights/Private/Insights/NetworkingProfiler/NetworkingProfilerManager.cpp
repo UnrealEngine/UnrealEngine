@@ -2,11 +2,10 @@
 
 #include "NetworkingProfilerManager.h"
 
+#include "Framework/Docking/WorkspaceItem.h"
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "WorkspaceMenuStructure.h"
-#include "WorkspaceMenuStructureModule.h"
 
 // TraceInsights
 #include "Insights/Common/InsightsMenuBuilder.h"

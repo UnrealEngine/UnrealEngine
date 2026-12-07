@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ImageComparer.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "Async/ParallelFor.h"
 #include "IImageWrapper.h"
@@ -10,8 +11,12 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ImageComparer)
+
+// Defined in ScreenShotManager.cpp. When false, skip saving the delta image for passing comparisons.
+extern TAutoConsoleVariable<bool> CVarAutomationGeneratePassingReports;
 
 
 #define LOCTEXT_NAMESPACE "ImageComparer"
@@ -292,6 +297,7 @@ FImageComparisonResult FImageComparer::Compare(const FString& ImagePathA, const 
 
 FImageComparisonResult FImageComparer::Compare(const FComparableImage* ImageA, const FComparableImage* ImageB, FImageTolerance Tolerance, const FString& OutDeltaPath)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ImageComparer_Compare);
 	LLM_SCOPE_BYNAME(TEXT("AutomationTest/ImageCompare"));
 	FImageComparisonResult Results;
 
@@ -380,11 +386,6 @@ FImageComparisonResult FImageComparer::Compare(const FComparableImage* ImageA, c
 		}
 	});
 
-	if (!OutDeltaPath.IsEmpty())
-	{
-		ImageDelta.Save(OutDeltaPath);
-	}
-
 	int32 MaximumLocalMismatches = 0;
 	for ( int32 SpacialIndex = 0; SpacialIndex < 100; SpacialIndex++ )
 	{
@@ -407,6 +408,20 @@ FImageComparisonResult FImageComparer::Compare(const FComparableImage* ImageA, c
 		Results.Tolerance = Tolerance;
 		Results.MaxLocalDifference = 1.0f;
 		Results.GlobalDifference = 1.0f;
+	}
+
+	// The delta image is only a report artifact, so by default only pay the PNG encode + disk write
+	// when the comparison actually fails (outside tolerance / errored). Turn on
+	// Automation.GeneratePassingReports to also save it for passing tests -- useful for seeing a
+	// difference that was within tolerance but still real. This never affects the pass/fail result.
+	const bool bWithinTolerance = Results.ErrorMessage.IsEmpty()
+		&& Results.MaxLocalDifference <= Tolerance.MaximumLocalError
+		&& Results.GlobalDifference <= Tolerance.MaximumGlobalError;
+	const bool bSaveDelta = !bWithinTolerance || CVarAutomationGeneratePassingReports.GetValueOnAnyThread();
+	if (!OutDeltaPath.IsEmpty() && bSaveDelta)
+	{
+		ImageDelta.Save(OutDeltaPath);
+		Results.ComparisonFilePath = ImageDelta.OutputComparisonFile;
 	}
 
 	return Results;
