@@ -112,6 +112,7 @@ import { CopyBinariesApproval, CopyBinariesConflictAllOrNothing, CopyBinariesCon
 	CopyBinariesOnlyBinaries, CopyBinariesReverseBranchspec } from './tests/copy-binaries'
 import { SyntaxErrorSkipOwnBranch } from './tests/syntax-error-skip-own-branch'
 import { StompMoveOfTargetDelete } from './tests/stomp-move-of-target-delete'
+import { ShelveUnresolvedTypeChange } from './tests/shelve-unresolved-type-change'
 
 
 const P4_USERS: [string, string][] = [
@@ -457,7 +458,8 @@ async function go() {
 		new CopyBinariesConflictAllOrNothing(p4),
 		new CopyBinariesConflictLockedOther(p4),
 		new CopyBinariesConflictStompApproval(p4),
-		new TrackChangeProjection(p4)
+		new TrackChangeProjection(p4),
+		new ShelveUnresolvedTypeChange(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

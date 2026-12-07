@@ -2159,23 +2159,50 @@ export class PerforceContext {
 	// shelve a CL
 	// output format is just error or not
 	async shelve(roboWorkspace: RoboWorkspace, changelist: number, edgeServerAddress?: string) {
-		try {
-			await this._execP4(roboWorkspace, ['shelve', '-f', '-c', changelist.toString()],
-				{ numRetries: 0, serverAddress: edgeServerAddress })
-		}
-		catch (reason) {
-			if (!isExecP4Error(reason)) {
-				throw reason
+		for (let attempt = 0; ; ++attempt) {
+			try {
+				await this._execP4(roboWorkspace, ['shelve', '-f', '-c', changelist.toString()],
+					{ numRetries: 0, serverAddress: edgeServerAddress })
+				return true
 			}
+			catch (reason) {
+				if (!isExecP4Error(reason)) {
+					throw reason
+				}
 
-			let [err, output] = reason
+				let [err, output] = reason
 
-			if (output && output.match && output.match(/No files to shelve/)) {
-				return false
+				if (output && output.match && output.match(/No files to shelve/)) {
+					return false
+				}
+				const untranslatable = new Set([...output.matchAll(/^Translation of file content failed near line \d+ file (.+?)\r?$/gm)].map(m => m[1]))
+				if (attempt > 0 || untranslatable.size === 0
+					|| !await this.reopenUnresolvedAsHeadType(roboWorkspace, changelist, untranslatable, edgeServerAddress)) {
+					throw err
+				}
 			}
-			throw err
 		}
-		return true
+	}
+
+	// An unresolved integrate can be opened with the source's type (e.g. utf16) while the file on disk is
+	// still the target's content (e.g. utf8), which p4 can't translate. Give such files the target's type.
+	private async reopenUnresolvedAsHeadType(roboWorkspace: RoboWorkspace, changelist: number, clientFiles: Set<string>, serverAddress?: string) {
+		const files = await this.execAndParse(roboWorkspace,
+			['fstat', '-Ru', '-e', changelist.toString(), '-T', 'depotFile,clientFile,type,headType', '//...'],
+			{quiet: true, serverAddress}, {skipWarnings: true})
+		const byType = new Map<string, string[]>()
+		for (const f of files) {
+			if (f.depotFile && f.headType && f.type !== f.headType && clientFiles.has(f.clientFile)) {
+				byType.set(f.headType, [...(byType.get(f.headType) || []), f.depotFile])
+			}
+		}
+		for (const [type, paths] of byType) {
+			this.logger.info(`Reopening ${paths.length} unresolved file(s) in CL ${changelist} as ${type} so they can be shelved`)
+			for (const chunk of chunkByArgLength(paths)) {
+				await this._execP4(roboWorkspace, ['reopen', '-c', changelist.toString(), '-t', type, ...chunk], {serverAddress})
+			}
+		}
+		return byType.size > 0
 	}
 
 	// shelve a CL
