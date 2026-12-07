@@ -73,7 +73,11 @@ class Graph {
         }
 
         const lines = this.makeGraph(title, 'Flow including shared bots');
-        return { lines, usedEdgeStyles: this.usedEdgeStyles };
+        const nodes = this.allInfos.map(({ id, name, tooltip, sources }) => ({ id, name, tooltip, bots: [...new Set(sources.map(b => b.bot))] }));
+        return { lines, usedEdgeStyles: this.usedEdgeStyles, nodes };
+    }
+    isHidden(id) {
+        return !!this.options.hiddenNodes && this.options.hiddenNodes.has(id);
     }
 
     addNodesAndEdges(grouped) {
@@ -129,7 +133,7 @@ class Graph {
                         `);
             }
             for (const info of nodeInfo) {
-                if (this.options.hideDisconnected && !this.connectedNodes.has(info.info.id)) {
+                if (this.isHidden(info.info.id) || (this.options.hideDisconnected && !this.connectedNodes.has(info.info.id))) {
                     continue;
                 }
                 const attrs = [
@@ -250,6 +254,9 @@ class Graph {
         const dstInfo = this.aliases.get(decoratedAlias(srcBranchStatus.bot, dst));
         ++srcInfo.importance;
         ++dstInfo.importance;
+        if (this.isHidden(srcInfo.id) || this.isHidden(dstInfo.id)) {
+            return;
+        }
         const hasEdge = (edges, target) => edges.has(srcBranchStatus.def.name + '->' + target.id);
         const isForced = hasEdge(srcInfo.forcedEdges, dstInfo);
         if (!isForced && this.options.showOnlyForced) {
