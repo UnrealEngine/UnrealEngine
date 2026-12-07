@@ -3,8 +3,12 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/StringFwd.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
+
+class UFont;
 
 namespace UE::VerseAssets::Fonts
 {
@@ -71,6 +75,42 @@ struct FFontFamilyDesc
 	bool operator==(const FFontFamilyDesc&) const = default;
 };
 
+enum class EFontProbe : uint8
+{
+	/** Entry names only; never touches face data. */
+	NamesOnly,
+	/**
+	 * Entry names, then the face's OS/2 table and outline metrics.
+	 * Only in editor builds of non-server targets that compile FreeType.
+	 */
+	FreeType,
+	/**
+	 * FreeType, but only for face data saved in the font's own package. Faces in other packages and font files get
+	 * entry names only, so the description changes only when the font's package does.
+	 */
+	FreeTypeFontPackageOnly,
+};
+
+/**
+ * Applies the weight, style and width tokens found in a typeface entry name ("Bold Italic", "SemiBoldCondensed").
+ * Only the trailing words that are all tokens count, as a family name before them can hold one too ("Black Ops One").
+ * Only attributes the name defines and that are not set yet are set; the last token of each kind wins.
+ */
+VERSEASSETS_API void ApplyNameTokens(FStringView Name, TOptional<float>& OutWeight,
+	TOptional<EVerseFontStyle>& OutStyle, TOptional<float>& OutWidth);
+
+/**
+ * Describes the faces of the font's default typeface; empty for an offline (pre-rendered) font.
+ * Sub-typefaces and the fallback typeface cover scripts, not faces, and are not listed.
+ */
+VERSEASSETS_API FFontFamilyDesc DescribeFontFamily(const UFont& Font, EFontProbe Probe);
+
+/**
+ * True when the FreeType probe is compiled into this build:
+ * editor builds of non-server targets that compile FreeType.
+ */
+VERSEASSETS_API bool IsFreeTypeProbeAvailable();
+
 /**
  * Records the baked face table of a font family; called by MakeFontFamilyAsset and at module startup for the engine
  * default families. Later registrations of the same font replace earlier ones. Safe inside AutoRTFM transactions: an
@@ -89,8 +129,8 @@ VERSEASSETS_API TSharedPtr<const FFontFamilyDesc> FindRegisteredFontFamily(FName
 VERSEASSETS_API uint32 GetFontFamilyRegistryGeneration();
 
 /**
- * The face tables of the families DefaultFontFamily and DefaultMonospaceFontFamily name,
- * measured from the engine fonts. Empty for any other path.
+ * The face tables of the families DefaultFontFamily and DefaultMonospaceFontFamily name, as the FreeType probe reads
+ * them from the engine fonts. Empty for any other path.
  * Registered at module startup because those values are made with MakeAsset, which bakes nothing.
  */
 VERSEASSETS_API FFontFamilyDesc GetEngineFontFamilyDesc(FName ObjectPath);

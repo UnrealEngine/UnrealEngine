@@ -9,6 +9,7 @@
 #include "Assets/VerseFontTypes.h"
 #include "AutoRTFM.h"
 #include "Engine/Font.h"
+#include "Engine/FontFace.h"
 #include "Engine/Texture2D.h"
 #include "Fonts/CompositeFont.h"
 #include "Misc/AutomationTest.h"
@@ -20,12 +21,19 @@
 #if WITH_EDITOR && WITH_VERSE_COMPILER
 #include "AssetRegistry/AssetData.h"
 #include "Assets/VerseFontReflection.h"
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "ISolarisIde.h"
 #include "ISolarisModule.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/MemoryWriter.h"
+#include "SolBuildDiagnostic.h"
 #include "UObject/ObjectRedirector.h"
 #include "VerseAssetReflection.h"
 #include "VerseAssetsConfig.h"
+#include "VerseProjectTypes.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMVerseClass.h"
 #endif
@@ -71,10 +79,22 @@ namespace UE::VerseAssets::Fonts::Tests
 		return Face;
 	}
 
+	FString DescribeFaces(const FFontFamilyDesc& Desc)
+	{
+		return FString::JoinBy(Desc.Faces, TEXT("; "), [](const FFontFaceDesc& Face)
+		{
+			return FString::Printf(TEXT("%s %g %s %g {%d %d %d %d %d}"), *Face.TypefaceName.ToString(), Face.Weight,
+				Face.Style == EVerseFontStyle::Italic ? TEXT("italic") : TEXT("upright"), Face.Width,
+				Face.Metrics.UnitsPerEm, Face.Metrics.LineHeight, Face.Metrics.CapHeight, Face.Metrics.ExHeight,
+				Face.Metrics.ZeroAdvance);
+		});
+	}
+
 	void CheckEngineFamily(FAutomationTestBase& Test, FName ObjectPath, TConstArrayView<FExpectedFace> ExpectedFaces)
 	{
 		const FString Path = ObjectPath.ToString();
 		const FFontFamilyDesc EngineDesc = GetEngineFontFamilyDesc(ObjectPath);
+
 		const TSharedPtr<const FFontFamilyDesc> Registered = FindRegisteredFontFamily(ObjectPath);
 		if (Test.TestTrue(FString::Printf(TEXT("%s face table is registered at startup"), *Path), Registered.IsValid()))
 		{
@@ -131,6 +151,44 @@ namespace UE::VerseAssets::Fonts::Tests
 			Test.AddInfo(FString::Printf(TEXT("Compiled-in: %s; font: %s"), *Join(FaceNames), *Join(EntryNames)));
 		}
 	}
+
+#if VERSEASSETS_WITH_FONT_PROBE
+	/** Compares an engine family's compiled-in face table with what the probe reads from its font files, per field. */
+	void CheckEngineFontTable(FAutomationTestBase& Test, FName ObjectPath)
+	{
+		const FString Path = ObjectPath.ToString();
+		const UFont* Font = LoadObject<UFont>(nullptr, *Path);
+		if (!Test.TestNotNull(FString::Printf(TEXT("%s loads for the probe"), *Path), Font))
+		{
+			return;
+		}
+		const FFontFamilyDesc Probed = DescribeFontFamily(*Font, EFontProbe::FreeType);
+		const FFontFamilyDesc Table = GetEngineFontFamilyDesc(ObjectPath);
+		if (!Test.TestEqual(FString::Printf(TEXT("%s compiled-in face count"), *Path), Table.Faces.Num(),
+			Probed.Faces.Num()))
+		{
+			Test.AddInfo(FString::Printf(TEXT("Probed: %s"), *DescribeFaces(Probed)));
+			Test.AddInfo(FString::Printf(TEXT("Compiled-in: %s"), *DescribeFaces(Table)));
+			return;
+		}
+		for (int32 Index = 0; Index < Table.Faces.Num(); ++Index)
+		{
+			const FFontFaceDesc& Face = Table.Faces[Index];
+			const FFontFaceDesc& FromFont = Probed.Faces[Index];
+			const FString What = FString::Printf(TEXT("%s face %d (%s) compiled-in"), *Path, Index,
+				*FromFont.TypefaceName.ToString());
+			Test.TestEqual(What + TEXT(" TypefaceName"), Face.TypefaceName, FromFont.TypefaceName);
+			Test.TestEqual(What + TEXT(" Weight"), Face.Weight, FromFont.Weight);
+			Test.TestEqual(What + TEXT(" Style"), static_cast<int32>(Face.Style), static_cast<int32>(FromFont.Style));
+			Test.TestEqual(What + TEXT(" Width"), Face.Width, FromFont.Width);
+			Test.TestEqual(What + TEXT(" UnitsPerEm"), Face.Metrics.UnitsPerEm, FromFont.Metrics.UnitsPerEm);
+			Test.TestEqual(What + TEXT(" LineHeight"), Face.Metrics.LineHeight, FromFont.Metrics.LineHeight);
+			Test.TestEqual(What + TEXT(" CapHeight"), Face.Metrics.CapHeight, FromFont.Metrics.CapHeight);
+			Test.TestEqual(What + TEXT(" ExHeight"), Face.Metrics.ExHeight, FromFont.Metrics.ExHeight);
+			Test.TestEqual(What + TEXT(" ZeroAdvance"), Face.Metrics.ZeroAdvance, FromFont.Metrics.ZeroAdvance);
+		}
+	}
+#endif
 } // namespace UE::VerseAssets::Fonts::Tests
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseFontFamilyEngineDefaultsTest,
@@ -171,6 +229,25 @@ bool FVerseFontFamilyEngineDefaultsTest::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#if VERSEASSETS_WITH_FONT_PROBE
+// Builds without the probe describe the engine families by their compiled-in tables, so those must track the fonts.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseFontFamilyEngineFontTablesTest,
+	"System.Verse.Fonts.EngineFontTables",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVerseFontFamilyEngineFontTablesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::VerseAssets::Fonts;
+	using namespace UE::VerseAssets::Fonts::Tests;
+
+	for (const FName ObjectPath : { GetDefaultFontFamilyPath(), GetDefaultMonospaceFontFamilyPath() })
+	{
+		CheckEngineFontTable(*this, ObjectPath);
+	}
+	return true;
+}
+#endif // VERSEASSETS_WITH_FONT_PROBE
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseFontFamilyRegistryTest,
 	"System.Verse.Fonts.Registry",
@@ -423,6 +500,228 @@ bool FVerseFontFamilyAbortedRegistrationTest::RunTest(const FString& Parameters)
 }
 
 #if WITH_EDITOR && WITH_VERSE_COMPILER
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseFontFamilyNameTokensTest,
+	"System.Verse.Fonts.NameTokens",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVerseFontFamilyNameTokensTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::VerseAssets::Fonts;
+
+	struct FCase
+	{
+		const TCHAR* Name;
+		TOptional<float> Weight;
+		TOptional<EVerseFontStyle> Style;
+		TOptional<float> Width;
+	};
+	const FCase Cases[] =
+	{
+		{ TEXT("Bold Italic"), 700.f, EVerseFontStyle::Italic, {} },
+		{ TEXT("SemiBold"), 600.f, {}, {} },
+		{ TEXT("Semi Bold Condensed"), 600.f, {}, 0.75f },
+		{ TEXT("BlackItalic"), 900.f, EVerseFontStyle::Italic, {} },
+		{ TEXT("Roboto-BoldCondensedItalic"), 700.f, EVerseFontStyle::Italic, 0.75f },
+		{ TEXT("Default"), {}, {}, {} },
+		{ TEXT("Book"), 400.f, {}, {} },
+		{ TEXT("extra_light"), 200.f, {}, {} },
+		{ TEXT("UltraExpanded Oblique"), {}, EVerseFontStyle::Italic, 2.f },
+		{ TEXT("Light Oblique"), 300.f, EVerseFontStyle::Italic, {} },
+		{ TEXT("Extra Black"), 950.f, {}, {} },
+		{ TEXT("UltraBlack"), 950.f, {}, {} },
+		{ TEXT("Black"), 900.f, {}, {} },
+		// A family name can hold a token; the face's own token comes last.
+		{ TEXT("Black Ops One Bold"), 700.f, {}, {} },
+		{ TEXT("Black Ops One Regular"), 400.f, {}, {} },
+		// Only the words after the family name describe the face.
+		{ TEXT("Black Ops One"), {}, {}, {} },
+		{ TEXT("Heavy Metal Rock Italic"), {}, EVerseFontStyle::Italic, {} },
+		// Lowercase style names run together have no case change to split on.
+		{ TEXT("bolditalic"), 700.f, EVerseFontStyle::Italic, {} },
+		{ TEXT("semiboldcondensed"), 600.f, {}, 0.75f },
+		{ TEXT("Roboto-extrabolditalic"), 800.f, EVerseFontStyle::Italic, {} },
+		{ TEXT("extra bolditalic"), 800.f, EVerseFontStyle::Italic, {} },
+		{ TEXT("Boldface"), {}, {}, {} },
+	};
+	for (const FCase& Case : Cases)
+	{
+		TOptional<float> Weight;
+		TOptional<EVerseFontStyle> Style;
+		TOptional<float> Width;
+		ApplyNameTokens(Case.Name, Weight, Style, Width);
+		TestTrue(FString::Printf(TEXT("'%s' weight"), Case.Name), Weight == Case.Weight);
+		TestTrue(FString::Printf(TEXT("'%s' style"), Case.Name), Style == Case.Style);
+		TestTrue(FString::Printf(TEXT("'%s' width"), Case.Name), Width == Case.Width);
+	}
+
+	// An attribute set before the name is read keeps its value.
+	TOptional<float> Weight = 300.f;
+	TOptional<EVerseFontStyle> Style;
+	TOptional<float> Width;
+	ApplyNameTokens(TEXT("Bold"), Weight, Style, Width);
+	TestTrue(TEXT("An existing weight wins over the name"), Weight == TOptional<float>(300.f));
+
+	return true;
+}
+
+#if VERSEASSETS_WITH_FONT_PROBE
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseFontFamilyUFontFilesTest,
+	"System.Verse.Fonts.UFontFiles",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVerseFontFamilyUFontFilesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::VerseAssets::Fonts;
+
+	const UFont* Roboto = LoadObject<UFont>(nullptr, *GetDefaultFontFamilyPath().ToString());
+	if (!TestNotNull(TEXT("Roboto loads"), Roboto))
+	{
+		return false;
+	}
+	const FFontFamilyDesc Expected = DescribeFontFamily(*Roboto, EFontProbe::FreeType);
+
+	// The saved directory is mounted content (/Temp); the intermediate directory is not.
+	const FString TestDirectory = FString::Printf(TEXT("FontFamilyTests_%s"), *FGuid::NewGuid().ToString());
+	const FString MountedDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TestDirectory);
+	const FString UnmountedDirectory =
+		FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir() / TestDirectory);
+	ON_SCOPE_EXIT
+	{
+		for (const FString& Directory : { MountedDirectory, UnmountedDirectory })
+		{
+			IFileManager::Get().DeleteDirectory(*Directory, /*RequireExists*/ false, /*Tree*/ true);
+		}
+	};
+
+	enum class EFileForm : uint8
+	{
+		// A cooked face: a .ufont file holding its serialized FFontFaceData.
+		Serialized,
+		// The standalone editor's simulated cook (UI.Slate.Font.SimulateCookedFontFilesInStandalone) writes the raw
+		// font file under the .ufont name.
+		Raw,
+		// Serialized face data whose data size runs past the end of the file.
+		Truncated,
+	};
+	struct FVariant
+	{
+		const TCHAR* Name;
+		EFileForm Form;
+		const FString& Directory;
+		const TCHAR* Extension;
+		bool bIsRead;
+	};
+	const FVariant Variants[] = {
+		{ TEXT("serialized face data"), EFileForm::Serialized, MountedDirectory, TEXT(".ufont"), true },
+		{ TEXT("raw font bytes"), EFileForm::Raw, MountedDirectory, TEXT(".ufont"), true },
+		// The digest must not depend on files outside the project, such as a legacy absolute font file name.
+		{ TEXT("a .ufont outside mounted content"), EFileForm::Serialized, UnmountedDirectory, TEXT(".ufont"), false },
+		{ TEXT("a raw font file that is not a .ufont"), EFileForm::Raw, MountedDirectory, TEXT(".ttf"), false },
+		{ TEXT("a .ufont with a corrupt data size"), EFileForm::Truncated, MountedDirectory, TEXT(".ufont"), false },
+	};
+	for (const FVariant& Variant : Variants)
+	{
+		UFont* Copy = DuplicateObject<UFont>(Roboto, GetTransientPackage());
+		ON_SCOPE_EXIT
+		{
+			Copy->MarkAsGarbage();
+		};
+		bool bWritten = true;
+		for (FTypefaceEntry& Entry : Copy->GetMutableInternalCompositeFont().DefaultTypeface.Fonts)
+		{
+			const FFontFaceDataConstPtr FaceData = Entry.Font.GetFontFaceData();
+			if (!TestTrue(FString::Printf(TEXT("%s has face data"), *Entry.Name.ToString()),
+				FaceData.IsValid() && FaceData->HasData()))
+			{
+				return false;
+			}
+			TArray<uint8> FileBytes;
+			if (Variant.Form == EFileForm::Raw)
+			{
+				FileBytes = FaceData->GetData();
+			}
+			else
+			{
+				FFontFaceDataRef Serialized = FFontFaceData::MakeFontFaceData(CopyTemp(FaceData->GetData()));
+				FMemoryWriter Writer(FileBytes, /*bIsPersistent*/ true);
+				Serialized->Serialize(Writer);
+			}
+			if (Variant.Form == EFileForm::Truncated)
+			{
+				// The data size leads the serialized face data; the whole file's size does not fit after it.
+				const int32 DataSize = FileBytes.Num();
+				FMemory::Memcpy(FileBytes.GetData(), &DataSize, sizeof(DataSize));
+			}
+			const FString FileName = Entry.Name.ToString().Replace(TEXT(" "), TEXT(""));
+			const FString Path = Variant.Directory
+				/ FString::Printf(TEXT("%s_%d%s"), *FileName, static_cast<int32>(Variant.Form), Variant.Extension);
+			bWritten &= FFileHelper::SaveArrayToFile(FileBytes, *Path);
+			Entry.Font =
+				FFontData(Path, Entry.Font.GetHinting(), Entry.Font.GetLoadingPolicy(), Entry.Font.GetSubFaceIndex());
+		}
+		if (!TestTrue(FString::Printf(TEXT("The files for %s are written"), Variant.Name), bWritten))
+		{
+			return false;
+		}
+		const FFontFamilyDesc Desc = DescribeFontFamily(*Copy, EFontProbe::FreeType);
+		// A face that cannot be read is still listed, so matching can select it by name.
+		TestEqual(FString::Printf(TEXT("Faces described from %s"), Variant.Name), Desc.Faces.Num(),
+			Expected.Faces.Num());
+		if (Variant.bIsRead)
+		{
+			TestTrue(FString::Printf(TEXT("Faces read from %s match the asset's faces"), Variant.Name),
+				Desc == Expected);
+		}
+		for (const FFontFaceDesc& Face : Desc.Faces)
+		{
+			TestEqual(FString::Printf(TEXT("%s from %s has metrics"), *Face.TypefaceName.ToString(), Variant.Name),
+				Face.Metrics.IsKnown(), Variant.bIsRead);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseFontFamilyCoreStyleFontTest,
+	"System.Verse.Fonts.CoreStyleFont",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVerseFontFamilyCoreStyleFontTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::VerseAssets::Fonts;
+
+	UFont* Font = NewObject<UFont>(GetTransientPackage(), NAME_None, RF_Transient);
+	ON_SCOPE_EXIT
+	{
+		Font->MarkAsGarbage();
+	};
+	Font->FontCacheType = EFontCacheType::Runtime;
+	Font->RuntimeFontSource = ERuntimeFontSource::CoreStyleDefault;
+	const FCompositeFont* CompositeFont = Font->GetCompositeFont();
+	if (!TestNotNull(TEXT("A CoreStyleDefault font has a composite font"), CompositeFont)
+		|| !TestFalse(TEXT("The CoreStyle default typeface has faces"), CompositeFont->DefaultTypeface.Fonts.IsEmpty()))
+	{
+		return false;
+	}
+
+	// The CoreStyle faces name the engine's Slate font files rather than holding face data.
+	const FFontFamilyDesc Desc = DescribeFontFamily(*Font, EFontProbe::FreeType);
+	TestEqual(TEXT("Every CoreStyle face is described"), Desc.Faces.Num(), CompositeFont->DefaultTypeface.Fonts.Num());
+	for (const FFontFaceDesc& Face : Desc.Faces)
+	{
+		TestTrue(FString::Printf(TEXT("CoreStyle face %s has metrics"), *Face.TypefaceName.ToString()),
+			Face.Metrics.IsKnown());
+	}
+	const FFontFaceDesc* Bold = Desc.Faces.FindByPredicate(
+		[](const FFontFaceDesc& Face) { return Face.TypefaceName == FName(TEXT("Bold")); });
+	if (TestNotNull(TEXT("CoreStyle has a Bold face"), Bold))
+	{
+		TestEqual(TEXT("CoreStyle Bold weight"), Bold->Weight, 700.f);
+		TestEqual(TEXT("CoreStyle Bold units per em"), Bold->Metrics.UnitsPerEm, 2048);
+	}
+	return true;
+}
+#endif // VERSEASSETS_WITH_FONT_PROBE
+
 namespace UE::VerseAssets::Fonts::Tests
 {
 	/** A mounted content plugin with a Verse path whose packages do (or do not) require the internal API. */
@@ -504,17 +803,26 @@ namespace UE::VerseAssets::Fonts::Tests
 		TArray<FVerseAssetConfig> Saved;
 	};
 
-	/** A transient copy of Roboto in a package of its own under Plugin's mount point. */
+	/** A transient copy of Roboto in a package of its own under Plugin's mount point, or an empty offline font. */
 	struct FTestFont
 	{
 		UFont* Font = nullptr;
 
-		FTestFont(const IPlugin& Plugin, const UFont& Roboto, const TCHAR* Name = TEXT("TestSans"))
+		FTestFont(const IPlugin& Plugin, const UFont& Roboto, const TCHAR* Name = TEXT("TestSans"),
+			EFontCacheType CacheType = EFontCacheType::Runtime)
 		{
 			UPackage* Package = CreatePackage(*FString::Printf(TEXT("/%s/FontFamilyReflectionTest_%s/%s"),
 				*Plugin.GetName(), *FGuid::NewGuid().ToString(), Name));
 			Package->SetFlags(RF_Transient);
-			Font = DuplicateObject<UFont>(&Roboto, Package, Name);
+			if (CacheType == EFontCacheType::Runtime)
+			{
+				Font = DuplicateObject<UFont>(&Roboto, Package, Name);
+			}
+			else
+			{
+				Font = NewObject<UFont>(Package, Name, RF_Public);
+				Font->FontCacheType = CacheType;
+			}
 		}
 
 		~FTestFont()
@@ -765,11 +1073,14 @@ bool FVerseFontFamilyRedirectorAliasTest::RunTest(const FString& Parameters)
 	NewPackage->SetFlags(RF_Transient);
 	OldPackage->SetFlags(RF_Transient);
 	UFont* Runtime = DuplicateObject<UFont>(Roboto, NewPackage, TEXT("NewSans"));
+	UFont* Offline = NewObject<UFont>(NewPackage, TEXT("NewOffline"), RF_Public | RF_Transient);
+	Offline->FontCacheType = EFontCacheType::Offline;
 	UObjectRedirector* Redirector = NewObject<UObjectRedirector>(OldPackage, TEXT("OldSans"), RF_Public | RF_Transient);
 	Redirector->DestinationObject = Runtime;
 	ON_SCOPE_EXIT
 	{
-		for (UObject* Object : { static_cast<UObject*>(Redirector), static_cast<UObject*>(Runtime),
+		for (UObject* Object : { static_cast<UObject*>(Redirector), static_cast<UObject*>(Offline),
+			static_cast<UObject*>(Runtime),
 			static_cast<UObject*>(OldPackage), static_cast<UObject*>(NewPackage) })
 		{
 			Object->MarkAsGarbage();
@@ -844,6 +1155,12 @@ bool FVerseFontFamilyRedirectorAliasTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s: a font redirector in a 44.99 digest is not reflected"), What),
 			BeforeGateFragments, 0);
 	}
+
+	// An offline font gets no value at its new path, so its redirector gets no alias.
+	Redirector->DestinationObject = Offline;
+	int32 OfflineFragments = 0;
+	TestTrue(TEXT("A redirector to an offline font gets no alias"),
+		ReflectAlias(&Listed, 4500, OfflineFragments).IsEmpty());
 	return true;
 }
 
@@ -902,6 +1219,36 @@ bool FVerseFontFamilyGatedFontModuleTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("A 4500 internal digest: the reflected font's module conflicts with the texture"), bConflict);
 		}
 	}
+
+	// An offline font gets no value, so it must not claim its folder either.
+	{
+		const FString Root = FString::Printf(TEXT("/%s/FontFamilyModuleTest_%s"),
+			*HostPlugin->GetName(), *FGuid::NewGuid().ToString());
+		UPackage* TexturePackage = CreatePackage(*(Root / TEXT("Shared")));
+		UPackage* FontPackage = CreatePackage(*(Root / TEXT("Shared") / TEXT("NestedOffline")));
+		TexturePackage->SetFlags(RF_Transient);
+		FontPackage->SetFlags(RF_Transient);
+		UTexture2D* Texture = NewObject<UTexture2D>(TexturePackage, TEXT("Shared"), RF_Public | RF_Transient);
+		UFont* Font = NewObject<UFont>(FontPackage, TEXT("NestedOffline"), RF_Public | RF_Transient);
+		Font->FontCacheType = EFontCacheType::Offline;
+		ON_SCOPE_EXIT
+		{
+			for (UObject* Object : { static_cast<UObject*>(Texture), static_cast<UObject*>(Font),
+				static_cast<UObject*>(TexturePackage), static_cast<UObject*>(FontPackage) })
+			{
+				Object->MarkAsGarbage();
+			}
+		};
+
+		TGuardConsoleVariable<int32> UploadedAtGuard(TEXT("Verse.UploadedAtFNVersion"), 4500);
+		const UObject* const Objects[] = { Texture, Font };
+		const FString Manifest = GenerateManifest(*this, Objects);
+		TestFalse(TEXT("A 4500 internal digest: an offline font leaves its folder's name free"),
+			Manifest.Contains(TEXT("Assets whose names conflict with identically-named modules"),
+				ESearchCase::CaseSensitive));
+		TestTrue(TEXT("A 4500 internal digest has the texture next to the offline font's folder"),
+			Manifest.Contains(TEXT(":(/Verse.org/Assets:)texture = "), ESearchCase::CaseSensitive));
+	}
 	return true;
 }
 
@@ -933,6 +1280,598 @@ bool FVerseFontFamilyConfigHashTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("A gate before 45.00 hashes like 45.00, where it takes effect"), HashWith(4500, 4400).Get(0),
 		*Listed);
 	TestEqual(TEXT("An unlisted config hashes like one listed at 45.00"), HashWith({}, {}).Get(0), *Listed);
+	return true;
+}
+namespace UE::VerseAssets::Fonts::Tests
+{
+	/**
+	 * Compiles Source (semantic analysis only) as the one file of an InternalUser package that depends on the
+	 * editor's /Verse.org/Assets, uploaded at UploadedAt. Returns false when the build cannot be set up.
+	 */
+	bool CompileWithVerseAssets(FAutomationTestBase& Test, const FString& Source, int32 UploadedAt,
+		TArray<FSolDiagnosticInfo>& OutErrors)
+	{
+		// Builds a Verse project through ISolarisModule/ISolarisIde, which are AutoRTFM-disabled; never runs in a transaction.
+		AutoRTFM::UnreachableIfClosed();
+		const FString PackageName =
+			FString::Printf(TEXT("FontFamilyDigestCompileTest_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+		FVerseProjectContainer Container;
+		FVersePackageContainer& Package = Container.Packages.AddDefaulted_GetRef();
+		Package.Name = PackageName;
+		Package.DirPath = TEXT("/generated_in_memory/");
+		Package.PackageType = EVersePackageType::Content;
+		Package.Settings.VersePath = TEXT("/localhost/FontFamilyDigestCompileTest");
+		Package.Settings.VerseScope = EVersePackageScope::InternalUser;
+		Package.Settings.bAllowExperimental = true;
+		Package.Settings.DependencyPackages = { TEXT("VerseEngine/VerseAssets"), TEXT("Verse/Verse") };
+		FVerseSourceFile& SourceFile = Package.SourceFiles.AddDefaulted_GetRef();
+		SourceFile.Filename = Package.DirPath + TEXT("Digest.verse");
+		const FTCHARToUTF8 SourceUtf8(*Source);
+		SourceFile.SetSourceCode(MakeArrayView(reinterpret_cast<const uint8*>(SourceUtf8.Get()), SourceUtf8.Length()));
+
+		// Editor code paths can fatal on a package root that has no mount point.
+		const FString MountRootPath = FString::Printf(TEXT("/%s/"), *PackageName);
+		const FString MountContentPath = FPaths::ProjectIntermediateDir() / PackageName / TEXT("");
+		FPackageName::RegisterMountPoint(MountRootPath, MountContentPath);
+		ON_SCOPE_EXIT
+		{
+			FPackageName::UnRegisterMountPoint(MountRootPath, MountContentPath);
+		};
+
+		const TSharedRef<ISolarisIdeDiagnostics> Diagnostics = MakeIdeDiagnostics(
+			[&OutErrors](const FSolDiagnostic& Diagnostic)
+			{
+				if (Diagnostic.IsBuildFailure())
+				{
+					OutErrors.Add(Diagnostic.Info);
+				}
+			});
+		ISolarisModule& Solaris = ISolarisModule::Get();
+		const TOptional<TSharedRef<ISolIdeSourceProject>> SourceProject =
+			Solaris.CreateProjectSource(*PackageName, ISolarisModule::EBuildMode::Incremental, Diagnostics, &Container);
+		if (!Test.TestTrue(TEXT("The Verse project for the digest is created"), SourceProject.IsSet()))
+		{
+			return false;
+		}
+
+		// The editor's compiled packages, /Verse.org/Assets among them, become external: their digests are used as is.
+		const uLang::SBuildParams BuildParams{ ._bGenerateDigests = true, ._bGenerateCode = true };
+		ISolarisModule::FIncrementalizeOutcome Outcome;
+		Solaris.IncrementalizeProjectSource(
+			*SourceProject, BuildParams, ISolarisModule::EBuildMode::Incremental, &Outcome);
+		const FName PackageFName(*PackageName);
+		const ISolarisModule::EPackageIncrementalOutcome* PackageOutcome = Outcome.PackageOutcomes.Find(PackageFName);
+		if (!Test.TestTrue(TEXT("The digest package is compiled"),
+			PackageOutcome && *PackageOutcome == ISolarisModule::EPackageIncrementalOutcome::WillBeCompiled))
+		{
+			return false;
+		}
+		// Only the digest package is compiled; editor packages the editor has not compiled are left out.
+		(*SourceProject)->GetProject()->_Packages.RemoveAll(
+			[&Outcome, PackageFName](const uLang::CSourceProject::SPackage& Entry)
+			{
+				if (!Entry._Package.IsValid())
+				{
+					return false;
+				}
+				const FName EntryName(*Entry._Package->GetName());
+				const ISolarisModule::EPackageIncrementalOutcome* EntryOutcome = Outcome.PackageOutcomes.Find(EntryName);
+				return EntryName != PackageFName && EntryOutcome
+					&& *EntryOutcome == ISolarisModule::EPackageIncrementalOutcome::WillBeCompiled;
+			});
+
+		FSolIdeConfig Config;
+		Config.bAllowExperimental = true;
+		const TSharedRef<ISolarisIde> Ide = Solaris.MakeDevEnvironment(Config);
+		if (!Test.TestTrue(TEXT("The dev environment accepts the project"), Ide->SetSourceProject(*SourceProject)))
+		{
+			return false;
+		}
+		FSolIdeBuildSettings Settings;
+		Settings.bSemanticAnalysisOnly = true;
+		IConsoleVariable* UploadedAtVariable =
+			IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.UploadedAtFNVersion"));
+		if (!Test.TestNotNull(TEXT("Verse.UploadedAtFNVersion exists"), UploadedAtVariable))
+		{
+			return false;
+		}
+		// A value set from the console outranks SetByCode and would keep the build at its version. Setting at the
+		// current priority overrides it, and restoring at that priority leaves the variable as it was.
+		const EConsoleVariableFlags SetBy = static_cast<EConsoleVariableFlags>(
+			FMath::Max<uint32>(UploadedAtVariable->GetFlags() & ECVF_SetByMask, ECVF_SetByCode));
+		TGuardConsoleVariable<int32> UploadedAtGuard(UploadedAtVariable, UploadedAt, SetBy);
+		if (!Test.TestEqual(TEXT("The build runs at the upload version asked for"), UploadedAtVariable->GetInt(),
+			UploadedAt))
+		{
+			return false;
+		}
+		const bool bBuilt = Ide->BuildAll(Settings, Diagnostics);
+		for (const FSolDiagnosticInfo& Error : OutErrors)
+		{
+			Test.AddInfo(FString::Printf(TEXT("%d at %d: %s"), Error.ReferenceCode, UploadedAt, *Error.Message));
+		}
+		Test.TestEqual(TEXT("The build fails exactly when it reports errors"), bBuilt, OutErrors.IsEmpty());
+		return true;
+	}
+
+	/** Sets an int variable from the console for the guard's lifetime, then puts back its value and priority. */
+	struct FScopedConsoleValue
+	{
+		FScopedConsoleValue(FAutomationTestBase& InTest, IConsoleVariable& InVariable, int32 Value)
+			: Test(InTest)
+			, Variable(InVariable)
+			, ValueBefore(InVariable.GetInt())
+			, SetByBefore(static_cast<EConsoleVariableFlags>(InVariable.GetFlags() & ECVF_SetByMask))
+		{
+			Variable.Set(Value, ECVF_SetByConsole);
+		}
+
+		~FScopedConsoleValue()
+		{
+			// Unsetting would also remove a console value that was there before, exposing a lower priority's value.
+			if (SetByBefore == ECVF_SetByConsole)
+			{
+				Variable.Set(ValueBefore, ECVF_SetByConsole);
+			}
+			else
+			{
+				Variable.Unset(ECVF_SetByConsole);
+			}
+			Test.TestEqual(FString::Printf(TEXT("The variable set from the console is restored to %d"), ValueBefore),
+				Variable.GetInt(), ValueBefore);
+			Test.TestEqual(TEXT("The variable set from the console is restored at its priority"),
+				static_cast<uint32>(Variable.GetFlags() & ECVF_SetByMask), static_cast<uint32>(SetByBefore));
+		}
+
+		FScopedConsoleValue(const FScopedConsoleValue&) = delete;
+		FScopedConsoleValue& operator=(const FScopedConsoleValue&) = delete;
+
+	private:
+		FAutomationTestBase& Test;
+		IConsoleVariable& Variable;
+		const int32 ValueBefore;
+		const EConsoleVariableFlags SetByBefore;
+	};
+
+	bool HasErrorCode(const TArray<FSolDiagnosticInfo>& Errors, uint16 Code)
+	{
+		return Errors.ContainsByPredicate(
+			[Code](const FSolDiagnosticInfo& Error) { return Error.ReferenceCode == Code; });
+	}
+
+	/** The attribute and definition lines of the manifest's font_family value, unindented. */
+	FString ExtractFontFamilyValue(const FString& Manifest)
+	{
+		TArray<FString> Lines;
+		Manifest.ParseIntoArrayLines(Lines, /*bCullEmpty*/ false);
+		TArray<FString> Value;
+		for (const FString& Line : Lines)
+		{
+			const FString Trimmed = Line.TrimStartAndEnd();
+			if (Trimmed.StartsWith(TEXT("@")))
+			{
+				Value.Add(Trimmed);
+				continue;
+			}
+			if (Trimmed.Contains(TEXT(":(/Verse.org/Assets:)font_family = "), ESearchCase::CaseSensitive))
+			{
+				Value.Add(Trimmed);
+				return FString::Join(Value, TEXT("\n"));
+			}
+			Value.Reset();
+		}
+		return FString();
+	}
+} // namespace UE::VerseAssets::Fonts::Tests
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseFontFamilyDigestCompilesTest,
+	"System.Verse.Fonts.DigestCompiles",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVerseFontFamilyDigestCompilesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::VerseAssets::Fonts;
+	using namespace UE::VerseAssets::Fonts::Tests;
+
+	const TSharedPtr<IPlugin> HostPlugin = FindHostPluginOrSkip(*this, /*bInternal*/ true);
+	const UFont* Roboto = LoadObject<UFont>(nullptr, *GetDefaultFontFamilyPath().ToString());
+	if (!HostPlugin || !TestNotNull(TEXT("Roboto loads"), Roboto))
+	{
+		return true;
+	}
+
+	const FTestFont TestFont(*HostPlugin, *Roboto);
+	FString Value;
+	{
+		TGuardConsoleVariable<int32> UploadedAt(TEXT("Verse.UploadedAtFNVersion"), 4500);
+		Value = ExtractFontFamilyValue(GenerateManifest(*this, *TestFont.Font));
+	}
+	if (!TestFalse(TEXT("A 45.00 digest has a font_family value"), Value.IsEmpty()))
+	{
+		return false;
+	}
+	const FString Uses = TEXT("using { /Verse.org/Assets }\nusing { /Verse.org/Native }\n");
+
+	TestTrue(TEXT("The value is gated at 45.00"),
+		Value.StartsWith(TEXT("@available{MinUploadedAtFNVersion := 4500}\n"), ESearchCase::CaseSensitive));
+
+	// The value as the digest writes it compiles against the real /Verse.org/Assets at 45.00.
+	{
+		TArray<FSolDiagnosticInfo> Errors;
+		if (CompileWithVerseAssets(*this, Uses + Value + TEXT("\n"), 4500, Errors))
+		{
+			TestTrue(TEXT("The digest's font_family value compiles at 45.00"), Errors.IsEmpty());
+		}
+	}
+
+	// Before 45.00 even the gated value names an unknown font_family, which is why such digests get no value.
+	// The upload version is first set from the console, which outranks code. The outer console value stands for one
+	// set before the test, which the inner guard must put back rather than remove.
+	{
+		IConsoleVariable* UploadedAtVariable =
+			IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.UploadedAtFNVersion"));
+		if (!TestNotNull(TEXT("Verse.UploadedAtFNVersion exists"), UploadedAtVariable))
+		{
+			return false;
+		}
+		const FScopedConsoleValue EarlierConsoleValue(*this, *UploadedAtVariable, 4501);
+		const FScopedConsoleValue ConsoleValue(*this, *UploadedAtVariable, 4500);
+		TArray<FSolDiagnosticInfo> Errors;
+		if (CompileWithVerseAssets(*this, Uses + Value + TEXT("\n"), 4499, Errors))
+		{
+			TestTrue(TEXT("The value fails at 44.99 with an unknown identifier (3506)"), HasErrorCode(Errors, 3506));
+		}
+	}
+
+	// The compile sees the fields: TypefaceName has no default, so a face without it is not a font_face_desc.
+	{
+		const FString MissingTypeface = Value.Replace(TEXT("TypefaceName := \"Regular\", "), TEXT(""));
+		TestNotEqual(TEXT("The first face is Regular"), MissingTypeface, Value);
+		TArray<FSolDiagnosticInfo> Errors;
+		if (CompileWithVerseAssets(*this, Uses + MissingTypeface + TEXT("\n"), 4500, Errors))
+		{
+			TestTrue(TEXT("A face without its TypefaceName fails to compile (3600)"), HasErrorCode(Errors, 3600));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseFontFamilyRedirectorAliasCompilesTest,
+	"System.Verse.Fonts.RedirectorAliasCompiles",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVerseFontFamilyRedirectorAliasCompilesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::VerseAssets::Fonts;
+	using namespace UE::VerseAssets::Fonts::Tests;
+	using namespace ::Verse::AssetReflection;
+
+	const TSharedPtr<IPlugin> HostPlugin = FindHostPluginOrSkip(*this, /*bInternal*/ true);
+	const UFont* Roboto = LoadObject<UFont>(nullptr, *GetDefaultFontFamilyPath().ToString());
+	if (!HostPlugin || !TestNotNull(TEXT("Roboto loads"), Roboto))
+	{
+		return true;
+	}
+	UVerseClass* FontFamilyClass = Cast<UVerseClass>(verse::font_family::StaticClass());
+	const FVniTypeDesc* ClassDesc = FontFamilyClass ? FontFamilyClass->GetNativeTypeDesc() : nullptr;
+	if (!TestNotNull(TEXT("font_family type description"), ClassDesc))
+	{
+		return false;
+	}
+
+	// Unique names, as the alias and its target are compiled side by side at the root of one package.
+	const FString Suffix = FGuid::NewGuid().ToString();
+	const FString NewName = TEXT("NewSans_") + Suffix;
+	const FString OldName = TEXT("OldSans_") + Suffix;
+
+	// The target value as a 45.00 digest writes it.
+	const FTestFont NewFont(*HostPlugin, *Roboto, *NewName);
+	FString Value;
+	{
+		TGuardConsoleVariable<int32> UploadedAt(TEXT("Verse.UploadedAtFNVersion"), 4500);
+		Value = ExtractFontFamilyValue(GenerateManifest(*this, *NewFont.Font));
+	}
+	if (!TestFalse(TEXT("A 45.00 digest has a font_family value"), Value.IsEmpty()))
+	{
+		return false;
+	}
+
+	// A font renamed from OldName to NewName in a package root, so the alias names the value above.
+	UPackage* TargetPackage = CreatePackage(*(TEXT("/Temp/") + NewName));
+	UPackage* RedirectorPackage = CreatePackage(*(TEXT("/Temp/") + OldName));
+	TargetPackage->SetFlags(RF_Transient);
+	RedirectorPackage->SetFlags(RF_Transient);
+	UFont* Target = DuplicateObject<UFont>(Roboto, TargetPackage, *NewName);
+	UObjectRedirector* Redirector =
+		NewObject<UObjectRedirector>(RedirectorPackage, *OldName, RF_Public | RF_Transient);
+	Redirector->DestinationObject = Target;
+	ON_SCOPE_EXIT
+	{
+		for (UObject* Object : { static_cast<UObject*>(Redirector), static_cast<UObject*>(Target),
+			static_cast<UObject*>(RedirectorPackage), static_cast<UObject*>(TargetPackage) })
+		{
+			Object->MarkAsGarbage();
+		}
+	};
+
+	FVerseAssetConfig Listed;
+	Listed.AssetType = TEXT("Assets_font_family");
+	Listed.PublicVersion = 4500;
+	Listed.MinUploadedAtFNVersion = 4500;
+	const FAssetType Type{ .ClassDesc = *ClassDesc, .PublifiedClassDesc = *ClassDesc, .bIsInternal = true };
+	const FAsset Asset{ .Data = FAssetData(Redirector), .Type = Type, .RedirectorTarget = FAssetData(Target),
+		.AssetTypeConfig = &Listed };
+	const verse::FontReflection::FFontFamilyReflection Reflector(verse::font_family::StaticClass()->GetName());
+	int32 Fragments = 0;
+	// The Verse path of the package CompileWithVerseAssets builds.
+	const FString Alias =
+		ReflectRedirectorAlias(Reflector, Asset, 4500, "/localhost/FontFamilyDigestCompileTest", "", Fragments);
+	if (!TestEqual(TEXT("The redirector is reflected as one alias"), Fragments, 1))
+	{
+		return false;
+	}
+	const FString Uses = TEXT("using { /Verse.org/Assets }\nusing { /Verse.org/Native }\n");
+
+	// The alias as the reflector writes it compiles next to its target at 45.00.
+	{
+		TArray<FSolDiagnosticInfo> Errors;
+		if (CompileWithVerseAssets(*this, Uses + Value + TEXT("\n") + Alias, 4500, Errors))
+		{
+			TestTrue(TEXT("The typed alias and its target compile at 45.00"), Errors.IsEmpty());
+		}
+	}
+
+	// Deduced with ":=", the alias is read as a type alias, and its target is a value, not a type.
+	{
+		const FString Untyped =
+			Alias.Replace(TEXT(":(/Verse.org/Assets:)font_family= "), TEXT(":= "), ESearchCase::CaseSensitive);
+		TestNotEqual(TEXT("The alias is typed"), Untyped, Alias);
+		TArray<FSolDiagnosticInfo> Errors;
+		if (CompileWithVerseAssets(*this, Uses + Value + TEXT("\n") + Untyped, 4500, Errors))
+		{
+			TestTrue(TEXT("The untyped alias fails at 45.00, expecting a type (3547)"), HasErrorCode(Errors, 3547));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseFontFamilyDigestReflectionTest,
+	"System.Verse.Fonts.DigestReflection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVerseFontFamilyDigestReflectionTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::VerseAssets::Fonts;
+	using namespace UE::VerseAssets::Fonts::Tests;
+
+	// font_family values are only reflected for packages that require the internal API (InternalUser plugins).
+	const TSharedPtr<IPlugin> HostPlugin = FindHostPluginOrSkip(*this, /*bInternal*/ true);
+	const UFont* Roboto = LoadObject<UFont>(nullptr, *GetDefaultFontFamilyPath().ToString());
+	if (!HostPlugin || !TestNotNull(TEXT("Roboto loads"), Roboto))
+	{
+		return true;
+	}
+
+	const FTestFont Runtime(*HostPlugin, *Roboto);
+	const FTestFont Offline(*HostPlugin, *Roboto, TEXT("TestOffline"), EFontCacheType::Offline);
+	// The baked values below are what a 45.00 digest holds, whatever the editor's upload version.
+	TGuardConsoleVariable<int32> UploadedAt(TEXT("Verse.UploadedAtFNVersion"), 4500);
+	const FString Manifest = GenerateManifest(*this, *Runtime.Font);
+
+	// Roboto Regular per its OS/2 and hhea tables: weight class 400, upright, normal width, 2048 units per em,
+	// ascender 1900 and descender -500 (line height 2400), cap height 1456, x-height 1082, '0' advance 1153.
+	const FString ExpectedCall = FString::Printf(
+		TEXT(":(/Verse.org/Assets:)font_family = ")
+		TEXT("(/Verse.org/Assets:)MakeFontFamilyAsset((/Verse.org/Assets:)font_family, \"%s\", array{")
+		TEXT("(/Verse.org/Assets:)font_face_desc{TypefaceName := \"Regular\", ")
+		TEXT("Weight := 400.0, Italic := false, Width := 1.0, %s}, "),
+		*Runtime.Font->GetPathName(),
+#if VERSEASSETS_WITH_FONT_PROBE
+		TEXT("UnitsPerEm := 2048, LineHeight := 2400, CapHeight := 1456, ExHeight := 1082, ZeroAdvance := 1153")
+#else
+		// Without the probe the metrics are unknown; font matching uses the default family's.
+		TEXT("UnitsPerEm := 0, LineHeight := 0, CapHeight := 0, ExHeight := 0, ZeroAdvance := 0")
+#endif
+		);
+	TestTrue(TEXT("The runtime font is a font_family value whose first face is Roboto Regular"),
+		Manifest.Contains(ExpectedCall, ESearchCase::CaseSensitive));
+	TestTrue(TEXT("Roboto Bold Italic is baked as weight 700 italic"),
+		Manifest.Contains(TEXT("font_face_desc{TypefaceName := \"Bold Italic\", Weight := 700.0, Italic := true, ")
+			TEXT("Width := 1.0, UnitsPerEm := "),
+			ESearchCase::CaseSensitive));
+	TestEqual(TEXT("Roboto's five faces are baked"),
+		FString(Manifest).ReplaceInline(TEXT("font_face_desc{"), TEXT("")), 5);
+	TestEqual(TEXT("The value is gated at 45.00 and experimental"), CountFontFamilyValues(Manifest).Gated, 1);
+
+	const FString OfflineManifest = GenerateManifest(*this, *Offline.Font);
+	TestFalse(TEXT("Offline fonts get no font_family value"),
+		OfflineManifest.Contains(TEXT("font_family ="), ESearchCase::CaseSensitive));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseFontFamilyManifestDDCFacesTest,
+	"System.Verse.Fonts.ManifestDDCFaces",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVerseFontFamilyManifestDDCFacesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::VerseAssets::Fonts;
+	using namespace UE::VerseAssets::Fonts::Tests;
+
+	const TSharedPtr<IPlugin> HostPlugin = FindHostPluginOrSkip(*this, /*bInternal*/ true);
+	const UFont* Roboto = LoadObject<UFont>(nullptr, *GetDefaultFontFamilyPath().ToString());
+	if (!HostPlugin || !TestNotNull(TEXT("Roboto loads"), Roboto))
+	{
+		return true;
+	}
+	IConsoleVariable* ManifestDDC =
+		IConsoleManager::Get().FindConsoleVariable(TEXT("Valkyrie.EnableVerseAssetReflectionDDC"));
+	if (!TestNotNull(TEXT("Valkyrie.EnableVerseAssetReflectionDDC exists"), ManifestDDC))
+	{
+		return false;
+	}
+
+	// The Regular face is a copy in a package of its own; the Bold face is a copy saved in the font's package.
+	const FTestFont TestFont(*HostPlugin, *Roboto);
+	TArray<FTypefaceEntry>& Entries = TestFont.Font->GetMutableInternalCompositeFont().DefaultTypeface.Fonts;
+	if (!TestTrue(TEXT("Roboto starts with Regular and Bold"), Entries.Num() >= 2
+		&& Entries[0].Name == FName(TEXT("Regular")) && Entries[1].Name == FName(TEXT("Bold"))))
+	{
+		return false;
+	}
+	const UFontFace* RegularSource = Cast<UFontFace>(Entries[0].Font.GetFontFaceAsset());
+	const UFontFace* BoldSource = Cast<UFontFace>(Entries[1].Font.GetFontFaceAsset());
+	if (!TestNotNull(TEXT("Roboto Regular is a font face asset"), RegularSource)
+		|| !TestNotNull(TEXT("Roboto Bold is a font face asset"), BoldSource))
+	{
+		return false;
+	}
+	UPackage* FacePackage = CreatePackage(
+		*(FPackageName::GetLongPackagePath(TestFont.Font->GetPackage()->GetName()) / TEXT("TestSansRegular")));
+	FacePackage->SetFlags(RF_Transient);
+	UFontFace* Regular = DuplicateObject<UFontFace>(RegularSource, FacePackage, TEXT("TestSansRegular"));
+	UFontFace* Bold = DuplicateObject<UFontFace>(BoldSource, TestFont.Font->GetPackage(), TEXT("TestSansBold"));
+	ON_SCOPE_EXIT
+	{
+		Regular->MarkAsGarbage();
+		Bold->MarkAsGarbage();
+		FacePackage->MarkAsGarbage();
+	};
+	Entries[0].Font = FFontData(Regular, Entries[0].Font.GetSubFaceIndex());
+	Entries[1].Font = FFontData(Bold, Entries[1].Font.GetSubFaceIndex());
+
+	TGuardConsoleVariable<int32> UploadedAt(TEXT("Verse.UploadedAtFNVersion"), 4500);
+	// The layout method is saved in the face package and changes the line height the probe reads.
+	auto GenerateValue = [&](bool bManifestDDC, EFontLayoutMethod RegularLayout, FString* OutDigestNotes = nullptr)
+	{
+		const TGuardConsoleVariable<bool> DDCGuard(ManifestDDC, bManifestDDC);
+		Regular->LayoutMethod = RegularLayout;
+		return ExtractFontFamilyValue(GenerateManifest(*this, *TestFont.Font, OutDigestNotes));
+	};
+
+	// The manifest DDC keys the value on the font's package alone, so with it on the value must not change when
+	// only a face package does.
+	FString DigestNotes;
+	const FString CachedByMetrics = GenerateValue(true, EFontLayoutMethod::Metrics, &DigestNotes);
+	const FString CachedByBoundingBox = GenerateValue(true, EFontLayoutMethod::BoundingBox);
+	if (!TestFalse(TEXT("The font has a font_family value"), CachedByMetrics.IsEmpty()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("With the manifest DDC on, changing only a face package leaves the value as it was"),
+		CachedByBoundingBox, CachedByMetrics);
+	TestTrue(TEXT("With the manifest DDC on, the face in its own package has no metrics"),
+		CachedByMetrics.Contains(TEXT("TypefaceName := \"Regular\", Weight := 400.0, Italic := false, Width := 1.0, ")
+			TEXT("UnitsPerEm := 0,"), ESearchCase::CaseSensitive));
+#if VERSEASSETS_WITH_FONT_PROBE
+	TestTrue(TEXT("The digest notes why the face has no metrics"),
+		DigestNotes.Contains(TestFont.Font->GetPathName()) && DigestNotes.Contains(TEXT("manifest DDC")));
+	TestTrue(TEXT("With the manifest DDC on, the face saved in the font's package is still read"),
+		CachedByMetrics.Contains(TEXT("TypefaceName := \"Bold\", Weight := 700.0, Italic := false, Width := 1.0, ")
+			TEXT("UnitsPerEm := 2048,"), ESearchCase::CaseSensitive));
+
+	// Without the DDC the face is read, so the change above is one the value would otherwise show.
+	TestNotEqual(TEXT("With the manifest DDC off, the face package's layout method changes the value"),
+		GenerateValue(false, EFontLayoutMethod::BoundingBox), GenerateValue(false, EFontLayoutMethod::Metrics));
+#endif
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseFontFamilyPublicDigestTest,
+	"System.Verse.Fonts.PublicDigest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVerseFontFamilyPublicDigestTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::VerseAssets::Fonts;
+	using namespace UE::VerseAssets::Fonts::Tests;
+
+	const TSharedPtr<IPlugin> HostPlugin = FindHostPluginOrSkip(*this, /*bInternal*/ false);
+	const UFont* Roboto = LoadObject<UFont>(nullptr, *GetDefaultFontFamilyPath().ToString());
+	if (!HostPlugin || !TestNotNull(TEXT("Roboto loads"), Roboto))
+	{
+		return true;
+	}
+	AddInfo(FString::Printf(TEXT("Public host plugin: %s"), *HostPlugin->GetName()));
+
+	// A project without internal API access cannot name the <epic_internal> font types,
+	// so its digest has no font values at any upload version.
+	for (const int32 UploadedAt : { 4400, 4500 })
+	{
+		const FTestFont TestFont(*HostPlugin, *Roboto);
+		TGuardConsoleVariable<int32> UploadedAtGuard(TEXT("Verse.UploadedAtFNVersion"), UploadedAt);
+		const FString Manifest = GenerateManifest(*this, *TestFont.Font);
+		TestFalse(FString::Printf(TEXT("A %d public digest names no font type"), UploadedAt),
+			Manifest.Contains(TEXT("font_family"), ESearchCase::CaseSensitive)
+				|| Manifest.Contains(TEXT(")font"), ESearchCase::CaseSensitive));
+		TestFalse(FString::Printf(TEXT("A %d public digest makes no font value"), UploadedAt),
+			Manifest.Contains(TEXT("MakeAsset"), ESearchCase::CaseSensitive)
+				|| Manifest.Contains(TEXT("MakeFontFamilyAsset"), ESearchCase::CaseSensitive));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseFontFamilyDigestRegistersFacesTest,
+	"System.Verse.Fonts.DigestRegistersFaces",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVerseFontFamilyDigestRegistersFacesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::VerseAssets::Fonts;
+	using namespace UE::VerseAssets::Fonts::Tests;
+
+	const TSharedPtr<IPlugin> HostPlugin = FindHostPluginOrSkip(*this, /*bInternal*/ true);
+	const UFont* Roboto = LoadObject<UFont>(nullptr, *GetDefaultFontFamilyPath().ToString());
+	if (!HostPlugin || !TestNotNull(TEXT("Roboto loads"), Roboto))
+	{
+		return true;
+	}
+
+	const FTestFont TestFont(*HostPlugin, *Roboto);
+	TGuardConsoleVariable<int32> UploadedAt(TEXT("Verse.UploadedAtFNVersion"), 4500);
+	const FString Manifest = GenerateManifest(*this, *TestFont.Font);
+
+	// Font matching looks a family's faces up by the path its value was made with, so the path the digest bakes must
+	// register under the key of the font itself.
+	const FString CallPrefix = TEXT("MakeFontFamilyAsset((/Verse.org/Assets:)font_family, \"");
+	const int32 PathStart = Manifest.Find(CallPrefix, ESearchCase::CaseSensitive);
+	if (!TestTrue(TEXT("The digest makes the runtime font with MakeFontFamilyAsset"), PathStart != INDEX_NONE))
+	{
+		return false;
+	}
+	const int32 PathEnd = Manifest.Find(TEXT("\""), ESearchCase::CaseSensitive, ESearchDir::FromStart,
+		PathStart + CallPrefix.Len());
+	const FString BakedPath = Manifest.Mid(PathStart + CallPrefix.Len(), PathEnd - PathStart - CallPrefix.Len());
+	TestEqual(TEXT("The baked path is the font's object path"), BakedPath, TestFont.Font->GetPathName());
+
+	const FFontFamilyDesc Probed = DescribeFontFamily(*TestFont.Font, EFontProbe::FreeType);
+	TArray<verse::font_face_desc> Faces;
+	for (const FFontFaceDesc& Face : Probed.Faces)
+	{
+		Faces.Add(MakeVerseFace(TCHAR_TO_UTF8(*Face.TypefaceName.ToString()), Face.Weight,
+			Face.Style == EVerseFontStyle::Italic, Face.Width, Face.Metrics.UnitsPerEm, Face.Metrics.LineHeight,
+			Face.Metrics.CapHeight, Face.Metrics.ExHeight, Face.Metrics.ZeroAdvance));
+	}
+	verse::Assets::MakeFontFamilyAsset(verse::subtype<verse::font_family>(verse::font_family::StaticClass()),
+		verse::string(TCHAR_TO_UTF8(*BakedPath)), Faces);
+
+	const TSharedPtr<const FFontFamilyDesc> ByObjectPath =
+		FindRegisteredFontFamily(FName(TestFont.Font->GetPathName()));
+	TestTrue(TEXT("Making the baked value registers the font's faces under its object path"),
+		ByObjectPath.IsValid() && *ByObjectPath == Probed);
+	const TSharedPtr<const FFontFamilyDesc> ByPackagePath =
+		FindRegisteredFontFamily(TestFont.Font->GetPackage()->GetFName());
+	TestTrue(TEXT("The registered faces are found by the font's package path too"), ByPackagePath == ByObjectPath);
+
+	// A font whose default typeface has no faces still gets a value, with an empty table.
+	const uLang::CUTF8String EmptyCall =
+		verse::FontReflection::FormatMakeFontFamilyAssetCall(TEXT("/Game/Fonts/Empty.Empty"), FFontFamilyDesc());
+	TestEqual(TEXT("A family with no faces bakes an empty face array"), FString(UTF8_TO_TCHAR(EmptyCall.AsCString())),
+		FString(TEXT("(/Verse.org/Assets:)MakeFontFamilyAsset((/Verse.org/Assets:)font_family, ")
+			TEXT("\"/Game/Fonts/Empty.Empty\", array{})")));
+
 	return true;
 }
 #endif // WITH_EDITOR && WITH_VERSE_COMPILER

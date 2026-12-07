@@ -644,6 +644,7 @@ void FAssetUsageVisitor::AddEdge(const CDefinition& Target)
 
 // Every pattern that names an asset, recorded on the current usage node:
 // - (/Verse.org/Assets)MakeAsset(asset_type, "/Asset/Path")
+// - (/Verse.org/Assets)MakeFontFamilyAsset(font_family, "/Asset/Path", Faces)
 // - (/Verse.org/Assets)MakeTextureAsset("/Asset/Path", Width, Height)
 // - (/Verse.org/Assets/asset:)SetPath("/Asset/Path")
 // - (/Verse.org/Assets/material:)MaterialPath:string = "/Asset/Path"
@@ -809,6 +810,21 @@ bool FAssetUsageVisitor::IdentifySoftObjectPaths(const CAstNode& AstNode)
 				)
 			{
 				AddSoftObjectPath(MakeTupleExpr.GetSubExprs()[0].As<CExprString>()->_String);
+			}
+		}
+		else if (MakeTupleExpr.GetSubExprs().Num() == 3
+			&& MakeTupleExpr.GetSubExprs()[1]->GetNodeType() == EAstNodeType::Literal_String)
+		{
+			// The callee alone identifies the call: the family type can be any expression of its subtype, a type alias
+			// among them. The faces argument is baked face data, not an asset reference.
+			const CUTF8String QualifiedName = GetQualifiedNameString(CalleeFunc->_Function);
+			if (QualifiedName == "(/Verse.org/Assets:)MakeFontFamilyAsset"
+#if WITH_VERSE_TEST
+				|| QualifiedName == "(/Verse.org/Tests/VerseTestScriptCmd:)MakeFontFamilyAsset"
+#endif
+				)
+			{
+				AddSoftObjectPath(MakeTupleExpr.GetSubExprs()[1].As<CExprString>()->_String);
 			}
 		}
 		return false;

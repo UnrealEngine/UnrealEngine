@@ -82,6 +82,18 @@ public class VerseAssets : ModuleRules
 			PrivateDependencyModuleNames.Add("DerivedDataCache");
 		}
 
+		// The digest generator reads face attributes and metrics from font files.
+		// Servers never render text and have no FreeType.
+		if (Target.bBuildWithEditorOnlyData && Target.Type != TargetType.Server && Target.bCompileFreeType)
+		{
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "FreeType2");
+			PrivateDefinitions.Add("VERSEASSETS_WITH_FONT_PROBE=1");
+		}
+		else
+		{
+			PrivateDefinitions.Add("VERSEASSETS_WITH_FONT_PROBE=0");
+		}
+
 		SetupModulePhysicsSupport(Target);
 		SetupIrisSupport(Target);
 	}

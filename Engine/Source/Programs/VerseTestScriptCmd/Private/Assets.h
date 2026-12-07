@@ -2,6 +2,7 @@
 #pragma once
 #include "Containers/StringFwd.h"
 #include "VerseAsset.h"
+#include "VerseTestScriptCmd.font_face_desc.gen.h"
 
 #include "Assets.generated.h"
 
@@ -12,3 +13,11 @@ class UVerseAssetPtr : public UVerseAsset
 public:
     void SetAssetPath(const FString& InAssetPath);
 };
+
+namespace verse {
+struct font_face_desc
+{
+    FONT_FACE_DESC_BODY()
+    double Weight = 400.0;
+};
+}

@@ -4,6 +4,8 @@
 
 #include "VerseTestScriptCmd.asset.gen.ipp"
 #include "VerseTestScriptCmd.asset_base.gen.ipp"
+#include "VerseTestScriptCmd.font_face_desc.gen.ipp"
+#include "VerseTestScriptCmd.font_family.gen.ipp"
 #include "VerseTestScriptCmd.gen.h"
 #include "VerseTestScriptCmd.image_dimensions.gen.h"
 #include "VerseTestScriptCmd.image_dimensions.gen.ipp"
@@ -47,6 +49,12 @@ public:
     TVal<double> Height;
 };
 TEXTURE_IMPL()
+
+class font_family : public asset
+{
+    FONT_FAMILY_DEF()
+};
+FONT_FAMILY_IMPL()
 
 TNonNullPtr<verse::asset> verse::VerseTestScriptCmd::MakeAsset(verse::subtype<verse::asset> AssetType,
                                                                verse::string const& AssetPath)
@@ -92,6 +100,31 @@ verse::VerseTestScriptCmd::MakeTextureAsset(verse::string const& AssetPath, doub
     Texture->Height.Init(Height, Texture);
 
     return Texture;
+}
+
+// The faces are not kept: the harness only needs the call and its asset path.
+TNonNullPtr<verse::font_family>
+verse::VerseTestScriptCmd::MakeFontFamilyAsset(verse::subtype<verse::font_family> FamilyType,
+                                               verse::string const& AssetPath,
+                                               TArray<verse::font_face_desc> const& Faces)
+{
+    UClass* Class = FamilyType.AsUEClassChecked();
+    UObject* Outer = verse::GetInstantiationOuter();
+    EObjectFlags SetFlags = verse::GetInstantiationFlags();
+
+    FName Name = NAME_None;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+    if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Get().bModuleTopLevel)
+    {
+        Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
+    }
+#endif
+
+    verse::font_family* FontFamily = NewObject<verse::font_family>(Outer, Class, Name, SetFlags);
+    checkf(FontFamily, TEXT("Expecting the font family to be created."));
+    FontFamily->SetAssetPath(FString(AssetPath));
+
+    return FontFamily;
 }
 }
 
