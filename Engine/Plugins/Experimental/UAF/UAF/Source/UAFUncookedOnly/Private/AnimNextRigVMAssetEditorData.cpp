@@ -2413,14 +2413,17 @@ void UUAFRigVMAssetEditorData::DecrementVMRecompileBracket()
 	{
 		// We should only recompile when the asset is dirty and we have auto-compile enabled
 		// or when a recompilation has been explicitly requested (e.g. clicking compile when auto-compile is disabled)
-		if ((bAutoRecompileVM && bVMRecompilationRequired) || bVMRecompilationRequested)
+		const bool bRecompile = (bAutoRecompileVM && bVMRecompilationRequired) || bVMRecompilationRequested;
+		if (bRecompile)
 		{
 			RecompileVM();
 		}
 
 		VMRecompilationBracket = 0;
 
-		if (InteractionBracketFinished.IsBound())
+		const bool bBracketRequiresNotifyBroadcast = bModelModifiedInRecompileBracket || bRecompile;
+		bModelModifiedInRecompileBracket = false;
+		if (bBracketRequiresNotifyBroadcast && InteractionBracketFinished.IsBound())
 		{
 			InteractionBracketFinished.Broadcast(this);
 		}
@@ -2440,6 +2443,9 @@ void UUAFRigVMAssetEditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifT
 	}
 	
 	bool bNotifForOthersPending = true;
+
+	static constexpr ERigVMGraphNotifType BracketNotifyTypes[] = { ERigVMGraphNotifType::InteractionBracketOpened, ERigVMGraphNotifType::InteractionBracketClosed, ERigVMGraphNotifType::InteractionBracketCanceled };
+	bModelModifiedInRecompileBracket |= !MakeArrayView(BracketNotifyTypes).Contains(InNotifType);
 
 	if (!bSuspendModelNotificationsForSelf)
 	{
@@ -2600,8 +2606,11 @@ TArray<UEdGraph*> UUAFRigVMAssetEditorData::GetAllEdGraphs() const
 	}
 	for (URigVMEdGraph* RigVMEdGraph : FunctionEdGraphs)
 	{
-		Graphs.Add(RigVMEdGraph);
-		RigVMEdGraph->GetAllChildrenGraphs(Graphs);
+		if (RigVMEdGraph)
+		{
+			Graphs.Add(RigVMEdGraph);
+			RigVMEdGraph->GetAllChildrenGraphs(Graphs);
+		}
 	}
 
 	return Graphs;

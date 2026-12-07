@@ -1107,6 +1107,7 @@ protected:
 	TArray<TInstancedStruct<FUAFAssetInstanceComponent>> Components;
 
 	int32 VMRecompilationBracket = 0;
+	bool bModelModifiedInRecompileBracket = false;
 	bool bVMRecompilationRequired = false;
 	bool bIsCompiling = false;
 

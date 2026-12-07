@@ -20598,7 +20598,8 @@ void URigVMController::GenerateRepopulatePinsNodeData(TArray<FRepopulatePinsNode
 		return;
 	}
 
-	FRigVMControllerCompileBracketScope CompileBracketScope(this);
+	// Only a function reference refresh or a recursion into a collapse node can change the asset
+	const TUniquePtr<FRigVMControllerCompileBracketScope> CompileBracketScope = (InNode->IsA<URigVMFunctionReferenceNode>() || (bInRecurseIntoCollapseNodes && InNode->IsA<URigVMCollapseNode>())) ? MakeUnique<FRigVMControllerCompileBracketScope>(this) : nullptr;
 	UE::TScopeLock Lock(PinPathCoreRedirectorsLock);
 
 	FRepopulatePinsNodeData NodeData;

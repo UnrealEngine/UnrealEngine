@@ -8,6 +8,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2_Actions.h"
+#include "EdGraphSchema_K2.h"
 #include "ScopedTransaction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GraphEditor.h"
@@ -22,6 +23,7 @@
 #include "RigVMModel/Nodes/RigVMCollapseNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionEntryNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionReturnNode.h"
+#include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "RigVMModel/Nodes/RigVMCommentNode.h"
 #include "GraphEditorSettings.h"
@@ -2112,94 +2114,125 @@ bool URigVMEdGraphSchema::TryToGetChildEvents(const UEdGraph* Graph, const int32
 
 UEdGraphPin* URigVMEdGraphSchema::DropPinOnNode(UEdGraphNode* InTargetNode, const FName& InSourcePinName, const FEdGraphPinType& InSourcePinType, EEdGraphPinDirection InSourcePinDirection) const
 {
-	if (FRigVMEditorAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForNode(InTargetNode))
+	URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(InTargetNode);
+	if (!RigNode)
 	{
-		if (URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(InTargetNode))
+		return nullptr;
+	}
+
+	URigVMNode* ModelNode = RigNode->GetModelNode();
+	if (!ModelNode)
+	{
+		return nullptr;
+	}
+
+	const URigVMGraph* Model = nullptr;
+	ERigVMPinDirection PinDirection = InSourcePinDirection == EGPD_Input ? ERigVMPinDirection::Input : ERigVMPinDirection::Output;
+
+	if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(ModelNode))
+	{
+		Model = CollapseNode->GetContainedGraph();
+		PinDirection = PinDirection == ERigVMPinDirection::Output ? ERigVMPinDirection::Input : ERigVMPinDirection::Output;
+	}
+	else if (ModelNode->IsA<URigVMFunctionInterfaceNode>())
+	{
+		Model = ModelNode->GetGraph();
+	}
+	else if (const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(ModelNode))
+	{
+		if (URigVMLibraryNode* ReferencedNode = FunctionReferenceNode->LoadReferencedNode())
 		{
-			if (URigVMNode* ModelNode = RigNode->GetModelNode())
+			Model = ReferencedNode->GetContainedGraph();
+		}
+
+		// Same inversion as for a collapse node: the source direction is from the caller's perspective
+		PinDirection = PinDirection == ERigVMPinDirection::Output ? ERigVMPinDirection::Input : ERigVMPinDirection::Output;
+	}
+
+	// Resolve the client from the modified graph, not the caller's asset
+	IRigVMClientHost* ClientHost = Model ? Model->GetImplementingOuter<IRigVMClientHost>() : nullptr;
+	FRigVMClient* RigVMClient = ClientHost ? ClientHost->GetRigVMClient() : nullptr;
+
+	FString NewPinName;
+	if (Model && RigVMClient)
+	{
+		ensure(!Model->IsTopLevelGraph());
+
+		const FRigVMExternalVariable ExternalVar = RigVMTypeUtils::ExternalVariableFromPinType(FGuid(), InSourcePinName, InSourcePinType);
+		if (ExternalVar.IsValid(true /* allow null memory */))
+		{
+			if (URigVMController* Controller = RigVMClient->GetOrCreateController(Model))
 			{
-				FString NewPinName;
-				
-				const URigVMGraph* Model = nullptr;
-				ERigVMPinDirection PinDirection = InSourcePinDirection == EGPD_Input ? ERigVMPinDirection::Input : ERigVMPinDirection::Output;
-
-				if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(ModelNode))
+				FName SourcePinName = InSourcePinName;
+				FString TypeName = ExternalVar.GetExtendedCPPType().ToString();
+				FName TypeObjectPathName = NAME_None;
+				if (ExternalVar.GetCPPTypeObject())
 				{
-					Model = CollapseNode->GetContainedGraph();
-					PinDirection = PinDirection == ERigVMPinDirection::Output ? ERigVMPinDirection::Input : ERigVMPinDirection::Output;
-				}
-				else if (ModelNode->IsA<URigVMFunctionInterfaceNode>())
-				{
-					Model = ModelNode->GetGraph();
-				}
+					TypeObjectPathName = *ExternalVar.GetCPPTypeObject()->GetPathName();
 
-				if (Model)
-				{
-					ensure(!Model->IsTopLevelGraph());
-
-					const FRigVMExternalVariable ExternalVar = RigVMTypeUtils::ExternalVariableFromPinType(FGuid(), InSourcePinName, InSourcePinType);
-					if (ExternalVar.IsValid(true /* allow null memory */))
+					if (const UScriptStruct* CPPTypeStruct = Cast<UScriptStruct>(ExternalVar.GetCPPTypeObject()))
 					{
-						if (URigVMController* Controller = RigBlueprint->GetController(Model))
+						if (CPPTypeStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 						{
-							FName SourcePinName = InSourcePinName; 
-							FString TypeName = ExternalVar.GetExtendedCPPType().ToString();
-							FName TypeObjectPathName = NAME_None;
-							if (ExternalVar.GetCPPTypeObject())
-							{
-								TypeObjectPathName = *ExternalVar.GetCPPTypeObject()->GetPathName();
-
-								if(const UScriptStruct* CPPTypeStruct = Cast<UScriptStruct>(ExternalVar.GetCPPTypeObject()))
-								{
-									if(CPPTypeStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
-									{
-										SourcePinName = FRigVMStruct::ExecuteContextName;
-										PinDirection = ERigVMPinDirection::IO;										
-									}
-								}
-							}
-
-							FString DefaultValue;
-							bool bIsDefinedAsInputVariable = false;
-							if (PinBeingDropped)
-							{
-								if (const URigVMEdGraphNode* SourceNode = Cast<URigVMEdGraphNode>(PinBeingDropped->GetOwningNode()))
-								{
-									if (const URigVMPin* SourcePin = SourceNode->GetModelPinFromPinPath(PinBeingDropped->GetName()))
-									{
-										DefaultValue = SourcePin->GetDefaultValue();
-										bIsDefinedAsInputVariable = SourcePin->IsDefinedAsInputVariable();
-									}
-								}
-							}
-
-							const FName ExposedPinName = Controller->AddExposedPin(
-								SourcePinName,
-								PinDirection,
-								TypeName,
-								TypeObjectPathName,
-								DefaultValue,
-								true,
-								true
-							);
-							
-							if (!ExposedPinName.IsNone())
-							{
-								NewPinName = ExposedPinName.ToString();
-								Controller->MarkExposedPinAsInputVariable(ExposedPinName, bIsDefinedAsInputVariable);
-							}
+							SourcePinName = FRigVMStruct::ExecuteContextName;
+							PinDirection = ERigVMPinDirection::IO;
 						}
 					}
 				}
 
-				if (!NewPinName.IsEmpty())
+				FString DefaultValue;
+				bool bIsDefinedAsInputVariable = false;
+				if (PinBeingDropped)
 				{
-					if (const URigVMPin* NewModelPin = ModelNode->FindPin(NewPinName))
+					if (const URigVMEdGraphNode* SourceNode = Cast<URigVMEdGraphNode>(PinBeingDropped->GetOwningNode()))
 					{
-						return RigNode->FindPin(*NewModelPin->GetPinPath());
+						if (const URigVMPin* SourcePin = SourceNode->GetModelPinFromPinPath(PinBeingDropped->GetName()))
+						{
+							DefaultValue = SourcePin->GetDefaultValue();
+							bIsDefinedAsInputVariable = SourcePin->IsDefinedAsInputVariable();
+						}
+					}
+				}
+
+				const FName ExposedPinName = Controller->AddExposedPin(
+					SourcePinName,
+					PinDirection,
+					TypeName,
+					TypeObjectPathName,
+					DefaultValue,
+					true,
+					true
+				);
+
+				if (!ExposedPinName.IsNone())
+				{
+					NewPinName = ExposedPinName.ToString();
+					const URigVMCollapseNode* OwningCollapseNode = Cast<URigVMCollapseNode>(Model->GetOuter());
+					if (OwningCollapseNode && OwningCollapseNode->IsGraphFunctionDefinition())
+					{
+						Controller->MarkExposedPinAsInputVariable(ExposedPinName, bIsDefinedAsInputVariable);
+					}
+
+					// Link up newly added execute pins (entry to return node)
+					if (ExposedPinName == FRigVMStruct::ExecuteContextName)
+					{
+						const URigVMPin* EntryExecutePin = Model->GetEntryNode() ? Model->GetEntryNode()->FindPin(NewPinName) : nullptr;
+						const URigVMPin* ReturnExecutePin = Model->GetReturnNode() ? Model->GetReturnNode()->FindPin(NewPinName) : nullptr;
+						if (EntryExecutePin && ReturnExecutePin && EntryExecutePin->GetLinks().IsEmpty() && ReturnExecutePin->GetLinks().IsEmpty())
+						{
+							Controller->AddLink(EntryExecutePin->GetPinPath(), ReturnExecutePin->GetPinPath(), true, true);
+						}
 					}
 				}
 			}
+		}
+	}
+
+	if (!NewPinName.IsEmpty())
+	{
+		if (const URigVMPin* NewModelPin = ModelNode->FindPin(NewPinName))
+		{
+			return RigNode->FindPin(*NewModelPin->GetPinPath());
 		}
 	}
 
@@ -2212,26 +2245,78 @@ bool URigVMEdGraphSchema::SupportsDropPinOnNode(UEdGraphNode* InTargetNode, cons
 	{
 		if(const URigVMNode* ModelNode = RigNode->GetModelNode())
 		{
+			const FText PinTypeName = UEdGraphSchema_K2::TypeToText(InSourcePinType);
+			auto GetOwningFunctionName = [ModelNode]() -> FText
+			{
+				if (const URigVMGraph* Graph = ModelNode->GetGraph())
+				{
+					if (const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter()))
+					{
+						return FText::FromString(LibraryNode->GetNodeTitle());
+					}
+				}
+				return FText::GetEmpty();
+			};
+
+			// Reject the execute pin drops that adding the exposed pin rejects, so the hover text shows the reason
+			const UScriptStruct* SourceScriptStruct = InSourcePinType.PinCategory == UEdGraphSchema_K2::PC_Struct ? Cast<UScriptStruct>(InSourcePinType.PinSubCategoryObject.Get()) : nullptr;
+			if (SourceScriptStruct && SourceScriptStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
+			{
+				const URigVMLibraryNode* LibraryNode = [ModelNode]() -> const URigVMLibraryNode*
+				{
+					if (const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(ModelNode))
+					{
+						return FunctionReferenceNode->LoadReferencedNode();
+					}
+					if (ModelNode->IsA<URigVMFunctionInterfaceNode>())
+					{
+						const URigVMGraph* Graph = ModelNode->GetGraph();
+						return Graph ? Cast<URigVMLibraryNode>(Graph->GetOuter()) : nullptr;
+					}
+					return Cast<URigVMLibraryNode>(ModelNode);
+				}();
+
+				if (LibraryNode)
+				{
+					const FText LibraryNodeName = FText::FromString(LibraryNode->GetNodeTitle());
+					if (LibraryNode->GetPins().ContainsByPredicate([](const URigVMPin* Pin) -> bool { return Pin->IsExecuteContext(); }))
+					{
+						OutErrorMessage = FText::Format(LOCTEXT("DropPinOnNode_ExecutePinExists", "Cannot add an execute pin, '{0}' already has one"), LibraryNodeName);
+						return false;
+					}
+
+					const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(LibraryNode);
+					if (CollapseNode && CollapseNode->IsGraphFunctionDefinition())
+					{
+						OutErrorMessage = FText::Format(LOCTEXT("DropPinOnNode_ExecutePinOnFunction", "Cannot add an execute pin to pure function '{0}'"), LibraryNodeName);
+						return false;
+					}
+				}
+			}
+
 			if (ModelNode->IsA<URigVMFunctionEntryNode>())
 			{
 				if (InSourcePinDirection == EGPD_Output)
 				{
-					OutErrorMessage = LOCTEXT("AddPinToReturnNode", "Add Pin to Return Node");
+					OutErrorMessage = LOCTEXT("DropPinOnEntryNode_WrongDirection", "Cannot add an output pin to the Entry node, drop it on the Return node instead");
 					return false;
 				}
+				OutErrorMessage = FText::Format(LOCTEXT("DropPinOnEntryNode", "Add {0} input pin to '{1}'"), PinTypeName, GetOwningFunctionName());
 				return true;
 			}
 			else if (ModelNode->IsA<URigVMFunctionReturnNode>())
 			{
 				if (InSourcePinDirection == EGPD_Input)
 				{
-					OutErrorMessage = LOCTEXT("AddPinToEntryNode", "Add Pin to Entry Node");
+					OutErrorMessage = LOCTEXT("DropPinOnReturnNode_WrongDirection", "Cannot add an input pin to the Return node, drop it on the Entry node instead");
 					return false;
 				}
+				OutErrorMessage = FText::Format(LOCTEXT("DropPinOnReturnNode", "Add {0} output pin to '{1}'"), PinTypeName, GetOwningFunctionName());
 				return true;
 			}
-			else if (ModelNode->IsA<URigVMCollapseNode>())
+			else if (ModelNode->IsA<URigVMCollapseNode>() || ModelNode->IsA<URigVMFunctionReferenceNode>())
 			{
+				OutErrorMessage = FText::Format(LOCTEXT("DropPinOnLibraryNode", "Add {0} pin to '{1}'"), PinTypeName, FText::FromString(ModelNode->GetNodeTitle()));
 				return true;
 			}
 		}
