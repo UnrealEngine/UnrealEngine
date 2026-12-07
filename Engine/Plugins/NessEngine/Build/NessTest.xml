@@ -3,7 +3,7 @@
 
 	<!-- Ness test suite. For each requested project the editor is compiled once with the NessEngine plugin
 	     force enabled, and the content test families (roundtrips) run against that editor. The low level tests
-	     need no project and run on their own agent per platform, Win64 and optionally devices such as PS5, and
+	     need no project and run on their own agent per platform, Win64 and optionally others such as PS5, and
 	     target platforms get build only coverage.
 	     Run standalone:
 	     RunUAT.bat BuildGraph -Script=Engine/Plugins/NessEngine/Build/NessTest.xml -Target="Ness Tests"
@@ -29,6 +29,7 @@
 	     .uasset and .umap, so it can build any editor target with nothing to test against. A content workspace
 	     carries assets, but which projects it carries varies per stream, so TestAgentType is only a default. -->
 	<Option Name="CompileAgentType" DefaultValue="Win64Compile;Win64" Description="Agent type used to compile the editor"/>
+	<Option Name="MacCompileAgentType" DefaultValue="MacCompile;Mac" Description="Agent type used for the Mac, IOS and TVOS target platform compiles"/>
 	<Option Name="TestAgentType" DefaultValue="Win-Fortnite;Win64" Description="Default agent type used to run the commandlets, which must have the project's content synced. Overridable per project entry"/>
 
 	<!-- ';' separated root relative .uproject paths. An entry may append [EditorTarget,TestAgentType] to
@@ -49,12 +50,19 @@
 
 	<!-- Low level tests family options -->
 	<Option Name="WithNessLowLevelTests" Restrict="true|false" DefaultValue="true" Description="Build and run the NessUObjectTests low level tests (NessCore and NessUObject [Ness] tests) on each of NessLowLevelTestPlatforms"/>
-	<Option Name="NessLowLevelTestPlatforms" DefaultValue="Win64" Restrict=".+" Description="';' separated platforms to build and run NessUObjectTests on, for example Win64;PS5. Platforms other than Win64 run on a device reserved through Gauntlet"/>
+	<!-- ';' separated platforms. Win64 and Linux run on the agent itself, any other plain entry is a device
+	     platform using the defaults below. An entry may append [AgentType,DevicePool,ExtraArgs] to state what
+	     the Low Level Tests job uses for that platform instead; all three fields must be present, though any
+	     may be empty. An empty AgentType keeps the default for the platform, an empty DevicePool runs on the
+	     agent without reserving a device, and ExtraArgs is passed to RunLowLevelTests. The agent type is a
+	     single type rather than a ';' chain because ';' separates the entries. -->
+	<Option Name="NessLowLevelTestPlatforms" DefaultValue="Win64" Restrict=".+" Description="';' separated platforms to build and run NessUObjectTests on, for example Win64;Linux;PS5. An entry may append [AgentType,DevicePool,ExtraArgs] to override how it runs"/>
+	<Option Name="NessLowLevelTestLinuxAgentType" DefaultValue="Linux" Description="Agent type that builds and runs NessUObjectTests for Linux"/>
 
 	<!-- Device platforms follow the Low Level Tests job: a non AWS agent, since AWS agents lack the console
 	     drivers, and the device pool that job uses for PS5 (AlternateGauntletDevicePool). -->
 	<Option Name="NessLowLevelTestDeviceAgentType" DefaultValue="Win64_NonAWS;Win64" Description="Agent type that builds NessUObjectTests for a device platform and drives the device"/>
-	<Option Name="NessLowLevelTestDevicePool" DefaultValue="UE5" Description="Gauntlet device pool to reserve device platform devices from"/>
+	<Option Name="NessLowLevelTestDevicePool" DefaultValue="UE5" Description="Gauntlet device pool to reserve device platform devices from, for entries that do not name one"/>
 	<Option Name="NessLowLevelTestTimeout" DefaultValue="0" Description="Per test timeout in minutes passed to RunLowLevelTests, 0 for none"/>
 
 	<Property Name="NessAssetSet" Value="$(NessAssets)"/>
@@ -167,19 +175,35 @@
 	     on one agent with the arguments the Low Level Tests job uses for it (Engine/Build/LowLevelTests/NessUObject.xml
 	     and its platform counterparts). Its own HordeTestDataKey keeps the results apart from that job.
 
-	     Win64 runs on the agent itself. Any other platform is a device platform: Gauntlet deploys to a device it
-	     reserves from the device service, and -captureoutput brings the device's output back into the log. -->
+	     Win64 and Linux run on the agent itself. A platform with a device pool is a device platform: Gauntlet
+	     deploys to a device it reserves from the device service. A plain device entry also gets -captureoutput,
+	     which brings the device's output back into the log. -->
 	<Property Name="NessLowLevelTestNodes" Value=""/>
+	<Property Name="NessLowLevelTestPlatformNames" Value=""/>
 	<Do If="$(WithNessLowLevelTests)">
-		<ForEach Name="LowLevelTestPlatform" Values="$(NessLowLevelTestPlatforms)">
+		<ForEach Name="LowLevelTestSpec" Values="$(NessLowLevelTestPlatforms)">
+			<Property Name="LowLevelTestPlatform" Value="$(LowLevelTestSpec)"/>
+			<Property Name="LowLevelTestsAgentType" Value=""/>
+			<Property Name="LowLevelTestsDevicePool" Value=""/>
+			<Property Name="LowLevelTestsExtraArgs" Value=""/>
+			<Regex Pattern="(.*)\[([^,]*),([^,]*),(.*)\]" Capture="LowLevelTestPlatform;LowLevelTestsAgentType;LowLevelTestsDevicePool;LowLevelTestsExtraArgs" Input="$(LowLevelTestSpec)" Optional="true"/>
+
+			<Do If="'$(LowLevelTestPlatform)' == '$(LowLevelTestSpec)' and '$(LowLevelTestPlatform)' != 'Win64' and '$(LowLevelTestPlatform)' != 'Linux'">
+				<Property Name="LowLevelTestsDevicePool" Value="$(NessLowLevelTestDevicePool)"/>
+				<Property Name="LowLevelTestsExtraArgs" Value="-captureoutput"/>
+			</Do>
+			<Do If="'$(LowLevelTestsAgentType)' == ''">
+				<Property Name="LowLevelTestsAgentType" Value="Win64"/>
+				<Property Name="LowLevelTestsAgentType" Value="$(NessLowLevelTestLinuxAgentType)" If="'$(LowLevelTestPlatform)' == 'Linux'"/>
+				<Property Name="LowLevelTestsAgentType" Value="$(NessLowLevelTestDeviceAgentType)" If="'$(LowLevelTestsDevicePool)' != ''"/>
+			</Do>
+
 			<Property Name="LowLevelTestsNodeName" Value="Ness Low Level Tests $(LowLevelTestPlatform)"/>
-			<Property Name="LowLevelTestsAgentType" Value="Win64"/>
 			<Property Name="LowLevelTestsArgs" Value="-test=LowLevelTests -testapp=NessUObjectTests -platform=$(LowLevelTestPlatform) -configuration=Development -tags=&quot;[Ness]&quot; -ReportType=testdata -build=&quot;Engine/Binaries/$(LowLevelTestPlatform)/NessUObjectTests&quot;"/>
 			<Property Name="LowLevelTestsArgs" Value="$(LowLevelTestsArgs) -timeout=$(NessLowLevelTestTimeout)" If="'$(NessLowLevelTestTimeout)' != '0'"/>
-			<Do If="'$(LowLevelTestPlatform)' != 'Win64'">
-				<Property Name="LowLevelTestsAgentType" Value="$(NessLowLevelTestDeviceAgentType)"/>
-				<Property Name="LowLevelTestsArgs" Value="$(LowLevelTestsArgs) -captureoutput"/>
-				<Property Name="LowLevelTestsArgs" Value="$(LowLevelTestsArgs) -deviceurl=$(GauntletDeviceService) -devicepool=$(NessLowLevelTestDevicePool)" If="'$(GauntletDeviceService)' != ''"/>
+			<Property Name="LowLevelTestsArgs" Value="$(LowLevelTestsArgs) $(LowLevelTestsExtraArgs)" If="'$(LowLevelTestsExtraArgs)' != ''"/>
+			<Do If="'$(LowLevelTestsDevicePool)' != ''">
+				<Property Name="LowLevelTestsArgs" Value="$(LowLevelTestsArgs) -deviceurl=$(GauntletDeviceService) -devicepool=$(LowLevelTestsDevicePool)" If="'$(GauntletDeviceService)' != ''"/>
 				<Property Name="LowLevelTestsArgs" Value="$(LowLevelTestsArgs) --buildmachine -VerifyLogin" If="$(IsBuildMachine)"/>
 			</Do>
 			<Agent Name="Ness Low Level Tests $(LowLevelTestPlatform)" Type="$(LowLevelTestsAgentType)">
@@ -190,6 +214,7 @@
 				<Label Category="$(RunCategory)" Name="Ness Low Level Tests $(LowLevelTestPlatform)" Requires="$(LowLevelTestsNodeName)"/>
 			</Agent>
 			<Property Name="NessLowLevelTestNodes" Value="$(NessLowLevelTestNodes);$(LowLevelTestsNodeName)"/>
+			<Property Name="NessLowLevelTestPlatformNames" Value="$(NessLowLevelTestPlatformNames);$(LowLevelTestPlatform)"/>
 			<Property Name="AllNessTestNodes" Value="$(AllNessTestNodes);$(LowLevelTestsNodeName)"/>
 		</ForEach> <!-- NessLowLevelTestPlatforms -->
 	</Do>
@@ -201,7 +226,9 @@
 	<Property Name="NessPlatformCompileNodes" Value=""/>
 	<ForEach Name="CompilePlatform" Values="$(NessCompilePlatforms)">
 		<Property Name="PlatformCompileNodeName" Value="Compile UnrealGame $(CompilePlatform) Ness"/>
-		<Agent Name="Ness Compile UnrealGame $(CompilePlatform)" Type="$(CompileAgentType)">
+		<Property Name="PlatformCompileAgentType" Value="$(CompileAgentType)"/>
+		<Property Name="PlatformCompileAgentType" Value="$(MacCompileAgentType)" If="ContainsItem('Mac;IOS;TVOS', '$(CompilePlatform)', ';')"/>
+		<Agent Name="Ness Compile UnrealGame $(CompilePlatform)" Type="$(PlatformCompileAgentType)">
 			<Node Name="$(PlatformCompileNodeName)">
 				<Compile Target="UnrealGame" Platform="$(CompilePlatform)" Configuration="Development" Arguments="$(NessBuildPluginArgs) $(NessBuildDefines)"/>
 			</Node>
@@ -210,9 +237,9 @@
 		<Property Name="NessPlatformCompileNodes" Value="$(NessPlatformCompileNodes);$(PlatformCompileNodeName)"/>
 
 		<!-- A platform that runs the low level tests already builds NessUObjectTests to run them. -->
-		<Do If="!$(WithNessLowLevelTests) or !ContainsItem('$(NessLowLevelTestPlatforms)', '$(CompilePlatform)', ';')">
+		<Do If="!ContainsItem('$(NessLowLevelTestPlatformNames)', '$(CompilePlatform)', ';')">
 			<Property Name="PlatformTestsCompileNodeName" Value="Compile NessUObjectTests $(CompilePlatform)"/>
-			<Agent Name="Ness Compile NessUObjectTests $(CompilePlatform)" Type="$(CompileAgentType)">
+			<Agent Name="Ness Compile NessUObjectTests $(CompilePlatform)" Type="$(PlatformCompileAgentType)">
 				<Node Name="$(PlatformTestsCompileNodeName)">
 					<Compile Target="NessUObjectTests" Platform="$(CompilePlatform)" Configuration="Development" Arguments="-Mode=Test -allmodules"/>
 				</Node>
