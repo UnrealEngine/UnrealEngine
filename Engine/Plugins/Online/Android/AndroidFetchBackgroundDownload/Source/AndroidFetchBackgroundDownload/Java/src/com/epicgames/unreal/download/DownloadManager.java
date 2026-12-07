@@ -1405,7 +1405,11 @@ public class DownloadManager
 				Task.Worker.run();
 			}
 
-			Task.UpdatePausedState("OnActivityResumed");
+			// Worker.run() disposes the Task when it is past its max runtime with nothing left to hand off, or in a background-only process.
+			if (Task != null)
+			{
+				Task.UpdatePausedState("OnActivityResumed");
+			}
 		}
 	}
 
