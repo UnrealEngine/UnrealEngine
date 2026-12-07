@@ -3305,6 +3305,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	const uint64 ResolvedChunkCount = InstallRequest.ResolvedChunks.ChunkCount();
 
 #if !UE_BUILD_SHIPPING
+	const bool bLogResolvedChunks = UE_LOG_ACTIVE(LogIoStoreOnDemand, Verbose);
 	TStringBuilder<512> DebugInfo;
 #endif
 
@@ -3329,14 +3330,17 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 				Indices.AddRefs();
 			}
 #if !UE_BUILD_SHIPPING
-			Indices.ForEachChunkEntry([&DebugInfo](const FIoChunkId& ChunkId, const FOnDemandChunkEntry& Entry)
+			if (bLogResolvedChunks)
 			{
-				if (DebugInfo.Len() > 0)
+				Indices.ForEachChunkEntry([&DebugInfo](const FIoChunkId& ChunkId, const FOnDemandChunkEntry& Entry)
 				{
-					DebugInfo << TEXT(", ");
-				}
-				DebugInfo << TEXT("ChunkId='") << LexToString(ChunkId) << TEXT("', Size=") << Entry.GetDiskSize();
-			});
+					if (DebugInfo.Len() > 0)
+					{
+						DebugInfo << TEXT(", ");
+					}
+					DebugInfo << TEXT("ChunkId='") << LexToString(ChunkId) << TEXT("', Size=") << Entry.GetDiskSize();
+				});
+			}
 #endif
 		}
 
@@ -3368,7 +3372,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 		: 1.0;
 
 #if !UE_BUILD_SHIPPING
-	UE_LOGF(LogIoStoreOnDemand, Verbose, "ContentHandle=(%ls), ResolvedChunks(%ls)", *LexToString(InstallRequest.Args.ContentHandle), DebugInfo.ToString());
+	UE_CLOGF(bLogResolvedChunks, LogIoStoreOnDemand, Verbose, "ContentHandle=(%ls), ResolvedChunks(%ls)", *LexToString(InstallRequest.Args.ContentHandle), DebugInfo.ToString());
 #endif
 	UE_LOGF(LogIoStoreOnDemand, Verbose, "Install request completed%ls, Result='%ls', SeqNo=%u, Priority=%d, ContentHandle=(%ls), ContentSize=%.2lf MiB, InstallSize=%.2lf MiB, CacheHitRatio=%d%%, Duration=%dms",
 		InstallRequest.IsDryRun() ? TEXT(" (dry run)") : TEXT(""), *Request.GetErrorString(), Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), double(InstallRequest.Progress.TotalContentSize) / 1024.0 / 1024.0,
