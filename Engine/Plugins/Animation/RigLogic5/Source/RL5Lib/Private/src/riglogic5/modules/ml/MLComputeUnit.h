@@ -437,6 +437,15 @@ struct Bounds {
 
 Bounds bounded(const MLCompiledTables& tables, FloatingPointType valueType, Slot rotationSpan);
 
+// Whether `scatter` is laid joint-major, what MLKernels::scatterJoints writes: the rig's rotation spans a quaternion's
+// four slots, every group a quaternion record of four consecutive sources s .. s + 3 with s at least 3, its three
+// additive rows the scatter's rows 3g .. 3g + 2 in group order at slots t - 3 .. t - 1 (t the group's slot) and sources
+// s - 3 .. s - 1, the three factors every group's, at least one group. So every row and slot the kernel reads untested,
+// rows s - 3 .. s + 3 and slots t - 3 .. t + 3, is one a row or a group of the scatter names. Read from the records
+// alone, so a compile and a block copied to a unit decide alike. Precondition: `bounded` holds for `tables` at
+// `rotationSpan`.
+bool jointMajor(const MLTransformScatter& scatter, const MLCompiledTables& tables, Slot rotationSpan);
+
 // A chunk's ChunkConfig::size: the multiply-adds of its Networks' layers, saturated. Read from the records alone, so
 // a compile and a block copied to a unit state the same size. Precondition: `bounded` holds for the records' tables.
 std::uint32_t chunkSize(const MLChunk& chunk,
@@ -469,6 +478,8 @@ public:
     bool keeps;                  // `produced` holds a capture a finer compile reads                    [true]
     EulerConvention convention;  // the rig's, what the Transform rotations are expressed in     [xyz, + + +, degrees]
     std::uint32_t bufferSize;    // rows of the work buffer, the widest item's                  [48]
+    // Per transform scatter: 1 where ml::jointMajor holds, set by the view.                         [1 0]
+    Vector<std::uint8_t> jointMajors;
 };
 
 // The floats of a dispatch's work buffer at `stride`, `unit.bufferSize` rows of it, ahead of the mask weights in

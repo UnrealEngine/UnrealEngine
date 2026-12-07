@@ -101,8 +101,14 @@ public:
 // every id. An id table the rig assigns slots from at a chunk whose stated set holds no LOD (read once, here, where the
 // descriptor holds its LOD columns within its bytes) is kept whatever `lods` select: a rig lays those tables out at its
 // coarsest LOD. No unit of a fragment `dna` does not hold is kept. An ask reads none of the image but what the LOD rule
-// reads through `context`. One filter a verb: made anew behind a fetch. Movable, not copyable; a moved-from one is only
-// destroyed or assigned. `memRes` holds its tables (null: the default resource).
+// reads through `context`. Beside index facts no fetch moves (the listing, hashes, Dirty flags, unit versions, the unit id span),
+// what it keeps rests on the residence and bytes of two units of each fragment and of no other: the descriptor
+// (dna3::units::descriptor) and the compiled-metadata unit (units::compiledMetadata). Made while the descriptor was Ready and
+// that unit Ready or unlisted, it keeps behind any later fetch the units one made anew would. Made while either was listed
+// and not Ready, it is stale behind any fetch that brings that unit; any filter is stale behind an unload of the
+// compiled-metadata unit (no evict unloads the descriptor, a Required unit) and behind an edit of `dna`, a compact among
+// them; a stale one is made anew. Movable, not copyable; a moved-from one is only destroyed or assigned. `memRes` holds its
+// tables (null: the default resource).
 class RL5API_TYPE RigUnitsFilter : public n2io::ImageFilter {
 public:
     RL5API_MEMBER RigUnitsFilter(const DNA& dna,

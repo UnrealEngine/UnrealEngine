@@ -1213,10 +1213,39 @@ Vector<Slot> numberOwnSlots(const Ports& ports, FragmentKey fragment, ConstArray
     return own;
 }
 
+// The own numbers of the `ascending` distinct Control slots the Linear groups of `laid` read, `lowest` the lowest, off
+// `ownColumns`: the read lists' slots in the unit's own numbering, a read at its place in every group's list in turn,
+// as a restore reads them in the compiled unit, whose copy it moves into the rig's. They order the slots as numberOwnSlots'
+// numbers do: both number a space's tables, then its objects, each in its sorted order, a slot by its place in its table or
+// object. `ofValue`, a table over at least the span of the slot values from `lowest` whose entries it overwrites, is the
+// index's spent count by slot value: the hand-off allocates no table of its own.
+Vector<Slot> ownNumbersOf(ConstArrayView<format::CompiledJointGroup> laid,
+                          const Vector<SlotList>& columnSlots,
+                          ConstArrayView<Slot> ownColumns,
+                          const Vector<Slot>& ascending,
+                          Slot lowest,
+                          Vector<std::uint32_t> ofValue,
+                          MemoryResource* memRes) {
+    std::size_t read = 0ul;
+    for (std::size_t g = 0ul; g < laid.size(); ++g) {
+        for (std::uint32_t c = 0u; c < laid[g].columns; ++c, ++read) {
+            if (laid[g].type == JointGroupKind::Linear) {
+                ofValue[static_cast<std::size_t>(columnSlots[g][c] - lowest)] = ownColumns[read];
+            }
+        }
+    }
+    Vector<Slot> own{ascending.size(), Slot{}, memRes};
+    for (std::size_t i = 0ul; i < ascending.size(); ++i) {
+        own[i] = static_cast<Slot>(ofValue[static_cast<std::size_t>(ascending[i] - lowest)]);
+    }
+    return own;
+}
+
 // The unit's input slots and their column incidences: a counting sort over the slot values its Linear groups read,
 // the lowest to the highest, gives every (slot, group, column) of them by slot, then group, then column; the slots
-// are then ordered by descending number of columns, slots of an equal number by the unit's own numbers of them, so
-// that the list is alike in every rig that reserves the unit's tables and objects at their lengths, each with the
+// are then ordered by descending number of columns, slots of an equal number by the unit's own numbers of them (the
+// read lists' a restore hands in `ownColumns`, every group's in turn; collected by numberOwnSlots where it hands none),
+// so that the list is alike in every rig that reserves the unit's tables and objects at their lengths, each with the
 // offset of its incidences, into `listed`, the Prepare chunk's read list. The order selects which slots the Prepare
 // chunk lists densely; the columns active, and so every value, do not depend on it. The groups' read lists are read as
 // declared, so nothing is declared while this runs. A column's bit is 64 times its group's words offset
@@ -1224,6 +1253,7 @@ Vector<Slot> numberOwnSlots(const Ports& ports, FragmentKey fragment, ConstArray
 void indexInputSlots(ConstArrayView<format::CompiledJointGroup> laid,
                      const Ports& ports,
                      FragmentKey fragment,
+                     ConstArrayView<Slot> ownColumns,
                      JointsComputeUnit* target,
                      Vector<Slot>* listed) {
     Vector<SlotList> columnSlots{laid.size(), SlotList{}, target->memRes};
@@ -1294,17 +1324,56 @@ void indexInputSlots(ConstArrayView<format::CompiledJointGroup> laid,
         }
     }
     const std::size_t numSlots = ascending.size();
-    Vector<std::uint32_t> largestFirst{numSlots, 0u, target->memRes};
-    for (std::size_t i = 0ul; i < numSlots; ++i) {
-        largestFirst[i] = static_cast<std::uint32_t>(i);
+    std::size_t reads = 0ul;
+    for (const format::CompiledJointGroup& stored : laid) {
+        reads += stored.columns;
     }
-    const Vector<Slot> own =
-        numberOwnSlots(ports, fragment, ConstArrayView<Slot>{ascending.data(), ascending.size()}, target->memRes);
-    std::sort(largestFirst.begin(), largestFirst.end(), [&firstIncidence, &own](std::uint32_t a, std::uint32_t b) {
-        const std::uint32_t columnsA = firstIncidence[a + 1ul] - firstIncidence[a];
-        const std::uint32_t columnsB = firstIncidence[b + 1ul] - firstIncidence[b];
-        return (columnsA != columnsB) ? (columnsA > columnsB) : (own[a] < own[b]);
-    });
+    // Slots by descending columns, an equal number by ascending own number: two stable counting placements, by own
+    // number, then by columns. Each placement's inputs end with it, ahead of the unit's lists the loop below reserves.
+    const auto columnsOf = [&firstIncidence](std::size_t i) { return firstIncidence[i + 1ul] - firstIncidence[i]; };
+    // Each count becomes the place of the first slot it counted.
+    const auto placesOf = [](Vector<std::uint32_t>* counts) {
+        std::uint32_t place = 0u;
+        for (std::uint32_t& count : *counts) {
+            const std::uint32_t these = count;
+            count = place;
+            place += these;
+        }
+    };
+    Vector<std::uint32_t> largestFirst{numSlots, 0u, target->memRes};
+    {
+        Vector<std::uint32_t> ownFirst{numSlots, 0u, target->memRes};
+        {
+            const Vector<Slot> own =
+                ((ownColumns.size() != 0ul) && (ownColumns.size() == reads))
+                    ? ownNumbersOf(laid, columnSlots, ownColumns, ascending, lowest, std::move(perSlotValue), target->memRes)
+                    : numberOwnSlots(ports, fragment, ConstArrayView<Slot>{ascending.data(), ascending.size()}, target->memRes);
+            Slot highestOwn = 0u;
+            for (std::size_t i = 0ul; i < numSlots; ++i) {
+                highestOwn = std::max(highestOwn, own[i]);
+            }
+            Vector<std::uint32_t> byOwn{std::size_t{highestOwn} + 1ul, 0u, target->memRes};
+            for (std::size_t i = 0ul; i < numSlots; ++i) {
+                ++byOwn[own[i]];
+            }
+            placesOf(&byOwn);
+            for (std::size_t i = 0ul; i < numSlots; ++i) {
+                ownFirst[byOwn[own[i]]++] = static_cast<std::uint32_t>(i);
+            }
+        }
+        std::uint32_t maxNumColumns = 0u;
+        for (std::size_t i = 0ul; i < numSlots; ++i) {
+            maxNumColumns = std::max(maxNumColumns, columnsOf(i));
+        }
+        Vector<std::uint32_t> byColumns{std::size_t{maxNumColumns} + 1ul, 0u, target->memRes};
+        for (std::size_t i = 0ul; i < numSlots; ++i) {
+            ++byColumns[maxNumColumns - columnsOf(i)];
+        }
+        placesOf(&byColumns);
+        for (const std::uint32_t i : ownFirst) {
+            largestFirst[byColumns[maxNumColumns - columnsOf(i)]++] = i;
+        }
+    }
     listed->reserve(numSlots);
     target->inputFirsts.reserve(numSlots + 1ul);
     target->incidences.reserve(bySlot.size());
@@ -1459,13 +1528,14 @@ void measureTiles(JointsComputeUnit* target) {
 // columns by (the Control slots the Linear groups read, each once), the commit, then the groups formed and the pool
 // buffer they need measured.
 Result commitGroups(ConstArrayView<format::CompiledJointGroup> laid,
+                    ConstArrayView<Slot> ownColumns,
                     bool quaternionRig,
                     CompileContext* context,
                     JointsComputeUnit* target) {
     Ports* ports = context->ports();
     const Fragment& fragment = context->fragment();
     Vector<Slot> listedSlots{target->memRes};
-    indexInputSlots(laid, *ports, FragmentKey{fragment.assetId(), fragment.fragmentId()}, target, &listedSlots);
+    indexInputSlots(laid, *ports, FragmentKey{fragment.assetId(), fragment.fragmentId()}, ownColumns, target, &listedSlots);
     const Result listed = ports->read(0u, AddressSpace::Control, ConstArrayView<Slot>{listedSlots});
     if (!listed) {
         return listed;
@@ -1764,6 +1834,7 @@ Result JointsComputeModule::compile(CompileContext* context, ComputeUnit* unit) 
         }
     }
     return commitGroups(ConstArrayView<format::CompiledJointGroup>{laid},
+                        ConstArrayView<Slot>{},
                         config.rotationType == RotationType::Quaternions,
                         context,
                         &target);
@@ -2095,6 +2166,9 @@ Result JointsComputeModule::restore(CompileContext* context, ComputeUnit* unit) 
     target->quaternion = kernels.quaternion;
     RestoredJoints restored{target->memRes};
     UnitTables<impl::NoCompiledBlock> tables;
+    // The read lists in the unit's own numbering, where the fragment's compiled unit holds them for the whole restore
+    // (the copy into `restored` takes them into the rig's): what orders the index's slots of an equal number of columns.
+    const ConstArrayView<Slot> ownColumns = arrays.view<Slot>(kColumnSlotsArray);
     if (!restored.captureKeptGroups(arrays, keeps, target)) {
         return refused;
     }
@@ -2132,6 +2206,7 @@ Result JointsComputeModule::restore(CompileContext* context, ComputeUnit* unit) 
     formRestoredTables(fragment, groups, context->metadata(), lods, target);
     const Result declared = declareRestoredChunks(groups, *target, quaternionRig, lods, context->ports());
     return declared ? commitGroups(ConstArrayView<format::CompiledJointGroup>{groups.laid.data(), groups.laid.size()},
+                                   ownColumns,
                                    quaternionRig,
                                    context,
                                    target)

@@ -234,6 +234,23 @@ struct RotationBlock {
         }
     }
 
+    // The block's quaternion records remapped into the rig's axes under a converted convention and each normalised, beside
+    // each record's squared length as read (zero for the all-zero record).
+    struct Normalized {
+        tdm::quat<TFVec> q;
+        TFVec length2;
+    };
+
+    template<typename TBlock>
+    static Normalized normalized(const TBlock& block, const MLTransformScatter& scatter) {
+        tdm::quat<TFVec> q = quaternions(block);
+        const TFVec length2 = q.length2();
+        if (scatter.convert) {
+            q = tdm::remap_rotation(q, basisMapOf(scatter));
+        }
+        return Normalized{tdm::normalize(q), length2};
+    }
+
     // The block's quaternion records as the rig's family onto their targets.
     template<typename THalf, typename TBlock, typename TTarget, typename TAccepts>
     static void scatterQuaternions(const TBlock& block,
@@ -243,14 +260,11 @@ struct RotationBlock {
                                    Lane stride,
                                    TTarget target,
                                    TAccepts accepts) {
-        tdm::quat<TFVec> q = quaternions(block);
+        const Normalized normal = normalized(block, scatter);
+        const tdm::quat<TFVec>& q = normal.q;
         alignas(TFVec::alignment()) float length2[width];
-        q.length2().alignedStore(length2);
+        normal.length2.alignedStore(length2);
         const auto contributes = [&length2, accepts](std::size_t i) { return accepts(i) && (length2[i] != 0.0f); };
-        if (scatter.convert) {
-            q = tdm::remap_rotation(q, basisMapOf(scatter));
-        }
-        q = tdm::normalize(q);
         if (rotationType == RotationType::Quaternions) {
             compose<THalf>(q, stride, target, accepts, contributes);
             return;
@@ -497,6 +511,123 @@ void scatterRotations(const MLTransformScatter& scatter,
                                          lanes.offset,
                                          weights,
                                          states);
+}
+
+// Whether THalf's model rounds each product before its sum: the Precise model's where the build pins the models'
+// regions. Elsewhere a product and its sum may fuse and the compiler decides each fused form in each inlined copy of
+// one expression on its own (the farm's fusing cl rounded a joint-major quaternion one unit in the last place away
+// from the general scatter's), so the joint-major kernel exists, and the operations' loop over THalf enters it, only
+// where this holds.
+#if defined(TRIMD_FP_REGIONS_AVAILABLE)
+template<typename THalf>
+using RoundsProducts = std::integral_constant<bool, THalf::model() == trimd::FPModel::Precise>;
+#else
+template<typename THalf>
+using RoundsProducts = std::false_type;
+#endif  // defined(TRIMD_FP_REGIONS_AVAILABLE)
+
+// A joint's three additive rows onto its three translation slots under a joint-major scatter's factors (`rows` its
+// first three): one 4-lane sum whose fourth lane, the joint's first rotation slot, is stored back as loaded.
+template<typename THalf>
+struct JointTranslation {
+    THalf factors;
+    THalf lanes;
+
+    explicit JointTranslation(const MLAdditiveRow* rows) {
+        alignas(THalf::alignment()) const float scaled[4] = {rows[0].factor, rows[1].factor, rows[2].factor, 0.0f};
+        alignas(THalf::alignment()) const float translation[4] = {1.0f, 1.0f, 1.0f, 0.0f};
+        factors = THalf::fromAlignedSource(scaled);
+        lanes = THalf::fromAlignedSource(translation) != THalf{0.0f};
+    }
+
+    FORCE_INLINE void add(float* slots, const float* source) const {
+        const THalf current = THalf::fromUnalignedSource(slots);
+        select(lanes, current + factors * THalf::fromUnalignedSource(source), current).unalignedStore(slots);
+    }
+};
+
+// The quaternion records of a block of joint-major joints, `TBlock::size()` of them a block, each read whole where it
+// lies: the components of the joint at `from[i]` in element i of x, y, z and w.
+template<typename TBlock>
+struct JointRecords {
+    static constexpr std::size_t width = TBlock::size();
+
+    alignas(TBlock::alignment()) float x[width];
+    alignas(TBlock::alignment()) float y[width];
+    alignas(TBlock::alignment()) float z[width];
+    alignas(TBlock::alignment()) float w[width];
+
+    template<typename THalf>
+    void read(const float* const* from) {
+        for (std::size_t h = 0ul; h < width; h += 4ul) {
+            THalf qx = THalf::fromUnalignedSource(from[h]);
+            THalf qy = THalf::fromUnalignedSource(from[h + 1ul]);
+            THalf qz = THalf::fromUnalignedSource(from[h + 2ul]);
+            THalf qw = THalf::fromUnalignedSource(from[h + 3ul]);
+            transpose(qx, qy, qz, qw);
+            qx.alignedStore(x + h);
+            qy.alignedStore(y + h);
+            qz.alignedStore(z + h);
+            qw.alignedStore(w + h);
+        }
+    }
+};
+
+// A block of a joint-major scatter's joints, `numJoints` of `joints` (a whole block inlined with its width constant;
+// each element past them repeats the first and writes nothing): their translations, then their rotations through
+// RotationBlock's quaternion body over TBlock, the one a flush of held groups runs (it reads no rotation sequence: any).
+template<typename TBlock, typename THalf>
+FORCE_INLINE void scatterJointBlock(const MLRotationGroup* joints,
+                                    std::size_t numJoints,
+                                    const JointTranslation<THalf>& translation,
+                                    const MLTransformScatter& scatter,
+                                    const float* outputs,
+                                    float* transforms) {
+    using Block = RotationBlock<TBlock, tdm::rot_seq::xyz>;
+    constexpr std::size_t width = TBlock::size();
+    float* at[width];
+    const float* from[width];
+    for (std::size_t i = 0ul; i < width; ++i) {
+        const MLRotationGroup& joint = joints[(i < numJoints) ? i : 0ul];
+        at[i] = transforms + joint.slot;
+        from[i] = outputs + joint.sources[0];
+    }
+    for (std::size_t i = 0ul; i < numJoints; ++i) {
+        translation.add(at[i] - 3, from[i] - 3);
+    }
+    JointRecords<TBlock> records;
+    records.template read<THalf>(from);
+    const typename Block::Normalized normal = Block::normalized(records, scatter);
+    alignas(TBlock::alignment()) float length2[width];
+    normal.length2.alignedStore(length2);
+    const auto target = [&at](std::size_t i) { return at[i]; };
+    const auto holds = [numJoints](std::size_t i) { return i < numJoints; };
+    const auto contributes = [numJoints, &length2](std::size_t i) { return (i < numJoints) && (length2[i] != 0.0f); };
+    Block::template compose<THalf>(normal.q, 1u, target, holds, contributes);
+}
+
+// A scatter ml::jointMajor holds for, one lane at stride 1 (`groups` and `rows` the unit's, `outputs` its
+// producer's rows, `transforms` the Transform slots), THalf a 4-lane vector whose model rounds each product: the bits
+// of scatterAdditive, then holdRotationGroups and flushRotations, over the scatter, with no group held. A joint's
+// rotation is the same at any width, so its blocks are THalf's four joints, each record read whole where it lies.
+template<typename THalf>
+void scatterJoints(const MLTransformScatter& scatter,
+                   const MLRotationGroup* groups,
+                   const MLAdditiveRow* rows,
+                   const float* outputs,
+                   float* transforms) {
+    static_assert(THalf::size() == 4ul, "a joint's quaternion is one 4-lane vector");
+    constexpr std::size_t width = THalf::size();
+    const MLRotationGroup* const first = groups + scatter.rotations;
+    const JointTranslation<THalf> translation{rows + scatter.additive};
+    const std::size_t numJoints = scatter.numRotations;
+    std::size_t j = 0ul;
+    for (; j + width <= numJoints; j += width) {
+        scatterJointBlock<THalf, THalf>(first + j, width, translation, scatter, outputs, transforms);
+    }
+    if (j != numJoints) {
+        scatterJointBlock<THalf, THalf>(first + j, numJoints - j, translation, scatter, outputs, transforms);
+    }
 }
 
 }  // namespace ml

@@ -107,6 +107,8 @@ struct LinkedChunks {
     Vector<Slot> writes;
     Vector<std::uint32_t> writersFirst;
     Vector<std::uint32_t> writers;
+    // Ok, or the refusal of the plan the link found, which leaves the link unfinished.
+    Result status;
 
     LinkedChunks(const Vector<PublishedUnit>* units_, MemoryResource* memRes) :
         units{units_},
@@ -116,7 +118,8 @@ struct LinkedChunks {
         entries{memRes},
         writes{memRes},
         writersFirst{memRes},
-        writers{memRes} {
+        writers{memRes},
+        status{Status::Ok} {
     }
 
     // `chunk`'s entry of space `s`, which it declared a port in.
@@ -150,42 +153,72 @@ struct LinkedChunks {
         return ConstArrayView<std::uint32_t>{writers.data() + writersFirst[first],
                                              static_cast<std::size_t>(writersFirst[first + 1ul] - writersFirst[first])};
     }
-
-    // The writes of space `s` as (slot, chunk) pairs.
-    struct SpaceWrites {
-        const LinkedChunks& chunks;
-        std::size_t s;
-
-        template<typename TVisit>
-        void operator()(TVisit visit) const {
-            for (std::uint32_t u = 0u; u + 1ul < chunks.chunkBase.size(); ++u) {
-                for (std::uint32_t chunk = chunks.chunkBase[u]; chunk < chunks.chunkBase[u + 1ul]; ++chunk) {
-                    for (const Slot slot : chunks.writesOf(Candidate{u, chunk - chunks.chunkBase[u], chunk}, s)) {
-                        visit(static_cast<std::size_t>(slot), chunk);
-                    }
-                }
-            }
-        }
-    };
 };
 
-// The writes of space `s` as (slot, writer) pairs, the candidates in order. A writer is a candidate's index, which
-// fits 16 bits: orderSteps refuses more than kPlanCeiling candidates.
-struct SpaceWrites {
-    const Vector<Candidate>& candidates;
-    const LinkedChunks& linkedChunks;
-    std::size_t s;
+// Every chunk of a link in turn, a writer numbered by its number in the link.
+struct LinkedWriters {
+    using Writer = std::uint32_t;
+
+    const LinkedChunks& chunks;
 
     template<typename TVisit>
     void operator()(TVisit visit) const {
-        for (std::size_t i = 0ul; i < candidates.size(); ++i) {
-            for (const Slot slot : linkedChunks.writesOf(candidates[i], s)) {
-                visit(static_cast<std::size_t>(slot), static_cast<std::uint16_t>(i));
+        for (std::uint32_t u = 0u; u + 1ul < chunks.chunkBase.size(); ++u) {
+            for (std::uint32_t chunk = chunks.chunkBase[u]; chunk < chunks.chunkBase[u + 1ul]; ++chunk) {
+                visit(Candidate{u, chunk - chunks.chunkBase[u], chunk}, chunk);
             }
         }
     }
 };
+
+// A LOD's candidates in order, a writer numbered by its index, which fits 16 bits: orderSteps refuses more than
+// kPlanCeiling candidates.
+struct CandidateWriters {
+    using Writer = std::uint16_t;
+
+    const Vector<Candidate>& candidates;
+
+    template<typename TVisit>
+    void operator()(TVisit visit) const {
+        for (std::size_t i = 0ul; i < candidates.size(); ++i) {
+            visit(candidates[i], static_cast<std::uint16_t>(i));
+        }
+    }
+};
 static_assert(kPlanCeiling <= std::numeric_limits<std::uint16_t>::max(), "a writer fits 16 bits");
+
+// The writes of space `s` as (slot, writer) pairs, of each writer `writers` yields in the order it yields them.
+template<typename TWriters>
+struct SpaceWrites {
+    const LinkedChunks& linkedChunks;
+    TWriters writers;
+    std::size_t s;
+
+    template<typename TVisit>
+    void operator()(TVisit visit) const {
+        const LinkedChunks& chunks = linkedChunks;
+        const std::size_t space = s;
+        writers([&chunks, space, &visit](const Candidate& candidate, typename TWriters::Writer writer) {
+            for (const Slot slot : chunks.writesOf(candidate, space)) {
+                visit(static_cast<std::size_t>(slot), writer);
+            }
+        });
+    }
+};
+
+// A chunk's reads of one space fall in spans, one ahead of each range of `stated` and one past the last (`range` ==
+// `stated.size()`); the span of `range`, its reads from `read` on: [read, ahead) the reads ahead of the range, which
+// follow every writer of their slots, and [ahead, last) the range's own. The next range's reads begin at `last`.
+struct ReadSpan {
+    std::size_t ahead;
+    std::size_t last;
+};
+
+inline ReadSpan readSpanOf(std::size_t numReads, ConstArrayView<StatedAfter> stated, std::size_t range, std::size_t read) {
+    const bool inRange = range < stated.size();
+    const std::size_t ahead = std::max(read, inRange ? static_cast<std::size_t>(stated[range].first) : numReads);
+    return ReadSpan{ahead, std::max(ahead, inRange ? static_cast<std::size_t>(stated[range].last) : numReads)};
+}
 
 // The attribute component `c` of a neutral record carries: its tag, or for an Invalid tag the
 // canonical attribute of the component (`first + c`; an Euler record's fourth component is unused).
@@ -2233,6 +2266,9 @@ struct RigLogic::Impl {
         Vector<PlanIndex> following{built->memRes};
         const LinkedChunks linkedChunks =
             (numOrdered != 0u) ? linkedChunksOf(*built, orders) : LinkedChunks{&built->units, built->memRes};
+        if (!linkedChunks.status) {
+            return linkedChunks.status;
+        }
         for (std::uint32_t lod = 0u; lod < numPlannedLODs; ++lod) {
             if (orders[lod] != 0u) {
                 records.emplace_back();
@@ -2544,19 +2580,16 @@ struct RigLogic::Impl {
     // of its unit that ends at the chunk before it and the span that begins at the chunk behind it, unless a step
     // has to run between them; the spans then stand in dependency order, the span of the earliest place first where
     // several are free, each span's chunks ascending: the same order where nothing joined.
-    static void gatherSpans(const EvaluationPlan::Impl& built,
+    static void gatherSpans(const LinkedChunks& linkedChunks,
                             const Vector<Candidate>& candidates,
                             const StepLists<std::uint32_t>& before,
                             Vector<std::uint32_t>* order,
                             Vector<std::uint32_t>* position) {
-        const Vector<PublishedUnit>& units = built.units;
+        const Vector<PublishedUnit>& units = *linkedChunks.units;
+        MemoryResource* memRes = linkedChunks.chunkBase.get_allocator().getMemoryResource();
         const auto numCandidates = static_cast<std::uint32_t>(order->size());
-        ChunkSpans gathered{numCandidates, built.memRes};
-        std::uint32_t declared = 0u;
-        for (std::size_t u = 0ul; u < units.size(); ++u) {
-            declared += static_cast<std::uint32_t>(units[u].ports->chunks.size());
-        }
-        gathered.placeAt.assign(declared, numCandidates);
+        ChunkSpans gathered{numCandidates, memRes};
+        gathered.placeAt.assign(linkedChunks.chunkBase.back(), numCandidates);
         gathered.chunks.reserve(numCandidates);
         for (std::uint32_t place = 0u; place < numCandidates; ++place) {
             const std::uint32_t candidate = (*order)[place];
@@ -2594,10 +2627,10 @@ struct RigLogic::Impl {
             return;
         }
         // Per span the spans it follows, each once, the count of them not yet placed, and the spans following it.
-        Vector<std::uint32_t> followedFirst{numCandidates + 1ul, 0u, built.memRes};
-        Vector<std::uint32_t> followed{built.memRes};
-        Vector<std::uint32_t> waiting{numCandidates, 0u, built.memRes};
-        Vector<std::uint32_t> followersFirst{numCandidates + 1ul, 0u, built.memRes};
+        Vector<std::uint32_t> followedFirst{numCandidates + 1ul, 0u, memRes};
+        Vector<std::uint32_t> followed{memRes};
+        Vector<std::uint32_t> waiting{numCandidates, 0u, memRes};
+        Vector<std::uint32_t> followersFirst{numCandidates + 1ul, 0u, memRes};
         for (std::uint32_t span = 0u; span < numCandidates; ++span) {
             followedFirst[span] = static_cast<std::uint32_t>(followed.size());
             if (gathered.spans.rootOf(span) != span) {
@@ -2618,15 +2651,15 @@ struct RigLogic::Impl {
         for (std::uint32_t span = 0u; span < numCandidates; ++span) {
             followersFirst[span + 1ul] += followersFirst[span];
         }
-        Vector<std::uint32_t> followers{followed.size(), 0u, built.memRes};
-        Vector<std::uint32_t> filled{followersFirst.begin(), followersFirst.end() - 1, built.memRes};
+        Vector<std::uint32_t> followers{followed.size(), 0u, memRes};
+        Vector<std::uint32_t> filled{followersFirst.begin(), followersFirst.end() - 1, memRes};
         for (std::uint32_t span = 0u; span < numCandidates; ++span) {
             for (std::uint32_t f = followedFirst[span]; f < followedFirst[span + 1ul]; ++f) {
                 followers[filled[followed[f]]++] = span;
             }
         }
         // The free spans, the earliest place's at the front.
-        Vector<std::uint32_t> free{built.memRes};
+        Vector<std::uint32_t> free{memRes};
         const auto later = [](std::uint32_t a, std::uint32_t b) { return a > b; };
         for (std::uint32_t span = 0u; span < numCandidates; ++span) {
             if ((gathered.spans.rootOf(span) == span) && (waiting[span] == 0u)) {
@@ -2634,7 +2667,7 @@ struct RigLogic::Impl {
             }
         }
         std::make_heap(free.begin(), free.end(), later);
-        Vector<std::uint32_t> gatheredOrder{built.memRes};
+        Vector<std::uint32_t> gatheredOrder{memRes};
         gatheredOrder.reserve(numCandidates);
         while (!free.empty()) {
             std::pop_heap(free.begin(), free.end(), later);
@@ -2749,13 +2782,19 @@ struct RigLogic::Impl {
         Vector<std::uint8_t> listed{numChunks, std::uint8_t{0u}, built.memRes};
         Vector<std::uint32_t>& writers = found.writers;
         StepLists<std::uint32_t> slotWriters{0u, built.memRes};
+        Vector<std::uint32_t> sharedSlots{built.memRes};
         for (std::size_t s = 0ul; s < kNumAddressSpaces; ++s) {
             const std::size_t written = writtenLengths[s];
             // A space no chunk writes has no spans: orderSteps orders none of its reads.
             if (written == 0ul) {
                 continue;
             }
-            slotWriters.invert(written, LinkedChunks::SpaceWrites{found, s});
+            sharedSlots.clear();
+            slotWriters.invert(written, SpaceWrites<LinkedWriters>{found, LinkedWriters{found}, s}, &sharedSlots);
+            found.status = siblingWritten(built, orders, found, slotWriters, sharedSlots);
+            if (!found.status) {
+                return found;
+            }
             const bool composing = composes(static_cast<AddressSpace>(s));
             for (std::size_t u = 0ul; u < units.size(); ++u) {
                 for (std::uint32_t chunk = found.chunkBase[u]; chunk < found.chunkBase[u + 1ul]; ++chunk) {
@@ -2769,38 +2808,84 @@ struct RigLogic::Impl {
                     if (reads.length() == 0ul) {
                         continue;
                     }
-                    const ConstArrayView<StatedAfter> statedReads = units[u].ports->readsAfterOf(c);
-                    const std::size_t readsAfter = composing ? statedReads.size() : 0ul;
+                    const ConstArrayView<StatedAfter> statedReads =
+                        composing ? units[u].ports->readsAfterOf(c) : ConstArrayView<StatedAfter>{};
                     std::size_t read = 0ul;
-                    for (std::size_t range = 0ul; range <= readsAfter; ++range) {
-                        const std::size_t stated = (range < readsAfter) ? statedReads[range].first : reads.length();
+                    for (std::size_t range = 0ul; range <= statedReads.size(); ++range) {
+                        const ReadSpan span = readSpanOf(reads.length(), statedReads, range, read);
                         const std::size_t spanFirst = writers.size();
-                        visitSlots(reads,
-                                   read,
-                                   std::max(read, stated),
-                                   [&writers, &slotWriters, &listed, written, chunk](Slot slot) {
-                                       if (slot >= written) {
-                                           return true;
-                                       }
-                                       for (const std::uint32_t writer : slotWriters.of(slot)) {
-                                           if ((writer != chunk) && (listed[writer] == 0u)) {
-                                               listed[writer] = 1u;
-                                               writers.push_back(writer);
-                                           }
-                                       }
-                                       return true;
-                                   });
+                        visitSlots(reads, read, span.ahead, [&writers, &slotWriters, &listed, written, chunk](Slot slot) {
+                            if (slot >= written) {
+                                return true;
+                            }
+                            for (const std::uint32_t writer : slotWriters.of(slot)) {
+                                if ((writer != chunk) && (listed[writer] == 0u)) {
+                                    listed[writer] = 1u;
+                                    writers.push_back(writer);
+                                }
+                            }
+                            return true;
+                        });
                         for (std::size_t w = spanFirst; w < writers.size(); ++w) {
                             listed[writers[w]] = 0u;
                         }
                         found.writersFirst.push_back(static_cast<std::uint32_t>(writers.size()));
-                        read = std::max(read, stated);
-                        read = std::max(read, (range < readsAfter) ? std::size_t{statedReads[range].last} : reads.length());
+                        read = span.last;
                     }
                 }
             }
         }
         return found;
+    }
+
+    // ModuleRefused naming the unit two of whose chunks `slotWriters` lists on one slot, where a LOD `orders` marks has both
+    // as candidates; Ok where none does. Found while the plan is linked, ahead of every LOD's ordering: a rig that also
+    // carries a refusal an ordering meets is refused naming the unit that writes in siblings. `slotWriters` lists each
+    // slot's writers in descending order, a unit's chunks consecutive; `sharedSlots` holds, ascending, every slot it lists
+    // two or more writers on, the only slots a sibling write can stand on.
+    Result siblingWritten(const EvaluationPlan::Impl& built,
+                          const Vector<std::uint8_t>& orders,
+                          const LinkedChunks& found,
+                          const StepLists<std::uint32_t>& slotWriters,
+                          const Vector<std::uint32_t>& sharedSlots) const {
+        for (const std::uint32_t slot : sharedSlots) {
+            const ConstArrayView<std::uint32_t> writers = slotWriters.of(slot);
+            for (std::size_t w = 1ul; w < writers.size();) {
+                const auto unitEnd = std::upper_bound(found.chunkBase.begin(), found.chunkBase.end(), writers[w - 1ul]);
+                const auto u = static_cast<std::size_t>(unitEnd - found.chunkBase.begin()) - 1ul;
+                std::size_t end = w;
+                while ((end < writers.size()) && (writers[end] >= found.chunkBase[u])) {
+                    ++end;
+                }
+                const ConstArrayView<std::uint32_t> siblings{writers.data() + (w - 1ul), end - (w - 1ul)};
+                if ((siblings.size() > 1ul) && sharedByLOD(built, orders, u, found.chunkBase[u], siblings)) {
+                    return Result{Status::ModuleRefused, built.units[u].compilation.unitType};
+                }
+                w = end + 1ul;
+            }
+        }
+        return Status::Ok;
+    }
+
+    // Whether a LOD `orders` marks has two of `siblings`, chunks of the unit `u` numbered from `chunkBase`, as candidates.
+    bool sharedByLOD(const EvaluationPlan::Impl& built,
+                     const Vector<std::uint8_t>& orders,
+                     std::size_t u,
+                     std::uint32_t chunkBase,
+                     ConstArrayView<std::uint32_t> siblings) const {
+        const PublishedUnit& unit = built.units[u];
+        for (std::uint32_t lod = 0u; lod < orders.size(); ++lod) {
+            const std::uint32_t own = (orders[lod] != 0u) ? activeOwnLod(built, unit, lod) : UINT32_MAX;
+            std::size_t active = 0ul;
+            for (std::size_t i = 0ul; (own != UINT32_MAX) && (i < siblings.size()) && (active < 2ul); ++i) {
+                const LODRange lods = unit.ports->chunks[siblings[i] - chunkBase].lods();
+                active += ((lods.first <= own) && (own < lods.end)) ? 1ul : 0ul;
+            }
+            if (active == 2ul) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Order: a step follows the writers its reads follow and precedes those past the stage a read's
@@ -2928,10 +3013,9 @@ struct RigLogic::Impl {
                 continue;
             }
             const bool composing = composes(static_cast<AddressSpace>(s));
-            writers.invert(writtenLengths[s], SpaceWrites{candidates, linkedChunks, s});
-            // Each write in the order the writes were walked: a unit's chunks are consecutive candidates, so a writer
-            // listed just behind one of its own unit wrote the slot in a sibling chunk (ModuleRefused, ahead of the second
-            // writer's refusal at the same write); a space that does not compose takes one writer a slot.
+            writers.invert(writtenLengths[s], SpaceWrites<CandidateWriters>{linkedChunks, CandidateWriters{candidates}, s});
+            // Each write in the order the writes were walked: a space that does not compose takes one writer a slot. Two
+            // chunks of one unit writing a slot at the LOD refused the link.
             bool shared = false;
             for (std::uint32_t i = 0u; i < numCandidates; ++i) {
                 for (const Slot slot : linkedChunks.writesOf(candidates[i], s)) {
@@ -2940,17 +3024,15 @@ struct RigLogic::Impl {
                         continue;
                     }
                     shared = true;
+                    if (composing) {
+                        continue;
+                    }
                     std::size_t listed = 0ul;
                     while (slotWriters[listed] != i) {
                         ++listed;
                     }
-                    const UnitType unitType = units[candidates[i].unitIndex].compilation.unitType;
-                    if ((listed + 1ul < slotWriters.size()) &&
-                        (candidates[slotWriters[listed + 1ul]].unitIndex == candidates[i].unitIndex)) {
-                        return Result{Status::ModuleRefused, unitType};
-                    }
-                    if ((listed + 2ul == slotWriters.size()) && !composing) {
-                        return Result{Status::SlotWrittenByModule, unitType};
+                    if (listed + 2ul == slotWriters.size()) {
+                        return Result{Status::SlotWrittenByModule, units[candidates[i].unitIndex].compilation.unitType};
                     }
                 }
             }
@@ -2960,16 +3042,16 @@ struct RigLogic::Impl {
                 }
                 const PublishedUnit& published = units[candidates[i].unitIndex];
                 const SlotList reads = published.ports->reads(candidates[i].chunk, s);
-                const ConstArrayView<StatedAfter> statedReads = published.ports->readsAfterOf(candidates[i].chunk);
+                const ConstArrayView<StatedAfter> statedReads =
+                    composing ? published.ports->readsAfterOf(candidates[i].chunk) : ConstArrayView<StatedAfter>{};
                 const ConstArrayView<StatedAfter> statedWrites = published.ports->writesAfterOf(candidates[i].chunk);
                 const SlotList declaredWrites = published.ports->writes(candidates[i].chunk, s);
-                const std::size_t readsAfter = composing ? statedReads.size() : 0ul;
                 const std::uint32_t chunk = candidates[i].linked;
-                std::size_t read = 0ul;
                 // The reads ahead of each stated range, and past the last, follow every writer of their slot at the LOD,
                 // the step's unit writing none; the range's own read it at the stage it names.
-                for (std::size_t range = 0ul; range <= readsAfter; ++range) {
-                    const std::size_t stated = (range < readsAfter) ? statedReads[range].first : reads.length();
+                std::size_t read = 0ul;
+                for (std::size_t range = 0ul; range <= statedReads.size(); ++range) {
+                    const ReadSpan span = readSpanOf(reads.length(), statedReads, range, read);
                     const ConstArrayView<std::uint32_t> spanWriters =
                         (reads.length() != 0ul) ? linkedChunks.writersOf(chunk, s, range) : ConstArrayView<std::uint32_t>{};
                     for (const std::uint32_t linked : spanWriters) {
@@ -2985,12 +3067,10 @@ struct RigLogic::Impl {
                             before.push(i, writer);
                         }
                     }
-                    read = std::max(read, stated);
-                    const std::size_t last = (range < readsAfter) ? statedReads[range].last : reads.length();
-                    if (read < last) {
+                    if (span.ahead < span.last) {
                         stages.stageOf(statedReads[range].after);
                     }
-                    for (; read < last; ++read) {
+                    for (read = span.ahead; read < span.last; ++read) {
                         const Slot slot = reads[read];
                         if (slot >= writtenLengths[s]) {
                             continue;
@@ -3235,7 +3315,7 @@ struct RigLogic::Impl {
             const std::uint32_t blocked = cycleMember(before, position, lowestUnplaced);
             return Result{Status::PortCycle, units[candidates[blocked].unitIndex].compilation.unitType};
         }
-        gatherSpans(built, candidates, before, &order, &position);
+        gatherSpans(linkedChunks, candidates, before, &order, &position);
         // Per slot two bits per space, up to the largest space's written length: the low one set while no clear of the
         // slot in that space is recorded (a slot cleared is one some step writes in its space), the one 16 above it
         // while no step placed so far writes it there.

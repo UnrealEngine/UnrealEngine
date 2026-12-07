@@ -1516,7 +1516,13 @@ Result MLComputeModule::makeView(MLComputeUnit* unit) const {
         const LaneThresholds thresholds{ml::laneCrowdThreshold(widths.tile), ml::laneCrowdThreshold(widths.tail)};
         unit->laneTiling = LaneTiling{widths, thresholds};
     }
-    return unit->view();
+    const Result viewed = unit->view();
+    const Slot rotationSpan = span(unit->rotationType);
+    unit->jointMajors.resize(unit->transformScatters.size());
+    for (std::size_t s = 0u; viewed && (s < unit->transformScatters.size()); ++s) {
+        unit->jointMajors[s] = ml::jointMajor(unit->transformScatters[s], *unit, rotationSpan) ? 1u : 0u;
+    }
+    return viewed;
 }
 
 Result MLComputeModule::compileTables(CompileContext* context, MLComputeUnit* unit, Captured<MLOperationUnit>* produced) const {

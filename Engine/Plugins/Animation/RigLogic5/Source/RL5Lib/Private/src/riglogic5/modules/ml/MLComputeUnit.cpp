@@ -72,7 +72,8 @@ MLComputeUnit::MLComputeUnit(MemoryResource* memRes_) :
     rotationType{},
     keeps{},
     convention{tdm::rot_seq::xyz, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive}, true},
-    bufferSize{} {
+    bufferSize{},
+    jointMajors{memRes_} {
 }
 
 MLComputeUnit::~MLComputeUnit() {
@@ -649,6 +650,23 @@ Bounds bounded(const MLCompiledTables& tables, FloatingPointType valueType, Slot
         return Bounds{false, 0u};
     }
     return Bounds{true, static_cast<std::uint32_t>(reach.rows)};
+}
+
+bool jointMajor(const MLTransformScatter& scatter, const MLCompiledTables& tables, Slot rotationSpan) {
+    bool laid = (rotationSpan == 4u) && (scatter.numRotations != 0u) && (scatter.numQuaternions == scatter.numRotations) &&
+                (std::uint64_t{scatter.numAdditives} == 3u * std::uint64_t{scatter.numRotations});
+    for (std::uint32_t g = 0u; laid && (g < scatter.numRotations); ++g) {
+        const MLRotationGroup& group = tables.rotationGroups[scatter.rotations + g];
+        const std::int64_t s = group.sources[0];
+        laid = (s >= 3) && (group.sources[1] == s + 1) && (group.sources[2] == s + 2) && (group.sources[3] == s + 3);
+        for (std::uint32_t a = 0u; laid && (a < 3u); ++a) {
+            const MLAdditiveRow& row = tables.additiveRows[scatter.additive + 3u * g + a];
+            const MLAdditiveRow& head = tables.additiveRows[scatter.additive + a];
+            laid = (std::int64_t{row.slot} == std::int64_t{group.slot} - 3 + a) && (std::int64_t{row.source} == s - 3 + a) &&
+                   (std::memcmp(&row.factor, &head.factor, sizeof(float)) == 0);
+        }
+    }
+    return laid;
 }
 
 std::uint32_t chunkSize(const MLChunk& chunk,

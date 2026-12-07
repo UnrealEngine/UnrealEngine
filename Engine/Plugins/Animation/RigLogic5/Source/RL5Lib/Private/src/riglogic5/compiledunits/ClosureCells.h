@@ -160,9 +160,14 @@ constexpr std::uint64_t RecursiveClosureCells<TGraph,
 
 // A constant evaluator without loops (C++11 constexpr: any compiler at C++11, and Visual Studio 2015, which defines no
 // __cpp_constexpr at any standard) derives the same cells by recursion; every other toolset at C++14 defines it at 201304
-// or above. The Microsoft evaluator holds each call of the recursion apart: 2.6 GB for the compiled units' graph, where
-// the loops hold 0.1 GB.
-#if defined(__cpp_constexpr) && (__cpp_constexpr >= 201304L)
+// or above. Visual Studio 2017 defines it there and still refuses closureTableOf as not a constant (C2131), so it takes
+// the recursion too. The Microsoft evaluator holds each call of the recursion apart: 2.6 GB for the compiled units'
+// graph, where the loops hold 0.1 GB.
+#if defined(__cpp_constexpr) && (__cpp_constexpr >= 201304L) && !(defined(_MSC_VER) && !defined(__clang__) && (_MSC_VER < 1920))
+    #define RL5_CLOSURE_CELLS_BY_LOOPS
+#endif
+
+#ifdef RL5_CLOSURE_CELLS_BY_LOOPS
 
 template<class TGraph>
 struct ClosureTable {

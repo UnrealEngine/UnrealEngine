@@ -46,10 +46,13 @@ struct MLTransformScatter;
 // The one-lane rotation form holds a scatter's groups in the lane's MLRotationBlock (`held`, the chunk's by lane),
 // `rotationBlockWidth` groups a block (the table's TF256's lanes), and `flushRotations` writes what it holds; the
 // lane-vector forms hold nothing. `scatterRotations` and `flushRotations` convert through the rig's sequence's bodies
-// and are null for a sequence the build left out, so a unit without rotation groups never calls them. The
-// lane-vector form of each kernel that has a one-lane form is out of line (`RL5_NOINLINE`), so a one-lane call pays
-// the prologue of its own small loop and not the vector form's (12 non-volatile saves on MSVC, 142 calls on
-// an ML rig's one-lane steps). Function pointers, no allocation.
+// and are null for a sequence the build left out, so a unit without rotation groups never calls them.
+// `scatterJoints` writes a scatter MLComputeUnit::jointMajors marks at one lane and stride 1, holding nothing; it is
+// null in a table whose model may fuse a product and its sum (Fast; every table of a build without the models'
+// regions), whose operations' loop takes the general path. The lane-vector form of each kernel that has a
+// one-lane form is out of line (`RL5_NOINLINE`), so a one-lane call pays the prologue of its own small loop and not
+// the vector form's (12 non-volatile saves on MSVC, 142 calls on an ML rig's one-lane steps). Function pointers, no
+// allocation.
 struct MLKernels {
     Lane vectorWidth;
     Lane narrowWidth;
@@ -127,6 +130,11 @@ struct MLKernels {
                              const LaneState* states,
                              MLRotationBlock* held);
     void (*flushRotations)(MLRotationBlock* held, RotationType rotationType, const EulerConvention& convention, Lane laneStride);
+    void (*scatterJoints)(const MLTransformScatter& scatter,
+                          const MLRotationGroup* groups,
+                          const MLAdditiveRow* rows,
+                          const float* outputs,
+                          float* transforms);
     void (*evaluateNetworkContiguous)(const MLNetwork& net,
                                       const MLCompiledTables& tables,
                                       const float* inputs,

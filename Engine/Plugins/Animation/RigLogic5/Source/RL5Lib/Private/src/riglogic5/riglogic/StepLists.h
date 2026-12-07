@@ -126,18 +126,21 @@ struct StepLists {
     // Per key the values `pairs` yields with it, in the reverse of the order it yields them: `pairs(visit)` calls
     // `visit(key, value)` for each pair, and the caller holds every key below `numKeys` and the same pairs both times
     // `invert` calls it. While placing, `first[key]` is where the key's unplaced values end, which leaves it at the
-    // list's offset.
+    // list's offset. `shared`, where not null, is appended each key that gets two or more values, ascending.
     template<typename TPairs>
-    void invert(std::size_t numKeys, const TPairs& pairs) {
+    void invert(std::size_t numKeys, const TPairs& pairs, Vector<std::uint32_t>* shared = nullptr) {
         first.assign(numKeys + 1ul, 0u);
         pairs([this](std::size_t key, T) {
             assert(key + 1ul < first.size());
             ++first[key];
         });
         std::uint32_t listEnd = 0u;
-        for (std::uint32_t& entry : first) {
-            listEnd += entry;
-            entry = listEnd;
+        for (std::size_t key = 0ul; key < first.size(); ++key) {
+            if ((first[key] > 1u) && (shared != nullptr)) {
+                shared->push_back(static_cast<std::uint32_t>(key));
+            }
+            listEnd += first[key];
+            first[key] = listEnd;
         }
         values.resize(listEnd);
         pairs([this](std::size_t key, T value) {

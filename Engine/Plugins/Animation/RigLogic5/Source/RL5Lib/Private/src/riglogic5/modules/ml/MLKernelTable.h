@@ -123,6 +123,7 @@ MLKernels kernelsWith(bool prefetch, tdm::rot_seq sequence) {
     kernels.evaluateOperations = &evaluateOperations<TF128>;
     kernels = scatteringRotations<TF256, TF128, Wide, Narrow>(kernels, sequence);
     kernels.rotationBlockWidth = static_cast<Lane>(TF256::size());
+    kernels.scatterJoints = RoundsProducts<TF128>::value ? &scatterJoints<TF128> : nullptr;
     return Tile<LaneKernelTiles<TF512, TF256, TF128>::value, T, TF512, TF256, TF128>::into(kernels);
 }
 

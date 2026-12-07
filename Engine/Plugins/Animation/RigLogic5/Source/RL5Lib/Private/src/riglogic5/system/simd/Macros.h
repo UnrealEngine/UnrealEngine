@@ -50,6 +50,13 @@
     #define RL5_X86 1
 #endif
 
+// The one-lane Joints kernels' float-weight prefetch is compiled in where the compile targets ARM and left out on x86,
+// so each architecture of a target built under one set of definitions takes its own; a build that defines
+// RL5_BUILD_WITH_PREFETCH itself on x86 compiles the x86 distances in.
+#if defined(RL5_ARM) && !defined(RL5_BUILD_WITH_PREFETCH)
+    #define RL5_BUILD_WITH_PREFETCH 1
+#endif
+
 // Reads no TRIMD_ENABLE_* knob, so it may precede their derivation below.
 #include <trimd/Macros.h>
 

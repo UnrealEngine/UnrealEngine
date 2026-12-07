@@ -63,7 +63,7 @@ source_dir=${2:-$here}
 N2IO_REV=f5fda2a9255e20981fd3a0203c128109e1bdd4ba
 DNA3_REV=3f3eebf3d748649096e488773968df900b544dbe
 DNA3TOOLS_REV=c4512c4b96f542f1a86a10c1fa0ad0ccbee56b21
-RIGLOGIC5_REV=f121a7e33a751d4759e635e350e3e36c68a3fbd8
+RIGLOGIC5_REV=70f2371d7e3f8845e163af0aff015163a87ccf86
 
 # extract <repo> <rev> <destination-dir> <strip-components> <path-in-repo>...
 extract() {

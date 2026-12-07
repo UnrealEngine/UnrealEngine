@@ -456,8 +456,9 @@ template<typename TVisit>
 bool visitSlots(const SlotList& list, std::size_t from, std::size_t to, const TVisit& visit) {
     const Slot* const table = list.table();
     if (table != nullptr) {
-        for (std::size_t i = from; i < to; ++i) {
-            if (!visit(table[i])) {
+        // By pointer: an index into `table` keeps the table's address live beside it, spilled in a loop of many locals.
+        for (const Slot* entry = table + from; entry < table + to; ++entry) {
+            if (!visit(*entry)) {
                 return false;
             }
         }

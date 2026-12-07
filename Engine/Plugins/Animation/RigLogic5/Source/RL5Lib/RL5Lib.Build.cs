@@ -78,14 +78,6 @@ namespace UnrealBuildTool.Rules
 				PrivateDefinitions.Add("RL5_BUILD_WITH_HALF_FLOATS");
 			}
 
-			// The library's compiled-in software prefetches, as its CMake's default states them: on where it builds for
-			// an Arm processor, off elsewhere. Every architecture of a target compiles under one set of definitions, so
-			// a target that holds another beside Arm64 (a universal Mac, an arm64+x64 Android) builds without.
-			if (Target.Architectures.Architectures.TrueForAll(Arch => Arch == UnrealArch.Arm64))
-			{
-				PrivateDefinitions.Add("RL5_BUILD_WITH_PREFETCH");
-			}
-
 			// The Precise and the Fast kernels both, each pinned by its own scoped pragmas, which every compiler
 			// the engine builds with has. Without it one kernel set compiles as the module's flags set and
 			// neither model is the library's.

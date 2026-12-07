@@ -7,6 +7,7 @@
 #include "riglogic5/modules/ml/MLKernels.h"
 #include "riglogic5/modules/ml/MaskWeights.h"
 #include "riglogic5/modules/ml/operations/gather/Gather.h"
+#include "riglogic5/modules/ml/operations/scatter/RotationScatter.h"
 #include "riglogic5/modules/ml/operations/scatter/RowScatter.h"
 #include "riglogic5/modules/ml/operations/weightedsum/WeightedSum.h"
 #include "riglogic5/system/simd/LaneWidths.h"
@@ -165,6 +166,38 @@ public:
         pass(LaneRange{0u, 1u});
     }
 };
+
+// A one-lane scatter `index` of the unit ml::jointMajor marks, written by the joint-major kernel (the lane's held
+// groups flushed first where the scatter states flushBefore, its rows where `weight` lets them run); false, writing
+// nothing, for an unmarked one. The gate is the overload, chosen by RoundsProducts: the overload of a model that may
+// fuse names no kernel and folds away, and no constant condition reaches MSVC's C4127.
+FORCE_INLINE bool scatterJointMajor(const MLEvaluation& e,
+                                    const MLTransformScatter& scatter,
+                                    std::size_t index,
+                                    const float* outputs,
+                                    float weight,
+                                    std::true_type /*roundsProducts*/) {
+    const MLComputeUnit& unit = *e.unit;
+    if (unit.jointMajors[index] == 0u) {
+        return false;
+    }
+    if (scatter.flushBefore) {
+        unit.kernels.flushRotations(e.held, unit.rotationType, unit.convention, Lane{1u});
+    }
+    if (weight != 0.0f) {
+        unit.kernels.scatterJoints(scatter, unit.rotationGroups.data(), unit.additiveRows.data(), outputs, e.transforms);
+    }
+    return true;
+}
+
+FORCE_INLINE bool scatterJointMajor(const MLEvaluation& /*unused*/,
+                                    const MLTransformScatter& /*unused*/,
+                                    std::size_t /*unused*/,
+                                    const float* /*unused*/,
+                                    float /*unused*/,
+                                    std::false_type /*roundsProducts*/) {
+    return false;
+}
 
 // The span's operations in order, each over every lane range of the step: its mask weights per lane,
 // then its type's kernels over the ranges, the Network's tile over the tiled vectors at once and its
@@ -341,6 +374,11 @@ void evaluateOperationsOver(const MLEvaluation& e) {
         case dna3::MLOperationType::TransformScatter: {
             const float* outputs = outputsOf(operations[dependencies[op.dependencies]]);
             const MLTransformScatter& scatter = unit.transformScatters[op.first];
+            if (!Strided) {
+                if (scatterJointMajor(e, scatter, op.first, outputs, weight, RoundsProducts<TFVec>{})) {
+                    break;
+                }
+            }
             ranges.over(true, [&](LaneRange lanes) {
                 if (scatter.flushBefore && (lanes.numLanes == 1u)) {
                     k.flushRotations(e.held + lanes.offset, unit.rotationType, unit.convention, stride);
