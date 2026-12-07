@@ -24,10 +24,17 @@ namespace UE::Audio::WidgetToolkit::AxisGridWidgetSettingsDefaults
 	constexpr float GridThickness = 1.0f;
 	constexpr EAudioToolkitGridDivideMode DivideMode = EAudioToolkitGridDivideMode::MidSplit;
 	constexpr int32 NumDivisions = 2;
+	constexpr int32 NumMinorDivisions = 0;
+	constexpr int32 MaxMinorDivisions = 10;
 
 	inline FSlateColor GetDefaultGridColor()
 	{
 		return FStyleColors::White25;
+	}
+
+	inline FSlateColor GetDefaultMinorGridColor()
+	{
+		return FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.08f));
 	}
 
 	inline FVector2D GetDefaultDesiredSize()
@@ -47,11 +54,13 @@ namespace UE::Audio::WidgetToolkit
 		TAttribute<FSlateColor> GridColor = AxisGridWidgetSettingsDefaults::GetDefaultGridColor();
 		TAttribute<float> GridThickness = AxisGridWidgetSettingsDefaults::GridThickness;
 		TAttribute<FVector2D> DesiredSize = AxisGridWidgetSettingsDefaults::GetDefaultDesiredSize();
+		TAttribute<FSlateColor> MinorGridColor = AxisGridWidgetSettingsDefaults::GetDefaultMinorGridColor();
 
 		// Behavior
 		TAttribute<TEnumAsByte<EOrientation>> Orientation;
 		EAudioToolkitGridDivideMode DivideMode = AxisGridWidgetSettingsDefaults::DivideMode;
 		int32 NumDivisions = AxisGridWidgetSettingsDefaults::NumDivisions;
+		int32 NumMinorDivisions = AxisGridWidgetSettingsDefaults::NumMinorDivisions;
 	};
 }
 
@@ -66,7 +75,7 @@ struct FAudioToolkitAxisGridWidgetSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style")
 	FSlateColor GridColor = UE::Audio::WidgetToolkit::AxisGridWidgetSettingsDefaults::GetDefaultGridColor();
 
-	// Thickness of the grid lines, in slate units.
+	// Thickness of the grid lines, in screen pixels at any DPI scale, rounded to a whole number (at least one).
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style")
 	float GridThickness = UE::Audio::WidgetToolkit::AxisGridWidgetSettingsDefaults::GridThickness;
 
@@ -85,4 +94,13 @@ struct FAudioToolkitAxisGridWidgetSettings
 	// Even split: number of segments. Mid split: subdivision depth.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Behavior", meta = (ClampMin = "1", ClampMax = "8"))
 	int32 NumDivisions = UE::Audio::WidgetToolkit::AxisGridWidgetSettingsDefaults::NumDivisions;
+
+	// Minor segments per gap between lines, drawn fainter and carried on past the outer lines; 0 or 1 for none. Minor lines
+	// too dense to tell apart are left out, and a grid needs at least two lines to have a gap, so one with fewer has none.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Behavior", meta = (ClampMin = "0", ClampMax = "10"))
+	int32 NumMinorDivisions = UE::Audio::WidgetToolkit::AxisGridWidgetSettingsDefaults::NumMinorDivisions;
+
+	// Color of the minor lines.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style")
+	FSlateColor MinorGridColor = UE::Audio::WidgetToolkit::AxisGridWidgetSettingsDefaults::GetDefaultMinorGridColor();
 };

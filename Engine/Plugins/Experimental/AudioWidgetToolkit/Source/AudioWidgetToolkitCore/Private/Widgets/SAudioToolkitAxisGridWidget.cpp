@@ -11,6 +11,9 @@ namespace UE::Audio::WidgetToolkit
 {
 	namespace AudioToolkitAxisGridWidgetPrivate
 	{
+		// Minor lines closer than this, in slate units, are left out; denser ones only brighten the grid.
+		constexpr float MinMinorLineSpacing = 3.0f;
+
 		// Returns the normalized positions (0..1, excluding the edges) of the division lines.
 		TArray<float> GenerateDivisionRatios(const EAudioToolkitGridDivideMode InDivideMode, const int32 InNumDivisions)
 		{
@@ -45,6 +48,11 @@ namespace UE::Audio::WidgetToolkit
 		Settings.Orientation = InArgs._Orientation;
 		Settings.DivideMode = InArgs._DivideMode;
 		Settings.NumDivisions = InArgs._NumDivisions;
+		Settings.MinorGridColor = InArgs._MinorGridColor;
+		Settings.NumMinorDivisions = InArgs._NumMinorDivisions;
+
+		AuthoredGridColor = Settings.GridColor.Get();
+		AuthoredGridThickness = GetGridThickness();
 
 		RebuildDivisionRatios();
 	}
@@ -54,11 +62,13 @@ namespace UE::Audio::WidgetToolkit
 		if (!Settings.GridColor.IsBound())
 		{
 			Settings.GridColor = InSettings.GridColor;
+			AuthoredGridColor = InSettings.GridColor;
 		}
 
 		if (!Settings.GridThickness.IsBound())
 		{
 			Settings.GridThickness = InSettings.GridThickness;
+			AuthoredGridThickness = InSettings.GridThickness;
 		}
 		
 		if (!Settings.DesiredSize.IsBound())
@@ -71,15 +81,21 @@ namespace UE::Audio::WidgetToolkit
 			Settings.Orientation = InSettings.Orientation;
 		}
 
+		if (!Settings.MinorGridColor.IsBound())
+		{
+			Settings.MinorGridColor = InSettings.MinorGridColor;
+		}
+
 		Settings.DivideMode = InSettings.DivideMode;
 		Settings.NumDivisions = InSettings.NumDivisions;
+		Settings.NumMinorDivisions = InSettings.NumMinorDivisions;
 
 		RebuildDivisionRatios();
 
 		Invalidate(EInvalidateWidgetReason::Layout | EInvalidateWidgetReason::Paint);
 	}
 
-	void SAudioToolkitAxisGridWidget::AddContextMenuEntries(FMenuBuilder& OutMenuBuilder)
+	void SAudioToolkitAxisGridWidget::AddContextMenuEntries(FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout)
 	{
 		using namespace MenuEntryHelpers;
 
@@ -90,7 +106,9 @@ namespace UE::Audio::WidgetToolkit
 				TAttribute<FLinearColor>::CreateSP(this, &SAudioToolkitAxisGridWidget::GetGridLinearColor),
 				FOnLinearColorValueChanged::CreateSP(this, &SAudioToolkitAxisGridWidget::HandleGridColorChanged),
 				AsShared(),
-				OutMenuBuilder
+				OutMenuBuilder,
+				InLayout,
+				MakeResetValue<FLinearColor>(this, [this]() { return AuthoredGridColor.GetSpecifiedColor(); })
 			);
 		}
 
@@ -98,14 +116,16 @@ namespace UE::Audio::WidgetToolkit
 		{
 			FAudioToolkitSpinBoxMenuEntryParams SpinBoxParams;
 			SpinBoxParams.Label = LOCTEXT("GridThicknessLabel", "Grid Thickness");
-			SpinBoxParams.MinValue = 0.1f;
+			// Lines draw a whole number of pixels thick, so the row steps in pixels.
+			SpinBoxParams.MinValue = 1.0f;
 			SpinBoxParams.MaxValue = 10.0f;
-			SpinBoxParams.Delta = 0.1f;
-			SpinBoxParams.FractionalDigits = 1;
-			SpinBoxParams.Value = Settings.GridThickness.Get();
+			SpinBoxParams.Delta = 1.0f;
+			SpinBoxParams.FractionalDigits = 0;
+			SpinBoxParams.Value = TAttribute<float>::CreateSP(this, &SAudioToolkitAxisGridWidget::GetGridThickness);
 			SpinBoxParams.OnValueChanged = SSpinBox<float>::FOnValueChanged::CreateSP(this, &SAudioToolkitAxisGridWidget::HandleGridThicknessChanged);
+			SpinBoxParams.ResetValue = MakeResetValue<float>(this, [this]() { return AuthoredGridThickness; });
 
-			AddSpinBoxMenuEntry(SpinBoxParams, OutMenuBuilder);
+			AddSpinBoxMenuEntry(SpinBoxParams, OutMenuBuilder, InLayout);
 		}
 	}
 
@@ -119,9 +139,17 @@ namespace UE::Audio::WidgetToolkit
 		return Settings.GridThickness.Get();
 	}
 
+	void SAudioToolkitAxisGridWidget::SetLineSource(FAudioToolkitGridLineSource InLineSource)
+	{
+		LineSource = MoveTemp(InLineSource);
+
+		Invalidate(EInvalidateWidgetReason::Paint | EInvalidateWidgetReason::Volatility);
+	}
+
 	void SAudioToolkitAxisGridWidget::HandleGridColorChanged(const FLinearColor InNewColor)
 	{
-		Settings.GridColor = FSlateColor(InNewColor);
+		// A reset commits the authored color resolved; restoring the authored FSlateColor keeps its theme or foreground rule.
+		Settings.GridColor = InNewColor == AuthoredGridColor.GetSpecifiedColor() ? AuthoredGridColor : FSlateColor(InNewColor);
 
 		Invalidate(EInvalidateWidgetReason::Paint);
 	}
@@ -154,19 +182,56 @@ namespace UE::Audio::WidgetToolkit
 			|| Settings.GridColor.IsBound()
 			|| Settings.GridThickness.IsBound()
 			|| Settings.DesiredSize.IsBound()
-			|| Settings.Orientation.IsBound();
+			|| Settings.Orientation.IsBound()
+			|| Settings.MinorGridColor.IsBound()
+			// A line source can follow state the grid cannot see, such as a ruler's hashes.
+			|| static_cast<bool>(LineSource);
 	}
 
 	int32 SAudioToolkitAxisGridWidget::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const
 	{
 		const FVector2f LocalSize = FVector2f(InAllottedGeometry.GetLocalSize());
-		const FLinearColor GridColor = InWidgetStyle.GetColorAndOpacityTint() * Settings.GridColor.Get().GetColor(InWidgetStyle);
 		const ESlateDrawEffect DrawEffects = ShouldBeEnabled(bInParentEnabled) ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 		const bool bHorizontal = Settings.Orientation.Get() == Orient_Horizontal;
 
+		const float Length = bHorizontal ? LocalSize.X : LocalSize.Y;
+		const TArray<float>* MajorRatios = &DivisionRatios;
+
+		if (LineSource)
+		{
+			SourceRatios.Reset();
+			LineSource(Length, SourceRatios);
+
+			// Lines outside the widget are not drawn, and a non-finite ratio would run the minor lines' steps unbounded.
+			SourceRatios.RemoveAllSwap([](const float InRatio) { return !FMath::IsFinite(InRatio) || InRatio < 0.0f || InRatio > 1.0f; });
+			SourceRatios.Sort();
+
+			MajorRatios = &SourceRatios;
+		}
+
+		const float MinMinorGap = Length > 0.0f ? AudioToolkitAxisGridWidgetPrivate::MinMinorLineSpacing / Length : 1.0f;
+		AxisGridUtils::BuildMinorRatios(*MajorRatios, Settings.NumMinorDivisions, MinMinorGap, MinorRatios);
+
+		// Minor lines first, so the major lines draw over them.
+		DrawLines(MinorRatios, InAllottedGeometry, OutDrawElements, InLayerId, DrawEffects, InWidgetStyle.GetColorAndOpacityTint() * Settings.MinorGridColor.Get().GetColor(InWidgetStyle));
+		DrawLines(*MajorRatios, InAllottedGeometry, OutDrawElements, InLayerId, DrawEffects, InWidgetStyle.GetColorAndOpacityTint() * Settings.GridColor.Get().GetColor(InWidgetStyle));
+
+		return InLayerId;
+	}
+
+	void SAudioToolkitAxisGridWidget::DrawLines(const TArray<float>& InRatios, const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId, ESlateDrawEffect InDrawEffects, const FLinearColor& InColor) const
+	{
+		const FVector2f LocalSize = FVector2f(InAllottedGeometry.GetLocalSize());
+		const bool bHorizontal = Settings.Orientation.Get() == Orient_Horizontal;
+
+		// Line thickness is in screen pixels, so lines keep their width at any DPI scale. Without anti-aliasing the edges snap
+		// to pixels, so a fractional thickness would draw some lines one pixel wider than others, or not at all; a whole
+		// number of pixels, at least one, keeps every line the same width.
+		const float PixelThickness = FMath::Max(FMath::RoundToFloat(Settings.GridThickness.Get()), 1.0f);
+
 		LinePoints.SetNum(2);
 
-		for (const float Ratio : DivisionRatios)
+		for (const float Ratio : InRatios)
 		{
 			if (bHorizontal)
 			{
@@ -181,19 +246,18 @@ namespace UE::Audio::WidgetToolkit
 				LinePoints[1] = FVector2f(LocalSize.X, Y);
 			}
 
+			// Axis-aligned lines stay crisp without anti-aliasing, which would blur a thin line over two pixels.
 			FSlateDrawElement::MakeLines(
 				OutDrawElements,
 				InLayerId,
 				InAllottedGeometry.ToPaintGeometry(),
 				LinePoints,
-				DrawEffects,
-				GridColor,
-				true,
-				Settings.GridThickness.Get()
+				InDrawEffects,
+				InColor,
+				false,
+				PixelThickness
 			);
 		}
-
-		return InLayerId;
 	}
 }
 
