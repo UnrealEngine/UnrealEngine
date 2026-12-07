@@ -11,6 +11,7 @@
 #include "IEditorAccount.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "PluginBlueprintLibrary.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
@@ -115,22 +116,21 @@ namespace UE::ArtifactInstaller::Private
 		return Subsystem;
 	}
 
-	bool LoadRequirements(const FArtifactInstallOptions& Options, TArray<FArtifactManifestEntry>& Files, FText& Error)
+	const UArtifactManifest* LoadManifest(const FArtifactInstallOptions& InOptions, FText& OutError)
 	{
-		UArtifactManifest* Manifest = LoadObject<UArtifactManifest>(nullptr, *Options.ManifestPath);
+		const UArtifactManifest* Manifest = LoadObject<UArtifactManifest>(nullptr, *InOptions.ManifestPath);
 		if (!Manifest)
 		{
-			Error = FText::Format(LOCTEXT("ManifestMissing", "The manifest for {0} is missing: {1}."), Options.DisplayName, FText::FromString(Options.ManifestPath));
-			return false;
+			OutError = FText::Format(LOCTEXT("ManifestMissing", "The manifest for {0} is missing: {1}."), InOptions.DisplayName, FText::FromString(InOptions.ManifestPath));
+			return nullptr;
 		}
 		TArray<FString> Errors;
 		if (!Manifest->Validate(Errors, true))
 		{
-			Error = FText::FromString(FString::Join(Errors, TEXT("\n")));
-			return false;
+			OutError = FText::FromString(FString::Join(Errors, TEXT("\n")));
+			return nullptr;
 		}
-		Files = Manifest->Entries;
-		return true;
+		return Manifest;
 	}
 
 	bool LocalPath(const FArtifactManifestEntry& File, FString& Filename, FText& Error)
@@ -293,9 +293,10 @@ void FArtifactInstaller::Shutdown()
 bool FArtifactInstaller::CheckLocalFiles(const FArtifactInstallOptions& Options, FText& OutError) const
 {
 	check(IsInGameThread());
-	TArray<FArtifactManifestEntry> Files;
 	if (bShutdown) { OutError = LOCTEXT("Shutdown", "The installer has shut down."); return false; }
-	if (!LoadRequirements(Options, Files, OutError)) { return false; }
+	const UArtifactManifest* Manifest = LoadManifest(Options, OutError);
+	if (!Manifest) { return false; }
+	const TArray<FArtifactManifestEntry> Files = Manifest->Entries;
 	UArtifactDownloaderSubsystem* Subsystem = GetSubsystem(OutError);
 	if (!Subsystem) { return false; }
 	for (const FArtifactManifestEntry& File : Files)
@@ -438,7 +439,13 @@ void FArtifactInstallRequest::Start()
 	}
 	Owner.ActiveRequest = KeepAlive;
 	FText Error;
-	if (!LoadRequirements(Options, Files, Error)) { Finish(false, Error); return; }
+	const UArtifactManifest* Manifest = LoadManifest(Options, Error);
+	if (!Manifest) { Finish(false, Error); return; }
+	Files = Manifest->Entries;
+	if (!UPluginBlueprintLibrary::GetPluginNameForObjectPath(FSoftObjectPath(Manifest), CallingPluginName))
+	{
+		CallingPluginName = TEXT("Unknown");
+	}
 	Subsystem = GetSubsystem(Error);
 	if (!Subsystem.IsValid()) { Finish(false, Error); return; }
 	Notify();
@@ -700,7 +707,7 @@ void FArtifactInstallRequest::DownloadNext()
 	Request.ItemId = File.ItemId;
 	Request.Version = File.Version;
 	if (!TargetPath(File, Request.TargetPath, Error)) { Finish(false, Error); return; }
-	Request.PluginName = Options.PluginName;
+	Request.PluginName = CallingPluginName;
 	for (int32 Index : FileAgreementIndices[NextFile])
 	{
 		const FArtifactAgreement& Agreement = Progress.Agreements[Index];

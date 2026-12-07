@@ -27,9 +27,6 @@ struct FArtifactInstallOptions
 
 	/** Name of the content as it should appear in status messages, for example "sample assets". */
 	FText DisplayName;
-
-	/** Nonempty caller name sent to the service when downloading. It does not select the destination mount. */
-	FString PluginName;
 };
 
 /** What a request is doing or waiting for. Ready, Cancelled, and Failed are terminal. */
@@ -232,6 +229,7 @@ private:
 	FOnComplete OnComplete;
 	TWeakObjectPtr<UArtifactDownloaderSubsystem> Subsystem;
 	TSharedPtr<FArtifactRequestHandle> Handle;
+	FString CallingPluginName;
 	TArray<FArtifactManifestEntry> Files;
 	TArray<int32> MissingFiles;
 	TArray<TArray<int32>> FileAgreementIndices;

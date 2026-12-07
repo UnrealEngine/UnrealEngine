@@ -50,9 +50,9 @@ namespace
 		FSimpleMulticastDelegate Changed;
 	};
 
-	TStrongObjectPtr<UArtifactManifest> MakeTransientManifest(const FString& Id)
+	TStrongObjectPtr<UArtifactManifest> MakeTransientManifest(const FString& InId, const TCHAR* InMount = TEXT("Game"))
 	{
-		UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Game/ArtifactInstallerTest_%s"), *Id));
+		UPackage* Package = CreatePackage(*FString::Printf(TEXT("/%s/ArtifactInstallerTest_%s"), InMount, *InId));
 		Package->SetFlags(RF_Transient);
 		return TStrongObjectPtr<UArtifactManifest>(NewObject<UArtifactManifest>(Package, TEXT("Manifest"), RF_Transient));
 	}
@@ -200,6 +200,35 @@ void FArtifactInstallerWizardSpec::Define()
 			}, Destinations);
 		TestTrue(TEXT("Later volume probe failure is reported"), ProbeFailure.IsSet() && ProbeFailure->bProbeFailed);
 		TestTrue(TEXT("Later volume probe failure leaves no destinations"), Destinations.IsEmpty());
+	});
+
+	It(TEXT("attributes downloads to the manifest's plugin or Unknown for project content"), [this]()
+	{
+		FArtifactInstaller& Installer = FArtifactInstaller::Get();
+		if (!TestFalse(TEXT("No other install is active"), Installer.HasActiveRequest())) { return; }
+
+		const auto CheckAttribution = [this, &Installer](const TCHAR* InMount, const TCHAR* InExpectedPlugin)
+		{
+			const FString Id = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+			const TStrongObjectPtr<UArtifactManifest> Manifest = MakeTransientManifest(Id, InMount);
+			FArtifactManifestEntry& File = Manifest->Entries.AddDefaulted_GetRef();
+			File.ItemId = TEXT("attribution-fixture-") + Id;
+			File.Version = TEXT("1.0.0");
+			File.DestinationPath = FString::Printf(TEXT("/Game/ArtifactInstallerTest_%s/payload.bin"), *Id);
+
+			FArtifactInstallOptions Options;
+			Options.ManifestPath = Manifest->GetPathName();
+			TSharedPtr<FArtifactInstallRequest> Request;
+			Request = Installer.CreateRequest(MoveTemp(Options), [&Request](const FArtifactInstallStatus&)
+			{
+				// Stop before any service request.
+				Request->Cancel();
+			}, {});
+			Request->Start();
+			TestEqualSensitive(FString::Printf(TEXT("Download attribution for /%s"), InMount), Request->CallingPluginName, FString(InExpectedPlugin));
+		};
+		CheckAttribution(TEXT("MetaHumanSDK"), TEXT("MetaHumanSDK"));
+		CheckAttribution(TEXT("Game"), TEXT("Unknown"));
 	});
 
 	It(TEXT("fails an invalid local manifest without publishing wizard files"), [this]()
