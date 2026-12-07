@@ -1917,6 +1917,9 @@ namespace AutomationTool
 		/// assigner. -PreStaged skips the chunk assignment, and -CookOnTheFly, -SkipPak and -SkipIoStore keep staging from
 		/// loading the cook's Zen package store, which the chunk assigner reads.
 		/// </summary>
+		/// <param name="OpName">The -ChunkAssignmentOpName value. Empty or ChunkAssignment selects the default op.</param>
+		/// <param name="StopAfterChunkAssignment">Whether -StopAfterChunkAssignment is set. A named op requires it.</param>
+		/// <param name="PreStaged">Whether -PreStaged is set. A named op cannot run with it as it would skip assignment.</param>
 		/// <param name="StagedPlatformCount">Client platforms (unless -NoClient) plus server platforms (with -Server).</param>
 		/// <param name="PackageStoreSkipFlag">The flag that keeps staging from loading the Zen package store, or null.</param>
 		/// <param name="RunsStageStep">The run has the stage or pak step, where the chunk assigner runs.</param>
