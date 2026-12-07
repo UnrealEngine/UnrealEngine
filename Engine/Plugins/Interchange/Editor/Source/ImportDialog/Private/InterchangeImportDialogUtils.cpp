@@ -148,7 +148,7 @@ namespace UE::Interchange::ImportDialog
 		return false;
 	}
 
-	TSharedPtr<IDetailsView> FSectionHelper::CreateDetailView(bool bShowScrollBar)
+	TSharedPtr<IDetailsView> FSectionHelper::CreateDetailView(bool bShowScrollBar, FName ViewIdentifier)
 	{
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		FDetailsViewArgs DetailsViewArgs;
@@ -162,6 +162,11 @@ namespace UE::Interchange::ImportDialog
 		DetailsViewArgs.bShowHiddenPropertiesWhilePlayingOption = false;
 		DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 		DetailsViewArgs.bShowScrollBar = bShowScrollBar;
+		if (!ViewIdentifier.IsNone())
+		{
+			DetailsViewArgs.ViewIdentifier = ViewIdentifier;
+			DetailsViewArgs.ExpansionPersistenceMethod = FDetailsViewArgs::EExpansionPersistenceMethod::PersistentPerViewIdentifier;
+		}
 		// Classic style: no space between the top-level categories, so the sections stack without a gap.
 		DetailsViewArgs.StyleKey = MakeShared<FDetailsViewStyleKey>(FDetailsViewStyleKeys::Classic());
 

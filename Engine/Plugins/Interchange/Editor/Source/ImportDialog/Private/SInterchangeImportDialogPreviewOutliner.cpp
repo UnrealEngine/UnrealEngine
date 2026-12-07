@@ -11,6 +11,8 @@
 #include "Nodes/InterchangeFactoryBaseNode.h"
 
 #include "Animation/Skeleton.h"
+#include "CoreGlobals.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Styling/SlateIconFinder.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -23,6 +25,24 @@ namespace UE::Interchange::ImportDialog
 	const FSceneOutlinerTreeItemType FGraphNodeTreeItem::Type(&ISceneOutlinerTreeItem::Type);
 
 	static const FString AssetNodeTypeKey("___AssetNodeType___");
+
+	namespace AssetTypeExpansion
+	{
+		// The asset-type rows are rebuilt on every import, their expansion is kept in the user's settings to outlive the dialog
+		static const TCHAR* ConfigSection = TEXT("InterchangeImportDialogAssetTypeExpansion");
+
+		static bool IsExpanded(const UClass& AssetClass, bool bDefaultExpanded)
+		{
+			bool bIsExpanded = bDefaultExpanded;
+			GConfig->GetBool(ConfigSection, *AssetClass.GetPathName(), bIsExpanded, GEditorPerProjectIni);
+			return bIsExpanded;
+		}
+
+		static void SetExpanded(const UClass& AssetClass, bool bIsExpanded)
+		{
+			GConfig->SetBool(ConfigSection, *AssetClass.GetPathName(), bIsExpanded, GEditorPerProjectIni);
+		}
+	}
 
 	const FSlateBrush* GetIconBrushFromObjectClass(UClass* ObjectClass)
 	{
@@ -47,6 +67,7 @@ namespace UE::Interchange::ImportDialog
 				if (FactoryNode->HasAttribute(UE::Interchange::FAttributeKey(AssetNodeTypeKey)))
 				{
 					AssetTypeClass = ObjectClass;
+					Flags.bIsExpanded = AssetTypeExpansion::IsExpanded(*AssetTypeClass, Flags.bIsExpanded);
 				}
 			}
 			else
@@ -55,6 +76,14 @@ namespace UE::Interchange::ImportDialog
 			}
 
 			bCanInteract = true;
+		}
+	}
+
+	void FGraphNodeTreeItem::OnExpansionChanged()
+	{
+		if (AssetTypeClass)
+		{
+			AssetTypeExpansion::SetExpanded(*AssetTypeClass, Flags.bIsExpanded);
 		}
 	}
 

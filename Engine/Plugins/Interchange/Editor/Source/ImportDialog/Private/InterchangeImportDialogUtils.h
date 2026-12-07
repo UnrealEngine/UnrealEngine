@@ -57,7 +57,11 @@ namespace UE::Interchange::ImportDialog
 		static bool GetAllowedCategoryListFromClass(UClass* AssetClass, TSet<FName>& OutAllowedCategoryList);
 		static void LoadSettings();
 
-		static TSharedPtr<IDetailsView> CreateDetailView(bool bShowScrollBar = true);
+		/**
+		 * @param ViewIdentifier When set, the view saves the expansion of its categories under its own key, rather than under the
+		 *                       key every details view showing the same class shares.
+		 */
+		static TSharedPtr<IDetailsView> CreateDetailView(bool bShowScrollBar = true, FName ViewIdentifier = NAME_None);
 
 		/**
 		 * Sets every pipeline flag tagged ImportDialogAssetTypeEnable that covers AssetClass.

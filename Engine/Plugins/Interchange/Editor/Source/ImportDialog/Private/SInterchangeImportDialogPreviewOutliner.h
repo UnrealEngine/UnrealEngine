@@ -34,6 +34,8 @@ namespace UE::Interchange::ImportDialog
 		virtual FSceneOutlinerTreeItemID GetID() const override { return FSceneOutlinerTreeItemID(Node.Get()); }
 		virtual FString GetDisplayString() const override;
 		virtual bool CanInteract() const override { return bCanInteract; }
+		/** Saves the expansion of an asset-type row, so that the next import opens it the same way. */
+		virtual void OnExpansionChanged() override;
 
 		void SetObjectClass(UClass* ObjectClass);
 		bool IsSkipped() const;

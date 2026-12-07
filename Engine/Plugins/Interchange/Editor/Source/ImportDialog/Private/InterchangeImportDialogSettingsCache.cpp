@@ -14,12 +14,14 @@
 #include "Misc/Char.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FeedbackContext.h"
+#include "Misc/ReverseIterate.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/Class.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/UnrealType.h"
 
-namespace UE::Interchange::ImportDialog::Private
+namespace
 {
 	constexpr const TCHAR* TranslatorSettingsKey = TEXT("TranslatorSettings");
 	constexpr const TCHAR* PipelineKeyPrefix = TEXT("Pipeline__");
@@ -125,12 +127,143 @@ namespace UE::Interchange::ImportDialog::Private
 			GConfig->RemoveKeyFromSection(*SectionName, CachedKey, ConfigFilename);
 		}
 	}
+
+	/**
+	 * Preset's properties that the dialog must not cache. Saved from a pipeline before the cache is applied and restored after it:
+	 * The properties states (i.e: lock/visibility) of the pipeline and its sub-pipelines always have precedency over the cache.
+	 * Saved directly from the pipeline to avoid a duplication that would otherwise resets a value or remaps an object reference.
+	 */
+	class FPresetPropertiesStates
+	{
+	public:
+		explicit FPresetPropertiesStates(UInterchangePipelineBase& Pipeline) : bIsReimportContext(Pipeline.IsReimportContext())
+		{
+			VisitPresetStatesProperties(Pipeline, [this](UObject& Owner, const FProperty& Property)
+			{
+				void* Value = Property.AllocateAndInitializeValue();
+				Property.CopyCompleteValue(Value, Property.ContainerPtrToValuePtr<void>(&Owner));
+				SavedValues.Add({ &Property, Value });
+			});
+		}
+
+		~FPresetPropertiesStates()
+		{
+			for (const FSavedValue& SavedValue : SavedValues)
+			{
+				SavedValue.Property->DestroyAndFreeValue(SavedValue.Value);
+			}
+		}
+
+		UE_NONCOPYABLE(FPresetPropertiesStates);
+
+		/**
+		 * Restores the saved values on the pipeline.
+		 * The states are restored before the properties they cover are looked at,
+		 * so the same properties are visited during saving, unless the cache changed which sub-pipelines Pipeline holds.
+		 * @return Whether every saved value was put back.
+		 */
+		bool Restore(UInterchangePipelineBase& Pipeline) const
+		{
+			int32 ValueIndex = 0;
+			bool bLayoutMatches = true;
+			VisitPresetStatesProperties(Pipeline, [this, &ValueIndex, &bLayoutMatches](UObject& Owner, const FProperty& Property)
+			{
+				if (!bLayoutMatches || !SavedValues.IsValidIndex(ValueIndex) || SavedValues[ValueIndex].Property != &Property)
+				{
+					bLayoutMatches = false;
+					return;
+				}
+
+				Property.CopyCompleteValue(Property.ContainerPtrToValuePtr<void>(&Owner), SavedValues[ValueIndex].Value);
+				++ValueIndex;
+			});
+
+			return bLayoutMatches && ValueIndex == SavedValues.Num();
+		}
+
+	private:
+		struct FSavedValue
+		{
+			const FProperty* Property = nullptr;
+			void* Value = nullptr;
+		};
+
+		void VisitPresetStatesProperties(UInterchangePipelineBase& Pipeline, TFunctionRef<void(UObject& Owner, const FProperty& Property)> Visitor) const
+		{
+			TArray<const UInterchangePipelineBase*> PipelineStates;
+			TSet<const UObject*> VisitedObjects;
+			VisitPresetStatesProperties(&Pipeline, PipelineStates, VisitedObjects, Visitor);
+		}
+
+		/** PipelineStates is the chain of pipelines from the top-level pipeline down to Object, as the states of a sub-pipeline's properties are kept by the pipelines owning it. */
+		void VisitPresetStatesProperties(UObject* Object, TArray<const UInterchangePipelineBase*>& PipelineStates, TSet<const UObject*>& VisitedObjects, TFunctionRef<void(UObject& Owner, const FProperty& Property)> Visitor) const
+		{
+			if (!Object || VisitedObjects.Contains(Object))
+			{
+				return;
+			}
+
+			VisitedObjects.Add(Object);
+
+			const FName PropertiesStatesName = UInterchangePipelineBase::GetPropertiesStatesPropertyName();
+
+			const UInterchangePipelineBase* ObjectPipeline = Cast<UInterchangePipelineBase>(Object);
+			if (ObjectPipeline)
+			{
+				if (const FProperty* StatesProperty = UInterchangePipelineBase::StaticClass()->FindPropertyByName(PropertiesStatesName))
+				{
+					Visitor(*Object, *StatesProperty);
+				}
+				PipelineStates.Push(ObjectPipeline);
+			}
+
+			for (TFieldIterator<FProperty> PropertyIt(Object->GetClass()); PropertyIt; ++PropertyIt)
+			{
+				const FProperty* Property = *PropertyIt;
+				if (Property->GetFName() == PropertiesStatesName)
+				{
+					continue;
+				}
+
+				if (Property->HasAnyPropertyFlags(CPF_InstancedReference))
+				{
+					if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+					{
+						VisitPresetStatesProperties(ObjectProperty->GetObjectPropertyValue_InContainer(Object), PipelineStates, VisitedObjects, Visitor);
+						continue;
+					}
+				}
+
+				const FName PropertyPath(Property->GetPathName());
+				for (const UInterchangePipelineBase* PipelineState : ReverseIterate(PipelineStates))
+				{
+					if (const FInterchangePipelinePropertyStates* PropertyStates = PipelineState->GetPropertyStates(PropertyPath))
+					{
+						constexpr bool bIsShowEssentials = false;
+						if (PropertyStates->IsPropertyLocked() || !PropertyStates->IsPropertyVisible(bIsReimportContext, bIsShowEssentials))
+						{
+							Visitor(*Object, *Property);
+						}
+						break;
+					}
+				}
+			}
+
+			if (ObjectPipeline)
+			{
+				PipelineStates.Pop();
+			}
+		}
+
+	private:
+		TArray<FSavedValue> SavedValues;
+		bool bIsReimportContext = false;
+	};
 }
 
 void FInterchangeImportDialogSettingsCache::Save(const FSoftObjectPath& SourcePresetPath, const UInterchangeImportPresetAsset& PresetAsset, const TArray<TObjectPtr<UInterchangePipelineBase>>& Pipelines)
 {
 	using namespace UE::Interchange;
-	using namespace UE::Interchange::ImportDialog::Private;
 
 	const FString ConfigFilename = GetConfigFilename();
 	const FString SectionName = GetSectionName(PresetAsset, SourcePresetPath);
@@ -187,7 +320,6 @@ void FInterchangeImportDialogSettingsCache::Save(const FSoftObjectPath& SourcePr
 bool FInterchangeImportDialogSettingsCache::Restore(const FSoftObjectPath& SourcePresetPath, UInterchangeImportPresetAsset& PresetAsset, const TArray<TObjectPtr<UInterchangePipelineBase>>& Pipelines)
 {
 	using namespace UE::Interchange;
-	using namespace UE::Interchange::ImportDialog::Private;
 
 	const FString ConfigFilename = GetConfigFilename();
 	const FString SectionName = GetSectionName(PresetAsset, SourcePresetPath);
@@ -218,9 +350,23 @@ bool FInterchangeImportDialogSettingsCache::Restore(const FSoftObjectPath& Sourc
 	{
 		if (Pipeline && GetCachedValue(SectionName, GetPipelineKey(*Pipeline, StackIndex), ConfigFilename, CachedValue))
 		{
-			if (!FPresetAssetUtilities::PipelineToString(Pipeline.Get(), CurrentValue) || CurrentValue != CachedValue)
+			const bool bHasCurrentValue = FPresetAssetUtilities::PipelineToString(Pipeline.Get(), CurrentValue);
+			if (!bHasCurrentValue || CurrentValue != CachedValue)
 			{
-				bRestoredAnySetting |= FPresetAssetUtilities::PipelineFromString(CachedValue, Pipeline.Get());
+				const FPresetPropertiesStates PresetStates(*Pipeline);
+
+				if (FPresetAssetUtilities::PipelineFromString(CachedValue, Pipeline.Get()))
+				{
+					// A cache that changed the pipeline's sub-pipelines cannot be told apart from the preset's locked or hidden values, so the preset is kept as a whole
+					if (!PresetStates.Restore(*Pipeline) && bHasCurrentValue)
+					{
+						FPresetAssetUtilities::PipelineFromString(CurrentValue, Pipeline.Get());
+					}
+
+					// The cache may only have differed in what was put back, then the preset is not modified
+					FString RestoredValue;
+					bRestoredAnySetting |= !bHasCurrentValue || !FPresetAssetUtilities::PipelineToString(Pipeline.Get(), RestoredValue) || RestoredValue != CurrentValue;
+				}
 			}
 		}
 		++StackIndex;
@@ -260,8 +406,6 @@ bool FInterchangeImportDialogSettingsCache::Restore(const FSoftObjectPath& Sourc
 
 void FInterchangeImportDialogSettingsCache::Clear(const FSoftObjectPath& SourcePresetPath, const UInterchangeImportPresetAsset& PresetAsset)
 {
-	using namespace UE::Interchange::ImportDialog::Private;
-
 	const FString ConfigFilename = GetConfigFilename();
 	const FString SectionName = GetSectionName(PresetAsset, SourcePresetPath);
 

@@ -55,12 +55,13 @@ namespace UE::Interchange::ImportDialog
 						continue;
 					}
 
-					SourceCategory.HeaderContent(
-						SNew(STextBlock)
+					SourceCategory
+						.InitiallyCollapsed(true)
+						.HeaderContent(
+							SNew(STextBlock)
 							.Text(FText::Format(NSLOCTEXT("TranslatorSection", "TranslatorSection_CategoryName", "{0} Settings"), SourceCategory.GetDisplayName()))
 							.Font(FInterchangeImportDialogStyle::Get().GetFontStyle("FontStyle.NormalBoldFont")),
-						/*bWholeRowContent = */true
-					);
+							/*bWholeRowContent*/ true);
 				}
 			}
 		}
@@ -79,7 +80,7 @@ namespace UE::Interchange::ImportDialog
 			return;
 		}
 		
-		TranslatorSettingsDetailsView = FSectionHelper::CreateDetailView(/*bShowScrollBar = */false);
+		TranslatorSettingsDetailsView = FSectionHelper::CreateDetailView(/*bShowScrollBar = */false, TEXT("InterchangeImportDialog.TranslatorSection"));
 		TranslatorSettingsDetailsView->SetVisibility(TAttribute<EVisibility>::CreateSP(this, &SInterchangeImportDialogTranslatorSection::GetDetailsViewVisibility));
 
 		TranslatorSettingsDetailsView->OnFinishedChangingProperties().AddLambda([this](const FPropertyChangedEvent& PropertyChangedEvent)

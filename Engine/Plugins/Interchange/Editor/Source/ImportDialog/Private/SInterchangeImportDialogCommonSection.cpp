@@ -44,12 +44,13 @@ namespace UE::Interchange::ImportDialog
 			const FName ParentCategoryName = FObjectEditorUtils::GetCategoryFName(PipelinesHandle->GetProperty());
 			IDetailCategoryBuilder& ParentCategory = DetailBuilder.EditCategory(ParentCategoryName);
 
-			ParentCategory.HeaderContent(
-				SNew(STextBlock)
-				.Text(ParentCategory.GetDisplayName())
-				.Font(FInterchangeImportDialogStyle::Get().GetFontStyle("FontStyle.NormalBoldFont")),
-				/*bWholeRowContent = */true
-			);
+			ParentCategory
+				.InitiallyCollapsed(true)
+				.HeaderContent(
+					SNew(STextBlock)
+					.Text(ParentCategory.GetDisplayName())
+					.Font(FInterchangeImportDialogStyle::Get().GetFontStyle("FontStyle.NormalBoldFont")),
+					/*bWholeRowContent*/ true);
 
 			AddPipelineCategoryGroups(DetailBuilder, ParentCategory);
 		}
@@ -157,7 +158,7 @@ namespace UE::Interchange::ImportDialog
 			return;
 		}
 
-		PipelineObjectsDetailsView = FSectionHelper::CreateDetailView(/*bShowScrollBar = */false);
+		PipelineObjectsDetailsView = FSectionHelper::CreateDetailView(/*bShowScrollBar = */false, TEXT("InterchangeImportDialog.CommonSection"));
 
 		PipelineObjectsDetailsView->OnFinishedChangingProperties().AddLambda([this](const FPropertyChangedEvent& PropertyChangedEvent)
 			{
