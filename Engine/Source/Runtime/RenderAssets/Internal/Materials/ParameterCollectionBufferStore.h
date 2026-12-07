@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	ParameterCollectionBufferStore.h: Engine-internal storage for Material
-	Parameter Collection uniform buffers.
+	ParameterCollectionBufferStore.h: storage for Material Parameter Collection
+	uniform buffers.
 =============================================================================*/
 
 #pragma once
@@ -11,6 +11,8 @@
 #include "HAL/CriticalSection.h"
 #include "Misc/Guid.h"
 #include "RHI.h"
+
+#define UE_API RENDERASSETS_API
 
 /**
  * Reference-countable store of shared Material Parameter Collection uniform buffers, keyed by collection
@@ -36,23 +38,23 @@ class FMaterialParameterCollectionBufferStore
 {
 public:
 	/** Create the buffer for Id if absent (stable identity), else update its contents in place. Returns the shared buffer. */
-	ENGINE_API FRHIUniformBuffer* UpdateBuffer(const FGuid& Id, const TArray<FVector4f>& Data, bool bCreating, const FName& CollectionName);
+	UE_API FRHIUniformBuffer* UpdateBuffer(const FGuid& Id, const TArray<FVector4f>& Data, bool bCreating, const FName& CollectionName);
 
 	/** Look up the current buffer for Id, or null. */
-	ENGINE_API FRHIUniformBuffer* FindBuffer(const FGuid& Id) const;
+	UE_API FRHIUniformBuffer* FindBuffer(const FGuid& Id) const;
 
 	/** Reference-count mode (global default store): take/drop a reference to the entry for Id. */
-	ENGINE_API void AddRef(const FGuid& Id);
-	ENGINE_API void Release(const FGuid& Id);
+	UE_API void AddRef(const FGuid& Id);
+	UE_API void Release(const FGuid& Id);
 
 	/** Reconcile mode (per-scene store): remove every entry whose StateId is not in KeepIds. */
-	ENGINE_API void RetainOnly(const TSet<FGuid>& KeepIds);
+	UE_API void RetainOnly(const TSet<FGuid>& KeepIds);
 
 	/** Number of registered collection buffers. */
-	ENGINE_API int32 Num() const;
+	UE_API int32 Num() const;
 
 	/** Human-readable list of the registered collections (StateId + owner name), for diagnostics. */
-	ENGINE_API FString GetRegisteredCollectionsDebugString() const;
+	UE_API FString GetRegisteredCollectionsDebugString() const;
 
 private:
 	struct FEntry
@@ -73,12 +75,14 @@ private:
 };
 
 // Store used when rendering a collection with no FScene present (holds each collection's DefaultResource buffer).
-extern ENGINE_API FMaterialParameterCollectionBufferStore GDefaultParameterCollectionBufferStore;
+extern UE_API FMaterialParameterCollectionBufferStore GDefaultParameterCollectionBufferStore;
 
 #if WITH_EDITOR
 // Editor-only: a shared, max-size, zero-filled uniform buffer bound when a material references a collection StateId
 // that has no registered buffer (e.g. a not-yet-refreshed proxy after a layout edit). Binding this instead of null
 // keeps the draw well-formed (renders zeros) rather than crashing. Sized to the maximum allowed collection storage
 // so a shader's indexed reads stay in bounds. Created lazily on the rendering thread.
-extern ENGINE_API FRHIUniformBuffer* GetFallbackParameterCollectionBuffer();
+extern UE_API FRHIUniformBuffer* GetFallbackParameterCollectionBuffer();
 #endif
+
+#undef UE_API
