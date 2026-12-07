@@ -183,6 +183,12 @@ class FNaniteVisualizeCS : public FNaniteGlobalShader
 		OutEnvironment.SetDefine(TEXT("NANITE_USE_VIEW_UNIFORM_BUFFER"), 1);
 		// Fetch skinned vertices so skinned meshes visualize their deformed attributes (and the recomputed normals mode compares against the skinned normal)
 		OutEnvironment.SetDefine(TEXT("USE_SKINNING"), NaniteSkinnedMeshesSupported() ? 1 : 0);
+		// Deform spline mesh vertices too, or the barycentrics come from the undeformed triangle and attributes such as the paint UVs land in the wrong place
+		if (NaniteSplineMeshesSupported())
+		{
+			OutEnvironment.SetDefine(TEXT("USE_SPLINEDEFORM"), 1);
+			OutEnvironment.SetDefine(TEXT("USE_SPLINE_MESH_SCENE_RESOURCES"), UseSplineMeshSceneResources(Parameters.Platform));
+		}
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
