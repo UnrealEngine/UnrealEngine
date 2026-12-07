@@ -464,6 +464,13 @@ bool FPlatformEvents::StartETW()
 	static const GUID ETW_PerfInfoGuid = { 0xce1dbfb4, 0x137e, 0x4da6, { 0x87, 0xb0, 0x3f, 0x59, 0xaa, 0x10, 0x2c, 0xbc } };
 	static const GUID ETW_SystemTraceControlGuid = { 0x9e814aad, 0x3204, 0x11d2, { 0x9a, 0x82, 0x00, 0x60, 0x08, 0xa8, 0x69, 0x39 } };
 
+	typedef struct
+	{
+		ULONG Source;
+		ULONG Interval;
+	}
+	MOCK_TRACE_PROFILE_INTERVAL;
+
 	TRACEHANDLE Session;
 
 	SYSTEM_INFO SysInfo;
@@ -505,13 +512,6 @@ bool FPlatformEvents::StartETW()
 
 	// set up sampling interval, must be done before StartTrace
 	{
-		typedef struct
-		{
-			ULONG Source;
-			ULONG Interval;
-		}
-		MOCK_TRACE_PROFILE_INTERVAL;
-
 		// interval is specified in 100 nanosecond units, and allowed range is limited
 		// see "-setprofint" argument in https://docs.microsoft.com/en-us/windows-hardware/test/wpt/start
 		MOCK_TRACE_PROFILE_INTERVAL Interval;
@@ -597,6 +597,20 @@ bool FPlatformEvents::StartETW()
 		}
 	}
 
+	// write the sampling interval that ETW applied, which can differ from the requested one
+	{
+		MOCK_TRACE_PROFILE_INTERVAL Interval = {};
+		ULONG Status = ::TraceQueryInformation(0, TraceSampledProfileIntervalInfo, &Interval, sizeof(Interval), nullptr);
+		if (Status == ERROR_SUCCESS)
+		{
+			FPlatformEventsTrace::OutputSettings((Interval.Interval + 5) / 10);
+		}
+		else
+		{
+			UE_LOGF(LogPlatformEvents, Warning, "Unable to query ETW sampling interval: 0x%08x", Status);
+		}
+	}
+
 	return true;
 }
 
@@ -620,8 +634,6 @@ void FPlatformEvents::StopETW()
 
 void FPlatformEventsTrace::Init(uint32 SamplingIntervalUsec)
 {
-	FPlatformEventsTrace::OutputSettings(SamplingIntervalUsec);
-
 	GPlatformEvents = new FPlatformEvents(SamplingIntervalUsec);
 }
 
