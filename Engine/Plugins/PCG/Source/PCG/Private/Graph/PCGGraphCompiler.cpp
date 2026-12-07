@@ -958,6 +958,8 @@ void FPCGGraphCompiler::CullTasks(TArray<FPCGGraphTask>& InOutCompiledTasks, boo
 					for (int I = 0; I < NewWireCount; ++I)
 					{
 						Task.Inputs[InputIndex + 1 + I].DownstreamPin = Task.Inputs[InputIndex].DownstreamPin;
+						// Keep dependency-only wires (e.g. Execution Dependency) dependency-only when bypassing a culled reroute.
+						Task.Inputs[InputIndex + 1 + I].bProvideData &= Task.Inputs[InputIndex].bProvideData;
 					}
 
 					// Skip evaluating the newly wired inputs and increment
