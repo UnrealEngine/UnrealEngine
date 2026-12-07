@@ -176,7 +176,7 @@ namespace EpicGames.UBA
 		/// <returns>The path to the library</returns>
 		/// <exception cref="PlatformNotSupportedException">If the operating system is not supported</exception>
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "folder path is lowercase")]
-		static string GetLibraryPath()
+		internal static string GetLibraryPath()
 		{
 			string arch = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
 			string assemblyFolder = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!;
