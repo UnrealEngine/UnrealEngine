@@ -54,4 +54,10 @@ public class RenderAssets : ModuleRules
 			PublicDefinitions.Add("WITH_ODSC=0");
 		}
 	}
+
+	// The tests create objects, in the process Tests/RenderAssetsTestSetup.cpp starts
+	public override void PrepareModuleForImplicitTests(TestModuleRules TestModule)
+	{
+		TestModule.PrivateDependencyModuleNames.AddRange(["ApplicationCore", "MainLoop"]);
+	}
 }
