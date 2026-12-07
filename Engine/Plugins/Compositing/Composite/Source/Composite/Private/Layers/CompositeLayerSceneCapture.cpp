@@ -3,8 +3,10 @@
 #include "Layers/CompositeLayerSceneCapture.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
+#include "Camera/CameraComponent.h"
 #include "CompositeActor.h"
 #include "CompositeCustomVersion.h"
+#include "CompositeModule.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/CompositeSceneCapture2DComponent.h"
 #include "CompositeRenderTargetPool.h"
@@ -13,6 +15,7 @@
 #include "Engine/World.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Passes/CompositePassMasking.h"
+#include "SceneView.h"
 #include "UObject/Package.h"
 
 namespace UE::Composite::Private
@@ -71,6 +74,35 @@ namespace UE::Composite::Private
 			InCaptureComponent.SetShowFlagSettings(Settings);
 		}
 	}
+
+	/** Return the first active UCameraComponent on InActor, falling back to the first valid UCameraComponent if none is active. */
+	UCameraComponent* FindActiveCameraComponent(const AActor* InActor)
+	{
+		if (!IsValid(InActor))
+		{
+			return nullptr;
+		}
+
+		UCameraComponent* FallbackCamera = nullptr;
+		TInlineComponentArray<UCameraComponent*> CameraComponents;
+		InActor->GetComponents(CameraComponents);
+		for (UCameraComponent* CameraComponent : CameraComponents)
+		{
+			if (IsValid(CameraComponent))
+			{
+				if (CameraComponent->IsActive())
+				{
+					return CameraComponent;
+				}
+				if (!FallbackCamera)
+				{
+					FallbackCamera = CameraComponent;
+				}
+			}
+		}
+
+		return FallbackCamera;
+	}
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -82,6 +114,7 @@ UCompositeLayerSceneCapture::UCompositeLayerSceneCapture(const FObjectInitialize
 	, RenderTargetResolution{ FCompositeRenderTargetPool::DefaultSize }
 	, bVisibleInSceneCaptureOnly{ true } // By default, registered meshes will no longer be visible in the main render
 	, Preset{ ECompositeSceneCapturePreset::Default }
+	, CameraMode{ ECompositeSceneCaptureCameraMode::MainView }
 {
 	Operation = ECompositeCoreMergeOp::Over;
 
@@ -153,6 +186,9 @@ void UCompositeLayerSceneCapture::OnRemoved(ACompositeActor* LastOwner)
 	}
 
 	CachedCaptureComponent.Reset();
+	bLastSyncedMainViewCamera = true;
+	bAppliedCustomProjectionMatrix = false;
+	LastSyncedCameraActor.Reset();
 
 	RestorePrimitiveVisibilityState();
 }
@@ -198,6 +234,20 @@ void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& 
 	{
 		SetPreset(Preset);
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CameraMode))
+	{
+		SetCameraMode(CameraMode);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CameraActor))
+	{
+		// SetCameraActor's early-out would short-circuit here since the property editor already wrote CameraActor.
+		DetectAndStoreCameraSpawnableBinding(CameraActor.Get());
+
+		if (UCompositeSceneCapture2DComponent* SceneCaptureComponent = FindOrCreateSceneCaptureComponent())
+		{
+			UpdateCameraSettings(*SceneCaptureComponent);
+		}
+	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bVisibleInSceneCaptureOnly))
 	{
 		SetVisibleInSceneCaptureOnly(bVisibleInSceneCaptureOnly);
@@ -232,6 +282,7 @@ void UCompositeLayerSceneCapture::PostEditUndo()
 			ApplyPresetSettings(*SceneCaptureComponent);
 		}
 		UpdateCaptureSource(*SceneCaptureComponent);
+		UpdateCameraSettings(*SceneCaptureComponent);
 	}
 }
 
@@ -256,11 +307,28 @@ void UCompositeLayerSceneCapture::PostTransacted(const FTransactionObjectEvent& 
 
 void UCompositeLayerSceneCapture::OnEndOfFrameUpdate(UWorld* InWorld)
 {
+	if (!IsValid(InWorld) || InWorld != GetWorld())
+	{
+		return;
+	}
+
 	if (SpawnableBindings.TickResolveStale(Actors, InWorld, GetUniqueID()))
 	{
 		if (bVisibleInSceneCaptureOnly && IsRendering())
 		{
 			UpdatePrimitiveVisibilityState(true);
+		}
+	}
+
+	const bool bThrottledTick = (GFrameCounter + GetUniqueID()) % 60 == 0;
+	if (CameraMode == ECompositeSceneCaptureCameraMode::CameraActor
+		&& CameraSpawnableBinding.IsValid()
+		&& !CameraActor.IsLoaded()
+		&& bThrottledTick)
+	{
+		if (AActor* ResolvedCamera = UE::Composite::TryResolveSpawnable(CameraSpawnableBinding, InWorld))
+		{
+			CameraActor = ResolvedCamera;
 		}
 	}
 
@@ -273,6 +341,7 @@ void UCompositeLayerSceneCapture::OnEndOfFrameUpdate(UWorld* InWorld)
 	if (IsValid(SceneCaptureComponent))
 	{
 		UpdateCaptureSource(*SceneCaptureComponent);
+		UpdateCameraSettings(*SceneCaptureComponent);
 		SceneCaptureComponent->ShowFlags.SetAllowPrimitiveAlphaHoldout(false);
 		UpdateSceneCaptureComponents(*SceneCaptureComponent, Actors);
 	}
@@ -398,6 +467,12 @@ void UCompositeLayerSceneCapture::SetPreset(ECompositeSceneCapturePreset InPrese
 {
 	Preset = InPreset;
 
+	if (Preset == ECompositeSceneCapturePreset::CustomRenderPass && CameraMode != ECompositeSceneCaptureCameraMode::MainView)
+	{
+		UE_LOGF(LogComposite, Warning, "Scene Capture layer '%ls': CustomRenderPass requires CameraMode to be MainView; resetting CameraMode to MainView.", *GetName());
+		CameraMode = ECompositeSceneCaptureCameraMode::MainView;
+	}
+
 	UCompositeSceneCapture2DComponent* SceneCaptureComponent = FindOrCreateSceneCaptureComponent(ESceneCaptureInitMode::None);
 	if (IsValid(SceneCaptureComponent))
 	{
@@ -410,7 +485,110 @@ void UCompositeLayerSceneCapture::SetPreset(ECompositeSceneCapturePreset InPrese
 		}
 
 		UpdateCaptureSource(*SceneCaptureComponent);
+		UpdateCameraSettings(*SceneCaptureComponent);
 	}
+}
+
+void UCompositeLayerSceneCapture::SetCameraMode(ECompositeSceneCaptureCameraMode InCameraMode)
+{
+	CameraMode = InCameraMode;
+
+	UCompositeSceneCapture2DComponent* SceneCaptureComponent = FindOrCreateSceneCaptureComponent();
+
+	if (CameraMode != ECompositeSceneCaptureCameraMode::MainView)
+	{
+		if (Preset == ECompositeSceneCapturePreset::CustomRenderPass)
+		{
+			UE_LOGF(LogComposite, Warning, "Scene Capture layer '%ls': CustomRenderPass is incompatible with non-MainView CameraMode; switching Preset to Default.", *GetName());
+			Preset = ECompositeSceneCapturePreset::Default;
+
+			if (IsValid(SceneCaptureComponent))
+			{
+#if WITH_EDITOR
+				SceneCaptureComponent->Modify();
+#endif
+				ApplyPresetSettings(*SceneCaptureComponent);
+			}
+		}
+		else if (Preset == ECompositeSceneCapturePreset::Custom && IsValid(SceneCaptureComponent) && SceneCaptureComponent->bRenderInMainRenderer)
+		{
+			UE_LOGF(LogComposite, Warning, "Scene Capture layer '%ls': Render in Main Renderer is incompatible with non-MainView CameraMode; disabling bRenderInMainRenderer.", *GetName());
+#if WITH_EDITOR
+			SceneCaptureComponent->Modify();
+#endif
+			SceneCaptureComponent->bRenderInMainRenderer = false;
+		}
+	}
+
+	if (IsValid(SceneCaptureComponent))
+	{
+#if WITH_EDITOR
+		SceneCaptureComponent->Modify();
+#endif
+		UpdateCaptureSource(*SceneCaptureComponent);
+		UpdateCameraSettings(*SceneCaptureComponent);
+	}
+}
+
+void UCompositeLayerSceneCapture::SetCameraActor(const TSoftObjectPtr<AActor>& InCameraActor)
+{
+	// Skip redundant work when Sequencer evaluation calls this repeatedly with the same actor.
+	if (CameraActor.ToSoftObjectPath() == InCameraActor.ToSoftObjectPath())
+	{
+		return;
+	}
+
+	CameraActor = InCameraActor;
+
+	// Update (or clear) the spawnable binding whenever a non-null target is assigned.
+	// On a null InCameraActor we preserve CameraSpawnableBinding so OnEndOfFrameUpdate can re-resolve
+	// through Sequencer despawns and track-section boundaries. Use ClearCameraActor() to fully clear.
+	if (!CameraActor.IsNull())
+	{
+		DetectAndStoreCameraSpawnableBinding(CameraActor.Get());
+	}
+
+	if (UCompositeSceneCapture2DComponent* SceneCaptureComponent = FindOrCreateSceneCaptureComponent())
+	{
+		UpdateCameraSettings(*SceneCaptureComponent);
+	}
+}
+
+void UCompositeLayerSceneCapture::ClearCameraActor()
+{
+#if WITH_EDITOR
+	Modify();
+#endif
+	CameraActor.Reset();
+	DetectAndStoreCameraSpawnableBinding(nullptr);
+
+	if (UCompositeSceneCapture2DComponent* SceneCaptureComponent = FindOrCreateSceneCaptureComponent())
+	{
+		UpdateCameraSettings(*SceneCaptureComponent);
+	}
+}
+
+void UCompositeLayerSceneCapture::DetectAndStoreCameraSpawnableBinding(AActor* InActor)
+{
+	CameraSpawnableBinding = UE::Composite::DetectSpawnableBinding(InActor, GetWorld());
+}
+
+bool UCompositeLayerSceneCapture::IsUsingCustomRenderPass() const
+{
+	if (Preset == ECompositeSceneCapturePreset::CustomRenderPass)
+	{
+		return true;
+	}
+
+	if (Preset == ECompositeSceneCapturePreset::Custom)
+	{
+		if (const UCompositeSceneCapture2DComponent* CaptureComponent = CachedCaptureComponent.Get())
+		{
+			return CaptureComponent->bRenderInMainRenderer;
+		}
+	}
+
+	return false;
 }
 
 bool UCompositeLayerSceneCapture::IsVisibleInSceneCaptureOnly() const
@@ -439,6 +617,14 @@ void UCompositeLayerSceneCapture::SetRenderTargetResolution(FIntPoint InRenderTa
 {
 	RenderTargetResolution.X = FMath::Max(InRenderTargetResolution.X, 1);
 	RenderTargetResolution.Y = FMath::Max(InRenderTargetResolution.Y, 1);
+
+	if (CameraMode == ECompositeSceneCaptureCameraMode::CameraActor)
+	{
+		if (UCompositeSceneCapture2DComponent* SceneCaptureComponent = CachedCaptureComponent.Get())
+		{
+			UpdateCameraSettings(*SceneCaptureComponent);
+		}
+	}
 }
 
 UCompositeSceneCapture2DComponent* UCompositeLayerSceneCapture::GetSceneCaptureComponent()
@@ -467,6 +653,7 @@ UCompositeSceneCapture2DComponent* UCompositeLayerSceneCapture::FindOrCreateScen
 				ApplyPresetSettings(*CaptureComponent);
 			}
 			UpdateCaptureSource(*CaptureComponent);
+			UpdateCameraSettings(*CaptureComponent);
 		}
 
 		return CaptureComponent;
@@ -610,6 +797,10 @@ void UCompositeLayerSceneCapture::UpdateCaptureSource(UCompositeSceneCapture2DCo
 {
 	if (Preset == ECompositeSceneCapturePreset::Custom)
 	{
+		if (CameraMode != ECompositeSceneCaptureCameraMode::MainView && InCaptureComponent.bRenderInMainRenderer)
+		{
+			InCaptureComponent.bRenderInMainRenderer = false;
+		}
 		return;
 	}
 
@@ -619,8 +810,113 @@ void UCompositeLayerSceneCapture::UpdateCaptureSource(UCompositeSceneCapture2DCo
 		return;
 	}
 
-	InCaptureComponent.bRenderInMainRenderer = (Preset == ECompositeSceneCapturePreset::CustomRenderPass);
+	InCaptureComponent.bRenderInMainRenderer = (Preset == ECompositeSceneCapturePreset::CustomRenderPass) && (CameraMode == ECompositeSceneCaptureCameraMode::MainView);
 	InCaptureComponent.CaptureSource = UE::Composite::Private::GetSceneCaptureLayerCaptureSource(*CompositeActor, Preset);
+}
+
+void UCompositeLayerSceneCapture::UpdateCameraSettings(UCompositeSceneCapture2DComponent& InCaptureComponent) const
+{
+	bool bUsingMainViewCamera = true;
+	const AActor* ActiveCameraActor = nullptr;
+
+	auto ClearLayerCustomProjectionMatrix = [this, &InCaptureComponent]()
+	{
+		if (bAppliedCustomProjectionMatrix)
+		{
+			InCaptureComponent.bUseCustomProjectionMatrix = false;
+			bAppliedCustomProjectionMatrix = false;
+		}
+	};
+
+	switch (CameraMode)
+	{
+	case ECompositeSceneCaptureCameraMode::CameraActor:
+		{
+			AActor* ResolvedActor = CameraActor.Get();
+			UCameraComponent* SourceCameraComponent = UE::Composite::Private::FindActiveCameraComponent(ResolvedActor);
+
+			if (IsValid(SourceCameraComponent))
+			{
+				bUsingMainViewCamera = false;
+				ActiveCameraActor = ResolvedActor;
+
+				InCaptureComponent.bMainViewCamera = false;
+				InCaptureComponent.SetViewOwnerOverride(ResolvedActor);
+
+				// Pass 0 delta time so querying the view does not advance CineCamera smooth focus interpolation.
+				FMinimalViewInfo ViewInfo;
+				SourceCameraComponent->GetCameraView(0.0f, ViewInfo);
+
+				// Copies Location, Rotation, FOVAngle, ProjectionType, OrthoWidth, FirstPersonFOV/Scale.
+				InCaptureComponent.SetCameraView(ViewInfo);
+
+				// Copy additional camera parameters that USceneCaptureComponent2D::SetCameraView does not transfer.
+				InCaptureComponent.bEnableFirstPersonFieldOfView = ViewInfo.bUseFirstPersonParameters;
+				InCaptureComponent.bEnableFirstPersonScale = ViewInfo.bUseFirstPersonParameters;
+				InCaptureComponent.bOverride_CustomNearClippingPlane = (ViewInfo.PerspectiveNearClipPlane >= 0.0f);
+				if (ViewInfo.PerspectiveNearClipPlane >= 0.0f)
+				{
+					InCaptureComponent.CustomNearClippingPlane = ViewInfo.PerspectiveNearClipPlane;
+				}
+				InCaptureComponent.bAutoCalculateOrthoPlanes = ViewInfo.bAutoCalculateOrthoPlanes;
+				InCaptureComponent.AutoPlaneShift = ViewInfo.AutoPlaneShift;
+				InCaptureComponent.bUpdateOrthoPlanes = ViewInfo.bUpdateOrthoPlanes;
+				InCaptureComponent.bUseCameraHeightAsViewTarget = ViewInfo.bUseCameraHeightAsViewTarget;
+				// GetCameraView already applied Overscan to ViewInfo.FOV / OrthoWidth; avoid double-applying it.
+				InCaptureComponent.Overscan = 0.0f;
+
+				// Build the exact projection matrix from ViewInfo (preserving CineCamera filmback, off-center projection, near clip, and ortho planes).
+				const FIntRect ViewRect(0, 0, FMath::Max(RenderTargetResolution.X, 1), FMath::Max(RenderTargetResolution.Y, 1));
+				FSceneViewProjectionData ProjectionData;
+				ProjectionData.ViewOrigin = ViewInfo.Location;
+				ProjectionData.ViewRotationMatrix = FInverseRotationMatrix(ViewInfo.Rotation) * FMatrix(
+					FPlane(0, 0, 1, 0),
+					FPlane(1, 0, 0, 0),
+					FPlane(0, 1, 0, 0),
+					FPlane(0, 0, 0, 1));
+				ProjectionData.SetViewRectangle(ViewRect);
+				FMinimalViewInfo::CalculateProjectionMatrixGivenViewRectangle(ViewInfo, AspectRatio_MaintainXFOV, ViewRect, ProjectionData);
+
+				InCaptureComponent.bUseCustomProjectionMatrix = true;
+				InCaptureComponent.CustomProjectionMatrix = ProjectionData.ProjectionMatrix;
+				bAppliedCustomProjectionMatrix = true;
+			}
+			else
+			{
+				// Fall back to MainView until a valid CameraActor with a UCameraComponent is assigned or resolved.
+				InCaptureComponent.bMainViewCamera = true;
+				ClearLayerCustomProjectionMatrix();
+				InCaptureComponent.SetViewOwnerOverride(TOptional<const AActor*>());
+			}
+		}
+		break;
+
+	case ECompositeSceneCaptureCameraMode::Manual:
+		bUsingMainViewCamera = false;
+		InCaptureComponent.bMainViewCamera = false;
+		ClearLayerCustomProjectionMatrix();
+		InCaptureComponent.SetViewOwnerOverride(static_cast<const AActor*>(nullptr));
+		break;
+
+	case ECompositeSceneCaptureCameraMode::MainView:
+	default:
+		InCaptureComponent.bMainViewCamera = true;
+		ClearLayerCustomProjectionMatrix();
+		InCaptureComponent.SetViewOwnerOverride(TOptional<const AActor*>());
+		break;
+	}
+
+	if (Preset != ECompositeSceneCapturePreset::Custom)
+	{
+		InCaptureComponent.bInheritMainViewCameraPostProcessSettings = bUsingMainViewCamera;
+	}
+
+	if (bLastSyncedMainViewCamera != bUsingMainViewCamera || LastSyncedCameraActor.Get() != ActiveCameraActor)
+	{
+		InCaptureComponent.bCameraCutThisFrame = true;
+		bLastSyncedMainViewCamera = bUsingMainViewCamera;
+		LastSyncedCameraActor = ActiveCameraActor;
+	}
 }
 
 void UCompositeLayerSceneCapture::ApplyPresetSettings(UCompositeSceneCapture2DComponent& InCaptureComponent) const

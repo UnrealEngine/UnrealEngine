@@ -93,6 +93,11 @@ void UCompositeSceneCapture2DComponent::PostEditChangeProperty(FPropertyChangedE
 
 const AActor* UCompositeSceneCapture2DComponent::GetViewOwner() const
 {
+	if (ViewOwnerOverride.IsSet())
+	{
+		return ViewOwnerOverride.GetValue().Get();
+	}
+
 	// View owner that matches the main view camera
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	if (IsValid(CompositeActor))
@@ -101,6 +106,18 @@ const AActor* UCompositeSceneCapture2DComponent::GetViewOwner() const
 	}
 
 	return nullptr;
+}
+
+void UCompositeSceneCapture2DComponent::SetViewOwnerOverride(TOptional<const AActor*> InViewOwnerOverride)
+{
+	if (InViewOwnerOverride.IsSet())
+	{
+		ViewOwnerOverride = InViewOwnerOverride.GetValue();
+	}
+	else
+	{
+		ViewOwnerOverride.Reset();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -20,22 +20,24 @@
 namespace CompositeCustomizationHelpers
 {
 
-// Clears any stale spawnable binding on the composite actors behind the handle. Needed when
-// SetValue(FAssetData()) is a no-op (CameraActor already null) and PostEditChangeChainProperty
+// Clears any stale spawnable binding on the outer objects behind the handle. Needed when
+// SetValue(FAssetData()) is a no-op (CameraActor already null) and PostEditChangeProperty
 // therefore doesn't run.
-static void ClearPendingSpawnableBinding(TSharedPtr<IPropertyHandle> CameraActorHandle)
+static void ClearPendingSpawnableBinding(TSharedPtr<IPropertyHandle> CameraActorHandle, const FCameraActorSpawnableCallbacks& SpawnableCallbacks)
 {
+	if (!SpawnableCallbacks.HasSpawnableBinding || !SpawnableCallbacks.ClearSpawnableBinding)
+	{
+		return;
+	}
+
 	TArray<UObject*> OuterObjects;
 	CameraActorHandle->GetOuterObjects(OuterObjects);
 	for (UObject* Outer : OuterObjects)
 	{
-		if (ACompositeActor* CompositeActor = Cast<ACompositeActor>(Outer))
+		if (Outer && SpawnableCallbacks.HasSpawnableBinding(Outer))
 		{
-			if (CompositeActor->HasSpawnableBinding())
-			{
-				CompositeActor->Modify();
-				CompositeActor->DetectAndStoreSpawnableBinding(nullptr);
-			}
+			Outer->Modify();
+			SpawnableCallbacks.ClearSpawnableBinding(Outer);
 		}
 	}
 }
@@ -97,6 +99,39 @@ void CustomizeCameraActorProperty(IDetailLayoutBuilder& DetailLayout, TSharedPtr
 		return;
 	}
 
+	IDetailPropertyRow* PropertyRow = DetailLayout.EditDefaultProperty(CameraActorHandle);
+	if (!PropertyRow)
+	{
+		return;
+	}
+
+	FCameraActorSpawnableCallbacks CompositeActorCallbacks;
+	CompositeActorCallbacks.HasSpawnableBinding = [](const UObject* Outer) -> bool
+	{
+		const ACompositeActor* CompositeActor = Cast<ACompositeActor>(Outer);
+		return CompositeActor && CompositeActor->HasSpawnableBinding();
+	};
+	CompositeActorCallbacks.ClearSpawnableBinding = [](UObject* Outer)
+	{
+		if (ACompositeActor* CompositeActor = Cast<ACompositeActor>(Outer))
+		{
+			CompositeActor->DetectAndStoreSpawnableBinding(nullptr);
+		}
+	};
+
+	CustomizeCameraActorPropertyRow(*PropertyRow, CameraActorHandle, CompositeActorCallbacks);
+}
+
+void CustomizeCameraActorPropertyRow(
+	IDetailPropertyRow& PropertyRow,
+	TSharedPtr<IPropertyHandle> CameraActorHandle,
+	const FCameraActorSpawnableCallbacks& SpawnableCallbacks)
+{
+	if (!CameraActorHandle.IsValid() || !CameraActorHandle->IsValidHandle())
+	{
+		return;
+	}
+
 	auto GetCurrentActor = [CameraActorHandle]() -> AActor*
 	{
 		UObject* Object = nullptr;
@@ -115,24 +150,27 @@ void CustomizeCameraActorProperty(IDetailLayoutBuilder& DetailLayout, TSharedPtr
 
 	TSharedPtr<SComboButton> PickerCombo;
 
-	IDetailPropertyRow* PropertyRow = DetailLayout.EditDefaultProperty(CameraActorHandle);
-
 	// Reset-to-default needs custom visibility so the button shows when CameraActor matches default but the binding doesn't.
-	PropertyRow->OverrideResetToDefault(FResetToDefaultOverride::Create(
-		FIsResetToDefaultVisible::CreateLambda([CameraActorHandle](TSharedPtr<IPropertyHandle>) -> bool
+	PropertyRow.OverrideResetToDefault(FResetToDefaultOverride::Create(
+		FIsResetToDefaultVisible::CreateLambda([CameraActorHandle, SpawnableCallbacks](TSharedPtr<IPropertyHandle>) -> bool
 		{
 			if (!CameraActorHandle.IsValid() || !CameraActorHandle->IsValidHandle())
 			{
 				return false;
 			}
 
-			TArray<UObject*> OuterObjects;
-			CameraActorHandle->GetOuterObjects(OuterObjects);
-			for (UObject* Outer : OuterObjects)
+			if (CameraActorHandle->DiffersFromDefault())
 			{
-				if (ACompositeActor* CompositeActor = Cast<ACompositeActor>(Outer))
+				return true;
+			}
+
+			if (SpawnableCallbacks.HasSpawnableBinding)
+			{
+				TArray<UObject*> OuterObjects;
+				CameraActorHandle->GetOuterObjects(OuterObjects);
+				for (UObject* Outer : OuterObjects)
 				{
-					if (!CompositeActor->GetCameraActor().IsNull() || CompositeActor->HasSpawnableBinding())
+					if (Outer && SpawnableCallbacks.HasSpawnableBinding(Outer))
 					{
 						return true;
 					}
@@ -140,7 +178,7 @@ void CustomizeCameraActorProperty(IDetailLayoutBuilder& DetailLayout, TSharedPtr
 			}
 			return false;
 		}),
-		FResetToDefaultHandler::CreateLambda([CameraActorHandle](TSharedPtr<IPropertyHandle>)
+		FResetToDefaultHandler::CreateLambda([CameraActorHandle, SpawnableCallbacks](TSharedPtr<IPropertyHandle>)
 		{
 			if (!CameraActorHandle.IsValid() || !CameraActorHandle->IsValidHandle())
 			{
@@ -150,13 +188,13 @@ void CustomizeCameraActorProperty(IDetailLayoutBuilder& DetailLayout, TSharedPtr
 			FScopedTransaction Transaction(LOCTEXT("ResetCompositeCamera", "Reset Composite Camera"));
 			{
 				FScopedSequencerAutoKeySuppression SequencerSuppress;
-				CameraActorHandle->SetValue(FAssetData());
+				CameraActorHandle->ResetToDefault();
 			}
-			ClearPendingSpawnableBinding(CameraActorHandle);
+			ClearPendingSpawnableBinding(CameraActorHandle, SpawnableCallbacks);
 		})
 	));
 
-	PropertyRow->CustomWidget()
+	PropertyRow.CustomWidget()
 		.NameContent()
 		[
 			CameraActorHandle->CreatePropertyNameWidget()
@@ -169,20 +207,20 @@ void CustomizeCameraActorProperty(IDetailLayoutBuilder& DetailLayout, TSharedPtr
 			.ButtonContent()
 			[
 				SNew(STextBlock)
-				.Text_Lambda([GetCurrentActor, CameraActorHandle]()
+				.Text_Lambda([GetCurrentActor, CameraActorHandle, SpawnableCallbacks]()
 				{
 					if (AActor* Actor = GetCurrentActor())
 					{
 						return FText::FromString(Actor->GetActorLabel());
 					}
 					// Show a hint when a spawnable binding exists but the actor isn't spawned yet.
-					TArray<UObject*> OuterObjects;
-					CameraActorHandle->GetOuterObjects(OuterObjects);
-					for (UObject* Outer : OuterObjects)
+					if (SpawnableCallbacks.HasSpawnableBinding)
 					{
-						if (ACompositeActor* CompositeActor = Cast<ACompositeActor>(Outer))
+						TArray<UObject*> OuterObjects;
+						CameraActorHandle->GetOuterObjects(OuterObjects);
+						for (UObject* Outer : OuterObjects)
 						{
-							if (CompositeActor->HasSpawnableBinding())
+							if (Outer && SpawnableCallbacks.HasSpawnableBinding(Outer))
 							{
 								return LOCTEXT("SpawnableRef", "[Pending Spawnable]");
 							}
@@ -195,14 +233,14 @@ void CustomizeCameraActorProperty(IDetailLayoutBuilder& DetailLayout, TSharedPtr
 		];
 
 	PickerCombo->SetOnGetMenuContent(FOnGetContent::CreateLambda(
-		[CameraActorHandle, GetCurrentActor, CameraFilter, WeakPickerCombo = PickerCombo.ToWeakPtr()]() -> TSharedRef<SWidget>
+		[CameraActorHandle, GetCurrentActor, CameraFilter, SpawnableCallbacks, WeakPickerCombo = PickerCombo.ToWeakPtr()]() -> TSharedRef<SWidget>
 		{
 			return PropertyCustomizationHelpers::MakeActorPickerWithMenu(
 				GetCurrentActor(),
 				/*AllowClear=*/ true,
 				/*AllowPickingLevelInstanceContent=*/ false,
 				CameraFilter,
-				FOnActorSelected::CreateLambda([CameraActorHandle](AActor* InActor)
+				FOnActorSelected::CreateLambda([CameraActorHandle, SpawnableCallbacks](AActor* InActor)
 				{
 					if (!CameraActorHandle.IsValid() || !CameraActorHandle->IsValidHandle())
 					{
@@ -217,7 +255,7 @@ void CustomizeCameraActorProperty(IDetailLayoutBuilder& DetailLayout, TSharedPtr
 					}
 					if (!InActor)
 					{
-						ClearPendingSpawnableBinding(CameraActorHandle);
+						ClearPendingSpawnableBinding(CameraActorHandle, SpawnableCallbacks);
 					}
 				}),
 				FSimpleDelegate::CreateLambda([WeakPickerCombo]()

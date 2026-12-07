@@ -18,11 +18,20 @@ class USceneCaptureComponent2D;
 UENUM(BlueprintType)
 enum class ECompositeSceneCapturePreset : uint8
 {
-	CustomRenderPass UMETA(DisplayName = "Custom Render Pass (Unlit)", ToolTip = "Fastest unlit capture inlined into the main renderer (bRenderInMainRenderer = true, CaptureSource = SceneColor HDR). Shares main view resources; lighting and post-processing are disabled."),
+	CustomRenderPass UMETA(DisplayName = "Custom Render Pass (Unlit)", ToolTip = "Fastest unlit capture inlined into the main renderer (bRenderInMainRenderer = true, CaptureSource = SceneColor HDR). Shares main view resources; lighting and post-processing are disabled. Requires Camera Mode to be Main View."),
 	Performance UMETA(DisplayName = "Performance", ToolTip = "Lowest-cost lit scene capture: disables Lumen Global Illumination and Reflections, Ray Tracing, and Temporal AA. Capture Source follows the Composite Actor's Main Render Output."),
 	Default UMETA(DisplayName = "Default", ToolTip = "Balanced lit scene capture: enables Lumen Global Illumination and Reflections (Hit Lighting, screen traces disabled), Ray Tracing, and Temporal AA. Capture Source follows the Composite Actor's Main Render Output."),
 	Cinematic UMETA(DisplayName = "Cinematic", ToolTip = "Highest-fidelity lit scene capture to match the main viewport: enables Lumen Global Illumination and Reflections (Hit Lighting, screen traces enabled, full surface cache resolution), Ray Tracing, and Temporal AA. Capture Source follows the Composite Actor's Main Render Output."),
 	Custom UMETA(DisplayName = "Custom", ToolTip = "Reveals Scene Capture Settings below and preserves manual overrides on the managed scene capture component (including Capture Source, Render in Main Renderer, Post Process Settings, and Show Flags)."),
+};
+
+/** Camera source controlling the managed scene capture component's viewpoint and projection. */
+UENUM(BlueprintType)
+enum class ECompositeSceneCaptureCameraMode : uint8
+{
+	MainView UMETA(DisplayName = "Main View", ToolTip = "Mirror the active main viewport camera (bMainViewCamera = true). Required for Custom Render Pass."),
+	CameraActor UMETA(DisplayName = "Camera Actor", ToolTip = "Follow an existing Camera Actor's transform and projection (supports CineCameraActor and Sequencer spawnables). Falls back to Main View when no valid camera is assigned."),
+	Manual UMETA(DisplayName = "Manual", ToolTip = "Disable camera mirroring and control the managed Scene Capture component's transform and projection directly."),
 };
 
 /**
@@ -91,6 +100,35 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetPreset(ECompositeSceneCapturePreset InPreset);
 
+	/** Get the camera mode controlling the managed scene capture component's viewpoint and projection. */
+	UFUNCTION(BlueprintGetter)
+	ECompositeSceneCaptureCameraMode GetCameraMode() const { return CameraMode; }
+
+	/** Set the camera mode controlling the managed scene capture component's viewpoint and projection. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetCameraMode(ECompositeSceneCaptureCameraMode InCameraMode);
+
+	/** Get the camera actor followed when CameraMode is CameraActor. */
+	UFUNCTION(BlueprintGetter)
+	const TSoftObjectPtr<AActor>& GetCameraActor() const { return CameraActor; }
+
+	/** Set the camera actor followed when CameraMode is CameraActor. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetCameraActor(const TSoftObjectPtr<AActor>& InCameraActor);
+
+	/** Clear CameraActor and any stored Sequencer spawnable binding. Use this instead of SetCameraActor(nullptr) to fully clear; SetCameraActor(nullptr) preserves the binding across Sequencer despawns. */
+	UFUNCTION(BlueprintCallable, Category = "Composite")
+	UE_API void ClearCameraActor();
+
+	/** Returns true if CameraActor has a stored Sequencer spawnable binding. */
+	bool HasCameraSpawnableBinding() const { return CameraSpawnableBinding.IsValid(); }
+
+	/** Detect if InActor is a Sequencer spawnable and store its binding info for CameraActor. */
+	UE_API void DetectAndStoreCameraSpawnableBinding(AActor* InActor);
+
+	/** Returns true when this layer is configured to render in the main renderer as a Custom Render Pass (via Preset or Custom bRenderInMainRenderer override). */
+	UE_API bool IsUsingCustomRenderPass() const;
+
 	/** Get whether registered meshes are marked as visible in scene capture only. */
 	UFUNCTION(BlueprintGetter)
 	UE_API bool IsVisibleInSceneCaptureOnly() const;
@@ -149,6 +187,9 @@ private:
 	/** Apply the active Preset to the managed scene capture component. */
 	void ApplyPresetSettings(UCompositeSceneCapture2DComponent& InCaptureComponent) const;
 
+	/** Synchronize camera mode, view owner, transform, and projection on the managed scene capture component. */
+	void UpdateCameraSettings(UCompositeSceneCapture2DComponent& InCaptureComponent) const;
+
 	/**
 	 * List of actors to be rendered from the scene capture.
 	 *
@@ -183,8 +224,25 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetPreset, BlueprintSetter = SetPreset, Category = "Composite", meta = (AllowPrivateAccess = true))
 	ECompositeSceneCapturePreset Preset;
 
+	/** Camera source controlling the managed scene capture component's viewpoint and projection. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetCameraMode, BlueprintSetter = SetCameraMode, Category = "Composite", AdvancedDisplay, meta = (AllowPrivateAccess = true))
+	ECompositeSceneCaptureCameraMode CameraMode;
+
+	/** Camera actor followed by the scene capture when CameraMode is set to CameraActor. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetCameraActor, BlueprintSetter = SetCameraActor, Interp, Category = "Composite", AdvancedDisplay, meta = (AllowPrivateAccess = true, EditCondition = "CameraMode == ECompositeSceneCaptureCameraMode::CameraActor", EditConditionHides))
+	TSoftObjectPtr<AActor> CameraActor;
+
+	/** Spawnable binding for CameraActor so Sequencer spawnable cameras resolve across reloads. */
+	UPROPERTY()
+	FCompositeSpawnableBinding CameraSpawnableBinding;
+
 	/** Cached weak pointer to the managed scene capture component to detect recreation. */
 	mutable TWeakObjectPtr<UCompositeSceneCapture2DComponent> CachedCaptureComponent;
+
+	/** Last synced camera state used to flag bCameraCutThisFrame when switching viewpoints and avoid clobbering manual projection overrides. */
+	mutable bool bLastSyncedMainViewCamera = true;
+	mutable bool bAppliedCustomProjectionMatrix = false;
+	mutable TWeakObjectPtr<const AActor> LastSyncedCameraActor;
 
 #if WITH_EDITORONLY_DATA
 	/** Migrate deprecated serialized properties based on the archive's FCompositeCustomVersion. */

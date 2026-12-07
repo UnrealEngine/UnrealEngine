@@ -2,20 +2,39 @@
 
 #pragma once
 
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
 class IDetailLayoutBuilder;
+class IDetailPropertyRow;
 class IPropertyHandle;
+class UObject;
 struct FAssetData;
 
 namespace CompositeCustomizationHelpers
 {
+
+/** Optional callbacks for querying and clearing Sequencer spawnable bindings on customized camera-actor owners. */
+struct FCameraActorSpawnableCallbacks
+{
+	TFunction<bool(const UObject*)> HasSpawnableBinding;
+	TFunction<void(UObject*)> ClearSpawnableBinding;
+};
 
 /**
  * Customize a CameraActor soft object property to show an actor picker filtered to actors with a UCameraComponent.
  * Shows transient actors (e.g. Sequencer spawnables) in the picker.
  */
 void CustomizeCameraActorProperty(IDetailLayoutBuilder& DetailLayout, TSharedPtr<IPropertyHandle> CameraActorHandle);
+
+/**
+ * Customize an existing IDetailPropertyRow for a CameraActor soft object property with optional spawnable-binding callbacks.
+ * Shows an actor picker filtered to actors with a UCameraComponent, including transient actors (e.g. Sequencer spawnables).
+ */
+void CustomizeCameraActorPropertyRow(
+	IDetailPropertyRow& PropertyRow,
+	TSharedPtr<IPropertyHandle> CameraActorHandle,
+	const FCameraActorSpawnableCallbacks& SpawnableCallbacks = FCameraActorSpawnableCallbacks{});
 
 /**
  * Asset filter predicate that consults the property's AllowedClasses / DisallowedClasses metadata.

@@ -3,6 +3,8 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "CQTest.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Components/ActorTestSpawner.h"
 #include "Components/CompositeSceneCapture2DComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -12,6 +14,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Layers/CompositeLayerSceneCapture.h"
 #include "Passes/CompositePassBase.h"
+#include "SceneView.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryWriter.h"
 #include "ShowFlags/PostProcessShowFlags.h"
@@ -385,6 +388,212 @@ TEST_CLASS_WITH_FLAGS(
 
 		Capture->ReregisterComponent();
 		ASSERT_THAT(IsFalse(bool(Capture->ShowFlags.AllowPrimitiveAlphaHoldout)));
+	}
+
+	TEST_METHOD(CameraModeManualDisablesMirroringAndPreservesComponentSettings)
+	{
+		ACameraActor& MainCamera = Spawner->SpawnActor<ACameraActor>();
+		CompositeActor->SetCameraActor(&MainCamera);
+
+		UCompositeSceneCapture2DComponent* Capture = Layer->GetSceneCaptureComponent();
+		ASSERT_THAT(IsNotNull(Capture));
+		ASSERT_THAT(AreEqual(ECompositeSceneCaptureCameraMode::MainView, Layer->GetCameraMode()));
+		ASSERT_THAT(IsTrue(bool(Capture->bMainViewCamera)));
+		ASSERT_THAT(IsFalse(Capture->bUseCustomProjectionMatrix));
+		ASSERT_THAT(AreEqual(static_cast<const AActor*>(&MainCamera), Capture->GetViewOwner()));
+
+		Capture->bCameraCutThisFrame = false;
+		Layer->SetCameraMode(ECompositeSceneCaptureCameraMode::Manual);
+		ASSERT_THAT(IsFalse(bool(Capture->bMainViewCamera)));
+		ASSERT_THAT(IsFalse(bool(Capture->bInheritMainViewCameraPostProcessSettings)));
+		ASSERT_THAT(IsFalse(Capture->bUseCustomProjectionMatrix));
+		ASSERT_THAT(IsNull(Capture->GetViewOwner()));
+		ASSERT_THAT(IsTrue(bool(Capture->bCameraCutThisFrame)));
+
+		// Author manual transform, projection, and custom projection matrix; verify EndOfFrameUpdate preserves them.
+		const FVector ManualLocation(120.0, -45.0, 300.0);
+		const FRotator ManualRotation(-15.0, 60.0, 0.0);
+		Capture->SetRelativeLocationAndRotation(ManualLocation, ManualRotation);
+		Capture->ProjectionType = ECameraProjectionMode::Orthographic;
+		Capture->FOVAngle = 42.0f;
+		Capture->OrthoWidth = 750.0f;
+		Capture->Overscan = 0.25f;
+		Capture->bUseCustomProjectionMatrix = true;
+
+		Capture->bCameraCutThisFrame = false;
+		Layer->OnEndOfFrameUpdate(CompositeActor->GetWorld());
+		ASSERT_THAT(IsFalse(bool(Capture->bCameraCutThisFrame)));
+		ASSERT_THAT(IsTrue(Capture->bUseCustomProjectionMatrix));
+		ASSERT_THAT(IsTrue(Capture->GetRelativeLocation().Equals(ManualLocation, KINDA_SMALL_NUMBER)));
+		ASSERT_THAT(IsTrue(Capture->GetRelativeRotation().Equals(ManualRotation, KINDA_SMALL_NUMBER)));
+		ASSERT_THAT(AreEqual(ECameraProjectionMode::Orthographic, Capture->ProjectionType.GetValue()));
+		ASSERT_THAT(IsNear(42.0f, Capture->FOVAngle, KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsNear(750.0f, Capture->OrthoWidth, KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsNear(0.25f, Capture->Overscan, KINDA_SMALL_NUMBER));
+
+		// Round-trip through MainView and back to Manual.
+		Layer->SetCameraMode(ECompositeSceneCaptureCameraMode::MainView);
+		ASSERT_THAT(IsTrue(bool(Capture->bMainViewCamera)));
+		ASSERT_THAT(IsTrue(bool(Capture->bInheritMainViewCameraPostProcessSettings)));
+		ASSERT_THAT(AreEqual(static_cast<const AActor*>(&MainCamera), Capture->GetViewOwner()));
+
+		Layer->SetCameraMode(ECompositeSceneCaptureCameraMode::Manual);
+		ASSERT_THAT(IsFalse(bool(Capture->bMainViewCamera)));
+		ASSERT_THAT(IsFalse(bool(Capture->bInheritMainViewCameraPostProcessSettings)));
+		ASSERT_THAT(IsNull(Capture->GetViewOwner()));
+		ASSERT_THAT(IsTrue(Capture->GetRelativeLocation().Equals(ManualLocation, KINDA_SMALL_NUMBER)));
+		ASSERT_THAT(IsTrue(Capture->GetRelativeRotation().Equals(ManualRotation, KINDA_SMALL_NUMBER)));
+		ASSERT_THAT(AreEqual(ECameraProjectionMode::Orthographic, Capture->ProjectionType.GetValue()));
+		ASSERT_THAT(IsNear(42.0f, Capture->FOVAngle, KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsNear(750.0f, Capture->OrthoWidth, KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsNear(0.25f, Capture->Overscan, KINDA_SMALL_NUMBER));
+	}
+
+	TEST_METHOD(CameraModeCameraActorSyncsTransformProjectionAndFallback)
+	{
+		ACameraActor& MainCamera = Spawner->SpawnActor<ACameraActor>();
+		CompositeActor->SetCameraActor(&MainCamera);
+
+		ACameraActor& CustomCamera = Spawner->SpawnActor<ACameraActor>();
+		const FVector CustomLocation(500.0, 250.0, 180.0);
+		const FRotator CustomRotation(-10.0, 135.0, 5.0);
+		CustomCamera.SetActorLocationAndRotation(CustomLocation, CustomRotation);
+
+		UCameraComponent* CustomCameraComponent = CustomCamera.GetCameraComponent();
+		ASSERT_THAT(IsNotNull(CustomCameraComponent));
+		CustomCameraComponent->FieldOfView = 55.0f;
+		CustomCameraComponent->AspectRatio = 2.0f;
+		CustomCameraComponent->bConstrainAspectRatio = true;
+		CustomCameraComponent->Overscan = 0.2f;
+		CustomCameraComponent->bEnableFirstPersonFieldOfView = true;
+		CustomCameraComponent->FirstPersonFieldOfView = 70.0f;
+		CustomCameraComponent->bEnableFirstPersonScale = true;
+		CustomCameraComponent->FirstPersonScale = 0.5f;
+
+		UCompositeSceneCapture2DComponent* Capture = Layer->GetSceneCaptureComponent();
+		ASSERT_THAT(IsNotNull(Capture));
+
+		// Switching to CameraActor without a camera assigned falls back cleanly to MainView.
+		Layer->SetCameraMode(ECompositeSceneCaptureCameraMode::CameraActor);
+		ASSERT_THAT(IsTrue(bool(Capture->bMainViewCamera)));
+		ASSERT_THAT(IsFalse(Capture->bUseCustomProjectionMatrix));
+		ASSERT_THAT(AreEqual(static_cast<const AActor*>(&MainCamera), Capture->GetViewOwner()));
+
+		// Assigning an actor without a UCameraComponent also stays on MainView fallback.
+		Layer->SetCameraActor(TargetActor);
+		ASSERT_THAT(IsTrue(bool(Capture->bMainViewCamera)));
+		ASSERT_THAT(AreEqual(static_cast<const AActor*>(&MainCamera), Capture->GetViewOwner()));
+
+		// Assigning a valid CameraActor syncs transform, projection, extra camera parameters, and view owner.
+		Capture->bCameraCutThisFrame = false;
+		Layer->SetCameraActor(&CustomCamera);
+		ASSERT_THAT(IsFalse(bool(Capture->bMainViewCamera)));
+		ASSERT_THAT(IsTrue(Capture->bUseCustomProjectionMatrix));
+		ASSERT_THAT(AreEqual(static_cast<const AActor*>(&CustomCamera), Capture->GetViewOwner()));
+		ASSERT_THAT(IsTrue(bool(Capture->bCameraCutThisFrame)));
+		ASSERT_THAT(IsTrue(Capture->GetComponentLocation().Equals(CustomLocation, KINDA_SMALL_NUMBER)));
+		ASSERT_THAT(IsTrue(Capture->GetComponentRotation().Equals(CustomRotation, KINDA_SMALL_NUMBER)));
+		ASSERT_THAT(IsTrue(bool(Capture->bEnableFirstPersonFieldOfView)));
+		ASSERT_THAT(IsTrue(bool(Capture->bEnableFirstPersonScale)));
+		ASSERT_THAT(IsNear(70.0f, Capture->FirstPersonFieldOfView, KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsNear(0.5f, Capture->FirstPersonScale, KINDA_SMALL_NUMBER));
+		// Overscan is already baked into ViewInfo.FOV by GetCameraView, so component Overscan must stay 0 to avoid double overscan.
+		ASSERT_THAT(IsNear(0.0f, Capture->Overscan, KINDA_SMALL_NUMBER));
+
+		FMinimalViewInfo ExpectedViewInfo;
+		CustomCameraComponent->GetCameraView(0.0f, ExpectedViewInfo);
+		ASSERT_THAT(IsNear(ExpectedViewInfo.FOV, Capture->FOVAngle, KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsTrue(Capture->CustomProjectionMatrix.Equals(ExpectedViewInfo.CalculateProjectionMatrix(), KINDA_SMALL_NUMBER)));
+
+		// Subsequent EndOfFrameUpdate with the same camera updates movement without flagging a camera cut.
+		Capture->bCameraCutThisFrame = false;
+		const FVector MovedLocation(600.0, 260.0, 190.0);
+		CustomCamera.SetActorLocation(MovedLocation);
+		Layer->OnEndOfFrameUpdate(CompositeActor->GetWorld());
+		ASSERT_THAT(IsFalse(bool(Capture->bCameraCutThisFrame)));
+		ASSERT_THAT(IsTrue(Capture->GetComponentLocation().Equals(MovedLocation, KINDA_SMALL_NUMBER)));
+
+		// ClearCameraActor reverts to MainView fallback and flags a camera cut.
+		Layer->ClearCameraActor();
+		ASSERT_THAT(IsTrue(Layer->GetCameraActor().IsNull()));
+		ASSERT_THAT(IsTrue(bool(Capture->bMainViewCamera)));
+		ASSERT_THAT(IsFalse(Capture->bUseCustomProjectionMatrix));
+		ASSERT_THAT(AreEqual(static_cast<const AActor*>(&MainCamera), Capture->GetViewOwner()));
+		ASSERT_THAT(IsTrue(bool(Capture->bCameraCutThisFrame)));
+
+		// On a multi-camera actor, CameraActor mode selects the active UCameraComponent over an inactive one.
+		ACameraActor& MultiCamera = Spawner->SpawnActor<ACameraActor>();
+		MultiCamera.GetCameraComponent()->FieldOfView = 30.0f;
+		MultiCamera.GetCameraComponent()->Deactivate();
+		UCameraComponent* SecondCamera = NewObject<UCameraComponent>(&MultiCamera, TEXT("ActiveSecondaryCamera"));
+		SecondCamera->SetupAttachment(MultiCamera.GetRootComponent());
+		SecondCamera->FieldOfView = 80.0f;
+		SecondCamera->RegisterComponent();
+		SecondCamera->Activate(true);
+
+		Layer->SetCameraActor(&MultiCamera);
+		ASSERT_THAT(IsNear(80.0f, Capture->FOVAngle, KINDA_SMALL_NUMBER));
+	}
+
+	TEST_METHOD(CameraModeAndCustomRenderPassAreMutuallyExclusive)
+	{
+		TestRunner->AddExpectedMessage(TEXT("CustomRenderPass is incompatible with non-MainView CameraMode"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, /*IsRegex=*/ false);
+		TestRunner->AddExpectedMessage(TEXT("CustomRenderPass requires CameraMode to be MainView"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, /*IsRegex=*/ false);
+		TestRunner->AddExpectedMessage(TEXT("Render in Main Renderer is incompatible with non-MainView CameraMode"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, /*IsRegex=*/ false);
+
+		UCompositeSceneCapture2DComponent* Capture = Layer->GetSceneCaptureComponent();
+		ASSERT_THAT(IsNotNull(Capture));
+
+		Layer->SetPreset(ECompositeSceneCapturePreset::CustomRenderPass);
+		ASSERT_THAT(IsTrue(Layer->IsUsingCustomRenderPass()));
+		ASSERT_THAT(IsTrue(bool(Capture->bRenderInMainRenderer)));
+
+		// Selecting a non-MainView CameraMode exits CustomRenderPass to Default.
+		Layer->SetCameraMode(ECompositeSceneCaptureCameraMode::Manual);
+		ASSERT_THAT(AreEqual(ECompositeSceneCaptureCameraMode::Manual, Layer->GetCameraMode()));
+		ASSERT_THAT(AreEqual(ECompositeSceneCapturePreset::Default, Layer->GetPreset()));
+		ASSERT_THAT(IsFalse(Layer->IsUsingCustomRenderPass()));
+		ASSERT_THAT(IsFalse(bool(Capture->bRenderInMainRenderer)));
+
+		// Selecting CustomRenderPass resets CameraMode back to MainView.
+		Layer->SetPreset(ECompositeSceneCapturePreset::CustomRenderPass);
+		ASSERT_THAT(AreEqual(ECompositeSceneCapturePreset::CustomRenderPass, Layer->GetPreset()));
+		ASSERT_THAT(AreEqual(ECompositeSceneCaptureCameraMode::MainView, Layer->GetCameraMode()));
+		ASSERT_THAT(IsTrue(Layer->IsUsingCustomRenderPass()));
+		ASSERT_THAT(IsTrue(bool(Capture->bRenderInMainRenderer)));
+
+		// Custom preset with bRenderInMainRenderer enabled disables bRenderInMainRenderer when switching to non-MainView.
+		Layer->SetPreset(ECompositeSceneCapturePreset::Custom);
+		Capture->bRenderInMainRenderer = true;
+		ASSERT_THAT(IsTrue(Layer->IsUsingCustomRenderPass()));
+
+		Layer->SetCameraMode(ECompositeSceneCaptureCameraMode::CameraActor);
+		ASSERT_THAT(AreEqual(ECompositeSceneCapturePreset::Custom, Layer->GetPreset()));
+		ASSERT_THAT(IsFalse(bool(Capture->bRenderInMainRenderer)));
+		ASSERT_THAT(IsFalse(Layer->IsUsingCustomRenderPass()));
+
+		// EndOfFrameUpdate also guards against bRenderInMainRenderer being toggled back on while not in MainView.
+		Capture->bRenderInMainRenderer = true;
+		Layer->OnEndOfFrameUpdate(CompositeActor->GetWorld());
+		ASSERT_THAT(IsFalse(bool(Capture->bRenderInMainRenderer)));
+	}
+
+	TEST_METHOD(RecreatedCaptureComponentPreservesCameraMode)
+	{
+		ACameraActor& CustomCamera = Spawner->SpawnActor<ACameraActor>();
+		Layer->SetPreset(ECompositeSceneCapturePreset::Performance);
+		Layer->SetCameraMode(ECompositeSceneCaptureCameraMode::CameraActor);
+		Layer->SetCameraActor(&CustomCamera);
+
+		CompositeActor->DestroySceneCaptures(Layer);
+
+		// Calling a camera setter after destruction must also apply the layer's selected preset on the recreated component.
+		Layer->SetCameraMode(ECompositeSceneCaptureCameraMode::CameraActor);
+		UCompositeSceneCapture2DComponent* Recreated = Layer->GetSceneCaptureComponent();
+		ASSERT_THAT(IsNotNull(Recreated));
+		ASSERT_THAT(IsFalse(Recreated->bUseRayTracingIfEnabled));
+		ASSERT_THAT(IsFalse(bool(Recreated->bMainViewCamera)));
+		ASSERT_THAT(AreEqual(static_cast<const AActor*>(&CustomCamera), Recreated->GetViewOwner()));
 	}
 };
 

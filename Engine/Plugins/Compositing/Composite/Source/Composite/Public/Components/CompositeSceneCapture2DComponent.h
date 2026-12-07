@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Components/SceneCaptureComponent2D.h"
+#include "Misc/Optional.h"
 
 #include "CompositeSceneCapture2DComponent.generated.h"
 
@@ -32,6 +33,16 @@ public:
 	//~ Begin USceneCaptureComponent Interface
 	UE_API virtual const AActor* GetViewOwner() const override;
 	//~ End USceneCaptureComponent Interface
+
+	/** Override the actor returned by GetViewOwner(). Pass an unset TOptional to revert to the owning composite actor's camera. */
+	UE_API void SetViewOwnerOverride(TOptional<const AActor*> InViewOwnerOverride);
+
+	/** Get the active view owner override, if any. */
+	const TOptional<TWeakObjectPtr<const AActor>>& GetViewOwnerOverride() const { return ViewOwnerOverride; }
+
+private:
+	/** Optional runtime override for GetViewOwner() (e.g. a custom CameraActor or nullptr for manual captures). */
+	TOptional<TWeakObjectPtr<const AActor>> ViewOwnerOverride;
 };
 
 #undef UE_API

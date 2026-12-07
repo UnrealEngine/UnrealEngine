@@ -20,6 +20,6 @@ public:
 	//~ End FCompositeLayerCustomization
 
 private:
-	/** Rebuild details layout when Preset changes so conditional Scene Capture Settings visibility updates. */
-	void OnPresetChanged();
+	/** Rebuild details layout when Preset or CameraMode changes so conditional groups update. */
+	void OnLayoutPropertyChanged();
 };
