@@ -6,7 +6,7 @@ public class ModularTestVerse : ModuleRules
 {
 	public ModularTestVerse(ReadOnlyTargetRules Target) : base(Target)
 	{
-		SetupVerse("/UnrealEngine.com/ModularTestVerse", VerseScope.InternalAPI);
+		SetupVerse("/UnrealEngine.com/ModularTestVerse", VerseScope.InternalAPI, VerseVNI.Disabled);
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicDependencyModuleNames.AddRange(new string[]
