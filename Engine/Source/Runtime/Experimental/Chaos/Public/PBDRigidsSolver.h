@@ -44,7 +44,9 @@ class FPerSolverFieldSystem;
 
 extern int32 ChaosSolverParticlePoolNumFrameUntilShrink;
 
-DECLARE_MULTICAST_DELEGATE_TwoParams(FSolverParticleUnregisteredGT, Chaos::FSingleParticlePhysicsProxy* /*Proxy*/, Chaos::FUniqueIdx /*UniqueIdx*/);
+using FSolverParticleUnregisteredGT = TMulticastDelegate<
+	void(Chaos::FSingleParticlePhysicsProxy* Proxy, Chaos::FUniqueIdx UniqueIdx),
+	FTransactionallySafeDelegateUserPolicy>;
 
 namespace ChaosTest
 {

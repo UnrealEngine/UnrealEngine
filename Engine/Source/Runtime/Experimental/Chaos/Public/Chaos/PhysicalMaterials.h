@@ -88,9 +88,9 @@ namespace Chaos
 		friend FArchive& operator <<(FArchive& Ar, FConstMaterialMaskHandle& Value) { Ar << Value.InnerHandle; return Ar; }
 	};
 
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMaterialCreated, FMaterialHandle);
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMaterialDestroyed, FMaterialHandle);
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMaterialUpdated, FMaterialHandle);
+	using FOnMaterialCreated = TMulticastDelegate<void(FMaterialHandle), FTransactionallySafeDelegateUserPolicy>;
+	using FOnMaterialDestroyed = TMulticastDelegate<void(FMaterialHandle), FTransactionallySafeDelegateUserPolicy>;
+	using FOnMaterialUpdated = TMulticastDelegate<void(FMaterialHandle), FTransactionallySafeDelegateUserPolicy>;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMaterialMaskCreated, FMaterialMaskHandle);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMaterialMaskDestroyed, FMaterialMaskHandle);
