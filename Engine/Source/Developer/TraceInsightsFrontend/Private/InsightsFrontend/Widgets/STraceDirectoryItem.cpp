@@ -214,8 +214,7 @@ FReply STraceDirectoryItem::OnDelete()
 			if (!StoreClient ||
 				!StoreClient->SetStoreDirectories(nullptr, {}, { *Model->Path }))
 			{
-				FName LogListingName(TEXT("UnrealInsights"));
-				FMessageLog(LogListingName).Error(LOCTEXT("StoreCommunicationFail", "Failed to change settings on the store service."));
+				FMessageLog(STraceStoreWindow::GetLogListingName()).Error(LOCTEXT("StoreCommunicationFail", "Failed to change settings on the store service."));
 			}
 		}
 	}
@@ -279,8 +278,7 @@ FReply STraceDirectoryItem::OnModifyStore()
 			if (!StoreClient ||
 				!StoreClient->SetStoreDirectories(*SelectedDirectory, AddWatchDirs, RemoveWatchDirs))
 			{
-				FName LogListingName(TEXT("UnrealInsights"));
-				FMessageLog(LogListingName).Error(LOCTEXT("StoreCommunicationFail", "Failed to change settings on the store service."));
+				FMessageLog(STraceStoreWindow::GetLogListingName()).Error(LOCTEXT("StoreCommunicationFail", "Failed to change settings on the store service."));
 			}
 		}
 	}

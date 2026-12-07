@@ -27,6 +27,12 @@ public class TraceInsightsFrontend : ModuleRules
 			}
 		);
 
+		PrivateDependencyModuleNames.AddRange(
+			new string[] {
+				"MessageLog",
+			}
+		);
+
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.AddRange(

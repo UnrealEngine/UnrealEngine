@@ -318,6 +318,7 @@ TSharedRef<SDockTab> FTableImporter::SpawnTab_TableImportTreeView(const FSpawnTa
 			.RunInAsyncMode(true)
 		];
 
+	TableTreeView->SetLogListingName(LogListingName);
 	TableTreeView->SetCurrentOperationNameOverride(LOCTEXT("TableImportMessage", "Importing Data"));
 
 	FOpenTableTabData OpenTabData;
@@ -350,6 +351,7 @@ TSharedRef<SDockTab> FTableImporter::SpawnTab_TableDiffTreeView(const FSpawnTabA
 			.RunInAsyncMode(true)
 		];
 
+	TableTreeView->SetLogListingName(LogListingName);
 	TableTreeView->SetCurrentOperationNameOverride(LOCTEXT("TableImportMessage", "Importing Data"));
 
 	FOpenTableTabData OpenTabData;

@@ -6,11 +6,16 @@
 
 #include "AutomationDriverCommon.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Logging/LogMacros.h"
+#include "Logging/MessageLog.h"
+#include "MessageLogModule.h"
 #include "Misc/FileHelper.h"
+#include "Modules/ModuleManager.h"
 #include "Trace/Config.h" // UE_TRACE_MINIMAL_ENABLED
+#include "Widgets/Docking/SDockTab.h"
 
 // TraceAnalysis
 #include "Trace/StoreConnection.h"
@@ -538,6 +543,28 @@ bool FSessionBrowserStoreDirectoryChangeDefaultDirectoryEditorTest::RunTest(cons
 	RestoreInsightsTraceStoreDir(StoreClient, InsightsFrontendModule, DefaultInsightsTraceStoreDirPath, this);
 	ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::Hub::FStopSessionCommand(Utils, Timeout, this));
 	ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::Hub::FResetSessionCommand(Utils));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSessionBrowserTableErrorMessageLogTest, TestNames::GetSessionBrowserTestName() + TEXT("TableErrorMessageLog"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+
+bool FSessionBrowserTableErrorMessageLogTest::RunTest(const FString& Parameters)
+{
+	const FName LogListingName = STraceStoreWindow::GetLogListingName();
+	const FString ErrorText = TEXT("TableErrorMessageLog test error");
+	AddExpectedErrorPlain(ErrorText, EAutomationExpectedErrorFlags::Contains, 0);
+
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+	UTEST_TRUE(TEXT("The Session Browser's message log listing is registered"), MessageLogModule.IsRegisteredLogListing(LogListingName));
+	UTEST_TRUE(TEXT("The message log can be displayed"), MessageLogModule.IsMessageLogDisplayEnabled());
+
+	FMessageLog(LogListingName).Error(FText::FromString(ErrorText));
+	MessageLogModule.OpenMessageLog(LogListingName);
+
+	TSharedPtr<SDockTab> MessageLogTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(FName("MessageLog")));
+	UTEST_TRUE(TEXT("The Message Log tab is open"), MessageLogTab.IsValid());
+	MessageLogTab->RequestCloseTab();
 
 	return true;
 }

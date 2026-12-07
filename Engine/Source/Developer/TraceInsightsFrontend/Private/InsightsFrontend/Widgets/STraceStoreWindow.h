@@ -119,6 +119,8 @@ public:
 	UE::Trace::FStoreConnection& GetTraceStoreConnection() { return *TraceStoreConnection; }
 	bool IsConnected() const;
 
+	static FName GetLogListingName() { return LogListingName; }
+
 private:
 	TSharedRef<SWidget> ConstructFiltersToolbar();
 	TSharedRef<SWidget> ConstructSessionsPanel();

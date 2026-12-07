@@ -105,8 +105,7 @@ void SUntypedDiffTableTreeView::RequestMergeTables()
 			}
 			else
 			{
-				FName LogListingName(TEXT("Insights"));
-				FMessageLog ReportMessageLog(LogListingName);
+				FMessageLog ReportMessageLog((GetLogListingName() != NAME_None) ? GetLogListingName() : TEXT("Other"));
 				ReportMessageLog.AddMessages(Params->Messages);
 				ReportMessageLog.Notify();
 			}

@@ -7,6 +7,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Internationalization/Internationalization.h"
+#include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceMenuStructure.h"
@@ -55,6 +56,12 @@ void FTraceInsightsFrontendModule::StartupModule()
 	FAppStyle::SetAppStyleSet(FInsightsFrontendStyle::Get());
 #endif
 
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+	MessageLogModule.RegisterLogListing(STraceStoreWindow::GetLogListingName(), LOCTEXT("InsightsFrontendLogListing", "Unreal Insights Frontend"));
+#if !WITH_EDITOR
+	MessageLogModule.EnableMessageLogDisplay(true);
+#endif
+
 	RegisterTabSpawners();
 
 	LayoutIni = GConfig->GetConfigFilename(TEXT("UnrealInsightsFrontendLayout"));
@@ -72,6 +79,15 @@ void FTraceInsightsFrontendModule::ShutdownModule()
 	}
 
 	UnregisterTabSpawners();
+
+	if (FModuleManager::Get().IsModuleLoaded("MessageLog"))
+	{
+		FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+		if (MessageLogModule.IsRegisteredLogListing(STraceStoreWindow::GetLogListingName()))
+		{
+			MessageLogModule.UnregisterLogListing(STraceStoreWindow::GetLogListingName());
+		}
+	}
 
 	FInsightsFrontendStyle::Shutdown();
 
@@ -130,6 +146,11 @@ void FTraceInsightsFrontendModule::RegisterTabSpawners()
 		TabSpawnerEntry.SetGroup(Group);
 	}
 
+#if !WITH_EDITOR
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+	MessageLogModule.RegisterMessageLogSpawner(WorkspaceMenu::GetMenuStructure().GetDeveloperToolsLogCategory());
+#endif
+
 	InsightsAutomationController = MakeShared<FInsightsAutomationController>();
 
 	InsightsAutomationController->Initialize();
@@ -140,6 +161,9 @@ void FTraceInsightsFrontendModule::RegisterTabSpawners()
 
 void FTraceInsightsFrontendModule::UnregisterTabSpawners()
 {
+#if !WITH_EDITOR
+	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FName("MessageLog"));
+#endif
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FInsightsFrontendTabs::ConnectionTabId);
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FInsightsFrontendTabs::TraceStoreTabId);
 }
