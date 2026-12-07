@@ -1,10 +1,293 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using EpicGames.Core;
+using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Utils
 {
+
+	/// <summary>
+	/// Helpers for formattables that write their output in pieces
+	/// </summary>
+	internal static class UhtSpanWriter
+	{
+
+		/// <summary>
+		/// Append text to the destination and advance it
+		/// </summary>
+		/// <param name="destination">Remaining destination</param>
+		/// <param name="text">Text to append</param>
+		/// <returns>True if there was room in the destination</returns>
+		public static bool TryAppend(ref Span<char> destination, ReadOnlySpan<char> text)
+		{
+			if (!text.TryCopyTo(destination))
+			{
+				return false;
+			}
+			destination = destination[text.Length..];
+			return true;
+		}
+
+		/// <summary>
+		/// Append a character to the destination and advance it
+		/// </summary>
+		/// <param name="destination">Remaining destination</param>
+		/// <param name="c">Character to append</param>
+		/// <returns>True if there was room in the destination</returns>
+		public static bool TryAppend(ref Span<char> destination, char c)
+		{
+			if (destination.IsEmpty)
+			{
+				return false;
+			}
+			destination[0] = c;
+			destination = destination[1..];
+			return true;
+		}
+	}
+
+	/// <summary>
+	/// Type tokens formatted the way they appear in C++: identifiers are separated by a space, and commas are followed by one
+	/// </summary>
+	public readonly struct UhtTokensText : ISpanFormattable
+	{
+		private readonly ReadOnlyMemory<UhtToken> _tokens;
+		private readonly List<UhtToken>? _tokenList;
+		private readonly bool _isNullList;
+
+		/// <summary>
+		/// Construct the text of the given tokens
+		/// </summary>
+		/// <param name="tokens">Tokens to format</param>
+		public UhtTokensText(ReadOnlyMemory<UhtToken> tokens)
+		{
+			_tokens = tokens;
+			_tokenList = null;
+			_isNullList = false;
+		}
+
+		/// <summary>
+		/// Construct the text of the given token list.  A null list formats as nothing.
+		/// </summary>
+		/// <param name="tokenList">Tokens to format</param>
+		public UhtTokensText(List<UhtToken>? tokenList)
+		{
+			_tokens = ReadOnlyMemory<UhtToken>.Empty;
+			_tokenList = tokenList;
+			_isNullList = tokenList == null;
+		}
+
+		/// <inheritdoc/>
+		public override readonly string ToString() => $"{this}";
+
+		/// <inheritdoc/>
+		public readonly string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
+
+		/// <inheritdoc/>
+		public readonly bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+		{
+			if (_isNullList)
+			{
+				charsWritten = 0;
+				return true;
+			}
+			return TryFormat(_tokenList != null ? CollectionsMarshal.AsSpan(_tokenList) : _tokens.Span, destination, out charsWritten);
+		}
+
+		/// <summary>
+		/// Format the given tokens
+		/// </summary>
+		/// <param name="tokens">Tokens to format</param>
+		/// <param name="destination">Destination of the text</param>
+		/// <param name="charsWritten">Number of characters written</param>
+		/// <returns>True if there was room in the destination</returns>
+		public static bool TryFormat(ReadOnlySpan<UhtToken> tokens, Span<char> destination, out int charsWritten)
+		{
+			charsWritten = 0;
+			Span<char> remaining = destination;
+			if (tokens.IsEmpty)
+			{
+				if (!UhtSpanWriter.TryAppend(ref remaining, "(empty type)"))
+				{
+					return false;
+				}
+			}
+			else
+			{
+				bool priorIsIdentifier = false;
+				foreach (UhtToken token in tokens)
+				{
+					bool isIdentifier = token.IsIdentifier();
+					if (priorIsIdentifier && isIdentifier && !UhtSpanWriter.TryAppend(ref remaining, ' '))
+					{
+						return false;
+					}
+					if (!UhtSpanWriter.TryAppend(ref remaining, token.IsEndType() ? "<none>" : token.Value.Span))
+					{
+						return false;
+					}
+					if (token.IsSymbol(',') && !UhtSpanWriter.TryAppend(ref remaining, ' '))
+					{
+						return false;
+					}
+					priorIsIdentifier = isIdentifier;
+				}
+			}
+			charsWritten = destination.Length - remaining.Length;
+			return true;
+		}
+	}
+
+	/// <summary>
+	/// Name of the variable holding a function thunk parameter (Z_Param_[Out_]Name)
+	/// </summary>
+	/// <param name="Property">Parameter property</param>
+	public record struct UhtFunctionThunkParameterName(UhtProperty Property) : ISpanFormattable
+	{
+
+		/// <inheritdoc/>
+		public override readonly string ToString() => $"{this}";
+
+		/// <inheritdoc/>
+		public readonly string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
+
+		/// <inheritdoc/>
+		public readonly bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+		{
+			return Property.PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm)
+				? destination.TryWrite($"{UhtProperty.FunctionParameterThunkPrefix}Out_{Property.EngineName}", out charsWritten)
+				: destination.TryWrite($"{UhtProperty.FunctionParameterThunkPrefix}{Property.EngineName}", out charsWritten);
+		}
+	}
+
+	/// <summary>
+	/// Name of the static wrapper function of a property getter or setter
+	/// </summary>
+	/// <param name="Property">Property in question</param>
+	/// <param name="IsGetter">If true, the getter wrapper, otherwise the setter wrapper</param>
+	public record struct UhtPropertyAccessorWrapperName(UhtProperty Property, bool IsGetter) : ISpanFormattable
+	{
+
+		/// <inheritdoc/>
+		public override readonly string ToString() => $"{this}";
+
+		/// <inheritdoc/>
+		public readonly string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
+
+		/// <inheritdoc/>
+		public readonly bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+		{
+			return destination.TryWrite($"{(IsGetter ? "Get" : "Set")}{Property.SourceName}_WrapperImpl", out charsWritten);
+		}
+	}
+
+	/// <summary>
+	/// A Verse name encoded so it can be represented as an FName
+	/// </summary>
+	/// <param name="Name">Verse name to encode</param>
+	public record struct UhtEncodedVerseName(string Name) : ISpanFormattable
+	{
+
+		/// <inheritdoc/>
+		public override readonly string ToString() => $"{this}";
+
+		/// <inheritdoc/>
+		public readonly string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
+
+		/// <summary>
+		/// Maximum length of the encoded form of a name (every character can be encoded as _xx)
+		/// </summary>
+		/// <param name="nameLength">Length of the name</param>
+		/// <returns>Maximum length of the encoded name</returns>
+		public static int MaxEncodedLength(int nameLength) => nameLength * 3;
+
+		/// <inheritdoc/>
+		public readonly bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+		{
+			return TryFormat(Name, destination, out charsWritten);
+		}
+
+		/// <summary>
+		/// Encode the given Verse name
+		/// </summary>
+		/// <param name="name">Name to encode</param>
+		/// <param name="destination">Destination of the encoded name</param>
+		/// <param name="charsWritten">Number of characters written</param>
+		/// <returns>True if there was room in the destination</returns>
+		public static bool TryFormat(ReadOnlySpan<char> name, Span<char> destination, out int charsWritten)
+		{
+			charsWritten = 0;
+			Span<char> remaining = destination;
+			bool isFirstChar = true;
+			while (!name.IsEmpty)
+			{
+				char c = name[0];
+				name = name[1..];
+
+				bool appended;
+				if ((c >= 'a' && c <= 'z')
+					|| (c >= 'A' && c <= 'Z')
+					|| (c >= '0' && c <= '9' && !isFirstChar))
+				{
+					appended = UhtSpanWriter.TryAppend(ref remaining, c);
+				}
+				else if (c == '[' && !name.IsEmpty && name[0] == ']')
+				{
+					name = name[1..];
+					appended = UhtSpanWriter.TryAppend(ref remaining, "_K");
+				}
+				else if (c == '-' && !name.IsEmpty && name[0] == '>')
+				{
+					name = name[1..];
+					appended = UhtSpanWriter.TryAppend(ref remaining, "_T");
+				}
+				else if (c >= 0x80)
+				{
+					throw new UhtIceException("UHT does not currently support non-ASCII characters in Verse names");
+				}
+				else
+				{
+					string? escape = c switch
+					{
+						'_' => "__",
+						'(' => "_L",
+						',' => "_M",
+						':' => "_N",
+						'^' => "_P",
+						'?' => "_Q",
+						')' => "_R",
+						'\'' => "_U",
+						_ => null,
+					};
+					if (escape != null)
+					{
+						appended = UhtSpanWriter.TryAppend(ref remaining, escape);
+					}
+					else
+					{
+						appended = remaining.TryWrite(CultureInfo.InvariantCulture, $"_{(uint)c:x2}", out int hexWritten);
+						if (appended)
+						{
+							remaining = remaining[hexWritten..];
+						}
+					}
+				}
+
+				if (!appended)
+				{
+					return false;
+				}
+				isFirstChar = false;
+			}
+			charsWritten = destination.Length - remaining.Length;
+			return true;
+		}
+	}
 
 	/// <summary>
 	/// Expression used to format the outer names of a type
@@ -407,6 +690,56 @@ namespace EpicGames.UHT.Utils
 			/// Fully qualified cpp type name. Include enclosing namespace as well as CppType (which may include enum's own namespace) 
 			/// </summary>
 			public UhtFullyQualifiedCppType FullyQualifiedCppType => new(enumObj);
+		}
+
+		extension(UhtProperty property)
+		{
+			/// <summary>
+			/// Name of the variable holding the function thunk parameter
+			/// </summary>
+			public UhtFunctionThunkParameterName FunctionThunkParameterName => new(property);
+
+			/// <summary>
+			/// Name of the static wrapper function of the property getter
+			/// </summary>
+			public UhtPropertyAccessorWrapperName GetterWrapperName => new(property, true);
+
+			/// <summary>
+			/// Name of the static wrapper function of the property setter
+			/// </summary>
+			public UhtPropertyAccessorWrapperName SetterWrapperName => new(property, false);
+		}
+
+		extension(Memory<UhtToken> tokens)
+		{
+			/// <summary>
+			/// The tokens formatted as C++ text
+			/// </summary>
+			public UhtTokensText CppText => new(tokens);
+		}
+
+		extension(ReadOnlyMemory<UhtToken> tokens)
+		{
+			/// <summary>
+			/// The tokens formatted as C++ text
+			/// </summary>
+			public UhtTokensText CppText => new(tokens);
+		}
+
+		extension(List<UhtToken>? tokens)
+		{
+			/// <summary>
+			/// The tokens formatted as C++ text.  A null list formats as nothing.
+			/// </summary>
+			public UhtTokensText CppText => new(tokens);
+		}
+
+		extension(string name)
+		{
+			/// <summary>
+			/// The Verse name encoded so it can be represented as an FName
+			/// </summary>
+			public UhtEncodedVerseName EncodedVerseName => new(name);
 		}
 
 		extension(UhtPackage package)
