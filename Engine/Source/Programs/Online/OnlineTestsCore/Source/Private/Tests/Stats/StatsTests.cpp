@@ -60,12 +60,20 @@ STATS_TEST_CASE("UpdateStats modify method work as expected", "[tmpExcludedStats
 			QueryStats_Fixture(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Use_Largest", "Stat_Use_Smallest", "Stat_Use_Sum", "Stat_Use_Set" }, UpdatedStats);
 		})
 		.EmplaceLambda([&AccountId, &InitialStats, &UpdatedStats, &Expected_Stat_Use_Set](const IOnlineServicesPtr& Services) {
+			REQUIRE(InitialStats.Contains("Stat_Use_Smallest"));
+			REQUIRE(InitialStats.Contains("Stat_Use_Sum"));
+			REQUIRE(UpdatedStats.Contains("Stat_Use_Largest"));
+			REQUIRE(UpdatedStats.Contains("Stat_Use_Smallest"));
+			REQUIRE(UpdatedStats.Contains("Stat_Use_Sum"));
+			REQUIRE(UpdatedStats.Contains("Stat_Use_Set"));
 			CHECK_EQUAL(UpdatedStats["Stat_Use_Largest"].GetInt64(), InitialStats["Stat_Use_Largest"].GetInt64()); // Setting to smaller value didn't take effect
 			CHECK_EQUAL(UpdatedStats["Stat_Use_Smallest"].GetInt64(), InitialStats["Stat_Use_Smallest"].GetInt64());  // Setting to bigger value didn't take effect
 			CHECK_EQUAL(UpdatedStats["Stat_Use_Sum"].GetInt64(), InitialStats["Stat_Use_Sum"].GetInt64() + 3);
 			CHECK_EQUAL(UpdatedStats["Stat_Use_Set"].GetInt64(), Expected_Stat_Use_Set);
 		})
 		.EmplaceAsyncLambda([&AccountId, &InitialStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
+			REQUIRE(InitialStats.Contains("Stat_Use_Largest"));
+			REQUIRE(InitialStats.Contains("Stat_Use_Smallest"));
 			TArray<FUserStats> UpdateUsersStats{ { AccountId, {
 				{"Stat_Use_Largest", FStatValue(InitialStats["Stat_Use_Largest"].GetInt64() + 1)},
 				{"Stat_Use_Smallest", FStatValue(InitialStats["Stat_Use_Smallest"].GetInt64() - 1)},
@@ -76,6 +84,8 @@ STATS_TEST_CASE("UpdateStats modify method work as expected", "[tmpExcludedStats
 			QueryStats_Fixture(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Use_Largest", "Stat_Use_Smallest" }, UpdatedStats);
 		})
 		.EmplaceLambda([&InitialStats, &UpdatedStats](const IOnlineServicesPtr& Services) {
+			REQUIRE(UpdatedStats.Contains("Stat_Use_Largest"));
+			REQUIRE(UpdatedStats.Contains("Stat_Use_Smallest"));
 			CHECK_EQUAL(UpdatedStats["Stat_Use_Largest"].GetInt64(), InitialStats["Stat_Use_Largest"].GetInt64() + 1); // Setting to bigger value took effect
 			CHECK_EQUAL(UpdatedStats["Stat_Use_Smallest"].GetInt64(), InitialStats["Stat_Use_Smallest"].GetInt64() - 1);  // Setting to smaller value took effect
 		});

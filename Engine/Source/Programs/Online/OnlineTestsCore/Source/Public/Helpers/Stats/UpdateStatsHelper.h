@@ -11,6 +11,7 @@ inline void UpdateStats_Fixture(FAsyncLambdaResult Promise, const IOnlineService
 {
 	Services->GetStatsInterface()->UpdateStats({AccountId,  UpdateUsersStats}).OnComplete([Promise=MoveTemp(Promise)](const TOnlineResult<UE::Online::FUpdateStats>& Result) mutable
 	{
+		// Runs inside an online completion callback: don't REQUIRE here; a false result fails the step in FAsyncLambdaStep::Tick.
 		CHECK_OP(Result);
 		// Report the outcome so a failed update ends the test here instead of later steps reading stats that were never written.
 		Promise->SetValue(Result.IsOk());
