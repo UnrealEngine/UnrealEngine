@@ -324,10 +324,6 @@ bool IsPostProcessingWithAlphaChannelSupported()
 	return CVarPostProcessingPropagateAlpha->GetBool();
 }
 
-#if DEBUG_POST_PROCESS_VOLUME_ENABLE
-FScreenPassTexture AddFinalPostProcessDebugInfoPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor, FScreenPassRenderTarget& OverrideOutput);
-#endif
-
 #if !UE_BUILD_SHIPPING
 static void AddUserSceneTextureDebugPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, FScreenPassTexture Output);
 #endif
@@ -657,7 +653,6 @@ void AddPostProcessingPasses(
 		VisualizeDepthOfField,
 		VisualizeStationaryLightOverlap,
 		VisualizeLightCulling,
-		VisualizePostProcessStack,
 		VisualizeSubstrate,
 		VisualizeLightGrid,
 		VisualizeLevelInstance,
@@ -711,7 +706,6 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeDepthOfField"),
 		TEXT("VisualizeStationaryLightOverlap"),
 		TEXT("VisualizeLightCulling"),
-		TEXT("VisualizePostProcessStack"),
 		TEXT("VisualizeSubstrate"),
 		TEXT("VisualizeLightGrid"),
 		TEXT("VisualizeLevelInstance"),
@@ -737,11 +731,6 @@ void AddPostProcessingPasses(
 	PassSequence.SetNames(PassNames, UE_ARRAY_COUNT(PassNames));
 	PassSequence.SetEnabled(EPass::VisualizeStationaryLightOverlap, EngineShowFlags.StationaryLightOverlap);
 	PassSequence.SetEnabled(EPass::VisualizeLightCulling, EngineShowFlags.VisualizeLightCulling);
-#if DEBUG_POST_PROCESS_VOLUME_ENABLE
-	PassSequence.SetEnabled(EPass::VisualizePostProcessStack, EngineShowFlags.VisualizePostProcessStack);
-#else
-	PassSequence.SetEnabled(EPass::VisualizePostProcessStack, false);
-#endif
 	PassSequence.SetEnabled(EPass::VisualizeLumenScene, LumenVisualizeMode >= 0 && LumenVisualizeMode != VISUALIZE_MODE_OVERVIEW && LumenVisualizeMode != VISUALIZE_MODE_PERFORMANCE_OVERVIEW && bPostProcessingEnabled && !EngineShowFlags.PathTracing);
 	PassSequence.SetEnabled(EPass::VisualizeMegaLights, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries, /*bOverview*/ false));
 	PassSequence.SetEnabled(EPass::VisualizeMegaLightsComplexity, MegaLights::ShouldAddVisualizeLightComplexityPostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries));
@@ -1994,15 +1983,6 @@ void AddPostProcessingPasses(
 
 		SceneColor = AddColorizeComplexityPass(GraphBuilder, View, PassInputs);
 	}
-
-#if DEBUG_POST_PROCESS_VOLUME_ENABLE
-	if (PassSequence.IsEnabled(EPass::VisualizePostProcessStack))
-	{
-		FScreenPassRenderTarget OverrideOutput;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizePostProcessStack, OverrideOutput);
-		SceneColor = AddFinalPostProcessDebugInfoPasses(GraphBuilder, View, SceneColor, OverrideOutput);
-	}
-#endif
 
 	if (PassSequence.IsEnabled(EPass::VisualizeSubstrate))
 	{
@@ -3880,106 +3860,6 @@ FRDGTextureRef AddProcessPlanarReflectionPass(
 		return SceneColorTexture;
 	}
 }
-
-#if DEBUG_POST_PROCESS_VOLUME_ENABLE
-FScreenPassTexture AddFinalPostProcessDebugInfoPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor, FScreenPassRenderTarget& OverrideOutput)
-{
-	RDG_EVENT_SCOPE(GraphBuilder, "FinalPostProcessDebugInfo");
-
-	FScreenPassRenderTarget Output;
-	if (OverrideOutput.IsValid())
-	{
-		Output = OverrideOutput;
-		// Uses a hardware copy when formats and sizes match, otherwise a shader blit (e.g. into a high-res screenshot target, whose format differs from scene color).
-		AddDrawTexturePass(GraphBuilder, View, ScreenPassSceneColor.Texture, Output.Texture,
-			ScreenPassSceneColor.ViewRect.Min, ScreenPassSceneColor.ViewRect.Size(),
-			OverrideOutput.ViewRect.Min, OverrideOutput.ViewRect.Size());
-	}
-	else
-	{
-		Output = FScreenPassRenderTarget(ScreenPassSceneColor, ERenderTargetLoadAction::ELoad);
-	}
-
-	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("PostProcessDebug"), View, Output,
-		[&View](FCanvas& Canvas)
-		{
-			const float DPIScale = Canvas.GetDPIScale();
-			Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
-
-			FLinearColor TextColor(FLinearColor::White);
-			FLinearColor GrayTextColor(FLinearColor::Gray);
-			FLinearColor GreenTextColor(FLinearColor::Green);
-			FString Text;
-
-			const float ViewPortWidth = float(Canvas.GetViewRect().Width());
-			const float ViewPortHeight = float(Canvas.GetViewRect().Height());
-
-			const float CRHeight = 20.0f;
-			const float PrintX_CR = ViewPortWidth * 0.1f;
-
-			float PrintX = PrintX_CR;
-			float PrintY = ViewPortHeight * 0.2f;
-
-			Text = FString::Printf(TEXT("Post-processing volume debug (count = %i)"), View.FinalPostProcessDebugInfo.Num());
-			Canvas.DrawShadowedString(PrintX, PrintY, *Text, GetStatsFont(), GreenTextColor);					PrintX = PrintX_CR; PrintY += CRHeight * 1.5;
-
-			Canvas.DrawShadowedString(PrintX, PrintY, *FString("Name"), GetStatsFont(), GrayTextColor);				PrintX += 256.0f;
-			Canvas.DrawShadowedString(PrintX, PrintY, *FString("IsEnabled"), GetStatsFont(), GrayTextColor);		PrintX += 96.0f;
-			Canvas.DrawShadowedString(PrintX, PrintY, *FString("Priority"), GetStatsFont(), GrayTextColor);			PrintX += 96.0f;
-			Canvas.DrawShadowedString(PrintX, PrintY, *FString("CurrentWeight"), GetStatsFont(), GrayTextColor);	PrintX += 96.0f;
-			Canvas.DrawShadowedString(PrintX, PrintY, *FString("bIsUnbound"), GetStatsFont(), GrayTextColor);		PrintX += 96.0f;
-
-			if (View.PostProcessDebugPropertyName != NAME_None)
-			{
-				FString Name = View.PostProcessDebugPropertyName.ToString();
-				Canvas.DrawShadowedString(PrintX, PrintY, *Name, GetStatsFont(), GrayTextColor);		PrintX += 96.0f;
-			}
-			
-			PrintY += CRHeight;
-			PrintX = PrintX_CR;
-
-			const int32 PPDebugInfoCount = View.FinalPostProcessDebugInfo.Num() - 1;
-			for (int32 i = PPDebugInfoCount; i >= 0 ; --i)
-			{
-				const FPostProcessSettingsDebugInfo& PPDebugInfo = View.FinalPostProcessDebugInfo[i];
-
-				Text = FString::Printf(TEXT("%s"), *PPDebugInfo.Name.Left(40)); // Clamp the name to a reasonable length
-				Canvas.DrawShadowedString(PrintX, PrintY, *Text, GetStatsFont(), TextColor); PrintX += 256.0f;
-
-				Text = FString::Printf(TEXT("%d"), PPDebugInfo.bIsEnabled ? 1 : 0);
-				Canvas.DrawShadowedString(PrintX+32.0f, PrintY, *Text, GetStatsFont(), TextColor); PrintX += 96.0f;
-
-				Text = FString::Printf(TEXT("%.3f"), PPDebugInfo.Priority);
-				Canvas.DrawShadowedString(PrintX, PrintY, *Text, GetStatsFont(), TextColor); PrintX += 96.0f;
-
-				Text = FString::Printf(TEXT("%3.3f"), PPDebugInfo.CurrentBlendWeight);
-				Canvas.DrawShadowedString(PrintX+32.0f, PrintY, *Text, GetStatsFont(), TextColor); PrintX += 96.0f;
-
-				Text = FString::Printf(TEXT("%d"), PPDebugInfo.bIsUnbound ? 1 : 0);
-				Canvas.DrawShadowedString(PrintX+32.0f, PrintY, *Text, GetStatsFont(), TextColor); PrintX += 96.0f;
-
-				if (View.PostProcessDebugPropertyName != NAME_None)
-				{
-					Text = FString::Printf(TEXT("%s"), *PPDebugInfo.DebugPropertyValue.Left(256));
-					Canvas.DrawShadowedString(PrintX, PrintY, *Text, GetStatsFont(), TextColor); PrintX += 256.0f;
-				}
-
-				Canvas.DrawShadowedString(PrintX_CR, PrintY+3.0f, *FString("______________________________________________________________________________________________________________"), GetStatsFont(), TextColor);
-
-				PrintX = PrintX_CR;
-				PrintY += CRHeight;
-			}
-
-			PrintY += CRHeight;
-			if (View.PostProcessDebugPropertyName == NAME_None)
-			{
-				Canvas.DrawShadowedString(PrintX, PrintY, TEXT("Use r.PostProcessing.Debug.Property <SomePropertyName> to visualize property values"), GetStatsFont(), GrayTextColor);
-			}
-		});
-
-	return MoveTemp(Output);
-}
-#endif
 
 #if !UE_BUILD_SHIPPING
 

@@ -5320,7 +5320,7 @@ bool FSceneRenderer::ShouldCompositeEditorPrimitives(const FViewInfo& View)
 	const FEngineShowFlags& ShowFlags = View.Family->EngineShowFlags;
 	if ((ShowFlags.VisualizeHDR && !ShowFlags.Wireframe) ||				// VisualizeHDR is skipped with in Wireframe mode.
 		ShowFlags.VisualizeSkyLightIlluminance || ShowFlags.VisualizeToonProfileAtlas ||
-		ShowFlags.VisualizePostProcessStack || View.Family->UseDebugViewPS())
+		View.Family->UseDebugViewPS())
 	{
 		// certain visualize modes get obstructed too much
 		return false;

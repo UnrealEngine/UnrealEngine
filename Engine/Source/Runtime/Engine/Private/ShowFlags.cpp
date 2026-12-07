@@ -247,6 +247,7 @@ bool DisableOnScreenDebugVisualizations(FEngineShowFlags& EngineShowFlags)
 	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeSkyAtmosphere);
 	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeAmbientLightingVolumes);
 	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeVirtualShadowMap);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizePostProcessStack);
 
 	return bAnyEnabled;
 }

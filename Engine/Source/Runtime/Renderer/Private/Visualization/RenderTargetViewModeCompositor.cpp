@@ -21,6 +21,7 @@
 #include "MotionVectorsVisualization.h"
 #include "PixelShaderUtils.h"
 #include "PostProcess/DisplayComposite.h"
+#include "PostProcessStackVisualization.h"
 #include "RectLightAtlasVisualization.h"
 #include "RenderGraphBuilder.h"
 #include "SceneRendering.h"
@@ -401,6 +402,7 @@ namespace UE::Renderer::ViewModes
 			CSMOverlay::ViewModes::CreateRenderTargetCompositor(),
 			CSMDepthBuffers::ViewModes::CreateRenderTargetCompositor(),
 			SparseVolumeTextureStreaming::ViewModes::CreateRenderTargetCompositor(),
+			PostProcessStack::ViewModes::CreateRenderTargetCompositor(),
 			AmbientLightingVolume::ViewModes::CreateRenderTargetCompositor(),
 			VirtualShadowMap::ViewModes::CreateRenderTargetCompositor(),
 			VisualizeTexture::CreateRenderTargetCompositor(),
