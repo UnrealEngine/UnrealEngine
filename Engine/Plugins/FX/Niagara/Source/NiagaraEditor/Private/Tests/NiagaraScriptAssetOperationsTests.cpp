@@ -168,13 +168,13 @@ namespace NiagaraScriptAssetOperationsTests
 		UNiagaraNodeOutput* Output = Fixture.Function->GetNiagaraGraph()->FindOutputNode(ENiagaraScriptUsage::SystemSpawnScript);
 		Output->NodePosX = 13579;
 		Test.TestTrue(TEXT("Native input write succeeds"), SetLocalInputValue(*Fixture.Function, Fixture.GetInput(), Value));
-		Test.TestTrue(TEXT("Replacing a linked input updates graph layout"), Output->NodePosX != 13579);
+		Test.TestNotEqual(TEXT("Replacing a linked input updates graph layout"), Output->NodePosX, 13579);
 		Test.TestTrue(TEXT("Native input write is undoable"), GEditor->UndoTransaction());
 		Test.TestEqual(TEXT("Undo restores the input's graph layout"), Output->NodePosX, 13579);
 		UEdGraphPin* Restored = Fixture.Override.Get();
 		Test.TestTrue(TEXT("Undo restores the linked input"), Restored != nullptr && Restored->LinkedTo.Num() == 1);
 		Test.TestTrue(TEXT("Native input write is redoable"), GEditor->RedoTransaction());
-		Test.TestTrue(TEXT("Redo restores the updated graph layout"), Output->NodePosX != 13579);
+		Test.TestNotEqual(TEXT("Redo restores the updated graph layout"), Output->NodePosX, 13579);
 		Fixture.InitializeModel();
 		UNiagaraStackFunctionInput* Input = Fixture.FindStackInput();
 		if (!Test.TestNotNull(TEXT("Native edit is visible through the stack"), Input))
@@ -563,7 +563,7 @@ bool FNiagaraInputLocalValueRemovalTest::RunTest(const FString& Parameters)
 	Output->NodePosX = 13579;
 	TestTrue(TEXT("Native local edit replaces the dynamic input"), SetLocalInputValue(*Fixture.Function, FNiagaraVariableBase(Fixture.Type, Input.GetParameterHandleString()), FConstStructView::Make(Value)));
 	TestEqual(TEXT("Native edit refreshes curves synchronously"), CurveRefreshes, 1);
-	TestTrue(TEXT("Native local edit updates graph layout"), Output->NodePosX != 13579);
+	TestNotEqual(TEXT("Native local edit updates graph layout"), Output->NodePosX, 13579);
 	TestFalse(TEXT("Dynamic input is removed from the graph"), Fixture.Function->GetNiagaraGraph()->Nodes.ContainsByPredicate([DynamicNodeId](const UEdGraphNode* Node)
 	{
 		return Node->NodeGuid == DynamicNodeId;
@@ -585,7 +585,7 @@ bool FNiagaraInputLocalValueRemovalTest::RunTest(const FString& Parameters)
 	CurveRefreshes = 0;
 	Output->NodePosX = 13579;
 	StackInput->SetLocalValue(FConstStructView::Make(Value));
-	TestTrue(TEXT("Stack edit updates graph layout"), Output->NodePosX != 13579);
+	TestNotEqual(TEXT("Stack edit updates graph layout"), Output->NodePosX, 13579);
 	TestEqual(TEXT("Stack edit refreshes curves synchronously"), CurveRefreshes, 1);
 	if (TestTrue(TEXT("Stack edit commits a local value"), StackInput->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Local))
 	{
