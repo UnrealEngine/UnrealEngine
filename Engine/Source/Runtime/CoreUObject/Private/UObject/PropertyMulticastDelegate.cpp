@@ -3,10 +3,12 @@
 #include "UObject/UnrealType.h"
 
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
+#include "UObject/DelegateSignatureValidation.h"
 #include "UObject/DynamicDelegatePayload.h"
 #include "UObject/LinkerPlaceholderFunction.h"
 #include "UObject/ObjectInstancingGraph.h"
 #include "UObject/PropertyHelper.h"
+#include "UObject/PropertyPortFlags.h"
 #include "UObject/PropertyTypeName.h"
 #include "UObject/UnrealTypePrivate.h"
 
@@ -448,7 +450,35 @@ void FMulticastInlineDelegateProperty::SerializeItem(FStructuredArchive::FSlot S
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 	UE::Core::Private::FDelegatePayloadSchema Schema = UE::CoreUObject::Private::BuildSchemaFromUFunction(SignatureFunction);
 #endif
-	SerializeMulticastScriptDelegateWithSchema(Ar, *GetPropertyValuePtr(Value) UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, &Schema));
+	FMulticastScriptDelegate& MulticastDelegate = *GetPropertyValuePtr(Value);
+	SerializeMulticastScriptDelegateWithSchema(Ar, MulticastDelegate UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, &Schema));
+
+#if !UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+	// When dynamic delegate payloads are enabled, SerializeMulticastScriptDelegateWithSchema's migration
+	// path (CreateForMigration) is the authoritative load-time validator: it nulls bindings whose target
+	// signature is incompatible and deliberately keeps prefix-plus-payload-tail bindings. Running the
+	// opportunistic full-signature check here as well would wrongly null those payload bindings.
+	if (Ar.IsLoading()
+		// Only validate on persistent loads. This excludes Blueprint reinstancing and undo/redo (FObjectReader-based,
+		// non-persistent); StaticDuplicateObject and PIE duplication ARE persistent (FDuplicateDataReader) and are
+		// validated too. See FDelegateProperty::SerializeItem.
+		&& Ar.IsPersistent()
+		&& UE::CoreUObject::Private::IsDelegateSignatureValidationEnabled()
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		// Skip during remote-object migration: resolving a binding's weak target here could dereference a
+		// remote object that has not migrated yet (nested migration / resolution assert). Mirrors the engine's
+		// own CompactInvocationList guard in ScriptDelegates.h; the binding was already validated at its
+		// original package load.
+		&& !Ar.HasAnyPortFlags(PPF_AvoidRemoteObjectMigration)
+#endif
+		&& UE::CoreUObject::Private::IsResolvedDelegateSignature(SignatureFunction))
+	{
+		// Opportunistic, fail-open signature check: null bindings whose targets resolve to incompatible
+		// functions, keeping not-yet-resolvable targets (left for a later authoritative sweep, Tier 2, not yet landed).
+		UE::CoreUObject::Private::NullIncompatibleMulticastBindings(SignatureFunction, MulticastDelegate, UE::CoreUObject::Private::EUnresolvedBindingPolicy::Keep);
+	}
+#endif
+
 	Adapter.Close();
 }
 
@@ -587,6 +617,34 @@ void FMulticastSparseDelegateProperty::SerializeItemInternal(FArchive& Ar, void*
 	{
 		FMulticastScriptDelegate Delegate;
 		SerializeMulticastScriptDelegateWithSchema(Ar, Delegate UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, &Schema));
+
+#if !UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		// When dynamic delegate payloads are enabled, SerializeMulticastScriptDelegateWithSchema's migration
+		// path (CreateForMigration) is the authoritative load-time validator: it nulls bindings whose target
+		// signature is incompatible and deliberately keeps prefix-plus-payload-tail bindings. Running the
+		// opportunistic full-signature check here as well would wrongly null those payload bindings.
+		// Only validate on persistent loads. This excludes Blueprint reinstancing and undo/redo (FObjectReader-based,
+		// non-persistent); StaticDuplicateObject and PIE duplication ARE persistent (FDuplicateDataReader) and are
+		// validated too. See FDelegateProperty::SerializeItem.
+		if (Ar.IsPersistent()
+			&& UE::CoreUObject::Private::IsDelegateSignatureValidationEnabled()
+			&& UE::CoreUObject::Private::IsResolvedDelegateSignature(SignatureFunction)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			// Skip during remote-object migration (see FMulticastInlineDelegateProperty::SerializeItem):
+			// resolving a weak target not yet migrated can assert; the binding was validated at original load.
+			&& !Ar.HasAnyPortFlags(PPF_AvoidRemoteObjectMigration)
+#endif
+			)
+		{
+			// Opportunistic, fail-open signature check: null incompatible bindings before they reach sparse
+			// storage; not-yet-resolvable targets are kept (left for a later authoritative sweep, Tier 2, not yet landed).
+			UE::CoreUObject::Private::NullIncompatibleMulticastBindings(SignatureFunction, Delegate, UE::CoreUObject::Private::EUnresolvedBindingPolicy::Keep);
+
+			// Drop the just-nulled entries so IsBound() below reflects reality. Safe here (unlike the inline path):
+			// this local list is about to be moved into sparse storage and has no archetype pairing to preserve.
+			Delegate.CompactInvocationList();
+		}
+#endif
 
 		if (Delegate.IsBound())
 		{
