@@ -264,8 +264,8 @@ private:
 	void TickOnce(float ServerSeconds, float ClientSeconds, float ObserverSeconds, const FFrameTimes::FNetworkTick& Network);
 	/** The server's frame under its own GWorld, with the frame's drop or delay. */
 	void TickServerWorld(float Seconds, const FFrameTimes::FNetworkTick& Network);
-	/** One client's frame under its own GWorld, with its own time and the frame's drop or delay. */
-	void TickClientWorld(const UE::Net::FTestWorldInstance::FContext& Context, int32 Id, float Seconds, const FFrameTimes::FNetworkTick& Network);
+	/** One client's frame under its own GWorld, with its own time and the frame's drop or delay; Context follows the client when the frame took it to another world. */
+	void TickClientWorld(UE::Net::FTestWorldInstance::FContext& Context, int32 Id, float Seconds, const FFrameTimes::FNetworkTick& Network);
 	uint64 CountServerPacketsSent() const;
 
 	TArray<uint32> ServerSendsToDrop;

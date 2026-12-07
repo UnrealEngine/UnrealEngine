@@ -4,6 +4,8 @@
 
 #include "ActorEntityBridge.h"
 #include "Components/ActorComponent.h"
+#include "Delegates/IDelegateInstance.h"
+#include "Engine/EngineBaseTypes.h"
 #include "TransformEntityComponent.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "UpdateConnector.h"
@@ -17,6 +19,8 @@ class AActor;
 class UActorEntitySubsystem;
 class UCapsuleComponent;
 class USceneComponent;
+class USkeletalMeshComponent;
+class UWorld;
 
 enum class Etransform_bridge_origin : uint8;
 
@@ -46,7 +50,15 @@ private:
 	void OnEntityComponentTransformChanged();
 	void OnActorComponentTransformChanged(USceneComponent* SceneComponent, EUpdateTransformFlags UpdateTransformFlags = EUpdateTransformFlags::None, ETeleportType Teleport = ETeleportType::None);
 	void OnCapsuleSizeChanged(UCapsuleComponent& CapsuleComponent);
+	void OnSmoothedMeshTransformChanged(USceneComponent* MeshComponent, EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport);
+	/** Mirrors while smoothing draws the root off the capsule, and once more when it stops applying, which puts the entity back on the capsule. */
+	void MirrorSmoothedRoot();
+	/** The mirror a capsule resize of a simulated proxy character owes, made before the bound world's actors next tick. */
+	void OnWorldPreActorTickAfterResize(UWorld* World, ELevelTick TickType, float DeltaSeconds);
 	void RefreshTransformOrigin();
+
+	/** Where network smoothing draws the bound root while it is a simulated proxy character's; false, OutTransform untouched, while the entity follows the scene component itself. */
+	bool FindSmoothedRootTransform(FTransform& OutTransform) const;
 
 	/** Recomputes how far the entity transform sits from the actor transform, from the origin picked by FindTransformOrigin. Returns true if TransformOffset changed. */
 	bool RefreshTransformOffset();
@@ -62,12 +74,18 @@ private:
 	uint64 GetEntitySignalSerial() const;
 
 	TWeakObjectPtr<USceneComponent> SceneComponent;
+	/** The mesh of the character whose root SceneComponent is, off the authority and without sub-entities: network smoothing moves it every frame it draws a simulated proxy's root somewhere new. */
+	TWeakObjectPtr<USkeletalMeshComponent> SmoothedMeshComponent;
 	TWeakObjectPtr<verse::transform_component> TransformComponent;
 	TWeakObjectPtr<UActorEntitySubsystem> PolicySubsystem;
 	TWeakObjectPtr<UActorEntityComponent> TransformBridgeOwner;
 	uint64 TransformBridgeBinding = 0;
 	FUpdateConnector UpdateTransformConnector;
 	bool bBound = false;
+	/** Bound while a capsule resize still owes its mirror. */
+	FDelegateHandle ResizeMirrorHandle;
+	/** The last mirror put the entity on the smoothed root: one more is owed when that stops applying. */
+	bool bMirrorsSmoothedRoot = false;
 	bool bBinding = false;
 	bool bUnbinding = false;
 

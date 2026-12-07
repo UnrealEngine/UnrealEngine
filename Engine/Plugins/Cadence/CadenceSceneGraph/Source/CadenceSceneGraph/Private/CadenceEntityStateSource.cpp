@@ -21,8 +21,8 @@
 
 static bool GEnableExternalPoseCache = true;
 static FAutoConsoleVariableRef CVarEnableExternalPoseCache(TEXT("cadence.ExternalPoseCache"), GEnableExternalPoseCache,
-	TEXT("A pawn root its CMC moves on the owning client records, per frame, the poses its <predicts> phases read and the CMC move they belong to: ")
-	TEXT("a resim poses it per phase as it read, and a CMC correction shifts the recorded poses onto the corrected moves."),
+	TEXT("A pawn root its CMC moves on a client records, per frame, the poses its <predicts> phases read and, on the owning client, the CMC move they belong to: ")
+	TEXT("a resim poses it per phase as it read, and on the owning client a CMC correction shifts the recorded poses onto the corrected moves."),
 	ECVF_Default);
 
 namespace
@@ -360,7 +360,8 @@ void FCadenceEntityTransformStateSource::RestoreLiveDependentTransform_GameThrea
 bool FCadenceEntityTransformStateSource::HasActiveMovementBinding() const
 {
 	const verse::transform_component* TransformComponent = Transform.Get();
-	return Movement && TransformComponent && Movement->Predictor->IsPredicting(*TransformComponent);
+	/** For a simulated proxy as for the owning client: its root moves outside predicted code too, when a movement update lands or smoothing plays it out. */
+	return Movement && TransformComponent && Movement->Predictor->IsMovingRoot(*TransformComponent);
 }
 
 bool FCadenceEntityTransformStateSource::IsRecordingMovement() const
@@ -394,12 +395,14 @@ void FCadenceEntityTransformStateSource::SaveOpaqueState_GameThread(TArray<uint8
 	Slot.Dependent = TransformComponent->GetDependentTransform();
 
 	const uint64 Frame = UCadenceSubsystem::GetCadenceFrameNumber(World);
+	/** A root this client does not predict travels where its entity does: its capsule jumps at each movement update, which smoothing plays out on the entity. */
+	const FVector TravelLocation = Slot.MoveKey.IsSet() ? Slot.PredictedLocation : TransformComponent->GetGlobalFTransformUntracked().GetLocation();
 	Slot.bDiscontinuous = !Movement->LastCapturedLocation.IsSet();
 	if (Movement->LastCapturedLocation.IsSet())
 	{
-		Slot.bDiscontinuous = FVector::Distance(Slot.PredictedLocation, *Movement->LastCapturedLocation) > Movement->Predictor->GetMaxTravel(World->GetDeltaSeconds());
+		Slot.bDiscontinuous = FVector::Distance(TravelLocation, *Movement->LastCapturedLocation) > Movement->Predictor->GetMaxTravel(World->GetDeltaSeconds());
 	}
-	Movement->LastCapturedLocation = Slot.PredictedLocation;
+	Movement->LastCapturedLocation = TravelLocation;
 	Movement->LastCapturedFrame = Frame + 1;
 
 	if (Movement->PendingFrame == Frame)

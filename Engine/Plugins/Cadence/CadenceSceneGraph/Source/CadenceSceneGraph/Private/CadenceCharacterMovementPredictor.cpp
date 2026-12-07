@@ -9,11 +9,18 @@
 #include "Entity.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
+#include "HAL/IConsoleManager.h"
 #include "Math/NumericLimits.h"
 #include "TransformEntityComponent.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 DEFINE_LOG_CATEGORY(LogCadenceExternalPose);
+
+static bool GExternalPoseCacheSimulatedProxies = true;
+static FAutoConsoleVariableRef CVarExternalPoseCacheSimulatedProxies(TEXT("cadence.ExternalPoseCache.SimulatedProxies"), GExternalPoseCacheSimulatedProxies,
+	TEXT("The pose recording of cadence.ExternalPoseCache also runs for the root of a simulated proxy character, so a resim reads another player's character ")
+	TEXT("where the forward frame read it. Off, it runs for the owning client's pawn alone."),
+	ECVF_Default);
 
 namespace UE::CadenceSceneGraph::Private
 {
@@ -68,19 +75,19 @@ FCadenceCharacterMovementPredictor::~FCadenceCharacterMovementPredictor()
 	}
 }
 
-bool FCadenceCharacterMovementPredictor::IsPredicting(const verse::transform_component& Transform) const
+bool FCadenceCharacterMovementPredictor::IsMovingRoot(const verse::transform_component& Transform) const
 {
 	const UCharacterMovementComponent* CharacterMovement = Movement.Get();
 	if (const APawn* Pawn = CharacterMovement ? CharacterMovement->GetPawnOwner() : nullptr)
 	{
 		const USceneComponent* RootComponent = Pawn->GetRootComponent();
-		if (Pawn->GetLocalRole() == ROLE_AutonomousProxy && Pawn->GetMovementComponent() == CharacterMovement
-			&& RootComponent && CharacterMovement->UpdatedComponent == RootComponent)
+		/** Not a pawn this client has authority over: there the entity can drive the actor, and a pose put on it for a resimulated frame would move the pawn. */
+		const bool bReplicatedHere = Pawn->GetLocalRole() == ROLE_AutonomousProxy || (GExternalPoseCacheSimulatedProxies && Pawn->GetLocalRole() == ROLE_SimulatedProxy);
+		if (bReplicatedHere && Pawn->GetMovementComponent() == CharacterMovement && RootComponent && CharacterMovement->UpdatedComponent == RootComponent)
 		{
-			if (UActorEntitySubsystem* ActorEntities = UActorEntitySubsystem::Get(&Transform))
-			{
-				return Transform.GetEntity() && ActorEntities->IsTransformBridgedTo(Transform, *RootComponent);
-			}
+			const verse::entity* Entity = Transform.GetEntity();
+			const UActorEntitySubsystem* ActorEntities = Entity ? UE::CadenceSceneGraph::Private::FindActorEntitySubsystem(*Entity) : nullptr;
+			return ActorEntities && ActorEntities->IsTransformBridgedTo(Transform, *RootComponent);
 		}
 	}
 	return false;
@@ -89,7 +96,8 @@ bool FCadenceCharacterMovementPredictor::IsPredicting(const verse::transform_com
 TOptional<double> FCadenceCharacterMovementPredictor::GetMoveKey()
 {
 	const UCharacterMovementComponent* CharacterMovement = Movement.Get();
-	if (CharacterMovement && CharacterMovement->HasPredictionData_Client())
+	const APawn* Pawn = CharacterMovement ? CharacterMovement->GetPawnOwner() : nullptr;
+	if (Pawn != nullptr && Pawn->GetLocalRole() == ROLE_AutonomousProxy && CharacterMovement->HasPredictionData_Client())
 	{
 		const float TimeStamp = CharacterMovement->GetPredictionData_Client_Character()->CurrentTimeStamp;
 		NoteTimeStamp(TimeStamp);

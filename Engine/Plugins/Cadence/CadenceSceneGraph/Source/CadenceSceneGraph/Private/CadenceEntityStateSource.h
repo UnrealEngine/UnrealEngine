@@ -122,10 +122,11 @@ namespace UE::CadenceSceneGraph
 /**
  * ICadenceStateSource over a SceneGraph entity's transform_component. Caches the LOCAL transform, the space transform_component replicates in, so neither the compare nor a restore needs parent maths; transform only, velocity is not part of an entity's state.
  *
- * The owning client's CMC root can play back its captures while no predicted write lies within the ring.
+ * A client's CMC root, the owning client's or a simulated proxy's, can play back its captures while no predicted write lies within the ring.
  * Beyond the summary, each slot of such a transform records the poses the frame's <predicts>
- * phases read, the CMC move they belong to and where the CMC was: a replayed frame poses the transform per phase as it read in the forward
- * frame, a partial step interpolates between slots, and a CMC correction shifts the recorded history onto the corrected moves.
+ * phases read and where the CMC was: a replayed frame poses the transform per phase as it read in the forward
+ * frame, and a partial step interpolates between slots. On the owning client it also records the CMC move they belong to, and a CMC
+ * correction shifts the recorded history onto the corrected moves.
  */
 class FCadenceEntityTransformStateSource : public ICadenceStateSource
 {
@@ -441,7 +442,7 @@ private:
 		TArray<FMovementPose, TInlineAllocator<2>> PendingPhasePoses;
 		uint64 PendingFrame = TNumericLimits<uint64>::Max();
 
-		// The CMC location the last capture recorded and the slot it went to, the baseline the next capture's discontinuity is judged from; a correction that revises that slot revises the baseline with it.
+		/** The location the last capture recorded, the CMC's or for a root this client does not predict its entity's, and the slot it went to, the baseline the next capture's discontinuity is judged from; a correction that revises that slot revises the baseline with it. */
 		TOptional<FVector> LastCapturedLocation;
 		uint64 LastCapturedFrame = TNumericLimits<uint64>::Max();
 

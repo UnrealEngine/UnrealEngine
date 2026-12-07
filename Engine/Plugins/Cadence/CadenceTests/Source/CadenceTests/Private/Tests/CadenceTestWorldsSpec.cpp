@@ -3,10 +3,14 @@
 #include "CadenceTestWorlds.h"
 
 #include "Cadence/CadenceSubsystem.h"
+#include "Engine/Engine.h"
+#include "Engine/EngineBaseTypes.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
+#include "Tests/NetTestHelpers.h"
 #include "Tickable.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #if WITH_EDITOR
 #if WITH_AUTOMATION_WORKER
@@ -67,6 +71,27 @@ void FCadenceTestWorldsSpec::Define()
 			const bool bVariableFrame = (CadenceMode == ECadenceMode::VariableTick);
 			TestTrue(*FString::Printf(TEXT("The server runs %s"), LexToString(CadenceMode)), UCadenceSubsystem::IsVariableFrame(Fixture.ServerContext.World) == bVariableFrame);
 			TestTrue(*FString::Printf(TEXT("The client runs %s"), LexToString(CadenceMode)), UCadenceSubsystem::IsVariableFrame(Fixture.ClientContext.World) == bVariableFrame);
+		});
+
+		It("follows a client that leaves its world when it loses its connection", [this]()
+		{
+			AddExpectedError(TEXT("closed by the spec"), EAutomationExpectedErrorFlags::Contains, 0);
+			/** Under this block mode the fixture waits for each client world's solver after the client's tick, which reads that world. */
+			Fixture.CVars.SetInt(TEXT("p.AsyncPhysicsBlockMode"), 2);
+			if (!Fixture.SetUp(*this, FixtureOptions()) || !TestTrue(TEXT("Cadence engaged on both sides"), Fixture.TickUntilEngaged()))
+			{
+				return;
+			}
+			const TWeakObjectPtr<UWorld> FirstClientWorld(Fixture.ClientContext.World);
+			/** What the client's net driver reports when the server has closed the connection. */
+			GEngine->BroadcastNetworkFailure(Fixture.ClientContext.World, Fixture.ClientContext.NetDriver, ENetworkFailure::ConnectionLost, TEXT("closed by the spec"));
+			const bool bLeft = Fixture.TickUntil([FirstClientWorld]() { return !FirstClientWorld.IsValid(); }, 300);
+			if (!TestTrue(TEXT("the client left its world after it lost its connection"), bLeft))
+			{
+				return;
+			}
+			Fixture.Tick(3);
+			TestTrue(TEXT("the fixture's client context is the world the client is in now"), Fixture.ClientContext.World == Fixture.TestWorld->Clients[Fixture.ClientId].GetWorld());
 		});
 
 		It("restores cvars after teardown", [this]()

@@ -51,10 +51,10 @@ public:
 	explicit FCadenceCharacterMovementPredictor(UCharacterMovementComponent& InMovement);
 	~FCadenceCharacterMovementPredictor();
 
-	// Whether this CMC still moves the autonomous pawn's root through a live bridge to Transform.
-	bool IsPredicting(const verse::transform_component& Transform) const;
+	/** Whether this CMC still moves the root of a pawn replicated to this client, its own or a simulated proxy, through a live bridge to Transform. */
+	bool IsMovingRoot(const verse::transform_component& Transform) const;
 
-	// Identifies the move the predicted pose currently ends. Keys only ever increase.
+	/** Identifies the move the predicted pose currently ends. Keys only ever increase. Unset for a pawn this client does not predict, which has no moves. */
 	TOptional<double> GetMoveKey();
 
 	FTransform GetPredictedPose() const;

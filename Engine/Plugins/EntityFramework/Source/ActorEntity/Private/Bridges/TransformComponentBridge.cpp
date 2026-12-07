@@ -5,10 +5,16 @@
 #include "ActorEntityComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/EngineBaseTypes.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/World.h"
 #include "Entity.h"
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PawnMovementComponent.h"
@@ -38,6 +44,46 @@ static bool CVar_ReplicateDefaultTransformOrigin = true;
 static FAutoConsoleVariableRef CVarReplicateDefaultTransformOrigin(TEXT("ActorEntity.TransformBridge.ReplicateDefaultOrigin"), CVar_ReplicateDefaultTransformOrigin,
 	TEXT("Replicate the authority's resolved default transform bridge origin on UActorEntityComponent so clients do not diverge from the server when local lookup state is not ready yet."),
 	ECVF_Default);
+
+static bool CVar_FollowSmoothedProxyRoot = true;
+static FAutoConsoleVariableRef CVarFollowSmoothedProxyRoot(TEXT("ActorEntity.TransformBridge.FollowSmoothedProxyRoot"), CVar_FollowSmoothedProxyRoot,
+	TEXT("On a client, the entity of a simulated proxy character follows its root where network smoothing draws it, the capsule plus the mesh offset ")
+	TEXT("its movement component still has to play out, instead of the capsule alone, which only moves when a movement update arrives."),
+	ECVF_Default);
+
+namespace UE::ActorEntity::Private
+{
+	/** Where network smoothing draws the root Component of a simulated proxy character through Mesh; false, OutTransform untouched, when Component is no such root or is not smoothed. */
+	static bool FindSmoothedProxyRootTransform(const USceneComponent& Component, const USkeletalMeshComponent& Mesh, FTransform& OutTransform)
+	{
+		const ACharacter* Character = Cast<ACharacter>(Component.GetOwner());
+		const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+		if (Movement == nullptr || Character->GetLocalRole() != ROLE_SimulatedProxy || Character->GetRootComponent() != &Component
+			|| Movement->UpdatedComponent != &Component || !Movement->HasPredictionData_Client())
+		{
+			return false;
+		}
+		/** The movement component plays its offsets out on the mesh alone, and not on one that simulates physics. */
+		if (Character->GetMesh() != &Mesh || Mesh.IsSimulatingPhysics())
+		{
+			return false;
+		}
+		const ENetworkSmoothingMode SmoothingMode = Movement->NetworkSmoothingMode;
+		if (SmoothingMode != ENetworkSmoothingMode::Linear && SmoothingMode != ENetworkSmoothingMode::Exponential)
+		{
+			return false;
+		}
+		const FNetworkPredictionData_Client_Character* ClientData = Movement->GetPredictionData_Client_Character();
+		OutTransform = Component.GetComponentTransform();
+		OutTransform.AddToTranslation(ClientData->MeshTranslationOffset);
+		/** Linear smoothing turns the capsule itself; exponential smoothing snaps it and keeps the rest of the turn as an offset on the mesh. */
+		if (SmoothingMode == ENetworkSmoothingMode::Exponential)
+		{
+			OutTransform.SetRotation((OutTransform.GetRotation() * ClientData->MeshRotationOffset).GetNormalized());
+		}
+		return true;
+	}
+}
 
 FTransformComponentBridge::~FTransformComponentBridge()
 {
@@ -107,6 +153,19 @@ void FTransformComponentBridge::Bind()
 		if (!IsCurrentBinding(Binding))
 		{
 			return;
+		}
+
+		/** Bound whatever the role is now: a client's copy of a character can become a simulated proxy later, as when its player leaves it. Before the first mirror, which already follows smoothing in progress. */
+		const ACharacter* Character = Cast<ACharacter>(Actor);
+		if (Character != nullptr && !Character->HasAuthority() && !CVar_AllowEntityToActorOnClient && Character->GetRootComponent() == SceneComponent.Get() && Character->GetMesh() != nullptr)
+		{
+			/** Not with sub-entities: each stands for a component that stays with the capsule, and smoothing the root would carry them off those. */
+			const FActorEntityInteropRules* InteropRules = Subsystem->FindInteropRulesForActor(Character);
+			if (InteropRules == nullptr || InteropRules->SubEntitiesConsidered == EConsideredForActorEntityInterop::No)
+			{
+				SmoothedMeshComponent = Character->GetMesh();
+				Character->GetMesh()->TransformUpdated.AddSP(this, &FTransformComponentBridge::OnSmoothedMeshTransformChanged);
+			}
 		}
 
 		OnActorComponentTransformChanged(SceneComponent.Get());
@@ -236,6 +295,15 @@ void FTransformComponentBridge::UnBindInternal()
 		}
 	}
 
+	if (USkeletalMeshComponent* MeshComponent = SmoothedMeshComponent.GetEvenIfUnreachable())
+	{
+		MeshComponent->TransformUpdated.RemoveAll(this);
+	}
+	SmoothedMeshComponent.Reset();
+	bMirrorsSmoothedRoot = false;
+	FWorldDelegates::OnWorldPreActorTick.Remove(ResizeMirrorHandle);
+	ResizeMirrorHandle.Reset();
+
 	if (UActorEntityComponent* OwnerComponent = BindingOwner.GetEvenIfUnreachable())
 	{
 		OwnerComponent->OnDefaultTransformOriginChanged.RemoveAll(this);
@@ -313,6 +381,7 @@ void FTransformComponentBridge::OnActorComponentTransformChanged(USceneComponent
 			return;
 		}
 		FTransform NewTransform = SceneComponent->GetComponentTransform();
+		bMirrorsSmoothedRoot = FindSmoothedRootTransform(NewTransform);
 		NewTransform.AddToTranslation(TransformOffset);
 		if (!CurrentTransform.Equals(NewTransform, CVar_EqualityTolerance_ActorToEntity))
 		{
@@ -335,6 +404,50 @@ void FTransformComponentBridge::OnActorComponentTransformChanged(USceneComponent
 void FTransformComponentBridge::OnCapsuleSizeChanged(UCapsuleComponent& CapsuleComponent)
 {
 	RefreshTransformOrigin();
+	/** A crouching proxy's movement component edits its mesh offset right after the resize, creating its prediction data if it had none, and neither the capsule nor the mesh moves to tell of it: one more mirror is owed. */
+	const AActor* CapsuleOwner = CapsuleComponent.GetOwner();
+	if (!ResizeMirrorHandle.IsValid() && SmoothedMeshComponent.IsValid() && CapsuleOwner != nullptr && CapsuleOwner->GetLocalRole() == ROLE_SimulatedProxy && IsCurrentBinding(TransformBridgeBinding))
+	{
+		ResizeMirrorHandle = FWorldDelegates::OnWorldPreActorTick.AddSP(this, &FTransformComponentBridge::OnWorldPreActorTickAfterResize);
+	}
+}
+
+void FTransformComponentBridge::OnWorldPreActorTickAfterResize(UWorld* World, ELevelTick TickType, float DeltaSeconds)
+{
+	const USceneComponent* RootComponent = SceneComponent.Get();
+	if (RootComponent == nullptr || RootComponent->GetWorld() == World)
+	{
+		FWorldDelegates::OnWorldPreActorTick.Remove(ResizeMirrorHandle);
+		ResizeMirrorHandle.Reset();
+		MirrorSmoothedRoot();
+	}
+}
+
+bool FTransformComponentBridge::FindSmoothedRootTransform(FTransform& OutTransform) const
+{
+	const USceneComponent* RootComponent = SceneComponent.Get();
+	const USkeletalMeshComponent* MeshComponent = SmoothedMeshComponent.Get();
+	/** Not where the entity also drives the actor: the push would move the capsule onto the smoothed pose. */
+	if (!CVar_FollowSmoothedProxyRoot || RootComponent == nullptr || MeshComponent == nullptr || UpdateTransformConnector.IsConnected())
+	{
+		return false;
+	}
+	return UE::ActorEntity::Private::FindSmoothedProxyRootTransform(*RootComponent, *MeshComponent, OutTransform);
+}
+
+void FTransformComponentBridge::OnSmoothedMeshTransformChanged(USceneComponent* MeshComponent, EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
+{
+	/** Any mesh move that is not smoothing comes with a move of the root, which mirrors by itself. */
+	MirrorSmoothedRoot();
+}
+
+void FTransformComponentBridge::MirrorSmoothedRoot()
+{
+	FTransform SmoothedTransform;
+	if (bMirrorsSmoothedRoot || FindSmoothedRootTransform(SmoothedTransform))
+	{
+		OnActorComponentTransformChanged(SceneComponent.Get());
+	}
 }
 
 void FTransformComponentBridge::RefreshTransformOrigin()

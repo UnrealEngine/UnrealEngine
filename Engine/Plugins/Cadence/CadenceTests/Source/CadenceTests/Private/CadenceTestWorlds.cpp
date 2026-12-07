@@ -18,6 +18,7 @@
 #include "Misc/AutomationTest.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "VersePredictsTypes.h"
 #include "WorldTickDriver.h"
 
@@ -483,7 +484,7 @@ void FFixture::TickTimes(float ServerSeconds, float ClientSeconds)
 	TickOnce(ServerSeconds, ClientSeconds, ClientSeconds, Network);
 }
 
-void FFixture::TickClientWorld(const UE::Net::FTestWorldInstance::FContext& Context, int32 Id, float Seconds, const FFrameTimes::FNetworkTick& Network)
+void FFixture::TickClientWorld(UE::Net::FTestWorldInstance::FContext& Context, int32 Id, float Seconds, const FFrameTimes::FNetworkTick& Network)
 {
 	if (Context.World == nullptr || Id == INDEX_NONE)
 	{
@@ -500,7 +501,13 @@ void FFixture::TickClientWorld(const UE::Net::FTestWorldInstance::FContext& Cont
 		: Network.ClientDelayFrames;
 	Params.NumFramesToDelay = Network.bClientDrop ? 0 : DelayFrames;
 #endif
+	const TWeakObjectPtr<UWorld> TickedWorld(Context.World);
 	TestWorld->TickClient(Id, Params);
+	/** A client that lost its connection in the tick has left this world for another map, and everything the context points at went with it. */
+	if (!TickedWorld.IsValid())
+	{
+		Context = TestWorld->Clients[Id].GetTestContext();
+	}
 	WaitForSolverUnderDoNoBlock(Context.World);
 }
 
