@@ -76,6 +76,26 @@ static void TestVisibleInRayTracingMapping(FAutomationTestBase& Test,
 	Test.TestTrue(DescName + TEXT(": setting VisibleInRayTracing sets bVisibleInRayTracing on a reused desc"), Desc.bVisibleInRayTracing);
 }
 
+template <typename DescType>
+static void TestEvaluateWorldPositionOffsetMapping(FAutomationTestBase& Test,
+	const FString& DescName,
+	void (*Initialize)(const FMassStaticMeshFragment&, const FMassVisualizationMeshFragment&, const FTransformFragment&, DescType&))
+{
+	const FMassStaticMeshFragment StaticMeshFragment(UE::MeshComponentTestFixtures::CreateStaticMeshWithSlotNames({"SlotA"}));
+	const FTransformFragment TransformFragment;
+
+	FMassVisualizationMeshFragment MeshFragment;
+	DescType Desc;
+
+	MeshFragment.EvaluateWorldPositionOffset = false;
+	Initialize(StaticMeshFragment, MeshFragment, TransformFragment, Desc);
+	Test.TestFalse(DescName + TEXT(": clearing EvaluateWorldPositionOffset clears bEvaluateWorldPositionOffset"), Desc.bEvaluateWorldPositionOffset);
+
+	MeshFragment.EvaluateWorldPositionOffset = true;
+	Initialize(StaticMeshFragment, MeshFragment, TransformFragment, Desc);
+	Test.TestTrue(DescName + TEXT(": setting EvaluateWorldPositionOffset sets bEvaluateWorldPositionOffset on a reused desc"), Desc.bEvaluateWorldPositionOffset);
+}
+
 static void TestStaticMeshMaxDrawDistanceMapping(FAutomationTestBase& Test)
 {
 	const FMassStaticMeshFragment StaticMeshFragment(UE::MeshComponentTestFixtures::CreateStaticMeshWithSlotNames({"SlotA"}));
@@ -163,6 +183,18 @@ bool FMeshVisibilityRayTracingDescTest::RunTest(const FString& Parameters)
 
 	TestVisibleInRayTracingMapping(*this, TEXT("Static mesh desc"), &UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment);
 	TestVisibleInRayTracingMapping(*this, TEXT("Instanced static mesh desc"), &UE::MassEngine::Mesh::InitializeInstanceStaticMeshSceneProxyDescFromFragment);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshVisibilityEvaluateWPODescTest, MESH_VISIBILITY_TEST_ROOT ".EvaluateWorldPositionOffsetReachesProxyDesc", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMeshVisibilityEvaluateWPODescTest::RunTest(const FString& Parameters)
+{
+	using namespace MeshVisibilityFlagsTests;
+
+	TestEvaluateWorldPositionOffsetMapping(*this, TEXT("Static mesh desc"), &UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment);
+	TestEvaluateWorldPositionOffsetMapping(*this, TEXT("Instanced static mesh desc"), &UE::MassEngine::Mesh::InitializeInstanceStaticMeshSceneProxyDescFromFragment);
 
 	return true;
 }

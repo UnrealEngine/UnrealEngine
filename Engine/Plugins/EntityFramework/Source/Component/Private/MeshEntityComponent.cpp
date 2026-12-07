@@ -2093,6 +2093,15 @@ namespace verse {
 		}
 	}
 
+	void mesh_component::SetEvaluateWorldPositionOffset(bool InEvaluateWorldPositionOffset)
+	{
+		if (EvaluateWorldPositionOffset.Get() != InEvaluateWorldPositionOffset)
+		{
+			EvaluateWorldPositionOffset.Set(InEvaluateWorldPositionOffset, this);
+			OnVisualPropertyChanged();
+		}
+	}
+
 	void mesh_component::SetDetailMode(Edetail_mode InDetailMode)
 	{
 		if (DetailMode.Get() != InDetailMode)

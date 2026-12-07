@@ -415,6 +415,7 @@ bool FMassVisualizationTemplateTest::RunTest(const FString& Parameters)
 	Values.AffectedByLightingChannel2 = true;
 	Values.VisibleInReflections = false;
 	Values.VisibleInRayTracing = false;
+	Values.EvaluateWorldPositionOffset = false;
 
 	const FMassVisualizationMeshFragment Default;
 	FMassVisualizationMeshFragment Fragment;
@@ -437,9 +438,10 @@ bool FMassVisualizationTemplateTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("LightingChannels from the three channels"), !Fragment.LightingChannels.bChannel0 && Fragment.LightingChannels.bChannel1 && Fragment.LightingChannels.bChannel2);
 	TestFalse(TEXT("VisibleInReflections"), Fragment.VisibleInReflections);
 	TestFalse(TEXT("VisibleInRayTracing"), Fragment.VisibleInRayTracing);
+	TestFalse(TEXT("EvaluateWorldPositionOffset"), Fragment.EvaluateWorldPositionOffset);
 
 	// Every other field keeps the default fragment's value
-	static const TSet<FName> SetByTheTemplate = { TEXT("HiddenInGame"), TEXT("CastShadow"), TEXT("CastShadowAsTwoSided"), TEXT("CastHiddenShadow"), TEXT("AffectDynamicIndirectLighting"), TEXT("AffectIndirectLightingWhileHidden"), TEXT("ReceivesDecals"), TEXT("TranslucencySortPriority"), TEXT("NeverDistanceCull"), TEXT("MaxDrawDistance"), TEXT("CastFarShadow"), TEXT("CastInsetShadow"), TEXT("CastContactShadow"), TEXT("RenderCustomDepth"), TEXT("CustomDepthStencilValue"), TEXT("LightingChannels"), TEXT("VisibleInReflections"), TEXT("VisibleInRayTracing") };
+	static const TSet<FName> SetByTheTemplate = { TEXT("HiddenInGame"), TEXT("CastShadow"), TEXT("CastShadowAsTwoSided"), TEXT("CastHiddenShadow"), TEXT("AffectDynamicIndirectLighting"), TEXT("AffectIndirectLightingWhileHidden"), TEXT("ReceivesDecals"), TEXT("TranslucencySortPriority"), TEXT("NeverDistanceCull"), TEXT("MaxDrawDistance"), TEXT("CastFarShadow"), TEXT("CastInsetShadow"), TEXT("CastContactShadow"), TEXT("RenderCustomDepth"), TEXT("CustomDepthStencilValue"), TEXT("LightingChannels"), TEXT("VisibleInReflections"), TEXT("VisibleInRayTracing"), TEXT("EvaluateWorldPositionOffset") };
 	for (TFieldIterator<FProperty> It(FMassVisualizationMeshFragment::StaticStruct()); It; ++It)
 	{
 		if (!SetByTheTemplate.Contains(It->GetFName()))
@@ -536,6 +538,7 @@ bool FMassVisualizationMatchesLivePathTest::RunTest(const FString& Parameters)
 			Mesh->SetAffectedByLightingChannel2(true);
 			Mesh->SetVisibleInReflections(!Defaults.GetVisibleInReflections());
 			Mesh->SetVisibleInRayTracing(!Defaults.GetVisibleInRayTracing());
+			Mesh->SetEvaluateWorldPositionOffset(!Defaults.GetEvaluateWorldPositionOffset());
 		}
 		else if (Case == ECase::Invisible)
 		{

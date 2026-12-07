@@ -112,6 +112,9 @@ struct FEntityMetaDataMeshComponentValues
 	UPROPERTY()
 	bool VisibleInRayTracing = true;
 
+	UPROPERTY()
+	bool EvaluateWorldPositionOffset = true;
+
 	/**
 	 * The lowest world detail mode (r.DetailMode) the mesh is added to the world at (mesh_component's DetailMode, ShouldAddToWorld): DM_Low,
 	 * DM_Medium, DM_High or DM_Epic, as a scene component's.
@@ -165,6 +168,7 @@ struct FEntityMetaDataMeshComponentValues
 	COMPONENT_API FLightingChannels GetLightingChannels() const;
 	bool GetVisibleInReflections() const { return VisibleInReflections; }
 	bool GetVisibleInRayTracing() const { return VisibleInRayTracing; }
+	bool GetEvaluateWorldPositionOffset() const { return EvaluateWorldPositionOffset; }
 	bool IsVisible() const { return VisibleInternal; }
 };
 

@@ -299,6 +299,7 @@ namespace verse {
 		UE_API FLightingChannels GetLightingChannels() const;
 		bool GetVisibleInReflections() const { return VisibleInReflections.Get(); }
 		bool GetVisibleInRayTracing() const { return VisibleInRayTracing.Get(); }
+		bool GetEvaluateWorldPositionOffset() const { return EvaluateWorldPositionOffset.Get(); }
 		Edetail_mode GetDetailMode() const { return DetailMode.Get(); }
 		/** The saved Enabled (Enable, Disable): whether the mesh may be added to the world (UE::SceneGraph::MeshVisualization::ShouldAddToWorld). */
 		bool GetEnabled() const { return Enabled.Get(); }
@@ -323,6 +324,7 @@ namespace verse {
 		UE_API void SetAffectedByLightingChannel2(bool InAffectedByLightingChannel2);
 		UE_API void SetVisibleInReflections(bool InVisibleInReflections);
 		UE_API void SetVisibleInRayTracing(bool InVisibleInRayTracing);
+		UE_API void SetEvaluateWorldPositionOffset(bool InEvaluateWorldPositionOffset);
 		UE_API void SetDetailMode(Edetail_mode InDetailMode);
 
 		// FN1 Internal Extensions END
@@ -560,6 +562,7 @@ namespace verse {
 		verse::TPtr<bool> AffectedByLightingChannel2;
 		verse::TPtr<bool> VisibleInReflections;
 		verse::TPtr<bool> VisibleInRayTracing;
+		verse::TPtr<bool> EvaluateWorldPositionOffset;
 		verse::TPtr<Edetail_mode> DetailMode;
 		static FDelegateHandle OnScalabilityChangedHandle;
 

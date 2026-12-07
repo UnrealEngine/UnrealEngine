@@ -89,6 +89,7 @@ void BuildMassVisualization(const TMeshSource& InSource, FMassVisualizationMeshF
 	OutFragment.LightingChannels = InSource.GetLightingChannels();
 	OutFragment.VisibleInReflections = InSource.GetVisibleInReflections();
 	OutFragment.VisibleInRayTracing = InSource.GetVisibleInRayTracing();
+	OutFragment.EvaluateWorldPositionOffset = InSource.GetEvaluateWorldPositionOffset();
 }
 
 } // namespace UE::SceneGraph::MeshVisualization

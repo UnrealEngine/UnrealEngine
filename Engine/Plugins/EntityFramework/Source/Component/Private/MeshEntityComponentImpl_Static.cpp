@@ -93,6 +93,7 @@ void FMeshEntityComponentImpl_Static::InitializeSceneProxyDescDynamicProperties(
 		if (const verse::mesh_component* MeshComponent = GetMeshComponent())
 		{
 			SceneProxyDesc.bCollisionEnabled = MeshComponent->IsCollidable();
+			SceneProxyDesc.bEvaluateWorldPositionOffset = MeshComponent->GetEvaluateWorldPositionOffset();
 		}
 #if WITH_EDITOR
 		SceneProxyDesc.TextureStreamingTransformScale = GetTransform().GetMaximumAxisScale();
@@ -281,7 +282,13 @@ void FMeshEntityComponentImpl_Static::SetParameterFromProperty(const FProperty* 
 				MeshComponent->SetMaterial(Material, SlotIndex);
 			}
 		}
+		return;
 	}
+
+	// Every other property that reaches here is a visualization flag (HiddenInGame, CastShadow, EvaluateWorldPositionOffset, ...)
+	// that Verse writes straight into its native backing var, bypassing the native setters; mark the render state dirty so the
+	// static mesh proxy picks up the updated value.
+	OnVisualPropertyChanged();
 }
 
 int32 FMeshEntityComponentImpl_Static::GetNumMaterials() const

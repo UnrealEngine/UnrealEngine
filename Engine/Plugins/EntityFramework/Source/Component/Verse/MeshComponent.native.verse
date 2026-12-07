@@ -326,6 +326,13 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
     @editable:
         EpicOnly := true
         EditorIgnoreAccessSpecifiers := true
+    @doc("Whether to evaluate World Position Offset for this mesh.")
+    @category("Epic Internal")
+    var EvaluateWorldPositionOffset<native><epic_internal>:logic = true
+
+    @editable:
+        EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Minimum scalability `r.DetailMode` tier required to render this mesh. If the current scalability tier is lower than this value, no render scene proxy is created. Re-evaluated automatically when the player's quality settings change.")
     @category("Epic Internal")
     @experimental
