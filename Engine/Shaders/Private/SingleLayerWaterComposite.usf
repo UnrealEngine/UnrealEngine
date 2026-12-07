@@ -507,6 +507,31 @@ groupshared uint SharedGlobalClearTileOffset;
 
 #ifdef WaterTileClassificationBuildListsCS
 
+bool IsDownsampledWaterTile(uint2 TileCoordinate)
+{
+	uint2 FullTileCoord00 = TileCoordinate * uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y);
+
+	for (uint OffsetY = 0; OffsetY < DOWNSAMPLE_FACTOR_Y; ++OffsetY)
+	{
+		for (uint OffsetX = 0; OffsetX < DOWNSAMPLE_FACTOR_X; ++OffsetX)
+		{
+			uint2 FullTileCoord = FullTileCoord00 + uint2(OffsetX, OffsetY);
+
+			if (all(FullTileCoord < FullTiledViewRes))
+			{
+				// Side by side tiles can be in different mask words, so each one reads its own.
+				uint MaskLinearIndex = FullTiledViewRes.x * FullTileCoord.y + FullTileCoord.x;
+				if ((TileMaskBuffer[MaskLinearIndex / 32u] & (1u << (MaskLinearIndex % 32u))) != 0)
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
 /**
  * Every group checks 64 tiles and builds a spatially coherent compacted list of water tiles
  */
@@ -547,29 +572,7 @@ void WaterTileClassificationBuildListsCS(
 
 	if (all(TileCoordinate < TiledViewRes))
 	{
-		uint2 FullTileCoord00 = TileCoordinate * uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y);
-		bool bTileUsed = false;
-
-		for (uint OffsetY = 0; OffsetY < DOWNSAMPLE_FACTOR_Y; ++OffsetY)
-		{
-			uint2 FullTileCoord = FullTileCoord00 + uint2(0, OffsetY);
-
-			if (FullTileCoord.y < FullTiledViewRes.y)
-			{
-				uint MaskLinearIndex = FullTiledViewRes.x * FullTileCoord.y + FullTileCoord.x;
-				uint Mask = 1u << (MaskLinearIndex % 32u);
-				uint MaskDword = TileMaskBuffer[MaskLinearIndex / 32u];
-			#if DOWNSAMPLE_FACTOR_X == 2
-				Mask |= select(FullTileCoord.x + 1 < FullTiledViewRes.x, Mask << 1u, Mask);
-			#endif
-				bTileUsed = bTileUsed || ((MaskDword & Mask) != 0);
-
-				if (bTileUsed)
-				{
-					break;
-				}
-			}
-		}
+		bool bTileUsed = IsDownsampledWaterTile(TileCoordinate);
 
 		// Active tiles
 		{
@@ -642,29 +645,7 @@ void WaterTileClassificationBuildListsCS(
 
 			if (all(TileCoordinate < TiledViewRes))
 			{
-				uint2 FullTileCoord00 = TileCoordinate * uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y);
-				bool bTileUsed = false;
-
-				for (uint OffsetY = 0; OffsetY < DOWNSAMPLE_FACTOR_Y; ++OffsetY)
-				{
-					uint2 FullTileCoord = FullTileCoord00 + uint2(0, OffsetY);
-
-					if (FullTileCoord.y < FullTiledViewRes.y)
-					{
-						uint MaskLinearIndex = FullTiledViewRes.x * FullTileCoord.y + FullTileCoord.x;
-						uint Mask = 1u << (MaskLinearIndex % 32u);
-						uint MaskDword = TileMaskBuffer[MaskLinearIndex / 32u];
-					#if DOWNSAMPLE_FACTOR_X == 2
-						Mask |= select(FullTileCoord.x + 1 < FullTiledViewRes.x, Mask << 1u, Mask);
-					#endif
-						bTileUsed = bTileUsed || ((MaskDword & Mask) != 0);
-
-						if (bTileUsed)
-						{
-							break;
-						}
-					}
-				}
+				bool bTileUsed = IsDownsampledWaterTile(TileCoordinate);
 
 				if (bTileUsed)
 				{
