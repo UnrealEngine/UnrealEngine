@@ -126,7 +126,14 @@ void WriteInstanceForCompaction(uint Offset, bool bVisible, uint InstanceId, FIn
 
 float RoundUpF16(float DeviceZ)
 {
-	return f16tof32(f32tof16(DeviceZ) + 1);
+	// Next fp16 value above DeviceZ, so the HZB test stays conservative against the R16F HZB. Computed in fp32 on purpose:
+	// some shader compilers implement the f32tof16/f16tof32 round trip with half-precision ALU instructions instead of a
+	// conversion instruction, and that path flushes fp16 denormals to zero. With a tiny near plane (first person, 0.25 cm)
+	// every device Z beyond 41 m is an fp16 denormal, so the depth ends up converting to 0.0f.
+	// 0.0009765625 = 2^-10: fp16 has 10 mantissa bits, so DeviceZ / 1024 is between one and two fp16 ulps of DeviceZ.
+	// 5.9604645e-8 = 2^-24: spacing of the fp16 denormals (minimum exponent 2^-14 / 2^10 mantissa steps), the ulp to use
+	// below 6.1e-5 where DeviceZ / 1024 becomes smaller than what the R16F HZB can resolve.
+	return DeviceZ + max(DeviceZ * 0.0009765625f, 5.9604645e-8f);
 }
 
 bool IsInstanceVisible(FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, uint InstanceId, uint ViewIdIndex, bool bAllowOcclusionCulling, bool bDrawOnlySelected, FDrawCommandDesc DrawCommandDesc, bool bUseScreenSizeBands, inout uint CullingFlags)
