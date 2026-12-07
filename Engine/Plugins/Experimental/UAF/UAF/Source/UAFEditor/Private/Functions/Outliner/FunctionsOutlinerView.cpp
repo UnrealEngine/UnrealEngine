@@ -110,11 +110,27 @@ void SFunctionsView::OnRigVMModified(ERigVMGraphNotifType NotifType, URigVMGraph
 	case ERigVMGraphNotifType::FunctionVariantGuidChanged:
 		FunctionsOutliner->FullRefresh();
 		break;
+	case ERigVMGraphNotifType::PinAdded:
+	case ERigVMGraphNotifType::PinRemoved:
+	case ERigVMGraphNotifType::PinRenamed:
+		{
+			// Only refresh on pin changes related to the function node itself
+			if (const URigVMPin* Pin = Cast<URigVMPin>(Subject))
+			{
+				const URigVMNode* Node = Pin->GetNode();
+				if (Cast<URigVMFunctionInterfaceNode>(Node) || (Cast<URigVMLibraryNode>(Node) && Cast<URigVMFunctionLibrary>(Node->GetGraph())))
+				{
+					FunctionsOutliner->FullRefresh();
+				}
+			}
+			break;
+		}
 	case ERigVMGraphNotifType::NodeAdded:
 	case ERigVMGraphNotifType::NodeRemoved:
 	case ERigVMGraphNotifType::NodeCategoryChanged:
 		{
-			if (Cast<URigVMFunctionLibrary>(Graph) || Cast<URigVMFunctionInterfaceNode>(Subject))
+			// Refresh if the affected graph is a function library, or if the subject itself is a library node
+			if (Cast<URigVMFunctionLibrary>(Graph) || Cast<URigVMFunctionInterfaceNode>(Subject) || Cast<URigVMLibraryNode>(Subject))
 			{
 				FunctionsOutliner->FullRefresh();
 			}

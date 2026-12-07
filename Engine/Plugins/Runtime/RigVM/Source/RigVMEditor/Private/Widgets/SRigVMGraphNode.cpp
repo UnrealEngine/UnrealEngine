@@ -217,18 +217,23 @@ FReply SRigVMGraphPinReorderHandle::OnDrop(const FGeometry& MyGeometry, const FD
 							}
 						}
 					);
-					
+
+					Controller->OpenUndoBracket(TEXT("Add Exposed Pin"));
+
 					FReply Reply = PinDragDropOp->DroppedOnNode(DragDropEvent.GetScreenSpacePosition(), FVector2f::ZeroVector);
 
 					// remove the handle immediately to clean up the listener
 					Controller->OnModified().Remove(Handle);
-					
-					if (Reply.IsEventHandled())
+
+					if (Reply.IsEventHandled() && !ExposedPinName.IsNone())
 					{
 						// now since we have a new exposed pin let's move it to the right spot
 						Controller->SetExposedPinIndex(ExposedPinName, NewIndex);
+						Controller->CloseUndoBracket();
 						return Reply;
 					}
+
+					Controller->CancelUndoBracket();
 				}
 			}
 		}
@@ -1067,6 +1072,25 @@ FReply SRigVMGraphNode::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, 
 		}
 	}
 	return SGraphNode::OnMouseButtonDoubleClick(InMyGeometry, InMouseEvent);
+}
+
+FReply SRigVMGraphNode::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	const TSharedPtr<FGraphEditorDragDropAction> PinDragDropOp = DragDropEvent.GetOperationAs<FGraphEditorDragDropAction>();
+	const URigVMEdGraphNode* RigVMEdGraphNode = Cast<URigVMEdGraphNode>(GraphNode);
+	URigVMController* Controller = PinDragDropOp.IsValid() && PinDragDropOp->IsOfTypeImpl(TEXT("FDragConnection")) && RigVMEdGraphNode ? RigVMEdGraphNode->GetController() : nullptr;
+	if (Controller)
+	{
+		Controller->OpenUndoBracket(TEXT("Add Exposed Pin"));
+	}
+
+	const FReply Reply = SGraphNode::OnDrop(MyGeometry, DragDropEvent);
+
+	if (Controller)
+	{
+		Controller->CloseUndoBracket();
+	}
+	return Reply;
 }
 
 EVisibility SRigVMGraphNode::GetTitleVisibility() const

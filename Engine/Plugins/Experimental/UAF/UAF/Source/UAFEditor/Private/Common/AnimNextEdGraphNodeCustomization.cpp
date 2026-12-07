@@ -13,6 +13,8 @@
 #include "InstancedPropertyBagStructureDataProvider.h"
 #include "ITraitStackEditor.h"
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
+#include "RigVMModel/Nodes/RigVMFunctionEntryNode.h"
+#include "RigVMModel/Nodes/RigVMFunctionReturnNode.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
@@ -102,6 +104,16 @@ void FAnimNextEdGraphNodeCustomization::CustomizeObjects(IDetailLayoutBuilder& D
 			bool bIsFunction = false;
 			bool bIsCollapseNode = false;
 			bool bIsAggregate = false;
+
+			// If the selected node is an Entry or Return node, resolve it to the owning LibraryNode
+			if (ModelNode->IsA<URigVMFunctionEntryNode>() || ModelNode->IsA<URigVMFunctionReturnNode>())
+			{
+				if (URigVMLibraryNode* OwningLibraryNode = ModelNode->GetGraph() ? Cast<URigVMLibraryNode>(ModelNode->GetGraph()->GetOuter()) : nullptr)
+				{
+					ModelNode = OwningLibraryNode;
+					bIsFunction = true;
+				}
+			}
 
 			if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(ModelNode))
 			{
