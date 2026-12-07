@@ -1531,6 +1531,7 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 		}
 
 		bool bBoneDataLoadSuccessful = true;
+		size_t LoadedBulkDataSize = 0;
 
 		TArray<uint8> SerializedData;
 		if (bUseBulkDataForLoad)
@@ -1546,12 +1547,12 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 				OptionalBulk.ForceBulkDataResident();
 			}
 
-			size_t Size = OptionalBulk.GetBulkDataSize();
+			LoadedBulkDataSize = OptionalBulk.GetBulkDataSize();
 
 			FOwnedBulkDataPtr* OwnedPtr = OptionalBulk.StealFileMapping();
 
 			bool bIsDataPresent;
-			if (Size == 0)
+			if (LoadedBulkDataSize == 0)
 			{
 				// If we have no bone data, there is nothing to load
 				bIsDataPresent = true;
@@ -1566,14 +1567,14 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 			{
 #if WITH_EDITOR
 				check(!bUseMapping && !OwnedPtr->GetMappedHandle());
-				CompressedByteStream.Empty(Size);
-				CompressedByteStream.AddUninitialized(Size);
-				if (Size)
+				CompressedByteStream.Empty(LoadedBulkDataSize);
+				CompressedByteStream.AddUninitialized(LoadedBulkDataSize);
+				if (LoadedBulkDataSize)
 				{
-					FMemory::Memcpy(&CompressedByteStream[0], OwnedPtr->GetPointer(), Size);
+					FMemory::Memcpy(&CompressedByteStream[0], OwnedPtr->GetPointer(), LoadedBulkDataSize);
 				}
 #else
-				CompressedByteStream.AcceptOwnedBulkDataPtr(OwnedPtr, Size);
+				CompressedByteStream.AcceptOwnedBulkDataPtr(OwnedPtr, LoadedBulkDataSize);
 #endif
 			}
 			else
@@ -1636,20 +1637,35 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 			UE_LOGF(LogAnimation, Warning, "%ls: Failed to find curve compression codec for codec path '%ls'. Compressed curve data will not be available.", *DataOwner->GetPathName(), *CurveCodecPath);
 		}
 
+		// Most codecs decompress bone tracks from the compressed byte stream, but a cooked package can hold tracks without bytes.
+		// The codec then reads from a null buffer, and the checks that guard against this are compiled out of cooked builds.
+		bool bIsMissingBoneBytes = bBoneDataLoadSuccessful && CompressedTrackToSkeletonMapTable.Num() != 0 && CompressedByteStream.Num() == 0;
+
 		if (BoneCompressionCodec != nullptr && bBoneDataLoadSuccessful)
 		{
 			CompressedDataStructure = BoneCompressionCodec->AllocateAnimData();
 			CompressedDataStructure->SerializeCompressedData(DataOwner, Ar);
-			CompressedDataStructure->Bind(CompressedByteStream);
 
-			// The codec can be null if we are a default object, a sequence with no raw bone data (just curves),
-			// or if we are duplicating the sequence during compression (new settings are assigned)
-			if (SerializedData.Num() != 0)
+			// A codec that keeps the bone data in a different location expects to bind an empty byte stream
+			if (!CompressedDataStructure->RequiresByteStream())
 			{
-				// Swap the buffer into the byte stream.
-				FMemoryReader MemoryReader(SerializedData, true);
-				MemoryReader.SetByteSwapping(Ar.ForceByteSwapping());
-				BoneCompressionCodec->ByteSwapIn(*CompressedDataStructure, CompressedByteStream, MemoryReader);
+				bIsMissingBoneBytes = false;
+			}
+
+			// Some codecs assert when they bind an empty buffer. The bone data is cleared below.
+			if (!bIsMissingBoneBytes)
+			{
+				CompressedDataStructure->Bind(CompressedByteStream);
+
+				// The codec can be null if we are a default object, a sequence with no raw bone data (just curves),
+				// or if we are duplicating the sequence during compression (new settings are assigned)
+				if (SerializedData.Num() != 0)
+				{
+					// Swap the buffer into the byte stream.
+					FMemoryReader MemoryReader(SerializedData, true);
+					MemoryReader.SetByteSwapping(Ar.ForceByteSwapping());
+					BoneCompressionCodec->ByteSwapIn(*CompressedDataStructure, CompressedByteStream, MemoryReader);
+				}
 			}
 		}
 
@@ -1679,6 +1695,31 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 					TEXT("Likely cause: a memory-mapped bulk-data chunk failed to install (IoStore On-Demand). ")
 					TEXT("Subsequent occurrences this session will be suppressed."),
 					*DataOwner->GetPathName());
+			}
+#endif
+		}
+		else if (bIsMissingBoneBytes)
+		{
+			const int32 NumBoneTracks = CompressedTrackToSkeletonMapTable.Num();
+
+			// The codec bytes were read above, so only the bone data needs clearing
+			CompressedDataStructure = nullptr;
+			BoneCompressionCodec = nullptr;
+			CompressedByteStream.Empty(0);
+			CompressedTrackToSkeletonMapTable.Empty(0);
+
+#if !NO_LOGGING
+			// Warn once per process. The sizes show whether the cooked package held no bytes or the load lost them.
+			static bool bHasWarnedMissingBoneBytes = false;
+			if (!bHasWarnedMissingBoneBytes)
+			{
+				bHasWarnedMissingBoneBytes = true;
+				UE_LOGF(LogAnimation, Error,
+					"AnimSequence '%ls' has %d bone tracks but no compressed bone data; returning ref pose. "
+					"NumBytes=%d, bUseBulkDataForLoad=%ls, BulkDataSize=%llu, BoneCodec='%ls'. "
+					"Subsequent occurrences this session will be suppressed.",
+					*DataOwner->GetPathName(), NumBoneTracks, NumBytes, bUseBulkDataForLoad ? TEXT("true") : TEXT("false"),
+					static_cast<uint64>(LoadedBulkDataSize), *BoneCodecDDCHandle);
 			}
 #endif
 		}
@@ -1844,7 +1885,7 @@ SIZE_T FCompressedAnimSequence::GetMemorySize() const
 	return	  CompressedTrackToSkeletonMapTable.GetAllocatedSize()
 			+ IndexedCurveNames.GetAllocatedSize()
 			+ CompressedCurveByteStream.GetAllocatedSize()
-			+ CompressedDataStructure->GetApproxCompressedSize()
+			+ (CompressedDataStructure != nullptr ? CompressedDataStructure->GetApproxCompressedSize() : 0)
 			+ sizeof(FCompressedAnimSequence);
 }
 

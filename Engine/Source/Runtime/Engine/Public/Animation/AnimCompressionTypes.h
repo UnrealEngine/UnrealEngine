@@ -452,6 +452,13 @@ struct ICompressedAnimData
 	virtual int64 GetApproxCompressedSize() const = 0;
 	virtual FString GetDebugString() const { return FString(); }
 	virtual bool IsValid() const = 0;
+
+	/**
+	 * Returns true if the bone data is in the compressed byte stream that the engine binds.
+	 * A codec that keeps the bone data in a different location binds an empty byte stream and must return false.
+	 * The engine drops the bone data on load if this returns true and the sequence has bone tracks but no compressed bytes.
+	 */
+	virtual bool RequiresByteStream() const { return true; }
 };
 
 struct FCompressibleAnimDataResult

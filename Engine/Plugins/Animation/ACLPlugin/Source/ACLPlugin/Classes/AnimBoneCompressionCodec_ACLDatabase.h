@@ -50,6 +50,9 @@ struct FACLDatabaseCompressedAnimData final : public FACLCompressedAnimDataBase
 	virtual void Bind(const TArrayView<uint8> BulkData) override;
 	virtual int64 GetApproxCompressedSize() const override;
 	virtual bool IsValid() const override;
+
+	// The sequence data is in the database asset, and the editor data is in CompressedClip
+	virtual bool RequiresByteStream() const override { return false; }
 };
 
 /**
