@@ -8,6 +8,7 @@
 #include "StructUtils/PropertyBag.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
+#include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/TopLevelAssetPath.h"
@@ -403,7 +404,7 @@ public:
 	FJsonObjectConverterDefaultsInner TestInner;
 };
 
-/** Declares the bounds that EJsonObjectImportFlags::EnforceDeclaredBounds checks. */
+/** Declares the bounds that EJsonObjectImportFlags::ValidateValues checks. */
 USTRUCT()
 struct FJsonObjectConverterBounds
 {
@@ -441,4 +442,58 @@ struct FJsonObjectConverterBounds
 
 	UPROPERTY()
 	EJsonObjectConverterTestEnum Mode = EJsonObjectConverterTestEnum::Alpha;
+};
+
+/** Holds what EJsonObjectImportFlags::ValidateValues lets a JSON null clear, and what it refuses a null for. */
+USTRUCT()
+struct FJsonObjectConverterNulls
+{
+	GENERATED_BODY()
+
+	FJsonObjectConverterNulls()
+	{
+		// Not null, so a test sees a null clear it.
+		Object = GetTransientPackage();
+		SoftPath = FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube"));
+		SoftClass = FSoftClassPath(TEXT("/Script/Engine.Actor"));
+		Required = GetTransientPackage();
+		FixedRefs[0] = GetTransientPackage();
+		FixedRefs[1] = GetTransientPackage();
+	}
+
+	UPROPERTY()
+	TObjectPtr<UObject> Object;
+
+	/** Made non-nullable by the test that needs it, as UHT cannot yet declare a non-nullable TObjectPtr. */
+	UPROPERTY()
+	TObjectPtr<UObject> Required;
+
+	UPROPERTY()
+	FSoftObjectPath SoftPath;
+
+	UPROPERTY()
+	FSoftClassPath SoftClass;
+
+	UPROPERTY()
+	int32 Number = 7;
+
+	UPROPERTY()
+	TMap<FName, TObjectPtr<UObject>> Refs;
+
+	UPROPERTY()
+	TMap<FString, int32> Counts;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> Objects;
+
+	UPROPERTY()
+	TArray<int32> Ints;
+
+	/** A fixed-size array of numbers, which a JSON array fills and a null may not be an element of. */
+	UPROPERTY()
+	int32 FixedInts[3] = { 1, 2, 3 };
+
+	/** A fixed-size array of references, whose elements can each be null. */
+	UPROPERTY()
+	TObjectPtr<UObject> FixedRefs[2];
 };

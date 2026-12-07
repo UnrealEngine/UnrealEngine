@@ -408,7 +408,7 @@ void* GetContainerElementPtr(FProperty* ContainerProp, void* ContainerMemory, in
 // Maps converter-collected diagnostics (relative paths) into the import context's error
 // channels, prepending Ctx.PropertyPath to produce absolute dotted paths consistent with
 // the hand-recursed paths. UnmatchedKey -> OutUnmatchedKeys, TypeMismatch -> OutConversionFailures,
-// OutOfBounds -> a script error and OutConversionFailures.
+// OutOfBounds and NullNotAllowed -> a script error and OutConversionFailures.
 void MapDiagnosticsIntoChannels(
 	const FPropertyImportContext& Ctx,
 	const TArray<FJsonImportDiagnostic>& Diagnostics)
@@ -426,7 +426,7 @@ void MapDiagnosticsIntoChannels(
 				Ctx.OutUnmatchedKeys->Add(FUnmatchedKey{ AbsPath, Diagnostic.Struct });
 			}
 		}
-		else if (Diagnostic.Kind == EJsonImportDiagnosticKind::OutOfBounds)
+		else if (Diagnostic.Kind == EJsonImportDiagnosticKind::OutOfBounds || Diagnostic.Kind == EJsonImportDiagnosticKind::NullNotAllowed)
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetObjectProperties: '%s' %s."), *AbsPath, *Diagnostic.Message));
 			if (Ctx.OutConversionFailures)
@@ -728,7 +728,7 @@ EJsonConversion ConvertJsonAside(
 	FCreatedSubObjectsScope CreatedSubObjects(Property->ContainsInstancedObjectProperty() ? Ctx.Object : nullptr);
 
 	TArray<FJsonImportDiagnostic> Diagnostics;
-	bool bConverted = JsonDataToProperty(NewJson, Property, Scratch.Get(), Ctx.Object, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds);
+	bool bConverted = JsonDataToProperty(NewJson, Property, Scratch.Get(), Ctx.Object, &Diagnostics, EJsonObjectImportFlags::ValidateValues);
 
 	// A value that leaves the live one as it is breaks no bound of this request's making, so a live value outside its
 	// bounds can be written back, as when a caller reads an object, edits another field and sends the whole of it again.

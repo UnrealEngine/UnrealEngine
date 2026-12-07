@@ -705,7 +705,7 @@ namespace UE::ToolsetRegistry
 			ToolsetJson::JsonDataToStruct(
 				FunctionInputParamsJsonObject.ToSharedRef(), LiveFunction, FrameMemory,
 				&ConversionDiagnostics, /*Outer=*/nullptr,
-				EJsonObjectImportFlags::StrictForImmutableStructs | EJsonObjectImportFlags::EnforceDeclaredBounds,
+				EJsonObjectImportFlags::StrictForImmutableStructs | EJsonObjectImportFlags::ValidateValues,
 				&ConversionFailReason);
 
 		// Prefer a script error raised during the conversion (specific, e.g. "X is not a valid Y for

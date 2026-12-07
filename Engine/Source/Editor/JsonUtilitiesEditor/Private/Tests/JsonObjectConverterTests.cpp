@@ -7,6 +7,7 @@
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "Math/TwoVectors.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
 #include "UObject/StructOnScope.h"
@@ -2093,7 +2094,7 @@ void FJsonObjectConverterSpec::Define()
 		});
 	});
 
-	Describe("EnforceDeclaredBounds", [this]()
+	Describe("ValidateValues", [this]()
 	{
 		// Imports Json into an FJsonObjectConverterBounds with the given flags, collecting the diagnostics.
 		auto ImportBounds = [](const TSharedRef<FJsonObject>& Json, EJsonObjectImportFlags ImportFlags, FJsonObjectConverterBounds& OutTarget, TArray<FJsonImportDiagnostic>& OutDiagnostics)
@@ -2133,7 +2134,7 @@ void FJsonObjectConverterSpec::Define()
 			Json->SetStringField(TEXT("Label"), TEXT("four"));
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestTrue("Imported", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestTrue("Imported", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			TestEqual("Count", Target.Count, 10);
 			TestEqual("No diagnostics", Diagnostics.Num(), 0);
 		});
@@ -2145,7 +2146,7 @@ void FJsonObjectConverterSpec::Define()
 			Json->SetNumberField(TEXT("Count"), 42.0);
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
 			{
 				TestTrue("OutOfBounds", Diagnostics[0].Kind == EJsonImportDiagnosticKind::OutOfBounds);
@@ -2161,7 +2162,7 @@ void FJsonObjectConverterSpec::Define()
 			Json->SetNumberField(TEXT("Scale"), 0.25);
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
 			{
 				TestEqual("Message", Diagnostics[0].Message, FString(TEXT("takes a number of at least 0.5, got 0.25")));
@@ -2175,7 +2176,7 @@ void FJsonObjectConverterSpec::Define()
 			Json->SetStringField(TEXT("Label"), TEXT("too long"));
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
 			{
 				TestEqual("Message", Diagnostics[0].Message, FString(TEXT("takes at most 4 characters, got 8")));
@@ -2189,7 +2190,7 @@ void FJsonObjectConverterSpec::Define()
 			Json->SetArrayField(TEXT("Counts"), ArrayOf({ 1.0, 2.0, 11.0 }));
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
 			{
 				TestEqual("Path names the element", Diagnostics[0].Path, FString(TEXT("Counts[2]")));
@@ -2197,7 +2198,7 @@ void FJsonObjectConverterSpec::Define()
 
 			Json->SetArrayField(TEXT("Counts"), ArrayOf({ 1.0, 2.0, 10.0 }));
 			Diagnostics.Reset();
-			TestTrue("Accepted inside the bounds", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestTrue("Accepted inside the bounds", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			TestEqual("Imported", Target.Counts, TArray<int32>({ 1, 2, 10 }));
 		});
 
@@ -2211,7 +2212,7 @@ void FJsonObjectConverterSpec::Define()
 			Json->SetArrayField(TEXT("Labels"), Labels);
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
 			{
 				TestEqual("Path names the element", Diagnostics[0].Path, FString(TEXT("Labels[1]")));
@@ -2226,7 +2227,7 @@ void FJsonObjectConverterSpec::Define()
 			Json->SetNumberField(TEXT("Small"), 300.0);
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
 			{
 				TestEqual("Message", Diagnostics[0].Message, FString(TEXT("takes an integer of at most 200, got 300")));
@@ -2234,7 +2235,7 @@ void FJsonObjectConverterSpec::Define()
 
 			Json->SetNumberField(TEXT("Small"), 200.0);
 			Diagnostics.Reset();
-			TestTrue("Accepted at the bound", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestTrue("Accepted at the bound", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			TestEqual("Small", static_cast<int32>(Target.Small), 200);
 		});
 
@@ -2244,7 +2245,7 @@ void FJsonObjectConverterSpec::Define()
 			Json->SetNumberField(TEXT("Unbounded"), 1000000.0);
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestTrue("Imported", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestTrue("Imported", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			TestEqual("Unbounded", Target.Unbounded, 1000000);
 		});
 
@@ -2256,14 +2257,14 @@ void FJsonObjectConverterSpec::Define()
 			Json->SetNumberField(TEXT("UnboundedWide"), 9007199254740992.0);
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestTrue("Imported the upper limits", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestTrue("Imported the upper limits", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			TestEqual("Unbounded", Target.Unbounded, 2147483647);
 			TestEqual("UnboundedByte", static_cast<int32>(Target.UnboundedByte), 255);
 			TestEqual("UnboundedWide", Target.UnboundedWide, static_cast<uint64>(9007199254740992));
 
 			Json->SetNumberField(TEXT("Unbounded"), -2147483648.0);
 			Json->SetNumberField(TEXT("UnboundedByte"), 0.0);
-			TestTrue("Imported the lower limits", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestTrue("Imported the lower limits", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			TestEqual("Unbounded", Target.Unbounded, MIN_int32);
 			TestEqual("No diagnostics", Diagnostics.Num(), 0);
 		});
@@ -2276,7 +2277,7 @@ void FJsonObjectConverterSpec::Define()
 			Json->SetNumberField(TEXT("Unbounded"), 3000000000.0);
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
 			{
 				TestTrue("OutOfBounds", Diagnostics[0].Kind == EJsonImportDiagnosticKind::OutOfBounds);
@@ -2290,7 +2291,7 @@ void FJsonObjectConverterSpec::Define()
 				Json->SetNumberField(TEXT("Unbounded"), Number);
 				Diagnostics.Reset();
 				TestFalse(*FString::Printf(TEXT("Rejected %.0f"), Number),
-					ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+					ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 				TestEqual(*FString::Printf(TEXT("One diagnostic for %.0f"), Number), Diagnostics.Num(), 1);
 			}
 		});
@@ -2308,7 +2309,7 @@ void FJsonObjectConverterSpec::Define()
 				Json->SetNumberField(TEXT("UnboundedByte"), Number);
 				Diagnostics.Reset();
 				TestFalse(*FString::Printf(TEXT("Rejected %.0f for a uint8"), Number),
-					ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+					ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 				if (TestEqual(*FString::Printf(TEXT("One diagnostic for %.0f"), Number), Diagnostics.Num(), 1))
 				{
 					TestEqual("Message", Diagnostics[0].Message,
@@ -2323,7 +2324,7 @@ void FJsonObjectConverterSpec::Define()
 				Json->SetNumberField(TEXT("UnboundedWide"), Number);
 				Diagnostics.Reset();
 				TestFalse(*FString::Printf(TEXT("Rejected %.0f for a uint64"), Number),
-					ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+					ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 				TestEqual(*FString::Printf(TEXT("One diagnostic for %.0f"), Number), Diagnostics.Num(), 1);
 			}
 		});
@@ -2335,7 +2336,7 @@ void FJsonObjectConverterSpec::Define()
 			Json->SetArrayField(TEXT("UnboundedInts"), ArrayOf({ 1.0, 3000000000.0 }));
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
 			{
 				TestEqual("Path", Diagnostics[0].Path, FString(TEXT("UnboundedInts[1]")));
@@ -2344,7 +2345,7 @@ void FJsonObjectConverterSpec::Define()
 
 			Json->SetArrayField(TEXT("UnboundedInts"), ArrayOf({ 1.0, 2147483647.0 }));
 			Diagnostics.Reset();
-			TestTrue("Accepted inside the range", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestTrue("Accepted inside the range", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			TestEqual("Imported", Target.UnboundedInts, TArray<int32>({ 1, MAX_int32 }));
 		});
 
@@ -2357,7 +2358,7 @@ void FJsonObjectConverterSpec::Define()
 			FJsonObjectConverterBounds Target;
 			Target.Unbounded = 7;
 			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			TestEqual("Left unwritten", Target.Unbounded, 7);
 			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
 			{
@@ -2366,7 +2367,7 @@ void FJsonObjectConverterSpec::Define()
 
 			Json->SetNumberField(TEXT("Unbounded"), -1e300);
 			Diagnostics.Reset();
-			TestFalse("Rejected the negative", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestFalse("Rejected the negative", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			TestEqual("One diagnostic for the negative", Diagnostics.Num(), 1);
 		});
 
@@ -2378,7 +2379,7 @@ void FJsonObjectConverterSpec::Define()
 			Json->SetNumberField(TEXT("Mode"), 256.0);
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
 			{
 				TestTrue("OutOfBounds", Diagnostics[0].Kind == EJsonImportDiagnosticKind::OutOfBounds);
@@ -2387,7 +2388,7 @@ void FJsonObjectConverterSpec::Define()
 
 			Json->SetNumberField(TEXT("Mode"), 1.0);
 			Diagnostics.Reset();
-			TestTrue("Accepted a number the type holds", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestTrue("Accepted a number the type holds", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			TestTrue("Imported", Target.Mode == EJsonObjectConverterTestEnum::Beta);
 
 			// Without the flag the number narrows as before.
@@ -2419,7 +2420,7 @@ void FJsonObjectConverterSpec::Define()
 			TArray<FJsonImportDiagnostic> Diagnostics;
 			FText FailReason;
 			TestTrue("Imported", FJsonObjectConverter::JsonObjectToUStruct(
-				Json, FJsonObjectConverterBounds::StaticStruct(), &Target, 0, 0, false, &FailReason, &Callback, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds));
+				Json, FJsonObjectConverterBounds::StaticStruct(), &Target, 0, 0, false, &FailReason, &Callback, &Diagnostics, EJsonObjectImportFlags::ValidateValues));
 			TestEqual("Stored what the callback converted", static_cast<int32>(Target.UnboundedByte), 1);
 			TestEqual("No diagnostics", Diagnostics.Num(), 0);
 		});
@@ -2436,7 +2437,7 @@ void FJsonObjectConverterSpec::Define()
 				Target.UnboundedWide = 0;
 				Diagnostics.Reset();
 				TestTrue(*FString::Printf(TEXT("Imported %llu"), Expected),
-					ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+					ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 				TestEqual(*FString::Printf(TEXT("Stored %llu"), Expected), Target.UnboundedWide, Expected);
 				TestEqual(*FString::Printf(TEXT("No diagnostics for %llu"), Expected), Diagnostics.Num(), 0);
 			}
@@ -2449,7 +2450,7 @@ void FJsonObjectConverterSpec::Define()
 			Json->SetNumberField(TEXT("Count"), 3000000000.0);
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
 			{
 				TestEqual("Message", Diagnostics[0].Message, FString(TEXT("takes an integer from 0 to 10, got 3000000000")));
@@ -2462,7 +2463,7 @@ void FJsonObjectConverterSpec::Define()
 			Json->SetNumberField(TEXT("Unbounded"), 1.9);
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestTrue("Imported", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestTrue("Imported", ImportBounds(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
 			TestEqual("Truncated", Target.Unbounded, 1);
 			TestEqual("No diagnostics", Diagnostics.Num(), 0);
 		});
@@ -2486,7 +2487,7 @@ void FJsonObjectConverterSpec::Define()
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
 			TestFalse("Rejected", FJsonObjectConverter::JsonObjectToUStruct(
-				Json, &Target, 0, 0, false, nullptr, nullptr, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds));
+				Json, &Target, 0, 0, false, nullptr, nullptr, &Diagnostics, EJsonObjectImportFlags::ValidateValues));
 			TestEqual("One diagnostic", Diagnostics.Num(), 1);
 
 			Diagnostics.Reset();
@@ -2501,7 +2502,7 @@ void FJsonObjectConverterSpec::Define()
 			FJsonObjectConverterBounds Target;
 			TArray<FJsonImportDiagnostic> Diagnostics;
 			TestFalse("Rejected", FJsonObjectConverter::JsonObjectStringToUStruct(
-				FString(TEXT("{\"Label\":\"too long\"}")), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds));
+				FString(TEXT("{\"Label\":\"too long\"}")), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics, EJsonObjectImportFlags::ValidateValues));
 			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
 			{
 				TestTrue("OutOfBounds", Diagnostics[0].Kind == EJsonImportDiagnosticKind::OutOfBounds);
@@ -2509,7 +2510,7 @@ void FJsonObjectConverterSpec::Define()
 
 			Diagnostics.Reset();
 			TestTrue("Accepted inside the bounds", FJsonObjectConverter::JsonObjectStringToUStruct(
-				FString(TEXT("{\"Label\":\"four\",\"Counts\":[0,10]}")), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds));
+				FString(TEXT("{\"Label\":\"four\",\"Counts\":[0,10]}")), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics, EJsonObjectImportFlags::ValidateValues));
 			TestEqual("Label", Target.Label, FString(TEXT("four")));
 			TestEqual("Counts", Target.Counts, TArray<int32>({ 0, 10 }));
 		});
@@ -2522,7 +2523,7 @@ void FJsonObjectConverterSpec::Define()
 			TArray<FJsonObjectConverterBounds> Targets;
 			TArray<FJsonImportDiagnostic> Diagnostics;
 			TestFalse("Rejected", FJsonObjectConverter::JsonArrayStringToUStruct(
-				FString(TEXT("[{\"Count\":1},{\"Count\":11}]")), &Targets, 0, 0, false, nullptr, nullptr, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds));
+				FString(TEXT("[{\"Count\":1},{\"Count\":11}]")), &Targets, 0, 0, false, nullptr, nullptr, &Diagnostics, EJsonObjectImportFlags::ValidateValues));
 			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
 			{
 				TestEqual("Message", Diagnostics[0].Message, FString(TEXT("takes an integer from 0 to 10, got 11")));
@@ -2530,8 +2531,260 @@ void FJsonObjectConverterSpec::Define()
 
 			Diagnostics.Reset();
 			TestTrue("Accepted inside the bounds", FJsonObjectConverter::JsonArrayStringToUStruct(
-				FString(TEXT("[{\"Count\":1},{\"Count\":10}]")), &Targets, 0, 0, false, nullptr, nullptr, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds));
+				FString(TEXT("[{\"Count\":1},{\"Count\":10}]")), &Targets, 0, 0, false, nullptr, nullptr, &Diagnostics, EJsonObjectImportFlags::ValidateValues));
 			TestEqual("Imported", Targets.Num(), 2);
+		});
+	});
+
+	Describe("ValidateValues with null", [this]()
+	{
+		// Imports Json into an FJsonObjectConverterNulls with the given flags, collecting the diagnostics.
+		auto ImportNulls = [](const TSharedRef<FJsonObject>& Json, EJsonObjectImportFlags ImportFlags, FJsonObjectConverterNulls& OutTarget, TArray<FJsonImportDiagnostic>& OutDiagnostics)
+		{
+			FText FailReason;
+			return FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterNulls::StaticStruct(), &OutTarget, 0, 0, false, &FailReason, nullptr, &OutDiagnostics, ImportFlags);
+		};
+		auto NullObjectOf = [](const TCHAR* Key)
+		{
+			const TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+			Object->SetField(Key, MakeShared<FJsonValueNull>());
+			return Object;
+		};
+		auto ExpectNullRefused = [this](const TArray<FJsonImportDiagnostic>& Diagnostics, const TCHAR* Path)
+		{
+			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+			{
+				TestTrue("NullNotAllowed", Diagnostics[0].Kind == EJsonImportDiagnosticKind::NullNotAllowed);
+				TestEqual("Path", Diagnostics[0].Path, FString(Path));
+				TestEqual("Message", Diagnostics[0].Message, FString(TEXT("takes a value, not null")));
+			}
+		};
+
+		It("Keeps skipping a null by default", [this, ImportNulls, NullObjectOf]()
+		{
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetField(TEXT("Object"), MakeShared<FJsonValueNull>());
+			Json->SetField(TEXT("Number"), MakeShared<FJsonValueNull>());
+			Json->SetObjectField(TEXT("Refs"), NullObjectOf(TEXT("a")));
+			Json->SetObjectField(TEXT("Counts"), NullObjectOf(TEXT("x")));
+			FJsonObjectConverterNulls Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestTrue("Imported", ImportNulls(Json, EJsonObjectImportFlags::None, Target, Diagnostics));
+			TestNotNull("The object kept its value", Target.Object.Get());
+			TestEqual("The number kept its value", Target.Number, 7);
+			TestEqual("A null map value drops the entry", Target.Refs.Num(), 0);
+			TestEqual("A null map value drops the entry for a number too", Target.Counts.Num(), 0);
+			TestEqual("No diagnostics", Diagnostics.Num(), 0);
+		});
+
+		It("Clears a property that can hold null", [this, ImportNulls]()
+		{
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetField(TEXT("Object"), MakeShared<FJsonValueNull>());
+			Json->SetField(TEXT("SoftPath"), MakeShared<FJsonValueNull>());
+			Json->SetField(TEXT("SoftClass"), MakeShared<FJsonValueNull>());
+			FJsonObjectConverterNulls Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestTrue("Imported", ImportNulls(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
+			TestNull("The object is null", Target.Object.Get());
+			TestTrue("The soft path is empty", Target.SoftPath.IsNull());
+			TestTrue("The soft class path is empty", Target.SoftClass.IsNull());
+			TestEqual("No diagnostics", Diagnostics.Num(), 0);
+		});
+
+		It("Keeps a map entry whose value is a null object", [this, ImportNulls]()
+		{
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			const TSharedRef<FJsonObject> Refs = MakeShared<FJsonObject>();
+			Refs->SetField(TEXT("a"), MakeShared<FJsonValueNull>());
+			Refs->SetField(TEXT("b"), MakeShared<FJsonValueNull>());
+			Json->SetObjectField(TEXT("Refs"), Refs);
+			FJsonObjectConverterNulls Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestTrue("Imported", ImportNulls(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
+			TestEqual("Both keys kept", Target.Refs.Num(), 2);
+			TestTrue("a is present", Target.Refs.Contains(TEXT("a")));
+			TestTrue("b is present", Target.Refs.Contains(TEXT("b")));
+			if (const TObjectPtr<UObject>* A = Target.Refs.Find(TEXT("a")))
+			{
+				TestNull("a is null", A->Get());
+			}
+			TestEqual("No diagnostics", Diagnostics.Num(), 0);
+		});
+
+		It("Keeps an array element that is a null object", [this, ImportNulls]()
+		{
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TArray<TSharedPtr<FJsonValue>> Values;
+			Values.Add(MakeShared<FJsonValueNull>());
+			Values.Add(MakeShared<FJsonValueNull>());
+			Json->SetArrayField(TEXT("Objects"), Values);
+			FJsonObjectConverterNulls Target;
+			// Non-null to begin with, so an element left alone instead of cleared would show.
+			Target.Objects = { GetTransientPackage(), GetTransientPackage() };
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestTrue("Imported", ImportNulls(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
+			TestEqual("Both elements kept", Target.Objects.Num(), 2);
+			for (const TObjectPtr<UObject>& Element : Target.Objects)
+			{
+				TestNull("Each element is null", Element.Get());
+			}
+			TestEqual("No diagnostics", Diagnostics.Num(), 0);
+		});
+
+		It("Refuses a null for a number", [this, ImportNulls, ExpectNullRefused]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetField(TEXT("Number"), MakeShared<FJsonValueNull>());
+			FJsonObjectConverterNulls Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportNulls(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
+			TestEqual("Left unwritten", Target.Number, 7);
+			ExpectNullRefused(Diagnostics, TEXT("Number"));
+		});
+
+		It("Lets a custom importer read a null before refusing it", [this, NullObjectOf]()
+		{
+			int32 NullsOffered = 0;
+			FJsonObjectConverter::CustomImportCallback Handles;
+			Handles.BindLambda([&NullsOffered](const TSharedPtr<FJsonValue>& Value, FProperty* Property, void* OutValue)
+			{
+				if (Value->IsNull() && Property->GetFName() == TEXT("Number"))
+				{
+					++NullsOffered;
+					*static_cast<int32*>(OutValue) = 42;
+					return true;
+				}
+				return false;
+			});
+
+			const TSharedRef<FJsonObject> Json = NullObjectOf(TEXT("Number"));
+			FJsonObjectConverterNulls Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			FText FailReason;
+			TestTrue("Imported", FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterNulls::StaticStruct(), &Target, 0, 0, false, &FailReason, &Handles, &Diagnostics, EJsonObjectImportFlags::ValidateValues));
+			TestEqual("The importer was offered the null", NullsOffered, 1);
+			TestEqual("The importer's value was kept", Target.Number, 42);
+			TestEqual("No diagnostics", Diagnostics.Num(), 0);
+		});
+
+		// Imports Json into the named member of a FJsonObjectConverterNulls, as a property rather than as part of a struct, which is
+		// the only way to give strict mode a single member to read.
+		auto ImportMember = [](const TCHAR* Member, const TSharedPtr<FJsonValue>& Json, const bool bStrictMode, FJsonObjectConverterNulls& OutTarget, TArray<FJsonImportDiagnostic>& OutDiagnostics)
+		{
+			FProperty* Property = FJsonObjectConverterNulls::StaticStruct()->FindPropertyByName(Member);
+			FText FailReason;
+			return Property && FJsonObjectConverter::JsonValueToUProperty(
+				Json, Property, Property->ContainerPtrToValuePtr<void>(&OutTarget), 0, 0, bStrictMode, &FailReason, nullptr, &OutDiagnostics, EJsonObjectImportFlags::ValidateValues);
+		};
+
+		It("Refuses a scalar null for a fixed-size array in strict mode, as it does any scalar", [this, ImportMember]()
+		{
+			AddExpectedError(TEXT("is not an array but has"), EAutomationExpectedErrorFlags::Contains, 0);
+			FJsonObjectConverterNulls Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportMember(TEXT("FixedRefs"), MakeShared<FJsonValueNull>(), /*bStrictMode*/ true, Target, Diagnostics));
+			TestNotNull("The first element kept its object", Target.FixedRefs[0].Get());
+			TestNotNull("The second element kept its object", Target.FixedRefs[1].Get());
+		});
+
+		It("Reads a scalar null for a fixed-size array into the first element outside strict mode", [this, ImportMember]()
+		{
+			AddExpectedError(TEXT("Ignoring excess properties"), EAutomationExpectedErrorFlags::Contains, 0);
+			FJsonObjectConverterNulls Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestTrue("Imported", ImportMember(TEXT("FixedRefs"), MakeShared<FJsonValueNull>(), /*bStrictMode*/ false, Target, Diagnostics));
+			TestNull("The first element is null", Target.FixedRefs[0].Get());
+			TestNotNull("The second element is left alone", Target.FixedRefs[1].Get());
+		});
+
+		It("Clears each null element of a JSON array for a fixed-size array", [this, ImportMember]()
+		{
+			TArray<TSharedPtr<FJsonValue>> Values;
+			Values.Add(MakeShared<FJsonValueNull>());
+			Values.Add(MakeShared<FJsonValueNull>());
+			FJsonObjectConverterNulls Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestTrue("Imported", ImportMember(TEXT("FixedRefs"), MakeShared<FJsonValueArray>(Values), /*bStrictMode*/ true, Target, Diagnostics));
+			TestNull("The first element is null", Target.FixedRefs[0].Get());
+			TestNull("The second element is null", Target.FixedRefs[1].Get());
+		});
+
+		It("Refuses a null element of a JSON array for a fixed-size array of numbers, naming the index", [this, ImportMember, ExpectNullRefused]()
+		{
+			TArray<TSharedPtr<FJsonValue>> Values;
+			Values.Add(MakeShared<FJsonValueNumber>(10.0));
+			Values.Add(MakeShared<FJsonValueNull>());
+			Values.Add(MakeShared<FJsonValueNumber>(30.0));
+			FJsonObjectConverterNulls Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportMember(TEXT("FixedInts"), MakeShared<FJsonValueArray>(Values), /*bStrictMode*/ true, Target, Diagnostics));
+			ExpectNullRefused(Diagnostics, TEXT("[1]"));
+		});
+
+		It("Refuses a null that a custom importer declines",[this, NullObjectOf, ExpectNullRefused]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			FJsonObjectConverter::CustomImportCallback Declines;
+			Declines.BindLambda([](const TSharedPtr<FJsonValue>&, FProperty*, void*) { return false; });
+
+			const TSharedRef<FJsonObject> Json = NullObjectOf(TEXT("Number"));
+			FJsonObjectConverterNulls Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			FText FailReason;
+			TestFalse("Rejected", FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterNulls::StaticStruct(), &Target, 0, 0, false, &FailReason, &Declines, &Diagnostics, EJsonObjectImportFlags::ValidateValues));
+			TestEqual("Left unwritten", Target.Number, 7);
+			ExpectNullRefused(Diagnostics, TEXT("Number"));
+		});
+
+		It("Refuses a null for a reference that cannot hold null", [this, ImportNulls, NullObjectOf, ExpectNullRefused]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			FProperty* RequiredProperty = FJsonObjectConverterNulls::StaticStruct()->FindPropertyByName(TEXT("Required"));
+			if (!TestNotNull("Required property", RequiredProperty))
+			{
+				return;
+			}
+			// The flag is set on the shared reflected property, so it is cleared again however the test ends.
+			RequiredProperty->SetPropertyFlags(CPF_NonNullable);
+			ON_SCOPE_EXIT { RequiredProperty->ClearPropertyFlags(CPF_NonNullable); };
+			FJsonObjectConverterNulls Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportNulls(NullObjectOf(TEXT("Required")), EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
+			TestNotNull("The reference kept its object", Target.Required.Get());
+			ExpectNullRefused(Diagnostics, TEXT("Required"));
+		});
+
+		It("Refuses a null map value for a number, naming the entry", [this, ImportNulls, ExpectNullRefused]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			const TSharedRef<FJsonObject> Counts = MakeShared<FJsonObject>();
+			Counts->SetNumberField(TEXT("a"), 1.0);
+			Counts->SetField(TEXT("x"), MakeShared<FJsonValueNull>());
+			Json->SetObjectField(TEXT("Counts"), Counts);
+			FJsonObjectConverterNulls Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportNulls(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
+			ExpectNullRefused(Diagnostics, TEXT("Counts[x]"));
+		});
+
+		It("Refuses a null array element for a number, naming the index", [this, ImportNulls, ExpectNullRefused]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TArray<TSharedPtr<FJsonValue>> Values;
+			Values.Add(MakeShared<FJsonValueNumber>(1.0));
+			Values.Add(MakeShared<FJsonValueNull>());
+			Json->SetArrayField(TEXT("Ints"), Values);
+			FJsonObjectConverterNulls Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportNulls(Json, EJsonObjectImportFlags::ValidateValues, Target, Diagnostics));
+			ExpectNullRefused(Diagnostics, TEXT("Ints[1]"));
 		});
 	});
 

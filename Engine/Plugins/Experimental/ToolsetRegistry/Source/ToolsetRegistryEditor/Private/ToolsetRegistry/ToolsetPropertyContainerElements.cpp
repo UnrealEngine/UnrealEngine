@@ -176,12 +176,14 @@ public:
 
 		// Converted into an empty container, so the converter builds exactly the elements given.
 		TArray<FJsonImportDiagnostic> Diagnostics;
-		if (!JsonDataToProperty(ElementsJson, ContainerProperty, Container, Object, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds) || !Diagnostics.IsEmpty())
+		if (!JsonDataToProperty(ElementsJson, ContainerProperty, Container, Object, &Diagnostics, EJsonObjectImportFlags::ValidateValues) || !Diagnostics.IsEmpty())
 		{
 			TArray<FString> BadPaths;
 			for (const FJsonImportDiagnostic& Diagnostic : Diagnostics)
 			{
-				BadPaths.Add(FString::Printf(TEXT("'%s'"), *Diagnostic.Path));
+				BadPaths.Add(Diagnostic.Message.IsEmpty()
+					? FString::Printf(TEXT("'%s'"), *Diagnostic.Path)
+					: FString::Printf(TEXT("'%s' (%s)"), *Diagnostic.Path, *Diagnostic.Message));
 			}
 			FString Reason = TEXT("does not accept the values as its elements");
 			if (!BadPaths.IsEmpty())

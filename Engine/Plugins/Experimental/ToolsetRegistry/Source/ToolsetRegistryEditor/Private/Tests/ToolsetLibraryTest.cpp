@@ -3171,6 +3171,51 @@ void FToolsetLibrarySpec::Define()
 		});
 	});
 
+	Describe(TEXT("SetObjectProperties null values"), [this]()
+	{
+		// Runs one SetObjectProperties call under an exception handler and returns the error it raised, empty when none.
+		auto SetAndCaptureError = [](UObject* Object, const TCHAR* PropertiesJson, bool& bOutSet) -> FString
+		{
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object, PropertiesJson, &bOutSet]()
+			{
+				bOutSet = UToolsetLibrary::SetObjectProperties(Object, PropertiesJson);
+			});
+			return ExceptionHandler.GetException();
+		};
+
+		It(TEXT("clears an object reference"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->RefObj = GetTransientPackage();
+			TestTrue(TEXT("Set reports success"), UToolsetLibrary::SetObjectProperties(Object, TEXT(R"json({"RefObj": null})json")));
+			TestNull(TEXT("The reference is cleared"), Object->RefObj.Get());
+		});
+
+		It(TEXT("refuses a null for an integer and leaves it unchanged"), [this, SetAndCaptureError]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			bool bSet = true;
+			const FString Error = SetAndCaptureError(Object, TEXT(R"json({"BoundedInt": null})json"), bSet);
+			TestFalse(TEXT("Set reports failure"), bSet);
+			TestEqual(TEXT("Value unchanged"), Object->BoundedInt, 5);
+			TestTrue(TEXT("Error names the property and says it takes a value"), Error.Contains(TEXT("BoundedInt")) && Error.Contains(TEXT("takes a value, not null")));
+		});
+
+		It(TEXT("refuses a null map value for an integer, naming the entry, and adds nothing for it"), [this, SetAndCaptureError]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntMap.Add(TEXT("a"), 1);
+			bool bSet = true;
+			const FString Error = SetAndCaptureError(Object, TEXT(R"json({"IntMap": {"a": 2, "b": null}})json"), bSet);
+			TestFalse(TEXT("Set reports failure"), bSet);
+			// Map entries are applied one at a time, so the valid entry is written and only the refused one is left out.
+			TestEqual(TEXT("The refused entry is not added"), Object->IntMap.Num(), 1);
+			TestEqual(TEXT("The valid entry is written"), Object->IntMap.FindRef(TEXT("a")), 2);
+			TestTrue(TEXT("Error names the entry and says it takes a value"), Error.Contains(TEXT("[b]")) && Error.Contains(TEXT("takes a value, not null")));
+		});
+	});
+
 	Describe(TEXT("SetObjectProperties declared bounds"), [this]()
 	{
 		// Runs one SetObjectProperties call under an exception handler and returns the error it raised, empty when none.

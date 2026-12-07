@@ -67,6 +67,9 @@ enum class EJsonObjectImportFlags
 	StrictForImmutableStructs = 1 << 0,
 
 	/**
+	 * Refuses a value the property cannot hold, instead of adjusting it or skipping it: a number out of range, text
+	 * that is too long, or a null for a property that holds none. Each is described below.
+	 *
 	 * Importing a number outside the ClampMin/ClampMax its property declares, or text longer than its MaxLength,
 	 * fails, with an OutOfBounds diagnostic. As with any failed import, what was written before the failure is not
 	 * rolled back, so import into a copy to keep the target intact. A TArray or TSet declares these on the
@@ -76,8 +79,14 @@ enum class EJsonObjectImportFlags
 	 * Also fails, with the same diagnostic, a JSON number that the integer property's own type cannot hold (3000000000
 	 * for an int32, 300 or -1 for a uint8). Without this flag such a number is silently narrowed as it is stored
 	 * (3000000000 becomes -1294967296). This needs no metadata, so it holds without WITH_METADATA.
+	 *
+	 * Also makes a JSON null a value, not a missing one. A null clears a property that can hold none (an object, class,
+	 * soft or weak reference, interface or soft object path becomes null, an optional becomes unset), and fails, with a
+	 * NullNotAllowed diagnostic, for any other property. This holds for a struct member, a TArray or TSet element and a TMap value.
+	 * Without this flag a null is skipped: a struct member keeps its value, an array keeps its default element, and a set
+	 * element or map entry, key and all, is dropped.
 	 */
-	EnforceDeclaredBounds = 1 << 1,
+	ValidateValues = 1 << 1,
 };
 
 ENUM_CLASS_FLAGS(EJsonObjectImportFlags)
@@ -90,23 +99,24 @@ enum class EJsonImportDiagnosticKind : uint8
 {
 	UnmatchedKey,   // a JSON key resolved to no FProperty on the target struct
 	TypeMismatch,   // a scalar property was given a JSON value of an incompatible type
-	OutOfBounds,    // a value broke the ClampMin/ClampMax/MaxLength its property declares, or an integer type's range, with EnforceDeclaredBounds
+	OutOfBounds,    // a value broke the ClampMin/ClampMax/MaxLength its property declares, or an integer type's range, with ValidateValues
+	NullNotAllowed, // a JSON null was given to a property that holds no null, with ValidateValues
 };
 
 /**
  * One issue collected during import when an OutDiagnostics sink is supplied. Collecting these does not
- * change the converter's return value (callers decide what a diagnostic means), except OutOfBounds, which
- * is only collected when the import fails over it. Path is relative to the import root passed to the entry point.
+ * change the converter's return value (callers decide what a diagnostic means), except OutOfBounds and NullNotAllowed,
+ * which are only collected when the import fails over them. Path is relative to the import root passed to the entry point.
  */
 struct FJsonImportDiagnostic
 {
 	EJsonImportDiagnosticKind Kind = EJsonImportDiagnosticKind::UnmatchedKey;
 	FString Path;
 	const UStruct* Struct = nullptr;       // set for UnmatchedKey
-	const FProperty* Property = nullptr;   // set for TypeMismatch and OutOfBounds
+	const FProperty* Property = nullptr;   // set for TypeMismatch, OutOfBounds and NullNotAllowed
 	FString JsonKey;                       // set for UnmatchedKey
 	EJson ActualType = EJson::None;        // set for TypeMismatch
-	FString Message;                       // set for OutOfBounds: what the property takes and what it got, without the path
+	FString Message;                       // set for OutOfBounds: what the property takes and what it got, without the path. NullNotAllowed: what the property takes
 };
 
 /** Class that handles converting Json objects to and from UStructs */
@@ -368,7 +378,7 @@ public: // JSON -> UStruct
 	 * @param bStrictMode Whether to strictly check the json attributes
 	 * @param OutFailReason Reason of the failure if any
 	 * @param ImportCb Optional callback to override import behaviour, if this returns false it will fallback to the default
-	 * @param ImportFlags Import options, e.g. EnforceDeclaredBounds
+	 * @param ImportFlags Import options, e.g. ValidateValues
 	 *
 	 * @return False if any properties matched but failed to deserialize
 	 */
@@ -408,7 +418,7 @@ public: // JSON -> UStruct
 	 * @param bStrictMode Whether to strictly check the json attributes
 	 * @param OutFailReason Reason of the failure if any
 	 * @param ImportCb Optional callback to override import behaviour, if this returns false it will fallback to the default
-	 * @param ImportFlags Import options, e.g. EnforceDeclaredBounds
+	 * @param ImportFlags Import options, e.g. ValidateValues
 	 *
 	 * @return False if any properties matched but failed to deserialize.
 	 */
@@ -448,7 +458,7 @@ public: // JSON -> UStruct
 	 * @param bStrictMode Whether to strictly check the json attributes
 	 * @param OutFailReason Reason of the failure if any
 	 * @param ImportCb Optional callback to override import behaviour, if this returns false it will fallback to the default
-	 * @param ImportFlags Import options, e.g. EnforceDeclaredBounds
+	 * @param ImportFlags Import options, e.g. ValidateValues
 	 *
 	 * @return False if any of the matching elements are not an object, or if one of the matching elements could not be converted to the specified UStruct type.
 	 */

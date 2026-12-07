@@ -962,13 +962,82 @@ namespace
 		}
 	}
 
-	// Whether an import with EnforceDeclaredBounds must refuse the JSON number Source for the integer or enum property
+	// Stores a JSON null in Property's value at Value, for a property a null can mean something for: a null object, class,
+	// soft or weak reference, interface or soft object path, or an unset optional. False, with Value left as it was, for any
+	// other property, which has no null to hold.
+	bool TrySetNullValue(const FProperty& Property, void* Value)
+	{
+		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(&Property))
+		{
+			OptionalProperty->MarkUnset(Value);
+			return true;
+		}
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(&Property))
+		{
+			// A non-nullable reference holds no null, and SetObjectPropertyValue would only log and keep the old object.
+			if (ObjectProperty->HasAnyPropertyFlags(CPF_NonNullable))
+			{
+				return false;
+			}
+			ObjectProperty->SetObjectPropertyValue(Value, nullptr);
+			return true;
+		}
+		if (const FInterfaceProperty* InterfaceProperty = CastField<FInterfaceProperty>(&Property))
+		{
+			InterfaceProperty->SetPropertyValue(Value, FScriptInterface());
+			return true;
+		}
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(&Property))
+		{
+			// FSoftClassPath adds no data to FSoftObjectPath, so it clears the same way.
+			if (StructProperty->Struct == TBaseStructure<FSoftObjectPath>::Get() || StructProperty->Struct == TBaseStructure<FSoftClassPath>::Get())
+			{
+				*static_cast<FSoftObjectPath*>(Value) = FSoftObjectPath();
+				return true;
+			}
+			// A null is the JSON for an empty variant.
+			if (UE::Json::Private::IsVariantStruct(StructProperty->Struct))
+			{
+				static_cast<FVariant*>(Value)->Empty();
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Imports a JSON null into Property's value at OutValue with ValidateValues, where a null is a value, not a missing one: it
+	// clears a property that can hold none, and is refused for any other, reporting the refusal.
+	bool ImportValidatedNull(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, const FJsonObjectConverter::CustomImportCallback* ImportCb, const FImportPathNode* PathNode, FText* OutFailReason, TArray<FJsonImportDiagnostic>* OutDiagnostics)
+	{
+		// A custom importer has first say, as it does for every other value, so one that reads a null itself still gets it.
+		if (ImportCb && ImportCb->IsBound() && ImportCb->Execute(JsonValue, Property, OutValue))
+		{
+			return true;
+		}
+		if (TrySetNullValue(*Property, OutValue))
+		{
+			return true;
+		}
+		const FString Path = BuildImportPath(PathNode);
+		FString Message = TEXT("takes a value, not null");
+		if (OutFailReason)
+		{
+			*OutFailReason = FText::Format(LOCTEXT("FailImportNullNotAllowed", "Property {0} {1}"), FText::FromString(Path.IsEmpty() ? Property->GetAuthoredName() : Path), FText::AsCultureInvariant(Message));
+		}
+		if (OutDiagnostics)
+		{
+			OutDiagnostics->Add(FJsonImportDiagnostic{ EJsonImportDiagnosticKind::NullNotAllowed, Path, nullptr, Property, FString(), EJson::None, MoveTemp(Message) });
+		}
+		return false;
+	}
+
+	// Whether an import with ValidateValues must refuse the JSON number Source for the integer or enum property
 	// Property, which is about to narrow it. This runs before the number is cast, as casting one the integer type can't
 	// hold is undefined, and reports the refusal. Value is where Property's value is stored, which an integer's declared
 	// bounds don't read, as they check the JSON number.
 	bool RejectIntegerOutOfRange(const FProperty& Property, const void* Value, const FJsonValue& Source, const EJsonObjectImportFlags ImportFlags, const FImportPathNode* PathNode, FText* OutFailReason, TArray<FJsonImportDiagnostic>* OutDiagnostics)
 	{
-		if (!EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::EnforceDeclaredBounds))
+		if (!EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::ValidateValues))
 		{
 			return false;
 		}
@@ -1236,7 +1305,8 @@ namespace
 				for (int32 i = 0; i < ArrLen; ++i)
 				{
 					const TSharedPtr<FJsonValue>& ArrayValueItem = ArrayValue[i];
-					if (ArrayValueItem.IsValid() && !ArrayValueItem->IsNull())
+					// A null is skipped, leaving the default element, unless ValidateValues makes it a value to import.
+					if (ArrayValueItem.IsValid() && (!ArrayValueItem->IsNull() || EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::ValidateValues)))
 					{
 						FImportPathNode Child{ PathNode, FString::Printf(TEXT("[%d]"), i) };
 						if (!JsonValueToFPropertyWithContainer(ArrayValueItem, ArrayProperty->Inner, Helper.GetRawPtr(i), ContainerStruct, Container, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, ImportFlags, OutFailReason, ImportCb, OutDiagnostics, &Child))
@@ -1282,7 +1352,8 @@ namespace
 				// set the property values
 				for (const auto& Entry : ObjectValue->Values)
 				{
-					if (Entry.Value.IsValid() && !Entry.Value->IsNull())
+					// A null drops the entry, key and all, unless ValidateValues makes it a value to import.
+					if (Entry.Value.IsValid() && (!Entry.Value->IsNull() || EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::ValidateValues)))
 					{
 						int32 NewIndex = Helper.AddDefaultValue_Invalid_NeedsRehash();
 
@@ -1341,7 +1412,8 @@ namespace
 				for (int32 i = 0; i < ArrLen; ++i)
 				{
 					const TSharedPtr<FJsonValue>& ArrayValueItem = ArrayValue[i];
-					if (ArrayValueItem.IsValid() && !ArrayValueItem->IsNull())
+					// A null drops the element unless ValidateValues makes it a value to import.
+					if (ArrayValueItem.IsValid() && (!ArrayValueItem->IsNull() || EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::ValidateValues)))
 					{
 						int32 NewIndex = Helper.AddDefaultValue_Invalid_NeedsRehash();
 						FImportPathNode Child{ PathNode, FString::Printf(TEXT("[%d]"), i) };
@@ -1845,7 +1917,7 @@ namespace
 			return false;
 		}
 
-		if (EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::EnforceDeclaredBounds))
+		if (EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::ValidateValues))
 		{
 #if WITH_METADATA
 			// The caller's value is discarded when the import fails, so the check can follow the write and read back what was stored.
@@ -1874,7 +1946,15 @@ namespace
 			return false;
 		}
 
-		// An Optional[Array]/Optional[Set] property must be detected via its wrapped value property. 
+		// With ValidateValues a null is a value, not a missing one. A fixed-size array is left to the checks below, which, as for any
+		// other scalar, refuse it in strict mode, and otherwise read it into the first element.
+		const bool bValidatedNull = JsonValue->Type == EJson::Null && EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::ValidateValues);
+		if (bValidatedNull && Property->ArrayDim == 1)
+		{
+			return ImportValidatedNull(JsonValue, Property, OutValue, ImportCb, PathNode, OutFailReason, OutDiagnostics);
+		}
+
+		// An Optional[Array]/Optional[Set] property must be detected via its wrapped value property.
 		// Skip the unwrap for a null JSON value so "null means unset the optional" keeps working,
 		// since that's handled later by the FOptionalProperty codepath.
 		const FProperty* PropertyForArrayOrSetCheck = Property;
@@ -1914,6 +1994,11 @@ namespace
 				}
 				
 				UE_LOGF(LogJson, Warning, "Ignoring excess properties when deserializing %ls", *Property->GetAuthoredName());
+
+				if (bValidatedNull)
+				{
+					return ImportValidatedNull(JsonValue, Property, OutValue, ImportCb, PathNode, OutFailReason, OutDiagnostics);
+				}
 			}
 
 			return ConvertScalarJsonValueToFPropertyWithContainer(JsonValue, Property, OutValue, ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, ImportFlags, OutFailReason, ImportCb, OutDiagnostics, PathNode);
@@ -1949,7 +2034,11 @@ namespace
 		for (int Index = 0; Index != ItemsToRead; ++Index)
 		{
 			FImportPathNode Child{ PathNode, FString::Printf(TEXT("[%d]"), Index) };
-			if (!ConvertScalarJsonValueToFPropertyWithContainer(ArrayValue[Index], Property, static_cast<char*>(OutValue) + Index * Property->GetElementSize(), ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, ImportFlags, OutFailReason, ImportCb, OutDiagnostics, &Child))
+			void* ElementValue = static_cast<char*>(OutValue) + Index * Property->GetElementSize();
+			const bool bElementIsValidatedNull = ArrayValue[Index].IsValid() && ArrayValue[Index]->Type == EJson::Null && EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::ValidateValues);
+			if (bElementIsValidatedNull
+				? !ImportValidatedNull(ArrayValue[Index], Property, ElementValue, ImportCb, &Child, OutFailReason, OutDiagnostics)
+				: !ConvertScalarJsonValueToFPropertyWithContainer(ArrayValue[Index], Property, ElementValue, ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, ImportFlags, OutFailReason, ImportCb, OutDiagnostics, &Child))
 			{
 				return false;
 			}
@@ -2023,7 +2112,8 @@ namespace
 				ClaimedKeys.Add(FString(PropertyName));
 			}
 
-			if (JsonValue->IsValid() && !(*JsonValue)->IsNull())
+			// A null leaves the property as it is, unless ValidateValues makes it a value to import.
+			if (JsonValue->IsValid() && (!(*JsonValue)->IsNull() || EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::ValidateValues)))
 			{
 				void* Value = Property->ContainerPtrToValuePtr<uint8>(OutStruct);
 				FImportPathNode Child{ PathNode, FString(TEXT(".")) + FString(PropertyName) };
