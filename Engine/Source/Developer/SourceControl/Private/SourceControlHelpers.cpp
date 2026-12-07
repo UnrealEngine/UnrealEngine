@@ -2237,6 +2237,35 @@ namespace
 	}
 }
 
+UAsyncFunctionResultVoid* USourceControlHelpers::Connect()
+{
+	using namespace UE::AsyncFunctionResult;
+
+	// Unlike the other operations, this one must run while source control is unavailable: that is what it repairs.
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("source control is not enabled"));
+	}
+
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+
+	ExecuteAsync(*AsyncResult, Provider, ISourceControlOperation::Create<FConnect>(), nullptr, TArray<FString>(),
+		TEXT("failed to connect to source control"),
+		[](UAsyncFunctionResultVoid& Result, const TSharedRef<FConnect, ESPMode::ThreadSafe>&)
+		{
+			// A provider can report the connect as succeeded while it stays offline, so check what it reports now.
+			if (!ISourceControlModule::Get().GetProvider().IsAvailable())
+			{
+				Result.SetError(TEXT("connected, but source control is still unavailable"));
+				return;
+			}
+			Result.SetCompleted();
+		});
+
+	return AsyncResult;
+}
+
 FSourceControlAssetState USourceControlHelpers::GetAssetSourceControlState(const FString& AssetPath)
 {
 	FSourceControlAssetState Result;

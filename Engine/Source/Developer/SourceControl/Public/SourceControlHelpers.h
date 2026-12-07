@@ -869,6 +869,15 @@ public:
 	static UE_API bool GetFileHistoryInDateRange(const TArray<FString>& InFiles, const FDateTime& InStartDate, const FDateTime& InEndDate, TMap<FString, TArray<TSharedRef<ISourceControlRevision, ESPMode::ThreadSafe>>>& OutRevisions, bool bSilent = false);
 
 	/**
+	 * Connects to source control again, for example when QueryProvider reports Connected as No after the connection was lost.
+	 * Connects every repository of the workspace, as the editor does at startup. Does not change local files. Async: await the result.
+	 *
+	 * @return Awaits no value. Fails when source control is not enabled, the provider fails the connect, or source control is still unavailable after it.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API UAsyncFunctionResultVoid* Connect();
+
+	/**
 	 * Returns the source-control state for an asset. Blocks until the provider answers. Does not write to the message log.
 	 * Raises when the asset does not exist or when the state cannot be read, for example when source control is disabled or unavailable.
 	 * A file that is not tracked by source control is not an error: bIsSourceControlled is false.

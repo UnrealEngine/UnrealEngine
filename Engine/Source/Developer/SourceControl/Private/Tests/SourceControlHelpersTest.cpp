@@ -35,6 +35,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 
 namespace
@@ -97,6 +98,7 @@ namespace SourceControlHelpersSpecToolset
 			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, ValidateChanges),
 			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, QueryStates),
 			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, QueryProvider),
+			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, Connect),
 			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, QueryHistory),
 			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, Add),
 			GET_FUNCTION_NAME_CHECKED(USourceControlHelpers, CheckOut),
@@ -1876,6 +1878,70 @@ void FSourceControlHelpersSpec::Define()
 		});
 	});
 
+	Describe(TEXT("Connect"), [this]()
+	{
+		It(TEXT("Errors when source control is not enabled"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsEnabled = false;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::Connect());
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions source control"), Result->Error.Contains(TEXT("source control is not enabled")));
+			TestEqual(TEXT("Nothing connected"), Scoped.GetFake().NumConnects, 0);
+		});
+
+		It(TEXT("Reconnects every repository when the connection was lost, without dirtying packages"), [this]()
+		{
+			auto CountDirtyPackages = []()
+			{
+				int32 NumDirty = 0;
+				for (TObjectIterator<UPackage> It; It; ++It)
+				{
+					if (It->IsDirty())
+					{
+						++NumDirty;
+					}
+				}
+				return NumDirty;
+			};
+
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsAvailable = false;
+			const int32 NumDirtyBefore = CountDirtyPackages();
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::Connect());
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			TestEqual(TEXT("Connected once"), Scoped.GetFake().NumConnects, 1);
+			TestEqual(TEXT("Connected without files"), Scoped.GetFake().LastConnectFiles.Num(), 0);
+			TestTrue(TEXT("Available again"), Scoped.GetFake().IsAvailable());
+			TestEqual(TEXT("No package became dirty"), CountDirtyPackages(), NumDirtyBefore);
+		});
+
+		It(TEXT("Errors when source control stays unavailable after the connect"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsAvailable = false;
+			Scoped.GetFake().bConnectRestoresAvailability = false;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::Connect());
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error says it is still unavailable"), Result->Error.Contains(TEXT("source control is still unavailable")));
+			TestEqual(TEXT("Connected once"), Scoped.GetFake().NumConnects, 1);
+		});
+
+		It(TEXT("Errors with the provider's reason when the connect fails"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsAvailable = false;
+			Scoped.GetFake().OperationsToFail = { FName("Connect") };
+			Scoped.GetFake().FailureErrorMessages = { FText::FromString(TEXT("Store overloaded, slow down")) };
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(USourceControlHelpers::Connect());
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions the operation"), Result->Error.Contains(TEXT("failed to connect to source control")));
+			TestTrue(TEXT("Error has the provider's reason"), Result->Error.Contains(TEXT("Store overloaded, slow down")));
+			TestFalse(TEXT("Still unavailable"), Scoped.GetFake().IsAvailable());
+		});
+	});
+
 	Describe(TEXT("QueryHistory"), [this]()
 	{
 		It(TEXT("Errors when the file is empty"), [this]()
@@ -2624,6 +2690,7 @@ void FSourceControlHelpersSpec::Define()
 				TEXT("QueryBranch"),
 				TEXT("QueryStates"),
 				TEXT("QueryProvider"),
+				TEXT("Connect"),
 				TEXT("QueryChangedFiles"),
 				TEXT("QueryFileLocations"),
 				TEXT("QueryWorkspaceRevision"),

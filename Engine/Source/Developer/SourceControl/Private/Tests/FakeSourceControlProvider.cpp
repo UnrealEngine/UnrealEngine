@@ -136,7 +136,7 @@ namespace UE::SourceControl::Testing
 	TMap<ISourceControlProvider::EStatus, FString> FFakeSourceControlProvider::GetStatus() const
 	{
 		TMap<EStatus, FString> Status = { { EStatus::Enabled,   bIsEnabled ? TEXT("Yes") : TEXT("No") },
-		                                  { EStatus::Connected, bIsEnabled ? TEXT("Yes") : TEXT("No") } };
+		                                  { EStatus::Connected, IsAvailable() ? TEXT("Yes") : TEXT("No") } };
 		Status.Append(StatusResult);
 		return Status;
 	}
@@ -437,6 +437,15 @@ namespace UE::SourceControl::Testing
 		{
 			++NumResolveCompletes;
 			LastResolveCompleteFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("Connect"))
+		{
+			++NumConnects;
+			LastConnectFiles = InFiles;
+			if (bConnectRestoresAvailability)
+			{
+				bIsAvailable = true;
+			}
 		}
 		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("UpdateStatus"))
 		{

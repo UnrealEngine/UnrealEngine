@@ -275,6 +275,18 @@ namespace UE::SourceControl::Testing
 		/// to exercise the "provider doesn't use changelists" branch.
 		bool bUsesChangelists = true;
 
+		/// Whether an enabled provider reports IsAvailable. Flip to false to exercise a provider
+		/// that is enabled but lost its connection.
+		bool bIsAvailable = true;
+
+		/// Whether a successful FConnect op makes the provider available again. Flip to false to
+		/// exercise a connect that succeeds while the provider stays offline.
+		bool bConnectRestoresAvailability = true;
+
+		/// Number of successful FConnect ops, and the files of the most recent one.
+		int32 NumConnects = 0;
+		TArray<FString> LastConnectFiles;
+
 		/// Registers a pending changelist so GetChangelists() and GetState(changelists) report it.
 		SOURCECONTROL_API void AddChangelist(FFakeChangelistData InChangelist);
 
@@ -417,7 +429,7 @@ namespace UE::SourceControl::Testing
 		virtual TMap<EStatus, FString> GetStatus() const override;
 		virtual TMap<EStatus, FString> GetStatus(const FString& InPath) const override;
 		virtual bool IsEnabled() const override                                                          { return bIsEnabled; }
-		virtual bool IsAvailable() const override                                                        { return bIsEnabled; }
+		virtual bool IsAvailable() const override                                                        { return bIsEnabled && bIsAvailable; }
 
 		// State queries.
 		virtual ECommandResult::Type GetState(
