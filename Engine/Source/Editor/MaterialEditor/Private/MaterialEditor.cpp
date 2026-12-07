@@ -801,6 +801,7 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 
 	MaterialStatsManager = FMaterialStatsUtils::CreateMaterialStats(this, true, GetDefault<UMaterialEditorSettings>()->bAllowIgnoringCompilationErrors);
 	MaterialStatsManager->SetMaterialsDisplayNames({OriginalMaterial->GetName()});
+	MaterialStatsManager->GetOldStatsListing()->OnMessageTokenClicked().AddSP(this, &FMaterialEditor::OnMessageLogLinkActivated);
 
 	if (!Material->GetPartial<FMaterialBuildData>().MaterialGraph)
 	{
@@ -3345,8 +3346,15 @@ void FMaterialEditor::UpdateMaterialInfoLog()
 
 			if(FailingExpression.Num() && ensure(FailingExpression.Num() == CompileErrors.Num()) && FailingExpression[ErrorIndex])
 			{
-				// Like a click of the link of the error, which also reports the activation of the error.
-				const FOnMessageTokenActivated OnTokenActivated = FOnMessageTokenActivated::CreateSP(this, &FMaterialEditor::OnMessageLogLinkActivated);
+				const FOnMessageTokenActivated OnTokenActivated = FOnMessageTokenActivated::CreateLambda(
+					[](const TSharedRef<IMessageToken>& Token)
+					{
+						const TSharedRef<FUObjectToken> UObjectToken = StaticCastSharedRef<FUObjectToken>(Token);
+						if (const UObject* Object = UObjectToken->GetObject().Get())
+						{
+							FMaterialEditorUtilities::BringFocusAttentionOnObject(Object);
+						}
+					});
 
 				// Whole row double click
 				TSharedRef<FUObjectToken> Expresionlink = FUObjectToken::Create(FailingExpression[ErrorIndex]);
