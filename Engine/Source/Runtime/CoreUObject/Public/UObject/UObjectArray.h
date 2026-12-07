@@ -7,8 +7,10 @@
 #pragma once
 
 #include "AutoRTFM.h"
+#include "Containers/ArrayView.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Containers/LockFreeList.h"
+#include "Misc/EnumClassFlags.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/GarbageCollectionGlobals.h"
@@ -1606,15 +1608,163 @@ public:
 /** UObject cluster. Groups UObjects into a single unit for GC. */
 struct FUObjectCluster
 {
+	friend class FUObjectClusterContainer;
+
+public:
+
 	FUObjectCluster()
 		: RootIndex(INDEX_NONE)
 		, bNeedsDissolving(false)
+		, bIsOpen(false)
+		, bObjectsAdded(false)
+		, bReferencedClustersAdded(false)
+		, bMutableObjectsAdded(false)
 	{}
+
+	/**
+	 * Opens the cluster for adding objects, referenced clusters, mutable objects and cells.
+	 * Every Open() must be followed by Close() unless the cluster is freed instead.
+	 * @param NumObjectsToReserve Number of cluster objects to reserve memory for
+	 */
+	COREUOBJECT_API void Open(int32 NumObjectsToReserve = 0);
+
+	/** Options for Close() */
+	enum class ECloseFlags : uint8
+	{
+		/** Leave the arrays in insertion order. They get sorted by the next Close() that passes Sort. */
+		None = 0,
+		/** Sort the arrays that grew since they were last sorted */
+		Sort = 1 << 0,
+	};
+
+	/**
+	 * Finalizes the cluster after objects have been added to it.
+	 * With ECloseFlags::Sort only the arrays that grew since they were last sorted are sorted, so re-opening a cluster to add nothing new is cheap.
+	 */
+	COREUOBJECT_API void Close(ECloseFlags InFlags = ECloseFlags::Sort);
+
+	/** Adds an object to the cluster. The object must not already be in it. */
+	void AddObject(int32 ObjectIndex)
+	{
+		check(bIsOpen);
+		Objects.Add(ObjectIndex);
+		bObjectsAdded = true;
+	}
+
+	/** Adds a cluster (by its root object index) to the list of clusters referenced by this cluster */
+	void AddReferencedCluster(int32 ClusterRootIndex)
+	{
+		check(bIsOpen);
+		const int32 OldNum = ReferencedClusters.Num();
+		ReferencedClusters.AddUnique(ClusterRootIndex);
+		bReferencedClustersAdded |= (ReferencedClusters.Num() != OldNum);
+	}
+
+	/** Adds an object that could not be added to the cluster but still needs to be referenced by it */
+	void AddMutableObject(int32 ObjectIndex)
+	{
+		check(bIsOpen);
+		const int32 OldNum = MutableObjects.Num();
+		MutableObjects.AddUnique(ObjectIndex);
+		bMutableObjectsAdded |= (MutableObjects.Num() != OldNum);
+	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	void AddMutableCell(Verse::VCell* Cell)
+	{
+		check(bIsOpen);
+		MutableCells.AddUnique(Cell);
+	}
+#endif
+
+	/**
+	 * Adds a mutable object to a closed cluster in O(n), keeping the mutable objects sorted, so no Open()/Close() is needed.
+	 * This is a linear scan rather than a binary search because GC garbage elimination can leave -1 entries anywhere in the array.
+	 * If an earlier Close(ECloseFlags::None) left the mutable objects unsorted, the object is appended with AddUnique instead.
+	 * @return true if the object was added, false if the cluster already referenced it
+	 */
+	COREUOBJECT_API bool InsertMutableObjectSorted(int32 ObjectIndex);
+
+	/** Records that the cluster with the specified root object index references this cluster. Does not require the cluster to be open. */
+	void AddReferencedByCluster(int32 ClusterRootIndex)
+	{
+		ReferencedByClusters.AddUnique(ClusterRootIndex);
+	}
+
+	/** Marks this cluster for dissolving at the end of GC. FUObjectClusterContainer::SetClustersNeedDissolving() needs to be called too. */
+	void SetNeedsDissolving()
+	{
+		bNeedsDissolving = true;
+	}
+
+	int32 GetRootIndex() const
+	{
+		return RootIndex;
+	}
+
+	TConstArrayView<int32> GetObjects() const
+	{
+		return Objects;
+	}
+
+	TConstArrayView<int32> GetReferencedClusters() const
+	{
+		return ReferencedClusters;
+	}
+
+	TConstArrayView<int32> GetMutableObjects() const
+	{
+		return MutableObjects;
+	}
+
+	TConstArrayView<int32> GetReferencedByClusters() const
+	{
+		return ReferencedByClusters;
+	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	TConstArrayView<Verse::VCell*> GetMutableCells() const
+	{
+		return MutableCells;
+	}
+#endif
+
+	/** Writable view of the referenced clusters so that GC can null out (-1) references to garbage clusters. GC use only! */
+	TArrayView<int32> GetReferencedClusters_ForGC()
+	{
+		return ReferencedClusters;
+	}
+
+	/** Writable view of the mutable objects so that GC can null out (-1) references to garbage objects. GC use only! */
+	TArrayView<int32> GetMutableObjects_ForGC()
+	{
+		return MutableObjects;
+	}
+
+	/** Dissolves this cluster and all clusters that reference it, marking all of their objects as unreachable */
+	COREUOBJECT_API void DissolveAndMarkObjectsAsUnreachable();
+
+private:
+
+	/** Dissolves this cluster and all clusters that reference it */
+	void Dissolve();
 
 	/** Root object index */
 	int32 RootIndex;
-	/** Cluster needs dissolving, probably due to PendingKill reference */
+	/**
+	 * Cluster needs dissolving, probably due to PendingKill reference.
+	 * Deliberately a bool and not a bitfield: GC worker threads set it during reachability analysis, and as a bitfield it would share
+	 * a memory location with the flags below, turning that store into a read-modify-write that could race with writes to them.
+	 */
 	bool bNeedsDissolving;
+	/** True between Open() and Close() */
+	uint8 bIsOpen : 1;
+	/** Objects grew since it was last sorted */
+	uint8 bObjectsAdded : 1;
+	/** ReferencedClusters grew since it was last sorted */
+	uint8 bReferencedClustersAdded : 1;
+	/** MutableObjects grew since it was last sorted */
+	uint8 bMutableObjectsAdded : 1;
 	/** Objects that belong to this cluster */
 	TArray<int32> Objects;
 	/** Other clusters referenced by this cluster */
@@ -1629,6 +1779,8 @@ struct FUObjectCluster
 #endif
 };
 
+ENUM_CLASS_FLAGS(FUObjectCluster::ECloseFlags);
+
 class FUObjectClusterContainer
 {
 	/** List of all clusters */
@@ -1639,9 +1791,6 @@ class FUObjectClusterContainer
 	int32 NumAllocatedClusters;
 	/** Clusters need dissolving, probably due to PendingKill reference */
 	bool bClustersNeedDissolving;
-
-	/** Dissolves a cluster */
-	COREUOBJECT_API void DissolveCluster(FUObjectCluster& Cluster);
 
 public:
 
@@ -1678,8 +1827,11 @@ public:
 	 */
 	COREUOBJECT_API void DissolveClusters(bool bForceDissolveAllClusters = false);
 
-	/** Dissolve the specified cluster and all clusters that reference it */
-	COREUOBJECT_API void DissolveClusterAndMarkObjectsAsUnreachable(FUObjectItem* RootObjectItem);
+	UE_DEPRECATED(6.0, "Use FUObjectCluster::DissolveAndMarkObjectsAsUnreachable instead.")
+	void DissolveClusterAndMarkObjectsAsUnreachable(FUObjectItem* RootObjectItem)
+	{
+		(*this)[RootObjectItem->GetClusterIndex()].DissolveAndMarkObjectsAsUnreachable();
+	}
 
 	/*** Returns the minimum cluster size as specified in ini settings */
 	COREUOBJECT_API int32 GetMinClusterSize() const;

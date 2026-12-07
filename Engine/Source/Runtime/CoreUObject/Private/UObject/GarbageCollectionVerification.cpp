@@ -187,7 +187,7 @@ public:
 		CurrentObject = InRootOrClusterObject;
 		Cluster = GUObjectClusters.GetObjectCluster(CurrentObject);
 		check(Cluster);
-		FUObjectItem* RootItem = GUObjectArray.IndexToObject(Cluster->RootIndex);
+		FUObjectItem* RootItem = GUObjectArray.IndexToObject(Cluster->GetRootIndex());
 		check(RootItem && RootItem->GetObject());
 		ClusterRootObject = static_cast<UObject*>(RootItem->GetObject());
 	}
@@ -249,9 +249,9 @@ public:
 					check(OtherClusterRootItem && OtherClusterRootItem->GetObject());
 					UObject* OtherClusterRootObject = static_cast<UObject*>(OtherClusterRootItem->GetObject());
 					UE_CLOGF(
-						OtherClusterRootIndex != Cluster->RootIndex  // Same cluster is legal 
-					&&	!Cluster->ReferencedClusters.Contains(OtherClusterRootIndex)  // cluster-cluster reference is legal
-					&&  !Cluster->MutableObjects.Contains(OtherClusterRootIndex),  // reference to an external object which later became a cluster root is legal 
+						OtherClusterRootIndex != Cluster->GetRootIndex()  // Same cluster is legal 
+					&&	!Cluster->GetReferencedClusters().Contains(OtherClusterRootIndex)  // cluster-cluster reference is legal
+					&&  !Cluster->GetMutableObjects().Contains(OtherClusterRootIndex),  // reference to an external object which later became a cluster root is legal 
 						LogGarbage, Warning,
 						"Object %ls from source cluster %ls (%d) is referencing cluster root object %ls (0x%016llx) (%d) which is not referenced by the source cluster.",
 						*GetFullNameSafe(ReferencingObject),
@@ -263,7 +263,7 @@ public:
 				}
 				else if (	!ObjectItem->HasAnyFlags(EInternalObjectFlags::RootSet) // Root set objects will stay alive that way 
 						&&	!GUObjectArray.IsDisregardForGC(Object) // Disregard-for-GC objects are never freed
-						&&  !Cluster->MutableObjects.Contains(GUObjectArray.ObjectToIndex(Object)) // Mutable object ref is traversed during GC regardless of if the object is cluster root or not 
+						&&  !Cluster->GetMutableObjects().Contains(GUObjectArray.ObjectToIndex(Object)) // Mutable object ref is traversed during GC regardless of if the object is cluster root or not 
 				) 
 				{
 					// There is a danger this object could be freed leaving a dangling pointer in an object inside the cluster
@@ -281,7 +281,7 @@ public:
 #endif
 				}
 			}
-			else if (ObjectItem->GetOwnerIndex() != Cluster->RootIndex)
+			else if (ObjectItem->GetOwnerIndex() != Cluster->GetRootIndex())
 			{
 				// If we're referencing an object from another cluster, make sure the other cluster is actually referenced by this cluster
 				const FUObjectItem* ClusterRootObjectItem = GUObjectArray.ObjectToObjectItem(ClusterRootObject);
@@ -291,9 +291,9 @@ public:
 				check(OtherClusterRootItem && OtherClusterRootItem->GetObject());
 				UObject* OtherClusterRootObject = static_cast<UObject*>(OtherClusterRootItem->GetObject());
 				UE_CLOGF(
-						OtherClusterRootIndex != Cluster->RootIndex  // Same cluster is legal 
-					&&	!Cluster->ReferencedClusters.Contains(OtherClusterRootIndex)  // Cluster-cluster reference 
-					&&	!Cluster->MutableObjects.Contains(GUObjectArray.ObjectToIndex(Object)), // Reference to an object which was later clustered
+						OtherClusterRootIndex != Cluster->GetRootIndex()  // Same cluster is legal 
+					&&	!Cluster->GetReferencedClusters().Contains(OtherClusterRootIndex)  // Cluster-cluster reference 
+					&&	!Cluster->GetMutableObjects().Contains(GUObjectArray.ObjectToIndex(Object)), // Reference to an object which was later clustered
 					LogGarbage, Warning,
 					"Object %ls from source cluster %ls (%d) is referencing object %ls (0x%016llx) from cluster %ls (%d) which is not referenced by the source cluster.",
 					*GetFullNameSafe(ReferencingObject),
@@ -329,7 +329,7 @@ public:
 
 			const FUObjectItem* ClusterRootObjectItem = GUObjectArray.ObjectToObjectItem(ClusterRootObject);
 			UE_CLOGF(
-				!Cluster->MutableCells.Contains(Cell),
+				!Cluster->GetMutableCells().Contains(Cell),
 				LogGarbage, Warning,
 				"Object %ls from source cluster %ls (%d) is referencing cell (0x%016llx) which is not part of cluster.",
 				*GetFullNameSafe(ReferencingObject),
@@ -360,16 +360,16 @@ AUTORTFM_DISABLE void VerifyClustersAssumptions()
 		for (int32 ClusterIndex = 0; ClusterIndex < NumClusters && (FirstClusterIndex + ClusterIndex) < MaxNumberOfClusters; ++ClusterIndex)
 		{
 			FUObjectCluster& Cluster = GUObjectClusters.GetClustersUnsafe()[FirstClusterIndex + ClusterIndex];
-			if (Cluster.RootIndex >= 0 && Cluster.Objects.Num())
+			if (Cluster.GetRootIndex() >= 0 && Cluster.GetObjects().Num())
 			{
-				ObjectsToSerialize.Reset(Cluster.Objects.Num() + 1 + UE::GC::ObjectLookahead);
+				ObjectsToSerialize.Reset(Cluster.GetObjects().Num() + 1 + UE::GC::ObjectLookahead);
 				{
-					FUObjectItem* RootItem = GUObjectArray.IndexToObject(Cluster.RootIndex);
+					FUObjectItem* RootItem = GUObjectArray.IndexToObject(Cluster.GetRootIndex());
 					check(RootItem);
 					check(RootItem->GetObject());
 					ObjectsToSerialize.Add(static_cast<UObject*>(RootItem->GetObject()));
 				}
-				for (int32 ObjectIndex : Cluster.Objects)
+				for (int32 ObjectIndex : Cluster.GetObjects())
 				{
 					FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(ObjectIndex);
 					check(ObjectItem);

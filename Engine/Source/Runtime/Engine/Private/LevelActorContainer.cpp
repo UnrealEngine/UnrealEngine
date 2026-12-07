@@ -74,7 +74,7 @@ public:
 			Context.ObjectsToSerialize.Add<Options>(Obj);
 			check(!ObjectItem->HasAnyFlags(EInternalObjectFlags::ClusterRoot));
 			ObjectItem->SetOwnerIndex(ClusterRootIndex);
-			Cluster.Objects.Add(ObjectIndex);
+			Cluster.AddObject(ObjectIndex);
 
 			if (bOuterAndClass)
 			{
@@ -85,7 +85,7 @@ public:
 				}
 				else
 				{
-					Cluster.MutableObjects.AddUnique(GUObjectArray.ObjectToIndex(ObjOuter));
+					Cluster.AddMutableObject(GUObjectArray.ObjectToIndex(ObjOuter));
 				}
 				if (!Obj->GetClass()->HasAllClassFlags(CLASS_Native))
 				{
@@ -126,20 +126,20 @@ public:
 					const int32 OtherClusterRootIndex = ObjectItem->HasAnyFlags(EInternalObjectFlags::ClusterRoot) ? GUObjectArray.ObjectToIndex(Object) : ObjectItem->GetOwnerIndex();
 					FUObjectItem* OtherClusterRootItem = GUObjectArray.IndexToObject(OtherClusterRootIndex);
 					FUObjectCluster& OtherCluster = GUObjectClusters[OtherClusterRootItem->GetClusterIndex()];
-					Cluster.ReferencedClusters.AddUnique(OtherClusterRootIndex);
+					Cluster.AddReferencedCluster(OtherClusterRootIndex);
 
-					OtherCluster.ReferencedByClusters.AddUnique(ClusterRootIndex);
+					OtherCluster.AddReferencedByCluster(ClusterRootIndex);
 
-					for (int32 OtherClusterReferencedCluster : OtherCluster.ReferencedClusters)
+					for (int32 OtherClusterReferencedCluster : OtherCluster.GetReferencedClusters())
 					{
 						if (OtherClusterReferencedCluster != ClusterRootIndex)
 						{
-							Cluster.ReferencedClusters.AddUnique(OtherClusterReferencedCluster);
+							Cluster.AddReferencedCluster(OtherClusterReferencedCluster);
 						}
 					}
-					for (int32 OtherClusterReferencedMutableObjectIndex : OtherCluster.MutableObjects)
+					for (int32 OtherClusterReferencedMutableObjectIndex : OtherCluster.GetMutableObjects())
 					{
-						Cluster.MutableObjects.AddUnique(OtherClusterReferencedMutableObjectIndex);
+						Cluster.AddMutableObject(OtherClusterReferencedMutableObjectIndex);
 					}
 				}
 				else if (!GUObjectArray.IsDisregardForGC(Object)) // Objects that are in disregard for GC set can be safely skipped
@@ -154,7 +154,7 @@ public:
 					else
 					{
 						UE_CLOGF(Object->HasAnyFlags(RF_NeedLoad), LogLevelActorContainer, Log, "%ls is being added to %ls's cluster but hasn't finished loading yet", *ParentLevel->GetFullName(), *Object->GetFullName());
-						Cluster.MutableObjects.AddUnique(GUObjectArray.ObjectToIndex(Object));
+						Cluster.AddMutableObject(GUObjectArray.ObjectToIndex(Object));
 					}
 				}
 			}
@@ -177,7 +177,7 @@ public:
 		// then the underlying object must be mutable.
 		if (Cell)
 		{
-			Cluster.MutableCells.AddUnique(Cell);
+			Cluster.AddMutableCell(Cell);
 		}
 	}
 #endif
@@ -199,7 +199,7 @@ void ULevelActorContainer::CreateCluster()
 	// Create a new cluster, reserve an arbitrary amount of memory for it.
 	const int32 ClusterIndex = GUObjectClusters.AllocateCluster(GUObjectArray.ObjectToIndex(this));
 	FUObjectCluster& Cluster = GUObjectClusters[ClusterIndex];
-	Cluster.Objects.Reserve(64);
+	Cluster.Open(64);
 
 	// Collect all objects referenced by cluster root and by all objects it's referencing
 	FActorClusterReferenceProcessor Processor(ContainerInternalIndex, Cluster, CastChecked<ULevel>(GetOuter()));
@@ -212,22 +212,19 @@ void ULevelActorContainer::CreateCluster()
 	RootItem->SetClusterIndex(ClusterIndex);
 	RootItem->SetFlags(EInternalObjectFlags::ClusterRoot);
 
-	if (Cluster.Objects.Num() >= GUObjectClusters.GetMinClusterSize())
+	if (Cluster.GetObjects().Num() >= GUObjectClusters.GetMinClusterSize())
 	{
-		// Sort all objects and set up the cluster root
-		Cluster.Objects.Sort();
-		Cluster.ReferencedClusters.Sort();
-		Cluster.MutableObjects.Sort();
+		Cluster.Close();
 
 		if (UE_LOG_ACTIVE(LogLevelActorContainer, Verbose))
 		{
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-			FString ExtraDetail = FString::Printf(TEXT(", %d Verse cells"), Cluster.MutableCells.Num());
+			FString ExtraDetail = FString::Printf(TEXT(", %d Verse cells"), Cluster.GetMutableCells().Num());
 #else
 			FString ExtraDetail;
 #endif
 			UE_LOGF(LogLevelActorContainer, Verbose, "Created LevelActorCluster (%d) for %ls with %d objects, %d referenced clusters%ls and %d mutable objects.",
-				ClusterIndex, *GetOuter()->GetPathName(), Cluster.Objects.Num(), Cluster.ReferencedClusters.Num(), *ExtraDetail, Cluster.MutableObjects.Num());
+				ClusterIndex, *GetOuter()->GetPathName(), Cluster.GetObjects().Num(), Cluster.GetReferencedClusters().Num(), *ExtraDetail, Cluster.GetMutableObjects().Num());
 		}
 
 #if UE_GCCLUSTER_VERBOSE_LOGGING
@@ -236,7 +233,7 @@ void ULevelActorContainer::CreateCluster()
 	}
 	else
 	{
-		for (int32 ClusterObjectIndex : Cluster.Objects)
+		for (int32 ClusterObjectIndex : Cluster.GetObjects())
 		{
 			FUObjectItem* ClusterObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ClusterObjectIndex);
 			ClusterObjectItem->SetOwnerIndex(0);

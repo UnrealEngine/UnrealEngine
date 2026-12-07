@@ -1180,7 +1180,7 @@ AUTORTFM_DISABLE static bool MarkClusterMutableObjectsAsReachable(FUObjectCluste
 
 	// This is going to be the return value and basically means that we ran across some Garbage objects
 	bool bAddClusterObjectsToSerialize = false;
-	for (int32& ReferencedMutableObjectIndex : Cluster.MutableObjects)
+	for (int32& ReferencedMutableObjectIndex : Cluster.GetMutableObjects_ForGC())
 	{
 		if (ReferencedMutableObjectIndex >= 0) // Garbage Elimination support
 		{
@@ -1234,10 +1234,10 @@ AUTORTFM_DISABLE static bool MarkClusterMutableObjectsAsReachable(FUObjectCluste
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 AUTORTFM_DISABLE static void MarkClusterMutableCellsAsReachable(FUObjectCluster& Cluster)
 {
-	if (GIsFrankenGCCollecting && Cluster.MutableCells.Num() > 0)
+	if (GIsFrankenGCCollecting && Cluster.GetMutableCells().Num() > 0)
 	{
 		Verse::FMarkStack MarkStack;
-		for (Verse::VCell* Cell : Cluster.MutableCells)
+		for (Verse::VCell* Cell : Cluster.GetMutableCells())
 		{
 			MarkStack.MarkNonNull(Cell);
 		}
@@ -1264,9 +1264,9 @@ AUTORTFM_DISABLE static FORCENOINLINE void MarkReferencedClustersAsReachable(int
 
 	bool bAddClusterObjectsToSerialize = false;
 	FUObjectCluster& Cluster = GUObjectClusters[ClusterIndex];
-	UE::GC::GDetailedStats.IncClusterToClusterRefs(Cluster.ReferencedClusters.Num());
+	UE::GC::GDetailedStats.IncClusterToClusterRefs(Cluster.GetReferencedClusters().Num());
 	// Also mark all referenced objects from outside of the cluster as reachable
-	for (int32& ReferncedClusterIndex : Cluster.ReferencedClusters)
+	for (int32& ReferncedClusterIndex : Cluster.GetReferencedClusters_ForGC())
 	{
 		if (ReferncedClusterIndex >= 0) // Garbag Elimination support
 		{
@@ -1295,13 +1295,13 @@ AUTORTFM_DISABLE static FORCENOINLINE void MarkReferencedClustersAsReachable(int
 	if (bAddClusterObjectsToSerialize)
 	{
 		// We need to process all cluster objects to handle Garbage objects we nulled out (-1) from the cluster.
-		for (int32 ClusterObjectIndex : Cluster.Objects)
+		for (int32 ClusterObjectIndex : Cluster.GetObjects())
 		{
 			FUObjectItem* ClusterObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ClusterObjectIndex);
 			UObject* ClusterObject = static_cast<UObject*>(ClusterObjectItem->GetObject());
 			ObjectsToSerialize.Add(ClusterObject);
 		}
-		Cluster.bNeedsDissolving = true;
+		Cluster.SetNeedsDissolving();
 		GUObjectClusters.SetClustersNeedDissolving();
 	}
 }
@@ -4410,11 +4410,11 @@ public:
 			{
 				int32 ClusterIndex = ThreadState.Index++;
 				FUObjectCluster& Cluster = ClusterArray[ClusterIndex];
-				if (Cluster.RootIndex >= 0)
+				if (Cluster.GetRootIndex() >= 0)
 				{
-					ThisThreadClusteredObjects += Cluster.Objects.Num();
+					ThisThreadClusteredObjects += Cluster.GetObjects().Num();
 
-					FUObjectItem* RootItem = &GUObjectArray.GetObjectItemArrayUnsafe()[Cluster.RootIndex];
+					FUObjectItem* RootItem = &GUObjectArray.GetObjectItemArrayUnsafe()[Cluster.GetRootIndex()];
 					if (!RootItem->IsGarbage())
 					{
 						bool bKeepCluster = RootItem->HasAnyFlags(EInternalObjectFlags_RootFlags) || RootItem->GetRefCount() > 0;
@@ -4424,7 +4424,7 @@ public:
 							ThreadState.Payload.KeepClusters.Add(RootItem);
 						}
 
-						for (int32 ObjectIndex : Cluster.Objects)
+						for (int32 ObjectIndex : Cluster.GetObjects())
 						{
 							FUObjectItem* ClusteredItem = &GUObjectArray.GetObjectItemArrayUnsafe()[ObjectIndex];
 
@@ -4452,10 +4452,10 @@ public:
 		for (FUObjectItem* ObjectItem : MarkClustersResults.ClustersToDissolve)
 		{
 			// Check if the object is still a cluster root - it's possible one of the previous
-			// DissolveClusterAndMarkObjectsAsUnreachable calls already dissolved its cluster
+			// DissolveAndMarkObjectsAsUnreachable calls already dissolved its cluster
 			if (ObjectItem->HasAnyFlags(EInternalObjectFlags::ClusterRoot))
 			{
-				GUObjectClusters.DissolveClusterAndMarkObjectsAsUnreachable(ObjectItem);
+				GUObjectClusters[ObjectItem->GetClusterIndex()].DissolveAndMarkObjectsAsUnreachable();
 				GUObjectClusters.SetClustersNeedDissolving();
 			}
 		}
@@ -5413,12 +5413,12 @@ AUTORTFM_DISABLE static void DissolveUnreachableClusters(UE::GC::EGatherOptions 
 		{
 			int32 ClusterIndex = ThreadState.Index++;
 			FUObjectCluster& Cluster = ClusterArray[ClusterIndex];
-			if (Cluster.RootIndex >= 0)
+			if (Cluster.GetRootIndex() >= 0)
 			{
-				FUObjectItem* RootItem = &GUObjectArray.GetObjectItemArrayUnsafe()[Cluster.RootIndex];
+				FUObjectItem* RootItem = &GUObjectArray.GetObjectItemArrayUnsafe()[Cluster.GetRootIndex()];
 				if (FGCFlags::IsMaybeUnreachable_ForGC(RootItem))
 				{
-					for (int32 ObjectIndex : Cluster.Objects)
+					for (int32 ObjectIndex : Cluster.GetObjects())
 					{
 						FUObjectItem* ObjectItem = &GUObjectArray.GetObjectItemArrayUnsafe()[ObjectIndex];
 						if (!ObjectItem->HasAnyFlags(EInternalObjectFlags::ReachableInCluster))
@@ -5441,7 +5441,7 @@ AUTORTFM_DISABLE static void DissolveUnreachableClusters(UE::GC::EGatherOptions 
 	for (int32 ClusterIndex : ClustersToDestroy)
 	{
 #if UE_GCCLUSTER_VERBOSE_LOGGING
-		FUObjectItem* ClusterRootItem = GUObjectArray.IndexToObjectUnsafeForGC(GUObjectClusters[ClusterIndex].RootIndex);
+		FUObjectItem* ClusterRootItem = GUObjectArray.IndexToObjectUnsafeForGC(GUObjectClusters[ClusterIndex].GetRootIndex());
 		UE_LOGF(LogGarbage, Log, "Destroying cluster (%d) %ls", ClusterIndex, *static_cast<UObject*>(ClusterRootItem->GetObject())->GetFullName());
 #endif
 		GUObjectClusters.FreeCluster(ClusterIndex);

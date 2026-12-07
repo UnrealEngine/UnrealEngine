@@ -104,6 +104,10 @@ void FUObjectClusterContainer::FreeCluster(int32 InClusterIndex)
 	Cluster.MutableCells.Reset();
 #endif
 	Cluster.bNeedsDissolving = false;
+	Cluster.bIsOpen = false;
+	Cluster.bObjectsAdded = false;
+	Cluster.bReferencedClustersAdded = false;
+	Cluster.bMutableObjectsAdded = false;
 	FreeClusterIndices.Add(InClusterIndex);
 	NumAllocatedClusters--;
 	check(NumAllocatedClusters >= 0);
@@ -138,16 +142,16 @@ void FUObjectClusterContainer::DissolveCluster(UObjectBaseUtility* ClusterRootOr
 	FUObjectCluster* Cluster = GetObjectCluster(ClusterRootOrObjectFromCluster);
 	if (Cluster)
 	{
-		DissolveCluster(*Cluster);
+		Cluster->Dissolve();
 	}
 }
 
-void FUObjectClusterContainer::DissolveCluster(FUObjectCluster& Cluster)
+void FUObjectCluster::Dissolve()
 {
-	FUObjectItem* RootObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(Cluster.RootIndex);
+	FUObjectItem* RootObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(RootIndex);
 
 	// Unreachable or not, we won't need this array later
-	TArray<int32> ReferencedByClusters = MoveTemp(Cluster.ReferencedByClusters);
+	TArray<int32> ReferencedByClusterRootIndices = MoveTemp(ReferencedByClusters);
 
 	// Unreachable clusters will be removed by GC during BeginDestroy phase (unhashing)
 	if (!UE::GC::Private::FGCFlags::IsMaybeUnreachable_ForGC(RootObjectItem))
@@ -158,40 +162,41 @@ void FUObjectClusterContainer::DissolveCluster(FUObjectCluster& Cluster)
 #endif // UE_GCCLUSTER_VERBOSE_LOGGING
 
 		const int32 OldClusterIndex = RootObjectItem->GetClusterIndex();
-		for (int32 ClusterObjectIndex : Cluster.Objects)
+		for (int32 ClusterObjectIndex : Objects)
 		{
 			FUObjectItem* ClusterObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ClusterObjectIndex);
 			ClusterObjectItem->SetOwnerIndex(0);
 		}		
 
-		FreeCluster(OldClusterIndex);
+		GUObjectClusters.FreeCluster(OldClusterIndex);
 	}
 
 	// Recursively dissolve all clusters this cluster is directly referenced by
-	for (int32 ReferencedByClusterRootIndex : ReferencedByClusters)
+	for (int32 ReferencedByClusterRootIndex : ReferencedByClusterRootIndices)
 	{
 		FUObjectItem* ReferencedByClusterRootObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ReferencedByClusterRootIndex);
 		if (ReferencedByClusterRootObjectItem->GetOwnerIndex())
 		{
-			DissolveCluster(Clusters[ReferencedByClusterRootObjectItem->GetClusterIndex()]);
+			GUObjectClusters[ReferencedByClusterRootObjectItem->GetClusterIndex()].Dissolve();
 		}
 	}
 }
 
-void FUObjectClusterContainer::DissolveClusterAndMarkObjectsAsUnreachable(FUObjectItem* RootObjectItem)
+void FUObjectCluster::DissolveAndMarkObjectsAsUnreachable()
 {
+	check(RootIndex != INDEX_NONE);
+	FUObjectItem* RootObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(RootIndex);
 	const int32 OldClusterIndex = RootObjectItem->GetClusterIndex();
-	FUObjectCluster& Cluster = Clusters[OldClusterIndex];
 
 	// Unreachable or not, we won't need this array later
-	TArray<int32> ReferencedByClusters = MoveTemp(Cluster.ReferencedByClusters);
+	TArray<int32> ReferencedByClusterRootIndices = MoveTemp(ReferencedByClusters);
 
 #if UE_GCCLUSTER_VERBOSE_LOGGING
 	UObject* ClusterRootObject = static_cast<UObject*>(RootObjectItem->GetObject());
 	UE_LOGF(LogObj, Log, "Dissolving cluster (%d) %ls", OldClusterIndex, *ClusterRootObject->GetFullName());
 #endif
 
-	for (int32 ClusterObjectIndex : Cluster.Objects)
+	for (int32 ClusterObjectIndex : Objects)
 	{
 		FUObjectItem* ClusterObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ClusterObjectIndex);
 		ClusterObjectItem->SetOwnerIndex(0);
@@ -203,16 +208,16 @@ void FUObjectClusterContainer::DissolveClusterAndMarkObjectsAsUnreachable(FUObje
 #endif
 	ClusterRootObject->OnClusterMarkedAsPendingKill();
 
-	FreeCluster(OldClusterIndex);
+	GUObjectClusters.FreeCluster(OldClusterIndex);
 
 	// Recursively dissolve all clusters this cluster is directly referenced by
-	for (int32 ReferencedByClusterRootIndex : ReferencedByClusters)
+	for (int32 ReferencedByClusterRootIndex : ReferencedByClusterRootIndices)
 	{
 		FUObjectItem* ReferencedByClusterRootItem = GUObjectArray.IndexToObjectUnsafeForGC(ReferencedByClusterRootIndex);
 		if (ReferencedByClusterRootItem->HasAnyFlags(EInternalObjectFlags::ClusterRoot))
 		{
 			UE::GC::Private::FGCFlags::SetMaybeUnreachable_ForGC(ReferencedByClusterRootItem);
-			DissolveClusterAndMarkObjectsAsUnreachable(ReferencedByClusterRootItem);
+			GUObjectClusters[ReferencedByClusterRootItem->GetClusterIndex()].DissolveAndMarkObjectsAsUnreachable();
 		}
 	}
 }
@@ -223,7 +228,7 @@ void FUObjectClusterContainer::DissolveClusters(bool bForceDissolveAllClusters /
 	{
 		if (Cluster.RootIndex >= 0 && (Cluster.bNeedsDissolving || bForceDissolveAllClusters))
 		{
-			DissolveCluster(Cluster);
+			Cluster.Dissolve();
 		}
 	}
 	bClustersNeedDissolving = false;
@@ -234,21 +239,91 @@ int32 FUObjectClusterContainer::GetMinClusterSize() const
 	return FMath::Max(1, GMinGCClusterSize);
 }
 
+void FUObjectCluster::Open(int32 NumObjectsToReserve /* = 0 */)
+{
+	check(RootIndex != INDEX_NONE);
+	check(!bIsOpen);
+	bIsOpen = true;
+	if (NumObjectsToReserve > 0)
+	{
+		Objects.Reserve(NumObjectsToReserve);
+	}
+}
+
+void FUObjectCluster::Close(ECloseFlags InFlags /* = ECloseFlags::Sort */)
+{
+	check(bIsOpen);
+	bIsOpen = false;
+
+	// The added bits are only cleared once the arrays are sorted, so a Close() that skips sorting defers it to the next one that doesn't
+	if (EnumHasAnyFlags(InFlags, ECloseFlags::Sort))
+	{
+		if (bObjectsAdded)
+		{
+			Objects.Sort();
+			bObjectsAdded = false;
+		}
+		if (bReferencedClustersAdded)
+		{
+			ReferencedClusters.Sort();
+			bReferencedClustersAdded = false;
+		}
+		if (bMutableObjectsAdded)
+		{
+			MutableObjects.Sort();
+			bMutableObjectsAdded = false;
+		}
+	}
+}
+
+bool FUObjectCluster::InsertMutableObjectSorted(int32 ObjectIndex)
+{
+	check(!bIsOpen);
+	const int32 OldNum = MutableObjects.Num();
+
+	if (bMutableObjectsAdded)
+	{
+		// A previous Close() skipped sorting so there's no order to maintain yet
+		MutableObjects.AddUnique(ObjectIndex);
+		return MutableObjects.Num() != OldNum;
+	}
+
+	// Adds the object's index to the MutableObjects array keeping it sorted and unique
+	int32 InsertedAt = INDEX_NONE;
+	for (int32 MutableObjectIndex = 0; MutableObjectIndex < MutableObjects.Num() && InsertedAt == INDEX_NONE; ++MutableObjectIndex)
+	{
+		if (MutableObjects[MutableObjectIndex] > ObjectIndex)
+		{
+			InsertedAt = MutableObjects.Insert(ObjectIndex, MutableObjectIndex);
+		}
+		else if (MutableObjects[MutableObjectIndex] == ObjectIndex)
+		{
+			InsertedAt = MutableObjectIndex;
+		}
+	}
+	if (InsertedAt == INDEX_NONE)
+	{
+		MutableObjects.Add(ObjectIndex);
+	}
+
+	return MutableObjects.Num() != OldNum;
+}
+
 #if !UE_BUILD_SHIPPING
 
 static bool DoesClusterContainObjects(const FUObjectCluster& Cluster, const TArray<int32>& Objects)
 {
 	for (int32 ObjectIndex : Objects)
 	{
-		if (Cluster.RootIndex == ObjectIndex)
+		if (Cluster.GetRootIndex() == ObjectIndex)
 		{
 			return true;
 		}
-		if (Cluster.Objects.Contains(ObjectIndex))
+		if (Cluster.GetObjects().Contains(ObjectIndex))
 		{
 			return true;
 		}
-		else if (Cluster.MutableObjects.Contains(ObjectIndex))
+		else if (Cluster.GetMutableObjects().Contains(ObjectIndex))
 		{
 			return true;
 		}
@@ -307,19 +382,19 @@ void DumpClusterToLog(const FUObjectCluster& Cluster, bool bHierarchy, bool bInd
 	}
 #endif
 
-	FUObjectItem* RootItem = GUObjectArray.IndexToObjectUnsafeForGC(Cluster.RootIndex);
+	FUObjectItem* RootItem = GUObjectArray.IndexToObjectUnsafeForGC(Cluster.GetRootIndex());
 	UObject* RootObject = static_cast<UObject*>(RootItem->GetObject());
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	FString ExtraDetail = FString::Printf(TEXT(", MutableCells: %d"), Cluster.MutableCells.Num());
+	FString ExtraDetail = FString::Printf(TEXT(", MutableCells: %d"), Cluster.GetMutableCells().Num());
 #else
 	FString ExtraDetail;
 #endif
 	UE_LOGF(LogObj, Display, "%ls (Index: %d), Size: %d, ReferencedClusters: %d, MutableObjects: %d%ls, ReferencedByClusters: %d",
-		*RootObject->GetFullName(), Cluster.RootIndex, Cluster.Objects.Num(), Cluster.ReferencedClusters.Num(), Cluster.MutableObjects.Num(), *ExtraDetail, Cluster.ReferencedByClusters.Num());
+		*RootObject->GetFullName(), Cluster.GetRootIndex(), Cluster.GetObjects().Num(), Cluster.GetReferencedClusters().Num(), Cluster.GetMutableObjects().Num(), *ExtraDetail, Cluster.GetReferencedByClusters().Num());
 	if (bHierarchy)
 	{
 		int32 Index = 0;
-		for (int32 ObjectIndex : Cluster.Objects)
+		for (int32 ObjectIndex : Cluster.GetObjects())
 		{
 			if (!bIndexOnly)
 			{
@@ -332,8 +407,8 @@ void DumpClusterToLog(const FUObjectCluster& Cluster, bool bHierarchy, bool bInd
 				UE_LOGF(LogObj, Display, "    [%.4d]: %d", Index++, ObjectIndex);
 			}
 		}
-		UE_LOGF(LogObj, Display, "  Referenced clusters: %d", Cluster.ReferencedClusters.Num());
-		for (int32 ClusterRootIndex : Cluster.ReferencedClusters)
+		UE_LOGF(LogObj, Display, "  Referenced clusters: %d", Cluster.GetReferencedClusters().Num());
+		for (int32 ClusterRootIndex : Cluster.GetReferencedClusters())
 		{
 			if (ClusterRootIndex >= 0)
 			{
@@ -353,8 +428,8 @@ void DumpClusterToLog(const FUObjectCluster& Cluster, bool bHierarchy, bool bInd
 				UE_LOGF(LogObj, Display, "    -> nullptr");
 			}
 		}
-		UE_LOGF(LogObj, Display, "  External (mutable) objects: %d", Cluster.MutableObjects.Num());
-		for (int32 ObjectIndex : Cluster.MutableObjects)
+		UE_LOGF(LogObj, Display, "  External (mutable) objects: %d", Cluster.GetMutableObjects().Num());
+		for (int32 ObjectIndex : Cluster.GetMutableObjects())
 		{
 			if (ObjectIndex >= 0)
 			{
@@ -375,8 +450,8 @@ void DumpClusterToLog(const FUObjectCluster& Cluster, bool bHierarchy, bool bInd
 			}
 		}
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		UE_LOGF(LogObj, Display, "  External (mutable) cells: %d", Cluster.MutableCells.Num());
-		for (Verse::VCell* Cell : Cluster.MutableCells)
+		UE_LOGF(LogObj, Display, "  External (mutable) cells: %d", Cluster.GetMutableCells().Num());
+		for (Verse::VCell* Cell : Cluster.GetMutableCells())
 		{
 			UE_LOGF(LogObj, Display, "    => %p", Cell);
 		}
@@ -396,7 +471,7 @@ void ListClusters(const TArray<FString>& Args)
 	TArray<FUObjectCluster*> AllClusters;
 	for (FUObjectCluster& Cluster : GUObjectClusters.GetClustersUnsafe())
 	{
-		if (Cluster.RootIndex != INDEX_NONE)
+		if (Cluster.GetRootIndex() != INDEX_NONE)
 		{
 			AllClusters.Add(&Cluster);
 		}
@@ -409,21 +484,21 @@ void ListClusters(const TArray<FString>& Args)
 		{
 			Algo::SortBy(AllClusters, [](FUObjectCluster* A)
 			{
-				return GUObjectArray.IndexToObject(A->RootIndex)->GetObject()->GetFName();
+				return GUObjectArray.IndexToObject(A->GetRootIndex())->GetObject()->GetFName();
 			}, FNameLexicalLess());
 		}
 		else if (Arg == TEXT("SortByObjectCount"))
 		{
 			Algo::SortBy(AllClusters, [](FUObjectCluster* A)
 			{
-				return A->Objects.Num();
+				return A->GetObjects().Num();
 			});
 		}
 		else if (Arg == TEXT("SortByMutableObjectCount"))
 		{
 			Algo::SortBy(AllClusters, [](FUObjectCluster* A)
 			{
-				return A->MutableObjects.Num();
+				return A->GetMutableObjects().Num();
 			});
 		}
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -431,7 +506,7 @@ void ListClusters(const TArray<FString>& Args)
 		{
 			Algo::SortBy(AllClusters, [](FUObjectCluster* A)
 				{
-					return A->MutableCells.Num();
+					return A->GetMutableCells().Num();
 				});
 		}
 #endif
@@ -439,7 +514,7 @@ void ListClusters(const TArray<FString>& Args)
 		{
 			Algo::SortBy(AllClusters, [](FUObjectCluster* A)
 			{
-				return A->ReferencedClusters.Num();
+				return A->GetReferencedClusters().Num();
 			});
 		}
 		else if (Arg.StartsWith("With="))
@@ -455,12 +530,12 @@ void ListClusters(const TArray<FString>& Args)
 
 	for (FUObjectCluster* Cluster : AllClusters)
 	{
-		check(Cluster->RootIndex != INDEX_NONE);
+		check(Cluster->GetRootIndex() != INDEX_NONE);
 
-		MaxInterClusterReferences = FMath::Max(MaxInterClusterReferences, Cluster->ReferencedClusters.Num());
-		TotalInterClusterReferences += Cluster->ReferencedClusters.Num();
-		MaxClusterSize = FMath::Max(MaxClusterSize, Cluster->Objects.Num());
-		TotalClusterObjects += Cluster->Objects.Num();
+		MaxInterClusterReferences = FMath::Max(MaxInterClusterReferences, Cluster->GetReferencedClusters().Num());
+		TotalInterClusterReferences += Cluster->GetReferencedClusters().Num();
+		MaxClusterSize = FMath::Max(MaxClusterSize, Cluster->GetObjects().Num());
+		TotalClusterObjects += Cluster->GetObjects().Num();
 
 		bool bListCluster = true;
 		if (WithObjects.Num())
@@ -513,12 +588,12 @@ void FindStaleClusters(const TArray<FString>& Args)
 
 void DumpRefsToCluster(FUObjectCluster* Cluster)
 {
-	FUObjectItem* RootItem = GUObjectArray.IndexToObject(Cluster->RootIndex);
+	FUObjectItem* RootItem = GUObjectArray.IndexToObject(Cluster->GetRootIndex());
 
 	UE_LOGF(LogObj, Display, "Dumping references to objects in cluster %ls", *static_cast<UObject*>(RootItem->GetObject())->GetFullName());
 
 	bool bIsReferenced = false;
-	for (int32 ObjectIndex : Cluster->Objects)
+	for (int32 ObjectIndex : Cluster->GetObjects())
 	{
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(ObjectIndex);
 		FReferenceChainSearch SearchRefs(static_cast<UObject*>(ObjectItem->GetObject()), EReferenceChainSearchMode::ExternalOnly | EReferenceChainSearchMode::Shortest);
@@ -635,7 +710,7 @@ public:
 
 	UObject* GetClusterRoot()
 	{
-		return static_cast<UObject*>(GUObjectArray.IndexToObject(Cluster.RootIndex)->GetObject());
+		return static_cast<UObject*>(GUObjectArray.IndexToObject(Cluster.GetRootIndex())->GetObject());
 	}
 
 	/**
@@ -662,7 +737,7 @@ public:
 			Context.ObjectsToSerialize.Add<Options>(Obj);
 			check(!ObjectItem->HasAnyFlags(EInternalObjectFlags::ClusterRoot));
 			ObjectItem->SetOwnerIndex(ClusterRootIndex);
-			Cluster.Objects.Add(ObjectIndex);
+			Cluster.AddObject(ObjectIndex);
 
 			if (bOuterAndClass)
 			{
@@ -719,19 +794,24 @@ public:
 			FUObjectItem* OtherClusterRootItem = GUObjectArray.IndexToObject(OtherClusterRootIndex);
 			const int32 OtherClusterIndex = OtherClusterRootItem->GetClusterIndex();
 			FUObjectCluster& OtherCluster = GUObjectClusters[OtherClusterIndex];
-			Cluster.ReferencedClusters.AddUnique(OtherClusterRootIndex);
-			OtherCluster.ReferencedByClusters.AddUnique(ClusterRootIndex);
+			Cluster.AddReferencedCluster(OtherClusterRootIndex);
+			OtherCluster.AddReferencedByCluster(ClusterRootIndex);
 
-			for (int32 OtherClusterReferencedCluster : OtherCluster.ReferencedClusters)
+			// AddToCluster can encounter this cluster's own root. Copying from our own arrays while adding to them
+			// would only be safe as long as AddUnique never grows them, so skip it.
+			if (&OtherCluster != &Cluster)
 			{
-				if (OtherClusterReferencedCluster != ClusterRootIndex)
+				for (int32 OtherClusterReferencedCluster : OtherCluster.GetReferencedClusters())
 				{
-					Cluster.ReferencedClusters.AddUnique(OtherClusterReferencedCluster);
+					if (OtherClusterReferencedCluster != ClusterRootIndex)
+					{
+						Cluster.AddReferencedCluster(OtherClusterReferencedCluster);
+					}
 				}
-			}
-			for (int32 OtherClusterReferencedMutableObjectIndex : OtherCluster.MutableObjects)
-			{
-				Cluster.MutableObjects.AddUnique(OtherClusterReferencedMutableObjectIndex);
+				for (int32 OtherClusterReferencedMutableObjectIndex : OtherCluster.GetMutableObjects())
+				{
+					Cluster.AddMutableObject(OtherClusterReferencedMutableObjectIndex);
+				}
 			}
 		}
 		else if (GUObjectArray.IsDisregardForGC(Object)) 
@@ -741,13 +821,13 @@ public:
 		else if (!Object->CanBeInCluster() || Object->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad) || Object->IsRooted())
 		{
 			// This object may change state in ways which would invalidate the cluster, so keep it in a list of objects to fully explore when this cluster is encountered during GC		
-			Cluster.MutableObjects.AddUnique(GUObjectArray.ObjectToIndex(Object));
+			Cluster.AddMutableObject(GUObjectArray.ObjectToIndex(Object));
 		}
 		else if (!Object->IsIn(Outermost) && Object != Outermost)
 		{
 			// This object is in a different package so we don't want it to be part of this cluster 
 			// TODO: Consider exploring this object to find if it is part of a package containing an object which may add it to a cluster, so we can add a cluster ref instead of a mutable object ref 
-			Cluster.MutableObjects.AddUnique(GUObjectArray.ObjectToIndex(Object));
+			Cluster.AddMutableObject(GUObjectArray.ObjectToIndex(Object));
 		}
 		else 
 		{
@@ -774,7 +854,7 @@ public:
 		// then the underlying object must be mutable.
 		if (Cell)
 		{
-			Cluster.MutableCells.AddUnique(Cell);
+			Cluster.AddMutableCell(Cell);
 		}
 	}
 #endif
@@ -808,7 +888,7 @@ static void SuggestClusters(const TArray<FString>& Args)
 				const int32 InternalIndex = GUObjectArray.ObjectToIndex(Obj);
 				const int32 ClusterIndex = GUObjectClusters.AllocateCluster(InternalIndex);
 				FUObjectCluster& Cluster = GUObjectClusters[ClusterIndex];
-				Cluster.Objects.Reserve(64);
+				Cluster.Open(64);
 
 				FClusterReferenceProcessor Processor(InternalIndex, Cluster, *It);
 				FGCArrayStruct ArrayStruct;
@@ -818,21 +898,21 @@ static void SuggestClusters(const TArray<FString>& Args)
 				RootItem->SetClusterIndex(ClusterIndex);
 				RootItem->SetFlags(EInternalObjectFlags::ClusterRoot);
 
-				if (Cluster.Objects.Num() >= GUObjectClusters.GetMinClusterSize())
+				if (Cluster.GetObjects().Num() >= GUObjectClusters.GetMinClusterSize())
 				{
 					UE_LOGF(LogObj, Display, "Potential cluster root %ls with no cluster, %d internal objects, %d cluster refs, %d object refs.", 
 						*Obj->GetPathName(),
-						Cluster.Objects.Num(),
-						Cluster.ReferencedClusters.Num(),
-						Cluster.MutableObjects.Num()
+						Cluster.GetObjects().Num(),
+						Cluster.GetReferencedClusters().Num(),
+						Cluster.GetMutableObjects().Num()
 					);
 					FStats& Stats = SuggestedClasses.FindOrAdd(Obj->GetClass());
 					Stats.NumAssets++;
-					Stats.NumObjects += Cluster.Objects.Num();
-					Stats.NumClusterRefs += Cluster.ReferencedClusters.Num();
-					Stats.NumObjectRefs += Cluster.MutableObjects.Num();
+					Stats.NumObjects += Cluster.GetObjects().Num();
+					Stats.NumClusterRefs += Cluster.GetReferencedClusters().Num();
+					Stats.NumObjectRefs += Cluster.GetMutableObjects().Num();
 				}
-				for (int32 ClusterObjectIndex : Cluster.Objects)
+				for (int32 ClusterObjectIndex : Cluster.GetObjects())
 				{
 					FUObjectItem* ClusterObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ClusterObjectIndex);
 					ClusterObjectItem->SetOwnerIndex(0);
@@ -878,16 +958,19 @@ void UObjectBaseUtility::AddToCluster(UObjectBaseUtility* ClusterRootOrObjectFro
 	FUObjectCluster* Cluster = GUObjectClusters.GetObjectCluster(ClusterRootOrObjectFromCluster);
 	if (Cluster)
 	{
-		const int32 ClusterRootIndex = Cluster->RootIndex;
+		const int32 ClusterRootIndex = Cluster->GetRootIndex();
 		if (!bAddAsMutableObject)
 		{
-			UObject* ClusterRootObject = static_cast<UObject*>(GUObjectArray.IndexToObjectUnsafeForGC(Cluster->RootIndex)->GetObject());
+			Cluster->Open();
+			UObject* ClusterRootObject = static_cast<UObject*>(GUObjectArray.IndexToObjectUnsafeForGC(Cluster->GetRootIndex())->GetObject());
 			FClusterReferenceProcessor Processor(ClusterRootIndex, *Cluster, ClusterRootObject->GetOutermost());
 			UObject* ThisObject = static_cast<UObject*>(this);
 			UObject** ThisObjPtr = &ThisObject;
 			FGCArrayStruct ArrayStruct;
 			ArrayStruct.InitialNativeReferences = TConstArrayView<UObject**>( &ThisObjPtr, 1 );
 			CollectReferences(Processor, ArrayStruct);
+			// Sorting the whole cluster for each added object would be too costly on large (level) clusters
+			Cluster->Close(FUObjectCluster::ECloseFlags::None);
 
 #if UE_GCCLUSTER_VERBOSE_LOGGING
 			UE_LOGF(LogObj, Log, "Added %ls to cluster %ls:", *ThisObject->GetFullName(), *ClusterRootObject->GetFullName());
@@ -896,24 +979,7 @@ void UObjectBaseUtility::AddToCluster(UObjectBaseUtility* ClusterRootOrObjectFro
 		}
 		else
 		{
-			// Adds this object's index to the MutableObjects array keeping it sorted and unique
-			const int32 ThisObjectIndex = GUObjectArray.ObjectToIndex(this);
-			int32 InsertedAt = INDEX_NONE;
-			for (int32 MutableObjectIndex = 0; MutableObjectIndex < Cluster->MutableObjects.Num() && InsertedAt == INDEX_NONE; ++MutableObjectIndex)
-			{
-				if (Cluster->MutableObjects[MutableObjectIndex] > ThisObjectIndex)
-				{
-					InsertedAt = Cluster->MutableObjects.Insert(ThisObjectIndex, MutableObjectIndex);
-				}
-				else if (Cluster->MutableObjects[MutableObjectIndex] == ThisObjectIndex)
-				{
-					InsertedAt = MutableObjectIndex;
-				}
-			}
-			if (InsertedAt == INDEX_NONE)
-			{
-				Cluster->MutableObjects.Add(ThisObjectIndex);
-			}
+			Cluster->InsertMutableObjectSorted(GUObjectArray.ObjectToIndex(this));
 		}
 	}
 }
@@ -941,7 +1007,7 @@ void UObjectBaseUtility::CreateCluster()
 	// Create a new cluster, reserve an arbitrary amount of memory for it.
 	const int32 ClusterIndex = GUObjectClusters.AllocateCluster(InternalIndex);
 	FUObjectCluster& Cluster = GUObjectClusters[ClusterIndex];
-	Cluster.Objects.Reserve(64);
+	Cluster.Open(64);
 
 	// Collect all objects referenced by cluster root and by all objects it's referencing
 	FClusterReferenceProcessor Processor(InternalIndex, Cluster, GetOutermost());
@@ -954,21 +1020,18 @@ void UObjectBaseUtility::CreateCluster()
 	RootItem->SetClusterIndex(ClusterIndex);
 	RootItem->SetFlags(EInternalObjectFlags::ClusterRoot);
 
-	if (Cluster.Objects.Num() >= GUObjectClusters.GetMinClusterSize())
+	if (Cluster.GetObjects().Num() >= GUObjectClusters.GetMinClusterSize())
 	{
-		// Add new cluster to the global cluster map.
-		Cluster.Objects.Sort();
-		Cluster.ReferencedClusters.Sort();		
-		Cluster.MutableObjects.Sort();
+		Cluster.Close();
 
 #if UE_GCCLUSTER_VERBOSE_LOGGING
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		FString ExtraDetail = FString::Printf(TEXT(", %d Verse cells"), Cluster.MutableCells.Num());
+		FString ExtraDetail = FString::Printf(TEXT(", %d Verse cells"), Cluster.GetMutableCells().Num());
 #else
 		FString ExtraDetail;
 #endif
 		UE_LOGF(LogObj, Log, "Created cluster (%d) with %d objects, %d referenced clusters%ls and %d mutable objects.",
-			ClusterIndex, Cluster.Objects.Num(), Cluster.ReferencedClusters.Num(), *ExtraDetail, Cluster.MutableObjects.Num());
+			ClusterIndex, Cluster.GetObjects().Num(), Cluster.GetReferencedClusters().Num(), *ExtraDetail, Cluster.GetMutableObjects().Num());
 
 		DumpClusterToLog(Cluster, true, false);
 #endif
@@ -977,16 +1040,16 @@ void UObjectBaseUtility::CreateCluster()
 	{
 #if UE_GCCLUSTER_VERBOSE_LOGGING
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		FString ExtraDetail = FString::Printf(TEXT(", %d Verse cells"), Cluster.MutableCells.Num());
+		FString ExtraDetail = FString::Printf(TEXT(", %d Verse cells"), Cluster.GetMutableCells().Num());
 #else
 		FString ExtraDetail;
 #endif
 		UE_LOGF(LogObj, Log, "Not creating cluster (%d) with %d objects, %d referenced clusters%ls and %d mutable objects.",
-			ClusterIndex, Cluster.Objects.Num(), Cluster.ReferencedClusters.Num(), *ExtraDetail, Cluster.MutableObjects.Num());
+			ClusterIndex, Cluster.GetObjects().Num(), Cluster.GetReferencedClusters().Num(), *ExtraDetail, Cluster.GetMutableObjects().Num());
 
 		DumpClusterToLog(Cluster, true, false);
 #endif
-		for (int32 ClusterObjectIndex : Cluster.Objects)
+		for (int32 ClusterObjectIndex : Cluster.GetObjects())
 		{
 			FUObjectItem* ClusterObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ClusterObjectIndex);
 			ClusterObjectItem->SetOwnerIndex(0);
