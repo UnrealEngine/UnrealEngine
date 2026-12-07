@@ -54,7 +54,7 @@ namespace UE::EntityEditor::AccessSpecifier
 		const FText& ToolTip,
 		bool bEditable)
 	{
-		const FText InheritedToolTip = LOCTEXT("InheritedFieldAccess_Tooltip", "This field is inherited. It can only be changed in the class/object that declares the field.");
+		const FText InheritedToolTip = LOCTEXT("InheritedFieldAccess_Tooltip", "Access on inherited fields can't be changed here. Change it in the prefab or class that declares the field.");
 
 		FText RowToolTip = ToolTip;
 		if (!bEditable)
@@ -76,6 +76,7 @@ namespace UE::EntityEditor::AccessSpecifier
 		.ValueContent()
 		[
 			SNew(SVerseFieldAccessCombo)
+			.ToolTipText(RowToolTip)
 			.Storage(&Storage)
 			.Targets(Targets)
 			.Verb(Verb)
