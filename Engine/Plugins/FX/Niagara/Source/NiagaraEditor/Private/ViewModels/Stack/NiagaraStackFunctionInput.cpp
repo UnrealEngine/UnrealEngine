@@ -10,6 +10,7 @@
 #include "StructUtils/StructView.h"
 #include "Utilities/NiagaraDynamicMaterialParameterUtils.h"
 
+#include "AssetOperations/NiagaraScriptAssetOperations.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Containers/StaticBitArray.h"
 #include "EdGraphSchema_Niagara.h"
@@ -1586,32 +1587,9 @@ void UNiagaraStackFunctionInput::RefreshFromMetaData(TArray<FStackIssue>& NewIss
 		return;
 	}
 
-	InputMetaData.Reset();
 	InputMetaDataIssues.Empty();
-	if (OwningFunctionCallNode->IsA<UNiagaraNodeAssignment>())
-	{
-		// Set variables nodes have no metadata, but if they're setting a defined constant see if there's metadata for that.
-		FNiagaraVariable InputVariable(InputType, InputParameterHandle.GetName());
-		if (FNiagaraConstants::IsNiagaraConstant(InputVariable))
-		{
-			const FNiagaraVariableMetaData* FoundMetaData = FNiagaraConstants::GetConstantMetaData(InputVariable);
-			if (FoundMetaData)
-			{
-				InputMetaData = *FoundMetaData;
-			}
-		}
-		else if (UNiagaraScriptVariable* ScriptVariable = GetSystemViewModel()->FindSubscribedParameterDefinitionsScriptVarByName(InputParameterHandle.GetName()))
-		{
-			InputMetaData = ScriptVariable->Metadata;
-		}
-	}
-	else if (OwningFunctionCallNode->FunctionScript != nullptr)
-	{
-		// Otherwise just get it from the defining graph.
-		UNiagaraGraph* FunctionGraph = CastChecked<UNiagaraScriptSource>(OwningFunctionCallNode->GetFunctionScriptSource())->NodeGraph;
-		FNiagaraVariable InputVariable(InputType, InputParameterHandle.GetParameterHandleString());
-		InputMetaData = FunctionGraph->GetMetaData(InputVariable);
-	}
+	const FNiagaraVariableBase InputVariable(InputType, InputParameterHandle.GetParameterHandleString());
+	InputMetaData = UE::Niagara::AssetOperations::GetInputMetaData(*OwningFunctionCallNode, InputVariable);
 
 	if (InputMetaData.IsSet())
 	{
@@ -2357,97 +2335,37 @@ bool UNiagaraStackFunctionInput::IsRapidIterationCandidate() const
 
 void UNiagaraStackFunctionInput::SetLocalValue(FConstStructView InLocalValue, bool bShouldTransact)
 {
-	checkf(InLocalValue.GetScriptStruct() == InputType.GetStruct(), TEXT("Can not set an input to an unrelated type."));
+	checkf(InLocalValue.IsValid() && InLocalValue.GetScriptStruct() == InputType.GetScriptStruct(), TEXT("Can not set an input to an unrelated type."));
 
 	if (InputValues.Mode == EValueMode::Local && FNiagaraEditorUtilities::DataMatches(FConstStructView(InputValues.LocalStruct), InLocalValue))
 	{
-		// The value matches the current value so noop.
 		return;
 	}
 
 	TGuardValue<bool> UpdateGuard(bUpdatingLocalValueDirectly, true);
-	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("UpdateInputLocalValue", "Update input local value")), bShouldTransact);
-	bool bGraphWillNeedRelayout = false;
-	UEdGraphPin* OverridePin = GetOverridePin();
-
-	if (OverridePin != nullptr && OverridePin->LinkedTo.Num() > 0)
+	TGuardValue<bool> GraphGuard(bUpdatingGraphDirectly, true);
+	const FNiagaraVariableBase Input(InputType, InputParameterHandle.GetParameterHandleString());
+	const bool bValueSet = UE::Niagara::AssetOperations::SetLocalInputValue(*OwningFunctionCallNode, Input, InLocalValue, bShouldTransact);
+	if (!ensureMsgf(bValueSet, TEXT("Could not set local value for input %s."), *Input.GetName().ToString()))
 	{
-		// If there is an override pin and it's linked we'll need to remove all of the linked nodes to set a local value.
-		FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*OverridePin);
-		bGraphWillNeedRelayout = true;
+		return;
 	}
 
-	if (IsRapidIterationCandidate())
+	OverrideNodeCache.Reset();
+	OverridePinCache.Reset();
+	TSharedRef<FNiagaraSystemViewModel> OwningSystemViewModel = GetSystemViewModel();
+	if (IsRapidIterationCandidate() && !OwningSystemViewModel->GetSystem().ShouldUseRapidIterationParameters())
 	{
-		// If there is currently an override pin, it must be removed to allow the rapid iteration parameter to be used.
-		if (OverridePin != nullptr)
-		{
-			UNiagaraNode* OverrideNode = CastChecked<UNiagaraNode>(OverridePin->GetOwningNode());
-			OverrideNode->Modify();
-			OverrideNode->RemovePin(OverridePin);
-			bGraphWillNeedRelayout = true;
-		}
-
-		// Update the value on all affected scripts.
-		for (TWeakObjectPtr<UNiagaraScript> Script : AffectedScripts)
-		{
-			bool bAddParameterIfMissing = true;
-			Script->Modify();
-			Script->RapidIterationParameters.SetParameterData(InLocalValue.GetMemory(), RapidIterationParameter, bAddParameterIfMissing);
-			if (InputMetaData.IsSet())
-			{
-				Script->RapidIterationParameters.ParameterGuidMapping.Add(RapidIterationParameter, InputMetaData->GetVariableGuid());
-			}
-			if (InputType.IsStatic()) // Need to potentially trigger a recompile.
-			{
-				UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(Script->GetLatestSource());
-				if (Source && Source->NodeGraph)
-				{
-					Source->NodeGraph->NotifyGraphNeedsRecompile();
-				}
-			}
-		}
-
-		UNiagaraSystem& NiagaraSystem = GetSystemViewModel()->GetSystem();
-		if (NiagaraSystem.ShouldUseRapidIterationParameters() == false)
-		{
-			NiagaraSystem.RequestCompile(false);
-		}
+		OwningSystemViewModel->GetSystem().RequestCompile(false);
 	}
-	else
+
+	if (OwningSystemViewModel->GetSystemStackViewModel())
 	{
-		// If rapid iteration parameters can't be used the string representation of the value needs to be set on the override pin
-		// for this input.  For static switch inputs the override pin in on the owning function call node and for standard parameter
-		// pins the override pin is on the override parameter map set node.
-		FNiagaraVariable LocalValueVariable(InputType, NAME_None);
-		LocalValueVariable.SetData(InLocalValue.GetMemory());
-		FString PinDefaultValue;
-		const UEdGraphSchema_Niagara* NiagaraSchema = GetDefault<UEdGraphSchema_Niagara>();
-		if (ensureMsgf(NiagaraSchema->TryGetPinDefaultValueFromNiagaraVariable(LocalValueVariable, PinDefaultValue),
-			TEXT("Could not generate default value string for non-rapid iteration parameter.")))
-		{
-			if (OverridePin == nullptr)
-			{
-				OverridePin = &GetOrCreateOverridePin();
-				bGraphWillNeedRelayout = true;
-			}
+		OwningSystemViewModel->GetSystemStackViewModel()->InvalidateCachedParameterUsage();
+	}
 
-			OverridePin->Modify();
-			OverridePin->DefaultValue = PinDefaultValue;
-			Cast<UNiagaraNode>(OverridePin->GetOwningNode())->MarkNodeRequiresSynchronization(TEXT("OverridePin Default Value Changed"), true);
-		}
-	}
-	
-	if (bGraphWillNeedRelayout)
-	{
-		FNiagaraStackGraphUtilities::RelayoutGraph(*OwningFunctionCallNode->GetNiagaraGraph());
-	}
-	TSharedRef<FNiagaraSystemViewModel> CachedSysViewModel = GetSystemViewModel();
-	if (CachedSysViewModel->GetSystemStackViewModel())
-		CachedSysViewModel->GetSystemStackViewModel()->InvalidateCachedParameterUsage();
-	EValueMode PreviousValueMode = InputValues.Mode;
+	const EValueMode PreviousValueMode = InputValues.Mode;
 	RefreshValues();
-
 	if (InputValues.Mode != PreviousValueMode)
 	{
 		RefreshChildren();

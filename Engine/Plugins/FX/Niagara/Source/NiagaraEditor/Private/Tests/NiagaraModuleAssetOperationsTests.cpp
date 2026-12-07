@@ -8,13 +8,13 @@
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraParameterBindingAssetOperations.h"
 #include "AssetOperations/NiagaraScratchPadAssetOperations.h"
-#include "AssetOperations/NiagaraScriptAssetOperations.h"
 #include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
 #include "EdGraphSchema_Niagara.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "Misc/ScopeExit.h"
+#include "NiagaraAssetOperationsTestUtilities.h"
 #include "NiagaraConstants.h"
 #include "NiagaraDataInterfaceCurve.h"
 #include "NiagaraEditorTestUtilities.h"
@@ -28,7 +28,6 @@
 #include "NiagaraNodeParameterMapSet.h"
 #include "NiagaraScratchPadContainer.h"
 #include "NiagaraScript.h"
-#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraSimulationStageBase.h"
@@ -36,7 +35,6 @@
 #include "NiagaraSystem.h"
 #include "ScopedTransaction.h"
 #include "UObject/StrongObjectPtr.h"
-#include "UpgradeNiagaraScriptResults.h"
 #include "ViewModels/NiagaraCurveSelectionViewModel.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraParameterPanelViewModel.h"
@@ -51,28 +49,6 @@
 #include "ViewModels/Stack/NiagaraStackScriptItemGroup.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
 
-namespace NiagaraModuleAssetOperationsTests
-{
-
-UNiagaraNodeAssignment* AddAssignment(UNiagaraNodeOutput& Output, FName Name)
-{
-	return FNiagaraStackGraphUtilities::AddParameterModuleToStack(
-		{FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), Name)}, Output, INDEX_NONE, {TEXT("0.0")});
-}
-
-UNiagaraNodeInput* AddCurveInput(UNiagaraNodeFunctionCall& Module, FName Name)
-{
-	const FNiagaraParameterHandle Handle = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(
-		FNiagaraParameterHandle::CreateModuleParameterHandle(Name), &Module);
-	UEdGraphPin& Pin = FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(
-		Module, Handle, FNiagaraTypeDefinition(UNiagaraDataInterfaceCurve::StaticClass()), FGuid(), FGuid());
-	UNiagaraDataInterface* DataInterface = nullptr;
-	FNiagaraStackGraphUtilities::SetDataInterfaceValueForFunctionInput(
-		Pin, UNiagaraDataInterfaceCurve::StaticClass(), Name.ToString(), DataInterface);
-	return CastChecked<UNiagaraNodeInput>(DataInterface->GetOuter());
-}
-
-}
 
 BEGIN_DEFINE_SPEC(FNiagaraModuleAssetOperationsSpec, "Niagara.Editor.AssetOperations.Modules",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -155,7 +131,7 @@ TArray<FGuid> FNiagaraModuleAssetOperationsSpec::GetModuleOrder()
 void FNiagaraModuleAssetOperationsSpec::Define()
 {
 	using namespace UE::Niagara::AssetOperations;
-	using namespace NiagaraModuleAssetOperationsTests;
+	using namespace NiagaraAssetOperationsTests;
 
 	BeforeEach([this]()
 	{
@@ -500,184 +476,6 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			[ModuleId](UNiagaraStackModuleItem* Entry) { return Entry->GetModuleNode().NodeGuid == ModuleId; }));
 	});
 
-	for (bool bSystemGraph : { false, true })
-	{
-		It(bSystemGraph ? TEXT("System input removal invalidates runtime data synchronously") : TEXT("Emitter input removal invalidates runtime data synchronously"), [this, bSystemGraph]()
-		{
-			CreateModel();
-			UNiagaraGraph* EditedGraph = bSystemGraph ? CastChecked<UNiagaraScriptSource>(System->GetSystemSpawnScript()->GetLatestSource())->NodeGraph.Get() : Graph;
-			UNiagaraNodeFunctionCall* EditedModule = bSystemGraph ? AddAssignment(*EditedGraph->FindOutputNode(ENiagaraScriptUsage::SystemSpawnScript), "System.GraphRemoval") : Module;
-			UNiagaraNodeInput* Curve = AddCurveInput(*EditedModule, "Curve");
-			UEdGraphPin* Override = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*EditedModule, FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle("Curve"), EditedModule));
-			if (!TestNotNull(TEXT("Input override exists"), Override))
-			{
-				return;
-			}
-
-			System->RequestCompile(false);
-			System->WaitForCompilationComplete(false, false);
-			const TSharedPtr<const FNiagaraScriptRuntimeData> RuntimeBefore = System->GetScriptRuntimeData(nullptr, *System->GetSystemSpawnScript());
-			if (!TestTrue(TEXT("Compiled runtime data is available"), RuntimeBefore.IsValid()))
-			{
-				return;
-			}
-
-			{
-				const FScopedTransaction Transaction(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "RemoveCurveNode", "Remove curve input"));
-				FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*Override);
-			}
-
-			TestFalse(TEXT("DI node is removed"), EditedGraph->Nodes.Contains(Curve));
-			const TSharedPtr<const FNiagaraScriptRuntimeData> RuntimeAfter = System->GetScriptRuntimeData(nullptr, *System->GetSystemSpawnScript());
-			TestTrue(TEXT("Input removal invalidates DI runtime data synchronously"), RuntimeAfter.IsValid() && RuntimeAfter != RuntimeBefore);
-		});
-	}
-
-	It("Recursive input removal completes once after all nested nodes are removed", [this]()
-	{
-		CreateModel();
-		TSharedPtr<FNiagaraScratchPadScriptViewModel> DynamicScript = Model->GetScriptScratchPadViewModel()->CreateNewScript(ENiagaraScriptUsage::DynamicInput, ENiagaraScriptUsage::EmitterSpawnScript, FNiagaraTypeDefinition::GetFloatDef());
-		if (!TestTrue(TEXT("Dynamic script authoring succeeds"), DynamicScript.IsValid()))
-		{
-			return;
-		}
-
-		const FNiagaraParameterHandle Input = FNiagaraParameterHandle::CreateModuleParameterHandle(Module->GetAssignmentTargets()[0].GetName());
-		const FNiagaraParameterHandle AliasedInput = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(Input, Module);
-		UEdGraphPin& Override = FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(*Module, AliasedInput, FNiagaraTypeDefinition::GetFloatDef(), FGuid(), FGuid());
-		UNiagaraNodeFunctionCall* DynamicNode = nullptr;
-		FNiagaraStackGraphUtilities::SetDynamicInputForFunctionInput(Override, DynamicScript->GetOriginalScript(), DynamicNode);
-		if (!TestNotNull(TEXT("Dynamic input authoring succeeds"), DynamicNode))
-		{
-			return;
-		}
-
-		// Retained overrides can outlive their inputs in the source script.
-		UNiagaraNodeInput* FirstCurve = AddCurveInput(*DynamicNode, "FirstCurve");
-		UNiagaraNodeInput* SecondCurve = AddCurveInput(*DynamicNode, "SecondCurve");
-		int32 Completions = 0;
-		const FDelegateHandle CompletionHandle = UE::Niagara::AssetOperations::OnDataInterfacesRemoved().AddLambda([this, DynamicNode, FirstCurve, SecondCurve, &Completions](const UNiagaraGraph& ChangedGraph, const TArray<UNiagaraDataInterface*>& RemovedDataInterfaces)
-		{
-			if (&ChangedGraph != Graph)
-			{
-				return;
-			}
-
-			++Completions;
-			TestTrue(TEXT("Notification contains exactly both nested DIs"), RemovedDataInterfaces.Num() == 2 && RemovedDataInterfaces.Contains(FirstCurve->GetDataInterface()) && RemovedDataInterfaces.Contains(SecondCurve->GetDataInterface()));
-			TestFalse(TEXT("Completion runs after the dynamic input leaves the graph"), Graph->Nodes.Contains(DynamicNode));
-			TestFalse(TEXT("Completion runs after the first DI leaves the graph"), Graph->Nodes.Contains(FirstCurve));
-			TestFalse(TEXT("Completion runs after the second DI leaves the graph"), Graph->Nodes.Contains(SecondCurve));
-		});
-		ON_SCOPE_EXIT
-		{
-			UE::Niagara::AssetOperations::OnDataInterfacesRemoved().Remove(CompletionHandle);
-		};
-		{
-			const FScopedTransaction Transaction(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "RemoveNestedInput", "Remove dynamic input"));
-			FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(Override);
-			TestEqual(TEXT("Recursive input removal completes once before returning"), Completions, 1);
-		}
-
-		TestTrue(TEXT("Recursive removal is undoable"), GEditor->UndoTransaction());
-		TestTrue(TEXT("Undo restores the dynamic input and nested DIs"), Graph->Nodes.Contains(DynamicNode) && Graph->Nodes.Contains(FirstCurve) && Graph->Nodes.Contains(SecondCurve));
-	});
-
-	It("Script updates notify when removing obsolete input overrides", [this]()
-	{
-		CreateModel();
-		if (!TestNotNull(TEXT("Assignment has a function script"), Module->FunctionScript.Get()))
-		{
-			return;
-		}
-
-		// An override can remain after its input has been removed from the script.
-		UNiagaraNodeInput* Curve = AddCurveInput(*Module, "ObsoleteCurve");
-		int32 Notifications = 0;
-		const FDelegateHandle RemovalHandle = UE::Niagara::AssetOperations::OnDataInterfacesRemoved().AddLambda([this, Curve, &Notifications](const UNiagaraGraph& ChangedGraph, const TArray<UNiagaraDataInterface*>& RemovedDataInterfaces)
-		{
-			TestTrue(TEXT("Script update identifies its graph"), &ChangedGraph == Graph);
-			TestTrue(TEXT("Script update reports the removed DI"), RemovedDataInterfaces == TArray<UNiagaraDataInterface*>{Curve->GetDataInterface()});
-			TestFalse(TEXT("Notification follows node removal"), Graph->Nodes.Contains(Curve));
-			++Notifications;
-		});
-		ON_SCOPE_EXIT
-		{
-			UE::Niagara::AssetOperations::OnDataInterfacesRemoved().Remove(RemovalHandle);
-		};
-		{
-			const FScopedTransaction Transaction(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "UpdateInputOverrides", "Update input overrides"));
-			FNiagaraScriptVersionUpgradeContext UpgradeContext;
-			UpgradeContext.ConstantResolver = FCompileConstantResolver(System->GetEmitterHandles()[0].GetInstance(), ENiagaraScriptUsage::EmitterSpawnScript);
-			Module->UpdateOverridePins(UpgradeContext);
-		}
-
-		TestEqual(TEXT("Script update publishes once for its obsolete override"), Notifications, 1);
-		TestTrue(TEXT("Script update remains undoable"), GEditor->UndoTransaction());
-		TestTrue(TEXT("Undo restores the removed curve"), Graph->Nodes.Contains(Curve));
-	});
-
-	It("Input removal publishes without a view model and ignores unrelated or cleaned views", [this]()
-	{
-		UNiagaraNodeInput* Curve = AddCurveInput(*Module, "Curve");
-		UEdGraphPin* Override = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Module, FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle("Curve"), Module));
-		if (!TestNotNull(TEXT("Input override exists"), Override))
-		{
-			return;
-		}
-
-		TStrongObjectPtr<UNiagaraSystem> OtherSystem(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(BaseEmitter.Get()));
-		FNiagaraSystemViewModelOptions Options;
-		Options.bCanAutoCompile = false;
-		Options.bCanSimulate = false;
-		Options.MessageLogGuid = FGuid::NewGuid();
-		TSharedRef<FNiagaraSystemViewModel> OtherModel = MakeShared<FNiagaraSystemViewModel>();
-		OtherModel->Initialize(*OtherSystem, Options);
-		int32 OtherRefreshes = 0;
-		const FDelegateHandle OtherHandle = OtherModel->GetCurveSelectionViewModel()->OnRefreshed().AddLambda([&OtherRefreshes]()
-		{
-			++OtherRefreshes;
-		});
-		int32 Notifications = 0;
-		const FDelegateHandle RemovalHandle = UE::Niagara::AssetOperations::OnDataInterfacesRemoved().AddLambda([this, Curve, &Notifications](const UNiagaraGraph& ChangedGraph, const TArray<UNiagaraDataInterface*>& RemovedDataInterfaces)
-		{
-			TestTrue(TEXT("Notification identifies the edited graph"), &ChangedGraph == Graph);
-			++Notifications;
-			TestTrue(TEXT("Notification reports the removed DI"), RemovedDataInterfaces == TArray<UNiagaraDataInterface*>{Curve->GetDataInterface()});
-		});
-		ON_SCOPE_EXIT
-		{
-			UE::Niagara::AssetOperations::OnDataInterfacesRemoved().Remove(RemovalHandle);
-			OtherModel->GetCurveSelectionViewModel()->OnRefreshed().Remove(OtherHandle);
-			OtherModel->Cleanup();
-		};
-
-		FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*Override);
-		TestEqual(TEXT("Native input removal publishes without an owning view model"), Notifications, 1);
-		TestEqual(TEXT("Unrelated view ignores input removal"), OtherRefreshes, 0);
-		TestFalse(TEXT("Input node is removed"), Graph->Nodes.Contains(Curve));
-		CreateModel();
-		TestTrue(TEXT("Matching view subscribes"), UE::Niagara::AssetOperations::OnDataInterfacesRemoved().IsBoundToObject(Model.Get()));
-		int32 MatchingRefreshes = 0;
-		const FDelegateHandle MatchingHandle = Model->GetCurveSelectionViewModel()->OnRefreshed().AddLambda([&MatchingRefreshes]()
-		{
-			++MatchingRefreshes;
-		});
-		FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*Override);
-		TestEqual(TEXT("Empty removal does not refresh the matching view"), MatchingRefreshes, 0);
-		const FNiagaraVariableBase LinkedCurve(FNiagaraTypeDefinition(UNiagaraDataInterfaceCurve::StaticClass()), "User.LinkedCurve");
-		FNiagaraStackGraphUtilities::SetLinkedParameterValueForFunctionInput(*Override, LinkedCurve, {LinkedCurve});
-		TestEqual(TEXT("Linked parameter creates a value node"), Override->LinkedTo.Num(), 1);
-		FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*Override);
-		TestTrue(TEXT("Non-DI value node is removed"), Override->LinkedTo.IsEmpty());
-		TestEqual(TEXT("Non-DI removal does not refresh the matching view"), MatchingRefreshes, 0);
-		Model->GetCurveSelectionViewModel()->OnRefreshed().Remove(MatchingHandle);
-		Model->Cleanup();
-		TestFalse(TEXT("Cleaned view unsubscribes"), UE::Niagara::AssetOperations::OnDataInterfacesRemoved().IsBoundToObject(Model.Get()));
-		FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*Override);
-		TestEqual(TEXT("Empty and non-DI removals publish no DI events"), Notifications, 1);
-		TestEqual(TEXT("Unrelated view remains unchanged"), OtherRefreshes, 0);
-	});
 
 	It("Unrelated and cleaned system views do not handle removed data interfaces", [this]()
 	{

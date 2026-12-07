@@ -1,0 +1,827 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "AssetOperations/NiagaraScriptAssetOperations.h"
+#include "Editor.h"
+#include "Editor/Transactor.h"
+#include "Misc/ScopeExit.h"
+#include "NiagaraAssetOperationsTestUtilities.h"
+#include "NiagaraConstants.h"
+#include "NiagaraDataInterfaceCurve.h"
+#include "NiagaraEditorTestUtilities.h"
+#include "NiagaraEditorUtilities.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraGraph.h"
+#include "NiagaraNodeAssignment.h"
+#include "NiagaraNodeInput.h"
+#include "NiagaraNodeOutput.h"
+#include "NiagaraParameterDefinitions.h"
+#include "NiagaraScript.h"
+#include "NiagaraScriptRuntimeData.h"
+#include "NiagaraScriptMergeManager.h"
+#include "NiagaraScriptSource.h"
+#include "NiagaraScriptVariable.h"
+#include "NiagaraSystem.h"
+#include "NiagaraSystemEditorData.h"
+#include "ScopedTransaction.h"
+#include "StructUtils/StructView.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UpgradeNiagaraScriptResults.h"
+#include "ViewModels/NiagaraScratchPadScriptViewModel.h"
+#include "ViewModels/NiagaraScratchPadViewModel.h"
+#include "ViewModels/NiagaraEmitterHandleViewModel.h"
+#include "ViewModels/NiagaraSystemViewModel.h"
+#include "ViewModels/NiagaraCurveSelectionViewModel.h"
+#include "ViewModels/Stack/NiagaraParameterHandle.h"
+#include "ViewModels/Stack/NiagaraStackFunctionInput.h"
+#include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
+#include "ViewModels/Stack/NiagaraStackModuleItem.h"
+#include "ViewModels/Stack/NiagaraStackViewModel.h"
+
+namespace NiagaraScriptAssetOperationsTests
+{
+	using namespace UE::Niagara::AssetOperations;
+
+	struct FFixture
+	{
+		FFixture(FAutomationTestBase& InTest, const FNiagaraTypeDefinition& InType)
+			: Test(InTest)
+			, Type(InType)
+			, Source(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter())
+			, System(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(Source.Get()))
+		{
+			// These tests require a disposable editor session because they clear its undo history.
+			GEditor->Trans->Reset(NSLOCTEXT("NiagaraScriptAssetOperationsTests", "Setup", "Script asset operations test setup"));
+		}
+
+		~FFixture()
+		{
+			System->KillAllActiveCompilations();
+			if (Model.IsValid())
+			{
+				Model->Cleanup();
+			}
+
+			GEditor->Trans->Reset(NSLOCTEXT("NiagaraScriptAssetOperationsTests", "Teardown", "Script asset operations test teardown"));
+			FNiagaraScriptMergeManager::Get()->ClearMergeAdapterCache();
+		}
+
+		bool Initialize(UNiagaraScript* Script = nullptr)
+		{
+			Script = Script != nullptr ? Script : System->GetSystemSpawnScript();
+			UNiagaraGraph* Graph = CastChecked<UNiagaraScriptSource>(Script->GetLatestSource())->NodeGraph;
+			UNiagaraNodeOutput* Output = Graph->FindOutputNode(Script->GetUsage());
+			if (!Test.TestNotNull(TEXT("Stack output exists"), Output))
+			{
+				return false;
+			}
+
+			const FName TargetName = UNiagaraScript::IsParticleScript(Script->GetUsage()) ? FName("Particles.InputResult") : FName("System.InputResult");
+			const FNiagaraVariable Target(Type, TargetName);
+			Function = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ Target }, *Output, INDEX_NONE, { TEXT("0.0") });
+			if (!Test.TestNotNull(TEXT("Input assignment authoring succeeds"), Function))
+			{
+				return false;
+			}
+
+			const FNiagaraParameterHandle Input = FNiagaraParameterHandle::CreateModuleParameterHandle(Target.GetName());
+			const FNiagaraParameterHandle Aliased = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(Input, Function);
+			UEdGraphPin& Pin = FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(*Function, Aliased, Type, FGuid(), FGuid());
+			const FNiagaraVariable Read(Type, FName("System.InputSource"));
+			FNiagaraStackGraphUtilities::SetLinkedParameterValueForFunctionInput(Pin, Read, { Read });
+			Override = FEdGraphPinReference(&Pin);
+			return true;
+		}
+
+		void InitializeModel()
+		{
+			FNiagaraSystemViewModelOptions Options;
+			Options.bCanAutoCompile = false;
+			Options.bCanSimulate = false;
+			Options.bCompileForEdit = false;
+			Options.MessageLogGuid = FGuid::NewGuid();
+			Model = MakeShared<FNiagaraSystemViewModel>();
+			Model->Initialize(*System, Options);
+		}
+
+		UNiagaraStackFunctionInput* FindStackInput()
+		{
+			Model->Tick(0.0f);
+			TArray<UNiagaraStackModuleItem*> Modules;
+			Model->GetSystemStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType(Modules, true);
+			for (const TSharedRef<FNiagaraEmitterHandleViewModel>& Handle : Model->GetEmitterHandleViewModels())
+			{
+				Handle->GetEmitterStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType(Modules, true);
+			}
+
+			for (UNiagaraStackModuleItem* Module : Modules)
+			{
+				if (Module->GetModuleNode().NodeGuid == Function->NodeGuid)
+				{
+					TArray<UNiagaraStackFunctionInput*> Inputs;
+					Module->GetUnfilteredChildrenOfType(Inputs, true);
+					for (UNiagaraStackFunctionInput* Input : Inputs)
+					{
+						if (Input->GetInputParameterHandle().GetParameterHandleString() == GetInput().GetName())
+						{
+							return Input;
+						}
+					}
+				}
+			}
+
+			return nullptr;
+		}
+
+		FNiagaraVariableBase GetInput() const
+		{
+			return FNiagaraVariableBase(Type, FNiagaraParameterHandle::CreateModuleParameterHandle(Function->GetAssignmentTargets()[0].GetName()).GetParameterHandleString());
+		}
+
+		FAutomationTestBase& Test;
+		FNiagaraTypeDefinition Type;
+		TStrongObjectPtr<UNiagaraEmitter> Source;
+		TStrongObjectPtr<UNiagaraSystem> System;
+		UNiagaraNodeAssignment* Function = nullptr;
+		FEdGraphPinReference Override;
+		TSharedPtr<FNiagaraSystemViewModel> Model;
+	};
+
+	bool TestLocalStorage(FAutomationTestBase& Test, const FNiagaraTypeDefinition& Type, FConstStructView Value, bool bUseDefaultBinding = false)
+	{
+		FFixture Fixture(Test, Type);
+		if (!Fixture.Initialize())
+		{
+			return false;
+		}
+
+		if (bUseDefaultBinding)
+		{
+			UNiagaraScriptVariable* Variable = Fixture.Function->GetFunctionScriptSource()->NodeGraph->AddParameter(Fixture.GetInput());
+			Variable->DefaultMode = ENiagaraDefaultMode::Binding;
+			Variable->DefaultBinding.SetName(FName("System.InputFallback"));
+		}
+
+		UNiagaraNodeOutput* Output = Fixture.Function->GetNiagaraGraph()->FindOutputNode(ENiagaraScriptUsage::SystemSpawnScript);
+		Output->NodePosX = 13579;
+		Test.TestTrue(TEXT("Native input write succeeds"), SetLocalInputValue(*Fixture.Function, Fixture.GetInput(), Value));
+		Test.TestTrue(TEXT("Replacing a linked input updates graph layout"), Output->NodePosX != 13579);
+		Test.TestTrue(TEXT("Native input write is undoable"), GEditor->UndoTransaction());
+		Test.TestEqual(TEXT("Undo restores the input's graph layout"), Output->NodePosX, 13579);
+		UEdGraphPin* Restored = Fixture.Override.Get();
+		Test.TestTrue(TEXT("Undo restores the linked input"), Restored != nullptr && Restored->LinkedTo.Num() == 1);
+		Test.TestTrue(TEXT("Native input write is redoable"), GEditor->RedoTransaction());
+		Test.TestTrue(TEXT("Redo restores the updated graph layout"), Output->NodePosX != 13579);
+		Fixture.InitializeModel();
+		UNiagaraStackFunctionInput* Input = Fixture.FindStackInput();
+		if (!Test.TestNotNull(TEXT("Native edit is visible through the stack"), Input))
+		{
+			return false;
+		}
+
+		Test.TestTrue(TEXT("Native edit produces a local input"), Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Local);
+		Test.TestTrue(TEXT("Native edit preserves the supplied value"), FNiagaraEditorUtilities::DataMatches(FConstStructView(Input->GetLocalValueStruct()), Value));
+		return !Test.HasAnyErrors();
+	}
+}
+
+using namespace NiagaraScriptAssetOperationsTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputRapidIterationTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.StoresRapidIterationValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputRapidIterationTest::RunTest(const FString& Parameters)
+{
+	const FNiagaraFloat Value(13.0f);
+	return TestLocalStorage(*this, FNiagaraTypeDefinition::GetFloatDef(), FConstStructView::Make(Value));
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputValueOnlyLayoutTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.PreservesLayoutOnValueEdit", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputValueOnlyLayoutTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	const FNiagaraFloat InitialValue(13.0f);
+	TestTrue(TEXT("Initial local value is set"), SetLocalInputValue(*Fixture.Function, Fixture.GetInput(), FConstStructView::Make(InitialValue)));
+	UNiagaraNodeOutput* Output = Fixture.Function->GetNiagaraGraph()->FindOutputNode(ENiagaraScriptUsage::SystemSpawnScript);
+	Output->NodePosX = 13579;
+	const FNiagaraFloat EditedValue(27.0f);
+	TestTrue(TEXT("Local value update succeeds"), SetLocalInputValue(*Fixture.Function, Fixture.GetInput(), FConstStructView::Make(EditedValue)));
+	TestEqual(TEXT("Value-only update preserves graph layout"), Output->NodePosX, 13579);
+	TestTrue(TEXT("Value-only update is undoable"), GEditor->UndoTransaction());
+	TestEqual(TEXT("Undo preserves the custom graph layout"), Output->NodePosX, 13579);
+	Fixture.InitializeModel();
+	UNiagaraStackFunctionInput* Input = Fixture.FindStackInput();
+	if (!TestNotNull(TEXT("Local input is visible through the stack"), Input))
+	{
+		return false;
+	}
+
+	if (TestTrue(TEXT("Undo leaves the input local"), Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Local))
+	{
+		TestEqual(TEXT("Undo restores the previous local value"), Input->GetLocalValueStruct().Get<FNiagaraFloat>().Value, InitialValue.Value);
+	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputMatrixTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.StoresMatrixValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputMatrixTest::RunTest(const FString& Parameters)
+{
+	FMatrix44f Value = FMatrix44f::Identity;
+	Value.M[2][3] = 17.0f;
+	FNiagaraVariable LocalValue(FNiagaraTypeDefinition::GetMatrix4Def(), NAME_None);
+	LocalValue.SetValue(Value);
+	return TestLocalStorage(*this, LocalValue.GetType(), FConstStructView(LocalValue.GetType().GetScriptStruct(), LocalValue.GetData()));
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputPinDefaultTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.StoresPinDefaultOverBoundDefault", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputPinDefaultTest::RunTest(const FString& Parameters)
+{
+	const FNiagaraInt32 Value(7);
+	return TestLocalStorage(*this, FNiagaraTypeDefinition::GetIntDef(), FConstStructView::Make(Value), true);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputEmitterOwnerTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.ResolvesEmitterOwner", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputEmitterOwnerTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	UNiagaraScript* Script = Fixture.System->GetEmitterHandles()[0].GetEmitterData()->UpdateScriptProps.Script;
+	if (!Fixture.Initialize(Script))
+	{
+		return false;
+	}
+
+	const FNiagaraFloat Value(19.0f);
+	TestTrue(TEXT("Input write resolves its emitter instance and system"), SetLocalInputValue(*Fixture.Function, Fixture.GetInput(), FConstStructView::Make(Value)));
+	Fixture.InitializeModel();
+	UNiagaraStackFunctionInput* Input = Fixture.FindStackInput();
+	if (TestNotNull(TEXT("Emitter stack exposes the edited input"), Input))
+	{
+		TestTrue(TEXT("Emitter input is local"), Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Local);
+		TestTrue(TEXT("Emitter input retains the native value"), FNiagaraEditorUtilities::DataMatches(FConstStructView(Input->GetLocalValueStruct()), FConstStructView::Make(Value)));
+	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputStandaloneEmitterTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.WritesToEditedEmitterVersion", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputStandaloneEmitterTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	Fixture.Source->EnableVersioning();
+	const FGuid OriginalVersion = Fixture.Source->GetExposedVersion().VersionGuid;
+	const FGuid EditedVersion = Fixture.Source->AddNewVersion(2, 0);
+	UNiagaraScript* Script = Fixture.Source->GetEmitterData(EditedVersion)->UpdateScriptProps.Script;
+	if (!Fixture.Initialize(Script))
+	{
+		return false;
+	}
+
+	const FNiagaraFloat Value(23.0f);
+	TestNull(TEXT("Standalone emitter node has no system owner"), Fixture.Function->GetTypedOuter<UNiagaraSystem>());
+	TestTrue(TEXT("Input write resolves the standalone emitter version"), SetLocalInputValue(*Fixture.Function, Fixture.GetInput(), FConstStructView::Make(Value)));
+	const FNiagaraParameterHandle Aliased = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle(Fixture.GetInput().GetName()), Fixture.Function);
+	const FNiagaraVariable RapidParameter = FNiagaraStackGraphUtilities::CreateRapidIterationParameter(Fixture.Source->GetUniqueEmitterName(), Script->GetUsage(), Aliased.GetParameterHandleString(), Fixture.Type);
+	TestEqual(TEXT("Edited emitter version stores the value"), Script->RapidIterationParameters.GetParameterValue<FNiagaraFloat>(RapidParameter).Value, Value.Value);
+	TestEqual(TEXT("Exposed emitter version is unchanged"), Fixture.Source->GetExposedVersion().VersionGuid, OriginalVersion);
+	TestEqual(TEXT("Other emitter version receives no input override"), Fixture.Source->GetEmitterData(OriginalVersion)->UpdateScriptProps.Script->RapidIterationParameters.IndexOf(RapidParameter), INDEX_NONE);
+	return !HasAnyErrors();
+}
+
+namespace NiagaraScriptAssetOperationsTests
+{
+	FGuid SubscribeInputDefinition(INiagaraParameterDefinitionsSubscriber& Subscriber, const FNiagaraVariableBase& Input)
+	{
+		UNiagaraParameterDefinitions* Definitions = NewObject<UNiagaraParameterDefinitions>(GetTransientPackage());
+		const FNiagaraVariable Target(Input.GetType(), FNiagaraParameterHandle(Input.GetName()).GetName());
+		Definitions->AddParameter(Target);
+		Subscriber.SubscribeToParameterDefinitions(Definitions);
+		return Definitions->GetScriptVariable(Target)->Metadata.GetVariableGuid();
+	}
+
+	FNiagaraVariable GetRapidParameter(UNiagaraNodeFunctionCall& Function, const FNiagaraVariableBase& Input, UNiagaraScript& Script)
+	{
+		const FVersionedNiagaraEmitter Emitter = Function.GetNiagaraGraph()->GetOwningEmitter();
+		const FNiagaraParameterHandle Aliased = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle(Input.GetName()), &Function);
+		return FNiagaraStackGraphUtilities::CreateRapidIterationParameter(Emitter.Emitter ? Emitter.Emitter->GetUniqueEmitterName() : FString(), Script.GetUsage(), Aliased.GetParameterHandleString(), Input.GetType());
+	}
+
+	bool TestNativeInputGuid(FAutomationTestBase& Test, UNiagaraNodeFunctionCall& Function, const FNiagaraVariableBase& Input, UNiagaraScript& Script, const TOptional<FGuid>& ExpectedGuid)
+	{
+		const FNiagaraFloat Value(13.0f);
+		if (!Test.TestTrue(TEXT("Native input write succeeds without a view model"), SetLocalInputValue(Function, Input, FConstStructView::Make(Value))))
+		{
+			return false;
+		}
+
+		const FNiagaraVariable RapidParameter = GetRapidParameter(Function, Input, Script);
+		const FGuid* StoredGuid = Script.RapidIterationParameters.ParameterGuidMapping.Find(RapidParameter);
+		Test.TestEqual(TEXT("Rapid iteration stores the supplied value"), Script.RapidIterationParameters.GetParameterValue<FNiagaraFloat>(RapidParameter).Value, Value.Value);
+		if (ExpectedGuid.IsSet())
+		{
+			if (Test.TestNotNull(TEXT("Native write records metadata identity"), StoredGuid))
+			{
+				Test.TestEqual(TEXT("Native write uses the input's metadata GUID"), *StoredGuid, ExpectedGuid.GetValue());
+			}
+		}
+		else
+		{
+			Test.TestNull(TEXT("An assignment without metadata has no GUID mapping"), StoredGuid);
+		}
+
+		return !Test.HasAnyErrors();
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputFunctionMetadataGuidTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Metadata.UsesFunctionMetadata", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputFunctionMetadataGuidTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	const FNiagaraVariableBase Input = Fixture.GetInput();
+	UNiagaraScriptVariable* Variable = Fixture.Function->GetFunctionScriptSource()->NodeGraph->AddParameter(Input);
+	Variable->Metadata.CreateNewGuid();
+	UNiagaraNodeOutput* Output = Fixture.Function->GetNiagaraGraph()->FindOutputNode(ENiagaraScriptUsage::SystemSpawnScript);
+	UNiagaraNodeFunctionCall* Function = FNiagaraStackGraphUtilities::AddScriptModuleToStack(Fixture.Function->FunctionScript, *Output);
+	return TestNativeInputGuid(*this, *Function, Input, *Fixture.System->GetSystemSpawnScript(), Variable->Metadata.GetVariableGuid());
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputAssignmentDefinitionGuidTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Metadata.UsesSystemDefinition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputAssignmentDefinitionGuidTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	UNiagaraScript* Script = Fixture.System->GetEmitterHandles()[0].GetEmitterData()->UpdateScriptProps.Script;
+	if (!Fixture.Initialize(Script))
+	{
+		return false;
+	}
+
+	const FGuid ExpectedGuid = SubscribeInputDefinition(*Fixture.System, Fixture.GetInput());
+	SubscribeInputDefinition(*Fixture.System->GetEmitterHandles()[0].GetInstance().Emitter, Fixture.GetInput());
+	Fixture.Function->GetFunctionScriptSource()->NodeGraph->AddParameter(Fixture.GetInput())->Metadata.CreateNewGuid();
+	TestNativeInputGuid(*this, *Fixture.Function, Fixture.GetInput(), *Script, ExpectedGuid);
+	Fixture.InitializeModel();
+	if (TestNotNull(TEXT("The edited input is visible through the stack"), Fixture.FindStackInput()))
+	{
+		TestEqual(TEXT("Stack refresh preserves the native metadata identity"), Script->RapidIterationParameters.ParameterGuidMapping.FindRef(GetRapidParameter(*Fixture.Function, Fixture.GetInput(), *Script)), ExpectedGuid);
+	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputStandaloneDefinitionGuidTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Metadata.UsesStandaloneEmitterDefinition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputStandaloneDefinitionGuidTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	UNiagaraScript* Script = Fixture.Source->GetLatestEmitterData()->UpdateScriptProps.Script;
+	if (!Fixture.Initialize(Script))
+	{
+		return false;
+	}
+
+	const FGuid ExpectedGuid = SubscribeInputDefinition(*Fixture.Source, Fixture.GetInput());
+	return TestNativeInputGuid(*this, *Fixture.Function, Fixture.GetInput(), *Script, ExpectedGuid);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputPlaceholderDefinitionGuidTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Metadata.UsesPlaceholderEmitterDefinition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputPlaceholderDefinitionGuidTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	UNiagaraScript* Script = Fixture.System->GetEmitterHandles()[0].GetEmitterData()->UpdateScriptProps.Script;
+	if (!Fixture.Initialize(Script))
+	{
+		return false;
+	}
+
+	CastChecked<UNiagaraSystemEditorData>(Fixture.System->GetEditorData())->SetOwningSystemIsPlaceholder(true, *Fixture.System);
+	SubscribeInputDefinition(*Fixture.System, Fixture.GetInput());
+	const FGuid ExpectedGuid = SubscribeInputDefinition(*Fixture.System->GetEmitterHandles()[0].GetInstance().Emitter, Fixture.GetInput());
+	return TestNativeInputGuid(*this, *Fixture.Function, Fixture.GetInput(), *Script, ExpectedGuid);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputConstantMetadataGuidTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Metadata.PrefersConstantMetadata", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputConstantMetadataGuidTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	const FNiagaraVariableBase Target(Fixture.Type, FName("Particles.Lifetime"));
+	const FNiagaraVariableMetaData* MetaData = FNiagaraConstants::GetConstantMetaData(Target);
+	if (!TestNotNull(TEXT("Particle lifetime has constant metadata"), MetaData))
+	{
+		return false;
+	}
+
+	UNiagaraScript* Script = Fixture.System->GetEmitterHandles()[0].GetEmitterData()->UpdateScriptProps.Script;
+	UNiagaraGraph* Graph = CastChecked<UNiagaraScriptSource>(Script->GetLatestSource())->NodeGraph;
+	Fixture.Function = NiagaraAssetOperationsTests::AddAssignment(*Graph->FindOutputNode(Script->GetUsage()), Target.GetName());
+	SubscribeInputDefinition(*Fixture.System, Fixture.GetInput());
+	return TestNativeInputGuid(*this, *Fixture.Function, Fixture.GetInput(), *Script, MetaData->GetVariableGuid());
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputUnsubscribedMetadataGuidTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Metadata.OmitsUnsubscribedDefinition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputUnsubscribedMetadataGuidTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	Fixture.Function->GetFunctionScriptSource()->NodeGraph->AddParameter(Fixture.GetInput())->Metadata.CreateNewGuid();
+	return TestNativeInputGuid(*this, *Fixture.Function, Fixture.GetInput(), *Fixture.System->GetSystemSpawnScript(), TOptional<FGuid>());
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputMissingOwnerTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.RejectsMissingOwner", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputMissingOwnerTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	// A copy of the stack's graph outside any system or emitter keeps the called script and the stack output, so the owner is all it lacks.
+	TStrongObjectPtr<UNiagaraGraph> Graph(DuplicateObject<UNiagaraGraph>(Fixture.Function->GetNiagaraGraph(), GetTransientPackage()));
+	UNiagaraNodeFunctionCall* Function = nullptr;
+	for (UEdGraphNode* Node : Graph->Nodes)
+	{
+		UNiagaraNodeFunctionCall* Candidate = Cast<UNiagaraNodeFunctionCall>(Node);
+		if (Candidate != nullptr && Candidate->GetFunctionName() == Fixture.Function->GetFunctionName())
+		{
+			Function = Candidate;
+		}
+	}
+
+	if (!TestNotNull(TEXT("The copied graph has the input's function call"), Function))
+	{
+		return false;
+	}
+
+	TestNotNull(TEXT("The copy keeps its called script"), Function->GetCalledGraph());
+	TestNotNull(TEXT("The copy keeps its stack output"), FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*Function));
+	TestNull(TEXT("The copy has no system above it"), Function->GetTypedOuter<UNiagaraSystem>());
+	const int32 NodeCount = Graph->Nodes.Num();
+	const FNiagaraFloat Value(5.0f);
+	TestFalse(TEXT("A node without an asset owner is rejected"), SetLocalInputValue(*Function, Fixture.GetInput(), FConstStructView::Make(Value)));
+	TestEqual(TEXT("Missing owner preserves the graph"), Graph->Nodes.Num(), NodeCount);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputUndeclaredTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.RejectsUndeclaredInput", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputUndeclaredTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	UNiagaraScript* Script = Fixture.System->GetSystemSpawnScript();
+	const FNiagaraFloat FloatValue(5.0f);
+	const FNiagaraVariableBase UnknownInput(Fixture.Type, FName("Module.NotAnInput"));
+	TestFalse(TEXT("An input the called script does not have is rejected"), SetLocalInputValue(*Fixture.Function, UnknownInput, FConstStructView::Make(FloatValue)));
+	const FNiagaraParameterHandle UnknownAliased = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle(UnknownInput.GetName()), Fixture.Function);
+	TestNull(TEXT("The unknown input gets no override"), FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Fixture.Function, UnknownAliased));
+	TestEqual(TEXT("The unknown input gets no rapid iteration parameter"), Script->RapidIterationParameters.IndexOf(GetRapidParameter(*Fixture.Function, UnknownInput, *Script)), static_cast<int32>(INDEX_NONE));
+
+	const FNiagaraVariableBase WrongTypeInput(FNiagaraTypeDefinition::GetIntDef(), Fixture.GetInput().GetName());
+	const FNiagaraInt32 IntValue(5);
+	TestFalse(TEXT("An input named correctly but given another type is rejected"), SetLocalInputValue(*Fixture.Function, WrongTypeInput, FConstStructView::Make(IntValue)));
+	TestEqual(TEXT("The mistyped input gets no rapid iteration parameter"), Script->RapidIterationParameters.IndexOf(GetRapidParameter(*Fixture.Function, WrongTypeInput, *Script)), static_cast<int32>(INDEX_NONE));
+	UEdGraphPin* Override = Fixture.Override.Get();
+	TestTrue(TEXT("The refusals preserve the linked input"), Override != nullptr && Override->LinkedTo.Num() == 1);
+	TestTrue(TEXT("The declared input is still accepted"), SetLocalInputValue(*Fixture.Function, Fixture.GetInput(), FConstStructView::Make(FloatValue)));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputLocalValueRemovalTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.ReplacesDynamicInput", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputLocalValueRemovalTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	Fixture.InitializeModel();
+	TSharedPtr<FNiagaraScratchPadScriptViewModel> DynamicScript = Fixture.Model->GetScriptScratchPadViewModel()->CreateNewScript(ENiagaraScriptUsage::DynamicInput, ENiagaraScriptUsage::SystemSpawnScript, Fixture.Type);
+	if (!TestTrue(TEXT("Dynamic script authoring succeeds"), DynamicScript.IsValid()))
+	{
+		return false;
+	}
+
+	UEdGraphPin* Override = Fixture.Override.Get();
+	FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*Override);
+	UNiagaraNodeFunctionCall* DynamicNode = nullptr;
+	FNiagaraStackGraphUtilities::SetDynamicInputForFunctionInput(*Override, DynamicScript->GetOriginalScript(), DynamicNode);
+	if (!TestNotNull(TEXT("Input is supplied by a dynamic function"), DynamicNode))
+	{
+		return false;
+	}
+
+	// A dynamic script can retain an override after the corresponding input is removed from its source.
+	const FNiagaraParameterHandle CurveInput(FName("Module.LegacyCurve"));
+	const FNiagaraParameterHandle CurveAlias = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(CurveInput, DynamicNode);
+	UEdGraphPin& CurveOverride = FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(*DynamicNode, CurveAlias, FNiagaraTypeDefinition(UNiagaraDataInterfaceCurve::StaticClass()), FGuid(), FGuid());
+	UNiagaraDataInterface* Curve = nullptr;
+	FNiagaraStackGraphUtilities::SetDataInterfaceValueForFunctionInput(CurveOverride, UNiagaraDataInterfaceCurve::StaticClass(), TEXT("LegacyCurve"), Curve);
+	const FGuid DynamicNodeId = DynamicNode->NodeGuid;
+	const FNiagaraParameterHandle Input = FNiagaraParameterHandle::CreateModuleParameterHandle(Fixture.Function->GetAssignmentTargets()[0].GetName());
+	Fixture.System->RequestCompile(false);
+	Fixture.System->WaitForCompilationComplete(false, false);
+	const TSharedPtr<const FNiagaraScriptRuntimeData> RuntimeBefore = Fixture.System->GetScriptRuntimeData(nullptr, *Fixture.System->GetSystemSpawnScript());
+	if (!TestTrue(TEXT("Compiled runtime data is available"), RuntimeBefore.IsValid()))
+	{
+		return false;
+	}
+
+	int32 CurveRefreshes = 0;
+	const FDelegateHandle CurveHandle = Fixture.Model->GetCurveSelectionViewModel()->OnRefreshed().AddLambda([&CurveRefreshes]()
+	{
+		++CurveRefreshes;
+	});
+	ON_SCOPE_EXIT
+	{
+		Fixture.Model->GetCurveSelectionViewModel()->OnRefreshed().Remove(CurveHandle);
+	};
+	const FNiagaraInt32 WrongType(3);
+	TestFalse(TEXT("A mismatched value is rejected by the operation"), SetLocalInputValue(*Fixture.Function, FNiagaraVariableBase(Fixture.Type, Input.GetParameterHandleString()), FConstStructView::Make(WrongType)));
+	TestTrue(TEXT("Rejected input edits preserve runtime data"), Fixture.System->GetScriptRuntimeData(nullptr, *Fixture.System->GetSystemSpawnScript()) == RuntimeBefore);
+	TestTrue(TEXT("Rejected input edits preserve the dynamic input"), Override->LinkedTo.Num() == 1 && Override->LinkedTo[0]->GetOwningNode()->NodeGuid == DynamicNodeId);
+	TestTrue(TEXT("Rejected input edits preserve nested interfaces"), CurveOverride.LinkedTo.Num() == 1 && CastChecked<UNiagaraNodeInput>(CurveOverride.LinkedTo[0]->GetOwningNode())->GetDataInterface() == Curve);
+	const FNiagaraFloat Value(13.0f);
+	UNiagaraNodeOutput* Output = Fixture.Function->GetNiagaraGraph()->FindOutputNode(ENiagaraScriptUsage::SystemSpawnScript);
+	Output->NodePosX = 13579;
+	TestTrue(TEXT("Native local edit replaces the dynamic input"), SetLocalInputValue(*Fixture.Function, FNiagaraVariableBase(Fixture.Type, Input.GetParameterHandleString()), FConstStructView::Make(Value)));
+	TestEqual(TEXT("Native edit refreshes curves synchronously"), CurveRefreshes, 1);
+	TestTrue(TEXT("Native local edit updates graph layout"), Output->NodePosX != 13579);
+	TestFalse(TEXT("Dynamic input is removed from the graph"), Fixture.Function->GetNiagaraGraph()->Nodes.ContainsByPredicate([DynamicNodeId](const UEdGraphNode* Node)
+	{
+		return Node->NodeGuid == DynamicNodeId;
+	}));
+	const TSharedPtr<const FNiagaraScriptRuntimeData> RuntimeAfter = Fixture.System->GetScriptRuntimeData(nullptr, *Fixture.System->GetSystemSpawnScript());
+	TestTrue(TEXT("DI removal invalidates runtime data synchronously"), RuntimeAfter.IsValid() && RuntimeAfter != RuntimeBefore);
+	TestTrue(TEXT("The complete edit is undoable"), GEditor->UndoTransaction());
+	TestEqual(TEXT("Undo restores graph layout with the native input"), Output->NodePosX, 13579);
+	UEdGraphPin* Restored = Fixture.Override.Get();
+	TestTrue(TEXT("Undo restores the dynamic input link"), Restored != nullptr && Restored->LinkedTo.Num() == 1 && Restored->LinkedTo[0]->GetOwningNode()->NodeGuid == DynamicNodeId);
+	UNiagaraStackFunctionInput* StackInput = Fixture.FindStackInput();
+
+	if (!TestNotNull(TEXT("Restored dynamic input is visible in the stack"), StackInput))
+	{
+		return false;
+	}
+
+	TStrongObjectPtr<UNiagaraStackFunctionInput> RetainedInput(StackInput);
+	CurveRefreshes = 0;
+	Output->NodePosX = 13579;
+	StackInput->SetLocalValue(FConstStructView::Make(Value));
+	TestTrue(TEXT("Stack edit updates graph layout"), Output->NodePosX != 13579);
+	TestEqual(TEXT("Stack edit refreshes curves synchronously"), CurveRefreshes, 1);
+	if (TestTrue(TEXT("Stack edit commits a local value"), StackInput->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Local))
+	{
+		TestEqual(TEXT("Stack edit retains the requested value"), StackInput->GetLocalValueStruct().Get<FNiagaraFloat>().Value, Value.Value);
+	}
+
+	TestTrue(TEXT("Stack replacement is undoable"), GEditor->UndoTransaction());
+	TestEqual(TEXT("Undo restores graph layout with the stack input"), Output->NodePosX, 13579);
+	Restored = Fixture.Override.Get();
+	TestTrue(TEXT("Undo restores the stack's dynamic input link"), Restored != nullptr && Restored->LinkedTo.Num() == 1 && Restored->LinkedTo[0]->GetOwningNode()->NodeGuid == DynamicNodeId);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputLocalValueStorageRefusalTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.RejectsUnstorableValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputLocalValueStorageRefusalTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetMatrix4Def());
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	UNiagaraNodeAssignment* Function = Fixture.Function;
+	const FNiagaraVariableBase Input(Fixture.Type, FNiagaraParameterHandle::CreateModuleParameterHandle(Function->GetAssignmentTargets()[0].GetName()).GetParameterHandleString());
+	UNiagaraGraph* FunctionGraph = Function->GetFunctionScriptSource()->NodeGraph;
+	UNiagaraScriptVariable* Variable = FunctionGraph->AddParameter(Input);
+	Variable->DefaultMode = ENiagaraDefaultMode::Binding;
+	Variable->DefaultBinding.SetName(FName("System.MatrixFallback"));
+	const FMatrix44f Matrix = FMatrix44f::Identity;
+	FNiagaraVariable LocalValue(Fixture.Type, NAME_None);
+	LocalValue.SetValue(Matrix);
+	const FConstStructView Value(Fixture.Type.GetScriptStruct(), LocalValue.GetData());
+	TestFalse(TEXT("Unsupported local storage is rejected by the operation"), SetLocalInputValue(*Function, Input, Value));
+	UEdGraphPin* Override = Fixture.Override.Get();
+	TestTrue(TEXT("Storage refusal preserves the linked input"), Override != nullptr && Override->LinkedTo.Num() == 1);
+	return !HasAnyErrors();
+}
+
+BEGIN_DEFINE_SPEC(FNiagaraScriptInputRemovalSpec, "Niagara.Editor.AssetOperations.Scripts.InputRemoval", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	TUniquePtr<NiagaraScriptAssetOperationsTests::FFixture> Fixture;
+END_DEFINE_SPEC(FNiagaraScriptInputRemovalSpec)
+
+void FNiagaraScriptInputRemovalSpec::Define()
+{
+	using namespace NiagaraAssetOperationsTests;
+
+	BeforeEach([this]()
+	{
+		Fixture = MakeUnique<NiagaraScriptAssetOperationsTests::FFixture>(*this, FNiagaraTypeDefinition::GetFloatDef());
+		UNiagaraGraph* Graph = CastChecked<UNiagaraScriptSource>(Fixture->System->GetEmitterHandles()[0].GetEmitterData()->GraphSource)->NodeGraph;
+		Fixture->Function = AddAssignment(*Graph->FindOutputNode(ENiagaraScriptUsage::EmitterSpawnScript), "Emitter.ModuleValue");
+	});
+
+	AfterEach([this]()
+	{
+		Fixture.Reset();
+	});
+
+	for (bool bSystemGraph : { false, true })
+	{
+		It(bSystemGraph ? TEXT("System input removal invalidates runtime data synchronously") : TEXT("Emitter input removal invalidates runtime data synchronously"), [this, bSystemGraph]()
+		{
+			Fixture->InitializeModel();
+			UNiagaraGraph* EditedGraph = bSystemGraph ? CastChecked<UNiagaraScriptSource>(Fixture->System->GetSystemSpawnScript()->GetLatestSource())->NodeGraph.Get() : Fixture->Function->GetNiagaraGraph();
+			UNiagaraNodeFunctionCall* EditedModule = bSystemGraph ? AddAssignment(*EditedGraph->FindOutputNode(ENiagaraScriptUsage::SystemSpawnScript), "System.GraphRemoval") : Fixture->Function;
+			UNiagaraNodeInput* Curve = AddCurveInput(*EditedModule, "Curve");
+			UEdGraphPin* Override = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*EditedModule, FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle("Curve"), EditedModule));
+			if (!TestNotNull(TEXT("Input override exists"), Override))
+			{
+				return;
+			}
+
+			Fixture->System->RequestCompile(false);
+			Fixture->System->WaitForCompilationComplete(false, false);
+			const TSharedPtr<const FNiagaraScriptRuntimeData> RuntimeBefore = Fixture->System->GetScriptRuntimeData(nullptr, *Fixture->System->GetSystemSpawnScript());
+			if (!TestTrue(TEXT("Compiled runtime data is available"), RuntimeBefore.IsValid()))
+			{
+				return;
+			}
+
+			{
+				const FScopedTransaction Transaction(NSLOCTEXT("NiagaraScriptAssetOperationsTests", "RemoveCurveNode", "Remove curve input"));
+				FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*Override);
+			}
+
+			TestFalse(TEXT("DI node is removed"), EditedGraph->Nodes.Contains(Curve));
+			const TSharedPtr<const FNiagaraScriptRuntimeData> RuntimeAfter = Fixture->System->GetScriptRuntimeData(nullptr, *Fixture->System->GetSystemSpawnScript());
+			TestTrue(TEXT("Input removal invalidates DI runtime data synchronously"), RuntimeAfter.IsValid() && RuntimeAfter != RuntimeBefore);
+		});
+	}
+
+	It("Recursive input removal completes once after all nested nodes are removed", [this]()
+	{
+		Fixture->InitializeModel();
+		TSharedPtr<FNiagaraScratchPadScriptViewModel> DynamicScript = Fixture->Model->GetScriptScratchPadViewModel()->CreateNewScript(ENiagaraScriptUsage::DynamicInput, ENiagaraScriptUsage::EmitterSpawnScript, FNiagaraTypeDefinition::GetFloatDef());
+		if (!TestTrue(TEXT("Dynamic script authoring succeeds"), DynamicScript.IsValid()))
+		{
+			return;
+		}
+
+		const FNiagaraParameterHandle Input = FNiagaraParameterHandle::CreateModuleParameterHandle(Fixture->Function->GetAssignmentTargets()[0].GetName());
+		const FNiagaraParameterHandle AliasedInput = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(Input, Fixture->Function);
+		UEdGraphPin& Override = FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(*Fixture->Function, AliasedInput, FNiagaraTypeDefinition::GetFloatDef(), FGuid(), FGuid());
+		UNiagaraNodeFunctionCall* DynamicNode = nullptr;
+		FNiagaraStackGraphUtilities::SetDynamicInputForFunctionInput(Override, DynamicScript->GetOriginalScript(), DynamicNode);
+		if (!TestNotNull(TEXT("Dynamic input authoring succeeds"), DynamicNode))
+		{
+			return;
+		}
+
+		// Retained overrides can outlive their inputs in the source script.
+		UNiagaraNodeInput* FirstCurve = AddCurveInput(*DynamicNode, "FirstCurve");
+		UNiagaraNodeInput* SecondCurve = AddCurveInput(*DynamicNode, "SecondCurve");
+		int32 Completions = 0;
+		const FDelegateHandle CompletionHandle = UE::Niagara::AssetOperations::OnDataInterfacesRemoved().AddLambda([this, DynamicNode, FirstCurve, SecondCurve, &Completions](const UNiagaraGraph& ChangedGraph, const TArray<UNiagaraDataInterface*>& RemovedDataInterfaces)
+		{
+			if (&ChangedGraph != Fixture->Function->GetNiagaraGraph())
+			{
+				return;
+			}
+
+			++Completions;
+			TestTrue(TEXT("Notification contains exactly both nested DIs"), RemovedDataInterfaces.Num() == 2 && RemovedDataInterfaces.Contains(FirstCurve->GetDataInterface()) && RemovedDataInterfaces.Contains(SecondCurve->GetDataInterface()));
+			TestFalse(TEXT("Completion runs after the dynamic input leaves the graph"), Fixture->Function->GetNiagaraGraph()->Nodes.Contains(DynamicNode));
+			TestFalse(TEXT("Completion runs after the first DI leaves the graph"), Fixture->Function->GetNiagaraGraph()->Nodes.Contains(FirstCurve));
+			TestFalse(TEXT("Completion runs after the second DI leaves the graph"), Fixture->Function->GetNiagaraGraph()->Nodes.Contains(SecondCurve));
+		});
+		ON_SCOPE_EXIT
+		{
+			UE::Niagara::AssetOperations::OnDataInterfacesRemoved().Remove(CompletionHandle);
+		};
+		{
+			const FScopedTransaction Transaction(NSLOCTEXT("NiagaraScriptAssetOperationsTests", "RemoveNestedInput", "Remove dynamic input"));
+			FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(Override);
+			TestEqual(TEXT("Recursive input removal completes once before returning"), Completions, 1);
+		}
+
+		TestTrue(TEXT("Recursive removal is undoable"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Undo restores the dynamic input and nested DIs"), Fixture->Function->GetNiagaraGraph()->Nodes.Contains(DynamicNode) && Fixture->Function->GetNiagaraGraph()->Nodes.Contains(FirstCurve) && Fixture->Function->GetNiagaraGraph()->Nodes.Contains(SecondCurve));
+	});
+
+	It("Script updates notify when removing obsolete input overrides", [this]()
+	{
+		Fixture->InitializeModel();
+		if (!TestNotNull(TEXT("Assignment has a function script"), Fixture->Function->FunctionScript.Get()))
+		{
+			return;
+		}
+
+		// An override can remain after its input has been removed from the script.
+		UNiagaraNodeInput* Curve = AddCurveInput(*Fixture->Function, "ObsoleteCurve");
+		int32 Notifications = 0;
+		const FDelegateHandle RemovalHandle = UE::Niagara::AssetOperations::OnDataInterfacesRemoved().AddLambda([this, Curve, &Notifications](const UNiagaraGraph& ChangedGraph, const TArray<UNiagaraDataInterface*>& RemovedDataInterfaces)
+		{
+			TestTrue(TEXT("Script update identifies its graph"), &ChangedGraph == Fixture->Function->GetNiagaraGraph());
+			TestTrue(TEXT("Script update reports the removed DI"), RemovedDataInterfaces == TArray<UNiagaraDataInterface*>{Curve->GetDataInterface()});
+			TestFalse(TEXT("Notification follows node removal"), Fixture->Function->GetNiagaraGraph()->Nodes.Contains(Curve));
+			++Notifications;
+		});
+		ON_SCOPE_EXIT
+		{
+			UE::Niagara::AssetOperations::OnDataInterfacesRemoved().Remove(RemovalHandle);
+		};
+		{
+			const FScopedTransaction Transaction(NSLOCTEXT("NiagaraScriptAssetOperationsTests", "UpdateInputOverrides", "Update input overrides"));
+			FNiagaraScriptVersionUpgradeContext UpgradeContext;
+			UpgradeContext.ConstantResolver = FCompileConstantResolver(Fixture->System->GetEmitterHandles()[0].GetInstance(), ENiagaraScriptUsage::EmitterSpawnScript);
+			Fixture->Function->UpdateOverridePins(UpgradeContext);
+		}
+
+		TestEqual(TEXT("Script update publishes once for its obsolete override"), Notifications, 1);
+		TestTrue(TEXT("Script update remains undoable"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Undo restores the removed curve"), Fixture->Function->GetNiagaraGraph()->Nodes.Contains(Curve));
+	});
+
+	It("Input removal publishes without a view model and ignores unrelated or cleaned views", [this]()
+	{
+		UNiagaraNodeInput* Curve = AddCurveInput(*Fixture->Function, "Curve");
+		UEdGraphPin* Override = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Fixture->Function, FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle("Curve"), Fixture->Function));
+		if (!TestNotNull(TEXT("Input override exists"), Override))
+		{
+			return;
+		}
+
+		TStrongObjectPtr<UNiagaraSystem> OtherSystem(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(Fixture->Source.Get()));
+		FNiagaraSystemViewModelOptions Options;
+		Options.bCanAutoCompile = false;
+		Options.bCanSimulate = false;
+		Options.MessageLogGuid = FGuid::NewGuid();
+		TSharedRef<FNiagaraSystemViewModel> OtherModel = MakeShared<FNiagaraSystemViewModel>();
+		OtherModel->Initialize(*OtherSystem, Options);
+		int32 OtherRefreshes = 0;
+		const FDelegateHandle OtherHandle = OtherModel->GetCurveSelectionViewModel()->OnRefreshed().AddLambda([&OtherRefreshes]()
+		{
+			++OtherRefreshes;
+		});
+		int32 Notifications = 0;
+		const FDelegateHandle RemovalHandle = UE::Niagara::AssetOperations::OnDataInterfacesRemoved().AddLambda([this, Curve, &Notifications](const UNiagaraGraph& ChangedGraph, const TArray<UNiagaraDataInterface*>& RemovedDataInterfaces)
+		{
+			TestTrue(TEXT("Notification identifies the edited graph"), &ChangedGraph == Fixture->Function->GetNiagaraGraph());
+			++Notifications;
+			TestTrue(TEXT("Notification reports the removed DI"), RemovedDataInterfaces == TArray<UNiagaraDataInterface*>{Curve->GetDataInterface()});
+		});
+		ON_SCOPE_EXIT
+		{
+			UE::Niagara::AssetOperations::OnDataInterfacesRemoved().Remove(RemovalHandle);
+			OtherModel->GetCurveSelectionViewModel()->OnRefreshed().Remove(OtherHandle);
+			OtherModel->Cleanup();
+		};
+
+		FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*Override);
+		TestEqual(TEXT("Native input removal publishes without an owning view model"), Notifications, 1);
+		TestEqual(TEXT("Unrelated view ignores input removal"), OtherRefreshes, 0);
+		TestFalse(TEXT("Input node is removed"), Fixture->Function->GetNiagaraGraph()->Nodes.Contains(Curve));
+		Fixture->InitializeModel();
+		TestTrue(TEXT("Matching view subscribes"), UE::Niagara::AssetOperations::OnDataInterfacesRemoved().IsBoundToObject(Fixture->Model.Get()));
+		int32 MatchingRefreshes = 0;
+		const FDelegateHandle MatchingHandle = Fixture->Model->GetCurveSelectionViewModel()->OnRefreshed().AddLambda([&MatchingRefreshes]()
+		{
+			++MatchingRefreshes;
+		});
+		FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*Override);
+		TestEqual(TEXT("Empty removal does not refresh the matching view"), MatchingRefreshes, 0);
+		const FNiagaraVariableBase LinkedCurve(FNiagaraTypeDefinition(UNiagaraDataInterfaceCurve::StaticClass()), "User.LinkedCurve");
+		FNiagaraStackGraphUtilities::SetLinkedParameterValueForFunctionInput(*Override, LinkedCurve, {LinkedCurve});
+		TestEqual(TEXT("Linked parameter creates a value node"), Override->LinkedTo.Num(), 1);
+		FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*Override);
+		TestTrue(TEXT("Non-DI value node is removed"), Override->LinkedTo.IsEmpty());
+		TestEqual(TEXT("Non-DI removal does not refresh the matching view"), MatchingRefreshes, 0);
+		Fixture->Model->GetCurveSelectionViewModel()->OnRefreshed().Remove(MatchingHandle);
+		Fixture->Model->Cleanup();
+		TestFalse(TEXT("Cleaned view unsubscribes"), UE::Niagara::AssetOperations::OnDataInterfacesRemoved().IsBoundToObject(Fixture->Model.Get()));
+		FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*Override);
+		TestEqual(TEXT("Empty and non-DI removals publish no DI events"), Notifications, 1);
+		TestEqual(TEXT("Unrelated view remains unchanged"), OtherRefreshes, 0);
+	});
+}
+
+#endif
