@@ -427,6 +427,20 @@ bool FNiagaraInputConstantMetadataGuidTest::RunTest(const FString& Parameters)
 	return TestNativeInputGuid(*this, *Fixture.Function, Fixture.GetInput(), *Script, MetaData->GetVariableGuid());
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputTypedDefinitionGuidTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Metadata.UsesDefinitionOfInputType", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputTypedDefinitionGuidTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	SubscribeInputDefinition(*Fixture.System, FNiagaraVariableBase(FNiagaraTypeDefinition::GetIntDef(), Fixture.GetInput().GetName()));
+	const FGuid ExpectedGuid = SubscribeInputDefinition(*Fixture.System, Fixture.GetInput());
+	return TestNativeInputGuid(*this, *Fixture.Function, Fixture.GetInput(), *Fixture.System->GetSystemSpawnScript(), ExpectedGuid);
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputUnsubscribedMetadataGuidTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Metadata.OmitsUnsubscribedDefinition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FNiagaraInputUnsubscribedMetadataGuidTest::RunTest(const FString& Parameters)
 {

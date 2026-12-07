@@ -183,7 +183,7 @@ namespace UE::Niagara::AssetOperations
 			{
 				for (const UNiagaraScriptVariable* Variable : Definitions->GetParametersConst())
 				{
-					if (Variable->Variable.GetName() == AssignmentTarget.GetName())
+					if (Variable->Variable.GetName() == AssignmentTarget.GetName() && Variable->Variable.GetType() == AssignmentTarget.GetType())
 					{
 						return Variable->Metadata;
 					}
