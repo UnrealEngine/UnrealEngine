@@ -4,6 +4,7 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Text;
+using EpicGames.Core;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
@@ -135,6 +136,122 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
 		{
 			return destination.TryWrite($"{Class.SelfOrNativeInterface.SourceName[1..]}", out charsWritten);
+		}
+	}
+
+	/// <summary>
+	/// Class flags passed to COMPILED_IN_FLAGS in DECLARE_CLASS2
+	/// </summary>
+	/// <param name="Class">Class in question</param>
+	public record struct UhtCompiledInClassFlags(UhtClass Class) : ISpanFormattable
+	{
+		/// <summary>
+		/// Flags in the order they are emitted after CLASS_Abstract (or 0)
+		/// </summary>
+		private static readonly (EClassFlags Flag, string Text)[] s_flags =
+		[
+			(EClassFlags.Transient, " | CLASS_Transient"),
+			(EClassFlags.Optional, " | CLASS_Optional"),
+			(EClassFlags.Partial, " | CLASS_Partial"),
+			(EClassFlags.DefaultConfig, " | CLASS_DefaultConfig"),
+			(EClassFlags.GlobalUserConfig, " | CLASS_GlobalUserConfig"),
+			(EClassFlags.ProjectUserConfig, " | CLASS_ProjectUserConfig"),
+			(EClassFlags.PerPlatformConfig, " | CLASS_PerPlatformConfig"),
+			(EClassFlags.Config, " | CLASS_Config"),
+			(EClassFlags.Interface, " | CLASS_Interface"),
+			(EClassFlags.Deprecated, " | CLASS_Deprecated"),
+		];
+
+		/// <inheritdoc/>
+		public override readonly string ToString() => $"{this}";
+
+		/// <inheritdoc/>
+		public readonly string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
+
+		/// <inheritdoc/>
+		public readonly bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+		{
+			charsWritten = 0;
+			Span<char> remaining = destination;
+			if (!UhtSpanWriter.TryAppend(ref remaining, Class.ClassFlags.HasAnyFlags(EClassFlags.Abstract) ? "CLASS_Abstract" : "0"))
+			{
+				return false;
+			}
+			foreach ((EClassFlags flag, string text) in s_flags)
+			{
+				if (Class.ClassFlags.HasAnyFlags(flag) && !UhtSpanWriter.TryAppend(ref remaining, text))
+				{
+					return false;
+				}
+			}
+			charsWritten = destination.Length - remaining.Length;
+			return true;
+		}
+	}
+
+	/// <summary>
+	/// Access specifier emitted at the end of the GENERATED_BODY() macro
+	/// </summary>
+	/// <param name="Class">Class in question</param>
+	public record struct UhtGeneratedBodyAccessSpecifier(UhtClass Class) : ISpanFormattable
+	{
+		/// <inheritdoc/>
+		public override readonly string ToString() => $"{this}";
+
+		/// <inheritdoc/>
+		public readonly string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
+
+		/// <inheritdoc/>
+		public readonly bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+		{
+			return Class.GeneratedBodyAccessSpecifier switch
+			{
+				UhtAccessSpecifier.Public => destination.TryWrite($"public:", out charsWritten),
+				UhtAccessSpecifier.Private => destination.TryWrite($"private:", out charsWritten),
+				UhtAccessSpecifier.Protected => destination.TryWrite($"protected:", out charsWritten),
+				_ => destination.TryWrite($"static_assert(false, \"Unknown access specifier for GENERATED_BODY() macro in class {Class.EngineName}.\");", out charsWritten),
+			};
+		}
+	}
+
+	/// <summary>
+	/// Overall return type of the C++ wrapper of a native callable Verse function
+	/// </summary>
+	/// <param name="Function">Function in question</param>
+	public record struct UhtVerseNativeCallableReturnType(UhtFunction Function) : ISpanFormattable
+	{
+		/// <inheritdoc/>
+		public override readonly string ToString() => $"{this}";
+
+		/// <inheritdoc/>
+		public readonly string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
+
+		/// <inheritdoc/>
+		public readonly bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+		{
+			UhtProperty? returnProperty = Function.ReturnProperty;
+			if (Function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends))
+			{
+				// The result of a coroutine is the R of TVerseTask<R> (see AppendVerseNativeCallableStubSignature)
+				if (returnProperty == null)
+				{
+					return destination.TryWrite($"TVerseTask<void>", out charsWritten);
+				}
+				if (Function.Session.IsIncompleteReturn(returnProperty))
+				{
+					return destination.TryWrite($"TVerseTask<EVerseNativeCallResult>", out charsWritten);
+				}
+				return destination.TryWrite($"TVerseTask<{returnProperty.TypeTokens.GetFullDeclarationTokensWithoutWrapper("TVerseTask").CppText}>", out charsWritten);
+			}
+			if (returnProperty == null)
+			{
+				return destination.TryWrite($"void", out charsWritten);
+			}
+			if (Function.Session.IsIncompleteReturn(returnProperty))
+			{
+				return destination.TryWrite($"EVerseNativeCallResult", out charsWritten);
+			}
+			return destination.TryWrite($"TIfNoRuntimeError<{returnProperty.TypeTokens.AllTokens.CppText}>", out charsWritten);
 		}
 	}
 
@@ -448,6 +565,27 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			/// </summary>
 			/// <returns></returns>
 			public UhtVerseProxyName VerseProxyName => new(type);
+
+			/// <summary>
+			/// Return the class flags passed to COMPILED_IN_FLAGS
+			/// </summary>
+			public UhtCompiledInClassFlags CompiledInClassFlags => new(type);
+
+			/// <summary>
+			/// Return the access specifier emitted at the end of GENERATED_BODY()
+			/// </summary>
+			public UhtGeneratedBodyAccessSpecifier GeneratedBodyAccessSpecifierText => new(type);
+		}
+
+#pragma warning disable CA1034 // Nested types should not be visible
+		extension(UhtFunction function)
+#pragma warning restore CA1034 // Nested types should not be visible
+		{
+
+			/// <summary>
+			/// Return the overall return type of the native callable wrapper
+			/// </summary>
+			public UhtVerseNativeCallableReturnType VerseNativeCallableReturnType => new(function);
 		}
 
 #pragma warning disable CA1034 // Nested types should not be visible

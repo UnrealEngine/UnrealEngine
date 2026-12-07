@@ -2,6 +2,7 @@
 
 using System.Text;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen;
 
@@ -26,11 +27,11 @@ static class UhtCodeGeneratorPartialAccessors
 			{
 				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound))
 				{
-					builder.Append("\tstatic void ").AppendPropertyGetterWrapperName(property).Append("(const void* Object, void* OutValue); \\\r\n");
+					builder.Append($"\tstatic void {property.GetterWrapperName}(const void* Object, void* OutValue); \\\r\n");
 				}
 				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterFound))
 				{
-					builder.Append("\tstatic void ").AppendPropertySetterWrapperName(property).Append("(void* Object, const void* InValue); \\\r\n");
+					builder.Append($"\tstatic void {property.SetterWrapperName}(void* Object, const void* InValue); \\\r\n");
 				}
 			}
 			return builder;
@@ -51,7 +52,7 @@ static class UhtCodeGeneratorPartialAccessors
 				bool isEnumAsByte = property is UhtByteProperty byteProperty && byteProperty.Enum != null;
 				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound))
 				{
-					builder.Append("void ").Append(partialFullName).Append("::").AppendPropertyGetterWrapperName(property).Append("(const void* Object, void* OutValue)\r\n");
+					builder.Append($"void {partialFullName}::{property.GetterWrapperName}(const void* Object, void* OutValue)\r\n");
 					builder.Append("{\r\n");
 					using (UhtPreprocessorConditionalBlock blockEmitter = new(builder, property.DefineScope))
 					{
@@ -81,7 +82,7 @@ static class UhtCodeGeneratorPartialAccessors
 				}
 				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterFound))
 				{
-					builder.Append("void ").Append(partialFullName).Append("::").AppendPropertySetterWrapperName(property).Append("(void* Object, const void* InValue)\r\n");
+					builder.Append($"void {partialFullName}::{property.SetterWrapperName}(void* Object, const void* InValue)\r\n");
 					builder.Append("{\r\n");
 					using (UhtPreprocessorConditionalBlock blockEmitter = new(builder, property.DefineScope))
 					{

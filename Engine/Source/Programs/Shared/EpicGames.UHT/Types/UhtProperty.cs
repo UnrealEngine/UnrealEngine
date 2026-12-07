@@ -1113,7 +1113,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Prefix used when declaring P_GET_ parameters
 		/// </summary>
-		protected const string FunctionParameterThunkPrefix = "Z_Param_";
+		protected internal const string FunctionParameterThunkPrefix = "Z_Param_";
 		#endregion
 
 		#region Protected property configuration used to simplify implementation details
@@ -1761,7 +1761,7 @@ namespace EpicGames.UHT.Types
 
 			if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterFound))
 			{
-				builder.Append('&').Append(property.Outer!.SourceName).Append("::").AppendPropertySetterWrapperName(property).Append(", ");
+				builder.Append($"&{property.Outer!.SourceName}::{property.SetterWrapperName}, ");
 			}
 			else
 			{
@@ -1770,7 +1770,7 @@ namespace EpicGames.UHT.Types
 
 			if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound))
 			{
-				builder.Append('&').Append(property.Outer!.SourceName).Append("::").AppendPropertyGetterWrapperName(property).Append(", ");
+				builder.Append($"&{property.Outer!.SourceName}::{property.GetterWrapperName}, ");
 			}
 			else
 			{
@@ -1987,7 +1987,7 @@ namespace EpicGames.UHT.Types
 			{
 				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterFound))
 				{
-					builder.Append('&').Append(property.Outer!.SourceName).Append("::").AppendPropertySetterWrapperName(property).Append(", ");
+					builder.Append($"&{property.Outer!.SourceName}::{property.SetterWrapperName}, ");
 				}
 				else
 				{
@@ -1996,7 +1996,7 @@ namespace EpicGames.UHT.Types
 
 				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound))
 				{
-					builder.Append('&').Append(property.Outer!.SourceName).Append("::").AppendPropertyGetterWrapperName(property).Append(", ");
+					builder.Append($"&{property.Outer!.SourceName}::{property.GetterWrapperName}, ");
 				}
 				else
 				{
@@ -2162,7 +2162,7 @@ namespace EpicGames.UHT.Types
 						break;
 				}
 			}
-			builder.AppendFunctionThunkParameterName(this).Append(')');
+			builder.Append($"{this.FunctionThunkParameterName})");
 			return builder;
 		}
 
@@ -2173,23 +2173,7 @@ namespace EpicGames.UHT.Types
 		/// <returns>Output builder</returns>
 		public virtual StringBuilder AppendFunctionThunkParameterArg(StringBuilder builder)
 		{
-			return builder.AppendFunctionThunkParameterName(this);
-		}
-
-		/// <summary>
-		/// Append the name of a function thunk parameter
-		/// </summary>
-		/// <param name="builder">Output builder</param>
-		/// <returns>Output builder</returns>
-		public StringBuilder AppendFunctionThunkParameterName(StringBuilder builder)
-		{
-			builder.Append(FunctionParameterThunkPrefix);
-			if (PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm))
-			{
-				builder.Append("Out_");
-			}
-			builder.Append(EngineName);
-			return builder;
+			return builder.Append($"{this.FunctionThunkParameterName}");
 		}
 
 		/// <summary>
@@ -3150,17 +3134,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Append the function thunk parameter name
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="property">Property in question</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendFunctionThunkParameterName(this StringBuilder builder, UhtProperty property)
-		{
-			return property.AppendFunctionThunkParameterName(builder);
-		}
-
-		/// <summary>
 		/// Append the sparse type
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
@@ -3300,28 +3273,6 @@ namespace EpicGames.UHT.Types
 		{
 			property.AppendObjectHashes(builder, builder.Length, context);
 			return builder;
-		}
-
-		/// <summary>
-		/// Append the getter wrapper name
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="property">Property in question</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendPropertyGetterWrapperName(this StringBuilder builder, UhtProperty property)
-		{
-			return builder.Append("Get").Append(property.SourceName).Append("_WrapperImpl");
-		}
-
-		/// <summary>
-		/// Append the setter wrapper name
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="property">Property in question</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendPropertySetterWrapperName(this StringBuilder builder, UhtProperty property)
-		{
-			return builder.Append("Set").Append(property.SourceName).Append("_WrapperImpl");
 		}
 
 		/// <summary>

@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 using EpicGames.UHT.Verse.Types.Properties;
@@ -412,8 +413,7 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 			{
 				// Like UhtVerseProperty.CreateFunctionProperty without a wrapper, the type is the R of TVerseCall<R>, including any
 				// other wrapper such as TNonNullPtr
-				using BorrowStringBuilder borrow = new(StringBuilderCache.Small);
-				string declaration = borrow.StringBuilder.AppendTokens(clone.TypeTokens.GetFullDeclarationTokensWithoutWrapper("TVerseCall")).ToString();
+				string declaration = clone.TypeTokens.GetFullDeclarationTokensWithoutWrapper("TVerseCall").CppText.ToString();
 				clone.TypeTokens = UhtVerseProperty.GatherTypeTokens(wrapper, declaration);
 				clone.PropertyExportFlags &= ~UhtPropertyExportFlags.TVerseCall;
 			}

@@ -118,8 +118,7 @@ static class UhtCodeGeneratorClass
 					using UhtPreprocessorDefine macro = defineFactory.Make(builder, classObj, UhtSuffix.GeneratedBody);
 					builder.Append($"\t{UhtCodeGenerator.DisableDeprecationWarnings} \\\r\n");
 					defineFactory.AppendDefines(builder, classObj, UhtSuffixOutput.Constructor);
-					AppendAccessSpecifier(builder, classObj);
-					builder.Append(" \\\r\n");
+					builder.Append($"{classObj.GeneratedBodyAccessSpecifierText} \\\r\n");
 					builder.Append($"\t{UhtCodeGenerator.EnableDeprecationWarnings} \\\r\n");
 				}
 
@@ -437,7 +436,7 @@ static class UhtCodeGeneratorClass
 						if (property.MacroType == UhtPropertyMacroType.None)
 						{
 							// The full declaration includes wrappers such as TVal, TPtr, and TNonNullPtr, which don't create properties
-							builder.Append('\t').AppendTokens(property.TypeTokens.FullDeclarationTokens).Append($" {property.SourceName}");
+							builder.Append($"\t{property.TypeTokens.FullDeclarationTokens.CppText} {property.SourceName}");
 							if (!String.IsNullOrEmpty(property.ArrayDimensions))
 							{
 								builder.Append($"[{property.ArrayDimensions}]");
@@ -447,11 +446,11 @@ static class UhtCodeGeneratorClass
 							{
 								builder.Append(" : 1");
 							}
-							builder.AppendTokens(property.DefaultValueTokens).Append("; \\\r\n");
+							builder.Append($"{property.DefaultValueTokens.CppText}; \\\r\n");
 						}
 						else
 						{
-							builder.Append($"\t{property.MacroType.MacroName}((").AppendTokens(property.TypeTokens.FullDeclarationTokens).Append($"), {property.SourceName}");
+							builder.Append($"\t{property.MacroType.MacroName}(({property.TypeTokens.FullDeclarationTokens.CppText}), {property.SourceName}");
 							if (property.MacroType.IsArray)
 							{
 								builder.Append($", {property.ArrayDimensions}");
@@ -462,7 +461,7 @@ static class UhtCodeGeneratorClass
 							}
 							else if (property.MacroType.HasInitializer)
 							{
-								builder.Append($", ").AppendTokens(property.DefaultValueTokens);
+								builder.Append($", {property.DefaultValueTokens.CppText}");
 							}
 							builder.Append($"); \\\r\n");
 						}
@@ -484,11 +483,11 @@ static class UhtCodeGeneratorClass
 				{
 					if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound))
 					{
-						builder.Append("static void ").AppendPropertyGetterWrapperName(property).Append("(const void* Object, void* OutValue); \\\r\n");
+						builder.Append($"static void {property.GetterWrapperName}(const void* Object, void* OutValue); \\\r\n");
 					}
 					if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterFound))
 					{
-						builder.Append("static void ").AppendPropertySetterWrapperName(property).Append("(void* Object, const void* InValue); \\\r\n");
+						builder.Append($"static void {property.SetterWrapperName}(void* Object, const void* InValue); \\\r\n");
 					}
 				}
 			}
@@ -840,11 +839,7 @@ static class UhtCodeGeneratorClass
 				.Append(classObj)
 				.Append(", ")
 				.Append(superClass != null ? superClass.SourceName : classObj.SourceName) // UObject passes itself as super to the macro
-				.Append(", COMPILED_IN_FLAGS(")
-				.Append(classObj.ClassFlags.HasAnyFlags(EClassFlags.Abstract) ? "CLASS_Abstract" : "0");
-
-			AppendClassFlags(builder, classObj);
-			builder.Append("), ");
+				.Append($", COMPILED_IN_FLAGS({classObj.CompiledInClassFlags}), ");
 			if (castedClass)
 			{
 				builder
@@ -892,57 +887,6 @@ static class UhtCodeGeneratorClass
 		}
 
 		/// <summary>
-		/// Appends the class flags in the form of CLASS_Something|CLASS_Something which represents all class flags that are set 
-		/// for the specified class which need to be exported as part of the DECLARE_CLASS macro
-		/// </summary>
-		/// <param name="classObj">Class in question</param>
-		/// <returns>Output builder</returns>
-		private StringBuilder AppendClassFlags(UhtClass classObj)
-		{
-			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Transient))
-			{
-				builder.Append(" | CLASS_Transient");
-			}
-			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Optional))
-			{
-				builder.Append(" | CLASS_Optional");
-			}
-			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Partial))
-			{
-				builder.Append(" | CLASS_Partial");
-			}
-			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.DefaultConfig))
-			{
-				builder.Append(" | CLASS_DefaultConfig");
-			}
-			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.GlobalUserConfig))
-			{
-				builder.Append(" | CLASS_GlobalUserConfig");
-			}
-			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.ProjectUserConfig))
-			{
-				builder.Append(" | CLASS_ProjectUserConfig");
-			}
-			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.PerPlatformConfig))
-			{
-				builder.Append(" | CLASS_PerPlatformConfig");
-			}
-			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Config))
-			{
-				builder.Append(" | CLASS_Config");
-			}
-			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
-			{
-				builder.Append(" | CLASS_Interface");
-			}
-			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Deprecated))
-			{
-				builder.Append(" | CLASS_Deprecated");
-			}
-			return builder;
-		}
-
-		/// <summary>
 		/// Appends preprocessor string to emit GENERATED_U*_BODY() macro is deprecated.
 		/// </summary>
 		/// <param name="macroName">Name of the macro to deprecate</param>
@@ -952,26 +896,6 @@ static class UhtCodeGeneratorClass
 		{
 			// Deprecation warning is disabled right now. After people get familiar with the new macro it should be re-enabled.
 			//Builder.Append("EMIT_DEPRECATED_WARNING_MESSAGE(\"").Append(MacroName).Append("() macro is deprecated. Please use GENERATED_BODY() macro instead.\") \\\r\n");
-			return builder;
-		}
-
-		private StringBuilder AppendAccessSpecifier(UhtClass classObj)
-		{
-			switch (classObj.GeneratedBodyAccessSpecifier)
-			{
-				case UhtAccessSpecifier.Public:
-					builder.Append("public:");
-					break;
-				case UhtAccessSpecifier.Private:
-					builder.Append("private:");
-					break;
-				case UhtAccessSpecifier.Protected:
-					builder.Append("protected:");
-					break;
-				default:
-					builder.Append("static_assert(false, \"Unknown access specifier for GENERATED_BODY() macro in class ").Append(classObj.EngineName).Append(".\");");
-					break;
-			}
 			return builder;
 		}
 
@@ -1142,8 +1066,7 @@ static class UhtCodeGeneratorClass
 				}
 				else
 				{
-					AppendAccessSpecifier(builder, classObj);
-					builder.Append(" \\\r\n");
+					builder.Append($"{classObj.GeneratedBodyAccessSpecifierText} \\\r\n");
 				}
 				builder.Append(UhtCodeGenerator.EnableDeprecationWarnings).Append(" \\\r\n");
 				session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.GeneratedMacro);
@@ -1268,7 +1191,7 @@ static class UhtCodeGeneratorClass
 			{
 				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound))
 				{
-					builder.Append("void ").Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::").AppendPropertyGetterWrapperName(property).Append("(const void* Object, void* OutValue)\r\n");
+					builder.Append($"void {classObj.FullyQualifiedSourceName}::{property.GetterWrapperName}(const void* Object, void* OutValue)\r\n");
 					builder.Append("{\r\n");
 					using (UhtPreprocessorConditionalBlock blockEmitter = new(builder, property.DefineScope))
 					{
@@ -1332,7 +1255,7 @@ static class UhtCodeGeneratorClass
 				}
 				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterFound))
 				{
-					builder.Append("void ").Append(classObj.Namespace.FullSourceName).Append(classObj.SourceName).Append("::").AppendPropertySetterWrapperName(property).Append("(void* Object, const void* InValue)\r\n");
+					builder.Append($"void {classObj.FullyQualifiedSourceName}::{property.SetterWrapperName}(void* Object, const void* InValue)\r\n");
 					builder.Append("{\r\n");
 					using (UhtPreprocessorConditionalBlock blockEmitter = new(builder, property.DefineScope))
 					{
@@ -1883,7 +1806,7 @@ static class UhtCodeGeneratorClass
 							{
 								foreach (UhtProperty property in sparseStruct.Properties)
 								{
-									hashBuilder.AppendTokens(property.TypeTokens.DeclarationTokens).Append(' ').Append(property.SourceName).Append("\r\n");
+									hashBuilder.Append($"{property.TypeTokens.DeclarationTokens.CppText} {property.SourceName}\r\n");
 								}
 							}
 						}
