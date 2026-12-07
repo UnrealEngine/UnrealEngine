@@ -109,20 +109,39 @@ void FDefinitionReferenceVisitor::VisitElement(CAstNode& AstNode)
 		}
 		break;
 
+	// An override is a use of the definition it overrides: removing that definition breaks the override.
+	// The walk only needs the CDefinition, so the overridden definition is read through CDefinition rather
+	// than the typed accessors of CFunction and CDataDefinition, which only add a checked cast.
+	case EAstNodeType::Definition_Function:
+	{
+		const CDefinition& Function = *static_cast<const CExprFunctionDefinition&>(AstNode)._Function;
+		if (const CDefinition* Overridden = Function.GetOverriddenDefinition())
+		{
+			OnReference(*Overridden);
+		}
+		break;
+	}
+	case EAstNodeType::Definition_Data:
+	{
+		const CDefinition& Data = *static_cast<const CExprDataDefinition&>(AstNode)._DataMember;
+		if (const CDefinition* Overridden = Data.GetOverriddenDefinition())
+		{
+			OnReference(*Overridden);
+		}
+		break;
+	}
 	// Identifier kinds we deliberately skip (no useful definition to record uses of).
 	case EAstNodeType::Identifier_Unresolved:
 	case EAstNodeType::Identifier_TypeVariable:
 	case EAstNodeType::Identifier_Self:
 	case EAstNodeType::Identifier_Local:
 	case EAstNodeType::Identifier_BuiltInMacro:
-	// Definitions are declaration sites, not uses.
+	// Other definitions are declaration sites, not uses.
 	case EAstNodeType::Definition:
 	case EAstNodeType::Definition_Module:
 	case EAstNodeType::Definition_Enum:
 	case EAstNodeType::Definition_Class:
-	case EAstNodeType::Definition_Data:
 	case EAstNodeType::Definition_IterationPair:
-	case EAstNodeType::Definition_Function:
 	case EAstNodeType::Definition_TypeAlias:
 	case EAstNodeType::Definition_Where:
 	case EAstNodeType::Definition_Var:
