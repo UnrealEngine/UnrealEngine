@@ -8,6 +8,7 @@
 #include "DSP/EnvelopeFollower.h"
 #include "HAL/Platform.h"
 #include "MetasoundDataReference.h"
+#include "MetasoundPrimitives.h"
 
 #define UE_API METASOUNDFRONTEND_API
 

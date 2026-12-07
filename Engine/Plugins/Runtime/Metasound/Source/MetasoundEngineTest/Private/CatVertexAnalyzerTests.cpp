@@ -398,7 +398,11 @@ TEST_CLASS_WITH_TAGS(
 		}
 
 		const Audio::FAudioBufferTable* const Table = Generator->GetBufferTable();
-		ASSERT_THAT(IsTrue(Table != nullptr, TEXT("the generator has a buffer table")));
+		if (Table == nullptr)
+		{
+			ASSERT_FAIL(TEXT("the generator has a buffer table"));
+		}
+
 		ASSERT_THAT(AreEqual(Table->GetNumClones(), 0, TEXT("no write had to copy a shared row")));
 	}
 
