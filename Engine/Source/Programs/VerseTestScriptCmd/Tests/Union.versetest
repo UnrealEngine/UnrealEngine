@@ -954,6 +954,25 @@ assert_semantic_error(3532):
             u.SN(X : string, X : int) =>
             _ =>
 
+# An unknown identifier in a binding's block type is an error
+assert_semantic_error(3506):
+    u := union{ A : int }
+    F(X:u):int =
+        case(X):
+            u.A(P:block{Missing}) => P
+
+assert_semantic_error(3506):
+    u := union{ A : tuple(int, int) }
+    F(X:u):int =
+        case(X):
+            u.A(Q:int, P:block{Missing}) => P
+
+assert_semantic_error(3506):
+    u := union{ A : ?int }
+    F(X:u):?int =
+        case(X):
+            u.A(P:?block{Missing}) => P
+
 # Bind-and-match: X := 9 binds the payload and constrains it to 9
 assert:
     var Res : int = 0

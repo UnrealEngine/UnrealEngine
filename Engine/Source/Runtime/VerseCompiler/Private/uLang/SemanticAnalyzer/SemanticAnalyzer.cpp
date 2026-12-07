@@ -17580,7 +17580,8 @@ private:
                         SExprCtx::Default().WithResultIsUsedAsType()))
                 {
                     STypeTypes TypeTypes = GetTypeTypes(*AnalyzedType);
-                    if (TypeTypes._PositiveType){ BoundType = TypeTypes._PositiveType;}
+                    // An ill-formed annotation's type can be owned by an error node inside `AnalyzedType`, which is freed below.
+                    if (TypeTypes._PositiveType && !SemanticTypeUtils::IsUnknownType(TypeTypes._PositiveType)){ BoundType = TypeTypes._PositiveType;}
                 }
             }
             Binding->SetType(BoundType);
