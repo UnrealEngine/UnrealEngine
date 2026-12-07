@@ -274,10 +274,10 @@ bool FRL5ModuleTheLegacyLibrariesAreTheWin64EditorsAlone::RunTest(const FString&
 	for (const TCHAR* Name : {TEXT("DNACalib2"), TEXT("GeneSplicer")})
 	{
 		const FPluginReferenceDescriptor* Reference = FindPlugin(Name);
-		TestTrue(*FString::Printf(TEXT("%s is enabled for the Win64 editor alone"), Name), Reference != nullptr && Reference->bEnabled && IsWin64Alone(Reference->PlatformAllowList) && Reference->TargetAllowList.Num() == 1 && Reference->TargetAllowList[0] == EBuildTargetType::Editor);
+		TestTrue(*FString::Printf(TEXT("%s is enabled for the Win64 editor alone"), Name), Reference != nullptr && Reference->bEnabled && IsWin64Alone(Reference->GetPlatformAllowList()) && Reference->GetTargetAllowList().Num() == 1 && Reference->GetTargetAllowList()[0] == EBuildTargetType::Editor);
 	}
 	const FPluginReferenceDescriptor* RigLogic = FindPlugin(TEXT("RigLogic"));
-	TestTrue(TEXT("RigLogic is enabled for every target"), RigLogic != nullptr && RigLogic->bEnabled && RigLogic->PlatformAllowList.IsEmpty() && RigLogic->TargetAllowList.IsEmpty());
+	TestTrue(TEXT("RigLogic is enabled for every target"), RigLogic != nullptr && RigLogic->bEnabled && RigLogic->GetPlatformAllowList().IsEmpty() && RigLogic->GetTargetAllowList().IsEmpty());
 	const FModuleDescriptor* Converter = FindModule(TEXT("DNA3Converter"));
 	TestTrue(TEXT("the converter's module is the Win64 editor's"), Converter != nullptr && Converter->Type == EHostType::Editor && IsWin64Alone(Converter->PlatformAllowList));
 	const FModuleDescriptor* Editor = FindModule(TEXT("DNA3Editor"));

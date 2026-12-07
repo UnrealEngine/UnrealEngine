@@ -781,7 +781,7 @@ void FPluginToolsetSpec::Define()
 			FPluginDescriptor TestDescriptor;
 			TestDescriptor.Plugins.Emplace(TEXT("ToolsetRegistry"), true);
 			TestDescriptor.Plugins.Emplace(TEXT("PluginUtils"), false);
-			TestDescriptor.Plugins.Emplace_GetRef(TEXT("PluginToolset"), true).PlatformDenyList.Add(FPlatformMisc::GetUBTPlatform());
+			TestDescriptor.Plugins.Emplace_GetRef(TEXT("PluginToolset"), true).SetPlatformDenyList(TArray<FString>{ FPlatformMisc::GetUBTPlatform() });
 			TestDescriptor.Plugins.Emplace(TEXT("NonexistentXYZ12345"), true);
 			if (!TestTrue(TEXT("Test descriptor written"), TestDescriptor.Save(TestDescriptorFileName, FailReason)))
 			{
@@ -1176,7 +1176,7 @@ void FPluginToolsetSpec::Define()
 			FText FailReason;
 			FPluginDescriptor TestDescriptor;
 			FPluginReferenceDescriptor& Restricted = TestDescriptor.Plugins.Emplace_GetRef(TEXT("DataflowCore"), true);
-			Restricted.PlatformAllowList.Add(TEXT("Win64"));
+			Restricted.SetPlatformAllowList(TArray<FString>{ TEXT("Win64") });
 			if (!TestTrue(TEXT("Test descriptor written"), TestDescriptor.Save(TestDescriptorFileName, FailReason)))
 			{
 				ExceptionHandler.Reset();
@@ -1231,7 +1231,7 @@ void FPluginToolsetSpec::Define()
 				const FPluginReferenceDescriptor* SavedRestricted = SavedDescriptor.Plugins.FindByPredicate(
 					[](const FPluginReferenceDescriptor& Ref) { return Ref.Name == TEXT("DataflowCore"); });
 				TestTrue(TEXT("Activate saved to the .uplugin"), SavedRestricted && SavedRestricted->bActivate);
-				TestTrue(TEXT("Platform allow list kept"), SavedRestricted && SavedRestricted->PlatformAllowList == TArray<FString>{ TEXT("Win64") });
+				TestTrue(TEXT("Platform allow list kept"), SavedRestricted && SavedRestricted->GetPlatformAllowList() == TArray<FString>{ TEXT("Win64") });
 			}
 
 			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
