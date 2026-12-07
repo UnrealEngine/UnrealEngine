@@ -318,8 +318,8 @@ namespace UE::Renderer::TemporalUpscaler::ViewModes
 
 				// Defined by TemporalSuperResolution.cpp: >= 0 = one visualization, -1 = overview with the show flag, -2 = overview,
 				// -3 = reprojection field overview.
-				static const IConsoleVariable* CVarTSRVisualize = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TSR.Visualize"));
-				const int32 TSRVisualize = CVarTSRVisualize ? FMath::Clamp(CVarTSRVisualize->GetInt(), -3, int32(EVisualization::MAX) - 1) : -1;
+				static const IConsoleVariable* TSRVisualizeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TSR.Visualize"));
+				const int32 TSRVisualize = TSRVisualizeCVar ? FMath::Clamp(TSRVisualizeCVar->GetInt(), -3, int32(EVisualization::MAX) - 1) : -1;
 
 				// Only TSR answers its visualizations' requests.
 				const bool bAnyViewUsesTSR = Algo::AnyOf(Renderer.Views, [](const FViewInfo& View) { return GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR; });
