@@ -809,6 +809,22 @@ TArray<UMovieGraphPin*> UMovieGraphNode::EvaluatePinsToFollow(FMovieGraphEvaluat
 	return PinsToFollow;
 }
 
+bool UMovieGraphNode::ResolveExposedPinValue(const FName& InPinName, const FMovieGraphEvaluationContext& InEvaluationContext, FString& OutResolvedValue) const
+{
+	// Only the pin of an exposed property is resolved. A pin that a node type follows in its own way can't be resolved like this:
+	// following a Branch node's Condition pin from the node itself never ends.
+	const bool bIsExposedProperty = GetExposedProperties().ContainsByPredicate([&InPinName](const FMovieGraphPropertyInfo& ExposedInfo)
+	{
+		return ExposedInfo.Name == InPinName;
+	});
+	if (!bIsExposedProperty)
+	{
+		return false;
+	}
+
+	return UE::MovieGraph::ResolveExposedPinValue(this, InPinName, InEvaluationContext, OutResolvedValue);
+}
+
 void UMovieGraphNode::CreateNewGuid()
 {
 	Guid = FGuid::NewGuid();

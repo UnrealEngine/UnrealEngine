@@ -72,7 +72,6 @@ public:
 	// ~UMovieGraphSettingNode Interface
 
 	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
-	UE_API virtual void ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext) override;
 
 protected:
 	// UMovieGraphRenderPassNode Interface
@@ -82,6 +81,11 @@ protected:
 	// UMovieGraphCoreRenderPassNode Interface
 	UE_API virtual EViewModeIndex GetViewModeIndex() const override;
 	// ~UMovieGraphCoreRenderPassNode Interface
+
+	// UMovieGraphImagePassBaseNode Interface
+	UE_API virtual TArray<FMoviePipelinePostProcessPass>* GetMutablePostProcessMaterials(bool& bOutIsOverridden) override;
+	UE_API virtual FName GetReplacePostProcessMaterialsPropertyName() const override;
+	// ~UMovieGraphImagePassBaseNode Interface
 
 public:
 
@@ -141,6 +145,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_AdditionalPostProcessMaterials : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bReplacePostProcessMaterials : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_bEnableHighResolutionTiling : 1;
@@ -268,9 +275,24 @@ public:
 
 	/**
 	* An array of additional post-processing materials to run after the frame is rendered. Using this feature may add a notable amount of render time.
+	*
+	* By default, these replace the post-process materials from upstream Path Traced Renderer nodes and from the Globals branch. Turn off
+	* Replace Post Process Materials (under Advanced) to add them to the upstream ones instead.
+	*
+	* Each property of a named entry can be exposed as a pin, so that a variable can turn the pass on and off or change its material.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Post Process Materials", meta=(EditCondition="bOverride_AdditionalPostProcessMaterials"))
 	TArray<FMoviePipelinePostProcessPass> AdditionalPostProcessMaterials;
+
+	/**
+	 * If on, the Additional Post Process Materials of this node replace the post-process materials from upstream Path Traced Renderer nodes and
+	 * from the Globals branch. If off, they are added to them: each enabled entry adds its pass, in place of an upstream pass that has the
+	 * same name, and an entry that is not enabled does nothing.
+	 *
+	 * This only has an effect on a node that sets Additional Post Process Materials.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Post Process Materials", meta=(EditCondition="bOverride_bReplacePostProcessMaterials"))
+	bool bReplacePostProcessMaterials = true;
 
 	/**
 	* If true, the render will be done using a "tiled" render, which can overcome size limitations of GPUs but comes with a significant number

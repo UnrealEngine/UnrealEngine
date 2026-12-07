@@ -61,6 +61,10 @@ namespace UE::MovieGraph
 		using FSubgraphStack = TArray<TObjectPtr<const UMovieGraphSubgraphNode>>;
 		TArray<TPair<UMovieGraphPin*, FSubgraphStack>> ConnectionPath;
 
+		// Every pin that was followed, along with the subgraph stack that was in effect when it was reached. A cycle can go through pins
+		// that are not in ConnectionPath: eg, a Branch node says to follow its own input pin, whichever pin of the node is followed.
+		TArray<TPair<UMovieGraphPin*, FSubgraphStack>> FollowedPins;
+
 		// Iterate up the connection chain and find all pins which might have a value that can be resolved.
 		FMovieGraphEvaluationContext ValueConnectionContext;
 		ValueConnectionContext.PinBeingFollowed = InFromPin;
@@ -76,7 +80,7 @@ namespace UE::MovieGraph
 				break;
 			}
 
-			if (ConnectionPath.ContainsByPredicate([ConnectedValuePin, &ValueConnectionContext](const TPair<UMovieGraphPin*, FSubgraphStack>& InEntry)
+			if (FollowedPins.ContainsByPredicate([ConnectedValuePin, &ValueConnectionContext](const TPair<UMovieGraphPin*, FSubgraphStack>& InEntry)
 			{
 				return (InEntry.Key == ConnectedValuePin) && (InEntry.Value == ValueConnectionContext.SubgraphStack);
 			}))
@@ -86,6 +90,8 @@ namespace UE::MovieGraph
 					*ConnectedValuePin->Properties.Label.ToString(), *InFromPin->Node->GetName());
 				return false;
 			}
+
+			FollowedPins.Emplace(ConnectedValuePin, ValueConnectionContext.SubgraphStack);
 
 			// For the connected value to be used, the types must be compatible and the node the value is originating from must be enabled.
 			// Only output pins provide values; an input pin on the path (eg, a subgraph node's input) is only passed through, and resolving it

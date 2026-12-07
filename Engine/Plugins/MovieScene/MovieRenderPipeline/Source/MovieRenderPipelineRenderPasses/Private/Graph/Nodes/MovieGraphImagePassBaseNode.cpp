@@ -2,6 +2,7 @@
 
 #include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
 
+#include "Graph/MovieGraphPostProcessMaterialUtils.h"
 #include "Graph/MovieGraphRenderLayerSubsystem.h" 
 #include "MoviePipelineQueue.h"
 #include "RenderingThread.h"
@@ -192,3 +193,80 @@ void UMovieGraphImagePassBaseNode::AddReferencedObjects(UObject* InThis, FRefere
 		Instance->AddReferencedObjects(Collector);
 	}
 }
+
+TArray<FMovieGraphPropertyInfo> UMovieGraphImagePassBaseNode::GetOverrideablePropertyInfo() const
+{
+	TArray<FMovieGraphPropertyInfo> PropertyInfo = Super::GetOverrideablePropertyInfo();
+	UE::MovieGraph::Private::FPostProcessMaterialUtils::AppendOverrideablePropertyInfo(*this, PropertyInfo);
+	return PropertyInfo;
+}
+
+bool UMovieGraphImagePassBaseNode::GetCustomPromotionDefaultValue(const FMovieGraphPropertyInfo& InPropertyInfo, FString& OutSerializedValue) const
+{
+	return UE::MovieGraph::Private::FPostProcessMaterialUtils::GetPromotionDefaultValue(*this, InPropertyInfo, OutSerializedValue)
+		|| Super::GetCustomPromotionDefaultValue(InPropertyInfo, OutSerializedValue);
+}
+
+void UMovieGraphImagePassBaseNode::ApplyExposedSubObjectPropertiesForFlattening(UMovieGraphSettingNode* InFlattenedNode, const FMovieGraphEvaluationContext& InEvaluationContext) const
+{
+	Super::ApplyExposedSubObjectPropertiesForFlattening(InFlattenedNode, InEvaluationContext);
+
+	UMovieGraphImagePassBaseNode* FlattenedNode = CastChecked<UMovieGraphImagePassBaseNode>(InFlattenedNode);
+	UE::MovieGraph::Private::FPostProcessMaterialUtils::CollectEntriesForFlattening(*this, *FlattenedNode, InEvaluationContext);
+}
+
+void UMovieGraphImagePassBaseNode::PostFlatten()
+{
+	Super::PostFlatten();
+
+	UE::MovieGraph::Private::FPostProcessMaterialUtils::BuildFlattenedPasses(*this);
+}
+
+void UMovieGraphImagePassBaseNode::ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext)
+{
+	Super::ResolveTokenContainingProperties(ResolveFunc, InContext);
+
+	UE::MovieGraph::Private::FPostProcessMaterialUtils::ResolvePassNames(*this, ResolveFunc);
+}
+
+FName UMovieGraphImagePassBaseNode::GetPostProcessMaterialPinName(const FString& InPassName, const FName& InPropertyName)
+{
+	return UE::MovieGraph::Private::FPostProcessMaterialUtils::GetPinName(InPassName, InPropertyName, __FUNCTION__);
+}
+
+FName UMovieGraphImagePassBaseNode::GetPostProcessMaterialPinNameIfPromotable(FStringView InPassName, const FProperty* InProperty)
+{
+	return UE::MovieGraph::Private::FPostProcessMaterialUtils::GetPinNameIfPromotable(InPassName, InProperty);
+}
+
+FString UMovieGraphImagePassBaseNode::GetPostProcessMaterialPassName(const FMoviePipelinePostProcessPass& InPass)
+{
+	return UE::MovieGraph::Private::FPostProcessMaterialUtils::GetPassName(InPass);
+}
+
+TArray<FMoviePipelinePostProcessPass>* UMovieGraphImagePassBaseNode::GetMutablePostProcessMaterials(bool& bOutIsOverridden)
+{
+	bOutIsOverridden = false;
+	return nullptr;
+}
+
+FName UMovieGraphImagePassBaseNode::GetReplacePostProcessMaterialsPropertyName() const
+{
+	return NAME_None;
+}
+
+#if WITH_EDITOR
+void UMovieGraphImagePassBaseNode::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	UE::MovieGraph::Private::FPostProcessMaterialUtils::SavePassNamesBeforeChange(*this);
+}
+
+void UMovieGraphImagePassBaseNode::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	UE::MovieGraph::Private::FPostProcessMaterialUtils::UpdatePinsAfterChange(*this, PropertyChangedEvent);
+}
+#endif // WITH_EDITOR

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Nodes/MovieGraphDeferredPassNode.h"
 
@@ -49,7 +49,7 @@ void UMovieGraphDeferredRenderPassNode::SetupImpl(const FMovieGraphRenderPassSet
 		TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> RendererInstance;
 		FName WinningFactory;
 
-		// Query registered factories — first non-null result wins
+		// Query registered factories - first non-null result wins
 		{
 			FScopeLock Lock(&PassInstanceFactoriesCS);
 
@@ -237,16 +237,6 @@ void UMovieGraphDeferredRenderPassNode::UpdateTelemetry(FMoviePipelineShotRender
 	InTelemetry->bUsesPageToSystemMemory |= bPageToSystemMemory;
 }
 
-void UMovieGraphDeferredRenderPassNode::ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext)
-{
-	Super::ResolveTokenContainingProperties(ResolveFunc, InContext);
-
-	for (FMoviePipelinePostProcessPass& PostProcessPass : AdditionalPostProcessMaterials)
-	{
-		ResolveFunc(PostProcessPass.Name);
-	}
-}
-
 #if WITH_EDITOR
 FText UMovieGraphDeferredRenderPassNode::GetNodeTitle(const bool bGetDescriptive) const
 {
@@ -305,4 +295,15 @@ bool UMovieGraphDeferredRenderPassNode::GetAllowOCIO() const
 EAntiAliasingMethod UMovieGraphDeferredRenderPassNode::GetAntiAliasingMethod() const
 {
 	return AntiAliasingMethod;
+}
+
+TArray<FMoviePipelinePostProcessPass>* UMovieGraphDeferredRenderPassNode::GetMutablePostProcessMaterials(bool& bOutIsOverridden)
+{
+	bOutIsOverridden = bOverride_AdditionalPostProcessMaterials;
+	return &AdditionalPostProcessMaterials;
+}
+
+FName UMovieGraphDeferredRenderPassNode::GetReplacePostProcessMaterialsPropertyName() const
+{
+	return GET_MEMBER_NAME_CHECKED(UMovieGraphDeferredRenderPassNode, bReplacePostProcessMaterials);
 }

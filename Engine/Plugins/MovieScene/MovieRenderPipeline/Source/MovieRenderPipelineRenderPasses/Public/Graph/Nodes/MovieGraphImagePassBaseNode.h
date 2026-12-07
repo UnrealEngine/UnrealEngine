@@ -17,6 +17,11 @@ struct FMovieGraphRenderPassSetupData;
 struct FMovieGraphTimeStepData;
 struct FMoviePipelineEndShotRenderTelemetryContext;
 
+namespace UE::MovieGraph::Private
+{
+	struct FPostProcessMaterialUtils;
+}
+
 /**
 * The UMovieGraphImagePassBaseNode is an abstract base-class for render nodes that wish to create
 * renders of the 3d scene. You are not required to inherit from this node (can inherit from
@@ -31,6 +36,38 @@ public:
 	UE_API UMovieGraphImagePassBaseNode();
 
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
+	//~ Begin UMovieGraphNode interface
+	UE_API virtual TArray<FMovieGraphPropertyInfo> GetOverrideablePropertyInfo() const override;
+	UE_API virtual bool GetCustomPromotionDefaultValue(const FMovieGraphPropertyInfo& InPropertyInfo, FString& OutSerializedValue) const override;
+	//~ End UMovieGraphNode interface
+
+	//~ Begin UMovieGraphSettingNode interface
+	UE_API virtual void ApplyExposedSubObjectPropertiesForFlattening(UMovieGraphSettingNode* InFlattenedNode, const FMovieGraphEvaluationContext& InEvaluationContext) const override;
+	UE_API virtual void PostFlatten() override;
+	UE_API virtual void ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext) override;
+	//~ End UMovieGraphSettingNode interface
+
+#if WITH_EDITOR
+	//~ Begin UObject interface
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~ End UObject interface
+#endif
+
+	/**
+	 * Gets the name used to promote/expose one property of a post-process material pass as a pin (eg, with PromotePropertyToPin()), so
+	 * that a variable can drive it. InPassName is the name of an entry in a node's Additional Post Process Materials: its Name, or the
+	 * name of its material if its Name is empty. InPropertyName is the C++ name of the pass property (eg, "bEnabled" or "Material");
+	 * Name and Operators can't be promoted.
+	 *
+	 * The name has the form "PostProcessMaterial_{PassName}_{PropertyName}", and pass names are not case-sensitive. The pin can only be
+	 * promoted on a node that overrides Additional Post Process Materials and has an entry with that name.
+	 *
+	 * Python scripting: if the property can be promoted, returns the pin name; otherwise, raises an error.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	static UE_API FName GetPostProcessMaterialPinName(const FString& InPassName, const FName& InPropertyName);
 		
 	/** Gets the view mode index that should be active for this renderer. */
 	UE_API virtual EViewModeIndex GetViewModeIndex() const;
@@ -141,6 +178,22 @@ protected:
 	virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const { return nullptr; }
 
 	/**
+	 * Gets this node's post-process material passes (the ones that GetAdditionalPostProcessMaterials() returns), and whether the node
+	 * overrides them. A node type that returns its passes here can expose the properties of each pass as pins, and can have its passes
+	 * added to the passes of upstream nodes when the graph is flattened (see GetReplacePostProcessMaterialsPropertyName()). Returns
+	 * nullptr by default, which means the node type has no passes.
+	 */
+	UE_API virtual TArray<FMoviePipelinePostProcessPass>* GetMutablePostProcessMaterials(bool& bOutIsOverridden);
+
+	/**
+	 * Gets the name of the bool property that decides whether this node's passes replace the passes from upstream nodes (if it is true)
+	 * or are added to them. The property is set like the other properties of a node (it is overridden, or a value is supplied to its
+	 * pin), so it needs a bOverride_ property. Only called for a node type that returns its passes from GetMutablePostProcessMaterials().
+	 * Returns None by default, which means the passes of the node type always replace the upstream ones.
+	 */
+	UE_API virtual FName GetReplacePostProcessMaterialsPropertyName() const;
+
+	/**
 	 * Called once per pass instance, immediately after the render layer modifiers are activated and
 	 * immediately before the instance's Render() is invoked. Override to insert per-layer setup.
 	 * Does nothing by default.
@@ -159,6 +212,47 @@ protected:
 		const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
 		const FMovieGraphTraversalContext& InFrameTraversalContext,
 		const FMovieGraphTimeStepData& InTimeData) {}
+
+private:
+	// The post-process material passes of a node are handled by these utilities, which are private to this module
+	friend struct UE::MovieGraph::Private::FPostProcessMaterialUtils;
+
+	// The details customization of a pass locks the rows of the properties that pins drive, so it needs the names of their pins
+	friend class FMovieGraphPostProcessPassCustomization;
+
+	/**
+	 * Gets the pin name for InProperty (a property of FMoviePipelinePostProcessPass) of the pass named InPassName, or NAME_None if it
+	 * can't be promoted. Unlike GetPostProcessMaterialPinName(), no error is reported.
+	 */
+	static UE_API FName GetPostProcessMaterialPinNameIfPromotable(FStringView InPassName, const FProperty* InProperty);
+
+	/**
+	 * Gets the name that identifies a post-process material pass: its Name, or the name of its material if its Name is empty (the name
+	 * of the material itself, which is not the name of its asset for a material that is inside one).
+	 */
+	static UE_API FString GetPostProcessMaterialPassName(const FMoviePipelinePostProcessPass& InPass);
+
+	/**
+	 * On a flattened node, the entries collected from the nodes that were merged into it, in the order they are added (upstream nodes
+	 * first). PostFlatten() builds the node's passes from them. ResolveTokenContainingProperties() builds them again once the tokens in
+	 * the names of the entries are resolved, and empties this.
+	 */
+	UPROPERTY(Transient)
+	TArray<FMoviePipelinePostProcessPass> PendingPostProcessMaterials;
+
+	/**
+	 * The number of entries that each node contributed to PendingPostProcessMaterials, in the same order. It is empty if no node
+	 * contributed its entries (a node can contribute an empty array).
+	 */
+	TArray<int32> PendingPostProcessMaterialCounts;
+
+	/** Whether a node that replaces the passes from upstream nodes contributed its entries, so the nodes upstream of it contribute none. */
+	bool bArePendingPostProcessMaterialsComplete = false;
+
+#if WITH_EDITOR
+	/** The names of this node's passes before the property change that is in progress, used to find the passes that the change renames. */
+	TArray<FString> PostProcessMaterialNamesBeforeChange;
+#endif
 };
 
 #undef UE_API

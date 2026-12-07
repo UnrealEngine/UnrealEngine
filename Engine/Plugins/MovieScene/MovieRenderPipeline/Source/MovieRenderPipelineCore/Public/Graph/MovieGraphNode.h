@@ -272,6 +272,16 @@ public:
 	MOVIERENDERPIPELINECORE_API virtual TArray<UMovieGraphPin*> EvaluatePinsToFollow(FMovieGraphEvaluationContext& InContext) const;
 
 	/**
+	 * Resolves the value supplied to the pin of this node's exposed property named InPinName, by following the pin's connection. Provides
+	 * the value's serialized representation in OutResolvedValue. Returns false if the node has no exposed property with that name, its pin
+	 * is not connected, or its value can't be resolved.
+	 *
+	 * Graph flattening resolves the pins of properties that live directly on a node. This is for nodes that resolve other exposed pins
+	 * themselves (see UMovieGraphSettingNode::ApplyExposedSubObjectPropertiesForFlattening()).
+	 */
+	MOVIERENDERPIPELINECORE_API bool ResolveExposedPinValue(const FName& InPinName, const FMovieGraphEvaluationContext& InEvaluationContext, FString& OutResolvedValue) const;
+
+	/**
 	* When a non-branch pin type is being evaluated on a node, the calling node will ask this node
 	* for the value connected to the given pin name. For example, a Branch node will call this
 	* function on whatever node is connected to the Conditional pin, and then will try to get a 

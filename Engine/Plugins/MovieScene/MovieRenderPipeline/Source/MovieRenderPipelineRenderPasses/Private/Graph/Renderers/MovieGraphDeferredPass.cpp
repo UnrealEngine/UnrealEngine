@@ -6,6 +6,7 @@
 #include "Graph/MovieGraphDefaultRenderer.h"
 #include "Graph/MovieGraphImageOperators.h"
 #include "Graph/MovieGraphPipeline.h"
+#include "Graph/MovieGraphPostProcessMaterialUtils.h"
 #include "Graph/MovieGraphRenderLayerSubsystem.h"
 #include "Graph/Nodes/MovieGraphApplyViewportLookNode.h"
 #include "Graph/Nodes/MovieGraphCameraNode.h"
@@ -510,6 +511,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 	DefaultRenderer::FRenderTargetInitParams RenderTargetInitParams = GetRenderTargetInitParams(InTimeData, BackbufferResolution);
 
 	const bool bRenderAdditionalPostProcessMaterials = ShouldRenderAdditionalPostProcessMaterials();
+	bool bHasCheckedPostProcessMaterials = false;
 
 	for (int32 TileY = 0; TileY < TileCount.Y; TileY++)
 	{
@@ -642,6 +644,34 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 
 				if (UMovieGraphImagePassBaseNode* ParentNode = bRenderAdditionalPostProcessMaterials ? GetParentNode(InFrameTraversalContext.Time.EvaluatedConfig) : nullptr)
 				{
+					// The output merger can't finish a frame that has two outputs it can't tell apart, or a pass whose material's image is
+					// given to another pass, so the render is stopped. The passes are checked here because only this pass knows which
+					// outputs it writes, and only for a kept sample of a frame that is written. No frame is written for a sample that is
+					// not kept, or for a cool-down frame (the Path Traced Renderer keeps its samples on those), and the tokens in the
+					// names of the passes can have other values on those frames.
+					const bool bIsOutputFrame = InFrameTraversalContext.Shot->ShotInfo.State == EMovieRenderShotState::Rendering;
+					if (bRenderPass && bIsOutputFrame && !bHasCheckedPostProcessMaterials)
+					{
+						bHasCheckedPostProcessMaterials = true;
+
+						const TArray<FMoviePipelinePostProcessPass> AdditionalPasses = ParentNode->GetAdditionalPostProcessMaterials();
+						const FStringView BeautyOutputName = bWriteBeautyPassToDisk ? FStringView(RenderDataIdentifier.SubResourceName) : FStringView();
+
+						TArray<FString> Conflicts;
+						if (UE::MovieGraph::Private::FindPostProcessMaterialConflicts(AdditionalPasses, BeautyOutputName, Conflicts))
+						{
+							for (const FString& Conflict : Conflicts)
+							{
+								UE_LOGF(LogMovieRenderPipeline, Error, "Renderer: %ls Layer: %ls Camera: %ls: %ls",
+									*RenderDataIdentifier.RendererName, *RenderDataIdentifier.LayerName, *RenderDataIdentifier.CameraName, *Conflict);
+							}
+
+							// Nothing from this sample reaches the output merger, which leaves this frame incomplete
+							GraphRenderer->GetOwningGraph()->RequestShutdown(true);
+							return;
+						}
+					}
+
 					TSet<UMaterialInterface*> HighPrecisionMaterials;
 
 					for (const FMoviePipelinePostProcessPass& PostProcessPass : ParentNode->GetAdditionalPostProcessMaterials())

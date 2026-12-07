@@ -287,6 +287,17 @@ bool UMovieGraphPathTracerRenderPassNode::GetEnableHistoryPerTile() const
 	return bAllocateHistoryPerTile;
 }
 
+TArray<FMoviePipelinePostProcessPass>* UMovieGraphPathTracerRenderPassNode::GetMutablePostProcessMaterials(bool& bOutIsOverridden)
+{
+	bOutIsOverridden = bOverride_AdditionalPostProcessMaterials;
+	return &AdditionalPostProcessMaterials;
+}
+
+FName UMovieGraphPathTracerRenderPassNode::GetReplacePostProcessMaterialsPropertyName() const
+{
+	return GET_MEMBER_NAME_CHECKED(UMovieGraphPathTracerRenderPassNode, bReplacePostProcessMaterials);
+}
+
 void UMovieGraphPathTracerRenderPassNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
 	Super::UpdateTelemetry(InTelemetry);
@@ -294,14 +305,4 @@ void UMovieGraphPathTracerRenderPassNode::UpdateTelemetry(FMoviePipelineShotRend
 	InTelemetry->bUsesPathTracer = true;
 	InTelemetry->bUsesPPMs |= Algo::AnyOf(AdditionalPostProcessMaterials, [](const FMoviePipelinePostProcessPass& Pass) { return Pass.bEnabled; });
 	InTelemetry->SpatialSampleCount = FMath::Max(InTelemetry->SpatialSampleCount, SpatialSampleCount);
-}
-
-void UMovieGraphPathTracerRenderPassNode::ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext)
-{
-	Super::ResolveTokenContainingProperties(ResolveFunc, InContext);
-	
-	for (FMoviePipelinePostProcessPass& PostProcessPass : AdditionalPostProcessMaterials)
-	{
-		ResolveFunc(PostProcessPass.Name);
-	}
 }
