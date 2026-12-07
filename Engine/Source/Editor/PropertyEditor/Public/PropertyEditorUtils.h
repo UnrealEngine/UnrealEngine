@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Templates/Function.h"
 #include "UObject/Object.h"
 
 class IPropertyHandle;
@@ -51,6 +52,20 @@ namespace PropertyEditorUtils
 	 * Returns true if an instance of Class can be created without values supplied up front, e.g. by NewObject in the editor.
 	 */
 	PROPERTYEDITOR_API bool CanConstructObjectOfClass(const UClass* Class);
+
+	/**
+	 * Returns the class a value of the class property ClassProperty (a TSubclassOf, a soft class path or a Verse subtype) has to derive from or,
+	 * when the property has a MustImplement interface, implement. Null if ClassProperty isn't a class property.
+	 */
+	PROPERTYEDITOR_API const UClass* GetClassPropertyBaseClass(const FProperty& ClassProperty);
+
+	/**
+	 * Returns a filter for the classes the class property ClassProperty accepts, the same way the class picker filters them: not hidden or
+	 * deprecated, abstract only with AllowAbstract, derived from its meta class, satisfying its MustImplement interface (which, with AllowAbstract,
+	 * includes the interface itself) and its Verse concrete and castable requirements.
+	 * AllowedClasses, DisallowedClasses and GetAllowedClasses metadata aren't applied; callers apply their own access rules.
+	 */
+	PROPERTYEDITOR_API TFunction<bool(const UClass& Class)> MakeClassPropertyFilter(const FProperty& ClassProperty);
 
 	/** 
 	 * Metadata key for specifying that the property editor's class picker should include the root Object 

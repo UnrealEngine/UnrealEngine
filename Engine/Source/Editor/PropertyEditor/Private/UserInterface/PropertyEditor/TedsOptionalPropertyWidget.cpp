@@ -11,6 +11,7 @@
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/VerseClassProperty.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBox.h"
@@ -147,9 +148,13 @@ bool STedsOptionalPropertyWidget::RequiresPickToSet() const
 {
 	// A non-nullable object (e.g. any Verse object) uses null as the optional's unset state, so setting it to a default initialized
 	// value leaves it unset. A value has to be picked instead.
+	// A Verse class (subtype) defaults to None, which isn't a valid Verse subtype value, so it's picked too. A native class can be None, so it
+	// keeps "Set to Value".
 	const FOptionalProperty* OptionalProperty = GetOptionalProperty();
 	const FProperty* ValueProperty = OptionalProperty ? OptionalProperty->GetValueProperty() : nullptr;
-	return ValueProperty && ValueProperty->IsA<FObjectPropertyBase>() && ValueProperty->HasIntrusiveUnsetOptionalState();
+	return ValueProperty
+		&& ((ValueProperty->IsA<FObjectPropertyBase>() && ValueProperty->HasIntrusiveUnsetOptionalState())
+			|| ValueProperty->IsA<FVerseClassProperty>());
 }
 
 TSharedRef<SWidget> STedsOptionalPropertyWidget::MakeSetButton(EOptionalState State)

@@ -6,10 +6,12 @@
 #include "Columns/TedsPropertyNodeColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "PropertyEditorUtils.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
+#include "UObject/VerseClassProperty.h"
 #include "UserInterface/PropertyEditor/TedsBoolPropertyWidget.h"
 #include "UserInterface/PropertyEditor/TedsOptionalPropertyWidget.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -123,6 +125,12 @@ UE::Editor::DataStorage::RowHandle UTedsPropertyEditorFactory::AddRowForProperty
 		if (const UClass* DeclaredClass = GetPropertyDeclaredClass(Property); DeclaredClass && HasVerseAssetType(DataStorage, *DeclaredClass))
 		{
 			DataStorage.ChangeColumns(Scope).AddData(FPropertyVerseAssetColumn{.BaseClass = DeclaredClass}).Commit();
+		}
+
+		// A Verse subtype holds a class rather than an object, so it gets the Verse class value widgets instead of the object ones
+		if (const FVerseClassProperty* VerseClassProperty = CastField<FVerseClassProperty>(&Property))
+		{
+			DataStorage.ChangeColumns(Scope).AddData(FPropertyVerseClassValueColumn{.BaseClass = PropertyEditorUtils::GetClassPropertyBaseClass(*VerseClassProperty)}).Commit();
 		}
 	}
 

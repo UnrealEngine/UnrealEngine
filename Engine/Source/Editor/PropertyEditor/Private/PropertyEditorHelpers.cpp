@@ -39,6 +39,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Engine/Selection.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/VerseClassProperty.h"
 #include "Widgets/SToolTip.h"
 
 #define LOCTEXT_NAMESPACE "PropertyEditor"
@@ -662,6 +663,14 @@ namespace PropertyEditorHelpers
 	{
 		const FString* AllowAbstractString = Property.GetOwnerProperty()->FindMetaData(TEXT("AllowAbstract"));
 		return AllowAbstractString && (AllowAbstractString->IsEmpty() || AllowAbstractString->ToBool());
+	}
+
+	bool SatisfiesVerseClassConstraints(const UClass& Class, const FProperty& Property)
+	{
+		const FVerseClassProperty* VerseClassProperty = CastField<FVerseClassProperty>(&Property);
+		return !VerseClassProperty
+			|| ((!VerseClassProperty->bRequiresConcrete || FVerseClassProperty::StaticIsClassConcrete(&Class))
+				&& (!VerseClassProperty->bRequiresCastable || FVerseClassProperty::StaticIsClassCastable(&Class)));
 	}
 
 	FText GetToolTipText( const FProperty* const Property )

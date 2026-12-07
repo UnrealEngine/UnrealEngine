@@ -4886,7 +4886,8 @@ FPropertyAccess::Result FPropertyHandleObject::SetValueFromFormattedString(const
 			// Check required interface
 			// Only a class path can hold the interface itself; object and interface properties need an implementing object.
 			const bool bAllowInterfaceClass = PropertyEditorHelpers::IsSoftClassPath(NodeProperty) && PropertyEditorHelpers::IsAbstractClassAllowed(*NodeProperty);
-			if (!PropertyEditorHelpers::SatisfiesRequiredInterface(*QualifiedClass, InterfaceThatMustBeImplemented, bAllowInterfaceClass))
+			if (!PropertyEditorHelpers::SatisfiesRequiredInterface(*QualifiedClass, InterfaceThatMustBeImplemented, bAllowInterfaceClass)
+				|| !PropertyEditorHelpers::SatisfiesVerseClassConstraints(*QualifiedClass, *NodeProperty))
 			{
 				bSupportedObject = false;
 			}

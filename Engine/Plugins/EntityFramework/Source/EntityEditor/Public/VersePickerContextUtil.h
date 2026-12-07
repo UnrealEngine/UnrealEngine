@@ -4,6 +4,7 @@
 
 #include "Context/TedsPickerContextUtil.h"
 #include "IVerseAccessSpecifierProvider.h"
+#include "Templates/Function.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FEditorModeTools;
@@ -78,7 +79,7 @@ namespace UE::Editor::DataStorage::Picker
 	 *
 	 * Without specifying a scope row the access checks fail open and the view behaves like the plain STypeListContextView.
 	 *
-	 * Every STypeListContextView argument is mirrored here and forwarded except RowFilter which this context specifies.
+	 * Every STypeListContextView argument is mirrored here and forwarded except RowFilter which this context specifies; ClassFilter adds to it.
 	 */
 	class SVerseTypeListContextView : public SCompoundWidget
 	{
@@ -98,6 +99,7 @@ namespace UE::Editor::DataStorage::Picker
 			SLATE_ARGUMENT(RowHandle, ScopeRow) // The scope row used for access specifier checks
 			SLATE_ARGUMENT(RowHandle, ScopeQueryRow) // Row the scope is resolved against. @see SceneGraphEditorUtil::ResolveEditingScopeVerseRow
 			SLATE_ARGUMENT(EVerseAccessVerb, AccessVerb) // What the listed type is for: Construct to instantiate it, Read to only name it. Write is not meaningful for a type.
+			SLATE_ARGUMENT(TFunction<bool(const UClass& Class)>, ClassFilter) // If set, a listed class must also pass this filter, on top of the access check
 			SLATE_ARGUMENT(TOptional<FQueryDescription>, Query) // If set will perform the requested query. Ex: Select().Where().All<FClassTypeInfoTag>().Compile(). Results Intersect with BaseType
 			SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, QueryStack) // Advanced: QueryStack allows finer control over displayed data. Will be used instead of Query if specified
 			SLATE_ARGUMENT(UStruct*, BaseType) // If set, will collect a list of BaseType + SubTypes. Results intersect with Query

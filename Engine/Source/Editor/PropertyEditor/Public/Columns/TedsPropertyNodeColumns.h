@@ -32,6 +32,17 @@ struct FEditorDataStoragePropertyVerseClassColumn final : public FEditorDataStor
 	TWeakObjectPtr<UVerseClass> VerseClass;
 };
 
+// Column on a property node whose property holds a Verse class rather than an object, i.e. a Verse subtype such as subtype(t) or ?subtype(t)
+UE_EXPERIMENTAL(5.8, "The TEDS Property Editor integration is experimental and the API is subject to change.")
+USTRUCT()
+struct FEditorDataStoragePropertyVerseClassValueColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	// The class a picked class must derive from or, for a subtype of an interface, implement
+	TWeakObjectPtr<const UClass> BaseClass;
+};
+
 /** Opt-in column on property-node rows that use the Verse asset editor. */
 UE_EXPERIMENTAL(5.8, "The TEDS Property Editor integration is experimental and the API is subject to change.")
 USTRUCT(MinimalAPI)
@@ -70,6 +81,7 @@ namespace UE::Editor::DataStorage
 {
 	using FPropertyNameColumn = FEditorDataStoragePropertyNameColumn;
 	using FPropertyVerseClassColumn = FEditorDataStoragePropertyVerseClassColumn;
+	using FPropertyVerseClassValueColumn = FEditorDataStoragePropertyVerseClassValueColumn;
 	using FPropertyVerseAssetColumn = FEditorDataStoragePropertyVerseAssetColumn;
 	using FPropertyHandleWidgetColumn = FEditorDataStoragePropertyHandleWidgetColumn;
 	using FPropertyCopyPasteWidgetColumn = FEditorDataStoragePropertyCopyPasteWidgetColumn;

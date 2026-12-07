@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Misc/Optional.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Interface.h"
 #include "UObject/Object.h"
@@ -70,4 +71,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Test", meta = (MustImplement = "/Script/PropertyEditor.PropertyEditorClassTestInterface"))
 	FSoftClassPath SoftClassNoAllowAbstract;
+
+	UPROPERTY(EditAnywhere, Category = "Test", meta = (MustImplement = "/Script/PropertyEditor.PropertyEditorClassTestInterface", AllowAbstract))
+	TOptional<TSubclassOf<UObject>> OptionalClassAllowAbstract;
 };

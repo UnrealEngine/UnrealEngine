@@ -108,9 +108,10 @@ namespace UE::Editor::DataStorage::Picker
 			[
 				SNew(STypeListContextView)
 					.RowFilter(BuildConstQueryFunction<bool>(
-						[AccessValidator, Verb](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementClassTypeInfoColumn& ClassTypeInfoColumn) -> bool
+						[AccessValidator, Verb, ClassFilter = InArgs._ClassFilter](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementClassTypeInfoColumn& ClassTypeInfoColumn) -> bool
 						{
-							return CanPickClass(AccessValidator, ClassTypeInfoColumn.TypeInfo.Get(), Verb);
+							const UClass* Class = ClassTypeInfoColumn.TypeInfo.Get();
+							return CanPickClass(AccessValidator, Class, Verb) && (!ClassFilter || (Class && ClassFilter(*Class)));
 						}))
 					.Query(InArgs._Query)
 					.QueryStack(InArgs._QueryStack)

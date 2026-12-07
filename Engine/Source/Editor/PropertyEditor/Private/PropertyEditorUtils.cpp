@@ -3,12 +3,14 @@
 #include "PropertyEditorUtils.h"
 
 #include "PropertyCustomizationHelpers.h"
+#include "PropertyEditorHelpers.h"
 #include "PropertyHandle.h"
 #include "PropertyPathHelpers.h"
 #include "Algo/ForEach.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/PropertyText.h"
 #include "UObject/UnrealType.h"
+#include "UObject/VerseClassProperty.h"
 #include "VerseVM/VVMVerseClass.h"
 
 namespace PropertyEditorUtils
@@ -298,6 +300,66 @@ namespace PropertyEditorUtils
 			}
 		}
 		return true;
+	}
+
+	static const UClass* GetClassPropertyMetaClass(const FProperty& ClassProperty)
+	{
+		if (const FClassProperty* AsClassProperty = CastField<FClassProperty>(&ClassProperty))
+		{
+			return AsClassProperty->MetaClass;
+		}
+		if (const FSoftClassProperty* AsSoftClassProperty = CastField<FSoftClassProperty>(&ClassProperty))
+		{
+			return AsSoftClassProperty->MetaClass;
+		}
+		return nullptr;
+	}
+
+	static const UClass* GetClassPropertyRequiredInterface(const FProperty& ClassProperty)
+	{
+		return ClassProperty.GetOwnerProperty()->GetClassMetaData(TEXT("MustImplement"));
+	}
+
+	const UClass* GetClassPropertyBaseClass(const FProperty& ClassProperty)
+	{
+		const UClass* MetaClass = GetClassPropertyMetaClass(ClassProperty);
+		if (!MetaClass)
+		{
+			return nullptr;
+		}
+
+		// A class property can't hold an interface as its meta class, so a subtype of an interface keeps it in MustImplement metadata
+		const UClass* RequiredInterface = GetClassPropertyRequiredInterface(ClassProperty);
+		return RequiredInterface ? RequiredInterface : MetaClass;
+	}
+
+	TFunction<bool(const UClass& Class)> MakeClassPropertyFilter(const FProperty& ClassProperty)
+	{
+		const UClass* MetaClass = GetClassPropertyMetaClass(ClassProperty);
+		if (!MetaClass)
+		{
+			return [](const UClass&) { return false; };
+		}
+
+		const UClass* RequiredInterface = GetClassPropertyRequiredInterface(ClassProperty);
+		const bool bAllowAbstract = PropertyEditorHelpers::IsAbstractClassAllowed(ClassProperty);
+		const FVerseClassProperty* VerseClassProperty = CastField<FVerseClassProperty>(&ClassProperty);
+		const bool bRequiresVerseConcrete = VerseClassProperty && VerseClassProperty->bRequiresConcrete;
+		const bool bRequiresVerseCastable = VerseClassProperty && VerseClassProperty->bRequiresCastable;
+
+		// Matches FPropertyEditorClassFilter in SPropertyEditorClass.cpp, minus the allowed and disallowed class lists
+		return [WeakMetaClass = TWeakObjectPtr<const UClass>(MetaClass), WeakRequiredInterface = TWeakObjectPtr<const UClass>(RequiredInterface),
+			bAllowAbstract, bRequiresVerseConcrete, bRequiresVerseCastable](const UClass& Class)
+			{
+				const UClass* PinnedMetaClass = WeakMetaClass.Get();
+				return PinnedMetaClass
+					&& !Class.HasAnyClassFlags(CLASS_Hidden | CLASS_HideDropDown | CLASS_Deprecated)
+					&& (bAllowAbstract || !Class.HasAnyClassFlags(CLASS_Abstract))
+					&& Class.IsChildOf(PinnedMetaClass)
+					&& PropertyEditorHelpers::SatisfiesRequiredInterface(Class, WeakRequiredInterface.Get(), bAllowAbstract)
+					&& (!bRequiresVerseConcrete || FVerseClassProperty::StaticIsClassConcrete(&Class))
+					&& (!bRequiresVerseCastable || FVerseClassProperty::StaticIsClassCastable(&Class));
+			};
 	}
 
 	const FLazyName ShowObjectRootClassKey(TEXT("ShowObjectRootClass"));

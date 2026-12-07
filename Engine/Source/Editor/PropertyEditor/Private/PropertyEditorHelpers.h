@@ -239,6 +239,12 @@ namespace PropertyEditorHelpers
 	bool IsAbstractClassAllowed(const FProperty& Property);
 
 	/**
+	 * Returns whether a class meets a Verse class property's concrete and castable requirements.
+	 * Other properties place no such requirement on the class.
+	 */
+	bool SatisfiesVerseClassConstraints(const UClass& Class, const FProperty& Property);
+
+	/**
 	 * Returns whether a class satisfies a property's MustImplement interface.
 	 * When abstract classes are allowed, so do the interface itself and interfaces whose super class chain reaches it,
 	 * neither of which ImplementsInterface matches.

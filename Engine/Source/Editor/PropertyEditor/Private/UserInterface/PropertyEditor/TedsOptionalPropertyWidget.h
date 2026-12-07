@@ -20,7 +20,7 @@ class SComboButton;
  * Only the unset (and multi-select mixed) states are normally shown by this widget: once an optional is set the details panel
  * hides the optional's row and shows its value's row in its place, which uses the value type's own widget and a "Clear Optional" button.
  *
- * Value types that can't be set without choosing a value (e.g. Verse objects, where null is the unset state) show a combo button
+ * Value types that can't be set without choosing a value (e.g. Verse objects, where null is the unset state, and Verse classes) show a combo button
  * whose menu is the value type's picker, found through the "PropertyEditor.ValuePicker" purpose.
  */
 class STedsOptionalPropertyWidget : public SCompoundWidget
