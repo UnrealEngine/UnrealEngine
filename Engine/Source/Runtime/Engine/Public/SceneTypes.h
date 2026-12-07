@@ -10,6 +10,7 @@
 #include "Materials/MaterialProperty.h"
 #include "PrimitiveDirtyState.h"
 #include "PrimitiveComponentId.h"
+#include "PrimitiveUniformShaderConstants.h"
 #include "RHIFwd.h"
 
 #include "SceneTypes.generated.h"
@@ -35,8 +36,8 @@ struct FCustomPrimitiveData
 		return Data == Other.Data;
 	}
 
-	static constexpr int32 NumCustomPrimitiveDataFloat4s = 9; // Must match NUM_CUSTOM_PRIMITIVE_DATA in SceneData.ush
-	static constexpr int32 NumCustomPrimitiveDataFloats = NumCustomPrimitiveDataFloat4s * 4;
+	static constexpr int32 NumCustomPrimitiveDataFloat4s = FCustomPrimitiveDataLimits::NumCustomPrimitiveDataFloat4s;
+	static constexpr int32 NumCustomPrimitiveDataFloats = FCustomPrimitiveDataLimits::NumCustomPrimitiveDataFloats;
 
 	UPROPERTY(EditAnywhere, Category=Rendering)
 	TArray<float> Data;

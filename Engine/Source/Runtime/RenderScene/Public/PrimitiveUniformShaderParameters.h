@@ -4,18 +4,19 @@
 
 #include "CoreMinimal.h"
 #include "Misc/LargeWorldRenderPosition.h"
-#include "Engine/EngineTypes.h"
-#include "SceneTypes.h"
+#include "PrimitiveUniformShaderConstants.h"
 #include "RenderResource.h"
 #include "ShaderParameters.h"
 #include "UniformBuffer.h"
+
+#define UE_API RENDERSCENE_API
 
 /** 
  * The uniform shader parameters associated with a primitive. 
  * Note: Must match FPrimitiveSceneData in shaders.
  * Note 2: Try to keep this 16 byte aligned. i.e |Matrix4x4|Vector3,float|Vector3,float|Vector4|  _NOT_  |Vector3,(waste padding)|Vector3,(waste padding)|Vector3. Or at least mark out padding if it can't be avoided.
  */
-BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FPrimitiveUniformShaderParameters,ENGINE_API)
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FPrimitiveUniformShaderParameters, UE_API)
 	SHADER_PARAMETER(uint32,		Flags)
 	SHADER_PARAMETER(uint32,		InstanceSceneDataOffset)
 	SHADER_PARAMETER(uint32,		NumInstanceSceneDataEntries)
@@ -70,10 +71,10 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FPrimitiveUniformShaderParameters,ENGINE_AP
 	SHADER_PARAMETER(float,			MaxWPOExtent)
 	SHADER_PARAMETER(uint32,		CustomStencilValueAndMask)
 	SHADER_PARAMETER(uint32,		VisibilityFlags)
-	SHADER_PARAMETER_ARRAY(FVector4f, CustomPrimitiveData, [FCustomPrimitiveData::NumCustomPrimitiveDataFloat4s]) // Custom data per primitive that can be accessed through material expression parameters and modified through UStaticMeshComponent
+	SHADER_PARAMETER_ARRAY(FVector4f, CustomPrimitiveData, [FCustomPrimitiveDataLimits::NumCustomPrimitiveDataFloat4s]) // Custom data per primitive that can be accessed through material expression parameters and modified through UStaticMeshComponent
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
-ENGINE_API TUniformBufferRef<FPrimitiveUniformShaderParameters> CreatePrimitiveUniformBufferImmediate(
+UE_API TUniformBufferRef<FPrimitiveUniformShaderParameters> CreatePrimitiveUniformBufferImmediate(
 	const FMatrix& LocalToWorld,
 	const FBoxSphereBounds& WorldBounds,
 	const FBoxSphereBounds& LocalBounds,
@@ -82,7 +83,7 @@ ENGINE_API TUniformBufferRef<FPrimitiveUniformShaderParameters> CreatePrimitiveU
 	bool bOutputVelocity
 );
 
-ENGINE_API FPrimitiveUniformShaderParameters GetIdentityPrimitiveParameters();
+UE_API FPrimitiveUniformShaderParameters GetIdentityPrimitiveParameters();
 
 /**
  * Primitive uniform buffer containing only identity transforms.
@@ -97,5 +98,6 @@ public:
 };
 
 /** Global primitive uniform buffer resource containing identity transformations. */
-extern ENGINE_API TGlobalResource<FIdentityPrimitiveUniformBuffer> GIdentityPrimitiveUniformBuffer;
+extern UE_API TGlobalResource<FIdentityPrimitiveUniformBuffer> GIdentityPrimitiveUniformBuffer;
 
+#undef UE_API

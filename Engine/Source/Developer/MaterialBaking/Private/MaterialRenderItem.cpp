@@ -195,7 +195,7 @@ void FMeshMaterialRenderItem::QueueMaterial(FCanvasRenderContext& RenderContext,
 				.WorldBounds(PrimitiveData.WorldBounds)
 				.LocalBounds(PrimitiveData.LocalBounds)
 				.PreSkinnedLocalBounds(PrimitiveData.PreSkinnedLocalBounds)
-				.CustomPrimitiveData(PrimitiveData.CustomPrimitiveData)
+				.CustomPrimitiveData(PrimitiveData.CustomPrimitiveData ? TConstArrayView<float>(PrimitiveData.CustomPrimitiveData->Data) : TConstArrayView<float>())
 				.ReceivesDecals(false)
 				.OutputVelocity(false)
 			.Build();

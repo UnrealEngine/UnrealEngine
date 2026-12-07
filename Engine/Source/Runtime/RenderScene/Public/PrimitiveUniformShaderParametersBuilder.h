@@ -3,16 +3,16 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Math/DoubleFloat.h"
 #include "Misc/LargeWorldRenderPosition.h"
-#include "Engine/EngineTypes.h"
-#include "SceneTypes.h"
-#include "ShaderParameters.h"
-#include "UniformBuffer.h"
-#include "LightmapUniformShaderParameters.h"
 #include "NaniteDefinitions.h"
-#include "RenderTransform.h"
-#include "SceneDefinitions.h"
+#include "PrimitiveUniformShaderConstants.h"
 #include "PrimitiveUniformShaderParameters.h"
+#include "RenderTransform.h"
+#include "RHIDefinitions.h"
+#include "SceneDefinitions.h"
+
+#define UE_API RENDERSCENE_API
 
 struct FPrimitiveUniformShaderParametersBuilder
 {
@@ -98,7 +98,7 @@ public:
 
 		LightingChannels = GetDefaultLightingChannelMask();
 
-		return CustomPrimitiveData(nullptr);
+		return CustomPrimitiveData({});
 	}
 
 #define PRIMITIVE_UNIFORM_BUILDER_METHOD(INPUT_TYPE, VARIABLE_NAME) \
@@ -258,17 +258,18 @@ public:
 		return *this;
 	}
 
-	inline FPrimitiveUniformShaderParametersBuilder& CustomPrimitiveData(const FCustomPrimitiveData* InCustomPrimitiveData)
+	/** Sets the primitive's custom data floats (FCustomPrimitiveData::Data on the game side). Empty clears it. */
+	inline FPrimitiveUniformShaderParametersBuilder& CustomPrimitiveData(TConstArrayView<float> InCustomPrimitiveData)
 	{
 		// If this primitive has custom primitive data, set it
-		if (InCustomPrimitiveData && !InCustomPrimitiveData->Data.IsEmpty())
+		if (!InCustomPrimitiveData.IsEmpty())
 		{
 			// Copy at most up to the max supported number of floats for safety
 			FMemory::Memcpy(
 				&Parameters.CustomPrimitiveData,
-				InCustomPrimitiveData->Data.GetData(),
-				InCustomPrimitiveData->Data.GetTypeSize() * FMath::Min(InCustomPrimitiveData->Data.Num(),
-				FCustomPrimitiveData::NumCustomPrimitiveDataFloats)
+				InCustomPrimitiveData.GetData(),
+				InCustomPrimitiveData.GetTypeSize() * FMath::Min(InCustomPrimitiveData.Num(),
+				FCustomPrimitiveDataLimits::NumCustomPrimitiveDataFloats)
 			);
 
 			bHasCustomData = true;
@@ -310,13 +311,16 @@ public:
 		return *this;
 	}
 
-	ENGINE_API FPrimitiveUniformShaderParametersBuilder& InstanceDrawDistance(FVector2f DistanceMinMax);
+	/** Sets the instance draw distance range. The caller applies the view distance scale. */
+	UE_API FPrimitiveUniformShaderParametersBuilder& InstanceDrawDistanceFinal(FVector2f DistanceMinMax);
 
-	ENGINE_API FPrimitiveUniformShaderParametersBuilder& InstanceWorldPositionOffsetDisableDistance(float WPODisableDistance);
+	/** Sets the distance beyond which instances don't evaluate world position offset. The caller applies the view distance scale. */
+	UE_API FPrimitiveUniformShaderParametersBuilder& InstanceWorldPositionOffsetDisableDistanceFinal(float WPODisableDistance);
 
-	ENGINE_API FPrimitiveUniformShaderParametersBuilder& PixelProgrammableDistance(float PixelProgrammableDistance);
+	/** Sets the distance beyond which Nanite doesn't use programmable raster. The caller applies the view distance scale. */
+	UE_API FPrimitiveUniformShaderParametersBuilder& PixelProgrammableDistanceFinal(float PixelProgrammableDistance);
 	
-	ENGINE_API FPrimitiveUniformShaderParametersBuilder& NaniteAssemblyInfo(uint32 TransformOffset, uint32 TransformCount);
+	UE_API FPrimitiveUniformShaderParametersBuilder& NaniteAssemblyInfo(uint32 TransformOffset, uint32 TransformCount);
 
 	inline const FPrimitiveUniformShaderParameters& Build()
 	{
@@ -509,3 +513,5 @@ private:
 	uint32 bIsFirstPerson : 1;
 	uint32 bEnableObjectWorldPositionFix : 1;
 };
+
+#undef UE_API

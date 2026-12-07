@@ -659,7 +659,7 @@ void FDynamicPrimitiveUniformBuffer::Set(
 			.ReceivesDecals(bReceivesDecals)
 			.OutputVelocity(bOutputVelocity)
 			.UseVolumetricLightmap(bHasPrecomputedVolumetricLightmap)
-			.CustomPrimitiveData(CustomPrimitiveData)
+			.CustomPrimitiveData(CustomPrimitiveData ? TConstArrayView<float>(CustomPrimitiveData->Data) : TConstArrayView<float>())
 	);
 }
 

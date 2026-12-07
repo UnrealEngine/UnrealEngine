@@ -58,7 +58,6 @@ DEFINE_LOG_CATEGORY(LogMultiView);
 DECLARE_CYCLE_STAT(TEXT("StartFinalPostprocessSettings"), STAT_StartFinalPostprocessSettings, STATGROUP_Engine);
 DECLARE_CYCLE_STAT(TEXT("OverridePostProcessSettings"), STAT_OverridePostProcessSettings, STATGROUP_Engine);
 
-IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FPrimitiveUniformShaderParameters, "Primitive");
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileDirectionalLightShaderParameters, "MobileDirectionalLight");
 
 static TAutoConsoleVariable<float> CVarSceneDepthFudgeFactor(
@@ -457,9 +456,6 @@ static TAutoConsoleVariable<float> CVarOverrideTimeMaterialExpressions(
 	ECVF_RenderThreadSafe);
 
 #endif
-
-/** Global primitive uniform buffer resource containing identity transformations. */
-ENGINE_API TGlobalResource<FIdentityPrimitiveUniformBuffer> GIdentityPrimitiveUniformBuffer;
 
 FString LexToString(EMaterialQualityLevel::Type QualityLevel)
 {

@@ -33,6 +33,7 @@
 #include "InstanceDataSceneProxy.h"
 #include "GameFramework/ActorPrimitiveColorHandler.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
+#include "UnrealEngine.h"
 
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
@@ -804,6 +805,8 @@ void FPrimitiveSceneProxy::BuildUniformShaderParametersInternal(FPrimitiveUnifor
 	const bool bHasRayTracingRepresentation = HasDistanceFieldRepresentation();
 #endif
 
+	const FCustomPrimitiveData* PrimitiveCustomData = GetCustomPrimitiveData();
+
 	// Update the uniform shader parameters.
 	Builder.ActorWorldPosition(ActorPosition)
 			.WorldBounds(Bounds)
@@ -816,7 +819,7 @@ void FPrimitiveSceneProxy::BuildUniformShaderParametersInternal(FPrimitiveUnifor
 			.MinMaxMaterialDisplacement(GetMinMaxMaterialDisplacement())
 			.LightingChannelMask(GetLightingChannelMask())
 			.LightmapUVIndex(GetLightMapCoordinateIndex())
-			.CustomPrimitiveData(GetCustomPrimitiveData())
+			.CustomPrimitiveData(PrimitiveCustomData ? TConstArrayView<float>(PrimitiveCustomData->Data) : TConstArrayView<float>())
 			.HasRayTracingRepresentation(bHasRayTracingRepresentation)
 			.HasCapsuleRepresentation(HasDynamicIndirectShadowCasterRepresentation())
 			.UseSingleSampleShadowFromStationaryLights(UseSingleSampleShadowFromStationaryLights())
@@ -867,7 +870,7 @@ void FPrimitiveSceneProxy::BuildUniformShaderParametersInternal(FPrimitiveUnifor
 			.NaniteFilterFlags(NaniteFilterFlags)
 			.NaniteRayTracingDataOffset(NaniteRayTracingDataOffset)
 			.ReverseCulling(bReverseCulling)
-			.PixelProgrammableDistance(PixelProgrammableDistance)
+			.PixelProgrammableDistanceFinal(PixelProgrammableDistance * GetCachedScalabilityCVars().ViewDistanceScale)
 			.MaterialDisplacementFadeOutSize(MaterialDisplacementFadeOutSize)
 			.HasPerClusterDisplacementFallbackRaster(NaniteProxy->HasPerClusterDisplacementFallbackRaster());
 	}
@@ -876,7 +879,7 @@ void FPrimitiveSceneProxy::BuildUniformShaderParametersInternal(FPrimitiveUnifor
 	FVector2f InstanceDrawDistanceMinMax;
 	if (GetInstanceDrawDistanceMinMax(InstanceDrawDistanceMinMax))
 	{
-		Builder.InstanceDrawDistance(InstanceDrawDistanceMinMax);
+		Builder.InstanceDrawDistanceFinal(InstanceDrawDistanceMinMax * GetCachedScalabilityCVars().ViewDistanceScale);
 	}
 
 	// Note, always set the value to useful defaults (InstancingFadeOutParams.y == 0.0f means it works out to fully visible)
@@ -887,7 +890,7 @@ void FPrimitiveSceneProxy::BuildUniformShaderParametersInternal(FPrimitiveUnifor
 	float WPODisableDistance;
 	if (GetInstanceWorldPositionOffsetDisableDistance(WPODisableDistance))
 	{
-		Builder.InstanceWorldPositionOffsetDisableDistance(WPODisableDistance);
+		Builder.InstanceWorldPositionOffsetDisableDistanceFinal(WPODisableDistance * GetCachedScalabilityCVars().ViewDistanceScale);
 	}
 
 	if (HasInstanceDataBuffers())

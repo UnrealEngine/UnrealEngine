@@ -270,7 +270,7 @@ TUniformBuffer<FPrimitiveUniformShaderParameters>* FNiagaraSceneProxy::GetCustom
 				.ActorWorldPosition(GetActorPosition())
 				.WorldBounds(GetBounds())
 				.LocalBounds(GetLocalBounds())
-				.CustomPrimitiveData(LocalCustomPrimitiveData)
+				.CustomPrimitiveData(LocalCustomPrimitiveData ? TConstArrayView<float>(LocalCustomPrimitiveData->Data) : TConstArrayView<float>())
 				.LightingChannelMask(GetLightingChannelMask())
 				.LightmapDataIndex(LocalPrimitiveSceneInfo ? LocalPrimitiveSceneInfo->GetLightmapDataOffset() : 0)
 				.LightmapUVIndex(GetLightMapCoordinateIndex())

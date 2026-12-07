@@ -17,6 +17,7 @@
 #include "Engine/TeleportType.h"
 #include "Engine/TextureDefines.h"
 #include "Materials/MaterialDefinitions.h"
+#include "PrimitiveUniformShaderConstants.h"
 #include "UObject/StrProperty.h"
 #include "EngineTypes.generated.h"
 
@@ -401,9 +402,6 @@ enum ESceneCaptureCompositeMode : int
 	SCCM_Composite UMETA(DisplayName="Composite")
 };
 
-/** Maximum number of custom lighting channels */
-#define NUM_LIGHTING_CHANNELS 3
-
 /** Specifies which lighting channels are relevant */
 USTRUCT(BlueprintType)
 struct FLightingChannels
@@ -434,12 +432,6 @@ inline uint8 GetLightingChannelMaskForStruct(FLightingChannels Value)
 {
 	// Note: this is packed into 3 bits of a stencil channel
 	return (uint8)((Value.bChannel0 ? 1 : 0) | (Value.bChannel1 << 1) | (Value.bChannel2 << 2));
-}
-
-/** Returns mask for only channel 0  */
-inline uint8 GetDefaultLightingChannelMask()
-{
-	return 1;
 }
 
 /** Returns the index of the first lighting channel set, or -1 if no channels are set. */

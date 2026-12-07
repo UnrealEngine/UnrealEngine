@@ -488,7 +488,7 @@ void FParticleSystemSceneProxy::UpdateWorldSpacePrimitiveUniformBuffer(FRHIComma
 				.LightingChannelMask(GetLightingChannelMask())
 				.UseSingleSampleShadowFromStationaryLights(UseSingleSampleShadowFromStationaryLights())
 				.UseVolumetricLightmap(GetScene().HasPrecomputedVolumetricLightmap_RenderThread())
-				.CustomPrimitiveData(GetCustomPrimitiveData())
+				.CustomPrimitiveData(LocalCustomPrimitiveData ? TConstArrayView<float>(LocalCustomPrimitiveData->Data) : TConstArrayView<float>())
 				.HasPixelAnimation(AnyMaterialHasPixelAnimation())
 				.IsFirstPerson(IsFirstPerson())
 			.Build()

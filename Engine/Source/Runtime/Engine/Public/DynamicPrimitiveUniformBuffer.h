@@ -11,7 +11,7 @@ class FRHICommandListBase;
 struct FCustomPrimitiveData;
 struct FPrimitiveUniformShaderParametersBuilder;
 
-DECLARE_UNIFORM_BUFFER_STRUCT(FPrimitiveUniformShaderParameters, ENGINE_API)
+DECLARE_UNIFORM_BUFFER_STRUCT(FPrimitiveUniformShaderParameters, RENDERSCENE_API)
 
 /** 
  * Base class for a resource allocated from a FMeshElementCollector with AllocateOneFrameResource, which the collector releases.

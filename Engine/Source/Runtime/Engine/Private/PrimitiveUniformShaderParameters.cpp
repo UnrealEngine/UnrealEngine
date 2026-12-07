@@ -5,44 +5,9 @@
 #include "NaniteSceneProxy.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "SceneInterface.h"
-#include "UnrealEngine.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "PrimitiveSceneShaderData.h"
-
-FPrimitiveUniformShaderParametersBuilder& FPrimitiveUniformShaderParametersBuilder::InstanceDrawDistance(FVector2f DistanceMinMax)
-{
-	DistanceMinMax *= GetCachedScalabilityCVars().ViewDistanceScale;
-	Parameters.InstanceDrawDistanceMinMaxSquared = FMath::Square(DistanceMinMax);
-	bHasInstanceDrawDistanceCull = true;
-	return *this;
-}
-
-FPrimitiveUniformShaderParametersBuilder& FPrimitiveUniformShaderParametersBuilder::InstanceWorldPositionOffsetDisableDistance(float WPODisableDistance)
-{
-	WPODisableDistance *= GetCachedScalabilityCVars().ViewDistanceScale;
-	bHasWPODisableDistance = true;
-	Parameters.InstanceWPODisableDistanceSquared = WPODisableDistance * WPODisableDistance;
-
-	return *this;
-}
-
-FPrimitiveUniformShaderParametersBuilder& FPrimitiveUniformShaderParametersBuilder::PixelProgrammableDistance(float PixelProgrammableDistance)
-{
-	PixelProgrammableDistance *= GetCachedScalabilityCVars().ViewDistanceScale;
-	Parameters.PixelProgrammableDistanceSquared = PixelProgrammableDistance * PixelProgrammableDistance;
-
-	return *this;
-}
-
-FPrimitiveUniformShaderParametersBuilder& FPrimitiveUniformShaderParametersBuilder::NaniteAssemblyInfo(uint32 TransformOffset, uint32 TransformCount)
-{
-	check(TransformCount < NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS);
-	Parameters.NaniteAssemblyTransformOffset = TransformOffset;
-	Parameters.NaniteAssemblyTransformCount = TransformCount;
-
-	return *this;
-}
 
 void FSinglePrimitiveStructured::InitRHI(FRHICommandListBase& RHICmdList)
 {
@@ -197,42 +162,4 @@ void FPrimitiveSceneShaderData::Setup(const FPrimitiveUniformShaderParameters& P
 void FPrimitiveSceneShaderData::Setup(const FPrimitiveUniformShaderParameters& PrimitiveUniformShaderParameters)
 {
 	FPrimitiveSceneShaderData::Setup(PrimitiveUniformShaderParameters, Data.GetData());
-}
-
-TUniformBufferRef<FPrimitiveUniformShaderParameters> CreatePrimitiveUniformBufferImmediate(
-	const FMatrix& LocalToWorld,
-	const FBoxSphereBounds& WorldBounds,
-	const FBoxSphereBounds& LocalBounds,
-	const FBoxSphereBounds& PreSkinnedLocalBounds,
-	bool bReceivesDecals,
-	bool bOutputVelocity
-)
-{
-	check(IsInRenderingThread());
-	return TUniformBufferRef<FPrimitiveUniformShaderParameters>::CreateUniformBufferImmediate(
-		FPrimitiveUniformShaderParametersBuilder{}
-		.Defaults()
-			.LocalToWorld(LocalToWorld)
-			.ActorWorldPosition(WorldBounds.Origin)
-			.WorldBounds(WorldBounds)
-			.LocalBounds(LocalBounds)
-			.PreSkinnedLocalBounds(PreSkinnedLocalBounds)
-			.ReceivesDecals(bReceivesDecals)
-			.OutputVelocity(bOutputVelocity)
-		.Build(),
-		UniformBuffer_MultiFrame
-	);
-}
-
-FPrimitiveUniformShaderParameters GetIdentityPrimitiveParameters()
-{
-	// Don't use FMatrix44f::Identity here as GetIdentityPrimitiveParameters is used by TGlobalResource<FIdentityPrimitiveUniformBuffer> and because
-	// static initialization order is undefined, FMatrix44f::Identity might be all 0's or random data the first time this is called.
-	return FPrimitiveUniformShaderParametersBuilder{}
-		.Defaults()
-			.LocalToWorld(FMatrix(FPlane(1, 0, 0, 0), FPlane(0, 1, 0, 0), FPlane(0, 0, 1, 0), FPlane(0, 0, 0, 1)))
-			.ActorWorldPosition(FVector(0.0, 0.0, 0.0))
-			.WorldBounds(FBoxSphereBounds(EForceInit::ForceInit))
-			.LocalBounds(FBoxSphereBounds(EForceInit::ForceInit))
-		.Build();
 }
