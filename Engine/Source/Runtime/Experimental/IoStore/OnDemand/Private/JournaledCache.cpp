@@ -14,6 +14,7 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
+#include "HAL/Thread.h"
 #include "Hash/CityHash.h"
 #include "IO/IoBuffer.h"
 #include "IO/IoHash.h"
@@ -440,6 +441,7 @@ public:
 							FDiskJournal(FStringView InRootPath, uint32 InMaxSize, uint32 MagicSeed = 0);
 	uint32					GetAilments() const;
 	void					Drop();
+	void					Reset(uint32 MagicSeed);
 	int32					Flush();
 	FDiskPhrase				OpenPhrase(uint32 DataSize);
 	void					ClosePhrase(FDiskPhrase&& Phrase, uint64 DataCursor);
@@ -511,6 +513,20 @@ void FDiskJournal::Drop()
 
 	Cursor = 0;
 	Entries.Reset();
+
+	OpenJrnFile();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FDiskJournal::Reset(uint32 MagicSeed)
+{
+	/** Keeps the journal file on disk so the cache can reload it under the new magic value */
+	JrnHandle.Reset();
+
+	Entries.Reset();
+	Marker = 0;
+	Cursor = 0;
+	Magic = ProcessMagicSeed(MagicSeed);
 
 	OpenJrnFile();
 }
@@ -683,7 +699,7 @@ public:
 	void					GetDebugLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumRegions) const;
 #endif
 
-	static void				UpdateMagicValue(FDiskCache* Cache, uint32 MagicValue);
+	void					UpdateMagicValue(uint32 MagicValue);
 
 private:
 	struct FMapEntry
@@ -1037,6 +1053,8 @@ void FDiskCache::Drop()
 {
 	UE_LOGF(LogIas, Display, "Dropping FDiskCache");
 
+	FWriteScopeLock _(Lock);
+
 	DataHandle.Reset();
 
 	IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
@@ -1138,32 +1156,38 @@ void FDiskCache::GetDebugLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 
 #endif // UE_IAS_CACHE_LAYOUT_DEBUG
 
 ////////////////////////////////////////////////////////////////////////////////
-void FDiskCache::UpdateMagicValue(FDiskCache* Cache, uint32 MagicValue)
+void FDiskCache::UpdateMagicValue(uint32 MagicValue)
 {
-	check(Cache != nullptr);
-
 	// Early out if the magic value matches what the journal already has
-	if (Cache->Journal.DoesMagicSeedMatch(MagicValue))
+	if (Journal.DoesMagicSeedMatch(MagicValue))
 	{
 		return;
 	}
 
 	UE_LOGF(LogIas, Display, "JournaledCache: A new magic value (%u) has been set, reloading the cache from disk...", MagicValue);
 
-	// Preserve the values we will need to reload the cache
-	FString Path = MoveTemp(Cache->BinPath);
-	const uint64 MaxDataSize = Cache->MaxDataSize;
-	const uint32 JournalMaxSize = Cache->Journal.GetMaxSize();
+	{
+		/** Other threads read DataMap under Lock, so reset in place rather than rebuild the object and its lock */
+		FWriteScopeLock _(Lock);
 
-	// Unload the old cache
-	Cache->~FDiskCache();
+		Journal.Reset(MagicValue);
+		DataMap.Reset();
+		MappedBytes = 0;
+		DataCursor = 0;
+#if UE_IAS_CACHE_LAYOUT_DEBUG
+		DebugDataCursor.store(0, std::memory_order_relaxed);
+#endif
+		OverRemoval = 0;
+	}
 
 	// Inform the statistics system that the cache has been emptied
 	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(0, 0);
 
 	// Load the cache fresh off disk, this will take the new magic value into account
-	new (Cache) FDiskCache(MoveTemp(Path), MaxDataSize, JournalMaxSize, MagicValue);
-	LoadCache(*Cache);
+	if (LoadCache(*this) < 0)
+	{
+		Drop();
+	}
 
 	UE_LOGF(LogIas, Display, "JournaledCache: Cache has been reloaded with the new magic value");
 }
@@ -1839,7 +1863,7 @@ void FCache::GetDebugLayout(FOnDemandStreamingCacheLayout& OutLayout, int32 NumR
 ////////////////////////////////////////////////////////////////////////////////
 void FCache::UpdateMagicValue(uint32 MagicValue)
 {
-	FDiskCache::UpdateMagicValue(&DiskCache, MagicValue);
+	DiskCache.UpdateMagicValue(MagicValue);
 }
 
 // {{{1 service-thread .........................................................
@@ -3543,9 +3567,93 @@ static void Truncation(FSupport& Support)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+static void ReloadRace(FSupport& Support)
+{
+	/** Other threads read the disk cache while the service thread drops it or reloads it with a new magic value */
+	using namespace JournaledCache;
+
+	Support.CleanFs();
+
+	FCache::FConfig Config;
+	Config.Path = Support.TestDir / "reload_race";
+	Config.MemoryQuota = uint32(2_Mi);
+	Config.DiskQuota = 64_Mi;
+	Config.JournalQuota = uint32(128_Ki);
+	Config.DropCache = false;
+	FCache Cache(MoveTemp(Config));
+	Cache.Load();
+
+	struct FItem
+	{
+		uint64		Key;
+		FIoBuffer	Data;
+	};
+
+	TArray<FItem> Items;
+	for (uint32 ItemIndex = 0; ItemIndex < 64; ++ItemIndex)
+	{
+		FIoBuffer Data = Support.DummyData((Support.Mix() % 2_Ki) + 1);
+		Items.Add({ KeyGen(Data), MoveTemp(Data) });
+	}
+
+	std::atomic<bool> bStop = false;
+	auto Reader = [&Cache, &Items, &bStop] ()
+	{
+		auto CountEntry = [] (void* Param, const FDebugCacheEntry&)
+		{
+			++*(uint32*)Param;
+		};
+
+		while (!bStop.load(std::memory_order_relaxed))
+		{
+			for (const FItem& Item : Items)
+			{
+				Cache.Has(Item.Key);
+			}
+
+			uint32 EntryCount = 0;
+			Cache.DebugVisit(&EntryCount, CountEntry);
+		}
+	};
+
+	TArray<FThread> Readers;
+	for (int32 ReaderIndex = 0; ReaderIndex < 4; ++ReaderIndex)
+	{
+		Readers.Emplace(TEXT("IasReloadRaceReader"), Reader);
+	}
+
+	const uint32 MagicValues[] = { 0x0493, 0x0a9e };
+	for (uint32 Iteration = 0; Iteration < 2000; ++Iteration)
+	{
+		for (FItem& Item : Items)
+		{
+			Cache.Put(Item.Key, Item.Data);
+		}
+
+		Cache.WriteMemToDisk(int32(1_Mi));
+
+		if ((Iteration % 4) == 3)
+		{
+			Cache.Drop();
+		}
+		else
+		{
+			Cache.UpdateMagicValue(MagicValues[Iteration & 1]);
+		}
+	}
+
+	bStop.store(true, std::memory_order_relaxed);
+	for (FThread& Thread : Readers)
+	{
+		Thread.Join();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
 IOSTOREONDEMAND_API void Tests(const TCHAR* CacheDir=nullptr)
 {
 	FSupport Support(CacheDir);
+	ReloadRace(Support);
 	MiscTests(Support);
 	MemCacheTests(Support);
 	CacheTests(Support);
