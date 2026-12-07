@@ -24,6 +24,7 @@ MODULES = (
     "Http/Rfc3986/Components",
     "Http/Rfc3986/Authority",
     "Http/Rfc3986/AbsoluteUri",
+    "Http/Rfc9110/SecureTarget",
     "Http/Rfc9110/ContentLength",
     "Http/Rfc9110/LengthLimits",
     "Http/Rfc9110/FieldSyntax",
@@ -202,11 +203,15 @@ def argument_parser():
     add("HttpExchangeCheckContentCoding", action="store_true")
     add("HttpExchangePreconditionReferenceCapture")
     add("HttpExchangePreconditionReceiptDate")
+    add("HttpExchangeIfRangeDateStrength", choices=("strong", "weak"),
+        help="Supply explicit If-Range date validator strength evidence from RFC 9110 Section 8.8.2.2.")
     add("ExpectedHttpExchangeStatuses", nargs="*", type=integer, default=[])
     add("OutputDirectory")
     add("HttpExpectReplyCapture")
     add("HttpHostRejectionReplyCapture")
+    add("HttpUnresolvedAuthorityRejectionReplyCapture")
     add("HttpConnectTargetRejectionReplyCapture")
+    add("HttpPlaintextSecureTargetReplyCapture")
     add("McpHttpVersionRejectionSupportedVersions", nargs="*", default=[])
     add("McpHttpInitializationMaximumVersion", choices=REVISIONS)
     add("McpHttpToolDescriptorCapture")
@@ -400,6 +405,8 @@ def validate_options(options):
         not options.http_exchange_precondition_receipt_date or not options.http_exchange_precondition_reference_capture
     ):
         raise VerificationError("The precondition receipt date requires an IMF-fixdate and a precondition reference capture.")
+    if options.http_exchange_if_range_date_strength is not None and not options.http_exchange_precondition_reference_capture:
+        raise VerificationError("If-Range date strength requires a precondition reference capture.")
     if options.http_request_rfc1945 and not options.http_request_capture:
         raise VerificationError("--http-request-rfc1945 requires --http-request-capture.")
     if options.http_request_expect and (not options.http_request_capture or options.http_request_rfc1945):
@@ -410,11 +417,23 @@ def validate_options(options):
         not options.http_request_capture or options.http_request_rfc1945 or options.http_request_expect
     ):
         raise VerificationError("Host rejection requires --http-request-capture without other HTTP request modes.")
+    if options.http_unresolved_authority_rejection_reply_capture and (
+        not options.http_request_capture or options.http_request_rfc1945 or options.http_request_expect
+        or options.http_host_rejection_reply_capture or options.http_connect_target_rejection_reply_capture
+        or options.http_plaintext_secure_target_reply_capture or options.http_target_limit_reply_capture
+    ):
+        raise VerificationError("Unresolved authority rejection requires --http-request-capture without other HTTP request modes.")
     if options.http_connect_target_rejection_reply_capture and (
         not options.http_request_capture or options.http_request_rfc1945 or options.http_request_expect
         or options.http_host_rejection_reply_capture or options.http_target_limit_reply_capture
     ):
         raise VerificationError("CONNECT target rejection requires --http-request-capture without other HTTP request modes.")
+    if options.http_plaintext_secure_target_reply_capture and (
+        not options.http_request_capture or options.http_request_rfc1945 or options.http_request_expect
+        or options.http_host_rejection_reply_capture or options.http_connect_target_rejection_reply_capture
+        or options.http_target_limit_reply_capture
+    ):
+        raise VerificationError("Plaintext HTTPS target rejection requires --http-request-capture without other HTTP request modes.")
     if (options.http_target_limit_reply_capture or options.http_maximum_target_octets is not None) and (
         not options.http_target_limit_reply_capture
         or options.http_maximum_target_octets is None
@@ -481,12 +500,90 @@ def fixture_cases(http_directory, mcp_directory):
         }
         for name, status in ordinary.items():
             yield exchange(directory, name, checker, "open", status)
-        yield exchange(directory, "http-duplicate-etag", checker, "open", "expect-repeated-etag", 200)
+        get_reference = directory / "http-reference-get.response.bin"
+        for name, status, method in (("http-reference-head", 200, "HEAD"), ("http-reference-not-modified", 304, "GET")):
+            response = directory / f"{name}.response.bin"
+            yield (
+                f"{name}-metadata",
+                "CheckHttpResponse",
+                (response, status, method, "open", "unspecified", get_reference, "open"),
+                (response, get_reference),
+            )
+        for name, body in (("http-header-dispatch", "complete"), ("http-request-fields-http10-expect", "request-payload")):
+            if any(directory.glob(f"{name}.*.bin")):
+                yield exchange(directory, name, checker, "open", "expected-body", body, "origin-clock", "present", 200)
+        if any(directory.glob("http-head-read-error*.*.bin")):
+            for name, method in (("http-head-read-error", "HEAD"), ("http-head-read-error-get-control", "GET")):
+                request = directory / f"{name}.request.bin"
+                response = directory / f"{name}.response.bin"
+                yield name, "CheckHttpRequest", (request, "content-length-rejection", method, response), (request, response)
+        for name in ("http-chunk-http10-transfer-coding", "http-request-coding-nonfinal"):
+            if any(directory.glob(f"{name}.*.bin")):
+                request = directory / f"{name}.request.bin"
+                response = directory / f"{name}.response.bin"
+                yield name, "CheckHttpRequest", (request, "transfer-coding-rejection", response), (request, response)
+        response_fields = directory / "http-response-fields.response.bin"
+        yield (
+            "http-response-connection-options",
+            "CheckHttpResponse",
+            (response_fields, 200, "GET", "open", "unspecified", "check-connection-options"),
+            (response_fields,),
+        )
+        if any(directory.glob("http-connect-*.bin")):
+            for name in ("http-connect-empty-port", "http-connect-port-out-of-range"):
+                request = directory / f"{name}.request.bin"
+                response = directory / f"{name}.response.bin"
+                yield name, "CheckHttpRequest", (request, "connect-target-rejection", response), (request, response)
+        root_targets = ("http-origin-root", "http-absolute-empty-path", "http-absolute-root")
+        if any(directory.glob("http-absolute-empty-path.*.bin")) or any(directory.glob("http-absolute-root.*.bin")):
+            for name in root_targets:
+                yield exchange(directory, name, checker, "open", "expected-body", "/\nend\n", 200)
+        unresolved_authority = ("http-origin-empty-host", "http-origin-no-host", "http-asterisk-empty-host")
+        if any((directory / f"{name}.{kind}.bin").is_file() for name in unresolved_authority for kind in ("request", "response")):
+            for name in unresolved_authority:
+                request = directory / f"{name}.request.bin"
+                response = directory / f"{name}.response.bin"
+                yield name, "CheckHttpRequest", (request, "unresolved-authority-rejection", response), (request, response)
+        for mode in ("secure-target-plaintext", "unsupported-target-scheme"):
+            name = f"http-{mode}"
+            if any(directory.glob(f"{name}.*.bin")):
+                request = directory / f"{name}.request.bin"
+                response = directory / f"{name}.response.bin"
+                yield name, "CheckHttpRequest", (request, mode, response), (request, response)
+        if any(directory.glob("http-declined-*.bin")):
+            for name in ("http-declined-tunnel", "http-declined-upgrade"):
+                yield exchange(directory, name, checker, "open", 500)
+        if any(directory.glob("http-rejected-*-status.*.bin")):
+            for name in ("http-rejected-unset-status", "http-rejected-out-of-range-status"):
+                yield exchange(directory, name, checker, "open", 500)
+        if any(directory.glob("http-upgrade-required*.*.bin")):
+            yield exchange(directory, "http-upgrade-required", checker, "open", 426)
+            for name in ("http-upgrade-required-missing", "http-upgrade-required-malformed"):
+                yield exchange(directory, name, checker, "open", 500)
+        name = "http-replaced-invalid-date"
+        if any(directory.glob(f"{name}.*.bin")):
+            yield exchange(directory, name, checker, "open", "origin-clock", "present", 200)
+        name = "http-rejected-duplicate-etag"
+        if any(directory.glob(f"{name}.*.bin")):
+            yield exchange(directory, name, checker, "open", 500)
+        else:
+            yield exchange(directory, "http-duplicate-etag", checker, "open", "expect-repeated-etag", 200)
         yield exchange(directory, "http-uri-query", checker, "open", "expected-body", "3\nvalue&part%2F\na?b\n%\nend\n", 200)
+        name = "http-uri-query-raw-utf8"
+        if any(directory.glob(f"{name}.*.bin")):
+            request = directory / f"{name}.request.bin"
+            response = directory / f"{name}.response.bin"
+            yield name, "CheckHttpRequest", (request, "request-line-rejection", response), (request, response)
         yield exchange(directory, "http-reset-content", checker, "open", "sequential", 205, 200)
         if any(directory.glob("http-handler-close*.bin")):
             yield exchange(directory, "http-handler-close-control", checker, "closed", 200, 200)
             yield exchange(directory, "http-handler-close", checker, "closed", "check-server-close-with-pending-request", 200)
+        name = "http-handler-interim-close"
+        if any(directory.glob(f"{name}.*.bin")):
+            yield exchange(directory, name, checker, "closed", "check-server-interim-close-with-pending-request", 200)
+        name = "http-handler-deferred-close"
+        if any(directory.glob(f"{name}.*.bin")):
+            yield exchange(directory, name, checker, "closed", "check-server-deferred-close-with-pending-request", "expected-body", "first", 200)
 
         ranges = {
             "http-multipart-ranges": 206,
@@ -513,6 +610,14 @@ def fixture_cases(http_directory, mcp_directory):
     if mcp_directory:
         directory = Path(mcp_directory)
         checker = "CheckMcpHttpReply"
+        method_cases = (("mcp-get", "GET"), ("mcp-options", "OPTIONS"))
+        if any(any(directory.glob(f"{name}{suffix}.*.bin"))
+               for name, _ in method_cases for suffix in ("", "-precondition")):
+            for name, method in method_cases:
+                conditional = f"{name}-precondition"
+                captures = tuple(directory / f"{prefix}.{side}.bin"
+                                 for prefix in (name, conditional) for side in ("request", "response"))
+                yield conditional, "CheckMcpMethodPair", (method, *captures), captures
         if any(directory.glob("initialization-*-offer-*.bin")):
             for maximum in REVISIONS[:-1]:
                 for offer in (*REVISIONS, "2099-01-01"):
@@ -629,8 +734,12 @@ def http_request_arguments(options):
         arguments.append(options.http_expect_reply_capture)
     if options.http_host_rejection_reply_capture:
         arguments.extend(("host-rejection", options.http_host_rejection_reply_capture))
+    if options.http_unresolved_authority_rejection_reply_capture:
+        arguments.extend(("unresolved-authority-rejection", options.http_unresolved_authority_rejection_reply_capture))
     if options.http_connect_target_rejection_reply_capture:
         arguments.extend(("connect-target-rejection", options.http_connect_target_rejection_reply_capture))
+    if options.http_plaintext_secure_target_reply_capture:
+        arguments.extend(("secure-target-plaintext", options.http_plaintext_secure_target_reply_capture))
     if options.http_target_limit_reply_capture:
         arguments.extend(("target-length-rejection", options.http_maximum_target_octets, options.http_target_limit_reply_capture))
     return arguments
@@ -690,6 +799,8 @@ def http_exchange_arguments(options):
         arguments.extend(("precondition-reference", options.http_exchange_precondition_reference_capture))
         if options.http_exchange_precondition_receipt_date:
             arguments.extend(("precondition-receipt-date", options.http_exchange_precondition_receipt_date))
+        if options.http_exchange_if_range_date_strength:
+            arguments.extend(("if-range-date-strength", options.http_exchange_if_range_date_strength))
     arguments.extend(options.expected_http_exchange_statuses)
     return arguments
 

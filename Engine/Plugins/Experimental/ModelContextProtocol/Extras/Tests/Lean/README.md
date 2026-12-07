@@ -54,12 +54,27 @@ MCP replay checks the resource, progress, subscription, tool input, Origin rejec
 Tool input replay gets the advertised schema from the captured tools/list exchange.
 Task replay checks the expected result type, poll status, or error for each exchange.
 It reports each failed or missing check and exits with a failure after it tries every case.
-The duplicate ETag fixture passes only when Lean rejects the repeated field for the expected HTTP status.
+The rejected duplicate ETag fixture requires an HTTP 500 response.
+For earlier captures, the duplicate ETag fixture checks that Lean detects the repeated field.
+The invalid status fixtures require an HTTP 500 response for unset and out-of-range handler statuses.
+The read error fixtures check invalid `Content-Length` on HEAD and GET. Lean checks HTTP 400, response framing, and the model's closure decision. The Unreal report records connection destruction and zero handler calls.
+The header dispatch and HTTP/1.0 Expect fixtures check the complete response and expected body. The Unreal report records the dispatch timing for the split header.
+The response fields fixture checks that `Connection` names `Keep-Alive` when the response sends it.
+The upgrade fixtures check HTTP 426 with a valid protocol list and HTTP 500 when a handler supplies missing or malformed upgrade metadata.
 Review the Unreal automation report for fixture execution and the Lean output for protocol conformance.
 
 To replay a capture directory from one automation test, repeat `--fixture-case` for each case to check.
 Use the capture filename without `.request.bin` or `.response.bin` as the case name.
 Keep any reference captures used by the selected cases in the same directory.
+
+The MCP method fixtures use `mcp-get` and `mcp-options` as the control capture names.
+The `-precondition` captures add `If-None-Match: *` to the same requests.
+Lean checks both statuses, `Allow`, `Date`, and the precondition exclusions.
+Use the transport report to verify connection closure.
+
+```bash
+uv run --no-project python ./VerifyHttpAndMcp.py --mcp-fixture-capture-directory ./captures/mcp-methods --fixture-case mcp-get-precondition --fixture-case mcp-options-precondition
+```
 
 ```bash
 uv run --no-project python ./VerifyHttpAndMcp.py --mcp-fixture-capture-directory ./captures/mcp --fixture-case provider-input-2025-11-25-valid --fixture-case provider-input-2025-11-25-invalid
@@ -96,13 +111,22 @@ For a body that ends at connection close, set `--http-capture-ends-at-close` whe
 This mode checks RFC 1945 response framing and uses no additional response options.
 This mode uses the shared strict request head parser and the older rules for the target and body length.
 
-Use `--http-request-expect` with a capture taken before the body arrives to print the RFC 9110 expectation decision.
-Include body bytes in the capture if they had already arrived. This mode assumes the server has no immediate final status.
+Use `--http-request-expect` with a request prefix to print the RFC 9110 expectation decision.
+Include all bytes that arrived before the server decision.
+The checker decodes chunked framing to identify received content.
+Chunk-size lines and chunk extensions alone keep content pending.
+An empty last chunk permits the server to omit HTTP 100.
+The model selects HTTP 501 for unsupported transfer codings before chunked.
+This mode assumes the server has no other immediate final status.
 
-Add `--http-expect-reply-capture` to check the response bytes received before the client sent the body.
-Supply a complete request head with `Expect: 100-continue` and no body bytes.
+Add `--http-expect-reply-capture` to check the response bytes received before the client sent content.
+Supply a complete request head with `Expect: 100-continue` and pending content.
+The request capture can include a chunk-size line or an incomplete chunk extension.
 The response capture must include a complete HTTP 100 or final response head.
-The capture tool records when the response arrived. Lean checks the bytes.
+The checker validates every informational and final response head.
+The capture can end after that head, including when Content-Length declares pending content.
+The capture tool must record that the response arrived before the client sent content.
+The Lean checker validates response bytes using that recorded order.
 
 The capture starts at the request line and keeps the wire bytes, including CRLF.
 The checker requires one complete request. It rejects bytes that follow the request body.
@@ -111,10 +135,16 @@ For an absolute-form HTTP/1.1 target, the request and exchange checkers require 
 To check the RFC 9112 Host rejection rule, supply the request and its response head.
 The checker requires a valid request target, a Host field error, and a final status of HTTP 400.
 It accepts captures that end after the final response head.
+Rejection modes validate each informational and final response head.
 
 ```bash
 uv run --no-project python ./VerifyHttpAndMcp.py --http-request-capture ./captures/request.bin --http-host-rejection-reply-capture ./captures/response.bin
 ```
+
+Use `--http-unresolved-authority-rejection-reply-capture` with `--http-request-capture` for a listener with no default authority.
+The checker requires an origin-form or asterisk-form target and an unresolved authority.
+The Host field must pass validation.
+It checks for the model's HTTP 400 response.
 
 Use `--http-connect-target-rejection-reply-capture` with `--http-request-capture` to check rejection of an invalid CONNECT authority target.
 The checker requires an invalid target and rejects a 2xx final response.
@@ -143,7 +173,23 @@ uv run --no-project python ./VerifyHttpAndMcp.py --http-response-capture ./captu
 The checker reads informational heads before the final head. Status 101 ends the HTTP head sequence at a protocol switch.
 It checks fixed-length and chunked bodies and rejects bytes beyond an ordinary response boundary.
 It checks the response's wire version and rejects HTTP/1.0 responses that contain Transfer-Encoding.
+Request, response, exchange, and MCP HTTP checks require `Connection` to name `Keep-Alive` when present.
+They reject these end-to-end fields as connection options under RFC 9110 Section 7.6.1.
+These fields are `Cache-Control`, `Content-Type`, `Content-Encoding`, `Content-Language`, `Content-Location`, `Content-Range`, `ETag`, `Last-Modified`, `Vary`, and `Expires`.
+Unknown extension options remain permitted.
+The exchange recipient mode retains its configured empty-member limit and applies the same Connection semantics.
+The `--http-response-check-connection-options` option remains accepted.
 It checks the sender rules for Content-Length and Transfer-Encoding on every response head.
+Sender checks require one decimal `Content-Length` value. Recipient framing permits repeated equal values.
+Sender `Transfer-Encoding` lists require nonempty members, including across repeated field lines.
+Quoted transfer parameter values can contain commas. Recipient framing retains empty-member normalization.
+Sender transfer parameters omit whitespace around `=`. Recipient framing accepts that whitespace.
+Sender chunk extensions omit whitespace around `;` and `=`. Quoted extension values can contain whitespace.
+Content checks support plain content and chunked transfer coding.
+Other transfer codings report an unsupported result before content checks.
+HEAD and 304 responses can advertise transfer codings for an absent body.
+Responses with status 401 require `WWW-Authenticate`. Responses with status 407 require `Proxy-Authenticate`.
+The checker validates challenge syntax and parameters for both fields on every response.
 It checks the `Content-Type` field syntax.
 The response, exchange, and MCP reply checkers reject repeated lines for known singleton response fields.
 This check permits repeated `Set-Cookie` lines and leaves list fields to their field-specific checks.
@@ -153,6 +199,9 @@ Use `--http-response-check-cache-recommendations` with `--http-response-capture`
 This option checks for `no-store` with `must-understand` and quoted field lists for qualified `no-cache` and `private`.
 The request, response, and exchange checkers validate the `Trailer` field as a list of field names.
 Complete sender captures permit `ETag` and `Accept-Ranges` trailers under RFC 9110, and digest trailers under RFC 9530.
+ETag trailer values must use entity-tag syntax. Accept-Ranges header and trailer values must use nonempty token lists.
+The complete header and trailer sections must contain at most one ETag field.
+Open MCP captures validate complete chunk-size lines and validate trailers when the captured message ends.
 Add a field definition to the trailer checker when a capture uses another field with explicit trailer permission.
 They check Upgrade protocol syntax and require the Upgrade connection option when the field appears.
 Responses with status 101 or 426 must name at least one protocol.
@@ -220,14 +269,20 @@ Use `--http-exchange-check-close-signal` to also check the recommendation to sig
 Supply `--http-exchange-ends-at-close` only when the capture records a clean EOF.
 Use `--http-exchange-precondition-reference-capture` to check 304 and 412 decisions for one conditional GET or HEAD exchange.
 Supply an unconditional HTTP 200 GET capture with the same selected representation, validators, and request context.
-The checker reads `ETag` and `Last-Modified` from the reference head and assumes these are the origin's current validators.
+The checker reads `ETag` from the reference header or trailer section and `Last-Modified` from the reference header section.
+It assumes these are the origin's current validators.
+The 206 and 304 checks require an ETag header when the complete reference contains an ETag field.
 The check assumes the origin evaluates `If-Modified-Since` when it applies.
 Use `--http-exchange-precondition-receipt-date` with the reference to replay recipient handling of `If-Modified-Since` and `If-Unmodified-Since`.
 Supply the origin's receipt time as an IMF-fixdate. Lean uses it to interpret two-digit years in obsolete dates.
 The recipient check accepts all three HTTP-date formats and ignores invalid or repeated date fields.
 The exchange checker still validates the other request fields as sender fields.
-For a 206 or 416 reply to GET with `If-Range`, this option requires a strong ETag match or an exact date match.
-For 206 and 416, supply the complete reference response. Use `--http-reference-ends-at-close` for a close-delimited reference with a recorded clean close.
+For a 206 or 416 reply to GET with `If-Range`, this option requires a strong ETag match or a strong, exact date match.
+Supply date strength with `--http-exchange-if-range-date-strength strong` or `--http-exchange-if-range-date-strength weak`.
+The evidence must meet RFC 9110 Section 8.8.2.2. Matching `Last-Modified` text alone cannot establish strength.
+Without date strength evidence, the checker reports the date condition as unverified.
+Supply the complete reference response for every conditional exchange.
+Use `--http-reference-ends-at-close` for a close-delimited reference with a recorded clean close.
 For a request with one byte range, the reply can send a subset of the requested bytes.
 Lean checks that the returned range stays inside the request after it resolves open ends and suffix lengths.
 For multiple byte ranges, Lean checks that each returned range stays within the outer bounds of the satisfiable ranges.
@@ -241,7 +296,7 @@ A nonzero suffix range is satisfiable even if the reference content is empty.
 For a 206 reply without `If-Range`, it requires the reference's Content-Encoding, Content-Language, and Last-Modified fields when present.
 For single-part replies it also checks Content-Type presence. Multipart replies use their required multipart Content-Type.
 When `If-Range` is present, the checker reports extra representation fields under the RFC recommendation to omit them.
-Date strength and the client's previous validators require separate evidence.
+The client's previous validators require separate evidence.
 The request and exchange checkers require `Range` when `If-Range` appears. They reject weak tags and repeated `If-Range` fields.
 
 ## MCP Streamable HTTP
