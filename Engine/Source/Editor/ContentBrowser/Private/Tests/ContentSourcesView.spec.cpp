@@ -20,7 +20,15 @@ void FContentSourcesViewSpec::Define()
 		if (!UContentBrowserConfig::Get())
 		{
 			UContentBrowserConfig::Initialize();
-			UContentBrowserConfig::Get()->LoadEditorConfig();
+			if (UContentBrowserConfig* NewConfig = UContentBrowserConfig::Get())
+			{
+				NewConfig->LoadEditorConfig();
+			}
+		}
+		UContentBrowserConfig* Config = UContentBrowserConfig::Get();
+		if (!TestNotNull(TEXT("The Content Browser config"), Config))
+		{
+			return;
 		}
 		const FName ContentBrowserName(*FString::Printf(TEXT("ContentSourcesViewTest%s"), *FGuid::NewGuid().ToString()));
 		{
@@ -35,8 +43,8 @@ void FContentSourcesViewSpec::Define()
 		const TSharedRef<SContentSourcesView> OtherView = SNew(SContentSourcesView).ContentBrowserName(OtherContentBrowserName);
 		TestTrue("Another Content Browser keeps its labels", OtherView->AreSourceBarLabelsShown());
 		// The view saved the config with the instance of the test
-		UContentBrowserConfig::Get()->Instances.Remove(ContentBrowserName);
-		UContentBrowserConfig::Get()->SaveEditorConfig();
+		Config->Instances.Remove(ContentBrowserName);
+		Config->SaveEditorConfig();
 	});
 }
 
