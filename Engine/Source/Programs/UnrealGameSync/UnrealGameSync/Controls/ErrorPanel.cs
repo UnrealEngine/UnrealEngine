@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.ComponentModel;
 using System.Drawing;
 using System.Threading;
 
@@ -73,27 +74,37 @@ namespace UnrealGameSync
 		/// Whether the project is in a p4x virtual workspace that was seen offline since this tab was made: the owner opens the
 		/// project again once the workspace is mounted
 		/// </summary>
+		[Browsable(false)]
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public bool Offline { get; set; }
 
 		/// <summary>
 		/// The local path of the project file, which tells whether its workspace is mounted: the one of the project, or the one
 		/// found when it failed to open; null when it isn't known
 		/// </summary>
+		[Browsable(false)]
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public string? LocalPath { get; set; }
 
 		/// <summary>
 		/// Whether the owner is looking at the workspace of the project, on a thread of the pool
 		/// </summary>
+		[Browsable(false)]
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public bool Looking { get; set; }
 
 		/// <summary>
 		/// Whether the owner is opening the project again in the background
 		/// </summary>
+		[Browsable(false)]
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public bool Reopening { get; set; }
 
 		/// <summary>
 		/// Cancelled when the tab is closed or replaced, to stop the project being opened again in the background
 		/// </summary>
+		[Browsable(false)]
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public CancellationToken Closed { get; }
 
 		readonly CancellationTokenSource _closedCancellationSource = new CancellationTokenSource();
