@@ -41,6 +41,9 @@ def main(args):
 
     # Import all the flow goodies
     sys.path.append(os.path.abspath(__file__ + "/../"))
+    if os.name == "nt":
+        import flow._realpath
+        flow._realpath.install()
     import flow.system
 
     # Determine the core manifest

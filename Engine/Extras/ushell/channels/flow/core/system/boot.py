@@ -23,6 +23,10 @@ def _enable_vt100():
 
 #-------------------------------------------------------------------------------
 def _main():
+    if os.name == "nt":
+        import flow._realpath
+        flow._realpath.install()
+
     # Get all the channels ready and aggregated
     lib_dir = Path(__file__).resolve().parent / "lib"
     sys.path.append(str(lib_dir))
