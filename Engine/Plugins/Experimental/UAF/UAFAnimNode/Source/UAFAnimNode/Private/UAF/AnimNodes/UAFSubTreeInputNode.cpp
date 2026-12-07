@@ -35,15 +35,13 @@ namespace UE::UAF
 		InitializeAs<FUAFSubTreeInputNode>(Context);
 
 		FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
-		FUAFSubTreeInput SubTreeInput;
-		InDesc.Input.GetValue(VariablesOwner, SubTreeInput);
-		InputPose = MoveTemp(SubTreeInput.SubTree);
+		InDesc.Input.GetValue(VariablesOwner, InputPose);
 
 		// A pose that the host supplied was authored in the graph that instances the tree declaring the parameter.
 		// So that pose resolves its own bindings against that graph's variables, not against the tree's variables.
 		// Any other value, such as the asset's own default, was authored in the tree and keeps the tree's variables.
 		const FUAFPropertyBinding* Binding = InDesc.Input.GetBinding();
-		if (SubTreeInput.IsSuppliedByHost() && Binding != nullptr && Binding->SourceType == EUAFBindingSourceType::Variable)
+		if (InputPose.IsSuppliedByHost() && Binding != nullptr && Binding->SourceType == EUAFBindingSourceType::Variable)
 		{
 			const UObject* VariableAsset = Binding->SourceVariable.GetObject();
 			for (FUAFAssetInstance* Instance = VariablesOwner; Instance != nullptr; Instance = Instance->GetHost())
@@ -56,7 +54,7 @@ namespace UE::UAF
 			}
 		}
 
-		if (InputPose.IsValid())
+		if (InputPose.HasSubTree())
 		{
 			if (PoseScope != nullptr)
 			{
@@ -64,7 +62,7 @@ namespace UE::UAF
 				Context.PushScoped(&ParameterOverrideBarrier);
 			}
 
-			AddChild(InputPose.Get()->CreateInstance(Context));
+			AddChild(InputPose.GetSubTree().Get()->CreateInstance(Context));
 
 			if (PoseScope != nullptr)
 			{
@@ -82,7 +80,7 @@ namespace UE::UAF
 	void FUAFSubTreeInputNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
 	{
 		FUAFSubTreeInputNode* That = static_cast<FUAFSubTreeInputNode*>(This);
-		Collector.AddPropertyReferencesWithStructARO(FUAFAnimNodeDescEx::StaticStruct(), &That->InputPose);
+		Collector.AddPropertyReferencesWithStructARO(FUAFSubTreeInput::StaticStruct(), &That->InputPose);
 	}
 
 	void FUAFSubTreeInputNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)

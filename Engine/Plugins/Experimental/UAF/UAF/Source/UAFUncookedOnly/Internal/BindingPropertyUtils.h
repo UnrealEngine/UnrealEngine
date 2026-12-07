@@ -156,7 +156,39 @@ namespace UE::UAF::UncookedOnly
 		// A value that can hold a bindable is exported against itself, so an empty binding is still written and clears the pin's binding.
 		static UAFUNCOOKEDONLY_API FString ExportPinDefaultText(TNotNull<const FProperty*> InProperty, TNotNull<const uint8*> InValue);
 
+		// A struct whose custom visitor walks a node that copies of the struct share.
+		// FPropertyBindingPath can't step through such a struct, so the resolve functions below step through it with this indirection.
+		struct FSharedStructIndirection
+		{
+			// The type of the shared node.
+			const UScriptStruct* NodeStruct = nullptr;
+
+			// Returns the node of the struct at InStructMemory, or null when the struct holds none.
+			// When bInMakeUnique is true, the struct first gets a node that no other struct holds, so a write reaches only this struct.
+			TFunction<void*(void* InStructMemory, bool bInMakeUnique)> GetNode;
+		};
+
+		// Registers the indirection for InStruct, on the game thread.
+		static UAFUNCOOKEDONLY_API void RegisterSharedStructIndirection(const UScriptStruct* InStruct, FSharedStructIndirection InIndirection);
+		static UAFUNCOOKEDONLY_API void UnregisterSharedStructIndirection(const UScriptStruct* InStruct);
+
+		// While an instance is in scope, Visit gives each struct with a shared struct indirection a node that only that struct holds.
+		// So the sites that Visit reports can be written in place without changing a node that a running instance holds.
+		// Use it around the visit that collects the sites a caller then mutates, on the game thread.
+		struct FScopedUnshareForEdit
+		{
+			UAFUNCOOKEDONLY_API FScopedUnshareForEdit();
+			UAFUNCOOKEDONLY_API ~FScopedUnshareForEdit();
+
+			FScopedUnshareForEdit(const FScopedUnshareForEdit&) = delete;
+			FScopedUnshareForEdit& operator=(const FScopedUnshareForEdit&) = delete;
+
+		private:
+			bool bPreviousUnshare = false;
+		};
+
 		// Resolves InPropertyPath to the bindable it points at, or null if the path doesn't end at one.
+		// The path can step through a struct with a shared struct indirection, and then resolves inside its current node.
 		static UAFUNCOOKEDONLY_API FBindableValueBase* ResolvePathToBindable(void* InContainerMemory, const UStruct* InContainerStruct, const FString& InPropertyPath);
 		static UAFUNCOOKEDONLY_API FBindableOutputBase* ResolvePathToOutputBindable(
 			void* InContainerMemory,

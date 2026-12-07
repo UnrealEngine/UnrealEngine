@@ -699,7 +699,7 @@ namespace UE::UAF::AnimNode::Tests
 		// The asset's own default for Input, which an unlinked pose input leaves in place.
 		UUAFAnimTree* Inner = SubTreeInputs::CreateTree({ TEXT("Input") });
 		FUAFSubTreeInput Default;
-		Default.SubTree = FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(), {});
+		Default.SetSubTree(FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(), {}));
 		FFixture::GetVariableDefaults(*Inner).SetValueStruct(TEXT("Input"), FConstStructView::Make(Default));
 
 		FTestAnimTree Tree;
@@ -731,7 +731,7 @@ namespace UE::UAF::AnimNode::Tests
 			const TInstancedStruct<FBindableValueBase> DefaultEntry = FUAFAssetParameterBindings::MakeDefaultEntry(Inner, TEXT("Input"));
 			const FBindableStruct* DefaultPose = DefaultEntry.GetPtr<FBindableStruct>();
 			const FUAFSubTreeInput* DefaultSubTree = DefaultPose != nullptr ? DefaultPose->GetConstantValue().GetPtr<FUAFSubTreeInput>() : nullptr;
-			TestTrue(TEXT("Reset to Default gives a sub tree input an empty sub tree"), DefaultSubTree != nullptr && !DefaultSubTree->SubTree.IsValid());
+			TestTrue(TEXT("Reset to Default gives a sub tree input an empty sub tree"), DefaultSubTree != nullptr && !DefaultSubTree->HasSubTree());
 		}
 
 		Link(*TreeNode, Tree.GetOutputNodePin());

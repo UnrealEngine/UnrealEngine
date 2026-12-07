@@ -404,7 +404,7 @@ TEST_CASE("FUAFAssetParameterOverrideNode.AnOverrideInsideATreeDoesNotReachThePo
 
 	// The host supplies a pose that plays PoseTree.
 	FUAFSubTreeInput Pose;
-	Pose.SubTree = FUAFAnimNodeDescEx::Make(MakeAssetPlayer(PoseTree), {});
+	Pose.SetSubTree(FUAFAnimNodeDescEx::Make(MakeAssetPlayer(PoseTree), {}));
 	FUAFAnimTreeNodeDesc TreeDesc;
 	TreeDesc.AnimTree = Tree;
 	FBindableStruct& PoseEntry = AddBinding<FBindableStruct>(TreeDesc.Parameters, TEXT("Pose"));

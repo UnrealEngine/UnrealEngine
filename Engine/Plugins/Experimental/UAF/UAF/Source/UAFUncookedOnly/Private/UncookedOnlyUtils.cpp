@@ -3073,7 +3073,9 @@ void FUtils::ReplaceVariableReferences(UUAFRigVMAssetEditorData* InEditorData, c
 	}
 
 	// Two pass iteration to prevent mutation during the loop
+	// The collecting pass unshares the shared nodes it walks, so the second pass writes the sites without changing a node that a running instance holds.
 	TArray<UE::UAF::UncookedOnly::FUAFVariableReferenceSite> MatchingSites;
+	UE::UAF::UncookedOnly::BindingPropertyUtils::FScopedUnshareForEdit UnshareForEdit;
 	InEditorData->ForEachVariableReference(
 		[InEditorData, ThisAsset, ReferenceToFind, FindOuterObject, bReplacingWithNone, bForceReplace, ReferenceToReplaceWith, &MatchingSites](const UE::UAF::UncookedOnly::FUAFVariableReferenceSite& Site)
 		{
