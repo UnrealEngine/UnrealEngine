@@ -199,6 +199,10 @@ namespace UE::Mass
 			QueryInfos[QueryIndex].DataAccess.WritesSubsystems = Processor->OwnedQueries[QueryIndex]->GetRequiredMutableSystems();
 			QueryInfos[QueryIndex].DataAccess.ReadsSubsystems = Processor->OwnedQueries[QueryIndex]->GetRequiredConstSystems() + QueryInfos[QueryIndex].DataAccess.WritesSubsystems;
 
+			// the processor's own execute function can touch the shared fragment values its queries declare, outside of any query
+			DataAccess.SharedReadsElements += QueryInfos[QueryIndex].DataAccess.SharedReadsElements;
+			DataAccess.SharedWritesElements += QueryInfos[QueryIndex].DataAccess.SharedWritesElements;
+
 			if (bAggregateRequirements)
 			{
 				DataAccess.Add(QueryInfos[QueryIndex].DataAccess);
@@ -258,7 +262,7 @@ namespace UE::Mass
 			return;
 		}
 
-		if (DataAccess.SubsystemsCollide(Other.DataAccess))
+		if (DataAccess.SubsystemsCollide(Other.DataAccess) || DataAccess.SharedElementsCollide(Other.DataAccess))
 		{
 			ContentionMatrix.SetMutual(ContentionIndex, Other.ContentionIndex);
 			return;
@@ -280,6 +284,13 @@ namespace UE::Mass
 		if (QueryInfos[MyQueryIndex].DataAccess.SubsystemsCollide(Other.DataAccess))
 		{
 			// Subsystem access collision applies to processing all chunks, but not running the query.
+			ContentionMatrix.SetMutual(QueryInfos[MyQueryIndex].ChunkGlobalContentionIndex, Other.ContentionIndex);
+			return;
+		}
+
+		// Do the query's chunks and the processor collide on a mutable shared fragment?
+		if (QueryInfos[MyQueryIndex].DataAccess.SharedElementsCollide(Other.DataAccess))
+		{
 			ContentionMatrix.SetMutual(QueryInfos[MyQueryIndex].ChunkGlobalContentionIndex, Other.ContentionIndex);
 			return;
 		}
@@ -316,6 +327,15 @@ namespace UE::Mass
 		{
 			// Subsystem write collisions are global (cross-chunk), but do not block running the query.
 			ContentionMatrix.SetMutual(QueryInfos[MyQueryIndex].ChunkGlobalContentionIndex, Other.QueryInfos[OtherQueryIndex].ChunkGlobalContentionIndex);
+			return;
+		}
+
+		// mutable shared fragment access collision:
+		if (DataA.SharedElementsCollide(DataB))
+		{
+			// A shared fragment value is referenced by many chunks, of any number of archetypes, so the contention is cross-chunk.
+			ContentionMatrix.SetMutual(QueryInfos[MyQueryIndex].ChunkGlobalContentionIndex
+				, Other.QueryInfos[OtherQueryIndex].ChunkGlobalContentionIndex);
 			return;
 		}
 
@@ -420,6 +440,8 @@ namespace UE::Mass
 		DirectWritesElements += Other.DirectWritesElements;
 		IndirectReadsElements += Other.IndirectReadsElements;
 		IndirectWritesElements += Other.IndirectWritesElements;
+		SharedReadsElements += Other.SharedReadsElements;
+		SharedWritesElements += Other.SharedWritesElements;
 		ReadsSubsystems += Other.ReadsSubsystems;
 		WritesSubsystems += Other.WritesSubsystems;
 	}
@@ -430,6 +452,13 @@ namespace UE::Mass
 		return WritesSubsystems.HasAny(Other.WritesSubsystems)
 			|| WritesSubsystems.HasAny(Other.ReadsSubsystems)
 			|| Other.WritesSubsystems.HasAny(ReadsSubsystems);
+	}
+
+	bool FDataAccess::SharedElementsCollide(const FDataAccess& Other) const
+	{
+		return SharedWritesElements.HasAny(Other.SharedWritesElements)
+			|| SharedWritesElements.HasAny(Other.SharedReadsElements)
+			|| Other.SharedWritesElements.HasAny(SharedReadsElements);
 	}
 
 	bool FDataAccess::CollidesWithIndirect(const FDataAccess& Other) const
@@ -462,7 +491,8 @@ namespace UE::Mass
 
 	void FDataAccess::SetFragmentWriteRequirements(const FMassFragmentRequirements& FragmentRequirements)
 	{
-		auto ProcessFragmentRequirements = [this](TConstArrayView<FMassFragmentRequirementDescription> Descriptions)
+		auto ProcessFragmentRequirements = [](TConstArrayView<FMassFragmentRequirementDescription> Descriptions
+			, FElementBitSet& OutReadsElements, FElementBitSet& OutWritesElements)
 			{
 				for (const FMassFragmentRequirementDescription& Description : Descriptions)
 				{
@@ -471,11 +501,11 @@ namespace UE::Mass
 						switch (Description.AccessMode)
 						{
 						case EMassFragmentAccess::ReadWrite:
-							DirectWritesElements.Add(Description.StructType);
-							DirectReadsElements.Add(Description.StructType);
+							OutWritesElements.Add(Description.StructType);
+							OutReadsElements.Add(Description.StructType);
 							break;
 						case EMassFragmentAccess::ReadOnly:
-							DirectReadsElements.Add(Description.StructType);
+							OutReadsElements.Add(Description.StructType);
 							break;
 						default:
 							break;
@@ -484,10 +514,10 @@ namespace UE::Mass
 				}
 			};
 
-		ProcessFragmentRequirements(FragmentRequirements.GetFragmentRequirements());
-		ProcessFragmentRequirements(FragmentRequirements.GetChunkFragmentRequirements());
-		ProcessFragmentRequirements(FragmentRequirements.GetConstSharedFragmentRequirements());
-		ProcessFragmentRequirements(FragmentRequirements.GetSharedFragmentRequirements());
+		ProcessFragmentRequirements(FragmentRequirements.GetFragmentRequirements(), DirectReadsElements, DirectWritesElements);
+		ProcessFragmentRequirements(FragmentRequirements.GetChunkFragmentRequirements(), DirectReadsElements, DirectWritesElements);
+		ProcessFragmentRequirements(FragmentRequirements.GetConstSharedFragmentRequirements(), DirectReadsElements, DirectWritesElements);
+		ProcessFragmentRequirements(FragmentRequirements.GetSharedFragmentRequirements(), SharedReadsElements, SharedWritesElements);
 	}
 
 	FProcessorWorker::FProcessorWorker(FProcessingQueue& InQueue, const FMassExecutionContext& InExecutionContext, bool bInMainThread)

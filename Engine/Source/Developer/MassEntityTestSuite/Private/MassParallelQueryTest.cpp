@@ -113,6 +113,121 @@ struct FQueryTest_ParallelForCollection : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FQueryTest_ParallelForCollection, "System.Mass.Query.ParallelForCollection");
 
+/**
+ * Runs a query reading FTestFragment_Float and accessing FTestSharedFragment_Float as configured, through the parallel entry points,
+ * over 32 FloatsArchetype chunks' worth of entities, all referencing one FTestSharedFragment_Float value,
+ * and checks the most chunk callbacks observed running at once.
+ * With bInCollections the entities are handed over as 8 collections.
+ */
+struct FQueryTest_ParallelForSharedFragmentBase : FEntityTestBase
+{
+	EMassFragmentAccess SharedAccess = EMassFragmentAccess::ReadWrite;
+	EMassFragmentPresence SharedPresence = EMassFragmentPresence::All;
+	bool bInCollections = false;
+
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		FMassArchetypeSharedFragmentValues SharedValues;
+		SharedValues.Add(EntityManager->GetOrCreateSharedFragment(FTestSharedFragment_Float(0.f)));
+		SharedValues.Sort();
+
+		constexpr int32 NumChunks = 32;
+		constexpr int32 ChunksPerCollection = 4;
+		const int32 EntitiesPerChunk = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(FloatsArchetype).GetNumEntitiesPerChunk();
+		TArray<FMassEntityHandle> CreatedEntities;
+		EntityManager->BatchCreateEntities(FloatsArchetype, SharedValues, NumChunks * EntitiesPerChunk, CreatedEntities);
+
+		FMassEntityQuery Query(EntityManager);
+		Query.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadOnly);
+		Query.AddSharedRequirement<FTestSharedFragment_Float>(SharedAccess, SharedPresence);
+
+		std::atomic<int32> Running = 0;
+		std::atomic<int32> MaxRunning = 0;
+		std::atomic<int32> EntitiesProcessed = 0;
+		auto ExecuteFunction = [&Running, &MaxRunning, &EntitiesProcessed](FMassExecutionContext& Context)
+			{
+				const int32 NowRunning = ++Running;
+				int32 Observed = MaxRunning.load();
+				while (NowRunning > Observed && !MaxRunning.compare_exchange_weak(Observed, NowRunning))
+				{
+				}
+				EntitiesProcessed += Context.GetNumEntities();
+				FPlatformProcess::Sleep(0.001f);
+				--Running;
+			};
+
+		if (SharedAccess == EMassFragmentAccess::ReadWrite)
+		{
+			GetTestRunner().AddExpectedMessagePlain(TEXT("queries writing a shared fragment"), EAutomationExpectedMessageFlags::Contains, 1);
+		}
+
+		FMassExecutionContext Context = EntityManager->CreateExecutionContext(/*DeltaSeconds=*/0.f);
+		if (bInCollections)
+		{
+			// the shared fragment type puts the entities in an archetype of their own
+			const FMassArchetypeHandle Archetype = EntityManager->GetArchetypeForEntity(CreatedEntities[0]);
+			TArray<FMassArchetypeEntityCollection> Collections;
+			const int32 EntitiesPerCollection = ChunksPerCollection * EntitiesPerChunk;
+			for (int32 FirstEntity = 0; FirstEntity < CreatedEntities.Num(); FirstEntity += EntitiesPerCollection)
+			{
+				Collections.Emplace(Archetype, MakeArrayView(&CreatedEntities[FirstEntity], EntitiesPerCollection)
+					, FMassArchetypeEntityCollection::NoDuplicates);
+			}
+			Query.ParallelForEachEntityChunkInCollection(Collections, Context, ExecuteFunction, FMassEntityQuery::EParallelExecutionFlags::Force);
+		}
+		else
+		{
+			Query.ParallelForEachEntityChunk(Context, ExecuteFunction, FMassEntityQuery::EParallelExecutionFlags::Force);
+		}
+
+		AITEST_EQUAL("Every entity is expected to have been processed", EntitiesProcessed.load(), CreatedEntities.Num());
+		if (SharedAccess == EMassFragmentAccess::ReadWrite)
+		{
+			AITEST_EQUAL("A writer of a shared fragment is expected to process its chunks one at a time", MaxRunning.load(), 1);
+		}
+		else
+		{
+			AITEST_TRUE("A reader of a shared fragment is expected to process its chunks in parallel", MaxRunning.load() > 1);
+		}
+
+		return true;
+	}
+};
+
+struct FQueryTest_ParallelForSharedFragmentWriter : FQueryTest_ParallelForSharedFragmentBase
+{
+};
+IMPLEMENT_AI_INSTANT_TEST(FQueryTest_ParallelForSharedFragmentWriter, "System.Mass.Query.ParallelForSharedFragment.Writer");
+
+struct FQueryTest_ParallelForSharedFragmentOptionalWriter : FQueryTest_ParallelForSharedFragmentBase
+{
+	FQueryTest_ParallelForSharedFragmentOptionalWriter()
+	{
+		SharedPresence = EMassFragmentPresence::Optional;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FQueryTest_ParallelForSharedFragmentOptionalWriter, "System.Mass.Query.ParallelForSharedFragment.OptionalWriter");
+
+struct FQueryTest_ParallelForSharedFragmentWriterCollections : FQueryTest_ParallelForSharedFragmentBase
+{
+	FQueryTest_ParallelForSharedFragmentWriterCollections()
+	{
+		bInCollections = true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FQueryTest_ParallelForSharedFragmentWriterCollections, "System.Mass.Query.ParallelForSharedFragment.WriterCollections");
+
+struct FQueryTest_ParallelForSharedFragmentReader : FQueryTest_ParallelForSharedFragmentBase
+{
+	FQueryTest_ParallelForSharedFragmentReader()
+	{
+		SharedAccess = EMassFragmentAccess::ReadOnly;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FQueryTest_ParallelForSharedFragmentReader, "System.Mass.Query.ParallelForSharedFragment.Reader");
+
 #if WITH_MASSENTITY_DEBUG
 struct FQueryTest_ParallelCommands : FEntityTestBase
 {

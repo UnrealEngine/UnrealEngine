@@ -41,6 +41,7 @@ public:
 	void SetShouldAllowMultipleInstances(const bool bInShouldAllowDuplicated) { bAllowMultipleInstances = bInShouldAllowDuplicated; }
 	void SetExecutionFlags(const EProcessorExecutionFlags InExecutionFlags) { ExecutionFlags = static_cast<uint8>(InExecutionFlags); }
 	void SetRequiresGameThread(const bool bInRequiresGameThread) { bRequiresGameThreadExecution = bInRequiresGameThread; }
+	void SetAggregateRequirements(const bool bInAggregateRequirements) { bAggregateRequirements = bInAggregateRequirements; }
 	/** Direct field write: the public setter is CDO-only and, in editor builds, persists the value to DefaultMass.ini. */
 	void SetAutoRegisterForTests(const bool bAutoRegister) { bAutoRegisterWithProcessingPhases = bAutoRegister; }
 	void SetUseParallelForEachEntityChunk(bool bEnable);
@@ -166,6 +167,17 @@ public:
 	}
 
 	static TFunction<void()> OnInitializeHook;
+};
+
+//-----------------------------------------------------------------------------
+// Processor owning two queries: the inherited EntityQuery at index 0 and SecondQuery at index 1
+//-----------------------------------------------------------------------------
+UCLASS()
+class UMassLLTProcessor_TwoQueries : public UMassLLTProcessorBase
+{
+	GENERATED_BODY()
+public:
+	FMassEntityQuery SecondQuery{ *this };
 };
 
 //-----------------------------------------------------------------------------

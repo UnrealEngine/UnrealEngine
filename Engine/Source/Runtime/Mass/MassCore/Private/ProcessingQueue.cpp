@@ -989,6 +989,35 @@ namespace UE::Mass
 		AssignContentionColors();
 	}
 
+#if WITH_MASSENTITY_DEBUG
+	bool FProcessingQueue::DebugHasGlobalContention(TNotNull<const UMassProcessor*> ProcessorA, const int32 QueryIndexA
+		, TNotNull<const UMassProcessor*> ProcessorB, const int32 QueryIndexB) const
+	{
+		auto FindContentionIndex = [this](TNotNull<const UMassProcessor*> Processor, const int32 QueryIndex)
+			{
+				for (const FQueuedProcessor& QueuedProcessor : ProcessorQueue)
+				{
+					if (QueuedProcessor.Processor == Processor)
+					{
+						if (QueryIndex == INDEX_NONE)
+						{
+							return QueuedProcessor.ContentionIndex;
+						}
+						return QueuedProcessor.QueryInfos.IsValidIndex(QueryIndex)
+							? QueuedProcessor.QueryInfos[QueryIndex].ChunkGlobalContentionIndex
+							: INDEX_NONE;
+					}
+				}
+				ensureMsgf(false, TEXT("%s is not in the queue, so it names no contender"), *Processor->GetName());
+				return static_cast<int32>(INDEX_NONE);
+			};
+
+		const int32 ContentionIndexA = FindContentionIndex(ProcessorA, QueryIndexA);
+		const int32 ContentionIndexB = FindContentionIndex(ProcessorB, QueryIndexB);
+		return ContentionIndexA != INDEX_NONE && ContentionIndexB != INDEX_NONE && ContentionMatrix.Test(ContentionIndexA, ContentionIndexB);
+	}
+#endif // WITH_MASSENTITY_DEBUG
+
 	void FProcessingQueue::AssignContentionColors()
 	{
 		// Build per-query color masks such that two queries' masks intersect iff they could concurrently

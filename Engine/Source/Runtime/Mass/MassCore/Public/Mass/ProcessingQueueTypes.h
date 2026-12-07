@@ -365,11 +365,16 @@ namespace UE::Mass
 		FElementBitSet DirectWritesElements;
 		FElementBitSet IndirectReadsElements;
 		FElementBitSet IndirectWritesElements;
+		// Mutable shared fragments. Kept out of the direct sets, since a single shared fragment value is referenced by many chunks.
+		FElementBitSet SharedReadsElements;
+		FElementBitSet SharedWritesElements;
 		FMassSystemBitSet ReadsSubsystems;
 		FMassSystemBitSet WritesSubsystems;
 
 		void Add(const FDataAccess& Other);
 		bool SubsystemsCollide(const FDataAccess& Other) const;
+		/** @return Whether one side writes a mutable shared fragment type the other side reads or writes. */
+		bool SharedElementsCollide(const FDataAccess& Other) const;
 		bool CollidesWithIndirect(const FDataAccess& Other) const;
 		bool CollidesWithDirect(const FDataAccess& Other) const;
 		void SetFragmentWriteRequirements(const FMassFragmentRequirements& FragmentRequirements);
@@ -449,7 +454,11 @@ namespace UE::Mass
 		 */
 		bool bAggregateRequirements;
 
-		/** Contention table index for this processor (does not include query requirements) */
+		/**
+		 * Contention table index for this processor's execute function.
+		 * Its edges cover the processor's own requirements and its queries' mutable shared fragment access,
+		 * plus its queries' subsystem requirements when bAggregateRequirements is set.
+		 */
 		int32 ContentionIndex = INDEX_NONE;
 
 		/** Queries will follow te owning processor in the contention table, count is used to get the correct index */

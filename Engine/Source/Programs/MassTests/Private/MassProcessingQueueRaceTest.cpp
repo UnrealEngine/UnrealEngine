@@ -7,7 +7,6 @@
 #include "HAL/PlatformTLS.h"
 #include "Mass/ProcessingQueue.h"
 #include "Misc/CString.h"
-#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Sanitizer/RaceDetector.h"
 
@@ -164,6 +163,33 @@ private:
 };
 
 /**
+ * Turns race detection off for the scope and hands back every activation it found, so the test neither adds nor consumes one.
+ * Detection is activation-counted, and the runner can hold two: InitAll's, and Initialize's own under -racedetector.
+ */
+struct FScopedRaceDetectionSuspension
+{
+	FScopedRaceDetectionSuspension()
+	{
+		while (UE::Sanitizer::RaceDetector::IsActive())
+		{
+			UE::Sanitizer::RaceDetector::ToggleRaceDetection(false);
+			++SuspendedActivations;
+		}
+	}
+
+	~FScopedRaceDetectionSuspension()
+	{
+		for (; SuspendedActivations > 0; --SuspendedActivations)
+		{
+			UE::Sanitizer::RaceDetector::ToggleRaceDetection(true);
+		}
+	}
+
+private:
+	int32 SuspendedActivations = 0;
+};
+
+/**
  * Explicit dependencies crossing between the game thread and the workers, in both directions:
  * - AsyncSource (worker) -> GameThreadDependent (game thread): a worker completion makes a main-thread-list processor
  *   ready while the main-thread runner scans that list.
@@ -306,20 +332,8 @@ TEST_CASE_METHOD(FCrossThreadDependencyFixture, "Mass::ProcessingQueue::RaceDete
 	// only ever run on the game thread.
 	FScopedBoolCVar CriticalPathMainThreadOnly(TEXT("mass.ProcessingQueue.CriticalPathMainThreadOnly"), false);
 
-	// Detection may already be on for the whole run; it is suspended for the warm-up and handed back as found, so this
-	// test neither adds nor consumes an activation.
-	const bool bWasDetectionActive = UE::Sanitizer::RaceDetector::IsActive();
-	if (bWasDetectionActive)
-	{
-		UE::Sanitizer::RaceDetector::ToggleRaceDetection(false);
-	}
-	ON_SCOPE_EXIT
-	{
-		if (bWasDetectionActive)
-		{
-			UE::Sanitizer::RaceDetector::ToggleRaceDetection(true);
-		}
-	};
+	// detection may already be on for the whole run, and the warm-up below needs it off
+	FScopedRaceDetectionSuspension DetectionSuspension;
 
 	// Warm up outside detection so one-time initialization in the queue and the task system doesn't count.
 	ExecuteOnce();
@@ -345,6 +359,161 @@ TEST_CASE_METHOD(FCrossThreadDependencyFixture, "Mass::ProcessingQueue::RaceDete
 
 	INFO("Every dependent is expected to have read the payload its source wrote in the same execution");
 	CHECK(StalePayloadReads.load() == 0);
+
+	INFO("Races the collector could not classify, for lack of resolved symbols: " << Collector.GetUnresolvedRaceCount());
+	CHECK(Collector.GetUnresolvedRaceCount() == 0);
+
+	INFO(TCHAR_TO_UTF8(*Collector.GetFirstReport()));
+	CHECK(Collector.GetCountedRaceCount() == 0);
+}
+
+/**
+ * Writers and readers of one mutable shared fragment value, referenced by the chunks of one archetype per processor:
+ * a writer's archetype holds FTestFragment_Float, a reader's FTestFragment_Int, and a tag only that processor's query requires
+ * tells it apart from the archetypes of the other processors with the same role.
+ * No two queries ever process the same chunk, and no processor has a dependency or requires the game thread, so the
+ * queue's handling of the shared fragment type is the only thing keeping a write apart from the other accesses.
+ * Each archetype holds a single chunk, which the chunk count assertion of the test relies on.
+ */
+struct FSharedFragmentAccessFixture : FMassLLTEntityFixture
+{
+	static constexpr int32 NumWriters = 4;
+	static constexpr int32 NumReaders = 4;
+
+	UE::Mass::FProcessingQueue Queue;
+	FSharedStruct SharedValue;
+	std::atomic<int32> ExecutedChunks{ 0 };
+	/** Never read back: storing the shared value here is what makes the readers' access to it a read the race detector observes. */
+	std::atomic<float> LastReadValue{ 0.f };
+	std::atomic<uint32> WriterThreadIds[NumWriters] = {};
+	std::atomic<uint32> ReaderThreadIds[NumReaders] = {};
+	/** Executions in which at least one writer and one reader ran on different threads. */
+	int32 CrossThreadExecutions = 0;
+
+	FSharedFragmentAccessFixture()
+	{
+		SharedValue = EntityManager->GetOrCreateSharedFragment(FTestSharedFragment_Float(0.f));
+		FMassArchetypeSharedFragmentValues SharedValues;
+		SharedValues.Add(SharedValue);
+		SharedValues.Sort();
+
+		// One tag per processor of a given role.
+		const UScriptStruct* ProcessorTags[] = { FTestTag_A::StaticStruct(), FTestTag_B::StaticStruct(), FTestTag_C::StaticStruct()
+			, FTestTag_D::StaticStruct() };
+		static_assert(NumWriters <= UE_ARRAY_COUNT(ProcessorTags) && NumReaders <= UE_ARRAY_COUNT(ProcessorTags));
+
+		constexpr int32 EntitiesPerArchetype = 64;
+		TArray<FMassEntityHandle> Entities;
+
+		TArray<UMassProcessor*> AllProcessors;
+		for (int32 WriterIndex = 0; WriterIndex < NumWriters; ++WriterIndex)
+		{
+			const FMassArchetypeHandle WriterArchetype = EntityManager->CreateArchetype(FloatsArchetype
+				, MakeArrayView(&ProcessorTags[WriterIndex], 1));
+			EntityManager->BatchCreateEntities(WriterArchetype, SharedValues, EntitiesPerArchetype, Entities);
+
+			UMassLLTProcessorBase* Writer = AddProcessor(AllProcessors, TEXT("Writer"), WriterIndex);
+			Writer->EntityQuery.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadOnly);
+			Writer->EntityQuery.AddTagRequirement(*ProcessorTags[WriterIndex], EMassFragmentPresence::All);
+			Writer->EntityQuery.AddSharedRequirement<FTestSharedFragment_Float>(EMassFragmentAccess::ReadWrite);
+			Writer->ForEachEntityChunkExecutionFunction = [this, WriterIndex](FMassExecutionContext& Context)
+				{
+					Context.GetMutableSharedFragment<FTestSharedFragment_Float>().Value += 1.f;
+					WriterThreadIds[WriterIndex].store(FPlatformTLS::GetCurrentThreadId(), std::memory_order_relaxed);
+					ExecutedChunks.fetch_add(1, std::memory_order_relaxed);
+				};
+		}
+		for (int32 ReaderIndex = 0; ReaderIndex < NumReaders; ++ReaderIndex)
+		{
+			const FMassArchetypeHandle ReaderArchetype = EntityManager->CreateArchetype(IntsArchetype
+				, MakeArrayView(&ProcessorTags[ReaderIndex], 1));
+			EntityManager->BatchCreateEntities(ReaderArchetype, SharedValues, EntitiesPerArchetype, Entities);
+
+			UMassLLTProcessorBase* Reader = AddProcessor(AllProcessors, TEXT("Reader"), ReaderIndex);
+			Reader->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+			Reader->EntityQuery.AddTagRequirement(*ProcessorTags[ReaderIndex], EMassFragmentPresence::All);
+			Reader->EntityQuery.AddSharedRequirement<FTestSharedFragment_Float>(EMassFragmentAccess::ReadOnly);
+			Reader->ForEachEntityChunkExecutionFunction = [this, ReaderIndex](FMassExecutionContext& Context)
+				{
+					LastReadValue.store(Context.GetSharedFragment<FTestSharedFragment_Float>().Value, std::memory_order_relaxed);
+					ReaderThreadIds[ReaderIndex].store(FPlatformTLS::GetCurrentThreadId(), std::memory_order_relaxed);
+					ExecutedChunks.fetch_add(1, std::memory_order_relaxed);
+				};
+		}
+
+		Queue.SetProcessors(AllProcessors);
+	}
+
+	void ExecuteOnce()
+	{
+		Queue.Execute(FMassProcessingContext(*EntityManager, /*DeltaSeconds=*/0.f), ENamedThreads::GameThread);
+
+		bool bCrossedThreads = false;
+		for (const std::atomic<uint32>& WriterThreadId : WriterThreadIds)
+		{
+			for (const std::atomic<uint32>& ReaderThreadId : ReaderThreadIds)
+			{
+				bCrossedThreads |= WriterThreadId.load(std::memory_order_relaxed) != ReaderThreadId.load(std::memory_order_relaxed);
+			}
+		}
+		CrossThreadExecutions += bCrossedThreads ? 1 : 0;
+	}
+
+	float GetSharedValue() const
+	{
+		return SharedValue.Get<FTestSharedFragment_Float>().Value;
+	}
+
+private:
+	UMassLLTProcessorBase* AddProcessor(TArray<UMassProcessor*>& AllProcessors, const TCHAR* Role, const int32 Index)
+	{
+		// Instances of one class, each in a group of its own, so none of them is ordered against another.
+		UMassLLTProcessorBase* Processor = NewTestProcessor<UMassLLTProcessor_A>(EntityManager);
+		Processor->SetShouldAllowMultipleInstances(true);
+		Processor->GetMutableExecutionOrder().ExecuteInGroup = FName(*FString::Printf(TEXT("QueueRace_Shared%s_%d"), Role, Index));
+		AllProcessors.Add(Processor);
+		return Processor;
+	}
+};
+
+//----------------------------------------------------------------------//
+// A mutable shared fragment value is one piece of memory reached from every chunk referencing it, whatever the archetype.
+// Repeated executions with the race detector on must report no race on that memory, and no write may be lost.
+//----------------------------------------------------------------------//
+TEST_CASE_METHOD(FSharedFragmentAccessFixture, "Mass::ProcessingQueue::RaceDetector::SharedFragmentAcrossArchetypes"
+	, "[Mass][ProcessingQueue][RaceDetector]")
+{
+	REQUIRE(UE::Sanitizer::RaceDetector::Initialize());
+
+	// Installed first: a race reported with no callback goes to the detector's log file,
+	// which the program's stubbed platform file can't create.
+	const FTestSharedFragment_Float& SharedFragment = SharedValue.Get<FTestSharedFragment_Float>();
+	FQueueRaceCollector Collector(&SharedFragment, sizeof(SharedFragment));
+
+	// detection may already be on for the whole run, and the warm-up below needs it off
+	FScopedRaceDetectionSuspension DetectionSuspension;
+
+	// Warm up outside detection so one-time initialization in the queue and the task system doesn't count.
+	ExecuteOnce();
+	CrossThreadExecutions = 0;
+
+	constexpr int32 NumIterations = 500;
+	{
+		UE::Sanitizer::RaceDetector::FRaceDetectorScope DetectionScope;
+		for (int32 Iteration = 0; Iteration < NumIterations; ++Iteration)
+		{
+			ExecuteOnce();
+		}
+	}
+
+	INFO("Every processor is expected to have processed its single chunk once per execution");
+	CHECK(ExecutedChunks.load() == (NumIterations + 1) * (NumWriters + NumReaders));
+
+	INFO("A writer and a reader are expected to have run on different threads at least once, or the test covers nothing");
+	REQUIRE(CrossThreadExecutions > 0);
+
+	INFO("Every write is expected to have landed: writers of different archetypes excluded from one another lose no increment");
+	CHECK(GetSharedValue() == static_cast<float>((NumIterations + 1) * NumWriters));
 
 	INFO("Races the collector could not classify, for lack of resolved symbols: " << Collector.GetUnresolvedRaceCount());
 	CHECK(Collector.GetUnresolvedRaceCount() == 0);

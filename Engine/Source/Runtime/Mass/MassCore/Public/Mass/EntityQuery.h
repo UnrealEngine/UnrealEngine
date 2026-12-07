@@ -64,6 +64,7 @@ public:
 		// Use whatever the whole system has been configured for.
 		Default = 0,
 		// Force parallel execution of a processor for each chunk even when parallel execution has been disabled.
+		// Queries writing a shared fragment still run serially.
 		Force = 1 << 0,
 		// The default behavior for parallel execution assigns each chunk to a thread before execution. This implicitly assumes all chunks
 		// take roughly the same amount of time to process. If chunks vary in the time it takes to process this flag can be used to queue
@@ -104,6 +105,7 @@ public:
 
 	/**
 	 * Attempts to process every chunk of every affected archetype in parallel.
+	 * A query that writes a shared fragment processes its chunks serially, as one value is referenced by many chunks.
 	 */
 	UE_API void ParallelForEachEntityChunk(FMassExecutionContext& ExecutionContext
 		, const FMassExecuteFunction& ExecuteFunction, const EParallelExecutionFlags Flags = EParallelExecutionFlags::Default);
@@ -111,6 +113,7 @@ public:
 	UE_API void ForEachEntityChunkInCollections(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
 		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
 
+	/** Processes the collections in parallel, or serially for a query that writes a shared fragment. */
 	UE_API void ParallelForEachEntityChunkInCollection(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
 		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction
 		, const EParallelExecutionFlags Flags = EParallelExecutionFlags::Default);

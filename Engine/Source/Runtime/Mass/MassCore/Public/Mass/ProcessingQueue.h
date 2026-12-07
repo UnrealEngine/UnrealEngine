@@ -92,6 +92,22 @@ namespace UE::Mass
 		/**  Resolve dependencies and build the contention matrices for the current processor list */
 		UE_API void InitQueue();
 
+#if WITH_MASSENTITY_DEBUG
+		/**
+		 * Tells whether the contention matrix marks two contenders as mutually exclusive, regardless of the chunks involved.
+		 * A contender is either a processor's execute function or the chunk processing of one of the processor's owned queries.
+		 * Explicit execution order and the sequencing of a single processor's own contenders are not reflected.
+		 * Reflects the state built by the most recent InitQueue call.
+		 * @param ProcessorA the processor of the first contender; needs to be in the queue
+		 * @param QueryIndexA index into ProcessorA's owned queries, or INDEX_NONE for ProcessorA's execute function
+		 * @param ProcessorB the processor of the second contender; needs to be in the queue
+		 * @param QueryIndexB index into ProcessorB's owned queries, or INDEX_NONE for ProcessorB's execute function
+		 * @return true if the matrix marks the two contenders mutually exclusive, false otherwise or when a query index is out of range
+		 */
+		UE_API bool DebugHasGlobalContention(TNotNull<const UMassProcessor*> ProcessorA, int32 QueryIndexA
+			, TNotNull<const UMassProcessor*> ProcessorB, int32 QueryIndexB) const;
+#endif // WITH_MASSENTITY_DEBUG
+
 	private:
 		friend FProcessorWorker;
 		friend FChunkWorker;

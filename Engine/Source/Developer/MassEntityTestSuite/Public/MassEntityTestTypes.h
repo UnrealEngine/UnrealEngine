@@ -562,6 +562,11 @@ public:
 		ExecutionFlags = static_cast<uint8>(InExecutionFlags);
 	}
 
+	void SetAggregateRequirements(const bool bInAggregateRequirements)
+	{
+		bAggregateRequirements = bInAggregateRequirements;
+	}
+
 	/** Direct field write: the public setter is CDO-only and, in editor builds, persists the value to DefaultMass.ini. */
 	void SetAutoRegisterForTests(const bool bAutoRegister)
 	{
@@ -700,6 +705,15 @@ public:
 	}
 
 	static UE_API TFunction<void()> OnInitializeHook;
+};
+
+/** Owns two queries: the inherited EntityQuery at index 0 and SecondQuery at index 1. */
+UCLASS()
+class UMassTestProcessor_TwoQueries : public UMassTestProcessorBase
+{
+	GENERATED_BODY()
+public:
+	FMassEntityQuery SecondQuery{ *this };
 };
 
 UCLASS()

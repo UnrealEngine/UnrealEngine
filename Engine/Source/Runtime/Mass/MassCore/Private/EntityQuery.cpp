@@ -33,6 +33,21 @@ namespace UE::Mass::Tweakables
 	}
 } // namespace UE::Mass::Tweakables
 
+namespace UE::Mass::Private
+{
+	/**
+	 * Whether the query's chunk callbacks can write a shared fragment value.
+	 * One value is referenced by any number of chunks, so jobs on different chunks would write the same memory.
+	 */
+	static bool HasMutableSharedFragmentRequirements(const FMassFragmentRequirements& Requirements)
+	{
+		return Requirements.GetSharedFragmentRequirements().ContainsByPredicate([](const FMassFragmentRequirementDescription& Description)
+			{
+				return Description.AccessMode == EMassFragmentAccess::ReadWrite && Description.Presence != EMassFragmentPresence::None;
+			});
+	}
+} // namespace UE::Mass::Private
+
 //-----------------------------------------------------------------------------
 // FScopedEntityQueryContext
 //-----------------------------------------------------------------------------
@@ -570,6 +585,15 @@ void FMassEntityQuery::ParallelForEachEntityChunkInCollection(TConstArrayView<FM
 		ForEachEntityChunkInCollections(EntityCollections, ExecutionContext, ExecuteFunction);
 		return;
 	}
+	else if (UE::Mass::Private::HasMutableSharedFragmentRequirements(*this))
+	{
+		// collections can reference chunks holding the same shared fragment value
+		UE_MASS_DEBUG_LOGF(CachedEntityManager->GetOwner(), LogMass, Warning
+			, "Calling %hs is not supported for queries writing a shared fragment. Calling regular ForEachEntityChunkInCollections instead."
+			, __FUNCTION__);
+		ForEachEntityChunkInCollections(EntityCollections, ExecutionContext, ExecuteFunction);
+		return;
+	}
 
 	// the copies below inherit no provider, so they can only defer into a buffer that already exists
 	ExecutionContext.MaterializeDeferredCommandBufferIfNeeded();
@@ -593,6 +617,14 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 	else if (IsGrouping())
 	{
 		UE_MASS_DEBUG_LOGF(CachedEntityManager->GetOwner(), LogMass, Warning, "Calling %hs is not supported for grouping queries yet. Calling regular ForEachEntityChunk instead.", __FUNCTION__);
+		ForEachEntityChunk(ExecutionContext, ExecuteFunction);
+		return;
+	}
+	else if (UE::Mass::Private::HasMutableSharedFragmentRequirements(*this))
+	{
+		UE_MASS_DEBUG_LOGF(CachedEntityManager->GetOwner(), LogMass, Warning
+			, "Calling %hs is not supported for queries writing a shared fragment. Calling regular ForEachEntityChunk instead."
+			, __FUNCTION__);
 		ForEachEntityChunk(ExecutionContext, ExecuteFunction);
 		return;
 	}
