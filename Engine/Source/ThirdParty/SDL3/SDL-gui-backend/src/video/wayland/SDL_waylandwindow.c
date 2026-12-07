@@ -33,7 +33,6 @@
 #include "SDL_waylandmouse.h"
 #include "SDL_waylandwindow.h"
 #include "SDL_waylandvideo.h"
-#include "SDL_waylandshmbuffer.h"  // EG ADD
 #include "../../SDL_hints_c.h"
 #include "SDL_waylandcolor.h"
 
@@ -670,6 +669,22 @@ static void UpdateWindowFullscreen(SDL_Window *window, bool fullscreen)
     }
 }
 
+static void SetKeyboardFocus(SDL_Window *window, bool set_focus)
+{
+    SDL_Window *toplevel = window;
+
+    // Find the toplevel parent
+    while (SDL_WINDOW_IS_POPUP(toplevel)) {
+        toplevel = toplevel->parent;
+    }
+
+    toplevel->keyboard_focus = window;
+
+    if (set_focus && !window->is_hiding && !window->is_destroying) {
+        SDL_SetKeyboardFocus(window);
+    }
+}
+
 static const struct wl_callback_listener surface_frame_listener;
 
 static void surface_frame_done(void *data, struct wl_callback *cb, uint32_t time)
@@ -709,6 +724,11 @@ static void surface_frame_done(void *data, struct wl_callback *cb, uint32_t time
                     Wayland_SetWindowModal(SDL_GetVideoDevice(), w, true);
                 }
             }
+        }
+
+        // If this is a popup window, see if it should get keyboard focus.
+        if ((wind->sdlwindow->flags & SDL_WINDOW_POPUP_MENU) && !(wind->sdlwindow->flags & SDL_WINDOW_NOT_FOCUSABLE)) {
+            SetKeyboardFocus(wind->sdlwindow, true);
         }
 
         /* If the window was initially set to the suspended state, send the occluded event now,
@@ -751,11 +771,11 @@ static void handle_xdg_surface_configure(void *data, struct xdg_surface *xdg, ui
     SDL_Window *window = wind->sdlwindow;
 
     /* EG BEGIN */
-    /* Epic Games: A Vulkan window keeps its xdg_surface alive across Hide
-     * (see Wayland_HideWindow's early return), so configure events can still
-     * be dispatched for a window that is mid-destroy. Touching the geometry
-     * path in that state racing with Wayland_DestroyWindow's teardown
-     * roundtrip crashes in wl_proxy_marshal_flags. Bail out.
+    /* Epic Games: Vulkan toplevels get their xdg role in Wayland_CreateWindow,
+     * and Wayland_DestroyWindow releases it, so configure events can still be
+     * dispatched for a window that is mid-destroy (e.g. by the teardown
+     * roundtrip). Touching the geometry path in that state crashes in
+     * wl_proxy_marshal_flags. Bail out.
      */
     if (window->is_destroying) {
         return;
@@ -770,10 +790,10 @@ static void handle_xdg_surface_configure(void *data, struct xdg_surface *xdg, ui
         wind->pending_config_ack = false;
         ConfigureWindowGeometry(window);
         xdg_surface_ack_configure(xdg, serial);
-    } else {
+    } else if (!wind->pending_config_ack) {
         wind->pending_config_ack = true;
 
-        // Send an exposure event so that clients doing deferred updates will trigger a frame callback and make guaranteed forward progress when resizing.
+        // Always send an exposure event during a new frame to ensure forward progress if the frame callback already occurred.
         SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
     }
 
@@ -796,7 +816,7 @@ static void handle_xdg_toplevel_configure(void *data,
     SDL_Window *window = wind->sdlwindow;
 
     /* EG BEGIN */
-    /* Epic Games: Companion guard to handle_configure_xdg_shell_surface for
+    /* Epic Games: Companion guard to handle_xdg_surface_configure for
      * the toplevel-state half of a configure. See note there.
      */
     if (window->is_destroying) {
@@ -967,9 +987,9 @@ static void handle_xdg_toplevel_configure(void *data,
                 const float aspect = (float)wind->requested.logical_width / (float)wind->requested.logical_height;
 
                 if (window->min_aspect != 0.f && aspect < window->min_aspect) {
-                    wind->requested.logical_height = SDL_lroundf((float)wind->requested.logical_width / window->min_aspect);
+                    wind->requested.logical_height = SDL_max(SDL_lroundf((float)wind->requested.logical_width / window->min_aspect), 1);
                 } else if (window->max_aspect != 0.f && aspect > window->max_aspect) {
-                    wind->requested.logical_width = SDL_lroundf((float)wind->requested.logical_height * window->max_aspect);
+                    wind->requested.logical_width = SDL_max(SDL_lroundf((float)wind->requested.logical_height * window->max_aspect), 1);
                 }
             } else {
                 if (window->max_w > 0) {
@@ -986,9 +1006,9 @@ static void handle_xdg_toplevel_configure(void *data,
                 const float aspect = (float)wind->requested.pixel_width / (float)wind->requested.pixel_height;
 
                 if (window->min_aspect != 0.f && aspect < window->min_aspect) {
-                    wind->requested.pixel_height = SDL_lroundf((float)wind->requested.pixel_width / window->min_aspect);
+                    wind->requested.pixel_height = SDL_max(SDL_lroundf((float)wind->requested.pixel_width / window->min_aspect), 1);
                 } else if (window->max_aspect != 0.f && aspect > window->max_aspect) {
-                    wind->requested.pixel_width = SDL_lroundf((float)wind->requested.pixel_height * window->max_aspect);
+                    wind->requested.pixel_width = SDL_max(SDL_lroundf((float)wind->requested.pixel_height * window->max_aspect), 1);
                 }
 
                 wind->requested.logical_width = PixelToPoint(window, wind->requested.pixel_width);
@@ -1081,9 +1101,9 @@ static void handle_xdg_popup_configure(void *data,
     SDL_WindowData *wind = (SDL_WindowData *)data;
 
     /* EG BEGIN */
-    /* Epic Games: Companion guard — tooltips and menus are Vulkan popups
-     * whose xdg_popup is kept alive across Hide, so a mid-destroy configure
-     * would touch a window whose state is being torn down.
+    /* Epic Games: Companion guard to handle_xdg_surface_configure. Tooltips
+     * and menus are Vulkan popups; a configure queued before destroy must not
+     * touch a window whose state is being torn down.
      */
     if (wind->sdlwindow->is_destroying) {
         return;
@@ -1424,9 +1444,9 @@ static void decoration_frame_configure(struct libdecor_frame *frame,
                 const float aspect = (float)wind->requested.logical_width / (float)wind->requested.logical_height;
 
                 if (window->min_aspect != 0.f && aspect < window->min_aspect) {
-                    wind->requested.logical_height = SDL_lroundf((float)wind->requested.logical_width / window->min_aspect);
+                    wind->requested.logical_height = SDL_max(SDL_lroundf((float)wind->requested.logical_width / window->min_aspect), 1);
                 } else if (window->max_aspect != 0.f && aspect > window->max_aspect) {
-                    wind->requested.logical_width = SDL_lroundf((float)wind->requested.logical_height * window->max_aspect);
+                    wind->requested.logical_width = SDL_max(SDL_lroundf((float)wind->requested.logical_height * window->max_aspect), 1);
                 }
             } else {
                 if (window->max_w > 0) {
@@ -1443,9 +1463,9 @@ static void decoration_frame_configure(struct libdecor_frame *frame,
                 const float aspect = (float)wind->requested.pixel_width / (float)wind->requested.pixel_height;
 
                 if (window->min_aspect != 0.f && aspect < window->min_aspect) {
-                    wind->requested.pixel_height = SDL_lroundf((float)wind->requested.pixel_width / window->min_aspect);
+                    wind->requested.pixel_height = SDL_max(SDL_lroundf((float)wind->requested.pixel_width / window->min_aspect), 1);
                 } else if (window->max_aspect != 0.f && aspect > window->max_aspect) {
-                    wind->requested.pixel_width = SDL_lroundf((float)wind->requested.pixel_height * window->max_aspect);
+                    wind->requested.pixel_width = SDL_max(SDL_lroundf((float)wind->requested.pixel_height * window->max_aspect), 1);
                 }
 
                 wind->requested.logical_width = PixelToPoint(window, wind->requested.pixel_width);
@@ -1494,6 +1514,11 @@ static void decoration_frame_configure(struct libdecor_frame *frame,
         struct libdecor_state *state = libdecor_state_new(wind->current.logical_width, wind->current.logical_height);
         libdecor_frame_commit(frame, state, configuration);
         libdecor_state_free(state);
+
+        // Always send an exposure event during a new frame to ensure forward progress if the frame callback already occurred.
+        if (started_resize) {
+            SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
+        }
     }
 
     if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE) {
@@ -1783,22 +1808,6 @@ static const struct wp_color_management_surface_feedback_v1_listener color_manag
     handle_surface_feedback_preferred_changed2
 };
 
-static void Wayland_SetKeyboardFocus(SDL_Window *window, bool set_focus)
-{
-    SDL_Window *toplevel = window;
-
-    // Find the toplevel parent
-    while (SDL_WINDOW_IS_POPUP(toplevel)) {
-        toplevel = toplevel->parent;
-    }
-
-    toplevel->keyboard_focus = window;
-
-    if (set_focus && !window->is_hiding && !window->is_destroying) {
-        SDL_SetKeyboardFocus(window);
-    }
-}
-
 bool Wayland_SetWindowHitTest(SDL_Window *window, bool enabled)
 {
     return true; // just succeed, the real work is done elsewhere.
@@ -1946,7 +1955,7 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
      * toplevels) advances shell_surface_status before ShowWindow runs, so only
      * initialize it here from pre-show states. On a SHOW_PENDING retry, if the
      * xdg role already exists and the initial configure has been acked, resume
-     * as WAITING_FOR_FRAME — a new configure is not coming, so jumping back to
+     * as WAITING_FOR_FRAME; a new configure is not coming, so jumping back to
      * WAITING_FOR_CONFIGURE would strand the surface. Leave any state past
      * WAITING_FOR_CONFIGURE alone so the event handlers retain control of the
      * state machine. */
@@ -2059,8 +2068,8 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
 
             /* EG BEGIN */
             // Set up the positioner for the popup and configure the constraints.
-            // Destroy any previous positioner first (Vulkan windows keep roles alive on hide,
-            // so the old positioner may still exist from a previous ShowWindow cycle).
+            // Epic Games: destroy any previous positioner first so a repeated ShowWindow
+            // cannot leak one.
             if (data->shell_surface.xdg.popup.xdg_positioner) {
                 xdg_positioner_destroy(data->shell_surface.xdg.popup.xdg_positioner);
             }
@@ -2086,7 +2095,7 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
             xdg_positioner_set_offset(data->shell_surface.xdg.popup.xdg_positioner, position_x, position_y);
 
             /* EG BEGIN */
-            // Assign the popup role (Epic Games: skip if already assigned — Vulkan windows keep roles on hide)
+            // Assign the popup role (Epic Games: skip if already assigned, reposition instead)
             if (!data->shell_surface.xdg.popup.xdg_popup) {
                 data->shell_surface.xdg.popup.xdg_popup = xdg_surface_get_popup(data->shell_surface.xdg.surface,
                                                                                     parent_xdg_surface,
@@ -2118,8 +2127,6 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
                 wl_region_add(region, 0, 0, 0, 0);
                 wl_surface_set_input_region(data->surface, region);
                 wl_region_destroy(region);
-            } else if ((window->flags & SDL_WINDOW_POPUP_MENU) && !(window->flags & SDL_WINDOW_NOT_FOCUSABLE)) {
-                Wayland_SetKeyboardFocus(window, true);
             }
 
             SDL_SetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_XDG_POPUP_POINTER, data->shell_surface.xdg.popup.xdg_popup);
@@ -2172,14 +2179,21 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
     if (data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_LIBDECOR) {
         if (data->shell_surface.libdecor.frame) {
             while (data->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE) {
-                if (libdecor_dispatch(c->shell.libdecor, -1) < 0) {
+                /* libdecor_dispatch() with a non-zero timeout will enter a blocking wait even if events
+                 * were already prepared and read into the queue on another thread. It needs to be called
+                 * to run plugin related tasks, but it is not safe to wait for the configure event with it,
+                 * as it can end up blocking indefinitely, even when events were already dispatched.
+                 */
+                if (libdecor_dispatch(c->shell.libdecor, 0) < 0) {
                     if (!Wayland_HandleDisplayDisconnected(_this)) {
                         return;
                     }
                 }
-                if (WAYLAND_wl_display_dispatch_pending(c->display) < 0) {
-                    if (!Wayland_HandleDisplayDisconnected(_this)) {
-                        return;
+                if (data->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE) {
+                    if (WAYLAND_wl_display_dispatch(c->display) < 0) {
+                        if (!Wayland_HandleDisplayDisconnected(_this)) {
+                            return;
+                        }
                     }
                 }
             }
@@ -2206,7 +2220,7 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
         wl_surface_commit(data->surface);
     }
 
-    // Make sure the window can't be resized to 0 or it can be spuriously closed by the window manager.
+    // Make sure the window can't be resized to 0, or it can be spuriously closed by the window manager.
     data->system_limits.min_width = SDL_max(data->system_limits.min_width, 1);
     data->system_limits.min_height = SDL_max(data->system_limits.min_height, 1);
 
@@ -2234,8 +2248,16 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
     Wayland_SetWindowResizable(_this, window, !!(window->flags & SDL_WINDOW_RESIZABLE));
 
     // We're finally done putting the window together, raise if possible
-    if (c->activation_manager) {
-        /* Note that we don't check for empty strings, as that is still
+    /* EG BEGIN */
+    // Epic Games: don't request activation for non-focusable windows (UE's passive tooltips are
+    // shown and hidden constantly). Backport of the focusable check from upstream 4ca1b1c2d
+    // (on main, not in 3.4.22); drop this block once that lands in a release.
+    if (c->activation_manager && !(window->flags & SDL_WINDOW_NOT_FOCUSABLE) && SDL_GetHintBoolean(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, true)) {
+    /* EG END */
+        /* if the process was passed an activation token, use it when showing
+         * the initial window.
+         *
+         * Note that we don't check for empty strings, as that is still
          * considered a valid activation token!
          */
         const char *activation_token = SDL_getenv("XDG_ACTIVATION_TOKEN");
@@ -2246,7 +2268,20 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
 
             // Clear this variable, per the protocol's request
             SDL_unsetenv_unsafe("XDG_ACTIVATION_TOKEN");
+        } else {
+            // Try to generate an activation token for this window.
+            Wayland_RaiseWindow(_this, window);
         }
+    } else {
+        // Clear the ignored activation token, as it won't be used.
+        SDL_unsetenv_unsafe("XDG_ACTIVATION_TOKEN");
+    }
+
+    // No frame callback on an external surface, as it may already have one attached.
+    if (!(window->flags & SDL_WINDOW_EXTERNAL)) {
+        // Fire a callback when the compositor wants a new frame.
+        data->surface_frame_callback = wl_surface_frame(data->surface);
+        wl_callback_add_listener(data->surface_frame_callback, &surface_frame_listener, data);
     }
 
     data->show_hide_sync_required = true;
@@ -2258,9 +2293,7 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
     data->showing_window = false;
 
     // Send an exposure event to signal that the client should draw.
-    if (data->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_FRAME) {
-        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
-    }
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
 }
 
 static void Wayland_ReleasePopup(SDL_VideoDevice *_this, SDL_Window *popup)
@@ -2284,7 +2317,7 @@ static void Wayland_ReleasePopup(SDL_VideoDevice *_this, SDL_Window *popup)
     if ((popup->flags & SDL_WINDOW_POPUP_MENU) && !(popup->flags & SDL_WINDOW_NOT_FOCUSABLE)) {
         SDL_Window *new_focus;
         const bool set_focus = SDL_ShouldRelinquishPopupFocus(popup, &new_focus);
-        Wayland_SetKeyboardFocus(new_focus, set_focus);
+        SetKeyboardFocus(new_focus, set_focus);
     }
 
     xdg_popup_destroy(popupdata->shell_surface.xdg.popup.xdg_popup);
@@ -2317,12 +2350,15 @@ void Wayland_HideWindow(SDL_VideoDevice *_this, SDL_Window *window)
 
     wind->shell_surface_status = WAYLAND_SHELL_SURFACE_STATUS_HIDDEN;
 
+    if (wind->surface_frame_callback) {
+        wl_callback_destroy(wind->surface_frame_callback);
+        wind->surface_frame_callback = NULL;
+    }
+
     if (wind->server_decoration) {
         zxdg_toplevel_decoration_v1_destroy(wind->server_decoration);
         wind->server_decoration = NULL;
     }
-
-    // Be sure to detach after this is done, otherwise ShowWindow crashes!
 
     // Clean up the export handle.
     if (wind->exported) {
@@ -2744,7 +2780,9 @@ bool Wayland_ReconfigureWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_W
 {
     SDL_WindowData *data = window->internal;
 
-    if (data->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_SHOWN) {
+    // Don't try to reconfigure mapped windows, unless they are custom or external.
+    if (data->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_SHOWN &&
+        data->shell_surface_type != WAYLAND_SHELL_SURFACE_TYPE_CUSTOM) {
         // Window is already mapped; abort.
         return false;
     }
@@ -2908,13 +2946,6 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
         wl_callback_add_listener(data->gles_swap_frame_callback, &gles_swap_frame_listener, data);
     }
 
-    // No frame callback on external surfaces as it may already have one attached.
-    if (!external_surface) {
-        // Fire a callback when the compositor wants a new frame to set the surface damage region.
-        data->surface_frame_callback = wl_surface_frame(data->surface);
-        wl_callback_add_listener(data->surface_frame_callback, &surface_frame_listener, data);
-    }
-
     if (window->flags & SDL_WINDOW_TRANSPARENT) {
         if (_this->gl_config.alpha_size == 0) {
             _this->gl_config.alpha_size = 8;
@@ -2956,6 +2987,11 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
         // Roleless and external surfaces are always considered to be in the shown state by the backend.
         data->shell_surface_type = WAYLAND_SHELL_SURFACE_TYPE_CUSTOM;
         data->shell_surface_status = WAYLAND_SHELL_SURFACE_STATUS_SHOWN;
+
+        // External windows are presumed to be shown.
+        if (window->flags & SDL_WINDOW_EXTERNAL) {
+            window->flags &= ~SDL_WINDOW_HIDDEN;
+        }
     }
 
     if (SDL_GetHintBoolean(SDL_HINT_VIDEO_DOUBLE_BUFFER, false)) {
@@ -3172,8 +3208,8 @@ void Wayland_SetWindowTitle(SDL_VideoDevice *_this, SDL_Window *window)
 
 static int icon_sort_callback(const void *a, const void *b)
 {
-    SDL_Surface *s1 = (SDL_Surface *)a;
-    SDL_Surface *s2 = (SDL_Surface *)b;
+    const SDL_Surface *s1 = *(const SDL_Surface **)a;
+    const SDL_Surface *s2 = *(const SDL_Surface **)b;
 
     return (s1->w * s1->h) <= (s2->w * s2->h) ? -1 : 1;
 }
@@ -3350,6 +3386,11 @@ bool Wayland_SyncWindow(SDL_VideoDevice *_this, SDL_Window *window)
     return true;
 }
 
+void Wayland_AcceptDragAndDrop(SDL_Window *window, bool accept)
+{
+    window->internal->accepts_drag_and_drop = accept;
+}
+
 bool Wayland_SetWindowFocusable(SDL_VideoDevice *_this, SDL_Window *window, bool focusable)
 {
     if (window->flags & SDL_WINDOW_POPUP_MENU) {
@@ -3357,10 +3398,10 @@ bool Wayland_SetWindowFocusable(SDL_VideoDevice *_this, SDL_Window *window, bool
             if (!focusable && (window->flags & SDL_WINDOW_INPUT_FOCUS)) {
                 SDL_Window *new_focus;
                 const bool set_focus = SDL_ShouldRelinquishPopupFocus(window, &new_focus);
-                Wayland_SetKeyboardFocus(new_focus, set_focus);
+                SetKeyboardFocus(new_focus, set_focus);
             } else if (focusable) {
                 if (SDL_ShouldFocusPopup(window)) {
-                    Wayland_SetKeyboardFocus(window, true);
+                    SetKeyboardFocus(window, true);
                 }
             }
         }
@@ -3469,17 +3510,13 @@ void Wayland_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
 
     if (data && wind) {
         /* EG BEGIN */
-        /* Epic Games: Wayland_HideWindow's Vulkan early-return preserves xdg_popup,
-         * xdg_toplevel, and xdg_surface so that a subsequent Show can reuse them
-         * without destroying role objects the RHI-thread swapchain still references.
-         * By the time Wayland_DestroyWindow runs, UE has deferred destruction long
-         * enough for the RHI thread to drain (see
-         * FLinuxPlatformApplicationMisc::PumpMessages's GWindowsPendingDestroy), so
-         * releasing the roles here is safe. If we don't, the proxies are leaked and
-         * their event listeners keep pointing at the SDL_WindowData we are about to
-         * SDL_free below, so any compositor-queued event (e.g. a late xdg_popup
-         * configure after tooltip dismissal) dispatched by the roundtrip on the
-         * next line lands in freed memory.
+        /* Epic Games: Vulkan toplevels get their xdg role early in
+         * Wayland_CreateWindow. A window that is destroyed without ever being
+         * shown never goes through Wayland_HideWindow, so release any xdg roles
+         * still alive here. If we don't, the proxies are leaked and their event
+         * listeners keep pointing at the SDL_WindowData we are about to SDL_free
+         * below, so any compositor-queued event (e.g. a late configure) dispatched
+         * by the roundtrip on the next line lands in freed memory.
          */
         if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL ||
             wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_POPUP) {
@@ -3497,16 +3534,13 @@ void Wayland_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
             }
         }
         /* libdecor frames and CUSTOM surface types are handled by the normal hide-path
-         * teardown and have no xdg roles for us to release here — leaving them alone
+         * teardown and have no xdg roles for us to release here. Leaving them alone
          * also avoids misreading the shell_surface union. */
 
-        /* Pristine Wayland_HideWindow destroys these on hide, but our Vulkan
-         * early-return above skips that path — meaning a Vulkan window that
-         * was made modal (xdg_dialog_v1) or exported (zxdg_exported_v2) would
-         * leak its protocol proxy across each hide/show cycle and never get
-         * cleaned up at all. UE flags modal dialogs via
-         * SDL_PROP_WINDOW_CREATE_MODAL_BOOLEAN, so the xdg_dialog_v1 path is
-         * exercised in practice. Release them here at the final teardown.
+        /* Wayland_HideWindow destroys these, but a window that is destroyed without
+         * being shown skips that path. UE flags modal dialogs via
+         * SDL_PROP_WINDOW_CREATE_MODAL_BOOLEAN, so release xdg_dialog_v1 and
+         * zxdg_exported_v2 here at the final teardown too.
          */
         if (wind->xdg_dialog_v1) {
             xdg_dialog_v1_destroy(wind->xdg_dialog_v1);
@@ -3523,6 +3557,8 @@ void Wayland_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
          * no internal structures are left pointing to the destroyed window.
          */
         if (wind->show_hide_sync_required) {
+            /* Make sure hit test isn't executed during roundtrip */
+            window->hit_test = NULL;
             WAYLAND_wl_display_roundtrip(data->display);
         }
 
@@ -3579,16 +3615,12 @@ void Wayland_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
             WAYLAND_wl_event_queue_destroy(wind->gles_swap_frame_event_queue);
         }
 
-        if (wind->surface_frame_callback) {
-            wl_callback_destroy(wind->surface_frame_callback);
-        }
-
         if (!(window->flags & SDL_WINDOW_EXTERNAL)) {
             /* EG BEGIN */
             /* Epic Games: Detach any attached buffer before destroying the surface.
              * Without this, Mutter can crash during wl_client_destroy with a
-             * use-after-free when the shared transparent buffer is freed before
-             * the surface's signal handlers are disconnected.
+             * use-after-free when a buffer is freed before the surface's signal
+             * handlers are disconnected.
              */
             wl_surface_attach(wind->surface, NULL, 0, 0);
             wl_surface_commit(wind->surface);

@@ -286,11 +286,13 @@ void CalibrationPhase_DriftProfiling(IMUState *imustate)
 /* Sample gyro packet in order to calculate drift*/
 void SampleGyroPacketForDrift(IMUState *imustate)
 {
-    /* Get the length squared difference of the last accelerometer data vs. the new one */
+    /* Get the length squared difference of the last accelerometer data vs. the new one.
+     * The accelerometer data is in meters per second squared, but the noise thresholds are in G.
+     */
     float accelerometer_difference[3];
-    accelerometer_difference[0] = imustate->accel_data[0] - imustate->last_accel_data[0];
-    accelerometer_difference[1] = imustate->accel_data[1] - imustate->last_accel_data[1];
-    accelerometer_difference[2] = imustate->accel_data[2] - imustate->last_accel_data[2];
+    accelerometer_difference[0] = (imustate->accel_data[0] - imustate->last_accel_data[0]) / SDL_STANDARD_GRAVITY;
+    accelerometer_difference[1] = (imustate->accel_data[1] - imustate->last_accel_data[1]) / SDL_STANDARD_GRAVITY;
+    accelerometer_difference[2] = (imustate->accel_data[2] - imustate->last_accel_data[2]) / SDL_STANDARD_GRAVITY;
     SDL_memcpy(imustate->last_accel_data, imustate->accel_data, sizeof(imustate->last_accel_data));
     imustate->accelerometer_length_squared = accelerometer_difference[0] * accelerometer_difference[0] + accelerometer_difference[1] * accelerometer_difference[1] + accelerometer_difference[2] * accelerometer_difference[2];
 
@@ -362,7 +364,6 @@ static Controller *controllers;
 static Controller *controller;
 static SDL_JoystickID mapping_controller = 0;
 static int binding_element = SDL_GAMEPAD_ELEMENT_INVALID;
-static int last_binding_element = SDL_GAMEPAD_ELEMENT_INVALID;
 static bool binding_flow = false;
 static int binding_flow_direction = 0;
 static Uint64 binding_advance_time = 0;
@@ -655,9 +656,6 @@ static void SetCurrentBindingElement(int element, bool flow)
 
     if (element == SDL_GAMEPAD_ELEMENT_INVALID) {
         binding_flow_direction = 0;
-        last_binding_element = SDL_GAMEPAD_ELEMENT_INVALID;
-    } else {
-        last_binding_element = binding_element;
     }
     binding_element = element;
     binding_flow = flow || (element == SDL_GAMEPAD_BUTTON_SOUTH);

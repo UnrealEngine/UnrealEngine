@@ -187,10 +187,32 @@ static bool load_pipewire_syms(void)
     return true;
 }
 
+/* EG BEGIN */
+// Epic Games: SDL is built against libpipewire >= 0.3.44 but loads it at runtime, so the library found can be
+// older, e.g. 0.3.6 from an older distro runtime talking to a newer PipeWire server. Streams then fail to start
+// and opening a device never returns, so treat an older library as unavailable and let another backend be used.
+static bool pipewire_library_version_supported(void)
+{
+    int major = 0, minor = 0, patch = 0;
+    const char *version = PIPEWIRE_pw_get_library_version();
+    if (!version || SDL_sscanf(version, "%d.%d.%d", &major, &minor, &patch) < 3) {
+        return false;
+    }
+    return (major > 0) || (minor > 3) || (minor == 3 && patch >= 44);
+}
+/* EG END */
+
 static bool init_pipewire_library(void)
 {
     if (load_pipewire_library()) {
         if (load_pipewire_syms()) {
+            /* EG BEGIN */
+            if (!pipewire_library_version_supported()) {
+                SDL_SetError("pipewire: library version %s is older than the required 0.3.44", PIPEWIRE_pw_get_library_version());
+                unload_pipewire_library();
+                return false;
+            }
+            /* EG END */
             PIPEWIRE_pw_init(NULL, NULL);
             return true;
         }
@@ -285,7 +307,11 @@ static bool io_list_check_add(struct io_node *node)
     spa_list_append(&hotplug_io_list, &node->link);
 
     if (hotplug_events_enabled) {
-        SDL_AddAudioDevice(node->recording, node->name, &node->spec, PW_ID_TO_HANDLE(node->id));
+        SDL_AudioDevice *device = SDL_AddAudioDevice(node->recording, node->name, &node->spec, PW_ID_TO_HANDLE(node->id));
+        const char *default_path = node->recording ? pipewire_default_source_id : pipewire_default_sink_id;
+        if (default_path && SDL_strcmp(node->path, default_path) == 0) {
+            SDL_DefaultAudioDeviceChanged(device);
+        }
     }
 
     return true;

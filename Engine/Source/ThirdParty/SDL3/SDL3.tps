@@ -5,8 +5,9 @@
   <!-- Software Name and Version  -->
 <!-- Software Name: SDL3
     Download Link: https://github.com/libsdl-org/SDL
-    Version: 3.4.4
-    Notes: Updating version number from 3.2.10 to 3.4.4
+    Version: 3.4.22
+    Notes: Updating library from 3.4.4 to 3.4.22
+Previous ticket was LEGOPS-3823 and LEGOPS-519 (original ticket)
         -->
 <Location>/Engine/Source/ThirdParty/SDL3/</Location>
 <Function>Provides platform layer for Linux to talk with video and hardware</Function>

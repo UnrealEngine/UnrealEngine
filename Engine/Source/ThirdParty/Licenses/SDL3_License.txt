@@ -1,7 +1,7 @@
 License
 "==================================================================
 Software Name: SDL3
-Version: 3.4.4
+Version: 3.4.22
 URL: https://github.com/libsdl-org/SDL/blob/main/LICENSE.txt
 ==================================================================
 Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
