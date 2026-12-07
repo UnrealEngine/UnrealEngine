@@ -158,11 +158,13 @@ FType FIdIndexerBase::MakeAnonymousParametricType(TConstArrayView<FType> Params)
 
 FEnumId FIdIndexerBase::IndexEnum(FType Type)
 {
+	checkfSlow(!Structs.Contains(Type), TEXT("Type collision: '%s' is already indexed as a struct and can't be indexed as an enum too"), *FDebugIds(*this).Print(Type));
 	return { IntCastChecked<uint32>(Enums.Add(Type).AsInteger()) };
 }
 
 FStructId FIdIndexerBase::IndexStruct(FType Type)
 {
+	checkfSlow(!Enums.Contains(Type), TEXT("Type collision: '%s' is already indexed as an enum and can't be indexed as a struct too"), *FDebugIds(*this).Print(Type));
 	return { IntCastChecked<uint32>(Structs.Add(Type).AsInteger()) };
 }
 
