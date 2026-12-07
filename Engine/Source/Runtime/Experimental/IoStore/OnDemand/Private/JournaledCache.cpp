@@ -3,6 +3,7 @@
 #include "IasCache.h"
 #include "DiskCacheGovernor.h"
 #include "IO/IoStoreOnDemand.h"
+#include "IO/IoStoreOnDemandInternals.h"
 #include "Statistics.h"
 
 #include "Containers/Array.h"
@@ -31,6 +32,13 @@
 #include "Templates/UniquePtr.h"
 
 #include <atomic>
+
+#if WITH_IOSTORE_ONDEMAND_TESTS
+#include "HAL/PlatformTime.h"
+#include "HAL/Thread.h"
+#include "Misc/ScopeExit.h"
+#include "TestHarness.h"
+#endif // WITH_IOSTORE_ONDEMAND_TESTS
 
 /*
 DiskQuota is the maximum bytes on disk the cache will use. This includes the
@@ -1589,9 +1597,8 @@ void FCache::Drop()
 	{
 		FWriteScopeLock _(MemLock);
 		MemCache.Drop();
+		Partial = FPartial();
 	}
-
-	Partial = FPartial();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1693,12 +1700,12 @@ bool FCache::Evict(uint64 Key)
 	{
 		FWriteScopeLock _(MemLock);
 		Ok |= MemCache.Evict(Key, Ok);
-	}
 
-	if (Partial.Key == Key)
-	{
-		Partial = FPartial();
-		Ok = true;
+		if (Partial.Key == Key)
+		{
+			Partial = FPartial();
+			Ok = true;
+		}
 	}
 
 	return (Ok != 0);
@@ -3662,6 +3669,100 @@ IOSTOREONDEMAND_API void Tests(const TCHAR* CacheDir=nullptr)
 }
 
 } // namespace IasJournaledFileCacheTest
+
+#if WITH_IOSTORE_ONDEMAND_TESTS
+
+TEST_CASE("IoStore::OnDemand::JournaledCache::EvictPartialRace", "[IoStoreOnDemand][JournaledCache]")
+{
+	using namespace IasJournaledFileCacheTest;
+	using namespace JournaledCache;
+
+	FSupport Support;
+
+	FCache::FConfig Config;
+	Config.Path = Support.TestDir / "evict_partial_race";
+	Config.MemoryQuota = uint32(2_Mi);
+	Config.DiskQuota = 8_Mi;
+	Config.JournalQuota = uint32(7_Ki);
+	Config.DropCache = false;
+	FCache Cache(MoveTemp(Config));
+
+	std::atomic<uint64> PartialKey = 0;
+	std::atomic<uint32> ReadCount = 0;
+	std::atomic<bool> bStop = false;
+
+	FThread Reader(TEXT("EvictPartialRaceReader"), [&Cache, &PartialKey, &ReadCount, &bStop]
+	{
+		while (!bStop.load(std::memory_order_relaxed))
+		{
+			if (uint64 Key = PartialKey.load(std::memory_order_relaxed); Key != 0)
+			{
+				FIoBuffer Data;
+				Cache.Get(Key, Data);
+				Cache.Has(Key);
+			}
+			ReadCount.fetch_add(1, std::memory_order_relaxed);
+		}
+	});
+	ON_SCOPE_EXIT
+	{
+		bStop.store(true, std::memory_order_relaxed);
+		Reader.Join();
+	};
+
+	/**
+	 * Each round writes only part of an entry to disk, so the rest of it stays in the
+	 * cache's partial entry, which then holds the only reference to the entry's buffer.
+	 * Evicting or dropping the entry while the reader copies that buffer frees it under
+	 * the reader unless the partial entry is reset under the memory cache lock.
+	 */
+	constexpr int32 RoundCount = 8192;
+	constexpr uint32 EntrySize = uint32(4_Ki);
+	constexpr uint32 WriteAllowance = uint32(1_Ki);
+	for (int32 Round = 0; Round < RoundCount; ++Round)
+	{
+		const uint64 Key = uint64(Round) + 1;
+		{
+			FIoBuffer Data(EntrySize);
+			FMemory::Memset(Data.GetData(), uint8(Round), EntrySize);
+			REQUIRE(Cache.Put(Key, Data));
+		}
+
+		REQUIRE(Cache.WriteMemToDisk(int32(WriteAllowance)) == WriteAllowance);
+		REQUIRE(Cache.Has(Key));
+
+		PartialKey.store(Key, std::memory_order_relaxed);
+		const uint32 StartReadCount = ReadCount.load(std::memory_order_relaxed);
+		const double Deadline = FPlatformTime::Seconds() + 10.0;
+		while (ReadCount.load(std::memory_order_relaxed) - StartReadCount < 2)
+		{
+			if (FPlatformTime::Seconds() > Deadline)
+			{
+				FAIL("The reader thread made no progress");
+			}
+			FPlatformProcess::YieldThread();
+		}
+
+		if ((Round % 1024) == 1023)
+		{
+			Cache.Drop();
+		}
+		else
+		{
+			REQUIRE(Cache.Evict(Key));
+		}
+
+		PartialKey.store(0, std::memory_order_relaxed);
+		REQUIRE(!Cache.Has(Key));
+
+		if ((Round % 32) == 31)
+		{
+			Cache.Flush();
+		}
+	}
+}
+
+#endif // WITH_IOSTORE_ONDEMAND_TESTS
 
 #endif // IS_PROGRAM
 
