@@ -4,7 +4,6 @@
 
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/ParallelFor.h"
-#include "Async/TaskGraphInterfaces.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "Cooker/CookDirector.h"
@@ -269,57 +268,47 @@ void ConstructSoftGCPackageToObjectList(TArray<UObject*>& PackageToObjectListBuf
 	UPackage::SoftGCPackageToObjectList.Empty();
 
 	// Iterate over all UObjects in memory (in parallel) and for each valid public object, get its package and add a FPackageObjectPair for it
-	int32 MaxNumberOfObjects = GUObjectArray.GetObjectArrayNum();
-	int32 NumThreads = FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads(), 1, MaxNumberOfObjects);
-	int32 NumberOfObjectsPerThread = (MaxNumberOfObjects + NumThreads - 1) / NumThreads; // ceiling
-	check(NumberOfObjectsPerThread * (NumThreads - 1) <= MaxNumberOfObjects);
-
 	TArray<TArray<FPackageObjectPair>> ThreadContexts;
-	ThreadContexts.SetNum(NumThreads);
 	std::atomic<int32> PackagesNum{ 0 };
 
-	ParallelFor(TEXT("ConstructSoftGCPackageToObjectList"), NumThreads, 1,
-		[&ThreadContexts, &PackagesNum, NumberOfObjectsPerThread, NumThreads, MaxNumberOfObjects](int32 ThreadIndex)
+	ParallelForWithTaskContext(TEXT("ConstructSoftGCPackageToObjectList"), ThreadContexts, GUObjectArray.GetObjectArrayNum(), 4096,
+		[&PackagesNum](TArray<FPackageObjectPair>& ThreadContext, int32 ObjectIndex)
 		{
-			TArray<FPackageObjectPair>& ThreadContext = ThreadContexts[ThreadIndex];
-			int32 FirstObjectIndex = ThreadIndex * NumberOfObjectsPerThread;
-			int32 NumObjects = (ThreadIndex < (NumThreads - 1)) ? NumberOfObjectsPerThread : (MaxNumberOfObjects - (NumThreads - 1) * NumberOfObjectsPerThread);
-			check(FirstObjectIndex + NumObjects <= MaxNumberOfObjects);
-
-			for (int32 ObjectIndex = 0; ObjectIndex < NumObjects && (FirstObjectIndex + ObjectIndex) < MaxNumberOfObjects; ++ObjectIndex)
+			FUObjectItem& ObjectItem = GUObjectArray.GetObjectItemArrayUnsafe()[ObjectIndex];
+			if (!ObjectItem.GetObject())
 			{
-				FUObjectItem& ObjectItem = GUObjectArray.GetObjectItemArrayUnsafe()[FirstObjectIndex + ObjectIndex];
-				if (!ObjectItem.GetObject())
-				{
-					continue;
-				}
-				if (ObjectItem.IsGarbage())
-				{
-					continue;
-				}
-				UObject* Object = static_cast<UObject*>(ObjectItem.GetObject());
-				if (!Object->HasAnyFlags(RF_Public))
-				{
-					continue;
-				}
-				UPackage* Package = Object->GetPackage();
-				if (!Package)
-				{
-					continue;
-				}
-				if (Package->HasAnyFlags(RF_Transient) || Package->HasAnyPackageFlags(PKG_CompiledIn))
-				{
-					// Skip any Transient packages (e.g. /Engine/Transient) and script packages
-					// We only need to keep public objects alive in packages that could be saved.
-					continue;
-				}
-				if (Object == Package)
-				{
-					PackagesNum.fetch_add(1, std::memory_order_relaxed);
-				}
-				ThreadContext.Add(FPackageObjectPair{ Package, Object });
+				return;
 			}
+			if (ObjectItem.IsGarbage())
+			{
+				return;
+			}
+			UObject* Object = static_cast<UObject*>(ObjectItem.GetObject());
+			if (!Object->HasAnyFlags(RF_Public))
+			{
+				return;
+			}
+			UPackage* Package = Object->GetPackage();
+			if (!Package)
+			{
+				return;
+			}
+			if (Package->HasAnyFlags(RF_Transient) || Package->HasAnyPackageFlags(PKG_CompiledIn))
+			{
+				// Skip any Transient packages (e.g. /Engine/Transient) and script packages
+				// We only need to keep public objects alive in packages that could be saved.
+				return;
+			}
+			if (Object == Package)
+			{
+				PackagesNum.fetch_add(1, std::memory_order_relaxed);
+			}
+			ThreadContext.Add(FPackageObjectPair{ Package, Object });
 		});
+	if (ThreadContexts.IsEmpty())
+	{
+		return;
+	}
 
 	// Accumulate results from the parallel threads into a single array
 	TArray<FPackageObjectPair> PackageObjectPairs = MoveTemp(ThreadContexts[0]);

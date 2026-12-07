@@ -11,6 +11,8 @@
 class UObject;
 namespace UE::Cook { class FCookDirector; }
 
+#define UE_API COOKER_API
+
 namespace UE::Cook
 {
 
@@ -85,6 +87,8 @@ struct FScopeFindCookReferences
  * used in garbage collection: UPackage::SoftGCPackageToObjectList. This will cause all of
  * its public objects to be referenced if the UPackage is referenced.
  */
-void ConstructSoftGCPackageToObjectList(TArray<UObject*>& PackageToObjectListBuffer);
+UE_API void ConstructSoftGCPackageToObjectList(TArray<UObject*>& PackageToObjectListBuffer);
 
 } // namespace UE::Cook
+
+#undef UE_API
