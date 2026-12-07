@@ -44,6 +44,7 @@
 #include "Misc/PreForkThreads.h"
 #include "Misc/ReverseIterate.h"
 #include "Misc/StringBuilder.h"
+#include "Serialization/PublicExportHash.h"
 #include "UObject/ObjectResource.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/NameBatchSerialization.h"
@@ -803,40 +804,13 @@ struct FPackageReferencer
 	}
 };
 
-/** Appends one name of a public export's package-relative path, in the form the export's hash is computed over. */
-static void AppendPublicExportPathName(FStringBuilderBase& Path, FName Name)
-{
-	TCHAR NameStr[FName::StringBufferSize];
-	const uint32 NameLen = Name.ToString(NameStr);
-	for (uint32 I = 0; I < NameLen; ++I)
-	{
-		NameStr[I] = TChar<TCHAR>::ToLower(NameStr[I]);
-	}
-	Path.AppendChar('/');
-	Path.Append(FStringView(NameStr, NameLen));
-}
-
-/** Hash that keys a public export within its package, over the names appended from the outermost in. */
-static uint64 HashPublicExportPath(const FStringBuilderBase& Path)
-{
-	return CityHash64(reinterpret_cast<const char*>(Path.GetData() + 1), (Path.Len() - 1) * sizeof(TCHAR));
-}
-
 /** Public export hash of the path a live object is at. The object must not be a package. */
 static uint64 GeneratePublicExportHash(const UObject* Object)
 {
-	TArray<FName, TInlineAllocator<64>> FullPath;
-	for (const UObject* PathObject = Object; PathObject; PathObject = PathObject->GetOuter())
-	{
-		FullPath.Add(PathObject->GetFName());
-	}
-	checkf(FullPath.Num() > 1, TEXT("A package has no public export hash"));
-	TStringBuilder<256> PackageRelativeExportPath;
-	for (int32 PathIndex = FullPath.Num() - 2; PathIndex >= 0; --PathIndex)
-	{
-		AppendPublicExportPathName(PackageRelativeExportPath, FullPath[PathIndex]);
-	}
-	return HashPublicExportPath(PackageRelativeExportPath);
+	TStringBuilder<256> PublicExportKey;
+	UE::PublicExportHash::AppendKey(Object, PublicExportKey);
+	checkf(PublicExportKey.Len() > 0, TEXT("A package has no public export hash"));
+	return UE::PublicExportHash::GetHash(PublicExportKey);
 }
 
 struct FLoadedObjectRenamed
@@ -8199,6 +8173,12 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ProcessLinkerLoadPackageSummary(FA
 	}
 	check(LinkerLoadState->Linker->HasFinishedInitialization() || LinkerResult == FLinkerLoad::LINKER_Failed);
 
+	FName LinkerPackageName = LinkerLoadState->Linker->GetPackagePath().GetPackageFName();
+	if (LinkerPackageName.IsNone() && LinkerLoadState->Linker->LinkerRoot)
+	{
+		LinkerPackageName = LinkerLoadState->Linker->LinkerRoot->GetFName();
+	}
+
 	LinkerLoadState->LinkerLoadHeaderData.ImportMap.SetNum(LinkerLoadState->Linker->ImportMap.Num());
 	TArray<FName, TInlineAllocator<128>> ImportedPackageNames;
 	TArray<FPackageId, TInlineAllocator<128>> ImportedPackageIds;
@@ -8265,18 +8245,11 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ProcessLinkerLoadPackageSummary(FA
 			bool bIsPackageImport = ImportIndex == PackageImportIndex;
 			if (!bIsPackageImport || bImportHasPackageName)
 			{
-				if (!bImportHasPackageName)
-				{
-					PathComponents.Pop(EAllowShrinking::No);
-				}
-				TStringBuilder<256> PackageRelativeExportPath;
-				while (!PathComponents.IsEmpty())
-				{
-					AppendPublicExportPathName(PackageRelativeExportPath, LinkerLoadState->Linker->ImportMap[PathComponents.Pop(EAllowShrinking::No)].ObjectName);
-				}
+				TStringBuilder<256> PublicExportKey;
+				UE::PublicExportHash::AppendKey(LinkerLoadState->Linker->ImportMap, LinkerLoadState->Linker->ExportMap, LinkerPackageName, FPackageIndex::FromImport(ImportIndex), PublicExportKey);
 				FPackageImportReference PackageImportRef(ImportedPackageIndex, LinkerLoadState->LinkerLoadHeaderData.ImportedPublicExportHashes.Num());
 				LinkerLoadState->LinkerLoadHeaderData.ImportMap[ImportIndex] = FPackageObjectIndex::FromPackageImportRef(PackageImportRef);
-				LinkerLoadState->LinkerLoadHeaderData.ImportedPublicExportHashes.Add(HashPublicExportPath(PackageRelativeExportPath));
+				LinkerLoadState->LinkerLoadHeaderData.ImportedPublicExportHashes.Add(UE::PublicExportHash::GetHash(PublicExportKey));
 			}
 		}
 	}
@@ -8292,20 +8265,9 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ProcessLinkerLoadPackageSummary(FA
 
 		if ((ObjectExport.ObjectFlags & (RF_Public | RF_GeneratePublicHash)) > 0 || ObjectExport.bGeneratePublicHash || ObjectExport.OuterIndex.IsImport())
 		{
-			TArray<int32, TInlineAllocator<128>> FullPath;
-			int32 PathIndex = ExportIndex;
-			FullPath.Push(PathIndex);
-			while (LinkerLoadState->Linker->ExportMap[PathIndex].OuterIndex.IsExport())
-			{
-				PathIndex = LinkerLoadState->Linker->ExportMap[PathIndex].OuterIndex.ToExport();
-				FullPath.Push(PathIndex);
-			}
-			TStringBuilder<256> PackageRelativeExportPath;
-			while (!FullPath.IsEmpty())
-			{
-				AppendPublicExportPathName(PackageRelativeExportPath, LinkerLoadState->Linker->ExportMap[FullPath.Pop(EAllowShrinking::No)].ObjectName);
-			}
-			uint64 PublicExportHash = HashPublicExportPath(PackageRelativeExportPath);
+			TStringBuilder<256> PublicExportKey;
+			UE::PublicExportHash::AppendKey(LinkerLoadState->Linker->ImportMap, LinkerLoadState->Linker->ExportMap, LinkerPackageName, FPackageIndex::FromExport(ExportIndex), PublicExportKey);
+			uint64 PublicExportHash = UE::PublicExportHash::GetHash(PublicExportKey);
 			LinkerLoadState->LinkerLoadHeaderData.ExportMap[ExportIndex].PublicExportHash = PublicExportHash;
 		}
 	}

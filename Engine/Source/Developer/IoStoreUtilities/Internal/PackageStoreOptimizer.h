@@ -150,15 +150,12 @@ private:
 	struct FUnresolvedExport
 	{
 		FString FullName;
-		FString FullPath;
 	};
 
 	struct FUnresolvedImport
 	{
 		FString FullName;
-		FString FullPath;
 		FName FromPackageName;
-		int32 FromPackageNameLen = 0;
 		bool bIsScriptImport = false;
 		bool bIsImportOfPackage = false;
 	};
@@ -291,7 +288,6 @@ private:
 
 	using FExportGraphEdges = TMultiMap<FPackageStorePackage::FExportGraphNode*, FPackageStorePackage::FExportGraphNode*>;
 
-	static uint64 GetPublicExportHash(FStringView PackageRelativeExportPath);
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	static uint64 GetCellExportHash(Verse::VUniqueString* VersePath);
 #endif
