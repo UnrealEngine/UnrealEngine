@@ -212,6 +212,11 @@ namespace UE::SceneGraphEditorUtil
 	void OpenPrefabEditor(TNotNull<const verse::entity*> Entity);
 
 	/**
+	 * Name of the prefab that OpenPrefabEditor opens for the given entity, empty when there is none
+	 */
+	FText GetPrefabEditorTargetName(TNotNull<const verse::entity*> Entity);
+
+	/**
 	 * Tests whether an entity can be duplicated from the editor: it has to pass UE::SceneGraphUtil::CanDuplicateEntity, and for
 	 * prefab contents, the parent's package must be editable.
 	 * @param Entity The entity that should be duplicated.

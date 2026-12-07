@@ -300,6 +300,19 @@ static FText GetEntityPrefabModeText(TNotNull<UEntityPrefab*> Prefab, bool bMode
 	}
 }
 
+// A menu grows to fit its widest label, so a long prefab name is cut in the label. The entry's tooltip gives it in full.
+static FText GetPrefabNameForMenuLabel(const UEntityPrefab& Prefab)
+{
+	constexpr int32 MaxNameLength = 40;
+	FString Name = Prefab.GetName();
+	if (Name.Len() > MaxNameLength)
+	{
+		Name.LeftInline(MaxNameLength);
+		Name += TEXT("...");
+	}
+	return FText::FromString(MoveTemp(Name));
+}
+
 void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 {
 	/** Whether only entities are selected */
@@ -627,7 +640,7 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 					"EditPrefabInplace_Start",
 					TAttribute<FText>::CreateLambda([Mode, Prefab = Result->Prefab]()
 						{
-							FText Name = FText::FromString(Prefab->GetName());
+							FText Name = GetPrefabNameForMenuLabel(*Prefab);
 							if (Mode == nullptr)
 							{
 								return FText::FormatOrdered(LOCTEXT("EditPrefabInplace_Start", "Edit '{0}' in-place"), Name);
@@ -637,7 +650,7 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 								return FText::FormatOrdered(LOCTEXT("EditPrefabInplace_StepInto", "Step into '{0}'"), Name);
 							}
 						}),
-					LOCTEXT("EditPrefabInplace_Start_Tooltip", "Edit the Prefab Asset in the level with the in-place editor mode."),
+					FText::FormatOrdered(LOCTEXT("EditPrefabInplace_Start_Tooltip", "Edit Base Prefab '{0}' in the level with the in-place editor mode."), FText::FromString(Result->Prefab->GetName())),
 					FSlateIcon(),
 					FUIAction(
 						FExecuteAction::CreateLambda([&ModeManager, Instance = Result->Instance]()
@@ -663,10 +676,10 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 						"EditPrefabInplace_StepOut",
 						TAttribute<FText>::CreateLambda([Prefab = Mode->GetCurrentPrefab()]()
 							{
-								FText Name = FText::FromString(Prefab->GetName());
+								FText Name = GetPrefabNameForMenuLabel(*Prefab);
 								return FText::FormatOrdered(LOCTEXT("EditPrefabInplace_StepOut", "Step out of '{0}'"), Name);
 							}),
-						LOCTEXT("EditPrefabInplace_StepOut_Tooltip", "Step out of the current Prefab Asset in the in-place editor mode."),
+						FText::FormatOrdered(LOCTEXT("EditPrefabInplace_StepOut_Tooltip", "Step out of the current Prefab Asset '{0}' in the in-place editor mode."), FText::FromString(Mode->GetCurrentPrefab()->GetName())),
 						FSlateIcon(),
 						FUIAction(
 							FExecuteAction::CreateLambda([Mode]()

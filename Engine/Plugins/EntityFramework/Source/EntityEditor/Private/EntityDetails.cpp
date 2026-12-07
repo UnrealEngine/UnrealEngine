@@ -2294,6 +2294,15 @@ namespace UE::EntityDetails
 			return false;
 		};
 
+		auto GetEditTargetName = [GetSelectedEntity]() -> FText
+		{
+			if (verse::entity* Entity = GetSelectedEntity())
+			{
+				return SceneGraphEditorUtil::GetPrefabEditorTargetName(Entity);
+			}
+			return FText::GetEmpty();
+		};
+
 		auto EditClickedLambda = [GetSelectedEntity]() -> void
 		{
 			if (verse::entity* Entity = GetSelectedEntity())
@@ -2363,10 +2372,11 @@ namespace UE::EntityDetails
 						? LOCTEXT("EditSuperclassLabel", "Edit Superclass")
 						: LOCTEXT("EditLabel", "Edit Prefab");
 				})
-				.ToolTipText_Lambda([IsEditSuperclassVisible]() {
-					return IsEditSuperclassVisible()
-						? LOCTEXT("EditSuperclass_ToolTip", "Click to open the superclass prefab asset in the Prefab Editor.")
-						: LOCTEXT("EditPrefab_ToolTip", "Click to open the prefab asset in the Prefab Editor.");
+				.ToolTipText_Lambda([IsEditSuperclassVisible, GetEditTargetName]() {
+					return FText::FormatOrdered(IsEditSuperclassVisible()
+						? LOCTEXT("EditSuperclass_ToolTip", "Click to open the superclass prefab asset '{0}' in the Prefab Editor.")
+						: LOCTEXT("EditPrefab_ToolTip", "Click to open the prefab asset '{0}' in the Prefab Editor."),
+						GetEditTargetName());
 				})
 				.Visibility_Lambda([IsEditVisible]() { return IsEditVisible() ? EVisibility::Visible : EVisibility::Collapsed; })
 			]

@@ -831,6 +831,12 @@ void UE::SceneGraphEditorUtil::OpenPrefabEditor(TNotNull<const verse::entity*> E
 	OpenPrefabClassEditor(UE::SceneGraphEditorUtilLocals::GetEntityPrefabClass(Entity));
 }
 
+FText UE::SceneGraphEditorUtil::GetPrefabEditorTargetName(TNotNull<const verse::entity*> Entity)
+{
+	const UClass* PrefabClass = UE::SceneGraphEditorUtilLocals::GetEntityPrefabClass(Entity);
+	return CanOpenPrefabClassEditor(PrefabClass) ? GetVerseClassDisplayNameText(PrefabClass) : FText::GetEmpty();
+}
+
 bool UE::SceneGraphEditorUtil::CanDuplicateEntity(TNotNull<const verse::entity*> Entity, FText* OutError)
 {
 	if (!UE::SceneGraphUtil::CanDuplicateEntity(Entity, OutError))
