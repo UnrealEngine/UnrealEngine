@@ -702,6 +702,132 @@ TEST_CASE_NAMED(FHashTypeHashFloatTest, "System::Core::Hash::FloatZeroSign", "[C
 		MaskedCollisions, static_cast<int32>(FMath::RoundToInt(ExpectedColl)));
 }
 
+// Guards HashMixStep() properties directly: bijectivity in both arguments (no single-element
+// collisions in GetArrayHash / chained HashMixStep), 2D integer grid spread (the old Boost step
+// collided on ~75% of 256x256 integer pairs), and resistance to MSB differential cancellation
+// (which single-multiply steps fail 100% of the time).
+TEST_CASE_NAMED(FHashComparisonMixStepTest, "System::Core::Hash::Comparison::MixStep", "[Core][Hash][EngineFilter]")
+{
+	using namespace UE::HashComparison;
+
+	// 1. Bijectivity in both arguments + chained single-element delta (PropertyPathName pattern).
+	// The old Boost step failed Step(A, B) == Step(A + 1, B) whenever (A & 0x7f) == 0x3f and the
+	// inner sum ended in 0x1f (~1 in 12k randomly, or ~1 in 128 on the targeted pattern below).
+	int32 AdjACollisions = 0;
+	int32 AdjBCollisions = 0;
+	int32 ChainDeltaCollisions = 0;
+	int32 MsbDiffCollisions = 0;
+	for (uint32 Index = 0; Index < 65536u; ++Index)
+	{
+		const uint32 A = (Index << 7) | 0x3fu;
+		const uint32 B = UE::MurmurFinalize32(Index ^ 0x5bd1e995u);
+		if (HashMixStep(A, B) == HashMixStep(A + 1u, B))
+		{
+			++AdjACollisions;
+		}
+		if (HashMixStep(A, B) == HashMixStep(A, B + 1u))
+		{
+			++AdjBCollisions;
+		}
+
+		// Chained 3-element GetArrayHash differing only in the middle element (7 vs 8).
+		const uint32 Key7[3] = { B, 7u, A };
+		const uint32 Key8[3] = { B, 8u, A };
+		if (GetArrayHash(Key7, 3) == GetArrayHash(Key8, 3))
+		{
+			++ChainDeltaCollisions;
+		}
+
+		// Flipping bit 31 of both inputs must not cancel out (a single odd multiply on B without
+		// a rotation fails this 100% of the time because (B ^ 0x80000000) * C == (B * C) ^ 0x80000000).
+		if (HashCombineFast(A, B) == HashCombineFast(A ^ 0x80000000u, B ^ 0x80000000u))
+		{
+			++MsbDiffCollisions;
+		}
+	}
+	CHECK(AdjACollisions == 0);
+	CHECK(AdjBCollisions == 0);
+	CHECK(ChainDeltaCollisions == 0);
+	CHECK(MsbDiffCollisions == 0);
+
+	// 2. Zero-length and all-zero arrays must stay distinct (guards against Step(0, 0) == 0).
+	const uint32 Zeros[3] = { 0u, 0u, 0u };
+	const uint32 H0 = GetArrayHash(Zeros, 0);
+	const uint32 H1 = GetArrayHash(Zeros, 1);
+	const uint32 H2 = GetArrayHash(Zeros, 2);
+	const uint32 H3 = GetArrayHash(Zeros, 3);
+	CHECK(H0 == 0u);
+	CHECK(H0 != H1);
+	CHECK(H0 != H2);
+	CHECK(H0 != H3);
+	CHECK(H1 != H2);
+	CHECK(H1 != H3);
+	CHECK(H2 != H3);
+
+	// 3. Non-commutativity on small pairs.
+	int32 CommutativeCollisions = 0;
+	for (uint32 X = 0; X < 128u; ++X)
+	{
+		for (uint32 Y = X + 1u; Y < 128u; ++Y)
+		{
+			if (HashCombineFast(X, Y) == HashCombineFast(Y, X))
+			{
+				++CommutativeCollisions;
+			}
+		}
+	}
+	CHECK(CommutativeCollisions == 0);
+
+	// 4. 2D integer grids (low-bit and high-bit pairs): the old Boost step produced ~49k/65k full
+	// collisions on {x, y} and ~64.5k/65k on {x << 24, y << 24}. Birthday expectation for 65,536
+	// uniform 32-bit hashes is ~0.5 full collisions.
+	auto CheckGrid2D = [](const TCHAR* Label, uint32 Shift)
+	{
+		constexpr int32 Side = 256;
+		constexpr int32 KeyCount = Side * Side;
+		constexpr int32 ChiBuckets = 1024;
+		TSet<uint32> Seen;
+		Seen.Reserve(KeyCount);
+		TArray<int32> ChiCounts;
+		ChiCounts.SetNumZeroed(ChiBuckets);
+
+		int32 FullCollisions = 0;
+		for (uint32 X = 0; X < static_cast<uint32>(Side); ++X)
+		{
+			for (uint32 Y = 0; Y < static_cast<uint32>(Side); ++Y)
+			{
+				const uint32 Pair[2] = { X << Shift, Y << Shift };
+				const uint32 Hash = GetArrayHash(Pair, 2);
+				bool bAlreadyPresent = false;
+				Seen.Add(Hash, &bAlreadyPresent);
+				if (bAlreadyPresent)
+				{
+					++FullCollisions;
+				}
+				++ChiCounts[Hash & (ChiBuckets - 1)];
+			}
+		}
+
+		const double Expected = static_cast<double>(KeyCount) / static_cast<double>(ChiBuckets);
+		double ChiSquare = 0.0;
+		for (int32 Count : ChiCounts)
+		{
+			const double Delta = static_cast<double>(Count) - Expected;
+			ChiSquare += (Delta * Delta) / Expected;
+		}
+		const double ChiSquareRatio = ChiSquare / static_cast<double>(ChiBuckets - 1);
+
+		UE_LOGF(LogHashComparison, Display, "HashMixStep Grid2D (%ls): FullColl=%d, ChiSqRatio=%.4f",
+			Label, FullCollisions, ChiSquareRatio);
+
+		CHECK(FullCollisions <= 4);
+		CHECK(ChiSquareRatio < 1.3);
+	};
+
+	CheckGrid2D(TEXT("low-bits"), 0);
+	CheckGrid2D(TEXT("high-bits"), 24);
+}
+
 // GetTypeHash(__int128) is only viable where the STL treats unsigned __int128 as an integral scalar.
 // That needs a native 128-bit int (__SIZEOF_INT128__) AND a libstdc++/libc++ STL - NOT MSVC's STL,
 // which clang-cl uses on Windows (it defines __SIZEOF_INT128__ and _MSC_VER but does not classify

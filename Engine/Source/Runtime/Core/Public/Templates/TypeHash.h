@@ -13,9 +13,21 @@
 
 namespace UE
 {
-	// Murmur3 fmix finalizers. Defined here (not a shared header) so the very low-level
-	// Templates/TypeHash.h stays lean - in particular it avoids pulling <initializer_list> into a
-	// near-ubiquitous header. The initializer-list Murmur32/64 helpers live in Containers/HashTable.h.
+	// Murmur3 32-bit mixing step and fmix finalizers. Defined here (not a shared header) so the
+	// very low-level Templates/TypeHash.h stays lean - in particular it avoids pulling
+	// <initializer_list> into a near-ubiquitous header. The initializer-list Murmur32/64 helpers
+	// live in Containers/HashTable.h.
+	[[nodiscard]] inline constexpr uint32 MurmurStep32(uint32 Hash, uint32 Element)
+	{
+		Element *= 0xcc9e2d51u;
+		Element = (Element << 15) | (Element >> (32 - 15));
+		Element *= 0x1b873593u;
+
+		Hash ^= Element;
+		Hash = (Hash << 13) | (Hash >> (32 - 13));
+		return Hash * 5u + 0xe6546b64u;
+	}
+
 	[[nodiscard]] inline constexpr uint32 MurmurFinalize32(uint32 Hash)
 	{
 		Hash ^= Hash >> 16;
@@ -38,9 +50,6 @@ namespace UE
 
 	namespace Private
 	{
-		using ::UE::MurmurFinalize32;
-		using ::UE::MurmurFinalize64;
-
 		// FORCENOINLINE: this is reached at every uint64/pointer GetTypeHash site (PointerHash routes
 		// through it too), and inlining the full MurmurFinalize64 at each one measurably bloats code
 		// size on size-constrained targets (Switch/mobile). Emitting it once + calling keeps the binary
@@ -109,12 +118,17 @@ template <
  * with HashMixStep() and call HashMixFinalize() once at the end (see GetArrayHash) instead of paying
  * for a finalize on every element. HashCombineFast() is the single-value shorthand for both.
  *
+ * Uses a Murmur3 32-bit mixing round, which is bijective in both A and B (holding either argument
+ * fixed, distinct values of the other always produce distinct outputs), non-commutative, and
+ * non-zero for (0, 0). Paired with the bijective HashMixFinalize(), two same-length sequences
+ * differing in any single element can never collide.
+ *
  * WARNING!  The intermediate value is NOT well mixed on its own - never use it directly as a hash.
  *           Always pass the folded accumulator through HashMixFinalize().
  */
 [[nodiscard]] inline constexpr uint32 HashMixStep(uint32 A, uint32 B)
 {
-	return A ^ (B + 0x9e3779b9 + (A << 6) + (A >> 2));
+	return UE::MurmurStep32(A, B);
 }
 
 /**
@@ -126,7 +140,7 @@ template <
  */
 [[nodiscard]] FORCENOINLINE inline constexpr uint32 HashMixFinalize(uint32 Hash)
 {
-	return UE::Private::MurmurFinalize32(Hash);
+	return UE::MurmurFinalize32(Hash);
 }
 
 /**
