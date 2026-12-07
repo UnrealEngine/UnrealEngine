@@ -5765,9 +5765,44 @@ bool FLoreGetFileListWorker::ExecuteRepository(const FRepositoryInputContext& In
 	check(InContext.Operation->GetName() == GetName());
 	TSharedRef<const FGetFileList, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<const FGetFileList>(InContext.Operation);
 
-	// TODO: Implement this.
+	if (Operation->GetIncludeDeleted())
+	{
+		OutContext.WarningMessages.Add(
+			LOCTEXT("LoreGetFileListIncludeDeleted", "Deleted files cannot be included, a revision tree holds only the files that exist at its revision.").ToString()
+		);
+	}
 
-	OutContext.bCommandSuccessful = false;
+	// The latest of the workspace's branch on the server, as a depot query sees it.
+	FString RevisionLocal;
+	FString RevisionRemote;
+	if (!LoreSourceControlAPI::RunBranchHead(InContext.RepositoryRoot, LoreSourceControlCached::GetLocalBranchId(InContext.RepositoryRoot), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, RevisionLocal, RevisionRemote))
+	{
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;
+	}
+	const FString Revision = RevisionRemote.IsEmpty() ? RevisionLocal : RevisionRemote;
+
+	TSet<FString> Files;
+	if (Operation->GetMethodUsed() == FGetFileList::FolderSearch)
+	{
+		if (!LoreSourceControlAPI::RunRevisionTreeWalk(InContext.RepositoryRoot, Revision, InContext.Files, TArray<FString>{ TEXT("--remote") }, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Files))
+		{
+			OutContext.bCommandSuccessful = false;
+			return OutContext.bCommandSuccessful;
+		}
+	}
+	if (Operation->GetMethodUsed() == FGetFileList::FileRegexSearch)
+	{
+		if (!LoreSourceControlAPI::RunRevisionTreeFind(InContext.RepositoryRoot, Revision, InContext.Files, TArray<FString>{ TEXT("--remote") }, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Files))
+		{
+			OutContext.bCommandSuccessful = false;
+			return OutContext.bCommandSuccessful;
+		}
+	}
+
+	OutContext.Files = Files.Array();
+
+	OutContext.bCommandSuccessful = true;
 	return OutContext.bCommandSuccessful;
 }
 
@@ -5776,6 +5811,18 @@ bool FLoreGetFileListWorker::PostExecuteRepository(const FRepositoryInputContext
 	check(IsInGameThread());
 
 	return false;
+}
+
+void FLoreGetFileListWorker::MergeToOperation(class FLoreSourceControlCommand& InCommand, FRepositoryContextMap& InContexts)
+{
+	TSharedRef<FGetFileList, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FGetFileList>(InCommand.Operation);
+
+	TArray<FString> Files;
+	for (TPair<FRepositoryInputContext, FRepositoryOutputContext>& Entry : InContexts)
+	{
+		Files.Append(MoveTemp(Entry.Value.Files));
+	}
+	Operation->SetFilesList(MoveTemp(Files));
 }
 
 FName FLoreResolveMineWorker::GetName() const
@@ -7951,6 +7998,7 @@ template class FLoreTimedWorker<struct FRepositoryOutputContextDownloadFile>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextGetChangedFiles>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextGetChangelistDetails>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextGetFile>;
+template class FLoreTimedWorker<struct FRepositoryOutputContextGetFileList>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextGetSnapshotFileList>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextGetSubmittedChangelists>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextGetWorkspaceRevision>;

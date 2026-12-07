@@ -128,6 +128,12 @@ struct FRepositoryOutputContextCompareRevisions : public FRepositoryOutputContex
 	FCompareRevisions::EOrder Order = FCompareRevisions::EOrder::Same;
 };
 
+struct FRepositoryOutputContextGetFileList : public FRepositoryOutputContextDefault
+{
+	/** Files list set on the operation */
+	TArray<FString> Files;
+};
+
 struct FRepositoryOutputContextWhere : public FRepositoryOutputContextDefault
 {
 	/** Local and remote paths set on the operation */
@@ -486,8 +492,8 @@ public:
 	virtual bool PostExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
 };
 
-/** Query the server for files matching a prefix. */
-class FLoreGetFileListWorker : public FLoreTimedWorker<>
+/** Query the server for files matching a pattern. */
+class FLoreGetFileListWorker : public FLoreTimedWorker<FRepositoryOutputContextGetFileList>
 {
 public:
 	virtual ~FLoreGetFileListWorker() = default;
@@ -496,6 +502,8 @@ public:
 	virtual void PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
 	virtual bool ExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
 	virtual bool PostExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+	/** FLoreTimedWorker interface */
+	virtual void MergeToOperation(class FLoreSourceControlCommand& InCommand, FRepositoryContextMap& InContexts) override;
 };
 
 /** Write one file at one revision to a scratch location. */

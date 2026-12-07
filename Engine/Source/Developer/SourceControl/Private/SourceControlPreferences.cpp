@@ -24,15 +24,15 @@ bool USourceControlPreferences::AreUncontrolledChangelistsEnabled()
 
 bool USourceControlPreferences::RequiresRevisionControlToRenameLocalizableAssets()
 {
-	// This feature only works for Perforce (assume it is Perforce until Revision Control is configured)
-	bool bRevisionControlIsPerforce = true;
+	// This feature only works for Perforce and Lore (assume it is supported until Revision Control is configured)
+	bool bRevisionControlIsSupported = true;
 	ISourceControlModule& SCModule = ISourceControlModule::Get();
 	if (SCModule.IsEnabled())
 	{
 		ISourceControlProvider& SCProvider = SCModule.GetProvider();
-		bRevisionControlIsPerforce = SCProvider.GetName() == "Perforce";
+		bRevisionControlIsSupported = SCProvider.GetName() == "Perforce" || SCProvider.GetName() == "Lore";
 	}
 
-	return bRevisionControlIsPerforce && GetDefault<USourceControlPreferences>()->bRequiresRevisionControlToRenameLocalizableAssets;
+	return bRevisionControlIsSupported && GetDefault<USourceControlPreferences>()->bRequiresRevisionControlToRenameLocalizableAssets;
 }
 

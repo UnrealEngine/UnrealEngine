@@ -171,7 +171,7 @@ public:
 		bIncludeDeleted = bInIncludeDeleted;
 	}
 
-	bool GetIncludeDeleted()
+	bool GetIncludeDeleted() const
 	{
 		return bIncludeDeleted;
 	}
@@ -191,7 +191,7 @@ public:
 		MethodUsed = InMethodUsed;
 	}
 
-	EGetFileListMethod GetMethodUsed()
+	EGetFileListMethod GetMethodUsed() const
 	{
 		return MethodUsed;
 	}

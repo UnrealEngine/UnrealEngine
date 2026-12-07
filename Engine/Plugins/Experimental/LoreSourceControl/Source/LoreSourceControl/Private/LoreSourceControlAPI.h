@@ -911,10 +911,22 @@ bool RunRevisionTreeWalk(
 	const FString& InRepositoryRoot,
 	const FString& InRevision,
 	const TArray<FString>& InDirectories,
+	const TArray<FString>& InParameters,
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,
 	TArray<FString>& OutErrors,
 	TSet<FString>& OutAffectedFiles
+);
+
+bool RunRevisionTreeFind(
+	const FString& InRepositoryRoot,
+	const FString& InRevision,
+	const TArray<FString>& InPatterns,
+	const TArray<FString>& InParameters,
+	TArray<FString>& OutMessages,
+	TArray<FString>& OutWarnings,
+	TArray<FString>& OutErrors,
+	TSet<FString>& OutFiles
 );
 
 DECLARE_DELEGATE_ThreeParams(FOnEvent, const FString& /*InCorrelationId*/, const FString& /*EventType*/, const FString& /*EventData*/);

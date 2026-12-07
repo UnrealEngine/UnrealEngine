@@ -391,7 +391,7 @@ bool FLocalizedAssetTools::GetLocalizedVariantsDepotPaths(const TArray<FString>&
 	}
 
 	// Other providers don't work for now
-	if (Provider.GetName() == "Perforce")
+	if (Provider.GetName() == "Perforce" || Provider.GetName() == "Lore")
 	{
 		TArray<FString> LocalizedVariantsRegexPaths;
 		LocalizedVariantsRegexPaths.Reserve(InPackagesNames.Num());
