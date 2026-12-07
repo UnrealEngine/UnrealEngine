@@ -20,7 +20,7 @@
 	<Option Name="AdditionalEditorCompileArgs" DefaultValue="" Description="Additional compile arguments for the editor"/>
 	<Option Name="NessPlugins" DefaultValue="NessEngine" Description="Plugins to force enable at both build and run time"/>
 	<Option Name="PlatformCompileCategory" DefaultValue="Platforms" Description="Category string for the target platform compile labels"/>
-	<Option Name="NessCompilePlatforms" DefaultValue="" Description="';' separated target platforms to compile UnrealGame (with the Ness plugins enabled) and NessUObjectTests for. Build only, nothing runs on the platform"/>
+	<Option Name="NessCompilePlatforms" DefaultValue="" Description="';' separated target platforms to compile UnrealGame (with the Ness plugins enabled) and, except on IOS and TVOS, NessUObjectTests for. Build only, nothing runs on the platform"/>
 
 	<!-- Agent types are a ';' separated fallback chain: the first entry the stream declares wins, and the
 	     trailing Win64 keeps the graph runnable in streams that declare none of them.
@@ -236,12 +236,16 @@
 		</Agent>
 		<Property Name="NessPlatformCompileNodes" Value="$(NessPlatformCompileNodes);$(PlatformCompileNodeName)"/>
 
-		<!-- A platform that runs the low level tests already builds NessUObjectTests to run them. -->
-		<Do If="!ContainsItem('$(NessLowLevelTestPlatformNames)', '$(CompilePlatform)', ';')">
+		<!-- A platform that runs the low level tests already builds NessUObjectTests to run them. The low level
+		     test framework does not build for IOS or TVOS here, and needs a single architecture on Mac, where
+		     the Low Level Tests job uses x64. -->
+		<Property Name="PlatformTestsCompileArgs" Value="-Mode=Test -allmodules"/>
+		<Property Name="PlatformTestsCompileArgs" Value="$(PlatformTestsCompileArgs) -architectures=x64" If="'$(CompilePlatform)' == 'Mac'"/>
+		<Do If="!ContainsItem('$(NessLowLevelTestPlatformNames)', '$(CompilePlatform)', ';') and !ContainsItem('IOS;TVOS', '$(CompilePlatform)', ';')">
 			<Property Name="PlatformTestsCompileNodeName" Value="Compile NessUObjectTests $(CompilePlatform)"/>
 			<Agent Name="Ness Compile NessUObjectTests $(CompilePlatform)" Type="$(PlatformCompileAgentType)">
 				<Node Name="$(PlatformTestsCompileNodeName)">
-					<Compile Target="NessUObjectTests" Platform="$(CompilePlatform)" Configuration="Development" Arguments="-Mode=Test -allmodules"/>
+					<Compile Target="NessUObjectTests" Platform="$(CompilePlatform)" Configuration="Development" Arguments="$(PlatformTestsCompileArgs)"/>
 				</Node>
 				<Label Category="$(PlatformCompileCategory)" Name="Ness Compile NessUObjectTests $(CompilePlatform)" Requires="$(PlatformTestsCompileNodeName)"/>
 			</Agent>
