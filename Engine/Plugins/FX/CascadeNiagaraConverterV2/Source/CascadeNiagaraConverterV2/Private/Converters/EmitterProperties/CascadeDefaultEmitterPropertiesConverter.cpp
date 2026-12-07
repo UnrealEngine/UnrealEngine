@@ -8,6 +8,7 @@
 #include "Conversion/CascadeNiagaraUtils.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
+#include "Distributions/DistributionFloatConstant.h"
 #include "Distributions/DistributionFloatParameterBase.h"
 #include "Particles/Color/ParticleModuleColor.h"
 #include "Particles/Color/ParticleModuleColorOverLife.h"
@@ -92,9 +93,31 @@ namespace CascadeDefaultEmitterPropertiesConverterPrivate
 	}
 
 	// Cascade adds the lifetimes of stacked Lifetime modules; with none, or a total of zero, particles never age. A
-	// parameter's range is only its fallback, so a parameter lifetime has no known bound.
+	// parameter's range is only its fallback, so a parameter lifetime has no known bound. A one-trail ribbon's particles take its
+	// first Lifetime module's value alone, enabled or not, and a missing or zero one is a second.
 	float GetMaxLifetime(const UParticleLODLevel* Lod)
 	{
+		if (CascadeConv::Utils::SharesCascadeTrailLifetimeAndSize(Lod->TypeDataModule))
+		{
+			const TObjectPtr<UParticleModule>* FirstLifetime = Lod->Modules.FindByPredicate([](const UParticleModule* Module)
+			{
+				return Module != nullptr && Module->IsA<UParticleModuleLifetime>();
+			});
+			UParticleModuleLifetime* TrailLifetime = FirstLifetime != nullptr ? CastChecked<UParticleModuleLifetime>(*FirstLifetime) : nullptr;
+			if (TrailLifetime != nullptr && TrailLifetime->Lifetime.Distribution != nullptr && TrailLifetime->Lifetime.Distribution->IsA<UDistributionFloatParameterBase>())
+			{
+				return UnboundedTime;
+			}
+			float MinTrailLifetime = 0.0f;
+			float MaxTrailLifetime = 0.0f;
+			if (TrailLifetime != nullptr && TrailLifetime->Lifetime.Distribution != nullptr)
+			{
+				TrailLifetime->Lifetime.GetOutRange(MinTrailLifetime, MaxTrailLifetime);
+			}
+			const float LongestSampled = MaxTrailLifetime > 0.0f ? FMath::Max(MaxTrailLifetime, 0.001f) : 1.0f;
+			return MinTrailLifetime > 0.0f ? LongestSampled : FMath::Max(LongestSampled, 1.0f);
+		}
+
 		float Total = 0.0f;
 		for (UParticleModule* Module : Lod->Modules)
 		{
@@ -380,13 +403,38 @@ private:
 			ColorScript->SetParameter(TEXT("Color"), CreateScriptInputLinearColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)));
 		}
 
-		// Without a Lifetime module Cascade particles never age, so they live until the emitter is killed.
-		if (!HasEnabledModule(Lod, UParticleModuleLifetime::StaticClass()))
+		// Without a Lifetime module Cascade particles never age, so they live until the emitter is killed. A one-trail ribbon's
+		// particles all take the lifetime of its first Lifetime module, enabled or not, as GetParticleLifetimeAndSize reads
+		// SpawnModules, which keeps disabled modules; the trail module turns a missing or zero one into the default second.
+		const UParticleModuleTypeDataBase* LodTypeData = Lod != nullptr ? Lod->TypeDataModule.Get() : nullptr;
+		const bool bHasLifetimeModule = HasEnabledModule(Lod, UParticleModuleLifetime::StaticClass());
+		if (Lod != nullptr && Utils::SharesCascadeTrailLifetimeAndSize(LodTypeData))
 		{
-			ParticleStateScript->SetParameter(TEXT("Kill Particles When Lifetime Has Elapsed"), CreateScriptInputBool(false));
-			// Cascade keeps them past the emitter's last loop, but this option also kills them when the loops end. Deactivating
+			const TObjectPtr<UParticleModule>* FirstLifetime = Lod->Modules.FindByPredicate([](const UParticleModule* Module)
+			{
+				return Module != nullptr && Module->IsA<UParticleModuleLifetime>();
+			});
+			UDistribution* LifetimeDistribution = FirstLifetime != nullptr ? CastChecked<UParticleModuleLifetime>(*FirstLifetime)->Lifetime.Distribution.Get() : nullptr;
+			// Parameter distributions derive from the constant one but read the component's value.
+			const UDistributionFloatConstant* ConstantLifetime = LifetimeDistribution != nullptr && !LifetimeDistribution->IsA<UDistributionFloatParameterBase>() ? Cast<UDistributionFloatConstant>(LifetimeDistribution) : nullptr;
+			if (LifetimeDistribution == nullptr || ConstantLifetime != nullptr)
+			{
+				// Every particle gets the same lifetime anyway, so it needs no latch.
+				const float Lifetime = ConstantLifetime != nullptr ? ConstantLifetime->Constant : 0.0f;
+				InitializeScript->SetParameter(TEXT("Lifetime"), CreateScriptInputFloat(Lifetime > 0.0f ? FMath::Max(Lifetime, 0.001f) : 1.0f));
+			}
+			else
+			{
+				Utils::FindOrAddCascadeTrailShared(Emitter)->SetParameter(TEXT("FirstLifetime"), CreateScriptInputForDistribution(LifetimeDistribution, CascadeConvPaths::Attr_EmitterLoopedAge));
+				InitializeScript->SetParameter(TEXT("Lifetime"), CreateScriptInputLinkedParameter(TEXT("Emitter.CascadeTrailLifetime"), ECascadeConvScriptInputType::Float));
+			}
+		}
+		else if (!bHasLifetimeModule)
+		{
+			// Cascade keeps them past the emitter's last loop, but the deactivation option also kills them when the loops end. Deactivating
 			// the component still kills them: bKillOnDeactivate sets the system's Inactive Response to Kill.
-			ParticleStateScript->SetParameter(TEXT("Let Infinitely Lived Particles Die When Emitter Deactivates"), CreateScriptInputBool(Required->bKillOnDeactivate && NumEmitterLoops == 0));
+			const bool bGpuEmitter = LodTypeData != nullptr && LodTypeData->IsA<UParticleModuleTypeDataGpu>();
+			Utils::MakeParticlesImmortal(Emitter, ParticleStateScript, Required->bKillOnDeactivate && NumEmitterLoops == 0, bGpuEmitter);
 		}
 	}
 };

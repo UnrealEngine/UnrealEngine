@@ -101,6 +101,7 @@ namespace CascadeConvPaths
 	extern const TCHAR* const Script_CascadeSkelMeshRequireMesh;
 	extern const TCHAR* const Script_CascadeSkelSurfaceCentroid;
 	extern const TCHAR* const Script_CascadeSkelSurfaceCentroidUpdate;
+	extern const TCHAR* const Script_CascadeTrailShared;
 	extern const TCHAR* const Script_Collision;
 	extern const TCHAR* const Script_Color;
 	extern const TCHAR* const Script_Drag;

@@ -5,8 +5,10 @@
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Conversion/CascadeNiagaraUtils.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
+#include "Distributions/DistributionVectorConstant.h"
 #include "Particles/ParticleModuleRequired.h"
 #include "Particles/ParticleSpriteEmitter.h"
 #include "Particles/Size/ParticleModuleSize.h"
@@ -32,11 +34,11 @@ public:
 		}
 		else if (TypeData->IsA<UParticleModuleTypeDataRibbon>())
 		{
-			ConvertRibbonSize(Module, Args.EmitterContext, false);
+			ConvertRibbonSize(Module, Args, false);
 		}
 		else if (TypeData->IsA<UParticleModuleTypeDataBeam2>())
 		{
-			ConvertRibbonSize(Module, Args.EmitterContext, true);
+			ConvertRibbonSize(Module, Args, true);
 		}
 		else if (TypeData->IsA<UParticleModuleTypeDataMesh>())
 		{
@@ -90,9 +92,10 @@ private:
 		InitScript->SetParameter(TEXT("Sprite Size"), SizeInput, true, true);
 	}
 
-	void ConvertRibbonSize(UParticleModuleSize* Module, UCascadeConvEmitterContext* Emitter, bool bIsBeam)
+	void ConvertRibbonSize(UParticleModuleSize* Module, const FFXModuleConverterArgs& Args, bool bIsBeam)
 	{
 		using namespace CascadeConv;
+		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
 		UCascadeConvScriptContext* InitScript = GetInitializeScript(Emitter);
 
 		FDistributionConversionOptions Options;
@@ -100,10 +103,18 @@ private:
 		Options.TargetVectorComponent = FDistributionConversionOptions::EVectorComponent::X;
 		Options.CurveIndex.Set<FName>(CascadeConvPaths::Attr_EmitterLoopedAge); // initial size is sampled at spawn by emitter time
 
+		// Cascade draws ribbons and beams Size.X either side of the particle (ParticleSystemRender's vertex fill), so twice that wide.
 		UCascadeConvScriptContext* ScaleScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat), FCascadeConvScriptVersion(1, 0)));
 		ScaleScript->SetParameter(TEXT("A"), CreateScriptInputForDistribution(Module->StartSize.Distribution, Options));
-		ScaleScript->SetParameter(TEXT("B"), CreateScriptInputFloat(bIsBeam ? 5.0f : 2.0f));
+		ScaleScript->SetParameter(TEXT("B"), CreateScriptInputFloat(2.0f));
 		UCascadeConvScriptInput* SizeInput = CreateScriptInputDynamic(ScaleScript, ECascadeConvScriptInputType::Float);
+
+		// A one-trail ribbon's particles all take the size its first particle got; a constant size needs no latch.
+		if (!bIsBeam && Utils::SharesCascadeTrailLifetimeAndSize(Args.TypeDataModule) && Module->StartSize.Distribution != nullptr && Module->StartSize.Distribution->GetClass() != UDistributionVectorConstant::StaticClass())
+		{
+			Utils::FindOrAddCascadeTrailShared(Emitter)->SetParameter(TEXT("FirstWidth"), SizeInput);
+			SizeInput = CreateScriptInputLinkedParameter(TEXT("Emitter.CascadeTrailWidth"), ECascadeConvScriptInputType::Float);
+		}
 
 		InitScript->SetParameter(TEXT("Ribbon Width Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_UnsetDirectSet, TEXT("Direct Set")));
 		InitScript->SetParameter(TEXT("Ribbon Width"), SizeInput);

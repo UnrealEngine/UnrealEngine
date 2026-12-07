@@ -5,10 +5,12 @@
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Conversion/CascadeNiagaraUtils.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
 #include "Particles/ParticleModuleRequired.h"
+#include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 
 class FCascadeLifetimeConverter : public IFXModuleConverter
 {
@@ -29,6 +31,12 @@ public:
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
 		UDistribution* LifetimeDistribution = Module->Lifetime.Distribution;
+		// The emitter properties converter sets a one-trail ribbon's lifetime, from the first Lifetime module even when it's disabled.
+		if (Utils::SharesCascadeTrailLifetimeAndSize(Args.TypeDataModule))
+		{
+			return;
+		}
+
 		if (DistributionAlwaysEqualsFloat(LifetimeDistribution, 0.0f))
 		{
 			// Cascade adds stacked Lifetime modules, so a zero one beside another adds nothing.
@@ -45,8 +53,8 @@ public:
 			// A Cascade lifetime of 0 means immortal: the particles outlive the emitter's loops, and only a component
 			// deactivation kills them when bKillOnDeactivate is set (the system's Inactive Response becomes Kill).
 			const bool bKillOnDeactivate = Args.RequiredModule != nullptr && Args.RequiredModule->bKillOnDeactivate && Args.RequiredModule->EmitterLoops == 0;
-			ParticleStateScript->SetParameter(TEXT("Kill Particles When Lifetime Has Elapsed"), CreateScriptInputBool(false));
-			ParticleStateScript->SetParameter(TEXT("Let Infinitely Lived Particles Die When Emitter Deactivates"), CreateScriptInputBool(bKillOnDeactivate));
+			const bool bGpuEmitter = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
+			Utils::MakeParticlesImmortal(Emitter, ParticleStateScript, bKillOnDeactivate, bGpuEmitter);
 			return;
 		}
 

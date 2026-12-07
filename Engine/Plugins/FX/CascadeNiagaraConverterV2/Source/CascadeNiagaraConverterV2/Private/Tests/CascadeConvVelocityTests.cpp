@@ -185,4 +185,62 @@ bool FCascadeConvVelocityApplyOwnerScaleTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvStackedAccelerationTest, "CascadeConvV2.Velocity.StackedAccelerationsAdd",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvStackedAccelerationTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvVelocityTestsPrivate;
+
+	// A CPU emitter applies every Acceleration module, so a gravity module and an equally strong sideways one together accelerate
+	// by their sum, about 1.41 times either alone; a GPU emitter compiles one constant that each module overwrites, so only the
+	// sideways one applies there.
+	const FVector Accelerations[] = { FVector(0.0, 0.0, -300.0), FVector(300.0, 0.0, 0.0) };
+	for (const bool bGpu : { false, true })
+	{
+		const TCHAR* CaseName = bGpu ? TEXT("GPU") : TEXT("CPU");
+		const double ExpectedAcceleration = bGpu ? Accelerations[1].Size() : (Accelerations[0] + Accelerations[1]).Size();
+
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+		UParticleSpriteEmitter* Dust = NewObject<UParticleSpriteEmitter>(Source);
+		Dust->SetEmitterName(TEXT("Dust"));
+		Dust->CreateLODLevel(0);
+		UParticleLODLevel* Lod = Dust->GetLODLevel(0);
+		Lod->SpawnModule->Rate.Distribution = MakeFloat(Lod->SpawnModule, 60.0f);
+		if (bGpu)
+		{
+			Lod->TypeDataModule = NewObject<UParticleModuleTypeDataGpu>(Source);
+		}
+		UParticleModuleLifetime* Lifetime = NewObject<UParticleModuleLifetime>(Source);
+		Lifetime->Lifetime.Distribution = MakeFloat(Lifetime, 2.0f);
+		Lod->Modules.Add(Lifetime);
+		for (const FVector& Value : Accelerations)
+		{
+			UParticleModuleAcceleration* Acceleration = NewObject<UParticleModuleAcceleration>(Source);
+			Acceleration->Acceleration.Distribution = MakeVector(Acceleration, Value);
+			Lod->Modules.Add(Acceleration);
+		}
+		Source->Emitters.Add(Dust);
+
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_StackedAcceleration"), &Report, FCascadeConvOptions());
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), CaseName), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			return false;
+		}
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+
+		// The oldest particles have accelerated for close to the ten frames simulated.
+		const double MaxSpeed = SimulateMaxMagnitude(Converted, TEXT("Velocity"), FTransform::Identity);
+		const double Expected = ExpectedAcceleration * (10.0 / 30.0);
+		TestTrue(FString::Printf(TEXT("%s: the fastest particle (%.2f) moves at Cascade's speed (%.2f)"), CaseName, MaxSpeed, Expected), MaxSpeed > Expected * 0.85 && MaxSpeed < Expected * 1.05);
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
+	return true;
+}
+
 #endif

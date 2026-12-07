@@ -90,6 +90,7 @@ namespace CascadeConvPaths
 	const TCHAR* const Script_CascadeSkelMeshRequireMesh = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeSkelMeshRequireMesh.CascadeSkelMeshRequireMesh");
 	const TCHAR* const Script_CascadeSkelSurfaceCentroid = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeSkelSurfaceCentroid.CascadeSkelSurfaceCentroid");
 	const TCHAR* const Script_CascadeSkelSurfaceCentroidUpdate = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeSkelSurfaceCentroidUpdate.CascadeSkelSurfaceCentroidUpdate");
+	const TCHAR* const Script_CascadeTrailShared = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeTrailShared.CascadeTrailShared");
 	const TCHAR* const Script_Collision = TEXT("/Niagara/Modules/Collision/Collision.Collision");
 	const TCHAR* const Script_Color = TEXT("/Niagara/Modules/Update/Color/Color.Color");
 	const TCHAR* const Script_Drag = TEXT("/Niagara/Modules/Update/Forces/Drag.Drag");

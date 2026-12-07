@@ -6,8 +6,10 @@
 #include "Core/CascadeNiagaraConversionTypes.h"
 
 class UCascadeConvEmitterContext;
+class UCascadeConvScriptContext;
 class UCascadeConvScriptInput;
 class UParticleModuleRequired;
+class UParticleModuleTypeDataBase;
 struct FNiagaraEmitterScalabilityOverrides;
 
 namespace CascadeConv::Utils
@@ -27,6 +29,25 @@ namespace CascadeConv::Utils
 	 * Call once the emitter's renderers and event handlers are all added.
 	 */
 	void ApplyCascadeOwnerScaleToRenderers(UCascadeConvEmitterContext* Emitter, const UParticleModuleRequired* Required);
+
+	/**
+	 * Cascade particles with no lifetime never age: their relative time stays 0, so over-life curves hold their first value. Turns off the
+	 * lifetime kill and gives them a lifetime long enough that their normalized age stays 0 too (GPU emitters age them over 1000
+	 * seconds, as Cascade's GPU simulation does). bKillOnDeactivate lets a deactivation kill them.
+	 */
+	void MakeParticlesImmortal(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ParticleStateScript, bool bKillOnDeactivate, bool bGpuEmitter);
+
+	/**
+	 * True for a Cascade ribbon with one trail, whose particles all take the lifetime and size the trail's first particle got
+	 * (FParticleRibbonEmitterInstance::GetParticleLifetimeAndSize). A zero or missing lifetime is 1 second there, not immortal.
+	 */
+	bool SharesCascadeTrailLifetimeAndSize(const UParticleModuleTypeDataBase* TypeData);
+
+	/**
+	 * The emitter update module that holds the trail's lifetime and width in Emitter.CascadeTrailLifetime and
+	 * Emitter.CascadeTrailWidth, taking FirstLifetime and FirstWidth whenever the emitter has no live particles.
+	 */
+	UCascadeConvScriptContext* FindOrAddCascadeTrailShared(UCascadeConvEmitterContext* Emitter);
 
 	/** Vector transforms between local and simulation space; without the owner scale when emulating Cascade. */
 	UCascadeConvScriptInput* TransformLocalToSimulation(UCascadeConvScriptInput* Input);

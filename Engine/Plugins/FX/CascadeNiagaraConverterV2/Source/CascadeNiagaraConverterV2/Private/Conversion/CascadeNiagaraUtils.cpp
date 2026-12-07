@@ -12,6 +12,7 @@
 #include "NiagaraSettings.h"
 #include "NiagaraSpriteRendererProperties.h"
 #include "Particles/ParticleModuleRequired.h"
+#include "Particles/TypeData/ParticleModuleTypeDataRibbon.h"
 
 namespace CascadeNiagaraUtilsPrivate
 {
@@ -198,6 +199,43 @@ namespace CascadeConv::Utils
 				BindDrawnAttribute(Emitter, Ribbon, TEXT("RibbonWidthBinding"), Ribbon->RibbonWidthBinding, EDrawnAttribute::RibbonWidth, WrittenAttributes);
 			}
 		}
+	}
+
+	void MakeParticlesImmortal(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ParticleStateScript, bool bKillOnDeactivate, bool bGpuEmitter)
+	{
+		// A billion seconds keeps Age / Lifetime below float precision of zero for any run, without dividing by zero. Cascade's GPU
+		// simulation ages them at its minimum time scale of 0.001 a second instead (ParticleGpuSimulation's TimeScale clamp).
+		const float ImmortalLifetime = bGpuEmitter ? 1000.0f : 1.0e9f;
+
+		ParticleStateScript->SetParameter(TEXT("Kill Particles When Lifetime Has Elapsed"), CreateScriptInputBool(false));
+		ParticleStateScript->SetParameter(TEXT("Let Infinitely Lived Particles Die When Emitter Deactivates"), CreateScriptInputBool(bKillOnDeactivate));
+
+		UCascadeConvScriptContext* InitializeScript = Emitter->FindOrAddModuleScript(
+			TEXT("InitializeParticle"),
+			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_InitializeParticle), FCascadeConvScriptVersion(1, 0)),
+			ECascadeConvScriptExecutionCategory::ParticleSpawn);
+		InitializeScript->SetParameter(TEXT("Lifetime"), CreateScriptInputFloat(ImmortalLifetime));
+	}
+
+	bool SharesCascadeTrailLifetimeAndSize(const UParticleModuleTypeDataBase* TypeData)
+	{
+		const UParticleModuleTypeDataRibbon* Ribbon = Cast<UParticleModuleTypeDataRibbon>(TypeData);
+		return Ribbon != nullptr && Ribbon->MaxTrailCount == 1;
+	}
+
+	UCascadeConvScriptContext* FindOrAddCascadeTrailShared(UCascadeConvEmitterContext* Emitter)
+	{
+		const TCHAR* const LifetimeAttribute = TEXT("Emitter.CascadeTrailLifetime");
+		if (!Emitter->HasSetParameter(LifetimeAttribute, ECascadeConvScriptExecutionCategory::EmitterSpawn))
+		{
+			// The module reads both before it first writes them; a trail without a Lifetime module lives 1 second.
+			Emitter->SetParameterDirectly(LifetimeAttribute, CreateScriptInputFloat(1.0f), ECascadeConvScriptExecutionCategory::EmitterSpawn);
+			Emitter->SetParameterDirectly(TEXT("Emitter.CascadeTrailWidth"), CreateScriptInputFloat(0.0f), ECascadeConvScriptExecutionCategory::EmitterSpawn);
+		}
+		return Emitter->FindOrAddModuleScript(
+			TEXT("CascadeTrailShared"),
+			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_CascadeTrailShared)),
+			ECascadeConvScriptExecutionCategory::EmitterUpdate);
 	}
 
 	// Cascade's emitter-to-simulation transform drops the component scale.

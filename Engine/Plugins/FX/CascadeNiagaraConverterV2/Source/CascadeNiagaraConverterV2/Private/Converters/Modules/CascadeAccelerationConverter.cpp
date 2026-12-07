@@ -25,15 +25,18 @@ public:
 		UParticleModuleAcceleration* Module = CastChecked<UParticleModuleAcceleration>(Args.CascadeModule);
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
 
-		UCascadeConvScriptContext* AccelScript = Emitter->FindOrAddModuleScript(
-			TEXT("Acceleration"),
-			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_AccelerationForce)),
-			ECascadeConvScriptExecutionCategory::ParticleUpdate);
+		// A CPU emitter applies each Acceleration module, so they add up: each gets its own force module and spawn-time attribute,
+		// named without an "_N" suffix, which FName splits off. A GPU emitter compiles one constant that each module overwrites
+		// (CompileModule), so the last one wins there.
+		const bool bGpuEmitter = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
+		const int32 InstanceIndex = bGpuEmitter ? 0 : Emitter->NextModuleInstanceIndex(TEXT("CascadeAccelerationCount"));
+		const FString ScriptName = InstanceIndex == 0 ? FString(TEXT("Acceleration")) : FString::Printf(TEXT("Acceleration%d"), InstanceIndex + 1);
+		const FString AttributeName = InstanceIndex == 0 ? FString(TEXT("Particles.Acceleration")) : FString::Printf(TEXT("Particles.CascadeAcceleration%d"), InstanceIndex + 1);
+		UCascadeConvScriptContext* AccelScript = Emitter->FindOrAddModuleScript(ScriptName, FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_AccelerationForce)), ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
 		UCascadeConvScriptInput* AccelInput = CreateScriptInputForDistribution(Module->Acceleration.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
 		// Cascade scales the spawn-time acceleration by the component scale before the emitter frame; GPU emitters use the
 		// unscaled compiled constant (CompileModule).
-		const bool bGpuEmitter = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
 		const bool bLocalSpace = Args.RequiredModule != nullptr && Args.RequiredModule->bUseLocalSpace;
 		if (Module->bApplyOwnerScale && !bGpuEmitter)
 		{
@@ -48,8 +51,8 @@ public:
 			AccelInput = Utils::RotateByEmitterRotation(AccelInput, Args.RequiredModule);
 		}
 
-		Emitter->SetParameterDirectly(TEXT("Particles.Acceleration"), AccelInput, ECascadeConvScriptExecutionCategory::ParticleSpawn);
-		UCascadeConvScriptInput* AppliedInput = CreateScriptInputLinkedParameter(TEXT("Particles.Acceleration"), ECascadeConvScriptInputType::Vec3);
+		Emitter->SetParameterDirectly(AttributeName, AccelInput, ECascadeConvScriptExecutionCategory::ParticleSpawn);
+		UCascadeConvScriptInput* AppliedInput = CreateScriptInputLinkedParameter(AttributeName, ECascadeConvScriptInputType::Vec3);
 		// A local-space emitter's Always In World Space acceleration goes through the scaled component's
 		// InverseTransformVector every update (UParticleModuleAcceleration::Update), which world-to-local with scale matches.
 		if (bLocalSpace && Module->bAlwaysInWorldSpace)

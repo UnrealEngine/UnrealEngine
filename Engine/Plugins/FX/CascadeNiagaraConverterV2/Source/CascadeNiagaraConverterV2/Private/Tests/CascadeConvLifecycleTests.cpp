@@ -7,6 +7,8 @@
 #include "Tools/CascadeConvConversionReport.h"
 
 #include "Distributions/DistributionFloatConstant.h"
+#include "Distributions/DistributionFloatConstantCurve.h"
+#include "Distributions/DistributionVectorConstant.h"
 #include "Misc/AutomationTest.h"
 #include "NiagaraComponent.h"
 #include "NiagaraEmitterHandle.h"
@@ -14,6 +16,7 @@
 #include "NiagaraSimCache.h"
 #include "NiagaraSimCacheFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "Particles/Color/ParticleModuleColorOverLife.h"
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModuleRequired.h"
@@ -25,14 +28,19 @@
 
 namespace CascadeConvLifecycleTestsPrivate
 {
-	// Live particles after advancing the component a frame; -1 once it no longer simulates.
-	int32 TickAndCount(UNiagaraComponent* Component)
+	// Live particles after advancing the component a frame, and the Rocks emitter's colors; -1 once it no longer simulates.
+	int32 TickAndCount(UNiagaraComponent* Component, TArray<FLinearColor>* OutColors = nullptr)
 	{
 		UNiagaraSimCache* CapturedCache = nullptr;
 		UNiagaraSimCache* SimCache = NewObject<UNiagaraSimCache>(GetTransientPackage());
 		if (!UNiagaraSimCacheFunctionLibrary::CaptureNiagaraSimCacheImmediate(SimCache, FNiagaraSimCacheCreateParameters(), Component, CapturedCache, true, 1.0f / 30.0f) || CapturedCache == nullptr)
 		{
 			return -1;
+		}
+		if (OutColors != nullptr)
+		{
+			OutColors->Reset();
+			CapturedCache->ReadColorAttribute(*OutColors, TEXT("Color"), TEXT("Rocks"));
 		}
 		return CapturedCache->GetEmitterNumInstances(0, 0);
 	}
@@ -75,6 +83,16 @@ bool FCascadeConvImmortalParticlesOutliveLoopsTest::RunTest(const FString& Param
 			LifetimeModule->Lifetime.Distribution = Lifetime;
 			Lod->Modules.Add(LifetimeModule);
 		}
+		// Alpha fades from 1 to 0 over life, which immortal particles never start.
+		UParticleModuleColorOverLife* ColorOverLife = NewObject<UParticleModuleColorOverLife>(Source);
+		UDistributionVectorConstant* White = NewObject<UDistributionVectorConstant>(ColorOverLife);
+		White->Constant = FVector::OneVector;
+		ColorOverLife->ColorOverLife.Distribution = White;
+		UDistributionFloatConstantCurve* Fade = NewObject<UDistributionFloatConstantCurve>(ColorOverLife);
+		Fade->ConstantCurve.AddPoint(0.0f, 1.0f);
+		Fade->ConstantCurve.AddPoint(1.0f, 0.0f);
+		ColorOverLife->AlphaOverLife.Distribution = Fade;
+		Lod->Modules.Add(ColorOverLife);
 		Source->Emitters.Add(Rocks);
 
 		FCascadeConvConversionReport Report;
@@ -106,11 +124,20 @@ bool FCascadeConvImmortalParticlesOutliveLoopsTest::RunTest(const FString& Param
 		Component->SetComponentTickEnabled(false);
 
 		int32 Count = 0;
+		TArray<FLinearColor> Colors;
 		for (int32 Frame = 0; Frame < 60; ++Frame)
 		{
-			Count = TickAndCount(Component);
+			Count = TickAndCount(Component, &Colors);
 		}
 		TestEqual(FString::Printf(TEXT("%s: the burst outlives the emitter's one second loop"), CaseName), Count, 3);
+		// Cascade's immortal particles never age, so over-life curves keep their first value.
+		float MinAlpha = 1.0f;
+		for (const FLinearColor& Color : Colors)
+		{
+			MinAlpha = FMath::Min(MinAlpha, Color.A);
+		}
+		TestTrue(FString::Printf(TEXT("%s: colors read (%d)"), CaseName, Colors.Num()), Colors.Num() == 3);
+		TestTrue(FString::Printf(TEXT("%s: the particles keep the curve's first alpha (%g)"), CaseName, MinAlpha), MinAlpha > 0.999f);
 
 		Component->Deactivate();
 		for (int32 Frame = 0; Frame < 5 && Count > 0; ++Frame)
