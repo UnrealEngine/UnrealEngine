@@ -247,6 +247,41 @@ FAutoConsoleVariableRef CVarLumenScreenProbeTemporalHistoryNormalThreshold(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
 
+static TAutoConsoleVariable<bool> CVarLumenScreenProbeGatherHistoryFix(
+	TEXT("r.Lumen.ScreenProbeGather.HistoryFix"),
+	false,
+	TEXT("Whether to reduce noise after disocclusion by spatially filtering pixels which have a short history."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenScreenProbeGatherHistoryFixNumFrames(
+	TEXT("r.Lumen.ScreenProbeGather.HistoryFix.NumFrames"),
+	4.0f,
+	TEXT("Number of accumulated frames over which the filter fades out."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarLumenScreenProbeGatherHistoryFixNumSamples(
+	TEXT("r.Lumen.ScreenProbeGather.HistoryFix.NumSamples"),
+	8,
+	TEXT("Number of disk samples for a pixel without history. Rounded up to an even number, as samples are taken in point symmetric pairs."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenScreenProbeGatherHistoryFixKernelRadius(
+	TEXT("r.Lumen.ScreenProbeGather.HistoryFix.KernelRadius"),
+	16.0f,
+	TEXT("Disk kernel radius in pixels for a pixel without history."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenScreenProbeGatherHistoryFixDepthWeightScale(
+	TEXT("r.Lumen.ScreenProbeGather.HistoryFix.DepthWeightScale"),
+	10000.0f,
+	TEXT("Scales the depth weight of the filter. Smaller values allow for more sample reuse, but also introduce more bluriness between unrelated surfaces."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 float GLumenScreenProbeScreenTracesThicknessScaleWhenNoFallback = 2;
 FAutoConsoleVariableRef CVarLumenScreenProbeScreenTracesThicknessScaleWhenNoFallback(
 	TEXT("r.Lumen.ScreenProbeGather.ScreenTraces.ThicknessScaleWhenNoFallback"),
@@ -1353,6 +1388,124 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FScreenProbeTemporalReprojectionCS, "/Engine/Private/Lumen/LumenScreenProbeGatherTemporal.usf", "ScreenProbeTemporalReprojectionCS", SF_Compute);
 
+class FScreenProbeHistoryFixCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FScreenProbeHistoryFixCS)
+	SHADER_USE_PARAMETER_STRUCT(FScreenProbeHistoryFixCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<float3>, HistoryFixInputDiffuseIndirect)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<float3>, HistoryFixInputRoughSpecularIndirect)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<UNORM float>, HistoryFixInputShortRangeAO)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWHistoryFixOutputDiffuseIndirect)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWHistoryFixOutputRoughSpecularIndirect)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<UNORM float>, RWHistoryFixOutputShortRangeAO)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<UNORM float>, NewHistoryFastUpdateMode_NumFramesAccumulated)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NormalAndShadingInfoTexture)
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
+		SHADER_PARAMETER(float, MaxFramesAccumulated)
+		SHADER_PARAMETER(float, HistoryFixNumFrames)
+		SHADER_PARAMETER(float, HistoryFixDepthWeightScale)
+		SHADER_PARAMETER(float, HistoryFixKernelRadius)
+		SHADER_PARAMETER(uint32, HistoryFixNumSamplePairs)
+		SHADER_PARAMETER(FVector4f, HistoryFixScreenPositionScaleBias)
+		SHADER_PARAMETER(uint32, ScreenProbeGatherStateFrameIndex)
+		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
+	END_SHADER_PARAMETER_STRUCT()
+
+	class FShortRangeAOMode : SHADER_PERMUTATION_RANGE_INT("SHORT_RANGE_AO_MODE", 0, 3);
+	using FPermutationDomain = TShaderPermutationDomain<FShortRangeAOMode>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+
+	static int32 GetGroupSize()
+	{
+		return 8;
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FScreenProbeHistoryFixCS, "/Engine/Private/Lumen/LumenScreenProbeHistoryFix.usf", "ScreenProbeHistoryFixCS", SF_Compute);
+
+struct FScreenProbeHistoryFixTextures
+{
+	FRDGTextureRef DiffuseIndirect = nullptr;
+	FRDGTextureRef RoughSpecularIndirect = nullptr;
+	FRDGTextureRef ShortRangeAO = nullptr;
+};
+
+static void FixScreenProbeGatherHistory(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	const FSceneTextures& SceneTextures,
+	const FLumenSceneFrameTemporaries& FrameTemporaries,
+	const FScreenProbeHistoryFixTextures& TemporalOutput,
+	const FScreenProbeHistoryFixTextures& History,
+	uint32 ShortRangeAOMode,
+	FRDGTextureRef FastUpdateMode_NumFramesAccumulated,
+	FIntVector TemporalReprojectionGroupCount,
+	ERDGPassFlags ComputePassFlags)
+{
+	check((History.ShortRangeAO != nullptr) == (ShortRangeAOMode != 0));
+	check(TemporalOutput.DiffuseIndirect != History.DiffuseIndirect);
+	check(FScreenProbeHistoryFixCS::GetGroupSize() == FScreenProbeTemporalReprojectionCS::GetGroupSize());
+
+	const float MaxFramesAccumulated = LumenScreenProbeGather::GetMaxFramesAccumulated(View);
+	const float NumFrames = FMath::Min(CVarLumenScreenProbeGatherHistoryFixNumFrames.GetValueOnRenderThread(), MaxFramesAccumulated);
+	const int32 NumSamplePairs = FMath::DivideAndRoundUp(FMath::Clamp(CVarLumenScreenProbeGatherHistoryFixNumSamples.GetValueOnRenderThread(), 1, 32), 2);
+	const float KernelRadius = FMath::Clamp(CVarLumenScreenProbeGatherHistoryFixKernelRadius.GetValueOnRenderThread(), 1.0f, 64.0f);
+	const float DepthWeightScale = FMath::Max(CVarLumenScreenProbeGatherHistoryFixDepthWeightScale.GetValueOnRenderThread(), 0.0f);
+
+	FScreenProbeHistoryFixCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeHistoryFixCS::FParameters>();
+	PassParameters->HistoryFixInputDiffuseIndirect = TemporalOutput.DiffuseIndirect;
+	PassParameters->HistoryFixInputRoughSpecularIndirect = TemporalOutput.RoughSpecularIndirect;
+	PassParameters->HistoryFixInputShortRangeAO = TemporalOutput.ShortRangeAO;
+	PassParameters->RWHistoryFixOutputDiffuseIndirect = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(History.DiffuseIndirect));
+	PassParameters->RWHistoryFixOutputRoughSpecularIndirect = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(History.RoughSpecularIndirect));
+	PassParameters->RWHistoryFixOutputShortRangeAO = History.ShortRangeAO ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(History.ShortRangeAO)) : nullptr;
+	PassParameters->NewHistoryFastUpdateMode_NumFramesAccumulated = FastUpdateMode_NumFramesAccumulated;
+	PassParameters->NormalAndShadingInfoTexture = FrameTemporaries.StochasticLighting.NormalHistory.GetRenderTarget();
+	PassParameters->View = View.ViewUniformBuffer;
+	PassParameters->SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
+	PassParameters->MaxFramesAccumulated = MaxFramesAccumulated;
+	PassParameters->HistoryFixNumFrames = NumFrames;
+	PassParameters->HistoryFixDepthWeightScale = DepthWeightScale;
+	PassParameters->HistoryFixKernelRadius = KernelRadius;
+	PassParameters->HistoryFixNumSamplePairs = NumSamplePairs;
+	PassParameters->ScreenProbeGatherStateFrameIndex = LumenScreenProbeGather::GetStateFrameIndex(View.ViewState);
+	PassParameters->TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
+
+	{
+		const FIntPoint BufferSize = SceneTextures.Config.Extent;
+		const FVector2f InvBufferSize(1.0f / BufferSize.X, 1.0f / BufferSize.Y);
+		const FVector4f ScreenPositionScaleBias = FSceneView::GetScreenPositionScaleBias(BufferSize, View.ViewRect);
+		const FVector2f Scale = InvBufferSize / FVector2f(ScreenPositionScaleBias.X, ScreenPositionScaleBias.Y);
+		const FVector2f Bias = (0.5f * InvBufferSize - FVector2f(ScreenPositionScaleBias.W, ScreenPositionScaleBias.Z)) / FVector2f(ScreenPositionScaleBias.X, ScreenPositionScaleBias.Y);
+		PassParameters->HistoryFixScreenPositionScaleBias = FVector4f(Scale.X, Scale.Y, Bias.X, Bias.Y);
+	}
+
+	FScreenProbeHistoryFixCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FScreenProbeHistoryFixCS::FShortRangeAOMode>(ShortRangeAOMode);
+	TShaderRef<FScreenProbeHistoryFixCS> ComputeShader = View.ShaderMap->GetShader<FScreenProbeHistoryFixCS>(PermutationVector);
+
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("HistoryFix"),
+		ComputePassFlags,
+		ComputeShader,
+		PassParameters,
+		TemporalReprojectionGroupCount);
+}
+
 class FLumenScreenProbeSubstrateDebugPass : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FLumenScreenProbeSubstrateDebugPass)
@@ -1908,14 +2061,39 @@ void UpdateHistoryScreenProbeGather(
 	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
 	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 
-	FRDGTextureUAVRef RWNewHistoryDiffuseIndirect = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(NewDiffuseIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier);
+	const bool bHistoryFix = CVarLumenScreenProbeGatherHistoryFix.GetValueOnRenderThread()
+		&& CVarLumenScreenProbeGatherHistoryFixNumFrames.GetValueOnRenderThread() > 0.0f
+		&& CVarLumenScreenProbeGatherHistoryFixNumSamples.GetValueOnRenderThread() > 0
+		&& LumenScreenProbeGather::GetMaxFramesAccumulated(View) > 0.0f
+		&& GLumenScreenProbeTemporalFilter != 0
+		&& View.ViewState && !View.bStatePrevViewInfoIsReadOnly
+		&& FrameTemporaries.StochasticLighting.NormalHistory.GetRenderTarget() != nullptr;
+
+	FScreenProbeHistoryFixTextures NewHistoryLighting;
+	NewHistoryLighting.DiffuseIndirect = NewDiffuseIndirect;
+	NewHistoryLighting.RoughSpecularIndirect = NewRoughSpecularIndirect;
+	NewHistoryLighting.ShortRangeAO = NewShortRangeAO;
+
+	// History fix reads the temporal reprojection output from transient textures and writes the history itself
+	FScreenProbeHistoryFixTextures TemporalOutput = NewHistoryLighting;
+	if (bHistoryFix)
+	{
+		TemporalOutput.DiffuseIndirect = GraphBuilder.CreateTexture(DiffuseIndirectDesc, TEXT("Lumen.ScreenProbeGather.TemporalDiffuseIndirect"));
+		TemporalOutput.RoughSpecularIndirect = GraphBuilder.CreateTexture(RoughSpecularIndirectDesc, TEXT("Lumen.ScreenProbeGather.TemporalRoughSpecularIndirect"));
+		TemporalOutput.ShortRangeAO = NewShortRangeAO ? GraphBuilder.CreateTexture(NewShortRangeAO->Desc, TEXT("Lumen.ScreenProbeGather.TemporalShortRangeAO")) : nullptr;
+	}
+
+	FRDGTextureUAVRef RWNewHistoryDiffuseIndirect = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(TemporalOutput.DiffuseIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier);
 	FRDGTextureUAVRef RWNewHistoryBackfaceDiffuseIndirect = bSupportBackfaceDiffuse ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(NewBackfaceDiffuseIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
-	FRDGTextureUAVRef RWNewHistoryRoughSpecularIndirect = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(NewRoughSpecularIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGTextureUAVRef RWNewHistoryRoughSpecularIndirect = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(TemporalOutput.RoughSpecularIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier);
 	FRDGTextureUAVRef RWHistoryFastUpdateMode_NumFramesAccumulated = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(NewHistoryFastUpdateMode_NumFramesAccumulated), ERDGUnorderedAccessViewFlags::SkipBarrier);
-	FRDGTextureUAVRef RWNewShortRangeAO = NewShortRangeAO ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(NewShortRangeAO), ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+	FRDGTextureUAVRef RWNewShortRangeAO = TemporalOutput.ShortRangeAO ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(TemporalOutput.ShortRangeAO), ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 	FRDGTextureUAVRef RWNewShortRangeGI = NewShortRangeGI ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(NewShortRangeGI), ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 	
 	const bool bSupportShortRangeAOBentNormalInTemporal = LumenShortRangeAO::UseBentNormal() && !LumenShortRangeAO::ShouldApplyDuringIntegration();
+
+	FIntVector TemporalReprojectionGroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FScreenProbeTemporalReprojectionCS::GetGroupSize());
+	TemporalReprojectionGroupCount.Z = Lumen::SupportsMultipleClosureEvaluation(View) ? ClosureCount : 1u;
 
 	auto ScreenProbeTemporalReprojection = [&](bool bOverflow)
 	{
@@ -1989,15 +2167,13 @@ void UpdateHistoryScreenProbeGather(
 		else
 		#endif
 		{
-			FIntVector DispatchCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FScreenProbeTemporalReprojectionCS::GetGroupSize());
-			DispatchCount.Z = Lumen::SupportsMultipleClosureEvaluation(View) ? ClosureCount : 1u;
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("TemporalReprojection(%ux%u)", View.ViewRect.Width(), View.ViewRect.Height()),
 				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
-				DispatchCount);
+				TemporalReprojectionGroupCount);
 		}
 	};
 
@@ -2009,6 +2185,21 @@ void UpdateHistoryScreenProbeGather(
 		ScreenProbeTemporalReprojection(true);
 	}
 	#endif
+
+	if (bHistoryFix)
+	{
+		FixScreenProbeGatherHistory(
+			GraphBuilder,
+			View,
+			SceneTextures,
+			FrameTemporaries,
+			TemporalOutput,
+			NewHistoryLighting,
+			bSupportShortRangeAO ? (bSupportShortRangeAOBentNormalInTemporal ? 2 : 1) : 0,
+			NewHistoryFastUpdateMode_NumFramesAccumulated,
+			TemporalReprojectionGroupCount,
+			ComputePassFlags);
+	}
 
 	// Store history for the next frame
 	if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
