@@ -23,7 +23,7 @@ enum class EMaterialKeyInclude : uint32
 	 * For the output of FMaterialKeyGeneratorContext this includes globals (cvars, project settings) that impact
 	 *     The Material's FMaterialShaderMapLayout via GetShaderTypeLayoutHash.
 	 *     The ShaderPlatform being emitted via ShaderMapAppendKey.
-	 *     All Materials via FMaterialAttributeDefinitionMap::AppendDDCKey.
+	 *     All Materials via FMaterialAttributeDefinitions::AppendDDCKey.
 	 */
 	Globals = 0x4,
 	/** data stored in UObject exports in .uasset and .umap files is included in the output */

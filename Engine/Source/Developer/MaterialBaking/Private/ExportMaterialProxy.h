@@ -709,7 +709,7 @@ private:
 		}
 		else
 		{
-			Result = CustomAttribute->CompileDefaultValue(Compiler);
+			Result = FMaterialAttributeDefinitionMap::CompileDefaultValue(*CustomAttribute, Compiler);
 		}
 
 		if (CustomOutputToCompile == TEXT("ClearCoatBottomNormal"))

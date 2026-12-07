@@ -364,6 +364,7 @@ const UMaterialAggregate* Get()
 		}
 
 		GMaterialAttributesAggregateBuilt = true;
+		FMaterialAttributeDefinitionMap::FreezeCustomAttributes();
 		return MA;
 	}();
 	return Instance.Get();
