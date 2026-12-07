@@ -9,6 +9,7 @@
 #include "MetasoundAssetBase.h"
 #include "MetasoundFrontendController.h"
 #include "MetasoundOperatorSettings.h"
+#include "MetasoundPolymorphic.h"
 #include "Templates/Function.h"
 
 
@@ -35,7 +36,7 @@ namespace Metasound
 						NodeHandle->IterateConstOutputs([&](FConstOutputHandle OutputHandle)
 						{
 							const bool bInclude = !bInRequiresConnection || (OutputHandle->IsConnected() && bInRequiresConnection);
-							if (bInclude && OutputHandle->GetDataType() == AnalyzerDataType)
+							if (bInclude && IsCastable(OutputHandle->GetDataType(), AnalyzerDataType))
 							{
 								FAnalyzerAddress AnalyzerAddress;
 								AnalyzerAddress.DataType = AnalyzerDataType;

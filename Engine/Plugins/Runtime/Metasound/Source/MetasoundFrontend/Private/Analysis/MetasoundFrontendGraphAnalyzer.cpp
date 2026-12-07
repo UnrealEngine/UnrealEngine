@@ -5,6 +5,8 @@
 #include "Analysis/MetasoundFrontendAnalyzerRegistry.h"
 #include "Analysis/MetasoundFrontendVertexAnalyzer.h"
 #include "MetasoundDataReference.h"
+#include "MetasoundLog.h"
+#include "MetasoundPolymorphic.h"
 #include "MetasoundPrimitives.h"
 
 
@@ -72,11 +74,22 @@ namespace Metasound
 					{
 						if (const IVertexAnalyzerFactory* Factory = IVertexAnalyzerRegistry::Get().FindAnalyzerFactory(AnalyzerAddress.AnalyzerName))
 						{
-							if (const FAnyDataReference* DataRef = Collection->FindDataReference(AnalyzerAddress.OutputName))
+							const FAnyDataReference* const DataRef = Collection->FindDataReference(AnalyzerAddress.OutputName);
+							if (DataRef)
 							{
-								FCreateAnalyzerParams Params{ AnalyzerAddress, OperatorSettings, *DataRef };
-								TUniquePtr<IVertexAnalyzer> NewAnalyzer = Factory->CreateAnalyzer(Params);
-								Analyzers.Add(MoveTemp(NewAnalyzer));
+								// An analyzer reads its vertex as the factory's data type, so a vertex of any other type is skipped.
+								if (IsCastable(DataRef->GetDataTypeName(), Factory->GetDataType()))
+								{
+									FCreateAnalyzerParams Params{ AnalyzerAddress, OperatorSettings, *DataRef };
+									TUniquePtr<IVertexAnalyzer> NewAnalyzer = Factory->CreateAnalyzer(Params);
+									Analyzers.Add(MoveTemp(NewAnalyzer));
+								}
+								else
+								{
+									UE_LOGF(LogMetaSound, Verbose, "Skipped analyzer '%ls' on output '%ls': the output's type '%ls' cannot be read as '%ls'.",
+										*AnalyzerAddress.AnalyzerName.ToString(), *AnalyzerAddress.OutputName.ToString(), *DataRef->GetDataTypeName().ToString(), *Factory->GetDataType().ToString()
+									);
+								}
 							}
 						}
 					}

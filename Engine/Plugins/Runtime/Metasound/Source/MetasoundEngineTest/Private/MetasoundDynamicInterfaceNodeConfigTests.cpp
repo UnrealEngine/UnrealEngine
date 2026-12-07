@@ -11,17 +11,14 @@
 #include "MetasoundFacade.h"
 #include "MetasoundNodeInterface.h"
 #include "MetasoundNodeRegistrationMacro.h"
-#include "MetasoundOperatorBuilderSettings.h"
 #include "MetasoundOperatorSettings.h"
 #include "MetasoundVertex.h"
 #include "MetasoundVertexData.h"
 #include "MetasoundBuilderSubsystem.h"
-#include "MetasoundEnvironment.h"
 #include "MetasoundFrontendGraphBuilder.h"
 #include "MetasoundFrontendGraph.h"
 #include "MetasoundGenerator.h"
-#include "Interfaces/MetasoundFrontendSourceInterface.h"
-#include "Interfaces/MetasoundOutputFormatInterfaces.h"
+#include "SourceBuilderGeneratorTestHelpers.h"
 
 namespace Metasound::Test::DynamicInterfaceNodeConfigTests
 {
@@ -776,49 +773,6 @@ TEST_CLASS(MetasoundSubInterfaceSerializeTests, "Audio.Metasound.DynamicInterfac
 		return *Builder;
 	}
 
-	// Helper: build an FFrontendGraph from the builder's document and
-	// create a generator from it.
-	TUniquePtr<FMetasoundGenerator> BuildGeneratorFromBuilder(UMetaSoundSourceBuilder& Builder)
-	{
-		const FMetasoundFrontendDocument& Document = Builder.GetConstBuilder().GetConstDocumentChecked();
-		const FTopLevelAssetPath AssetPath(GetTransientPackage()->GetFName(), FName("SerializeTest"));
-
-		TUniquePtr<FFrontendGraph> Graph = FGraphBuilder::CreateGraph(Document, AssetPath);
-		if (!Graph)
-		{
-			return nullptr;
-		}
-
-		FOperatorBuilderSettings BuilderSettings;
-		BuilderSettings.bFailOnAnyError = true;
-		BuilderSettings.bPopulateInternalDataReferences = true;
-		BuilderSettings.bValidateEdgeDataTypesMatch = true;
-		BuilderSettings.bValidateNoCyclesInGraph = true;
-		BuilderSettings.bValidateNoDuplicateInputs = true;
-		BuilderSettings.bValidateOperatorOutputsAreBound = true;
-		BuilderSettings.bValidateVerticesExist = true;
-
-		constexpr FSampleRate SampleRate = 48000;
-		constexpr int32 SamplesPerBlock = 256;
-		const FOperatorSettings OperatorSettings{ SampleRate, static_cast<float>(SampleRate) / SamplesPerBlock };
-
-		FMetasoundEnvironment Environment;
-		Environment.SetValue<uint64>(CoreInterface::Environment::InstanceID, 123);
-
-		FGeneratorInitParams GeneratorInitParams
-		{
-			.OperatorSettings = OperatorSettings,
-			.BuilderSettings = MoveTemp(BuilderSettings),
-			.Graph = MakeShared<const FFrontendGraph, ESPMode::ThreadSafe>(*Graph),
-			.Environment = Environment,
-			.AudioOutputNames = { Metasound::Engine::OutputFormatMonoInterface::Outputs::MonoOut },
-			.bBuildSynchronous = true,
-			.AssetPath = FTopLevelAssetPath(FName(), "TestMetasound")
-		};
-
-		return MakeUnique<FMetasoundConstGraphGenerator>(MoveTemp(GeneratorInitParams));
-	}
-
 	TEST_METHOD(RegisteredNode_BuildsThroughDocument)
 	{
 		FMetaSoundBuilderNodeOutputHandle OnPlay;
@@ -830,7 +784,7 @@ TEST_CLASS(MetasoundSubInterfaceSerializeTests, "Audio.Metasound.DynamicInterfac
 		FMetaSoundNodeHandle NodeHandle = Builder.AddNodeByClassName(SerializeTestNodeClassName, Result);
 		ASSERT_THAT(IsTrue(Result == EMetaSoundBuilderResult::Succeeded));
 
-		TUniquePtr<FMetasoundGenerator> Generator = BuildGeneratorFromBuilder(Builder);
+		TUniquePtr<FMetasoundGenerator> Generator = Metasound::Test::SourceBuilderGenerator::BuildGeneratorFromBuilder(Builder);
 		ASSERT_THAT(IsNotNull(Generator.Get()));
 	}
 
@@ -856,7 +810,7 @@ TEST_CLASS(MetasoundSubInterfaceSerializeTests, "Audio.Metasound.DynamicInterfac
 		Builder.ConnectNodes(AudioOutHandle, AudioOuts[0], Result);
 		ASSERT_THAT(IsTrue(Result == EMetaSoundBuilderResult::Succeeded));
 
-		TUniquePtr<FMetasoundGenerator> Generator = BuildGeneratorFromBuilder(Builder);
+		TUniquePtr<FMetasoundGenerator> Generator = Metasound::Test::SourceBuilderGenerator::BuildGeneratorFromBuilder(Builder);
 		ASSERT_THAT(IsNotNull(Generator.Get()));
 
 		// The registered node has 2 default sub-interface instances.

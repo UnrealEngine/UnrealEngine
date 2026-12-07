@@ -4,15 +4,9 @@
 
 #include "CQTest.h"
 
+#include "CatSourceBuilderTestHelpers.h"
 #include "MetasoundBuilderSubsystem.h"
-#include "MetasoundFrontendDocument.h"
-#include "MetasoundFrontendDocumentBuilder.h"
-#include "MetasoundFrontendNodeClassRegistry.h"
-#include "MetasoundFrontendRegistryKey.h"
-#include "MetasoundNodeInterface.h"
-#include "MetasoundVertex.h"
 #include "Misc/ScopedCVar.h"
-#include "StructUtils/InstancedStruct.h"
 
 // Changing a CAT node's Format retypes its CAT vertex and reshapes its speaker vertices. These pin
 // which connections survive that: a speaker pin present in both formats should keep its wire, while
@@ -22,60 +16,11 @@
 
 namespace Metasound::Test::CatConfigReconnect
 {
-	static const FMetasoundFrontendClassName MakeNodeClassName { "Experimental", "CatMakeOperator", "" };
-	static const FMetasoundFrontendClassName BreakNodeClassName { "Experimental", "CatBreakOperator", "" };
+	using namespace Metasound::Test::CatSourceBuilder;
 
 	static const FName StereoFormat = "Cat:Stereo2Dot0";
 	static const FName SurroundFormat = "Cat:Surround5Dot1";
 	static const FName SharedSpeaker = "FL";
-	static const FName CatInputName = "Input";
-	static const FName CatOutputName = "Output";
-
-	static Frontend::FNodeClassRegistryKey MakeNodeKey(const FMetasoundFrontendClassName& InClassName)
-	{
-		return Frontend::FNodeClassRegistryKey(EMetasoundFrontendClassType::External, InClassName, 1, 0);
-	}
-
-	static bool AreCatNodesRegistered()
-	{
-		using namespace Metasound::Frontend;
-
-		FMetasoundFrontendClass Unused;
-		return INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(MakeNodeKey(MakeNodeClassName), Unused)
-			&& INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(MakeNodeKey(BreakNodeClassName), Unused);
-	}
-
-	enum class EVertexSide : uint8
-	{
-		Input,
-		Output
-	};
-
-	// Sets the format on the CAT vertex of a default configuration, then applies the configuration to the node.
-	static bool TrySetNodeFormat(UMetaSoundSourceBuilder& InBuilder, const FMetaSoundNodeHandle& InNode,
-		const FMetasoundFrontendClassName& InClassName, const FName InFormat, const EVertexSide InSide)
-	{
-		using namespace Metasound::Frontend;
-
-		const INodeClassRegistry& Registry = INodeClassRegistry::GetChecked();
-		FMetasoundFrontendClass RegisteredClass;
-		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = Registry.CreateFrontendNodeConfiguration(MakeNodeKey(InClassName));
-		if (!Configuration.IsValid() || !Registry.FindFrontendClassFromRegistered(MakeNodeKey(InClassName), RegisteredClass))
-		{
-			return false;
-		}
-
-		const bool bIsInput = (InSide == EVertexSide::Input);
-		const FName CatVertexName = bIsInput ? CatInputName : CatOutputName;
-		const EVertexDirection CatVertexDirection = bIsInput ? EVertexDirection::Input : EVertexDirection::Output;
-		const FMetasoundFrontendNode Node(RegisteredClass, Configuration);
-		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		const bool bRetyped = Configuration.GetMutable().TrySetVertexDataType(RegisteredClass, Node, CatVertexName, CatVertexDirection,
-			InFormat);
-		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-
-		return bRetyped && InBuilder.GetBuilder().SetNodeConfiguration(InNode.NodeID, MoveTemp(Configuration));
-	}
 }
 
 TEST_CLASS_WITH_TAGS(
@@ -123,8 +68,8 @@ TEST_CLASS_WITH_TAGS(
 			return false;
 		}
 
-		if (!TrySetNodeFormat(*Builder, MakeNode, MakeNodeClassName, StereoFormat, EVertexSide::Output)
-			|| !TrySetNodeFormat(*Builder, BreakNode, BreakNodeClassName, StereoFormat, EVertexSide::Input))
+		if (!TrySetNodeCATFormat(*Builder, MakeNode, MakeNodeClassName, StereoFormat, EVertexSide::Output)
+			|| !TrySetNodeCATFormat(*Builder, BreakNode, BreakNodeClassName, StereoFormat, EVertexSide::Input))
 		{
 			return false;
 		}
@@ -168,7 +113,7 @@ TEST_CLASS_WITH_TAGS(
 		ASSERT_THAT(IsTrue(BuildStereoGraph(), TEXT("built Make -> Break -> audio out at Stereo2Dot0")));
 		ASSERT_THAT(IsTrue(Builder->NodeInputIsConnected(AudioOuts[0]), TEXT("FL feeds the audio out to begin with")));
 
-		ASSERT_THAT(IsTrue(TrySetNodeFormat(*Builder, BreakNode, BreakNodeClassName, SurroundFormat, EVertexSide::Input),
+		ASSERT_THAT(IsTrue(TrySetNodeCATFormat(*Builder, BreakNode, BreakNodeClassName, SurroundFormat, EVertexSide::Input),
 			TEXT("Break retyped to Surround5Dot1")));
 
 		// FL exists in both formats, so the vertex is matched by name, keeps its VertexID, and does
@@ -186,7 +131,7 @@ TEST_CLASS_WITH_TAGS(
 		ASSERT_THAT(IsTrue(BuildStereoGraph(), TEXT("built Make -> Break -> audio out at Stereo2Dot0")));
 		ASSERT_THAT(IsTrue(IsNamedInputConnected(BreakNode, CatInputName), TEXT("Make feeds Break to begin with")));
 
-		ASSERT_THAT(IsTrue(TrySetNodeFormat(*Builder, BreakNode, BreakNodeClassName, SurroundFormat, EVertexSide::Input),
+		ASSERT_THAT(IsTrue(TrySetNodeCATFormat(*Builder, BreakNode, BreakNodeClassName, SurroundFormat, EVertexSide::Input),
 			TEXT("Break retyped to Surround5Dot1")));
 
 		// Documents today's rule rather than endorsing it: edge validity is strict castability, and
