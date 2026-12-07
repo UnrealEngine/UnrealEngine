@@ -580,7 +580,8 @@ void keyframed_movement_component::OnPrePhysics(float DeltaTime)
 		}
 		else
 		{
-			CurrentAnimationTimestamp = GetServerWorldTimeSeconds() - ClientData.InferredAnimationServerStartTime;
+			// Time sync can move the client's server time back to before the play started.
+			CurrentAnimationTimestamp = FMath::Max(0.0, GetServerWorldTimeSeconds() - ClientData.InferredAnimationServerStartTime);
 		}
 
 		double ScaledCurrentAnimationTimestamp = CurrentAnimationTimestamp;

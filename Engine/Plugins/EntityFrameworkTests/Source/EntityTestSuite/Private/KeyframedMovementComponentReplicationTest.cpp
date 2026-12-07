@@ -9,11 +9,14 @@
 #include "TransformEntityComponent.h"
 
 #include "Engine/NetDriver.h"
+#include "Engine/World.h"
+#include "GameFramework/GameStateBase.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AutomationTest.h"
 #include "SpatialMath/Transform.h"
 #include "Tests/NetTestHelpers.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #if WITH_EDITOR
@@ -462,6 +465,48 @@ void FEntityReplication_KeyframedMovementComponent::Define()
 			TestWorld->TickAll(TicksWhilePlaying);
 
 			ENTITY_TEST_FALSE(TEXT("Client is still animating"), ClientEntity.GetLocalTransform().Equals(AfterCycle));
+		});
+	});
+
+	Describe("Client server time estimate", [this]()
+	{
+		It("Does not seek before the start of the animation when the estimate steps back", [this]()
+		{
+			FTestEntity ServerEntity = CreateServerEntity(ServerSimulation, StartTransform);
+
+			TestWorld->TickAll();
+
+			FTestEntity ClientEntity = FindClientEntity(ServerEntity, ClientId);
+			ENTITY_TEST_NOT_NULL(TEXT("Client entity exists"), ClientEntity.Entity);
+			ENTITY_TEST_NOT_NULL(TEXT("Client keyframed movement component exists"), ClientEntity.KeyframedMovementComponent);
+
+			AGameStateBase* ClientGameState = ClientContext.World->GetGameState();
+			ENTITY_TEST_NOT_NULL(TEXT("Client game state exists"), ClientGameState);
+
+			// ServerWorldTimeSecondsDelta is protected; it is what OnRep_ReplicatedWorldTimeSecondsDouble moves when it corrects the client's estimate.
+			FFloatProperty* ServerWorldTimeDeltaProperty = FindFProperty<FFloatProperty>(AGameStateBase::StaticClass(), "ServerWorldTimeSecondsDelta");
+			ENTITY_TEST_NOT_NULL(TEXT("ServerWorldTimeSecondsDelta property exists"), ServerWorldTimeDeltaProperty);
+
+			// From here on only the client's own animation tick can move the client entity.
+			ServerEntity.TransformComponent->DisableTransformReplication();
+
+			PlayLooping(ServerEntity);
+
+			TestWorld->TickAllUntil([&ClientEntity]()
+			{
+				return ClientEntity.KeyframedMovementComponent->IsPlaying().IsSet();
+			});
+			ENTITY_TEST_TRUE(TEXT("Client applied the play command"), ClientEntity.KeyframedMovementComponent->IsPlaying().IsSet());
+
+			// Pull the estimate back further than the time played so far, as a downward correction does just after a play from the start.
+			// Seeking to a negative time trips the ensures in SeekTo and InterpolateAndApply, which fail this test.
+			const float ServerWorldTimeDelta = ServerWorldTimeDeltaProperty->GetPropertyValue_InContainer(ClientGameState);
+			ServerWorldTimeDeltaProperty->SetPropertyValue_InContainer(ClientGameState, ServerWorldTimeDelta - static_cast<float>(KeyframeDurationSeconds));
+
+			TestWorld->TickAll();
+
+			ENTITY_TEST_TRUE(TEXT("Client animation is still playing"), ClientEntity.KeyframedMovementComponent->IsPlaying().IsSet());
+			ENTITY_TEST_TRUE(TEXT("Client holds the start of the animation"), ClientEntity.GetLocalTransform().Equals(StartTransform));
 		});
 	});
 
