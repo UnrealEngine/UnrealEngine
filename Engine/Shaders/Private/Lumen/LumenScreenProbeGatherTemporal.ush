@@ -89,3 +89,63 @@ void UnpackFastUpdateModeAmountAndNumFramesAccumulated(float4 Packed, out float4
 	OutFastUpdateModeAmount = EncodedFastUpdateModeAmount / 15.0f;
 	OutNumFramesAccumulated = select(EncodedNumFramesAccumulated == 15.0f, MaxFramesAccumulated, EncodedNumFramesAccumulated / 15.0f * min(MaxFramesAccumulated, 15.0f));
 }
+
+// History storage of the short range AO
+#if SHORT_RANGE_AO_MODE == 2
+
+// Denoise direction and AO separately for higher quality
+typedef uint TShortRangeAOPacked;
+typedef uint TShortRangeAOPackedWrite;
+typedef half4 TShortRangeAO;
+
+half4 InitShortRangeAO()
+{
+	return half4(0.0, 0.0, 1.0, 1.0);
+}
+
+uint PackSharedShortRangeAO(half4 BentNormalAndAO)
+{
+	half3 BentNormal = normalize(BentNormalAndAO.xyz) * BentNormalAndAO.w;
+	BentNormal = saturate(BentNormal * 0.5 + 0.5);
+
+	uint Packed = 0;
+	Packed |= uint(BentNormal.x * 2047.0 + 0.5) << 21;
+	Packed |= uint(BentNormal.y * 2047.0 + 0.5) << 10;
+	Packed |= uint(BentNormal.z * 1023.0 + 0.5);
+	return Packed;
+}
+
+half4 UnpackSharedShortRangeAO(uint Packed)
+{
+	half3 BentNormal;
+	BentNormal.x = half(Packed >> 21) / 2047.0;
+	BentNormal.y = half((Packed >> 10) & 2047) / 2047.0;
+	BentNormal.z = half(Packed & 1023) / 1023.0;
+	BentNormal = BentNormal * 2.0 - 1.0;
+
+	half Len = sqrt(dot(BentNormal, BentNormal));
+	return half4(BentNormal / max(Len, half(0.0001)), Len);
+}
+
+#else
+
+typedef half TShortRangeAOPacked;
+typedef UNORM float TShortRangeAOPackedWrite;
+typedef half TShortRangeAO;
+
+half InitShortRangeAO()
+{
+	return 1.0;
+}
+
+half PackSharedShortRangeAO(half AmbientOcclusion)
+{
+	return AmbientOcclusion;
+}
+
+half  UnpackSharedShortRangeAO(half AmbientOcclusion)
+{
+	return AmbientOcclusion;
+}
+
+#endif

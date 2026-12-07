@@ -1,0 +1,182 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "../Common.ush"
+#include "../MonteCarlo.ush"
+#include "../SceneTextureParameters.ush"
+#include "LumenMaterial.ush"
+#include "LumenFloatQuantization.ush"
+#include "LumenScreenProbeGatherTemporal.ush"
+
+Texture2DArray<UNORM float> NewHistoryFastUpdateMode_NumFramesAccumulated;
+Texture2D<float4> NormalAndShadingInfoTexture;
+Texture2DArray<float3> HistoryFixInputDiffuseIndirect;
+Texture2DArray<float3> HistoryFixInputRoughSpecularIndirect;
+Texture2DArray<TShortRangeAOPacked> HistoryFixInputShortRangeAO;
+RWTexture2DArray<float3> RWHistoryFixOutputDiffuseIndirect;
+RWTexture2DArray<float3> RWHistoryFixOutputRoughSpecularIndirect;
+RWTexture2DArray<TShortRangeAOPackedWrite> RWHistoryFixOutputShortRangeAO;
+float HistoryFixNumFrames;
+float HistoryFixDepthWeightScale;
+float HistoryFixKernelRadius;
+uint HistoryFixNumSamplePairs;
+float4 HistoryFixScreenPositionScaleBias;
+
+struct FHistoryFixLighting
+{
+	float3 Diffuse;
+	float3 RoughSpecular;
+#if SHORT_RANGE_AO_MODE
+	TShortRangeAO ShortRangeAO;
+#endif
+};
+
+FHistoryFixLighting LoadHistoryFixLighting(uint2 Coord)
+{
+	FHistoryFixLighting Lighting;
+	Lighting.Diffuse = HistoryFixInputDiffuseIndirect[uint3(Coord, 0)];
+	Lighting.RoughSpecular = HistoryFixInputRoughSpecularIndirect[uint3(Coord, 0)];
+#if SHORT_RANGE_AO_MODE
+	Lighting.ShortRangeAO = UnpackSharedShortRangeAO(HistoryFixInputShortRangeAO[uint3(Coord, 0)]);
+#endif
+	return Lighting;
+}
+
+float2 GetHistoryFixScreenPosition(uint2 Coord)
+{
+	return float2(Coord) * HistoryFixScreenPositionScaleBias.xy + HistoryFixScreenPositionScaleBias.zw;
+}
+
+struct FHistoryFixCenter
+{
+	float3 Normal;
+	float PackedShadingInfo;
+	float4 PlaneCoefficients;
+	float DepthWeightScale;
+};
+
+void AccumulateHistoryFixNeighbor(FHistoryFixCenter Center, int2 NeighborCoordInt, inout FHistoryFixLighting LightingSum, inout float WeightSum)
+{
+	const int2 ViewMin = int2(View.ViewRectMinAndSize.xy);
+	const int2 ViewMax = int2(View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw) - 1;
+	const bool bInView = all(NeighborCoordInt >= ViewMin) && all(NeighborCoordInt <= ViewMax);
+	const uint2 NeighborCoord = uint2(clamp(NeighborCoordInt, ViewMin, ViewMax));
+
+	const FHistoryFixLighting NeighborLighting = LoadHistoryFixLighting(NeighborCoord);
+	const bool bNeighborValid = any(NeighborLighting.Diffuse != INVALID_LIGHTING);
+	const float NeighborSceneDepth = ConvertFromDeviceZ(SceneDepthTexture[NeighborCoord].x);
+	const float4 NeighborPackedNormalAndShadingInfo = NormalAndShadingInfoTexture[NeighborCoord];
+	const FNormalAndShadingInfo NeighborNormalAndShadingInfo = UnpackNormalAndShadingInfo(NeighborPackedNormalAndShadingInfo);
+
+	const float3 NeighborV = float3(GetScreenPositionForProjectionType(GetHistoryFixScreenPosition(NeighborCoord), NeighborSceneDepth), NeighborSceneDepth);
+	const float PlaneDistance = dot(NeighborV, Center.PlaneCoefficients.xyz) + Center.PlaneCoefficients.w;
+	const float DepthWeight = exp2(-Center.DepthWeightScale * Pow2(PlaneDistance));
+
+	const float AngleBetweenNormals = acosFast(saturate(dot(Center.Normal, NeighborNormalAndShadingInfo.Normal)));
+	const float NormalWeight = 1.0f - saturate(AngleBetweenNormals);
+
+	const bool bSameShadingInfo = NeighborPackedNormalAndShadingInfo.w == Center.PackedShadingInfo;
+	const float Weight = bInView && bNeighborValid && bSameShadingInfo ? DepthWeight * NormalWeight : 0.0f;
+
+	LightingSum.Diffuse += NeighborLighting.Diffuse * Weight;
+	LightingSum.RoughSpecular += NeighborLighting.RoughSpecular * Weight;
+	#if SHORT_RANGE_AO_MODE
+		LightingSum.ShortRangeAO += NeighborLighting.ShortRangeAO * half(Weight);
+	#endif
+	WeightSum += Weight;
+}
+
+/**
+ * Spatially filter pixels with a short history after disocclusion.
+ * It's a recurrent blur as it reads and writes history reducing blur kernel as more frames are accumulated.
+ */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void ScreenProbeHistoryFixCS(
+	uint3 GroupId : SV_GroupID,
+	uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint2 ScreenCoord = DispatchThreadId.xy + View.ViewRectMinAndSize.xy;
+
+	float DisocclusionFactor = 0.0f;
+	const bool bInView = all(DispatchThreadId.xy < uint2(View.ViewRectMinAndSize.zw));
+
+	// Diffuse is needed by both the filter and the copy, so load it once and reuse it for the validity test
+	const uint3 Coord = uint3(ScreenCoord, DispatchThreadId.z);
+	const float3 CenterDiffuse = HistoryFixInputDiffuseIndirect[Coord];
+
+	if (bInView && DispatchThreadId.z == 0)
+	{
+		const bool bValid = any(CenterDiffuse != INVALID_LIGHTING);
+
+		float4 FastUpdateModeAmount4;
+		float4 NumFramesAccumulated4;
+		UnpackFastUpdateModeAmountAndNumFramesAccumulated(NewHistoryFastUpdateMode_NumFramesAccumulated[uint3(ScreenCoord, 0)].xxxx, FastUpdateModeAmount4, NumFramesAccumulated4);
+		const float NumFramesAccumulated = NumFramesAccumulated4.x;
+
+		if (bValid && NumFramesAccumulated < HistoryFixNumFrames)
+		{
+			DisocclusionFactor = 1.0f - NumFramesAccumulated / HistoryFixNumFrames;
+		}
+	}
+
+	if (DisocclusionFactor > 0.0f)
+	{
+		const float4 PackedNormalAndShadingInfo = NormalAndShadingInfoTexture[ScreenCoord];
+		const float SceneDepth = ConvertFromDeviceZ(SceneDepthTexture[ScreenCoord].x);
+
+		FHistoryFixCenter Center;
+		Center.Normal = UnpackNormalAndShadingInfo(PackedNormalAndShadingInfo).Normal;
+		Center.PackedShadingInfo = PackedNormalAndShadingInfo.w;
+
+		const float4x4 ScreenToTranslatedWorld = PrimaryView.ScreenToTranslatedWorld;
+		const float3 CenterV = float3(GetScreenPositionForProjectionType(GetHistoryFixScreenPosition(ScreenCoord), SceneDepth), SceneDepth);
+		Center.PlaneCoefficients.xyz = float3(dot(ScreenToTranslatedWorld[0].xyz, Center.Normal), dot(ScreenToTranslatedWorld[1].xyz, Center.Normal), dot(ScreenToTranslatedWorld[2].xyz, Center.Normal));
+		Center.PlaneCoefficients.w = -dot(CenterV, Center.PlaneCoefficients.xyz);
+		Center.DepthWeightScale = HistoryFixDepthWeightScale / Pow2(SceneDepth);
+
+		FHistoryFixLighting LightingSum;
+		LightingSum.Diffuse = CenterDiffuse;
+		LightingSum.RoughSpecular = HistoryFixInputRoughSpecularIndirect[Coord];
+		#if SHORT_RANGE_AO_MODE
+			LightingSum.ShortRangeAO = UnpackSharedShortRangeAO(HistoryFixInputShortRangeAO[Coord]);
+		#endif
+
+		float WeightSum = 1.0f;
+
+		// Reduce kernel radius and num samples as history converges
+		const float KernelRadius = max(HistoryFixKernelRadius * DisocclusionFactor, 1.0f);
+		const uint NumPairs = uint(ceil(HistoryFixNumSamplePairs * DisocclusionFactor));
+
+		const uint2 RandomSeed = Rand3DPCG16(int3(GroupId.xy, ScreenProbeGatherStateFrameIndex)).xy;
+
+		for (uint PairIndex = 0; PairIndex < NumPairs; ++PairIndex)
+		{
+			// Half disk sample
+			const float2 E = Hammersley16(PairIndex, NumPairs, RandomSeed);
+			const float SampleRadius = sqrt(lerp(1.0f, Pow2(KernelRadius), E.x));
+
+			float SinPhi;
+			float CosPhi;
+			sincos(PI * E.y, SinPhi, CosPhi);
+
+			const int2 Offset = int2(round(float2(CosPhi, SinPhi) * SampleRadius));
+			AccumulateHistoryFixNeighbor(Center, int2(ScreenCoord) + Offset, LightingSum, WeightSum);
+			AccumulateHistoryFixNeighbor(Center, int2(ScreenCoord) - Offset, LightingSum, WeightSum);
+		}
+
+		const float InvWeightSum = 1.0f / WeightSum;
+		const int3 QuantizationSeed = int3(ScreenCoord, ScreenProbeGatherStateFrameIndex * 2);
+		RWHistoryFixOutputDiffuseIndirect[uint3(ScreenCoord, 0)] = QuantizeForFloatRenderTarget(LightingSum.Diffuse * InvWeightSum, QuantizationSeed);
+		RWHistoryFixOutputRoughSpecularIndirect[uint3(ScreenCoord, 0)] = QuantizeForFloatRenderTarget(LightingSum.RoughSpecular * InvWeightSum, QuantizationSeed + int3(0, 0, 1));
+		#if SHORT_RANGE_AO_MODE
+			RWHistoryFixOutputShortRangeAO[uint3(ScreenCoord, 0)] = PackSharedShortRangeAO(LightingSum.ShortRangeAO * half(InvWeightSum));
+		#endif
+	}
+	else
+	{
+		RWHistoryFixOutputDiffuseIndirect[Coord] = CenterDiffuse;
+		RWHistoryFixOutputRoughSpecularIndirect[Coord] = HistoryFixInputRoughSpecularIndirect[Coord];
+		#if SHORT_RANGE_AO_MODE
+			RWHistoryFixOutputShortRangeAO[Coord] = (TShortRangeAOPackedWrite)HistoryFixInputShortRangeAO[Coord];
+		#endif
+	}
+}

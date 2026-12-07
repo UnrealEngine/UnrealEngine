@@ -14,68 +14,6 @@
 #include "../StochasticLighting/StochasticLightingUpsample.ush"
 #include "LumenScreenProbeGatherTemporal.ush"
 
-// Float R11G11B10 max
-#define INVALID_LIGHTING float3(65024.0f, 65024.0f, 64512.0f)
-
-#if SHORT_RANGE_AO_MODE == 2
-
-// Denoise direction and AO separately for higher quality
-typedef uint TShortRangeAOPacked;
-typedef uint TShortRangeAOPackedWrite;
-typedef half4 TShortRangeAO;
-
-half4 InitShortRangeAO()
-{
-	return half4(0.0, 0.0, 1.0, 1.0);
-}
-
-uint PackSharedShortRangeAO(half4 BentNormalAndAO)
-{
-	half3 BentNormal = normalize(BentNormalAndAO.xyz) * BentNormalAndAO.w;
-	BentNormal = saturate(BentNormal * 0.5 + 0.5);
-
-	uint Packed = 0;
-	Packed |= uint(BentNormal.x * 2047.0 + 0.5) << 21;
-	Packed |= uint(BentNormal.y * 2047.0 + 0.5) << 10;
-	Packed |= uint(BentNormal.z * 1023.0 + 0.5);
-	return Packed;
-}
-
-half4 UnpackSharedShortRangeAO(uint Packed)
-{
-	half3 BentNormal;
-	BentNormal.x = half(Packed >> 21) / 2047.0;
-	BentNormal.y = half((Packed >> 10) & 2047) / 2047.0;
-	BentNormal.z = half(Packed & 1023) / 1023.0;
-	BentNormal = BentNormal * 2.0 - 1.0;
-
-	half Len = sqrt(dot(BentNormal, BentNormal));
-	return half4(BentNormal / max(Len, half(0.0001)), Len);
-}
-
-#else
-
-typedef half TShortRangeAOPacked;
-typedef UNORM float TShortRangeAOPackedWrite;
-typedef half TShortRangeAO;
-
-half InitShortRangeAO()
-{
-	return 1.0;
-}
-
-half PackSharedShortRangeAO(half AmbientOcclusion)
-{
-	return AmbientOcclusion;
-}
-
-half  UnpackSharedShortRangeAO(half AmbientOcclusion)
-{
-	return AmbientOcclusion;
-}
-
-#endif
-
 RWTexture2DArray<float3> RWNewHistoryDiffuseIndirect;
 RWTexture2DArray<float3> RWNewHistoryBackfaceDiffuseIndirect;
 RWTexture2DArray<float3> RWNewHistoryRoughSpecularIndirect;
@@ -329,7 +267,7 @@ void ScreenProbeTemporalReprojectionCS(
 	if (!bThisPixelValid)
 	{
 		// #lumen_todo: Fixup VisibilityWeights = 1 on hole filling to skip writing all those channels
-		RWNewHistoryDiffuseIndirect[ScreenCoord.SvPositionFlatten] = 0;
+		RWNewHistoryDiffuseIndirect[ScreenCoord.SvPositionFlatten] = INVALID_LIGHTING;
 		RWNewHistoryRoughSpecularIndirect[ScreenCoord.SvPositionFlatten] = 0;
 	#if SUPPORT_BACKFACE_DIFFUSE
 		RWNewHistoryBackfaceDiffuseIndirect[ScreenCoord.SvPositionFlatten] = 0;
@@ -425,8 +363,6 @@ void ScreenProbeTemporalReprojectionCS(
 			const float3 HistoryDiffuseIndirect01 = float3(R4.z, G4.z, B4.z);
 			const float3 HistoryDiffuseIndirect11 = float3(R4.w, G4.w, B4.w);
 
-			// TODO: clear unused tiles at closures > 0 to INVALID_LIGHTING
-			if (ScreenCoord.ClosureIndex > 0)
 			{
 				float4 ValidWeights = 0;
 				ValidWeights.x = all(HistoryDiffuseIndirect00 == INVALID_LIGHTING) ? 0.f : 1.f;
