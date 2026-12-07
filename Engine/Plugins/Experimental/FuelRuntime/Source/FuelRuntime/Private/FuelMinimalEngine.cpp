@@ -2,6 +2,7 @@
 
 #include "FuelMinimalEngine.h"
 
+#include "ClassUseModules.h"
 #include "CoreGlobals.h"
 #include "Editor.h"
 #include "Editor/EditorProviderRegistration.h"
@@ -361,13 +362,24 @@ TBaseSubsystem* UFuelMinimalEngine::CreateSubsystemOnDemand(UClass* SubsystemCla
 		return nullptr;
 	}
 
-	// Opt-in per class. Code also asks for subsystems speculatively and copes with null, so creating one whose
-	// Initialize needs UI or its module's startup would turn a harmless miss into a crash. Collections never
-	// instantiate abstract or non-authoritative classes.
-	if (!SubsystemClass || SubsystemClass->HasAnyClassFlags(CLASS_Abstract) || SubsystemClass->GetAuthoritativeClass() != SubsystemClass ||
-		!SubsystemClass->GetDefaultObject<USubsystem>()->SupportsCreationOnDemand())
+	// Collections never instantiate abstract or non-authoritative classes
+	if (!SubsystemClass || SubsystemClass->HasAnyClassFlags(CLASS_Abstract) || SubsystemClass->GetAuthoritativeClass() != SubsystemClass)
 	{
 		return nullptr;
+	}
+
+	// A class that doesn't opt in may need its module's startup, so start that module: the collections then create the
+	// subsystem, as they do for every module that starts
+	if (!SubsystemClass->GetDefaultObject<USubsystem>()->SupportsCreationOnDemand())
+	{
+		if (!UE::Fuel::ClassUseModules::StartModuleForClass(SubsystemClass, TEXT("subsystem")))
+		{
+			return nullptr;
+		}
+		ClassesBeingCreatedOnDemand.Push(SubsystemClass);
+		TBaseSubsystem* Subsystem = Collection.template GetSubsystem<TBaseSubsystem>(SubsystemClass);
+		ClassesBeingCreatedOnDemand.Pop();
+		return Subsystem;
 	}
 
 	// ActivateExternalSubsystem adds to every collection of the class's base type; the engine's own collection is the

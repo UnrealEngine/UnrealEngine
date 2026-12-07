@@ -10,6 +10,7 @@
 // EditorHost — it has already done the low-level prologue + plugin discovery in FuelBoot.cpp,
 // so that block is skipped and only the editor/plugin tail runs.
 
+#include "ClassUseModules.h"
 #include "Fuel.h"
 #include "FuelPrologue.h"
 #include "FuelPythonSupport.h"
@@ -690,6 +691,9 @@ void FFuel::Startup(const FString& InCmdLine, UE::Fuel::EFuelBootMode Mode)
 	// Last, before any command or tool runs. Registrations of modules that haven't started wait for them.
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::EndOfEngineInit);
 	LOG_TIME("end of engine init");
+
+	// From here on, not during boot: what boot constructs or looks up is the host's, not something a command uses
+	UE::Fuel::ClassUseModules::StartModulesOnClassUse();
 
 	double PrevTimeMs = 0.0;
 	for (const FTimingEntry& Entry : StartupTimings)

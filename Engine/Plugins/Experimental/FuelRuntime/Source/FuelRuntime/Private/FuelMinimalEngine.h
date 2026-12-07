@@ -106,7 +106,8 @@ protected:
 	 * Subsystems on first ask. The collections only create subsystems whose owning module has started, and this host
 	 * starts few modules, so a subsystem class can be registered (its module is linked by something that was loaded)
 	 * without an instance. On the first lookup that misses, if the class opts in (USubsystem::SupportsCreationOnDemand),
-	 * create a real instance in place - its Initialize runs as usual - rather than return null.
+	 * create a real instance in place - its Initialize runs as usual - rather than return null. If it doesn't, start its
+	 * module (ClassUseModules::StartModuleForClass), which has the collections create it.
 	 */
 	virtual UEngineSubsystem* HandleMissingEngineSubsystem(UClass* SubsystemClass) const override;
 	virtual UEditorSubsystem* HandleMissingEditorSubsystem(UClass* SubsystemClass) const override;
