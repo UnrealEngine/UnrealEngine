@@ -56,10 +56,9 @@ namespace UE::UAF
 #endif
 
 	private:
-		// A copy of the node to play.
-		// The nodes built from InputPose can reference it for as long as those nodes live.
-		// The variable that InputPose was read from can be overwritten.
-		FUAFAnimNodeDescEx InputPose;
+		// The node to play, shared with the variable it was read from.
+		// The nodes built from InputPose reference the node, and InputPose keeps the node alive when the variable is overwritten.
+		FUAFSubTreeInput InputPose;
 
 		// The variables owner the input pose was authored against.
 		// When the host supplied the bound parameter, PoseScope is the host of the instance that declares it, i.e. the graph that instances this tree.

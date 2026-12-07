@@ -289,7 +289,7 @@ const UE::UAF::FUAFAnimNodeDescEx* FUAFAssetParameterBindings::FindSubTree(FName
 
 	const FBindableStruct* Bindable = FindSubTreeInputEntry(InName);
 	const FUAFSubTreeInput* SubTreeInput = Bindable != nullptr ? Bindable->GetConstantValue().GetPtr<FUAFSubTreeInput>() : nullptr;
-	return SubTreeInput != nullptr ? &SubTreeInput->SubTree : nullptr;
+	return SubTreeInput != nullptr ? &SubTreeInput->GetSubTree() : nullptr;
 }
 
 bool FUAFAssetParameterBindings::SetSubTreeInput(FName InName, const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& InPose)
@@ -308,8 +308,9 @@ bool FUAFAssetParameterBindings::SetSubTree(FName InName, const UE::UAF::FUAFAni
 	}
 
 	// An empty sub tree rather than an empty constant, so the constant keeps the type the bindable expects.
+	// The constant gets a new shared sub tree, so a running instance keeps the sub tree it already holds.
 	FUAFSubTreeInput SubTreeInput;
-	SubTreeInput.SubTree = InSubTree;
+	SubTreeInput.SetSubTree(FUAFAnimNodeDescEx(InSubTree));
 	Bindable->SetConstantValue(FInstancedStruct::Make(MoveTemp(SubTreeInput)));
 
 	// The pin is the only source of a sub tree input, and a binding would win over the constant at runtime.
@@ -343,12 +344,15 @@ bool RefreshParameterBindingsForCompile(FUAFAnimNodeDesc& InDesc, TArray<FName>*
 	return ParameterBindings->RefreshParameterBindings(OutDroppedBindings);
 }
 
-bool RefreshParameterBindingsIn(UObject& InOwner, TArray<FName>* OutDroppedBindings)
+// Refreshes the parameter bindings of every desc that InMemory holds in an instanced struct, nested descs included.
+// Calls Modify on InOwnerToModify, when set, once before the first change.
+static bool RefreshParameterBindingsInStruct(const UStruct* InStruct, void* InMemory, TArray<FName>* OutDroppedBindings, UObject* InOwnerToModify)
 {
 	// The walk reports a desc before the descs nested in it, so refreshing in reverse handles a nested desc before the desc that holds it.
 	// A refresh replaces the instanced struct's memory, and the reverse order keeps the nested pointers valid until they are used.
 	TArray<FInstancedStruct*> DescStructs;
-	InOwner.GetClass()->Visit(&InOwner, [&DescStructs](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
+	TArray<FUAFSharedAnimNodeDescEx*> SharedDescs;
+	InStruct->Visit(InMemory, [&DescStructs, &SharedDescs](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
 	{
 		const FProperty* Property = Context.Path.Top().Property;
 		if (CastField<FObjectPropertyBase>(Property) || CastField<FInterfaceProperty>(Property))
@@ -357,7 +361,19 @@ bool RefreshParameterBindingsIn(UObject& InOwner, TArray<FName>* OutDroppedBindi
 		}
 
 		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
-		if (StructProperty != nullptr && StructProperty->Struct == TBaseStructure<FInstancedStruct>::Get() && Context.Data.PropertyData != nullptr)
+		if (StructProperty == nullptr || Context.Data.PropertyData == nullptr)
+		{
+			return EPropertyVisitorControlFlow::StepInto;
+		}
+
+		// Other structs and running instances can share the node, so the refresh works on a copy of the node.
+		if (StructProperty->Struct == FUAFSharedAnimNodeDescEx::StaticStruct())
+		{
+			SharedDescs.Add(static_cast<FUAFSharedAnimNodeDescEx*>(const_cast<void*>(Context.Data.PropertyData)));
+			return EPropertyVisitorControlFlow::StepOver;
+		}
+
+		if (StructProperty->Struct == TBaseStructure<FInstancedStruct>::Get())
 		{
 			FInstancedStruct* InstancedStruct = static_cast<FInstancedStruct*>(const_cast<void*>(Context.Data.PropertyData));
 			const UScriptStruct* HeldStruct = InstancedStruct->GetScriptStruct();
@@ -371,22 +387,43 @@ bool RefreshParameterBindingsIn(UObject& InOwner, TArray<FName>* OutDroppedBindi
 	});
 
 	bool bChanged = false;
+	auto NoteChange = [&bChanged, InOwnerToModify]()
+	{
+		if (!bChanged && InOwnerToModify != nullptr)
+		{
+			InOwnerToModify->Modify();
+		}
+		bChanged = true;
+	};
+
+	// A shared node can sit inside a desc that the loop below replaces, so the shared nodes go first, while their pointers are valid.
+	for (FUAFSharedAnimNodeDescEx* SharedDesc : SharedDescs)
+	{
+		FUAFAnimNodeDescEx RefreshedDesc = SharedDesc->Get();
+		if (RefreshParameterBindingsInStruct(FUAFAnimNodeDescEx::StaticStruct(), &RefreshedDesc, OutDroppedBindings, nullptr))
+		{
+			NoteChange();
+			SharedDesc->Set(MoveTemp(RefreshedDesc));
+		}
+	}
+
 	for (int32 Index = DescStructs.Num() - 1; Index >= 0; --Index)
 	{
-		// Refresh a copy, so Modify runs before the owner changes.
+		// Refresh a copy, so Modify runs before the memory changes.
 		FInstancedStruct RefreshedStruct = *DescStructs[Index];
 		if (RefreshParameterBindingsForCompile(RefreshedStruct.GetMutable<FUAFAnimNodeDesc>(), OutDroppedBindings))
 		{
-			if (!bChanged)
-			{
-				InOwner.Modify();
-				bChanged = true;
-			}
+			NoteChange();
 			*DescStructs[Index] = MoveTemp(RefreshedStruct);
 		}
 	}
 
 	return bChanged;
+}
+
+bool RefreshParameterBindingsIn(UObject& InOwner, TArray<FName>* OutDroppedBindings)
+{
+	return RefreshParameterBindingsInStruct(InOwner.GetClass(), &InOwner, OutDroppedBindings, &InOwner);
 }
 #endif // WITH_EDITOR
 
@@ -449,12 +486,12 @@ void FAssetParameterBindingsInstance::Initialize(const FUAFAssetParameterBinding
 		{
 			// An unlinked pose input holds an empty sub tree, and the asset's own default plays instead.
 			const FUAFSubTreeInput* SubTreeInput = PoseEntry->GetConstantValue().GetPtr<FUAFSubTreeInput>();
-			if (!PoseEntry->HasBinding() && (SubTreeInput == nullptr || !SubTreeInput->SubTree.IsValid()))
+			if (!PoseEntry->HasBinding() && (SubTreeInput == nullptr || !SubTreeInput->HasSubTree()))
 			{
 				continue;
 			}
 
-			// An Input Pose reads its pose once, when it is created, so re-applying the pose every update would copy the whole tree for nothing.
+			// An Input Pose reads its pose once, when it is created, so re-applying the pose every update would write a value that nothing reads.
 			ApplyEntries.Add({ BindingDesc.CachedProperty, Evaluator });
 			ApplyVariableIndices.Add(VariableIndex);
 			PoseVariableIndices.Add(VariableIndex);

@@ -34,6 +34,88 @@
 
 namespace UE::UAF::UncookedOnly
 {
+namespace
+{
+	// Game thread only.
+	TMap<const UScriptStruct*, BindingPropertyUtils::FSharedStructIndirection>& GetSharedStructIndirections()
+	{
+		static TMap<const UScriptStruct*, BindingPropertyUtils::FSharedStructIndirection> Indirections;
+		return Indirections;
+	}
+
+	// Set by FScopedUnshareForEdit. Game thread only.
+	bool GUnshareForEdit = false;
+
+	const BindingPropertyUtils::FSharedStructIndirection* FindSharedStructIndirection(const UStruct* InStruct)
+	{
+		const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InStruct);
+		return ScriptStruct != nullptr ? GetSharedStructIndirections().Find(ScriptStruct) : nullptr;
+	}
+
+	// Resolves InSegments from InContainerMemory to the property that the last segment names, and to that property's memory.
+	// FPropertyBindingPath can't step through a struct with a shared struct indirection, so the rest of the path resolves inside that struct's node.
+	bool ResolvePathToProperty(void* InContainerMemory, const UStruct* InContainerStruct, TConstArrayView<FPropertyBindingPathSegment> InSegments, const FProperty*& OutProperty, void*& OutMemory)
+	{
+		const FPropertyBindingDataView ContainerView(InContainerStruct, InContainerMemory);
+		TArray<FPropertyBindingPathIndirection> Indirections;
+		if (FPropertyBindingPath(FGuid(), InSegments).ResolveIndirectionsWithValue(ContainerView, Indirections) && !Indirections.IsEmpty())
+		{
+			OutProperty = Indirections.Last().GetProperty();
+			OutMemory = Indirections.Last().GetMutablePropertyAddress();
+			return true;
+		}
+
+		// A prefix that fails to resolve means the path is wrong, not that it steps through a shared struct.
+		for (int32 PrefixNum = 1; PrefixNum < InSegments.Num(); ++PrefixNum)
+		{
+			if (!FPropertyBindingPath(FGuid(), InSegments.Left(PrefixNum)).ResolveIndirectionsWithValue(ContainerView, Indirections) || Indirections.IsEmpty())
+			{
+				return false;
+			}
+
+			const FStructProperty* StructProperty = CastField<FStructProperty>(Indirections.Last().GetProperty());
+			const BindingPropertyUtils::FSharedStructIndirection* Indirection = StructProperty != nullptr ? FindSharedStructIndirection(StructProperty->Struct) : nullptr;
+			if (Indirection != nullptr)
+			{
+				void* NodeMemory = Indirection->GetNode(Indirections.Last().GetMutablePropertyAddress(), /*bInMakeUnique*/ false);
+				return NodeMemory != nullptr && ResolvePathToProperty(NodeMemory, Indirection->NodeStruct, InSegments.RightChop(PrefixNum), OutProperty, OutMemory);
+			}
+		}
+
+		return false;
+	}
+
+	bool ResolvePathToProperty(void* InContainerMemory, const UStruct* InContainerStruct, const FString& InPropertyPath, const FProperty*& OutProperty, void*& OutMemory)
+	{
+		FPropertyBindingPath Path;
+		return Path.FromString(InPropertyPath) && ResolvePathToProperty(InContainerMemory, InContainerStruct, Path.GetSegments(), OutProperty, OutMemory);
+	}
+}
+
+void BindingPropertyUtils::RegisterSharedStructIndirection(const UScriptStruct* InStruct, FSharedStructIndirection InIndirection)
+{
+	check(IsInGameThread());
+	GetSharedStructIndirections().Add(InStruct, MoveTemp(InIndirection));
+}
+
+void BindingPropertyUtils::UnregisterSharedStructIndirection(const UScriptStruct* InStruct)
+{
+	check(IsInGameThread());
+	GetSharedStructIndirections().Remove(InStruct);
+}
+
+BindingPropertyUtils::FScopedUnshareForEdit::FScopedUnshareForEdit()
+	: bPreviousUnshare(GUnshareForEdit)
+{
+	check(IsInGameThread());
+	GUnshareForEdit = true;
+}
+
+BindingPropertyUtils::FScopedUnshareForEdit::~FScopedUnshareForEdit()
+{
+	GUnshareForEdit = bPreviousUnshare;
+}
+
 FBindableValueBase* BindingPropertyUtils::ResolvePathToBindable(void* InContainerMemory, const UStruct* InContainerStruct, const FString& InPropertyPath)
 {
 	if (InPropertyPath.IsEmpty() || InContainerMemory == nullptr || InContainerStruct == nullptr)
@@ -41,22 +123,19 @@ FBindableValueBase* BindingPropertyUtils::ResolvePathToBindable(void* InContaine
 		return nullptr;
 	}
 
-	FPropertyBindingPath Path;
-	TArray<FPropertyBindingPathIndirection> Indirections;
-	if (!Path.FromString(InPropertyPath)
-		|| !Path.ResolveIndirectionsWithValue(FPropertyBindingDataView(InContainerStruct, InContainerMemory), Indirections)
-		|| Indirections.IsEmpty())
+	const FProperty* LeafProperty = nullptr;
+	void* LeafMemory = nullptr;
+	if (!ResolvePathToProperty(InContainerMemory, InContainerStruct, InPropertyPath, LeafProperty, LeafMemory))
 	{
 		return nullptr;
 	}
 
-	const FStructProperty* Leaf = CastField<FStructProperty>(Indirections.Last().GetProperty());
+	const FStructProperty* Leaf = CastField<FStructProperty>(LeafProperty);
 	if (Leaf == nullptr)
 	{
 		return nullptr;
 	}
 
-	void* LeafMemory = Indirections.Last().GetMutablePropertyAddress();
 	const UStruct* LeafStruct = Leaf->Struct;
 	// A function argument holds its bindable in an FInstancedStruct, which the path resolves to but does not step into.
 	if (LeafStruct == TBaseStructure<FInstancedStruct>::Get())
@@ -82,19 +161,15 @@ FBindableOutputBase* BindingPropertyUtils::ResolvePathToOutputBindable(
 	{
 		return static_cast<FBindableOutputBase*>(InContainerMemory);
 	}
-	FPropertyBindingPath Path;
-	if (!Path.FromString(InPropertyPath))
+	const FProperty* LeafProperty = nullptr;
+	void* LeafMemory = nullptr;
+	if (!ResolvePathToProperty(InContainerMemory, InContainerStruct, InPropertyPath, LeafProperty, LeafMemory))
 	{
 		return nullptr;
 	}
-	TArray<FPropertyBindingPathIndirection> Indirections;
-	if (!Path.ResolveIndirectionsWithValue(FPropertyBindingDataView(InContainerStruct, InContainerMemory), Indirections) || Indirections.IsEmpty())
-	{
-		return nullptr;
-	}
-	const FStructProperty* Leaf = CastField<FStructProperty>(Indirections.Last().GetProperty());
+	const FStructProperty* Leaf = CastField<FStructProperty>(LeafProperty);
 	return Leaf && Leaf->Struct->IsChildOf(FBindableOutputBase::StaticStruct())
-		? static_cast<FBindableOutputBase*>(Indirections.Last().GetMutablePropertyAddress()) : nullptr;
+		? static_cast<FBindableOutputBase*>(LeafMemory) : nullptr;
 }
 
 const FBindableValueBase* FUAFBindingSite::GetOwningBindable() const
@@ -245,6 +320,12 @@ namespace
 			return false;
 		}
 
+		// The struct's own visitor walks its node, which no property of the struct describes.
+		if (const BindingPropertyUtils::FSharedStructIndirection* Indirection = FindSharedStructIndirection(InStruct))
+		{
+			return StructCanContain(Indirection->NodeStruct, InMatchType, InSeen, InDepth + 1);
+		}
+
 		bool bAlreadySeen = false;
 		InSeen.Add(InStruct, &bAlreadySeen);
 		if (bAlreadySeen)
@@ -357,6 +438,15 @@ void BindingPropertyUtils::VisitStruct(const UStruct* InStructType, const void* 
 			if (StructProperty == nullptr || Data == nullptr)
 			{
 				return EPropertyVisitorControlFlow::StepInto;
+			}
+
+			// The visitor steps into the struct's node next, so the sites it reports inside the node point into a node that only this struct holds.
+			if (GUnshareForEdit)
+			{
+				if (const FSharedStructIndirection* Indirection = FindSharedStructIndirection(StructProperty->Struct))
+				{
+					Indirection->GetNode(const_cast<void*>(Data), /*bInMakeUnique*/ true);
+				}
 			}
 
 			// FPropertyVisitor steps into an FInstancedStruct's members but never reports the value it holds.

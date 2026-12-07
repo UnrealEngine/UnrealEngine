@@ -322,7 +322,7 @@ namespace
 FUAFSubTreeInput MakeSubTree(const TInstancedStruct<FUAFAnimNodeDesc>& InDesc)
 {
 	FUAFSubTreeInput SubTreeInput;
-	SubTreeInput.SubTree = FUAFAnimNodeDescEx::Make(InDesc, {});
+	SubTreeInput.SetSubTree(FUAFAnimNodeDescEx::Make(InDesc, {}));
 	return SubTreeInput;
 }
 
@@ -431,13 +431,13 @@ TEST_CASE("AssetParameterBindings::SubTreeInputIsAppliedOnceAndMarkedAsFromTheHo
 	FAssetParameterBindingsInstance Apply;
 	Apply.Initialize(Bindings, Target, &Host);
 	const FUAFSubTreeInput Applied = GetSubTreeVar(Target, Asset, TEXT("Input"));
-	CHECK(Applied.SubTree.IsValid());
+	CHECK(Applied.HasSubTree());
 	CHECK(Applied.IsSuppliedByHost());
 
 	// An Input Pose reads its pose once, so an update does not copy the pose again.
 	CHECK(Host.SetVariable(FAnimNextVariableReference::FromName(TEXT("HostPose"), HostAsset), FUAFSubTreeInput()) == EPropertyBagResult::Success);
 	Apply.Update(Target, &Host);
-	CHECK(GetSubTreeVar(Target, Asset, TEXT("Input")).SubTree.IsValid());
+	CHECK(GetSubTreeVar(Target, Asset, TEXT("Input")).HasSubTree());
 }
 
 TEST_CASE("AssetParameterBindings::EmptySubTreeInputKeepsTheDefault", "[UAF][UAFAnimNode][unit][MustPass]")
@@ -454,8 +454,27 @@ TEST_CASE("AssetParameterBindings::EmptySubTreeInputKeepsTheDefault", "[UAF][UAF
 	Apply.Initialize(Bindings, Instance, nullptr);
 
 	const FUAFSubTreeInput Value = GetSubTreeVar(Instance, Asset, TEXT("Input"));
-	CHECK(Value.SubTree.IsValid());
+	CHECK(Value.HasSubTree());
 	CHECK_FALSE(Value.IsSuppliedByHost());
+}
+
+TEST_CASE("AssetParameterBindings::SubTreeInputSharesTheConstantSubTreeWithTheVariable", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	ModifierTreeTests::FObservationLog Log;
+	UUAFSharedVariables* Asset = FFixture::CreateAsset({ { TEXT("Input"), EPropertyBagPropertyType::Struct, EUAFVariableScope::Parameter, FUAFSubTreeInput::StaticStruct() } });
+
+	FUAFAssetParameterBindings Bindings;
+	const FBindableStruct& Bindable = AddPoseBinding(Bindings, TEXT("Input"), MakeSubTree(MakeProbe(Log, 1)));
+	const FUAFSubTreeInput* Constant = Bindable.GetConstantValue().GetPtr<FUAFSubTreeInput>();
+	REQUIRE(Constant != nullptr);
+	REQUIRE(Constant->HasSubTree());
+
+	FUAFAssetInstance Instance(Asset, nullptr);
+	FAssetParameterBindingsInstance Apply;
+	Apply.Initialize(Bindings, Instance, nullptr);
+
+	// Applying the constant copies the pointer, not the node tree.
+	CHECK(GetSubTreeVar(Instance, Asset, TEXT("Input")).GetSharedSubTree() == Constant->GetSharedSubTree());
 }
 
 TEST_CASE("FUAFSubTreeInputNode.HostSuppliedPoseUsesTheHostVariables", "[UAF][UAFAnimNode][unit][MustPass]")
