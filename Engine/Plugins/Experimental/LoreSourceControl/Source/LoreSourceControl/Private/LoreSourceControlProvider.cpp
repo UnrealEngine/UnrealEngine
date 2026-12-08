@@ -1585,7 +1585,8 @@ void FLoreSourceControlProvider::WaitUntilAsynchronousUpdatesCompleted()
 
 void FLoreSourceControlProvider::WaitUntilUnchangedLocksReleased()
 {
-	if (!IsAvailable())
+	// In commandlets the locks may belong to a running editor.
+	if (!IsAvailable() || IsRunningCommandlet())
 	{
 		return;
 	}
