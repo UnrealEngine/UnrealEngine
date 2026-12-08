@@ -7,10 +7,12 @@
 
 #pragma once
 
+#include "Containers/Map.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/GenericWindow.h"
 #include "GenericPlatform/GenericWindowDefinition.h"
 #include "GenericPlatform/ICursor.h"
+#include "Templates/Function.h"
 #include "WasmPlatformApplicationMisc.h"
 
 class FWasmWindow : public FGenericWindow
@@ -70,6 +72,12 @@ class FWasmApplication : public GenericApplication
 {
 public:
 	FWasmApplication();
+	virtual ~FWasmApplication() override;
+
+	/** The application, or none before it is made and after it is destroyed */
+	static FWasmApplication* Get();
+	/** FWasmPlatformApplicationMisc::QueueWithInput */
+	static void QueueCall(TUniqueFunction<void()> Call);
 
 	virtual TSharedRef<FGenericWindow> MakeWindow() override;
 	virtual void InitializeWindow(const TSharedRef<FGenericWindow>& Window, const TSharedRef<FGenericWindowDefinition>& InDefinition,
@@ -97,8 +105,9 @@ public:
 	/** An input event as the browser reported it (filled by the Wasm callbacks, on the game thread) */
 	struct FEvent
 	{
-		/** ReleaseKeys: the window lost focus; every key still down gets its key up (the browser never sends those) */
-		enum class EType : uint8 { KeyDown, KeyUp, KeyChar, MouseDown, MouseUp, MouseMove, Wheel, ReleaseKeys, TouchStart, TouchMove, TouchEnd, Resize };
+		/** ReleaseKeys: the window lost focus; every key still down gets its key up (the browser never sends those).
+		 *  Call: not the browser's; QueueCall's function (Calls[Code]), run in its place among the events */
+		enum class EType : uint8 { KeyDown, KeyUp, KeyChar, MouseDown, MouseUp, MouseMove, Wheel, ReleaseKeys, TouchStart, TouchMove, TouchEnd, Resize, Call };
 		EType Type = EType::KeyDown;
 		int32 Code = 0;       // keys: the DOM key code (sided for Shift, Control and Alt); mouse: the DOM button; touch: UE's touch index
 		uint32 Character = 0; // KeyDown, KeyUp, KeyChar: the printable character, 8 for Backspace (0 with Meta or while an IME composes), or 0
@@ -112,14 +121,15 @@ public:
 	};
 	/** The events of the next pump: the ones a paste key held (it first) and the ones that arrived since */
 	TArray<FEvent> Pending;
+	/** QueueCall's functions by their Call event's Code: events are copied, functions are not */
+	TMap<int32, TUniqueFunction<void()>> Calls;
+	int32 LastCall = 0;
 	TSet<int32> KeysDown;
-	/** FWasmPlatformApplicationMisc::SetPageTextField */
-	EWasmPageTextField PageTextField = EWasmPageTextField::None;
 	/** The keys whose key down the page text field took, until their key up */
 	TSet<int32> PageTextFieldKeysDown;
 
 private:
-	/** Whether a key event belongs to the page text field alone (PageTextField), so Slate does not get it */
+	/** Whether a key event belongs to the page text field alone (FWasmPlatformApplicationMisc::GetPageTextField), so Slate does not get it */
 	bool IsPageTextFieldKey(const FEvent& Event) const;
 	/** The browser window resized (a rotation): sizes the canvas to its CSS size and tells Slate the window's new size */
 	void HandleResize(const TSharedPtr<FGenericWindow>& Window);

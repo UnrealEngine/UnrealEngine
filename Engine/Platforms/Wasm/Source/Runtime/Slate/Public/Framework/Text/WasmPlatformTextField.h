@@ -22,10 +22,6 @@ public:
 	 *  closed it (Android's back button), which the page is not told */
 	virtual void ShowVirtualKeyboard(bool bShow, int32 UserIndex, TSharedPtr<IVirtualKeyboardEntry> TextEntryWidget) override;
 
-	/** False while a page field has the keyboard: the field owns the caret, and a caret Slate moved on its own (a tap in the
-	 *  text box) would not be where the typing goes */
-	virtual bool AllowMoveCursor() override;
-
 private:
 	void Hide();
 

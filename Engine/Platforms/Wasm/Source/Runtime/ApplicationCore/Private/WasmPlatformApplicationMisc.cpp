@@ -9,19 +9,20 @@
 #include <emscripten/proxying.h>
 #include <emscripten/threading.h>
 
-static FWasmApplication* GWasmApplication = nullptr;
+/** Not the application's: the text field that sets it outlives the application at Slate's shutdown */
+static EWasmPageTextField GPageTextField = EWasmPageTextField::None;
 
 GenericApplication* FWasmPlatformApplicationMisc::CreateApplication()
 {
-	GWasmApplication = new FWasmApplication();
-	return GWasmApplication;
+	return new FWasmApplication();
 }
 
 void FWasmPlatformApplicationMisc::PumpMessages(bool bFromMainLoop)
 {
-	if (bFromMainLoop && GWasmApplication)
+	FWasmApplication* Application = FWasmApplication::Get();
+	if (bFromMainLoop && Application)
 	{
-		GWasmApplication->PumpMessages(0.0f);
+		Application->PumpMessages(0.0f);
 	}
 }
 
@@ -32,10 +33,17 @@ bool FWasmPlatformApplicationMisc::RequiresVirtualKeyboard()
 
 void FWasmPlatformApplicationMisc::SetPageTextField(EWasmPageTextField Field)
 {
-	if (GWasmApplication)
-	{
-		GWasmApplication->PageTextField = Field;
-	}
+	GPageTextField = Field;
+}
+
+EWasmPageTextField FWasmPlatformApplicationMisc::GetPageTextField()
+{
+	return GPageTextField;
+}
+
+void FWasmPlatformApplicationMisc::QueueWithInput(TUniqueFunction<void()> Call)
+{
+	FWasmApplication::QueueCall(MoveTemp(Call));
 }
 
 float FWasmPlatformApplicationMisc::GetDPIScaleFactorAtPoint(float X, float Y)
