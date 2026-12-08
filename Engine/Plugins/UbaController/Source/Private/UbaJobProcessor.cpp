@@ -902,6 +902,11 @@ void FUbaJobProcessor::StartUba()
 				return NetworkServer_AddClient(reinterpret_cast<uba::NetworkServer*>(UserData), Ip, Port, Crypto16Characters);
 			}, UbaServer);
 
+		HordeAgentManager->SetIsAgentConnectedCallback([](void* UserData, const uba::tchar* AgentName)
+			{
+				return SessionServer_IsAgentConnected(static_cast<uba::SessionServer*>(UserData), AgentName);
+			}, UbaSessionServer);
+
 		HordeAgentManager->SetUpdateStatusCallback([](void* UserData, const TCHAR* Status)
 			{
 				SessionServer_UpdateStatus(static_cast<uba::SessionServer*>(UserData), 0, 6, TCHAR_TO_UBASTRING(Status), uba::LogEntryType_Info, nullptr);
@@ -1144,6 +1149,16 @@ uint32 FUbaJobProcessor::Run()
 
 			if (HordeAgentManager)
 			{
+				// The scheduler's own work, not the throttled request above
+				const float ReadyWeight = Scheduler_GetProcessWeightThatCanRunRemotelyNow(UbaScheduler);
+				float RemainingWeight, CrossArchitecture, CrossPlatform, CrossArchAndPlatform;
+				Scheduler_GetProcessWeightRemainingRemotely(UbaScheduler, RemainingWeight, CrossArchitecture, CrossPlatform, CrossArchAndPlatform);
+				// Horde asks for no more helpers while the unserved ready weight (about one core per unit) is at or below this,
+				// leaving a small backlog to local cores. Matches the queueThreshold UnrealBuildTool uses for its own Horde requests.
+				constexpr float QueueThreshold = 5.0f;
+				// Zero leaves the request capped only by HordeMaxCores
+				constexpr uint32 HostMaxCoreCount = 0;
+				HordeAgentManager->SetDemandWeights(ReadyWeight, RemainingWeight, QueueThreshold, HostMaxCoreCount);
 				HordeAgentManager->SetTargetCoreCount(MaxRemoteCoresToRequest);
 			}
 
