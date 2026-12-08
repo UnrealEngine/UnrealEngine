@@ -5,6 +5,7 @@
 #include <android/input.h>
 #include <android/keycodes.h>
 #include <android/api-level.h>
+#include "Containers/Set.h"
 #include "GenericPlatform/ICursor.h"
 #include "GenericPlatform/IInputInterface.h"
 #include "GenericPlatform/GenericInputDeviceMap.h"
@@ -199,6 +200,7 @@ struct FAndroidGamepadDeviceMapping
 		FMemory::Memset(OldControllerData, 0);
 		FMemory::Memset(NewControllerData, 0);
 		FMemory::Memset(ControllerVibeState, 0);
+		FMemory::Memset(ButtonToggledSincePoll, 0);
 	}
 
 	GameControllerMapping::DeviceConfig_WPtr DeviceConfig;
@@ -206,6 +208,9 @@ struct FAndroidGamepadDeviceMapping
 	FAndroidControllerData OldControllerData;
 	FAndroidControllerData NewControllerData;
 	FAndroidControllerVibeState ControllerVibeState;
+
+	/** Set when a button changes state between polls, so a press and release that both land in one poll are still sent. */
+	bool ButtonToggledSincePoll[MAX_NUM_CONTROLLER_BUTTONS];
 };
 
 enum FAndroidMessageType
@@ -427,9 +432,12 @@ private:
 	static float InitialButtonRepeatDelay;
 	static float ButtonRepeatDelay;
 
-	static FDeferredAndroidMessage DeferredMessages[MAX_DEFERRED_MESSAGE_QUEUE_SIZE];
-	static int32 DeferredMessageQueueLastEntryIndex;
+	/** Past MAX_DEFERRED_MESSAGE_QUEUE_SIZE only repeat key-downs are dropped (see DeferMessage). */
+	static TArray<FDeferredAndroidMessage> DeferredMessages;
 	static int32 DeferredMessageQueueDroppedCount;
+
+	/** Keys whose last queued message was a key-down, so DeferMessage can tell a repeat from a new press. */
+	static TSet<int32> DeferredKeysDown;
 
 	static TArray<MotionData> MotionDataStack;
 	static TArray<MouseData> MouseDataStack;

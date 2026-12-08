@@ -51,16 +51,58 @@ public:
 private:
 	explicit FAndroidMessageInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler);
 
-	// The dispatch helpers below run under FAndroidInputInterface::TouchInputCriticalSection, on the
-	// thread that polls the device (see the InputThreadSafe contract in IInputDevice.h).
-	void DispatchTouchEvents();
-	void DispatchGamepadEvents();
-	void DispatchMotionEvents();
-	void DispatchMouseEvents();
-	void DispatchKeyEvents();
+	/** A queued touch with its device, user and window resolved, ready to dispatch. */
+	struct FResolvedTouch
+	{
+		TSharedPtr<FGenericWindow> Window;
+		FVector2D Position;
+		int32 Handle;
+		FPlatformUserId UserId;
+		FInputDeviceId InputDeviceId;
+		TouchType Type;
+	};
 
-	/** Process queued gesture events through the OnNativeGesture* message handler API. */
-	void ProcessGestures(const TArray<GestureInput>& InGestureInputStack);
+	/** A queued native gesture with its device and user resolved and its delta converted, ready to dispatch. */
+	struct FResolvedGesture
+	{
+		EGestureEvent GestureType;
+		EGesturePhase Phase;
+		FVector2D Delta;
+		FPlatformUserId UserId;
+		FInputDeviceId InputDeviceId;
+	};
+
+	/** One message handler call produced by the gamepad state diff. */
+	struct FGamepadEvent
+	{
+		enum class EType : uint8
+		{
+			Analog,
+			ButtonPressed,
+			ButtonReleased
+		};
+
+		EType Type;
+		FGamepadKeyNames::Type Key;
+		FPlatformUserId UserId;
+		FInputDeviceId InputDeviceId;
+		float AnalogValue = 0.0f;
+		bool bIsRepeat = false;
+	};
+
+	// Resolve/Collect drain the producer stacks under FAndroidInputInterface::TouchInputCriticalSection. Dispatch runs
+	// without it, because handlers can run long while the Java UI and event threads wait to queue input under it.
+	// All run on the thread that polls the device (see the InputThreadSafe contract in IInputDevice.h).
+	void ResolveTouchEvents(TArray<FResolvedTouch>& OutTouches);
+	void ResolveGestures(TArray<FResolvedGesture>& OutGestures);
+	void CollectGamepadEvents(TArray<FGamepadEvent>& OutEvents);
+
+	void DispatchTouchEvents(TConstArrayView<FResolvedTouch> Touches);
+	void DispatchMouseEvents(TConstArrayView<FAndroidInputInterface::MouseData> MouseEvents);
+	void DispatchKeyEvents(TConstArrayView<FDeferredAndroidMessage> KeyMessages);
+	void DispatchGestures(TConstArrayView<FResolvedGesture> Gestures);
+	void DispatchGamepadEvents(TConstArrayView<FGamepadEvent> Events);
+	void DispatchMotionEvents(TConstArrayView<FAndroidInputInterface::MotionData> MotionEvents);
 
 	/** A discrete-gesture release that waits until Enhanced Input evaluates the press (see ProcessGestures). */
 	struct FPendingGestureRelease

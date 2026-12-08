@@ -9,6 +9,7 @@
 #include "GenericPlatform/InputDeviceRegistry.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/ScopeExit.h"
 
 #ifndef ANDROID_GAMEPAD_TRIGGER_THRESHOLD
 	#define ANDROID_GAMEPAD_TRIGGER_THRESHOLD	0.30f
@@ -507,28 +508,52 @@ void FAndroidMessageInputDevice::SetMessageHandler(const TSharedRef<FGenericAppl
 
 void FAndroidMessageInputDevice::SendPlatformInputEvents()
 {
-	FScopeLock Lock(&FAndroidInputInterface::TouchInputCriticalSection);
+	// Dispatch outside the lock: a slow handler (a touch that rebuilds UI) would otherwise block the Java UI
+	// thread in QueueGestureInput long enough to ANR.
+	TArray<FResolvedTouch> Touches;
+	TArray<FAndroidInputInterface::MouseData> MouseEvents;
+	TArray<FDeferredAndroidMessage> KeyMessages;
+	TArray<FResolvedGesture> Gestures;
+	{
+		FScopeLock Lock(&FAndroidInputInterface::TouchInputCriticalSection);
 
-	DispatchTouchEvents();
-	DispatchMouseEvents();
-	DispatchKeyEvents();
+		ResolveTouchEvents(Touches);
+
+		Exchange(MouseEvents, FAndroidInputInterface::MouseDataStack);
+
+		Exchange(KeyMessages, FAndroidInputInterface::DeferredMessages);
+		FAndroidInputInterface::DeferredMessageQueueDroppedCount = 0;
+
+		ResolveGestures(Gestures);
+	}
 
 	// Gestures drain last, in the same order as the previous dispatch code.
-	TArray<GestureInput> LocalGestureInputStack;
-	Exchange(LocalGestureInputStack, FAndroidInputInterface::GestureInputStack);
-	ProcessGestures(LocalGestureInputStack);
+	DispatchTouchEvents(Touches);
+	DispatchMouseEvents(MouseEvents);
+	DispatchKeyEvents(KeyMessages);
+	DispatchGestures(Gestures);
 }
 
 void FAndroidMessageInputDevice::SendControllerEvents()
 {
-	FScopeLock Lock(&FAndroidInputInterface::TouchInputCriticalSection);
+	// See SendPlatformInputEvents for why the dispatch happens after the lock is released.
+	TArray<FGamepadEvent> GamepadEvents;
+	TArray<FAndroidInputInterface::MotionData> MotionEvents;
+	{
+		FScopeLock Lock(&FAndroidInputInterface::TouchInputCriticalSection);
 
-	DispatchGamepadEvents();
-	DispatchMotionEvents();
+		CollectGamepadEvents(GamepadEvents);
+		Exchange(MotionEvents, FAndroidInputInterface::MotionDataStack);
+	}
+
+	DispatchGamepadEvents(GamepadEvents);
+	DispatchMotionEvents(MotionEvents);
 }
 
-void FAndroidMessageInputDevice::DispatchTouchEvents()
+void FAndroidMessageInputDevice::ResolveTouchEvents(TArray<FResolvedTouch>& OutTouches)
 {
+	OutTouches.Reserve(FAndroidInputInterface::TouchInputStack.Num());
+
 	for (int i = 0; i < FAndroidInputInterface::TouchInputStack.Num(); ++i)
 	{
 		// some special inputs has -1 as their device id (e.g. scrcpy inputs)
@@ -595,27 +620,44 @@ void FAndroidMessageInputDevice::DispatchTouchEvents()
 		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 		FPlatformUserId PlatformUserId = DeviceMapper.GetUserForInputDevice(TouchInputDeviceId);
 
-		// Send the input to the handler. The Started event carries TouchWindow, and Slate uses it for
-		// the touch-down hit-test. There is no ambient touched-window state to update.
-		switch (Touch.Type)
-		{
-		case TouchBegan:
-			MessageHandler->OnTouchStarted(TouchWindow, Touch.Position, 1.0f, Touch.Handle, PlatformUserId, TouchInputDeviceId);
-			break;
-		case TouchEnded:
-			MessageHandler->OnTouchEnded(Touch.Position, Touch.Handle, PlatformUserId, TouchInputDeviceId);
-			break;
-		case TouchMoved:
-			MessageHandler->OnTouchMoved(Touch.Position, 1.0f, Touch.Handle, PlatformUserId, TouchInputDeviceId);
-			break;
-		}
+		OutTouches.Add({ MoveTemp(TouchWindow), Touch.Position, Touch.Handle, PlatformUserId, TouchInputDeviceId, Touch.Type });
 	}
 
 	FAndroidInputInterface::TouchInputStack.Empty(0);
 }
 
-void FAndroidMessageInputDevice::DispatchGamepadEvents()
+void FAndroidMessageInputDevice::DispatchTouchEvents(TConstArrayView<FResolvedTouch> Touches)
 {
+	for (const FResolvedTouch& Touch : Touches)
+	{
+		// The Started event carries the window, and Slate uses it for the touch-down hit-test. There is no
+		// ambient touched-window state to update.
+		switch (Touch.Type)
+		{
+		case TouchBegan:
+			MessageHandler->OnTouchStarted(Touch.Window, Touch.Position, 1.0f, Touch.Handle, Touch.UserId, Touch.InputDeviceId);
+			break;
+		case TouchEnded:
+			MessageHandler->OnTouchEnded(Touch.Position, Touch.Handle, Touch.UserId, Touch.InputDeviceId);
+			break;
+		case TouchMoved:
+			MessageHandler->OnTouchMoved(Touch.Position, 1.0f, Touch.Handle, Touch.UserId, Touch.InputDeviceId);
+			break;
+		}
+	}
+}
+
+void FAndroidMessageInputDevice::CollectGamepadEvents(TArray<FGamepadEvent>& OutEvents)
+{
+	// Clear on every path, so toggles from a disallowed or skipped poll are not replayed later.
+	ON_SCOPE_EXIT
+	{
+		for (TPair<FInputDeviceId, FAndroidGamepadDeviceMapping>& Pair : FAndroidInputInterface::GameControllerDataMap)
+		{
+			FMemory::Memset(Pair.Value.ButtonToggledSincePoll, 0);
+		}
+	};
+
 	if (!FAndroidInputInterface::bAllowControllers)
 	{
 		return;
@@ -649,33 +691,42 @@ void FAndroidMessageInputDevice::DispatchGamepadEvents()
 		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 		FPlatformUserId UserId = DeviceMapper.GetUserForInputDevice(InputDeviceId);
 
+		auto AddAnalog = [&OutEvents, UserId, InputDeviceId](FGamepadKeyNames::Type Key, float Value)
+		{
+			OutEvents.Add({ FGamepadEvent::EType::Analog, Key, UserId, InputDeviceId, Value, false });
+		};
+		auto AddButton = [&OutEvents, UserId, InputDeviceId](FGamepadEvent::EType Type, FGamepadKeyNames::Type Key, bool bIsRepeat)
+		{
+			OutEvents.Add({ Type, Key, UserId, InputDeviceId, 0.0f, bIsRepeat });
+		};
+
 		// Send controller events any time we have a large enough input threshold similarly to PC/Console (see: XInputInterface.cpp)
 		const float RepeatDeadzone = 0.24f;
 
 		if (NewControllerState.LXAnalog != OldControllerState.LXAnalog || FMath::Abs(NewControllerState.LXAnalog) >= RepeatDeadzone)
 		{
-			MessageHandler->OnControllerAnalog(FGamepadKeyNames::LeftAnalogX, UserId, InputDeviceId, NewControllerState.LXAnalog);
+			AddAnalog(FGamepadKeyNames::LeftAnalogX, NewControllerState.LXAnalog);
 			NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 1] = NewControllerState.LXAnalog >= RepeatDeadzone;
 			NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 0] = NewControllerState.LXAnalog <= -RepeatDeadzone;
 		}
 		if (NewControllerState.LYAnalog != OldControllerState.LYAnalog || FMath::Abs(NewControllerState.LYAnalog) >= RepeatDeadzone)
 		{
 			//LOGD("    Sending updated LeftAnalogY value of %f", NewControllerState.LYAnalog);
-			MessageHandler->OnControllerAnalog(FGamepadKeyNames::LeftAnalogY, UserId, InputDeviceId, NewControllerState.LYAnalog);
+			AddAnalog(FGamepadKeyNames::LeftAnalogY, NewControllerState.LYAnalog);
 			NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 2] = NewControllerState.LYAnalog >= RepeatDeadzone;
 			NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 3] = NewControllerState.LYAnalog <= -RepeatDeadzone;
 		}
 		if (NewControllerState.RXAnalog != OldControllerState.RXAnalog || FMath::Abs(NewControllerState.RXAnalog) >= RepeatDeadzone)
 		{
 			//LOGD("    Sending updated RightAnalogX value of %f", NewControllerState.RXAnalog);
-			MessageHandler->OnControllerAnalog(FGamepadKeyNames::RightAnalogX, UserId, InputDeviceId, NewControllerState.RXAnalog);
+			AddAnalog(FGamepadKeyNames::RightAnalogX, NewControllerState.RXAnalog);
 			NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 5] = NewControllerState.RXAnalog >= RepeatDeadzone;
 			NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 4] = NewControllerState.RXAnalog <= -RepeatDeadzone;
 		}
 		if (NewControllerState.RYAnalog != OldControllerState.RYAnalog || FMath::Abs(NewControllerState.RYAnalog) >= RepeatDeadzone)
 		{
 			//LOGD("    Sending updated RightAnalogY value of %f", NewControllerState.RYAnalog);
-			MessageHandler->OnControllerAnalog(FGamepadKeyNames::RightAnalogY, UserId, InputDeviceId, NewControllerState.RYAnalog);
+			AddAnalog(FGamepadKeyNames::RightAnalogY, NewControllerState.RYAnalog);
 			NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 6] = NewControllerState.RYAnalog >= RepeatDeadzone;
 			NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 7] = NewControllerState.RYAnalog <= -RepeatDeadzone;
 		}
@@ -686,7 +737,7 @@ void FAndroidMessageInputDevice::DispatchGamepadEvents()
 		if (NewControllerState.LTAnalog != OldControllerState.LTAnalog)
 		{
 			//LOGD("    Sending updated LeftTriggerAnalog value of %f", NewControllerState.LTAnalog);
-			MessageHandler->OnControllerAnalog(FGamepadKeyNames::LeftTriggerAnalog, UserId, InputDeviceId, NewControllerState.LTAnalog);
+			AddAnalog(FGamepadKeyNames::LeftTriggerAnalog, NewControllerState.LTAnalog);
 
 			if (UseTriggerThresholdForClick)
 			{
@@ -698,7 +749,7 @@ void FAndroidMessageInputDevice::DispatchGamepadEvents()
 		if (NewControllerState.RTAnalog != OldControllerState.RTAnalog)
 		{
 			//LOGD("    Sending updated RightTriggerAnalog value of %f", NewControllerState.RTAnalog);
-			MessageHandler->OnControllerAnalog(FGamepadKeyNames::RightTriggerAnalog, UserId, InputDeviceId, NewControllerState.RTAnalog);
+			AddAnalog(FGamepadKeyNames::RightTriggerAnalog, NewControllerState.RTAnalog);
 
 			if (UseTriggerThresholdForClick)
 			{
@@ -706,6 +757,13 @@ void FAndroidMessageInputDevice::DispatchGamepadEvents()
 				//check(IndexToKeyNameMap[11] == FGamepadKeyNames::RightTriggerThreshold);
 				NewControllerState.ButtonStates[11] = NewControllerState.RTAnalog >= ANDROID_GAMEPAD_TRIGGER_THRESHOLD;
 			}
+		}
+
+		if (UseTriggerThresholdForClick)
+		{
+			// The analog threshold owns these buttons, so trigger key events between polls must not replay as a tap.
+			DeviceData->ButtonToggledSincePoll[10] = false;
+			DeviceData->ButtonToggledSincePoll[11] = false;
 		}
 
 		const double CurrentTime = FPlatformTime::Seconds();
@@ -718,12 +776,12 @@ void FAndroidMessageInputDevice::DispatchGamepadEvents()
 				if (NewControllerState.ButtonStates[ButtonIndex])
 				{
 					//LOGD("    Sending joystick button down %d (first)", ButtonMapping[ButtonIndex]);
-					MessageHandler->OnControllerButtonPressed(FAndroidInputInterface::ButtonMapping[ButtonIndex], UserId, InputDeviceId, false);
+					AddButton(FGamepadEvent::EType::ButtonPressed, FAndroidInputInterface::ButtonMapping[ButtonIndex], false);
 				}
 				else
 				{
 					//LOGD("    Sending joystick button up %d", ButtonMapping[ButtonIndex]);
-					MessageHandler->OnControllerButtonReleased(FAndroidInputInterface::ButtonMapping[ButtonIndex], UserId, InputDeviceId, false);
+					AddButton(FGamepadEvent::EType::ButtonReleased, FAndroidInputInterface::ButtonMapping[ButtonIndex], false);
 				}
 
 				if (NewControllerState.ButtonStates[ButtonIndex])
@@ -732,10 +790,26 @@ void FAndroidMessageInputDevice::DispatchGamepadEvents()
 					NewControllerState.NextRepeatTime[ButtonIndex] = CurrentTime + FAndroidInputInterface::InitialButtonRepeatDelay;
 				}
 			}
+			else if (DeviceData->ButtonToggledSincePoll[ButtonIndex])
+			{
+				// The button went the other way and back since the last poll (a quick tap, or a quick re-press).
+				const FGamepadKeyNames::Type Key = FAndroidInputInterface::ButtonMapping[ButtonIndex];
+				if (NewControllerState.ButtonStates[ButtonIndex])
+				{
+					AddButton(FGamepadEvent::EType::ButtonReleased, Key, false);
+					AddButton(FGamepadEvent::EType::ButtonPressed, Key, false);
+					NewControllerState.NextRepeatTime[ButtonIndex] = CurrentTime + FAndroidInputInterface::InitialButtonRepeatDelay;
+				}
+				else
+				{
+					AddButton(FGamepadEvent::EType::ButtonPressed, Key, false);
+					AddButton(FGamepadEvent::EType::ButtonReleased, Key, false);
+				}
+			}
 			else if (NewControllerState.ButtonStates[ButtonIndex] && NewControllerState.NextRepeatTime[ButtonIndex] <= CurrentTime)
 			{
 				// Send button repeat events
-				MessageHandler->OnControllerButtonPressed(FAndroidInputInterface::ButtonMapping[ButtonIndex], UserId, InputDeviceId, true);
+				AddButton(FGamepadEvent::EType::ButtonPressed, FAndroidInputInterface::ButtonMapping[ButtonIndex], true);
 
 				// Set the button's NextRepeatTime to the ButtonRepeatDelay
 				NewControllerState.NextRepeatTime[ButtonIndex] = CurrentTime + FAndroidInputInterface::ButtonRepeatDelay;
@@ -750,27 +824,40 @@ void FAndroidMessageInputDevice::DispatchGamepadEvents()
 	}
 }
 
-void FAndroidMessageInputDevice::DispatchMotionEvents()
+void FAndroidMessageInputDevice::DispatchGamepadEvents(TConstArrayView<FGamepadEvent> Events)
 {
-	for (int i = 0; i < FAndroidInputInterface::MotionDataStack.Num(); ++i)
+	for (const FGamepadEvent& Event : Events)
 	{
-		FAndroidInputInterface::MotionData motion_data = FAndroidInputInterface::MotionDataStack[i];
+		switch (Event.Type)
+		{
+		case FGamepadEvent::EType::Analog:
+			MessageHandler->OnControllerAnalog(Event.Key, Event.UserId, Event.InputDeviceId, Event.AnalogValue);
+			break;
+		case FGamepadEvent::EType::ButtonPressed:
+			MessageHandler->OnControllerButtonPressed(Event.Key, Event.UserId, Event.InputDeviceId, Event.bIsRepeat);
+			break;
+		case FGamepadEvent::EType::ButtonReleased:
+			MessageHandler->OnControllerButtonReleased(Event.Key, Event.UserId, Event.InputDeviceId, Event.bIsRepeat);
+			break;
+		}
+	}
+}
 
+void FAndroidMessageInputDevice::DispatchMotionEvents(TConstArrayView<FAndroidInputInterface::MotionData> MotionEvents)
+{
+	for (const FAndroidInputInterface::MotionData& motion_data : MotionEvents)
+	{
 		MessageHandler->OnMotionDetected(
 			motion_data.Tilt, motion_data.RotationRate,
 			motion_data.Gravity, motion_data.Acceleration,
 			0);
 	}
-
-	FAndroidInputInterface::MotionDataStack.Empty();
 }
 
-void FAndroidMessageInputDevice::DispatchMouseEvents()
+void FAndroidMessageInputDevice::DispatchMouseEvents(TConstArrayView<FAndroidInputInterface::MouseData> MouseEvents)
 {
-	for (int i = 0; i < FAndroidInputInterface::MouseDataStack.Num(); ++i)
+	for (const FAndroidInputInterface::MouseData& mouse_data : MouseEvents)
 	{
-		FAndroidInputInterface::MouseData mouse_data = FAndroidInputInterface::MouseDataStack[i];
-
 		switch (mouse_data.EventType)
 		{
 			case FAndroidInputInterface::MouseEventType::MouseMove:
@@ -796,15 +883,12 @@ void FAndroidMessageInputDevice::DispatchMouseEvents()
 				break;
 		}
 	}
-
-	FAndroidInputInterface::MouseDataStack.Empty();
 }
 
-void FAndroidMessageInputDevice::DispatchKeyEvents()
+void FAndroidMessageInputDevice::DispatchKeyEvents(TConstArrayView<FDeferredAndroidMessage> KeyMessages)
 {
-	for (int32 MessageIndex = 0; MessageIndex < FMath::Min(FAndroidInputInterface::DeferredMessageQueueLastEntryIndex, MAX_DEFERRED_MESSAGE_QUEUE_SIZE); ++MessageIndex)
+	for (const FDeferredAndroidMessage& DeferredMessage : KeyMessages)
 	{
-		const FDeferredAndroidMessage& DeferredMessage = FAndroidInputInterface::DeferredMessages[MessageIndex];
 		const TCHAR Char = DeferredMessage.KeyEventData.modifier & AMETA_SHIFT_ON ? CharMapShift[DeferredMessage.KeyEventData.keyId] : CharMap[DeferredMessage.KeyEventData.keyId];
 		const bool bModKey = DeferredMessage.KeyEventData.modifier & (AMETA_CTRL_ON | AMETA_ALT_ON | AMETA_META_ON);  // Windows / Command key
 
@@ -825,17 +909,9 @@ void FAndroidMessageInputDevice::DispatchKeyEvents()
 				break;
 		}
 	}
-
-	if (FAndroidInputInterface::DeferredMessageQueueDroppedCount)
-	{
-		//should warn that messages got dropped, which message queue?
-		FAndroidInputInterface::DeferredMessageQueueDroppedCount = 0;
-	}
-
-	FAndroidInputInterface::DeferredMessageQueueLastEntryIndex = 0;
 }
 
-void FAndroidMessageInputDevice::ProcessGestures(const TArray<GestureInput>& InGestureInputStack)
+void FAndroidMessageInputDevice::ResolveGestures(TArray<FResolvedGesture>& OutGestures)
 {
 	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 
@@ -870,15 +946,13 @@ void FAndroidMessageInputDevice::ProcessGestures(const TArray<GestureInput>& InG
 		if (InputDeviceId != INPUTDEVICEID_NONE)
 		{
 			FPlatformUserId UserId = DeviceMapper.GetUserForInputDevice(InputDeviceId);
-			MessageHandler->OnNativeGestureEnd(It->Release.GestureType, It->Release.Delta, 0.0f, false, UserId, InputDeviceId);
+			OutGestures.Add({ It->Release.GestureType, EGesturePhase::Ended, It->Release.Delta, UserId, InputDeviceId });
 		}
 		It.RemoveCurrent();
 	}
 
-	for (int32 GestureIndex = 0; GestureIndex < InGestureInputStack.Num(); ++GestureIndex)
+	for (const GestureInput& Gesture : FAndroidInputInterface::GestureInputStack)
 	{
-		const GestureInput& Gesture = InGestureInputStack[GestureIndex];
-
 		FInputDeviceId InputDeviceId = ResolveDeviceId(Gesture.DeviceId);
 		if (InputDeviceId == INPUTDEVICEID_NONE)
 		{
@@ -913,20 +987,7 @@ void FAndroidMessageInputDevice::ProcessGestures(const TArray<GestureInput>& InG
 			break;
 		}
 
-		switch (Gesture.Phase)
-		{
-		case EGesturePhase::Started:
-			MessageHandler->OnNativeGestureBegin(Gesture.GestureType, ConvertedDelta, 0.0f, false, UserId, InputDeviceId);
-			break;
-		case EGesturePhase::Update:
-			MessageHandler->OnNativeGestureUpdate(Gesture.GestureType, ConvertedDelta, 0.0f, false, UserId, InputDeviceId);
-			break;
-		case EGesturePhase::Ended:
-			MessageHandler->OnNativeGestureEnd(Gesture.GestureType, ConvertedDelta, 0.0f, false, UserId, InputDeviceId);
-			break;
-		default:
-			break;
-		}
+		OutGestures.Add({ Gesture.GestureType, Gesture.Phase, ConvertedDelta, UserId, InputDeviceId });
 
 		// For discrete (one-shot) gestures, defer the release so that Enhanced Input sees the press for
 		// one full game-thread frame. A press produced on the game thread (input thread off, or the
@@ -945,6 +1006,29 @@ void FAndroidMessageInputDevice::ProcessGestures(const TArray<GestureInput>& InG
 			Deferred.Release.Delta = FVector2D::ZeroVector;
 			Deferred.EarliestDispatchFrame = GFrameCounter + (IsInGameThread() ? 1 : 2);
 			PendingDiscreteGestureReleases.Add(Deferred);
+		}
+	}
+
+	FAndroidInputInterface::GestureInputStack.Reset();
+}
+
+void FAndroidMessageInputDevice::DispatchGestures(TConstArrayView<FResolvedGesture> Gestures)
+{
+	for (const FResolvedGesture& Gesture : Gestures)
+	{
+		switch (Gesture.Phase)
+		{
+		case EGesturePhase::Started:
+			MessageHandler->OnNativeGestureBegin(Gesture.GestureType, Gesture.Delta, 0.0f, false, Gesture.UserId, Gesture.InputDeviceId);
+			break;
+		case EGesturePhase::Update:
+			MessageHandler->OnNativeGestureUpdate(Gesture.GestureType, Gesture.Delta, 0.0f, false, Gesture.UserId, Gesture.InputDeviceId);
+			break;
+		case EGesturePhase::Ended:
+			MessageHandler->OnNativeGestureEnd(Gesture.GestureType, Gesture.Delta, 0.0f, false, Gesture.UserId, Gesture.InputDeviceId);
+			break;
+		default:
+			break;
 		}
 	}
 }

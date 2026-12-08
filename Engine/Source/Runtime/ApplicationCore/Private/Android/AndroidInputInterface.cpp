@@ -94,9 +94,9 @@ FGamepadKeyNames::Type FAndroidInputInterface::ButtonMapping[MAX_NUM_CONTROLLER_
 float FAndroidInputInterface::InitialButtonRepeatDelay;
 float FAndroidInputInterface::ButtonRepeatDelay;
 
-FDeferredAndroidMessage FAndroidInputInterface::DeferredMessages[MAX_DEFERRED_MESSAGE_QUEUE_SIZE];
-int32 FAndroidInputInterface::DeferredMessageQueueLastEntryIndex = 0;
+TArray<FDeferredAndroidMessage> FAndroidInputInterface::DeferredMessages;
 int32 FAndroidInputInterface::DeferredMessageQueueDroppedCount   = 0;
+TSet<int32> FAndroidInputInterface::DeferredKeysDown;
 
 TArray<FAndroidInputInterface::MotionData> FAndroidInputInterface::MotionDataStack
 	= TArray<FAndroidInputInterface::MotionData>();
@@ -1190,6 +1190,16 @@ void FAndroidInputInterface::HandleInputDeviceStateEvent(int32 DeviceId, InputDe
 	}
 }
 
+// Records the toggle so FAndroidMessageInputDevice still sends a press and release that land between two polls.
+static void SetControllerButtonState(FAndroidGamepadDeviceMapping& DeviceData, int32 ButtonIndex, bool bButtonDown)
+{
+	if (DeviceData.NewControllerData.ButtonStates[ButtonIndex] != bButtonDown)
+	{
+		DeviceData.ButtonToggledSincePoll[ButtonIndex] = true;
+	}
+	DeviceData.NewControllerData.ButtonStates[ButtonIndex] = bButtonDown;
+}
+
 void FAndroidInputInterface::JoystickAxisEvent(int32 DeviceId, int32 AxisId, float AxisValue)
 {
 	FScopeLock Lock(&TouchInputCriticalSection);
@@ -1302,36 +1312,36 @@ void FAndroidInputInterface::JoystickAxisEvent(int32 DeviceId, int32 AxisId, flo
 				// AMOTION_EVENT_AXIS_HAT_X translates to KEYCODE_DPAD_LEFT and AKEYCODE_DPAD_RIGHT
 				if (AxisValue > DeadZone)
 				{
-					DeviceData->NewControllerData.ButtonStates[14] = false;	// DPAD_LEFT released
-					DeviceData->NewControllerData.ButtonStates[15] = true;	// DPAD_RIGHT pressed
+					SetControllerButtonState(*DeviceData, 14, false);	// DPAD_LEFT released
+					SetControllerButtonState(*DeviceData, 15, true);	// DPAD_RIGHT pressed
 				}
 				else if (AxisValue < -DeadZone)
 				{
-					DeviceData->NewControllerData.ButtonStates[14] = true;	// DPAD_LEFT pressed
-					DeviceData->NewControllerData.ButtonStates[15] = false;	// DPAD_RIGHT released
+					SetControllerButtonState(*DeviceData, 14, true);	// DPAD_LEFT pressed
+					SetControllerButtonState(*DeviceData, 15, false);	// DPAD_RIGHT released
 				}
 				else
 				{
-					DeviceData->NewControllerData.ButtonStates[14] = false;	// DPAD_LEFT released
-					DeviceData->NewControllerData.ButtonStates[15] = false;	// DPAD_RIGHT released
+					SetControllerButtonState(*DeviceData, 14, false);	// DPAD_LEFT released
+					SetControllerButtonState(*DeviceData, 15, false);	// DPAD_RIGHT released
 				}
 				return;
 			case AMOTION_EVENT_AXIS_HAT_Y:
 				// AMOTION_EVENT_AXIS_HAT_Y translates to KEYCODE_DPAD_UP and AKEYCODE_DPAD_DOWN
 				if (AxisValue > DeadZone)
 				{
-					DeviceData->NewControllerData.ButtonStates[12] = false;	// DPAD_UP released
-					DeviceData->NewControllerData.ButtonStates[13] = true;	// DPAD_DOWN pressed
+					SetControllerButtonState(*DeviceData, 12, false);	// DPAD_UP released
+					SetControllerButtonState(*DeviceData, 13, true);	// DPAD_DOWN pressed
 				}
 				else if (AxisValue < -DeadZone)
 				{
-					DeviceData->NewControllerData.ButtonStates[12] = true;	// DPAD_UP pressed
-					DeviceData->NewControllerData.ButtonStates[13] = false;	// DPAD_DOWN released
+					SetControllerButtonState(*DeviceData, 12, true);	// DPAD_UP pressed
+					SetControllerButtonState(*DeviceData, 13, false);	// DPAD_DOWN released
 				}
 				else
 				{
-					DeviceData->NewControllerData.ButtonStates[12] = false;	// DPAD_UP released
-					DeviceData->NewControllerData.ButtonStates[13] = false;	// DPAD_DOWN released
+					SetControllerButtonState(*DeviceData, 12, false);	// DPAD_UP released
+					SetControllerButtonState(*DeviceData, 13, false);	// DPAD_DOWN released
 				}
 				return;
 		}
@@ -1379,7 +1389,7 @@ void FAndroidInputInterface::JoystickButtonEvent(int32 deviceId, int32 buttonId,
 			}
 
 			//FPlatformMisc::LowLevelOutputDebugStringf(TEXT("JoystickButtonEvent[%d]: %d"), (int)KeyNameIndex, buttonId);
-			DeviceData->NewControllerData.ButtonStates[KeyNameIndex] = buttonDown;
+			SetControllerButtonState(*DeviceData, KeyNameIndex, buttonDown);
 		}
 	}
 	else
@@ -1447,16 +1457,26 @@ void FAndroidInputInterface::MouseButtonEvent(int32 deviceId, int32 buttonId, bo
 void FAndroidInputInterface::DeferMessage(const FDeferredAndroidMessage& DeferredMessage)
 {
 	FScopeLock Lock(&TouchInputCriticalSection);
-	// Get the index we should be writing to
-	int32 Index = DeferredMessageQueueLastEntryIndex++;
 
-	if (Index >= MAX_DEFERRED_MESSAGE_QUEUE_SIZE)
+	// The queue can fill while a slow handler runs without the lock. Past the cap drop only key-downs for keys that
+	// are already down, so every real press and release is kept. Auto-repeat arrives as plain key-downs, so isRepeat
+	// cannot pick the repeats out.
+	const int32 KeyId = DeferredMessage.KeyEventData.keyId;
+	if (DeferredMessage.messageType == MessageType_KeyDown)
 	{
-		// Actually, if the queue is full, drop the message and increment a counter of drops
-		DeferredMessageQueueDroppedCount++;
-		return;
+		bool bKeyAlreadyDown = false;
+		DeferredKeysDown.Add(KeyId, &bKeyAlreadyDown);
+		if (bKeyAlreadyDown && DeferredMessages.Num() >= MAX_DEFERRED_MESSAGE_QUEUE_SIZE)
+		{
+			DeferredMessageQueueDroppedCount++;
+			return;
+		}
 	}
-	DeferredMessages[Index] = DeferredMessage;
+	else
+	{
+		DeferredKeysDown.Remove(KeyId);
+	}
+	DeferredMessages.Add(DeferredMessage);
 }
 
 void FAndroidInputInterface::QueueMotionData(const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration)
