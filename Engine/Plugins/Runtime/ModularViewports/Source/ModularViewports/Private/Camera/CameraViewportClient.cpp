@@ -6,6 +6,7 @@
 #include "CollisionQueryParams.h"
 #include "UnrealClient.h"
 #include "SceneView.h"
+#include "SceneViewExtension.h"
 #include "Engine/Engine.h"
 #include "Engine/HitResult.h"
 #include "Engine/LocalPlayer.h"
@@ -167,6 +168,11 @@ namespace UE
 		View->StartFinalPostprocessSettings(View->ViewLocation);
 		View->OverridePostProcessSettings(CameraComponent->PostProcessSettings, CameraComponent->PostProcessBlendWeight);
 		View->EndFinalPostprocessSettings(ViewInitOptions);
+
+		for (const FSceneViewExtensionRef& ViewExtension : ViewFamily->ViewExtensions)
+		{
+			ViewExtension->SetupView(*ViewFamily, *View);
+		}
 
 		return ViewFamily;
 	}

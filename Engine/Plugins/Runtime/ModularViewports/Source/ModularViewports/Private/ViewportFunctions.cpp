@@ -7,6 +7,7 @@
 #include "RendererInterface.h"
 #include "LegacyScreenPercentageDriver.h"
 #include "SceneView.h"
+#include "SceneViewExtension.h"
 #include "ShowFlags.h"
 #include "Slate/SceneViewport.h"
 #include "UnrealClient.h"
@@ -27,6 +28,14 @@ namespace UE::Engine
 		EngineShowFlagOverride(ESFIM_Game, ViewFamily->ViewMode, ViewFamily->EngineShowFlags, false);
 
 		ViewFamily->bIsHDR = Viewport.IsHDRViewport();
+
+		FSceneViewExtensionContext ViewExtensionContext(const_cast<FViewport*>(&Viewport));
+		ViewExtensionContext.Scene = World.Scene;
+		ViewFamily->ViewExtensions = GEngine->ViewExtensions->GatherActiveExtensions(ViewExtensionContext);
+		for (const FSceneViewExtensionRef& ViewExtension : ViewFamily->ViewExtensions)
+		{
+			ViewExtension->SetupViewFamily(*ViewFamily);
+		}
 
 		if (ViewFamily->GetScreenPercentageInterface() == nullptr)
 		{
