@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_BPVM
 #include "HAL/PlatformTime.h"
+#include "Math/NumericLimits.h"
 #include "UObject/Script.h"
 #include "UObject/ScriptTimeLimiter.h"
 #include "UObject/Stack.h"
@@ -265,12 +266,16 @@ bool FScopedClientPredictsContext::PrepareNextCallInBatch()
 #if WITH_VERSE_BPVM && !WITH_ENGINE
 void FScopedClientPredictsContext::DebugAdvanceExecutionTime(double Seconds)
 {
+	check(GetTLSPredictsClientContextNodeID().IsClient());
 	UE::FScriptTimeLimiter& TimeLimiter = UE::FScriptTimeLimiter::Get();
 	double StartingTime = 0.0;
 	double TotalOverheadTime = 0.0;
 	TimeLimiter.SwapTimerState(StartingTime, TotalOverheadTime);
-	check(StartingTime > 0.0);
 	StartingTime -= Seconds;
+	if (StartingTime == 0.0)
+	{
+		StartingTime = -TNumericLimits<double>::Min();
+	}
 	TimeLimiter.SwapTimerState(StartingTime, TotalOverheadTime);
 }
 
