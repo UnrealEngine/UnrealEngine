@@ -11,6 +11,7 @@
 #include "Containers/UnrealString.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
+#include "Misc/Optional.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
 #include "VerseVM/VVMContext.h"
@@ -22,10 +23,45 @@
 #include "Trace/Detail/Channel.h"
 #include "Trace/Trace.h"
 
+struct FRandomStream;
+
 namespace Verse
 {
 // Enabled via cmd-line arg `-trace=verse` passed to the program being sampled
 UE_TRACE_MINIMAL_CHANNEL_CUSTOM_EXTERN(VerseChannel, FVerseChannel, COREUOBJECT_API)
+
+/** One jittered interval: uniform within +/-JitterPercent of IntervalMicroseconds, and at least 1 us. */
+COREUOBJECT_API uint32 SelectJitteredSamplingIntervalMicroseconds(uint32 IntervalMicroseconds, uint32 JitterPercent, FRandomStream& Stream);
+
+/**
+ * The deadline that follows PreviousDeadline, in cycles: one interval after it while that is still ahead of Now, which
+ * keeps an on-time schedule free of drift, and otherwise one interval after Now, so an overrun never bursts to catch up.
+ */
+COREUOBJECT_API uint64 ComputeNextSampleDeadline(uint64 PreviousDeadline, uint64 Now, uint64 IntervalCycles);
+
+// The sampling settings a sample was requested with, as traced by Verse.SamplerSettings.
+struct AUTORTFM_DISABLE FSampledSettings
+{
+	uint32 IntervalMicroseconds = 0;
+	uint8 JitterPercent = 0;
+	bool bPreciseTiming = false;
+
+	bool operator==(const FSampledSettings& Other) const = default;
+
+	uint64 Pack() const
+	{
+		return uint64(IntervalMicroseconds) | (uint64(JitterPercent) << 32) | (uint64(bPreciseTiming) << 40);
+	}
+
+	static FSampledSettings Unpack(uint64 Packed)
+	{
+		return FSampledSettings{
+			.IntervalMicroseconds = uint32(Packed),
+			.JitterPercent = uint8(Packed >> 32),
+			.bPreciseTiming = ((Packed >> 40) & 1) != 0,
+		};
+	}
+};
 
 // A sampled frame's callee as it's traced (see FTracedProcedureKey). Not the procedure itself: that would keep its constants,
 // classes among them, alive until the sample is processed, past the collection that should free them.
@@ -46,7 +82,6 @@ struct AUTORTFM_DISABLE FSampledCallee
 struct AUTORTFM_DISABLE FSampledFrame
 {
 	// Do not retain VFrame; stack frames do not outlive the sample.
-	bool bIsNativeCall{false};
 	// Innermost first. Compiler-generated procedures are left out unless the stack has nothing else.
 	TArray<FSampledCallee> Callstack;
 	// The innermost visible frame's PC, or the native call, as an offset within its procedure and as a line; 0 if unknown.
@@ -57,6 +92,9 @@ struct AUTORTFM_DISABLE FSampledFrame
 	uint64 RunningSinceCycles{0};
 	// How long the Sampling thread slept before requesting the sample, in cycles; 0 if it wasn't requested.
 	uint32 SleepCycles{0};
+	FSampledSettings Settings;
+	// Last, where it packs with Settings instead of padding the front.
+	bool bIsNativeCall{false};
 	void MarkReferencedCells(FMarkStack& MarkStack)
 	{
 		for (uint32 Index = 0; Index < Callstack.Num(); ++Index)
@@ -104,7 +142,11 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 
 	COREUOBJECT_API void Start();
 	COREUOBJECT_API void StopAndWaitForExit();
-	void Pause() { bPauseRequested.store(true, std::memory_order_seq_cst); }
+	void Pause()
+	{
+		bPauseRequested.store(true, std::memory_order_seq_cst);
+		WaitEvent.Notify();
+	}
 
 	// FRunnable Interface
 	COREUOBJECT_API uint32 Run() override;
@@ -135,6 +177,10 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 
 	TArray<FSampledFrame> Samples; // Written by Sample() under SampleMutex
 
+	// The batch ProcessSamples() is writing out, swapped with Samples to keep both allocations. Touched only under
+	// ProcessingMutex and emptied before it is released: MarkReferencedCells() marks only Samples.
+	TArray<FSampledFrame> ProcessingSamples;
+
 	// Preallocated so Sample() and SampleNativeCall() avoid malloc while the sampled thread is stopped.
 	TArray<FSampledCallee> NextSampleCallstackBuffer;
 
@@ -143,10 +189,24 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 	uint32 TracedProcedureIdCounter = 0;
 	TMap<FTracedProcedureKey, uint32> TracedProcedureIds;
 
+	// The last Verse.SamplerSettings traced, with the Cycles of the sample that triggered it, re-traced on connection for
+	// the tail. Kept like TracedProcedureIds while a tail exists. Under ProcessingMutex.
+	struct FTracedSamplerSettings
+	{
+		FSampledSettings Settings;
+		uint64 Cycles = 0;
+	};
+	TOptional<FTracedSamplerSettings> LastTracedSettings;
+	// Set by Start(): samples processed while the channel was off had their settings event dropped, so the next sample
+	// traces its settings even when they match. Atomic so Start() never waits for a batch being processed.
+	std::atomic<bool> bTraceSettingsWithNextSample = true;
+
 	std::atomic<bool> bIsRunning = false;
 	// Set before each sample request to how long the Sampling thread slept before it, in cycles. The thread that takes the
 	// sample exchanges it for 0.
 	std::atomic<uint32> SampleRequestSleepCycles = 0;
+	// Set before each sample request to the settings it was made with, as FSampledSettings::Pack().
+	std::atomic<uint64> SampleRequestSettings = 0;
 	std::atomic<bool> bStopRequested = false;
 	std::atomic<bool> bPauseRequested = false;
 

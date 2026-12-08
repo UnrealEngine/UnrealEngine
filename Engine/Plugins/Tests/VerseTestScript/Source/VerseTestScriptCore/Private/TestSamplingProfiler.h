@@ -26,6 +26,12 @@ struct FSamplingProfilerTestRunner
     // Run a test case, subject to the filter rules above.
     void Test(const TCHAR* Name, TFunctionRef<bool(FString& OutDetail)> Func);
 
+    // Count a test case that cannot run in this configuration as skipped, logging Reason when the filter selects it.
+    void Skip(const TCHAR* Name, const TCHAR* Reason);
+
+    // Whether the filter rules above select a test case.
+    bool ShouldRun(const TCHAR* Name) const;
+
     // Log a summary and return the number of failures.
     int32 Summarize();
 

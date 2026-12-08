@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "TraceService.h"
 
+#include "Async/Async.h"
 #include "CoreGlobals.h"
 #include "HAL/PlatformMisc.h"
 #include "MessageEndpoint.h"
@@ -10,8 +11,10 @@
 #include "ProfilingDebugging/TraceScreenshot.h"
 #include "Runtime/EngineMessages/Public/TraceControlMessages.h"
 #include "Serialization/MemoryArchive.h"
+#include "Templates/Function.h"
 #include "Trace/Trace.h"
 #include "TraceControlMessages.h"
+#include "VerseVM/VVMSamplingProfilerSettings.h"
 
 FTraceService::FTraceService()
 	: FTraceService(IMessagingModule::Get().GetDefaultBus())
@@ -43,6 +46,11 @@ FTraceService::FTraceService(const TSharedPtr<IMessageBus>& InBus)
 			.Handling<FTraceControlSecure>(this, &FTraceService::OnSecure)
 #endif
 			.Handling<FTraceControlSetStatNamedEvents>(this, &FTraceService::OnSetStatNamedEvents)
+#if WITH_VERSE_VM
+			// Without the Verse VM these go unanswered, as on a target older than them; the capability is missing too.
+			.Handling<FTraceControlSetVerseSampling>(this, &FTraceService::OnSetVerseSampling)
+			.Handling<FTraceControlVerseSamplingPing>(this, &FTraceService::OnVerseSamplingPing)
+#endif
 			.Handling<FTraceControlStatusPing>(this, &FTraceService::OnStatusPing)
 			.Handling<FTraceControlSettingsPing>(this, &FTraceService::OnSettingsPing)
 			.Handling<FTraceControlChannelsPing>(this, &FTraceService::OnChannelsPing);
@@ -177,6 +185,80 @@ void FTraceService::OnSetStatNamedEvents(const FTraceControlSetStatNamedEvents& 
 	}
 }
 
+#if WITH_VERSE_VM
+// The Verse sampling settings are console variables, which belong to the game thread. Requests and pings are both handled
+// there, so the replies keep the order of the messages and report what was applied.
+static void RunOnGameThread(TUniqueFunction<void()> Function)
+{
+	if (IsInGameThread())
+	{
+		Function();
+	}
+	else
+	{
+		AsyncTask(ENamedThreads::GameThread, MoveTemp(Function));
+	}
+}
+
+static FTraceControlVerseSamplingStatus* MakeVerseSamplingStatus()
+{
+	const Verse::FSamplingProfilerSettings Applied = Verse::GetEffectiveSamplingProfilerSettings();
+	const Verse::FSamplingProfilerLimits Limits = Verse::GetSamplingProfilerLimits();
+
+	FTraceControlVerseSamplingStatus* Status = FMessageEndpoint::MakeMessage<FTraceControlVerseSamplingStatus>();
+	Status->IntervalMicroseconds = Applied.IntervalMicroseconds;
+	Status->bPreciseTiming = Applied.bPreciseTiming;
+	Status->MinIntervalMicroseconds = Limits.MinIntervalMicroseconds;
+	Status->bAllowPreciseTiming = Limits.bAllowPreciseTiming;
+	return Status;
+}
+#endif
+
+void FTraceService::OnSetVerseSampling(const FTraceControlSetVerseSampling& Message, const TSharedRef<IMessageContext>& Context)
+{
+#if WITH_VERSE_VM
+	RunOnGameThread([WeakEndpoint = MessageEndpoint.ToWeakPtr(), Sender = Context->GetSender(), IntervalMicroseconds = Message.IntervalMicroseconds, bPreciseTiming = Message.bPreciseTiming]()
+	{
+		const TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> Endpoint = WeakEndpoint.Pin();
+		if (!Endpoint.IsValid())
+		{
+			return;
+		}
+
+		Verse::FSamplingProfilerSettings Requested;
+		Requested.IntervalMicroseconds = IntervalMicroseconds;
+		Requested.bPreciseTiming = bPreciseTiming;
+		Verse::SetSamplingProfilerSettings(Requested);
+
+		FTraceControlVerseSamplingStatus* Status = MakeVerseSamplingStatus();
+		Status->bAnswersSet = true;
+		Status->RequestedIntervalMicroseconds = IntervalMicroseconds;
+		Status->bRequestedPreciseTiming = bPreciseTiming;
+
+		// The settings outlive the trace, so record that another process changed them, for anyone looking at the CPU later.
+		UE_LOGF(LogCore, Log, "Verse sampling requested remotely (message endpoint %ls): %u us, precise timing %ls. Applying %u us, precise timing %ls.",
+			*Sender.ToString(),
+			IntervalMicroseconds, bPreciseTiming ? TEXT("on") : TEXT("off"),
+			Status->IntervalMicroseconds, Status->bPreciseTiming ? TEXT("on") : TEXT("off"));
+
+		Endpoint->Send(Status, Sender);
+	});
+#endif
+}
+
+void FTraceService::OnVerseSamplingPing(const FTraceControlVerseSamplingPing& Message, const TSharedRef<IMessageContext>& Context)
+{
+#if WITH_VERSE_VM
+	RunOnGameThread([WeakEndpoint = MessageEndpoint.ToWeakPtr(), Sender = Context->GetSender()]()
+	{
+		if (const TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> Endpoint = WeakEndpoint.Pin())
+		{
+			Endpoint->Send(MakeVerseSamplingStatus(), Sender);
+		}
+	});
+#endif
+}
+
 void FTraceService::HandleSendUri(const FTraceControlSend& Message)
 {
 	FTraceAuxiliary::FOptions Options;
@@ -274,6 +356,9 @@ void FTraceService::OnSettingsPing(const FTraceControlSettingsPing& Message, con
 
 #if UE_TRACE_ALLOW_SECURE_TRACING 
 	Response->Capabilities.Add(FTraceCapability{ TEXT("SecureConnection") });
+#endif
+#if WITH_VERSE_VM
+	Response->Capabilities.Add(FTraceCapability{ TraceControlVerseSamplingCapability });
 #endif
 
 	MessageEndpoint->Send(Response, Context->GetSender());

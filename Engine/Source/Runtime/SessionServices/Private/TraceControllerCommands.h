@@ -34,10 +34,12 @@ private:
 	virtual void Bookmark(FStringView Label) override;
 	virtual void Screenshot(FStringView Name, bool bShowUI) override;
 	virtual void SetStatNamedEventsEnabled(bool bEnabled) override;
+	virtual void SetVerseSampling(uint32 IntervalMicroseconds, bool bPreciseTiming) override;
 	virtual void SendSecure(FStringView Channels, bool bExcludeTail) override;
 	virtual void SendStatusUpdateRequest() override;
 	virtual void SendChannelUpdateRequest() override;
 	virtual void SendSettingsUpdateRequest() override;
+	virtual void SendVerseSamplingUpdateRequest() override;
 
 private:
 	/** Address of the remote trace service to control */

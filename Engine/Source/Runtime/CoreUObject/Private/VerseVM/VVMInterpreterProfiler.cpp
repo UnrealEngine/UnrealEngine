@@ -19,6 +19,7 @@
 #include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMSamplingProfiler.h"
+#include "VerseVM/VVMSamplingProfilerSettings.h"
 #include "VerseVM/VVMUniqueString.h"
 
 #include <atomic>
@@ -429,8 +430,9 @@ struct AUTORTFM_DISABLE FInterpreterProfilerReporter
 		AppendCountLine(Builder, UTF8TEXT("native calls"), Profiler.NativeCalls);
 		Builder.Appendf(UTF8TEXT("wall time: %.3f ms\n"), WallTimeMilliseconds);
 		Builder.Appendf(
-			UTF8TEXT("wall samples: %" UINT64_FMT " (1 ms target interval; scheduling can delay samples)\n"),
-			Report.TotalSamples);
+			UTF8TEXT("wall samples: %" UINT64_FMT " (%.3f ms mean target interval at exit; scheduling can delay samples)\n"),
+			Report.TotalSamples,
+			double(GetEffectiveSamplingProfilerSettings().IntervalMicroseconds) / 1000.0);
 		Builder.Append(UTF8TEXT("counts are exact; sample shares are estimates and include profiler overhead\n"));
 		Builder.Append(UTF8TEXT("unsampled work has unknown time; periodic work can bias sampling\n"));
 		Builder.Append(UTF8TEXT("sites use FilePath:Line Procedure@BytecodeOffset\n\n"));

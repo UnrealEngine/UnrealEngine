@@ -426,3 +426,72 @@ struct FTraceControlSetStatNamedEvents
 	UPROPERTY(EditAnywhere, Category = "Message")
 	bool bEnabled = false;
 };
+
+/** Capability listed in FTraceControlSettings by targets that handle FTraceControlSetVerseSampling and FTraceControlVerseSamplingPing. */
+inline constexpr const TCHAR* TraceControlVerseSamplingCapability = TEXT("VerseSampling");
+
+/**
+ * Set the interval and wait mode of the Verse sampling profiler. Answered with FTraceControlVerseSamplingStatus.
+ * Some transports send messages as untagged binary, so the layout must never change: add a new message instead.
+ */
+USTRUCT()
+struct FTraceControlSetVerseSampling
+{
+	GENERATED_USTRUCT_BODY()
+
+	/** Mean time between sample requests, before jitter, in microseconds. */
+	UPROPERTY(EditAnywhere, Category = "Message")
+	uint32 IntervalMicroseconds = 1000;
+
+	/** If the sampler should spin the end of each wait so requests land on time, keeping a core busy. */
+	UPROPERTY(EditAnywhere, Category = "Message")
+	bool bPreciseTiming = false;
+};
+
+/**
+ * Asks for the interval and wait mode the Verse sampling profiler applies, without changing them. Answered with
+ * FTraceControlVerseSamplingStatus. Like FTraceControlSetVerseSampling, the layout must never change.
+ */
+USTRUCT()
+struct FTraceControlVerseSamplingPing
+{
+	GENERATED_USTRUCT_BODY()
+};
+
+/**
+ * Response for FTraceControlSetVerseSampling and FTraceControlVerseSamplingPing: the settings the target applies, and the
+ * limits it applies requests under. Like FTraceControlSetVerseSampling, the layout must never change.
+ */
+USTRUCT()
+struct FTraceControlVerseSamplingStatus
+{
+	GENERATED_USTRUCT_BODY()
+
+	/** Mean time between sample requests, before jitter, in microseconds. */
+	UPROPERTY(EditAnywhere, Category = "Message")
+	uint32 IntervalMicroseconds = 0;
+
+	/** If the sampler spins the end of each wait. */
+	UPROPERTY(EditAnywhere, Category = "Message")
+	bool bPreciseTiming = false;
+
+	/** Shortest interval the target uses, whatever is requested, in microseconds. */
+	UPROPERTY(EditAnywhere, Category = "Message")
+	uint32 MinIntervalMicroseconds = 0;
+
+	/** If the target spins when asked for precise timing. */
+	UPROPERTY(EditAnywhere, Category = "Message")
+	bool bAllowPreciseTiming = false;
+
+	/** If this answers an FTraceControlSetVerseSampling, rather than an FTraceControlVerseSamplingPing. */
+	UPROPERTY(EditAnywhere, Category = "Message")
+	bool bAnswersSet = false;
+
+	/** The interval the answered FTraceControlSetVerseSampling asked for, in microseconds. */
+	UPROPERTY(EditAnywhere, Category = "Message")
+	uint32 RequestedIntervalMicroseconds = 0;
+
+	/** The precise timing the answered FTraceControlSetVerseSampling asked for. */
+	UPROPERTY(EditAnywhere, Category = "Message")
+	bool bRequestedPreciseTiming = false;
+};

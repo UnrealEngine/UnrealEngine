@@ -103,6 +103,14 @@ public:
 	virtual void SetStatNamedEventsEnabled(bool bEnabled) = 0;
 
 	/**
+	 * Set the interval and wait mode of the Verse sampling profiler. An instance listing the VerseSampling capability
+	 * answers with the settings it applies, reported in FTraceStatus::VerseSampling.
+	 * @param IntervalMicroseconds Mean time between sample requests, before jitter
+	 * @param bPreciseTiming If the sampler should spin the end of each wait so requests land on time, at the cost of CPU
+	 */
+	virtual void SetVerseSampling(uint32 IntervalMicroseconds, bool bPreciseTiming) = 0;
+
+	/**
 	 * Request update of the status.
 	 */
 	virtual void SendStatusUpdateRequest() = 0;
@@ -116,5 +124,11 @@ public:
 	 * Request update of setting state.
 	*/
 	virtual void SendSettingsUpdateRequest() = 0;
+
+	/**
+	 * Request the Verse sampling settings the instance applies, without changing them. An instance listing the
+	 * VerseSampling capability answers, reported in FTraceStatus::VerseSampling.
+	 */
+	virtual void SendVerseSamplingUpdateRequest() = 0;
 };
 

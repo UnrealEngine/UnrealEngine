@@ -94,6 +94,7 @@
 #include "VerseVM/VVMGlobalHeapPtr.h"
 #include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMSamplingProfiler.h"
+#include "VerseVM/VVMSamplingProfilerSettings.h"
 #include "VerseVM/VVMSocketDebugger.h"
 #include "VerseVM/VVMValue.h"
 #endif // WITH_VERSE_BPVM
@@ -9595,6 +9596,28 @@ AUTORTFM_DISABLE static void RunVerseTestScriptCmd(int32 ArgC, TCHAR* ArgV[])
             FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("SamplingProfilerTest_"), TEXT(".utrace")));
     }
 
+    // `-sample-interval-us=<N>` sets the sampler's mean interval and `-sample-precise` makes it spin to each deadline,
+    // also where verse.SamplingProfiler.AllowPreciseTiming is off by default (Linux).
+    static constexpr char SampleIntervalText[] = "-sample-interval-us=";
+    const uLang::CUTF8String* SampleIntervalOption = uLang::CommandLine::Get()._Switches.FindByPredicate(
+        [](const uLang::CUTF8String& Switch) { return Switch.ToStringView().StartsWith(SampleIntervalText); });
+    const bool bSamplePrecise = uLang::CommandLine::Get()._Switches.Contains("-sample-precise");
+    if (SampleIntervalOption || bSamplePrecise)
+    {
+        Verse::FSamplingProfilerSettings SamplerSettings = Verse::GetEffectiveSamplingProfilerSettings();
+        if (SampleIntervalOption)
+        {
+            SamplerSettings.IntervalMicroseconds = uint32(FMath::Max(
+                TCString<ANSICHAR>::Atoi(**SampleIntervalOption + (sizeof(SampleIntervalText) - 1)), 0));
+        }
+        if (bSamplePrecise)
+        {
+            Verse::CVarSamplingProfilerAllowPreciseTiming->Set(true, ECVF_SetByCode);
+        }
+        SamplerSettings.bPreciseTiming = bSamplePrecise;
+        Verse::SetSamplingProfilerSettings(SamplerSettings);
+    }
+
     GState.bSampleEnabled = bSample || bTestSamplingProfiler;
     if (GState.bSampleEnabled && !Verse::GetSamplingProfiler())
     {
@@ -9718,6 +9741,8 @@ AUTORTFM_DISABLE static void RunVerseTestScriptCmd(int32 ArgC, TCHAR* ArgV[])
                   "   [--func-list=\"Func1,Func2,...]\""
                   "   [--skip-module-top-level-trace]"
                   " [--sample[=<path-to-utrace>]]"
+                  "   [--sample-interval-us=<100..2000>]"
+                  "   [--sample-precise]"
                   " [--[enable|disable]-bytecode-regalloc]"
                   " [--uobject-probability=<value_from_0_to_1>]"
                   " [--uobject-leniency]"

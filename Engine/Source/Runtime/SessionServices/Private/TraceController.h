@@ -56,6 +56,7 @@ private:
 	void OnSettings(const FTraceControlSettings& Message, const TSharedRef<IMessageContext>& Context);
 	static void UpdateStatus(const FTraceControlStatus& Message, FTraceStatus& Status);
 	void OnSecureResponse(const FTraceControlSecureResponse& Message, const TSharedRef<IMessageContext>& Context);
+	void OnVerseSamplingStatus(const FTraceControlVerseSamplingStatus& Message, const TSharedRef<IMessageContext>& Context);
 
 private:
 	

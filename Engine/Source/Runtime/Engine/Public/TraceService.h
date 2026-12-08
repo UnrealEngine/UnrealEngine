@@ -32,6 +32,8 @@ private:
 	void OnScreenshot(const FTraceControlScreenshot& Message, const TSharedRef<IMessageContext>& Context);
 	void OnSetStatNamedEvents(const FTraceControlSetStatNamedEvents& Message, const TSharedRef<IMessageContext>& Context);
 	void OnSecure(const FTraceControlSecure& Message, const TSharedRef<IMessageContext>& Context);
+	void OnSetVerseSampling(const FTraceControlSetVerseSampling& Message, const TSharedRef<IMessageContext>& Context);
+	void OnVerseSamplingPing(const FTraceControlVerseSamplingPing& Message, const TSharedRef<IMessageContext>& Context);
 
 protected:
 	/**

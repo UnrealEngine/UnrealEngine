@@ -42,6 +42,15 @@ extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableVerseUnions;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableReactiveProgramming;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableFunctionReport;
 extern COREUOBJECT_API bool GAlwaysAllocateHeapFrames;
+extern COREUOBJECT_API TAutoConsoleVariable<int32> CVarSamplingProfilerIntervalUs;
+extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarSamplingProfilerPreciseTiming;
+extern COREUOBJECT_API TAutoConsoleVariable<int32> CVarSamplingProfilerMinIntervalUs;
+extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarSamplingProfilerAllowPreciseTiming;
+extern COREUOBJECT_API TAutoConsoleVariable<int32> CVarSamplingProfilerIntervalJitterPercent;
+extern COREUOBJECT_API TAutoConsoleVariable<int32> CVarSamplingProfilerSpinWindowUs;
+#if PLATFORM_LINUX
+extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarSamplingProfilerMinimizeTimerSlack;
+#endif
 #endif // WITH_VERSE_VM
 
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableMapRemoval;

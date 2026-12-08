@@ -51,6 +51,7 @@ FTraceControllerCommands::FTraceControllerCommands(const TSharedPtr<IMessageBus>
 	MessageEndpoint = FMessageEndpoint::Builder(EndpointName.ToString(), InMessageBus.ToSharedRef())
 		.ReceivingOnThread(ENamedThreads::GameThread)
 		.Handling<FTraceControlSecureResponse>(Controller, &FTraceController::OnSecureResponse)
+		.Handling<FTraceControlVerseSamplingStatus>(Controller, &FTraceController::OnVerseSamplingStatus)
 		.Handling<FTraceControlStatus>(Controller, &FTraceController::OnStatus)
 		.Handling<FTraceControlChannelsDesc>(Controller, &FTraceController::OnChannelsDesc)
 		.Handling<FTraceControlChannelsStatus>(Controller, &FTraceController::OnChannelsStatus)
@@ -154,6 +155,15 @@ void FTraceControllerCommands::SetStatNamedEventsEnabled(bool bEnabled)
 	MessageEndpoint->Send(Message, ServiceAddress);
 }
 
+void FTraceControllerCommands::SetVerseSampling(uint32 IntervalMicroseconds, bool bPreciseTiming)
+{
+	const auto Message = FMessageEndpoint::MakeMessage<FTraceControlSetVerseSampling>();
+	Message->IntervalMicroseconds = IntervalMicroseconds;
+	Message->bPreciseTiming = bPreciseTiming;
+
+	MessageEndpoint->Send(Message, ServiceAddress);
+}
+
 void FTraceControllerCommands::SendStatusUpdateRequest()
 {
 	const auto Message = FMessageEndpoint::MakeMessage<FTraceControlStatusPing>();
@@ -172,6 +182,13 @@ void FTraceControllerCommands::SendChannelUpdateRequest()
 void FTraceControllerCommands::SendSettingsUpdateRequest()
 {
 	const auto Message = FMessageEndpoint::MakeMessage<FTraceControlSettingsPing>();
+
+	MessageEndpoint->Send(Message, ServiceAddress);
+}
+
+void FTraceControllerCommands::SendVerseSamplingUpdateRequest()
+{
+	const auto Message = FMessageEndpoint::MakeMessage<FTraceControlVerseSamplingPing>();
 
 	MessageEndpoint->Send(Message, ServiceAddress);
 }

@@ -8,6 +8,7 @@
 #include "ITraceControllerCommands.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "Algo/Find.h"
 
 /**
@@ -24,7 +25,8 @@ struct FTraceStatus
 		Settings		= 1 << 1,
 		ChannelsDesc	= 1 << 2,
 		ChannelsStatus	= 1 << 3,
-		All				= Status|Settings|ChannelsDesc|ChannelsStatus
+		VerseSampling	= 1 << 4,
+		All				= Status|Settings|ChannelsDesc|ChannelsStatus|VerseSampling
 	};
 
 	enum class ETraceSystemStatus : uint8
@@ -102,7 +104,25 @@ struct FTraceStatus
 		/** Wasted space for important events cache */
 		uint32 CacheWaste;
 	};
-	
+
+	struct FVerseSampling
+	{
+		/** Mean time between sample requests, before jitter, in microseconds. */
+		uint32 IntervalMicroseconds = 0;
+		/** If the sampler spins the end of each wait. */
+		bool bPreciseTiming = false;
+		/** Shortest interval the instance uses, whatever is requested, in microseconds. */
+		uint32 MinIntervalMicroseconds = 0;
+		/** If the instance spins when asked for precise timing. */
+		bool bAllowPreciseTiming = false;
+		/** If this report answers SetVerseSampling, rather than SendVerseSamplingUpdateRequest. */
+		bool bAnswersSet = false;
+		/** The interval the answered SetVerseSampling asked for, in microseconds. */
+		uint32 RequestedIntervalMicroseconds = 0;
+		/** The precise timing the answered SetVerseSampling asked for. */
+		bool bRequestedPreciseTiming = false;
+	};
+
 	/** Session id of the process we're controlling */
 	FGuid SessionId;
 	/** Instance id of the process we're controlling */
@@ -121,6 +141,10 @@ struct FTraceStatus
 	FGuid TraceGuid;
 	/** Settings */
 	FSettings Settings;
+	/** If the instance has reported its settings, so Settings.Capabilities is known */
+	bool bHasSettings = false;
+	/** The Verse sampling settings the instance last reported applying; unset until it answers SetVerseSampling or SendVerseSamplingUpdateRequest */
+	TOptional<FVerseSampling> VerseSampling;
 	/** State of channels */
 	TMap<uint32, FChannel> Channels;
 	/** Stats */
@@ -129,6 +153,14 @@ struct FTraceStatus
 	FDateTime StatusTimestamp;
 	/** The status of the trace system. */
 	ETraceSystemStatus TraceSystemStatus;
+
+	bool HasCapability(FStringView Name) const
+	{
+		return Settings.Capabilities.ContainsByPredicate([Name](const FCapability& Capability)
+		{
+			return Name.Equals(Capability.Name, ESearchCase::IgnoreCase);
+		});
+	}
 
 	bool HasChannel(FStringView ChannelName) const
 	{

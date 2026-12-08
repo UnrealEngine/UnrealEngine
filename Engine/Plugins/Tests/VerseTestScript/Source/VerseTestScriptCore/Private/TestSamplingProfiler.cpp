@@ -8,6 +8,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Math/RandomStream.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -16,6 +17,7 @@
 #include "Trace/Analysis.h"
 #include "Trace/DataStream.h"
 #include "VerseVM/VVMSamplingProfiler.h"
+#include "VerseVM/VVMSamplingProfilerSettings.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSamplingProfilerTest, Log, All);
 
@@ -55,9 +57,18 @@ public:
         TArray<uint32> Callstack;
     };
 
+    struct FSamplerSettings
+    {
+        uint64 Cycles;
+        uint32 IntervalMicroseconds;
+        uint8 JitterPercent;
+        bool bPreciseTiming;
+    };
+
     TArray<FDeclaredString> DeclaredStrings;
     TArray<FBytecodeSample> BytecodeSamples;
     TArray<FNativeSample> NativeSamples;
+    TArray<FSamplerSettings> SamplerSettings;
     TMap<uint32, FString> StringIdToName;
     uint64 LastSampleCycles = 0;
 
@@ -71,6 +82,7 @@ private:
         RouteId_DeclareString,
         RouteId_BytecodeSample,
         RouteId_NativeSample,
+        RouteId_SamplerSettings,
     };
 };
 
@@ -80,6 +92,7 @@ void FSamplingProfilerTestAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Co
     Builder.RouteEvent(RouteId_DeclareString, "Verse", "DeclareString");
     Builder.RouteEvent(RouteId_BytecodeSample, "Verse", "BytecodeSample");
     Builder.RouteEvent(RouteId_NativeSample, "Verse", "NativeSample");
+    Builder.RouteEvent(RouteId_SamplerSettings, "Verse", "SamplerSettings");
 }
 
 bool FSamplingProfilerTestAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
@@ -124,6 +137,15 @@ bool FSamplingProfilerTestAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const 
         NativeSamples.Add(MoveTemp(Sample));
         break;
     }
+    case RouteId_SamplerSettings: {
+        FSamplerSettings Settings;
+        Settings.Cycles = EventData.GetValue<uint64>("Cycles");
+        Settings.IntervalMicroseconds = EventData.GetValue<uint32>("IntervalMicroseconds");
+        Settings.JitterPercent = EventData.GetValue<uint8>("JitterPercent");
+        Settings.bPreciseTiming = EventData.GetValue<uint8>("PreciseTiming") != 0;
+        SamplerSettings.Add(Settings);
+        break;
+    }
     }
     return true;
 }
@@ -154,8 +176,16 @@ static constexpr const TCHAR* NativeCallSampledAtReturn =
 static constexpr const TCHAR* LongNativeCallCovered =
     TEXT("Native call longer than the sampling interval: each sample accounts for nearly the whole call");
 static constexpr const TCHAR* SampleTimingMatchesClock =
-    TEXT("Sleep gap and running-since time are in the samples' clock: about a millisecond's sleep, runs start before "
-         "their samples");
+    TEXT("Sleep gap and running-since time are in the samples' clock: about one sampling interval's sleep, runs start "
+         "before their samples");
+static constexpr const TCHAR* SamplerSettingsTraced =
+    TEXT("Sampler settings are traced from the first sample on, matching the requested interval");
+static constexpr const TCHAR* JitteredIntervalsSpread =
+    TEXT("Jittered intervals stay within the jitter and spread across it");
+static constexpr const TCHAR* DeadlinesDriftFree =
+    TEXT("Sample deadlines keep to the schedule when on time and restart one interval after an overrun");
+static constexpr const TCHAR* RequestSpacingFollowsInterval =
+    TEXT("With precise timing, requests average one interval apart and spread across the jitter");
 static constexpr const TCHAR* DeclarationsCarryLocation =
     TEXT("Declarations of the test's functions carry a relative file path and a definition line");
 static constexpr const TCHAR* SameNamedMethodsHaveOwnIds =
@@ -225,6 +255,10 @@ static const TMap<FString, TSet<FString>>& GetTestGroups()
                   TestNames::NoNativeNextToSameName,
                   TestNames::NativeWithNamedParamsUnderCaller,
                   TestNames::NativesHaveNoFile,
+                  TestNames::SamplerSettingsTraced,
+                  TestNames::JitteredIntervalsSpread,
+                  TestNames::DeadlinesDriftFree,
+                  TestNames::RequestSpacingFollowsInterval,
               });
 
         return M;
@@ -234,35 +268,39 @@ static const TMap<FString, TSet<FString>>& GetTestGroups()
 
 // ===== Test Runner =====
 
+bool FSamplingProfilerTestRunner::ShouldRun(const TCHAR* Name) const
+{
+    if (Filter.IsEmpty())
+    {
+        return true;
+    }
+
+    const FString NameStr(Name);
+
+    bool bShouldRun = GetStructuralTests().Contains(NameStr);
+
+    if (!bShouldRun)
+    {
+        bShouldRun = (NameStr == Filter);
+    }
+
+    if (!bShouldRun)
+    {
+        if (const TSet<FString>* Group = GetTestGroups().Find(Filter))
+        {
+            bShouldRun = Group->Contains(NameStr);
+        }
+    }
+
+    return bShouldRun;
+}
+
 void FSamplingProfilerTestRunner::Test(const TCHAR* Name, TFunctionRef<bool(FString& OutDetail)> Func)
 {
-    if (!Filter.IsEmpty())
+    if (!ShouldRun(Name))
     {
-        const FString NameStr(Name);
-
-        // Structural tests always run regardless of filter.
-        bool bShouldRun = GetStructuralTests().Contains(NameStr);
-
-        // Exact name match.
-        if (!bShouldRun)
-        {
-            bShouldRun = (NameStr == Filter);
-        }
-
-        // Group keyword match.
-        if (!bShouldRun)
-        {
-            if (const TSet<FString>* Group = GetTestGroups().Find(Filter))
-            {
-                bShouldRun = Group->Contains(NameStr);
-            }
-        }
-
-        if (!bShouldRun)
-        {
-            ++Skipped;
-            return;
-        }
+        ++Skipped;
+        return;
     }
 
     FString Detail;
@@ -286,6 +324,15 @@ void FSamplingProfilerTestRunner::Test(const TCHAR* Name, TFunctionRef<bool(FStr
                 *Detail);
         ++Failed;
     }
+}
+
+void FSamplingProfilerTestRunner::Skip(const TCHAR* Name, const TCHAR* Reason)
+{
+    if (ShouldRun(Name))
+    {
+        UE_LOGF(LogSamplingProfilerTest, Display, "  SKIP: %ls - %ls", Name, Reason);
+    }
+    ++Skipped;
 }
 
 int32 FSamplingProfilerTestRunner::Summarize()
@@ -701,10 +748,172 @@ int32 FSamplingProfilerTestRunner::VerifySamplingProfilerTrace(const FString& Tr
         }
         SleepMicroseconds.Sort();
         const double MedianSleepMicroseconds = SleepMicroseconds[SleepMicroseconds.Num() / 2];
-        Detail = FString::Printf(TEXT("Median sleep %.0f us over %d samples, %d samples with a bad running-since time"),
-                                 MedianSleepMicroseconds, SleepMicroseconds.Num(), BadRunningSince);
-        return BadRunningSince == 0 && MedianSleepMicroseconds >= 500.0 && MedianSleepMicroseconds <= 20'000.0;
+
+        // A sleep gap is the interval less the previous pass, so wide bounds still catch a unit mistake. With precise
+        // timing a gap can't exceed about one jittered interval, which also catches an interval that was ignored.
+        const bool bHasSettings = Analyzer.SamplerSettings.Num() > 0;
+        const double IntervalMicroseconds = bHasSettings ? double(Analyzer.SamplerSettings[0].IntervalMicroseconds) : 1000.0;
+        const bool bPreciseTiming = bHasSettings && Analyzer.SamplerSettings[0].bPreciseTiming;
+        const double MaxMedianMicroseconds =
+            bPreciseTiming ? 1.5 * IntervalMicroseconds : 20.0 * IntervalMicroseconds + 10'000.0;
+        Detail = FString::Printf(
+            TEXT("Median sleep %.0f us over %d samples at a %.0f us interval%s, %d samples with a bad running-since time"),
+            MedianSleepMicroseconds,
+            SleepMicroseconds.Num(),
+            IntervalMicroseconds,
+            bPreciseTiming ? TEXT(" with precise timing") : TEXT(""),
+            BadRunningSince);
+        return BadRunningSince == 0 && MedianSleepMicroseconds >= IntervalMicroseconds / 4.0 &&
+               MedianSleepMicroseconds <= MaxMedianMicroseconds;
     });
+
+    Runner.Test(TestNames::SamplerSettingsTraced, [&Analyzer](FString& Detail) {
+        if (Analyzer.SamplerSettings.Num() == 0)
+        {
+            Detail = TEXT("No sampler settings traced");
+            return false;
+        }
+
+        uint64 FirstSampleCycles = MAX_uint64;
+        for (const FSamplingProfilerTestAnalyzer::FBytecodeSample& S : Analyzer.BytecodeSamples)
+        {
+            FirstSampleCycles = FMath::Min(FirstSampleCycles, S.Cycles);
+        }
+        for (const FNativeSample& S : Analyzer.NativeSamples)
+        {
+            FirstSampleCycles = FMath::Min(FirstSampleCycles, S.Cycles);
+        }
+
+        const FSamplingProfilerTestAnalyzer::FSamplerSettings& First = Analyzer.SamplerSettings[0];
+        const Verse::FSamplingProfilerSettings Requested = Verse::GetEffectiveSamplingProfilerSettings();
+        Detail = FString::Printf(TEXT("%d settings events; first: %u us, %u%% jitter, precise %d; requested %u us, precise %d"),
+                                 Analyzer.SamplerSettings.Num(),
+                                 First.IntervalMicroseconds,
+                                 uint32(First.JitterPercent),
+                                 int32(First.bPreciseTiming),
+                                 Requested.IntervalMicroseconds,
+                                 int32(Requested.bPreciseTiming));
+        return First.Cycles <= FirstSampleCycles && First.IntervalMicroseconds == Requested.IntervalMicroseconds &&
+               First.bPreciseTiming == Requested.bPreciseTiming && First.JitterPercent == 10;
+    });
+
+    Runner.Test(TestNames::JitteredIntervalsSpread, [](FString& Detail) {
+        FRandomStream Stream(1234);
+        constexpr int32 NumIntervals = 10'000;
+        uint32 MinInterval = MAX_uint32;
+        uint32 MaxInterval = 0;
+        double SumIntervals = 0.0;
+        for (int32 Index = 0; Index < NumIntervals; ++Index)
+        {
+            const uint32 Interval = Verse::SelectJitteredSamplingIntervalMicroseconds(1000, 10, Stream);
+            MinInterval = FMath::Min(MinInterval, Interval);
+            MaxInterval = FMath::Max(MaxInterval, Interval);
+            SumIntervals += double(Interval);
+        }
+        const double MeanInterval = SumIntervals / double(NumIntervals);
+
+        uint32 MinShortInterval = MAX_uint32;
+        uint32 MaxShortInterval = 0;
+        for (int32 Index = 0; Index < NumIntervals; ++Index)
+        {
+            const uint32 Interval = Verse::SelectJitteredSamplingIntervalMicroseconds(100, 10, Stream);
+            MinShortInterval = FMath::Min(MinShortInterval, Interval);
+            MaxShortInterval = FMath::Max(MaxShortInterval, Interval);
+        }
+
+        const bool bNoJitterIsExact = Verse::SelectJitteredSamplingIntervalMicroseconds(1000, 0, Stream) == 1000;
+        Detail = FString::Printf(TEXT("1000 us: %u..%u, mean %.1f; 100 us: %u..%u; no jitter exact %d"),
+                                 MinInterval, MaxInterval, MeanInterval, MinShortInterval, MaxShortInterval,
+                                 int32(bNoJitterIsExact));
+        return MinInterval >= 900 && MaxInterval <= 1100 && MinInterval <= 920 && MaxInterval >= 1080 &&
+               FMath::Abs(MeanInterval - 1000.0) <= 5.0 && MinShortInterval >= 90 && MaxShortInterval <= 110 &&
+               bNoJitterIsExact;
+    });
+
+    Runner.Test(TestNames::DeadlinesDriftFree, [](FString& Detail) {
+        constexpr uint64 Interval = 100;
+
+        // On time, each deadline is exactly one interval after the last, however late within it the pass ended.
+        uint64 Deadline = 1000;
+        bool bOnTimeDriftFree = true;
+        for (uint64 Step = 1; Step <= 50; ++Step)
+        {
+            Deadline = Verse::ComputeNextSampleDeadline(Deadline, Deadline + Interval - 1, Interval);
+            bOnTimeDriftFree &= Deadline == 1000 + Step * Interval;
+        }
+
+        const bool bOverrunRestarts = Verse::ComputeNextSampleDeadline(1000, 5000, Interval) == 5100;
+        const bool bAtDeadlineRestarts = Verse::ComputeNextSampleDeadline(1000, 1100, Interval) == 1200;
+        const bool bResumeStartsOneIntervalLater = Verse::ComputeNextSampleDeadline(7000, 7000, Interval) == 7100;
+        Detail = FString::Printf(TEXT("on time %d, overrun %d, at deadline %d, resume %d"),
+                                 int32(bOnTimeDriftFree), int32(bOverrunRestarts), int32(bAtDeadlineRestarts),
+                                 int32(bResumeStartsOneIntervalLater));
+        return bOnTimeDriftFree && bOverrunRestarts && bAtDeadlineRestarts && bResumeStartsOneIntervalLater;
+    });
+
+    // Checks the loop end to end, where the two tests above only check its helpers: deadlines that drifted by the pass
+    // time would raise the mean, and a missing jitter would leave the spacing flat.
+    if (Analyzer.SamplerSettings.Num() == 0 || !Analyzer.SamplerSettings[0].bPreciseTiming)
+    {
+        // A sleep-only wait wakes late by a varying amount, so only a precise run holds the schedule checked here.
+        Runner.Skip(TestNames::RequestSpacingFollowsInterval, TEXT("needs a run with --sample-precise"));
+    }
+    else
+    {
+        Runner.Test(TestNames::RequestSpacingFollowsInterval, [&Analyzer, &ToMicroseconds](FString& Detail) {
+            const double IntervalMicroseconds = double(Analyzer.SamplerSettings[0].IntervalMicroseconds);
+            const double JitterPercent = double(Analyzer.SamplerSettings[0].JitterPercent);
+
+            TArray<uint64> RequestedCycles;
+            for (const FSamplingProfilerTestAnalyzer::FBytecodeSample& S : Analyzer.BytecodeSamples)
+            {
+                if (S.SleepGap > 0)
+                {
+                    RequestedCycles.Add(S.Cycles);
+                }
+            }
+            for (const FNativeSample& S : Analyzer.NativeSamples)
+            {
+                if (S.SleepGap > 0)
+                {
+                    RequestedCycles.Add(S.Cycles);
+                }
+            }
+            RequestedCycles.Sort();
+
+            // Gaps across an overrun (a long native call) or an idle VM aren't on the schedule.
+            TArray<double> GapsMicroseconds;
+            for (int32 Index = 1; Index < RequestedCycles.Num(); ++Index)
+            {
+                const double GapMicroseconds = ToMicroseconds(RequestedCycles[Index] - RequestedCycles[Index - 1]);
+                if (GapMicroseconds > 0.5 * IntervalMicroseconds && GapMicroseconds < 1.5 * IntervalMicroseconds)
+                {
+                    GapsMicroseconds.Add(GapMicroseconds);
+                }
+            }
+            if (GapsMicroseconds.Num() < 50)
+            {
+                Detail = FString::Printf(TEXT("Only %d gaps on schedule"), GapsMicroseconds.Num());
+                return false;
+            }
+
+            double SumMicroseconds = 0.0;
+            for (const double Gap : GapsMicroseconds)
+            {
+                SumMicroseconds += Gap;
+            }
+            const double MeanMicroseconds = SumMicroseconds / double(GapsMicroseconds.Num());
+            GapsMicroseconds.Sort();
+            const double SpreadMicroseconds = GapsMicroseconds[GapsMicroseconds.Num() * 95 / 100] - GapsMicroseconds[GapsMicroseconds.Num() * 5 / 100];
+
+            // Uniform jitter of +/-J% puts the 5th to 95th percentile 1.8 * J% of the interval apart.
+            const double MinSpreadMicroseconds = 0.6 * JitterPercent / 100.0 * IntervalMicroseconds;
+            Detail = FString::Printf(TEXT("%d gaps, mean %.1f us, p5..p95 spread %.1f us at a %.0f us interval with %.0f%% jitter"),
+                                     GapsMicroseconds.Num(), MeanMicroseconds, SpreadMicroseconds, IntervalMicroseconds, JitterPercent);
+            return FMath::Abs(MeanMicroseconds - IntervalMicroseconds) <= 0.05 * IntervalMicroseconds &&
+                   SpreadMicroseconds >= MinSpreadMicroseconds;
+        });
+    }
 
     Runner.Test(TestNames::DeclarationsCarryLocation, [&Analyzer](FString& Detail) {
         int32 Checked = 0;

@@ -241,6 +241,7 @@ void FTraceController::OnSettings(const FTraceControlSettings& Message, const TS
 			Settings.bUseImportantCache = Message.bUseImportantCache;
 			Settings.bUseWorkerThread = Message.bUseWorkerThread;
 			Settings.TailSizeBytes = Message.TailSizeBytes;
+			Settings.Capabilities.Reset();
 			Algo::Transform(Message.Capabilities, Settings.Capabilities, [](const FTraceCapability& In) {
 					return FTraceStatus::FCapability { In.Name };
 			});
@@ -250,6 +251,8 @@ void FTraceController::OnSettings(const FTraceControlSettings& Message, const TS
 			{
 				Settings.ChannelPresets.Add(FTraceStatus::FChannelPreset(Preset.Name, Preset.ChannelList, Preset.bIsReadOnly));
 			}
+
+			Status.bHasSettings = true;
 		}
 	}
 
@@ -293,6 +296,36 @@ void FTraceController::OnSecureResponse(const FTraceControlSecureResponse& Messa
 	SecureResponse.Broadcast(Instance->Status, Connection);
 }
 
+void FTraceController::OnVerseSamplingStatus(const FTraceControlVerseSamplingStatus& Message, const TSharedRef<IMessageContext>& Context)
+{
+	check(IsInGameThread());
+
+	TSharedPtr<FTracingInstance> Instance;
+	{
+		FWriteScopeLock _(InstancesLock);
+
+		if (const TSharedRef<FTracingInstance>* Found = Instances.Find(Context->GetSender()))
+		{
+			Instance = *Found;
+			Instance->LastMessageTimestamp = FDateTime::Now();
+
+			FTraceStatus::FVerseSampling& VerseSampling = Instance->Status.VerseSampling.Emplace();
+			VerseSampling.IntervalMicroseconds = Message.IntervalMicroseconds;
+			VerseSampling.bPreciseTiming = Message.bPreciseTiming;
+			VerseSampling.MinIntervalMicroseconds = Message.MinIntervalMicroseconds;
+			VerseSampling.bAllowPreciseTiming = Message.bAllowPreciseTiming;
+			VerseSampling.bAnswersSet = Message.bAnswersSet;
+			VerseSampling.RequestedIntervalMicroseconds = Message.RequestedIntervalMicroseconds;
+			VerseSampling.bRequestedPreciseTiming = Message.bRequestedPreciseTiming;
+		}
+	}
+
+	if (Instance.IsValid())
+	{
+		StatusReceivedEvent.Broadcast(Instance->Status, FTraceStatus::EUpdateType::VerseSampling, Instance->Commands);
+	}
+}
+
 bool FTraceController::HasAvailableInstance(const FGuid& InstanceId)
 {
 	return InstanceToAddress.Contains(InstanceId);
@@ -318,13 +351,7 @@ bool FTraceController::HasCapability(FGuid InstanceId, FStringView Name)
 	{
 		if (const TSharedRef<FTracingInstance>* Instance = Instances.Find(*InstanceAddress))
 		{
-			for (const auto& Capability : (*Instance)->Status.Settings.Capabilities)
-			{
-				if (Name.Equals(Capability.Name, ESearchCase::IgnoreCase))
-				{
-					return true;
-				}
-			}
+			return (*Instance)->Status.HasCapability(Name);
 		}
 	}
 	return false;

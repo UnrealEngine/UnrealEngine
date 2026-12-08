@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VerseVM/VVMCVars.h"
+#include "VerseVM/VVMSamplingProfilerSettings.h"
 
 namespace Verse
 {
@@ -55,6 +56,16 @@ TAutoConsoleVariable<bool> CVarEnableFunctionReport(TEXT("verse.EnableFunctionRe
 // Set this before any Verse code runs: a VHeapFrame must not be called from a VStackFrame.
 bool GAlwaysAllocateHeapFrames = false;
 static FAutoConsoleVariableRef CVarAlwaysAllocateHeapFrames(TEXT("verse.AlwaysAllocateHeapFrames"), GAlwaysAllocateHeapFrames, TEXT("When true, every Verse call allocates its frame on the GC heap instead of the Verse stack. Set it before any Verse code runs."), ECVF_Default);
+
+TAutoConsoleVariable<int32> CVarSamplingProfilerIntervalUs(TEXT("verse.SamplingProfiler.IntervalUs"), static_cast<int32>(SamplingProfilerDefaultIntervalMicroseconds), TEXT("Mean time between Verse sampling profiler requests, in microseconds, before jitter. The sampler clamps it to 100..2000 and to verse.SamplingProfiler.MinIntervalUs."), ECVF_Default);
+TAutoConsoleVariable<bool> CVarSamplingProfilerPreciseTiming(TEXT("verse.SamplingProfiler.PreciseTiming"), false, TEXT("When true, the Verse sampling profiler spins the last verse.SamplingProfiler.SpinWindowUs before each request so requests land on their deadline. Keeps a core busy while sampling."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarSamplingProfilerMinIntervalUs(TEXT("verse.SamplingProfiler.MinIntervalUs"), static_cast<int32>(SamplingProfilerMinIntervalMicroseconds), TEXT("Shortest interval the Verse sampling profiler uses, in microseconds, whatever is requested. Clamped to 100..2000."), ECVF_Default);
+TAutoConsoleVariable<bool> CVarSamplingProfilerAllowPreciseTiming(TEXT("verse.SamplingProfiler.AllowPreciseTiming"), !PLATFORM_LINUX, TEXT("When false, the Verse sampling profiler never spins, even when verse.SamplingProfiler.PreciseTiming asks it to. False by default on Linux."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarSamplingProfilerIntervalJitterPercent(TEXT("verse.SamplingProfiler.IntervalJitterPercent"), 10, TEXT("Each Verse sampling profiler interval is drawn uniformly within this percentage either side of verse.SamplingProfiler.IntervalUs. 0..50."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarSamplingProfilerSpinWindowUs(TEXT("verse.SamplingProfiler.SpinWindowUs"), PLATFORM_WINDOWS ? 500 : 150, TEXT("With verse.SamplingProfiler.PreciseTiming, how long before each request the Verse sampling profiler stops sleeping and spins, in microseconds. Must cover how late a sleep wakes. Waits shorter than the window spin throughout."), ECVF_Default);
+#if PLATFORM_LINUX
+TAutoConsoleVariable<bool> CVarSamplingProfilerMinimizeTimerSlack(TEXT("verse.SamplingProfiler.MinimizeTimerSlack"), false, TEXT("When true, the Verse sampling profiler's thread sets its Linux timer slack to 1 ns, so its waits end on their due time instead of up to 50 us later. Applied before the next request."), ECVF_Default);
+#endif
 
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
 
