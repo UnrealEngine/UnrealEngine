@@ -21,6 +21,10 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
+#include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
+#include "Evaluation/MovieSceneSequenceHierarchy.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/IsSavingPackageIgnoreScope.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UObjectGlobals.h"
 #include "Channels/MovieSceneChannel.h"
@@ -51,6 +55,32 @@
 namespace
 {
 	static TWeakPtr<ISequencer> CurrentSequencer;
+
+	/**
+	 * The sub-section of SequenceID in the hierarchy Sequencer last compiled, as FSequencer::FindSubSection finds it but
+	 * without compiling the root sequence first. Finds only objects that are already loaded, so it is safe during a save:
+	 * the parent comes from the hierarchy's cached sequence, since FMovieSceneSubSequenceData::GetSequence can load it.
+	 */
+	UMovieSceneSubSection* FindCompiledSubSection(const FMovieSceneRootEvaluationTemplateInstance& Template, const FMovieSceneSequenceHierarchy* Hierarchy, FMovieSceneSequenceID SequenceID)
+	{
+		const FMovieSceneSequenceHierarchyNode* SequenceNode = Hierarchy ? Hierarchy->FindNode(SequenceID) : nullptr;
+		const FMovieSceneSubSequenceData* SubData = Hierarchy ? Hierarchy->FindSubData(SequenceID) : nullptr;
+		if (!SequenceNode || !SubData)
+		{
+			return nullptr;
+		}
+		const FMovieSceneSubSequenceData* ParentData = SequenceNode->ParentID == MovieSceneSequenceID::Root ? nullptr : Hierarchy->FindSubData(SequenceNode->ParentID);
+		const UMovieSceneSequence* ParentSequence = SequenceNode->ParentID == MovieSceneSequenceID::Root
+			? Template.GetRootSequence()
+			: (ParentData ? ParentData->GetLoadedSequence() : nullptr);
+		UMovieScene* ParentMovieScene = ParentSequence ? ParentSequence->GetMovieScene() : nullptr;
+		if (!ParentMovieScene)
+		{
+			return nullptr;
+		}
+		UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
+		return FindObject<UMovieSceneSubSection>(ParentMovieScene, *SubData->SectionPath.ToString());
+	}
 }
 
 using UE::LevelSequenceEditor::Private::RaiseScriptingError;
@@ -161,14 +191,26 @@ TArray<UMovieSceneSubSection*> ULevelSequenceEditorBlueprintLibrary::GetSubSeque
 	
 	if (CurrentSequencer.IsValid())
 	{
-		const TArray<FMovieSceneSequenceID>& Hierarchy = CurrentSequencer.Pin()->GetSubSequenceHierarchy();
+		const TSharedPtr<ISequencer> Sequencer = CurrentSequencer.Pin();
+		const TArray<FMovieSceneSequenceID>& Hierarchy = Sequencer->GetSubSequenceHierarchy();
+
+		// FindSubSection compiles the root sequence first, which must not run during a package save, so a save reads the
+		// hierarchy Sequencer last compiled instead. Nothing helps while garbage collection holds the object hash lock.
+		const bool bReadCompiledHierarchy = !UE::IsFindObjectAllowed();
+		if (bReadCompiledHierarchy && IsGarbageCollectingAndLockingUObjectHashTables())
+		{
+			RaiseScriptingError(TEXT("The sub-sequence hierarchy cannot be read while garbage collection is running; retry when it finishes."));
+			return SectionsHierarchy;
+		}
+		const FMovieSceneRootEvaluationTemplateInstance& Template = Sequencer->GetEvaluationTemplate();
+		const FMovieSceneSequenceHierarchy* CompiledHierarchy = Template.GetHierarchy();
 
 		for (const FMovieSceneSequenceID Item : Hierarchy)
 		{
 			if (Item != MovieSceneSequenceID::Root)
 			{
 				// We return the whole hierarchy anyways, leaving it to the user to check for invalid pointers.
-				SectionsHierarchy.Add(CurrentSequencer.Pin()->FindSubSection(Item));
+				SectionsHierarchy.Add(bReadCompiledHierarchy ? FindCompiledSubSection(Template, CompiledHierarchy, Item) : Sequencer->FindSubSection(Item));
 			}
 		}
 	}

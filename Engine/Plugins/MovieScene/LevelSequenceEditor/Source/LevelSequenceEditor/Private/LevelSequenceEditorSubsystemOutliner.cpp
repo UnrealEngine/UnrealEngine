@@ -94,6 +94,13 @@ namespace UE::LevelSequenceEditor::OutlinerTools::Private
 
 	bool GetContext(FContext& Context, bool bRequireWritable = false)
 	{
+		// Node labels come from every outliner extension, including track editors in other plugins that can find or load
+		// objects, and the writable tools would modify a movie scene its package may be saving.
+		if (!UE::IsFindObjectAllowed())
+		{
+			RaiseScriptingError(TEXT("The Sequencer outliner cannot be used while a package is saving or garbage collection is running; retry when it finishes."));
+			return false;
+		}
 		const TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer();
 		if (!Sequencer || !Sequencer->GetRootMovieSceneSequence() || !Sequencer->GetFocusedMovieSceneSequence())
 		{

@@ -50,6 +50,7 @@
 #include "SequencerSettings.h"
 #include "SequencerUtilities.h"
 #include "Tasks/Task.h"
+#include "Tests/ScopedFakePackageSave.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
@@ -2532,6 +2533,86 @@ bool FLevelSequenceEditorToolsToHideTests::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("A restricted host hides %s"), *Name.ToString()), Hidden.Contains(Name));
 		TestNotNull(FString::Printf(TEXT("%s names a subsystem function"), *Name.ToString()), Subsystem->FindFunction(Name));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorPackageSaveTests,
+	"AI.Sequencer.LevelSequenceEditorTools.ScriptErrors.PackageSave",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FLevelSequenceEditorPackageSaveTests::RunTest(const FString& Parameters)
+{
+	using namespace UE::LevelSequenceEditor::Tests;
+	ULevelSequenceEditorSubsystem* const Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Level sequence editor subsystem"), Subsystem))
+	{
+		return false;
+	}
+	FOpenSequenceFixture Fixture;
+	if (!TestTrue(TEXT("The fixture sequence is open in Sequencer"), Fixture.IsOpen()))
+	{
+		return false;
+	}
+	const TSharedPtr<ISequencer> Sequencer = Fixture.Sequencer.Pin();
+	const FGuid RootGuid = Fixture.Sequence->GetMovieScene()->AddPossessable(TEXT("RootBinding"), ACameraActor::StaticClass());
+	const FMovieSceneBindingProxy RootBinding(RootGuid, Fixture.Sequence.Get());
+	// The hierarchy is compiled before the save, as it is once Sequencer has evaluated the open sequence.
+	Sequencer->ForceEvaluate();
+
+	FScriptCall NodesBeforeSave(Subsystem, TEXT("GetOutlinerNodes"));
+	TestTrue(TEXT("The outliner is listed outside a package save"), NodesBeforeSave.CallAndCaptureErrors().IsEmpty());
+	const TArray<FLevelSequenceOutlinerNodeHandle> NodeHandles = NodesBeforeSave.Param<TArray<FLevelSequenceOutlinerNodeHandle>>(TEXT("ReturnValue"));
+	if (!TestFalse(TEXT("The outliner lists the fixture's nodes"), NodeHandles.IsEmpty()))
+	{
+		return false;
+	}
+
+	// GetSubSequenceHierarchy lists the path to the focused sequence; focusing recompiles the hierarchy.
+	Sequencer->FocusSequenceInstance(*Fixture.SubSection);
+	Sequencer->ForceEvaluate();
+
+	const UE::Automation::FScopedFakePackageSave FakeSave(Fixture.Package.Get());
+
+	FScriptCall Hierarchy(GetLibrary(), TEXT("GetSubSequenceHierarchy"));
+	TestTrue(TEXT("GetSubSequenceHierarchy reads the compiled hierarchy during a package save without an error"),
+		Hierarchy.CallAndCaptureErrors().IsEmpty());
+	const TArray<UMovieSceneSubSection*> Sections = Hierarchy.Param<TArray<UMovieSceneSubSection*>>(TEXT("ReturnValue"));
+	TestTrue(TEXT("GetSubSequenceHierarchy finds the loaded sub-section during a package save"),
+		Sections.Num() == 1 && Sections[0] == Fixture.SubSection);
+
+	FScriptCall Nodes(Subsystem, TEXT("GetOutlinerNodes"));
+	TestTrue(TEXT("GetOutlinerNodes refuses during a package save"),
+		Nodes.CallAndCaptureErrors().Contains(TEXT("cannot be used while a package is saving")));
+	TestTrue(TEXT("A refused GetOutlinerNodes returns no nodes"),
+		Nodes.Param<TArray<FLevelSequenceOutlinerNodeHandle>>(TEXT("ReturnValue")).IsEmpty());
+
+	FScriptCall Label(Subsystem, TEXT("GetNodeLabel"));
+	Label.Param<FLevelSequenceOutlinerNodeHandle>(TEXT("Node")) = NodeHandles[0];
+	TestTrue(TEXT("GetNodeLabel refuses during a package save"),
+		Label.CallAndCaptureErrors().Contains(TEXT("cannot be used while a package is saving")));
+	TestTrue(TEXT("A refused GetNodeLabel returns no label"), Label.Param<FString>(TEXT("ReturnValue")).IsEmpty());
+
+	FScriptCall Expand(Subsystem, TEXT("SetNodeExpanded"));
+	Expand.Param<TArray<FLevelSequenceOutlinerNodeHandle>>(TEXT("Nodes")) = { NodeHandles[0] };
+	Expand.Param<bool>(TEXT("bExpanded")) = true;
+	TestTrue(TEXT("SetNodeExpanded refuses during a package save"),
+		Expand.CallAndCaptureErrors().Contains(TEXT("cannot be used while a package is saving")));
+
+	FScriptCall Resolve(Subsystem, TEXT("GetBoundObjectsForBinding"));
+	Resolve.Param<FMovieSceneBindingProxy>(TEXT("Binding")) = RootBinding;
+	TestTrue(TEXT("GetBoundObjectsForBinding refuses during a package save"),
+		Resolve.CallAndCaptureErrors().Contains(TEXT("cannot be resolved while a package is saving")));
+	TestTrue(TEXT("A refused GetBoundObjectsForBinding returns no objects"), Resolve.Param<TArray<UObject*>>(TEXT("ReturnValue")).IsEmpty());
+
+	FScriptCall Camera(Subsystem, TEXT("IsCameraBindingLockedToViewport"));
+	Camera.Param<FMovieSceneBindingProxy>(TEXT("Binding")) = RootBinding;
+	TestTrue(TEXT("IsCameraBindingLockedToViewport refuses during a package save"),
+		Camera.CallAndCaptureErrors().Contains(TEXT("camera binding cannot be resolved while a package is saving")));
+
+	FScriptCall Keys(Subsystem, TEXT("GetCurveEditorSelectedKeys"));
+	TestTrue(TEXT("GetCurveEditorSelectedKeys refuses during a package save"),
+		Keys.CallAndCaptureErrors().Contains(TEXT("Curve editor keys cannot be read while a package is saving")));
+	TestTrue(TEXT("A refused GetCurveEditorSelectedKeys returns no keys"), Keys.Param<TArray<int32>>(TEXT("ReturnValue")).IsEmpty());
 	return true;
 }
 

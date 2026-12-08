@@ -1222,6 +1222,12 @@ TArray<FSequencerChannelProxy> ULevelSequenceEditorSubsystem::GetCurveEditorChan
 
 TArray<int32> ULevelSequenceEditorSubsystem::GetCurveEditorSelectedKeys(const FSequencerChannelProxy& Channel)
 {
+	// Reading keys can rebuild an invalidated channel proxy, which creates channels and resolves their handles.
+	if (!UE::IsFindObjectAllowed())
+	{
+		RaiseScriptingError(TEXT("Curve editor keys cannot be read while a package is saving or garbage collection is running; retry when it finishes."));
+		return TArray<int32>();
+	}
 	USequencerCurveEditorObject* CurveEditor = GetActiveCurveEditorOrReport(TEXT("GetCurveEditorSelectedKeys"));
 	return CurveEditor ? CurveEditor->GetSelectedKeys(Channel) : TArray<int32>();
 }
@@ -2977,6 +2983,13 @@ namespace
 			return false;
 		}
 
+		// A binding whose cache entry is missing or stale is resolved again, which finds and can spawn objects.
+		if (!UE::IsFindObjectAllowed())
+		{
+			RaiseScriptingError(FString::Printf(TEXT("%s cannot be resolved while a package is saving or garbage collection is running; retry when it finishes."), InSubject));
+			return false;
+		}
+
 		UMovieSceneSequence* const Focused = InSequencer->GetFocusedMovieSceneSequence();
 		const FMovieSceneObjectBindingID BindingID = InBinding.Sequence == Focused
 			? UMovieSceneSequenceExtensions::GetBindingID(Focused, InBinding)
@@ -3074,6 +3087,13 @@ bool ULevelSequenceEditorSubsystem::IsCameraBindingLockedToViewport(const FMovie
 	if (!Sequencer.IsValid())
 	{
 		RaiseScriptingError(TEXT("No level sequence is open in Sequencer"));
+		return false;
+	}
+
+	// Finding the camera resolves the binding again, which finds and can spawn objects, and looks for its counterpart in the other world.
+	if (!UE::IsFindObjectAllowed())
+	{
+		RaiseScriptingError(TEXT("The camera binding cannot be resolved while a package is saving or garbage collection is running; retry when it finishes."));
 		return false;
 	}
 
