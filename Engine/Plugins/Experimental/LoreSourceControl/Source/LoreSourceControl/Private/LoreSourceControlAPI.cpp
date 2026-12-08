@@ -4139,7 +4139,8 @@ bool RunBranchMergeStartImpl(
 	TArray<uint64>& OutSizes,
 	FString& OutMergedRevisionId,
 	FString& OutStagedRevisionId,
-	bool& bOutHasConflicts)
+	bool& bOutHasConflicts,
+	bool& bOutHasLinkConflicts)
 {
 	using namespace Helpers;
 
@@ -4149,12 +4150,13 @@ bool RunBranchMergeStartImpl(
 	FString StagedRevisionId;
 
 	bool bHasConflicts = false;
+	bool bHasLinkConflicts = false;
 
 	FBranchProgress Progress;
 
 	FIncidentalCaches Caches;
 
-	const auto Handler = [&InRepositoryRoot, &OutFiles, &OutSizes, &MergedRevisionId, &MergedRevisionNumber, &StagedRevisionId, &bHasConflicts, &Progress, &Caches](FLoreEventView Event, uint64 UserContext)
+	const auto Handler = [&InRepositoryRoot, &OutFiles, &OutSizes, &MergedRevisionId, &MergedRevisionNumber, &StagedRevisionId, &bHasConflicts, &bHasLinkConflicts, &Progress, &Caches](FLoreEventView Event, uint64 UserContext)
 	{
 		Caches.Capture(Event);
 		Progress.Handle(Event);
@@ -4180,7 +4182,11 @@ bool RunBranchMergeStartImpl(
 		{
 			StagedRevisionId = EndEvent.GetSignature().ToString();
 
-			bHasConflicts = EndEvent.HasConflicts();
+			bHasConflicts |= EndEvent.HasConflicts();
+		}
+		else if (Event.AsBranchMergeLinkPinConflict())
+		{
+			bHasLinkConflicts = true;
 		}
 	};
 
@@ -4218,6 +4224,7 @@ bool RunBranchMergeStartImpl(
 	OutMergedRevisionId = MergedRevisionId;
 	OutStagedRevisionId = StagedRevisionId;
 	bOutHasConflicts = bHasConflicts;
+	bOutHasLinkConflicts = bHasLinkConflicts;
 	return true;
 }
 
@@ -4252,12 +4259,13 @@ bool RunBranchMergeStartPreview(
 
 	FString DummyStagedRevisionId;
 	bool    bDummyHasConflicts;
+	bool    bDummyHasLinkConflicts;
 
 	{
 		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__));
 
 		const bool bPreview = true;
-		if (!RunBranchMergeStartImpl(InRepositoryRoot, InBranch, InRevision, InParameters, bPreview, OutMessages, OutWarnings, OutErrors, OutFiles, OutSizes, OutMergedRevisionId, DummyStagedRevisionId, bDummyHasConflicts))
+		if (!RunBranchMergeStartImpl(InRepositoryRoot, InBranch, InRevision, InParameters, bPreview, OutMessages, OutWarnings, OutErrors, OutFiles, OutSizes, OutMergedRevisionId, DummyStagedRevisionId, bDummyHasConflicts, bDummyHasLinkConflicts))
 		{
 			return false;
 		}
@@ -4307,16 +4315,41 @@ bool RunBranchMergeStart(
 	TArray<uint64> Sizes;
 
 	bool bHasConflicts = false;
+	bool bHasLinkConflicts = false;
 
 	// Do the merge.
 	{
 		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__));
 
 		const bool bPreview = false;
-		if (!RunBranchMergeStartImpl(InRepositoryRoot, InBranch, InRevision, InParameters, bPreview, OutMessages, OutWarnings, OutErrors, Files, Sizes, OutMergedRevisionId, OutStagedRevisionId, bHasConflicts))
+		if (!RunBranchMergeStartImpl(InRepositoryRoot, InBranch, InRevision, InParameters, bPreview, OutMessages, OutWarnings, OutErrors, Files, Sizes, OutMergedRevisionId, OutStagedRevisionId, bHasConflicts, bHasLinkConflicts))
 		{
 			return false;
 		}
+	}
+
+	// If links merged too, their merge events don't name their repository, so take the repository's own staged and merged revisions from its status.
+	if (RunRepositoryStatusStaged(InRepositoryRoot, OutMessages, OutWarnings, OutErrors))
+	{
+		LoreSourceControlCached::Lock.Lock();
+		{
+			OutStagedRevisionId = LoreSourceControlCached::StagedRevisionId.FindRef(InRepositoryRoot);
+			OutMergedRevisionId = LoreSourceControlCached::MergedRevisionId.FindRef(InRepositoryRoot);
+		}
+		LoreSourceControlCached::Lock.Unlock();
+	}
+	
+	// If the pin of a linked repository conflicts, abort the merge, as the editor can't resolve it.
+	if (bHasLinkConflicts)
+	{
+		if (RunBranchMergeAbort(InRepositoryRoot, InParameters, OutMessages, OutWarnings, OutErrors, OutFiles))
+		{
+			OutStagedRevisionId.Empty();
+			OutMergedRevisionId.Empty();
+		}
+
+		OutErrors.Emplace(LOCTEXT("MergeLinkPinConflict", "Could not merge because the branches pin a linked repository to different revisions, which the editor cannot resolve.").ToString());
+		return false;
 	}
 
 	// If there are no conflicts and the user provided a message, do an automatic commit.
