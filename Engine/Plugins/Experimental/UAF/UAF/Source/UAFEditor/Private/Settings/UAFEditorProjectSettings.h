@@ -6,6 +6,9 @@
 #include "StructUtils/PropertyBag.h"
 #include "UAFEditorProjectSettings.generated.h"
 
+class UPreviewMeshCollection;
+class USkeletalMesh;
+
 /**
  * A lossy coercion (source -> target value type) whose warning should be suppressed in the bindable-value UI.
  * When bidirectional, the reverse coercion (target -> source) is suppressed too.
@@ -50,6 +53,14 @@ public:
 	/** Plugin names to exclude from the auto-discovered project plugin list in the UAF Browser filter bar. */
 	UPROPERTY(config, EditAnywhere, DisplayName = "Excluded Browser Plugin Filters", Category = "UAF Browser Plugin Filters")
 	TArray<FName> ExcludedBrowserPluginFilters;
+
+	/** Skeletal mesh a UAF workspace previews on until the user picks another one in the viewport's scene settings. */
+	UPROPERTY(config, EditAnywhere, Category = "Preview")
+	TSoftObjectPtr<USkeletalMesh> DefaultPreviewMesh;
+
+	/** Additional preview meshes a UAF workspace starts with, until the user picks another collection. */
+	UPROPERTY(config, EditAnywhere, Category = "Preview")
+	TSoftObjectPtr<UPreviewMeshCollection> DefaultAdditionalPreviewMeshes;
 
 	/** Structs added to this list will be displayed in attribute type pickers in UAF abstract skeleton system */
 	UPROPERTY(EditAnywhere, config, Category=Default)
