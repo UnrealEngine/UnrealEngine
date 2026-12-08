@@ -38,6 +38,8 @@
 #include "RHIUtilities.h"
 #include "Engine/CoreSettings.h"
 #include "RenderTimer.h"
+#include "HAL/PlatformTime.h"
+#include "RHIResources.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogClient, Log, All);
 
@@ -58,6 +60,28 @@ static FAutoConsoleVariableRef CVarShowTimeStampsInStatUnit(
 bool FViewport::bIsGameRenderingEnabled = true;
 int32 FViewport::PresentAndStopMovieDelay = 0;
 
+static bool IsReadRectInsideTexture(const FRHITexture* Texture, const FIntRect& Rect, const FReadSurfaceDataFlags& Flags)
+{
+	const uint32 MipIndex = Flags.GetMip();
+	const bool bHasMip = Texture && MipIndex < Texture->GetNumMips();
+	const int32 Width = bHasMip ? FMath::Max(Texture->GetSizeX() >> MipIndex, 1u) : 0;
+	const int32 Height = bHasMip ? FMath::Max(Texture->GetSizeY() >> MipIndex, 1u) : 0;
+	if (bHasMip && Rect.Min.X >= 0 && Rect.Min.Y >= 0 && Rect.Min.X < Rect.Max.X && Rect.Min.Y < Rect.Max.Y && Rect.Max.X <= Width && Rect.Max.Y <= Height)
+	{
+		return true;
+	}
+
+	// A minimized window can retain its viewport size after its back buffer shrinks.
+	static double NextWarningTime = 0.0;
+	const double CurrentTime = FPlatformTime::Seconds();
+	if (CurrentTime >= NextWarningTime)
+	{
+		NextWarningTime = CurrentTime + 5.0;
+		UE_LOGF(LogClient, Warning, "Skipping pixel read for texture '%ls', mip %u (%dx%d): rect (%d,%d)-(%d,%d) does not fit", Texture ? *Texture->GetName().ToString() : TEXT("None"), MipIndex, Width, Height, Rect.Min.X, Rect.Min.Y, Rect.Max.X, Rect.Max.Y);
+	}
+	return false;
+}
+
 bool FRenderTarget::ReadPixels(TArray< FColor >& OutImageData, FReadSurfaceDataFlags InFlags, FIntRect InSrcRect)
 {
 	if(InSrcRect == FIntRect(0, 0, 0, 0))
@@ -71,7 +95,11 @@ bool FRenderTarget::ReadPixels(TArray< FColor >& OutImageData, FReadSurfaceDataF
 	ENQUEUE_RENDER_COMMAND(ReadSurfaceCommand)(
 		[RenderTarget_RT = this, SrcRect_RT = InSrcRect, OutData_RT = &OutImageData, Flags_RT = InFlags](FRHICommandListImmediate& RHICmdList)
 		{
-			RHICmdList.ReadSurfaceData(RenderTarget_RT->GetShaderResourceTexture(), SrcRect_RT, *OutData_RT, Flags_RT);
+			FRHITexture* Texture = RenderTarget_RT->GetShaderResourceTexture();
+			if (IsReadRectInsideTexture(Texture, SrcRect_RT, Flags_RT))
+			{
+				RHICmdList.ReadSurfaceData(Texture, SrcRect_RT, *OutData_RT, Flags_RT);
+			}
 		});
 	FlushRenderingCommands();
 
@@ -117,6 +145,10 @@ bool FRenderTarget::ReadFloat16Pixels(TArray<FFloat16Color>& OutImageData, FRead
 		[RenderTarget_RT = this, SrcRect_RT = InSrcRect, OutData_RT = &OutImageData, Flags_RT = InFlags](FRHICommandListImmediate& RHICmdList)
 	{
 		FRHITexture* Texture = RenderTarget_RT->GetShaderResourceTexture();
+		if (!IsReadRectInsideTexture(Texture, SrcRect_RT, Flags_RT))
+		{
+			return;
+		}
 		RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
 		RHICmdList.ReadSurfaceFloatData(Texture, SrcRect_RT, *OutData_RT, Flags_RT);
 		RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
@@ -140,6 +172,10 @@ bool FRenderTarget::ReadLinearColorPixels(TArray<FLinearColor> &OutImageData, FR
 		[RenderTarget_RT = this, SrcRect_RT = InSrcRect, OutData_RT = &OutImageData, Flags_RT = InFlags](FRHICommandListImmediate& RHICmdList)
 	{
 		FRHITexture* Texture = RenderTarget_RT->GetShaderResourceTexture();
+		if (!IsReadRectInsideTexture(Texture, SrcRect_RT, Flags_RT))
+		{
+			return;
+		}
 		RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
 		RHICmdList.ReadSurfaceData(Texture, SrcRect_RT, *OutData_RT, Flags_RT);
 		RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
