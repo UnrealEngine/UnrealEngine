@@ -8,6 +8,7 @@
 #include "HarmonixMetasound/MusicSource/MetasoundMusicSource.h"
 #include "HarmonixMetasound/Subsystems/MidiClockUpdateSubsystem.h"
 #include "HarmonixMidi/MusicTimeSpan.h"
+#include "Misc/ScopeExit.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MusicClockComponent)
 
@@ -15,12 +16,18 @@ DEFINE_LOG_CATEGORY(LogMusicClock)
 
 namespace MusicClockComponent
 {
-	/** The timebases that get their own clock. RawAudioRenderTime shares the AudioRenderTime clock. */
-	constexpr ECalibratedMusicTimebase ClockedTimebases[] =
+	struct FClockedTimebase
 	{
-		ECalibratedMusicTimebase::AudioRenderTime,
-		ECalibratedMusicTimebase::ExperiencedTime,
-		ECalibratedMusicTimebase::VideoRenderTime
+		ECalibratedMusicTimebase Timebase;
+		FName SubobjectName;
+	};
+
+	/** The timebases that get their own clock. RawAudioRenderTime shares the AudioRenderTime clock. */
+	const FClockedTimebase ClockedTimebases[] =
+	{
+		{ ECalibratedMusicTimebase::AudioRenderTime, "AudioRenderClock" },
+		{ ECalibratedMusicTimebase::ExperiencedTime, "ExperiencedClock" },
+		{ ECalibratedMusicTimebase::VideoRenderTime, "VideoRenderClock" }
 	};
 
 	/** How far a timebase sits from the audio renderer, in ms. Negative is behind it. */
@@ -54,6 +61,14 @@ UMusicClockComponent::UMusicClockComponent()
 	MakeDefaultSongMap();
 	PrimaryComponentTick.bCanEverTick = false;
 	bAutoActivate = false;
+
+	// Create clocks for all desired timebases as subobjects. They will persist across activation and MusicSource changes.
+	Clocks.SetNum(static_cast<int32>(ECalibratedMusicTimebase::Count));
+	for (const MusicClockComponent::FClockedTimebase& Clocked : MusicClockComponent::ClockedTimebases)
+	{
+		const bool bTransient = true;
+		Clocks[static_cast<int32>(Clocked.Timebase)] = CreateDefaultSubobject<UMusicClock>(Clocked.SubobjectName, bTransient);
+	}
 }
 
 TNotNull<UMusicClockComponent*> UMusicClockComponent::CreateMusicClockShared(UObject* WorldContextObject, bool bPersistAcrossLevelTransition)
@@ -198,7 +213,9 @@ void UMusicClockComponent::SetDefaultTimeSignatureDenom(int Denom)
 void UMusicClockComponent::UpdateClock()
 {
 	// Two passes, mirroring the update subsystem: every clock reaches its final position for the
-	// frame before any of them broadcasts, so a handler never sees a half-updated set.
+	// frame before any of them broadcasts, so a listener never sees a half-updated set. Listeners
+	// that stop or restarts the clock will prevent the later clocks from broadcasting, as all
+	// clock positions are reset at once.
 	for (TObjectPtr<UMusicClock>& Clock : Clocks)
 	{
 		if (Clock)
@@ -206,12 +223,10 @@ void UMusicClockComponent::UpdateClock()
 			Clock->UpdateForGameFrame();
 		}
 	}
-	// A copy, since a handler that stops or restarts the clock replaces Clocks. Clocks it
-	// detached are skipped.
-	const TArray<TObjectPtr<UMusicClock>, TInlineAllocator<(int32)ECalibratedMusicTimebase::Count>> ClocksToBroadcast(Clocks);
-	for (UMusicClock* Clock : ClocksToBroadcast)
+
+	for (UMusicClock* Clock : Clocks)
 	{
-		if (Clock && Clocks.Contains(Clock))
+		if (Clock)
 		{
 			Clock->BroadcastEventsForGameFrame();
 		}
@@ -265,7 +280,17 @@ TInstancedStruct<FMusicClockSettingsBase> UMusicClockComponent::MakeWallClockSet
 
 bool UMusicClockComponent::ConnectToMusicSource(const TInstancedStruct<FMusicClockSettingsBase>& ClockSettings)
 {
-	DisconnectFromMusicSource();
+	// Stopped goes out once the new source is in place, so a listener that reconnects from its
+	// handler is not undone by the rest of this connect. It still precedes the new source's Running,
+	// which only a later UpdateClock broadcasts.
+	const bool bOwesStopped = DetachFromMusicSource();
+	ON_SCOPE_EXIT
+	{
+		if (bOwesStopped)
+		{
+			PlayStateEvent.Broadcast(EMusicClockState::Stopped);
+		}
+	};
 
 	const FMusicClockSettingsBase* Settings = ClockSettings.GetPtr<FMusicClockSettingsBase>();
 	if (!Settings)
@@ -282,14 +307,14 @@ bool UMusicClockComponent::ConnectToMusicSource(const TInstancedStruct<FMusicClo
 	// The clocks are not registered with the update subsystem. The component drives them from
 	// UpdateClock so everything a caller can observe through the component lands in the same phase
 	// of the frame.
-	Clocks.SetNum((int32)ECalibratedMusicTimebase::Count);
-	for (ECalibratedMusicTimebase Timebase : MusicClockComponent::ClockedTimebases)
+	for (const MusicClockComponent::FClockedTimebase& Clocked : MusicClockComponent::ClockedTimebases)
 	{
-		UMusicClock* Clock = NewObject<UMusicClock>(this);
-		// Offsets are measured from the timebase the source's stream is already in, so they have to
-		// be taken against what the source actually emits.
-		Clock->SetSource(MusicSource, MusicClockComponent::CalibrationOffsetMs(Timebase, Settings->SourceStreamTimebase));
-		Clocks[(int32)Timebase] = Clock;
+		if (UMusicClock* Clock = GetMusicClock(Clocked.Timebase))
+		{
+			// Offsets are measured from the timebase the source's stream is already in, so they have to
+			// be taken against what the source actually emits.
+			Clock->SetSource(MusicSource, MusicClockComponent::CalibrationOffsetMs(Clocked.Timebase, Settings->SourceStreamTimebase));
+		}
 	}
 
 	BindMusicSourceEvents();
@@ -373,7 +398,17 @@ void UMusicClockComponent::HandleVideoRenderDiscontinuity(EMusicTimeDiscontinuit
 
 void UMusicClockComponent::DisconnectFromMusicSource()
 {
-	TArray<TObjectPtr<UMusicClock>> OldClocks = MoveTemp(Clocks);
+	// Last, so a listener hearing Stopped sees every clock detached, and can reconnect from its handler.
+	if (DetachFromMusicSource())
+	{
+		PlayStateEvent.Broadcast(EMusicClockState::Stopped);
+	}
+}
+
+bool UMusicClockComponent::DetachFromMusicSource()
+{
+	// Read before detaching, which resets the clocks to Stopped.
+	const bool bWasStopped = GetState() == EMusicClockState::Stopped;
 
 	if (UObject* SourceObject = MusicSource.GetObject())
 	{
@@ -386,8 +421,9 @@ void UMusicClockComponent::DisconnectFromMusicSource()
 	}
 	MusicSource = TScriptInterface<IMusicSource>();
 
-	// Last, so a listener hearing Stopped sees the component fully disconnected.
-	for (UMusicClock* Clock : OldClocks)
+	// Unbound before detaching, so the Stopped each clock broadcasts doesn't reach listeners while
+	// later clocks are still attached.
+	for (UMusicClock* Clock : Clocks)
 	{
 		if (Clock)
 		{
@@ -395,11 +431,12 @@ void UMusicClockComponent::DisconnectFromMusicSource()
 			Clock->BarEvent.RemoveAll(this);
 			Clock->SectionEvent.RemoveAll(this);
 			Clock->MusicTimeDiscontinuityEvent.RemoveAll(this);
-			// Reports Stopped through the forwarded PlayStateEvent if the clock was running.
-			Clock->SetSource(TScriptInterface<IMusicSource>());
 			Clock->PlayStateEvent.RemoveAll(this);
+			Clock->SetSource(TScriptInterface<IMusicSource>());
 		}
 	}
+
+	return !bWasStopped;
 }
 
 UMusicClock* UMusicClockComponent::GetMusicClock(ECalibratedMusicTimebase Timebase) const
@@ -411,7 +448,7 @@ UMusicClock* UMusicClockComponent::GetMusicClock(ECalibratedMusicTimebase Timeba
 		Timebase = ECalibratedMusicTimebase::AudioRenderTime;
 	}
 
-	const int32 Index = (int32)Timebase;
+	const int32 Index = static_cast<int32>(Timebase);
 	return Clocks.IsValidIndex(Index) ? Clocks[Index].Get() : nullptr;
 }
 

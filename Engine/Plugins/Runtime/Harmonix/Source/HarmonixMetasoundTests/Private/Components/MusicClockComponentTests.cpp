@@ -64,7 +64,7 @@ namespace HarmonixMetasound::MidiStream::Tests
 
 		}
 
-		void CreateMusicClock()
+		void CreateMusicClock(bool bStart = true)
 		{
 			if(!AutomationTestBase)
 			{
@@ -77,7 +77,6 @@ namespace HarmonixMetasound::MidiStream::Tests
 			Owner = World->SpawnActor<AActor>();
 			AutomationTestBase->TestNotNull("Owner actor spawned", Owner.Get());
 
-			bool bStart = true;
 			bool bPersistAcrossLevelTransitions = false;
 			UMidiFile* TempoMap = nullptr;
 			MusicClockComponent = UMusicClockComponent::CreateWallClockDrivenMusicClock(World, TempoMap, bStart, bPersistAcrossLevelTransitions);
@@ -117,6 +116,19 @@ namespace HarmonixMetasound::MidiStream::Tests
 			const bool bRepeating = false;
 			const FMusicTimestampTriggerHandle Handle = MusicClockComponent->AddTimestampTrigger(Timestamp, Timebase, EMidiClockSubdivisionQuantization::None, bTriggerDuringSeek, bRepeating, MakeOnTriggered());
 			AutomationTestBase->TestTrue("Valid trigger handle", Handle.IsValid());
+		}
+
+		FMusicSubdivisionTriggerHandle AddBeatTrigger()
+		{
+			FMusicTimeInterval Interval;
+			Interval.Interval = EMidiClockSubdivisionQuantization::Beat;
+			const bool bRepeating = false;
+			return MusicClockComponent ? MusicClockComponent->AddSubdivisionTrigger(Interval, Timebase, bRepeating, MakeOnTriggered()) : FMusicSubdivisionTriggerHandle();
+		}
+
+		UMusicClockComponent* GetMusicClockComponent() const
+		{
+			return MusicClockComponent;
 		}
 
 		FMusicTimestamp GetExpectedTime() const
@@ -287,6 +299,37 @@ namespace HarmonixMetasound::MidiStream::Tests
 				TestHelper->TestFiredAtExpectedTime();
 			}));
 		});
+
+		// Latent command, test is not over.
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockTriggerOutlastsReconnectTest, "Harmonix.Metasound.Components.MusicClockComponent.Triggers.OutlastsReconnect", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockTriggerOutlastsReconnectTest::RunTest(const FString&)
+	{
+		TSharedRef<FMusicClockTestHelper> TestHelper = MakeShared<FMusicClockTestHelper>(this);
+		const bool bStart = false;
+		TestHelper->CreateMusicClock(bStart);
+		UMusicClockComponent* MusicClock = TestHelper->GetMusicClockComponent();
+		UTEST_NOT_NULL("Music clock created", MusicClock);
+
+		// Start and Stop land in one frame, so the trigger can't fire before the clock disconnects.
+		MusicClock->Start();
+		UTEST_TRUE("Valid trigger handle", TestHelper->AddBeatTrigger().IsValid());
+		MusicClock->Stop();
+		UTEST_FALSE("Stopping disconnects the music source", MusicClock->HasMusicSource());
+
+		FMusicTimeInterval Beat;
+		Beat.Interval = EMidiClockSubdivisionQuantization::Beat;
+		const bool bRepeating = false;
+		const FMusicSubdivisionTriggerHandle DisconnectedHandle = MusicClock->AddSubdivisionTrigger(Beat, ECalibratedMusicTimebase::AudioRenderTime, bRepeating, FOnMusicTriggerNative::CreateLambda([](const FMidiSongPos&) {}));
+		UTEST_TRUE("Valid trigger handle while disconnected", DisconnectedHandle.IsValid());
+		MusicClock->Start();
+
+		TestHelper->WaitForTrigger(FSimpleDelegate::CreateLambda([this, TestHelper]()
+		{
+			TestTrue("Trigger added before stopping fired after reconnecting", TestHelper->WasFired());
+		}));
 
 		// Latent command, test is not over.
 		return true;

@@ -410,9 +410,13 @@ private:
 
 	/**
 	 * One read-only clock per calibrated timebase, each observing MusicSource with the calibration
-	 * offset for its timebase.
+	 * offset for its timebase. Default subobjects that outlive any one source, so triggers added to
+	 * them survive a reconnect. While disconnected they have no source and report Stopped.
+	 *
+	 * Instanced, so a component made from a template keeps its own clocks instead of copying the
+	 * template's.
 	 */
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, Instanced)
 	TArray<TObjectPtr<UMusicClock>> Clocks;
 
 	FSongMaps DefaultMaps;
@@ -436,16 +440,25 @@ private:
 
 	UE_API TInstancedStruct<FMusicClockSettingsBase> MakeWallClockSettings() const;
 
-	/** Build MusicSource plus one clock per calibrated timebase from ClockSettings. */
+	/** Build MusicSource from ClockSettings and point the clocks at it. */
 	UE_API bool ConnectToMusicSource(const TInstancedStruct<FMusicClockSettingsBase>& ClockSettings);
 
-	/** Tear down MusicSource and its clocks. Safe to call when nothing is connected. */
+	/**
+	 * Tear down MusicSource and detach the clocks from it, then broadcast Stopped if the clock was
+	 * playing. Safe to call when nothing is connected.
+	 */
 	UE_API void DisconnectFromMusicSource();
 
 	/**
-	 * The clock observing the requested timebase, or null when no music source is connected.
-	 * RawAudioRenderTime resolves to the AudioRenderTime clock, since the raw stream is read straight
-	 * off the source rather than through a clock.
+	 * DisconnectFromMusicSource without the Stopped broadcast. Returns whether the clock was playing,
+	 * so the caller owes listeners a Stopped once it has finished changing the component.
+	 */
+	[[nodiscard]] UE_API bool DetachFromMusicSource();
+
+	/**
+	 * The clock observing the requested timebase, connected or not. RawAudioRenderTime resolves to
+	 * the AudioRenderTime clock, since the raw stream is read straight off the source rather than
+	 * through a clock.
 	 */
 	UE_API UMusicClock* GetMusicClock(ECalibratedMusicTimebase Timebase) const;
 
