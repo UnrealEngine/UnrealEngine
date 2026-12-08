@@ -552,6 +552,13 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		Metasound::Editor::FGraphBuilder::RegisterGraphWithFrontend(MetaSound, MoveTemp(Options));
 	}
 
+	void RegisterAfterGraphEdit(UObject& MetaSound)
+	{
+		Metasound::Frontend::FMetaSoundAssetRegistrationOptions Options = Metasound::Editor::FGraphBuilder::GetDefaultRegistrationOptions();
+		Options.bIgnoreIfLiveAuditioning = true;
+		Metasound::Editor::FGraphBuilder::RegisterGraphWithFrontend(MetaSound, MoveTemp(Options));
+	}
+
 	void FinishGraphVertexEdit(UObject& MetaSound, const FGuid& MemberNodeID)
 	{
 		if (FMetasoundAssetBase* AssetBase = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&MetaSound))
@@ -1141,6 +1148,12 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		}
 	}
 
+	void FinishNodeEdit(UObject& MetaSound, const TSet<FGuid>& NodeIDs)
+	{
+		MarkNodesModified(MetaSound, NodeIDs);
+		RegisterAfterGraphEdit(MetaSound);
+	}
+
 	void AddNeighbourNodeIDs(const FMetasoundFrontendGraph& Graph, TSet<FGuid>& InOutNodeIDs)
 	{
 		TArray<FGuid> Neighbours;
@@ -1259,7 +1272,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		{
 			ModifiedNodeIDs.Append(*PlacedNodeIDs);
 		}
-		MarkNodesModified(MetaSound, ModifiedNodeIDs);
+		FinishNodeEdit(MetaSound, ModifiedNodeIDs);
 
 		const FNodeIndex Index(DocBuilder, PageID);
 		const FMetaSoundNodeInstance* Added = Index.FindNode(NewNodeID);
@@ -2713,6 +2726,7 @@ void UMetaSoundEditorSubsystem::SetGraphInputPageDefault(UObject* MetaSound, FNa
 	MetaSound->Modify();
 	DocBuilder.SetGraphInputDefault(InputName, Literal, &PageSettings->UniqueId);
 	MarkGraphInputModified(*MetaSound, *Input);
+	RegisterAfterGraphEdit(*MetaSound);
 }
 
 void UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(UObject* MetaSound, FName InputName, FName PageName)
@@ -2764,6 +2778,7 @@ void UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(UObject* MetaSound, 
 	MetaSound->Modify();
 	DocBuilder.RemoveGraphInputDefault(InputName, PageSettings->UniqueId);
 	MarkGraphInputModified(*MetaSound, *Input);
+	RegisterAfterGraphEdit(*MetaSound);
 }
 
 void UMetaSoundEditorSubsystem::SetGraphInputOverridesDefault(UObject* MetaSound, FName InputName, bool bOverridesDefault)
@@ -3302,7 +3317,7 @@ void UMetaSoundEditorSubsystem::RemoveNode(UObject* MetaSound, FName PageName, c
 	const FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveNode", "Remove MetaSound Node '{0}'"), FText::FromString(Resolved->Ref)));
 	MetaSound->Modify();
 	DocBuilder.RemoveNode(NodeID, &Page.PageID);
-	MarkNodesModified(*MetaSound, ModifiedNodeIDs);
+	FinishNodeEdit(*MetaSound, ModifiedNodeIDs);
 }
 
 void UMetaSoundEditorSubsystem::ConnectNodes(UObject* MetaSound, FName PageName, const FString& FromNode, FName FromPin, const FString& ToNode, FName ToPin)
@@ -3362,7 +3377,7 @@ void UMetaSoundEditorSubsystem::ConnectNodes(UObject* MetaSound, FName PageName,
 	}
 	DocBuilder.RemoveEdgeToNodeInput(To->NodeID, Input->VertexID, &Page.PageID);
 	DocBuilder.AddEdge(MoveTemp(Edge), &Page.PageID);
-	MarkNodesModified(*MetaSound, ModifiedNodeIDs);
+	FinishNodeEdit(*MetaSound, ModifiedNodeIDs);
 }
 
 void UMetaSoundEditorSubsystem::DisconnectNodes(UObject* MetaSound, FName PageName, const FString& ToNode, FName ToPin)
@@ -3398,7 +3413,7 @@ void UMetaSoundEditorSubsystem::DisconnectNodes(UObject* MetaSound, FName PageNa
 		ModifiedNodeIDs.Add(FromNode->GetID());
 	}
 	DocBuilder.RemoveEdgeToNodeInput(To->NodeID, Input->VertexID, &Page.PageID);
-	MarkNodesModified(*MetaSound, ModifiedNodeIDs);
+	FinishNodeEdit(*MetaSound, ModifiedNodeIDs);
 }
 
 void UMetaSoundEditorSubsystem::SetNodeInputDefault(UObject* MetaSound, FName PageName, const FString& Node, FName PinName, const FString& Value)
@@ -3449,7 +3464,7 @@ void UMetaSoundEditorSubsystem::SetNodeInputDefault(UObject* MetaSound, FName Pa
 	const FScopedTransaction Transaction(FText::Format(LOCTEXT("SetNodeInputDefault", "Set MetaSound Node '{0}' Input '{1}' Value"), FText::FromString(Resolved->Ref), FText::FromName(Input->Name)));
 	MetaSound->Modify();
 	DocBuilder.SetNodeInputDefault(Resolved->NodeID, Input->VertexID, Literal, &Page.PageID);
-	MarkNodesModified(*MetaSound, { Resolved->NodeID });
+	FinishNodeEdit(*MetaSound, { Resolved->NodeID });
 }
 
 void UMetaSoundEditorSubsystem::RemoveNodeInputDefault(UObject* MetaSound, FName PageName, const FString& Node, FName PinName)
@@ -3479,7 +3494,7 @@ void UMetaSoundEditorSubsystem::RemoveNodeInputDefault(UObject* MetaSound, FName
 	const FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveNodeInputDefault", "Remove MetaSound Node '{0}' Input '{1}' Value"), FText::FromString(Resolved->Ref), FText::FromName(Input->Name)));
 	MetaSound->Modify();
 	DocBuilder.RemoveNodeInputDefault(Resolved->NodeID, Input->VertexID, &Page.PageID);
-	MarkNodesModified(*MetaSound, { Resolved->NodeID });
+	FinishNodeEdit(*MetaSound, { Resolved->NodeID });
 }
 
 void UMetaSoundEditorSubsystem::SetNodeUnconnectedPinsHidden(UObject* MetaSound, FName PageName, const FString& Node, bool bUnconnectedPinsHidden)

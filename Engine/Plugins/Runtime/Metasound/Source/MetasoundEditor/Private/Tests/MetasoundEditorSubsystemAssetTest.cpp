@@ -734,6 +734,26 @@ BEGIN_DEFINE_SPEC(
 		return *AssetBase;
 	}
 
+	TSharedPtr<const Metasound::FGraph> GetRegisteredGraph()
+	{
+		return Metasound::Frontend::INodeClassRegistry::GetChecked().GetGraph(AssetBaseChecked().GetGraphRegistryKey());
+	}
+
+	void TestReregisters(const TCHAR* What, TFunctionRef<void()> Edit)
+	{
+		const TSharedPtr<const Metasound::FGraph> Before = GetRegisteredGraph();
+		Edit();
+		const TSharedPtr<const Metasound::FGraph> After = GetRegisteredGraph();
+		TestTrue(FString::Printf(TEXT("%s re-registers"), What), After.IsValid() && After != Before);
+	}
+
+	const FMetasoundFrontendClassInput* FindRegisteredInput(FMetasoundFrontendClass& OutClass, FName Name)
+	{
+		OutClass = FMetasoundFrontendClass();
+		Metasound::Frontend::INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(AssetBaseChecked().GetGraphRegistryKey().NodeKey, OutClass);
+		return OutClass.GetDefaultInterface().Inputs.FindByPredicate([Name](const FMetasoundFrontendClassInput& Input) { return Input.Name == Name; });
+	}
+
 	UMetasoundEditorGraph* SyncEditorGraph()
 	{
 		UMetasoundEditorGraph* Graph = nullptr;
@@ -4187,6 +4207,78 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			});
 			CreateSavedPreset();
 			ExpectRaise(TEXT("is a preset"), [this]() { UMetaSoundEditorSubsystem::SetMetaSoundOutputFormat(Preset.Get(), EMetaSoundOutputAudioFormat::Stereo); });
+		});
+	});
+
+	Describe(TEXT("Registration"), [this]()
+	{
+		It(TEXT("node and edge edits re-register the MetaSound, as canvas edits do"), [this]()
+		{
+			FMetaSoundNodeInstance Sine;
+			FMetaSoundNodeInstance Gain;
+			TestReregisters(TEXT("AddNode"), [this, &Sine]() { Sine = AddNode(); });
+			TestReregisters(TEXT("AddGraphInputNode"), [this, &Gain]() { Gain = AddGraphInputNode(InputName); });
+			TestReregisters(TEXT("ConnectNodes"), [this, &Gain, &Sine]() { Connect(Gain.Ref, NAME_None, Sine.Ref, "Frequency"); });
+			TestReregisters(TEXT("DisconnectNodes"), [this, &Sine]()
+			{
+				ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::DisconnectNodes(MetaSound.Get(), DefaultPage, Sine.Ref, "Frequency"); });
+			});
+			TestReregisters(TEXT("SetNodeInputDefault"), [this, &Sine]()
+			{
+				ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::SetNodeInputDefault(MetaSound.Get(), DefaultPage, Sine.Ref, "Frequency", TEXT("220")); });
+			});
+			TestReregisters(TEXT("RemoveNodeInputDefault"), [this, &Sine]()
+			{
+				ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::RemoveNodeInputDefault(MetaSound.Get(), DefaultPage, Sine.Ref, "Frequency"); });
+			});
+			TestReregisters(TEXT("AddVariableGetNode"), [this]()
+			{
+				ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::AddVariableGetNode(MetaSound.Get(), DefaultPage, "Count"); });
+			});
+			TestReregisters(TEXT("RemoveNode"), [this, &Sine]()
+			{
+				ExpectNoRaise([this, &Sine]() { UMetaSoundEditorSubsystem::RemoveNode(MetaSound.Get(), DefaultPage, Sine.Ref); });
+			});
+		});
+
+		It(TEXT("input page default edits re-register, so the registered class has the new default"), [this]()
+		{
+			TestReregisters(TEXT("SetGraphInputPageDefault"), [this]() { SetDefault(DefaultPage, 0.5f); });
+			FMetasoundFrontendClass RegisteredClass;
+			const FMetasoundFrontendClassInput* Registered = FindRegisteredInput(RegisteredClass, InputName);
+			const FMetasoundFrontendLiteral* RegisteredDefault = Registered ? Registered->FindConstDefault(Metasound::Frontend::DefaultPageID) : nullptr;
+			float RegisteredValue = 0.0f;
+			if (TestTrue(TEXT("Registered default is a float"), RegisteredDefault && RegisteredDefault->TryGet(RegisteredValue)))
+			{
+				TestEqual(TEXT("Registered default"), RegisteredValue, 0.5f);
+			}
+
+			SetDefault(LowPage, 0.25f);
+			TestReregisters(TEXT("RemoveGraphInputPageDefault"), [this]()
+			{
+				ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(MetaSound.Get(), InputName, LowPage); });
+			});
+		});
+
+		It(TEXT("undo re-registers a MetaSound that has no editor graph"), [this]()
+		{
+			TestNull(TEXT("No editor graph"), AssetBaseChecked().GetGraph());
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::CreateGraphInput(MetaSound.Get(), "Freq", "Float"); });
+			FMetasoundFrontendClass RegisteredClass;
+			TestNotNull(TEXT("Registered before undo"), FindRegisteredInput(RegisteredClass, "Freq"));
+			Undo();
+			TestFalse(TEXT("Gone from the document"), HasMember(UMetaSoundEditorSubsystem::GetGraphInputs(MetaSound.Get()), "Freq"));
+			TestNull(TEXT("Gone from the registered class"), FindRegisteredInput(RegisteredClass, "Freq"));
+		});
+
+		It(TEXT("undo re-registers a MetaSound that has an editor graph"), [this]()
+		{
+			if (!SyncEditorGraph())
+			{
+				return;
+			}
+			AddNode();
+			TestReregisters(TEXT("Undo"), [this]() { Undo(); });
 		});
 	});
 }

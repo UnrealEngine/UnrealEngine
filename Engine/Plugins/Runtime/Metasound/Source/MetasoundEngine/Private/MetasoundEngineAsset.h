@@ -107,10 +107,8 @@ namespace Metasound::Engine
 			Builder.ConfigureDocument();
 #endif // WITH_EDITORONLY_DATA
 
-			if (UMetasoundEditorGraphBase* Graph = Cast<UMetasoundEditorGraphBase>(Builder.GetMetasoundAsset().GetGraph()))
-			{
-				Graph->RegisterGraphWithFrontend();
-			}
+			FModule& EngineModule = FModuleManager::GetModuleChecked<FModule>("MetaSoundEngine");
+			EngineModule.GetOnGraphRegisteredDelegate().ExecuteIfBound(*InDocInterface.GetObject(), ERegistrationAssetContext::None);
 		}
 
 		template<typename TMetaSoundObject>
