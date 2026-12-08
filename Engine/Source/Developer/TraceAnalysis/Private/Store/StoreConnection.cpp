@@ -51,6 +51,7 @@ bool FStoreConnection::ReconnectToStore()
 		return false;
 	}
 
+	FScopeLock _(&StoreClientCriticalSection);
 	return StoreClient->Reconnect(*LastStoreHost, LastStorePort);
 }
 

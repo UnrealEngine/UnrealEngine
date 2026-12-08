@@ -13,6 +13,7 @@
 #include "Logging/MessageLog.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PathViews.h"
+#include "Misc/ScopeLock.h"
 #include "SlateOptMacros.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
@@ -2872,6 +2873,7 @@ FReply STraceStoreWindow::AddWatchDir_Clicked()
 
 			UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Adding monitored directory: \"%ls\"...", *SelectedDirectory);
 
+			FScopeLock StoreClientLock(&TraceStoreConnection->GetStoreClientCriticalSection());
 			UE::Trace::FStoreClient* StoreClient = TraceStoreConnection->GetStoreClient();
 			if (!StoreClient ||
 				!StoreClient->SetStoreDirectories(nullptr, { (*SelectedDirectory) }, {}))

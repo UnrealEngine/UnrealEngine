@@ -6,6 +6,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Logging/MessageLog.h"
 #include "Misc/PathViews.h"
+#include "Misc/ScopeLock.h"
 #include "SlateOptMacros.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -210,6 +211,7 @@ FReply STraceDirectoryItem::OnDelete()
 		{
 			UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Removing monitored directory: \"%ls\"...", *Model->Path);
 
+			FScopeLock StoreClientLock(&Window->GetTraceStoreConnection().GetStoreClientCriticalSection());
 			UE::Trace::FStoreClient* StoreClient = Window->GetTraceStoreConnection().GetStoreClient();
 			if (!StoreClient ||
 				!StoreClient->SetStoreDirectories(nullptr, {}, { *Model->Path }))
@@ -274,6 +276,7 @@ FReply STraceDirectoryItem::OnModifyStore()
 
 			UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Changing store directory: \"%ls\"...", *SelectedDirectory);
 
+			FScopeLock StoreClientLock(&Window->GetTraceStoreConnection().GetStoreClientCriticalSection());
 			UE::Trace::FStoreClient* StoreClient = Window->GetTraceStoreConnection().GetStoreClient();
 			if (!StoreClient ||
 				!StoreClient->SetStoreDirectories(*SelectedDirectory, AddWatchDirs, RemoveWatchDirs))
