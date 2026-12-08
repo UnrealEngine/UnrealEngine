@@ -267,6 +267,9 @@ bool IsEditorOnlyObjectInternal(const UObject* InObject, EEditorOnlyObjectFlags 
 void HarvestCookRuntimeDependencies(FObjectSaveContextData& Data, UObject* HarvestReferencesFrom);
 
 #if WITH_EDITOR
+/** Returns the name of the package that stores the target of a soft object path. */
+FName GetSoftPathOwningPackage(const FSoftObjectPath& Path);
+
 /**
  * Finds the closest native class of the target of a soft object path for cook classification and sets it (and its
  * availability flags) on InOutStatus. The SaveContext's SoftObjectStatusCache might be modified during this function;

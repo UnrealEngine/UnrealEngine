@@ -1297,15 +1297,18 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 				bIncludeInRealm = false;
 				bIncludeInRealmIsDecided = true;
 			}
+			FObjectSaveContextData& ObjectSaveContext = SaveContext.GetObjectSaveContext();
+			TArray<UE::Cook::FCookDependency>& SaveDependencies =
+				ObjectSaveContext.BuildResultDependencies.FindOrAdd(UE::Cook::BuildResult::NAME_Save);
+			// The target's class is data in the package that stores the target, and a class that could not be
+			// found is also a result of reading that package.
+			SaveDependencies.Add(UE::Cook::FCookDependency::Package(GetSoftPathOwningPackage(Value)));
 			// Make the soft path's native class a Save build dependency so that changing the class's cook
 			// behavior (the predicates ComputeNeedsCook derives its verdict from, or its instance-data requirement)
 			// and bumping the class's schema retriggers a recook of this package, mirroring the hard-reference handling in
 			// FSaveContext::ResolveForSave.
 			if (TargetStatus->ClosestNativeClassOfTarget)
 			{
-				FObjectSaveContextData& ObjectSaveContext = SaveContext.GetObjectSaveContext();
-				TArray<UE::Cook::FCookDependency>& SaveDependencies =
-					ObjectSaveContext.BuildResultDependencies.FindOrAdd(UE::Cook::BuildResult::NAME_Save);
 				SaveDependencies.Add(UE::Cook::FCookDependency::NativeClass(TargetStatus->ClosestNativeClassOfTarget));
 			}
 		}

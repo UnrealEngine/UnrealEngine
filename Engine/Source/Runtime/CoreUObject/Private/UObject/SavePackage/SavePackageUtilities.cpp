@@ -1442,7 +1442,7 @@ namespace UE::SavePackageUtilities
  * object in the path, from the target object up to (and including) its top-level object, and returns the package of
  * the lowest object that has an AssetRegistry entry. Defaults to the package named in soft object path if not found.
  */
-static FName GetSoftPathOwningPackage(const FSoftObjectPath& Path)
+FName GetSoftPathOwningPackage(const FSoftObjectPath& Path)
 {
 	if (IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr())
 	{
