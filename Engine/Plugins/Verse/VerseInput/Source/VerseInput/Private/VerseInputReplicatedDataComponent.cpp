@@ -57,6 +57,8 @@ namespace VerseInputCVars
 		TEXT("Consoles and mobile only. If true, AvailableInputDevices Keyboard and Mouse report whether one is attached, gated on the platform's CommonInput keyboard/mouse support. If false, both report that support, as before."));
 	TAutoConsoleVariable<float> CVar_KeyboardMousePollSeconds(TEXT("VerseInput.KeyboardMousePollSeconds"), 10.0f,
 		TEXT("Consoles and mobile only. How often to re-check keyboard/mouse attachment, since platforms raise no event when one connects or disconnects. A keyboard or mouse in use is picked up immediately through the input method change; the poll catches removal and attached but unused devices. 0 or less disables polling."));
+	TAutoConsoleVariable<bool> CVar_RemoveInputMappingRemovesUnheldMappings(TEXT("VerseInput.Rollback.RemoveInputMappingRemovesUnheldMappings"), true,
+		TEXT("If true, RemoveInputMapping also removes a mapping Verse did not add, such as one the game applies by default."));
 }
 
 namespace VerseInputReplicatedDataComponent_Internal
@@ -255,7 +257,12 @@ void UVerseReplicatedInputDataComponent::NotifyServerOfMappingContextRemove(UInp
 	int32* HolderCount = InputMapping ? ServerActiveMappings.Find(InputMapping) : nullptr;
 	if (!HolderCount)
 	{
-		// Not active, so there is nothing to release and nothing to tell anyone.
+		// RemoveInputMapping still turns off a mapping Verse did not add, such as one the game applies by default.
+		// Server listeners only hear about mappings Verse made active, so they are not told.
+		if (InputMapping && Hold == EMappingHold::Legacy && VerseInputCVars::CVar_RemoveInputMappingRemovesUnheldMappings.GetValueOnGameThread())
+		{
+			RemoveMappingContextFromVerse(InputMapping);
+		}
 		return;
 	}
 
