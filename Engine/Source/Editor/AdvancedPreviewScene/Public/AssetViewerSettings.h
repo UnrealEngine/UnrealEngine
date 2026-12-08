@@ -64,6 +64,7 @@ struct FPreviewSceneProfile
 		DirectionalLightRotation = FRotator(-40.f, -67.5f, 0.f);
 		bEnableToneMapping = true;
 		bShowMeshEdges = false;
+		bHideMeshEdgesOnFloorAndEnvironment = true;
 		// This will stop scene from becoming bright due to exposure
 		PostProcessingSettings.bOverride_AutoExposureMinBrightness = true;
 		PostProcessingSettings.AutoExposureMinBrightness = -1;
@@ -183,6 +184,10 @@ struct FPreviewSceneProfile
 	/** Show wireframes composited on top of the shaded view */
 	UPROPERTY(EditAnywhere, config, Category = Editing)
 	bool bShowMeshEdges;
+
+	/** Don't draw mesh edges (Alt+9) on the preview floor and environment sky, so only the asset being edited shows its wireframe */
+	UPROPERTY(EditAnywhere, config, Category = Editing, meta = (DisplayName = "Hide Mesh Edges on Floor and Environment"))
+	bool bHideMeshEdgesOnFloorAndEnvironment;
 
 	/** Retrieve the environment map texture using the saved path */
 	void LoadEnvironmentMap()

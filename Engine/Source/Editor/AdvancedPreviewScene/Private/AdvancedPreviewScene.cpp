@@ -36,8 +36,99 @@
 #include "Editor.h"
 #include "ShowFlagMenuCommands.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "SceneViewExtension.h"
+#include "MeshEdges.h"
 
 #define LOCTEXT_NAMESPACE "AdvancedPreviewScene"
+
+namespace UE::AdvancedPreviewScene::Private
+{
+	/**
+	 * Keeps the preview floor and environment sky out of the mesh edges (Alt+9) wireframe pass when the profile's
+	 * "Hide Mesh Edges on Floor and Environment" is on. Uses the renderer's public mesh edges hook to hide them from the
+	 * wireframe view family only; the shaded view is untouched, so they still render and still hide edges behind them.
+	 */
+	class FPreviewSceneMeshEdgesExtension : public FSceneViewExtensionBase
+	{
+	public:
+		FPreviewSceneMeshEdgesExtension(const FAutoRegister& AutoRegister)
+			: FSceneViewExtensionBase(AutoRegister)
+		{
+		}
+
+		static void Register(const FSceneInterface* Scene, FAdvancedPreviewScene* PreviewScene, UPrimitiveComponent* Sky)
+		{
+			if (!Scene || !GEngine)
+			{
+				return;
+			}
+			if (!Instance.IsValid())
+			{
+				Instance = FSceneViewExtensions::NewExtension<FPreviewSceneMeshEdgesExtension>();
+			}
+			Instance->Scenes.Add(Scene, FEntry{ PreviewScene, Sky });
+		}
+
+		static void Unregister(const FSceneInterface* Scene)
+		{
+			if (Instance.IsValid())
+			{
+				Instance->Scenes.Remove(Scene);
+			}
+		}
+
+		virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override
+		{
+			if (!InViewFamily.EngineShowFlags.As<FEditorShowFlags>().MeshEdges || !InViewFamily.Scene)
+			{
+				return;
+			}
+			const FEntry* Entry = Scenes.Find(InViewFamily.Scene);
+			const FPreviewSceneProfile* Profile = Entry ? Entry->PreviewScene->GetCurrentProfile() : nullptr;
+			if (!Profile || !Profile->bHideMeshEdgesOnFloorAndEnvironment)
+			{
+				return;
+			}
+
+			TArray<FPrimitiveComponentId, TInlineAllocator<2>> Hidden;
+			for (const UPrimitiveComponent* Component : { static_cast<const UPrimitiveComponent*>(Entry->Sky.Get()), static_cast<const UPrimitiveComponent*>(Entry->PreviewScene->GetFloorMeshComponent()) })
+			{
+				if (Component && Component->GetPrimitiveSceneId().IsValid())
+				{
+					Hidden.Add(Component->GetPrimitiveSceneId());
+				}
+			}
+			if (Hidden.IsEmpty())
+			{
+				return;
+			}
+
+			FMeshEdgesViewFamilySettings& Settings = GetMeshEdgesViewFamilySettings(InViewFamily);
+			Settings.OnBeforeWireframeRender = [Previous = MoveTemp(Settings.OnBeforeWireframeRender), Hidden](FSceneViewFamily& WireframeViewFamily)
+			{
+				Previous(WireframeViewFamily);
+				for (const FSceneView* View : WireframeViewFamily.Views)
+				{
+					if (View)
+					{
+						// The wireframe views were just created for this pass, so changing them affects nothing else.
+						const_cast<FSceneView*>(View)->HiddenPrimitives.Append(Hidden);
+					}
+				}
+			};
+		}
+
+	private:
+		struct FEntry
+		{
+			FAdvancedPreviewScene* PreviewScene = nullptr;
+			TWeakObjectPtr<UPrimitiveComponent> Sky;
+		};
+		TMap<const FSceneInterface*, FEntry> Scenes;
+
+		static inline TSharedPtr<FPreviewSceneMeshEdgesExtension, ESPMode::ThreadSafe> Instance;
+	};
+}
 
 FAdvancedPreviewScene::FAdvancedPreviewScene(ConstructionValues CVS, float InFloorOffset)
 	: FPreviewScene(CVS)
@@ -121,10 +212,14 @@ FAdvancedPreviewScene::FAdvancedPreviewScene(ConstructionValues CVS, float InFlo
 
 	// Ensure visibility properties etc are set (note that UpdateScene doesn't get called continuously)
 	UpdateScene(Profile);
+
+	UE::AdvancedPreviewScene::Private::FPreviewSceneMeshEdgesExtension::Register(GetScene(), this, SkyComponent);
 }
 
 FAdvancedPreviewScene::~FAdvancedPreviewScene()
 {
+	UE::AdvancedPreviewScene::Private::FPreviewSceneMeshEdgesExtension::Unregister(GetScene());
+
 	if (UObjectInitialized())
 	{
 		DefaultSettings = UAssetViewerSettings::Get();
