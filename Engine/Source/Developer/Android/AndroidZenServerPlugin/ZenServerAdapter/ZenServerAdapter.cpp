@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-static const uint32_t kPluginVersion = 3;
+static const uint32_t kPluginVersion = 4;
 static const uint32_t kDefaultZenServerPort = 8558;
 
 // native -> managed API

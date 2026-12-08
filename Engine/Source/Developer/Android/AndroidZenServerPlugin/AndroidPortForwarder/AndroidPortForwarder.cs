@@ -16,8 +16,11 @@ public sealed class AndroidPortForwarder : IDisposable
 
 		ForwarderAsync = new AndroidPortForwarderAsync();
 
-		// We don't wait for startup to finish to avoid blocking current thread
-		StartMonitorTask = ForwarderAsync.StartMonitorAsync(ADBPath, ADBServerPortOpt, ZenServerPort, TokenSource.Token);
+		// Startup runs on the thread pool: StartMonitorAsync connects to the adb server synchronously before its first await,
+		// which blocks for about 2 seconds on Windows when no adb server is listening.
+		AndroidPortForwarderAsync Forwarder = ForwarderAsync;
+		CancellationToken Token = TokenSource.Token;
+		StartMonitorTask = Task.Run(() => Forwarder.StartMonitorAsync(ADBPath, ADBServerPortOpt, ZenServerPort, Token), Token);
 
 		Console.WriteLine($"Forwarder started");
 	}
