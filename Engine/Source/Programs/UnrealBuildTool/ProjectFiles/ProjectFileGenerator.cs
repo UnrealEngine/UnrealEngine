@@ -487,6 +487,11 @@ namespace UnrealBuildTool
 		protected virtual bool AllowContentOnlyProjects => false;
 
 		/// <summary>
+		/// The choices of this generator for the catalog of targets that <see cref="AddProjectsForAllTargets"/> builds its projects from
+		/// </summary>
+		protected virtual ProjectTargetCatalogPolicy TargetCatalogPolicy => ProjectTargetCatalogPolicy.Default;
+
+		/// <summary>
 		/// Whether this generator creates temporary targets for hybrid content-only projects, which clears process-wide caches
 		/// </summary>
 		internal bool CreatesTempTargets => AllowContentOnlyProjects;
@@ -3648,6 +3653,9 @@ namespace UnrealBuildTool
 			// Keep a cache of the default editor target for each project so that we don't have to interrogate the configs for each target
 			Dictionary<string, string?> defaultProjectEditorTargetCache = [];
 
+			ProjectTargetCatalogPolicy policy = TargetCatalogPolicy;
+			CommandLineArguments? CreateTargetArguments() => policy.PassTargetArguments ? new CommandLineArguments(GetTargetArguments(arguments)) : null;
+
 			RulesAssembly engineRulesAssembly = RulesCompiler.CreateEngineRulesAssembly(false, false, false, logger);
 
 			List<FileReference> allTargetsExceptSubTargets = [.. allTargetFiles.Except(allSubTargetFiles)];
@@ -3716,13 +3724,7 @@ namespace UnrealBuildTool
 
 					RulesAssembly rulesAssembly = engineRulesAssembly;
 
-					checkProjectFile = allGames.FirstOrDefault(x => targetFilePath.IsUnderDirectory(x.Directory));
-					// if it wasn't found, it may be a program, and the target file isn't under the uproject, so look up by name
-					if (checkProjectFile == null && targetFilePath.ContainsName("Programs", 0))
-					{
-						string baseName = targetFilePath.GetFileNameWithoutAnyExtensions();
-						checkProjectFile = allGames.FirstOrDefault(x => x.GetFileNameWithoutAnyExtensions().Equals(baseName, StringComparison.OrdinalIgnoreCase));
-					}
+					checkProjectFile = FindRulesProjectFile(targetFilePath, allGames, OnlyGameProject, forceProgramInProject, policy.UseOnlyGameProjectForMatchingPrograms);
 
 					if (checkProjectFile == null)
 					{
@@ -3752,9 +3754,9 @@ namespace UnrealBuildTool
 
 					// Create target rules for all of the platforms and configuration combinations that we want to enable support for.
 					// Just use the current platform as we only need to recover the target type and both should be supported for all targets...
-					targetRulesObject = rulesAssembly.CreateTargetRules(targetName, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, null, checkProjectFile, new CommandLineArguments(GetTargetArguments(arguments)), logger, false, TargetRulesValidationOptions.ValidateTargetAndSDK, UnrealIntermediateEnvironment.GenerateProjectFiles, GenerationContext);
+					targetRulesObject = rulesAssembly.CreateTargetRules(targetName, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, null, checkProjectFile, CreateTargetArguments(), logger, false, TargetRulesValidationOptions.ValidateTargetAndSDK, policy.IntermediateEnvironment, GenerationContext);
 
-					if (targetRulesObject.Type == TargetType.Program || targetRulesObject.bGenerateProgramProject)
+					if (targetRulesObject.Type == TargetType.Program || (policy.HonorGenerateProgramProject && targetRulesObject.bGenerateProgramProject))
 					{
 						if (!forceProgramInProject && !IncludeEnginePrograms && isEngineTarget)
 						{
@@ -3853,7 +3855,7 @@ namespace UnrealBuildTool
 					{
 						if (!defaultProjectEditorTargetCache.TryGetValue(projectFileNameBase, out defaultEditorTarget))
 						{
-							if (gameFolder != null)
+							if (gameFolder != null && policy.UseDefaultEditorTarget)
 							{
 								defaultEditorTarget = GetProjectDefaultTargetNameForType(gameFolder, TargetType.Editor);
 							}
@@ -3991,10 +3993,10 @@ namespace UnrealBuildTool
 						targetRules: targetRulesObject,
 						supportedPlatforms: [.. targetRulesObject.GetSupportedPlatforms().Where(
 												x => UEBuildPlatform.TryGetBuildPlatform(x, out UEBuildPlatform? _) &&
-												(targetRulesObject.LinkType != TargetLinkType.Modular || !UEBuildPlatform.PlatformRequiresMonolithicBuilds(x))
+												(!policy.ExcludeMonolithicPlatformsOfModularTargets || targetRulesObject.LinkType != TargetLinkType.Modular || !UEBuildPlatform.PlatformRequiresMonolithicBuilds(x))
 												)],
-						createRulesDelegate: (platform, configuration) => rulesAssembly.CreateTargetRules(targetName, platform, configuration, null, checkProjectFile, new CommandLineArguments(GetTargetArguments(arguments)), logger, false, TargetRulesValidationOptions.ValidateNothing, UnrealIntermediateEnvironment.GenerateProjectFiles, targetRulesObject.GenerationContext),
-						createRulesDelegateWithArch: (platform, configuration, arch) => rulesAssembly.CreateTargetRules(targetName, platform, configuration, new(arch), checkProjectFile, new CommandLineArguments(GetTargetArguments(arguments)), logger, false, TargetRulesValidationOptions.ValidateNothing, UnrealIntermediateEnvironment.GenerateProjectFiles, targetRulesObject.GenerationContext)
+						createRulesDelegate: (platform, configuration) => rulesAssembly.CreateTargetRules(targetName, platform, configuration, null, checkProjectFile, CreateTargetArguments(), logger, false, TargetRulesValidationOptions.ValidateNothing, policy.IntermediateEnvironment, targetRulesObject.GenerationContext),
+						createRulesDelegateWithArch: (platform, configuration, arch) => rulesAssembly.CreateTargetRules(targetName, platform, configuration, new(arch), checkProjectFile, CreateTargetArguments(), logger, false, TargetRulesValidationOptions.ValidateNothing, policy.IntermediateEnvironment, targetRulesObject.GenerationContext)
 					);
 
 				projectFile.ProjectTargets.Add(projectTarget);
@@ -4052,6 +4054,31 @@ namespace UnrealBuildTool
 					}
 				}
 			}
+		}
+
+		/// <summary>
+		/// Finds the project whose rules assembly creates the rules of a target
+		/// </summary>
+		/// <param name="targetFile">The target file</param>
+		/// <param name="allGames">All game projects</param>
+		/// <param name="onlyGameProject">The project given with -project=, or null</param>
+		/// <param name="forceProgramInProject">Whether the target is a program that matches the -project= program project</param>
+		/// <param name="useOnlyGameProjectForMatchingPrograms">Whether a matching program under no game folder takes the -project= project</param>
+		/// <returns>The project, or null for the engine rules assembly</returns>
+		internal static FileReference? FindRulesProjectFile(FileReference targetFile, List<FileReference> allGames, FileReference? onlyGameProject, bool forceProgramInProject, bool useOnlyGameProjectForMatchingPrograms)
+		{
+			FileReference? checkProjectFile = allGames.FirstOrDefault(x => targetFile.IsUnderDirectory(x.Directory));
+			// A program's target file can be outside its .uproject directory, so use the -project= program's project, or look the project up by name
+			if (checkProjectFile == null && forceProgramInProject && useOnlyGameProjectForMatchingPrograms)
+			{
+				checkProjectFile = onlyGameProject;
+			}
+			if (checkProjectFile == null && targetFile.ContainsName("Programs", 0))
+			{
+				string baseName = targetFile.GetFileNameWithoutAnyExtensions();
+				checkProjectFile = allGames.FirstOrDefault(x => x.GetFileNameWithoutAnyExtensions().Equals(baseName, StringComparison.OrdinalIgnoreCase));
+			}
+			return checkProjectFile;
 		}
 
 		/// <summary>

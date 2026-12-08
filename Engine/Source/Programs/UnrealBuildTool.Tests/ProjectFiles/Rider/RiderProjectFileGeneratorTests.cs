@@ -3,6 +3,7 @@
 using EpicGames.Core;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using UnrealBuildBase;
 
 namespace UnrealBuildTool.Tests;
 
@@ -64,12 +65,22 @@ public class RiderProjectFileGeneratorTests
 		Assert.ThrowsExactly<BuildException>(() => generator.ConfigureProjectFileGeneration(["-Rider", "-Game"]));
 	}
 
+	/// <summary>
+	/// Checks that without a game project a project file goes to Engine\Intermediate\ProjectFiles\.Rider\(name)
+	/// </summary>
+	[TestMethod]
+	public void TestProjectLocationWithoutGameProjectIsEngineIntermediateProjectFilesRiderName()
+	{
+		TestRiderProjectFileGenerator generator = new(null);
+		Assert.AreEqual(FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", ".Rider", "Name"), generator.ProjectLocation("Name"));
+	}
+
 	private static readonly FileReference s_gameProject = new("/NotARealPath/Game/Game.uproject");
 
 	private bool _generateProjectFiles;
 
 	/// <summary>
-	/// Rider project generator that shows whether the engine programs are included
+	/// Rider project generator that shows whether the engine programs are included and gives project locations
 	/// </summary>
 	/// <param name="gameProject">Game project to generate project files for, or null</param>
 	private sealed class TestRiderProjectFileGenerator(FileReference? gameProject)
@@ -79,5 +90,12 @@ public class RiderProjectFileGeneratorTests
 		/// Whether the engine programs are included
 		/// </summary>
 		public bool IncludesEnginePrograms => IncludeEnginePrograms;
+
+		/// <summary>
+		/// Gets the location of a project file
+		/// </summary>
+		/// <param name="baseName">The base name of the project file</param>
+		/// <returns>The project file</returns>
+		public FileReference ProjectLocation(string baseName) => GetProjectLocation(baseName);
 	}
 }

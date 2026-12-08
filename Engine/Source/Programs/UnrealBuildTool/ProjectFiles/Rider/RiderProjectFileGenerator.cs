@@ -67,6 +67,9 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		internal override bool RunsSharedGenerationSteps => false;
 
+		/// <inheritdoc/>
+		protected override ProjectTargetCatalogPolicy TargetCatalogPolicy => ProjectTargetCatalogPolicy.Rider;
+
 		public override void CleanProjectFiles(DirectoryReference inPrimaryProjectDirectory, string inPrimaryProjectName,
 			DirectoryReference inIntermediateProjectFilesDirectory, ILogger logger)
 		{
@@ -178,279 +181,16 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		private FileReference GetRiderProjectLocation(string generatedProjectName)
+		/// <inheritdoc/>
+		protected override FileReference GetProjectLocation(string baseName)
 		{
 			if (OnlyGameProject != null && FileReference.Exists(OnlyGameProject))
 			{
-				return FileReference.Combine(OnlyGameProject.Directory, "Intermediate", "ProjectFiles", ".Rider", generatedProjectName);
+				return FileReference.Combine(OnlyGameProject.Directory, "Intermediate", "ProjectFiles", ".Rider", baseName);
 			}
 			else
 			{
-				return FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", ".Rider", generatedProjectName);
-			}
-		}
-
-		private void AddProjectsForAllTargets(
-			PlatformProjectGeneratorCollection platformProjectGenerators,
-			List<FileReference> allGames,
-			ILogger logger,
-			out ProjectFile? engineProject,
-			out List<ProjectFile> gameProjects,
-			out Dictionary<FileReference, ProjectFile> programProjects)
-		{
-			// As we're creating project files, we'll also keep track of whether we created an "engine" project and return that if we have one
-			engineProject = null;
-			gameProjects = [];
-			programProjects = [];
-
-			// Find all of the target files.  This will filter out any modules or targets that don't
-			// belong to platforms we're generating project files for.
-			List<FileReference> allTargetFiles = DiscoverTargets(allGames, logger, OnlyGameProject, SupportedPlatforms, includeEngineSource: IncludeEngineSource, includeTempTargets: IncludeTempTargets);
-
-			// Sort the targets by name. When we have multiple targets of a given type for a project, we'll use the order to determine which goes in the primary project file (so that client names with a suffix will go into their own project).
-			allTargetFiles = [.. allTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
-
-			// Separate the .target.cs files that are platform extension specializations, per target name. These will be added alongside their base target.cs
-			HashSet<FileReference> allSubTargetFiles;
-			Dictionary<string, List<FileReference>> allSubTargetFilesPerTarget;
-			GetPlatformSpecializationsSubTargetsForAllTargets(allTargetFiles, out allSubTargetFiles, out allSubTargetFilesPerTarget);
-
-			foreach (FileReference targetFilePath in allTargetFiles.Except(allSubTargetFiles))
-			{
-				string targetName = targetFilePath.GetFileNameWithoutAnyExtensions();
-
-				// Check to see if this is an Engine target.  That is, the target is located under the "Engine" folder
-				bool isEngineTarget = false;
-				bool wantProjectFileForTarget = true;
-				bool forceProgramInProject = false;
-				if (targetFilePath.IsUnderDirectory(Unreal.EngineDirectory))
-				{
-					// This is an engine target
-					isEngineTarget = true;
-
-					// A program passed with -project= is wanted whatever IncludeEnginePrograms says
-					if (DoesProgramMatchOnlyGameProject(targetFilePath))
-					{
-						forceProgramInProject = true;
-					}
-					else if (Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source/Programs").Any(x => targetFilePath.IsUnderDirectory(x)))
-					{
-						wantProjectFileForTarget = IncludeEnginePrograms;
-					}
-					else if (targetFilePath.IsUnderDirectory(Unreal.EngineSourceDirectory))
-					{
-						wantProjectFileForTarget = IncludeEngineSource;
-					}
-				}
-
-				if (wantProjectFileForTarget)
-				{
-					RulesAssembly rulesAssembly;
-
-					FileReference? checkProjectFile =
-						allGames.FirstOrDefault(x => targetFilePath.IsUnderDirectory(x.Directory));
-					// A program's target file can be outside its .uproject directory, so use the -project= program's project, or look the project up by name
-					if (checkProjectFile == null && forceProgramInProject)
-					{
-						checkProjectFile = OnlyGameProject;
-					}
-					if (checkProjectFile == null && targetFilePath.ContainsName("Programs", 0))
-					{
-						string baseName = targetFilePath.GetFileNameWithoutAnyExtensions();
-						checkProjectFile = allGames.FirstOrDefault(x => x.GetFileNameWithoutAnyExtensions().Equals(baseName, StringComparison.OrdinalIgnoreCase));
-					}
-					if (checkProjectFile == null)
-					{
-						rulesAssembly = RulesCompiler.CreateEngineRulesAssembly(false, false, false, logger);
-					}
-					else
-					{
-						rulesAssembly = RulesCompiler.CreateProjectRulesAssembly(checkProjectFile, false, false, false, logger);
-					}
-
-					// Create target rules for all of the platforms and configuration combinations that we want to enable support for.
-					// Just use the current platform as we only need to recover the target type and both should be supported for all targets...
-					TargetRules targetRulesObject = rulesAssembly.CreateTargetRules(targetName,
-						BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, null, checkProjectFile,
-						null, logger, false, TargetRulesValidationOptions.ValidateTargetAndSDK, UnrealIntermediateEnvironment.Default, GenerationContext);
-
-					bool isProgramTarget = false;
-
-					DirectoryReference? gameFolder = null;
-					string projectFileNameBase;
-					if (targetRulesObject.Type == TargetType.Program)
-					{
-						if (!forceProgramInProject && !IncludeEnginePrograms && isEngineTarget)
-						{
-							continue;
-						}
-						isProgramTarget = true;
-						projectFileNameBase = targetName;
-					}
-					else if (isEngineTarget)
-					{
-						projectFileNameBase = EngineProjectFileNameBase;
-					}
-					else
-					{
-						// Figure out which game project this target belongs to
-						FileReference? projectInfo = FindGameContainingFile(allGames, targetFilePath);
-						if (projectInfo == null)
-						{
-							throw new BuildException("Found a non-engine target file (" + targetFilePath +
-													 ") that did not exist within any of the known game folders");
-						}
-
-						gameFolder = projectInfo.Directory;
-						projectFileNameBase = projectInfo.GetFileNameWithoutExtension();
-					}
-
-					// Get the suffix to use for this project file. If we have multiple targets of the same type, we'll have to split them out into separate IDE project files.
-					string? generatedProjectName = targetRulesObject.GeneratedProjectName;
-					if (generatedProjectName == null)
-					{
-						Lazy<ProjectFile>? existingProjectFile;
-						if (targetRulesObject.bExplicitTargetForType ||
-							(ProjectFileMap.TryGetValue(GetRiderProjectLocation(projectFileNameBase), out existingProjectFile) &&
-							existingProjectFile.Value.ProjectTargets.Any(x => x.TargetRules!.Type == targetRulesObject.Type)))
-						{
-							generatedProjectName = targetRulesObject.Name;
-						}
-						else
-						{
-							generatedProjectName = projectFileNameBase;
-						}
-					}
-
-					FileReference projectFilePath = GetRiderProjectLocation(generatedProjectName);
-					if (targetRulesObject.Type == TargetType.Game || targetRulesObject.Type == TargetType.Client ||
-						targetRulesObject.Type == TargetType.Server)
-					{
-						// Allow platforms to generate stub projects here...
-						platformProjectGenerators.GenerateGameProjectStubs(
-							inGenerator: this,
-							inTargetName: targetName,
-							inTargetFilepath: targetFilePath.FullName,
-							inTargetRules: targetRulesObject,
-							inPlatforms: SupportedPlatforms,
-							inConfigurations: SupportedConfigurations);
-					}
-
-					DirectoryReference baseFolder;
-					if (isProgramTarget)
-					{
-						baseFolder = targetFilePath.Directory;
-					}
-					else if (isEngineTarget)
-					{
-						baseFolder = Unreal.EngineDirectory;
-					}
-					else
-					{
-						baseFolder = gameFolder!;
-					}
-
-					ProjectFile projectFile = FindOrAddProject(projectFilePath, baseFolder);
-					projectFile.IsForeignProject =
-						checkProjectFile != null && !NativeProjectsBase.IsNativeProject(checkProjectFile, logger);
-					projectFile.IsGeneratedProject = true;
-					projectFile.IsStubProject = Unreal.IsProjectInstalled();
-					if (targetRulesObject.bBuildInSolutionByDefault.HasValue)
-					{
-						projectFile.ShouldBuildByDefaultForSolutionTargets =
-							targetRulesObject.bBuildInSolutionByDefault.Value;
-					}
-
-					// Add the project to the right output list
-					if (isProgramTarget)
-					{
-						programProjects[targetFilePath] = projectFile;
-					}
-					else if (isEngineTarget)
-					{
-						engineProject = projectFile;
-						if (Unreal.IsEngineInstalled())
-						{
-							// Allow engine projects to be created but not built for Installed Engine builds
-							engineProject.IsForeignProject = false;
-							engineProject.IsGeneratedProject = true;
-							engineProject.IsStubProject = true;
-						}
-					}
-					else
-					{
-						if (!gameProjects.Contains(projectFile))
-						{
-							gameProjects.Add(projectFile);
-
-							// Add the .uproject file for this game/template
-							FileReference uprojectFilePath =
-								FileReference.Combine(baseFolder, projectFileNameBase + ".uproject");
-							if (FileReference.Exists(uprojectFilePath))
-							{
-								projectFile.AddFileToProject(uprojectFilePath, baseFolder);
-							}
-							else
-							{
-								throw new BuildException(
-									"Not expecting to find a game with no .uproject file.  File '{0}' doesn't exist",
-									uprojectFilePath);
-							}
-						}
-					}
-
-					foreach (Project existingProjectTarget in projectFile.ProjectTargets)
-					{
-						if (existingProjectTarget.TargetRules!.Type == targetRulesObject.Type)
-						{
-							throw new BuildException(
-								"Not expecting project {0} to already have a target rules of with configuration name {1} ({2}) while trying to add: {3}",
-								projectFilePath, targetRulesObject.Type.ToString(),
-								existingProjectTarget.TargetRules.ToString(), targetRulesObject.ToString());
-						}
-
-						// Not expecting to have both a game and a program in the same project.  These would alias because we share the project and solution configuration names (just because it makes sense to)
-						if ((existingProjectTarget.TargetRules.Type == TargetType.Game &&
-							 targetRulesObject.Type == TargetType.Program) ||
-							(existingProjectTarget.TargetRules.Type == TargetType.Program &&
-							 targetRulesObject.Type == TargetType.Game))
-						{
-							throw new BuildException(
-								"Not expecting project {0} to already have a Game/Program target ({1}) associated with it while trying to add: {2}",
-								projectFilePath, existingProjectTarget.TargetRules.ToString(),
-								targetRulesObject.ToString());
-						}
-					}
-
-					ProjectTarget projectTarget = new(
-						targetFilePath: targetFilePath,
-						projectFilePath: projectFilePath,
-						unrealProjectFilePath: checkProjectFile,
-						targetRules: targetRulesObject,
-						supportedPlatforms: [.. targetRulesObject.GetSupportedPlatforms()
-							.Where(x => UEBuildPlatform.TryGetBuildPlatform(x, out _))],
-						createRulesDelegate: (platform, configuration) =>
-							rulesAssembly.CreateTargetRules(targetName, platform, configuration, null, checkProjectFile,
-								null, logger, false, TargetRulesValidationOptions.ValidateTargetAndSDK, UnrealIntermediateEnvironment.Default, targetRulesObject.GenerationContext),
-						createRulesDelegateWithArch: (platform, configuration, arch) =>
-							rulesAssembly.CreateTargetRules(targetName, platform, configuration, new(arch), checkProjectFile,
-								null, logger, false, TargetRulesValidationOptions.ValidateTargetAndSDK, UnrealIntermediateEnvironment.Default, targetRulesObject.GenerationContext)
-					);
-
-					projectFile.ProjectTargets.Add(projectTarget);
-
-					// Make sure the *.Target.cs file is in the project.
-					projectFile.AddFileToProject(targetFilePath, baseFolder);
-
-					// Add all matching *_<platform>.Target.cs to the same folder
-					if (allSubTargetFilesPerTarget.TryGetValue(targetName, out List<FileReference>? value))
-					{
-						projectFile.AddFilesToProject(value, baseFolder);
-					}
-
-					logger.LogDebug("Generating target {Target} for {Project}", targetRulesObject.Type.ToString(),
-						projectFilePath);
-				}
+				return FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", ".Rider", baseName);
 			}
 		}
 
@@ -499,7 +239,7 @@ namespace UnrealBuildTool
 
 			List<FileReference> allGameProjects = FindGameProjects(logger);
 
-			GatherProjects(platformProjectGenerators, allGameProjects, logger);
+			GatherProjects(platformProjectGenerators, allGameProjects, arguments, logger);
 
 			WritePrimaryProjectFile(UBTProject, platformProjectGenerators, logger);
 			if (!_onlyPrimaryProjectFile)
@@ -519,24 +259,32 @@ namespace UnrealBuildTool
 		}
 
 		private void GatherProjects(PlatformProjectGeneratorCollection platformProjectGenerators,
-			List<FileReference> allGameProjects, ILogger logger)
+			List<FileReference> allGameProjects, string[] arguments, ILogger logger)
 		{
 			List<ProjectFile>? modProjects = [];
 
+			// Find all of the target files.  This will filter out any modules or targets that don't
+			// belong to platforms we're generating project files for.
+			List<FileReference> allTargetFiles = DiscoverTargets(allGameProjects, logger, OnlyGameProject, SupportedPlatforms, includeEngineSource: IncludeEngineSource, includeTempTargets: IncludeTempTargets);
+
+			// Sort the targets by name. When we have multiple targets of a given type for a project, we'll use the order to determine which goes in the primary project file (so that client names with a suffix will go into their own project).
+			allTargetFiles = [.. allTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
+
 			// Setup buildable projects for all targets
-			AddProjectsForAllTargets(platformProjectGenerators, allGameProjects, logger,
-				out ProjectFile? engineProject, out List<ProjectFile>? gameProjects, out _);
+			List<ProjectFile> engineProjects = [];
+			List<ProjectFile> gameProjects = [];
+			AddProjectsForAllTargets(platformProjectGenerators, allGameProjects, allTargetFiles, arguments, engineProjects, gameProjects, projectFileToUProjectFile: [], programProjects: [], rulesAssemblies: [], logger);
 
 			AddProjectsForMods(gameProjects, modProjects);
 			AddAllGameProjects(gameProjects);
 
 			// If we're still missing an engine project because we don't have any targets for it, make one up.
-			if (engineProject == null)
+			if (engineProjects.Count == 0)
 			{
 				FileReference projectFilePath = FileReference.Combine(IntermediateProjectFilesPath,
 					EngineProjectFileNameBase + ProjectFileExtension);
 
-				engineProject = FindOrAddProject(projectFilePath, Unreal.EngineDirectory);
+				ProjectFile engineProject = FindOrAddProject(projectFilePath, Unreal.EngineDirectory);
 
 				engineProject.IsForeignProject = false;
 				engineProject.IsGeneratedProject = true;
@@ -553,7 +301,7 @@ namespace UnrealBuildTool
 				List<VisualStudioPrimarySolutionProjectParams> vcxSolutionProjectParamList;
 				VCProjectFileGenerator.CollectSolutionConfigurations(SupportedConfigurations,
 					SupportedPlatforms, AllProjectFiles, MakeProjectPerTarget, out validPlatforms, out vcxSolutionProjectParamList);
-				FileReference outputFile = GetRiderProjectLocation("root.json");
+				FileReference outputFile = GetProjectLocation("root.json");
 				DirectoryReference.CreateDirectory(outputFile.Directory);
 				using (JsonWriter writer = new(outputFile))
 				{

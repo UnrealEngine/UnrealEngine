@@ -59,6 +59,18 @@ namespace UnrealBuildTool.Tests.TestUtilities
 				UEBuildPlatform.RegisterBuildPlatform(new AndroidPlatform(asdk, logger), logger);
 			}
 
+			if (!UEBuildPlatform.TryGetBuildPlatform(BuildHostPlatform.Current.Platform, out _))
+			{
+				if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
+				{
+					new MacPlatformFactory().RegisterBuildPlatforms(logger);
+				}
+				else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)
+				{
+					new LinuxPlatformFactory().RegisterBuildPlatforms(logger);
+				}
+			}
+
 			XmlConfig.ReadConfigFiles(null, null, logger);
 		}
 	}
