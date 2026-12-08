@@ -1624,6 +1624,9 @@ bool SSkeletonTree::OnIsSelectableOrNavigable(TSharedPtr<class ISkeletonTreeItem
 
 void SSkeletonTree::OnSelectionChanged(TSharedPtr<ISkeletonTreeItem> Selection, ESelectInfo::Type SelectInfo)
 {
+	// Prevent re-entrancy from selection echoes (e.g. the preview scene)
+	TGuardValue<bool> RecursionGuard(bSelecting, true);
+
 	TArray<TSharedPtr<ISkeletonTreeItem>> SelectedItems = SkeletonTreeView->GetSelectedItems();
 
 	if( Selection.IsValid() )
