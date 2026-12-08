@@ -700,6 +700,8 @@ public:
 
 	/**
      * Reverts the provided files then reloads packages.
+	 * Also reverts the redirectors left at the old names of renamed packages and, for renamed levels, their external
+	 * actors and objects, which reverting the renamed packages alone would leave dangling.
 	 * @param	InPackagesToRevert					The packages to revert
 	 * @param	bRevertAll							Whether to revert all files
 	 * @param	bReloadWorld						Reload the world
@@ -1248,13 +1250,15 @@ public:
 	 * Reverts files, discarding their local changes and any unsaved changes in their loaded packages, and reloads
 	 * those packages, including the open level when its map or external packages change. Blocks until the revert
 	 * and the reload complete. Game thread only.
+	 * Also reverts the redirectors left at the old names of renamed packages and, for renamed levels, their external
+	 * actors and objects, which reverting the renamed packages alone would leave dangling.
 	 * Raises when no files are given.
 	 * Raises when source control is unavailable.
 	 * Raises when a file cannot be resolved.
 	 * Raises when the provider refuses a file, for example one that is not checked out; the error has its reason.
 	 *
 	 * @param Files Files to revert, as absolute or relative file paths, or content paths. Must not be empty.
-	 * @return The absolute paths, with forward slashes, of the reverted files.
+	 * @return The absolute paths, with forward slashes, of the reverted files, including those reverted along with them.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Execute"))
 	static UE_API TArray<FString> Revert(const TArray<FString>& Files);

@@ -411,6 +411,132 @@ void RunQueryFileStates(TConstArrayView<FString> InFiles, EConcurrency::Type InC
 	}
 }
 
+#if WITH_EDITOR
+/**
+ * Reverting a renamed asset removes its branched package from disk, leaving the redirector at its old name dangling.
+ * Returns the absolute filenames, with forward slashes, of those redirectors and, for renamed levels, of their external actors and objects, so they can be reverted along with the given files.
+ */
+TArray<FString> CollectDependentPackagesForRevert(TConstArrayView<FString> PackagesToRevert)
+{
+	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+	// Gather packages and map packages that are about to be reverted.
+	TSet<FString> PackageNamesToRevert;
+	TSet<FString> MapPackageNamesToRevert;
+	for (const FString& PackageToRevert : PackagesToRevert)
+	{
+		FString PackageName;
+		if (FPackageName::TryConvertFilenameToLongPackageName(PackageToRevert, PackageName))
+		{
+			// Package names have no extension, so find their file.
+			const FString PackageExtension = FPackageName::IsValidLongPackageName(PackageToRevert)
+				? FPaths::GetExtension(USourceControlHelpers::PackageFilename(PackageName))
+				: FPaths::GetExtension(PackageToRevert);
+			if (FPackageName::IsMapPackageExtension(*PackageExtension))
+			{
+				MapPackageNamesToRevert.Add(PackageName);
+			}
+
+			PackageNamesToRevert.Add(MoveTemp(PackageName));
+		}
+	}
+
+	// Deleted files are neither on disk nor in the asset registry, so look for them in the cached states, gathered once as that walks the whole cache.
+	// Deleted files are included even where the provider doesn't let users revert them, as they're the moved actors and objects of the level being restored.
+	const TArray<FSourceControlStateRef> RevertableStates = MapPackageNamesToRevert.IsEmpty()
+		? TArray<FSourceControlStateRef>()
+		: SourceControlProvider.GetCachedStateByPredicate([](const FSourceControlStateRef& State) { return State->CanRevert() || State->IsDeleted(); });
+
+	// Renaming a level again doesn't resave the redirector at its previous name, leaving a chain of redirectors, so follow added redirectors as well.
+	TArray<FString> DependentPackageFilenames;
+	TArray<FString> PackageNamesToCheck = PackageNamesToRevert.Array();
+	for (int32 Index = 0; Index < PackageNamesToCheck.Num(); ++Index)
+	{
+		const FString PackageName = PackageNamesToCheck[Index];
+
+		// Is it added?
+		const FString PackageFilename = USourceControlHelpers::PackageFilename(PackageName);
+		FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(PackageFilename, EStateCacheUsage::Use);
+		if (!SourceControlState.IsValid() || !SourceControlState->IsAdded())
+		{
+			continue;
+		}
+
+		// Is it being referenced by a redirector that can be reverted?
+		TArray<FName> ReferencerPackageFNames;
+		if (!AssetRegistry.GetReferencers(FName(PackageName), ReferencerPackageFNames, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Hard))
+		{
+			continue;
+		}
+
+		for (FName ReferencerPackageFName : ReferencerPackageFNames)
+		{
+			TArray<FAssetData> ReferencerAssets;
+			AssetRegistry.GetAssetsByPackageName(ReferencerPackageFName, ReferencerAssets);
+			if (!Algo::AnyOf(ReferencerAssets, [](const FAssetData& Asset) { return Asset.IsRedirector(); }))
+			{
+				continue;
+			}
+
+			const FString ReferencerPackageName = ReferencerPackageFName.ToString();
+			const FString ReferencerPackageFilename = USourceControlHelpers::PackageFilename(ReferencerPackageName);
+			FSourceControlStatePtr ReferencerSourceControlState = SourceControlProvider.GetState(ReferencerPackageFilename, EStateCacheUsage::Use);
+			if (!ReferencerSourceControlState.IsValid() || !ReferencerSourceControlState->CanRevert())
+			{
+				continue;
+			}
+
+			// A redirector that is reverted already, e.g. selected along with the renamed package, still needs its external packages collected below.
+			if (!PackageNamesToRevert.Contains(ReferencerPackageName))
+			{
+				PackageNamesToRevert.Add(ReferencerPackageName);
+				PackageNamesToCheck.Add(ReferencerPackageName);
+				DependentPackageFilenames.Add(ReferencerPackageFilename);
+			}
+
+			// Renaming a level also moves its external actors and objects, adding them under the new level's folders and deleting them from the old level's.
+			if (MapPackageNamesToRevert.Contains(PackageName))
+			{
+				MapPackageNamesToRevert.Add(ReferencerPackageName);
+				for (const FString& LevelPackageName : { PackageName, ReferencerPackageName })
+				{
+					FString MountPoint, Path, ShortName;
+					if (!FPackageName::SplitLongPackageName(LevelPackageName, MountPoint, Path, ShortName))
+					{
+						continue;
+					}
+
+					for (const TCHAR* ExternalFolderName : { FPackagePath::GetExternalActorsFolderName(), FPackagePath::GetExternalObjectsFolderName() })
+					{
+						const FString ExternalDirectory = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(MountPoint + ExternalFolderName + TEXT("/") + Path + ShortName));
+						for (const FSourceControlStateRef& ExternalState : RevertableStates)
+						{
+							const FString& ExternalPackageFilename = ExternalState->GetFilename();
+							if (!FPathViews::IsParentPathOf(ExternalDirectory, ExternalPackageFilename))
+							{
+								continue;
+							}
+
+							FString ExternalPackageName;
+							if (FPackageName::TryConvertFilenameToLongPackageName(ExternalPackageFilename, ExternalPackageName))
+							{
+								if (!PackageNamesToRevert.Contains(ExternalPackageName))
+								{
+									PackageNamesToRevert.Add(MoveTemp(ExternalPackageName));
+									DependentPackageFilenames.Add(FPaths::ConvertRelativePathToFull(ExternalPackageFilename));
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return DependentPackageFilenames;
+}
+#endif // WITH_EDITOR
+
 }  // namespace SourceControlHelpersInternal
 
 
@@ -1578,6 +1704,10 @@ bool USourceControlHelpers::RevertAllChangesAndReloadWorld()
 
 bool USourceControlHelpers::RevertAndReloadPackages(const TArray<FString>& InPackagesToRevert, bool bRevertAll, bool bReloadWorld)
 {
+	TArray<FString> PackagesToRevert;
+	PackagesToRevert.Append(InPackagesToRevert);
+	PackagesToRevert.Append(SourceControlHelpersInternal::CollectDependentPackagesForRevert(PackagesToRevert));
+
 	auto RevertOperation = [bRevertAll](const TArray<FString>& InPackagesToRevert) -> bool
 	{
 		auto OperationCompleteCallback = FSourceControlOperationComplete::CreateLambda([InPackagesToRevert](const FSourceControlOperationRef& Operation, ECommandResult::Type InResult)
@@ -1623,7 +1753,7 @@ bool USourceControlHelpers::RevertAndReloadPackages(const TArray<FString>& InPac
 		return ISourceControlModule::Get().GetProvider().Execute(RevertOperation, InPackagesToRevert, EConcurrency::Synchronous, OperationCompleteCallback) == ECommandResult::Succeeded;
 	};
 
-	return ApplyOperationAndReloadPackages(InPackagesToRevert,RevertOperation, bReloadWorld);
+	return ApplyOperationAndReloadPackages(PackagesToRevert,RevertOperation, bReloadWorld);
 }
 #endif //!WITH_EDITOR
 
@@ -3997,7 +4127,10 @@ TArray<FString> USourceControlHelpers::Revert(const TArray<FString>& Files)
 		RaiseScriptError(LocalFilesOrError.GetError());
 		return {};
 	}
-	const TArray<FString>& LocalFiles = LocalFilesOrError.GetValue();
+
+	TArray<FString> LocalFiles;
+	LocalFiles.Append(LocalFilesOrError.GetValue());
+	LocalFiles.Append(SourceControlHelpersInternal::CollectDependentPackagesForRevert(LocalFiles));
 
 	TSharedRef<FRevert, ESPMode::ThreadSafe> RevertOp = ISourceControlOperation::Create<FRevert>();
 	const bool bReverted = ApplyOperationAndReloadPackages(LocalFiles,
