@@ -97,8 +97,10 @@ namespace UE::UAF
 		// Only the rotation space has to match, other mixed space flags (e.g. mesh scale) do not affect how additives are applied.
 		// A base without a rotation space is converted into the rotation space of the additive.
 		// A base in any other rotation space is left untouched.
+		// A base outside local and mixed space also has no rotation flags, but it cannot convert.
 		const bool bIsBaseInAdditiveRotationSpace = BaseSpace.GetType() == AdditiveSpace.GetType() && BaseRotationSpace == AdditiveRotationSpace;
-		const bool bConvertBase = !bIsBaseInAdditiveRotationSpace && BaseRotationSpace == EMixedSpaceFlags::None && AdditiveRotationSpace != EMixedSpaceFlags::None;
+		const bool bIsBaseLocalOrMixed = BaseSpace.GetType() == EValueSpaceType::Local || BaseSpace.GetType() == EValueSpaceType::Mixed;
+		const bool bConvertBase = bIsBaseLocalOrMixed &&!bIsBaseInAdditiveRotationSpace && BaseRotationSpace == EMixedSpaceFlags::None && AdditiveRotationSpace != EMixedSpaceFlags::None;
 		if (!bIsBaseInAdditiveRotationSpace && !bConvertBase)
 		{
 			UE_LOGFMT(LogAnimation, Error,
