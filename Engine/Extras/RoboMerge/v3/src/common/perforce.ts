@@ -1597,8 +1597,9 @@ export class PerforceContext {
 			// prints write into the client, so all must stop before an error releases it
 			await allSettledOrThrow(Array.from(Array(PARALLEL_PRINTS).keys()).map(n => doPrints(n)))
 		}
-		if (failedPrints == MAX_PRINT_FAILURES) {
-			failures.push(`Failed p4 print ${MAX_PRINT_FAILURES} times. Aborting. See log for failures.`)
+		// prints in flight can each fail after the check, so the count can pass the cap
+		if (failedPrints >= MAX_PRINT_FAILURES) {
+			failures.push(`p4 print failed ${failedPrints} times, retries included. Aborting. See log for failures.`)
 		}
 
 		return failures
@@ -1901,7 +1902,10 @@ export class PerforceContext {
 			rawOutput = await this._execP4(roboWorkspace, ['-ztag', 'submit', '-f', 'submitunchanged', '-c', changelist.toString()], {serverAddress: edgeServerAddress})
 		}
 		catch (caught) {
-			const [errArg, output] = caught as [unknown, string]
+			if (!isExecP4Error(caught)) {
+				throw caught
+			}
+			const [errArg, output] = caught
 			const err = String(errArg).trim()
 			const out: string = output.trim()
 			if (out.startsWith('Merges still pending --')) {
@@ -1940,7 +1944,7 @@ export class PerforceContext {
 				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
 				return opts && opts.reportConflicts ? out : err.toString()
 			}
-			throw err
+			throw errArg
 		}
 
 		// success, parse the final CL

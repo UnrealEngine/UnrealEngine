@@ -4,7 +4,7 @@ import * as Sentry from '@sentry/node';
 import { runAsCaller, runAsRoboMerge } from '../common/caller';
 import { ContextualLogger } from '../common/logger';
 import { Mailer } from '../common/mailer';
-import { PerforceContext } from '../common/perforce';
+import { isExecP4Error, PerforceContext } from '../common/perforce';
 import { AutoBranchUpdater } from './autobranchupdater';
 import { bindBadgeHandler } from './badges';
 import { claimsOn, edgeRecordHasState, loadUnloadedBots, MigrationBot, pendingBotMigrations,
@@ -554,15 +554,14 @@ export class GraphBot implements BotEventHandler {
 	}
 
 	// mostly for nodebots, but could also be the auto reloader bot
-	private handleNodebotError(bot: Bot, err: Error) {
+	private handleNodebotError(bot: Bot, err: unknown) {
 		this._runningBots = false
 
-		let errStr = err.toString()
+		// p4 commands reject with [Error, output]; the stack starts with the message
+		const error = isExecP4Error(err) ? err[0] : err
+		let errStr = error instanceof Error && error.stack ? error.stack : String(error)
 		if (errStr.length > MAX_ERROR_LENGTH_TO_REPORT) {
 			errStr = errStr.substring(0, MAX_ERROR_LENGTH_TO_REPORT) + ` ... (error length ${errStr.length})`
-		}
-		else {
-			errStr += err.stack
 		}
 		this.lastError = {
 			nodeBot: bot.fullName,
@@ -574,10 +573,10 @@ export class GraphBot implements BotEventHandler {
 			scope.setTag('nodeBot', bot.fullName)
 			scope.setTag('lastCl', bot.lastCl.toString())
 
-			Sentry.captureException(err);
+			Sentry.captureException(error);
 		})
 		const msg = `${this.lastError.nodeBot} fell over with error`
-		this.botLogger.printException(err, msg)
+		this.botLogger.printException(error, msg)
 		postToRobomergeAlerts(`@here ${msg}:\n\`\`\`${errStr}\`\`\``)
 	}
 

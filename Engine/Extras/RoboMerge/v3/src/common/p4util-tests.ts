@@ -357,6 +357,53 @@ export async function runTests(parentLogger: ContextualLogger) {
 			&& refusedClobber.hasConflict() && refusedClobber.getRefusals() === refusal, asked)
 	}
 
+	// transfer(): print failures in flight together can pass the cap; the transfer must still fail
+	{
+		const p4: any = Object.create(PerforceContext.prototype)
+		p4.logger = {warn: () => {}, info: () => {}}
+		const names = ['a1', 'a2', 'a3', 'a4']
+		p4.files = async () => names.map(n => ({depotFile: `//S/Main/${n}.txt`, action: 'add', type: 'text'}))
+		const printed: string[] = []
+		p4.print = async (depotPath: string) => {
+			await new Promise(resolve => setTimeout(resolve, 0))
+			if (!depotPath.includes('a1')) {
+				throw [new Error('P4 Error: print refused'), 'Request refused\n']
+			}
+			printed.push(depotPath)
+		}
+		const targetP4: any = {
+			streamView: async () => [],
+			add: async (_ws: any, _cl: number, paths: string[]) =>
+				paths.map(p => ({depotFile: p, clientFile: p.replace('//T/Main', '/ws')}))
+		}
+		const failures: string[] = await p4.transfer(targetP4, {name: 'ws', directory: '/ws'},
+			{path_from: '//S/Main/...', changelist: 10, stream: '//S/Main'}, 20,
+			{stream: '//T/Main', path_to: '//T/Main/...'}, false)
+		expect('a transfer with files left unprinted reports the print failure',
+			failures.some(f => f.startsWith('p4 print failed')) && printed.length === 1, {failures, printed})
+	}
+
+	// submit(): a refusal it doesn't recognise is thrown as the Error; anything not a p4 error is rethrown unchanged
+	{
+		const submitWith = async (reject: () => Promise<string>) => {
+			const p4: any = Object.create(PerforceContext.prototype)
+			p4.logger = {info: () => {}, warn: () => {}}
+			p4._execP4 = reject
+			try {
+				await p4.submit({name: 'ws', directory: '/ws'}, 5)
+				return undefined
+			}
+			catch (err) {
+				return err
+			}
+		}
+		const refused = await submitWith(async () => { throw [new Error('P4 Error: submit'), 'open for read: /ws/a: No such file or directory\n'] })
+		expect('an unrecognised submit refusal is thrown as the Error', refused instanceof Error && refused.message === 'P4 Error: submit', refused)
+		const plainError = new Error('mkdir failed')
+		const other = await submitWith(async () => { throw plainError })
+		expect('a non-p4 failure in submit is passed on unchanged', other === plainError, other)
+	}
+
 	if (fails === 0) {
 		logger.info(`P4Util tests passed (${assertions} assertions)`)
 	}
