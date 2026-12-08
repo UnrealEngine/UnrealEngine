@@ -365,7 +365,7 @@ namespace UnrealBuildTool
 			}
 
 			PlatformProjectGenerator? projGenerator = platformProjectGenerators.GetPlatformProjectGenerator(platform, true);
-			VCProjectFile.BuildCommandBuilder buildCommandBuilder = new(
+			BuildCommandBuilder buildCommandBuilder = new(
 				new PlatformProjectGenerator.VSSettings(platform, configuration, VCProjectFileFormat.Default, architecture), projectTarget, uprojectPath)
 			{
 				ProjectGenerator = projGenerator,

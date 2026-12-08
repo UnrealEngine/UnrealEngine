@@ -257,9 +257,26 @@ public partial class VCProjectFileTests
 	public void CommonPropsMatchExpectedText()
 	{
 		const string SystemIncludePaths = @"C:\Kits\Include;C:\R&D\$(Kit)\100%";
-		Assert.AreEqual(GetCommonPropsText(@"    <DefaultSystemIncludePaths>C:\Kits\Include;C:\R&amp;D\%24(Kit)\100%25</DefaultSystemIncludePaths>"), VCProjectFileGenerator.GetCommonPropsContent(VCProjectFileFormat.VisualStudio2026, true, SystemIncludePaths));
-		Assert.AreEqual(GetCommonPropsText(), VCProjectFileGenerator.GetCommonPropsContent(VCProjectFileFormat.VisualStudio2026, true, null));
-		Assert.AreEqual(GetCommonPropsText("    <DefaultSystemIncludePaths />"), VCProjectFileGenerator.GetCommonPropsContent(VCProjectFileFormat.VisualStudio2026, false, SystemIncludePaths));
+		Assert.AreEqual(GetCommonPropsText(VCProjectFileFormat.VisualStudio2026, @"    <DefaultSystemIncludePaths>C:\Kits\Include;C:\R&amp;D\%24(Kit)\100%25</DefaultSystemIncludePaths>"), VCProjectFileGenerator.GetCommonPropsContent(VCProjectFileFormat.VisualStudio2026, true, SystemIncludePaths));
+		Assert.AreEqual(GetCommonPropsText(VCProjectFileFormat.VisualStudio2026), VCProjectFileGenerator.GetCommonPropsContent(VCProjectFileFormat.VisualStudio2026, true, null));
+		Assert.AreEqual(GetCommonPropsText(VCProjectFileFormat.VisualStudio2026, "    <DefaultSystemIncludePaths />"), VCProjectFileGenerator.GetCommonPropsContent(VCProjectFileFormat.VisualStudio2026, false, SystemIncludePaths));
+	}
+
+	/// <summary>
+	/// Checks that the UECommon.props that the Visual Studio workspace generator writes through WriteCommonPropsFile is the expected text for the formats Default, VisualStudio2022 and VisualStudio2026
+	/// </summary>
+	[TestMethod]
+	public void WrittenCommonPropsMatchExpectedTextForDefaultVisualStudio2022AndVisualStudio2026()
+	{
+		const string SystemIncludePaths = @"C:\Kits\Include;C:\R&D\$(Kit)\100%";
+		string systemIncludePathsLine = OperatingSystem.IsWindows() ? @"    <DefaultSystemIncludePaths>C:\Kits\Include;C:\R&amp;D\%24(Kit)\100%25</DefaultSystemIncludePaths>" : "    <DefaultSystemIncludePaths />";
+		using SafeTestDirectory testDirectory = TestDirs.Create();
+		foreach (VCProjectFileFormat format in Enum.GetValues<VCProjectFileFormat>())
+		{
+			DirectoryReference directory = DirectoryReference.Combine(new DirectoryReference(testDirectory.TemporaryDirectory), format.ToString());
+			VCProjectFileGenerator.WriteCommonPropsFile(directory, format, SystemIncludePaths, NullLogger.Instance);
+			Assert.AreEqual(GetCommonPropsText(format, systemIncludePathsLine), FileReference.ReadAllText(FileReference.Combine(directory, "UECommon.props")), format.ToString());
+		}
 	}
 
 	/// <summary>
@@ -308,24 +325,26 @@ public partial class VCProjectFileTests
 	/// <summary>
 	/// Gets the expected text of UECommon.props
 	/// </summary>
+	/// <param name="projectFileFormat">Visual Studio version of the project files</param>
 	/// <param name="systemIncludePathsLines">The lines that set the default system include paths</param>
 	/// <returns>The text of the file</returns>
-	private static string GetCommonPropsText(params string[] systemIncludePathsLines)
+	private static string GetCommonPropsText(VCProjectFileFormat projectFileFormat, params string[] systemIncludePathsLines)
 	{
-		string platformToolset = VCProjectFileGenerator.GetProjectFilePlatformToolsetVersionString(VCProjectFileFormat.VisualStudio2026);
-		string toolVersion = VCProjectFileGenerator.GetProjectFileToolVersionString(VCProjectFileFormat.VisualStudio2026);
+		static string PropertyLine(string name, string value) => value.Length > 0 ? $"    <{name}>{value}</{name}>" : $"    <{name} />";
+		string platformToolsetLine = PropertyLine("PlatformToolset", VCProjectFileGenerator.GetProjectFilePlatformToolsetVersionString(projectFileFormat));
+		string toolVersion = VCProjectFileGenerator.GetProjectFileToolVersionString(projectFileFormat);
 		return MSBuildFileTests.GetProjectText([
 			@"  <PropertyGroup Label=""Globals"">",
 			@"    <Keyword>MakeFileProj</Keyword>",
-			$"    <PlatformToolset>{platformToolset}</PlatformToolset>",
-			$"    <MinimumVisualStudioVersion>{toolVersion}</MinimumVisualStudioVersion>",
-			$"    <VCProjectVersion>{toolVersion}</VCProjectVersion>",
+			platformToolsetLine,
+			PropertyLine("MinimumVisualStudioVersion", toolVersion),
+			PropertyLine("VCProjectVersion", toolVersion),
 			@"    <NMakeUseOemCodePage>true</NMakeUseOemCodePage>",
 			@"    <TargetRuntime>Native</TargetRuntime>",
 			@"  </PropertyGroup>",
 			@"  <PropertyGroup Label=""Configuration"">",
 			$"    <ConfigurationType>{PlatformProjectGenerator.DefaultPlatformConfigurationType}</ConfigurationType>",
-			$"    <PlatformToolset>{platformToolset}</PlatformToolset>",
+			platformToolsetLine,
 			@"  </PropertyGroup>",
 			@"  <Import Project=""$(VCTargetsPath)\Microsoft.Cpp.Default.props"" />",
 			@"  <Import Project=""$(VCTargetsPath)\Microsoft.Cpp.props"" />",

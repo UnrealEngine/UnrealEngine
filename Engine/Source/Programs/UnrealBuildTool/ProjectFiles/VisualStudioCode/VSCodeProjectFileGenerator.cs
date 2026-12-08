@@ -765,14 +765,7 @@ namespace UnrealBuildTool
 					outFile.AddField("label", taskName);
 					outFile.AddField("group", "build");
 
-					if (_hostPlatform == UnrealTargetPlatform.Win64)
-					{
-						outFile.AddField("command", MakePathString(FileReference.Combine(_projectRoot, "Engine", "Build", "BatchFiles", "RunUAT.bat")));
-					}
-					else
-					{
-						outFile.AddField("command", MakePathString(FileReference.Combine(_projectRoot, "Engine", "Build", "BatchFiles", "RunUAT.sh")));
-					}
+					outFile.AddField("command", MakePathString(BuildScriptResolver.GetScript(BuildScriptKind.RunUAT, _hostPlatform)));
 
 					outFile.BeginArray("args");
 					{
@@ -929,12 +922,13 @@ namespace UnrealBuildTool
 
 							if (_hostPlatform == UnrealTargetPlatform.Win64)
 							{
-								outFile.AddField("command", MakePathString(FileReference.Combine(_projectRoot, "Engine", "Build", "BatchFiles", command + ".bat")));
+								BuildScriptKind scriptKind = command == "Clean" ? BuildScriptKind.Clean : BuildScriptKind.Build;
+								outFile.AddField("command", MakePathString(BuildScriptResolver.GetScript(scriptKind, _hostPlatform)));
 								cleanParam = null;
 							}
 							else
 							{
-								outFile.AddField("command", MakePathString(FileReference.Combine(_projectRoot, "Engine", "Build", "BatchFiles", _hostPlatform.ToString(), "Build.sh")));
+								outFile.AddField("command", MakePathString(BuildScriptResolver.GetScript(BuildScriptKind.Build, _hostPlatform)));
 
 								if (command == "Clean")
 								{
@@ -1589,9 +1583,7 @@ namespace UnrealBuildTool
 				preLaunchTask = "UnrealBuildTool " + _hostPlatform.ToString() + " Development Build";
 			}
 
-			FileReference runUbtPath;
-			string scriptExt = _hostPlatform == UnrealTargetPlatform.Win64 ? ".bat" : ".sh";
-			runUbtPath = FileReference.Combine(_projectRoot, "Engine", "Build", "BatchFiles", $"RunUBT{scriptExt}");
+			FileReference runUbtPath = BuildScriptResolver.GetScript(BuildScriptKind.RunUBT, _hostPlatform);
 
 			WriteSingleCSharpLaunchConfig(
 				outFile,

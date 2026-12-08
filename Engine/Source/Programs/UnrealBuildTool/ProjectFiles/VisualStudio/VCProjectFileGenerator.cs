@@ -780,23 +780,44 @@ namespace UnrealBuildTool
 
 		private void WriteCommonPropsFile(ILogger logger)
 		{
-			string? systemIncludePaths = null;
-			if (OperatingSystem.IsWindows())
-			{
-				if (SupportedPlatforms.Contains(UnrealTargetPlatform.Win64))
-				{
-					systemIncludePaths = VCToolChain.GetVCIncludePaths(UnrealTargetPlatform.Win64, GetCompilerForIntellisense(Settings.ProjectFileFormat), WindowsCompiler.Default, null, null, logger);
-				}
-			}
-			else
+			if (!OperatingSystem.IsWindows())
 			{
 				logger.LogInformation("Unable to compute VC include paths on non-Windows host");
 			}
 
-			Utils.WriteFileIfChanged(FileReference.Combine(IntermediateProjectFilesPath, "UECommon.props"), GetCommonPropsContent(Settings.ProjectFileFormat, OperatingSystem.IsWindows(), systemIncludePaths), logger);
+			string? systemIncludePaths = GetDefaultSystemIncludePaths(Settings.ProjectFileFormat, SupportedPlatforms.Contains(UnrealTargetPlatform.Win64), logger);
+			WriteCommonPropsFile(IntermediateProjectFilesPath, Settings.ProjectFileFormat, systemIncludePaths, logger);
 
 			Utils.WriteFileIfChanged(FileReference.Combine(IntermediateProjectFilesPath, GetNMakeCommandLinesPropsFileName(NMakeCommandLineKind.Standard)), GetNMakeCommandLinesPropsContent(NMakeCommandLineKind.Standard), logger);
 			Utils.WriteFileIfChanged(FileReference.Combine(IntermediateProjectFilesPath, GetNMakeCommandLinesPropsFileName(NMakeCommandLineKind.Test)), GetNMakeCommandLinesPropsContent(NMakeCommandLineKind.Test), logger);
+		}
+
+		/// <summary>
+		/// Gets the default system include paths of the Win64 compiler for IntelliSense
+		/// </summary>
+		/// <param name="projectFileFormat">Visual Studio version of the project files</param>
+		/// <param name="supportsWin64">Whether the supported platforms contain Win64</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>The paths separated by ';', or null on other hosts than Windows or without Win64</returns>
+		internal static string? GetDefaultSystemIncludePaths(VCProjectFileFormat projectFileFormat, bool supportsWin64, ILogger logger)
+		{
+			if (OperatingSystem.IsWindows() && supportsWin64)
+			{
+				return VCToolChain.GetVCIncludePaths(UnrealTargetPlatform.Win64, GetCompilerForIntellisense(projectFileFormat), WindowsCompiler.Default, null, null, logger);
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Writes UECommon.props, the property sheet that every C++ project imports
+		/// </summary>
+		/// <param name="outputDirectory">Directory to write the file to</param>
+		/// <param name="projectFileFormat">Visual Studio version of the project files</param>
+		/// <param name="systemIncludePaths">The default system include paths separated by ';', or null to write none. Ignored on other hosts than Windows.</param>
+		/// <param name="logger">Logger for output</param>
+		internal static void WriteCommonPropsFile(DirectoryReference outputDirectory, VCProjectFileFormat projectFileFormat, string? systemIncludePaths, ILogger logger)
+		{
+			Utils.WriteFileIfChanged(FileReference.Combine(outputDirectory, "UECommon.props"), GetCommonPropsContent(projectFileFormat, OperatingSystem.IsWindows(), systemIncludePaths), logger);
 		}
 
 		/// <summary>

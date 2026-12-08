@@ -163,7 +163,16 @@ namespace UnrealBuildTool
 
 			if (wroteVCProjectFiles)
 			{
-				WriteVCProjectCommonPropsFile(DirectoryReference.Combine(IntermediateProjectFilesPath, ProjectFilesFolder), vcFormat, logger);
+				DirectoryReference commonPropsDirectory = DirectoryReference.Combine(IntermediateProjectFilesPath, ProjectFilesFolder);
+				try
+				{
+					string? systemIncludePaths = VCProjectFileGenerator.GetDefaultSystemIncludePaths(vcFormat, SupportedPlatforms.Contains(UnrealTargetPlatform.Win64), logger);
+					VCProjectFileGenerator.WriteCommonPropsFile(commonPropsDirectory, vcFormat, systemIncludePaths, logger);
+				}
+				catch (Exception ex)
+				{
+					logger.LogWarning(ex, "Failed to create workspace project file {ProjectFilePath}.", FileReference.Combine(commonPropsDirectory, "UECommon.props").FullName);
+				}
 			}
 
 			progress.Write(totalProjectFileCount, totalProjectFileCount);
@@ -611,100 +620,6 @@ namespace UnrealBuildTool
 			}
 
 			return true;
-		}
-
-		private void WriteVCProjectCommonPropsFile(DirectoryReference rootPath, VCProjectFileFormat format, ILogger logger)
-		{
-			FileReference output = FileReference.Combine(rootPath, "UECommon.props");
-
-			try
-			{
-				StringBuilder vcCommonTargetFileContent = new();
-				vcCommonTargetFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
-				vcCommonTargetFileContent.AppendLine("<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">");
-
-				// Project globals (project GUID, project type, SCC bindings, etc)
-				{
-					string toolVersionString = VCProjectFileGenerator.GetProjectFileToolVersionString(format);
-					vcCommonTargetFileContent.AppendLine("  <PropertyGroup Label=\"Globals\">");
-					vcCommonTargetFileContent.AppendLine("    <Keyword>MakeFileProj</Keyword>");
-					VCProjectFileGenerator.AppendPlatformToolsetProperty(vcCommonTargetFileContent, format);
-					vcCommonTargetFileContent.AppendLine("    <MinimumVisualStudioVersion>{0}</MinimumVisualStudioVersion>", toolVersionString);
-					vcCommonTargetFileContent.AppendLine("    <VCProjectVersion>{0}</VCProjectVersion>", toolVersionString);
-					vcCommonTargetFileContent.AppendLine("    <NMakeUseOemCodePage>true</NMakeUseOemCodePage>"); // Fixes mojibake with non-Latin character sets (UE-102825)
-					vcCommonTargetFileContent.AppendLine("    <TargetRuntime>Native</TargetRuntime>");
-					vcCommonTargetFileContent.AppendLine("  </PropertyGroup>");
-				}
-
-				// Write the default configuration info
-				vcCommonTargetFileContent.AppendLine("  <PropertyGroup Label=\"Configuration\">");
-				vcCommonTargetFileContent.AppendLine($"    <ConfigurationType>{PlatformProjectGenerator.DefaultPlatformConfigurationType}</ConfigurationType>");
-				VCProjectFileGenerator.AppendPlatformToolsetProperty(vcCommonTargetFileContent, format);
-				vcCommonTargetFileContent.AppendLine("  </PropertyGroup>");
-
-				vcCommonTargetFileContent.AppendLine("  <Import Project=\"$(VCTargetsPath)\\Microsoft.Cpp.Default.props\" />");
-				vcCommonTargetFileContent.AppendLine("  <Import Project=\"$(VCTargetsPath)\\Microsoft.Cpp.props\" />");
-
-				// Write the common and invalid configuration values
-				{
-					const string InvalidMessage = "echo The selected platform/configuration is not valid for this target.";
-
-					string projectRelativeUnusedDirectory = ProjectFile.NormalizeProjectPath(DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build", "Unused"));
-
-					vcCommonTargetFileContent.AppendLine("  <PropertyGroup>");
-
-					DirectoryReference batchFilesDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles");
-					vcCommonTargetFileContent.AppendLine("    <BuildBatchScript>{0}</BuildBatchScript>", ProjectFile.EscapePath(ProjectFile.NormalizeProjectPath(FileReference.Combine(batchFilesDirectory, "Build.bat"))));
-					vcCommonTargetFileContent.AppendLine("    <RebuildBatchScript>{0}</RebuildBatchScript>", ProjectFile.EscapePath(ProjectFile.NormalizeProjectPath(FileReference.Combine(batchFilesDirectory, "Rebuild.bat"))));
-					vcCommonTargetFileContent.AppendLine("    <CleanBatchScript>{0}</CleanBatchScript>", ProjectFile.EscapePath(ProjectFile.NormalizeProjectPath(FileReference.Combine(batchFilesDirectory, "Clean.bat"))));
-					vcCommonTargetFileContent.AppendLine("    <NMakeBuildCommandLine>{0}</NMakeBuildCommandLine>", InvalidMessage);
-					vcCommonTargetFileContent.AppendLine("    <NMakeReBuildCommandLine>{0}</NMakeReBuildCommandLine>", InvalidMessage);
-					vcCommonTargetFileContent.AppendLine("    <NMakeCleanCommandLine>{0}</NMakeCleanCommandLine>", InvalidMessage);
-					vcCommonTargetFileContent.AppendLine("    <NMakeOutput>Invalid Output</NMakeOutput>", InvalidMessage);
-					vcCommonTargetFileContent.AppendLine("    <OutDir>{0}{1}</OutDir>", projectRelativeUnusedDirectory, Path.DirectorySeparatorChar);
-					vcCommonTargetFileContent.AppendLine("    <IntDir>{0}{1}</IntDir>", projectRelativeUnusedDirectory, Path.DirectorySeparatorChar);
-					// NOTE: We are intentionally overriding defaults for these paths with empty strings.  We never want Visual Studio's
-					//       defaults for these fields to be propagated, since they are version-sensitive paths that may not reflect
-					//       the environment that UBT is building in.  We'll set these environment variables ourselves!
-					// NOTE: We don't touch 'ExecutablePath' because that would result in Visual Studio clobbering the system "Path"
-					//       environment variable
-					vcCommonTargetFileContent.AppendLine("    <IncludePath />");
-					vcCommonTargetFileContent.AppendLine("    <ReferencePath />");
-					vcCommonTargetFileContent.AppendLine("    <LibraryPath />");
-					vcCommonTargetFileContent.AppendLine("    <LibraryWPath />");
-					vcCommonTargetFileContent.AppendLine("    <SourcePath />");
-					vcCommonTargetFileContent.AppendLine("    <ExcludePath />");
-
-					// Add all the default system include paths
-					if (OperatingSystem.IsWindows())
-					{
-						if (SupportedPlatforms.Contains(UnrealTargetPlatform.Win64))
-						{
-							vcCommonTargetFileContent.AppendLine("    <DefaultSystemIncludePaths>{0}</DefaultSystemIncludePaths>", VCToolChain.GetVCIncludePaths(UnrealTargetPlatform.Win64, VCProjectFileGenerator.GetCompilerForIntellisense(format), WindowsCompiler.Default, null, null, logger));
-						}
-					}
-					else
-					{
-						vcCommonTargetFileContent.AppendLine("    <DefaultSystemIncludePaths />");
-					}
-
-					vcCommonTargetFileContent.AppendLine("  </PropertyGroup>");
-
-				}
-
-				// Write default import group
-				vcCommonTargetFileContent.AppendLine("  <ImportGroup Label=\"PropertySheets\">");
-				vcCommonTargetFileContent.AppendLine("    <Import Project=\"$(UserRootDir)\\Microsoft.Cpp.$(Platform).user.props\" Condition=\"exists('$(UserRootDir)\\Microsoft.Cpp.$(Platform).user.props')\" Label=\"LocalAppDataPlatform\" />");
-				vcCommonTargetFileContent.AppendLine("  </ImportGroup>");
-
-				vcCommonTargetFileContent.AppendLine("</Project>");
-
-				Utils.WriteFileIfChanged(output, vcCommonTargetFileContent.ToString(), logger);
-			}
-			catch (Exception ex)
-			{
-				logger.LogWarning(ex, "Failed to create workspace project file {ProjectFilePath}.", output.FullName);
-			}
 		}
 
 		private static bool WriteVsConfigFile(ILogger logger, DirectoryReference primaryProjectPath)

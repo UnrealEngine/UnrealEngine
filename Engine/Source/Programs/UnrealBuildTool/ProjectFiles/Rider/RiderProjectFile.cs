@@ -3,7 +3,6 @@
 using System.Text;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
@@ -510,7 +509,7 @@ namespace UnrealBuildTool
 				if (hostPlatform.IsInGroup(UnrealPlatformGroup.Windows))
 				{
 					PlatformProjectGenerator? projGenerator = platformProjectGenerators.GetPlatformProjectGenerator(target.Platform, true);
-					VCProjectFile.BuildCommandBuilder buildCommandBuilder =
+					BuildCommandBuilder buildCommandBuilder =
 						new(
 							new PlatformProjectGenerator.VSSettings(target.Platform, target.Configuration, VCProjectFileFormat.Default, null),
 							projectTarget, uprojectPath)
@@ -550,18 +549,7 @@ namespace UnrealBuildTool
 
 		private static string GetBuildScript(UnrealTargetPlatform hostPlatform)
 		{
-			DirectoryReference batchFilesDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles");
-			string scriptExtension = hostPlatform.IsInGroup(UnrealPlatformGroup.Windows) ? ".bat" : ".sh";
-			if (hostPlatform.IsInGroup(UnrealPlatformGroup.Linux))
-			{
-				batchFilesDirectory = DirectoryReference.Combine(batchFilesDirectory, "Linux");
-			}
-			else if (hostPlatform == UnrealTargetPlatform.Mac)
-			{
-				batchFilesDirectory = DirectoryReference.Combine(batchFilesDirectory, "Mac");
-			}
-
-			return EscapePath(FileReference.Combine(batchFilesDirectory, "Build" + scriptExtension).FullName);
+			return EscapePath(BuildScriptResolver.GetScript(BuildScriptKind.Build, hostPlatform).FullName);
 		}
 
 		private string GetBuildArguments(UnrealTargetPlatform hostPlatform, ProjectTarget projectTarget, UEBuildTarget target, string uprojectPath, bool isClean)
