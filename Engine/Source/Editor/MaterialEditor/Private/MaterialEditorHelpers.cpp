@@ -8,6 +8,7 @@
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "Factories/MaterialFunctionFactoryNew.h"
 #include "Materials/MaterialAggregate.h"
+#include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionAggregate.h"
 #include "Materials/MaterialExpressionConstant.h"

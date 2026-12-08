@@ -17,6 +17,7 @@
 
 #if WITH_EDITOR
 #include "Editor/IEditorMaterialGraphProvider.h"
+#include "Materials/MaterialAttributesAggregate.h"
 #include "MIR/MIRTypes.h"
 #endif
 

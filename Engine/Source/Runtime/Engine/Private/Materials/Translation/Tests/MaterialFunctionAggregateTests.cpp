@@ -12,6 +12,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialAggregate.h"
+#include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/MaterialExpressionAggregate.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
@@ -185,7 +186,7 @@ namespace MaterialFunctionAggregateTests
 		Break->UserAggregate = InTestAggregate;
 		Break->PrototypeInput.Connect(0, InSource);
 		Break->AttributeNames.Add(TEXT("Color"));
-		Break->Entries.AddDefaulted_GetRef().AttributeIndex = InTestAggregate->FindAttributeIndexByName(TEXT("Color"));
+		Break->Entries.AddDefaulted_GetRef().AttributeIndex = UE::MaterialAggregate::FindAttributeIndexByName(*InTestAggregate, TEXT("Color"));
 		Break->Outputs.SetNum(2);
 
 		InOutMaterial.GetEditorOnlyData()->BaseColor.Connect(1, Break);

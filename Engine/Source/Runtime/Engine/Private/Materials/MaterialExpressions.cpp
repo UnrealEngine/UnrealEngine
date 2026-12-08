@@ -75,6 +75,7 @@
 #include "Logging/StructuredLog.h"
 #include "ShaderPlatformConfig.h"
 #if WITH_EDITOR
+#include "Materials/MaterialAttributesAggregate.h"
 #include "Shader/ShaderValueCodegen.h"
 #endif
 
@@ -22259,7 +22260,7 @@ static EMaterialValueType GetPinValueType(const UMaterialExpressionAggregate* Ex
 
 	if (const FMaterialAggregateAttribute* Attribute = Expr->GetAggregateAttribute(AttributeIndex))
 	{
-		return Attribute->ToMaterialValueType();
+		return UE::MaterialAggregate::ToMaterialValueType(*Attribute);
 	}
 	return MCT_Unknown;
 }
@@ -22341,7 +22342,7 @@ void UMaterialExpressionAggregate::PostEditChangeProperty(FPropertyChangedEvent&
         {
             AttributeNames[i] = PickAvailableAttribute(Material, Aggregate, AttributeNames);
         }
-        if (!Aggregate || Aggregate->FindAttributeIndexByName(AttributeNames[i]) == INDEX_NONE)
+        if (!Aggregate || UE::MaterialAggregate::FindAttributeIndexByName(*Aggregate, AttributeNames[i]) == INDEX_NONE)
         {
             AttributeNames.RemoveAt(i);
             continue;
@@ -22375,7 +22376,7 @@ void UMaterialExpressionAggregate::PostEditChangeProperty(FPropertyChangedEvent&
     {
         for (int i = 0; i < AttributeNames.Num(); ++i)
         {
-            Entries[i].AttributeIndex = Aggregate->FindAttributeIndexByName(AttributeNames[i]);
+            Entries[i].AttributeIndex = UE::MaterialAggregate::FindAttributeIndexByName(*Aggregate, AttributeNames[i]);
         }
     }
 

@@ -29,6 +29,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/UMSLCodeUsage.h"
 #include "Materials/MaterialEnumeration.h"
 #include "Materials/MaterialExpressionMaterialCache.h"

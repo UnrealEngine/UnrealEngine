@@ -7,6 +7,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Materials/MaterialAggregate.h"
+#include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/MaterialExpression.h"
 #include "MIR/MIREmitter.h"
 #include "MIR/MIRValues.h"

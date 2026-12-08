@@ -4,6 +4,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialAttributesAggregate.h"
 #include "RenderUtils.h"
 #include "SceneTypes.h"
 #include "UObject/Package.h"
@@ -12,9 +13,9 @@
 
 #if WITH_EDITOR
 
-EMaterialValueType FMaterialAggregateAttribute::ToMaterialValueType() const
+EMaterialValueType UE::MaterialAggregate::ToMaterialValueType(const FMaterialAggregateAttribute& Attribute)
 {
-	switch (Type)
+	switch (Attribute.Type)
 	{
 		case EMaterialAggregateAttributeType::Bool1: return MCT_Bool;
 		case EMaterialAggregateAttributeType::Bool2: return MCT_Unknown; // MCT does't have this yet
@@ -35,7 +36,7 @@ EMaterialValueType FMaterialAggregateAttribute::ToMaterialValueType() const
 		case EMaterialAggregateAttributeType::SubstrateData: return MCT_Substrate;
 
 		case EMaterialAggregateAttributeType::Aggregate:
-			return Aggregate.Get() == MaterialAttributesAggregate::Get() ? MCT_MaterialAttributes : MCT_Unknown;
+			return Attribute.Aggregate.Get() == MaterialAttributesAggregate::Get() ? MCT_MaterialAttributes : MCT_Unknown;
 		
 		default:
 			checkNoEntry();
@@ -100,10 +101,10 @@ static void ClearCyclicDependencies(UMaterialAggregate* Aggregate, bool bDisplay
 	}
 }
 
-int32 UMaterialAggregate::FindAttributeIndexByName(FName Name) const
+int32 UE::MaterialAggregate::FindAttributeIndexByName(const UMaterialAggregate& Aggregate, FName Name)
 {
 	// @massimo.tristano We might want to make this constant time
-	return Attributes.IndexOfByPredicate([Name](const FMaterialAggregateAttribute& Attribute)
+	return Aggregate.Attributes.IndexOfByPredicate([Name](const FMaterialAggregateAttribute& Attribute)
 	{
 		return Attribute.Name.IsEqual(Name, ENameCase::CaseSensitive);
 	});
@@ -327,13 +328,6 @@ const TConstArrayView<EMaterialProperty> GetMaterialProperties()
 	return { Properties.IndexToProperty, Properties.NumAttributes };
 }
 
-static bool GMaterialAttributesAggregateBuilt = false;
-
-bool IsBuilt()
-{
-	return GMaterialAttributesAggregateBuilt;
-}
-
 // First aggregate slot index occupied by a custom-output attribute.
 static int32 GetCustomOutputAttributeStartIndex()
 {
@@ -363,7 +357,6 @@ const UMaterialAggregate* Get()
 			MA->Attributes.Add(Attribute);
 		}
 
-		GMaterialAttributesAggregateBuilt = true;
 		FMaterialAttributeDefinitionMap::FreezeCustomAttributes();
 		return MA;
 	}();

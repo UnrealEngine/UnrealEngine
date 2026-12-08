@@ -19,6 +19,7 @@
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialAggregate.h"
+#include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionUMSL.h"
 #include "Materials/MaterialExpressionTextureObject.h"

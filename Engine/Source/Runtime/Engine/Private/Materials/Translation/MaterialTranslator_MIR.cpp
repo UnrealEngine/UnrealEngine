@@ -21,6 +21,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #if WITH_EDITOR
 #include "Materials/MaterialBuildData.h"

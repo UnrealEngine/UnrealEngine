@@ -17,6 +17,7 @@
 #endif
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInterfaceEngineData.h"

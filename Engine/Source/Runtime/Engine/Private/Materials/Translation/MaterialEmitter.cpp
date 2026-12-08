@@ -12,6 +12,7 @@
 #include "Algo/Count.h"
 #include "Algo/Find.h"
 #include "Materials/MaterialAggregate.h"
+#include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/Translation/SubstrateTranslation.h"

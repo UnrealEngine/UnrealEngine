@@ -5,6 +5,7 @@
 #include "Materials/Translation/MaterialGraphCompatibility.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
 #include "Materials/MaterialExpressionIf.h"

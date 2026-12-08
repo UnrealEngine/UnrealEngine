@@ -5,6 +5,7 @@
 
 #if WITH_EDITOR
 #include "Materials/MaterialAggregate.h"
+#include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/Translation/VirtualTextureTranslation.h"
 
 FUMSLType FUMSLType::OfEnum(const FUMSLEnum& InEnum)

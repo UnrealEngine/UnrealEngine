@@ -17,6 +17,7 @@
 #include "Materials/Translation/SceneTextureTranslation.h"
 #include "Materials/Translation/SubstrateTranslation.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionAbs.h"
 #include "Materials/MaterialExpressionAbsorptionMediumMaterialOutput.h"
@@ -3943,7 +3944,7 @@ private:
 // Returns the MaterialAttributes aggregate attribute index of the given attribute, INDEX_NONE for attributes without one (deprecated).
 static int32 GetMaterialAttributeIndex(const FGuid& AttributeID)
 {
-	return MaterialAttributesAggregate::Get()->FindAttributeIndexByName(*FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID));
+	return UE::MaterialAggregate::FindAttributeIndexByName(*MaterialAttributesAggregate::Get(), *FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID));
 }
 
 void UMaterialExpressionMakeMaterialAttributes::Build(FMaterialEmitter& Em)
@@ -4099,7 +4100,7 @@ static FValueRef CheckMaterialAttributesExpression(FMaterialEmitter& Em, TConstA
 		}
 
 		const FString& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeIds[i]);
-		if (Aggregate->FindAttributeIndexByName(*AttributeName) == INDEX_NONE)
+		if (UE::MaterialAggregate::FindAttributeIndexByName(*Aggregate, *AttributeName) == INDEX_NONE)
 		{
 			// Deprecated attributes (e.g. WorldDisplacement, TessellationMultiplier) are still registered in FMaterialAttributeDefinitionMap but were dropped from MaterialAttributesAggregate.
 			// The legacy translator silently no-ops them so mirror that in Compatibility mode. Strict mode still errors so authors fix stale slots.
