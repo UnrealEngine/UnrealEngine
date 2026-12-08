@@ -83,18 +83,21 @@ bool FMemoryEditorTraceAllocsTableTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Symbols are discovered"), Stats.SymbolsDiscovered > 0);
 			TestTrue(TEXT("Symbols come from the symbol cache recorded with the trace"), Stats.SymbolsCached > 0);
 			return true;
-		} });
+		}, EStepKind::Check });
 
-	TArray<FRuleQuery> Queries;
-	for (ERule Rule : { ERule::aAf, ERule::afA, ERule::Aaf, ERule::aAfB, ERule::AaBf, ERule::aAfaBf, ERule::AfB, ERule::AaB, ERule::AafB, ERule::aABf,
-		ERule::AaBCf, ERule::AaBfC, ERule::aABfC, ERule::AaBCfD, ERule::AoB, ERule::AiB })
+	// Short windows: over tens of seconds, several rules return more than 10 million allocations. AaBCfD needs a wide one to list any.
+	TArray<FRuleQuery> Queries = { { ERule::aAf, { 5.0 } }, { ERule::afA, { 5.0 } }, { ERule::Aaf, { 120.0 } },
+		{ ERule::AaBCfD, { 20.0, 50.0, 80.0, 110.0 } } };
+	for (ERule Rule : { ERule::aAfB, ERule::AaBf, ERule::aAfaBf, ERule::AfB, ERule::AaB, ERule::AafB, ERule::aABf, ERule::AaBCf, ERule::AaBfC,
+		ERule::aABfC, ERule::AoB, ERule::AiB })
 	{
-		Queries.Add({ Rule, { 20.0, 50.0, 80.0, 110.0 } });
+		Queries.Add({ Rule, { 50.0, 50.5, 51.0, 51.5 } });
 	}
 	AddQuerySteps(*this, Steps, Table, Queries);
 	AddPresetSteps(*this, Steps, Table);
 	AddFilterSteps(*this, Steps, Table);
 
+	AddCloseAllocsTableStep(Steps, Table);
 	AddCloseCopySteps(Steps, Fixture, EAfterClose::ReopenCopyOfPrevious);
 	RunSteps(*this, MoveTemp(Steps));
 	return true;
@@ -122,6 +125,7 @@ bool FMemoryEditorTraceLlmTagsTest::RunTest(const FString& Parameters)
 	Checks.TableTags = { TEXT("ProgramSize") };
 	AddLlmTagSteps(*this, Steps, Table, Checks);
 
+	AddCloseAllocsTableStep(Steps, Table);
 	AddCloseCopySteps(Steps, Fixture, EAfterClose::ReopenCopyOfPrevious);
 	RunSteps(*this, MoveTemp(Steps));
 	return true;
@@ -136,30 +140,20 @@ bool FMemoryEditorTraceSymbolCacheReopenTest::RunTest(const FString& Parameters)
 	TSharedRef<FFixture> Fixture = MakeShared<FFixture>();
 	TSharedRef<FLogCapture> Log = MakeShared<FLogCapture>();
 	TSharedRef<int64> CacheSize = MakeShared<int64>(0);
-	TSharedRef<FString> InterimTrace = MakeShared<FString>();
 	TArray<FStep> Steps;
 	Steps.Add({ TEXT("capture the log"), 1.0, [Log]() { GLog->AddOutputDevice(&Log.Get()); return true; } });
 	AddOpenFixtureSteps(*this, Steps, Fixture, TEXT("SymbolCacheReopen"), ECacheCopy::Original);
 
-	Steps.Add({ TEXT("close the copy"), 1.0, [this, Fixture, Log, CacheSize, InterimTrace]()
+	Steps.Add({ TEXT("symbols loaded from the cache on the first open"), 1.0, [this, Fixture, Log, CacheSize]()
 		{
 			const TArray<int64> Loaded = FindLoggedCounts(*Log, TEXT("[Modules] Loaded "), TEXT(" symbols from cache."));
 			AddInfo(FString::Printf(TEXT("First open: loaded %s symbols from cache"), Loaded.Num() > 0 ? *LexToString(Loaded.Last()) : TEXT("no")));
 			TestTrue(TEXT("Without the editor's binaries, the first open loads symbols from the cache"), Loaded.Num() == 1 && Loaded.Last() > 0);
 			*CacheSize = IFileManager::Get().FileSize(*Fixture->CachePath);
-			Fixture->ClosingSession = GetSession();
 			Log->Reset();
-			*InterimTrace = Fixture->Folder + TEXT("_Interim") / FPaths::GetCleanFilename(GetViewerModeTracePath());
-			IFileManager::Get().DeleteDirectory(*FPaths::GetPath(*InterimTrace), false, true);
-			TestEqual(TEXT("A small trace is copied to switch to"), (int32)IFileManager::Get().Copy(**InterimTrace, *GetViewerModeTracePath()),
-				(int32)COPY_OK);
-			StartAnalysis(*InterimTrace);
 			return true;
-		} });
-	Steps.Add({ TEXT("the copy's session to be released"), OpenTimeoutSeconds, [Fixture, InterimTrace]()
-		{
-			return !Fixture->ClosingSession.IsValid() && IsAnalyzed(*InterimTrace);
-		} });
+		}, EStepKind::Check });
+	AddSwitchToSmallTraceSteps(*this, Steps, Fixture);
 	Steps.Add({ TEXT("the symbol cache after closing, and reopen the copy"), 1.0, [this, Fixture, Log, CacheSize]()
 		{
 			const TArray<int64> Added = FindLoggedCounts(*Log, TEXT("[Modules] Added "), TEXT(" symbols to the "));
@@ -170,7 +164,7 @@ bool FMemoryEditorTraceSymbolCacheReopenTest::RunTest(const FString& Parameters)
 			Log->Reset();
 			StartAnalysis(Fixture->TracePath);
 			return true;
-		} });
+		}, EStepKind::Check });
 	Steps.Add({ TEXT("analysis and symbol resolution of the reopened copy"), OpenTimeoutSeconds,
 		[Fixture]() { return IsMemoryInsightsReady(Fixture->TracePath); } });
 	Steps.Add({ TEXT("symbols loaded from the cache on reopening"), 1.0, [this, Log]()
@@ -180,18 +174,10 @@ bool FMemoryEditorTraceSymbolCacheReopenTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Reopening the trace reads the same symbol cache: the log reports symbols loaded from cache"),
 				Loaded.Num() == 1 && Loaded.Last() > 0);
 			return true;
-		} });
+		}, EStepKind::Check });
 
 	AddCloseCopySteps(Steps, Fixture, EAfterClose::ReopenCopyOfPrevious);
-	Steps.Add({ TEXT("delete the small trace's copy"), 1.0, [InterimTrace]()
-		{
-			if (!InterimTrace->IsEmpty())
-			{
-				IFileManager::Get().DeleteDirectory(*FPaths::GetPath(*InterimTrace), false, true);
-			}
-			return true;
-		}, true });
-	Steps.Add({ TEXT("stop capturing the log"), 1.0, [Log]() { GLog->RemoveOutputDevice(&Log.Get()); return true; }, true });
+	Steps.Add({ TEXT("stop capturing the log"), 1.0, [Log]() { GLog->RemoveOutputDevice(&Log.Get()); return true; }, EStepKind::Cleanup });
 	RunSteps(*this, MoveTemp(Steps));
 	return true;
 }
@@ -218,10 +204,10 @@ bool FMemoryEditorTraceCorruptedSymbolCacheTest::RunTest(const FString& Paramete
 			TestTrue(TEXT("Opening the trace with a corrupted symbol cache reports that its table of contents can't be read"), bReported);
 			TestTrue(TEXT("Analysis of the trace still completes"), GetSession().IsValid() && GetSession()->IsAnalysisComplete());
 			return true;
-		} });
+		}, EStepKind::Check });
 
 	AddCloseCopySteps(Steps, Fixture, EAfterClose::ReopenCopyOfPrevious);
-	Steps.Add({ TEXT("stop capturing the log"), 1.0, [Log]() { GLog->RemoveOutputDevice(&Log.Get()); return true; }, true });
+	Steps.Add({ TEXT("stop capturing the log"), 1.0, [Log]() { GLog->RemoveOutputDevice(&Log.Get()); return true; }, EStepKind::Cleanup });
 	RunSteps(*this, MoveTemp(Steps));
 	return true;
 }

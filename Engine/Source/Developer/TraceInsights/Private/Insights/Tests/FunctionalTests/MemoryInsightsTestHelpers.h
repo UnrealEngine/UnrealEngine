@@ -40,15 +40,24 @@ constexpr int64 FilterMinSize = 1024;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+enum class EStepKind
+{
+	/** A failure or a timeout skips the later steps, except Cleanup steps. */
+	Setup,
+	/** A failure doesn't skip later steps; a timeout does. */
+	Check,
+	Cleanup,
+};
+
 struct FStep
 {
 	FString Description;
 	double TimeoutSeconds = 1.0;
 	TFunction<bool()> TryComplete;
-	bool bCleanup = false;
+	EStepKind Kind = EStepKind::Setup;
 };
 
-/** One step per frame, so Slate ticks between steps. After a failure only the cleanup steps run. */
+/** One step per frame, so Slate ticks between steps. */
 void RunSteps(FAutomationTestBase& Test, TArray<FStep> InSteps);
 
 /** Removes itself from GLog when destroyed, in case the step that removes it never runs. */
@@ -103,6 +112,7 @@ struct FFixture
 	FString PreviousTrace;
 	/** The trace copied to reopen after this one, deleted with this copy if it is an earlier test's reopened copy. */
 	FString ReopenedFrom;
+	FString SmallTrace;
 	TWeakPtr<const TraceServices::IAnalysisSession> ClosingSession;
 };
 
@@ -118,6 +128,9 @@ enum class EAfterClose
 };
 
 void AddCloseCopySteps(TArray<FStep>& Steps, const TSharedRef<FFixture>& Fixture, EAfterClose AfterClose);
+
+/** Opens a copy of a small trace, so the copy's session is released and its symbol cache written. */
+void AddSwitchToSmallTraceSteps(FAutomationTestBase& Test, TArray<FStep>& Steps, const TSharedRef<FFixture>& Fixture);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -167,8 +180,8 @@ struct FProviderQuery
 
 /** Skips heaps and swap entries, as the Allocs Table does. */
 bool PollProviderQuery(FProviderQuery& Query, ERule Rule, const double (&TimeMarkers)[4]);
-/** For cleanup: a query whose step timed out is still running. */
-void CancelProviderQuery(FProviderQuery& Query);
+/** The provider keeps a query, finished or not, until it is cancelled. */
+void ReleaseProviderQuery(FProviderQuery& Query);
 
 struct FLlmTagValue
 {
@@ -231,6 +244,7 @@ struct FLlmChecks
 };
 
 void AddOpenAllocsTableStep(FAutomationTestBase& Test, TArray<FStep>& Steps, const TSharedRef<FAllocsTable>& Table);
+void AddCloseAllocsTableStep(TArray<FStep>& Steps, const TSharedRef<FAllocsTable>& Table);
 void AddQuerySteps(FAutomationTestBase& Test, TArray<FStep>& Steps, const TSharedRef<FAllocsTable>& Table, const TArray<FRuleQuery>& Queries);
 void AddPresetSteps(FAutomationTestBase& Test, TArray<FStep>& Steps, const TSharedRef<FAllocsTable>& Table);
 void AddFilterSteps(FAutomationTestBase& Test, TArray<FStep>& Steps, const TSharedRef<FAllocsTable>& Table);

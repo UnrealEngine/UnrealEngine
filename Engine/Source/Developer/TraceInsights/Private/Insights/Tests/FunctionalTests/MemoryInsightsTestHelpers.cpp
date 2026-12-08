@@ -46,6 +46,15 @@ namespace
 {
 
 const TCHAR* const ReopenFolderSuffix = TEXT("_Reopen");
+const TCHAR* const SmallTraceFolderSuffix = TEXT("_Small");
+constexpr int32 MaxCheckedLeaves = 10000;
+
+int32 GetErrorCount(const FAutomationTestBase& Test)
+{
+	FAutomationTestExecutionInfo Info;
+	Test.GetExecutionInfo(Info);
+	return Info.GetErrorTotal();
+}
 
 } // namespace
 
@@ -54,12 +63,12 @@ const TCHAR* const ReopenFolderSuffix = TEXT("_Reopen");
 void RunSteps(FAutomationTestBase& Test, TArray<FStep> InSteps)
 {
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([TestPtr = &Test, Steps = MoveTemp(InSteps), Index = 0, StepStart = FPlatformTime::Seconds(),
-		bFailed = false]() mutable
+		ErrorsBeforeStep = GetErrorCount(Test), bFailed = false]() mutable
 		{
 			while (Index < Steps.Num())
 			{
 				FStep& Step = Steps[Index];
-				if (bFailed && !Step.bCleanup)
+				if (bFailed && Step.Kind != EStepKind::Cleanup)
 				{
 					++Index;
 					continue;
@@ -73,7 +82,9 @@ void RunSteps(FAutomationTestBase& Test, TArray<FStep> InSteps)
 					TestPtr->AddError(FString::Printf(TEXT("Timed out after %.0f s waiting for: %s"), Step.TimeoutSeconds, *Step.Description));
 					bFailed = true;
 				}
-				bFailed = bFailed || TestPtr->HasAnyErrors();
+				const int32 Errors = GetErrorCount(*TestPtr);
+				bFailed = bFailed || (Step.Kind == EStepKind::Setup && Errors > ErrorsBeforeStep);
+				ErrorsBeforeStep = Errors;
 				++Index;
 				StepStart = FPlatformTime::Seconds();
 				return false;
@@ -245,10 +256,6 @@ void AddCloseCopySteps(TArray<FStep>& Steps, const TSharedRef<FFixture>& Fixture
 			if (TSharedPtr<FMemoryProfilerManager> Manager = FMemoryProfilerManager::Get())
 			{
 				Manager->ShowHideModulesView(false);
-				if (TSharedPtr<SMemoryProfilerWindow> Window = Manager->GetProfilerWindow())
-				{
-					Window->CloseMemAllocTableTreeTabs();
-				}
 			}
 			Fixture->ClosingSession = GetSession();
 			const FString Reopen = AfterClose == EAfterClose::ReopenCopyOfPrevious ? Fixture->PreviousTrace : GetViewerModeTracePath();
@@ -276,11 +283,11 @@ void AddCloseCopySteps(TArray<FStep>& Steps, const TSharedRef<FFixture>& Fixture
 				FInsightsManager::Get()->ResetSession();
 			}
 			return true;
-		}, true });
+		}, EStepKind::Cleanup });
 	Steps.Add({ TEXT("the copy's session to be released and the next trace to be analyzed"), OpenTimeoutSeconds, [Fixture]()
 		{
 			return !Fixture->ClosingSession.IsValid() && (Fixture->PreviousTrace.IsEmpty() || IsAnalyzed(Fixture->PreviousTrace));
-		}, true });
+		}, EStepKind::Cleanup });
 	Steps.Add({ TEXT("delete the copy"), 1.0, [Fixture]()
 		{
 			FGlobalTabmanager::Get()->TryInvokeTab(FTabId(FInsightsManagerTabs::TimingProfilerTabId));
@@ -288,13 +295,38 @@ void AddCloseCopySteps(TArray<FStep>& Steps, const TSharedRef<FFixture>& Fixture
 			{
 				IFileManager::Get().DeleteDirectory(*Fixture->Folder, false, true);
 			}
+			if (!Fixture->SmallTrace.IsEmpty())
+			{
+				IFileManager::Get().DeleteDirectory(*FPaths::GetPath(Fixture->SmallTrace), false, true);
+			}
 			const FString ReopenedFromFolder = FPaths::GetPath(Fixture->ReopenedFrom);
 			if (ReopenedFromFolder.EndsWith(ReopenFolderSuffix) && FPaths::IsUnderDirectory(ReopenedFromFolder, FPaths::AutomationTransientDir()))
 			{
 				IFileManager::Get().DeleteDirectory(*ReopenedFromFolder, false, true);
 			}
 			return true;
-		}, true });
+		}, EStepKind::Cleanup });
+}
+
+void AddSwitchToSmallTraceSteps(FAutomationTestBase& Test, TArray<FStep>& Steps, const TSharedRef<FFixture>& Fixture)
+{
+	FAutomationTestBase* TestPtr = &Test;
+	Steps.Add({ TEXT("open a copy of a small trace"), 1.0, [TestPtr, Fixture]()
+		{
+			Fixture->ClosingSession = GetSession();
+			Fixture->SmallTrace = (Fixture->Folder + SmallTraceFolderSuffix) / FPaths::GetCleanFilename(GetViewerModeTracePath());
+			IFileManager::Get().DeleteDirectory(*FPaths::GetPath(Fixture->SmallTrace), false, true);
+			if (TestPtr->TestEqual(TEXT("A small trace is copied to switch to"),
+				(int32)IFileManager::Get().Copy(*Fixture->SmallTrace, *GetViewerModeTracePath()), (int32)COPY_OK))
+			{
+				StartAnalysis(Fixture->SmallTrace);
+			}
+			return true;
+		} });
+	Steps.Add({ TEXT("the copy's session to be released and the small trace to be analyzed"), OpenTimeoutSeconds, [Fixture]()
+		{
+			return !Fixture->ClosingSession.IsValid() && IsAnalyzed(Fixture->SmallTrace);
+		} });
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -541,19 +573,19 @@ bool PollProviderQuery(FProviderQuery& Query, ERule Rule, const double (&TimeMar
 	return true;
 }
 
-void CancelProviderQuery(FProviderQuery& Query)
+void ReleaseProviderQuery(FProviderQuery& Query)
 {
-	if (!Query.bStarted || Query.bDone)
+	if (Query.Handle == 0)
 	{
 		return;
 	}
-	Query.bDone = true;
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = GetSession();
-	const TraceServices::IAllocationsProvider* Provider = Session.IsValid() ? TraceServices::ReadAllocationsProvider(*Session) : nullptr;
-	if (Provider && Query.Handle != 0)
+	if (const TraceServices::IAllocationsProvider* Provider = Session.IsValid() ? TraceServices::ReadAllocationsProvider(*Session) : nullptr)
 	{
 		Provider->CancelQuery(Query.Handle);
 	}
+	Query.Handle = 0;
+	Query.bDone = true;
 }
 
 namespace
@@ -827,6 +859,31 @@ void AddOpenAllocsTableStep(FAutomationTestBase& Test, TArray<FStep>& Steps, con
 		} });
 }
 
+void AddCloseAllocsTableStep(TArray<FStep>& Steps, const TSharedRef<FAllocsTable>& Table)
+{
+	Steps.Add({ TEXT("close the Allocs Table"), 1.0, [Table]()
+		{
+			TSharedPtr<FMemoryProfilerManager> Manager = FMemoryProfilerManager::Get();
+			TSharedPtr<SMemoryProfilerWindow> Window = Manager.IsValid() ? Manager->GetProfilerWindow() : nullptr;
+			if (Table->View.IsValid() && Window.IsValid())
+			{
+				if (Table->View->IsRunning())
+				{
+					// Closing the tab doesn't cancel the query.
+					Table->View->SetQueryParams(SMemAllocTableTreeView::FQueryParams());
+				}
+				FName TabId = FMemoryProfilerTabs::MemAllocTableTreeViewID;
+				TabId.SetNumber(Table->View->GetTabIndex());
+				if (TSharedPtr<SDockTab> Tab = Window->GetTabManager()->FindExistingLiveTab(FTabId(TabId)))
+				{
+					Tab->RequestCloseTab();
+				}
+			}
+			Table->View.Reset();
+			return true;
+		}, EStepKind::Cleanup });
+}
+
 void AddQuerySteps(FAutomationTestBase& Test, TArray<FStep>& Steps, const TSharedRef<FAllocsTable>& Table, const TArray<FRuleQuery>& Queries)
 {
 	FAutomationTestBase* TestPtr = &Test;
@@ -835,28 +892,35 @@ void AddQuerySteps(FAutomationTestBase& Test, TArray<FStep>& Steps, const TShare
 	{
 		TSharedRef<FProviderQuery> ProviderQuery = MakeShared<FProviderQuery>();
 		ProviderQueries.Add(ProviderQuery);
+		TSharedRef<bool> bQueryStarted = MakeShared<bool>(false);
 		const FString RuleName = FString::Printf(TEXT("%s at %g/%g/%g/%g s"), LexToString(Query.Rule), Query.Markers[0], Query.Markers[1],
 			Query.Markers[2], Query.Markers[3]);
-		Steps.Add({ FString::Printf(TEXT("run the %s query"), *RuleName), 1.0, [TestPtr, Table, Query, RuleName]()
+		Steps.Add({ FString::Printf(TEXT("run the %s query"), *RuleName), 1.0, [TestPtr, Table, Query, RuleName, bQueryStarted]()
 			{
-				if (TestPtr->TestTrue(FString::Printf(TEXT("%s: the rule is listed"), *RuleName), FindRule(Query.Rule).IsValid()))
+				*bQueryStarted = TestPtr->TestTrue(FString::Printf(TEXT("%s: the rule is listed"), *RuleName), FindRule(Query.Rule).IsValid());
+				if (*bQueryStarted)
 				{
 					Table->RunQuery(Query.Rule, Query.Markers);
 				}
 				return true;
-			} });
+			}, EStepKind::Check });
 		Steps.Add({ FString::Printf(TEXT("the %s query in the Allocs Table and in the allocations provider"), *RuleName),
 			Table->QueryStepTimeoutSeconds,
-			[TestPtr, Table, Query, RuleName, ProviderQuery]()
+			[TestPtr, Table, Query, RuleName, ProviderQuery, bQueryStarted]()
 			{
+				if (!*bQueryStarted)
+				{
+					return true;
+				}
 				const bool bProviderDone = PollProviderQuery(*ProviderQuery, Query.Rule, Query.Markers);
 				if (!Table->IsSettled() || !bProviderDone)
 				{
 					return false;
 				}
+				ReleaseProviderQuery(*ProviderQuery);
 				const int32 Rows = Table->View->GetTableRowNodes().Num();
 				TArray<FBaseTreeNodePtr> Leaves;
-				CollectLeaves(Table->GetAllNode(), Leaves);
+				CollectLeaves(Table->GetAllNode(), Leaves, MaxCheckedLeaves);
 				int32 Resolved = 0;
 				int32 NoCallstack = 0;
 				int32 Unresolved = 0;
@@ -876,23 +940,23 @@ void AddQuerySteps(FAutomationTestBase& Test, TArray<FStep>& Steps, const TShare
 						++Unresolved;
 					}
 				}
-				TestPtr->AddInfo(FString::Printf(TEXT("%s: %d rows, provider %lld; functions: %d resolved, %d without a callstack, %d other"),
-					*RuleName, Rows, ProviderQuery->Count, Resolved, NoCallstack, Unresolved));
+				TestPtr->AddInfo(FString::Printf(TEXT("%s: %d rows, provider %lld; functions in the first %d rows: %d resolved, %d without a callstack, %d other"),
+					*RuleName, Rows, ProviderQuery->Count, Leaves.Num(), Resolved, NoCallstack, Unresolved));
 				TestPtr->TestEqual(FString::Printf(TEXT("%s: the Allocs Table lists the allocations the query returns"), *RuleName), (int64)Rows,
 					ProviderQuery->Count);
 				TestPtr->TestTrue(FString::Printf(TEXT("%s: the query lists allocations"), *RuleName), Rows > 0);
 				TestPtr->TestTrue(FString::Printf(TEXT("%s: allocations show resolved function names"), *RuleName), Resolved > 0);
 				return true;
-			} });
+			}, EStepKind::Check });
 	}
-	Steps.Add({ TEXT("cancel the provider queries that are still running"), 1.0, [ProviderQueries]()
+	Steps.Add({ TEXT("release the provider queries"), 1.0, [ProviderQueries]()
 		{
 			for (const TSharedRef<FProviderQuery>& ProviderQuery : ProviderQueries)
 			{
-				CancelProviderQuery(*ProviderQuery);
+				ReleaseProviderQuery(*ProviderQuery);
 			}
 			return true;
-		}, true });
+		}, EStepKind::Cleanup });
 }
 
 void AddPresetSteps(FAutomationTestBase& Test, TArray<FStep>& Steps, const TSharedRef<FAllocsTable>& Table)
@@ -937,15 +1001,20 @@ void AddPresetSteps(FAutomationTestBase& Test, TArray<FStep>& Steps, const TShar
 	FAutomationTestBase* TestPtr = &Test;
 	for (const FPresetCheck& Preset : Presets)
 	{
-		Steps.Add({ FString::Printf(TEXT("select the %s preset"), *Preset.Name), 1.0, [TestPtr, Table, Preset]()
+		TSharedRef<bool> bSelected = MakeShared<bool>(false);
+		Steps.Add({ FString::Printf(TEXT("select the %s preset"), *Preset.Name), 1.0, [TestPtr, Table, Preset, bSelected]()
 			{
-				SelectPreset(*TestPtr, *Table->View, Preset.Create(*Table->View));
+				*bSelected = SelectPreset(*TestPtr, *Table->View, Preset.Create(*Table->View));
 				Table->Changed();
 				return true;
-			} });
+			}, EStepKind::Check });
 		Steps.Add({ FString::Printf(TEXT("the %s preset's columns and values"), *Preset.Name), Table->QueryStepTimeoutSeconds,
-			[TestPtr, Table, Preset]()
+			[TestPtr, Table, Preset, bSelected]()
 			{
+				if (!*bSelected)
+				{
+					return true;
+				}
 				if (!Table->IsSettled())
 				{
 					return false;
@@ -996,7 +1065,7 @@ void AddPresetSteps(FAutomationTestBase& Test, TArray<FStep>& Steps, const TShar
 						*Preset.Name, Pair.Value.Key, Leaves.Num(), *Pair.Key.ToString(), *Pair.Value.Value));
 				}
 				return true;
-			} });
+			}, EStepKind::Check });
 	}
 }
 
@@ -1076,7 +1145,7 @@ void AddFilterSteps(FAutomationTestBase& Test, TArray<FStep>& Steps, const TShar
 			TestPtr->TestTrue(TEXT("Applying a filter lowers the Count of the All row"), CountAfter < CountsBeforeFilter->Key);
 			TestPtr->TestEqual(TEXT("The All row counts the allocations that match the filter"), (int64)CountAfter, CountsBeforeFilter->Value);
 			return true;
-		} });
+		}, EStepKind::Check });
 }
 
 void AddLlmTagSteps(FAutomationTestBase& Test, TArray<FStep>& Steps, const TSharedRef<FAllocsTable>& Table, const FLlmChecks& Checks)
@@ -1198,7 +1267,7 @@ void AddLlmTagSteps(FAutomationTestBase& Test, TArray<FStep>& Steps, const TShar
 				}
 			}
 			return true;
-		} });
+		}, EStepKind::Check });
 }
 
 void AddModulesSortingSteps(FAutomationTestBase& Test, TArray<FStep>& Steps)
@@ -1234,10 +1303,14 @@ void AddModulesSortingSteps(FAutomationTestBase& Test, TArray<FStep>& Steps)
 						Clicked->Key = Modules->ClickHeader(Column.Id);
 					}
 					return true;
-				} });
+				}, EStepKind::Check });
 			Steps.Add({ FString::Printf(TEXT("the Modules view sorted by %s, %s"), *Column.Label, *Direction), 10.0, [TestPtr, Modules, Column,
 				Clicked, Expected, Direction, Click, OrderChecks]()
 				{
+					if (Clicked->Key == EColumnSortMode::None)
+					{
+						return true;
+					}
 					if (++Clicked->Value < 5 || !Modules->Refresh())
 					{
 						return false;
@@ -1285,7 +1358,7 @@ void AddModulesSortingSteps(FAutomationTestBase& Test, TArray<FStep>& Steps)
 					TestPtr->TestEqual(FString::Printf(TEXT("%s, click %d: rows shown out of %s order"), *Column.Label, Click, *Direction),
 						OutOfOrder, 0);
 					return true;
-				} });
+				}, EStepKind::Check });
 		}
 	}
 	Steps.Add({ TEXT("the number of header clicks whose row order was checked"), 1.0, [TestPtr, OrderChecks]()
@@ -1293,7 +1366,7 @@ void AddModulesSortingSteps(FAutomationTestBase& Test, TArray<FStep>& Steps)
 			TestPtr->TestTrue(FString::Printf(TEXT("At least half of the header clicks show rows with different values (%d of %d)"),
 				OrderChecks->ClicksWithDifferentValues, OrderChecks->Clicks), OrderChecks->ClicksWithDifferentValues * 2 >= OrderChecks->Clicks);
 			return true;
-		} });
+		}, EStepKind::Check });
 }
 
 } // namespace UE::Insights::Automation::MemoryTests
