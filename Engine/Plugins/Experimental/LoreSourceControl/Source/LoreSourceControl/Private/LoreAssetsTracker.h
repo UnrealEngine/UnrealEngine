@@ -53,7 +53,7 @@ private:
 
 	bool UndoOperation(const FString& TransactionId, int32 BarrierPosition);
 	void UndoBarrier(const FString& TransactionId, int32 BarrierPosition);
-	void UndoWarning(const TArray<FString>& Files, FSourceControlOperationRef& CheckOutOperation);
+	void UndoWarning(const TArray<FString>& Files, FSourceControlOperationRef& CheckOutOperation, bool bIsRunningUnattendedScript, bool bUndone);
 
 	/** Show a toast notification. */
 	void ShowWarningNotification(const FText& Msg);
@@ -89,6 +89,7 @@ private:
 		bool bFinished = false;		// Is the transaction finished?
 		bool bCanceled = false;		// Is the transaction started?
 		bool bCheckout = false;		// Is the transaction associated with any checkout operations?
+		bool bIsRunningUnattendedScript = false;	// Did every one of its checkouts start inside an unattended script, such as a tool call, which modal windows would block?
 
 		TSet<FSourceControlOperationRef> Pending;
 		TSet<FSourceControlOperationRef> Success;

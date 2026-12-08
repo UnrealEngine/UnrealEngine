@@ -174,7 +174,7 @@ void FLoreAssetsTracker::Tick()
 						// Report a (single) warning.
 						if (FSourceControlOperationRef* Operation = TransactionData.Failure.FindArbitraryElement())
 						{
-							UndoWarning(Files, *Operation);
+							UndoWarning(Files, *Operation, TransactionData.bIsRunningUnattendedScript, bSucceeded);
 						}
 
 						// Record the event.
@@ -336,6 +336,11 @@ void FLoreAssetsTracker::OnPreUnsavedAssetAutoCheckout(const FString& FileAbsPat
 		// Add to existing operation data.
 		ExistingOperationData->RefCount++;
 		ExistingOperationData->Files.Add(FileAbsPathname);
+
+		if (FTransactionData* TransactionData = FindTransactionData(ExistingOperationData->TransactionId))
+		{
+			TransactionData->bIsRunningUnattendedScript &= UE::IsRunningUnattendedScript();
+		}
 	}
 	else
 	{
@@ -368,6 +373,11 @@ void FLoreAssetsTracker::OnPreUnsavedAssetAutoCheckout(const FString& FileAbsPat
 
 				TransactionData->BarrierPosition = NewUndoBarrierPosition;
 				TransactionData->bCheckout = true;
+				TransactionData->bIsRunningUnattendedScript = UE::IsRunningUnattendedScript();
+			}
+			else
+			{
+				TransactionData->bIsRunningUnattendedScript &= UE::IsRunningUnattendedScript();
 			}
 
 			TransactionData->Pending.Add(CheckOutOperation);
@@ -563,7 +573,7 @@ void FLoreAssetsTracker::UndoBarrier(const FString& TransactionId, int32 Barrier
 	}
 }
 
-void FLoreAssetsTracker::UndoWarning(const TArray<FString>& Files, FSourceControlOperationRef& CheckOutOperation)
+void FLoreAssetsTracker::UndoWarning(const TArray<FString>& Files, FSourceControlOperationRef& CheckOutOperation, bool bIsRunningUnattendedScript, bool bUndone)
 {
 	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 
@@ -635,6 +645,17 @@ void FLoreAssetsTracker::UndoWarning(const TArray<FString>& Files, FSourceContro
 		}
 	}
 	ShowWarningNotification(ToastMessage);
+
+	// The rollback runs on a later tick, so check the state captured when the checkouts started.
+	// When no person started any of them, a modal window would only block the script, so log the reason instead.
+	if (bIsRunningUnattendedScript || !LoreSourceControlUtils::CanPromptUser())
+	{
+		if (ErrorType != EConflictWarningWidgetMode::CONFLICT_UNDEFINED)
+		{
+			UE_LOGF(LogLoreAssetsTracker, Warning, "Changes to %ls %ls: %ls", *FString::Join(Files, TEXT(", ")), bUndone ? TEXT("were undone") : TEXT("could not be checked out and were not undone"), *ToastMessage.ToString());
+		}
+		return;
+	}
 
 	if (ErrorType == EConflictWarningWidgetMode::CONFLICT_UNDONE_NOTCURRENT && bShowChangesUndoneNotCurrentWindow)
 	{
