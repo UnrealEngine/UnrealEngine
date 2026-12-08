@@ -910,6 +910,39 @@ private:
 		}
 	}
 
+	enum class EStoredValuesHint
+	{
+		Constants,
+		Ranges,
+	};
+
+	// Modes such as bindings leave the constant or range values in place, so they can be restored when switching back
+	bool GetStoredConstantsOrRanges(EStoredValuesHint Hint, TArray<float>& OutMinValues, TArray<float>& OutMaxValues) const
+	{
+		const TArray<float>& Stored = SourceDistribution->ChannelConstantsAndRanges;
+		const int32 StoredNum = Stored.Num();
+		int32 NumStoredChannels = 0;
+		bool bStoredRanges = false;
+		// Two values on two channels are either non uniform constants or a uniform range, so take the mode being restored
+		const bool bAmbiguous = StoredNum == 2 && SourceNumChannels == 2;
+		if ((StoredNum == SourceNumChannels || StoredNum == 1) && (!bAmbiguous || Hint == EStoredValuesHint::Constants))
+		{
+			NumStoredChannels = StoredNum;
+		}
+		else if (StoredNum == SourceNumChannels * 2 || StoredNum == 2)
+		{
+			NumStoredChannels = StoredNum / 2;
+			bStoredRanges = true;
+		}
+
+		for (int32 ChannelIndex = 0; ChannelIndex < NumStoredChannels; ChannelIndex++)
+		{
+			OutMinValues.Add(Stored[ChannelIndex]);
+			OutMaxValues.Add(Stored[bStoredRanges ? NumStoredChannels + ChannelIndex : ChannelIndex]);
+		}
+		return NumStoredChannels > 0;
+	}
+
 	void MigrateDataToConstants(int32 NewEditorNumChannels)
 	{
 		TArray<float> ConstantValues;
@@ -934,7 +967,13 @@ private:
 			}
 			break;
 		default:
-			ConstantValues.Add(0);
+		{
+			TArray<float> StoredMaxValues;
+			if (GetStoredConstantsOrRanges(EStoredValuesHint::Constants, ConstantValues, StoredMaxValues) == false)
+			{
+				ConstantValues.Add(0);
+			}
+		}
 		}
 
 		SourceDistribution->ChannelConstantsAndRanges.SetNum(NewEditorNumChannels);
@@ -988,8 +1027,11 @@ private:
 			}
 			break;
 		default:
-			MinValues.Add(0);
-			MaxValues.Add(0);
+			if (GetStoredConstantsOrRanges(EStoredValuesHint::Ranges, MinValues, MaxValues) == false)
+			{
+				MinValues.Add(0);
+				MaxValues.Add(0);
+			}
 			break;
 		}
 
