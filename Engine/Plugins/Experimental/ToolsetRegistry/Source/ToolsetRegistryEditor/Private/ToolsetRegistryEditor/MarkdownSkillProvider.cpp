@@ -24,7 +24,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAgentMarkdownSkills, Log, All);
 
 static TAutoConsoleVariable<bool> CVarAgentMarkdownSkillsEnabled(
 	TEXT("AgentMarkdownSkills.Enabled"),
-	true,
+	false,
 	TEXT("Publishes the skills/<name>/SKILL.md bundles of mounted plugins as agent skills. A change takes effect immediately."));
 
 /** Publishes the Markdown skills of mounted plugins while AgentMarkdownSkills.Enabled is on; all operations run on the game thread. */
