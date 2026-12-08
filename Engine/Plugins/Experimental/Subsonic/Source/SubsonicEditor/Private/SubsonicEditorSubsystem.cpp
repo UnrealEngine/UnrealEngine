@@ -159,6 +159,13 @@ namespace UE::Subsonic
 			const TArray<const Core::FSubsonicEventCollectionDefinition*> Ancestors = Candidate.GetDefinition().GetEffectiveAncestors();
 			return Ancestors.Contains(&Edited.GetDefinition());
 		}
+
+		// The asset registry handlers test every added/removed asset against this, so build the path once.
+		const FTopLevelAssetPath& GetEventCollectionClassPath()
+		{
+			static const FTopLevelAssetPath ClassPath = USubsonicEventCollection::StaticClass()->GetClassPathName();
+			return ClassPath;
+		}
 	} // namespace SubsonicEditorSubsystemPrivate
 
 	void USubsonicEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -735,7 +742,7 @@ namespace UE::Subsonic
 
 	bool USubsonicEditorSubsystem::ApplyAssetData(const FAssetData& AssetData)
 	{
-		if (AssetData.AssetClassPath != USubsonicEventCollection::StaticClass()->GetClassPathName())
+		if (AssetData.AssetClassPath != SubsonicEditorSubsystemPrivate::GetEventCollectionClassPath())
 		{
 			return false;
 		}
@@ -764,7 +771,7 @@ namespace UE::Subsonic
 	bool USubsonicEditorSubsystem::ReadCollectionFromAssetData(const FAssetData& AssetData, FSubsonicCollectionRegistryEntry& OutEntry) const
 	{
 		OutEntry = FSubsonicCollectionRegistryEntry();
-		if (AssetData.AssetClassPath != USubsonicEventCollection::StaticClass()->GetClassPathName())
+		if (AssetData.AssetClassPath != SubsonicEditorSubsystemPrivate::GetEventCollectionClassPath())
 		{
 			return false;
 		}
@@ -802,7 +809,7 @@ namespace UE::Subsonic
 
 	void USubsonicEditorSubsystem::HandleAssetRemoved(const FAssetData& AssetData)
 	{
-		if (AssetData.AssetClassPath != USubsonicEventCollection::StaticClass()->GetClassPathName())
+		if (AssetData.AssetClassPath != SubsonicEditorSubsystemPrivate::GetEventCollectionClassPath())
 		{
 			return;
 		}
@@ -818,7 +825,7 @@ namespace UE::Subsonic
 
 	void USubsonicEditorSubsystem::HandleAssetRenamed(const FAssetData& AssetData, const FString& OldObjectPath)
 	{
-		const bool bIsCollection = AssetData.AssetClassPath == USubsonicEventCollection::StaticClass()->GetClassPathName();
+		const bool bIsCollection = AssetData.AssetClassPath == SubsonicEditorSubsystemPrivate::GetEventCollectionClassPath();
 		const FSoftObjectPath OldPath(OldObjectPath);
 
 		bool bChanged = CollectionsByPath.Remove(OldPath) > 0;
