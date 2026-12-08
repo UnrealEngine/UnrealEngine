@@ -363,7 +363,7 @@ namespace UE::SceneGraphPlayback
 		}
 		const verse::component* Live = Component.Get();
 		return bIsParticle
-			? static_cast<const verse::particle_system_component*>(Live)->GetProxyNiagaraComponent() != nullptr
+			? static_cast<const verse::particle_system_component*>(Live)->Implementation.IsValid()
 			: static_cast<const verse::sound_component*>(Live)->Presentation != verse::sound_component::EPresentation::None;
 	}
 
