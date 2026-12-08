@@ -10,6 +10,7 @@
 #include "Entity.h"
 #include "EntityTestUtils.h"
 #include "Misc/ScopeExit.h"
+#include "StyleResolverTests.h"
 #include "UObject/Package.h"
 
 #include "SceneGraph.has_cascading_style.gen.h"
@@ -67,6 +68,8 @@ bool FStylePendingComponentsTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	UClass* StyleClass = GetStyleComponentClass();
+	const FEntityTestHelpers::FScopedVerseCaller VerseCaller;
+	UClass* const StyleTypes[] = {StyleClass, verse::has_cascading_style::StaticClass()};
 
 	// Initialization is a lifecycle operation: components added or removed by a component's OnInitialized are pending
 	// until it ends. Only initialization runs, as a synthetic class cannot be registered with a world's entity registry.
@@ -83,11 +86,13 @@ bool FStylePendingComponentsTest::RunTest(const FString& Parameters)
 		verse::lambda_test_component* Trigger = NewObject<verse::lambda_test_component>(Entity);
 		bool bWasPending = false;
 		const UObject* ResolvedAfterRemove = Removed;
-		Trigger->OnInitializedFunc = [Entity, Removed, &bWasPending, &ResolvedAfterRemove, StyleClass]()
+		Trigger->OnInitializedFunc = [this, Entity, Removed, &bWasPending, &ResolvedAfterRemove, StyleClass, &StyleTypes,
+			&VerseCaller]()
 		{
 			Removed->RemoveFromEntity();
 			bWasPending = IsInSerializedComponents(*Entity, Removed);
 			ResolvedAfterRemove = ResolveStyleClass(*Entity, StyleClass);
+			TestBatchedMatchesSingleBoth(*this, TEXT("Pending removal"), *Entity, StyleTypes, VerseCaller.GetPath());
 		};
 		Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({ Removed, Trigger }));
 		TestTrue(TEXT("The style component cascades before its removal"), ResolveStyleClass(*Entity, StyleClass) == Removed);
@@ -108,12 +113,14 @@ bool FStylePendingComponentsTest::RunTest(const FString& Parameters)
 		verse::component* Added = nullptr;
 		bool bWasPending = false;
 		const UObject* ResolvedAfterAdd = nullptr;
-		Trigger->OnInitializedFunc = [Entity, &Added, &bWasPending, &ResolvedAfterAdd, StyleClass]()
+		Trigger->OnInitializedFunc = [this, Entity, &Added, &bWasPending, &ResolvedAfterAdd, StyleClass, &StyleTypes,
+			&VerseCaller]()
 		{
 			Added = NewObject<verse::component>(Entity, StyleClass);
 			Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({ Added }));
 			bWasPending = !IsInSerializedComponents(*Entity, Added);
 			ResolvedAfterAdd = ResolveStyleClass(*Entity, StyleClass);
+			TestBatchedMatchesSingleBoth(*this, TEXT("Pending addition"), *Entity, StyleTypes, VerseCaller.GetPath());
 		};
 		Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({ Trigger }));
 		FEntityAutomationAccess::NotifyInitialize(Entity, World);

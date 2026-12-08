@@ -1,15 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "StyleResolverTests.h"
+
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/Reverse.h"
+#include "Algo/Sort.h"
 #include "AutoRTFM.h"
+#include "Containers/Map.h"
 #include "Entity.h"
 #include "EntityTestUtils.h"
+#include "Misc/Optional.h"
+#include "Misc/ScopeExit.h"
 #include "Style/StyleClassInfo.h"
 #include "Style/StyleCore.h"
 #include "Style/StyleScopeComponent.h"
+#include "Templates/Function.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -159,11 +167,6 @@ bool FStyleNativeCascadeObjectsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-#if WITH_VERSE_BPVM
-// The fixtures below pass synthetic classes as verse::castable_type, which only the BPVM accepts:
-// the Verse VM looks every native type up among its imports.
-// The Verse-path coverage is in the SceneGraphTests MTF Verse tests.
-
 /**
  * Cascading interfaces and style classes shaped as Verse makes them: an interface class lists its base interfaces as
  * implemented interfaces, and a class lists every interface it implements, bases included.
@@ -181,6 +184,10 @@ struct FTestStyleTypes
 	UClass* ClassDerivedA = nullptr;
 	/** A plain class that implements no cascading interface. */
 	UClass* Plain = nullptr;
+	/** A component class implementing InterfaceA. Attach it with AddStyleComponent. */
+	UClass* ComponentA = nullptr;
+	/** A component class implementing InterfaceB. Attach it with AddStyleComponent. */
+	UClass* ComponentB = nullptr;
 
 	static const FTestStyleTypes& Get()
 	{
@@ -202,6 +209,10 @@ struct FTestStyleTypes
 			Types.ClassDerivedA = NewTestClass(TEXT("SceneGraphTestStyleClassDerivedA"), UObject::StaticClass(), CLASS_None,
 				{Types.DerivedA, Types.InterfaceA, Root});
 			Types.Plain = NewTestClass(TEXT("SceneGraphTestStylePlain"), UObject::StaticClass(), CLASS_None, {});
+			Types.ComponentA = NewTestClass(TEXT("SceneGraphTestStyleComponentA"),
+				verse::lambda_test_component_2::StaticClass(), CLASS_None, {Types.InterfaceA, Root});
+			Types.ComponentB = NewTestClass(TEXT("SceneGraphTestStyleComponentB"), verse::test_component_2::StaticClass(),
+				CLASS_None, {Types.InterfaceB, Root});
 		}
 		return Types;
 	}
@@ -250,6 +261,27 @@ verse::entity* NewChildEntity(verse::entity& Parent)
 	return Parent.AddEntitiesNative({Child}) ? Child : nullptr;
 }
 
+/**
+ * Whether AddStyleComponent attaches components: the Verse VM keys a component by its Verse type, which a synthetic class
+ * lacks.
+ */
+constexpr bool bStyleComponents = WITH_VERSE_BPVM;
+
+/** A component of a synthetic style class, attached to Entity; null on the Verse VM. */
+verse::component* AddStyleComponent(FAutomationTestBase& Test, verse::entity& Entity, UClass* Class,
+	TOptional<EVerseAccessLevel> AccessLevel = {})
+{
+	if constexpr (!bStyleComponents)
+	{
+		return nullptr;
+	}
+	verse::component* Component = NewObject<verse::component>(&Entity, Class);
+	const bool bAttached = Entity.AddComponentsNative({Component}, AccessLevel);
+	Test.TestTrue(FString::Printf(TEXT("%s attached to %s"), *Class->GetName(), *Entity.GetName()), bAttached);
+	return bAttached ? Component : nullptr;
+}
+
+/** Escape types pass synthetic classes as verse::castable_type, which only the BPVM accepts, so the Verse VM gets none. */
 verse::style_scope_component* AddScope(verse::entity& Entity, std::initializer_list<UClass*> EscapeStyleTypes)
 {
 	verse::style_scope_component* Scope = NewObject<verse::style_scope_component>(&Entity);
@@ -265,6 +297,658 @@ verse::style_scope_component* AddScope(verse::entity& Entity, std::initializer_l
 	Scope->EscapeStyleTypes.Set(MoveTemp(Types), Scope);
 	return Scope;
 }
+
+/** Every entity in the subtree at Root, pending additions and removals counted, parents before their children. */
+TArray<const verse::entity*> CollectSubtree(const verse::entity& Root)
+{
+	TArray<const verse::entity*> Entities = {&Root};
+	TArray<TNonNullPtr<verse::entity>> Children;
+	for (int32 Index = 0; Index < Entities.Num(); ++Index)
+	{
+		Children.Reset();
+		Entities[Index]->GetEntities(Children, EEntityIterationFlags::IncludePending);
+		for (const TNonNullPtr<verse::entity>& Child : Children)
+		{
+			Entities.Add(Child.Get());
+		}
+	}
+	return Entities;
+}
+
+/** Whether Visited holds each entity in the subtree at Root exactly once, in any order. */
+bool VisitsEachOnce(TArray<const verse::entity*> Visited, const verse::entity& Root)
+{
+	TArray<const verse::entity*> Subtree = CollectSubtree(Root);
+	Algo::Sort(Visited);
+	Algo::Sort(Subtree);
+	return Visited == Subtree;
+}
+
+/** FindImplementers for Entities, for the Verse code at CallerPath, or for native code when CallerPath is null. */
+TArray<const UObject*> FindImplementersFor(TConstArrayView<const verse::entity*> Entities, const UClass* StyleType,
+	const UE::Core::FWeakVersePath* CallerPath = nullptr)
+{
+	TArray<const UObject*> Found;
+	Found.SetNumZeroed(Entities.Num());
+	if (CallerPath)
+	{
+		FindImplementers(Entities, *CallerPath, StyleType, Found);
+	}
+	else
+	{
+		FindImplementers(Entities, StyleType, Found);
+	}
+	return Found;
+}
+
+/** Whether the cascade matches Object for StyleType: an interface its class implements or a class it derives from. */
+bool IsOfStyleType(const UObject& Object, const UClass& StyleType)
+{
+	return StyleType.HasAnyClassFlags(CLASS_Interface) ? Object.GetClass()->ImplementsInterface(&StyleType)
+		: Object.GetClass()->IsChildOf(&StyleType);
+}
+
+/** The style scope among Entity's components as the Verse code at CallerPath sees them, or as native code does. */
+const verse::style_scope_component* FindComponentScope(const verse::entity& Entity,
+	const UE::Core::FWeakVersePath* CallerPath)
+{
+	TArray<TNonNullPtr<verse::component>> Components;
+	if (CallerPath)
+	{
+		Entity.GetComponents(Components, EEntityIterationFlags::IncludePending, *CallerPath);
+	}
+	else
+	{
+		Entity.GetComponents(Components, EEntityIterationFlags::IncludePending);
+	}
+	for (const TNonNullPtr<verse::component>& Component : Components)
+	{
+		if (const verse::style_scope_component* Scope = Cast<verse::style_scope_component>(Component.Get()))
+		{
+			return Scope;
+		}
+	}
+	return nullptr;
+}
+
+/**
+ * Whether Scope's escape list lets StyleType out of it: an entry that is StyleType or one of its bases, and for
+ * has_cascading_style only an entry of has_cascading_style itself.
+ */
+bool ScopeLetsThrough(const verse::style_scope_component& Scope, const UClass& StyleType)
+{
+	const bool bRootType = &StyleType == verse::has_cascading_style::StaticClass();
+	return Scope.EscapeStyleTypes.Get().ContainsByPredicate([&StyleType, bRootType](const verse::castable_type& Type)
+	{
+		const UClass* Escape = Type.AsUEClassNullableUnsafeDoNotUse();
+		return Escape && (Escape == &StyleType
+			|| (!bRootType && (StyleType.IsChildOf(Escape) || StyleType.ImplementsInterface(Escape))));
+	});
+}
+
+/**
+ * Checks, for every entity in the tree at Root and every one of StyleTypes, that FindImplementers and
+ * ForEachImplementerInSubtree find what FindCascadedStyle finds for the entity alone. An entity carries no style, so
+ * FindCascadedStyle from it is FindImplementer's walk over the entity's whole cascade. Then walks on from each implementer
+ * found, as a style that reads the style cascaded down to it does. A null CallerPath checks the native overloads.
+ */
+void TestBatchedMatchesSingle(FAutomationTestBase& Test, const TCHAR* Tree, verse::entity& Root,
+	TConstArrayView<UClass*> StyleTypes, const UE::Core::FWeakVersePath* CallerPath)
+{
+	auto Cascaded = [CallerPath](const UObject* Self, const UClass* StyleType)
+	{
+		return CallerPath ? FindCascadedStyle(Self, *CallerPath, StyleType) : FindCascadedStyle(Self, StyleType);
+	};
+	auto Walk = [CallerPath](const verse::entity& SubtreeRoot, const UClass* StyleType,
+		TFunctionRef<void(const verse::entity&, const UObject*)> Visitor)
+	{
+		if (CallerPath)
+		{
+			ForEachImplementerInSubtree(SubtreeRoot, *CallerPath, StyleType, Visitor);
+		}
+		else
+		{
+			ForEachImplementerInSubtree(SubtreeRoot, StyleType, Visitor);
+		}
+	};
+	auto Collect = [CallerPath](const verse::entity& Entity)
+	{
+		FCascadeObjects Objects;
+		if (CallerPath)
+		{
+			CollectCascadeObjects(Entity, *CallerPath, Objects);
+		}
+		else
+		{
+			CollectCascadeObjects(Entity, Objects);
+		}
+		return Objects;
+	};
+
+	const TArray<const verse::entity*> InOrder = CollectSubtree(Root);
+	// Children before their parents, so that the memo fills from the other end.
+	TArray<const verse::entity*> Reversed = InOrder;
+	Algo::Reverse(Reversed);
+	TMap<const UObject*, const verse::entity*> Owners;
+	for (const verse::entity* Entity : InOrder)
+	{
+		for (const UObject* Object : Collect(*Entity))
+		{
+			Owners.Add(Object, Entity);
+		}
+	}
+
+	for (UClass* StyleType : StyleTypes)
+	{
+		const FString What = FString::Printf(TEXT("%s, %s, %s"), Tree, *StyleType->GetName(),
+			CallerPath ? TEXT("caller path") : TEXT("native"));
+		TMap<const verse::entity*, const UObject*> Expected;
+		for (const verse::entity* Entity : InOrder)
+		{
+			Expected.Add(Entity, Cascaded(Entity, StyleType));
+		}
+
+		const TArray<const UObject*> Found = FindImplementersFor(InOrder, StyleType, CallerPath);
+		const TArray<const UObject*> FoundReversed = FindImplementersFor(Reversed, StyleType, CallerPath);
+		for (int32 Index = 0; Index < InOrder.Num(); ++Index)
+		{
+			Test.TestTrue(FString::Printf(TEXT("%s: FindImplementers matches FindCascadedStyle on %s"), *What,
+				*InOrder[Index]->GetName()), Found[Index] == Expected[InOrder[Index]]);
+			Test.TestTrue(FString::Printf(TEXT("%s: FindImplementers in reverse order matches on %s"), *What,
+				*Reversed[Index]->GetName()), FoundReversed[Index] == Expected[Reversed[Index]]);
+		}
+
+		for (const verse::entity* SubtreeRoot : InOrder)
+		{
+			TArray<const verse::entity*> Visited;
+			Walk(*SubtreeRoot, StyleType, [&](const verse::entity& Entity, const UObject* Implementer)
+			{
+				const UObject* const* Single = Expected.Find(&Entity);
+				Test.TestTrue(FString::Printf(TEXT("%s: subtree walk from %s matches FindCascadedStyle on %s"), *What,
+					*SubtreeRoot->GetName(), *Entity.GetName()), Single && *Single == Implementer);
+				Test.TestTrue(FString::Printf(TEXT("%s: ForEachImplementerInSubtree from %s visits %s after its parent"),
+					*What, *SubtreeRoot->GetName(), *Entity.GetName()),
+					&Entity == SubtreeRoot || Visited.Contains(Entity.GetParentNative()));
+				Visited.Add(&Entity);
+			});
+			Test.TestTrue(FString::Printf(TEXT("%s: ForEachImplementerInSubtree from %s visits each subtree entity once"),
+				*What, *SubtreeRoot->GetName()), VisitsEachOnce(MoveTemp(Visited), *SubtreeRoot));
+		}
+
+		// FindCascadedStyle(Component) from an implementer the batch found: the next implementer on its entity, else null
+		// where the entity's style scope keeps StyleType out, else the cascade from the entity's parent.
+		for (const TPair<const verse::entity*, const UObject*>& Pair : Expected)
+		{
+			const UObject* Implementer = Pair.Value;
+			const verse::entity* const* Owner = Implementer ? Owners.Find(Implementer) : nullptr;
+			if (!Owner)
+			{
+				continue;
+			}
+			const FCascadeObjects Objects = Collect(**Owner);
+			const UObject* NextOnEntity = nullptr;
+			for (int32 Index = Objects.IndexOfByKey(Implementer) + 1; Index < Objects.Num() && !NextOnEntity; ++Index)
+			{
+				if (IsOfStyleType(*Objects[Index], *StyleType))
+				{
+					NextOnEntity = Objects[Index];
+				}
+			}
+			const UObject* WalkedOn = Cascaded(Implementer, StyleType);
+			if (NextOnEntity)
+			{
+				Test.TestTrue(FString::Printf(TEXT("%s: walking on from %s finds the next implementer on its entity"),
+					*What, *Implementer->GetName()), WalkedOn == NextOnEntity);
+				continue;
+			}
+			const verse::entity* Parent = (*Owner)->GetParentNative();
+			const verse::style_scope_component* Scope = FindComponentScope(**Owner, CallerPath);
+			if (Scope && !ScopeLetsThrough(*Scope, *StyleType))
+			{
+				Test.TestNull(FString::Printf(TEXT("%s: walking on from %s stops at its entity's scope"), *What,
+					*Implementer->GetName()), WalkedOn);
+				continue;
+			}
+			const UObject* FromParent = Parent ? FindImplementersFor({Parent}, StyleType, CallerPath)[0] : nullptr;
+			Test.TestTrue(FString::Printf(TEXT("%s: walking on from %s matches FindImplementers on its entity's parent"),
+				*What, *Implementer->GetName()), WalkedOn == FromParent);
+		}
+	}
+}
+
+void TestBatchedMatchesSingleBoth(FAutomationTestBase& Test, const TCHAR* Tree, verse::entity& Root,
+	TConstArrayView<UClass*> StyleTypes, const UE::Core::FWeakVersePath& CallerPath)
+{
+	TestBatchedMatchesSingle(Test, Tree, Root, StyleTypes, &CallerPath);
+	TestBatchedMatchesSingle(Test, Tree, Root, StyleTypes, nullptr);
+}
+
+/** The style types the batched tests check: interfaces, a derived interface, classes and has_cascading_style. */
+TArray<UClass*> GetBatchedStyleTypes()
+{
+	const FTestStyleTypes& Types = FTestStyleTypes::Get();
+	return {Types.InterfaceA, Types.InterfaceB, Types.DerivedA, Types.ClassA, Types.ClassB, Types.ClassDerivedA,
+		Types.ComponentA, verse::has_cascading_style::StaticClass()};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStyleBatchedCascadeTest, "SceneGraph.Style.BatchedQueries.Cascade", TestFlags)
+bool FStyleBatchedCascadeTest::RunTest(const FString& Parameters)
+{
+	const FTestStyleTypes& Types = FTestStyleTypes::Get();
+	// Root
+	//   Styled: ComponentA, ComponentB; StyledA, StyledDerivedA, a plain object
+	//     Scoped: empty scope; ScopedB
+	//       Inner: no style
+	//         InnerScoped: empty scope
+	//           Deep
+	//       InnerStyled: InnerDerivedA
+	//     Unstyled: no style
+	//       UnstyledChild
+	//   Bare: no components
+	//     BareChild: ComponentA
+	verse::entity* Root = NewObject<verse::entity>();
+	verse::entity* Styled = NewChildEntity(*Root);
+	verse::entity* Scoped = Styled ? NewChildEntity(*Styled) : nullptr;
+	verse::entity* Inner = Scoped ? NewChildEntity(*Scoped) : nullptr;
+	verse::entity* InnerScoped = Inner ? NewChildEntity(*Inner) : nullptr;
+	verse::entity* Deep = InnerScoped ? NewChildEntity(*InnerScoped) : nullptr;
+	verse::entity* InnerStyled = Scoped ? NewChildEntity(*Scoped) : nullptr;
+	verse::entity* Unstyled = Styled ? NewChildEntity(*Styled) : nullptr;
+	verse::entity* UnstyledChild = Unstyled ? NewChildEntity(*Unstyled) : nullptr;
+	verse::entity* Bare = NewChildEntity(*Root);
+	verse::entity* BareChild = Bare ? NewChildEntity(*Bare) : nullptr;
+	// Each pointer is checked on its own so that static analysis sees every one dereferenced below as non-null.
+	if (!Styled || !Scoped || !Inner || !InnerScoped || !Deep || !InnerStyled || !Unstyled || !UnstyledChild || !Bare
+		|| !BareChild)
+	{
+		AddError(TEXT("Tree attached"));
+		return false;
+	}
+	const verse::component* StyledComponentA = AddStyleComponent(*this, *Styled, Types.ComponentA);
+	AddStyleComponent(*this, *Styled, Types.ComponentB);
+	AddStyleComponent(*this, *BareChild, Types.ComponentA);
+	verse::component* InnerPlain = NewObject<verse::lambda_test_component>(Inner);
+	verse::component* UnstyledPlain = NewObject<verse::test_component>(Unstyled);
+	if (!TestTrue(TEXT("Components attached"),
+			Inner->AddComponentsNative({InnerPlain}) && Unstyled->AddComponentsNative({UnstyledPlain}))
+		|| !TestNotNull(TEXT("Scope attached"), AddScope(*Scoped, {}))
+		|| !TestNotNull(TEXT("Inner scope attached"), AddScope(*InnerScoped, {})))
+	{
+		return false;
+	}
+	FScopedStyleTest ScopedStyles;
+	UObject* RootA = NewStyleObject(Types.ClassA);
+	UObject* RootB = NewStyleObject(Types.ClassB);
+	UObject* StyledA = NewStyleObject(Types.ClassA);
+	UObject* StyledDerivedA = NewStyleObject(Types.ClassDerivedA);
+	UObject* ScopedB = NewStyleObject(Types.ClassB);
+	UObject* InnerDerivedA = NewStyleObject(Types.ClassDerivedA);
+	SetTestStyleObjects(*Root, {RootA, RootB});
+	SetTestStyleObjects(*Styled, {StyledA, StyledDerivedA, NewStyleObject(Types.Plain)});
+	SetTestStyleObjects(*Scoped, {ScopedB});
+	SetTestStyleObjects(*InnerStyled, {InnerDerivedA});
+	// Only components scope an entity: a test style object that is a scope component is no scope.
+	verse::style_scope_component* TestObjectScope = NewObject<verse::style_scope_component>(Bare);
+	TestObjectScope->EscapeStyleTypes.Set(TArray<verse::castable_type>(), TestObjectScope);
+	SetTestStyleObjects(*Bare, {TestObjectScope});
+
+	TestTrue(TEXT("The root finds its own object"), FindImplementersFor({Root}, Types.InterfaceA)[0] == RootA);
+	TestTrue(TEXT("A component comes before the entity's other objects"),
+		FindImplementersFor({UnstyledChild}, Types.InterfaceA)[0] == (bStyleComponents ? StyledComponentA : StyledA));
+	TestTrue(TEXT("A class style type skips components of other classes"),
+		FindImplementersFor({UnstyledChild}, Types.ClassA)[0] == StyledA);
+	TestTrue(TEXT("The scoped entity's own objects cascade inside the scope"),
+		FindImplementersFor({Inner}, Types.InterfaceB)[0] == ScopedB);
+	TestNull(TEXT("An empty scope keeps the objects above it out"), FindImplementersFor({Inner}, Types.InterfaceA)[0]);
+	TestNull(TEXT("A second empty scope keeps out the objects of the first"),
+		FindImplementersFor({Deep}, verse::has_cascading_style::StaticClass())[0]);
+	TestTrue(TEXT("An object inside a scope cascades"),
+		FindImplementersFor({InnerStyled}, Types.DerivedA)[0] == InnerDerivedA);
+	TestTrue(TEXT("Entities without style pass the root's objects down, past a test object that is a scope component"),
+		FindImplementersFor({BareChild}, Types.InterfaceB)[0] == RootB);
+	TestNull(TEXT("The scope of Self's entity keeps the objects above it out of Self's cascade, though Self comes after it"),
+		FindCascadedStyle(ScopedB, Types.InterfaceA));
+	TestTrue(TEXT("and lets in what is on Self's entity after Self"),
+		FindCascadedStyle(StyledA, Types.InterfaceA) == StyledDerivedA);
+
+	const FEntityTestHelpers::FScopedVerseCaller VerseCaller;
+	const FScopedAccessSpecifiers NotEnforced(/*bEnforce*/ false, /*bHideEpicInternal*/ false);
+	TestBatchedMatchesSingleBoth(*this, TEXT("Cascade"), *Root, GetBatchedStyleTypes(), VerseCaller.GetPath());
+
+	const verse::entity* WithNull[] = {Deep, nullptr, BareChild};
+	const UObject* Found[] = {RootA, RootA, RootA};
+	FindImplementers(WithNull, Types.InterfaceB, Found);
+	TestTrue(TEXT("A null entity finds nothing and the others still resolve"),
+		!Found[0] && !Found[1] && Found[2] == RootB);
+	FindImplementers(WithNull, nullptr, Found);
+	TestTrue(TEXT("A null style type finds nothing"), !Found[0] && !Found[1] && !Found[2]);
+	TArray<const verse::entity*> Visited;
+	bool bAllNull = true;
+	ForEachImplementerInSubtree(*Root, nullptr, [&Visited, &bAllNull](const verse::entity& Entity,
+		const UObject* Implementer)
+	{
+		Visited.Add(&Entity);
+		bAllNull &= !Implementer;
+	});
+	TestTrue(TEXT("A subtree walk for a null style type visits each entity once, with nothing"),
+		VisitsEachOnce(MoveTemp(Visited), *Root) && bAllNull);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStyleBatchedComponentAccessTest, "SceneGraph.Style.BatchedQueries.ComponentAccess",
+	TestFlags)
+bool FStyleBatchedComponentAccessTest::RunTest(const FString& Parameters)
+{
+	const FTestStyleTypes& Types = FTestStyleTypes::Get();
+	verse::entity* Root = NewObject<verse::entity>();
+	verse::entity* Child = NewChildEntity(*Root);
+	verse::entity* Grandchild = Child ? NewChildEntity(*Child) : nullptr;
+	if (!TestNotNull(TEXT("Grandchild attached"), Grandchild))
+	{
+		return false;
+	}
+	verse::style_scope_component* HiddenScope = NewObject<verse::style_scope_component>(Child);
+	HiddenScope->EscapeStyleTypes.Set(TArray<verse::castable_type>(), HiddenScope);
+	verse::component* Visible = NewObject<verse::lambda_test_component>(Child);
+	const verse::component* HiddenB = AddStyleComponent(*this, *Child, Types.ComponentB, EVerseAccessLevel::EpicInternal);
+	if (!TestTrue(TEXT("epic_internal scope attached"),
+			Child->AddComponentsNative({HiddenScope}, EVerseAccessLevel::EpicInternal))
+		|| !TestTrue(TEXT("public component attached"), Child->AddComponentsNative({Visible})))
+	{
+		return false;
+	}
+	FScopedStyleTest ScopedStyles;
+	UObject* RootA = NewStyleObject(Types.ClassA);
+	SetTestStyleObjects(*Root, {RootA});
+
+	const FEntityTestHelpers::FScopedVerseCaller VerseCaller;
+	const UE::Core::FWeakVersePath& CallerPath = VerseCaller.GetPath();
+	const FScopedAccessSpecifiers HiddenEpicInternal(/*bEnforce*/ true, /*bHideEpicInternal*/ true);
+
+	const verse::entity* Entities[] = {Grandchild};
+	const UObject* Found[] = {nullptr};
+	FindImplementers(Entities, CallerPath, Types.InterfaceA, Found);
+	TestTrue(TEXT("A scope the caller cannot access does not stop the caller's cascade"), Found[0] == RootA);
+	TestNull(TEXT("Native code sees the scope"), FindImplementersFor({Grandchild}, Types.InterfaceA)[0]);
+	if constexpr (bStyleComponents)
+	{
+		FindImplementers(Entities, CallerPath, Types.InterfaceB, Found);
+		TestNull(TEXT("A component the caller cannot access does not cascade to it"), Found[0]);
+		TestTrue(TEXT("Native code sees the component"),
+			HiddenB && FindImplementersFor({Grandchild}, Types.InterfaceB)[0] == HiddenB);
+	}
+
+	TestBatchedMatchesSingleBoth(*this, TEXT("ComponentAccess"), *Root, GetBatchedStyleTypes(), CallerPath);
+	return true;
+}
+
+/** What the native ForEachImplementerInSubtree finds for each entity it visits from Root. */
+TMap<const verse::entity*, const UObject*> WalkSubtree(const verse::entity& Root, const UClass* StyleType)
+{
+	TMap<const verse::entity*, const UObject*> Visited;
+	auto Visitor = [&Visited](const verse::entity& Entity, const UObject* Implementer)
+	{
+		Visited.Add(&Entity, Implementer);
+	};
+	ForEachImplementerInSubtree(Root, StyleType, Visitor);
+	return Visited;
+}
+
+/**
+ * Walks the subtree at Root natively for InterfaceA and, from each entity visited, runs FindImplementers,
+ * FindCascadedStyle and a nested ForEachImplementerInSubtree for CallerPath, checking each against FindCascadedStyle
+ * before the walk. Both visitors are made at the top of this function, as the Verse VM can run it inside a transaction.
+ */
+void TestReentrantWalk(FAutomationTestBase& Test, const TCHAR* Where, const verse::entity& Root,
+	const UE::Core::FWeakVersePath& CallerPath)
+{
+	const FTestStyleTypes& Types = FTestStyleTypes::Get();
+	const TArray<const verse::entity*> Entities = CollectSubtree(Root);
+	TMap<const verse::entity*, const UObject*> ExpectedA;
+	TMap<const verse::entity*, const UObject*> ExpectedB;
+	for (const verse::entity* Entity : Entities)
+	{
+		ExpectedA.Add(Entity, FindCascadedStyle(Entity, Types.InterfaceA));
+		ExpectedB.Add(Entity, FindCascadedStyle(Entity, CallerPath, Types.InterfaceB));
+	}
+
+	TArray<const verse::entity*> NestedVisited;
+	int32 NestedMismatches = 0;
+	auto NestedVisitor = [&ExpectedB, &NestedVisited, &NestedMismatches](const verse::entity& Entity,
+		const UObject* Implementer)
+	{
+		NestedVisited.Add(&Entity);
+		const UObject* const* Expected = ExpectedB.Find(&Entity);
+		NestedMismatches += !Expected || *Expected != Implementer ? 1 : 0;
+	};
+	const TFunctionRef<void(const verse::entity&, const UObject*)> NestedWalk(NestedVisitor);
+	TArray<const verse::entity*> Visited;
+	auto Visitor = [&](const verse::entity& Entity, const UObject* Implementer)
+	{
+		Visited.Add(&Entity);
+		const FString Name = Entity.GetName();
+		Test.TestTrue(FString::Printf(TEXT("%s: the outer walk finds InterfaceA for %s"), Where, *Name),
+			ExpectedA.FindRef(&Entity) == Implementer);
+		Test.TestTrue(FString::Printf(TEXT("%s: FindImplementers mid-walk finds InterfaceB for %s"), Where, *Name),
+			FindImplementersFor({&Entity}, Types.InterfaceB, &CallerPath)[0] == ExpectedB.FindRef(&Entity));
+		Test.TestTrue(FString::Printf(TEXT("%s: FindCascadedStyle mid-walk finds InterfaceA for %s"), Where, *Name),
+			FindCascadedStyle(&Entity, Types.InterfaceA) == Implementer);
+		NestedVisited.Reset();
+		NestedMismatches = 0;
+		ForEachImplementerInSubtree(Entity, CallerPath, Types.InterfaceB, NestedWalk);
+		Test.TestTrue(FString::Printf(
+			TEXT("%s: a nested walk from %s visits each entity of its subtree once and finds InterfaceB for each"), Where,
+			*Name), VisitsEachOnce(NestedVisited, Entity) && NestedMismatches == 0);
+	};
+	ForEachImplementerInSubtree(Root, Types.InterfaceA, Visitor);
+	Test.TestTrue(FString::Printf(TEXT("%s: the outer walk visits every entity once"), Where),
+		VisitsEachOnce(MoveTemp(Visited), Root));
+}
+
+/**
+ * Builds the re-entrancy tree under Root:
+ * Root (RootA, RootB)
+ *   Scoped: empty scope; ScopedA
+ *     ScopedChild
+ *   Plain
+ *     PlainChild: PlainB
+ *       PlainGrandchild
+ */
+bool BuildReentrancyTree(verse::entity& Root)
+{
+	const FTestStyleTypes& Types = FTestStyleTypes::Get();
+	verse::entity* Scoped = NewChildEntity(Root);
+	verse::entity* ScopedChild = Scoped ? NewChildEntity(*Scoped) : nullptr;
+	verse::entity* Plain = NewChildEntity(Root);
+	verse::entity* PlainChild = Plain ? NewChildEntity(*Plain) : nullptr;
+	verse::entity* PlainGrandchild = PlainChild ? NewChildEntity(*PlainChild) : nullptr;
+	if (!ScopedChild || !PlainGrandchild || !AddScope(*Scoped, {}))
+	{
+		return false;
+	}
+	SetTestStyleObjects(Root, {NewStyleObject(Types.ClassA), NewStyleObject(Types.ClassB)});
+	SetTestStyleObjects(*Scoped, {NewStyleObject(Types.ClassA)});
+	SetTestStyleObjects(*PlainChild, {NewStyleObject(Types.ClassB)});
+	return true;
+}
+
+#if WITH_AUTOMATION_WORKER
+/**
+ * Runs TestReentrantWalk in the OnInitialized of a component on the root of a re-entrancy tree, which on the Verse VM is
+ * inside the Verse transaction. The trigger is made in this function: the Verse VM runs OnInitialized closed, and the
+ * AutoRTFM closed copy of a callback exists only when a function with external linkage makes it.
+ */
+void RunReentrantCase(FAutomationTestBase& Test, UWorld& World, const UE::Core::FWeakVersePath& CallerPath)
+{
+	verse::entity* Root = NewObject<verse::entity>(&World);
+	ON_SCOPE_EXIT
+	{
+		FEntityTestHelpers::RemoveTedsEntityData(Root);
+		FEntityAutomationAccess::Shutdown(Root, &World);
+	};
+	verse::lambda_test_component* Trigger = NewObject<verse::lambda_test_component>(Root);
+	if (!Test.TestTrue(TEXT("World tree built"), BuildReentrancyTree(*Root) && Root->AddComponentsNative({Trigger})))
+	{
+		return;
+	}
+	bool bRan = false;
+	bool bClosed = false;
+	Trigger->OnInitializedFunc = [&]()
+	{
+		bRan = true;
+		bClosed = AutoRTFM::IsClosed();
+		TestReentrantWalk(Test, TEXT("During initialization"), *Root, CallerPath);
+	};
+	FEntityAutomationAccess::NotifyInitialize(Root, &World);
+	Test.TestTrue(TEXT("The trigger ran during initialization"), bRan);
+	if constexpr (!WITH_VERSE_BPVM)
+	{
+		Test.TestTrue(TEXT("On the Verse VM it ran inside the transaction"),
+			bClosed || !AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled());
+	}
+}
+
+/** Whether Parent's GetEntities lists Child for Flags. */
+bool ListsChild(const verse::entity& Parent, const verse::entity& Child, EEntityIterationFlags Flags)
+{
+	TArray<TNonNullPtr<verse::entity>> Children;
+	Parent.GetEntities(Children, Flags);
+	for (const TNonNullPtr<verse::entity>& Listed : Children)
+	{
+		if (Listed.Get() == &Child)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/** What the walks see while Moved's move from From to To is pending: neither parent lists Moved, so no walk reaches it. */
+void TestDuringPendingMove(FAutomationTestBase& Test, const verse::entity& Root, const verse::entity& From,
+	const verse::entity& To, const verse::entity& Moved, const UObject* FromA)
+{
+	const FTestStyleTypes& Types = FTestStyleTypes::Get();
+	Test.TestTrue(TEXT("The removal from From is pending"), ListsChild(From, Moved, EEntityIterationFlags::None));
+	Test.TestTrue(TEXT("Neither parent lists the moving entity"),
+		!ListsChild(From, Moved, EEntityIterationFlags::IncludePending)
+		&& !ListsChild(To, Moved, EEntityIterationFlags::IncludePending));
+	Test.TestTrue(TEXT("which still names From as its parent"), Moved.GetParentNative() == &From);
+
+	const TMap<const verse::entity*, const UObject*> FromRoot = WalkSubtree(Root, Types.InterfaceA);
+	Test.TestTrue(TEXT("A walk from Root visits Root, From and To only"),
+		FromRoot.Num() == 3 && FromRoot.Contains(&Root) && FromRoot.Contains(&From) && FromRoot.Contains(&To));
+	Test.TestFalse(TEXT("A walk from From does not visit the moving entity"),
+		WalkSubtree(From, Types.InterfaceA).Contains(&Moved));
+	Test.TestFalse(TEXT("nor does a walk from To"), WalkSubtree(To, Types.InterfaceA).Contains(&Moved));
+	Test.TestTrue(TEXT("A walk from the moving entity resolves it through the parent it names"),
+		WalkSubtree(Moved, Types.InterfaceA).FindRef(&Moved) == FromA);
+	Test.TestTrue(TEXT("and so does FindImplementers"), FindImplementersFor({&Moved}, Types.InterfaceA)[0] == FromA);
+}
+
+/**
+ * Moves Moved from From to To while the move is pending, in the OnInitialized of a component on From, and checks the
+ * subtree walks against what entity::GetEntities lists:
+ * Root (RootA)
+ *   From: the trigger; FromA
+ *     Moved
+ *       MovedChild
+ *   To: ToA
+ * The trigger is made in this function: the Verse VM runs OnInitialized closed, and the AutoRTFM closed copy of a
+ * callback exists only when a function with external linkage makes it.
+ */
+void RunPendingMoveCase(FAutomationTestBase& Test, UWorld& World)
+{
+	const FTestStyleTypes& Types = FTestStyleTypes::Get();
+	verse::entity* Root = NewObject<verse::entity>(&World);
+	ON_SCOPE_EXIT
+	{
+		FEntityTestHelpers::RemoveTedsEntityData(Root);
+		FEntityAutomationAccess::Shutdown(Root, &World);
+	};
+	verse::entity* From = NewChildEntity(*Root);
+	verse::entity* To = NewChildEntity(*Root);
+	verse::entity* Moved = From ? NewChildEntity(*From) : nullptr;
+	verse::entity* MovedChild = Moved ? NewChildEntity(*Moved) : nullptr;
+	// Each pointer is checked on its own so that static analysis sees every one dereferenced below as non-null.
+	if (!From || !To || !Moved || !MovedChild)
+	{
+		Test.AddError(TEXT("Tree attached"));
+		return;
+	}
+	verse::lambda_test_component* Trigger = NewObject<verse::lambda_test_component>(From);
+	if (!Test.TestTrue(TEXT("Trigger attached"), From->AddComponentsNative({Trigger})))
+	{
+		return;
+	}
+	UObject* RootA = NewStyleObject(Types.ClassA);
+	UObject* FromA = NewStyleObject(Types.ClassA);
+	UObject* ToA = NewStyleObject(Types.ClassA);
+	SetTestStyleObjects(*Root, {RootA});
+	SetTestStyleObjects(*From, {FromA});
+	SetTestStyleObjects(*To, {ToA});
+
+	bool bRan = false;
+	Trigger->OnInitializedFunc = [&]()
+	{
+		bRan = true;
+		To->AddEntitiesNative({Moved});
+		TestDuringPendingMove(Test, *Root, *From, *To, *Moved, FromA);
+	};
+	FEntityAutomationAccess::NotifyInitialize(Root, &World);
+	Test.TestTrue(TEXT("The trigger ran during initialization"), bRan);
+
+	Test.TestTrue(TEXT("After the move, Moved names To as its parent"), Moved->GetParentNative() == To);
+	const TMap<const verse::entity*, const UObject*> FromTo = WalkSubtree(*To, Types.InterfaceA);
+	Test.TestTrue(TEXT("and a walk from To visits it and its child, with To's style"),
+		FromTo.FindRef(Moved) == ToA && FromTo.FindRef(MovedChild) == ToA);
+	Test.TestFalse(TEXT("A walk from From does not visit it"), WalkSubtree(*From, Types.InterfaceA).Contains(Moved));
+}
+#endif // WITH_AUTOMATION_WORKER
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStyleBatchedReentrancyTest, "SceneGraph.Style.BatchedQueries.Reentrancy", TestFlags)
+bool FStyleBatchedReentrancyTest::RunTest(const FString& Parameters)
+{
+	FScopedStyleTest ScopedStyles;
+	const FEntityTestHelpers::FScopedVerseCaller VerseCaller;
+	const FScopedAccessSpecifiers NotEnforced(/*bEnforce*/ false, /*bHideEpicInternal*/ false);
+	verse::entity* Root = NewObject<verse::entity>();
+	if (!TestTrue(TEXT("Tree built"), BuildReentrancyTree(*Root)))
+	{
+		return false;
+	}
+	TestReentrantWalk(*this, TEXT("Outside a transaction"), *Root, VerseCaller.GetPath());
+#if WITH_AUTOMATION_WORKER
+	FEntityTestHelpers::FEntityTestContext TestContext;
+	UWorld* World = TestContext.TestWorld;
+	if (TestNotNull(TEXT("Test world"), World))
+	{
+		RunReentrantCase(*this, *World, VerseCaller.GetPath());
+	}
+#endif
+	return true;
+}
+
+#if WITH_AUTOMATION_WORKER
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStyleBatchedPendingMoveTest, "SceneGraph.Style.BatchedQueries.PendingMove", TestFlags)
+bool FStyleBatchedPendingMoveTest::RunTest(const FString& Parameters)
+{
+	FEntityTestHelpers::FEntityTestContext TestContext;
+	UWorld* World = TestContext.TestWorld;
+	if (!TestNotNull(TEXT("Test world"), World))
+	{
+		return false;
+	}
+	FScopedStyleTest ScopedStyles;
+	RunPendingMoveCase(*this, *World);
+	return true;
+}
+#endif // WITH_AUTOMATION_WORKER
+
+#if WITH_VERSE_BPVM
+// The fixtures below pass synthetic classes as verse::castable_type, which only the BPVM accepts:
+// the Verse VM looks every native type up among its imports.
+// The Verse-path coverage is in the SceneGraphTests MTF Verse tests.
 
 const UObject* Resolve(verse::entity& Entity, UClass* StyleType)
 {
@@ -565,6 +1249,13 @@ bool FStyleScopeEscapeTest::RunTest(const FString& Parameters)
 		}
 		Scope->EscapeStyleTypes.Set(MoveTemp(Escapes), Scope);
 	};
+	const FEntityTestHelpers::FScopedVerseCaller VerseCaller;
+	const FScopedAccessSpecifiers NotEnforced(/*bEnforce*/ false, /*bHideEpicInternal*/ false);
+	auto TestBatched = [this, Root, &VerseCaller](const TCHAR* Escapes)
+	{
+		TestBatchedMatchesSingleBoth(*this, *FString::Printf(TEXT("ScopeEscape, escapes %s"), Escapes), *Root,
+			GetBatchedStyleTypes(), VerseCaller.GetPath());
+	};
 
 	TestNull(TEXT("An empty escape list keeps every style outside"), Resolve(*Grandchild, Types.InterfaceA));
 	TestNull(TEXT("including has_cascading_style"), Resolve(*Grandchild, RootType));
@@ -576,6 +1267,7 @@ bool FStyleScopeEscapeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Objects of the scoped entity cascade inside the scope"),
 		Resolve(*Grandchild, Types.InterfaceB) == ChildB);
 	TestTrue(TEXT("has_cascading_style finds them too"), Resolve(*Grandchild, RootType) == ChildB);
+	TestBatched(TEXT("nothing"));
 	SetTestStyleObjects(*Child, {});
 
 	SetEscapes({Types.InterfaceA});
@@ -585,11 +1277,13 @@ bool FStyleScopeEscapeTest::RunTest(const FString& Parameters)
 		Resolve(*Grandchild, RootType));
 	TestTrue(TEXT("A class style type escapes with the interface it implements"),
 		Resolve(*Grandchild, Types.ClassA) == RootA);
+	TestBatched(TEXT("InterfaceA"));
 
 	SetEscapes({Types.ClassA});
 	TestTrue(TEXT("A listed class lets itself escape"), Resolve(*Grandchild, Types.ClassA) == RootA);
 	TestNull(TEXT("A listed class keeps the interface it implements inside"), Resolve(*Grandchild, Types.InterfaceA));
 	TestNull(TEXT("and every other"), Resolve(*Grandchild, Types.InterfaceB));
+	TestBatched(TEXT("ClassA"));
 
 	SetEscapes({Types.DerivedA});
 	TestNull(TEXT("A listed derived interface keeps the implementers of only its base inside"),
@@ -601,6 +1295,7 @@ bool FStyleScopeEscapeTest::RunTest(const FString& Parameters)
 		Resolve(*Grandchild, Types.DerivedA) == RootDerivedA);
 	TestNull(TEXT("but not its base, even from an implementer of the derived interface"),
 		Resolve(*Grandchild, Types.InterfaceA));
+	TestBatched(TEXT("DerivedA"));
 	SetEscapes({Types.InterfaceA});
 	TestTrue(TEXT("A listed base interface lets a derived interface escape"),
 		Resolve(*Grandchild, Types.DerivedA) == RootDerivedA);
@@ -609,6 +1304,7 @@ bool FStyleScopeEscapeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("has_cascading_style listed lets every interface escape"),
 		Resolve(*Grandchild, Types.InterfaceB) == RootB);
 	TestTrue(TEXT("has_cascading_style listed lets itself escape"), Resolve(*Grandchild, RootType) == RootDerivedA);
+	TestBatched(TEXT("has_cascading_style"));
 	return true;
 }
 
