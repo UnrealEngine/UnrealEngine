@@ -11,7 +11,7 @@ import { ContextualLogger, isNpmLogLevel, NpmLogLevelValues } from '../common/lo
 import { LogEntry, LogFields, LogStore } from '../common/log-store'
 import { Status } from './status'
 import { RoboArgs } from './roboargs'
-import { AllowedRoot, makeRedactor, PathGate, Redactor, RootsFor, toRoot } from './log-redact'
+import { AllowedRoot, HIDDEN_PATH, makeRedactor, PathGate, Redactor, RootsFor, toRoot } from './log-redact'
 
 export const ADMIN_TAG = 'admin'
 
@@ -488,4 +488,36 @@ export async function listP4Tasks(
 			return view
 		})
 		.sort((a, b) => a.start.getTime() - b.start.getTime())
+}
+
+// Depot paths a command on the P4 Tasks page shows before folding the rest behind a toggle.
+export const P4_TASK_PATHS_SHOWN = 3
+
+function escapeHtml(text: string) {
+	return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+// A depot path, or one the redactor masked (which has a space in it, so is tried first).
+const P4_TASK_PATH = new RegExp(`(?:^| )(?:[^ ]*${HIDDEN_PATH.replace(/[[\]]/g, '\\$&')}[^ ]*|\\/\\/[^ ]*)`, 'g')
+
+// One cmd as a JSON string literal, with any depot paths past the first few folded.
+function p4TaskCmdHtml(cmd: string, index: number) {
+	const paths = [...cmd.matchAll(P4_TASK_PATH)]
+	if (paths.length <= P4_TASK_PATHS_SHOWN) {
+		return escapeHtml(JSON.stringify(cmd))
+	}
+	const lastShown = paths[P4_TASK_PATHS_SHOWN - 1]
+	const cut = lastShown.index! + lastShown[0].length
+	const head = JSON.stringify(cmd.slice(0, cut)).slice(0, -1)
+	const rest = JSON.stringify(cmd.slice(cut)).slice(1, -1)
+	const id = `p4-more-${index}`
+	// the span keeps each toggle's sibling selectors to its own cmd
+	return `<span>${escapeHtml(head)}<input type="checkbox" class="p4-more" id="${id}"><span class="p4-rest">${escapeHtml(rest)}</span>` +
+		`<label for="${id}"><span class="p4-closed">... ${paths.length - P4_TASK_PATHS_SHOWN} more paths</span><span class="p4-open">less</span></label>"</span>`
+}
+
+// The P4 Tasks page body: the task list as JSON, escaped for a <pre>, with long cmds folded.
+export function p4TasksPageHtml(tasks: {cmd: string}[]) {
+	const json = JSON.stringify(tasks.map((task, index) => ({...task, cmd: `\u0001${index}\u0001`})), null, 2)
+	return escapeHtml(json).replace(/"\\u0001(\d+)\\u0001"/g, (_, index) => p4TaskCmdHtml(tasks[Number(index)].cmd, Number(index)))
 }

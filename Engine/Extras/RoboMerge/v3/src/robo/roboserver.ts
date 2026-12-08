@@ -10,6 +10,7 @@ import { PerforceContext } from '../common/perforce';
 import { AppInterface, ensureRegExp, getCookie, Handler, RequestOpts, WebRequest, WebServer } from '../common/webserver';
 import { activeTimeout, CallerTimeout, describeTarget } from './caller-timeouts';
 import { OperationReturnType } from './ipc';
+import { p4TasksPageHtml } from './log-access';
 import { MCPContext } from './mcp-dispatch';
 import { serveMcpRequest } from './mcp-jsonrpc';
 import { MCPMode, parseMCPMode, READ_ONLY_CALLER_MESSAGE, resolveMode, retainedMode } from './mcp-mode';
@@ -508,6 +509,11 @@ class RoboWebApp implements AppInterface {
 			.replace(/&/g, '&amp;')
 			.replace(/</g, '&lt;')
 			.replace(/>/g, '&gt;')
+		return this.apiHtmlPage(escaped, title, saveName)
+	}
+
+	// The same page around content that is already HTML.
+	private apiHtmlPage(escaped: string, title: string, saveName?: string): any {
 		const html = `<!DOCTYPE html>
 <html>
 <head>
@@ -525,6 +531,9 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 	.api-header img { height: 2em; margin-right: 0.75em; }
 	.api-header h1 { margin: 0; font-size: 1rem; font-weight: 600; opacity: 0.8; }
 	pre.api-output { margin: 1em; padding: 1em; border: 1px solid var(--rm-table-border, #ddd); border-radius: 4px; background: var(--rm-card-bg, #fafafa); overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; white-space: pre-wrap; word-break: break-word; }
+	.p4-more, .p4-rest, .p4-open, .p4-more:checked ~ label .p4-closed { display: none; }
+	.p4-more:checked ~ .p4-rest, .p4-more:checked ~ label .p4-open { display: inline; }
+	.p4-more ~ label { margin: 0 0.3em; padding: 0 0.4em; cursor: pointer; user-select: none; border: 1px solid var(--rm-table-border, #ccc); border-radius: 4px; opacity: 0.8; }
 </style>
 </head>
 <body>
@@ -1133,7 +1142,7 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 			return data
 		}
 		// The page's own headers replace the route's, so it needs no-store as well.
-		const page = this.wrapApiHtml(JSON.stringify(data, null, 2), 'P4 Tasks')
+		const page = this.apiHtmlPage(p4TasksPageHtml(data), 'P4 Tasks')
 		return { ...page, headers: [...page.headers, ['Cache-Control', 'no-store']] }
 	}
 
