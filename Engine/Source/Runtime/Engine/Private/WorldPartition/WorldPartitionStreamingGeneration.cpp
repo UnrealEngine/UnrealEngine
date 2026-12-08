@@ -18,7 +18,7 @@
 #include "ActorReferencesUtils.h"
 #include "Misc/PackageName.h"
 #include "ReferenceCluster.h"
-#include "Misc/HashBuilder.h"
+#include "Hash/xxhash.h"
 #include "Misc/Paths.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
@@ -2326,15 +2326,17 @@ public:
 						}
 						SortedClusters.Sort([](const TArray<FGuid>& GuidA, const TArray<FGuid>& GuidB) { return GuidA[0] < GuidB[0]; });
 
-						FHashBuilder HashBuilder;
-						for (TArray<FGuid>& ActorGuids : SortedClusters)
+						// This hash is written to the log, which is diffed across builds and checked in as a test reference, so it must not go through
+						// GetTypeHash/FHashBuilder: those are only valid inside the running process and change with the engine's hashing functions.
+						FXxHash64Builder HashBuilder;
+						for (const TArray<FGuid>& ActorGuids : SortedClusters)
 						{
-							for (const FGuid& ActorGuid : ActorGuids)
-							{
-								HashBuilder << ActorGuid;
-							}
+							// Hash the count too, so that the same actors split into different clusters don't produce the same hash
+							const int32 NumActorGuids = ActorGuids.Num();
+							HashBuilder.Update(&NumActorGuids, sizeof(NumActorGuids));
+							HashBuilder.Update(ActorGuids.GetData(), NumActorGuids * sizeof(FGuid));
 						}
-						const uint64 ClustersHash = HashBuilder.GetHash();
+						const uint64 ClustersHash = HashBuilder.Finalize().Hash;
 						bool bIsAlreadySet = false;
 						UniqueClusters.Add(ClustersHash, &bIsAlreadySet);
 						
