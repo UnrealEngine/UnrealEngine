@@ -66,8 +66,10 @@ public interface IDataStoreTableService
 	/// <summary>Whether the registered record type supports merge imports.</summary>
 	bool SupportsMerging(TableType type);
 
-	/// <summary>Decode and merge an imported record through its registered table and normal regional log.</summary>
-	Task<DataStoreMergeOutcome> MergeAsync(TableType type, KeyspaceId keyspace, string prefix, DataStorePartitionKey key, byte[] payload, CancellationToken token);
+	/// <summary>Merge an ordered batch through its registered table and report each acknowledged record.</summary>
+	/// <remarks>A failure can leave an applied prefix. checkCanMerge runs before each local merge or remote request. Each validated remote response reports all its outcomes before checking whether more work may begin.</remarks>
+	Task MergeAsync(TableType type, KeyspaceId keyspace, string prefix, IReadOnlyList<(DataStorePartitionKey Key, byte[] Payload)> records,
+		Action<DataStoreMergeOutcome>? onRecordMerged, Action? checkCanMerge, CancellationToken cancellationToken);
 
 	/// <summary>
 	/// Returns all known table types
@@ -135,7 +137,7 @@ public class DataStoreTableService : IDataStoreTableService
 	private IBlobService? _blobService = null;
 
 	private sealed record TableRegistration(object Table, bool IsLocal, DataStoreMergeCapabilities MergeCapabilities,
-		Func<KeyspaceId, string, DataStorePartitionKey, byte[], CancellationToken, Task<DataStoreMergeOutcome>> Merge);
+		Func<KeyspaceId, string, IReadOnlyList<(DataStorePartitionKey Key, byte[] Payload)>, Action<DataStoreMergeOutcome>?, Action?, CancellationToken, Task> Merge);
 
 	public DataStoreTableService(IServiceProvider provider)
 	{
@@ -176,17 +178,68 @@ public class DataStoreTableService : IDataStoreTableService
 				table = ActivatorUtilities.CreateInstance<RemoteDataStoreTable<T>>(_provider, type);
 			}
 
-			_tables.Add(type, new TableRegistration(table, isLocal, T.MergeCapabilities, (keyspace, prefix, key, payload, cancellationToken) =>
+			_tables.Add(type, new TableRegistration(table, isLocal, T.MergeCapabilities, async (keyspace, prefix, records, onRecordMerged, checkCanMerge, cancellationToken) =>
 			{
-				T.Deserialize(payload, out T record);
-				string? warning = T.GetImportWarning(record);
-				if (warning != null)
+				IEnumerable<(DataStorePartitionKey Key, T Record)> DecodeRecords()
 				{
-					_logger.LogWarning("Importing {TableType} record {Keyspace}/{Prefix}/{Key} with inconsistent source data: {Warning}", type, keyspace, prefix, key, warning);
+					foreach ((DataStorePartitionKey key, byte[] payload) in records)
+					{
+						cancellationToken.ThrowIfCancellationRequested();
+						T.Deserialize(payload, out T record);
+						string? warning = T.GetImportWarning(record);
+						if (warning != null)
+						{
+							_logger.LogWarning("Importing {TableType} record {Keyspace}/{Prefix}/{Key} with inconsistent source data: {Warning}", type, keyspace, prefix, key, warning);
+						}
+						yield return (key, T.WithStorageState(record, true));
+					}
 				}
-				return table.MergeAsync(keyspace, prefix, key, T.WithStorageState(record, true), cancellationToken);
+				if (table is RemoteDataStoreTable<T> remote)
+				{
+					await MergeRemoteRecordsAsync(remote, keyspace, prefix, DecodeRecords().ToArray(), onRecordMerged, checkCanMerge, cancellationToken);
+				}
+				else
+				{
+					foreach ((DataStorePartitionKey key, T record) in DecodeRecords())
+					{
+						cancellationToken.ThrowIfCancellationRequested();
+						checkCanMerge?.Invoke();
+						DataStoreMergeOutcome outcome = await table.MergeAsync(keyspace, prefix, key, record, cancellationToken);
+						onRecordMerged?.Invoke(outcome);
+					}
+				}
 			}));
 			_typeToName.Add(typeof(T), type);
+		}
+	}
+
+	private static async Task MergeRemoteRecordsAsync<T>(RemoteDataStoreTable<T> remote, KeyspaceId keyspace, string prefix,
+		(DataStorePartitionKey Key, T Record)[] records, Action<DataStoreMergeOutcome>? onRecordMerged, Action? checkCanMerge,
+		CancellationToken cancellationToken) where T : struct, IDataStoreTableObject<T>
+	{
+		int offset = 0;
+		int count = records.Length;
+		while (offset < records.Length)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			checkCanMerge?.Invoke();
+			count = Math.Min(count, records.Length - offset);
+			DataStoreMergeOutcome[] outcomes;
+			try
+			{
+				outcomes = await remote.MergeBatchAsync(keyspace, prefix, new ArraySegment<(DataStorePartitionKey Key, T Record)>(records, offset, count), cancellationToken);
+			}
+			catch (RemoteServiceException exception) when (exception.InnerException is OperationCanceledException && !cancellationToken.IsCancellationRequested && count > 1)
+			{
+				// Replays still read recent values. Shrink timed-out requests so slow records can make progress within the deadline.
+				count = (count + 1) / 2;
+				continue;
+			}
+			foreach (DataStoreMergeOutcome outcome in outcomes)
+			{
+				onRecordMerged?.Invoke(outcome);
+			}
+			offset += count;
 		}
 	}
 
@@ -512,13 +565,18 @@ public class DataStoreTableService : IDataStoreTableService
 	public bool SupportsMerging(TableType type)
 		=> _tables.TryGetValue(type, out TableRegistration? table) && table.MergeCapabilities != DataStoreMergeCapabilities.None;
 
-	public Task<DataStoreMergeOutcome> MergeAsync(TableType type, KeyspaceId keyspace, string prefix, DataStorePartitionKey key, byte[] payload, CancellationToken token)
+	public Task MergeAsync(TableType type, KeyspaceId keyspace, string prefix, IReadOnlyList<(DataStorePartitionKey Key, byte[] Payload)> records,
+		Action<DataStoreMergeOutcome>? onRecordMerged, Action? checkCanMerge, CancellationToken cancellationToken)
 	{
 		if (!SupportsMerging(type))
 		{
 			throw new NotSupportedException($"Table {type} does not support merge imports.");
 		}
-		return GetRegistration(type).Merge(keyspace, prefix, key, payload, token);
+		if (records.Count is < 1 or > DataStoreMergeImporter.MaxBatchRecords)
+		{
+			throw new ArgumentOutOfRangeException(nameof(records), "Invalid merge batch count.");
+		}
+		return GetRegistration(type).Merge(keyspace, prefix, records, onRecordMerged, checkCanMerge, cancellationToken);
 	}
 
 	public IEnumerable<TableType> GetKnownTableTypes() => _tables.Keys;

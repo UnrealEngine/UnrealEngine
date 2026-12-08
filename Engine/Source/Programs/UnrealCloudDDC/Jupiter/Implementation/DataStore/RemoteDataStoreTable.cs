@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -75,28 +76,53 @@ public sealed class RemoteDataStoreTable<T> : IDataStoreTable<T> where T : struc
 	public async Task<bool> EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool onRequestPath, CancellationToken cancellationToken)
 		=> await ExecuteAsync("refresh", HttpMethod.Post, keyspace, prefix, FormatKey(key) + "/refresh", null, HttpStatusCode.NoContent, (_, _) => true, cancellationToken);
 
-	public Task<DataStoreMergeOutcome> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, T record, CancellationToken cancellationToken)
-		=> ExecuteAsync("merge", HttpMethod.Post, keyspace, prefix, "merge", () => Content(new DataStoreMergeRequest
+	public async Task<DataStoreMergeOutcome> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, T record, CancellationToken cancellationToken)
+		=> (await MergeBatchAsync(keyspace, prefix, [(key, record)], cancellationToken))[0];
+
+	internal Task<DataStoreMergeOutcome[]> MergeBatchAsync(KeyspaceId keyspace, string prefix,
+		IReadOnlyList<(DataStorePartitionKey Key, T Record)> records, CancellationToken cancellationToken)
+	{
+		if (records.Count is < 1 or > DataStoreMergeImporter.MaxBatchRecords)
 		{
-			Records = [new DataStoreMergeEntry { Key = FormatKey(key), Payload = T.Serialize(record) }],
-		}), HttpStatusCode.OK, (response, bytes) =>
+			throw new ArgumentOutOfRangeException(nameof(records), "Invalid merge batch count.");
+		}
+		DataStoreMergeEntry[] entries = new DataStoreMergeEntry[records.Count];
+		for (int index = 0; index < records.Count; index++)
 		{
-			DataStoreMergeResponse result = ReadModel<DataStoreMergeResponse>(response, bytes);
-			if (result.Changed is not { Length: 1 })
+			cancellationToken.ThrowIfCancellationRequested();
+			(DataStorePartitionKey key, T record) = records[index];
+			entries[index] = new DataStoreMergeEntry { Key = FormatKey(key), Payload = T.Serialize(record) };
+		}
+		byte[] requestBytes = CbSerializer.Serialize(new DataStoreMergeRequest { Records = entries }).GetView().ToArray();
+		if (requestBytes.Length > DataStoreMergeImporter.MaxBatchBytes)
+		{
+			throw new ArgumentOutOfRangeException(nameof(records), "The serialized merge batch exceeds the request size limit.");
+		}
+		return ExecuteAsync("merge", HttpMethod.Post, keyspace, prefix, "merge", () => BinaryContent(requestBytes), HttpStatusCode.OK, (response, bytes) =>
+		{
+			DataStoreMergeResponse result = ReadModel<DataStoreMergeResponse>(response, bytes, entries.Length);
+			if (result.Changed.Length != entries.Length || (result.Inserted != null && result.Inserted.Length != entries.Length))
 			{
-				throw new InvalidDataException("Expected one remote merge result.");
+				throw new InvalidDataException("Expected one remote merge result per record.");
 			}
-			if (result.Inserted == null)
+			DataStoreMergeOutcome[] outcomes = new DataStoreMergeOutcome[entries.Length];
+			for (int index = 0; index < outcomes.Length; index++)
 			{
-				return result.Changed[0] ? DataStoreMergeOutcome.Changed : DataStoreMergeOutcome.NoOp;
+				if (result.Inserted == null)
+				{
+					outcomes[index] = result.Changed[index] ? DataStoreMergeOutcome.Changed : DataStoreMergeOutcome.NoOp;
+					continue;
+				}
+				if (result.Inserted[index] && !result.Changed[index])
+				{
+					throw new InvalidDataException("Invalid remote merge insertion result.");
+				}
+				outcomes[index] = !result.Changed[index] ? DataStoreMergeOutcome.NoOp :
+					result.Inserted[index] ? DataStoreMergeOutcome.Inserted : DataStoreMergeOutcome.Updated;
 			}
-			if (result.Inserted.Length != 1 || (result.Inserted[0] && !result.Changed[0]))
-			{
-				throw new InvalidDataException("Invalid remote merge insertion result.");
-			}
-			return !result.Changed[0] ? DataStoreMergeOutcome.NoOp :
-				result.Inserted[0] ? DataStoreMergeOutcome.Inserted : DataStoreMergeOutcome.Updated;
+			return outcomes;
 		}, cancellationToken);
+	}
 
 	private async Task<TResult> ExecuteAsync<TResult>(string operation, HttpMethod method, KeyspaceId keyspace, string prefix, string suffix,
 		Func<HttpContent>? content, HttpStatusCode expectedStatus, Func<HttpResponseMessage, byte[], TResult> read, CancellationToken cancellationToken)
@@ -144,6 +170,11 @@ public sealed class RemoteDataStoreTable<T> : IDataStoreTable<T> where T : struc
 			scope.SetAttribute("request_bytes", request.Content?.Headers.ContentLength ?? 0);
 			using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
 			scope.SetAttribute("http_status", (int)response.StatusCode);
+			if (operation == "merge")
+			{
+				// Two bounded boolean arrays plus room for the envelope or an error response.
+				await response.Content.LoadIntoBufferAsync(4096 + 2 * DataStoreMergeImporter.MaxBatchRecords, token);
+			}
 			byte[] bytes = await response.Content.ReadAsByteArrayAsync(token);
 			scope.SetAttribute("response_bytes", bytes.Length);
 			token.ThrowIfCancellationRequested();
@@ -189,13 +220,16 @@ public sealed class RemoteDataStoreTable<T> : IDataStoreTable<T> where T : struc
 	}
 
 	private static HttpContent Content<TModel>(TModel model)
+		=> BinaryContent(CbSerializer.Serialize(model).GetView().ToArray());
+
+	private static HttpContent BinaryContent(byte[] bytes)
 	{
-		ByteArrayContent content = new ByteArrayContent(CbSerializer.Serialize(model).GetView().ToArray());
+		ByteArrayContent content = new ByteArrayContent(bytes);
 		content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
 		return content;
 	}
 
-	private static TModel ReadModel<TModel>(HttpResponseMessage response, byte[] bytes) where TModel : class
+	private static TModel ReadModel<TModel>(HttpResponseMessage response, byte[] bytes, int mergeCount = 1) where TModel : class
 	{
 		string? mediaType = response.Content.Headers.ContentType?.MediaType;
 		if (string.Equals(mediaType, CustomMediaTypeNames.UnrealCompactBinary, StringComparison.OrdinalIgnoreCase))
@@ -207,14 +241,14 @@ public sealed class RemoteDataStoreTable<T> : IDataStoreTable<T> where T : struc
 			}
 			if (typeof(TModel) == typeof(DataStoreMergeResponse))
 			{
-				ValidateMergeResults(obj);
+				ValidateMergeResults(obj, mergeCount);
 			}
 			return CbSerializer.Deserialize<TModel>(obj);
 		}
 		throw new InvalidDataException($"Unsupported remote DataStore response media type '{mediaType ?? "<missing>"}'.");
 	}
 
-	private static void ValidateMergeResults(CbObject obj)
+	private static void ValidateMergeResults(CbObject obj, int count)
 	{
 		CbField changed = CbField.Empty;
 		CbField inserted = CbField.Empty;
@@ -241,28 +275,31 @@ public sealed class RemoteDataStoreTable<T> : IDataStoreTable<T> where T : struc
 				inserted = field;
 			}
 		}
-		ValidateMergeResultArray(changed);
+		ValidateMergeResultArray(changed, count);
 		if (inserted.HasValue() && !inserted.IsNull())
 		{
-			ValidateMergeResultArray(inserted);
+			ValidateMergeResultArray(inserted, count);
 		}
 	}
 
-	private static void ValidateMergeResultArray(CbField field)
+	private static void ValidateMergeResultArray(CbField field, int count)
 	{
-		// MergeAsync sends one record. Bound validation before deserializing untrusted arrays.
-		if (!field.IsArray() || field.AsArray().Count != 1)
+		// Bound validation by the request count before deserializing untrusted arrays.
+		if (!field.IsArray() || field.AsArray().Count != count)
 		{
-			throw new InvalidDataException("Expected one remote merge result.");
+			throw new InvalidDataException("Expected one remote merge result per record.");
 		}
 		CbFieldIterator iterator = field.CreateIterator();
-		if (!iterator.IsValid() || !iterator.Current.IsBool() || iterator.Current.HasName() || iterator.Current.Memory.IsEmpty)
+		for (int index = 0; index < count; index++)
 		{
-			throw new InvalidDataException("Invalid remote merge result array.");
-		}
-		if (iterator.MoveNext())
-		{
-			throw new InvalidDataException("Expected one remote merge result.");
+			if (!iterator.IsValid() || !iterator.Current.IsBool() || iterator.Current.HasName() || iterator.Current.Memory.IsEmpty)
+			{
+				throw new InvalidDataException("Invalid remote merge result array.");
+			}
+			if (iterator.MoveNext() != (index + 1 < count))
+			{
+				throw new InvalidDataException("Expected one remote merge result per record.");
+			}
 		}
 	}
 

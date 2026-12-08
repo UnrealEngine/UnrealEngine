@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -373,6 +374,94 @@ public class RemoteDataStoreTableTests
 	{
 		using Handler handler = new Handler((_, _) => Task.FromResult(ModelResponse(new DataStoreMergeResponse { Changed = Array.Empty<bool>() })));
 		await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => Table(handler).MergeAsync(s_keyspace, "ab", s_key, s_record, default));
+	}
+
+	[TestMethod]
+	[DataRow(1, false)]
+	[DataRow(64, false)]
+	[DataRow(64, true)]
+	public async Task BatchMergePreservesOrderAndNewOrLegacyOutcomesAsync(int count, bool legacy)
+	{
+		(DataStorePartitionKey Key, DataStoreCidRecord Record)[] records = Enumerable.Range(0, count)
+			.Select(index => (new DataStorePartitionKey(Enumerable.Repeat((byte)index, 20).ToArray()), s_record with { Weight = index })).ToArray();
+		using Handler handler = new(async (request, token) =>
+		{
+			DataStoreMergeRequest model = CbSerializer.Deserialize<DataStoreMergeRequest>(await request.Content!.ReadAsByteArrayAsync(token));
+			Assert.HasCount(count, model.Records);
+			for (int index = 0; index < count; index++)
+			{
+				Assert.AreEqual(Convert.ToHexStringLower(records[index].Key.ToByteArray()), model.Records[index].Key);
+				CollectionAssert.AreEqual(DataStoreCidRecord.Serialize(records[index].Record), model.Records[index].Payload.ToArray());
+			}
+			return ModelResponse(new DataStoreMergeResponse
+			{
+				Changed = Enumerable.Range(0, count).Select(index => index % 3 != 0).ToArray(),
+				Inserted = legacy ? null : Enumerable.Range(0, count).Select(index => index % 3 == 1).ToArray(),
+			});
+		});
+		DataStoreMergeOutcome[] actual = await Table(handler).MergeBatchAsync(s_keyspace, "ab", records, default);
+		DataStoreMergeOutcome[] expected = Enumerable.Range(0, count).Select(index => index % 3 == 0 ? DataStoreMergeOutcome.NoOp :
+			legacy ? DataStoreMergeOutcome.Changed : index % 3 == 1 ? DataStoreMergeOutcome.Inserted : DataStoreMergeOutcome.Updated).ToArray();
+		CollectionAssert.AreEqual(expected, actual);
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(65)]
+	public void BatchMergeRejectsUnsupportedCountsBeforeSending(int count)
+	{
+		using Handler handler = new((_, _) => throw new AssertFailedException("Invalid batch reached the API."));
+		(DataStorePartitionKey, DataStoreCidRecord)[] records = Enumerable.Repeat((s_key, s_record), count).ToArray();
+		Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Table(handler).MergeBatchAsync(s_keyspace, "ab", records, default));
+	}
+
+	[TestMethod]
+	[DataRow("changed_count")]
+	[DataRow("inserted_count")]
+	[DataRow("insertion_without_change")]
+	[DataRow("oversized_body")]
+	public async Task BatchMergeRejectsInvalidResponsesAsync(string fault)
+	{
+		CbWriter oversized = new();
+		oversized.BeginObject();
+		oversized.BeginArray("changed");
+		oversized.WriteBoolValue(true);
+		oversized.WriteBoolValue(false);
+		oversized.EndArray();
+		oversized.WriteBinary("padding", new byte[8192]);
+		oversized.EndObject();
+		using Handler handler = new((_, _) => Task.FromResult(fault == "oversized_body" ? CompactBinaryResponse(oversized.ToByteArray()) :
+			ModelResponse(new DataStoreMergeResponse
+			{
+				Changed = fault == "changed_count" ? [true] : [true, false],
+				Inserted = fault == "inserted_count" ? [true] : [true, fault == "insertion_without_change"],
+			})));
+		await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => Table(handler).MergeBatchAsync(s_keyspace, "ab", [(s_key, s_record), (s_key, s_record)], default));
+	}
+
+	[TestMethod]
+	public void BatchMergeRejectsOversizedEncodedRequestsBeforeSending()
+	{
+		using Handler handler = new((_, _) => throw new AssertFailedException("Oversized batch reached the API."));
+		IOptionsMonitor<DataStoreSettings> options = Mock.Of<IOptionsMonitor<DataStoreSettings>>(monitor => monitor.CurrentValue ==
+			new DataStoreSettings { RemoteEndpoint = new Uri("http://destination/"), RefMergeWritesEnabled = true });
+		RemoteDataStoreTable<DataStoreRefRecord> table = new(TableType.Ref, new Factory(handler, null), Mock.Of<IServiceCredentials>(), options, TracerProvider.Default.GetTracer("test"));
+		DataStoreRefRecord record = new(BlobId.FromBlob([1]), new byte[65512]);
+		Assert.AreEqual(65536, DataStoreRefRecord.Serialize(record).Length);
+		Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => table.MergeBatchAsync(s_keyspace, "ab", Enumerable.Repeat((s_key, record), 4).ToArray(), default));
+	}
+
+	[TestMethod]
+	public async Task CancellationWhileReceivingBatchDisposesResponseAsync()
+	{
+		BlockingContent content = new();
+		using Handler handler = new((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content }));
+		using CancellationTokenSource cancellation = new();
+		Task<DataStoreMergeOutcome[]> pending = Table(handler).MergeBatchAsync(s_keyspace, "ab", [(s_key, s_record), (s_key, s_record)], cancellation.Token);
+		await content.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		await cancellation.CancelAsync();
+		await Assert.ThrowsAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+		Assert.IsTrue(content.Disposed);
 	}
 
 	[TestMethod]

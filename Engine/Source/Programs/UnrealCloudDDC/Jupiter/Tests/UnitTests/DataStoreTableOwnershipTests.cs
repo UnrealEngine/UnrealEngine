@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -8,6 +9,7 @@ using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Serialization;
+using Jupiter.Common;
 using Jupiter.DataStore;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
@@ -169,9 +171,62 @@ public class DataStoreTableOwnershipTests
 		}));
 		using ServiceProvider provider = services.BuildServiceProvider();
 		IDataStoreTableService tables = provider.GetRequiredService<IDataStoreTableService>();
-		Assert.AreEqual(DataStoreMergeOutcome.Changed, await tables.MergeAsync(TableType.Cid, keyspace, "ab", key, DataStoreCidRecord.Serialize(record), default));
+		List<DataStoreMergeOutcome> outcomes = new();
+		await tables.MergeAsync(TableType.Cid, keyspace, "ab", [(key, DataStoreCidRecord.Serialize(record))], outcomes.Add, null, default);
+		CollectionAssert.AreEqual(new[] { DataStoreMergeOutcome.Changed }, outcomes);
 		Assert.AreEqual(1, merges);
 		Assert.ThrowsExactly<NotSupportedException>(() => tables.GetLocalTableByType<DataStoreCidRecord>());
+	}
+
+	[TestMethod]
+	[DataRow("http")]
+	[DataRow("response")]
+	[DataRow("caller")]
+	[DataRow("callback")]
+	public async Task RemoteBatchDoesNotRetryOtherFailuresAsync(string failure)
+	{
+		ServiceCollection services = Services(1 << (int)TableType.Cid);
+		DataStorePartitionKey key = new DataStorePartitionKey(new byte[20]);
+		byte[] payload = DataStoreCidRecord.Serialize(new DataStoreCidRecord(BlobId.FromBlob(new byte[] { 1 })));
+		using CancellationTokenSource cancellation = new();
+		int requests = 0;
+		services.AddHttpClient("DataStore").ConfigurePrimaryHttpMessageHandler(() => new Handler(async (_, token) =>
+		{
+			requests++;
+			if (failure == "http")
+			{
+				throw new HttpRequestException("Request failed.");
+			}
+			if (failure == "caller")
+			{
+				await cancellation.CancelAsync();
+				token.ThrowIfCancellationRequested();
+			}
+			ByteArrayContent content = new(CbSerializer.Serialize(new DataStoreMergeResponse
+			{
+				Changed = failure == "response" ? new[] { true } : new[] { true, true },
+			}).GetView().ToArray());
+			content.Headers.ContentType = new MediaTypeHeaderValue("application/x-ue-cb");
+			return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+		}));
+		using ServiceProvider provider = services.BuildServiceProvider();
+		IDataStoreTableService tables = provider.GetRequiredService<IDataStoreTableService>();
+		int acknowledgements = 0;
+		Task MergeAsync() => tables.MergeAsync(TableType.Cid, new KeyspaceId("pool"), "ab", [(key, payload), (key, payload)], _ =>
+		{
+			acknowledgements++;
+			throw new OperationCanceledException("Callback failed.");
+		}, null, cancellation.Token);
+		if (failure is "caller" or "callback")
+		{
+			await Assert.ThrowsAsync<OperationCanceledException>(MergeAsync);
+		}
+		else
+		{
+			await Assert.ThrowsExactlyAsync<RemoteServiceException>(MergeAsync);
+		}
+		Assert.AreEqual(1, requests);
+		Assert.AreEqual(failure == "callback" ? 1 : 0, acknowledgements);
 	}
 
 	private static ServiceCollection Services(int mask)

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +13,11 @@ namespace Jupiter.DataStore;
 /// <summary>Imports complete segments into regional logs and records local completion receipts.</summary>
 public sealed class DataStoreMergeImporter : IDisposable
 {
+	internal const int MaxBatchRecords = 64;
+	internal const int MaxBatchBytes = 256 * 1024;
+	// Reserve space for the CB envelope, keys, field names and native record normalization.
+	private const int BatchEnvelopeBytes = 32;
+	private const int BatchEntryOverheadBytes = 128;
 	private readonly IDataStoreTableService _tables;
 	private readonly DataStoreTable<DataStoreImportReceipt> _receipts;
 	private readonly DataStoreMutationLock _partitions = new();
@@ -27,7 +33,7 @@ public sealed class DataStoreMergeImporter : IDisposable
 	internal bool SupportsTable(TableType type) => _tables.SupportsMerging(type);
 
 	/// <summary>Returns true only for a newly completed segment, including one containing only merge no-ops.</summary>
-	/// <remarks>The callback runs after each acknowledged merge, before the receipt, while holding the partition lease. It must not reenter this importer.</remarks>
+	/// <remarks>The callback runs for each acknowledged record, before the receipt, while holding the partition lease. Remote records are acknowledged in batches. It must not reenter this importer.</remarks>
 	public async Task<bool> ImportAsync(string source, DataStoreSegmentReplicationLogEvent segment,
 		Func<FileInfo, CancellationToken, Task<bool>> download, Action<DataStoreMergeOutcome>? onRecordMerged, CancellationToken cancellationToken)
 	{
@@ -65,11 +71,35 @@ public sealed class DataStoreMergeImporter : IDisposable
 			}
 			await using FileStream stream = new(temporary.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
 			await using DataStoreObjectStreamReader reader = new(stream, 65536, segment.Keyspace, segment.Type, segment.Prefix, segment.SegmentId);
+			List<(DataStorePartitionKey Key, byte[] Payload)> batch = new();
+			int batchBytes = BatchEnvelopeBytes;
+			async Task MergeBatchAsync()
+			{
+				CheckLeadership(cancellationToken);
+				await _tables.MergeAsync(segment.Type, segment.Keyspace, segment.Prefix, batch, onRecordMerged,
+					() => CheckLeadership(cancellationToken), cancellationToken);
+				batch.Clear();
+				batchBytes = BatchEnvelopeBytes;
+				CheckLeadership(cancellationToken);
+			}
 			await foreach ((DataStorePartitionKey key, byte[] payload) in reader.GetCompleteObjectBuffersAsync(cancellationToken))
 			{
 				CheckLeadership(cancellationToken);
-				DataStoreMergeOutcome outcome = await _tables.MergeAsync(segment.Type, segment.Keyspace, segment.Prefix, key, payload, cancellationToken);
-				onRecordMerged?.Invoke(outcome);
+				// The reader rejects records over 64 KiB, so every supported record fits in an empty batch.
+				if (batch.Count > 0 && batchBytes + payload.Length + BatchEntryOverheadBytes > MaxBatchBytes)
+				{
+					await MergeBatchAsync();
+				}
+				batch.Add((key, payload));
+				batchBytes += payload.Length + BatchEntryOverheadBytes;
+				if (batch.Count == MaxBatchRecords)
+				{
+					await MergeBatchAsync();
+				}
+			}
+			if (batch.Count > 0)
+			{
+				await MergeBatchAsync();
 			}
 			CheckLeadership(cancellationToken);
 			// Each merge awaited its normal log/Redis acknowledgement. No object-store flush barrier is required.

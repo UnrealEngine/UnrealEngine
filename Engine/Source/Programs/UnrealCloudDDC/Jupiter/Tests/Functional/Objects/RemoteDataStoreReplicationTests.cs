@@ -58,6 +58,10 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 	private bool _isLeader = true;
 	private bool _blobCheckpoints;
 	private int _mergeCount;
+	private int _applyBeforeFailure;
+	private TimeSpan _mergeTimeout = TimeSpan.FromSeconds(100);
+	private readonly ConcurrentQueue<int> _batchCounts = new();
+	private readonly ConcurrentQueue<int> _batchBytes = new();
 
 	[TestCleanup]
 	public async Task CleanupAsync()
@@ -86,6 +90,162 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 	}
 
 	[TestMethod]
+	[DataRow(0, false)]
+	[DataRow(1, false)]
+	[DataRow(64, false)]
+	[DataRow(65, false)]
+	[DataRow(129, false)]
+	[DataRow(9, true)]
+	public async Task ImportBatchesAreBoundedAndPreserveEveryRecordAsync(int count, bool largeRecords)
+	{
+		await StartPairAsync();
+		TableType type = largeRecords ? TableType.Ref : TableType.Cid;
+		byte[] payload;
+		if (largeRecords)
+		{
+			CbWriter writer = new();
+			writer.BeginObject();
+			writer.WriteBinary("data", new byte[64000]);
+			writer.EndObject();
+			byte[] blob = writer.ToByteArray();
+			payload = DataStoreRefRecord.Serialize(new DataStoreRefRecord(BlobId.FromBlob(blob), blob));
+		}
+		else
+		{
+			payload = Entries(type)[0].Payload;
+		}
+		(DataStorePartitionKey Key, byte[] Payload)[] entries = Enumerable.Range(0, count)
+			.Select(index => (DataStoreRefRecord.GetPartitionKey(RefId.FromName("batch-" + index)), payload)).ToArray();
+		byte[] bytes = SegmentBytes(entries);
+		DataStoreSegmentReplicationLogEvent segment = Segment(type, bytes);
+		List<DataStoreMergeOutcome> outcomes = new();
+		Assert.IsTrue(await _worker!.Services.GetRequiredService<DataStoreMergeImporter>().ImportAsync(Source, segment, async (file, token) =>
+		{
+			await File.WriteAllBytesAsync(file.FullName, bytes, token);
+			return true;
+		}, outcomes.Add, default));
+		AssertNativeRequests(entries, _merges.ToArray());
+		Assert.IsTrue(_batchCounts.All(size => size is > 0 and <= 64));
+		Assert.IsTrue(_batchBytes.All(size => size <= 256 * 1024));
+		Assert.AreEqual(largeRecords ? 3 : (count + 63) / 64, _mergeCount);
+		CollectionAssert.AreEqual(Enumerable.Repeat(DataStoreMergeOutcome.Inserted, count).ToArray(), outcomes);
+		Assert.IsTrue(await HasReceiptAsync(segment));
+		IDataStoreTableService tables = _api!.Services.GetRequiredService<IDataStoreTableService>();
+		foreach ((DataStorePartitionKey key, byte[] expected) in entries)
+		{
+			DataStorePartitionValue? stored = largeRecords
+				? await tables.GetLocalTableByType<DataStoreRefRecord>().ReadWithoutRefreshAsync(segment.Keyspace, Prefix, key, default)
+				: await tables.GetLocalTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(segment.Keyspace, Prefix, key, default);
+			Assert.IsTrue(stored.HasValue);
+			CollectionAssert.AreEqual(expected, stored.Value.GetFirstRow());
+		}
+	}
+
+	[TestMethod]
+	public async Task TimedOutBatchesShrinkAndCompleteEvenWhenReplaysAreSlowAsync()
+	{
+		_mergeTimeout = TimeSpan.FromSeconds(1);
+		await StartPairAsync();
+		(DataStorePartitionKey Key, byte[] Payload)[] entries = Entries(TableType.Cid);
+		byte[] bytes = SegmentBytes(entries);
+		DataStoreSegmentReplicationLogEvent segment = Segment(TableType.Cid, bytes);
+		_afterMerge = async (_, _, token) =>
+		{
+			Assert.IsFalse(await HasReceiptAsync(segment));
+			if (_batchCounts.Last() > 1)
+			{
+				await Task.Delay(Timeout.Infinite, token);
+			}
+		};
+		List<DataStoreMergeOutcome> outcomes = new();
+		Assert.IsTrue(await ImportAsync(segment, bytes, outcomes.Add));
+		CollectionAssert.AreEqual(new[] { 3, 2, 1, 1, 1 }, _batchCounts.ToArray());
+		AssertNativeRequests(entries.Concat(entries[..2]).Concat(entries).ToArray(), _merges.ToArray());
+		CollectionAssert.AreEqual(new[] { DataStoreMergeOutcome.NoOp, DataStoreMergeOutcome.NoOp, DataStoreMergeOutcome.NoOp }, outcomes);
+		Assert.IsTrue(await HasReceiptAsync(segment));
+		await AssertFinalStateAsync(TableType.Cid, entries);
+	}
+
+	[TestMethod]
+	public async Task TimeoutAfterAnAcknowledgedSubBatchPreservesItsOutcomesAsync()
+	{
+		_mergeTimeout = TimeSpan.FromSeconds(1);
+		await StartPairAsync();
+		(DataStorePartitionKey Key, byte[] Payload)[] entries = Entries(TableType.Cid);
+		byte[] bytes = SegmentBytes(entries);
+		DataStoreSegmentReplicationLogEvent segment = Segment(TableType.Cid, bytes);
+		_afterMerge = (number, _, token) => number == 2 ? Task.CompletedTask : Task.Delay(Timeout.Infinite, token);
+		List<DataStoreMergeOutcome> outcomes = new();
+		await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => ImportAsync(segment, bytes, outcomes.Add));
+		CollectionAssert.AreEqual(new[] { 3, 2, 1 }, _batchCounts.ToArray());
+		CollectionAssert.AreEqual(new[] { DataStoreMergeOutcome.NoOp, DataStoreMergeOutcome.NoOp }, outcomes);
+		Assert.IsFalse(await HasReceiptAsync(segment));
+		Assert.IsTrue(_temporaryFiles.All(path => !File.Exists(path)));
+		_afterMerge = null;
+		Assert.IsTrue(await ImportAsync(segment, bytes));
+		Assert.IsTrue(await HasReceiptAsync(segment));
+		await AssertFinalStateAsync(TableType.Cid, entries);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task LeadershipLossStopsTimeoutRetriesAndNewSubBatchesAsync(bool afterTimeout)
+	{
+		_mergeTimeout = TimeSpan.FromSeconds(1);
+		await StartPairAsync();
+		byte[] bytes = SegmentBytes(Entries(TableType.Cid));
+		DataStoreSegmentReplicationLogEvent segment = Segment(TableType.Cid, bytes);
+		_afterMerge = async (number, _, token) =>
+		{
+			if (number == 1)
+			{
+				if (afterTimeout)
+				{
+					_isLeader = false;
+				}
+				await Task.Delay(Timeout.Infinite, token);
+			}
+			_isLeader = false;
+		};
+		List<DataStoreMergeOutcome> outcomes = new();
+		await Assert.ThrowsAsync<OperationCanceledException>(() => ImportAsync(segment, bytes, outcomes.Add));
+		CollectionAssert.AreEqual(afterTimeout ? new[] { 3 } : new[] { 3, 2 }, _batchCounts.ToArray());
+		CollectionAssert.AreEqual(afterTimeout ? Array.Empty<DataStoreMergeOutcome>() : new[] { DataStoreMergeOutcome.NoOp, DataStoreMergeOutcome.NoOp }, outcomes);
+		Assert.IsFalse(await HasReceiptAsync(segment));
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task StoppingDuringAcknowledgementReportsWholeBatchAsync(bool cancelCaller)
+	{
+		await StartPairAsync();
+		byte[] payload = Entries(TableType.Cid)[0].Payload;
+		(DataStorePartitionKey Key, byte[] Payload)[] entries = Enumerable.Range(0, 65)
+			.Select(index => (DataStoreRefRecord.GetPartitionKey(RefId.FromName("acknowledged-" + index)), payload)).ToArray();
+		byte[] bytes = SegmentBytes(entries);
+		DataStoreSegmentReplicationLogEvent segment = Segment(TableType.Cid, bytes);
+		List<DataStoreMergeOutcome> outcomes = new();
+		using CancellationTokenSource cancellation = new();
+		await Assert.ThrowsAsync<OperationCanceledException>(() => ImportAsync(segment, bytes, outcome =>
+		{
+			outcomes.Add(outcome);
+			if (cancelCaller)
+			{
+				cancellation.Cancel();
+			}
+			else
+			{
+				_isLeader = false;
+			}
+		}, cancellation.Token));
+		CollectionAssert.AreEqual(Enumerable.Repeat(DataStoreMergeOutcome.Inserted, 64).ToArray(), outcomes);
+		AssertNativeRequests(entries[..64], _merges.ToArray());
+		Assert.IsFalse(await HasReceiptAsync(segment));
+	}
+
+	[TestMethod]
 	[DataRow(TableType.Ref, 0)]
 	[DataRow(TableType.Ref, 1)]
 	[DataRow(TableType.Ref, 2)]
@@ -102,12 +262,13 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 		TaskCompletionSource reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		bool loseFinalResponse = failure == 2;
-		int failBefore = failure == 0 ? 1 : 2;
+		int failBefore = 1;
+		_applyBeforeFailure = failure == 1 ? 1 : 0;
 		if (loseFinalResponse)
 		{
 			_afterMerge = async (number, _, token) =>
 			{
-				if (number == entries.Length)
+				if (number == 1)
 				{
 					reached.TrySetResult();
 					await release.Task.WaitAsync(token);
@@ -145,7 +306,8 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 			Assert.IsNotNull(replicator.State.LastBucket, "The observational checkpoint may advance past an unreceipted segment.");
 		}
 		Assert.IsFalse(await HasReceiptAsync(segment));
-		Assert.AreEqual(loseFinalResponse ? 3 : failBefore, _merges.Count, "A failed request must not be retried inside the remote table.");
+		Assert.AreEqual(1, _mergeCount, "A failed batch must not be retried inside the remote table.");
+		Assert.AreEqual(3, _merges.Count);
 		await RestartWorkerAsync();
 		Assert.IsFalse(await HasReceiptAsync(segment));
 		_beforeMerge = null;
@@ -175,13 +337,14 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 
 	[TestMethod]
 	[DataRow(false, 1)]
-	[DataRow(false, 3)]
+	[DataRow(false, 2)]
 	[DataRow(true, 1)]
-	[DataRow(true, 3)]
+	[DataRow(true, 2)]
 	public async Task CancellationOrLeadershipLossLeavesRemoteImportsRetryableAsync(bool loseLeadership, int stopAfter)
 	{
 		await StartPairAsync();
-		(DataStorePartitionKey Key, byte[] Payload)[] entries = Entries(TableType.Ref);
+		(DataStorePartitionKey Key, byte[] Payload)[] nativeEntries = Entries(TableType.Ref);
+		(DataStorePartitionKey Key, byte[] Payload)[] entries = Enumerable.Repeat(nativeEntries[0], 62).Concat(nativeEntries).ToArray();
 		byte[] bytes = SegmentBytes(entries);
 		DataStoreSegmentReplicationLogEvent segment = Segment(TableType.Ref, bytes);
 		TaskCompletionSource applied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -195,7 +358,8 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 			}
 		};
 		using CancellationTokenSource cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-		Task<bool> pending = ImportAsync(segment, bytes, cancellation.Token);
+		List<DataStoreMergeOutcome> outcomes = new();
+		Task<bool> pending = ImportAsync(segment, bytes, outcomes.Add, cancellation.Token);
 		try
 		{
 			await applied.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -215,16 +379,65 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 		}
 		await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
 		Assert.IsFalse(await HasReceiptAsync(segment));
-		Assert.AreEqual(stopAfter, _merges.Count);
+		Assert.AreEqual(Math.Min(stopAfter * 64, entries.Length), _merges.Count);
+		DataStoreMergeOutcome[] acknowledged = new[] { DataStoreMergeOutcome.Inserted }
+			.Concat(Enumerable.Repeat(DataStoreMergeOutcome.NoOp, 62))
+			.Concat(new[] { DataStoreMergeOutcome.Inserted, DataStoreMergeOutcome.Updated }).ToArray();
+		int acknowledgedCount = loseLeadership ? Math.Min(stopAfter * 64, entries.Length) : (stopAfter - 1) * 64;
+		CollectionAssert.AreEqual(acknowledged[..acknowledgedCount], outcomes);
 		Assert.IsTrue(_temporaryFiles.All(path => !File.Exists(path)));
 		await RestartWorkerAsync();
 		_isLeader = true;
 		_afterMerge = null;
 		Assert.IsTrue(await ImportAsync(segment, bytes));
 		Assert.IsTrue(await HasReceiptAsync(segment));
-		await AssertFinalStateAsync(TableType.Ref, entries);
+		await AssertFinalStateAsync(TableType.Ref, nativeEntries);
 		Assert.IsTrue(_temporaryFiles.All(path => !File.Exists(path)));
 		AssertReceiptOnlyWorker();
+	}
+
+	[TestMethod]
+	public async Task LostBatchAcknowledgementCannotOverwriteANewerLocalMutationAsync()
+	{
+		await StartPairAsync();
+		(DataStorePartitionKey Key, byte[] Payload)[] entries = Entries(TableType.Ref);
+		byte[] bytes = SegmentBytes(entries);
+		DataStoreSegmentReplicationLogEvent segment = Segment(TableType.Ref, bytes);
+		_afterMerge = (_, _, _) => throw new HttpRequestException("Lost batch acknowledgement.");
+		await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => ImportAsync(segment, bytes));
+		Assert.IsFalse(await HasReceiptAsync(segment));
+		DataStoreRefRecord.Deserialize(entries[1].Payload, out DataStoreRefRecord newer);
+		newer.Metadata = newer.Metadata with { MutationId = new CbObjectId(new byte[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4 }) };
+		DataStoreTable<DataStoreRefRecord> table = _api!.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreRefRecord>();
+		Assert.AreEqual(DataStoreMergeOutcome.Updated, await table.MergeAsync(segment.Keyspace, Prefix, s_first, newer, default));
+		_afterMerge = null;
+		Assert.IsTrue(await ImportAsync(segment, bytes));
+		Assert.IsTrue(await HasReceiptAsync(segment));
+		CollectionAssert.AreEqual(new[] { false, false, false }, _changed.TakeLast(3).ToArray());
+		DataStorePartitionValue? actual = await table.ReadWithoutRefreshAsync(segment.Keyspace, Prefix, s_first, default);
+		Assert.IsTrue(actual.HasValue);
+		CollectionAssert.AreEqual(DataStoreRefRecord.Serialize(newer), actual.Value.GetFirstRow());
+	}
+
+	[TestMethod]
+	public async Task TruncatedSegmentAfterAFullBatchDoesNotGetAReceiptAsync()
+	{
+		await StartPairAsync();
+		(DataStorePartitionKey Key, byte[] Payload)[] nativeEntries = Entries(TableType.Cid);
+		(DataStorePartitionKey Key, byte[] Payload)[] entries = Enumerable.Repeat(nativeEntries[0], 64).Append(nativeEntries[1]).ToArray();
+		byte[] bytes = SegmentBytes(entries);
+		byte[] truncated = bytes[..^1];
+		DataStoreSegmentReplicationLogEvent segment = Segment(TableType.Cid, truncated);
+		await Assert.ThrowsExactlyAsync<EndOfStreamException>(() => ImportAsync(segment, truncated));
+		Assert.AreEqual(64, _merges.Count);
+		Assert.IsFalse(await HasReceiptAsync(segment));
+		Assert.IsTrue(_temporaryFiles.All(path => !File.Exists(path)));
+		DataStoreSegmentReplicationLogEvent repaired = new(segment.Keyspace, segment.Type, segment.Prefix, segment.SegmentId, bytes.Length);
+		Assert.IsTrue(await ImportAsync(repaired, bytes));
+		Assert.IsTrue(await HasReceiptAsync(repaired));
+		AssertNativeRequests(entries, _merges.Skip(64).ToArray());
+		CollectionAssert.AreEqual(Enumerable.Repeat(false, 64).Append(true).ToArray(), _changed.Skip(64).ToArray());
+		await AssertFinalStateAsync(TableType.Cid, nativeEntries[..2]);
 	}
 
 	[TestMethod]
@@ -474,7 +687,7 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 				services.AddSingleton(Mock.Of<INamespacePolicyResolver>(resolver => resolver.GetPoliciesForNs(It.IsAny<NamespaceId>()) == new NamespacePolicy { StoragePool = "shared-pool", UseBlobIndexForExists = true }));
 				if (worker)
 				{
-					services.AddHttpClient("DataStore").ConfigurePrimaryHttpMessageHandler(() => _api!.GetTestServer().CreateHandler())
+					services.AddHttpClient("DataStore", client => client.Timeout = _mergeTimeout).ConfigurePrimaryHttpMessageHandler(() => _api!.GetTestServer().CreateHandler())
 						.AddHttpMessageHandler(() => new MergeHandler(this));
 				}
 			})).Build();
@@ -551,13 +764,13 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 		return value.HasValue;
 	}
 
-	private Task<bool> ImportAsync(DataStoreSegmentReplicationLogEvent segment, byte[] bytes, CancellationToken cancellationToken = default)
+	private Task<bool> ImportAsync(DataStoreSegmentReplicationLogEvent segment, byte[] bytes, Action<DataStoreMergeOutcome>? onRecordMerged = null, CancellationToken cancellationToken = default)
 		=> _worker!.Services.GetRequiredService<DataStoreMergeImporter>().ImportAsync(Source, segment, async (file, token) =>
 		{
 			_temporaryFiles.Enqueue(file.FullName);
 			await File.WriteAllBytesAsync(file.FullName, bytes, token);
 			return true;
-		}, null, cancellationToken);
+		}, onRecordMerged, cancellationToken);
 
 	private DataStoreReplicator Replicator(SourceHandler source, TableType type, DataStoreReplicationMode mode = DataStoreReplicationMode.Merge)
 		=> ActivatorUtilities.CreateInstance<DataStoreReplicator>(_worker!.Services,
@@ -650,9 +863,14 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 				return await base.SendAsync(request, cancellationToken);
 			}
 			Assert.AreEqual(CustomMediaTypeNames.UnrealCompactBinary, request.Content!.Headers.ContentType!.MediaType);
-			DataStoreMergeRequest model = CbSerializer.Deserialize<DataStoreMergeRequest>(await request.Content.ReadAsByteArrayAsync(cancellationToken));
-			Assert.AreEqual(1, model.Records.Length);
-			_owner._merges.Enqueue(model.Records[0]);
+			byte[] requestBytes = await request.Content.ReadAsByteArrayAsync(cancellationToken);
+			DataStoreMergeRequest model = CbSerializer.Deserialize<DataStoreMergeRequest>(requestBytes);
+			_owner._batchCounts.Enqueue(model.Records.Length);
+			_owner._batchBytes.Enqueue(requestBytes.Length);
+			foreach (DataStoreMergeEntry entry in model.Records)
+			{
+				_owner._merges.Enqueue(entry);
+			}
 			int number = Interlocked.Increment(ref _owner._mergeCount);
 			if (_owner._beforeTableMerge != null)
 			{
@@ -661,14 +879,41 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 			HttpResponseMessage? injected = _owner._beforeMerge == null ? null : await _owner._beforeMerge(number, cancellationToken);
 			if (injected != null)
 			{
-				return injected;
+				try
+				{
+					if (_owner._applyBeforeFailure > 0)
+					{
+						// Model a server failure after it acknowledged only a prefix of this non-atomic batch.
+						using HttpRequestMessage partial = new(request.Method, request.RequestUri);
+						foreach (KeyValuePair<string, IEnumerable<string>> header in request.Headers)
+						{
+							partial.Headers.TryAddWithoutValidation(header.Key, header.Value);
+						}
+						partial.Content = new ByteArrayContent(CbSerializer.Serialize(new DataStoreMergeRequest
+						{
+							Records = model.Records.Take(_owner._applyBeforeFailure).ToArray(),
+						}).GetView().ToArray());
+						partial.Content.Headers.ContentType = request.Content.Headers.ContentType;
+						using HttpResponseMessage applied = await base.SendAsync(partial, cancellationToken);
+						Assert.AreEqual(HttpStatusCode.OK, applied.StatusCode);
+					}
+					return injected;
+				}
+				catch
+				{
+					injected.Dispose();
+					throw;
+				}
 			}
 			HttpResponseMessage response = await base.SendAsync(request, cancellationToken);
 			try
 			{
 				Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync(cancellationToken));
 				DataStoreMergeResponse result = CbSerializer.Deserialize<DataStoreMergeResponse>(await response.Content.ReadAsByteArrayAsync(cancellationToken));
-				_owner._changed.Enqueue(result.Changed.Single());
+				foreach (bool changed in result.Changed)
+				{
+					_owner._changed.Enqueue(changed);
+				}
 				if (_owner._afterMerge != null)
 				{
 					await _owner._afterMerge(number, response, cancellationToken);
