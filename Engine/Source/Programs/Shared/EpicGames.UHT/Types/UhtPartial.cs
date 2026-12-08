@@ -139,12 +139,6 @@ namespace EpicGames.UHT.Types
 		public IList<UhtDeclaration>? Declarations => _declarations;
 
 		/// <summary>
-		/// True if any property of the partial asks for a native getter or setter
-		/// </summary>
-		[JsonIgnore]
-		public bool HasPropertyAccessors { get; private set; }
-
-		/// <summary>
 		/// C++ code has BeginDestroy declared
 		/// </summary>
 		[UhtElement]
@@ -325,7 +319,7 @@ namespace EpicGames.UHT.Types
 
 				case UhtResolvePhase.Final:
 					// Getters and setters are member functions of the partial
-					HasPropertyAccessors = UhtClass.ResolveGetterSetters(Properties, Declarations);
+					UhtClass.ResolveGetterSetters(Properties, Declarations);
 					break;
 			}
 		}

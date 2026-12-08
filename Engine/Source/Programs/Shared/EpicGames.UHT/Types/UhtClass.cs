@@ -1323,8 +1323,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="properties">Properties of the type</param>
 		/// <param name="declarations">Declarations recorded in the type</param>
-		/// <returns>True if any property asks for a getter or setter</returns>
-		internal static bool ResolveGetterSetters(IEnumerable<UhtProperty> properties, IList<UhtDeclaration>? declarations)
+		internal static void ResolveGetterSetters(IEnumerable<UhtProperty> properties, IList<UhtDeclaration>? declarations)
 		{
 			Dictionary<string, List<GetterSetterToResolve>>? getterSettersToResolve = null;
 			foreach (UhtProperty property in properties)
@@ -1335,7 +1334,6 @@ namespace EpicGames.UHT.Types
 			{
 				MatchGetterSetters(getterSettersToResolve, declarations);
 			}
-			return getterSettersToResolve != null;
 		}
 
 		private static void AddGetterSettersToResolve(ref Dictionary<string, List<GetterSetterToResolve>>? getterSettersToResolve, UhtProperty property)
