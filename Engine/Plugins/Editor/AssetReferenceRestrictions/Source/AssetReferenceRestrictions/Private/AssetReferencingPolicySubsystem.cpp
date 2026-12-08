@@ -177,6 +177,8 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 	const UAssetReferencingPolicySettings* Settings = GetDefault<UAssetReferencingPolicySettings>();
 	UE::AssetRegistry::EDependencyQuery QueryFlags = UE::AssetRegistry::EDependencyQuery::NoRequirements;
 	constexpr bool bIncludeOnlyOnDiskAssets = true;
+	// GetAssetsByPackageName does not respect bSkipARFilteredAssets for on disk assets but GetAssetByObjectPath does, we need them to return consistent results.
+	constexpr bool bSkipARFilteredAssets = false;
 
 	if (Settings->bIgnoreEditorOnlyReferences)
 	{
@@ -189,16 +191,35 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 		int32 NumMissingDependencyAssets = 0;
 		if (AssetReferencingPolicySubsystem::Private::bFixupRedirectedRefs)
 		{
-			for (FAssetData& DependencyAsset : DependencyAssets)
+			for (auto It = DependencyAssets.CreateIterator(); It; ++It)
 			{
-				const FSoftObjectPath OriginalAssetPath = DependencyAsset.GetSoftObjectPath();
+				const FSoftObjectPath OriginalAssetPath = It->GetSoftObjectPath();
 
 				FSoftObjectPath RedirectedAssetPath = OriginalAssetPath;
 				UAssetRegistryHelpers::FixupRedirectedAssetPath(RedirectedAssetPath);
 
 				if (OriginalAssetPath != RedirectedAssetPath)
 				{
-					FAssetData RedirectedAssetData = AssetRegistry.GetAssetByObjectPath(RedirectedAssetPath, bIncludeOnlyOnDiskAssets);
+					FAssetData RedirectedAssetData = AssetRegistry.GetAssetByObjectPath(RedirectedAssetPath, bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets);
+
+					if (!RedirectedAssetData.IsValid())
+					{
+						// When a blueprint gets redirected, its CDO also gets a redirector and the redirector appears as an asset, but the CDO is not an asset (UObject::IsAsset returns false).
+						// Such dependencies are not present in the asset registry so we filter them out.
+						FNameBuilder AssetName;
+						RedirectedAssetPath.GetAssetFName().AppendString(AssetName);
+						if (AssetName.ToView().StartsWith(DEFAULT_OBJECT_PREFIX))
+						{
+							AssetName.RemoveAt(0, FCString::Strlen(DEFAULT_OBJECT_PREFIX));
+
+							const FSoftObjectPath RedirectedNonCDOAssetPath = FSoftObjectPath::ConstructFromAssetPathAndSubpath(FTopLevelAssetPath(RedirectedAssetPath.GetLongPackageFName(), FName(AssetName.ToView())), RedirectedAssetPath.GetSubPathUtf8String());
+							if (AssetRegistry.GetAssetByObjectPath(RedirectedNonCDOAssetPath, bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets).IsValid())
+							{
+								It.RemoveCurrent();
+								continue;
+							}
+						}
+					}
 
 					if (!RedirectedAssetData.IsValid() || RedirectedAssetData.IsRedirector())
 					{
@@ -209,7 +230,7 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 
 					if (RedirectedAssetData.IsValid())
 					{
-						DependencyAsset = MoveTemp(RedirectedAssetData);
+						*It = MoveTemp(RedirectedAssetData);
 					}
 				}
 			}
@@ -238,7 +259,7 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 			for (const FName PackageName : RedirectorReferencerPackageNames)
 			{
 				TArray<FAssetData> PackageAssetsData;
-				AssetRegistry.GetAssetsByPackageName(PackageName, PackageAssetsData, bIncludeOnlyOnDiskAssets);
+				AssetRegistry.GetAssetsByPackageName(PackageName, PackageAssetsData, bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets);
 
 				for (const FAssetData& AssetData : PackageAssetsData)
 				{
@@ -315,7 +336,7 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 				else
 				{
 					TArray<FAssetData> DependencyAssets;
-					AssetRegistry.GetAssetsByPackageName(PackageDependency, DependencyAssets, bIncludeOnlyOnDiskAssets);
+					AssetRegistry.GetAssetsByPackageName(PackageDependency, DependencyAssets, bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets);
 
 					const int32 NumMissingDependencyAssets = FixupRedirectedRefs(DependencyAssets);
 					if (DependencyAssets.Num() == NumMissingDependencyAssets)
@@ -393,7 +414,7 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 			if (bIsExternalActorPackage)
 			{
 				TArray<FAssetData> DependencyAssets;
-				AssetRegistry.GetAssetsByPackageName(Dependency, DependencyAssets, bIncludeOnlyOnDiskAssets);
+				AssetRegistry.GetAssetsByPackageName(Dependency, DependencyAssets, bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets);
 
 				const int32 NumMissingDependencyAssets = FixupRedirectedRefs(DependencyAssets);
 				if (DependencyAssets.Num() == NumMissingDependencyAssets)
