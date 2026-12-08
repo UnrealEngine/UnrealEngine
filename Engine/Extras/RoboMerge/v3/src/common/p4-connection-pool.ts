@@ -8,12 +8,14 @@ import { ContextualLogger } from './logger'
 // Long-lived p4 connections, each held by a helper process (p4-connection-helper.cc, built on the P4 C++ API).
 // A command spawning p4 pays for connecting and logging in every time (~45 ms in AWS); a held connection doesn't.
 // The helper gives the stdout, stderr and exit status the p4 CLI would, so callers handle the result as usual.
-// Only read-only commands come here: when the pool can't run one (a helper that won't start, output it can't pass
-// on, a dropped connection) the caller runs the p4 CLI instead, and running a read twice is harmless.
+// Only read-only commands come here: when the pool can't run one (every helper busy at its size, a helper that won't
+// start, output it can't pass on, a dropped connection) the caller runs the p4 CLI instead, and running a read twice
+// is harmless.
 //
-// The pool grows to what's asked of it: a command finding no helper free starts one and takes the first to come
-// free or start. It shrinks by retiring each helper after RETIRE_AFTER_COMMANDS commands; commands go to the least
-// recently used helper, so every one gets there. A retiring helper is replaced only when every other is busy.
+// The pool grows to what's asked of it, up to its size: a command finding no helper free starts one if there's room
+// and takes the first to come free or start. It shrinks by retiring each helper after RETIRE_AFTER_COMMANDS commands
+// (commands go to the least recently used helper, so every one gets there) and by closing one left unused for
+// IDLE_CLOSE_MS, down to IDLE_FLOOR_FRACTION of its size. A retiring helper is replaced only when every other is busy.
 
 const READ_COMMANDS = new Set([
 	'branches', 'changes', 'clients', 'depots', 'describe', 'dirs', 'files', 'filelog', 'fstat', 'groups', 'integrated',
@@ -82,6 +84,7 @@ interface Helper {
 	nextId: number
 	pending: Map<number, (reply: HelperReply) => void>
 	stopReason: string | null // why the pool stopped it, if it did
+	idleTimer: NodeJS.Timeout | null // closes it if still unused
 }
 
 interface ConnectionSet {
@@ -93,14 +96,16 @@ interface ConnectionSet {
 
 const poolLogger = new ContextualLogger('P4ConnectionPool')
 const RETIRE_AFTER_COMMANDS = 50
+const IDLE_CLOSE_MS = 10 * 60 * 1000
+const IDLE_FLOOR_FRACTION = 0.05
 const STDERR_KEPT = 4000
 
 export class P4ConnectionPool {
-	// size: above 0 turns the pool on, with no limit on helpers; a change of size, or turning it off and on, lets
-	// helpers start again after one couldn't. helper: the program and leading arguments that start a helper (tests
-	// run a stand-in).
+	// size: most helpers per server and user, 0 for none; a change of size, or turning it off and on, lets helpers
+	// start again after one couldn't. helper: the program and leading arguments that start a helper (tests run a
+	// stand-in).
 	constructor(private readonly size: () => number, private readonly helper: string[] = [HELPER],
-		private readonly retireAfter = RETIRE_AFTER_COMMANDS) {
+		private readonly retireAfter = RETIRE_AFTER_COMMANDS, private readonly idleCloseMs = IDLE_CLOSE_MS) {
 	}
 
 	isOn() {
@@ -115,12 +120,13 @@ export class P4ConnectionPool {
 			return null
 		}
 		const set = this.setFor(server)
+		this.closeIdleOver(set, size)
 		let helper: Helper | null = this.freeHelper(set) || null
 		if (helper) {
-			helper.busy = true
+			this.take(helper)
 		}
 		else {
-			if (set.failedAtSize === size) {
+			if (set.failedAtSize === size || set.helpers.length >= size) {
 				return null
 			}
 			const started = Date.now()
@@ -131,13 +137,13 @@ export class P4ConnectionPool {
 			if (timeoutMs) {
 				timeoutMs -= Date.now() - started
 				if (timeoutMs <= 0) {
-					// no time left to run it: the helper goes to the next command, unless it's to retire
+					// no time left to run it: the helper goes to the next command, unless it's to retire or over the size
 					helper.busy = false
-					if (helper.retire) {
+					if (helper.retire || set.helpers.length > this.size()) {
 						this.close(set, helper)
 					}
 					else {
-						this.handOff(set, helper)
+						this.release(set, helper)
 					}
 					return null
 				}
@@ -155,11 +161,11 @@ export class P4ConnectionPool {
 				// it stopped, or is stopping: nothing more goes to it
 				this.close(set, helper)
 			}
-			else if (++helper.commands >= this.retireAfter || helper.retire) {
+			else if (++helper.commands >= this.retireAfter || helper.retire || set.helpers.length > this.size()) {
 				this.close(set, helper)
 				// replaced only when every other is busy: one still starting will soon be free
 				const size = this.size()
-				if (size > 0 && set.failedAtSize !== size && set.helpers.every(h => h.busy)) {
+				if (size > 0 && set.failedAtSize !== size && set.helpers.length < size && set.helpers.every(h => h.busy)) {
 					this.startHelper(set, size)
 				}
 			}
@@ -167,7 +173,7 @@ export class P4ConnectionPool {
 				// to the back of the queue: commands go to the least recently used
 				set.helpers.splice(index, 1)
 				set.helpers.push(helper)
-				this.handOff(set, helper)
+				this.release(set, helper)
 			}
 		}
 
@@ -229,12 +235,53 @@ export class P4ConnectionPool {
 		})
 	}
 
-	// A helper that has started or finished a command goes to the command waiting longest, if any
-	private handOff(set: ConnectionSet, helper: Helper) {
+	private take(helper: Helper) {
+		helper.busy = true
+		if (helper.idleTimer) {
+			clearTimeout(helper.idleTimer)
+			helper.idleTimer = null
+		}
+	}
+
+	// A helper that has started or finished a command goes to the command waiting longest; with none waiting, it
+	// closes if still unused after idleCloseMs
+	private release(set: ConnectionSet, helper: Helper) {
 		const waiter = set.waiting.shift()
 		if (waiter) {
-			helper.busy = true
+			this.take(helper)
 			waiter(helper)
+			return
+		}
+		this.closeWhenIdle(set, helper)
+	}
+
+	// The set keeps IDLE_FLOOR_FRACTION of the size open for the next burst: a helper held for that checks again
+	// after another idleCloseMs, in case the size has gone down
+	private closeWhenIdle(set: ConnectionSet, helper: Helper) {
+		helper.idleTimer = setTimeout(() => {
+			helper.idleTimer = null
+			if (helper.busy) {
+				return
+			}
+			if (set.helpers.length > Math.ceil(this.size() * IDLE_FLOOR_FRACTION)) {
+				this.close(set, helper)
+			}
+			else {
+				this.closeWhenIdle(set, helper)
+			}
+		}, this.idleCloseMs)
+		helper.idleTimer.unref()
+	}
+
+	// Lowering the size closes the free helpers over it; busy ones close when their command finishes
+	private closeIdleOver(set: ConnectionSet, size: number) {
+		for (const helper of [...set.helpers]) {
+			if (set.helpers.length <= size) {
+				return
+			}
+			if (helper.ready && !helper.busy) {
+				this.close(set, helper)
+			}
 		}
 	}
 
@@ -263,11 +310,16 @@ export class P4ConnectionPool {
 			poolLogger.warn(`p4 connection helper for ${set.server.address || 'P4PORT'} didn't start (${err}), so p4 commands run with the p4 CLI`)
 			return
 		}
-		const helper: Helper = {child, ready: false, busy: false, commands: 0, retire: false, nextId: 0, pending: new Map, stopReason: null}
+		const helper: Helper = {child, ready: false, busy: false, commands: 0, retire: false, nextId: 0, pending: new Map, stopReason: null,
+			idleTimer: null}
 		set.helpers.push(helper)
 
 		let stderr = ''
 		const exited = (reason: string) => {
+			if (helper.idleTimer) {
+				clearTimeout(helper.idleTimer)
+				helper.idleTimer = null
+			}
 			const index = set.helpers.indexOf(helper)
 			if (index < 0) {
 				// closed by the pool: still answer anything sent to it
@@ -319,7 +371,7 @@ export class P4ConnectionPool {
 				helper.ready = true
 				// not one closed while starting
 				if (set.helpers.includes(helper) && !helper.stopReason) {
-					this.handOff(set, helper)
+					this.release(set, helper)
 				}
 				return
 			}
@@ -379,6 +431,10 @@ export class P4ConnectionPool {
 	}
 
 	private close(set: ConnectionSet, helper: Helper) {
+		if (helper.idleTimer) {
+			clearTimeout(helper.idleTimer)
+			helper.idleTimer = null
+		}
 		const index = set.helpers.indexOf(helper)
 		if (index >= 0) {
 			set.helpers.splice(index, 1)

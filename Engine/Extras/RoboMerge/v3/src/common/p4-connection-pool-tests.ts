@@ -184,19 +184,17 @@ export async function runTests(parentLogger: ContextualLogger) {
 			helpers().length === 1 && helpers()[0] !== retiring, helpers().length)
 		await untilReady()
 
-		// slow commands, so each of the burst's helpers starts before any command finishes
+		// slow commands, so the burst's second helper starts before any command finishes
+		size = 2
 		const burst = await Promise.all([1, 2, 3, 4].map(() => request(['slow'])))
-		const burstPids = new Set(burst.map(r => sent(r)?.pid))
-		expect('a burst runs every command pooled, starting a helper for each that found none free, past the size',
-			burst.every(r => r !== null) && burstPids.size === 4 && helpers().length === 4, [burst.map(r => sent(r)?.pid), helpers().length])
+		const pooledPids = new Set(burst.filter(r => r !== null).map(r => sent(r)?.pid))
+		expect('a burst runs pooled up to the size, starting a helper while there is room, and the rest with the CLI',
+			burst.filter(r => r === null).length === 2 && pooledPids.size === 2 && helpers().length === 2, [burst.map(r => sent(r)?.pid), helpers().length])
 		const first = sent(await request(['changes']))?.pid, second = sent(await request(['changes']))?.pid
 		expect('commands go to the least recently used helper', first && second && first !== second, [first, second])
+		// each helper has run 2 commands: the next retires the least recently used while the other is free
 		const mcp = sent(await request(['describe'], 'robomerge-mcp'))
-		expect('a caller\'s command shares the helpers and keeps its program', mcp?.prog === 'robomerge-mcp' && helpers().length === 4, [mcp, helpers().length])
-		// three helpers have run 2 commands and one has run 1: the next 4 retire the three, each while another is free
-		for (let i = 0; i < 4; ++i) {
-			await request(['changes'])
-		}
+		expect('a caller\'s command shares the helpers and keeps its program', mcp?.prog === 'robomerge-mcp' && mcp.pid === first, [mcp, first])
 		expect('a retiring helper is not replaced while another is free, so the pool shrinks', helpers().length === 1, helpers().length)
 		pool.retireAll()
 		expect('retireAll closes the idle helpers', helpers().length === 0, helpers().length)
@@ -229,7 +227,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		const setsOf = (p: P4ConnectionPool) => [...(p as any).sets.values()]
 		const helpersOf = (p: P4ConnectionPool) => setsOf(p).flatMap((set: any) => set.helpers)
 
-		let slowStartSize = 1
+		let slowStartSize = 2
 		const slowStart = new P4ConnectionPool(() => slowStartSize, [process.execPath, fakePath, '--slow-start'])
 		const firstPid = sent(await slowStart.run(logger, server, changes))?.pid
 		const handOffStarted = Date.now()
@@ -240,7 +238,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		slowStartSize = 0
 		await slowStart.run(logger, server, changes)
 
-		let busySize = 1
+		let busySize = 2
 		const busyPool = new P4ConnectionPool(() => busySize, [process.execPath, fakePath], 2)
 		const slow = {...changes, args: ['slow']}
 		await Promise.all([busyPool.run(logger, server, slow), busyPool.run(logger, server, slow)])
@@ -251,6 +249,38 @@ export async function runTests(parentLogger: ContextualLogger) {
 			beforeRetiring.length === 2 && afterRetiring.length === 1 && !beforeRetiring.includes(afterRetiring[0]), [beforeRetiring.length, afterRetiring.length])
 		busySize = 0
 		await busyPool.run(logger, server, changes)
+
+		// at 40, 5% keeps 2 helpers open
+		let idleSize = 40
+		const idlePool = new P4ConnectionPool(() => idleSize, [process.execPath, fakePath], 50, 1000)
+		await Promise.all([1, 2, 3].map(() => idlePool.run(logger, server, slow)))
+		await new Promise(resolve => setTimeout(resolve, 400))
+		const idleAgain = sent(await idlePool.run(logger, server, changes))?.pid
+		await new Promise(resolve => setTimeout(resolve, 700))
+		const afterIdle = helpersOf(idlePool).map(helper => helper.child.pid)
+		expect('a helper left unused for its idle time closes, but not one used again before its time is up',
+			afterIdle.length === 2 && afterIdle.includes(idleAgain), [idleAgain, afterIdle])
+		await new Promise(resolve => setTimeout(resolve, 800))
+		expect('idle helpers stay open at 5% of the size', helpersOf(idlePool).length === 2, helpersOf(idlePool).length)
+		idleSize = 10
+		await idlePool.run(logger, server, changes)
+		await new Promise(resolve => setTimeout(resolve, 1200))
+		expect('5% of a small size keeps one helper open', helpersOf(idlePool).length === 1, helpersOf(idlePool).length)
+		idleSize = 2
+		await Promise.all([idlePool.run(logger, server, slow), idlePool.run(logger, server, slow)])
+		const beforeLowering = helpersOf(idlePool).length
+		idleSize = 1
+		const afterLowering = await idlePool.run(logger, server, changes)
+		expect('lowering the size closes the free helpers over it', beforeLowering === 2 && afterLowering !== null && helpersOf(idlePool).length === 1,
+			[beforeLowering, helpersOf(idlePool).length])
+		idleSize = 2
+		const running = Promise.all([idlePool.run(logger, server, slow), idlePool.run(logger, server, slow)])
+		idleSize = 1
+		await running
+		expect('lowering the size while helpers are busy closes those over it when their commands finish', helpersOf(idlePool).length === 1,
+			helpersOf(idlePool).length)
+		idleSize = 0
+		await idlePool.run(logger, server, changes)
 
 		const silent = new P4ConnectionPool(() => 1, [process.execPath, silentPath])
 		const waitStarted = Date.now()
@@ -268,12 +298,12 @@ export async function runTests(parentLogger: ContextualLogger) {
 			helper.child.kill()
 		}
 
-		let missingSize = 1
+		let missingSize = 3
 		const missing = new P4ConnectionPool(() => missingSize, [path.join(os.tmpdir(), 'no-such-p4-connection-helper')])
 		const missed = await Promise.all([1, 2, 3].map(() => missing.run(logger, server, changes)))
 		expect('a helper that can\'t start sends every waiting command to the CLI', missed.every(r => r === null), missed)
 		await new Promise(resolve => setTimeout(resolve, 200))
-		expect('and no more are started at that size', setsOf(missing)[0]?.failedAtSize === 1 && helpersOf(missing).length === 0, setsOf(missing)[0])
+		expect('and no more are started at that size', setsOf(missing)[0]?.failedAtSize === 3 && helpersOf(missing).length === 0, setsOf(missing)[0])
 		expect('so a command runs with the CLI without starting one', await missing.run(logger, server, changes) === null && helpersOf(missing).length === 0, null)
 		missingSize = 2
 		const retried = missing.run(logger, server, changes)
