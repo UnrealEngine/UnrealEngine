@@ -805,6 +805,10 @@ namespace Gauntlet
 		[AutoParam(false)]
 		public bool DisableHeartbeatTimeout { get; set; }
 
+		/// <summary>Seconds of complete log silence from the primary role before a diagnostic warning (not a failure) is raised. 0 disables.</summary>
+		[AutoParam]
+		public int LogSilenceWarningThreshold { get; set; } = 60;
+
 		/// <summary>
 		/// Enforce Vertical resolution
 		/// </summary>

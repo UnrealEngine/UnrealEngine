@@ -474,6 +474,10 @@ namespace Gauntlet
 		protected DateTime LastActiveHeartbeatTime = DateTime.MinValue;
 		private DateTime LastHeartbeatLogTime = DateTime.MinValue;
 
+		// CheckLogSilence() state - tracks the most recent new output from whichever role LogHeartbeatCategories treats as primary (see bTrackLogSilence).
+		private DateTime LastLogActivityTime = DateTime.MinValue;
+		private bool bLogSilenceWarningIssued = false;
+
 		// End  UnrealTestNode properties and members
 
 		// artifact paths that have been used in this run
@@ -1251,6 +1255,8 @@ namespace Gauntlet
 			NumPasses = InNumPasses;
 			LastHeartbeatTime = DateTime.MinValue;
 			LastActiveHeartbeatTime = DateTime.MinValue;
+			LastLogActivityTime = DateTime.MinValue;
+			bLogSilenceWarningIssued = false;
 			Phases.Clear();
 
 			Reporter.Instance.UpdateReferences(Phases, SetUnrealTestResult, this);
@@ -1618,6 +1624,8 @@ namespace Gauntlet
 
 			LastHeartbeatTime = DateTime.MinValue;
 			LastActiveHeartbeatTime = DateTime.MinValue;
+			LastLogActivityTime = DateTime.MinValue;
+			bLogSilenceWarningIssued = false;
 
 			//Reset phases
 			Phases.Clear();
@@ -1649,6 +1657,9 @@ namespace Gauntlet
 
 			// Detect missed heartbeats and fail the test
 			CheckHeartbeat();
+
+			// Warn (do not fail) if the client log has gone completely quiet - a cheap, generic hang signal
+			CheckLogSilence();
 		}
 
 		/// <summary>
@@ -2999,13 +3010,14 @@ namespace Gauntlet
 				return;
 			}
 
-			void LogHeartbeatCategories(UnrealLogStreamParser Parser, IAppInstance AppInstance, string AppPrefix, bool bUpdateHeartbeatTime)
+			void LogHeartbeatCategories(UnrealLogStreamParser Parser, IAppInstance AppInstance, string AppPrefix, bool bUpdateHeartbeatTime, bool bTrackLogSilence)
 			{
 				if (!bDisableHeartbeatLogging)
 				{
+					int NewLineCount;
 					try
 					{
-						Parser.ReadStream();
+						NewLineCount = Parser.ReadStream();
 					}
 					catch (OutOfMemoryException OOMEx)
 					{
@@ -3018,6 +3030,13 @@ namespace Gauntlet
 						CachedConfig.HeartbeatOptions.bExpectHeartbeats = false; // prevents CheckHeartbeat from timing out tests after heartbeats are disabled
 
 						return;
+					}
+
+					// Any new output at all counts toward CheckLogSilence, independent of log category
+					if (bTrackLogSilence && NewLineCount > 0)
+					{
+						LastLogActivityTime = DateTime.Now;
+						bLogSilenceWarningIssued = false;
 					}
 
 					bool bPromoteToPhase = Phases.Current != null && CachedConfig.LogCategoriesForEvents.Count > 0;
@@ -3055,26 +3074,60 @@ namespace Gauntlet
 			foreach (RoleInstance Role in InInstance.RunningRoles)
 			{
 				bool bUpdateHeartbeat = true;
+				// Separate from bUpdateHeartbeat: CheckLogSilence wants "is anything happening at all",
+				// which an editor-only run (no client to defer to) can answer even though editor roles
+				// never drive the GauntletHeartbeat-based timeout above.
+				bool bTrackLogSilence = true;
 				string RoleName = Role.Role.RoleType.ToString();
 
 				if (Role.Role.RoleType.IsServer())
 				{
 					bUpdateHeartbeat = InInstance.ClientApps == null;
-				} 
+					bTrackLogSilence = bUpdateHeartbeat;
+				}
 				else if (Role.Role.RoleType.IsEditor())
 				{
 					bUpdateHeartbeat = false;
-				} 
+					bTrackLogSilence = InInstance.ClientApps == null;
+				}
 				else if (Role.Role.RoleType.IsClient())
 				{
 					RoleName += " " + Role.AppInstance.Device.Name;
 				}
 
 				UnrealLogStreamParser RoleParser = GetParserForRole(Role);
-				LogHeartbeatCategories(RoleParser, Role.AppInstance, RoleName, bUpdateHeartbeat);
+				LogHeartbeatCategories(RoleParser, Role.AppInstance, RoleName, bUpdateHeartbeat, bTrackLogSilence);
 			}
 
 			LastHeartbeatLogTime = DateTime.Now;
+		}
+
+		/// <summary>Warns (never fails the test) if no role LogHeartbeatCategories tracks has produced any new log output for LogSilenceWarningThreshold seconds - catches a hang even when Gauntlet heartbeats are disabled or the game hangs before ticking its Gauntlet controller.</summary>
+		private void CheckLogSilence()
+		{
+			if (CachedConfig == null
+				|| CachedConfig.LogSilenceWarningThreshold <= 0
+				|| bDisableHeartbeatLogging // the log stream itself stopped being read (e.g. OOM) - not evidence the game went quiet
+				|| bLogSilenceWarningIssued
+				|| GetTestStatus() != TestStatus.InProgress)
+			{
+				return;
+			}
+
+			// No tracked role has produced any output yet - nothing to compare against.
+			if (LastLogActivityTime == DateTime.MinValue)
+			{
+				return;
+			}
+
+			double SecondsSinceActivity = DateTime.Now.Subtract(LastLogActivityTime).TotalSeconds;
+			if (SecondsSinceActivity > CachedConfig.LogSilenceWarningThreshold)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet_TestEvent,
+					"No new client log output for {0:0}s (threshold {1}s) - possible hang", SecondsSinceActivity, CachedConfig.LogSilenceWarningThreshold);
+				Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.ClientLogSilenceDetected);
+				bLogSilenceWarningIssued = true;
+			}
 		}
 
 		private void CheckHeartbeat()

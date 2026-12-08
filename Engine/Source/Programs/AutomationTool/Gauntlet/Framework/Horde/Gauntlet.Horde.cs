@@ -119,6 +119,7 @@ namespace Gauntlet
 			public static HordeStepMessage MemWarningsDetected = new HordeStepMessage("MemWarningsDetected", JobStepMessageLevels.Warning);
 			public static HordeStepMessage ReplayGettingStale = new HordeStepMessage("ReplayGettingStale", JobStepMessageLevels.Warning);
 			public static HordeStepMessage ImproperRpcCallDetected = new HordeStepMessage("ImproperRpcCallDetected", JobStepMessageLevels.Warning);
+			public static HordeStepMessage ClientLogSilenceDetected = new HordeStepMessage("ClientLogSilenceDetected", JobStepMessageLevels.Error);
 
 			// Success states
 			public static HordeStepMessage TestSucceeded = new HordeStepMessage("TestSucceeded", JobStepMessageLevels.Info);

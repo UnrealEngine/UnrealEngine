@@ -508,6 +508,10 @@ namespace Gauntlet
 			{
 				LogReader.SetLineIndex(LineOffset);
 			}
+			// Capture the reader's actual starting position rather than reusing LineOffset: in streaming
+			// mode (LineOffset -1, cursor left wherever the last call ended) LineOffset itself is not a
+			// line index, so subtracting it from GetLineIndex() below would never reflect lines read now.
+			int StartLineIndex = LogReader.GetLineIndex();
 			foreach(string Line in LogReader.EnumerateNextLines())
 			{
 				UnrealLog.LogEntry Entry = null;
@@ -552,7 +556,7 @@ namespace Gauntlet
 				LogEvents.Add(Entry);
 			}
 
-			return LogReader.GetLineIndex() - LineOffset;
+			return LogReader.GetLineIndex() - StartLineIndex;
 		}
 
 		/// <summary>
