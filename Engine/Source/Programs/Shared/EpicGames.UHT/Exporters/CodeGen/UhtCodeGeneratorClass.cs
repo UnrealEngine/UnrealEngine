@@ -473,21 +473,11 @@ static class UhtCodeGeneratorClass
 
 		private StringBuilder AppendPropertyAccessorDecls(UhtPreprocessorDefineFactory defineFactory, UhtClass classObj)
 		{
-			UhtProperty[] getterSetterProperties = [.. classObj.Properties.Where(x => x.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound | UhtPropertyExportFlags.SetterFound))];
-			if (getterSetterProperties.Length > 0)
+			bool hasGettersOrSetters = classObj.Properties.Any(x => x.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound | UhtPropertyExportFlags.SetterFound));
+			if (hasGettersOrSetters)
 			{
 				using UhtPreprocessorDefine macro = defineFactory.Make(builder, classObj, UhtSuffix.Accessors);
-				foreach (UhtProperty property in getterSetterProperties)
-				{
-					if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound))
-					{
-						builder.Append($"static void {property.GetterWrapperName}(const void* Object, void* OutValue); \\\r\n");
-					}
-					if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterFound))
-					{
-						builder.Append($"static void {property.SetterWrapperName}(void* Object, const void* InValue); \\\r\n");
-					}
-				}
+				builder.AppendPropertyAccessorDecls(0, classObj.Properties);
 			}
 			return builder;
 		}
@@ -1061,7 +1051,7 @@ static class UhtCodeGeneratorClass
 			builder.AppendAutoGetterSetterDefs(classObj);
 
 			// Add the accessors
-			builder.AppendPropertyAccessorDefs(classObj);
+			builder.AppendPropertyAccessorDefs(classObj, classObj.Properties);
 
 			// Add sparse accessors
 			builder.AppendSparseAccessorDefs(classObj);
@@ -1162,114 +1152,6 @@ static class UhtCodeGeneratorClass
 						builder.Append("}\r\n");
 					}
 				});
-		}
-
-		private StringBuilder AppendPropertyAccessorDefs(UhtClass classObj)
-		{
-			foreach (UhtProperty property in classObj.Properties)
-			{
-				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound))
-				{
-					builder.Append($"void {classObj.FullyQualifiedSourceName}::{property.GetterWrapperName}(const void* Object, void* OutValue)\r\n");
-					builder.Append("{\r\n");
-					using (UhtPreprocessorConditionalBlock blockEmitter = new(builder, property.DefineScope))
-					{
-						builder.Append($"\tconst {classObj.SourceName}* Obj = (const {classObj.SourceName}*)Object;\r\n");
-						if (property.IsStaticArray)
-						{
-							builder
-								.Append('\t')
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg)
-								.Append("* Source = (")
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg)
-								.Append("*)Obj->")
-								.Append(property.Getter!)
-								.Append("();\r\n");
-							builder
-								.Append('\t')
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg)
-								.Append("* Result = (")
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg)
-								.Append("*)OutValue;\r\n");
-							builder
-								.Append($"\tCopyAssignItems(Result, Source, {property.ArrayDimensions});\r\n");
-						}
-						else if (property is UhtByteProperty byteProperty && byteProperty.Enum != null)
-						{
-							// If someone passed in a TEnumAsByte instead of the actual enum value, the cast in the else clause would cause an issue.
-							// Since this is known to be a TEnumAsByte, we just fetch the first byte.  *HOWEVER* on MSB machines where 
-							// the actual enum value is passed in this will fail and return zero if the native size of the enum > 1 byte.
-							builder
-								.Append("\tuint8& Result = *(uint8*)OutValue;\r\n");
-							builder
-								.Append("\tResult = (uint8)Obj->")
-								.Append(property.Getter!)
-								.Append("();\r\n");
-						}
-						else
-						{
-							builder
-								.Append('\t')
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg)
-								.Append("& Result = *(")
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg)
-								.Append("*)OutValue;\r\n");
-							builder
-								.Append("\tResult = (")
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg)
-								.Append(")Obj->")
-								.Append(property.Getter!)
-								.Append("();\r\n");
-						}
-					}
-					builder.Append("}\r\n");
-				}
-				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterFound))
-				{
-					builder.Append($"void {classObj.FullyQualifiedSourceName}::{property.SetterWrapperName}(void* Object, const void* InValue)\r\n");
-					builder.Append("{\r\n");
-					using (UhtPreprocessorConditionalBlock blockEmitter = new(builder, property.DefineScope))
-					{
-						builder.Append($"\t{classObj.SourceName}* Obj = ({classObj.SourceName}*)Object;\r\n");
-						if (property.IsStaticArray)
-						{
-							builder
-								.Append('\t')
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg)
-								.Append("* Value = (")
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg)
-								.Append("*)InValue;\r\n");
-						}
-						else if (property is UhtByteProperty byteProperty && byteProperty.Enum != null)
-						{
-							// If someone passed in a TEnumAsByte instead of the actual enum value, the cast in the else clause would cause an issue.
-							// Since this is known to be a TEnumAsByte, we just fetch the first byte.  *HOWEVER* on MSB machines where 
-							// the actual enum value is passed in this will fail and return zero if the native size of the enum > 1 byte.
-							builder
-								.Append('\t')
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg)
-								.Append(" Value = (")
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg)
-								.Append(")*(uint8*)InValue;\r\n");
-						}
-						else
-						{
-							builder
-								.Append('\t')
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg)
-								.Append("& Value = *(")
-								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg)
-								.Append("*)InValue;\r\n");
-						}
-						builder
-							.Append("\tObj->")
-							.Append(property.Setter!)
-							.Append("(Value);\r\n");
-					}
-					builder.Append("}\r\n");
-				}
-			}
-			return builder;
 		}
 
 		private StringBuilder AppendSparseAccessorDefs(UhtClass classObj)

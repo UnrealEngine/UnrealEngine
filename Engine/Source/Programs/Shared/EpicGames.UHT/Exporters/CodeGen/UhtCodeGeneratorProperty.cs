@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Generic;
 using System.Text;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
@@ -89,6 +90,22 @@ static class UhtCodeGeneratorProperty
 					);
 			});
 
+			return builder;
+		}
+
+		public StringBuilder AppendPropertyAccessorDecls(int tabs, IEnumerable<UhtProperty> properties)
+		{
+			foreach (UhtProperty property in properties)
+			{
+				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound))
+				{
+					builder.Append($"{tabs.Tabs}static void {property.GetterWrapperName}(const void* Object, void* OutValue); \\\r\n");
+				}
+				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterFound))
+				{
+					builder.Append($"{tabs.Tabs}static void {property.SetterWrapperName}(void* Object, const void* InValue); \\\r\n");
+				}
+			}
 			return builder;
 		}
 
@@ -208,6 +225,92 @@ static class UhtCodeGeneratorProperty
 					});
 			});
 
+			return builder;
+		}
+
+		public StringBuilder AppendPropertyAccessorDefs(UhtField container, IEnumerable<UhtProperty> properties)
+		{
+			bool isPartial = container is UhtPartial;
+			foreach (UhtProperty property in properties)
+			{
+				bool isEnumAsByte = property is UhtByteProperty byteProperty && byteProperty.Enum != null;
+				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound))
+				{
+					builder.Append($"void {container.FullyQualifiedSourceName}::{property.GetterWrapperName}(const void* Object, void* OutValue)\r\n");
+					builder.Append("{\r\n");
+					using (UhtPreprocessorConditionalBlock blockEmitter = new(builder, property.DefineScope))
+					{
+						if (isPartial)
+						{
+							builder.Append($"\tconst {container.FullyQualifiedSourceName}* Obj = (const {container.FullyQualifiedSourceName}*)((const uint8*)Object + PartialOffset);\r\n");
+						}
+						else
+						{
+							builder.Append($"\tconst {container.SourceName}* Obj = (const {container.SourceName}*)Object;\r\n");
+						}
+						if (property.IsStaticArray)
+						{
+							builder.Append('\t').AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("* Source = (")
+								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("*)Obj->").Append(property.Getter!).Append("();\r\n");
+							builder.Append('\t').AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("* Result = (")
+								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("*)OutValue;\r\n");
+							builder.Append($"\tCopyAssignItems(Result, Source, {property.ArrayDimensions});\r\n");
+						}
+						else if (isEnumAsByte)
+						{
+							// If someone passed in a TEnumAsByte instead of the actual enum value, the cast in the else clause would cause an issue.
+							// Since this is known to be a TEnumAsByte, we just fetch the first byte.  *HOWEVER* on MSB machines where 
+							// the actual enum value is passed in this will fail and return zero if the native size of the enum > 1 byte.
+							builder.Append("\tuint8& Result = *(uint8*)OutValue;\r\n");
+							builder.Append("\tResult = (uint8)Obj->").Append(property.Getter!).Append("();\r\n");
+						}
+						else
+						{
+							builder.Append('\t').AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("& Result = *(")
+								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("*)OutValue;\r\n");
+							builder.Append("\tResult = (").AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append(")Obj->")
+								.Append(property.Getter!).Append("();\r\n");
+						}
+					}
+					builder.Append("}\r\n");
+				}
+				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterFound))
+				{
+					builder.Append($"void {container.FullyQualifiedSourceName}::{property.SetterWrapperName}(void* Object, const void* InValue)\r\n");
+					builder.Append("{\r\n");
+					using (UhtPreprocessorConditionalBlock blockEmitter = new(builder, property.DefineScope))
+					{
+						if (isPartial)
+						{
+							builder.Append($"\t{container.FullyQualifiedSourceName}* Obj = ({container.FullyQualifiedSourceName}*)((uint8*)Object + PartialOffset);\r\n");
+						}
+						else
+						{
+							builder.Append($"\t{container.SourceName}* Obj = ({container.SourceName}*)Object;\r\n");
+						}
+						if (property.IsStaticArray)
+						{
+							builder.Append('\t').AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("* Value = (")
+								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("*)InValue;\r\n");
+						}
+						else if (isEnumAsByte)
+						{
+							// If someone passed in a TEnumAsByte instead of the actual enum value, the cast in the else clause would cause an issue.
+							// Since this is known to be a TEnumAsByte, we just fetch the first byte.  *HOWEVER* on MSB machines where 
+							// the actual enum value is passed in this will fail and return zero if the native size of the enum > 1 byte.
+							builder.Append('\t').AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append(" Value = (")
+								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append(")*(uint8*)InValue;\r\n");
+						}
+						else
+						{
+							builder.Append('\t').AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("& Value = *(")
+								.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg).Append("*)InValue;\r\n");
+						}
+						builder.Append("\tObj->").Append(property.Setter!).Append("(Value);\r\n");
+					}
+					builder.Append("}\r\n");
+				}
+			}
 			return builder;
 		}
 	}

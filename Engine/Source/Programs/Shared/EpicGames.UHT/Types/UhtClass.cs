@@ -1240,11 +1240,8 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtResolvePhase.Final:
-					Dictionary<string, List<GetterSetterToResolve>>? getterSettersToResolve = null;
 					foreach (UhtProperty property in Properties)
 					{
-						AddGetterSettersToResolve(ref getterSettersToResolve, property);
-
 						if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.FieldNotify))
 						{
 							ClassExportFlags |= UhtClassExportFlags.HasFieldNotify;
@@ -1316,7 +1313,7 @@ namespace EpicGames.UHT.Types
 						}
 					}
 
-					MatchGetterSetters(getterSettersToResolve, Declarations);
+					ResolveGetterSetters(Properties, Declarations);
 					break;
 			}
 		}
@@ -1334,7 +1331,10 @@ namespace EpicGames.UHT.Types
 			{
 				AddGetterSettersToResolve(ref getterSettersToResolve, property);
 			}
-			MatchGetterSetters(getterSettersToResolve, declarations);
+			if (getterSettersToResolve != null && declarations != null)
+			{
+				MatchGetterSetters(getterSettersToResolve, declarations);
+			}
 			return getterSettersToResolve != null;
 		}
 
@@ -1375,47 +1375,41 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
-		private static void MatchGetterSetters(Dictionary<string, List<GetterSetterToResolve>>? getterSettersToResolve, IList<UhtDeclaration>? declarations)
+		private static void MatchGetterSetters(Dictionary<string, List<GetterSetterToResolve>> getterSettersToResolve, IList<UhtDeclaration> declarations)
 		{
-			if (getterSettersToResolve != null)
+			foreach (UhtDeclaration declaration in declarations)
 			{
-				if (declarations != null)
+
+				// Locate the index of the name
+				int nameIndex = 0;
+				for (; nameIndex < declaration.Tokens.Length - 1; ++nameIndex)
 				{
-					foreach (UhtDeclaration declaration in declarations)
+					if (declaration.Tokens[nameIndex + 1].IsValue('('))
 					{
+						break;
+					}
+				}
 
-						// Locate the index of the name
-						int nameIndex = 0;
-						for (; nameIndex < declaration.Tokens.Length - 1; ++nameIndex)
+				string name = declaration.Tokens[nameIndex].Value.ToString();
+				if (getterSettersToResolve.TryGetValue(name, out List<GetterSetterToResolve>? getterSetters))
+				{
+					for (int index = 0; index < getterSetters.Count; ++index)
+					{
+						GetterSetterToResolve gs = getterSetters[index];
+						if (!gs.Found)
 						{
-							if (declaration.Tokens[nameIndex + 1].IsValue('('))
+							if (TryMatchGetterSetter(gs.Property, gs.Setter, declaration, nameIndex))
 							{
-								break;
-							}
-						}
-
-						string name = declaration.Tokens[nameIndex].Value.ToString();
-						if (getterSettersToResolve.TryGetValue(name, out List<GetterSetterToResolve>? getterSetters))
-						{
-							for (int index = 0; index < getterSetters.Count; ++index)
-							{
-								GetterSetterToResolve gs = getterSetters[index];
-								if (!gs.Found)
+								gs.Found = true;
+								getterSetters[index] = gs;
+								gs.Property.PropertyExportFlags |= gs.Setter ? UhtPropertyExportFlags.SetterFound : UhtPropertyExportFlags.GetterFound;
+								if (gs.Setter)
 								{
-									if (TryMatchGetterSetter(gs.Property, gs.Setter, declaration, nameIndex))
-									{
-										gs.Found = true;
-										getterSetters[index] = gs;
-										gs.Property.PropertyExportFlags |= gs.Setter ? UhtPropertyExportFlags.SetterFound : UhtPropertyExportFlags.GetterFound;
-										if (gs.Setter)
-										{
-											gs.Property.Setter = name;
-										}
-										else
-										{
-											gs.Property.Getter = name;
-										}
-									}
+									gs.Property.Setter = name;
+								}
+								else
+								{
+									gs.Property.Getter = name;
 								}
 							}
 						}
