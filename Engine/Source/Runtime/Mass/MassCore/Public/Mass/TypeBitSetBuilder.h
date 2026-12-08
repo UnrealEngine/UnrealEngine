@@ -114,6 +114,17 @@ public:
 	 */
 	TTypeBitSetBuilder(FStructTracker& InStructTracker, FConstBitSet&& Source) = delete;
 
+	/**
+	 * Rejects construction directly from any derived-builder rvalue, including a named local implicitly moved by a return statement.
+	 * Targets a temporary factory, whose sliced copy would stay bound to storage that dies at the end of the full expression;
+	 * xvalues of a still-live derived builder are rejected as well.
+	 * Lvalues pass because TDerived then deduces to a reference type, for which std::is_base_of_v is false; do not strip the reference.
+	 * A derived temporary bound to a builder reference first, e.g. a TArray<TTypeBitSetBuilder>::Add argument, is not caught.
+	 */
+	template<typename TDerived>
+		requires (std::is_base_of_v<TTypeBitSetBuilder, TDerived> && !std::is_same_v<std::remove_cv_t<TDerived>, TTypeBitSetBuilder>)
+	TTypeBitSetBuilder(TDerived&& Source) = delete;
+
 private:
 	/**
 	 * Private constructor used internally to initialize with a specific bit index.
@@ -173,12 +184,16 @@ public:
 
 	/**
 	 * Static method to get the type index for a given struct type.
-	 * @param InStructTracker the struct tracker to use.
+	 * If the type is not registered, it will be added.
+	 * @param InStructTracker the struct tracker to use; must be TStructTrackerProvider's per-domain tracker.
 	 * @param InStructType the struct type to get the index for.
 	 * @return The index of the struct type.
 	 */
-	static int32 GetTypeIndex(const FStructTracker& InStructTracker, TNotNull<const TUStructType*> InStructType)
+	static int32 GetTypeIndex(FStructTracker& InStructTracker, TNotNull<const TUStructType*> InStructType)
 	{
+		// An index registered in any other tracker would read back as a different type through every builder of this domain
+		checkSlow(&InStructTracker == &TStructTrackerProvider::GetStructTracker());
+
 		if constexpr (bTestInheritanceAtRuntime)
 		{
 			// Ensure the struct type derives from the base struct
@@ -195,7 +210,7 @@ public:
 	}
 
 	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
-	int32 GetTypeIndex(const FStructTracker& InStructTracker, const TUStructType& InStructType) const
+	static int32 GetTypeIndex(FStructTracker& InStructTracker, const TUStructType& InStructType)
 	{
 		return GetTypeIndex(InStructTracker, &InStructType);
 	}
@@ -218,19 +233,6 @@ public:
 		static_assert(FTraits::template IsValidType<T>, "Given struct is not a valid type for this TypeBitSetBuilder.");
 		static const int32 TypeIndex = TStructTrackerProvider::GetStructTracker().FindOrAddStructTypeIndex(UE::StructUtils::GetAsUStruct<T>());
 		return TypeIndex;
-	}
-
-	/**
-	 * Template method to create a bitset for a specific C++ type.
-	 * @param T the C++ type.
-	 * @param InStructType the Unreal struct type.
-	 * @return A new TTypeBitSetBuilder instance with the specified type.
-	 */
-	template<typename T>
-	static TTypeBitSetBuilder GetTypeBitSet(const TUStructType& InStructType)
-	{
-		static_assert(FTraits::template IsValidType<T>, "Given struct is not a valid type for this TypeBitSetBuilder.");
-		return TTypeBitSetBuilder(GetTypeIndex<T>(InStructType));
 	}
 
 	/**
@@ -478,10 +480,11 @@ public:
 
 	/**
 	 * Conversion operator to a const bitset.
-	 * @return A const reference to the bitset.
+	 * @return A const reference to the wrapped bitset, valid only as long as that bitset and reflecting every later mutation through the builder.
 	 */
-	operator FConstBitSet() const
+	operator FConstBitSet&() const
 	{
+		// Every constructor binds StructTypesBitArray to an FBitSet, so the downcast is valid
 		return static_cast<FConstBitSet&>(StructTypesBitArray);
 	}
 

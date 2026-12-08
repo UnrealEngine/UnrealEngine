@@ -6,6 +6,7 @@
 #include "Mass/TypeBitSetBuilder.h"
 #include "Mass/EntityElementTypes.h"
 #include "MassCoreConcepts.h"
+#include <type_traits>
 
 #define UE_API MASSCORE_API
 
@@ -61,24 +62,52 @@ namespace UE::Mass
 			using FBitSet = typename FBitSetBuilder::FConstBitSet;
 
 			/**
+			 * Holds FBitSetFactory's bitset storage as a base class, so its lifetime begins before the
+			 * FBitSetBuilder base whose constructor binds a reference to it.
+			 * The stored object is non-const, unlike the FBitSet alias, since the builder mutates it.
+			 */
+			struct FBitSetStorage
+			{
+				/** The bitset instance being built */
+				std::remove_const_t<FBitSet> BitSetInstance;
+			};
+
+			/**
 			 * Factory type for creating and initializing bitsets.
 			 * Inherits from FBitSetBuilder to provide building capabilities.
 			 * Use this type when you want to build a bitset from scratch (i.e. when you
 			 * don't have a FBitSet instance you want to modify).
 			 */
-			struct FBitSetFactory : FBitSetBuilder
+			struct FBitSetFactory : private FBitSetStorage, FBitSetBuilder
 			{
 				/**
 				 * Constructor that initializes the builder with a new bitset instance.
 				 * @param InStructTracker the struct tracker to use for managing types.
 				 */
 				FBitSetFactory(FStructTracker& InStructTracker)
-					: FBitSetBuilder(InStructTracker, BitSetInstance)
+					: FBitSetBuilder(InStructTracker, FBitSetStorage::BitSetInstance)
 				{
 				}
 
-				/** The bitset instance being built */
-				FBitSet BitSetInstance;
+				// Implicit copy and move construction would leave the FBitSetBuilder base bound to the source factory's storage,
+				// and implicit move assignment would empty both factories.
+				// MakeBuilder() still initializes a factory through guaranteed copy elision.
+				UE_NONCOPYABLE(FBitSetFactory);
+
+				/**
+				 * Hides FBitSetBuilder's conversion operator so FBitSetFactory converts through its own storage.
+				 * The returned reference aliases that storage: it lives only as long as the factory and reflects later mutations through it.
+				 * Converting a factory rvalue does not compile: a reference into the temporary would dangle,
+				 * and the deleted operator FBitSet&() const && also rejects by-value copies from an rvalue.
+				 * A temporary factory bound to a const or rvalue factory or builder reference parameter is an lvalue inside the callee
+				 * and converts there; that reference dies with the temporary.
+				 */
+				operator FBitSet&() const &
+				{
+					return FBitSetStorage::BitSetInstance;
+				}
+
+				operator FBitSet&() const && = delete;
 			};
 
 			/**
