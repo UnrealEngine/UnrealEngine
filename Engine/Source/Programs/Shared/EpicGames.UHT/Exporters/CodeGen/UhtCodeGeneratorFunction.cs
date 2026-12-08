@@ -232,22 +232,8 @@ static class UhtCodeGeneratorFunction
 
 		private static UhtRegisteredSingletonName GetFunctionOuterFunc(UhtFunction function)
 		{
-			if (function.Outer == null)
-			{
-				return new();
-			}
-			else if (function.Outer is UhtPackage package)
-			{
-				return package.RegisteredSingletonName;
-			}
-			else if (function.Outer is UhtPartial partial)
-			{
-				return partial.OwnerClass!.RegisteredSingletonName;
-			}
-			else
-			{
-				return (function.Outer as UhtObject)!.RegisteredSingletonName;
-			}
+			UhtObject? ownerObject = function.OuterOwnerObject;
+			return ownerObject != null ? ownerObject.RegisteredSingletonName : new();
 		}
 		#endregion
 

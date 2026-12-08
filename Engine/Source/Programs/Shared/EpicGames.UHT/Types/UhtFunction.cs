@@ -947,15 +947,11 @@ namespace EpicGames.UHT.Types
 			{
 				case UhtFunctionType.Function:
 
-					// Get the outer class - either directly or from partial's Owner class
-					UhtClass? outerClass = Outer as UhtClass;
-					if (outerClass == null && Outer is UhtPartial partial)
-					{
-						outerClass = partial.OwnerClass;
-					}
+					// Get the owner class
+					UhtClass? ownerClass = OuterOwnerObject as UhtClass;
 
-					if (FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintPure) && outerClass != null &&
-						outerClass.ClassFlags.HasAnyFlags(EClassFlags.Interface) &&
+					if (FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintPure) && ownerClass != null &&
+						ownerClass.ClassFlags.HasAnyFlags(EClassFlags.Interface) &&
 						!FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.AutoBlueprintPure))
 					{
 						this.LogError("BlueprintPure specifier is not allowed for interface functions");
@@ -985,7 +981,7 @@ namespace EpicGames.UHT.Types
 						// if this is a BlueprintNativeEvent or BlueprintImplementableEvent in an interface, make sure it's not "virtual"
 						if (FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintEvent))
 						{
-							if (outerClass != null && outerClass.ClassFlags.HasAnyFlags(EClassFlags.Interface))
+							if (ownerClass != null && ownerClass.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 							{
 								this.LogError("BlueprintImplementableEvents in Interfaces must not be declared 'virtual'");
 							}
@@ -1004,7 +1000,7 @@ namespace EpicGames.UHT.Types
 					else
 					{
 						// if this is a function in an Interface, it must be marked 'virtual' unless it's an event
-						if (outerClass != null && outerClass.ClassFlags.HasAnyFlags(EClassFlags.Interface) && !FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintEvent))
+						if (ownerClass != null && ownerClass.ClassFlags.HasAnyFlags(EClassFlags.Interface) && !FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintEvent))
 						{
 							this.LogError("Interface functions that are not BlueprintImplementableEvents must be declared 'virtual'");
 						}
@@ -1013,7 +1009,7 @@ namespace EpicGames.UHT.Types
 					// This is a final (prebinding, non-overridable) function
 					if (FunctionFlags.HasAnyFlags(EFunctionFlags.Final) || FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.Final))
 					{
-						if (outerClass != null && outerClass.ClassFlags.HasAnyFlags(EClassFlags.Interface))
+						if (ownerClass != null && ownerClass.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 						{
 							this.LogError("Interface functions cannot be declared 'final'");
 						}
@@ -1024,7 +1020,7 @@ namespace EpicGames.UHT.Types
 					}
 
 					if (FunctionFlags.HasAnyFlags(EFunctionFlags.RequiredAPI) &&
-						outerClass != null && outerClass.ClassFlags.HasAnyFlags(EClassFlags.RequiredAPI))
+						ownerClass != null && ownerClass.ClassFlags.HasAnyFlags(EClassFlags.RequiredAPI))
 					{
 						this.LogError($"API must not be used on methods of a class that is marked with an API itself.");
 					}
@@ -1082,7 +1078,7 @@ namespace EpicGames.UHT.Types
 					// Check implemented RPC functions
 					if (CppImplName != EngineName &&
 						!FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CustomThunk) &&
-						outerClass != null && outerClass!.GeneratedCodeVersion > EGeneratedCodeVersion.V1)
+						ownerClass != null && ownerClass!.GeneratedCodeVersion > EGeneratedCodeVersion.V1)
 					{
 						bool isNative = FunctionFlags.HasAnyFlags(EFunctionFlags.Native);
 						bool isNet = FunctionFlags.HasAnyFlags(EFunctionFlags.Net);
@@ -1130,7 +1126,7 @@ namespace EpicGames.UHT.Types
 					// Validate field notify
 					if (FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.FieldNotify))
 					{
-						if (outerClass == null)
+						if (ownerClass == null)
 						{
 							this.LogError($"FieldNotify function '{SourceName}' are only valid as UClass member function.");
 						}
@@ -1179,12 +1175,12 @@ namespace EpicGames.UHT.Types
 							}
 						}
 
-						if (outerClass != null && !outerClass.IsVerseField)
+						if (ownerClass != null && !ownerClass.IsVerseField)
 						{
 							this.LogError($"Function '{SourceName}' is marked as a Verse function but appears in a class that isn't a Verse class");
 						}
 
-						if (outerClass != null && !FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable | UhtFunctionExportFlags.VerseCallable))
+						if (ownerClass != null && !FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable | UhtFunctionExportFlags.VerseCallable))
 						{
 							this.LogError($"Verse function '{SourceName}' must either be marked as NativeCallable or VerseCallable");
 						}
@@ -1370,18 +1366,14 @@ namespace EpicGames.UHT.Types
 				return;
 			}
 
-			// Get the outer class - either directly or from partial's Owner class
-			UhtClass? outerClass = Outer as UhtClass;
-			if (outerClass == null && Outer is UhtPartial partial)
-			{
-				outerClass = partial.OwnerClass;
-			}
+			// Get the owner class
+			UhtClass? ownerClass = OuterOwnerObject as UhtClass;
 
 			if (policy.FunctionToolTipsRequired)
 			{
 				if (!MetaData.ContainsKey(UhtNames.ToolTip))
 				{
-					this.LogError($"Function '{outerClass?.SourceName}::{SourceName}' does not provide a tooltip / comment (DocumentationPolicy).");
+					this.LogError($"Function '{ownerClass?.SourceName}::{SourceName}' does not provide a tooltip / comment (DocumentationPolicy).");
 				}
 			}
 
@@ -1389,7 +1381,7 @@ namespace EpicGames.UHT.Types
 			{
 				if (!MetaData.ContainsKey(UhtNames.Comment))
 				{
-					this.LogError($"Function '{outerClass?.SourceName}::{SourceName}' does not provide a comment (DocumentationPolicy).");
+					this.LogError($"Function '{ownerClass?.SourceName}::{SourceName}' does not provide a comment (DocumentationPolicy).");
 				}
 
 				Dictionary<StringView, StringView> paramToolTips = GetParameterToolTipsFromFunctionComment(MetaData.GetValueOrDefault(UhtNames.Comment));
@@ -1405,7 +1397,7 @@ namespace EpicGames.UHT.Types
 						existingFields.Add(parameter.SourceName);
 						if (!paramToolTips.ContainsKey(parameter.SourceName))
 						{
-							this.LogError($"Function '{outerClass?.SourceName}::{SourceName}' doesn't provide a tooltip for parameter '{parameter.SourceName}' (DocumentationPolicy).");
+							this.LogError($"Function '{ownerClass?.SourceName}::{SourceName}' doesn't provide a tooltip for parameter '{parameter.SourceName}' (DocumentationPolicy).");
 						}
 					}
 
@@ -1419,7 +1411,7 @@ namespace EpicGames.UHT.Types
 
 						if (!existingFields.Contains(kvp.Key))
 						{
-							this.LogError($"Function '{outerClass?.SourceName}::{SourceName}' provides a tooltip for an unknown parameter '{kvp.Key}'");
+							this.LogError($"Function '{ownerClass?.SourceName}::{SourceName}' provides a tooltip for an unknown parameter '{kvp.Key}'");
 						}
 					}
 
@@ -1434,7 +1426,7 @@ namespace EpicGames.UHT.Types
 
 						if (toolTipToParam.TryGetValue(kvp.Value, out StringView existing))
 						{
-							this.LogError($"Function '{outerClass?.SourceName}::{SourceName}' uses identical tooltips for parameters '{kvp.Key}' and '{existing}' (DocumentationPolicy).");
+							this.LogError($"Function '{ownerClass?.SourceName}::{SourceName}' uses identical tooltips for parameters '{kvp.Key}' and '{existing}' (DocumentationPolicy).");
 						}
 						else
 						{

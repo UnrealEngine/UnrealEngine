@@ -38,18 +38,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <returns></returns>
 		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
 		{
-			if (Outer == null)
+			UhtObject? ownerObject = Outer?.OwnerObject;
+			if (ownerObject == null)
 			{
 				throw new UhtIceException("Unexpected null value for function's outer");
 			}
-			else if (Outer is UhtClass classObj)
+			else if (ownerObject is UhtClass classObj)
 			{
 				return TryFormat(destination, classObj.EngineName, out charsWritten);
-			}
-			else if (Outer is UhtPartial partial)
-			{
-				// For functions in partials, use the extended class name for parameter struct naming
-				return TryFormat(destination, partial.OwnerClass!.EngineName, out charsWritten);
 			}
 			else if (Outer is UhtPackage package)
 			{

@@ -657,6 +657,25 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Return the owner type for this type.  If the type is a partial, then the partial's OwnerClass is
+		/// returned.  If the type is a UhtObject, it is returned.  Otherwise a null is returned.
+		/// </summary>
+		[JsonIgnore]
+		public UhtObject? OwnerObject => this switch
+		{
+			UhtPartial partialObj => partialObj.OwnerClass,
+			UhtObject obj => obj,
+			_ => null,
+		};
+
+		/// <summary>
+		/// Return the owner type for the outer.  If the outer is a partial, then the partial's OwnerClass is
+		/// returned.  If the outer is a UhtObject, it is returned.  Otherwise a null is returned.
+		/// </summary>
+		[JsonIgnore]
+		public UhtObject? OuterOwnerObject => Outer?.OwnerObject;
+
+		/// <summary>
 		/// The name of the type as it appears in the source file
 		/// </summary>
 		public string SourceName { get; set; }

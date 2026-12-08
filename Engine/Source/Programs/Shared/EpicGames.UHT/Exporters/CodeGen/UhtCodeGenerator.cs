@@ -1347,13 +1347,8 @@ static class UhtCodeGeneratorStringBuilderExtensions
 			{
 				builder.AppendLine($"{(tabs + 1).Tabs}.Class = {linker.ConstInitSingletonRef(field.EngineClass)}, ");
 			}
-			UhtObject? outer = field.Outer as UhtObject;
-			if (outer is UhtPartial partial)
-			{
-				outer = partial.OwnerClass;
-			}
 			builder.Append($"{(tabs + 1).Tabs}.NameUTF8 = UTF8TEXT({field.EngineName.Utf8Literal}),\r\n");
-			builder.AppendLine($"{(tabs + 1).Tabs}.Outer = {linker.ConstInitSingletonRef(outer)},");
+			builder.AppendLine($"{(tabs + 1).Tabs}.Outer = {linker.ConstInitSingletonRef(field.OuterOwnerObject)},");
 			builder.Append($"{tabs.Tabs}}},\r\n");
 			return builder;
 		}

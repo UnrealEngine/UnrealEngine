@@ -319,15 +319,10 @@ namespace EpicGames.UHT.Parsers
 
 				// Get the outer class - either directly or from partial's owner class
 				UhtClass? outerClass = outerClassScope.ScopeType as UhtClass;
-				UhtPartial? outerPartial = null;
-				if (outerClass == null && outerClassScope.ScopeType is UhtPartial partial)
-				{
-					outerPartial = partial;
-					outerClass = partial.OwnerClass;
-				}
 
 				// If we're not in a class or partial, that's an error
-				if (outerClass == null && outerPartial == null)
+				// NOTE: We can't set the outerClass based on the partial since the partial's OwnerClass has yet to be set.
+				if (outerClass == null && outerClassScope.ScopeType is not UhtPartial)
 				{
 					throw new UhtException(function, "UFUNCTIONs must be declared in a class or partial");
 				}
