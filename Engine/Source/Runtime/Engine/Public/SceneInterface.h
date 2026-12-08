@@ -9,6 +9,7 @@
 #include "RenderGraphFwd.h"
 #include "Engine/EngineTypes.h"
 #include "PrimitiveComponentId.h"
+#include "RenderSceneInterface.h"
 #include "SceneViewOwner.h"
 #include "ShowFlags.h"
 #include "PathTracingOutputInvalidateReason.h"
@@ -123,7 +124,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
  * An interface to the private scene manager implementation of a scene.  Use GetRendererModule().AllocateScene to create.
  * The scene
  */
-class FSceneInterface
+class FSceneInterface : public FRenderSceneInterface
 {
 public:
 	UE_DEPRECATED(6.0, "A feature level no longer uniquely identifies a shader platform; use the FSceneInterface(EShaderPlatform) constructor.")
@@ -553,9 +554,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return nullptr;
 	}
 
-	/** Store of shared uniform buffers for material parameter collections instanced in this scene. */
-	virtual class FMaterialParameterCollectionBufferStore* GetParameterCollectionBufferStore() const { return nullptr; }
-
 	/**
 	 * Gets the compute work scheduler objects associated with the scene.
 	 */
@@ -612,8 +610,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool IsEditorScene() const { return false; }
 
 	virtual void UpdateEarlyZPassMode() {}
-
-	ERHIFeatureLevel::Type GetFeatureLevel() const { return FeatureLevel; }
 
 	EShaderPlatform GetShaderPlatform() const { return ShaderPlatform; }
 
@@ -706,9 +702,6 @@ protected:
 	ENGINE_API void InitializeScenePrimitiveDataEngineImpl(const FScenePrimitiveDataEngine* InScenePrimitiveDataEngineImpl);
 
 	virtual ~FSceneInterface() = default;
-
-	/** This scene's feature level */
-	ERHIFeatureLevel::Type FeatureLevel;
 
 	/** The shader platform this scene was created with */
 	EShaderPlatform ShaderPlatform;
