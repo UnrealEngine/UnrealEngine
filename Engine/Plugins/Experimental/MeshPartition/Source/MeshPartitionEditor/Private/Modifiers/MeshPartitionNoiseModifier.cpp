@@ -30,6 +30,43 @@ inline T FallOff1D(const T Value, const T FallOffDist)
 	return T(1.);
 }
 
+Geometry::EFBMMode ToGeometryFBMMode(const MeshPartition::EFBMMode InFBMMode)
+{
+	switch (InFBMMode)
+	{
+	case MeshPartition::EFBMMode::Standard:
+		return Geometry::EFBMMode::Standard;
+	case MeshPartition::EFBMMode::Turbulent:
+		return Geometry::EFBMMode::Turbulent;
+	case MeshPartition::EFBMMode::Ridge:
+		return Geometry::EFBMMode::Ridge;
+	default:
+		check(false);
+		return Geometry::EFBMMode::Standard;
+	}
+}
+
+struct FFBMParams
+{
+	int32 Octaves;
+	double Lacunarity;
+	double Gain;
+	double Smoothness;
+	double Gamma;
+};
+
+// Script writes bypass the properties' ClampMin / ClampMax metadata. Keep these ranges in sync with it.
+FFBMParams ClampFBMParams(const int32 InOctaves, const double InLacunarity, const double InGain, const double InSmoothness, const double InGamma)
+{
+	return {
+		FMath::Clamp(InOctaves, 1, 16),
+		FMath::Max(InLacunarity, 1.),
+		FMath::Clamp(InGain, 0.1, 1.),
+		FMath::Clamp(InSmoothness, 0., 1.),
+		FMath::Clamp(InGamma, 0.2, 16.)
+	};
+}
+
 class FNoiseBackgroundOp : public MeshPartition::IModifierBackgroundOp
 {
 public:
@@ -50,7 +87,7 @@ public:
 	// Generate a new random guid before submitting any code changes to the op
 	static FGuid GetCodeVersionKey()
 	{
-		static constexpr FGuid VersionKey(TEXT("b4c4e20d-244b-44a4-8936-90582af0e65c"));
+		static constexpr FGuid VersionKey(TEXT("c7b520cb-570e-419f-a3b4-3eceef5ebf25"));
 		return VersionKey;
 	}
 
@@ -70,11 +107,7 @@ public:
 	MeshPartition::EFBMMode FBMMode;
 	double Intensity;
 	double Falloff;
-	int FBMOctaves;
-	double FBMLacunarity;
-	double FBMGain;
-	double FBMSmoothness;
-	double FBMGamma;
+	FFBMParams FBMParams;
 	bool bWriteToWeightChannel;
 	FName WeightChannelName;
 };
@@ -109,22 +142,7 @@ void FNoiseBackgroundOp::ApplyModifications(MeshPartition::FMeshView& InMeshView
 	// local to world
 	const Geometry::FAxisAlignedBox3d LocalBounds = GetLocalCoverage();
 
-	// convert to enum needed by UE::Geometry
-	Geometry::EFBMMode FBMNoiseMode;
-	switch (FBMMode) {
-	case MeshPartition::EFBMMode::Standard:
-		FBMNoiseMode = Geometry::EFBMMode::Standard;
-		break;
-	case MeshPartition::EFBMMode::Turbulent:
-		FBMNoiseMode = Geometry::EFBMMode::Turbulent;
-		break;
-	case MeshPartition::EFBMMode::Ridge:
-		FBMNoiseMode = Geometry::EFBMMode::Ridge;
-		break;
-	default:
-		FBMNoiseMode = Geometry::EFBMMode::Standard;
-		check(false);
-	};
+	const Geometry::EFBMMode FBMNoiseMode = MegaMeshNoiseModifierLocals::ToGeometryFBMMode(FBMMode);
 
 	for (int VertexIndex = 0; VertexIndex < InMeshView.VertexCount(); ++VertexIndex)
 	{
@@ -165,7 +183,7 @@ void FNoiseBackgroundOp::ApplyModifications(MeshPartition::FMeshView& InMeshView
 		}
 		else if (DisplacementType == MeshPartition::ENoiseModifierType::FBmNoise)
 		{
-			TotalOffset = Geometry::FractalBrownianMotionNoise(FBMNoiseMode, FBMOctaves, NoiseST, FBMLacunarity, FBMGain, FBMSmoothness, FBMGamma);
+			TotalOffset = Geometry::FractalBrownianMotionNoise(FBMNoiseMode, static_cast<uint32>(FBMParams.Octaves), NoiseST, FBMParams.Lacunarity, FBMParams.Gain, FBMParams.Smoothness, FBMParams.Gamma);
 		}
 
 		// Relative distance towards the boundary of the rectangular modifier region.
@@ -210,6 +228,17 @@ void UNoiseModifier::Serialize(FArchive& Ar)
 TArray<FBox> UNoiseModifier::ComputeBounds() const
 {
 	Geometry::FAxisAlignedBox3d Coverage = GetLocalCoverage();
+
+	const MegaMeshNoiseModifierLocals::FFBMParams FBMParams = MegaMeshNoiseModifierLocals::ClampFBMParams(FBMOctaves, FBMLacunarity, FBMGain, FBMSmoothness, FBMGamma);
+
+	// Vertices inside the coverage move along local Z by up to this distance.
+	const double MaxNoiseOffset = (DisplacementType == MeshPartition::ENoiseModifierType::SineWave)
+		? 1.
+		: Geometry::FractalBrownianMotionNoiseMaxMagnitude(MegaMeshNoiseModifierLocals::ToGeometryFBMMode(FBMMode), static_cast<uint32>(FBMParams.Octaves), FBMParams.Gain, FBMParams.Smoothness, FBMParams.Gamma);
+	const double MaxDisplacement = FMath::Abs(Intensity) * MaxNoiseOffset;
+	Coverage.Min.Z -= MaxDisplacement;
+	Coverage.Max.Z += MaxDisplacement;
+
 	return { FBox(Geometry::FAxisAlignedBox3d(Coverage, GetComponentTransform())) };
 }
 
@@ -228,11 +257,7 @@ TSharedPtr<const MeshPartition::IModifierBackgroundOp> UNoiseModifier::CreateBac
 	Op->FBMMode = FBMMode;
 	Op->Intensity = Intensity;
 	Op->Falloff = Falloff;
-	Op->FBMOctaves = FBMOctaves;
-	Op->FBMLacunarity = FBMLacunarity;
-	Op->FBMGain = FBMGain;
-	Op->FBMSmoothness = FBMSmoothness;
-	Op->FBMGamma = FBMGamma;
+	Op->FBMParams = MegaMeshNoiseModifierLocals::ClampFBMParams(FBMOctaves, FBMLacunarity, FBMGain, FBMSmoothness, FBMGamma);
 	Op->bWriteToWeightChannel = bWriteToWeightChannel;
 	Op->WeightChannelName = WeightChannelName;
 	
