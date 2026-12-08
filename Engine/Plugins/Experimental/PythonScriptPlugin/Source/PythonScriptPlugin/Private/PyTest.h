@@ -213,6 +213,29 @@ public:
 	int32 Untagged = 0;
 };
 
+UENUM(meta=(PythonType))
+enum class EPyTestUInt16Enum : uint16
+{
+	One = 1,
+	Wide = 256,
+};
+
+USTRUCT(meta=(PythonType))
+struct FPyTestUInt16EnumContainerStruct
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(meta=(PythonReadWrite))
+	TArray<EPyTestUInt16Enum> Array;
+
+	UPROPERTY(meta=(PythonReadWrite))
+	TSet<EPyTestUInt16Enum> Set;
+
+	UPROPERTY(meta=(PythonReadWrite))
+	TMap<EPyTestUInt16Enum, int32> Map;
+};
+
 /**
  * Struct to allow testing that a property with PythonReadOnly/PythonReadWrite exports its struct, as BlueprintReadWrite would (without PythonType or BlueprintType).
  */

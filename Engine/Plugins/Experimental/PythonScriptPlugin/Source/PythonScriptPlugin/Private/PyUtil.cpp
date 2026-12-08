@@ -1122,6 +1122,29 @@ bool IsOptionalPropertyDef(PyObject* InPyObj, PyObject** OutPyValueObj)
 	return false;
 }
 
+static FFieldClass* GetEnumUnderlyingPropertyClass(const UEnum& InEnum)
+{
+	switch (InEnum.GetUnderlyingType())
+	{
+	case UEnum::EUnderlyingType::int8:
+		return FInt8Property::StaticClass();
+	case UEnum::EUnderlyingType::int16:
+		return FInt16Property::StaticClass();
+	case UEnum::EUnderlyingType::int32:
+		return FIntProperty::StaticClass();
+	case UEnum::EUnderlyingType::int64:
+		return FInt64Property::StaticClass();
+	case UEnum::EUnderlyingType::uint16:
+		return FUInt16Property::StaticClass();
+	case UEnum::EUnderlyingType::uint32:
+		return FUInt32Property::StaticClass();
+	case UEnum::EUnderlyingType::uint64:
+		return FUInt64Property::StaticClass();
+	default:
+		return FByteProperty::StaticClass();
+	}
+}
+
 FProperty* CreateProperty(const FPropertyDef& InPropertyDef, const int32 InArrayDim, FFieldVariant InOuter, const FName InName)
 {
 	check(InArrayDim > 0);
@@ -1160,7 +1183,7 @@ FProperty* CreateProperty(const FPropertyDef& InPropertyDef, const int32 InArray
 		{
 			UEnum* EnumType = CastChecked<UEnum>(InPropertyDef.PropertySubType);
 			EnumProp->SetEnum(EnumType);
-			EnumProp->AddCppProperty(new FByteProperty(EnumProp, TEXT("UnderlyingType")));
+			EnumProp->AddCppProperty(CastFieldChecked<FNumericProperty>(GetEnumUnderlyingPropertyClass(*EnumType)->Construct(EnumProp, TEXT("UnderlyingType"))));
 		}
 
 		if (FDelegateProperty* DelegateProp = CastField<FDelegateProperty>(Prop))
