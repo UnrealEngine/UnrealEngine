@@ -114,7 +114,10 @@ namespace Chaos
 			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 			const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection);
 
-		/** Update the properties of the constraints in this set. The point based wind model is provided by the owner's external forces. */
+		/**
+		 * Update the properties of the constraints in this set. The point based wind model is provided by the owner's external forces.
+		 * With accessory meshes, a change of an animatable backstop mesh name moves the backstop onto that accessory mesh, or onto the animation mesh when none matches.
+		 */
 		UE_API void UpdateConstraintSet(
 			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
 			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
@@ -125,7 +128,10 @@ namespace Chaos
 			Softs::FSolverReal MaxDistancesScale,
 			const FRotation3& LocalSpaceRotation,
 			const FRotation3& ReferenceSpaceRotation,
-			bool bUsePointBasedWindModel);
+			bool bUsePointBasedWindModel,
+			const TArray<Softs::FSolverVec3>& AnimationPositions,
+			const TArray<Softs::FSolverVec3>& AnimationNormals,
+			const TMap<FName, FClothingAccessoryMeshData>* AccessoryMeshes);
 
 		UE_API void ResetRestLengths(
 			const TConstArrayView<Softs::FSolverVec3>& NewRestLengthPositions,

@@ -1460,7 +1460,8 @@ void FClothConstraints::Update(
 	const FRotation3& LocalSpaceRotation,
 	const FRotation3& ReferenceSpaceRotation,
 	const FReal LocalSpaceScale,
-	const FSolverVec3 LocalSpaceLocation)
+	const FSolverVec3 LocalSpaceLocation,
+	const TMap<FName, FClothingAccessoryMeshData>* AccessoryMeshes)
 {
 	bool bUsePointBasedWindModel = false;
 	if (ExternalForces)
@@ -1468,7 +1469,7 @@ void FClothConstraints::Update(
 		ExternalForces->SetProperties(ConfigProperties, WeightMaps);
 		bUsePointBasedWindModel = ExternalForces->UsePointBasedWindModel();
 	}
-	UpdateConstraintSet(ConfigProperties, WeightMaps, VertexSets, FaceSets, FaceIntMaps, MeshScale, MaxDistancesScale, LocalSpaceRotation, ReferenceSpaceRotation, bUsePointBasedWindModel);
+	UpdateConstraintSet(ConfigProperties, WeightMaps, VertexSets, FaceSets, FaceIntMaps, MeshScale, MaxDistancesScale, LocalSpaceRotation, ReferenceSpaceRotation, bUsePointBasedWindModel, *AnimationPositions, *AnimationNormals, AccessoryMeshes);
 	if (VelocityPressureAndBuoyancyField)
 	{
 		constexpr FSolverReal WorldScale = 100.f;

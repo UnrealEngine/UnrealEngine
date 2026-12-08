@@ -116,7 +116,8 @@ namespace Chaos
 			const FRotation3& LocalSpaceRotation = FRotation3::Identity,
 			const FRotation3& ReferenceSpaceRotation = FRotation3::Identity,
 			const FReal LocalSpaceScale = (Softs::FSolverReal)1.,
-			const FSolverVec3 LocalSpaceLocation = FSolverVec3::ZeroVector);
+			const FSolverVec3 LocalSpaceLocation = FSolverVec3::ZeroVector,
+			const TMap<FName, FClothingAccessoryMeshData>* AccessoryMeshes = nullptr);  // Null keeps the backstop on its current mesh
 
 		// NOTE: this only does something if using the PBDSolver. Force-based solver constraints are activated automatically
 		// when activating a particle range.

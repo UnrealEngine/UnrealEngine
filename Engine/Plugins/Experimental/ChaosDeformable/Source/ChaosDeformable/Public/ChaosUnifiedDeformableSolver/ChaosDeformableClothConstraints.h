@@ -81,6 +81,7 @@ namespace Chaos
 			const TMap<FString, const TSet<int32>*>& FaceSets,
 			const TMap<FString, TConstArrayView<int32>>& FaceIntMaps,
 			Softs::FSolverReal MeshScale,
+			const TMap<FName, FClothingAccessoryMeshData>& AccessoryMeshes,
 			Softs::FSolverReal MaxDistancesScale = (Softs::FSolverReal)1.,
 			const FRotation3& LocalSpaceRotation = FRotation3::Identity,
 			const FRotation3& ReferenceSpaceRotation = FRotation3::Identity);

@@ -34,7 +34,7 @@ public:
 	FChaosClothAssetWeightedValue BackstopRadius = { true, 0.f, 100.f, TEXT("BackstopRadius") };
 
 	/** The name of the accessory mesh to use as the backstop mesh. If none is specified, the default animated mesh will be used */
-	UPROPERTY(EditAnywhere, Category = "Backstop Properties")
+	UPROPERTY(EditAnywhere, Category = "Backstop Properties", Meta = (InteractorName = "BackstopMeshName"))
 	FChaosClothAssetConnectableIStringValue BackstopMeshName;
 
 

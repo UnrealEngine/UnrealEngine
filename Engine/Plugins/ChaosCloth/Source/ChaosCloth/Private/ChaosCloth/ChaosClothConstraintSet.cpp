@@ -38,6 +38,27 @@ namespace ClothingSimulationClothConsoleVariables
 	extern TAutoConsoleVariable<bool> CVarLegacyDisablesAccurateWind;
 }
 
+namespace ClothConstraintSet::Private
+{
+	// Bind the backstop to the accessory mesh named by the backstop mesh name property, or to the animation mesh
+	void BindBackstopMesh(
+		FClothConstraintSet& ConstraintSet,
+		const Softs::FCollectionPropertyConstFacade& ConfigProperties,
+		const TArray<Softs::FSolverVec3>& AnimationPositions,
+		const TArray<Softs::FSolverVec3>& AnimationNormals,
+		const TMap<FName, FClothingAccessoryMeshData>* AccessoryMeshes)
+	{
+		const FName BackstopMeshName(*Softs::FPBDSphericalBackstopConstraint::GetBackstopMeshNameString(ConfigProperties, TEXT("")), FNAME_Find);  // Unknown names are not added to the name table
+		const FClothingAccessoryMeshData* const BackstopMesh = AccessoryMeshes && !BackstopMeshName.IsNone() ?
+			AccessoryMeshes->Find(BackstopMeshName) :
+			nullptr;
+		ConstraintSet.BackstopMeshPositions = BackstopMesh ? &BackstopMesh->GetInterpolatedAnimationPositions() : &AnimationPositions;
+		ConstraintSet.BackstopMeshNormals = BackstopMesh ? &BackstopMesh->GetInterpolatedAnimationNormals() : &AnimationNormals;
+		ConstraintSet.bBackstopMeshUseGlobalIndexation = !BackstopMesh;  // Accessory meshes only hold this cloth's particles
+		ConstraintSet.BackstopConstraints->SetAnimationMesh(*ConstraintSet.BackstopMeshPositions, *ConstraintSet.BackstopMeshNormals, ConstraintSet.bBackstopMeshUseGlobalIndexation);
+	}
+}
+
 FClothConstraintSet::FClothConstraintSet() = default;
 FClothConstraintSet::~FClothConstraintSet() = default;
 
@@ -266,37 +287,15 @@ void FClothConstraintSet::CreateBackstopConstraints(
 
 	if (Softs::FPBDSphericalBackstopConstraint::IsEnabled(ConfigProperties))
 	{
-		// Get name of backstop mesh
-		const TArray<Softs::FSolverVec3>* BackstopPositions = &AnimationPositions;
-		const TArray<Softs::FSolverVec3>* BackstopNormals = &AnimationNormals;
-		bool bUseGlobalIndexation = true;
-
-		if (AccessoryMeshes)
-		{
-			const FName BackstopMeshName = FName(Softs::FPBDSphericalBackstopConstraint::GetBackstopMeshNameString(ConfigProperties, TEXT("")));
-			if (const FClothingAccessoryMeshData* const BackstopMeshData = AccessoryMeshes->Find(BackstopMeshName))
-			{
-				if (BackstopMeshData->GetInterpolatedAnimationPositions().Num() == NumParticles && BackstopMeshData->GetInterpolatedAnimationNormals().Num() == NumParticles)
-				{
-					BackstopPositions = &BackstopMeshData->GetInterpolatedAnimationPositions();
-					BackstopNormals = &BackstopMeshData->GetInterpolatedAnimationNormals();
-					bUseGlobalIndexation = false;
-				}
-			}
-		}
-
 		BackstopConstraints = MakeShared<Softs::FPBDSphericalBackstopConstraint>(
 			InParticles.ParticleOffset,
 			NumParticles,
-			*BackstopPositions,
-			*BackstopNormals,
+			AnimationPositions,
+			AnimationNormals,
 			WeightMaps,
 			ConfigProperties,
-			MeshScale,
-			bUseGlobalIndexation);
-		BackstopMeshPositions = BackstopPositions;
-		BackstopMeshNormals = BackstopNormals;
-		bBackstopMeshUseGlobalIndexation = bUseGlobalIndexation;
+			MeshScale);
+		ClothConstraintSet::Private::BindBackstopMesh(*this, ConfigProperties, AnimationPositions, AnimationNormals, AccessoryMeshes);
 
 		++NumConstraintRules;
 	}
@@ -442,7 +441,10 @@ void FClothConstraintSet::UpdateConstraintSet(
 	Softs::FSolverReal MaxDistancesScale,
 	const FRotation3& LocalSpaceRotation,
 	const FRotation3& ReferenceSpaceRotation,
-	bool bUsePointBasedWindModel)
+	bool bUsePointBasedWindModel,
+	const TArray<Softs::FSolverVec3>& AnimationPositions,
+	const TArray<Softs::FSolverVec3>& AnimationNormals,
+	const TMap<FName, FClothingAccessoryMeshData>* AccessoryMeshes)
 {
 	if (EdgeConstraints)
 	{
@@ -503,6 +505,12 @@ void FClothConstraintSet::UpdateConstraintSet(
 	if (BackstopConstraints)
 	{
 		BackstopConstraints->SetProperties(ConfigProperties, WeightMaps, MeshScale);
+		if (AccessoryMeshes &&
+			Softs::FPBDSphericalBackstopConstraint::IsBackstopMeshNameAnimatable(ConfigProperties, false) &&
+			ConfigProperties.IsStringDirty(Softs::FPBDSphericalBackstopConstraint::BackstopMeshNameName))
+		{
+			ClothConstraintSet::Private::BindBackstopMesh(*this, ConfigProperties, AnimationPositions, AnimationNormals, AccessoryMeshes);
+		}
 	}
 	if (AnimDriveConstraints)
 	{

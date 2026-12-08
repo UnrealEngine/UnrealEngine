@@ -11,6 +11,7 @@
 #include "ChaosClothAsset/CollectionClothSelectionFacade.h"
 #include "Chaos/CollectionEmbeddedSpringConstraintFacade.h"
 #include "Chaos/CollectionPropertyFacade.h"
+#include "Chaos/PBDSphericalConstraint.h"
 #include "Animation/Skeleton.h"
 #if WITH_EDITORONLY_DATA
 #include "Animation/AnimationAsset.h"
@@ -121,6 +122,7 @@ namespace UE::Chaos::ClothAsset::Private
 					// Property Facade may need to upgrade
 					::Chaos::Softs::FCollectionPropertyMutableFacade PropertyFacade(ClothCollection);
 					PropertyFacade.PostSerialize(Ar);
+					PropertyFacade.SetAnimatable(::Chaos::Softs::FPBDSphericalBackstopConstraint::BackstopMeshNameName, true);  // The backstop mesh can now change at runtime, whatever flags the asset was saved with
 
 					// Cloth Facade may need to upgrade
 					FCollectionClothFacade ClothFacade(ClothCollection);

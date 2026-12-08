@@ -394,7 +394,7 @@ void FDeformableSimulationCloth::FLODDataCloth::Update(FUnifiedDeformableSolver*
 		const FReal LocalSpaceScaleInv = 1. / LocalSpaceScale;
 		const Softs::FSolverReal MeshScale = Cloth->ClothMesh->GetScale() * LocalSpaceScaleInv;
 		const Softs::FSolverReal MaxDistancesScale = (Softs::FSolverReal)Cloth->MaxDistancesMultiplier;
-		ClothConstraints->Update(Cloth->Config->GetProperties(LODIndex), WeightMaps, VertexSets, FaceSets, FaceIntMaps, MeshScale, MaxDistancesScale, InSolver->GetLocalSpaceRotation(), Cloth->GetReferenceBoneSpaceRotation());
+		ClothConstraints->Update(Cloth->Config->GetProperties(LODIndex), WeightMaps, VertexSets, FaceSets, FaceIntMaps, MeshScale, SolverDatum.AccessoryMeshData, MaxDistancesScale, InSolver->GetLocalSpaceRotation(), Cloth->GetReferenceBoneSpaceRotation());
 
 		if (const TSharedPtr<Softs::FPBDSkinnedTriangleMeshCollisionConstraints>& SkinnedTriangleCollisionConstraint = ClothConstraints->GetSkinnedTriangleCollisionsConstraint())
 		{

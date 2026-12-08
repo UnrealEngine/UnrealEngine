@@ -2,6 +2,7 @@
 
 #include "ChaosOutfitAsset/Outfit.h"
 #include "Chaos/CollectionPropertyFacade.h"
+#include "Chaos/PBDSphericalConstraint.h"
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothEngineTools.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
@@ -169,6 +170,7 @@ namespace UE::Chaos::OutfitAsset
 
 				::Chaos::Softs::FCollectionPropertyMutableFacade MutablePropertyFacade(NewCollection);
 				MutablePropertyFacade.PostSerialize(Ar);
+				MutablePropertyFacade.SetAnimatable(::Chaos::Softs::FPBDSphericalBackstopConstraint::BackstopMeshNameName, true);  // The backstop mesh can now change at runtime, whatever flags the asset was saved with
 
 				UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(NewCollection);
 				ClothFacade.PostSerialize(Ar);

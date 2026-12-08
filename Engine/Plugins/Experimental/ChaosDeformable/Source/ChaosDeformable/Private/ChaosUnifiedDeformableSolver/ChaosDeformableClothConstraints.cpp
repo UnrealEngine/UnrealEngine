@@ -1163,6 +1163,7 @@ void FDeformableClothConstraints::Update(
 	const TMap<FString, const TSet<int32>*>& FaceSets,
 	const TMap<FString, TConstArrayView<int32>>& FaceIntMaps,
 	Softs::FSolverReal MeshScale,
+	const TMap<FName, FClothingAccessoryMeshData>& AccessoryMeshes,
 	Softs::FSolverReal MaxDistancesScale,
 	const FRotation3& LocalSpaceRotation,
 	const FRotation3& ReferenceSpaceRotation)
@@ -1173,7 +1174,7 @@ void FDeformableClothConstraints::Update(
 		ExternalForces->SetProperties(ConfigProperties, WeightMaps);
 		bUsePointBasedWindModel = ExternalForces->UsePointBasedWindModel();
 	}
-	UpdateConstraintSet(ConfigProperties, WeightMaps, VertexSets, FaceSets, FaceIntMaps, MeshScale, MaxDistancesScale, LocalSpaceRotation, ReferenceSpaceRotation, bUsePointBasedWindModel);
+	UpdateConstraintSet(ConfigProperties, WeightMaps, VertexSets, FaceSets, FaceIntMaps, MeshScale, MaxDistancesScale, LocalSpaceRotation, ReferenceSpaceRotation, bUsePointBasedWindModel, *AnimationPositions, *AnimationNormals, &AccessoryMeshes);
 	if (CollisionConstraint)
 	{
 		static IConsoleVariable* const WriteCCDContacts = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.PBDEvolution.WriteCCDContacts"));

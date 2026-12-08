@@ -200,8 +200,8 @@ public:
 		FSolverReal MeshScale, 
 		bool bInUseGlobalIndexation = true   // Use global indexation (will need adding ParticleOffset)
 	)
-		: AnimationPositions(InAnimationPositions)
-		, AnimationNormals(InAnimationNormals)
+		: AnimationPositions(&InAnimationPositions)
+		, AnimationNormals(&InAnimationNormals)
 		, SphereRadii(WeightMaps.FindRef(GetBackstopRadiusString(PropertyCollection, BackstopRadiusName.ToString())))
 		, SphereOffsetDistances(WeightMaps.FindRef(GetBackstopDistanceString(PropertyCollection, BackstopDistanceName.ToString())))
 		, ParticleOffset(InParticleOffset)
@@ -229,8 +229,8 @@ public:
 		const bool bInUseLegacyBackstop,  // Do not include the sphere radius in the distance calculations when this is true, 
 		bool bInUseGlobalIndexation = true  // Use global indexation (will need adding ParticleOffset)
 	)
-		: AnimationPositions(InAnimationPositions)
-		, AnimationNormals(InAnimationNormals)
+		: AnimationPositions(&InAnimationPositions)
+		, AnimationNormals(&InAnimationNormals)
 		, SphereRadii(InSphereRadii)
 		, SphereOffsetDistances(InSphereOffsetDistances)
 		, ParticleOffset(InParticleOffset)
@@ -253,6 +253,14 @@ public:
 
 	void SetEnabled(bool bInEnabled) { bEnabled = bInEnabled; }
 	bool IsEnabled() const { return bEnabled; }
+
+	// Set the mesh the backstop spheres follow, and whether it uses global indexation (will need adding ParticleOffset)
+	void SetAnimationMesh(const TArray<FSolverVec3>& InAnimationPositions, const TArray<FSolverVec3>& InAnimationNormals, bool bInUseGlobalIndexation)
+	{
+		AnimationPositions = &InAnimationPositions;
+		AnimationNormals = &InAnimationNormals;
+		bMeshUseGlobalIndexation = bInUseGlobalIndexation;
+	}
 
 	void Apply(FSolverParticles& Particles, const FSolverReal Dt) const
 	{
@@ -387,8 +395,8 @@ private:
 	template<bool bHasBackstopDistance, bool bHasBackstopRadius>
 	void ApplyHelper(FSolverParticlesRange& Particles, const FSolverReal Dt) const
 	{
-		const TConstArrayView<FSolverVec3> AnimationPositionsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationPositions) : TConstArrayView<FSolverVec3>(AnimationPositions);
-		const TConstArrayView<FSolverVec3> AnimationNormalsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationNormals) : TConstArrayView<FSolverVec3>(AnimationNormals);
+		const TConstArrayView<FSolverVec3> AnimationPositionsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(*AnimationPositions) : TConstArrayView<FSolverVec3>(*AnimationPositions);
+		const TConstArrayView<FSolverVec3> AnimationNormalsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(*AnimationNormals) : TConstArrayView<FSolverVec3>(*AnimationNormals);
 		PhysicsParallelFor(ParticleCount, [this, &Particles, Dt, &AnimationPositionsView, &AnimationNormalsView](int32 ParticleIndex)  // TODO: profile need for parallel loop based on particle count
 		{
 			if (Particles.InvM(ParticleIndex) == 0)
@@ -423,8 +431,8 @@ private:
 	template<bool bHasBackstopDistance, bool bHasBackstopRadius>
 	void ApplyLegacyHelper(FSolverParticlesRange& Particles, const FSolverReal Dt) const
 	{
-		const TConstArrayView<FSolverVec3> AnimationPositionsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationPositions) : TConstArrayView<FSolverVec3>(AnimationPositions);
-		const TConstArrayView<FSolverVec3> AnimationNormalsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(AnimationNormals) : TConstArrayView<FSolverVec3>(AnimationNormals);
+		const TConstArrayView<FSolverVec3> AnimationPositionsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(*AnimationPositions) : TConstArrayView<FSolverVec3>(*AnimationPositions);
+		const TConstArrayView<FSolverVec3> AnimationNormalsView = bMeshUseGlobalIndexation ? Particles.GetConstArrayView(*AnimationNormals) : TConstArrayView<FSolverVec3>(*AnimationNormals);
 		PhysicsParallelFor(ParticleCount, [this, &Particles, Dt, &AnimationPositionsView, &AnimationNormalsView](int32 ParticleIndex)  // TODO: profile need for parallel loop based on particle count
 		{
 			if (Particles.InvM(ParticleIndex) == 0)
@@ -460,8 +468,8 @@ private:
 	CHAOS_API void ApplyHelperISPC(FSolverParticlesRange& Particles, const FSolverReal Dt) const;
 
 private:
-	const TArray<FSolverVec3>& AnimationPositions;  // Positions of spheres
-	const TArray<FSolverVec3>& AnimationNormals; // Sphere offset directions
+	const TArray<FSolverVec3>* AnimationPositions;  // Positions of spheres, arrays not views as the solver arrays are shared by all cloths
+	const TArray<FSolverVec3>* AnimationNormals;  // Sphere offset directions, the shared arrays reallocate when another cloth adds particles
 	TConstArrayView<FRealSingle> SphereRadii; // Start at index 0, use local indexation
 	TConstArrayView<FRealSingle> SphereOffsetDistances;  // Sphere position offsets, use local indexation
 	const int32 ParticleOffset;

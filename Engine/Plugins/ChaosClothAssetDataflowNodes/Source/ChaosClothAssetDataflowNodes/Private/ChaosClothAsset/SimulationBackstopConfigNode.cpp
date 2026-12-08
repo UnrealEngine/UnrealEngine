@@ -24,5 +24,5 @@ void FChaosClothAssetSimulationBackstopConfigNode::AddProperties(FPropertyHelper
 {
 	PropertyHelper.SetPropertyWeighted(this, &BackstopDistance);
 	PropertyHelper.SetPropertyWeighted(this, &BackstopRadius);
-	PropertyHelper.SetPropertyString(this, &BackstopMeshName, {}, ECollectionPropertyFlags::None);
+	PropertyHelper.SetPropertyString(this, &BackstopMeshName);
 }

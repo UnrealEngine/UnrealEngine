@@ -433,7 +433,8 @@ void FClothingSimulationCloth::FLODData::Update(FClothingSimulationSolver* Solve
 			Solver->GetLocalSpaceRotation(),
 			Cloth->GetReferenceBoneSpaceRotation(),
 			LocalSpaceScale,
-			Solver->GetLocalSpaceLocation());
+			Solver->GetLocalSpaceLocation(),
+			&SolverDatum.AccessoryMeshData);
 
 		if (const TSharedPtr<Softs::FPBDSkinnedTriangleMeshCollisionConstraints>& SkinnedTriangleCollisionConstraint = ClothConstraints.GetSkinnedTriangleCollisionsConstraint())
 		{
