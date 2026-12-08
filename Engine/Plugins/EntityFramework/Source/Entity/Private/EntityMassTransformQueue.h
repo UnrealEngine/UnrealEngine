@@ -190,7 +190,7 @@ namespace UE::SceneGraphAPI::Mass
 
 	/**
 	 * Whether any world has a render offset queued or carried.
-	 * The test a transform that moved makes before MarkDependentRenderOffsetDirty, which looks up its world and its queue.
+	 * The test a transform that moved makes before MarkRenderOffsetDirtyIfOriginParentHasOffset, which looks up its world and its queue.
 	 */
 	inline bool HasAnyRenderOffsetWork()
 	{
@@ -212,11 +212,11 @@ namespace UE::SceneGraphAPI::Mass
 	 * Where it is presented can still have changed when its parent or origin is presented away.
 	 * So the entity is queued only while its parent or origin has a render offset queued or carried.
 	 * The call is ignored the rest of the time.
-	 * DependentTransform is the transform of that parent or origin, as the reevaluation of the entity's transform resolved it.
+	 * OriginParentTransform is the transform of that parent or origin, as the reevaluation of the entity's transform resolved it.
 	 * It is null when the entity follows none.
 	 * Game thread only.
 	 */
-	void MarkDependentRenderOffsetDirty(TNotNull<const verse::entity*> Entity, const verse::transform_component* DependentTransform);
+	void MarkRenderOffsetDirtyIfOriginParentHasOffset(TNotNull<const verse::entity*> Entity, const verse::transform_component* OriginParentTransform);
 
 	/**
 	 * Publishes how far from where it is simulated the world's replicated movement handler presents its entities, as FMassRenderOffsetFragment.
@@ -231,7 +231,7 @@ namespace UE::SceneGraphAPI::Mass
 	 * When the render offset of an entity is evaluated:
 	 * - Its transform raises the render signal: MarkRenderOffsetDirty.
 	 * - A reevaluation of its transform consumes a signal that moved nothing, as the render signal of its parent or origin: MarkRenderOffsetDirty.
-	 * - Any other reevaluation of its transform: MarkDependentRenderOffsetDirty.
+	 * - Any other reevaluation of its transform: MarkRenderOffsetDirtyIfOriginParentHasOffset.
 	 * - It carries the fragment: it is asked on every pass, and needs no mark.
 	 * - Its Mass entity is built: the offset is staged in the composition the entity is built from.
 	 * An entity that carries no fragment is never asked on its own.

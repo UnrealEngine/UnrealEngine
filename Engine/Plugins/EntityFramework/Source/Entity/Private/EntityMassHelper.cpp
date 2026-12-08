@@ -187,7 +187,7 @@ struct FEntityMassState
 
 	/**
 	 * Whether the Mass entity, or the pending composition it will be built from, has FMassRenderOffsetFragment.
-	 * What MarkDependentRenderOffsetDirty reads of the parent or origin of another entity, where a look at the Mass entity would cost a view.
+	 * What MarkRenderOffsetDirtyIfOriginParentHasOffset reads of the parent or origin of another entity, where a look at the Mass entity would cost a view.
 	 * Written where the fragment is staged, and where its addition or its removal is queued.
 	 * Cleared with the Mass entity.
 	 */
@@ -1786,7 +1786,7 @@ void MarkRenderOffsetDirty(const TNotNull<const verse::entity*> Entity)
 	}
 }
 
-void MarkDependentRenderOffsetDirty(const TNotNull<const verse::entity*> Entity, const verse::transform_component* const DependentTransform)
+void MarkRenderOffsetDirtyIfOriginParentHasOffset(const TNotNull<const verse::entity*> Entity, const verse::transform_component* const OriginParentTransform)
 {
 	check(IsInGameThread());
 
@@ -1806,7 +1806,7 @@ void MarkDependentRenderOffsetDirty(const TNotNull<const verse::entity*> Entity,
 
 	// An entity is presented away by its own offset, which its own render signal marks, or by the offset of its parent or origin.
 	// Its parent or origin is reevaluated first, so that one was marked, or carries its offset, by the time this runs.
-	const verse::entity* OriginParentOwner = DependentTransform != nullptr ? DependentTransform->GetEntity() : nullptr;
+	const verse::entity* OriginParentOwner = OriginParentTransform != nullptr ? OriginParentTransform->GetEntity() : nullptr;
 	if (OriginParentOwner == nullptr)
 	{
 		return;

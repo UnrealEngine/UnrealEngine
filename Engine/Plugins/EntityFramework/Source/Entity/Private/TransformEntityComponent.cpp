@@ -1624,7 +1624,7 @@ void transform_component::ReevaluateOriginAndUpdateTransformInternal(ETransformC
 			// Neither changes an offset of its own.
 			// Frequent, so evaluated only while its parent or origin has a render offset queued or carried.
 			// That is the one case where a move changes how far from where it is simulated the entity is presented.
-			UE::SceneGraphAPI::Mass::MarkDependentRenderOffsetDirty(GetEntityChecked(), DependentTransformComponent);
+			UE::SceneGraphAPI::Mass::MarkRenderOffsetDirtyIfOriginParentHasOffset(GetEntityChecked(), DependentTransformComponent);
 		}
 	}
 
