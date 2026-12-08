@@ -29,6 +29,16 @@ typedef struct BINK
   U32 SndSize;                // The current frame sound tracks' size in bytes
   U32 PlayingTracks;          // how many of the tracks are playing
   S32 NumTracks;              // how many tracks
+  U32 opt_bytes;
+
+  U32 soundon;                // sound turned on?
+  U32 videoon;                // video turned on?
+  U32 volatile needio;        // a frame read is requested of the IO thread (1 until it has done it)
+  U32 volatile close_step;    // 0 = open; otherwise a close is under way (the IO thread stops serving the Bink and
+                              //   closes its file) and this counts the close steps done, so BinkCloseWait carries on
+
+  F32 ColorSpace[16];         // 4x4 matrix to use for colorspace conversion
+                              // in HDR, 0 = smpte2084(maxnits/10k)*0.5, 1/2=ct/cp scale, 3/4=ct/cp bias, 5 = maxnits
 
 } BINK;
 
@@ -134,5 +144,99 @@ RADEXPFUNC S32  RADEXPLINK BinkCopyToBufferRect(HBINK bnk,void* dest,S32 destpit
 RADEXPFUNC S32 RADEXPLINK BinkLoadSubtitles( HBINK bink, char const * srt_file );
 RADEXPFUNC char const * RADEXPLINK BinkCurrentSubtitle( HBINK bink, U32 * iterate, U32 * opt_out_start_ms, U32 * opt_out_end_ms );
 RADEXPFUNC char const * RADEXPLINK BinkGetSubtitleByIndex( HBINK bink, U32 index, U32 * opt_out_start_ms, U32 * opt_out_end_ms );
+
+// ================================================================================
+// Bink low level API (decode a given frame into application frame buffers; used by Unreal's media framework player)
+
+typedef struct BINKPLANE
+{
+  void * Buffer;
+  S32 Allocate;
+  U32 BufferPitch;
+} BINKPLANE;
+
+typedef struct BINKFRAMEPLANESET
+{
+  BINKPLANE YPlane;
+  BINKPLANE cRPlane;
+  BINKPLANE cBPlane;
+  BINKPLANE APlane;
+  BINKPLANE HPlane;
+} BINKFRAMEPLANESET;
+
+#define BINKMAXFRAMEBUFFERS 3
+
+typedef struct BINKFRAMEBUFFERS
+{
+  S32 TotalFrames;
+  U32 YABufferWidth;
+  U32 YABufferHeight;
+  U32 cRcBBufferWidth;
+  U32 cRcBBufferHeight;
+
+  U32 FrameNum;  // 0 to (TotalFrames-1)
+  BINKFRAMEPLANESET Frames[ BINKMAXFRAMEBUFFERS ];
+} BINKFRAMEBUFFERS;
+
+typedef struct BINK_OPEN_OPTIONS
+{
+  U64 FileOffset;
+  S64 IOBufferSize;
+  S32 ForceRate;
+  S32 ForceRateDiv;
+  S32 Simulate;
+  U32 TotTracks;
+  U32 * TrackNums;
+} BINK_OPEN_OPTIONS;
+
+#define BINKSNDTRACK           0x00004000L // Set the track number to play
+#define BINKALPHA              0x00100000L // Decompress alpha plane (if present)
+#define BINKNOFILLIOBUF        0x00200000L // Don't Fill the IO buffer (in BinkOpen and BinkCopyTo)
+#define BINKNOFRAMEBUFFERS     0x00000400L // Don't allocate internal frame buffers - application must call BinkRegisterFrameBuffers
+#define BINKDONTCLOSETHREADS   0x00000040L // Don't close threads on BinkClose (call BinkFreeGlobals to close threads)
+#define BINKFILEOFFSET         0x00000020L // Use the file offset in BINK_OPEN_OPTIONS (FileOffset)
+
+#define BINKGOTOQUICK          1
+
+#define BINKGETKEYPREVIOUS     0
+
+RADEXPFUNC HBINK RADEXPLINK BinkOpenWithOptions(char const * name, BINK_OPEN_OPTIONS const * boo,U32 flags);
+
+RADEXPFUNC void RADEXPLINK BinkGetFrameBuffersInfo( HBINK bink, BINKFRAMEBUFFERS * fbset );
+RADEXPFUNC void RADEXPLINK BinkRegisterFrameBuffers( HBINK bink, BINKFRAMEBUFFERS * fbset );
+RADEXPFUNC S32  RADEXPLINK BinkDoFrame(HBINK bnk);
+RADEXPFUNC void RADEXPLINK BinkNextFrame(HBINK bnk);
+RADEXPFUNC void RADEXPLINK BinkGoto(HBINK bnk,U32 frame,S32 flags);  // use 1 for the first frame
+RADEXPFUNC U32  RADEXPLINK BinkGetKeyFrame(HBINK bnk,U32 frame,S32 flags);
+
+RADEXPFUNC S32  RADEXPLINK BinkSetVideoOnOff(HBINK bnk,S32 onoff);
+
+RADEXPFUNC U32  RADEXPLINK BinkUtilCPUs(void);
+
+RADEXPFUNC S32  RADEXPLINK BinkStartAsyncThread( S32 thread_num, void const * param );
+RADEXPFUNC S32  RADEXPLINK BinkDoFrameAsyncMulti(HBINK bink, U32* threads, S32 thread_count );
+RADEXPFUNC S32  RADEXPLINK BinkDoFrameAsyncWait(HBINK bink, S32 us);
+RADEXPFUNC S32  RADEXPLINK BinkRequestStopAsyncThreadsMulti( U32* threads, S32 thread_count );
+RADEXPFUNC S32  RADEXPLINK BinkWaitStopAsyncThreadsMulti( U32* threads, S32 thread_count );
+
+typedef struct BINKTRACK * HBINKTRACK;
+
+typedef struct BINKTRACK
+{
+  U32 Frequency;
+  U32 Channels;
+  U32 MaxSize;
+
+  HBINK bink;
+  UINTa sndcomp;
+  S32 trackindex;
+} BINKTRACK;
+
+RADEXPFUNC HBINKTRACK RADEXPLINK BinkOpenTrack(HBINK bnk,U32 trackindex);
+RADEXPFUNC void RADEXPLINK BinkCloseTrack(HBINKTRACK bnkt);
+RADEXPFUNC U32  RADEXPLINK BinkGetTrackData(HBINKTRACK bnkt,void * dest,U32 destlen);
+RADEXPFUNC U32  RADEXPLINK BinkGetTrackID(HBINK bnk,U32 trackindex);
+
+RADEXPFUNC S32 RADEXPLINK BinkSetupSimplifiedSoundTracks( U32 * out_total_tracks, U32 * out_tracks, char const * name, U32 snd_layout_type, U32 snd_layout_start );
 
 #endif

@@ -203,7 +203,7 @@ bool FBinkMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTime)
 
 		BINKHLINFO FrameInfo = {};
 		BinkHLGetInfo(bnk, &FrameInfo);
-		const bool bDecodedFrameReady = FrameInfo.TextureDrawFrame > 0 && FrameInfo.TextureDrawIndex < BINKMAXFRAMEBUFFERS;
+		const bool bDecodedFrameReady = FrameInfo.TextureDrawFrame > 0 && FrameInfo.TextureDrawIndex < BINKMAXTEXTUREBUFFERS;
 		const bool bPublishFrame = bink_textures != nullptr && bDecodedFrameReady;
 
 		if (bDrawingPlayer)

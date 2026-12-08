@@ -6,7 +6,9 @@
 #include "RHI.h"
 #include "RHICommandList.h"
 
-#define BINKMAXFRAMEBUFFERS 2
+// The buffers of each plane that the high level API decodes into (BinkHLRegisterTextureBuffers takes two of each).
+// The SDK's BINKMAXFRAMEBUFFERS (binktiny.h) is another count: the frames of the low level API's BINKFRAMEBUFFERS.
+#define BINKMAXTEXTUREBUFFERS 2
 
 // What a draw does with the colors of an HDR Bink, after the exposure and the tone map and before a PQ encode.
 // An HDR Bink stores linear light in Rec.2020 primaries (1.0 = 80 nits); SDR Binks are not converted.
@@ -63,11 +65,11 @@ struct FBinkTextures
 	S32 NeedAlpha = 0;
 	S32 NeedHDR = 0;
 
-	U8* Luma[BINKMAXFRAMEBUFFERS] = {};
-	U8* cR[BINKMAXFRAMEBUFFERS] = {};
-	U8* cB[BINKMAXFRAMEBUFFERS] = {};
-	U8* Alpha[BINKMAXFRAMEBUFFERS] = {};
-	U8* HDR[BINKMAXFRAMEBUFFERS] = {};
+	U8* Luma[BINKMAXTEXTUREBUFFERS] = {};
+	U8* cR[BINKMAXTEXTUREBUFFERS] = {};
+	U8* cB[BINKMAXTEXTUREBUFFERS] = {};
+	U8* Alpha[BINKMAXTEXTUREBUFFERS] = {};
+	U8* HDR[BINKMAXTEXTUREBUFFERS] = {};
 
 	S32 bGpuTexturesCreated = 0;
 
@@ -77,11 +79,11 @@ struct FBinkTextures
 	S32 draw_flags = 0;
 	F32 u0 = 0, v0 = 0, u1 = 0, v1 = 0;
 
-	FTextureRHIRef Ytexture[BINKMAXFRAMEBUFFERS];
-	FTextureRHIRef cRtexture[BINKMAXFRAMEBUFFERS];
-	FTextureRHIRef cBtexture[BINKMAXFRAMEBUFFERS];
-	FTextureRHIRef Atexture[BINKMAXFRAMEBUFFERS];
-	FTextureRHIRef Htexture[BINKMAXFRAMEBUFFERS];
+	FTextureRHIRef Ytexture[BINKMAXTEXTUREBUFFERS];
+	FTextureRHIRef cRtexture[BINKMAXTEXTUREBUFFERS];
+	FTextureRHIRef cBtexture[BINKMAXTEXTUREBUFFERS];
+	FTextureRHIRef Atexture[BINKMAXTEXTUREBUFFERS];
+	FTextureRHIRef Htexture[BINKMAXTEXTUREBUFFERS];
 
 	S32 tonemap = 0;
 	F32 exposure = 0;
