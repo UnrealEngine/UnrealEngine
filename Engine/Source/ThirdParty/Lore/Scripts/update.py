@@ -48,6 +48,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -55,6 +56,7 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 import zipfile
 from pathlib import PurePosixPath
 
@@ -665,6 +667,59 @@ def main(argv=None):
                 print(f"    extracted {', '.join(s['members'])}")
             else:
                 s["staged"] = {s["name"]: staged}
+
+        # Crash reports only symbolicate lore.dll if its CodeView record names the GUID and age of the shipped PDB.
+        def dll_pdb_id(path):
+            with open(path, "rb") as f:
+                pe = f.read()
+            header = struct.unpack_from("<I", pe, 0x3C)[0]
+            num_sections, optional_size = struct.unpack_from("<H", pe, header + 6)[0], struct.unpack_from("<H", pe, header + 20)[0]
+            data_dirs = header + 24 + (112 if struct.unpack_from("<H", pe, header + 24)[0] == 0x20B else 96)
+            debug_rva, debug_size = struct.unpack_from("<II", pe, data_dirs + 6 * 8)
+            sections = header + 24 + optional_size
+            for i in range(num_sections):
+                vsize, va, _, raw = struct.unpack_from("<IIII", pe, sections + i * 40 + 8)
+                if va <= debug_rva < va + vsize:
+                    debug_offset = debug_rva - va + raw
+                    break
+            else:
+                return None
+            for entry in range(debug_offset, debug_offset + debug_size, 28):
+                kind, _, _, raw = struct.unpack_from("<IIII", pe, entry + 12)
+                if kind == 2 and pe[raw:raw + 4] == b"RSDS":
+                    return uuid.UUID(bytes_le=pe[raw + 4:raw + 20]), struct.unpack_from("<I", pe, raw + 20)[0]
+            return None
+
+        def pdb_id(path):
+            with open(path, "rb") as f:
+                block_size, _, _, dir_size, _, dir_map = struct.unpack("<6I", f.read(56)[32:56])
+                def read_blocks(blocks, size):
+                    data = b""
+                    for b in blocks:
+                        f.seek(b * block_size)
+                        data += f.read(block_size)
+                    return data[:size]
+                dir_blocks = -(-dir_size // block_size)
+                directory = read_blocks(struct.unpack_from(f"<{dir_blocks}I", read_blocks([dir_map], block_size)), dir_size)
+                num_streams = struct.unpack_from("<I", directory)[0]
+                sizes = [0 if s == 0xFFFFFFFF else s for s in struct.unpack_from(f"<{num_streams}I", directory, 4)]
+                def read_stream(index):
+                    offset = 4 + 4 * num_streams + 4 * sum(-(-s // block_size) for s in sizes[:index])
+                    return read_blocks(struct.unpack_from(f"<{-(-sizes[index] // block_size)}I", directory, offset), sizes[index])
+                info = read_stream(1)
+                # As UploadCloudSymbolsTask: the age comes from the DBI stream (3), as the info stream's can differ.
+                age_source = read_stream(3) if num_streams > 3 and sizes[3] > 0 else info
+            return uuid.UUID(bytes_le=info[12:28]), struct.unpack_from("<I", age_source, 8)[0]
+
+        staged_files = {m: p for s in selected if s["archive"] for m, p in s["staged"].items()}
+        try:
+            dll_id, pdb = dll_pdb_id(staged_files["lore.dll"]), pdb_id(staged_files["lore.dll.pdb"])
+            if dll_id != pdb:
+                print(f"\nWARNING: lore.dll does not match lore.dll.pdb; crash reports will not symbolicate lore.dll frames.\n"
+                      f"  lore.dll expects GUID {dll_id[0] if dll_id else '?'} age {dll_id[1] if dll_id else '?'}\n"
+                      f"  lore.dll.pdb has GUID {pdb[0]} age {pdb[1]}")
+        except Exception as exc:
+            print(f"\nWARNING: could not compare lore.dll with lore.dll.pdb: {exc}")
 
         # Detect VCS and check out the exact destination set.
         vcs, vcs_root = detect_vcs(repo_root)
