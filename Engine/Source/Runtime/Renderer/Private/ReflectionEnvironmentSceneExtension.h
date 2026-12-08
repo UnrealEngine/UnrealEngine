@@ -761,6 +761,13 @@ private:
 
 	void RefreshAllAmbientLightingVolumeWithDiffuseCapture();
 
+	//~ Render thread ambient lighting volume operations.
+	void RegisterRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy, FRHICommandListBase& RHICmdList);
+	void UnregisterRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy);
+	void ReleaseRuntimeCaptureState(FAmbientLightingVolumeCaptureId Id);
+	void ApplyAmbientLightingVolumeTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform, FRHICommandListBase& RHICmdList);
+	void ApplyAmbientLightingVolumeData(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FAmbientLightingVolumeRenderData& NewData, FRHICommandListBase& RHICmdList);
+
 	/** The planar reflection whose plane is closest to the bounds' origin among those whose bounds intersect them, or null. */
 	const FPlanarReflectionSceneProxy* FindClosestPlanarReflection(const FBoxSphereBounds& Bounds) const;
 

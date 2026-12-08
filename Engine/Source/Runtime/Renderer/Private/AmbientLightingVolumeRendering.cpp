@@ -305,15 +305,7 @@ void FReflectionEnvironmentSceneExtension::UpdateAmbientLightingVolumeTransform(
 	ENQUEUE_RENDER_COMMAND(FUpdateAmbientLightingVolumeTransformCommand)(
 		[this, VolumeProxy, Transform](FRHICommandListBase& RHICmdList)
 	{
-		// FAmbientLightingVolumeSceneProxy::SetTransform derives InfluenceRadius from scale internally, so unlike the
-		// baked path there is no radius to assign here.
-		VolumeProxy->SetTransform(Transform);
-
-		// No registry slot means nothing to republish, see UpdateAmbientLightingVolumeData
-		if (VolumeProxy->PackedIndex != INDEX_NONE)
-		{
-			RefreshReflectionCaptureBounds(VolumeProxy, Transform, RHICmdList);
-		}
+		ApplyAmbientLightingVolumeTransform(VolumeProxy, Transform, RHICmdList);
 	});
 }
 
@@ -328,11 +320,7 @@ void FReflectionEnvironmentSceneExtension::UpdateAmbientLightingVolumeData(FAmbi
 	ENQUEUE_RENDER_COMMAND(FUpdateAmbientLightingVolumeDataCommand)(
 		[this, VolumeProxy, NewData](FRHICommandListBase& RHICmdList)
 	{
-		const bool bShapeChanged = VolumeProxy->VolumeShape != NewData.VolumeShape;
-		const bool bTransitionDistanceChanged = VolumeProxy->SoftTransitionDistance != NewData.SoftTransitionDistance;
-		const bool bCullDistanceChanged = VolumeProxy->CullDistance != NewData.CullDistance || VolumeProxy->CullDistanceFadeRange != NewData.CullDistanceFadeRange;
-
-		VolumeProxy->ApplyRenderData(NewData);
+		ApplyAmbientLightingVolumeData(VolumeProxy, NewData, RHICmdList);
 
 		const bool bShouldRegisterTint = ShouldRegisterAmbientLightingVolumeTint(VolumeProxy);
 		const bool bIsRegisteredForTint = AmbientLightingVolumes.Contains(VolumeProxy);
@@ -343,31 +331,6 @@ void FReflectionEnvironmentSceneExtension::UpdateAmbientLightingVolumeData(FAmbi
 		else if (!bShouldRegisterTint && bIsRegisteredForTint)
 		{
 			AmbientLightingVolumes.RemoveSingle(VolumeProxy);
-		}
-
-		// The cull distance is send into reflection capture uniform buffer along with the bounds.
-		const bool bNeedsReflectionRegistryRefresh = bShapeChanged || bTransitionDistanceChanged || bCullDistanceChanged;
-
-		// A tint-only volume, one disabled by r.AmbientLightingVolume.AllowSceneCapture, or one the budget loop
-		// deactivated has no registry slot, so there is nothing to republish there and the refresh would only cost a
-		// needless uniform buffer rebuild.
-		const bool bNeedsBoundsRepublish = bNeedsReflectionRegistryRefresh && VolumeProxy->PackedIndex != INDEX_NONE;
-
-		if (bShapeChanged || bNeedsBoundsRepublish)
-		{
-			const FMatrix CurrentTransform = VolumeProxy->VolumeTransform.ToMatrixWithScale();
-
-			// InfluenceRadius changes depending on the selected shape, so we need to rederive it in SetTransform before publishing if the shape changed
-			// And even if we don't need to republish, we still want to update InfluenceRadius so it's properly cached
-			if (bShapeChanged)
-			{
-				VolumeProxy->SetTransform(CurrentTransform);
-			}
-
-			if (bNeedsBoundsRepublish)
-			{
-				RefreshReflectionCaptureBounds(VolumeProxy, CurrentTransform, RHICmdList);
-			}
 		}
 	});
 }
@@ -395,16 +358,7 @@ void FReflectionEnvironmentSceneExtension::ActivateRuntimeReflectionCapture(UAmb
 			return;
 		}
 
-		ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
-		const int32 PackedIndex = ReflectionSceneData.RegisteredReflectionCaptures.Add(VolumeProxy);
-
-		VolumeProxy->PackedIndex = PackedIndex;
-		ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.Add(FSphere(VolumeProxy->Position.GetVector3d(), VolumeProxy->InfluenceRadius));
-
-		if (Scene.GetFeatureLevel() <= ERHIFeatureLevel::ES3_1)
-		{
-			VolumeProxy->UpdateMobileUniformBuffer(RHICmdList);
-		}
+		RegisterRuntimeReflectionCapture(VolumeProxy, RHICmdList);
 
 		// Suppress shading until the timesliced capture has produced a full cubemap. A reactivated volume
 		// re-allocates a slot and re-renders, so any prior bRenderedForShading state must not leak through the fade-in.
@@ -413,8 +367,6 @@ void FReflectionEnvironmentSceneExtension::ActivateRuntimeReflectionCapture(UAmb
 			State->bRenderedForShading = false;
 			ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
 		}
-
-		checkSlow(ReflectionSceneData.RegisteredReflectionCaptures.Num() == ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.Num());
 	});
 }
 
@@ -442,66 +394,8 @@ void FReflectionEnvironmentSceneExtension::DeactivateRuntimeReflectionCapture(UA
 	ENQUEUE_RENDER_COMMAND(FDeactivateRuntimeReflectionCaptureCommand)(
 		[this, VolumeProxy, Id = Component->CaptureRecord.Id](FRHICommandListBase&)
 	{
-		// Free any in-flight refresh blend owned by this volume so its reserved slot becomes available again.
-		for (FReflectionEnvironmentSceneData::FSmoothBlendEntry& Entry : ReflectionSceneData.RuntimeSmoothBlendSlots)
-		{
-			if (Entry.OwnerId == Id)
-			{
-				Entry = {};
-			}
-		}
-
-		// Release the cubemap slot and shading state this volume owns, mirroring the baked ReleaseReflectionCubemap.
-		if (const FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(Id))
-		{
-			bool bReleaseSlot = true;
-
-			// A shared slot is only released with its last member.
-			if (FReflectionEnvironmentSceneData::FSharedCubemapSlot* SharedSlot = !State->SharedCubemapHash.IsZero() ? ReflectionSceneData.SharedCubemapSlots.Find(State->SharedCubemapHash) : nullptr)
-			{
-				SharedSlot->Members.RemoveSingleSwap(Id);
-
-				bReleaseSlot = SharedSlot->Members.IsEmpty();
-				if (bReleaseSlot)
-				{
-					ReflectionSceneData.SharedCubemapSlots.Remove(State->SharedCubemapHash);
-				}
-			}
-
-			if (bReleaseSlot && ReflectionSceneData.CubemapArraySlotsUsed.IsValidIndex(State->CubemapIndex))
-			{
-				ReflectionSceneData.CubemapArraySlotsUsed[State->CubemapIndex] = false;
-			}
-
-			ReflectionSceneData.AllocatedAmbientLightingVolumeState.Remove(Id);
-			ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
-		}
-
-		if (ShouldCacheReflectionCaptures())
-		{
-			RemoveCachedReflectionCaptureFromAllPrimitives(VolumeProxy);
-		}
-
-		// Remove the capture from registered reflection captures and condense the array.
-		if (!ReflectionSceneData.RegisteredReflectionCaptures.IsValidIndex(VolumeProxy->PackedIndex))
-		{
-			return;
-		}
-
-		ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
-
-		const int32 CaptureIndex = VolumeProxy->PackedIndex;
-		ReflectionSceneData.RegisteredReflectionCaptures.RemoveAtSwap(CaptureIndex);
-		ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.RemoveAtSwap(CaptureIndex);
-		VolumeProxy->PackedIndex = INDEX_NONE;
-
-		if (ReflectionSceneData.RegisteredReflectionCaptures.IsValidIndex(CaptureIndex))
-		{
-			FReflectionCaptureProxyBase* OtherCapture = ReflectionSceneData.RegisteredReflectionCaptures[CaptureIndex];
-			OtherCapture->PackedIndex = CaptureIndex;
-		}
-
-		checkSlow(ReflectionSceneData.RegisteredReflectionCaptures.Num() == ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.Num());
+		ReleaseRuntimeCaptureState(Id);
+		UnregisterRuntimeReflectionCapture(VolumeProxy);
 	});
 }
 
@@ -530,6 +424,138 @@ void FReflectionEnvironmentSceneExtension::RemoveAmbientLightingVolume(FAmbientL
 
 		delete VolumeProxy;
 	});
+}
+
+void FReflectionEnvironmentSceneExtension::RegisterRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy, FRHICommandListBase& RHICmdList)
+{
+	check(VolumeProxy->PackedIndex == INDEX_NONE);
+
+	ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
+	const int32 PackedIndex = ReflectionSceneData.RegisteredReflectionCaptures.Add(VolumeProxy);
+
+	VolumeProxy->PackedIndex = PackedIndex;
+	ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.Add(FSphere(VolumeProxy->Position.GetVector3d(), VolumeProxy->InfluenceRadius));
+
+	if (Scene.GetFeatureLevel() <= ERHIFeatureLevel::ES3_1)
+	{
+		VolumeProxy->UpdateMobileUniformBuffer(RHICmdList);
+	}
+
+	checkSlow(ReflectionSceneData.RegisteredReflectionCaptures.Num() == ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.Num());
+}
+
+void FReflectionEnvironmentSceneExtension::UnregisterRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy)
+{
+	if (ShouldCacheReflectionCaptures())
+	{
+		RemoveCachedReflectionCaptureFromAllPrimitives(VolumeProxy);
+	}
+
+	// Remove the capture from registered reflection captures and condense the array.
+	if (!ReflectionSceneData.RegisteredReflectionCaptures.IsValidIndex(VolumeProxy->PackedIndex))
+	{
+		return;
+	}
+
+	ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
+
+	const int32 CaptureIndex = VolumeProxy->PackedIndex;
+	ReflectionSceneData.RegisteredReflectionCaptures.RemoveAtSwap(CaptureIndex);
+	ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.RemoveAtSwap(CaptureIndex);
+	VolumeProxy->PackedIndex = INDEX_NONE;
+
+	if (ReflectionSceneData.RegisteredReflectionCaptures.IsValidIndex(CaptureIndex))
+	{
+		FReflectionCaptureProxyBase* OtherCapture = ReflectionSceneData.RegisteredReflectionCaptures[CaptureIndex];
+		OtherCapture->PackedIndex = CaptureIndex;
+	}
+
+	checkSlow(ReflectionSceneData.RegisteredReflectionCaptures.Num() == ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.Num());
+}
+
+void FReflectionEnvironmentSceneExtension::ReleaseRuntimeCaptureState(FAmbientLightingVolumeCaptureId Id)
+{
+	// Free any in-flight refresh blend owned by this volume so its reserved slot becomes available again.
+	for (FReflectionEnvironmentSceneData::FSmoothBlendEntry& Entry : ReflectionSceneData.RuntimeSmoothBlendSlots)
+	{
+		if (Entry.OwnerId == Id)
+		{
+			Entry = {};
+		}
+	}
+
+	// Release the cubemap slot and shading state this volume owns, mirroring the baked ReleaseReflectionCubemap.
+	if (const FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(Id))
+	{
+		bool bReleaseSlot = true;
+
+		// A shared slot is only released with its last member.
+		if (FReflectionEnvironmentSceneData::FSharedCubemapSlot* SharedSlot = !State->SharedCubemapHash.IsZero() ? ReflectionSceneData.SharedCubemapSlots.Find(State->SharedCubemapHash) : nullptr)
+		{
+			SharedSlot->Members.RemoveSingleSwap(Id);
+
+			bReleaseSlot = SharedSlot->Members.IsEmpty();
+			if (bReleaseSlot)
+			{
+				ReflectionSceneData.SharedCubemapSlots.Remove(State->SharedCubemapHash);
+			}
+		}
+
+		if (bReleaseSlot && ReflectionSceneData.CubemapArraySlotsUsed.IsValidIndex(State->CubemapIndex))
+		{
+			ReflectionSceneData.CubemapArraySlotsUsed[State->CubemapIndex] = false;
+		}
+
+		ReflectionSceneData.AllocatedAmbientLightingVolumeState.Remove(Id);
+		ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
+	}
+}
+
+void FReflectionEnvironmentSceneExtension::ApplyAmbientLightingVolumeTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform, FRHICommandListBase& RHICmdList)
+{
+	// FAmbientLightingVolumeSceneProxy::SetTransform derives InfluenceRadius from scale internally, so unlike the
+	// baked path there is no radius to assign here.
+	VolumeProxy->SetTransform(Transform);
+
+	// No registry slot means nothing to republish, see ApplyAmbientLightingVolumeData
+	if (VolumeProxy->PackedIndex != INDEX_NONE)
+	{
+		RefreshReflectionCaptureBounds(VolumeProxy, Transform, RHICmdList);
+	}
+}
+
+void FReflectionEnvironmentSceneExtension::ApplyAmbientLightingVolumeData(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FAmbientLightingVolumeRenderData& NewData, FRHICommandListBase& RHICmdList)
+{
+	const bool bShapeChanged = VolumeProxy->VolumeShape != NewData.VolumeShape;
+	const bool bTransitionDistanceChanged = VolumeProxy->SoftTransitionDistance != NewData.SoftTransitionDistance;
+	const bool bCullDistanceChanged = VolumeProxy->CullDistance != NewData.CullDistance || VolumeProxy->CullDistanceFadeRange != NewData.CullDistanceFadeRange;
+
+	VolumeProxy->ApplyRenderData(NewData);
+
+	// The cull distance is send into reflection capture uniform buffer along with the bounds.
+	const bool bNeedsReflectionRegistryRefresh = bShapeChanged || bTransitionDistanceChanged || bCullDistanceChanged;
+
+	// A tint-only volume, one disabled by r.AmbientLightingVolume.AllowSceneCapture, or one the budget loop
+	// deactivated has no registry slot, so there is nothing to republish there and the refresh would only cost a
+	// needless uniform buffer rebuild.
+	const bool bNeedsBoundsRepublish = bNeedsReflectionRegistryRefresh && VolumeProxy->PackedIndex != INDEX_NONE;
+
+	if (bShapeChanged || bNeedsBoundsRepublish)
+	{
+		const FMatrix CurrentTransform = VolumeProxy->VolumeTransform.ToMatrixWithScale();
+
+		// InfluenceRadius changes depending on the selected shape, so we need to rederive it in SetTransform before publishing if the shape changed
+		// And even if we don't need to republish, we still want to update InfluenceRadius so it's properly cached
+		if (bShapeChanged)
+		{
+			VolumeProxy->SetTransform(CurrentTransform);
+		}
+
+		if (bNeedsBoundsRepublish)
+		{
+			RefreshReflectionCaptureBounds(VolumeProxy, CurrentTransform, RHICmdList);
+		}
+	}
 }
 
 
