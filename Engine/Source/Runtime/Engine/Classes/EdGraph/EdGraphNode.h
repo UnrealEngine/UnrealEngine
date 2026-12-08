@@ -530,6 +530,9 @@ public:
 	/** Whether or not this node should be given the chance to override pin names.  If this returns true, then GetPinNameOverride() will be called for each pin, each frame */
 	virtual bool ShouldOverridePinNames() const { return false; }
 
+	/** Whether or not this node should be given the chance to override a specific pin name.  If this returns true, then GetPinNameOverride() will be called for this specific pin, each frame */
+	virtual bool ShouldOverridePinName(const UEdGraphPin& Pin) const { return ShouldOverridePinNames(); }
+
 	/** Whether or not struct pins belonging to this node should be allowed to be split or not. */
 	virtual bool CanSplitPin(const UEdGraphPin* Pin) const { return false; }
 

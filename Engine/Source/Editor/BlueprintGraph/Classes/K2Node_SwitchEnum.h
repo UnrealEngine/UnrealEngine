@@ -49,6 +49,8 @@ class UK2Node_SwitchEnum : public UK2Node_Switch, public INodeDependingOnEnumInt
 	// End of INodeDependingOnEnumInterface
 
 	// UEdGraphNode interface
+	virtual bool ShouldOverridePinName(const UEdGraphPin& Pin) const override;
+	virtual FText GetPinNameOverride(const UEdGraphPin& Pin) const override;
 	virtual FText GetTooltipText() const override;
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual void AddPinSearchMetaDataInfo(const UEdGraphPin* Pin, TArray<struct FSearchTagDataPair>& OutTaggedMetaData) const override;

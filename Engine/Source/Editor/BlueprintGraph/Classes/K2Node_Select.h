@@ -70,6 +70,8 @@ public:
 
 	//~ Begin UEdGraphNode Interface
 	virtual void AllocateDefaultPins() override;
+	virtual bool ShouldOverridePinName(const UEdGraphPin& Pin) const override;
+	virtual FText GetPinNameOverride(const UEdGraphPin& Pin) const override;
 	virtual FText GetTooltipText() const override;
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual void NodeConnectionListChanged() override;

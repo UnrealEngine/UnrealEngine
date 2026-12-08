@@ -248,7 +248,9 @@ void UK2Node_Select::AllocateDefaultPins()
 			}
 			else if (Idx < EnumEntryFriendlyNames.Num())
 			{
-				NewPin->PinFriendlyName = EnumEntryFriendlyNames[Idx];
+				// Fallback for when GetPinNameOverride cannot resolve the pin (orphaned pin, node not reconstructed).
+				// Culture invariant so that saving does not give the enum text a new key.
+				NewPin->PinFriendlyName = FText::AsCultureInvariant(EnumEntryFriendlyNames[Idx].BuildSourceString());
 			}
 		}
 	}
@@ -285,6 +287,17 @@ void UK2Node_Select::AutowireNewNode(UEdGraphPin* FromPin)
 
 	// No connection made, just use default autowire logic:
 	Super::AutowireNewNode(FromPin);
+}
+
+bool UK2Node_Select::ShouldOverridePinName(const UEdGraphPin& Pin) const
+{
+	return Enum && Pin.Direction == EGPD_Input && Pin.ParentPin == nullptr && EnumEntryFriendlyNames.IsValidIndex(EnumEntries.IndexOfByKey(Pin.PinName));
+}
+
+FText UK2Node_Select::GetPinNameOverride(const UEdGraphPin& Pin) const
+{
+	const int32 EntryIndex = EnumEntries.IndexOfByKey(Pin.PinName);
+	return EnumEntryFriendlyNames.IsValidIndex(EntryIndex) ? UEdGraphSchema::GetDisplayNameForPinFriendlyName(EnumEntryFriendlyNames[EntryIndex]) : FText::GetEmpty();
 }
 
 FText UK2Node_Select::GetTooltipText() const

@@ -3175,7 +3175,7 @@ FText UEdGraphSchema_K2::GetPinDisplayName(const UEdGraphPin* Pin) const
 	if (Pin)
 	{
 		UEdGraphNode* Node = Pin->GetOwningNode();
-		if (Node->ShouldOverridePinNames())
+		if (Node->ShouldOverridePinName(*Pin))
 		{
 			DisplayName = Node->GetPinNameOverride(*Pin);
 		}

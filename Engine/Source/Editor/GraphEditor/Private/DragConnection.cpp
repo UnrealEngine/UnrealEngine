@@ -461,7 +461,14 @@ FReply FDragConnection::DroppedOnNode(const FVector2f& ScreenPosition, const FVe
 					bHandledPinDropOnNode = true;
 
 					// Find which pin name to use and drop the pin on the node
-					const FName PinName = SourcePin->PinFriendlyName.IsEmpty()? SourcePin->PinName : *SourcePin->PinFriendlyName.ToString();
+					FText PinNameOverride;
+					const UEdGraphNode* SourceNode = SourcePin->GetOwningNodeUnchecked();
+					if (SourceNode != nullptr && SourceNode->ShouldOverridePinName(*SourcePin))
+					{
+						PinNameOverride = SourceNode->GetPinNameOverride(*SourcePin);
+					}
+					const FText& PinNameText = PinNameOverride.IsEmpty() ? SourcePin->PinFriendlyName : PinNameOverride;
+					const FName PinName = PinNameText.IsEmpty() ? SourcePin->PinName : *PinNameText.ToString();
 
 					const FScopedTransaction Transaction((SourcePin->Direction == EGPD_Output) ? NSLOCTEXT("UnrealEd", "AddInParam", "Add In Parameter" ) : NSLOCTEXT("UnrealEd", "AddOutParam", "Add Out Parameter"));
 

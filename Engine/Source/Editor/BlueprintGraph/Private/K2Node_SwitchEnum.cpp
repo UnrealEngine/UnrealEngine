@@ -95,6 +95,17 @@ FText UK2Node_SwitchEnum::GetNodeTitle(ENodeTitleType::Type TitleType) const
 	return CachedNodeTitle;
 }
 
+bool UK2Node_SwitchEnum::ShouldOverridePinName(const UEdGraphPin& Pin) const
+{
+	return Pin.Direction == EGPD_Output && Pin.PinType.PinCategory == UEdGraphSchema_K2::PC_Exec && &Pin != GetDefaultPin() && EnumFriendlyNames.IsValidIndex(EnumEntries.IndexOfByKey(Pin.PinName));
+}
+
+FText UK2Node_SwitchEnum::GetPinNameOverride(const UEdGraphPin& Pin) const
+{
+	const int32 EntryIndex = EnumEntries.IndexOfByKey(Pin.PinName);
+	return EnumFriendlyNames.IsValidIndex(EntryIndex) ? UEdGraphSchema::GetDisplayNameForPinFriendlyName(EnumFriendlyNames[EntryIndex]) : FText::GetEmpty();
+}
+
 FText UK2Node_SwitchEnum::GetTooltipText() const
 {
 	return NSLOCTEXT("K2Node", "SwitchEnum_ToolTip", "Selects an output that matches the input value");
@@ -189,7 +200,9 @@ void UK2Node_SwitchEnum::CreateCasePins()
 		UEdGraphPin* NewPin = CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Exec, EnumEntries[Index]);
 		if (EnumFriendlyNames.IsValidIndex(Index))
 		{
-			NewPin->PinFriendlyName = EnumFriendlyNames[Index];
+			// Fallback for when GetPinNameOverride cannot resolve the pin (orphaned pin, node not reconstructed).
+			// Culture invariant so that saving does not give the enum text a new key.
+			NewPin->PinFriendlyName = FText::AsCultureInvariant(EnumFriendlyNames[Index].BuildSourceString());
 		}
 		
 		if(bShouldUseAdvancedView && (Index > 2))

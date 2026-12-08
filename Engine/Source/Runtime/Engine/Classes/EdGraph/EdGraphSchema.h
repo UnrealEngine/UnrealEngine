@@ -982,6 +982,8 @@ class UEdGraphSchema : public UObject
 	/** Get the name to show in the editor */
 	ENGINE_API virtual FText GetPinDisplayName(const UEdGraphPin* Pin) const;
 
+	ENGINE_API static FText GetDisplayNameForPinFriendlyName(const FText& PinFriendlyName);
+
 	/**
 	 * Returns true if this schema is using fuzzy string matching for searches 
 	 * 

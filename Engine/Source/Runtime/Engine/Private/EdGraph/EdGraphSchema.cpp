@@ -840,16 +840,20 @@ FText UEdGraphSchema::GetPinDisplayName(const UEdGraphPin* Pin) const
 	}
 	else
 	{
-		ResultPinName = Pin->PinFriendlyName;
-
-		bool bShouldUseLocalizedNodeAndPinNames = false;
-		GConfig->GetBool(TEXT("Internationalization"), TEXT("ShouldUseLocalizedNodeAndPinNames"), bShouldUseLocalizedNodeAndPinNames, GEditorSettingsIni);
-		if (!bShouldUseLocalizedNodeAndPinNames)
-		{
-			ResultPinName = FText::FromString(ResultPinName.BuildSourceString());
-		}
+		ResultPinName = GetDisplayNameForPinFriendlyName(Pin->PinFriendlyName);
 	}
 	return ResultPinName;
+}
+
+FText UEdGraphSchema::GetDisplayNameForPinFriendlyName(const FText& PinFriendlyName)
+{
+	bool bShouldUseLocalizedNodeAndPinNames = false;
+	GConfig->GetBool(TEXT("Internationalization"), TEXT("ShouldUseLocalizedNodeAndPinNames"), bShouldUseLocalizedNodeAndPinNames, GEditorSettingsIni);
+	if (!bShouldUseLocalizedNodeAndPinNames)
+	{
+		return FText::FromString(PinFriendlyName.BuildSourceString());
+	}
+	return PinFriendlyName;
 }
 
 float UEdGraphSchema::GetActionFilteredWeight(const FEdGraphSchemaAction& InCurrentAction, const TArray<FString>& InFilterTerms, const TArray<FString>& InSanitizedFilterTerms, const TArray<UEdGraphPin*>& DraggedFromPins) const
