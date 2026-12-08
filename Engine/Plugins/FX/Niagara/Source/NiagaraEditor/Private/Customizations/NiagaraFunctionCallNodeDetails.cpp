@@ -124,6 +124,8 @@ void FNiagaraFunctionCallNodeDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 				})
 				.OnCheckStateChanged_Lambda([SwitchInput, this](const ECheckBoxState NewState)
 				{
+					FScopedTransaction ScopedTransaction(LOCTEXT("NiagaraChangePropagatedSwitch_Transaction", "Change propagated static switch value"));
+					Node->Modify();
 					if (NewState == ECheckBoxState::Unchecked)
 					{
 						Node->RemovePropagatedVariable(SwitchInput);
@@ -137,6 +139,7 @@ void FNiagaraFunctionCallNodeDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 						CopyMetadataFromCalledGraph(SwitchInput);
 					}
 					Node->RefreshFromExternalChanges();
+					Node->MarkNodeRequiresSynchronization(__FUNCTION__, true);
 					Node->GetGraph()->NotifyGraphChanged();
 				})
 			]
@@ -150,11 +153,14 @@ void FNiagaraFunctionCallNodeDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 				.OnTextCommitted_Lambda([SwitchInput, this](const FText& NewText, ETextCommit::Type CommitType)
 				{
 					FNiagaraPropagatedVariable* Propagated = Node->FindPropagatedVariable(SwitchInput);
-					if (Propagated)
+					if (Propagated && !Propagated->PropagatedName.Equals(NewText.ToString(), ESearchCase::CaseSensitive))
 					{
+						FScopedTransaction ScopedTransaction(LOCTEXT("NiagaraRenamePropagatedSwitch_Transaction", "Rename propagated static switch value"));
+						Node->Modify();
 						FNiagaraVariable OldVar = Propagated->ToVariable();
 						Propagated->PropagatedName = NewText.ToString();
 						CopyMetadataForNameOverride(OldVar, Propagated->ToVariable());
+						Node->MarkNodeRequiresSynchronization(__FUNCTION__, true);
 					}
 				})
 				.Text_Lambda([SwitchInput, this]()
