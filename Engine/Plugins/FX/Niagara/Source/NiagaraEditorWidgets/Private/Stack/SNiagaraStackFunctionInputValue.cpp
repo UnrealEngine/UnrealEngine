@@ -418,6 +418,12 @@ void SNiagaraStackFunctionInputValue::Tick(const FGeometry& AllottedGeometry, co
 
 TSharedRef<SWidget> SNiagaraStackFunctionInputValue::ConstructValueWidgets()
 {
+	// A parameter editor replaced mid edit, e.g. with its color picker open, never ends the transaction it began
+	while (LocalValueChangesInProgress > 0)
+	{
+		ParameterEndValueChange();
+	}
+
 	DisplayedLocalValueStruct.Reset();
 	LocalValueStructParameterEditor.Reset();
 	LocalValueStructDetailsView.Reset();
@@ -854,12 +860,17 @@ void SNiagaraStackFunctionInputValue::OnInputValueChanged()
 
 void SNiagaraStackFunctionInputValue::ParameterBeginValueChange()
 {
+	++LocalValueChangesInProgress;
 	FunctionInput->NotifyBeginLocalValueChange();
 }
 
 void SNiagaraStackFunctionInputValue::ParameterEndValueChange()
 {
-	FunctionInput->NotifyEndLocalValueChange();
+	if (LocalValueChangesInProgress > 0)
+	{
+		--LocalValueChangesInProgress;
+		FunctionInput->NotifyEndLocalValueChange();
+	}
 }
 
 void SNiagaraStackFunctionInputValue::ParameterValueChanged(TWeakPtr<SNiagaraParameterEditor> ParameterEditor)

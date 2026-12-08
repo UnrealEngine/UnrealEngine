@@ -199,6 +199,7 @@ private:
 
 	bool bLocalValueUsesAxisDisplay = false;
 	bool bShowLocalValueAsStored = false;
+	int32 LocalValueChangesInProgress = 0;
 
 	TSharedPtr<SNiagaraMenuActionSelector> ActionSelector;
 	TSharedPtr<SNiagaraFilterBox> FilterBox;
