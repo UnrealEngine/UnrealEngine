@@ -3,20 +3,18 @@
 #pragma once
 
 #include "UAF/AnimOpCore/UAFAnimOp.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
 
 #include "UAFPushPoseFromVariableAnimOp.generated.h"
 
 #define UE_API UAFANIMNODE_API
 
-struct FAnimNextGraphLODPose;
-
 namespace UE::UAF
 {
-	class FPoseValueBundleSnapshot;
-
-	// Pushes a pose held by a graph variable onto the eval stack. 
-	// The pose is resolved during PreUpdate of the node because variable access is unavailable during evaluation.
-	// A snapshot is pushed by reference, a legacy LOD pose is converted into an owned bundle, and no cached pose pushes an empty bundle (reference pose).
+	// Pushes a pose held by a graph variable onto the eval stack.
+	// The node resolves the variable during PreUpdate because variable access is unavailable during evaluation.
+	// The value is read during evaluation, so a pose written to the variable earlier in the same pass is pushed.
+	// A snapshot is pushed by reference, a legacy LOD pose is converted into an owned bundle, and no pose pushes an empty bundle (reference pose).
 	// Neither path performs any retargeting, if retargeting may be required use UseExternalPoseAnimOp.
 	USTRUCT()
 	struct FUAFPushPoseFromVariableAnimOp : public FUAFAnimOp
@@ -27,22 +25,17 @@ namespace UE::UAF
 		UE_API FUAFPushPoseFromVariableAnimOp();
 
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
-		
-		// Sets the pose snapshot we want to push onto the eval stack
-		// Non-owning, the owner keeps the snapshot alive for the whole evaluation cycle.
-		UE_API void SetCachedPoseSnapshot(const FPoseValueBundleSnapshot* InPoseSnapshot);
 
-		// Sets the LOD Pose we want to push onto the eval stack.
-		// The pose is expected to be authored on the skeleton being evaluated, so it is converted without retargeting.
-		// Non-owning, the owner keeps it alive for the whole evaluation cycle.
-		UE_API void SetCachedLODPose(const FAnimNextGraphLODPose* InLODPose);
-		
-		// Clears any cached pose pointers.
-		UE_API void ClearCachedPose();
+		// Sets the variable whose pose is pushed, or nullptr to push the reference pose.
+		// Non-owning, the owner keeps the variable alive for the whole evaluation cycle.
+		UE_API void SetPoseVariable(const FUAFValueBundle* InPoseVariable);
 
 	private:
-		const FPoseValueBundleSnapshot* CachedPoseSnapshot = nullptr;
-		const FAnimNextGraphLODPose* CachedLODPose = nullptr;
+		const FUAFValueBundle* PoseVariable = nullptr;
+
+		// Holds a share of the bundle implementation that the pushed pose points into.
+		// A writer overriding the variable later in the pass would otherwise drop the last reference and destroy the pushed pose.
+		FUAFValueBundle PinnedValue;
 	};
 }
 
