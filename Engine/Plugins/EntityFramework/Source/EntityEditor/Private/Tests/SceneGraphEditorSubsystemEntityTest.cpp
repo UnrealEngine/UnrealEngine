@@ -893,6 +893,46 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				ChildTransformAfter.GetScale3D().Equals(ChildWorldTransform.GetScale3D()));
 		});
 
+		It(TEXT("Creates, then moves an entity under a parent with local transforms"), [this]()
+		{
+			UBaseEntity* Parent = CreateScratchEntity();
+			// Deleting the parent also deletes the child.
+			ON_SCOPE_EXIT
+			{
+				DeleteScratchEntity(Parent);
+			};
+			ExpectNoException();
+			if (!Parent)
+			{
+				return;
+			}
+
+			// Rotated and scaled, so a transform applied in world space lands somewhere else.
+			const FTransform ParentTransform(FRotator(0.f, 90.f, 0.f), FVector(1000.f, 2000.f, 300.f), FVector(2.f));
+			const FTransform CreatedLocalTransform(FRotator(0.f, 45.f, 0.f), FVector(100.f, 0.f, 50.f), FVector(0.5f));
+			const FTransform MovedLocalTransform(FRotator(0.f, -30.f, 0.f), FVector(0.f, 200.f, 0.f), FVector(3.f));
+			FTransform CreatedLocalAfter;
+			FTransform CreatedWorldAfter;
+			FTransform MovedLocalAfter;
+			FTransform MovedWorldAfter;
+			RaisedErrors->CaptureErrorsIn([this, Parent, &ParentTransform, &CreatedLocalTransform, &MovedLocalTransform, &CreatedLocalAfter, &CreatedWorldAfter, &MovedLocalAfter, &MovedWorldAfter]()
+			{
+				Subsystem->SetEntityTransform(Parent, ParentTransform);
+				const FSceneGraphEntityInfo Child = Subsystem->CreateEntity(
+					verse::entity::StaticClass(), CreatedLocalTransform, TEXT("ToolsetPropTestChild"), Parent, /*bWorldSpace=*/ false);
+				CreatedLocalAfter = Subsystem->GetEntityTransform(Child.Entity, /*bWorldSpace=*/ false);
+				CreatedWorldAfter = Subsystem->GetEntityTransform(Child.Entity);
+				Subsystem->SetEntityTransform(Child.Entity, MovedLocalTransform, /*bWorldSpace=*/ false);
+				MovedLocalAfter = Subsystem->GetEntityTransform(Child.Entity, /*bWorldSpace=*/ false);
+				MovedWorldAfter = Subsystem->GetEntityTransform(Child.Entity);
+			});
+			ExpectNoException();
+			TestTrue(TEXT("The created local transform is the one asked for"), CreatedLocalAfter.Equals(CreatedLocalTransform));
+			TestTrue(TEXT("The created world transform is the local one under the parent"), CreatedWorldAfter.Equals(CreatedLocalTransform * ParentTransform));
+			TestTrue(TEXT("The moved local transform is the one asked for"), MovedLocalAfter.Equals(MovedLocalTransform));
+			TestTrue(TEXT("The moved world transform is the local one under the parent"), MovedWorldAfter.Equals(MovedLocalTransform * ParentTransform));
+		});
+
 		It(TEXT("Makes a legal Verse identifier from a requested name that is not one"), [this]()
 		{
 			FSceneGraphEntityInfo Created;

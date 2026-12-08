@@ -35,7 +35,7 @@ Every entity or prefab argument is a handle; `ListEntities`, `DescribeWorld` (wh
 | `GetEntityTags` | The Verse tags stored on the entity, without the ancestors they imply. |
 | `ListEntityClasses` | Concrete `verse::entity` subclasses the editor offers, loaded classes and unloaded prefab classes together, capped by `MaxResults` with the pre-cap count. `AssetRegistryLoading` in `CoverageGaps` while the asset registry scans. |
 | `ListComponentClasses` | Same for `verse::component` subclasses. A mesh asset's component is the class Verse generates for that asset, found by the asset's name. |
-| `GetEntityTransform` | The entity's world transform, or its transform relative to the prefab root inside a prefab. An entity without a transform component reports its parent's. |
+| `GetEntityTransform` | The entity's world transform, or its transform relative to the prefab root inside a prefab. An entity without a transform component reports its parent's. `bWorldSpace=false` returns the transform relative to the parent entity. |
 | `GetSelectedEntities` | The entities and entity components selected in the level editor, or in the editor `Asset` is open in. Selected actors are left out, `EditorAppToolset.GetSelectedActors` reads those. Raises when `Asset` is not open in an editor, or when that editor does not show entities. |
 | `ListPrefabs` | Entity prefab assets in the asset registry, unsaved ones included, without loading them. Assets rather than placeable classes: a cooked plugin's prefabs exist only as generated classes, so they appear in `ListEntityClasses` and not here. |
 | `GetPrefab` | A prefab asset's handles: its root entity (the contents), generated class and parent class. |
@@ -56,13 +56,13 @@ Every write transacts and participates in undo, except `CreatePrefab`, `CreatePr
 
 | Tool | Effect and refusals |
 | --- | --- |
-| `CreateEntity` | Creates an entity of a class the editor offers at a world transform, at the persistent level root or under a parent. A parent is required inside a prefab, where the transform is relative to the prefab root and the name is a prefix. |
+| `CreateEntity` | Creates an entity of a class the editor offers at a world transform, at the persistent level root or under a parent. A parent is required inside a prefab, where the transform is relative to the prefab root and the name is a prefix. `bWorldSpace=false` reads the transform as relative to the parent, or to the entity's origin when its transform component has one. |
 | `AddComponent` | Attaches a component class the editor offers. One component per type; raises when one already exists. |
 | `DeleteEntity` | Destroys the entity with its children and components. Engine-owned roots, a prefab's own root and entities inherited from a prefab instance are refused. |
 | `RemoveComponent` | Removes the component of the given class from the entity. |
 | `AddEntityTags` | Adds Verse tags from `VerseTagsEditorSubsystem.ListTags`, creating the tag component if needed. Abstract tags are refused; tags already held are skipped. Stored ancestors are kept, as the entity tag picker does, where `AddActorTags` replaces them. |
 | `RemoveEntityTags` | Removes held Verse tags and their descendants, then re-adds a parent no remaining tag implies, as the tag picker does. |
-| `SetEntityTransform` | Sets the world transform, or the prefab-relative one inside a prefab, adding a transform component when the entity has none. |
+| `SetEntityTransform` | Sets the world transform, or the prefab-relative one inside a prefab, adding a transform component when the entity has none. `bWorldSpace=false` sets the transform relative to the parent entity. |
 | `ReparentEntity` | Moves the entity under a new parent keeping identity and world transform; no parent means the hierarchy root. Same refusals as `DeleteEntity`, plus the prefab editor's drop rules. |
 | `RenameEntity` | Renames the outliner label and keeps the entity's uniquifying suffix. Validates the name the way the rename widget does. |
 | `SelectEntities` | Replaces the selection of the level editor, selected actors included, or of the editor `Asset` is open in, with the given entities and entity components. An empty array clears it. An object of another type, or one outside the world that editor shows such as a prefab's contents for the level editor, raises and leaves the selection as it was. |

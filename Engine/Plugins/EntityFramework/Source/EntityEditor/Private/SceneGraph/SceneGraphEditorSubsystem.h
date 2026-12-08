@@ -154,6 +154,8 @@ public:
 	 *        Outside a prefab, a number is appended when a sibling already shows the name (Door, then Door2).
 	 * @param ParentEntity The entity to create under; omit to create at the persistent level's root.
 	 *        Required to create inside a prefab, which has no level to fall back on.
+	 * @param bWorldSpace False reads Transform as relative to ParentEntity instead, or to the entity's origin
+	 *        when its transform component has one.
 	 * @return The created entity.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
@@ -161,7 +163,8 @@ public:
 		TSubclassOf<UBaseEntity> EntityClass,
 		const FTransform& Transform,
 		const FString& Name = TEXT(""),
-		UBaseEntity* ParentEntity = nullptr);
+		UBaseEntity* ParentEntity = nullptr,
+		bool bWorldSpace = true);
 
 	/**
 	 * Attach a component to a Verse entity.
@@ -229,11 +232,13 @@ public:
 	 * Get a Verse entity's world transform.
 	 *
 	 * @param Entity The target entity. An entity with no transform component reports its parent's world transform.
+	 * @param bWorldSpace False returns the transform relative to the parent entity instead, or to the entity's origin
+	 *        when its transform component has one. Identity when the entity has no transform component.
 	 * @return The entity's world-space transform, or its transform relative to the prefab root when
 	 *         the entity belongs to a prefab.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	FTransform GetEntityTransform(UBaseEntity* Entity) const;
+	FTransform GetEntityTransform(UBaseEntity* Entity, bool bWorldSpace = true) const;
 
 	/**
 	 * Get the axis-aligned bounds of a Verse entity from every component of it that reports bounds, and from its descendants' when asked.
@@ -254,9 +259,11 @@ public:
 	 * @param Entity The target entity.
 	 * @param Transform The new world-space transform, or relative to the prefab root when the entity
 	 *        belongs to a prefab.
+	 * @param bWorldSpace False reads Transform as relative to the parent entity instead, or to the entity's origin
+	 *        when its transform component has one.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
-	void SetEntityTransform(UBaseEntity* Entity, const FTransform& Transform);
+	void SetEntityTransform(UBaseEntity* Entity, const FTransform& Transform, bool bWorldSpace = true);
 
 	/**
 	 * Move a Verse entity under a different parent, keeping its identity and world transform.

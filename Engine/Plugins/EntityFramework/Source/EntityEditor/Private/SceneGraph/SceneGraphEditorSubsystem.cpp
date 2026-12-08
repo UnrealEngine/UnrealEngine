@@ -321,7 +321,8 @@ FSceneGraphEntityInfo USceneGraphEditorSubsystem::CreateEntity(
 	TSubclassOf<UBaseEntity> EntityClass,
 	const FTransform& Transform,
 	const FString& Name,
-	UBaseEntity* ParentEntity)
+	UBaseEntity* ParentEntity,
+	bool bWorldSpace)
 {
 	using namespace UE::SceneGraphScripting;
 
@@ -377,12 +378,19 @@ FSceneGraphEntityInfo USceneGraphEditorSubsystem::CreateEntity(
 	FScopedTransaction Transaction(LOCTEXT("CreateEntity", "Create Entity"));
 	// A prefab template belongs to no level, and the level-based create path resolves the parent's level unconditionally.
 	// Build the child directly under the template parent instead. Name is a prefix here (the engine uniquifies it).
-	// The transform is applied globally, which inside a template means relative to the prefab root.
+	// A global transform inside a template means relative to the prefab root.
 	if (Parent && IsVersePrefabTemplate(Parent))
 	{
 		const TNotNull<verse::entity*> NewTemplateEntity = UE::SceneGraphAPI::CreateEntity(
 			TNotNull<verse::entity*>(Parent), VerseEntityClass, FName(*Name));
-		UE::SceneGraphAPI::SetGlobalFTransform(NewTemplateEntity, Transform);
+		if (bWorldSpace)
+		{
+			UE::SceneGraphAPI::SetGlobalFTransform(NewTemplateEntity, Transform);
+		}
+		else
+		{
+			UE::SceneGraphAPI::SetLocalFTransform(NewTemplateEntity, Transform);
+		}
 		return MakeEntityInfo(NewTemplateEntity);
 	}
 
@@ -390,7 +398,7 @@ FSceneGraphEntityInfo USceneGraphEditorSubsystem::CreateEntity(
 		? UE::SceneGraphUtil::FCreateEntityParams(TNotNull<verse::entity*>(Parent), VerseEntityClass)
 		: UE::SceneGraphUtil::FCreateEntityParams(Level, VerseEntityClass);
 	// The engine applies the initial transform relative to the parent, so convert it as SetGlobalFTransform does.
-	const FTransform InitialTransform = Parent
+	const FTransform InitialTransform = (Parent && bWorldSpace)
 		? Transform.GetRelativeTransform(UE::SceneGraphAPI::GetGlobalFTransform(TNotNull<const verse::entity*>(Parent)))
 		: Transform;
 	Params.SetInitialTransform(InitialTransform).SetEntityName(FName(*Name));
@@ -706,14 +714,16 @@ TArray<FString> USceneGraphEditorSubsystem::RemoveEntityTags(UBaseEntity* Entity
 	return GetStoredTagPaths(TagHolder);
 }
 
-FTransform USceneGraphEditorSubsystem::GetEntityTransform(UBaseEntity* Entity) const
+FTransform USceneGraphEditorSubsystem::GetEntityTransform(UBaseEntity* Entity, bool bWorldSpace) const
 {
 	verse::entity* VerseEntity = UE::SceneGraphScripting::ResolveEditableEntity(Entity);
 	if (!VerseEntity)
 	{
 		return FTransform::Identity;
 	}
-	return UE::SceneGraphAPI::GetGlobalFTransform(TNotNull<const verse::entity*>(VerseEntity));
+	return bWorldSpace
+		? UE::SceneGraphAPI::GetGlobalFTransform(TNotNull<const verse::entity*>(VerseEntity))
+		: UE::SceneGraphAPI::GetLocalFTransform(TNotNull<const verse::entity*>(VerseEntity));
 }
 
 FSceneGraphEntityBounds USceneGraphEditorSubsystem::GetEntityBounds(UBaseEntity* Entity, bool bIncludeDescendants,
@@ -746,7 +756,7 @@ FSceneGraphEntityBounds USceneGraphEditorSubsystem::GetEntityBounds(UBaseEntity*
 	return Out;
 }
 
-void USceneGraphEditorSubsystem::SetEntityTransform(UBaseEntity* Entity, const FTransform& Transform)
+void USceneGraphEditorSubsystem::SetEntityTransform(UBaseEntity* Entity, const FTransform& Transform, bool bWorldSpace)
 {
 	verse::entity* VerseEntity = UE::SceneGraphScripting::ResolveEditableEntity(Entity);
 	if (!VerseEntity)
@@ -755,8 +765,15 @@ void USceneGraphEditorSubsystem::SetEntityTransform(UBaseEntity* Entity, const F
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("SetEntityTransform", "Set Entity Transform"));
-	// Obtains-or-creates the transform component, converts world to local, notifies, propagates to children.
-	UE::SceneGraphAPI::SetGlobalFTransform(TNotNull<verse::entity*>(VerseEntity), Transform);
+	// Both obtain or create the transform component, notify and propagate to children.
+	if (bWorldSpace)
+	{
+		UE::SceneGraphAPI::SetGlobalFTransform(TNotNull<verse::entity*>(VerseEntity), Transform);
+	}
+	else
+	{
+		UE::SceneGraphAPI::SetLocalFTransform(TNotNull<verse::entity*>(VerseEntity), Transform);
+	}
 }
 
 FSceneGraphEntityInfo USceneGraphEditorSubsystem::ReparentEntity(UBaseEntity* Entity, UBaseEntity* NewParent)
