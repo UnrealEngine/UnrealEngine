@@ -31,6 +31,22 @@ const RETRY_ERROR_MESSAGES = [
 	'socket: Broken pipe'
 ]
 
+// p4d refuses a command at server.maxcommands before running it, so any command can be run again
+const SERVER_BUSY_MESSAGE = 'Request refused: this server is configured to run a maximum of'
+const SERVER_BUSY_HOLD_MS = 10 * 60 * 1000
+
+// How long to wait before running a refused command again, or null to give up: doubling from 5 seconds to a
+// minute, spread by up to half either way so held commands don't all come back at once. The hold is
+// SERVER_BUSY_HOLD_MS, or the command's time limit if shorter.
+export function serverBusyRetryDelayMs(output: string, attempt: number, heldMs: number, timeoutMs?: number, random = Math.random) {
+	const holdMs = timeoutMs ? Math.min(timeoutMs, SERVER_BUSY_HOLD_MS) : SERVER_BUSY_HOLD_MS
+	if (output.indexOf(SERVER_BUSY_MESSAGE) < 0 || heldMs >= holdMs) {
+		return null
+	}
+	const delay = Math.min(5000 * 2 ** attempt, 60 * 1000) * (0.5 + random())
+	return Math.min(delay, holdMs - heldMs)
+}
+
 const INTEGRATION_FAILURE_REGEXES: [RegExp, string][] = [
 	[/^(.*[\\\/])(.*) - can't \w+ exclusive file already opened/, 'partial_integrate'],
 	[/Move\/delete\(s\) must be integrated along with matching move\/add\(s\)/, 'split_move'],
@@ -2920,13 +2936,32 @@ export class PerforceContext {
 			}
 		}
 
-		// A connection reset is run again with the CLI, up to retries times
-		const retryOrRethrow = (retries: number) => (reason: any): Promise<string> => {
+		// A connection reset is run again with the CLI, up to retries times. A command the server refused for being
+		// at its command limit waits and runs again with the CLI, for up to SERVER_BUSY_HOLD_MS or the time limit,
+		// unless the caller asked for no retries. Only p4's output is checked, as stdin may quote anything.
+		let busyAttempts = 0
+		let busySince = 0
+		const holdWhenBusy = !optsIn || optsIn.numRetries !== 0
+		const retryOrRethrow = (retries: number) => async (reason: any): Promise<string> => {
 			if (!isExecP4Error(reason)) {
 				logger.printException(reason, 'Caught unknown/malformed rejection while in execP4:')
 				throw reason
 			}
 			const [err, output] = reason
+
+			const busyDelay = holdWhenBusy && typeof output === 'string'
+				? serverBusyRetryDelayMs(output, busyAttempts, busySince ? Date.now() - busySince : 0, opts.timeoutMs) : null
+			if (busyDelay !== null) {
+				busySince = busySince || Date.now()
+				++busyAttempts
+				logger.info(`${logger.context} server refused p4 ${command} at its command limit, running it again in ${Math.round(busyDelay / 1000)}s`)
+				await new Promise(resolve => setTimeout(resolve, busyDelay))
+				pooled = false
+				if (opts.timeoutMs) {
+					options.timeout = opts.timeoutMs
+				}
+				return doExecFile(retries)
+			}
 
 			try {
 				let retry = false

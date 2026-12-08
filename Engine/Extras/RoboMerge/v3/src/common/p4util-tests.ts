@@ -2,7 +2,7 @@
 
 import { ContextualLogger } from './logger'
 import { chunkByArgLength, cleanWorkspace, clearCleanedWorkspaces, MAX_ARG_CHARS, decodeP4Path, getWorkspaceByName, isPerforceUser } from './p4util'
-import { checkTaggedResult, isExecP4Error, P4PathError, parseZTag, PerforceContext, ResolveResult } from './perforce'
+import { checkTaggedResult, isExecP4Error, P4PathError, parseZTag, PerforceContext, ResolveResult, serverBusyRetryDelayMs } from './perforce'
 import { currentCoreOp, p4ProgramArgs, runAsCoreOp, runAsRoboMerge } from './caller'
 import { CallerStats } from './caller-stats'
 
@@ -405,6 +405,22 @@ export async function runTests(parentLogger: ContextualLogger) {
 		const plainError = new Error('mkdir failed')
 		const other = await submitWith(async () => { throw plainError })
 		expect('a non-p4 failure in submit is passed on unchanged', other === plainError, other)
+	}
+
+	{
+		const busy = 'Request refused: this server is configured to run a maximum of 3500 simultaneous commands. Please try again later when the load is lower.\n'
+		const middle = () => 0.5
+		const doubling = [0, 1, 2, 3, 4, 5].map(attempt => serverBusyRetryDelayMs(busy, attempt, 0, undefined, middle))
+		expect('a command refused at the server\'s command limit runs again after 5s, doubling to a minute',
+			doubling.join() === '5000,10000,20000,40000,60000,60000', doubling)
+		const spread = [serverBusyRetryDelayMs(busy, 0, 0, undefined, () => 0), serverBusyRetryDelayMs(busy, 0, 0, undefined, () => 0.999)]
+		expect('the wait is spread by up to half either way', spread[0] === 2500 && spread[1]! > 7490 && spread[1]! < 7500, spread)
+		const lastWait = serverBusyRetryDelayMs(busy, 5, 10 * 60 * 1000 - 1000, undefined, middle)
+		expect('the wait stops at the end of the hold', lastWait === 1000, lastWait)
+		expect('a command held for 10 minutes fails', serverBusyRetryDelayMs(busy, 5, 10 * 60 * 1000, undefined, middle) === null, null)
+		const shortLimit = [serverBusyRetryDelayMs(busy, 1, 8000, 10000, middle), serverBusyRetryDelayMs(busy, 2, 10000, 10000, middle)]
+		expect('a command\'s shorter time limit ends the hold', shortLimit[0] === 2000 && shortLimit[1] === null, shortLimit)
+		expect('other errors don\'t wait', serverBusyRetryDelayMs('socket: Connection reset by peer\n', 0, 0, undefined, middle) === null, null)
 	}
 
 	if (fails === 0) {
