@@ -248,6 +248,142 @@ namespace PerfReportTool.Tests.PerfReportToolTests
 		}
 
 		[Fact]
+		public void ReadCsvMetadata_MetadataAfterStat_StillFound()
+		{
+			var rowData = new SummaryTableRowData();
+			rowData.Add(SummaryTableElement.Type.CsvStatAverage, "frametime", 16.67);
+			rowData.Add(SummaryTableElement.Type.CsvMetadata, "platform", "windows");
+
+			var metadata = rowData.ReadCsvMetadata();
+			Assert.NotNull(metadata);
+			Assert.Equal("windows", metadata.Values["platform"]);
+		}
+
+		[Fact]
+		[Trait("Category", "FileIO")]
+		public void WriteToCache_MetadataAddedAfterStats_InitialMetadataReadFindsIt()
+		{
+			var rowData = new SummaryTableRowData();
+			rowData.Add(SummaryTableElement.Type.CsvStatAverage, "frametime", 16.67);
+			rowData.Add(SummaryTableElement.Type.SummaryTableMetric, "Insights", "<a href='/x'>Insights</a>");
+			rowData.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "ordered-id");
+			rowData.Add(SummaryTableElement.Type.ToolMetadata, "framecount", 500.0);
+			rowData.Add(SummaryTableElement.Type.CsvMetadata, "platform", "windows");
+
+			string tempDir = CreateTempDir();
+			try
+			{
+				Assert.True(rowData.WriteToCache(tempDir, "ordered-id"));
+
+				var initial = SummaryTableRowData.TryReadFromCacheFile(Path.Combine(tempDir, "ordered-id.prc"), bReadJustInitialMetadata: true);
+				Assert.NotNull(initial);
+				Assert.Equal("windows", initial.ReadCsvMetadata().Values["platform"]);
+				// The initial read still stops before the stats.
+				Assert.False(initial.Contains("frametime"));
+				Assert.True(initial.Contains("framecount"));
+
+				var full = SummaryTableRowData.TryReadFromCache(tempDir, "ordered-id");
+				Assert.Equal(rowData.dict.Count, full.dict.Count);
+				Assert.Equal("<a href='/x'>Insights</a>", full.Get("insights").value);
+			}
+			finally
+			{
+				Directory.Delete(tempDir, true);
+			}
+		}
+
+		[Fact]
+		[Trait("Category", "FileIO")]
+		public void JsonRoundTrip_ThenWriteToCache_InitialMetadataReadFindsIt()
+		{
+			var rowData = new SummaryTableRowData();
+			rowData.Add(SummaryTableElement.Type.ToolMetadata, "framecount", 800.0);
+			rowData.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "json-id");
+			rowData.Add(SummaryTableElement.Type.CsvMetadata, "platform", "windows");
+			rowData.Add(SummaryTableElement.Type.CsvStatAverage, "frametime", 16.67);
+
+			// The JSON form groups entries by type in enum order, which puts CsvStatAverage first.
+			var restored = new SummaryTableRowData(rowData.ToJsonDict(bCsvMetadataOnly: false, bWriteAllElementData: true));
+
+			string tempDir = CreateTempDir();
+			try
+			{
+				Assert.True(restored.WriteToCache(tempDir, "json-id"));
+
+				var initial = SummaryTableRowData.TryReadFromCacheFile(Path.Combine(tempDir, "json-id.prc"), bReadJustInitialMetadata: true);
+				Assert.NotNull(initial);
+				var metadata = initial.ReadCsvMetadata();
+				Assert.NotNull(metadata);
+				Assert.Equal("windows", metadata.Values["platform"]);
+			}
+			finally
+			{
+				Directory.Delete(tempDir, true);
+			}
+		}
+
+		[Fact]
+		[Trait("Category", "FileIO")]
+		public void TryReadFromCacheFile_StatsBeforeMetadataOnDisk_InitialReadFallsBackToFullRead()
+		{
+			var entries = new SummaryTableRowData();
+			entries.Add(SummaryTableElement.Type.CsvStatAverage, "frametime", 16.67);
+			entries.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "misordered-id");
+			entries.Add(SummaryTableElement.Type.CsvMetadata, "platform", "windows");
+
+			string tempDir = CreateTempDir();
+			try
+			{
+				string filename = Path.Combine(tempDir, "misordered-id.prc");
+				WriteEntriesInOrder(entries, filename, tempDir);
+
+				var initial = SummaryTableRowData.TryReadFromCacheFile(filename, bReadJustInitialMetadata: true);
+				Assert.NotNull(initial);
+				var metadata = initial.ReadCsvMetadata();
+				Assert.NotNull(metadata);
+				Assert.Equal("windows", metadata.Values["platform"]);
+				Assert.Equal("misordered-id", metadata.Values["csvid"]);
+			}
+			finally
+			{
+				Directory.Delete(tempDir, true);
+			}
+		}
+
+		static string CreateTempDir()
+		{
+			string tempDir = Path.Combine(Path.GetTempPath(), "PerfReportToolTests_" + Path.GetRandomFileName());
+			Directory.CreateDirectory(tempDir);
+			return tempDir;
+		}
+
+		// Writes a PRC with entries in exactly the given order, as writers before metadata-first ordering could.
+		static void WriteEntriesInOrder(SummaryTableRowData entries, string filename, string tempDir)
+		{
+			var headerSource = new SummaryTableRowData();
+			headerSource.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "header");
+			Assert.True(headerSource.WriteToCache(tempDir, "header"));
+			byte[] header = new byte[8];
+			using (var headerStream = File.OpenRead(Path.Combine(tempDir, "header.prc")))
+			{
+				Assert.Equal(8, headerStream.Read(header, 0, 8));
+			}
+
+			using (var stream = new FileStream(filename, FileMode.Create))
+			using (var writer = new BinaryWriter(stream))
+			{
+				writer.Write(header);
+				writer.Write(entries.dict.Count);
+				foreach (var entry in entries.dict)
+				{
+					writer.Write(entry.Key);
+					entry.Value.WriteToCache(writer);
+				}
+				writer.Write("END");
+			}
+		}
+
+		[Fact]
 		public void JsonRoundTrip_PreservesData()
 		{
 			var rowData = new SummaryTableRowData();

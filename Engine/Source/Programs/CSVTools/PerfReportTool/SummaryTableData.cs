@@ -376,9 +376,9 @@ namespace PerfSummaries
 					}
 					metadata.Values.Add(entry.Key, entry.Value.value);
 				}
-				if (entry.Value.type == SummaryTableElement.Type.CsvStatAverage)
+				// Metadata values are written first so we can early out. PRCs written before that was enforced can have stats first.
+				if (entry.Value.type == SummaryTableElement.Type.CsvStatAverage && metadata != null)
 				{
-					// Metadata values appear first so we can early out
 					break;
 				}
 			}
@@ -388,6 +388,7 @@ namespace PerfSummaries
 		public static SummaryTableRowData TryReadFromCacheFile(string filename, bool bReadJustInitialMetadata = false)
 		{
 			SummaryTableRowData metaData = null;
+			bool bNeedsFullRead = false;
 			if (!File.Exists(filename))
 			{
 				return null;
@@ -409,9 +410,11 @@ namespace PerfSummaries
 							string key = reader.ReadString();
 							SummaryTableElement value = SummaryTableElement.ReadFromCache(reader);
 							// If we're just reading initial metadata then skip everything after ToolMetadata and CsvMetadata
-							if (bReadJustInitialMetadata && value.type != SummaryTableElement.Type.ToolMetadata && value.type != SummaryTableElement.Type.CsvMetadata)
+							if (bReadJustInitialMetadata && !IsInitialMetadata(value.type))
 							{
 								bEarlyOut = true;
+								// No CsvMetadata before the first other entry means an older PRC that may store its metadata later.
+								bNeedsFullRead = !metaData.dict.Values.Any(element => element.type == SummaryTableElement.Type.CsvMetadata);
 								break;
 							}
 							metaData.dict.Add(key, value);
@@ -435,6 +438,11 @@ namespace PerfSummaries
 				metaData = null;
 				Console.WriteLine("Error reading from cache file " + filename + ": " + e.Message);
 			}
+
+			if (bNeedsFullRead)
+			{
+				return TryReadFromCacheFile(filename, bReadJustInitialMetadata: false);
+			}
 			return metaData;
 		}
 
@@ -450,7 +458,14 @@ namespace PerfSummaries
 					cacheableEntries.Add(entry);
 				}
 			}
-			return cacheableEntries;
+
+			// Metadata goes first so readers can stop after it (bReadJustInitialMetadata). OrderBy is stable, so each group keeps its order.
+			return cacheableEntries.OrderBy(entry => IsInitialMetadata(entry.Value.type) ? 0 : 1).ToList();
+		}
+
+		static bool IsInitialMetadata(SummaryTableElement.Type type)
+		{
+			return type == SummaryTableElement.Type.ToolMetadata || type == SummaryTableElement.Type.CsvMetadata;
 		}
 
 		public bool WriteToCache(string summaryTableCacheDir, string csvId)
