@@ -526,12 +526,149 @@ void SBaseTimingView::Tick(const FGeometry& AllottedGeometry, const double InCur
 
 	LLM_SCOPE_BYTAG(Insights);
 
+	//////////////////////////////////////////////////
+
 	UpdateFilters();
 
 	Tooltip.SetFontScale(AllottedGeometry.Scale);
 
 	bPreventThrottling = false;
 
+	UpdateOverscroll(InDeltaTime);
+
+	const float ViewWidth = static_cast<float>(AllottedGeometry.GetLocalSize().X);
+	const float ViewHeight = static_cast<float>(AllottedGeometry.GetLocalSize().Y);
+
+	//////////////////////////////////////////////////
+	// Update viewport.
+
+	constexpr float ToolbarHeight = 32.0f;
+	constexpr float HorizontalScrollBarHeight = 12.0f;
+
+	Viewport.SetPosY(ToolbarHeight);
+	Viewport.UpdateSize(FMath::RoundToFloat(ViewWidth), FMath::RoundToFloat(ViewHeight) - Viewport.GetPosY() - HorizontalScrollBarHeight);
+
+	UpdateAutoZooming(static_cast<double>(InDeltaTime));
+
+	SnapToHorizontalScrollLimits();
+
+	//////////////////////////////////////////////////
+
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = GetAnalysisSession();
+
+	// Check the analysis session time.
+	UpdateSessionTime(Session);
+
+	UpdateAutoScroll();
+
+	UpdateAutoNavToFirstData(Session, InDeltaTime);
+
+	// Tick plugin extenders.
+	// Each extender can add/remove tracks and/or change order of tracks.
+	TickExtenders(Session, InCurrentTime, InDeltaTime);
+
+	// Animate the (vertical) layout transition (i.e. compact mode <-> normal mode).
+	Viewport.UpdateLayout();
+
+	TimeRulerTrack->SetSelection(bIsSelecting, SelectionStartTime, SelectionEndTime);
+
+	//////////////////////////////////////////////////
+
+	class FTimingTrackUpdateContext : public ITimingTrackUpdateContext
+	{
+	public:
+		explicit FTimingTrackUpdateContext(SBaseTimingView* InTimingView, const FGeometry& InGeometry, double InCurrentTime, float InDeltaTime)
+			: TimingView(InTimingView)
+			, Geometry(InGeometry)
+			, CurrentTime(InCurrentTime)
+			, DeltaTime(InDeltaTime)
+		{}
+
+		virtual const FGeometry& GetGeometry() const override { return Geometry; }
+		virtual const FTimingTrackViewport& GetViewport() const override { return TimingView->GetViewport(); }
+		virtual const FVector2D& GetMousePosition() const override { return TimingView->GetMousePosition(); }
+		virtual const TSharedPtr<const ITimingEvent> GetHoveredEvent() const override { return TimingView->GetHoveredEvent(); }
+		virtual const TSharedPtr<const ITimingEvent> GetSelectedEvent() const override { return TimingView->GetSelectedEvent(); }
+		virtual const TSharedPtr<ITimingEventFilter> GetEventFilter() const override { return TimingView->GetEventFilter(); }
+		virtual const TArray<TUniquePtr<ITimingEventRelation>>& GetCurrentRelations() const override { return TimingView->GetCurrentRelations(); }
+		virtual double GetCurrentTime() const override { return CurrentTime; }
+		virtual float GetDeltaTime() const override { return DeltaTime; }
+
+	public:
+		SBaseTimingView* TimingView;
+		const FGeometry& Geometry;
+		double CurrentTime;
+		float DeltaTime;
+	};
+
+	FTimingTrackUpdateContext UpdateContext(this, AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	//////////////////////////////////////////////////
+
+	// Pre-Update.
+	// The tracks needs to update their size.
+	PreUpdateTracks(UpdateContext);
+
+	const bool bScrollHeightChanged = UpdateTracksLayout(HorizontalScrollBarHeight);
+
+	PositionScrollableTracksAndPinSelectedTrack();
+
+	BringDelayedVisibleTrackIntoView();
+
+	SnapToVerticalScrollLimits(bScrollHeightChanged);
+
+	LastScrollPosY = Viewport.GetScrollPosY();
+
+	// At this point it is assumed all tracks have proper position and size.
+	// Update.
+	UpdateTracks(UpdateContext);
+
+	// Post-Update.
+	PostUpdateTracks(UpdateContext);
+
+	//////////////////////////////////////////////////
+
+	Tooltip.Update();
+
+	if (!MousePosition.IsZero())
+	{
+		constexpr float VerticalScrollBarWidth = 12.0f;
+		const float ToolTipMinX = 0.0f;
+		const float ToolTipMaxX = Viewport.GetWidth() - VerticalScrollBarWidth;
+		const float ToolTipMinY = Viewport.GetPosY();
+		const float ToolTipMaxY = Viewport.GetPosY() + Viewport.GetHeight();
+		Tooltip.SetPosition(MousePosition, ToolTipMinX, ToolTipMaxX, ToolTipMinY, ToolTipMaxY);
+	}
+
+	//////////////////////////////////////////////////
+
+	// Update "hovered" and "selected" flags for all visible tracks.
+	//TODO: Move this before PreUpdate (so a track could adjust its size based on hovered/selected flags).
+	UpdateTracksHoveredAndSelectedFlags();
+
+	Viewport.ResetDirtyFlags();
+
+	if (bBringSelectedEventIntoViewVerticallyOnNextTick)
+	{
+		if (SelectedEvent.IsValid() &&
+			SelectedEvent->GetTrack()->GetLocation() == ETimingTrackLocation::Scrollable)
+		{
+			BringScrollableTrackIntoView(*SelectedEvent->GetTrack());
+		}
+
+		bBringSelectedEventIntoViewVerticallyOnNextTick = false;
+	}
+
+	//////////////////////////////////////////////////
+
+	TickStopwatch.Stop();
+	TickDurationHistory.AddValue(TickStopwatch.AccumulatedTime);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SBaseTimingView::UpdateOverscroll(float InDeltaTime)
+{
 	constexpr float OverscrollFadeSpeed = 2.0f;
 	if (OverscrollLeft > 0.0f)
 	{
@@ -549,21 +686,12 @@ void SBaseTimingView::Tick(const FGeometry& AllottedGeometry, const double InCur
 	{
 		OverscrollBottom = FMath::Max(0.0f, OverscrollBottom - InDeltaTime * OverscrollFadeSpeed);
 	}
+}
 
-	const float ViewWidth = static_cast<float>(AllottedGeometry.GetLocalSize().X);
-	const float ViewHeight = static_cast<float>(AllottedGeometry.GetLocalSize().Y);
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-	// Update viewport.
-
-	constexpr float ToolbarHeight = 32.0f;
-	constexpr float HorizontalScrollBarHeight = 12.0f;
-
-	Viewport.SetPosY(ToolbarHeight);
-	Viewport.UpdateSize(FMath::RoundToFloat(ViewWidth), FMath::RoundToFloat(ViewHeight) - Viewport.GetPosY() - HorizontalScrollBarHeight);
-
-	UpdateAutoZooming(static_cast<double>(InDeltaTime));
-
+void SBaseTimingView::SnapToHorizontalScrollLimits()
+{
 	// Release the one-time auto-navigation hold (see bAutoNavToFirstData) once either the
 	// target position is within the normal horizontal scroll limits or the user has moved the viewport horizontally
 	if (bKeepAutoNavPosition)
@@ -588,11 +716,12 @@ void SBaseTimingView::Tick(const FGeometry& AllottedGeometry, const double InCur
 			UpdateHorizontalScrollBar();
 		}
 	}
+}
 
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-	// Check the analysis session time.
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = GetAnalysisSession();
+void SBaseTimingView::UpdateSessionTime(const TSharedPtr<const TraceServices::IAnalysisSession>& Session)
+{
 	if (Session)
 	{
 		double SessionTime = 0.0;
@@ -617,9 +746,12 @@ void SBaseTimingView::Tick(const FGeometry& AllottedGeometry, const double InCur
 			UpdateHorizontalScrollBar();
 		}
 	}
+}
 
-	////////////////////////////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SBaseTimingView::UpdateAutoScroll()
+{
 	if (bIsPanning)
 	{
 		// Disable auto-scroll if user starts panning manually.
@@ -635,7 +767,12 @@ void SBaseTimingView::Tick(const FGeometry& AllottedGeometry, const double InCur
 			LastAutoScrollTime = CurrentTime;
 		}
 	}
+}
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SBaseTimingView::UpdateAutoNavToFirstData(const TSharedPtr<const TraceServices::IAnalysisSession>& Session, float InDeltaTime)
+{
 	if (bAutoNavToFirstData)
 	{
 		if (!ShouldAutoNavigateToFirstData() || bAutoScroll)
@@ -692,11 +829,12 @@ void SBaseTimingView::Tick(const FGeometry& AllottedGeometry, const double InCur
 			}
 		}
 	}
+}
 
-	////////////////////////////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	// Tick plugin extenders.
-	// Each extender can add/remove tracks and/or change order of tracks.
+void SBaseTimingView::TickExtenders(const TSharedPtr<const TraceServices::IAnalysisSession>& Session, double InCurrentTime, float InDeltaTime)
+{
 	Timing::FTimingViewExtenderTickParams TickParams(*this, Session.Get());
 	TickParams.DeltaTime = InDeltaTime;
 	TickParams.CurrentTime = InCurrentTime;
@@ -721,90 +859,55 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Re-sort now (if we need to).
 		UpdateScrollableTracksOrder();
 	}
+}
 
-	////////////////////////////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	// Animate the (vertical) layout transition (i.e. compact mode <-> normal mode).
-	Viewport.UpdateLayout();
+void SBaseTimingView::PreUpdateTracks(const ITimingTrackUpdateContext& UpdateContext)
+{
+	FStopwatch PreUpdateTracksStopwatch;
+	PreUpdateTracksStopwatch.Start();
 
-	TimeRulerTrack->SetSelection(bIsSelecting, SelectionStartTime, SelectionEndTime);
-
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-
-	class FTimingTrackUpdateContext : public ITimingTrackUpdateContext
+	for (TSharedPtr<FBaseTimingTrack>& TrackPtr : TopDockedTracks)
 	{
-	public:
-		explicit FTimingTrackUpdateContext(SBaseTimingView* InTimingView, const FGeometry& InGeometry, double InCurrentTime, float InDeltaTime)
-			: TimingView(InTimingView)
-			, Geometry(InGeometry)
-			, CurrentTime(InCurrentTime)
-			, DeltaTime(InDeltaTime)
-		{}
-
-		virtual const FGeometry& GetGeometry() const override { return Geometry; }
-		virtual const FTimingTrackViewport& GetViewport() const override { return TimingView->GetViewport(); }
-		virtual const FVector2D& GetMousePosition() const override { return TimingView->GetMousePosition(); }
-		virtual const TSharedPtr<const ITimingEvent> GetHoveredEvent() const override { return TimingView->GetHoveredEvent(); }
-		virtual const TSharedPtr<const ITimingEvent> GetSelectedEvent() const override { return TimingView->GetSelectedEvent(); }
-		virtual const TSharedPtr<ITimingEventFilter> GetEventFilter() const override { return TimingView->GetEventFilter(); }
-		virtual const TArray<TUniquePtr<ITimingEventRelation>>& GetCurrentRelations() const override { return TimingView->GetCurrentRelations(); }
-		virtual double GetCurrentTime() const override { return CurrentTime; }
-		virtual float GetDeltaTime() const override { return DeltaTime; }
-
-	public:
-		SBaseTimingView* TimingView;
-		const FGeometry& Geometry;
-		double CurrentTime;
-		float DeltaTime;
-	};
-
-	FTimingTrackUpdateContext UpdateContext(this, AllottedGeometry, InCurrentTime, InDeltaTime);
-
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-	// Pre-Update.
-	// The tracks needs to update their size.
-
-	{
-		FStopwatch PreUpdateTracksStopwatch;
-		PreUpdateTracksStopwatch.Start();
-
-		for (TSharedPtr<FBaseTimingTrack>& TrackPtr : TopDockedTracks)
+		if (TrackPtr->IsVisible())
 		{
-			if (TrackPtr->IsVisible())
-			{
-				TrackPtr->PreUpdate(UpdateContext);
-			}
+			TrackPtr->PreUpdate(UpdateContext);
 		}
-
-		for (TSharedPtr<FBaseTimingTrack>& TrackPtr : BottomDockedTracks)
-		{
-			if (TrackPtr->IsVisible())
-			{
-				TrackPtr->PreUpdate(UpdateContext);
-			}
-		}
-
-		for (TSharedPtr<FBaseTimingTrack>& TrackPtr : ScrollableTracks)
-		{
-			if (TrackPtr->IsVisible())
-			{
-				TrackPtr->PreUpdate(UpdateContext);
-			}
-		}
-
-		for (TSharedPtr<FBaseTimingTrack>& TrackPtr : ForegroundTracks)
-		{
-			if (TrackPtr->IsVisible())
-			{
-				TrackPtr->PreUpdate(UpdateContext);
-			}
-		}
-
-		PreUpdateTracksStopwatch.Stop();
-		PreUpdateTracksDurationHistory.AddValue(PreUpdateTracksStopwatch.AccumulatedTime);
 	}
 
-	////////////////////////////////////////////////////////////////////////////////////////////////////
+	for (TSharedPtr<FBaseTimingTrack>& TrackPtr : BottomDockedTracks)
+	{
+		if (TrackPtr->IsVisible())
+		{
+			TrackPtr->PreUpdate(UpdateContext);
+		}
+	}
+
+	for (TSharedPtr<FBaseTimingTrack>& TrackPtr : ScrollableTracks)
+	{
+		if (TrackPtr->IsVisible())
+		{
+			TrackPtr->PreUpdate(UpdateContext);
+		}
+	}
+
+	for (TSharedPtr<FBaseTimingTrack>& TrackPtr : ForegroundTracks)
+	{
+		if (TrackPtr->IsVisible())
+		{
+			TrackPtr->PreUpdate(UpdateContext);
+		}
+	}
+
+	PreUpdateTracksStopwatch.Stop();
+	PreUpdateTracksDurationHistory.AddValue(PreUpdateTracksStopwatch.AccumulatedTime);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool SBaseTimingView::UpdateTracksLayout(float HorizontalScrollBarHeight)
+{
 	// Update Y position for the visible top docked tracks.
 	// Compute the total height of top docked areas.
 
@@ -891,8 +994,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Set the VerticalScrollBar padding so it is limited to the scrollable area.
 	VerticalScrollBar->SetPadding(FMargin(0.0f, Viewport.GetPosY() + TopOffset + 2.0f, 0.0f, BottomOffset + HorizontalScrollBarHeight));
 
-	////////////////////////////////////////////////////////////////////////////////////////////////////
+	return bScrollHeightChanged;
+}
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SBaseTimingView::PositionScrollableTracksAndPinSelectedTrack()
+{
 	TSharedPtr<FBaseTimingTrack> PinnedTrack;
 	float InitialPinnedTrackPosY = 0.0f;
 	if (SelectedTrack.IsValid() && SelectedTrack->IsVisible() && DelayedVisibleTrackCounter <= 0)
@@ -920,7 +1028,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			UpdatePositionForScrollableTracks();
 		}
 	}
+}
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SBaseTimingView::BringDelayedVisibleTrackIntoView()
+{
 	// Force the DelayedVisibleTrack to be visible.
 	if (DelayedVisibleTrackCounter > 0)
 	{
@@ -969,7 +1082,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			DelayedVisibleTrackCounter = 0;
 		}
 	}
+}
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SBaseTimingView::SnapToVerticalScrollLimits(bool bScrollHeightChanged)
+{
 	// Elastic snap to vertical scroll limits.
 	if (!bIsPanning && DelayedVisibleTrackCounter <= 0)
 	{
@@ -1022,104 +1140,98 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			UpdatePositionForScrollableTracks();
 		}
 	}
+}
 
-	LastScrollPosY = Viewport.GetScrollPosY();
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-	// At this point it is assumed all tracks have proper position and size.
-	// Update.
+void SBaseTimingView::UpdateTracks(const ITimingTrackUpdateContext& UpdateContext)
+{
+	FStopwatch UpdateTracksStopwatch;
+	UpdateTracksStopwatch.Start();
+
+	for (TSharedPtr<FBaseTimingTrack>& TrackPtr : TopDockedTracks)
 	{
-		FStopwatch UpdateTracksStopwatch;
-		UpdateTracksStopwatch.Start();
-
-		for (TSharedPtr<FBaseTimingTrack>& TrackPtr : TopDockedTracks)
+		if (TrackPtr->IsVisible())
 		{
-			if (TrackPtr->IsVisible())
-			{
-				TrackPtr->Update(UpdateContext);
-			}
+			TrackPtr->Update(UpdateContext);
 		}
-
-		for (TSharedPtr<FBaseTimingTrack>& TrackPtr : BottomDockedTracks)
-		{
-			if (TrackPtr->IsVisible())
-			{
-				TrackPtr->Update(UpdateContext);
-			}
-		}
-
-		for (TSharedPtr<FBaseTimingTrack>& TrackPtr : ScrollableTracks)
-		{
-			if (TrackPtr->IsVisible())
-			{
-				TrackPtr->Update(UpdateContext);
-			}
-		}
-
-		for (TSharedPtr<FBaseTimingTrack>& TrackPtr : ForegroundTracks)
-		{
-			if (TrackPtr->IsVisible())
-			{
-				TrackPtr->Update(UpdateContext);
-			}
-		}
-
-		UpdateTracksStopwatch.Stop();
-		UpdateTracksDurationHistory.AddValue(UpdateTracksStopwatch.AccumulatedTime);
-	}
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-	// Post-Update.
-	{
-		FStopwatch PostUpdateTracksStopwatch;
-		PostUpdateTracksStopwatch.Start();
-
-		for (TSharedPtr<FBaseTimingTrack>& TrackPtr : TopDockedTracks)
-		{
-			if (TrackPtr->IsVisible())
-			{
-				TrackPtr->PostUpdate(UpdateContext);
-			}
-		}
-
-		for (TSharedPtr<FBaseTimingTrack>& TrackPtr : BottomDockedTracks)
-		{
-			if (TrackPtr->IsVisible())
-			{
-				TrackPtr->PostUpdate(UpdateContext);
-			}
-		}
-
-		for (TSharedPtr<FBaseTimingTrack>& TrackPtr : ScrollableTracks)
-		{
-			if (TrackPtr->IsVisible())
-			{
-				TrackPtr->PostUpdate(UpdateContext);
-			}
-		}
-
-		for (TSharedPtr<FBaseTimingTrack>& TrackPtr : ForegroundTracks)
-		{
-			if (TrackPtr->IsVisible())
-			{
-				TrackPtr->PostUpdate(UpdateContext);
-			}
-		}
-
-		PostUpdateTracksStopwatch.Stop();
-		PostUpdateTracksDurationHistory.AddValue(PostUpdateTracksStopwatch.AccumulatedTime);
-	}
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-
-	Tooltip.Update();
-	if (!MousePosition.IsZero())
-	{
-		Tooltip.SetPosition(MousePosition, 0.0f, Viewport.GetWidth() - 12.0f, Viewport.GetPosY(), Viewport.GetPosY() + Viewport.GetHeight() - 12.0f); // -12.0f is to avoid overlapping the scrollbars
 	}
 
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-	// Update "hovered" and "selected" flags for all visible tracks.
-	//TODO: Move this before PreUpdate (so a track could adjust its size based on hovered/selected flags).
+	for (TSharedPtr<FBaseTimingTrack>& TrackPtr : BottomDockedTracks)
+	{
+		if (TrackPtr->IsVisible())
+		{
+			TrackPtr->Update(UpdateContext);
+		}
+	}
 
+	for (TSharedPtr<FBaseTimingTrack>& TrackPtr : ScrollableTracks)
+	{
+		if (TrackPtr->IsVisible())
+		{
+			TrackPtr->Update(UpdateContext);
+		}
+	}
+
+	for (TSharedPtr<FBaseTimingTrack>& TrackPtr : ForegroundTracks)
+	{
+		if (TrackPtr->IsVisible())
+		{
+			TrackPtr->Update(UpdateContext);
+		}
+	}
+
+	UpdateTracksStopwatch.Stop();
+	UpdateTracksDurationHistory.AddValue(UpdateTracksStopwatch.AccumulatedTime);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SBaseTimingView::PostUpdateTracks(const ITimingTrackUpdateContext& UpdateContext)
+{
+	FStopwatch PostUpdateTracksStopwatch;
+	PostUpdateTracksStopwatch.Start();
+
+	for (TSharedPtr<FBaseTimingTrack>& TrackPtr : TopDockedTracks)
+	{
+		if (TrackPtr->IsVisible())
+		{
+			TrackPtr->PostUpdate(UpdateContext);
+		}
+	}
+
+	for (TSharedPtr<FBaseTimingTrack>& TrackPtr : BottomDockedTracks)
+	{
+		if (TrackPtr->IsVisible())
+		{
+			TrackPtr->PostUpdate(UpdateContext);
+		}
+	}
+
+	for (TSharedPtr<FBaseTimingTrack>& TrackPtr : ScrollableTracks)
+	{
+		if (TrackPtr->IsVisible())
+		{
+			TrackPtr->PostUpdate(UpdateContext);
+		}
+	}
+
+	for (TSharedPtr<FBaseTimingTrack>& TrackPtr : ForegroundTracks)
+	{
+		if (TrackPtr->IsVisible())
+		{
+			TrackPtr->PostUpdate(UpdateContext);
+		}
+	}
+
+	PostUpdateTracksStopwatch.Stop();
+	PostUpdateTracksDurationHistory.AddValue(PostUpdateTracksStopwatch.AccumulatedTime);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SBaseTimingView::UpdateTracksHoveredAndSelectedFlags()
+{
 	// Reset hovered/selected flags for all tracks.
 	for (TSharedPtr<FBaseTimingTrack>& TrackPtr : TopDockedTracks)
 	{
@@ -1165,23 +1277,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		SelectedTrack->SetSelectedFlag(true);
 	}
-
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-
-	Viewport.ResetDirtyFlags();
-
-	if (bBringSelectedEventIntoViewVerticallyOnNextTick && SelectedEvent.IsValid())
-	{
-		if (SelectedEvent->GetTrack()->GetLocation() == ETimingTrackLocation::Scrollable)
-		{
-			BringScrollableTrackIntoView(*SelectedEvent->GetTrack());
-		}
-	}
-
-	bBringSelectedEventIntoViewVerticallyOnNextTick = false;
-
-	TickStopwatch.Stop();
-	TickDurationHistory.AddValue(TickStopwatch.AccumulatedTime);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

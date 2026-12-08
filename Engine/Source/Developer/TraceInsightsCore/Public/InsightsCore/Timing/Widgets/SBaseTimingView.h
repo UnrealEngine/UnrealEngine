@@ -825,6 +825,98 @@ private:
 	void CancelAutoZooming();
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Phases of Tick, in the order Tick calls them
+
+	/** Fades out the overscroll indicators of the four edges by the elapsed time. */
+	void UpdateOverscroll(float InDeltaTime);
+
+	/**
+	 * First releases the auto-navigation hold once the viewport start time is within the horizontal scroll limits
+	 * or the user has moved the viewport horizontally; then, unless panning, auto-scroll, that hold or auto-zoom is
+	 * active, snaps the viewport elastically back into the horizontal scroll limits.
+	 */
+	void SnapToHorizontalScrollLimits();
+
+	/**
+	 * With a session, reads its duration. When the duration is neither infinite nor DBL_MAX and exceeds the end of
+	 * the valid time range of the viewport, marks the clipped session time dirty if the old or the new end of that
+	 * range is in the visible time range, then extends the range and updates the horizontal scroll bar.
+	 */
+	void UpdateSessionTime(const TSharedPtr<const TraceServices::IAnalysisSession>& Session);
+
+	/**
+	 * Turns auto-scroll off if the user is panning, then applies auto-scroll if it is on and its minimum delay has
+	 * passed since the last update.
+	 */
+	void UpdateAutoScroll();
+
+	/**
+	 * While auto-navigation to the first data is pending: ends it if it is no longer wanted or auto-scroll is on;
+	 * else, with a session and once per polling interval, searches the visible tracks for the first event from 20 s
+	 * to the end of the session. If one is found, ends the navigation and, if the event starts after 30 s, cancels
+	 * auto-zoom, scrolls to 5 s before it and sets the auto-navigation hold. If none is found and the analysis is
+	 * complete, ends the navigation.
+	 */
+	void UpdateAutoNavToFirstData(const TSharedPtr<const TraceServices::IAnalysisSession>& Session, float InDeltaTime);
+
+	/**
+	 * Ticks the extenders allowed in the current mode (the deprecated Tick first, only with a session), then, if
+	 * there is a session, re-sorts the scrollable tracks when their order is dirty.
+	 */
+	void TickExtenders(const TSharedPtr<const TraceServices::IAnalysisSession>& Session, double InCurrentTime, float InDeltaTime);
+
+	/**
+	 * Calls PreUpdate on every visible track (top docked, bottom docked, scrollable, foreground) and records the
+	 * duration.
+	 */
+	void PreUpdateTracks(const ITimingTrackUpdateContext& UpdateContext);
+
+	/**
+	 * Positions the docked tracks and sets the docked offsets and separator lines, computes the scroll height
+	 * (updating the vertical scroll bar when it changed) and fits the vertical scroll bar to the scrollable area.
+	 * Returns true if the scroll height changed.
+	 */
+	bool UpdateTracksLayout(float HorizontalScrollBarHeight);
+
+	/**
+	 * Updates the Y positions of the scrollable tracks; while no track waits to be brought into view, adjusts the
+	 * vertical scroll so that the selected visible scrollable track keeps its Y position unless the user scrolled
+	 * vertically.
+	 */
+	void PositionScrollableTracksAndPinSelectedTrack();
+
+	/**
+	 * While a track waits to be brought into view, scrolls vertically to show it (and its requested lane) until the
+	 * scroll position and the scroll height stay stable for three ticks in a row. Cancels the wait if the track is no
+	 * longer valid, visible and scrollable.
+	 */
+	void BringDelayedVisibleTrackIntoView();
+
+	/**
+	 * Unless panning or a track waits to be brought into view, snaps the vertical scroll position back into its
+	 * limits: at once if the scroll height or the vertical layout changed, else elastically.
+	 */
+	void SnapToVerticalScrollLimits(bool bScrollHeightChanged);
+
+	/**
+	 * Calls Update on every visible track (top docked, bottom docked, scrollable, foreground) and records the
+	 * duration.
+	 */
+	void UpdateTracks(const ITimingTrackUpdateContext& UpdateContext);
+
+	/**
+	 * Calls PostUpdate on every visible track (top docked, bottom docked, scrollable, foreground) and records the
+	 * duration.
+	 */
+	void PostUpdateTracks(const ITimingTrackUpdateContext& UpdateContext);
+
+	/**
+	 * Clears the hovered and selected flags of the visible tracks, then sets the hovered flag of the hovered track
+	 * and the selected flag of the selected track, if any.
+	 */
+	void UpdateTracksHoveredAndSelectedFlags();
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void UpdatePositionForScrollableTracks();
 
