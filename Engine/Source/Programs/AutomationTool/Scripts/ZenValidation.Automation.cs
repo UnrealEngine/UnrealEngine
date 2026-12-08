@@ -54,6 +54,8 @@ namespace AutomationScripts;
 [Help("ExpectedZenVersion=<prefix>", "Version this agent's zen must report, as a prefix; guards against validating binaries the change does not contain")]
 [Help("ReuseHandoffBuild=<id>", "RetrieveHandoff only: handoff build id a PublishStaged step reported")]
 [Help("StoragePath=<path>", "Local Builds file storage to use instead of the cloud host, for runs outside Horde")]
+[Help("UnrealTraceChannels=<a,b>","Trace every UnrealPak the step runs, staging's included, on these channels; the traces go to the step's evidence directory")]
+[Help("ZenTraceChannels=<a,b>", "Trace every zen and zenserver the step runs or uses on these channels; the traces go to the step's evidence directory")]
 public class ZenValidation : BuildCommand
 {
 	/// <summary>
@@ -346,6 +348,14 @@ public class ZenValidation : BuildCommand
 		/// </summary>
 		public bool IncludeCachedDownload { get; init; }
 		/// <summary>
+		/// Trace channels of the UnrealPak runs; null when they are not traced.
+		/// </summary>
+		public string UnrealTraceChannels { get; init; }
+		/// <summary>
+		/// Trace channels of the zen runs and the Zen servers; null when they are not traced.
+		/// </summary>
+		public string ZenTraceChannels { get; init; }
+		/// <summary>
 		/// Directory the handoff is published to and read from; the graph transports it between machines. Null for the Launch step.
 		/// </summary>
 		public DirectoryReference HandoffDir { get; init; }
@@ -365,6 +375,10 @@ public class ZenValidation : BuildCommand
 		/// The zen executable the step runs.
 		/// </summary>
 		public FileReference Zen { get; } = ZenUtils.GetZenExeLocation("zen");
+		/// <summary>
+		/// The UnrealPak executable the step runs.
+		/// </summary>
+		public FileReference UnrealPak { get; } = Project.GetUnrealPakLocation();
 		/// <summary>
 		/// Scratch directory the source machine assembles the handoff in.
 		/// </summary>
@@ -420,6 +434,8 @@ public class ZenValidation : BuildCommand
 			StageTarget = stageTarget,
 			ReuseHandoffBuild = ParseOptionalStringParam("ReuseHandoffBuild"),
 			IncludeCachedDownload = ParseParam("IncludeCachedDownload"),
+			UnrealTraceChannels = ParseOptionalStringParam("UnrealTraceChannels") is { Length: > 0 } unrealTraceChannels ? unrealTraceChannels : null,
+			ZenTraceChannels = ParseOptionalStringParam("ZenTraceChannels") is { Length: > 0 } zenTraceChannels ? zenTraceChannels : null,
 			HandoffDir = step == Step.Launch ? null : ParseRequiredDirectoryReferenceParam("HandoffDir"),
 			Storage = step == Step.Launch ? null : ResolveStorage(projectFile.GetFileNameWithoutExtension()),
 			// The download shares no state with the job's other steps, and their cleanup must not reach it when they share a machine.
@@ -643,9 +659,42 @@ public class ZenValidation : BuildCommand
 		DirectoryReference handoffScratch = session.HandoffScratchDir;
 		StageTarget target = session.StageTarget ?? throw new AutomationException("The Stage step needs -StageArgumentsFile");
 		DeleteIfExists(session.SourceStageDir);
+		await using ServerTrace trace = await StartSourceStagingTraceAsync(session, target);
 		DirectoryReference payloadRoot = await StageAsync(session, target, session.SourceStageDir);
 		(string contentsMember, string contentsSha256) = await CheckContainersAsync(session, target, payloadRoot, session.CookedDir, handoffScratch);
 		await WriteHandoffAsync(handoffScratch, state with { Payloads = [new Payload(target.PayloadName, null, null, null, null, contentsMember, contentsSha256)] });
+	}
+
+	/// <summary>
+	/// Starts a capture on the Zen server the source staging uses. Staging launches that server itself when none runs, and a
+	/// capture cannot be started ahead of that, so with tracing on the server is started here the way staging would start it.
+	/// A failure is logged and reported and leaves the launch to staging; it does not fail the step.
+	/// </summary>
+	/// <param name="session">The step's session.</param>
+	/// <param name="target">Payload that is staged.</param>
+	/// <returns>The capture; null when the step does not trace or the capture did not start.</returns>
+	static async Task<ServerTrace> StartSourceStagingTraceAsync(Session session, StageTarget target)
+	{
+		if (session.ZenTraceChannels == null)
+		{
+			return null;
+		}
+		try
+		{
+			FileReference marker = FileReference.Combine(session.CookedDir, target.CookPlatform, ProjectStoreMarkerName);
+			int port = JsonSerializer.Deserialize<ProjectStoreData>(await File.ReadAllBytesAsync(marker.FullName), ZenUtils.GetDefaultJsonSerializerOptions()).ZenServer.HostPort;
+			if (!IsServerListening(port))
+			{
+				await StartEngineServerAsync(session, "source", marker, port);
+			}
+			return await ServerTrace.StartAsync(session, "source", port);
+		}
+		catch (Exception ex)
+		{
+			Log.Logger.LogWarning(ex, "Unable to trace the source Zen server during staging");
+			session.Report.Add($"**Trace:** the source Zen server is not traced during staging: {ex.Message}");
+			return null;
+		}
 	}
 
 	/// <summary>
@@ -1070,6 +1119,7 @@ public class ZenValidation : BuildCommand
 		{
 			await RunPhaseAsync(session, "Zen server start (source)", () => StartEngineServerAsync(session, "source", marker, store.HostPort));
 		}
+		await using ServerTrace trace = await ServerTrace.StartAsync(session, $"source-{platform}", store.HostPort);
 
 		await RunPhaseAsync(session, $"Candidate identity (source, {platform})", () => CheckCandidateServerAsync(session, client, oplog.HostUrl, $"source-{platform}"));
 		await RunPhaseAsync(session, $"D1 source {platform}", () => ValidateOplogAsync(session, client, oplog, $"source-validate.{platform}.json"));
@@ -1185,6 +1235,7 @@ public class ZenValidation : BuildCommand
 		try
 		{
 			await RunPhaseAsync(session, $"Zen server start ({name})", start);
+			await using ServerTrace trace = await ServerTrace.StartAsync(session, name, DefaultZenPort, dataDir);
 			await body();
 			passed = true;
 		}
@@ -1198,6 +1249,36 @@ public class ZenValidation : BuildCommand
 			{
 				Log.Logger.LogWarning(ex, "Unable to stop the {Name} Zen server", name);
 			}
+			finally
+			{
+				KeepServerLog(session, name, dataDir);
+			}
+		}
+	}
+
+	/// <summary>
+	/// Copies the log a Zen server wrote into the evidence directory; the scratch that holds its data directory does not outlive
+	/// the job. A log that cannot be copied is logged; it does not fail the step.
+	/// </summary>
+	/// <param name="session">The step's session.</param>
+	/// <param name="name">Label of the server in the evidence file name.</param>
+	/// <param name="dataDir">Data directory of the server.</param>
+	static void KeepServerLog(Session session, string name, DirectoryReference dataDir)
+	{
+		FileReference source = FileReference.Combine(dataDir, "logs", "zenserver.log");
+		try
+		{
+			if (FileReference.Exists(source))
+			{
+				// A server that could not be stopped still has the file open for writing.
+				using FileStream input = new(source.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+				using FileStream output = new(FileReference.Combine(session.EvidenceDir, $"{name}-zenserver.log").FullName, FileMode.Create, FileAccess.Write, FileShare.Read);
+				input.CopyTo(output);
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Logger.LogWarning(ex, "Unable to keep the log of the {Name} Zen server from {Source}", name, source);
 		}
 	}
 
@@ -1211,8 +1292,7 @@ public class ZenValidation : BuildCommand
 	/// <returns>Completes when the server is ready.</returns>
 	static async Task StartEngineServerAsync(Session session, string name, FileReference marker, int port)
 	{
-		FileReference unrealPak = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealPak.exe");
-		await RunToolAsync(session, unrealPak, $"{name}-launch", s_metadataDeadline,
+		await RunToolAsync(session, session.UnrealPak, $"{name}-launch", s_metadataDeadline,
 			[session.ProjectFile.FullName, "IoStore", "-StartZenServerForStage", $"-SponsorProcessID={Environment.ProcessId}", $"-ProjectStore={marker.FullName}"]);
 		await WaitForServerAsync(name, port);
 	}
@@ -1491,7 +1571,8 @@ public class ZenValidation : BuildCommand
 			_session = session;
 			_name = name;
 			_port = port;
-			string arguments = CommandLineArguments.Join(["--data-dir", dataDir.FullName, "--port", port.ToString(), "--owner-pid", Environment.ProcessId.ToString(), .. extraArguments]);
+			string[] traceArguments = session.ZenTraceChannels == null ? [] : [$"--trace={session.ZenTraceChannels}", $"--tracefile={FileReference.Combine(session.EvidenceDir, $"{name}-zenserver.utrace")}"];
+			string arguments = CommandLineArguments.Join(["--data-dir", dataDir.FullName, "--port", port.ToString(), "--owner-pid", Environment.ProcessId.ToString(), .. extraArguments, .. traceArguments]);
 			FileReference executable = ZenUtils.GetZenExeLocation("zenserver");
 			Log.Logger.LogInformation("Running {Server} {Arguments}", executable, arguments);
 			_log = new FileStream(FileReference.Combine(session.EvidenceDir, $"{name}-zenserver.log").FullName, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
@@ -1540,6 +1621,107 @@ public class ZenValidation : BuildCommand
 			_process.Dispose();
 			await _output.ContinueWith(_ => { }, TaskScheduler.Default);
 			await _log.DisposeAsync();
+		}
+	}
+
+	/// <summary>
+	/// A capture on a running Zen server, collected into the evidence directory on disposal. A capture that cannot be started or
+	/// collected is logged and reported; it does not fail the step.
+	/// </summary>
+	sealed class ServerTrace : IAsyncDisposable
+	{
+		/// <summary>
+		/// Session of the step that owns the capture.
+		/// </summary>
+		readonly Session _session;
+		/// <summary>
+		/// Label of the server in the evidence file name and in messages.
+		/// </summary>
+		readonly string _name;
+		/// <summary>
+		/// File in the evidence directory the capture is collected into.
+		/// </summary>
+		readonly FileReference _output;
+
+		ServerTrace(Session session, string name, FileReference output)
+		{
+			_session = session;
+			_name = name;
+			_output = output;
+		}
+
+		/// <summary>
+		/// Starts a capture on the Zen server on a port.
+		/// </summary>
+		/// <param name="session">The step's session.</param>
+		/// <param name="name">Label of the server in the evidence file name and in messages.</param>
+		/// <param name="port">Port of the server.</param>
+		/// <param name="dataDir">Data directory of the server; null to ask the server on the port for it.</param>
+		/// <returns>The capture; null when the step does not trace, no server listens on the port or the capture did not start.</returns>
+		public static async Task<ServerTrace> StartAsync(Session session, string name, int port, DirectoryReference dataDir = null)
+		{
+			if (session.ZenTraceChannels == null)
+			{
+				return null;
+			}
+			if (!IsServerListening(port))
+			{
+				session.Report.Add($"Trace: no Zen server on port {port} to trace ({name})");
+				return null;
+			}
+			FileReference output = FileReference.Combine(session.EvidenceDir, $"{name}-zenserver.utrace");
+			try
+			{
+				// The data directory names the server to capture; without it the capture takes the only server the machine
+				// lists, which need not be the one on this port.
+				dataDir ??= await ReadDataDirAsync(port);
+				await ZenServerTraceCapture.StartAsync(session.Zen, output, session.ZenTraceChannels, dataDir);
+				return new ServerTrace(session, name, output);
+			}
+			catch (Exception ex)
+			{
+				Log.Logger.LogWarning(ex, "Unable to trace the {Name} Zen server", name);
+				session.Report.Add($"**Trace:** the {name} Zen server is not traced: {ex.Message}");
+				try
+				{
+					// A start that fails after the server took the request leaves a capture this process owns.
+					await ZenServerTraceCapture.StopAsync(output);
+				}
+				catch (Exception stopEx)
+				{
+					Log.Logger.LogDebug(stopEx, "No capture of the {Name} Zen server to stop", name);
+				}
+				return null;
+			}
+		}
+
+		/// <summary>
+		/// Asks the Zen server on a port for its data directory.
+		/// </summary>
+		/// <param name="port">Port of the server.</param>
+		/// <returns>The data directory, as the server's status listing names it.</returns>
+		static async Task<DirectoryReference> ReadDataDirAsync(int port)
+		{
+			using HttpClient client = CreateZenClient(port);
+			using CancellationTokenSource cancellation = new(s_metadataDeadline);
+			using JsonDocument info = JsonDocument.Parse(await GetBytesAsync(client, $"http://localhost:{port}/health/info", "application/json", cancellation.Token));
+			string dataRoot = info.RootElement.GetProperty("DataRoot").GetString();
+			// On Windows the server reports the extended-length form of the path here and the plain form in its status listing.
+			return new DirectoryReference(dataRoot.StartsWith(@"\\?\", StringComparison.Ordinal) ? dataRoot[4..] : dataRoot);
+		}
+
+		/// <inheritdoc/>
+		public async ValueTask DisposeAsync()
+		{
+			try
+			{
+				await ZenServerTraceCapture.StopAsync(_output);
+			}
+			catch (Exception ex)
+			{
+				Log.Logger.LogWarning(ex, "Unable to collect the trace of the {Name} Zen server", _name);
+				_session.Report.Add($"**Trace:** the trace of the {_name} Zen server is not collected: {ex.Message}");
+			}
 		}
 	}
 
@@ -2094,6 +2276,12 @@ public class ZenValidation : BuildCommand
 	static async Task<DirectoryReference> StageAsync(Session session, StageTarget target, DirectoryReference stagingDir)
 	{
 		string arguments = $"{target.Arguments} -stagingdirectory=\"{stagingDir}\"";
+		if (session.UnrealTraceChannels != null)
+		{
+			// Staging does not cook, so this traces its UnrealPak runs alone, each to a file named after this one. BuildCookRun
+			// takes the first value of an option, so these go ahead of any the stage arguments carry.
+			arguments = $"-tracestage -trace={session.UnrealTraceChannels} -tracefile=\"{FileReference.Combine(session.EvidenceDir, $"stage-{target.PayloadName}.utrace")}\" {arguments}";
+		}
 		await RunPhaseAsync(session, $"Stage {target.PayloadName}", () => Task.Run(() => UatChildCommand.Run("BuildCookRun", arguments)));
 
 		DirectoryReference payloadRoot = DirectoryReference.Combine(stagingDir, target.PayloadName);
@@ -2116,7 +2304,6 @@ public class ZenValidation : BuildCommand
 	/// <returns>The member name and checksum of the written contents.</returns>
 	static async Task<(string Member, string Sha256)> CheckContainersAsync(Session session, StageTarget target, DirectoryReference payloadRoot, DirectoryReference cookedDir, DirectoryReference memberDir)
 	{
-		FileReference unrealPak = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealPak.exe");
 		FileReference cryptoKeys = FileReference.Combine(cookedDir, target.CookPlatform, session.ProjectFile.GetFileNameWithoutExtension(), "Metadata", "Crypto.json");
 		string[] cryptoArguments = FileReference.Exists(cryptoKeys) ? [$"-cryptokeys={cryptoKeys.FullName}"] : [];
 
@@ -2137,22 +2324,22 @@ public class ZenValidation : BuildCommand
 			int chunkCount = 0;
 			for (int index = 0; index < paks.Count; index++)
 			{
-				await RunToolAsync(session, unrealPak, $"pak-verify-{target.PayloadName}-{index}", s_validationDeadline, [paks[index].FullName, "-Verify", .. cryptoArguments]);
+				await RunToolAsync(session, session.UnrealPak, $"pak-verify-{target.PayloadName}-{index}", s_validationDeadline, [paks[index].FullName, "-Verify", .. cryptoArguments]);
 				FileReference listing = FileReference.Combine(session.EvidenceDir, $"pak-{target.PayloadName}-{index}.csv");
-				await RunToolAsync(session, unrealPak, $"pak-list-{target.PayloadName}-{index}", s_validationDeadline, [paks[index].FullName, "-List", "-ExtractToMountPoint", $"-csv={listing.FullName}", .. cryptoArguments]);
+				await RunToolAsync(session, session.UnrealPak, $"pak-list-{target.PayloadName}-{index}", s_validationDeadline, [paks[index].FullName, "-List", "-ExtractToMountPoint", $"-csv={listing.FullName}", .. cryptoArguments]);
 				pakEntryCount += await ReadListingAsync(listing, "Filename", $"{PakEntryPrefix}{paks[index].GetFileName()}:", target.PayloadName, contents, names);
 			}
 
 			for (int index = 0; index < containers.Count; index++)
 			{
 				FileReference listing = FileReference.Combine(session.EvidenceDir, $"container-{target.PayloadName}-{index}.csv");
-				await RunToolAsync(session, unrealPak, $"container-list-{target.PayloadName}-{index}", s_validationDeadline, [$"-ListContainer={containers[index].FullName}", $"-csv={listing.FullName}", .. cryptoArguments]);
+				await RunToolAsync(session, session.UnrealPak, $"container-list-{target.PayloadName}-{index}", s_validationDeadline, [$"-ListContainer={containers[index].FullName}", $"-csv={listing.FullName}", .. cryptoArguments]);
 				int listed = await ReadListingAsync(listing, "ChunkId", $"{containers[index].GetFileName()}:", target.PayloadName, contents, names);
 				chunkCount += listed;
 				if (listed > 0)
 				{
 					// The reader reports a chunk hash mismatch as a warning and still exits zero.
-					await RunToolAsync(session, unrealPak, $"container-read-{target.PayloadName}-{index}", s_validationDeadline,
+					await RunToolAsync(session, session.UnrealPak, $"container-read-{target.PayloadName}-{index}", s_validationDeadline,
 						["IoStore", "-ProfileReadSpeed", $"-Container={containers[index].FullName}", "-ReadType=Read", "-Validate", "-MaxJobCount=8", .. cryptoArguments], "Read hash mismatch");
 				}
 			}
@@ -2746,6 +2933,17 @@ public class ZenValidation : BuildCommand
 	/// <returns>Completes when the tool has exited with zero.</returns>
 	static async Task RunToolAsync(Session session, FileReference tool, string phase, TimeSpan deadline, string[] arguments, string forbiddenOutput = null)
 	{
+		// A traced tool writes a trace named like its log.
+		FileReference traceFile = FileReference.Combine(session.EvidenceDir, phase + ".utrace");
+		if (tool == session.Zen && session.ZenTraceChannels != null)
+		{
+			// zen takes these ahead of its command.
+			arguments = [$"--trace={session.ZenTraceChannels}", $"--tracefile={traceFile}", .. arguments];
+		}
+		else if (tool == session.UnrealPak && session.UnrealTraceChannels != null)
+		{
+			arguments = [.. arguments, $"-trace={session.UnrealTraceChannels}", $"-tracefile={traceFile}"];
+		}
 		string commandLine = CommandLineArguments.Join(arguments);
 		Log.Logger.LogInformation("Running {Tool} {Arguments}", tool, commandLine);
 

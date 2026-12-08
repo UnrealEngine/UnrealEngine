@@ -10,11 +10,12 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using AutomationTool;
 using EpicGames.Core;
 using EpicGames.Serialization;
 using Microsoft.Extensions.Logging;
 
-namespace AutomationTool.Tasks
+namespace AutomationUtils
 {
 	/// <summary>Controls a local Zen server capture (Zen 5.8.25+), not the CLI process. External trace controllers must not replace the capture.</summary>
 	public static class ZenServerTraceCapture
@@ -40,7 +41,7 @@ namespace AutomationTool.Tasks
 		/// <param name="output">Destination trace artifact. Overlapping captures must use distinct output paths.</param>
 		/// <param name="channels">Channels to enable; they remain enabled after capture stops.</param>
 		/// <param name="dataDirectory">Optional exact server data directory, including an unregistered private server.</param>
-		/// <param name="registerCleanup">Optional caller-owned fallback registration. Must honor cancellation and durably retain the session path and capture ID before returning, then call FinishAsync under the shared cleanup deadline. Defaults to the BuildGraph OnExit fallback.</param>
+		/// <param name="registerCleanup">Optional caller-owned fallback registration. Must honor cancellation and durably retain the session path and capture ID before returning, then call FinishAsync under the shared cleanup deadline. Without one, a capture this process does not stop stays open until the next StartAsync on the server recovers it.</param>
 		/// <param name="cancellationToken">Caller cancellation. Discovery and start each allow 30 seconds; abandoned collection separately allows five minutes.</param>
 		public static async Task StartAsync(FileReference executable, FileReference output, string channels,
 			DirectoryReference dataDirectory = null, Func<FileReference, string, CancellationToken, Task> registerCleanup = null, CancellationToken cancellationToken = default)
@@ -143,7 +144,10 @@ namespace AutomationTool.Tasks
 					await FinishSessionAsync(sessionFile, previous, recovery.Token);
 				}
 				deadline.CancelAfter(TimeSpan.FromSeconds(30));
-				await (registerCleanup ?? ZenServerTraceCleanup.RegisterAsync)(sessionFile, session.Id, token).WaitAsync(token);
+				if (registerCleanup != null)
+				{
+					await registerCleanup(sessionFile, session.Id, token).WaitAsync(token);
+				}
 				if (await IsTracingAsync(session, token))
 				{
 					throw new AutomationException("The Zen server is already tracing; refusing to replace an existing capture");

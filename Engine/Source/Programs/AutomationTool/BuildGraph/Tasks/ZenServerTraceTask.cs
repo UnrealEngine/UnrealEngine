@@ -53,7 +53,7 @@ namespace AutomationTool.Tasks
 				throw new AutomationException("Zen tracing requires AutoLaunch configuration; ConnectExisting or service-only configuration is unsupported. Disable WithCookUTRACECapture.");
 			}
 			ZenLaunchTask.ZenLaunch(_parameters.Project, customConfig);
-			await ZenServerTraceCapture.StartAsync(ZenUtils.GetZenExeLocation("zen"), _parameters.TraceFile, _parameters.Channels);
+			await ZenServerTraceCapture.StartAsync(ZenUtils.GetZenExeLocation("zen"), _parameters.TraceFile, _parameters.Channels, registerCleanup: ZenServerTraceCleanup.RegisterAsync);
 		}
 		/// <summary>Rejects cook-only service/configuration overrides that the project/custom-config Zen launch does not receive.</summary>
 		public static void ValidateCookArguments(string arguments)

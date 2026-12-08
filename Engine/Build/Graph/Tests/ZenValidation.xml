@@ -11,6 +11,9 @@
 	<Option Name="ImportAgentOverride" DefaultValue="" Description="Development only: agent type for the import, stage and retrieve nodes instead of the cook's agent type."/>
 	<Option Name="DevReuseHandoffBuild" DefaultValue="" Description="Development only: handoff build id reported by an earlier job's Publish Staged Win64 (Cloud) node. Replaces the cook, snapshot publish, stage and publish nodes with that handoff, which must have been staged if this run stages; the run is not a validation result."/>
 	<Option Name="LocalStoragePath" DefaultValue="" Description="Local Builds file storage to use instead of the cloud host, for runs outside Horde. Also skips the cook and staging, leaving the transfer path."/>
+	<Option Name="WithUTRACECapture" DefaultValue="false" Restrict="true|false" Description="Record a .utrace of every cooker, UnrealPak, zen and zenserver process the job runs, stored as Horde step artifacts."/>
+	<Option Name="UnrealTraceChannels" DefaultValue="cpu,cook,loadtime,savetime,bookmark,region,log,counters" Description="Trace channels of the cookers and UnrealPak, passed to -trace=. A name the process does not have is ignored. Empty leaves them untraced."/>
+	<Option Name="ZenTraceChannels" DefaultValue="cpu,zenlog,lane,cas,zenhttpclient,counters" Description="Trace channels of zen and zenserver. A running zenserver refuses a name it does not have, and keeps the channels enabled after a capture stops. Empty leaves them untraced."/>
 
 	<Property Name="ProjectName" Value="Lyra"/>
 	<Property Name="RelativeProjectFile" Value="Samples/Games/Lyra/Lyra.uproject"/>
@@ -55,6 +58,12 @@
 
 	<Property Name="ZenValidationCommonArguments" Value="-Project=&quot;$(RootDir)/$(RelativeProjectFile)&quot;"/>
 	<Property Name="ZenValidationCommonArguments" Value="$(ZenValidationCommonArguments) -ExpectedZenVersion=$(ExpectedZenVersion)" If="'$(ExpectedZenVersion)' != ''"/>
+	<Property Name="ZenValidationTraceUnreal" Value="false"/>
+	<Property Name="ZenValidationTraceUnreal" Value="true" If="$(WithUTRACECapture) And '$(UnrealTraceChannels)' != ''"/>
+	<Property Name="ZenValidationTraceZen" Value="false"/>
+	<Property Name="ZenValidationTraceZen" Value="true" If="$(WithUTRACECapture) And '$(ZenTraceChannels)' != ''"/>
+	<Property Name="ZenValidationCommonArguments" Value="$(ZenValidationCommonArguments) -UnrealTraceChannels=$(UnrealTraceChannels)" If="$(ZenValidationTraceUnreal)"/>
+	<Property Name="ZenValidationCommonArguments" Value="$(ZenValidationCommonArguments) -ZenTraceChannels=$(ZenTraceChannels)" If="$(ZenValidationTraceZen)"/>
 	<Property Name="ZenValidationStepArguments" Value="$(ZenValidationCommonArguments)"/>
 	<Property Name="ZenValidationStepArguments" Value="$(ZenValidationStepArguments) -CookPlatforms=$(ZenValidationCookPlatforms)" If="$(ZenValidationWithCook)"/>
 	<Property Name="ZenValidationStepArguments" Value="$(ZenValidationStepArguments) -IncludeCachedDownload" If="$(IncludeCachedDownload)"/>
@@ -78,6 +87,29 @@
 
 	<Macro Name="Zen Validation Shutdown ZenServer After Lease">
 		<OnExit Command="&quot;$(RootDir)/Engine/Binaries/Win64/zen.exe&quot; down" Lease="true"/>
+	</Macro>
+
+	<!-- Cooks into Zen. The traces go to Horde's log directory, so they are kept when the cook fails: the director's under
+	     the given name, each worker's beside it, and the Zen server's for the time the cook ran. -->
+	<!-- Keeps the log of the agent's Zen server, which the cooks and the source steps use, when the node ends, whether or
+	     not it passed. The servers the import and launch steps run write to scratch; the command keeps their logs itself. -->
+	<Macro Name="Zen Validation Capture ZenServer Log">
+		<ZenCaptureLogs TargetDir="$(RootDir)/Engine/Programs/AutomationTool/Saved/Logs"/>
+	</Macro>
+
+	<Macro Name="Zen Validation Cook" Arguments="TraceName" OptionalArguments="ExtraCookArguments">
+		<Expand Name="Zen Validation Shutdown ZenServer After Lease"/>
+		<Expand Name="Zen Validation Capture ZenServer Log"/>
+		<ZenLaunch Project="$(RelativeProjectFile)"/>
+		<Property Name="ZenValidationCookTraceBasePath" Value="$(RootDir)/Engine/Programs/AutomationTool/Saved/Logs/$(TraceName)"/>
+		<Property Name="ZenValidationCookTraceArgs" Value=""/>
+		<Do If="$(ZenValidationTraceUnreal)">
+			<Property Name="ZenValidationCookTraceArgs" Value="-trace=$(UnrealTraceChannels) -tracefile=&quot;$(ZenValidationCookTraceBasePath).utrace&quot;"/>
+			<Delete Files="$(ZenValidationCookTraceBasePath).utrace;$(ZenValidationCookTraceBasePath)_Worker*.utrace"/>
+		</Do>
+		<ZenServerTraceStart Project="$(RelativeProjectFile)" TraceFile="$(ZenValidationCookTraceBasePath)_ZenServer.utrace" Channels="$(ZenTraceChannels)" CookArguments="$(ZenValidationCookArgs)" If="$(ZenValidationTraceZen)"/>
+		<Commandlet Name="Cook" Project="$(RelativeProjectFile)" Arguments="$(ZenValidationCookArgs) $(ExtraCookArguments) $(ZenValidationCookTraceArgs)"/>
+		<ZenServerTraceStop TraceFile="$(ZenValidationCookTraceBasePath)_ZenServer.utrace" If="$(ZenValidationTraceZen)"/>
 	</Macro>
 
 	<!-- The import, stage and retrieve nodes run on the cook's agent type, not on the test type, whose machines carry GPUs
@@ -115,22 +147,19 @@
 
 			<Do If="$(ZenValidationWithCook)">
 				<Node Name="Zen Validation Cook Win64" Requires="$(ZenValidationEditorNodes)" RunEarly="true">
-					<Expand Name="Zen Validation Shutdown ZenServer After Lease"/>
-					<ZenLaunch Project="$(RelativeProjectFile)"/>
-					<Commandlet Name="Cook" Project="$(RelativeProjectFile)" Arguments="$(ZenValidationCookArgs) -forcerecook"/>
+					<Expand Name="Zen Validation Cook" TraceName="ZenValidation_Cook" ExtraCookArguments="-forcerecook"/>
 				</Node>
 
 				<!-- A second cook into the oplogs the first one wrote, so what is validated and exported is a store the cooker has
 				     read back and written over, not only a freshly written one. -->
 				<Node Name="Zen Validation Incremental Cook Win64" Requires="Zen Validation Cook Win64" RunEarly="true">
-					<Expand Name="Zen Validation Shutdown ZenServer After Lease"/>
-					<ZenLaunch Project="$(RelativeProjectFile)"/>
-					<Commandlet Name="Cook" Project="$(RelativeProjectFile)" Arguments="$(ZenValidationCookArgs)"/>
+					<Expand Name="Zen Validation Cook" TraceName="ZenValidation_IncrementalCook"/>
 				</Node>
 
 				<!-- D1 and D2 on the cooked oplogs, then their export as snapshots. Before staging, which can append to the same oplogs. -->
 				<Node Name="Zen Validation Snapshot Publish Win64" Requires="Zen Validation Incremental Cook Win64" RunEarly="true">
 					<Expand Name="Zen Validation Shutdown ZenServer After Lease"/>
+					<Expand Name="Zen Validation Capture ZenServer Log"/>
 					<Expand Name="Zen Validation Step" Step="SnapshotPublish"/>
 				</Node>
 				<Property Name="ZenValidationPublishStagedRequires" Value="Zen Validation Snapshot Publish Win64"/>
@@ -140,6 +169,7 @@
 				<!-- Stages the game from the cooked store, then D4 on the staged containers. -->
 				<Node Name="Zen Validation Stage Win64" Requires="Zen Validation Snapshot Publish Win64;$(ZenValidationGameNode)">
 					<Expand Name="Zen Validation Shutdown ZenServer After Lease"/>
+					<Expand Name="Zen Validation Capture ZenServer Log"/>
 					<Expand Name="Zen Validation Step" Step="Stage"/>
 				</Node>
 				<Property Name="ZenValidationPublishStagedRequires" Value="Zen Validation Stage Win64"/>

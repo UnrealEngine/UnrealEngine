@@ -555,6 +555,7 @@ namespace AutomationTool
 			this.Trace = InParams.Trace;
 			this.TraceHost = InParams.TraceHost;
 			this.TraceFile = InParams.TraceFile;
+			this.TraceStage = InParams.TraceStage;
 			this.SessionLabel = InParams.SessionLabel;
 			this.ProjectDescriptor = InParams.ProjectDescriptor;
 			this.Upload = InParams.Upload;
@@ -1234,6 +1235,8 @@ namespace AutomationTool
 					this.TraceFile += "=" + Value;
 				}
 			}
+
+			TraceStage = Command.ParseParam("tracestage");
 
 			SessionLabel = Command.ParseParamValue("sessionlabel");
 
@@ -2865,6 +2868,9 @@ namespace AutomationTool
 		[Help("tracefile", "The file where the trace will be recorded")]
 		public string TraceFile { get; set; }
 
+		[Help("tracestage", "With -tracefile, also trace each UnrealPak that staging runs, to a file of its own beside the trace file")]
+		public bool TraceStage { get; set; }
+
 		[Help("sessionlabel", "A label to pass to analytics")]
 		public string SessionLabel { get; set; }
 
@@ -3866,6 +3872,7 @@ namespace AutomationTool
 				Logger.LogDebug("Trace={Trace}", Trace);
 				Logger.LogDebug("TraceHost={TraceHost}", TraceHost);
 				Logger.LogDebug("TraceFile={TraceFile}", TraceFile);
+				Logger.LogDebug("TraceStage={TraceStage}", TraceStage);
 				Logger.LogDebug("Project Params **************");
 			}
 			bLogged = true;

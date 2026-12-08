@@ -493,6 +493,11 @@ namespace AutomationScripts
 			}
 		}
 
+		/// <summary>
+		/// Number of UnrealPak runs traced so far; part of each run's trace file name.
+		/// </summary>
+		static int NumTracedUnrealPakRuns;
+
 		static public void RunUnrealPak(ProjectParams Params, string Arguments, string Scenario)
 		{
 			FileReference ProjectPath = Params.RawProjectPath;
@@ -501,6 +506,20 @@ namespace AutomationScripts
 			if (Params.HasDDCGraph)
 			{
 				Arguments += " -ddc=" + Params.DDCGraph;
+			}
+
+			// Each UnrealPak traces to a file of its own: beside the file -tracefile names, or in the log folder when it
+			// names none.
+			if (Params.TraceStage && !String.IsNullOrEmpty(Params.TraceFile))
+			{
+				int ValueIndex = Params.TraceFile.IndexOf('=');
+				string TraceBase = ValueIndex < 0
+					? CombinePaths(CmdEnv.LogFolder, "UnrealPak")
+					: Path.ChangeExtension(Params.TraceFile.Substring(ValueIndex + 1), null) + "_UnrealPak";
+				// UnrealPak logs an error when its trace file exists. The count keeps the runs of this command apart, and
+				// -tracefiletrunc replaces a file an earlier command left.
+				string TraceFile = $"{TraceBase}_{Interlocked.Increment(ref NumTracedUnrealPakRuns)}_{Scenario}.utrace";
+				Arguments += $" {Params.Trace} -tracefile={MakePathSafeToUseWithCommandLine(TraceFile)} -tracefiletrunc";
 			}
 
 			// Invoke UnrealPak with the project argument first on the commandline to make it use project-specific configs.
