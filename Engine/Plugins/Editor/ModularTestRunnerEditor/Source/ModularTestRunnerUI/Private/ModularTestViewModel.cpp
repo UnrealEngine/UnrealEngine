@@ -875,7 +875,7 @@ void FModularTestViewModel::RegisterMountedUnion(const FText& SlowTaskLabel)
 	const int32 UnionGeneration = ++MountedUnionGeneration;
 
 	FModularTestRunner::RegisterWithAutomation(MoveTemp(Params),
-		[WeakThis = AsWeak(), SlowTask = MoveTemp(SlowTask)](TArray<FString> RegisteredParents) mutable
+		[WeakThis = AsWeak(), SlowTask = MoveTemp(SlowTask)](TArray<FString> RegisteredParents, uint8 EmptyRunExitCode) mutable
 		{
 			TSharedPtr<FModularTestViewModel> Self = WeakThis.Pin();
 			if (!Self)

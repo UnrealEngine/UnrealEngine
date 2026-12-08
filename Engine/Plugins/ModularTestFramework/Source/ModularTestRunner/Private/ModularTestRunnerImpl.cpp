@@ -51,7 +51,7 @@ namespace UE::MTF::Private
 struct FDiscoveryState
 {
 	FModularTestRunParams Params;
-	TFunction<void(TArray<FString>)> OnComplete;
+	TFunction<void(TArray<FString>, uint8)> OnComplete;
 	TMap<FString, FModularTestConfig> Configs;
 	FModularTestResolvedNameCache ResolvedNameCache;
 	FMTFProgressScope ProgressScope;
@@ -102,7 +102,7 @@ static void CancelActiveDiscovery()
 	if (GActiveDiscovery.IsValid())
 	{
 		const bool bDispatchesRun = GActiveDiscovery->bDispatchesRun;
-		TFunction<void(TArray<FString>)> OnCompleteStillOwed = GActiveDiscovery->bCompletesOnCancel ? MoveTemp(GActiveDiscovery->OnComplete) : nullptr;
+		TFunction<void(TArray<FString>, uint8)> OnCompleteStillOwed = GActiveDiscovery->bCompletesOnCancel ? MoveTemp(GActiveDiscovery->OnComplete) : nullptr;
 
 		// Canceled, not failed: a superseded operation's toast must not linger as a failure awaiting acknowledgment.
 		// An operation that still finishes is not canceled, so its toast carries on.
@@ -126,7 +126,7 @@ static void CancelActiveDiscovery()
 		{
 			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([OnCompleteStillOwed = MoveTemp(OnCompleteStillOwed)](float DeltaTime)
 			{
-				OnCompleteStillOwed({});
+				OnCompleteStillOwed({}, /*EmptyRunExitCode=*/0);
 				return false;
 			}));
 		}
@@ -632,10 +632,25 @@ static bool IsPositiveTagFilter(const FString& TagFilterExpression)
 	return !UntaggedProbe.TestTextFilter(FBasicStringFilterExpressionContext(FString()));
 }
 
-static void MaybeExitOnEmptyTests(const FModularTestRunParams& Params, const TCHAR* Reason)
+static bool IsNamedRunFilterMiss(const FModularTestRunParams& Params, bool bFilteredToEmpty)
+{
+	return bFilteredToEmpty && !Params.bRunAll && !Params.TestNameFilter.IsEmpty();
+}
+
+// Shared by the process exit code and the empty-run toast.
+static uint8 ComputeEmptyRunExitCode(bool bRunAll, bool bNamedRunFilterMiss)
+{
+	const bool bRequestedCompanionsMissing = !bRunAll && (!UE::MTF::GetCompanionSkipReasons().IsEmpty() || !UE::MTF::GetCompanionFailureReasons().IsEmpty());
+	const bool bFailed = bRequestedCompanionsMissing || bNamedRunFilterMiss || !FModularTestRegistry::Get().GetDiscoveryErrors().IsEmpty();
+
+	return bFailed ? 1 : 0;
+}
+
+static void MaybeExitOnEmptyTests(const FModularTestRunParams& Params, const TCHAR* Reason, bool bFilteredToEmpty = false)
 {
 	if (!Params.bExitOnEmpty)
 	{
+		UE_LOGF(LogModularTest, Display, "[Executor] %ls; this run does not exit on an empty set.", Reason);
 		return;
 	}
 
@@ -644,7 +659,10 @@ static void MaybeExitOnEmptyTests(const FModularTestRunParams& Params, const TCH
 	// them. Bulk sweeps keep the quiet skip.
 	const TMap<FString, FString> SkipReasons = UE::MTF::GetCompanionSkipReasons();
 	const TMap<FString, FString> FailureReasons = UE::MTF::GetCompanionFailureReasons();
-	if (!Params.bRunAll && (!SkipReasons.IsEmpty() || !FailureReasons.IsEmpty()))
+	const bool bRequestedCompanionsMissing = !Params.bRunAll && (!SkipReasons.IsEmpty() || !FailureReasons.IsEmpty());
+	const bool bFilterMiss = IsNamedRunFilterMiss(Params, bFilteredToEmpty);
+
+	if (bRequestedCompanionsMissing)
 	{
 		for (const TPair<FString, FString>& Skip : SkipReasons)
 		{
@@ -655,31 +673,22 @@ static void MaybeExitOnEmptyTests(const FModularTestRunParams& Params, const TCH
 		{
 			UE_LOGF(LogModularTest, Error, "[Executor] Requested TestCompanion '%ls' failed to resolve: %ls.", *Failure.Key, *Failure.Value);
 		}
-
-		if (FParse::Param(FCommandLine::Get(), TEXT("Unattended")) || IsRunningCommandlet())
-		{
-			UE_LOGF(LogModularTest, Display, "[Executor] Requesting engine exit with code 1.");
-			FPlatformMisc::RequestExitWithStatus(true, 1);
-		}
-
-		return;
 	}
-
-	UE_LOGF(LogModularTest, Warning, "[Executor] %ls", Reason);
+	else if (bFilterMiss)
+	{
+		UE_LOGF(LogModularTest, Error, "[Executor] %ls (name filter '%ls').", Reason, *Params.TestNameFilter);
+	}
+	else
+	{
+		UE_LOGF(LogModularTest, Warning, "[Executor] %ls", Reason);
+	}
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("Unattended")) || IsRunningCommandlet())
 	{
-		const uint8 ExitCode = FModularTestRegistry::Get().GetDiscoveryErrors().IsEmpty() ? 0 : 1;
+		const uint8 ExitCode = ComputeEmptyRunExitCode(Params.bRunAll, bFilterMiss);
 		UE_LOGF(LogModularTest, Display, "[Executor] Requesting engine exit with code %u.", ExitCode);
 		FPlatformMisc::RequestExitWithStatus(true, ExitCode);
 	}
-}
-
-// Mirrors MaybeExitOnEmptyTests' failure rule, so an empty run's toast closes red exactly when its exit code would be 1.
-static bool IsEmptyRunFailure(bool bRunAll)
-{
-	const bool bRequestedCompanionsMissing = !bRunAll && (!UE::MTF::GetCompanionSkipReasons().IsEmpty() || !UE::MTF::GetCompanionFailureReasons().IsEmpty());
-	return bRequestedCompanionsMissing || !FModularTestRegistry::Get().GetDiscoveryErrors().IsEmpty();
 }
 
 TOptional<FModularTestConfigEntry> FModularTestRunner::NarrowEntryToScope(const FModularTestConfigEntry& ResolvedEntry, const FModularTestConfigEntry& ScopeEntry)
@@ -1031,6 +1040,8 @@ struct FBucketRegistration
 	TArray<UModularTest*> TestObjects;
 	TArray<FString> InnerSpecPaths;
 	FString SuiteDisplayName;
+	int32 TestFilterMatchCount = 0;
+	int32 TestFilterRejectCount = 0;
 };
 
 // Companion-relative, so a test claimed under one parent's path is recognized under every other claimant's path.
@@ -1039,9 +1050,32 @@ static FString MakeCompanionClaimKey(const FString& TestCompanion, const FString
 	return TestCompanion + TEXT("|") + PathTail;
 }
 
+// Claim key to the class holding it; null once two classes have met on the key, so no later claimant is offered either.
+using FClaimedTests = TMap<FString, const UClass*>;
+
+// A second class on a taken key is admitted so the duplicate path check sees both; the same class is another claimant's copy.
+static bool TryClaimTest(FClaimedTests& InOutClaimedTests, const FString& ClaimKey, const UModularTest& Test)
+{
+	const UClass** Claimant = InOutClaimedTests.Find(ClaimKey);
+
+	if (Claimant == nullptr)
+	{
+		InOutClaimedTests.Add(ClaimKey, Test.GetClass());
+		return true;
+	}
+
+	if (*Claimant == nullptr || *Claimant == Test.GetClass())
+	{
+		return false;
+	}
+
+	*Claimant = nullptr;
+	return true;
+}
+
 // The entry/suite/tag/name filtering RegisterWithAutomation uses; reads only, callers register from the result.
 // InOutClaimedTests carries the partition across buckets: a test an earlier claimant took is not offered again.
-static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBucket& Bucket, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, const FModularTestRunParams& Params, const FString& GlobalTagFilter, TMap<FString, TSet<FString>>& TagPatternCache, bool bApplyTagFilters, TSet<FString>& InOutClaimedTests)
+static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBucket& Bucket, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, const FModularTestRunParams& Params, const FString& GlobalTagFilter, TMap<FString, TSet<FString>>& TagPatternCache, bool bApplyTagFilters, FClaimedTests& InOutClaimedTests)
 {
 	FBucketRegistration Result;
 
@@ -1202,8 +1236,11 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 
 				if (Params.TestFilter && !Params.TestFilter->PassesFilter({ Test, FullPath, bTagFilterMatched }))
 				{
+					++Result.TestFilterRejectCount;
 					continue;
 				}
+
+				++Result.TestFilterMatchCount;
 
 				if (!IsAdmittedByAnyEntry(FullPath))
 				{
@@ -1216,12 +1253,10 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 				const UModularTest* const* OwnPathClaimant = bOwnPaths ? OwnPathClaimants.Find(ClaimKey) : nullptr;
 				const bool bOtherTestOnOwnPath = OwnPathClaimant != nullptr && *OwnPathClaimant != Test;
 
-				if (InOutClaimedTests.Contains(ClaimKey) && !bOtherTestOnOwnPath)
+				if (!TryClaimTest(InOutClaimedTests, ClaimKey, *Test) && !bOtherTestOnOwnPath)
 				{
 					continue;
 				}
-
-				InOutClaimedTests.Add(ClaimKey);
 
 				if (bOwnPaths && OwnPathClaimant == nullptr)
 				{
@@ -1248,8 +1283,11 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 
 			if (Params.TestFilter && !Params.TestFilter->PassesFilter({ Test, FullPath, bTagFilterMatched }))
 			{
+				++Result.TestFilterRejectCount;
 				continue;
 			}
+
+			++Result.TestFilterMatchCount;
 
 			if (!IsAdmittedByAnyEntry(FullPath))
 			{
@@ -1258,12 +1296,10 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 
 			const FString ClaimKey = MakeCompanionClaimKey(Bucket.TestCompanion, PathTail);
 
-			if (InOutClaimedTests.Contains(ClaimKey))
+			if (!TryClaimTest(InOutClaimedTests, ClaimKey, *Test))
 			{
 				continue;
 			}
-
-			InOutClaimedTests.Add(ClaimKey);
 
 			Result.TestPaths.Add(MoveTemp(FullPath));
 			Result.TestObjects.Add(Test);
@@ -1361,7 +1397,7 @@ static TArray<FBucketRegistration> CollectPartitionedBucketRegistrations(TConstA
 	TArray<FBucketRegistration> Registrations;
 	Registrations.SetNum(Buckets.Num());
 
-	TSet<FString> ClaimedTests;
+	FClaimedTests ClaimedTests;
 
 	for (int32 BucketIndex : VisitOrder)
 	{
@@ -1371,7 +1407,22 @@ static TArray<FBucketRegistration> CollectPartitionedBucketRegistrations(TConstA
 	return Registrations;
 }
 
-// Two different tests on one own path cannot both run as one row, so neither does and discovery fails naming the path.
+static FString DescribeTestClassesOnPath(const FString& Path, TConstArrayView<TPair<FString, const UObject*>> Rows)
+{
+	TArray<FString> ClassPaths;
+
+	for (const TPair<FString, const UObject*>& Row : Rows)
+	{
+		if (Row.Key == Path)
+		{
+			ClassPaths.AddUnique(Row.Value->GetClass()->GetPathName());
+		}
+	}
+
+	return FString::Join(ClassPaths, TEXT(", "));
+}
+
+// Two different tests on one path cannot both run as one row, so neither does and discovery fails naming the path.
 static void DropDuplicateRowPaths(TConstArrayView<FModularTestBucket> Buckets, TArray<FBucketRegistration>& Registrations)
 {
 	TArray<TPair<FString, const UObject*>> Rows;
@@ -1380,7 +1431,7 @@ static void DropDuplicateRowPaths(TConstArrayView<FModularTestBucket> Buckets, T
 		for (int32 Index = 0; Index < Registration.TestPaths.Num(); ++Index)
 		{
 			const UModularTest* Test = Registration.TestObjects[Index];
-			if (Test != nullptr && Test->UsesOwnTestPaths())
+			if (Test != nullptr)
 			{
 				Rows.Emplace(Registration.TestPaths[Index], Test);
 			}
@@ -1393,6 +1444,16 @@ static void DropDuplicateRowPaths(TConstArrayView<FModularTestBucket> Buckets, T
 		return;
 	}
 
+	TMap<FString, FString> ReasonByPath;
+
+	for (const FString& Path : Duplicates)
+	{
+		const FString Reason = FString::Printf(TEXT("Two tests register the path '%ls' (%ls); neither runs."), *Path, *DescribeTestClassesOnPath(Path, Rows));
+
+		UE_LOGF(LogModularTest, Error, "[ModularTestRunner] %ls", *Reason);
+		ReasonByPath.Add(Path, Reason);
+	}
+
 	for (int32 BucketIndex = 0; BucketIndex < Registrations.Num(); ++BucketIndex)
 	{
 		FBucketRegistration& Registration = Registrations[BucketIndex];
@@ -1400,13 +1461,14 @@ static void DropDuplicateRowPaths(TConstArrayView<FModularTestBucket> Buckets, T
 		for (int32 Index = Registration.TestPaths.Num() - 1; Index >= 0; --Index)
 		{
 			const FString Path = Registration.TestPaths[Index];
-			if (!Duplicates.Contains(Path))
+			const FString* Reason = ReasonByPath.Find(Path);
+
+			if (Reason == nullptr)
 			{
 				continue;
 			}
 
-			UE_LOGF(LogModularTest, Error, "[ModularTestRunner] Two tests register the path '%ls'; neither runs.", *Path);
-			FModularTestRegistry::Get().RecordDiscoveryError(Buckets[BucketIndex].TestCompanion, Path, FString::Printf(TEXT("Two tests register the path '%ls'; neither runs."), *Path));
+			FModularTestRegistry::Get().RecordDiscoveryError(Buckets[BucketIndex].TestCompanion, Path, *Reason);
 
 			Registration.TestPaths.RemoveAt(Index);
 			Registration.TestObjects.RemoveAt(Index);
@@ -1482,6 +1544,76 @@ static void LogTestOrder(TConstArrayView<FModularTestBucketPlan> BucketPlans)
 	}
 }
 
+// A tag filter, entry scope or duplicate path can also empty a run; only a filter that turned away everything it saw is a filter miss.
+static bool DidTestFilterRejectEveryCandidate(TConstArrayView<FModularTestBucketPlan> BucketPlans)
+{
+	int32 MatchCount = 0;
+	int32 RejectCount = 0;
+
+	for (const FModularTestBucketPlan& Plan : BucketPlans)
+	{
+		MatchCount += Plan.TestFilterMatchCount;
+		RejectCount += Plan.TestFilterRejectCount;
+	}
+
+	return RejectCount > 0 && MatchCount == 0;
+}
+
+static constexpr int32 MaxListedCandidatePaths = 50;
+
+static void LogRejectedCandidates(TConstArrayView<FModularTestBucketPlan> BucketPlans, const FModularTestRunParams& Params)
+{
+	TArray<FString> CandidatePaths;
+
+	for (const FModularTestBucketPlan& Plan : BucketPlans)
+	{
+		const FModularTestBucket& Bucket = Plan.Bucket.Get();
+		const FString SuiteDisplayName = Bucket.Suite.Get() ? Bucket.Suite->GetDisplayName().ToString() : TEXT("Default");
+
+		for (const TStrongObjectPtr<UModularTest>& TestPtr : Bucket.Tests)
+		{
+			UModularTest* Test = TestPtr.Get();
+
+			if (!Test)
+			{
+				continue;
+			}
+
+			const FString TestDisplayName = Test->GetDisplayName().ToString();
+
+			TArray<FString> RowPaths;
+			if (!Test->EnumerateRowPaths(RowPaths))
+			{
+				CandidatePaths.Add(FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *TestDisplayName));
+				continue;
+			}
+
+			const bool bOwnPaths = Test->UsesOwnTestPaths();
+
+			for (const FString& InnerPath : RowPaths)
+			{
+				CandidatePaths.Add(bOwnPaths ? InnerPath : FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *TestDisplayName, *InnerPath));
+			}
+		}
+	}
+
+	const FString NameFilterClause = Params.TestNameFilter.IsEmpty() ? FString() : FString::Printf(TEXT(" (name filter: '%s')"), *Params.TestNameFilter);
+
+	UE_LOGF(LogModularTest, Warning, "[Executor] Selection left none of the %d candidate test(s) across %d bucket(s)%ls.", CandidatePaths.Num(), BucketPlans.Num(), *NameFilterClause);
+
+	const int32 ListedCount = FMath::Min(CandidatePaths.Num(), MaxListedCandidatePaths);
+
+	for (int32 PathIndex = 0; PathIndex < ListedCount; ++PathIndex)
+	{
+		UE_LOGF(LogModularTest, Display, "[Executor]     %ls", *CandidatePaths[PathIndex]);
+	}
+
+	if (CandidatePaths.Num() > ListedCount)
+	{
+		UE_LOGF(LogModularTest, Display, "[Executor]     ... and %d more.", CandidatePaths.Num() - ListedCount);
+	}
+}
+
 // Adds companions with discovery errors not yet in InOutCompanions and recomputes the blamed parents; false when none are new.
 static bool CollectDiscoveryFailures(const TSharedRef<FDiscoveryState>& State, TSet<FString>& InOutCompanions, TSet<FString>& OutPlugins)
 {
@@ -1550,11 +1682,15 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 		UE::MTF::Private::GActiveDiscovery.Reset();
 		UE::MTF::Private::GRegisteredParentRecords.Reset();
 		MaybeExitOnEmptyTests(State->Params, TEXT("No tests discovered"));
-		State->ProgressScope.Complete(LOCTEXT("NoTestsFound", "No tests found"), !IsEmptyRunFailure(State->Params.bRunAll));
+
+		const uint8 EmptyRunExitCode = ComputeEmptyRunExitCode(State->Params.bRunAll, /*bNamedRunFilterMiss=*/false);
+		State->ProgressScope.Complete(LOCTEXT("NoTestsFound", "No tests found"), EmptyRunExitCode == 0);
+
 		if (State->OnComplete)
 		{
-			State->OnComplete({});
+			State->OnComplete({}, EmptyRunExitCode);
 		}
+
 		return;
 	}
 
@@ -1568,11 +1704,15 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 		UE::MTF::Private::GActiveDiscovery.Reset();
 		UE::MTF::Private::GRegisteredParentRecords.Reset();
 		MaybeExitOnEmptyTests(State->Params, TEXT("No test buckets built"));
-		State->ProgressScope.Complete(LOCTEXT("NoTestsFound", "No tests found"), !IsEmptyRunFailure(State->Params.bRunAll));
+
+		const uint8 EmptyRunExitCode = ComputeEmptyRunExitCode(State->Params.bRunAll, /*bNamedRunFilterMiss=*/false);
+		State->ProgressScope.Complete(LOCTEXT("NoTestsFound", "No tests found"), EmptyRunExitCode == 0);
+
 		if (State->OnComplete)
 		{
-			State->OnComplete({});
+			State->OnComplete({}, EmptyRunExitCode);
 		}
+
 		return;
 	}
 
@@ -1582,11 +1722,14 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 
 		UE::MTF::Private::GActiveDiscovery.Reset();
 		MaybeExitOnEmptyTests(State->Params, TEXT("Listed the dispatch order"));
-		State->ProgressScope.Complete(LOCTEXT("ListedTestOrder", "Listed test order"), !IsEmptyRunFailure(State->Params.bRunAll));
+
+		// Listing is what was asked for, so the run's own name filter never makes it a miss.
+		const uint8 EmptyRunExitCode = ComputeEmptyRunExitCode(State->Params.bRunAll, /*bNamedRunFilterMiss=*/false);
+		State->ProgressScope.Complete(LOCTEXT("ListedTestOrder", "Listed test order"), EmptyRunExitCode == 0);
 
 		if (State->OnComplete)
 		{
-			State->OnComplete({});
+			State->OnComplete({}, EmptyRunExitCode);
 		}
 
 		return;
@@ -1671,15 +1814,22 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 
 	if (TotalTests == 0)
 	{
+		LogRejectedCandidates(BucketPlans, State->Params);
+
 		UE::MTF::Private::GRegisteredExecutor.Reset();
 		UE::MTF::Private::GActiveDiscovery.Reset();
 		UE::MTF::Private::GRegisteredParentRecords.Reset();
-		MaybeExitOnEmptyTests(State->Params, TEXT("No tests to run after filter"));
-		State->ProgressScope.Complete(LOCTEXT("NoTestsFound", "No tests found"), !IsEmptyRunFailure(State->Params.bRunAll));
+		const bool bFilteredToEmpty = DidTestFilterRejectEveryCandidate(BucketPlans);
+		MaybeExitOnEmptyTests(State->Params, TEXT("No tests to run after filtering"), bFilteredToEmpty);
+
+		const uint8 EmptyRunExitCode = ComputeEmptyRunExitCode(State->Params.bRunAll, IsNamedRunFilterMiss(State->Params, bFilteredToEmpty));
+		State->ProgressScope.Complete(LOCTEXT("NoTestsFound", "No tests found"), EmptyRunExitCode == 0);
+
 		if (State->OnComplete)
 		{
-			State->OnComplete({});
+			State->OnComplete({}, EmptyRunExitCode);
 		}
+
 		return;
 	}
 
@@ -1720,11 +1870,11 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 
 	State->ProgressScope.Complete(FText::Format(LOCTEXT("TestsRegistered", "{0} {0}|plural(one=test,other=tests) registered"), TotalTests + TotalSuitePhases), /*bSuccess*/true);
 
-	TFunction<void(TArray<FString>)> OnComplete = MoveTemp(State->OnComplete);
+	TFunction<void(TArray<FString>, uint8)> OnComplete = MoveTemp(State->OnComplete);
 	UE::MTF::Private::GActiveDiscovery.Reset();
 	if (OnComplete)
 	{
-		OnComplete(MoveTemp(PluginNames));
+		OnComplete(MoveTemp(PluginNames), /*EmptyRunExitCode=*/0);
 	}
 }
 
@@ -1835,6 +1985,8 @@ TArray<FModularTestBucketPlan> FModularTestRunner::BuildBucketRegistrationPlans(
 		Plan.TestObjects = MoveTemp(Registration.TestObjects);
 		Plan.InnerSpecPaths = MoveTemp(Registration.InnerSpecPaths);
 		Plan.SuiteDisplayName = MoveTemp(Registration.SuiteDisplayName);
+		Plan.TestFilterMatchCount = Registration.TestFilterMatchCount;
+		Plan.TestFilterRejectCount = Registration.TestFilterRejectCount;
 	}
 
 	return Plans;
@@ -1848,7 +2000,7 @@ TArray<FString> FModularTestRunner::AssembleRegisteredParents(const TArray<FStri
 	}
 
 	TMap<FString, TSet<FString>> TagPatternCache;
-	TSet<FString> ClaimedTests;
+	UE::MTF::Private::FClaimedTests ClaimedTests;
 
 	int32 TotalTests = 0;
 	for (const FModularTestBucket& Bucket : Buckets)
@@ -2111,7 +2263,7 @@ void FModularTestRunner::RunTests(FModularTestRunParams Params)
 	UE::MTF::Private::FOuterOperation RunOperation;
 	RunOperation.bDispatchesRun = true;
 	UE::MTF::Private::GStagedOuterOperation = RunOperation;
-	RegisterWithAutomation(MoveTemp(Params), [bRunAll, bHasPluginNames, RunCount, ProgressScope](TArray<FString> DispatchPluginNames)
+	RegisterWithAutomation(MoveTemp(Params), [bRunAll, bHasPluginNames, RunCount, ProgressScope](TArray<FString> DispatchPluginNames, uint8 EmptyRunExitCode)
 	{
 		// If RegisterWithAutomation bailed (no tests discovered / filtered out), the executor
 		// was reset and there's nothing to dispatch. RegisterWithAutomation already handled
@@ -2120,7 +2272,7 @@ void FModularTestRunner::RunTests(FModularTestRunParams Params)
 		{
 			// A refused run has no executor teardown to release the knobs its registration applied.
 			UE::MTF::ReleaseAppliedRunOverrides();
-			ProgressScope->Complete(LOCTEXT("NoTestsToRun", "No tests to run"), !IsEmptyRunFailure(bRunAll));
+			ProgressScope->Complete(LOCTEXT("NoTestsToRun", "No tests to run"), EmptyRunExitCode == 0);
 			return;
 		}
 
@@ -2196,7 +2348,7 @@ void FModularTestRunner::RunTests(FModularTestRunParams Params)
 	});
 }
 
-void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TFunction<void(TArray<FString>)> OnComplete)
+void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TFunction<void(TArray<FString>, uint8)> OnComplete)
 {
 	// Taken on entry, so no registration this call goes on to trigger can consume it.
 	const TOptional<UE::MTF::Private::FOuterOperation> OuterOperation = MoveTemp(UE::MTF::Private::GStagedOuterOperation);
@@ -2248,11 +2400,15 @@ void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TF
 						UE::MTF::Private::GActiveDiscovery.Reset();
 						UE::MTF::Private::GRegisteredParentRecords.Reset();
 						MaybeExitOnEmptyTests(State->Params, TEXT("No test companions found"));
-						State->ProgressScope.Complete(LOCTEXT("NoTestsFound", "No tests found"), !IsEmptyRunFailure(State->Params.bRunAll));
+
+						const uint8 EmptyRunExitCode = ComputeEmptyRunExitCode(State->Params.bRunAll, /*bNamedRunFilterMiss=*/false);
+						State->ProgressScope.Complete(LOCTEXT("NoTestsFound", "No tests found"), EmptyRunExitCode == 0);
+
 						if (State->OnComplete)
 						{
-							State->OnComplete({});
+							State->OnComplete({}, EmptyRunExitCode);
 						}
+
 						return;
 					}
 
@@ -2400,7 +2556,7 @@ void FModularTestRunner::UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> 
 	// No cancel handler: an unmount abandoned partway would leave companions half-unloaded and OnComplete never called.
 	TSharedRef<UE::MTF::FMTFProgressScope> ProgressScope = MakeShared<UE::MTF::FMTFProgressScope>(UE::MTF::FMTFProgressScope::AcquireNew(LOCTEXT("UnmountingPlugins", "Unmounting test plugins...")));
 
-	auto UnmountDroppedAndReport = [SharedPlan, RetainedHandles = MoveTemp(RetainedHandles), OnComplete = MoveTemp(OnComplete), ProgressScope](TArray<FString> RegisteredParents) mutable
+	auto UnmountDroppedAndReport = [SharedPlan, RetainedHandles = MoveTemp(RetainedHandles), OnComplete = MoveTemp(OnComplete), ProgressScope](TArray<FString> RegisteredParents, uint8 EmptyRunExitCode) mutable
 	{
 		TArray<TSharedRef<IModularTestResolvedPluginHandle>> CompanionsToUnmount;
 		TMap<FString, FModularTestUnresolvedPluginRef> ResolvedToUnresolvedNames;
@@ -2465,7 +2621,7 @@ void FModularTestRunner::UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> 
 		UE::MTF::ClearActiveTestCompanionPlugins();
 		UnregisterFromAutomation();
 
-		UnmountDroppedAndReport({});
+		UnmountDroppedAndReport({}, /*EmptyRunExitCode=*/0);
 		return;
 	}
 
@@ -2486,6 +2642,27 @@ FString FModularTestRunner::ComposeTagFilterForTest(const FString& GlobalTagFilt
 bool FModularTestRunner::IsPositiveTagFilterForTest(const FString& TagFilterExpression)
 {
 	return IsPositiveTagFilter(TagFilterExpression);
+}
+
+TArray<FModularTestUnresolvedPluginRef> FModularTestRunner::ParseRunValuePluginNames(const FString& RunValue)
+{
+	TArray<FString> PluginNames;
+	RunValue.ParseIntoArray(PluginNames, TEXT("+"));
+
+	TArray<FModularTestUnresolvedPluginRef> Refs;
+	Refs.Reserve(PluginNames.Num());
+
+	for (const FString& PluginName : PluginNames)
+	{
+		Refs.Add(FModularTestUnresolvedPluginRef(PluginName));
+	}
+
+	return Refs;
+}
+
+uint8 FModularTestRunner::ComputeEmptyRunExitCodeForTest(const FModularTestRunParams& Params, bool bFilteredToEmpty)
+{
+	return ComputeEmptyRunExitCode(Params.bRunAll, IsNamedRunFilterMiss(Params, bFilteredToEmpty));
 }
 
 #undef LOCTEXT_NAMESPACE

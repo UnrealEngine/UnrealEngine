@@ -762,6 +762,16 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+// Proves a run that resolves to zero tests is classified loudly: a named run whose filter matched nothing
+// is a failure while a RunAll sweep is not, and a -ModularTest.Run= value naming no plugin parses to nothing.
+UCLASS()
+class USelfTest_EmptyRunClassification : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 // Proves: GetTags() value is mirrored into FAutomation; multi-tag bracket parsing works;
 // boolean tag patterns (AND/OR/NOT) evaluate against MTF-registered paths.
 UCLASS()

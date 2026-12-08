@@ -38,9 +38,13 @@ int32 UModularTestCommandlet::Main(const FString& Params)
 	FString RunValue;
 	if (FParse::Value(FCommandLine::Get(), TEXT("ModularTest.Run="), RunValue))
 	{
-		TArray<FString> PluginNames;
-		RunValue.ParseIntoArray(PluginNames, TEXT("+"));
-		Algo::Transform(PluginNames, RunParams.PluginNames, [](const FString& PluginName) { return FModularTestUnresolvedPluginRef(PluginName); });
+		RunParams.PluginNames = FModularTestRunner::ParseRunValuePluginNames(RunValue);
+
+		if (RunParams.PluginNames.IsEmpty())
+		{
+			UE_LOGF(LogModularTest, Error, "[ModularTestCommandlet] '%ls' named no plugin to run. Use -ModularTest.RunAll to sweep everything.", *RunValue);
+			return 1;
+		}
 	}
 	else if (FParse::Param(FCommandLine::Get(), TEXT("ModularTest.RunAll")))
 	{
@@ -64,6 +68,7 @@ int32 UModularTestCommandlet::Main(const FString& Params)
 	FString FilterValue;
 	FParse::Value(FCommandLine::Get(), TEXT("ModularTest.Filter="), FilterValue);
 
+	RunParams.TestNameFilter = FilterValue;
 	RunParams.TestFilter = FModularTestRunParams::CreateNameFilter(FilterValue, RunParams.bRunAll);
 	// Under commandlet, an empty filtered set must trigger engine exit - otherwise the Tick loop
 	// below spins forever waiting for a run that never dispatches.

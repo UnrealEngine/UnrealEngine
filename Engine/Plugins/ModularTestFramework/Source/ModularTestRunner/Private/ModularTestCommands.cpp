@@ -211,6 +211,7 @@ static FParsedRunOptions ParseSharedOptionsFromCmdline(const TCHAR* Cmdline, FMo
 static void ApplyFilterAndRunMode(FModularTestRunParams& Params, const FParsedRunOptions& Options, bool bIsRunAll)
 {
 	Params.bRunAll = bIsRunAll;
+	Params.TestNameFilter = Options.TestNameFilter;
 	Params.TestFilter = FModularTestRunParams::CreateNameFilter(Options.TestNameFilter, bIsRunAll);
 }
 
@@ -349,7 +350,7 @@ static void BootstrapFromCommandLine()
 	if (bRunAll || bRun)
 	{
 		FModularTestRunParams Params;
-		bool bLoadFailed = false;
+		bool bRunRefused = false;
 
 		if (bRun)
 		{
@@ -365,18 +366,22 @@ static void BootstrapFromCommandLine()
 				else
 				{
 					UE_LOGF(LogModularTest, Error, "[ModularTest.Run] Could not load %ls", *RunValue);
-					bLoadFailed = true;
+					bRunRefused = true;
 				}
 			}
 			else
 			{
-				TArray<FString> PluginNames;
-				RunValue.ParseIntoArray(PluginNames, TEXT("+"));
-				Algo::Transform(PluginNames, Params.PluginNames, [](const FString& PluginName) { return FModularTestUnresolvedPluginRef(PluginName); });
+				Params.PluginNames = FModularTestRunner::ParseRunValuePluginNames(RunValue);
 			}
 		}
 
-		if (bLoadFailed)
+		if (bRun && !bRunAll && !bRunRefused && Params.PluginNames.IsEmpty())
+		{
+			UE_LOGF(LogModularTest, Error, "[ModularTest.Run] '%ls' named no plugin to run. Use -ModularTest.RunAll to sweep everything.", *RunValue);
+			bRunRefused = true;
+		}
+
+		if (bRunRefused)
 		{
 			if (IsRunningCommandlet() || FParse::Param(Cmdline, TEXT("Unattended")))
 			{

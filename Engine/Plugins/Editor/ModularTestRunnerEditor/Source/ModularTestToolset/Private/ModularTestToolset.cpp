@@ -457,7 +457,7 @@ UAsyncFunctionResultBool* UModularTestToolset::RefreshTests(const FString& TestC
 
 	UAsyncFunctionResultBool* Result = NewObject<UAsyncFunctionResultBool>();
 	FModularTestRunner::RegisterWithAutomation(MoveTemp(RunParams),
-		[StrongResult = TStrongObjectPtr<UAsyncFunctionResultBool>(Result)](TArray<FString> RegisteredParents)
+		[StrongResult = TStrongObjectPtr<UAsyncFunctionResultBool>(Result)](TArray<FString> RegisteredParents, uint8 EmptyRunExitCode)
 		{
 			// The resolvers' reason maps are reset by whichever registration superseded this one, so naming a
 			// reason here would sometimes name another run's.

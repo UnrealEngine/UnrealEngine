@@ -129,6 +129,9 @@ struct FModularTestRunParams
 	/** Only run tests that pass this filter. */
 	TUniquePtr<FModularTestFilter> TestFilter;
 
+	/** The -ModularTest.Filter= value TestFilter was built from. Empty = the caller supplied no name filter. */
+	FString TestNameFilter;
+
 	MODULARTESTRUNNER_API static TUniquePtr<FModularTestFilter> CreateNameFilter(const FString& TestNameFilter, bool bIsRunAll = false);
 
 	/** Per-run tag filter expression. Composes with the global -TagFilter=
@@ -171,6 +174,8 @@ struct FModularTestBucketPlan
 	TArray<FString> InnerSpecPaths;
 	FString SuiteDisplayName;
 	int32 BandBase = 0;
+	int32 TestFilterMatchCount = 0;
+	int32 TestFilterRejectCount = 0;
 };
 
 /** One registered parent, paired with the caller ref that produced it. Refs stay in the caller's unresolved space. */
@@ -278,8 +283,9 @@ struct FModularTestRunner
 	 * Used for UI/Session-Frontend browsing. RunTests() calls this internally.
 	 * OnComplete fires on the game thread with the resolved parent list, possibly partial after companion discovery failures.
 	 * May span multiple frames if a registered IModularTestResolver is asynchronous.
+	 * EmptyRunExitCode is the code an empty run exits with, so a caller owning the toast colours it the same way.
 	 */
-	MODULARTESTRUNNER_API static void RegisterWithAutomation(FModularTestRunParams Params, TFunction<void(TArray<FString>)> OnComplete = {});
+	MODULARTESTRUNNER_API static void RegisterWithAutomation(FModularTestRunParams Params, TFunction<void(TArray<FString>, uint8 EmptyRunExitCode)> OnComplete = {});
 
 	MODULARTESTRUNNER_API static void CancelTests();
 
@@ -300,6 +306,12 @@ struct FModularTestRunner
 
 	/** True when the expression cannot match an untagged test, i.e. it selects on tags rather than merely excluding. */
 	MODULARTESTRUNNER_API static bool IsPositiveTagFilterForTest(const FString& TagFilterExpression);
+
+	/** Splits a -ModularTest.Run= value on '+'. An empty result means the value named no plugin and the run must be refused. */
+	MODULARTESTRUNNER_API static TArray<FModularTestUnresolvedPluginRef> ParseRunValuePluginNames(const FString& RunValue);
+
+	/** The exit code an empty run would request: 1 when a named run's own filter, companions or discovery errors emptied it, 0 otherwise. */
+	MODULARTESTRUNNER_API static uint8 ComputeEmptyRunExitCodeForTest(const FModularTestRunParams& Params, bool bFilteredToEmpty);
 
 	/** Returns true if an executor test run is active (from the moment RunTests queues its dispatch until
 	 *  OnTestsComplete). External consumers (UI, tooling) poll this for completion. */

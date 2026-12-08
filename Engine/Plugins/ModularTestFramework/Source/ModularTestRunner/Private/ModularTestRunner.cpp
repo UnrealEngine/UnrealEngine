@@ -252,6 +252,36 @@ void FModularTestRunner::LoadTestCompanions(const TArray<FModularTestUnresolvedP
 		TEXT("[ModularTestRunner]"));
 }
 
+static int32 CountRegisteredTests(const FString& PluginUnderTest, const FString& TestCompanionName)
+{
+	const FModularTestRegistration* Registration = FModularTestRegistry::Get().FindRegistration(PluginUnderTest);
+
+	if (!Registration)
+	{
+		return 0;
+	}
+
+	int32 Count = 0;
+
+	for (const FRegisteredTestClass& RegisteredClass : Registration->TestClasses)
+	{
+		if (RegisteredClass.TestCompanion == TestCompanionName)
+		{
+			++Count;
+		}
+	}
+
+	for (const FRegisteredNativeTest& RegisteredNativeTest : Registration->NativeTests)
+	{
+		if (RegisteredNativeTest.TestCompanion == TestCompanionName)
+		{
+			++Count;
+		}
+	}
+
+	return Count;
+}
+
 void FModularTestRunner::RunDeferredDiscovery(const TMultiMap<FString, FString>& PluginToTestCompanion)
 {
 	TArray<UClass*> AllTestClasses;
@@ -280,6 +310,12 @@ void FModularTestRunner::RunDeferredDiscovery(const TMultiMap<FString, FString>&
 		for (IModularTestDiscoveryProvider* Provider : Providers)
 		{
 			Provider->DiscoverTests(TestCompanionName, PluginUnderTest);
+		}
+
+		// Checked after every provider: a companion with no C++ tests can still be carrying Blueprint, Python or Verse ones.
+		if (CountRegisteredTests(PluginUnderTest, TestCompanionName) == 0 && !FModularTestRegistry::Get().GetDiscoveryErrors().Contains(TestCompanionName))
+		{
+			UE_LOGF(LogModularTest, Display, "[ModularTestRunner] TestCompanion '%ls' mounted for '%ls' but declared no tests of any kind.", *TestCompanionName, *PluginUnderTest);
 		}
 	}
 }

@@ -215,9 +215,31 @@ static const FModularTestBucketPlan* FindPlanWithTests(const TArray<FModularTest
 	return Plans.FindByPredicate([&ParentName](const FModularTestBucketPlan& Plan) { return Plan.Bucket->PluginName == ParentName && !Plan.TestPaths.IsEmpty(); });
 }
 
+// A discovery error has no per-companion erase, so a spec that provokes one puts the whole registry back.
+struct FMTFRegistrySnapshot
+{
+	~FMTFRegistrySnapshot()
+	{
+		FModularTestRegistry::Get() = MoveTemp(Saved);
+	}
+
+	FModularTestRegistry Saved = FModularTestRegistry::Get();
+};
+
 } // namespace UE::MTF::SharedCompanionSelfTests
 
 #endif // WITH_MODULAR_TEST_RUNNER
+
+bool USelfTest_NameClashFirst::bShareDisplayName = false;
+
+FText USelfTest_NameClashFirst::GetDisplayName_Implementation() const
+{
+	return bShareDisplayName ? FText::FromString(TEXT("SelfTest_NameClash")) : Super::GetDisplayName_Implementation();
+}
+
+void USelfTest_NameClashFirst::RunTest_Implementation(UModularTestSuite* Suite)
+{
+}
 
 void USelfTest_SharedCompanionClaims_Spec::Define()
 {
@@ -643,6 +665,151 @@ void USelfTest_SharedCompanionClaims_Spec::Define()
 			TEST_ASSERT_EQUAL_INT(TEXT("Each of the companion's tests still claims exactly one slot"), CountAllPaths(Plans), 2);
 			TEST_ASSERT_TRUE(TEXT("The two slices hold separate suite instances, so each runs its own setup and teardown"), ScopedPlan->Bucket->Suite.Get() != OpenPlan->Bucket->Suite.Get());
 			TEST_ASSERT_EQUAL_INT(TEXT("They still share one dispatch band"), ScopedPlan->BandBase, OpenPlan->BandBase);
+		});
+
+		It(TEXT("fails discovery naming the path two test classes share, and runs neither"), [this, PartitionCompanion]()
+		{
+			const FString ClashParent(TEXT("MTF_SelfTest_SharedPathParent"));
+
+			const FMTFRegistrySnapshot RegistrySnapshot;
+			const TGuardValue<bool> ShareDisplayName(USelfTest_NameClashFirst::bShareDisplayName, true);
+			AddExpectedError(TEXT("Two tests register the path"), 0);
+
+			TMap<FString, FModularTestConfig> Configs;
+			AddParent(Configs, *ClashParent, MakeEntry(*PartitionCompanion, {}, TEXT("")));
+
+			FModularTestCompanionOwners OwnerByCompanion;
+			FModularTestRunner::MergeSharedCompanionClaims(Configs, { ClashParent }, MakeLoadedNames(Configs), OwnerByCompanion);
+
+			FModularTestRegistry& Registry = FModularTestRegistry::Get();
+			Registry.AddDiscoveredTest(ClashParent, PartitionCompanion, USelfTest_NameClashFirst::StaticClass());
+			Registry.AddDiscoveredTest(ClashParent, PartitionCompanion, USelfTest_NameClashSecond::StaticClass());
+			Registry.AddDiscoveredTest(ClashParent, PartitionCompanion, USelfTest_BasicAssertions::StaticClass());
+
+			FModularTestResolvedNameCache NameCache;
+			NameCache.AddResolvedName(FModularTestUnresolvedPluginRef(*PartitionCompanion), PartitionCompanion);
+
+			const FModularTestRunParams Params;
+			const TArray<FModularTestBucketPlan> Plans = FModularTestRunner::BuildBucketRegistrationPlans({ ClashParent }, Configs, NameCache, Params, OwnerByCompanion);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Neither class on the shared path registers"), CountPathsContaining(Plans, ClashParent, TEXT("SelfTest_NameClash")), 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("A test with a path of its own keeps its slot"), CountPathsContaining(Plans, ClashParent, TEXT("SelfTest_BasicAssertions")), 1);
+
+			const TMap<FString, FString>* CompanionErrors = Registry.GetDiscoveryErrors().Find(PartitionCompanion);
+			TEST_REQUIRE_TRUE(TEXT("The companion carries a discovery error"), CompanionErrors != nullptr);
+
+			TArray<FString> ErrorPaths;
+			CompanionErrors->GetKeys(ErrorPaths);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("One path is blamed"), ErrorPaths.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("It is the path both classes asked for"), ErrorPaths[0].EndsWith(TEXT(".SelfTest_NameClash")));
+
+			const FString& Reason = CompanionErrors->FindChecked(ErrorPaths[0]);
+
+			TEST_ASSERT_TRUE(TEXT("The reason names the first class on the path"), Reason.Contains(USelfTest_NameClashFirst::StaticClass()->GetPathName()));
+			TEST_ASSERT_TRUE(TEXT("The reason names the second class on the path"), Reason.Contains(USelfTest_NameClashSecond::StaticClass()->GetPathName()));
+		});
+
+		// The second claimant is offered the same two classes; taking either would run a test discovery already refused.
+		It(TEXT("gives a clashing pair to no claimant of a shared companion"), [this, PartitionCompanion, ScopedClaimant, OpenClaimant]()
+		{
+			const FMTFRegistrySnapshot RegistrySnapshot;
+			const TGuardValue<bool> ShareDisplayName(USelfTest_NameClashFirst::bShareDisplayName, true);
+			AddExpectedError(TEXT("Two tests register the path"), 0);
+
+			TMap<FString, FModularTestConfig> Configs;
+			AddParent(Configs, *ScopedClaimant, MakeEntry(*PartitionCompanion, {}, TEXT("")));
+			AddParent(Configs, *OpenClaimant, MakeEntry(*PartitionCompanion, {}, TEXT("")));
+
+			FModularTestCompanionOwners OwnerByCompanion;
+			FModularTestRunner::MergeSharedCompanionClaims(Configs, { ScopedClaimant, OpenClaimant }, MakeLoadedNames(Configs), OwnerByCompanion);
+
+			FModularTestRegistry& Registry = FModularTestRegistry::Get();
+			const FString OwnerName = OwnerOf(OwnerByCompanion, *PartitionCompanion);
+			Registry.AddDiscoveredTest(OwnerName, PartitionCompanion, USelfTest_NameClashFirst::StaticClass());
+			Registry.AddDiscoveredTest(OwnerName, PartitionCompanion, USelfTest_NameClashSecond::StaticClass());
+
+			FModularTestResolvedNameCache NameCache;
+			NameCache.AddResolvedName(FModularTestUnresolvedPluginRef(*PartitionCompanion), PartitionCompanion);
+
+			const FModularTestRunParams Params;
+			const TArray<FModularTestBucketPlan> Plans = FModularTestRunner::BuildBucketRegistrationPlans({ ScopedClaimant, OpenClaimant }, Configs, NameCache, Params, OwnerByCompanion);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("No claimant runs either class"), CountAllPaths(Plans), 0);
+			TEST_ASSERT_TRUE(TEXT("The companion carries a discovery error"), Registry.GetDiscoveryErrors().Contains(PartitionCompanion));
+		});
+
+		// A test's path names its parent and suite but not its companion, so two companions can land on one path.
+		It(TEXT("fails discovery when two companions of one parent put a test on the same path"), [this, PartitionCompanion]()
+		{
+			const FString TwoCompanionParent(TEXT("MTF_SelfTest_TwoCompanionParent"));
+			const FString SecondCompanion(TEXT("MTF_SelfTest_SecondPartitionCompanion"));
+
+			const FMTFRegistrySnapshot RegistrySnapshot;
+			const TGuardValue<bool> ShareDisplayName(USelfTest_NameClashFirst::bShareDisplayName, true);
+			AddExpectedError(TEXT("Two tests register the path"), 0);
+
+			TMap<FString, FModularTestConfig> Configs;
+			AddParent(Configs, *TwoCompanionParent, MakeEntry(*PartitionCompanion, {}, TEXT("")));
+			AddParent(Configs, *TwoCompanionParent, MakeEntry(*SecondCompanion, {}, TEXT("")));
+
+			FModularTestCompanionOwners OwnerByCompanion;
+			FModularTestRunner::MergeSharedCompanionClaims(Configs, { TwoCompanionParent }, MakeLoadedNames(Configs), OwnerByCompanion);
+
+			FModularTestRegistry& Registry = FModularTestRegistry::Get();
+			Registry.AddDiscoveredTest(TwoCompanionParent, PartitionCompanion, USelfTest_NameClashFirst::StaticClass());
+			Registry.AddDiscoveredTest(TwoCompanionParent, SecondCompanion, USelfTest_NameClashSecond::StaticClass());
+
+			FModularTestResolvedNameCache NameCache;
+			NameCache.AddResolvedName(FModularTestUnresolvedPluginRef(*PartitionCompanion), PartitionCompanion);
+			NameCache.AddResolvedName(FModularTestUnresolvedPluginRef(*SecondCompanion), SecondCompanion);
+
+			const FModularTestRunParams Params;
+			const TArray<FModularTestBucketPlan> Plans = FModularTestRunner::BuildBucketRegistrationPlans({ TwoCompanionParent }, Configs, NameCache, Params, OwnerByCompanion);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Neither companion's test registers"), CountAllPaths(Plans), 0);
+			TEST_ASSERT_TRUE(TEXT("The first companion carries a discovery error"), Registry.GetDiscoveryErrors().Contains(PartitionCompanion));
+			TEST_ASSERT_TRUE(TEXT("The second companion carries a discovery error"), Registry.GetDiscoveryErrors().Contains(SecondCompanion));
+		});
+
+		It(TEXT("counts what the run's test filter turned away apart from what it let through"), [this, PartitionCompanion]()
+		{
+			const FString FilteredParent(TEXT("MTF_SelfTest_FilteredParent"));
+
+			ON_SCOPE_EXIT
+			{
+				FModularTestRegistry::Get().RemoveCompanion(PartitionCompanion);
+			};
+
+			TMap<FString, FModularTestConfig> Configs;
+			AddParent(Configs, *FilteredParent, MakeEntry(*PartitionCompanion, {}, TEXT("")));
+
+			FModularTestCompanionOwners OwnerByCompanion;
+			FModularTestRunner::MergeSharedCompanionClaims(Configs, { FilteredParent }, MakeLoadedNames(Configs), OwnerByCompanion);
+
+			FModularTestRegistry& Registry = FModularTestRegistry::Get();
+			Registry.AddDiscoveredTest(FilteredParent, PartitionCompanion, USelfTest_BasicAssertions::StaticClass());
+			Registry.AddDiscoveredTest(FilteredParent, PartitionCompanion, USelfTest_NoMap::StaticClass());
+
+			FModularTestResolvedNameCache NameCache;
+			NameCache.AddResolvedName(FModularTestUnresolvedPluginRef(*PartitionCompanion), PartitionCompanion);
+
+			FModularTestRunParams Params;
+			Params.TestFilter = FModularTestRunParams::CreateNameFilter(TEXT("SelfTest_BasicAssertions"));
+
+			const TArray<FModularTestBucketPlan> Plans = FModularTestRunner::BuildBucketRegistrationPlans({ FilteredParent }, Configs, NameCache, Params, OwnerByCompanion);
+
+			int32 MatchCount = 0;
+			int32 RejectCount = 0;
+
+			for (const FModularTestBucketPlan& Plan : Plans)
+			{
+				MatchCount += Plan.TestFilterMatchCount;
+				RejectCount += Plan.TestFilterRejectCount;
+			}
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The named test is counted as let through"), MatchCount, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The other test is counted as turned away"), RejectCount, 1);
 		});
 
 		// The whole feature is "first claimant in CALLER order". Taking it from the config map would make that order luck.

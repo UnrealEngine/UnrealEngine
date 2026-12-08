@@ -3046,6 +3046,77 @@ void USelfTest_NameFilter::RunTest_Implementation(UModularTestSuite* Suite)
 #endif
 }
 
+void USelfTest_EmptyRunClassification::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	AssertEqual_Int(TEXT("Two plugin names split on '+'"), FModularTestRunner::ParseRunValuePluginNames(TEXT("PluginA+PluginB")).Num(), 2);
+	AssertEqual_Int(TEXT("One plugin name parses to one ref"), FModularTestRunner::ParseRunValuePluginNames(TEXT("PluginA")).Num(), 1);
+	AssertEqual_Int(TEXT("A bare separator names no plugin"), FModularTestRunner::ParseRunValuePluginNames(TEXT("+")).Num(), 0);
+	AssertEqual_Int(TEXT("An empty value names no plugin"), FModularTestRunner::ParseRunValuePluginNames(FString()).Num(), 0);
+
+	// The exit code also reads the live run's companion stores and discovery errors, so those are set aside and put back.
+	FModularTestRegistry& Registry = FModularTestRegistry::Get();
+	FModularTestRegistry SavedRegistry = Registry;
+	const TMap<FString, FString> SavedSkipReasons = UE::MTF::GetCompanionSkipReasons();
+	const TMap<FString, FString> SavedFailureReasons = UE::MTF::GetCompanionFailureReasons();
+
+	ON_SCOPE_EXIT
+	{
+		Registry = MoveTemp(SavedRegistry);
+		UE::MTF::ResetCompanionSkipReasons();
+		UE::MTF::ResetCompanionFailureReasons();
+
+		for (const TPair<FString, FString>& SkipReason : SavedSkipReasons)
+		{
+			UE::MTF::RecordCompanionSkipReason(SkipReason.Key, SkipReason.Value);
+		}
+
+		for (const TPair<FString, FString>& FailureReason : SavedFailureReasons)
+		{
+			UE::MTF::RecordCompanionFailureReason(FailureReason.Key, FailureReason.Value);
+		}
+	};
+
+	Registry.Clear();
+	UE::MTF::ResetCompanionSkipReasons();
+	UE::MTF::ResetCompanionFailureReasons();
+
+	{
+		FModularTestRunParams Params;
+		Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("PluginA")));
+		Params.TestNameFilter = TEXT("NoSuchTest");
+
+		AssertEqual_Int(TEXT("A named run whose filter matched nothing exits 1"), FModularTestRunner::ComputeEmptyRunExitCodeForTest(Params, /*bFilteredToEmpty=*/true), 1);
+		AssertEqual_Int(TEXT("The same run exits 0 when the emptiness did not come from the filter"), FModularTestRunner::ComputeEmptyRunExitCodeForTest(Params, /*bFilteredToEmpty=*/false), 0);
+
+		Params.bRunAll = true;
+		AssertEqual_Int(TEXT("A RunAll sweep that filters to empty exits 0"), FModularTestRunner::ComputeEmptyRunExitCodeForTest(Params, /*bFilteredToEmpty=*/true), 0);
+	}
+
+	{
+		FModularTestRunParams Params;
+		Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("PluginA")));
+
+		AssertEqual_Int(TEXT("A named run with no filter exits 0"), FModularTestRunner::ComputeEmptyRunExitCodeForTest(Params, /*bFilteredToEmpty=*/true), 0);
+	}
+
+	{
+		FModularTestRunParams Params;
+		Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("PluginA")));
+
+		UE::MTF::RecordCompanionSkipReason(TEXT("PluginATests"), TEXT("module 'PluginATests' is not built into this binary"));
+		AssertEqual_Int(TEXT("A named run whose companion was skipped exits 1"), FModularTestRunner::ComputeEmptyRunExitCodeForTest(Params, /*bFilteredToEmpty=*/false), 1);
+
+		Params.bRunAll = true;
+		AssertEqual_Int(TEXT("A RunAll sweep past a skipped companion exits 0"), FModularTestRunner::ComputeEmptyRunExitCodeForTest(Params, /*bFilteredToEmpty=*/false), 0);
+
+		UE::MTF::ResetCompanionSkipReasons();
+		Registry.RecordDiscoveryError(TEXT("PluginATests"), TEXT("BrokenTest.py"), TEXT("Import failed"));
+		AssertEqual_Int(TEXT("A discovery error fails even a RunAll sweep"), FModularTestRunner::ComputeEmptyRunExitCodeForTest(Params, /*bFilteredToEmpty=*/false), 1);
+	}
+#endif
+}
+
 void USelfTest_TagsDirectRegisterApplies::RunTest_Implementation(UModularTestSuite* Suite)
 {
 	const FString SyntheticName = TEXT("MTFSelfTest.Synthetic.DirectRegisterProbe");
