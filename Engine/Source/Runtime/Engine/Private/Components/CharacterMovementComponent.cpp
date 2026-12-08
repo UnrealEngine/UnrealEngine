@@ -186,6 +186,14 @@ namespace CharacterMovementCVars
 		TEXT("0: Disable, 1: Enable"),
 		ECVF_Default);
 
+	static int32 NetMoveCombiningCompareBaseDataByValue = 1;
+	FAutoConsoleVariableRef CVarNetMoveCombiningCompareBaseDataByValue(
+		TEXT("p.NetMoveCombiningCompareBaseDataByValue"),
+		NetMoveCombiningCompareBaseDataByValue,
+		TEXT("Fallback only. It will be removed when the fix has had time to settle. Move combining compares the start movement bases of two moves by value. Their addresses never match, so with address compare, moves on dynamic bases never combine.\n")
+		TEXT("0: Compare addresses (fallback), 1: Compare values"),
+		ECVF_Default);
+
 	static float NetMoveCombiningAttachedLocationTolerance = 0.01f;
 	FAutoConsoleVariableRef CVarNetMoveCombiningAttachedLocationTolerance(
 		TEXT("p.NetMoveCombiningAttachedLocationTolerance"),
@@ -13270,7 +13278,14 @@ bool FSavedMove_Character::CanCombineWith(const FSavedMovePtr& NewMovePtr, AChar
 	const bool bPreventOnStaticBaseChange = (CharacterMovementCVars::NetEnableMoveCombiningOnStaticBaseChange == 0);
 	if (bPreventOnStaticBaseChange || (bDynamicBaseOld || bDynamicBaseNew))
 	{
-		if (OldMovementBaseInterfaceData != NewMovementBaseInterfaceData)
+		if (CharacterMovementCVars::NetMoveCombiningCompareBaseDataByValue != 0)
+		{
+			if (!MovementBaseUtility::DoesMovementBaseDataMatch(OldMovementBaseInterfaceData, NewMovementBaseInterfaceData))
+			{
+				return false;
+			}
+		}
+		else if (OldMovementBaseInterfaceData != NewMovementBaseInterfaceData)
 		{
 			return false;
 		}
