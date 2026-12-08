@@ -295,6 +295,36 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 		TestTrue(TEXT("Saying it clashes"), Reason.ToString().Contains(TEXT("clashes")));
 	});
 
+	It("A lightweight emitter added without defaults has its template but no spawn infos or renderers", [this]()
+	{
+		const UNiagaraStatelessEmitter* WithDefaults = nullptr;
+		const UNiagaraStatelessEmitter* Bare = nullptr;
+		const FGuid WithDefaultsId = AddStatelessEmitter(*System, TEXT("WithDefaults"));
+		const FGuid BareId = AddStatelessEmitter(*System, TEXT("Bare"), true, false);
+		for (const FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
+		{
+			if (Handle.GetId() == WithDefaultsId)
+			{
+				WithDefaults = Handle.GetStatelessEmitter();
+			}
+			else if (Handle.GetId() == BareId)
+			{
+				Bare = Handle.GetStatelessEmitter();
+			}
+		}
+		if (WithDefaults == nullptr || Bare == nullptr)
+		{
+			AddError(TEXT("Both lightweight adds make a lightweight emitter"));
+			return;
+		}
+		TestEqual(TEXT("The default add seeds a spawn info"), WithDefaults->GetNumSpawnInfos(), 1);
+		TestEqual(TEXT("The default add seeds a renderer"), WithDefaults->GetRenderers().Num(), 1);
+		TestEqual(TEXT("Without defaults there is no spawn info"), Bare->GetNumSpawnInfos(), 0);
+		TestEqual(TEXT("Without defaults there is no renderer"), Bare->GetRenderers().Num(), 0);
+		TestEqual(TEXT("Both have the same template"), Bare->GetEmitterTemplate(), WithDefaults->GetEmitterTemplate());
+		TestNotNull(TEXT("Without defaults it still has a template"), Bare->GetEmitterTemplate());
+	});
+
 	It("Numbered names are judged by their plain name", [this]()
 	{
 		FText Reason;

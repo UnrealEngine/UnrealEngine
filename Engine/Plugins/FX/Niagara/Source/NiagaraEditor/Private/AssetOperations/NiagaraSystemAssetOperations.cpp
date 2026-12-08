@@ -38,15 +38,19 @@ namespace UE::Niagara::AssetOperations
 namespace Private
 {
 	/** Without a template the emitter has no modules at all, and without a renderer it draws nothing. */
-	void SetupStatelessEmitter(UNiagaraStatelessEmitter& StatelessEmitter, FName EmitterName)
+	void SetupStatelessEmitter(UNiagaraStatelessEmitter& StatelessEmitter, FName EmitterName, bool bWithDefaults)
 	{
 		// Matches the handle, which takes the plain name from the standard emitter AddEmitterHandle creates.
 		StatelessEmitter.SetUniqueEmitterName(EmitterName.GetPlainNameString());
-		StatelessEmitter.AddSpawnInfo();
 		if (UClass* TemplateClass = FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraStatelessEmitterDefault")))
 		{
 			StatelessEmitter.SetEmitterTemplate(Cast<UNiagaraStatelessEmitterTemplate>(TemplateClass->GetDefaultObject()));
 		}
+		if (!bWithDefaults)
+		{
+			return;
+		}
+		StatelessEmitter.AddSpawnInfo();
 
 		FSoftObjectPath DefaultMaterial(TEXT("Material'/Niagara/DefaultAssets/DefaultSpriteMaterial.DefaultSpriteMaterial'"));
 		UNiagaraSpriteRendererProperties* NewRenderer = NewObject<UNiagaraSpriteRendererProperties>(&StatelessEmitter, "Renderer", RF_Transactional);
@@ -444,7 +448,7 @@ bool RenameEmitter(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterH
 	return true;
 }
 
-FGuid AddStatelessEmitter(UNiagaraSystem& System, FName RequestedName, bool bShouldTransact)
+FGuid AddStatelessEmitter(UNiagaraSystem& System, FName RequestedName, bool bShouldTransact, bool bWithDefaults)
 {
 	FText NameError;
 	if (!CanAddEmitters(System) || (!RequestedName.IsNone() && !ValidateEmitterName(RequestedName, NameError)))
@@ -475,7 +479,7 @@ FGuid AddStatelessEmitter(UNiagaraSystem& System, FName RequestedName, bool bSho
 
 	const FName StatelessObjectName = MakeUniqueObjectName(&System, UNiagaraStatelessEmitter::StaticClass(), *UniqueName.ToString());
 	UNiagaraStatelessEmitter* StatelessEmitter = NewObject<UNiagaraStatelessEmitter>(&System, StatelessObjectName, RF_Transactional);
-	Private::SetupStatelessEmitter(*StatelessEmitter, UniqueName);
+	Private::SetupStatelessEmitter(*StatelessEmitter, UniqueName, bWithDefaults);
 	AddedHandle->SetStatelessEmitter(StatelessEmitter);
 	AddedHandle->SetEmitterMode(System, ENiagaraEmitterMode::Stateless);
 
