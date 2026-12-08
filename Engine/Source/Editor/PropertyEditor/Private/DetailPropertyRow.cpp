@@ -176,6 +176,12 @@ IDetailPropertyRow& FDetailPropertyRow::IsEnabled( TAttribute<bool> InIsEnabled 
 	return *this;
 }
 
+IDetailPropertyRow& FDetailPropertyRow::IsNameEnabled(TAttribute<bool> InIsNameEnabled)
+{
+	CustomIsNameEnabledAttrib = MoveTemp(InIsNameEnabled);
+	return *this;
+}
+
 IDetailPropertyRow& FDetailPropertyRow::ShouldAutoExpand(bool bInForceExpansion)
 {
 	bForceAutoExpansion = bInForceExpansion;
@@ -391,9 +397,10 @@ static void FixEmptyHeaderRowInContainers(const TSharedPtr<IPropertyHandle>& Pro
 	}
 }
 
-void FDetailPropertyRow::OnItemNodeInitialized( TSharedRef<FDetailCategoryImpl> InParentCategory, const TAttribute<bool>& InIsParentEnabled, TSharedPtr<IDetailGroup> InParentGroup)
+void FDetailPropertyRow::OnItemNodeInitialized( TSharedRef<FDetailCategoryImpl> InParentCategory, const TAttribute<bool>& InIsParentEnabled, const TAttribute<bool>& InIsParentNameEnabled, TSharedPtr<IDetailGroup> InParentGroup)
 {
 	IsParentEnabled = InIsParentEnabled;
+	IsParentNameEnabled = InIsParentNameEnabled;
 
 	TSharedPtr<IPropertyTypeCustomization>& CustomTypeInterface = GetTypeInterface();
 	// Don't customize the user already customized
@@ -464,7 +471,7 @@ void FDetailPropertyRow::OnGenerateChildren( FDetailNodeList& OutChildren )
 	}
 }
 
-TSharedRef<FDetailTreeNode> FDetailPropertyRow::MakeVirtualArrayNode( const TSharedRef<FPropertyNode>& ArrayNode, const TAttribute<bool>& ParentEnabledState ) const
+TSharedRef<FDetailTreeNode> FDetailPropertyRow::MakeVirtualArrayNode( const TSharedRef<FPropertyNode>& ArrayNode, const TAttribute<bool>& ParentEnabledState, const TAttribute<bool>& ParentNameEnabledState ) const
 {
 	TSharedRef<FDetailCategoryImpl> ParentCategoryRef = ParentCategory.Pin().ToSharedRef();
 
@@ -508,7 +515,7 @@ TSharedRef<FDetailTreeNode> FDetailPropertyRow::MakeVirtualArrayNode( const TSha
 		];
 	}
 
-	TSharedRef<FDetailItemNode> VirtualArrayNode = MakeShared<FDetailItemNode>(Customization, ParentCategoryRef, ParentEnabledState);
+	TSharedRef<FDetailItemNode> VirtualArrayNode = MakeShared<FDetailItemNode>(Customization, ParentCategoryRef, ParentEnabledState, ParentNameEnabledState);
 	VirtualArrayNode->Initialize();
 	return VirtualArrayNode;
 }
@@ -517,6 +524,8 @@ void FDetailPropertyRow::GenerateChildrenForPropertyNode( TSharedPtr<FPropertyNo
 {
 	// Children should be disabled if we are disabled
 	TAttribute<bool> ParentEnabledState = TAttribute<bool>::CreateSP(this, &FDetailPropertyRow::GetEnabledState);
+	// Children's names should be disabled if ours is
+	TAttribute<bool> ParentNameEnabledState = TAttribute<bool>::CreateSP(this, &FDetailPropertyRow::GetNameEnabledState);
 
 	if( PropertyTypeLayoutBuilder.IsValid() && bShowCustomPropertyChildren )
 	{
@@ -524,7 +533,7 @@ void FDetailPropertyRow::GenerateChildrenForPropertyNode( TSharedPtr<FPropertyNo
 
 		for( int32 ChildIndex = 0; ChildIndex < ChildRows.Num(); ++ChildIndex )
 		{
-			TSharedRef<FDetailItemNode> ChildNodeItem = MakeShared<FDetailItemNode>(ChildRows[ChildIndex], ParentCategory.Pin().ToSharedRef(), ParentEnabledState);
+			TSharedRef<FDetailItemNode> ChildNodeItem = MakeShared<FDetailItemNode>(ChildRows[ChildIndex], ParentCategory.Pin().ToSharedRef(), ParentEnabledState, ParentNameEnabledState);
 			ChildNodeItem->Initialize();
 			OutChildren.Add( ChildNodeItem );
 		}
@@ -535,7 +544,7 @@ void FDetailPropertyRow::GenerateChildrenForPropertyNode( TSharedPtr<FPropertyNo
 	}
 	else if ((bShowCustomPropertyChildren || !CustomPropertyWidget.IsValid()) && RootPropertyNode->AreArrayElementsVirtualized())
 	{
-		OutChildren.Add(MakeVirtualArrayNode(RootPropertyNode.ToSharedRef(), ParentEnabledState));
+		OutChildren.Add(MakeVirtualArrayNode(RootPropertyNode.ToSharedRef(), ParentEnabledState, ParentNameEnabledState));
 	}
 	else if ((bShowCustomPropertyChildren || !CustomPropertyWidget.IsValid()) && RootPropertyNode->GetNumChildNodes() > 0)
 	{
@@ -588,7 +597,7 @@ void FDetailPropertyRow::GenerateChildrenForPropertyNode( TSharedPtr<FPropertyNo
 							Customization.PropertyRow->OverrideResetToDefault(CustomResetToDefault.GetValue());
 						}
 
-						TSharedRef<FDetailItemNode> ChildNodeItem = MakeShared<FDetailItemNode>(Customization, ParentCategoryRef, ParentEnabledState);
+						TSharedRef<FDetailItemNode> ChildNodeItem = MakeShared<FDetailItemNode>(Customization, ParentCategoryRef, ParentEnabledState, ParentNameEnabledState);
 						ChildNodeItem->Initialize();
 
 						if ( ChildNode->GetPropertyKeyNode().IsValid() )
@@ -599,7 +608,7 @@ void FDetailPropertyRow::GenerateChildrenForPropertyNode( TSharedPtr<FPropertyNo
 							{
 								FDetailLayoutCustomization KeyCustom;
 								KeyCustom.PropertyRow = MakeShared<FDetailPropertyRow>(ChildNode->GetPropertyKeyNode(), ParentCategoryRef);
-								TSharedRef<FDetailItemNode> KeyNodeItem = MakeShared<FDetailItemNode>(KeyCustom, ParentCategoryRef, ParentEnabledState);
+								TSharedRef<FDetailItemNode> KeyNodeItem = MakeShared<FDetailItemNode>(KeyCustom, ParentCategoryRef, ParentEnabledState, ParentNameEnabledState);
 								KeyNodeItem->Initialize();
 							
 								PropNodes.Add(KeyNodeItem);
@@ -974,6 +983,11 @@ bool FDetailPropertyRow::GetEnabledState() const
 	return Result;
 }
 
+bool FDetailPropertyRow::GetNameEnabledState() const
+{
+	return GetEnabledState() && IsParentNameEnabled.Get(true) && CustomIsNameEnabledAttrib.Get(true);
+}
+
 bool FDetailPropertyRow::IsEditConditionMet() const
 {
 	bool bIsEditConditionMet = true;
@@ -1120,6 +1134,7 @@ void FDetailPropertyRow::MakeNameOrKeyWidget( FDetailWidgetRow& Row, const TShar
 	}
 
 	TAttribute<bool> IsEnabledAttrib = TAttribute<bool>::CreateSP( this, &FDetailPropertyRow::GetEnabledState );
+	TAttribute<bool> IsNameEnabledAttrib = TAttribute<bool>::CreateSP( this, &FDetailPropertyRow::GetNameEnabledState );
 
 	TSharedRef<SHorizontalBox> NameHorizontalBox = SNew(SHorizontalBox)
 		.Clipping(EWidgetClipping::OnDemand);
@@ -1161,13 +1176,13 @@ void FDetailPropertyRow::MakeNameOrKeyWidget( FDetailWidgetRow& Row, const TShar
 
 		NameWidget = 
 			SNew( SPropertyNameWidget, ParentEditor )
-			.IsEnabled( IsEnabledAttrib );
+			.IsEnabled( IsNameEnabledAttrib );
 	}
 	else if (InCustomRow.IsValid())
 	{
 		NameWidget = 
 			SNew( SBox )
-			.IsEnabled( IsEnabledAttrib )
+			.IsEnabled( IsNameEnabledAttrib )
 			[
 				InCustomRow->NameWidget.Widget
 			];
@@ -1176,7 +1191,7 @@ void FDetailPropertyRow::MakeNameOrKeyWidget( FDetailWidgetRow& Row, const TShar
 	{
 		NameWidget = 
 			SNew( SPropertyNameWidget, PropertyEditor )
-			.IsEnabled( IsEnabledAttrib );
+			.IsEnabled( IsNameEnabledAttrib );
 	}
 
 	SHorizontalBox::FSlot* SlotPointer = nullptr;

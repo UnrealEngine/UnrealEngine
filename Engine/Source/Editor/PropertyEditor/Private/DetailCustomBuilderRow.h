@@ -27,7 +27,7 @@ public:
 	bool RequiresTick() const;
 	bool HasColumns() const;
 	bool ShowOnlyChildren() const;
-	void OnItemNodeInitialized( TSharedRef<FDetailItemNode> InTreeNode, TSharedRef<FDetailCategoryImpl> InParentCategory, const TAttribute<bool>& InIsParentEnabled );
+	void OnItemNodeInitialized( TSharedRef<FDetailItemNode> InTreeNode, TSharedRef<FDetailCategoryImpl> InParentCategory, const TAttribute<bool>& InIsParentEnabled, const TAttribute<bool>& InIsParentNameEnabled );
 	TSharedRef<IDetailCustomNodeBuilder> GetCustomBuilder() const { return CustomNodeBuilder; }
 	FName GetCustomBuilderName() const;
 	TSharedPtr<IPropertyHandle> GetPropertyHandle() const;
@@ -41,6 +41,8 @@ public:
 private:
 	/** Whether or not our parent is enabled */
 	TAttribute<bool> IsParentEnabled;
+	/** Whether or not our parent's name is enabled */
+	TAttribute<bool> IsParentNameEnabled;
 	TSharedPtr<FDetailWidgetRow> HeaderRow;
 	TSharedRef<class IDetailCustomNodeBuilder> CustomNodeBuilder;
 	TSharedPtr<class FCustomChildrenBuilder> ChildrenBuilder;

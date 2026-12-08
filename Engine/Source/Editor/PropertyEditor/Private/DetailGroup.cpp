@@ -229,15 +229,16 @@ FDetailWidgetRow FDetailGroup::GetWidgetRow()
 	}
 }
 
-void FDetailGroup::OnItemNodeInitialized( TSharedRef<FDetailItemNode> InTreeNode, TSharedRef<FDetailCategoryImpl> InParentCategory, const TAttribute<bool>& InIsParentEnabled )
+void FDetailGroup::OnItemNodeInitialized( TSharedRef<FDetailItemNode> InTreeNode, TSharedRef<FDetailCategoryImpl> InParentCategory, const TAttribute<bool>& InIsParentEnabled, const TAttribute<bool>& InIsParentNameEnabled )
 {
 	OwnerTreeNode = InTreeNode;
 	ParentCategory = InParentCategory;
 	IsParentEnabled = InIsParentEnabled;
+	IsParentNameEnabled = InIsParentNameEnabled;
 
 	if( HeaderCustomization.IsValid() && HeaderCustomization->HasPropertyNode() )
 	{
-		HeaderCustomization->PropertyRow->OnItemNodeInitialized( InParentCategory, InIsParentEnabled, AsShared() );
+		HeaderCustomization->PropertyRow->OnItemNodeInitialized( InParentCategory, InIsParentEnabled, InIsParentNameEnabled, AsShared() );
 	}
 }
 
@@ -245,7 +246,7 @@ void FDetailGroup::OnGenerateChildren( FDetailNodeList& OutChildren )
 {
 	for( int32 ChildIndex = 0; ChildIndex < GroupChildren.Num(); ++ChildIndex )
 	{
-		TSharedRef<FDetailItemNode> NewNode = MakeShareable( new FDetailItemNode( GroupChildren[ChildIndex], ParentCategory.Pin().ToSharedRef(), IsParentEnabled, AsShared()) );
+		TSharedRef<FDetailItemNode> NewNode = MakeShareable( new FDetailItemNode( GroupChildren[ChildIndex], ParentCategory.Pin().ToSharedRef(), IsParentEnabled, IsParentNameEnabled, AsShared()) );
 		NewNode->Initialize();
 		OutChildren.Add( NewNode );
 	}

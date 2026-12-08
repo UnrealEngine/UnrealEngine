@@ -168,6 +168,14 @@ public:
 	 */
 	virtual TAttribute<bool> IsPropertyEditingEnabled() const { return false; }
 
+	/**
+	 * @return TAttribute indicating whether the node's parents allow its name to be enabled
+	 */
+	virtual TAttribute<bool> IsPropertyNameEnabled() const
+	{
+		return true;
+	}
+
 	/** 
 	 * Gets the property node associated with this node.  Not all nodes have properties so this will fail for anything other than a property row or for property rows that have complex customizations that ignore the property
 	 */

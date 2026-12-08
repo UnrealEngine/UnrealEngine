@@ -1213,6 +1213,7 @@ bool PassesInlineFilters(FDetailItemNode& Node)
 void FDetailCategoryImpl::GenerateNodesFromCustomizations(const TArray<FDetailLayoutCustomization>& InCustomizationList, FDetailNodeList& OutNodeList)
 {
 	TAttribute<bool> IsParentEnabled(this, &FDetailCategoryImpl::IsParentEnabled);
+	TAttribute<bool> IsParentNameEnabled;
 	TArray<FDetailLayoutCustomization> CustomizationList = InCustomizationList;
 	for (const FDetailLayoutCustomization& Customization : CustomizationList)
 	{
@@ -1221,7 +1222,7 @@ void FDetailCategoryImpl::GenerateNodesFromCustomizations(const TArray<FDetailLa
 			// if a property is customized, skip the default customization
 			if (!IsCustomProperty(Customization.GetPropertyNode()) || Customization.bCustom || bFavoriteCategory)
 			{
-				TSharedRef<FDetailItemNode> NewNode = MakeShareable(new FDetailItemNode(Customization, AsShared(), IsParentEnabled));
+				TSharedRef<FDetailItemNode> NewNode = MakeShareable(new FDetailItemNode(Customization, AsShared(), IsParentEnabled, IsParentNameEnabled));
 				// Discard nodes that don't pass the property permission test. There is a special check here for properties in structs that do not have a
 				// parent struct node (eg ShowOnlyInnerProperties). Both the node and it's container must pass the filter.
 				if (FPropertyEditorPermissionList::Get().IsEnabled() && (NewNode->GetNodeType() == EDetailNodeType::Object || NewNode->GetNodeType() == EDetailNodeType::Item))

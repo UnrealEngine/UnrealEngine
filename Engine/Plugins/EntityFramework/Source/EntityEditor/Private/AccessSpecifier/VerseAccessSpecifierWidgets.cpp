@@ -246,6 +246,7 @@ namespace UE::EntityEditor::AccessSpecifier
 		const FText MarkLabel = GetAccessPreviewMarkLabel(DetailsPreview.AccessPreview.Mode);
 		PropertyRow.DisplayName(FText::Format(LOCTEXT("MarkedPropertyName", "{0} {1}"), PropertyHandle.GetPropertyDisplayName(), MarkLabel));
 		PropertyRow.ToolTip(DescribeAccessDenial(*DetailsPreview.Storage, Decision));
+		PropertyRow.IsNameEnabled(/*InIsNameEnabled=*/ false);
 	}
 }
 

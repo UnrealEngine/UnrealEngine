@@ -34,6 +34,7 @@ public:
 	virtual IDetailPropertyRow& EditCondition( TAttribute<bool> EditConditionValue, FOnBooleanValueChanged OnEditConditionValueChanged, ECustomEditConditionMode EditConditionMode = ECustomEditConditionMode::Override ) override;
 	virtual IDetailPropertyRow& EditConditionHides(bool bEditConditionHideValue) override;
 	virtual IDetailPropertyRow& IsEnabled(TAttribute<bool> InIsEnabled) override;
+	virtual IDetailPropertyRow& IsNameEnabled(TAttribute<bool> InIsNameEnabled) override;
 	virtual IDetailPropertyRow& ShouldAutoExpand(bool bForceExpansion) override;
 	virtual IDetailPropertyRow& Visibility( TAttribute<EVisibility> Visibility ) override;
 	virtual IDetailPropertyRow& OverrideResetToDefault(const FResetToDefaultOverride& ResetToDefault) override;
@@ -85,8 +86,9 @@ public:
 	 *
 	 * @param InParentCategory	The category that this property is in
 	 * @param InIsParentEnabled	Whether or not our parent is enabled
+	 * @param InIsParentNameEnabled	Whether or not our parent's name is enabled
 	 */
-	void OnItemNodeInitialized( TSharedRef<FDetailCategoryImpl> InParentCategory, const TAttribute<bool>& InIsParentEnabled, TSharedPtr<IDetailGroup> InParentGroup);
+	void OnItemNodeInitialized( TSharedRef<FDetailCategoryImpl> InParentCategory, const TAttribute<bool>& InIsParentEnabled, const TAttribute<bool>& InIsParentNameEnabled, TSharedPtr<IDetailGroup> InParentGroup);
 
 	/** @return The widget row that should be displayed for this property row */
 	FDetailWidgetRow GetWidgetRow();
@@ -161,6 +163,11 @@ private:
 	bool GetEnabledState() const;
 
 	/**
+	 * @return Whether or not this row's name is enabled
+	 */
+	bool GetNameEnabledState() const;
+
+	/**
 	 * @return true if this row's edit condition has been met
 	 */
 	bool IsEditConditionMet() const;
@@ -189,7 +196,7 @@ private:
 	void GenerateChildrenForPropertyNode( TSharedPtr<FPropertyNode>& RootPropertyNode, FDetailNodeList& OutChildren );
 
 	/** Makes the single child row that stands in for the elements of a virtualized array. */
-	TSharedRef<FDetailTreeNode> MakeVirtualArrayNode( const TSharedRef<FPropertyNode>& ArrayNode, const TAttribute<bool>& ParentEnabledState ) const;
+	TSharedRef<FDetailTreeNode> MakeVirtualArrayNode( const TSharedRef<FPropertyNode>& ArrayNode, const TAttribute<bool>& ParentEnabledState, const TAttribute<bool>& ParentNameEnabledState ) const;
 
 	/**
 	 * Makes a property editor from the property node on this row
@@ -215,8 +222,12 @@ private:
 private:
 	/** User driven enabled state */
 	TAttribute<bool> CustomIsEnabledAttrib;
+	/** User driven enabled state of the name only */
+	TAttribute<bool> CustomIsNameEnabledAttrib;
 	/** Whether or not our parent is enabled */
 	TAttribute<bool> IsParentEnabled;
+	/** Whether or not our parent's name is enabled */
+	TAttribute<bool> IsParentNameEnabled;
 	/** Visibility of the property */
 	TAttribute<EVisibility> PropertyVisibility;
 	/** If the property on this row is a customized property type, this is the interface to that customization */

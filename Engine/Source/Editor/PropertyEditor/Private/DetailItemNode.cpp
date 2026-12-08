@@ -20,11 +20,12 @@
 
 static const FName NAME_IsLooseMetadata = TEXT("IsLoose");
 
-FDetailItemNode::FDetailItemNode(const FDetailLayoutCustomization& InCustomization, TSharedRef<FDetailCategoryImpl> InParentCategory, TAttribute<bool> InIsParentEnabled, TSharedPtr<IDetailGroup> InParentGroup)
+FDetailItemNode::FDetailItemNode(const FDetailLayoutCustomization& InCustomization, TSharedRef<FDetailCategoryImpl> InParentCategory, TAttribute<bool> InIsParentEnabled, TAttribute<bool> InIsParentNameEnabled, TSharedPtr<IDetailGroup> InParentGroup)
 	: Customization( InCustomization )
 	, ParentCategory( InParentCategory )
 	, ParentGroup(InParentGroup)
 	, IsParentEnabled( InIsParentEnabled )
+	, IsParentNameEnabled( InIsParentNameEnabled )
 	, CachedItemVisibility( EVisibility::Visible )
 	, bForceHidden( false )
 	, bShouldBeVisibleDueToFiltering( false )
@@ -171,7 +172,7 @@ void FDetailItemNode::InitPropertyEditor()
 		Customization.GetPropertyNode()->SetOnRebuildChildren( OnRegenerateChildren );
 	}
 
-	Customization.PropertyRow->OnItemNodeInitialized( ParentCategory.Pin().ToSharedRef(), IsParentEnabled, ParentGroup.IsValid() ? ParentGroup.Pin() : nullptr );
+	Customization.PropertyRow->OnItemNodeInitialized( ParentCategory.Pin().ToSharedRef(), IsParentEnabled, IsParentNameEnabled, ParentGroup.IsValid() ? ParentGroup.Pin() : nullptr );
 
 	if (Customization.HasExternalPropertyRow())
 	{
@@ -204,7 +205,7 @@ void FDetailItemNode::InitPropertyEditor()
 
 void FDetailItemNode::InitCustomBuilder()
 {
-	Customization.CustomBuilderRow->OnItemNodeInitialized( AsShared(), ParentCategory.Pin().ToSharedRef(), IsParentEnabled );
+	Customization.CustomBuilderRow->OnItemNodeInitialized( AsShared(), ParentCategory.Pin().ToSharedRef(), IsParentEnabled, IsParentNameEnabled );
 
 	// Restore saved expansion state
 	FName BuilderName = Customization.CustomBuilderRow->GetCustomBuilderName();
@@ -217,7 +218,7 @@ void FDetailItemNode::InitCustomBuilder()
 
 void FDetailItemNode::InitGroup()
 {
-	Customization.DetailGroup->OnItemNodeInitialized( AsShared(), ParentCategory.Pin().ToSharedRef(), IsParentEnabled );
+	Customization.DetailGroup->OnItemNodeInitialized( AsShared(), ParentCategory.Pin().ToSharedRef(), IsParentEnabled, IsParentNameEnabled );
 
 	if (Customization.DetailGroup->ShouldStartExpanded())
 	{
@@ -352,9 +353,16 @@ bool FDetailItemNode::GenerateStandaloneWidget(FDetailWidgetRow& OutRow) const
 						return PropertyEnabledAttribute.Get() && RowIsEnabledAttribute.Get(true) && RowEditConditionAttribute.Get(true);
 					});
 
+				TAttribute<bool> PropertyNameEnabledAttribute = IsPropertyNameEnabled();
+				TAttribute<bool> IsNameWidgetEnabledAttribute = TAttribute<bool>::CreateLambda(
+					[IsEnabledAttribute, PropertyNameEnabledAttribute]() -> bool
+					{
+						return IsEnabledAttribute.Get() && PropertyNameEnabledAttribute.Get();
+					});
+
 				// there's an unavoidable conflict here if the user customizes the widget to have a custom IsEnabled,
 				// and a custom EditCondition/IsEnabled on the widget row - we choose to favor the row in this case
-				NameWidget->SetEnabled(IsEnabledAttribute);
+				NameWidget->SetEnabled(IsNameWidgetEnabledAttribute);
 
 				if (Row.IsValueEnabledAttr.IsSet())
 				{
@@ -985,6 +993,11 @@ TAttribute<bool> FDetailItemNode::IsPropertyEditingEnabled() const
 	return MakeAttributeSP(this, &FDetailItemNode::IsPropertyEditingEnabledImpl);
 }
 
+TAttribute<bool> FDetailItemNode::IsPropertyNameEnabled() const
+{
+	return MakeAttributeSP(this, &FDetailItemNode::IsPropertyNameEnabledImpl);
+}
+
 bool FDetailItemNode::IsPropertyEditingEnabledImpl() const
 {
 	bool bIsEnabled = IsParentEnabled.Get(true);
@@ -1007,6 +1020,11 @@ bool FDetailItemNode::IsPropertyEditingEnabledImpl() const
 	}
 	
 	return bIsEnabled;
+}
+
+bool FDetailItemNode::IsPropertyNameEnabledImpl() const
+{
+	return IsParentNameEnabled.Get(true);
 }
 
 TSharedPtr<FPropertyNode> FDetailItemNode::GetPropertyNode() const

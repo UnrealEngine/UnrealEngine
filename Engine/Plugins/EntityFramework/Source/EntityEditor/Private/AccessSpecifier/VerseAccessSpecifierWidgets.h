@@ -79,7 +79,7 @@ namespace UE::EntityEditor::AccessSpecifier
 	/** Reads the access preview of the current scope and checks every one of Objects can be reached from it. */
 	FDetailsAccessPreview GetDetailsAccessPreview(TConstArrayView<TWeakObjectPtr<UObject>> Objects);
 
-	/** Labels a details panel property row the previewed path can't see and says why in its tooltip. */
+	/** Labels a details panel property row the previewed path can't see, dims its name and says why in its tooltip. */
 	void MarkPropertyRowForAccessPreview(
 		IDetailPropertyRow& PropertyRow,
 		const IPropertyHandle& PropertyHandle,

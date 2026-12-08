@@ -40,10 +40,11 @@ bool FDetailCustomBuilderRow::ShowOnlyChildren() const
 	return !HeaderRow->HasAnyContent();
 }
 
-void FDetailCustomBuilderRow::OnItemNodeInitialized( TSharedRef<FDetailItemNode> InTreeNode, TSharedRef<FDetailCategoryImpl> InParentCategory, const TAttribute<bool>& InIsParentEnabled )
+void FDetailCustomBuilderRow::OnItemNodeInitialized( TSharedRef<FDetailItemNode> InTreeNode, TSharedRef<FDetailCategoryImpl> InParentCategory, const TAttribute<bool>& InIsParentEnabled, const TAttribute<bool>& InIsParentNameEnabled )
 {
 	ParentCategory = InParentCategory;
 	IsParentEnabled = InIsParentEnabled;
+	IsParentNameEnabled = InIsParentNameEnabled;
 
 	const bool bUpdateFilteredNodes = true;
 
@@ -77,7 +78,7 @@ void FDetailCustomBuilderRow::OnGenerateChildren( FDetailNodeList& OutChildren )
 
 	for( int32 ChildIndex = 0; ChildIndex < ChildRows.Num(); ++ChildIndex )
 	{
-		TSharedRef<FDetailItemNode> ChildNodeItem = MakeShareable( new FDetailItemNode( ChildRows[ChildIndex], ParentCategory.Pin().ToSharedRef(), IsParentEnabled ) );
+		TSharedRef<FDetailItemNode> ChildNodeItem = MakeShareable( new FDetailItemNode( ChildRows[ChildIndex], ParentCategory.Pin().ToSharedRef(), IsParentEnabled, IsParentNameEnabled ) );
 		ChildNodeItem->Initialize();
 		OutChildren.Add( ChildNodeItem );
 	}

@@ -73,8 +73,9 @@ public:
 	 * @param InTreeNode		The node that owns this group
 	 * @param InParentCategory	The category this group is located in
 	 * @param InIsParentEnabled	Whether or not the parent node is enabled
+	 * @param InIsParentNameEnabled	Whether or not the parent node's name is enabled
 	 */
-	void OnItemNodeInitialized( TSharedRef<class FDetailItemNode> InTreeNode, TSharedRef<FDetailCategoryImpl> InParentCategory, const TAttribute<bool>& InIsParentEnabled );
+	void OnItemNodeInitialized( TSharedRef<class FDetailItemNode> InTreeNode, TSharedRef<FDetailCategoryImpl> InParentCategory, const TAttribute<bool>& InIsParentEnabled, const TAttribute<bool>& InIsParentNameEnabled );
 
 	/** @return the row which should be displayed for this group */
 	FDetailWidgetRow GetWidgetRow();
@@ -141,6 +142,8 @@ private:
 	TWeakPtr<FDetailCategoryImpl> ParentCategory;
 	/** Whether or not our parent is enabled */
 	TAttribute<bool> IsParentEnabled;
+	/** Whether or not our parent's name is enabled */
+	TAttribute<bool> IsParentNameEnabled;
 	/** Display name of this group */
 	FText LocalizedDisplayName;
 	/** ToolTip for this group */

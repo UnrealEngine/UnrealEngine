@@ -197,6 +197,13 @@ public:
 	 * @param InIsEnabled	Attribute for the enabled state of the property (true to enable the property)
 	 */
 	virtual IDetailPropertyRow& IsEnabled( TAttribute<bool> InIsEnabled ) = 0;
+
+	/**
+	 * Sets whether or not this property's name is enabled, on top of the row's enabled state. Child rows' names follow it.
+	 *
+	 * @param InIsNameEnabled	Attribute for the enabled state of the name (false disables only the name)
+	 */
+	virtual IDetailPropertyRow& IsNameEnabled( TAttribute<bool> InIsNameEnabled ) = 0;
 	
 
 	/**

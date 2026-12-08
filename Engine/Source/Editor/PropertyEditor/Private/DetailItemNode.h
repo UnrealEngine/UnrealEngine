@@ -18,7 +18,7 @@
 class FDetailItemNode : public FDetailTreeNode, public TSharedFromThis<FDetailItemNode>
 {
 public:
-	FDetailItemNode( const FDetailLayoutCustomization& InCustomization, TSharedRef<FDetailCategoryImpl> InParentCategory, TAttribute<bool> InIsParentEnabled, TSharedPtr<IDetailGroup> InParentGroup = nullptr);
+	FDetailItemNode( const FDetailLayoutCustomization& InCustomization, TSharedRef<FDetailCategoryImpl> InParentCategory, TAttribute<bool> InIsParentEnabled, TAttribute<bool> InIsParentNameEnabled, TSharedPtr<IDetailGroup> InParentGroup = nullptr);
 	~FDetailItemNode();
 
 	/** IDetailTreeNode interface */
@@ -83,6 +83,7 @@ public:
 	virtual bool IsHighlighted() const override { return bIsHighlighted; }
 	virtual bool IsLeaf() override { return Children.Num() == 0;  }
 	virtual TAttribute<bool> IsPropertyEditingEnabled() const override;
+	virtual TAttribute<bool> IsPropertyNameEnabled() const override;
 	virtual TSharedPtr<FPropertyNode> GetPropertyNode() const override;
 	virtual void GetAllPropertyNodes(TArray<TSharedRef<FPropertyNode>>& OutNodes) const override;
 	virtual TSharedPtr<FComplexPropertyNode> GetExternalRootPropertyNode() const override;
@@ -110,6 +111,11 @@ private:
 	 */
 	bool IsPropertyEditingEnabledImpl() const;
 
+	/**
+	 * Implementation of IsPropertyNameEnabled
+	 */
+	bool IsPropertyNameEnabledImpl() const;
+
 private:
 	/** Customization on this node */
 	FDetailLayoutCustomization Customization;
@@ -121,6 +127,8 @@ private:
 	TWeakPtr<IDetailGroup> ParentGroup;
 	/** Attribute for checking if our parent is enabled */
 	TAttribute<bool> IsParentEnabled;
+	/** Attribute for checking if our parent's name is enabled */
+	TAttribute<bool> IsParentNameEnabled;
 	/** Cached visibility of this node */
 	EVisibility CachedItemVisibility;
 	/** If true, this node will be hidden regardless of if it's parent or children would've otherwise overridden the filter result */

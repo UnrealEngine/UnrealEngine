@@ -443,6 +443,13 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 					return PropertyEnabledAttribute.Get(true) && RowIsEnabledAttribute.Get(true) && RowEditConditionAttribute.Get(true);
 				});
 
+			TAttribute<bool> PropertyNameEnabledAttribute = InOwnerTreeNode->IsPropertyNameEnabled();
+			TAttribute<bool> IsNameEnabledAttribute = TAttribute<bool>::CreateLambda(
+				[IsEnabledAttribute, PropertyNameEnabledAttribute]() -> bool
+				{
+					return IsEnabledAttribute.Get() && PropertyNameEnabledAttribute.Get(true);
+				});
+
 			TAttribute<bool> RowIsValueEnabledAttribute = WidgetRow.IsValueEnabledAttr;
 			TAttribute<bool> IsValueEnabledAttribute = TAttribute<bool>::CreateLambda(
 				[IsEnabledAttribute, RowIsValueEnabledAttribute]()
@@ -450,7 +457,7 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 					return IsEnabledAttribute.Get() && RowIsValueEnabledAttribute.Get(true);
 				});
 
-			NameWidget->SetEnabled(IsEnabledAttribute);
+			NameWidget->SetEnabled(IsNameEnabledAttribute);
 			ValueWidget->SetEnabled(IsValueEnabledAttribute);
 			ExtensionWidget->SetEnabled(IsEnabledAttribute);
 
