@@ -21,6 +21,21 @@ struct FChaosMoverLayeredMoveAction : public FNetworkPhysicsActionPayload
 
 	virtual const EActionAuthorStyle GetAuthorStyle() const override { return AuthorStyle; }
 
+	// A predicted action replays in a resimulation only when it was enqueued from outside the simulation. See bEnqueuedFromGameThread.
+	virtual bool ShouldReplayUnconfirmedPrediction() const override { return bEnqueuedFromGameThread; }
+
+	// Used to indicate where this action is being enqueued from. A client uses it to decide whether its prediction of the action is
+	// applied again by a resimulation that starts before the action's frame, until the server confirms it.
+	//   - true: enqueued from outside the simulation, on the game thread (UNetworkPhysicsComponent::Enqueue...Action_External). A resimulation
+	//     does not run game thread code again, so nothing enqueues the action a second time. Without a replay the resimulation drops it.
+	//   - false: enqueued from inside the simulation, on the physics thread (FAsyncNetworkPhysicsComponent::Enqueue...Action_Internal). A
+	//     resimulation runs the simulation again, and the simulation enqueues the action again. A replay on top of that would apply it twice.
+	// Replicated with the action: the server's confirmation of an action carries the value set where the action was enqueued. The client
+	// reads it on that confirmation to find, by action id, the prediction it has to stop replaying, also when the server applied the action
+	// on another frame than the client predicted.
+	UPROPERTY()
+	bool bEnqueuedFromGameThread = false;
+
 	// Controls who authors this action and whether client prediction is active.
 	//   Predicted / PredictedAutonomousOnly: all eligible roles independently detect the condition
 	//     (e.g. from GetLastInputCmd() in PostSim) and enqueue the same action. Server-authoritative.
@@ -56,6 +71,21 @@ struct FChaosMoverLayeredMoveInstanceAction : public FNetworkPhysicsActionPayloa
 	GENERATED_BODY()
 
 	virtual const EActionAuthorStyle GetAuthorStyle() const override { return AuthorStyle; }
+
+	// A predicted action replays in a resimulation only when it was enqueued from outside the simulation. See bEnqueuedFromGameThread.
+	virtual bool ShouldReplayUnconfirmedPrediction() const override { return bEnqueuedFromGameThread; }
+
+	// Used to indicate where this action is being enqueued from. A client uses it to decide whether its prediction of the action is
+	// applied again by a resimulation that starts before the action's frame, until the server confirms it.
+	//   - true: enqueued from outside the simulation, on the game thread (UNetworkPhysicsComponent::Enqueue...Action_External). A resimulation
+	//     does not run game thread code again, so nothing enqueues the action a second time. Without a replay the resimulation drops it.
+	//   - false: enqueued from inside the simulation, on the physics thread (FAsyncNetworkPhysicsComponent::Enqueue...Action_Internal). A
+	//     resimulation runs the simulation again, and the simulation enqueues the action again. A replay on top of that would apply it twice.
+	// Replicated with the action: the server's confirmation of an action carries the value set where the action was enqueued. The client
+	// reads it on that confirmation to find, by action id, the prediction it has to stop replaying, also when the server applied the action
+	// on another frame than the client predicted.
+	UPROPERTY()
+	bool bEnqueuedFromGameThread = false;
 
 	// Controls who authors this action and whether client prediction is active.
 	//   Predicted / PredictedAutonomousOnly: all eligible roles independently detect the condition
@@ -110,6 +140,21 @@ struct FChaosMoverInstantMovementEffectAction : public FNetworkPhysicsActionPayl
 	{
 		return AuthorStyle;
 	}
+
+	// A predicted action replays in a resimulation only when it was enqueued from outside the simulation. See bEnqueuedFromGameThread.
+	virtual bool ShouldReplayUnconfirmedPrediction() const override { return bEnqueuedFromGameThread; }
+
+	// Used to indicate where this action is being enqueued from. A client uses it to decide whether its prediction of the action is
+	// applied again by a resimulation that starts before the action's frame, until the server confirms it.
+	//   - true: enqueued from outside the simulation, on the game thread (UNetworkPhysicsComponent::Enqueue...Action_External). A resimulation
+	//     does not run game thread code again, so nothing enqueues the action a second time. Without a replay the resimulation drops it.
+	//   - false: enqueued from inside the simulation, on the physics thread (FAsyncNetworkPhysicsComponent::Enqueue...Action_Internal). A
+	//     resimulation runs the simulation again, and the simulation enqueues the action again. A replay on top of that would apply it twice.
+	// Replicated with the action: the server's confirmation of an action carries the value set where the action was enqueued. The client
+	// reads it on that confirmation to find, by action id, the prediction it has to stop replaying, also when the server applied the action
+	// on another frame than the client predicted.
+	UPROPERTY()
+	bool bEnqueuedFromGameThread = false;
 
 	// Controls who authors this action and whether client prediction is active.
 	//   Predicted / PredictedAutonomousOnly: all eligible roles independently detect the condition

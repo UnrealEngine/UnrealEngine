@@ -650,6 +650,8 @@ void UChaosMoverSimulation::SimulationTick(const FMoverTimeStep& TimeStep, const
 	{
 		InternalServerFrame = TimeStep.ServerFrame;
 
+		QueuePendingActions();
+
 		// Copy the game thread input from InputData into CurrentState on the first substep of each frame.
 		// Later substeps of the same frame keep using CurrentState as the previous substep left it. This way, a mode
 		// change that the first substep consumed does not run again in the second one.
@@ -1774,33 +1776,53 @@ void UChaosMoverSimulation::AttemptTeleport(const FMoverTimeStep& TimeStep, cons
 
 void UChaosMoverSimulation::ApplyAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance)
 {
-	if (const FChaosMoverInstantMovementEffectAction* Action = ActionInstance.GetPtr<FChaosMoverInstantMovementEffectAction>())
+	// In a bubble resimulation, a simulation outside the bubble is frozen: it is not rolled back and does not tick, so its state still
+	// holds what its actions did. The network physics component applies the actions of the resimulated frames to it all the same.
+	// Keeping them would run them a second time on the next tick.
+	const Chaos::FPBDRigidsEvolution* Evolution = Solver ? Solver->GetEvolution() : nullptr;
+	const bool bIsBubbleResim = Chaos::ResimConsoleVars::bIsBubbleResimEnabled && Evolution && Evolution->IsResimming();
+	if (bIsBubbleResim && !ShouldResim())
 	{
-		if (ensure(Action->Effect.IsValid()))
-		{
-			TSharedPtr<FInstantMovementEffect> Effect(Action->Effect.Get().Clone());
-			QueueInstantMovementEffect_Internal(MoveTemp(Effect), /* bShouldRollBack = */ true);
-		}
 		return;
 	}
 
-	if (const FChaosMoverLayeredMoveAction* Action = ActionInstance.GetPtr<FChaosMoverLayeredMoveAction>())
+	PendingActions.Add(ActionInstance);
+}
+
+void UChaosMoverSimulation::QueuePendingActions()
+{
+	for (const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance : PendingActions)
 	{
-		if (ensure(Action->Move.IsValid()))
+		if (const FChaosMoverInstantMovementEffectAction* Action = ActionInstance.GetPtr<FChaosMoverInstantMovementEffectAction>())
 		{
-			TSharedPtr<FLayeredMoveBase> Move(Action->Move.Get().Clone());
-			QueueLayeredMove_Internal(MoveTemp(Move), /* bShouldRollBack = */ true);
+			if (ensure(Action->Effect.IsValid()))
+			{
+				TSharedPtr<FInstantMovementEffect> Effect(Action->Effect.Get().Clone());
+				QueueInstantMovementEffect_Internal(MoveTemp(Effect), /* bShouldRollBack = */ true);
+			}
+			continue;
 		}
-		return;
+
+		if (const FChaosMoverLayeredMoveAction* Action = ActionInstance.GetPtr<FChaosMoverLayeredMoveAction>())
+		{
+			if (ensure(Action->Move.IsValid()))
+			{
+				TSharedPtr<FLayeredMoveBase> Move(Action->Move.Get().Clone());
+				QueueLayeredMove_Internal(MoveTemp(Move), /* bShouldRollBack = */ true);
+			}
+			continue;
+		}
+
+		if (const FChaosMoverLayeredMoveInstanceAction* Action = ActionInstance.GetPtr<FChaosMoverLayeredMoveInstanceAction>())
+		{
+			if (ensure(Action->MoveLogicClass && Action->InstancedData.IsValid()))
+			{
+				TSharedRef<FLayeredMoveInstancedData> Data(Action->InstancedData.Get().Clone());
+				QueueLayeredMoveInstance_Internal(Action->MoveLogicClass, MoveTemp(Data), /* bShouldRollBack = */ true);
+			}
+			continue;
+		}
 	}
 
-	if (const FChaosMoverLayeredMoveInstanceAction* Action = ActionInstance.GetPtr<FChaosMoverLayeredMoveInstanceAction>())
-	{
-		if (ensure(Action->MoveLogicClass && Action->InstancedData.IsValid()))
-		{
-			TSharedRef<FLayeredMoveInstancedData> Data(Action->InstancedData.Get().Clone());
-			QueueLayeredMoveInstance_Internal(Action->MoveLogicClass, MoveTemp(Data), /* bShouldRollBack = */ true);
-		}
-		return;
-	}
+	PendingActions.Reset();
 }

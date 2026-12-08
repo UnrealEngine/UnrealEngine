@@ -338,6 +338,14 @@ private:
 	bool bIsUsingAsyncPhysics = true;
 
 	int32 InternalServerFrame = 0;
+
+	// Actions received from the network physics component, waiting for the next SimulationTick to queue them.
+	// The network physics component applies the actions of a frame before the rollback of that frame, which discards
+	// whatever is queued from that frame on. Queuing them in SimulationTick, after the rollback, lets them survive it.
+	TArray<TInstancedStruct<FNetworkPhysicsActionPayload>> PendingActions;
+
+	// Queues the moves and effects of PendingActions for the current frame, and empties it
+	void QueuePendingActions();
 	// The server frame that last copied InputData into CurrentState.
 	// Later substeps of the same frame keep the input in CurrentState instead of copying the game thread input again.
 	int32 LastInputConsumedServerFrame = INDEX_NONE;

@@ -896,6 +896,7 @@ void UChaosMoverBackend::InjectInstantMovementEffectsAsActions(const TArray<FSch
 		// Proposed: all roles independently enqueue this action from the same last-used input (PostSim).
 		// Unlike ProposedAutonomousOnly, Proposed lets SimulatedProxy also apply the action locally.
 		Action.AuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle::Proposed;
+		Action.bEnqueuedFromGameThread = true;
 		// Clone via virtual dispatch to respect any custom copy logic in derived effect types.
 		TUniquePtr<FInstantMovementEffect> Cloned(Scheduled.Effect.Get()->Clone());
 		Action.Effect.InitializeAsScriptStruct(ScriptStruct, reinterpret_cast<const uint8*>(Cloned.Get()));
@@ -1009,6 +1010,7 @@ void UChaosMoverBackend::InjectLayeredMovesAsActions(const TArray<FScheduledLaye
 		// Proposed: all roles independently enqueue this action from the same last-used input (PostSim).
 		// Unlike ProposedAutonomousOnly, Proposed lets SimulatedProxy also apply the action locally.
 		Action.AuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle::Proposed;
+		Action.bEnqueuedFromGameThread = true;
 		// Clone via virtual dispatch to respect any custom copy logic in derived move types.
 		TUniquePtr<FLayeredMoveBase> Cloned(MovePtr->Clone());
 		Action.Move.InitializeAsScriptStruct(ScriptStruct, reinterpret_cast<const uint8*>(Cloned.Get()));
@@ -1054,6 +1056,7 @@ void UChaosMoverBackend::InjectLayeredMoveInstancesAsActions(const TArray<FChaos
 		// Proposed: all roles independently enqueue this action from the same last-used input (PostSim).
 		// Unlike ProposedAutonomousOnly, Proposed lets SimulatedProxy also apply the action locally.
 		Action.AuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle::Proposed;
+		Action.bEnqueuedFromGameThread = true;
 		Action.MoveLogicClass = const_cast<UClass*>(Scheduled.Move->GetLogicClass());
 		// Clone via virtual dispatch to respect any custom copy logic in derived data types.
 		TUniquePtr<FLayeredMoveInstancedData> Cloned(DataPtr->Clone());

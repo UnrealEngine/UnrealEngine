@@ -52,6 +52,7 @@ namespace
 		using EActionAuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle;
 		FChaosMoverLayeredMoveAction Action;
 		Action.AuthorStyle = EActionAuthorStyle::Authority;
+		Action.bEnqueuedFromGameThread = true;
 		TUniquePtr<FLayeredMoveBase> Cloned(reinterpret_cast<FLayeredMoveBase*>(MovePtr)->Clone());
 		Action.Move.InitializeAsScriptStruct(StructProp->Struct, reinterpret_cast<const uint8*>(Cloned.Get()));
 
@@ -70,6 +71,7 @@ namespace
 		using EActionAuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle;
 		FChaosMoverLayeredMoveInstanceAction Action;
 		Action.AuthorStyle = EActionAuthorStyle::Authority;
+		Action.bEnqueuedFromGameThread = true;
 		Action.MoveLogicClass = MoveLogicClass;
 		TUniquePtr<FLayeredMoveInstancedData> Cloned(InstancedData.Clone());
 		Action.InstancedData.InitializeAsScriptStruct(Cloned->GetScriptStruct(), reinterpret_cast<const uint8*>(Cloned.Get()));
@@ -97,6 +99,7 @@ namespace
 		using EActionAuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle;
 		FChaosMoverInstantMovementEffectAction Action;
 		Action.AuthorStyle = EActionAuthorStyle::Authority;
+		Action.bEnqueuedFromGameThread = true;
 		TUniquePtr<FInstantMovementEffect> Cloned(reinterpret_cast<FInstantMovementEffect*>(EffectPtr)->Clone());
 		Action.Effect.InitializeAsScriptStruct(StructProp->Struct, reinterpret_cast<const uint8*>(Cloned.Get()));
 
