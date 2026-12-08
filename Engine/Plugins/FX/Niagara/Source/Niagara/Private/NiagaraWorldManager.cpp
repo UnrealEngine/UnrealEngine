@@ -71,16 +71,6 @@ namespace NiagaraRollbackCVars
 		TEXT("When true we'll use the new World Manager Cleanup flows. False will use old legacy code."),
 		ECVF_Default
 	);
-	
-	//Rollback gate for world initialization changes.
-	//Scheduled for removal in UE-348784
-	bool WorldManagerRespectsWorldCreateFXSystem = false;
-	static FAutoConsoleVariableRef CVarRollback_WorldManagerRespectsWorldCreateFXSystem(
-		TEXT("fx.Niagara.Rollback.WorldManagerRespectsWorldCreateFXSystem"),
-		WorldManagerRespectsWorldCreateFXSystem,
-		TEXT("When true, Niagara world managers will only be created for worlds with bCreateFXSystem==true in it's initialization options."),
-		ECVF_Default
-	);
 }
 
 bool GNiagaraWorldManagerUseTickPasses = false;
@@ -1328,15 +1318,12 @@ void FNiagaraWorldManager::OnWorldInit(UWorld* World, const UWorld::Initializati
 		return;
 	}
 
-	if(IVS.bCreateFXSystem || !NiagaraRollbackCVars::WorldManagerRespectsWorldCreateFXSystem)
+	FNiagaraWorldManager*& NewManager = WorldManagers.FindOrAdd(World);
+	if (!NewManager)
 	{
-		FNiagaraWorldManager*& NewManager = WorldManagers.FindOrAdd(World);
-		if (!NewManager)
-		{
-			NewManager = new FNiagaraWorldManager();
-		}
-		NewManager->Init(World);
+		NewManager = new FNiagaraWorldManager();
 	}
+	NewManager->Init(World);
 }
 
 void FNiagaraWorldManager::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
