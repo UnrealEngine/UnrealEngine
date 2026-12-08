@@ -418,6 +418,15 @@ static void FillEntityClassMenu(UToolMenu* InMenu, verse::entity* OwningEntity, 
 					bHasCircularDependencies = UE::SceneGraphUtil::IsReferencedBy(PrefabAsset, Entry->GetAssetIdentifier());
 				}
 			}
+			//		Is the entry derived from the owning entity, like a prefab subclassed from the prefab being edited? Its instance
+			//		would inherit the owning entity's children, so adding it is rejected as recursive inheritance.
+			if (!bHasCircularDependencies)
+			{
+				if (UClass* EntryClass = Entry->GetVerseClass(); EntryClass && EntryClass->IsChildOf<verse::entity>())
+				{
+					bHasCircularDependencies = UE::SceneGraphAPI::CanCreateEntity(OwningEntity, TSubclassOf<verse::entity>(EntryClass)) == UE::SceneGraphAPI::EAddEntityResult::RecursiveInheritance;
+				}
+			}
 			
 			// Find the section to add this to by looking up the heading text
 			FToolMenuSection* CurrentSection = FilteredEntry.bPriority ? InMenu->FindSection(PrioritySectionName) : InMenu->FindSection(FName(Entry->GetHeadingText()));
