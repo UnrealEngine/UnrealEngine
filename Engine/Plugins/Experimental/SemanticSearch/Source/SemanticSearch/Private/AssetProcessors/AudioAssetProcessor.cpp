@@ -27,6 +27,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Sound/DialogueWave.h"
 #include "Internationalization/Regex.h"
+#include "Misc/ScopeLock.h"
 
 
 namespace UE::SemanticSearch::Private
@@ -166,8 +167,21 @@ void FAudioAssetProcessor::GenerateCaptionRequest(
 				}
 			}
 			FRegexPattern SkipPattern(AudioExclusionRegex);
-
-			if (FRegexMatcher(SkipPattern, AssetPath).FindNext())
+			if (!SkipPattern.IsValid())
+			{
+				// Runs for every SoundWave on any thread, so warn once per pattern rather than per asset.
+				static FCriticalSection WarnedPatternLock;
+				static FString WarnedPattern;
+				FScopeLock Lock(&WarnedPatternLock);
+				if (WarnedPattern != AudioExclusionRegex)
+				{
+					WarnedPattern = AudioExclusionRegex;
+					UE_LOGF(LogSemanticSearch, Warning,
+						"The audio exclusion regex is not a valid regular expression, so no SoundWave is excluded from captioning. Fix Indexing > Audio Exclusion > Regex Pattern in the Semantic Search settings: '%ls'",
+						*AudioExclusionRegex);
+				}
+			}
+			else if (FRegexMatcher(SkipPattern, AssetPath).FindNext())
 			{
 				OnRequestComplete(false, FCaptionRequest(), FString::Printf(TEXT("Skipped: SoundWave path '%s' matches audio exclusion regex pattern"), *AssetPath), EAssetIndexFailureReason::PreProcessor);
 				return;
