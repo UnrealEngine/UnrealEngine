@@ -1467,7 +1467,7 @@ bool FSkeletalMeshObjectGPUSkin::IsExternalMorphSetActive(int32 MorphSetID, cons
 }
 
 static void CalculateMorphDeltaBoundsAccum(
-	const TArray<float>& MorphTargetWeights,
+	TConstArrayView<float> MorphTargetWeights,
 	const FMorphTargetVertexInfoBuffers& MorphTargetVertexInfoBuffers,
 	FVector4& MinAccumScale,
 	FVector4& MaxAccumScale,
@@ -1480,13 +1480,17 @@ static void CalculateMorphDeltaBoundsAccum(
 
 		for (uint32 j = 0; j < 4; j++)
 		{
+			double AbsWeightedMorphScale = 0.0;
 			if (MorphTargetWeights.IsValidIndex(i))
 			{
-				MinAccumScale[j] += MorphTargetWeights[i] * MinMorphScale[j];
-				MaxAccumScale[j] += MorphTargetWeights[i] * MaxMorphScale[j];
+				const double WeightedA = static_cast<double>(MorphTargetWeights[i]) * MinMorphScale[j];
+				const double WeightedB = static_cast<double>(MorphTargetWeights[i]) * MaxMorphScale[j];
+				MinAccumScale[j] += FMath::Min(WeightedA, WeightedB);
+				MaxAccumScale[j] += FMath::Max(WeightedA, WeightedB);
+				AbsWeightedMorphScale = FMath::Max(FMath::Abs(WeightedA), FMath::Abs(WeightedB));
 			}
 
-			double AbsMorphScale = FMath::Max<double>(FMath::Abs(MinMorphScale[j]), FMath::Abs(MaxMorphScale[j]));
+			double AbsMorphScale = FMath::Max<double>(AbsWeightedMorphScale, FMath::Max<double>(FMath::Abs(MinMorphScale[j]), FMath::Abs(MaxMorphScale[j])));
 			double AbsAccumScale = FMath::Max<double>(FMath::Abs(MinAccumScale[j]), FMath::Abs(MaxAccumScale[j]));
 
 			// The maximum accumulated and the maximum local value have to fit into out int24.
@@ -1495,8 +1499,8 @@ static void CalculateMorphDeltaBoundsAccum(
 	}
 }
 
-static void CalculateMorphDeltaBoundsIncludingExternalMorphs(
-	const TArray<float>& MorphTargetWeights,
+void FSkeletalMeshObjectGPUSkin::CalculateMorphDeltaBoundsIncludingExternalMorphs(
+	TConstArrayView<float> MorphTargetWeights,
 	const FMorphTargetVertexInfoBuffers& MorphTargetVertexInfoBuffers,
 	const FExternalMorphSets& ExternalMorphSets,
 	const TMap<int32, FExternalMorphSetWeights>& ExternalWeights,
@@ -1662,8 +1666,6 @@ void FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer(FRHICommandList& RHICmd
 	MorphVertexBuffer->bHasBeenUpdated = true;
 	bMorphNeedsUpdate = false;
 }
-
-TArray<float> FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::MorphAccumulatedWeightArray;
 
 FGPUMorphUpdateCS::FGPUMorphUpdateCS() = default;
 
@@ -2001,19 +2003,13 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 		Buffer = (FMorphGPUSkinVertex*)FMemory::Malloc(Size);
 	}
 
+	TArray<float> MorphAccumulatedWeightArray;
 	{
 		SCOPE_CYCLE_COUNTER(STAT_MorphVertexBuffer_Init);
 
 		if (bBlendTangentsOnCPU)
 		{
-			// zero everything
-			int32 vertsToAdd = static_cast<int32>(LodData.GetNumVertices()) - MorphAccumulatedWeightArray.Num();
-			if (vertsToAdd > 0)
-			{
-				MorphAccumulatedWeightArray.AddUninitialized(vertsToAdd);
-			}
-
-			FMemory::Memzero(MorphAccumulatedWeightArray.GetData(), sizeof(float)*LodData.GetNumVertices());
+			MorphAccumulatedWeightArray.SetNumZeroed(LodData.GetNumVertices());
 		}
 
 		// PackedNormals will be wrong init with 0, but they'll be overwritten later

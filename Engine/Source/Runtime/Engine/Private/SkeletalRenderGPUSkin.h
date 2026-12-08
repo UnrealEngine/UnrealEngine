@@ -518,6 +518,15 @@ public:
 		return LODs[LODIndex].GPUSkinTechnique;
 	}
 
+	/** Computes fixed-point quantization scales covering all active base and external morph displacements, including negative weights. */
+	static void CalculateMorphDeltaBoundsIncludingExternalMorphs(
+		TConstArrayView<float> MorphTargetWeights,
+		const FMorphTargetVertexInfoBuffers& MorphTargetVertexInfoBuffers,
+		const FExternalMorphSets& ExternalMorphSets,
+		const TMap<int32, FExternalMorphSetWeights>& ExternalWeights,
+		FVector4& OutMorphScale,
+		FVector4& OutInvMorphScale);
+
 private:
 	friend class FSkeletalMeshDeformerHelpers;
 
@@ -716,9 +725,6 @@ private:
 			FVertexFactoryBuffers& OutVertexBuffers,
 			FSkeletalMeshLODRenderData& LODData,
 			EBoneTransformStorageMode StorageMode);
-
-		// Temporary arrays used on UpdateMorphVertexBuffer(); these grow to the max and are not thread safe.
-		static TArray<float> MorphAccumulatedWeightArray;
 	};
 
 	/** Render data for each LOD */

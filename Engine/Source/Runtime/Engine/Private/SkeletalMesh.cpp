@@ -1904,11 +1904,8 @@ void USkeletalMesh::PostEditUndo()
 		}
 	}
 	
-	if(GetMorphTargets().Num() > GetMorphTargetIndexMap().Num())
-	{
-		// A morph target remove has been undone, reinitialise
-		InitMorphTargets();
-	}
+	constexpr bool bKeepEmptyMorphTargets = true;
+	InitMorphTargets(bKeepEmptyMorphTargets);
 
 	UpdateSkeletalMaterialsInfoCache(GetMaterials());
 
@@ -5333,35 +5330,54 @@ bool USkeletalMesh::RenameMorphTarget(FName InOldName, FName InNewName)
 	Modify();
 	MorphTarget->Modify();
 
-	constexpr int32 LODIndex = 0;
-	if (HasMeshDescription(LODIndex))
+	bool bMorphTargetRenamedOnMesh = false;
+	for (int32 LODIndex = 0; LODIndex < GetNumSourceModels(); ++LODIndex)
 	{
-		FMeshDescription* MeshDescription = GetMeshDescription(LODIndex);
-		FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
-
-		if (MeshAttributes.GetMorphTargetNames().Contains(InOldName))
+		if (HasMeshDescription(LODIndex))
 		{
-			ModifyMeshDescription(LODIndex);
-
-			const bool bNeedNormals = MeshAttributes.GetVertexInstanceMorphNormalDelta(InOldName).IsValid();
-			
-			if (MeshAttributes.RegisterMorphTargetAttribute(InNewName, bNeedNormals))
+			FMeshDescription* MeshDescription = GetMeshDescription(LODIndex);
+			if (!MeshDescription)
 			{
-				const TVertexAttributesConstRef<FVector3f> SourcePositionDelta{ MeshAttributes.GetVertexMorphPositionDelta(InOldName) };
-				TVertexAttributesRef<FVector3f> TargetPositionDelta{ MeshAttributes.GetVertexMorphPositionDelta(InNewName) };
+				continue;
+			}
+			FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
 
-				TargetPositionDelta.Copy(SourcePositionDelta);
+			if (MeshAttributes.GetMorphTargetNames().Contains(InOldName))
+			{
+				ModifyMeshDescription(LODIndex);
 
-				if(bNeedNormals)
+				const bool bNeedNormals = MeshAttributes.GetVertexInstanceMorphNormalDelta(InOldName).IsValid();
+				if (MeshAttributes.RegisterMorphTargetAttribute(InNewName, bNeedNormals))
 				{
-					const TVertexInstanceAttributesConstRef<FVector3f> SourceNormalDelta{ MeshAttributes.GetVertexInstanceMorphNormalDelta(InOldName) };
-					TVertexInstanceAttributesRef<FVector3f> TargetNormalDelta{ MeshAttributes.GetVertexInstanceMorphNormalDelta(InNewName) };
-					TargetNormalDelta.Copy(SourceNormalDelta);
+					const TVertexAttributesConstRef<FVector3f> SourcePositionDelta{ MeshAttributes.GetVertexMorphPositionDelta(InOldName) };
+					TVertexAttributesRef<FVector3f> TargetPositionDelta{ MeshAttributes.GetVertexMorphPositionDelta(InNewName) };
+
+					TargetPositionDelta.Copy(SourcePositionDelta);
+
+					if (bNeedNormals)
+					{
+						const TVertexInstanceAttributesConstRef<FVector3f> SourceNormalDelta{ MeshAttributes.GetVertexInstanceMorphNormalDelta(InOldName) };
+						TVertexInstanceAttributesRef<FVector3f> TargetNormalDelta{ MeshAttributes.GetVertexInstanceMorphNormalDelta(InNewName) };
+						TargetNormalDelta.Copy(SourceNormalDelta);
+					}
+
+					MeshAttributes.UnregisterMorphTargetAttribute(InOldName);
+
+					FCommitMeshDescriptionParams CommitParams;
+					CommitParams.bUpdateMorphTargets = false;
+					CommitParams.bUpdateSkinWeightProfiles = false;
+					CommitParams.bUpdateVertexAttributes = false;
+					CommitParams.bUpdateVertexColors = false;
+					CommitMeshDescription(LODIndex, CommitParams);
+					bMorphTargetRenamedOnMesh = true;
 				}
-				
-				MeshAttributes.UnregisterMorphTargetAttribute(InOldName);
 			}
 		}
+	}
+
+	if (!bMorphTargetRenamedOnMesh)
+	{
+		InvalidateDeriveDataCacheGUID();
 	}
 
 	// Rename the morph target itself
