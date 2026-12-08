@@ -199,24 +199,17 @@ protected:
 					if(MArrays[ArrayIdx])
 					{ 
 						// The remove at swap from the TArrayCollectionArray is not shrinking the array which is 
-						// necessary for the algorithm to work. Array could potentially be shrinked just after.
+						// necessary for the algorithm to work.
 						MArrays[ArrayIdx]->RemoveAtSwap(RemovedIndex);
 							
 					}
 				}
 			});
 
-			bool bCanRemoveIndices = false;
+			// Like the other removal paths, this does not shrink the arrays: the next reserve or move would grow them again,
+			// so a shrink here reallocates every array over and over. ShrinkArrays trims the slack when that is wanted.
+			const bool bCanRemoveIndices = MArrays.ContainsByPredicate([](const TArrayCollectionArrayBase* Array) { return Array != nullptr; });
 
-			// Lambda function to shrink the collection arrays a the end of removal
-			for (int32 ArrayIdx = 0; ArrayIdx < MArrays.Num(); ++ArrayIdx)
-			{
-				if(MArrays[ArrayIdx])
-				{ 
-					MArrays[ArrayIdx]->Shrink();
-					bCanRemoveIndices = true;
-				}
-			}
 			// Update the new collection size if at least one array has been moved
 			if(bCanRemoveIndices)
 			{
