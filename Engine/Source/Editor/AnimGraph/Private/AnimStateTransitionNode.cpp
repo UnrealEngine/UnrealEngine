@@ -190,6 +190,12 @@ bool UAnimStateTransitionNode::ValidateBlendProfile()
 
 void UAnimStateTransitionNode::PostPasteNode()
 {
+	// Shared rules copied from another Blueprint still point at that Blueprint's graph, so give this node its own copy
+	if (BoundGraph && FBlueprintEditorUtils::FindBlueprintForGraph(BoundGraph) != FBlueprintEditorUtils::FindBlueprintForNode(this))
+	{
+		BoundGraph = DuplicateObject<UEdGraph>(BoundGraph, this, MakeUniqueObjectName(this, BoundGraph->GetClass(), BoundGraph->GetFName()));
+	}
+
 	if (bSharedRules)
 	{
 		FAnimStateTransitionNodeSharedRulesHelper().UpdateSharedData(this, MakeShareable(new FAnimStateTransitionNodeSharedRulesNameValidator(this)));
@@ -215,13 +221,17 @@ void UAnimStateTransitionNode::PostPasteNode()
 		}
 	}
 
-	for (UEdGraphNode* GraphNode : BoundGraph->Nodes)
+	// Only fix up a rule graph that came with this paste; a shared graph adopted from an existing transition was not pasted
+	if (BoundGraph->GetOuter() == this)
 	{
-		GraphNode->CreateNewGuid();
-		GraphNode->PostPasteNode();
-		GraphNode->ReconstructNode();
+		for (UEdGraphNode* GraphNode : BoundGraph->Nodes)
+		{
+			GraphNode->CreateNewGuid();
+			GraphNode->PostPasteNode();
+			GraphNode->ReconstructNode();
+		}
 	}
-	
+
 	if(CustomTransitionGraph)
 	{
 		// Needs to be added to the parent graph
@@ -970,7 +980,8 @@ bool FAnimStateTransitionNodeSharedRulesHelper::CheckIfNodesShouldShareData(cons
 
 bool FAnimStateTransitionNodeSharedRulesHelper::CheckIfHasDataToShare(const UAnimStateTransitionNode* Node)
 {
-	return Node->BoundGraph != NULL;
+	// A pasted node that has not been fixed up yet may still hold the graph of the Blueprint it was copied from
+	return Node->BoundGraph != NULL && FBlueprintEditorUtils::FindBlueprintForGraph(Node->BoundGraph) == FBlueprintEditorUtils::FindBlueprintForNode(Node);
 }
 
 void FAnimStateTransitionNodeSharedRulesHelper::ShareData(UAnimStateTransitionNode* NodeWhoWantsToShare, const UAnimStateTransitionNode* ShareFrom)
