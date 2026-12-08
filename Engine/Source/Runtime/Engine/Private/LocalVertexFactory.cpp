@@ -8,21 +8,16 @@
 #include "SkinningCacheDefinitions.h"
 #include "MeshBatch.h"
 #include "MeshDrawShaderBindings.h"
-#include "SkeletalRenderPublic.h"
 #include "SpeedTreeWind.h"
-#include "Misc/DelayedAutoRegister.h"
 #include "Rendering/ColorVertexBuffer.h"
 #include "MaterialDomain.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshMaterialShader.h"
 #include "PrimitiveUniformShaderParameters.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
-#include "GPUSkinCache.h"
-#include "SkinningSceneExtensionInterface.h"
 #include "GPUSkinVertexFactory.h"
 #include "RenderUtils.h"
 #include "SceneInterface.h"
-#include "Rendering/StaticMeshVertexBuffer.h"
 
 IMPLEMENT_TYPE_LAYOUT(FLocalVertexFactoryShaderParametersBase);
 IMPLEMENT_TYPE_LAYOUT(FLocalVertexFactoryShaderParameters);
