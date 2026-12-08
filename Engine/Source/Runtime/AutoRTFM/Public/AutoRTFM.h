@@ -1235,6 +1235,7 @@ UE_AUTORTFM_API bool IsAutoRTFMRuntimeEnabledInternal();
 // Query whether the AutoRTFM runtime is enabled.
 UE_AUTORTFM_CRITICAL_INLINE bool IsAutoRTFMRuntimeEnabled()
 {
+#if UE_AUTORTFM
 	// If we are already in the closed nest of a transaction, we must have our runtime enabled!
 	if (AutoRTFM::IsClosed())
 	{
@@ -1242,6 +1243,9 @@ UE_AUTORTFM_CRITICAL_INLINE bool IsAutoRTFMRuntimeEnabled()
 	}
 
 	return IsAutoRTFMRuntimeEnabledInternal();
+#else
+	return false;
+#endif
 }
 
 UE_AUTORTFM_API void SetInternalAbortAction(EAutoRTFMInternalAbortActionState State);

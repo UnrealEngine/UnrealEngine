@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TestNativeDeepMutability.h"
+#include "VerseStm.h"
 
 #include "VerseTestScriptCmd.mutable_array_struct.gen.ipp"
 #include "VerseTestScriptCmd.mutable_struct.gen.ipp"
@@ -26,6 +27,10 @@ int64 verse::native_deeply_mutable::GetUnreflectedValue(const mutable_struct& Va
 
 void verse::native_deeply_mutable::RemoveArrayElement(int64 Index)
 {
+    if (Verse::Stm::StmActive())
+    {
+        Verse::Stm::OnRollback([this, Old = Array.Get()]() mutable { Array.Set(MoveTemp(Old), this); });
+    }
     Array.Mutate(
         this, [Index](TArray<int64>& Values) { Values.RemoveAt(IntCastChecked<int32>(Index), EAllowShrinking::No); });
 }
@@ -34,6 +39,10 @@ void verse::native_deeply_mutable::RemoveArrayElement(int64 Index)
 // when the string owns its payload alone. A reference held into the string is invalid either way.
 void verse::native_deeply_mutable::RemoveStringChar(int64 Index)
 {
+    if (Verse::Stm::StmActive())
+    {
+        Verse::Stm::OnRollback([this, Old = String.Get()]() mutable { String.Set(MoveTemp(Old), this); });
+    }
     String.Mutate(this, [Index](verse::string& Value) {
         FUtf8String Shortened(FUtf8StringView(GetData(std::as_const(Value)), GetNum(Value)));
         Shortened.RemoveAt(IntCastChecked<int32>(Index), EAllowShrinking::No);
@@ -60,11 +69,19 @@ static void RemoveKeyPreservingOrder(TMap<KeyType, ValueType>& Map, const KeyTyp
 
 void verse::native_deeply_mutable::RemoveMapKey(int64 Key)
 {
+    if (Verse::Stm::StmActive())
+    {
+        Verse::Stm::OnRollback([this, Old = Map.Get()]() mutable { Map.Set(MoveTemp(Old), this); });
+    }
     Map.Mutate(this, [Key](TMap<int64, int64>& Values) { RemoveKeyPreservingOrder(Values, Key); });
 }
 
 void verse::native_deeply_mutable::RemoveArrayArrayElement(int64 Index)
 {
+    if (Verse::Stm::StmActive())
+    {
+        Verse::Stm::OnRollback([this, Old = ArrayArray.Get()]() mutable { ArrayArray.Set(MoveTemp(Old), this); });
+    }
     ArrayArray.Mutate(this, [Index](TArray<TArray<int64>>& Values) {
         Values.RemoveAt(IntCastChecked<int32>(Index), EAllowShrinking::No);
     });
@@ -72,6 +89,10 @@ void verse::native_deeply_mutable::RemoveArrayArrayElement(int64 Index)
 
 void verse::native_deeply_mutable::RemoveMapArrayKey(int64 Key)
 {
+    if (Verse::Stm::StmActive())
+    {
+        Verse::Stm::OnRollback([this, Old = MapArray.Get()]() mutable { MapArray.Set(MoveTemp(Old), this); });
+    }
     MapArray.Mutate(this, [Key](TMap<int64, TArray<int64>>& Values) { RemoveKeyPreservingOrder(Values, Key); });
 }
 

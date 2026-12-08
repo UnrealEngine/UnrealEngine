@@ -1133,7 +1133,7 @@ FOpResult FAccessContext::HandleAutoRTFMFailure(AutoRTFM::ETransactionStatus Sta
 			// AutoRTFM will have already rolled-back and popped all of its transactions.
 			constexpr auto AbortMode = FTransaction::EAbortMode::AutoRTFMTransactionAlreadyAborted;
 			// Mark the root failure context as failed and revert the trail log.
-			Native->RootFailureContext()->Fail<AbortMode>(*this);
+			Native->RootFailureContext()->CascadingFail<AbortMode>(*this);
 			return FOpResult::Error;
 		}
 

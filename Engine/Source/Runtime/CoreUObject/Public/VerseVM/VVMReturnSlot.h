@@ -49,14 +49,27 @@ struct AUTORTFM_DISABLE FReturnSlot
 
 	void Set(FAllocationContext Context, VRestValue* InRestValue)
 	{
-		RestValue = InRestValue;
 		Kind = EReturnKind::RestValue;
+		RestValue = InRestValue;
 	}
 
 	void SetTransactionally(FAllocationContext Context, VRestValue* InRestValue)
 	{
+		if (FTransaction* Transaction = Context.CurrentTransaction())
+		{
+			if (!Transaction->IsAutoRTFMEnabled())
+			{
+				LogBeforeWrite(Context);
+				Set(Context, InRestValue);
+				return;
+			}
+		}
+		if (Kind == EReturnKind::Value)
+		{
+			Value.ResetTransactionally(Context);
+			Context.WriteTransactionally(Kind, EReturnKind::RestValue);
+		}
 		Context.WriteTransactionally(RestValue, InRestValue);
-		Context.WriteTransactionally(Kind, EReturnKind::RestValue);
 	}
 
 	void Set(FAllocationContext Context, VValue InValue)
@@ -67,8 +80,21 @@ struct AUTORTFM_DISABLE FReturnSlot
 
 	void SetTransactionally(FAllocationContext Context, VValue InValue)
 	{
+		if (FTransaction* Transaction = Context.CurrentTransaction())
+		{
+			if (!Transaction->IsAutoRTFMEnabled())
+			{
+				LogBeforeWrite(Context);
+				Set(Context, InValue);
+				return;
+			}
+		}
+		if (Kind == EReturnKind::RestValue)
+		{
+			Context.WriteTransactionally(RestValue, static_cast<VRestValue*>(nullptr));
+			Context.WriteTransactionally(Kind, EReturnKind::Value);
+		}
 		Value.SetTransactionally(Context, InValue);
-		Context.WriteTransactionally(Kind, EReturnKind::Value);
 	}
 
 	void Reset()
@@ -92,6 +118,20 @@ struct AUTORTFM_DISABLE FReturnSlot
 	friend struct VFrame;
 
 private:
+	void LogBeforeWrite(FAllocationContext Context)
+	{
+		if (Kind == EReturnKind::Value)
+		{
+			VValue OldValue = Value.Get();
+			Context.OnAbort([this, OldValue] { Set(FAllocationContextPromise{}, OldValue); });
+		}
+		else
+		{
+			VRestValue* OldRestValue = RestValue;
+			Context.OnAbort([this, OldRestValue] { Set(FAllocationContextPromise{}, OldRestValue); });
+		}
+	}
+
 	VRestValue EffectToken{0};
 	union
 	{

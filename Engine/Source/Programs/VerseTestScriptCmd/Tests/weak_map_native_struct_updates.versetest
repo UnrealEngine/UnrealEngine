@@ -167,10 +167,8 @@ assert:
 
     Updates := Persistence.TakeRecordedUpdates()
 
-    if (IsAutoRTFMEnabled[]):
-        Updates.Length = 2
-    else:
-        Updates.Length = 1
+    verse_vm_only{Updates.Length = 2}
+    bp_vm_only{if (IsAutoRTFMEnabled[]) {Updates.Length = 2} else {Updates.Length = 1}}
 
     for (Update : Updates):
         Update(0) = "Verse.org/VerseTests.NativeStructData"

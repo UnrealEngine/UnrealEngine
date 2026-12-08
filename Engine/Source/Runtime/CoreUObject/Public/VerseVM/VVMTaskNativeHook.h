@@ -75,18 +75,19 @@ struct TTaskNativeHook : VTaskNativeHook
 		: VTaskNativeHook(Context)
 		, Func(EInPlace::InPlace, Forward<FunctorType>(InFunc))
 	{
+		// Under AutoRTFM, the caller constructs the functor (e.g. copying captured TSharedPtrs)
+		// in the closed, so aborting rolls back that construction and GC must not run DestructorImpl
+		// (SOL-9194). Without AutoRTFM, the functor's construction is not rolled back, so DestructorImpl
+		// must remain installed for GC to destroy Func.
 		if constexpr (bTransactional)
 		{
-			Context.WriteTransactionally(Invoker, &InvokerImpl);
-			Context.WriteTransactionally(TransactionalInvoker, &TransactionalInvokerImpl);
-			Context.WriteTransactionally(Destructor, &DestructorImpl);
+			AutoRTFM::RecordOpenWrite(&Invoker);
+			AutoRTFM::RecordOpenWrite(&TransactionalInvoker);
+			AutoRTFM::RecordOpenWrite(&Destructor);
 		}
-		else
-		{
-			Invoker = InvokerImpl;
-			TransactionalInvoker = TransactionalInvokerImpl;
-			Destructor = DestructorImpl;
-		}
+		Invoker = &InvokerImpl;
+		TransactionalInvoker = &TransactionalInvokerImpl;
+		Destructor = &DestructorImpl;
 	}
 
 	static FOpResult::EKind InvokerImpl(FAllocationContext Context, VTaskNativeHook* InThis, VTask* Task)
@@ -97,9 +98,10 @@ struct TTaskNativeHook : VTaskNativeHook
 		return FOpResult::Return;
 	}
 
-	AUTORTFM_DISABLE static FOpResult::EKind TransactionalInvokerImpl(FAllocationContext Context, VTaskNativeHook* This, VTask* Task)
+	AUTORTFM_DISABLE static FOpResult::EKind TransactionalInvokerImpl(FAllocationContext Context, VTaskNativeHook* InThis, VTask* Task)
 	{
-		FOpResult Result = Context.Close([&] { InvokerImpl(Context, This, Task); });
+		TTaskNativeHook* This = static_cast<TTaskNativeHook*>(InThis);
+		FOpResult Result = Context.Close([&] { This->Func.GetValue()(Context, Task); });
 		if (Result.IsError())
 		{
 			return FOpResult::Error;
@@ -107,6 +109,7 @@ struct TTaskNativeHook : VTaskNativeHook
 
 		// Native awaits and defers should only use cascading aborts.
 		V_DIE_UNLESS(Result.IsReturn());
+		Context.OnCommit([This]() { This->Func.Reset(); });
 		return FOpResult::Return;
 	}
 

@@ -493,6 +493,10 @@ void FVerseVMInstantiationContextTestFixture::Define()
 			It(FString::Printf(TEXT("A scope opened in a transaction that %s leaves the slot as it was%s"), bAbort ? TEXT("aborts") : TEXT("commits"),
 				   bRetry ? TEXT(" (retrying transactions)") : TEXT("")),
 				[this, bAbort, bRetry] {
+					if (bAbort && !AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+					{
+						return;
+					}
 					VerseRuntimeTestsCpp::FScopedRetryMode Retry(bRetry ? AutoRTFM::ForTheRuntime::RetryNestedToo : AutoRTFM::ForTheRuntime::NoRetry);
 					const TStrongObjectPtr<UPackage> Outers[] = {NewOuter(TEXT("BeforeTransaction")), NewOuter(TEXT("InTransaction"))};
 					const FInstantiationContext Before{.Outer = Outers[0].Get(), .Flags = RF_Public, .bModuleTopLevel = true};
@@ -525,6 +529,10 @@ void FVerseVMInstantiationContextTestFixture::Define()
 		};
 
 		It("An open scope that closes inside the transaction leaves the slot as it was before the transaction", [this] {
+			if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+			{
+				return;
+			}
 			VerseRuntimeTestsCpp::FScopedRetryMode Retry(AutoRTFM::ForTheRuntime::NoRetry);
 			const FMixedContexts Contexts;
 			AutoRTFM::ETransactionResult Result = AutoRTFM::ETransactionResult::Committed;
@@ -554,6 +562,10 @@ void FVerseVMInstantiationContextTestFixture::Define()
 		});
 
 		It("An open scope still open at the abort loses its value, then restores the aborted closed scope's", [this] {
+			if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+			{
+				return;
+			}
 			VerseRuntimeTestsCpp::FScopedRetryMode Retry(AutoRTFM::ForTheRuntime::NoRetry);
 			const FMixedContexts Contexts;
 			AutoRTFM::ETransactionResult Result = AutoRTFM::ETransactionResult::Committed;

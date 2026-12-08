@@ -134,7 +134,7 @@ void FVerseVMExecutionBlockBuildTestFixture::Define()
 		TestEnsureCount(*this, TEXT("GetActiveContext and the copy constructor each ensure during a build"), NumEnsuresWhileBuilding, 2);
 		TestEnsureCount(*this, TEXT("Neither ensures inside a release scope during a build"), NumEnsuresWhileReleased, 0);
 		TestEnsureCount(*this, TEXT("Neither ensures after the build"), NumEnsuresAfterBuild, 0);
-		TestEqual(TEXT("The transaction runs closed where AutoRTFM is compiled in"), bRanClosed, UE_AUTORTFM_ENABLED != 0);
+		TestEqual(TEXT("The transaction runs closed where AutoRTFM is enabled"), bRanClosed, AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled());
 		TestEqual(TEXT("Taking execution contexts in a transaction commits"), TransactionResult, AutoRTFM::ETransactionResult::Committed);
 		TestEnsureCount(*this, TEXT("Neither ensures in a transaction with no build"), NumEnsuresInTransaction, 0);
 	});

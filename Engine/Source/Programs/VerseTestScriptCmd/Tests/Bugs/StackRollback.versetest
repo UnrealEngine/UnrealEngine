@@ -7,5 +7,6 @@ WriteThenFail()<transacts>:void =
 
 verse_vm_only{
 assert:
-    StackRollback.WithStackInt(WriteThenFail) = 0
+    if (IsAutoRTFMEnabled[]):
+        StackRollback.WithStackInt(WriteThenFail) = 0
 } #verse_vm_only

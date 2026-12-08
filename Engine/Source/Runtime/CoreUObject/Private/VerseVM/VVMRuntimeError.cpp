@@ -88,12 +88,12 @@ void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic
 		// This will pop *all* the AutoRTFM transactions from the AutoRTFM transaction stack.
 		AutoRTFM::CascadingAbortTransaction();
 
-		// Abort all the transactions owned by the VVM.
+		// Abort all the transactions owned by the VM.
 		FRunningContext RunningContext = FRunningContextPromise{};
 		if (FNativeFrame* NativeFrame = RunningContext.NativeFrame())
 		{
 			VFailureContext* Failure = NativeFrame->RootFailureContext();
-			Failure->Fail<FTransaction::EAbortMode::AutoRTFMTransactionAlreadyAborted>(RunningContext);
+			Failure->CascadingFail<FTransaction::EAbortMode::AutoRTFMTransactionAlreadyAborted>(RunningContext);
 		}
 	}
 	else
@@ -102,7 +102,7 @@ void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic
 		if (FNativeFrame* NativeFrame = RunningContext.NativeFrame())
 		{
 			VFailureContext* Failure = NativeFrame->RootFailureContext();
-			Failure->Fail<FTransaction::EAbortMode::Default>(RunningContext);
+			Failure->CascadingFail<FTransaction::EAbortMode::Default>(RunningContext);
 		}
 
 		ReportRuntimeError(Diagnostic, MessageText, RuntimeErrorText);
@@ -114,7 +114,7 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 	AutoRTFM::Open([Diagnostic, Str = MessageText.BuildSourceString()] {
 		FText MessageTextCopy = FText::FromString(Str);
 
-		FRunningContext RunningContext{FRunningContextPromise{}};
+		FRunningContext RunningContext = FRunningContextPromise{};
 		RunningContext.RaiseVerseRuntimeError(Diagnostic, MessageTextCopy);
 	});
 }

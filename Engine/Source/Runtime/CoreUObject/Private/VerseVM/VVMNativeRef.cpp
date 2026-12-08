@@ -230,7 +230,7 @@ FOpResult VNativeRef::Remove(FAllocationContext Context, VValue KeyValue)
 	FScriptMapHelper_InContainer NativeValue(MapProperty, Container);
 	bool bRemoved = false;
 	// Verse maps are insertion-ordered, so the remaining pairs must keep their order
-	FOpResult CloseResult = Context.Close([&NativeValue, Key, &bRemoved] {
+	FOpResult CloseResult = WriteImpl<EWriteMode::Transactional>(Context, BaseObject, BaseProperty, [&NativeValue, Key, &bRemoved] {
 		bRemoved = NativeValue.RemovePair(Key, EMapRemoveOrder::PreserveOrder);
 	});
 	if (!CloseResult.IsReturn())
@@ -636,13 +636,49 @@ template FOpResult VNativeRef::Set<EWriteMode::NonTransactional>(FAllocationCont
 
 namespace
 {
+AUTORTFM_DISABLE void* GetBaseContainer(UObject* Base)
+{
+	return Base;
+}
+
+AUTORTFM_DISABLE void* GetBaseContainer(VNativeStruct* Base)
+{
+	return Base->GetStruct();
+}
+
+AUTORTFM_DISABLE void* GetBaseContainer(VValue Base)
+{
+	if (UObject* Object = Base.ExtractUObject())
+	{
+		return Object;
+	}
+	else if (VNativeStruct* NativeStruct = Base.DynamicCast<VNativeStruct>())
+	{
+		return NativeStruct->GetStruct();
+	}
+	VERSE_UNREACHABLE();
+}
+
+template <typename BaseType>
+AUTORTFM_DISABLE void LogRootNativeProperty(FAllocationContext Context, FTransaction* Transaction, BaseType Base, FProperty* BaseProperty)
+{
+	void* RootAddress = BaseProperty->ContainerPtrToValuePtr<void>(GetBaseContainer(Base));
+	Transaction->LogBeforeWrite(Context, BaseProperty, RootAddress);
+}
+
 template <EWriteMode WriteMode, typename BaseType, typename FunctionType>
 AUTORTFM_DISABLE FOpResult WriteImpl(FAllocationContext Context, BaseType Base, FProperty* BaseProperty, AUTORTFM_IMPLICIT_ENABLE FunctionType F)
 {
 	// Note: if/when we allow the GC to terminate during transactions, Base must be kept alive.
-	// Note: a non-AutoRTFM implementation must write-log all of BaseProperty rather than just what F() writes.
 	if constexpr (WriteMode == EWriteMode::Transactional)
 	{
+		if (FTransaction* Transaction = Context.CurrentTransaction())
+		{
+			if (!Transaction->IsAutoRTFMEnabled())
+			{
+				LogRootNativeProperty(Context, Transaction, Base, BaseProperty);
+			}
+		}
 		return Context.Close(F);
 	}
 	else
@@ -653,12 +689,23 @@ AUTORTFM_DISABLE FOpResult WriteImpl(FAllocationContext Context, BaseType Base, 
 }
 
 template <EWriteMode WriteMode, typename BaseType, typename ValueType>
-AUTORTFM_DISABLE FOpResult Assign(FAllocationContext Context, BaseType Base, FProperty* BaseProperty, ValueType* ValuePtr, ValueType NativeValue)
+AUTORTFM_DISABLE FOpResult Assign(FAllocationContext Context, BaseType Base, FProperty* BaseProperty, FProperty* Property, ValueType* ValuePtr, ValueType NativeValue)
 {
 	// Note: if/when we allow the GC to terminate during transactions, Base must be kept alive.
-	// Note: a non-AutoRTFM implementation must write-log all of BaseProperty rather than just what F() writes.
 	if constexpr (WriteMode == EWriteMode::Transactional)
 	{
+		if (Property != BaseProperty)
+		{
+			if (FTransaction* Transaction = Context.CurrentTransaction())
+			{
+				if (!Transaction->IsAutoRTFMEnabled())
+				{
+					LogRootNativeProperty(Context, Transaction, Base, BaseProperty);
+					*ValuePtr = NativeValue;
+					return {FOpResult::Return};
+				}
+			}
+		}
 		Context.WriteTransactionally(*ValuePtr, NativeValue);
 	}
 	else
@@ -676,7 +723,7 @@ AUTORTFM_DISABLE FOpResult SetImpl(FAllocationContext Context, BaseType Base, FP
 	OP_RESULT_HELPER(Result);
 
 	ValueType* ValuePtr = Property->ContainerPtrToValuePtr<ValueType>(Container);
-	return Assign<WriteMode>(Context, Base, BaseProperty, ValuePtr, NativeValue.GetValue());
+	return Assign<WriteMode>(Context, Base, BaseProperty, Property, ValuePtr, NativeValue.GetValue());
 }
 } // namespace
 
@@ -687,6 +734,21 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, FProperty* 
 	{
 		// Native field with VRestValue type: any, comparable, persistable, type, function
 		VRestValue* NativeValue = ValueProperty->ContainerPtrToValuePtr<VRestValue>(const_cast<void*>(Container));
+		if constexpr (WriteMode == EWriteMode::Transactional)
+		{
+			if (Property != BaseProperty)
+			{
+				if (FTransaction* Transaction = Context.CurrentTransaction())
+				{
+					if (!Transaction->IsAutoRTFMEnabled())
+					{
+						LogRootNativeProperty(Context, Transaction, Base, BaseProperty);
+						NativeValue->Set(Context, Value);
+						return {FOpResult::Return};
+					}
+				}
+			}
+		}
 		NativeValue->Set<WriteMode>(Context, Value);
 		return {FOpResult::Return};
 	}
@@ -709,7 +771,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, FProperty* 
 			return {FOpResult::Error};
 		}
 		uint8* ValuePtr = EnumProperty->ContainerPtrToValuePtr<uint8>(Container);
-		return Assign<WriteMode>(Context, Base, BaseProperty, ValuePtr, NativeValue);
+		return Assign<WriteMode>(Context, Base, BaseProperty, EnumProperty, ValuePtr, NativeValue);
 	}
 	else if (FBoolProperty* LogicProperty = CastField<FBoolProperty>(Property))
 	{
@@ -761,7 +823,14 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, FProperty* 
 
 		if (StructProperty->Struct == FVerseRational::StaticStruct())
 		{
-			return SetImpl<WriteMode, FVerseRational>(Context, Base, BaseProperty, Container, StructProperty, Value);
+			TFromVValue<FVerseRational> NativeValue;
+			FOpResult Result = FNativeConverter::FromVValue(Context, Value, NativeValue);
+			OP_RESULT_HELPER(Result);
+
+			FVerseRational* ValuePtr = StructProperty->ContainerPtrToValuePtr<FVerseRational>(Container);
+			return WriteImpl<WriteMode>(Context, Base, BaseProperty, [ValuePtr, &NativeValue] {
+				*ValuePtr = NativeValue.GetValue();
+			});
 		}
 
 		void* ValuePtr = StructProperty->ContainerPtrToValuePtr<void>(Container);

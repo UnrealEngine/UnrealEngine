@@ -113,15 +113,15 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 		// Release the game thread context because we test context creation.
 		VerseRuntimeTestsCpp::ExitVMContext();
 
-		// Enable AutoRTFM.
-		AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Enabled);
-
 		// We don't want to trigger ensure's on abort because we are going to test that.
 		AutoRTFM::ForTheRuntime::SetEnsureOnInternalAbort(false);
 
 #if AUTORTFM_SANITIZER
 		AutoRTFM::Sanitizer::SetRecordClosedWriteCallstacks(false);
 #endif
+
+		AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState AutoRTFMState =
+			AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Enabled;
 
 		bool bSkipRunningTests = false;
 		bool bVerbose = false;
@@ -174,6 +174,24 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 				{
 					bLoop = true;
 				}
+				else if (NextToken.StartsWith(TEXT("--autortfm-runtime=")))
+				{
+					FString Value = NextToken.Mid(FCString::Strlen(TEXT("--autortfm-runtime=")));
+					if (Value == TEXT("disabled"))
+					{
+						AutoRTFMState = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_ForcedDisabled;
+					}
+					else if (Value == TEXT("everywhere"))
+					{
+						AutoRTFMState = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Enabled;
+					}
+					else
+					{
+						ULANG_LOGF(Error, "Unknown value for option '%s'\n", TCHAR_TO_UTF8(*NextToken));
+						++VerseRuntimeTestsCpp::NumErrors;
+						bSkipRunningTests = true;
+					}
+				}
 #if WITH_VERSE_VM
 				else if (NextToken == "--uobject-leniency")
 				{
@@ -196,6 +214,8 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 				}
 			}
 		}
+
+		AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFMState);
 
 		if (bVerbose)
 		{
@@ -226,7 +246,8 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 								"  --single-step :                  Waits for input from stdin before executing each bytecode instruction when tracing.\n"
 								"  --skip-module-top-level-trace :  Skip module top level when tracing."
 								"--dump-bytecode :                  Shows the disassembly.\n"
-								"--list-tests :                     Shows the names of the tests that can be used for filtering against.\n\n"
+								"--list-tests :                     Shows the names of the tests that can be used for filtering against.\n"
+								"--autortfm-runtime=(disabled|everywhere) : Controls whether the AutoRTFM runtime is enabled.\n\n"
 								"Positional arguments:\n"
 								"[test(s) name] ... :   Optional. When specified, only the tests that correspond to these names will be run. Supports the `*` wildcard for filtering against multiple tests.\n");
 #undef AUTORTFM_SANITIZER_HELP_TEXT

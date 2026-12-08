@@ -1553,6 +1553,10 @@ void FVerseVMVNITestFixture::Define()
 		});
 
 		It("Invoking a `TVerseFunction` from C++ should pass the same arguments when the transaction is retried", [this]() {
+			if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+			{
+				return;
+			}
 			FRunningContext Context = FRunningContextPromise{};
 
 			// A native function that calls `CascadingRetryTransaction` the first time it is invoked,

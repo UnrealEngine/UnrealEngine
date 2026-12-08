@@ -12,6 +12,11 @@
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMUnreachable.h"
 #include "VerseVM/VVMVerse.h"
+#if WITH_VERSE_VM
+#include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMFailureContext.h"
+#include "VerseVM/VVMTransaction.h"
+#endif
 
 #include "uLang/Common/Common.h"
 
@@ -40,6 +45,122 @@ namespace UE::Verse
 		return GIsClient && !GIsEditor && !WITH_VERSE_COMPILER;
 	}
 }
+
+#if WITH_VERSE_VM
+
+namespace Verse::Stm
+{
+	void StmRollbackAll()
+	{
+		if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+		{
+			AutoRTFM::UnreachableIfClosed();
+			FRunningContext Context = FRunningContextPromise{};
+			if (FNativeFrame* NativeFrame = Context.NativeFrame())
+			{
+				NativeFrame->RootFailureContext()->Fail<FTransaction::EAbortMode::Default>(Context);
+			}
+		}
+	}
+
+	bool StmActive()
+	{
+		if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+		{
+			AutoRTFM::UnreachableIfClosed();
+			FAccessContext Context = FAccessContextPromise{};
+			return Context.CurrentTransaction() != nullptr;
+		}
+		return false;
+	}
+
+	bool IsStmEmpty()
+	{
+		return !StmActive();
+	}
+
+	void StmSave(FProperty* Prop, void* Addr, bool bLocal)
+	{
+		if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+		{
+			AutoRTFM::UnreachableIfClosed();
+			FAccessContext Context = FAccessContextPromise{};
+			if (FTransaction* Transaction = Context.CurrentTransaction())
+			{
+				check(!bLocal);
+				Transaction->LogBeforeWrite(Context, Prop, Addr);
+			}
+		}
+	}
+
+	void OnRollback(TFunction<void()>&& Rollback)
+	{
+		if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+		{
+			AutoRTFM::UnreachableIfClosed();
+			FAllocationContext Context = FAllocationContextPromise{};
+			Context.OnAbort(MoveTemp(Rollback));
+		}
+	}
+
+	void OnCommit(TFunction<void()>&& Commit)
+	{
+		if (AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+		{
+			UE_AUTORTFM_ONCOMMIT(Commit = MoveTemp(Commit)) { Commit(); };
+		}
+		else
+		{
+			AutoRTFM::UnreachableIfClosed();
+			FAllocationContext Context = FAllocationContextPromise{};
+			Context.OnCommit(MoveTemp(Commit));
+		}
+	}
+} // namespace Verse::Stm
+
+DEFINE_FUNCTION(UVerseStmLibrary::execStmEnabled)
+{
+	P_GET_UBOOL(bIsEpicInternal);
+	P_FINISH;
+	V_DIE("BPVM STM is not used when WITH_VERSE_VM is enabled");
+}
+
+DEFINE_FUNCTION(UVerseStmLibrary::execStmBegin)
+{
+	P_FINISH;
+	V_DIE("BPVM STM is not used when WITH_VERSE_VM is enabled");
+}
+
+DEFINE_FUNCTION(UVerseStmLibrary::execStmRollback)
+{
+	P_FINISH;
+	V_DIE("BPVM STM is not used when WITH_VERSE_VM is enabled");
+}
+
+DEFINE_FUNCTION(UVerseStmLibrary::execStmCommit)
+{
+	P_FINISH;
+	V_DIE("BPVM STM is not used when WITH_VERSE_VM is enabled");
+}
+
+DEFINE_FUNCTION(UVerseStmLibrary::execStmEnterFrame)
+{
+	P_FINISH;
+	V_DIE("BPVM STM is not used when WITH_VERSE_VM is enabled");
+}
+
+DEFINE_FUNCTION(UVerseStmLibrary::execStmLeaveFrame)
+{
+	P_FINISH;
+	V_DIE("BPVM STM is not used when WITH_VERSE_VM is enabled");
+}
+
+DEFINE_FUNCTION(UVerseStmLibrary::execEnforceClientPredictsBudget)
+{
+	P_FINISH;
+}
+
+#else // !WITH_VERSE_VM
 
 namespace
 {
@@ -920,3 +1041,5 @@ bool FVerseStmNodeCapacityTest::RunTest(const FString& Parameters)
 }
 
 #endif
+
+#endif // !WITH_VERSE_VM

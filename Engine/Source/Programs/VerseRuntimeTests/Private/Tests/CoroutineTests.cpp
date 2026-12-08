@@ -70,6 +70,10 @@ void FVerseVMCoroutineTestFixture::Define()
 	for (const bool bRetry : {false, true})
 	{
 		It(bRetry ? "Dequeued call survives collection and nested transaction retries" : "Dequeued call survives collection on the worker stack and resumes", [this, bRetry] {
+			if (bRetry && !AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+			{
+				return;
+			}
 			VerseRuntimeTestsCpp::FScopedRetryMode Retry(bRetry ? AutoRTFM::ForTheRuntime::RetryNestedToo : AutoRTFM::ForTheRuntime::NoRetry);
 			FTickQueue Queue;
 			// Observe when the task dies.

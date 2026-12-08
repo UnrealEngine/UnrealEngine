@@ -168,6 +168,7 @@ static_assert(UE_AUTORTFM, "Compiled with EpicClang -fautortfm, yet bUseAutoRTFM
 #define AUTORTFM_DISABLE_BEGIN
 #define AUTORTFM_DISABLE_END
 #define AUTORTFM_ENABLE
+#define AUTORTFM_ENABLE_IF(...)
 #define AUTORTFM_INFER
 #define AUTORTFM_OPEN
 #define AUTORTFM_OPEN_NO_VALIDATION
@@ -184,6 +185,7 @@ static_assert(UE_AUTORTFM, "Compiled with EpicClang -fautortfm, yet bUseAutoRTFM
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE
 #define AUTORTFM_NO_SANITIZE
 #define AUTORTFM_SANITIZER (false)
+#define AUTORTFM_SANITIZER_ONLY(...)
 #define AUTORTFM_LIKELY(x) (!!(x))
 #define AUTORTFM_UNLIKELY(x) (!!(x))
 

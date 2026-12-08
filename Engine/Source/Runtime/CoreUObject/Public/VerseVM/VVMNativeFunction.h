@@ -75,6 +75,10 @@ struct FDecidesContext
 		Verse::FRunningContext Context = Verse::FRunningContextPromise();
 		Context.TransactThenEnterVM([&] {
 			Verse::FOpResult TransactResult = Context.Close([&] { Result = Functor(FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse)); });
+			if (!TransactResult.IsReturn())
+			{
+				Result.Reset();
+			}
 		});
 #endif
 		return Result;

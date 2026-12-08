@@ -437,7 +437,7 @@ bool VMapBase::RemoveTransactionally(FAllocationContext Context, VValue Key)
 		bRehashed = true;
 	}
 
-	AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this, bRehashed, OldNumElements, OldSequenceLength, OldCapacity, OldData, OldSequenceData] {
+	Context.OnAbort([this, bRehashed, OldNumElements, OldSequenceLength, OldCapacity, OldData, OldSequenceData] {
 		FCellUniqueLock Lock(Mutex);
 		NumElements = OldNumElements;
 		SequenceLength = OldSequenceLength;

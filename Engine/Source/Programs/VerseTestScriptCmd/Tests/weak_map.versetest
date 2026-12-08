@@ -453,10 +453,8 @@ assert:
 
     # Each write is reported, except by the BPVM without AutoRTFM, which reports each key once
     # per transaction.
-    if (IsAutoRTFMEnabled[]):
-        Updates.Length = 2
-    else:
-        Updates.Length = 1
+    verse_vm_only{Updates.Length = 2}
+    bp_vm_only{if (IsAutoRTFMEnabled[]) {Updates.Length = 2} else {Updates.Length = 1}}
 
     for (Update : Updates):
         Update(0) = "Verse.org/VerseTests/PartialRefCall.Data"
@@ -480,10 +478,8 @@ assert:
 
     Updates := Persistence.TakeRecordedUpdates()
 
-    if (IsAutoRTFMEnabled[]):
-        Updates.Length = 2
-    else:
-        Updates.Length = 1
+    verse_vm_only{Updates.Length = 2}
+    bp_vm_only{if (IsAutoRTFMEnabled[]) {Updates.Length = 2} else {Updates.Length = 1}}
 
     for (Update : Updates):
         Update(0) = "Verse.org/VerseTests/PartialRefCall.Data"
@@ -531,10 +527,8 @@ assert:
     Updates := Persistence.TakeRecordedUpdates()
 
     # The writes in the failed nested transaction are not reported.
-    if (IsAutoRTFMEnabled[]):
-        Updates.Length = 2
-    else:
-        Updates.Length = 1
+    verse_vm_only{Updates.Length = 2}
+    bp_vm_only{if (IsAutoRTFMEnabled[]) {Updates.Length = 2} else {Updates.Length = 1}}
 
     for (Update : Updates):
         Update(0) = "Verse.org/VerseTests/PartialRefCall.Data"

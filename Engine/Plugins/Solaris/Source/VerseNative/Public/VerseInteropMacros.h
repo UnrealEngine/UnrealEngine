@@ -427,6 +427,11 @@
 #define V_NATIVE_END(bAlwaysOpen) \
 		AutoRTFM::Open<AutoRTFM::EOpenFlags::CallableFromNonEnabled>([&] \
 		{ \
+			if (__Context.IsUnwinding()) \
+			{ \
+				__ReturnValue = {::Verse::FOpResult::Error}; \
+				return; \
+			} \
 			if (__ControlFlow.Kind == FVerseResult::Return) \
 			{ \
 				if (__NativeReturnValue.Value.IsSet()) \
@@ -459,8 +464,8 @@
 #define _V_NATIVE_CALL_IMPL_true \
 	{ \
 		__Impl(); \
-		/* Raising a Verse runtime error cascade-aborts all AutoRTFM transactions; report Error regardless of __ReturnValue. */ \
-		if (!AutoRTFM::IsTransactional()) \
+		/* Raising a Verse runtime error aborts all transactions; report Error regardless of __ReturnValue. */ \
+		if (__Context.IsUnwinding()) \
 		{ \
 			return {::Verse::FOpResult::Error}; \
 		} \

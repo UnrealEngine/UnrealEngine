@@ -80,10 +80,6 @@
 
 #include <cstdio>
 
-#if !defined(PLATFORM_COMPILER_IWYU)
-static_assert(UE_AUTORTFM, "New VM depends on AutoRTFM.");
-#endif
-
 #if WITH_VERSE_VM_SELF_PROFILER
 #define VVM_PROFILE_OP_DISPATCH()                                                                             \
 	do                                                                                                        \
@@ -2885,6 +2881,10 @@ class AUTORTFM_DISABLE FInterpreter
 			State.Frame,
 			[&] {
 				FNativeCallResult NativeResult = NativeProcedure->CallThunk(Context, Self, Args);
+				if (UNLIKELY(_FailureContext->Transaction.IsUnwinding()))
+				{
+					return FNativeCallResult{FOpResult::Error};
+				}
 				CheckForNativeCallHandshake(Context);
 				return NativeResult;
 			});
@@ -4816,7 +4816,7 @@ class AUTORTFM_DISABLE FInterpreter
 		V_DIE_IF(Task->bAwaitInitializing);
 		V_DIE_IF(Task->AwaitPC);
 		Task->bAwaitInitializing = true;
-		Task->BumpAwaitArmingEpoch();
+		Task->BumpAwaitArmingEpoch(Context);
 		Task->AwaitPC = NextPC;
 		return {FOpResult::Return};
 	}
@@ -4832,7 +4832,7 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			// Leaving the await ages out the awaiter entries its passes registered, so the collector prunes them.
 			Task->bAwaitInitializing = false;
-			Task->BumpAwaitArmingEpoch();
+			Task->BumpAwaitArmingEpoch(Context);
 			Task->AwaitPC = nullptr;
 		}
 		return {FOpResult::Return};
@@ -6145,9 +6145,9 @@ class AUTORTFM_DISABLE FInterpreter
 		// prunes them. A task that never armed an await has none.
 		if (CompletedTask->HasArmedAwait())
 		{
-			CompletedTask->BumpAwaitArmingEpoch();
+			CompletedTask->BumpAwaitArmingEpoch(Context);
 		}
-		AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([CompletedTask] {
+		Context.OnCommit([CompletedTask] {
 			CompletedTask->bEndCommitted.store(true, std::memory_order_release);
 		});
 
@@ -7107,7 +7107,7 @@ public:
 		Task.Resume(Context);
 		if (AwaitPC)
 		{
-			Task.BumpAwaitArmingEpoch();
+			Task.BumpAwaitArmingEpoch(Context);
 			Task.AwaitPC = AwaitPC;
 		}
 

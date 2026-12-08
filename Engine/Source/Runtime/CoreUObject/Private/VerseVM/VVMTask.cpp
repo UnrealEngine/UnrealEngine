@@ -4,7 +4,6 @@
 
 #include "VerseVM/VVMTask.h"
 
-#include "AutoRTFM.h"
 #include "Math/NumericLimits.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
@@ -35,7 +34,7 @@ VTask::VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* Y
 	// A task whose creation is rolled back is unreachable to the VM and never commits an arming epoch of its own, but
 	// its awaiter registrations outlive the rollback. Age them all out, and let a ref drop it as a live task, as if it
 	// had ended.
-	AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this] {
+	Context.OnAbort([this] {
 		CommitAwaitArmingEpoch(TNumericLimits<uint64>::Max());
 		bEndCommitted.store(true, std::memory_order_release);
 	});

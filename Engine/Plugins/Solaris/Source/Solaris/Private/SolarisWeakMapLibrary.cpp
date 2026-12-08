@@ -107,7 +107,9 @@ static void RefCallImpl(FFrame& Stack, const FMapOperand& Map, void* Key, void* 
 	if (PairIndex < 0 && bInsertIfMissing)
 	{
 		MapHelper.FindOrAdd(Key);
+#if WITH_VERSE_BPVM
 		Verse::Stm::MapPropertyAdd(MapProperty, Map.Address, Key, Stack.Node == MapProperty->Owner.ToUObject());
+#endif
 		PairIndex = MapHelper.FindMapPairIndexFromHash(Key);
 	}
 	if (PairIndex >= 0)
@@ -233,7 +235,9 @@ DEFINE_FUNCTION(USolarisWeakMapLibrary::execPersistentVarRefCall)
 	if (Key && Key->IsValidWeakMapKey())
 	{
 		RefCallImpl(Stack, Map, &KeyObj, RESULT_PARAM, /*bInsertIfMissing*/ false);
+#if WITH_VERSE_BPVM
 		Verse::Stm::PersistentVarUpdated(VersePath, RelativeVersePath, Map.Property, Map.Address, KeyObj);
+#endif
 	}
 	else
 	{
@@ -262,7 +266,9 @@ DEFINE_FUNCTION(USolarisWeakMapLibrary::execCompletelyAssignedPersistentVarRefCa
 	if (Key && Key->IsValidWeakMapKey())
 	{
 		RefCallImpl(Stack, Map, &KeyObj, RESULT_PARAM, /*bInsertIfMissing*/ true);
+#if WITH_VERSE_BPVM
 		Verse::Stm::PersistentVarUpdated(VersePath, RelativeVersePath, Map.Property, Map.Address, KeyObj);
+#endif
 	}
 	else
 	{

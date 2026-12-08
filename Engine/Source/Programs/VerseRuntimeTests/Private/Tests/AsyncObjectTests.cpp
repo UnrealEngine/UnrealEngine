@@ -127,6 +127,10 @@ void FVerseVMAsyncObjectTestFixture::Define()
 			TEXT("Cascading retry leaves the abandoned attempt collectible"),
 			TEXT("Artificial nested retries leave every abandoned attempt collectible")};
 		It(FString::Printf(TEXT("%s%s"), bMetadata ? TEXT("Metadata: ") : TEXT(""), Names[Mode]), [this, Mode, bMetadata] {
+			if (Mode != 0 && !AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+			{
+				return;
+			}
 			VerseRuntimeTestsCpp::FScopedRetryMode Retry(Mode == 4 ? AutoRTFM::ForTheRuntime::RetryNestedToo : AutoRTFM::ForTheRuntime::NoRetry);
 			// Use raw pointers in unscanned storage while GC is blocked.
 			// Weak pointers can expire on abort because AllocateSerialNumber is transactional.

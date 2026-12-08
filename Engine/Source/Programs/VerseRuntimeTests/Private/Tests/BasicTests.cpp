@@ -3952,7 +3952,7 @@ void FVerseVMBasicTestFixture::Define()
 				RareData.AddAwaitTask(Context, StaleTask);
 				RareData.AddAwaitTask(Context, LastTask);
 
-				StaleTask.BumpAwaitArmingEpoch();
+				StaleTask.BumpAwaitArmingEpoch(Context);
 				RefAwaiterTest::FNonRecursiveVisitor Visitor;
 				RareData.VisitReferences(Visitor);
 				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {&FirstTask, &LastTask});
@@ -3980,7 +3980,7 @@ void FVerseVMBasicTestFixture::Define()
 				RareData.AddAwaitTask(Context, TaskC);
 				RareData.AddAwaitTask(Context, TaskA);
 
-				TaskB.BumpAwaitArmingEpoch();
+				TaskB.BumpAwaitArmingEpoch(Context);
 				RefAwaiterTest::FNonRecursiveVisitor Visitor;
 				RareData.VisitReferences(Visitor);
 				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {&TaskA, &TaskC});
@@ -4012,7 +4012,7 @@ void FVerseVMBasicTestFixture::Define()
 				RareData.AddAwaitTask(Context, TaskC);
 				RareData.AddAwaitTask(Context, TaskD);
 
-				TaskX.BumpAwaitArmingEpoch();
+				TaskX.BumpAwaitArmingEpoch(Context);
 				RefAwaiterTest::FNonRecursiveVisitor Visitor;
 				RareData.VisitReferences(Visitor);
 				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {&TaskB, &TaskC, &TaskD});
@@ -4043,8 +4043,8 @@ void FVerseVMBasicTestFixture::Define()
 					Tasks.Add(&Task);
 				}
 
-				Tasks[0]->BumpAwaitArmingEpoch();
-				Tasks[4]->BumpAwaitArmingEpoch();
+				Tasks[0]->BumpAwaitArmingEpoch(Context);
+				Tasks[4]->BumpAwaitArmingEpoch(Context);
 				RefAwaiterTest::FNonRecursiveVisitor Visitor;
 				RareData.VisitReferences(Visitor);
 				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {Tasks[1], Tasks[2], Tasks[3]});
@@ -4069,7 +4069,7 @@ void FVerseVMBasicTestFixture::Define()
 				RareData.AddAwaitTask(Context, SecondTask);
 				RareData.AddAwaitTask(Context, StaleTask);
 
-				StaleTask.BumpAwaitArmingEpoch();
+				StaleTask.BumpAwaitArmingEpoch(Context);
 				RefAwaiterTest::FNonRecursiveVisitor Visitor;
 				RareData.VisitReferences(Visitor);
 				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {&FirstTask, &SecondTask});
@@ -4097,7 +4097,7 @@ void FVerseVMBasicTestFixture::Define()
 				{
 					VTask& Task = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
 					RareData.AddAwaitTask(Context, Task);
-					Task.BumpAwaitArmingEpoch();
+					Task.BumpAwaitArmingEpoch(Context);
 					Tasks.Add(&Task);
 				}
 
@@ -4149,7 +4149,7 @@ void FVerseVMBasicTestFixture::Define()
 				RareData.AddAwaitTask(Context, RearmedTask);
 				RareData.AddAwaitTask(Context, FirstTask);
 
-				RearmedTask.BumpAwaitArmingEpoch();
+				RearmedTask.BumpAwaitArmingEpoch(Context);
 				RareData.AddAwaitTask(Context, RearmedTask);
 
 				RefAwaiterTest::FNonRecursiveVisitor Visitor;
@@ -4205,9 +4205,11 @@ void FVerseVMBasicTestFixture::Define()
 					if (&Task != &SecondTask)
 					{
 						AutoRTFM::TransactThenOpen([Context, &RareData, &SecondTask] {
-							SecondTask.BumpAwaitArmingEpoch();
+							FTransaction Transaction;
+							Transaction.Start(Context);
+							SecondTask.BumpAwaitArmingEpoch(Context);
 							RareData.AddAwaitTask(Context, SecondTask);
-							AutoRTFM::AbortTransaction();
+							Transaction.Abort(Context);
 						});
 					}
 				});
@@ -4230,16 +4232,16 @@ void FVerseVMBasicTestFixture::Define()
 				RareData.AddAwaitTask(Context, Task);
 
 				RefAwaiterTest::FNonRecursiveVisitor Visitor;
-				const AutoRTFM::ETransactionResult Result = AutoRTFM::TransactThenOpen([&Task, &RareData, &Visitor] {
-					Task.BumpAwaitArmingEpoch();
-					AutoRTFM::RecordOpenWrite(&Task.bRunning);
-					Task.bRunning = true;
-					AutoRTFM::RecordOpenWrite(&Task.ResumePC);
-					Task.ResumePC = nullptr;
+				const AutoRTFM::ETransactionResult Result = AutoRTFM::TransactThenOpen([Context, &Task, &RareData, &Visitor] {
+					FTransaction Transaction;
+					Transaction.Start(Context);
+					Task.BumpAwaitArmingEpoch(Context);
+					Task.Resume(Context);
+					Task.SetResumePCTransactionally(Context, nullptr);
 					RareData.VisitReferences(Visitor);
-					AutoRTFM::AbortTransaction();
+					Transaction.Abort(Context);
 				});
-				TestEqual(TEXT("Transaction result"), Result, AutoRTFM::ETransactionResult::AbortedByRequest);
+				TestEqual(TEXT("Transaction result"), Result, AutoRTFM::ETransactionResult::Committed);
 				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {&Task});
 
 				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&Task});
@@ -4257,15 +4259,18 @@ void FVerseVMBasicTestFixture::Define()
 				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
 				RareData.AddAwaitTask(Context, OtherTask);
 
-				AutoRTFM::ETransactionResult GuardResult = AutoRTFM::ETransactionResult::Committed;
-				const AutoRTFM::ETransactionResult Result = AutoRTFM::TransactThenOpen([Context, &Task, &RareData, &GuardResult] {
-					Task.BumpAwaitArmingEpoch();
-					GuardResult = AutoRTFM::TransactThenOpen([Context, &Task, &RareData] {
+				const AutoRTFM::ETransactionResult Result = AutoRTFM::TransactThenOpen([Context, &Task, &RareData] {
+					FTransaction Transaction;
+					Transaction.Start(Context);
+					Task.BumpAwaitArmingEpoch(Context);
+					{
+						FTransaction GuardTransaction;
+						GuardTransaction.Start(Context);
 						RareData.AddAwaitTask(Context, Task);
-						AutoRTFM::AbortTransaction();
-					});
+						GuardTransaction.Abort(Context);
+					}
+					Transaction.Commit(Context);
 				});
-				TestEqual(TEXT("Guard transaction result"), GuardResult, AutoRTFM::ETransactionResult::AbortedByRequest);
 				TestEqual(TEXT("Transaction result"), Result, AutoRTFM::ETransactionResult::Committed);
 
 				RefAwaiterTest::FNonRecursiveVisitor Visitor;
@@ -4287,8 +4292,11 @@ void FVerseVMBasicTestFixture::Define()
 				RareData.AddAwaitTask(Context, Task);
 				RareData.AddAwaitTask(Context, OtherTask);
 
-				const AutoRTFM::ETransactionResult Result = AutoRTFM::TransactThenOpen([&Task] {
-					Task.BumpAwaitArmingEpoch();
+				const AutoRTFM::ETransactionResult Result = AutoRTFM::TransactThenOpen([Context, &Task] {
+					FTransaction Transaction;
+					Transaction.Start(Context);
+					Task.BumpAwaitArmingEpoch(Context);
+					Transaction.Commit(Context);
 				});
 				TestEqual(TEXT("Transaction result"), Result, AutoRTFM::ETransactionResult::Committed);
 
@@ -4313,12 +4321,14 @@ void FVerseVMBasicTestFixture::Define()
 				// The lambda runs in the open, so the abort does not reset Task.
 				VTask* Task = nullptr;
 				const AutoRTFM::ETransactionResult Result = AutoRTFM::TransactThenOpen([Context, &AwaitPC, &RareData, &Task] {
+					FTransaction Transaction;
+					Transaction.Start(Context);
 					Task = &RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
-					Task->BumpAwaitArmingEpoch();
+					Task->BumpAwaitArmingEpoch(Context);
 					RareData.AddAwaitTask(Context, *Task);
-					AutoRTFM::AbortTransaction();
+					Transaction.Abort(Context);
 				});
-				TestEqual(TEXT("Transaction result"), Result, AutoRTFM::ETransactionResult::AbortedByRequest);
+				TestEqual(TEXT("Transaction result"), Result, AutoRTFM::ETransactionResult::Committed);
 				TestTrue(TEXT("The rolled-back task ended"), Task && Task->bEndCommitted.load());
 
 				RefAwaiterTest::FNonRecursiveVisitor Visitor;
@@ -4339,16 +4349,21 @@ void FVerseVMBasicTestFixture::Define()
 				// The lambdas run in the open, so the abort does not reset Task.
 				VTask* Task = nullptr;
 				const AutoRTFM::ETransactionResult CreateResult = AutoRTFM::TransactThenOpen([Context, &AwaitPC, &RareData, &Task] {
+					FTransaction Transaction;
+					Transaction.Start(Context);
 					Task = &RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
-					Task->BumpAwaitArmingEpoch();
+					Task->BumpAwaitArmingEpoch(Context);
 					RareData.AddAwaitTask(Context, *Task);
+					Transaction.Commit(Context);
 				});
 				TestEqual(TEXT("Creating transaction result"), CreateResult, AutoRTFM::ETransactionResult::Committed);
 
-				const AutoRTFM::ETransactionResult LaterResult = AutoRTFM::TransactThenOpen([] {
-					AutoRTFM::AbortTransaction();
+				const AutoRTFM::ETransactionResult LaterResult = AutoRTFM::TransactThenOpen([Context] {
+					FTransaction Transaction;
+					Transaction.Start(Context);
+					Transaction.Abort(Context);
 				});
-				TestEqual(TEXT("Later transaction result"), LaterResult, AutoRTFM::ETransactionResult::AbortedByRequest);
+				TestEqual(TEXT("Later transaction result"), LaterResult, AutoRTFM::ETransactionResult::Committed);
 				TestFalse(TEXT("The task did not end"), Task && Task->bEndCommitted.load());
 
 				RefAwaiterTest::FNonRecursiveVisitor Visitor;
@@ -4392,15 +4407,20 @@ void FVerseVMBasicTestFixture::Define()
 				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
 				RareData.AddAwaitTask(Context, Task);
 				RareData.AddAwaitTask(Context, OtherTask);
-				Task.BumpAwaitArmingEpoch();
+				Task.BumpAwaitArmingEpoch(Context);
 
 				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&OtherTask});
 			});
 		});
 	});
 
+#if UE_AUTORTFM
 	Describe("VTaskGroup can add and remove VTasks and supports rollback", [this]() {
 		It("Checks should all pass", [this]() {
+			if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+			{
+				return;
+			}
 			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
 				VTask& Task1 = VTask::New(Context, /*YieldPC*/ nullptr, VHeapFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
 				VTask& Task2 = VTask::New(Context, /*YieldPC*/ nullptr, VHeapFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
@@ -4471,6 +4491,7 @@ void FVerseVMBasicTestFixture::Define()
 			});
 		});
 	});
+#endif
 
 	// This is analogous to the test suite above, but adds and removes tasks to the group via the VTask API, and uses Verse::FTransaction.
 	Describe("VTask can add itself to the native frame's VTaskGroup", [this]() {
@@ -4726,6 +4747,10 @@ void FVerseVMBasicTestFixture::Define()
 		// any failure context. Retrying the transaction from there unwinds the interpreter with an error while its effect
 		// token is still unresolved.
 		It("should produce the expected value when a native retries its transaction from a lenient suspension", [this]() {
+			if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+			{
+				return;
+			}
 			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
 				ErrorUnwindTest::Reset();
 				VFunction& RetryOnceBlockFunction = ErrorUnwindTest::NewRetryOnceBlockFunction(Context);
@@ -4766,6 +4791,10 @@ void FVerseVMBasicTestFixture::Define()
 		});
 
 		It("should produce the expected value when a spawned function's native retries its transaction from a lenient suspension", [this]() {
+			if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+			{
+				return;
+			}
 			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
 				ErrorUnwindTest::Reset();
 				VFunction& RetryOnceBlockFunction = ErrorUnwindTest::NewRetryOnceBlockFunction(Context);

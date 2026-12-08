@@ -160,10 +160,10 @@ struct AUTORTFM_DISABLE VTask : VValueObject
 		Context.WriteTransactionally(ResumePC, NewResumePC);
 	}
 
-	void BumpAwaitArmingEpoch()
+	void BumpAwaitArmingEpoch(FAllocationContext Context)
 	{
 		const uint64 NewEpoch = AwaitArmingEpoch.fetch_add(1, std::memory_order_relaxed) + 1;
-		AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([this, NewEpoch] {
+		Context.OnCommit([this, NewEpoch] {
 			CommitAwaitArmingEpoch(NewEpoch);
 		});
 	}

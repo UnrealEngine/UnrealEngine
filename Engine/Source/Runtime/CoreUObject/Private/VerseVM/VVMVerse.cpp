@@ -61,9 +61,8 @@ void VerseVM::Startup()
 	VTask::InitializeGlobals(Context);
 	VTask::BindStructTrivial(Context);
 
-	// VerseVM requires RTFM enabled
 #if UE_AUTORTFM || defined(__INTELLISENSE__)
-	AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Enabled);
+	AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault);
 #endif
 
 	// Register our property types

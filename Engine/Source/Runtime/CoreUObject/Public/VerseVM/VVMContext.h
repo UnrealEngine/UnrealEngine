@@ -552,6 +552,7 @@ struct AUTORTFM_DISABLE FAccessContext : FContext
 	// The transaction API, here and in the protected methods below, is defined in VVMTransaction.h.
 
 	bool IsTransactional() const;
+	bool IsUnwinding() const;
 
 	// Exit the VM to run native code from a library. There must be a current on-track transaction.
 	// Translate the transaction status into an FOpResult.
@@ -636,6 +637,9 @@ protected:
 	{
 		checkSlow(GetImpl()->HasAccess() || IsInHandshake() == EIsInHandshake::Yes);
 	}
+
+private:
+	COREUOBJECT_API bool IsUnwindingSlow() const;
 };
 
 // Engine code that doesn't carry around the context but knows that it's in a running state can use this.
@@ -892,6 +896,7 @@ struct AUTORTFM_DISABLE FAllocationContext : FAccessContext
 	}
 
 protected:
+	friend struct FAccessContext;
 	friend struct FContextImpl;
 
 	AUTORTFM_ENABLE FAllocationContext(FContextImpl* Impl, EIsInHandshake IsInHandshake)

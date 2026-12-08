@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "UObject/GCObject.h"
+#include "VerseStm.h"
 #include "VerseVM/VVMCoroutine.h"
 #include "VerseVM/VVMExecutionContext.h"
 
@@ -28,24 +29,37 @@ struct FWaitingTaskArray : public FGCObject
 {
 	int32 Push(verse::FExecutionContext ExecContext, TVerseCall<void> Awaiter, int64 TicksRemaining)
 	{
-		UE::TScopeLock Lock(Mutex);
-
-		// Repurpose a previously deallocated task if possible.
-		for (int32 Index = 0; Index < Tasks.Num(); ++Index)
+		int32 TaskIndex = INDEX_NONE;
 		{
-			if (Tasks[Index].Awaiter == nullptr)
+			UE::TScopeLock Lock(Mutex);
+
+			// Repurpose a previously deallocated task if possible.
+			for (int32 Index = 0; Index < Tasks.Num(); ++Index)
 			{
-				Awaiter.Defer(ExecContext, [this, Index] { Deallocate(Index); });
-				Tasks[Index] = FWaitingTask(MoveTemp(Awaiter), TicksRemaining);
-				return Index;
+				if (Tasks[Index].Awaiter == nullptr)
+				{
+					Awaiter.Defer(ExecContext, [this, Index] { Deallocate(Index); });
+					Tasks[Index] = FWaitingTask(MoveTemp(Awaiter), TicksRemaining);
+					TaskIndex = Index;
+					break;
+				}
+			}
+
+			if (TaskIndex == INDEX_NONE)
+			{
+				// Create a new task.
+				TaskIndex = Tasks.Num();
+				Awaiter.Defer(ExecContext, [this, TaskIndex] { Deallocate(TaskIndex); });
+				Tasks.Emplace(MoveTemp(Awaiter), TicksRemaining);
 			}
 		}
 
-		// Create a new task.
-		const int32 Index = Tasks.Num();
-		Awaiter.Defer(ExecContext, [this, Index] { Deallocate(Index); });
-		Tasks.Emplace(MoveTemp(Awaiter), TicksRemaining);
-		return Index;
+		if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+		{
+			Verse::Stm::OnRollback([this, TaskIndex] { Deallocate(TaskIndex); });
+		}
+
+		return TaskIndex;
 	}
 
 	void Deallocate(int32 Index)

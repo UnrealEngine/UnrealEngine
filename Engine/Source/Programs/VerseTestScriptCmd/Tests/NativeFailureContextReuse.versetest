@@ -45,11 +45,12 @@ WriteSeven()<transacts>:void =
 
 verse_vm_only{
 CountStackInts()<transacts>:int =
+    ExpectedRolled := if (IsAutoRTFMEnabled[]) then 0 else 42
     var Total:int = 0
     for (I := 0..49):
         if (NativeIntLess[I, 25]):
             set Total += StackRollback.WithStackInt(WriteSeven)
-        if (Rolled := StackRollback.WithStackInt(WriteThenFail), Rolled = 0):
+        if (Rolled := StackRollback.WithStackInt(WriteThenFail), Rolled = ExpectedRolled):
             set Total += 1000
     Total
 
@@ -87,7 +88,9 @@ assert:
             CoroUtils.SignalTransacts(Event, I)
             false?
     Event.Signal(7)
-    Task.Completed[]
+    # Without AutoRTFM, `event.Signal` is not rolled back on failure.
+    if (IsAutoRTFMEnabled[]):
+        Task.Completed[]
 
 Classify(X:int)<transacts>:int =
     if (Mod[X, 2] = 0):

@@ -376,8 +376,30 @@ AUTORTFM_DISABLE int GuardedMain(int argc, char* argv[])
 #endif
         Verse::CVarEnableMapRemoval->Set(true, ECVF_SetByCommandline);
 
-        // Always enable AutoRTFM for testing when its compile on.
-        AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Enabled);
+        static constexpr char AutoRTFMRuntimeText[] = "-autortfm-runtime=";
+        const uLang::CUTF8String* AutoRTFMRuntimeOption = uLang::CommandLine::Get()._Switches.FindByPredicate(
+            [](const uLang::CUTF8String& Switch) { return Switch.ToStringView().StartsWith(AutoRTFMRuntimeText); });
+        if (AutoRTFMRuntimeOption)
+        {
+            const uLang::CUTF8String AutoRTFMRuntimeValue = **AutoRTFMRuntimeOption + (sizeof(AutoRTFMRuntimeText) - 1);
+            if (AutoRTFMRuntimeValue == "disabled")
+            {
+                AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_ForcedDisabled);
+            }
+            else if (AutoRTFMRuntimeValue == "everywhere")
+            {
+                AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Enabled);
+            }
+            else
+            {
+                VerseCLRLog::ErrorLog("Unknown value for option '%s'", AutoRTFMRuntimeOption->AsCString());
+            }
+        }
+        else
+        {
+            // Always enable AutoRTFM for testing when its compile on.
+            AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Enabled);
+        }
 
         // We don't want to trigger ensure's on abort because we might be testing that..
         AutoRTFM::ForTheRuntime::SetEnsureOnInternalAbort(false);

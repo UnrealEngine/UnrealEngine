@@ -99,13 +99,22 @@ struct AUTORTFM_DISABLE VFailureContext : VCell
 		//
 		// Transactions and trails should both be rolled back child-to-parent.
 		ForEachInPostOrder([Context](VFailureContext& FailureContext) {
-			if (FailureContext.Transaction.IsActive())
+			if (FailureContext.Transaction.IsActive() || FailureContext.Transaction.IsAborting())
 			{
 				FailureContext.Transaction.Abort<AbortMode>(Context);
 			}
 			FailureContext.Trail.Log.Backtrack(Context);
 			FailureContext.Trail.Log.Empty();
 			FailureContext.bFailed = true;
+		});
+	}
+
+	template <FTransaction::EAbortMode AbortMode = FTransaction::EAbortMode::Default>
+	void CascadingFail(FAccessContext Context)
+	{
+		Fail<AbortMode>(Context);
+		ForEachInPostOrder([](VFailureContext& FailureContext) {
+			FailureContext.Transaction.State = FTransaction::EState::Unwinding;
 		});
 	}
 

@@ -12,9 +12,11 @@ namespace Verse
 {
 namespace Stm
 {
+#if !WITH_VERSE_VM
 	// Should not be needed in correct code, but can be useful if something breaks.
 	// Will throw away any saved state.
 	void StmClear();
+#endif
 
 	// Rollback everything, used when raising a verse runtime error.
 	// Included in the RAISE_VERSE_RUNTIME_ERROR macro
@@ -31,6 +33,7 @@ namespace Stm
 	// Noop if StmActive() returns false.
 	VERSENATIVE_API void StmSave(FProperty* Prop, void* Addr, bool bLocal);
 
+#if !WITH_VERSE_VM
 	// Need to keep track of when entering and leaving stack frames.
 	VERSENATIVE_API void StmEnterFrame();
 	// Information related to local variables are pruned when leaving a stack frame.
@@ -41,6 +44,7 @@ namespace Stm
 
 	// Record a map add.  Upon rollback, the added `Key` is removed.
 	VERSENATIVE_API void MapPropertyAdd(const FMapProperty* MapProperty, const void* Map, void* Key, bool bLocal);
+#endif
 
 	// Add callback that will be called in the case of rollback.
 	// Noop if StmActive() returns false.
@@ -50,10 +54,12 @@ namespace Stm
 	// Immediately calls the function if StmActive() returns false.
 	VERSENATIVE_API void OnCommit(TFunction<void()>&& Commit);
 
+#if !WITH_VERSE_VM
 	// Record a persistent `var` `weak_map` write.  Upon the root transaction
 	// committing, a single `Updated` broadcast will occur containing all
 	// written `Path`/`Key` pairs if any call to `PersistentVarUpdated`
 	// occurred.
 	VERSENATIVE_API void PersistentVarUpdated(FString Path, FString RelativePath, const FMapProperty*, const void* Map, void* Key);
+#endif
 }
 }

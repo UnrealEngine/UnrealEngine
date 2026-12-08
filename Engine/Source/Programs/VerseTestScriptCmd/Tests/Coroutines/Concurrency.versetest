@@ -1466,11 +1466,19 @@ TestBatSignalRace3()<suspends>:void =
 
     verse_vm_only:
         if:
+            IsAutoRTFMEnabled[]
             # This is the *actual* ordering we want - AutoRTFM + the NewVM does
             # the right thing with respect to what it executes when. Note that
             # it doesn't execute the post-race code before the race arms have
             # completed.
             CoroUtils.GetEventLogString() <> "ABCDFDGE,"
+        then:
+            Err(CoroUtils.GetEventLogString())
+
+        if:
+            not IsAutoRTFMEnabled[]
+            # Without AutoRTFM, `event.Signal` is not rolled back on failure.
+            CoroUtils.GetEventLogString() <> "ABCDFGE,"
         then:
             Err(CoroUtils.GetEventLogString())
 

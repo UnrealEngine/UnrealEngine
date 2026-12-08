@@ -530,6 +530,10 @@ void FVerseVMFailureContextReuseTestFixture::Define()
 		});
 
 		It("should take the failure branch when the native aborts its transaction", [this]() {
+			if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+			{
+				return;
+			}
 			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
 				ResetRecording();
 				VFunction& AbortFunction = NewNativeFunction(Context, 0, AbortTransactionThunk, "AbortTransaction");
@@ -551,6 +555,10 @@ void FVerseVMFailureContextReuseTestFixture::Define()
 
 
 		It("should not reuse the failure context after a native aborts a child transaction without invoking Verse", [this]() {
+			if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+			{
+				return;
+			}
 			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
 				ResetRecording();
 				VFunction& AbortChildFunction = NewNativeFunction(Context, 0, AbortChildTransactionThunk, "AbortChildTransaction");
@@ -592,6 +600,10 @@ void FVerseVMFailureContextReuseTestFixture::Define()
 		});
 
 		It("should produce the expected value when a native retries its transaction inside a failure context", [this]() {
+			if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+			{
+				return;
+			}
 			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
 				ResetRecording();
 				VFunction& RetryOnceFunction = NewNativeFunction(Context, 0, RetryOnceThunk, "RetryOnce");
