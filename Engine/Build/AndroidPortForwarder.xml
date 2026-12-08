@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph Graph/Schema.xsd">
-	<Option Name="SubmitBinary" DefaultValue="false" Restrict="true|false" Description="Submit the signed Win64 plugin DLL and matching PDB to the current stream."/>
+	<Option Name="SubmitBinary" DefaultValue="false" Restrict="true|false" Description="Confirm the DLL, PDB and changelist description are safe for public release and submit to Perforce."/>
 	<Option Name="PreflightChange" DefaultValue="" Description="Shelved change supplied by Horde for a preflight."/>
 	<Property Name="PluginDir" Value="$(RootDir)/Engine/Source/Developer/Android/AndroidZenServerPlugin"/>
 	<Property Name="PublishDir" Value="$(RootDir)/LocalBuilds/AndroidPortForwarder/Publish"/>
@@ -17,7 +17,7 @@
 			<Sign Files="$(PluginDll)" Tag="#AndroidPortForwarderWin64"/>
 			<Spawn Exe="powershell.exe" Environment="PluginDll=$(PluginDll)" Arguments="-NoProfile -NonInteractive -Command &quot;$signature = Get-AuthenticodeSignature -LiteralPath $env:PluginDll -ErrorAction Stop; if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid) { throw $signature.StatusMessage }&quot;"/>
 			<!-- The Perforce reconcile task splits Directories even for files-only submissions. -->
-			<Reconcile Files="#AndroidPortForwarderWin64" Directories="" Description="Update signed AndroidPortForwarder2.dll and matching PDB from CL $(Change)" Preview="false" If="$(SubmitBinary) And '$(PreflightChange)' == ''"/>
+			<Reconcile Files="#AndroidPortForwarderWin64" Directories="" Description="Update signed AndroidPortForwarder2.dll and matching PDB from CL $(Change)\n\n#okforgithub public" Preview="false" If="$(SubmitBinary) And '$(PreflightChange)' == ''"/>
 		</Node>
 		<Artifact Name="Android Port Forwarder (Win64)" Type="p4-binaries" Tag="#AndroidPortForwarderWin64"/>
 	</Agent>
