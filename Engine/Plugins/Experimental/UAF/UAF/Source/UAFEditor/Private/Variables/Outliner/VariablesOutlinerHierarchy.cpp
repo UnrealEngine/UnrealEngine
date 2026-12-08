@@ -66,9 +66,14 @@ FSceneOutlinerTreeItemPtr FVariablesOutlinerHierarchy::FindOrCreateParentItem(co
 		// Now we have the parent asset hash, determine if we need to be child-ed to a category
 		if (UAnimNextVariableEntry* VariableEntry = EntryItem->WeakEntry.Get())
 		{
-			if (!VariableEntry->GetVariableCategory().IsEmpty())
+			const FStringView VariableCategory = VariableEntry->GetVariableCategory();
+			// Items with a non-existing category get added to root asset level
+			const UUAFRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UUAFRigVMAssetEditorData>();
+			const bool bCategoryListed = EditorData != nullptr && EditorData->VariableAndFunctionCategories.Contains(VariableCategory);
+
+			if (!VariableCategory.IsEmpty() && bCategoryListed)
 			{
-				CategoryPath = VariableEntry->GetVariableCategory();
+				CategoryPath = VariableCategory;
 				CategoryHash = GetTypeHash(CategoryPath);
 			}
 		}

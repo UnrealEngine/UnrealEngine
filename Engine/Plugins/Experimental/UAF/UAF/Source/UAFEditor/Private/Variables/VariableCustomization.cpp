@@ -208,7 +208,7 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 			.OnVerifyTextChanged(this, &FVariableCustomization::OnVerifyNameChanged)
 			.Text(this, &FVariableCustomization::GetName)
 			.OnTextCommitted(this, &FVariableCustomization::SetName)
-		
+			.Font(DetailBuilder.GetDetailFont())
 		];
 	}
 }
