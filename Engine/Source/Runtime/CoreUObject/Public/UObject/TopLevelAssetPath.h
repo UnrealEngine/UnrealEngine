@@ -223,6 +223,7 @@ struct TStructOpsTypeTraits<FTopLevelAssetPath> : public TStructOpsTypeTraitsBas
 	enum
 	{
 		WithStructuredSerializeFromMismatchedTag = true,
+		WithIdenticalViaEquality = true,
 		WithExportTextItem = true,
 		WithImportTextItem = true,
 	};
