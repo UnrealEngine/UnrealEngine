@@ -10,6 +10,9 @@
 class FRHICommandListImmediate;
 enum EShaderPlatform : uint16;
 
+/** Per-instance LOD-transition distance jitter (world units) for instance-culling dithered LOD. */
+UE_API float GetInstanceCullingLODRandomRange();
+
 enum class EShadingPath
 {
 	Mobile,

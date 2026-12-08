@@ -62,7 +62,7 @@ public:
 	*/
 	static bool IsStereoEyePass(EStereoscopicPass Pass)
 	{
-		return !(Pass == EStereoscopicPass::eSSP_FULL);
+		return ::IsStereoEyePass(Pass);
 	}
 
 	/**

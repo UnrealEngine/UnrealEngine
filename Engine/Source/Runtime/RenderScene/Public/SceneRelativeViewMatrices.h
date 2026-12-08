@@ -19,8 +19,8 @@ struct FRelativeViewMatrices
 		FMatrix PrevClipToView;
 	};
 
-	ENGINE_API static FRelativeViewMatrices Create(const FViewMatrices& Matrices, const FViewMatrices& PrevMatrices);
-	ENGINE_API static FRelativeViewMatrices Create(const FInitializer& Initializer);
+	RENDERSCENE_API static FRelativeViewMatrices Create(const FViewMatrices& Matrices, const FViewMatrices& PrevMatrices);
+	RENDERSCENE_API static FRelativeViewMatrices Create(const FInitializer& Initializer);
 
 	/** Use the same matrices for current and previous */
 	inline static FRelativeViewMatrices Create(const FViewMatrices& Matrices)
@@ -53,8 +53,8 @@ struct FDFRelativeViewMatrices
 		FMatrix PrevClipToView;
 	};
 
-	ENGINE_API static FDFRelativeViewMatrices Create(const FViewMatrices& Matrices, const FViewMatrices& PrevMatrices);
-	ENGINE_API static FDFRelativeViewMatrices Create(const FInitializer& Initializer);
+	RENDERSCENE_API static FDFRelativeViewMatrices Create(const FViewMatrices& Matrices, const FViewMatrices& PrevMatrices);
+	RENDERSCENE_API static FDFRelativeViewMatrices Create(const FInitializer& Initializer);
 
 	/** Use the same matrices for current and previous */
 	inline static FDFRelativeViewMatrices Create(const FViewMatrices& Matrices)

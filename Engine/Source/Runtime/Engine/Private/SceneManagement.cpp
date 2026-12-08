@@ -818,12 +818,6 @@ FLightMapInteraction FLightMapInteraction::InitVirtualTexture(
 	return Result;
 }
 
-float GetInstanceCullingLODRandomRange()
-{
-	static const auto* CVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("foliage.RandomLODRange"));
-	return CVar ? FMath::Max(0.0f, CVar->GetValueOnAnyThread()) : 0.0f;
-}
-
 float ComputeScreenRadiusSquaredForDistSqr(const float SphereRadius, const float DistSqr, const FMatrix& ProjMatrix)
 {
 	// M[2][3] ignores perspective foreshortening for orthographic projections.

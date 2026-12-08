@@ -16,6 +16,12 @@ enum class EStereoscopicPass
 	eSSP_SECONDARY
 };
 
+/** Returns true if this pass is for a stereo eye view */
+inline bool IsStereoEyePass(EStereoscopicPass Pass)
+{
+	return Pass != EStereoscopicPass::eSSP_FULL;
+}
+
 /**
 * Helper enum to identify eye view indices.
 */

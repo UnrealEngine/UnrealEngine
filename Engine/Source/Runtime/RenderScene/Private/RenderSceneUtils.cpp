@@ -32,3 +32,9 @@ bool IsMobileColorsRGB()
 
 	return !IsMobileHDR() && bMobileUseHWsRGBEncoding;
 }
+
+float GetInstanceCullingLODRandomRange()
+{
+	static const auto* CVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("foliage.RandomLODRange"));
+	return CVar ? FMath::Max(0.0f, CVar->GetValueOnAnyThread()) : 0.0f;
+}

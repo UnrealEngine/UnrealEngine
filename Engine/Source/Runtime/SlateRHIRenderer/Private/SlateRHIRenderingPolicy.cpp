@@ -3,7 +3,6 @@
 #include "SlateRHIRenderingPolicy.h"
 #include "UniformBuffer.h"
 #include "Shader.h"
-#include "ShowFlags.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/App.h"
 #include "EngineGlobals.h"
@@ -741,8 +740,6 @@ private:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSlateSceneViewAllocator::CreateUniformBuffer);
 
-		static const FEngineShowFlags DefaultShowFlags(ESFIM_Game);
-
 		FIntRect ViewRect = Inputs.ViewRect;
 
 		// The window we are rendering to might not have a viewport, so use the full output instead.
@@ -759,10 +756,12 @@ private:
 
 		const FSetupViewUniformParametersInputs SetupViewUniformParameterInputs =
 		{
-			  .EngineShowFlags  = &DefaultShowFlags
-			, .UnscaledViewRect = ViewRect
-			, .Time             = Inputs.Time
-			, .CursorPosition   = Inputs.CursorPosition
+			  .UnscaledViewRect      = ViewRect
+			, .WorldTimeSeconds      = Inputs.Time.GetWorldTimeSeconds()
+			, .RealTimeSeconds       = Inputs.Time.GetRealTimeSeconds()
+			, .DeltaWorldTimeSeconds = Inputs.Time.GetDeltaWorldTimeSeconds()
+			, .DeltaRealTimeSeconds  = Inputs.Time.GetDeltaRealTimeSeconds()
+			, .CursorPosition        = Inputs.CursorPosition
 		};
 
 		FViewUniformShaderParameters ViewUniformShaderParameters;

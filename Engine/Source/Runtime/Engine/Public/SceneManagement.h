@@ -1744,9 +1744,6 @@ float ENGINE_API ComputeScreenRadiusSquaredForDistSqr(const float SphereRadius, 
 /** Picks a single LOD index for a given screen-radius-squared footprint. */
 int32 ENGINE_API ComputeLODForFootprintSq(const TArray<class FStaticMeshBatchRelevance>& StaticMeshRelevances, float ScreenRadiusSquared, int8 CurFirstLODIdx, float ScreenSizeScale);
 
-/** Per-instance LOD-transition distance jitter (world units) for instance-culling dithered LOD. */
-float ENGINE_API GetInstanceCullingLODRandomRange();
-
 /**
  * Computes the draw distance of a given sphere bounds in the given view with the specified screen size.
  * @param ScreenSize - The screen size (as computed by ComputeBoundsScreenSize)
