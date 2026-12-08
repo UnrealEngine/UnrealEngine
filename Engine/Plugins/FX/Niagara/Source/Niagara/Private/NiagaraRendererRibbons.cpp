@@ -59,6 +59,8 @@ DECLARE_CYCLE_STAT(TEXT("Generate Vertices GPU - MultiRibbon Init Compute [RT]")
 
 DECLARE_GPU_STAT_NAMED(NiagaraGPURibbons, TEXT("Niagara GPU Ribbons"));
 
+static void OnNiagaraRibbonGpuCVarChanged(IConsoleVariable*);
+
 int32 GNiagaraRibbonTessellationEnabled = 1;
 static FAutoConsoleVariableRef CVarNiagaraRibbonTessellationEnabled(
 	TEXT("Niagara.Ribbon.Tessellation.Enabled"),
@@ -119,27 +121,7 @@ static FAutoConsoleVariableRef CVarEnableNiagaraRibbonRendering(
 	ECVF_Default
 );
 
-int32 GNiagaraRibbonGpuEnabled = 1;
-int32 GNiagaraRibbonGpuInitMode = 0;
-
-// Lightweight emitters pick their sim target from these cvars when built, so rebuild systems when the outcome flips
-static void OnNiagaraRibbonGpuCVarChanged(IConsoleVariable*)
-{
-	static bool bAllowedGPURibbons = true;
-	const bool bAllowGPURibbons = GNiagaraRibbonGpuEnabled != 0 && GNiagaraRibbonGpuInitMode != 2;
-	if (bAllowGPURibbons != bAllowedGPURibbons)
-	{
-		bAllowedGPURibbons = bAllowGPURibbons;
-		for (TObjectIterator<UNiagaraSystem> It; It; ++It)
-		{
-			if (UNiagaraSystem* System = *It)
-			{
-				System->UpdateScalability();
-			}
-		}
-	}
-}
-
+static int32 GNiagaraRibbonGpuEnabled = 1;
 static FAutoConsoleVariableRef CVarNiagaraRibbonGpuEnabled(
 	TEXT("Niagara.Ribbon.GpuEnabled"),
 	GNiagaraRibbonGpuEnabled,
@@ -148,6 +130,7 @@ static FAutoConsoleVariableRef CVarNiagaraRibbonGpuEnabled(
 	ECVF_Scalability
 );
 
+static int32 GNiagaraRibbonGpuInitMode = 0;
 static FAutoConsoleVariableRef CVarNiagaraRibbonGpuInitMode(
 	TEXT("Niagara.Ribbon.GpuInitMode"),
 	GNiagaraRibbonGpuInitMode,
@@ -228,9 +211,34 @@ static FAutoConsoleVariableRef CNiagaraRibbonForceIndex32(
 	ECVF_Default
 );
 
+
+// Lightweight emitters pick their sim target from these cvars when built, so rebuild systems when the outcome flips
+static void OnNiagaraRibbonGpuCVarChanged(IConsoleVariable*)
+{
+	static bool bAllowedGPURibbons = true;
+	const bool bAllowGPURibbons = GNiagaraRibbonGpuEnabled != 0 && GNiagaraRibbonGpuInitMode != 2;
+	if (bAllowGPURibbons != bAllowedGPURibbons)
+	{
+		bAllowedGPURibbons = bAllowGPURibbons;
+		for (TObjectIterator<UNiagaraSystem> It; It; ++It)
+		{
+			if (UNiagaraSystem* System = *It)
+			{
+				System->UpdateScalability();
+			}
+		}
+	}
+}
+
 static bool AllowGpuRibbons(ERHIFeatureLevel::Type FeatureLevel)
 {
 	return GRHISupportsRWTextureBuffers && (GNiagaraRibbonGpuEnabled != 0) && FNiagaraUtilities::AllowComputeShaders(GShaderPlatformForFeatureLevel[FeatureLevel]);
+}
+
+// Can ribbon geometry be generated on the GPU, GPU simulations require this as they have no CPU path
+bool NiagaraRibbonsAllowGpuGeneration()
+{
+	return AllowGpuRibbons(GMaxRHIFeatureLevel) && (GNiagaraRibbonGpuInitMode != 2);
 }
 
 namespace NiagaraRendererRibbonsPrivate

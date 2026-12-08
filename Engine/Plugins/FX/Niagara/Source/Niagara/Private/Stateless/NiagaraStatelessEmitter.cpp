@@ -850,9 +850,8 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 
 ENiagaraSimTarget UNiagaraStatelessEmitter::ComputeSimTarget() const
 {
-	extern int32 GNiagaraRibbonGpuEnabled;
-	extern int32 GNiagaraRibbonGpuInitMode;
-	const bool bAllowGPURibbons = GNiagaraRibbonGpuEnabled != 0 && GNiagaraRibbonGpuInitMode != 2;
+	extern bool NiagaraRibbonsAllowGpuGeneration();
+	const bool bAllowGPURibbons = NiagaraRibbonsAllowGpuGeneration();
 
 	for (UNiagaraRendererProperties* Renderer : RendererProperties)
 	{
@@ -877,7 +876,6 @@ void UNiagaraStatelessEmitter::BuildCompiledDataSet()
 {
 #if WITH_EDITORONLY_DATA
 	ParticleDataSetCompiledData.Empty();
-	ParticleDataSetCompiledData.SimTarget = StatelessEmitterData->SimTarget;
 
 	if (EmitterTemplate)
 	{
@@ -973,6 +971,8 @@ void UNiagaraStatelessEmitter::BuildCompiledDataSet()
 		ShaderOutputVariableOffsets.Shrink();
 	}
 #endif
+	ParticleDataSetCompiledData.SimTarget = StatelessEmitterData->SimTarget;
+
 	StatelessEmitterData->ParticleDataSetCompiledData = MakeShared<FNiagaraDataSetCompiledData>(ParticleDataSetCompiledData);
 	StatelessEmitterData->ShaderOutputVariableOffsets = ShaderOutputVariableOffsets;
 }
