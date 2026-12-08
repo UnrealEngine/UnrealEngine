@@ -162,7 +162,7 @@ SESSIONS_TEST_CASE("If I call GetSessionByName with valid information, it return
 	
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(CreateSessionHelperParams))
-		.EmplaceLambda([](const IOnlineServicesPtr& OnlineSubsystem)
+		.EmplaceLambda([&AccountId](const IOnlineServicesPtr& OnlineSubsystem)
 			{
 				FGetSessionByName::Params OpGetByNameParams;
 				OpGetByNameParams.LocalName = TEXT("GetSessionByNameValidName");
@@ -170,6 +170,19 @@ SESSIONS_TEST_CASE("If I call GetSessionByName with valid information, it return
 				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
 				TOnlineResult<FGetSessionByName> Result = SessionsInterface->GetSessionByName(MoveTemp(OpGetByNameParams));
 				REQUIRE_OP(Result);
+
+				const TSharedRef<const ISession>& Session = Result.GetOkValue().Session;
+				CHECK(Session->GetOwnerAccountId() == AccountId);
+				CHECK(Session->GetSessionSettings().SchemaName == FName(TEXT("SchemaName")));
+				CHECK(Session->GetSessionSettings().NumMaxConnections == 2);
+				REQUIRE(Session->GetSessionId().IsValid());
+
+				FGetAllSessions::Params OpGetAllParams;
+				OpGetAllParams.LocalAccountId = AccountId;
+				TOnlineResult<FGetAllSessions> GetAllResult = SessionsInterface->GetAllSessions(MoveTemp(OpGetAllParams));
+				REQUIRE_OP(GetAllResult);
+				const FOnlineSessionId SessionId = Session->GetSessionId();
+				CHECK(GetAllResult.GetOkValue().Sessions.ContainsByPredicate([&SessionId](const TSharedRef<const ISession>& Listed) { return Listed->GetSessionId() == SessionId; }));
 			})
 		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(LeaveSessionHelperParams));
 
@@ -362,8 +375,98 @@ SESSIONS_TEST_CASE("If I call GetPresenceSession with a valid id, I get a valid 
 				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
 				TOnlineResult<FGetPresenceSession> Result = SessionsInterface->GetPresenceSession(MoveTemp(OpGetPresenceParams));
 				REQUIRE_OP(Result);
+
+				const TSharedRef<const ISession>& Session = Result.GetOkValue().Session;
+				CHECK(Session->GetOwnerAccountId() == AccountId);
+				CHECK(Session->GetSessionSettings().SchemaName == FName(TEXT("SchemaName")));
+				CHECK(Session->GetSessionSettings().NumMaxConnections == 2);
+
+				const FOnlineSessionId PresenceSessionId = Session->GetSessionId();
+				REQUIRE(PresenceSessionId.IsValid());
+
+				TOnlineResult<FGetSessionByName> GetByNameResult = SessionsInterface->GetSessionByName({ TEXT("GetPresenceSessionWithValidIdName") });
+				REQUIRE_OP(GetByNameResult);
+				CHECK(GetByNameResult.GetOkValue().Session->GetSessionId() == PresenceSessionId);
 			})
 		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(LeaveSessionHelperParams));
+
+	RunToCompletion();
+}
+
+SESSIONS_TEST_CASE("If I call IsPresenceSession for a presence and a non-presence session, it returns true and false", EG_SESSIONS_GETSESSIONS_TAG)
+{
+	if (GetServiceType() != UE::Online::EOnlineServices::Null)
+	{
+		SKIP("Null semantics: more than one session per local user is service-specific");
+	}
+
+	FAccountId AccountId;
+
+	FCreateSession::Params OpCreatePresenceParams;
+	FCreateSessionHelper::FHelperParams CreatePresenceSessionHelperParams;
+	CreatePresenceSessionHelperParams.OpParams = &OpCreatePresenceParams;
+	CreatePresenceSessionHelperParams.OpParams->SessionName = TEXT("IsPresenceSessionPresenceName");
+	CreatePresenceSessionHelperParams.OpParams->bPresenceEnabled = true;
+	CreatePresenceSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("SchemaName");
+	CreatePresenceSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 2;
+
+	FCreateSession::Params OpCreateNonPresenceParams;
+	FCreateSessionHelper::FHelperParams CreateNonPresenceSessionHelperParams;
+	CreateNonPresenceSessionHelperParams.OpParams = &OpCreateNonPresenceParams;
+	CreateNonPresenceSessionHelperParams.OpParams->SessionName = TEXT("IsPresenceSessionNonPresenceName");
+	CreateNonPresenceSessionHelperParams.OpParams->bPresenceEnabled = false;
+	CreateNonPresenceSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("OtherSchemaName");
+	CreateNonPresenceSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 3;
+	// Null's LAN beacon hosts one Public session at a time, so the second session must not be Public
+	CreateNonPresenceSessionHelperParams.OpParams->SessionSettings.JoinPolicy = ESessionJoinPolicy::FriendsOnly;
+
+	FLeaveSession::Params OpLeavePresenceParams;
+	FLeaveSessionHelper::FHelperParams LeavePresenceSessionHelperParams;
+	LeavePresenceSessionHelperParams.OpParams = &OpLeavePresenceParams;
+	LeavePresenceSessionHelperParams.OpParams->SessionName = TEXT("IsPresenceSessionPresenceName");
+	LeavePresenceSessionHelperParams.OpParams->bDestroySession = true;
+
+	FLeaveSession::Params OpLeaveNonPresenceParams;
+	FLeaveSessionHelper::FHelperParams LeaveNonPresenceSessionHelperParams;
+	LeaveNonPresenceSessionHelperParams.OpParams = &OpLeaveNonPresenceParams;
+	LeaveNonPresenceSessionHelperParams.OpParams->SessionName = TEXT("IsPresenceSessionNonPresenceName");
+	LeaveNonPresenceSessionHelperParams.OpParams->bDestroySession = true;
+
+	FTestPipeline& LoginPipeline = GetLoginPipeline({ AccountId });
+
+	CreatePresenceSessionHelperParams.OpParams->LocalAccountId = AccountId;
+	CreateNonPresenceSessionHelperParams.OpParams->LocalAccountId = AccountId;
+	LeavePresenceSessionHelperParams.OpParams->LocalAccountId = AccountId;
+	LeaveNonPresenceSessionHelperParams.OpParams->LocalAccountId = AccountId;
+
+	LoginPipeline
+		.EmplaceStep<FCreateSessionHelper>(MoveTemp(CreatePresenceSessionHelperParams))
+		.EmplaceStep<FCreateSessionHelper>(MoveTemp(CreateNonPresenceSessionHelperParams))
+		.EmplaceLambda([&AccountId](const IOnlineServicesPtr& OnlineSubsystem)
+			{
+				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
+
+				TOnlineResult<FGetSessionByName> PresenceResult = SessionsInterface->GetSessionByName({ TEXT("IsPresenceSessionPresenceName") });
+				REQUIRE_OP(PresenceResult);
+				TOnlineResult<FGetSessionByName> NonPresenceResult = SessionsInterface->GetSessionByName({ TEXT("IsPresenceSessionNonPresenceName") });
+				REQUIRE_OP(NonPresenceResult);
+
+				const FOnlineSessionId PresenceSessionId = PresenceResult.GetOkValue().Session->GetSessionId();
+				const FOnlineSessionId NonPresenceSessionId = NonPresenceResult.GetOkValue().Session->GetSessionId();
+				REQUIRE(PresenceSessionId.IsValid());
+				REQUIRE(NonPresenceSessionId.IsValid());
+				REQUIRE(PresenceSessionId != NonPresenceSessionId);
+
+				TOnlineResult<FIsPresenceSession> IsPresenceResult = SessionsInterface->IsPresenceSession({ AccountId, PresenceSessionId });
+				REQUIRE_OP(IsPresenceResult);
+				CHECK(IsPresenceResult.GetOkValue().bIsPresenceSession);
+
+				TOnlineResult<FIsPresenceSession> IsNonPresenceResult = SessionsInterface->IsPresenceSession({ AccountId, NonPresenceSessionId });
+				REQUIRE_OP(IsNonPresenceResult);
+				CHECK_FALSE(IsNonPresenceResult.GetOkValue().bIsPresenceSession);
+			})
+		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(LeaveNonPresenceSessionHelperParams))
+		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(LeavePresenceSessionHelperParams));
 
 	RunToCompletion();
 }
