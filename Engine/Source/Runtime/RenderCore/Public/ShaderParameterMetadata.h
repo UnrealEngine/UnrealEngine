@@ -297,15 +297,10 @@ public:
 			Hasher << Offset;
 			Hasher << reinterpret_cast<uint8&>(BaseType);
 
-			Hasher.Serialize(const_cast<TCHAR*>(Name), FCString::Strlen(Name) * sizeof(TCHAR));
+			FShaderParametersMetadata::HashString(Hasher, Name);
 			Hasher << NumElements;
 
-			const bool bIsRHIResource = IsShaderParameterTypeReadOnlyRHIResource(BaseType);
-			const bool bIsRDGResource = IsRDGResourceReferenceShaderParameterType(BaseType);
-
-			if (BaseType == UBMT_INT32 ||
-				BaseType == UBMT_UINT32 ||
-				BaseType == UBMT_FLOAT32)
+			if (IsVariableNativeType())
 			{
 				Hasher << reinterpret_cast<uint8&>(Precision);
 				Hasher << NumRows;
@@ -313,11 +308,13 @@ public:
 			}
 			else if (BaseType == UBMT_INCLUDED_STRUCT || BaseType == UBMT_NESTED_STRUCT)
 			{
-				const_cast<FShaderParametersMetadata*>(Struct)->HashLayout(Hasher);
+				// The struct is inlined into its parent, so only its members matter, not its own binding model.
+				const_cast<FShaderParametersMetadata*>(Struct)->HashMembers(Hasher);
 			}
-			else if (bIsRHIResource || bIsRDGResource)
+			else
 			{
-				Hasher.Serialize(const_cast<TCHAR*>(ShaderType), FCString::Strlen(ShaderType) * sizeof(TCHAR));
+				// Every other member is declared in shader code from its shader type.
+				FShaderParametersMetadata::HashString(Hasher, ShaderType);
 			}
 		}
 
@@ -549,11 +546,23 @@ private:
 	/** Shackle elements in global link list of globally named shader parameters. */
 	TLinkedList<FShaderParametersMetadata*> GlobalListLink;
 
-	/** Hash about the entire memory layout of the structure. */
+	/** Fast hash of everything about the struct that a compiled shader depends on; see HashLayout. */
 	uint32 LayoutHash = 0;
 
+	/** Hashes a string with its length, so that adjacent strings cannot run together and a null string differs from an empty one. */
 	template<typename FHasherType, typename FHashType>
-	void HashLayout(TMemoryHasher<FHasherType, FHashType>& Hasher)
+	static void HashString(TMemoryHasher<FHasherType, FHashType>& Hasher, const TCHAR* String)
+	{
+		int32 Length = String ? FCString::Strlen(String) : INDEX_NONE;
+		Hasher << Length;
+		if (Length > 0)
+		{
+			Hasher.Serialize(const_cast<TCHAR*>(String), Length * sizeof(TCHAR));
+		}
+	}
+
+	template<typename FHasherType, typename FHashType>
+	void HashMembers(TMemoryHasher<FHasherType, FHashType>& Hasher)
 	{
 		for (FMember& CurrentMember : Members)
 		{
@@ -561,9 +570,41 @@ private:
 		}
 	}
 
+	/**
+	 * Hashes everything about the struct that a compiled shader depends on. Feeds both LayoutHash and LayoutSignature, so the two
+	 * always change together.
+	 *
+	 * Compiled shaders store the hash of a uniform buffer's RHI layout, and the RHI checks it when the buffer is bound. Anything that
+	 * changes that hash (the binding model, the size, the layout name) has to change this one as well, or a cached shader is reused
+	 * against a layout it no longer matches.
+	 *
+	 * A shader parameter struct reaches the shader through its members alone. Its name and size are left out so that shaders which
+	 * differ only in those still share compile jobs and compiled output. Data driven uniform buffers are not part of any shader's
+	 * key and their RHI layout hash is not stored in shaders.
+	 */
+	template<typename FHasherType, typename FHashType>
+	void HashLayout(TMemoryHasher<FHasherType, FHashType>& Hasher)
+	{
+		if (UseCase == EUseCase::UniformBuffer)
+		{
+			uint8 BindingFlagsValue = static_cast<uint8>(BindingFlags);
+			uint8 UsageFlagsValue = static_cast<uint8>(UsageFlags);
+			uint32 SizeValue = Size;
+			Hasher << BindingFlagsValue;
+			Hasher << UsageFlagsValue;
+			Hasher << SizeValue;
+
+			HashString(Hasher, LayoutName);
+			HashString(Hasher, ShaderVariableName);
+			HashString(Hasher, StaticSlotName);
+		}
+
+		HashMembers(Hasher);
+	}
+
 #if WITH_EDITOR
 	
-	/** Strong persistable hash representing the binary layout of the entire parameter structure */
+	/** Strong persistable hash of everything about the struct that a compiled shader depends on; see HashLayout. */
 	FBlake3Hash LayoutSignature;
 #endif
 
