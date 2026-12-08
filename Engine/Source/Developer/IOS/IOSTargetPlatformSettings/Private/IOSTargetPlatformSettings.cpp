@@ -224,8 +224,7 @@ void FIOSTargetPlatformSettings::GetAllTargetedShaderFormats( TArray<FName>& Out
 	GetAllPossibleShaderFormats(OutFormats);
 }
 
-#if WITH_ENGINE
-
+// Without Engine the renderer CVars don't exist, so FullHDR comes from the SM5/SM6 settings only. EncodedHDR is always listed.
 void FIOSTargetPlatformSettings::GetReflectionCaptureFormats( TArray<FName>& OutFormats ) const
 {
 	const bool bMobileDeferredShading = (GetMobileShadingPath() == 1);
@@ -237,6 +236,8 @@ void FIOSTargetPlatformSettings::GetReflectionCaptureFormats( TArray<FName>& Out
 
 	OutFormats.Add(FName(TEXT("EncodedHDR")));
 }
+
+#if WITH_ENGINE
 
 const UTextureLODSettings& FIOSTargetPlatformSettings::GetTextureLODSettings() const
 {

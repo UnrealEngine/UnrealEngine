@@ -24,6 +24,7 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
+#include "UObject/ReleaseObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "VirtualTextureEnum.h"
 #include "VT/VirtualTextureBuildSettings.h"
@@ -295,6 +296,14 @@ void FTextureBuildData::SerializeBuildData(FArchive& Ar, const FStripDataFlags& 
 #if WITH_EDITOR
 	NotifyIfCompositeTextureChanged();
 #endif
+
+	if (Ar.IsLoading() && Texture.GetTextureClass() == ETextureClass::Cube && Source.GetNumSlices() == 1 && MaxTextureSize == 0 && Ar.CustomVer(FReleaseObjectVersion::GUID) < FReleaseObjectVersion::LonglatTextureCubeDefaultMaxResolution)
+	{
+		// Previously default maximum resolution for cubemaps generated from long-lat sources was set to 512 pixels in the texture building code.
+		// This value is now explicitly set for cubemaps loaded from earlier versions of the stream in order to avoid texture rebuild.
+		MaxTextureSize = 512;
+		UE_LOGF(LogTexture, Log, "Default maximum texture size for cubemaps generated from long-lat sources has been changed from 512 to unlimited. In order to preserve old behavior for '%ls', its maximum texture size has been explicitly set to 512.", *Texture.GetPathName());
+	}
 }
 
 void FTextureBuildData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
@@ -308,6 +317,13 @@ void FTextureBuildData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) 
 		UObject::FAssetRegistryTag::TT_Alphabetical));
 	
 	Context.AddTag(UObject::FAssetRegistryTag("IsSourceValid", Source.IsValid() ? TEXT("True") : TEXT("False"), UObject::FAssetRegistryTag::TT_Alphabetical));
+
+	if (Texture.GetTextureClass() == ETextureClass::Cube)
+	{
+		// Our source may be a LongLat cubemap which is a single texture
+		const TCHAR* SourceFaceCount = Source.IsLongLatCubemap() ? TEXT("") : TEXT("x6");
+		Context.AddTag(UObject::FAssetRegistryTag("Dimensions", FString::Printf(TEXT("%dx%d%s"), (int32)Source.GetSizeX(), (int32)Source.GetSizeY(), SourceFaceCount), UObject::FAssetRegistryTag::TT_Dimensional));
+	}
 #endif
 
 	const FString PowerOfTwoModeStr = StaticEnum<ETexturePowerOfTwoSetting::Type>()->GetNameStringByValue(static_cast<int64>(PowerOfTwoMode));

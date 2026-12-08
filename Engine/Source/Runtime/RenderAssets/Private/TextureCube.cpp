@@ -5,26 +5,24 @@
 =============================================================================*/
 
 #include "Engine/TextureCube.h"
-#include "EngineLogs.h"
-#include "Misc/CoreStats.h"
-#include "RenderUtils.h"
-#include "Stats/StatsTrace.h"
-#include "TextureResource.h"
-#include "EngineUtils.h"
-#include "DeviceProfiles/DeviceProfile.h"
-#include "DeviceProfiles/DeviceProfileManager.h"
+#include "Engine/TextureLODSettings.h"
 #include "Interfaces/ITargetPlatform.h"
-#include "TextureCompiler.h"
+#include "Misc/CoreStats.h"
 #include "Misc/ScopedSlowTask.h"
+#include "RenderAssetsLogs.h"
+#include "RenderUtils.h"
+#include "RHI.h"
+#include "RHICommandList.h"
+#include "Stats/StatsTrace.h"
+#include "StripDataFlags.h"
+#include "Texture2DMipMap.h"
+#include "TextureHostPrivate.h"
+#include "Textures/TextureResource.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Package.h"
-#include "UObject/StrongObjectPtr.h"
-#include "ImageUtils.h"
 #include "UObject/ReleaseObjectVersion.h"
+#include "UObject/StrongObjectPtr.h"
 
-#if WITH_EDITORONLY_DATA
-#include "RenderCooker/TextureBuildData.h"
-#endif
 #if WITH_EDITOR
 #include "Cooker/CookEvents.h"
 #endif
@@ -70,6 +68,46 @@ UTextureCube* UTextureCube::CreateTransient(int32 InSizeX, int32 InSizeY, EPixel
 	return NewTexture;
 }
 
+UTextureCube* UTextureCube::CreateCheckerboard(FColor ColorOne, FColor ColorTwo, int32 CheckerSize)
+{
+	CheckerSize = FMath::Min<uint32>(FMath::RoundUpToPowerOfTwo(CheckerSize), 4096);
+	const int32 HalfPixelNum = CheckerSize >> 1;
+
+	// Create the texture
+	UTextureCube* CheckerboardTexture = UTextureCube::CreateTransient(CheckerSize, CheckerSize, PF_B8G8R8A8);
+
+	// Lock the checkerboard texture so it can be modified
+	FColor* MipData = reinterpret_cast<FColor*>(CheckerboardTexture->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE));
+
+	// Fill in the colors in a checkerboard pattern
+	for (int32 Face = 0; Face < 6; ++Face)
+	{
+		for (int32 RowNum = 0; RowNum < CheckerSize; ++RowNum)
+		{
+			for (int32 ColNum = 0; ColNum < CheckerSize; ++ColNum)
+			{
+				FColor& CurColor = MipData[(ColNum + (RowNum * CheckerSize))];
+
+				if (ColNum < HalfPixelNum)
+				{
+					CurColor = (RowNum < HalfPixelNum) ? ColorOne : ColorTwo;
+				}
+				else
+				{
+					CurColor = (RowNum < HalfPixelNum) ? ColorTwo : ColorOne;
+				}
+			}
+		}
+		MipData += CheckerSize * CheckerSize;
+	}
+
+	// Unlock the texture
+	CheckerboardTexture->GetPlatformData()->Mips[0].BulkData.Unlock();
+	CheckerboardTexture->UpdateResource();
+
+	return CheckerboardTexture;
+}
+
 /**
  * Get the optimal placeholder to use during texture compilation
  */
@@ -79,7 +117,7 @@ static UTextureCube* GetDefaultTextureCube(const UTextureCube* Texture)
 
 	if (!CheckerboardTexture.IsValid())
 	{
-		CheckerboardTexture.Reset(FImageUtils::CreateCheckerboardCubeTexture(FColor(200, 200, 200, 128), FColor(128, 128, 128, 128)));
+		CheckerboardTexture.Reset(UTextureCube::CreateCheckerboard(FColor(200, 200, 200, 128), FColor(128, 128, 128, 128), 32));
 	}
 
 	return CheckerboardTexture.Get();
@@ -141,6 +179,7 @@ void UTextureCube::Serialize(FArchive& Ar)
 
 	Ar.UsingCustomVersion(FReleaseObjectVersion::GUID);
 
+	// The texture build data sets the long-lat default maximum size on load (FTextureBuildData::SerializeBuildData).
 	Super::Serialize(Ar);
 
 	FStripDataFlags StripFlags(Ar);
@@ -151,16 +190,6 @@ void UTextureCube::Serialize(FArchive& Ar)
 	{
 		SerializeCookedPlatformData(Ar);
 	}
-
-#if WITH_EDITORONLY_DATA
-	if (Ar.IsLoading() && GetPartial<FTextureBuildData>().Source.GetNumSlices() == 1 && GetPartial<FTextureBuildData>().MaxTextureSize == 0 && Ar.CustomVer(FReleaseObjectVersion::GUID) < FReleaseObjectVersion::LonglatTextureCubeDefaultMaxResolution)
-	{
-		// Previously default maximum resolution for cubemaps generated from long-lat sources was set to 512 pixels in the texture building code.
-		// This value is now explicitly set for cubemaps loaded from earlier versions of the stream in order to avoid texture rebuild.
-		GetPartial<FTextureBuildData>().MaxTextureSize = 512;
-		UE_LOGF(LogTexture, Log, "Default maximum texture size for cubemaps generated from long-lat sources has been changed from 512 to unlimited. In order to preserve old behavior for '%ls', its maximum texture size has been explicitly set to 512.", *GetPathName());
-	}
-#endif // #if WITH_EDITORONLY_DATA
 }
 
 void UTextureCube::PostLoad()
@@ -168,7 +197,7 @@ void UTextureCube::PostLoad()
 #if WITH_EDITOR
 	if (FApp::CanEverRender())
 	{
-		if (FTextureCompilingManager::Get().IsAsyncCompilationAllowed(this))
+		if (GTextureHost->IsAsyncCompilationAllowed(*this))
 		{
 				BeginCachePlatformData();
 		}
@@ -186,19 +215,10 @@ void UTextureCube::PostLoad()
 
 void UTextureCube::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
-#if WITH_EDITOR
-	int32 SizeX = GetPartial<FTextureBuildData>().Source.GetSizeX();
-	int32 SizeY = GetPartial<FTextureBuildData>().Source.GetSizeY();
-	// Our source may be a LongLat cubemap which is a single texture
-	const TCHAR* SourceFaceCount = GetPartial<FTextureBuildData>().Source.IsLongLatCubemap() ? TEXT("") : TEXT("x6");
-#else
-	int32 SizeX = 0;
-	int32 SizeY = 0;
-	const TCHAR* SourceFaceCount = TEXT("");
+#if !WITH_EDITOR
+	// In the editor the texture build data adds the source dimensions.
+	Context.AddTag( FAssetRegistryTag("Dimensions", TEXT("0x0"), FAssetRegistryTag::TT_Dimensional) );
 #endif
-
-	const FString Dimensions = FString::Printf(TEXT("%dx%d%s"), SizeX, SizeY, SourceFaceCount);
-	Context.AddTag( FAssetRegistryTag("Dimensions", Dimensions, FAssetRegistryTag::TT_Dimensional) );
 	Context.AddTag( FAssetRegistryTag("Format", GPixelFormats[GetPixelFormat()].Name, FAssetRegistryTag::TT_Alphabetical) );
 
 	Super::GetAssetRegistryTags(Context);
@@ -220,7 +240,7 @@ void UTextureCube::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 	bool bAsyncFlags = false;
 	// Recache platform data if the source has changed.
 	if (!EnumHasAnyFlags(InFlags, EUpdateResourceFlags::Synchronous) &&
-		FTextureCompilingManager::Get().IsAsyncCompilationAllowed(this))
+		GTextureHost->IsAsyncCompilationAllowed(*this))
 	{
 		bAsyncFlags = true;
 	}
@@ -503,10 +523,11 @@ public:
 			}
 		}
 
-		// Create the sampler state RHI resource.
+		// Create the sampler state RHI resource. Without LOD settings (no Engine), the texture's own filter applies.
+		const UTextureLODSettings* TextureLODSettings = GTextureHost->GetActiveLODSettings();
 		FSamplerStateInitializerRHI SamplerStateInitializer
 		(
-			(ESamplerFilter)UDeviceProfileManager::Get().GetActiveProfile()->GetTextureLODSettings()->GetSamplerFilter( Owner ),
+			TextureLODSettings ? (ESamplerFilter)TextureLODSettings->GetSamplerFilter( Owner ) : (Owner->Filter == TF_Nearest ? SF_Point : Owner->Filter == TF_Bilinear ? SF_Bilinear : SF_Trilinear),
 			AM_Clamp,
 			AM_Clamp,
 			AM_Clamp
@@ -647,7 +668,7 @@ FTextureResource* UTextureCube::CreateResource()
 		}
 		else
 		{
-			FTextureCompilingManager::Get().AddTextures({ this });
+			GTextureHost->AddToCompilation(*this);
 			UnlinkStreaming();
 			return new FTextureCubeResource(this, (const FTextureCubeResource*)GetDefaultTextureCube(this)->GetResource());
 		}

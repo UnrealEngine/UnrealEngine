@@ -288,6 +288,13 @@ public:
 	 */
 	virtual FString GetHostArchitecture() const = 0;
 
+	/**
+	 * Gets the reflection capture formats this platform needs.
+	 *
+	 * @param OutFormats Will contain the collection of formats.
+	 */
+	virtual void GetReflectionCaptureFormats(TArray<FName>& OutFormats) const = 0;
+
 #if WITH_ENGINE
 	/**
 	 * Gets a list of modules that may contain the GetAllTargetedShaderFormats. This is optional -
@@ -295,13 +302,6 @@ public:
 	 * of loading all shader format modules to gather all available shader formats
 	 */
 	virtual void GetShaderFormatModuleHints(TArray<FName>& OutModuleNames) const = 0;
-
-	/**
-	 * Gets the reflection capture formats this platform needs.
-	 *
-	 * @param OutFormats Will contain the collection of formats.
-	 */
-	virtual void GetReflectionCaptureFormats(TArray<FName>& OutFormats) const = 0;
 
 	/**
 	 * Gets the texture LOD settings used by this platform.

@@ -4031,7 +4031,8 @@ static void UpdatePluginMetadataAndWriteJsons(
 	FTopLevelAssetPath CookedTexture2DPath(TEXT("/Script/Engine.Texture2D")); // registries cooked before the move or with the cooked path alias
 	FTopLevelAssetPath Texture2DArrayPath(TEXT("/Script/Engine.Texture2DArray"));
 	FTopLevelAssetPath Texture3DPath(TEXT("/Script/Engine.Texture3D"));
-	FTopLevelAssetPath TextureCubePath(TEXT("/Script/Engine.TextureCube"));
+	FTopLevelAssetPath TextureCubePath(TEXT("/Script/RenderAssets.TextureCube"));
+	FTopLevelAssetPath CookedTextureCubePath(TEXT("/Script/Engine.TextureCube")); // registries cooked before the move or with the cooked path alias
 	FTopLevelAssetPath TextureCubeArrayPath(TEXT("/Script/Engine.TextureCubeArray"));
 	FTopLevelAssetPath VirtualTextureBuilderPath(TEXT("/Script/Engine.VirtualTextureBuilder"));
 	FTopLevelAssetPath StaticMeshPath(TEXT("/Script/Engine.StaticMesh"));
@@ -4220,6 +4221,7 @@ static void UpdatePluginMetadataAndWriteJsons(
 						AssetData->AssetClassPath == CookedTexture2DPath ||
 						AssetData->AssetClassPath == Texture3DPath ||
 						AssetData->AssetClassPath == TextureCubePath ||
+						AssetData->AssetClassPath == CookedTextureCubePath ||
 						AssetData->AssetClassPath == TextureCubeArrayPath ||
 						AssetData->AssetClassPath == Texture2DArrayPath || 
 						AssetData->AssetClassPath == VirtualTextureBuilderPath)

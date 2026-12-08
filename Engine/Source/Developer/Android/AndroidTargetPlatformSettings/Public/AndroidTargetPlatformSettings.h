@@ -125,8 +125,8 @@ public:
 		return UsesRayTracing() ? ERayTracingRuntimeMode::Inline : ERayTracingRuntimeMode::Disabled;
 	}
 
-#if WITH_ENGINE
 	ANDROIDTARGETPLATFORMSETTINGS_API virtual void GetReflectionCaptureFormats(TArray<FName>& OutFormats) const override;
+#if WITH_ENGINE
 	ANDROIDTARGETPLATFORMSETTINGS_API virtual const UTextureLODSettings& GetTextureLODSettings() const override;
 	virtual void RegisterTextureLODSettings(const UTextureLODSettings* InTextureLODSettings) override
 	{

@@ -113,12 +113,12 @@ public:
 
 	TARGETPLATFORM_API virtual void GetPlatformSpecificProjectAnalytics( TArray<struct FAnalyticsEventAttribute>& AnalyticsParamArray ) const override;
 
-#if WITH_ENGINE
 	virtual void GetReflectionCaptureFormats( TArray<FName>& OutFormats ) const override
 	{
 		OutFormats.Add(FName(TEXT("FullHDR")));
 	}
 
+#if WITH_ENGINE
 	virtual FName FinalizeVirtualTextureLayerFormat(FName Format) const override
 	{
 		return Format;
@@ -883,14 +883,14 @@ public:
 	{
 		TargetPlatformControls->GetPlatformSpecificProjectAnalytics(AnalyticsParamArray);
 	}
-#if WITH_ENGINE
-	virtual FName GetPhysicsFormat(class UBodySetup* Body) const override 
-	{
-		return TargetPlatformControls->GetPhysicsFormat(Body);
-	}
-	virtual void GetReflectionCaptureFormats(TArray<FName>& OutFormats) const override 
+	virtual void GetReflectionCaptureFormats(TArray<FName>& OutFormats) const override
 	{
 		TargetPlatformSettings->GetReflectionCaptureFormats(OutFormats);
+	}
+#if WITH_ENGINE
+	virtual FName GetPhysicsFormat(class UBodySetup* Body) const override
+	{
+		return TargetPlatformControls->GetPhysicsFormat(Body);
 	}
 	virtual void GetShaderFormatModuleHints(TArray<FName>& OutModuleNames) const override 
 	{

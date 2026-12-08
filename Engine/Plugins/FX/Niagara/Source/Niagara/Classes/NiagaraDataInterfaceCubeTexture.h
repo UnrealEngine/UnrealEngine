@@ -22,7 +22,7 @@ class UNiagaraDataInterfaceCubeTexture : public UNiagaraDataInterface
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Texture", meta=(AllowedClasses = "/Script/Engine.TextureCube,/Script/Engine.TextureRenderTargetCube"))
+	UPROPERTY(EditAnywhere, Category = "Texture", meta=(AllowedClasses = "/Script/RenderAssets.TextureCube,/Script/Engine.TextureRenderTargetCube"))
 	TObjectPtr<UTexture> Texture;
 
 	UPROPERTY(EditAnywhere, Category = "Texture", meta = (ToolTip = "When valid the user parameter is used as the texture rather than the one on the data interface"))

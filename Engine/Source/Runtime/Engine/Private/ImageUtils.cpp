@@ -960,42 +960,7 @@ UTexture2DArray* FImageUtils::CreateCheckerboardTexture2DArray(FColor ColorOne, 
 
 UTextureCube* FImageUtils::CreateCheckerboardCubeTexture(FColor ColorOne, FColor ColorTwo, int32 CheckerSize)
 {
-	CheckerSize = FMath::Min<uint32>(FMath::RoundUpToPowerOfTwo(CheckerSize), 4096);
-	const int32 HalfPixelNum = CheckerSize >> 1;
-
-	// Create the texture
-	UTextureCube* CheckerboardTexture = UTextureCube::CreateTransient(CheckerSize, CheckerSize, PF_B8G8R8A8);
-
-	// Lock the checkerboard texture so it can be modified
-	FColor* MipData = reinterpret_cast<FColor*>(CheckerboardTexture->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE));
-
-	// Fill in the colors in a checkerboard pattern
-	for (int32 Face = 0; Face < 6; ++Face)
-	{
-		for (int32 RowNum = 0; RowNum < CheckerSize; ++RowNum)
-		{
-			for (int32 ColNum = 0; ColNum < CheckerSize; ++ColNum)
-			{
-				FColor& CurColor = MipData[(ColNum + (RowNum * CheckerSize))];
-
-				if (ColNum < HalfPixelNum)
-				{
-					CurColor = (RowNum < HalfPixelNum) ? ColorOne : ColorTwo;
-				}
-				else
-				{
-					CurColor = (RowNum < HalfPixelNum) ? ColorTwo : ColorOne;
-				}
-			}
-		}
-		MipData += CheckerSize * CheckerSize;
-	}
-
-	// Unlock the texture
-	CheckerboardTexture->GetPlatformData()->Mips[0].BulkData.Unlock();
-	CheckerboardTexture->UpdateResource();
-
-	return CheckerboardTexture;
+	return UTextureCube::CreateCheckerboard(ColorOne, ColorTwo, CheckerSize);
 }
 
 UTextureCubeArray* FImageUtils::CreateCheckerboardTextureCubeArray(FColor ColorOne, FColor ColorTwo, int32 CheckerSize, int32 ArraySize)

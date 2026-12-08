@@ -111,7 +111,10 @@ public:
 #if WITH_ENGINE
 		TextureLODSettings = nullptr;
 		StaticMeshLODSettings.Initialize(this);
+#endif // WITH_ENGINE
 
+		// Reading this platform's config needs the config system for other platforms.
+#if ALLOW_OTHER_PLATFORM_CONFIG
 		// Get the Target RHIs for this platform, we do not always want all those that are supported.
 		TArray<FName> TargetedShaderFormats;
 		TLinuxTargetPlatformSettings::GetAllTargetedShaderFormats(TargetedShaderFormats);
@@ -121,7 +124,7 @@ public:
 		static FName NAME_OPENGL_150_ES3_1(TEXT("GLSL_150_ES31"));
 		bRequiresEncodedHDRReflectionCaptures = TargetedShaderFormats.Contains(NAME_SF_VULKAN_ES31_LINUX)
 			|| TargetedShaderFormats.Contains(NAME_OPENGL_150_ES3_1);
-#endif // WITH_ENGINE
+#endif
 	}
 
 
@@ -204,7 +207,6 @@ public:
 		return PLATFORM_LINUX && !UE_SERVER && !UE_GAME && WITH_EDITOR && TProperties::HasEditorOnlyData();
 	}
 
-#if WITH_ENGINE
 	virtual void GetReflectionCaptureFormats(TArray<FName>& OutFormats) const override
 	{
 		if (bRequiresEncodedHDRReflectionCaptures)
@@ -215,6 +217,7 @@ public:
 		OutFormats.Add(FName(TEXT("FullHDR")));
 	}
 
+#if WITH_ENGINE
 	virtual const class FStaticMeshLODSettings& GetStaticMeshLODSettings( ) const override
 	{
 		return StaticMeshLODSettings;
@@ -259,6 +262,8 @@ public:
 
 protected:
 
+	// True if the project requires encoded HDR reflection captures
+	bool bRequiresEncodedHDRReflectionCaptures = false;
 
 #if WITH_ENGINE
 	// Holds the texture LOD settings.
@@ -266,9 +271,6 @@ protected:
 
 	// Holds static mesh LOD settings.
 	FStaticMeshLODSettings StaticMeshLODSettings;
-
-	// True if the project requires encoded HDR reflection captures
-	bool bRequiresEncodedHDRReflectionCaptures;
 #endif // WITH_ENGINE
 };
 

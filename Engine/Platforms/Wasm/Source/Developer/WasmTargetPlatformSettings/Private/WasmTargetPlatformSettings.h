@@ -51,13 +51,13 @@ public:
 
 	virtual void GetAllTargetedShaderFormats( TArray<FName>& OutFormats ) const override;
 
-#if WITH_ENGINE
-	virtual const class FStaticMeshLODSettings& GetStaticMeshLODSettings() const override;
-
 	virtual void GetReflectionCaptureFormats( TArray<FName>& OutFormats ) const override
 	{
 		OutFormats.Add(FName(TEXT("EncodedHDR")));
 	}
+
+#if WITH_ENGINE
+	virtual const class FStaticMeshLODSettings& GetStaticMeshLODSettings() const override;
 
 	virtual const UTextureLODSettings& GetTextureLODSettings() const override;
 

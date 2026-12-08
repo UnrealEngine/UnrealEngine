@@ -35,8 +35,10 @@ public:
 	#if WITH_ENGINE
 		TextureLODSettings = nullptr; // These are registered by the device profile system.
 		StaticMeshLODSettings.Initialize(this);
+	#endif
 
-
+		// Reading this platform's config needs the config system for other platforms.
+	#if ALLOW_OTHER_PLATFORM_CONFIG
 		// Get the Target RHIs for this platform, we do not always want all those that are supported.
 		TArray<FName> TargetedShaderFormats;
 		TGenericWindowsTargetPlatformSettings::GetAllTargetedShaderFormats(TargetedShaderFormats);
@@ -55,7 +57,6 @@ public:
 												|| TargetedShaderFormats.Contains(NAME_OPENGL_150_ES3_1)
 												|| TargetedShaderFormats.Contains(NAME_PCD3D_ES3_1)
 												|| TargetedShaderFormats.Contains(NAME_PCD3D_ES3_1_DXC);
-
 	#endif
 	}
 
@@ -228,8 +229,6 @@ public:
 		return FPlatformMisc::GetHostArchitecture();
 	}
 
-
-#if WITH_ENGINE
 	virtual void GetReflectionCaptureFormats(TArray<FName>& OutFormats) const override
 	{
 		if (bRequiresEncodedHDRReflectionCaptures)
@@ -240,6 +239,7 @@ public:
 		OutFormats.Add(FName(TEXT("FullHDR")));
 	}
 
+#if WITH_ENGINE
 	virtual void GetShaderFormatModuleHints(TArray<FName>& OutModuleNames) const override
 	{
 		OutModuleNames.Add(TEXT("ShaderFormatD3D"));
@@ -301,16 +301,15 @@ public:
 
 private:
 
+	// True if the project requires encoded HDR reflection captures
+	bool bRequiresEncodedHDRReflectionCaptures = false;
+
 #if WITH_ENGINE
 	// Holds the texture LOD settings.
 	const UTextureLODSettings* TextureLODSettings;
 
 	// Holds static mesh LOD settings.
 	FStaticMeshLODSettings StaticMeshLODSettings;
-
-	// True if the project requires encoded HDR reflection captures
-	bool bRequiresEncodedHDRReflectionCaptures;
-
 #endif // WITH_ENGINE
 
 };

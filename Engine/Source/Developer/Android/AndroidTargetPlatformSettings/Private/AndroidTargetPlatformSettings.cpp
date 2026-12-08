@@ -147,7 +147,7 @@ bool FAndroidTargetPlatformSettings::SupportsFeature(ETargetPlatformFeatures Fea
 	return TTargetPlatformSettingsBase<FAndroidPlatformProperties>::SupportsFeature(Feature);
 }
 
-#if WITH_ENGINE
+// Without Engine the renderer CVars don't exist, so FullHDR comes from the desktop Vulkan settings only. EncodedHDR is always listed.
 void FAndroidTargetPlatformSettings::GetReflectionCaptureFormats(TArray<FName>& OutFormats) const
 {
 	const bool bMobileDeferredShading = (GetMobileShadingPath() == 1);
@@ -161,6 +161,8 @@ void FAndroidTargetPlatformSettings::GetReflectionCaptureFormats(TArray<FName>& 
 	// always emit encoded
 	OutFormats.Add(FName(TEXT("EncodedHDR")));
 }
+
+#if WITH_ENGINE
 const UTextureLODSettings& FAndroidTargetPlatformSettings::GetTextureLODSettings() const
 {
 	return *TextureLODSettings;
