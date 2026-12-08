@@ -801,7 +801,10 @@ bool FVisualLogScriptFileRecordingTest::RunTest(const FString& Parameters)
 	};
 	CHECK_SUCCESS(Result.bFileWritten);
 	CHECK_SUCCESS(FPaths::FileExists(Result.FilePath));
+#if PLATFORM_DESKTOP
+	// FPaths::IsRelative recognises only drive and slash roots, which some other platforms' full paths do not start with
 	CHECK_SUCCESS(FPaths::IsRelative(Result.FilePath) == false);
+#endif // PLATFORM_DESKTOP
 	CHECK_SUCCESS(ReadLogFile(Result.FilePath).Num() == 1);
 	CHECK_SUCCESS(UVisualLoggerRecordingLibrary::GetRecordingState().LastSavedFilePath == Result.FilePath);
 	CHECK_SUCCESS(UVisualLoggerRecordingLibrary::GetRecordingState().bIsRecording);
@@ -818,6 +821,8 @@ bool FVisualLogScriptFileRecordingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// without WITH_EDITOR, RaiseScriptError logs or does nothing instead of throwing a script exception, so there is nothing to capture
+#if WITH_EDITOR
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisualLogScriptRecordingRaisesTest, "System.Engine.VisualLogger.Scripting.Recording control raises on misuse"
 	, EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FVisualLogScriptRecordingRaisesTest::RunTest(const FString& Parameters)
@@ -841,6 +846,7 @@ bool FVisualLogScriptRecordingRaisesTest::RunTest(const FString& Parameters)
 
 	return true;
 }
+#endif // WITH_EDITOR
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisualLogScriptTraceFlagTest, "System.Engine.VisualLogger.Scripting.Trace recording flag round trips"
 	, EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
