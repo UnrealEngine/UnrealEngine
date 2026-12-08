@@ -4545,7 +4545,8 @@ bool RunBranchPush(
 	{
 		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__));
 
-		FString Branch;
+		FString RepositoryId;
+		FString BranchId;
 
 		TArray<FString> RemoteHeadRevisionIds;
 		TArray<uint64>  RemoteHeadRevisionNumbers;
@@ -4554,19 +4555,26 @@ bool RunBranchPush(
 
 		FIncidentalCaches Caches;
 
-		const auto Handler = [&Branch, &RemoteHeadRevisionIds, &RemoteHeadRevisionNumbers, &Progress, &Caches](FLoreEventView Event, uint64 UserContext)
+		const auto Handler = [&RepositoryId, &BranchId, &RemoteHeadRevisionIds, &RemoteHeadRevisionNumbers, &Progress, &Caches](FLoreEventView Event, uint64 UserContext)
 		{
 			Caches.Capture(Event);
 			Progress.Handle(Event);
 
 			if (FLoreBranchPushEventDataView PushEvent = Event.AsBranchPush())
 			{
-				Branch = PushEvent.GetBranchName().ToString();
+				if (!PushEvent.IsLink() && !PushEvent.IsLayer())
+				{
+					RepositoryId = PushEvent.GetRepository().ToString();
+					BranchId = PushEvent.GetBranch().ToString();
+				}
 			}
 			else if (FLoreBranchPushRevisionPushEndEventDataView EndEvent = Event.AsBranchPushRevisionPushEnd())
 			{
-				RemoteHeadRevisionIds.Emplace(EndEvent.GetNewRemoteRevision().ToString());
-				RemoteHeadRevisionNumbers.Emplace(EndEvent.GetNewRemoteRevisionNumber());
+				if (EndEvent.GetRepository().ToString() == RepositoryId && EndEvent.GetBranch().ToString() == BranchId)
+				{
+					RemoteHeadRevisionIds.Emplace(EndEvent.GetNewRemoteRevision().ToString());
+					RemoteHeadRevisionNumbers.Emplace(EndEvent.GetNewRemoteRevisionNumber());
+				}
 			}
 		};
 
@@ -4598,7 +4606,7 @@ bool RunBranchPush(
 		if (RemoteHeadRevisionIds.Num() > 0 && RemoteHeadRevisionNumbers.Num() > 0)
 		{
 			UpdateGuidCache(RemoteHeadRevisionIds, RemoteHeadRevisionNumbers);
-			UpdateBranchCache(InRepositoryRoot, Branch, RemoteHeadRevisionIds.Last(), RemoteHeadRevisionIds.Last());
+			UpdateBranchCache(InRepositoryRoot, BranchId, RemoteHeadRevisionIds.Last(), RemoteHeadRevisionIds.Last());
 		}
 	}
 
