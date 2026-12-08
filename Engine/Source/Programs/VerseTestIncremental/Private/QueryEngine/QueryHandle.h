@@ -42,13 +42,14 @@ public:
 
 	/**
 	 * The handle of this handle's metadata, null for a null handle. Getting it reads nothing.
-	 * It is empty if the handle was finalized with no metadata. TMetadata is the type the metadata was finalized as.
+	 * It is empty if the handle was finalized with no metadata. TMetadata is the type the metadata was finalized as,
+	 * or a declared base of it: reading it as another type asserts.
 	 * Not for a handle that is itself metadata, which has none.
 	 */
 	template <typename TMetadata>
 	TQueryHandle<TMetadata> GetMetadataHandle() const;
 
-	/** ReaderType is the type the caller reads the value as. */
+	/** ReaderType is the type the caller reads the value as: the type it was finalized as, or a declared base of it. */
 	const void* GetUntyped(const FDataItemType* ReaderType) const;
 
 	/**
@@ -84,7 +85,21 @@ struct FDataItemType
 
 	// See HashNessSchema
 	FIoHash (*GetSchemaHash)();
+
+	// Type of the struct's declared base, null if it declares none. A value may be read as its declared bases.
+	const FDataItemType* (*GetBase)();
 };
+
+/** A struct declares its base with `using Super = FBase;`. The base is then at the same address, and is a handle type too. */
+template <typename T>
+concept CDeclaresDataItemBase = requires { typename T::Super; };
+
+/** TBase is TDerived's declared base, or a declared base of that. */
+template <typename TDerived, typename TBase>
+inline constexpr bool TIsDeclaredDataItemBase = false;
+
+template <CDeclaresDataItemBase TDerived, typename TBase>
+inline constexpr bool TIsDeclaredDataItemBase<TDerived, TBase> = std::is_same_v<typename TDerived::Super, TBase> || TIsDeclaredDataItemBase<typename TDerived::Super, TBase>;
 
 template <typename T>
 inline const FDataItemType TDataItemType = {
@@ -116,6 +131,19 @@ inline const FDataItemType TDataItemType = {
 	{
 		static const FIoHash Hash = HashNessSchema<T>();
 		return Hash;
+	},
+	[]() -> const FDataItemType*
+	{
+		if constexpr (CDeclaresDataItemBase<T>)
+		{
+			static_assert(!std::is_same_v<typename T::Super, T> && std::is_base_of_v<typename T::Super, T>, "Super is not a base of the struct.");
+			static_assert(!std::is_polymorphic_v<T>, "Handle data has no virtual functions.");
+			return &TDataItemType<typename T::Super>;
+		}
+		else
+		{
+			return nullptr;
+		}
 	}};
 
 /** Fills a slot with raw bytes. */
@@ -157,12 +185,16 @@ public:
 
 	TQueryHandle(const TOutputHandle<T>& OutputHandle);
 
-	/** From a handle of a struct derived from T. The value is read as its T base, which is at the same address. */
+	/**
+	 * From a handle of a struct derived from T. The value is read as its T base, which is at the same address.
+	 * TDerived must declare the base, see CDeclaresDataItemBase: a read checks the type against the declared bases.
+	 */
 	template <typename TDerived>
 		requires (!std::is_same_v<TDerived, T> && std::is_base_of_v<T, TDerived>)
 	TQueryHandle(const TQueryHandle<TDerived>& Other)
 	{
 		static_assert(!std::is_polymorphic_v<TDerived>, "Handle data has no virtual functions.");
+		static_assert(TIsDeclaredDataItemBase<TDerived, T>, "The derived struct does not declare this base: using Super = FBase;");
 		Identity = Other.Identity;
 	}
 

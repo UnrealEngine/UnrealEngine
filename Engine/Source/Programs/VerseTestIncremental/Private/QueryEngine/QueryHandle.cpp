@@ -71,7 +71,7 @@ const void* TQueryHandleUntyped::GetUntyped(const FDataItemType* ReaderType) con
 	}
 
 	WaitUntilFinalized(*this, true, ReaderType);
-	return GCurrentQuerySession->GetDataItem(Identity);
+	return GCurrentQuerySession->GetDataItem(Identity, ReaderType);
 }
 
 bool TQueryHandleUntyped::IsEmpty() const

@@ -93,7 +93,7 @@ public:
 
 	virtual EDataItemState GetDataItemState(const FIoHash& Identity) override;
 	virtual FIoHash GetDataItemProducingQuery(const FIoHash& Identity) override;
-	virtual void* GetDataItem(const FIoHash& Identity) override;
+	virtual void* GetDataItem(const FIoHash& Identity, const FDataItemType* ReaderType) override;
 	virtual bool IsDataItemEmpty(const FIoHash& Identity) override;
 	virtual FMemoryView GetDataItemBytes(const FIoHash& Identity) override;
 	virtual FIoHash GetDataItemContentHash(const FIoHash& Identity) override;

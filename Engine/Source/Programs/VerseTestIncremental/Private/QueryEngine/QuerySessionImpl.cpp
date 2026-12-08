@@ -38,12 +38,7 @@ void FQuerySession::RegisterQueries()
 	for (const TPair<FIoHash, TUniquePtr<FQueryRegistration>>& Registration : Registrations)
 	{
 		// Still finalized from the time before: nothing registered it this time
-		if (Registration.Value->IsFinalized())
-		{
-			// Logged first: a failed check prints nothing in this host.
-			UE_LOGF(LogVerseQuerySession, Error, "Query %hs was registered before and is not any more.", Registration.Value->Name);
-		}
-		check(!Registration.Value->IsFinalized());
+		checkf(!Registration.Value->IsFinalized(), TEXT("Query %hs was registered before and is not any more."), Registration.Value->Name);
 
 		Registration.Value->Finalize();
 	}
@@ -85,12 +80,7 @@ FQueryRegistration& FQuerySession::AddQueryRegistration(TUniquePtr<FQueryRegistr
 const FQueryRegistration& FQuerySession::FindQueryRegistrationByAddress(UPTRINT Function)
 {
 	FQueryRegistration* const* Registration = RegistrationsByAddress.Find(Function);
-	if (Registration == nullptr)
-	{
-		// Logged first: a failed check prints nothing in this host.
-		UE_LOGF(LogVerseQuerySession, Error, "A query function was requested that no FQueryRegistrar registers.");
-	}
-	check(Registration != nullptr);
+	checkf(Registration != nullptr, TEXT("A query function was requested that no FQueryRegistrar registers."));
 
 	return **Registration;
 }
@@ -189,15 +179,7 @@ void FQuerySession::Execute(const TQueryHandleUntyped& Target)
 				// The slot's own state: one that was forwarded may not have a value yet.
 				const FHandleEntry& OwnHandle = GetHandleEntry(OwnIdentity);
 				const FIoHash ForwardedTo = OwnHandle.ForwardedTo;
-				const bool bFinalized = OwnHandle.State == EDataItemState::Finalized;
-				if (!bFinalized)
-				{
-					// Logged first: a failed check prints nothing in this host.
-					const FQueryRegistration* Registration = &Executing->Registration;
-					UE_LOGF(LogVerseQuerySession, Error, "Query %hs returned without finalizing %hs %u, %ls.",
-						Registration != nullptr ? Registration->Name : "<unregistered>", What, Index, *LexToString(OwnIdentity));
-				}
-				check(bFinalized);
+				checkf(OwnHandle.State == EDataItemState::Finalized, TEXT("Query %hs returned without finalizing %hs %u, %s."), Executing->Registration.Name, What, Index, *LexToString(OwnIdentity));
 
 				OutForwards.Add(ForwardedTo);
 				OutContentHashes.Add(ForwardedTo.IsZero() ? GetDataItemContentHash(OwnIdentity) : FIoHash());
@@ -430,37 +412,30 @@ FIoHash FQuerySession::GetDataItemProducingQuery(const FIoHash& Identity)
 	return GetHandleEntry(Identity).ProducingQuery;
 }
 
-void* FQuerySession::GetDataItem(const FIoHash& Identity)
+void* FQuerySession::GetDataItem(const FIoHash& Identity, const FDataItemType* ReaderType)
 {
+	check(ReaderType != nullptr);
+
 	FHandleEntry& Handle = GetFinalizedHandleEntry(Identity);
 	if (Handle.ContentHash.IsZero())
 	{
 		return nullptr;
 	}
 
-	TArray64<uint8>& Content = Contents.FindChecked(Handle.ContentHash);
-	if (Handle.Type == nullptr)
+	// The value is read as the type it was finalized as, or as one of that type's declared bases.
+	bool bReadableAsType = false;
+	for (const FDataItemType* Type = Handle.Type; Type != nullptr && !bReadableAsType; Type = Type->GetBase())
 	{
-		return Content.GetData();
+		bReadableAsType = Type == ReaderType;
 	}
+	checkf(bReadableAsType, TEXT("Handle %s holds %s and was read as %s."), *LexToString(Identity), Handle.Type != nullptr ? *Handle.Type->GetTypeName() : TEXT("raw bytes"), *ReaderType->GetTypeName());
 
 	if (Handle.Object == nullptr)
 	{
-		const bool bSchemaCurrent = Handle.SchemaHash == Handle.Type->GetSchemaHash();
-		if (!bSchemaCurrent)
-		{
-			// Logged first: a failed check prints nothing in this host.
-			UE_LOGF(LogVerseQuerySession, Error, "Handle %ls: the value was saved with another schema of %ls.", *LexToString(Identity), *Handle.Type->GetTypeName());
-		}
-		check(bSchemaCurrent);
+		checkf(Handle.SchemaHash == Handle.Type->GetSchemaHash(), TEXT("Handle %s: the value was saved with another schema of %s."), *LexToString(Identity), *Handle.Type->GetTypeName());
 
-		Handle.Object = Handle.Type->Load(MakeMemoryView(Content));
-		if (Handle.Object == nullptr)
-		{
-			// Logged first: a failed check prints nothing in this host.
-			UE_LOGF(LogVerseQuerySession, Error, "Handle %ls: the saved value could not be loaded.", *LexToString(Identity));
-		}
-		check(Handle.Object != nullptr);
+		Handle.Object = Handle.Type->Load(MakeMemoryView(Contents.FindChecked(Handle.ContentHash)));
+		checkf(Handle.Object != nullptr, TEXT("Handle %s: the saved value could not be loaded."), *LexToString(Identity));
 	}
 	return Handle.Object;
 }

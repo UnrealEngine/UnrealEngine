@@ -38,7 +38,7 @@ Engine\Binaries\Win64\VerseTestIncremental.exe VerseTestScript -run="testcompare
 
 - `<path>` is one `.versetest` file or a directory, searched recursively. A relative path is looked for under `TestProjects`, the workspace root and the launch directory.
 - Without `-run` the host is interactive: `open VerseTestScript`, then the same commands. `help` lists them.
-- The exit code is 0 if everything passed and 1 if not. Read the exit code of the host itself: a pipe hides it, and the host prints nothing on a fatal assert.
+- The exit code is 0 if everything passed and 1 if not. Read the exit code of the host itself: a pipe hides it. A failed `check` prints `Assertion failed:` with its message and a callstack on stdout, and the exit code is 3.
 
 ## What a passing run looks like
 

@@ -244,8 +244,11 @@ public:
 	/** Identity of the query that fills the handle in. */
 	virtual FIoHash GetDataItemProducingQuery(const FIoHash& Identity) = 0;
 
-	/** The slot must be finalized. Null if it is empty. */
-	virtual void* GetDataItem(const FIoHash& Identity) = 0;
+	/**
+	 * The slot must be finalized. Null if it is empty.
+	 * ReaderType is the type the value is read as. It must be the type the slot was finalized as, or a declared base of it.
+	 */
+	virtual void* GetDataItem(const FIoHash& Identity, const FDataItemType* ReaderType) = 0;
 
 	/** The slot must be finalized. */
 	virtual bool IsDataItemEmpty(const FIoHash& Identity) = 0;

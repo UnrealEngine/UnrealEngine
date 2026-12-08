@@ -81,6 +81,8 @@ NESS_REFLECT_STRUCT(, FType, void, Kind);
 // As CIntType of the legacy compiler
 struct FIntType : FType
 {
+	using Super = FType;
+
 	static constexpr ETypeKind StaticKind = ETypeKind::Int;
 
 	FIntType() { Kind = StaticKind; }
@@ -93,6 +95,8 @@ NESS_REFLECT_STRUCT(, FIntType, void, Kind, Min, Max);
 // As CFloatType of the legacy compiler
 struct FFloatType : FType
 {
+	using Super = FType;
+
 	static constexpr ETypeKind StaticKind = ETypeKind::Float;
 
 	FFloatType() { Kind = StaticKind; }
@@ -106,6 +110,8 @@ NESS_REFLECT_STRUCT(, FFloatType, void, Kind, Min, Max);
 // As CArrayType of the legacy compiler
 struct FArrayType : FType
 {
+	using Super = FType;
+
 	static constexpr ETypeKind StaticKind = ETypeKind::Array;
 
 	FArrayType() { Kind = StaticKind; }
@@ -117,6 +123,8 @@ NESS_REFLECT_STRUCT(, FArrayType, void, Kind, InnerType);
 // As CMapType of the legacy compiler
 struct FMapType : FType
 {
+	using Super = FType;
+
 	static constexpr ETypeKind StaticKind = ETypeKind::Map;
 
 	FMapType() { Kind = StaticKind; }
@@ -131,6 +139,8 @@ NESS_REFLECT_STRUCT(, FMapType, void, Kind, KeyType, ValueType);
 // As CTypeType of the legacy compiler: the types from NegativeType to PositiveType
 struct FTypeType : FType
 {
+	using Super = FType;
+
 	static constexpr ETypeKind StaticKind = ETypeKind::TypeType;
 
 	FTypeType() { Kind = StaticKind; }
@@ -145,6 +155,8 @@ NESS_REFLECT_STRUCT(, FTypeType, void, Kind, NegativeType, PositiveType);
 // As COptionType of the legacy compiler
 struct FOptionType : FType
 {
+	using Super = FType;
+
 	static constexpr ETypeKind StaticKind = ETypeKind::Option;
 
 	FOptionType() { Kind = StaticKind; }
@@ -156,6 +168,8 @@ NESS_REFLECT_STRUCT(, FOptionType, void, Kind, ValueType);
 // As CTupleType of the legacy compiler
 struct FTupleType : FType
 {
+	using Super = FType;
+
 	static constexpr ETypeKind StaticKind = ETypeKind::Tuple;
 
 	FTupleType() { Kind = StaticKind; }

@@ -121,26 +121,14 @@ FIoHash FQueryContext::CreateHandleIdentity()
 
 void FQueryContext::CheckProducesHandle(const FIoHash& Identity) const
 {
-	const bool bProduces = Session.GetDataItemProducingQuery(Identity) == QueryIdentity;
-	if (!bProduces)
-	{
-		// Logged first: a failed check prints nothing in this host.
-		UE_LOGF(LogVerseQueryContext, Error, "Handle %ls was finalized or forwarded by a query that does not produce it.", *LexToString(Identity));
-	}
-	check(bProduces);
+	checkf(Session.GetDataItemProducingQuery(Identity) == QueryIdentity, TEXT("Handle %s was finalized or forwarded by a query that does not produce it."), *LexToString(Identity));
 }
 
 void FQueryContext::Suspend(const TQueryHandleUntyped& WaitingOnHandle)
 {
 	check(!WaitingOnHandle.Identity.IsZero());
 
-	const bool bWaitsOnItself = Session.GetDataItemProducingQuery(WaitingOnHandle.Identity) == QueryIdentity;
-	if (bWaitsOnItself)
-	{
-		// Logged first: a failed check prints nothing in this host.
-		UE_LOGF(LogVerseQueryContext, Error, "A query read handle %ls, which it produces and has not finalized.", *LexToString(WaitingOnHandle.Identity));
-	}
-	check(!bWaitsOnItself);
+	checkf(Session.GetDataItemProducingQuery(WaitingOnHandle.Identity) != QueryIdentity, TEXT("A query read handle %s, which it produces and has not finalized."), *LexToString(WaitingOnHandle.Identity));
 
 	WaitingOnIdentity = WaitingOnHandle.Identity;
 	FFiber::Suspend();

@@ -36,6 +36,7 @@
 #include "CoreGlobals.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformOutputDevices.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CString.h"
@@ -1769,6 +1770,8 @@ AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 
 	GPrintLogCategory = false;
 	GPrintLogVerbosity = false;
+	GError = FPlatformOutputDevices::GetError();
+
 	FOutputDeviceStdOutput StdOutput;
 	GLog->AddOutputDevice(&StdOutput);
 

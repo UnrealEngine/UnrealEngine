@@ -66,12 +66,7 @@ void FQueryRegistration::Initialize()
 void FQueryRegistration::Finalize()
 {
 	check(!IsFinalized());
-	if (VersionHash.IsZero())
-	{
-		// Logged first: a failed check prints nothing in this host.
-		UE_LOGF(LogVerseQueryRegistry, Error, "Query %hs was registered without a version.", Name);
-	}
-	check(!VersionHash.IsZero());
+	checkf(!VersionHash.IsZero(), TEXT("Query %hs was registered without a version."), Name);
 
 	FIoHashBuilder Builder;
 	Builder.Update(VersionHash.GetBytes(), sizeof(FIoHash::ByteArray));
@@ -107,9 +102,7 @@ FMemoryView FQueryRegistration::GetDataBytes(const FDataItemType* Type) const
 		}
 	}
 
-	// Logged first: a failed check prints nothing in this host.
-	UE_LOGF(LogVerseQueryRegistry, Error, "Query %hs asked for data of type %ls, which its registration does not have.", Name, *Type->GetTypeName());
-	check(false);
+	checkf(false, TEXT("Query %hs asked for data of type %s, which its registration does not have."), Name, *Type->GetTypeName());
 	return FMemoryView();
 }
 
