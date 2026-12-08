@@ -604,6 +604,9 @@ void FTedsOutlinerImpl::ProcessPendingMonitoredRows()
 				continue;
 			}
 
+			// The set is only rebuilt on a full refresh, and GetTotalRowCount would keep counting the row
+			ForceShownParentRows.Remove(RowToRemove);
+
 			FSceneOutlinerHierarchyChangedData EventData;
 			EventData.Type = FSceneOutlinerHierarchyChangedData::Removed;
 			EventData.ItemIDs.Add(RowToRemove);
@@ -1500,6 +1503,7 @@ void FTedsOutlinerImpl::RecompileQueries()
 	
 		AdditionalAddObserverQueryDescription.Callback.Function = [this](const FQueryDescription&, const IQueryContext& Context)
 			{
+				bAdditionalObserverRecordedRows = true;
 				OnMonitoredRowsAdded(FRowHandleArrayView(Context.GetRowHandles(), FRowHandleArrayView::EFlags::IsUnique));
 			};
 	
@@ -1512,6 +1516,7 @@ void FTedsOutlinerImpl::RecompileQueries()
 	
 		AdditionalRemoveObserverQueryDescription.Callback.Function = [this](const FQueryDescription&, const IQueryContext& Context)
 			{
+				bAdditionalObserverRecordedRows = true;
 				OnMonitoredRowsRemoved(FRowHandleArrayView(Context.GetRowHandles(), FRowHandleArrayView::EFlags::IsUnique));
 			};
 	
@@ -1641,20 +1646,23 @@ void FTedsOutlinerImpl::Tick()
 	if (!CreationParams.OnCanPopulate.IsBound() || CreationParams.OnCanPopulate.Execute(Storage, OutlinerRowHandle))
 	{
 		// The initial (unfiltered) query results are only collected explicitly, so they only need a refresh when the monitor node is about to merge
-		// in rows that were added/removed since the last update.
-		if (RowMonitorNode && RowMonitorNode->HasPendingChanges())
+		// in rows that were added/removed since the last update, or when an additional observer query recorded a row.
+		if (RowMonitorNode && (RowMonitorNode->HasPendingChanges() || bAdditionalObserverRecordedRows))
 		{
 			InitialRowCollectorNode->Refresh();
 
 			/*
 			 * The monitor node can only determine whether a row that lost one of the monitored columns still matches the query when the query
 			 * uses the FConditions syntax. For anything else, recollect the combined results so the query itself decides what matches.
+			 * The same goes for a row recorded by an additional observer query: the monitor node doesn't watch the column that row gained or
+			 * lost, so ProcessPendingMonitoredRows would look the row up in results that predate it.
 			 */
-			if (!bUsingQueryConditionsSyntax)
+			if (!bUsingQueryConditionsSyntax || bAdditionalObserverRecordedRows)
 			{
 				CombinedRowCollectorNode->Refresh();
 			}
 		}
+		bAdditionalObserverRecordedRows = false;
 
 		// The Sort node is the child most node in all cases, so updating it causes all the nodes in the stack to update
 		QueryStackExecutor->Update();

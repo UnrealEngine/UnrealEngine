@@ -495,6 +495,10 @@ protected:
 	DataStorage::FRowHandleArray PendingAddedRows;
 	DataStorage::FRowHandleArray PendingRemovedRows;
 
+	// Set when an additional observer query recorded a row. Such a row gained or lost a column the row monitor node doesn't watch, so the
+	// query results are collected again on the next tick.
+	bool bAdditionalObserverRecordedRows = false;
+
 	// Rows whose parent changed that the filters still need to filter again. Processed once per tick, before the query stack is updated.
 	DataStorage::FRowHandleArray PendingMovedRows;
 

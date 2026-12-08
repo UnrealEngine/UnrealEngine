@@ -1139,16 +1139,41 @@ bool SSceneOutliner::AddItemToTree(FSceneOutlinerTreeItemRef Item)
 
 	PendingTreeItemMap.Remove(ItemID);
 
-	// If a tree item already exists that represents the same data or if the item represents invalid data, bail
-	if (TreeItemMap.Find(ItemID)  || !Item->IsValid())
+	if (!Item->IsValid())
 	{
 		return false;
 	}
 
 	// Push the editing scope so filters reading Scope::GetCurrentScope() resolve against this outliner.
-	// The item may have been created in a deferred ticker outside Tick, so don't rely on Tick's guard still being live.
 	using namespace UE::Editor::DataStorage;
 	Scope::FPushScopeGuard ScopeGuard(ScopeRow, Scope::EPushScope::OnlyIfValid);
+
+	// A tree item already exists that represents the same data, make sure it is moved to the new parent correctly
+	if (const FSceneOutlinerTreeItemPtr* ExistingItem = TreeItemMap.Find(ItemID))
+	{
+		const FSceneOutlinerTreeItemRef ExistingItemRef = ExistingItem->ToSharedRef();
+		if (SharedData->bShowParentTree)
+		{
+			const FSceneOutlinerTreeItemPtr Parent = Mode->GetHierarchy()->FindOrCreateParentItem(*ExistingItemRef, TreeItemMap, /*bCreate=*/false);
+			const FSceneOutlinerTreeItemPtr PreviousParent = ExistingItemRef->GetParent();
+			if (Parent.IsValid() && Parent != PreviousParent)
+			{
+				// Moved here rather than through OnItemMoved, which expands the parent and would override its restored expansion state
+				if (PreviousParent.IsValid())
+				{
+					PreviousParent->RemoveChild(ExistingItemRef);
+					OnChildRemovedFromParent(*PreviousParent);
+				}
+				else
+				{
+					RootTreeItems.Remove(ExistingItemRef);
+				}
+				Parent->AddChild(ExistingItemRef);
+				return true;
+			}
+		}
+		return false;
+	}
 
 	// Set the filtered out flag
 	Item->Flags.bIsFilteredOut = !PassesAllFilters(Item);
