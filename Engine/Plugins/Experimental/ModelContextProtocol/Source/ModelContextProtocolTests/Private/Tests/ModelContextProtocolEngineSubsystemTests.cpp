@@ -655,9 +655,9 @@ void FModelContextProtocolServerTests::Define()
 
 		LatentIt("should error for unknown tool in tools/call", [this](const FDoneDelegate& Done)
 		{
-			AddExpectedError(TEXT("Unknown tool"), EAutomationExpectedErrorFlags::Contains);
 			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
 			{
+				TestFalse("Initialization returns a session", SessionId.IsEmpty());
 				if (SessionId.IsEmpty())
 				{
 					Done.Execute();
@@ -671,24 +671,23 @@ void FModelContextProtocolServerTests::Define()
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(4), CallParams);
 				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+					TestTrue("Should connect", bConnected);
+					TestTrue("Should have response", Response.IsValid());
+					if (Response.IsValid())
 					{
+						TestEqual("Unknown tool returns HTTP 400", Response->GetResponseCode(), 400);
 						TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
-						if (TestTrue("Should parse response", JsonResponse.IsValid()))
+						TestTrue("Should parse response", JsonResponse.IsValid());
+						if (JsonResponse.IsValid())
 						{
-							// In non-editor: JSON-RPC error response with "error" field
-							// In editor with ToolsetRegistry: result with isError=true
-							const TSharedPtr<FJsonObject>* ErrorObject;
-							bool bHasJsonRpcError = JsonResponse->TryGetObjectField(TEXT("error"), ErrorObject);
-							const TSharedPtr<FJsonObject>* ResultObject;
-							bool bHasErrorResult = false;
-							if (JsonResponse->TryGetObjectField(TEXT("result"), ResultObject))
+							TestEqual("The response preserves the request ID", JsonResponse->GetIntegerField(TEXT("id")), 4);
+							const TSharedPtr<FJsonObject>* ErrorObject = nullptr;
+							TestTrue("Unknown tool returns a JSON-RPC error", JsonResponse->TryGetObjectField(TEXT("error"), ErrorObject));
+							if (ErrorObject != nullptr && ErrorObject->IsValid())
 							{
-								bool bIsError = false;
-								(*ResultObject)->TryGetBoolField(TEXT("isError"), bIsError);
-								bHasErrorResult = bIsError;
+								TestEqual("Unknown tool returns invalid params", (*ErrorObject)->GetIntegerField(TEXT("code")), -32602);
+								TestEqual("Unknown tool preserves the error message", (*ErrorObject)->GetStringField(TEXT("message")), FString(TEXT("Unknown tool: test_nonexistent_tool")));
 							}
-							TestTrue("Should indicate error for unknown tool", bHasJsonRpcError || bHasErrorResult);
 						}
 					}
 					CleanupSession(Done);

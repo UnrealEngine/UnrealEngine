@@ -1797,12 +1797,119 @@ void FModelContextProtocolServerPreflightHeaderTests::Define()
 
 #if !NO_LOGGING
 
+namespace UE::ModelContextProtocol::Tests::Private
+{
+	class FModelContextProtocolLogCapture : public FStringOutputDevice
+	{
+	public:
+		TArray<ELogVerbosity::Type> Verbosities;
+
+		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
+		{
+			if (Category == LogModelContextProtocol.GetCategoryName())
+			{
+				Verbosities.Add(static_cast<ELogVerbosity::Type>(Verbosity & ELogVerbosity::VerbosityMask));
+				FStringOutputDevice::Serialize(Message, Verbosity, Category);
+			}
+		}
+	};
+}
+
 BEGIN_DEFINE_SPEC(FModelContextProtocolDiagnosticLoggingTests, "AIAssistant.ModelContextProtocol.Server.DiagnosticLogging", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 END_DEFINE_SPEC(FModelContextProtocolDiagnosticLoggingTests)
 
 void FModelContextProtocolDiagnosticLoggingTests::Define()
 {
 	using namespace UE::ModelContextProtocol;
+
+	struct FClientRejectionCase
+	{
+		const TCHAR* Description;
+		const TCHAR* Parameters;
+		const TCHAR* ErrorMessage;
+	};
+	const FClientRejectionCase ClientRejectionCases[] =
+	{
+		{TEXT("missing params"), nullptr, TEXT("Expected params for call to tools/call")},
+		{TEXT("missing name"), TEXT("{}"), TEXT("Expected non-empty 'name' param for call to tools/call")},
+		{TEXT("empty name"), TEXT("{\"name\":\"\"}"), TEXT("Expected non-empty 'name' param for call to tools/call")},
+		{TEXT("null name"), TEXT("{\"name\":null}"), TEXT("Expected non-empty 'name' param for call to tools/call")},
+		{TEXT("numeric name"), TEXT("{\"name\":123}"), TEXT("Expected non-empty 'name' param for call to tools/call")},
+		{TEXT("unknown tool"), TEXT("{\"name\":\"unknown_client_rejection_tool\"}"), TEXT("Unknown tool: unknown_client_rejection_tool")},
+		{TEXT("non-object arguments"), TEXT("{\"name\":\"client_rejection_recovery_tool\",\"arguments\":[]}"), TEXT("Expected object 'arguments' param for call to tools/call")}
+	};
+	for (const FClientRejectionCase& TestCase : ClientRejectionCases)
+	{
+		It(FString::Printf(TEXT("logs %s at Verbose and preserves the tools/call response"), TestCase.Description), [this, TestCase]()
+		{
+			TUniquePtr<FHttpServerResponse> Response;
+			int32 ResponseCount = 0;
+			FModelContextProtocolServer Server;
+			const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(Server, TEXT("client-rejection"), EProtocolVersion::Version2025_06_18);
+			const TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
+			Tool->Name = TEXT("client_rejection_recovery_tool");
+			IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+			TestTrue("The recovery tool is registered", Module.AddTool(Tool));
+			ON_SCOPE_EXIT { Module.RemoveTool(Tool); };
+
+			FHttpServerRequest Request;
+			Request.Verb = EHttpServerRequestVerbs::VERB_POST;
+			Request.Headers.Add(TEXT("Content-Type"), {TEXT("application/json")});
+			Request.Headers.Add(TEXT("Accept"), {TEXT("application/json")});
+			Request.Headers.Add(TEXT("Mcp-Session-Id"), {Session->ID});
+			Request.Headers.Add(TEXT("Mcp-Protocol-Version"), {TEXT("2025-06-18")});
+			FString Body = TEXT("{\"jsonrpc\":\"2.0\",\"id\":\"client-rejection\",\"method\":\"tools/call\"");
+			if (TestCase.Parameters != nullptr)
+			{
+				Body += FString::Printf(TEXT(",\"params\":%s"), TestCase.Parameters);
+			}
+			Body += TEXT("}");
+			const FTCHARToUTF8 EncodedBody(*Body);
+			Request.Body.Append(reinterpret_cast<const uint8*>(EncodedBody.Get()), EncodedBody.Length());
+			UE::ModelContextProtocol::Tests::Private::FModelContextProtocolLogCapture LogOutput;
+			{
+				FLogScopedVerbosityOverride VerbosityOverride(&LogModelContextProtocol, ELogVerbosity::Verbose);
+				GLog->AddOutputDevice(&LogOutput);
+				ON_SCOPE_EXIT { GLog->RemoveOutputDevice(&LogOutput); };
+				TestTrue("The rejected request is handled", FServerAccessor::ProcessPostRequest(Server, Request, [&Response, &ResponseCount](TUniquePtr<FHttpServerResponse>&& Value) { Response = MoveTemp(Value); ++ResponseCount; }));
+				GLog->FlushThreadedLogs();
+			}
+			TestEqual("The rejection logs once", LogOutput.Verbosities.Num(), 1);
+			if (LogOutput.Verbosities.Num() == 1)
+			{
+				TestEqual("The rejection logs at Verbose", LogOutput.Verbosities[0], ELogVerbosity::Verbose);
+			}
+			TestEqual("The log preserves the rejection message", static_cast<const FString&>(LogOutput), FString(TestCase.ErrorMessage));
+			TestFalse("The rejected request does not run a tool", Tool->bRunAsyncCalled);
+			TestEqual("The rejected request receives one response", ResponseCount, 1);
+			TestTrue("The rejected request has a response", Response.IsValid());
+			if (!Response.IsValid()) { return; }
+			TestEqual("The rejection returns HTTP 400", Response->Code, EHttpServerResponseCodes::BadRequest);
+			TSharedPtr<FJsonObject> Envelope;
+			const FString ResponseBody(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Response->Body.GetData()), Response->Body.Num()));
+			TestTrue("The rejection response is JSON", FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ResponseBody), Envelope));
+			if (!Envelope.IsValid()) { return; }
+			TestEqual("The rejection preserves the JSON-RPC version", Envelope->GetStringField(TEXT("jsonrpc")), FString(TEXT("2.0")));
+			TestEqual("The rejection preserves the request ID", Envelope->GetStringField(TEXT("id")), FString(TEXT("client-rejection")));
+			const TSharedPtr<FJsonObject>* Error = nullptr;
+			TestTrue("The response has a JSON-RPC error", Envelope->TryGetObjectField(TEXT("error"), Error));
+			if (Error != nullptr && Error->IsValid())
+			{
+				TestEqual("The rejection returns invalid params", (*Error)->GetIntegerField(TEXT("code")), -32602);
+				TestEqual("The response preserves the rejection message", (*Error)->GetStringField(TEXT("message")), FString(TestCase.ErrorMessage));
+			}
+			Response.Reset();
+			ResponseCount = 0;
+			TestTrue("A valid call can reuse the rejected request ID", FServerAccessor::RunToolCall(Server, Session, MakeShared<FJsonValueString>(TEXT("client-rejection")), Tool->Name, Request, nullptr, [&Response, &ResponseCount](TUniquePtr<FHttpServerResponse>&& Value) { Response = MoveTemp(Value); ++ResponseCount; }));
+			TestTrue("The valid call runs the tool", Tool->bRunAsyncCalled);
+			TestEqual("The valid call receives one response", ResponseCount, 1);
+			TestTrue("The valid call has a response", Response.IsValid());
+			if (Response.IsValid())
+			{
+				TestEqual("The valid call returns HTTP 200", Response->Code, EHttpServerResponseCodes::Ok);
+			}
+		});
+	}
 
 	for (const bool bDirect : {false, true})
 	{
@@ -1860,8 +1967,7 @@ void FModelContextProtocolDiagnosticLoggingTests::Define()
 		FString ToolName = TEXT("unknown");
 		ToolName.AppendChar(TEXT('\t'));
 		ToolName += TEXT("tool");
-		FStringOutputDevice LogOutput;
-		AddExpectedError(TEXT("Unknown tool"), EAutomationExpectedErrorFlags::Contains, 1);
+		UE::ModelContextProtocol::Tests::Private::FModelContextProtocolLogCapture LogOutput;
 		{
 			FLogScopedVerbosityOverride VerbosityOverride(&LogModelContextProtocol, ELogVerbosity::VeryVerbose);
 			GLog->AddOutputDevice(&LogOutput);
@@ -1871,6 +1977,12 @@ void FModelContextProtocolDiagnosticLoggingTests::Define()
 			GLog->FlushThreadedLogs();
 		}
 		TestTrue("The log escapes the tab", LogOutput.Contains(TEXT("Unknown tool: unknown\\u0009tool")));
+		TestFalse("The log omits the raw tab", LogOutput.Contains(ToolName));
+		TestEqual("The rejection logs once", LogOutput.Verbosities.Num(), 1);
+		if (LogOutput.Verbosities.Num() == 1)
+		{
+			TestEqual("The rejection logs at Verbose", LogOutput.Verbosities[0], ELogVerbosity::Verbose);
+		}
 	});
 
 	It("rejects resource controls before logging the value", [this]()
