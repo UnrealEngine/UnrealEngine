@@ -12,6 +12,7 @@
 #include "Widgets/ColorGrading/SColorGradingComponentViewer.h"
 #include "Widgets/Colors/SComplexGradient.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SSpacer.h"
 
 #define LOCTEXT_NAMESPACE "ColorGradingEditor"
 
@@ -48,6 +49,9 @@ void SColorGradingColorWheel::Construct(const FArguments& InArgs)
 
 	HeaderBox = SNew(SBox);
 
+	const TAttribute<float> ShortLayoutStretch = TAttribute<float>::CreateSP(this, &SColorGradingColorWheel::GetShortLayoutStretch);
+	const TAttribute<float> TallLayoutStretch = TAttribute<float>::CreateSP(this, &SColorGradingColorWheel::GetTallLayoutStretch);
+
 	ChildSlot
 	[
 		SNew(SBox)
@@ -66,52 +70,38 @@ void SColorGradingColorWheel::Construct(const FArguments& InArgs)
 			.FillHeight(1.0)
 			.HAlign(HAlign_Fill)
 			[
-				SNew(SOverlay)
+				// The standard/"short" layout gives the picker all the height the sliders leave.
+				// The tall layout keeps the picker at its desired height and lets the spacers center it with the sliders.
+				SNew(SVerticalBox)
 
-				// Standard/"short" layout
-				+ SOverlay::Slot()
-				.HAlign(HAlign_Fill)
-				.VAlign(VAlign_Fill)
+				+ SVerticalBox::Slot()
+				.FillContentHeight(TallLayoutStretch, 0.f)
 				[
-					SNew(SVerticalBox)
-					.Visibility(this, &SColorGradingColorWheel::GetShortLayoutVisibility)
-
-					+ SVerticalBox::Slot()
-					.FillHeight(1.f)
-					[
-						ColorPickerBox.ToSharedRef()
-					]
-
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						SNew(SBox)
-						.Visibility(this, &SColorGradingColorWheel::GetSlidersVisibility)
-						[
-							ColorSlidersBox.ToSharedRef()
-						]
-					]
+					SNew(SSpacer)
+					.Size(FVector2D::ZeroVector)
 				]
 
-				// Tall layout
-				+ SOverlay::Slot()
-				.HAlign(HAlign_Fill)
-				.VAlign(VAlign_Center)
+				+ SVerticalBox::Slot()
+				.FillContentHeight(ShortLayoutStretch, ShortLayoutStretch)
 				[
-					SNew(SVerticalBox)
-					.Visibility(this, &SColorGradingColorWheel::GetTallLayoutVisibility)
+					ColorPickerBox.ToSharedRef()
+				]
 
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						ColorPickerBox.ToSharedRef()
-					]
-
-					+ SVerticalBox::Slot()
-					.AutoHeight()
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SBox)
+					.Visibility(this, &SColorGradingColorWheel::GetSlidersVisibility)
 					[
 						ColorSlidersBox.ToSharedRef()
 					]
+				]
+
+				+ SVerticalBox::Slot()
+				.FillContentHeight(TallLayoutStretch, 0.f)
+				[
+					SNew(SSpacer)
+					.Size(FVector2D::ZeroVector)
 				]
 			]
 		]
@@ -402,18 +392,14 @@ EVisibility SColorGradingColorWheel::GetSlidersVisibility() const
 		: EVisibility::Collapsed;
 }
 
-EVisibility SColorGradingColorWheel::GetShortLayoutVisibility() const
+float SColorGradingColorWheel::GetShortLayoutStretch() const
 {
-	return ShouldUseTallLayout()
-		? EVisibility::Collapsed
-		: EVisibility::Visible;
+	return ShouldUseTallLayout() ? 0.f : 1.f;
 }
 
-EVisibility SColorGradingColorWheel::GetTallLayoutVisibility() const
+float SColorGradingColorWheel::GetTallLayoutStretch() const
 {
-	return ShouldUseTallLayout()
-		? EVisibility::Visible
-		: EVisibility::Collapsed;
+	return ShouldUseTallLayout() ? 1.f : 0.f;
 }
 
 int32 SColorGradingColorWheel::GetMaxWheelWidth() const

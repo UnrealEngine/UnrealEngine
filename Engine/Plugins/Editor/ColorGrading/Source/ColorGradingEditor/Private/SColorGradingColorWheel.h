@@ -69,8 +69,8 @@ private:
 
 	bool IsPropertyEnabled() const;
 	EVisibility GetSlidersVisibility() const;
-	EVisibility GetShortLayoutVisibility() const;
-	EVisibility GetTallLayoutVisibility() const;
+	float GetShortLayoutStretch() const;
+	float GetTallLayoutStretch() const;
 	int32 GetMaxWheelWidth() const;
 	bool ShouldUseTallLayout() const;
 

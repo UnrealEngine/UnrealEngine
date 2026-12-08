@@ -36,6 +36,7 @@ class FDragDropEvent;
 class IDetailsView;
 class IHierarchicalLODUtilities;
 class ITableRow;
+class SSplitter;
 class SVerticalBox;
 class SWidget;
 class ULevel;
@@ -249,8 +250,6 @@ namespace HLODOutliner
 		*/
 		void RemoveLODLevelActors(const int32 HLODLevelIndex);
 
-		/** Handle splitting horizontally or vertically based on dimensions */
-		int32 GetSpitterWidgetIndex() const;
 	protected:
 		/** Tree view callbacks */
 
@@ -479,6 +478,8 @@ namespace HLODOutliner
 		TSharedPtr<IDetailsView> SettingsView;
 		/** Content panel widget */
 		TSharedPtr<SVerticalBox> MainContentPanel;
+		/** Splitter between the cluster tree and the settings, oriented horizontally or vertically based on dimensions */
+		TSharedPtr<SSplitter> MainSplitter;
 		/** Attribute determining if the outliner UI is enabled*/
 		TAttribute<bool> EnabledAttribute;
 
@@ -512,8 +513,5 @@ namespace HLODOutliner
 
 		/** Cached flag to see if we need to generate meshes (any actors are dirty) */
 		bool bCachedNeedsBuild;
-
-		/** Whether to arrange the main UI horizontally or vertically */
-		bool bArrangeHorizontally;
 	};
 };

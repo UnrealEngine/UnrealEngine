@@ -85,7 +85,6 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SScrollBorder.h"
 #include "Widgets/Layout/SSplitter.h"
-#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -112,7 +111,6 @@ namespace HLODOutliner
 		CurrentWorld = nullptr;
 		CurrentWorldSettings = nullptr;
 		ForcedLODLevel = LOD_AUTO;
-		bArrangeHorizontally = false;
 
 		FHierarchicalLODUtilitiesModule& Module = FModuleManager::LoadModuleChecked<FHierarchicalLODUtilitiesModule>("HierarchicalLODUtilities");
 		HierarchicalLODUtilities = Module.GetUtilities();
@@ -275,39 +273,18 @@ namespace HLODOutliner
 		MainContentPanel->AddSlot()
 			.FillHeight(1.0f)
 			[
-				SNew(SWidgetSwitcher)
-				.WidgetIndex(this, &SHLODOutliner::GetSpitterWidgetIndex)
-				+SWidgetSwitcher::Slot()
+				SAssignNew(MainSplitter, SSplitter)
+				.Style(FAppStyle::Get(), "DetailsView.Splitter")
+				.Orientation(Orient_Vertical)
+				+ SSplitter::Slot()
+				.Value(0.5)
 				[
-					SNew(SSplitter)
-					.Style(FAppStyle::Get(), "DetailsView.Splitter")
-					.Orientation(Orient_Horizontal)
-					+ SSplitter::Slot()
-					.Value(0.5)
-					[
-						ClusterWidgets
-					]
-					+SSplitter::Slot()
-					.Value(0.5)
-					[
-						DetailsWidgets
-					]
+					ClusterWidgets
 				]
-				+SWidgetSwitcher::Slot()
+				+SSplitter::Slot()
+				.Value(0.5)
 				[
-					SNew(SSplitter)
-					.Style(FAppStyle::Get(), "DetailsView.Splitter")
-					.Orientation(Orient_Vertical)
-					+ SSplitter::Slot()
-					.Value(0.5)
-					[
-						ClusterWidgets
-					]
-					+SSplitter::Slot()
-					.Value(0.5)
-					[
-						DetailsWidgets
-					]
+					DetailsWidgets
 				]
 			];
 		
@@ -669,7 +646,11 @@ namespace HLODOutliner
 			TreeView->RequestTreeRefresh();		
 		}
 
-		bArrangeHorizontally = AllottedGeometry.Size.X > AllottedGeometry.Size.Y;
+		// Split vertically or horizontally based on dimensions
+		if (MainSplitter.IsValid())
+		{
+			MainSplitter->SetOrientation(AllottedGeometry.Size.X > AllottedGeometry.Size.Y ? Orient_Horizontal : Orient_Vertical);
+		}
 	}
 
 	void SHLODOutliner::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -700,12 +681,6 @@ namespace HLODOutliner
 	void SHLODOutliner::PostUndo(bool bSuccess)
 	{
 		FullRefresh();
-	}
-
-	int32 SHLODOutliner::GetSpitterWidgetIndex() const
-	{
-		// Split vertically or horizontally based on dimensions
-		return bArrangeHorizontally ? 0 : 1;
 	}
 
 	bool SHLODOutliner::HasHLODActors() const
