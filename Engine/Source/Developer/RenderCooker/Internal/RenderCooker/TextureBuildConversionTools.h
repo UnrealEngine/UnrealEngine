@@ -119,11 +119,11 @@ public:
 	/**
 	 * Copies the added textures and releases them.
 	 *
-	 * @param OnTextureCopied   Called for each added texture with one result per format of each platform.
+	 * @param OnTextureCopied   Called for each added texture with the legacy cache key and the result of each format of each platform.
 	 */
 	RENDERCOOKER_API void CopyAddedTextures(
 		ETextureCacheCopyOverwrite Overwrite,
-		TFunctionRef<void (const UTexture& Texture, TConstArrayView<ETextureCacheCopyResult> ResultPerFormat)> OnTextureCopied);
+		TFunctionRef<void (const UTexture& Texture, TConstArrayView<UE::DerivedData::FCacheKey> LegacyKeyPerFormat, TConstArrayView<ETextureCacheCopyResult> ResultPerFormat)> OnTextureCopied);
 
 private:
 	TPimplPtr<FLegacyCacheCopyState> State;
@@ -138,13 +138,13 @@ private:
  *
  * @param WasLegacyKeyRequested   Returns whether a legacy cache key should be compared. Called once for each format of each platform,
  *                                with the key of its serialized platform data, before anything else is decided about the format.
- * @param OnTextureCompared       Called for each texture and each platform that it builds for, with one result per format.
+ * @param OnTextureCompared       Called for each texture and each platform that it builds for, with the legacy cache key and the result of each format.
  */
 RENDERCOOKER_API void CompareTextureBuildConversion(
 	TConstArrayView<UTexture*> Textures,
 	TConstArrayView<const ITargetPlatform*> TargetPlatforms,
 	TFunctionRef<bool (const UE::DerivedData::FCacheKey& LegacyKey)> WasLegacyKeyRequested,
-	TFunctionRef<void (const UTexture& Texture, const ITargetPlatform& TargetPlatform, TConstArrayView<ETextureBuildCompareResult> ResultPerFormat)> OnTextureCompared);
+	TFunctionRef<void (const UTexture& Texture, const ITargetPlatform& TargetPlatform, TConstArrayView<UE::DerivedData::FCacheKey> LegacyKeyPerFormat, TConstArrayView<ETextureBuildCompareResult> ResultPerFormat)> OnTextureCompared);
 
 } // UE::TextureDerivedData
 

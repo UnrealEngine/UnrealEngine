@@ -2,6 +2,7 @@
 
 #include "TextureBuildConversionCommandlet.h"
 
+#include "Algo/Accumulate.h"
 #include "Algo/Count.h"
 #include "Algo/Sort.h"
 #include "AssetRegistry/AssetData.h"
@@ -38,6 +39,8 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
+#include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
+#include "WorldPartition/DataLayer/ExternalDataLayerUID.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
@@ -147,6 +150,16 @@ static FString FindMapPackageOfUnloadedTexture(const FString& TexturePath)
 	if (const int32 GeneratedIndex = PackageName.Find(*WriteToString<32>(TEXTVIEW("/"), FPackageName::GetGeneratedPackageSubPath(), TEXTVIEW("/"))); GeneratedIndex != INDEX_NONE)
 	{
 		PackageName.LeftInline(GeneratedIndex);
+		// The cells of the actors that an external data layer adds to a map are generated under the root of the
+		// layer, which is followed by the package of the map.
+		if (FExternalDataLayerUID LayerUID; FExternalDataLayerHelper::IsExternalDataLayerPath(PackageName, &LayerUID))
+		{
+			const FString LayerFolder = FString::Printf(TEXT("/%s/"), *LayerUID.ToString());
+			if (const int32 LayerFolderIndex = PackageName.Find(LayerFolder); LayerFolderIndex != INDEX_NONE)
+			{
+				PackageName.RightChopInline(LayerFolderIndex + LayerFolder.Len() - 1);
+			}
+		}
 		return PackageName;
 	}
 	// The failed load of the texture has loaded its package.
@@ -172,6 +185,11 @@ struct TResultCounts
 		return Counts[static_cast<int32>(Result)];
 	}
 
+	int32 GetTotal() const
+	{
+		return Algo::Accumulate(Counts, 0);
+	}
+
 	FString ToString() const
 	{
 		TStringBuilder<256> Builder;
@@ -183,7 +201,40 @@ struct TResultCounts
 	}
 };
 
-/** Copies or compares textures, and keeps the legacy cache keys that it found a texture for. */
+/** The result of each legacy cache key that was processed. */
+template <typename ResultType>
+struct TKeyResults
+{
+	TMap<FCacheKey, ResultType> ResultByKey;
+
+	/** Keeps the first result of each key in KeysToKeep, because textures with the same key are built from the same input. */
+	void Add(TConstArrayView<FCacheKey> Keys, TConstArrayView<ResultType> Results, const TSet<FCacheKey>& KeysToKeep)
+	{
+		for (int32 Index = 0; Index < Keys.Num(); ++Index)
+		{
+			if (Results[Index] != ResultType::NotRequested && KeysToKeep.Contains(Keys[Index]))
+			{
+				ResultByKey.FindOrAdd(Keys[Index], Results[Index]);
+			}
+		}
+	}
+
+	/** Counts the results of the keys that have one. */
+	TResultCounts<ResultType> Count(const TSet<FCacheKey>& Keys) const
+	{
+		TResultCounts<ResultType> ResultCounts;
+		for (const FCacheKey& Key : Keys)
+		{
+			if (const ResultType* Result = ResultByKey.Find(Key))
+			{
+				ResultCounts.Add(MakeConstArrayView(Result, 1));
+			}
+		}
+		return ResultCounts;
+	}
+};
+
+/** Copies or compares textures, and keeps the legacy cache keys that it found a texture for and what became of them. */
 class FTextureProcessor
 {
 public:
@@ -225,6 +276,9 @@ public:
 		return Copier ? CopyCounts.ToString() : CompareCounts.ToString();
 	}
 
+	/** Logs what became of each of the keys. Returns the number of them that were not processed. */
+	int32 LogKeyResults(const TSet<FCacheKey>& Keys) const;
+
 	TResultCounts<ETextureCacheCopyResult> CopyCounts;
 	TResultCounts<ETextureBuildCompareResult> CompareCounts;
 
@@ -237,16 +291,51 @@ private:
 	ETextureCacheCopyOverwrite Overwrite;
 	/** Textures with the same key are built from the same input. */
 	TSet<FCacheKey> FoundKeys;
+	TKeyResults<ETextureCacheCopyResult> CopyKeyResults;
+	TKeyResults<ETextureBuildCompareResult> CompareKeyResults;
 };
+
+int32 FTextureProcessor::LogKeyResults(const TSet<FCacheKey>& Keys) const
+{
+	const int32 NumWithoutTexture = Algo::CountIf(Keys, [this](const FCacheKey& Key) { return !FoundKeys.Contains(Key); });
+	int32 NumWithResult = 0;
+	FString ResultCounts;
+	if (Copier)
+	{
+		const TResultCounts<ETextureCacheCopyResult> Counts = CopyKeyResults.Count(Keys);
+		NumWithResult = Counts.GetTotal();
+		ResultCounts = Counts.ToString();
+	}
+	else
+	{
+		const TResultCounts<ETextureBuildCompareResult> Counts = CompareKeyResults.Count(Keys);
+		NumWithResult = Counts.GetTotal();
+		ResultCounts = Counts.ToString();
+	}
+	const int32 NumWithoutResult = Keys.Num() - NumWithResult - NumWithoutTexture;
+	UE_LOGF(LogTextureBuildConversionCommandlet, Display, "Results by legacy cache key: the replay has %d keys for these textures, %d have a result, %d have no texture, and %d have a texture and no result. %ls",
+		Keys.Num(), NumWithResult, NumWithoutTexture, NumWithoutResult, *ResultCounts);
+	if (NumWithoutTexture)
+	{
+		UE_LOGF(LogTextureBuildConversionCommandlet, Error, "No texture was found for %d of the legacy cache keys that the replay has for these textures, so they were not processed. Run with -LogCmds=\"LogTextureBuildConversionCommandlet Verbose\" to list them.", NumWithoutTexture);
+	}
+	// A copy and a comparison report a result for every key that they are told to process, so this guards that contract.
+	if (NumWithoutResult)
+	{
+		UE_LOGF(LogTextureBuildConversionCommandlet, Error, "%d of the legacy cache keys that the replay has for these textures have a texture and were not processed.", NumWithoutResult);
+	}
+	return NumWithoutTexture + NumWithoutResult;
+}
 
 void FTextureProcessor::ProcessTextures(TConstArrayView<UTexture*> Textures, TFunctionRef<bool (const FCacheKey& LegacyKey)> WasLegacyKeyRequested)
 {
 	if (!Copier)
 	{
 		CompareTextureBuildConversion(Textures, TargetPlatforms, WasLegacyKeyRequested,
-			[this](const UTexture& Texture, const ITargetPlatform& TargetPlatform, TConstArrayView<ETextureBuildCompareResult> CompareResults)
+			[this](const UTexture& Texture, const ITargetPlatform& TargetPlatform, TConstArrayView<FCacheKey> LegacyKeys, TConstArrayView<ETextureBuildCompareResult> CompareResults)
 			{
 				CompareCounts.Add(CompareResults);
+				CompareKeyResults.Add(LegacyKeys, CompareResults, FoundKeys);
 				if (CompareResults.ContainsByPredicate([](ETextureBuildCompareResult Result) { return Result != ETextureBuildCompareResult::NotRequested; }))
 				{
 					UE_LOGF(LogTextureBuildConversionCommandlet, Verbose, "Texture '%ls' for %ls: %ls", *Texture.GetPathName(), *TargetPlatform.PlatformName(),
@@ -260,9 +349,10 @@ void FTextureProcessor::ProcessTextures(TConstArrayView<UTexture*> Textures, TFu
 	{
 		Copier->AddTexture(*Texture, TargetPlatforms, WasLegacyKeyRequested);
 	}
-	Copier->CopyAddedTextures(Overwrite, [this](const UTexture& Texture, TConstArrayView<ETextureCacheCopyResult> CopyResults)
+	Copier->CopyAddedTextures(Overwrite, [this](const UTexture& Texture, TConstArrayView<FCacheKey> LegacyKeys, TConstArrayView<ETextureCacheCopyResult> CopyResults)
 	{
 		CopyCounts.Add(CopyResults);
+		CopyKeyResults.Add(LegacyKeys, CopyResults, FoundKeys);
 		if (CopyResults.ContainsByPredicate([](ETextureCacheCopyResult Result) { return Result != ETextureCacheCopyResult::NotRequested; }))
 		{
 			UE_LOGF(LogTextureBuildConversionCommandlet, Verbose, "Texture '%ls': %ls", *Texture.GetPathName(),
@@ -594,21 +684,20 @@ int32 UTextureBuildConversionCommandlet::Main(const FString& Params)
 	}
 
 	// Identical textures at different paths have the same key.
-	TSet<FCacheKey> KeysNotFound;
+	TSet<FCacheKey> ReplayKeys;
 	for (const FString& TexturePath : TexturesToProcess)
 	{
 		for (const FCacheKey& LegacyKey : Replay.PlatformDataKeysByTexture.FindRef(TexturePath))
 		{
+			ReplayKeys.Add(LegacyKey);
 			if (!Processor.IsKeyFound(LegacyKey))
 			{
-				KeysNotFound.Add(LegacyKey);
 				UE_LOGF(LogTextureBuildConversionCommandlet, Verbose, "No texture was found for legacy cache key %ls of '%ls'.", *WriteToString<96>(LegacyKey), *TexturePath);
 			}
 		}
 	}
-	if (const int32 NumKeysNotFound = KeysNotFound.Num())
+	if (bHasReplay && Processor.LogKeyResults(ReplayKeys) > 0)
 	{
-		UE_LOGF(LogTextureBuildConversionCommandlet, Error, "No texture was found for %d of the legacy cache keys that the replay has for these textures, so they were not processed. Run with -LogCmds=\"LogTextureBuildConversionCommandlet Verbose\" to list them.", NumKeysNotFound);
 		bFailed = true;
 	}
 

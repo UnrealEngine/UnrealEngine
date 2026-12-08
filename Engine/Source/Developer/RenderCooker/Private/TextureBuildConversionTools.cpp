@@ -463,14 +463,8 @@ struct FLegacyCacheCopyFormat
 static TOptional<ETextureCacheCopyResult> FetchLegacyCacheFormat(
 	const UTexture& Texture,
 	const FString& TexturePath,
-	TFunctionRef<bool (const FCacheKey& LegacyKey)> WasLegacyKeyRequested,
 	FLegacyCacheCopyFormat& Format)
 {
-	// Asked first so that the caller is offered the key of every format, including the ones that cannot be copied.
-	if (!WasLegacyKeyRequested(GetLegacyCacheKey(Texture, Format.SettingsPerLayer)))
-	{
-		return ETextureCacheCopyResult::NotRequested;
-	}
 	if (!TryFindTextureBuildFunction(Texture, Format.SettingsPerLayer, Format.Function))
 	{
 		return ETextureCacheCopyResult::Unsupported;
@@ -635,7 +629,8 @@ struct FLegacyCacheCopyTexture
 {
 	TStrongObjectPtr<UTexture> Texture;
 	TArray<FLegacyCacheCopyFormat> Formats;
-	/** Parallel to Formats. A format that is ready to copy counts as failed until its copy succeeds. */
+	TArray<FCacheKey> LegacyKeyPerFormat;
+	/** Parallel to LegacyKeyPerFormat. A format that is ready to copy counts as failed until its copy succeeds. */
 	TArray<ETextureCacheCopyResult> ResultPerFormat;
 };
 
@@ -681,27 +676,42 @@ void FTextureLegacyCacheCopier::AddTexture(
 	FLegacyCacheCopyTexture& Added = State->Textures.AddDefaulted_GetRef();
 	Added.Texture.Reset(&Texture);
 
+	Added.LegacyKeyPerFormat.Reserve(SettingsPerFormatPerLayer.Num());
+	for (TArray<FTextureBuildSettings>& SettingsPerLayer : SettingsPerFormatPerLayer)
+	{
+		Added.LegacyKeyPerFormat.Add(GetLegacyCacheKey(Texture, SettingsPerLayer));
+	}
+
+	Added.ResultPerFormat.Reserve(SettingsPerFormatPerLayer.Num());
 	// Without the executor the texture build would compress the texture and store that.
 	if (!CanCopy())
 	{
-		Added.ResultPerFormat.Init(ETextureCacheCopyResult::Failed, SettingsPerFormatPerLayer.Num());
+		for (const FCacheKey& LegacyKey : Added.LegacyKeyPerFormat)
+		{
+			Added.ResultPerFormat.Add(WasLegacyKeyRequested(LegacyKey) ? ETextureCacheCopyResult::Failed : ETextureCacheCopyResult::NotRequested);
+		}
 		return;
 	}
 
 	Added.Formats.Reserve(SettingsPerFormatPerLayer.Num());
-	Added.ResultPerFormat.Reserve(SettingsPerFormatPerLayer.Num());
 	for (TArray<FTextureBuildSettings>& SettingsPerLayer : SettingsPerFormatPerLayer)
 	{
 		FLegacyCacheCopyFormat& Format = Added.Formats.AddDefaulted_GetRef();
 		Format.SettingsPerLayer = MoveTemp(SettingsPerLayer);
-		const TOptional<ETextureCacheCopyResult> Result = FetchLegacyCacheFormat(Texture, TexturePath, WasLegacyKeyRequested, Format);
+		// Asked first so that the caller is offered the key of every format, including the ones that cannot be copied.
+		if (!WasLegacyKeyRequested(Added.LegacyKeyPerFormat[Added.ResultPerFormat.Num()]))
+		{
+			Added.ResultPerFormat.Add(ETextureCacheCopyResult::NotRequested);
+			continue;
+		}
+		const TOptional<ETextureCacheCopyResult> Result = FetchLegacyCacheFormat(Texture, TexturePath, Format);
 		Added.ResultPerFormat.Add(Result.Get(ETextureCacheCopyResult::Failed));
 	}
 }
 
 void FTextureLegacyCacheCopier::CopyAddedTextures(
 	ETextureCacheCopyOverwrite Overwrite,
-	TFunctionRef<void (const UTexture& Texture, TConstArrayView<ETextureCacheCopyResult> ResultPerFormat)> OnTextureCopied)
+	TFunctionRef<void (const UTexture& Texture, TConstArrayView<FCacheKey> LegacyKeyPerFormat, TConstArrayView<ETextureCacheCopyResult> ResultPerFormat)> OnTextureCopied)
 {
 	check(IsInGameThread());
 
@@ -716,7 +726,7 @@ void FTextureLegacyCacheCopier::CopyAddedTextures(
 				Added.ResultPerFormat[FormatIndex] = CopyLegacyCacheFormat(State->Executor, Texture, TexturePath, Added.Formats[FormatIndex], Overwrite);
 			}
 		}
-		OnTextureCopied(Texture, Added.ResultPerFormat);
+		OnTextureCopied(Texture, Added.LegacyKeyPerFormat, Added.ResultPerFormat);
 	}
 	State->Textures.Reset();
 }
@@ -787,6 +797,7 @@ struct FTextureBuildCompare
 	UTexture* Texture = nullptr;
 	const ITargetPlatform* TargetPlatform = nullptr;
 	TArray<TArray<FTextureBuildSettings>> SettingsPerFormatPerLayer;
+	TArray<FCacheKey> LegacyKeyPerFormat;
 	TBitArray<> RequestedFormats;
 };
 
@@ -794,7 +805,7 @@ void CompareTextureBuildConversion(
 	TConstArrayView<UTexture*> Textures,
 	TConstArrayView<const ITargetPlatform*> TargetPlatforms,
 	TFunctionRef<bool (const FCacheKey& LegacyKey)> WasLegacyKeyRequested,
-	TFunctionRef<void (const UTexture& Texture, const ITargetPlatform& TargetPlatform, TConstArrayView<ETextureBuildCompareResult> ResultPerFormat)> OnTextureCompared)
+	TFunctionRef<void (const UTexture& Texture, const ITargetPlatform& TargetPlatform, TConstArrayView<FCacheKey> LegacyKeyPerFormat, TConstArrayView<ETextureBuildCompareResult> ResultPerFormat)> OnTextureCompared)
 {
 	check(IsInGameThread());
 
@@ -815,7 +826,8 @@ void CompareTextureBuildConversion(
 			GetCookedSettings(*Texture, *TargetPlatform, Compare.SettingsPerFormatPerLayer);
 			for (TArray<FTextureBuildSettings>& SettingsPerLayer : Compare.SettingsPerFormatPerLayer)
 			{
-				Compare.RequestedFormats.Add(WasLegacyKeyRequested(GetLegacyCacheKey(*Texture, SettingsPerLayer)));
+				const FCacheKey& LegacyKey = Compare.LegacyKeyPerFormat.Add_GetRef(GetLegacyCacheKey(*Texture, SettingsPerLayer));
+				Compare.RequestedFormats.Add(WasLegacyKeyRequested(LegacyKey));
 			}
 		}
 	}
@@ -831,7 +843,7 @@ void CompareTextureBuildConversion(
 				? CompareTextureBuildFormat(*Compare.Texture, TexturePath, Compare.SettingsPerFormatPerLayer[FormatIndex])
 				: ETextureBuildCompareResult::NotRequested);
 		}
-		OnTextureCompared(*Compare.Texture, *Compare.TargetPlatform, ResultPerFormat);
+		OnTextureCompared(*Compare.Texture, *Compare.TargetPlatform, Compare.LegacyKeyPerFormat, ResultPerFormat);
 	}
 }
 
