@@ -20,6 +20,7 @@
 #include "CoreGlobals.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/PreventTailCall.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
@@ -167,13 +168,8 @@ void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString,
 		IgnoreCount++;
 	}
 	FGenericPlatformStackWalk::StackWalkAndDump(HumanReadableString, HumanReadableStringSize, IgnoreCount, Context);
-	// If we incremented IgnoreCount, make sure we have instructions after StackWalkAndDump so the compiler
-	// can not remove this function from the callstack using Tail Call Elimination
-	if (Context == nullptr)
-	{
-		static volatile int32 ForceCompilerToReturnHere = 0;
-		ForceCompilerToReturnHere += static_cast<int32>(HumanReadableStringSize);
-	}
+	// IgnoreCount only skips this function if it is still on the callstack during the walk.
+	UE::PreventTailCall();
 }
 
 void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, const void* ProgramCounter, void* Context )

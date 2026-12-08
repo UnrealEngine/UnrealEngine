@@ -4,6 +4,7 @@
 #include "BuildSettings.h"
 #include "HAL/PlatformStackWalk.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/PreventTailCall.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 
 FProgramCounterSymbolInfo::FProgramCounterSymbolInfo() :
@@ -237,15 +238,8 @@ void FGenericPlatformStackWalk::StackWalkAndDumpEx(ANSICHAR* HumanReadableString
 	}
 	// generic implementation ignores extra flags
 	FPlatformStackWalk::StackWalkAndDump(HumanReadableString, HumanReadableStringSize, IgnoreCount, Context);
-	// If we incremented IgnoreCount, make sure we have instructions after StackWalkAndDump so the compiler
-	// can not remove this function from the callstack using Tail Call Elimination. This is only a read as,
-	// unlike the platform implementations, nothing here prevents multiple threads from walking their stack at once.
-	if (Context == nullptr)
-	{
-		static volatile int32 ForceCompilerToReturnHere = 0;
-		const int32 Unused = ForceCompilerToReturnHere;
-		(void)Unused;
-	}
+	// IgnoreCount only skips this function if it is still on the callstack during the walk.
+	UE::PreventTailCall();
 }
 
 void FGenericPlatformStackWalk::StackWalkAndDumpEx(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, const void* ProgramCounter, uint32 Flags, void* Context)
