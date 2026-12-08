@@ -73,7 +73,7 @@ IMPLEMENT_MODULE(IModuleInterface, AnimationBlueprintLibrary);
 
 DEFINE_LOG_CATEGORY_STATIC(LogAnimationBlueprintLibrary, Verbose, All);
 
-static void GetBonePosesForTimeInternal(const UAnimSequenceBase* AnimationSequenceBase, TArray<FName> BoneNames, float Time, bool bExtractRootMotion, TArray<FTransform>& Poses, const USkeletalMesh* PreviewMesh = nullptr)
+static bool GetBonePosesForTimeInternal(const UAnimSequenceBase* AnimationSequenceBase, TArray<FName> BoneNames, float Time, bool bExtractRootMotion, TArray<FTransform>& Poses, const USkeletalMesh* PreviewMesh = nullptr)
 {
 	Poses.Empty(BoneNames.Num());
 	if (AnimationSequenceBase && AnimationSequenceBase->GetSkeleton())
@@ -110,8 +110,10 @@ static void GetBonePosesForTimeInternal(const UAnimSequenceBase* AnimationSequen
 						UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid bone name %ls for Animation Sequence %ls supplied for GetBonePosesForTime", *BoneName.ToString(), *AnimationSequenceBase->GetName());
 						Poses[BoneNameIndex] = FTransform::Identity;
 					}
-				}			
+				}
 			}
+
+			return true;
 		}
 		else
 		{
@@ -122,6 +124,8 @@ static void GetBonePosesForTimeInternal(const UAnimSequenceBase* AnimationSequen
 	{
 		UE_LOGF(LogAnimationBlueprintLibrary, Warning, "Invalid Animation Sequence supplied for GetBonePosesForTime");
 	}
+
+	return false;
 }
 
 void UAnimationBlueprintLibrary::GetNumFrames(const UAnimSequenceBase* AnimationSequenceBase, int32& NumFrames)
@@ -2613,8 +2617,10 @@ void UAnimationBlueprintLibrary::GetBonePoseForTime(const UAnimSequenceBase* Ani
 		TArray<FName> BoneNameArray;
 		TArray<FTransform> PoseArray;
 		BoneNameArray.Add(BoneName);
-		GetBonePosesForTimeInternal(AnimationSequenceBase, BoneNameArray, Time, bExtractRootMotion, PoseArray);
-		Pose = PoseArray[0];
+		if (GetBonePosesForTimeInternal(AnimationSequenceBase, BoneNameArray, Time, bExtractRootMotion, PoseArray))
+		{
+			Pose = PoseArray[0];
+		}
 	}
 	else
 	{
@@ -2630,8 +2636,10 @@ void UAnimationBlueprintLibrary::GetBonePoseForFrame(const UAnimSequenceBase* An
 		TArray<FName> BoneNameArray;
 		TArray<FTransform> PoseArray;
 		BoneNameArray.Add(BoneName);
-		GetBonePosesForTimeInternal(AnimationSequenceBase, BoneNameArray, GetTimeAtFrameInternal(AnimationSequenceBase, Frame), bExtractRootMotion, PoseArray);
-		Pose = PoseArray[0];
+		if (GetBonePosesForTimeInternal(AnimationSequenceBase, BoneNameArray, GetTimeAtFrameInternal(AnimationSequenceBase, Frame), bExtractRootMotion, PoseArray))
+		{
+			Pose = PoseArray[0];
+		}
 	}
 	else
 	{

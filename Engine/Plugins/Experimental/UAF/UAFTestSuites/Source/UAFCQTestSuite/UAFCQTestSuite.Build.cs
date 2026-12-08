@@ -105,7 +105,8 @@ public class UAFCQTestSuite : ModuleRules
 				"HierarchyTableAnimationRuntime",
 				"SceneOutliner",
 				"GraphEditor",
-				"Mover"
+				"Mover",
+				"AnimationBlueprintLibrary"
 
 				// ... add private dependencies that you statically link with here ...
 			}
