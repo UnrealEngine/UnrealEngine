@@ -38,6 +38,10 @@ namespace TedsContentBrowser::Private
 		// The text of each column which the search text names, such as "Type" in "Type=class", by the name of the column. Two
 		// columns with one name give two entries
 		TArray<TPair<FName, FString>> ColumnTexts;
+
+		// The words of a search of plain words which the folders above the row match, one bit for each word of GetPlainWords. Set
+		// instead of Path, so the test reads the name only
+		TOptional<uint32> FolderWordMask;
 	};
 
 	/** A search text in the syntax of the search of SAssetView, which tests the copied text of a row on any thread */
@@ -56,8 +60,27 @@ namespace TedsContentBrowser::Private
 		/** Returns true if the search text can test the column named Key, such as "Type" in "Type=class" */
 		bool CanTestColumn(FName Key) const;
 
+		/**
+		 * The words of a search text of words only, at most 32 with no operator, quote, key, wildcard or '/', which a row matches when
+		 * each is in its name or its path. Then the words which the path of a folder matches hold for all the rows of the folder. Empty
+		 * for another search text
+		 */
+		TConstArrayView<FString> GetPlainWords() const;
+
+		/**
+		 * Splits Text at its spaces into OutWords, and returns true if each is a plain word, which the text filter of SAssetView matches
+		 * as a part of a text: no operator, quote, key, wildcard, '/', "..." anchor, other white space, or leading number, which the
+		 * filter reads as a token of its own
+		 */
+		static bool SplitPlainWords(const FString& Text, TArray<FString>& OutWords);
+
+		/** Returns the bits of the words of GetPlainWords which are in Text */
+		uint32 FindPlainWords(FStringView Text) const;
+
 	private:
 		TSharedRef<const FTextFilterExpressionEvaluator> Evaluator;
+
+		TArray<FString> PlainWords;
 
 		FString SearchText;
 
@@ -90,6 +113,19 @@ namespace TedsContentBrowser::Private
 		 * test. A row keeps its last result until its new result comes
 		 */
 		void RetestRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> ChangedItems);
+
+		/**
+		 * Reads the text of the rows on worker threads, while the game thread waits, as the text test, so a search of millions of rows
+		 * takes a few frames. ReadRowText must then only read TEDS, after InPrepareRows, which the game thread calls first for each
+		 * chunk of rows, such as to cache the paths of their folders
+		 */
+		void ReadRowTextInParallel(TFunction<void(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)> InPrepareRows);
+
+		/**
+		 * Tests each row which passes the search with InPostTest too, on the game thread, such as the filters of the view which cost
+		 * more than the search. The search keeps the result, so the test runs once for each matched row, and again with RetestRows
+		 */
+		void SetPostTest(TFunction<bool(UE::Editor::DataStorage::RowHandle Row)> InPostTest);
 
 		/** Returns true while a row of the parent waits for its result */
 		bool IsSearching() const;
@@ -127,6 +163,9 @@ namespace TedsContentBrowser::Private
 		/** Test the queued rows until EndSeconds, and start a task for the text test of the rows which pass RowTest. Returns the number of rows which show or hide */
 		int32 TestQueuedRows(double EndSeconds);
 
+		/** TestQueuedRows with ReadRowTextInParallel: the text of each chunk is read and tested on worker threads, and the results come at once */
+		int32 TestQueuedRowsInParallel(double EndSeconds);
+
 		/** Take the results of the finished tasks, except a result which a later test of its row replaces. Returns the number of rows which show or hide */
 		int32 MergeFinishedBatches();
 
@@ -136,8 +175,20 @@ namespace TedsContentBrowser::Private
 		/** Set Rows to the rows of the parent which passed, in their order */
 		void PublishRows();
 
-		// The time of an update with no allotted time, as FRowSortNode
-		static constexpr double MaxUpdateSeconds = 0.002;
+		// The time of an update with no allotted time. A search of all the levels can test millions of rows on the game thread, so it
+		// takes most of a frame, as the 15 ms of SAssetView
+		static constexpr double MaxUpdateSeconds = 0.015;
+
+		// The time of an update with no allotted time which tests the rows on all the worker threads. SAssetView tests its text on worker
+		// threads across whole frames, and the game thread here waits for the workers, so the update takes more of the frame
+		static constexpr double MaxParallelUpdateSeconds = 0.030;
+
+		// The shortest time between two publishes of a search which has not ended
+		static constexpr double MinPublishIntervalSeconds = 0.5;
+
+		// The most passed rows of a search which has not ended which it publishes, as for a retest. The rows past it come when the search
+		// ends
+		static constexpr int32 MaxPublishedRowsWhileSearching = 100 * 1024;
 
 		// The fewest rows which one worker thread tests
 		static constexpr int32 MinRowsPerThread = 256;
@@ -151,6 +202,12 @@ namespace TedsContentBrowser::Private
 		TFunction<FRowSearchText(UE::Editor::DataStorage::RowHandle Row)> ReadRowText;
 
 		TFunction<bool(UE::Editor::DataStorage::RowHandle Row)> RowTest;
+
+		// Set by SetPostTest
+		TFunction<bool(UE::Editor::DataStorage::RowHandle Row)> PostTest;
+
+		// Set by ReadRowTextInParallel
+		TFunction<void(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)> PrepareRows;
 
 		// The result of each tested row of the parent: true for a row which passes
 		TMap<UE::Editor::DataStorage::RowHandle, bool> Results;
@@ -174,8 +231,21 @@ namespace TedsContentBrowser::Private
 
 		UE::Editor::DataStorage::FRowHandleArray Rows;
 
+		// The rows of the parent at its last revision which QueueParentRows queued
+		UE::Editor::DataStorage::FRowHandleArray LastParentRows;
+
+		// True while each row which passes goes after the published rows: from a QueueParentRows with no result, until a row hides,
+		// RetestRows or the next QueueParentRows. PublishRows then adds AppendedRows instead of walking the parent
+		bool bPublishesByAppending = false;
+		bool bClearsRowsOnAppend = false;
+		TArray<UE::Editor::DataStorage::RowHandle> AppendedRows;
+
 		// The rows which showed or hid since the last PublishRows
 		int32 UnpublishedChangeCount = 0;
+
+		// The rows of Results which pass
+		int32 NumPassedRows = 0;
+		double LastPublishSeconds = 0.0;
 
 		RevisionId ParentRevision = TNumericLimits<RevisionId>::Max();
 

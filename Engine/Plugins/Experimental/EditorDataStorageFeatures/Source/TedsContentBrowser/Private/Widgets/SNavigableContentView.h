@@ -13,6 +13,7 @@
 #include "DataStorage/Handles.h"
 #include "DataStorage/Queries/Description.h"
 #include "Delegates/Delegate.h"
+#include "HAL/CriticalSection.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "IContentBrowserSingleton.h"
 #include "Input/Reply.h"
@@ -28,6 +29,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/ColumnSortMode.h"
+
+#include <atomic>
 
 class FMenuBuilder;
 class FNavigableContentViewSpec;
@@ -188,6 +191,25 @@ public:
 	// Returns the path of Row from the root, such as "/Fruits/Apple", each name after a '/', or "/" for the root. Empty for a row
 	// outside the tree, or inside an item, which the view does not show
 	FString GetItemPath(UE::Editor::DataStorage::RowHandle Row) const;
+
+	// Returns true if TextSearch names a column key, as "Type=mesh"
+	bool CanSearchTestColumns(const TedsContentBrowser::Private::FRowTextSearch& TextSearch) const;
+
+	// Adds the paths of the folders of Rows to SearchedFolderPaths, and their word masks for TextSearch, so the search can read the
+	// paths of Rows on worker threads
+	void CacheSearchedFolderPaths(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows,
+		const TedsContentBrowser::Private::FRowTextSearch* TextSearch) const;
+
+	// The words of the plain words of TextSearch which the path of Folder matches, from SearchedFolderWordMasks. Unset for a folder
+	// below no root
+	TOptional<uint32> FindSearchedFolderWordMask(UE::Editor::DataStorage::RowHandle Folder,
+		const TedsContentBrowser::Private::FRowTextSearch& TextSearch) const;
+
+	// GetItemPath of Row, whose name is RowName, with the paths of the folders above it from SearchedFolderPaths
+	FString GetSearchedItemPath(UE::Editor::DataStorage::RowHandle Row, const FString& RowName) const;
+
+	// The path of Folder in SearchedFolderPaths, which it adds with the folders above it. Unset for a folder below no root
+	TOptional<FString> FindSearchedFolderPath(UE::Editor::DataStorage::RowHandle Folder, int32 Depth) const;
 
 	// Returns the row at Path, a path such as GetItemPath returns, by a walk from the root through the child rows with each name. Of a
 	// folder and an item with the same name, the walk takes the folder, unless LastNameKind is Item. InvalidRowHandle when no row is
@@ -784,6 +806,15 @@ private:
 	// The node of ShownRows which tests the search text and the badges. Null while neither filters the rows
 	TSharedPtr<TedsContentBrowser::Private::FRowSearchNode> SearchNode;
 
+	// SearchNode, after the nodes of the earlier searches which it refines, first to last
+	TArray<TSharedPtr<TedsContentBrowser::Private::FRowSearchNode>> SearchChain;
+
+	// The search text, current folders and badges of the last search of all the levels, which a narrower search refines
+	FString RefinedSearchText;
+	TArray<UE::Editor::DataStorage::RowHandle> RefinedFolders;
+	TArray<FString> RefinedBadgeQueries;
+	bool bRefinedSearchesPaths = false;
+
 	// The rows of all the levels below the current folder, while a search lists them. Null otherwise
 	TSharedPtr<TedsContentBrowser::Private::FChangedRowsNode> AllLevelRows;
 
@@ -792,6 +823,25 @@ private:
 
 	// The query results nodes of all the levels, while a search lists them
 	TArray<TSharedPtr<TedsContentBrowser::Private::FAllLevelQueryResultsNode>> AllLevelQueryResults;
+
+	// For each folder above the rows which IsListedBelowCurrentFolders tested since the rows of all the levels changed: true if the
+	// folder lists its rows
+	mutable TMap<UE::Editor::DataStorage::RowHandle, bool> ListedFolders;
+
+	// The path of each folder above the rows which the search read, until a change of the content source can rename a folder. A search
+	// reads the path of each row, and the rows of a folder share its path. A folder which moves with no OnItemsChanged keeps its path
+	mutable TMap<UE::Editor::DataStorage::RowHandle, TOptional<FString>> SearchedFolderPaths;
+	mutable FRWLock SearchedFolderPathsLock;
+
+	// The root of the paths of SearchedFolderPaths
+	UE::Editor::DataStorage::RowHandle SearchedFolderPathsRoot = UE::Editor::DataStorage::InvalidRowHandle;
+
+	// The words of MaskedTextSearch which the path of each folder in SearchedFolderPaths matches
+	mutable TMap<UE::Editor::DataStorage::RowHandle, uint32> SearchedFolderWordMasks;
+	mutable const TedsContentBrowser::Private::FRowTextSearch* MaskedTextSearch = nullptr;
+
+	// True while the search reads SearchedFolderPaths on worker threads after CacheSearchedFolderPaths, which reads it with no lock
+	mutable std::atomic<bool> bAreSearchedFolderPathsFrozen = false;
 
 	// The rows above the name sort of ShownRows, which give the rows a new revision for a value changed in place
 	TSharedPtr<TedsContentBrowser::Private::FChangedRowsNode> ChangedRows;

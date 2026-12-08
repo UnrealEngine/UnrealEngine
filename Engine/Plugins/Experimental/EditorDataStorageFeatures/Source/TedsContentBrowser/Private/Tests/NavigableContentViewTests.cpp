@@ -21,6 +21,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Math/RandomStream.h"
 #include "ITedsTableViewer.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
@@ -33,6 +34,7 @@
 #include "QueryStack/AllLevelQueryResultsNode.h"
 #include "QueryStack/RowSearchNode.h"
 #include "Sidebar/SSidebar.h"
+#include "Settings/ContentBrowserSettings.h"
 #include "Sidebar/SSidebarContainer.h"
 #include "Widgets/ContentBrowserItemWidgetFactory.h"
 #include "Widgets/ContentSourceFavorites.h"
@@ -223,6 +225,11 @@ namespace TedsContentBrowser::Tests
 			Storage.RemoveRowMapping(RootDomain, FMapKey(RootKey));
 		}
 
+		RelationTypeHandle GetRelation() const
+		{
+			return Relation;
+		}
+
 		// Moves Row below Parent. Returns false if the relation cannot be made
 		bool MoveRow(RowHandle Row, RowHandle Parent)
 		{
@@ -337,6 +344,9 @@ BEGIN_DEFINE_SPEC(FNavigableContentViewSpec, "Editor.TedsContentBrowser.Navigabl
 
 	// The settings name of a test which saves view settings. AfterEach removes them
 	FName SavedSettingsName;
+
+	// The search of asset paths of the user, which the tests turn on, and AfterEach puts back
+	bool bUserIncludesAssetPaths = true;
 
 	// Returns the current folder of the view, the folder of its breadcrumb, or an invalid row while it has none
 	static UE::Editor::DataStorage::RowHandle GetCurrentRow(const SNavigableContentView& View)
@@ -535,6 +545,16 @@ BEGIN_DEFINE_SPEC(FNavigableContentViewSpec, "Editor.TedsContentBrowser.Navigabl
 
 	// Updates the query stack of the view until its search and its name sort end, as UpdateNode of TedsRowSortNodeTests.cpp updates a
 	// sort until it ends. The search and the sort run on worker threads over several updates
+	// Updates the shown rows once, so a search or a sort can still be running
+	void UpdateShownRowsOnce(const SNavigableContentView& View)
+	{
+		if (View.ShownRows)
+		{
+			UE::Editor::DataStorage::QueryStack::FExplicitUpdateExecutor Executor("NavigableContentViewTestExecutor", View.ShownRows.ToSharedRef());
+			Executor.Update();
+		}
+	}
+
 	void UpdateShownRows(const SNavigableContentView& View)
 	{
 		if (!View.ShownRows)
@@ -710,6 +730,9 @@ void FNavigableContentViewSpec::Define()
 		// A run which stopped before AfterEach can leave its favorites
 		RemoveFixtureFavorites(*Storage);
 		Fixture = MakeUnique<TedsContentBrowser::Tests::FContentViewFixture>(*Storage);
+		// The searches of the tests match the paths of the folders too
+		bUserIncludesAssetPaths = GetDefault<UContentBrowserSettings>()->GetIncludeAssetPaths();
+		GetMutableDefault<UContentBrowserSettings>()->SetIncludeAssetPaths(true);
 	});
 
 	AfterEach([this]()
@@ -717,6 +740,7 @@ void FNavigableContentViewSpec::Define()
 		// The favorites which the views of the test saved
 		RemoveFixtureFavorites(*Storage);
 		Fixture.Reset();
+		GetMutableDefault<UContentBrowserSettings>()->SetIncludeAssetPaths(bUserIncludesAssetPaths);
 		if (!SavedSettingsName.IsNone())
 		{
 			RemoveViewSettings(SavedSettingsName);
@@ -1271,6 +1295,109 @@ void FNavigableContentViewSpec::Define()
 			TestEqual(TEXT("The rows with the moved one"), GetShownRows(*View), TArray<RowHandle>({ Apple, Apricot }));
 		});
 
+		It("RefinesTheLastSearchWhenItsWordGetsLonger", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const RowHandle Apricot = Fixture->AddItem(TEXT("Apricot"), Fruits);
+			Fixture->AddItem(TEXT("Banana"), Fruits);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->SetSearchText(FText::FromString(TEXT("ap")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows of the first word"), GetShownRows(*View), TArray<RowHandle>({ Apple, Apricot }));
+
+			View->Search->SetSearchText(FText::FromString(TEXT("apr")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The search which refines the last one"), View->SearchChain.Num(), 2);
+			TestEqual(TEXT("The rows of the longer word"), GetShownRows(*View), TArray<RowHandle>({ Apricot }));
+
+			// A new row reaches the refined search through the last one
+			const RowHandle Apron = Fixture->AddItem(TEXT("Apron"), Fruits);
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The rows with the new one"), GetShownRows(*View), TArray<RowHandle>({ Apricot, Apron }));
+		});
+
+		It("RefinesTheLastSearchWithAnotherWord", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle RedApple = Fixture->AddItem(TEXT("Red_Apple"), Fruits);
+			Fixture->AddItem(TEXT("Red_Beet"), Fruits);
+			Fixture->AddItem(TEXT("Green_Apple"), Fruits);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->SetSearchText(FText::FromString(TEXT("red")));
+			UpdateShownRows(*View);
+			View->Search->SetSearchText(FText::FromString(TEXT("red apple")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The search which refines the last one"), View->SearchChain.Num(), 2);
+			TestEqual(TEXT("The rows of both words"), GetShownRows(*View), TArray<RowHandle>({ RedApple }));
+		});
+
+		It("SearchesAllTheRowsForAWiderTextOrAnOperator", [this]()
+		{
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const RowHandle Apricot = Fixture->AddItem(TEXT("Apricot"), Fruits);
+			const RowHandle Banana = Fixture->AddItem(TEXT("Banana"), Fruits);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->SetSearchText(FText::FromString(TEXT("apr")));
+			UpdateShownRows(*View);
+			View->Search->SetSearchText(FText::FromString(TEXT("ap")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("A wider text searches again"), View->SearchChain.Num(), 1);
+			TestEqual(TEXT("The rows of the wider text"), GetShownRows(*View), TArray<RowHandle>({ Apple, Apricot }));
+
+			View->Search->SetSearchText(FText::FromString(TEXT("ap OR banana")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("An operator searches again"), View->SearchChain.Num(), 1);
+			TestEqual(TEXT("The rows of either word"), GetShownRows(*View), TArray<RowHandle>({ Apple, Apricot, Banana }));
+		});
+
+		It("MatchesEachWordInTheNameOrInThePathOfTheFolder", [this]()
+		{
+			// A search of words reads the words of each folder once, which must match as the search of the whole path
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle RedApple = Fixture->AddItem(TEXT("Red_Apple"), Fruits);
+			const RowHandle Veggies = Fixture->AddFolder(TEXT("Veggies"), Fixture->Root);
+			const RowHandle Beet = Fixture->AddItem(TEXT("Red_Beet"), Veggies);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			const TArray<TPair<const TCHAR*, TArray<RowHandle>>> Cases = {
+				{ TEXT("fruits apple"), { RedApple } },
+				{ TEXT("apple fruits"), { RedApple } },
+				{ TEXT("red"), { RedApple, Beet } },
+				{ TEXT("veg red"), { Beet } },
+				{ TEXT("fruits beet"), {} },
+				{ TEXT("its/Red"), { RedApple } },
+				{ TEXT("RED APPLE"), { RedApple } } };
+			for (const TPair<const TCHAR*, TArray<RowHandle>>& Case : Cases)
+			{
+				View->Search->SetSearchText(FText::FromString(Case.Key));
+				UpdateShownRows(*View);
+				TestEqual(FString::Printf(TEXT("The rows of \"%s\""), Case.Key), GetShownRows(*View), Case.Value);
+			}
+		});
+
+		It("MatchesAsTheTextFilterForAnchorsNumbersAndTabs", [this]()
+		{
+			// The text filter reads "..." as an anchor, a number at the start of a word as a word of its own, and breaks at spaces only,
+			// so these are no plain words for the search of the words of the folders
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle AppleTree = Fixture->AddItem(TEXT("AppleTree"), Fruits);
+			Fixture->AddItem(TEXT("Tree_Apple"), Fruits);
+			const RowHandle Abc123 = Fixture->AddItem(TEXT("Abc_123"), Fruits);
+			Fixture->AddItem(TEXT("Red_Apple"), Fruits);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			const TArray<TPair<const TCHAR*, TArray<RowHandle>>> Cases = {
+				{ TEXT("apple..."), { AppleTree } },
+				{ TEXT("123abc"), { Abc123 } },
+				{ TEXT("red	apple"), {} } };
+			for (const TPair<const TCHAR*, TArray<RowHandle>>& Case : Cases)
+			{
+				View->Search->SetSearchText(FText::FromString(Case.Key));
+				UpdateShownRows(*View);
+				TestEqual(FString::Printf(TEXT("The rows of \"%s\""), Case.Key), GetShownRows(*View), Case.Value);
+			}
+		});
+
 		It("MatchesEveryWordInTheCurrentFolderOnly", [this]()
 		{
 			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
@@ -1369,11 +1496,136 @@ void FNavigableContentViewSpec::Define()
 			const RowHandle Pear = Fixture->AddItem(TEXT("Pear"), Fixture->Root);
 			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
 			UpdateShownRows(*View);
-			// A changed search shows the rows of the last one, not an empty list, until the new search and its sort end
+			// A changed search shows the rows of the last one, not an empty list, until the new search and its sort end. A search which
+			// reads its rows on worker threads can end in its first update
 			View->Search->SetSearchText(FText::FromString(TEXT("Pear")));
-			TestEqual(TEXT("The last rows while the search starts"), GetShownRows(*View), TArray<RowHandle>({ Apple, Pear }));
+			const TArray<RowHandle> StartRows = GetShownRows(*View);
+			TestTrue(TEXT("The last rows, or the rows of the ended search, while the search starts"),
+				StartRows == TArray<RowHandle>({ Apple, Pear }) || StartRows == TArray<RowHandle>({ Pear }));
 			UpdateShownRows(*View);
 			TestEqual(TEXT("The rows of the new search once it ends"), GetShownRows(*View), TArray<RowHandle>({ Pear }));
+		});
+
+		It("SearchesManyRowsOnWorkerThreadsWhileTheyChange", [this]()
+		{
+			// Enough rows for the search to read and test them on worker threads, which share the paths of the folders. Each round
+			// renames and moves rows, then the rows which the view shows must be those of a search from scratch
+			constexpr int32 NumFolders = 200;
+			constexpr int32 NumItemsPerFolder = 100;
+			TArray<RowHandle> Folders;
+			TArray<RowHandle> Items;
+			for (int32 FolderIndex = 0; FolderIndex < NumFolders; ++FolderIndex)
+			{
+				Folders.Add(Fixture->AddFolder(*FString::Printf(TEXT("Folder_%d"), FolderIndex), Fixture->Root));
+				for (int32 ItemIndex = 0; ItemIndex < NumItemsPerFolder; ++ItemIndex)
+				{
+					Items.Add(Fixture->AddItem(*FString::Printf(TEXT("Item_%d_%d"), FolderIndex, ItemIndex), Folders.Last()));
+				}
+			}
+			const TSharedRef<TedsContentBrowser::Tests::FFixtureContentSource> ContentSource = MakeShared<TedsContentBrowser::Tests::FFixtureContentSource>(*Storage);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView(EAssetViewType::Tile, NAME_None, ContentSource);
+			UpdateShownRows(*View);
+
+			auto Rename = [this](RowHandle Row, const FString& Label)
+			{
+				Storage->GetColumn<FTypedElementLabelColumn>(Row)->Label = Label;
+			};
+			// The items which the view shows, and those which match Matches by their name or the name of their folder
+			auto GetShownItems = [this, &View]()
+			{
+				TSet<RowHandle> Shown;
+				for (const RowHandle Row : GetShownRows(*View))
+				{
+					if (!Storage->HasColumns<FFolderTag>(Row))
+					{
+						Shown.Add(Row);
+					}
+				}
+				return Shown;
+			};
+			auto FindMatchingItems = [this, &Items](TFunctionRef<bool(const FString& Name, const FString& FolderName)> Matches)
+			{
+				TSet<RowHandle> Matching;
+				for (const RowHandle Item : Items)
+				{
+					const FString FolderName = Fixture->GetLabel(Storage->GetRelationObject(Fixture->GetRelation(), Item)).ToString();
+					if (Matches(Fixture->GetLabel(Item).ToString(), FolderName))
+					{
+						Matching.Add(Item);
+					}
+				}
+				return Matching;
+			};
+			auto MatchesZ = [](const TCHAR* Word)
+			{
+				return [Word](const FString& Name, const FString& FolderName)
+				{
+					return Name.Contains(Word) || FolderName.Contains(Word);
+				};
+			};
+
+			FRandomStream Random(1234);
+			auto ChangeRows = [&](int32 Round)
+			{
+				TArray<RowHandle> Changed;
+				for (int32 Index = 0; Index < 300; ++Index)
+				{
+					const RowHandle Item = Items[Random.RandHelper(Items.Num())];
+					const int32 Kind = Random.RandHelper(3);
+					Rename(Item, Kind == 0 ? FString::Printf(TEXT("zz_%d_%d"), Round, Index)
+						: Kind == 1 ? FString(TEXT("Apple"))
+						: FString::Printf(TEXT("Item_r%d_%d"), Round, Index));
+					Changed.Add(Item);
+				}
+				for (int32 Index = 0; Index < 20; ++Index)
+				{
+					const RowHandle Item = Items[Random.RandHelper(Items.Num())];
+					Fixture->MoveRow(Item, Folders[Random.RandHelper(Folders.Num())]);
+					Changed.Add(Item);
+				}
+				// A renamed folder changes the path of every row below it
+				for (int32 Index = 0; Index < 5; ++Index)
+				{
+					const RowHandle Folder = Folders[Random.RandHelper(Folders.Num())];
+					Rename(Folder, Random.RandHelper(2) == 0 ? FString::Printf(TEXT("Folder_zz_%d_%d"), Round, Index) : FString::Printf(TEXT("Folder_r%d_%d"), Round, Index));
+					Changed.Add(Folder);
+				}
+				ContentSource->OnItemsChanged().Broadcast(Changed);
+			};
+
+			for (int32 Round = 0; Round < 6; ++Round)
+			{
+				// A search, then one which refines it, then a badge alone, which tests the rows on worker threads too
+				// The rows change while the search of z and the badge can still run, and once the search of zz ends
+				View->Search->SetSearchText(FText::FromString(TEXT("z")));
+				UpdateShownRowsOnce(*View);
+				ChangeRows(Round * 3);
+				UpdateShownRows(*View);
+				const TSet<RowHandle> ShownZ = GetShownItems();
+				const TSet<RowHandle> MatchingZ = FindMatchingItems(MatchesZ(TEXT("z")));
+				TestEqual(FString::Printf(TEXT("Round %d: the shown rows of z which do not match"), Round), ShownZ.Difference(MatchingZ).Num(), 0);
+				TestEqual(FString::Printf(TEXT("Round %d: the matching rows of z which are not shown"), Round), MatchingZ.Difference(ShownZ).Num(), 0);
+
+				View->Search->SetSearchText(FText::FromString(TEXT("zz")));
+				UpdateShownRows(*View);
+				ChangeRows(Round * 3 + 1);
+				UpdateShownRows(*View);
+				const TSet<RowHandle> ShownZz = GetShownItems();
+				const TSet<RowHandle> MatchingZz = FindMatchingItems(MatchesZ(TEXT("zz")));
+				TestEqual(FString::Printf(TEXT("Round %d: the shown rows of zz which do not match"), Round), ShownZz.Difference(MatchingZz).Num(), 0);
+				TestEqual(FString::Printf(TEXT("Round %d: the matching rows of zz which are not shown"), Round), MatchingZz.Difference(ShownZz).Num(), 0);
+
+				View->Search->SetSearchText(FText::GetEmpty());
+				View->Search->AddSearchBadge(TEXT("food:Apple"));
+				UpdateShownRowsOnce(*View);
+				ChangeRows(Round * 3 + 2);
+				UpdateShownRows(*View);
+				const TSet<RowHandle> ShownApples = GetShownItems();
+				const TSet<RowHandle> Apples = FindMatchingItems([](const FString& Name, const FString&) { return Name.Equals(TEXT("Apple"), ESearchCase::IgnoreCase); });
+				TestEqual(FString::Printf(TEXT("Round %d: the shown rows of the badge which do not pass it"), Round), ShownApples.Difference(Apples).Num(), 0);
+				TestEqual(FString::Printf(TEXT("Round %d: the rows which pass the badge and are not shown"), Round), Apples.Difference(ShownApples).Num(), 0);
+				View->Search->RemoveSearchBadge(0);
+			}
 		});
 	});
 

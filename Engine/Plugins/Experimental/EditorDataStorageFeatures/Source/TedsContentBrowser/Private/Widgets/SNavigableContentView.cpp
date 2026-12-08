@@ -28,12 +28,15 @@
 #include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Algo/AllOf.h"
+#include "Async/ParallelFor.h"
 #include "Algo/AnyOf.h"
+#include "Algo/NoneOf.h"
 #include "Algo/Compare.h"
 #include "Algo/Reverse.h"
 #include "Algo/StableSort.h"
 #include "Containers/Ticker.h"
 #include "CoreGlobals.h"
+#include "Misc/ScopeRWLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Settings/ContentBrowserSettings.h"
 #include "Sidebar/SidebarDrawerConfig.h"
@@ -1111,6 +1114,101 @@ TArray<SNavigableContentView::FColumnText> SNavigableContentView::GetColumnTexts
 	return ColumnTexts;
 }
 
+TOptional<uint32> SNavigableContentView::FindSearchedFolderWordMask(UE::Editor::DataStorage::RowHandle Folder,
+	const TedsContentBrowser::Private::FRowTextSearch& TextSearch) const
+{
+	// The masks go with the search text which made them
+	const bool bIsFrozen = bAreSearchedFolderPathsFrozen;
+	if (bIsFrozen && MaskedTextSearch == &TextSearch)
+	{
+		if (const uint32* Known = SearchedFolderWordMasks.Find(Folder))
+		{
+			return *Known;
+		}
+	}
+	// The path of the folder, as GetSearchedItemPath gives it to a row below it. A row below no root gives no path, which no word matches
+	const TOptional<FString> FolderPath = FindSearchedFolderPath(Folder, 0);
+	if (!FolderPath.IsSet())
+	{
+		return {};
+	}
+	const uint32 Mask = TextSearch.FindPlainWords(FolderPath.GetValue());
+	if (!bIsFrozen)
+	{
+		FWriteScopeLock WriteLock(SearchedFolderPathsLock);
+		if (MaskedTextSearch != &TextSearch)
+		{
+			SearchedFolderWordMasks.Reset();
+			MaskedTextSearch = &TextSearch;
+		}
+		SearchedFolderWordMasks.Add(Folder, Mask);
+	}
+	return Mask;
+}
+
+FString SNavigableContentView::GetSearchedItemPath(UE::Editor::DataStorage::RowHandle Row, const FString& RowName) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!Hierarchy.IsSet())
+	{
+		return FString();
+	}
+	if (Row == RootLocation)
+	{
+		return TEXT("/");
+	}
+	// As GetItemPath: the names below RootLocation, which the folders above Row give once for all their rows
+	const RowHandle Parent = Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Row);
+	const TOptional<FString> FolderPath = FindSearchedFolderPath(Parent, 0);
+	return FolderPath.IsSet() ? FolderPath.GetValue() + TEXT('/') + RowName : FString();
+}
+
+TOptional<FString> SNavigableContentView::FindSearchedFolderPath(UE::Editor::DataStorage::RowHandle Folder, int32 Depth) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	// CacheSearchedFolderPaths added the folders of the rows which the workers read, and nothing writes until it runs again, so the
+	// workers read with no lock. A folder which it missed gets its path with no cache
+	const bool bIsFrozen = bAreSearchedFolderPathsFrozen;
+	if (bIsFrozen)
+	{
+		if (const TOptional<FString>* Known = SearchedFolderPaths.Find(Folder))
+		{
+			return *Known;
+		}
+	}
+	else
+	{
+		// The search reads the paths on worker threads too
+		FReadScopeLock ReadLock(SearchedFolderPathsLock);
+		if (const TOptional<FString>* Known = SearchedFolderPaths.Find(Folder))
+		{
+			return *Known;
+		}
+	}
+	TOptional<FString> Path;
+	if (Folder == RootLocation)
+	{
+		Path = FString();
+	}
+	// A folder above an item, such as a row inside an asset, gives no path, as GetItemPath
+	else if (Folder != InvalidRowHandle && Depth < TedsContentBrowser::Private::MaxPathDepth && IsNavigableRow(Folder))
+	{
+		const TOptional<FString> ParentPath = FindSearchedFolderPath(Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Folder), Depth + 1);
+		if (ParentPath.IsSet())
+		{
+			Path = ParentPath.GetValue() + TEXT('/') + GetItemName(Folder);
+		}
+	}
+	if (!bIsFrozen)
+	{
+		FWriteScopeLock WriteLock(SearchedFolderPathsLock);
+		SearchedFolderPaths.Add(Folder, Path);
+	}
+	return Path;
+}
+
 FString SNavigableContentView::GetItemPath(UE::Editor::DataStorage::RowHandle Row) const
 {
 	using namespace UE::Editor::DataStorage;
@@ -1425,27 +1523,44 @@ FReply SNavigableContentView::OnKeyDown(const FGeometry& MyGeometry, const FKeyE
 
 bool SNavigableContentView::IsListedBelowCurrentFolders(UE::Editor::DataStorage::RowHandle Row) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] IsListedBelowCurrentFolders");
 	using namespace UE::Editor::DataStorage;
 
-	const TArray<RowHandle> Path = Hierarchy.IsSet() && Storage->IsRowAssigned(Row) ? BuildPathFromRoot(Row) : TArray<RowHandle>();
-	// The user is in the current folders, so only the folders below the deepest current folder above the row can hide it. The first
-	// entry of Path is RootLocation, which lists the rows below it as a folder does
-	int32 FirstFolderBelow = 1;
-	for (int32 Index = Path.Num() - 2; Index > 0; --Index)
+	if (!Hierarchy.IsSet() || !Storage->IsRowAssigned(Row) || Row == RootLocation || Storage->HasColumns<FHideRowFromUITag>(Row))
 	{
-		if (CurrentFolders.Contains(Path[Index]))
+		return false;
+	}
+	// The user is in the current folders, so only the folders below the deepest current folder above the row can hide it. RootLocation
+	// lists the rows below it as a folder does. The rows of a folder share its result, which ListedFolders keeps
+	TArray<RowHandle, TInlineAllocator<16>> Folders;
+	bool bIsListed = false;
+	for (RowHandle Folder = Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Row);; Folder = Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Folder))
+	{
+		if (Folder == InvalidRowHandle || Folders.Num() >= TedsContentBrowser::Private::MaxPathDepth)
 		{
-			FirstFolderBelow = Index + 1;
+			bIsListed = false;
 			break;
 		}
-	}
-	return Path.Num() > FirstFolderBelow
-		&& !Storage->HasColumns<FHideRowFromUITag>(Row)
-		&& Algo::AllOf(MakeArrayView(Path).Slice(FirstFolderBelow, Path.Num() - 1 - FirstFolderBelow), [this](RowHandle Folder)
+		if (const bool* bKnown = ListedFolders.Find(Folder))
 		{
-			return IsNavigableRow(Folder) && !Storage->HasColumns<FHideRowFromUITag>(Folder);
-		});
+			bIsListed = *bKnown;
+			break;
+		}
+		if (Folder == RootLocation || CurrentFolders.Contains(Folder))
+		{
+			bIsListed = true;
+			ListedFolders.Add(Folder, true);
+			break;
+		}
+		Folders.Add(Folder);
+	}
+	// From the folder nearest the known one down to the parent of Row, each folder lists its rows if it is a shown navigable row
+	for (int32 Index = Folders.Num() - 1; Index >= 0; --Index)
+	{
+		const RowHandle Folder = Folders[Index];
+		bIsListed = bIsListed && IsNavigableRow(Folder) && !Storage->HasColumns<FHideRowFromUITag>(Folder);
+		ListedFolders.Add(Folder, bIsListed);
+	}
+	return bIsListed;
 }
 
 bool SNavigableContentView::IsListedInFolder(UE::Editor::DataStorage::RowHandle Row) const
@@ -1464,12 +1579,20 @@ bool SNavigableContentView::IsListedInFolder(UE::Editor::DataStorage::RowHandle 
 
 void SNavigableContentView::OnContentSourceItemsChanged(TConstArrayView<UE::Editor::DataStorage::RowHandle> ChangedItems)
 {
-	// The path of a row holds the names of the rows above it, so a renamed folder changes the path of each row below it, which a
-	// search text reads
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(ChangedItems.IsEmpty() ? TEXT("[TedsContentBrowser] OnContentSourceItemsChanged all") : TEXT("[TedsContentBrowser] OnContentSourceItemsChanged some"));
+	// The path of a row holds the names of the folders above it, so a renamed folder changes the path of each row below it, which a
+	// search text reads. A row inside an item gives no path, so a changed item, such as a new asset with rows inside it, changes no path
+	// and the search tests only the changed rows again, not the millions of rows of a search of all the levels
+	// A folder whose path or listing the search keeps changes them too, even with no child, or once it is no longer a folder
 	const bool bCanChangePaths = ChangedItems.IsEmpty()
 		|| (Hierarchy.IsSet() && Algo::AnyOf(ChangedItems, [this](UE::Editor::DataStorage::RowHandle Row)
 		{
-			return !GetChildRows(Row).IsEmpty();
+			if (IsNavigableRow(Row) && !GetChildRows(Row).IsEmpty())
+			{
+				return true;
+			}
+			FReadScopeLock ReadLock(SearchedFolderPathsLock);
+			return SearchedFolderPaths.Contains(Row) || ListedFolders.Contains(Row);
 		}));
 	// A row which the view does not show needs no sort, unless its name is in the paths of the shown rows. A change which shows a new
 	// row changes the rows of the filters, which sorts them again
@@ -1478,8 +1601,16 @@ void SNavigableContentView::OnContentSourceItemsChanged(TConstArrayView<UE::Edit
 		ChangedRows->MarkValuesChanged();
 	}
 	// A changed row can move below an item or a hidden folder with no change of the rows of all the levels
+	if (bCanChangePaths)
+	{
+		bAreSearchedFolderPathsFrozen = false;
+		SearchedFolderPaths.Reset();
+		SearchedFolderWordMasks.Reset();
+		MaskedTextSearch = nullptr;
+	}
 	if (AllLevelRows && (bCanChangePaths || TedsContentBrowser::Private::IsAnyRowChanged(ChangedItems, TConstArrayView<UE::Editor::DataStorage::RowHandle>(AllLevelRows->GetRows()))))
 	{
+		ListedFolders.Reset();
 		AllLevelRows->MarkValuesChanged();
 	}
 	// A changed row can pass ExcludedItems differently, or move to another parent, which keeps its table
@@ -1491,10 +1622,16 @@ void SNavigableContentView::OnContentSourceItemsChanged(TConstArrayView<UE::Edit
 	{
 		QueryResults->RequestRefresh();
 	}
-	// A changed value can show or hide a row in a search
-	if (SearchNode)
+	// A changed folder can list or hide the rows below it, which the search tests again
+	bAreSearchedFolderPathsFrozen = false;
+	if (bCanChangePaths)
 	{
-		SearchNode->RetestRows(bCanChangePaths ? TConstArrayView<UE::Editor::DataStorage::RowHandle>() : ChangedItems);
+		ListedFolders.Reset();
+	}
+	// A changed value can show or hide a row in a search, and in each earlier search which the search refines
+	for (const TSharedPtr<TedsContentBrowser::Private::FRowSearchNode>& ChainedSearch : SearchChain)
+	{
+		ChainedSearch->RetestRows(bCanChangePaths ? TConstArrayView<UE::Editor::DataStorage::RowHandle>() : ChangedItems);
 	}
 	// A content source can rename a favorite item or a folder above it in place, which changes its path with no change of the
 	// navigation tree, replace all its rows, such as with a compile, which gives the favorite of a missing row its row back, or give a
@@ -1555,6 +1692,26 @@ void SNavigableContentView::UpdateHighlightText()
 	}
 }
 
+namespace TedsContentBrowser::Private
+{
+	/**
+	 * Returns true if each row which matches NewText matches OldText too, so a search of NewText can test only the rows of OldText:
+	 * each word of OldText is in a word of NewText, as when a letter is typed at the end. A word matches as a part of the name or the
+	 * path, so a longer word matches fewer rows. A text with an operator, a quote, a key or a wildcard gives false
+	 */
+	static bool NarrowsSearchText(const FString& OldText, const FString& NewText)
+	{
+		TArray<FString> OldWords;
+		TArray<FString> NewWords;
+		return FRowTextSearch::SplitPlainWords(OldText, OldWords) && FRowTextSearch::SplitPlainWords(NewText, NewWords)
+			&& !OldText.Equals(NewText, ESearchCase::IgnoreCase)
+			&& Algo::AllOf(OldWords, [&NewWords](const FString& OldWord)
+			{
+				return Algo::AnyOf(NewWords, [&OldWord](const FString& NewWord) { return NewWord.Contains(OldWord, ESearchCase::IgnoreCase); });
+			});
+	}
+}
+
 TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView::AddQueryRowsNode(TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> Rows)
 {
 	// The row filters below test every row, so they test the rows again only when the queries of AllLevelQueryResults run, at most
@@ -1572,6 +1729,94 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 			return Hash;
 		});
 	return QueryRows.ToSharedRef();
+}
+
+bool SNavigableContentView::CanSearchTestColumns(const TedsContentBrowser::Private::FRowTextSearch& TextSearch) const
+{
+	for (const TPair<FName, TArray<TWeakObjectPtr<const UScriptStruct>>>& KeyColumns : ColumnTypesBySearchKey)
+	{
+		if (TextSearch.CanTestColumn(KeyColumns.Key))
+		{
+			return true;
+		}
+	}
+	return Hierarchy.IsSet() && TextSearch.CanTestColumn(TedsContentBrowser::Private::PathSearchKey);
+}
+
+void SNavigableContentView::CacheSearchedFolderPaths(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows,
+	const TedsContentBrowser::Private::FRowTextSearch* TextSearch) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	bAreSearchedFolderPathsFrozen = false;
+	// The parent of each row from TEDS on worker threads, which nothing writes meanwhile
+	TArray<RowHandle> Parents;
+	Parents.SetNumUninitialized(Rows.Num());
+	// The rows whose folder has no path or no word mask of TextSearch yet, which the game thread adds below
+	TBitArray<> IsFolderMissing(false, Rows.Num());
+	const bool bChecksFolders = Hierarchy.IsSet() && TextSearch && TextSearch->SearchesPaths();
+	const bool bUsesWordMasks = bChecksFolders && !TextSearch->GetPlainWords().IsEmpty() && MaskedTextSearch == TextSearch;
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] PrepareRows Parallel");
+	ParallelFor(TEXT("NavigableContentViewSearchRows"), Rows.Num(), 256,
+		[this, Rows, &Parents, &IsFolderMissing, bChecksFolders, bUsesWordMasks](int32 Index)
+	{
+		Parents[Index] = Hierarchy.IsSet() ? Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Rows[Index]) : InvalidRowHandle;
+		if (bChecksFolders && !(bUsesWordMasks ? SearchedFolderWordMasks.Contains(Parents[Index]) : SearchedFolderPaths.Contains(Parents[Index])))
+		{
+			IsFolderMissing[Index].AtomicSet(true);
+		}
+	});
+	if (!Hierarchy.IsSet() || !TextSearch || !TextSearch->SearchesPaths())
+	{
+		bAreSearchedFolderPathsFrozen = true;
+		return;
+	}
+	// Each missing folder once: the rows of a chunk share a few hundred folders, which the earlier chunks of the search mostly added
+	const bool bAddsWordMasks = !TextSearch->GetPlainWords().IsEmpty();
+	TSet<RowHandle> MissingFolders;
+	// The iterator keeps a reference to its bits, so they live outside the loop
+	const TBitArray<> FoldersToVisit = bUsesWordMasks || !bAddsWordMasks ? IsFolderMissing : TBitArray<>(true, Rows.Num());
+	for (TConstSetBitIterator<> It(FoldersToVisit); It; ++It)
+	{
+		MissingFolders.Add(Parents[It.GetIndex()]);
+	}
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("[TedsContentBrowser] PrepareRows Folders %d of %d masks=%d"),
+		MissingFolders.Num(), IsFolderMissing.CountSetBits(), bUsesWordMasks ? 1 : 0));
+	// The paths on the game thread, which mostly come from the earlier searches, then the words of each path on worker threads
+	TArray<RowHandle> FolderRows = MissingFolders.Array();
+	TArray<TOptional<FString>> FolderPaths;
+	FolderPaths.Reserve(FolderRows.Num());
+	for (const RowHandle Folder : FolderRows)
+	{
+		FolderPaths.Add(FindSearchedFolderPath(Folder, 0));
+	}
+	if (bAddsWordMasks)
+	{
+		TArray<uint32> Masks;
+		Masks.SetNumZeroed(FolderRows.Num());
+		ParallelFor(TEXT("NavigableContentViewSearchFolderWords"), FolderRows.Num(), 64, [&FolderPaths, &Masks, TextSearch](int32 Index)
+		{
+			if (FolderPaths[Index].IsSet())
+			{
+				Masks[Index] = TextSearch->FindPlainWords(FolderPaths[Index].GetValue());
+			}
+		});
+		if (MaskedTextSearch != TextSearch)
+		{
+			SearchedFolderWordMasks.Reset();
+			MaskedTextSearch = TextSearch;
+		}
+		for (int32 Index = 0; Index < FolderRows.Num(); ++Index)
+		{
+			// A folder below no root gives no path, which FindSearchedFolderWordMask gives with no mask
+			if (FolderPaths[Index].IsSet())
+			{
+				SearchedFolderWordMasks.Add(FolderRows[Index], Masks[Index]);
+			}
+		}
+	}
+	// The search reads the paths of these rows on worker threads with no lock, until the next change of SearchedFolderPaths
+	bAreSearchedFolderPathsFrozen = true;
 }
 
 TSharedPtr<const TedsContentBrowser::Private::FRowTextSearch> SNavigableContentView::MakeTextSearch() const
@@ -1593,7 +1838,21 @@ TedsContentBrowser::Private::FRowSearchText SNavigableContentView::ReadRowSearch
 	RowText.Name = GetItemName(Row);
 	if (TextSearch.SearchesPaths())
 	{
-		RowText.Path = GetItemPath(Row);
+		// The rows of a folder share the words which its path matches, so a search of words reads no path for each row
+		TOptional<uint32> FolderWordMask;
+		if (!TextSearch.GetPlainWords().IsEmpty() && Hierarchy.IsSet() && Row != RootLocation)
+		{
+			const UE::Editor::DataStorage::RowHandle Parent = Storage->GetRelationObject(Hierarchy->NavigationHierarchy, Row);
+			FolderWordMask = FindSearchedFolderWordMask(Parent, TextSearch);
+		}
+		if (FolderWordMask.IsSet())
+		{
+			RowText.FolderWordMask = FolderWordMask;
+		}
+		else
+		{
+			RowText.Path = GetSearchedItemPath(Row, RowText.Name);
+		}
 	}
 	for (const TPair<FName, TArray<TWeakObjectPtr<const UScriptStruct>>>& KeyColumns : ColumnTypesBySearchKey)
 	{
@@ -1617,14 +1876,17 @@ TedsContentBrowser::Private::FRowSearchText SNavigableContentView::ReadRowSearch
 		&& TextSearch.CanTestColumn(TedsContentBrowser::Private::PathSearchKey);
 	if (bTestsViewPath)
 	{
-		RowText.ColumnTexts.Emplace(TedsContentBrowser::Private::PathSearchKey, TextSearch.SearchesPaths() ? RowText.Path : GetItemPath(Row));
+		RowText.ColumnTexts.Emplace(TedsContentBrowser::Private::PathSearchKey, TextSearch.SearchesPaths() ? RowText.Path : GetSearchedItemPath(Row, RowText.Name));
 	}
 	return RowText;
 }
 
 bool SNavigableContentView::IsSearching() const
 {
-	return SearchNode && SearchNode->IsSearching();
+	return Algo::AnyOf(SearchChain, [](const TSharedPtr<TedsContentBrowser::Private::FRowSearchNode>& ChainedSearch)
+	{
+		return ChainedSearch->IsSearching();
+	});
 }
 
 bool SNavigableContentView::IsSearchingOrSorting() const
@@ -1634,7 +1896,13 @@ bool SNavigableContentView::IsSearchingOrSorting() const
 
 TOptional<float> SNavigableContentView::GetSearchProgress() const
 {
-	return SearchNode ? SearchNode->GetProgress() : 1.f;
+	// A search which refines another ends after it
+	float Progress = SearchNode ? SearchNode->GetProgress() : 1.f;
+	for (const TSharedPtr<TedsContentBrowser::Private::FRowSearchNode>& ChainedSearch : SearchChain)
+	{
+		Progress = FMath::Min(Progress, ChainedSearch->GetProgress());
+	}
+	return Progress;
 }
 
 TArray<UE::Editor::DataStorage::RowHandle> SNavigableContentView::GetSelectedAndPendingRows() const
@@ -1663,9 +1931,10 @@ void SNavigableContentView::UpdateShownRowsKeepingSelection(bool bHoldsLastRows)
 	if (bHoldsLastRows && LastRows && !LastRows->GetRows().IsEmpty())
 	{
 		ShownRows = MakeShared<TedsContentBrowser::Private::FHeldRowsNode>(ShownRows, LastRows->GetRows(),
-			[Searching = SearchNode, Sorting = NameSortNode]()
+			[WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), Sorting = NameSortNode]()
 			{
-				return (Searching && Searching->IsSearching()) || (Sorting && Sorting->IsSorting());
+				const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
+				return (PinnedView && PinnedView->IsSearching()) || (Sorting && Sorting->IsSorting());
 			});
 	}
 	TableViewer->SetQueryStack(ShownRows);
@@ -1981,12 +2250,29 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] MakeTableViewerQueryStack");
 	using namespace UE::Editor::DataStorage;
 
+	// The last search, which a narrower search refines
+	const TSharedPtr<TedsContentBrowser::Private::FRowSearchNode> LastSearchNode = SearchNode;
+	const TSharedPtr<TedsContentBrowser::Private::FChangedRowsNode> LastQueryRows = QueryRows;
+	TArray<TSharedPtr<TedsContentBrowser::Private::FAllLevelQueryResultsNode>> LastAllLevelQueryResults = MoveTemp(AllLevelQueryResults);
+	TArray<TSharedPtr<TedsContentBrowser::Private::FRowSearchNode>> LastSearchChain = MoveTemp(SearchChain);
 	NameSortNode.Reset();
 	SearchNode.Reset();
+	SearchChain.Reset();
 	AllLevelRows.Reset();
 	QueryRows.Reset();
 	AllLevelQueryResults.Reset();
 	ChangedRows.Reset();
+	ListedFolders.Reset();
+	// The paths of the folders stay for the next searches, below the same root: a project has hundreds of thousands of folders. The
+	// masks go with the words of a search
+	bAreSearchedFolderPathsFrozen = false;
+	if (SearchedFolderPathsRoot != RootLocation)
+	{
+		SearchedFolderPaths.Reset();
+		SearchedFolderPathsRoot = RootLocation;
+	}
+	SearchedFolderWordMasks.Reset();
+	MaskedTextSearch = nullptr;
 	// A relation condition with InvalidRowHandle matches every row, so the view shows no row with no current folder, such as while the
 	// root is not mapped
 	if (Hierarchy.IsSet() && CurrentFolders.IsEmpty())
@@ -2057,11 +2343,91 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 		// Unique, because a search in a folder and in a folder inside it finds the rows of the inner folder twice
 		Rows = MakeShared<QueryStack::FRowMergeNode>(FolderRows, QueryStack::FRowMergeNode::EMergeApproach::Unique);
 	}
-	if (bListsAllLevels)
+	// The search keeps the result of each row while the row stays in the rows above it, so it tests only new rows, and the rows which
+	// OnContentSourceItemsChanged names
+	auto AddSearchNode = [this, &TextSearch, &BadgeFilters](TSharedRef<QueryStack::IRowNode>& InOutRows)
+	{
+		TFunction<bool(RowHandle)> PassesBadges;
+		if (BadgeFilters.HasRowFilters())
+		{
+			PassesBadges = [BadgeFilters = MoveTemp(BadgeFilters)](RowHandle Row)
+			{
+				return BadgeFilters.PassesFilters(Row);
+			};
+		}
+		TFunction<TedsContentBrowser::Private::FRowSearchText(RowHandle)> ReadSearchedText;
+		if (TextSearch)
+		{
+			// The search node calls it on the game thread, in the updates of the table viewer of this view
+			ReadSearchedText = [WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), TextSearch](RowHandle Row)
+			{
+				const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
+				return PinnedView ? PinnedView->ReadRowSearchText(Row, *TextSearch) : TedsContentBrowser::Private::FRowSearchText();
+			};
+		}
+		SearchNode = MakeShared<TedsContentBrowser::Private::FRowSearchNode>(InOutRows, *Storage, TextSearch, MoveTemp(ReadSearchedText), MoveTemp(PassesBadges));
+		SearchChain.Add(SearchNode);
+		// The name and the path only read TEDS once the paths of the folders are cached. The text of a column can come from a cell
+		// constructor which keeps caches, so a search which tests a column reads on the game thread. The searchers of the name column,
+		// which GetItemName calls on worker threads, must only read TEDS
+		const bool bReadsTextInParallel = TextSearch && !CanSearchTestColumns(*TextSearch);
+		if (bReadsTextInParallel)
+		{
+			SearchNode->ReadRowTextInParallel([WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), TextSearch](TConstArrayView<RowHandle> SearchedRows)
+			{
+				if (const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin(); PinnedView && TextSearch)
+				{
+					PinnedView->CacheSearchedFolderPaths(SearchedRows, TextSearch.Get());
+				}
+			});
+		}
+		InOutRows = SearchNode.ToSharedRef();
+	};
+	const bool bHasSearch = TextSearch || BadgeFilters.HasRowFilters();
+	// A search which narrows the last one, as for each letter typed at the end, tests only the rows of the last search, whose node
+	// stays above it with its query and its badges, and keeps following their changes
+	const FString FilteringSearchText = Search->GetFilteringSearchText();
+	const TArray<FString> BadgeQueries = Search->GetSearchBadgeQueries();
+	const bool bSearchesPaths = TextSearch && TextSearch->SearchesPaths();
+	const bool bRefinesLastSearch = bListsAllLevels && TextSearch && LastSearchNode && LastQueryRows
+		&& RefinedFolders == CurrentFolders && RefinedBadgeQueries == BadgeQueries && bRefinedSearchesPaths == bSearchesPaths
+		&& TedsContentBrowser::Private::NarrowsSearchText(RefinedSearchText, FilteringSearchText);
+	RefinedSearchText = bListsAllLevels && bHasSearch ? FilteringSearchText : FString();
+	RefinedFolders = CurrentFolders;
+	RefinedBadgeQueries = BadgeQueries;
+	bRefinedSearchesPaths = bSearchesPaths;
+	if (bRefinesLastSearch)
+	{
+		QueryRows = LastQueryRows;
+		AllLevelQueryResults = MoveTemp(LastAllLevelQueryResults);
+		SearchChain = MoveTemp(LastSearchChain);
+		Rows = LastSearchNode.ToSharedRef();
+		BadgeFilters = TedsContentBrowser::Private::FSearchBadgeFilters();
+		AddSearchNode(Rows);
+	}
+	else if (bListsAllLevels)
 	{
 		Rows = AddQueryRowsNode(Rows);
+		// The rows of all the levels can be every row of the content source, and a search keeps few of them, so the row filters below
+		// test only the rows of the search. Each filter tests one row at a time, so the order gives the same rows
+		if (bHasSearch)
+		{
+			AddSearchNode(Rows);
+		}
 	}
-	if (ExcludedItems)
+	// The rows of a search of all the levels can be millions, which each publish of the search gives again, so the search tests the
+	// matched rows with the costly filters once, and keeps their results. The filters of the columns of a row stay after the search:
+	// they are cheap, and see a new tag, which no event names. A search which refines another gets the rows which the other tested
+	const bool bFiltersInSearch = bListsAllLevels && bHasSearch;
+	if (bFiltersInSearch && !bRefinesLastSearch && SearchNode)
+	{
+		SearchNode->SetPostTest([WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), ExcludedItems = ExcludedItems](RowHandle Row)
+		{
+			const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
+			return PinnedView && (!ExcludedItems || !ExcludedItems(Row)) && PinnedView->IsListedBelowCurrentFolders(Row);
+		});
+	}
+	if (ExcludedItems && !bFiltersInSearch)
 	{
 		Rows = MakeShared<QueryStack::FRowFilterNode>(Storage,
 			Rows,
@@ -2087,13 +2453,15 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 				return !PinnedView || !PinnedView->IsNavigableRow(Context.GetCurrentRow());
 			});
 	}
-	if (bListsAllLevels)
+	if (bListsAllLevels && !bFiltersInSearch)
 	{
 		// The rows of all the levels also hold the rows inside an item and the rows of a hidden folder, which no folder of the view
-		// lists. The query gives its rows a new revision on each update, so the filter walks the path of each row only when the rows
-		// change, or when OnContentSourceItemsChanged names a row which can move a row below an item or a hidden folder. The filters
-		// above test only the row itself, so they run on each update
-		AllLevelRows = MakeShared<TedsContentBrowser::Private::FChangedRowsNode>(Rows, FSimpleDelegate());
+		// lists. The filter walks the paths only when the rows change, or when OnContentSourceItemsChanged names a row which can move a
+		// row below an item or a hidden folder. It keeps the result of each folder for the rows below it until then
+		AllLevelRows = MakeShared<TedsContentBrowser::Private::FChangedRowsNode>(Rows, FSimpleDelegate::CreateSPLambda(this, [this]()
+		{
+			ListedFolders.Reset();
+		}));
 		Rows = MakeShared<QueryStack::FRowFilterNode>(Storage,
 			AllLevelRows.ToSharedRef(),
 			[WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this))](Queries::TConstQueryContext<Queries::CurrentRowInfo> Context)
@@ -2102,31 +2470,10 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 				return !PinnedView || PinnedView->IsListedBelowCurrentFolders(Context.GetCurrentRow());
 			});
 	}
-	if (TextSearch || BadgeFilters.HasRowFilters())
+	if (bHasSearch && !bListsAllLevels)
 	{
-		// The search keeps the result of each row while the row stays in the rows above it, so it tests only new rows, and the rows
-		// which OnContentSourceItemsChanged names
 		Rows = MakeShared<TedsContentBrowser::Private::FChangedRowsNode>(Rows, FSimpleDelegate());
-		TFunction<bool(RowHandle)> PassesBadges;
-		if (BadgeFilters.HasRowFilters())
-		{
-			PassesBadges = [BadgeFilters = MoveTemp(BadgeFilters)](RowHandle Row)
-			{
-				return BadgeFilters.PassesFilters(Row);
-			};
-		}
-		TFunction<TedsContentBrowser::Private::FRowSearchText(RowHandle)> ReadSearchedText;
-		if (TextSearch)
-		{
-			// The search node calls it on the game thread, in the updates of the table viewer of this view
-			ReadSearchedText = [WeakView = TWeakPtr<SNavigableContentView>(SharedThis(this)), TextSearch](RowHandle Row)
-			{
-				const TSharedPtr<SNavigableContentView> PinnedView = WeakView.Pin();
-				return PinnedView ? PinnedView->ReadRowSearchText(Row, *TextSearch) : TedsContentBrowser::Private::FRowSearchText();
-			};
-		}
-		SearchNode = MakeShared<TedsContentBrowser::Private::FRowSearchNode>(Rows, *Storage, TextSearch, MoveTemp(ReadSearchedText), MoveTemp(PassesBadges));
-		Rows = SearchNode.ToSharedRef();
+		AddSearchNode(Rows);
 	}
 	// The query gives its rows a new revision on each update, and a new revision starts the sort again, so a sort which takes more
 	// than one update would never end. The sort runs again only when the rows change, or when OnContentSourceItemsChanged names a

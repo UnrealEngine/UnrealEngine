@@ -3,6 +3,7 @@
 #include "QueryStack/RowSearchNode.h"
 
 #include "Algo/AnyOf.h"
+#include "Algo/NoneOf.h"
 #include "Async/ParallelFor.h"
 #include "ContentSources/IContentSource.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -127,10 +128,52 @@ namespace TedsContentBrowser::Private
 		, SearchText(InSearchText)
 		, bSearchesPaths(bInSearchesPaths)
 	{
+		// A word is a part of the name or of the path, so a search of words only splits between the folders and the name
+		if (!SplitPlainWords(InSearchText, PlainWords) || PlainWords.Num() > 32)
+		{
+			PlainWords.Reset();
+		}
+	}
+
+	bool FRowTextSearch::SplitPlainWords(const FString& Text, TArray<FString>& OutWords)
+	{
+		// The filter breaks the text at spaces only, reads a number at the start of a word as a token, and "..." as an anchor
+		Text.ParseIntoArray(OutWords, TEXT(" "));
+		return !OutWords.IsEmpty() && Algo::NoneOf(OutWords, [](const FString& Word)
+		{
+			return Word.Equals(TEXT("AND"), ESearchCase::IgnoreCase) || Word.Equals(TEXT("OR"), ESearchCase::IgnoreCase)
+				|| Word.Equals(TEXT("NOT"), ESearchCase::IgnoreCase) || Word.StartsWith(TEXT("-")) || Word.StartsWith(TEXT("+"))
+				|| Word.StartsWith(TEXT("!")) || Word.Contains(TEXT("...")) || FChar::IsDigit(Word[0]) || Word[0] == TEXT('.') || Word[0] == TEXT(',')
+				|| Algo::AnyOf(Word, [](TCHAR Char) { return FChar::IsWhitespace(Char) || FCString::Strchr(TEXT("\"'()=:<>|&*?/"), Char) != nullptr; });
+		});
+	}
+
+	TConstArrayView<FString> FRowTextSearch::GetPlainWords() const
+	{
+		return PlainWords;
+	}
+
+	uint32 FRowTextSearch::FindPlainWords(FStringView Text) const
+	{
+		uint32 Mask = 0;
+		for (int32 Index = 0; Index < PlainWords.Num(); ++Index)
+		{
+			if (UE::String::FindFirst(Text, PlainWords[Index], ESearchCase::IgnoreCase) != INDEX_NONE)
+			{
+				Mask |= 1u << Index;
+			}
+		}
+		return Mask;
 	}
 
 	bool FRowTextSearch::Matches(const FRowSearchText& RowText) const
 	{
+		// The folders matched some words, and the name must match the others
+		if (RowText.FolderWordMask.IsSet())
+		{
+			const uint32 AllWords = PlainWords.Num() == 32 ? ~0u : (1u << PlainWords.Num()) - 1;
+			return (RowText.FolderWordMask.GetValue() | FindPlainWords(RowText.Name)) == AllWords;
+		}
 		// TestTextFilter only reads the evaluator, so the threads of a search share one, as the text filter tasks of SAssetView do
 		return Evaluator->TestTextFilter(FRowSearchContext(RowText, bSearchesPaths));
 	}
@@ -167,6 +210,9 @@ namespace TedsContentBrowser::Private
 
 	void FRowSearchNode::RetestRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> ChangedItems)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] FRowSearchNode::RetestRows");
+		// A retested row comes back after the rows of the parent, so the rows are published in the order of the parent again
+		bPublishesByAppending = false;
 		// Removes the tested rows, so QueuedRows holds only rows which wait
 		QueuedRows.RemoveAt(0, NextQueuedRow);
 		NextQueuedRow = 0;
@@ -179,6 +225,8 @@ namespace TedsContentBrowser::Private
 			{
 				RowsToRetest.Add(Row);
 				QueueRow(Row);
+				// The filters after the search can hide the row for the change, with no change of its result here
+				++UnpublishedChangeCount;
 			}
 		};
 		if (ChangedItems.IsEmpty())
@@ -195,6 +243,100 @@ namespace TedsContentBrowser::Private
 				Retest(Row);
 			}
 		}
+	}
+
+	void FRowSearchNode::ReadRowTextInParallel(TFunction<void(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)> InPrepareRows)
+	{
+		PrepareRows = MoveTemp(InPrepareRows);
+	}
+
+	int32 FRowSearchNode::TestQueuedRowsInParallel(double EndSeconds)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] FRowSearchNode::TestQueuedRowsInParallel");
+		// The rows of one ParallelFor: enough to spread over all the workers, few enough to end close to EndSeconds
+		constexpr int32 ChunkSize = 64 * 1024;
+
+		int32 ChangeCount = 0;
+		TArray<UE::Editor::DataStorage::RowHandle> Chunk;
+		Chunk.Reserve(ChunkSize);
+		while (NextQueuedRow < QueuedRows.Num() && FPlatformTime::Seconds() < EndSeconds)
+		{
+			Chunk.Reset();
+			TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] SearchChunk");
+			// With no retest and no pending task, the rows of the chunk are the next queued rows, which the workers check
+			const bool bTakesQueuedRows = QueuedRowSet.IsEmpty() && RowsToRetest.IsEmpty() && PendingTestIds.IsEmpty()
+				&& !RowTest;
+			if (bTakesQueuedRows)
+			{
+				const int32 NumRows = FMath::Min(ChunkSize, QueuedRows.Num() - NextQueuedRow);
+				Chunk.Append(MakeArrayView(QueuedRows).Slice(NextQueuedRow, NumRows));
+				NextQueuedRow += NumRows;
+			}
+			// A row test can reject most rows, which add none to the chunk, so the time is checked as the rows go too
+			while (!bTakesQueuedRows && NextQueuedRow < QueuedRows.Num() && Chunk.Num() < ChunkSize
+				&& (NextQueuedRow % 1024 != 0 || FPlatformTime::Seconds() < EndSeconds))
+			{
+				const UE::Editor::DataStorage::RowHandle Row = QueuedRows[NextQueuedRow];
+				++NextQueuedRow;
+				// These are usually empty during a search of all the rows, so the hash of each row is skipped
+				if (!QueuedRowSet.IsEmpty())
+				{
+					QueuedRowSet.Remove(Row);
+				}
+				if (!RowsToRetest.IsEmpty())
+				{
+					RowsToRetest.Remove(Row);
+				}
+				// The result replaces the pending task of the row, which tested an older text
+				if (!PendingTestIds.IsEmpty())
+				{
+					PendingTestIds.Remove(Row);
+				}
+				if (!Storage.IsRowAvailable(Row) || (RowTest && !RowTest(Row)))
+				{
+					ChangeCount += SetResult(Row, false) ? 1 : 0;
+					continue;
+				}
+				Chunk.Add(Row);
+			}
+			if (Chunk.IsEmpty())
+			{
+				continue;
+			}
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] PrepareRows");
+				PrepareRows(Chunk);
+			}
+			TBitArray<> Passes(false, Chunk.Num());
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] ReadAndTestChunk");
+				ParallelFor(TEXT("NavigableContentViewSearchRead"), Chunk.Num(), MinRowsPerThread, [this, &Chunk, &Passes](int32 Index)
+				{
+					const UE::Editor::DataStorage::RowHandle Row = Chunk[Index];
+					if (Storage.IsRowAvailable(Row) && TextSearch->Matches(ReadRowText(Row)))
+					{
+						Passes[Index].AtomicSet(true);
+					}
+				});
+			}
+			TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] ApplyChunkResults");
+			for (int32 Index = 0; Index < Chunk.Num(); ++Index)
+			{
+				const UE::Editor::DataStorage::RowHandle Row = Chunk[Index];
+				ChangeCount += SetResult(Row, Passes[Index] && (!PostTest || PostTest(Row))) ? 1 : 0;
+			}
+		}
+		if (NextQueuedRow == QueuedRows.Num())
+		{
+			QueuedRows.Reset();
+			NextQueuedRow = 0;
+		}
+		return ChangeCount;
+	}
+
+	void FRowSearchNode::SetPostTest(TFunction<bool(UE::Editor::DataStorage::RowHandle Row)> InPostTest)
+	{
+		PostTest = MoveTemp(InPostTest);
 	}
 
 	bool FRowSearchNode::IsSearching() const
@@ -236,21 +378,46 @@ namespace TedsContentBrowser::Private
 	void FRowSearchNode::Update(FTimespan AllottedTime)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] FRowSearchNode::Update");
-		const double UpdateSeconds = AllottedTime == UnlimitedTime ? MaxUpdateSeconds : AllottedTime.GetTotalSeconds();
+		const bool bTestsInParallel = PrepareRows && TextSearch;
+		const double UpdateSeconds = AllottedTime != UnlimitedTime ? AllottedTime.GetTotalSeconds()
+			: bTestsInParallel ? MaxParallelUpdateSeconds : MaxUpdateSeconds;
 		const double EndSeconds = FPlatformTime::Seconds() + UpdateSeconds;
 		bool bParentRowsChanged = false;
 		if (Parent->GetRevision() != ParentRevision)
 		{
 			ParentRevision = Parent->GetRevision();
-			QueueParentRows();
-			bParentRowsChanged = true;
+			// A parent can give the same rows a new revision, such as the rows of all the levels for a change of a table of their query.
+			// Queuing the rows walks each row of the parent, which can be millions, so the same rows keep their results and queue. The
+			// revision still changes, so the filters below see a new tag of a row
+			const UE::Editor::DataStorage::FRowHandleArrayView ParentRows = Parent->GetRows();
+			const UE::Editor::DataStorage::FRowHandleArrayView LastRows = LastParentRows.GetRows();
+			const bool bAreRowsIdentical = Revision != UninitializedRevisionId
+				&& ParentRows.Num() == LastRows.Num()
+				&& FMemory::Memcmp(ParentRows.GetData(), LastRows.GetData(), ParentRows.Num() * sizeof(UE::Editor::DataStorage::RowHandle)) == 0;
+			if (!bAreRowsIdentical)
+			{
+				LastParentRows = UE::Editor::DataStorage::FRowHandleArray(ParentRows);
+				QueueParentRows();
+				bParentRowsChanged = true;
+			}
+			else
+			{
+				++Revision;
+			}
 		}
 		UnpublishedChangeCount += MergeFinishedBatches();
-		UnpublishedChangeCount += TestQueuedRows(EndSeconds);
+		UnpublishedChangeCount += bTestsInParallel ? TestQueuedRowsInParallel(EndSeconds) : TestQueuedRows(EndSeconds);
 		// During a search, publishes each time the unpublished changes reach the number of shown rows, so the walks of the parent rows
 		// and the restarts of the sorts below stay few
+		// A publish restarts the filters and the sort after the search, which can take a second for millions of rows, so a search
+		// publishes at most every MinPublishIntervalSeconds until it ends
+		const bool bIsSearching = IsSearching();
+		// Past MaxPublishedRowsWhileSearching, the sort after the search, which starts again for each publish, would sort millions of rows
+		// many times, so the rest comes at the end
 		const bool bHasEnoughChanges = UnpublishedChangeCount > 0
-			&& (!IsSearching() || UnpublishedChangeCount >= FMath::Max(Rows.Num(), 1));
+			&& (!bIsSearching || (UnpublishedChangeCount >= FMath::Max(Rows.Num(), 1)
+				&& NumPassedRows < MaxPublishedRowsWhileSearching
+				&& FPlatformTime::Seconds() - LastPublishSeconds >= MinPublishIntervalSeconds));
 		if (bParentRowsChanged || bHasEnoughChanges)
 		{
 			PublishRows();
@@ -261,6 +428,10 @@ namespace TedsContentBrowser::Private
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] FRowSearchNode::QueueParentRows");
 		const UE::Editor::DataStorage::FRowHandleArrayView ParentRows = Parent->GetRows();
+		// With no result yet, the rows are tested in the order of the parent, so each row which passes goes after the rows before it
+		bPublishesByAppending = Results.IsEmpty() && PendingTestIds.IsEmpty();
+		bClearsRowsOnAppend = bPublishesByAppending;
+		AppendedRows.Reset();
 		TMap<UE::Editor::DataStorage::RowHandle, bool> ParentResults;
 		ParentResults.Reserve(ParentRows.Num());
 		TSet<UE::Editor::DataStorage::RowHandle> ParentRowsToRetest;
@@ -286,12 +457,19 @@ namespace TedsContentBrowser::Private
 			{
 				ParentPendingTestIds.Add(Row, *PendingTestId);
 			}
+			// The rows of the parent are unique, so they skip QueuedRowSet, which can hold millions. A row which RetestRows queues
+			// again while it waits is tested twice
 			if ((!Result && !PendingTestId) || bIsRetested)
 			{
-				QueueRow(Row);
+				QueuedRows.Add(Row);
 			}
 		}
 		Results = MoveTemp(ParentResults);
+		NumPassedRows = 0;
+		for (const TPair<UE::Editor::DataStorage::RowHandle, bool>& Result : Results)
+		{
+			NumPassedRows += Result.Value ? 1 : 0;
+		}
 		RowsToRetest = MoveTemp(ParentRowsToRetest);
 		PendingTestIds = MoveTemp(ParentPendingTestIds);
 	}
@@ -330,7 +508,12 @@ namespace TedsContentBrowser::Private
 			RowsToRetest.Remove(Row);
 			// A row can be gone or fail RowTest by now, such as after a compile. Its result replaces the pending task, which tested an
 			// older text
-			if (!Storage.IsRowAvailable(Row) || (RowTest && !RowTest(Row)))
+			bool bPassesRowTest = true;
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] RowTest");
+				bPassesRowTest = Storage.IsRowAvailable(Row) && (!RowTest || RowTest(Row));
+			}
+			if (!bPassesRowTest)
 			{
 				PendingTestIds.Remove(Row);
 				ChangeCount += SetResult(Row, false) ? 1 : 0;
@@ -339,7 +522,7 @@ namespace TedsContentBrowser::Private
 			if (!TextSearch)
 			{
 				PendingTestIds.Remove(Row);
-				ChangeCount += SetResult(Row, true) ? 1 : 0;
+				ChangeCount += SetResult(Row, !PostTest || PostTest(Row)) ? 1 : 0;
 				continue;
 			}
 			// The worker threads read only the copy, as TEDS can move the columns of a row between two frames
@@ -347,6 +530,7 @@ namespace TedsContentBrowser::Private
 			PendingTestIds.Add(Row, LastTestId);
 			BatchRows.Add(Row);
 			BatchTestIds.Add(LastTestId);
+			TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TedsContentBrowser] ReadRowText");
 			BatchTexts.Add(ReadRowText(Row));
 		}
 		if (NextQueuedRow == QueuedRows.Num())
@@ -392,7 +576,7 @@ namespace TedsContentBrowser::Private
 				if (const uint32* TestId = PendingTestIds.Find(Row); TestId && *TestId == Batch.TestIds[Index])
 				{
 					PendingTestIds.Remove(Row);
-					ChangeCount += SetResult(Row, Passes[Index]) ? 1 : 0;
+					ChangeCount += SetResult(Row, Passes[Index] && (!PostTest || PostTest(Row))) ? 1 : 0;
 				}
 			}
 			++FinishedCount;
@@ -403,9 +587,22 @@ namespace TedsContentBrowser::Private
 
 	bool FRowSearchNode::SetResult(UE::Editor::DataStorage::RowHandle Row, bool bPasses)
 	{
-		const bool* Result = Results.Find(Row);
-		const bool bWasShown = Result && *Result;
-		Results.Add(Row, bPasses);
+		// One hash of the row, as a search sets the result of millions of rows. A new row was not shown
+		bool& Result = Results.FindOrAdd(Row, false);
+		const bool bWasShown = Result;
+		Result = bPasses;
+		NumPassedRows += (bPasses ? 1 : 0) - (bWasShown ? 1 : 0);
+		if (bPublishesByAppending)
+		{
+			if (bPasses && !bWasShown)
+			{
+				AppendedRows.Add(Row);
+			}
+			else if (bWasShown && !bPasses)
+			{
+				bPublishesByAppending = false;
+			}
+		}
 		return bWasShown != bPasses;
 	}
 
@@ -416,6 +613,27 @@ namespace TedsContentBrowser::Private
 		const UE::Editor::DataStorage::FRowHandleArray::EFlags AddFlags = ParentRows.IsUnique()
 			? UE::Editor::DataStorage::FRowHandleArray::EFlags::IsUnique
 			: UE::Editor::DataStorage::FRowHandleArray::EFlags::None;
+		// The walk of the parent finds the passed rows among millions, while the rows of a search which runs in the order of the
+		// parent only add to the end
+		if (bPublishesByAppending)
+		{
+			// The rows of an earlier parent go
+			if (bClearsRowsOnAppend)
+			{
+				Rows.Reset();
+				bClearsRowsOnAppend = false;
+			}
+			for (const UE::Editor::DataStorage::RowHandle Row : AppendedRows)
+			{
+				Rows.Add(Row, AddFlags);
+			}
+			AppendedRows.Reset();
+			UnpublishedChangeCount = 0;
+			LastPublishSeconds = FPlatformTime::Seconds();
+			++Revision;
+			return;
+		}
+		AppendedRows.Reset();
 		Rows.Reset();
 		for (const UE::Editor::DataStorage::RowHandle Row : ParentRows)
 		{
@@ -425,6 +643,7 @@ namespace TedsContentBrowser::Private
 			}
 		}
 		UnpublishedChangeCount = 0;
+		LastPublishSeconds = FPlatformTime::Seconds();
 		++Revision;
 	}
 } // namespace TedsContentBrowser::Private
