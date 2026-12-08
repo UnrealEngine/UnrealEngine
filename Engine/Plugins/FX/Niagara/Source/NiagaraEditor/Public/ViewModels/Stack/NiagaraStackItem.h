@@ -5,10 +5,14 @@
 #include "ViewModels/Stack/NiagaraStackEntry.h"
 #include "NiagaraScriptHighlight.h"
 #include "Layout/Visibility.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "NiagaraStackItem.generated.h"
 
 struct FSlateBrush;
 class UNiagaraStackItemFooter;
+class UNiagaraStackItemContent;
+class UNiagaraStackFunctionInput;
 class UNiagaraNode;
 class UNiagaraClipboardContent;
 
@@ -90,10 +94,18 @@ public:
 
 	virtual TArray<FNiagaraStackItemCustomIcon> GetCustomIcons() const { return {}; }
 
+	/** Whether advanced content in this item is shown, which it is when advanced is shown or the content has been changed from its default. */
+	bool ShouldShowAdvancedContent(const UNiagaraStackItemContent& Content) const;
+
+	/** Whether any advanced content in this item has been changed from its default. */
+	bool HasChangedAdvancedContent() const;
+
 protected:
 	NIAGARAEDITOR_API virtual void RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues) override;
 
 	NIAGARAEDITOR_API virtual void PostRefreshChildrenInternal() override;
+
+	NIAGARAEDITOR_API virtual void ChildStructureChangedInternal() override;
 
 	NIAGARAEDITOR_API virtual int32 GetChildIndentLevel() const override;
 
@@ -114,8 +126,18 @@ protected:
 	FOnRequestPaste RequestPasteDelegate;
 
 private:
+	void BindInputValueChangedDelegates();
+
+	void OnInputValueChanged(TWeakObjectPtr<UNiagaraStackFunctionInput> WeakInput);
+
 	UPROPERTY()
 	TObjectPtr<UNiagaraStackItemFooter> ItemFooter;
+
+	// Changed advanced content stays shown after being set back to its default, so the row being edited doesn't disappear
+	mutable TSet<TObjectKey<UNiagaraStackItemContent>> RevealedAdvancedContent;
+
+	// Cleared whenever this item or any of its children refresh or change value, so the footer can poll it every frame
+	mutable TOptional<bool> bHasChangedAdvancedContentCache;
 };
 
 UCLASS(MinimalAPI)

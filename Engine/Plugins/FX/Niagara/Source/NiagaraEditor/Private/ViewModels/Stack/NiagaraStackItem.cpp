@@ -5,6 +5,7 @@
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/Stack/NiagaraStackItemFooter.h"
+#include "ViewModels/Stack/NiagaraStackFunctionInput.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "ViewModels/Stack/NiagaraStackErrorItem.h"
 #include "ViewModels/Stack/NiagaraStackEntry.h"
@@ -94,7 +95,6 @@ void UNiagaraStackItem::PostRefreshChildrenInternal()
 
 	Super::PostRefreshChildrenInternal();
 	bool bHasAdvancedContent = false;
-	bool bHasChangedContent = false;
 	TArray<UNiagaraStackItemContent*> ContentChildren;
 	GetContentChildren(*this, ContentChildren);
 	bool bHasAdvancedIssues = false;
@@ -103,11 +103,19 @@ void UNiagaraStackItem::PostRefreshChildrenInternal()
 		if (ContentChild->GetIsAdvanced())
 		{
 			bHasAdvancedContent = true;
-			bHasChangedContent |= ContentChild->HasOverridenContent();
 			bHasAdvancedIssues |= ContentChild->HasIssuesOrAnyChildHasIssues();
 		}
 	}
-	ItemFooter->SetHasAdvancedContent(bHasAdvancedContent, bHasChangedContent);
+	ItemFooter->SetHasAdvancedContent(bHasAdvancedContent);
+	bHasChangedAdvancedContentCache.Reset();
+	for (auto It = RevealedAdvancedContent.CreateIterator(); It; ++It)
+	{
+		if (It->ResolveObjectPtr() == nullptr)
+		{
+			It.RemoveCurrent();
+		}
+	}
+	BindInputValueChangedDelegates();
 
 	if (bHasAdvancedIssues)
 	{
@@ -129,7 +137,86 @@ bool UNiagaraStackItem::FilterAdvancedChildren(const UNiagaraStackEntry& Child) 
 	}
 	else
 	{
-		return GetStackEditorData().GetShowAllAdvanced() || GetStackEditorData().GetStackItemShowAdvanced(GetStackEditorDataKey(), false);
+		return ShouldShowAdvancedContent(*ItemContent);
+	}
+}
+
+static bool HasOverridenContentInSubtree(const UNiagaraStackItemContent& Content)
+{
+	if (Content.HasOverridenContent())
+	{
+		return true;
+	}
+
+	// A default dynamic input can't be reset but its inputs can be changed; data interface property rows are skipped as they compare against the class default
+	TArray<UNiagaraStackFunctionInput*> ChildInputs;
+	Content.GetUnfilteredChildrenOfType(ChildInputs, true);
+	for (const UNiagaraStackFunctionInput* ChildInput : ChildInputs)
+	{
+		if (ChildInput->HasOverridenContent())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UNiagaraStackItem::ShouldShowAdvancedContent(const UNiagaraStackItemContent& Content) const
+{
+	if (GetStackEditorData().GetShowAllAdvanced() || GetStackEditorData().GetStackItemShowAdvanced(GetStackEditorDataKey(), false))
+	{
+		// Showing advanced is an explicit choice, so content back at its default follows it again once advanced is hidden
+		RevealedAdvancedContent.Reset();
+		return true;
+	}
+
+	if (HasOverridenContentInSubtree(Content))
+	{
+		RevealedAdvancedContent.Add(&Content);
+		return true;
+	}
+	return RevealedAdvancedContent.Contains(&Content);
+}
+
+bool UNiagaraStackItem::HasChangedAdvancedContent() const
+{
+	if (bHasChangedAdvancedContentCache.IsSet() == false)
+	{
+		TArray<UNiagaraStackItemContent*> ContentChildren;
+		GetUnfilteredChildrenOfType(ContentChildren, true);
+		bHasChangedAdvancedContentCache = ContentChildren.ContainsByPredicate([](const UNiagaraStackItemContent* ContentChild) { return ContentChild->GetIsAdvanced() && ContentChild->HasOverridenContent(); });
+	}
+	return bHasChangedAdvancedContentCache.GetValue();
+}
+
+void UNiagaraStackItem::ChildStructureChangedInternal()
+{
+	Super::ChildStructureChangedInternal();
+	bHasChangedAdvancedContentCache.Reset();
+	BindInputValueChangedDelegates();
+}
+
+void UNiagaraStackItem::BindInputValueChangedDelegates()
+{
+	TArray<UNiagaraStackFunctionInput*> Inputs;
+	GetUnfilteredChildrenOfType(Inputs, true);
+	for (UNiagaraStackFunctionInput* Input : Inputs)
+	{
+		Input->OnValueChanged().RemoveAll(this);
+		Input->OnValueChanged().AddUObject(this, &UNiagaraStackItem::OnInputValueChanged, TWeakObjectPtr<UNiagaraStackFunctionInput>(Input));
+	}
+}
+
+void UNiagaraStackItem::OnInputValueChanged(TWeakObjectPtr<UNiagaraStackFunctionInput> WeakInput)
+{
+	// Value edits only refresh the input itself, so the footer and the advanced filter don't otherwise see them
+	bHasChangedAdvancedContentCache.Reset();
+
+	const UNiagaraStackFunctionInput* Input = WeakInput.Get();
+	const bool bAdvancedShown = GetStackEditorData().GetShowAllAdvanced() || GetStackEditorData().GetStackItemShowAdvanced(GetStackEditorDataKey(), false);
+	if (Input != nullptr && bAdvancedShown == false && Input->GetIsAdvanced() && Input->HasOverridenContent() && RevealedAdvancedContent.Contains(Input) == false)
+	{
+		RefreshFilteredChildren();
 	}
 }
 
@@ -215,6 +302,10 @@ bool UNiagaraStackItemContent::FilterAdvancedChildren(const UNiagaraStackEntry& 
 	if (ItemContent == nullptr || ItemContent->GetIsAdvanced() == false || ItemContent->GetIsSearchResult())
 	{
 		return true;
+	}
+	else if (const UNiagaraStackItem* OwningItem = GetTypedOuter<UNiagaraStackItem>())
+	{
+		return OwningItem->ShouldShowAdvancedContent(*ItemContent);
 	}
 	else
 	{

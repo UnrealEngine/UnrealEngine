@@ -29,7 +29,7 @@ public:
 	NIAGARAEDITOR_API void SetIsEnabled(bool bInIsEnabled);
 
 	NIAGARAEDITOR_API bool GetHasAdvancedContent() const;
-	NIAGARAEDITOR_API void SetHasAdvancedContent(bool bHInHasAdvancedRows, bool bHasChangedAdvancedContent);
+	NIAGARAEDITOR_API void SetHasAdvancedContent(bool bHInHasAdvancedRows);
 
 	NIAGARAEDITOR_API void SetOnToggleShowAdvanced(FOnToggleShowAdvanced OnToggleShowAdvanced);
 
@@ -37,7 +37,7 @@ public:
 
 	NIAGARAEDITOR_API void ToggleShowAdvanced();
 
-	bool HasChangedAdvancedContent() const { return bHasChangedAdvancedContent; }
+	NIAGARAEDITOR_API bool HasChangedAdvancedContent() const;
 
 private:
 	FString OwnerStackItemEditorDataKey;
@@ -47,6 +47,4 @@ private:
 	bool bIsEnabled;
 
 	bool bHasAdvancedContent;
-
-	bool bHasChangedAdvancedContent;
 };

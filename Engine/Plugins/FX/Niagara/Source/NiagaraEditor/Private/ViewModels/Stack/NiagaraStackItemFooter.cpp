@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/Stack/NiagaraStackItemFooter.h"
+#include "ViewModels/Stack/NiagaraStackItem.h"
 
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -48,10 +49,16 @@ bool UNiagaraStackItemFooter::GetHasAdvancedContent() const
 	return bHasAdvancedContent;
 }
 
-void UNiagaraStackItemFooter::SetHasAdvancedContent(bool bInHasAdvancedRows, bool bInHasChangedContent)
+void UNiagaraStackItemFooter::SetHasAdvancedContent(bool bInHasAdvancedRows)
 {
 	bHasAdvancedContent = bInHasAdvancedRows;
-	bHasChangedAdvancedContent = bInHasChangedContent;
+}
+
+bool UNiagaraStackItemFooter::HasChangedAdvancedContent() const
+{
+	// Read live, since changing or resetting an input only refreshes that input and not the item that owns this footer
+	const UNiagaraStackItem* OwningItem = GetTypedOuter<UNiagaraStackItem>();
+	return OwningItem != nullptr && OwningItem->HasChangedAdvancedContent();
 }
 
 void UNiagaraStackItemFooter::SetOnToggleShowAdvanced(FOnToggleShowAdvanced OnExpandedChanged)
