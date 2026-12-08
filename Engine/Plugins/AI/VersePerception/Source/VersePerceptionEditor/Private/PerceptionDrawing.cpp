@@ -7,10 +7,13 @@
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Engine/EngineTypes.h"
 #include "Entity.h"
 #include "MeshEntityComponent.h"
 #include "Perception.spatial_sense_detector.gen.h"
 #include "Perception.spatial_sense_emitter.gen.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/PhysicsSettings.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SceneManagement.h"
 #include "ShowFlags.h"
@@ -30,16 +33,13 @@ namespace PerceptionDrawingLocals
 	TCustomShowFlag<> GPerceptionShowFlag(TEXT("Perception"), false /*DefaultEnabled*/, SFG_Developer, LOCTEXT("PerceptionShowFlag", "Perception"));
 
 	/** Acquire cone. */
-	constexpr FColor SightConeColor(255, 220, 0);
-
-	/** Acquire cone of a detector with an active detection. */
-	constexpr FColor SightAlertColor(255, 50, 50);
+	constexpr FColor SightConeColor(255, 200, 0);
 
 	/** Hysteresis cone. */
-	constexpr FColor SightHysteresisColor(190, 150, 40);
+	constexpr FColor SightHysteresisColor(128, 100, 0);
 
 	/** A volume's collision, or its AABB when that is the whole region. */
-	constexpr FColor VolumeColor(70, 170, 210);
+	constexpr FColor VolumeColor(0, 200, 255);
 
 	/** An AABB that clips the collision drawn inside it. */
 	constexpr FColor VolumeAabbClipColor(255, 0, 200);
@@ -60,16 +60,7 @@ namespace PerceptionDrawingLocals
 	constexpr int32 ArcSections = 24;
 
 	/** Line thickness of the acquire cone. */
-	constexpr float ConeThickness = 2.5f;
-
-	/** Segments in a marker's ring. */
-	constexpr int32 RingSides = 24;
-
-	/** Line thickness of a marker's ring. */
-	constexpr float RingThickness = 2.f;
-
-	/** Length of each dash in a dashed line, in centimeters. */
-	constexpr float DashSize = 20.f;
+	constexpr float ConeThickness = 1.5f;
 
 	/** Whether Component's row is hidden in the editor's visibility column. */
 	bool IsHiddenInEditor(const verse::component& Component)
@@ -95,19 +86,6 @@ namespace PerceptionDrawingLocals
 		return Unscaled;
 	}
 
-	/** Draws the arc of Radius around Center from -HalfAngle to HalfAngle off Forward, toward Side. */
-	void DrawThickArc(FPrimitiveDrawInterface& PDI, const FVector& Center, const FVector& Forward, const FVector& Side, double HalfAngle, double Radius, const FColor& Color, float Thickness)
-	{
-		FVector Previous = Center + (Forward * FMath::Cos(-HalfAngle) + Side * FMath::Sin(-HalfAngle)) * Radius;
-		for (int32 Section = 1; Section <= ArcSections; ++Section)
-		{
-			const double Angle = -HalfAngle + 2.0 * HalfAngle * Section / ArcSections;
-			const FVector Next = Center + (Forward * FMath::Cos(Angle) + Side * FMath::Sin(Angle)) * Radius;
-			PDI.DrawLine(Previous, Next, Color, SDPG_World, Thickness);
-			Previous = Next;
-		}
-	}
-
 	/** Draws the spherical cap of Radius within HalfAngle of the cone axis: its rim circle and two arcs. */
 	void DrawSphericalCap(FPrimitiveDrawInterface& PDI, const FTransform& ConeToWorld, double Radius, double HalfAngle, const FColor& Color, float Thickness)
 	{
@@ -122,8 +100,9 @@ namespace PerceptionDrawingLocals
 			DrawCircle(&PDI, Apex + Forward * (Radius * FMath::Cos(HalfAngle)), Right, Up, Color, RimRadius, RimSides, SDPG_World, Thickness);
 		}
 
-		DrawThickArc(PDI, Apex, Forward, Right, HalfAngle, Radius, Color, Thickness);
-		DrawThickArc(PDI, Apex, Forward, Up, HalfAngle, Radius, Color, Thickness);
+		const float HalfAngleDegrees = static_cast<float>(FMath::RadiansToDegrees(HalfAngle));
+		DrawArc(&PDI, Apex, Forward, Right, -HalfAngleDegrees, HalfAngleDegrees, Radius, ArcSections, Color, SDPG_World);
+		DrawArc(&PDI, Apex, Forward, Up, -HalfAngleDegrees, HalfAngleDegrees, Radius, ArcSections, Color, SDPG_World);
 	}
 
 	/** Draws the region between spherical caps of radius InnerRadius and OuterRadius within HalfAngle, for any half-angle up to pi. */
@@ -303,6 +282,39 @@ namespace PerceptionDrawingLocals
 		return Bounds;
 	}
 
+	/** Mirrors ChaosInterface::CreateGeometry: no simple shapes for complex-as-simple with triangle meshes, and query-enabled shapes only. */
+	void GatherQueryCollision(verse::mesh_component& Mesh, FVolumeCollision& OutCollision)
+	{
+		const UBodySetup* BodySetup = Mesh.GetBodySetup();
+		if (BodySetup == nullptr)
+		{
+			return;
+		}
+
+		ECollisionTraceFlag TraceFlag = BodySetup->GetCollisionTraceFlag();
+		if (TraceFlag == CTF_UseDefault)
+		{
+			TraceFlag = UPhysicsSettings::Get()->DefaultShapeComplexity;
+		}
+		if (TraceFlag == CTF_UseComplexAsSimple && !BodySetup->TriMeshGeometries.IsEmpty())
+		{
+			return;
+		}
+
+		const FKAggregateGeom& AggGeom = BodySetup->AggGeom;
+		OutCollision.Spheres = AggGeom.SphereElems.FilterByPredicate([](const FKSphereElem& Elem) { return CollisionEnabledHasQuery(Elem.GetCollisionEnabled()); });
+		OutCollision.Boxes = AggGeom.BoxElems.FilterByPredicate([](const FKBoxElem& Elem) { return CollisionEnabledHasQuery(Elem.GetCollisionEnabled()); });
+		OutCollision.Sphyls = AggGeom.SphylElems.FilterByPredicate([](const FKSphylElem& Elem) { return CollisionEnabledHasQuery(Elem.GetCollisionEnabled()); });
+		OutCollision.TaperedCapsules = AggGeom.TaperedCapsuleElems.FilterByPredicate([](const FKTaperedCapsuleElem& Elem) { return CollisionEnabledHasQuery(Elem.GetCollisionEnabled()); });
+		for (const FKConvexElem& Elem : AggGeom.ConvexElems)
+		{
+			if (CollisionEnabledHasQuery(Elem.GetCollisionEnabled()) && Elem.GetChaosConvexMesh().IsValid())
+			{
+				OutCollision.Convexes.Add(Elem.GetChaosConvexMesh());
+			}
+		}
+	}
+
 	/** Whether Mesh is visible, enabled and not hidden in the editor. */
 	bool RendersInEditor(verse::mesh_component& Mesh)
 	{
@@ -321,19 +333,14 @@ namespace PerceptionDrawingLocals
 	}
 }
 
+bool FVolumeCollision::IsEmpty() const
+{
+	return Spheres.IsEmpty() && Boxes.IsEmpty() && Sphyls.IsEmpty() && TaperedCapsules.IsEmpty() && Convexes.IsEmpty();
+}
+
 bool IsPerceptionShowFlagEnabled(const FEngineShowFlags& ShowFlags)
 {
 	return PerceptionDrawingLocals::GPerceptionShowFlag.IsEnabled(ShowFlags);
-}
-
-FColor GetVolumeColor()
-{
-	return PerceptionDrawingLocals::VolumeColor;
-}
-
-FColor GetVolumeAabbClipColor()
-{
-	return PerceptionDrawingLocals::VolumeAabbClipColor;
 }
 
 bool TryMakeSightConeDrawData(const verse::sight_detector_component& Detector, FSightConeDrawData& OutCone)
@@ -415,7 +422,7 @@ void DrawSightCone(FPrimitiveDrawInterface& PDI, const FSightConeDrawData& Cone)
 {
 	using namespace PerceptionDrawingLocals;
 
-	DrawConeShell(PDI, Cone.ConeToWorld, Cone.NearClipRadius, Cone.Range, Cone.HalfAngle, Cone.bAlert ? SightAlertColor : SightConeColor, ConeThickness);
+	DrawConeShell(PDI, Cone.ConeToWorld, Cone.NearClipRadius, Cone.Range, Cone.HalfAngle, SightConeColor, ConeThickness);
 
 	if (Cone.LoseRange > Cone.Range || Cone.LoseHalfAngle > Cone.HalfAngle)
 	{
@@ -443,27 +450,6 @@ void DrawVolume(FPrimitiveDrawInterface& PDI, const FVolumeDrawData& Volume)
 	if (WorldAabb.IsValid && !WorldAabb.ExpandBy(AabbClipTolerance).IsInsideOrOn(CalcCollisionBounds(Volume.Collision, Volume.MeshToWorld)))
 	{
 		DrawWireBox(&PDI, WorldAabb, VolumeAabbClipColor, SDPG_World);
-	}
-}
-
-void DrawLine(FPrimitiveDrawInterface& PDI, const FLineDrawData& Line)
-{
-	if (Line.bDashed)
-	{
-		DrawDashedLine(&PDI, Line.Start, Line.End, Line.Color, PerceptionDrawingLocals::DashSize, SDPG_World);
-	}
-	else
-	{
-		PDI.DrawLine(Line.Start, Line.End, Line.Color, SDPG_World, Line.Thickness);
-	}
-}
-
-void DrawMarker(FPrimitiveDrawInterface& PDI, const FMarkerDrawData& Marker)
-{
-	PDI.DrawPoint(Marker.Location, Marker.Color, Marker.Size, SDPG_World);
-	if (Marker.RingRadius > 0.f)
-	{
-		DrawCircle(&PDI, Marker.Location, FVector::XAxisVector, FVector::YAxisVector, Marker.Color, Marker.RingRadius, PerceptionDrawingLocals::RingSides, SDPG_World, PerceptionDrawingLocals::RingThickness);
 	}
 }
 

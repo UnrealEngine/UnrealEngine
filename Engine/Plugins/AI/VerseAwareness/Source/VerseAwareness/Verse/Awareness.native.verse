@@ -100,19 +100,6 @@ Perception<public> := module:
         @doc("The retention modifiers, in the order they are evaluated.")
         RetentionModifierStack<public>:modifier_stack(retention_decision)
 
-    # Record a change in the awareness component on Receiver for the Rewind Debugger. Kind is 0 received, 1 began, 2 ended or 3 forgot;
-    # Sense is 0 sight, 1 hearing, 2 touch or -1 for any other sense.
-    @available{MinUploadedAtFNVersion := 4430}
-    TraceAwarenessEvent<native><internal>(Receiver:entity, Event:scene_event, DetectedEntity:entity, Kind:int, Sense:int, State:sense_detection_state)<transacts>:void
-
-    # Record that the awareness component on Receiver no longer knows Subject.
-    @available{MinUploadedAtFNVersion := 4430}
-    TraceAwarenessForgetEntity<native><internal>(Receiver:entity, Subject:entity)<transacts>:void
-
-    # Record that the awareness component on Receiver dropped every record without signals.
-    @available{MinUploadedAtFNVersion := 4430}
-    TraceAwarenessReset<native><internal>(Receiver:entity)<transacts>:void
-
     # One detection and when it was lost.
     @available{MinUploadedAtFNVersion := 4420}
     awareness_record<internal> := class<internal>:
@@ -260,7 +247,6 @@ Perception<public> := module:
         # Detectors keep their subscriptions across a simulation, so they are cancelled at the end and made again on the next begin.
         OnBeginSimulation<override>():void =
             (super:)OnBeginSimulation()
-            set TraceHook = option{awareness_trace_hook{Owner := Self, Awareness := Self}}
             var Made:[]cancelable = array{}
             for (Source : SightSources, Detector := Source.Detector? or Entity.GetComponent[sight_detector_component]):
                 set Made += array{Detector.Subscribe(Entity, Source.Filter)}
@@ -285,8 +271,6 @@ Perception<public> := module:
             set Subscriptions = array{}
             # Signals what a committed `Forget` or `ForgetAll` deferred before the records are dropped.
             Flush()
-            if (IsTraceRecording[]):
-                TraceAwarenessReset(Entity)
             set Records = map{}
             (super:)OnEndSimulation()
 
@@ -311,16 +295,10 @@ Perception<public> := module:
             set DeferredForgotten = array{}
             set DeferredEntities = array{}
             for (Event : Ended):
-                if (IsTraceRecording[]):
-                    TraceEvent(Event, 2)
                 EndDetectSignal.Signal(Event)
             for (Event : Forgotten):
-                if (IsTraceRecording[]):
-                    TraceEvent(Event, 3)
                 ForgetDetectSignal.Signal(Event)
             for (Subject : Entities, not IsHeld[Subject]):
-                if (IsTraceRecording[]):
-                    TraceForgetEntity(Subject)
                 ForgetEntitySignal.Signal(Subject)
 
         # Succeeds if a handle before `Index` in `Handles` refers to the same entity as `Subject`.
@@ -352,57 +330,22 @@ Perception<public> := module:
         # An `Inactive` for an instance with no record is ignored.
         Store<private>(Event:sense_detection_event):void =
             Flush()
-            if (IsTraceRecording[]):
-                TraceEvent(Event, 0)
             IsActive := if (Event.DetectionState = sense_detection_state.Active) then true else false
             if (Existing := Records[Event]):
                 if (IsActive?):
                     if (not Existing.Detected?):
                         set Existing.Detected = true
                         set Existing.EndTime = false
-                        if (IsTraceRecording[]):
-                            TraceEvent(Event, 1)
                         BeginDetectSignal.Signal(Event)
                 else if (Existing.Detected?):
                     set Existing.Detected = false
                     set Existing.EndTime = option{GetTime()}
-                    if (IsTraceRecording[]):
-                        TraceEvent(Event, 2)
                     EndDetectSignal.Signal(Event)
             else if (Event.DetectionState <> sense_detection_state.Inactive):
                 EndTime:?float = if (IsActive?) then false else option{GetTime()}
                 if (set Records[Event] = awareness_record{Event := Event, Detected := IsActive, EndTime := EndTime}) {}
                 if (IsActive?):
-                    if (IsTraceRecording[]):
-                        TraceEvent(Event, 1)
                     BeginDetectSignal.Signal(Event)
-
-        # Records each record as detected or retained, so a recording that starts mid-game shows what the component knows.
-        # Answers the Rewind Debugger's baseline request for this component.
-        @available{MinUploadedAtFNVersion := 4430}
-        var TraceHook<private>:?awareness_trace_hook = false
-
-        # Succeeds while a Rewind Debugger recording runs.
-        IsTraceRecording<private>()<reads><decides>:void = TraceHook?.Recording?
-
-        # Records every stored event, as begun while it is still detected and as ended once it is not.
-        WriteTraceBaseline<internal>()<transacts>:void =
-            for (Entry : Records):
-                TraceEvent(Entry.Event, if (Entry.Detected?) then 1 else 2)
-
-        # Records Kind for Event in a Rewind Debugger recording, numbered as `TraceAwarenessEvent` takes it. Callers check `IsTraceRecording` first.
-        TraceEvent<private>(Event:sense_detection_event, Kind:int)<transacts>:void =
-            if (Detected := Event.DetectedEntity.Entity?):
-                TraceAwarenessEvent(Entity, Event, Detected, Kind, GetTraceSense(Event), Event.DetectionState)
-
-        # Records that the component no longer knows Subject.
-        TraceForgetEntity<private>(Subject:entity_handle)<transacts>:void =
-            if (Forgotten := Subject.Entity?):
-                TraceAwarenessForgetEntity(Entity, Forgotten)
-
-        # The sense number `TraceAwarenessEvent` takes for Event.
-        GetTraceSense<private>(Event:sense_detection_event)<reads>:int =
-            if (sight_detection_event[Event]) then 0 else if (hearing_detection_event[Event]) then 1 else -1
 
         # Seconds on the simulation clock. Every time the component stores or compares comes from here.
         GetTime<private>()<transacts>:float = GetSimulationElapsedTime()
@@ -431,19 +374,7 @@ Perception<public> := module:
                         set Dropped += array{Entry.Event}
             set Records = Kept
             for (Event : Dropped):
-                if (IsTraceRecording[]):
-                    TraceEvent(Event, 3)
                 ForgetDetectSignal.Signal(Event)
             After := GetKnownEntities()
             for (Subject : Before, not Contains[After, Subject]):
-                if (IsTraceRecording[]):
-                    TraceForgetEntity(Subject)
                 ForgetEntitySignal.Signal(Subject)
-
-    # Writes an awareness component's baseline for the Rewind Debugger.
-    @available{MinUploadedAtFNVersion := 4430}
-    awareness_trace_hook<internal> := class(perception_trace_hook):
-        # The component whose records this writes.
-        Awareness<internal>:basic_awareness_component
-
-        WriteTraceBaseline<override>()<transacts>:void = Awareness.WriteTraceBaseline()

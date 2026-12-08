@@ -20,7 +20,6 @@
 #include "SpatialMath/Vector3.h"
 #include "TimerManager.h"
 #include "TransformEntityComponent.h"
-#include "VersePerceptionTrace.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSightObserver, Log, All);
 
@@ -482,24 +481,6 @@ USightObserver::EDispatchResult USightObserver::DispatchToVerse(verse::component
 	const USightProxyRegistry::FSenseCallScope SenseCallScope(Cast<USightProxyRegistry>(GetOuter()));
 	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 	{
-#if VERSEPERCEPTION_TRACE_ENABLED
-		// Recorded first, in the same transaction, so the deliveries Verse makes for this change follow it.
-		if (UE::VersePerception::Trace::IsRecording())
-		{
-			verse::entity* EmitterEntity = SightEmitter->GetEntity();
-			const verse::transform_component* EmitterTransform = EmitterEntity != nullptr ? verse::transform_component::GetNearestTransformComponent(EmitterEntity) : nullptr;
-			UE::VersePerception::Trace::FTransition Transition;
-			Transition.Detector = SightDetector;
-			Transition.Emitter = SightEmitter;
-			Transition.DetectedEntity = EmitterEntity;
-			Transition.Sense = UE::VersePerception::Trace::ESense::Sight;
-			Transition.State = bVisible ? UE::VersePerception::Trace::EState::Active : UE::VersePerception::Trace::EState::Inactive;
-			Transition.Position = EmitterTransform != nullptr ? EmitterTransform->GetGlobalFTransformUntracked().GetLocation() : FVector::ZeroVector;
-			Transition.DetectorPosition = DetectorLocation;
-			Transition.Value = UE::VersePerception::Trace::UnknownValue;
-			UE::VersePerception::Trace::OutputTransition(Transition);
-		}
-#endif
 		// FromFVector, not a component-wise copy. Verse vector3 is left/up/forward with the opposite winding.
 		SightDetector->OnSightChange(Context, SightEmitter,
 			State, VerseSpatialMath::FromFVector(DetectorLocation));

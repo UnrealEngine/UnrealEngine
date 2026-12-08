@@ -194,62 +194,6 @@ Perception<public> := module:
 
         # Receivers of this detector's events, each with its own filter and delivery record.
         var Subscriptions<private>:[]hearing_subscription = array{}
-
-        # Answers the Rewind Debugger's baseline request for this detector.
-        @available{MinUploadedAtFNVersion := 4430}
-        var TraceHook<private>:?hearing_trace_hook = false
-
-        # Succeeds while a Rewind Debugger recording runs.
-        IsTraceRecording<private>()<reads><decides>:void = TraceHook?.Recording?
-
-        # Subscription decisions about the event being dispatched, recorded in one call once every subscription has seen it.
-        var PendingTraceReceivers<private>:[]entity = array{}
-        var PendingTraceSubscriptionIds<private>:[]int = array{}
-        var PendingTraceDelivered<private>:[]logic = array{}
-
-        # Queues one subscription's decision for `FlushTraceOffers`.
-        QueueTraceOffer<private>(Receiver:entity, SubscriptionId:int, Delivered:logic)<transacts>:void =
-            set PendingTraceReceivers += array{Receiver}
-            set PendingTraceSubscriptionIds += array{SubscriptionId}
-            set PendingTraceDelivered += array{Delivered}
-
-        # Records the queued decisions about Emitter, then clears them.
-        FlushTraceOffers<private>(Emitter:component, State:sense_detection_state)<transacts>:void =
-            if (PendingTraceReceivers.Length > 0):
-                TraceSenseDeliveries(Self, Emitter, State, PendingTraceReceivers, PendingTraceSubscriptionIds, PendingTraceDelivered)
-                set PendingTraceReceivers = array{}
-                set PendingTraceSubscriptionIds = array{}
-                set PendingTraceDelivered = array{}
-
-        # Records the change, then offers it to every subscriber and records what each one decided.
-        # Active and Inactive come only from passive detections. Native code does not see those, because they also depend on `PassiveEmissionEnabled`.
-        EnqueueEventTraced<private>(HearingEmitter:hearing_emitter_component, State:sense_detection_state, Data:hearing_data)<transacts>:void =
-            if (not (State = sense_detection_state.Instant)):
-                TraceHearingTransition(Self, HearingEmitter, HearingEmitter.Entity, State, Data.Loudness, Data.Position)
-            var Spare:?hearing_detection_event = false
-            for (Sub : Subscriptions):
-                set Spare = OfferTraced(Sub, HearingEmitter, State, Data, Spare)
-            FlushTraceOffers(HearingEmitter, State)
-
-        # Calls `EnqueueEventTo` and queues the subscription's decision for `FlushTraceOffers`.
-        # Every delivery adds one entry to `Queue`. An Active the subscription already holds is not an offer and is not queued.
-        OfferTraced<private>(Sub:hearing_subscription, HearingEmitter:hearing_emitter_component, State:sense_detection_state, Data:hearing_data, Spare:?hearing_detection_event)<transacts>:?hearing_detection_event =
-            WasHeld := logic{Sub.Delivered[HearingEmitter]}
-            Before := Queue.PendingCount()
-            Result := EnqueueEventTo(Sub, HearingEmitter, State, Data, Spare)
-            if (Queue.PendingCount() > Before):
-                QueueTraceOffer(Sub.Receiver, Sub.Id, true)
-            else if (State = sense_detection_state.Instant or (State = sense_detection_state.Active and not WasHeld?)):
-                QueueTraceOffer(Sub.Receiver, Sub.Id, false)
-            Result
-
-        # Records the passive sounds heard now, then the Actives each subscription holds.
-        WriteTraceBaseline<internal>()<transacts>:void =
-            for (Emitter -> Data : CurrentHeard):
-                TraceHearingTransition(Self, Emitter, Emitter.Entity, sense_detection_state.Active, Data.Loudness, Data.Position)
-            for (Sub : Subscriptions, Emitter -> Event : Sub.Delivered):
-                TraceSenseDelivery(Self, Emitter, Sub.Receiver, Sub.Id, sense_detection_state.Active, true)
-
         # Counter used to give each subscription a unique sense_subscription.Id.
         var NextSubscriptionId<private>:int = 0
         # The hearing_data captured when each detection opened.
@@ -297,8 +241,6 @@ Perception<public> := module:
                     End(1).Apply()
                     End(0).Receiver.SendDown(End(1).Event)
             Queue.Clear()
-            if (IsTraceRecording[]):
-                TraceDetectionsReset(Self)
             (super:)OnEndSimulation()
 
         # Empties every subscription's delivery record, returning the subscription and the end of each Active it held.
@@ -309,8 +251,6 @@ Perception<public> := module:
                 for (Emitter -> Held : Sub.Delivered):
                     Data := if (Cached := Heard[Emitter]) then Cached else Held.HearingData
                     set Ends += array{(Sub, hearing_detection_end{Event := Held, Data := Data})}
-                    if (IsTraceRecording[]):
-                        TraceSenseDelivery(Self, Emitter, Sub.Receiver, Sub.Id, sense_detection_state.Inactive, true)
                 set Sub.Delivered = map{}
             Ends
 
@@ -322,7 +262,6 @@ Perception<public> := module:
         OnBeginSimulation<override>():void =
             (super:)OnBeginSimulation()
             set Simulating = true
-            set TraceHook = option{hearing_trace_hook{Owner := Self, Detector := Self}}
             # If subscribers were added while this detector was out of the scene, register now that it has entered.
             if (Subscriptions.Length > 0):
                 EnsureRegistered()
@@ -340,11 +279,7 @@ Perception<public> := module:
             # Replay the open detections so a subscriber that joins mid-detection still receives the Active.
             # This does nothing for the first subscriber, as nothing is open yet.
             for (HeardEmitter -> Data : CurrentHeard):
-                if (IsTraceRecording[]):
-                    OfferTraced(Sub, HeardEmitter, sense_detection_state.Active, Data, false)
-                    FlushTraceOffers(HeardEmitter, sense_detection_state.Active)
-                else:
-                    EnqueueEventTo(Sub, HeardEmitter, sense_detection_state.Active, Data, false)
+                EnqueueEventTo(Sub, HeardEmitter, sense_detection_state.Active, Data, false)
             sense_cancelable{Host := Self, Id := Sub.Id}
 
         # Registers with the broadphase if not already registered, so it is safe to call repeatedly.
@@ -366,8 +301,6 @@ Perception<public> := module:
                 set Registered = false
                 set CurrentHeard = map{}
                 set SpatialOverlap = map{}
-                if (IsTraceRecording[]):
-                    TraceDetectionsReset(Self)
 
         # Called by the broadphase from inside its transaction, so this can only queue events. OnSimulate delivers them.
         OnSpatialChange<override>(Emitter:spatial_sense_emitter, State:sense_detection_state)<transacts>:void =
@@ -423,29 +356,14 @@ Perception<public> := module:
         @doc("Deliver a one-shot Instant hearing_detection_event carrying Data to this detector's accepting subscribers.\n{
             }Called by hearing_emitter_component.Emit for each detector its active emission reaches.")
         PulseInstant<internal>(Emitter:hearing_emitter_component, Data:hearing_data)<transacts>:void =
-            if (IsTraceRecording[]):
-                # Native code does not see a Verse `Emit`. Its Instant is recorded here.
-                TraceHearingTransition(Self, Emitter, Emitter.Entity, sense_detection_state.Instant, Data.Loudness, Data.Position)
-                EnqueueEventTraced(Emitter, sense_detection_state.Instant, Data)
-            else:
-                var Spare:?hearing_detection_event = false
-                for (Sub : Subscriptions):
-                    set Spare = EnqueueEventTo(Sub, Emitter, sense_detection_state.Instant, Data, Spare)
+            EnqueueEvent(Emitter, sense_detection_state.Instant, Data)
 
         @doc("Deliver a one-shot Instant event for a noise raised outside Verse, so one sound reaches both\n{
             }engine listeners and hearing detectors.\n{
             }Reads its data from Emitter, which for an `actor_hearing_emitter_component` reports the loudness\n{
             }the caller stored on it and the position of the entity it stands on.")
         OnNoiseHeard<epic_internal><native_callable>(Emitter:hearing_emitter_component)<transacts>:void =
-            Data := Emitter.GetPassiveHearingData()
-            var Spare:?hearing_detection_event = false
-            for (Sub : Subscriptions):
-                set Spare = EnqueueEventTo(Sub, Emitter, sense_detection_state.Instant, Data, Spare)
-
-        @doc("Does what `OnNoiseHeard` does, and also records each subscription's decision for the Rewind Debugger.\n{
-            }Native code calls this one instead while a recording runs.")
-        OnNoiseHeardTraced<epic_internal><native_callable>(Emitter:hearing_emitter_component)<transacts>:void =
-            EnqueueEventTraced(Emitter, sense_detection_state.Instant, Emitter.GetPassiveHearingData())
+            EnqueueEvent(Emitter, sense_detection_state.Instant, Emitter.GetPassiveHearingData())
 
         # Reached publicly through hearing_detector_handle.GetCurrentHearingData.
         GetCurrentHearingData<internal>(Emitter:hearing_emitter_component)<decides><transacts>:hearing_data =
@@ -465,8 +383,6 @@ Perception<public> := module:
             # Discard queued events for any receiver that no longer has a subscription.
             # A receiver that still holds another subscription keeps its queue.
             for (R : Removed):
-                if (IsTraceRecording[]):
-                    TraceSubscriptionReset(Self, R, Id)
                 var StillSubscribed:logic = false
                 for (S : Remaining):
                     if (S.Receiver = R):
@@ -506,12 +422,9 @@ Perception<public> := module:
 
         # Offers a state change to every subscriber. An event that one subscriber did not keep is passed to the next, so it is not built again.
         EnqueueEvent<private>(HearingEmitter:hearing_emitter_component, State:sense_detection_state, Data:hearing_data)<transacts>:void =
-            if (IsTraceRecording[]):
-                EnqueueEventTraced(HearingEmitter, State, Data)
-            else:
-                var Spare:?hearing_detection_event = false
-                for (Sub : Subscriptions):
-                    set Spare = EnqueueEventTo(Sub, HearingEmitter, State, Data, Spare)
+            var Spare:?hearing_detection_event = false
+            for (Sub : Subscriptions):
+                set Spare = EnqueueEventTo(Sub, HearingEmitter, State, Data, Spare)
 
         # Offers one event to one subscription. How each state is handled:
         #   Active:   delivered if the filter accepts it and the subscriber has not already been told Active.
@@ -573,11 +486,3 @@ Perception<public> := module:
         Detector<public>:hearing_detector_handle
         @doc("The `hearing_data` from when the detection began. When the detection ends, it is updated to what the emitter reports at that moment. An `Instant` pulse keeps the data it was sent with.")
         var<internal> HearingData<public>:hearing_data
-
-    # Writes a hearing detector's baseline for the Rewind Debugger.
-    @available{MinUploadedAtFNVersion := 4430}
-    hearing_trace_hook<internal> := class(perception_trace_hook):
-        # The detector whose state this writes.
-        Detector<internal>:hearing_detector_component
-
-        WriteTraceBaseline<override>()<transacts>:void = Detector.WriteTraceBaseline()
