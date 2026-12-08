@@ -1726,7 +1726,7 @@ static TArray<FString> GetVisualizationFields()
 /**
  * A map of the test's own, so that every field of the mesh values is compared whatever the gym and the truck map set: one mesh with every
  * source of the visualization mapping set away from its class default as the details panel sets it (a bool flipped, an integer moved by 3,
- * an enum set to another of its values),
+ * a float moved by 1000, an enum set to another of its values),
  * next to a mesh left at its defaults. Saved under InFolder; returns the map's package name, empty when the map could not be made.
  */
 static FString MakeVisualizationSourcesMap(FAutomationTestBase& InTest, const FString& InFolder)
@@ -1769,6 +1769,13 @@ static FString MakeVisualizationSourcesMap(FAutomationTestBase& InTest, const FS
 				const int64 NewValue = Number->GetSignedIntPropertyValue(Value) + 3;
 				EditLikeDetailsPanel({ Number }, [&]() { Number->SetIntPropertyValue(Value, NewValue); }, *Mesh);
 			}
+			else if (const FNumericProperty* FloatingPoint = CastField<FNumericProperty>(Property); FloatingPoint != nullptr && FloatingPoint->IsFloatingPoint())
+			{
+				// A positive move that a float holds exactly: the reader maps negative values to 0, the class default
+				void* Value = FloatingPoint->ContainerPtrToValuePtr<void>(Mesh);
+				const double NewValue = FloatingPoint->GetFloatingPointPropertyValue(Value) + 1000.0;
+				EditLikeDetailsPanel({ FloatingPoint }, [FloatingPoint, Value, NewValue]() { FloatingPoint->SetFloatingPointPropertyValue(Value, NewValue); }, *Mesh);
+			}
 			else if (const FEnumProperty* Enum = CastField<FEnumProperty>(Property); Enum != nullptr && Enum->GetEnum() != nullptr)
 			{
 				// Another value of the enum: the last one, or the first when the default is the last (DetailMode: Low by default, Epic set)
@@ -1781,7 +1788,7 @@ static FString MakeVisualizationSourcesMap(FAutomationTestBase& InTest, const FS
 			}
 			else
 			{
-				InTest.AddError(FString::Printf(TEXT("Visualization source '%s' is neither a bool nor an integer on %s: the test does not know how to set it."), *Source.ToString(), *Mesh->GetClass()->GetName()));
+				InTest.AddError(FString::Printf(TEXT("Visualization source '%s' is not a bool, an integer, a float or an enum on %s: the test does not know how to set it."), *Source.ToString(), *Mesh->GetClass()->GetName()));
 			}
 		}
 	}
