@@ -495,6 +495,7 @@ bool FIncrementalCookAdditionalAttachmentsTest::RunTest(const FString& Parameter
 	TestTrue(TEXT("Base-game result has no additional attachments"), Results.FindChecked(BasePackage).AdditionalAttachments.IsEmpty());
 	FIncrementalCookAttachments Moved = MoveTemp(Results.FindChecked(PresentPackage));
 	Artifact::FAppendPackageMetaDataContext CommitContext;
+	CommitContext.TargetPlatform = Platform;
 	Moved.AppendCommitAttachments(CommitContext);
 	TestTrue(TEXT("Named attachments survive moving into the commit path"), CommitContext.HasEntries());
 	Moved.Empty();

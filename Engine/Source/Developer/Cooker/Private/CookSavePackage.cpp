@@ -1432,6 +1432,7 @@ TArray<IPackageWriter::FCommitAttachmentInfo> FSaveCookedPackageContext::GetComm
 	using namespace UE::Cook::Artifact;
 	FAppendPackageMetaDataContext Context;
 	Context.Package = Package;
+	Context.TargetPlatform = TargetPlatform;
 
 	for (const TRefCountPtr<ICookArtifact>& Artifact : Cooker.CookArtifacts)
 	{

@@ -164,6 +164,12 @@ struct FAppendPackageMetaDataContext
 public:
 	const UPackage* Package = nullptr;
 	/**
+	 * The platform whose cook results the package is being committed to. Always non-null in
+	 * ICookArtifact::AppendPackageMetadata. Can be null in cooker-internal functions that save into the
+	 * EditorDomain.
+	 */
+	const ITargetPlatform* TargetPlatform = nullptr;
+	/**
 	 * Stores a pre-built FCbObject as the attachment for Key. Use this for conditional
 	 * cases where the attachment should only be written when data is available.
 	 */
