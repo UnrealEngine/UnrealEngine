@@ -75,11 +75,20 @@ FAutoConsoleVariableRef GVarLumenRadianceCacheFilterMaxRadianceHitAngle(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-float GLumenRadianceCacheOcclusionKernelCosineExponent = 128.0f;
-FAutoConsoleVariableRef GVarLumenRadianceCacheOcclusionKernelCosineExponent(
-	TEXT("r.Lumen.RadianceCache.OcclusionKernelCosineExponent"),
-	GLumenRadianceCacheOcclusionKernelCosineExponent,
-	TEXT("Exponent on the cosine power-weighted depths that become probe occlusion. Larger values give more precise probe occlusion, but sharper transitions."),
+static TAutoConsoleVariable<int32> CVarLumenRadianceCacheProbeOcclusionFilter(
+	TEXT("r.Lumen.RadianceCache.ProbeOcclusionFilter"),
+	1,
+	TEXT("Filter applied to the probe occlusion moments to soften depth test. Probes above 32x32 resolution are not filtered.\n")
+	TEXT("0 - None\n")
+	TEXT("1 - 3x3 filter\n")
+	TEXT("2 - 5x5 filter"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenRadianceCacheProbeOcclusionFilterCosineExponent(
+	TEXT("r.Lumen.RadianceCache.ProbeOcclusionFilter.CosineExponent"),
+	64.0f,
+	TEXT("Exponent on the cosine of the angle between texel directions, which weights neighbor taps of r.Lumen.RadianceCache.ProbeOcclusionFilter. Larger values give more precise probe occlusion, but sharper transitions."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -1152,25 +1161,75 @@ class FPrepareProbeOcclusionCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthProbeAtlasTexture)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, ProbeTraceData)
-		SHADER_PARAMETER(float, OcclusionKernelCosineExponent)
+		SHADER_PARAMETER(FVector4f, ProbeOcclusionFilterWeights0)
+		SHADER_PARAMETER(float, ProbeOcclusionFilterWeights1)
+		SHADER_PARAMETER(float, ProbeOcclusionFilterInvTotalWeight)
 		SHADER_PARAMETER(float, NewDataTemporalWeight)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
 		RDG_BUFFER_ACCESS(PrepareProbeOcclusionIndirectArgs, ERHIAccess::IndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
 
-	class FProbeOcclusionHWRT : SHADER_PERMUTATION_BOOL("PROBE_OCCLUSION_HWRT");
-	using FPermutationDomain = TShaderPermutationDomain<FProbeOcclusionHWRT>;
+	// Largest probe resolution which fits the groupshared filter arrays
+	static constexpr uint32 FilterMaxResolution = 32;
 
-public:
+	class FProbeOcclusionHWRT : SHADER_PERMUTATION_BOOL("PROBE_OCCLUSION_HWRT");
+	class FFilter : SHADER_PERMUTATION_RANGE_INT("PROBE_OCCLUSION_FILTER", 0, 3);
+	class FFilterMaxResolution : SHADER_PERMUTATION_SPARSE_INT("PROBE_OCCLUSION_FILTER_MAX_RESOLUTION", 8, 16, 32);
+	using FPermutationDomain = TShaderPermutationDomain<FProbeOcclusionHWRT, FFilter, FFilterMaxResolution>;
+
+	static uint32 GetFilterMaxResolution(uint32 ProbeResolution)
+	{
+		return ProbeResolution <= 8 ? 8 : (ProbeResolution <= 16 ? 16 : FilterMaxResolution);
+	}
+
+	// Cosine power weights per squared texel offset length (0, 1, 2, 4, 5, 8)
+	static void SetFilterWeights(FParameters& Parameters, int32 FilterMode, uint32 ProbeResolution, float CosineExponent)
+	{
+		const int32 OffsetLengthSq[6] = { 0, 1, 2, 4, 5, 8 };
+		const int32 NumTaps3x3[6] = { 1, 4, 4, 0, 0, 0 };
+		const int32 NumTaps5x5[6] = { 1, 4, 4, 4, 8, 4 };
+		const int32* NumTaps = FilterMode == 1 ? NumTaps3x3 : NumTaps5x5;
+
+		// Assuming equal area texels
+		const float TexelAngle = FMath::Sqrt(4.0f * PI) / FMath::Max(ProbeResolution, 1u);
+
+		float Weights[6];
+		float TotalWeight = 0.0f;
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Weights); ++Index)
+		{
+			Weights[Index] = FMath::Pow(FMath::Max(FMath::Cos(TexelAngle * FMath::Sqrt(float(OffsetLengthSq[Index]))), 0.0f), CosineExponent);
+			TotalWeight += Weights[Index] * NumTaps[Index];
+		}
+
+		Parameters.ProbeOcclusionFilterWeights0 = FVector4f(Weights[1], Weights[2], Weights[3], Weights[4]);
+		Parameters.ProbeOcclusionFilterWeights1 = Weights[5];
+		Parameters.ProbeOcclusionFilterInvTotalWeight = 1.0f / TotalWeight;
+	}
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (PermutationVector.Get<FFilter>() == 0)
+		{
+			PermutationVector.Set<FFilterMaxResolution>(8);
+		}
+
+		return PermutationVector;
+	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
 	}
 
 	static uint32 GetGroupSize()
 	{
-		return 8;
+		return 64;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -2820,7 +2879,6 @@ void UpdateRadianceCaches(
 				RadianceCacheParameters.RadianceCacheFinalIrradianceAtlas = Setup.FinalIrradianceAtlas;
 
 				{
-					ensureMsgf(RadianceCacheInputs.OcclusionProbeResolution == RadianceCacheInputs.RadianceProbeResolution, TEXT("FPrepareProbeOcclusionCS does not support resampling probe occlusion"));
 					FPrepareProbeOcclusionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPrepareProbeOcclusionCS::FParameters>();
 					PassParameters->RWProbeOcclusionAtlas = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(Setup.ProbeOcclusionAtlas));
 					PassParameters->RWProbeValid = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeValid[RadianceCacheIndex], bR8BufferSupported ? PF_R8 : PF_R32_FLOAT));
@@ -2829,11 +2887,22 @@ void UpdateRadianceCaches(
 					PassParameters->ProbeTraceData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeTraceData[RadianceCacheIndex], PF_A32B32G32R32F));
 					PassParameters->RadianceCacheParameters = RadianceCacheParameters;
 					PassParameters->PrepareProbeOcclusionIndirectArgs = PrepareProbeOcclusionIndirectArgs[RadianceCacheIndex];
-					PassParameters->OcclusionKernelCosineExponent = GLumenRadianceCacheOcclusionKernelCosineExponent;
 					PassParameters->NewDataTemporalWeight = NewDataTemporalWeight;
+
+					const uint32 FilterMaxResolution = FPrepareProbeOcclusionCS::GetFilterMaxResolution(RadianceCacheInputs.RadianceProbeResolution);
+					const int32 FilterMode = RadianceCacheInputs.RadianceProbeResolution <= FilterMaxResolution ? FMath::Clamp(CVarLumenRadianceCacheProbeOcclusionFilter.GetValueOnRenderThread(), 0, 2) : 0;
+
+					FPrepareProbeOcclusionCS::SetFilterWeights(
+						*PassParameters,
+						FilterMode,
+						RadianceCacheInputs.RadianceProbeResolution,
+						FMath::Max(CVarLumenRadianceCacheProbeOcclusionFilterCosineExponent.GetValueOnRenderThread(), 0.0f));
 
 					FPrepareProbeOcclusionCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FPrepareProbeOcclusionCS::FProbeOcclusionHWRT>(bHWRT);
+					PermutationVector.Set<FPrepareProbeOcclusionCS::FFilter>(FilterMode);
+					PermutationVector.Set<FPrepareProbeOcclusionCS::FFilterMaxResolution>(FilterMaxResolution);
+					PermutationVector = FPrepareProbeOcclusionCS::RemapPermutation(PermutationVector);
 					auto ComputeShader = View.ShaderMap->GetShader<FPrepareProbeOcclusionCS>(PermutationVector);
 
 					FComputeShaderUtils::AddPass(

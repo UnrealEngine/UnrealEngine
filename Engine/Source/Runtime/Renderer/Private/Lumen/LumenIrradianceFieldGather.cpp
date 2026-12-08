@@ -64,7 +64,7 @@ int32 GLumenIrradianceFieldProbeResolution = 16;
 FAutoConsoleVariableRef CVarLumenIrradianceFieldProbeResolution(
 	TEXT("r.Lumen.IrradianceFieldGather.ProbeResolution"),
 	GLumenIrradianceFieldProbeResolution,
-	TEXT("Resolution of the probe's 2d radiance layout.  The number of rays traced for the probe will be ProbeResolution ^ 2. This must match occlusion probe resolution currently."),
+	TEXT("Resolution of the probe's 2d radiance layout.  The number of rays traced for the probe will be ProbeResolution ^ 2. Probe occlusion is stored at the same resolution."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -73,14 +73,6 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldProbeIrradianceResolution(
 	TEXT("r.Lumen.IrradianceFieldGather.IrradianceProbeResolution"),
 	GLumenIrradianceFieldProbeIrradianceResolution,
 	TEXT("Resolution of the probe's 2d irradiance layout."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-int32 GLumenIrradianceFieldProbeOcclusionResolution = 16;
-FAutoConsoleVariableRef CVarLumenIrradianceFieldProbeOcclusionResolution(
-	TEXT("r.Lumen.IrradianceFieldGather.OcclusionProbeResolution"),
-	GLumenIrradianceFieldProbeOcclusionResolution,
-	TEXT("Resolution of the probe's 2d occlusion layout. This must match radiance probe resolution currently."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -229,12 +221,12 @@ namespace LumenIrradianceFieldGather
 		}
 
 		Parameters.RadianceProbeResolution = FMath::Max(GLumenIrradianceFieldProbeResolution, LumenRadianceCache::MinRadianceProbeResolution);
-		Parameters.FinalProbeResolution = GLumenIrradianceFieldProbeResolution + 2 * (1 << (GetNumMipmaps() - 1));
+		Parameters.FinalProbeResolution = Parameters.RadianceProbeResolution + 2 * (1 << (GetNumMipmaps() - 1));
 		Parameters.FinalRadianceAtlasMaxMip = GetNumMipmaps() - 1;
 		Parameters.CalculateIrradiance = 1;
 		Parameters.UseAdaptiveProbes = GLumenIrradianceFieldAdaptivePlacement != 0 ? 1 : 0;
 		Parameters.IrradianceProbeResolution = GLumenIrradianceFieldProbeIrradianceResolution;
-		Parameters.OcclusionProbeResolution = GLumenIrradianceFieldProbeOcclusionResolution;
+		Parameters.OcclusionProbeResolution = Parameters.RadianceProbeResolution;
 		Parameters.NumProbesToTraceBudget = CVarLumenIrradianceFieldNumProbesToTraceBudget.GetValueOnRenderThread();
 		Parameters.RadianceCacheStats = GLumenIrradianceFieldStats;
 		// Avoid overflow with quick camera movements
