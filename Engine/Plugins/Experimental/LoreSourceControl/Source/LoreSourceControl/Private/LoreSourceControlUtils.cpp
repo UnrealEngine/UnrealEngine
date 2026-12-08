@@ -800,8 +800,9 @@ bool IsConflictRemaining(const FString& InMergeableFile)
 
 bool IsUnderSourceControlLocation(const FString& InFile)
 {
-	const TArray<FString> Locations = GetSourceControlLocations();
-	for (const FString& Location : Locations)
+	FScopeLock ScopedLock(&CachedLock);
+
+	for (const FString& Location : CachedSourceControlLocations)
 	{
 		if (FPathViews::IsParentPathOf(Location, InFile))
 		{
