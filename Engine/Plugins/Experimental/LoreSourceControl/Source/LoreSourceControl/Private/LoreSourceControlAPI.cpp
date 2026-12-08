@@ -4627,18 +4627,18 @@ bool RunBranchReset(
 	{
 		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__));
 
-		FString Branch;
+		FString BranchId;
 		FString Revision;
 
 		FIncidentalCaches Caches;
 
-		const auto Handler = [&Branch, &Revision, &Caches](FLoreEventView Event, uint64 UserContext)
+		const auto Handler = [&BranchId, &Revision, &Caches](FLoreEventView Event, uint64 UserContext)
 		{
 			Caches.Capture(Event);
 
 			if (FLoreBranchResetEventDataView ResetEvent = Event.AsBranchReset())
 			{
-				Branch = ResetEvent.GetName().ToString();
+				BranchId = ResetEvent.GetId().ToString();
 				Revision = ResetEvent.GetRevision().ToString();
 			}
 		};
@@ -4665,7 +4665,7 @@ bool RunBranchReset(
 			return false;
 		}
 
-		UpdateBranchCache(InRepositoryRoot, Branch, Revision, FString());
+		UpdateBranchCache(InRepositoryRoot, BranchId, Revision, FString());
 	}
 
 	RunRepositoryMinimalState(InRepositoryRoot, TArray<FString>(), OutMessages, OutWarnings, OutErrors); // Updating local ahead / remote ahead.
@@ -4807,7 +4807,7 @@ bool RunBranchSwitch(
 	}
 	LoreSourceControlCached::Lock.Unlock();
 
-	UpdateBranchCache(InRepositoryRoot, InBranch, LocalHeadRevisionId, RemoteHeadRevisionId);
+	UpdateBranchCache(InRepositoryRoot, BranchId, LocalHeadRevisionId, RemoteHeadRevisionId);
 	UpdateBranchCacheMissing(InRepositoryRoot, OutMessages, OutWarnings, OutErrors);
 	UpdateBranchChangesCache(InRepositoryRoot, TArray<FString>(), TSet<FString>()); // Reset branch changes.
 	UpdateUnsavedChangesCache(InRepositoryRoot, TArray<FString>(), TSet<FString>()); // Reset unsaved changes.
