@@ -114,6 +114,12 @@ public:
 	/** Returns true if this resource manages this object. */
 	virtual bool IsManaging(const UObject* InObject) const { return false; }
 
+	/** Returns true if this resource manages any of these objects. Stops at the first object it manages. */
+	PCG_API virtual bool IsManagingAny(TConstArrayView<const UObject*> InObjects) const;
+
+	/** Sets the bit of each object this resource manages, InOutManaged having one bit per object. Bits already set are left as they are. */
+	PCG_API virtual void GetManagedMask(TConstArrayView<const UObject*> InObjects, TBitArray<>& InOutManaged) const;
+
 #if WITH_EDITOR
 	PCG_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode);
 	virtual void MarkTransientOnLoad() { bMarkedTransientOnLoad = true; }

@@ -20,6 +20,8 @@ public:
 	virtual bool MoveResource(const FPCGMoveResourceParams& Params) override;
 	virtual void MarkAsUsed() override;
 	virtual bool IsManaging(const UObject* InObject) const override;
+	virtual bool IsManagingAny(TConstArrayView<const UObject*> InObjects) const override;
+	virtual void GetManagedMask(TConstArrayView<const UObject*> InObjects, TBitArray<>& InOutManaged) const override;
 
 #if WITH_EDITOR
 	virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;

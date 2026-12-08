@@ -7,8 +7,49 @@
 #include "Component.h"
 
 #include "LevelEntity.h"
+#include "Algo/AnyOf.h"
+#include "UObject/ObjectKey.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEntityManagedResource)
+
+namespace PCGEntityManagedResource
+{
+	static TSet<FObjectKey> GetGeneratedEntityKeys(TConstArrayView<TSoftObjectPtr<UObject>> GeneratedEntities)
+	{
+		TSet<FObjectKey> Keys;
+		Keys.Reserve(GeneratedEntities.Num());
+		for (const TSoftObjectPtr<UObject>& GeneratedEntity : GeneratedEntities)
+		{
+			if (const UObject* GeneratedObject = GeneratedEntity.Get())
+			{
+				Keys.Add(FObjectKey(GeneratedObject));
+			}
+		}
+		return Keys;
+	}
+
+	static bool IsUnderGeneratedEntity(const UObject* InObject, const TSet<FObjectKey>& GeneratedEntityKeys)
+	{
+		const verse::entity* Entity = Cast<verse::entity>(InObject);
+		if (!Entity)
+		{
+			if (const verse::component* Component = Cast<verse::component>(InObject))
+			{
+				Entity = Component->GetEntity();
+			}
+		}
+
+		for (const verse::entity* Ancestor = Entity; Ancestor; Ancestor = Ancestor->GetParentNative())
+		{
+			if (GeneratedEntityKeys.Contains(FObjectKey(Ancestor)))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+}
 
 bool UPCGManagedEntities::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete)
 {
@@ -65,6 +106,30 @@ bool UPCGManagedEntities::IsManaging(const UObject* InObject) const
 	}
 
 	return false;
+}
+
+bool UPCGManagedEntities::IsManagingAny(TConstArrayView<const UObject*> InObjects) const
+{
+	if (InObjects.Num() == 1)
+	{
+		return IsManaging(InObjects[0]);
+	}
+
+	const TSet<FObjectKey> GeneratedEntityKeys = PCGEntityManagedResource::GetGeneratedEntityKeys(GeneratedEntities);
+	return Algo::AnyOf(InObjects, [&GeneratedEntityKeys](const UObject* Object) { return PCGEntityManagedResource::IsUnderGeneratedEntity(Object, GeneratedEntityKeys); });
+}
+
+void UPCGManagedEntities::GetManagedMask(TConstArrayView<const UObject*> InObjects, TBitArray<>& InOutManaged) const
+{
+	check(InOutManaged.Num() == InObjects.Num());
+	const TSet<FObjectKey> GeneratedEntityKeys = PCGEntityManagedResource::GetGeneratedEntityKeys(GeneratedEntities);
+	for (int32 Index = 0; Index < InObjects.Num(); ++Index)
+	{
+		if (!InOutManaged[Index] && PCGEntityManagedResource::IsUnderGeneratedEntity(InObjects[Index], GeneratedEntityKeys))
+		{
+			InOutManaged[Index] = true;
+		}
+	}
 }
 
 bool UPCGManagedEntities::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete)

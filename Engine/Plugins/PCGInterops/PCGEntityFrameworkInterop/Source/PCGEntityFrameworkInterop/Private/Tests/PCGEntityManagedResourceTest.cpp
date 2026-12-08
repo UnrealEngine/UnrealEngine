@@ -6,6 +6,7 @@
 #include "PCGComponentLite.h"
 #include "PCGGraph.h"
 #include "PCGGraphExecutionStateInterface.h"
+#include "PCGManagedActors.h"
 #include "Elements/PCGDataFromEntity.h"
 #include "Helpers/PCGEntityChangeOrigin.h"
 #include "Subsystems/PCGSubsystem.h"
@@ -14,6 +15,7 @@
 #include "Entity.h"
 #include "TransformEntityComponent.h"
 #include "Components/BoxComponent.h"
+#include "Containers/BitArray.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -161,6 +163,97 @@ bool FPCGEntityUnattachedChangeTest::RunTest(const FString& Parameters)
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(Entity, Event);
 	UTEST_FALSE("Worldless entity changes do not dirty an unrelated world", Source->bDirtyGenerated);
+	return true;
+}
+
+namespace PCGEntityFrameworkInteropTests
+{
+	/** Checks that the batch queries of Resource answer for each object what IsManaging answers for it. */
+	static bool BatchQueriesAgreeWithIsManaging(FAutomationTestBase& Test, const UPCGManagedResource& Resource, TConstArrayView<const UObject*> Objects, const FString& What)
+	{
+		bool bAgree = true;
+		bool bAnyManaged = false;
+
+		TBitArray<> Mask(false, Objects.Num());
+		Resource.GetManagedMask(Objects, Mask);
+
+		for (int32 Index = 0; Index < Objects.Num(); ++Index)
+		{
+			const bool bManaged = Resource.IsManaging(Objects[Index]);
+			bAnyManaged |= bManaged;
+			bAgree &= Test.TestEqual(FString::Printf(TEXT("%s: mask of object %d"), *What, Index), static_cast<bool>(Mask[Index]), bManaged);
+			bAgree &= Test.TestEqual(FString::Printf(TEXT("%s: any of object %d alone"), *What, Index), Resource.IsManagingAny(MakeArrayView(&Objects[Index], 1)), bManaged);
+		}
+
+		bAgree &= Test.TestEqual(FString::Printf(TEXT("%s: any of all objects"), *What), Resource.IsManagingAny(Objects), bAnyManaged);
+
+		TBitArray<> AllSet(true, Objects.Num());
+		Resource.GetManagedMask(Objects, AllSet);
+		bAgree &= Test.TestEqual(FString::Printf(TEXT("%s: set bits stay set"), *What), AllSet.CountSetBits(), Objects.Num());
+		return bAgree;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPCGManagedEntitiesBatchQueriesTest, "Plugins.PCG.SceneGraph.ManagedEntityBatchQueries", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FPCGManagedEntitiesBatchQueriesTest::RunTest(const FString& Parameters)
+{
+	using PCGEntityFrameworkInteropTests::BatchQueriesAgreeWithIsManaging;
+
+	UObject* ExecutionSource = NewObject<UPCGGraph>();
+	UPCGManagedEntities* Resource = NewObject<UPCGManagedEntities>(ExecutionSource);
+	verse::entity* Root = NewObject<verse::entity>();
+	verse::entity* Deep = UE::SceneGraphAPI::CreateEntity(Root);
+	verse::entity* DeepChild = UE::SceneGraphAPI::CreateEntity(Deep);
+	verse::entity* DeepGrandchild = UE::SceneGraphAPI::CreateEntity(DeepChild);
+	verse::transform_component* DeepComponent = UE::SceneGraphAPI::AddTransformComponent(DeepGrandchild);
+	verse::entity* Flat = UE::SceneGraphAPI::CreateEntity(Root);
+	verse::entity* Unrelated = UE::SceneGraphAPI::CreateEntity(Root);
+	verse::entity* UnrelatedChild = UE::SceneGraphAPI::CreateEntity(Unrelated);
+	verse::transform_component* UnrelatedComponent = UE::SceneGraphAPI::AddTransformComponent(UnrelatedChild);
+	verse::entity* Garbage = UE::SceneGraphAPI::CreateEntity(Root);
+	verse::entity* GarbageChild = UE::SceneGraphAPI::CreateEntity(Garbage);
+	verse::entity* Late = UE::SceneGraphAPI::CreateEntity(Root);
+	UObject* NotAnEntity = NewObject<UPCGGraph>();
+
+	Resource->RootEntity = Root;
+	Resource->GeneratedEntities.Emplace(Deep);
+	Resource->GeneratedEntities.Emplace(Flat);
+	Resource->GeneratedEntities.Emplace(Garbage);
+	Garbage->MarkAsGarbage();
+
+	const TArray<const UObject*> Objects = { Root, Deep, DeepChild, DeepGrandchild, DeepComponent, Flat, Unrelated, UnrelatedChild, UnrelatedComponent, Garbage, GarbageChild, Late, NotAnEntity, nullptr };
+
+	UTEST_TRUE("Generated subtrees", Resource->IsManaging(DeepGrandchild) && Resource->IsManaging(DeepComponent) && Resource->IsManaging(Flat));
+	UTEST_FALSE("A garbage generated entity is not managed", Resource->IsManaging(GarbageChild));
+	BatchQueriesAgreeWithIsManaging(*this, *Resource, Objects, TEXT("Generated"));
+
+	const TArray<const UObject*> Unmanaged = { Root, Unrelated, UnrelatedChild, UnrelatedComponent, NotAnEntity, nullptr };
+	UTEST_FALSE("No object of an unmanaged batch is managed", Resource->IsManagingAny(Unmanaged));
+	UTEST_FALSE("Nothing is managed in an empty batch", Resource->IsManagingAny({}));
+
+	Resource->GeneratedEntities.Emplace(Late);
+	UTEST_TRUE("An entity added after a query is managed", Resource->IsManagingAny(Objects) && Resource->IsManaging(Late));
+	BatchQueriesAgreeWithIsManaging(*this, *Resource, Objects, TEXT("After an add"));
+
+	TSet<TSoftObjectPtr<AActor>> ActorsToDelete;
+	Resource->Release(true, ActorsToDelete);
+	UTEST_FALSE("Nothing is managed once released", Resource->IsManagingAny(Objects));
+	BatchQueriesAgreeWithIsManaging(*this, *Resource, Objects, TEXT("Released"));
+
+	// UPCGManagedActors only overrides IsManaging, so it answers the batch queries with the defaults.
+	PCGEntityFrameworkInteropTests::FWorldHarness Harness;
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient;
+	AActor* GeneratedActor = Harness.World->SpawnActor<AActor>(SpawnParams);
+	AActor* OtherActor = Harness.World->SpawnActor<AActor>(SpawnParams);
+	UPCGManagedActors* ManagedActors = NewObject<UPCGManagedActors>(ExecutionSource);
+	ManagedActors->GetMutableGeneratedActors().Emplace(GeneratedActor);
+
+	const TArray<const UObject*> ActorObjects = { OtherActor, GeneratedActor, Deep, nullptr };
+	UTEST_TRUE("The default any query finds the generated actor", ManagedActors->IsManagingAny(ActorObjects));
+	BatchQueriesAgreeWithIsManaging(*this, *ManagedActors, ActorObjects, TEXT("Defaults"));
+	UTEST_FALSE("The default any query ignores other objects", ManagedActors->IsManagingAny({ OtherActor, Deep, nullptr }));
 	return true;
 }
 

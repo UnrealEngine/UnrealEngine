@@ -185,6 +185,23 @@ void UPCGManagedResource::MarkAsUsed()
 	Crc = FPCGCrc();
 }
 
+bool UPCGManagedResource::IsManagingAny(TConstArrayView<const UObject*> InObjects) const
+{
+	return Algo::AnyOf(InObjects, [this](const UObject* Object) { return IsManaging(Object); });
+}
+
+void UPCGManagedResource::GetManagedMask(TConstArrayView<const UObject*> InObjects, TBitArray<>& InOutManaged) const
+{
+	check(InOutManaged.Num() == InObjects.Num());
+	for (int32 Index = 0; Index < InObjects.Num(); ++Index)
+	{
+		if (!InOutManaged[Index] && IsManaging(InObjects[Index]))
+		{
+			InOutManaged[Index] = true;
+		}
+	}
+}
+
 bool UPCGManagedResource::DebugForcePurgeAllResourcesOnGenerate()
 {
 	return CVarForceReleaseResourcesOnGenerate.GetValueOnAnyThread();

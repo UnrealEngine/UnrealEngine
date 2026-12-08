@@ -59,6 +59,9 @@ struct FPCGManagedResourceConstContainerHelper
 	PCG_API void ForEachConstManagedResource(TFunctionRef<void(const UPCGManagedResource*)> InFunction) const;
 	PCG_API bool IsAnyObjectManagedByResource(const TArrayView<const UObject*> InObjects) const;
 
+	/** One bit per object, set for the objects that any of the resources manages. */
+	PCG_API TBitArray<> GetManagedObjects(TConstArrayView<const UObject*> InObjects) const;
+
 #if WITH_EDITOR
 	const TArray<TObjectPtr<UPCGManagedResource>>& GetConstLoadedPreviewResourcesNoLock() const { check(IsValid()); return Container->LoadedPreviewResources; }
 #endif

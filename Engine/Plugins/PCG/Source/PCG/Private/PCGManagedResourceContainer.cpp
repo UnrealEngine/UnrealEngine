@@ -232,17 +232,30 @@ bool FPCGManagedResourceConstContainerHelper::IsAnyObjectManagedByResource(const
 			return;
 		}
 
-		for (const UObject* Object : InObjects)
-		{
-			if (ManagedResource->IsManaging(Object))
-			{
-				bIsManagedByResource = true;
-				break;
-			}
-		}
+		bIsManagedByResource = ManagedResource->IsManagingAny(InObjects);
 	});
 
 	return bIsManagedByResource;
+}
+
+TBitArray<> FPCGManagedResourceConstContainerHelper::GetManagedObjects(TConstArrayView<const UObject*> InObjects) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGManagedResourceContainerHelper::GetManagedObjects);
+
+	check(IsValid());
+
+	TBitArray<> Managed(false, InObjects.Num());
+	if (!ensure(!Container->bAreResourcesInaccessible))
+	{
+		return Managed;
+	}
+
+	ForEachConstManagedResource([&InObjects, &Managed](const UPCGManagedResource* ManagedResource)
+	{
+		ManagedResource->GetManagedMask(InObjects, Managed);
+	});
+
+	return Managed;
 }
 
 #if WITH_EDITOR
