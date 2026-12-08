@@ -3968,6 +3968,27 @@ TSharedPtr<const FGameFeaturePluginDetails> UGameFeaturesSubsystem::ParseGameFea
 	return {};
 }
 
+namespace UE::GameFeatures::Private
+{
+	/** Value of an additional metadata key a plugin does not set, shared by all plugins and keys (a string value cannot be modified through FJsonValue) */
+	static const TSharedPtr<FJsonValue>& GetUnsetAdditionalMetadataValue()
+	{
+		static const TSharedPtr<FJsonValue> UnsetValue = MakeShared<FJsonValueString>(FString());
+		return UnsetValue;
+	}
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+const TSharedPtr<FJsonValue>& FGameFeaturePluginDetails::GetAdditionalMetadata(const FPluginString& Key) const
+{
+	if (const TSharedPtr<FJsonValue>* Value = AdditionalMetadata.Find(Key))
+	{
+		return *Value;
+	}
+	return UE::GameFeatures::Private::GetUnsetAdditionalMetadataValue();
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 /** Parse FGameFeaturePluginDetails from a RapidJSON object */
 TSharedPtr<const FGameFeaturePluginDetails> UGameFeaturesSubsystem::ParseGameFeaturePluginDetails(const FString& ErrorContext, UE::Json::FConstObject InObject) const
 {
@@ -3980,16 +4001,17 @@ TSharedPtr<const FGameFeaturePluginDetails> UGameFeaturesSubsystem::ParseGameFea
 	PluginDetails.BuiltInAutoState = DetermineBuiltInInitialFeatureState(InObject, ErrorContext);
 
 	// Read any additional metadata the policy might want to consume (e.g., a release version number)
-	for (const FString& ExtraKey : GetDefault<UGameFeaturesSubsystemSettings>()->AdditionalPluginMetadataKeys)
+	const UGameFeaturesSubsystemSettings* Settings = GetDefault<UGameFeaturesSubsystemSettings>();
+	for (const FString& ExtraKey : Settings->AdditionalPluginMetadataKeys)
 	{
 		UE::Json::FValue::ConstMemberIterator Field = InObject.FindMember(*ExtraKey);
 		if (Field != InObject.MemberEnd())
 		{
 			PluginDetails.AdditionalMetadata.Add(TO_PLUGIN_STRING(ExtraKey), UE::Json::ConvertRapidJsonToSharedJsonValue(Field->value));
 		}
-		else
+		else if (Settings->bStoreUnsetAdditionalPluginMetadataKeys)
 		{
-			PluginDetails.AdditionalMetadata.Add(TO_PLUGIN_STRING(ExtraKey), MakeShared<FJsonValueString>(TEXT("")));
+			PluginDetails.AdditionalMetadata.Add(TO_PLUGIN_STRING(ExtraKey), UE::GameFeatures::Private::GetUnsetAdditionalMetadataValue());
 		}
 	}
 
@@ -4047,16 +4069,17 @@ TSharedPtr<const FGameFeaturePluginDetails> UGameFeaturesSubsystem::ParseGameFea
 	PluginDetails.BuiltInAutoState = DetermineBuiltInInitialFeatureState(ObjectPtr, ErrorContext);
 
 	// Read any additional metadata the policy might want to consume (e.g., a release version number)
-	for (const FString& ExtraKey : GetDefault<UGameFeaturesSubsystemSettings>()->AdditionalPluginMetadataKeys)
+	const UGameFeaturesSubsystemSettings* Settings = GetDefault<UGameFeaturesSubsystemSettings>();
+	for (const FString& ExtraKey : Settings->AdditionalPluginMetadataKeys)
 	{
 		TSharedPtr<FJsonValue> Field = ObjectPtr->TryGetField(ExtraKey);
 		if (Field.IsValid())
 		{
 			PluginDetails.AdditionalMetadata.Add(TO_PLUGIN_STRING(ExtraKey), Field);
 		}
-		else
+		else if (Settings->bStoreUnsetAdditionalPluginMetadataKeys)
 		{
-			PluginDetails.AdditionalMetadata.Add(TO_PLUGIN_STRING(ExtraKey), MakeShared<FJsonValueString>(TEXT("")));
+			PluginDetails.AdditionalMetadata.Add(TO_PLUGIN_STRING(ExtraKey), UE::GameFeatures::Private::GetUnsetAdditionalMetadataValue());
 		}
 	}
 

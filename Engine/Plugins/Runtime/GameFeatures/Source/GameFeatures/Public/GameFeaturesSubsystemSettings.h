@@ -39,6 +39,13 @@ public:
 	TArray<FString> AdditionalPluginMetadataKeys;
 
 	/**
+	 * If true, FGameFeaturePluginDetails::AdditionalMetadata has an entry for every key in AdditionalPluginMetadataKeys, with a shared empty string value for keys a plugin does not set.
+	 * If false, only the keys a plugin sets are stored, which saves memory with many plugins; code must then read the values through FGameFeaturePluginDetails::GetAdditionalMetadata.
+	 */
+	UPROPERTY(config, EditAnywhere, Category=GameFeatures, meta=(ConfigRestartRequired=true))
+	bool bStoreUnsetAdditionalPluginMetadataKeys = true;
+
+	/**
 	 * IoStoreOnDemand content filters (configured with [OnDemandInstall] ContentFilters in the engine ini) to enable for every
 	 * on-demand install made for a game feature plugin. Requested packages and soft references matched by these filters are
 	 * skipped; hard imports and the plugin's own install bundle content are always installed. Filtered content needs to be

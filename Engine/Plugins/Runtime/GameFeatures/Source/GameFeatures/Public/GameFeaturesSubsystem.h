@@ -283,7 +283,11 @@ struct FGameFeaturePluginDetails
 {
 	TArray<FGameFeaturePluginReferenceDetails> PluginDependencies;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	/** Values of the AdditionalPluginMetadataKeys; keys the plugin does not set are only stored when UGameFeaturesSubsystemSettings::bStoreUnsetAdditionalPluginMetadataKeys is true (see GetAdditionalMetadata). */
 	TMap<FPluginString, TSharedPtr<class FJsonValue>> AdditionalMetadata;
+
+	/** Returns the value of an additional metadata key, or a shared empty string value if the plugin does not set it (never null). */
+	UE_API const TSharedPtr<class FJsonValue>& GetAdditionalMetadata(const FPluginString& Key) const;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bHotfixable = false;
 	EBuiltInAutoState BuiltInAutoState = EBuiltInAutoState::Invalid;
