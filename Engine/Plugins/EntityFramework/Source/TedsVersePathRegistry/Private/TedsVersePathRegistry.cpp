@@ -172,6 +172,24 @@ namespace UE::Editor::DataStorage
 		return MakeValue(Storage.IsRowAvailable(Row) ? Row : FTedsRowHandle{});
 	}
 
+	TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> ResolveNearestVersePathRow(ICoreProvider& Storage, FStringView VersePath)
+	{
+		if (!VersePath.StartsWith(TEXT('/')))
+		{
+			return MakeError(VersePathRegistry::InvalidVersePath(FString(VersePath)));
+		}
+
+		FStringView LookupPath = VersePath;
+		FTedsRowHandle Row = ResolveVersePathRow(Storage, LookupPath).GetValueOr(FTedsRowHandle{});
+		int32 LastSlashIndex = INDEX_NONE;
+		while (Row == FTedsRowHandle{} && LookupPath.FindLastChar(TEXT('/'), LastSlashIndex) && LastSlashIndex > 0)
+		{
+			LookupPath.LeftInline(LastSlashIndex);
+			Row = ResolveVersePathRow(Storage, LookupPath).GetValueOr(FTedsRowHandle{});
+		}
+		return MakeValue(Row);
+	}
+
 	TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> GetVersePathRootRow(const ICoreProvider& Storage)
 	{
 		const RowHandle Row = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(VersePathRowUtils::RootVersePath));

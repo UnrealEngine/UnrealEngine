@@ -402,6 +402,64 @@ namespace UE::Editor::DataStorage::VersePathRegistryApi::Tests
 			});
 		});
 
+		// TODO: Remove with ResolveNearestVersePathRow once every content folder has a module.
+		Describe("Resolving the nearest row", [this]()
+		{
+			It("FindsTheRowAtThePathItself", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Compile();
+
+				TestEqual(TEXT("A registered path gets its own row"),
+					ResolveNearestVersePathRow(*Storage, Path(TEXT("/Mod"))).GetValueOr(FTedsRowHandle{}), RowAt(Path(TEXT("/Mod"))));
+			});
+
+			It("WalksUpFromFoldersWithNothingRegistered", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Compile();
+
+				TestEqual(TEXT("A folder two levels below the module gets the module"),
+					ResolveNearestVersePathRow(*Storage, Path(TEXT("/Mod/Levels/Sub"))).GetValueOr(FTedsRowHandle{}), RowAt(Path(TEXT("/Mod"))));
+			});
+
+			It("KeepsAClassRow", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class});
+				Compile();
+
+				TestEqual(TEXT("A class gets its own row, not its module's"),
+					ResolveNearestVersePathRow(*Storage, Path(TEXT("/Mod/Holder"))).GetValueOr(FTedsRowHandle{}), RowAt(Path(TEXT("/Mod/Holder"))));
+			});
+
+			It("FallsBackToTheDomain", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Compile();
+
+				TestEqual(TEXT("A folder outside every module gets the domain"),
+					ResolveNearestVersePathRow(*Storage, Path(TEXT("/Elsewhere/Deep"))).GetValueOr(FTedsRowHandle{}), RowAt(Domain));
+			});
+
+			It("StopsAtTheClassAroundAnUnregisteredPath", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class});
+				Compile();
+
+				TestEqual(TEXT("A path under the class gets the class"),
+					ResolveNearestVersePathRow(*Storage, Path(TEXT("/Mod/Holder/Unregistered"))).GetValueOr(FTedsRowHandle{}),
+					RowAt(Path(TEXT("/Mod/Holder"))));
+			});
+
+			It("RefusesAPathThatIsNotAVersePath", [this]()
+			{
+				TestFailsWith(TEXT("A path without a leading '/' is refused"), ResolveNearestVersePathRow(*Storage, TEXT("NotAPath")),
+					VersePathRegistry::InvalidVersePath);
+			});
+		});
+
 		Describe("Linking type info rows", [this]()
 		{
 			It("ReportsNoTypeInfoRowForAClassThatIsNotLoaded", [this]()
@@ -961,6 +1019,11 @@ namespace UE::Editor::DataStorage::VersePathRegistryApi::Tests
 					SetVersePathClassAccess(*Storage, HolderRow, FVerseAccessSpecifier(EVerseAccessLevel::Scoped, {TEXT("Mod")}),
 						FVerseAccessSpecifier(EVerseAccessLevel::Public)),
 					VersePathRegistry::InvalidVersePath);
+				TestFailsWith(TEXT("A grant to an object path is refused"),
+					SetVersePathClassAccess(*Storage, HolderRow, FVerseAccessSpecifier(EVerseAccessLevel::Scoped, {Path(TEXT("/Mod/_Verse.Holder"))}),
+						FVerseAccessSpecifier(EVerseAccessLevel::Public)),
+					VersePathRegistry::InvalidVersePath);
+				TestEqual(TEXT("A refused grant leaves no placeholder row"), RowAt(Path(TEXT("/Mod/_Verse.Holder"))), FTedsRowHandle{});
 				TestFailsWith(TEXT("The class itself can't be granted by row"),
 					CanGrantVersePathAccess(*Storage, HolderRow, ESetting::Read, HolderRow),
 					VersePathRegistry::NotAGrantableScope);

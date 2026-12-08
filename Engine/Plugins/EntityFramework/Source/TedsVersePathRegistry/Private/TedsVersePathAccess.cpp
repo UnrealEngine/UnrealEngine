@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TedsVersePathAccess.h"
+#include "Containers/VersePath.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Internationalization/Text.h"
@@ -58,8 +59,8 @@ namespace UE::Editor::DataStorage::VersePathAccess::Private
 	TValueOrError<void, UE::UnifiedError::FError> CheckGrantPath(
 		ICoreProvider& Storage, bool bAllowsEpicInternalScopes, FStringView GrantPath, FString& OutNormalizedPath)
 	{
-		// Same rule as ResolveVersePathRow; anything else would mint a stray stub row.
-		if (!GrantPath.StartsWith(TEXT('/')))
+		// The path doesn't need to be registered yet, but anything that isn't Verse path syntax would mint a stray stub row.
+		if (!UE::Core::FVersePath::IsValidFullPath(GrantPath.GetData(), GrantPath.Len()))
 		{
 			return MakeError(VersePathRegistry::InvalidVersePath(FString(GrantPath)));
 		}

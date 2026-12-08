@@ -82,6 +82,18 @@ namespace UE::Editor::DataStorage
 	UE_INTERNAL UE_API TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> ResolveVersePathRow(ICoreProvider& Storage, FStringView VersePath);
 
 	/**
+	 * The row at VersePath, or else at its nearest registered ancestor below the root. Empty when there's none. Returns InvalidVersePath
+	 * when VersePath doesn't start with '/'.
+	 *
+	 * Only for picking where to check Verse access from, such as a level's folder or a prefab's class: a folder with no Verse content has no
+	 * row yet, but gets the same answers as its nearest ancestor. For the row of a class or field itself, use ResolveVersePathRow.
+	 *
+	 * TODO: Remove once every content folder has a module, so every content path has its own row.
+	 */
+	UE_INTERNAL UE_API TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> ResolveNearestVersePathRow(
+		ICoreProvider& Storage, FStringView VersePath);
+
+	/**
 	 * The editor-only Verse path root, "/", the parent of every top-level row. As an editing scope it sees only Public members. Returns
 	 * RegistryNotReady until the registry has registered.
 	 */
