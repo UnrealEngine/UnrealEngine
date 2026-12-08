@@ -2,14 +2,13 @@
 
 #include "PackedMeshBuilder.h"
 
-#if WITH_EDITOR
-
 #include "Algo/Sort.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "Hash/xxhash.h"
 #include "InstanceData/InstanceDataHelpers.h"
 #include "Materials/MaterialInterface.h"
@@ -164,6 +163,21 @@ namespace UE::PackedMeshBuilder::Private
 			}
 		}
 		return false;
+	}
+
+	/** True when nothing will save a packed mesh built under Outer. */
+	static bool IsNeverSaved(const UObject& Outer)
+	{
+#if WITH_EDITOR
+		if (IsTransientInOuterChain(Outer))
+		{
+			return true;
+		}
+		const UWorld* World = Outer.GetWorld();
+		return World != nullptr && World->IsGameWorld();
+#else
+		return true;
+#endif // WITH_EDITOR
 	}
 
 	/**
@@ -346,6 +360,8 @@ namespace UE::PackedMeshBuilder::Private
 	 */
 	static void FinishCompilingMeshes(const TArray<UStaticMesh*>& Meshes)
 	{
+		// Meshes only build asynchronously in the editor; a cooked mesh is ready once loaded.
+#if WITH_EDITOR
 		TArray<UStaticMesh*> CompilingMeshes;
 		for (UStaticMesh* Mesh : Meshes)
 		{
@@ -358,6 +374,7 @@ namespace UE::PackedMeshBuilder::Private
 		{
 			FStaticMeshCompilingManager::Get().FinishCompilation(CompilingMeshes);
 		}
+#endif // WITH_EDITOR
 	}
 
 	template<typename T>
@@ -471,6 +488,7 @@ namespace UE::PackedMeshBuilder::Private
 	}
 }
 
+#if WITH_EDITOR
 bool FPackedMeshBuilder::RefreshFromParts(UPackedMesh& PackedMesh)
 {
 	using namespace UE::PackedMeshBuilder::Private;
@@ -619,6 +637,7 @@ bool FPackedMeshBuilder::RefreshFromParts(UPackedMesh& PackedMesh)
 	PackedMesh.PostEditChange();
 	return true;
 }
+#endif // WITH_EDITOR
 
 namespace UE::PackedMeshBuilder::Private
 {
@@ -742,9 +761,10 @@ UPackedMesh* FPackedMeshBuilder::Build(const FPackedMeshBuildInput& Input, TNotN
 	// A standalone packed mesh is a top-level asset; an inlined one is an ordinary sub-object that undo tracks like its siblings.
 	// Both are transactional so that refreshing them from their parts can be undone.
 	const EObjectFlags Flags = Outer->IsA<UPackage>() ? (RF_Public | RF_Standalone | RF_Transactional) : RF_Transactional;
-	return BuildInto(Input, IsTransientInOuterChain(*Outer), [Outer, Name, Flags]() -> UPackedMesh& { return *NewObject<UPackedMesh>(Outer, Name, Flags); });
+	return BuildInto(Input, IsNeverSaved(*Outer), [Outer, Name, Flags]() -> UPackedMesh& { return *NewObject<UPackedMesh>(Outer, Name, Flags); });
 }
 
+#if WITH_EDITOR
 bool FPackedMeshBuilder::RebuildInPlace(const FPackedMeshBuildInput& Input, UPackedMesh& PackedMesh)
 {
 	using namespace UE::PackedMeshBuilder::Private;
@@ -777,6 +797,7 @@ bool FPackedMeshBuilder::RebuildInPlace(const FPackedMeshBuildInput& Input, UPac
 	PackedMesh.PostEditChange();
 	return true;
 }
+#endif // WITH_EDITOR
 
 UPackedMesh* UE::PackedMeshBuilder::Private::BuildInto(const FPackedMeshBuildInput& Input, bool bKeepsTransientMaterials, TFunctionRef<UPackedMesh&()> AcquirePackedMesh)
 {
@@ -1096,5 +1117,3 @@ UPackedMesh* UE::PackedMeshBuilder::Private::BuildInto(const FPackedMeshBuildInp
 
 	return PackedMesh;
 }
-
-#endif // WITH_EDITOR

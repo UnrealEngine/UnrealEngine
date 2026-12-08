@@ -2,8 +2,6 @@
 
 #pragma once
 
-#if WITH_EDITOR
-
 #include "Containers/Array.h"
 #include "ISMPartition/ISMComponentDescriptor.h"
 #include "Math/Transform.h"
@@ -82,6 +80,7 @@ public:
 	 */
 	[[nodiscard]] static UE_API UPackedMesh* Build(const FPackedMeshBuildInput& Input, TNotNull<UObject*> Outer, FName Name = NAME_None);
 
+#if WITH_EDITOR
 	/**
 	 * Bakes Input into PackedMesh as Build would bake it into a new object, while keeping the packed mesh's identity (object,
 	 * path and flags), so every reference to it stays valid: the reimport counterpart of Build. The one difference is the
@@ -95,10 +94,12 @@ public:
 	 * recorded in an open transaction.
 	 */
 	static UE_API bool RebuildInPlace(const FPackedMeshBuildInput& Input, UPackedMesh& PackedMesh);
+#endif // WITH_EDITOR
 
 	/** Hash of every input Build reads, identical for identical inputs across processes. */
 	static UE_API uint64 ComputeSourceHash(const FPackedMeshBuildInput& Input);
 
+#if WITH_EDITOR
 	/**
 	 * Recomputes everything the packed mesh derives from its part meshes (unique materials and their Verse names, slot
 	 * tables, bounds, source digests) from the meshes as they are now. Explicit overrides are carried over by slot name;
@@ -109,8 +110,7 @@ public:
 	 * delegate.
 	 */
 	static UE_API bool RefreshFromParts(UPackedMesh& PackedMesh);
+#endif // WITH_EDITOR
 };
 
 #undef UE_API
-
-#endif // WITH_EDITOR

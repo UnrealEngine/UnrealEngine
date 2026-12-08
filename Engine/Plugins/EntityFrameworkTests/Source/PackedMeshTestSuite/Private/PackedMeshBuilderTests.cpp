@@ -39,6 +39,7 @@
 // | 4     | UniqueMaterials.DisambiguatesSlotNamesWithANumericSuffix                                       | Two materials named Bark -> Bark and Bark_1             | None  | Builder, transient  |
 // | 4     | UniqueMaterials.DropsATransientOverrideFromAPackedMeshThatWillBeSaved                          | Transient override, saved pkg -> warned, dropped        | None  | Builder, standalone |
 // | 4     | UniqueMaterials.KeepsATransientOverrideInAPackedMeshThatIsNeverSaved                           | Transient override, transient pkg -> kept, no warning   | None  | Builder, transient  |
+// | 4     | UniqueMaterials.KeepsATransientOverrideInAPackedMeshBuiltInAGameWorld                          | Transient override, game world -> kept, no warning      | None  | Builder, game world |
 // | 4     | UniqueMaterials.RewritesAssetNamesThatAreNotUsableVerseIdentifiers                             | Bark-01, Visible -> Bark_01, Visible_Material           | None  | Builder, transient  |
 // | 4     | UniqueMaterials.WarnsWhenATransientOverlayAndRuntimeVirtualTextureWillBeLostOnSave             | Transient overlay+RVT, saved pkg -> warned              | None  | Builder, standalone |
 // | 4     | UniqueMaterials.DoesNotWarnAboutTransientOverlaysInAPackedMeshThatIsNeverSaved                 | Transient overlay, transient pkg -> no warn             | None  | Builder, transient  |
@@ -66,7 +67,10 @@
 #include "Containers/Set.h"
 #include "CoreGlobals.h"
 #include "Delegates/IDelegateInstance.h"
+#include "Engine/Engine.h"
+#include "Engine/Level.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "EntityTestUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/Material.h"
@@ -815,6 +819,44 @@ namespace FPackedMeshBuilderTests
 				{
 					UE::PackedMeshTests::FScopedLogFragmentCounter Counter(TEXT("is transient and cannot be saved"));
 					PackedMesh = FPackedMeshBuilder::Build(Input, TestPackage);
+					WarningCount = Counter.GetCount();
+				}
+				ENTITY_TEST_NOT_NULL(TEXT("Packed mesh built"), PackedMesh);
+				ENTITY_TEST_TRUE(TEXT("The transient material is kept"), PackedMesh->UniqueMaterials.Contains(TransientOverride));
+				ENTITY_TEST_EQUAL(TEXT("The override keeps its own batch"), 2, PackedMesh->Batches.Num());
+				ENTITY_TEST_EQUAL(TEXT("Nothing warned about the transient material"), 0, WarningCount);
+			});
+
+			It("KeepsATransientOverrideInAPackedMeshBuiltInAGameWorld", [this]()
+			{
+				static int32 WorldCounter = 0;
+				UPackage* WorldPackage = CreatePackage(*FString::Printf(TEXT("/Temp/PackedMeshBuilderTests/GameWorld%d"), WorldCounter++));
+				WorldPackage->MarkAsFullyLoaded();
+				UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("PackedMeshBuilderGameWorld"), WorldPackage, /*bAddToRoot*/ false);
+				// DestroyWorld warns for every actor it destroys in a world no world context holds.
+				GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+				ON_SCOPE_EXIT
+				{
+					World->DestroyWorld(false);
+					GEngine->DestroyWorldContext(World);
+				};
+				UObject* Outer = World->PersistentLevel;
+				ENTITY_TEST_FALSE(TEXT("Nothing in the outer chain is transient"), Outer->HasAnyFlags(RF_Transient) || World->HasAnyFlags(RF_Transient) || WorldPackage->HasAnyFlags(RF_Transient));
+
+				UMaterialInstanceDynamic* TransientOverride = UMaterialInstanceDynamic::Create(DefaultSurface, TestPackage);
+				TransientOverride->SetFlags(RF_Transient);
+
+				FPackedMeshBuildInput Input;
+				Input.Instances.Add(MakeInstance(CubeMesh, FVector(0.0)));
+				FPackedMeshBuildInput::FInstance Overridden = MakeInstance(CubeMesh, FVector(200.0, 0.0, 0.0));
+				Overridden.MaterialOverrides.Add(TransientOverride);
+				Input.Instances.Add(Overridden);
+
+				UPackedMesh* PackedMesh = nullptr;
+				int32 WarningCount = 0;
+				{
+					UE::PackedMeshTests::FScopedLogFragmentCounter Counter(TEXT("is transient and cannot be saved"));
+					PackedMesh = FPackedMeshBuilder::Build(Input, Outer);
 					WarningCount = Counter.GetCount();
 				}
 				ENTITY_TEST_NOT_NULL(TEXT("Packed mesh built"), PackedMesh);
