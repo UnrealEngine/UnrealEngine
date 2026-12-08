@@ -894,6 +894,12 @@ namespace UnrealBuildTool
 			genDebugAction.StatusDescription = "Generating " + Path.GetFileName(binaryPath);
 			genDebugAction.CanExecuteRemotely = false;
 
+			if (linkEnvironment.LinkType == TargetLinkType.Monolithic)
+			{
+				// dsymutil can use most of the machine's memory on a monolithic binary
+				genDebugAction.Weight = SystemUtils.GetLogicalProcessorCount();
+			}
+
 			return outputFile;
 		}
 

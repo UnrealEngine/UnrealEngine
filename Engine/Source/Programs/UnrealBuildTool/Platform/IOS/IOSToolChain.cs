@@ -616,6 +616,9 @@ namespace UnrealBuildTool
 			genDebugAction.StatusDescription = genDebugAction.CommandArguments;// string.Format("Generating debug info for {0}", Path.GetFileName(Executable.AbsolutePath));
 			genDebugAction.CanExecuteRemotely = false;
 
+			// IOS binaries are always monolithic, and dsymutil can use most of the machine's memory on one
+			genDebugAction.Weight = SystemUtils.GetLogicalProcessorCount();
+
 			return [.. genDebugAction.ProducedItems]; // (ProjectSettings.bGeneratedSYMBundle ? ZipOutputFile : OutputFile);
 		}
 
