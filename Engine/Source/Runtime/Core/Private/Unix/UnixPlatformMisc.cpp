@@ -22,6 +22,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
+#include "GenericPlatform/OsReleaseParser.h"
 #include "Unix/UnixPlatformCrashContext.h"
 #include "Unix/UnixPlatformSyscallTable.h"
 #include "Misc/ConfigCacheIni.h"
@@ -460,36 +461,12 @@ namespace
 	 */
 	TMap<FString, FString> ReadConfigurationFile(const TCHAR* Filename)
 	{
-		TMap<FString, FString> Contents;
 		TArray<FString> ConfigLines;
 		if (FFileHelper::LoadANSITextFileToStrings(Filename, &IFileManager::Get(), ConfigLines))
 		{
-			for (const FString& Line : ConfigLines)
-			{
-				FString CleanLine = Line.TrimStartAndEnd();
-				FString KeyString;
-				FString ValueString;
-				// Skip Comments
-				if (!CleanLine.StartsWith("#"))
-				{
-					if (CleanLine.Split(TEXT("="), &KeyString, &ValueString, ESearchCase::CaseSensitive))
-					{
-						KeyString.TrimStartAndEndInline();
-						ValueString.TrimStartAndEndInline();
-						if (ValueString.Left(1) == TEXT("\""))
-						{
-							ValueString.RightChopInline(1, EAllowShrinking::No);
-						}
-						if (ValueString.Right(1) == TEXT("\""))
-						{
-							ValueString.LeftChopInline(1, EAllowShrinking::No);
-						}
-						Contents.Add(KeyString, ValueString);
-					}
-				}
-			}
+			return UE::Core::Private::ParseOsReleaseLines(ConfigLines);
 		}
-		return Contents;
+		return TMap<FString, FString>();
 	}
 }
 

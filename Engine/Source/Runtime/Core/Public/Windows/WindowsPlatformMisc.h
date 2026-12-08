@@ -14,6 +14,7 @@ class GenericApplication;
 struct FGuid;
 class IPlatformChunkInstall;
 struct FWindowsOSVersionNumbers;
+struct FWineHostInfo;
 
 /** Helper struct used to get the string version of the Windows version. */
 struct FWindowsOSVersionHelper
@@ -259,6 +260,12 @@ struct FWindowsPlatformMisc
 	 * @return	Returns true if the current runtime environment is Wine
 	 */
 	static CORE_API bool IsWine();
+
+	/**
+	 * Returns details of the host operating system when running under Wine, or nullptr otherwise.
+	 * Computed on first call and cached. Safe to call from any thread.
+	 */
+	static CORE_API const FWineHostInfo* GetWineHostInfo();
 
 #if !UE_BUILD_SHIPPING
 	static CORE_API void PromptForRemoteDebugging(bool bIsEnsure);

@@ -37,6 +37,8 @@
 #include "Windows/WindowsPlatformDbgHelpPrivate.h"
 #include "Async/UniqueLock.h"
 #include <atomic>
+#include "Windows/WindowsCrashSafePlatformInfo.h"
+#include "Windows/WineHostInfo.h"
 #include <signal.h>
 
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -541,6 +543,19 @@ void FWindowsPlatformCrashContext::AddPlatformSpecificProperties() const
 {
 	AddCrashProperty(TEXT("PlatformIsRunningWindows"), 1);
 	AddCrashProperty(TEXT("PlatformIsRunningWine"), FWindowsPlatformMisc::IsWine());
+	if (const FWineHostInfo* WineHostInfo = UE::Core::Private::CrashSafePlatformInfo::GetWineHostInfo())
+	{
+		AddCrashProperty(TEXT("HostWineVersion"), WineHostInfo->WineVersion);
+		AddCrashProperty(TEXT("HostProtonVersion"), WineHostInfo->ProtonVersion);
+		AddCrashProperty(TEXT("HostKernelName"), WineHostInfo->KernelName);
+		AddCrashProperty(TEXT("HostKernelRelease"), WineHostInfo->KernelRelease);
+		AddCrashProperty(TEXT("HostDistroId"), WineHostInfo->DistroId);
+		AddCrashProperty(TEXT("HostDistroIdLike"), WineHostInfo->DistroIdLike);
+		AddCrashProperty(TEXT("HostDistroVersionId"), WineHostInfo->DistroVersionId);
+		AddCrashProperty(TEXT("HostDistroBuildId"), WineHostInfo->DistroBuildId);
+		AddCrashProperty(TEXT("HostDistroVariantId"), WineHostInfo->DistroVariantId);
+		AddCrashProperty(TEXT("HostDistroPrettyName"), WineHostInfo->DistroPrettyName);
+	}
 	AddCrashProperty(TEXT("PlatformSupportsWindows11"), FWindowsPlatformMisc::SupportsWindows11());
 	AddCrashProperty(TEXT("IsRunningOnBattery"), FPlatformMisc::IsRunningOnBattery());
 	AddCrashProperty(TEXT("IsUsingBatterySaver"), FWindowsPlatformMisc::IsUsingBatterySaver());

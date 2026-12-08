@@ -2,6 +2,13 @@
 
 #include "Windows/WindowsPlatformMisc.h"
 #include "Windows/WindowsOSVersionNumbers.h"
+#include "Windows/WineHostInfo.h"
+#include "Windows/WindowsCrashSafePlatformInfo.h"
+#include "GenericPlatform/OsReleaseParser.h"
+#include "Algo/AllOf.h"
+#include "Algo/AnyOf.h"
+#include "Containers/StringView.h"
+#include "Misc/StringBuilder.h"
 #include "Misc/DateTime.h"
 #include "Misc/AssertionMacros.h"
 #include "Logging/LogMacros.h"
@@ -1065,6 +1072,9 @@ void FWindowsPlatformMisc::PlatformPreInit()
 	//SetProcessMemoryLimit( 92 );
 
 	FGenericPlatformMisc::PlatformPreInit();
+
+	// Crash reports only include this once it has been collected, so collect it early.
+	GetWineHostInfo();
 
 #if WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
 	{
@@ -2585,6 +2595,205 @@ bool FWindowsPlatformMisc::IsWine()
 
 	static FWineDetected WineDetected;
 	return WineDetected.bValue;
+}
+
+namespace UE::Core::Private
+{
+	/**
+	 * Reads the lines of a UTF-8 text file. Uses Win32 directly, so it works before IFileManager is available.
+	 * Returns an empty array if the file can't be read, is MaxFileSize bytes or larger, or has no lines.
+	 */
+	static TArray<FString> LoadTextFileLines(const TCHAR* Path, uint32 MaxFileSize)
+	{
+		TArray<FString> Lines;
+
+		HANDLE File = CreateFileW(Path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (File == INVALID_HANDLE_VALUE)
+		{
+			return Lines;
+		}
+		ON_SCOPE_EXIT
+		{
+			CloseHandle(File);
+		};
+
+		TArray<UTF8CHAR> Buffer;
+		Buffer.SetNumUninitialized(MaxFileSize);
+		DWORD BytesRead = 0;
+		if (!ReadFile(File, Buffer.GetData(), MaxFileSize, &BytesRead, nullptr) || BytesRead == MaxFileSize)
+		{
+			return Lines;
+		}
+
+		FUTF8ToTCHAR Converted(Buffer.GetData(), BytesRead);
+		FString::ConstructFromPtrSize(Converted.Get(), Converted.Length()).ParseIntoArrayLines(Lines);
+		return Lines;
+	}
+
+	/** Returns the result of LoadTextFileLines for the first of Paths that gives a non-empty one, or an empty array. */
+	static TArray<FString> LoadFirstTextFileLines(TConstArrayView<const TCHAR*> Paths, uint32 MaxFileSize)
+	{
+		for (const TCHAR* Path : Paths)
+		{
+			if (TArray<FString> Lines = LoadTextFileLines(Path, MaxFileSize); !Lines.IsEmpty())
+			{
+				return Lines;
+			}
+		}
+		return TArray<FString>();
+	}
+
+	static std::atomic<const FWineHostInfo*> GCollectedWineHostInfo = nullptr;
+}
+
+const FWineHostInfo* UE::Core::Private::CrashSafePlatformInfo::GetWineHostInfo()
+{
+	return GCollectedWineHostInfo.load(std::memory_order_acquire);
+}
+
+const FWineHostInfo* FWindowsPlatformMisc::GetWineHostInfo()
+{
+	// Never freed, so the result stays valid while statics are destroyed at exit.
+	static const FWineHostInfo* const WineHostInfo = []() -> const FWineHostInfo*
+	{
+		using namespace UE::Core::Private;
+
+		if (!IsWine())
+		{
+			return nullptr;
+		}
+
+		FWineHostInfo* Result = new FWineHostInfo();
+
+		const HMODULE NtdllModule = GetModuleHandle(TEXT("ntdll.dll"));
+
+		using FWineGetVersion = const char* (CDECL*)();
+		const FWineGetVersion WineGetVersion = NtdllModule ? (FWineGetVersion)(void*)GetProcAddress(NtdllModule, "wine_get_version") : nullptr;
+		if (const char* WineVersion = WineGetVersion ? WineGetVersion() : nullptr)
+		{
+			Result->WineVersion = UTF8_TO_TCHAR(WineVersion);
+		}
+
+		using FWineGetHostVersion = void (CDECL*)(const char** OutSysName, const char** OutRelease);
+		const FWineGetHostVersion WineGetHostVersion = NtdllModule ? (FWineGetHostVersion)(void*)GetProcAddress(NtdllModule, "wine_get_host_version") : nullptr;
+		if (WineGetHostVersion)
+		{
+			const char* SysName = nullptr;
+			const char* Release = nullptr;
+			WineGetHostVersion(&SysName, &Release);
+			if (SysName)
+			{
+				Result->KernelName = UTF8_TO_TCHAR(SysName);
+			}
+			if (Release)
+			{
+				Result->KernelRelease = UTF8_TO_TCHAR(Release);
+			}
+		}
+
+		// WINEDATADIR is the NT path of the running Wine's share/wine directory. A Proton build keeps its Wine under
+		// <Proton>/files, so we can get to <Proton>/version by walking up from the Wine dir.
+		const FString WineDataDir = GetEnvironmentVariable(TEXT("WINEDATADIR"));
+		const FStringView NtPathPrefix = TEXTVIEW("\\??\\");
+		const FStringView ProtonDataDirSuffix = TEXTVIEW("\\files\\share\\wine");
+		if (WineDataDir.StartsWith(NtPathPrefix) && WineDataDir.EndsWith(ProtonDataDirSuffix))
+		{
+			const FStringView ProtonDir = FStringView(WineDataDir).Mid(NtPathPrefix.Len(), WineDataDir.Len() - NtPathPrefix.Len() - ProtonDataDirSuffix.Len());
+			TStringBuilder<512> VersionPath;
+			VersionPath << TEXTVIEW("\\\\?\\") << ProtonDir << TEXTVIEW("\\version");
+
+			constexpr uint32 MaxProtonVersionFileSize = 4 * 1024;
+			if (const TArray<FString> VersionLines = LoadTextFileLines(*VersionPath, MaxProtonVersionFileSize); !VersionLines.IsEmpty())
+			{
+				// The file holds "<build timestamp> <release tag>", e.g. "1729109010 proton-9.0-4".
+				FStringView Version = FStringView(VersionLines[0]).TrimStartAndEnd();
+				int32 SpaceIndex = INDEX_NONE;
+				if (Version.FindChar(TEXT(' '), SpaceIndex) && Algo::AllOf(Version.Left(SpaceIndex), [](TCHAR Char) { return FChar::IsDigit(Char); }))
+				{
+					Version.RightChopInline(SpaceIndex + 1);
+				}
+				Result->ProtonVersion = Version.TrimStart();
+			}
+		}
+
+		// Wine's \\?\unix\ paths reach the host's filesystem regardless of which drive letters the prefix maps.
+		//
+		// Flatpak provides the host's os-release as /run/host/os-release. Steam's pressure-vessel mounts the host's
+		// /etc and /usr under /run/host, and toolbox and distrobox mount the whole host root there. When
+		// pressure-vessel runs games through an emulator such as FEX, /run/host holds the emulator's root instead,
+		// and the real host's /etc and /usr are under /run/interpreter-host, which is then the only place to look.
+		// Inside any container, /etc/os-release describes the container rather than the host, so it is only used
+		// when no container is detected.
+		static const TCHAR* const InterpreterHostDir = TEXT("\\\\?\\unix\\run\\interpreter-host");
+		static const TCHAR* const InterpreterHostOsReleasePaths[] =
+		{
+			TEXT("\\\\?\\unix\\run\\interpreter-host\\etc\\os-release"),
+			TEXT("\\\\?\\unix\\run\\interpreter-host\\usr\\lib\\os-release"),
+		};
+		static const TCHAR* const HostOsReleasePaths[] =
+		{
+			TEXT("\\\\?\\unix\\run\\host\\os-release"),
+			TEXT("\\\\?\\unix\\run\\host\\etc\\os-release"),
+			TEXT("\\\\?\\unix\\run\\host\\usr\\lib\\os-release"),
+		};
+		static const TCHAR* const UncontainedOsReleasePaths[] =
+		{
+			TEXT("\\\\?\\unix\\etc\\os-release"),
+			TEXT("\\\\?\\unix\\usr\\lib\\os-release"),
+		};
+		// /.dockerenv and /run/.containerenv are created by Docker and Podman.
+		static const TCHAR* const ContainerMarkerPaths[] =
+		{
+			TEXT("\\\\?\\unix\\run\\host"),
+			TEXT("\\\\?\\unix\\.dockerenv"),
+			TEXT("\\\\?\\unix\\run\\.containerenv"),
+		};
+
+		// os-release files are a few hundred bytes, so a much larger file is not one.
+		constexpr uint32 MaxOsReleaseFileSize = 64 * 1024;
+
+		TArray<FString> Lines;
+		if (GetFileAttributesW(InterpreterHostDir) != INVALID_FILE_ATTRIBUTES)
+		{
+			Lines = LoadFirstTextFileLines(InterpreterHostOsReleasePaths, MaxOsReleaseFileSize);
+		}
+		else
+		{
+			Lines = LoadFirstTextFileLines(HostOsReleasePaths, MaxOsReleaseFileSize);
+			if (Lines.IsEmpty())
+			{
+				const bool bIsInContainer = Algo::AnyOf(ContainerMarkerPaths, [](const TCHAR* ContainerMarkerPath)
+				{
+					return GetFileAttributesW(ContainerMarkerPath) != INVALID_FILE_ATTRIBUTES;
+				});
+				if (!bIsInContainer)
+				{
+					Lines = LoadFirstTextFileLines(UncontainedOsReleasePaths, MaxOsReleaseFileSize);
+				}
+			}
+		}
+
+		if (!Lines.IsEmpty())
+		{
+			TMap<FString, FString> Fields = ParseOsReleaseLines(Lines);
+			auto TakeField = [&Fields](FStringView Key) -> FString
+			{
+				FString* Value = Fields.FindByHash(GetTypeHash(Key), Key);
+				return Value ? MoveTemp(*Value) : FString();
+			};
+			Result->DistroId = TakeField(TEXTVIEW("ID"));
+			Result->DistroIdLike = TakeField(TEXTVIEW("ID_LIKE"));
+			Result->DistroVersionId = TakeField(TEXTVIEW("VERSION_ID"));
+			Result->DistroBuildId = TakeField(TEXTVIEW("BUILD_ID"));
+			Result->DistroVariantId = TakeField(TEXTVIEW("VARIANT_ID"));
+			Result->DistroPrettyName = TakeField(TEXTVIEW("PRETTY_NAME"));
+		}
+
+		GCollectedWineHostInfo.store(Result, std::memory_order_release);
+		return Result;
+	}();
+
+	return WineHostInfo;
 }
 
 bool FWindowsPlatformMisc::IsValidAbsolutePathFormat(const FString& Path)
