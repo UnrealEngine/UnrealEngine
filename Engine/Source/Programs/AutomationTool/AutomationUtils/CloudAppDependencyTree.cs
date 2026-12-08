@@ -55,6 +55,16 @@ public class CloudAppDependencyTree
 	}
 
 	/// <summary>
+	/// Checks whether the tree has an entry for an artifact. Only artifacts with an entry are valid dependencies.
+	/// </summary>
+	/// <param name="ArtifactId">The artifact ID to look for</param>
+	/// <returns>True if an entry exists for the artifact</returns>
+	public bool ContainsArtifact(string ArtifactId)
+	{
+		return Entries.ContainsKey(ArtifactId);
+	}
+
+	/// <summary>
 	/// Finds the alias of the base app, which is the only entry in the tree without dependencies since every other entry is installed on top of it.
 	/// </summary>
 	/// <param name="BaseAppAlias">The alias of the base app</param>
