@@ -4,9 +4,12 @@
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
 #include "HAL/IConsoleManager.h"
+#include "Hash/Blake3.h"
+#include "IO/IoHash.h"
 #include "ISolarisModule.h"
 #include "Logging/LogMacros.h"
 #include "Misc/ScopeExit.h"
+#include "Serialization/MemoryWriter.h"
 #include "Verse/VersePathRegistry.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMPackageTypes.h"
@@ -71,6 +74,22 @@ AUTORTFM_DISABLE static bool IsDefinitionFromPackage(const uLang::CAstPackage& P
 		}
 		return true;
 	}
+}
+
+// The compiler grants epic_internal access under the EpicInternalModulePrefixes, which end with a separator
+AUTORTFM_DISABLE static ::TArray<UE::Core::FStrongVersePath> GetEpicInternalDomainRoots(const uLang::CSemanticProgram& SemanticProgram)
+{
+	::TArray<UE::Core::FStrongVersePath> DomainRoots;
+	for (const uLang::CUTF8String& EpicInternalModulePrefix : SemanticProgram._EpicInternalModulePrefixes)
+	{
+		uLang::CUTF8StringView DomainRoot = EpicInternalModulePrefix.ToStringView();
+		if (DomainRoot.EndsWith("/"))
+		{
+			DomainRoot = DomainRoot.SubViewTrimEnd(1);
+		}
+		DomainRoots.Emplace(FULangConversionUtils::ULangStringViewToFUtf8StringView(DomainRoot));
+	}
+	return DomainRoots;
 }
 
 // An inherited subobject's archetype lives in a super class CDO and the super prefab registers it under its own path.
@@ -760,6 +779,12 @@ UE::VersePathRegistry::UVersePathRegistryPayload* FVersePathVisitor::RegisterBui
 		Visitor.ProcessModule(RootModule);
 		Visitor.ProcessBuiltinDefinitions(*RootModule);
 	
+		// Every cooked payload loads the builtins payload first, so it carries the Epic domains to a cooked runtime
+		for (const UE::Core::FStrongVersePath& DomainRoot : GetEpicInternalDomainRoots(*InSemanticProgram))
+		{
+			Builder.DeclareEpicInternalCapableRoot(DomainRoot);
+		}
+
 		FVersePathRegistry::Get().RegisterPackagePaths(Builder);
 	
 		// A cooked editor has already loaded the builtins package through the first package payload that refers to it
@@ -779,6 +804,22 @@ UE::VersePathRegistry::UVersePathRegistryPayload* FVersePathVisitor::RegisterBui
 			LocalBuiltinsPayload = NewObject<UVersePathRegistryPayload>(Package, UVersePathRegistryPayload::PayloadObjectName, RF_Public | RF_Standalone);
 			LocalBuiltinsPayload->SetBuilder(Builder);
 		}
+#if WITH_EDITORONLY_DATA
+		// An incremental cook keys a Verse package on its saved hash, which for a compiled package is its fingerprint (see
+		// SetPackageSavedHashFromFingerprint). The builtins have no fingerprint and only change with the compiler, so hash what
+		// the payload serializes and the registry format version, or the package would never be recooked.
+		if (bCreatedPackage)
+		{
+			::TArray<uint8> SerializedBuiltins;
+			FMemoryWriter Writer(SerializedBuiltins);
+			Builder.Serialize(Writer);
+			const int32 PathRegistryVersion = FVersePathRegistrySerializationVersion::LatestVersion;
+			FBlake3 Hasher;
+			Hasher.Update(SerializedBuiltins.GetData(), SerializedBuiltins.Num());
+			Hasher.Update(&PathRegistryVersion, sizeof(PathRegistryVersion));
+			Package->SetSavedHash(FIoHash(Hasher.Finalize()));
+		}
+#endif
 		// Every package payload compiled later refers to it, so it lives as long as the process
 		LocalBuiltinsPayload->AddToRoot();
 	
@@ -920,34 +961,42 @@ bool FVersePathInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& Se
 		return /*bHaltCompilation*/false;
 	}
 
-	// The compiler grants epic_internal access under the EpicInternalModulePrefixes
 	FVersePathRegistry& Registry = FVersePathRegistry::Get();
-	for (const uLang::CUTF8String& EpicInternalModulePrefix : SemanticProgram->_EpicInternalModulePrefixes)
+	for (const UE::Core::FStrongVersePath& DomainRoot : GetEpicInternalDomainRoots(*SemanticProgram))
 	{
-		CUTF8StringView DomainRoot = EpicInternalModulePrefix.ToStringView();
-		if (DomainRoot.EndsWith("/"))
-		{
-			DomainRoot = DomainRoot.SubViewTrimEnd(1);
-		}
-		Registry.DeclareEpicInternalCapableRoot(UE::Core::FStrongVersePath(FULangConversionUtils::ULangStringViewToFUtf8StringView(DomainRoot)));
+		Registry.DeclareEpicInternalCapableRoot(DomainRoot);
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathInjection::Ingest);
-	UVersePathRegistryPayload* BuiltinsPayload = FVersePathVisitor::RegisterBuiltinPaths(SemanticProgram);
+
+	// InternalUser packages grant epic_internal access under their verse path, regardless of package role. A plugin's packages
+	// share its Verse path, but only its code package's scope says whether the plugin is InternalUser, since its assets package
+	// is InternalUser even in a PublicUser plugin. The two packages can be in different compilation units, so the roots are
+	// collected before any builder.
+	::TSet<UE::Core::FStrongVersePath> CapableRoots;
 	for (const CAstCompilationUnit* CompilationUnit : SemanticProgram->_AstProject->OrderedCompilationUnits())
 	{
 		for (const CAstPackage* Package : CompilationUnit->Packages())
 		{
-			// InternalUser packages grant epic_internal access under their verse path,
-			// regardless of package role
 			if (!Package->_VersePath.IsEmpty()
 				&& Verse::FPackageName::PackageRequiresInternalAPI(
 					Package->_Name.AsCString(), static_cast<EVersePackageScope>(Package->_VerseScope))
 				&& !(Package->_Role == uLang::ConstraintPackageRole))
 			{
-				Registry.DeclareEpicInternalCapableRoot(UE::Core::FStrongVersePath(FULangConversionUtils::ULangStrToFUtf8StringView(Package->_VersePath)));
+				const UE::Core::FStrongVersePath CapableRoot(FULangConversionUtils::ULangStrToFUtf8StringView(Package->_VersePath));
+				CapableRoots.Add(CapableRoot);
+				// Declared here as well as on the payloads below, since Ingest builds no payload for a package it doesn't compile
+				// from source, and such a package's loaded payload can predate the roots.
+				Registry.DeclareEpicInternalCapableRoot(CapableRoot);
 			}
+		}
+	}
 
+	UVersePathRegistryPayload* BuiltinsPayload = FVersePathVisitor::RegisterBuiltinPaths(SemanticProgram);
+	for (const CAstCompilationUnit* CompilationUnit : SemanticProgram->_AstProject->OrderedCompilationUnits())
+	{
+		for (const CAstPackage* Package : CompilationUnit->Packages())
+		{
 			// With fingerprints we only rebuild based on package granularity, so capture registry information per source package
 			// so that we may update a package's path tree with what actually changed.
 			const bool bIsSourcePackage = Package->_Role == uLang::EPackageRole::Source;
@@ -959,6 +1008,16 @@ bool FVersePathInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& Se
 			const FUtf8StringView VersePackageName = FULangConversionUtils::ULangStrToFUtf8StringView(Package->_Name);
 			FName PackagePath(Verse::Names::GetUPackagePath(VersePackageName));
 			FRegistryBuilder RegistryBuilder(PackagePath);
+			// A cooked runtime never compiles Verse, so the payload of every package at a capable root carries it. That includes
+			// the assets package of an InternalUser plugin without Verse definitions, whose code package has no payload.
+			if (!Package->_VersePath.IsEmpty())
+			{
+				const UE::Core::FStrongVersePath PackageVersePath(FULangConversionUtils::ULangStrToFUtf8StringView(Package->_VersePath));
+				if (CapableRoots.Contains(PackageVersePath))
+				{
+					RegistryBuilder.DeclareEpicInternalCapableRoot(PackageVersePath);
+				}
+			}
 
 			::TSet<::TPair<FString, FString>> ClassToImportedClassPath;
 			FVersePathVisitor Visitor(SemanticProgram, ClassToImportedClassPath, RegistryBuilder);

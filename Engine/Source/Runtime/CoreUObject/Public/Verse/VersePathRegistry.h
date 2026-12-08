@@ -33,6 +33,7 @@ class FSolarisRuntime;
 class FVersePathRegistryTestsBase;
 class FVersePathRegistryBenchmarksBase;
 class FVerseSubobjectAccessTestRegistryHelper;
+class FVerseTestScriptCookedRegistry;
 namespace FEntityTest { class FEntityAccessSpecifierBenchmarkFixture; }
 namespace FVerseSubobjectPrefabAccessTests { class FVerseSubobjectPrefabAccessTestFixture; }
 namespace FEntityTestHelpers { class FScopedVerseCaller; }
@@ -52,6 +53,7 @@ struct FVersePathRegistrySerializationVersion
 		Initial,
 		StrippableData, // Allows data to be stripped during serialization (e.g. editor vs client/server)
 		AddPreserve, 	// Prevents leaf paths from being stripped during serialization
+		EpicInternalCapableRoots, // Keeps the epic_internal capable roots a builder declares
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
@@ -272,6 +274,12 @@ public:
 	void SetPackageName(const FName InPackageName);
 
 	/**
+	* Declares a Verse path root whose scopes have Epic-internal capability, which the registry declares when it registers the
+	* builder. Unlike paths, roots survive cook stripping so a cooked verse package can still declare them.
+	*/
+	COREUOBJECT_API void DeclareEpicInternalCapableRoot(UE::Core::FStrongVersePath RootPath);
+
+	/**
 	* Avoid user error by making builders be uniquely identified by their PackageName
 	*/
 	[[nodiscard]] friend uint32 GetTypeHash(const FRegistryBuilder& Builder)
@@ -319,6 +327,7 @@ private:
 
 	friend class ::FSolarisIde;
 	friend class ::FVersePathRegistryTestsBase;
+	friend class ::FVerseTestScriptCookedRegistry;
 	friend struct ::FVersePathVisitor;
 	friend class FVersePathRegistry;
 	friend class UVersePathRegistryPayload;
@@ -383,6 +392,7 @@ private:
 	// Paths in the order they were first registered. Drives the serialized blob order so indices are stable as new
 	// paths are appended (see GetPathDescsInRegistrationOrder).
 	TArray<UE::Core::FStrongVersePath> RegistrationOrder;
+	TArray<UE::Core::FStrongVersePath> EpicInternalCapableRoots;
 	TSet<FSetElementId, FSetElementIdFuncs> Roots;
 	TMap<FSetElementId, TSet<FSetElementId, FSetElementIdFuncs>, FDefaultSetAllocator, FSetElementIdMapFuncs> ParentToChildren;
 	bool bRebuildHierarchy = false;
@@ -525,7 +535,8 @@ public:
 	/**
 	* Declares a verse-path root whose scopes have Epic-internal capability.
 	* Paths registered at or under the root get EFlags::EpicInternalScope.
-	* Declare roots before registering their paths.
+	* Declare roots before registering their paths. A cooked runtime only declares the roots the loaded builders declare with
+	* FRegistryBuilder::DeclareEpicInternalCapableRoot.
 	*/
 	COREUOBJECT_API void DeclareEpicInternalCapableRoot(UE::Core::FStrongVersePath RootPath);
 
@@ -560,6 +571,7 @@ private:
 	friend class ::FVersePathRegistryTestsBase;
 	friend class ::FVersePathRegistryBenchmarksBase;
 	friend class ::FVerseSubobjectAccessTestRegistryHelper;
+	friend class ::FVerseTestScriptCookedRegistry;
 	friend class ::FEntityTest::FEntityAccessSpecifierBenchmarkFixture;
 	friend class ::FVerseSubobjectPrefabAccessTests::FVerseSubobjectPrefabAccessTestFixture;
 	friend class ::FEntityTestHelpers::FScopedVerseCaller;
@@ -958,6 +970,9 @@ public:
 	COREUOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 	COREUOBJECT_API virtual void BeginDestroy() override;
+#if WITH_EDITORONLY_DATA
+	static COREUOBJECT_API void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+#endif
 	COREUOBJECT_API void SetBuilder(const FRegistryBuilder& InBuilder);
 
 	/**
@@ -982,6 +997,7 @@ public:
 	COREUOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	
 private:
+	friend class ::FVerseTestScriptCookedRegistry;
 	friend class UVersePathRegistryEditorOnlyData;
 
 	/** Registers the loaded paths, plus editor only sidecar paths, if any. */
@@ -1302,6 +1318,7 @@ inline void FRegistryBuilder::Empty()
 {
 	PathDescs.Empty();
 	RegistrationOrder.Empty();
+	EpicInternalCapableRoots.Empty();
 	Roots.Empty();
 	ParentToChildren.Empty();
 	PathToSerializedIndex.Empty();
@@ -1314,6 +1331,7 @@ inline void FRegistryBuilder::ResetAfterLoad()
 {
 	PathDescs.Empty();
 	RegistrationOrder.Empty();
+	EpicInternalCapableRoots.Empty();
 	Roots.Empty();
 	ParentToChildren.Empty();
 	PathToSerializedIndex.Empty();

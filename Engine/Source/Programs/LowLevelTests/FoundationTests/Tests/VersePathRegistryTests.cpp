@@ -156,6 +156,7 @@ public:
 	// Access control, scoping, and EpicInternal access.
 	void RunAccessibilityTests();
 	void RunEpicInternalScopeTests();
+	void RunEpicInternalCapableRootPayloadTests();
 	void RunIgnoreAccessSpecifiersTests();
 	void RunIgnoreConstructorAccessSpecifierTests();
 	void RunDynamicFieldAccessTests();
@@ -1752,6 +1753,206 @@ void FVersePathRegistryTestsBase::RunEpicInternalScopeTests()
 		TestTrue(TEXT("Re-created class row is flagged"), HasFlag(Registry, NestedClassPath));
 		TestEqual(TEXT("Surviving module row keeps its handle"), Registry.FindPath(RootPath), RootHandleBefore);
 		TestTrue(TEXT("EpicInternal still readable after the re-append"), Registry.CanRead(NestedModulePath, NestedClassPath));
+	}
+}
+
+// A cooked client never compiles Verse, so it only learns the capable roots from the payloads it loads. Every registry here
+// has nothing declared directly, like a cooked client.
+void FVersePathRegistryTestsBase::RunEpicInternalCapableRootPayloadTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	const FStrongVersePath DomainPath("/example.com");
+	const FStrongVersePath RootPath("/example.com/Proj");
+	const FStrongVersePath ProjClassPath("/example.com/Proj/ProjClass");
+	const FStrongVersePath ProjMethodPath("/example.com/Proj/ProjClass/Method");
+	const FStrongVersePath AssetsModulePath("/example.com/Proj/AssetsSub");
+	const FStrongVersePath AssetsFunctionPath("/example.com/Proj/AssetsSub/AssetFunction");
+	const FStrongVersePath OtherModulePath("/example.com/Other");
+	const FStrongVersePath OtherFunctionPath("/example.com/Other/OtherFunction");
+	const FStrongVersePath BuiltinDomainPath("/Verse.org");
+	const FStrongVersePath BuiltinModulePath("/Verse.org/Verse");
+	const FStrongVersePath EpicDomainPath("/Fortnite.com");
+	const FStrongVersePath EpicModulePath("/Fortnite.com/Devices");
+	const FStrongVersePath EpicClassPath("/Fortnite.com/Devices/epic_device");
+	const FStrongVersePath EpicFunctionPath("/Fortnite.com/Devices/UseDevice");
+
+	// An InternalUser package as a compiler that predates the payload roots built it
+	auto MakeRootlessContentBuilder = [&DomainPath, &RootPath, &ProjClassPath, &ProjMethodPath]()
+		{
+			FRegistryBuilder Builder(TEXT("Proj"));
+			Builder.RegisterPath({ .Path = DomainPath, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path = RootPath, .Parent = DomainPath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path = ProjClassPath, .Parent = RootPath, .Kind = EPathKind::Class, .ReadAccess = EAccess::EpicInternal });
+			Builder.RegisterPath({ .Path = ProjMethodPath, .Parent = ProjClassPath, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
+			return Builder;
+		};
+
+	// An InternalUser package, whose Verse path is a capable root
+	auto MakeContentBuilder = [&MakeRootlessContentBuilder, &RootPath]()
+		{
+			FRegistryBuilder Builder = MakeRootlessContentBuilder();
+			Builder.DeclareEpicInternalCapableRoot(RootPath);
+			return Builder;
+		};
+
+	// The project's assets package shares the root but isn't capable itself
+	auto MakeAssetsBuilder = [&]()
+		{
+			FRegistryBuilder Builder(TEXT("Proj/Assets"));
+			Builder.RegisterPath({ .Path = DomainPath, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path = RootPath, .Parent = DomainPath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path = AssetsModulePath, .Parent = RootPath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path = AssetsFunctionPath, .Parent = AssetsModulePath, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
+			return Builder;
+		};
+
+	// A PublicUser package in the same domain
+	auto MakeOtherBuilder = [&]()
+		{
+			FRegistryBuilder Builder(TEXT("Other"));
+			Builder.RegisterPath({ .Path = DomainPath, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path = OtherModulePath, .Parent = DomainPath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path = OtherFunctionPath, .Parent = OtherModulePath, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
+			return Builder;
+		};
+
+	auto HasFlag = [](const FVersePathRegistry& Registry, const FWeakVersePath Path)
+		{
+			FPathData PathData;
+			return Registry.TryGetPathData(Path, PathData) && PathData.IsEpicInternalScope();
+		};
+
+	for (const ESerializeStripMode StripMode : { ESerializeStripMode::None, ESerializeStripMode::StripData })
+	{
+		const TCHAR* Mode = (StripMode == ESerializeStripMode::StripData) ? TEXT("cooked") : TEXT("saved");
+
+		// The package's own payload declares its root
+		{
+			FVersePathRegistry Registry;
+			FRegistryBuilder SavedContent = MakeContentBuilder();
+			FRegistryBuilder Content = RoundTripBuilder(SavedContent, StripMode);
+			Registry.RegisterPackagePaths(Content);
+			FRegistryBuilder SavedOther = MakeOtherBuilder();
+			FRegistryBuilder Other = RoundTripBuilder(SavedOther, StripMode);
+			Registry.RegisterPackagePaths(Other);
+
+			TestTrue(FString::Printf(TEXT("A %s payload's root is flagged"), Mode), HasFlag(Registry, RootPath));
+			TestTrue(FString::Printf(TEXT("A %s payload's rows under its root are flagged"), Mode), HasFlag(Registry, ProjMethodPath));
+			TestFalse(FString::Printf(TEXT("The domain above a %s payload's root isn't flagged"), Mode), HasFlag(Registry, DomainPath));
+			TestTrue(FString::Printf(TEXT("EpicInternal class readable from under a %s payload's root"), Mode), Registry.CanRead(ProjMethodPath, ProjClassPath));
+			TestFalse(FString::Printf(TEXT("EpicInternal class not readable from another package next to a %s payload's root"), Mode), Registry.CanRead(OtherFunctionPath, ProjClassPath));
+		}
+
+		// The builtins payload carries the Epic domains, which grant packages that declare no root of their own
+		{
+			FVersePathRegistry Registry;
+			FRegistryBuilder SavedBuiltins(UVersePathRegistryPayload::BuiltinsPackageName);
+			SavedBuiltins.RegisterPath({ .Path = BuiltinDomainPath, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			SavedBuiltins.RegisterPath({ .Path = BuiltinModulePath, .Parent = BuiltinDomainPath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			SavedBuiltins.DeclareEpicInternalCapableRoot(BuiltinDomainPath);
+			SavedBuiltins.DeclareEpicInternalCapableRoot(EpicDomainPath);
+			FRegistryBuilder Builtins = RoundTripBuilder(SavedBuiltins, StripMode);
+			Registry.RegisterPackagePaths(Builtins);
+
+			FRegistryBuilder SavedEpic(TEXT("FortniteDevices"));
+			SavedEpic.RegisterPath({ .Path = EpicDomainPath, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			SavedEpic.RegisterPath({ .Path = EpicModulePath, .Parent = EpicDomainPath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+			SavedEpic.RegisterPath({ .Path = EpicClassPath, .Parent = EpicModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::EpicInternal });
+			SavedEpic.RegisterPath({ .Path = EpicFunctionPath, .Parent = EpicModulePath, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
+			FRegistryBuilder Epic = RoundTripBuilder(SavedEpic, StripMode);
+			Registry.RegisterPackagePaths(Epic);
+			FRegistryBuilder SavedOther = MakeOtherBuilder();
+			FRegistryBuilder Other = RoundTripBuilder(SavedOther, StripMode);
+			Registry.RegisterPackagePaths(Other);
+
+			TestTrue(FString::Printf(TEXT("A builtin row under a domain from a %s builtins payload is flagged"), Mode), HasFlag(Registry, BuiltinModulePath));
+			TestTrue(FString::Printf(TEXT("A later package's row under a domain from a %s builtins payload is flagged"), Mode), HasFlag(Registry, EpicFunctionPath));
+			TestTrue(FString::Printf(TEXT("EpicInternal class readable under a domain from a %s builtins payload"), Mode), Registry.CanRead(EpicFunctionPath, EpicClassPath));
+			TestFalse(FString::Printf(TEXT("EpicInternal class under an Epic domain not readable from a %s creator payload"), Mode), Registry.CanRead(OtherFunctionPath, EpicClassPath));
+		}
+
+		// A package that registered under the root before the payload that declares it is flagged once that payload registers.
+		// The shared root module is unchanged by the second registration, so only the new root can flip the first package's rows.
+		{
+			FVersePathRegistry Registry;
+
+			// Enough live paths that registering the payload takes the incremental bake, which only re-bakes the unchanged rows
+			// under the root because the root is new. A full bake would flag them either way.
+			const FStrongVersePath FillerPath("/filler");
+			{
+				FRegistryBuilder Filler(TEXT("Filler"));
+				Filler.RegisterPath({ .Path = FillerPath, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+				for (int32 Index = 0; Index < 12; ++Index)
+				{
+					const FStrongVersePath FillerModulePath(*FString::Printf(TEXT("/filler/m%d"), Index));
+					Filler.RegisterPath({ .Path = FillerModulePath, .Parent = FillerPath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+				}
+				Registry.RegisterPackagePaths(Filler);
+			}
+
+			FRegistryBuilder SavedAssets = MakeAssetsBuilder();
+			FRegistryBuilder Assets = RoundTripBuilder(SavedAssets, StripMode);
+			Registry.RegisterPackagePaths(Assets);
+			TestFalse(FString::Printf(TEXT("Assets row isn't flagged before the %s payload declaring its root registers"), Mode), HasFlag(Registry, AssetsFunctionPath));
+
+			// An access query builds the interval labels, and only an incremental bake leaves them dirty
+			(void)Registry.CanRead(AssetsFunctionPath, AssetsModulePath);
+			TestTrue(FString::Printf(TEXT("Interval labels valid before the %s payload declaring the root registers"), Mode), Registry.bIntervalLabelsValid);
+
+			FRegistryBuilder SavedContent = MakeContentBuilder();
+			FRegistryBuilder Content = RoundTripBuilder(SavedContent, StripMode);
+			FRegistryEvents Events;
+			Registry.RegisterPackagePaths(Content, &Events);
+
+#if !WITH_EDITOR
+			// The editor rebuilds the labels before its update broadcast, whichever bake ran
+			TestFalse(FString::Printf(TEXT("A %s payload declaring the root takes the incremental bake"), Mode), Registry.bIntervalLabelsValid);
+#endif
+			TestTrue(FString::Printf(TEXT("Shared root is flagged once a %s payload declares it"), Mode), HasFlag(Registry, RootPath));
+			TestTrue(FString::Printf(TEXT("Earlier package's module is flagged once a %s payload declares the root"), Mode), HasFlag(Registry, AssetsModulePath));
+			TestTrue(FString::Printf(TEXT("Earlier package's function is flagged once a %s payload declares the root"), Mode), HasFlag(Registry, AssetsFunctionPath));
+			TestTrue(FString::Printf(TEXT("EpicInternal class readable from the earlier package after a %s payload declares the root"), Mode), Registry.CanRead(AssetsFunctionPath, ProjClassPath));
+			TestTrue(FString::Printf(TEXT("Flipped root is reported as updated after a %s payload declares it"), Mode), Events.UpdatedPaths.Contains(Registry.FindPath(RootPath)));
+			TestTrue(FString::Printf(TEXT("Earlier package's flipped module is reported as updated after a %s payload declares the root"), Mode), Events.UpdatedPaths.Contains(Registry.FindPath(AssetsModulePath)));
+			TestTrue(FString::Printf(TEXT("Earlier package's flipped function is reported as updated after a %s payload declares the root"), Mode), Events.UpdatedPaths.Contains(Registry.FindPath(AssetsFunctionPath)));
+		}
+
+		// A payload saved before builders kept their roots ends after its path descriptors. The roots array is the last field,
+		// so that format is a rootless payload without its empty roots array.
+		{
+			FRegistryBuilder SavedContent = MakeRootlessContentBuilder();
+			TArray<uint8> Buffer;
+			FCustomVersionContainer WrittenVersions;
+			{
+				FMemoryWriter Writer(Buffer);
+				SavedContent.Serialize(Writer, StripMode);
+				WrittenVersions = Writer.GetCustomVersions();
+			}
+			int32 TrailingRootCount = INDEX_NONE;
+			if (Buffer.Num() >= int32(sizeof(TrailingRootCount)))
+			{
+				FMemory::Memcpy(&TrailingRootCount, Buffer.GetData() + Buffer.Num() - sizeof(TrailingRootCount), sizeof(TrailingRootCount));
+			}
+			if (TestEqual(FString::Printf(TEXT("A rootless %s payload ends with an empty roots array"), Mode), TrailingRootCount, 0))
+			{
+				Buffer.SetNum(Buffer.Num() - sizeof(TrailingRootCount));
+
+				FRegistryBuilder Content;
+				FMemoryReader Reader(Buffer);
+				Reader.SetCustomVersions(WrittenVersions);
+				Reader.SetCustomVersion(FVersePathRegistrySerializationVersion::GUID, FVersePathRegistrySerializationVersion::AddPreserve, TEXT("VersePathRegistry"));
+				Reader << Content;
+				TestFalse(FString::Printf(TEXT("A %s payload from before roots were kept doesn't read past its end"), Mode), Reader.IsError());
+				TestEqual(*FString::Printf(TEXT("A %s payload from before roots were kept is read to its end"), Mode), Reader.Tell(), int64(Buffer.Num()));
+
+				FVersePathRegistry Registry;
+				Registry.RegisterPackagePaths(Content);
+				TestTrue(FString::Printf(TEXT("A %s payload from before roots were kept still registers its paths"), Mode), Registry.FindPath(ProjMethodPath) != FPathHandle::Null);
+				TestFalse(FString::Printf(TEXT("A %s payload from before roots were kept declares no root"), Mode), HasFlag(Registry, RootPath));
+			}
+		}
 	}
 }
 
@@ -5785,6 +5986,11 @@ TEST_CASE("VersePathRegistry::EpicInternalScope", "[VersePathRegistry]")
 {
 	FVersePathRegistryTestsBase Tests;
 	Tests.RunEpicInternalScopeTests();
+}
+TEST_CASE("VersePathRegistry::EpicInternalCapableRootPayload", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunEpicInternalCapableRootPayloadTests();
 }
 TEST_CASE("VersePathRegistry::IgnoreAccessSpecifiers", "[VersePathRegistry]")
 {

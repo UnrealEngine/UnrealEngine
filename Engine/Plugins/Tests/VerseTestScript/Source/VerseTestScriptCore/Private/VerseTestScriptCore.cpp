@@ -85,6 +85,9 @@
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseFunction.h"
 #include "UObject/UObjectIterator.h"
+#include "Serialization/CustomVersion.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #else // !WITH_VERSE_BPVM
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "TestSamplingProfiler.h"
@@ -419,6 +422,50 @@ FSolIdeConfig GetDefaultIdeConfig(ESolIdeFlags AdditionalFlags = ESolIdeFlags::N
                                .bAllowExperimental = bDefaultAllowExperimental};
     return Config;
 }
+
+#if WITH_VERSE_BPVM
+// Registers payloads the way a cooked client loads them. The registry keeps standalone instances and registration for the
+// compiler, loaders and tests, so it befriends this.
+class FVerseTestScriptCookedRegistry
+{
+public:
+    // Registers each payload's builder, stripped as a cook strips it, into a fresh registry. Returns whether Path is then
+    // registered and, if it is, sets whether it has epic_internal capability.
+    [[nodiscard]] static bool TryGetEpicInternalScope(
+        TConstArrayView<const UE::VersePathRegistry::UVersePathRegistryPayload*> Payloads,
+        const UE::Core::FWeakVersePath Path,
+        bool& bOutEpicInternalScope)
+    {
+        using namespace UE::VersePathRegistry;
+
+        FVersePathRegistry CookedRegistry;
+        for (const UVersePathRegistryPayload* Payload : Payloads)
+        {
+            FRegistryBuilder SavedBuilder = Payload->Builder;
+            ::TArray<uint8> Buffer;
+            FCustomVersionContainer WrittenVersions;
+            {
+                FMemoryWriter Writer(Buffer);
+                SavedBuilder.Serialize(Writer, ESerializeStripMode::StripData);
+                WrittenVersions = Writer.GetCustomVersions();
+            }
+            FRegistryBuilder LoadedBuilder;
+            FMemoryReader Reader(Buffer);
+            Reader.SetCustomVersions(WrittenVersions);
+            Reader << LoadedBuilder;
+            CookedRegistry.RegisterPackagePaths(LoadedBuilder);
+        }
+
+        FPathData PathData;
+        if (!CookedRegistry.TryGetPathData(Path, PathData))
+        {
+            return false;
+        }
+        bOutEpicInternalScope = PathData.IsEpicInternalScope();
+        return true;
+    }
+};
+#endif // WITH_VERSE_BPVM
 
 namespace uLang {
 AUTORTFM_DISABLE ::TOptional<TSharedRef<ISolIdeSourceProject>>
@@ -4663,6 +4710,75 @@ AUTORTFM_DISABLE void CheckExpectedPathHandles(const ::TArray<FString>& Expected
         }
     }
 }
+
+// Asserts whether a cooked client gives PathStr, a compiled class or function, epic_internal capability. A cooked client
+// never compiles Verse, so it only has the capable roots its loaded payloads declare. The registry here holds only the
+// builtins payload and the payload of the definition at PathStr, stripped as a cook strips them, so the check fails when
+// that payload doesn't carry the grant itself. Drives `assert_cooked_epic_internal_scope`.
+AUTORTFM_DISABLE void CheckCookedEpicInternalScope(const FString& PathStr,
+                                  const bool bExpected,
+                                  const uLang::SBuildContext& BuildContext,
+                                  const Verse::Vst::Node& ErrorLocus)
+{
+    using namespace UE::VersePathRegistry;
+
+    auto Report = [&BuildContext, &ErrorLocus](uLang::CUTF8String Message) {
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrToolchain_Injection, MoveTemp(Message)), SGlitchLocus(&ErrorLocus));
+    };
+    const uLang::CUTF8String PathUtf8 = FULangConversionUtils::FStringToULangStr(PathStr);
+
+    const UE::Core::FStrongVersePath Path{FWideStringView(PathStr)};
+    const UE::Core::FWeakVersePath WeakPath = Path.ToWeak();
+    const UObject* PayloadObject = nullptr;
+    for (TObjectIterator<UVerseClass> ClassIt; ClassIt && !PayloadObject; ++ClassIt)
+    {
+        if (ClassIt->GetWeakVersePath() == WeakPath)
+        {
+            PayloadObject = ClassIt->VersePathData.PathRegistryPayload;
+        }
+    }
+    for (TObjectIterator<UVerseFunction> FunctionIt; FunctionIt && !PayloadObject; ++FunctionIt)
+    {
+        if (FunctionIt->GetWeakVersePath() == WeakPath)
+        {
+            PayloadObject = FunctionIt->VersePathData.PathRegistryPayload;
+        }
+    }
+    const UVersePathRegistryPayload* Payload = Cast<UVersePathRegistryPayload>(PayloadObject);
+    if (!Payload)
+    {
+        Report(uLang::CUTF8String(
+            "`assert_cooked_epic_internal_scope`: no compiled class or function at \"%s\" has a registry payload.",
+            PathUtf8.AsCString()));
+        return;
+    }
+
+    ::TArray<const UVersePathRegistryPayload*, ::TInlineAllocator<2>> CookedPayloads;
+    const FString BuiltinsPayloadPath =
+        FString::Printf(TEXT("%s.%s"), UVersePathRegistryPayload::BuiltinsPackageName, UVersePathRegistryPayload::PayloadObjectName);
+    if (const UVersePathRegistryPayload* BuiltinsPayload = FindObject<UVersePathRegistryPayload>(nullptr, *BuiltinsPayloadPath))
+    {
+        CookedPayloads.Add(BuiltinsPayload);
+    }
+    CookedPayloads.Add(Payload);
+
+    bool bEpicInternalScope = false;
+    if (!::FVerseTestScriptCookedRegistry::TryGetEpicInternalScope(CookedPayloads, WeakPath, bEpicInternalScope))
+    {
+        Report(uLang::CUTF8String(
+            "`assert_cooked_epic_internal_scope`: \"%s\" isn't in its own cooked payload.", PathUtf8.AsCString()));
+        return;
+    }
+    if (bEpicInternalScope != bExpected)
+    {
+        Report(uLang::CUTF8String(
+            "`assert_cooked_epic_internal_scope`: \"%s\" %s epic_internal capability in a cooked client, expected otherwise.",
+            PathUtf8.AsCString(),
+            bEpicInternalScope ? "has" : "lacks"));
+    }
+}
 #endif // WITH_VERSE_BPVM
 
 uLang::CUTF8StringView StripTrailingNewlines(const uLang::CUTF8StringView Text)
@@ -6626,6 +6742,7 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 //       expected_localization_info(array{"P0"}): array{ ... } # assert P0's `<localizes>` definitions
                 //       expected_string_info(array{"P0"}): array{ ... }   # assert P0's string literals
                 //       assert_package_private{"P0", "A.c.F", true}       # assert P0's A.c.F is unlinkable
+                //       assert_cooked_epic_internal_scope{"/A/C", true}   # assert /A/C's own payload grants epic_internal
                 //       expected_diagnostics := array{ "2009" }           # assert the phase's diagnostic codes
                 //       expected_statistics := array{ "classes=1" }       # assert the phase's build statistics
                 //       expected_persistent_weak_maps(array{"P0"}): array{ "/A/Mod/Global" }  # P0's persistent `var`s
@@ -6665,6 +6782,7 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     ", `assert_access_specifier{\"/path\", <public|private|protected|internal|epic_internal|scoped>, "
                     "?array{\"/scope\", ...}}`"
                     ", `assert_package_private{\"P0\", \"Mod.class.Member\", <true|false>}`"
+                    ", `assert_cooked_epic_internal_scope{\"/path\", <true|false>}`"
                     ", or a `test_package(Name, ?Dependencies:=(...)): <asserts>` declaration"
                     ". Each assertion runs "
                     "against the most recent `build_packages{}`.";
@@ -6701,7 +6819,8 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         ExpectPersistentWeakMapsMatchRecord,
                         ExpectPathHandles,
                         AssertAccessSpecifier,
-                        AssertPackagePrivate
+                        AssertPackagePrivate,
+                        AssertCookedEpicInternalScope
                     };
                     EKind Kind;
                     ::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>
@@ -6716,9 +6835,12 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     ::TArray<FPendingTestPackage> TestPackages; // Build: test_package declarations this phase
                     // ExpectPathHandles: the Verse paths to validate. AssertAccessSpecifier: the scope paths (when scoped)
                     ::TArray<FString> StringArgs;
-                    FString Path0;          // AssertAccessSpecifier, AssertPackagePrivate: subject path
+                    // AssertAccessSpecifier, AssertPackagePrivate, AssertCookedEpicInternalScope: subject path
+                    FString Path0;
                     FString Token;          // AssertAccessSpecifier: access level; AssertPackagePrivate: package
-                    bool bExpected = false; // AssertPackagePrivate: whether the subject should be package-private
+                    // AssertPackagePrivate: whether the subject should be package-private. AssertCookedEpicInternalScope:
+                    // whether its cooked payload should grant epic_internal capability
+                    bool bExpected = false;
                     const Verse::Vst::Node* ErrorLocus = nullptr;
                 };
                 ::TArray<FIncrementalStep> Steps;
@@ -7354,6 +7476,43 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         continue;
                     }
 
+                    if (IsMacroIdentifier(*Child, "assert_cooked_epic_internal_scope"))
+                    {
+                        if (!bSawBuild)
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                "`assert_cooked_epic_internal_scope` must follow a `build_packages{}`.", BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        // assert_cooked_epic_internal_scope("/path", true|false)
+                        const Verse::Vst::Macro& CookedScopeMacro = Child->As<Verse::Vst::Macro>();
+                        if (CookedScopeMacro.GetChildCount() < 2 || CookedScopeMacro.GetClause(0)->GetChildCount() != 2)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ArgsClause = CookedScopeMacro.GetClause(0);
+                        const Verse::Vst::TNodeRef<Verse::Vst::StringLiteral> PathLit =
+                            ArgsClause->GetChildren()[0].As<Verse::Vst::StringLiteral>();
+                        const Verse::Vst::Identifier* ExpectedId =
+                            ArgsClause->GetChildren()[1]->AsNullable<Verse::Vst::Identifier>();
+                        FIncrementalStep Step;
+                        if (!PathLit || !ExpectedId || !ParseBoolLiteral(ExpectedId->GetSourceText(), Step.bExpected))
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+
+                        Step.Kind = FIncrementalStep::EKind::AssertCookedEpicInternalScope;
+                        Step.ErrorLocus = &*Child;
+                        Step.Path0 = FULangConversionUtils::ULangStrToFString(PathLit->GetSourceText());
+                        Steps.Add(MoveTemp(Step));
+                        continue;
+                    }
+
                     ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
                     bParseError = true;
                     break;
@@ -7487,6 +7646,9 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     case FIncrementalStep::EKind::AssertPackagePrivate:
                         CheckPackagePrivate(
                             Scope, Step.Token, Step.Path0, Step.bExpected, BuildContext, *Step.ErrorLocus);
+                        break;
+                    case FIncrementalStep::EKind::AssertCookedEpicInternalScope:
+                        CheckCookedEpicInternalScope(Step.Path0, Step.bExpected, BuildContext, *Step.ErrorLocus);
                         break;
                     }
                     if (bAbortScope)

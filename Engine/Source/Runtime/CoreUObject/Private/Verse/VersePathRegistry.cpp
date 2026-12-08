@@ -2234,6 +2234,22 @@ void FVersePathRegistry::AppendBuilders(TConstArrayView<FRegistryBuilder*> Build
 			PendingUnregisterPackages.Remove(Builder->GetPackageName());
 		}
 
+		// Declared before the bake so the added paths get the flag. A new root can already have paths from another package under
+		// it, such as a project's assets package loaded before its code package, so it's re-baked below.
+		TArray<UE::Core::FStrongVersePath, TInlineAllocator<4>> NewCapableRoots;
+		for (const FRegistryBuilder* Builder : Builders)
+		{
+			for (const UE::Core::FStrongVersePath& Root : Builder->EpicInternalCapableRoots)
+			{
+				bool bAlreadyDeclared = false;
+				EpicInternalCapableRoots.Add(Root, &bAlreadyDeclared);
+				if (!bAlreadyDeclared)
+				{
+					NewCapableRoots.Add(Root);
+				}
+			}
+		}
+
 		// Cull before adding, so paths that survive keep their handle and are reconciled in place below.
 		for (FRegistryBuilder* Builder : Builders)
 		{
@@ -2272,9 +2288,26 @@ void FVersePathRegistry::AppendBuilders(TConstArrayView<FRegistryBuilder*> Build
 		ShrinkNoLock();
 
 		// A cull removes whole subtrees, so every remaining path keeps its ancestors and only the added and updated subtrees
-		// need a re-bake.
+		// need a re-bake, plus the subtree under each new capable root, whose paths may be unchanged.
 		TArray<FPathHandle> EpicInternalFlipped;
-		BakeDerivedDataForAffectedNoLock(AddedHandles, UpdatedHandles, &EpicInternalFlipped);
+		if (!NewCapableRoots.IsEmpty())
+		{
+			TArray<FPathHandle> NewCapableRootHandles;
+			NewCapableRootHandles.Reserve(NewCapableRoots.Num() + UpdatedHandles.Num());
+			for (const UE::Core::FStrongVersePath& Root : NewCapableRoots)
+			{
+				if (const uint32* RootIndex = PathToPathDataIndex.Find(Root))
+				{
+					NewCapableRootHandles.Add(FPathHandle{ *RootIndex, Generations[*RootIndex] });
+				}
+			}
+			NewCapableRootHandles.Append(UpdatedHandles);
+			BakeDerivedDataForAffectedNoLock(AddedHandles, NewCapableRootHandles, &EpicInternalFlipped);			
+		}
+		else
+		{
+			BakeDerivedDataForAffectedNoLock(AddedHandles, UpdatedHandles, &EpicInternalFlipped);
+		}
 
 		// A descendant whose inherited EpicInternalScope flipped has no own-data change, so report it as updated for consumers
 		// (e.g. TEDS) to refresh the access tag. Added paths already carry the final flag, and skipping them keeps the event
@@ -3203,6 +3236,14 @@ int32 FRegistryBuilder::GetStrippedIndexRank(const int32 SerializedIndex) const
 	return SerializedIndex - CommittedIndices.CountSetBits(0, SerializedIndex);
 }
 
+void FRegistryBuilder::DeclareEpicInternalCapableRoot(UE::Core::FStrongVersePath RootPath)
+{
+	if (RootPath)
+	{
+		EpicInternalCapableRoots.AddUnique(MoveTemp(RootPath));
+	}
+}
+
 FArchive& FRegistryBuilder::Serialize(FArchive& Ar, ESerializeStripMode StripMode)
 {
 	Ar.UsingCustomVersion(FVersePathRegistrySerializationVersion::GUID);
@@ -3243,11 +3284,18 @@ FArchive& FRegistryBuilder::Serialize(FArchive& Ar, ESerializeStripMode StripMod
 
 		UE::Core::FVersePathBlob::FBuilder PathBlobBuilder;
 		SerializedPathDescs = BuildSerializedPathDescs(PathDescsToWrite, PathBlobBuilder);
+		TArray<int32> SerializedCapableRoots;
+		SerializedCapableRoots.Reserve(EpicInternalCapableRoots.Num());
+		for (const UE::Core::FStrongVersePath& Root : EpicInternalCapableRoots)
+		{
+			SerializedCapableRoots.Add(PathBlobBuilder.Add(Root));
+		}
 		PathBlob = PathBlobBuilder.Build();
 
 		Ar << PresentIndices;
 		Ar << PathBlob;
 		Ar << SerializedPathDescs;
+		Ar << SerializedCapableRoots;
 
 		return Ar;
 	}
@@ -3271,8 +3319,24 @@ FArchive& FRegistryBuilder::Serialize(FArchive& Ar, ESerializeStripMode StripMod
 	Ar << PathBlob;
 	Ar << SerializedPathDescs;
 
+	// Archives older than EpicInternalCapableRoots declare no roots, as before
+	TArray<int32> SerializedCapableRoots;
+	if (Ar.CustomVer(FVersePathRegistrySerializationVersion::GUID) >= FVersePathRegistrySerializationVersion::EpicInternalCapableRoots)
+	{
+		Ar << SerializedCapableRoots;
+	}
+
 	// The blob is the on-disk dependency table whose indices are only used to rebuild descriptor cross-references.
 	const TArray<UE::Core::FStrongVersePath> BlobPaths = PathBlob.Commit();
+
+	EpicInternalCapableRoots.Reset(SerializedCapableRoots.Num());
+	for (const int32 RootIndex : SerializedCapableRoots)
+	{
+		if (ensure(BlobPaths.IsValidIndex(RootIndex)))
+		{
+			EpicInternalCapableRoots.AddUnique(BlobPaths[RootIndex]);
+		}
+	}
 
 	// Rebuild RegistrationOrder from the serialized order (which is itself registration order) so a loaded builder can be
 	// re-serialized (editor re-save / incremental cook) without losing paths. CommittedPaths is the registration-ordered 
@@ -3531,6 +3595,19 @@ void UVersePathRegistryPayload::BeginDestroy()
 	}
 	Super::BeginDestroy();
 }
+
+#if WITH_EDITORONLY_DATA
+void UVersePathRegistryPayload::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+	// Payloads are saved in packages generated in memory, whose incremental cook key holds the schemas of their export classes
+	// but no custom versions. So a payload format change only recooks them through this, including packages cooked before the
+	// builtins package had a saved hash.
+	Context.Update(&FVersePathRegistrySerializationVersion::GUID, sizeof(FVersePathRegistrySerializationVersion::GUID));
+	const int32 SerializationVersion = FVersePathRegistrySerializationVersion::LatestVersion;
+	Context.Update(&SerializationVersion, sizeof(SerializationVersion));
+}
+#endif
 
 void UVersePathRegistryPayload::SetBuiltinsPayload(UVersePathRegistryPayload* InBuiltinsPayload)
 {
