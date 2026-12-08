@@ -6352,8 +6352,11 @@ void FMaterialShaderParameters::InitializeShaderLayoutParamsFromMaterial(const F
 	bHasVertexInterpolator = InMaterial->HasVertexInterpolator();
 	bUsesTemporalResponsiveness = InMaterial->UsesTemporalResponsiveness();
 	bUsesMotionVectorWorldOffset = InMaterial->UsesMotionVectorWorldOffset();
-	bWritesEveryPixel = InMaterial->WritesEveryPixel(/*bShadowPass*/false);
-	bWritesEveryPixelShadowPass = InMaterial->WritesEveryPixel(/*bShadowPass*/true);
+
+	// Use full version of WritesEveryPixel because we want to avoid using Compilation Output in ComputeOpacityMaskIsOpaque()
+	const bool bVFTypeSupportsNullPixelShader = !InMaterial->IsUsedWithInstancedStaticMeshes();
+	bWritesEveryPixel = InMaterial->WritesEveryPixel(/*bShadowPass*/false, bVFTypeSupportsNullPixelShader, false);
+	bWritesEveryPixelShadowPass = InMaterial->WritesEveryPixel(/*bShadowPass*/true, bVFTypeSupportsNullPixelShader, false);
 }
 
 void FMaterialShaderParameters::InitializeShaderLayoutParamsFromCompOutput(const FMaterial* InMaterial, const FMaterialCompilationOutput& InCompilationOutput)
