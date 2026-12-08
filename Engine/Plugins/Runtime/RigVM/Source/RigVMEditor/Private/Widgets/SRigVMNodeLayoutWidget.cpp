@@ -319,12 +319,6 @@ void SRigVMNodeLayoutWidget::SRigVMNowLayoutRow::Construct(const FArguments& InA
 	if(NodeLayoutRow->IsCategory() || NodeLayoutRow->IsCategorizedPin())
 	{
 		HorizontalBox->AddSlot()
-		.HAlign(HAlign_Fill)
-		[
-			SNew(SSpacer)
-		];
-
-		HorizontalBox->AddSlot()
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Center)
 		.AutoWidth()
@@ -419,18 +413,23 @@ TSharedPtr<SInlineEditableTextBlock> SRigVMNodeLayoutWidget::SRigVMNowLayoutRow:
 
 	TSharedPtr<SInlineEditableTextBlock> InlineEditableTextBlock;
 
+	// The label fills the row and clips with an ellipsis, keeping the remove button visible.
+	const FText LabelText = FText::FromString(InNodeLayoutRow->Label);
+
 	if(InRow && (
 		(InNodeLayoutRow->IsCategory() &&
 			!InNodeLayoutRow->Path.Equals(FRigVMPinCategory::GetDefaultCategoryName(), ESearchCase::IgnoreCase)
 		) || InNodeLayoutRow->IsCategorizedPin()))
 	{
 		OutHorizontalBox->AddSlot()
-		.AutoWidth()
+		.FillWidth(1.0f)
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
 		[
 			SAssignNew(InlineEditableTextBlock, SInlineEditableTextBlock)
-			.Text(FText::FromString(InNodeLayoutRow->Label))
+			.Text(LabelText)
+			.ToolTipText(LabelText)
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			.OnVerifyTextChanged(InRow, &SRigVMNowLayoutRow::OnVerifyLabelChanged)
 			.OnTextCommitted(InRow, &SRigVMNowLayoutRow::OnLabelCommitted)
 			.IsSelected(InRow, &SRigVMNowLayoutRow::IsSelected)
@@ -443,12 +442,14 @@ TSharedPtr<SInlineEditableTextBlock> SRigVMNodeLayoutWidget::SRigVMNowLayoutRow:
 	else
 	{
 		OutHorizontalBox->AddSlot()
-		.AutoWidth()
+		.FillWidth(1.0f)
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
 		[
 			SNew(STextBlock)
-			.Text(FText::FromString(InNodeLayoutRow->Label))
+			.Text(LabelText)
+			.ToolTipText(LabelText)
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
 	}
