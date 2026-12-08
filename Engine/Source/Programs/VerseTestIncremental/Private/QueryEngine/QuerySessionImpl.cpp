@@ -219,24 +219,19 @@ void FQuerySession::Execute(const TQueryHandleUntyped& Target)
 			}
 		}
 
+		const TArray<FIoHash> FilledIdentities = MoveTemp(Executing->Context.FilledIdentities);
+
 		if (!Executing->Fiber.IsFinished())
 		{
 			checkf(!Executing->Context.WaitingOnIdentity.IsZero(), TEXT("A query suspended without a handle to wait on."));
 
-			// The query may have got the handle from a result it opened, with nothing asking for the query that produces it.
-			RequestHandle(Executing->Context.WaitingOnIdentity);
+			Executing->WaitingOnIdentity = Executing->Context.WaitingOnIdentity;
+			(WaitOnForwardEnd(*Executing) ? WaitingForDependency : ReadyToExecute).Add(MoveTemp(Executing));
 		}
 
-		WakeWaitingQueries(Executing->Context.FilledIdentities);
+		WakeWaitingQueries(FilledIdentities);
 		AdvanceSuspectChecks();
 		StartReadyPendingQueries();
-
-		if (!Executing->Fiber.IsFinished())
-		{
-			// A suspect check that completed just now may have bound the handle already.
-			const bool bFinalized = GetDataItemState(Executing->Context.WaitingOnIdentity) == EDataItemState::Finalized;
-			(bFinalized ? ReadyToExecute : WaitingForDependency).Add(MoveTemp(Executing));
-		}
 	}
 
 	checkf(SuspectChecks.IsEmpty() && PendingQueries.IsEmpty() && WaitingForDependency.IsEmpty(), TEXT("%d checked, %d pending and %d suspended queries, and none can go on: each waits for a handle that nothing fills in."), SuspectChecks.Num(), PendingQueries.Num(), WaitingForDependency.Num());
@@ -263,11 +258,32 @@ void FQuerySession::StartReadyPendingQueries()
 	}
 }
 
+bool FQuerySession::WaitOnForwardEnd(FExecutingQuery& Query)
+{
+	const FHandleEntry* Handle = &GetHandleEntry(Query.WaitingOnIdentity);
+	while (!Handle->ForwardedTo.IsZero())
+	{
+		Query.WaitingOnIdentity = Handle->ForwardedTo;
+		Handle = &GetHandleEntry(Query.WaitingOnIdentity);
+	}
+
+	if (Handle->State == EDataItemState::Finalized)
+	{
+		return false;
+	}
+
+	checkf(Handle->ProducingQuery != Query.Record.Request.Identity, TEXT("A query read handle %ls, which is forwarded to one it produces and has not finalized."), *LexToString(Query.WaitingOnIdentity));
+
+	// The query may have got the handle from a result it opened, with nothing asking for the query that produces it.
+	RequestHandle(Query.WaitingOnIdentity);
+	return true;
+}
+
 void FQuerySession::WakeWaitingQueries(const TArray<FIoHash>& FilledIdentities)
 {
 	for (int32 Index = 0; Index < WaitingForDependency.Num();)
 	{
-		if (FilledIdentities.Contains(WaitingForDependency[Index]->Context.WaitingOnIdentity))
+		if (FilledIdentities.Contains(WaitingForDependency[Index]->WaitingOnIdentity) && !WaitOnForwardEnd(*WaitingForDependency[Index]))
 		{
 			ReadyToExecute.Add(MoveTemp(WaitingForDependency[Index]));
 			WaitingForDependency.RemoveAt(Index);
@@ -616,6 +632,9 @@ void FQuerySession::AdvanceSuspectChecks()
 				Handle.ForwardedTo = ForwardedTo;
 				Handle.State = EDataItemState::Finalized;
 				BoundIdentities.Add(Identity);
+
+				// Those that asked for this handle did so before it had a forward.
+				RequestHandle(ForwardedTo);
 			};
 
 			for (uint32 HandleIndex = 0; HandleIndex < Result.NumHandles; ++HandleIndex)

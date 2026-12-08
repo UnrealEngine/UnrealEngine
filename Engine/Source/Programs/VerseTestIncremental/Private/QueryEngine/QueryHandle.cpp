@@ -29,24 +29,13 @@ FIoHash MakeMetadataIdentity(const FIoHash& HandleIdentity)
 	return Builder.Finalize();
 }
 
-// The handle at the end of the forwarding chain, which is the one that gets the value.
-static TQueryHandleUntyped FollowForwards(const TQueryHandleUntyped& Handle)
-{
-	TQueryHandleUntyped End = Handle;
-	for (FIoHash Next = GCurrentQuerySession->GetDataItemForward(End.Identity); !Next.IsZero(); Next = GCurrentQuerySession->GetDataItemForward(End.Identity))
-	{
-		End.Identity = Next;
-	}
-	return End;
-}
-
 // Suspends the calling query until the handle is finalized, through any forwards.
 static void WaitUntilFinalized(const TQueryHandleUntyped& Handle, const FDataItemType* ReaderType = nullptr)
 {
 	check(!Handle.Identity.IsZero());
 	check(GCurrentQuerySession != nullptr);
 
-	// The chain can grow while the query is suspended, so it is followed again each time.
+	// The session follows the forwards, and resumes the query once the handle at the end is finalized.
 	while (GCurrentQuerySession->GetDataItemState(Handle.Identity) != EDataItemState::Finalized)
 	{
 		// The context is only null for the external host, which cannot suspend, so
@@ -61,7 +50,7 @@ static void WaitUntilFinalized(const TQueryHandleUntyped& Handle, const FDataIte
 			GCurrentQuerySession->Execute(Handle);
 			continue;
 		}
-		GCurrentQueryContext->Suspend(FollowForwards(Handle));
+		GCurrentQueryContext->Suspend(Handle);
 	}
 
 	if (GCurrentQueryContext != nullptr)

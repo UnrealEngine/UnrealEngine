@@ -51,6 +51,9 @@ struct FExecutingQuery
 	FQueryContext Context;
 
 	FFiber Fiber;
+
+	// Pending handle the session wakes the query on: the end of the forwards from the one it suspended on
+	FIoHash WaitingOnIdentity;
 };
 
 // A suspect query that was requested, and how far through its recorded opens the check has got
@@ -126,7 +129,10 @@ private:
 	// PendingQueries -> ReadyToExecute, for those with all inputs filled
 	void StartReadyPendingQueries();
 
-	// WaitingForDependency -> ReadyToExecute, for those waiting on one of the handles
+	// Moves the query's WaitingOnIdentity to the end of its forwards, and requests that handle. False if it is finalized.
+	bool WaitOnForwardEnd(FExecutingQuery& Query);
+
+	// WaitingForDependency -> ReadyToExecute, for those waiting on one of the handles, unless it was forwarded to a pending one
 	void WakeWaitingQueries(const TArray<FIoHash>& FilledIdentities);
 
 	void DestroyLiveObjects();
