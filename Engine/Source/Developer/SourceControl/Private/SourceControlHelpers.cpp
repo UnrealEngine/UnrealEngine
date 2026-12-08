@@ -8,6 +8,7 @@
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Containers/StringView.h"
 #include "Containers/Ticker.h"
+#include "UObject/IsSavingPackageIgnoreScope.h"
 #include "Templates/ValueOrError.h"
 #include "HAL/PlatformTime.h"
 #include "ISourceControlChangelist.h"
@@ -27,11 +28,13 @@
 #include "ISourceControlProvider.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlLabel.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/Linker.h"
 #include "UObject/Package.h"
 #include "UObject/Stack.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/UObjectGlobals.h"
 #include "Misc/PackageName.h"
 #include "Misc/PathViews.h"
 #include "Logging/MessageLog.h"
@@ -240,6 +243,8 @@ FString ConvertFileToQualifiedPath(const FString& InFile, bool bSilent, bool bAl
 				else
 				{
 					// The package does not exist on disk, see if we can find it in memory and predict the file extension
+					// FindPackage asserts during a save; the package is only read here, never serialized into the saving package.
+					UE::FIsSavingPackageIgnoreScope IsSavingPackageIgnoreScope;
 					UPackage* Package = FindPackage(nullptr, *PackageName);
 					SCFile += (Package && Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension());
 				}
@@ -2034,6 +2039,36 @@ namespace
 		}
 	}
 
+	/**
+	 * A synchronous provider command ticks the provider until it answers, and every tick runs the completion of each finished
+	 * queued command, including ones that load or validate assets. That is fatal while a package is saving or garbage collection
+	 * holds the object hash lock, so read tools do not issue one then. Returns the retryable error, or an empty string when the
+	 * command may run.
+	 */
+	FString RefuseSynchronousCommand(const TCHAR* Subject)
+	{
+		return UE::IsFindObjectAllowed() ? FString()
+			: FString::Printf(TEXT("%s cannot be refreshed while a package is saving or garbage collection is running; retry when it finishes"), Subject);
+	}
+
+	/**
+	 * A completion runs inside a package save when a synchronous provider command elsewhere ticks the provider. Wraps the
+	 * completion of a read whose result touches objects, loads or validators so that it completes with the retryable error then.
+	 */
+	template <typename SucceededFunc>
+	auto RefuseCompletionWhileSaving(const TCHAR* Subject, SucceededFunc OnSucceeded)
+	{
+		return [Subject, OnSucceeded = MoveTemp(OnSucceeded)](auto& Result, const auto& CompletedOperation)
+		{
+			if (!UE::IsFindObjectAllowed())
+			{
+				Result.SetError(FString::Printf(TEXT("%s cannot be completed while a package is saving or garbage collection is running; retry when it finishes"), Subject));
+				return;
+			}
+			OnSucceeded(Result, CompletedOperation);
+		};
+	}
+
 	template <typename ResultType, typename OperationType, typename SucceededFunc>
 	void ExecuteAsync(
 		ResultType& Result,
@@ -2133,8 +2168,14 @@ namespace
 		return &Provider;
 	}
 
-	bool RefreshChangelists(ISourceControlProvider& Provider, TArray<FSourceControlChangelistRef>& OutChangelists)
+	bool RefreshChangelists(ISourceControlProvider& Provider, TArray<FSourceControlChangelistRef>& OutChangelists, FString& OutError)
 	{
+		OutError = RefuseSynchronousCommand(TEXT("Pending changelists"));
+		if (!OutError.IsEmpty())
+		{
+			return false;
+		}
+
 		TSharedRef<FUpdatePendingChangelistsStatus, ESPMode::ThreadSafe> UpdateOp =
 			ISourceControlOperation::Create<FUpdatePendingChangelistsStatus>();
 		UpdateOp->SetUpdateAllChangelists(true);
@@ -2142,6 +2183,7 @@ namespace
 		UpdateOp->SetUpdateShelvedFilesStates(true);
 		if (Provider.Execute(UpdateOp, EConcurrency::Synchronous) != ECommandResult::Succeeded)
 		{
+			OutError = TEXT("failed to refresh the pending changelists");
 			return false;
 		}
 		OutChangelists = Provider.GetChangelists(EStateCacheUsage::Use);
@@ -2166,9 +2208,10 @@ namespace
 		}
 
 		TArray<FSourceControlChangelistRef> Changelists;
-		if (!RefreshChangelists(*Provider, Changelists))
+		FString RefreshError;
+		if (!RefreshChangelists(*Provider, Changelists, RefreshError))
 		{
-			return MakeError(FString(TEXT("failed to refresh the pending changelists")));
+			return MakeError(MoveTemp(RefreshError));
 		}
 		const FSourceControlChangelistRef* Found = Changelists.FindByPredicate(
 			[&ChangelistId](const FSourceControlChangelistRef& Candidate)
@@ -2189,6 +2232,13 @@ namespace
 
 	bool ValidateChangelistNow(const FSourceControlChangelistRef& Changelist, FSourceControlChangelistValidationResult& OutResult, FString& OutError)
 	{
+		// Validation loads assets and looks up classes, which is fatal during a package write.
+		if (!UE::IsFindObjectAllowed())
+		{
+			OutError = TEXT("The changelist cannot be validated while a package is saving or garbage collection is running.");
+			return false;
+		}
+
 		const FSourceControlPreSubmitChangelistValidationExDelegate Validation = ISourceControlModule::Get().GetRegisteredPreSubmitChangelistValidationEx();
 		if (!Validation.IsBound())
 		{
@@ -2216,6 +2266,14 @@ namespace
 	bool ResolvePendingFiles(const TArray<FString>& Entries, TArray<FString>& OutLocalFiles, FString& OutError)
 	{
 		OutLocalFiles.Reset(Entries.Num());
+		if (!Entries.IsEmpty())
+		{
+			OutError = RefuseSynchronousCommand(TEXT("Source control state"));
+			if (!OutError.IsEmpty())
+			{
+				return false;
+			}
+		}
 		for (const FString& Entry : Entries)
 		{
 			const FSourceControlState State = USourceControlHelpers::QueryFileState(Entry, /*bSilent=*/true);
@@ -2275,6 +2333,12 @@ FSourceControlAssetState USourceControlHelpers::GetAssetSourceControlState(const
 		return Result;
 	}
 
+	if (const FString Refusal = RefuseSynchronousCommand(TEXT("Source control state")); !Refusal.IsEmpty())
+	{
+		RaiseScriptError(Refusal);
+		return Result;
+	}
+
 	const FSourceControlState State = QueryFileState(FPackageName::ObjectPathToPackageName(AssetPath), /*bSilent=*/true);
 	if (!State.bIsValid)
 	{
@@ -2322,7 +2386,7 @@ UAsyncFunctionResultSourceControlRevisions* USourceControlHelpers::ListAssetRevi
 
 	ExecuteAsync(*AsyncResult, Provider, UpdateOp, nullptr, TArray<FString>{ LocalFilePath },
 		FString::Printf(TEXT("failed to query source control history for %s"), *AssetPath),
-		[AssetPath, LocalFilePath](UAsyncFunctionResultSourceControlRevisions& Result, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
+		RefuseCompletionWhileSaving(TEXT("The asset revision list"), [AssetPath, LocalFilePath](UAsyncFunctionResultSourceControlRevisions& Result, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
 		{
 			FSourceControlStatePtr State = ISourceControlModule::Get().GetProvider().GetState(LocalFilePath, EStateCacheUsage::Use);
 			if (!State.IsValid() || State->GetHistorySize() == 0)
@@ -2350,7 +2414,7 @@ UAsyncFunctionResultSourceControlRevisions* USourceControlHelpers::ListAssetRevi
 				Info.Action = Item->GetAction();
 			}
 			Result.SetValue(MoveTemp(Revisions));
-		});
+		}));
 
 	return AsyncResult;
 }
@@ -2366,6 +2430,12 @@ TArray<FString> USourceControlHelpers::GetCheckedOutAssets()
 		return Result;
 	}
 	ISourceControlProvider& Provider = SourceControlModule.GetProvider();
+
+	if (const FString Refusal = RefuseSynchronousCommand(TEXT("Checked out assets")); !Refusal.IsEmpty())
+	{
+		RaiseScriptError(Refusal);
+		return Result;
+	}
 
 	// A failed refresh leaves a cache that looks up to date, so fail instead of reporting a possibly stale set.
 	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateOp = ISourceControlOperation::Create<FUpdateStatus>();
@@ -2407,9 +2477,10 @@ TArray<FSourceControlChangelistInfo> USourceControlHelpers::ListChangelists()
 	}
 
 	TArray<FSourceControlChangelistRef> Changelists;
-	if (!RefreshChangelists(*Provider, Changelists))
+	FString RefreshError;
+	if (!RefreshChangelists(*Provider, Changelists, RefreshError))
 	{
-		RaiseScriptError(TEXT("failed to refresh the pending changelists"));
+		RaiseScriptError(RefreshError);
 		return Result;
 	}
 	TArray<FSourceControlChangelistStateRef> States;
@@ -3147,7 +3218,7 @@ UAsyncFunctionResultSourceControlStates* USourceControlHelpers::QueryStates(cons
 
 	ExecuteAsync(*AsyncResult, Provider, UpdateOp, nullptr, LocalFiles,
 		TEXT("failed to update the status of the files"),
-		[LocalFiles](UAsyncFunctionResultSourceControlStates& Result, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
+		RefuseCompletionWhileSaving(TEXT("The file states"), [LocalFiles](UAsyncFunctionResultSourceControlStates& Result, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
 		{
 			TArray<FSourceControlStateRef> ProviderStates;
 			if (ISourceControlModule::Get().GetProvider().GetState(LocalFiles, ProviderStates, EStateCacheUsage::Use) != ECommandResult::Succeeded)
@@ -3166,7 +3237,7 @@ UAsyncFunctionResultSourceControlStates* USourceControlHelpers::QueryStates(cons
 				FPaths::NormalizeFilename(State.Filename);
 			}
 			Result.SetValue(MoveTemp(States));
-		});
+		}));
 
 	return AsyncResult;
 }
@@ -3444,7 +3515,7 @@ UAsyncFunctionResultSourceControlRevisions* USourceControlHelpers::QueryHistory(
 	UpdateOp->SetUpdateHistory(true);
 
 	ExecuteAsync(*AsyncResult, Provider, UpdateOp, nullptr, TArray<FString>{ LocalFile }, FString::Printf(TEXT("failed to query the history of %s"), *LocalFile),
-		[LocalFile](UAsyncFunctionResultSourceControlRevisions& Result, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
+		RefuseCompletionWhileSaving(TEXT("The file history"), [LocalFile](UAsyncFunctionResultSourceControlRevisions& Result, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
 		{
 			const FSourceControlStatePtr State = ISourceControlModule::Get().GetProvider().GetState(LocalFile, EStateCacheUsage::Use);
 			// A provider can report a deleted file's state as unknown while still having its history.
@@ -3472,7 +3543,7 @@ UAsyncFunctionResultSourceControlRevisions* USourceControlHelpers::QueryHistory(
 			{
 				Result.SetError(FString::Printf(TEXT("failed to read the state of %s"), *LocalFile));
 			}
-		});
+		}));
 
 	return AsyncResult;
 }
@@ -3561,7 +3632,7 @@ namespace
 		const TArray<FString> Locations = USourceControlHelpers::GetSourceControlLocations();
 		ExecuteAsync(Result, ISourceControlModule::Get().GetProvider(), ISourceControlOperation::Create<FUpdateStatus>(), nullptr, Locations,
 			TEXT("failed to update the status of the source control locations"),
-			[Locations](UAsyncFunctionResultSourceControlChangelistValidation& UpdatedResult, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
+			RefuseCompletionWhileSaving(TEXT("Change validation"), [Locations](UAsyncFunctionResultSourceControlChangelistValidation& UpdatedResult, const TSharedRef<FUpdateStatus, ESPMode::ThreadSafe>&)
 			{
 				TArray<FSourceControlStateRef> FileStates = ISourceControlModule::Get().GetProvider().GetCachedStateByPredicate(
 					[&Locations](const FSourceControlStateRef& State)
@@ -3600,7 +3671,7 @@ namespace
 					Verdict.Warnings.Add(Warning.ToString());
 				}
 				UpdatedResult.SetValue(MoveTemp(Verdict));
-			});
+			}));
 	}
 }
 
@@ -4330,6 +4401,12 @@ namespace
 			return;
 		}
 
+		if (!UE::IsFindObjectAllowed())
+		{
+			Result.SetError(FString::Printf(TEXT("A revision of %s cannot be loaded while a package is saving or garbage collection is running."), *AssetPath));
+			return;
+		}
+
 		UPackage* Package = USourceControlHelpers::LoadPackageForDiff(TargetRevision);
 		if (!Package)
 		{
@@ -4389,6 +4466,12 @@ UAsyncFunctionResultString* USourceControlHelpers::LoadAssetRevision(const FStri
 
 FString USourceControlHelpers::LoadAssetFromFile(const FString& FilePath, const FString& OriginalAssetPath)
 {
+	if (!UE::IsFindObjectAllowed())
+	{
+		RaiseScriptError(FString::Printf(TEXT("LoadAssetFromFile: '%s' cannot be loaded while a package is saving or garbage collection is running."), *FilePath));
+		return FString();
+	}
+
 	const FString Extension = FPaths::GetExtension(FilePath, /*bIncludeDot=*/true);
 	if (!FPackageName::IsPackageExtension(*Extension))
 	{

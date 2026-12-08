@@ -35,6 +35,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 
@@ -46,6 +47,22 @@ namespace
 #if WITH_EDITOR
 	const TCHAR* const ValidatorErrorText = TEXT("fake validator error");
 #endif
+
+	// Stands in for a tool call serviced from SavePackage's slow-task progress: raises the saving flag the way FScopedSavingFlag does.
+	struct FScopedPackageSave
+	{
+		FScopedPackageSave()
+			: bWasSaving(UE::IsSavingPackage())
+		{
+			UE::SetIsSavingPackage(true);
+		}
+		~FScopedPackageSave()
+		{
+			UE::SetIsSavingPackage(bWasSaving);
+		}
+
+		bool bWasSaving;
+	};
 
 	// Holds what a latent ValidateChangelist test needs until its result completes.
 	struct FPendingValidation
@@ -1720,6 +1737,97 @@ void FSourceControlHelpersSpec::Define()
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
 			TestTrue(TEXT("Error mentions the operation"), Result->Error.Contains(TEXT("failed to query the branch")));
 			TestTrue(TEXT("Error has the provider's reason"), Result->Error.Contains(TEXT("no such branch")));
+		});
+	});
+
+	Describe(TEXT("During a package write"), [this]()
+	{
+		It(TEXT("Lists branches, queries a branch and lists submitted changelists without looking objects up"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().BranchListResult = { { TEXT("id-main"), TEXT("Main") } };
+			Scoped.GetFake().BranchInfoResult = { { TEXT("Name"), TEXT("Main") } };
+			Scoped.GetFake().SubmittedChangelistIds = { TEXT("200"), TEXT("100") };
+
+			FScopedPackageSave PackageSave;
+			TStrongObjectPtr<UAsyncFunctionResultSourceControlStringMap> Branches(USourceControlHelpers::ListBranches());
+			TStrongObjectPtr<UAsyncFunctionResultSourceControlStringMap> Branch(USourceControlHelpers::QueryBranch());
+			TStrongObjectPtr<UAsyncFunctionResultStringArray> Changelists(USourceControlHelpers::ListSubmittedChangelists());
+
+			TestTrue(TEXT("ListBranches completed"), Branches->bIsComplete);
+			TestEqual(TEXT("ListBranches error"), Branches->Error, FString());
+			TestTrue(TEXT("ListBranches returns the canned branches"), Branches->Value.OrderIndependentCompareEqual(Scoped.GetFake().BranchListResult));
+			TestTrue(TEXT("QueryBranch completed"), Branch->bIsComplete);
+			TestEqual(TEXT("QueryBranch error"), Branch->Error, FString());
+			TestTrue(TEXT("QueryBranch returns the canned details"), Branch->Value.OrderIndependentCompareEqual(Scoped.GetFake().BranchInfoResult));
+			TestTrue(TEXT("ListSubmittedChangelists completed"), Changelists->bIsComplete);
+			TestEqual(TEXT("ListSubmittedChangelists error"), Changelists->Error, FString());
+			TestEqual(TEXT("ListSubmittedChangelists returns the canned identifiers"), Changelists->Value, Scoped.GetFake().SubmittedChangelistIds);
+		});
+
+		It(TEXT("Refuses to load or validate with a retryable error"), [this]()
+		{
+			if (!IsAssetRegistryIdle())
+			{
+				return;
+			}
+			const FString LocalPath = USourceControlHelpers::PackageFilename(TestAssetPath);
+			if (!TestFalse(TEXT("PackageFilename resolves the asset path"), LocalPath.IsEmpty()))
+			{
+				return;
+			}
+
+			FScopedFakeSourceControl Scoped;
+			FScopedFakeChangelistValidation Validation(EDataValidationResult::Valid);
+			Scoped.GetFake().AddChangelist({ TEXT("12345"), TEXT("desc") });
+			FFakeSourceControlStateData StateData;
+			FFakeAssetRevisionData Revision;
+			Revision.MockGetFilePath = LocalPath;
+			StateData.History.Add(MoveTemp(Revision));
+			Scoped.GetFake().SetStateFor(LocalPath, MoveTemp(StateData));
+
+			FScopedPackageSave PackageSave;
+			FString LoadedPath;
+			const FString RaisedError = CaptureRaisedErrors([&LoadedPath, &LocalPath]()
+			{
+				LoadedPath = USourceControlHelpers::LoadAssetFromFile(LocalPath, FString());
+			});
+			TStrongObjectPtr<UAsyncFunctionResultString> Revisions(USourceControlHelpers::LoadAssetRevision(TestAssetPath, TEXT("")));
+			TStrongObjectPtr<UAsyncFunctionResultSourceControlChangelistValidation> Validated(USourceControlHelpers::ValidateChangelist(TEXT("12345")));
+
+			TestTrue(TEXT("LoadAssetFromFile raises the retry text"),
+				RaisedError.Contains(TEXT("cannot be loaded while a package is saving or garbage collection is running")));
+			TestEqual(TEXT("LoadAssetFromFile returns nothing"), LoadedPath, FString());
+			TestTrue(TEXT("LoadAssetRevision completed"), Revisions->bIsComplete);
+			TestTrue(TEXT("LoadAssetRevision errors with the retry text"),
+				Revisions->Error.Contains(TEXT("cannot be loaded while a package is saving or garbage collection is running")));
+			TestEqual(TEXT("LoadAssetRevision returns nothing"), Revisions->Value, FString());
+			TestTrue(TEXT("ValidateChangelist completed"), Validated->bIsComplete);
+			// The changelist refresh refuses first, before validation is reached.
+			TestTrue(TEXT("ValidateChangelist errors with the retry text"),
+				Validated->Error.Contains(TEXT("cannot be refreshed while a package is saving or garbage collection is running")));
+			TestEqual(TEXT("ValidateChangelist did not run the validator"), Validation.ValidatedChangelistIds.Num(), 0);
+		});
+
+		It(TEXT("Refuses to create a changelist with files with a retryable error"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString LocalPath = USourceControlHelpers::PackageFilename(TestAssetPath);
+			FFakeSourceControlStateData Seed;
+			Seed.Filename = LocalPath;
+			Seed.bIsCheckedOut = true;
+			Scoped.GetFake().SetStateFor(LocalPath, MoveTemp(Seed));
+			Scoped.GetFake().NextChangelistIdentifier = TEXT("987654");
+
+			FScopedPackageSave PackageSave;
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlHelpers::CreateChangelist({ TestAssetPath }, TEXT("desc")));
+
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Errors with the retry text"),
+				Result->Error.Contains(TEXT("cannot be refreshed while a package is saving or garbage collection is running")));
+			TestEqual(TEXT("Returns no changelist"), Result->Value, FString());
+			TestEqual(TEXT("No files moved"), Scoped.GetFake().LastMovedChangelistId, FString());
 		});
 	});
 
