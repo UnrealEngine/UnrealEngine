@@ -45,6 +45,9 @@ public:
 	void GetStats(IModuleProvider::FStats* OutStats) const;
 	bool HasFinishedResolving() const;
 	void EnumerateSymbolSearchPaths(TFunctionRef<void(FStringView Path)> Callback) const;
+	bool GetSourceFileChecksum(const FResolvedSymbol& Symbol, FSourceFileChecksum& OutChecksum) const;
+	void EnumerateSourceFileChecksums(TFunctionRef<void(const TCHAR* Module, const TCHAR* File, const FSourceFileChecksum& Checksum)> Callback) const;
+	bool GetModuleFiles(const FModule& Module, TConstArrayView<uint8>& OutImageId, FString& OutBinaryPath) const;
 
 private:
 	struct FSymsSymbol
@@ -58,6 +61,7 @@ private:
 		SYMS_String8Array FileTable;
 		SYMS_LineTable    LineTable;
 		SYMS_SpatialMap1D LineMap;
+		FSourceFileChecksum* FileChecksums;
 	};
 
 	struct FSymsInstance
@@ -75,6 +79,11 @@ private:
 		FModule* Module;
 		TArray<uint8> ImageId;
 		FSymsInstance Instance;
+		mutable FRWLock FilesLock;
+		// Keys view the null-terminated file names of resolved symbols, which are stored for the whole session.
+		TMap<FStringView, FSourceFileChecksum> FileChecksums;
+		// The binary matched with the debug info; set before the status becomes Loaded.
+		FString BinaryPath;
 	};
 
 	struct FQueuedAddress
@@ -106,6 +115,7 @@ private:
 	EModuleStatus LoadModule(FModuleEntry* Entry, FStringView SearchPathView, FStringBuilderBase& OutStatusMessage) const;
 	void ResolveSymbolTracked(uint64 Address, FResolvedSymbol& Target, class FSymbolStringAllocator& StringAllocator);
 	bool ResolveSymbol(uint64 Address, FResolvedSymbol& Target, FSymbolStringAllocator& StringAllocator, FModuleEntry* Entry) const;
+	static void RecordFileChecksum(FModuleEntry& Entry, const TCHAR* File, const FSourceFileChecksum& Checksum);
 	void WaitForTasks();
 	void UpdateSessionInfo() const;
 

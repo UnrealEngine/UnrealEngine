@@ -76,6 +76,8 @@ public:
 	void EnumerateSymbolSearchPaths(TFunctionRef<void(FStringView Path)> Callback) const override;
 	void GetStats(FStats* OutStats) const override;
 	bool HasFinishedResolving() const override;
+	bool GetSourceFileChecksum(const FResolvedSymbol& Symbol, FSourceFileChecksum& OutChecksum) const override;
+	bool GetModuleFiles(const FModule& Module, TConstArrayView<uint8>& OutImageId, FString& OutBinaryPath) const override;
 
 	// Analysis interface
 	void OnModuleLoad(const FStringView& Module, uint64 Base, uint32 Size, const uint8* Checksum, uint32 ChecksumSize) override;
@@ -98,6 +100,17 @@ private:
 		uint32 Line;
 	};
 
+	struct FSavedFileChecksum
+	{
+		uint32 ModuleOffset;
+		uint32 FileOffset;
+		ESourceChecksumKind Kind;
+		uint8 Size;
+		uint8 Bytes[FSourceFileChecksum::MaxSize];
+	};
+
+	static FString GetFileChecksumKey(const TCHAR* Module, const TCHAR* File) { return FString::Printf(TEXT("%s|%s"), Module, File); }
+
 	mutable FRWLock ModulesLock;
 	TPagedArray<FModule> Modules;
 
@@ -108,6 +121,8 @@ private:
 	TPagedArray<FResolvedSymbol> SymbolCache;
 	// Lookup table for symbols
 	TMap<uint64, const FResolvedSymbol*> SymbolCacheLookup;
+	// Source file checksums of the cached symbols, and of the resolved ones when the resolver is gone, by module and file (see GetFileChecksumKey)
+	TMap<FString, FSourceFileChecksum> CachedFileChecksums;
 	// Number of cached symbols that was loaded (used for stats)
 	uint32 NumCachedSymbols;
 	// Number of discovered symbols
@@ -146,6 +161,10 @@ TModuleProvider<SymbolResolverType>::~TModuleProvider()
 		LoadSymbolsAbort = true;
 		LoadSymbolsTask.Wait();
 	}
+	Resolver->EnumerateSourceFileChecksums([this](const TCHAR* Module, const TCHAR* File, const FSourceFileChecksum& Checksum)
+	{
+		CachedFileChecksums.Add(GetFileChecksumKey(Module, File), Checksum);
+	});
 	// Delete the resolver in order to flush all pending resolves
 	Resolver.Reset();
 	SaveSymbolsToCache(Session.GetCache());
@@ -350,6 +369,27 @@ bool TModuleProvider<SymbolResolverType>::HasFinishedResolving() const
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 template<typename SymbolResolverType>
+bool TModuleProvider<SymbolResolverType>::GetSourceFileChecksum(const FResolvedSymbol& Symbol, FSourceFileChecksum& OutChecksum) const
+{
+	if (Symbol.GetResult() != ESymbolQueryResult::OK || !Symbol.Module || !Symbol.File)
+	{
+		return false;
+	}
+	if (Resolver && Resolver->GetSourceFileChecksum(Symbol, OutChecksum))
+	{
+		return true;
+	}
+	if (const FSourceFileChecksum* Cached = CachedFileChecksums.Find(GetFileChecksumKey(Symbol.Module, Symbol.File)))
+	{
+		OutChecksum = *Cached;
+		return true;
+	}
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+template<typename SymbolResolverType>
 const TCHAR* TModuleProvider<SymbolResolverType>::GetSafeFullName(FStringView InFullName)
 {
 	// Module names cannot start with a network path.
@@ -378,6 +418,14 @@ const TCHAR* TModuleProvider<SymbolResolverType>::GetSafeFullName(FStringView In
 		return nullptr;
 	}
 	return Session.StoreString(InFullName);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+template<typename SymbolResolverType>
+bool TModuleProvider<SymbolResolverType>::GetModuleFiles(const FModule& Module, TConstArrayView<uint8>& OutImageId, FString& OutBinaryPath) const
+{
+	return Resolver->GetModuleFiles(Module, OutImageId, OutBinaryPath);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -494,6 +542,13 @@ void TModuleProvider<SymbolResolverType>::SaveSymbolsToCache(IAnalysisCache& Cac
 	const uint32 NumPreviouslySavedSymbols = static_cast<uint32>(SavedSymbols.Num());
 	const uint32 NumSymbols = static_cast<uint32>(SymbolCache.Num());
 	uint32 NumSavedSymbols = 0;
+
+	TCachedPagedArray<FSavedFileChecksum, 1024> SavedChecksums(TEXT("ModuleProvider.SourceFileChecksums"), Cache);
+	TSet<uint64> SavedChecksumKeys;
+	for (uint64 Index = 0; Index < SavedChecksums.Num(); ++Index)
+	{
+		SavedChecksumKeys.Add((uint64(SavedChecksums[Index].ModuleOffset) << 32) | SavedChecksums[Index].FileOffset);
+	}
 	for (uint32 SymbolIndex = NumPreviouslySavedSymbols; SymbolIndex < NumSymbols; ++SymbolIndex)
 	{
 		const FResolvedSymbol& Symbol = SymbolCache[SymbolIndex];
@@ -507,6 +562,20 @@ void TModuleProvider<SymbolResolverType>::SaveSymbolsToCache(IAnalysisCache& Cac
 		const uint32 FileOffset = static_cast<uint32>(Strings.Store_GetOffset(Symbol.File));
 		SavedSymbols.EmplaceBack(FSavedSymbol{*Address, ModuleOffset, NameOffset, FileOffset, Symbol.Line});
 		++NumSavedSymbols;
+
+		FSourceFileChecksum Checksum;
+		const uint64 ChecksumKey = (uint64(ModuleOffset) << 32) | FileOffset;
+		if (!SavedChecksumKeys.Contains(ChecksumKey) && GetSourceFileChecksum(Symbol, Checksum))
+		{
+			SavedChecksumKeys.Add(ChecksumKey);
+			FSavedFileChecksum& Saved = SavedChecksums.EmplaceBack();
+			FMemory::Memzero(Saved);
+			Saved.ModuleOffset = ModuleOffset;
+			Saved.FileOffset = FileOffset;
+			Saved.Kind = Checksum.Kind;
+			Saved.Size = Checksum.Size;
+			FMemory::Memcpy(Saved.Bytes, Checksum.Bytes, sizeof(Saved.Bytes));
+		}
 	}
 	UE_LOGF(LogTraceServices, Display, "[Modules] Added %d symbols to the %d previously saved symbols.", NumSavedSymbols, NumPreviouslySavedSymbols);
 }
@@ -533,6 +602,21 @@ void TModuleProvider<SymbolResolverType>::LoadSymbolsFromCache(IAnalysisCache& C
 		SymbolCacheLookup.Add(Symbol.Address, &Resolved);
 	}
 	NumCachedSymbols = SymbolCacheLookup.Num();
+
+	TCachedPagedArray<FSavedFileChecksum, 1024> SavedChecksums(TEXT("ModuleProvider.SourceFileChecksums"), Cache);
+	for (uint64 Index = 0; Index < SavedChecksums.Num(); ++Index)
+	{
+		const FSavedFileChecksum& Saved = SavedChecksums[Index];
+		const TCHAR* Module = Strings.GetStringAtOffset(Saved.ModuleOffset);
+		const TCHAR* File = Strings.GetStringAtOffset(Saved.FileOffset);
+		if (Module && File && Saved.Size <= FSourceFileChecksum::MaxSize)
+		{
+			FSourceFileChecksum& Checksum = CachedFileChecksums.Add(GetFileChecksumKey(Module, File));
+			Checksum.Kind = Saved.Kind;
+			Checksum.Size = Saved.Size;
+			FMemory::Memcpy(Checksum.Bytes, Saved.Bytes, sizeof(Checksum.Bytes));
+		}
+	}
 
 	// Update filter for all cached symbols.
 	ParallelFor(static_cast<int32>(SymbolCache.Num()), [this](int32 Index)

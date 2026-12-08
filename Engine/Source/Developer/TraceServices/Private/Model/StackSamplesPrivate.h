@@ -60,6 +60,7 @@ public:
 	virtual void EndRead() const override { Lock.EndRead(GStackSamplesProviderLockState); }
 	virtual void ReadAccessCheck() const override { Lock.ReadAccessCheck(GStackSamplesProviderLockState); }
 
+	virtual uint32 GetSamplingInterval() const override { ReadAccessCheck(); return SamplingIntervalUsec; }
 	virtual uint32 GetStackFrameCount() const override;
 	virtual void EnumerateStackFrames(TFunctionRef<void(const FStackSampleFrame& Frame)> Callback) const override;
 

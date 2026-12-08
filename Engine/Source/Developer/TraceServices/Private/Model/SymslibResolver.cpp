@@ -9,6 +9,7 @@
 
 #include "Algo/ForEach.h"
 #include "Algo/Sort.h"
+#include "Algo/StableSort.h"
 #include "Async/MappedFileHandle.h"
 #include "Async/ParallelFor.h"
 #include "Containers/StringView.h"
@@ -86,6 +87,120 @@ namespace
 				: syms_str8(nullptr, 0);
 		}
 	};
+
+	static ESourceChecksumKind GetSourceChecksumKind(SYMS_CvChecksumKind Kind)
+	{
+		switch (Kind)
+		{
+		case SYMS_CvChecksumKind_MD5:    return ESourceChecksumKind::MD5;
+		case SYMS_CvChecksumKind_SHA1:   return ESourceChecksumKind::SHA1;
+		case SYMS_CvChecksumKind_SHA256: return ESourceChecksumKind::SHA256;
+		default:                         return ESourceChecksumKind::None;
+		}
+	}
+
+	/** Reads the checksum of each file of a PDB unit's line table from the unit's FILECHKSMS subsection. */
+	static FSourceFileChecksum* ReadPdbFileChecksums(SYMS_Arena* Arena, SYMS_Arena* ScratchArena, SYMS_Group* Group, SYMS_UnitID UnitID, const SYMS_FileIDArray& FileIds)
+	{
+		SYMS_PdbCompUnit* CompUnit = syms_pdb_comp_unit_from_id(&Group->unit_set->pdb_accel, UnitID);
+		if (!CompUnit || FileIds.count == 0)
+		{
+			return nullptr;
+		}
+
+		const SYMS_String8 Data = Group->dbg_data;
+		SYMS_MsfAccel* Msf = Group->dbg->pdb_accel.msf;
+		const SYMS_MsfRange C13Range = syms_pdb_msf_range_from_comp_unit(CompUnit, SYMS_PdbCompUnitRange_C13);
+		if (C13Range.size == 0)
+		{
+			return nullptr;
+		}
+
+		SYMS_CvC13SubSectionList SubSections = {};
+		syms_cv_c13_sub_sections_from_range(ScratchArena, Data, Msf, C13Range, &SubSections);
+		const SYMS_CvC13SubSection* ChecksumsSection = nullptr;
+		for (const SYMS_CvC13SubSection* Node = SubSections.first; Node; Node = Node->next)
+		{
+			if (Node->kind == SYMS_CvSubSectionKind_FILECHKSMS)
+			{
+				ChecksumsSection = Node;
+				break;
+			}
+		}
+		if (!ChecksumsSection)
+		{
+			return nullptr;
+		}
+
+		// Entries are {name offset, size, kind, bytes}, each aligned to 4 bytes. Lines name their file by the name offset.
+		const SYMS_MsfRange ChecksumsRange = syms_msf_sub_range(C13Range, ChecksumsSection->off, ChecksumsSection->size);
+		TMap<uint32, FSourceFileChecksum> ChecksumsByNameOffset;
+		SYMS_U32 Offset = 0;
+		while (Offset + sizeof(SYMS_CvChecksum) <= ChecksumsRange.size)
+		{
+			SYMS_CvChecksum Header = {};
+			if (!syms_msf_read_struct_in_range(Data, Msf, ChecksumsRange, Offset, &Header))
+			{
+				break;
+			}
+			FSourceFileChecksum Checksum;
+			Checksum.Kind = GetSourceChecksumKind(Header.kind);
+			if (Checksum.Kind != ESourceChecksumKind::None && Header.len <= FSourceFileChecksum::MaxSize &&
+				syms_msf_read_in_range(Data, Msf, ChecksumsRange, Offset + sizeof(Header), Header.len, Checksum.Bytes))
+			{
+				Checksum.Size = Header.len;
+				ChecksumsByNameOffset.Add(Header.name_off, Checksum);
+			}
+			Offset = Align(Offset + static_cast<SYMS_U32>(sizeof(Header)) + Header.len, 4u);
+		}
+		if (ChecksumsByNameOffset.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		FSourceFileChecksum* Checksums = syms_push_array_zero(Arena, FSourceFileChecksum, FileIds.count);
+		for (SYMS_U64 Index = 0; Index < FileIds.count; ++Index)
+		{
+			const SYMS_FileID FileId = FileIds.ids[Index];
+			if (SYMS_ID_u32_0(FileId) == SYMS_CvFileIDKind_StrTblOff)
+			{
+				if (const FSourceFileChecksum* Found = ChecksumsByNameOffset.Find(SYMS_ID_u32_1(FileId)))
+				{
+					Checksums[Index] = *Found;
+				}
+			}
+		}
+		return Checksums;
+	}
+
+	/** Reads the MD5 of each file of a DWARF unit's line table (DWARF 5 only). */
+	static FSourceFileChecksum* ReadDwarfFileChecksums(SYMS_Arena* Arena, SYMS_Group* Group, SYMS_UnitID UnitID, SYMS_U64 FileCount)
+	{
+		SYMS_DwCompRoot* Root = syms_dw_comp_root_from_uid(&Group->unit_set->dw_accel, UnitID);
+		if (!Root || FileCount == 0 || Root->file_table.count != FileCount)
+		{
+			return nullptr;
+		}
+
+		FSourceFileChecksum* Checksums = nullptr;
+		for (SYMS_U64 Index = 0; Index < FileCount; ++Index)
+		{
+			const SYMS_DwLineFile& File = Root->file_table.v[Index];
+			if (File.md5_digest[0] == 0 && File.md5_digest[1] == 0)
+			{
+				continue;
+			}
+			if (!Checksums)
+			{
+				Checksums = syms_push_array_zero(Arena, FSourceFileChecksum, FileCount);
+			}
+			static_assert(sizeof(File.md5_digest) == 16);
+			Checksums[Index].Kind = ESourceChecksumKind::MD5;
+			Checksums[Index].Size = sizeof(File.md5_digest);
+			FMemory::Memcpy(Checksums[Index].Bytes, File.md5_digest, sizeof(File.md5_digest));
+		}
+		return Checksums;
+	}
 
 	static FString FindBinaryFileInPath(const FString& File, const FString& SearchPath, const FString& Platform)
 	{
@@ -1001,6 +1116,11 @@ EModuleStatus FSymslibResolver::LoadModule(FModuleEntry* Entry, FStringView Sear
 		return EModuleStatus::VersionMismatch;
 	}
 
+	{
+		FWriteScopeLock _(Entry->FilesLock);
+		Entry->BinaryPath = Files[0].FilePath;
+	}
+
 	FSymsInstance* Instance = &Entry->Instance;
 
 	// initialize group
@@ -1017,10 +1137,36 @@ EModuleStatus FSymslibResolver::LoadModule(FModuleEntry* Entry, FStringView Sear
 
 	// parse debug info in multiple threads
 	{
+		// Each multilane parse allocates one syms arena per worker thread and uses all workers, so modules parse one at a time.
+		static FCriticalSection MultilaneParseCs;
+		FScopeLock MultilaneParseLock(&MultilaneParseCs);
+
+		syms_group_begin_multilane(Group, WorkerThreadCount);
+		for (int32 LaneIndex = 1; LaneIndex < WorkerThreadCount; ++LaneIndex)
+		{
+			if (!Group->lane_arenas[LaneIndex])
+			{
+				// syms_group_end_multilane cannot absorb a NULL lane arena.
+				for (int32 Lane = 1; Lane < WorkerThreadCount; ++Lane)
+				{
+					if (Group->lane_arenas[Lane])
+					{
+						syms_arena_release(Group->lane_arenas[Lane]);
+						Group->lane_arenas[Lane] = nullptr;
+					}
+				}
+				Group->lane_count = 1;
+				syms_group_release(Group);
+				Instance->Arenas.Reset();
+				Instance->Units.Reset();
+				OutStatusMessage.Appendf(TEXT("Out of memory while loading debug symbols for '%s'."), Entry->Module->Name);
+				return EModuleStatus::Failed;
+			}
+		}
+
 		uint32 LaneSlot = FPlatformTLS::AllocTlsSlot();
 
 		std::atomic<uint32> LaneCount = 0;
-		syms_group_begin_multilane(Group, WorkerThreadCount);
 		ParallelFor(static_cast<int32>(UnitCount), [Instance, Group, LaneSlot, &LaneCount, &ModuleStats](int32 Index)
 		{
 			SYMS_Arena* Arena;
@@ -1059,6 +1205,19 @@ EModuleStatus FSymslibResolver::LoadModule(FModuleEntry* Entry, FStringView Sear
 
 			SYMS_SpatialMap1D* LineSpatialMap = syms_group_line_sequence_map_from_uid(Group, UnitID);
 			Unit->LineMap = syms_spatial_map_1d_copy(Arena, LineSpatialMap);
+
+			switch (Group->dbg->format)
+			{
+			case SYMS_FileFormat_PDB:
+				Unit->FileChecksums = ReadPdbFileChecksums(Arena, Scratch.arena, Group, UnitID, LineParse->file_id_array);
+				break;
+			case SYMS_FileFormat_DWARF:
+				Unit->FileChecksums = ReadDwarfFileChecksums(Arena, Group, UnitID, Unit->FileTable.count);
+				break;
+			default:
+				Unit->FileChecksums = nullptr;
+				break;
+			}
 
 			SYMS_UnitAccel* UnitAccel = syms_group_unit_from_uid(Group, UnitID);
 
@@ -1276,6 +1435,11 @@ bool FSymslibResolver::ResolveSymbol(uint64 Address, FResolvedSymbol& Target, FS
 					SourceFilePersistent = StringAllocator.Store(ANSI_TO_TCHAR(SourceFile));
 
 					SourceFileLine = Line.src_coord.line;
+
+					if (Unit->FileChecksums && Unit->FileChecksums[Line.src_coord.file_id - 1].IsSet())
+					{
+						RecordFileChecksum(*Entry, SourceFilePersistent, Unit->FileChecksums[Line.src_coord.file_id - 1]);
+					}
 				}
 			}
 		}
@@ -1330,6 +1494,61 @@ bool FSymslibResolver::ResolveSymbol(uint64 Address, FResolvedSymbol& Target, FS
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void FSymslibResolver::RecordFileChecksum(FModuleEntry& Entry, const TCHAR* File, const FSourceFileChecksum& Checksum)
+{
+	{
+		FReadScopeLock _(Entry.FilesLock);
+		if (Entry.FileChecksums.Contains(FStringView(File)))
+		{
+			return;
+		}
+	}
+	FWriteScopeLock _(Entry.FilesLock);
+	Entry.FileChecksums.FindOrAdd(FStringView(File), Checksum);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FSymslibResolver::GetSourceFileChecksum(const FResolvedSymbol& Symbol, FSourceFileChecksum& OutChecksum) const
+{
+	if (Symbol.GetResult() != ESymbolQueryResult::OK || !Symbol.File || !Symbol.Module)
+	{
+		return false;
+	}
+
+	FReadScopeLock _(ModulesLock);
+	for (FModuleEntry* Entry : SortedModules)
+	{
+		if (Entry->Module->Name == Symbol.Module || FCString::Strcmp(Entry->Module->Name, Symbol.Module) == 0)
+		{
+			FReadScopeLock FilesReadLock(Entry->FilesLock);
+			if (const FSourceFileChecksum* Found = Entry->FileChecksums.Find(FStringView(Symbol.File)))
+			{
+				OutChecksum = *Found;
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FSymslibResolver::EnumerateSourceFileChecksums(TFunctionRef<void(const TCHAR*, const TCHAR*, const FSourceFileChecksum&)> Callback) const
+{
+	FReadScopeLock _(ModulesLock);
+	for (const FModuleEntry* Entry : SortedModules)
+	{
+		FReadScopeLock FilesReadLock(Entry->FilesLock);
+		for (const TPair<FStringView, FSourceFileChecksum>& Pair : Entry->FileChecksums)
+		{
+			Callback(Entry->Module->Name, Pair.Key.GetData(), Pair.Value);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FSymslibResolver::WaitForTasks()
 {
 	uint32 OutstandingTasks = TasksInFlight.load(std::memory_order_acquire);
@@ -1339,6 +1558,21 @@ void FSymslibResolver::WaitForTasks()
 		FPlatformProcess::Sleep(0.0);
 	}
 	while (OutstandingTasks > 0);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FSymslibResolver::GetModuleFiles(const FModule& Module, TConstArrayView<uint8>& OutImageId, FString& OutBinaryPath) const
+{
+	const FModuleEntry* Entry = GetModuleEntry(const_cast<FModule*>(&Module));
+	if (!Entry || Module.Status.load() != EModuleStatus::Loaded)
+	{
+		return false;
+	}
+	OutImageId = Entry->ImageId;
+	FReadScopeLock _(Entry->FilesLock);
+	OutBinaryPath = Entry->BinaryPath;
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

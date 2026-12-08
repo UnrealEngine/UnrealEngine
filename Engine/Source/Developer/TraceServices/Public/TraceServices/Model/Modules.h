@@ -3,6 +3,9 @@
 #pragma once
 
 #include "Async/TaskGraphInterfaces.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 #include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
@@ -83,6 +86,28 @@ struct FResolvedSymbol
 		, Result(InResult)
 		, FilterStatus(InFilterStatus)
 	{}
+};
+
+////////////////////////////////////////////////////////////////////////////////
+/** The hash algorithm of a source file checksum stored in debug info. */
+enum class ESourceChecksumKind : uint8
+{
+	None,
+	MD5,
+	SHA1,
+	SHA256,
+};
+
+/** The checksum that the debug info stores for a source file, as the compiler computed it. */
+struct FSourceFileChecksum
+{
+	static constexpr int32 MaxSize = 32;
+
+	ESourceChecksumKind Kind = ESourceChecksumKind::None;
+	uint8 Size = 0;
+	uint8 Bytes[MaxSize] = {};
+
+	bool IsSet() const { return Kind != ESourceChecksumKind::None && Size > 0; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -222,6 +247,20 @@ public:
 
 	/** Checks if all symbols have been resolved in resolver queues. Only useful after analysis has completed (e.g., OnAnalysisComplete). */
 	virtual bool HasFinishedResolving() const = 0;
+
+	/**
+	 * Gets the checksum that the debug info stores for the source file of a resolved symbol.
+	 * @return False if the debug info has no checksum for the file, or the symbol is not resolved from loaded debug info.
+	 */
+	virtual bool GetSourceFileChecksum(const FResolvedSymbol& Symbol, FSourceFileChecksum& OutChecksum) const = 0;
+
+	/**
+	 * Gets the files of a module whose debug info is loaded (its FModule::StatusMessage is the debug info path).
+	 * @param OutImageId - the image id recorded in the trace, valid for the lifetime of the session; empty if the trace has none
+	 * @param OutBinaryPath - the binary the resolver matched with the debug info; empty if the resolver opened none
+	 * @return false if the debug info of the module is not loaded
+	 */
+	virtual bool GetModuleFiles(const FModule& Module, TConstArrayView<uint8>& OutImageId, FString& OutBinaryPath) const = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////

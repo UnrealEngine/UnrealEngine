@@ -36,6 +36,17 @@ public:
 	void GetStats(IModuleProvider::FStats* OutStats) const;
 	bool HasFinishedResolving() const;
 	void EnumerateSymbolSearchPaths(TFunctionRef<void(FStringView Path)> Callback) const;
+	bool GetSourceFileChecksum(const FResolvedSymbol& Symbol, FSourceFileChecksum& OutChecksum) const
+	{
+		return false;
+	}
+	void EnumerateSourceFileChecksums(TFunctionRef<void(const TCHAR* Module, const TCHAR* File, const FSourceFileChecksum& Checksum)> Callback) const
+	{
+	}
+	bool GetModuleFiles(const FModule& Module, TConstArrayView<uint8>& OutImageId, FString& OutBinaryPath) const
+	{
+		return false;
+	}
 
 private:
 	struct FModuleEntry

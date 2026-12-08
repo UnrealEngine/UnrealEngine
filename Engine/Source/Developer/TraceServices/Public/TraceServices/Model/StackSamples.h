@@ -38,6 +38,8 @@ class IStackSamplesProvider
 public:
 	virtual ~IStackSamplesProvider() = default;
 
+	virtual uint32 GetSamplingInterval() const = 0;
+
 	virtual uint32 GetStackFrameCount() const = 0;
 	virtual void EnumerateStackFrames(TFunctionRef<void(const FStackSampleFrame& Frame)> Callback) const = 0;
 

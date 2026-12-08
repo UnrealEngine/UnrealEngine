@@ -296,7 +296,7 @@ void FContextSwitchesProvider::EnumerateContextSwitches(uint32 ThreadId, double 
 	}
 
 	auto Iterator = ContextSwitches->GetIteratorFromPage(PageIndex);
-	const FContextSwitch* CurrentContextSwitch = Iterator.NextItem();
+	const FContextSwitch* CurrentContextSwitch = Iterator.GetCurrentItem();
 	while (CurrentContextSwitch && CurrentContextSwitch->Start < EndTime)
 	{
 		if (CurrentContextSwitch->End > StartTime)
