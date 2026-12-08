@@ -2,6 +2,8 @@
 
 #include "SContentSourceNavigationTree.h"
 
+#include "QueryStack/ChangedRowsNode.h"
+
 #include "Algo/Compare.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
@@ -273,7 +275,9 @@ namespace TedsContentBrowser::Private
 		}
 		// The tree is sorted again only when its rows change, because RefreshOnUpdate runs the query again only when a table
 		// of the query gains or loses a row. A folder row which changes its name in place keeps its old position until then. A new
-		// FReadOnlyNavigableRowTag moves the row to another table, so it sorts again
+		// FReadOnlyNavigableRowTag moves the row to another table, which moves it in the rows, so it sorts again. The query runs again
+		// for each new row of its tables, and the sort of hundreds of thousands of folders takes seconds, so the same rows keep their order
+		Rows = MakeShared<TedsContentBrowser::Private::FChangedRowsNode>(Rows, FSimpleDelegate());
 		return MakeShared<QueryStack::FRowSortNode>(*Storage, Rows, MakeShared<FReadOnlyLastSorter>(InView.GetNameSorter()));
 	}
 

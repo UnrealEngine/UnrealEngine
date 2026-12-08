@@ -989,6 +989,46 @@ void FNavigableContentViewSpec::Define()
 			TestTrue(TEXT("The other folder in the foreground"), *BeetColor == FSlateColor::UseForeground());
 		});
 
+		It("SortsTheTreeAgainOnlyWhenItsRowsChange", [this]()
+		{
+			Fixture->AddFolder(TEXT("Beet"), Fixture->Root);
+			Fixture->AddFolder(TEXT("Apple"), Fixture->Root);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			const TSharedPtr<TedsContentBrowser::Private::SContentSourceNavigationTree> Tree = GetUpdatedNavigationTree(*View);
+			if (!TestTrue(TEXT("The view has a navigation tree"), Tree.IsValid() && Tree->NavigationTreeRows.IsValid()))
+			{
+				return;
+			}
+			QueryStack::FExplicitUpdateExecutor Executor("NavigableContentViewTestExecutor", Tree->NavigationTreeRows.ToSharedRef());
+			for (int32 Update = 0; Update < 4; ++Update)
+			{
+				Executor.Update();
+			}
+			const QueryStack::IRowNode::RevisionId SortedRevision = Tree->NavigationTreeRows->GetRevision();
+
+			// New folders outside the root add rows to the tables of the query, so it runs again, and give the tree no new row
+			const RowHandle Outside = Fixture->AddFolder(TEXT("Outside"), InvalidRowHandle);
+			Fixture->AddFolder(TEXT("Stray"), Outside);
+			for (int32 Update = 0; Update < 4; ++Update)
+			{
+				Executor.Update();
+			}
+			TestEqual(TEXT("The same revision for the same rows"), Tree->NavigationTreeRows->GetRevision(), SortedRevision);
+
+			const RowHandle Corn = Fixture->AddFolder(TEXT("Corn"), Fixture->Root);
+			for (int32 Update = 0; Update < 4; ++Update)
+			{
+				Executor.Update();
+			}
+			TestNotEqual(TEXT("A new revision for a new row"), Tree->NavigationTreeRows->GetRevision(), SortedRevision);
+			bool bHasCorn = false;
+			for (const RowHandle Row : Tree->NavigationTreeRows->GetRows())
+			{
+				bHasCorn |= Row == Corn;
+			}
+			TestTrue(TEXT("The new row in the tree"), bHasCorn);
+		});
+
 		It("SortsTheFoldersFirstThenTheNamesWithTheirNumbers", [this]()
 		{
 			const RowHandle Item10 = Fixture->AddItem(TEXT("Item10"), Fixture->Root);
