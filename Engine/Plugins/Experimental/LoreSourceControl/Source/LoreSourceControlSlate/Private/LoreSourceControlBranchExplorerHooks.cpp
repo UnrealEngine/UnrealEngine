@@ -55,20 +55,19 @@ bool ULoreSourceControlBranchExplorerHooks::FilterImmediate(const FString& Corre
 			};
 			SendEvent(CorrelationId, TEXT("editor:event"), TEXT("filter"), EventData);
 
-			// Send the visible archived branches so the Branch Graph can restore them after a
-			// reset and stay in sync with the Branch List.
+			// So the Branch Graph restores the archived branches shown after a reset, in sync with the Branch Selector
 			FBranchExplorerVisibleArchivedBranchesEventData ArchivedEventData = {
 				ActiveController->GetVisibleArchivedBranchIds()
 			};
 			SendEvent(CorrelationId, TEXT("editor:event"), TEXT("visibleArchivedBranches"), ArchivedEventData);
 
 			// After the archived branches, which the selection may be on; with Revision Details closed the graph starts unselected, as on its first load
-			if (ActiveController->IsConsolidatedView() && ActiveController->IsRevisionDetailsExpanded())
+			if (ActiveController->IsRevisionDetailsExpanded())
 			{
-				// A click on a branch only highlights it without changing the selection, so the revision the user last selected, shown in Revision Details, is the one restored
+				// Viewing a branch doesn't change the selection, so the revision the user last selected, shown in Revision Details, is the one restored
 				const FString SelectedRevisionId = ActiveController->GetSelectedRevisionId();
 				FBranchExplorerSelectedRevisionEventData SelectedEventData = {
-					SelectedRevisionId.IsEmpty() ? ActiveController->GetSelectedBranchId() : ActiveController->GetSelectedRevisionBranchId(),
+					SelectedRevisionId.IsEmpty() ? ActiveController->GetViewedBranchId() : ActiveController->GetSelectedRevisionBranchId(),
 					SelectedRevisionId
 				};
 				SendEvent(CorrelationId, TEXT("editor:event"), TEXT("selectedRevision"), SelectedEventData);

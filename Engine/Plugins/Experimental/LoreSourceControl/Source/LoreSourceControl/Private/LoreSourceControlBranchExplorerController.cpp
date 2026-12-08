@@ -437,7 +437,7 @@ public:
 				Branches.Empty();
 				PersonalBranchOwners.Empty();
 				ArchivedBranches.Empty();
-				SelectedBranchId.Empty();
+				ViewedBranchId.Empty();
 
 				CurrentRepositoryRoot = FString();
 				CurrentBranchId = FString();
@@ -514,7 +514,7 @@ public:
 			Branches.Empty();
 			PersonalBranchOwners.Empty();
 			ArchivedBranches.Empty();
-			SelectedBranchId.Empty();
+			ViewedBranchId.Empty();
 
 			CurrentRepositoryRoot = InCurrentRepositoryRoot;
 			CurrentBranchId = GetBranchId(CurrentRepositoryRoot);
@@ -595,14 +595,14 @@ public:
 		// This event includes the revision so there is no need to send a follow up 'branch synced' event
 		if (SnapshotOld.CurrentBranchId != SnapshotNew.CurrentBranchId)
 		{
-			const FString PreviousViewedBranchId = GetSelectedBranchId();
-			SetSelectedBranch(FString());
+			const FString PreviousViewedBranchId = GetViewedBranchId();
+			SetViewedBranch(FString());
 			OnSourceControlBranchSwitched.Broadcast(CurrentRepositoryRoot, SnapshotNew.CurrentBranchId, SnapshotNew.CurrentRevisionId);
 
 			// The view falls back to the synced branch, so the graph lets go of the one it was viewing, as on a tree click
-			if (PreviousViewedBranchId != GetSelectedBranchId())
+			if (PreviousViewedBranchId != GetViewedBranchId())
 			{
-				OnSourceControlBranchHighlighted.Broadcast(CurrentRepositoryRoot, GetSelectedBranchId());
+				OnSourceControlBranchViewed.Broadcast(CurrentRepositoryRoot, GetViewedBranchId());
 			}
 		}
 		// Broadcast 'branch synced' event.
@@ -617,11 +617,11 @@ public:
 		// Broadcast 'branch pushed' event for the repository's first push.
 		BroadcastFirstPushedBranches(SnapshotOld, SnapshotNew);
 
-		// The selected branch stays listed while archived, so its history is kept with it
+		// The viewed branch stays listed while archived, so its history is kept with it
 		TSet<FString> BranchesForgotten;
 		for (const FString& BranchId : BranchesDeleted)
 		{
-			if (BranchId != SelectedBranchId)
+			if (BranchId != ViewedBranchId)
 			{
 				Cache.RemoveContext(CurrentRepositoryRoot, BranchId);
 				BranchesForgotten.Add(BranchId);
@@ -665,21 +665,16 @@ public:
 		return OutArray;
 	}
 
-	virtual bool IsConsolidatedView() const override
+	virtual FString GetViewedBranchId() const override
 	{
-		return LoreSourceControlCVars::CVarLoreRevisionControlBranchExplorerConsolidatedView.GetValueOnGameThread();
+		return !ViewedBranchId.IsEmpty() ? ViewedBranchId : GetLocalBranchId(CurrentRepositoryRoot);
 	}
 
-	virtual FString GetSelectedBranchId() const override
+	/** An archived branch is only listed while viewed, so the list changes when one is viewed or let go */
+	void SetViewedBranch(const FString& InBranchId)
 	{
-		return IsConsolidatedView() && !SelectedBranchId.IsEmpty() ? SelectedBranchId : GetLocalBranchId(CurrentRepositoryRoot);
-	}
-
-	/** An archived branch is only listed while selected, so the list changes when one is selected or let go */
-	void SetSelectedBranch(const FString& InBranchId)
-	{
-		const TSharedPtr<FLoreBranchExplorerBranchData> PreviousBranch = GetBranchData(SelectedBranchId);
-		SelectedBranchId = InBranchId;
+		const TSharedPtr<FLoreBranchExplorerBranchData> PreviousBranch = GetBranchData(ViewedBranchId);
+		ViewedBranchId = InBranchId;
 
 		bool bListChanged = false;
 		if (PreviousBranch.IsValid() && PreviousBranch->bDeletedRemote && PreviousBranch->Id != InBranchId)
@@ -703,7 +698,7 @@ public:
 	/** The history of an archived branch that is no longer listed is kept while it is selected or Revision Details show one of its revisions */
 	void ForgetUnlistedBranchHistory(const FString& InBranchId)
 	{
-		if (InBranchId.IsEmpty() || InBranchId == GetSelectedBranchId() || InBranchId == SelectedRevisionBranchId)
+		if (InBranchId.IsEmpty() || InBranchId == GetViewedBranchId() || InBranchId == SelectedRevisionBranchId)
 		{
 			return;
 		}
@@ -717,31 +712,31 @@ public:
 	}
 
 	/** Only its info tells an archived branch from a gone one; on success the operation refreshes the list with it */
-	void RequestSelectedBranchInfo()
+	void RequestViewedBranchInfo()
 	{
-		if (SelectedBranchInfoRequestId == SelectedBranchId)
+		if (ViewedBranchInfoRequestId == ViewedBranchId)
 		{
 			return;
 		}
-		SelectedBranchInfoRequestId = SelectedBranchId;
+		ViewedBranchInfoRequestId = ViewedBranchId;
 
 		TSharedRef<FBranchInfo> Operation = ISourceControlOperation::Create<FBranchInfo>();
-		Operation->SetBranch(SelectedBranchId);
+		Operation->SetBranch(ViewedBranchId);
 
 		FLoreSourceControlModule::Get().GetProvider().Execute(Operation, TArray<FString>{ CurrentRepositoryRoot }, EConcurrency::Asynchronous,
 			FSourceControlOperationComplete::CreateSPLambda(this,
-				[this, InRepositoryRoot = CurrentRepositoryRoot, BranchId = SelectedBranchId](const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult)
+				[this, InRepositoryRoot = CurrentRepositoryRoot, BranchId = ViewedBranchId](const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult)
 				{
-					if (SelectedBranchInfoRequestId == BranchId)
+					if (ViewedBranchInfoRequestId == BranchId)
 					{
-						SelectedBranchInfoRequestId.Empty();
+						ViewedBranchInfoRequestId.Empty();
 					}
-					if (InResult == ECommandResult::Succeeded || InRepositoryRoot != CurrentRepositoryRoot || BranchId != SelectedBranchId)
+					if (InResult == ECommandResult::Succeeded || InRepositoryRoot != CurrentRepositoryRoot || BranchId != ViewedBranchId)
 					{
 						return;
 					}
 
-					SetSelectedBranch(FString());
+					SetViewedBranch(FString());
 					Refresh();
 				}
 			)
@@ -961,9 +956,9 @@ public:
 		return OnSourceControlBranchListChanged;
 	}
 
-	virtual FLoreSourceControlBranchHighlighted& OnBranchHighlighted() override
+	virtual FLoreSourceControlBranchViewed& OnBranchViewed() override
 	{
-		return OnSourceControlBranchHighlighted;
+		return OnSourceControlBranchViewed;
 	}
 
 	virtual FLoreSourceControlBranchSwitched& OnBranchSwitched() override
@@ -1006,13 +1001,10 @@ public:
 		return OnSourceControlRewoundStateChanged;
 	}
 
-	virtual void HighlightBranch(TSharedRef<FLoreBranchExplorerBranchData> InHighlightedBranch) override
+	virtual void ViewBranch(TSharedRef<FLoreBranchExplorerBranchData> InBranch) override
 	{
-		if (IsConsolidatedView())
-		{
-			SetSelectedBranch(InHighlightedBranch->Id);
-		}
-		OnSourceControlBranchHighlighted.Broadcast(CurrentRepositoryRoot, InHighlightedBranch->Id);
+		SetViewedBranch(InBranch->Id);
+		OnSourceControlBranchViewed.Broadcast(CurrentRepositoryRoot, InBranch->Id);
 	}
 
 	virtual bool SwitchRepository(const FString& InRepositoryRoot) override
@@ -1335,12 +1327,6 @@ public:
 		}
 		else if (InMethod == TEXT("editorRevisionSelected"))
 		{
-			// Silent, the CEF may keep sending it while the feature is disabled
-			if (!IsConsolidatedView())
-			{
-				return;
-			}
-
 			const TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(InArgs);
 			TSharedPtr<FJsonObject> JsonObject;
 			if (!FJsonSerializer::Deserialize(JsonReader, JsonObject))
@@ -1823,17 +1809,17 @@ public:
 
 	virtual void ShowRevisionInView(ELoreBranchExplorerView InView, const FString& InBranchId, const FString& InRevisionId) override
 	{
-		// The history shows the selected branch, as when clicked in the tree
-		if (InView == ELoreBranchExplorerView::RevisionHistory && InBranchId != GetSelectedBranchId())
+		// The history shows the viewed branch, as when picked in the tree
+		if (InView == ELoreBranchExplorerView::RevisionHistory && InBranchId != GetViewedBranchId())
 		{
 			if (const TSharedPtr<FLoreBranchExplorerBranchData> Branch = GetBranchData(InBranchId))
 			{
-				HighlightBranch(Branch.ToSharedRef());
+				ViewBranch(Branch.ToSharedRef());
 			}
 		}
 
 		SwitchView(InView);
-		// After the highlight, which may select the new branch's default revision; a revision already shown keeps the branch it is shown from, as a branch point does
+		// After viewing the branch, which may select its default revision; a revision already shown keeps the branch it is shown from, as a branch point does
 		if (InRevisionId != GetSelectedRevisionId())
 		{
 			SelectRevision(InBranchId, InRevisionId);
@@ -1865,8 +1851,8 @@ public:
 
 	virtual void SelectInGraph(const FString& InBranchId, const FString& InRevisionId) override
 	{
-		// Not a highlight, which would focus the graph again on the branch
-		SetSelectedBranch(InBranchId);
+		// Viewed without the broadcast, which would focus the graph again on the branch
+		SetViewedBranch(InBranchId);
 		if (!InRevisionId.IsEmpty())
 		{
 			SelectRevision(InBranchId, InRevisionId);
@@ -2141,7 +2127,7 @@ private:
 	void RebuildBranchList()
 	{
 		// The list never returns archived branches, so the selected one is carried over from the last rebuild
-		const TSharedPtr<FLoreBranchExplorerBranchData> PreviousSelectedBranch = GetBranchData(SelectedBranchId);
+		const TSharedPtr<FLoreBranchExplorerBranchData> PreviousViewedBranch = GetBranchData(ViewedBranchId);
 
 		Branches.Empty();
 		PersonalBranchOwners.Empty();
@@ -2179,12 +2165,12 @@ private:
 				}
 			}
 
-			if (PreviousSelectedBranch.IsValid() && !Branches.Contains(SelectedBranchId))
+			if (PreviousViewedBranch.IsValid() && !Branches.Contains(ViewedBranchId))
 			{
-				Branches.Add(SelectedBranchId, PreviousSelectedBranch);
-				if (!PreviousSelectedBranch->bDeletedRemote)
+				Branches.Add(ViewedBranchId, PreviousViewedBranch);
+				if (!PreviousViewedBranch->bDeletedRemote)
 				{
-					RequestSelectedBranchInfo();
+					RequestViewedBranchInfo();
 				}
 			}
 		}
@@ -2202,10 +2188,10 @@ private:
 	TMap<FString, TSharedPtr<FLoreBranchExplorerBranchData>> Branches;
 	/** Archived branches the user has chosen to keep visible; re-injected into Branches on every rebuild */
 	TMap<FString, TSharedPtr<FLoreBranchExplorerBranchData>> ArchivedBranches;
-	/** Branch highlighted in the consolidated view, empty for the local branch; listed even once archived, which the graph is never told about */
-	FString SelectedBranchId;
-	/** The selected branch whose info is being requested, to tell whether it was archived or is gone */
-	FString SelectedBranchInfoRequestId;
+	/** Branch viewed in the Branch Explorer, empty for the local branch; listed even once archived, which the graph is never told about */
+	FString ViewedBranchId;
+	/** The viewed branch whose info is being requested, to tell whether it was archived or is gone */
+	FString ViewedBranchInfoRequestId;
 	/** For each project, which branches are expanded in the branch tree? */
 	TMap<FString, TArray<FString>> ExpandedBranchIds;
 	FString CurrentRepositoryRoot;
@@ -2216,7 +2202,7 @@ private:
 	FLoreSourceControlUnavailable OnSourceControlUnavailable;
 	FLoreSourceControlModuleChanged OnSourceControlModuleChanged;
 	FLoreSourceControlBranchListChanged OnSourceControlBranchListChanged;
-	FLoreSourceControlBranchHighlighted OnSourceControlBranchHighlighted;
+	FLoreSourceControlBranchViewed OnSourceControlBranchViewed;
 	FLoreSourceControlBranchSwitched OnSourceControlBranchSwitched;
 	FLoreSourceControlBranchSynced OnSourceControlBranchSynced;
 	FLoreSourceControlBranchCreated OnSourceControlBranchCreated;

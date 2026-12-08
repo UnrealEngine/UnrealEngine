@@ -777,7 +777,7 @@ void SLoreSourceControlBranchExplorerRevisionHistory::SelectDefaultRevision()
 
 void SLoreSourceControlBranchExplorerRevisionHistory::ResolvePendingRevision()
 {
-	// If the selected branch has changed, abort
+	// If the viewed branch has changed, abort
 	if (PendingRevisionBranchId != GetBranchId())
 	{
 		PendingRevisionId.Empty();
@@ -940,7 +940,7 @@ TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionHistory::MakeArchive
 
 FString SLoreSourceControlBranchExplorerRevisionHistory::GetBranchId() const
 {
-	return Controller->GetSelectedBranchId();
+	return Controller->GetViewedBranchId();
 }
 
 FText SLoreSourceControlBranchExplorerRevisionHistory::GetArchivedBranchMessage() const

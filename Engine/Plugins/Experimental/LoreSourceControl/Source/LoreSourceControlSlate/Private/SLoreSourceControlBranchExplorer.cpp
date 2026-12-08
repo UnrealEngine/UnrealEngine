@@ -13,17 +13,15 @@
 #include "SWebBrowser.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Layout/SSplitter.h"
-#include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SHyperlink.h"
-#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
-#include "Widgets/Navigation/SBreadcrumbTrail.h"
 #include "Widgets/Notifications/SErrorText.h"
 #include "Dialog/SCustomDialog.h"
 #include "Fonts/UnicodeBlockRange.h"
@@ -41,10 +39,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogLoreBranchExplorerWindow, Log, All);
 
 namespace BranchExplorerUtil
 {
-
-/** Bounds of the branch tree panel, the minimum wins when the splitter is too narrow to honour both */
-static constexpr float BranchTreeMinWidth = 225.f;
-static constexpr float BranchTreeMaxWidthRatio = 1.f / 3.f;
 
 /** Bounds of the revision details panel, the minimum wins when the splitter is too narrow to honour both */
 static constexpr float RevisionDetailsMinWidth = 250.f;
@@ -114,11 +108,6 @@ static FString GetInitialURL()
 }
 
 } // namespace BranchExplorerUtil
-
-/** Extra data for the branch crumb; nothing required yet */
-struct FBranchCrumb
-{
-};
 
 enum class EBranchNameValidity
 {
@@ -846,7 +835,7 @@ public:
 		Controller->OnProviderUnavailable().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnSourceControlUnavailable);
 		Controller->OnModuleChanged().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnSourceControlModuleChanged);
 		Controller->OnBranchListChanged().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnSourceControlBranchListChanged);
-		Controller->OnBranchHighlighted().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnSourceControlBranchHighlighted);
+		Controller->OnBranchViewed().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnSourceControlBranchViewed);
 		Controller->OnBranchSwitched().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnSourceControlBranchSwitched);
 		Controller->OnBranchSynced().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnSourceControlBranchSynced);
 		Controller->OnBranchCreated().AddSP(this, &SLoreSourceControlBranchExplorerWidget::OnSourceControlBranchCreated);
@@ -880,8 +869,6 @@ public:
 				MakeNoRevisionControlView()
 			]
 		];
-
-		RefreshBreadcrumbs();
 	}
 
 	/** Destructor */
@@ -895,7 +882,7 @@ public:
 			Controller->OnProviderUnavailable().RemoveAll(this);
 			Controller->OnModuleChanged().RemoveAll(this);
 			Controller->OnBranchListChanged().RemoveAll(this);
-			Controller->OnBranchHighlighted().RemoveAll(this);
+			Controller->OnBranchViewed().RemoveAll(this);
 			Controller->OnBranchSwitched().RemoveAll(this);
 			Controller->OnBranchSynced().RemoveAll(this);
 			Controller->OnBranchCreated().RemoveAll(this);
@@ -990,25 +977,6 @@ private:
 		WebBrowserContainer->SetContent(SNullWidget::NullWidget);
 	}
 
-	/** Keeps the tree between its minimum width and its share of the splitter */
-	float ClampBranchTreeWidth(float InWidth) const
-	{
-		const float SplitterWidth = Splitter.IsValid() ? Splitter->GetCachedGeometry().GetLocalSize().X : 0.f;
-		const float MaxWidth = FMath::Max(SplitterWidth * BranchExplorerUtil::BranchTreeMaxWidthRatio, BranchExplorerUtil::BranchTreeMinWidth);
-
-		return FMath::Clamp(InWidth, BranchExplorerUtil::BranchTreeMinWidth, MaxWidth);
-	}
-
-	FOptionalSize GetBranchTreeWidth() const
-	{
-		return FOptionalSize(ClampBranchTreeWidth(BranchTreeWidth));
-	}
-
-	void OnBranchTreeResized(float NewWidth)
-	{
-		BranchTreeWidth = ClampBranchTreeWidth(NewWidth);
-	}
-
 	/** Keeps the revision details between their minimum width and their share of the splitter */
 	float ClampRevisionDetailsWidth(float InWidth) const
 	{
@@ -1018,21 +986,9 @@ private:
 		return FMath::Clamp(InWidth, BranchExplorerUtil::RevisionDetailsMinWidth, MaxWidth);
 	}
 
-	/** The consolidated view lets the revision details collapse behind a sidebar */
-	bool AreSidebarsShown() const
-	{
-		return Controller->IsConsolidatedView();
-	}
-
 	bool IsRevisionHistoryShown() const
 	{
-		return Controller->IsConsolidatedView()
-			&& Controller->GetCurrentView() == ELoreBranchExplorerView::RevisionHistory;
-	}
-
-	bool IsRevisionDetailsShown() const
-	{
-		return AreSidebarsShown() && Controller->IsRevisionDetailsExpanded();
+		return Controller->GetCurrentView() == ELoreBranchExplorerView::RevisionHistory;
 	}
 
 	FReply OnRevisionDetailsSidebarClicked()
@@ -1068,16 +1024,9 @@ private:
 		// Buttons pad their content by 6, so a 2 slot padding keeps their content 8 away from the separators
 		TSharedRef<SHorizontalBox> HorizontalBox = SNew(SHorizontalBox);
 		HorizontalBox->AddSlot().AutoWidth().Padding(2.f, 0.f).VAlign(VAlign_Center)[MakeModuleSwitcher()];
-		if (Controller->IsConsolidatedView())
-		{
-			AddSeparator(HorizontalBox);
-			HorizontalBox->AddSlot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f).VAlign(VAlign_Center)[SAssignNew(BranchTree, SLoreSourceControlBranchTree).Controller(Controller)];
-			HorizontalBox->AddSlot().FillWidth(1.f).Padding(8.f, 0.f).HAlign(HAlign_Left).VAlign(VAlign_Center)[MakeSyncedBranchIndicator()];
-		}
-		else
-		{
-			HorizontalBox->AddSlot().FillWidth(1.f).VAlign(VAlign_Center)[MakeBreadcrumbs()];
-		}
+		AddSeparator(HorizontalBox);
+		HorizontalBox->AddSlot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f).VAlign(VAlign_Center)[SAssignNew(BranchTree, SLoreSourceControlBranchTree).Controller(Controller)];
+		HorizontalBox->AddSlot().FillWidth(1.f).Padding(8.f, 0.f).HAlign(HAlign_Left).VAlign(VAlign_Center)[MakeSyncedBranchIndicator()];
 		HorizontalBox->AddSlot().AutoWidth().Padding(8.f, 0.f).VAlign(VAlign_Center)[MakeViewSwitcher()];
 		HorizontalBox->AddSlot().AutoWidth().Padding(2.f, 0.f).VAlign(VAlign_Center)[MakeFilterDropDown()];
 		AddSeparator(HorizontalBox);
@@ -1088,9 +1037,6 @@ private:
 		HorizontalBox->AddSlot().AutoWidth().Padding(2.f, 0.f).VAlign(VAlign_Center)[MakeRefreshViewButton()];
 		AddSeparator(HorizontalBox);
 
-		// Not included for now
-		//AddSeparator(HorizontalBox);
-		//HorizontalBox->AddSlot()[MakeSearchField()];
 		if (bIsDrawer)
 		{
 			HorizontalBox->AddSlot().AutoWidth().Padding(2.f, 0.f).VAlign(VAlign_Center)[MakeDockInLayoutButton()];
@@ -1110,73 +1056,35 @@ private:
 
 	TSharedRef<SWidget> MakeModuleSwitcher()
 	{
-		TSharedRef<SHorizontalBox> Result = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
+		return SNew(SComboButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.ContentPadding(FMargin(4.f, 2.f))
+			.HasDownArrow(false)
+			.OnGetMenuContent(this, &SLoreSourceControlBranchExplorerWidget::GenerateModuleListDropdownMenu)
+			.ButtonContent()
 			[
-				SNew(SComboButton)
-				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-				// Padded like the breadcrumb buttons
-				.ContentPadding(FMargin(4.f, 2.f))
-				.HasDownArrow(false)
-				.OnGetMenuContent(this, &SLoreSourceControlBranchExplorerWidget::GenerateModuleListDropdownMenu)
-				.ButtonContent()
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Center)
-					[
-						SNew(SImage)
-						.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.Main"))
-						.Visibility(this, &SLoreSourceControlBranchExplorerWidget::GetModuleSwitcherIconVisibility)
-						.ColorAndOpacity(FStyleColors::AccentBlue)
-					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(FMargin(5, 0, 0, 0))
-					[
-						SNew(STextBlock)
-						.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"))
-						.Text(this, &SLoreSourceControlBranchExplorerWidget::GetModuleSwitcherText)
-						.ToolTipText(this, &SLoreSourceControlBranchExplorerWidget::GetModuleSwitcherToolTip)
-						.ColorAndOpacity(FStyleColors::AccentBlue)
-					]
+					SNew(SImage)
+					.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.Main"))
+					.Visibility(this, &SLoreSourceControlBranchExplorerWidget::GetModuleSwitcherIconVisibility)
+					.ColorAndOpacity(FStyleColors::AccentBlue)
 				]
-			];
-
-		if (!Controller->IsConsolidatedView())
-		{
-			Result->AddSlot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			// Spaced like the breadcrumb delimiters
-			.Padding(5.f, 0.f)
-			[
-				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("Icons.ChevronRight"))
-				.ColorAndOpacity(FSlateColor::UseForeground())
-			];
-		}
-
-		return Result;
-	}
-
-	TSharedRef<SWidget> MakeBreadcrumbs()
-	{
-		return SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.FillWidth(1.0f)
-			[
-				SAssignNew(BreadcrumbsWidget, SBreadcrumbTrail<FBranchCrumb>)
-				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-				.DelimiterImage(FAppStyle::Get().GetBrush("Icons.ChevronRight"))
-				.TextStyle(FAppStyle::Get(), "NormalText")
-				.Visibility(EVisibility::HitTestInvisible)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(5, 0, 0, 0))
+				[
+					SNew(STextBlock)
+					.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"))
+					.Text(this, &SLoreSourceControlBranchExplorerWidget::GetModuleSwitcherText)
+					.ToolTipText(this, &SLoreSourceControlBranchExplorerWidget::GetModuleSwitcherToolTip)
+					.ColorAndOpacity(FStyleColors::AccentBlue)
+				]
 			];
 	}
 
@@ -1219,36 +1127,27 @@ private:
 
 	TSharedRef<SWidget> MakeViewSwitcher()
 	{
-		return SNew(SBox)
-			.VAlign(VAlign_Center)
-			.Visibility_Lambda(
+		return SNew(SSegmentedControl<ELoreBranchExplorerView>)
+			.Value_Lambda(
 				[this]()
 				{
-					return Controller->IsConsolidatedView() ? EVisibility::Visible : EVisibility::Collapsed;
+					return Controller->GetCurrentView();
 				})
-			[
-				SNew(SSegmentedControl<ELoreBranchExplorerView>)
-				.Value_Lambda(
-					[this]()
+			.OnValueChanged_Lambda(
+				[this](ELoreBranchExplorerView InView)
+				{
+					// The graph opens with Revision Details on the synced revision, whatever the history had selected
+					if (InView == ELoreBranchExplorerView::BranchGraph && Controller->GetCurrentView() != ELoreBranchExplorerView::BranchGraph)
 					{
-						return Controller->GetCurrentView();
-					})
-				.OnValueChanged_Lambda(
-					[this](ELoreBranchExplorerView InView)
-					{
-						// The graph opens with Revision Details on the synced revision, whatever the history had selected
-						if (InView == ELoreBranchExplorerView::BranchGraph && Controller->GetCurrentView() != ELoreBranchExplorerView::BranchGraph)
-						{
-							const FString RepositoryRoot = Controller->GetRepositoryRoot();
-							Controller->SelectRevision(Controller->GetLocalBranchId(RepositoryRoot), Controller->GetCurrentLocalRevisionId(RepositoryRoot));
-						}
-						Controller->SwitchView(InView);
-					})
-				+ SSegmentedControl<ELoreBranchExplorerView>::Slot(ELoreBranchExplorerView::RevisionHistory)
-				.Text(LOCTEXT("RevisionHistoryView", "Revision History"))
-				+ SSegmentedControl<ELoreBranchExplorerView>::Slot(ELoreBranchExplorerView::BranchGraph)
-				.Text(LOCTEXT("BranchGraphView", "Branch Graph"))
-			];
+						const FString RepositoryRoot = Controller->GetRepositoryRoot();
+						Controller->SelectRevision(Controller->GetLocalBranchId(RepositoryRoot), Controller->GetCurrentLocalRevisionId(RepositoryRoot));
+					}
+					Controller->SwitchView(InView);
+				})
+			+ SSegmentedControl<ELoreBranchExplorerView>::Slot(ELoreBranchExplorerView::RevisionHistory)
+			.Text(LOCTEXT("RevisionHistoryView", "Revision History"))
+			+ SSegmentedControl<ELoreBranchExplorerView>::Slot(ELoreBranchExplorerView::BranchGraph)
+			.Text(LOCTEXT("BranchGraphView", "Branch Graph"));
 	}
 
 	void OnShowRevisionInOtherView(const FString& InBranchId, const FString& InRevisionId)
@@ -1399,11 +1298,6 @@ private:
 			];
 	}
 
-	TSharedRef<SWidget> MakeSearchField()
-	{
-		return SNew(SSearchBox);
-	}
-
 	TSharedRef<SWidget> MakeDockInLayoutButton()
 	{
 		return SNew(SButton)
@@ -1439,7 +1333,6 @@ private:
 		constexpr float SplitterGrabSize = 8.0f;
 
 		const FSlateBrush* DividerBrush = FAppStyle::Get().GetBrush("Brushes.Background");
-		const TAttribute<EVisibility> SidebarVisibility = TAttribute<EVisibility>::CreateLambda([this]() { return AreSidebarsShown() ? EVisibility::Visible : EVisibility::Collapsed; });
 
 		TSharedRef<SWidget> Result = SNew(SVerticalBox)
 			.Visibility(this, &SLoreSourceControlBranchExplorerWidget::GetBranchExplorerViewVisibility)
@@ -1489,7 +1382,7 @@ private:
 					.OnSlotResized_Lambda([this](float InWidth) { RevisionDetailsWidth = ClampRevisionDetailsWidth(InWidth); })
 					[
 						SNew(SBox)
-						.Visibility_Lambda([this]() { return IsRevisionDetailsShown() ? EVisibility::Visible : EVisibility::Collapsed; })
+						.Visibility_Lambda([this]() { return Controller->IsRevisionDetailsExpanded() ? EVisibility::Visible : EVisibility::Collapsed; })
 						.WidthOverride_Lambda([this]() { return FOptionalSize(ClampRevisionDetailsWidth(RevisionDetailsWidth)); })
 						[
 							SAssignNew(RevisionDetails, SLoreSourceControlBranchExplorerRevisionDetails)
@@ -1505,7 +1398,6 @@ private:
 				.AutoWidth()
 				[
 					SNew(SSeparator)
-					.Visibility(SidebarVisibility)
 					.SeparatorImage(DividerBrush)
 					.Thickness(1.f)
 					.Orientation(EOrientation::Orient_Vertical)
@@ -1514,30 +1406,11 @@ private:
 				.AutoWidth()
 				[
 					SNew(SLoreSourceControlBranchExplorerSidebar)
-					.Visibility(SidebarVisibility)
 					.Label(LOCTEXT("RevisionDetailsSidebar", "Revision Details"))
 					.IsPanelExpanded_Lambda([this]() { return Controller->IsRevisionDetailsExpanded(); })
 					.OnClicked(this, &SLoreSourceControlBranchExplorerWidget::OnRevisionDetailsSidebarClicked)
 				]
 			];
-
-		// The consolidated view keeps the tree in the Branch Selector instead
-		if (!Controller->IsConsolidatedView())
-		{
-			Splitter->AddSlot(0)
-			.SizeRule(SSplitter::ESizeRule::SizeToContent)
-			.MinSize(BranchExplorerUtil::BranchTreeMinWidth)
-			.Resizable(true)
-			.OnSlotResized(this, &SLoreSourceControlBranchExplorerWidget::OnBranchTreeResized)
-			[
-				SNew(SBox)
-				.WidthOverride(this, &SLoreSourceControlBranchExplorerWidget::GetBranchTreeWidth)
-				[
-					SAssignNew(BranchTree, SLoreSourceControlBranchTree)
-					.Controller(Controller)
-				]
-			];
-		}
 
 		if (IsAvailableLoreSourceControl())
 		{
@@ -1757,7 +1630,7 @@ private:
 		const FString RevisionId = Controller->GetRevisionId(RepositoryRoot);
 
 		// As a click on the revision in the graph, which opens Revision Details; the graph sends no click back for a focus it was told to do
-		if (Controller->IsConsolidatedView() && !RevisionId.IsEmpty())
+		if (!RevisionId.IsEmpty())
 		{
 			Controller->SelectInGraph(BranchId, RevisionId);
 		}
@@ -1770,7 +1643,7 @@ private:
 		if (Hooks != nullptr)
 		{
 			// Whatever asked for the focus usually selected the revision already
-			if (Controller->IsConsolidatedView() && !InRevisionId.IsEmpty() && InRevisionId != Controller->GetSelectedRevisionId())
+			if (!InRevisionId.IsEmpty() && InRevisionId != Controller->GetSelectedRevisionId())
 			{
 				Controller->SelectRevision(InBranchId, InRevisionId);
 			}
@@ -1786,7 +1659,7 @@ private:
 	void OnViewFilterChanged()
 	{
 		BranchTree->SaveExpandedBranches();
-		RefreshBranchTree();
+		BranchTree->Refresh();
 
 		if (Hooks != nullptr)
 		{
@@ -1811,68 +1684,6 @@ private:
 	{
 		Controller->DockTabInLayout();
 		return FReply::Handled();
-	}
-
-	/** Rebuilds the branch tree, and the breadcrumbs that follow the local branch */
-	void RefreshBranchTree()
-	{
-		BranchTree->Refresh();
-		RefreshBreadcrumbs();
-	}
-
-	void RefreshBreadcrumbs()
-	{
-		RefreshBreadcrumbsWidget(Controller->GetBranchData(Controller->GetLocalBranchId(Controller->GetRepositoryRoot())));
-	}
-
-	void RefreshBreadcrumbsWidget(TSharedPtr<FLoreBranchExplorerBranchData> DeepestBranch)
-	{
-		TArray<TSharedPtr<FLoreBranchExplorerBranchData>> BranchChain;
-		TSharedPtr<FLoreBranchExplorerBranchData> WorkingBranchData = DeepestBranch;
-		TOptional<FString> NextBranchId;
-
-		if (!BreadcrumbsWidget.IsValid())
-		{
-			return;
-		}
-
-		BreadcrumbsWidget->ClearCrumbs();
-
-		if (WorkingBranchData.IsValid())
-		{
-			if (WorkingBranchData->HasParent())
-			{
-				NextBranchId = WorkingBranchData->Id;
-			}
-			else
-			{
-				// We have no parent, working branch is the root
-				NextBranchId.Reset();
-				BranchChain.Add(WorkingBranchData);
-			}
-		}
-
-		// Build a chain of inheritance from current branch to the root
-		while (NextBranchId.IsSet())
-		{
-			TSharedPtr<FLoreBranchExplorerBranchData> CurrentBranchData = Controller->GetBranchData(NextBranchId.GetValue());
-			NextBranchId.Reset();
-			if (CurrentBranchData.IsValid())
-			{
-				BranchChain.Add(CurrentBranchData);
-				if (CurrentBranchData->HasParent())
-				{
-					NextBranchId = CurrentBranchData->ParentId;
-				}
-			}
-		}
-
-		// We collected all elements, now let's show them in reverse order
-		for (int32 Index = BranchChain.Num() - 1; Index >= 0; Index--)
-		{
-			TSharedPtr<FLoreBranchExplorerBranchData> BranchData = BranchChain[Index];
-			BreadcrumbsWidget->PushCrumb(GetBranchDisplayName(BranchData), FBranchCrumb());
-		}
 	}
 
 private:
@@ -1918,7 +1729,7 @@ private:
 	{
 		// Back steps name branches and revisions of the previous repository
 		BackSteps.Reset();
-		RefreshBranchTree();
+		BranchTree->Refresh();
 		RefreshGraphView();
 	}
 
@@ -1933,32 +1744,19 @@ private:
 
 	void OnSourceControlBranchListChanged(const FString& InRepositoryRoot)
 	{
-		RefreshBranchTree();
+		BranchTree->Refresh();
 	}
 
-	void OnSourceControlBranchHighlighted(const FString& InRepositoryRoot, const FString& InBranchId)
+	void OnSourceControlBranchViewed(const FString& InRepositoryRoot, const FString& InBranchId)
 	{
-		// The consolidated view highlights the whole branch, the legacy one focuses its head
-		FString RevisionId;
-		if (!Controller->IsConsolidatedView())
-		{
-			TSharedPtr<FLoreBranchExplorerBranchData> BranchData = Controller->GetBranchData(InBranchId);
-			if (BranchData.IsValid())
-			{
-				RevisionId = BranchData->HeadLocal.IsEmpty()
-					? BranchData->HeadRemote
-					: BranchData->HeadLocal;
-			}
-		}
-
-		FocusRevisionInGraph(InBranchId, RevisionId);
+		FocusRevisionInGraph(InBranchId, FString());
 	}
 
 	void OnSourceControlBranchSwitched(const FString& InRepositoryRoot, const FString& NewBranchId, const FString& InRevisionId)
 	{
 		// The user starts over on the switched-to branch, a branch they create included as they are switched to it
 		BackSteps.Reset();
-		RefreshBranchTree();
+		BranchTree->Refresh();
 
 		if (Hooks != nullptr)
 		{
@@ -1983,7 +1781,7 @@ private:
 
 	void OnSourceControlBranchCreated(const FString& InRepositoryRoot, const FString& InBranchId)
 	{
-		RefreshBranchTree();
+		BranchTree->Refresh();
 
 		if (Hooks != nullptr)
 		{
@@ -1998,7 +1796,7 @@ private:
 
 	void OnSourceControlBranchDeleted(const FString& InRepositoryRoot, const FString& InBranchId)
 	{
-		RefreshBranchTree();
+		BranchTree->Refresh();
 
 		if (Hooks != nullptr)
 		{
@@ -2023,7 +1821,7 @@ private:
 
 	void OnSourceControlBranchPushed(const FString& InRepositoryRoot, const FString& InBranchId, const FString& InRevisionId, const FString& InUserId)
 	{
-		RefreshBranchTree();
+		BranchTree->Refresh();
 
 		if (Hooks != nullptr)
 		{
@@ -2160,7 +1958,7 @@ private:
 	bool IsShowingSyncedRevision() const
 	{
 		const FString RepositoryRoot = Controller->GetRepositoryRoot();
-		if (Controller->GetSelectedBranchId() != Controller->GetLocalBranchId(RepositoryRoot))
+		if (Controller->GetViewedBranchId() != Controller->GetLocalBranchId(RepositoryRoot))
 		{
 			return false;
 		}
@@ -2324,18 +2122,6 @@ private:
 		}
 	}
 
-	FText GetBranchDisplayName(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranchData)
-	{
-		if (InBranchData.IsValid())
-		{
-			return Controller->GetBranchDisplayName(Controller->GetRepositoryRoot(), InBranchData->Id);
-		}
-		else
-		{
-			return LOCTEXT("UnknownBranchName", "[Unknown]");
-		}
-	}
-
 private:
 
 	/** The input/output controller */
@@ -2343,16 +2129,12 @@ private:
 	/** If true it will draw the Dock In Layout button */
 	bool bIsDrawer = false;
 
-	/** The Branch Selector in the consolidated view's toolbar, the Branch List sidebar otherwise */
+	/** The Branch Selector in the toolbar */
 	TSharedPtr<SLoreSourceControlBranchTree> BranchTree;
 	FHyperlinkStyle SyncedRevisionLinkStyle;
-	/** Breadcrumbs widget handler to refresh it */
-	TSharedPtr<SBreadcrumbTrail<FBranchCrumb>> BreadcrumbsWidget;
 
-	/** The main splitter which separates the branch tree from the branch graph visualizer */
+	/** The main splitter which separates the graph area from the revision details */
 	TSharedPtr<SSplitter> Splitter;
-	/** Width of the branch tree panel, updated as the splitter handle is dragged */
-	float BranchTreeWidth = BranchExplorerUtil::BranchTreeMinWidth;
 	float RevisionDetailsWidth = 350.f;
 	TSharedPtr<SLoreSourceControlBranchExplorerRevisionHistory> RevisionHistory;
 	TSharedPtr<SLoreSourceControlBranchExplorerRevisionDetails> RevisionDetails;
@@ -2365,10 +2147,6 @@ private:
 
 	/** The hooks into the CEF */
 	ULoreSourceControlBranchExplorerHooks* Hooks = nullptr;
-	/** Currently selected branch from breadcrumbs dropdown */
-	TWeakPtr<FLoreBranchExplorerBranchData> BreadcrumbsSelectedBranch;
-	/** Branches available from where the breadcrumbs is currently pointing */
-	TArray<TSharedPtr<FLoreBranchExplorerBranchData>> AvailableBreadcrumbBranches;
 }; // class SLoreSourceControlBranchExplorerWidget
 
 /** Factory method */

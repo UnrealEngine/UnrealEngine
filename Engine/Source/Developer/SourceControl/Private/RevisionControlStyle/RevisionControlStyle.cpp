@@ -173,7 +173,6 @@ FDefaultRevisionControlStyle::FDefaultRevisionControlStyle() : FSlateStyleSet(St
 	Set("RevisionControl.BranchHistory.Main", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_MainProject", CoreStyleConstants::Icon16x16));
 
 	Set("RevisionControl.BranchExplorer.BranchList.Branch", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Branch", CoreStyleConstants::Icon16x16));
-	Set("RevisionControl.BranchExplorer.BranchList.PersonalBranch", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Developer", CoreStyleConstants::Icon16x16));
 	Set("RevisionControl.BranchExplorer.Merge", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Merged", CoreStyleConstants::Icon16x16));
 	Set("RevisionControl.BranchExplorer.NewBranch", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_NewBranch", CoreStyleConstants::Icon16x16));
 	Set("RevisionControl.BranchExplorer.Archive", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_Archived", CoreStyleConstants::Icon14x14));

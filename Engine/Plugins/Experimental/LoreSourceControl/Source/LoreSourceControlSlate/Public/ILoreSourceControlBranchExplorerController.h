@@ -83,7 +83,7 @@ struct FLoreBranchExplorerBranchData
 	}
 };
 
-/** Content shown in the graph area of the consolidated view */
+/** Content shown in the Branch Explorer's graph area */
 enum class ELoreBranchExplorerView : uint8
 {
 	RevisionHistory,
@@ -136,7 +136,7 @@ DECLARE_MULTICAST_DELEGATE(FLoreSourceControlAvailable)
 DECLARE_MULTICAST_DELEGATE(FLoreSourceControlUnavailable)
 DECLARE_MULTICAST_DELEGATE(FLoreSourceControlModuleChanged)
 DECLARE_MULTICAST_DELEGATE_OneParam(FLoreSourceControlBranchListChanged, const FString& /*InRepositoryRoot*/)
-DECLARE_MULTICAST_DELEGATE_TwoParams(FLoreSourceControlBranchHighlighted, const FString& /*InRepositoryRoot*/, const FString& /*InBranchId*/)
+DECLARE_MULTICAST_DELEGATE_TwoParams(FLoreSourceControlBranchViewed, const FString& /*InRepositoryRoot*/, const FString& /*InBranchId*/)
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FLoreSourceControlBranchSwitched, const FString& /*InRepositoryRoot*/, const FString& /*InBranchId*/, const FString& /*InRevisionId*/)
 DECLARE_MULTICAST_DELEGATE_TwoParams(FLoreSourceControlBranchSynced, const FString& /*InRepositoryRoot*/, const FString& /*InRevisionId*/)
 DECLARE_MULTICAST_DELEGATE_TwoParams(FLoreSourceControlBranchCreated, const FString& /*InRepositoryRoot*/, const FString& /*InBranchId*/)
@@ -174,9 +174,6 @@ public:
 	/** Gets whether Lore is connected to a repository or not */
 	virtual bool IsAvailableLore() const = 0;
 
-	/** Gets whether the consolidated branch explorer view is enabled, otherwise everything behaves as before it */
-	virtual bool IsConsolidatedView() const = 0;
-
 	/** Gets whether the given repository is in a 'rewound' state */
 	virtual bool IsRepositoryRewound(const FString& InRepositoryRoot) const = 0;
 
@@ -194,8 +191,8 @@ public:
 	virtual TArray<TSharedPtr<FLoreBranchExplorerBranchData>> GetBranches() const = 0;
 
 	virtual TArray<FString> GetVisibleArchivedBranchIds() const = 0;
-	/** The branch the consolidated view shows: the highlighted one until a switch, the local one otherwise; listed even once archived */
-	virtual FString GetSelectedBranchId() const = 0;
+	/** The branch the Branch Explorer shows: the one picked to view until a switch, the local one otherwise; listed even once archived */
+	virtual FString GetViewedBranchId() const = 0;
 
 	virtual TSharedPtr<FLoreBranchExplorerBranchData> GetBranchData(const FString& BranchId) const = 0;
 
@@ -233,7 +230,7 @@ public:
 	/** Promotes the given revision, which the inspected repository must be rewound to, as the latest */
 	virtual void RestoreAsLatest(const FString& InRevisionId) = 0;
 
-	virtual void HighlightBranch(const TSharedRef<FLoreBranchExplorerBranchData> InHighlightedBranch) = 0;
+	virtual void ViewBranch(const TSharedRef<FLoreBranchExplorerBranchData> InBranch) = 0;
 
 	virtual bool SwitchRepository(const FString& InRepositoryRoot) = 0;
 	virtual bool CanSwitchRepository(const FString& InRepositoryRoot) const = 0;
@@ -277,7 +274,7 @@ public:
 	/** Gets whether the first page of the branch history is being loaded */
 	virtual bool IsBranchHistoryLoading() const = 0;
 
-	/** Switches the content of the consolidated view's graph area, broadcasting when it changes */
+	/** Switches the content of the graph area, broadcasting when it changes */
 	virtual void SwitchView(ELoreBranchExplorerView InView) = 0;
 	virtual ELoreBranchExplorerView GetCurrentView() const = 0;
 	/** Switches to the given view, which brings the given revision into sight; Revision Details show it meanwhile */
@@ -300,7 +297,7 @@ public:
 	virtual FLoreSourceControlUnavailable& OnProviderUnavailable() = 0;
 	virtual FLoreSourceControlModuleChanged& OnModuleChanged() = 0;
 	virtual FLoreSourceControlBranchListChanged& OnBranchListChanged() = 0;
-	virtual FLoreSourceControlBranchHighlighted& OnBranchHighlighted() = 0;
+	virtual FLoreSourceControlBranchViewed& OnBranchViewed() = 0;
 	virtual FLoreSourceControlBranchSwitched& OnBranchSwitched() = 0;
 	virtual FLoreSourceControlBranchSynced& OnBranchSynced() = 0;
 	virtual FLoreSourceControlBranchCreated& OnBranchCreated() = 0;

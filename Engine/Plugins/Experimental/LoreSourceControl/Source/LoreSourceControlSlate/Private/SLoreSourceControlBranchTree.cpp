@@ -6,13 +6,11 @@
 #include "Brushes/SlateNoResource.h"
 #include "Framework/Application/IMenu.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Framework/SlateDelegates.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/Char.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
-#include "SSearchToggleButton.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/StyleColors.h"
@@ -29,18 +27,10 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
-#include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/STableRow.h"
 
 // The Branch Explorer's namespace, which these strings' translations are keyed under
 #define LOCTEXT_NAMESPACE "SLoreSourceControlBranchExplorer"
-
-namespace BranchTreeUtil
-{
-
-static const FName BranchesColId = "Branches";
-
-} // namespace BranchTreeUtil
 
 /** One of the actions a Branch Selector row's chevron opens */
 struct FLoreBranchAction
@@ -239,31 +229,24 @@ void SLoreSourceControlBranchTree::Construct(const FArguments& InArgs)
 {
 	Controller = InArgs._Controller;
 
-	// One selection color, with or without keyboard focus
-	BranchRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row");
-	BranchRowStyle.SetActiveBrush(FSlateColorBrush(FStyleColors::SelectParent));
-	BranchRowStyle.SetActiveHoveredBrush(FSlateColorBrush(FStyleColors::SelectParent));
-	BranchRowStyle.SetInactiveBrush(FSlateColorBrush(FStyleColors::SelectParent));
-	BranchRowStyle.SetInactiveHoveredBrush(FSlateColorBrush(FStyleColors::SelectParent));
-
 	// Like a menu, hovering a row highlights it as the selection does
 	const FSlateColorBrush SelectBrush(FStyleColors::Select);
-	BranchSelectorRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row");
-	BranchSelectorRowStyle.SetActiveBrush(SelectBrush);
-	BranchSelectorRowStyle.SetActiveHoveredBrush(SelectBrush);
-	BranchSelectorRowStyle.SetInactiveBrush(SelectBrush);
-	BranchSelectorRowStyle.SetInactiveHoveredBrush(SelectBrush);
+	BranchRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row");
+	BranchRowStyle.SetActiveBrush(SelectBrush);
+	BranchRowStyle.SetActiveHoveredBrush(SelectBrush);
+	BranchRowStyle.SetInactiveBrush(SelectBrush);
+	BranchRowStyle.SetInactiveHoveredBrush(SelectBrush);
 	// Rows are otherwise recessed, darker than the popup
-	BranchSelectorRowStyle.SetEvenRowBackgroundBrush(FSlateNoResource());
-	BranchSelectorRowStyle.SetOddRowBackgroundBrush(FSlateNoResource());
-	BranchSelectorRowStyle.SetEvenRowBackgroundHoveredBrush(SelectBrush);
-	BranchSelectorRowStyle.SetOddRowBackgroundHoveredBrush(SelectBrush);
-	BranchSelectorRowStyle.SetTextColor(FStyleColors::ForegroundHover);
-	BranchSelectorRowStyle.SetSelectedTextColor(FStyleColors::ForegroundHover);
+	BranchRowStyle.SetEvenRowBackgroundBrush(FSlateNoResource());
+	BranchRowStyle.SetOddRowBackgroundBrush(FSlateNoResource());
+	BranchRowStyle.SetEvenRowBackgroundHoveredBrush(SelectBrush);
+	BranchRowStyle.SetOddRowBackgroundHoveredBrush(SelectBrush);
+	BranchRowStyle.SetTextColor(FStyleColors::ForegroundHover);
+	BranchRowStyle.SetSelectedTextColor(FStyleColors::ForegroundHover);
 
 	ChildSlot
 	[
-		Controller->IsConsolidatedView() ? MakeBranchSelector() : MakeBranchTree()
+		MakeBranchSelector()
 	];
 
 	Refresh();
@@ -273,7 +256,7 @@ FReply SLoreSourceControlBranchTree::OnKeyDown(const FGeometry& MyGeometry, cons
 {
 	// Like a combo box, Up and Down open the Branch Selector
 	if ((InKeyEvent.GetKey() == EKeys::Up || InKeyEvent.GetKey() == EKeys::Down)
-		&& BranchSelectorButton.IsValid() && BranchSelectorButton->HasKeyboardFocus() && !IsBranchSelectorOpen())
+		&& BranchSelectorButton->HasKeyboardFocus() && !IsBranchSelectorOpen())
 	{
 		return OpenBranchSelector();
 	}
@@ -299,23 +282,13 @@ bool SLoreSourceControlBranchTree::IsBranchListLocalOnly()
 	return RemoteBranchesEnabled != nullptr && !RemoteBranchesEnabled->GetBool();
 }
 
-bool SLoreSourceControlBranchTree::IsBranchTreeShown() const
-{
-	return !Controller->IsConsolidatedView() || IsBranchSelectorOpen();
-}
-
 bool SLoreSourceControlBranchTree::IsBranchSelectorOpen() const
 {
-	return BranchSelector.IsValid() && BranchSelector->IsOpen();
+	return BranchSelector->IsOpen();
 }
 
 FOptionalSize SLoreSourceControlBranchTree::GetBranchTreeViewportWidth() const
 {
-	if (!BranchTreeScrollBox.IsValid())
-	{
-		return FOptionalSize(0.f);
-	}
-
 	// The scroll box insets its content, so matching its full width would leave the scrollbar permanently active
 	const FScrollBoxStyle& ScrollBoxStyle = FAppStyle::Get().GetWidgetStyle<FScrollBoxStyle>("ScrollBox");
 	const float ContentInset = ScrollBoxStyle.HorizontalScrolledContentPadding.GetTotalSpaceAlong<Orient_Horizontal>();
@@ -325,7 +298,7 @@ FOptionalSize SLoreSourceControlBranchTree::GetBranchTreeViewportWidth() const
 
 void SLoreSourceControlBranchTree::OnBranchTreeSelectionChanged(TSharedPtr<FLoreBranchExplorerBranchData> InBranchData, ESelectInfo::Type InSelectInfo)
 {
-	if (!InBranchData.IsValid() || !BranchTreeVerticalScrollBox.IsValid())
+	if (!InBranchData.IsValid())
 	{
 		return;
 	}
@@ -344,85 +317,10 @@ TSharedRef<SWidget> SLoreSourceControlBranchTree::MakeBranchTree()
 	TSharedRef<SScrollBar> VerticalScrollBar = SNew(SScrollBar)
 		.Orientation(Orient_Vertical);
 
-	// The Branch Selector's popup draws the menu background and its rows span its full width
-	const bool bIsInBranchSelector = Controller->IsConsolidatedView();
-
-	// Typing does nothing on its own, the branch is only switched to on Enter or through the switch button
-	SAssignNew(BranchSearchBox, SSearchBox)
-		.HintText(LOCTEXT("BranchSearch_Hint", "Branch name"))
-		.OnTextCommitted(this, &SLoreSourceControlBranchTree::OnBranchSearchTextCommitted);
-
-	// Only offered while just local branches are listed, as other branches can't be picked from the tree then
-	SAssignNew(BranchSearchToggleButton, SSearchToggleButton, BranchSearchBox.ToSharedRef())
-		.Visibility_Lambda([]() { return IsBranchListLocalOnly() ? EVisibility::Visible : EVisibility::Collapsed; });
-
-	TSharedRef<SWidget> Result = SNew(SBorder)
-	.Padding(bIsInBranchSelector ? 0.f : 2.f)
-	.BorderImage(bIsInBranchSelector ? FAppStyle::GetNoBrush() : FAppStyle::GetBrush("WhiteBrush"))
-	.BorderBackgroundColor(FStyleColors::Panel)
-	[
-		SNew(SGridPanel)
+	return SNew(SGridPanel)
 		.FillColumn(0, 1.f)
-		.FillRow(2, 1.f)
+		.FillRow(0, 1.f)
 		+ SGridPanel::Slot(0, 0)
-		[
-			// Kept out of the tree so it stays put while the rows scroll
-			SNew(SHeaderRow)
-			.Visibility(bIsInBranchSelector ? EVisibility::Collapsed : EVisibility::Visible)
-			+ SHeaderRow::Column(BranchTreeUtil::BranchesColId)
-			.HeaderContent()
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("BranchList_Header", "Branches"))
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					BranchSearchToggleButton.ToSharedRef()
-				]
-			]
-		]
-		+ SGridPanel::Slot(0, 1)
-		[
-			// Revealed by the header's search toggle, styled like the Content Browser's search area
-			SNew(SBox)
-			.Visibility_Lambda([this]()
-				{
-					return IsBranchListLocalOnly() && BranchSearchToggleButton.IsValid() && BranchSearchToggleButton->IsExpanded() ? EVisibility::Visible : EVisibility::Collapsed;
-				})
-			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-				.Padding(FMargin(10.f, 2.f))
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.FillWidth(1.f)
-					.VAlign(VAlign_Center)
-					[
-						BranchSearchBox.ToSharedRef()
-					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(4.f, 0.f, 0.f, 0.f)
-					[
-						SNew(SButton)
-						.Text(LOCTEXT("SwitchToBranchByName", "Switch"))
-						.IsEnabled(this, &SLoreSourceControlBranchTree::HasBranchSearchText)
-						.ToolTipText(LOCTEXT("SwitchToBranchByName_ToolTip", "Switch to the branch with this name"))
-						.OnClicked(this, &SLoreSourceControlBranchTree::OnSwitchToBranchByNameClicked)
-					]
-				]
-			]
-		]
-		+ SGridPanel::Slot(0, 2)
 		[
 			SAssignNew(BranchTreeScrollBox, SScrollBox)
 			.Orientation(Orient_Horizontal)
@@ -445,13 +343,11 @@ TSharedRef<SWidget> SLoreSourceControlBranchTree::MakeBranchTree()
 					[
 						SAssignNew(BranchTreeView, STreeView<TSharedPtr<FLoreBranchExplorerBranchData>>)
 						// The default style recesses the tree, darker than the popup
-						.TreeViewStyle(&FAppStyle::Get().GetWidgetStyle<FTableViewStyle>(bIsInBranchSelector ? "SimpleListView" : "TreeView"))
+						.TreeViewStyle(&FAppStyle::Get().GetWidgetStyle<FTableViewStyle>("SimpleListView"))
 						.TreeItemsSource(&ParentBranchListItems)
-						.OnGenerateRow(this, &SLoreSourceControlBranchTree::GenerateBranchListRow)
+						.OnGenerateRow(this, &SLoreSourceControlBranchTree::GenerateBranchRow)
 						.OnGetChildren(this, &SLoreSourceControlBranchTree::GenerateChildItems)
 						.OnMouseButtonClick(this, &SLoreSourceControlBranchTree::OnBranchTreeClick)
-						.OnMouseButtonDoubleClick(this, &SLoreSourceControlBranchTree::OnBranchTreeDoubleClick)
-						.OnContextMenuOpening(this, &SLoreSourceControlBranchTree::GenerateBranchListContextMenu)
 						.OnExpansionChanged(this, &SLoreSourceControlBranchTree::OnBranchTreeExpansionChanged)
 						.OnSelectionChanged(this, &SLoreSourceControlBranchTree::OnBranchTreeSelectionChanged)
 						.OnKeyDownHandler(this, &SLoreSourceControlBranchTree::OnBranchTreeKeyDown)
@@ -462,17 +358,14 @@ TSharedRef<SWidget> SLoreSourceControlBranchTree::MakeBranchTree()
 				]
 			]
 		]
-		+ SGridPanel::Slot(1, 2)
+		+ SGridPanel::Slot(1, 0)
 		[
 			VerticalScrollBar
 		]
-		+ SGridPanel::Slot(0, 3)
+		+ SGridPanel::Slot(0, 1)
 		[
 			HorizontalScrollBar
-		]
-	];
-
-	return Result;
+		];
 }
 
 TSharedRef<SWidget> SLoreSourceControlBranchTree::MakeBranchSelector()
@@ -499,13 +392,13 @@ TSharedRef<SWidget> SLoreSourceControlBranchTree::MakeBranchSelector()
 						.AutoHeight()
 						.Padding(8.f, 0.f)
 						[
-							SAssignNew(BranchSelectorSearchBox, SSearchBox)
+							SAssignNew(BranchSearchBox, SSearchBox)
 							.HintText(LOCTEXT("BranchSelector_SearchHint", "Start typing to search"))
 							// Typing on a row hands its character over, which a selection would have the next one replace
 							.SelectAllTextWhenFocused(false)
 							.DelayChangeNotificationsWhileTyping(false)
 							.OnTextChanged(this, &SLoreSourceControlBranchTree::OnBranchSearchTextChanged)
-							.OnTextCommitted(this, &SLoreSourceControlBranchTree::OnBranchSearchTextCommittedInSelector)
+							.OnTextCommitted(this, &SLoreSourceControlBranchTree::OnBranchSearchTextCommitted)
 							.OnKeyDownHandler(this, &SLoreSourceControlBranchTree::OnBranchSearchKeyDown)
 						]
 						+ SVerticalBox::Slot()
@@ -626,13 +519,19 @@ TSharedRef<SWidget> SLoreSourceControlBranchTree::MakeBackupDot(const TAttribute
 
 TSharedPtr<FLoreBranchExplorerBranchData> SLoreSourceControlBranchTree::GetViewedBranch() const
 {
-	return Controller->GetBranchData(Controller->GetSelectedBranchId());
+	return Controller->GetBranchData(Controller->GetViewedBranchId());
 }
 
 FText SLoreSourceControlBranchTree::GetViewedBranchLabel()
 {
 	const TSharedPtr<FLoreBranchExplorerBranchData> ViewedBranch = GetViewedBranch();
-	return ViewedBranch.IsValid() ? GetBranchLabel(ViewedBranch) : FText::GetEmpty();
+	if (!ViewedBranch.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+	return ViewedBranch->bDeletedRemote
+		? FText::Format(LOCTEXT("ArchivedBranchLabel", "[Archived] {0}"), GetBranchDisplayName(ViewedBranch))
+		: GetBranchDisplayName(ViewedBranch);
 }
 
 FReply SLoreSourceControlBranchTree::OnBranchSelectorClicked()
@@ -662,7 +561,7 @@ void SLoreSourceControlBranchTree::OnBranchSelectorOpenChanged(bool bInIsOpen)
 	}
 
 	// Each opening starts without a search
-	BranchSelectorSearchBox->SetText(FText::GetEmpty());
+	BranchSearchBox->SetText(FText::GetEmpty());
 	OnBranchSearchTextChanged(FText::GetEmpty());
 
 	FSlateApplication::Get().SetKeyboardFocus(BranchSelectorButton, EFocusCause::SetDirectly);
@@ -691,7 +590,7 @@ void SLoreSourceControlBranchTree::OnBranchSearchTextChanged(const FText& InText
 	Refresh();
 }
 
-void SLoreSourceControlBranchTree::OnBranchSearchTextCommittedInSelector(const FText& InText, ETextCommit::Type InCommitType)
+void SLoreSourceControlBranchTree::OnBranchSearchTextCommitted(const FText& InText, ETextCommit::Type InCommitType)
 {
 	if (InCommitType != ETextCommit::OnEnter || !IsBranchListLocalOnly() || !IsSearchingBranches())
 	{
@@ -701,7 +600,14 @@ void SLoreSourceControlBranchTree::OnBranchSearchTextCommittedInSelector(const F
 	// Closing the popup clears the search, so the name is taken first
 	const FString TypedBranch = BranchSearchText;
 	BranchSelector->SetIsOpen(false);
-	SwitchToTypedBranch(TypedBranch);
+
+	// Requests the branch info when it isn't cached yet, and takes it back out of the list if the switch doesn't happen
+	if (Controller->SwitchBranchByName(TypedBranch) == ELoreSwitchBranchByNameResult::NotFound)
+	{
+		FNotificationInfo NotificationInfo(FText::Format(LOCTEXT("SwitchToBranchByName_NotFound", "Could not find branch '{0}'."), FText::FromString(TypedBranch)));
+		NotificationInfo.ExpireDuration = 10.0f;
+		FSlateNotificationManager::Get().AddNotification(NotificationInfo)->SetCompletionState(SNotificationItem::CS_Fail);
+	}
 }
 
 FReply SLoreSourceControlBranchTree::OnBranchSearchKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
@@ -735,246 +641,17 @@ FReply SLoreSourceControlBranchTree::OnBranchSelectorKeyChar(const FGeometry& In
 	}
 
 	const FText SearchText = FText::FromString(FString::Chr(Character));
-	BranchSelectorSearchBox->SetText(SearchText);
+	BranchSearchBox->SetText(SearchText);
 	OnBranchSearchTextChanged(SearchText);
-	return FReply::Handled().SetUserFocus(BranchSelectorSearchBox.ToSharedRef(), EFocusCause::SetDirectly);
+	return FReply::Handled().SetUserFocus(BranchSearchBox.ToSharedRef(), EFocusCause::SetDirectly);
 }
 
-TSharedPtr<SWidget> SLoreSourceControlBranchTree::GenerateBranchListContextMenu()
-{
-	// Branch Selector rows open their actions from their chevron instead
-	if (Controller->IsConsolidatedView())
-	{
-		return nullptr;
-	}
-
-	if (BranchTreeView->GetNumItemsSelected() > 0)
-	{
-		if (TSharedPtr<FLoreBranchExplorerBranchData> TargetBranch = BranchTreeView->GetSelectedItems()[0])
-		{
-			FMenuBuilder MenuBuilder(true, nullptr);
-
-			// Switch to branch
-			{
-				FText ErrorMessage;
-				const bool bCanSwitchBranch = Controller->CanSwitchBranch(TargetBranch.ToSharedRef(), &ErrorMessage);
-
-				const FText Tooltip = bCanSwitchBranch ? LOCTEXT("ContextMenuBranchSwitchToolTip", "Switch to Branch") : ErrorMessage;
-
-				MenuBuilder.AddMenuEntry(
-					LOCTEXT("ContextMenuBranchSwitch", "Switch to Branch"),
-					Tooltip,
-					FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.BranchExplorer.BranchList.Branch"),
-					FUIAction(
-						FExecuteAction::CreateSPLambda(this, [this, TargetBranch]()
-							{
-								SwitchToBranch(TargetBranch);
-							}
-						),
-						FCanExecuteAction::CreateSPLambda(this, [bCanSwitchBranch]()
-							{
-								return bCanSwitchBranch;
-							}
-						)
-					)
-				);
-			}
-
-			// Merge from branch
-			{
-				FText ErrorMessage;
-				const bool bCanMergeFromBranch = Controller->CanMergeFromBranch(TargetBranch.ToSharedRef(), &ErrorMessage);
-				const FText Tooltip = bCanMergeFromBranch ? LOCTEXT("ContextMenuBranchMergeFromToolTip", "Merge from Branch") : ErrorMessage;
-				
-				MenuBuilder.AddMenuEntry(
-					LOCTEXT("ContextMenuBranchMergeFrom", "Merge from Branch"),
-					Tooltip,
-					FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.BranchExplorer.Merge"),
-					FUIAction(
-						FExecuteAction::CreateSPLambda(this, [this, TargetBranch]()
-							{
-								MergeFromBranch(TargetBranch);
-							}
-						),
-						FCanExecuteAction::CreateSPLambda(this, [bCanMergeFromBranch]()
-							{
-								return bCanMergeFromBranch;
-							}
-						)
-					)
-				);
-			}
-
-			// Archive or Unarchive branch, mutually exclusive based on archived state
-			if (TargetBranch->bDeletedRemote)
-			{
-				// Unarchive branch
-				FText ErrorMessage;
-				const bool bCanUnarchiveBranch = Controller->CanUnarchiveBranch(TargetBranch.ToSharedRef(), &ErrorMessage);
-
-				const FText Tooltip = bCanUnarchiveBranch ? LOCTEXT("ContextMenuBranchUnarchiveToolTip", "Unarchive Branch") : ErrorMessage;
-
-				MenuBuilder.AddMenuEntry(
-					LOCTEXT("ContextMenuBranchUnarchive", "Unarchive Branch"),
-					Tooltip,
-					FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.BranchExplorer.Archive"),
-					FUIAction(
-						FExecuteAction::CreateSPLambda(this, [this, TargetBranch]()
-							{
-								UnarchiveBranch(TargetBranch);
-							}
-						),
-						FCanExecuteAction::CreateSPLambda(this, [bCanUnarchiveBranch]()
-							{
-								return bCanUnarchiveBranch;
-							}
-						)
-					)
-				);
-			}
-			else
-			{
-				// Archive branch
-				FText ErrorMessage;
-				const bool bCanArchiveBranch = Controller->CanArchiveBranch(TargetBranch.ToSharedRef(), &ErrorMessage);
-				const FText Tooltip = bCanArchiveBranch ? LOCTEXT("ContextMenuBranchArchiveToolTip", "Archives the selected branch, hiding it from the active view without deleting it. You can unarchive it later.") : ErrorMessage;
-
-				MenuBuilder.AddMenuEntry(
-					LOCTEXT("ContextMenuBranchArchive", "Archive Branch"),
-					Tooltip,
-					FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.BranchExplorer.Archive"),
-					FUIAction(
-						FExecuteAction::CreateSPLambda(this, [this, TargetBranch]()
-							{
-								ArchiveBranch(TargetBranch);
-							}
-						),
-						FCanExecuteAction::CreateSPLambda(this, [bCanArchiveBranch]()
-							{
-								return bCanArchiveBranch;
-							}
-						)
-					)
-				);
-			}
-
-			return MenuBuilder.MakeWidget();
-		}
-	}
-
-	return nullptr;
-}
-
-TSharedRef<ITableRow> SLoreSourceControlBranchTree::GenerateBranchListRow(TSharedPtr<FLoreBranchExplorerBranchData> BranchData, const TSharedRef<STableViewBase>& OwningWidget)
-{
-	if (Controller->IsConsolidatedView())
-	{
-		return GenerateBranchSelectorRow(BranchData, OwningWidget);
-	}
-
-	return SNew(STableRow<TSharedPtr<FLoreBranchExplorerBranchData>>, OwningWidget)
-	.Style(&BranchRowStyle)
-	.IsEnabled(IsBranchRowEnabled(BranchData))
-	.ToolTipText_Lambda([this, BranchData]() { return GetBranchRowToolTip(BranchData); })
-	[
-		SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(4.0f, 0.0f)
-			[
-				GetBranchIcon(BranchData)
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SNew(STextBlock)
-				.Text(GetBranchLabel(BranchData))
-				.ColorAndOpacity_Lambda([this, BranchData]() { return GetBranchNameColor(BranchData); })
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(2.0f, 0.0f)
-			[
-				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("Icons.Check"))
-				.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon16x16))
-				.Visibility_Lambda([this, BranchData]()
-					{
-						if (IsCurrentLocalBranch(BranchData))
-						{
-							return EVisibility::Visible;
-						}
-						else
-						{
-							return EVisibility::Collapsed;
-						}
-					}
-				)
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(1.0f, 0.0f)
-			[
-				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("Icons.BulletPoint16"))
-				.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon16x16))
-				.ColorAndOpacity(FStyleColors::AccentOrange)
-				.ToolTipText(LOCTEXT("BranchPending", "You have changes on personal backups here that are not yet committed."))
-				.Visibility_Lambda([this, BranchData]()
-					{
-						if (HasPersonalBranch(BranchData))
-						{
-							return EVisibility::Visible;
-						}
-						else
-						{
-							return EVisibility::Collapsed;
-						}
-					}
-				)
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(1.0f, 0.0f)
-			[
-				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("Icons.BulletPoint16"))
-				.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon16x16))
-				.ColorAndOpacity(FStyleColors::AccentGreen)
-				.ToolTipText_Lambda([this, BranchData]()
-					{
-						if (IsCurrentPersonalBranch(BranchData))
-						{
-							return LOCTEXT("BranchCurrentBackup", "You are currently working on the changes in this personal backup.");
-						}
-						if (IsCurrentLocalBranch(BranchData) && !HasPersonalBranch(BranchData))
-						{
-							return LOCTEXT("BranchCurrent", "You are currently working on this branch.");
-						}
-						return FText::GetEmpty();
-					})
-				.Visibility_Lambda([this, BranchData]()
-					{
-						if (IsCurrentPersonalBranch(BranchData) || (IsCurrentLocalBranch(BranchData) && !HasPersonalBranch(BranchData)))
-						{
-							return EVisibility::Visible;
-						}
-						else
-						{
-							return EVisibility::Collapsed;
-						}
-					}
-				)
-			]
-	];
-}
-
-TSharedRef<ITableRow> SLoreSourceControlBranchTree::GenerateBranchSelectorRow(TSharedPtr<FLoreBranchExplorerBranchData> BranchData, const TSharedRef<STableViewBase>& OwningWidget)
+TSharedRef<ITableRow> SLoreSourceControlBranchTree::GenerateBranchRow(TSharedPtr<FLoreBranchExplorerBranchData> BranchData, const TSharedRef<STableViewBase>& OwningWidget)
 {
 	using FBranchRow = STableRow<TSharedPtr<FLoreBranchExplorerBranchData>>;
 
 	TSharedRef<FBranchRow> Row = SNew(FBranchRow, OwningWidget)
-		.Style(&BranchSelectorRowStyle)
+		.Style(&BranchRowStyle)
 		.IsEnabled(IsBranchRowEnabled(BranchData))
 		.ToolTipText_Lambda([this, BranchData]() { return GetBranchRowToolTip(BranchData); });
 
@@ -1013,7 +690,7 @@ TSharedRef<ITableRow> SLoreSourceControlBranchTree::GenerateBranchSelectorRow(TS
 		.BorderImage(FAppStyle::GetNoBrush())
 		.Padding(0.f)
 		// As in a menu, moving onto another row closes the open row's actions
-		.OnMouseMove(this, &SLoreSourceControlBranchTree::OnBranchSelectorRowMouseMove, BranchData)
+		.OnMouseMove(this, &SLoreSourceControlBranchTree::OnBranchRowMouseMove, BranchData)
 		[
 			SNew(SBox)
 			.HeightOverride(24.f)
@@ -1060,7 +737,7 @@ TSharedRef<ITableRow> SLoreSourceControlBranchTree::GenerateBranchSelectorRow(TS
 					.ToolTipText(LOCTEXT("BranchSelector_Viewing", "Currently viewing"))
 					.Visibility_Lambda([this, BranchData]()
 						{
-							return BranchData.IsValid() && BranchData->Id == Controller->GetSelectedBranchId() && !IsCurrentLocalBranch(BranchData)
+							return BranchData.IsValid() && BranchData->Id == Controller->GetViewedBranchId() && !IsCurrentLocalBranch(BranchData)
 								? EVisibility::Visible
 								: EVisibility::Collapsed;
 						})
@@ -1126,24 +803,6 @@ bool SLoreSourceControlBranchTree::HasPersonalBranch(const TSharedPtr<FLoreBranc
 	return false;
 }
 
-bool SLoreSourceControlBranchTree::HasNonPersonalBranch(const TSharedPtr<FLoreBranchExplorerBranchData>& BranchData)
-{
-	if (BranchData.IsValid())
-	{
-		if (TArray<TSharedPtr<FLoreBranchExplorerBranchData>>* FoundChildren = BranchParentToChildrenMap.Find(BranchData->Id))
-		{
-			for (const TSharedPtr<FLoreBranchExplorerBranchData>& CurrentBranch : *FoundChildren)
-			{
-				if (CurrentBranch.IsValid() && !CurrentBranch->IsPersonal())
-				{
-					return true;
-				}
-			}
-		}
-	}
-	return false;
-}
-
 bool SLoreSourceControlBranchTree::IsCurrentLocalBranch(const TSharedPtr<FLoreBranchExplorerBranchData>& BranchData)
 {
 	if (BranchData.IsValid() && BranchData->Id == Controller->GetLocalBranchId(Controller->GetRepositoryRoot()))
@@ -1194,8 +853,8 @@ bool SLoreSourceControlBranchTree::ShouldShowBranch(const TSharedPtr<FLoreBranch
 		const TSharedPtr<FLoreBranchExplorerBranchData> CurrentBranchData = Controller->GetBranchData(CurrentBranchId);
 		const bool bIsInCurrentStack = CurrentBranchData.IsValid() && CurrentBranchData->HasParentRecursive(InBranchData->Id);
 		const TArray<FString> VisibleArchivedBranchIds = Controller->GetVisibleArchivedBranchIds();
-		const FString SelectedBranchId = Controller->GetSelectedBranchId();
-		const bool bIsExplicitlyVisible = VisibleArchivedBranchIds.Contains(InBranchData->Id) || InBranchData->Id == SelectedBranchId;
+		const FString ViewedBranchId = Controller->GetViewedBranchId();
+		const bool bIsExplicitlyVisible = VisibleArchivedBranchIds.Contains(InBranchData->Id) || InBranchData->Id == ViewedBranchId;
 		if (InBranchData->Id != CurrentBranchId && InBranchData->Id != CurrentLocalBranchId && !bIsInCurrentStack && !bIsExplicitlyVisible)
 		{
 			bool bFoundVisibleChildBranch = false;
@@ -1204,7 +863,7 @@ bool SLoreSourceControlBranchTree::ShouldShowBranch(const TSharedPtr<FLoreBranch
 				const bool bIsHidden = BranchData->IsPersonal() ? !ShouldShowPersonalBranch(BranchData) : false;
 				// An explicitly visible archived descendant is shown, so its ancestors must be too
 				const bool bIsArchived = BranchData->bDeletedRemote
-					&& !VisibleArchivedBranchIds.Contains(BranchData->Id) && BranchData->Id != SelectedBranchId;
+					&& !VisibleArchivedBranchIds.Contains(BranchData->Id) && BranchData->Id != ViewedBranchId;
 				const bool bIsChildInHierarchy = BranchData->HasParentRecursive(InBranchData->Id);
 				if (!bIsHidden && !bIsArchived && bIsChildInHierarchy)
 				{
@@ -1305,7 +964,7 @@ void SLoreSourceControlBranchTree::OnBranchTreeClick(TSharedPtr<FLoreBranchExplo
 {
 	if (SelectedBranch.IsValid())
 	{
-		Controller->HighlightBranch(SelectedBranch.ToSharedRef());
+		Controller->ViewBranch(SelectedBranch.ToSharedRef());
 	}
 }
 
@@ -1317,22 +976,8 @@ void SLoreSourceControlBranchTree::OnBranchTreeExpansionChanged(TSharedPtr<FLore
 	}
 }
 
-void SLoreSourceControlBranchTree::OnBranchTreeDoubleClick(TSharedPtr<FLoreBranchExplorerBranchData> SelectedBranch)
-{
-	// Branch Selector rows switch from their chevron's actions instead
-	if (!Controller->IsConsolidatedView())
-	{
-		SwitchToBranch(SelectedBranch);
-	}
-}
-
 FReply SLoreSourceControlBranchTree::OnBranchTreeKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (!IsBranchSelectorOpen())
-	{
-		return FReply::Unhandled();
-	}
-
 	const FKey Key = InKeyEvent.GetKey();
 
 	// Handled before the menu stack's own Escape, which would drop the focus the closing popup returns to the field
@@ -1371,7 +1016,7 @@ FReply SLoreSourceControlBranchTree::OnBranchTreeKeyDown(const FGeometry& InGeom
 
 	if (Key == EKeys::Up && !ParentBranchListItems.IsEmpty() && SelectedBranch == ParentBranchListItems[0])
 	{
-		return FReply::Handled().SetUserFocus(BranchSelectorSearchBox.ToSharedRef(), EFocusCause::SetDirectly);
+		return FReply::Handled().SetUserFocus(BranchSearchBox.ToSharedRef(), EFocusCause::SetDirectly);
 	}
 
 	// Right expands a collapsed row first, then opens its actions
@@ -1404,7 +1049,7 @@ FReply SLoreSourceControlBranchTree::OnBranchActionsButtonClicked(TSharedPtr<FLo
 	return FReply::Handled();
 }
 
-FReply SLoreSourceControlBranchTree::OnBranchSelectorRowMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, TSharedPtr<FLoreBranchExplorerBranchData> InBranch)
+FReply SLoreSourceControlBranchTree::OnBranchRowMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, TSharedPtr<FLoreBranchExplorerBranchData> InBranch)
 {
 	if (InBranch.IsValid() && InBranch->Id != BranchActionsBranchId)
 	{
@@ -1415,7 +1060,7 @@ FReply SLoreSourceControlBranchTree::OnBranchSelectorRowMouseMove(const FGeometr
 
 TSharedPtr<SLoreBranchActionsMenu> SLoreSourceControlBranchTree::OpenBranchActions(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranch)
 {
-	if (!InBranch.IsValid() || !IsBranchSelectorOpen() || !IsBranchRowEnabled(InBranch))
+	if (!InBranch.IsValid() || !IsBranchRowEnabled(InBranch))
 	{
 		return nullptr;
 	}
@@ -1505,7 +1150,6 @@ FReply SLoreSourceControlBranchTree::FocusFirstBranchAction(const TSharedPtr<SLo
 TArray<FLoreBranchAction> SLoreSourceControlBranchTree::MakeBranchActions(const TSharedRef<FLoreBranchExplorerBranchData>& InBranch)
 {
 	TArray<FLoreBranchAction> Actions;
-	const TSharedPtr<FLoreBranchExplorerBranchData> Branch = InBranch;
 	const auto AddAction = [this, &Actions](const FText& InLabel, const FSlateBrush* InIcon, bool bInIsEnabled, const FText& InToolTip, TFunction<void()>&& InRun)
 	{
 		Actions.Add({ InLabel, InToolTip, InIcon, bInIsEnabled, FSimpleDelegate::CreateSPLambda(this, [this, Run = MoveTemp(InRun)]()
@@ -1523,11 +1167,11 @@ TArray<FLoreBranchAction> SLoreSourceControlBranchTree::MakeBranchActions(const 
 			FAppStyle::Get().GetBrush("GraphEditor.Switch_16x"),
 			bCanSwitchBranch,
 			bCanSwitchBranch ? LOCTEXT("ContextMenuBranchSwitchToolTip", "Switch to Branch") : ErrorMessage,
-			[this, Branch]() { SwitchToBranch(Branch); });
+			[this, InBranch]() { Controller->SwitchBranch(InBranch); });
 	}
 
 	{
-		const bool bCanPreviewBranch = InBranch->Id != Controller->GetSelectedBranchId();
+		const bool bCanPreviewBranch = InBranch->Id != Controller->GetViewedBranchId();
 		AddAction(
 			LOCTEXT("BranchActionPreview", "Preview Branch"),
 			FAppStyle::Get().GetBrush("Icons.Visible"),
@@ -1535,7 +1179,7 @@ TArray<FLoreBranchAction> SLoreSourceControlBranchTree::MakeBranchActions(const 
 			bCanPreviewBranch
 				? LOCTEXT("BranchActionPreviewToolTip", "View this branch without switching to it")
 				: LOCTEXT("BranchActionPreviewViewed", "You are already viewing this branch."),
-			[this, Branch]() { OnBranchTreeClick(Branch); });
+			[this, InBranch]() { OnBranchTreeClick(InBranch); });
 	}
 
 	const FSlateBrush* ArchiveIcon = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.Archive");
@@ -1556,7 +1200,7 @@ TArray<FLoreBranchAction> SLoreSourceControlBranchTree::MakeBranchActions(const 
 			ArchiveIcon,
 			bCanUnarchiveBranch,
 			bCanUnarchiveBranch ? LOCTEXT("ContextMenuBranchUnarchiveToolTip", "Unarchive Branch") : ErrorMessage,
-			[this, Branch]() { UnarchiveBranch(Branch); });
+			[this, InBranch]() { Controller->UnarchiveBranch(InBranch); });
 	}
 	else
 	{
@@ -1570,7 +1214,7 @@ TArray<FLoreBranchAction> SLoreSourceControlBranchTree::MakeBranchActions(const 
 			ArchiveIcon,
 			bCanArchiveBranch,
 			bCanArchiveBranch ? ArchiveToolTip : ErrorMessage,
-			[this, Branch]() { ArchiveBranch(Branch); });
+			[this, InBranch]() { Controller->ArchiveBranch(InBranch); });
 	}
 
 	{
@@ -1581,7 +1225,7 @@ TArray<FLoreBranchAction> SLoreSourceControlBranchTree::MakeBranchActions(const 
 			FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.Merge"),
 			bCanMergeFromBranch,
 			bCanMergeFromBranch ? LOCTEXT("ContextMenuBranchMergeFromToolTip", "Merge from Branch") : ErrorMessage,
-			[this, Branch]() { MergeFromBranch(Branch); });
+			[this, InBranch]() { Controller->MergeBranch(InBranch); });
 	}
 
 	return Actions;
@@ -1591,90 +1235,6 @@ bool SLoreSourceControlBranchTree::HasChildBranches(const TSharedPtr<FLoreBranch
 {
 	const TArray<TSharedPtr<FLoreBranchExplorerBranchData>>* Children = BranchParentToChildrenMap.Find(InBranch->Id);
 	return Children != nullptr && !Children->IsEmpty();
-}
-
-bool SLoreSourceControlBranchTree::SwitchToBranch(TSharedPtr<FLoreBranchExplorerBranchData> InBranch)
-{
-	if (InBranch.IsValid())
-	{
-		return Controller->SwitchBranch(InBranch.ToSharedRef());
-	}
-	return false;
-}
-
-bool SLoreSourceControlBranchTree::HasBranchSearchText() const
-{
-	return BranchSearchBox.IsValid() && !BranchSearchBox->GetText().IsEmpty();
-}
-
-void SLoreSourceControlBranchTree::SwitchToBranchByName()
-{
-	if (!IsBranchListLocalOnly() || !HasBranchSearchText())
-	{
-		return;
-	}
-
-	switch (SwitchToTypedBranch(BranchSearchBox->GetText().ToString()))
-	{
-	case ELoreSwitchBranchByNameResult::Switched:
-		BranchSearchBox->SetText(FText::GetEmpty());
-		break;
-	case ELoreSwitchBranchByNameResult::NotFound:
-	case ELoreSwitchBranchByNameResult::Failed:
-		// The switch shows its own error, or the user cancelled the backup; the typed name stays so they can retry
-		break;
-	}
-}
-
-ELoreSwitchBranchByNameResult SLoreSourceControlBranchTree::SwitchToTypedBranch(const FString& InTypedBranch)
-{
-	// Requests the branch info when it isn't cached yet, and takes it back out of the list if the switch doesn't happen
-	const ELoreSwitchBranchByNameResult Result = Controller->SwitchBranchByName(InTypedBranch);
-	if (Result == ELoreSwitchBranchByNameResult::NotFound)
-	{
-		FNotificationInfo NotificationInfo(FText::Format(LOCTEXT("SwitchToBranchByName_NotFound", "Could not find branch '{0}'."), FText::FromString(InTypedBranch)));
-		NotificationInfo.ExpireDuration = 10.0f;
-		FSlateNotificationManager::Get().AddNotification(NotificationInfo)->SetCompletionState(SNotificationItem::CS_Fail);
-	}
-	return Result;
-}
-
-FReply SLoreSourceControlBranchTree::OnSwitchToBranchByNameClicked()
-{
-	SwitchToBranchByName();
-	return FReply::Handled();
-}
-
-void SLoreSourceControlBranchTree::OnBranchSearchTextCommitted(const FText& InText, ETextCommit::Type InCommitType)
-{
-	if (InCommitType == ETextCommit::OnEnter)
-	{
-		SwitchToBranchByName();
-	}
-}
-
-void SLoreSourceControlBranchTree::MergeFromBranch(TSharedPtr<FLoreBranchExplorerBranchData> InBranch)
-{
-	if (InBranch.IsValid())
-	{
-		Controller->MergeBranch(InBranch.ToSharedRef());
-	}
-}
-
-void SLoreSourceControlBranchTree::ArchiveBranch(TSharedPtr<FLoreBranchExplorerBranchData> InBranch)
-{
-	if (InBranch.IsValid())
-	{
-		Controller->ArchiveBranch(InBranch.ToSharedRef());
-	}
-}
-
-void SLoreSourceControlBranchTree::UnarchiveBranch(TSharedPtr<FLoreBranchExplorerBranchData> InBranch)
-{
-	if (InBranch.IsValid())
-	{
-		Controller->UnarchiveBranch(InBranch.ToSharedRef());
-	}
 }
 
 void SLoreSourceControlBranchTree::RefreshBranchItems()
@@ -1715,17 +1275,6 @@ void SLoreSourceControlBranchTree::RefreshBranchItems()
 			CollectBranchSearchMatches(ParentBranch);
 		}
 		ParentBranchListItems.RemoveAll([this](const TSharedPtr<FLoreBranchExplorerBranchData>& ParentBranch) { return !BranchSearchShownIds.Contains(ParentBranch->Id); });
-	}
-}
-
-void SLoreSourceControlBranchTree::CollapseAllBranches()
-{
-	TGuardValue<bool> Guard(bIsUpdatingTreeView, true);
-
-	const TArray<TSharedPtr<FLoreBranchExplorerBranchData>>& BranchList = Controller->GetBranches();
-	for (const TSharedPtr<FLoreBranchExplorerBranchData>& Branch : BranchList)
-	{
-		BranchTreeView->SetItemExpansion(Branch, false);
 	}
 }
 
@@ -1789,7 +1338,8 @@ void SLoreSourceControlBranchTree::SaveExpandedBranches()
 
 void SLoreSourceControlBranchTree::RestoreExpandedBranches()
 {
-	CollapseAllBranches();
+	// Also drops the expansion of items a previous refresh replaced
+	BranchTreeView->ClearExpandedItems();
 
 	if (IsSearchingBranches())
 	{
@@ -1819,12 +1369,9 @@ void SLoreSourceControlBranchTree::Refresh()
 	RestoreExpandedBranches();
 
 	// The items are new on each refresh, so the tree would drop its selection otherwise
-	if (Controller->IsConsolidatedView())
+	if (const TSharedPtr<FLoreBranchExplorerBranchData> ViewedBranch = Controller->GetBranchData(Controller->GetViewedBranchId()))
 	{
-		if (const TSharedPtr<FLoreBranchExplorerBranchData> SelectedBranch = Controller->GetBranchData(Controller->GetSelectedBranchId()))
-		{
-			BranchTreeView->SetSelection(SelectedBranch, ESelectInfo::Direct);
-		}
+		BranchTreeView->SetSelection(ViewedBranch, ESelectInfo::Direct);
 	}
 }
 
@@ -1836,7 +1383,7 @@ void SLoreSourceControlBranchTree::SelectBranch(const TSharedRef<FLoreBranchExpl
 		SaveExpandedBranches();
 	}
 	BranchTreeView->SetSelection(InBranch, ESelectInfo::Direct);
-	if (IsBranchTreeShown() && !BranchTreeView->WidgetFromItem(InBranch).IsValid())
+	if (IsBranchSelectorOpen() && !BranchTreeView->WidgetFromItem(InBranch).IsValid())
 	{
 		RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SLoreSourceControlBranchTree::ScrollSelectedBranchIntoView));
 	}
@@ -1845,7 +1392,7 @@ void SLoreSourceControlBranchTree::SelectBranch(const TSharedRef<FLoreBranchExpl
 EActiveTimerReturnType SLoreSourceControlBranchTree::ScrollSelectedBranchIntoView(double InCurrentTime, float InDeltaTime)
 {
 	const TArray<TSharedPtr<FLoreBranchExplorerBranchData>> SelectedItems = BranchTreeView->GetSelectedItems();
-	if (SelectedItems.IsEmpty() || !IsBranchTreeShown())
+	if (SelectedItems.IsEmpty() || !IsBranchSelectorOpen())
 	{
 		return EActiveTimerReturnType::Stop;
 	}
@@ -1863,37 +1410,6 @@ EActiveTimerReturnType SLoreSourceControlBranchTree::ScrollSelectedBranchIntoVie
 	return EActiveTimerReturnType::Stop;
 }
 
-TSharedRef<SImage> SLoreSourceControlBranchTree::GetBranchIcon(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranchData)
-{
-	if (InBranchData.IsValid())
-	{
-		if (InBranchData->bDeletedRemote)
-		{
-			return SNew(SImage)
-				.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.Archive"))
-				.ColorAndOpacity_Lambda([this, InBranchData]() { return GetArchivedBranchColor(InBranchData); })
-				.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon16x16))
-				.ToolTipText(LOCTEXT("BranchArchived", "This branch has been archived on the server."));
-		}
-		if (InBranchData->IsPersonal())
-		{
-			return SNew(SImage)
-				.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.BranchList.PersonalBranch"))
-				.ColorAndOpacity(FStyleColors::Foreground);
-		}
-		else if (HasNonPersonalBranch(InBranchData))
-		{
-			return SNew(SImage)
-				.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.BranchList.Branch"))
-				.ColorAndOpacity(FStyleColors::AccentBlue);
-		}
-	}
-	
-	return SNew(SImage)
-		.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.BranchList.Branch"))
-		.ColorAndOpacity(FStyleColors::Foreground);
-}
-
 FText SLoreSourceControlBranchTree::GetBranchDisplayName(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranchData)
 {
 	if (InBranchData.IsValid())
@@ -1906,21 +1422,10 @@ FText SLoreSourceControlBranchTree::GetBranchDisplayName(const TSharedPtr<FLoreB
 	}
 }
 
-FText SLoreSourceControlBranchTree::GetBranchLabel(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranchData)
-{
-	return InBranchData.IsValid() && InBranchData->bDeletedRemote
-		? FText::Format(LOCTEXT("ArchivedBranchLabel", "[Archived] {0}"), GetBranchDisplayName(InBranchData))
-		: GetBranchDisplayName(InBranchData);
-}
-
 FSlateColor SLoreSourceControlBranchTree::GetBranchNameColor(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranchData)
 {
 	if (InBranchData.IsValid())
 	{
-		if (InBranchData->bDeletedRemote)
-		{
-			return GetArchivedBranchColor(InBranchData);
-		}
 		// Dim personal branches unless they are mine
 		const FString& CurrentUserId = Controller->GetUserId();
 		if (InBranchData->WasCreatedBy(CurrentUserId) || !InBranchData->IsPersonal())
@@ -1929,11 +1434,6 @@ FSlateColor SLoreSourceControlBranchTree::GetBranchNameColor(const TSharedPtr<FL
 		}
 	}
 	return FSlateColor::UseSubduedForeground();
-}
-
-FSlateColor SLoreSourceControlBranchTree::GetArchivedBranchColor(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranchData) const
-{
-	return (BranchTreeView.IsValid() && BranchTreeView->IsItemSelected(InBranchData)) ? FSlateColor::UseForeground() : FStyleColors::Hover;
 }
 
 #undef LOCTEXT_NAMESPACE

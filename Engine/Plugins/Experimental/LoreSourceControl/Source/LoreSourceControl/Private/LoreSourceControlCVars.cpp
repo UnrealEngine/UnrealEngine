@@ -66,12 +66,6 @@ TAutoConsoleVariable<bool> CVarLoreRevisionControlTedsLogStateUpdates(
 	gTedsLogStateUpdates,
 	TEXT("Logs each Lore source control state as it is written into TEDS."));
 
-static bool gBranchExplorerConsolidatedView = true;
-TAutoConsoleVariable<bool> CVarLoreRevisionControlBranchExplorerConsolidatedView(
-	TEXT("Lore.BranchExplorer.ConsolidatedView"),
-	gBranchExplorerConsolidatedView,
-	TEXT("Enables the consolidated branch explorer view, switching the graph area between the revision history and the branch graph."));
-
 static bool gBranchExplorerRemoteBranchesEnabled = false;
 TAutoConsoleVariable<bool> CVarLoreRevisionControlBranchExplorerRemoteBranchesEnabled(
 	TEXT("Lore.BranchExplorer.RemoteBranchesEnabled"),

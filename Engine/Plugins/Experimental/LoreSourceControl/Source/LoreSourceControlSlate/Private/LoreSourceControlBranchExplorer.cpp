@@ -3,7 +3,6 @@
 #include "LoreSourceControlBranchExplorer.h"
 #include "LoreSourceControlBranchExplorerHooks.h"
 #include "ILoreSourceControlBranchExplorerRevisionDetailsController.h"
-#include "HAL/IConsoleManager.h"
 #include "JsonObjectConverter.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 
@@ -375,13 +374,6 @@ public:
 		return true;
 	}
 
-	virtual bool IsConsolidatedView() const override
-	{
-		// Owned by the Lore module, which this module cannot reference
-		const IConsoleVariable* ConsolidatedView = IConsoleManager::Get().FindConsoleVariable(TEXT("Lore.BranchExplorer.ConsolidatedView"));
-		return ConsolidatedView != nullptr && ConsolidatedView->GetBool();
-	}
-
 	virtual bool IsRepositoryRewound(const FString& InRepositoryRoot) const override
 	{
 		return false;
@@ -429,7 +421,7 @@ public:
 		return TArray<FString>();
 	}
 
-	virtual FString GetSelectedBranchId() const override
+	virtual FString GetViewedBranchId() const override
 	{
 		return WorkingBranchId;
 	}
@@ -530,9 +522,9 @@ public:
 		return OnSourceControlBranchListChanged;
 	}
 
-	virtual FLoreSourceControlBranchHighlighted& OnBranchHighlighted() override
+	virtual FLoreSourceControlBranchViewed& OnBranchViewed() override
 	{
-		return OnSourceControlBranchHighlighted;
+		return OnSourceControlBranchViewed;
 	}
 
 	virtual FLoreSourceControlBranchSwitched& OnBranchSwitched() override
@@ -575,7 +567,7 @@ public:
 		return OnSourceControlRewoundStateChanged;
 	}
 
-	virtual void HighlightBranch(const TSharedRef<FLoreBranchExplorerBranchData> InHighlightedBranch) override
+	virtual void ViewBranch(const TSharedRef<FLoreBranchExplorerBranchData> InBranch) override
 	{
 	}
 
@@ -1097,7 +1089,7 @@ private:
 	FLoreSourceControlUnavailable OnSourceControlUnavailable;
 	FLoreSourceControlModuleChanged OnSourceControlModuleChanged;
 	FLoreSourceControlBranchListChanged OnSourceControlBranchListChanged;
-	FLoreSourceControlBranchHighlighted OnSourceControlBranchHighlighted;
+	FLoreSourceControlBranchViewed OnSourceControlBranchViewed;
 	FLoreSourceControlBranchSwitched OnSourceControlBranchSwitched;
 	FLoreSourceControlBranchSynced OnSourceControlBranchSynced;
 	FLoreSourceControlBranchCreated OnSourceControlBranchCreated;
