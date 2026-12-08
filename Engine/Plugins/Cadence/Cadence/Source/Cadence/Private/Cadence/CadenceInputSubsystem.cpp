@@ -452,6 +452,17 @@ namespace
 		TEXT("setting: no budget and no heuristic turns it on or off."),
 		ECVF_Default);
 
+	int32 GCadenceInputResimOnLatePress = 1;
+	FAutoConsoleVariableRef CVarCadenceInputResimOnLatePress(
+		TEXT("cadence.Input.ResimOnLatePress"),
+		GCadenceInputResimOnLatePress,
+		TEXT("Client, with cadence.Input.ResimOnRemoteMispredict. 1 (default) = another player's button start that arrives for a frame the forward pass\n")
+		TEXT("raised no start in queues a resim from that frame, as a level it mispredicted does: the resim raises the start at its own frame, so\n")
+		TEXT("every state captured since holds what it did, and a button's resim begins at or before its first instant in the step. 0 = such a start\n")
+		TEXT("is carried and raised by the next forward frame, as before: a resim over its frame raises it a second time, and one that rewinds to\n")
+		TEXT("a later frame loses it."),
+		ECVF_Default);
+
 	int32 GCadenceInputMaxHeldForwardFrames = 8;
 	FAutoConsoleVariableRef CVarCadenceInputMaxHeldForwardFrames(
 		TEXT("cadence.Input.MaxHeldForwardFrames"),
@@ -4724,6 +4735,9 @@ void UCadenceInputSubsystem::CheckRemoteInputMispredict(int32 SourcePlayerId, ui
 	{
 		return;
 	}
+	const bool bButton = GCadenceInputResimOnLatePress != 0 && Action != nullptr && Action->ValueType == EInputActionValueType::Boolean;
+	/** A button's start is judged in every frame the forward pass ran: a frame an earlier mispredict forgot is judged against what the ring resolved for it. */
+	const bool bChecksStart = bButton && EnumHasAnyFlags(Entry.TriggerEventMask, ETriggerEvent::Started);
 
 	/** Only a frame the forward pass already passed can have been mispredicted; the redundant window re-sends matching frames every packet. */
 	FCadenceInputEntry Predicted;
@@ -4737,7 +4751,7 @@ void UCadenceInputSubsystem::CheckRemoteInputMispredict(int32 SourcePlayerId, ui
 		/** A replay re-derives its frames from the ring and records no prediction, so for a frame the forward pass has passed what the ring resolved before this entry stood in for one. */
 		const FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
 		const uint64 LastForward = SourceBuffer ? SourceBuffer->LastForwardRingFrame : TNumericLimits<uint64>::Max();
-		if (!bResolveUnpredicted || LastForward == TNumericLimits<uint64>::Max() || ServerFrame > LastForward)
+		if (!(bResolveUnpredicted || bChecksStart) || LastForward == TNumericLimits<uint64>::Max() || ServerFrame > LastForward)
 		{
 			return;
 		}
@@ -4754,17 +4768,32 @@ void UCadenceInputSubsystem::CheckRemoteInputMispredict(int32 SourcePlayerId, ui
 	/** A release or cancel the forward pass never fired is a mispredict even at the same level: a same-step tap folds it into the level, and edge handlers only ever see it in a replay. */
 	const ETriggerEvent EndEdges = ETriggerEvent::Completed | ETriggerEvent::Canceled;
 	const bool bUnfiredEndEdge = EnumHasAnyFlags(Entry.TriggerEventMask & ~Predicted.TriggerEventMask, EndEdges);
-	if (bSameLevel && !bUnfiredEndEdge)
+	/** A button's start in a frame the forward pass raised no start in is one too: only a resim raises it at its own frame, where the states captured since can hold what it did; a resim gives an axis without a level no value, so its start stays carried. */
+	const bool bUnfiredStart = bChecksStart && !EnumHasAnyFlags(Predicted.TriggerEventMask, ETriggerEvent::Started);
+	if (bSameLevel && !bUnfiredEndEdge && !bUnfiredStart)
 	{
 		return;
 	}
 
-	/** Forget this frame and every later prediction: the resim re-derives them from the ring, and their real entries must not queue it again. */
-	for (FFrameEntry& Slot : Ring->AppliedSlots)
+	const bool bOnlyStartMissing = bSameLevel && !bUnfiredEndEdge;
+	if (bOnlyStartMissing)
 	{
-		if (Slot.Frame != TNumericLimits<uint64>::Max() && Slot.Frame >= ServerFrame)
+		/** Only the start was missing: the frame's record takes it and the later records stand, so a repeat of it queues nothing more and a level that arrives later for the frame is judged as before. */
+		FFrameEntry& Record = Ring->AppliedSlots[ServerFrame % Ring->AppliedSlots.Num()];
+		if (Record.Frame == ServerFrame)
 		{
-			Slot.Frame = TNumericLimits<uint64>::Max();
+			Record.Entry.TriggerEventMask |= ETriggerEvent::Started;
+		}
+	}
+	else
+	{
+		/** Forget this frame and every later prediction: the resim re-derives them from the ring, and their real entries must not queue it again. */
+		for (FFrameEntry& Slot : Ring->AppliedSlots)
+		{
+			if (Slot.Frame != TNumericLimits<uint64>::Max() && Slot.Frame >= ServerFrame)
+			{
+				Slot.Frame = TNumericLimits<uint64>::Max();
+			}
 		}
 	}
 
@@ -4772,7 +4801,24 @@ void UCadenceInputSubsystem::CheckRemoteInputMispredict(int32 SourcePlayerId, ui
 	uint64 LocalFrame = 0;
 	UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World);
 	const AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
-	if (!MapServerToLocalFrame(ServerFrame, LocalFrame) || StateCache == nullptr || GameState == nullptr)
+	bool bMapped = MapServerToLocalFrame(ServerFrame, LocalFrame);
+	/** A button's events are instants, which a resim raises only from a frame that begins at or before them: the step's first frame can begin past the entry's first one. */
+	if (bButton && StateCache != nullptr && CadenceIsSubStepInputEnabled() && UCadenceSubsystem::IsVariableFrame(World))
+	{
+		const float Fraction = Entry.SubStepParts.IsEmpty() ? Entry.SubStepFraction : Entry.SubStepParts[0].Fraction;
+		uint64 InstantFrame = 0;
+		if (StateCache->MapServerFrameToLocal(UCadenceSubsystem::EncodeStamp(static_cast<int64>(ServerFrame), static_cast<double>(Fraction)), InstantFrame, /*bAtOrBefore*/ true))
+		{
+			LocalFrame = bMapped ? FMath::Min(LocalFrame, InstantFrame) : InstantFrame;
+			bMapped = true;
+		}
+		else if (bOnlyStartMissing)
+		{
+			/** No frame at or before the start is held, so no resim can raise it: it is carried. */
+			bMapped = false;
+		}
+	}
+	if (!bMapped || StateCache == nullptr || GameState == nullptr)
 	{
 		return;
 	}

@@ -70,6 +70,8 @@ struct FCadenceTestPawnParams
 	bool bPushOnlyWhileMoving = false;
 	/** Server: whether the pawn ignores the input it receives, so the owner predicts a move the server never makes. */
 	bool bServerIgnoresInput = false;
+	/** How far along X each Started of the button moves the pawn, so the number of starts is in the state a rewind restores; zero leaves the button a count only. */
+	double ButtonStartStep = 0.0;
 };
 
 /** One link of ACadenceTestPawn's chain: a position another object's tick moves, tracked and corrected as a source of its own. */

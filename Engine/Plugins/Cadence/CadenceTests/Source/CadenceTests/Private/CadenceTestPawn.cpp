@@ -505,6 +505,10 @@ void ACadenceTestPawn::HandleButton(const FInputActionInstance& Instance)
 void ACadenceTestPawn::HandleButtonStarted(const FInputActionInstance& Instance)
 {
 	++NumButtonStarts;
+	if (Params.ButtonStartStep != 0.0)
+	{
+		SetActorLocation(GetActorLocation() + FVector(Params.ButtonStartStep, 0.0, 0.0));
+	}
 }
 
 void ACadenceTestPawn::HandleButtonCompleted(const FInputActionInstance& Instance)

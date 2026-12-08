@@ -820,6 +820,15 @@ namespace
 		TEXT("world delta, which dilation leaves alone, so a client's state drifts from its stamp while its clock is dilated."),
 		ECVF_Default);
 
+	int32 GSubStepDrainToStamp = 1;
+	FAutoConsoleVariableRef CVarSubStepDrainToStamp(
+		TEXT("cadence.VariableFrame.SubStepDrainToStamp"),
+		GSubStepDrainToStamp,
+		TEXT("Server, sub-step input. 1 (default): a frame raises the input stamped before the stamp its state will carry, so a client that fires\n")
+		TEXT("input from a restored state's stamp on raises none the state already holds. 0: the frame raises input up to its end before that end\n")
+		TEXT("is rounded down to a stamp, as before, so input in the stamp's last 1/256 step is in the state and is fired again on top of it."),
+		ECVF_Default);
+
 	int32 GCadenceGTResimDebugLog = 0;
 	FAutoConsoleVariableRef CVarCadenceGTResimDebugLog(
 		TEXT("cadence.GTResim.Debug.Log"),
@@ -2114,6 +2123,7 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 				const bool bSubStep = CadenceIsSubStepInputEnabled() && StepSeconds > 0.0;
 				int64 EndStep = UpcomingStep;
 				double EndFraction = UpcomingFraction;
+				int64 LastStepReached = UpcomingStep;
 				if (bSubStep)
 				{
 					/** Under the dispatch cap the later steps do not run this frame: their input waits for the frame that runs them, and a frame whose steps were all dropped ends where it started. */
@@ -2122,8 +2132,16 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 					const double EndWhole = FMath::FloorToDouble(EndPosition);
 					EndStep = UpcomingStep + static_cast<int64>(EndWhole);
 					EndFraction = EndPosition - EndWhole;
+					LastStepReached = EndStep;
+					/** A client fires input from a restored state's stamp on, so the frame drains to the stamp its state will carry: the end the clock's own carry gives, rounded down, which also names the steps this tick dispatches and makes the frames tile. */
+					const int64 EndStamp = (GSubStepDrainToStamp != 0) ? PredictForwardFrameEndStamp(DispatchedSteps, CarrySeconds, StepSeconds, FrameDeltaForPhysics, StepCap) : static_cast<int64>(INDEX_NONE);
+					if (EndStamp != INDEX_NONE)
+					{
+						DecodeStamp(EndStamp, EndStep, EndFraction);
+					}
 				}
-				const int64 LastStepToApply = bSubStep ? EndStep : UpcomingStep;
+				/** A step with nothing due before the frame's end is applied no sooner than the frame reaches it from its stamped start. */
+				const int64 LastStepToApply = !bSubStep ? UpcomingStep : (EndFraction > 0.0) ? EndStep : FMath::Min(EndStep, LastStepReached);
 				for (int64 Step = LastServerInputStep + 1; Step <= LastStepToApply; ++Step)
 				{
 					InputBuffer->FireServerInputForFrame(static_cast<uint64>(Step));
