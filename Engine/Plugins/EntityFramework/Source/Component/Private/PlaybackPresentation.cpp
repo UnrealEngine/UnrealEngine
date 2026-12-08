@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "EntityReplicationUtil.h"
 #include "GameFramework/GameStateBase.h"
+#include "HAL/IConsoleManager.h"
 #include "IVersePredictsModule.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -28,6 +29,14 @@ namespace UE::SceneGraphPlayback
 	namespace Private
 	{
 		static const FAnsiString LastPlayTimeField("LastPlayServerTimeInternal");
+
+		static bool bReplayEndedOneShotsAtFirstSight = false;
+		static FAutoConsoleVariableRef CVarReplayEndedOneShotsAtFirstSight(
+			TEXT("SceneGraph.Predicts.ReplayEndedOneShotsAtFirstSight"),
+			bReplayEndedOneShotsAtFirstSight,
+			TEXT("If true, predicted playback (Cadence) plays a one-shot particle_system_component or sound_component the server has played again from the start when it enters the scene, however long ago it played, as the path without predicted playback does: ")
+			TEXT("only where the component presents (not on a dedicated server), including on clients whose <predicts> circuit breaker tripped."),
+			ECVF_Default);
 
 		struct FWorldPlayback
 		{
@@ -344,6 +353,18 @@ namespace UE::SceneGraphPlayback
 		return bIsParticle
 			? static_cast<const verse::particle_system_component*>(Live)->IsPlaybackLooping()
 			: static_cast<const verse::sound_component*>(Live)->LoopsInternal.Get();
+	}
+
+	bool FPredictedPlayback::ReplaysAsWithoutPrediction() const
+	{
+		if (!Private::bReplayEndedOneShotsAtFirstSight)
+		{
+			return false;
+		}
+		const verse::component* Live = Component.Get();
+		return bIsParticle
+			? static_cast<const verse::particle_system_component*>(Live)->GetProxyNiagaraComponent() != nullptr
+			: static_cast<const verse::sound_component*>(Live)->Presentation != verse::sound_component::EPresentation::None;
 	}
 
 	double FPredictedPlayback::GetLastPlayServerTime() const
@@ -925,6 +946,10 @@ namespace UE::SceneGraphPlayback
 		{
 			return false;
 		}
+		if (ReplaysAsWithoutPrediction())
+		{
+			return true;
+		}
 
 		const double Duration = bIsParticle
 			? static_cast<verse::particle_system_component*>(Component.Get())->EstimateOneShotDuration()
@@ -1028,7 +1053,7 @@ namespace UE::SceneGraphPlayback
 			bAwaitingFirstValues = false;
 			FirstServerPlayback.Reset();
 			bPresentedPlaying = bShouldPlay;
-			if (bShouldPlay && bLoop)
+			if (bShouldPlay && (bLoop || ReplaysAsWithoutPrediction()))
 			{
 				EmitStart(World);
 			}

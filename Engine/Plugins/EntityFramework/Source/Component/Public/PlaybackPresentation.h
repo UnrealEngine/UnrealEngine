@@ -132,6 +132,8 @@ namespace UE::SceneGraphPlayback
 		bool IsOwnerEnabled() const;
 		bool IsOwnerLoop() const;
 		bool PresentsAsLoop() const;
+		/** Whether SceneGraph.Predicts.ReplayEndedOneShotsAtFirstSight applies: the cvar is on and the owner presents, as the path without predicted playback replays only where it presents. */
+		bool ReplaysAsWithoutPrediction() const;
 		double GetLastPlayServerTime() const;
 		void SetLastPlayServerTime(double ServerTime);
 		void PresentDecision(EPlaybackDecision Decision);
