@@ -51,14 +51,11 @@ static const FQueryRegistrar GDesugarQueriesRegistrar(&RegisterDesugarQueries);
 
 const VerseInc::CExpressionBase* SAstNodeRef::Get() const
 {
-	if (IsNull())
+	if (_Snippet.IsNullOrEmpty())
 	{
 		return nullptr;
 	}
-
-	const FDesugaredSnippet* Desugared = _Snippet.Get();
-	check(Desugared != nullptr);
-	return Desugared->Ast.FindNode(_Id);
+	return _Snippet.Get()->Ast.FindNode(_Id);
 }
 
 SAstNodeRef MakeAstNodeRef(const SAstNodeRef& Ancestor, const VerseInc::CExpressionBase& Node)
@@ -215,7 +212,7 @@ void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FDesugaredProject
 	{
 		FPackageVertex& Vertex = Vertices.AddDefaulted_GetRef();
 		Vertex.Settings = Package.Settings.Get();
-		const TQueryHandle<FPackageDialect>& Dialect = BuildDialectHandle.Identity.IsZero() ? Package.Dialect : BuildDialectHandle;
+		const TQueryHandle<FPackageDialect>& Dialect = BuildDialect == VerseLegacy::EVerseDialect::BPVerse ? BuildDialectHandle : Package.Dialect;
 		Vertex.Package.Package = Context.Execute(DesugarPackageQuery, Package.Settings, Package.Files, Dialect, UploadedAtFNVersion, FilterSettings);
 	}
 

@@ -49,7 +49,7 @@ static uLang::CUTF8String GetParentPath(const uLang::CUTF8String& Path)
 
 static bool HasAnything(const FModuleMember& Member)
 {
-	return Member.Declarations.Num() > 0 || Member.bSubmodule || !Member.BuiltIn.Identity.IsZero();
+	return Member.Declarations.Num() > 0 || Member.bSubmodule || !Member.BuiltIn.IsNullOrEmpty();
 }
 
 void LookupNameQuery(IQueryContext& Context, TOutputHandle<FNameLookup> OutHandle, TQueryHandle<FDesugaredProject> Project, TQueryHandle<FModuleParts> Scope, uLang::CUTF8String Name)
@@ -110,7 +110,7 @@ void ResolveIdentifierQuery(IQueryContext& Context, TOutputHandle<FResolvedIdent
 			Result.Kind = EResolvedKind::Declaration;
 			Result.Declaration = Declaration;
 		}
-		if (!Member.BuiltIn.Identity.IsZero())
+		if (!Member.BuiltIn.IsNullOrEmpty())
 		{
 			++NumDefinitions;
 			Result.Kind = EResolvedKind::BuiltIn;

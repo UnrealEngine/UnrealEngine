@@ -19,7 +19,7 @@ public:
 
 	virtual IQuerySession& GetSession() override;
 
-	virtual void NotifyHandleOpened(const FIoHash& Identity, const FDataItemType* ReaderType) override;
+	virtual void NotifyHandleOpened(const FIoHash& Identity, const FDataItemType* ReaderType, bool bReadsContent) override;
 
 	virtual void FinalizeHandle(const FIoHash& Identity, void* Object, const FDataItemType* Type) override;
 	virtual void FinalizeHandleBytes(const FIoHash& Identity, TArray64<uint8>&& Bytes) override;

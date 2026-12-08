@@ -391,7 +391,7 @@ void ModuleMembersQuery(IQueryContext& Context, TOutputHandle<FModuleMembers> Ou
 	FModuleMembers Result;
 	for (const FModulePart& Part : Parts->Parts)
 	{
-		if (Part.Module.Identity.IsZero())
+		if (Part.Module.IsNullOrEmpty())
 		{
 			continue;
 		}

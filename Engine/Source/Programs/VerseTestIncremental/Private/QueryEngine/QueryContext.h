@@ -59,8 +59,11 @@ public:
 
 	virtual IQuerySession& GetSession() = 0;
 
-	/** The query read the handle, which is finalized. ReaderType is the type it read the value as, null if it did not read a typed value. */
-	virtual void NotifyHandleOpened(const FIoHash& Identity, const FDataItemType* ReaderType) = 0;
+	/**
+	 * The query read the handle, which is finalized. ReaderType is the type it read the value as, null if it did not read a typed value.
+	 * bReadsContent is false if it only asked whether the handle is empty: it then depends on that alone.
+	 */
+	virtual void NotifyHandleOpened(const FIoHash& Identity, const FDataItemType* ReaderType, bool bReadsContent) = 0;
 
 	/** See IQuerySession::FinalizeDataItem. */
 	virtual void FinalizeHandle(const FIoHash& Identity, void* Object, const FDataItemType* Type) = 0;

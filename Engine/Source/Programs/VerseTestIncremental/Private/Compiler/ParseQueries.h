@@ -37,8 +37,6 @@ struct SVstNodeRef
 	TQueryHandle<FParsedSnippet> _Snippet;
 	uint32 _Index = 0;
 
-	bool IsNull() const { return _Snippet.Identity.IsZero(); }
-
 	// Opens _Snippet. Null for a null ref.
 	const VerseLegacy::Verse::Vst::Node* Get() const;
 };

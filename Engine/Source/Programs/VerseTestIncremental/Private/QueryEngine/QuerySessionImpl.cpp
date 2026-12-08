@@ -598,7 +598,9 @@ void FQuerySession::AdvanceSuspectChecks()
 					bWaiting = true;
 					break;
 				}
-				if (Handle.ContentHash != Opened.ContentHash)
+				const bool bContentChanged = Opened.bDependsOnContent && Handle.ContentHash != Opened.ContentHash;
+				const bool bEmptinessChanged = Opened.bDependsOnEmptiness && Handle.ContentHash.IsZero() != Opened.ContentHash.IsZero();
+				if (bContentChanged || bEmptinessChanged)
 				{
 					bChanged = true;
 					break;

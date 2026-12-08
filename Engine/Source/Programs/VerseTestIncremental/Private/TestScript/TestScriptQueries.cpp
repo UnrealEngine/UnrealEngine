@@ -460,7 +460,7 @@ void TestScriptQuery(IQueryContext& Context, TOutputHandle<FTestScriptResult> Ou
 				Assert.bPassed = Printed == Expected;
 			}
 		}
-		else if (MacroName == "assert_semantic_error" && !Environment.Identity.IsZero())
+		else if (MacroName == "assert_semantic_error" && !Environment.IsNullOrEmpty())
 		{
 			FExpectedCodes Expected;
 			if (MacroNode.GetChildCount() == 3

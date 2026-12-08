@@ -60,16 +60,26 @@ IQuerySession& FQueryContext::GetSession()
 	return Session;
 }
 
-void FQueryContext::NotifyHandleOpened(const FIoHash& Identity, const FDataItemType* ReaderType)
+void FQueryContext::NotifyHandleOpened(const FIoHash& Identity, const FDataItemType* ReaderType, bool bReadsContent)
 {
 	if (ReaderType != nullptr)
 	{
 		OpenedTypes.AddUnique(ReaderType);
 	}
 
-	if (!OpenedHandles.ContainsByPredicate([&Identity](const FOpenedHandle& Opened) { return Opened.Identity == Identity; }))
+	FOpenedHandle* Opened = OpenedHandles.FindByPredicate([&Identity](const FOpenedHandle& Opened) { return Opened.Identity == Identity; });
+	if (Opened == nullptr)
 	{
-		OpenedHandles.Add(FOpenedHandle{Identity, Session.GetDataItemContentHash(Identity)});
+		Opened = &OpenedHandles.Add_GetRef(FOpenedHandle{Identity, Session.GetDataItemContentHash(Identity)});
+	}
+	
+	if (bReadsContent)
+	{
+		Opened->bDependsOnContent = true;
+	}
+	else
+	{
+		Opened->bDependsOnEmptiness = true;
 	}
 }
 

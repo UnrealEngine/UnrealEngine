@@ -36,14 +36,11 @@ bool FParsedSnippet::HasErrors() const
 
 const VerseLegacy::Verse::Vst::Node* SVstNodeRef::Get() const
 {
-	if (IsNull())
+	if (_Snippet.IsNullOrEmpty())
 	{
 		return nullptr;
 	}
-
-	const FParsedSnippet* Parsed = _Snippet.Get();
-	check(Parsed != nullptr);
-	return Parsed->Vst._Nodes[static_cast<int32>(_Index)];
+	return _Snippet.Get()->Vst._Nodes[static_cast<int32>(_Index)];
 }
 
 // As CToolchain::FillInVst reports a snippet that has no text

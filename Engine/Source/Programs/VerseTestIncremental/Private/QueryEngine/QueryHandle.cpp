@@ -30,7 +30,7 @@ FIoHash MakeMetadataIdentity(const FIoHash& HandleIdentity)
 }
 
 // Suspends the calling query until the handle is finalized, through any forwards.
-static void WaitUntilFinalized(const TQueryHandleUntyped& Handle, const FDataItemType* ReaderType = nullptr)
+static void WaitUntilFinalized(const TQueryHandleUntyped& Handle, bool bReadsContent, const FDataItemType* ReaderType = nullptr)
 {
 	check(!Handle.Identity.IsZero());
 	check(GCurrentQuerySession != nullptr);
@@ -58,7 +58,7 @@ static void WaitUntilFinalized(const TQueryHandleUntyped& Handle, const FDataIte
 		// Every handle in the chain is a dependency: a change to any of them changes what was read.
 		for (FIoHash Link = Handle.Identity; !Link.IsZero(); Link = GCurrentQuerySession->GetDataItemForward(Link))
 		{
-			GCurrentQueryContext->NotifyHandleOpened(Link, ReaderType);
+			GCurrentQueryContext->NotifyHandleOpened(Link, ReaderType, bReadsContent);
 		}
 	}
 }
@@ -70,25 +70,30 @@ const void* TQueryHandleUntyped::GetUntyped(const FDataItemType* ReaderType) con
 		return nullptr;
 	}
 
-	WaitUntilFinalized(*this, ReaderType);
+	WaitUntilFinalized(*this, true, ReaderType);
 	return GCurrentQuerySession->GetDataItem(Identity);
 }
 
 bool TQueryHandleUntyped::IsEmpty() const
 {
-	WaitUntilFinalized(*this);
+	WaitUntilFinalized(*this, false);
 	return GCurrentQuerySession->IsDataItemEmpty(Identity);
+}
+
+bool TQueryHandleUntyped::IsNullOrEmpty() const
+{
+	return Identity.IsZero() || IsEmpty();
 }
 
 FMemoryView TQueryHandleUntyped::GetBytes() const
 {
-	WaitUntilFinalized(*this);
+	WaitUntilFinalized(*this, true);
 	return GCurrentQuerySession->GetDataItemBytes(Identity);
 }
 
 FIoHash TQueryHandleUntyped::GetContentHash() const
 {
-	WaitUntilFinalized(*this);
+	WaitUntilFinalized(*this, true);
 	return GCurrentQuerySession->GetDataItemContentHash(Identity);
 }
 

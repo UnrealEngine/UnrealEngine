@@ -59,7 +59,7 @@ static FModuleParts& FindOrAddModule(TArray<FModuleParts>& Modules, const uLang:
 static void AddModuleTree(TArray<FModuleParts>& Modules, const uLang::CUTF8String& Path, const TQueryHandle<FDesugaredPackage>& Package, const TQueryHandle<FDesugaredModule>& ModuleHandle)
 {
 	FindOrAddModule(Modules, Path).Parts.Add(FModulePart{Package, ModuleHandle});
-	if (ModuleHandle.Identity.IsZero())
+	if (ModuleHandle.IsNullOrEmpty())
 	{
 		return;
 	}

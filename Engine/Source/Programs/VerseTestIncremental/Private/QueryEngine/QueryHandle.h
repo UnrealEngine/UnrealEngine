@@ -51,8 +51,14 @@ public:
 	/** ReaderType is the type the caller reads the value as. */
 	const void* GetUntyped(const FDataItemType* ReaderType) const;
 
-	/** Finalized with no value. Reads the handle, like Get. */
+	/**
+	 * Finalized with no value. Not for a null handle.
+	 * Waits for the handle, like Get, but the query depends only on whether it is empty, not on its value.
+	 */
 	bool IsEmpty() const;
+
+	/** Null, or finalized with no value. As IsEmpty unless the handle is null. */
+	bool IsNullOrEmpty() const;
 
 	/** No bytes if the handle is empty. */
 	FMemoryView GetBytes() const;

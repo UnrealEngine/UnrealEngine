@@ -347,9 +347,9 @@ public:
         default: ULANG_UNREACHABLE();
         };
         Visitor.VisitImmediate("VstMappingType", VstMappingTypeString);
-        if (!_MappedVstNode.IsNull())
+        if (const auto* MappedVstNode = _MappedVstNode.Get())
         {
-            Visitor.VisitImmediate("MappedVstNode", *_MappedVstNode.Get());
+            Visitor.VisitImmediate("MappedVstNode", *MappedVstNode);
         }
     }
 

@@ -41,7 +41,7 @@ struct FQueryRequest
 {
 	FIoHash BaseIdentity; // corresponds to FQueryRegistration::BaseIdentity
 	FIoHash Identity; // Hash of the BaseIdentity and its input argument values
-	TArray<FIoHash> InputHandleDependencies; // Handles passed as direct arguments, except lazy ones. Must all be finalized before the query can start
+	TArray<FIoHash> InputHandleDependencies; // Handles passed as direct arguments, except lazy and null ones. Must all be finalized before the query can start
 	TArray64<uint8> Arguments; //The input argument data blob (TQueryArguments)
 };
 
@@ -49,6 +49,8 @@ struct FOpenedHandle
 {
 	FIoHash Identity;
 	FIoHash ContentHash;
+	bool bDependsOnEmptiness = false; // The query asked whether ContentHash is zero
+	bool bDependsOnContent = false; // The query read the value, or ContentHash itself
 };
 
 // A type the query read a handle as, and its layout at the time
@@ -268,14 +270,16 @@ protected:
 	virtual void RequeueQuery(const FIoHash& QueryIdentity) = 0;
 
 private:
-	// A handle passed directly as an argument must be filled in before the query runs, unless it is lazy.
+	// A handle passed directly as an argument must be filled in before the query runs, unless it is lazy or null.
 	template <typename TArgument>
 	static void NoteInputHandle(FQueryRequest& Query, const TArgument& Argument)
 	{
 		if constexpr (std::is_base_of_v<TQueryHandleUntyped, TArgument> && !TIsLazyQueryHandle<TArgument>)
 		{
-			check(!Argument.Identity.IsZero());
-			Query.InputHandleDependencies.Add(Argument.Identity);
+			if (!Argument.Identity.IsZero())
+			{
+				Query.InputHandleDependencies.Add(Argument.Identity);
+			}
 		}
 	}
 };

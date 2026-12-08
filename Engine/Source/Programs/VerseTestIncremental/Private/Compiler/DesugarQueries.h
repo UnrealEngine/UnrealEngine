@@ -35,8 +35,6 @@ struct SAstNodeRef
 	TQueryHandle<FDesugaredSnippet> _Snippet;
 	VerseInc::SAstNodeId _Id;
 
-	bool IsNull() const { return _Snippet.Identity.IsZero(); }
-
 	const VerseInc::CExpressionBase* Get() const;
 };
 NESS_REFLECT_STRUCT(, SAstNodeRef, void, _Snippet, _Id);

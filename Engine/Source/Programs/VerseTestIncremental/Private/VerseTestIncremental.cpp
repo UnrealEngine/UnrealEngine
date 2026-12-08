@@ -537,7 +537,7 @@ private:
 		}
 
 		const uLang::CUTF8String& RootPath = Package->Get()->Settings.Get()->Settings._VersePath;
-		if (Package->Get()->RootModule.Identity.IsZero())
+		if (Package->Get()->RootModule.IsNullOrEmpty())
 		{
 			PrintSnippetDeclarations(ProjectHandle, Package->Get()->Digest, QuerySession.RequestQuery(&ModulePartsQuery, ProjectHandle, RootPath));
 		}
@@ -584,11 +584,11 @@ private:
 			{
 				UE_LOGF(LogVerseTestIncremental, Display, "      member (%s:)%s  submodule", Path.AsCString(), Member.Name.AsCString());
 			}
-			if (!Member.BuiltIn.Identity.IsZero())
+			if (!Member.BuiltIn.IsNullOrEmpty())
 			{
 				const FBuiltInDefinition& BuiltIn = *Member.BuiltIn.Get();
 				UE_LOGF(LogVerseTestIncremental, Display, "      %ls  member %s  built-in %s", *LexToString(Member.BuiltIn.GetContentHash()).Left(8), GetQualifiedName(BuiltIn).AsCString(), ToString(BuiltIn.Kind));
-				if (!BuiltIn.AliasType.Identity.IsZero())
+				if (!BuiltIn.AliasType.IsNullOrEmpty())
 				{
 					const TQueryHandle<FType> TypeHandle = BuiltIn.AliasType;
 					UE_LOGF(LogVerseTestIncremental, Display, "        %ls  type %s", *LexToString(TypeHandle.GetContentHash()).Left(8), AsCode(*TypeHandle.Get()).AsCString());
@@ -761,7 +761,7 @@ private:
 			{
 				UE_LOGF(LogVerseTestIncremental, Display, "      %ls  lookup %s: a submodule", *Hash, Name.AsCString());
 			}
-			if (!Member.BuiltIn.Identity.IsZero())
+			if (!Member.BuiltIn.IsNullOrEmpty())
 			{
 				const FBuiltInDefinition& BuiltIn = *Member.BuiltIn.Get();
 				UE_LOGF(LogVerseTestIncremental, Display, "      %ls  lookup %s: %s  built-in %s", *Hash, Name.AsCString(), GetQualifiedName(BuiltIn).AsCString(), ToString(BuiltIn.Kind));
@@ -811,7 +811,7 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "      %ls  %s", *Hash, Text.AsCString());
 		AddSemaFact(Place, Text);
 
-		if (!Type.ValueDomain.Identity.IsZero())
+		if (!Type.ValueDomain.IsNullOrEmpty())
 		{
 			const VerseInc::CExprDefinition& Definition = static_cast<const VerseInc::CExprDefinition&>(*DeclarationHandle.Get()->Node.Get());
 			PrintTypeExpression(Type.ValueDomain, *Definition.ValueDomain().Get(), Place);
@@ -901,7 +901,7 @@ private:
 
 		// The alias, as the legacy Ast has it
 		uLang::CUTF8String Alias;
-		if (!TypeExpression.Resolved.Identity.IsZero() && TypeExpression.Resolved.Get()->Kind == EResolvedKind::BuiltIn)
+		if (!TypeExpression.Resolved.IsNullOrEmpty() && TypeExpression.Resolved.Get()->Kind == EResolvedKind::BuiltIn)
 		{
 			Alias = uLang::CUTF8String("  alias %s", GetQualifiedName(*TypeExpression.Resolved.Get()->BuiltIn.Get()).AsCString());
 		}
@@ -1007,7 +1007,7 @@ private:
 		int32 NumAsts = 0;
 		for (const TQueryHandle<FDesugaredSnippet>& SnippetHandle : Module->Snippets)
 		{
-			NumAsts += SnippetHandle.Get()->Names.Identity.IsZero() ? 0 : 1;
+			NumAsts += SnippetHandle.Get()->Names.IsNullOrEmpty() ? 0 : 1;
 		}
 
 		TAnsiStringBuilder<256> Line;
@@ -1051,7 +1051,7 @@ private:
 					VerseLegacy::ToString(Package->Dialect.Get()->Dialect), Package->EffectiveVerseVersion, Package->UploadedAtFNVersion);
 				UE_LOGF(LogVerseTestIncremental, Display, "        depends on: %s", Dependencies.Len() > 0 ? Dependencies.ToString() : "nothing");
 
-				if (!Package->Digest.Identity.IsZero())
+				if (!Package->Digest.IsNullOrEmpty())
 				{
 					UE_LOGF(LogVerseTestIncremental, Display, "        compiled from its digest");
 				}
@@ -1080,7 +1080,7 @@ private:
 	// Reports the glitches of the snippets in the module and its submodules, and counts the snippets.
 	static void ReportModule(const TQueryHandle<FDesugaredModule>& ModuleHandle, VerseLegacy::CDiagnostics& Diagnostics, int32& NumSnippets)
 	{
-		if (ModuleHandle.Identity.IsZero())
+		if (ModuleHandle.IsNullOrEmpty())
 		{
 			return;
 		}
@@ -1122,7 +1122,7 @@ private:
 					Diagnostics->AppendGlitch(MakeGlitch(Glitch));
 				}
 
-				if (!Desugared->Digest.Identity.IsZero())
+				if (!Desugared->Digest.IsNullOrEmpty())
 				{
 					ReportSnippet(Desugared->Digest, *Diagnostics, Record.NumSnippets);
 				}
