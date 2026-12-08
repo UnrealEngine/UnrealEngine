@@ -260,6 +260,15 @@ void FLandscapeModule::StartupModule()
 		&WorldDuplicateEventFunction
 	);
 
+	// A module started on demand, such as by a loading level's first landscape, missed the creation of existing worlds
+	// Gathered first: adding the data creates objects, which the class iteration forbids
+	TArray<UObject*> ExistingWorlds;
+	GetObjectsOfClass(UWorld::StaticClass(), ExistingWorlds);
+	for (UObject* ExistingWorld : ExistingWorlds)
+	{
+		AddPerWorldLandscapeData(CastChecked<UWorld>(ExistingWorld));
+	}
+
 	// A module loaded after the engine initialized, such as on demand, has missed the broadcast
 	if (GEngine && GEngine->IsInitialized())
 	{
