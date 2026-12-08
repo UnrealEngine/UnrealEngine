@@ -20,6 +20,7 @@ public class UAFLayeringTests : TestModuleRules
 				"UAFLayering",
 				"UAF",
 				"UAFAnimGraph",
+				"UAFAnimNode",
 				"UAFTestData"
 			}			
 		);

@@ -8,6 +8,10 @@
 #include "UAFLayerStack_EditorData.h"
 #include "Widgets/Views/SListView.h"
 
+class IAssetReferenceFilter;
+class IDetailTreeNode;
+class IPropertyRowGenerator;
+class SVerticalBox;
 class UUAFLayer;
 class FUICommandList;
 class UUAFLayerStack;
@@ -29,6 +33,21 @@ public:
 	const UScriptStruct* BaseStruct = nullptr;
 	
 	bool bIsBaseLayer = false;
+
+	virtual bool IsStructAllowed(const FStructViewerInitializationOptions&, const UScriptStruct* InStruct, TSharedRef<FStructViewerFilterFuncs>) override;
+
+	virtual bool IsUnloadedStructAllowed(const FStructViewerInitializationOptions&, const FSoftObjectPath&, TSharedRef<FStructViewerFilterFuncs>) override
+	{
+		return false;
+	}
+};
+
+// Struct-viewer filter for stack modifiers.
+// Offers the child structs of FUAFModifierAnimNodeDesc that are not hidden or deprecated, and that pass AssetReferenceFilter when it is set.
+class FStackModifierStructFilter : public IStructViewerFilter
+{
+public:
+	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter;
 
 	virtual bool IsStructAllowed(const FStructViewerInitializationOptions&, const UScriptStruct* InStruct, TSharedRef<FStructViewerFilterFuncs>) override;
 
@@ -91,10 +110,32 @@ private:
 	// Builds the add layer button. Used both by the asset drop zone row and at the bottom of the stack while the list is scrolling.
 	static TSharedRef<SWidget> CreateAddLayerButton(UUAFLayerStack_EditorData* EditorData);
 
+	// Builds the Stack Modifiers bar and its collapsible list.
+	TSharedRef<SWidget> CreateStackModifiersSection();
+	TSharedRef<SWidget> CreateAddStackModifierMenu();
+	void OnStackModifierStructPicked(const UScriptStruct* PickedStruct);
+	void RebuildStackModifiersList();
+	TSharedRef<SWidget> BuildStackModifierPropertyRows(int32 ModifierIndex) const;
+
+	// Swaps the expanded state of the stack modifier rows at IndexA and IndexB, so a moved row keeps its state.
+	void SwapStackModifierExpansion(int32 IndexA, int32 IndexB);
+
+	// Adds a name and value row to TargetBox for each property under Nodes, depth first.
+	// Skips the property named InputPropertyName among Nodes, because the layer stack output feeds it.
+	// Struct members below Nodes are not skipped.
+	static void CollectChildPropertyRows(const TArray<TSharedRef<IDetailTreeNode>>& Nodes, FName InputPropertyName, const TSharedRef<SVerticalBox>& TargetBox, int32 IndentLevel);
+
 private:
 	TSharedPtr<SListView<TSharedPtr<FLayerStackListItem>>> LayerListView = nullptr;
 	TArray<TSharedPtr<FLayerStackListItem>> CachedListItems;
 	TSharedPtr<FLayerStackListItem> AssetDropZoneItem;
+
+	// Stack Modifiers UI state.
+	bool bStackModifiersExpanded = false;
+	TSet<int32> ExpandedStackModifierIndices;
+	TSharedPtr<IPropertyRowGenerator> StackModifiersRowGenerator;
+	TSharedPtr<SVerticalBox> StackModifiersSection;
+	TSharedPtr<SVerticalBox> StackModifiersListBox;
 
 	TSharedPtr<FUICommandList> CommandList = nullptr;
 	TWeakObjectPtr<UUAFLayerStack> LayerStack = nullptr;

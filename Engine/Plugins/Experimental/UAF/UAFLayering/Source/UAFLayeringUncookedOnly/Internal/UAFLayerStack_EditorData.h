@@ -5,6 +5,8 @@
 #include "EditorUndoClient.h"
 #include "LayeringUncookedOnlyTypes.h"
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAFLayerStack_EditorData.generated.h"
 
 class UUAFLayer;
@@ -117,6 +119,33 @@ public:
 	// sets the given layer's blend provider to NewType (must be child of FUAFLayerBlendProviderBase).
 	void SetLayerBlendProviderType(const TNonNullPtr<UUAFLayer> Layer, const TNonNullPtr<const UScriptStruct> NewType);
 
+	/** Returns the modifiers that wrap the whole layer stack output pose, in the order they wrap it. */
+	const TArray<TInstancedStruct<UE::UAF::FUAFModifierAnimNodeDesc>>& GetStackModifiers() const
+	{
+		return StackModifiers;
+	}
+
+	/**
+	 * Adds a stack modifier of type ModifierStruct on top of the existing ones, as one undo step.
+	 * Returns the index of the new modifier.
+	 * Returns INDEX_NONE and changes nothing when ModifierStruct is not a child of FUAFModifierAnimNodeDesc, or is FUAFModifierAnimNodeDesc itself.
+	 */
+	UE_API int32 AddStackModifier(const TNonNullPtr<const UScriptStruct> ModifierStruct);
+
+	/** Removes the stack modifier at Index, as one undo step. Does nothing when Index is out of range. */
+	UE_API void RemoveStackModifier(int32 Index);
+
+	/** Swaps the stack modifier at Index with the one before it, as one undo step. Does nothing for the first modifier or an out of range Index. */
+	UE_API void MoveStackModifierUp(int32 Index);
+
+	/** Swaps the stack modifier at Index with the one after it, as one undo step. Does nothing for the last modifier or an out of range Index. */
+	UE_API void MoveStackModifierDown(int32 Index);
+
+	static FName GetStackModifiersPropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UUAFLayerStack_EditorData, StackModifiers);
+	}
+
 	UE_API bool ShouldCreateAnimNodeData() const;
 	UE_API bool ShouldCreateTraitData() const;
 	UE_API UE::UAF::Layering::ELayerDataGenerationMode GetGenerationMode() const;
@@ -130,10 +159,12 @@ protected:
 	UE_API virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) override;
 	UE_API virtual void ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const override;
 	UE_API virtual bool MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo) override;
+	UE_API virtual bool MutateOutputBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableOutputBase*)> InMutate, bool bSetupUndoRedo) override;
 	virtual void OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext) override;
 	// End UUAFAnimGraph_EditorData interface
 	
 	// Begin UObject interface
+	UE_API virtual void PostLoad() override;
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	// End UObject interface
 
@@ -145,7 +176,10 @@ private:
 	void NotifyLayerLayoutChanged() const;
 	
 	void OnLayerAdded(const TNonNullPtr<UUAFLayer> NewLayer);
-	
+
+	// Returns true when InPropertyPath, as a binding site reports it, points into StackModifiers.
+	static bool IsStackModifierPropertyPath(const FString& InPropertyPath);
+
 	void GenerateTraitBasedGraph(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext, TNotNull<UUAFLayerStack*> LayerStack);
 	void GenerateAnimNodeData(const FRigVMCompileSettings& InSettings, TNotNull<UUAFLayerStack*> LayerStack);
 	
@@ -169,6 +203,11 @@ private:
 
 	UPROPERTY(Instanced, EditAnywhere, Category = "LayerStack")
 	TArray<TObjectPtr<UUAFLayer>> Layers;
+
+	// Modifiers applied to the final combined pose of the whole layer stack.
+	// Index 0 wraps the layer stack output, and each later index wraps the one before it.
+	UPROPERTY(EditAnywhere, Category = "LayerStack", meta = (ExcludeBaseStruct))
+	TArray<TInstancedStruct<UE::UAF::FUAFModifierAnimNodeDesc>> StackModifiers;
 	
 	friend class UUAFLayerStackFactory;
 	friend class UUAFLayer;

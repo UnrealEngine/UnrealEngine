@@ -22,6 +22,7 @@
 #include "Layers/UAFLayerDefaultBlendProvider.h"
 #include "Workspace/UAFLayerStackWorkspaceAssetUserData.h"
 #include "AnimNodes/UAFLayerStackAnimNode.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescUpgrade.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
 #include "UAFCompilationScope.h"
 
@@ -72,6 +73,14 @@ void UUAFLayerStack_EditorData::PostRedo(bool bSuccess)
 	PostUndo(bSuccess);
 }
 
+void UUAFLayerStack_EditorData::PostLoad()
+{
+	Super::PostLoad();
+
+	// StackModifiers is a UPROPERTY of a UObject, so PostLoad covers loading for this container.
+	UE::UAF::UpgradeModifierList(StackModifiers);
+}
+
 void UUAFLayerStack_EditorData::GenerateTraitBasedGraph(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext, TNotNull<UUAFLayerStack*> LayerStack)
 {
 	CreatedGraph = nullptr;
@@ -79,6 +88,12 @@ void UUAFLayerStack_EditorData::GenerateTraitBasedGraph(const FRigVMCompileSetti
 	if (!ShouldCreateTraitData())
 	{
 		return;
+	}
+
+	// In TraitAndAnimNode mode the AnimNode data applies the stack modifiers, so only TraitOnly loses them.
+	if (!StackModifiers.IsEmpty() && !ShouldCreateAnimNodeData())
+	{
+		InSettings.ReportWarning(TEXT("Stack modifiers are only supported for AnimNode data and will not be applied to the trait-based graph."));
 	}
 	
 	// Create procedural RigVM Graph to host our layer content and blend logic 
@@ -183,6 +198,8 @@ void UUAFLayerStack_EditorData::GenerateAnimNodeData(const FRigVMCompileSettings
 			LayerStack->AnimNodeLayerConfig.LayerNodeDescs.Add(MoveTemp(LayerDesc));
 		}
 	}
+
+	LayerStack->AnimNodeLayerConfig.BuildStackModifiers(StackModifiers);
 }
 
 void UUAFLayerStack_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettings)
@@ -206,6 +223,48 @@ void UUAFLayerStack_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSetti
 			}
 		}
 	}
+
+	// Refresh only the stack modifiers, because a walk of this whole object would also reach the descs of its base class.
+	TArray<FName> DroppedBindings;
+	bool bModifiedStackModifiers = false;
+	for (TInstancedStruct<UE::UAF::FUAFModifierAnimNodeDesc>& StackModifier : StackModifiers)
+	{
+		if (!StackModifier.IsValid())
+		{
+			continue;
+		}
+
+		// Refresh a copy, so Modify runs before this object changes.
+		TInstancedStruct<UE::UAF::FUAFModifierAnimNodeDesc> RefreshedModifier = StackModifier;
+		if (UE::UAF::RefreshParameterBindingsForCompile(RefreshedModifier.GetMutable(), &DroppedBindings))
+		{
+			if (!bModifiedStackModifiers)
+			{
+				Modify();
+				bModifiedStackModifiers = true;
+			}
+			StackModifier = MoveTemp(RefreshedModifier);
+		}
+	}
+
+	for (const FName DroppedBinding : DroppedBindings)
+	{
+		const FText Message = FText::Format(LOCTEXT("DroppedStackModifierParameterBinding", "@@ lost its stack modifier binding for parameter '{0}', because the parameter changed on the referenced asset."), FText::FromName(DroppedBinding));
+		Log.Warning(*Message.ToString(), this);
+	}
+}
+
+bool UUAFLayerStack_EditorData::IsStackModifierPropertyPath(const FString& InPropertyPath)
+{
+	static const FString StackModifiersPropertyString = GET_MEMBER_NAME_STRING_CHECKED(UUAFLayerStack_EditorData, StackModifiers);
+	if (!InPropertyPath.StartsWith(StackModifiersPropertyString, ESearchCase::CaseSensitive))
+	{
+		return false;
+	}
+
+	// The match must end at the property name, so a longer name that starts with it does not count.
+	const int32 NameLength = StackModifiersPropertyString.Len();
+	return InPropertyPath.Len() == NameLength || InPropertyPath[NameLength] == TEXT('[') || InPropertyPath[NameLength] == TEXT('.');
 }
 
 void UUAFLayerStack_EditorData::ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const
@@ -220,11 +279,26 @@ void UUAFLayerStack_EditorData::ForEachBindingProperty(const UStruct* InMatchTyp
 			UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(*Layer, InMatchType, InVisitor, Layer);
 		}
 	}
+
+	if (!StackModifiers.IsEmpty())
+	{
+		// The walk starts at this object, so its sites carry the full path that MutateBindableAtSite resolves.
+		// Base class members are reported by Super, so only sites under StackModifiers pass.
+		UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(*this, InMatchType,
+			[&InVisitor](const void* NodeMemory, const UE::UAF::UncookedOnly::FUAFBindingSite& Site)
+			{
+				if (IsStackModifierPropertyPath(Site.PropertyPath))
+				{
+					InVisitor(NodeMemory, Site);
+				}
+			},
+			this);
+	}
 }
 
 bool UUAFLayerStack_EditorData::MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo)
 {
-	// Base owns RigVM-pin bindings; only non-base sites fall through to the live UUAFLayer container.
+	// Base owns RigVM-pin bindings; only non-base sites fall through to the live UUAFLayer and StackModifiers containers.
 	if (Super::MutateBindableAtSite(InSite, InMutate, bSetupUndoRedo))
 	{
 		return true;
@@ -243,8 +317,54 @@ bool UUAFLayerStack_EditorData::MutateBindableAtSite(const UE::UAF::UncookedOnly
 			return true;
 		}
 	}
+	else if (InSite.GetOwningObject() == this && IsStackModifierPropertyPath(InSite.PropertyPath))
+	{
+		if (FBindableValueBase* Bindable = UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToBindable(this, GetClass(), InSite.PropertyPath))
+		{
+			if (bSetupUndoRedo)
+			{
+				Modify();
+			}
+
+			InMutate(Bindable);
+
+			// Stack modifier bindings live in the compiled anim node data, so the stack has to recompile.
+			BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, false);
+			return true;
+		}
+	}
 
 	return false;
+}
+
+bool UUAFLayerStack_EditorData::MutateOutputBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableOutputBase*)> InMutate, bool bSetupUndoRedo)
+{
+	if (Super::MutateOutputBindableAtSite(InSite, InMutate, bSetupUndoRedo))
+	{
+		return true;
+	}
+
+	if (InSite.GetOwningObject() != this || !IsStackModifierPropertyPath(InSite.PropertyPath))
+	{
+		return false;
+	}
+
+	FBindableOutputBase* Output = UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToOutputBindable(this, GetClass(), InSite.PropertyPath);
+	if (Output == nullptr)
+	{
+		return false;
+	}
+
+	if (bSetupUndoRedo)
+	{
+		Modify();
+	}
+
+	InMutate(Output);
+
+	// Stack modifier bindings live in the compiled anim node data, so the stack has to recompile.
+	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, false);
+	return true;
 }
 
 void UUAFLayerStack_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext)
@@ -260,12 +380,20 @@ void UUAFLayerStack_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCo
 
 void UUAFLayerStack_EditorData::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
+	// A drag sends an Interactive change every tick, and each change would recompile the stack.
+	// The check runs before Super, because Super broadcasts a modification for every change.
+	const bool bStackModifiersChange = PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == GetStackModifiersPropertyName();
+	if (bStackModifiersChange && PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive)
+	{
+		return;
+	}
+
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
 	static const FString LayerPropertyString = GET_MEMBER_NAME_STRING_CHECKED(UUAFLayerStack_EditorData, Layers);
 	if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetName() == LayerPropertyString)
 	{
-		// Check if a new layer got added manually e.g. via the details panel 
+		// Check if a new layer got added manually e.g. via the details panel
 		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
 		{
 			if (PropertyChangedEvent.PropertyChain.GetTail())
@@ -284,9 +412,83 @@ void UUAFLayerStack_EditorData::PostEditChangeChainProperty(FPropertyChangedChai
 				}
 			}
 		}
-		
+
 		NotifyLayerLayoutChanged();
 	}
+	else if (bStackModifiersChange)
+	{
+		// The array and its elements share the property name, so this covers array edits and element replacements such as a new struct type.
+		// Super already broadcast the change and recompiled, so only a structural change has to rebuild the UI.
+		// An edit inside a modifier, nested arrays included, keeps the inline editor and its focus.
+		const FEditPropertyChain::TDoubleLinkedListNode* ChainTail = PropertyChangedEvent.PropertyChain.GetTail();
+		const FProperty* ChangedProperty = ChainTail != nullptr ? ChainTail->GetValue() : nullptr;
+		if (ChangedProperty != nullptr && ChangedProperty->GetFName() == GetStackModifiersPropertyName())
+		{
+			NotifyLayerLayoutChanged();
+		}
+	}
+}
+
+int32 UUAFLayerStack_EditorData::AddStackModifier(const TNonNullPtr<const UScriptStruct> ModifierStruct)
+{
+	if (!ModifierStruct->IsChildOf(UE::UAF::FUAFModifierAnimNodeDesc::StaticStruct()) || ModifierStruct == UE::UAF::FUAFModifierAnimNodeDesc::StaticStruct())
+	{
+		return INDEX_NONE;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("AddStackModifierAction", "Add Stack Modifier"));
+	Modify();
+
+	const int32 NewIndex = StackModifiers.AddDefaulted();
+	StackModifiers[NewIndex].InitializeAsScriptStruct(ModifierStruct);
+
+	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged);
+	return NewIndex;
+}
+
+void UUAFLayerStack_EditorData::RemoveStackModifier(int32 Index)
+{
+	if (!StackModifiers.IsValidIndex(Index))
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RemoveStackModifierAction", "Remove Stack Modifier"));
+	Modify();
+
+	StackModifiers.RemoveAt(Index);
+
+	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged);
+}
+
+void UUAFLayerStack_EditorData::MoveStackModifierUp(int32 Index)
+{
+	if (!StackModifiers.IsValidIndex(Index) || Index <= 0)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("MoveStackModifierUpAction", "Move Stack Modifier Up"));
+	Modify();
+
+	StackModifiers.Swap(Index, Index - 1);
+
+	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged);
+}
+
+void UUAFLayerStack_EditorData::MoveStackModifierDown(int32 Index)
+{
+	if (!StackModifiers.IsValidIndex(Index) || Index >= StackModifiers.Num() - 1)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("MoveStackModifierDownAction", "Move Stack Modifier Down"));
+	Modify();
+
+	StackModifiers.Swap(Index, Index + 1);
+
+	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged);
 }
 
 void UUAFLayerStack_EditorData::OnLayerAdded(const TNonNullPtr<UUAFLayer> NewLayer)
