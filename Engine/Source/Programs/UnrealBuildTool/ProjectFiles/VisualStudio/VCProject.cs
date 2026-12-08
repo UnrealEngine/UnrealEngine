@@ -1471,7 +1471,14 @@ namespace UnrealBuildTool
 				vcProjectFileContent.AppendLine("  <PropertyGroup>");
 				vcProjectFileContent.AppendLine("    <NMakePreprocessorDefinitions>$(NMakePreprocessorDefinitions){0}</NMakePreprocessorDefinitions>", (vcPreprocessorDefinitions.Length > 0 ? MSBuildEscaping.EscapeText(";" + vcPreprocessorDefinitions) : String.Empty));
 				// Each path ends with ';'.
-				vcProjectFileContent.AppendLine("    <UEModuleIncludePaths>{0}</UEModuleIncludePaths>", MSBuildEscaping.EscapeText(sharedIncludeSearchPaths.ToString()));
+				if (sharedIncludeSearchPaths.Length > 0)
+				{
+					vcProjectFileContent.AppendLine("    <UEModuleIncludePaths>{0}</UEModuleIncludePaths>", MSBuildEscaping.EscapeText(sharedIncludeSearchPaths.ToString()));
+				}
+				else
+				{
+					vcProjectFileContent.AppendLine("    <UEModuleIncludePaths />");
+				}
 				// NOTE: Setting the IncludePath property rather than NMakeIncludeSearchPath results in significantly less
 				// memory usage, because NMakeIncludeSearchPath metadata is duplicated to each output item. Functionality should be identical for
 				// intellisense results.
@@ -1785,17 +1792,24 @@ namespace UnrealBuildTool
 			// For Installed engine builds, include engine source in the source search paths if it exists. We never build it locally, so the debugger can't find it.
 			if (Unreal.IsEngineInstalled() && !IsStubProject)
 			{
-				vcProjectFileContent.AppendLine("  <PropertyGroup>");
-				vcProjectFileContent.Append("    <SourcePath>");
+				StringBuilder sourcePath = new();
 				foreach (string directoryName in Directory.EnumerateDirectories(Unreal.EngineSourceDirectory.FullName, "*", SearchOption.AllDirectories))
 				{
 					if (Directory.EnumerateFiles(directoryName, "*.cpp").Any())
 					{
-						vcProjectFileContent.Append(MSBuildEscaping.EscapeLiteralText(directoryName));
-						vcProjectFileContent.Append(';');
+						sourcePath.Append(MSBuildEscaping.EscapeLiteralText(directoryName));
+						sourcePath.Append(';');
 					}
 				}
-				vcProjectFileContent.AppendLine("</SourcePath>");
+				vcProjectFileContent.AppendLine("  <PropertyGroup>");
+				if (sourcePath.Length > 0)
+				{
+					vcProjectFileContent.Append("    <SourcePath>").Append(sourcePath).AppendLine("</SourcePath>");
+				}
+				else
+				{
+					vcProjectFileContent.AppendLine("    <SourcePath />");
+				}
 				vcProjectFileContent.AppendLine("  </PropertyGroup>");
 			}
 
@@ -1839,7 +1853,7 @@ namespace UnrealBuildTool
 			// Make sure CleanDependsOn is defined empty so the CppClean task isn't run when cleaning targets (use makefile instead)
 			vcProjectFileContent.AppendLine("  <PropertyGroup>");
 			vcProjectFileContent.AppendLine("    <CleanDependsOn> $(CleanDependsOn); </CleanDependsOn>");
-			vcProjectFileContent.AppendLine("    <CppCleanDependsOn></CppCleanDependsOn>");
+			vcProjectFileContent.AppendLine("    <CppCleanDependsOn />");
 			vcProjectFileContent.AppendLine("  </PropertyGroup>");
 
 			FileReference[] vsTestRunSettingsFiles = [.. ProjectTargets.Select(target => target.TargetRules?.VSTestRunSettingsFile)
