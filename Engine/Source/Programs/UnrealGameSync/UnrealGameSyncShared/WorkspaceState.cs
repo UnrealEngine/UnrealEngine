@@ -316,6 +316,11 @@ namespace UnrealGameSync
 		byte[] _fileContents = [];
 
 		/// <summary>
+		/// Whether the instance was disposed, after which the watcher of the file no longer reads it. Guarded by <see cref="_notifyLock"/>.
+		/// </summary>
+		bool _disposed;
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		public WorkspaceStateWrapper(DirectoryReference rootDir, Func<WorkspaceState> createNew)
@@ -344,6 +349,13 @@ namespace UnrealGameSync
 		public void Dispose()
 		{
 			_watcher.Dispose();
+
+			// Disposing the watcher doesn't wait for a callback that is running: wait for one reading the file, so that the file is
+			// closed once this returns, and keep later ones from reading it
+			lock (_notifyLock)
+			{
+				_disposed = true;
+			}
 		}
 
 		/// <summary>
@@ -461,7 +473,18 @@ namespace UnrealGameSync
 		/// </summary>
 		/// <param name="sender">The watcher</param>
 		/// <param name="e">The change</param>
-		void OnModifiedInternal(object sender, FileSystemEventArgs e) => Reload(false);
+		void OnModifiedInternal(object sender, FileSystemEventArgs e)
+		{
+			try
+			{
+				Reload(false);
+			}
+			catch (IOException)
+			{
+				// Such as a folder deleted while the workspace isn't offline: an exception here would take down the process, and
+				// the next change or refresh reads the file again
+			}
+		}
 
 		/// <summary>
 		/// Reads the file again and tells the listeners about the state
@@ -471,6 +494,11 @@ namespace UnrealGameSync
 		{
 			lock (_notifyLock)
 			{
+				if (_disposed)
+				{
+					return;
+				}
+
 				// A change made here while the file is read leaves a newer state than the one read, which is kept
 				int version;
 				lock (_stateLock)
