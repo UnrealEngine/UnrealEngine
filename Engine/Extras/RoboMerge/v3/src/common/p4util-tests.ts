@@ -213,6 +213,18 @@ export async function runTests(parentLogger: ContextualLogger) {
 		chunks.flat().every((p, i) => p.endsWith(`/${i}`)) && chunks.flat().length === pathCount && chunks.length > 1
 			&& chunks.every(c => c.join(' ').length < MAX_ARG_CHARS), chunks.map(c => c.length))
 	expect('Windows keeps the 16000-character limit', process.platform !== 'win32' || MAX_ARG_CHARS === 16000, MAX_ARG_CHARS)
+	{
+		// one path more than fills a chunk: two even chunks, not a full one and a one-path one
+		const path = (i: number) => `//Depot/Main/${'x'.repeat(90)}/${String(i).padStart(6, '0')}`
+		const perChunk = Math.floor(MAX_ARG_CHARS / (path(0).length + 1))
+		const evenSplit = chunkByArgLength(Array.from({length: perChunk + 1}, (_, i) => path(i)))
+		expect('chunkByArgLength spreads a list over its chunks evenly',
+			evenSplit.length === 2 && Math.abs(evenSplit[0].length - evenSplit[1].length) <= 1, evenSplit.map(c => c.length))
+		const longOne = [`//Depot/${'y'.repeat(MAX_ARG_CHARS - 20)}`, ...Array.from({length: 10}, (_, i) => path(i))]
+		const uneven = chunkByArgLength(longOne)
+		expect('a path too long to spread evenly keeps the filled chunks', uneven.length === 2 && uneven.flat().length === 11
+			&& uneven.every(c => c.join(' ').length < MAX_ARG_CHARS), uneven.map(c => c.length))
+	}
 
 	// changes and integrated split a long list of paths across commands and return every record in path order
 	{
@@ -275,8 +287,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 			--running
 			return args.filter(a => a.startsWith('//')).map(a => ({toFile: a}))
 		}
-		const many = await p4.fstat('ws', manyPaths)
-		RoboArgs.clearOverride('p4ParallelCommands')
+		const many = await p4.fstat('ws', manyPaths).finally(() => RoboArgs.clearOverride('p4ParallelCommands'))
 		expect('fstat runs at most p4ParallelCommands chunks at once',
 			commands.length > parallel && mostRunning === parallel && many.length === manyPaths.length
 				&& many.every((r: any, i: number) => r.toFile === manyPaths[i]), [commands.length, mostRunning, many.length])
@@ -442,6 +453,52 @@ export async function runTests(parentLogger: ContextualLogger) {
 		const shortLimit = [serverBusyRetryDelayMs(busy, 1, 8000, 10000, middle), serverBusyRetryDelayMs(busy, 2, 10000, 10000, middle)]
 		expect('a command\'s shorter time limit ends the hold', shortLimit[0] === 2000 && shortLimit[1] === null, shortLimit)
 		expect('other errors don\'t wait', serverBusyRetryDelayMs('socket: Connection reset by peer\n', 0, 0, undefined, middle) === null, null)
+	}
+
+	// getOpenedDetails asks in batches: exclusive check-outs, then any open for the rest; a refused batch goes one path at a time
+	{
+		const p4: any = Object.create(PerforceContext.prototype)
+		p4.logger = logger
+		const calls: [string[], boolean][] = []
+		const exclusiveHolders: Record<string, string> = {'//D/a': 'wsA'}
+		const anyHolders: Record<string, string> = {'//D/b': 'wsB', '//D/bad': 'wsBad'}
+		p4.opened = async (_ws: any, arg: string | string[], exclusive?: boolean) => {
+			const paths = typeof arg === 'string' ? [arg] : arg
+			calls.push([paths, !!exclusive])
+			if (!exclusive && paths.length > 1 && paths.includes('//D/bad')) {
+				throw [new Error('P4 Error: opened'), 'bad path']
+			}
+			const holders = exclusive ? exclusiveHolders : anyHolders
+			// as a case-insensitive server, which answers in its own case
+			const onServer = (p: string) => Object.keys(holders).find(k => k.toLowerCase() === p.toLowerCase())
+			return paths.map(onServer).filter(p => p).map(p => ({depotFile: p, user: 'u', client: holders[p!]}))
+		}
+		const details = await p4.getOpenedDetails(['//D/A', '//D/b', '//D/bad', '//D/none'].map(depotPath => ({depotPath, name: depotPath})))
+		const clients = Object.fromEntries(details.map((d: any) => [d.depotPath, d.client]))
+		expect('getOpenedDetails finds exclusive and other check-outs in batches whatever the case, one at a time only after a refused batch',
+			clients['//D/A'] === 'wsA' && clients['//D/b'] === 'wsB' && clients['//D/bad'] === 'wsBad' && clients['//D/none'] === ''
+				&& calls[0][0].length === 4 && calls[0][1] && calls[1][0].length === 3 && !calls[1][1] && calls.length === 2 + 3, calls)
+	}
+
+	// run puts many files in each command, at most p4ParallelCommands at once
+	{
+		const p4: any = Object.create(PerforceContext.prototype)
+		const commands: string[][] = []
+		let running = 0, mostRunning = 0
+		p4._execP4 = async (_ws: any, args: string[]) => {
+			commands.push(args)
+			mostRunning = Math.max(mostRunning, ++running)
+			await new Promise(resolve => setTimeout(resolve, 5))
+			--running
+			return ''
+		}
+		RoboArgs.setOverride('p4ParallelCommands', 2)
+		const files = Array.from({length: Math.ceil(6 * MAX_ARG_CHARS / 100)}, (_, i) => `//Depot/Main/${'x'.repeat(90)}/${i}`)
+		await p4.run('ws', 'reopen', 5, files, ['-t', 'binary+l']).finally(() => RoboArgs.clearOverride('p4ParallelCommands'))
+		const sent = commands.flatMap(c => c.filter(a => a.startsWith('//')))
+		expect('run puts many files in each command, at most p4ParallelCommands at once',
+			commands.length > 2 && commands.length < files.length && mostRunning === 2 && sent.length === files.length
+				&& commands.every(c => c.slice(0, 5).join(' ') === 'reopen -t binary+l -c 5'), [commands.length, mostRunning])
 	}
 
 	if (fails === 0) {

@@ -1113,11 +1113,23 @@ export class PerforceContext {
 		this.logger.info(`p4 clean:\n${result}`);
 	}
 
-	// sync the depot path specified
+	// sync the depot path specified: a long list in chunks that fit on a command line, one after another
+	// in the one workspace
 	async sync(roboWorkspace: RoboWorkspace, depotPath: string|string[], params?: SyncParams) {
 		if (typeof depotPath === "string") {
 			depotPath = [depotPath]
 		}
+		if (depotPath.length === 0) {
+			return this.syncChunk(roboWorkspace, [], params)
+		}
+		const results: any[] = []
+		for (const chunk of chunkByArgLength(depotPath)) {
+			results.push(...await this.syncChunk(roboWorkspace, chunk, params))
+		}
+		return results
+	}
+
+	private async syncChunk(roboWorkspace: RoboWorkspace, depotPath: string[], params?: SyncParams): Promise<any[]> {
 		const args = ['sync', ...(params && params.opts || []), ...depotPath]
 
 		// Workaround client-side bug unsyncing a file if the file does not exist on disk
@@ -1592,9 +1604,8 @@ export class PerforceContext {
 		const MAX_PRINT_FAILURES = 10
 		let failedPrints = 0
 		if (printIfFailures || failures.length == 0) {
-			const PARALLEL_PRINTS = 25
 			const doPrints = async (startIndex: number) => {
-				for (let i=startIndex; i < printCommands.length; i += PARALLEL_PRINTS) {
+				for (let i=startIndex; i < printCommands.length; i += parallel) {
 					while (failedPrints < MAX_PRINT_FAILURES) {
 						try {
 							await this.print(printCommands[i][0],printCommands[i][1])
@@ -1611,7 +1622,7 @@ export class PerforceContext {
 				}
 			}
 			// prints write into the client, so all must stop before an error releases it
-			await allSettledOrThrow(Array.from(Array(PARALLEL_PRINTS).keys()).map(n => doPrints(n)))
+			await allSettledOrThrow(Array.from(Array(parallel).keys()).map(n => doPrints(n)))
 		}
 		// prints in flight can each fail after the check, so the count can pass the cap
 		if (failedPrints >= MAX_PRINT_FAILURES) {
@@ -2019,22 +2030,48 @@ export class PerforceContext {
 		}
 	}
 
+	// Who has each file open: as an exclusive check-out, else open at all (which finds adds). The paths go in
+	// batches, at most p4ParallelCommands at once; a batch p4 refuses is asked one path at a time.
 	async getOpenedDetails(paths: {depotPath: string, name: string}[]) {
-		const results: ExclusiveFileDetails[] = []
-		const openedRequests: [{depotPath: string, name: string}, Promise<OpenedFileRecord[]>, boolean][] = []
-		for (const path of paths) {
-			openedRequests.push([path, this.opened(null, path.depotPath, true), true])
+		const openedBy = async (depotPaths: string[], exclusive: boolean) => {
+			const batches = await mapLimited(chunkByArgLength(depotPaths), RoboArgs.p4ParallelCommands, async batch => {
+				try {
+					return await this.opened(null, batch, exclusive)
+				}
+				catch (reason) {
+					if (!isExecP4Error(reason)) {
+						throw reason
+					}
+					const recs: OpenedFileRecord[] = []
+					for (const depotPath of batch) {
+						recs.push(...await this.opened(null, depotPath, exclusive).catch(() => [] as OpenedFileRecord[]))
+					}
+					return recs
+				}
+			})
+			// keyed without case: the asked path comes from an error message, which may not match the server's case
+			const byFile = new Map<string, OpenedFileRecord>()
+			for (const rec of batches.flat()) {
+				// should only be one, since we're looking for exclusive check-out errors
+				const key = rec.depotFile.toLowerCase()
+				if (!byFile.has(key)) {
+					byFile.set(key, rec)
+				}
+			}
+			return byFile
 		}
 
+		const exclusive = await openedBy(paths.map(path => path.depotPath), true)
+		const notExclusive = paths.filter(path => !exclusive.has(path.depotPath.toLowerCase())).map(path => path.depotPath)
+		const anyOpen = notExclusive.length > 0 ? await openedBy(notExclusive, false) : new Map<string, OpenedFileRecord>()
+
+		const results: ExclusiveFileDetails[] = []
 		const failedResults: ExclusiveFileDetails[] = []
-		for (const [path, request, exclusive] of openedRequests) {
-			const recs = await request
-			if (recs.length > 0) {
-				// should only be one, since we're looking for exclusive check-out errors
-				results.push({depotPath: path.depotPath, name: path.name, user: recs[0].user, client: recs[0].client})
-			} else if (exclusive) {
-				// if we failed to find it as an exclusive check-out, try as non-exclusive which will find adds
-				openedRequests.push([path, this.opened(null, path.depotPath), false])
+		for (const path of paths) {
+			const key = path.depotPath.toLowerCase()
+			const rec = exclusive.get(key) || anyOpen.get(key)
+			if (rec) {
+				results.push({depotPath: path.depotPath, name: path.name, user: rec.user, client: rec.client})
 			} else {
 				this.logger.warn(`Failed to get the opened status of ${path.depotPath}`)
 				failedResults.push({depotPath: path.depotPath, name: path.name, user: "", client: ""})
@@ -2052,18 +2089,16 @@ export class PerforceContext {
 			return this.execAndParse(roboWorkspace, ['opened', '-c', arg.toString()]) as Promise<OpenedFileRecord[]>
 		}
 		if (Array.isArray(arg)) {
-			// which workspace(s) have each of these files open, in one batch.
-			if (exclusive) {
-				if (this.multiServerEnvironment) {
-					return this.execAndParse(roboWorkspace, ['opened', '-x', ...arg]) as Promise<OpenedFileRecord[]>
-				}
-				return (this.execAndParse(roboWorkspace, ['opened', '-a', ...arg]) as Promise<OpenedFileRecord[]>)
-					.then(all => all.filter(rec => {
-						const plus = rec.type.indexOf('+')
-						return plus >= 0 && rec.type.slice(plus + 1).includes('l')
-					}))
-			}
-			return this.execAndParse(roboWorkspace, ['opened', '-a', ...arg]) as Promise<OpenedFileRecord[]>
+			// which workspace(s) have each of these files open: one command per chunk that fits on a command
+			// line, at most p4ParallelCommands at once
+			const flag = exclusive && this.multiServerEnvironment ? '-x' : '-a'
+			return mapLimited(chunkByArgLength(arg), RoboArgs.p4ParallelCommands,
+				chunk => this.execAndParse(roboWorkspace, ['opened', flag, ...chunk]) as Promise<OpenedFileRecord[]>)
+				.then(results => results.flat())
+				.then(all => !exclusive || this.multiServerEnvironment ? all : all.filter(rec => {
+					const plus = rec.type.indexOf('+')
+					return plus >= 0 && rec.type.slice(plus + 1).includes('l')
+				}))
 		}
 		// single file: see which workspace has it checked out/added
 		return this.execAndParse(roboWorkspace,
@@ -2071,6 +2106,14 @@ export class PerforceContext {
 	}
 
 	async revertFiles(files: string[], client: string, opts?: string[]) {
+		// a long list goes in chunks that fit on a command line, one after another in the one workspace
+		const chunks = chunkByArgLength(files)
+		if (chunks.length > 1) {
+			for (const chunk of chunks) {
+				await this.revertFiles(chunk, client, opts)
+			}
+			return
+		}
 		const edgeServer = await this.getWorkspaceEdgeServer(client)
 		const args = ['revert', ...(opts||[]), '-C', client, ...files]
 		try {
@@ -2185,14 +2228,12 @@ export class PerforceContext {
 		return this.execAndParse(roboWorkspace, ['move', ...(opts || []), '-c', cl.toString(), src, target], {quiet});
 	}
 
-	/**
-	 * Run a P4 command by name on one or more files (one call per file, run in parallel)
-	 */
+	// Run a P4 command by name on files: one call per chunk that fits on a command line, at most
+	// p4ParallelCommands at once
 	run(roboWorkspace: RoboWorkspace, action: string, cl: number, filePaths: string[], opts?: string[]) {
 		const args = [action, ...(opts || []), '-c', cl.toString()]
-		return Promise.all(filePaths.map(
-			path => this._execP4(roboWorkspace, [...args, path])
-		));
+		return mapLimited(chunkByArgLength(filePaths), RoboArgs.p4ParallelCommands,
+			chunk => this._execP4(roboWorkspace, [...args, ...chunk]))
 	}
 
 	// shelve a CL
@@ -2636,6 +2677,14 @@ export class PerforceContext {
 	async hasDiff(roboWorkspace: RoboWorkspace, depotPath: string) {
 		const result = await this._execP4(roboWorkspace, ['diff', '-sr', depotPath], {quiet:true})
 		return result.length == 0
+	}
+
+	// How many of these opened files are unchanged from the revision they were opened at: diff -sr lists those,
+	// one per line. One command per chunk that fits on a command line, at most p4ParallelCommands at once.
+	async countUnchanged(roboWorkspace: RoboWorkspace, depotPaths: string[]) {
+		const outputs = await mapLimited(chunkByArgLength(depotPaths), RoboArgs.p4ParallelCommands,
+			chunk => this._execP4(roboWorkspace, ['diff', '-sr', ...chunk], {quiet: true}))
+		return outputs.reduce((count, output) => count + output.split('\n').filter(line => line.trim()).length, 0)
 	}
 
 	async fstat(roboWorkspace: RoboWorkspace, depotPath: string|string[], opts?: FstatOpts) {

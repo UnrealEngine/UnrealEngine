@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import * as p4util from '../common/p4util';
-import { allSettledOrThrow } from '../common/helper';
 
 import { ContextualLogger, sanitizeError } from "../common/logger";
 import { Change, coercePerforceWorkspace, ConflictedResolveNFile, DescribeResult, EdgeServer, EditChangeOpts, ExclusiveFileDetails, ExclusiveFilesError, EXCLUSIVE_CHECKOUT_REGEX, p4ErrorMessage, ResolveResult } from "../common/perforce";
@@ -1792,32 +1791,17 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			if (this.options.integrationMethod === IntegrationMethod.SKIP_IF_UNCHANGED) {
 				const opened = await this.p4.opened(pending.change.targetWorkspace, pending.newCl)
 
-				const PARALLEL_CHECKS = 25
 				let foundDiff = opened.some(x => x.action !== 'edit' && x.action !== 'integrate')
 				if (!foundDiff) {
-					let checkFailed = false
-					const checkUnchanged = async (startIndex: number) => {
-						try {
-							for (let i=startIndex; i < opened.length && !foundDiff && !checkFailed; i += PARALLEL_CHECKS) {
-								if (await this.p4.hasDiff(pending.change.targetWorkspace, opened[i].depotFile)) {
-									foundDiff = true
-								}
-								else if (!foundDiff) { // abort if another parallel check found a diff to avoid unnecessary work
-									const fstat = (await this.p4.fstat(pending.change.targetWorkspace, opened[i].depotFile, {quiet: true}))[0]
-									if (fstat.headType != fstat.type) {
-										foundDiff = true
-									}
-								}
-							}
-						}
-						catch (err) {
-							// stop the other checks early; the error is rethrown once they have
-							checkFailed = true
-							throw err
-						}
+					// batched, and every command stops before an error comes back, as the caller reverts this CL on error:
+					// a file diff -sr doesn't list as unchanged has a diff, then a filetype change counts as one
+					const depotFiles = opened.map(x => x.depotFile)
+					foundDiff = await this.p4.countUnchanged(pending.change.targetWorkspace, depotFiles) < depotFiles.length
+					if (!foundDiff) {
+						const fstats = await this.p4.fstat(pending.change.targetWorkspace, depotFiles, {quiet: true})
+						// a file fstat couldn't answer for counts as a diff
+						foundDiff = fstats.length < depotFiles.length || fstats.some((fstat: any) => fstat.headType != fstat.type)
 					}
-					// the caller reverts this CL on error, so every check must have stopped first
-					await allSettledOrThrow(Array.from(Array(PARALLEL_CHECKS).keys()).map(n => checkUnchanged(n)))
 				}
 				
 				if (!foundDiff) {

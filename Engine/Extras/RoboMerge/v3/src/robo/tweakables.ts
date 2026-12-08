@@ -197,7 +197,7 @@ export const TWEAKABLES: Tweakable[] = [
 	intTweakable(
 		'stompVerifyBatchSize',
 		'Stomp verify batch size',
-		'Files probed per batch during stomp verification. Lower it to ease P4 load during a storm.',
+		'Files checked per step by the limited stomp check, which stops at the first file that isn\'t binary or stompable.',
 		'ROBO_STOMP_VERIFY_BATCH_SIZE', 1, 1000000),
 	intTweakable(
 		'maxReconsiderFiles',
@@ -222,7 +222,7 @@ export const TWEAKABLES: Tweakable[] = [
 	intTweakable(
 		'p4ParallelCommands',
 		'P4 commands at once per call',
-		'Most p4 commands one call runs at once: for a long list of paths split across commands (changes, where, filelog, fstat, integrated, including Track Change\'s), and for the opens of a cross-server transfer. The rest wait for one to finish. Applies per call, so several edges working at once each run this many.',
+		'Most p4 commands one call runs at once: for a long list of paths split across commands (changes, where, filelog, fstat, integrated, opened, sync and the like, including Track Change\'s, backout\'s, backout restore\'s, stomp verification\'s and unlock\'s), for the opens and prints of a cross-server transfer, and for the per-file checks of a skip-if-unchanged edge. The rest wait for one to finish. Applies per call, so several edges working at once each run this many.',
 		'ROBO_P4_PARALLEL_COMMANDS', 1, 1000),
 	nonBotLogTagsTweakable,
 	logVerbosityTweakable,

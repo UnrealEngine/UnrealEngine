@@ -2,7 +2,7 @@
 
 import * as Sentry from '@sentry/node';
 import * as p4util from '../common/p4util';
-import { _nextTick, allSettledOrThrow } from '../common/helper';
+import { _nextTick, allSettledOrThrow, mapLimited } from '../common/helper';
 import { currentCaller, runAsCoreOp } from '../common/caller';
 import { makeDashboardUrl } from '../common/dashboard-url';
 import { ContextualLogger, sanitizeError } from '../common/logger';
@@ -1250,27 +1250,18 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			// a file left out of the merge already says its depot path, and isn't in the workspace to look up
 			const toLookUp = remainingFiles.filter(f => !f.targetDepotFile)
 			if (toLookUp.length > 0) {
-				// Chunks run in parallel so wall-clock scales with
-				// chunk count, not file count. ConflictedResolveNFile.clientFile is
+				// where splits the list and limits the commands at once; every command stops before an error
+				// comes back, as the caller's client lock needs. ConflictedResolveNFile.clientFile is
 				// the LOCAL disk path (matches p4 where's `path` field), while p4
-				// where's `clientFile` is client-syntax — index both so lookup works
+				// where's `clientFile` is client-syntax: index both so lookup works
 				// regardless of which form the caller's clientFile happens to be in.
-				const chunks: ConflictedResolveNFile[][] = []
-				const batchSize = RoboArgs.stompVerifyBatchSize
-				for (let i = 0; i < toLookUp.length; i += batchSize) {
-					chunks.push(toLookUp.slice(i, i + batchSize))
-				}
-				// the caller holds the edge's client lock: every call must stop before an error releases it
-				const allWhereResults = await allSettledOrThrow(chunks.map(batch =>
-					this.p4.where(mergeConflictInfo.client, batch.map(f => f.clientFile))))
+				const whereResults = await this.p4.where(mergeConflictInfo.client, toLookUp.map(f => f.clientFile))
 
 				const inputToDepot = new Map<string, string>()
-				for (const whereResults of allWhereResults) {
-					for (const r of whereResults) {
-						if (!r.depotFile) continue
-						if (r.path) inputToDepot.set(r.path, r.depotFile)
-						if (r.clientFile) inputToDepot.set(r.clientFile, r.depotFile)
-					}
+				for (const r of whereResults) {
+					if (!r.depotFile) continue
+					if (r.path) inputToDepot.set(r.path, r.depotFile)
+					if (r.clientFile) inputToDepot.set(r.clientFile, r.depotFile)
 				}
 				for (const f of toLookUp) {
 					const depotFile = inputToDepot.get(f.clientFile)
@@ -1606,29 +1597,24 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return { timedOutCount, calculationIssueCount }
 	}
 
-	// Run a batched p4 filelog across the given pre-built path#rev,rev args,
-	// chunked at RoboArgs.stompVerifyBatchSize to ease P4 load (filelogMany keeps each command under the length limit).
-	// Chunks fire in parallel via Promise.allSettled so wall-clock scales with
-	// chunk count, not file count, and individual chunk failures don't discard
-	// successful chunks' data — jobs whose chunk failed simply won't be in the
+	// Run a batched p4 filelog across the given pre-built path#rev,rev args: one command per chunk that fits
+	// on a command line, at most p4ParallelCommands at once. A failed chunk doesn't discard the others'
+	// data: jobs whose chunk failed simply won't be in the
 	// returned Map and fall through to calc-issue in the caller's cleanup pass.
 	// No -i: an inherited record carries its ancestor's depotFile, and when that is
 	// another queried file it would replace that file's own record.
 	private async _batchedFilelogByDepot(args: string[], longOutput: boolean, label: string): Promise<Map<string, FilelogZTagRecord>> {
-		const chunks: string[][] = []
-		const batchSize = RoboArgs.stompVerifyBatchSize
-		for (let i = 0; i < args.length; i += batchSize) {
-			chunks.push(args.slice(i, i + batchSize))
-		}
-		const settled = await Promise.allSettled(chunks.map(chunk => this.p4.filelogMany(null, chunk, longOutput, false)))
+		const chunks = p4util.chunkByArgLength(args)
+		const settled = await mapLimited(chunks, RoboArgs.p4ParallelCommands,
+			chunk => this.p4.filelogMany(null, chunk, longOutput, false).then(records => records as FilelogZTagRecord[], () => null))
 		const byDepot = new Map<string, FilelogZTagRecord>()
 		let failedChunks = 0
 		for (const result of settled) {
-			if (result.status === 'rejected') {
+			if (!result) {
 				failedChunks++
 				continue
 			}
-			for (const r of result.value as FilelogZTagRecord[]) {
+			for (const r of result) {
 				if (r?.depotFile) {
 					byDepot.set(r.depotFile, r)
 				}

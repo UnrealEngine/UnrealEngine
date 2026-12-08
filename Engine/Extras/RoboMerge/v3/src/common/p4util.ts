@@ -28,13 +28,27 @@ export function decodeP4Path(path: string) {
 // arguments, and fewer, larger commands are faster.
 export const MAX_ARG_CHARS = process.platform === 'win32' ? 16000 : 120000
 
+// The chunks are about the same length: as many as filling each to the limit takes, but with the arguments
+// spread evenly, so chunks run at once finish together rather than one waiting on a full chunk.
 export function chunkByArgLength(args: string[]): string[][] {
+	const filled = fillChunks(args, MAX_ARG_CHARS)
+	if (filled.length < 2) {
+		return filled
+	}
+	const total = args.reduce((sum, a) => sum + a.length + 1, 0)
+	const even = fillChunks(args, MAX_ARG_CHARS, Math.ceil(total / filled.length))
+	// arguments too long to spread evenly under the limit keep the filled chunks
+	return even.length <= filled.length ? even : filled
+}
+
+// Chunks no longer than max characters; with a target, each closes once it reaches the target
+function fillChunks(args: string[], max: number, target = max) {
 	const out: string[][] = []
 	let cur: string[] = []
 	let curLen = 0
 	for (const a of args) {
 		const len = a.length + 1 // + separating space
-		if (cur.length > 0 && curLen + len > MAX_ARG_CHARS) {
+		if (cur.length > 0 && (curLen >= target || curLen + len > max)) {
 			out.push(cur)
 			cur = []
 			curLen = 0

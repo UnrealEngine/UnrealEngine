@@ -16,7 +16,9 @@ import { PerforceContext, IntegratedRecord, DescribeResult, FstatOpts, P4PathErr
 import { ContextualLogger, sanitizeError } from '../common/logger'
 import { runAsCoreOp } from '../common/caller'
 import { chunkByArgLength } from '../common/p4util'
+import { mapLimited } from '../common/helper'
 import { PendingChange } from './branch-interfaces'
+import { RoboArgs } from './roboargs'
 import { recordBackoutRestoreDecision } from './backout-restore-log'
 
 export type BackoutFileClassification =
@@ -151,7 +153,7 @@ function fstatToState(record: any): FileState | { kind: 'no-digest', rev: number
 
 // The analysis asks p4 about every file of a CL that can touch hundreds of files, so each question
 // goes to p4 as one query over all the files rather than a command per file. queryMany splits the
-// paths so no command line overflows and runs the pieces in parallel. If p4 reports an error for a
+// paths so no command line overflows and runs at most p4ParallelCommands pieces at once. If p4 reports an error for a
 // path, which fails its whole piece, the piece's paths are asked one at a time with `one`, so the
 // error costs only its path, as when each path had its own command. A piece that fails for any
 // other reason (e.g. no connection) fails the query.
@@ -162,7 +164,7 @@ async function queryMany<T>(
 	what: string,
 	logger: ContextualLogger
 ): Promise<T[]> {
-	const results = await Promise.all(chunkByArgLength(paths).map(async chunk => {
+	const results = await mapLimited(chunkByArgLength(paths), RoboArgs.p4ParallelCommands, async chunk => {
 		try {
 			return await many(chunk)
 		}
@@ -177,7 +179,7 @@ async function queryMany<T>(
 			}
 			return records
 		}
-	}))
+	})
 	return results.flat()
 }
 
