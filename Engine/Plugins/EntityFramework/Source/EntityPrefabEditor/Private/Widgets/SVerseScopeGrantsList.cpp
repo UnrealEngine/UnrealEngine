@@ -44,8 +44,8 @@ void SVerseScopeGrantsList::Construct(const FArguments& InArgs)
 			SAssignNew(EntryRowsBox, SVerticalBox)
 		]
 
-		// Trailing "Add" button. An info icon sits beside it when the list is empty
-		// (Scoped with no grantees is equivalent to Private; the tooltip explains).
+		// Trailing "Add" button. A warning icon sits beside it when the list is empty
+		// (Scoped with no grantees is equivalent to Internal; the tooltip explains).
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.Padding(FMargin(0.f, 2.f, 0.f, 0.f))
@@ -75,9 +75,9 @@ void SVerseScopeGrantsList::Construct(const FArguments& InArgs)
 			.Padding(FMargin(6.f, 0.f, 0.f, 0.f))
 			[
 				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("Icons.Info"))
+				.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
 				.ToolTipText(LOCTEXT("EmptyGrants_InfoTooltip",
-					"Scoped access requires at least one verse path."))
+					"Scoped access requires at least one Verse path. Without one, it acts as Internal."))
 				.Visibility(this, &SVerseScopeGrantsList::GetEmptyInfoVisibility)
 			]
 		]
@@ -185,8 +185,10 @@ void SVerseScopeGrantsList::AppendEntrySlot(TSharedRef<FGrantEntry> Entry)
 				})
 			.ContentPadding(FMargin(2.f))
 			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("DeleteGrant", "X"))
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("Icons.X"))
+				.DesiredSizeOverride(FVector2D(12.f, 12.f))
+				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
 		];
 

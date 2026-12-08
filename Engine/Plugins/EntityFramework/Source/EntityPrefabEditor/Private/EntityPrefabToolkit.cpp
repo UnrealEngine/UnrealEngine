@@ -3130,6 +3130,12 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 									.HAlign(HAlign_Left)
 									.VAlign(VAlign_Center)
 									.Padding(LabelContentPadding)
+									[
+										SNew(STextBlock)
+										.Text(LOCTEXT("PrefabEditor_ReadScopedToLabel", "Scoped To"))
+										.ToolTipText(LOCTEXT("PrefabEditor_ReadScopes_ToolTip", "Verse paths of modules that can also see this class, including their submodules."))
+										.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+									]
 								]
 							]
 
@@ -3223,6 +3229,12 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 									.HAlign(HAlign_Left)
 									.VAlign(VAlign_Center)
 									.Padding(LabelContentPadding)
+									[
+										SNew(STextBlock)
+										.Text(LOCTEXT("PrefabEditor_ConstructScopedToLabel", "Scoped To"))
+										.ToolTipText(LOCTEXT("PrefabEditor_ConstructScopes_ToolTip", "Verse paths of modules that can also construct this class, including their submodules."))
+										.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+									]
 								]
 							]
 
