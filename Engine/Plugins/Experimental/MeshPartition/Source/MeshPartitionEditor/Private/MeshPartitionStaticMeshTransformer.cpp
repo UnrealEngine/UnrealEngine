@@ -400,7 +400,7 @@ TArray<UStaticMesh*> FStaticMeshTransformer::CreateStaticMeshes(MeshPartition::F
 	{
 		AActor* Section = MeshPartition::ResolveSection(TransformerUnit);
 
-		if (!ensure(TransformerUnit.MeshData.IsValid()) || !ensure(TransformerUnit.MeshData->VertexCount() != 0) || (Section == nullptr))
+		if (!ensure(TransformerUnit.MeshData.IsValid()) || (TransformerUnit.MeshData->TriangleCount() == 0) || (Section == nullptr))
 		{
 			// Still add nullptr to preserve 1-1 num between TransformerUnits and StaticMeshes
 			Results.Add(nullptr);
