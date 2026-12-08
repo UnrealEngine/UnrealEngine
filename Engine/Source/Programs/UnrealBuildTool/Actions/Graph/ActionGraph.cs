@@ -917,6 +917,12 @@ namespace UnrealBuildTool
 		/// <returns>True if the only dependency between two actions is for an import library</returns>
 		static bool IsImportLibraryDependency(LinkedAction rootAction, LinkedAction prerequisiteAction)
 		{
+			// Debug info is generated from the binary itself, which can also be its import library (.so, .dylib)
+			if (rootAction.ActionType == ActionType.GenerateDebugInfo)
+			{
+				return false;
+			}
+
 			if (prerequisiteAction.ProducesImportLibrary)
 			{
 				return prerequisiteAction.ProducedItems.All(i => IsLibraryFile(i.Location) || !rootAction.PrerequisiteItems.Contains(i));
@@ -935,6 +941,12 @@ namespace UnrealBuildTool
 		/// <returns>True if the only dependency between two actions is for an import library</returns>
 		static bool IsImportLibraryDependency(LinkedAction rootAction, FileItem prerequisiteItem)
 		{
+			// Debug info is generated from the binary itself, which can also be its import library (.so, .dylib)
+			if (rootAction.ActionType == ActionType.GenerateDebugInfo)
+			{
+				return false;
+			}
+
 			if (IsLibraryFile(prerequisiteItem.Location))
 			{
 				foreach (LinkedAction prerequisiteAction in rootAction.PrerequisiteActions)
