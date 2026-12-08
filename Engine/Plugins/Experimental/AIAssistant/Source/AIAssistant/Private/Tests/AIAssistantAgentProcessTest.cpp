@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Containers/Array.h"
+#include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -18,6 +19,11 @@
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <shellapi.h>
 #include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
+#if PLATFORM_MAC
+#include <stdlib.h>
+#include <sys/stat.h>
 #endif
 
 #include "AIAssistantAgentProcess.h"
@@ -49,6 +55,21 @@ namespace
 		AgentConfig.Arguments = {TEXT("-c"), ShellText};
 #endif
 		return AgentConfig;
+	}
+
+	// Make an agent with the command and arguments.
+	FAgentConfig MakeAgentConfig(const FString& Command, const TArray<FString>& Arguments)
+	{
+		FAgentConfig AgentConfig;
+		AgentConfig.Command = Command;
+		AgentConfig.Arguments = Arguments;
+		return AgentConfig;
+	}
+
+	// Format the command and arguments for assertions.
+	FString DescribeAgentConfig(const FAgentConfig& AgentConfig)
+	{
+		return AgentConfig.Command + TEXT(" [") + FString::Join(AgentConfig.Arguments, TEXT("|")) + TEXT("]");
 	}
 
 	// Collect the agent's output until it reports an exit or the wait times out.
@@ -275,6 +296,121 @@ void FAIAssistantAgentProcessTest::Define()
 					TEXT("LaunchErrorNamesTheArgument"),
 					Launched.GetError().Contains(TEXT("Argument 2")));
 			}
+		});
+#endif
+
+#if PLATFORM_MAC
+		It(TEXT("Starts a program beside the agent's program by name"), [this]() -> void
+		{
+			// A helper beside the agent must see the extended PATH.
+			const UE::FScopedTemporaryDirectory TemporaryDirectory;
+			const FString Directory = FPaths::ConvertRelativePathToFull(TemporaryDirectory.GetPath());
+			const FString Agent = FPaths::Combine(Directory, TEXT("agent"));
+			const FString Helper = FPaths::Combine(Directory, TEXT("agent-helper"));
+			if (!TestTrue(TEXT("MadeDirectory"), TemporaryDirectory.IsValid()) ||
+				!TestTrue(
+					TEXT("WroteAgent"),
+					FFileHelper::SaveStringToFile(TEXT("#!/bin/sh\nagent-helper\n"), *Agent)) ||
+				!TestTrue(
+					TEXT("WroteHelper"),
+					FFileHelper::SaveStringToFile(TEXT("#!/bin/sh\necho \"$PATH\"\n"), *Helper)) ||
+				!TestEqual(TEXT("ChmodAgent"), chmod(TCHAR_TO_UTF8(*Agent), 0755), 0) ||
+				!TestEqual(TEXT("ChmodHelper"), chmod(TCHAR_TO_UTF8(*Helper), 0755), 0))
+			{
+				return;
+			}
+
+			TValueOrError<TSharedRef<IAgentProcess>, FString> Launched =
+				LaunchAgentProcess(MakeAgentConfig(Agent, {}));
+			if (!TestTrue(TEXT("Started"), Launched.HasValue()))
+			{
+				return;
+			}
+
+			FString Output;
+			const TOptional<int32> ReturnCode = ReadUntilExit(*Launched.GetValue(), Output);
+			if (TestTrue(TEXT("Exited"), ReturnCode.IsSet()))
+			{
+				TestEqualSensitive(
+					TEXT("HelperPath"),
+					Output.TrimEnd(),
+					FString(UTF8_TO_TCHAR(getenv("PATH"))) + TEXT(":") + Directory);
+				TestEqual(TEXT("ReturnCode"), ReturnCode.GetValue(), 0);
+			}
+		});
+
+		It(TEXT("Reports a program that does not exist"), [this]() -> void
+		{
+			// A missing program must produce a launch error, not a successful launch followed by an exit.
+			const UE::FScopedTemporaryDirectory TemporaryDirectory;
+			if (!TestTrue(TEXT("MadeDirectory"), TemporaryDirectory.IsValid()))
+			{
+				return;
+			}
+			AddExpectedMessage(
+				TEXT("Could not start"),
+				ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+
+			const FString Directory = FPaths::ConvertRelativePathToFull(TemporaryDirectory.GetPath());
+			const TValueOrError<TSharedRef<IAgentProcess>, FString> Launched =
+				LaunchAgentProcess(MakeAgentConfig(FPaths::Combine(Directory, TEXT("agent")), {}));
+
+			TestTrue(TEXT("Reported"), Launched.HasError());
+		});
+#endif
+	});
+
+	Describe(TEXT("AddProgramDirectoryToPath"), [this]() -> void
+	{
+		const FAgentConfig Agent = MakeAgentConfig(TEXT("/opt/tools/bin/agent"), {TEXT("acp")});
+		const FString Unchanged = DescribeAgentConfig(Agent);
+#if PLATFORM_MAC
+		It(TEXT("Starts the agent through env with its program's directory at the end of PATH"),
+			[this, Agent]() -> void
+		{
+			TestEqualSensitive(
+				TEXT("Agent"),
+				DescribeAgentConfig(AddProgramDirectoryToPath(Agent, TEXT("/usr/bin:/bin"))),
+				FString(TEXT("/usr/bin/env [PATH=/usr/bin:/bin:/opt/tools/bin|/opt/tools/bin/agent|acp]")));
+		});
+
+		It(TEXT("Leaves the agent unchanged when PATH is empty, has the directory of its program, "
+				"or would not reach env as written"),
+			[this, Agent, Unchanged]() -> void
+		{
+			for (const TCHAR* PathVariable :
+				{TEXT(""), TEXT("/usr/bin:/opt/tools/bin:/bin"), TEXT("/usr/bin:/opt/my  tools")})
+			{
+				TestEqualSensitive(
+					*FString::Printf(TEXT("PATH=%s"), PathVariable),
+					DescribeAgentConfig(AddProgramDirectoryToPath(Agent, PathVariable)),
+					Unchanged);
+			}
+		});
+
+		It(TEXT("Leaves the agent unchanged when its command has no directory to add, "
+				"or env, PATH, or the parser would read it as something else"),
+			[this]() -> void
+		{
+			for (const TCHAR* Command : {
+				TEXT("agent"), TEXT("bin/agent"), TEXT("/agent"),
+				TEXT("/opt/a=b/agent"), TEXT("/opt/a:b/agent"), TEXT("/opt/tools/my  agent")})
+			{
+				const FAgentConfig WithCommand = MakeAgentConfig(Command, {TEXT("acp")});
+				TestEqualSensitive(
+					Command,
+					DescribeAgentConfig(AddProgramDirectoryToPath(WithCommand, TEXT("/usr/bin:/bin"))),
+					DescribeAgentConfig(WithCommand));
+			}
+		});
+#else
+		It(TEXT("Leaves the agent unchanged on Windows and Linux"), [this, Agent, Unchanged]() -> void
+		{
+			TestEqualSensitive(
+				TEXT("Agent"),
+				DescribeAgentConfig(AddProgramDirectoryToPath(Agent, TEXT("/usr/bin:/bin"))),
+				Unchanged);
 		});
 #endif
 	});

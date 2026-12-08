@@ -72,10 +72,17 @@ namespace UE::AIAssistant
 			const FAgentConfig& AgentConfig)>;
 
 	// Start the configured agent in the editor's working directory. On Windows, Close() and an
-	// editor crash also end descendants in the agent's job. Refuse arguments that the platform's
-	// command-line parser, or cmd.exe for a batch file, would change.
+	// editor crash also end descendants in the agent's job. Reject arguments that the platform's
+	// command-line parser, or cmd.exe for a batch file, would change. On Mac, apply
+	// AddProgramDirectoryToPath when the command names a file.
 	TValueOrError<TSharedRef<IAgentProcess>, FString> LaunchAgentProcess(
 		const FAgentConfig& AgentConfig);
+
+	// On Mac, wrap the command with /usr/bin/env to append the program's directory to PathVariable.
+	// This lets npm agents find node installed beside them. If the directory is relative or empty,
+	// PathVariable is empty or already includes the directory, or the wrapper cannot preserve the
+	// command and PATH, return AgentConfig unchanged. Other platforms return AgentConfig unchanged.
+	FAgentConfig AddProgramDirectoryToPath(const FAgentConfig& AgentConfig, const FString& PathVariable);
 
 	// Join arguments into the one command line FPlatformProcess::CreateProc takes, quoted so the
 	// Windows parser splits it back into the same arguments.

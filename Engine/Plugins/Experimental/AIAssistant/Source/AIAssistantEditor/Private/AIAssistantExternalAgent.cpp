@@ -16,6 +16,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Internationalization/TextChar.h"
 #include "Math/UnrealMathUtility.h"
@@ -24,6 +25,10 @@
 #include "Misc/SecureHash.h"
 #include "Templates/ValueOrError.h"
 #include "Widgets/Notifications/SNotificationList.h"
+
+#if PLATFORM_MAC
+#include <stdlib.h>
+#endif
 
 #if !PLATFORM_WINDOWS
 #include <unistd.h>
@@ -207,10 +212,15 @@ namespace UE::AIAssistant
 			return FString();
 		}
 
-		// Restarting the editor keeps the PATH of the program that started it, which predates an install that changed PATH.
+		// On Windows and Linux, append launcher restart advice. Mac GUI launchers inherit launchd's
+		// PATH, so restarting them does not load shell PATH changes.
 		FText AddLauncherRestartHint(const FText& Message)
 		{
+#if PLATFORM_MAC
+			return Message;
+#else
 			return FText::Format(LOCTEXT("LauncherRestartHint", "{0} If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher."), Message);
+#endif
 		}
 
 		// Says that the editor found no program by the name, and names the places the editor searched.
@@ -228,7 +238,14 @@ namespace UE::AIAssistant
 					LOCTEXT("ProgramNotOnPathWithoutNode", "Could not find {0} on PATH, and did not add {1} to the search because PATH has no node."),
 					Command, NpmDirectory);
 			default:
+#if PLATFORM_MAC
+				// The editor searches these directories after PATH, in FindProgramOnPathOrInInstallDirectories.
+				return FText::Format(
+					LOCTEXT("ProgramNotInMacInstallDirectories", "Could not find {0} on PATH or in ~/.local/bin, ~/.opencode/bin, /opt/homebrew/bin, or /usr/local/bin."),
+					Command);
+#else
 				return FText::Format(LOCTEXT("ProgramNotOnPath", "Could not find {0} on PATH."), Command);
+#endif
 			}
 		}
 
@@ -661,6 +678,17 @@ namespace UE::AIAssistant
 			}
 		}
 
+		// Return the editor's PATH. On Mac, FPlatformMisc::GetEnvironmentVariable decodes PATH as ANSI,
+		// so decode UTF-8 to preserve non-ASCII directory names.
+		FString GetPathVariable()
+		{
+#if PLATFORM_MAC
+			return FString(UTF8_TO_TCHAR(getenv("PATH")));
+#else
+			return FPlatformMisc::GetEnvironmentVariable(TEXT("PATH"));
+#endif
+		}
+
 		FExternalAgentEnvironment MakeEditorExternalAgentEnvironment()
 		{
 			FExternalAgentEnvironment Environment;
@@ -668,11 +696,12 @@ namespace UE::AIAssistant
 			// runnable. The list resolves a handful of programs, and only when it is sent.
 			Environment.FindProgram = [](const FString& Name) -> FExternalAgentProgramSearch
 			{
-				return FindProgramOnPathOrInNpmDirectory(
+				return FindProgramOnPathOrInInstallDirectories(
 					Name,
-					FPlatformMisc::GetEnvironmentVariable(TEXT("PATH")),
+					GetPathVariable(),
 					FPlatformMisc::GetEnvironmentVariable(TEXT("PATHEXT")),
-					FPlatformMisc::GetEnvironmentVariable(TEXT("APPDATA")));
+					FPlatformMisc::GetEnvironmentVariable(TEXT("APPDATA")),
+					FPlatformProcess::UserHomeDir());
 			};
 			Environment.IsApproved = [](const FString& ApprovalKey) -> bool
 			{
@@ -1357,6 +1386,32 @@ namespace UE::AIAssistant
 		}
 #else
 		(void)AppDataVariable;
+#endif
+		return Search;
+	}
+
+	FExternalAgentProgramSearch FindProgramOnPathOrInInstallDirectories(
+		const FString& Name,
+		const FString& PathVariable,
+		const FString& PathExtVariable,
+		const FString& AppDataVariable,
+		const FString& HomeDirectory)
+	{
+		FExternalAgentProgramSearch Search =
+			FindProgramOnPathOrInNpmDirectory(Name, PathVariable, PathExtVariable, AppDataVariable);
+#if PLATFORM_MAC
+		if (Search.Program.IsEmpty())
+		{
+			// FindProgramInDirectories skips the relative paths produced when HomeDirectory is empty.
+			const FString Directories[] = {
+				FPaths::Combine(HomeDirectory, TEXT(".local/bin")),
+				FPaths::Combine(HomeDirectory, TEXT(".opencode/bin")),
+				TEXT("/opt/homebrew/bin"),
+				TEXT("/usr/local/bin")};
+			Search.Program = FindProgramInDirectories(Name, Directories, PathExtVariable);
+		}
+#else
+		(void)HomeDirectory;
 #endif
 		return Search;
 	}

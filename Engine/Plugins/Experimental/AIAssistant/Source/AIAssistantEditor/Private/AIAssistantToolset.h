@@ -58,9 +58,11 @@ public:
 	bool bUseExternalAgent = false;
 
 	/// The agent to run. Install its package first, then restart the editor. The editor searches
-	/// PATH for the agent's program, and on Windows also the npm directory in %APPDATA% when PATH
-	/// has node. If the editor still cannot find the program, restart the program you start the
-	/// editor from, such as the Epic Games Launcher.
+	/// PATH for the agent's program. On Windows, the editor also searches the npm directory in
+	/// %APPDATA% when PATH has node. On Mac, the editor also searches ~/.local/bin, ~/.opencode/bin,
+	/// /opt/homebrew/bin, and /usr/local/bin. On Windows and Linux, if the editor still cannot find
+	/// the program, restart the program you start the editor from, such as a terminal or the Epic
+	/// Games Launcher.
 	UPROPERTY(Config, EditAnywhere, Category="Unreal Assistant|External Agent")
 	EAIAssistantExternalAgent ExternalAgent = EAIAssistantExternalAgent::ClaudeCode;
 
