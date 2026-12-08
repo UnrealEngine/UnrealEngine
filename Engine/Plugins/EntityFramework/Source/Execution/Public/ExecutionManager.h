@@ -706,6 +706,9 @@ private:
 
 	TMap<uint64, FUObjectUpdateNode*> ObjectUpdateNodes;
 	bool bNeedReorder;
+
+	// Set whenever a staging subgraph is created; lets the per-frame reorder skip walking SubGraphs when none can exist.
+	bool bMayHaveStagingSubGraphs = false;
 	bool bAllowContinuationReorders;
 	// True while Execute/Continue iterate SignaledGraphs (their step 3): a nested Continue would
 	// mutate the list under the live iterator, so Continue refuses re-entry during the flush

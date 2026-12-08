@@ -2609,6 +2609,7 @@ void FExecutionManager::TryIncrementalInsert(FUpdateNodeBase& Node)
 		FExecutionSubGraph* Graph = NewGraph.Get();
 		SubGraphs.Add(MoveTemp(NewGraph));
 		Graph->bStaging = true;
+		bMayHaveStagingSubGraphs = true;
 		Graph->Nodes.Add(&Node);
 		Node.SubGraph = Graph;
 		Node.SubGraphIndex = 0;
@@ -3095,13 +3096,17 @@ void FExecutionManager::ReOrderNodesAndBreakCycles()
 	// The Root auto-edge is still intact on these nodes, so Root's subgraph must also be
 	// dirtied: AssignSubGraphs will re-flood from Root and pull the staged nodes in.
 	bool bHasUnmergedStagingGraphs = false;
-	for (const TUniquePtr<FExecutionSubGraph>& OwnedGraph : SubGraphs)
+	if (bMayHaveStagingSubGraphs)
 	{
-		if (OwnedGraph->bStaging)
+		bMayHaveStagingSubGraphs = false;
+		for (const TUniquePtr<FExecutionSubGraph>& OwnedGraph : SubGraphs)
 		{
-			OwnedGraph->bStaging = false;
-			MarkSubGraphDirty(*OwnedGraph);
-			bHasUnmergedStagingGraphs = true;
+			if (OwnedGraph->bStaging)
+			{
+				OwnedGraph->bStaging = false;
+				MarkSubGraphDirty(*OwnedGraph);
+				bHasUnmergedStagingGraphs = true;
+			}
 		}
 	}
 	if (bHasUnmergedStagingGraphs)
