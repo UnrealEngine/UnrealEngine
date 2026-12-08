@@ -52,6 +52,9 @@ void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& St
 	// Find or add a FSmoothWalkingState to the SyncState
 	bool bIsSmoothWalkingStateNew = false;
 	FSmoothWalkingState& SpringState = StartState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSmoothWalkingState>(bIsSmoothWalkingStateNew);
+	// A state that last ran without the facing spring holds no usable facing intermediates: the compact serialization leaves them out
+	const bool bFacingSpringStarted = bSmoothFacingWithDoubleSpring && !SpringState.bUsesFacingSpring;
+	SpringState.bUsesFacingSpring = bSmoothFacingWithDoubleSpring;
 
 	bool bDidGenerateMoveSinceLastFrame = false;
 	SimContext.Blackboard.TryGet(DidGenerateMoveEntry, bDidGenerateMoveSinceLastFrame);
@@ -64,6 +67,12 @@ void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& St
 		SpringState.SpringVelocity = InOutVelocity;
 		SpringState.SpringAcceleration = FVector::ZeroVector;
 		SpringState.IntermediateVelocity = InOutVelocity;
+		SpringState.IntermediateFacing = CurrentFacing;
+		SpringState.IntermediateAngularVelocity = FVector::ZeroVector;
+	}
+
+	if (bFacingSpringStarted)
+	{
 		SpringState.IntermediateFacing = CurrentFacing;
 		SpringState.IntermediateAngularVelocity = FVector::ZeroVector;
 	}
