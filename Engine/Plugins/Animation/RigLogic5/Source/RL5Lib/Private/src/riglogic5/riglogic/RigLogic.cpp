@@ -316,6 +316,11 @@ FORCE_INLINE void fill(float* first, float* last, float value) {
 // every machine the build's lowest set does.
 using FillVec = trimd::F128;
 
+// A fill is its vector and the one float, the tail padded to the vector's alignment (C4324).
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4324)
+#endif
 // The two fill forms of the dispatch clears, one value each, `rows` filling whole rows of an
 // instance's values and `lanes` a range of lanes inside one. Whole rows of a stride that is not whole vectors (a
 // one-lane instance's) are one contiguous range: unaligned vectors from its first float and one more ending at its
@@ -379,6 +384,9 @@ struct VectorFill {
         fill(first, last, value);
     }
 };
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
 
 // The unit types the writes of the rig's units name through `after`, pair by pair, and the stage a
 // read's `after` names. `at` holds the named types and every type a chain of pairs leads back to from

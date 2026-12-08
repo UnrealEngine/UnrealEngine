@@ -30,6 +30,8 @@
 #include "Internationalization/Text.h"
 #endif
 
+#include <atomic>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RL5SharedRig)
 
 DECLARE_CYCLE_STAT(TEXT("Residency Tick Time"), STAT_RigLogic5_ResidencyTickTime, STATGROUP_RigLogic5);
@@ -113,15 +115,17 @@ namespace UE::RL5Module::Private
 			return TArrayView<FName>();
 		}
 
+		// Any thread, as the engine's own managers answer it: off the game thread (a stage monitor's frame provider asks
+		// there) the count the game thread last recorded, with no walk of the residencies.
 		virtual int32 GetNumRemainingAssets() const override
 		{
-			check(IsInGameThread());
-			int32 NumTasks = 0;
-			for (const TPair<TObjectKey<const UDNA3Asset>, TSharedRef<FRL5Residency>>& Each : Rigs.Residencies)
-			{
-				NumTasks += Each.Value->HasFirstUseInFlight() ? 1 : 0;
-			}
-			return NumTasks;
+			return IsInGameThread() ? CountFirstUsesInFlight() : NumRemainingAssets.load(std::memory_order_relaxed);
+		}
+
+		// At each frame's end and each pump and finish of the engine's.
+		void RecordNumRemainingAssets()
+		{
+			NumRemainingAssets.store(CountFirstUsesInFlight(), std::memory_order_relaxed);
 		}
 
 		// The residencies are walked as they stood at the call: a load a task wait pumps may add one.
@@ -136,7 +140,8 @@ namespace UE::RL5Module::Private
 			{
 				Each->Finish(NowSeconds, FrameEnd.GetPtrOrNull());
 			}
-			Notification.Update(GetNumRemainingAssets());
+			RecordNumRemainingAssets();
+			Notification.Update(NumRemainingAssets.load(std::memory_order_relaxed));
 		}
 
 		virtual void Shutdown() override
@@ -161,12 +166,26 @@ namespace UE::RL5Module::Private
 			{
 				Each.Value->TakeCompletedTask(NowSeconds, nullptr);
 			}
-			Notification.Update(GetNumRemainingAssets());
+			RecordNumRemainingAssets();
+			Notification.Update(NumRemainingAssets.load(std::memory_order_relaxed));
 		}
 
 	private:
+		int32 CountFirstUsesInFlight() const
+		{
+			check(IsInGameThread());
+			int32 NumTasks = 0;
+			for (const TPair<TObjectKey<const UDNA3Asset>, TSharedRef<FRL5Residency>>& Each : Rigs.Residencies)
+			{
+				NumTasks += Each.Value->HasFirstUseInFlight() ? 1 : 0;
+			}
+			return NumTasks;
+		}
+
 		URL5SharedRigs& Rigs;
 		FAsyncCompilationNotification Notification;
+		// Atomic, as a thread the engine owns reads it while the game thread, its one writer, records it.
+		std::atomic<int32> NumRemainingAssets{0};
 	};
 }
 #endif
@@ -444,6 +463,9 @@ void URL5SharedRigs::AdvanceFrameEnd(double NowSeconds)
 	{
 		Each.Value->OnEndFrame(NowSeconds);
 	}
+#if WITH_EDITOR
+	CompilingManager.Get()->RecordNumRemainingAssets();
+#endif
 }
 
 TOptional<FRL5FrameEnd> URL5SharedRigs::MakeFrameEnd() const

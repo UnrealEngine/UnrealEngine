@@ -314,6 +314,11 @@ inline void setConvention(const tdm::basis_map& map,
 
 }  // namespace ml
 
+// Each component starts a 32-byte boundary of its own, so the block's tail is padded to it by design (C4324).
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4324)
+#endif
 // One lane's rotation groups gathered and not yet written, what the one-lane path fills across the
 // transform scatters of a chunk `MLKernels::rotationBlockWidth` groups at a time (the table's TF256's
 // lanes, `kFullBlock` at most) and writes when full,
@@ -345,6 +350,9 @@ struct MLRotationBlock {
         }
     }
 };
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
 
 // An ML unit's tables as its compile appends them, before they are laid in the unit's block; of the networks' values
 // only their length: layValues writes them into the block itself.
