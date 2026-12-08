@@ -7240,7 +7240,9 @@ public:
 			FValueOperand ClassOperand = AsValueOperand(GlobalInitializer.Value);
 			if (GlobalInitializer.ImportPath.IsValid())
 			{
-				Emitter.LoadImport(Location, ClassOperand, GlobalInitializer.ImportPath);
+				TUtf8StringBuilder<FName::StringBufferSize> ImportPath;
+				GlobalInitializer.ImportPath.AppendString(ImportPath);
+				Emitter.LoadImport(Location, ClassOperand, Emitter.AllocateConstant(VUniqueString::New(Config.Context, ImportPath.ToView())));
 			}
 			else if (Scope != Config.InProgram._message_class.Get())
 			{

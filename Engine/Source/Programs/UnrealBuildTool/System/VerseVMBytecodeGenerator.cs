@@ -1239,7 +1239,7 @@ namespace UnrealBuildTool
 				.Arg("Class", Role.Use);
 			Inst("LoadImport")
 				.Arg("Class", Role.Use)
-				.Const("ImportPath", "FTopLevelAssetPath")
+				.Arg("ImportPath", Role.Use)
 				.Yields();
 			Inst("JumpIfDefaultSubObject")
 				.Arg("Object", Role.Use)

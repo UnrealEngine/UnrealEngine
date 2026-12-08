@@ -5640,8 +5640,11 @@ class AUTORTFM_DISABLE FInterpreter
 		VValue ClassValue = GetOperand(Op.Class);
 		VClass& Class = ClassValue.StaticCast<VClass>();
 
-		GlobalProgram->PrepareImport(Context, Op.ImportPath, Class);
-		Context.PushImport(Op.ImportPath);
+		VValue ImportPathValue = GetOperand(Op.ImportPath);
+		const FTopLevelAssetPath ImportPath(ImportPathValue.StaticCast<VUniqueString>().AsStringView());
+
+		GlobalProgram->PrepareImport(Context, ImportPath, Class);
+		Context.PushImport(ImportPath);
 
 		AssertMayYield(Op);
 		Suspend(*Task, Class.NativeType.Follow());
