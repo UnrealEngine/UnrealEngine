@@ -597,6 +597,9 @@ public:
 
 	inline bool IsUsingInternalTexture() const { return bUseInternalTexture; }
 
+	/** True while DrawStatsHUD is drawing to this canvas. See FStatsHUDTextReserve. */
+	inline bool IsDrawingStatsHUD() const { return bIsDrawingStatsHUD; }
+
 	inline void SetWriteDestinationAlpha(const bool bInForceWriteAlpha)
 	{
 		bWriteDestinationAlpha = bInForceWriteAlpha;
@@ -675,6 +678,9 @@ private:
 
 	bool bWriteAlphaCoverage = false;
 
+	/** True while DrawStatsHUD is drawing to this canvas. */
+	bool bIsDrawingStatsHUD = false;
+
 	FIntPoint ParentSize;
 
 	ECanvasDrawMode DrawMode;
@@ -687,6 +693,10 @@ private:
 	* Shared construction function
 	*/
 	void Construct();
+
+	/** Set only by DrawStatsHUD, on the game thread. */
+	friend struct FStatsHUDTextReserveScope;
+	void SetIsDrawingStatsHUD(bool bInIsDrawingStatsHUD) { bIsDrawingStatsHUD = bInIsDrawingStatsHUD; }
 
 public:	
 

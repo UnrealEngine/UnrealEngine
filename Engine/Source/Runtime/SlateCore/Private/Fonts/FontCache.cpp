@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Fonts/FontCache.h"
+#include "Fonts/FontCacheGeneration.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Debugging/SlateDebugging.h"
@@ -26,7 +27,31 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FontCache)
 
+#include <atomic>
 #include <limits>
+
+namespace UE::Slate
+{
+	namespace Private
+	{
+		/** See UE::Slate::GetFontCacheGeneration. Shared by all font caches. */
+		static std::atomic<uint32> GFontCacheGeneration{ 1 };
+
+		static void IncrementFontCacheGeneration()
+		{
+			// Skip 0 on wrap-around. GetFontCacheGeneration never returns 0.
+			if (GFontCacheGeneration.fetch_add(1, std::memory_order_relaxed) == MAX_uint32)
+			{
+				GFontCacheGeneration.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+	}
+
+	uint32 GetFontCacheGeneration()
+	{
+		return Private::GFontCacheGeneration.load(std::memory_order_relaxed);
+	}
+}
 
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Font Atlases"), STAT_SlateNumFontAtlases, STATGROUP_SlateMemory);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Font Non-Atlased Textures"), STAT_SlateNumFontNonAtlasedTextures, STATGROUP_SlateMemory);
@@ -961,6 +986,8 @@ FSlateFontCache::FSlateFontCache( TSharedRef<ISlateFontAtlasFactory> InFontAtlas
 
 FSlateFontCache::~FSlateFontCache()
 {
+	UE::Slate::Private::IncrementFontCacheGeneration();
+
 	FInternationalization::Get().OnCultureChanged().RemoveAll(this);
 
 	// Make sure things get destroyed in the correct order
@@ -2097,6 +2124,8 @@ void FSlateFontCache::UpdateAtlasDiagnostics()
 
 void FSlateFontCache::ReleaseResources()
 {
+	UE::Slate::Private::IncrementFontCacheGeneration();
+
 	for (const TSharedRef<ISlateFontTexture>& FontTexture : AllFontTextures)
 	{
 		FontTexture->ReleaseRenderingResources();
@@ -2142,6 +2171,8 @@ bool FSlateFontCache::FlushCache()
 
 void FSlateFontCache::FlushData()
 {
+	UE::Slate::Private::IncrementFontCacheGeneration();
+
 	// Ensure all invalidation panels are cleared of cached widgets
 	FSlateApplicationBase::Get().InvalidateAllWidgets(false);
 

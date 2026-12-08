@@ -48,6 +48,8 @@
 #include "Engine/World.h"
 #include "RenderTimer.h"
 #include "StateStream/StateStreamSubsystem.h"
+#include "UserInterface/StatsHUDNumberFormat.h"
+#include "UserInterface/StatsHUDTextReserve.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogClient, Log, All);
 
@@ -198,6 +200,75 @@ FString GetMemoryString( const double Value, const bool bAutoType )
 	return FString::Printf( TEXT( "%.2f MB" ), float( Value / (1024.0 * 1024.0) ) );
 }
 
+namespace UE::StatsHUD
+{
+	/** Appends the string GetMemoryString(Value) returns. */
+	static void AppendMemoryString(FStringBuilderBase& Out, const double Value)
+	{
+		if (Value > 1024.0 * 1024.0 * 1024.0)
+		{
+			AppendFixed(Out, TEXT("%.2f"), 2, 0, float(Value / (1024.0 * 1024.0 * 1024.0)));
+			Out.Append(TEXTVIEW(" GB"));
+			return;
+		}
+		if (Value > 1024.0 * 1024.0)
+		{
+			AppendFixed(Out, TEXT("%.2f"), 2, 0, float(Value / (1024.0 * 1024.0)));
+			Out.Append(TEXTVIEW(" MB"));
+			return;
+		}
+		if (Value > 1024.0)
+		{
+			AppendFixed(Out, TEXT("%.2f"), 2, 0, float(Value / (1024.0)));
+			Out.Append(TEXTVIEW(" KB"));
+			return;
+		}
+		AppendFixed(Out, TEXT("%.2f"), 2, 0, float(Value));
+		Out.Append(TEXTVIEW(" B"));
+	}
+
+	/** The string GetMemoryString(Value) returns, written to Out. */
+	static FStringView MemoryText(FStringBuilderBase&& Out, const double Value)
+	{
+		AppendMemoryString(Out, Value);
+		return Out.ToView();
+	}
+
+	/** Value formatted as by "%llu", written to Out. */
+	static FStringView UnsignedText(FStringBuilderBase&& Out, const uint64 Value)
+	{
+		AppendUnsigned(Out, Value);
+		return Out.ToView();
+	}
+
+	/** Value formatted as by "%d", written to Out. */
+	static FStringView SignedText(FStringBuilderBase&& Out, const int32 Value)
+	{
+		AppendSigned(Out, Value);
+		return Out.ToView();
+	}
+
+	/** The screen percentage and resolution formatted as by "%3.1f%% (%dx%d)" followed by Suffix, written to Out. */
+	static FStringView ScreenPercentageText(FStringBuilderBase&& Out, const float ScreenPercentage, const FIntPoint& Resolution, FStringView Suffix)
+	{
+		AppendFixed(Out, TEXT("%3.1f"), 1, 3, ScreenPercentage);
+		Out.Append(TEXTVIEW("% ("));
+		AppendSigned(Out, Resolution.X);
+		Out.AppendChar(TEXT('x'));
+		AppendSigned(Out, Resolution.Y);
+		Out.AppendChar(TEXT(')'));
+		Out.Append(Suffix);
+		return Out.ToView();
+	}
+
+	/** The string DateTime.ToString(Format) returns, written to Out. */
+	static FStringView DateTimeText(FStringBuilderBase&& Out, const FDateTime& DateTime, const TCHAR* Format)
+	{
+		DateTime.ToString(Format, Out);
+		return Out.ToView();
+	}
+}
+
 FOnScreenshotRequestProcessed FScreenshotRequest::ScreenshotProcessedDelegate;
 FOnScreenshotCaptured FScreenshotRequest::ScreenshotCapturedDelegate;
 FOnHDRScreenshotCaptured FScreenshotRequest::HDRScreenshotCapturedDelegate;
@@ -322,11 +393,17 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	float Max_InputLatencyTime = 0.0f;
 
 	FViewportClient* Client = InViewport->GetClient();
-	const bool bShowUnitCriticalPathTimes = Client && Client->IsStatEnabled(TEXT("UnitCriticalPath"));
-	const bool bShowUnitMaxTimes = Client && Client->IsStatEnabled(TEXT("UnitMax"));
-	const bool bShowTSRStatistics = Client && Client->IsStatEnabled(TEXT("TSR"));
+	// IsStatEnabled takes an FString. Static names avoid an allocation per call.
+	static const FString UnitCriticalPathStatName(TEXT("UnitCriticalPath"));
+	static const FString UnitMaxStatName(TEXT("UnitMax"));
+	static const FString TSRStatName(TEXT("TSR"));
+	static const FString UnitGraphStatName(TEXT("UnitGraph"));
+	const bool bShowUnitCriticalPathTimes = Client && Client->IsStatEnabled(UnitCriticalPathStatName);
+	const bool bShowUnitMaxTimes = Client && Client->IsStatEnabled(UnitMaxStatName);
+	const bool bShowTSRStatistics = Client && Client->IsStatEnabled(TSRStatName);
 #if !UE_BUILD_SHIPPING
-	const bool bShowRawUnitTimes = Client && Client->IsStatEnabled(TEXT("Raw"));
+	static const FString RawStatName(TEXT("Raw"));
+	const bool bShowRawUnitTimes = Client && Client->IsStatEnabled(RawStatName);
 	RenderThreadTimes[CurrentIndex] = bShowRawUnitTimes ? RawRenderThreadTime : RenderThreadTime;
 	GameThreadTimes[CurrentIndex] = bShowRawUnitTimes ? RawGameThreadTime : GameThreadTime;
 	for (uint32 GPUIndex : FRHIGPUMask::All())
@@ -406,7 +483,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	const bool bStereoRendering = GEngine->IsStereoscopic3D(InViewport);
 	UFont* Font = (!FPlatformProperties::SupportsWindowedMode() && GEngine->GetMediumFont()) ? GEngine->GetMediumFont() : GEngine->GetSmallFont();
 
-	const bool bShowUnitTimeGraph = Client && Client->IsStatEnabled(TEXT("UnitGraph"));
+	const bool bShowUnitTimeGraph = Client && Client->IsStatEnabled(UnitGraphStatName);
 	bool bHaveGPUData[MAX_NUM_GPUS] = { false };
 	for (uint32 GPUIndex : FRHIGPUMask::All())
 	{
@@ -420,16 +497,17 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	{
 		const FColor NoUnitGraphColor(220, 220, 220);
 
-		#define STATUNIT_FORMAT_AVGTIME TEXT("%3.2f ms")
-		#define STATUNIT_FORMAT_CRITICALPATHTIME TEXT("%3.2f ms")
-		#define STATUNIT_FORMAT_MAXTIME TEXT("%4.2f ms")
-		#define STATUNIT_FORMAT_PERCEMT TEXT("%3.2f %%")
+		// The text of a cell: a float formatted as printf does with the format in the macro.
+		#define STATUNIT_FORMAT_AVGTIME(Value) UE::StatsHUD::FixedText(TStringBuilder<64>(), TEXT("%3.2f"), 2, 3, Value, TEXTVIEW(" ms"))
+		#define STATUNIT_FORMAT_CRITICALPATHTIME(Value) UE::StatsHUD::FixedText(TStringBuilder<64>(), TEXT("%3.2f"), 2, 3, Value, TEXTVIEW(" ms"))
+		#define STATUNIT_FORMAT_MAXTIME(Value) UE::StatsHUD::FixedText(TStringBuilder<64>(), TEXT("%4.2f"), 2, 4, Value, TEXTVIEW(" ms"))
+		#define STATUNIT_FORMAT_PERCEMT(Value) UE::StatsHUD::FixedText(TStringBuilder<64>(), TEXT("%3.2f"), 2, 3, Value, TEXTVIEW(" %"))
 
 		const int32 AvgUnitColumnId = 0;
 		const int32 CriticalPathUnitColumnId = 1;
 		const int32 MaxUnitColumnId = bShowUnitCriticalPathTimes ? 2 : 1;
 
-		const int32 ColumnWidth = Font->GetStringSize(TEXT(" 0000.00 ms "));
+		const int32 ColumnWidth = UE::StatsHUD::GetStringSize(InCanvas, Font, TEXT(" 0000.00 ms "));
 		int32 ColumnCount = 1;
 		if (bShowUnitCriticalPathTimes)
 		{
@@ -446,23 +524,24 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 		const int32 RowHeight = FMath::TruncToInt(Font->GetMaxCharHeight() * 1.1f);
 
 		/* Draw a cell on raw that have custom number of columns. */
-		auto DrawCell = [&](int32 RowId, int32 ColumnId, int32 ColumnCount, const FString& CellText, const FColor& CellColor)
+		auto DrawCell = [&](int32 RowId, int32 ColumnId, int32 ColumnCount, FStringView CellText, const FColor& CellColor)
 		{
 			check(ColumnId < ColumnCount);
 			int32 CellCoordX = X3 - ColumnWidth * (ColumnCount - ColumnId - 1);
 			int32 CellCoordY = InY + RowId * RowHeight;
-			InCanvas->DrawShadowedString(CellCoordX, CellCoordY, *CellText, Font, CellColor);
+			InCanvas->DrawShadowedString(CellCoordX, CellCoordY, CellText, Font, CellColor);
 		};
 
 		/* Draw a row's title that have a custom number of columns. */
 		auto DrawRowTitle = [&](int32 RowId, int32 InColumnCount, const TCHAR* Title, const FColor& UnitGraphColor)
 		{
-			FString FullTitle = FString::Printf(TEXT("%s:   "), Title);
-			int32 TitleSize = Font->GetStringSize(*FullTitle);
+			TStringBuilder<64> FullTitle;
+			FullTitle << Title << TEXT(":   ");
+			int32 TitleSize = UE::StatsHUD::GetStringSize(InCanvas, Font, *FullTitle);
 
 			int32 TitleCoordX = X3 - ColumnWidth * (InColumnCount - 1);
 			int32 TitleCoordY = InY + RowId * RowHeight;
-			InCanvas->DrawShadowedString(TitleCoordX - TitleSize, TitleCoordY, *FullTitle, Font, bShowUnitTimeGraph ? UnitGraphColor : FColor::White);
+			InCanvas->DrawShadowedString(TitleCoordX - TitleSize, TitleCoordY, FullTitle.ToView(), Font, bShowUnitTimeGraph ? UnitGraphColor : FColor::White);
 		};
 
 		/* Push drawing of rows toward the bottom of the screen. */
@@ -478,16 +557,16 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 		};
 
 		/* Draw a default row's avg. */
-		auto DrawDefaultAvgCell = [&](const FString& CellText, const FColor& UnitGraphColor)
+		auto DrawDefaultAvgCell = [&](FStringView CellText, const FColor& UnitGraphColor)
 		{
 			DrawCell(/* RowId = */ 0, AvgUnitColumnId, ColumnCount, CellText, UnitGraphColor);
 		};
-		auto DrawDefaultCriticalPathCell = [&](const FString& CellText, const FColor& UnitGraphColor)
+		auto DrawDefaultCriticalPathCell = [&](FStringView CellText, const FColor& UnitGraphColor)
 		{
 			check(bShowUnitCriticalPathTimes);
 			DrawCell(/* RowId = */ 0, CriticalPathUnitColumnId, ColumnCount, CellText, UnitGraphColor);
 		};
-		auto DrawDefaultMaxCell = [&](const FString& CellText, const FColor& UnitGraphColor)
+		auto DrawDefaultMaxCell = [&](FStringView CellText, const FColor& UnitGraphColor)
 		{
 			check(bShowUnitMaxTimes);
 			DrawCell(/* RowId = */ 0, MaxUnitColumnId, ColumnCount, CellText, UnitGraphColor);
@@ -513,12 +592,12 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			DrawTitleString(TEXT("Frame"), /* UnitGraphColor = */ FColor(100, 255, 100));
 			{
 				const FColor FrameTimeAverageColor = GEngine->GetFrameTimeDisplayColor(FrameTime);
-				DrawDefaultAvgCell(FString::Printf(STATUNIT_FORMAT_AVGTIME, FrameTime), FrameTimeAverageColor);
+				DrawDefaultAvgCell(STATUNIT_FORMAT_AVGTIME(FrameTime), FrameTimeAverageColor);
 			}
 			if (bShowUnitMaxTimes)
 			{
 				const FColor MaxFrameTimeColor = GEngine->GetFrameTimeDisplayColor(Max_FrameTime);
-				DrawDefaultMaxCell(FString::Printf(STATUNIT_FORMAT_MAXTIME, Max_FrameTime), MaxFrameTimeColor);
+				DrawDefaultMaxCell(STATUNIT_FORMAT_MAXTIME(Max_FrameTime), MaxFrameTimeColor);
 			}
 			PushRows(/* RowsCount = */ 1);
 		}
@@ -527,17 +606,17 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			DrawTitleString(TEXT("Game"), /* UnitGraphColor = */ FColor(255, 100, 100));
 			{
 				const FColor GameThreadAverageColor = GEngine->GetFrameTimeDisplayColor(GameThreadTime);
-				DrawDefaultAvgCell(FString::Printf(STATUNIT_FORMAT_AVGTIME, GameThreadTime), GameThreadAverageColor);
+				DrawDefaultAvgCell(STATUNIT_FORMAT_AVGTIME(GameThreadTime), GameThreadAverageColor);
 			}
 			if (bShowUnitCriticalPathTimes)
 			{
 				const FColor CriticalPathFrameTimeColor = GEngine->GetFrameTimeDisplayColor(GameThreadTimeCriticalPath);
-				DrawDefaultCriticalPathCell(FString::Printf(STATUNIT_FORMAT_CRITICALPATHTIME, GameThreadTimeCriticalPath), CriticalPathFrameTimeColor);
+				DrawDefaultCriticalPathCell(STATUNIT_FORMAT_CRITICALPATHTIME(GameThreadTimeCriticalPath), CriticalPathFrameTimeColor);
 			}
 			if (bShowUnitMaxTimes)
 			{
 				const FColor GameThreadMaxColor = GEngine->GetFrameTimeDisplayColor(Max_GameThreadTime);
-				DrawDefaultMaxCell(FString::Printf(STATUNIT_FORMAT_MAXTIME, Max_GameThreadTime), GameThreadMaxColor);
+				DrawDefaultMaxCell(STATUNIT_FORMAT_MAXTIME(Max_GameThreadTime), GameThreadMaxColor);
 			}
 			PushRows(/* RowsCount = */ 1);
 		}
@@ -546,17 +625,17 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			DrawTitleString(TEXT("Draw"), /* UnitGraphColor = */ FColor(100, 100, 255));
 			{
 				const FColor RenderThreadAverageColor = GEngine->GetFrameTimeDisplayColor(RenderThreadTime);
-				DrawDefaultAvgCell(FString::Printf(STATUNIT_FORMAT_AVGTIME, RenderThreadTime), RenderThreadAverageColor);
+				DrawDefaultAvgCell(STATUNIT_FORMAT_AVGTIME(RenderThreadTime), RenderThreadAverageColor);
 			}
 			if (bShowUnitCriticalPathTimes)
 			{
 				const FColor CriticalPathFrameTimeColor = GEngine->GetFrameTimeDisplayColor(RenderThreadTimeCriticalPath);
-				DrawDefaultCriticalPathCell(FString::Printf(STATUNIT_FORMAT_CRITICALPATHTIME, RenderThreadTimeCriticalPath), CriticalPathFrameTimeColor);
+				DrawDefaultCriticalPathCell(STATUNIT_FORMAT_CRITICALPATHTIME(RenderThreadTimeCriticalPath), CriticalPathFrameTimeColor);
 			}
 			if (bShowUnitMaxTimes)
 			{
 				const FColor RenderThreadMaxColor = GEngine->GetFrameTimeDisplayColor(Max_RenderThreadTime);
-				DrawDefaultMaxCell(FString::Printf(STATUNIT_FORMAT_MAXTIME, Max_RenderThreadTime), RenderThreadMaxColor);
+				DrawDefaultMaxCell(STATUNIT_FORMAT_MAXTIME(Max_RenderThreadTime), RenderThreadMaxColor);
 			}
 			PushRows(/* RowsCount = */ 1);
 		}
@@ -566,12 +645,12 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			DrawTitleString(TEXT("RHIT"), /* UnitGraphColor = */ FColor(255, 100, 255));
 			{
 				const FColor RenderThreadAverageColor = GEngine->GetFrameTimeDisplayColor(RHITTime);
-				DrawDefaultAvgCell(FString::Printf(STATUNIT_FORMAT_AVGTIME, RHITTime), RenderThreadAverageColor);
+				DrawDefaultAvgCell(STATUNIT_FORMAT_AVGTIME(RHITTime), RenderThreadAverageColor);
 			}
 			if (bShowUnitMaxTimes)
 			{
 				const FColor RenderThreadMaxColor = GEngine->GetFrameTimeDisplayColor(Max_RHITTime);
-				DrawDefaultMaxCell(FString::Printf(STATUNIT_FORMAT_MAXTIME, Max_RHITTime), RenderThreadMaxColor);
+				DrawDefaultMaxCell(STATUNIT_FORMAT_MAXTIME(Max_RHITTime), RenderThreadMaxColor);
 			}
 			PushRows(/* RowsCount = */ 1);
 		}
@@ -607,7 +686,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 				{
 					DrawCell(
 						GPURowId++, GPUIndex * ColumnPerGPU + AvgUnitColumnId, GPUColumnCount,
-						GVirtualMGPU ? FString::Printf(TEXT("VGPU%d"), GPUIndex) : FString::Printf(TEXT("GPU%d"), GPUIndex), NoUnitGraphColor);
+						GVirtualMGPU ? TStringBuilder<64>().Appendf(TEXT("VGPU%d"), GPUIndex) : TStringBuilder<64>().Appendf(TEXT("GPU%d"), GPUIndex), NoUnitGraphColor);
 				}
 
 				if (!bHaveGPUData[GPUIndex])
@@ -620,7 +699,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 						const FColor GPUAverageColor = GEngine->GetFrameTimeDisplayColor(GPUFrameTime[GPUIndex]);
 						DrawCell(
 							GPURowId, GPUIndex * ColumnPerGPU + AvgUnitColumnId, GPUColumnCount,
-							FString::Printf(STATUNIT_FORMAT_AVGTIME, GPUFrameTime[GPUIndex]), GPUAverageColor);
+							STATUNIT_FORMAT_AVGTIME(GPUFrameTime[GPUIndex]), GPUAverageColor);
 					}
 
 					if (bShowUnitMaxTimes)
@@ -628,7 +707,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 						const FColor GPUMaxColor = GEngine->GetFrameTimeDisplayColor(Max_GPUFrameTime[GPUIndex]);
 						DrawCell(
 							GPURowId, GPUIndex* ColumnPerGPU + MaxUnitColumnId, GPUColumnCount,
-							FString::Printf(STATUNIT_FORMAT_MAXTIME, Max_GPUFrameTime[GPUIndex]), GPUMaxColor);
+							STATUNIT_FORMAT_MAXTIME(Max_GPUFrameTime[GPUIndex]), GPUMaxColor);
 					}
 
 					GPURowId++;
@@ -646,35 +725,35 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 						const FColor Color = (GPUClockFraction[GPUIndex] < 0.5f) ? StatRed : ((GPUClockFraction[GPUIndex] < 0.75f) ? StatOrange : StatGreen);
 						DrawCell(
 							GPURowId++, GPUIndex* ColumnPerGPU + AvgUnitColumnId, GPUColumnCount,
-							FString::Printf(STATUNIT_FORMAT_PERCEMT, 100.0f * GPUClockFraction[GPUIndex]), Color);
+							STATUNIT_FORMAT_PERCEMT(100.0f * GPUClockFraction[GPUIndex]), Color);
 					}
 
 					{
 						const FColor Color = (GPUUsageFraction[GPUIndex] < 0.5f) ? StatRed : ((GPUUsageFraction[GPUIndex] < 0.75f) ? StatOrange : StatGreen);
 						DrawCell(
 							GPURowId++, GPUIndex* ColumnPerGPU + AvgUnitColumnId, GPUColumnCount,
-							FString::Printf(STATUNIT_FORMAT_PERCEMT, 100.0f * GPUUsageFraction[GPUIndex]), Color);
+							STATUNIT_FORMAT_PERCEMT(100.0f * GPUUsageFraction[GPUIndex]), Color);
 					}
 
 					{
 						const FColor Color = (GPUMemoryUsage[GPUIndex] > GIGABYTE * 3) ? StatRed : ((GPUMemoryUsage[GPUIndex] > GIGABYTE * 2) ? StatOrange : StatGreen);
 						DrawCell(
 							GPURowId++, GPUIndex* ColumnPerGPU + AvgUnitColumnId, GPUColumnCount,
-							GetMemoryString((double)GPUMemoryUsage[GPUIndex]), Color);
+							UE::StatsHUD::MemoryText(TStringBuilder<64>(), (double)GPUMemoryUsage[GPUIndex]), Color);
 					}
 
 					{
 						const FColor Color = (GPUExternalUsageFraction[GPUIndex] > 0.5f) ? StatRed : ((GPUExternalUsageFraction[GPUIndex] > 0.25f) ? StatOrange : StatGreen);
 						DrawCell(
 							GPURowId++, GPUIndex* ColumnPerGPU + AvgUnitColumnId, GPUColumnCount,
-							FString::Printf(STATUNIT_FORMAT_PERCEMT, 100.0f * GPUExternalUsageFraction[GPUIndex]), Color);
+							STATUNIT_FORMAT_PERCEMT(100.0f * GPUExternalUsageFraction[GPUIndex]), Color);
 					}
 
 					{
 						const FColor Color = (GPUExternalMemoryUsage[GPUIndex] > GIGABYTE * 3) ? StatRed : ((GPUExternalMemoryUsage[GPUIndex] > GIGABYTE * 2) ? StatOrange : StatGreen);
 						DrawCell(
 							GPURowId++, GPUIndex* ColumnPerGPU + AvgUnitColumnId, GPUColumnCount,
-							GetMemoryString((double)GPUExternalMemoryUsage[GPUIndex]), Color);
+							UE::StatsHUD::MemoryText(TStringBuilder<64>(), (double)GPUExternalMemoryUsage[GPUIndex]), Color);
 					}
 				}
 				check(GPURowId == GPURowCount);
@@ -689,12 +768,12 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			DrawTitleString(TEXT("Input"), /* UnitGraphColor = */ FColor(255, 255, 100));
 			{
 				const FColor InputLatencyAverageColor = GEngine->GetFrameTimeDisplayColor(InputLatencyTime / ReasonableInputLatencyFactor);
-				DrawDefaultAvgCell(FString::Printf(STATUNIT_FORMAT_AVGTIME, InputLatencyTime), InputLatencyAverageColor);
+				DrawDefaultAvgCell(STATUNIT_FORMAT_AVGTIME(InputLatencyTime), InputLatencyAverageColor);
 			}
 			if (bShowUnitMaxTimes)
 			{
 				const FColor InputLatencyMaxColor = GEngine->GetFrameTimeDisplayColor(Max_InputLatencyTime / ReasonableInputLatencyFactor);
-				DrawDefaultMaxCell(FString::Printf(STATUNIT_FORMAT_MAXTIME, Max_InputLatencyTime), InputLatencyMaxColor);
+				DrawDefaultMaxCell(STATUNIT_FORMAT_MAXTIME(Max_InputLatencyTime), InputLatencyMaxColor);
 			}
 			PushRows(/* RowsCount = */ 1);
 		}
@@ -702,22 +781,22 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	#if UE_TASK_TIMING_ENABLE
 		{
 			DrawTitleString(TEXT("Slack"), /* UnitGraphColor = */ FColor(255, 100, 255));
-			DrawDefaultAvgCell(FString::Printf(STATUNIT_FORMAT_AVGTIME, SlackTime), GEngine->GetFrameTimeDisplayColor(SlackTime));
+			DrawDefaultAvgCell(STATUNIT_FORMAT_AVGTIME(SlackTime), GEngine->GetFrameTimeDisplayColor(SlackTime));
 			
 			if (bShowUnitMaxTimes)
 			{
-				DrawDefaultMaxCell(FString::Printf(STATUNIT_FORMAT_MAXTIME, Max_SlackTime), GEngine->GetFrameTimeDisplayColor(Max_SlackTime));
+				DrawDefaultMaxCell(STATUNIT_FORMAT_MAXTIME(Max_SlackTime), GEngine->GetFrameTimeDisplayColor(Max_SlackTime));
 			}
 			PushRows(/* RowsCount = */ 1);
 		}
 
 		{
 			DrawTitleString(TEXT("Delta"), /* UnitGraphColor = */ FColor(100, 255, 255));
-			DrawDefaultAvgCell(FString::Printf(STATUNIT_FORMAT_AVGTIME, DeltaTime), StatGreen);
+			DrawDefaultAvgCell(STATUNIT_FORMAT_AVGTIME(DeltaTime), StatGreen);
 
 			if (bShowUnitMaxTimes)
 			{
-				DrawDefaultMaxCell(FString::Printf(STATUNIT_FORMAT_MAXTIME, Max_DeltaTime), StatGreen);
+				DrawDefaultMaxCell(STATUNIT_FORMAT_MAXTIME(Max_DeltaTime), StatGreen);
 			}
 			PushRows(/* RowsCount = */ 1);
 		}
@@ -726,11 +805,11 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			auto JitterColor = [&](float Value) { return Value < 0.1f ? StatGreen : (Value < 0.5f ? StatOrange : StatRed); };
 
 			DrawTitleString(TEXT("Jitter"), NoUnitGraphColor);
-			DrawDefaultAvgCell(FString::Printf(STATUNIT_FORMAT_AVGTIME, JitterTime), JitterColor(JitterTime));
+			DrawDefaultAvgCell(STATUNIT_FORMAT_AVGTIME(JitterTime), JitterColor(JitterTime));
 
 			if (bShowUnitMaxTimes)
 			{
-				DrawDefaultMaxCell(FString::Printf(STATUNIT_FORMAT_MAXTIME, Max_JitterTime), JitterColor(Max_JitterTime));
+				DrawDefaultMaxCell(STATUNIT_FORMAT_MAXTIME(Max_JitterTime), JitterColor(Max_JitterTime));
 			}
 			PushRows(/* RowsCount = */ 1);
 		}
@@ -739,7 +818,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			// Total frames that flipped after their deadline, since the last r.FramePacing.ResetLateFrames.
 			const uint64 LateFrames = UE::FramePacing::GLateFrames.load(std::memory_order_relaxed);
 			DrawTitleString(TEXT("Late"), NoUnitGraphColor);
-			DrawDefaultAvgCell(FString::Printf(TEXT("%llu"), LateFrames), LateFrames > 0 ? StatRed : StatGreen);
+			DrawDefaultAvgCell(UE::StatsHUD::UnsignedText(TStringBuilder<64>(), LateFrames), LateFrames > 0 ? StatRed : StatGreen);
 			PushRows(/* RowsCount = */ 1);
 		}
 	#endif
@@ -758,13 +837,13 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 #endif
 
 				DrawTitleString(TEXT("Mem"), NoUnitGraphColor);
-				DrawDefaultAvgCell(GetMemoryString(MemoryUsed), StatGreen);
-				DrawDefaultMaxCell(GetMemoryString(PeakMemoryUsed), StatGreen);
+				DrawDefaultAvgCell(UE::StatsHUD::MemoryText(TStringBuilder<64>(), MemoryUsed), StatGreen);
+				DrawDefaultMaxCell(UE::StatsHUD::MemoryText(TStringBuilder<64>(), PeakMemoryUsed), StatGreen);
 				PushRows(/* RowsCount = */ 1);
 				
 				DrawTitleString(TEXT("VMem"), NoUnitGraphColor);
-				DrawDefaultAvgCell(GetMemoryString(Stats.UsedVirtual), StatGreen);
-				DrawDefaultMaxCell(GetMemoryString(Stats.PeakUsedVirtual), StatGreen);
+				DrawDefaultAvgCell(UE::StatsHUD::MemoryText(TStringBuilder<64>(), Stats.UsedVirtual), StatGreen);
+				DrawDefaultMaxCell(UE::StatsHUD::MemoryText(TStringBuilder<64>(), Stats.PeakUsedVirtual), StatGreen);
 				PushRows(/* RowsCount = */ 1);
 			}
 			else
@@ -779,7 +858,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 				{
 					// print out currently used memory
 					DrawTitleString(TEXT("Mem"), NoUnitGraphColor);
-					DrawDefaultAvgCell(GetMemoryString(MemoryUsed), StatGreen);
+					DrawDefaultAvgCell(UE::StatsHUD::MemoryText(TStringBuilder<64>(), MemoryUsed), StatGreen);
 					PushRows(/* RowsCount = */ 1);
 				}
 			}
@@ -796,10 +875,11 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 				const FColor Color = bOverBudget ? StatRed : StatGreen;
 				DrawTitleString(TEXT("VRam"), NoUnitGraphColor);
 				// Show "Used / Budget" format
-				FString VRAMText = FString::Printf(TEXT("%s / %s"),
-					*GetMemoryString(RHIMemStats.UsedLocal),
-					*GetMemoryString(RHIMemStats.BudgetLocal));
-				DrawDefaultAvgCell(VRAMText, Color);
+				TStringBuilder<64> VRAMText;
+				UE::StatsHUD::AppendMemoryString(VRAMText, RHIMemStats.UsedLocal);
+				VRAMText.Append(TEXTVIEW(" / "));
+				UE::StatsHUD::AppendMemoryString(VRAMText, RHIMemStats.BudgetLocal);
+				DrawDefaultAvgCell(VRAMText.ToView(), Color);
 
 				PushRows(/* RowsCount = */ 1);
 			}
@@ -817,17 +897,17 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			if (DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::Enabled)
 			{
 				FColor Color = (ResolutionFraction < AlertResolutionFraction) ? StatRed : ((ResolutionFraction < FMath::Min(ResolutionFraction * 0.97f, 1.0f)) ? StatOrange : StatGreen);
-				DrawDefaultAvgCell(FString::Printf(TEXT("%3.1f%% (%dx%d)"), ScreenPercentage, RenderResolution.X, RenderResolution.Y), Color);
+				DrawDefaultAvgCell(UE::StatsHUD::ScreenPercentageText(TStringBuilder<64>(), ScreenPercentage, RenderResolution, FStringView()), Color);
 			}
 			else
 			{
 				if (GEngine->GetDynamicResolutionState() && GEngine->GetDynamicResolutionState()->IsSupported())
 				{
-					DrawDefaultAvgCell(FString::Printf(TEXT("%3.1f%% (%dx%d) (Forced)"), ScreenPercentage, RenderResolution.X, RenderResolution.Y), StatMagenda);
+					DrawDefaultAvgCell(UE::StatsHUD::ScreenPercentageText(TStringBuilder<64>(), ScreenPercentage, RenderResolution, TEXTVIEW(" (Forced)")), StatMagenda);
 				}
 				else
 				{
-					DrawDefaultAvgCell(FString::Printf(TEXT("%3.1f%% (%dx%d) (Forced, Unsupported)"), ScreenPercentage, RenderResolution.X, RenderResolution.Y), StatRed);
+					DrawDefaultAvgCell(UE::StatsHUD::ScreenPercentageText(TStringBuilder<64>(), ScreenPercentage, RenderResolution, TEXTVIEW(" (Forced, Unsupported)")), StatRed);
 				}
 			}
 
@@ -857,11 +937,11 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 					DrawTitleString(*DisplayName, /* UnitGraphColor = */ FColor::White);
 					if (HeuristicSettings.Model == DynamicRenderScaling::EHeuristicModel::Quadratic)
 					{
-						DrawDefaultAvgCell(FString::Printf(TEXT("%3.1f%% x %3.1f%%"), ScreenPercentage, ScreenPercentage), Color);
+						DrawDefaultAvgCell(TStringBuilder<64>().Appendf(TEXT("%3.1f%% x %3.1f%%"), ScreenPercentage, ScreenPercentage), Color);
 					}
 					else
 					{
-						DrawDefaultAvgCell(FString::Printf(TEXT("%3.1f%%"), ScreenPercentage), Color);
+						DrawDefaultAvgCell(TStringBuilder<64>().Appendf(TEXT("%3.1f%%"), ScreenPercentage), Color);
 					}
 					PushRows(/* RowsCount = */ 1);
 				}
@@ -873,7 +953,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			const float ScreenPercentage = GPixelRenderCounters.GetResolutionFraction() * 100.0f;
 			const FIntPoint RenderResolution = GPixelRenderCounters.GetRenderResolution();
 			DrawTitleString(TEXT("RenderRes"), NoUnitGraphColor);
-			DrawDefaultAvgCell(FString::Printf(TEXT("%3.1f%% (%dx%d)"), ScreenPercentage, RenderResolution.X, RenderResolution.Y), StatGreen);
+			DrawDefaultAvgCell(UE::StatsHUD::ScreenPercentageText(TStringBuilder<64>(), ScreenPercentage, RenderResolution, FStringView()), StatGreen);
 			PushRows(/* RowsCount = */ 1);
 		}
 
@@ -882,7 +962,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			// Assume we don't have more than 1 GPU in mobile.
 			int32 NumDrawCalls = GNumDrawCallsRHI[0];
 			DrawTitleString(TEXT("Draws"), NoUnitGraphColor);
-			DrawDefaultAvgCell(FString::Printf(TEXT("%d"), NumDrawCalls), StatGreen);
+			DrawDefaultAvgCell(UE::StatsHUD::SignedText(TStringBuilder<64>(), NumDrawCalls), StatGreen);
 			PushRows(/* RowsCount = */ 1);
 		}
 			
@@ -893,12 +973,12 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			DrawTitleString(TEXT("Prims"), NoUnitGraphColor);
 			if (NumPrimitives < 10000)
 			{
-				DrawDefaultAvgCell(FString::Printf(TEXT("%d"), NumPrimitives), StatGreen);
+				DrawDefaultAvgCell(UE::StatsHUD::SignedText(TStringBuilder<64>(), NumPrimitives), StatGreen);
 			}
 			else
 			{
 				float NumPrimitivesK = NumPrimitives/1000.f;
-				DrawDefaultAvgCell(FString::Printf(TEXT("%.1fK"), NumPrimitivesK), StatGreen);
+				DrawDefaultAvgCell(UE::StatsHUD::FixedText(TStringBuilder<64>(), TEXT("%.1f"), 1, 0, NumPrimitivesK, TEXTVIEW("K")), StatGreen);
 			}
 
 			PushRows(/* RowsCount = */ 1);
@@ -908,11 +988,11 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 		if (GShowTimeStampsInStatUnit)
 		{
 			DrawTitleString(TEXT("UTC Time"), NoUnitGraphColor);
-			DrawDefaultAvgCell(FDateTime::UtcNow().ToString(TEXT("[%H.%M.%S:%s]")), StatGreen);
+			DrawDefaultAvgCell(UE::StatsHUD::DateTimeText(TStringBuilder<64>(), FDateTime::UtcNow(), TEXT("[%H.%M.%S:%s]")), StatGreen);
 			PushRows(/* RowsCount = */ 1);
 
 			DrawTitleString(TEXT("FrameNum"), NoUnitGraphColor);
-			DrawDefaultAvgCell(FString::Printf(TEXT("%llu"), GFrameCounter), StatGreen);
+			DrawDefaultAvgCell(UE::StatsHUD::UnsignedText(TStringBuilder<64>(), GFrameCounter), StatGreen);
 			PushRows(/* RowsCount = */ 1);
 		}
 
@@ -928,7 +1008,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 				float TSRFeed = PixelRenderCount * (1000.0f / FrameTime);
 
 				DrawTitleString(TEXT("TSR feed"), NoUnitGraphColor);
-				DrawDefaultAvgCell(FString::Printf(TEXT("%.2f MP/s"), float(TSRFeed) / 1000000.0f), Color);
+				DrawDefaultAvgCell(UE::StatsHUD::FixedText(TStringBuilder<64>(), TEXT("%.2f"), 2, 0, float(TSRFeed) / 1000000.0f, TEXTVIEW(" MP/s")), Color);
 
 				PushRows(/* RowsCount = */ 1);
 			}
@@ -952,7 +1032,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 				const FColor Color = (ConvergenceTime <= IdealConvergenceTime) ? StatGreen : ((ConvergenceTime < 2.0f * IdealConvergenceTime) ? StatOrange : StatRed);
 
 				DrawTitleString(TEXT("TSR 1spp"), NoUnitGraphColor);
-				DrawDefaultAvgCell(FString::Printf(STATUNIT_FORMAT_AVGTIME, ConvergenceTime), Color);
+				DrawDefaultAvgCell(STATUNIT_FORMAT_AVGTIME(ConvergenceTime), Color);
 
 				PushRows(/* RowsCount = */ 1);
 			}

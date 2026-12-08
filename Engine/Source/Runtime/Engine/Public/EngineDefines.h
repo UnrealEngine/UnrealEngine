@@ -12,6 +12,12 @@
 	Configuration defines
 -----------------------------------------------------------------------------*/
 
+#ifndef UE_ENABLE_STATS_HUD
+	// DrawStatsHUD: stat commands, screen messages and the viewport stats subsystem. Set to 0 only in targets that never show them,
+	// such as Shipping; at 0, nothing expires screen debug messages.
+	#define UE_ENABLE_STATS_HUD 1
+#endif
+
 #ifndef ENABLE_VISUAL_LOG
 	// Deliberately not derived from UE_ENABLE_DEBUG_DRAWING: visual-log recording stays available on dedicated servers.
 	// Only the rendering path (UE_DEBUG_RENDERING_ENABLED) is gone there.

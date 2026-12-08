@@ -12,15 +12,19 @@
 #include "Engine/Canvas.h"
 #include "Engine/Texture2D.h"
 #include "Fonts/FontCache.h"
+#include "Fonts/FontCacheGeneration.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "EngineFontServices.h"
 #include "FontCacheKerning.h"
+#include "StatsHUDTextReserve.h"
 #include "GlobalRenderResources.h"
 #include "Math/RotationMatrix.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TextureResource.h"
 #include "Engine/Engine.h"
+#include "Engine/Font.h"
+#include "UObject/WeakObjectPtr.h"
 
 #if WITH_EDITOR
 #include "Editor/IEditorSelectionProvider.h"
@@ -855,6 +859,490 @@ FCanvasTextItemBase::FCanvasTextItemBase( const FVector2D& InPosition, const FLi
 
 FCanvasTextItemBase::~FCanvasTextItemBase() = default;
 
+namespace UE::CanvasItem::Private
+{
+	/** Where the quad of one character of a runtime-cached font goes, apart from the pen position. Used by DrawStringInternal_RuntimeCache and by the stats HUD glyph table. */
+	struct FRuntimeGlyphQuad
+	{
+		float U0;
+		float V0;
+		float U1;
+		float V1;
+		float SizeX;
+		float SizeY;
+		double BaselineY;
+		int16 HorizontalOffset;
+		int16 VerticalOffset;
+
+		static FORCEINLINE FRuntimeGlyphQuad Make(const FCharacterEntry& Entry, float InvTextureSizeX, float InvTextureSizeY, const FVector2D& Scale, float ScaledMaxHeight)
+		{
+			const float InvBitmapRenderScale = 1.0f / Entry.BitmapRenderScale;
+
+			const float U = Entry.StartU * InvTextureSizeX;
+			const float V = Entry.StartV * InvTextureSizeY;
+			const float SizeX = Entry.USize * Scale.X * Entry.BitmapRenderScale;
+			const float SizeY = Entry.VSize * Scale.Y * Entry.BitmapRenderScale;
+			const float SizeU = Entry.USize * InvTextureSizeX;
+			const float SizeV = Entry.VSize * InvTextureSizeY;
+
+			FRuntimeGlyphQuad Quad;
+			Quad.U0 = U;
+			Quad.V0 = V;
+			Quad.U1 = U + SizeU;
+			Quad.V1 = V + SizeV;
+			Quad.SizeX = SizeX;
+			Quad.SizeY = SizeY;
+			Quad.BaselineY = ((Entry.GlobalDescender * Scale.Y) + ScaledMaxHeight) * InvBitmapRenderScale;
+			Quad.HorizontalOffset = Entry.HorizontalOffset;
+			Quad.VerticalOffset = Entry.VerticalOffset;
+			return Quad;
+		}
+
+		/** Returns Left, Top, Right, Bottom. LineX and PosY are the pen position, relative to DrawPos + Offset. */
+		FORCEINLINE FVector4f GetRect(const FVector2D& DrawPos, const FVector2f& Offset, float LineX, float PosY, const FVector2D& Scale, float Depth) const
+		{
+			// Note PosX,PosY is the upper left corner of the bounding box representing the string.  This computes the Y position of the baseline where text will sit
+			const float X = (DrawPos.X + Offset.X) + LineX + (HorizontalOffset * Scale.X);
+			const float Y = (DrawPos.Y + Offset.Y) + PosY - (VerticalOffset * Scale.Y) + BaselineY;
+
+			const float Left = X * Depth;
+			const float Top = Y * Depth;
+			const float Right = (X + SizeX) * Depth;
+			const float Bottom = (Y + SizeY) * Depth;
+			return FVector4f(Left, Top, Right, Bottom);
+		}
+	};
+}
+
+#if UE_ENABLE_STATS_HUD
+namespace UE::CanvasItem::Private
+{
+	/**
+	 * Glyph data of the printable ASCII characters of one runtime-cached font at one scale, copied from the Slate font cache.
+	 * Draws and measures text of the stats HUD without a font cache lookup per character, with the same result as the general path.
+	 * Emptied when the font, the scale or the font cache data it was copied from changes. Game thread only.
+	 */
+	class FStatsHUDGlyphTable
+	{
+	public:
+		/** Whether the table was made for this font and scale. */
+		bool IsFor(const UFont* InFont, float InFontScale) const
+		{
+			return Font.Get() == InFont && FontScale == InFontScale;
+		}
+
+		/** Whether the table was used in the current DrawStatsHUD call. */
+		bool IsInUse() const
+		{
+			return ValidatedFrameSerial == GStatsHUDTextReserve.FrameSerial;
+		}
+
+		/** Draws a string. Returns false, with nothing drawn, when the general path has to draw it. */
+		template <typename TextEffectType>
+		bool DrawString(FCanvas* InCanvas, const UFont* InFont, float InFontScale, FStringView Text, const FVector2D& DrawPos, const FLinearColor& InColor,
+			TConstArrayView<TextEffectType> TextEffects, ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo, float HorizSpacingAdjust,
+			FBatchedElements*& OutBatchedElements, FVector2D& OutDrawnSize);
+
+		/** Measures the width of a string as UFont::GetStringHeightAndWidth does. Returns false, with OutTotalWidth unchanged, when the font has to measure it. */
+		bool MeasureString(const UFont* InFont, const TCHAR* Text, float& OutTotalWidth);
+
+	private:
+		/** The table covers the characters [FirstChar, FirstChar + NumChars). */
+		static constexpr int32 FirstChar = 32;
+		static constexpr int32 NumChars = 96;
+		/** Value of a kerning cell that is not filled in. */
+		static constexpr int8 KerningNotCached = MIN_int8;
+
+		struct FGlyph
+		{
+			FRuntimeGlyphQuad Quad;
+			int16 XAdvance;
+			bool bCached;
+			bool bWhitespace;
+		};
+
+		/** Empties the table when the font cache data it was copied from has changed. */
+		void Validate(const UFont* InFont, float InFontScale);
+		/** Copies a character from the font cache. Returns false when the table cannot hold the character. */
+		bool CacheGlyph(TCHAR Char);
+		/** Validates the table if needed. Returns whether it can measure InFont. */
+		bool PrepareToMeasure(const UFont* InFont);
+
+		/** The font the table was made for. */
+		TWeakObjectPtr<const UFont> Font;
+		/** Properties of Font that select its character list. */
+		int32 LegacyFontSize = 0;
+		FName LegacyFontName;
+		EFontFallback FontFallback = EFontFallback::FF_Max;
+		float FontScale = 0.0f;
+		/** UE::Slate::GetFontCacheGeneration() when the table was made. The pointers below are valid only while it is unchanged. */
+		uint32 FontCacheGeneration = 0;
+		FSlateFontCache* FontCache = nullptr;
+		FCharacterList* CharacterList = nullptr;
+		/** The atlas texture of the first character. Characters of other textures are not held. */
+		FTextureResource* Texture = nullptr;
+		uint32 TextureIndex = 0;
+		uint32 TextureSizeX = 0;
+		uint32 TextureSizeY = 0;
+		float InvTextureSizeX = 0.0f;
+		float InvTextureSizeY = 0.0f;
+		float ScaledMaxHeight = 0.0f;
+		/** FStatsHUDTextReserve::FrameSerial of the last validation. */
+		uint32 ValidatedFrameSerial = 0;
+		/** Whether the last validation found a font cache. */
+		bool bUsable = false;
+
+		FGlyph Glyphs[NumChars] = {};
+		/** Kerning[Previous][Current], in pixels. */
+		int8 Kerning[NumChars][NumChars] = {};
+	};
+
+	void FStatsHUDGlyphTable::Validate(const UFont* InFont, float InFontScale)
+	{
+		ValidatedFrameSerial = GStatsHUDTextReserve.FrameSerial;
+		bUsable = false;
+
+		const TSharedPtr<FSlateFontCache> CurrentFontCache = FEngineFontServices::Get().GetFontCache();
+		if (!CurrentFontCache.IsValid())
+		{
+			FontCacheGeneration = 0;
+			return;
+		}
+
+		const FSlateFontInfo LegacyFontInfo = InFont->GetLegacySlateFontInfo();
+		// GetCharacterList can flush the font cache, so read the generation after it.
+		FCharacterList& CurrentCharacterList = CurrentFontCache->GetCharacterList(LegacyFontInfo, InFontScale);
+		const uint32 CurrentGeneration = UE::Slate::GetFontCacheGeneration();
+
+		// The table is only used at Scale == (1,1).
+		const FVector2D Scale(1.0, 1.0);
+		const float CurrentScaledMaxHeight = CurrentCharacterList.GetMaxHeight() * Scale.Y;
+
+		bool bSame = FontCacheGeneration == CurrentGeneration
+			&& FontCache == CurrentFontCache.Get()
+			&& CharacterList == &CurrentCharacterList
+			&& Font.Get() == InFont
+			&& LegacyFontSize == InFont->LegacyFontSize
+			&& LegacyFontName == InFont->LegacyFontName
+			&& FontFallback == LegacyFontInfo.FontFallback
+			&& FontScale == InFontScale
+			&& ScaledMaxHeight == CurrentScaledMaxHeight;
+		if (bSame && Texture != nullptr)
+		{
+			// The generation is unchanged, so the texture index is still valid.
+			FTextureResource* CurrentTexture = CurrentFontCache->GetFontTexture(TextureIndex)->GetEngineTexture();
+			bSame = CurrentTexture == Texture && CurrentTexture->GetSizeX() == TextureSizeX && CurrentTexture->GetSizeY() == TextureSizeY;
+		}
+
+		if (!bSame)
+		{
+			Texture = nullptr;
+			FMemory::Memzero(Glyphs);
+			FMemory::Memset(Kerning, (uint8)KerningNotCached, sizeof(Kerning));
+
+			Font = InFont;
+			LegacyFontSize = InFont->LegacyFontSize;
+			LegacyFontName = InFont->LegacyFontName;
+			FontFallback = LegacyFontInfo.FontFallback;
+			FontScale = InFontScale;
+			FontCacheGeneration = CurrentGeneration;
+			FontCache = CurrentFontCache.Get();
+			CharacterList = &CurrentCharacterList;
+			ScaledMaxHeight = CurrentScaledMaxHeight;
+		}
+		bUsable = true;
+	}
+
+	bool FStatsHUDGlyphTable::CacheGlyph(TCHAR Char)
+	{
+		const FCharacterEntry& Entry = CharacterList->GetCharacter(Char, FontFallback);
+		if (!Entry.Valid || Entry.Character != Char)
+		{
+			// Not available, or replaced by another character. This can change later, so do not cache it.
+			return false;
+		}
+
+		if (Texture == nullptr)
+		{
+			ISlateFontTexture* SlateFontTexture = FontCache->GetFontTexture(Entry.TextureIndex);
+			FTextureResource* FontTexture = SlateFontTexture != nullptr ? SlateFontTexture->GetEngineTexture() : nullptr;
+			if (FontTexture == nullptr || SlateFontTexture->GetContentType() == ESlateFontAtlasContentType::Color)
+			{
+				return false;
+			}
+			Texture = FontTexture;
+			TextureIndex = Entry.TextureIndex;
+			TextureSizeX = FontTexture->GetSizeX();
+			TextureSizeY = FontTexture->GetSizeY();
+			InvTextureSizeX = 1.0f / FontTexture->GetSizeX();
+			InvTextureSizeY = 1.0f / FontTexture->GetSizeY();
+		}
+		else if (Entry.TextureIndex != TextureIndex)
+		{
+			return false;
+		}
+
+		const FVector2D Scale(1.0, 1.0);
+		FGlyph& Glyph = Glyphs[Char - FirstChar];
+		Glyph.Quad = FRuntimeGlyphQuad::Make(Entry, InvTextureSizeX, InvTextureSizeY, Scale, ScaledMaxHeight);
+		Glyph.XAdvance = Entry.XAdvance;
+		Glyph.bWhitespace = FChar::IsWhitespace(Char);
+		Glyph.bCached = true;
+		return true;
+	}
+
+	template <typename TextEffectType>
+	bool FStatsHUDGlyphTable::DrawString(FCanvas* InCanvas, const UFont* InFont, float InFontScale, FStringView Text, const FVector2D& DrawPos, const FLinearColor& InColor,
+		TConstArrayView<TextEffectType> TextEffects, ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo, float HorizSpacingAdjust,
+		FBatchedElements*& OutBatchedElements, FVector2D& OutDrawnSize)
+	{
+		if (ValidatedFrameSerial != GStatsHUDTextReserve.FrameSerial || FontCacheGeneration != UE::Slate::GetFontCacheGeneration())
+		{
+			Validate(InFont, InFontScale);
+		}
+		if (!bUsable || Font.Get() != InFont || FontScale != InFontScale)
+		{
+			return false;
+		}
+
+		const int32 TextLen = Text.Len();
+		const TCHAR* Chars = Text.GetData();
+
+		// Every character must be in the table.
+		int32 NumGlyphs = 0;
+		for (int32 CharIndex = 0; CharIndex < TextLen; ++CharIndex)
+		{
+			const TCHAR Char = Chars[CharIndex];
+			const uint32 GlyphIndex = (uint32)Char - (uint32)FirstChar;
+			if (GlyphIndex >= (uint32)NumChars || (!Glyphs[GlyphIndex].bCached && !CacheGlyph(Char)))
+			{
+				return false;
+			}
+			NumGlyphs += Glyphs[GlyphIndex].bWhitespace ? 0 : 1;
+		}
+
+		FBatchedElementParameters* BatchedElementParams = nullptr;
+		FBatchedElements* Batch = InCanvas->GetBatchedElements(FCanvas::ET_Triangle, BatchedElementParams, Texture, BlendMode, GlowInfo, false);
+		check(Batch);
+
+		const int32 NumPasses = TextEffects.Num() + 1;
+		const int32 NumQuads = NumGlyphs * NumPasses;
+		const int32 NumNewVerts = NumQuads * 4;
+
+		const int32 NumVertsStillExpected = GStatsHUDTextReserve.GetNumVerticesStillExpected(Batch, NumNewVerts);
+
+		// When the quads do not fit in one mesh element, nothing is added and the general path draws the string.
+		TArrayView<FSimpleElementVertex> Vertices;
+		if (NumQuads > 0)
+		{
+			Vertices = Batch->AddQuadsUninitialized(NumQuads, Texture, BlendMode, GlowInfo, NumVertsStillExpected / 4);
+			if (Vertices.IsEmpty())
+			{
+				GStatsHUDTextReserve.UncountVertices(NumNewVerts);
+				return false;
+			}
+		}
+
+		OutBatchedElements = Batch;
+		FSimpleElementVertex* Vertex = Vertices.GetData();
+
+		// The table is only used with Scale == (1,1) and Depth == 1, and the text has no newline.
+		const FVector2D Scale(1.0, 1.0);
+		const float Depth = 1.0f;
+		const float PosY = 0.0f;
+		const float ScaledHorizSpacingAdjust = HorizSpacingAdjust * Scale.X;
+		const FColor HitProxyColor = InCanvas->GetHitProxyId().GetColor();
+		float LineX = 0.0f;
+
+		OutDrawnSize = FVector2D::ZeroVector;
+		if (TextLen > 0)
+		{
+			OutDrawnSize.Y = ScaledMaxHeight;
+		}
+
+		const auto WriteQuad = [&](const FRuntimeGlyphQuad& Quad, const FVector2f& Offset, const FLinearColor& QuadColor)
+		{
+			const FVector4f Rect = Quad.GetRect(DrawPos, Offset, LineX, PosY, Scale, Depth);
+			const float Left = Rect.X;
+			const float Top = Rect.Y;
+			const float Right = Rect.Z;
+			const float Bottom = Rect.W;
+
+			const auto WriteVertex = [&](FSimpleElementVertex& OutVertex, float InX, float InY, float InU, float InV)
+			{
+				// Same values as the FSimpleElementVertex constructor stores.
+				OutVertex.Position.High = FVector4f(InX, InY, 0.0f, Depth);
+				OutVertex.Position.Low = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+				OutVertex.TextureCoordinate = FVector2f(InU, InV);
+				OutVertex.Color = QuadColor;
+				OutVertex.HitProxyIdColor = HitProxyColor;
+			};
+			WriteVertex(Vertex[0], Left, Top, Quad.U0, Quad.V0);
+			WriteVertex(Vertex[1], Right, Top, Quad.U1, Quad.V0);
+			WriteVertex(Vertex[2], Left, Bottom, Quad.U0, Quad.V1);
+			WriteVertex(Vertex[3], Right, Bottom, Quad.U1, Quad.V1);
+			Vertex += 4;
+		};
+
+		TCHAR PreviousChar = 0;
+		for (int32 CharIndex = 0; CharIndex < TextLen; ++CharIndex)
+		{
+			const TCHAR CurrentChar = Chars[CharIndex];
+			const FGlyph& Glyph = Glyphs[CurrentChar - FirstChar];
+
+			int32 KerningValue = 0;
+			if (!Glyph.bWhitespace && CharIndex > 0)
+			{
+				int8& CachedKerning = Kerning[PreviousChar - FirstChar][CurrentChar - FirstChar];
+				if (CachedKerning == KerningNotCached)
+				{
+					CachedKerning = CharacterList->GetKerning(PreviousChar, CurrentChar, FontFallback);
+				}
+				KerningValue = CachedKerning * Scale.X;
+			}
+			LineX += KerningValue;
+
+			if (!Glyph.bWhitespace)
+			{
+				for (const TextEffectType& TextEffect : TextEffects)
+				{
+					WriteQuad(Glyph.Quad, TextEffect.Offset, TextEffect.Color);
+				}
+				WriteQuad(Glyph.Quad, FVector2f::ZeroVector, InColor);
+			}
+
+			LineX += Glyph.XAdvance * Scale.X;
+			LineX += ScaledHorizSpacingAdjust;
+			if (LineX > OutDrawnSize.X)
+			{
+				OutDrawnSize.X = LineX;
+			}
+			PreviousChar = CurrentChar;
+		}
+
+		return true;
+	}
+
+	bool FStatsHUDGlyphTable::PrepareToMeasure(const UFont* InFont)
+	{
+		// UFont measures at scale 1.
+		const float MeasureFontScale = 1.0f;
+		if (ValidatedFrameSerial != GStatsHUDTextReserve.FrameSerial || FontCacheGeneration != UE::Slate::GetFontCacheGeneration())
+		{
+			Validate(InFont, MeasureFontScale);
+		}
+		return bUsable && Font.Get() == InFont && FontScale == MeasureFontScale
+			&& LegacyFontSize == InFont->LegacyFontSize && LegacyFontName == InFont->LegacyFontName;
+	}
+
+	bool FStatsHUDGlyphTable::MeasureString(const UFont* InFont, const TCHAR* Text, float& OutTotalWidth)
+	{
+		if (!PrepareToMeasure(InFont))
+		{
+			return false;
+		}
+
+		// The same sum, in the same order, as UFont::GetStringHeightAndWidth makes for a runtime-cached font.
+		float TotalWidth = 0.0f;
+		uint32 PreviousGlyphIndex = 0;
+		bool bHasPreviousGlyph = false;
+		for (; *Text; ++Text)
+		{
+			const TCHAR Char = *Text;
+			const uint32 GlyphIndex = (uint32)Char - (uint32)FirstChar;
+			if (GlyphIndex >= (uint32)NumChars || (!Glyphs[GlyphIndex].bCached && !CacheGlyph(Char)))
+			{
+				return false;
+			}
+
+			const float CharWidth = Glyphs[GlyphIndex].XAdvance;
+			int8 CharKerning = 0;
+			if (bHasPreviousGlyph)
+			{
+				int8& CachedKerning = Kerning[PreviousGlyphIndex][GlyphIndex];
+				if (CachedKerning == KerningNotCached)
+				{
+					CachedKerning = CharacterList->GetKerning((TCHAR)(PreviousGlyphIndex + FirstChar), Char, FontFallback);
+				}
+				CharKerning = CachedKerning;
+			}
+
+			TotalWidth += CharWidth + CharKerning;
+
+			PreviousGlyphIndex = GlyphIndex;
+			bHasPreviousGlyph = true;
+		}
+
+		OutTotalWidth = TotalWidth;
+		return true;
+	}
+
+	/** One table per font of the stats HUD. stat unit and stat fps can use different fonts. */
+	static constexpr int32 NumStatsHUDGlyphTables = 2;
+
+	/** Allocated on first use, so that a process that never draws the stats HUD does not hold them. Never freed. Game thread only. */
+	static FStatsHUDGlyphTable* GStatsHUDGlyphTables = nullptr;
+
+	static TArrayView<FStatsHUDGlyphTable> GetStatsHUDGlyphTables()
+	{
+		return TArrayView<FStatsHUDGlyphTable>(GStatsHUDGlyphTables, GStatsHUDGlyphTables != nullptr ? NumStatsHUDGlyphTables : 0);
+	}
+
+	/** Returns the table of a font and scale, else a table not used in the current DrawStatsHUD call, else null. */
+	static FStatsHUDGlyphTable* FindStatsHUDGlyphTable(const UFont* InFont, float InFontScale)
+	{
+		if (GStatsHUDGlyphTables == nullptr)
+		{
+			GStatsHUDGlyphTables = new FStatsHUDGlyphTable[NumStatsHUDGlyphTables]();
+		}
+
+		for (FStatsHUDGlyphTable& Table : GetStatsHUDGlyphTables())
+		{
+			if (Table.IsFor(InFont, InFontScale))
+			{
+				return &Table;
+			}
+		}
+		for (FStatsHUDGlyphTable& Table : GetStatsHUDGlyphTables())
+		{
+			if (!Table.IsInUse())
+			{
+				return &Table;
+			}
+		}
+		return nullptr;
+	}
+
+	/**
+	 * Measures the width of a string from the glyph table of its font. Call only while DrawStatsHUD is drawing, on the game thread.
+	 * Returns false, with OutTotalWidth unchanged, when the font has to measure the string.
+	 */
+	static bool MeasureStatsHUDString(const UFont* InFont, const TCHAR* Text, float& OutTotalWidth)
+	{
+		checkSlow(GStatsHUDTextReserve.bActive && IsInGameThread());
+		if (!FEngineFontServices::IsInitialized())
+		{
+			return false;
+		}
+		FStatsHUDGlyphTable* GlyphTable = FindStatsHUDGlyphTable(InFont, 1.0f);
+		return GlyphTable != nullptr && GlyphTable->MeasureString(InFont, Text, OutTotalWidth);
+	}
+}
+#endif // UE_ENABLE_STATS_HUD
+
+int32 UE::StatsHUD::GetStringSize(const FCanvas* InCanvas, const UFont* InFont, const TCHAR* Text)
+{
+#if UE_ENABLE_STATS_HUD
+	float TotalWidth = 0.0f;
+	if (InCanvas != nullptr && InCanvas->IsDrawingStatsHUD() && GStatsHUDTextReserve.bUseGlyphTable && InFont->FontCacheType == EFontCacheType::Runtime && *Text
+		&& UE::CanvasItem::Private::MeasureStatsHUDString(InFont, Text, TotalWidth))
+	{
+		return FMath::CeilToInt(TotalWidth);
+	}
+#endif
+	return InFont->GetStringSize(Text);
+}
+
 void FCanvasTextItemBase::Draw( class FCanvas* InCanvas )
 {
 	SCOPE_CYCLE_COUNTER(STAT_Canvas_TextItemTime);
@@ -1188,6 +1676,20 @@ void FCanvasSimpleTextItem::DrawStringInternal_RuntimeCache(FCanvas* InCanvas, F
 		return;
 	}
 
+#if UE_ENABLE_STATS_HUD
+	const bool bStatsHUDText = InCanvas->IsDrawingStatsHUD();
+	if (bStatsHUDText && GStatsHUDTextReserve.bUseGlyphTable && !SlateFontInfo.IsSet() && Scale.X == 1.0 && Scale.Y == 1.0 && Depth == 1.0f)
+	{
+		// Plain ASCII text of the stats HUD is drawn from a glyph table. Anything else is drawn below.
+		UE::CanvasItem::Private::FStatsHUDGlyphTable* GlyphTable = UE::CanvasItem::Private::FindStatsHUDGlyphTable(Font, DPIScale);
+		if (GlyphTable != nullptr && GlyphTable->DrawString(InCanvas, Font, DPIScale, Text, DrawPos, InColor,
+			TConstArrayView<FTextEffect>(TextEffects.GetData(), TextEffects.Num()), BlendMode, FontRenderInfo.GlowInfo, HorizSpacingAdjust, BatchedElements, DrawnSize))
+		{
+			return;
+		}
+	}
+#endif
+
 	TSharedPtr<FSlateFontCache> FontCache = FEngineFontServices::Get().GetFontCache();
 	if( !FontCache.IsValid() )
 	{
@@ -1276,8 +1778,21 @@ void FCanvasSimpleTextItem::DrawStringInternal_RuntimeCache(FCanvas* InCanvas, F
 				{
 					const int32 NumTris = 2 * (TextEffects.Num() + 1);
 					const int32 NumVerts = 4 * (TextEffects.Num() + 1);
-					BatchedElements->ReserveTriangles(TextLen * NumTris, FontTexture, FontTextureBlendMode);
-					BatchedElements->ReserveVertices(TextLen * NumVerts);
+#if UE_ENABLE_STATS_HUD
+					// The stats HUD adds many short strings to one batch every frame. Reserve room for all of them at once.
+					const int32 NumVertsStillExpected = bStatsHUDText ? GStatsHUDTextReserve.GetNumVerticesStillExpected(BatchedElements, TextLen * NumVerts) : 0;
+					if (NumVertsStillExpected > 0)
+					{
+						// AddReserveTriangles takes a number of indices: 6 per 4 vertices.
+						BatchedElements->AddReserveTriangles((NumVertsStillExpected / 4) * 6, FontTexture, FontTextureBlendMode);
+						BatchedElements->AddReserveVertices(NumVertsStillExpected);
+					}
+					else
+#endif
+					{
+						BatchedElements->ReserveTriangles(TextLen * NumTris, FontTexture, FontTextureBlendMode);
+						BatchedElements->ReserveVertices(TextLen * NumVerts);
+					}
 				}
 
 				InvTextureSizeX = 1.0f / FontTexture->GetSizeX();
@@ -1313,44 +1828,34 @@ void FCanvasSimpleTextItem::DrawStringInternal_RuntimeCache(FCanvas* InCanvas, F
 
 			if (!bIsWhitespace)
 			{
-				const float InvBitmapRenderScale = 1.0f / Entry.BitmapRenderScale;
-				
-				const float U = Entry.StartU * InvTextureSizeX;
-				const float V = Entry.StartV * InvTextureSizeY;
-				const float SizeX = Entry.USize * Scale.X * Entry.BitmapRenderScale;
-				const float SizeY = Entry.VSize * Scale.Y * Entry.BitmapRenderScale;
-				const float SizeU = Entry.USize * InvTextureSizeX;
-				const float SizeV = Entry.VSize * InvTextureSizeY;
+				const UE::CanvasItem::Private::FRuntimeGlyphQuad Quad = UE::CanvasItem::Private::FRuntimeGlyphQuad::Make(Entry, InvTextureSizeX, InvTextureSizeY, Scale, ScaledMaxHeight);
 
 				const auto AddTriangles = [&](const FVector2f& Offset, const FLinearColor& InColor)
 				{
-					// Note PosX,PosY is the upper left corner of the bounding box representing the string.  This computes the Y position of the baseline where text will sit
-					const float X = (DrawPos.X + Offset.X) + LineX + (Entry.HorizontalOffset * Scale.X);
-					const float Y = (DrawPos.Y + Offset.Y) + PosY - (Entry.VerticalOffset * Scale.Y) + (((Entry.GlobalDescender * Scale.Y) + ScaledMaxHeight) * InvBitmapRenderScale);
-
-					const float Left = X * Depth;
-					const float Top = Y * Depth;
-					const float Right = (X + SizeX) * Depth;
-					const float Bottom = (Y + SizeY) * Depth;
+					const FVector4f Rect = Quad.GetRect(DrawPos, Offset, LineX, PosY, Scale, Depth);
+					const float Left = Rect.X;
+					const float Top = Rect.Y;
+					const float Right = Rect.Z;
+					const float Bottom = Rect.W;
 
 					int32 V00 = BatchedElements->AddVertexf(
 						FVector4f(Left, Top, 0.f, Depth),
-						FVector2f(U, V),
+						FVector2f(Quad.U0, Quad.V0),
 						InColor,
 						HitProxyId);
 					int32 V10 = BatchedElements->AddVertexf(
 						FVector4f(Right, Top, 0.0f, Depth),
-						FVector2f(U + SizeU, V),
+						FVector2f(Quad.U1, Quad.V0),
 						InColor,
 						HitProxyId);
 					int32 V01 = BatchedElements->AddVertexf(
 						FVector4f(Left, Bottom, 0.0f, Depth),
-						FVector2f(U, V + SizeV),
+						FVector2f(Quad.U0, Quad.V1),
 						InColor,
 						HitProxyId);
 					int32 V11 = BatchedElements->AddVertexf(
 						FVector4f(Right, Bottom, 0.0f, Depth),
-						FVector2f(U + SizeU, V + SizeV),
+						FVector2f(Quad.U1, Quad.V1),
 						InColor,
 						HitProxyId);
 

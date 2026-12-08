@@ -16,6 +16,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Engine/LevelStreaming.h"
 #include "EngineStats.h"
 #include "Engine/GameViewportClient.h"
+#include "Internationalization/TextFormatter.h"
 #include "Engine/LevelStreamingGCHelper.h"
 #include "AI/NavigationSystemBase.h"
 #include "AI/NavigationSystemConfig.h"
@@ -121,6 +122,8 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Animation/ActorComponentMeshDeformerHost.h"
 #include "Animation/AnimSequence.h"
 #include "Engine/Canvas.h"
+#include "UserInterface/StatsHUDTextReserve.h"
+#include "UserInterface/StatsHUDNumberFormat.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/Character.h"
 #include "GameDelegates.h"
@@ -13010,9 +13013,11 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 
 	const int32 FontSizeY = 20;
 
+	// The message texts and formats below are static. A kept FText or FTextFormat still follows a culture change.
 	if (GIsTextureMemoryCorrupted)
 	{
-		FCanvasTextItem TextItem(FVector2D(100, 200), LOCTEXT("OutOfTextureMemory", "RAN OUT OF TEXTURE MEMORY, EXPECT CORRUPTION AND GPU HANGS!"), GEngine->GetMediumFont(), FLinearColor::Red);
+		static const FText OutOfTextureMemoryText = LOCTEXT("OutOfTextureMemory", "RAN OUT OF TEXTURE MEMORY, EXPECT CORRUPTION AND GPU HANGS!");
+		FCanvasTextItem TextItem(FVector2D(100, 200), OutOfTextureMemoryText, GEngine->GetMediumFont(), FLinearColor::Red);
 		TextItem.EnableShadow(FLinearColor::Black);
 		Canvas->DrawItem(TextItem);
 	}
@@ -13049,12 +13054,14 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 		
 		if (NumLightingScenariosEnabled > 1)
 		{
-			SmallTextItem.Text = LOCTEXT("MULTIPLE_LIGHTING_SCENARIO_LEVELS_ENABLED", "MULTIPLE LIGHTING SCENARIO LEVELS ENABLED");		
+			static const FText MultipleLightingScenarioLevelsText = LOCTEXT("MULTIPLE_LIGHTING_SCENARIO_LEVELS_ENABLED", "MULTIPLE LIGHTING SCENARIO LEVELS ENABLED");
+			SmallTextItem.Text = MultipleLightingScenarioLevelsText;
 		}
 		else
 		{
 			// Use 'DumpUnbuiltLightInteractions' to investigate, if lighting is still unbuilt after a lighting build
-			SmallTextItem.Text = FText::Format(LOCTEXT("LIGHTING_NEEDS_TO_BE_REBUILT_FMT", "LIGHTING NEEDS TO BE REBUILT ({0} unbuilt {0}|plural(one=object,other=objects))"), World->NumLightingUnbuiltObjects);
+			static const FTextFormat LightingNeedsRebuildFormat(LOCTEXT("LIGHTING_NEEDS_TO_BE_REBUILT_FMT", "LIGHTING NEEDS TO BE REBUILT ({0} unbuilt {0}|plural(one=object,other=objects))"));
+			SmallTextItem.Text = FText::Format(LightingNeedsRebuildFormat, World->NumLightingUnbuiltObjects);
 			bShouldDisplayCmdHint = true;
 		}
 
@@ -13064,7 +13071,8 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 		if (bShouldDisplayCmdHint)
 		{
 			SmallTextItem.SetColor(FLinearColor::White);
-			SmallTextItem.Text = LOCTEXT("UNBUILT_CONSOLE_CMD_HINT", "Run console command 'DumpUnbuiltLightInteractions' to see what is unbuilt");
+			static const FText UnbuiltConsoleCmdHintText = LOCTEXT("UNBUILT_CONSOLE_CMD_HINT", "Run console command 'DumpUnbuiltLightInteractions' to see what is unbuilt");
+			SmallTextItem.Text = UnbuiltConsoleCmdHintText;
 			Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 			MessageY += FontSizeY;
 		}
@@ -13087,7 +13095,8 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 		if (NumLightingScenariosEnabled <= 1)
 		{
 			SmallTextItem.SetColor(FLinearColor::White);
-			SmallTextItem.Text = FText::Format(LOCTEXT("REFLECTION_CAPTURES_NEED_TO_BE_REBUILT_FMT", "REFLECTION CAPTURES NEED TO BE REBUILT ({0} unbuilt)"), World->NumUnbuiltReflectionCaptures);		
+			static const FTextFormat ReflectionCapturesNeedRebuildFormat(LOCTEXT("REFLECTION_CAPTURES_NEED_TO_BE_REBUILT_FMT", "REFLECTION CAPTURES NEED TO BE REBUILT ({0} unbuilt)"));
+			SmallTextItem.Text = FText::Format(ReflectionCapturesNeedRebuildFormat, World->NumUnbuiltReflectionCaptures);
 
 			Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 			MessageY += FontSizeY;
@@ -13097,7 +13106,8 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 	if (World->WorldComposition)
 	{
 		SmallTextItem.SetColor(FLinearColor::Red);
-		SmallTextItem.Text = LOCTEXT("WORLD_COMPOSITION_DEPRECATED_FMT", "WORLD COMPOSITION IS DEPRECATED, CONSIDER CONVERTING TO WORLD PARTITION");
+		static const FText WorldCompositionDeprecatedText = LOCTEXT("WORLD_COMPOSITION_DEPRECATED_FMT", "WORLD COMPOSITION IS DEPRECATED, CONSIDER CONVERTING TO WORLD PARTITION");
+		SmallTextItem.Text = WorldCompositionDeprecatedText;
 
 		Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 		MessageY += FontSizeY;
@@ -13128,7 +13138,8 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 		if (GUnbuiltHLODCount)
 		{
 			SmallTextItem.SetColor(FLinearColor::Red);
-			SmallTextItem.Text = FText::Format(LOCTEXT("HLOD_CLUSTERS_NEED_TO_BE_REBUILT_FMT", "HLOD CLUSTERS NEED TO BE REBUILT ({0} unbuilt {0}|plural(one=object,other=objects))"), GUnbuiltHLODCount);
+			static const FTextFormat HLODClustersNeedRebuildFormat(LOCTEXT("HLOD_CLUSTERS_NEED_TO_BE_REBUILT_FMT", "HLOD CLUSTERS NEED TO BE REBUILT ({0} unbuilt {0}|plural(one=object,other=objects))"));
+			SmallTextItem.Text = FText::Format(HLODClustersNeedRebuildFormat, GUnbuiltHLODCount);
 			Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 			MessageY += FontSizeY;
 		}
@@ -13140,7 +13151,8 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 		if (NumOutdatedHLODObjects)
 		{
 			SmallTextItem.SetColor(FLinearColor::Yellow);
-			SmallTextItem.Text = FText::Format(LOCTEXT("OUTDATED_HLOD_ACTORS_FMT", "Outdated HLODs detected, HLODs need to be rebuilt ({0} outdated)"), NumOutdatedHLODObjects);
+			static const FTextFormat OutdatedHLODActorsFormat(LOCTEXT("OUTDATED_HLOD_ACTORS_FMT", "Outdated HLODs detected, HLODs need to be rebuilt ({0} outdated)"));
+			SmallTextItem.Text = FText::Format(OutdatedHLODActorsFormat, NumOutdatedHLODObjects);
 			Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 			MessageY += FontSizeY;
 		}
@@ -13150,7 +13162,8 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 	if (World->NumTextureStreamingUnbuiltComponents > 0 || World->NumTextureStreamingDirtyResources > 0)
 	{
 		SmallTextItem.SetColor(FLinearColor::Red);
-		SmallTextItem.Text = FText::Format(LOCTEXT("TEXTURE_STREAMING_NEEDS_TO_BE_REBUILT_FMT", "TEXTURE STREAMING NEEDS TO BE REBUILT ({0} {0}|plural(one=component,other=components), {1} {1}|plural(one=\"resource ref\",other=\"resource refs\"))"), World->NumTextureStreamingUnbuiltComponents, World->NumTextureStreamingDirtyResources);
+		static const FTextFormat TextureStreamingNeedsRebuildFormat(LOCTEXT("TEXTURE_STREAMING_NEEDS_TO_BE_REBUILT_FMT", "TEXTURE STREAMING NEEDS TO BE REBUILT ({0} {0}|plural(one=component,other=components), {1} {1}|plural(one=\"resource ref\",other=\"resource refs\"))"));
+		SmallTextItem.Text = FText::Format(TextureStreamingNeedsRebuildFormat, World->NumTextureStreamingUnbuiltComponents, World->NumTextureStreamingDirtyResources);
 		Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 		MessageY += FontSizeY;
 	}
@@ -13161,7 +13174,8 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 		if (MemOver > 0)
 		{
 			SmallTextItem.SetColor(FLinearColor::Red);
-			SmallTextItem.Text = FText::Format(LOCTEXT("TEXTURE_STREAMING_POOL_OVER_BUDGET_FMT", "TEXTURE STREAMING POOL OVER {0} BUDGET"), FText::AsMemory(MemOver));
+			static const FTextFormat TextureStreamingPoolOverBudgetFormat(LOCTEXT("TEXTURE_STREAMING_POOL_OVER_BUDGET_FMT", "TEXTURE STREAMING POOL OVER {0} BUDGET"));
+			SmallTextItem.Text = FText::Format(TextureStreamingPoolOverBudgetFormat, FText::AsMemory(MemOver));
 			Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 			MessageY += FontSizeY;
 		}
@@ -13169,7 +13183,8 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 
 	if (World->bKismetScriptError)
 	{
-		SmallTextItem.Text = LOCTEXT("BlueprintInLevelHadCompileErrorMessage", "BLUEPRINT COMPILE ERROR");
+		static const FText BlueprintCompileErrorText = LOCTEXT("BlueprintInLevelHadCompileErrorMessage", "BLUEPRINT COMPILE ERROR");
+		SmallTextItem.Text = BlueprintCompileErrorText;
 		SmallTextItem.SetColor(FLinearColor::Red);
 		Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 		MessageY += FontSizeY;
@@ -13184,7 +13199,8 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 			// Always show asset plural form when displaying preparation status
 			FText AssetTypePlural = FText::Format(AssetCompilingManager->GetAssetNameFormat(), FText::AsNumber(100));
 		SmallTextItem.SetColor(FLinearColor::White);
-			SmallTextItem.Text = FText::Format(LOCTEXT("AssetCompilingFmt", "Preparing {0} ({1})"), AssetTypePlural, AssetCompilingManager->GetNumRemainingAssets());
+			static const FTextFormat AssetCompilingFormat(LOCTEXT("AssetCompilingFmt", "Preparing {0} ({1})"));
+			SmallTextItem.Text = FText::Format(AssetCompilingFormat, AssetTypePlural, AssetCompilingManager->GetNumRemainingAssets());
 		Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 		MessageY += FontSizeY;
 	}
@@ -13192,7 +13208,8 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 
 	if (World->bIsLevelStreamingFrozen)
 	{
-		SmallTextItem.Text = LOCTEXT("Levelstreamingfrozen", "Level streaming frozen...");
+		static const FText LevelStreamingFrozenText = LOCTEXT("Levelstreamingfrozen", "Level streaming frozen...");
+		SmallTextItem.Text = LevelStreamingFrozenText;
 		Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 		MessageY += FontSizeY;
 	}
@@ -13201,7 +13218,8 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 	extern bool GIsPrepareMapChangeBroken;
 	if (GIsPrepareMapChangeBroken)
 	{
-		SmallTextItem.Text = LOCTEXT("PrepareMapChangeError", "PrepareMapChange had a bad level name! Check the log (tagged with PREPAREMAPCHANGE) for info");
+		static const FText PrepareMapChangeErrorText = LOCTEXT("PrepareMapChangeError", "PrepareMapChange had a bad level name! Check the log (tagged with PREPAREMAPCHANGE) for info");
+		SmallTextItem.Text = PrepareMapChangeErrorText;
 		Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 		MessageY += FontSizeY;
 	}
@@ -13370,6 +13388,42 @@ float UEngine::DrawOnscreenDebugMessages(UWorld* World, FViewport* Viewport, FCa
 }
 
 
+#if UE_ENABLE_STATS_HUD
+FStatsHUDTextReserve GStatsHUDTextReserve;
+
+static TAutoConsoleVariable<bool> CVarStatsHUDGlyphTable(
+	TEXT("stats.HUD.GlyphTable"),
+	true,
+	TEXT("Whether the stats HUD (DrawStatsHUD) draws and measures its plain ASCII text from a glyph table.\n")
+	TEXT("false: that text is drawn and measured the way any other canvas text is. true: from the glyph table (default)."),
+	ECVF_Default);
+
+/** Marks the canvas DrawStatsHUD draws to, for the time it draws. See FStatsHUDTextReserve. Must not be nested. */
+struct FStatsHUDTextReserveScope
+{
+	explicit FStatsHUDTextReserveScope(FCanvas* InCanvas)
+		: Canvas(InCanvas)
+	{
+		if (Canvas != nullptr)
+		{
+			GStatsHUDTextReserve.Begin();
+			GStatsHUDTextReserve.bUseGlyphTable = CVarStatsHUDGlyphTable.GetValueOnGameThread();
+			Canvas->SetIsDrawingStatsHUD(true);
+		}
+	}
+	~FStatsHUDTextReserveScope()
+	{
+		if (Canvas != nullptr)
+		{
+			Canvas->SetIsDrawingStatsHUD(false);
+			GStatsHUDTextReserve.End();
+		}
+	}
+
+	FCanvas* const Canvas;
+};
+#endif
+
 /**
 *	Renders stats
 *
@@ -13383,10 +13437,12 @@ float UEngine::DrawOnscreenDebugMessages(UWorld* World, FViewport* Viewport, FCa
 */
 void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas* CanvasObject, TArray<FDebugDisplayProperty>& DebugProperties, const FVector& ViewLocation, const FRotator& ViewRotation )
 {
+#if UE_ENABLE_STATS_HUD
 	LLM_SCOPE(ELLMTag::Stats);
 
 	DECLARE_SCOPE_CYCLE_COUNTER( TEXT( "DrawStatsHUD" ), STAT_DrawStatsHUD, STATGROUP_StatSystem );
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(DebugHUD);
+	FStatsHUDTextReserveScope StatsHUDTextReserveScope(Canvas);
 
 	// We cannot draw without a world or a canvas.
 	if (World == NULL || Canvas == NULL)
@@ -13432,7 +13488,7 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 		{
 			int32 XSize;
 			int32 YSize;
-			FText Text = LOCTEXT("VisLogRecordingActive", "VisLog recording active");
+			static const FText Text = LOCTEXT("VisLogRecordingActive", "VisLog recording active");
 			StringSize(GEngine->GetSmallFont(), XSize, YSize, *Text.ToString());
 
 			SmallTextItem.Position = FVector2D((int32)TextureSize.X - XSize - 16, 36);
@@ -13448,7 +13504,8 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 		if (GRHIGlobals.IsDebugLayerEnabled)
 		{
 			SmallTextItem.SetColor(FLinearColor::Red);
-			SmallTextItem.Text = LOCTEXT("GRAPHICSDEBUGDEVICEWARNING", "PROFILING WITH DEBUG DEVICE ON!");
+			static const FText GraphicsDebugDeviceWarningText = LOCTEXT("GRAPHICSDEBUGDEVICEWARNING", "PROFILING WITH DEBUG DEVICE ON!");
+			SmallTextItem.Text = GraphicsDebugDeviceWarningText;
 			Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 			MessageY += FontSizeY;
 			SmallTextItem.SetColor(FLinearColor::White);
@@ -13459,13 +13516,15 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 			SmallTextItem.SetColor(FLinearColor::Red);
 			if (!GEngine->bDisableAILogging)
 			{
-				SmallTextItem.Text = LOCTEXT("AIPROFILINGWARNING", "PROFILING WITH AI LOGGING ON!");
+				static const FText AILoggingWarningText = LOCTEXT("AIPROFILINGWARNING", "PROFILING WITH AI LOGGING ON!");
+				SmallTextItem.Text = AILoggingWarningText;
 				Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 				MessageY += FontSizeY;
 			}
 			if (GShouldVerifyGCAssumptions)
 			{
-				SmallTextItem.Text = LOCTEXT("GCPROFILINGWARNING", "PROFILING WITH GC VERIFY ON!");
+				static const FText GCVerifyWarningText = LOCTEXT("GCPROFILINGWARNING", "PROFILING WITH GC VERIFY ON!");
+				SmallTextItem.Text = GCVerifyWarningText;
 				Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 				MessageY += FontSizeY;
 			}
@@ -13484,7 +13543,8 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 			if (FLowLevelMemTracker::Get().IsEnabled() && !FPlatformMemory::IsExtraDevelopmentMemoryAvailable())
 			{
-				SmallTextItem.Text = LOCTEXT("MEMPROFILINGWARNINGLLM", "LLM enabled without Debug Memory enabled!");
+				static const FText LLMWithoutDebugMemoryWarningText = LOCTEXT("MEMPROFILINGWARNINGLLM", "LLM enabled without Debug Memory enabled!");
+				SmallTextItem.Text = LLMWithoutDebugMemoryWarningText;
 				Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 				MessageY += FontSizeY;
 			}
@@ -13495,7 +13555,8 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 		if (CVarAllowExtraDevMemoryMessageDisplayed.GetValueOnGameThread() && FPlatformMemory::IsExtraDevelopmentMemoryAvailable())
 		{
 			SmallTextItem.SetColor(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f));
-			SmallTextItem.Text = LOCTEXT("LLMWARNING", "WARNING: Running with Debug Memory Enabled!");
+			static const FText DebugMemoryWarningText = LOCTEXT("LLMWARNING", "WARNING: Running with Debug Memory Enabled!");
+			SmallTextItem.Text = DebugMemoryWarningText;
 			Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 			MessageY += FontSizeY;
 		}
@@ -13504,7 +13565,8 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 		if (FFrameProProfiler::IsFrameProRecording())
 		{
 			SmallTextItem.SetColor(FLinearColor(0.0f, 1.0f, 0.0f, 1.0f));
-			SmallTextItem.Text = LOCTEXT("FrameProRecording", "FramePro Recording");
+			static const FText FrameProRecordingText = LOCTEXT("FrameProRecording", "FramePro Recording");
+			SmallTextItem.Text = FrameProRecordingText;
 
 			Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 			MessageY += FontSizeY;
@@ -13536,7 +13598,8 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 		if (MessageY != MessageStartY)
 		{
 			SmallTextItem.SetColor(FLinearColor(.05f, .05f, .05f, .2f));
-			SmallTextItem.Text = LOCTEXT("DisableAllScreenMessagesToSuppress", "'DisableAllScreenMessages' to suppress");
+			static const FText DisableAllScreenMessagesHintText = LOCTEXT("DisableAllScreenMessagesToSuppress", "'DisableAllScreenMessages' to suppress");
+			SmallTextItem.Text = DisableAllScreenMessagesHintText;
 			Canvas->DrawItem(SmallTextItem, FVector2D(MessageX + 50, MessageY));
 			MessageY += 16;
 		}
@@ -13573,28 +13636,32 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 #if CSV_PROFILER
 	if ( ( bShowScreenMessages || CVarCsvAlwaysShowFrameCount.GetValueOnGameThread() ) && ( FCsvProfiler::Get()->IsCapturing() || FCsvProfiler::Get()->IsWritingFile() ) )
 	{
-		if (FCsvProfiler::Get()->IsWritingFile())
-		{
-			SmallTextItem.SetColor(FLinearColor(1.0f, 0.0f, 0.0f, 1.0f));
-			SmallTextItem.Text = FText::Format(LOCTEXT("CsvProfilerWriteFmt", "CsvProfiler, please wait, writing file... Total frames: {0}"), FCsvProfiler::Get()->GetCaptureFrameNumber());
-		}
-		else
-		{
-			SmallTextItem.SetColor(FLinearColor(0.0f, 1.0f, 0.0f, 1.0f));
-			SmallTextItem.Text = FText::Format(LOCTEXT("CsvProfilerFrameFmt", "CsvProfiler frame: {0}"), FCsvProfiler::Get()->GetCaptureFrameNumber());
-		}
+		// This line changes every frame, so it is formatted to a string. FText::Format builds the same string, and a text history with it.
+		static const FTextFormat CsvProfilerWriteFormat(LOCTEXT("CsvProfilerWriteFmt", "CsvProfiler, please wait, writing file... Total frames: {0}"));
+		static const FTextFormat CsvProfilerFrameFormat(LOCTEXT("CsvProfilerFrameFmt", "CsvProfiler frame: {0}"));
+
+		const bool bIsWritingCsvFile = FCsvProfiler::Get()->IsWritingFile();
+		const FLinearColor CsvFrameLineColor = bIsWritingCsvFile ? FLinearColor(1.0f, 0.0f, 0.0f, 1.0f) : FLinearColor(0.0f, 1.0f, 0.0f, 1.0f);
+		SmallTextItem.SetColor(CsvFrameLineColor);
+
+		FFormatOrderedArguments CsvFrameLineArguments;
+		CsvFrameLineArguments.Emplace(FCsvProfiler::Get()->GetCaptureFrameNumber());
+		const FString CsvFrameLineString = FTextFormatter::FormatStr(bIsWritingCsvFile ? CsvProfilerWriteFormat : CsvProfilerFrameFormat, CsvFrameLineArguments, false, false);
+
+		// Same font, color and scale as SmallTextItem.
+		FCanvasTextStringViewItem CsvFrameLineItem(FVector2D(0, 0), CsvFrameLineString, SmallTextItem.Font, CsvFrameLineColor);
+		CsvFrameLineItem.Scale = FontScale;
 
 		MessageY += 250.0f;
 
 		// Swap the shadow for a background to improve readability
 		static FVector2D PrevDrawnSize(0.f); // one frame behind, but much faster than calling GetTextSize
 		const FLinearColor BackgroundColor = FLinearColor(0.02f, 0.02f, 0.02f, 0.88f); // color used by stat group tables
-		SmallTextItem.DisableShadow();
+		CsvFrameLineItem.DisableShadow();
 		Canvas->DrawTile(MessageX - 1.0f, MessageY - 1.0f, PrevDrawnSize.X + 2.0f, PrevDrawnSize.Y + 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, BackgroundColor);
 
-		Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
-		SmallTextItem.EnableShadow(FLinearColor::Black); // reset
-		PrevDrawnSize = SmallTextItem.DrawnSize;
+		Canvas->DrawItem(CsvFrameLineItem, FVector2D(MessageX, MessageY));
+		PrevDrawnSize = CsvFrameLineItem.DrawnSize;
 		MessageY += FontSizeY;
 	}
 #endif // CSV_PROFILER
@@ -13636,6 +13703,12 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 
 	auto DrawDebugPropertiesForWorld = [Canvas, CanvasObject, &DebugProperties](UWorld* DebugWorld, int32& X, int32& Y)
 	{
+		// Nothing to show.
+		if (DebugProperties.Num() == 0)
+		{
+			return;
+		}
+
 		// construct a list of objects relevant to "getall" type elements, so that we only have to do the object iterator once
 		// we do the iterator each frame so that new objects will show up immediately
 		struct FDebugClass
@@ -13764,6 +13837,7 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 	}
 
 #endif
+#endif // UE_ENABLE_STATS_HUD
 }
 
 
@@ -19100,6 +19174,7 @@ void UEngine::SetEngineStats(UWorld* World, FCommonViewportClient* ViewportClien
 
 void UEngine::RenderEngineStats(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 LHSX, int32& InOutLHSY, int32 RHSX, int32& InOutRHSY, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 	for (int32 StatIdx = 0; StatIdx < EngineStats.Num(); StatIdx++)
 	{
 		const FEngineStatFuncs& EngineStat = EngineStats[StatIdx];
@@ -19111,6 +19186,7 @@ void UEngine::RenderEngineStats(UWorld* World, FViewport* Viewport, FCanvas* Can
 			*StatY = EngineStat.RenderFunc.Execute(World, Viewport, Canvas, StatX, *StatY, ViewLocation, ViewRotation);
 		}
 	}
+#endif
 }
 
 void UEngine::AddEngineStat(const FName& InCommandName, const FName& InCategoryName, const FText& InDescriptionString, UEngine::FEngineStatRender InRenderFunc /* = nullptr */, UEngine::FEngineStatToggle InToggleFunc /* = nullptr */, const bool bInIsRHS /* = false */)
@@ -19132,6 +19208,7 @@ void UEngine::RemoveEngineStat(const FName& InCommandName)
 #if !UE_BUILD_SHIPPING
 int32 UEngine::RenderStatVersion(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 	if (!GIsHighResScreenshot && !GIsDumpingMovie && GAreScreenMessagesEnabled)
 	{
 		if (!bSuppressMapWarnings)
@@ -19147,6 +19224,7 @@ int32 UEngine::RenderStatVersion(UWorld* World, FViewport* Viewport, FCanvas* Ca
 			Y += TextItem.DrawnSize.Y;
 		}
 	}
+#endif
 	return Y;
 }
 #endif // !UE_BUILD_SHIPPING
@@ -19207,6 +19285,7 @@ bool UEngine::ToggleStatFPS(UWorld* World, FCommonViewportClient* ViewportClient
 
 int32 UEngine::RenderStatFPS(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 	// Pick a larger font on console.
 	UFont* Font = FPlatformProperties::SupportsWindowedMode() ? GetSmallFont() : GetMediumFont();
 
@@ -19246,7 +19325,7 @@ int32 UEngine::RenderStatFPS(UWorld* World, FViewport* Viewport, FCanvas* Canvas
 	Canvas->DrawShadowedString(
 		X,
 		Y,
-		*FString::Printf(TEXT("%5.2f FPS"), GAverageFPS),
+		UE::StatsHUD::FixedText(TStringBuilder<32>(), TEXT("%5.2f"), 2, 5, GAverageFPS, TEXTVIEW(" FPS")),
 		Font,
 		FPSColor
 	);
@@ -19256,12 +19335,13 @@ int32 UEngine::RenderStatFPS(UWorld* World, FViewport* Viewport, FCanvas* Canvas
 	Canvas->DrawShadowedString(
 		X,
 		Y,
-		*FString::Printf(TEXT("%5.2f ms"), GAverageMS),
+		UE::StatsHUD::FixedText(TStringBuilder<32>(), TEXT("%5.2f"), 2, 5, GAverageMS, TEXTVIEW(" ms")),
 		Font,
 		FPSColor
 	);
 	Y += RowHeight;
 
+#endif
 	return Y;
 }
 
@@ -19274,18 +19354,21 @@ bool UEngine::ToggleStatHitches(UWorld* World, FCommonViewportClient* ViewportCl
 
 int32 UEngine::RenderStatHitches(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 	// Forward this draw request to the viewport client
 	if (Viewport->GetClient())
 	{
 		checkf(Viewport->GetClient()->GetStatHitchesData(), TEXT("StatHitchesData must be allocated for this viewport if you wish to display stat."));
 		Y = Viewport->GetClient()->GetStatHitchesData()->DrawStat(Viewport, Canvas, X, Y);
 	}
+#endif
 	return Y;
 }
 
 // SUMMARY
 int32 UEngine::RenderStatSummary(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 	// Pick a larger font on console.
 	UFont* Font = FPlatformProperties::SupportsWindowedMode() ? GetSmallFont() : GetMediumFont();
 
@@ -19304,6 +19387,7 @@ int32 UEngine::RenderStatSummary(UWorld* World, FViewport* Viewport, FCanvas* Ca
 
 	const int32 RowHeight = FMath::TruncToInt(Font->GetMaxCharHeight() * 1.1f);
 	Y += RowHeight;
+#endif
 	return Y;
 }
 
@@ -19352,6 +19436,7 @@ bool UEngine::ToggleStatVerboseNamedEvents(UWorld* World, FCommonViewportClient*
 
 int32 UEngine::RenderNamedEventsEnabled(FCanvas* Canvas, int32 X, int32 Y)
 {
+#if UE_ENABLE_STATS_HUD
 	if (GCycleStatsShouldEmitNamedEvents)
 	{
 		const FText Text = GShouldEmitVerboseNamedEvents ?
@@ -19363,12 +19448,14 @@ int32 UEngine::RenderNamedEventsEnabled(FCanvas* Canvas, int32 X, int32 Y)
 		Canvas->DrawItem(TextItem);
 		Y += TextItem.DrawnSize.Y;
 	}
+#endif
 	return Y;
 }
 
 // COLORLIST
 int32 UEngine::RenderStatColorList(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 	UFont* Font = GetTinyFont();
 
 	const int32 LineHeight = FMath::TruncToInt(Font->GetMaxCharHeight());
@@ -19406,13 +19493,16 @@ int32 UEngine::RenderStatColorList(UWorld* World, FViewport* Viewport, FCanvas* 
 		LineWidthMax = 0;
 		Y = SavedY;
 	}
-	return LowestY;
+	Y = LowestY;
+#endif
+	return Y;
 }
 
 // LEVELS
 
 int32 UEngine::RenderStatLevels(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 	int32 MaxY = Y;
 	const TArray<FSubLevelStatus> SubLevelsStatusList = GetSubLevelsStatus(World);
 
@@ -19498,12 +19588,15 @@ int32 UEngine::RenderStatLevels(UWorld* World, FViewport* Viewport, FCanvas* Can
 		CurrentColumnWidth = FMath::Max(CurrentColumnWidth, TextWidth);
 		Y += TextHeight;
 	}
-	return FMath::Max(MaxY, Y);
+	Y = FMath::Max(MaxY, Y);
+#endif
+	return Y;
 }
 
 // LEVELMAP
 int32 UEngine::RenderStatLevelMap(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 	const FVector2D MapOrigin = FVector2D(512, 128);
 	const FVector2D MapSize = FVector2D(512, 512);
 
@@ -19581,6 +19674,7 @@ int32 UEngine::RenderStatLevelMap(UWorld* World, FViewport* Viewport, FCanvas* C
 		FCanvasTriangleItem TriItem(M0, M1, M2, GWhiteTexture);
 		Canvas->DrawItem(TriItem);
 	}
+#endif
 	return Y;
 }
 
@@ -19616,6 +19710,7 @@ bool UEngine::ToggleStatUnit(UWorld* World, FCommonViewportClient* ViewportClien
 
 int32 UEngine::RenderStatUnit(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 	// Forward this draw request to the viewport client
 	if (Viewport->GetClient())
 	{
@@ -19623,6 +19718,7 @@ int32 UEngine::RenderStatUnit(UWorld* World, FViewport* Viewport, FCanvas* Canva
 		Y = Viewport->GetClient()->GetStatUnitData()->DrawStat(Viewport, Canvas, X, Y);
 	}
 
+#endif
 	return Y;
 }
 
@@ -19640,6 +19736,7 @@ bool UEngine::ToggleStatThermals(UWorld* World, FCommonViewportClient* ViewportC
 
 int32 UEngine::RenderStatThermals(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 	// Forward this draw request to the viewport client
 	if (Viewport->GetClient())
 	{
@@ -19647,12 +19744,14 @@ int32 UEngine::RenderStatThermals(UWorld* World, FViewport* Viewport, FCanvas* C
 		Y = Viewport->GetClient()->GetStatThermalsData()->DrawStat(Viewport, Canvas, X, Y);
 	}
 
+#endif
 	return Y;
 }
 
 // DRAWCOUNT
 int32 UEngine::RenderStatDrawCount(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 #if HAS_GPU_STATS
 
 	int32 TotalCount[MAX_NUM_GPUS] = { 0 };
@@ -19710,6 +19809,7 @@ int32 UEngine::RenderStatDrawCount(UWorld* World, FViewport* Viewport, FCanvas* 
 		FColor::Red);
 #endif
 
+#endif
 	return Y;
 }
 
@@ -20616,6 +20716,7 @@ static FAutoConsoleCommand PakFileTestCmd(
 // AI
 int32 UEngine::RenderStatAI(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 	// Pick a larger font on console.
 	UFont* Font = FPlatformProperties::SupportsWindowedMode() ? GetSmallFont() : GetMediumFont();
 
@@ -20673,12 +20774,14 @@ int32 UEngine::RenderStatAI(UWorld* World, FViewport* Viewport, FCanvas* Canvas,
 		RenderedColor
 	);
 	Y += RowHeight;
+#endif
 	return Y;
 }
 
 // Timecode
 int32 UEngine::RenderStatTimecode(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 	UFont* Font = FPlatformProperties::SupportsWindowedMode() ? GetSmallFont() : GetMediumFont();
 	const int32 RowHeight = FMath::TruncToInt(Font->GetMaxCharHeight() * 1.1f);
 
@@ -20713,18 +20816,21 @@ int32 UEngine::RenderStatTimecode(UWorld* World, FViewport* Viewport, FCanvas* C
 	Canvas->DrawShadowedString(X, Y, *FString::Printf(TEXT("TC: %s"), *FApp::GetTimecode().ToString()), Font, FColor::Green);
 	Y += RowHeight;
 
+#endif
 	return Y;
 }
 
 // FRAMECOUNTER
 int32 UEngine::RenderStatFrameCounter(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 	UFont* Font = FPlatformProperties::SupportsWindowedMode() ? GetSmallFont() : GetMediumFont();
 	const int32 RowHeight = FMath::TruncToInt(Font->GetMaxCharHeight() * 1.1f);
 
 	Canvas->DrawShadowedString(X, Y, *FString::Printf(TEXT("FC: %" UINT64_FMT), GFrameCounter), Font, FColor::Green);
 	Y += RowHeight;
 
+#endif
 	return Y;
 }
 
@@ -20732,6 +20838,7 @@ int32 UEngine::RenderStatFrameCounter(UWorld* World, FViewport* Viewport, FCanva
 #if STATS
 int32 UEngine::RenderStatSlateBatches(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 	/* @todo Slate Rendering
 	UFont* Font = SmallFont;
 
@@ -20768,6 +20875,7 @@ int32 UEngine::RenderStatSlateBatches(UWorld* World, FViewport* Viewport, FCanva
 	FColor::Green );
 	Y += RowHeight;
 	}*/
+#endif
 	return Y;
 }
 #endif
@@ -20783,8 +20891,10 @@ bool UEngine::ToggleStatParticlePerf(UWorld* World, FCommonViewportClient* Viewp
 
 int32 UEngine::RenderStatParticlePerf(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
+#if UE_ENABLE_STATS_HUD
 #if WITH_PARTICLE_PERF_STATS
 	Y = FParticlePerfStatsManager::RenderStats(World, Viewport, Canvas, X, Y, ViewLocation, ViewRotation);
+#endif
 #endif
 	return Y;
 }
