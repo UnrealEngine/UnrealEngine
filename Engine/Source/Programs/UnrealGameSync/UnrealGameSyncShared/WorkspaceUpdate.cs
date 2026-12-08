@@ -1095,6 +1095,12 @@ namespace UnrealGameSync
 			// The sync clears the current change while it changes the workspace; the history keeps the one it was synced to before
 			int changeNumberBeforeUpdate = stateMgr.Current.CurrentChangeNumber;
 
+			// What an earlier sync left to record once its files are resolved no longer describes the workspace once this one changes it
+			if (stateMgr.Current.PendingSyncCompletion != null && Context.Options.HasFlag(WorkspaceUpdateOptions.Sync))
+			{
+				stateMgr.Modify(x => x.PendingSyncCompletion = null);
+			}
+
 			using PerfTraceScope traceUpdate = PerfTrace.Phase("update",
 				("change", Context.ChangeNumber),
 				("prev_change", stateMgr.Current.CurrentChangeNumber),
@@ -2676,11 +2682,13 @@ namespace UnrealGameSync
 						}
 
 						// Continue processing sync-only actions
+						bool hasProjectPostSyncSteps = true;
 						if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && !Context.Options.HasFlag(WorkspaceUpdateOptions.UpdateFilter))
 						{
 							Context.ProjectConfigFile ??= await ConfigUtils.ReadProjectConfigFileAsync(perforce, project, Context.ServiceProvider.GetRequiredService<ILogger<WorkspaceUpdate>>(), cancellationToken);
 
 							string[]? postSyncSteps = Context.ProjectConfigFile.GetValues("Sync.Step", null, project.ProjectIdentifier);
+							hasProjectPostSyncSteps = postSyncSteps != null;
 							List<UserPostSyncStep>? userPostSyncSteps = Context.Usersettings?.Global?.PostSyncSteps;
 							bool hasUserSteps = userPostSyncSteps != null && userPostSyncSteps.Count > 0;
 
@@ -2817,6 +2825,15 @@ namespace UnrealGameSync
 
 						if (hasUnresolvedFiles)
 						{
+							// A sync that has nothing left to do after the transfer can be marked as finished once the files are resolved,
+							// without syncing again (Lore mode has its own step after the transfer)
+							const WorkspaceUpdateOptions StepsAfterTheTransfer = WorkspaceUpdateOptions.SyncArchives | WorkspaceUpdateOptions.ImportSnapshots | WorkspaceUpdateOptions.GenerateProjectFiles | WorkspaceUpdateOptions.Build;
+							PendingSyncCompletion? completion = null;
+							if (!hasProjectPostSyncSteps && loreTransfer == null && (Context.Options & StepsAfterTheTransfer) == 0)
+							{
+								completion = new PendingSyncCompletion(Context.ChangeNumber, versionChangeNumber, changeNumberBeforeUpdate, state.CurrentChangeNumber, Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange), project.StreamName);
+							}
+							state = stateMgr.Modify(x => x.PendingSyncCompletion = completion);
 							return (WorkspaceUpdateResult.FilesToResolve, "Files need resolving.");
 						}
 
@@ -2830,6 +2847,7 @@ namespace UnrealGameSync
 						// Update the current state
 						state = stateMgr.Modify(x =>
 						{
+							x.PendingSyncCompletion = null;
 							if (Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))
 							{
 								x.AdditionalChangeNumbers.Add(Context.ChangeNumber);

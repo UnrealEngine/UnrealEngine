@@ -47,6 +47,7 @@ namespace UnrealGameSyncCmd.Utils
 						// them (Fast Sync would otherwise only look at changes since then, and miss the files that differ between the streams).
 						x.CurrentChangeNumber = -1;
 						x.CurrentCodeChangeNumber = -1;
+						x.PendingSyncCompletion = null;
 					}
 				});
 				if (streamChanged && previousStreamName != null)

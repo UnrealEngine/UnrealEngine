@@ -1145,6 +1145,7 @@ namespace UnrealGameSync
 			{
 				x.CurrentChangeNumber = -1;
 				x.CurrentCodeChangeNumber = -1;
+				x.PendingSyncCompletion = null;
 			});
 		}
 
@@ -7656,8 +7657,11 @@ namespace UnrealGameSync
 		void RefreshWorkspaceState()
 		{
 			WorkspaceStateWrapper wrapper = _workspaceStateWrapper;
+			Workspace? workspace = (_workspace != null && !_workspace.IsBusy()) ? _workspace : null;
+			IPerforceSettings perforceSettings = _perforceSettings;
+			string clientRootPath = ProjectInfo.ClientRootPath;
 			ILogger logger = _logger;
-			_ = Task.Run(() =>
+			_ = Task.Run(async () =>
 			{
 				try
 				{
@@ -7667,7 +7671,77 @@ namespace UnrealGameSync
 				{
 					logger.LogDebug(ex, "Couldn't read the state of the workspace again from {File}", wrapper.File);
 				}
+				if (workspace != null)
+				{
+					await CheckFilesToResolveAsync(workspace, wrapper, perforceSettings, clientRootPath, logger);
+				}
 			});
+		}
+
+		/// <summary>
+		/// The message of the last sync once the files it left to resolve have been resolved
+		/// </summary>
+		const string FilesResolvedMessage = "Files are resolved. Sync again to finish.";
+
+		/// <summary>
+		/// Checks whether the files the last sync left to resolve still need resolving. The result of the last sync is only written by a
+		/// sync, so without this the tab says that files need resolving until the next sync, however they were resolved. Once they are,
+		/// a sync that had nothing else left to do is marked as finished; any other sync is left to sync again.
+		/// </summary>
+		/// <param name="workspace">The workspace of the tab</param>
+		/// <param name="wrapper">The file of the state of the workspace</param>
+		/// <param name="perforceSettings">The settings to connect to the server of the workspace with</param>
+		/// <param name="clientRootPath">The root of the workspace, in client syntax</param>
+		/// <param name="logger">Logger for the outcome of the check</param>
+		/// <returns>A task that completes once the check is done; a failure is logged and leaves the state as it was</returns>
+		static async Task CheckFilesToResolveAsync(Workspace workspace, WorkspaceStateWrapper wrapper, IPerforceSettings perforceSettings, string clientRootPath, ILogger logger)
+		{
+			ReadOnlyWorkspaceState state = wrapper.Current;
+			if (state.LastSyncResult != WorkspaceUpdateResult.FilesToResolve || String.Equals(state.LastSyncResultMessage, FilesResolvedMessage, StringComparison.Ordinal) || workspace.IsExternalSyncActive())
+			{
+				return;
+			}
+
+			int lastSyncChangeNumber = state.LastSyncChangeNumber;
+			DateTime? lastSyncTime = state.LastSyncTime;
+			string projectIdentifier = state.ProjectIdentifier;
+			try
+			{
+				using IPerforceConnection perforce = await PerforceConnection.CreateAsync(perforceSettings, logger);
+				await foreach (FStatRecord _ in perforce.FStatAsync(FStatOptions.OnlyUnresolved, $"{clientRootPath}/...", CancellationToken.None))
+				{
+					return;
+				}
+
+				// Only the sync that left the files to resolve is finished; a sync since then wrote its own result. A sync that had more
+				// left to do, such as the project's post-sync steps, still needs syncing again.
+				// The state is written as it is, without resetting it for the project of the tab, and only while no other process syncs.
+				PendingSyncCompletion? completion = null;
+				wrapper.Modify(x =>
+				{
+					if (String.Equals(x.ProjectIdentifier, projectIdentifier, StringComparison.OrdinalIgnoreCase) && !workspace.IsExternalSyncActive()
+						&& x.LastSyncResult == WorkspaceUpdateResult.FilesToResolve && x.LastSyncChangeNumber == lastSyncChangeNumber && x.LastSyncTime == lastSyncTime)
+					{
+						completion = x.CompleteSyncAfterResolve();
+						if (completion == null)
+						{
+							x.LastSyncResultMessage = FilesResolvedMessage;
+						}
+					}
+				});
+				if (completion != null)
+				{
+					logger.LogInformation("Files are resolved: marked {ClientRootPath} as synced to {Change}", clientRootPath, completion.ChangeNumber);
+					if (!completion.SingleChange)
+					{
+						WorkspaceSyncHistory.Add(wrapper.RootDir, [completion.PreviousChangeNumber, completion.ChangeNumber]);
+					}
+				}
+			}
+			catch (Exception ex) when (ex is PerforceException or IOException or UnauthorizedAccessException)
+			{
+				logger.LogDebug(ex, "Couldn't check whether files still need resolving under {ClientRootPath}", clientRootPath);
+			}
 		}
 
 		private void BuildList_ItemMouseHover(object sender, ListViewItemMouseHoverEventArgs args)

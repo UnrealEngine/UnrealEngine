@@ -46,6 +46,9 @@ namespace UnrealGameSync
 		public DateTime? LastSyncTime { get; set; }
 		public int LastSyncDurationSeconds { get; set; }
 
+		// What finishing the last sync records once the files it left to resolve are resolved, if it had nothing else left to do
+		public PendingSyncCompletion? PendingSyncCompletion { get; set; }
+
 		// The last successful build, regardless of whether a failed sync has happened in the meantime. Used to determine whether to force a clean due to entries in the project config file.
 		public int LastBuiltChangeNumber { get; set; }
 
@@ -108,6 +111,7 @@ namespace UnrealGameSync
 			LastSyncResultMessage = other.LastSyncResultMessage;
 			LastSyncTime = other.LastSyncTime;
 			LastSyncDurationSeconds = other.LastSyncDurationSeconds;
+			PendingSyncCompletion = other.PendingSyncCompletion;
 
 			LastBuiltChangeNumber = other.LastBuiltChangeNumber;
 
@@ -149,6 +153,41 @@ namespace UnrealGameSync
 			LastSyncTime = DateTime.UtcNow;
 			LastSyncDurationSeconds = (int)(LastSyncTime.Value - context.StartTime).TotalSeconds;
 		}
+
+		/// <summary>
+		/// Marks the workspace as synced by the last sync, which stopped because files needed resolving, now that they are resolved.
+		/// Only a sync that had nothing else left to do saved what to record; the time and duration of the sync are kept. The workspace
+		/// must still be where that sync left it: on the same stream, at the changelist it was at when the sync stopped.
+		/// </summary>
+		/// <returns>What was recorded, or null when the last sync didn't stop on files to resolve, had more left to do, or the workspace
+		/// has changed since</returns>
+		public PendingSyncCompletion? CompleteSyncAfterResolve()
+		{
+			PendingSyncCompletion? completion = PendingSyncCompletion;
+			if (completion == null || LastSyncResult != WorkspaceUpdateResult.FilesToResolve || LastSyncChangeNumber != completion.ChangeNumber
+				|| CurrentChangeNumber != completion.StoppedAtChangeNumber || !String.Equals(StreamName, completion.StreamName, StringComparison.OrdinalIgnoreCase))
+			{
+				return null;
+			}
+
+			if (completion.SingleChange)
+			{
+				if (!AdditionalChangeNumbers.Contains(completion.ChangeNumber))
+				{
+					AdditionalChangeNumbers.Add(completion.ChangeNumber);
+				}
+			}
+			else
+			{
+				CurrentChangeNumber = completion.ChangeNumber;
+				CurrentCodeChangeNumber = completion.CodeChangeNumber;
+			}
+			// The message a finished sync leaves ('ugs status' reads a sync without one as no sync)
+			LastSyncResult = WorkspaceUpdateResult.Success;
+			LastSyncResultMessage = "Update succeeded";
+			PendingSyncCompletion = null;
+			return completion;
+		}
 	}
 
 	/// <summary>
@@ -179,6 +218,7 @@ namespace UnrealGameSync
 		public string? LastSyncResultMessage => _inner.LastSyncResultMessage;
 		public DateTime? LastSyncTime => _inner.LastSyncTime;
 		public int LastSyncDurationSeconds => _inner.LastSyncDurationSeconds;
+		public PendingSyncCompletion? PendingSyncCompletion => _inner.PendingSyncCompletion;
 
 		// The last successful build, regardless of whether a failed sync has happened in the meantime. Used to determine whether to force a clean due to entries in the project config file.
 		public int LastBuiltChangeNumber => _inner.LastBuiltChangeNumber;
