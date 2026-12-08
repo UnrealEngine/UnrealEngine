@@ -5,6 +5,8 @@
 #include "Components/SceneComponent.h"
 #include "Inputs/IWaterInput.h"
 #include "Inputs/WaterInputRegistration.h"
+#include "Math/Box2D.h"
+#include "UObject/SoftObjectPtr.h"
 
 #include "WaterInputComponent.generated.h"
 
@@ -23,13 +25,18 @@ public:
 	UFUNCTION(BlueprintSetter, Category = "Settings")
 	WATER_API void SetWeight(float InWeight);
 
+	/** Recompute ownership after geometry changes, including runtime edits to sibling bounds components. Availability changes preserve a saved assignment. */
+	WATER_API virtual void UpdateWaterZone(bool bReassign = true);
+
 	// Begin UActorComponent interface
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
+	virtual void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) override;
 	// End UActorComponent interface
 
 	// Begin UObject interface
 #if WITH_EDITOR
+	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void PostEditUndo() override;
 #endif
@@ -37,9 +44,12 @@ public:
 
 	// Begin IWaterInput interface
 	virtual FWaterInputProxy* CreateWaterInputProxy() const override { return nullptr; }
+	WATER_API virtual AWaterZone* GetWaterZone() const override;
 	// End IWaterInput interface
 	
 protected:
+	virtual FBox2D GetWaterInputZoneBounds() const;
+
 	virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport = ETeleportType::None) override;
 
 	virtual void RegisterInput();
@@ -62,6 +72,17 @@ protected:
 	int32 Priority = 0;
 
 private:
+	friend class UWaterInputsSubsystem;
+	void UpdateWaterZoneFromNotification(bool bReassign);
+	void OnWaterZonesChanged(bool bReassign, const FSoftObjectPath& DeletedZone);
+
+	/** Authored ownership survives loading, cooking and temporary zone unavailability. */
+	UPROPERTY(TextExportTransient)
+	TSoftObjectPtr<AWaterZone> OwningWaterZone;
+
+	/** Registration itself updates transforms; only subsequent transforms are deliberate geometry edits. */
+	bool bCanUpdateZoneFromTransform = false;
+
 	/** Retains registration until this component unregisters. */
 	FWaterInputHandle InputHandle;
 };

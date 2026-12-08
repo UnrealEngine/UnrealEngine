@@ -1,0 +1,137 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "../DynamicData/WaterPageHashTable.ush"
+
+#include "/Engine/Private/Common.ush"
+
+Buffer<uint> InPageIndicesPerInput;
+Buffer<uint> InSlotToAtlasPage;
+uint InPageListIndex;
+uint InPageListStride;
+
+StructuredBuffer<uint4> InHashTablePayload;
+
+
+struct FGerstnerWaveData
+{
+	float2 Direction;
+	float WaveLength;
+	float Amplitude;
+	float Steepness;
+
+	float _Padding[3]; // Unused
+};
+StructuredBuffer<FGerstnerWaveData> InWaves;
+// Per-wave, per-LOD angle at the LOD's grid center world position: dot(GridCenterWorld, WaveVector) mod 2pi.
+// Computed in double on CPU each frame; indexed [LodIndex * InNumWaves + WaveIndex].
+Buffer<float> InWaveAnglesAtGridCenter;
+uint InNumWaves;
+
+// .xy = direction for planar waves; .w = radial direction sign (positive travels outward).
+float4 InTargetPositionAndDirection;
+float InTime;
+float InPageExtentLOD0;
+uint InPageResTotal;
+// Gravity in cm/s^2.
+float InGravity;
+// Pages per ring side of the ladder this phase writes (shape ClipmapRes or NormalsLadder.ClipmapRes), for
+// the ring-edge footprint/step blend in GetTexelSizeWithLOD.
+float InPageLadderClipmapRes;
+
+#if GERSTNER_RADIAL
+// Centre-to-grid offsets are subtracted in double on CPU; .z is the grid centre's radius.
+float4 InRadialGridCenterOffsets[WATER_MAX_ANCHOR_LODS];
+#endif
+
+#include "WaterInputCommon.ush"
+
+#if !GERSTNER_RADIAL
+float3 ComputeSingleGerstnerWave(float2 InPosGridLocalXY, float InTime, float2 InWindDir, FGerstnerWaveData InWaveData, float InAngleAtGridCenter)
+{
+	float2 Direction = InWaveData.Direction.x * InWindDir + InWaveData.Direction.y * float2(-InWindDir.y, InWindDir.x);
+
+	const float WaveNumber = 2 * PI / InWaveData.WaveLength;
+	const float2 WaveVector = Direction * WaveNumber;
+	const float Wavespeed = sqrt(WaveNumber * InGravity);
+	const float WaveTime = Wavespeed * InTime;
+
+	// Angle split: grid-center contribution computed in double on CPU, grid-local contribution in float - bit-stable under camera motion.
+	const float Angle = InAngleAtGridCenter + dot(InPosGridLocalXY, WaveVector) - WaveTime;
+
+	const float WaveSin = sin(Angle);
+	const float WaveCos = cos(Angle);
+
+	float3 Displacement;
+
+	// Steepness / (Amplitude * WaveNumber) * Amplitude with the amplitude cancelled, avoiding inf/NaN for zero-amplitude waves.
+	Displacement.xy = -(InWaveData.Steepness / WaveNumber) * WaveSin * Direction;
+	Displacement.z = WaveCos * InWaveData.Amplitude;
+
+	return Displacement;
+}
+	
+float3 ComputeAllGerstnerWaves(float2 InPosGridLocalXY, uint InLodIndex, float InTime, float2 InWindDir)
+{
+	float3 Displacement = 0.0f;
+
+	for (uint WaveIndex = 0; WaveIndex < InNumWaves; ++WaveIndex)
+	{
+		Displacement += ComputeSingleGerstnerWave(InPosGridLocalXY, InTime, InWindDir, InWaves[WaveIndex], InWaveAnglesAtGridCenter[InLodIndex * InNumWaves + WaveIndex]);
+	}
+
+	return Displacement;
+}
+
+#else
+float3 ComputeAllGerstnerWaves(float2 InPosGridLocalXY, uint InLodIndex, float InTime, float2 InWindDir)
+{
+	const float4 GridOffset = InRadialGridCenterOffsets[InLodIndex];
+	const float2 CenterToPosition = GridOffset.xy + InPosGridLocalXY;
+	const float Radius = length(CenterToPosition);
+	const float DirectionSign = InTargetPositionAndDirection.w;
+	// Fade horizontal motion over the central centimetre, where radial direction is undefined.
+	const float2 Direction = DirectionSign * CenterToPosition / max(Radius, 1.0f);
+	// Rationalize |grid + local| - |grid| so distant origins do not lose the local phase to cancellation.
+	const float RadiusDelta = dot(InPosGridLocalXY, 2.0f * GridOffset.xy + InPosGridLocalXY) / max(Radius + GridOffset.z, 1e-6f);
+
+	float3 Displacement = 0.0f;
+	for (uint WaveIndex = 0; WaveIndex < InNumWaves; ++WaveIndex)
+	{
+		const FGerstnerWaveData Wave = InWaves[WaveIndex];
+		const float WaveNumber = 2 * PI / Wave.WaveLength;
+		const float WaveTime = sqrt(WaveNumber * InGravity) * InTime;
+		const float Angle = InWaveAnglesAtGridCenter[InLodIndex * InNumWaves + WaveIndex] + DirectionSign * RadiusDelta * WaveNumber - WaveTime;
+		Displacement.xy -= (Wave.Steepness / WaveNumber) * sin(Angle) * Direction;
+		Displacement.z += cos(Angle) * Wave.Amplitude;
+	}
+
+	return Displacement;
+}
+#endif
+
+// Generates displacement atlas texels for one input's page list; dispatched per input and kind.
+[numthreads(WATER_ATLAS_THREADS_PER_GROUP, 1, 1)]
+void MainCS(const uint2 GroupID : SV_GroupID, const uint GroupThreadID : SV_GroupThreadID)
+{
+	const FWaterInputData InputData = WaterResolveInputData(GroupID, GroupThreadID);
+	if (!InputData.bValid)
+	{
+		return;
+	}
+
+	float UnusedSplinePointIndex;
+	const float Weight = GetWaterInputWeight(InputData.PosViewRelativeXY, UnusedSplinePointIndex);
+	if (Weight < 0.001f)
+	{
+		return;
+	}
+
+#if GERSTNER_RADIAL
+	const float2 WindDir = 0.0f;
+#else
+	const float2 WindDir = normalize(InTargetPositionAndDirection.xy);
+#endif
+	const float3 Disp = ComputeAllGerstnerWaves(InputData.PosGridLocalXY, InputData.LodIndex, InTime, WindDir);
+
+	StoreWaterDisplacement(InputData.OutputCoords, LoadWaterDisplacement(InputData.OutputCoords) + float4(Weight * Disp, 0.0f));
+}

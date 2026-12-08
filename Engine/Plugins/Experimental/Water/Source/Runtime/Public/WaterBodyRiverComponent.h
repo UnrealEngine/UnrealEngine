@@ -20,6 +20,7 @@ class UWaterBodyRiverComponent : public UWaterBodyComponent
 public:
 	/** UWaterBodyComponent Interface */
 	virtual EWaterBodyType GetWaterBodyType() const override { return EWaterBodyType::River; }
+	UE_API virtual FFloatInterval GetSurfaceZRange() const override;
 	UE_API virtual TArray<UPrimitiveComponent*> GetCollisionComponents(bool bInOnlyEnabledComponents = true) const override;
 	UE_API virtual TArray<UPrimitiveComponent*> GetStandardRenderableComponents() const override;
 	UE_API virtual UMaterialInstanceDynamic* GetRiverToLakeTransitionMaterialInstance() override;

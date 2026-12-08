@@ -33,6 +33,18 @@ UWaterBodyRiverComponent::UWaterBodyRiverComponent(const FObjectInitializer& Obj
 }
 
 
+FFloatInterval UWaterBodyRiverComponent::GetSurfaceZRange() const
+{
+	if (const UWaterSplineComponent* Spline = GetWaterSpline())
+	{
+		// Surface coverage follows the curve, without the channel depth added by UWaterSplineComponent.
+		const FBox SplineBox = Spline->USplineComponent::CalcBounds(Spline->GetComponentTransform()).GetBox();
+		return FFloatInterval(static_cast<float>(SplineBox.Min.Z), static_cast<float>(SplineBox.Max.Z));
+	}
+
+	return Super::GetSurfaceZRange();
+}
+
 TArray<UPrimitiveComponent*> UWaterBodyRiverComponent::GetCollisionComponents(bool bInOnlyEnabledComponents) const
 {
 	TArray<UPrimitiveComponent*> Result;

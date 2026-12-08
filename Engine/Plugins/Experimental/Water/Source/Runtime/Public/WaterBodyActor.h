@@ -5,6 +5,12 @@
 #include "TerrainCarvingSettings.h"
 #include "WaterBrushActorInterface.h"
 #include "WaterBodyComponent.h"
+#include "WaterCommon.h"
+#include "Inputs/IWaterInput.h"
+#include "Inputs/WaterInputDirectionSettings.h"
+#include "Inputs/WaterInputOccupancy.h"
+#include "Inputs/WaterInputRegistration.h"
+
 #include "WaterBodyActor.generated.h"
 
 #define UE_API WATER_API
@@ -15,6 +21,7 @@ class AWaterBodyIsland;
 class AWaterBodyExclusionVolume;
 class ALandscapeProxy;
 class UMaterialInstanceDynamic;
+class FPrimitiveDrawInterface;
 
 class UWaterBodyComponent;
 class UWaterBodyRiverComponent;
@@ -44,7 +51,7 @@ class UDEPRECATED_WaterBodyGenerator : public UObject
  * The component class for each water body type can be defined in the Editor Settings.
  */
 UCLASS(MinimalAPI, Blueprintable, config = Engine, Abstract, HideCategories = (Tags, Activation, Cooking, Replication, Input, Actor, AssetUserData))
-class AWaterBody : public AActor, public IWaterBrushActorInterface
+class AWaterBody : public AActor, public IWaterBrushActorInterface, public IWaterInput
 {
 	GENERATED_UCLASS_BODY()
 
@@ -84,6 +91,9 @@ public:
 	UE_API virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
 
 	UE_API virtual void PostActorCreated() override;
+	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	UE_API virtual void CollectSaveOverrides(FObjectCollectSaveOverridesContext SaveContext) override;
+	UE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& Context) override;
 
 	UE_API virtual void PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams) override;
 
@@ -91,8 +101,21 @@ public:
 	UE_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+
+	/** Draws the selected body's occupancy cells through its editor component visualizer. */
+	UE_API void DrawOccupancy(const FVector& ViewPosition, FPrimitiveDrawInterface* PDI) const;
+
+	/** Details dropdown restrictions for the selected wave source. */
+	UFUNCTION()
+	TArray<FString> GetRestrictedWaveDirectionModes() const;
 #endif // WITH_EDITOR
 	
+	//~Begin IWaterInput interface
+	UE_API virtual bool IsReady() const override;
+	UE_API virtual FWaterInputProxy* CreateWaterInputProxy() const override;
+	UE_API virtual AWaterZone* GetWaterZone() const override;
+	//~End IWaterInput interface
+
 	/** Returns the type of body */
 	UFUNCTION(BlueprintCallable, Category=Water)
 	virtual EWaterBodyType GetWaterBodyType() const { return IsTemplate() ? WaterBodyType : GetClass()->GetDefaultObject<AWaterBody>()->WaterBodyType; }
@@ -105,7 +128,7 @@ public:
 
 	const UWaterSplineMetadata* GetWaterSplineMetadata() const { return WaterSplineMetadata; }
 
-	UFUNCTION(BlueprintCallable, Category = Wave)
+	UFUNCTION(BlueprintCallable, Category = Waves)
 	UE_API void SetWaterWaves(UWaterWavesBase* InWaterWaves);
 	UWaterWavesBase* GetWaterWaves() const { return WaterWaves; }
 
@@ -137,8 +160,28 @@ protected:
 	EWaterBodyType WaterBodyType;
 
 	// #todo_water: This should be moved to the component when component subobjects are supported
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Instanced, Category = Wave, DisplayName = "Waves Source", meta = (Tooltip = ""))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Instanced, Category = Waves, DisplayName = "Waves Source", meta = (Tooltip = ""))
 	TObjectPtr<UWaterWavesBase> WaterWaves = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "Waves", meta = (ShowOnlyInnerProperties))
+	FWaterInputDirectionSettings WaveDirection;
+
+	UPROPERTY(EditAnywhere, Category = "Waves", meta = (UIMin = "0.0", UIMax = "2.0", EditCondition = "Water.WaterInputsSubsystem.IsWaterAtlasEnabled", EditConditionHides))
+	float Weight = 1.0f;
+
+	/** Desired occupancy cell width in world units. Large bodies increase this to keep each texture axis within 2048 pixels. */
+	UPROPERTY(EditAnywhere, Category = "Water|Occupancy", meta = (ClampMin = "1.0", Units = "cm", EditCondition = "Water.WaterInputsSubsystem.IsWaterAtlasEnabled", EditConditionHides))
+	float OccupancyWorldCellSize = 400.0f;
+
+	/** Automatically baked occupancy data stored with the body. */
+	UPROPERTY(VisibleAnywhere, Category = "Water|Occupancy", meta = (EditCondition = "Water.WaterInputsSubsystem.IsWaterAtlasEnabled", EditConditionHides))
+	FWaterInputOccupancy OccupancyData;
+
+#if WITH_EDITORONLY_DATA
+	/** -1 disables drawing. Otherwise show this occupancy mip as green/red cells near the view while the body is selected. */
+	UPROPERTY(EditAnywhere, Transient, Category = "Water|Occupancy", meta = (ClampMin = "-1", UIMin = "-1", UIMax = "11", EditCondition = "Water.WaterInputsSubsystem.IsWaterAtlasEnabled", EditConditionHides))
+	int32 OccupancyDebugMip = -1;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(TextExportTransient, NonPIEDuplicateTransient)
 	TObjectPtr<UWaterBodyInfoMeshComponent> WaterInfoMeshComponent;
@@ -150,6 +193,12 @@ protected:
 	TArray<TObjectPtr<UWaterBodyStaticMeshComponent>> WaterBodyStaticMeshComponents;
 
 	UE_API void SetWaterWavesInternal(UWaterWavesBase* InWaterWaves);
+
+#if WITH_EDITOR
+	void RegisterOnUpdateWavesData(bool bRegister);
+
+	void OnWavesDataUpdated(UWaterWavesBase* InWaterWaves, EPropertyChangeType::Type InChangeType);
+#endif // WITH_EDITOR
 
 	const TArray<TObjectPtr<UWaterBodyStaticMeshComponent>>& GetWaterBodyStaticMeshComponents() const { return WaterBodyStaticMeshComponents; }
 
@@ -295,6 +344,21 @@ protected:
 #endif // WITH_EDITORONLY_DATA
 
 #pragma endregion // Deprecated
+
+private:
+	/** Shape edits invalidate the old mask immediately; only editor worlds rebuild it. Runtime edits conservatively fall back to AABB culling. */
+	void UpdateOccupancy(bool bDeferRebuild);
+
+#if WITH_EDITOR
+	void RebuildOccupancy(const ITargetPlatform* TargetPlatform = nullptr);
+#endif // WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
+	mutable int32 CachedOccupancyDebugMip = -1;
+	mutable TArray64<uint8> OccupancyDebugPixels;
+#endif // WITH_EDITORONLY_DATA
+
+	FWaterInputHandle WaveInputHandle;
 };
 
 #undef UE_API

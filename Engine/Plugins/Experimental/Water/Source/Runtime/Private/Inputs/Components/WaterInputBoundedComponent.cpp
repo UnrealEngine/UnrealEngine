@@ -5,7 +5,6 @@
 #include "WaterBodyComponent.h"
 #include "WaterBodyManager.h"
 #include "WaterModule.h"
-#include "WaterSplineComponent.h"
 #include "WaterSubsystem.h"
 #include "Components/SplineComponent.h"
 #include "GameFramework/Actor.h"
@@ -17,23 +16,86 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WaterInputBoundedComponent)
 
-#if WITH_EDITOR
 void UWaterInputBoundedComponent::OnRegister()
 {
 	Super::OnRegister();
 
+#if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddUObject(this, &UWaterInputBoundedComponent::OnObjectPropertyChanged);
+#endif
+	RefreshBoundsObservers();
+}
+
+void UWaterInputBoundedComponent::RefreshBoundsObservers()
+{
+	if (AActor* Owner = GetOwner())
+	{
+		USplineComponent* Spline = Owner->FindComponentByClass<USplineComponent>();
+		if (Spline != ObservedSpline.Get())
+		{
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			if (USplineComponent* PreviousSpline = ObservedSpline.Get())
+			{
+				PreviousSpline->GetOnSplineChanged().RemoveAll(this);
+			}
+
+			ObservedSpline = Spline;
+			if (Spline)
+			{
+				Spline->GetOnSplineChanged().AddUObject(this, &UWaterInputBoundedComponent::OnBoundsChanged);
+			}
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		}
+
+		Owner->ForEachComponent<UPrimitiveComponent>(false, [this](UPrimitiveComponent* Component)
+		{
+			if (!ObservedBoundsComponents.Contains(Component))
+			{
+				Component->TransformUpdated.AddUObject(this, &UWaterInputBoundedComponent::OnBoundsTransformChanged);
+				ObservedBoundsComponents.Add(Component);
+			}
+		});
+	}
+}
+
+void UWaterInputBoundedComponent::UpdateWaterZone(bool bReassign)
+{
+	if (IsRegistered())
+	{
+		// Initial assignment runs after owner registration, when later-created bounds components are available too.
+		RefreshBoundsObservers();
+	}
+
+	Super::UpdateWaterZone(bReassign);
 }
 
 void UWaterInputBoundedComponent::OnUnregister()
 {
+#if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+#endif
+	if (USplineComponent* Spline = ObservedSpline.Get())
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		Spline->GetOnSplineChanged().RemoveAll(this);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	}
+
+	ObservedSpline.Reset();
+	for (const TWeakObjectPtr<UPrimitiveComponent>& Component : ObservedBoundsComponents)
+	{
+		if (Component.IsValid())
+		{
+			Component->TransformUpdated.RemoveAll(this);
+		}
+	}
+
+	ObservedBoundsComponents.Reset();
 
 	Super::OnUnregister();
 }
-#endif
 
-UE::Geometry::FOrientedBox3d UWaterInputBoundedComponent::GetWaterInputBounds() const
+UE::Geometry::FOrientedBox3d UWaterInputBoundedComponent::GetWaterInputFootprint() const
 {
 	if (!GetOwner())
 	{
@@ -83,6 +145,24 @@ UE::Geometry::FOrientedBox3d UWaterInputBoundedComponent::GetWaterInputBounds() 
 		return UE::Geometry::FOrientedBox3d(FVector::ZeroVector, FVector(-1.0));
 	}
 
+	return InputBounds;
+}
+
+FBox2D UWaterInputBoundedComponent::GetWaterInputZoneBounds() const
+{
+	const UE::Geometry::FOrientedBox3d Footprint = GetWaterInputFootprint();
+	if (!Footprint.IsValid())
+	{
+		return FBox2D(ForceInit);
+	}
+
+	const FBox InputBounds(Footprint);
+	return FBox2D(FVector2D(InputBounds.Min), FVector2D(InputBounds.Max));
+}
+
+UE::Geometry::FOrientedBox3d UWaterInputBoundedComponent::GetWaterInputBounds() const
+{
+	UE::Geometry::FOrientedBox3d InputBounds = GetWaterInputFootprint();
 	if (!InputBounds.IsValid())
 	{
 		return InputBounds;
@@ -95,17 +175,7 @@ UE::Geometry::FOrientedBox3d UWaterInputBoundedComponent::GetWaterInputBounds() 
 		bool bHasSurface = false;
 		Manager->ForEachWaterBodyComponent([&SurfaceZ, &bHasSurface](UWaterBodyComponent* Body)
 		{
-			FFloatInterval BodyZ(Body->GetConstantSurfaceZ(), Body->GetConstantSurfaceZ());
-			const EWaterBodyType BodyType = Body->GetWaterBodyType();
-			if (BodyType == EWaterBodyType::River || BodyType == EWaterBodyType::Transition)
-			{
-				if (const UWaterSplineComponent* Spline = Body->GetWaterSpline())
-				{
-					const FBox SplineBounds = Spline->CalcBounds(Spline->GetComponentTransform()).GetBox();
-					BodyZ = FFloatInterval(float(SplineBounds.Min.Z), float(SplineBounds.Max.Z));
-				}
-			}
-
+			const FFloatInterval BodyZ = Body->GetSurfaceZRange();
 			SurfaceZ = bHasSurface ? FFloatInterval(FMath::Min(SurfaceZ.Min, BodyZ.Min), FMath::Max(SurfaceZ.Max, BodyZ.Max)) : BodyZ;
 			bHasSurface = true;
 			return true;
@@ -166,14 +236,24 @@ void UWaterInputBoundedComponent::FillProxyBoundsData(FWaterInputProxy& InOutPro
 }
 
 #if WITH_EDITOR
+void UWaterInputBoundedComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	const FName Name = PropertyChangedEvent.GetPropertyName();
+	if (Name == GET_MEMBER_NAME_CHECKED(UWaterInputBoundedComponent, Radius) || Name == GET_MEMBER_NAME_CHECKED(UWaterInputBoundedComponent, BoundsMode))
+	{
+		UpdateWaterZone();
+	}
+}
+
 void UWaterInputBoundedComponent::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InEvent)
 {
-	// Note: the global OnObjectPropertyChanged is broad, but USplineComponent's targeted GetOnSplineChanged() is still experimental (UE_EXPERIMENTAL 5.7) - revisit once that API stabilizes.
-	if ((BoundsMode == EWaterInputBoundsMode::AreaFromSplineComponent || BoundsMode == EWaterInputBoundsMode::RibbonFromSplineComponent)
-		&& Cast<USplineComponent>(InObject)
-		&& GetOwner() && InObject == GetOwner()->FindComponentByClass<USplineComponent>())
+	// Actor bounds also depend on sibling primitive geometry edits, such as mesh replacement or box extents.
+	const UPrimitiveComponent* Component = Cast<UPrimitiveComponent>(InObject);
+	if (BoundsMode == EWaterInputBoundsMode::FromActorBounds && Component && Component->GetOwner() == GetOwner())
 	{
 		DirtyRenderState();
+		UpdateWaterZone();
 	}
 }
 #endif
@@ -183,6 +263,24 @@ void UWaterInputBoundedComponent::SetBoundsMode(EWaterInputBoundsMode InBoundsMo
 	if (BoundsMode != InBoundsMode)
 	{
 		BoundsMode = InBoundsMode;
+		UpdateWaterZone();
 		DirtyRenderState();
+	}
+}
+
+void UWaterInputBoundedComponent::OnBoundsChanged()
+{
+	if (GetOwner() && GetOwner()->HasActorRegisteredAllComponents())
+	{
+		UpdateWaterZone();
+		DirtyRenderState();
+	}
+}
+
+void UWaterInputBoundedComponent::OnBoundsTransformChanged(USceneComponent* Component, EUpdateTransformFlags Flags, ETeleportType Teleport)
+{
+	if (BoundsMode == EWaterInputBoundsMode::FromActorBounds || Component == ObservedSpline.Get())
+	{
+		OnBoundsChanged();
 	}
 }

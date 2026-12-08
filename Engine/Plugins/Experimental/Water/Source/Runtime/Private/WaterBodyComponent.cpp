@@ -454,6 +454,11 @@ void UWaterBodyComponent::UpdateWaterZones(bool bAllowChangesDuringCook /* = fal
 			}
 
 			OwningWaterZone = FoundZone;
+
+			if (UWaterInputsSubsystem* InputsSubsystem = World->GetSubsystem<UWaterInputsSubsystem>())
+			{
+				InputsSubsystem->DirtyRenderState();
+			}
 			
 			UpdateMaterialInstances();
 		}
@@ -584,6 +589,12 @@ void UWaterBodyComponent::GetSurfaceMinMaxZ(float& OutMinZ, float& OutMaxZ) cons
 	const float MaxWaveHeight = GetMaxWaveHeight();
 	OutMaxZ = SurfaceZ + MaxWaveHeight;
 	OutMinZ = SurfaceZ - MaxWaveHeight;
+}
+
+FFloatInterval UWaterBodyComponent::GetSurfaceZRange() const
+{
+	const float Z = GetConstantSurfaceZ();
+	return FFloatInterval(Z, Z);
 }
 
 EWaterBodyQueryFlags UWaterBodyComponent::CheckAndAjustQueryFlags(EWaterBodyQueryFlags InQueryFlags) const
@@ -1711,6 +1722,15 @@ void UWaterBodyComponent::OnWaterBodyChanged(const FOnWaterBodyChangedParams& In
 	{
 		UpdateAll(InParams);
 
+		if (InParams.bShapeOrPositionChanged)
+		{
+			if (AWaterBody* Body = GetWaterBodyActor())
+			{
+				// Rebuild after the render-data update has finalized the body's footprint.
+				Body->UpdateOccupancy(/*bDeferRebuild=*/true);
+			}
+		}
+
 		// Some of the spline parameters need to be transferred to the underwater post process MID, if any : 
 		if (InParams.bShapeOrPositionChanged)
 		{
@@ -2260,6 +2280,15 @@ void UWaterBodyComponent::UpdateWaterBodyRenderData()
 				OnWaterBodyRenderDataUpdated();
 			}
 		}
+	}
+
+	// Direct geometry setters also reach this path. Keep occupancy current even in a headless editor.
+	// TODO: Restrict occupancy rebuilds to footprint changes; wave-weight updates currently reach this path too.
+	// Preserve interactive spline-metadata change events so dragging respects the editor's rebuild setting.
+	// The geometry hash skips texture creation only after regenerating the mesh.
+	if (AWaterBody* Body = GetWaterBodyActor())
+	{
+		Body->UpdateOccupancy(/*bDeferRebuild=*/false);
 	}
 }
 
