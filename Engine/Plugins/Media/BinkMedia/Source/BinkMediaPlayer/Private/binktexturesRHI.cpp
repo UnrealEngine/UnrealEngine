@@ -67,7 +67,7 @@ BINKMEDIAPLAYER_API FBinkTextures* FBinkTextures::CreateCPU(HBINK bink, void* us
 	const U32 LumaSize   = textures->YABufferWidth * textures->YABufferHeight;
 	const U32 ChromaSize = textures->ChBufferWidth  * textures->ChBufferHeight;
 
-	for (int i = 0; i < BINKMAXFRAMEBUFFERS; ++i)
+	for (int i = 0; i < BINKMAXTEXTUREBUFFERS; ++i)
 	{
 		textures->Luma[i]  = (U8*)FMemory::Malloc(LumaSize);
 		textures->cR[i]    = (U8*)FMemory::Malloc(ChromaSize);
@@ -90,8 +90,8 @@ BINKMEDIAPLAYER_API FBinkTextures* FBinkTextures::CreateCPU(HBINK bink, void* us
 		if (textures->HDR[i])   FMemory::Memset(textures->HDR[i],     0, LumaSize);
 	}
 
-	U8* AlphaPtrs[BINKMAXFRAMEBUFFERS] = { textures->Alpha[0], textures->Alpha[1] };
-	U8* HDRPtrs[BINKMAXFRAMEBUFFERS]   = { textures->HDR[0],   textures->HDR[1]   };
+	U8* AlphaPtrs[BINKMAXTEXTUREBUFFERS] = { textures->Alpha[0], textures->Alpha[1] };
+	U8* HDRPtrs[BINKMAXTEXTUREBUFFERS]   = { textures->HDR[0],   textures->HDR[1]   };
 
 	BinkHLRegisterTextureBuffers(bink,
 		textures->Luma,
@@ -133,7 +133,7 @@ void FBinkTextures::EnsureGpuTextures()
 		FRHITextureCreateDesc::Create2D(TEXT("BINK"), GetChromaPictureWidth(), GetChromaPictureHeight(), Format)
 		.SetFlags(TexFlags);
 
-	for (int i = 0; i < BINKMAXFRAMEBUFFERS; ++i)
+	for (int i = 0; i < BINKMAXTEXTUREBUFFERS; ++i)
 	{
 		Ytexture[i]  = RHICmdList.CreateTexture(YADesc);
 		cRtexture[i] = RHICmdList.CreateTexture(ChDesc);
@@ -155,7 +155,7 @@ BINKMEDIAPLAYER_API void FBinkTextures::Destroy()
 	// the GPU textures are gone and won't try to draw with them.
 	bGpuTexturesCreated = 0;
 
-	for (int i = 0; i < BINKMAXFRAMEBUFFERS; ++i)
+	for (int i = 0; i < BINKMAXTEXTUREBUFFERS; ++i)
 	{
 		if (Ytexture[i].IsValid())  Ytexture[i].SafeRelease();
 		if (cRtexture[i].IsValid()) cRtexture[i].SafeRelease();
@@ -195,9 +195,9 @@ BINKMEDIAPLAYER_API void FBinkTextures::Draw()
 		return;
 	}
 	int Idx = (int)Info.TextureDrawIndex;
-	if (Idx < 0 || Idx >= BINKMAXFRAMEBUFFERS)
+	if (Idx < 0 || Idx >= BINKMAXTEXTUREBUFFERS)
 	{
-		UE_LOGF(LogBink, Error, "FBinkTextures::Draw: TextureDrawIndex %d out of range [0, %d)", Idx, BINKMAXFRAMEBUFFERS);
+		UE_LOGF(LogBink, Error, "FBinkTextures::Draw: TextureDrawIndex %d out of range [0, %d)", Idx, BINKMAXTEXTUREBUFFERS);
 		return;
 	}
 
