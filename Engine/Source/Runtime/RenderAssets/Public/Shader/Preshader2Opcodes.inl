@@ -83,3 +83,8 @@ PRESHADER2_OP(PackBool)			// Opcode(1), PackedBitOffset(2), SourceOffset(2), Dim
 // NOTE:  Clamp op is not implemented, caller should generate Min+Max.  Challenge of implementing Clamp as a single op is that there are many
 // permutations of register and constant input arguments that need to be dealt with, so it's easier to split in two.  It should be plenty
 // efficient with reuse of previous op's result, taking only one extra byte in storage, and one extra op.  Clamp is 0.01% of ops.
+
+// Variants of Reciprocal, Divide and Fmod that leave near-zero float divisors unclamped.  Integer zero divisors are still replaced by 1.
+PRESHADER2_UNARY_OP(ReciprocalUnclamped, false)
+PRESHADER2_BINARY_OP_NONCOMM(DivideUnclamped, true)
+PRESHADER2_BINARY_OP_NONCOMM(FmodUnclamped, true)

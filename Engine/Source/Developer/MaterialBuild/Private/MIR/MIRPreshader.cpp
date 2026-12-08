@@ -160,6 +160,23 @@ static bool IsPredicateOperator(MIR::EOperator Op)
 	}
 }
 
+// The opcode evaluating the operator, with divisions picking the variant that matches its divisor clamping.
+static EPreshader2Opcode GetOperatorOpcode(const MIR::FOperator* Operator)
+{
+	const EPreshader2Opcode Opcode = MIR::ToPreshader2Opcode(Operator->Op);
+	if (Operator->HasFlags(MIR::EValueFlags::ClampDivisor))
+	{
+		return Opcode;
+	}
+	switch (Opcode)
+	{
+		case EPreshader2Opcode::Reciprocal: return EPreshader2Opcode::ReciprocalUnclamped;
+		case EPreshader2Opcode::Divide: return EPreshader2Opcode::DivideUnclamped;
+		case EPreshader2Opcode::Fmod: return EPreshader2Opcode::FmodUnclamped;
+		default: return Opcode;
+	}
+}
+
 void FPreshaderEmitter::AddValueUse(const MIR::FValue* Source, const MIR::FValue* Dest)
 {
 	// If source isn't a preshader (meaning its a constant), we don't care about uses.  Also ignore nullptr
@@ -629,7 +646,7 @@ void FPreshaderEmitter::EmitValue(MIR::FValue* Value)
 			PrimitiveType = *Operator->AArg->Type.AsPrimitive();
 		}
 
-		EPreshader2Opcode Opcode = ToPreshader2Opcode(Operator->Op);
+		EPreshader2Opcode Opcode = GetOperatorOpcode(Operator);
 		check(Opcode != EPreshader2Opcode::Invalid);
 
 		if (MIR::IsUnaryOperator(Operator->Op))

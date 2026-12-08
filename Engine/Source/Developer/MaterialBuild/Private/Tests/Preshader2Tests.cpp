@@ -136,7 +136,8 @@ static void UnitTestUnaryOp(EPreshader2Opcode Op, FUnitTestValue& Input, FUnitTe
 static void UnitTestBinaryOp(EPreshader2Opcode Op, FUnitTestValue& InputA, FUnitTestValue& InputB, bool bScalarA, bool bScalarB, FUnitTestValue& ExpectedOutput)
 {
 	FUnitTestContext Context(Op);
-	int32 TypesToTest = Op < EPreshader2Opcode::BinaryNoInt ? 3 : 2;
+	const bool bSupportsInteger = Op < EPreshader2Opcode::BinaryNoInt || (Op >= EPreshader2Opcode::BinaryUnclampedFirst && Op <= EPreshader2Opcode::BinaryUnclampedLast);
+	int32 TypesToTest = bSupportsInteger ? 3 : 2;
 
 	for (int32 Dimension = 1; Dimension <= 4; ++Dimension)
 	{
@@ -1325,6 +1326,8 @@ void UnitTest()
 	UNIT_TEST_UNARY_NOINT(0.5, 1.0, 1.5, 2.0, Logarithm2, FMath::Log2);
 	UNIT_TEST_UNARY_NOINT(-0.125, 0.125, -0.875, 0.875, Reciprocal, FOpReciprocal::Call);
 	UNIT_TEST_UNARY_NOINT(-0.000000000000001f, 0.0f, 0.000000000000001f, 2.0f, Reciprocal, FOpReciprocal::Call);
+	UNIT_TEST_UNARY_NOINT(-0.125, 0.125, -0.875, 0.875, ReciprocalUnclamped, FOpReciprocalUnclamped::Call);
+	UNIT_TEST_UNARY_NOINT(-0.000000000000001f, 0.0f, 0.000000000000001f, 2.0f, ReciprocalUnclamped, FOpReciprocalUnclamped::Call);
 	UNIT_TEST_UNARY_NOINT(-0.125, 0.125, -0.875, 0.875, Round, FMath::RoundToFloat);
 	UNIT_TEST_UNARY_NOINT(0.75, 1.25, 0.75, 1.25, Round, FMath::RoundToFloat);
 	UNIT_TEST_UNARY_NOINT(1, 2, 3, 4, Sin, FMath::Sin);
@@ -1336,6 +1339,9 @@ void UnitTest()
 	UNIT_TEST_BINARY(2, 3, 40, 50, 60, 70, 8, 9, Add, FOpAdd::Call);
 	UNIT_TEST_BINARY(2, 3, 40, 50, 60, 70, 8, 9, Divide, FOpDivide::Call);
 	UNIT_TEST_BINARY(2, 3, 40, 50, 60, 70, 8, 9, Fmod, FOpFmod::Call);
+	UNIT_TEST_BINARY(2, 3, 40, 50, 60, 70, 8, 9, DivideUnclamped, FOpDivideUnclamped::Call);
+	UNIT_TEST_BINARY(2, 3, 40, 50, 0, 70, 8, 9, DivideUnclamped, FOpDivideUnclamped::Call);
+	UNIT_TEST_BINARY(2, 3, 40, 50, 60, 70, 8, 9, FmodUnclamped, FOpFmodUnclamped::Call);
 	UNIT_TEST_BINARY(2, 3, 40, 50, 60, 70, 8, 9, Max, FMath::Max);
 	UNIT_TEST_BINARY(2, 3, 40, 50, 60, 70, 8, 9, Min, FMath::Min);
 	UNIT_TEST_BINARY(2, 3, 40, 50, 60, 70, 8, 9, Multiply, FOpMultiply::Call);

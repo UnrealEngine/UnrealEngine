@@ -28,6 +28,14 @@ static FAutoConsoleVariableRef CVarAllowPreshaderOperators(
 	TEXT("Chicken switch to disable preshader operator support, in case of stability issues."),
 	ECVF_Default);
 
+static bool GClampNearZeroDivisors = true;
+static FAutoConsoleVariableRef CVarClampNearZeroDivisors(
+	TEXT("r.Material.Translator.ClampNearZeroDivisors"),
+	GClampNearZeroDivisors,
+	TEXT("Whether the Standard profile clamps near-zero float divisors to UE_DELTA when divisions, fmods and reciprocals are evaluated on the CPU\n")
+	TEXT("(constant folding and preshaders). The Compatibility profile always clamps. It is part of the shader map key."),
+	ECVF_Default);
+
 namespace MIR
 {
 
@@ -1853,9 +1861,16 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 				}
 			case BO_ATan2: return FGenericPlatformMath::Atan2(A, B);
 			case BO_ATan2Fast: return FGenericPlatformMath::Atan2(A, B);
-			case BO_Fmod: return FGenericPlatformMath::Fmod(A, B);
-			// truncated division (A-B*(trunc(A/B))) where the result takes on the sign of operand 1 the dividend
-			case BO_Modulo: return A - B * FGenericPlatformMath::TruncToFloat(A / B);
+			case BO_Fmod:
+			case BO_Modulo:
+				if constexpr (std::is_same<T, float>::value)
+				{
+					return fmodf(A, B);
+				}
+				else
+				{
+					return fmod(A, B);
+				}
 			case BO_Pow: return FGenericPlatformMath::Pow(A, B);
 			case TO_Lerp: return FMath::Lerp<T>(A, B, C);
 			case TO_Smoothstep: return FMath::SmoothStep<T>(A, B, C);
@@ -2249,6 +2264,33 @@ static bool IsComparisonOperator(EOperator Op)
 	}
 }
 
+// Whether the operator divides by its last argument.
+static bool IsDivisionOperator(EOperator Op)
+{
+	return Op == BO_Divide || Op == BO_Modulo || Op == BO_Fmod || Op == UO_Reciprocal;
+}
+
+// Whether the CPU-side evaluation of the operator clamps near-zero float divisors (see EValueFlags::ClampDivisor).
+static bool ClampsDivisor(const FEmitter& Emitter, EOperator Op)
+{
+	return IsDivisionOperator(Op) && (Emitter.IsCompatibilityMode() || GClampNearZeroDivisors);
+}
+
+// Keeps divisors at least UE_DELTA away from zero, like the clamping preshader opcodes. NaN is left as is, as they do, and an
+// integer zero becomes 1.
+template <typename T>
+static T SafeDivisor(T Number)
+{
+	if constexpr (std::is_integral_v<T>)
+	{
+		return Number != 0 ? Number : 1;
+	}
+	else
+	{
+		return FMath::Abs(Number) < T(UE_DELTA) ? (Number < 0 ? -T(UE_DELTA) : T(UE_DELTA)) : Number;
+	}
+}
+
 // Tries to fold (statically evaluate) the operator, assuming that the arguments are all scalar.
 // It returns either the result of the operator or null if it could not be folded.
 static FValueRef TryFoldOperatorScalar(FEmitter& Emitter, EOperator Op, FValueRef A, FValueRef B, FValueRef C, FType ResultType)
@@ -2275,6 +2317,11 @@ static FValueRef TryFoldOperatorScalar(FEmitter& Emitter, EOperator Op, FValueRe
 	{
 		return {};
 	}
+
+	// Fold divisions like the preshader evaluates them. Standard profile validation rejects zero divisors.
+	const bool bClampDivisor = ClampsDivisor(Emitter, Op);
+	const bool bClampA = bClampDivisor && Op == UO_Reciprocal;
+	const bool bClampB = bClampDivisor && Op != UO_Reciprocal;
 
 	// Call the appropriate helper function depending on what type of operator this is
 	if (Op == UO_Not)
@@ -2333,19 +2380,24 @@ static FValueRef TryFoldOperatorScalar(FEmitter& Emitter, EOperator Op, FValueRe
 
 			case EScalarKind::Integer:
 			{
-				TInteger Result = FoldScalarOperator<TInteger>(Emitter, Op, AConstant->Integer, BConstant ? BConstant->Integer : 0, CConstant ? CConstant->Integer : 0);
+				const TInteger BInteger = BConstant ? BConstant->Integer : 0;
+				TInteger Result = FoldScalarOperator<TInteger>(Emitter, Op, AConstant->Integer, bClampB ? SafeDivisor(BInteger) : BInteger, CConstant ? CConstant->Integer : 0);
 				return Emitter.ConstantInt(Result);
 			}
 
 			case EScalarKind::Float:
 			{
-				TFloat Result = FoldScalarOperator<TFloat>(Emitter, Op, AConstant->Float, BConstant ? BConstant->Float : 0, CConstant ? CConstant->Float : 0);
+				const TFloat AFloat = AConstant->Float;
+				const TFloat BFloat = BConstant ? BConstant->Float : 0;
+				TFloat Result = FoldScalarOperator<TFloat>(Emitter, Op, bClampA ? SafeDivisor(AFloat) : AFloat, bClampB ? SafeDivisor(BFloat) : BFloat, CConstant ? CConstant->Float : 0);
 				return Emitter.ConstantFloat(Result);
 			}
 
 			case EScalarKind::Double:
 			{
-				TDouble Result = FoldScalarOperator<TDouble>(Emitter, Op, AConstant->Double, BConstant ? BConstant->Double : 0, CConstant ? CConstant->Double : 0);
+				const TDouble ADouble = AConstant->Double;
+				const TDouble BDouble = BConstant ? BConstant->Double : 0;
+				TDouble Result = FoldScalarOperator<TDouble>(Emitter, Op, bClampA ? SafeDivisor(ADouble) : ADouble, bClampB ? SafeDivisor(BDouble) : BDouble, CConstant ? CConstant->Double : 0);
 				return Emitter.ConstantDouble(Result);
 			}
 
@@ -2376,6 +2428,7 @@ enum EOperatorParameterFlags
 	OPF_CastToCommonScalarKind = 1 << 14,                       // Casts the argument to have the scalar kind in common with other arguments
 	OPF_CastToCommonType = 1 << 15,                             // Cast the argument to the common arguments type
 	OPF_CheckNoZeroPadding = 1 << 16,                          // Reject zero-padding of non-scalar arguments when casting to the common type.
+	OPF_CheckIsNonZeroDivisor = 1 << 17,                        // Check that no component of the argument is a constant zero, after casting
 	OPF_CastToCommonArithmeticType = OPF_CheckIsArithmetic | OPF_CastToCommonType,
 	OPF_CastToCommonArithmeticTypeAllowDouble = OPF_CheckIsArithmetic | OPF_CastToCommonType | OPF_AllowDouble,
 	OPF_CastToCommonFloatType = OPF_CastToAnyFloat | OPF_CastToCommonType,
@@ -2436,7 +2489,6 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		const FOperatorSignature UnaryFloatToBoolean = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat }, OR_BooleanWithFirstArgumentDimensions };
 		const FOperatorSignature BinaryArithmetic = { { OPF_CastToCommonArithmeticType, OPF_CastToCommonArithmeticType }, OR_FirstArgumentType };
 		const FOperatorSignature BinaryArithmeticAllowDouble = { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble }, OR_FirstArgumentTypeAllowDouble, OU_True };
-		const FOperatorSignature BinaryArithmeticAllowDoubleCastFirstOnly = { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CheckIsArithmetic | OPF_AllowDouble }, OR_FirstArgumentTypeAllowDouble, OU_True };
 		const FOperatorSignature BinaryArithmeticLWCDemote = { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble }, OR_FirstArgumentType };
 		const FOperatorSignature BinaryInteger = { { OPF_CheckIsInteger | OPF_CastToCommonArithmeticType, OPF_CheckIsInteger | OPF_CastToCommonArithmeticType }, OR_FirstArgumentType };
 		const FOperatorSignature BinaryFloat = { { OPF_CastToCommonFloatType, OPF_CastToCommonFloatType }, OR_FirstArgumentType };
@@ -2478,7 +2530,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[UO_Logarithm2] 				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
 		S[UO_LWCTile]					= { };		// UNUSED
 		S[UO_Normalize]					= UnaryFloatLWCDemote;
-		S[UO_Reciprocal]				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
+		S[UO_Reciprocal]				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroDivisor | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
 		S[UO_Round] 					= UnaryFloatOrDouble;
 		S[UO_Rsqrt]						= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType };
 		S[UO_Saturate]					= UnaryFloatLWCDemote;
@@ -2504,9 +2556,9 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[BO_Subtract] 					= BinaryArithmeticAllowDouble;
 		S[BO_Multiply] 					= BinaryArithmeticAllowDouble;
 		S[BO_MatrixMultiply]			= { { OPF_CheckIsArithmetic | OPF_CastToCommonScalarKind, OPF_CheckIsArithmetic | OPF_CastToCommonScalarKind }, OR_MatrixMultiplyResult };
-		S[BO_DivideFast]				= BinaryArithmeticAllowDoubleCastFirstOnly;
-		S[BO_Divide] 					= BinaryArithmeticAllowDouble;
-		S[BO_Modulo] 					= BinaryArithmetic;
+		S[BO_DivideFast]				= { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CheckIsArithmetic | OPF_AllowDouble | OPF_CheckIsNonZeroDivisor }, OR_FirstArgumentTypeAllowDouble, OU_True };
+		S[BO_Divide] 					= { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble | OPF_CheckIsNonZeroDivisor }, OR_FirstArgumentTypeAllowDouble, OU_True };
+		S[BO_Modulo] 					= { { OPF_CastToCommonArithmeticType, OPF_CastToCommonArithmeticType | OPF_CheckIsNonZeroDivisor }, OR_FirstArgumentType };
 		S[BO_BitwiseAnd]				= BinaryInteger;
 		S[BO_BitwiseOr]					= BinaryInteger;
 		S[BO_BitwiseXor]				= BinaryInteger;
@@ -2519,7 +2571,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[BO_Cross] 					= { { OPF_CheckIsArithmetic | OPF_CheckIsVector3, OPF_CastToFirstArgumentType }, OR_FirstArgumentType, OU_True };
 		S[BO_Distance]					= { { OPF_CastToCommonFloatType | OPF_AllowDouble, OPF_CastToCommonFloatType | OPF_AllowDouble }, OR_FirstArgumentTypeToScalarLWC };
 		S[BO_Dot] 						= { { OPF_CheckIsArithmetic | OPF_CheckIsNotMatrix | OPF_AllowDouble, OPF_CastToFirstArgumentType | OPF_AllowDouble }, OR_FirstArgumentTypeToScalarLWC, OU_True };
-		S[BO_Fmod] 						= { { OPF_CastToCommonFloatType | OPF_AllowDouble, OPF_CastToCommonFloatType }, OR_FirstArgumentType, OU_True };		// First input can be LWC, but second and output are always demoted
+		S[BO_Fmod] 						= { { OPF_CastToCommonFloatType | OPF_AllowDouble, OPF_CastToCommonFloatType | OPF_CheckIsNonZeroDivisor }, OR_FirstArgumentType, OU_True };		// First input can be LWC, but second and output are always demoted
 
 		S[BO_Max] 						= BinaryArithmeticAllowDouble;
 		S[BO_Min] 						= BinaryArithmeticAllowDouble;
@@ -2546,6 +2598,16 @@ enum EOperatorValidationFlags
 };
 
 ENUM_CLASS_FLAGS(EOperatorValidationFlags);
+
+// Whether Value is a constant zero, or a composite with a constant zero component.
+static bool HasExactlyZeroConstantComponent(const FValue* Value)
+{
+	if (const FComposite* Composite = As<FComposite>(Value))
+	{
+		return Algo::AnyOf(Composite->GetComponents(), [](const FValue* Component) { return Component->AreAllExactlyZero(); });
+	}
+	return Value->AreAllExactlyZero();
+}
 
 // Validates that the types of the arguments are valid for specified operator.
 // If valid, it returns the type of the result. Otherwise if it is not valid, it returns nullptr.
@@ -2823,6 +2885,20 @@ static FValueRef ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator O
 		return Emitter.Check(Arguments[0], Arguments[1], Arguments[2]);
 	}
 
+	// Checked after the casts, which can zero-pad the divisor. The Compatibility profile clamps zero divisors instead, like near-zero ones.
+	if (ValidationFlags & OVF_ValidateConstantValues)
+	{
+		for (int32 i = 0; Arguments[i]; ++i)
+		{
+			if ((Signature->ParameterFlags[i] & OPF_CheckIsNonZeroDivisor) && HasExactlyZeroConstantComponent(Arguments[i]))
+			{
+				Arguments[i] = Emitter.Errorf(Arguments[i], TEXT("Division by zero."));
+				WriteBackArguments();
+				return Arguments[i];
+			}
+		}
+	}
+
 	// Arguments might have changed, update the references.
 	A = Arguments[0];
 	B = Arguments[1];
@@ -2968,6 +3044,14 @@ static void MarkUniformIfSupportedPreshaderOperator(FOperator& Proto)
 		(Proto.CArg && Proto.CArg->HasFlags(EValueFlags::NonLegacyUniform)))
 	{
 		Proto.SetFlags(EValueFlags::NonLegacyUniform);
+	}
+}
+
+static void MarkClampDivisorIfNeeded(const FEmitter& Emitter, FOperator& Proto)
+{
+	if (ClampsDivisor(Emitter, Proto.Op))
+	{
+		Proto.SetFlags(EValueFlags::ClampDivisor);
 	}
 }
 
@@ -3130,6 +3214,7 @@ static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FVa
 				Proto.CArg = C ? Emitter.Subscript(C, i).Value : nullptr;
 
 				MarkUniformIfSupportedPreshaderOperator(Proto);
+				MarkClampDivisorIfNeeded(Emitter, Proto);
 
 				ResultComponents[i] = EmitPrototype(Emitter, Proto);
 			}
@@ -3546,6 +3631,7 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 		Proto.CArg = C;
 
 		MarkUniformIfSupportedPreshaderOperator(Proto);
+		MarkClampDivisorIfNeeded(*this, Proto);
 
 		Result = EmitPrototype(*this, Proto);
 	}

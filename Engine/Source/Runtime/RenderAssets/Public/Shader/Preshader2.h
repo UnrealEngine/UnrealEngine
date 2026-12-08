@@ -83,6 +83,11 @@ enum class EPreshader2Opcode : uint8
 	// Comparisons, three variations each.  Inputs may be float, double, or integer, the result is always an integer predicate.
 	CompareFirst = LessThan,
 	CompareLast = NotEqual,
+
+	// Unclamped division variants, appended after the other ops so existing opcode values stay valid.  Same variations as their groups.
+	UnaryUnclamped = ReciprocalUnclamped,	// Unary, no integer support
+	BinaryUnclampedFirst = DivideUnclamped,	// Non-commutative binary, integer support
+	BinaryUnclampedLast = FmodUnclamped,
 };
 
 #undef PRESHADER2_UNARY_OP

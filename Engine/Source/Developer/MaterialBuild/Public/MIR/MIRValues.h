@@ -75,6 +75,10 @@ enum class EValueFlags : uint16
 	// uniform expressions.  Propagated alongside Uniform, so Compatibility rules mirroring legacy uniform behavior can
 	// tell these values apart without walking the graph.
 	NonLegacyUniform = 1 << 12,
+
+	// Set on Divide, Modulo, Fmod and Reciprocal operators whose CPU-side evaluation (folding and preshader) clamps near-zero float
+	// divisors to UE_DELTA.  Always set in the Compatibility profile, in Standard per r.Material.Translator.ClampNearZeroDivisors.
+	ClampDivisor = 1 << 13,
 };
 
 ENUM_CLASS_FLAGS(EValueFlags);

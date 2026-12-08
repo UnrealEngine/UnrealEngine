@@ -238,17 +238,17 @@ static bool IsCheckablePrimitive(const MIR::FType& Type)
 	return Primitive.IsSet() && !Primitive->IsMatrix() && Primitive->ScalarKind != MIR::EScalarKind::Double && Primitive->NumComponents() <= 4;
 }
 
-// Matches the preshader's clamping of near zero divisors.
-static float SafeDivisor(float Number)
+// Matches the preshader's clamping of near zero divisors, for operators flagged with EValueFlags::ClampDivisor.
+static float SafeDivisor(float Number, bool bClamp)
 {
-	if (FMath::Abs(Number) < UE_DELTA)
+	if (bClamp && FMath::Abs(Number) < UE_DELTA)
 	{
 		return Number < 0.0f ? -UE_DELTA : UE_DELTA;
 	}
 	return Number;
 }
 
-static TOptional<float> EvaluateUnaryFloat(MIR::EOperator Op, float A)
+static TOptional<float> EvaluateUnaryFloat(MIR::EOperator Op, float A, bool bClampDivisor)
 {
 	static const float LogToLog10 = 1.0f / FMath::Loge(10.0f);
 	switch (Op)
@@ -270,7 +270,7 @@ static TOptional<float> EvaluateUnaryFloat(MIR::EOperator Op, float A)
 		case MIR::UO_Logarithm2:	return FMath::Log2(A);
 		case MIR::UO_Logarithm10:	return FMath::Loge(A) * LogToLog10;
 		case MIR::UO_Negate:		return -A;
-		case MIR::UO_Reciprocal:	return 1.0f / SafeDivisor(A);
+		case MIR::UO_Reciprocal:	return 1.0f / SafeDivisor(A, bClampDivisor);
 		case MIR::UO_Round:			return FMath::RoundToFloat(A);
 		case MIR::UO_Saturate:		return FMath::Clamp(A, 0.0f, 1.0f);
 		case MIR::UO_Sign:			return FMath::Sign(A);
@@ -282,18 +282,18 @@ static TOptional<float> EvaluateUnaryFloat(MIR::EOperator Op, float A)
 	}
 }
 
-static TOptional<float> EvaluateBinaryFloat(MIR::EOperator Op, float A, float B)
+static TOptional<float> EvaluateBinaryFloat(MIR::EOperator Op, float A, float B, bool bClampDivisor)
 {
 	switch (Op)
 	{
 		case MIR::BO_Add:			return A + B;
 		case MIR::BO_Subtract:		return A - B;
 		case MIR::BO_Multiply:		return A * B;
-		case MIR::BO_Divide:		return A / SafeDivisor(B);
+		case MIR::BO_Divide:		return A / SafeDivisor(B, bClampDivisor);
 		case MIR::BO_Min:			return FMath::Min(A, B);
 		case MIR::BO_Max:			return FMath::Max(A, B);
 		case MIR::BO_Fmod:
-		case MIR::BO_Modulo:		return FMath::Fmod(A, SafeDivisor(B));
+		case MIR::BO_Modulo:		return fmodf(A, SafeDivisor(B, bClampDivisor));
 		case MIR::BO_ATan2:
 		case MIR::BO_ATan2Fast:		return FMath::Atan2(A, B);
 		default:					return {};
@@ -501,11 +501,12 @@ private:
 		{
 			return {};
 		}
+		const bool bClampDivisor = Operator->HasFlags(MIR::EValueFlags::ClampDivisor);
 		for (int32 Index = 0; Index < Result.NumComponents; Index++)
 		{
 			TOptional<float> Component = Arity == 1
-				? EvaluateUnaryFloat(Operator->Op, (float)A.Get(Index))
-				: EvaluateBinaryFloat(Operator->Op, (float)A.Get(Index), (float)Args[1]->Get(Index));
+				? EvaluateUnaryFloat(Operator->Op, (float)A.Get(Index), bClampDivisor)
+				: EvaluateBinaryFloat(Operator->Op, (float)A.Get(Index), (float)Args[1]->Get(Index), bClampDivisor);
 			if (!Component)
 			{
 				return {};

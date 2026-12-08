@@ -6,15 +6,19 @@
 
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialExpressionAppendVector.h"
 #include "Materials/MaterialExpressionClip.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionUtils.h"
+#include "MIR/MIREmitter.h"
 #include "MIR/MIRValues.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/Translation/MaterialEmitter.h"
+#include "Misc/ScopeExit.h"
 
 // How the errors of a translation are attributed to the expressions and inputs they come from. The material editor
 // prefixes them with "(Node <Class>)" and shows them on that expression.
@@ -165,6 +169,90 @@ bool FMaterialTranslationOwnSamplerTypeErrorTest::RunTest(const FString& Paramet
 				NumTextureUniforms += Value->IsA(MIR::VK_TextureUniformRef) ? 1 : 0;
 			}
 			UTEST_EQUAL(*FString::Printf(TEXT("%s: the two expressions share the uniform of the texture"), Case.Name), NumTextureUniforms, 1);
+		}
+	}
+
+	return true;
+}
+
+// Dividing by a constant zero is an error in the Standard profile. The Compatibility profile clamps zero and near-zero divisors to
+// UE_DELTA, and the Standard profile near-zero ones per r.Material.Translator.ClampNearZeroDivisors, folding like the preshader.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialTranslationDivisorTest,
+	"System.Engine.Materials.Translation.Errors.Divisor",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialTranslationDivisorTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialTranslationErrorTests;
+	using FEmit = TFunction<MIR::FValueRef(FMaterialEmitter&)>;
+	constexpr EMaterialTranslatorProfile Standard = EMaterialTranslatorProfile::Standard;
+	constexpr EMaterialTranslatorProfile Compatibility = EMaterialTranslatorProfile::Compatibility;
+
+	// Translates a material outputting the value Emit returns, setting OutFolded to it if it is a float constant.
+	const auto Translate = [](FTranslation& Translation, EMaterialTranslatorProfile Profile, const FEmit& Emit, float* OutFolded = nullptr)
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
+		AddTestOutput(*Material, [&Emit, OutFolded](FMaterialEmitter& Em)
+		{
+			const MIR::FValueRef Value = Emit(Em);
+			if (const MIR::FConstant* Constant = OutFolded ? MIR::As<MIR::FConstant>(Value.Value) : nullptr)
+			{
+				*OutFolded = Constant->Float;
+			}
+			Em.SetCustomOutputs(TEXTVIEW("Divisor"), MakeArrayView(&Value, 1), EMaterialOutputFrequency::PerPixel);
+		});
+		return Translation.Translate(*Material);
+	};
+
+	const TPair<FEmit, const TCHAR*> ErrorCases[] = {
+		{ [](FMaterialEmitter& Em) { return Em.Fmod(Em.ConstantFloat(1.5f), Em.ConstantFloat(0.0f)); }, TEXT("Division by zero.") },
+		{ [](FMaterialEmitter& Em) { return Em.Divide(Em.ConstantFloat2(FVector2f(1.0f, 2.0f)), Em.ConstantFloat2(FVector2f(1.0f, 0.0f))); }, TEXT("Division by zero.") },
+		{ [](FMaterialEmitter& Em) { return Em.Divide(Em.ConstantFloat3(FVector3f(1.0f)), Em.ConstantFloat2(FVector2f(2.0f, 3.0f))); }, TEXT("Division by zero.") },
+	};
+	for (const TPair<FEmit, const TCHAR*>& Case : ErrorCases)
+	{
+		FTranslation Translation;
+		UTEST_FALSE(TEXT("The translation fails"), Translate(Translation, Standard, Case.Key));
+		UTEST_TRUE(*FString::Printf(TEXT("The error is \"%s\" (%s)"), Case.Value, *FString::Join(Translation.Errors, TEXT(" | "))),
+			Translation.Errors.ContainsByPredicate([&Case](const FString& Error) { return Error.Contains(Case.Value); }));
+	}
+
+	FTranslation CompatibilityTranslation;
+	float CompatibilityFolded = 0.0f;
+	UTEST_TRUE(TEXT("Compatibility translates a zero divisor"), Translate(CompatibilityTranslation, Compatibility, ErrorCases[0].Key, &CompatibilityFolded));
+	UTEST_EQUAL_TOLERANCE(TEXT("Compatibility folds a zero divisor clamped"), CompatibilityFolded, fmodf(1.5f, UE_DELTA), 0.0f);
+
+	// Set at the highest priority so nothing set earlier overrides it, then restored with its original priority.
+	IConsoleVariable* ClampNearZeroDivisors = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Material.Translator.ClampNearZeroDivisors"));
+	UTEST_NOT_NULL(TEXT("r.Material.Translator.ClampNearZeroDivisors exists"), ClampNearZeroDivisors);
+	const bool bPreviousValue = ClampNearZeroDivisors->GetBool();
+	const EConsoleVariableFlags PreviousFlags = ClampNearZeroDivisors->GetFlags();
+	ON_SCOPE_EXIT
+	{
+		ClampNearZeroDivisors->Set(bPreviousValue, ECVF_SetByConsole);
+		ClampNearZeroDivisors->SetFlags(PreviousFlags);
+	};
+
+	struct FConfig
+	{
+		EMaterialTranslatorProfile Profile;
+		bool bClamp;
+		float Divisor;
+	};
+	for (const FConfig& Config : { FConfig{ Compatibility, false, UE_DELTA }, FConfig{ Standard, true, UE_DELTA }, FConfig{ Standard, false, 1e-7f } })
+	{
+		ClampNearZeroDivisors->Set(Config.bClamp, ECVF_SetByConsole);
+		const float Divisor = Config.Divisor;
+		const TPair<FEmit, float> FoldCases[] = {
+			{ [](FMaterialEmitter& Em) { return Em.Fmod(Em.ConstantFloat(1.5f), Em.ConstantFloat(1e-7f)); }, fmodf(1.5f, Divisor) },
+			{ [](FMaterialEmitter& Em) { return Em.Divide(Em.ConstantFloat(2.0f), Em.ConstantFloat(1e-7f)); }, 2.0f / Divisor },
+			{ [](FMaterialEmitter& Em) { return Em.Reciprocal(Em.ConstantFloat(-1e-7f)); }, -1.0f / Divisor },
+		};
+		for (const TPair<FEmit, float>& Case : FoldCases)
+		{
+			FTranslation Translation;
+			float Folded = 0.0f;
+			UTEST_TRUE(TEXT("The translation succeeds"), Translate(Translation, Config.Profile, Case.Key, &Folded));
+			UTEST_EQUAL_TOLERANCE(TEXT("The division folds like the preshader"), Folded, Case.Value, 0.0f);
 		}
 	}
 

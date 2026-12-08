@@ -39,6 +39,39 @@ static void EnablePreshader2(UE::Shader::FPreshaderData& PreshaderData)
 	}
 }
 
+// Whether Op is the default variant of a standard unary op, which has three variants.
+static bool IsStandardUnaryOp(EPreshader2Opcode Op)
+{
+	return Op == EPreshader2Opcode::UnaryUnclamped ||
+		(Op >= EPreshader2Opcode::UnaryFirst && Op < EPreshader2Opcode::UnaryCustom && ((int32)Op - (int32)EPreshader2Opcode::UnaryFirst) % 3 == 0);
+}
+
+// Whether Op is the default variant of a commutative binary op, which has seven variants.
+static bool IsCommutativeBinaryOp(EPreshader2Opcode Op)
+{
+	return Op >= EPreshader2Opcode::BinaryFirst && Op < EPreshader2Opcode::BinaryNonCommutative && ((int32)Op - (int32)EPreshader2Opcode::BinaryFirst) % 7 == 0;
+}
+
+static bool IsUnclampedBinaryOp(EPreshader2Opcode Op)
+{
+	return Op >= EPreshader2Opcode::BinaryUnclampedFirst && Op <= EPreshader2Opcode::BinaryUnclampedLast;
+}
+
+// Whether Op is the default variant of a non-commutative binary op, which has nine variants.
+static bool IsNonCommutativeBinaryOp(EPreshader2Opcode Op)
+{
+	if (IsUnclampedBinaryOp(Op))
+	{
+		return ((int32)Op - (int32)EPreshader2Opcode::BinaryUnclampedFirst) % 9 == 0;
+	}
+	return Op >= EPreshader2Opcode::BinaryNonCommutative && Op < EPreshader2Opcode::BinaryCustom && ((int32)Op - (int32)EPreshader2Opcode::BinaryNonCommutative) % 9 == 0;
+}
+
+static bool BinaryOpSupportsInteger(EPreshader2Opcode Op)
+{
+	return Op < EPreshader2Opcode::BinaryNoInt || IsUnclampedBinaryOp(Op);
+}
+
 // "DestType" only matters for the Cast op.
 void EmitUnaryOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, uint16 AOffset, bool bReuse, EPreshader2Type DestType)
 {
@@ -46,8 +79,7 @@ void EmitUnaryOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op
 
 	// Make sure this is a Unary opcode, and isn't a variant.  The first opcode in each group of 3 is the default version of the opcode.
 	// Also ensure integer types aren't used for opcodes that don't support integer, and LWC type is only supported for Cast.
-	check(Op >= EPreshader2Opcode::UnaryFirst && Op <= EPreshader2Opcode::UnaryLast);
-	check(Op >= EPreshader2Opcode::UnaryCustom || (((int32)Op - (int32)EPreshader2Opcode::UnaryFirst) % 3 == 0));
+	check(IsStandardUnaryOp(Op) || Op == EPreshader2Opcode::Length);
 	check((Op < EPreshader2Opcode::UnaryNoInt || Type != EPreshader2Type::Integer));
 	check(Type != EPreshader2Type::LWC);
 
@@ -107,11 +139,8 @@ void EmitBinaryOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode O
 
 	// Make sure this is a Binary opcode, and isn't a variant.  The first opcode in each group of 7 or 9 is the default version of the opcode.
 	// Also ensure integer types aren't used for opcodes that don't support integer, and LWC type is only supported for Cast.
-	check(Op >= EPreshader2Opcode::BinaryFirst && Op <= EPreshader2Opcode::BinaryLast);
-	check(Op >= EPreshader2Opcode::BinaryCustom ||
-		(Op < EPreshader2Opcode::BinaryNonCommutative && (((int32)Op - (int32)EPreshader2Opcode::BinaryFirst) % 7 == 0)) ||
-		(Op >= EPreshader2Opcode::BinaryNonCommutative && (((int32)Op - (int32)EPreshader2Opcode::BinaryNonCommutative) % 9 == 0)));
-	check((Op < EPreshader2Opcode::BinaryNoInt || Type != EPreshader2Type::Integer));
+	check(IsCommutativeBinaryOp(Op) || IsNonCommutativeBinaryOp(Op) || Op == EPreshader2Opcode::Cross || Op == EPreshader2Opcode::Dot);
+	check(BinaryOpSupportsInteger(Op) || Type != EPreshader2Type::Integer);
 	check(Type != EPreshader2Type::LWC);
 
 	if (Op == EPreshader2Opcode::Dot || Op == EPreshader2Opcode::Cross)
@@ -158,15 +187,12 @@ int32 EmitBinaryConstOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Op
 
 	// Make sure this is a Binary opcode, and isn't a variant.  The first opcode in each group of 7 or 9 is the default version of the opcode.
 	// Also ensure integer types aren't used for opcodes that don't support integer, and LWC type is only supported for Cast.
-	check(Op >= EPreshader2Opcode::BinaryFirst && Op < EPreshader2Opcode::BinaryCustom);
-	check(Op >= EPreshader2Opcode::BinaryCustom ||
-		(Op < EPreshader2Opcode::BinaryNonCommutative && (((int32)Op - (int32)EPreshader2Opcode::BinaryFirst) % 7 == 0)) ||
-		(Op >= EPreshader2Opcode::BinaryNonCommutative && (((int32)Op - (int32)EPreshader2Opcode::BinaryNonCommutative) % 9 == 0)));
-	check((Op < EPreshader2Opcode::BinaryNoInt || Type != EPreshader2Type::Integer));
+	check(IsCommutativeBinaryOp(Op) || IsNonCommutativeBinaryOp(Op));
+	check(BinaryOpSupportsInteger(Op) || Type != EPreshader2Type::Integer);
 	check(Type != EPreshader2Type::LWC);
 
 	// Commutative ops don't include swap variations, so clear the swap flag if set.
-	if (Op < EPreshader2Opcode::BinaryNonCommutative)
+	if (IsCommutativeBinaryOp(Op))
 	{
 		bSwapped = false;
 	}

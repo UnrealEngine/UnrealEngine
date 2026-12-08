@@ -8,6 +8,7 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Hash/Blake3.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -108,7 +109,7 @@ int32 GetMaxNumParameterCollectionsPerMaterial(EShaderPlatform ShaderPlatform)
 
 // MIR translator DDC versioning: an MIR-specific cache invalidation lever, independent of MaterialTranslationDDCVersion.
 // When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
-const FGuid GMaterialIRTranslationDDCVersion(0xD184C61D, 0x9378431B, 0xAE5FDCB4, 0xD94797FA);
+const FGuid GMaterialIRTranslationDDCVersion(0xEBE9C1B7, 0x086041D2, 0x88706CF1, 0xB0A6908A);
 
 static const FGuid& GetMaterialShaderMapDDCGuid()
 {
@@ -462,6 +463,12 @@ void RecordOrEmitMaterialShaderMapKey(FMaterialKeyGeneratorContext& Context,
 			// Loop iterations are validated against this setting, so whether a translation succeeds depends on it.
 			KeyGen.AppendDebugText(TEXTVIEW("_MaxLoopIterations_"));
 			KeyGen.Append(FShaderPlatformConfig::GetMaxMaterialLoopIterations(Platform));
+			KeyGen.AppendSeparator();
+
+			// Standard profile divisions fold and run in the preshader differently depending on this setting.
+			static const IConsoleVariable* CVarClampNearZeroDivisors = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Material.Translator.ClampNearZeroDivisors"));
+			KeyGen.AppendDebugText(TEXTVIEW("_ClampNearZeroDivisors_"));
+			KeyGen.Append(CVarClampNearZeroDivisors ? CVarClampNearZeroDivisors->GetInt() : 1);
 			KeyGen.AppendSeparator();
 		}
 

@@ -28,6 +28,20 @@ FORCENOINLINE inline int32 GetSafeDivisor<int32>(int32 Number)
 	return Number != 0 ? Number : 1;
 }
 
+// Leaves float divisors as they are.  Integer division by zero traps, so a zero integer divisor still becomes 1.
+template<typename T>
+static T GetUnclampedDivisor(T Number)
+{
+	if constexpr (std::is_integral_v<T>)
+	{
+		return Number != 0 ? Number : 1;
+	}
+	else
+	{
+		return Number;
+	}
+}
+
 struct FOpAbs { template<typename T> static T Call(T Value) { return FMath::Abs(Value); } };
 struct FOpACos { template<typename T> static T Call(T Value) { return FMath::Acos(Value); } };
 struct FOpASin { template<typename T> static T Call(T Value) { return FMath::Asin(Value); } };
@@ -48,6 +62,7 @@ struct FOpLogarithm10 { template<typename T> static T Call(T Value)
 }};
 struct FOpNegate { template<typename T> static T Call(T Value) { return -Value; } };
 struct FOpReciprocal { template<typename T> static T Call(T Value) { return (T)1 / GetSafeDivisor(Value); } };
+struct FOpReciprocalUnclamped { template<typename T> static T Call(T Value) { return (T)1 / Value; } };
 struct FOpRound { template<typename T> static T Call(T Value) { return FMath::RoundToFloat(Value); } };
 struct FOpSaturate { template<typename T> static T Call(T Value) { return FMath::Clamp(Value, (T)0, (T)1); } };
 struct FOpSign { template<typename T> static T Call(T Value) { return FMath::Sign(Value); } };
@@ -60,6 +75,7 @@ struct FOpAdd { template<typename T> static T Call(T A, T B) { return A + B; } }
 struct FOpSubtract { template<typename T> static T Call(T A, T B) { return A - B; } };
 struct FOpMultiply { template<typename T> static T Call(T A, T B) { return A * B; } };
 struct FOpDivide { template<typename T> static T Call(T A, T B) { return A / GetSafeDivisor(B); } };
+struct FOpDivideUnclamped { template<typename T> static T Call(T A, T B) { return A / GetUnclampedDivisor(B); } };
 struct FOpMin { template<typename T> static T Call(T A, T B) { return FMath::Min(A, B); } };
 struct FOpMax { template<typename T> static T Call(T A, T B) { return FMath::Max(A, B); } };
 struct FOpATan2 { template<typename T> static T Call(T A, T B) { return FMath::Atan2(A, B); } };
@@ -70,6 +86,14 @@ struct FOpFmod
 	static float Call(float A, float B) { return FMath::Fmod(A, GetSafeDivisor(B)); }
 	static double Call(double A, double B) { return FMath::Fmod(A, GetSafeDivisor(B)); }
 	static int32 Call(int32 A, int32 B) { return A % GetSafeDivisor(B); }
+};
+
+struct FOpFmodUnclamped
+{
+	// Not FMath::Fmod, which returns 0 for divisors close to zero and ensures on zero.
+	static float Call(float A, float B) { return fmodf(A, B); }
+	static double Call(double A, double B) { return fmod(A, B); }
+	static int32 Call(int32 A, int32 B) { return A % GetUnclampedDivisor(B); }
 };
 
 // Logical ops, assuming canonical 0 / 1 predicate inputs.
