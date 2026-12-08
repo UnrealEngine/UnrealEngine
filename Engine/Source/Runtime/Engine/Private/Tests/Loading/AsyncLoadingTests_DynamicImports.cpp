@@ -433,6 +433,8 @@ bool FLoadingTests_DynamicImports_SoftRefPreloadedBeforeSerialize::RunTest(const
 		TestTrue(FString::Printf(TEXT("%s Object1::Serialize should have run"), *Label), bSawObject1Serialize);
 		if (TestNotNull(FString::Printf(TEXT("%s SoftReference should resolve in memory during Object1::Serialize without synchronous load"), *Label), ResolvedDuringSerialize))
 		{
+			// TestNotNull's non-null guarantee is a SAL annotation, which PVS does not read (V522).
+			CA_ASSUME(ResolvedDuringSerialize);
 			TestEqual(FString::Printf(TEXT("%s Resolved object should be the top-level asset in Package2"), *Label),
 				ResolvedDuringSerialize->GetPathName(),
 				FString::Printf(TEXT("%s.%s"), FLoadingTestsScope::PackagePath2, TargetAssetName));
