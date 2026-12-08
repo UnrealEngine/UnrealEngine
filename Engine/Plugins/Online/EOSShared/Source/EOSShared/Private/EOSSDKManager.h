@@ -80,7 +80,14 @@ public:
 protected:
 	// Begin FSelfRegisteringExec
 	virtual bool Exec_Runtime(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
+#if UE_ALLOW_EXEC_DEV
+	virtual bool Exec_Dev(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
+#endif // UE_ALLOW_EXEC_DEV
 	// End FSelfRegisteringExec
+
+#if UE_ALLOW_EXEC_DEV
+	void ExecSetNetworkStatus(const TCHAR* Cmd, EOS_ENetworkStatus FromStatus, EOS_ENetworkStatus ToStatus);
+#endif // UE_ALLOW_EXEC_DEV
 
 	virtual EOS_EResult EOSInitialize(EOS_InitializeOptions& Options);
 	virtual IEOSPlatformHandlePtr CreatePlatform(const FEOSSDKPlatformConfig& PlatformConfig, EOS_Platform_Options& PlatformOptions);

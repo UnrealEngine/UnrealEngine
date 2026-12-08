@@ -1016,6 +1016,11 @@ void FEOSSDKManager::OnNetworkConnectionStatusChanged(ENetworkConnectionStatus L
 	for (const TPair<EOS_HPlatform, IEOSPlatformHandleWeakPtr>& Entry : ActivePlatforms)
 	{
 		EOS_Platform_SetNetworkStatus(Entry.Key, NewNetworkStatus);
+	}
+
+	// Once, not once per platform: each broadcast makes listening EOS P2P sockets rebind.
+	if (!ActivePlatforms.IsEmpty())
+	{
 		OnNetworkStatusChanged.Broadcast(OldNetworkStatus, NewNetworkStatus);
 	}
 }
@@ -1252,37 +1257,152 @@ bool FEOSSDKManager::Exec_Runtime(class UWorld* InWorld, const TCHAR* Cmd, FOutp
 	{
 		LogInfo();
 	}
-	else if (FParse::Command(&Cmd, TEXT("DISABLENETWORK")))
-	{
-		for (const TPair<EOS_HPlatform, IEOSPlatformHandleWeakPtr>& Entry : ActivePlatforms)
-		{
-			EOS_ENetworkStatus CurrentStatus = EOS_Platform_GetNetworkStatus(Entry.Key);
-
-			if (CurrentStatus == EOS_ENetworkStatus::EOS_NS_Online)
-			{
-				OnNetworkConnectionStatusChanged(ENetworkConnectionStatus::Connected, ENetworkConnectionStatus::Local); 
-			}
-		}
-	}
-	else if (FParse::Command(&Cmd, TEXT("ENABLENETWORK")))
-	{
-		for (const TPair<EOS_HPlatform, IEOSPlatformHandleWeakPtr>& Entry : ActivePlatforms)
-		{
-			EOS_ENetworkStatus CurrentStatus = EOS_Platform_GetNetworkStatus(Entry.Key);
-
-			if (CurrentStatus == EOS_ENetworkStatus::EOS_NS_Offline)
-			{
-				OnNetworkConnectionStatusChanged(ENetworkConnectionStatus::Local, ENetworkConnectionStatus::Connected);
-			}
-		}
-	}
 	else
 	{
-		UE_LOGF(LogEOSShared, Warning, "%s Unknown exec command: %ls]", __FUNCTION__, Cmd);
+		UE_LOGF(LogEOSShared, Warning, "%s Unknown exec command: [%ls]", __FUNCTION__, Cmd);
 	}
 
 	return true;
 }
+
+#if UE_ALLOW_EXEC_DEV
+// Runs before Exec_Runtime, so it claims only its own commands and leaves the unknown-command warning to Exec_Runtime.
+bool FEOSSDKManager::Exec_Dev(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
+{
+	if (!FParse::Command(&Cmd, TEXT("EOSSDK")))
+	{
+		return false;
+	}
+
+	if (FParse::Command(&Cmd, TEXT("DISABLENETWORK")))
+	{
+		ExecSetNetworkStatus(Cmd, EOS_ENetworkStatus::EOS_NS_Online, EOS_ENetworkStatus::EOS_NS_Offline);
+		return true;
+	}
+
+	if (FParse::Command(&Cmd, TEXT("ENABLENETWORK")))
+	{
+		// Restore what the OS reports, as CreatePlatform and OnNetworkConnectionStatusChanged do, rather than forcing Online.
+		ExecSetNetworkStatus(Cmd, EOS_ENetworkStatus::EOS_NS_Offline, ConvertNetworkStatus(FPlatformMisc::GetNetworkConnectionStatus()));
+		return true;
+	}
+
+	return false;
+}
+
+void FEOSSDKManager::ExecSetNetworkStatus(const TCHAR* Cmd, const EOS_ENetworkStatus FromStatus, const EOS_ENetworkStatus ToStatus)
+{
+	check(IsInGameThread());
+
+	// One parse for validation and targeting: a misspelt or empty argument would otherwise widen the command to every platform.
+	const FStringView ConfigPrefix(TEXT("config="));
+	const FStringView InstancePrefix(TEXT("instance="));
+	FString TargetConfigName;
+	FString TargetInstanceString;
+	bool bHasTargetConfig = false;
+	bool bHasTargetInstance = false;
+	FString Argument;
+	for (const TCHAR* Arguments = Cmd; FParse::Token(Arguments, Argument, false);)
+	{
+		if (Argument.Len() > ConfigPrefix.Len() && FStringView(Argument).StartsWith(ConfigPrefix))
+		{
+			TargetConfigName = Argument.RightChop(ConfigPrefix.Len());
+			bHasTargetConfig = true;
+		}
+		else if (Argument.Len() > InstancePrefix.Len() && FStringView(Argument).StartsWith(InstancePrefix))
+		{
+			TargetInstanceString = Argument.RightChop(InstancePrefix.Len());
+			bHasTargetInstance = true;
+		}
+		else
+		{
+			UE_LOGF(LogEOSShared, Warning, "%s Unknown argument [%ls]; nothing changed. "
+				"Usage: EOSSDK DISABLENETWORK|ENABLENETWORK [config=<PlatformConfigName>] [instance=<InstanceName>]",
+				__FUNCTION__, *Argument);
+			return;
+		}
+	}
+	const FName TargetInstanceName(*TargetInstanceString);
+	const bool bIsTargeted = bHasTargetConfig || bHasTargetInstance;
+
+	// Platforms created from raw options have no config or instance name, so only the untargeted form reaches them.
+	TMap<EOS_HPlatform, TPair<FString, FName>> PlatformNames;
+	for (const TPair<FString, TMap<FName, IEOSPlatformHandleWeakPtr>>& ConfigEntry : PlatformHandles)
+	{
+		for (const TPair<FName, IEOSPlatformHandleWeakPtr>& InstanceEntry : ConfigEntry.Value)
+		{
+			if (const IEOSPlatformHandlePtr PlatformHandle = InstanceEntry.Value.Pin())
+			{
+				PlatformNames.Emplace(*PlatformHandle, TPair<FString, FName>(ConfigEntry.Key, InstanceEntry.Key));
+			}
+		}
+	}
+
+	int32 NumMatched = 0;
+	int32 NumChanged = 0;
+	for (const IEOSPlatformHandlePtr& PlatformHandle : GetActivePlatforms())
+	{
+		const EOS_HPlatform Platform = *PlatformHandle;
+		const TPair<FString, FName>* const Names = PlatformNames.Find(Platform);
+		if (bIsTargeted)
+		{
+			if (!Names
+				|| (bHasTargetConfig && Names->Key != TargetConfigName)
+				|| (bHasTargetInstance && Names->Value != TargetInstanceName))
+			{
+				continue;
+			}
+		}
+		++NumMatched;
+
+		const TCHAR* const ConfigName = Names ? *Names->Key : TEXT("");
+		const FString InstanceName = Names ? Names->Value.ToString() : FString();
+		const EOS_ENetworkStatus CurrentStatus = EOS_Platform_GetNetworkStatus(Platform);
+		if (CurrentStatus != FromStatus || CurrentStatus == ToStatus)
+		{
+			UE_LOGF(LogEOSShared, Log, "%s Config=[%ls] Instance=[%ls] NetworkStatus=[%ls] unchanged",
+				__FUNCTION__, ConfigName, *InstanceName, LexToString(CurrentStatus));
+			continue;
+		}
+
+		const EOS_EResult Result = EOS_Platform_SetNetworkStatus(Platform, ToStatus);
+		if (Result == EOS_EResult::EOS_Success)
+		{
+			++NumChanged;
+			UE_LOGF(LogEOSShared, Log, "%s Config=[%ls] Instance=[%ls] NetworkStatus=[%ls] -> [%ls] Result=[%ls]",
+				__FUNCTION__, ConfigName, *InstanceName, LexToString(CurrentStatus), LexToString(ToStatus), *LexToString(Result));
+		}
+		else
+		{
+			UE_LOGF(LogEOSShared, Warning, "%s Config=[%ls] Instance=[%ls] NetworkStatus=[%ls] -> [%ls] Result=[%ls]",
+				__FUNCTION__, ConfigName, *InstanceName, LexToString(CurrentStatus), LexToString(ToStatus), *LexToString(Result));
+		}
+	}
+
+	if (NumMatched == 0)
+	{
+		UE_LOGF(LogEOSShared, Warning, "%s No active platform matches Config=[%ls] Instance=[%ls]; nothing changed",
+			__FUNCTION__, bHasTargetConfig ? *TargetConfigName : TEXT("*"), bHasTargetInstance ? *TargetInstanceString : TEXT("*"));
+	}
+
+	if (NumChanged > 0)
+	{
+		// The delegate has no platform, so broadcast only when every active platform changed; otherwise listeners on
+		// unchanged platforms would react too.
+		if (!bIsTargeted && NumChanged == NumMatched)
+		{
+			OnNetworkStatusChanged.Broadcast(FromStatus, ToStatus);
+		}
+		else
+		{
+			UE_LOGF(LogEOSShared, Log,
+				"%s %s change: OnNetworkStatusChanged not broadcast, so its listeners keep their state for the changed platforms"
+				" (EOS P2P sockets on them are not rebound)",
+				__FUNCTION__, bIsTargeted ? "Targeted" : "Partial");
+		}
+	}
+}
+#endif // UE_ALLOW_EXEC_DEV
 
 #define UE_LOG_EOSSDK_INFO(Format, ...) UE_LOGF(LogEOSShared, Log, "%s %*s" Format, __FUNCTION__, Indent * 2, "", ##__VA_ARGS__)
 
