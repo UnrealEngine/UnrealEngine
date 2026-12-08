@@ -81,8 +81,10 @@ namespace UE::AIAssistant
 
 		// Get a conversation by ID.
 		// If no ID is specified, the current conversation should be returned.
+		// Options reach the page as a second argument when one of them is set.
 		AIASSISTANT_API virtual TFuture<TValueOrError<FConversation, FString>> GetConversation(
-			const TOptional<FConversationId>& ConversationId);
+			const TOptional<FConversationId>& ConversationId,
+			const FGetConversationOptions& Options = FGetConversationOptions());
 
 		// Add an agent environment for the currently logged in user
 		// returning the ID. If a matching environment already exists for the

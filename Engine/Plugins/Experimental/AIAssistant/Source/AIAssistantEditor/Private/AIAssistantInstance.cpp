@@ -270,9 +270,12 @@ namespace UE::AIAssistant
 			BoundConversationId = Result.StealValue();
 		}
 
+		// Fetch the reply range when generation completes.
 		void HandleGenerationComplete(FWebApplication& InWebApplication)
 		{
-			InWebApplication.GetConversation(BoundConversationId).Next(
+			FGetConversationOptions Options;
+			Options.FromLastUserMessage = true;
+			InWebApplication.GetConversation(BoundConversationId, Options).Next(
 				[WeakThis = AsWeak()](TValueOrError<FConversation, FString> Result)
 				{
 					TSharedPtr<FSendAndReplySession> This = WeakThis.Pin();

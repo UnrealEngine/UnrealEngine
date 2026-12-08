@@ -68,6 +68,12 @@ namespace UE::AIAssistant
 		return Options;
 	}
 
+	// Build the page arguments for a messagesUpdated lookup.
+	static FString MakeUpdateLookupArguments(const FConversationId& Id)
+	{
+		return Id.ToJson(false) + TEXT(R"json(, {"pendingToolCallsOnly":true})json");
+	}
+
 	// Parse a tool_outcome event's arguments. Return null for other content or invalid JSON.
 	static TSharedPtr<FJsonObject> ParseToolOutcomeArguments(const FMessageContent& Content)
 	{
@@ -2303,7 +2309,7 @@ namespace UE::AIAssistant
 			TFuture<TValueOrError<void, FString>> Future =
 				WebApplication->OnConversationUpdate(LookupId);
 			(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
-				*this, nullptr, TEXT("getConversation"), *LookupId.ToJson(false),
+				*this, nullptr, TEXT("getConversation"), *MakeUpdateLookupArguments(LookupId),
 				*Conversation.ToJson(false), false);
 			return TestTrue(TEXT("OnConversationUpdate_Success"), Future.Get().HasValue());
 		}
@@ -2412,6 +2418,35 @@ namespace UE::AIAssistant
 				ToolResult->SetValue(MakeValue(TEXT("{}")));
 				if (!UpdateConversation(Conversation)) return;
 				EnsureToolCalled();
+			});
+
+			It(TEXT("Should run only the unanswered call of a message the page reduced to its tool calls"),
+				[this]() -> void
+			{
+				// The page returns this shape with PendingToolCallsOnly: the answered call stays
+				// in its message, and AnsweredToolCallIds lists its ID.
+				const FString FullToolName = FString(ToolsetName) + TEXT(".") + ToolName;
+				FConversation Conversation;
+				Conversation.Descriptor.ConversationId = MakeConversationId(1);
+				Conversation.Messages.Add(MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(FullToolName, TEXT("{}"), MakeTuple(1, 0)),
+					MakeToolCallContent(FullToolName, TEXT("{}"), MakeTuple(1, 1)) }));
+				Conversation.AnsweredToolCallIds = TArray<FString>({ MakeToolCallId(1, 0) });
+				if (!TestTrue(TEXT("HasFakeToolset"), FakeToolset.IsValid()))
+				{
+					return;
+				}
+				if (!UpdateConversation(Conversation))
+				{
+					return;
+				}
+
+				TestEqual(
+					TEXT("ToolExecutions"),
+					FakeToolset->ToolExecutionCountsByName.FindRef(ToolName), 1);
+				TestEqual(
+					TEXT("ToolCallId"),
+					FakeToolset->LastToolCallContext.ToolCallId, MakeToolCallId(1, 1));
 			});
 
 			It(TEXT("Should file tool calls under the conversation ID the page returns"),
@@ -4168,6 +4203,39 @@ namespace UE::AIAssistant
 
 			TestTrue(TEXT("StillRunning"),
 				WebApplication->HasRunningToolCall(TEXT("conv-1"), ToolCallId));
+			TestEqual(TEXT("ActiveToolCalls"),
+				WebApplication->GetActiveToolCalls(TEXT("conv-1")).Num(), 1);
+		});
+
+		It(TEXT("reads every message under another conversation ID while a tool outlives the reload"),
+			[this]
+		{
+			// The ID of a lookup can differ from the ID the call was dispatched under.
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+				TEXT("conv-1"));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+			if (!TestTrue(TEXT("Reloaded"), Tracker->EnsureInitialized()))
+			{
+				return;
+			}
+			const TSharedPtr<FFakeWebApi> WebApi = Tracker->GetWebApi();
+			if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+			{
+				return;
+			}
+
+			FConversation Conversation;
+			Conversation.Descriptor.ConversationId = MakeConversationId(TEXT("conv-2"));
+			TFuture<TValueOrError<void, FString>> Update =
+				WebApplication->OnConversationUpdate(MakeConversationId(TEXT("conv-2")));
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this, nullptr, TEXT("getConversation"),
+				*MakeConversationId(TEXT("conv-2")).ToJson(false), *Conversation.ToJson(false),
+				false);
+			TestTrue(TEXT("Updated"), Update.IsReady() && Update.Get().HasValue());
 		});
 
 		It(TEXT("keeps a stopped call's changes when the page resets before its tool lands"),
@@ -5380,7 +5448,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FConversation EmptyConversation;
 				EmptyConversation.Descriptor.ConversationId.Emplace(Id);
 				(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
-					*this, nullptr, TEXT("getConversation"), *Id.ToJson(false),
+					*this, nullptr, TEXT("getConversation"), *MakeUpdateLookupArguments(Id),
 					*EmptyConversation.ToJson(false), false);
 
 				(void)TestFalse(
@@ -5406,7 +5474,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FireConversationUpdateEvent(
 					Id.Id, EAIAssistantConversationUpdateType::MessagesUpdated);
 				WebApi->TestExpectAsyncFunctionCallAndComplete(
-					*this, nullptr, TEXT("getConversation"), *Id.ToJson(false),
+					*this, nullptr, TEXT("getConversation"), *MakeUpdateLookupArguments(Id),
 					TEXT(R"json("Error: Model {\"id\":\"conv-gone\",\"type\":\"ConversationId\"} not found.")json"),
 					true);
 
@@ -5430,7 +5498,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FireConversationUpdateEvent(
 					EarlierId.Id, EAIAssistantConversationUpdateType::MessagesUpdated);
 				WebApi->TestExpectAsyncFunctionCallAndComplete(
-					*this, nullptr, TEXT("getConversation"), *EarlierId.ToJson(false),
+					*this, nullptr, TEXT("getConversation"),
+					*MakeUpdateLookupArguments(EarlierId),
 					TEXT(R"json({
 						"descriptor": {
 							"id": {"id": "conv-current", "type": "ConversationId"},
@@ -5445,7 +5514,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FireConversationUpdateEvent(
 					EarlierId.Id, EAIAssistantConversationUpdateType::MessagesUpdated);
 				WebApi->TestExpectAsyncFunctionCallAndComplete(
-					*this, nullptr, TEXT("getConversation"), *EarlierId.ToJson(false),
+					*this, nullptr, TEXT("getConversation"),
+					*MakeUpdateLookupArguments(EarlierId),
 					TEXT(R"json("Error: Model {\"id\":\"conv-earlier\",\"type\":\"ConversationId\"} not found.")json"),
 					true);
 
@@ -5469,7 +5539,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FireConversationUpdateEvent(
 					Id.Id, EAIAssistantConversationUpdateType::MessagesUpdated);
 				WebApi->TestExpectAsyncFunctionCallAndComplete(
-					*this, nullptr, TEXT("getConversation"), *Id.ToJson(false), ErrorJson, true);
+					*this, nullptr, TEXT("getConversation"), *MakeUpdateLookupArguments(Id),
+					ErrorJson, true);
 
 				TestEqual(
 					TEXT("ErrorState"), WebApplication->GetLoadState(),
@@ -5795,6 +5866,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					Result.GetValue().Descriptor.ConversationId;
 				if (!TestTrue(TEXT("HasConversationId"), ResultId.IsSet())) return;
 				(void)TestEqual(TEXT("Id"), ResultId->Id, FString(TEXT("conv-get")));
+			});
+
+			It(TEXT("Should pass the options to the web API"), [this]
+			{
+				if (!TestTrue(TEXT("HasWebApplication"), WebApplication && WebApi))
+				{
+					return;
+				}
+				FGetConversationOptions Options;
+				Options.FromLastUserMessage = true;
+
+				TFuture<TValueOrError<FConversation, FString>> Future =
+					WebApplication->GetConversation(MakeConversationId(TEXT("conv-get")), Options);
+
+				WebApi->TestExpectAsyncFunctionCallAndComplete(
+					*this, nullptr, TEXT("getConversation"),
+					TEXT(R"json({"id":"conv-get","type":"ConversationId"}, {"fromLastUserMessage":true})json"),
+					*FConversation().ToJson(false), false);
+				TestTrue(TEXT("Resolved"), Future.IsReady() && Future.Get().HasValue());
 			});
 		});
 

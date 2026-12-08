@@ -501,13 +501,14 @@ namespace UE::AIAssistant
 	}
 
 	TFuture<TValueOrError<FConversation, FString>> FWebApplication::GetConversation(
-		const TOptional<FConversationId>& ConversationId)
+		const TOptional<FConversationId>& ConversationId,
+		const FGetConversationOptions& Options)
 	{
 		auto Promise = MakeShared<TPromise<TValueOrError<FConversation, FString>>>();
 		WithWebApiOrFailPromise(Promise,
-			[ConversationId, Promise](FWebApi& WebApi) -> void
+			[ConversationId, Options, Promise](FWebApi& WebApi) -> void
 			{
-				WebApi.GetConversation(ConversationId).Next(
+				WebApi.GetConversation(ConversationId, Options).Next(
 					[Promise](const TValueOrError<FConversation, FString>& Result) -> void
 					{
 						if (Result.HasError())
@@ -837,10 +838,23 @@ namespace UE::AIAssistant
 		const FConversationId& ConversationId)
 	{
 		auto Promise = MakeShared<TPromise<TValueOrError<void, FString>>>();
+		// An update reads the tool calls to run and the IDs of the answered ones. With this
+		// option the page leaves out the rest of the conversation, whose size grows with every
+		// message.
+		//
+		// After a page reset that a tool outlived, the update reads every message. The page
+		// would leave out the tool's call when the call has a response, and dispatching that
+		// call again is what returns its record to the scheduler. A tool of any conversation
+		// counts, because a lookup can use an earlier ID of the tool's conversation.
+		FGetConversationOptions Options;
+		if (!HasToolCallWithoutSchedulerRecord())
+		{
+			Options.PendingToolCallsOnly = true;
+		}
 		WithWebApiOrFailPromise(Promise,
-			[this, ConversationId, Promise](FWebApi& WebApi) -> void
+			[this, ConversationId, Options, Promise](FWebApi& WebApi) -> void
 			{
-				WebApi.GetConversation(ConversationId).Next(
+				WebApi.GetConversation(ConversationId, Options).Next(
 					[WeakThis = SharedThis(this).ToWeakPtr(), ConversationId, Promise](
 						const auto& Result) -> void
 					{
@@ -860,8 +874,13 @@ namespace UE::AIAssistant
 						// A stop and the agent's tools for its calls look calls up by that ID.
 						const FString& CurrentConversationId =
 							Conversation.Descriptor.ConversationId.Get(ConversationId).Id;
-						// Track tool calls that have already been handled.
+						// Track tool calls that have already been handled. A lookup without
+						// PendingToolCallsOnly returns their responses as messages.
 						This->TrackToolResponses(Conversation.Messages);
+						if (Conversation.AnsweredToolCallIds.IsSet())
+						{
+							This->ProcessedToolCallIds.Append(*Conversation.AnsweredToolCallIds);
+						}
 						// A new conversation update means a new generation round;
 						// clear any previous cancellation for this conversation.
 						{
@@ -1657,6 +1676,18 @@ namespace UE::AIAssistant
 	{
 		const FDispatchedToolCall* DispatchedCall = DispatchedToolCalls.Find(ToolCallId);
 		return DispatchedCall && DispatchedCall->ConversationId == ConversationId;
+	}
+
+	bool FWebApplication::HasToolCallWithoutSchedulerRecord() const
+	{
+		for (const TPair<FString, FDispatchedToolCall>& DispatchedCall : DispatchedToolCalls)
+		{
+			if (!FindToolCallConversation(DispatchedCall.Key).IsSet())
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	void FWebApplication::RequestCancelToolCall(const FString& ToolCallId)

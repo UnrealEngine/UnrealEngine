@@ -193,18 +193,20 @@ try {
 	}
 
 	TFuture<TValueOrError<FConversation, FString>> FWebApi::GetConversation(
-		const TOptional<FConversationId>& ConversationId)
+		const TOptional<FConversationId>& ConversationId,
+		const FGetConversationOptions& Options)
 	{
-		if (ConversationId.IsSet())
+		FString Arguments =
+			ConversationId.IsSet() ? ConversationId->ToJson(false) : FString(TEXT("null"));
+		const FString OptionsJson = Options.ToJson(false);
+		if (OptionsJson != TEXT("{}"))
 		{
-			return ExecutionFunctionParseJson<FConversation>(
-				*WebApiObjectName, TEXT("getConversation"), *ConversationId);
+			Arguments += TEXT(", ") + OptionsJson;
 		}
-		else
-		{
-			return ExecutionFunctionParseJson<FConversation>(
-				*WebApiObjectName, TEXT("getConversation"), nullptr);
-		}
+		auto ResultAndHandler = CreatePromiseAndHandlerForFunction<FConversation>();
+		ExecuteFunction(*WebApiObjectName, TEXT("getConversation"), *Arguments).Then(
+			MoveTemp(ResultAndHandler.Value));
+		return ResultAndHandler.Key->GetFuture();
 	}
 
 	TFuture<TValueOrError<FAgentEnvironmentHandle, FString>> FWebApi::AddAgentEnvironment(

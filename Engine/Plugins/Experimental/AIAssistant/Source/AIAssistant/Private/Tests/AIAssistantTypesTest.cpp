@@ -384,6 +384,44 @@ void AIAssistantTypesMessage::Define()
 	});
 }
 
+BEGIN_DEFINE_SPEC(AIAssistantTypesConversation, "AIAssistant.Assistant.Types.Conversation",
+	AIAssistantTest::Flags)
+END_DEFINE_SPEC(AIAssistantTypesConversation)
+
+// Check how conversation JSON represents answered calls.
+void AIAssistantTypesConversation::Define()
+{
+	Describe(TEXT("answeredToolCallIds"), [this]
+	{
+		It(TEXT("Reads the IDs the page returns"), [this]
+		{
+			FConversation Conversation;
+			if (!TestTrue(
+				TEXT("FromJson succeeds"),
+				Conversation.FromJson(FString(TEXT(R"json({
+					"descriptor": {
+						"displayName": "Greeting",
+						"createdAt": "2026-11-08T12:00:00.000Z",
+						"updatedAt": "2026-11-08T12:00:00.000Z"
+					},
+					"messages": [],
+					"answeredToolCallIds": ["call-1", "call-2"]
+				})json")))))
+			{
+				return;
+			}
+			if (!TestTrue(TEXT("HasAnsweredIds"), Conversation.AnsweredToolCallIds.IsSet()))
+			{
+				return;
+			}
+			TestEqual(
+				TEXT("AnsweredIds"),
+				FString::Join(*Conversation.AnsweredToolCallIds, TEXT(",")),
+				FString(TEXT("call-1,call-2")));
+		});
+	});
+}
+
 BEGIN_DEFINE_SPEC(AIAssistantTypesPendingFileMetadata, "AIAssistant.Assistant.Types.PendingFileMetadata",
 	AIAssistantTest::Flags)
 END_DEFINE_SPEC(AIAssistantTypesPendingFileMetadata)

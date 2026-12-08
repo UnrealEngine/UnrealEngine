@@ -208,8 +208,10 @@ namespace UE::AIAssistant
 
 		// Retrieve the conversation with the given ID as a parsed FConversation.
 		// If ConversationId is unset, the active conversation is used.
+		// Options select a part of the conversation. The default returns every message.
 		virtual AIASSISTANT_API TFuture<TValueOrError<FConversation, FString>> GetConversation(
-			const TOptional<FConversationId>& ConversationId = TOptional<FConversationId>());
+			const TOptional<FConversationId>& ConversationId = TOptional<FConversationId>(),
+			const FGetConversationOptions& Options = FGetConversationOptions());
 
 		// Add a user message to the existing conversation.
 		// Returned future resolves with the canonical conversation ID the message was added to.
@@ -455,6 +457,10 @@ namespace UE::AIAssistant
 		// Extract all tool call IDs from their responses in a set of messages and store
 		// them in ProcessedToolCallIds.
 		AIASSISTANT_API void TrackToolResponses(const TArray<FMessage>& Messages);
+
+		// Whether a tool is still running with no scheduler record for its call, which is the
+		// state a page reset leaves the call in.
+		bool HasToolCallWithoutSchedulerRecord() const;
 
 		/**
 		 * Execute one tool call and post its response to the conversation.

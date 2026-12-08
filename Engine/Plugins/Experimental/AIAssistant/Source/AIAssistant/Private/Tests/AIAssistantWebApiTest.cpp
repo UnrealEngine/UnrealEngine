@@ -102,6 +102,19 @@ void FAIAssistantWebApiTest::Define()
 						*this, nullptr, TEXT("getConversation"),
 						TEXT(R"json(null)json"), Result, *Conversation.ToJson(false), false);
 				});
+			It(TEXT("Passes the options to getConversation as a second argument when one is set"), [this]
+				{
+					FFakeWebApiContainer WebApi;
+					const TOptional<FConversationId> ConversationId = MakeConversationId(123);
+					FGetConversationOptions Options;
+					Options.PendingToolCallsOnly = true;
+					TFuture<TValueOrError<FConversation, FString>> Result =
+						WebApi->GetConversation(ConversationId, Options);
+					return WebApi->TestExpectAsyncFunctionCallAndComplete(
+						*this, nullptr, TEXT("getConversation"),
+						TEXT(R"json({"id":"Conversation123","type":"ConversationId"}, {"pendingToolCallsOnly":true})json"),
+						Result, *Conversation.ToJson(false), false);
+				});
 		});
 
 	Describe(TEXT("UnbindDelegate"), [this]

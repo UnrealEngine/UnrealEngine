@@ -59,6 +59,8 @@ namespace UE::AIAssistant
 
 		TArray<FAddMessageToConversationOptions> AddedMessages;
 		TOptional<FConversationId> LastGetConversationId;
+		// Options of the most recent GetConversation() call, as JSON.
+		FString LastGetConversationOptionsJson;
 
 		// Conversation that GetConversation() will resolve with (default: empty).
 		FConversation GetConversationReturn;
@@ -68,10 +70,13 @@ namespace UE::AIAssistant
 		// of resolving immediately, letting tests drive async edges.
 		TSharedPtr<TPromise<TValueOrError<FConversationId, FString>>> PendingAddPromise;
 
+		// Record the lookup arguments and return the configured conversation.
 		virtual TFuture<TValueOrError<FConversation, FString>> GetConversation(
-			const TOptional<FConversationId>& InConversationId) override
+			const TOptional<FConversationId>& InConversationId,
+			const FGetConversationOptions& InOptions) override
 		{
 			LastGetConversationId = InConversationId;
+			LastGetConversationOptionsJson = InOptions.ToJson(false);
 			TPromise<TValueOrError<FConversation, FString>> Promise;
 			Promise.SetValue(MakeValue(GetConversationReturn));
 			return Promise.GetFuture();
@@ -613,6 +618,25 @@ namespace UE::AIAssistant
 
 				FakeWebApp->PendingAddPromise->SetValue(
 					MakeValue(MakeConversationId(TEXT("conv-existing-stop"))));
+			});
+
+			It(TEXT("Should ask for the messages from the last user message on when generation completes"),
+				[this]()
+			{
+				FakeWebApp->MintedConversationId = TEXT("conv-stmagr-tail");
+				FakeWebApp->GetConversationReturn =
+					MakeAgentReplyConversation(TEXT("Hi from agent"));
+
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					State->SendTextMessageAndGetReply(
+						TEXT(""), TEXT("ping"), TEXT(""));
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-stmagr-tail")),
+					EAIAssistantConversationUpdateType::Complete);
+
+				TestEqual(
+					TEXT("Options"), FakeWebApp->LastGetConversationOptionsJson,
+					FString(TEXT(R"json({"fromLastUserMessage":true})json")));
 			});
 
 			It(TEXT("should keep waiting on a tool-call round that has no agent text yet"), [this]()

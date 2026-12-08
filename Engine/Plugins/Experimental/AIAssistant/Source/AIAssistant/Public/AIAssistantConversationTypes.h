@@ -323,10 +323,32 @@ namespace UE::AIAssistant
 		FConversationDescriptor Descriptor;
 		// Messages in the conversation, ordered chronologically.
 		TArray<FMessage> Messages;
+		// IDs of the tool calls that have a response. The page sets this field only for
+		// FGetConversationOptions::PendingToolCallsOnly.
+		TOptional<TArray<FString>> AnsweredToolCallIds;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE_OBJECT_SERIALIZABLE("descriptor", Descriptor);
 			JSON_SERIALIZE_ARRAY_SERIALIZABLE("messages", Messages, FMessage);
+			JSON_SERIALIZE_OPTIONAL_ARRAY("answeredToolCallIds", AnsweredToolCallIds);
+		END_JSON_SERIALIZER
+	};
+
+	// Options for the frontend's getConversation call.
+	struct FGetConversationOptions : public FJsonSerializable
+	{
+		// When true, the page returns messages with an unanswered call, reduced to calls
+		// that require responses, and sets FConversation::AnsweredToolCallIds.
+		// A page without this option returns every message.
+		TOptional<bool> PendingToolCallsOnly;
+		// When true, the page returns only the last message with the user role, which is the
+		// prompt or a tool response, and the messages after it. A page without this option
+		// returns every message. This option has no effect with PendingToolCallsOnly.
+		TOptional<bool> FromLastUserMessage;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE_OPTIONAL("pendingToolCallsOnly", PendingToolCallsOnly);
+			JSON_SERIALIZE_OPTIONAL("fromLastUserMessage", FromLastUserMessage);
 		END_JSON_SERIALIZER
 	};
 
