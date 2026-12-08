@@ -35,6 +35,7 @@ public class ToolsetRegistryEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AgentCapability",
 				"AssetRegistry",
 				"AssetTools",
 				"BlueprintEditorLibrary",

@@ -22,6 +22,7 @@
 #include "ToolsetRegistry/ToolsetManifestPaths.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
+#include "ToolsetRegistryEditor/MarkdownSkillProvider.h"
 
 #define LOCTEXT_NAMESPACE "FToolsetRegistryEditorModule"
 
@@ -210,11 +211,15 @@ namespace UE::ToolsetRegistry::Private
 		{
 			UE::ToolsetRegistry::Private::bRuntimeToolsetModulesSnapshotTaken = false;
 		});
+
+	UE::ToolsetRegistry::Private::StartMarkdownSkillProvider();
 }
 
 
 /*virtual*/ void FToolsetRegistryEditorModule::ShutdownModule()
 {
+	UE::ToolsetRegistry::Private::StopMarkdownSkillProvider();
+
 	UE::Cook::FDelegates::ModifyCook.Remove(UE::ToolsetRegistry::Private::GModifyCookHandle);
 	UE::ToolsetRegistry::Private::GModifyCookHandle.Reset();
 	UE::Cook::FDelegates::CookFinished.Remove(UE::ToolsetRegistry::Private::GCookFinishedHandle);

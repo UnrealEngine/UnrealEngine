@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MarkdownSkillScanController.h"
+#include "ToolsetRegistryEditor/MarkdownSkillScanController.h"
 
 namespace UE::AgentMarkdownSkills::Private
 {

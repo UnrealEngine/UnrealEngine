@@ -1,14 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MarkdownSkillScanController.h"
+#include "ToolsetRegistryEditor/MarkdownSkillProvider.h"
+
 #include "Containers/Ticker.h"
+#include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
-#include "Modules/ModuleInterface.h"
-#include "Modules/ModuleManager.h"
+#include "Templates/UniquePtr.h"
 #include "ToolsetRegistry/AgentSkill.h"
+#include "ToolsetRegistryEditor/MarkdownSkillScanController.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
@@ -20,28 +22,65 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogAgentMarkdownSkills, Log, All);
 
-/** Publishes the Markdown skills of mounted plugins. Enabling this plugin is the opt-in; all operations run on the game thread. */
-class FAgentMarkdownSkillsModule : public IModuleInterface
+static TAutoConsoleVariable<bool> CVarAgentMarkdownSkillsEnabled(
+	TEXT("AgentMarkdownSkills.Enabled"),
+	true,
+	TEXT("Publishes the skills/<name>/SKILL.md bundles of mounted plugins as agent skills. A change takes effect immediately."));
+
+/** Publishes the Markdown skills of mounted plugins while AgentMarkdownSkills.Enabled is on; all operations run on the game thread. */
+class FMarkdownSkillProvider
 {
 public:
-	virtual void StartupModule() override
+	void Startup()
 	{
 		check(IsInGameThread());
+		ExitHandle = FCoreDelegates::OnPreExit.AddRaw(this, &FMarkdownSkillProvider::Shutdown);
+		CVarAgentMarkdownSkillsEnabled.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate::CreateRaw(this, &FMarkdownSkillProvider::OnEnabledChanged));
+		if (CVarAgentMarkdownSkillsEnabled.GetValueOnGameThread())
+		{
+			Start();
+		}
+	}
+
+	void Shutdown()
+	{
+		check(IsInGameThread());
+		CVarAgentMarkdownSkillsEnabled.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate());
+		FCoreDelegates::OnPreExit.Remove(ExitHandle);
+		Stop();
+	}
+
+private:
+	void OnEnabledChanged(IConsoleVariable* Variable)
+	{
+		if (Variable->GetBool())
+		{
+			Start();
+		}
+		else
+		{
+			Stop();
+		}
+	}
+
+	void Start()
+	{
+		check(IsInGameThread());
+		if (!bStopped)
+		{
+			return;
+		}
+
 		bStopped = false;
 		Controller = MakeUnique<UE::AgentMarkdownSkills::Private::FScanController>();
-		MountStateHandle = IPluginManager::Get().OnPluginMountStateChanged().AddRaw(this, &FAgentMarkdownSkillsModule::OnPluginMountStateChanged);
-		ExitHandle = FCoreDelegates::OnPreExit.AddRaw(this, &FAgentMarkdownSkillsModule::Stop);
+		MountStateHandle = IPluginManager::Get().OnPluginMountStateChanged().AddRaw(this, &FMarkdownSkillProvider::OnPluginMountStateChanged);
 		RefreshCommand = IConsoleManager::Get().RegisterConsoleCommand(TEXT("AgentMarkdownSkills.Refresh"), TEXT("Rescan enabled plugin Markdown skills."),
-			FConsoleCommandDelegate::CreateRaw(this, &FAgentMarkdownSkillsModule::Refresh), ECVF_Default);
-		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FAgentMarkdownSkillsModule::Tick));
+			FConsoleCommandDelegate::CreateRaw(this, &FMarkdownSkillProvider::Refresh), ECVF_Default);
+		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FMarkdownSkillProvider::Tick));
 		UE::ToolsetRegistry::SetAgentSkillSnapshotPublisher([this]() { PublishNow(); });
 		Refresh();
 	}
 
-	virtual bool SupportsDynamicReloading() override { return false; }
-	virtual void ShutdownModule() override { Stop(); }
-
-private:
 	void OnPluginMountStateChanged(IPlugin& Plugin)
 	{
 		if (!Plugin.IsMounted())
@@ -151,7 +190,6 @@ private:
 		bStopped = true;
 		UE::ToolsetRegistry::SetAgentSkillSnapshotPublisher({});
 		UE::ToolsetRegistry::RemoveAgentSkillSnapshot();
-		FCoreDelegates::OnPreExit.Remove(ExitHandle);
 		IPluginManager::Get().OnPluginMountStateChanged().Remove(MountStateHandle);
 		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
 		if (RefreshCommand)
@@ -162,6 +200,7 @@ private:
 
 		Controller->Shutdown();
 		Controller.Reset();
+		LoggedWarnings.Reset();
 	}
 
 	TUniquePtr<UE::AgentMarkdownSkills::Private::FScanController> Controller;
@@ -171,15 +210,46 @@ private:
 	IConsoleObject* RefreshCommand = nullptr;
 	/** Warnings of the last published scan. */
 	TSet<FString> LoggedWarnings;
-	bool bStopped = false;
+	bool bStopped = true;
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FMarkdownCodeOnlyUnmountTest;
+	friend class FMarkdownStopAndRestartTest;
 	TSet<FString> TestExcludedPlugins;
 	int32 ScanRequests = 0;
 #endif
 };
 
-IMPLEMENT_MODULE(FAgentMarkdownSkillsModule, AgentMarkdownSkills)
+static TUniquePtr<FMarkdownSkillProvider> GMarkdownSkillProvider;
+static FDelegateHandle GMarkdownSkillProviderEngineInitHandle;
+
+void UE::ToolsetRegistry::Private::StartMarkdownSkillProvider()
+{
+	check(IsInGameThread());
+	GMarkdownSkillProvider = MakeUnique<FMarkdownSkillProvider>();
+	if (GEngine && GEngine->IsInitialized())
+	{
+		GMarkdownSkillProvider->Startup();
+		return;
+	}
+
+	// The first scan waits for engine initialization, when the plugins enabled at startup are mounted.
+	GMarkdownSkillProviderEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
+	{
+		GMarkdownSkillProvider->Startup();
+	});
+}
+
+void UE::ToolsetRegistry::Private::StopMarkdownSkillProvider()
+{
+	check(IsInGameThread());
+	FCoreDelegates::GetOnPostEngineInit().Remove(GMarkdownSkillProviderEngineInitHandle);
+	GMarkdownSkillProviderEngineInitHandle.Reset();
+	if (GMarkdownSkillProvider)
+	{
+		GMarkdownSkillProvider->Shutdown();
+		GMarkdownSkillProvider.Reset();
+	}
+}
 
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMarkdownCodeOnlyUnmountTest, "AIAssistant.AgentMarkdownSkills.CodeOnlyUnmount",
@@ -187,25 +257,39 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMarkdownCodeOnlyUnmountTest, "AIAssistant.Agen
 
 bool FMarkdownCodeOnlyUnmountTest::RunTest(const FString& Parameters)
 {
-	FAgentMarkdownSkillsModule& Module = FModuleManager::GetModuleChecked<FAgentMarkdownSkillsModule>(TEXT("AgentMarkdownSkills"));
+	if (!GMarkdownSkillProvider)
+	{
+		AddError(TEXT("The Markdown skill provider is not running."));
+		return false;
+	}
+
+	FMarkdownSkillProvider& Provider = *GMarkdownSkillProvider;
+	if (Provider.bStopped)
+	{
+		AddInfo(TEXT("Skipped: AgentMarkdownSkills.Enabled is off."));
+		return true;
+	}
+
 	// A host may deny Markdown IDs through the path permission list, which would hide the fixture skill.
 	FPathPermissionList SavedPermissions = UAgentSkillToolset::GetSkillPathPermissionList();
 	UAgentSkillToolset::SetSkillPathPermissionList() = FPathPermissionList();
 	// Keep scan-error assertions independent of other enabled plugins' skill content.
-	const TSet<FString> SavedTestExcludedPlugins = Module.TestExcludedPlugins;
+	const TSet<FString> SavedTestExcludedPlugins = Provider.TestExcludedPlugins;
 	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPlugins())
 	{
-		Module.TestExcludedPlugins.Add(Plugin->GetName());
+		Provider.TestExcludedPlugins.Add(Plugin->GetName());
 	}
 	ON_SCOPE_EXIT
 	{
-		Module.TestExcludedPlugins = SavedTestExcludedPlugins;
+		Provider.TestExcludedPlugins = SavedTestExcludedPlugins;
 		UAgentSkillToolset::SetSkillPathPermissionList() = MoveTemp(SavedPermissions);
-		Module.Refresh();
+		Provider.Refresh();
+		// Later readers get the restored plugins' skills, not the set published while they were excluded.
+		Provider.PublishNow();
 	};
 	// Start from a published set, so a read below cannot trigger the wait for a first publication.
-	Module.Refresh();
-	Module.PublishNow();
+	Provider.Refresh();
+	Provider.PublishNow();
 	for (bool bContent : { false, true })
 	{
 		const FString Name = TEXT("MarkdownUnmount") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
@@ -247,7 +331,7 @@ bool FMarkdownCodeOnlyUnmountTest::RunTest(const FString& Parameters)
 			Plugins.OnPluginMountStateChanged().Remove(StateHandle);
 			Plugins.UnmountExplicitlyLoadedPlugin(Name, nullptr);
 			Plugins.RemoveFromPluginsList(DescriptorPath);
-			Module.PublishNow();
+			Provider.PublishNow();
 			IFileManager::Get().DeleteDirectory(*Root, false, true);
 		};
 		FPluginDescriptor Descriptor;
@@ -263,10 +347,10 @@ bool FMarkdownCodeOnlyUnmountTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		TestFalse(TEXT("A mounted plugin's skill is not readable before its scan is published"), UAgentSkillToolset::GetSkills({ Id }).Contains(Id));
-		Module.Controller->CompleteCurrentTask();
+		Provider.Controller->CompleteCurrentTask();
 		TestFalse(TEXT("Worker completion alone does not publish"), UAgentSkillToolset::GetSkills({ Id }).Contains(Id));
-		Module.Tick(0);
-		Module.PublishNow();
+		Provider.Tick(0);
+		Provider.PublishNow();
 		auto IsFixtureInstructions = [](const FString& Instructions)
 		{
 			return Instructions.StartsWith(TEXT("Source file: ")) && Instructions.Contains(TEXT("/skills/test/SKILL.md\n")) && Instructions.EndsWith(TEXT("\n\nUnmount body"));
@@ -274,45 +358,87 @@ bool FMarkdownCodeOnlyUnmountTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Mounted plugin publishes skill with its file path"), IsFixtureInstructions(UAgentSkillToolset::GetSkills({ Id }).FindRef(Id).Instructions));
 		TestEqual(TEXT("Published skill is listed with its description"), UAgentSkillToolset::ListSkills().FindRef(Id), FString(TEXT("Unmount fixture")));
 		UE::ToolsetRegistry::RemoveAgentSkillSnapshot();
-		Module.Refresh();
+		Provider.Refresh();
 		TestTrue(TEXT("A read before any publication waits for the scan"), UAgentSkillToolset::GetSkills({ Id }).Contains(Id));
 		if (!bContent)
 		{
-			const int32 RequestsBeforeRepeat = Module.ScanRequests;
+			const int32 RequestsBeforeRepeat = Provider.ScanRequests;
 			TestTrue(TEXT("Repeated code-only mount succeeds"), Plugins.MountExplicitlyLoadedPlugin(Name));
-			TestEqual(TEXT("Repeated mount does not restart discovery"), Module.ScanRequests, RequestsBeforeRepeat);
+			TestEqual(TEXT("Repeated mount does not restart discovery"), Provider.ScanRequests, RequestsBeforeRepeat);
 		}
 		TestEqual(TEXT("One mount notification"), MountNotifications, 1);
 		const FString InvalidBundle = FPaths::Combine(Root, TEXT("skills/invalid"));
 		TestTrue(TEXT("Invalid bundle directory"), IFileManager::Get().MakeDirectory(*InvalidBundle, true));
 		TestTrue(TEXT("Invalid bundle file"), FFileHelper::SaveStringToFile(TEXT("invalid metadata"), *FPaths::Combine(InvalidBundle, TEXT("SKILL.md"))));
 		AddExpectedError(TEXT("invalid metadata or name/directory mismatch"), EAutomationExpectedErrorFlags::Contains, 1);
-		Module.Refresh();
+		Provider.Refresh();
 		TestTrue(TEXT("Published skill stays readable during a rescan"), UAgentSkillToolset::GetSkills({ Id }).Contains(Id));
-		Module.PublishNow();
+		Provider.PublishNow();
 		// The expected error above allows one occurrence, so a rescan that repeated the warning would fail here.
-		Module.Refresh();
-		Module.PublishNow();
+		Provider.Refresh();
+		Provider.PublishNow();
 		TestTrue(TEXT("Skipping an invalid bundle keeps the valid one listed"), UAgentSkillToolset::ListSkills().Contains(Id));
 		TestFalse(TEXT("Invalid bundle is not listed"), UAgentSkillToolset::ListSkills().Contains(FString::Printf(TEXT("skill://%s/invalid"), *Name)));
 		TestTrue(TEXT("Remove invalid bundle"), IFileManager::Get().DeleteDirectory(*InvalidBundle, false, true));
-		Module.Refresh();
-		Module.PublishNow();
+		Provider.Refresh();
+		Provider.PublishNow();
 		TestTrue(TEXT("Valid bundle is still readable after the next scan"), UAgentSkillToolset::GetSkills({ Id }).Contains(Id));
 		TestTrue(TEXT("Plugin unmount succeeds"), Plugins.UnmountExplicitlyLoadedPlugin(Name, &Failure));
 		TestEqual(TEXT("One unmount notification"), UnmountNotifications, 1);
 		TestFalse(TEXT("Plugin disabled after unmount returns"), Plugins.FindPlugin(Name)->IsEnabled());
 		TestFalse(TEXT("Plugin unmounted after unmount returns"), Plugins.FindPlugin(Name)->IsMounted());
 		TestTrue(TEXT("Unmount immediately revokes the published skill"), UAgentSkillToolset::GetSkills({ Id }).IsEmpty());
-		Module.PublishNow();
+		Provider.PublishNow();
 		TestFalse(TEXT("Unmounted plugin cannot be republished"), UAgentSkillToolset::ListSkills().Contains(Id));
 		TestTrue(TEXT("Plugin remount succeeds"), Plugins.MountExplicitlyLoadedPlugin(Name));
 		TestEqual(TEXT("Exactly one new mount notification on remount"), MountNotifications, 2);
-		Module.PublishNow();
+		Provider.PublishNow();
 		TestTrue(TEXT("Remounted plugin republishes skill"), IsFixtureInstructions(UAgentSkillToolset::GetSkills({ Id }).FindRef(Id).Instructions));
 		TestTrue(TEXT("Remounted plugin unmount succeeds"), Plugins.UnmountExplicitlyLoadedPlugin(Name, &Failure));
 		TestEqual(TEXT("Exactly one new unmount notification"), UnmountNotifications, 2);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMarkdownStopAndRestartTest, "AIAssistant.AgentMarkdownSkills.StopAndRestart",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMarkdownStopAndRestartTest::RunTest(const FString& Parameters)
+{
+	if (!GMarkdownSkillProvider)
+	{
+		AddError(TEXT("The Markdown skill provider is not running."));
+		return false;
+	}
+
+	FMarkdownSkillProvider& Provider = *GMarkdownSkillProvider;
+	// Drives what a change of AgentMarkdownSkills.Enabled calls; writing the variable here would leave an override behind.
+	const bool bWasStopped = Provider.bStopped;
+	ON_SCOPE_EXIT
+	{
+		if (bWasStopped)
+		{
+			Provider.Stop();
+		}
+		else
+		{
+			Provider.Start();
+			Provider.PublishNow();
+		}
+	};
+
+	Provider.Stop();
+	TestTrue(TEXT("Stopping ends scanning"), Provider.bStopped && !Provider.Controller.IsValid());
+	for (const TPair<FString, FString>& Skill : UAgentSkillToolset::ListSkills())
+	{
+		TestFalse(TEXT("No Markdown skill is listed while stopped"), Skill.Key.StartsWith(TEXT("skill://")));
+	}
+
+	Provider.Start();
+	TestTrue(TEXT("Starting resumes scanning"), !Provider.bStopped && Provider.Controller.IsValid());
+	const int32 RequestsBeforeRepeat = Provider.ScanRequests;
+	Provider.Start();
+	TestEqual(TEXT("Starting while running does not restart scanning"), Provider.ScanRequests, RequestsBeforeRepeat);
 	return true;
 }
 #endif
