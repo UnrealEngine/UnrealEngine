@@ -165,6 +165,9 @@ struct FObjData
 	/** This is the current material name in use */
 	FString CurrentMaterial;
 
+	/** Whether the warning about faces that were repaired or skipped while parsing was already logged */
+	bool bHasWarnedAboutRepairedFaces = false;
+
 	/** Generates a MeshDescription for the named group */
 	FMeshDescription MakeMeshDescriptionForGroup(const FString& GroupName, const FTransform& MeshGlobalTransform) const;
 
@@ -224,7 +227,7 @@ TArray<int32> FObjData::GetUVIndicesUsedByGroup(const FGroupData& GroupData) con
 		{
 			for (const FVertexData& VertexData : FaceData.Vertices)
 			{
-				if (ensure(UVs.IsValidIndex(VertexData.UVIndex)))
+				if (UVs.IsValidIndex(VertexData.UVIndex))
 				{
 					UVIndexSet.Add(VertexData.UVIndex);
 				}
@@ -291,6 +294,134 @@ int32 FObjData::GetGroupPolygonCount(const FString& GroupName) const
 	{
 		return Accum + FaceGroup.Faces.Num();
 	});
+}
+
+
+using FFaceCorners = TArray<FObjData::FVertexData, TInlineAllocator<8>>;
+
+
+/** Returns true when no position index appears twice, which a polygon of a mesh description requires. */
+static bool HasDistinctPositionIndices(const FFaceCorners& Corners)
+{
+	TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<8>> PositionIndices;
+	for (const FObjData::FVertexData& Corner : Corners)
+	{
+		if (PositionIndices.Contains(Corner.VertexIndex))
+		{
+			return false;
+		}
+		PositionIndices.Add(Corner.VertexIndex);
+	}
+	return true;
+}
+
+
+/** Returns the position indices of a loop, starting at its smallest one and going in the given direction. */
+static TArray<int32> GetLoopKey(TConstArrayView<FObjData::FVertexData> LoopCorners, bool bReversed)
+{
+	const int32 CornerCount = LoopCorners.Num();
+	int32 SmallestCornerIndex = 0;
+	for (int32 CornerIndex = 1; CornerIndex < CornerCount; ++CornerIndex)
+	{
+		if (LoopCorners[CornerIndex].VertexIndex < LoopCorners[SmallestCornerIndex].VertexIndex)
+		{
+			SmallestCornerIndex = CornerIndex;
+		}
+	}
+
+	TArray<int32> LoopKey;
+	LoopKey.Reserve(CornerCount);
+	for (int32 Offset = 0; Offset < CornerCount; ++Offset)
+	{
+		const int32 CornerIndex = bReversed ? (SmallestCornerIndex - Offset + CornerCount) % CornerCount : (SmallestCornerIndex + Offset) % CornerCount;
+		LoopKey.Add(LoopCorners[CornerIndex].VertexIndex);
+	}
+	return LoopKey;
+}
+
+
+/**
+ * Splits a face whose boundary visits a position more than once into the simple loops it is made of.
+ * Walking the corners, every time a position comes back the corners since its first visit close a loop. A loop of fewer
+ * than three corners (a repeated corner, or a spike such as 3 4 3) is discarded, so `1 2 3 4 3 5` becomes `3 4`, dropped,
+ * and `1 2 3 5`. A loop that repeats an earlier one, in either direction, is dropped since it would add coincident surface
+ * (`1 2 3 1 2 3` is a single triangle). Each loop keeps its own corner data.
+ */
+static void AppendSimpleLoops(const FFaceCorners& Corners, TArray<FObjData::FFaceData, TInlineAllocator<1>>& OutFaces)
+{
+	TSet<TArray<int32>> EmittedLoopKeys;
+	auto AppendLoop = [&OutFaces, &EmittedLoopKeys](const FObjData::FVertexData* LoopCorners, int32 LoopCornerCount)
+	{
+		if (LoopCornerCount < 3)
+		{
+			return;
+		}
+
+		const TConstArrayView<FObjData::FVertexData> LoopCornerView(LoopCorners, LoopCornerCount);
+		TArray<int32> LoopKey = GetLoopKey(LoopCornerView, false);
+		if (EmittedLoopKeys.Contains(LoopKey) || EmittedLoopKeys.Contains(GetLoopKey(LoopCornerView, true)))
+		{
+			return;
+		}
+
+		EmittedLoopKeys.Add(MoveTemp(LoopKey));
+		OutFaces.AddDefaulted_GetRef().Vertices.Append(LoopCorners, LoopCornerCount);
+	};
+
+	FFaceCorners OpenLoop;
+	TMap<int32, int32> OpenLoopCornerIndices;
+	for (const FObjData::FVertexData& Corner : Corners)
+	{
+		const int32* VisitedCornerIndexPtr = OpenLoopCornerIndices.Find(Corner.VertexIndex);
+		if (!VisitedCornerIndexPtr)
+		{
+			OpenLoopCornerIndices.Add(Corner.VertexIndex, OpenLoop.Num());
+			OpenLoop.Add(Corner);
+			continue;
+		}
+
+		const int32 FirstVisitIndex = *VisitedCornerIndexPtr;
+		AppendLoop(OpenLoop.GetData() + FirstVisitIndex, OpenLoop.Num() - FirstVisitIndex);
+		for (int32 CornerIndex = FirstVisitIndex + 1; CornerIndex < OpenLoop.Num(); ++CornerIndex)
+		{
+			OpenLoopCornerIndices.Remove(OpenLoop[CornerIndex].VertexIndex);
+		}
+		OpenLoop.RemoveAt(FirstVisitIndex + 1, OpenLoop.Num() - FirstVisitIndex - 1);
+	}
+
+	AppendLoop(OpenLoop.GetData(), OpenLoop.Num());
+}
+
+
+/**
+ * Splits a face into faces that a mesh description can represent.
+ * Corners without a valid position are dropped. A face that still uses a position more than once is split into its simple loops.
+ * Returns false if the face was modified or discarded.
+ */
+static bool GetRepresentableFaces(const FObjData::FFaceData& FaceData, TArray<FObjData::FFaceData, TInlineAllocator<1>>& OutFaces)
+{
+	FFaceCorners Corners;
+	for (const FObjData::FVertexData& VertexData : FaceData.Vertices)
+	{
+		if (VertexData.VertexIndex != INDEX_NONE)
+		{
+			Corners.Add(VertexData);
+		}
+	}
+
+	if (HasDistinctPositionIndices(Corners))
+	{
+		if (Corners.Num() < 3)
+		{
+			return false;
+		}
+
+		OutFaces.AddDefaulted_GetRef().Vertices.Append(Corners);
+		return Corners.Num() == FaceData.Vertices.Num();
+	}
+
+	AppendSimpleLoops(Corners, OutFaces);
+	return false;
 }
 
 
@@ -728,15 +859,28 @@ namespace ObjParserUtils
 
 		if (FaceData.Vertices.Num() > 2)
 		{
-			FObjData::FGroupData& GroupData = ObjData.Groups.FindOrAdd(ObjData.CurrentGroup);
-			// Start new face group if last one had different material
-			if (GroupData.FaceGroups.IsEmpty() || (GroupData.FaceGroups.Last().MaterialName != ObjData.CurrentMaterial))
+			// Faces that a mesh description cannot represent are repaired here, so everything built from the
+			// stored faces (vertex and UV mappings, polygons, edge hardness) only ever sees valid faces.
+			TArray<FObjData::FFaceData, TInlineAllocator<1>> RepresentableFaces;
+			if (!GetRepresentableFaces(FaceData, RepresentableFaces) && !ObjData.bHasWarnedAboutRepairedFaces)
 			{
-				GroupData.FaceGroups.Emplace();
-				GroupData.FaceGroups.Last().MaterialName = ObjData.CurrentMaterial;
+				// Tracked per parsed file, as parsing of one file runs on a single thread.
+				ObjData.bHasWarnedAboutRepairedFaces = true;
+				UE_LOGF(LogInterchangeObjImport, Warning, "Interchange Obj translator: One or more faces have invalid or repeated vertices, they were repaired or skipped");
 			}
 
-			GroupData.FaceGroups.Last().Faces.Emplace(FaceData);
+			if (!RepresentableFaces.IsEmpty())
+			{
+				FObjData::FGroupData& GroupData = ObjData.Groups.FindOrAdd(ObjData.CurrentGroup);
+				// Start new face group if last one had different material
+				if (GroupData.FaceGroups.IsEmpty() || (GroupData.FaceGroups.Last().MaterialName != ObjData.CurrentMaterial))
+				{
+					GroupData.FaceGroups.Emplace();
+					GroupData.FaceGroups.Last().MaterialName = ObjData.CurrentMaterial;
+				}
+
+				GroupData.FaceGroups.Last().Faces.Append(MoveTemp(RepresentableFaces));
+			}
 		}
 		else
 		{
