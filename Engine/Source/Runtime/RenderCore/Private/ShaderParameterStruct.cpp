@@ -6,6 +6,7 @@
 
 #include "ShaderParameterStruct.h"
 #include "RenderUtils.h"
+#include "ShaderCore.h"
 
 FRDGTextureAccess::FRDGTextureAccess(FRDGTexture* InTexture, ERHIAccess InAccess)
 	: FRDGTextureAccess(InTexture, InTexture ? InTexture->GetSubresourceRange() : FRDGTextureSubresourceRange(), InAccess)
@@ -682,18 +683,6 @@ void ValidateShaderParameterResourcesRHI(const void* Contents, const FRHIUniform
 
 #endif // DO_CHECK
 
-#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
-static uint32 GetSpecConstantsHash(FSpecializationViewType SpecConstants)
-{
-	uint32 Hash = 0;
-	for (const FSpecializationKeyType Value : SpecConstants)
-	{
-		Hash = HashCombineFast(Hash, GetTypeHash(Value));
-	}
-	return Hash;
-}
-#endif // PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
-
 FResourceExclusionArray GetSpecializationResourceExclusions(const TShaderRef<FShader>& Shader)
 {
 #if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
@@ -702,7 +691,7 @@ FResourceExclusionArray GetSpecializationResourceExclusions(const TShaderRef<FSh
 	{
 		FResourceExclusionArray ResourceExclusions;
 
-		const uint32 SpecializationHash = GetSpecConstantsHash(Shader.GetSpecializationConstants());
+		const uint32 SpecializationHash = FSpecializationConstantData::HashValues(Shader.GetSpecializationConstants());
 		const FShaderParameterBindings& Bindings = Shader->Bindings;
 		// Only one of the two following loops will fill ResourceExclusions (depending on if bindless is enabled)
 		for (const FShaderParameterBindings::FResourceParameter& Parameter : Bindings.GetResourceParameters())
