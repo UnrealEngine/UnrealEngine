@@ -503,7 +503,9 @@ extern "C"
 
 	uba::u64 TimeToTick(uba::u64 time)
 	{
-		return time * 10'000'000 / uba::GetFrequency();
+		// Multiplying the whole time first would overflow after about 30 minutes when the frequency is 1 GHz, as on Mac and Linux
+		uba::u64 frequency = uba::GetFrequency();
+		return time / frequency * 10'000'000 + time % frequency * 10'000'000 / frequency;
 	}
 
 	// 100ns ticks
