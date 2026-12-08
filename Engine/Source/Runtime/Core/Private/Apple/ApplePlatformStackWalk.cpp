@@ -15,6 +15,7 @@
 #include <signal.h>
 #include "Apple/PostAppleSystemHeaders.h"
 #include "CoreGlobals.h"
+#include "Misc/PreventTailCall.h"
 #include "Misc/ScopeLock.h"
 #include "Templates/UnrealTemplate.h"
 #include "HAL/IConsoleManager.h"
@@ -196,7 +197,10 @@ uint32 FApplePlatformStackWalk::CaptureStackBackTrace( uint64* BackTrace, uint32
 		return plcrashreporter_backtrace((void**)BackTrace, MaxDepth);
 	}
 #endif
-	return backtrace((void**)BackTrace, MaxDepth);
+	const uint32 Depth = backtrace((void**)BackTrace, MaxDepth);
+	// Callers skip this function, which only works while it is still on the callstack.
+	UE::PreventTailCall();
+	return Depth;
 }
 
 bool FApplePlatformStackWalk::ProgramCounterToHumanReadableString( int32 CurrentCallDepth, uint64 ProgramCounter, ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, FGenericCrashContext* Context )

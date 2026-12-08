@@ -23,6 +23,7 @@
 #if INSTRUMENT_AUDIODEVICE_HANDLES
 #include "Containers/StringConv.h"
 #include "HAL/PlatformStackWalk.h"
+#include "Misc/PreventTailCall.h"
 #endif
 
 
@@ -1679,6 +1680,8 @@ FAudioDeviceHandle::FAudioDeviceHandle(FAudioDevice* InDevice, Audio::FDeviceId 
 {
 #if INSTRUMENT_AUDIODEVICE_HANDLES
 	AddStackDumpToAudioDeviceContainer();
+	// The stack dump skips this constructor, which only works while it is still on the callstack.
+	UE::PreventTailCall();
 #endif
 }
 

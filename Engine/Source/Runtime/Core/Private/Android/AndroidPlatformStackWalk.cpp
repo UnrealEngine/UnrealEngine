@@ -33,6 +33,7 @@
 #endif
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/PreventTailCall.h"
 #include "Misc/ScopeExit.h"
 
 // Some devices with Android 10 have XOM security feature and walking stack might crash
@@ -283,7 +284,10 @@ uint32 FAndroidPlatformStackWalk::CaptureStackBackTrace(uint64* BackTrace, uint3
 	}
 	else
 	{
-		return unw_backtrace((void**)BackTrace, MaxDepth);
+		const uint32 Depth = unw_backtrace((void**)BackTrace, MaxDepth);
+		// Callers skip this function, which only works while it is still on the callstack.
+		UE::PreventTailCall();
+		return Depth;
 	}
 #else
 	return DefaultUnwindBacktrace();

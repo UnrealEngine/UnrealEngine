@@ -10,6 +10,7 @@
 #include "GenericPlatform/GenericPlatformStackWalk.h"
 #include "HAL/PlatformStackWalk.h"
 #include "Layout/WidgetPath.h"
+#include "Misc/PreventTailCall.h"
 #include "Misc/StringBuilder.h"
 #include "Types/ReflectionMetadata.h"
 #include "UObject/UObjectGlobals.h"
@@ -410,6 +411,7 @@ void FConsoleSlateDebugger::OnWarning(const FSlateDebuggingWarningEventArgs& Eve
 	UE_LOGF(LogSlateDebugger, Warning, "%ls", *EventArgs.ToText().ToString());
 
 	OptionallyDumpCallStack();
+	UE::PreventTailCall();
 }
 
 void FConsoleSlateDebugger::OnInputEvent(const FSlateDebuggingInputEventArgs& EventArgs)
@@ -423,6 +425,7 @@ void FConsoleSlateDebugger::OnInputEvent(const FSlateDebuggingInputEventArgs& Ev
 	UE_LOGF(LogSlateDebugger, Log, "%ls", *EventArgs.ToText().ToString());
 
 	OptionallyDumpCallStack();
+	UE::PreventTailCall();
 }
 
 void FConsoleSlateDebugger::OnFocusEvent(const FSlateDebuggingFocusEventArgs& EventArgs)
@@ -435,6 +438,7 @@ void FConsoleSlateDebugger::OnFocusEvent(const FSlateDebuggingFocusEventArgs& Ev
 	UE_LOGF(LogSlateDebugger, Log, "%ls", *EventArgs.ToText().ToString());
 
 	OptionallyDumpCallStack();
+	UE::PreventTailCall();
 }
 
 void FConsoleSlateDebugger::OnAttemptNavigationEvent(const FSlateDebuggingNavigationEventArgs& EventArgs)
@@ -442,11 +446,13 @@ void FConsoleSlateDebugger::OnAttemptNavigationEvent(const FSlateDebuggingNaviga
 	UE_LOGF(LogSlateDebugger, Log, "%ls", *EventArgs.ToText().ToString());
 
 	OptionallyDumpCallStack();
+	UE::PreventTailCall();
 }
 
 void FConsoleSlateDebugger::OnExecuteNavigationEvent(const FSlateDebuggingExecuteNavigationEventArgs& EventArgs)
 {
 	OptionallyDumpCallStack();
+	UE::PreventTailCall();
 }
 
 void FConsoleSlateDebugger::OnCaptureStateChangeEvent(const FSlateDebuggingMouseCaptureEventArgs& EventArgs)
@@ -454,6 +460,7 @@ void FConsoleSlateDebugger::OnCaptureStateChangeEvent(const FSlateDebuggingMouse
 	UE_LOGF(LogSlateDebugger, Log, "%ls", *EventArgs.ToText().ToString());
 
 	OptionallyDumpCallStack();
+	UE::PreventTailCall();
 }
 
 void FConsoleSlateDebugger::OnCursorChangeEvent(const FSlateDebuggingCursorQueryEventArgs& EventArgs)
@@ -461,6 +468,7 @@ void FConsoleSlateDebugger::OnCursorChangeEvent(const FSlateDebuggingCursorQuery
 	UE_LOGF(LogSlateDebugger, Log, "%ls", *EventArgs.ToText().ToString());
 
 	OptionallyDumpCallStack();
+	UE::PreventTailCall();
 }
 
 void FConsoleSlateDebugger::OptionallyDumpCallStack()
@@ -472,6 +480,7 @@ void FConsoleSlateDebugger::OptionallyDumpCallStack()
 
 	PrintScriptCallstack();
 
+	// The skipped frames include the caller, which must call UE::PreventTailCall() after this to stay on the callstack.
 	TArray<FProgramCounterSymbolInfo> Stack = FPlatformStackWalk::GetStack(7, 5);
 
 	for (int i = 0; i < Stack.Num(); i++)

@@ -21,6 +21,7 @@
 #	include <winternl.h>
 #include "Windows/HideWindowsPlatformTypes.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/PreventTailCall.h"
 #include "Misc/ScopeExit.h"
 #include "Trace/Trace.inl"
 #include "HAL/Runnable.h"
@@ -1118,7 +1119,10 @@ uint32 CallstackTrace_GetCurrentId()
 		return 0;
 	}
 
-	return CallstackTrace_GetCurrentId_Private();
+	const uint32 Id = CallstackTrace_GetCurrentId_Private();
+	// FrameSkip only skips this function if it is still on the callstack during the walk.
+	UE::PreventTailCall();
+	return Id;
 }
 
 #endif // defined(PLATFORM_SUPPORTS_TRACE_WIN32_CALLSTACK) && UE_CALLSTACK_TRACE_ENABLED

@@ -8,6 +8,7 @@
 #include "Hash/CityHash.h"
 #include "Misc/Fork.h"
 #include "Misc/Paths.h"
+#include "Misc/PreventTailCall.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Unix/UnixPlatformFile.h"
@@ -603,7 +604,10 @@ bool FForkPageProtector::HandleNewCrashAddress(void* CrashAddress)
 	//TODO: check return code here, it can fail to change protection
 	mprotect(reinterpret_cast<void*>(PageAlignedAddress), FPlatformMemory::GetConstants().PageSize, PROT_READ | PROT_WRITE);
 
-	return DumpCallstackInfoToFile();
+	const bool bDumped = DumpCallstackInfoToFile();
+	// IgnoreCount in DumpCallstackInfoToFile counts this function, which must still be on the callstack.
+	UE::PreventTailCall();
+	return bDumped;
 }
 
 const FString& FForkPageProtector::GetOutputFileLocation()
