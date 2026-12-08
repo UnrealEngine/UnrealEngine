@@ -1892,8 +1892,15 @@ void FMetasoundFrontendClassInput::ResetDefaults(bool bInitializeDefaultPage)
 void FMetasoundFrontendClassInput::SetDefaults(TArray<FMetasoundFrontendClassInputDefault> InputDefaults)
 {
 #if DO_CHECK
-	auto IsDefaultPageID = [](const FMetasoundFrontendClassInputDefault& Default) { return Default.PageID == Metasound::Frontend::DefaultPageID; };
-	check(InputDefaults.ContainsByPredicate(IsDefaultPageID));
+	check(!InputDefaults.IsEmpty());
+
+	// Cooking strips the pages a platform won't use, which can include the Default page, and one page
+	// is enough to resolve a default at runtime. Only the editor outside a cook requires it.
+	if (GIsEditor && !IsRunningCookCommandlet())
+	{
+		auto IsDefaultPageID = [](const FMetasoundFrontendClassInputDefault& Default) { return Default.PageID == Metasound::Frontend::DefaultPageID; };
+		check(InputDefaults.ContainsByPredicate(IsDefaultPageID));
+	}
 #endif // DO_CHECK
 
 	Defaults = MoveTemp(InputDefaults);
