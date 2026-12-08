@@ -121,6 +121,14 @@ UObject* UToolsetRegistrationTestWorldPatternSubsystem::ResolveToolDispatchTarge
 	return World ? World->GetSubsystem<UToolsetRegistrationTestWorldPatternSubsystem>() : nullptr;
 }
 
+const TCHAR* const UToolsetRegistrationTestWorldPatternSubsystem::UnavailableReason =
+	TEXT("No test world is designated.");
+
+FString UToolsetRegistrationTestWorldPatternSubsystem::GetDispatchTargetUnavailableReason() const
+{
+	return UnavailableReason;
+}
+
 int32 UToolsetRegistrationTestWorldPatternSubsystem::BumpAndRead()
 {
 	return ++BumpCount;
@@ -593,6 +601,11 @@ void FToolsetRegistrarSpec::Define()
 			// keeping a test against.
 			TestTrue("ReportedUnresolvedTarget",
 				Result->Error.Contains(TEXT("dispatch target could not be resolved")));
+			// The provider's own reason replaces the generic explanation.
+			TestTrue("ReportedProviderReason",
+				Result->Error.Contains(UToolsetRegistrationTestWorldPatternSubsystem::UnavailableReason));
+			TestFalse("GenericReasonReplaced",
+				Result->Error.Contains(TEXT("does not exist yet")));
 			TestEqual(TEXT("CdoUntouched"),
 				GetDefault<UToolsetRegistrationTestWorldPatternSubsystem>()->BumpCount, 0);
 		});

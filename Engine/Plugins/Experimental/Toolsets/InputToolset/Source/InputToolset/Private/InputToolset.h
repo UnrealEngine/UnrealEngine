@@ -245,6 +245,7 @@ public:
 	//~ Begin IToolsetProvider
 	virtual bool UsesInstanceDispatch() const override { return true; }
 	virtual UObject* ResolveToolDispatchTarget() const override;
+	virtual FString GetDispatchTargetUnavailableReason() const override;
 	//~ End IToolsetProvider
 
 	/**

@@ -1201,6 +1201,11 @@ UObject* UInputToolset::ResolveToolDispatchTarget() const
 	return LocalPlayer ? LocalPlayer->GetSubsystem<UInputToolset>() : nullptr;
 }
 
+FString UInputToolset::GetDispatchTargetUnavailableReason() const
+{
+	return TEXT("Input is applied to a local player, and none is live. Start a Play In Editor session (or a game) first.");
+}
+
 void UInputToolset::Deinitialize()
 {
 	/**

@@ -416,10 +416,19 @@ namespace UE::ToolsetRegistry
 		UObject* Target = ResolveDispatchTarget();
 		if (!Target)
 		{
+			FString Reason;
+			if (const IToolsetProvider* Definition = Cast<IToolsetProvider>(Toolset.Get()->GetDefaultObject()))
+			{
+				Reason = Definition->GetDispatchTargetUnavailableReason();
+			}
+			if (Reason.IsEmpty())
+			{
+				Reason = TEXT("The instance does not exist yet, or has been destroyed.");
+			}
 			return FStringValueOrErrorFuture::MakeError(FString::Printf(
 				TEXT("Toolset %s uses instance dispatch but its dispatch target could not be "
-					 "resolved. The instance does not exist yet, or has been destroyed."),
-				*ToolsetName));
+					 "resolved. %s"),
+				*ToolsetName, *Reason));
 		}
 		if (Target != BoundDispatchTarget.Get())
 		{

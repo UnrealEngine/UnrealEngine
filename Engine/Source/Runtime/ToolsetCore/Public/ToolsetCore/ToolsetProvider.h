@@ -86,4 +86,13 @@ public:
 	{
 		return nullptr;
 	}
+
+	// Why ResolveToolDispatchTarget returned null, in a sentence the caller can act on (for example,
+	// "Start a Play In Editor session."). It ends the error a tool call fails with when there is no
+	// target. Empty keeps the generic explanation, which only says the instance does not exist yet or
+	// is gone.
+	virtual FString GetDispatchTargetUnavailableReason() const
+	{
+		return FString();
+	}
 };

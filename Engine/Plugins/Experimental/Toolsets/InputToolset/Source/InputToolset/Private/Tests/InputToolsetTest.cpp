@@ -277,19 +277,33 @@ BEGIN_DEFINE_SPEC(FInputToolsetSpec,
 		FAutomationEditorCommonUtils::LoadMap(TEXT("/Engine/Maps/Templates/Template_Default"));
 		ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(/*bSimulateInEditor=*/false));
 
+		/**
+		 * Enhanced Input rebuilds its control mappings a frame or two after the controller is ready (for example as the
+		 * pawn's input component joins the stack). A rebuild drops the instance data of an injected action that no
+		 * mapping uses, so a hold that overlaps it can lose the end of that action's trigger events, such as the
+		 * Completed handler of a Released trigger. Starting only once the worlds have stayed ready this long lets the
+		 * rebuilds finish first.
+		 */
+		constexpr int32 MinSettledPolls = 10;
+		const TSharedRef<int32> SettledPolls = MakeShared<int32>(0);
 		const double StartTime = FPlatformTime::Seconds();
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(
-			[this, NumWorlds, Start = MoveTemp(Start), StartTime]() -> bool
+			[this, NumWorlds, Start = MoveTemp(Start), StartTime, SettledPolls]() -> bool
 			{
 				const TArray<UWorld*> Worlds = UE::InputToolset::Test::GetPIEWorldsReadyForInput();
 				if (Worlds.Num() < NumWorlds)
 				{
+					*SettledPolls = 0;
 					if (FPlatformTime::Seconds() - StartTime > 30.0)
 					{
 						AddError(FString::Printf(TEXT("Timed out waiting for %d PIE worlds ready for input."), NumWorlds));
 						ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
 						return true;
 					}
+					return false;
+				}
+				if (++*SettledPolls < MinSettledPolls)
+				{
 					return false;
 				}
 

@@ -129,12 +129,17 @@ public:
 
 	virtual UObject* ResolveToolDispatchTarget() const override;
 
+	virtual FString GetDispatchTargetUnavailableReason() const override;
+
 	/** Returns the incremented count, so a caller can tell which object ran the tool. */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	int32 BumpAndRead();
 
 	// Worlds this fixture is allowed to attach to; see the sibling fixture's note.
 	static const TCHAR* const TestWorldNamePrefix;
+
+	// What GetDispatchTargetUnavailableReason answers, so a spec can look for it in the error.
+	static const TCHAR* const UnavailableReason;
 
 	// Stands in for the engine's notion of the world in play. The spec points this at the world it
 	// wants tools to reach, which is what lets one case hand off from one world to the next.
