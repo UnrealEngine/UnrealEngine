@@ -239,7 +239,7 @@ struct AUTORTFM_DISABLE FOpEmitter
 	template <typename Opcode, typename... ArgumentTypes>
 	int32 EmitOp(const FLocation& Location, ArgumentTypes&&... Arguments)
 	{
-		const int32 Offset = OpBytes.AddUninitialized(sizeof(Opcode));
+		const int32 Offset = OpBytes.AddZeroed(sizeof(Opcode));
 		Opcode* NewOp = new (std::launder(OpBytes.GetData() + Offset)) Opcode(CoerceOperand(Forward<ArgumentTypes>(Arguments))...);
 		checkSlow((BitCast<uint64>(NewOp) % alignof(Opcode)) == 0);
 		if (OpLocations.IsEmpty() || OpLocations.Top().Location != Location)

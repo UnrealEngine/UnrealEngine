@@ -8985,5 +8985,65 @@ void FVerseVMBytecodeTestFixture::Define()
 			CheckShift(&VIntrinsics::BitShiftLeft, int64(1) << 31, 31, int64(1) << 62);
 		});
 	});
+
+	Describe("Emitting ops that have padding", [this]() {
+		It("should leave the padding bytes zeroed", [this]() {
+			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
+				static constexpr int32 NumMoves = 1024;
+
+				// Free blocks full of nonzero bytes in each size the emitter's op buffer grows through, so that the buffer reuses them.
+				for (int32 Round = 0; Round < 4; ++Round)
+				{
+					TArray<uint8> DirtyBuffers[8];
+					for (TArray<uint8>& DirtyBuffer : DirtyBuffers)
+					{
+						for (int32 Index = 0; Index <= NumMoves; ++Index)
+						{
+							DirtyBuffer.AddUninitialized(sizeof(FOpMove));
+							FMemory::Memset(DirtyBuffer.GetData(), 0xA5, DirtyBuffer.Max());
+						}
+					}
+				}
+
+				FEmptyLocationOpEmitter Emitter(Context, 0, 0);
+				Emitter.DisableRegisterAllocation();
+				const FRegisterIndex Dest = Emitter.AllocateRegisterNoReset();
+				const FConstantIndex ZeroConstant = Emitter.AllocateConstant(VInt(0));
+				for (int32 Index = 0; Index < NumMoves; ++Index)
+				{
+					Emitter.Move(Dest, ZeroConstant);
+				}
+				Emitter.Return(Dest);
+				VProcedure& Procedure = Emitter.MakeProcedure(Context);
+
+				auto CountNonZeroBytes = [](const uint8* Begin, const uint8* End) {
+					int32 NumNonZeroBytes = 0;
+					for (const uint8* Byte = Begin; Byte < End; ++Byte)
+					{
+						NumNonZeroBytes += *Byte != 0;
+					}
+					return NumNonZeroBytes;
+				};
+
+				int32 NumPaddingBytes = 0;
+				int32 NumNonZeroPaddingBytes = 0;
+				const FOpMove* Moves = BitCast<const FOpMove*>(Procedure.GetOpsBegin());
+				for (int32 Index = 0; Index < NumMoves; ++Index)
+				{
+					const FOpMove& Move = Moves[Index];
+					const uint8* OpcodeEnd = BitCast<const uint8*>(&Move.Opcode) + sizeof(Move.Opcode);
+					const uint8* DestBegin = BitCast<const uint8*>(&Move.Dest);
+					const uint8* SourceEnd = BitCast<const uint8*>(&Move.Source) + sizeof(Move.Source);
+					const uint8* MoveEnd = BitCast<const uint8*>(&Move + 1);
+					NumPaddingBytes += static_cast<int32>((DestBegin - OpcodeEnd) + (MoveEnd - SourceEnd));
+					NumNonZeroPaddingBytes += CountNonZeroBytes(OpcodeEnd, DestBegin) + CountNonZeroBytes(SourceEnd, MoveEnd);
+				}
+
+				// If Move stops having padding, this test needs another op.
+				TestTrue(TEXT("Move has padding bytes"), NumPaddingBytes > 0);
+				TestEqual(TEXT("Nonzero padding bytes"), NumNonZeroPaddingBytes, 0);
+			});
+		});
+	});
 }
 #endif
