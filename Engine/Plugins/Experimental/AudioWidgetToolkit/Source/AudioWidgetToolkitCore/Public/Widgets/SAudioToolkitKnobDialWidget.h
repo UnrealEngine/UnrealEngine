@@ -6,6 +6,8 @@
 #include "Utils/AudioToolkitValueControlInputHelper.h"
 #include "Widgets/SLeafWidget.h"
 
+#define UE_API AUDIOWIDGETTOOLKITCORE_API
+
 namespace UE::Audio::WidgetToolkit
 {
 	class IAudioToolkitProceduralFill;
@@ -14,8 +16,8 @@ namespace UE::Audio::WidgetToolkit
 	 * The knob's painted, interactive dial: body circle, indicator line, value arc, and all mouse
 	 * handling, purely in normalized 0..1 travel space. A drag is always an anchored vertical drag
 	 * (up increases); there is no jump-to-cursor. Raw input values are reported upward; the owning
-	 * compound widget quantizes through its mapper and pushes the snapped value back. Mapping, label,
-	 * and event policy do not live here.
+	 * compound widget quantizes through its mapper and pushes the snapped value back. Value mapping,
+	 * the label and the meaning of each event belong to the owning widget.
 	 */
 	class SAudioToolkitKnobDialWidget : public SLeafWidget
 	{
@@ -39,39 +41,39 @@ namespace UE::Audio::WidgetToolkit
 			SLATE_EVENT(FOnAudioToolkitValueControlResetRequested, OnResetRequested)
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 
 		// Pushes the owner's settings for display and hit math.
-		void SetVisualSettings(const FAudioToolkitKnobWidgetSettingsSlate& InSettings);
+		UE_API void SetVisualSettings(const FAudioToolkitKnobWidgetSettingsSlate& InSettings);
 
 		// Sets the displayed dial position (0..1). Display only; fires no events.
-		void SetNormalizedValue(float InNormalizedValue);
+		UE_API void SetNormalizedValue(float InNormalizedValue);
 
 		// Marks the dial as animated (one of its layer brushes is a material rather than a static texture), so the widget repaints continuously.
-		void SetAnimatedFill(bool bInAnimatedFill);
+		UE_API void SetAnimatedFill(bool bInAnimatedFill);
 
 		// Injects the procedural fill content, driven on a timer while FillMode is Procedural. Null disengages it.
-		void SetProceduralFill(const TSharedPtr<IAudioToolkitProceduralFill>& InProceduralFill);
+		UE_API void SetProceduralFill(const TSharedPtr<IAudioToolkitProceduralFill>& InProceduralFill);
 
 		// SWidget interface overrides
-		virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const override;
-		virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
-		virtual bool ComputeVolatility() const override;
-		virtual FReply OnMouseButtonDown(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-		virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-		virtual FReply OnMouseMove(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-		virtual FReply OnMouseButtonUp(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-		virtual void OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLostEvent) override;
-		virtual FReply OnMouseWheel(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-		virtual FCursorReply OnCursorQuery(const FGeometry& InMyGeometry, const FPointerEvent& InCursorEvent) const override;
+		UE_API virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const override;
+		UE_API virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
+		UE_API virtual bool ComputeVolatility() const override;
+		UE_API virtual FReply OnMouseButtonDown(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+		UE_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+		UE_API virtual FReply OnMouseMove(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+		UE_API virtual FReply OnMouseButtonUp(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+		UE_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLostEvent) override;
+		UE_API virtual FReply OnMouseWheel(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+		UE_API virtual FCursorReply OnCursorQuery(const FGeometry& InMyGeometry, const FPointerEvent& InCursorEvent) const override;
 
 		// Ring and body measurements derived from the allotted local size, and the arc's angles: the dial draws inside the
 		// centered square, the ticks (when shown) take its outer band, the arc ring sits on the body's
 		// clearance growing toward the knob edge inside that band, and the body sits inside it. An owner reads them to draw
-		// over the dial in step with it (see SAudioToolkitRangeKnobWidget).
+		// over the dial in step with it.
 		struct FDialGeometry
 		{
-			FVector2f Center;
+			FVector2f Center = FVector2f::ZeroVector;
 			float OuterRadius      = 0.0f;
 			float KnobRadius       = 0.0f;
 			float TrackOuterRadius = 0.0f;
@@ -81,7 +83,7 @@ namespace UE::Audio::WidgetToolkit
 			float ArcSweepRadians  = 0.0f;
 		};
 
-		FDialGeometry ComputeDialGeometry(const FVector2f& InLocalSize) const;
+		UE_API FDialGeometry ComputeDialGeometry(const FVector2f& InLocalSize) const;
 
 	private:
 		bool AreTicksVisible() const { return Settings.bShowTicks && Settings.NumTickIntervals > 0 && Settings.TickLength > 0.0f; }
@@ -91,14 +93,14 @@ namespace UE::Audio::WidgetToolkit
 
 		// True when the cursor is over the dial's circle (body, gap, and arc ring). Presses outside are
 		// ignored so the widget's empty corners are not grabbable.
-		bool IsCursorOverInteractiveArea(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) const;
+		UE_API bool IsCursorOverInteractiveArea(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) const;
 
 		// Procedural fill (EAudioWidgetToolkitFillMode::Procedural): the content is owned by the injected implementation; the widget only drives it on a timer.
-		EActiveTimerReturnType UpdateProceduralTexture(double InCurrentTime, float InDeltaTime);
-		bool ShouldRunProceduralTimer() const;
-		void UpdateProceduralTimer();
-		void StartProceduralTimer();
-		void StopProceduralTimer();
+		UE_API EActiveTimerReturnType UpdateProceduralTexture(double InCurrentTime, float InDeltaTime);
+		UE_API bool ShouldRunProceduralTimer() const;
+		UE_API void UpdateProceduralTimer();
+		UE_API void StartProceduralTimer();
+		UE_API void StopProceduralTimer();
 
 		FAudioToolkitKnobWidgetSettingsSlate Settings;
 
@@ -127,3 +129,5 @@ namespace UE::Audio::WidgetToolkit
 		bool bAnimatedFill = false;
 	};
 }
+
+#undef UE_API

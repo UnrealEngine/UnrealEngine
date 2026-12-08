@@ -10,6 +10,8 @@
 #include "Utils/AudioToolkitValueControlInputHelper.h"
 #include "Widgets/SPanel.h"
 
+#define UE_API AUDIOWIDGETTOOLKITCORE_API
+
 namespace UE::Audio::WidgetToolkit
 {
 	class FAudioToolkitValueMapper;
@@ -21,7 +23,8 @@ namespace UE::Audio::WidgetToolkit
 	 * The slider's interactive bar: backplate, track, and value fill layers composed as fill widgets, a
 	 * custom-painted handle, and all mouse handling, purely in normalized 0..1 travel space. Raw input
 	 * positions are reported upward; the owning compound widget quantizes through its mapper and pushes
-	 * the snapped position back. Mapping, label, and event policy do not live here.
+	 * the snapped position back. Value mapping, the label and the meaning of each event belong to the
+	 * owning widget.
 	 */
 	class SAudioToolkitSliderBarWidget : public SPanel
 	{
@@ -50,76 +53,76 @@ namespace UE::Audio::WidgetToolkit
 			SLATE_EVENT(FOnAudioToolkitValueControlResetRequested, OnResetRequested)
 		SLATE_END_ARGS()
 
-		SAudioToolkitSliderBarWidget();
+		UE_API SAudioToolkitSliderBarWidget();
 
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 
 		// Pushes the owner's settings for layout and hit math. Rebuilds the rounded-box brushes.
-		void SetVisualSettings(const FAudioToolkitSliderWidgetSettingsSlate& InSettings);
+		UE_API void SetVisualSettings(const FAudioToolkitSliderWidgetSettingsSlate& InSettings);
 
 		// Pushes the three fill layers' settings into the composed fill widgets.
-		void SetFillSettings(const FAudioToolkitFillPainterSettings& InBackplate, const FAudioToolkitFillPainterSettings& InTrackBackground, const FAudioToolkitFillPainterSettings& InFill);
+		UE_API void SetFillSettings(const FAudioToolkitFillPainterSettings& InBackplate, const FAudioToolkitFillPainterSettings& InTrackBackground, const FAudioToolkitFillPainterSettings& InFill);
 
 		// Pushes the ruler's settings and the units its labels can repeat.
-		void SetRulerSettings(const FAudioToolkitRulerSettings& InRulerSettings, const FText& InUnitsText);
+		UE_API void SetRulerSettings(const FAudioToolkitRulerSettings& InRulerSettings, const FText& InUnitsText);
 
 		// Pushes the owner's mapper into the ruler, so its hashes follow the value mapping.
-		void SetRulerMapper(const FAudioToolkitValueMapper& InMapper);
+		UE_API void SetRulerMapper(const FAudioToolkitValueMapper& InMapper);
 
 		// Sets the displayed handle position (0..1). Display only; fires no events.
-		void SetNormalizedValue(float InNormalizedValue);
+		UE_API void SetNormalizedValue(float InNormalizedValue);
 
 		// Marks the fill layers' brushes as animated (a material rather than a static texture), so the layers repaint continuously.
-		void SetAnimatedFill(bool bInAnimatedFill);
+		UE_API void SetAnimatedFill(bool bInAnimatedFill);
 
 		// Marks the handle brush as animated, so this widget repaints continuously; the fill layers are marked through SetAnimatedFill.
-		void SetAnimatedHandle(bool bInAnimatedHandle);
+		UE_API void SetAnimatedHandle(bool bInAnimatedHandle);
 
 		// Injects the value fill's procedural content, driven while FillMode is Procedural. Null disengages it.
-		void SetProceduralFill(const TSharedPtr<IAudioToolkitProceduralFill>& InProceduralFill);
+		UE_API void SetProceduralFill(const TSharedPtr<IAudioToolkitProceduralFill>& InProceduralFill);
 
 		// SWidget interface overrides
-		virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const override;
-		virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
-		virtual void OnArrangeChildren(const FGeometry& InAllottedGeometry, FArrangedChildren& OutArrangedChildren) const override;
-		virtual FChildren* GetChildren() override;
-		virtual bool ComputeVolatility() const override;
-		virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-		virtual FReply OnMouseButtonDown(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-		virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-		virtual FReply OnMouseMove(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-		virtual FReply OnMouseButtonUp(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-		virtual void OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLostEvent) override;
-		virtual FReply OnMouseWheel(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+		UE_API virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const override;
+		UE_API virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
+		UE_API virtual void OnArrangeChildren(const FGeometry& InAllottedGeometry, FArrangedChildren& OutArrangedChildren) const override;
+		UE_API virtual FChildren* GetChildren() override;
+		UE_API virtual bool ComputeVolatility() const override;
+		UE_API virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+		UE_API virtual FReply OnMouseButtonDown(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+		UE_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+		UE_API virtual FReply OnMouseMove(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+		UE_API virtual FReply OnMouseButtonUp(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+		UE_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLostEvent) override;
+		UE_API virtual FReply OnMouseWheel(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
 
 	private:
 		// Maps the cursor to a normalized position over the track rect's travel span.
-		float ComputeNormalizedValueFromCursor(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) const;
+		UE_API float ComputeNormalizedValueFromCursor(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) const;
 
 		// The handle center's position along the travel axis for the current value.
-		float ComputeHandleCenter(const FVector2f& InLocalSize, bool bInVertical) const;
+		UE_API float ComputeHandleCenter(const FVector2f& InLocalSize, bool bInVertical) const;
 
 		// The handle's draw offset: centered on the value along the travel axis, clamped inside the widget.
-		FVector2f ComputeHandleOffset(const FVector2f& InLocalSize, bool bInVertical) const;
+		UE_API FVector2f ComputeHandleOffset(const FVector2f& InLocalSize, bool bInVertical) const;
 
 		// Handle size clamped to the widget area, so oversized settings never draw or hit-test outside it.
-		FVector2f ComputeClampedHandleSize(const FVector2f& InLocalSize) const;
+		UE_API FVector2f ComputeClampedHandleSize(const FVector2f& InLocalSize) const;
 
 		// A strip's rendered size: authored cross size, travel length scaled with the widget from the desired size.
-		FVector2f ComputeScaledStripSize(const FVector2f& InAuthoredSize, const FVector2f& InLocalSize) const;
+		UE_API FVector2f ComputeScaledStripSize(const FVector2f& InAuthoredSize, const FVector2f& InLocalSize) const;
 
 		// Travel-axis length at which the strips render at their authored sizes: the longest authored desired, backplate, or track length.
-		double ComputeTravelReferenceLength() const;
+		UE_API double ComputeTravelReferenceLength() const;
 
 		// Cross-axis extent of the centered strips and handle, which the ruler sits beside.
-		double ComputeBodyCrossSize(bool bInVertical) const;
+		UE_API double ComputeBodyCrossSize(bool bInVertical) const;
 
 		// Pushes the current orientation to the fill layers, which take constant orientations.
-		void UpdateFillOrientation();
+		UE_API void UpdateFillOrientation();
 
 		// True when the cursor is over the visible shapes: the track strip (with its backplate) or the
 		// handle itself. Presses outside are ignored so the widget's empty margins are not grabbable.
-		bool IsCursorOverInteractiveArea(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) const;
+		UE_API bool IsCursorOverInteractiveArea(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) const;
 
 		FAudioToolkitSliderWidgetSettingsSlate Settings;
 
@@ -160,3 +163,5 @@ namespace UE::Audio::WidgetToolkit
 		bool bAnimatedHandle = false;
 	};
 }
+
+#undef UE_API

@@ -53,7 +53,7 @@ namespace UE::Audio::WidgetToolkit
 		// Sets the normalized position (0..1) the clipping line is drawn at; repaints only when it moved.
 		UE_API void SetClippingValue(float InNormalizedClipping);
 
-		// Marks the brush fill as animated (a material rather than a static texture), so the fill layers repaint continuously. Set by the UMG wrapper, which is the only side that can tell a material from a texture.
+		// Marks the brush fill as animated (a material rather than a static texture), so the fill layers repaint continuously; the widget cannot tell the two apart itself.
 		UE_API void SetAnimatedFill(bool bInAnimatedFill);
 
 		// Injects the procedural fill content into the value bar, driven on a timer while FillMode is Procedural. Null disengages it.

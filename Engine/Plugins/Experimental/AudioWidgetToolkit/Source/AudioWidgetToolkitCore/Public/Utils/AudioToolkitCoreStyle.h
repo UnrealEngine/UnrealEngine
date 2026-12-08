@@ -4,6 +4,8 @@
 
 #include "UObject/NameTypes.h"
 
+#define UE_API AUDIOWIDGETTOOLKITCORE_API
+
 struct FButtonStyle;
 struct FSlateBrush;
 struct FSpinBoxStyle;
@@ -21,11 +23,13 @@ namespace UE::Audio::WidgetToolkit::CoreStyle
 	// The getters' pointers belong to the style set and are freed by Unregister, at core module shutdown, so they must not be held past it.
 
 	// Null when the style is not registered or has no brush by that name.
-	const FSlateBrush* GetBrush(const FName InName);
+	UE_API const FSlateBrush* GetBrush(const FName InName);
 
 	// Null when the style is not registered or has no button style by that name.
-	const FButtonStyle* GetButtonStyle(const FName InName);
+	UE_API const FButtonStyle* GetButtonStyle(const FName InName);
 
 	// Null when the style is not registered or has no spin box style by that name, as when Slate had no app style to build it from.
-	const FSpinBoxStyle* GetSpinBoxStyle(const FName InName);
+	UE_API const FSpinBoxStyle* GetSpinBoxStyle(const FName InName);
 }
+
+#undef UE_API

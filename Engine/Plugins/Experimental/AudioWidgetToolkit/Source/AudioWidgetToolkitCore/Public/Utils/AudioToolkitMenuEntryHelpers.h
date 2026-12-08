@@ -13,6 +13,8 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/Input/SSpinBox.h"
 
+#define UE_API AUDIOWIDGETTOOLKITCORE_API
+
 class FMenuBuilder;
 class SWidget;
 
@@ -76,7 +78,7 @@ namespace UE::Audio::WidgetToolkit::MenuEntryHelpers
 	};
 
 	// Adds a color swatch row that opens the color picker when clicked.
-	void AddColorMenuEntry(
+	UE_API void AddColorMenuEntry(
 		const FText& InLabel,
 		const TAttribute<FLinearColor>& InColor,
 		const FOnLinearColorValueChanged& InOnColorCommitted,
@@ -86,13 +88,13 @@ namespace UE::Audio::WidgetToolkit::MenuEntryHelpers
 		const TAttribute<TOptional<FLinearColor>>& InResetColor = {});
 
 	// Adds a labelled spin-box row.
-	void AddSpinBoxMenuEntry(const FAudioToolkitSpinBoxMenuEntryParams& InParams, FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout = {});
+	UE_API void AddSpinBoxMenuEntry(const FAudioToolkitSpinBoxMenuEntryParams& InParams, FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout = {});
 
 	// Adds a check-box row.
-	void AddCheckBoxMenuEntry(const FAudioToolkitCheckBoxMenuEntryParams& InParams, FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout = {});
+	UE_API void AddCheckBoxMenuEntry(const FAudioToolkitCheckBoxMenuEntryParams& InParams, FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout = {});
 
 	// Adds a labelled row of segmented buttons, one per option.
-	void AddChoiceMenuEntry(const FAudioToolkitChoiceMenuEntryParams& InParams, FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout = {});
+	UE_API void AddChoiceMenuEntry(const FAudioToolkitChoiceMenuEntryParams& InParams, FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout = {});
 
 	// A reset value read each time the menu draws, from InGetter. InGetter only runs while InOwner is alive.
 	template <typename ValueType, typename OwnerType, typename GetterType>
@@ -104,3 +106,5 @@ namespace UE::Audio::WidgetToolkit::MenuEntryHelpers
 		});
 	}
 }
+
+#undef UE_API

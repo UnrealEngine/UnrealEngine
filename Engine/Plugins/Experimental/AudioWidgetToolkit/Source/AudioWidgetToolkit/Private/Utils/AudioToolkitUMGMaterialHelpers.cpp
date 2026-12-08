@@ -16,6 +16,12 @@ namespace UE::Audio::WidgetToolkit::UMGMaterialHelpers
 			return nullptr;
 		}
 
+		// A brush still holding the instance from an earlier call keeps it, so repeated calls do not stack instances.
+		if (Material == InExistingInstance)
+		{
+			return InExistingInstance;
+		}
+
 		UMaterialInstanceDynamic* DynamicInstance = InExistingInstance;
 
 		if (DynamicInstance == nullptr || DynamicInstance->Parent != Material)
