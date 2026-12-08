@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Define INITGUID before any include that could pull in <d3dshadercacheregistration.h> so that
 // DEFINE_GUID(CLSID_D3DShaderCacheInstallerFactory, ...) emits a *definition* in this TU. We are

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // We really don't use much from SSE3, and what we use is actually
 // reasonably easy to synthesize using at most two SSE2 instructions.
 // So the idea is to put that code in here and then #include it twice,

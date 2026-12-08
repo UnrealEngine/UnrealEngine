@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 /* date = July 27th 2021 10:53 am */
 
 #ifndef SYMS_BASE_CONTEXT_CRACK_H

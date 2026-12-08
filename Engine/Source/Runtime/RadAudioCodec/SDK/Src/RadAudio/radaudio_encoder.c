@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools, LLC. All Rights Reserved.
+// (C)2026 Epic Games, Inc. All rights reserved
 ////////////////////////////////////////////////////////////////////////////
 //
 // RADaudio is a new audio codec made by Epic Game Tools for use in games,
