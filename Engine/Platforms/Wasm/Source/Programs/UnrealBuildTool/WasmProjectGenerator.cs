@@ -57,7 +57,7 @@ namespace UnrealBuildTool
 			IList<string> paths = WasmPlatformSDK.GetSystemIncludePaths();
 			if (paths.Count > 0)
 			{
-				projectFileBuilder.AppendLine($"    <IncludePath>{String.Join(';', paths)};$(UEModuleIncludePaths)</IncludePath>");
+				projectFileBuilder.AppendLine($"    <IncludePath>{String.Join(';', paths.Select(MSBuildEscaping.EscapeLiteralText))};$(UEModuleIncludePaths)</IncludePath>");
 			}
 			
 			base.GetVisualStudioPathsEntries(inVSSettings, targetType, targetRulesPath, projectFilePath, nmakeOutputPath, projectFileBuilder);

@@ -156,7 +156,7 @@ namespace UnrealBuildTool
 					Path.GetDirectoryName(nmakeOutputPath.FullName)!,
 					Path.GetFileNameWithoutExtension(nmakeOutputPath.FullName) + $"-{shortAbi}.apk");
 
-				projectFileBuilder.AppendLine($"    <AndroidApkLocation>{apkLocation}</AndroidApkLocation>");
+				projectFileBuilder.AppendLine($"    <AndroidApkLocation>{MSBuildEscaping.EscapeLiteralText(apkLocation)}</AndroidApkLocation>");
 				string intermediateRootPath = Path.GetFullPath(Path.GetDirectoryName(nmakeOutputPath.FullName) + @"\..\..\Intermediate\Android\");
 				List<string> symbolLocations =
 				[
@@ -164,7 +164,7 @@ namespace UnrealBuildTool
 					Path.Combine(intermediateRootPath, shortAbi, "libs", longAbi),
 					Path.Combine(intermediateRootPath, "LLDBSymbolsLibs", shortAbi) // support bDontBundleLibrariesInAPK
 				];
-				projectFileBuilder.AppendLine($"    <AndroidSymbolDirectories>{String.Join(";", symbolLocations)}</AndroidSymbolDirectories>");
+				projectFileBuilder.AppendLine($"    <AndroidSymbolDirectories>{String.Join(";", symbolLocations.Select(MSBuildEscaping.EscapeLiteralText))}</AndroidSymbolDirectories>");
 			}
 			else
 			{
@@ -195,8 +195,8 @@ namespace UnrealBuildTool
 
 				Dictionary<DirectoryReference, DirectoryReference> sourceFileMap = ProjectFileGenerator.GenerateSourceMap(inTargetRules, inTargetRules.ProjectFile);
 				output.Append("    <AndroidLldbStartupCommands>");
-				output.Append($"command script import \"{Path.Combine(Unreal.EngineDirectory.FullName, "Extras", "LLDBDataFormatters", "UEDataFormatters_2ByteChars.py")}\";");
-				output.AppendJoin(';', sourceFileMap.Select(from_to => $"setting append target.source-map {from_to.Key} {from_to.Value}"));
+				output.Append($"command script import \"{MSBuildEscaping.EscapeLiteralText(Path.Combine(Unreal.EngineDirectory.FullName, "Extras", "LLDBDataFormatters", "UEDataFormatters_2ByteChars.py"))}\";");
+				output.AppendJoin(';', sourceFileMap.Select(from_to => $"setting append target.source-map {MSBuildEscaping.EscapeLiteralText(from_to.Key.FullName)} {MSBuildEscaping.EscapeLiteralText(from_to.Value.FullName)}"));
 				output.Append(sourceFileMap.Count != 0 ? ";" : "");
 				output.AppendLine($"$(AndroidLldbStartupCommands)</AndroidLldbStartupCommands>");
 				vcUserFileSettings.PatchProperty("AndroidLldbStartupCommands");
@@ -206,7 +206,7 @@ namespace UnrealBuildTool
 					// It's critical to have AndroidDebugTarget here and for it to be before properties that use it (e.g. AndroidPostApkInstallCommands), otherwise MSBuild will evaluate it to empty string.
 					output.AppendLine("    <AndroidDebugTarget></AndroidDebugTarget>");
 
-					string uatPath = Path.Combine(Unreal.RootDirectory.FullName, "Engine", "Build", "BatchFiles", "RunUAT.bat");
+					string uatPath = MSBuildEscaping.EscapeLiteralText(Path.Combine(Unreal.RootDirectory.FullName, "Engine", "Build", "BatchFiles", "RunUAT.bat"));
 					string shortAbi = GetShortAbi(inVSSettings);
 
 					// AGDE specifies current debug target in AndroidDebugTarget property in a form of "model:serial:arch".
@@ -219,14 +219,14 @@ namespace UnrealBuildTool
 						string clientParam = inTargetRules.Type == TargetRules.TargetType.Client ? "-client" : "";
 						string getTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
 						output.AppendLine(
-							$"    <AndroidPostApkInstallCommands>CALL \"{uatPath}\" BuildCookRun -project=\"{uprojectPath.Replace("\"", "", StringComparison.Ordinal)}\" -FastIterate -FromMsBuild {clientParam} -skipbuild -skipcook -skipstage -deploy -config={inVSSettings.Configuration} -platform={inVSSettings.Platform} -clientarchitecture={shortAbi} -device=\"{getTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
+							$"    <AndroidPostApkInstallCommands>CALL \"{uatPath}\" BuildCookRun -project=\"{MSBuildEscaping.EscapeText(uprojectPath.Replace("\"", "", StringComparison.Ordinal))}\" -FastIterate -FromMsBuild {clientParam} -skipbuild -skipcook -skipstage -deploy -config={inVSSettings.Configuration} -platform={inVSSettings.Platform} -clientarchitecture={shortAbi} -device=\"{getTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
 					}
 					else
 					{
 						// UAT deploy can only be called with a project file. Fallback to Push_..._so.bat script
-						string pushSOScript = Path.Combine(
+						string pushSOScript = MSBuildEscaping.EscapeLiteralText(Path.Combine(
 							Path.GetDirectoryName(nmakeOutputPath.FullName)!,
-							"Push_" + Path.GetFileNameWithoutExtension(nmakeOutputPath.FullName) + $"-{shortAbi}_so.bat");
+							"Push_" + Path.GetFileNameWithoutExtension(nmakeOutputPath.FullName) + $"-{shortAbi}_so.bat"));
 						string getTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
 						output.AppendLine(
 							$"    <AndroidPostApkInstallCommands>IF EXIST {pushSOScript} {pushSOScript} {getTargetDeviceSerial};$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");

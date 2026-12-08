@@ -102,12 +102,12 @@ namespace UnrealBuildTool
 
 				if (foreignUProjectPath != null)
 				{
-					debugOptions += foreignUProjectPath;
+					debugOptions += MSBuildEscaping.EscapeText(foreignUProjectPath);
 					debugOptions += " -skipcompile";
 				}
 				else if (inTargetRules.Type == TargetType.Editor && inTargetRules.ProjectFile != null)
 				{
-					debugOptions += projectName;
+					debugOptions += MSBuildEscaping.EscapeLiteralText(projectName);
 				}
 
 				vcUserFileContent.AppendLine($"    <{localOrRemoteString}DebuggerCommandArguments>{debugOptions}</{localOrRemoteString}DebuggerCommandArguments>");
