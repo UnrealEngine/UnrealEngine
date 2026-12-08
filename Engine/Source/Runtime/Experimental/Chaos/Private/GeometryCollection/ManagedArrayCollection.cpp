@@ -906,10 +906,16 @@ void FManagedArrayCollection::Serialize(Chaos::FChaosArchive& Ar)
 	}
 	else // Ar.IsSaving()
 	{
-		Ar << GroupInfo;
 		// Unless it's an undo/redo transaction, strip out the keys that we don't want to save
 		if (!Ar.IsTransacting())
 		{
+			TMap<FName, FGroupInfo> ToSaveGroupInfo = GroupInfo;
+			ToSaveGroupInfo.KeySort([](FName A, FName B)
+			{
+				return A.LexicalLess(B);
+			});
+			Ar << ToSaveGroupInfo;
+
 			// we do create a wrapper around ValueType, to avoid copies and save memory 
 			TMap<FKeyType, FManagedArrayCollectionValueTypeWrapper> ToSaveMap;
 			for (TTuple<FKeyType, FValueType>& Pair : Map)
@@ -919,10 +925,19 @@ void FManagedArrayCollection::Serialize(Chaos::FChaosArchive& Ar)
 					ToSaveMap.Emplace(Pair.Key, FManagedArrayCollectionValueTypeWrapper(&Pair.Value));
 				}
 			}
+			ToSaveMap.KeySort([](const FKeyType& A, const FKeyType& B)
+			{
+				if (A.Get<1>() != B.Get<1>())
+				{
+					return A.Get<1>().LexicalLess(B.Get<1>());
+				}
+				return A.Get<0>().LexicalLess(B.Get<0>());
+			});
 			Ar << ToSaveMap;
 		}
 		else
 		{
+			Ar << GroupInfo;
 			Ar << Map;
 		}
 	}

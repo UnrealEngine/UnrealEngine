@@ -99,11 +99,14 @@ namespace GeometryCollection::Facades
 		{
 			TArray<FName> Attrs = ConstCollection.AttributeNames(FPointsFacade::PointsGroup);
 
-			for (int32 Idx = 1; Idx < Attrs.Num(); ++Idx)
+			for (int32 Idx = 0; Idx < Attrs.Num(); ++Idx)
 			{
-				StringBuilder += Attrs[Idx].ToString();
+				if (Attrs[Idx] == FPointsFacade::PointAttribute)
+				{
+					continue;
+				}
 
-				if (Idx < Attrs.Num() - 1)
+				if (StringBuilder.Len() > 0)
 				{
 					if (bAddCommaSeparator)
 					{
@@ -114,6 +117,8 @@ namespace GeometryCollection::Facades
 						StringBuilder += FString(" ");
 					}
 				}
+
+				StringBuilder += Attrs[Idx].ToString();
 			}
 		}
 
@@ -596,9 +601,13 @@ namespace GeometryCollection::Facades
 			// Add other attributes
 			TArray<FName> Attrs = ConstCollection.AttributeNames(FPointsFacade::PointsGroup);
 
-			for (int32 Idx = 1; Idx < Attrs.Num(); ++Idx)
+			for (int32 Idx = 0; Idx < Attrs.Num(); ++Idx)
 			{
 				const FName Attr = Attrs[Idx];
+				if (Attr == FPointsFacade::PointAttribute)
+				{
+					continue;
+				}
 
 				if (ConstCollection.GetAttributeType(Attr, FPointsFacade::PointsGroup) == EManagedArrayType::FFloatType)
 				{
@@ -762,9 +771,13 @@ namespace GeometryCollection::Facades
 			// Add other attributes
 			TArray<FName> Attrs = ConstCollection.AttributeNames(FPointsFacade::PointsGroup);
 
-			for (int32 Idx = 1; Idx < Attrs.Num(); ++Idx)
+			for (int32 Idx = 0; Idx < Attrs.Num(); ++Idx)
 			{
 				const FName Attr = Attrs[Idx];
+				if (Attr == FPointsFacade::PointAttribute)
+				{
+					continue;
+				}
 
 				if (ConstCollection.GetAttributeType(Attr, FPointsFacade::PointsGroup) == EManagedArrayType::FFloatType)
 				{
