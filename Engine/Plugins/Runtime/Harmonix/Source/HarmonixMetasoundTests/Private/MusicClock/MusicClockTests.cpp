@@ -6,8 +6,6 @@
 
 #include "Engine/Engine.h"
 #include "Engine/World.h"
-#include "HAL/IConsoleManager.h"
-#include "Misc/ScopedCVar.h"
 #include "HarmonixMetasound/MusicClock/MusicClock.h"
 #include "HarmonixMetasound/MusicClock/TimeSource.h"
 #include "HarmonixMetasound/MusicSource/MetasoundMusicSource.h"
@@ -1035,12 +1033,6 @@ namespace HarmonixMetasound::MusicClock::Tests
 	{
 		using namespace HarmonixMetasound::Analysis;
 
-		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
-		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
-		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
-		// A value set from the console outranks this one.
-		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
-
 		const TSharedPtr<FSongMaps> Maps = MakeShared<FSongMaps>(120.0f, 4, 4);
 		const UMidiClockUpdateSubsystem::FClockHistoryPtr History = MakeShared<FMidiClockSongPositionHistory>(64);
 		History->UpdateMaps(Maps, 0, 0);
@@ -1094,12 +1086,6 @@ namespace HarmonixMetasound::MusicClock::Tests
 	bool FMetasoundMusicSourceOffsetClockBeforeFirstAnchorTest::RunTest(const FString&)
 	{
 		using namespace HarmonixMetasound::Analysis;
-
-		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
-		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
-		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
-		// A value set from the console outranks this one.
-		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
 
 		const TSharedPtr<FSongMaps> Maps = MakeShared<FSongMaps>(120.0f, 4, 4);
 		const UMidiClockUpdateSubsystem::FClockHistoryPtr History = MakeShared<FMidiClockSongPositionHistory>(64);
@@ -1183,12 +1169,6 @@ namespace HarmonixMetasound::MusicClock::Tests
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FMetasoundMusicSourceLoopsWhereItWrapsTest::RunTest(const FString&)
 	{
-		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
-		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
-		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
-		// A value set from the console outranks this one.
-		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
-
 		FLoopingTestHistory Looping;
 		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
 		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
@@ -1225,12 +1205,6 @@ namespace HarmonixMetasound::MusicClock::Tests
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FMetasoundMusicSourceShiftedLoopTest::RunTest(const FString&)
 	{
-		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
-		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
-		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
-		// A value set from the console outranks this one.
-		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
-
 		FLoopingTestHistory Looping;
 		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
 		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
@@ -1263,12 +1237,6 @@ namespace HarmonixMetasound::MusicClock::Tests
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FMusicClockOffsetLoopPassTest::RunTest(const FString&)
 	{
-		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
-		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
-		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
-		// A value set from the console outranks this one.
-		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
-
 		FLoopingTestHistory Looping;
 		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
 		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
@@ -1305,12 +1273,6 @@ namespace HarmonixMetasound::MusicClock::Tests
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FMusicClockLaggingTransportTest::RunTest(const FString&)
 	{
-		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
-		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
-		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
-		// A value set from the console outranks this one.
-		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
-
 		FLoopingTestHistory Looping;
 		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
 		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
@@ -1364,12 +1326,6 @@ namespace HarmonixMetasound::MusicClock::Tests
 	bool FMusicClockLaggingPauseTest::RunTest(const FString&)
 	{
 		using HarmonixMetasound::EMusicPlayerTransportState;
-		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
-		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
-		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
-		// A value set from the console outranks this one.
-		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
-
 		FLoopingTestHistory Looping;
 		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
 		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
@@ -1412,12 +1368,6 @@ namespace HarmonixMetasound::MusicClock::Tests
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FMetasoundMusicSourceContinuingTest::RunTest(const FString&)
 	{
-		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
-		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
-		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
-		// A value set from the console outranks this one.
-		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
-
 		FLoopingTestHistory Looping;
 		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
 		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);
@@ -1439,12 +1389,6 @@ namespace HarmonixMetasound::MusicClock::Tests
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FMetasoundMusicSourceLoopRegionChangeTest::RunTest(const FString&)
 	{
-		IConsoleVariable* AnchoredCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"));
-		UTEST_NOT_NULL("Anchored time CVar exists", AnchoredCVar);
-		FScopedCVar<bool> AnchoredTime(TEXT("au.MusicClockComponent.UseAnchoredAudioTime"), true);
-		// A value set from the console outranks this one.
-		UTEST_TRUE("Anchored time is on", AnchoredCVar->GetBool());
-
 		FLoopingTestHistory Looping;
 		UMetasoundMusicSource* Source = NewObject<UMetasoundMusicSource>(GetTransientPackage());
 		FMetasoundMusicSourceTestAccess::SetClockHistory(*Source, Looping.History);

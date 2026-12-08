@@ -246,16 +246,6 @@ void FMusicClockHistoryDebugLog::Capture(
 			DebugTime.Timelines[TimebaseIndex] = Pos ? Pos->SecondsIncludingCountIn : 0.0f;
 		}
 
-		DebugTime.SampleCountSeconds = 0.0;
-		DebugTime.SampleCountSecondsPlatformTime = 0.0;
-		if (History.SampleRate > 0)
-		{
-			FMidiClockSongPosition LastEntry;
-			History.Positions.CopyLocked(History.Positions.GetLastWriteIndex(), LastEntry);
-			DebugTime.SampleCountSeconds = (double)LastEntry.SampleCount / (double)History.SampleRate;
-			DebugTime.SampleCountSecondsPlatformTime = LastEntry.DebugPlatformTime - GStartTime;
-		}
-
 		const FString& Name = DisplayName;
 
 		DebugTimes.Push(DebugTime);

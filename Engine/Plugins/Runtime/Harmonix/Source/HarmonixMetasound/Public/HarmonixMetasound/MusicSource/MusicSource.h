@@ -81,7 +81,7 @@ public:
 	virtual const TOptional<FMidiSongPos>& TryGetCurrentSongPos() const = 0;
 
 	/**
-	 * The audio renderer's jittery position before smoothing into something stable
+	 * The audio renderer's jittery position, before it becomes the stable current position.
 	 * Prefer TryGetCurrentSongPos unless you know you need the raw audio render time.
 	 */
 	virtual const TOptional<FMidiSongPos>& TryGetCurrentRawSongPos() const { return TryGetCurrentSongPos(); }

@@ -7,11 +7,6 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogUMusicClock, Log, All)
 
-namespace MetasoundMusicSourceSmoothing
-{
-	extern bool bUseAnchoredAudioTime;
-}
-
 UMusicClock::UMusicClock()
 {
 }
@@ -193,11 +188,10 @@ void UMusicClock::UpdateForGameFrame()
 
 	// An anchored offset clock reads the song at its own time: its position, the jumps it crossed, and the transport,
 	// so a lagging clock plays on into a stop until it reaches it. Before the first anchor there was no song, so it
-	// is stopped and unset. Only a MetaSound source tracks anchors; any other keeps the old arithmetic.
+	// is stopped and unset. Only a MetaSound source tracks anchors; any other offsets its position arithmetically.
 	// TODO FORT-1201491 - put GetSongTimeAtPlatformTime on IMusicSource instead. URuntimeMusicSource could answer it too,
 	// wherever its ITimeSource can relate its own time to platform time.
-	const UMetasoundMusicSource* AnchoredSource =
-		MetasoundMusicSourceSmoothing::bUseAnchoredAudioTime ? Cast<const UMetasoundMusicSource>(SourcePtr) : nullptr;
+	const UMetasoundMusicSource* AnchoredSource = Cast<const UMetasoundMusicSource>(SourcePtr);
 	const bool bAnchoredOffset = RealTimeOffsetMs != 0.f && AnchoredSource
 		&& (SourceState == Harmonix::ESourceState::Running || SourceState == Harmonix::ESourceState::Stopped);
 	const double NowSeconds = FPlatformTime::Seconds();

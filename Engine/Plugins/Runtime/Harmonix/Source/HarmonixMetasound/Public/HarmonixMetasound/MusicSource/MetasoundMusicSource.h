@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Harmonix/LocalMinimumMagnitudeTracker.h"
 #include "HarmonixMetasound/MusicSource/MusicSource.h"
 #include "HarmonixMetasound/Subsystems/MidiClockUpdateSubsystem.h"
 #include "HarmonixMetasound/Analysis/MidiClockSongPos.h"
@@ -68,11 +67,11 @@ namespace Metasound
 /**
  * A music source driven by a Metasound's MIDI clock output.
  *
- * Connects to a Metasound via UAudioComponent, reads the MIDI clock
- * history ring buffer produced by the audio render thread, and smooths
- * it into a game-thread-rate position suitable for gameplay.
+ * Connects to a Metasound via UAudioComponent, and each frame looks up
+ * the current platform time in the anchors of the MIDI clock history
+ * the audio render thread writes, for a position suitable for gameplay.
  *
- * Produces a single time stream: the smoothed audio render position.
+ * Produces a single time stream: the audio render position.
  *
  * State is derived from the Metasound's actual transport state, not from
  * explicit Start/Stop calls. If the AudioComponent starts playing externally,
@@ -166,45 +165,20 @@ private:
 	// ---- Clock History (read from audio thread) ----
 
 	UMidiClockUpdateSubsystem::FClockHistoryPtr ClockHistory;
-	HarmonixMetasound::Analysis::FMidiClockSongPositionHistory::FReadCursor SmoothedClockHistoryCursor;
 	TSharedPtr<const HarmonixMetasound::Analysis::FSongMapChain> CurrentMapChain;
-
-	// ---- Smoothing / PLL State ----
-
-	struct FSmoothedClockState
-	{
-		float TempoMapMs = 0.f;
-		float TempoMapTick = 0.f;
-		float LocalTick = 0.f;
-	};
-
-	FSmoothedClockState SmoothedState;
-
-	/** Unset until the first RefreshFromHistory() anchors the render position to the wall clock. */
-	TOptional<double> RenderStartWallClockTimeSeconds;
-	double LastRefreshWallClockTimeSeconds = 0.0;
-	double DeltaSecondsBetweenRefreshes = 0.0;
-	Metasound::FSampleCount RenderStartSampleCount {0};
-
-	static const int kFramesOfErrorHistory = 10;
-	FLocalMinimumMagnitudeTracker<double, kFramesOfErrorHistory> ErrorTracker;
-	double SyncSpeed = 1.0;
-
-	float RenderSmoothingLagSeconds = 0.030f;
 
 	// ---- Position State ----
 
 	TOptional<FMidiSongPos> CurrentPos;
 	TOptional<FMidiSongPos> PrevPos;
 
-	/** The audio renderer's position as read from the history ring, before smoothing. */
+	/** The audio renderer's position as read from the history ring. */
 	TOptional<FMidiSongPos> RawPos;
 
 	// Created on first use, and only when WITH_MUSIC_CLOCK_HISTORY_DEBUG is on.
 	TSharedPtr<FMusicClockHistoryDebugLog> HistoryDebugLog;
 
 	float Speed = 1.f;
-	int32 LastTickSeen = 0;
 
 	/** Cached source state, derived from clock history transport each frame. */
 	Harmonix::ESourceState CachedSourceState = Harmonix::ESourceState::Stopped;
@@ -228,7 +202,7 @@ private:
 	void OnGraphSet();
 	void OnGeneratorIOUpdatedWithChanges(const TArray<Metasound::FVertexInterfaceChange>& VertexInterfaceChanges);
 
-	/** Set (or clear) the shared clock history ring buffer used for position smoothing. */
+	/** Set (or clear) the shared clock history ring buffer. */
 	UE_API void SetClockHistory(const UMidiClockUpdateSubsystem::FClockHistoryPtr& NewHistory);
 
 	// Lets automation attach a hand-built clock history.
@@ -240,38 +214,14 @@ private:
 	/** The position at At, wrapped into the loop. Needs CurrentMapChain's maps. */
 	UE_API FMidiSongPos SongPosAt(const HarmonixMetasound::Analysis::FAnchoredSongTime& At) const;
 
-	/** Read the latest position from the clock history ring and apply PLL smoothing. */
+	/** Look up the position at the current platform time in the clock history's anchors. */
 	UE_API void RefreshFromHistory();
 
-	/** Apply the smoothed tick to CurrentPos for non-offset (normal or looping) playback. */
-	UE_API void UpdateSmoothedPosition(float SmoothedTick, float SmoothedTempoMapTick);
+	/** Song position with loop wrapping or monotonic advancement. */
+	UE_API FMidiSongPos CalculateSongPosForLoopingOrMonotonic(const HarmonixMetasound::Analysis::FSongMapChain& MapChain, float AbsoluteMs) const;
 
-	/** Apply the smoothed tick to CurrentPos for offset clock playback (clock tick != tempo map tick). */
-	UE_API void UpdateSmoothedPositionForOffsetClock(float SmoothedTick, float SmoothedTempoMapTick);
-
-	/** Song position with loop wrapping or monotonic advancement. bInferJumps false skips seek and loop detection. */
-	UE_API FMidiSongPos CalculateSongPosForLoopingOrMonotonic(const HarmonixMetasound::Analysis::FSongMapChain& MapChain, float AbsoluteMs,
-		float& InOutPositionTick, bool& OutSeekDetected, bool& OutLoopDetected, bool bInferJumps = true) const;
-
-	/** Song position for an offset clock, ticks shifted from the tempo map. bInferJumps false skips seek detection. */
-	UE_API FMidiSongPos CalculateSongPosForOffsetClock(const ISongMapEvaluator& Maps, float PositionMs, float ClockTickOffset,
-		float& InOutPositionTick, bool& OutSeekDetected, bool bInferJumps = true) const;
-
-	/** Detect a seek by comparing actual tick delta to expected delta based on tempo and frame time. */
-	UE_API bool CheckForSeek(float FirstTick, float NextTick, float CurrentTempo, int32 TicksPerQuarter) const;
-
-	struct FSmoothedTick
-	{
-		float LocalTick = 0.f;
-		float TempoMapTick = 0.f;
-	};
-
-	/** Interpolate the clock history ring buffer to find the smoothed tick at the expected render position. Unset when the history can't answer yet. */
-	UE_API TOptional<FSmoothedTick> CalculateSmoothedTick(
-		Metasound::FSampleCount ExpectedRenderPosSampleCount,
-		Metasound::FSampleCount LastRenderPosSampleCount,
-		HarmonixMetasound::Analysis::FMidiClockSongPositionHistory::FReadCursor& ReadCursor,
-		float LookBehindSeconds);
+	/** Song position for an offset clock, ticks shifted from the tempo map. */
+	UE_API FMidiSongPos CalculateSongPosForOffsetClock(const ISongMapEvaluator& Maps, float PositionMs, float ClockTickOffset) const;
 };
 
 #undef UE_API

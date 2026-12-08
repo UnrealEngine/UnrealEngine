@@ -19,8 +19,6 @@ struct FMusicClockHistoryDebugLog
 	{
 		double PlatformTime; // seconds, since launch, actually
 		float Timelines[(int32)(ECalibratedMusicTimebase::Count)]; // also  seconds, one for each timeline.
-		double SampleCountSeconds; // most recent history entry's SampleCount / SampleRate - no extrapolation.
-		double SampleCountSecondsPlatformTime; // wall-clock time (since launch) when that SampleCount was stamped on the audio thread.
 	};
 
 	struct FDebugSampleTime

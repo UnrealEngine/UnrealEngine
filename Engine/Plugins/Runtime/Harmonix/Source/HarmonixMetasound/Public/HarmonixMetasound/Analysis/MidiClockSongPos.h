@@ -172,7 +172,6 @@ namespace HarmonixMetasound::Analysis
 	{
 		using FPositionQueue = FSpmcAnalysisResultQueue<FMidiClockSongPosition>;
 		using FScopedItemWriteRef = FPositionQueue::FScopedItemWriteRef;
-		using FScopedItemConsumeRef = FPositionQueue::FScopedItemConsumeRef;
 		using FScopedItemPeekRef = FPositionQueue::FScopedItemPeekRef;
 		using FReadCursor = FPositionQueue::FReadCursor;
 
