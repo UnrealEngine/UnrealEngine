@@ -57,6 +57,12 @@ class UEdGraphNode_Reference : public UEdGraphNode
 
 	UE_API const FAssetData& GetAssetData() const;
 
+	/**
+	 * Returns the name the Reference Viewer shows for an identifier, on its node and on the tab rooted on it.
+	 * @param AssetData The asset of the identifier's package, invalid when the package has none.
+	 */
+	UE_INTERNAL static FString GetIdentifierDisplayName(const FAssetIdentifier& Identifier, const FAssetData& AssetData);
+
 	UE_API UEdGraphPin* GetDependencyPin();
 	UE_API UEdGraphPin* GetReferencerPin();
 

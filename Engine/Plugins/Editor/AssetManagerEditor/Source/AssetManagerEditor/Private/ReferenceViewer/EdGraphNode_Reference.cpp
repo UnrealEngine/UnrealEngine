@@ -66,6 +66,41 @@ namespace UE::ReferenceViewer::Private
 	}
 }
 
+FString UEdGraphNode_Reference::GetIdentifierDisplayName(const FAssetIdentifier& Identifier, const FAssetData& AssetData)
+{
+	const FPrimaryAssetId PrimaryAssetId = Identifier.GetPrimaryAssetId();
+	if (PrimaryAssetId.IsValid())
+	{
+		return PrimaryAssetId.PrimaryAssetType.ToString() + TEXT(":") + PrimaryAssetId.PrimaryAssetName.ToString();
+	}
+
+	if (Identifier.IsValue())
+	{
+		return Identifier.ValueName.ToString();
+	}
+
+	const FString PackageNameStr = Identifier.PackageName.ToString();
+	if (Identifier.IsPackage() && !AssetData.IsValid() && PackageNameStr.StartsWith(TEXT("/Script")))
+	{
+		return PackageNameStr.RightChop(8);
+	}
+
+	if (!Identifier.PackageName.IsNone() && !Identifier.ObjectName.IsNone())
+	{
+		// By ObjectName even when AssetData is valid: an object-qualified identifier (e.g. a Verse class) shares
+		// its package with other objects, and AssetData names the package's most important asset, not this object.
+		return Identifier.ObjectName.ToString();
+	}
+
+	if (AssetData.IsValid())
+	{
+		FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+		return AssetToolsModule.Get().GetUserFacingName(AssetData).ToString();
+	}
+
+	return PackageNameStr;
+}
+
 void UEdGraphNode_Reference::SetupReferenceNode(const FIntPoint& NodeLoc, const TArray<FAssetIdentifier>& NewIdentifiers, const FAssetData& InAssetData, bool bInAllowThumbnail, bool bInIsADuplicate)
 {
 	check(NewIdentifiers.Num() > 0);
@@ -75,7 +110,7 @@ void UEdGraphNode_Reference::SetupReferenceNode(const FIntPoint& NodeLoc, const 
 
 	Identifiers = NewIdentifiers;
 	const FAssetIdentifier& First = NewIdentifiers[0];
-	FString MainAssetName = InAssetData.AssetName.ToString();
+	const FString MainAssetName = GetIdentifierDisplayName(First, InAssetData);
 	FText AssetTypeDisplayName;
 
 	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
@@ -106,14 +141,12 @@ void UEdGraphNode_Reference::SetupReferenceNode(const FIntPoint& NodeLoc, const 
 	if (PrimaryAssetID.IsValid())  // Management References (PrimaryAssetIDs)
 	{
 		static const FText ManagerText = LOCTEXT("ReferenceManager", "Manager");
-		MainAssetName = PrimaryAssetID.PrimaryAssetType.ToString() + TEXT(":") + PrimaryAssetID.PrimaryAssetName.ToString();
 		AssetTypeDisplayName = ManagerText;
 		bIsPackage = false;
 		bIsPrimaryAsset = true;
 	}
 	else if (First.IsValue()) // Searchable Names (GamePlay Tags, Data Table Row Handle)
 	{
-		MainAssetName = First.ValueName.ToString();
 		if (AssetTypeDisplayName.IsEmpty())
 		{
 			static const FName GameplayTagTypeName = "GameplayTag";
@@ -144,17 +177,11 @@ void UEdGraphNode_Reference::SetupReferenceNode(const FIntPoint& NodeLoc, const 
 		if ( PackageNameStr.StartsWith(TEXT("/Script")) )// C++ Packages (/Script Code)
 		{
 			static const FText ScriptText = LOCTEXT("ReferenceScript", "Script");
-			MainAssetName = PackageNameStr.RightChop(8);
 			AssetTypeDisplayName = ScriptText;
 		}
 	}
 	else if (!First.PackageName.IsNone() && !First.ObjectName.IsNone())
 	{
-		// Label by ObjectName even when AssetData is valid: the package's AssetData carries the *package's*
-		// primary-asset name, not the class's, so without this a class-qualified node duplicates the package
-		// node's label.
-		MainAssetName = First.ObjectName.ToString();
-
 		// Only label from the super when it is itself a Verse type (valid GetVersePath), so native roots
 		// (BaseComponent, Object) don't leak onto the type line.
 		const FString PackageNameStr = First.PackageName.ToString();
@@ -172,10 +199,6 @@ void UEdGraphNode_Reference::SetupReferenceNode(const FIntPoint& NodeLoc, const 
 				}
 			}
 		}
-	}
-	else if (InAssetData.IsValid())
-	{
-		MainAssetName = AssetToolsModule.Get().GetUserFacingName(InAssetData).ToString();
 	}
 
 	if (NewIdentifiers.Num() == 1 )
