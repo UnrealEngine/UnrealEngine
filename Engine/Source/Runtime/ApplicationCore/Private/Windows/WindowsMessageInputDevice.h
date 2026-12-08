@@ -222,6 +222,14 @@ private:
 	FIntPoint LastCursorPoint = FIntPoint::ZeroValue;
 	FIntPoint LastCursorPointPreWrap = FIntPoint::ZeroValue;
 	int32 NumPreWrapMsgsToRespect = 0;
+	/** True from a cursor wrap until the RDP client reports a position nearer the wrap target than its previous report. */
+	bool bAwaitingWrapFromClient = false;
+	/** Where the last wrap sent the client, kept after the client applies it because a re-sent copy can still arrive. */
+	FIntPoint WrapTarget = FIntPoint::ZeroValue;
+	/** Re-sent copies of the last wrap that have not been seen to reach the client. */
+	int32 NumResentWrapsInFlight = 0;
+	/** False until the first report after high precision mode starts, which only sets the reference position. */
+	bool bHasReferenceReport = false;
 	RECT ClipCursorRect{};
 
 	/** Per-touch tracking, indexed by engine touch index. */

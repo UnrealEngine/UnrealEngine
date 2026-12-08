@@ -1384,16 +1384,25 @@ void FWindowsMessageInputDevice::ProcessRawMouseInput(const RAWMOUSE& Mouse, FRa
 			CursorPoint.x = (LONG)(((LONGLONG)Mouse.lLastX * (LONGLONG)Width) / 65535LL) + Left;
 			CursorPoint.y = (LONG)(((LONGLONG)Mouse.lLastY * (LONGLONG)Height) / 65535LL) + Top;
 
+			if (!bHasReferenceReport)
+			{
+				// The position read at the start can be a wrap the client has not applied yet, so the first report only sets the reference.
+				bHasReferenceReport = true;
+				LastCursorPoint = FIntPoint(CursorPoint.x, CursorPoint.y);
+				return;
+			}
+
+			// Slate can lock the cursor to a viewport after high precision mode starts, so the wrap edges come from the current clip.
+			::GetClipCursor(&ClipCursorRect);
+
 			const int32 ClipWidth = ClipCursorRect.right - ClipCursorRect.left;
 			const int32 ClipHeight = ClipCursorRect.bottom - ClipCursorRect.top;
 
-			const int32 DeltaWidthMax = (int32)((float)ClipWidth * 0.4f);
-			const int32 DeltaHeightMax = (int32)((float)ClipHeight * 0.4f);
+			// Only rejects reports that cannot be one movement, so it comes from the screen: a fast move across a small clip must still pass.
+			const int32 DeltaWidthMax = static_cast<int32>(static_cast<float>(Width) * 0.4f);
+			const int32 DeltaHeightMax = static_cast<int32>(static_cast<float>(Height) * 0.4f);
 
 			const POINT CursorPointNoWrap = CursorPoint;
-
-			const bool bCanAcceptPreWrapMsg = NumPreWrapMsgsToRespect > 0;
-			NumPreWrapMsgsToRespect--;
 
 			// Calculate the cursor delta from the last position
 			// We do this prior to any wrapping for continuous input as that would mean an incorrect delta we'd just ignore
@@ -1403,7 +1412,7 @@ void FWindowsMessageInputDevice::ProcessRawMouseInput(const RAWMOUSE& Mouse, FRa
 			// Always skip wrapping if no movement has occurred.
 			bool bAcceptingPreWrapDelta = DeltaX == 0 && DeltaY == 0;
 
-			if (bCanAcceptPreWrapMsg && !bAcceptingPreWrapDelta)
+			if (bAwaitingWrapFromClient && !bAcceptingPreWrapDelta)
 			{
 				const int32 DeltaXPreWrap = CursorPoint.x - LastCursorPointPreWrap.X;
 				const int32 DeltaYPreWrap = CursorPoint.y - LastCursorPointPreWrap.Y;
@@ -1413,12 +1422,43 @@ void FWindowsMessageInputDevice::ProcessRawMouseInput(const RAWMOUSE& Mouse, FRa
 
 				if (DeltaPreWrapLen < DeltaLen)
 				{
+					// The client sent this before it applied our wrap, so the delta is measured from its previous report, never across the wrap.
 					bAcceptingPreWrapDelta = true;
 
 					DeltaX = DeltaXPreWrap;
 					DeltaY = DeltaYPreWrap;
 					LastCursorPointPreWrap.X = CursorPoint.x;
 					LastCursorPointPreWrap.Y = CursorPoint.y;
+
+					// The client can miss a pointer update, so the wrap is sent again until the client applies it.
+					--NumPreWrapMsgsToRespect;
+					if (NumPreWrapMsgsToRespect <= 0)
+					{
+						MessageHandler->SetCursorPos(FVector2D(WrapTarget.X, WrapTarget.Y));
+						++NumResentWrapsInFlight;
+						NumPreWrapMsgsToRespect = 10;
+					}
+				}
+				else
+				{
+					// The client has applied the wrap. A later report near the position before the wrap is a real move toward it.
+					bAwaitingWrapFromClient = false;
+				}
+			}
+			else if (NumResentWrapsInFlight > 0 && !bAcceptingPreWrapDelta)
+			{
+				const int32 DeltaXFromWrap = CursorPoint.x - WrapTarget.X;
+				const int32 DeltaYFromWrap = CursorPoint.y - WrapTarget.Y;
+
+				const int32 DeltaLen = (DeltaX * DeltaX) + (DeltaY * DeltaY);
+				const int32 DeltaFromWrapLen = (DeltaXFromWrap * DeltaXFromWrap) + (DeltaYFromWrap * DeltaYFromWrap);
+
+				if (DeltaFromWrapLen < DeltaLen)
+				{
+					// A re-sent wrap landed after an earlier copy and moved the client back to the target, so only the movement after it is input.
+					DeltaX = DeltaXFromWrap;
+					DeltaY = DeltaYFromWrap;
+					--NumResentWrapsInFlight;
 				}
 			}
 
@@ -1444,6 +1484,9 @@ void FWindowsMessageInputDevice::ProcessRawMouseInput(const RAWMOUSE& Mouse, FRa
 					LastCursorPoint.X = CursorPoint.x;
 					LastCursorPoint.Y = CursorPoint.y;
 
+					bAwaitingWrapFromClient = true;
+					WrapTarget = FIntPoint(CursorPoint.x, CursorPoint.y);
+					NumResentWrapsInFlight = 0;
 					NumPreWrapMsgsToRespect = 10;
 					LastCursorPointPreWrap.X = CursorPointNoWrap.x;
 					LastCursorPointPreWrap.Y = CursorPointNoWrap.y;
@@ -1810,6 +1853,10 @@ void FWindowsMessageInputDevice::HandleSetHighPrecisionMouseMode(bool bEnable, c
 
 			LastCursorPointPreWrap = FIntPoint::ZeroValue;
 			NumPreWrapMsgsToRespect = 0;
+			bAwaitingWrapFromClient = false;
+			WrapTarget = FIntPoint::ZeroValue;
+			NumResentWrapsInFlight = 0;
+			bHasReferenceReport = false;
 		}
 		else
 		{
