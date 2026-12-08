@@ -2,10 +2,13 @@
 
 #include "CaptureVisualsShared.h"
 
+#include "Algo/AllOf.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Ticker.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/Texture.h"
+#include "Implementations/ThumbnailBaseProcessor.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/ObjectThumbnail.h"
@@ -168,7 +171,20 @@ void FCaptureVisuals::AssetThumbnail(
 		OnComplete({}, TEXT("Cannot use CaptureAsset for scene actors. Use CaptureActors instead."));
 		return;
 	}
-	FAssetThumbnailCapture::Start(InAsset->GetPathName(),
+
+	// Asset with a custom CustomThumbnailTagName use a different asset to generate the thumbnail for the asset, Here we just mimic this setup
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	const FSoftObjectPath AssetPath(InAsset);
+	FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(AssetPath, /*bIncludeOnlyOnDiskAssets=*/true);
+	if (!AssetData.IsValid())
+	{
+		AssetData = AssetRegistry.GetAssetByObjectPath(AssetPath);
+	}
+	const FAssetData CustomThumbnail = UE::SemanticSearch::FindCustomThumbnailTexture(AssetData);\
+
+
+	FAssetThumbnailCapture::Start(
+		CustomThumbnail.IsValid() ? CustomThumbnail.GetObjectPathString() : InAsset->GetPathName(),
 		FMath::Clamp(Resolution, 32, 1024),
 		MoveTemp(OnComplete));
 }
