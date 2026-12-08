@@ -7,6 +7,7 @@
 #include "ElectraDecodersUtils.h"
 #include "ElectraDecodersModule.h"
 #include "DX/AudioDecoderAAC_DX.h"
+#include "WindowsPlatformElectraDecoders.h"
 
 class FAACAudioDecoderFactoryWindows : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation
 {
@@ -26,6 +27,10 @@ public:
 			return 0;
 		}
 		if (InCodecFormat.FourCC != ElectraDecodersUtil::Make4CC('m','p','4','a'))
+		{
+			return 0;
+		}
+		if (!FPlatformElectraDecodersWindows::IsDecoderTransformAvailable(FPlatformElectraDecodersWindows::EDecoderTransformType::AAC))
 		{
 			return 0;
 		}

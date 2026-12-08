@@ -12,6 +12,14 @@ public:
 	static void Startup();
 	static void Shutdown();
 	static void RegisterWithCodecFactory(IElectraCodecRegistry* InCodecFactoryToRegisterWith);
+
+	enum class EDecoderTransformType
+	{
+		H_264,
+		H_265,
+		AAC
+	};
+	static bool IsDecoderTransformAvailable(EDecoderTransformType InDecoderTransformType);
 };
 
 using FPlatformElectraDecoders = FPlatformElectraDecodersWindows;

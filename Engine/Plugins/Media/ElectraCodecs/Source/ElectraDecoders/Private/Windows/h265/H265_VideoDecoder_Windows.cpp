@@ -10,6 +10,7 @@
 #include "ElectraDecodersUtils.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "ElectraDecodersModule.h"
+#include "WindowsPlatformElectraDecoders.h"
 
 /*********************************************************************************************************************/
 #include COMPILED_PLATFORM_HEADER(PlatformHeaders_Video_DX.h)
@@ -46,6 +47,10 @@ public:
 			return 0;
 		}
 		if (InCodecFormat.FourCC != ElectraDecodersUtil::Make4CC('h','v','c','1') && InCodecFormat.FourCC != ElectraDecodersUtil::Make4CC('h','e','v','1'))
+		{
+			return 0;
+		}
+		if (!FPlatformElectraDecodersWindows::IsDecoderTransformAvailable(FPlatformElectraDecodersWindows::EDecoderTransformType::H_265))
 		{
 			return 0;
 		}
