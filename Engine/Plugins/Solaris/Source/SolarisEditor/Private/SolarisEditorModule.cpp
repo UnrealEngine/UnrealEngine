@@ -2417,7 +2417,7 @@ private:
 	virtual void SetCurrentProject(const FVerseEditorProjectInfo& ProjectInfo) override;
 	virtual const FVerseEditorProjectInfo& GetCurrentProject() const override { return CurrentProject; }
 	virtual FOnCurrentProjectChanged& OnCurrentProjectChanged() override { return OnCurrentProjectChangedEvent; }
-	virtual void UpdateVerseIde(const FString& ProjectName, const FString& ProjectVersePath, TArray<uLang::CUTF8String> ProjectContentDirs) override;
+	virtual void UpdateVerseIde(const FString& ProjectName, TArray<uLang::CUTF8String> ProjectContentDirs) override;
 	virtual FString GetProjectName() const override { return ensure(SolarisEditor) ? SolarisEditor->CurrentProjectInfo.Name : ""; }
 	virtual uLang::CUTF8String GetProjectFilePath() const override { return ensure(SolarisEditor) ? SolarisEditor->GenerateProjectFilePath() : ""; }
 	virtual TConstArrayView<uLang::CUTF8String> GetProjectContentDirs() const override { return ensure(SolarisEditor) ? SolarisEditor->ProjectContentDirs : TConstArrayView<uLang::CUTF8String>(); }
@@ -2978,7 +2978,7 @@ void FSolarisEditorModule::SetCurrentProject(const FVerseEditorProjectInfo& Proj
 	}
 }
 
-void FSolarisEditorModule::UpdateVerseIde(const FString& ProjectName, const FString& ProjectVersePath, TArray<uLang::CUTF8String> ProjectContentDirs)
+void FSolarisEditorModule::UpdateVerseIde(const FString& ProjectName, TArray<uLang::CUTF8String> ProjectContentDirs)
 {
 	if (ensureAlways(SolarisEditor))
 	{
@@ -2986,7 +2986,6 @@ void FSolarisEditorModule::UpdateVerseIde(const FString& ProjectName, const FStr
 		{
 			SolarisEditor->CurrentProjectInfo = {.Name = ProjectName};
 		}
-		SolarisEditor->CurrentProjectInfo.VersePath = ProjectVersePath;
 		SolarisEditor->ProjectContentDirs = MoveTemp(ProjectContentDirs);
 		if (SolarisEditor->ProjectContentDirs.IsEmpty())
 		{
@@ -5274,7 +5273,7 @@ void FSolarisEditor::OnAssetChange(const FAssetData& AssetData, FStringView Obje
 
 void ISolarisEditorModule::UpdateVisualVerseProjectContentPath(const FString& VerseContentPath, const FString& ProjectName)
 {
-	UpdateVerseIde(ProjectName, FString(), { FULangConversionUtils::FStringToULangStr(VerseContentPath) });
+	UpdateVerseIde(ProjectName, { FULangConversionUtils::FStringToULangStr(VerseContentPath) });
 }
 
 #undef LOCTEXT_NAMESPACE
