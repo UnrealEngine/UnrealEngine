@@ -86,6 +86,7 @@ struct SYMS_DwUnitRangeInfo
 {
   SYMS_UnitID uid;
   SYMS_U64Range frange;            // rjf: .debug_info range in file
+  SYMS_DwMode mode;                // 32-bit or 64-bit DWARF, from the unit_length escape of this unit
   SYMS_U64RangeArray addr_ranges;  // rjf: .debug_aranges
 };
 
@@ -242,6 +243,7 @@ struct SYMS_DwCompRoot
 {
   // NOTE(rjf): Header Data
   SYMS_U64 size;
+  SYMS_DwMode mode;
   SYMS_DwCompUnitKind kind;
   SYMS_DwVersion version;
   SYMS_U64 address_size;
@@ -612,6 +614,8 @@ SYMS_API SYMS_UnitID syms_dw_uid_from_foff(SYMS_DwDbgAccel *dbg, SYMS_U64 foff);
 
 //- rjf: important DWARF section base/range accessors
 SYMS_API SYMS_DwMode syms_dw_mode_from_sec(SYMS_DwSection *section_map, SYMS_DwSectionKind kind);
+SYMS_API SYMS_DwMode syms_dw_mode_from_length_size(SYMS_U64 length_bytes_read);
+SYMS_API SYMS_DwMode syms_dw_mode_from_info_off(SYMS_DwDbgAccel *dbg, SYMS_U64 info_off);
 
 SYMS_API SYMS_B32      syms_dw_sec_is_present(SYMS_DwDbgAccel *dbg, SYMS_DwSectionKind kind);
 SYMS_API void*         syms_dw_sec_base_from_dbg(SYMS_String8 data, SYMS_DwDbgAccel *dbg,
@@ -689,6 +693,7 @@ SYMS_API SYMS_DwTagStub syms_dw_stub_from_tag(SYMS_String8 data, SYMS_DwDbgAccel
 
 SYMS_API SYMS_U64            syms_dw_v5_header_offset_from_table_offset(SYMS_String8 data, SYMS_DwDbgAccel *dbg,
                                                                         SYMS_DwSectionKind section,
+                                                                        SYMS_DwMode mode,
                                                                         SYMS_U64 table_off);
 SYMS_API SYMS_DwCompRoot     syms_dw_comp_root_from_range(SYMS_Arena *arena,
                                                           SYMS_String8 data, SYMS_DwDbgAccel *dbg,

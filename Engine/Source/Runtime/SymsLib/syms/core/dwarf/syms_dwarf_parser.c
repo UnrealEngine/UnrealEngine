@@ -429,7 +429,9 @@ syms_dw_based_range_read_length(void *base, SYMS_U64Range range, SYMS_U64 offset
   SYMS_U64 bytes_read = 0;
   SYMS_U64 value = 0;
   SYMS_U32 first32 = 0;
-  if(syms_based_range_read_struct(base, range, offset, &first32))
+  // NOTE: the range reads return how many bytes they copied, which is short at the end of the range. A truncated
+  // length is no length, so both reads must be complete.
+  if(syms_based_range_read_struct(base, range, offset, &first32) == sizeof(first32))
   {
     // NOTE(rjf): DWARF 32-bit => use the first 32 bits as the size.
     if(first32 != 0xffffffff)
@@ -438,10 +440,13 @@ syms_dw_based_range_read_length(void *base, SYMS_U64Range range, SYMS_U64 offset
       bytes_read = sizeof(SYMS_U32);
     }
     // NOTE(rjf): DWARF 64-bit => first 32 are just a marker, use the next 64 bits as the size.
-    else if(syms_based_range_read_struct(base, range, offset + sizeof(SYMS_U32), &value))
+    else if(syms_based_range_read_struct(base, range, offset + sizeof(SYMS_U32), &value) == sizeof(value))
+    {
+      bytes_read = sizeof(SYMS_U32) + sizeof(SYMS_U64);
+    }
+    else
     {
       value = 0;
-      bytes_read = sizeof(SYMS_U32) + sizeof(SYMS_U64);
     }
   }
   if(out_value != 0)
@@ -883,15 +888,29 @@ syms_dw_dbg_accel_from_sec_info_array(SYMS_Arena *arena, SYMS_String8 data, SYMS
       {
         SYMS_U64 info_size = 0;
         SYMS_U64 bytes_read = syms_dw_based_range_read_length(info_base, info_rng, offset, &info_size);
-        if(info_size == 0)
+        if(bytes_read == 0 || info_size == 0)
         {
           break;
         }
+
+        // NOTE: a 64-bit length can claim more than the section holds, and adding the length header to it can wrap
+        // to zero, which would stop the scan from advancing. Clamp the unit to the end of the section and stop there.
+        SYMS_U64 remaining_size = syms_u64_range_size(info_rng) - offset - bytes_read;
+        SYMS_B32 is_last_unit = info_size >= remaining_size;
+        if(is_last_unit)
+        {
+          info_size = remaining_size;
+        }
+
         SYMS_U64 total_info_size = info_size + bytes_read;
         SYMS_U64 info_start = info_rng.min + offset;
         SYMS_U64Range range = syms_make_u64_range(info_start, info_start + total_info_size);
         syms_u64_range_list_push(scratch.arena, &unit_franges, range);
         offset += total_info_size;
+        if(is_last_unit)
+        {
+          break;
+        }
       }
     }
     unit_count = unit_franges.node_count;
@@ -907,7 +926,11 @@ syms_dw_dbg_accel_from_sec_info_array(SYMS_Arena *arena, SYMS_String8 data, SYMS
         SYMS_U64 debug_info_offset = 0;
         SYMS_U8 address_size = 0;
         SYMS_U8 segment_size = 0;
-        offset += syms_dw_based_range_read_length(aranges_base, aranges_rng, offset, &unit_length);
+        // NOTE: each set in .debug_aranges declares its own 32-bit or 64-bit format, so a mixed
+        // binary can hold both. The size of the whole section says nothing about the format.
+        SYMS_U64 length_size = syms_dw_based_range_read_length(aranges_base, aranges_rng, offset, &unit_length);
+        aranges_mode = syms_dw_mode_from_length_size(length_size);
+        offset += length_size;
         offset += syms_based_range_read_struct(aranges_base, aranges_rng, offset, &version);
         offset += syms_based_range_read(aranges_base, aranges_rng, offset, syms_dw_offset_size_from_mode(aranges_mode), &debug_info_offset);
         offset += syms_based_range_read_struct(aranges_base, aranges_rng, offset, &address_size);
@@ -988,6 +1011,7 @@ syms_dw_dbg_accel_from_sec_info_array(SYMS_Arena *arena, SYMS_String8 data, SYMS
       {
         unit_range_info[unit_idx].uid = unit_idx+1;
         unit_range_info[unit_idx].frange = frange_node->range;
+        unit_range_info[unit_idx].mode = syms_dw_mode_from_length_size(syms_dw_based_range_read_length(info_base, info_rng, frange_node->range.min, 0));
         unit_range_info[unit_idx].addr_ranges = unit_aranges[unit_idx];
       }
     }
@@ -1103,12 +1127,25 @@ syms_dw_default_vbase_from_dbg(SYMS_DwDbgAccel *dbg)
 SYMS_API SYMS_UnitID
 syms_dw_uid_from_foff(SYMS_DwDbgAccel *dbg, SYMS_U64 foff)
 {
+  // NOTE: unit_range_info is built in .debug_info order, so the ranges are sorted and disjoint.
   SYMS_UnitID uid = 0;
-  for(SYMS_U64 unit_idx = 0; unit_idx < dbg->unit_count; unit_idx += 1)
+  SYMS_U64 lo = 0;
+  SYMS_U64 hi = dbg->unit_count;
+  while(lo < hi)
   {
-    if(dbg->unit_range_info[unit_idx].frange.min <= foff && foff < dbg->unit_range_info[unit_idx].frange.max)
+    SYMS_U64 mid = lo + (hi - lo)/2;
+    SYMS_U64Range frange = dbg->unit_range_info[mid].frange;
+    if(foff < frange.min)
     {
-      uid = unit_idx+1;
+      hi = mid;
+    }
+    else if(foff >= frange.max)
+    {
+      lo = mid + 1;
+    }
+    else
+    {
+      uid = mid+1;
       break;
     }
   }
@@ -1117,6 +1154,9 @@ syms_dw_uid_from_foff(SYMS_DwDbgAccel *dbg, SYMS_U64 foff)
 
 //- rjf: important DWARF section base/range accessors
 
+// NOTE: Only a fallback. 32-bit vs 64-bit DWARF is a property of each unit, so a section larger than
+// 4 GiB can still hold 32-bit units and a small section can hold 64-bit units. Prefer
+// syms_dw_mode_from_length_size() on the unit header, or syms_dw_mode_from_info_off().
 SYMS_API SYMS_DwMode
 syms_dw_mode_from_sec(SYMS_DwSection *section_map, SYMS_DwSectionKind kind)
 {
@@ -1130,6 +1170,29 @@ syms_dw_mode_from_sec(SYMS_DwSection *section_map, SYMS_DwSectionKind kind)
   {
     return SYMS_DwMode_32Bit;
   }
+}
+
+SYMS_API SYMS_DwMode
+syms_dw_mode_from_length_size(SYMS_U64 length_bytes_read)
+{
+  // NOTE: the initial length is 4 bytes for 32-bit DWARF, or a 0xffffffff escape plus 8 bytes for 64-bit DWARF.
+  return length_bytes_read == sizeof(SYMS_U32) + sizeof(SYMS_U64) ? SYMS_DwMode_64Bit : SYMS_DwMode_32Bit;
+}
+
+SYMS_API SYMS_DwMode
+syms_dw_mode_from_info_off(SYMS_DwDbgAccel *dbg, SYMS_U64 info_off)
+{
+  SYMS_DwMode mode = SYMS_DwMode_Null;
+  SYMS_UnitID uid = syms_dw_uid_from_foff(dbg, info_off);
+  if(uid != 0)
+  {
+    mode = dbg->unit_range_info[uid-1].mode;
+  }
+  if(mode == SYMS_DwMode_Null)
+  {
+    mode = syms_dw_mode_from_sec(dbg->section_map, SYMS_DwSectionKind_Info);
+  }
+  return mode;
 }
 
 SYMS_API SYMS_B32
@@ -1396,22 +1459,22 @@ syms_dw_v4_pub_strings_table_from_section_kind(SYMS_Arena *arena, SYMS_String8 d
   names_table.size = 16384;
   names_table.buckets = syms_push_array_zero(arena, SYMS_DwPubStringsBucket*, names_table.size);
   
-  SYMS_DwMode mode = syms_dw_mode_from_sec(dbg->section_map, section_kind);
   void *base = syms_dw_sec_base_from_dbg(data, dbg, section_kind);
   SYMS_U64Range rng = syms_dw_sec_range_from_dbg(dbg, section_kind);
   SYMS_U64 read_off = 0;
-  
-  SYMS_U64 off_size = syms_dw_offset_size_from_mode(mode);
-  
+
+  // NOTE: the offset size comes from the initial length of each set, since one section can mix 32-bit and 64-bit sets.
   SYMS_U64 table_length = 0;
   SYMS_U16 unit_version = 0;
   SYMS_U64 cu_info_off = 0;
   SYMS_U64 cu_info_len = 0;
   SYMS_U64 cu_num = 0;
-  read_off += syms_dw_based_range_read_length(base, rng, read_off, &table_length);
+  SYMS_U64 length_size = syms_dw_based_range_read_length(base, rng, read_off, &table_length);
+  SYMS_U64 off_size = syms_dw_offset_size_from_mode(syms_dw_mode_from_length_size(length_size));
+  read_off += length_size;
   read_off += syms_based_range_read_struct(base, rng, read_off, &unit_version);
   read_off += syms_based_range_read(base, rng, read_off, off_size, &cu_info_off);
-  read_off += syms_dw_based_range_read_length(base, rng, read_off, &cu_info_len);
+  read_off += syms_based_range_read(base, rng, read_off, off_size, &cu_info_len);
   cu_num = syms_dw_uid_from_foff(dbg, cu_info_off);
   
   for(;;)
@@ -1453,10 +1516,14 @@ syms_dw_v4_pub_strings_table_from_section_kind(SYMS_Arena *arena, SYMS_String8 d
           break;
         }
         read_off += bytes_read;
+        off_size = syms_dw_offset_size_from_mode(syms_dw_mode_from_length_size(bytes_read));
       }
+      // NOTE: off_size can shrink from 8 to 4 between sets, and a 4-byte read only fills the low bytes
+      cu_info_off = 0;
+      cu_info_len = 0;
       read_off += syms_based_range_read_struct(base, rng, read_off, &unit_version);
       read_off += syms_based_range_read(base, rng, read_off, off_size, &cu_info_off);
-      read_off += syms_dw_based_range_read_length(base, rng, read_off, &cu_info_len);
+      read_off += syms_based_range_read(base, rng, read_off, off_size, &cu_info_len);
       cu_num = syms_dw_uid_from_foff(dbg, cu_info_off);
     }
   }
@@ -1493,40 +1560,41 @@ syms_dw_v5_offset_from_offs_section_base_index(SYMS_String8 data, SYMS_DwDbgAcce
 {
   SYMS_U64 result = 0;
   
-  SYMS_DwMode mode = syms_dw_mode_from_sec(dbg->section_map, section);
   void *sec_base = syms_dw_sec_base_from_dbg(data, dbg, section);
   SYMS_U64Range rng = syms_dw_sec_range_from_dbg(dbg, section);
   SYMS_U64 read_off = base;
-  
-  //- rjf: get the length of each entry
-  SYMS_U64 entry_len = mode == SYMS_DwMode_64Bit ? 8 : 4;
-  
+
   //- rjf: parse the unit's length (not including the length itself)
   SYMS_U64 unit_length = 0;
-  read_off += syms_dw_based_range_read_length(sec_base, rng, read_off, &unit_length);
-  
+  SYMS_U64 length_size = syms_dw_based_range_read_length(sec_base, rng, read_off, &unit_length);
+  read_off += length_size;
+
+  //- rjf: get the length of each entry, from this table's own 32-bit or 64-bit format
+  SYMS_U64 entry_len = syms_dw_mode_from_length_size(length_size) == SYMS_DwMode_64Bit ? 8 : 4;
+
   //- rjf: parse version
   SYMS_U16 version = 0;
   read_off += syms_based_range_read_struct(sec_base, rng, read_off, &version);
   SYMS_ASSERT_PARANOID(version == 5); // must be 5 as of V5.
-  
+
   //- rjf: parse padding
   SYMS_U16 padding = 0;
   read_off += syms_based_range_read_struct(sec_base, rng, read_off, &padding);
   SYMS_ASSERT_PARANOID(padding == 0); // must be 0 as of V5.
   
   //- rjf: read
-  if (unit_length >= sizeof(SYMS_U16)*2) 
+  // NOTE: the entries are read through the range so that a truncated table cannot be read past the section, and
+  // because a DWARF64 entry need not be 8-byte aligned. The declared count is also capped by what the section holds.
+  if (unit_length >= sizeof(SYMS_U16)*2 && read_off < syms_u64_range_size(rng))
   {
-    void *entries = (SYMS_U8 *)sec_base + read_off;
     SYMS_U64 count = (unit_length - sizeof(SYMS_U16)*2) / entry_len;
-    if(0 <= index && index < count)
+    count = SYMS_ClampTop(count, (syms_u64_range_size(rng) - read_off) / entry_len);
+    if(index < count)
     {
-      switch(entry_len)
+      SYMS_U64 entry = 0;
+      if(syms_based_range_read(sec_base, rng, read_off + index*entry_len, entry_len, &entry) == entry_len)
       {
-        default: break;
-        case 4: {result = ((SYMS_U32 *)entries)[index];}break;
-        case 8: {result = ((SYMS_U64 *)entries)[index];}break;
+        result = entry;
       }
     }
   }
@@ -1594,18 +1662,18 @@ syms_dw_v5_sec_offset_from_rnglist_or_loclist_section_base_index(SYMS_String8 da
   //
   
   SYMS_U64 result = 0;
-  SYMS_DwMode mode = syms_dw_mode_from_sec(dbg->section_map, section_kind);
   void *sec_base = syms_dw_sec_base_from_dbg(data, dbg, section_kind);
   SYMS_U64Range rng = syms_dw_sec_range_from_dbg(dbg, section_kind);
   SYMS_U64 read_off = base;
-  
-  //- rjf: get the length of each entry
-  SYMS_U64 entry_len = mode == SYMS_DwMode_64Bit ? 8 : 4;
-  
+
   //- rjf: parse the unit's length (not including the length itself)
   SYMS_U64 unit_length = 0;
-  read_off += syms_dw_based_range_read_length(sec_base, rng, read_off, &unit_length);
-  
+  SYMS_U64 length_size = syms_dw_based_range_read_length(sec_base, rng, read_off, &unit_length);
+  read_off += length_size;
+
+  //- rjf: get the length of each entry, from this table's own 32-bit or 64-bit format
+  SYMS_U64 entry_len = syms_dw_mode_from_length_size(length_size) == SYMS_DwMode_64Bit ? 8 : 4;
+
   //- rjf: parse version
   SYMS_U16 version = 0;
   read_off += syms_based_range_read_struct(sec_base, rng, read_off, &version);
@@ -1624,18 +1692,16 @@ syms_dw_v5_sec_offset_from_rnglist_or_loclist_section_base_index(SYMS_String8 da
   read_off += syms_based_range_read_struct(sec_base, rng, read_off, &offset_entry_count);
   
   //- rjf: read from offsets array
+  // NOTE: read through the range rather than a raw pointer. A truncated table could otherwise be read past the
+  // section, and a DWARF64 header is 20 bytes, so its 8-byte entries need not be aligned.
   SYMS_U64 table_off = read_off;
-  void *offsets_arr = syms_based_range_ptr(sec_base, rng, read_off);
-  if(0 <= index && index < (SYMS_U64)offset_entry_count)
+  if(index < (SYMS_U64)offset_entry_count)
   {
     SYMS_U64 rnglist_offset = 0;
-    switch(entry_len)
+    if(syms_based_range_read(sec_base, rng, table_off + index*entry_len, entry_len, &rnglist_offset) == entry_len)
     {
-      default: break;
-      case 4: rnglist_offset = ((SYMS_U32 *)offsets_arr)[index]; break;
-      case 8: rnglist_offset = ((SYMS_U64 *)offsets_arr)[index]; break;
+      result = rnglist_offset+table_off;
     }
-    result = rnglist_offset+table_off;
   }
   
   return result;
@@ -2129,10 +2195,11 @@ SYMS_API SYMS_DwAttribListParseResult
 syms_dw_parse_attrib_list_from_info_abbrev_offsets(SYMS_Arena *arena, SYMS_String8 data, SYMS_DwDbgAccel *dbg, SYMS_DwLanguage lang, SYMS_DwVersion ver, SYMS_U64 address_size, SYMS_U64 info_off, SYMS_U64 abbrev_off)
 {
   //- rjf: set up prereqs
-  SYMS_DwMode info_mode = syms_dw_mode_from_sec(dbg->section_map, SYMS_DwSectionKind_Info);
+  // NOTE: offset-sized forms (strp, sec_offset, ref_addr, line_strp) take the width of the unit that owns
+  // the attributes, not of the whole section. Mixed 32-bit and 64-bit binaries hold both kinds of unit.
+  SYMS_DwMode info_mode = syms_dw_mode_from_info_off(dbg, info_off);
   void *info_base = syms_dw_sec_base_from_dbg(data, dbg, SYMS_DwSectionKind_Info);
   SYMS_U64Range info_range = syms_dw_sec_range_from_dbg(dbg, SYMS_DwSectionKind_Info);
-  SYMS_DwMode abbrev_mode = syms_dw_mode_from_sec(dbg->section_map, SYMS_DwSectionKind_Abbrev);
   void *abbrev_base = syms_dw_sec_base_from_dbg(data, dbg, SYMS_DwSectionKind_Abbrev);
   SYMS_U64Range abbrev_range = syms_dw_sec_range_from_dbg(dbg, SYMS_DwSectionKind_Abbrev);
   
@@ -2173,7 +2240,16 @@ syms_dw_parse_attrib_list_from_info_abbrev_offsets(SYMS_Arena *arena, SYMS_Strin
         info_read_off += syms_based_range_read_uleb128(info_base, info_range, info_read_off, &override_form_kind);
         form_kind = (SYMS_DwFormKind)override_form_kind;
       }
-      SYMS_U64 bytes_read = syms_dw_based_range_read_attrib_form_value(info_base, info_range, info_read_off, info_mode, address_size,
+
+      // NOTE: in DWARF 2, DW_FORM_ref_addr is the size of an address rather than of an offset, so a 32-bit unit with
+      // 8-byte addresses still has 8-byte ref_addr values. The form reader sizes ref_addr from the mode it is given.
+      SYMS_DwMode form_mode = info_mode;
+      if((ver == SYMS_DwVersion_V1 || ver == SYMS_DwVersion_V2) && form_kind == SYMS_DwFormKind_REF_ADDR)
+      {
+        form_mode = address_size == 8 ? SYMS_DwMode_64Bit : SYMS_DwMode_32Bit;
+      }
+
+      SYMS_U64 bytes_read = syms_dw_based_range_read_attrib_form_value(info_base, info_range, info_read_off, form_mode, address_size,
                                                                        form_kind, abbrev.const_value, &form_value);
       info_read_off += bytes_read;
     }
@@ -2311,7 +2387,7 @@ syms_dw_stub_from_tag(SYMS_String8 data, SYMS_DwDbgAccel *dbg, SYMS_DwAttribValu
 //~ rjf: Unit Set Accel;
 
 SYMS_API SYMS_U64
-syms_dw_v5_header_offset_from_table_offset(SYMS_String8 data, SYMS_DwDbgAccel *dbg, SYMS_DwSectionKind section, SYMS_U64 table_off)
+syms_dw_v5_header_offset_from_table_offset(SYMS_String8 data, SYMS_DwDbgAccel *dbg, SYMS_DwSectionKind section, SYMS_DwMode mode, SYMS_U64 table_off)
 {
   // NOTE(rjf): From the DWARF V5 spec (February 13, 2017), page 401:
   //
@@ -2374,7 +2450,9 @@ syms_dw_v5_header_offset_from_table_offset(SYMS_String8 data, SYMS_DwDbgAccel *d
     }break;
     case SYMS_DwSectionKind_LocLists:
     {
-      // TODO(rjf)
+      // NOTE: .debug_loclists has the same header layout as .debug_rnglists.
+      max_header_size = 20;
+      min_header_size = 12;
     }break;
   }
   
@@ -2383,7 +2461,19 @@ syms_dw_v5_header_offset_from_table_offset(SYMS_String8 data, SYMS_DwDbgAccel *d
   SYMS_U64Range addr_rng = syms_dw_sec_range_from_dbg(dbg, section);
   
   //- rjf: figure out which sized header we have
+  // NOTE: the contribution has the 32-bit or 64-bit format of the unit that points at it, so use that when it is
+  // known. Probing for the 0xffffffff escape before the table is only a fallback: for a 32-bit contribution the probe
+  // lands in the preceding contribution's data, which can hold that value.
   SYMS_U64 header_size = 0;
+  if(mode == SYMS_DwMode_64Bit)
+  {
+    header_size = max_header_size;
+  }
+  else if(mode == SYMS_DwMode_32Bit)
+  {
+    header_size = min_header_size;
+  }
+  else
   {
     // rjf: try max header, and if it works, the header is the max size, otherwise we will
     // need to rely on the min header size
@@ -2414,10 +2504,13 @@ syms_dw_comp_root_from_range(SYMS_Arena *arena, SYMS_String8 data, SYMS_DwDbgAcc
   //- rjf: parse size of this compilation unit's data
   SYMS_U64 size = 0;
   SYMS_U64 version_off = size_off;
+  SYMS_DwMode mode = SYMS_DwMode_32Bit;
   {
     SYMS_U64 bytes_read = syms_dw_based_range_read_length(info_base, range, size_off, &size);
     version_off += bytes_read;
+    mode = syms_dw_mode_from_length_size(bytes_read);
   }
+  SYMS_U64 offset_size = syms_dw_offset_size_from_mode(mode);
   
   //- rjf: parse version
   SYMS_B32 got_version = syms_false;
@@ -2450,7 +2543,9 @@ syms_dw_comp_root_from_range(SYMS_Arena *arena, SYMS_String8 data, SYMS_DwDbgAcc
       case SYMS_DwVersion_V3:
       case SYMS_DwVersion_V4:
       {
-        next_off += syms_dw_based_range_read_length(info_base, range, next_off, &abbrev_base);
+        // NOTE: debug_abbrev_offset is a plain offset-sized value. It has no 0xffffffff escape like unit_length.
+        abbrev_base = 0;
+        next_off += syms_based_range_read(info_base, range, next_off, offset_size, &abbrev_base);
         next_off += syms_based_range_read(info_base, range, next_off, 1, &address_size);
         got_unit_kind = syms_true;
       }break;
@@ -2458,7 +2553,8 @@ syms_dw_comp_root_from_range(SYMS_Arena *arena, SYMS_String8 data, SYMS_DwDbgAcc
       {
         next_off += syms_based_range_read(info_base, range, next_off, 1, &unit_kind);
         next_off += syms_based_range_read(info_base, range, next_off, 1, &address_size);
-        next_off += syms_dw_based_range_read_length(info_base, range, next_off, &abbrev_base);
+        abbrev_base = 0;
+        next_off += syms_based_range_read(info_base, range, next_off, offset_size, &abbrev_base);
         got_unit_kind = syms_true;
         
         //- rjf: parse DWO ID if appropriate
@@ -2517,13 +2613,13 @@ syms_dw_comp_root_from_range(SYMS_Arena *arena, SYMS_String8 data, SYMS_DwDbgAcc
   //- rjf: correct table offsets to header offsets (since DWARF V5 insists on being as useless as possible)
   if(got_comp_unit_tag && version >= SYMS_DwVersion_V5)
   {
-    resolve_params.debug_addrs_base = syms_dw_v5_header_offset_from_table_offset(data, dbg, SYMS_DwSectionKind_Addr,
+    resolve_params.debug_addrs_base = syms_dw_v5_header_offset_from_table_offset(data, dbg, SYMS_DwSectionKind_Addr, mode,
                                                                                  resolve_params.debug_addrs_base);
-    resolve_params.debug_str_offs_base = syms_dw_v5_header_offset_from_table_offset(data, dbg, SYMS_DwSectionKind_StrOffsets,
+    resolve_params.debug_str_offs_base = syms_dw_v5_header_offset_from_table_offset(data, dbg, SYMS_DwSectionKind_StrOffsets, mode,
                                                                                     resolve_params.debug_str_offs_base);
-    resolve_params.debug_loclists_base = syms_dw_v5_header_offset_from_table_offset(data, dbg, SYMS_DwSectionKind_LocLists,
+    resolve_params.debug_loclists_base = syms_dw_v5_header_offset_from_table_offset(data, dbg, SYMS_DwSectionKind_LocLists, mode,
                                                                                     resolve_params.debug_loclists_base);
-    resolve_params.debug_rnglists_base = syms_dw_v5_header_offset_from_table_offset(data, dbg, SYMS_DwSectionKind_RngLists,
+    resolve_params.debug_rnglists_base = syms_dw_v5_header_offset_from_table_offset(data, dbg, SYMS_DwSectionKind_RngLists, mode,
                                                                                     resolve_params.debug_rnglists_base);
   }
   
@@ -2594,7 +2690,8 @@ syms_dw_comp_root_from_range(SYMS_Arena *arena, SYMS_String8 data, SYMS_DwDbgAcc
   
   //- rjf: fill header data
   unit.size            = size;
-  unit.kind            = (SYMS_DwCompUnitKind)unit_kind;
+  unit.mode            = mode;
+  unit.kind           = (SYMS_DwCompUnitKind)unit_kind;
   unit.version         = (SYMS_DwVersion)version;
   unit.address_size    = address_size;
   unit.abbrev_off      = abbrev_base;
@@ -5505,10 +5602,24 @@ syms_dw_read_line_vm_header(SYMS_Arena *arena, void *line_base, SYMS_U64Range li
   //- rjf: parse unit length
   header_out->unit_length = 0;
   {
-    line_off += syms_dw_based_range_read_length(line_base, line_rng, line_off, &header_out->unit_length);
+    SYMS_U64 length_size = syms_dw_based_range_read_length(line_base, line_rng, line_off, &header_out->unit_length);
+    line_off += length_size;
+
+    // NOTE: each line program declares its own 32-bit or 64-bit format in unit_length, and that decides the width of
+    // header_length and of the offset-sized forms in the directory/file tables. The mode passed in is a section-wide
+    // guess that is wrong for mixed binaries, so replace it whenever the length could be read.
+    if(length_size != 0)
+    {
+      mode = syms_dw_mode_from_length_size(length_size);
+    }
   }
   
-  header_out->unit_opl = line_off + header_out->unit_length;
+  // NOTE: a 64-bit unit_length can claim more than the section holds or wrap the sum, so keep the end inside the section
+  header_out->unit_opl = line_rng.max;
+  if(line_off < line_rng.max && header_out->unit_length < line_rng.max - line_off)
+  {
+    header_out->unit_opl = line_off + header_out->unit_length;
+  }
   
   //- rjf: parse version and header length
   line_off += syms_based_range_read_struct(line_base, line_rng, line_off, &header_out->version);
