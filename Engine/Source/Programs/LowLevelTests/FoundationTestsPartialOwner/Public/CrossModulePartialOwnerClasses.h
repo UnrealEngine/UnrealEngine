@@ -35,3 +35,10 @@ public:
 	UPROPERTY()
 	int32 OwnerValue = 7;
 };
+
+// Its only partial is in FoundationTestsPartialOnly, a module with no other reflected types
+UCLASS(MinimalAPI, Partial)
+class UPartialOnlyModuleOwnerObject : public UObject
+{
+	GENERATED_BODY()
+};

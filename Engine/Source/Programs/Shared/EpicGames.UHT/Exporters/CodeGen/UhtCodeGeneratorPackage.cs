@@ -222,17 +222,19 @@ static class UhtClassGeneratorPackage
 				(int structsStart, int structsEnd) = GetTypeRange<UhtScriptStruct>(linkableObjectsOrdered.AsReadOnly(), classesEnd);
 				(int enumsStart, int enumsEnd) = GetTypeRange<UhtEnum>(linkableObjectsOrdered.AsReadOnly(), structsEnd);
 				int othersStart = enumsEnd;
+				// A module whose only types are partials has no linkable objects array, so its views stay empty
+				string linkableObjects = linkableObjectsOrdered.Count != 0 ? $"MakeConstArrayView({module.LinkableObjects})" : "TConstArrayView<UObject* const>()";
 				builder.AppendLine($$"""
 							static FRegisterCompiledInObjects Z_Register_Module{{module.ShortName}}{ {
 							#if !IS_MONOLITHIC
 								.LinkedModules = {{module.LinkedModules}},
-								.LinkableObjects = MakeConstArrayView({{module.LinkableObjects}}),
+								.LinkableObjects = {{linkableObjects}},
 							#endif // !IS_MONOLITHIC
 								.Packages = MakeConstArrayView(Z_Packages_{{module.ShortName}}),
-								.Classes = MakeConstArrayView({{module.LinkableObjects}}).Mid({{classesStart}}, {{classesEnd - classesStart}}),
-								.Structs = MakeConstArrayView({{module.LinkableObjects}}).Mid({{structsStart}}, {{structsEnd - structsStart}}),
-								.Enums = MakeConstArrayView({{module.LinkableObjects}}).Mid({{enumsStart}}, {{enumsEnd - enumsStart}}),
-								.Others = MakeConstArrayView({{module.LinkableObjects}}).RightChop({{othersStart}}),
+								.Classes = {{linkableObjects}}.Mid({{classesStart}}, {{classesEnd - classesStart}}),
+								.Structs = {{linkableObjects}}.Mid({{structsStart}}, {{structsEnd - structsStart}}),
+								.Enums = {{linkableObjects}}.Mid({{enumsStart}}, {{enumsEnd - enumsStart}}),
+								.Others = {{linkableObjects}}.RightChop({{othersStart}}),
 							""");
 				if (partials.Count > 0)
 				{

@@ -462,9 +462,12 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, string fileID) : 
 			singletons.AddRange(headerFile.References.Singletons);
 		}
 
-		// No need to generate output if we have no declarations and we don't have verse
-		bool hasDeclarations = declarations.Length > 0;
-		if (!hasDeclarations && !Module.Module.HasVerse)
+		List<UhtPartial> partials = [.. Module.Packages.SelectMany(p => p.Children.OfType<UhtPartial>().Where(o => o.EngineType != UhtEngineType.NativeInterface))];
+
+		// No need to generate output if we have no declarations, no partials and we don't have verse. A module whose only types are
+		// partials of classes in other modules still registers them here
+		bool hasContent = declarations.Length > 0 || partials.Count != 0;
+		if (!hasContent && !Module.Module.HasVerse)
 		{
 			if (SaveExportedHeaders)
 			{
@@ -481,8 +484,6 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, string fileID) : 
 					.Select((int order, UhtObject obj) (p) => (p.Value, p.Key))
 					.OrderBy(p => p.order)
 					.Select(p => p.obj)];
-
-		List<UhtPartial> partials = [.. Module.Packages.SelectMany(p => p.Children.OfType<UhtPartial>().Where(o => o.EngineType != UhtEngineType.NativeInterface))];
 
 		builder.Append(HeaderCopyright);
 		builder.Append(RequiredCPPIncludes);
@@ -568,8 +569,8 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, string fileID) : 
 			builder.Append("#endif\r\n");
 		}
 
-		// Generate the UE packages if we have any declarations
-		if (hasDeclarations)
+		// Generate the UE packages if we have any declarations or partials
+		if (hasContent)
 		{
 			builder.AppendParamsBlock(Session, () =>
 			{
@@ -598,24 +599,28 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, string fileID) : 
 					builder.Append($"\t{partial.ConstInitExternalDecl}\r\n");
 				}
 
-				builder.AppendLine($$"""
-						extern {{Module.Api}}UObject* const {{Module.LinkableObjects}}[{{linkableObjectsOrdered.Count}}] = 
-						{
-						""");
-				foreach (UhtObject obj in linkableObjectsOrdered)
+				// A zero-length array doesn't compile, and a module whose only types are partials has no linkable objects
+				if (linkableObjectsOrdered.Count != 0)
 				{
-					using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, obj.DefineScope);
-					builder.AppendLine($"\t{Linker.ConstInitSingletonRef(obj)}, ");
-					if (obj.DefineScope != UhtDefineScope.None)
+					builder.AppendLine($$"""
+							extern {{Module.Api}}UObject* const {{Module.LinkableObjects}}[{{linkableObjectsOrdered.Count}}] = 
+							{
+							""");
+					foreach (UhtObject obj in linkableObjectsOrdered)
 					{
-						macroBlockEmitter.SetElse(UhtDefineScope.None);
-						builder.AppendLine("\tnullptr, ");
+						using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, obj.DefineScope);
+						builder.AppendLine($"\t{Linker.ConstInitSingletonRef(obj)}, ");
+						if (obj.DefineScope != UhtDefineScope.None)
+						{
+							macroBlockEmitter.SetElse(UhtDefineScope.None);
+							builder.AppendLine("\tnullptr, ");
+						}
 					}
-				}
-				builder.AppendLine($$"""
-						};	
+					builder.AppendLine($$"""
+							};	
 
-						""");
+							""");
+				}
 
 				if (partials.Count != 0)
 				{
@@ -645,7 +650,10 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, string fileID) : 
 					builder.AppendLine("#if !IS_MONOLITHIC");
 					foreach (UhtModule otherModule in Module.SortedReferencedModules)
 					{
-						builder.AppendLine($"extern {otherModule.Api}UObject* const {otherModule.LinkableObjects}[{TypeInfo.Modules[otherModule.ModuleIndex].LinkableObjects!.Count}];");
+						if (TypeInfo.Modules[otherModule.ModuleIndex].LinkableObjects!.Count != 0)
+						{
+							builder.AppendLine($"extern {otherModule.Api}UObject* const {otherModule.LinkableObjects}[{TypeInfo.Modules[otherModule.ModuleIndex].LinkableObjects!.Count}];");
+						}
 					}
 
 					builder.AppendLine($$"""
@@ -654,7 +662,8 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, string fileID) : 
 							""");
 					foreach (UhtModule otherModule in Module.SortedReferencedModules)
 					{
-						builder.AppendLine($"\tMakeArrayView({otherModule.LinkableObjects}, {TypeInfo.Modules[otherModule.ModuleIndex].LinkableObjects!.Count}), ");
+						int otherCount = TypeInfo.Modules[otherModule.ModuleIndex].LinkableObjects!.Count;
+						builder.AppendLine(otherCount != 0 ? $"\tMakeArrayView({otherModule.LinkableObjects}, {otherCount}), " : "\tTConstArrayView<UObject* const>(), ");
 					}
 					builder.AppendLine($$"""
 							};	

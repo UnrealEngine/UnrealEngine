@@ -542,6 +542,14 @@ namespace EpicGames.UHT.Types
 				referencedModules.UnionWith(headerFile.References.SortedReferenceModules);
 			}
 
+			// CoreUObject is needed for the UPackage class of the package object. Other types reach it through their own classes,
+			// but a module whose only types are partials doesn't
+			bool partialsOnly = Packages.Any(p => p.Children.Any()) && Packages.All(p => p.Children.All(c => c is UhtPartial));
+			if (partialsOnly && Session.UPackage.Module != this)
+			{
+				referencedModules.Add(Session.UPackage.Module);
+			}
+
 			// Create a sorted list based on the short name
 			_sortedReferencedModules.AddRange(referencedModules);
 			_sortedReferencedModules.Sort((lhs, rhs) => String.CompareOrdinal(lhs.ShortName, rhs.ShortName));

@@ -8,6 +8,7 @@
 #include "UPartialTestClasses.h"
 #include "UPartialTestPartials.h"
 #include "UPartialCrossModuleTestPartials.h"
+#include "PartialOnlyModulePartials.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
@@ -2598,6 +2599,24 @@ TEST_CASE("Partials CrossModule", "[CoreUObject][Partials][UHT]")
 		CHECK(Cast<ICrossModulePartialInterface>(Derived) == static_cast<ICrossModulePartialInterface*>(&Derived->GetPartial<FCrossModulePartial>()));
 		CHECK(CallUFunction(Derived, TEXT("GetOwnerAndPartialValue")) == 38);
 	}
+
+	CollectGarbage(RF_NoFlags);
+}
+
+// FoundationTestsPartialOnly has no reflected type but the partial, which is still registered and linked to its class
+TEST_CASE("Partials PartialOnlyModule", "[CoreUObject][Partials][UHT]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	UClass* Class = UPartialOnlyModuleOwnerObject::StaticClass();
+	REQUIRE(Class->HasPartials());
+	const FIntProperty* Property = FindFProperty<FIntProperty>(Class, TEXT("PartialOnlyValue"));
+	REQUIRE(Property != nullptr);
+
+	UPartialOnlyModuleOwnerObject* Obj = NewObject<UPartialOnlyModuleOwnerObject>();
+	FPartialOnlyModulePartial& Partial = Obj->GetPartial<FPartialOnlyModulePartial>();
+	CHECK(Partial.PartialOnlyValue == 31);
+	CHECK(Property->ContainerPtrToValuePtr<int32>(Obj) == &Partial.PartialOnlyValue);
 
 	CollectGarbage(RF_NoFlags);
 }
