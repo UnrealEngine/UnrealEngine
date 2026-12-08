@@ -12,6 +12,7 @@
 class FCbWriter;
 class FCbFieldView;
 struct FKeyChain;
+class FIoContainerMetaReader;
 
 namespace UE::IoStore::Tool
 {
@@ -45,6 +46,8 @@ public:
 	{
 		FConnections	Connections;
 		FString			Filename;
+		// Empty unless the name derived from Filename hashes back to PackageId
+		FString			PackageName;
 		FPackageId		PackageId;
 		uint64			Size;
 		FContainerNode	ContainerNode;
@@ -64,6 +67,9 @@ public:
 		FNode		From;
 		FPackageId	To;
 		bool		bSoft = false;
+		FString		ToFilename;
+		FString		ToContainerName;
+		FString		ToPackageName;
 	};
 
 	struct FContainerData
@@ -92,6 +98,7 @@ public:
 	void						Reserve(int32 ContainerCount, int32 PackageCount);
 	FContainerNode				AddContainerNode(FString&& Name, const FIoContainerId& Id);
 	const FContainerData&		GetContainerData(FContainerNode Node) const { return ContainerNodeData[Node.Index]; }
+	int32						GetContainerCount() const { return ContainerNodeData.Num(); }
 	FNode						AddNode(FContainerNode ContainerNode, const FPackageId& PackageId, const FString* Filename, uint64 ChunkSize);
 	FNode						GetNode(const FPackageId& PackageId) const { return PackageIdToNode.FindRef(PackageId); }
 	const FNodeData&			GetNodeData(FNode Node) const { return NodeData[Node.Index]; }
@@ -108,6 +115,7 @@ public:
 	void						Traverse(FNode Node, bool bIncoming, bool bSkipSoftRefs, FVisitor& Visitor);
 
 	friend FCbWriter&			operator<<(FCbWriter& Writer, const FPackageGraph& Graph);
+	friend FIoStatus			SaveJsonLines(const FPackageGraph& Graph, const FString& Filename, bool bGzip);
 	friend bool					LoadFromCompactBinary(FCbFieldView Field, FPackageGraph& Graph);
 
 	static void					Build(
@@ -116,7 +124,9 @@ public:
 									bool bSkipSoftRefs,
 									bool bShaderMaps,
 									bool bIncludeOnDemand,
+									FIoContainerMetaReader* ContainerMeta,
 									FPackageGraph& Graph);
+	/** Writes by file extension: .cb compact binary, .json compact binary as JSON, .csv Gephi edges, .jsonl and .jsonl.gz one record per line (gzip) */
 	static FIoStatus			Save(const FPackageGraph& Graph, const FString& Filename);
 
 private:

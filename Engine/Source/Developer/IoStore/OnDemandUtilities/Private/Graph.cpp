@@ -6,21 +6,27 @@
 
 #include "HAL/FileManager.h"
 #include "HAL/Platform.h"
+#include "IO/IoChunkEncoding.h"
 #include "IO/IoContainerHeader.h"
+#include "IO/IoContainerMeta.h"
 #include "IO/IoContainerId.h"
 #include "IO/IoStore.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/PackageId.h"
 #include "IO/Serialization/OnDemandContainerToc.h"
+#include "Misc/Compression.h"
 #include "Misc/CString.h"
 #include "Misc/FileHelper.h"
 #include "Misc/KeyChainUtilities.h"
 #include "Misc/Paths.h"
+#include "Misc/PathViews.h"
 #include "Misc/Parse.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/LargeMemoryReader.h"
+#include "String/Find.h"
+#include "UObject/NameTypes.h"
 
 namespace UE::IoStore::Tool
 {
@@ -243,12 +249,145 @@ void FPackageGraph::Traverse(FNode StartNode, bool bIncoming, bool bSkipSoftRefs
 	}
 }
 
+////////////////////////////////////////////////////////////////////////////////
+namespace GraphTool
+{
+
+// Written by the IoStore writer in place of filenames from encrypted containers
+static const TCHAR* EncryptedFilename = TEXT("<Encrypted>");
+
+/**
+ * Derives the package name from a cooked filename, e.g. ../../../FortniteGame/Plugins/X/Content/A.uasset -> /X/A.
+ * Returns empty unless the derived name hashes back to PackageId.
+ * Not FPackageName: programs don't mount plugins, so plugin mount names are read from their .uplugin files.
+ */
+static FString PackageNameFromFilename(FStringView Filename, const FPackageId& PackageId, TMap<FString, FString>& MountNameCache)
+{
+	FStringView Path = Filename;
+	while (Path.StartsWith(TEXTVIEW("../")))
+	{
+		Path.RightChopInline(3);
+	}
+
+	const int32 ContentIndex = UE::String::FindFirst(Path, TEXTVIEW("/Content/"), ESearchCase::IgnoreCase);
+	if (ContentIndex == INDEX_NONE)
+	{
+		return FString();
+	}
+
+	const FString	Root(Path.Left(ContentIndex));
+	FStringView		Relative = FPathViews::GetBaseFilenameWithPath(Path.RightChop(ContentIndex + 9));
+
+	// Optional segments (X.o.uasset) share the package's chunk ID
+	if (Relative.EndsWith(TEXTVIEW(".o")))
+	{
+		Relative.LeftChopInline(2);
+	}
+
+	FString* MountName = MountNameCache.Find(Root);
+	if (MountName == nullptr)
+	{
+		FString Name;
+		int32 SlashIndex = INDEX_NONE;
+		if (Root.FindChar(TEXT('/'), SlashIndex) == false)
+		{
+			Name = Root.Equals(TEXT("Engine"), ESearchCase::IgnoreCase) ? TEXT("Engine") : TEXT("Game");
+		}
+		else
+		{
+			// A plugin mounts under its .uplugin name, which can differ from its folder name
+			TArray<FString> PluginFiles;
+			IFileManager::Get().FindFiles(PluginFiles, *(FPaths::RootDir() / Root / TEXT("*.uplugin")), true, false);
+			Name = PluginFiles.Num() == 1
+				? FPaths::GetBaseFilename(PluginFiles[0])
+				: FString(FPathViews::GetCleanFilename(Root));
+		}
+		MountName = &MountNameCache.Add(Root, MoveTemp(Name));
+	}
+
+	TStringBuilder<512> PackageName;
+	PackageName << TEXT('/') << *MountName << TEXT('/') << Relative;
+
+	if (FPackageId::FromName(FName(PackageName.ToView())) != PackageId)
+	{
+		return FString();
+	}
+
+	return FString(PackageName.ToView());
+}
+
+static bool IsEncryptedWithoutKey(const FString& TocFilename, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys)
+{
+	FIoStoreTocResourceView		Toc;
+	FIoStoreTocResourceStorage	TocStorage;
+	if (FIoStoreTocResourceView::Read(*TocFilename, EIoStoreTocReadOptions::Default, Toc, TocStorage).IsOk() == false)
+	{
+		return false;
+	}
+
+	return EnumHasAnyFlags(Toc.Header.ContainerFlags, EIoContainerFlags::Encrypted)
+		&& EncryptionKeys.Contains(Toc.Header.EncryptionKeyGuid) == false;
+}
+
+// The on-demand TOC holds the container header chunk as stored, compressed and encrypted.
+// Mirrors DecodeChunk in OnDemandIoStore.cpp, which is private to the runtime module.
+static TIoStatusOr<FIoBuffer> DecodeOnDemandContainerHeader(
+	const Serialization::V2::FOnDemandContainerTocView& ContainerView,
+	FName CompressionFormat,
+	const FAES::FAESKey* EncryptionKey)
+{
+	using namespace UE::IoStore::Serialization::V2;
+
+	const FIoChunkId	HeaderChunkId = CreateContainerHeaderChunkId(ContainerView.Header.ContainerId());
+	const int32			Index = Algo::LowerBound(ContainerView.ChunkIds, HeaderChunkId);
+	if (Index >= ContainerView.ChunkIds.Num() || ContainerView.ChunkIds[Index] != HeaderChunkId)
+	{
+		return FIoStatus(EIoErrorCode::UnknownChunkID, TEXT("No container header chunk entry"));
+	}
+
+	// A single-block chunk inlines its block size and hash in the block info
+	const FOnDemandChunkEntry&		Entry = ContainerView.ChunkEntries[Index];
+	const FOnDemandChunkBlockInfo&	BlockInfo = Entry.BlockInfo;
+	const bool						bInlineBlock = BlockInfo.Count() <= 1;
+
+	FIoChunkDecodingParams Params;
+	Params.CompressionFormat	= CompressionFormat;
+	Params.BlockSize			= ContainerView.Header.BlockSize();
+	Params.TotalRawSize			= Entry.RawSize;
+	Params.EncodedBlockSize		= bInlineBlock
+		? TConstArrayView<uint32>(BlockInfo.Data(), 1)
+		: ContainerView.BlockSizes.Slice(BlockInfo.Offset(), BlockInfo.Count());
+	if (bInlineBlock)
+	{
+		Params.BlockHash = TConstArrayView<FIoBlockHash>(BlockInfo.Data() + 1, 1);
+	}
+	else if (ContainerView.BlockHashes.IsEmpty() == false)
+	{
+		Params.BlockHash = ContainerView.BlockHashes.Slice(BlockInfo.Offset(), BlockInfo.Count());
+	}
+	if (EncryptionKey != nullptr)
+	{
+		Params.EncryptionKey = FMemoryView(EncryptionKey->Key, FAES::FAESKey::KeySize);
+	}
+
+	FIoBuffer RawChunk(Entry.RawSize);
+	if (FIoChunkEncoding::Decode(Params, ContainerView.ContainerHeaderChunk.GetView(), RawChunk.GetMutableView()) == false)
+	{
+		return FIoStatus(EIoErrorCode::ReadError, TEXT("Failed to decode container header chunk"));
+	}
+
+	return RawChunk;
+}
+
+} // namespace GraphTool
+
 void FPackageGraph::Build(
 	TConstArrayView<FString> ContainerFilenames,
 	const FKeyChain& KeyChain,
 	bool bIncludeSoftRefs,
 	bool bShaderMaps,
 	bool bIncludeOnDemand,
+	FIoContainerMetaReader* ContainerMeta,
 	FPackageGraph& Graph)
 {
 	using namespace UE::IoStore::Serialization;
@@ -275,6 +414,9 @@ void FPackageGraph::Build(
 	TArray<TUniquePtr<FLoadedContainer>> Containers;
 	Containers.Reserve(ContainerFilenames.Num());
 	int32 TotalNodes = 0;
+
+	// A container can be on disk as both .utoc and .uondemandtoc; loading both would duplicate its edges
+	TSet<FIoContainerId> LoadedContainerIds;
 
 	// Load all containers
 	for (const FString& Filename : ContainerFilenames)
@@ -328,9 +470,36 @@ void FPackageGraph::Build(
 				}
 
 				FOnDemandContainerTocView ContainerView = MaybeContainerView.ConsumeValueOrDie();
+				if (LoadedContainerIds.Contains(ContainerView.Header.ContainerId()))
+				{
+					continue;
+				}
+
 				if (ContainerView.ContainerHeaderChunk.GetSize() > 0)
 				{
-					FLargeMemoryReader Ar(ContainerView.ContainerHeaderChunk.GetData(), ContainerView.ContainerHeaderChunk.GetSize());
+					const FAES::FAESKey* EncryptionKey = nullptr;
+					if (EnumHasAnyFlags(ContainerView.Header.FileContainerFlags(), EIoContainerFlags::Encrypted))
+					{
+						EncryptionKey = EncryptionKeys.Find(ContainerView.Header.EncryptionKeyGuid());
+						if (EncryptionKey == nullptr)
+						{
+							UE_LOGF(LogIoStoreOnDemand, Display, "Skipping encrypted on-demand container '%ls' in '%ls', no key",
+								*FString(ContainerView.Header.ContainerName()), *Filename);
+							continue;
+						}
+					}
+
+					TIoStatusOr<FIoBuffer> HeaderChunk = GraphTool::DecodeOnDemandContainerHeader(
+						ContainerView, FName(Reader.CompressionFormat()), EncryptionKey);
+					if (HeaderChunk.IsOk() == false)
+					{
+						UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read container header, filename '%ls', reason: %ls",
+							*Filename, *HeaderChunk.Status().ToString());
+						continue;
+					}
+
+					const FIoBuffer		HeaderBuffer = HeaderChunk.ConsumeValueOrDie();
+					FLargeMemoryReader	Ar(HeaderBuffer.GetData(), HeaderBuffer.GetSize());
 
 					Ar << Container->Header;
 					if (Ar.IsError())
@@ -360,6 +529,7 @@ void FPackageGraph::Build(
 				Container->OnDemandContainerView = ContainerView;
 				TotalNodes += Container->Header.PackageIds.Num() + Container->Header.RefOnlyPackages.PackageIds.Num();
 				Container->Name = FString(ContainerView.Header.ContainerName());
+				LoadedContainerIds.Add(ContainerView.Header.ContainerId());
 				Containers.Add(MoveTemp(Container));
 			}
 		}
@@ -370,7 +540,20 @@ void FPackageGraph::Build(
 
 			if (!Status.IsOk())
 			{
-				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to open container '%ls' for reading due to: '%ls'", *Path, *Status.ToString());
+				// References into skipped encrypted containers are still resolved from container metadata
+				if (GraphTool::IsEncryptedWithoutKey(Path, EncryptionKeys))
+				{
+					UE_LOGF(LogIoStoreOnDemand, Display, "Skipping encrypted container '%ls', no key", *Path);
+				}
+				else
+				{
+					UE_LOGF(LogIoStoreOnDemand, Error, "Failed to open container '%ls' for reading due to: '%ls'", *Path, *Status.ToString());
+				}
+				continue;
+			}
+
+			if (LoadedContainerIds.Contains(Container->Reader.GetContainerId()))
+			{
 				continue;
 			}
 
@@ -423,6 +606,7 @@ void FPackageGraph::Build(
 
 			TotalNodes += Container->Header.PackageIds.Num() + Container->Header.RefOnlyPackages.PackageIds.Num();
 			Container->Name = FPaths::GetBaseFilename(Filename);
+			LoadedContainerIds.Add(Container->Reader.GetContainerId());
 			Containers.Add(MoveTemp(Container));
 		}
 	}
@@ -588,11 +772,265 @@ void FPackageGraph::Build(
 
 		UE_LOGF(LogIoStoreOnDemand, Display, "Created %d edges(s) from '%ls'", Graph.GetEdgeCount() - EdgeCount, *Name);
 	}
+
+	// Package names. Container metadata also names packages in on-demand containers, which have no directory index.
+	TMap<FString, FString>		MountNameCache;
+	TUtf8StringBuilder<1024>	MetaFilenameBuilder;
+	int32						NamedCount = 0;
+	int32						EncryptedCount = 0;
+	int32						UnverifiedCount = 0;
+
+	for (FNodeData& Data : Graph.NodeData)
+	{
+		if (ContainerMeta != nullptr)
+		{
+			FUtf8StringView MetaContainerName;
+			FString MetaFilename(ContainerMeta->GetFilename(CreatePackageDataChunkId(Data.PackageId), MetaFilenameBuilder, MetaContainerName));
+			if (Data.Filename.IsEmpty())
+			{
+				Data.Filename = MoveTemp(MetaFilename);
+			}
+		}
+
+		if (Data.Filename.IsEmpty())
+		{
+			continue;
+		}
+
+		if (Data.Filename == GraphTool::EncryptedFilename)
+		{
+			++EncryptedCount;
+			continue;
+		}
+
+		Data.PackageName = GraphTool::PackageNameFromFilename(Data.Filename, Data.PackageId, MountNameCache);
+		if (Data.PackageName.IsEmpty())
+		{
+			if (UnverifiedCount++ < 20)
+			{
+				UE_LOGF(LogIoStoreOnDemand, Display, "Derived name for '%ls' doesn't match package ID '%ls'",
+					*Data.Filename, *LexToString(Data.PackageId));
+			}
+		}
+		else
+		{
+			++NamedCount;
+		}
+	}
+
+	if (ContainerMeta != nullptr)
+	{
+		for (FMissingEdgeData& MissingEdge : Graph.MissingEdgeData)
+		{
+			FUtf8StringView MetaContainerName;
+			FUtf8StringView MetaFilename = ContainerMeta->GetFilename(CreatePackageDataChunkId(MissingEdge.To), MetaFilenameBuilder, MetaContainerName);
+			if (MetaFilename.IsEmpty())
+			{
+				continue;
+			}
+
+			MissingEdge.ToFilename		= FString(MetaFilename);
+			MissingEdge.ToContainerName	= FString(MetaContainerName);
+			if (MissingEdge.ToFilename != GraphTool::EncryptedFilename)
+			{
+				MissingEdge.ToPackageName = GraphTool::PackageNameFromFilename(MissingEdge.ToFilename, MissingEdge.To, MountNameCache);
+			}
+		}
+	}
+
+	UE_LOGF(LogIoStoreOnDemand, Display, "Named %d of %d package(s), %d encrypted, %d with a name that doesn't match its ID",
+		NamedCount, Graph.GetNodeCount(), EncryptedCount, UnverifiedCount);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+static void AppendHexId(FCbWriter& Writer, FUtf8StringView Name, uint64 Value)
+{
+	TStringBuilder<32> Id;
+	Id.Appendf(TEXT("%016llx"), Value);
+	Writer.AddString(Name, FStringView(Id));
+}
+
+FIoStatus SaveJsonLines(const FPackageGraph& Graph, const FString& Filename, bool bGzip)
+{
+	UE_LOGF(LogIoStoreOnDemand, Display, "Saving graph to '%ls'", *Filename);
+
+	TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*Filename));
+	if (Ar.IsValid() == false)
+	{
+		return FIoStatus(EIoErrorCode::FileOpenFailed);
+	}
+
+	// Each gzip block is a separate gzip member; gzip readers concatenate members
+	constexpr int32				BlockSize = 4 << 20;
+	TUtf8StringBuilder<4096>	Sb;
+	TArray64<uint8>				CompressedBuffer;
+	bool						bCompressFailed = false;
+
+	auto Flush = [&]()
+	{
+		if (bCompressFailed || Sb.Len() == 0)
+		{
+			Sb.Reset();
+			return;
+		}
+
+		if (bGzip)
+		{
+			int64 CompressedSize = 0;
+			if (FCompression::CompressMemoryBound(NAME_Gzip, CompressedSize, Sb.Len()) == false)
+			{
+				bCompressFailed = true;
+				Sb.Reset();
+				return;
+			}
+
+			CompressedBuffer.SetNumUninitialized(CompressedSize);
+			if (FCompression::CompressMemory(NAME_Gzip, CompressedBuffer.GetData(), CompressedSize, Sb.GetData(), Sb.Len()) == false)
+			{
+				bCompressFailed = true;
+				Sb.Reset();
+				return;
+			}
+			Ar->Serialize(CompressedBuffer.GetData(), CompressedSize);
+		}
+		else
+		{
+			Ar->Serialize(Sb.GetData(), Sb.Len() * sizeof(UTF8CHAR));
+		}
+
+		Sb.Reset();
+	};
+
+	// One record is one compact binary object written out as a line of JSON
+	TCbWriter<1024>	Writer;
+	TArray<uint8>	RecordBuffer;
+
+	auto EndRecord = [&]()
+	{
+		Writer.EndObject();
+		RecordBuffer.SetNumUninitialized(int32(Writer.GetSaveSize()));
+		FCbFieldViewIterator Record = Writer.Save(MakeMemoryView(RecordBuffer.GetData(), RecordBuffer.Num()));
+		CompactBinaryToCompactJson(Record.AsObjectView(), Sb);
+		Sb << '\n';
+		Writer.Reset();
+
+		if (Sb.Len() >= BlockSize)
+		{
+			Flush();
+		}
+	};
+
+	int32 NamedCount = 0;
+	for (const FPackageGraph::FNodeData& Data : Graph.NodeData)
+	{
+		NamedCount += Data.PackageName.IsEmpty() ? 0 : 1;
+	}
+
+	Writer.BeginObject();
+	Writer.AddString(UTF8TEXT("t"), UTF8TEXTVIEW("meta"));
+	Writer.AddInteger(UTF8TEXT("version"), 1);
+	Writer.AddInteger(UTF8TEXT("containers"), Graph.ContainerNodeData.Num());
+	Writer.AddInteger(UTF8TEXT("packages"), Graph.NodeData.Num());
+	Writer.AddInteger(UTF8TEXT("named"), NamedCount);
+	Writer.AddInteger(UTF8TEXT("edges"), Graph.EdgeData.Num());
+	Writer.AddInteger(UTF8TEXT("missing"), Graph.MissingEdgeData.Num());
+	Writer.AddInteger(UTF8TEXT("redirects"), Graph.Redirects.Num());
+	EndRecord();
+
+	for (int32 Idx = 0; const FPackageGraph::FContainerData& Container : Graph.ContainerNodeData)
+	{
+		Writer.BeginObject();
+		Writer.AddString(UTF8TEXT("t"), UTF8TEXTVIEW("container"));
+		Writer.AddInteger(UTF8TEXT("i"), Idx++);
+		AppendHexId(Writer, UTF8TEXT("id"), Container.Id.Value());
+		Writer.AddString(UTF8TEXT("name"), FStringView(Container.Name));
+		EndRecord();
+	}
+
+	for (int32 Idx = 0; const FPackageGraph::FNodeData& Data : Graph.NodeData)
+	{
+		Writer.BeginObject();
+		Writer.AddString(UTF8TEXT("t"), UTF8TEXTVIEW("pkg"));
+		Writer.AddInteger(UTF8TEXT("i"), Idx++);
+		AppendHexId(Writer, UTF8TEXT("id"), Data.PackageId.Value());
+		Writer.AddString(UTF8TEXT("name"), FStringView(Data.PackageName));
+		Writer.AddString(UTF8TEXT("file"), FStringView(Data.Filename));
+		Writer.AddInteger(UTF8TEXT("c"), Data.ContainerNode.Index);
+		Writer.AddInteger(UTF8TEXT("size"), Data.Size);
+		if (Data.ShaderMapCount > 0)
+		{
+			Writer.BeginArray(UTF8TEXT("shaderMaps"));
+			for (int32 HashIdx = 0; HashIdx < Data.ShaderMapCount; ++HashIdx)
+			{
+				const FString Hash = LexToString(Graph.ShaderMapHashes[Data.ShaderMapOffset + HashIdx]);
+				Writer.AddString(FStringView(Hash));
+			}
+			Writer.EndArray();
+		}
+		EndRecord();
+	}
+
+	for (const FPackageGraph::FEdgeData& Edge : Graph.EdgeData)
+	{
+		Writer.BeginObject();
+		Writer.AddString(UTF8TEXT("t"), UTF8TEXTVIEW("edge"));
+		Writer.AddInteger(UTF8TEXT("from"), Edge.From.Index);
+		Writer.AddInteger(UTF8TEXT("to"), Edge.To.Index);
+		Writer.AddBool(UTF8TEXT("soft"), Edge.bSoft);
+		EndRecord();
+	}
+
+	for (const FPackageGraph::FMissingEdgeData& MissingEdge : Graph.MissingEdgeData)
+	{
+		Writer.BeginObject();
+		Writer.AddString(UTF8TEXT("t"), UTF8TEXTVIEW("missing"));
+		Writer.AddInteger(UTF8TEXT("from"), MissingEdge.From.Index);
+		AppendHexId(Writer, UTF8TEXT("to"), MissingEdge.To.Value());
+		Writer.AddBool(UTF8TEXT("soft"), MissingEdge.bSoft);
+		Writer.AddString(UTF8TEXT("toName"), FStringView(MissingEdge.ToPackageName));
+		Writer.AddString(UTF8TEXT("toFile"), FStringView(MissingEdge.ToFilename));
+		Writer.AddString(UTF8TEXT("toContainer"), FStringView(MissingEdge.ToContainerName));
+		EndRecord();
+	}
+
+	for (const FPackageGraph::FRedirect& Redirect : Graph.Redirects)
+	{
+		Writer.BeginObject();
+		Writer.AddString(UTF8TEXT("t"), UTF8TEXTVIEW("redirect"));
+		AppendHexId(Writer, UTF8TEXT("from"), Redirect.From.Value());
+		AppendHexId(Writer, UTF8TEXT("to"), Redirect.To.Value());
+		EndRecord();
+	}
+
+	Flush();
+	Ar->Close();
+
+	if (bCompressFailed)
+	{
+		return FIoStatus(EIoErrorCode::CompressionError, TEXT("Failed to compress graph"));
+	}
+
+	if (Ar->IsError())
+	{
+		return FIoStatus(EIoErrorCode::WriteError);
+	}
+
+	return FIoStatus::Ok;
 }
 
 FIoStatus FPackageGraph::Save(const FPackageGraph& Graph, const FString& Filename)
 {
 	const FString Ext = FPaths::GetExtension(Filename);
+
+	if (Ext == TEXT("jsonl"))
+	{
+		return SaveJsonLines(Graph, Filename, /* bGzip */ false);
+	}
+
+	if (Ext == TEXT("gz") && FPaths::GetExtension(FPaths::GetBaseFilename(Filename, false)) == TEXT("jsonl"))
+	{
+		return SaveJsonLines(Graph, Filename, /* bGzip */ true);
+	}
 
 	if (Ext == TEXT("json") || Ext == TEXT("cb"))
 	{
@@ -1097,12 +1535,15 @@ static TArray<FString> GlobContainers(const FContext& Context)
 		FString Directory = GlobPattern;
 		FPaths::NormalizeDirectoryName(Directory);
 
-		TArray<FString> FoundContainerFiles;
-		Ifm.FindFiles(FoundContainerFiles, *(Directory / TEXT("*.utoc")), true, false);
-
-		for (const FString& Filename : FoundContainerFiles)
+		for (const TCHAR* Pattern : { TEXT("*.utoc"), TEXT("*.uondemandtoc") })
 		{
-			Ret.Emplace(Directory / Filename);
+			TArray<FString> FoundContainerFiles;
+			Ifm.FindFiles(FoundContainerFiles, *(Directory / Pattern), true, false);
+
+			for (const FString& Filename : FoundContainerFiles)
+			{
+				Ret.Emplace(Directory / Filename);
+			}
 		}
 	}
 	else
@@ -1151,8 +1592,39 @@ static int32 BuildGraphCommandEntry(const FContext& Context)
 	const bool bShaderMaps		= Context.Get<bool>(TEXT("-ShaderMaps"));
 	const bool bIncludeOnDemand = Context.Get<bool>(TEXT("-IncludeOnDemand"));
 
+	FString ContainerMetaFilename = FString(Context.Get<FStringView>(TEXT("-ContainerMeta")));
+	if (ContainerMetaFilename.IsEmpty())
+	{
+		const FString DefaultContainerMeta = FPaths::GetPath(Containers[0]) / TEXT("global") + FIoContainerMetaHeader::FileExtension;
+		if (IFileManager::Get().FileExists(*DefaultContainerMeta))
+		{
+			ContainerMetaFilename = DefaultContainerMeta;
+		}
+	}
+
+	TOptional<FIoContainerMetaReader> ContainerMeta;
+	if (ContainerMetaFilename.IsEmpty() == false)
+	{
+		TIoStatusOr<FIoContainerMetaReader> MaybeContainerMeta = FIoContainerMetaReader::Load(ContainerMetaFilename);
+		if (MaybeContainerMeta.IsOk() == false)
+		{
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to load container metadata '%ls', reason: %ls",
+				*ContainerMetaFilename, *MaybeContainerMeta.Status().ToString());
+			return -1;
+		}
+		ContainerMeta.Emplace(MaybeContainerMeta.ConsumeValueOrDie());
+	}
+
 	FPackageGraph Graph;
-	FPackageGraph::Build(Containers, KeyChain, !bSkipSoftRefs, bShaderMaps, bIncludeOnDemand, Graph);
+	FPackageGraph::Build(Containers, KeyChain, !bSkipSoftRefs, bShaderMaps, bIncludeOnDemand, ContainerMeta.GetPtrOrNull(), Graph);
+
+	if (Graph.GetContainerCount() == 0)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "None of the %d container file(s) could be loaded%ls", Containers.Num(),
+			bIncludeOnDemand ? TEXT("") : TEXT(", .uondemandtoc files need -IncludeOnDemand"));
+		return -1;
+	}
+
 	FIoStatus Status = FPackageGraph::Save(Graph, OutFilename);
 
 	if (Status.IsOk() == false)
@@ -1399,7 +1871,8 @@ static FCommand GraphCommand(
 		TArgument<bool>(TEXT("-SkipSoftRefs"),			TEXT("Whether to skip traverisng soft package reference(s).")),
 		TArgument<bool>(TEXT("-ShaderMaps"),			TEXT("Whether to include shader map hashes.")),
 		TArgument<bool>(TEXT("-IncludeOnDemand"),		TEXT("Whether to include on-demand container(s).")),
-		TArgument<FStringView>(TEXT("-Out"),			TEXT("Filename to save the graph (JSON|CompactBinary)."))
+		TArgument<FStringView>(TEXT("-ContainerMeta"),	TEXT("Container metadata used to name packages, defaults to global.umeta next to the containers.")),
+		TArgument<FStringView>(TEXT("-Out"),			TEXT("Filename to save the graph (JSON|CompactBinary|CSV|JSONL[.gz])."))
 	}
 );
 
