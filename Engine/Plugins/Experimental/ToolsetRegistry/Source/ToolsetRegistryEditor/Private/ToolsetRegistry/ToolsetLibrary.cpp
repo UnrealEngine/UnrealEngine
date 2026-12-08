@@ -720,8 +720,8 @@ FString UToolsetLibrary::ListStructProperties(
 	return JsonProperties;
 }
 
-TArray<FString> UToolsetLibrary::ListObjectPropertyNames(
-	const UObject* Object, bool bUserVisiblePropertiesOnly, const FString& RootPath, const FString& NameFilter, int32 MaxDepth)
+TArray<FString> UToolsetLibrary::ListObjectPropertyNames(const UObject* Object, bool bUserVisiblePropertiesOnly,
+	const FString& RootPath, const FString& NameFilter, int32 MaxDepth, bool bChangedOnly)
 {
 	using namespace UE::ToolsetRegistry::Internal;
 
@@ -745,8 +745,17 @@ TArray<FString> UToolsetLibrary::ListObjectPropertyNames(
 		Struct = Object->GetClass();
 	}
 
-	TValueOrError<TArray<FString>, FString> Listing = PropertyListing::RenderInstanceNames(
-		Struct, Container, bUserVisiblePropertiesOnly, RootPath, NameFilter, MaxDepth);
+	PropertyListing::FArchetypeComparison ChangedFrom;
+	if (bChangedOnly && Container)
+	{
+		if (const UObject* Archetype = Object->GetArchetype())
+		{
+			ChangedFrom.Struct = Archetype->GetClass();
+			ChangedFrom.Container = Archetype;
+		}
+	}
+	TValueOrError<TArray<FString>, FString> Listing = PropertyListing::RenderInstanceNames(Struct, Container,
+		bUserVisiblePropertiesOnly, RootPath, NameFilter, MaxDepth, bChangedOnly ? &ChangedFrom : nullptr);
 	if (Listing.HasError())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
@@ -757,7 +766,8 @@ TArray<FString> UToolsetLibrary::ListObjectPropertyNames(
 	return Listing.StealValue();
 }
 
-FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray<FName>& PropertyNames)
+FString UToolsetLibrary::GetObjectProperties(
+	const UObject* Object, const TArray<FName>& PropertyNames, bool bUserVisiblePropertiesOnly)
 {
 	using namespace UE::ToolsetRegistry::Internal;
 
@@ -780,7 +790,7 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 		if (!NameString.Contains(TEXT(".")) && !PropertyPath::HasSubscript(NameString))
 		{
 			FProperty* Property = PropertyListing::FindPropertyByName(Object->GetClass(), NameString);
-			if (!Property || !UE::PropertyEditor::CheckCanGetProperty(Object, Property).IsAllowed())
+			if (!Property || (bUserVisiblePropertiesOnly && !UE::PropertyEditor::CheckCanGetProperty(Object, Property).IsAllowed()))
 			{
 				UnreadableProperties.Add(FString::Printf(TEXT("'%s'"), *NameString));
 				continue;
@@ -795,7 +805,8 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 		// HiddenProperty's existence and C++ type. Only the top-level segment is gated, matching the
 		// plain-name path above; per-hop gating is deferred.
 		const FProperty* LeadingProperty = FindLeadingProperty(Object->GetClass(), NameString);
-		if (LeadingProperty && !UE::PropertyEditor::CheckCanGetProperty(Object, LeadingProperty).IsAllowed())
+		if (LeadingProperty && bUserVisiblePropertiesOnly
+			&& !UE::PropertyEditor::CheckCanGetProperty(Object, LeadingProperty).IsAllowed())
 		{
 			UnreadableProperties.Add(FString::Printf(TEXT("'%s'"), *NameString));
 			continue;

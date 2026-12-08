@@ -96,21 +96,27 @@ public:
 	 *        Defaults to unbounded here, matching ListStructProperties; the Python tool surface
 	 *        defaults to 1 instead, so an agent cannot dump a whole object tree by accident. The
 	 *        two are intentionally different - do not "fix" them into agreement.
+	 * @param bChangedOnly When true, lists only the properties whose value differs from Object's archetype's, with the
+	 *        ancestors that lead to them. An object reference, an instanced sub-object included, and a container are each
+	 *        compared whole. A property the archetype's class does not have is not listed. Object must not be a type.
 	 * @return One path per property reached below RootPath, empty when NameFilter matched nothing MaxDepth reaches.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API TArray<FString> ListObjectPropertyNames(
 		const UObject* Object, bool bUserVisiblePropertiesOnly = true,
-		const FString& RootPath = TEXT(""), const FString& NameFilter = TEXT(""), int32 MaxDepth = 0);
+		const FString& RootPath = TEXT(""), const FString& NameFilter = TEXT(""), int32 MaxDepth = 0, bool bChangedOnly = false);
 
 	/*
 	 * Returns the values of the requested properties.
 	 * @param Object The object from which to extract properties.
 	 * @param PropertyNames The names of the properties to extract.
+	 * @param bUserVisiblePropertiesOnly When true (default), only properties the read check allows can be read. When false,
+	 *        any property can, matching ListObjectPropertyNames with the same flag.
 	 * @return A JSON formatted string that contains the values of the requested properties.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static UE_API FString GetObjectProperties(const UObject* Object, const TArray<FName>& PropertyNames);
+	static UE_API FString GetObjectProperties(
+		const UObject* Object, const TArray<FName>& PropertyNames, bool bUserVisiblePropertiesOnly = true);
 
 	/*
 	 * Returns a struct as JSON, in the form a tool takes for a parameter of its type.

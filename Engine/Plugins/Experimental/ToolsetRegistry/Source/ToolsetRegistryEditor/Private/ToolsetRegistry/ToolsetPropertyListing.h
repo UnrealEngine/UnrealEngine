@@ -64,6 +64,15 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 	 */
 	bool IsPropertyListable(const UStruct* Owner, const FProperty* Property, bool bUserVisiblePropertiesOnly);
 
+	/** The archetype a changed-only listing compares an instance with. */
+	struct FArchetypeComparison
+	{
+		/** The archetype's type. A property it lacks, such as a variable a Blueprint declares, is not listed. */
+		const UStruct* Struct = nullptr;
+		/** The archetype's memory, or null when the instance has no archetype and everything counts as changed. */
+		const void* Container = nullptr;
+	};
+
 	/**
 	 * Renders the path listing for a live instance: one line per property reached, as a dotted path relative to
 	 * RootPath, parents before children, a struct cut by MaxDepth ending in " {...}".
@@ -81,11 +90,15 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 	 * @param MaxDepth Levels below RootPath to expand. Zero or less expands every level, bounded by
 	 *        cycle detection rather than depth when the type graph revisits a struct already being
 	 *        expanded on the current path.
+	 * @param ChangedFrom When set, only properties whose value differs from the archetype's are listed, with the
+	 *        ancestors that lead to them. A container is compared whole, and the element type listed under a
+	 *        changed one is not filtered. Requires Container.
 	 * @return The path lines on success, a message describing the error.
 	 */
 	TValueOrError<TArray<FString>, FString> RenderInstanceNames(
 		const UStruct* Struct, const void* Container, bool bUserVisiblePropertiesOnly,
-		const FString& RootPath, const FString& NameFilter, int32 MaxDepth);
+		const FString& RootPath, const FString& NameFilter, int32 MaxDepth,
+		const FArchetypeComparison* ChangedFrom = nullptr);
 
 	/**
 	 * Narrows a generated schema's "properties" object to RootPath and prunes below MaxDepth.

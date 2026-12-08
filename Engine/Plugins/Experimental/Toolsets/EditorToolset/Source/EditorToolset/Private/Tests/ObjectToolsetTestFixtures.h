@@ -27,8 +27,8 @@ struct FObjectToolsetTestOuterStruct
 	TArray<int32> InnerItems;
 };
 
-/** Minimal two-property object used by the ObjectToolset spec's scalar-property tests. */
-UCLASS(MinimalAPI)
+/** Minimal object used by the ObjectToolset spec's scalar-property and changed-property tests. */
+UCLASS(MinimalAPI, Blueprintable)
 class UObjectToolsetTestObject : public UObject
 {
 	GENERATED_BODY()
@@ -39,6 +39,12 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, Category = "ObjectToolsetTest")
 	FString AString;
+
+	UPROPERTY(BlueprintReadWrite, Category = "ObjectToolsetTest")
+	int32 Count = 0;
+
+	UPROPERTY()
+	int32 BareField = 0;
 };
 
 /** Object with array and nested-struct properties, used by the ObjectToolset spec's listing tests. */

@@ -226,15 +226,44 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 			return RenderCountBracket(FScriptArrayHelper(ArrayProperty, ValuePtr).Num());
 		}
 
-		TArray<FString> RenderProperty(const FProperty* Property, const void* ValuePtr, bool bUserVisiblePropertiesOnly,
-			const FRegexPattern* NameFilter, int32 RemainingDepth, TSet<const UStruct*>& StructsOnStack, const FString& ParentPath);
+		/** Whether every element of Property's value matches the archetype's. */
+		bool IsIdenticalValue(const FProperty* Property, const void* ValuePtr, const void* ArchetypeValuePtr)
+		{
+			// PPF_DeepCompareInstances alone compares two templates' sub-objects by pointer, so a Blueprint CDO's default
+			// sub-objects would always differ from its parent's. The details panel adds PPF_DeepComparison the same way.
+			const uint32 PortFlags = Property->ContainsInstancedObjectProperty() ? PPF_DeepComparison : PPF_DeepCompareInstances;
+			for (int32 Index = 0; Index < Property->ArrayDim; ++Index)
+			{
+				const int32 Offset = Index * Property->GetElementSize();
+				if (!Property->Identical(static_cast<const uint8*>(ValuePtr) + Offset,
+					static_cast<const uint8*>(ArchetypeValuePtr) + Offset, PortFlags))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/**
+		 * Where a changed-only walk stands: off, comparing against archetype memory, or below a point with no archetype
+		 * memory to compare, where everything counts as changed.
+		 */
+		struct FChangedOnly
+		{
+			bool bEnabled = false;
+			const void* ArchetypeValuePtr = nullptr;
+		};
+
+		TArray<FString> RenderProperty(const FProperty* Property, const void* ValuePtr, const FChangedOnly& ChangedOnly,
+			bool bUserVisiblePropertiesOnly, const FRegexPattern* NameFilter, int32 RemainingDepth,
+			TSet<const UStruct*>& StructsOnStack, const FString& ParentPath);
 
 		/**
 		 * Renders the descendants of one property as path lines under ParentPath, when depth allows: unset when a
 		 * cycle or the depth limit stopped the expansion, empty for a leaf or a struct with nothing listed under it.
 		 */
 		TOptional<TArray<FString>> RenderChildren(
-			const FProperty* Property, const void* ValuePtr, bool bUserVisiblePropertiesOnly,
+			const FProperty* Property, const void* ValuePtr, const FChangedOnly& ChangedOnly, bool bUserVisiblePropertiesOnly,
 			const FRegexPattern* NameFilter, int32 RemainingDepth, TSet<const UStruct*>& StructsOnStack, const FString& ParentPath)
 		{
 			TArray<FString> Children;
@@ -257,6 +286,7 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 			// type-only listing from here down, which is what "[?]" reports.
 			const FProperty* InnerProperty = Property;
 			const void* InnerValuePtr = ValuePtr;
+			FChangedOnly InnerChangedOnly = ChangedOnly;
 			if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 			{
 				InnerProperty = ArrayProperty->Inner;
@@ -272,6 +302,10 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 				// A static C-array is its own element type: only the memory narrows, and narrowing it
 				// would again mean picking an element.
 				InnerValuePtr = nullptr;
+			}
+			if (!InnerValuePtr)
+			{
+				InnerChangedOnly.ArchetypeValuePtr = nullptr;
 			}
 
 			const FStructProperty* StructProperty = CastField<FStructProperty>(InnerProperty);
@@ -296,8 +330,13 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 					continue;
 				}
 				const void* ChildValuePtr = InnerValuePtr ? It->ContainerPtrToValuePtr<void>(InnerValuePtr) : nullptr;
-				Children.Append(RenderProperty(
-					*It, ChildValuePtr, bUserVisiblePropertiesOnly, NameFilter, RemainingDepth, StructsOnStack, ParentPath));
+				FChangedOnly ChildChangedOnly = InnerChangedOnly;
+				if (ChildChangedOnly.ArchetypeValuePtr)
+				{
+					ChildChangedOnly.ArchetypeValuePtr = It->ContainerPtrToValuePtr<void>(ChildChangedOnly.ArchetypeValuePtr);
+				}
+				Children.Append(RenderProperty(*It, ChildValuePtr, ChildChangedOnly, bUserVisiblePropertiesOnly, NameFilter,
+					RemainingDepth, StructsOnStack, ParentPath));
 			}
 			StructsOnStack.Remove(StructProperty->Struct);
 			return Children;
@@ -313,17 +352,21 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 		 *        struct that revisits one stops rather than recursing without bound. Sibling
 		 *        occurrences elsewhere are unaffected: each call sees only its own ancestors.
 		 */
-		TArray<FString> RenderProperty(
-			const FProperty* Property, const void* ValuePtr, bool bUserVisiblePropertiesOnly,
-			const FRegexPattern* NameFilter, int32 RemainingDepth,
+		TArray<FString> RenderProperty(const FProperty* Property, const void* ValuePtr, const FChangedOnly& ChangedOnly,
+			bool bUserVisiblePropertiesOnly, const FRegexPattern* NameFilter, int32 RemainingDepth,
 			TSet<const UStruct*>& StructsOnStack, const FString& ParentPath)
 		{
+			if (ChangedOnly.bEnabled && ValuePtr && ChangedOnly.ArchetypeValuePtr
+				&& IsIdenticalValue(Property, ValuePtr, ChangedOnly.ArchetypeValuePtr))
+			{
+				return {};
+			}
 			const FString WireKey = ToWireKey(Property);
 			const FString Path = ParentPath.IsEmpty() ? WireKey : ParentPath + TEXT(".") + WireKey;
 			const bool bPassesFilter = PassesNameFilter(WireKey, Property, NameFilter);
 			// A pass stops filtering below it, so a matched struct lists its fields as an unfiltered call would,
 			// rather than as a bare name that reads as a leaf.
-			TOptional<TArray<FString>> Descendants = RenderChildren(Property, ValuePtr, bUserVisiblePropertiesOnly,
+			TOptional<TArray<FString>> Descendants = RenderChildren(Property, ValuePtr, ChangedOnly, bUserVisiblePropertiesOnly,
 				bPassesFilter ? nullptr : NameFilter, RemainingDepth, StructsOnStack, Path);
 			const bool bHasDescendants = Descendants.IsSet() && !Descendants->IsEmpty();
 			if (!bPassesFilter && !bHasDescendants)
@@ -421,8 +464,14 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 
 	TValueOrError<TArray<FString>, FString> RenderInstanceNames(
 		const UStruct* Struct, const void* Container, bool bUserVisiblePropertiesOnly,
-		const FString& RootPath, const FString& NameFilter, int32 MaxDepth)
+		const FString& RootPath, const FString& NameFilter, int32 MaxDepth,
+		const FArchetypeComparison* ChangedFrom)
 	{
+		if (ChangedFrom && !Container)
+		{
+			return MakeError(TEXT("a type has no archetype to compare with, so only an object can list its changed properties"));
+		}
+
 		TOptional<FRegexPattern> NameFilterPattern;
 		if (!NameFilter.IsEmpty())
 		{
@@ -435,6 +484,11 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 
 		const UStruct* CurrentStruct = Struct;
 		const void* CurrentContainer = Container;
+		FChangedOnly ChangedOnly;
+		ChangedOnly.bEnabled = ChangedFrom != nullptr;
+		ChangedOnly.ArchetypeValuePtr = ChangedFrom ? ChangedFrom->Container : nullptr;
+		// Only the top level can hold a property the archetype lacks; below it both sides share one struct type.
+		const UStruct* ArchetypeStruct = ChangedFrom && ChangedFrom->Container ? ChangedFrom->Struct : nullptr;
 
 		if (!RootPath.IsEmpty())
 		{
@@ -465,6 +519,20 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 				const FProperty* ResolvedProperty = Subscripted.GetValue().Property;
 				const void* ResolvedAddress = Subscripted.GetValue().Address;
 
+				if (ChangedOnly.ArchetypeValuePtr)
+				{
+					if (ArchetypeStruct && !ArchetypeStruct->IsChildOf(Resolved.GetValue().Property->GetOwnerStruct()))
+					{
+						return MakeValue(TArray<FString>());
+					}
+					// An element the archetype does not have has nothing to compare with, so all of it counts as changed.
+					TValueOrError<PropertyPath::FSubscriptResult, PropertyPath::FSubscriptError> ArchetypeSubscripted =
+						PropertyPath::ApplySubscript(Segment, Resolved.GetValue().Property,
+							Resolved.GetValue().Property->ContainerPtrToValuePtr<void>(ChangedOnly.ArchetypeValuePtr));
+					ChangedOnly.ArchetypeValuePtr = ArchetypeSubscripted.HasValue() ? ArchetypeSubscripted.GetValue().Address : nullptr;
+				}
+				ArchetypeStruct = nullptr;
+
 				// An unsubscripted container crosses to its element type carrying no memory, the same
 				// way the walk below treats every container it meets: the shape is knowable without
 				// naming an element, the occupancy underneath is not. A set is the exception, since no
@@ -493,6 +561,10 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 						ResolvedAddress = nullptr;
 					}
 				}
+				if (!ResolvedAddress)
+				{
+					ChangedOnly.ArchetypeValuePtr = nullptr;
+				}
 
 				const FStructProperty* StructProperty = CastField<FStructProperty>(ResolvedProperty);
 				if (!StructProperty || IsLeaf(StructProperty))
@@ -514,9 +586,18 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 			{
 				continue;
 			}
+			if (ArchetypeStruct && !ArchetypeStruct->IsChildOf(It->GetOwnerStruct()))
+			{
+				continue;
+			}
 			const void* ValuePtr = CurrentContainer ? It->ContainerPtrToValuePtr<void>(CurrentContainer) : nullptr;
-			Lines.Append(RenderProperty(
-				*It, ValuePtr, bUserVisiblePropertiesOnly, NameFilterPattern.GetPtrOrNull(), RemainingDepth, StructsOnStack, FString()));
+			FChangedOnly PropertyChangedOnly = ChangedOnly;
+			if (PropertyChangedOnly.ArchetypeValuePtr)
+			{
+				PropertyChangedOnly.ArchetypeValuePtr = It->ContainerPtrToValuePtr<void>(PropertyChangedOnly.ArchetypeValuePtr);
+			}
+			Lines.Append(RenderProperty(*It, ValuePtr, PropertyChangedOnly, bUserVisiblePropertiesOnly,
+				NameFilterPattern.GetPtrOrNull(), RemainingDepth, StructsOnStack, FString()));
 		}
 		return MakeValue(MoveTemp(Lines));
 	}

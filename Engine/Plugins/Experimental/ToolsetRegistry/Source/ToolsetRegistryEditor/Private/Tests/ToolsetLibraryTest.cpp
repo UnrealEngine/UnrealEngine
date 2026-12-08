@@ -28,7 +28,10 @@
 #include "Engine/EngineTypes.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "EdGraphSchema_K2.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Runtime/CoreUObject/Internal/UObject/UObjectArchetypeHelper.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Tests/EnumConverterTest.h"
@@ -1320,8 +1323,220 @@ void FToolsetLibrarySpec::Define()
 		});
 	});
 
+	Describe(TEXT("ListObjectPropertyNames with bChangedOnly"), [this]()
+	{
+		It(TEXT("lists nothing for an object equal to its archetype"), [this]()
+		{
+			UToolsetArchetypeTestObject* Object = NewObject<UToolsetArchetypeTestObject>();
+			TestEqual(TEXT("Nothing differs"),
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), TEXT(""), 0, true).Num(), 0);
+		});
+
+		It(TEXT("lists only the changed property"), [this]()
+		{
+			UToolsetArchetypeTestObject* Object = NewObject<UToolsetArchetypeTestObject>();
+			Object->VisibleValue = 7;
+			TestEqual(TEXT("Only visibleValue"),
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), TEXT(""), 0, true), TArray<FString>{ TEXT("visibleValue") });
+		});
+
+		It(TEXT("lists a bare UPROPERTY only when bUserVisiblePropertiesOnly is false"), [this]()
+		{
+			UToolsetArchetypeTestObject* Object = NewObject<UToolsetArchetypeTestObject>();
+			Object->BareValue = 5;
+			TestEqual(TEXT("Absent when user-visible only"),
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), TEXT(""), 0, true).Num(), 0);
+			TestEqual(TEXT("Present otherwise"),
+				UToolsetLibrary::ListObjectPropertyNames(Object, false, TEXT(""), TEXT(""), 0, true), TArray<FString>{ TEXT("bareValue") });
+		});
+
+		It(TEXT("skips deprecated properties even when bUserVisiblePropertiesOnly is false"), [this]()
+		{
+			UToolsetArchetypeTestObject* Object = NewObject<UToolsetArchetypeTestObject>();
+			Object->RetiredValue_DEPRECATED = 5;
+			Object->VisibleValue = 1;
+			TestEqual(TEXT("Only the control change"),
+				UToolsetLibrary::ListObjectPropertyNames(Object, false, TEXT(""), TEXT(""), 0, true), TArray<FString>{ TEXT("visibleValue") });
+		});
+
+		It(TEXT("lists a changed struct member with the structs that lead to it, and not its unchanged siblings"), [this]()
+		{
+			UToolsetArchetypeTestObject* Object = NewObject<UToolsetArchetypeTestObject>();
+			Object->NestedStruct.Inner.Name = TEXT("Changed");
+			TestEqual(TEXT("The path down to the change"),
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), TEXT(""), 0, true),
+				TArray<FString>{ TEXT("nestedStruct"), TEXT("nestedStruct.inner"), TEXT("nestedStruct.inner.name") });
+		});
+
+		It(TEXT("compares below RootPath, and cuts a changed struct at MaxDepth"), [this]()
+		{
+			UToolsetArchetypeTestObject* Object = NewObject<UToolsetArchetypeTestObject>();
+			Object->NestedStruct.Inner.Name = TEXT("Changed");
+			TestEqual(TEXT("Relative to the root"),
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("nestedStruct"), TEXT(""), 0, true),
+				TArray<FString>{ TEXT("inner"), TEXT("inner.name") });
+			TestEqual(TEXT("Cut at depth one"),
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), TEXT(""), 1, true),
+				TArray<FString>{ TEXT("nestedStruct {...}") });
+		});
+
+		It(TEXT("lists a changed array whole"), [this]()
+		{
+			UToolsetArchetypeTestObject* Object = NewObject<UToolsetArchetypeTestObject>();
+			Object->NestedStruct.Inner.Items = { 1, 2 };
+			TestEqual(TEXT("The array with its occupancy"),
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("nestedStruct.inner"), TEXT(""), 0, true),
+				TArray<FString>{ TEXT("items[0..1]") });
+		});
+
+		It(TEXT("lists a changed instanced subobject as a leaf, whose own listing shows what changed on it"), [this]()
+		{
+			TStrongObjectPtr<UToolsetArchetypeTestObject> Template(
+				NewObject<UToolsetArchetypeTestObject>(GetTransientPackage(), NAME_None, RF_ArchetypeObject));
+			Template->Sub = NewObject<UToolsetInstancedTestObject>(Template.Get(), TEXT("Sub"), RF_ArchetypeObject);
+			Template->Sub->Value = 1;
+			TStrongObjectPtr<UToolsetArchetypeTestObject> Object(
+				NewObject<UToolsetArchetypeTestObject>(GetTransientPackage(), NAME_None, RF_NoFlags, Template.Get()));
+			FEditorCacheArchetypeManager& ArchetypeCache = FEditorCacheArchetypeManager::Get();
+			ArchetypeCache.CacheArchetype(Object.Get(), Template.Get());
+			ON_SCOPE_EXIT
+			{
+				ArchetypeCache.ResetCacheArchetype(Object.Get());
+			};
+			if (!TestNotNull(TEXT("Sub instanced from the template"), Object->Sub.Get()))
+			{
+				return;
+			}
+			TestEqual(TEXT("Nothing differs before the edit"),
+				UToolsetLibrary::ListObjectPropertyNames(Object.Get(), false, TEXT(""), TEXT(""), 0, true).Num(), 0);
+			Object->Sub->Value = 9;
+
+			TestEqual(TEXT("Sub is listed"),
+				UToolsetLibrary::ListObjectPropertyNames(Object.Get(), false, TEXT(""), TEXT(""), 0, true), TArray<FString>{ TEXT("sub") });
+			TestEqual(TEXT("The sub-object lists its changed value"),
+				UToolsetLibrary::ListObjectPropertyNames(Object->Sub, false, TEXT(""), TEXT(""), 0, true), TArray<FString>{ TEXT("value") });
+		});
+
+		It(TEXT("raises for a type, which has no archetype"), [this]()
+		{
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[]()
+				{
+					UToolsetLibrary::ListObjectPropertyNames(UToolsetArchetypeTestObject::StaticClass(), true, TEXT(""), TEXT(""), 0, true);
+				});
+			TestTrue(TEXT("Says why"), ExceptionHandler.GetException().Contains(TEXT("no archetype to compare with")));
+		});
+
+		It(TEXT("compares a Blueprint CDO with its native parent CDO"), [this]()
+		{
+			const FName UniqueName =
+				MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_ListChangedFixture"));
+			UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(
+				UToolsetArchetypeTestObject::StaticClass(), GetTransientPackage(), UniqueName, BPTYPE_Normal);
+			if (!TestNotNull(TEXT("Blueprint created"), Blueprint) ||
+				!TestNotNull(TEXT("Blueprint compiled"), Blueprint->GeneratedClass.Get()))
+			{
+				return;
+			}
+			UToolsetArchetypeTestObject* CDO = CastChecked<UToolsetArchetypeTestObject>(Blueprint->GeneratedClass->GetDefaultObject());
+			CDO->VisibleValue = 3;
+			TestEqual(TEXT("Only the edited default"),
+				UToolsetLibrary::ListObjectPropertyNames(CDO, true, TEXT(""), TEXT(""), 0, true), TArray<FString>{ TEXT("visibleValue") });
+		});
+
+		It(TEXT("lists a Blueprint CDO's default subobject only once a value on it is edited"), [this]()
+		{
+			const FName UniqueName =
+				MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_ListChangedDefaultSubFixture"));
+			UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(
+				UToolsetArchetypeTestObject::StaticClass(), GetTransientPackage(), UniqueName, BPTYPE_Normal);
+			if (!TestNotNull(TEXT("Blueprint created"), Blueprint) ||
+				!TestNotNull(TEXT("Blueprint compiled"), Blueprint->GeneratedClass.Get()))
+			{
+				return;
+			}
+			UToolsetArchetypeTestObject* CDO = CastChecked<UToolsetArchetypeTestObject>(Blueprint->GeneratedClass->GetDefaultObject());
+			const UToolsetArchetypeTestObject* NativeCDO = GetDefault<UToolsetArchetypeTestObject>();
+			if (!TestNotNull(TEXT("Default subobject constructed"), CDO->DefaultSub.Get()) ||
+				!TestNotEqual(TEXT("Its own default subobject, not the parent's"), CDO->DefaultSub.Get(), NativeCDO->DefaultSub.Get()))
+			{
+				return;
+			}
+			TestEqual(TEXT("Nothing differs before the edit"),
+				UToolsetLibrary::ListObjectPropertyNames(CDO, true, TEXT(""), TEXT(""), 0, true).Num(), 0);
+
+			CDO->DefaultSub->Value = 4;
+			TestEqual(TEXT("The edited default subobject"),
+				UToolsetLibrary::ListObjectPropertyNames(CDO, true, TEXT(""), TEXT(""), 0, true), TArray<FString>{ TEXT("defaultSub") });
+		});
+
+		It(TEXT("skips Blueprint-declared variables, and lists one a child Blueprint changes"), [this]()
+		{
+			const FName ParentName =
+				MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_ListChangedParent"));
+			UBlueprint* Parent = FKismetEditorUtilities::CreateBlueprint(
+				UToolsetArchetypeTestObject::StaticClass(), GetTransientPackage(), ParentName, BPTYPE_Normal);
+			if (!TestNotNull(TEXT("Parent created"), Parent))
+			{
+				return;
+			}
+			FEdGraphPinType IntType;
+			IntType.PinCategory = UEdGraphSchema_K2::PC_Int;
+			FBlueprintEditorUtils::AddMemberVariable(Parent, TEXT("ChangedVar"), IntType);
+			FBlueprintEditorUtils::AddMemberVariable(Parent, TEXT("DefaultVar"), IntType);
+			FKismetEditorUtilities::CompileBlueprint(Parent);
+			if (!TestNotNull(TEXT("Parent compiled"), Parent->GeneratedClass.Get()))
+			{
+				return;
+			}
+			const FIntProperty* ParentVar = FindFProperty<FIntProperty>(Parent->GeneratedClass, TEXT("ChangedVar"));
+			if (!TestNotNull(TEXT("Variable generated"), ParentVar))
+			{
+				return;
+			}
+			UObject* ParentCDO = Parent->GeneratedClass->GetDefaultObject();
+			ParentVar->SetPropertyValue_InContainer(ParentCDO, 5);
+			TestEqual(TEXT("Neither Blueprint variable is listed against the native parent"),
+				UToolsetLibrary::ListObjectPropertyNames(ParentCDO, false, TEXT(""), TEXT(""), 0, true).Num(), 0);
+
+			const FName ChildName =
+				MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BP_ListChangedChild"));
+			UBlueprint* Child = FKismetEditorUtilities::CreateBlueprint(
+				Parent->GeneratedClass, GetTransientPackage(), ChildName, BPTYPE_Normal);
+			if (!TestNotNull(TEXT("Child created"), Child) || !TestNotNull(TEXT("Child compiled"), Child->GeneratedClass.Get()))
+			{
+				return;
+			}
+			UObject* ChildCDO = Child->GeneratedClass->GetDefaultObject();
+			ParentVar->SetPropertyValue_InContainer(ChildCDO, 8);
+			TestEqual(TEXT("Only the inherited variable the child changed"),
+				UToolsetLibrary::ListObjectPropertyNames(ChildCDO, false, TEXT(""), TEXT(""), 0, true), TArray<FString>{ TEXT("changedVar") });
+		});
+	});
+
 	Describe(TEXT("GetObjectProperties"), [this]()
 	{
+		It(TEXT("reads a property the read check refuses only when bUserVisiblePropertiesOnly is false"), [this]()
+		{
+			UToolsetArchetypeTestObject* Object = NewObject<UToolsetArchetypeTestObject>();
+			Object->BareValue = 5;
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[Object]()
+				{
+					UToolsetLibrary::GetObjectProperties(Object, TArray<FName>{ TEXT("bareValue") });
+				});
+			TestTrue(TEXT("Refused when user-visible only"), ExceptionHandler.GetException().Contains(TEXT("'bareValue'")));
+
+			const TSharedPtr<FJsonObject> All =
+				JsonStringToJsonObject(UToolsetLibrary::GetObjectProperties(Object, TArray<FName>{ TEXT("bareValue") }, false));
+			if (TestTrue(TEXT("Parsed"), All.IsValid()))
+			{
+				TestEqual(TEXT("Its value"), All->GetIntegerField(TEXT("bareValue")), 5);
+			}
+		});
+
 		It(TEXT("gets values from properties."), [this]()
 		{
 			UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();

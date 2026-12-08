@@ -222,6 +222,30 @@ void FObjectToolsetSpec::Define()
 		});
 	});
 
+	Describe(TEXT("ListProperties with bChangedOnly"), [this]()
+	{
+		It(TEXT("maps a Blueprint to its CDO"), [this]()
+		{
+			UBlueprint* Blueprint = CreateBlueprint(UObjectToolsetTestObject::StaticClass());
+			if (!TestNotNull(TEXT("Blueprint created"), Blueprint))
+			{
+				return;
+			}
+			UObjectToolsetTestObject* CDO = CastChecked<UObjectToolsetTestObject>(Blueprint->GeneratedClass->GetDefaultObject());
+			CDO->Count = 4;
+
+			TestEqual(TEXT("Only the edited default"),
+				UObjectToolset::ListProperties(Blueprint, TEXT(""), TEXT(""), 1, true), TArray<FString>{ TEXT("count") });
+		});
+
+		It(TEXT("refuses bare fields"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestObject> Object(NewObject<UObjectToolsetTestObject>());
+			Object->BareField = 6;
+			TestEqual(TEXT("Nothing listed"), UObjectToolset::ListProperties(Object.Get(), TEXT(""), TEXT(""), 1, true).Num(), 0);
+		});
+	});
+
 	Describe(TEXT("GetProperties"), [this]()
 	{
 		It(TEXT("reads a property's value"), [this]()

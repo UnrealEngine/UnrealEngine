@@ -53,11 +53,13 @@ public:
 	 *        MaxDepth reaches are searched, so pass MaxDepth 0 to search every level. Empty applies no filter.
 	 * @param MaxDepth Levels below Root to expand. Zero or less expands every level. Defaults to one here so an agent cannot
 	 *        dump a whole object tree by accident.
+	 * @param bChangedOnly When true, lists only the properties whose value differs from the object's archetype, with the
+	 *        parents that lead to them. To see what changed on a sub-object, pass it as Instance.
 	 * @return The paths, empty when nothing matches NameFilter.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ObjectToolset")
 	static TArray<FString> ListProperties(UObject* Instance, const FString& Root = TEXT(""), const FString& NameFilter = TEXT(""),
-		int32 MaxDepth = 1);
+		int32 MaxDepth = 1, bool bChangedOnly = false);
 
 	/**
 	 * Returns a JSON Schema of the properties on an object, with each property's type and description. Much larger

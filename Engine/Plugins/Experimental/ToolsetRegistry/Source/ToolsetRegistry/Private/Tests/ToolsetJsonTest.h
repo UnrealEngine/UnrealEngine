@@ -455,6 +455,36 @@ struct FToolsetInstancedHolderTestStruct
 	TObjectPtr<UToolsetInstancedTestObject> InstancedObject;
 };
 
+/** Carries one property of each kind a changed-from-archetype listing treats differently. */
+UCLASS(MinimalAPI, Blueprintable)
+class UToolsetArchetypeTestObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UToolsetArchetypeTestObject()
+	{
+		DefaultSub = CreateDefaultSubobject<UToolsetInstancedTestObject>(TEXT("DefaultSub"));
+	}
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ToolsetTest")
+	int32 VisibleValue = 0;
+
+	UPROPERTY()
+	int32 BareValue = 0;
+
+	UPROPERTY()
+	int32 RetiredValue_DEPRECATED = 0;
+
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TObjectPtr<UToolsetInstancedTestObject> Sub;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ToolsetTest")
+	FToolsetLibraryNestedStruct NestedStruct;
+
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TObjectPtr<UToolsetInstancedTestObject> DefaultSub;
+};
+
 /** Owns editable instanced sub-objects in every property shape the library handles. Records its own change notifications. */
 UCLASS(MinimalAPI)
 class UToolsetInstancedOwnerTestObject : public UObject

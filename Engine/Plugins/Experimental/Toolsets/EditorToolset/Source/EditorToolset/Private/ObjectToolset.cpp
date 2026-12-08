@@ -46,7 +46,8 @@ UClass* UObjectToolset::GetClass(UObject* Instance)
 	return Instance->GetClass();
 }
 
-TArray<FString> UObjectToolset::ListProperties(UObject* Instance, const FString& Root, const FString& NameFilter, int32 MaxDepth)
+TArray<FString> UObjectToolset::ListProperties(
+	UObject* Instance, const FString& Root, const FString& NameFilter, int32 MaxDepth, bool bChangedOnly)
 {
 	if (!Instance)
 	{
@@ -55,7 +56,7 @@ TArray<FString> UObjectToolset::ListProperties(UObject* Instance, const FString&
 	}
 
 	UObject* Target = Cast<UStruct>(Instance) ? Instance : GetInstanceObject(Instance);
-	return UToolsetLibrary::ListObjectPropertyNames(Target, true, Root, NameFilter, MaxDepth);
+	return UToolsetLibrary::ListObjectPropertyNames(Target, true, Root, NameFilter, MaxDepth, bChangedOnly);
 }
 
 FString UObjectToolset::GetPropertySchema(UObject* Instance, const FString& Root, int32 MaxDepth)
