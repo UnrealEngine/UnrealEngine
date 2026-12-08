@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using EpicGames.Core;
+using Microsoft.Build.Construction;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using UnrealBuildBase;
@@ -25,27 +26,29 @@ public partial class VCProjectFileTests
 	private static readonly XNamespace s_msBuildNamespace = "http://schemas.microsoft.com/developer/msbuild/2003";
 
 	/// <summary>
-	/// Checks that no AdditionalOptions override is written when the options equal the default
+	/// Checks that no AdditionalOptions override is appended when the options equal the default
 	/// </summary>
 	[TestMethod]
-	public void TestGetAdditionalOptionsOverrideIsEmptyForDefaultOptions()
+	public void TestAppendAdditionalOptionsOverrideAppendsNothingForDefaultOptions()
 	{
-		string result = VCProjectFile.GetAdditionalOptionsOverride("Development_Editor|x64", "/std:c++20 /permissive-", "/std:c++20 /permissive-");
-		Assert.AreEqual(String.Empty, result);
+		ProjectRootElement root = MSBuildFile.Create();
+		VCProjectFile.AppendAdditionalOptionsOverride(root, "Development_Editor|x64", "/std:c++20 /permissive-", "/std:c++20 /permissive-");
+		Assert.AreEqual(0, root.Children.Count);
 	}
 
 	/// <summary>
-	/// Checks that an AdditionalOptions override is conditioned on the configuration and the platform
+	/// Checks that an appended AdditionalOptions override is conditioned on the configuration and the platform
 	/// </summary>
 	[TestMethod]
-	public void TestGetAdditionalOptionsOverrideUsesConfigurationAndPlatformCondition()
+	public void TestAppendAdditionalOptionsOverrideUsesConfigurationAndPlatformCondition()
 	{
-		string result = VCProjectFile.GetAdditionalOptionsOverride("Linux_Development|x64", "/std:c++20 ", "/std:c++20  /permissive-");
-		string expected =
-			"  <PropertyGroup Condition=\"'$(Configuration)|$(Platform)'=='Linux_Development|x64'\">" + Environment.NewLine +
-			"    <AdditionalOptions>/std:c++20 </AdditionalOptions>" + Environment.NewLine +
-			"  </PropertyGroup>" + Environment.NewLine;
-		Assert.AreEqual(expected, result);
+		ProjectRootElement root = MSBuildFile.Create();
+		VCProjectFile.AppendAdditionalOptionsOverride(root, "Linux_Development|x64", "/std:c++20 ", "/std:c++20  /permissive-");
+		string expected = MSBuildFileTests.GetProjectText(
+			"  <PropertyGroup Condition=\"'$(Configuration)|$(Platform)'=='Linux_Development|x64'\">",
+			"    <AdditionalOptions>/std:c++20 </AdditionalOptions>",
+			"  </PropertyGroup>");
+		Assert.AreEqual(expected, MSBuildFile.Save(root));
 	}
 
 	/// <summary>

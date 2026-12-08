@@ -5,6 +5,7 @@ using System.Text;
 using System.Xml;
 using Microsoft.Build.Construction;
 using Microsoft.Build.Evaluation;
+using Microsoft.Build.Exceptions;
 
 namespace UnrealBuildTool;
 
@@ -73,12 +74,13 @@ internal static class MSBuildFile
 	/// </summary>
 	/// <param name="root">The root element of the file</param>
 	/// <param name="label">Value of the Label attribute, or null for none</param>
+	/// <param name="condition">Value of the Condition attribute, or null for none. It is written before the label.</param>
 	/// <returns>The import group</returns>
-	public static ProjectImportGroupElement AppendImportGroup(ProjectRootElement root, string? label = null)
+	public static ProjectImportGroupElement AppendImportGroup(ProjectRootElement root, string? label = null, string? condition = null)
 	{
 		ProjectImportGroupElement group = root.CreateImportGroupElement();
 		root.AppendChild(group);
-		SetConditionAndLabel(group, null, label);
+		SetConditionAndLabel(group, condition, label);
 		return group;
 	}
 
@@ -102,11 +104,27 @@ internal static class MSBuildFile
 	/// Appends an item group to a file
 	/// </summary>
 	/// <param name="root">The root element of the file</param>
+	/// <param name="label">Value of the Label attribute, or null for none</param>
 	/// <returns>The item group</returns>
-	public static ProjectItemGroupElement AppendItemGroup(ProjectRootElement root)
+	public static ProjectItemGroupElement AppendItemGroup(ProjectRootElement root, string? label = null)
 	{
 		ProjectItemGroupElement group = root.CreateItemGroupElement();
 		root.AppendChild(group);
+		SetConditionAndLabel(group, null, label);
+		return group;
+	}
+
+	/// <summary>
+	/// Appends an item definition group to a file
+	/// </summary>
+	/// <param name="root">The root element of the file</param>
+	/// <param name="condition">Value of the Condition attribute, or null for none</param>
+	/// <returns>The item definition group</returns>
+	public static ProjectItemDefinitionGroupElement AppendItemDefinitionGroup(ProjectRootElement root, string? condition = null)
+	{
+		ProjectItemDefinitionGroupElement group = root.CreateItemDefinitionGroupElement();
+		root.AppendChild(group);
+		SetConditionAndLabel(group, condition, null);
 		return group;
 	}
 
@@ -136,6 +154,85 @@ internal static class MSBuildFile
 		root.AppendChild(target);
 		return target;
 	}
+
+	/// <summary>
+	/// Appends a copy of each child of an element to another element, after its children. Comments are not copied.
+	/// </summary>
+	/// <param name="parent">The element that receives the copies</param>
+	/// <param name="source">The element whose children are copied, which may belong to another file</param>
+	public static void AppendCopies(ProjectElementContainer parent, ProjectElementContainer source)
+	{
+		ProjectRootElement root = parent.ContainingProject;
+		foreach (ProjectElement child in source.Children)
+		{
+			ProjectElement copy = child switch
+			{
+				ProjectPropertyGroupElement => root.CreatePropertyGroupElement(),
+				ProjectItemGroupElement => root.CreateItemGroupElement(),
+				ProjectItemDefinitionGroupElement => root.CreateItemDefinitionGroupElement(),
+				ProjectImportGroupElement => root.CreateImportGroupElement(),
+				ProjectImportElement import => root.CreateImportElement(import.Project),
+				ProjectTargetElement target => root.CreateTargetElement(target.Name),
+				ProjectChooseElement => root.CreateChooseElement(),
+				ProjectUsingTaskElement usingTask => root.CreateUsingTaskElement(usingTask.TaskName, NullIfEmpty(usingTask.AssemblyFile), NullIfEmpty(usingTask.AssemblyName)),
+				ProjectExtensionsElement => root.CreateProjectExtensionsElement(),
+				ProjectSdkElement sdk => root.CreateProjectSdkElement(sdk.Name, sdk.Version),
+				ProjectPropertyElement property => root.CreatePropertyElement(property.Name),
+				_ => throw new ArgumentException($"Cannot copy a {child.ElementName} element", nameof(source)),
+			};
+			parent.AppendChild(copy);
+			if (copy is ProjectElementContainer container)
+			{
+				container.DeepCopyFrom((ProjectElementContainer)child);
+			}
+			else
+			{
+				copy.CopyFrom(child);
+			}
+		}
+	}
+
+	/// <summary>
+	/// Appends the elements of a text fragment, such as the output of a platform project generator, to an element. Comments of the text are not written.
+	/// </summary>
+	/// <param name="parent">The file, a property group or an import group</param>
+	/// <param name="text">Elements that the parent can hold, as XML text without the MSBuild namespace</param>
+	/// <param name="origin">Name of the code that wrote the text, for the error message</param>
+	/// <exception cref="BuildException">The text is not well-formed XML or holds an element that the parent cannot hold</exception>
+	public static void AppendFragment(ProjectElementContainer parent, string text, string origin)
+	{
+		if (String.IsNullOrWhiteSpace(text))
+		{
+			return;
+		}
+
+		string wrapperName = parent switch
+		{
+			ProjectRootElement => String.Empty,
+			ProjectPropertyGroupElement => "PropertyGroup",
+			ProjectImportGroupElement => "ImportGroup",
+			_ => throw new ArgumentException($"Cannot append a fragment to a {parent.ElementName} element", nameof(parent)),
+		};
+
+		ProjectRootElement fragment;
+		try
+		{
+			fragment = wrapperName.Length == 0 ? Parse($"<Project xmlns=\"{Namespace}\">{text}</Project>") : Parse($"<Project xmlns=\"{Namespace}\"><{wrapperName}>{text}</{wrapperName}></Project>");
+		}
+		catch (Exception ex) when (ex is XmlException or InvalidProjectFileException)
+		{
+			throw new BuildException(ex, "Invalid MSBuild text from {0}: {1}", origin, ex.Message);
+		}
+
+		AppendCopies(parent, wrapperName.Length == 0 ? fragment : (ProjectElementContainer)fragment.FirstChild);
+	}
+
+	/// <summary>
+	/// Gets null for an empty string
+	/// </summary>
+	/// <param name="value">The string</param>
+	/// <returns>Null if the string is empty, otherwise the string</returns>
+	static string? NullIfEmpty(string value) => value.Length == 0 ? null : value;
 
 	/// <summary>
 	/// Sets the Condition and then the Label attribute of an element, so that they are written in that order

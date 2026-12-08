@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using EpicGames.Core;
+using Microsoft.Build.Construction;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 using UnrealBuildTool.ProjectFiles.VisualStudio;
@@ -983,7 +984,6 @@ namespace UnrealBuildTool
 			bool success = true;
 
 			// Setup VC project file content
-			StringBuilder vcProjectFileContent = new();
 			StringBuilder vcFiltersFileContent = new();
 			StringBuilder vcUserFileContent = new();
 			VisualStudioUserFileSettings vcUserFileSettings = new();
@@ -992,9 +992,23 @@ namespace UnrealBuildTool
 			// it actually has something of substance in it.  We'll avoid saving it out unless we need to.
 			bool filtersFileIsNeeded = false;
 
-			// Project file header
-			vcProjectFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
-			vcProjectFileContent.AppendLine("<Project DefaultTargets=\"Build\" ToolsVersion=\"{0}\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">", VCProjectFileGenerator.GetProjectFileToolVersionString(_projectFileFormat));
+			// Project file header. Created elements are written as <X /> when empty, so the containers that are written with a closing tag on its own line come from parsed text.
+			ProjectRootElement vcProjectFile = MSBuildFile.Parse(String.Join(Environment.NewLine,
+				"<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+				$"<Project DefaultTargets=\"Build\" ToolsVersion=\"{VCProjectFileGenerator.GetProjectFileToolVersionString(_projectFileFormat)}\" xmlns=\"{MSBuildFile.Namespace}\">",
+				"  <ItemGroup>",
+				"  </ItemGroup>",
+				"  <ItemDefinitionGroup>",
+				"  </ItemDefinitionGroup>",
+				"  <ImportGroup Label=\"ExtensionTargets\">",
+				"  </ImportGroup>",
+				"</Project>"));
+			ProjectItemGroupElement sourceItemGroup = vcProjectFile.ItemGroups.First();
+			ProjectItemDefinitionGroupElement emptyItemDefinitionGroup = vcProjectFile.ItemDefinitionGroups.First();
+			ProjectImportGroupElement extensionTargetsImportGroup = vcProjectFile.ImportGroups.First();
+			vcProjectFile.RemoveChild(sourceItemGroup);
+			vcProjectFile.RemoveChild(emptyItemDefinitionGroup);
+			vcProjectFile.RemoveChild(extensionTargetsImportGroup);
 
 			bool generateUserFileContent = platformProjectGenerators.PlatformRequiresVSUserFileGeneration(inPlatforms);
 			if (generateUserFileContent)
@@ -1005,7 +1019,7 @@ namespace UnrealBuildTool
 
 			BuildProjectConfigAndTargetCombinations(inPlatforms, inConfigurations, platformProjectGenerators);
 
-			vcProjectFileContent.AppendLine("  <ItemGroup Label=\"ProjectConfigurations\">");
+			ProjectItemGroupElement projectConfigurations = MSBuildFile.AppendItemGroup(vcProjectFile, "ProjectConfigurations");
 
 			// Make a list of the platforms and configs as project-format names
 			List<UnrealTargetPlatform> projectPlatforms = [];
@@ -1051,10 +1065,9 @@ namespace UnrealBuildTool
 			// Add the "invalid" configuration for each platform. We use this when the solution configuration does not match any project configuration.
 			foreach (string invalidConfigPlatformName in _invalidConfigPlatformNames!)
 			{
-				vcProjectFileContent.AppendLine("    <ProjectConfiguration Include=\"Invalid|{0}\">", invalidConfigPlatformName);
-				vcProjectFileContent.AppendLine("      <Configuration>Invalid</Configuration>");
-				vcProjectFileContent.AppendLine("      <Platform>{0}</Platform>", invalidConfigPlatformName);
-				vcProjectFileContent.AppendLine("    </ProjectConfiguration>");
+				ProjectItemElement projectConfiguration = MSBuildFile.AppendItem(projectConfigurations, "ProjectConfiguration", $"Invalid|{invalidConfigPlatformName}");
+				projectConfiguration.AddMetadata("Configuration", "Invalid");
+				projectConfiguration.AddMetadata("Platform", invalidConfigPlatformName);
 			}
 
 			// Output ALL the project's config-platform permutations (project files MUST do this)
@@ -1064,14 +1077,11 @@ namespace UnrealBuildTool
 				foreach (Tuple<string, UnrealTargetPlatform> platformTuple in projectPlatformNameAndPlatforms)
 				{
 					string projectPlatformName = platformTuple.Item1;
-					vcProjectFileContent.AppendLine("    <ProjectConfiguration Include=\"{0}|{1}\">", projectConfigurationName, projectPlatformName);
-					vcProjectFileContent.AppendLine("      <Configuration>{0}</Configuration>", projectConfigurationName);
-					vcProjectFileContent.AppendLine("      <Platform>{0}</Platform>", projectPlatformName);
-					vcProjectFileContent.AppendLine("    </ProjectConfiguration>");
+					ProjectItemElement projectConfiguration = MSBuildFile.AppendItem(projectConfigurations, "ProjectConfiguration", $"{projectConfigurationName}|{projectPlatformName}");
+					projectConfiguration.AddMetadata("Configuration", projectConfigurationName);
+					projectConfiguration.AddMetadata("Platform", projectPlatformName);
 				}
 			}
-
-			vcProjectFileContent.AppendLine("  </ItemGroup>");
 
 			vcFiltersFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
 			vcFiltersFileContent.AppendLine("<Project ToolsVersion=\"{0}\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">", VCProjectFileGenerator.GetProjectFileToolVersionString(_projectFileFormat));
@@ -1085,7 +1095,9 @@ namespace UnrealBuildTool
 					VSSettings vsSettings = new(platform, UnrealTargetConfiguration.Development, _projectFileFormat, null);
 					if (projGenerator != null && projGenerator.HasVisualStudioSupport(vsSettings))
 					{
-						projGenerator.GetAdditionalVisualStudioPropertyGroups(vsSettings, vcProjectFileContent);
+						StringBuilder propertyGroups = new();
+						projGenerator.GetAdditionalVisualStudioPropertyGroups(vsSettings, propertyGroups);
+						MSBuildFile.AppendFragment(vcProjectFile, propertyGroups.ToString(), $"{nameof(PlatformProjectGenerator.GetAdditionalVisualStudioPropertyGroups)} of {platform}");
 					}
 				}
 			}
@@ -1096,22 +1108,21 @@ namespace UnrealBuildTool
 
 			// Project globals (project GUID, project type, SCC bindings, etc)
 			{
-				vcProjectFileContent.AppendLine("  <PropertyGroup Label=\"Globals\">");
-				vcProjectFileContent.AppendLine("    <ProjectGuid>{0}</ProjectGuid>", ProjectGUID.ToString("B").ToUpperInvariant());
-				vcProjectFileContent.AppendLine("    <RootNamespace>{0}</RootNamespace>", MSBuildEscaping.EscapeLiteralText(projectName));
+				ProjectPropertyGroupElement globals = MSBuildFile.AppendPropertyGroup(vcProjectFile, label: "Globals");
+				globals.AddProperty("ProjectGuid", ProjectGUID.ToString("B").ToUpperInvariant());
+				globals.AddProperty("RootNamespace", MSBuildEscaping.EscapeLiteral(projectName));
 				if (isTestTarget)
 				{
-					vcProjectFileContent.AppendLine("    <IsTestTarget>true</IsTestTarget>");
+					globals.AddProperty("IsTestTarget", "true");
 				}
 				if (ProjectFileGenerator.VisualStudioLinux)
 				{
-					vcProjectFileContent.AppendLine("    <Keyword>Linux</Keyword>");
-					vcProjectFileContent.AppendLine("    <ApplicationType>Linux</ApplicationType>");
-					vcProjectFileContent.AppendLine("    <TargetLinuxPlatform>Generic</TargetLinuxPlatform>");
-					vcProjectFileContent.AppendLine("    <ApplicationTypeRevision>1.0</ApplicationTypeRevision>");
-					vcProjectFileContent.AppendLine("    <LinuxProjectType>{D51BCBC9-82E9-4017-911E-C93873C4EA2B}</LinuxProjectType>");
+					globals.AddProperty("Keyword", "Linux");
+					globals.AddProperty("ApplicationType", "Linux");
+					globals.AddProperty("TargetLinuxPlatform", "Generic");
+					globals.AddProperty("ApplicationTypeRevision", "1.0");
+					globals.AddProperty("LinuxProjectType", "{D51BCBC9-82E9-4017-911E-C93873C4EA2B}");
 				}
-				vcProjectFileContent.AppendLine("  </PropertyGroup>");
 			}
 
 			// look for additional import lines for all platforms for non stub projects
@@ -1123,7 +1134,9 @@ namespace UnrealBuildTool
 					PlatformProjectGenerator? projGenerator = platformProjectGenerators.GetPlatformProjectGenerator(platform, true);
 					if (projGenerator != null && projGenerator.HasVisualStudioSupport(vsSettings))
 					{
-						projGenerator.GetVisualStudioGlobalProperties(vsSettings, vcProjectFileContent);
+						StringBuilder globalProperties = new();
+						projGenerator.GetVisualStudioGlobalProperties(vsSettings, globalProperties);
+						MSBuildFile.AppendFragment(vcProjectFile, globalProperties.ToString(), $"{nameof(PlatformProjectGenerator.GetVisualStudioGlobalProperties)} of {platform}");
 					}
 				}
 			}
@@ -1238,12 +1251,12 @@ namespace UnrealBuildTool
 				{
 					success = false;
 				}
-				vcProjectFileContent.AppendLine("  <Import Project=\"{0}\" />", configurationPropsFileName);
+				MSBuildFile.AppendImport(vcProjectFile, configurationPropsFileName);
 			}
 
-			vcProjectFileContent.AppendLine("  <Import Project=\"UECommon.props\" />");
-			vcProjectFileContent.AppendLine("  <ImportGroup Label=\"ExtensionSettings\" />");
-			vcProjectFileContent.AppendLine("  <PropertyGroup Label=\"UserMacros\" />");
+			MSBuildFile.AppendImport(vcProjectFile, "UECommon.props");
+			MSBuildFile.AppendImportGroup(vcProjectFile, "ExtensionSettings");
+			MSBuildFile.AppendPropertyGroup(vcProjectFile, label: "UserMacros");
 
 			// Merge as many include paths as possible into the shared list
 			HashSet<DirectoryReference> sharedIncludeSearchPathsSet = [];
@@ -1468,25 +1481,17 @@ namespace UnrealBuildTool
 				// @todo projectfiles: Currently we are storing defines/include paths for ALL configurations rather than using ConditionString and storing
 				//      this data uniquely for each target configuration.  IntelliSense may behave better if we did that, but it will result in a LOT more
 				//      data being stored into the project file, and might make the IDE perform worse when switching configurations!
-				vcProjectFileContent.AppendLine("  <PropertyGroup>");
-				vcProjectFileContent.AppendLine("    <NMakePreprocessorDefinitions>$(NMakePreprocessorDefinitions){0}</NMakePreprocessorDefinitions>", (vcPreprocessorDefinitions.Length > 0 ? MSBuildEscaping.EscapeText(";" + vcPreprocessorDefinitions) : String.Empty));
+				ProjectPropertyGroupElement intelliSenseProperties = MSBuildFile.AppendPropertyGroup(vcProjectFile);
+				intelliSenseProperties.AddProperty("NMakePreprocessorDefinitions", "$(NMakePreprocessorDefinitions)" + (vcPreprocessorDefinitions.Length > 0 ? ";" + vcPreprocessorDefinitions : String.Empty));
 				// Each path ends with ';'.
-				if (sharedIncludeSearchPaths.Length > 0)
-				{
-					vcProjectFileContent.AppendLine("    <UEModuleIncludePaths>{0}</UEModuleIncludePaths>", MSBuildEscaping.EscapeText(sharedIncludeSearchPaths.ToString()));
-				}
-				else
-				{
-					vcProjectFileContent.AppendLine("    <UEModuleIncludePaths />");
-				}
+				intelliSenseProperties.AddProperty("UEModuleIncludePaths", sharedIncludeSearchPaths.ToString());
 				// NOTE: Setting the IncludePath property rather than NMakeIncludeSearchPath results in significantly less
 				// memory usage, because NMakeIncludeSearchPath metadata is duplicated to each output item. Functionality should be identical for
 				// intellisense results.
-				vcProjectFileContent.AppendLine("    <IncludePath>$(IncludePath);$(UEModuleIncludePaths)$(DefaultSystemIncludePaths);</IncludePath>");
-				vcProjectFileContent.AppendLine("    <NMakeForcedIncludes>$(NMakeForcedIncludes){0}</NMakeForcedIncludes>", (commonForcedIncludes.Length > 0 ? MSBuildEscaping.EscapeText(";" + commonForcedIncludes) : ""));
-				vcProjectFileContent.AppendLine("    <NMakeAssemblySearchPath>$(NMakeAssemblySearchPath)</NMakeAssemblySearchPath>");
-				vcProjectFileContent.AppendLine("    <AdditionalOptions>{0}</AdditionalOptions>", MSBuildEscaping.EscapeText(defaultAdditionalOptions));
-				vcProjectFileContent.AppendLine("  </PropertyGroup>");
+				intelliSenseProperties.AddProperty("IncludePath", "$(IncludePath);$(UEModuleIncludePaths)$(DefaultSystemIncludePaths);");
+				intelliSenseProperties.AddProperty("NMakeForcedIncludes", "$(NMakeForcedIncludes)" + (commonForcedIncludes.Length > 0 ? ";" + commonForcedIncludes : ""));
+				intelliSenseProperties.AddProperty("NMakeAssemblySearchPath", "$(NMakeAssemblySearchPath)");
+				intelliSenseProperties.AddProperty("AdditionalOptions", defaultAdditionalOptions);
 			}
 
 			TargetRules?[] combinationRules = new TargetRules?[_projectConfigAndTargetCombinations.Count];
@@ -1504,13 +1509,13 @@ namespace UnrealBuildTool
 				TargetRules? targetRules = combinationRules[index];
 				if (targetRules != null)
 				{
-					vcProjectFileContent.Append(GetAdditionalOptionsOverride(_projectConfigAndTargetCombinations[index].ProjectConfigurationAndPlatformName, getAdditionalOptionsString(targetRules), defaultAdditionalOptions));
+					AppendAdditionalOptionsOverride(vcProjectFile, _projectConfigAndTargetCombinations[index].ProjectConfigurationAndPlatformName, getAdditionalOptionsString(targetRules), defaultAdditionalOptions);
 				}
 			}
 
 			// Write each configuration
 			{
-				StringBuilder[] tmpVCProjectFileContent = new StringBuilder[_projectConfigAndTargetCombinations.Count];
+				ProjectRootElement[] tmpVCProjectFiles = new ProjectRootElement[_projectConfigAndTargetCombinations.Count];
 				StringBuilder[] tmpVCUserFileContent = new StringBuilder[_projectConfigAndTargetCombinations.Count];
 				NMakeCommandLineKind[] commandLineKinds = new NMakeCommandLineKind[_projectConfigAndTargetCombinations.Count];
 
@@ -1523,18 +1528,15 @@ namespace UnrealBuildTool
 
 				Parallel2.For(0, _projectConfigAndTargetCombinations.Count, index =>
 				{
-					tmpVCProjectFileContent[index] = new StringBuilder();
+					tmpVCProjectFiles[index] = MSBuildFile.Create();
 					tmpVCUserFileContent[index] = new StringBuilder();
 
-					commandLineKinds[index] = WriteConfiguration(projectName, _projectConfigAndTargetCombinations[index], combinationRules[index], derivedCommandLineKind, tmpVCProjectFileContent[index], platformProjectGenerators, generateUserFileContent ? tmpVCUserFileContent[index] : null, generateUserFileContent ? vcUserFileSettings : null);
+					commandLineKinds[index] = WriteConfiguration(projectName, _projectConfigAndTargetCombinations[index], combinationRules[index], derivedCommandLineKind, tmpVCProjectFiles[index], platformProjectGenerators, generateUserFileContent ? tmpVCUserFileContent[index] : null, generateUserFileContent ? vcUserFileSettings : null);
 				});
 
 				for (int index = 0; index < _projectConfigAndTargetCombinations.Count; index++)
 				{
-					if (tmpVCProjectFileContent[index].Length > 0) 
-					{
-						vcProjectFileContent.Append(tmpVCProjectFileContent[index]);
-					}
+					MSBuildFile.AppendCopies(vcProjectFile, tmpVCProjectFiles[index]);
 
 					if (tmpVCUserFileContent[index].Length > 0) 
 					{
@@ -1544,16 +1546,20 @@ namespace UnrealBuildTool
 
 				if (derivedCommandLineKind != NMakeCommandLineKind.Literal && commandLineKinds.Contains(derivedCommandLineKind))
 				{
-					vcProjectFileContent.AppendLine("  <Import Project=\"{0}\" />", VCProjectFileGenerator.GetNMakeCommandLinesPropsFileName(derivedCommandLineKind));
+					MSBuildFile.AppendImport(vcProjectFile, VCProjectFileGenerator.GetNMakeCommandLinesPropsFileName(derivedCommandLineKind));
 				}
 			}
 
 			{
-				// Collapse common values
+				// Collapse common values. The directories are mapped to properties first, so that the source items can be written while the property values are computed.
+				ProjectPropertyGroupElement? commonPropertyGroup = null;
+				Dictionary<string, string> includeSearchPathValues;
+				Dictionary<string, string> forceIncludePathValues;
+				List<(string Name, string Value)> includeSearchPathProperties = [];
+				List<(string Name, string Value)> forceIncludePathProperties = [];
+				List<(string Name, string Value)> additionalOptionsProperties = [];
 				{
-					StringBuilder commonProjectFileContent = new();
-
-					void AddProperties(IDictionary<DirectoryReference, string> directoryToStringDict, string commonPropertyPrefix, string propertyNamePrefix, string propertyValuePrefix)
+					Dictionary<string, string> MapProperties(IDictionary<DirectoryReference, string> directoryToStringDict, string propertyNamePrefix)
 					{
 						Dictionary<string, string> updatedValues = new(StringComparer.Ordinal);
 						List<KeyValuePair<DirectoryReference, string>> kvpList = [.. directoryToStringDict];
@@ -1590,71 +1596,16 @@ namespace UnrealBuildTool
 							}
 						}
 
-						// Find the common property values
-						Dictionary<string, string> valueToCommonPropertyDict = new(StringComparer.Ordinal);
-						{
-							Dictionary<string, int> valueAndCount = [];
-							foreach (string propertyValue in updatedValues.Keys)
-							{
-								if (!String.IsNullOrEmpty(propertyValue))
-								{
-									IEnumerable<string> pathList = propertyValue.Split([';'], StringSplitOptions.RemoveEmptyEntries);
-									foreach (string path in pathList)
-									{
-										if (valueAndCount.TryGetValue(path, out int pathCount))
-										{
-											valueAndCount[path] = ++pathCount;
-										}
-										else
-										{
-											valueAndCount[path] = 1;
-										}
-									}
-								}
-							}
-
-							List<string> commonProperties = [.. valueAndCount.Where(kvp => kvp.Value > 1).Select(kvp => kvp.Key)];
-							commonProperties.Sort(StringComparer.Ordinal);
-
-							// Write out the common property values
-							int commonPropertyValueIndex = 0;
-							foreach (string? commonProperty in commonProperties)
-							{
-								string propertyName = commonPropertyPrefix;
-								if (commonPropertyValueIndex > 0)
-								{
-									propertyName += "_" + commonPropertyValueIndex;
-								}
-								commonPropertyValueIndex++;
-								valueToCommonPropertyDict.Add(commonProperty, $"$({propertyName})");
-								commonProjectFileContent.AppendLine($"    <{propertyName}>{MSBuildEscaping.EscapeText(commonProperty)}</{propertyName}>");
-							}
-						}
-
-						// Write out the updated properties
-						foreach (KeyValuePair<string, string> kvp in updatedValues)
-						{
-							string[] pathArray = kvp.Key.Split([';'], StringSplitOptions.RemoveEmptyEntries);
-							for (int index = 0; index < pathArray.Length; index++)
-							{
-								if (valueToCommonPropertyDict.TryGetValue(pathArray[index], out string? propertyValue) && !String.IsNullOrEmpty(propertyValue))
-								{
-									pathArray[index] = propertyValue;
-								}
-							}
-							Array.Sort(pathArray, String.CompareOrdinal);
-							string newValue = String.Join(";", pathArray);
-							commonProjectFileContent.AppendLine($"    <{kvp.Value}>{propertyValuePrefix}{MSBuildEscaping.EscapeText(newValue)}</{kvp.Value}>");
-						}
+						return updatedValues;
 					}
 
 					// Use short names on these because there are _a ton_ of them in the big projects. the vcxproj of our biggest project went from 70mb to 31mb
 
 					//AdditionalIncludeDirectories
-					AddProperties(directoryToIncludeSearchPaths, "AID", "ClCompile_AdditionalIncludeDirectories", "$(NMakeIncludeSearchPath);");
+					includeSearchPathValues = MapProperties(directoryToIncludeSearchPaths, "ClCompile_AdditionalIncludeDirectories");
 
 					//ForcedIncludeFiles
-					AddProperties(directoryToForceIncludePaths, "FIF", "ClCompile_ForcedIncludeFiles", String.Empty);
+					forceIncludePathValues = MapProperties(directoryToForceIncludePaths, "ClCompile_ForcedIncludeFiles");
 
 					// AdditionalOptions
 					{
@@ -1681,7 +1632,7 @@ namespace UnrealBuildTool
 								nextPropertyName = propertyNameBuilder.ToString();
 								propertyNameBuilder.Length = propertyNameBuilderLength;
 
-								commonProjectFileContent.AppendLine($"    <{propertyName}>$(AdditionalOptions) /Yu\"{MSBuildEscaping.EscapeText(value)}\"</{propertyName}>");
+								additionalOptionsProperties.Add((propertyName, $"$(AdditionalOptions) /Yu\"{value}\""));
 								directoryToPchFile[directoryKVP.Key] = propertyName;
 							}
 							else
@@ -1691,17 +1642,76 @@ namespace UnrealBuildTool
 						}
 					}
 
-					if (commonProjectFileContent.Length > 0)
+					// Appended here so that it stays before the source items; its properties are added after the parallel section
+					if (includeSearchPathValues.Count > 0 || forceIncludePathValues.Count > 0 || additionalOptionsProperties.Count > 0)
 					{
-						vcProjectFileContent.AppendLine("  <PropertyGroup>");
-						vcProjectFileContent.Append(commonProjectFileContent);
-						vcProjectFileContent.AppendLine("  </PropertyGroup>");
+						commonPropertyGroup = MSBuildFile.AppendPropertyGroup(vcProjectFile);
+					}
+				}
+
+				void AddProperties(Dictionary<string, string> updatedValues, string commonPropertyPrefix, string propertyValuePrefix, List<(string Name, string Value)> commonProjectFileProperties)
+				{
+					// Find the common property values
+					Dictionary<string, string> valueToCommonPropertyDict = new(StringComparer.Ordinal);
+					{
+						Dictionary<string, int> valueAndCount = [];
+						foreach (string propertyValue in updatedValues.Keys)
+						{
+							if (!String.IsNullOrEmpty(propertyValue))
+							{
+								IEnumerable<string> pathList = propertyValue.Split([';'], StringSplitOptions.RemoveEmptyEntries);
+								foreach (string path in pathList)
+								{
+									if (valueAndCount.TryGetValue(path, out int pathCount))
+									{
+										valueAndCount[path] = ++pathCount;
+									}
+									else
+									{
+										valueAndCount[path] = 1;
+									}
+								}
+							}
+						}
+
+						List<string> commonProperties = [.. valueAndCount.Where(kvp => kvp.Value > 1).Select(kvp => kvp.Key)];
+						commonProperties.Sort(StringComparer.Ordinal);
+
+						// Write out the common property values
+						int commonPropertyValueIndex = 0;
+						foreach (string? commonProperty in commonProperties)
+						{
+							string propertyName = commonPropertyPrefix;
+							if (commonPropertyValueIndex > 0)
+							{
+								propertyName += "_" + commonPropertyValueIndex;
+							}
+							commonPropertyValueIndex++;
+							valueToCommonPropertyDict.Add(commonProperty, $"$({propertyName})");
+							commonProjectFileProperties.Add((propertyName, commonProperty));
+						}
+					}
+
+					// Write out the updated properties
+					foreach (KeyValuePair<string, string> kvp in updatedValues)
+					{
+						string[] pathArray = kvp.Key.Split([';'], StringSplitOptions.RemoveEmptyEntries);
+						for (int index = 0; index < pathArray.Length; index++)
+						{
+							if (valueToCommonPropertyDict.TryGetValue(pathArray[index], out string? propertyValue) && !String.IsNullOrEmpty(propertyValue))
+							{
+								pathArray[index] = propertyValue;
+							}
+						}
+						Array.Sort(pathArray, String.CompareOrdinal);
+						string newValue = String.Join(";", pathArray);
+						commonProjectFileProperties.Add((kvp.Value, propertyValuePrefix + newValue));
 					}
 				}
 
 				vcFiltersFileContent.AppendLine("  <ItemGroup>");
 
-				vcProjectFileContent.AppendLine("  <ItemGroup>");
+				vcProjectFile.AppendChild(sourceItemGroup);
 
 				// Add all file directories to the filters file as solution filters
 				HashSet<string> filterDirectories = [];
@@ -1709,84 +1719,88 @@ namespace UnrealBuildTool
 				AliasedFile[] localAliasedFilesArray = [.. localAliasedFiles];
 				Array.Sort(localAliasedFilesArray);
 
-				foreach (AliasedFile aliasedFile in localAliasedFilesArray)
+				// Only the source items use the project file while the property values are computed
+				Parallel2.For(0, 2, index =>
 				{
-					// No need to add the root directory relative to the project (it would just be an empty string!)
-					if (!String.IsNullOrWhiteSpace(aliasedFile.ProjectPath))
+					if (index == 0)
 					{
-						filtersFileIsNeeded = EnsureFilterPathExists(aliasedFile.ProjectPath, vcFiltersFileContent, filterDirectories);
-					}
-
-					// Get the filetype as represented to Visual Studio
-					VCFileType fileType = GetVCFileType(aliasedFile.FileSystemPath);
-					string vcFileType = GetVCFileTypeString(fileType);
-
-					if (!CanVCFileTypeBeCompiled(fileType))
-					{
-						vcProjectFileContent.AppendLine("    <{0} Include=\"{1}\" />", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
+						AddProperties(includeSearchPathValues, "AID", "$(NMakeIncludeSearchPath);", includeSearchPathProperties);
+						AddProperties(forceIncludePathValues, "FIF", String.Empty, forceIncludePathProperties);
 					}
 					else
 					{
-						DirectoryReference directory = aliasedFile.Location.Directory;
-
-						// Find the include search paths
-						if (TryGetBuildEnvironment(directory, out BuildEnvironment? buildEnvironment))
-						{
-							StringBuilder clCompileInfo = new();
-							if (directoryToIncludeSearchPaths.TryGetValue(directory, out string? directoryToIncludeSearchPathValue) && !String.IsNullOrEmpty(directoryToIncludeSearchPathValue))
-							{
-								clCompileInfo.AppendLine($"      <AdditionalIncludeDirectories>$({directoryToIncludeSearchPathValue})</AdditionalIncludeDirectories>");
-							}
-
-							if (directoryToForceIncludePaths.TryGetValue(directory, out string? directoryToForceIncludePathValue) && !String.IsNullOrEmpty(directoryToForceIncludePathValue))
-							{
-								clCompileInfo.AppendLine($"      <ForcedIncludeFiles>$({directoryToForceIncludePathValue})</ForcedIncludeFiles>");
-							}
-
-							if (!directoryToPchFile.IsEmpty)
-							{
-								string? pchHeaderFile = directoryToPchFile[directory];
-								if (pchHeaderFile != null && _projectFileFormat >= VCProjectFileFormat.VisualStudio2022)
-								{
-									clCompileInfo.AppendLine($"      <AdditionalOptions>$({directoryToPchFile[directory]})</AdditionalOptions>");
-								}
-							}
-
-							if (clCompileInfo.Length == 0)
-							{
-								vcProjectFileContent.AppendLine("    <{0} Include=\"{1}\" />", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
-							}
-							else
-							{
-								vcProjectFileContent.AppendLine("    <{0} Include=\"{1}\">", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
-								vcProjectFileContent.Append(clCompileInfo);
-								vcProjectFileContent.AppendLine("    </{0}>", vcFileType);
-							}
-						}
-						else
-						{
-							vcProjectFileContent.AppendLine("    <{0} Include=\"{1}\" />", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
-						}
+						WriteSourceItems();
 					}
+				});
 
-					if (!String.IsNullOrWhiteSpace(aliasedFile.ProjectPath))
+				if (commonPropertyGroup != null)
+				{
+					foreach ((string name, string value) in includeSearchPathProperties.Concat(forceIncludePathProperties).Concat(additionalOptionsProperties))
 					{
-						vcFiltersFileContent.AppendLine("    <{0} Include=\"{1}\">", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
-						vcFiltersFileContent.AppendLine("      <Filter>{0}</Filter>", Utils.CleanDirectorySeparators(MSBuildEscaping.EscapeLiteralText(aliasedFile.ProjectPath)));
-						vcFiltersFileContent.AppendLine("    </{0}>", vcFileType);
-
-						filtersFileIsNeeded = true;
-					}
-					else
-					{
-						// No need to specify the root directory relative to the project (it would just be an empty string!)
-						vcFiltersFileContent.AppendLine("    <{0} Include=\"{1}\" />", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
+						commonPropertyGroup.AddProperty(name, value);
 					}
 				}
 
-				vcProjectFileContent.AppendLine("  </ItemGroup>");
-
 				vcFiltersFileContent.AppendLine("  </ItemGroup>");
+
+				void WriteSourceItems()
+				{
+					foreach (AliasedFile aliasedFile in localAliasedFilesArray)
+					{
+						// No need to add the root directory relative to the project (it would just be an empty string!)
+						if (!String.IsNullOrWhiteSpace(aliasedFile.ProjectPath))
+						{
+							filtersFileIsNeeded = EnsureFilterPathExists(aliasedFile.ProjectPath, vcFiltersFileContent, filterDirectories);
+						}
+
+						// Get the filetype as represented to Visual Studio
+						VCFileType fileType = GetVCFileType(aliasedFile.FileSystemPath);
+						string vcFileType = GetVCFileTypeString(fileType);
+
+						ProjectItemElement sourceItem = MSBuildFile.AppendItem(sourceItemGroup, vcFileType, MSBuildEscaping.EscapeLiteral(aliasedFile.FileSystemPath));
+						if (CanVCFileTypeBeCompiled(fileType))
+						{
+							DirectoryReference directory = aliasedFile.Location.Directory;
+
+							// Find the include search paths
+							if (TryGetBuildEnvironment(directory, out BuildEnvironment? buildEnvironment))
+							{
+								if (directoryToIncludeSearchPaths.TryGetValue(directory, out string? directoryToIncludeSearchPathValue) && !String.IsNullOrEmpty(directoryToIncludeSearchPathValue))
+								{
+									sourceItem.AddMetadata("AdditionalIncludeDirectories", $"$({directoryToIncludeSearchPathValue})");
+								}
+
+								if (directoryToForceIncludePaths.TryGetValue(directory, out string? directoryToForceIncludePathValue) && !String.IsNullOrEmpty(directoryToForceIncludePathValue))
+								{
+									sourceItem.AddMetadata("ForcedIncludeFiles", $"$({directoryToForceIncludePathValue})");
+								}
+
+								if (!directoryToPchFile.IsEmpty)
+								{
+									string? pchHeaderFile = directoryToPchFile[directory];
+									if (pchHeaderFile != null && _projectFileFormat >= VCProjectFileFormat.VisualStudio2022)
+									{
+										sourceItem.AddMetadata("AdditionalOptions", $"$({directoryToPchFile[directory]})");
+									}
+								}
+							}
+						}
+
+						if (!String.IsNullOrWhiteSpace(aliasedFile.ProjectPath))
+						{
+							vcFiltersFileContent.AppendLine("    <{0} Include=\"{1}\">", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
+							vcFiltersFileContent.AppendLine("      <Filter>{0}</Filter>", Utils.CleanDirectorySeparators(MSBuildEscaping.EscapeLiteralText(aliasedFile.ProjectPath)));
+							vcFiltersFileContent.AppendLine("    </{0}>", vcFileType);
+
+							filtersFileIsNeeded = true;
+						}
+						else
+						{
+							// No need to specify the root directory relative to the project (it would just be an empty string!)
+							vcFiltersFileContent.AppendLine("    <{0} Include=\"{1}\" />", vcFileType, MSBuildEscaping.EscapeLiteralAttribute(aliasedFile.FileSystemPath));
+						}
+					}
+				}
 			}
 
 			// For Installed engine builds, include engine source in the source search paths if it exists. We never build it locally, so the debugger can't find it.
@@ -1797,23 +1811,14 @@ namespace UnrealBuildTool
 				{
 					if (Directory.EnumerateFiles(directoryName, "*.cpp").Any())
 					{
-						sourcePath.Append(MSBuildEscaping.EscapeLiteralText(directoryName));
+						sourcePath.Append(MSBuildEscaping.EscapeLiteral(directoryName));
 						sourcePath.Append(';');
 					}
 				}
-				vcProjectFileContent.AppendLine("  <PropertyGroup>");
-				if (sourcePath.Length > 0)
-				{
-					vcProjectFileContent.Append("    <SourcePath>").Append(sourcePath).AppendLine("</SourcePath>");
-				}
-				else
-				{
-					vcProjectFileContent.AppendLine("    <SourcePath />");
-				}
-				vcProjectFileContent.AppendLine("  </PropertyGroup>");
+				MSBuildFile.AppendPropertyGroup(vcProjectFile).AddProperty("SourcePath", sourcePath.ToString());
 			}
 
-			string outputManifestString = "";
+			// The output manifest must come before the Cpp.targets file
 			if (!IsStubProject)
 			{
 				foreach (UnrealTargetPlatform platform in projectPlatforms)
@@ -1840,30 +1845,25 @@ namespace UnrealBuildTool
 
 						if (hackTargetFilePath != null)
 						{
-							outputManifestString += projGenerator.GetVisualStudioOutputManifestSection(vsSettings, hackTargetType, hackTargetFilePath, ProjectFilePath);
+							MSBuildFile.AppendFragment(vcProjectFile, projGenerator.GetVisualStudioOutputManifestSection(vsSettings, hackTargetType, hackTargetFilePath, ProjectFilePath), $"{nameof(PlatformProjectGenerator.GetVisualStudioOutputManifestSection)} of {platform}");
 						}
 					}
 				}
 			}
 
-			vcProjectFileContent.Append(outputManifestString); // output manifest must come before the Cpp.targets file.
-			vcProjectFileContent.AppendLine("  <ItemDefinitionGroup>");
-			vcProjectFileContent.AppendLine("  </ItemDefinitionGroup>");
-			vcProjectFileContent.AppendLine("  <Import Project=\"$(VCTargetsPath)\\Microsoft.Cpp.targets\" />");
+			vcProjectFile.AppendChild(emptyItemDefinitionGroup);
+			MSBuildFile.AppendImport(vcProjectFile, "$(VCTargetsPath)\\Microsoft.Cpp.targets");
 			// Make sure CleanDependsOn is defined empty so the CppClean task isn't run when cleaning targets (use makefile instead)
-			vcProjectFileContent.AppendLine("  <PropertyGroup>");
-			vcProjectFileContent.AppendLine("    <CleanDependsOn> $(CleanDependsOn); </CleanDependsOn>");
-			vcProjectFileContent.AppendLine("    <CppCleanDependsOn />");
-			vcProjectFileContent.AppendLine("  </PropertyGroup>");
+			ProjectPropertyGroupElement cleanProperties = MSBuildFile.AppendPropertyGroup(vcProjectFile);
+			cleanProperties.AddProperty("CleanDependsOn", " $(CleanDependsOn); ");
+			cleanProperties.AddProperty("CppCleanDependsOn", String.Empty);
 
 			FileReference[] vsTestRunSettingsFiles = [.. ProjectTargets.Select(target => target.TargetRules?.VSTestRunSettingsFile)
 				.Where(file => file != null).Select(file => file!).Distinct()];
 			if (vsTestRunSettingsFiles.Length == 1)
 			{
 				string runSettingsRelativePath = vsTestRunSettingsFiles[0].MakeRelativeTo(ProjectFilePath.Directory);
-				vcProjectFileContent.AppendLine("  <PropertyGroup>");
-				vcProjectFileContent.AppendLine($"    <RunSettingsFilePath>$(ProjectDir){MSBuildEscaping.EscapeLiteralText(runSettingsRelativePath)}</RunSettingsFilePath>");
-				vcProjectFileContent.AppendLine("  </PropertyGroup>");
+				MSBuildFile.AppendPropertyGroup(vcProjectFile).AddProperty("RunSettingsFilePath", $"$(ProjectDir){MSBuildEscaping.EscapeLiteral(runSettingsRelativePath)}");
 			}
 			else if (vsTestRunSettingsFiles.Length > 1)
 			{
@@ -1879,16 +1879,15 @@ namespace UnrealBuildTool
 					VSSettings vsSettings = new(platform, UnrealTargetConfiguration.Development, _projectFileFormat, null);
 					if (projGenerator != null && projGenerator.HasVisualStudioSupport(vsSettings))
 					{
-						projGenerator.GetVisualStudioTargetOverrides(vsSettings, vcProjectFileContent);
+						StringBuilder targetOverrides = new();
+						projGenerator.GetVisualStudioTargetOverrides(vsSettings, targetOverrides);
+						MSBuildFile.AppendFragment(vcProjectFile, targetOverrides.ToString(), $"{nameof(PlatformProjectGenerator.GetVisualStudioTargetOverrides)} of {platform}");
 					}
 				}
 			}
-			vcProjectFileContent.AppendLine("  <ImportGroup Label=\"ExtensionTargets\">");
-			vcProjectFileContent.AppendLine("  </ImportGroup>");
+			vcProjectFile.AppendChild(extensionTargetsImportGroup);
 
-			WriteTargets(projectPlatforms, platformProjectGenerators, vcProjectFileContent);
-
-			vcProjectFileContent.AppendLine("</Project>");
+			WriteTargets(projectPlatforms, platformProjectGenerators, vcProjectFile);
 
 			vcFiltersFileContent.AppendLine("</Project>");
 
@@ -1900,7 +1899,7 @@ namespace UnrealBuildTool
 			// Save the project file
 			if (success)
 			{
-				success = ProjectFileGenerator.WriteFileIfChanged(ProjectFilePath.FullName, vcProjectFileContent.ToString(), logger);
+				success = ProjectFileGenerator.WriteFileIfChanged(ProjectFilePath.FullName, MSBuildFile.Save(vcProjectFile), logger);
 			}
 
 			// Save the filters file
@@ -2103,8 +2102,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="projectPlatforms"></param>
 		/// <param name="platformProjectGenerators"></param>
-		/// <param name="vcProjectFileContent"></param>
-		private void WriteTargets(List<UnrealTargetPlatform> projectPlatforms, PlatformProjectGeneratorCollection platformProjectGenerators, StringBuilder vcProjectFileContent)
+		/// <param name="vcProjectFile">Receives the Target elements</param>
+		private void WriteTargets(List<UnrealTargetPlatform> projectPlatforms, PlatformProjectGeneratorCollection platformProjectGenerators, ProjectRootElement vcProjectFile)
 		{
 			foreach (UnrealTargetPlatform platform in projectPlatforms)
 			{
@@ -2129,7 +2128,9 @@ namespace UnrealBuildTool
 							}
 						)];
 
-						projGenerator.GetVisualStudioTargetsString(platform, platformConfigurations, vcProjectFileContent);
+						StringBuilder targets = new();
+						projGenerator.GetVisualStudioTargetsString(platform, platformConfigurations, targets);
+						MSBuildFile.AppendFragment(vcProjectFile, targets.ToString(), $"{nameof(PlatformProjectGenerator.GetVisualStudioTargetsString)} of {platform}");
 					}
 				}
 			}
@@ -2292,25 +2293,21 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Gets the property group that overrides the default AdditionalOptions for one project configuration
+		/// Appends the property group that overrides the default AdditionalOptions for one project configuration, unless the options match the default
 		/// </summary>
+		/// <param name="root">The project file</param>
 		/// <param name="projectConfigurationAndPlatformName">The 'Configuration|Platform' name of the project configuration</param>
 		/// <param name="additionalOptions">AdditionalOptions of the project configuration</param>
 		/// <param name="defaultAdditionalOptions">AdditionalOptions written for all configurations</param>
-		/// <returns>The property group, or an empty string if the options match the default</returns>
-		internal static string GetAdditionalOptionsOverride(string? projectConfigurationAndPlatformName, string additionalOptions, string defaultAdditionalOptions)
+		internal static void AppendAdditionalOptionsOverride(ProjectRootElement root, string? projectConfigurationAndPlatformName, string additionalOptions, string defaultAdditionalOptions)
 		{
 			if (additionalOptions == defaultAdditionalOptions)
 			{
-				return String.Empty;
+				return;
 			}
 
 			// The condition includes the configuration because platforms without Visual Studio support share the VS platform name of the host platform
-			StringBuilder propertyGroup = new();
-			propertyGroup.AppendLine("  <PropertyGroup Condition=\"'$(Configuration)|$(Platform)'=='" + projectConfigurationAndPlatformName + "'\">");
-			propertyGroup.AppendLine("    <AdditionalOptions>{0}</AdditionalOptions>", MSBuildEscaping.EscapeText(additionalOptions));
-			propertyGroup.AppendLine("  </PropertyGroup>");
-			return propertyGroup.ToString();
+			MSBuildFile.AppendPropertyGroup(root, "'$(Configuration)|$(Platform)'=='" + projectConfigurationAndPlatformName + "'").AddProperty("AdditionalOptions", additionalOptions);
 		}
 
 		/// <summary>
@@ -2353,12 +2350,12 @@ namespace UnrealBuildTool
 		/// <param name="combination">Configuration to write</param>
 		/// <param name="combinationRules">Target rules created for the configuration by CreateCombinationRules</param>
 		/// <param name="derivedCommandLineKind">Kind of rebuild and clean command lines that a shared property sheet derives, so they are not written</param>
-		/// <param name="vcProjectFileContent">Receives the project file content</param>
+		/// <param name="vcProjectFile">Receives the project file elements</param>
 		/// <param name="platformProjectGenerators">Platform project generators</param>
 		/// <param name="vcUserFileContent">Receives the user file content, or null</param>
 		/// <param name="vcUserFileSettings">User file settings, or null</param>
 		/// <returns>Kind of the rebuild and clean command lines of the configuration</returns>
-		private NMakeCommandLineKind WriteConfiguration(string projectName, ProjectConfigAndTargetCombination combination, TargetRules? combinationRules, NMakeCommandLineKind derivedCommandLineKind, StringBuilder vcProjectFileContent, PlatformProjectGeneratorCollection platformProjectGenerators, StringBuilder? vcUserFileContent, VisualStudioUserFileSettings? vcUserFileSettings)
+		private NMakeCommandLineKind WriteConfiguration(string projectName, ProjectConfigAndTargetCombination combination, TargetRules? combinationRules, NMakeCommandLineKind derivedCommandLineKind, ProjectRootElement vcProjectFile, PlatformProjectGeneratorCollection platformProjectGenerators, StringBuilder? vcUserFileContent, VisualStudioUserFileSettings? vcUserFileSettings)
 		{
 			NMakeCommandLineKind commandLineKind = NMakeCommandLineKind.Literal;
 			UnrealTargetConfiguration configuration = combination.Configuration;
@@ -2372,7 +2369,8 @@ namespace UnrealBuildTool
 				uprojectPath = String.Format("\"{0}\"", InsertPathVariables(uprojectPathNullable));
 			}
 
-			string conditionString = "Condition=\"'$(Configuration)|$(Platform)'=='" + combination.ProjectConfigurationAndPlatformName + "'\"";
+			string condition = "'$(Configuration)|$(Platform)'=='" + combination.ProjectConfigurationAndPlatformName + "'";
+			string conditionString = "Condition=\"" + condition + "\"";
 
 			{
 				// Add custom import info
@@ -2382,9 +2380,8 @@ namespace UnrealBuildTool
 					projGenerator.GetVisualStudioImportGroupProperties(new(combination.Platform!.Value, configuration, _projectFileFormat, null), customImportGroupInfo);
 					if (customImportGroupInfo.Length != 0)
 					{
-						vcProjectFileContent.AppendLine("  <ImportGroup {0} Label=\"PropertySheets\">", conditionString);
-						vcProjectFileContent.Append(customImportGroupInfo);
-						vcProjectFileContent.AppendLine("  </ImportGroup>");
+						ProjectImportGroupElement propertySheets = MSBuildFile.AppendImportGroup(vcProjectFile, "PropertySheets", condition);
+						MSBuildFile.AppendFragment(propertySheets, customImportGroupInfo.ToString(), $"{nameof(PlatformProjectGenerator.GetVisualStudioImportGroupProperties)} of {combination.Platform}");
 					}
 				}
 
@@ -2393,40 +2390,39 @@ namespace UnrealBuildTool
 
 				if (IsStubProject)
 				{
-					vcProjectFileContent.AppendLine("  <PropertyGroup {0}>", conditionString);
-					vcProjectFileContent.AppendLine("    <NMakeBuildCommandLine>@rem Nothing to do.</NMakeBuildCommandLine>");
-					vcProjectFileContent.AppendLine("    <NMakeReBuildCommandLine>@rem Nothing to do.</NMakeReBuildCommandLine>");
-					vcProjectFileContent.AppendLine("    <NMakeCleanCommandLine>@rem Nothing to do.</NMakeCleanCommandLine>");
+					ProjectPropertyGroupElement stubProperties = MSBuildFile.AppendPropertyGroup(vcProjectFile, condition);
+					stubProperties.AddProperty("NMakeBuildCommandLine", "@rem Nothing to do.");
+					stubProperties.AddProperty("NMakeReBuildCommandLine", "@rem Nothing to do.");
+					stubProperties.AddProperty("NMakeCleanCommandLine", "@rem Nothing to do.");
 					if (ProjectFileGenerator.VisualStudioLinux)
 					{
-						vcProjectFileContent.AppendLine("    <BuildCommandLine>$(NMakeBuildCommandLine)</BuildCommandLine>");
-						vcProjectFileContent.AppendLine("    <ReBuildCommandLine>$(NMakeReBuildCommandLine)</ReBuildCommandLine>");
-						vcProjectFileContent.AppendLine("    <CleanCommandLine>$(NMakeCleanCommandLine)</CleanCommandLine>");
-						vcProjectFileContent.AppendLine("    <LocalBuildOutputs />");
-						vcProjectFileContent.AppendLine("    <SourcesToCopyRemotelyOverride />");
+						stubProperties.AddProperty("BuildCommandLine", "$(NMakeBuildCommandLine)");
+						stubProperties.AddProperty("ReBuildCommandLine", "$(NMakeReBuildCommandLine)");
+						stubProperties.AddProperty("CleanCommandLine", "$(NMakeCleanCommandLine)");
+						stubProperties.AddProperty("LocalBuildOutputs", String.Empty);
+						stubProperties.AddProperty("SourcesToCopyRemotelyOverride", String.Empty);
 					}
-					vcProjectFileContent.AppendLine("  </PropertyGroup>");
 				}
 				else if (Unreal.IsEngineInstalled() && combination.ProjectTarget != null && combination.ProjectTarget.TargetRules != null &&
 					(combination.Platform == null || !combination.ProjectTarget.SupportedPlatforms.Contains(combination.Platform.Value)))
 				{
-					string targetName = MSBuildEscaping.EscapeText(combination.ProjectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions());
-					string validPlatforms = MSBuildEscaping.EscapeText(String.Join(", ", combination.ProjectTarget.SupportedPlatforms.Select(x => x.ToString())));
+					string targetName = combination.ProjectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions();
+					string validPlatforms = String.Join(", ", combination.ProjectTarget.SupportedPlatforms.Select(x => x.ToString()));
+					string unsupportedCommandLine = $"@echo {combination.Platform} is not a supported platform for {targetName}. Valid platforms are {validPlatforms}.";
 
-					vcProjectFileContent.AppendLine("  <PropertyGroup {0}>", conditionString);
-					vcProjectFileContent.AppendLine("    <NMakeBuildCommandLine>@echo {0} is not a supported platform for {1}. Valid platforms are {2}.</NMakeBuildCommandLine>", combination.Platform!, targetName, validPlatforms);
-					vcProjectFileContent.AppendLine("    <NMakeReBuildCommandLine>@echo {0} is not a supported platform for {1}. Valid platforms are {2}.</NMakeReBuildCommandLine>", combination.Platform!, targetName, validPlatforms);
-					vcProjectFileContent.AppendLine("    <NMakeCleanCommandLine>@echo {0} is not a supported platform for {1}. Valid platforms are {2}.</NMakeCleanCommandLine>", combination.Platform!, targetName, validPlatforms);
-					vcProjectFileContent.AppendLine("    <NMakeOutput />");
+					ProjectPropertyGroupElement unsupportedProperties = MSBuildFile.AppendPropertyGroup(vcProjectFile, condition);
+					unsupportedProperties.AddProperty("NMakeBuildCommandLine", unsupportedCommandLine);
+					unsupportedProperties.AddProperty("NMakeReBuildCommandLine", unsupportedCommandLine);
+					unsupportedProperties.AddProperty("NMakeCleanCommandLine", unsupportedCommandLine);
+					unsupportedProperties.AddProperty("NMakeOutput", String.Empty);
 					if (ProjectFileGenerator.VisualStudioLinux)
 					{
-						vcProjectFileContent.AppendLine("    <BuildCommandLine>$(NMakeBuildCommandLine)</BuildCommandLine>");
-						vcProjectFileContent.AppendLine("    <ReBuildCommandLine>$(NMakeReBuildCommandLine)</ReBuildCommandLine>");
-						vcProjectFileContent.AppendLine("    <CleanCommandLine>$(NMakeCleanCommandLine)</CleanCommandLine>");
-						vcProjectFileContent.AppendLine("    <LocalBuildOutputs />");
-						vcProjectFileContent.AppendLine("    <SourcesToCopyRemotelyOverride />");
+						unsupportedProperties.AddProperty("BuildCommandLine", "$(NMakeBuildCommandLine)");
+						unsupportedProperties.AddProperty("ReBuildCommandLine", "$(NMakeReBuildCommandLine)");
+						unsupportedProperties.AddProperty("CleanCommandLine", "$(NMakeCleanCommandLine)");
+						unsupportedProperties.AddProperty("LocalBuildOutputs", String.Empty);
+						unsupportedProperties.AddProperty("SourcesToCopyRemotelyOverride", String.Empty);
 					}
-					vcProjectFileContent.AppendLine("  </PropertyGroup>");
 				}
 				else
 				{
@@ -2513,13 +2509,13 @@ namespace UnrealBuildTool
 						nmakePath += buildPlatform.GetBinaryExtension(UEBuildBinaryType.Executable);
 					}
 
-					vcProjectFileContent.AppendLine("  <PropertyGroup {0}>", conditionString);
+					ProjectPropertyGroupElement configurationProperties = MSBuildFile.AppendPropertyGroup(vcProjectFile, condition);
 
 					if (projGenerator != null)
 					{
 						StringBuilder pathsStringBuilder = new();
 						projGenerator.GetVisualStudioPathsEntries(vsSettings, targetRulesObject.Type, targetFilePath, ProjectFilePath, nmakePath, pathsStringBuilder);
-						vcProjectFileContent.Append(pathsStringBuilder);
+						MSBuildFile.AppendFragment(configurationProperties, pathsStringBuilder.ToString(), $"{nameof(PlatformProjectGenerator.GetVisualStudioPathsEntries)} of {platform}");
 					}
 
 					// This is the standard UE based project NMake build line:
@@ -2527,90 +2523,82 @@ namespace UnrealBuildTool
 					//	ie ..\..\Build\BatchFiles\Build.bat BlankProgram Win64 Debug
 
 					BuildCommandBuilder builder = CreateArgumentsBuilder(combination, uprojectPath, projGenerator);
-					string buildArguments = MSBuildEscaping.EscapeText(builder.GetBuildArguments());
+					string buildArguments = builder.GetBuildArguments();
 
 					// NMake Build command line
 					if (targetRulesObject.IsTestTarget)
 					{
 						commandLineKind = NMakeCommandLineKind.Test;
-						vcProjectFileContent.AppendLine("    <NMakeBuildCommandLine>$(BuildBatchScript) {0} -Mode=Test</NMakeBuildCommandLine>", buildArguments);
+						configurationProperties.AddProperty("NMakeBuildCommandLine", $"$(BuildBatchScript) {buildArguments} -Mode=Test");
 						if (derivedCommandLineKind != commandLineKind)
 						{
-							vcProjectFileContent.AppendLine("    <NMakeReBuildCommandLine>$(BuildBatchScript) {0} -Mode=Test -RebuildTests</NMakeReBuildCommandLine>", buildArguments);
-							vcProjectFileContent.AppendLine("    <NMakeCleanCommandLine>$(BuildBatchScript) {0} -Mode=Test -CleanTests</NMakeCleanCommandLine>", buildArguments);
+							configurationProperties.AddProperty("NMakeReBuildCommandLine", $"$(BuildBatchScript) {buildArguments} -Mode=Test -RebuildTests");
+							configurationProperties.AddProperty("NMakeCleanCommandLine", $"$(BuildBatchScript) {buildArguments} -Mode=Test -CleanTests");
 						}
 					}
 					else
 					{
 						commandLineKind = NMakeCommandLineKind.Standard;
-						vcProjectFileContent.AppendLine("    <NMakeBuildCommandLine>$(BuildBatchScript) {0}</NMakeBuildCommandLine>", buildArguments);
+						configurationProperties.AddProperty("NMakeBuildCommandLine", $"$(BuildBatchScript) {buildArguments}");
 						if (derivedCommandLineKind != commandLineKind)
 						{
-							vcProjectFileContent.AppendLine("    <NMakeReBuildCommandLine>$(RebuildBatchScript) {0}</NMakeReBuildCommandLine>", buildArguments);
-							vcProjectFileContent.AppendLine("    <NMakeCleanCommandLine>$(CleanBatchScript) {0}</NMakeCleanCommandLine>", buildArguments);
+							configurationProperties.AddProperty("NMakeReBuildCommandLine", $"$(RebuildBatchScript) {buildArguments}");
+							configurationProperties.AddProperty("NMakeCleanCommandLine", $"$(CleanBatchScript) {buildArguments}");
 						}
 					}
 					if (targetRulesObject.bBuildConsoleAppOnly)
 					{
-						vcProjectFileContent.AppendLine("    <NMakeOutput>{0}</NMakeOutput>", MSBuildEscaping.EscapeLiteralText(NormalizeProjectPath(UEBuildBinary.GetAdditionalConsoleAppPath(new FileReference(nmakePath.FullName)))));
-					} 
-					else 
+						configurationProperties.AddProperty("NMakeOutput", MSBuildEscaping.EscapeLiteral(NormalizeProjectPath(UEBuildBinary.GetAdditionalConsoleAppPath(new FileReference(nmakePath.FullName)))));
+					}
+					else
 					{
-						vcProjectFileContent.AppendLine("    <NMakeOutput>{0}</NMakeOutput>", MSBuildEscaping.EscapeLiteralText(NormalizeProjectPath(nmakePath)));
+						configurationProperties.AddProperty("NMakeOutput", MSBuildEscaping.EscapeLiteral(NormalizeProjectPath(nmakePath)));
 					}
 					if (ProjectFileGenerator.VisualStudioLinux)
 					{
-						vcProjectFileContent.AppendLine("    <BuildCommandLine>$(NMakeBuildCommandLine)</BuildCommandLine>");
-						vcProjectFileContent.AppendLine("    <ReBuildCommandLine>$(NMakeReBuildCommandLine)</ReBuildCommandLine>");
-						vcProjectFileContent.AppendLine("    <CleanCommandLine>$(NMakeCleanCommandLine)</CleanCommandLine>");
+						configurationProperties.AddProperty("BuildCommandLine", "$(NMakeBuildCommandLine)");
+						configurationProperties.AddProperty("ReBuildCommandLine", "$(NMakeReBuildCommandLine)");
+						configurationProperties.AddProperty("CleanCommandLine", "$(NMakeCleanCommandLine)");
 						if (targetRulesObject.Platform.IsInGroup(UnrealPlatformGroup.Linux))
 						{
-							vcProjectFileContent.AppendLine("    <LocalBuildOutputs>{0};{1};{2}</LocalBuildOutputs>",
-								MSBuildEscaping.EscapeLiteralText(NormalizeProjectPath(nmakePath)), MSBuildEscaping.EscapeLiteralText(NormalizeProjectPath(nmakePath.ChangeExtension(".debug"))), MSBuildEscaping.EscapeLiteralText(NormalizeProjectPath(nmakePath.ChangeExtension(".sym"))));
-							vcProjectFileContent.AppendLine("    <PreLaunchCommand>chmod +x $(RemoteDeployDir)/{0}</PreLaunchCommand>", MSBuildEscaping.EscapeLiteralText(nmakePath.GetFileName()));
-							vcProjectFileContent.AppendLine("    <RemoteDebuggerCommand>$(RemoteDeployDir)/{0}</RemoteDebuggerCommand>", MSBuildEscaping.EscapeLiteralText(nmakePath.GetFileName()));
+							configurationProperties.AddProperty("LocalBuildOutputs", $"{MSBuildEscaping.EscapeLiteral(NormalizeProjectPath(nmakePath))};{MSBuildEscaping.EscapeLiteral(NormalizeProjectPath(nmakePath.ChangeExtension(".debug")))};{MSBuildEscaping.EscapeLiteral(NormalizeProjectPath(nmakePath.ChangeExtension(".sym")))}");
+							configurationProperties.AddProperty("PreLaunchCommand", $"chmod +x $(RemoteDeployDir)/{MSBuildEscaping.EscapeLiteral(nmakePath.GetFileName())}");
+							configurationProperties.AddProperty("RemoteDebuggerCommand", $"$(RemoteDeployDir)/{MSBuildEscaping.EscapeLiteral(nmakePath.GetFileName())}");
 						}
 					}
 
 					if (targetRulesObject.Type == TargetType.Game || targetRulesObject.Type == TargetType.Client || targetRulesObject.Type == TargetType.Server)
 					{
 						// Allow platforms to add any special properties they require
-						platformProjectGenerators.GenerateGamePlatformSpecificProperties(platform, configuration, targetRulesObject.Type, vcProjectFileContent, rootOutputDirectory, targetFilePath);
+						StringBuilder gameProperties = new();
+						platformProjectGenerators.GenerateGamePlatformSpecificProperties(platform, configuration, targetRulesObject.Type, gameProperties, rootOutputDirectory, targetFilePath);
+						MSBuildFile.AppendFragment(configurationProperties, gameProperties.ToString(), $"{nameof(PlatformProjectGenerator.GenerateGameProperties)} of {platform}");
 					}
 					else if (targetRulesObject.Type == TargetType.Editor && targetRulesObject.ProjectFile != null && targetRulesObject.LinkType == TargetLinkType.Modular && targetRulesObject.BuildEnvironment == TargetBuildEnvironment.Unique)
 					{
-						vcProjectFileContent.AppendLine("    <LocalDebuggerCommandArguments>{0} -Project=\"{1}\"</LocalDebuggerCommandArguments>", MSBuildEscaping.EscapeText(targetRulesObject.Name), MSBuildEscaping.EscapeLiteralText(NormalizeProjectPath(targetRulesObject.ProjectFile)));
+						configurationProperties.AddProperty("LocalDebuggerCommandArguments", $"{targetRulesObject.Name} -Project=\"{MSBuildEscaping.EscapeLiteral(NormalizeProjectPath(targetRulesObject.ProjectFile))}\"");
 					}
-
-					vcProjectFileContent.AppendLine("  </PropertyGroup>");
 
 					if (projGenerator != null)
 					{
-						vcProjectFileContent.Append(projGenerator.GetVisualStudioLayoutDirSection(vsSettings, conditionString, combination.ProjectTarget.TargetRules!.Type, combination.ProjectTarget.TargetFilePath, ProjectFilePath, nmakePath));
+						MSBuildFile.AppendFragment(vcProjectFile, projGenerator.GetVisualStudioLayoutDirSection(vsSettings, conditionString, combination.ProjectTarget.TargetRules!.Type, combination.ProjectTarget.TargetFilePath, ProjectFilePath, nmakePath), $"{nameof(PlatformProjectGenerator.GetVisualStudioLayoutDirSection)} of {platform}");
 					}
 
-					string buildArgumentsForFileCompiles = MSBuildEscaping.EscapeText(builder.GetBuildArguments(allowExtraTargets: false));
-					vcProjectFileContent.AppendLine("  <ItemDefinitionGroup {0}>", conditionString);
-					vcProjectFileContent.AppendLine("    <NMakeCompile>");
-					vcProjectFileContent.AppendLine($"      <NMakeCompileFileCommandLine>$(BuildBatchScript) {buildArgumentsForFileCompiles} -WorkingDir=$(MSBuildProjectDirectory) -Files=$(SelectedFiles)</NMakeCompileFileCommandLine>");
-					vcProjectFileContent.AppendLine("    </NMakeCompile>");
+					string buildArgumentsForFileCompiles = builder.GetBuildArguments(allowExtraTargets: false);
+					ProjectItemDefinitionGroupElement itemDefinitions = MSBuildFile.AppendItemDefinitionGroup(vcProjectFile, condition);
+					itemDefinitions.AddItemDefinition("NMakeCompile").AddMetadata("NMakeCompileFileCommandLine", $"$(BuildBatchScript) {buildArgumentsForFileCompiles} -WorkingDir=$(MSBuildProjectDirectory) -Files=$(SelectedFiles)");
 					if (targetRulesObject.bIsBuildingConsoleApplication)
 					{
 						// Let Visual Studio keep the console window open when debugging stops. Ignored by the build.
-						vcProjectFileContent.AppendLine("    <Link>");
-						vcProjectFileContent.AppendLine("      <SubSystem>Console</SubSystem>");
-						vcProjectFileContent.AppendLine("    </Link>");
+						itemDefinitions.AddItemDefinition("Link").AddMetadata("SubSystem", "Console");
 					}
 					if (ProjectFileGenerator.VisualStudioLinux && targetRulesObject.Platform.IsInGroup(UnrealPlatformGroup.Linux))
 					{
-						vcProjectFileContent.AppendLine("    <PostBuildEvent>");
-						vcProjectFileContent.AppendLine("      <AdditionalSourcesToCopyMapping>{0}:=$(RemoteDeployDir)/{1};{2}:=$(RemoteDeployDir)/{3};{4}:=$(RemoteDeployDir)/{5}</AdditionalSourcesToCopyMapping>",
-							MSBuildEscaping.EscapeLiteralText(NormalizeProjectPath(nmakePath)), MSBuildEscaping.EscapeLiteralText(nmakePath.GetFileName()),
-							MSBuildEscaping.EscapeLiteralText(NormalizeProjectPath(nmakePath.ChangeExtension(".debug"))), MSBuildEscaping.EscapeLiteralText(nmakePath.ChangeExtension(".debug").GetFileName()),
-							MSBuildEscaping.EscapeLiteralText(NormalizeProjectPath(nmakePath.ChangeExtension(".sym"))), MSBuildEscaping.EscapeLiteralText(nmakePath.ChangeExtension(".sym").GetFileName()));
-						vcProjectFileContent.AppendLine("    </PostBuildEvent>");
+						itemDefinitions.AddItemDefinition("PostBuildEvent").AddMetadata("AdditionalSourcesToCopyMapping", String.Format("{0}:=$(RemoteDeployDir)/{1};{2}:=$(RemoteDeployDir)/{3};{4}:=$(RemoteDeployDir)/{5}",
+							MSBuildEscaping.EscapeLiteral(NormalizeProjectPath(nmakePath)), MSBuildEscaping.EscapeLiteral(nmakePath.GetFileName()),
+							MSBuildEscaping.EscapeLiteral(NormalizeProjectPath(nmakePath.ChangeExtension(".debug"))), MSBuildEscaping.EscapeLiteral(nmakePath.ChangeExtension(".debug").GetFileName()),
+							MSBuildEscaping.EscapeLiteral(NormalizeProjectPath(nmakePath.ChangeExtension(".sym"))), MSBuildEscaping.EscapeLiteral(nmakePath.ChangeExtension(".sym").GetFileName())));
 					}
-					vcProjectFileContent.AppendLine("  </ItemDefinitionGroup>");
 				}
 
 				if (vcUserFileContent != null && vcUserFileSettings != null && combination.ProjectTarget != null)
