@@ -133,6 +133,11 @@ namespace UE::Audio::WidgetToolkit
 		BarFill->SetFillAmount(InValue);
 	}
 
+	void SAudioToolkitMeterBarWidget::SetValueStart(float InNormalizedStart)
+	{
+		BarFill->SetFillStart(InNormalizedStart);
+	}
+
 	void SAudioToolkitMeterBarWidget::SetPeakValue(float InNormalizedPeak)
 	{
 		if (PeakValue == InNormalizedPeak)

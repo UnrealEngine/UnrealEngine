@@ -234,6 +234,30 @@ bool FAudioWidgetToolkitSolidFillColorTest::RunTest(const FString& InParameters)
 	return true;
 }
 
+// A fill start clips the fill to the part of the area from the start to the travel's end: the top of a vertical fill,
+// which travels upward, and the right of a horizontal one.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioWidgetToolkitTravelSpanFromStartTest, "AudioWidgetToolkit.FillPainterUtils.TravelSpanFromStart", AUDIO_TOOLKIT_FILL_TEST_FLAGS)
+bool FAudioWidgetToolkitTravelSpanFromStartTest::RunTest(const FString& InParameters)
+{
+	using namespace UE::Audio::WidgetToolkit;
+
+	const FillPainterUtils::FLocalRect VerticalSpan = FillPainterUtils::ComputeTravelSpanFromStart(FVector2f(10.0f, 100.0f), Orient_Vertical, 0.25f);
+
+	TestTrue(TEXT("A vertical span starts at the top"), VerticalSpan.Offset.Equals(FVector2f::ZeroVector));
+	TestTrue(TEXT("A vertical span leaves out the bottom quarter"), VerticalSpan.Size.Equals(FVector2f(10.0f, 75.0f)));
+
+	const FillPainterUtils::FLocalRect HorizontalSpan = FillPainterUtils::ComputeTravelSpanFromStart(FVector2f(100.0f, 10.0f), Orient_Horizontal, 0.25f);
+
+	TestTrue(TEXT("A horizontal span starts a quarter in"), HorizontalSpan.Offset.Equals(FVector2f(25.0f, 0.0f)));
+	TestTrue(TEXT("A horizontal span covers the rest"), HorizontalSpan.Size.Equals(FVector2f(75.0f, 10.0f)));
+
+	const FillPainterUtils::FLocalRect ClampedSpan = FillPainterUtils::ComputeTravelSpanFromStart(FVector2f(10.0f, 100.0f), Orient_Vertical, 1.5f);
+
+	TestTrue(TEXT("A start past the end leaves nothing"), ClampedSpan.Size.Equals(FVector2f(10.0f, 0.0f)));
+
+	return true;
+}
+
 #undef AUDIO_TOOLKIT_FILL_TEST_FLAGS
 
 #endif // WITH_DEV_AUTOMATION_TESTS

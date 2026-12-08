@@ -128,6 +128,20 @@ namespace UE::Audio::WidgetToolkit
 		Invalidate(EInvalidateWidgetReason::Paint);
 	}
 
+	void SAudioToolkitFillWidget::SetFillStart(const float InFillStart)
+	{
+		const float ClampedFillStart = FMath::Clamp(InFillStart, 0.0f, 1.0f);
+
+		if (FillStart == ClampedFillStart)
+		{
+			return;
+		}
+
+		FillStart = ClampedFillStart;
+
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+
 	void SAudioToolkitFillWidget::SetFillOrientation(const EOrientation InFillOrientation)
 	{
 		if (Settings.FillOrientation.IsBound() || Settings.FillOrientation.Get() == InFillOrientation)
@@ -234,6 +248,7 @@ namespace UE::Audio::WidgetToolkit
 		FAudioToolkitFillPaintParams FillParams;
 		FillParams.ProceduralViewport = ProceduralFill.IsValid() ? ProceduralFill->GetViewport() : nullptr;
 		FillParams.FillAmount         = Settings.FillAmount.Get();
+		FillParams.FillStart          = FillStart;
 		FillParams.FillOrientation    = Settings.FillOrientation.Get();
 		FillParams.CornerRadius       = Settings.CornerRadius.Get();
 		FillParams.WidgetStyleTint    = InWidgetStyle.GetColorAndOpacityTint();

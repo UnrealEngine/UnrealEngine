@@ -22,6 +22,9 @@ namespace UE::Audio::WidgetToolkit
 		// 0..1 portion of the travel the fill covers, from travel start (bottom / left).
 		float FillAmount = 1.0f;
 
+		// 0..1 position along the travel below which nothing is painted, so the fill spans FillStart..FillAmount.
+		float FillStart = 0.0f;
+
 		EOrientation FillOrientation = Orient_Vertical;
 
 		// Corner radius of the rounded-rect fill, in slate units; 0 keeps the cheap square-cornered paint paths.

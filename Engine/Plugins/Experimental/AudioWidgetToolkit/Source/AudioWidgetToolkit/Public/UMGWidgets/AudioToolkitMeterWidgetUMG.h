@@ -3,9 +3,11 @@
 #pragma once
 
 #include "Components/Widget.h"
+#include "Containers/ArrayView.h"
 #include "DataSources/AudioToolkitFixedSampledSequenceView.h"
 #include "Interfaces/IAudioDataRangeProvider.h"
 #include "Interfaces/IAudioToolkitUMGWidgetDataReceiver.h"
+#include "Settings/AudioToolkitMeterChannel.h"
 #include "Settings/AudioToolkitMeterEnvelopeSettings.h"
 #include "Settings/AudioToolkitMeterWidgetSettings.h"
 #include "Templates/SharedPointer.h"
@@ -17,10 +19,7 @@
 
 namespace UE::Audio::WidgetToolkit
 {
-	class FAudioToolkitMeterEnvelopeProvider;
-	class FAudioToolkitMeterFillMaterialReceiver;
-	class FAudioToolkitMeterPeakReceiver;
-	class FAudioToolkitValueControlProvider;
+	class FAudioToolkitSamplesToEnvelopeProvider;
 	class SAudioToolkitMeterWidget;
 }
 
@@ -37,32 +36,39 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ShowOnlyInnerProperties))
 	FAudioToolkitMeterWidgetSettings Settings;
 
-	// Controls how audio from an attached data provider is reduced to the displayed level. Ignored by the manual SetValue path.
+	// Controls how audio from an attached data provider is reduced to the displayed levels. Ignored by the manual path.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Envelope")
 	FAudioToolkitMeterEnvelopeSettings EnvelopeSettings;
 
-	// Normalized level to display, 0..1; read as linear amplitude under Decibels mapping (0.001 shows -60 dB).
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = "SetValue", Category = "Value", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float Value = 0.0f;
+	// One bar per entry, in channel order. Fed from a data provider, a single entry shows the loudest source channel and
+	// several show source channel i in bar i; source channels past the entries are not shown, and entries past the source
+	// channels show silence.
+	// Blueprints use GetChannels and SetChannels: array nodes edit a property in place without calling its setter.
+	UPROPERTY(EditAnywhere, Category = "Value")
+	TArray<FAudioToolkitMeterChannel> Channels = { FAudioToolkitMeterChannel() };
 
-	// Normalized peak level for the peak line (and the readout when it displays the peak), 0..1. While a data provider
-	// drives the meter, the envelope's held peak is shown instead.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = "SetPeakValue", Category = "Value", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float PeakValue = 0.0f;
-
-	// Normalized clipping level the clipping line marks, 0..1, read like Value; 1.0 is full scale (0 dBFS under Decibels
-	// mapping). Applies whether or not a data provider drives the meter.
+	// Normalized clipping level every channel's clipping line marks, 0..1, read like a channel's Value; 1.0 is full scale (0 dBFS
+	// under Decibels mapping). Applies whether or not a data provider drives the meter.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = "SetClippingValue", Category = "Value", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float ClippingValue = 1.0f;
 
-	// Sets the normalized level (0..1) at runtime. While a data provider drives the meter the level is only stored,
-	// and shows once the provider detaches.
+	// Sets the channels (bars, names, levels, and peaks) at runtime. While a data provider drives the meter, the bars keep
+	// showing its levels and peaks; these levels and peaks are stored and show once the provider detaches.
 	UFUNCTION(BlueprintCallable, Category = "Audio Toolkit Meter Widget")
-	UE_API void SetValue(float InValue);
+	UE_API void SetChannels(const TArray<FAudioToolkitMeterChannel>& InChannels);
 
-	// Sets the normalized peak level (0..1) at runtime; stored only while a data provider drives the meter, like SetValue.
+	// Returns a copy of the channels; pass the edited copy to SetChannels.
+	UFUNCTION(BlueprintPure, Category = "Audio Toolkit Meter Widget")
+	UE_API TArray<FAudioToolkitMeterChannel> GetChannels() const;
+
+	// Sets the normalized levels (0..1) of the first channels at runtime, as many as both hold; the number of bars stays.
+	// Only stored while a data provider drives the meter, and shown once the provider detaches.
 	UFUNCTION(BlueprintCallable, Category = "Audio Toolkit Meter Widget")
-	UE_API void SetPeakValue(float InPeakValue);
+	UE_API void SetValues(const TArray<float>& InValues);
+
+	// Sets the normalized peak levels (0..1) of the first channels at runtime, like SetValues.
+	UFUNCTION(BlueprintCallable, Category = "Audio Toolkit Meter Widget")
+	UE_API void SetPeakValues(const TArray<float>& InPeakValues);
 
 	// Sets the normalized clipping level (0..1) at runtime.
 	UFUNCTION(BlueprintCallable, Category = "Audio Toolkit Meter Widget")
@@ -97,12 +103,32 @@ protected:
 	// and adapting the Behavior block's custom mapping curve.
 	UE_API void UpdateWidgetAppearance();
 
-	// Keeps Value in step with a level the user typed into an editable readout.
-	void HandleValueCommitted(float InNormalizedValue);
+	// Keeps Channels in step with a level the user typed into an editable readout.
+	void HandleValueCommitted(int32 InChannelIndex, float InNormalizedValue);
+
+	// Pushes each bar's position into its own fill material's "Value" parameter.
+	void HandleBarPositionsChanged(TConstArrayView<float> InBarPositions);
+
+	// Pushes Channels into the slate meter: their levels and peaks are the manual path, shown while no data provider drives
+	// it; while one does, the bars keep its latest levels and peaks.
+	void ApplyChannels();
+
+	// Whether a data provider drives the meter through the combined envelope: one bar shows the loudest source channel.
+	bool UsesCombinedEnvelope() const;
+
+	// Creates an envelope and registers it with DataProvider.
+	void AttachEnvelope();
+
+	// Unregisters the envelope from DataProvider and releases it, so the next provider starts from silence.
+	void DetachEnvelope();
+
+	// Sets the envelope's channel mode (combined or per channel) from the number of channels; a change restarts it from silence.
+	void MatchEnvelopeToChannels();
 
 	// Dynamic instances wrapping the layers' assigned material brushes, so their scalar parameters can be driven per widget.
+	// The bar fill gets one per bar, in channel order, so each bar's "Value" parameter follows its own channel.
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Material")
-	TObjectPtr<UMaterialInstanceDynamic> FillDynamicMaterialInstance;
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> FillDynamicMaterialInstances;
 
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Material")
 	TObjectPtr<UMaterialInstanceDynamic> BarBackgroundDynamicMaterialInstance;
@@ -122,18 +148,12 @@ protected:
 	// Provider (audio bus or submix tap) driving the meter, held as the typed interface. Shared-owned to keep it alive; never stopped here.
 	TSharedPtr<UE::Audio::WidgetToolkit::IAudioDataRangeProvider<UE::Audio::WidgetToolkit::FAudioToolkitFixedSampledSequenceView>> DataProvider;
 
-	// Transform node that reduces the provider's sample windows to the meter's scalar level and fans it to the widget. Created when a provider is attached.
-	TSharedPtr<UE::Audio::WidgetToolkit::FAudioToolkitMeterEnvelopeProvider> EnvelopeProvider;
+	// Transform node that reduces the provider's sample windows to levels and peaks, one combined or one per channel as
+	// the number of channels picks, and fans them to the widget. One per attached provider, kept across Slate rebuilds.
+	TSharedPtr<UE::Audio::WidgetToolkit::FAudioToolkitSamplesToEnvelopeProvider> EnvelopeProvider;
 
-	// The slate meter's normalized bar position, held here across Slate rebuilds so its one receiver registration survives them.
-	TSharedPtr<UE::Audio::WidgetToolkit::FAudioToolkitValueControlProvider> ValueProvider;
-
-	// Pushes the bar position into FillDynamicMaterialInstance's "Value" parameter. Created and registered with ValueProvider once.
-	TSharedPtr<UE::Audio::WidgetToolkit::FAudioToolkitMeterFillMaterialReceiver> FillMaterialReceiver;
-
-	// Forwards the envelope's held peak to the slate meter. Created and registered with the envelope's peak provider
-	// once, alongside the envelope provider; only its target meter changes across Slate rebuilds.
-	TSharedPtr<UE::Audio::WidgetToolkit::FAudioToolkitMeterPeakReceiver> PeakReceiver;
+	// The slate meter's latest bar positions, so a replaced fill instance starts from them rather than waiting for a change.
+	TArray<float> LatestBarPositions;
 };
 
 #undef UE_API

@@ -47,6 +47,9 @@ namespace UE::Audio::WidgetToolkit
 		// Sets the normalized level (0..1) and requests a repaint.
 		UE_API void SetValue(float InValue);
 
+		// Sets the normalized position (0..1) the value bar starts from, so it spans a range up to the level; 0 fills from the travel start.
+		UE_API void SetValueStart(float InNormalizedStart);
+
 		// Sets the normalized peak position (0..1) the peak line is drawn at; repaints only when it moved.
 		UE_API void SetPeakValue(float InNormalizedPeak);
 

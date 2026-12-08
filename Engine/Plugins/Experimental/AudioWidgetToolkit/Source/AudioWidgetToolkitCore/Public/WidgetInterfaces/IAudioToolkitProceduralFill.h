@@ -13,7 +13,8 @@ namespace UE::Audio::WidgetToolkit
 	 * Procedural fill content for the widgets with a Procedural fill mode (meter, slider bar, etc.).
 	 * An implementation owns its pixel source (typically an FSlateUpdatableTexture) and exposes it as a Slate viewport;
 	 * while the mode is engaged the widget drives Update on an active timer and clips the viewport to the fill amount.
-	 * Inject one through the widget's SetProceduralFill; the toolkit ships no built-in implementation.
+	 * Inject one through the widget's SetProceduralFill, or a factory through the meter's SetProceduralFillFactory, which
+	 * gives each bar its own; the toolkit ships no built-in implementation.
 	 */
 	class IAudioToolkitProceduralFill
 	{

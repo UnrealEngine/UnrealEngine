@@ -3,69 +3,42 @@
 #include "UMGWidgets/AudioToolkitMeterWidgetUMG.h"
 
 #include "Curves/CurveFloat.h"
-#include "DataProviders/AudioToolkitMeterEnvelopeProvider.h"
-#include "Interfaces/IAudioDataReceiver.h"
+#include "DataProviders/AudioToolkitSamplesToEnvelopeProvider.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "UObject/WeakObjectPtr.h"
+#include "Templates/Function.h"
 #include "Utils/AudioToolkitUMGBehaviorHelpers.h"
 #include "Utils/AudioToolkitUMGMaterialHelpers.h"
-#include "WidgetDataProviders/AudioToolkitValueControlProvider.h"
 #include "Widgets/SAudioToolkitMeterWidget.h"
 
 using namespace UE::Audio::WidgetToolkit;
 
 #define LOCTEXT_NAMESPACE "AudioToolkitMeterWidget"
 
-namespace UE::Audio::WidgetToolkit
+namespace AudioToolkitMeterWidgetUMGPrivate
 {
-	// Receives the slate meter's normalized bar position from its value provider and pushes it into the fill
-	// material's "Value" scalar parameter. Lives in the UMG module because Core is Engine-free and cannot touch materials.
-	class FAudioToolkitMeterFillMaterialReceiver : public IAudioDataReceiver<float>
+	// The normalized level the Slate meter displays for InValue: clamped to 0..1, and 0 when not finite.
+	float ClampToDisplayedValue(float InValue)
 	{
-	public:
-		void SetMaterial(UMaterialInstanceDynamic* const InMaterial)
-		{
-			MaterialWeak = InMaterial;
-		}
+		return FMath::IsFinite(InValue) ? FMath::Clamp(InValue, 0.0f, 1.0f) : 0.0f;
+	}
 
-		// IAudioDataReceiver interface overrides
-		virtual void SetData(const float& InData) override
-		{
-			if (UMaterialInstanceDynamic* const Material = MaterialWeak.Get())
-			{
-				static const FName ValueParamName(TEXT("Value"));
-				Material->SetScalarParameterValue(ValueParamName, InData);
-			}
-		}
-
-	private:
-		// Held weakly; the owning widget keeps the instance alive and swaps it when the fill brush changes.
-		TWeakObjectPtr<UMaterialInstanceDynamic> MaterialWeak;
-	};
-
-	// Receives the envelope's held peak and pushes it into the slate meter's peak line. Registered once with the
-	// envelope's peak provider, so only the target meter is swapped when Slate rebuilds.
-	class FAudioToolkitMeterPeakReceiver : public IAudioDataReceiver<float>
+	// Writes the values, as the meter displays them, into the field InGetField picks of the first channels, as many as both hold.
+	void CopyClampedValues(TConstArrayView<float> InValues, TArray<FAudioToolkitMeterChannel>& OutChannels, TFunctionRef<float&(FAudioToolkitMeterChannel&)> InGetField)
 	{
-	public:
-		void SetMeter(const TSharedPtr<SAudioToolkitMeterWidget>& InMeter)
-		{
-			MeterWeak = InMeter;
-		}
+		const int32 NumValues = FMath::Min(InValues.Num(), OutChannels.Num());
 
-		// IAudioDataReceiver interface overrides
-		virtual void SetData(const float& InData) override
+		for (int32 Index = 0; Index < NumValues; ++Index)
 		{
-			if (const TSharedPtr<SAudioToolkitMeterWidget> Meter = MeterWeak.Pin())
-			{
-				Meter->SetPeakValue(InData);
-			}
+			InGetField(OutChannels[Index]) = ClampToDisplayedValue(InValues[Index]);
 		}
+	}
 
-	private:
-		// Held weakly; a released slate meter simply stops receiving until the next rebuild sets a new one.
-		TWeakPtr<SAudioToolkitMeterWidget> MeterWeak;
-	};
+	// Pushes a bar's normalized position into its fill material's "Value" scalar parameter.
+	void SetFillValueParameter(UMaterialInstanceDynamic& InInstance, float InBarPosition)
+	{
+		static const FName ValueParamName(TEXT("Value"));
+		InInstance.SetScalarParameterValue(ValueParamName, InBarPosition);
+	}
 }
 
 #if WITH_EDITOR
@@ -88,26 +61,8 @@ void UAudioToolkitMeterWidget::AttachToProvider(const TSharedRef<IAudioDataProvi
 	// The data type id and provider kind checks guarantee the dynamic type, so this downcast is safe without RTTI.
 	DataProvider = StaticCastSharedRef<IAudioDataRangeProvider<FAudioToolkitFixedSampledSequenceView>>(InProvider);
 
-	// The envelope provider persists across attaches, so the slate widget registers once here; later Slate rebuilds
-	// re-register it in RebuildWidget.
-	if (!EnvelopeProvider.IsValid())
-	{
-		EnvelopeProvider = MakeShared<FAudioToolkitMeterEnvelopeProvider>();
-		PeakReceiver = MakeShared<FAudioToolkitMeterPeakReceiver>();
+	AttachEnvelope();
 
-		PeakReceiver->SetMeter(AudioToolkitMeterWidget);
-		EnvelopeProvider->GetPeakProvider()->AddReceiver(PeakReceiver.ToSharedRef());
-
-		if (AudioToolkitMeterWidget.IsValid())
-		{
-			EnvelopeProvider->AddReceiver(AudioToolkitMeterWidget.ToSharedRef());
-		}
-	}
-
-	EnvelopeProvider->SetEnvelopeSettings(EnvelopeSettings);
-
-	// The envelope provider receives the recent sample windows and drives the meter widget with the reduced level.
-	DataProvider->AddRangeReceiver(EnvelopeProvider.ToSharedRef(), EnvelopeProvider->GetViewRequest());
 	DataProvider->Start();
 }
 
@@ -115,21 +70,67 @@ void UAudioToolkitMeterWidget::DetachProvider()
 {
 	if (DataProvider.IsValid())
 	{
-		if (EnvelopeProvider.IsValid())
-		{
-			DataProvider->RemoveReceiver(EnvelopeProvider.ToSharedRef());
-
-			// The next provider starts from silence, not from this one's level and peak.
-			EnvelopeProvider->Reset();
-		}
+		DetachEnvelope();
 
 		DataProvider.Reset();
 
-		// Back on the manual path, so the meter shows Value and PeakValue rather than the last delivered level.
+		// Back on the manual path, so the meter shows the channels' levels and peaks rather than the last delivered ones.
+		ApplyChannels();
+	}
+}
+
+bool UAudioToolkitMeterWidget::UsesCombinedEnvelope() const
+{
+	return Channels.Num() <= 1;
+}
+
+void UAudioToolkitMeterWidget::AttachEnvelope()
+{
+	// Each attached provider gets its own envelope provider, so the slate widget registers with it here; later Slate
+	// rebuilds re-register it in RebuildWidget.
+	if (!EnvelopeProvider.IsValid())
+	{
+		EnvelopeProvider = MakeShared<FAudioToolkitSamplesToEnvelopeProvider>();
+
 		if (AudioToolkitMeterWidget.IsValid())
 		{
-			AudioToolkitMeterWidget->SetValue(Value);
-			AudioToolkitMeterWidget->SetPeakValue(PeakValue);
+			EnvelopeProvider->AddReceiver(AudioToolkitMeterWidget.ToSharedRef());
+		}
+	}
+
+	MatchEnvelopeToChannels();
+	EnvelopeProvider->SetEnvelopeSettings(EnvelopeSettings);
+
+	// The envelope provider receives the recent sample windows and drives the meter widget with the reduced levels.
+	DataProvider->AddRangeReceiver(EnvelopeProvider.ToSharedRef(), EnvelopeProvider->GetViewRequest());
+}
+
+void UAudioToolkitMeterWidget::DetachEnvelope()
+{
+	// Released rather than reset: the next provider starts from silence, and the empty window the old provider sends
+	// when it applies the queued removal finds no envelope, so it cannot silence the manual levels shown after detach.
+	DataProvider->RemoveReceiver(EnvelopeProvider.ToSharedRef());
+	EnvelopeProvider.Reset();
+}
+
+void UAudioToolkitMeterWidget::MatchEnvelopeToChannels()
+{
+	if (EnvelopeProvider.IsValid())
+	{
+		EnvelopeProvider->SetChannelMode(UsesCombinedEnvelope() ? EAudioToolkitEnvelopeChannelMode::Combined : EAudioToolkitEnvelopeChannelMode::PerChannel);
+	}
+}
+
+void UAudioToolkitMeterWidget::ApplyChannels()
+{
+	if (AudioToolkitMeterWidget.IsValid())
+	{
+		AudioToolkitMeterWidget->SetChannels(Channels);
+
+		// A data provider owns the displayed levels, so the bars keep showing its latest ones rather than the manual ones.
+		if (DataProvider.IsValid() && EnvelopeProvider.IsValid())
+		{
+			AudioToolkitMeterWidget->SetData(EnvelopeProvider->GetLatestData());
 		}
 	}
 }
@@ -138,17 +139,15 @@ void UAudioToolkitMeterWidget::SynchronizeProperties()
 {
 	Super::SynchronizeProperties();
 
+	// Before ApplyChannels, which shows the envelope's latest levels.
+	MatchEnvelopeToChannels();
+
 	if (AudioToolkitMeterWidget.IsValid())
 	{
 		UpdateWidgetAppearance();
 
-		// When a data provider is driving the meter, it owns the level and the peak; only the manual path uses Value
-		// and PeakValue.
-		if (!DataProvider.IsValid())
-		{
-			AudioToolkitMeterWidget->SetValue(Value);
-			AudioToolkitMeterWidget->SetPeakValue(PeakValue);
-		}
+		// The bars and names apply even while a data provider drives the meter; the levels stay the provider's.
+		ApplyChannels();
 
 		AudioToolkitMeterWidget->SetClippingValue(ClippingValue);
 	}
@@ -161,6 +160,8 @@ void UAudioToolkitMeterWidget::SynchronizeProperties()
 
 void UAudioToolkitMeterWidget::UpdateWidgetAppearance()
 {
+	using namespace AudioToolkitMeterWidgetUMGPrivate;
+
 	// A material brush is dynamic (repaints to animate, and can be parameter-driven); a plain texture is static.
 	// Core is Engine-free and cannot tell them apart, so detect it here and wrap the materials in dynamic
 	// instances, feeding those (not the source materials) to the widget so parameter changes stay isolated per widget.
@@ -169,31 +170,66 @@ void UAudioToolkitMeterWidget::UpdateWidgetAppearance()
 	// Layers that do not paint their brush (hidden, or a mode other than Brush) get no dynamic instance
 	// and stay out of the animated-fill check, so a stale brush left behind a mode switch never forces
 	// per-frame repaints.
-	FillDynamicMaterialInstance          = Settings.Bar.bShowFill && Settings.Bar.FillMode == EAudioWidgetToolkitFillMode::Brush ? UMGMaterialHelpers::WrapBrushMaterial(EffectiveSettings.Bar.Brush, FillDynamicMaterialInstance, this) : nullptr;
 	BarBackgroundDynamicMaterialInstance = Settings.BarBackground.bShowFill && Settings.BarBackground.FillMode == EAudioWidgetToolkitFillMode::Brush ? UMGMaterialHelpers::WrapBrushMaterial(EffectiveSettings.BarBackground.Brush, BarBackgroundDynamicMaterialInstance, this) : nullptr;
 	BackgroundDynamicMaterialInstance    = Settings.Background.bShowFill && Settings.Background.FillMode == EAudioWidgetToolkitFillMode::Brush ? UMGMaterialHelpers::WrapBrushMaterial(EffectiveSettings.Background.Brush, BackgroundDynamicMaterialInstance, this) : nullptr;
 
-	// A replaced instance starts from the latest bar position rather than waiting for the next change.
-	if (FillMaterialReceiver.IsValid() && ValueProvider.IsValid())
+	UMGMaterialHelpers::SetHorizontalMaterialParameter({ BarBackgroundDynamicMaterialInstance, BackgroundDynamicMaterialInstance }, Settings.Orientation);
+
+	// The bar fill gets one instance per bar, each wrapping its own copy of the brush, so each bar's "Value" parameter can
+	// follow its own channel. A replaced instance starts from the latest bar position rather than waiting for the next change.
+	const bool bBarPaintsBrush = Settings.Bar.bShowFill && Settings.Bar.FillMode == EAudioWidgetToolkitFillMode::Brush;
+	TArray<FSlateBrush> ChannelBarBrushes;
+	bool bFillHasMaterial = false;
+
+	FillDynamicMaterialInstances.SetNum(bBarPaintsBrush ? Channels.Num() : 0);
+
+	for (int32 ChannelIndex = 0; ChannelIndex < FillDynamicMaterialInstances.Num(); ++ChannelIndex)
 	{
-		FillMaterialReceiver->SetMaterial(FillDynamicMaterialInstance);
-		FillMaterialReceiver->SetData(ValueProvider->GetLatestData());
+		FSlateBrush& ChannelBarBrush = ChannelBarBrushes.Add_GetRef(Settings.Bar.Brush);
+		TObjectPtr<UMaterialInstanceDynamic>& Instance = FillDynamicMaterialInstances[ChannelIndex];
+		Instance = UMGMaterialHelpers::WrapBrushMaterial(ChannelBarBrush, Instance, this);
+
+		if (Instance)
+		{
+			bFillHasMaterial = true;
+			UMGMaterialHelpers::SetHorizontalMaterialParameter({ Instance.Get() }, Settings.Orientation);
+			SetFillValueParameter(*Instance, LatestBarPositions.IsValidIndex(ChannelIndex) ? LatestBarPositions[ChannelIndex] : 0.0f);
+		}
 	}
 
-	UMGMaterialHelpers::SetHorizontalMaterialParameter({ FillDynamicMaterialInstance, BarBackgroundDynamicMaterialInstance, BackgroundDynamicMaterialInstance }, Settings.Orientation);
-
+	AudioToolkitMeterWidget->SetChannelBarBrushes(ChannelBarBrushes);
 	AudioToolkitMeterWidget->SetSettings(EffectiveSettings);
 	AudioToolkitMeterWidget->SetBackgroundAnimated(BackgroundDynamicMaterialInstance != nullptr);
-	AudioToolkitMeterWidget->SetAnimatedFill(FillDynamicMaterialInstance || BarBackgroundDynamicMaterialInstance);
+	AudioToolkitMeterWidget->SetAnimatedFill(bFillHasMaterial || BarBackgroundDynamicMaterialInstance);
 
 	// Re-adapted every sync so live edits to the curve asset take effect immediately.
 	LoadedMappingCurve = UMGBehaviorHelpers::ResolveMappingCurve(Settings.Behavior, LoadedMappingCurve, AttemptedMappingCurvePath);
 	AudioToolkitMeterWidget->SetCustomMapping(UMGBehaviorHelpers::MakeMappingFunction(LoadedMappingCurve));
 }
 
-void UAudioToolkitMeterWidget::HandleValueCommitted(float InNormalizedValue)
+void UAudioToolkitMeterWidget::HandleValueCommitted(int32 InChannelIndex, float InNormalizedValue)
 {
-	Value = InNormalizedValue;
+	if (Channels.IsValidIndex(InChannelIndex))
+	{
+		Channels[InChannelIndex].Value = InNormalizedValue;
+	}
+}
+
+void UAudioToolkitMeterWidget::HandleBarPositionsChanged(TConstArrayView<float> InBarPositions)
+{
+	using namespace AudioToolkitMeterWidgetUMGPrivate;
+
+	LatestBarPositions = InBarPositions;
+
+	const int32 NumInstances = FMath::Min(FillDynamicMaterialInstances.Num(), InBarPositions.Num());
+
+	for (int32 ChannelIndex = 0; ChannelIndex < NumInstances; ++ChannelIndex)
+	{
+		if (UMaterialInstanceDynamic* const Instance = FillDynamicMaterialInstances[ChannelIndex])
+		{
+			SetFillValueParameter(*Instance, InBarPositions[ChannelIndex]);
+		}
+	}
 }
 
 #if WITH_EDITOR
@@ -227,72 +263,91 @@ void UAudioToolkitMeterWidget::BeginDestroy()
 	DetachProvider();
 
 	EnvelopeProvider.Reset();
-	PeakReceiver.Reset();
-	FillMaterialReceiver.Reset();
-	ValueProvider.Reset();
 
 	Super::BeginDestroy();
 }
 
 TSharedRef<SWidget> UAudioToolkitMeterWidget::RebuildWidget()
 {
-	// Created once and kept across Slate rebuilds; the material receiver registers exactly once, so manual SetValue
-	// and provider-driven levels both reach the material.
-	if (!ValueProvider.IsValid())
-	{
-		ValueProvider = MakeShared<FAudioToolkitValueControlProvider>();
-		FillMaterialReceiver = MakeShared<FAudioToolkitMeterFillMaterialReceiver>();
-
-		ValueProvider->AddReceiver(FillMaterialReceiver.ToSharedRef());
-	}
-
+	// Manual and provider-driven levels both reach the fill materials through the bar positions.
 	AudioToolkitMeterWidget = SNew(SAudioToolkitMeterWidget)
 		.Settings(Settings)
-		.Value(Value)
-		.ValueProvider(ValueProvider)
-		.OnValueCommitted_UObject(this, &UAudioToolkitMeterWidget::HandleValueCommitted);
+		.Channels(Channels)
+		.OnValueCommitted_UObject(this, &UAudioToolkitMeterWidget::HandleValueCommitted)
+		.OnBarPositionsChanged_UObject(this, &UAudioToolkitMeterWidget::HandleBarPositionsChanged);
 
 	if (EnvelopeProvider.IsValid())
 	{
 		EnvelopeProvider->AddReceiver(AudioToolkitMeterWidget.ToSharedRef());
 	}
 
-	if (PeakReceiver.IsValid())
-	{
-		PeakReceiver->SetMeter(AudioToolkitMeterWidget);
-	}
-
 	return AudioToolkitMeterWidget.ToSharedRef();
 }
 
-void UAudioToolkitMeterWidget::SetValue(float InValue)
+void UAudioToolkitMeterWidget::SetChannels(const TArray<FAudioToolkitMeterChannel>& InChannels)
 {
-	// Clamped so the property always reflects the level the widget can display.
-	Value = FMath::Clamp(InValue, 0.0f, 1.0f);
+	using namespace AudioToolkitMeterWidgetUMGPrivate;
 
-	// A data provider owns the displayed level; the stored Value returns when it detaches.
-	if (AudioToolkitMeterWidget.IsValid() && !DataProvider.IsValid())
+	const bool bNumChannelsChanged = InChannels.Num() != Channels.Num();
+
+	Channels = InChannels;
+
+	// Clamped so the property always reflects the levels and peaks the widget can display.
+	for (FAudioToolkitMeterChannel& Channel : Channels)
 	{
-		AudioToolkitMeterWidget->SetValue(Value);
+		Channel.Value = ClampToDisplayedValue(Channel.Value);
+		Channel.PeakValue = ClampToDisplayedValue(Channel.PeakValue);
+	}
+
+	// Each bar has its own fill material instance, so a new number of bars needs them in place before the bars are made.
+	if (bNumChannelsChanged && AudioToolkitMeterWidget.IsValid())
+	{
+		UpdateWidgetAppearance();
+	}
+
+	// The envelope switches mode first, so the bars show its levels in the new mode, not one frame of the old mode's.
+	MatchEnvelopeToChannels();
+
+	ApplyChannels();
+}
+
+TArray<FAudioToolkitMeterChannel> UAudioToolkitMeterWidget::GetChannels() const
+{
+	return Channels;
+}
+
+void UAudioToolkitMeterWidget::SetValues(const TArray<float>& InValues)
+{
+	using namespace AudioToolkitMeterWidgetUMGPrivate;
+
+	CopyClampedValues(InValues, Channels, [](FAudioToolkitMeterChannel& InChannel) -> float& { return InChannel.Value; });
+
+	// A data provider owns the displayed levels; the stored ones return when it detaches.
+	if (!DataProvider.IsValid() && AudioToolkitMeterWidget.IsValid())
+	{
+		AudioToolkitMeterWidget->SetValues(InValues);
 	}
 }
 
-void UAudioToolkitMeterWidget::SetPeakValue(float InPeakValue)
+void UAudioToolkitMeterWidget::SetPeakValues(const TArray<float>& InPeakValues)
 {
-	// Clamped so the property always reflects the peak the widget can display.
-	PeakValue = FMath::Clamp(InPeakValue, 0.0f, 1.0f);
+	using namespace AudioToolkitMeterWidgetUMGPrivate;
 
-	// A data provider owns the displayed peak; the stored PeakValue returns when it detaches.
-	if (AudioToolkitMeterWidget.IsValid() && !DataProvider.IsValid())
+	CopyClampedValues(InPeakValues, Channels, [](FAudioToolkitMeterChannel& InChannel) -> float& { return InChannel.PeakValue; });
+
+	// A data provider owns the displayed peaks; the stored ones return when it detaches.
+	if (!DataProvider.IsValid() && AudioToolkitMeterWidget.IsValid())
 	{
-		AudioToolkitMeterWidget->SetPeakValue(PeakValue);
+		AudioToolkitMeterWidget->SetPeakValues(InPeakValues);
 	}
 }
 
 void UAudioToolkitMeterWidget::SetClippingValue(float InClippingValue)
 {
+	using namespace AudioToolkitMeterWidgetUMGPrivate;
+
 	// Clamped so the property always reflects the clipping level the widget can display.
-	ClippingValue = FMath::Clamp(InClippingValue, 0.0f, 1.0f);
+	ClippingValue = ClampToDisplayedValue(InClippingValue);
 
 	if (AudioToolkitMeterWidget.IsValid())
 	{

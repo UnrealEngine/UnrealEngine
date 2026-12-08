@@ -32,6 +32,8 @@ namespace UE::Audio::WidgetToolkit::MeterWidgetSettingsDefaults
 	constexpr float CornerRadius = 0.0f;
 	// Bar size; with the default ruler, readout, and background padding around it, the whole meter comes to about 70 x 300.
 	inline const FVector2D DesiredSize = FVector2D(32.0, 262.0);
+	constexpr bool bShowChannelNames = true;
+	constexpr float ChannelSpacing = 4.0f;
 
 	/*
 	 * Behavior
@@ -112,9 +114,22 @@ struct FAudioToolkitMeterWidgetSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Ruler", meta = (ShowOnlyInnerProperties))
 	FAudioToolkitRulerSettings Ruler = FAudioToolkitRulerSettings(true);
 
-	// Desired size of the bar, in slate units; the ruler, readout, and background padding add to it.
+	// Desired size of each channel's bar, in slate units; the ruler, readouts, names, and background padding add to it.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style", AdvancedDisplay)
 	FVector2D DesiredSize = UE::Audio::WidgetToolkit::MeterWidgetSettingsDefaults::DesiredSize;
+
+	// Caption above (Head) or below (Tail) the meter; hidden while empty.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Title", meta = (ShowOnlyInnerProperties))
+	FAudioToolkitValueControlTitleSettings Title;
+
+	// Whether each channel shows its name (its number when it has none), in the readout's font and color. A single
+	// channel without a name shows nothing.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Channels")
+	bool bShowChannelNames = UE::Audio::WidgetToolkit::MeterWidgetSettingsDefaults::bShowChannelNames;
+
+	// Gap between neighboring channels, in slate units.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style|Channels", meta = (ClampMin = "0.0"))
+	float ChannelSpacing = UE::Audio::WidgetToolkit::MeterWidgetSettingsDefaults::ChannelSpacing;
 
 	/*~
 	 * Behavior

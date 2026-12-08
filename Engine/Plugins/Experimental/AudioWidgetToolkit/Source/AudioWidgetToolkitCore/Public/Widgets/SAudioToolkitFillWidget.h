@@ -20,7 +20,7 @@ namespace UE::Audio::WidgetToolkit
 	 * Supports solid, gradient, brush, and injected procedural fills, with optional rounded corners.
 	 * Reports a zero desired size, so it sizes purely from its parent slot.
 	 */
-	class UE_API SAudioToolkitFillWidget : public SLeafWidget
+	class SAudioToolkitFillWidget : public SLeafWidget
 	{
 	public:
 		SLATE_BEGIN_ARGS(SAudioToolkitFillWidget)
@@ -47,65 +47,68 @@ namespace UE::Audio::WidgetToolkit
 		SLATE_END_ARGS()
 
 		// Defined out of line so builds that merge modules into shared DLLs always have them to export: other modules import them, and the implicit versions can be inlined away.
-		SAudioToolkitFillWidget();
-		virtual ~SAudioToolkitFillWidget() override;
+		UE_API SAudioToolkitFillWidget();
+		UE_API virtual ~SAudioToolkitFillWidget() override;
 
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 
 		// Pushes the style fields from a settings struct.
 		// Only overwrites settings that are not bound attributes.
-		void SetSettings(const FAudioToolkitFillWidgetSettings& InSettings);
+		UE_API void SetSettings(const FAudioToolkitFillWidgetSettings& InSettings);
 
 		// Updates the fill from a settings struct.
 		// Only overwrites settings that are not bound attributes.
-		void SetFillPainterSettings(const FAudioToolkitFillPainterSettings& InFillPainterSettings);
+		UE_API void SetFillPainterSettings(const FAudioToolkitFillPainterSettings& InFillPainterSettings);
 
 		// Appends this widget's editable options to a context menu, skipping caller-bound settings. Sections are the caller's responsibility.
 		// The color resets to the last color constructed or pushed through the settings.
-		void AddContextMenuEntries(FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout = {});
+		UE_API void AddContextMenuEntries(FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout = {});
 
 		// Sets the fill color (solid mode).
 		// No-op while the color is caller-bound.
-		void SetColor(const FLinearColor& InColor);
+		UE_API void SetColor(const FLinearColor& InColor);
 
 		// Sets the 0..1 portion of the travel the fill covers.
 		// No-op while the fill amount is caller-bound.
-		void SetFillAmount(const float InFillAmount);
+		UE_API void SetFillAmount(const float InFillAmount);
+
+		// Sets the 0..1 position along the travel the fill starts from, so it spans from there to the fill amount; 0 fills from the travel start.
+		UE_API void SetFillStart(const float InFillStart);
 
 		// Sets the fill orientation.
 		// No-op while the orientation is caller-bound.
-		void SetFillOrientation(const EOrientation InFillOrientation);
+		UE_API void SetFillOrientation(const EOrientation InFillOrientation);
 
 		// Sets the corner radius of the fill's rounded silhouette, in slate units.
 		// No-op while the radius is caller-bound.
-		void SetCornerRadius(const float InCornerRadius);
+		UE_API void SetCornerRadius(const float InCornerRadius);
 
 		// Marks the background as animated (e.g. a material rather than a solid fill/static texture), so the widget repaints continuously.
-		void SetAnimatedFill(const bool bInAnimatedFill);
+		UE_API void SetAnimatedFill(const bool bInAnimatedFill);
 
 		// Injects the procedural fill content, driven on a timer while FillMode is Procedural.
 		// Null disengages it.
-		void SetProceduralFill(const TSharedPtr<IAudioToolkitProceduralFill>& InProceduralFill);
+		UE_API void SetProceduralFill(const TSharedPtr<IAudioToolkitProceduralFill>& InProceduralFill);
 
-		FLinearColor GetColor() const;
-		EAudioWidgetToolkitFillMode GetFillMode() const;
-		bool IsShowingFill() const;
+		UE_API FLinearColor GetColor() const;
+		UE_API EAudioWidgetToolkitFillMode GetFillMode() const;
+		UE_API bool IsShowingFill() const;
 
 		// SWidget interface overrides
-		virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const override;
-		virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
-		virtual bool ComputeVolatility() const override;
+		UE_API virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const override;
+		UE_API virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
+		UE_API virtual bool ComputeVolatility() const override;
 
 	private:
 		// Context-menu handler.
-		void HandleColorChanged(const FLinearColor InNewColor);
+		UE_API void HandleColorChanged(const FLinearColor InNewColor);
 
 		// Procedural fill: the content is owned by the injected implementation; the widget only drives it on a timer.
-		EActiveTimerReturnType UpdateProceduralTexture(const double InCurrentTime, const float InDeltaTime);
-		bool ShouldRunProceduralTimer() const;
-		void UpdateProceduralTimer();
-		void StartProceduralTimer();
-		void StopProceduralTimer();
+		UE_API EActiveTimerReturnType UpdateProceduralTexture(const double InCurrentTime, const float InDeltaTime);
+		UE_API bool ShouldRunProceduralTimer() const;
+		UE_API void UpdateProceduralTimer();
+		UE_API void StartProceduralTimer();
+		UE_API void StopProceduralTimer();
 
 		FAudioToolkitFillWidgetSettingsSlate Settings;
 
@@ -115,6 +118,9 @@ namespace UE::Audio::WidgetToolkit
 		TSharedPtr<IAudioToolkitProceduralFill> ProceduralFill;
 		TSharedPtr<FActiveTimerHandle> ProceduralTimerHandle;
 		mutable FIntPoint CachedPixelSize = FIntPoint::ZeroValue;
+
+		// A runtime position set by code (a range bar's lower bound), so it lives beside the settings rather than in them.
+		float FillStart = 0.0f;
 
 		bool bAnimatedFill = false;
 	};

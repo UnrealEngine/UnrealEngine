@@ -29,6 +29,13 @@ namespace UE::Audio::WidgetToolkit
 		// Procedural arc segments are coarser: each one costs a clip push and a viewport draw element.
 		constexpr float ProceduralArcSegmentAngle = 10.0f * UE_PI / 180.0f;
 
+		// A rectangle of a fill area, in its local space.
+		struct FLocalRect
+		{
+			FVector2f Offset = FVector2f::ZeroVector;
+			FVector2f Size = FVector2f::ZeroVector;
+		};
+
 		// Width of one pixel in local space, used to feather custom-vertex silhouettes.
 		inline float ComputeFeather(const FGeometry& InGeometry)
 		{
@@ -108,6 +115,23 @@ namespace UE::Audio::WidgetToolkit
 				0 /*InInstanceOffset*/,
 				0 /*InNumInstances*/,
 				InDrawEffects);
+		}
+
+		// The part of a fill area from InStart (0..1 along the travel, which starts at the bottom or the left) to the travel's end.
+		inline FLocalRect ComputeTravelSpanFromStart(const FVector2f& InLocalSize, const EOrientation InFillOrientation, const float InStart)
+		{
+			const float Start = FMath::Clamp(InStart, 0.0f, 1.0f);
+
+			if (InFillOrientation == Orient_Vertical)
+			{
+				return FLocalRect{
+					.Offset = FVector2f::ZeroVector,
+					.Size   = FVector2f(InLocalSize.X, InLocalSize.Y * (1.0f - Start)) };
+			}
+
+			return FLocalRect{
+				.Offset = FVector2f(InLocalSize.X * Start, 0.0f),
+				.Size   = FVector2f(InLocalSize.X * (1.0f - Start), InLocalSize.Y) };
 		}
 	}
 }

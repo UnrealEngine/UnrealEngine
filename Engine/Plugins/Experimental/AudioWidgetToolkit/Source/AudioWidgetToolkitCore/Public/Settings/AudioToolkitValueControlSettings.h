@@ -245,6 +245,7 @@ struct FAudioToolkitValueControlBehaviorSettings
 
 	// 0 = continuous. > 0 quantizes the value to a grid anchored at the travel-start value (discrete
 	// control). Also drives the mouse wheel: one grid step per notch when discrete, 1% of travel when continuous.
+	// On a meter only the readout rounds to the grid; the bar follows the level.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Behavior", meta = (ClampMin = "0.0", UIMin = "0.0"))
 	float ValueStepSize = UE::Audio::WidgetToolkit::ValueControlSettingsDefaults::ValueStepSize;
 

@@ -12,11 +12,14 @@ public class AudioWidgetToolkitTests : ModuleRules
 		(
 			new string[]
 			{
+				"AudioWidgetToolkit",
 				"AudioWidgetToolkitCore",
 				"Core",
 				"CoreUObject",
+				"Engine",
 				"SignalProcessing",
 				"SlateCore",
+				"UMG",
 			}
 		);
 

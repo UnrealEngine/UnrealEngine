@@ -610,6 +610,26 @@ namespace UE::Audio::WidgetToolkit
 
 			return InLayerId;
 		}
+
+		int32 PaintFillByMode(FSlateWindowElementList& OutDrawElements, const int32 InLayerId, const FGeometry& InFillAreaGeometry, const FAudioToolkitFillPainterSettingsSlate& InFill, const FAudioToolkitFillPaintParams& InParams, const float InFillAmount)
+		{
+			const FPaintGeometry FillGeometry = ComputeFillGeometry(InFillAreaGeometry, InParams.FillOrientation, InFillAmount);
+
+			if (HasMultiStopGradient(InFill))
+			{
+				return PaintGradientFill(OutDrawElements, InLayerId, InFillAreaGeometry, FillGeometry, InFill, InParams, InFillAmount);
+			}
+			else if (HasPaintableBrush(InFill))
+			{
+				return PaintBrushFill(OutDrawElements, InLayerId, InFillAreaGeometry, FillGeometry, InFill, InParams, InFillAmount);
+			}
+			else if (HasProceduralModeEnabled(InFill, InParams.ProceduralViewport))
+			{
+				return PaintProceduralFill(OutDrawElements, InLayerId, InFillAreaGeometry, FillGeometry, InFill, InParams, InFillAmount);
+			}
+
+			return PaintSolidFill(OutDrawElements, InLayerId, InFillAreaGeometry, FillGeometry, InFill, InParams, InFillAmount);
+		}
 	}
 
 	int32 FillPainter::PaintFill(FSlateWindowElementList& OutDrawElements, const int32 InLayerId, const FGeometry& InFillAreaGeometry, const FAudioToolkitFillPainterSettingsSlate& InFill, const FAudioToolkitFillPaintParams& InParams)
@@ -617,27 +637,26 @@ namespace UE::Audio::WidgetToolkit
 		using namespace AudioToolkitFillPainterPrivate;
 
 		const float FillAmount = FMath::Clamp(InParams.FillAmount, 0.0f, 1.0f);
+		const float FillStart = FMath::Clamp(InParams.FillStart, 0.0f, 1.0f);
 
-		if (!InFill.bShowFill.Get() || FillAmount <= 0.0f)
+		if (!InFill.bShowFill.Get() || FillAmount <= FillStart)
 		{
 			return InLayerId;
 		}
 
-		const FPaintGeometry FillGeometry = ComputeFillGeometry(InFillAreaGeometry, InParams.FillOrientation, FillAmount);
-
-		if (HasMultiStopGradient(InFill))
+		if (FillStart <= 0.0f)
 		{
-			return PaintGradientFill(OutDrawElements, InLayerId, InFillAreaGeometry, FillGeometry, InFill, InParams, FillAmount);
-		}
-		else if (HasPaintableBrush(InFill))
-		{
-			return PaintBrushFill(OutDrawElements, InLayerId, InFillAreaGeometry, FillGeometry, InFill, InParams, FillAmount);
-		}
-		else if (HasProceduralModeEnabled(InFill, InParams.ProceduralViewport))
-		{
-			return PaintProceduralFill(OutDrawElements, InLayerId, InFillAreaGeometry, FillGeometry, InFill, InParams, FillAmount);
+			return PaintFillByMode(OutDrawElements, InLayerId, InFillAreaGeometry, InFill, InParams, FillAmount);
 		}
 
-		return PaintSolidFill(OutDrawElements, InLayerId, InFillAreaGeometry, FillGeometry, InFill, InParams, FillAmount);
+		// Clipped rather than cropped, so every fill mode keeps its gradient and UVs anchored to the full area; the start edge stays square.
+		const FillPainterUtils::FLocalRect StartSpan = FillPainterUtils::ComputeTravelSpanFromStart(InFillAreaGeometry.GetLocalSize(), InParams.FillOrientation, FillStart);
+		OutDrawElements.PushClip(FSlateClippingZone(InFillAreaGeometry.ToPaintGeometry(StartSpan.Size, FSlateLayoutTransform(StartSpan.Offset))));
+
+		const int32 LayerId = PaintFillByMode(OutDrawElements, InLayerId, InFillAreaGeometry, InFill, InParams, FillAmount);
+
+		OutDrawElements.PopClip();
+
+		return LayerId;
 	}
 }
