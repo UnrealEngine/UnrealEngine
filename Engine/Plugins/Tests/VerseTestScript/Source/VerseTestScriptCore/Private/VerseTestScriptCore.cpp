@@ -71,6 +71,7 @@
 #include "uLang/Toolchain/ProgramBuildManager.h"
 #include "uLang/Toolchain/Toolchain.h"
 
+#include "Assets.h" // VerseTestScriptCore.gen.ipp marshals verse::font_face_desc by value
 #include "CoroUtils.h"
 #include "VerseFunctionReport.h"
 #include "VerseNativeCVars.h"
