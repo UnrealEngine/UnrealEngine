@@ -456,11 +456,11 @@ private:
 	[[nodiscard]] UE_API bool DetachFromMusicSource();
 
 	/**
-	 * The clock observing the requested timebase, connected or not. RawAudioRenderTime resolves to
-	 * the AudioRenderTime clock, since the raw stream is read straight off the source rather than
-	 * through a clock.
+	 * The clock observing the requested timebase, connected or not. A timebase without its own clock
+	 * resolves to the AudioRenderTime clock: RawAudioRenderTime, because the raw stream is read
+	 * straight off the source rather than through a clock, and any out-of-range value.
 	 */
-	UE_API UMusicClock* GetMusicClock(ECalibratedMusicTimebase Timebase) const;
+	UE_API UMusicClock& GetMusicClock(ECalibratedMusicTimebase Timebase) const;
 
 	// ---- Music source event forwarding ----
 	// The clocks' delegates are dynamic, so forwarding needs UFUNCTION handlers. Bar/beat/section

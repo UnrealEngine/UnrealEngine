@@ -309,12 +309,9 @@ bool UMusicClockComponent::ConnectToMusicSource(const TInstancedStruct<FMusicClo
 	// of the frame.
 	for (const MusicClockComponent::FClockedTimebase& Clocked : MusicClockComponent::ClockedTimebases)
 	{
-		if (UMusicClock* Clock = GetMusicClock(Clocked.Timebase))
-		{
-			// Offsets are measured from the timebase the source's stream is already in, so they have to
-			// be taken against what the source actually emits.
-			Clock->SetSource(MusicSource, MusicClockComponent::CalibrationOffsetMs(Clocked.Timebase, Settings->SourceStreamTimebase));
-		}
+		// Offsets are measured from the timebase the source's stream is already in, so they have to
+		// be taken against what the source actually emits.
+		GetMusicClock(Clocked.Timebase).SetSource(MusicSource, MusicClockComponent::CalibrationOffsetMs(Clocked.Timebase, Settings->SourceStreamTimebase));
 	}
 
 	BindMusicSourceEvents();
@@ -337,28 +334,19 @@ void UMusicClockComponent::BindMusicSourceEvents()
 		MetasoundSource->OnDisconnected.AddWeakLambda(this, [this]() { MusicClockDisconnectedEvent.Broadcast(); });
 	}
 
-	if (UMusicClock* EventClock = GetMusicClock(TimebaseForBarAndBeatEvents))
-	{
-		EventClock->BeatEvent.AddDynamic(this, &UMusicClockComponent::HandleClockBeat);
-		EventClock->BarEvent.AddDynamic(this, &UMusicClockComponent::HandleClockBar);
-		EventClock->SectionEvent.AddDynamic(this, &UMusicClockComponent::HandleClockSection);
-	}
+	UMusicClock& EventClock = GetMusicClock(TimebaseForBarAndBeatEvents);
+	EventClock.BeatEvent.AddDynamic(this, &UMusicClockComponent::HandleClockBeat);
+	EventClock.BarEvent.AddDynamic(this, &UMusicClockComponent::HandleClockBar);
+	EventClock.SectionEvent.AddDynamic(this, &UMusicClockComponent::HandleClockSection);
 
-	if (UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime))
-	{
-		Clock->MusicTimeDiscontinuityEvent.AddDynamic(this, &UMusicClockComponent::HandleAudioRenderDiscontinuity);
-		// Every clock takes its play state from the same source, so one binding covers them all.
-		// This is the clock GetState reads.
-		Clock->PlayStateEvent.AddDynamic(this, &UMusicClockComponent::HandleClockPlayState);
-	}
-	if (UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::ExperiencedTime))
-	{
-		Clock->MusicTimeDiscontinuityEvent.AddDynamic(this, &UMusicClockComponent::HandleExperiencedDiscontinuity);
-	}
-	if (UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::VideoRenderTime))
-	{
-		Clock->MusicTimeDiscontinuityEvent.AddDynamic(this, &UMusicClockComponent::HandleVideoRenderDiscontinuity);
-	}
+	UMusicClock& AudioRenderClock = GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime);
+	AudioRenderClock.MusicTimeDiscontinuityEvent.AddDynamic(this, &UMusicClockComponent::HandleAudioRenderDiscontinuity);
+	// Every clock takes its play state from the same source, so one binding covers them all.
+	// This is the clock GetState reads.
+	AudioRenderClock.PlayStateEvent.AddDynamic(this, &UMusicClockComponent::HandleClockPlayState);
+
+	GetMusicClock(ECalibratedMusicTimebase::ExperiencedTime).MusicTimeDiscontinuityEvent.AddDynamic(this, &UMusicClockComponent::HandleExperiencedDiscontinuity);
+	GetMusicClock(ECalibratedMusicTimebase::VideoRenderTime).MusicTimeDiscontinuityEvent.AddDynamic(this, &UMusicClockComponent::HandleVideoRenderDiscontinuity);
 }
 
 void UMusicClockComponent::HandleClockBeat(const FMidiSongPos& SongPos)
@@ -439,17 +427,18 @@ bool UMusicClockComponent::DetachFromMusicSource()
 	return !bWasStopped;
 }
 
-UMusicClock* UMusicClockComponent::GetMusicClock(ECalibratedMusicTimebase Timebase) const
+UMusicClock& UMusicClockComponent::GetMusicClock(ECalibratedMusicTimebase Timebase) const
 {
 	// Nothing observes the raw stream through a clock, so deltas and discontinuities asked for on the
 	// raw timebase come from the audio render clock. Positions do not: see TryGetSongPos.
-	if (Timebase == ECalibratedMusicTimebase::RawAudioRenderTime)
+	int32 Index = static_cast<int32>(Timebase);
+	if (!Clocks.IsValidIndex(Index) || !Clocks[Index])
 	{
-		Timebase = ECalibratedMusicTimebase::AudioRenderTime;
+		Index = static_cast<int32>(ECalibratedMusicTimebase::AudioRenderTime);
 	}
 
-	const int32 Index = static_cast<int32>(Timebase);
-	return Clocks.IsValidIndex(Index) ? Clocks[Index].Get() : nullptr;
+	check(Clocks.IsValidIndex(Index) && Clocks[Index]);
+	return *Clocks[Index];
 }
 
 // Deprecated.
@@ -621,20 +610,17 @@ EMusicClockState UMusicClockComponent::GetState() const
 {
 	// Note this reports Stopped, not Running, while a MetaSound source is still attaching its
 	// generator: UMusicClock derives state from the source, which reports Preparing until then.
-	const UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime);
-	return Clock ? Clock->GetState() : EMusicClockState::Stopped;
+	return GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime).GetState();
 }
 
 float UMusicClockComponent::GetDeltaBar(ECalibratedMusicTimebase Timebase) const
 {
-	const UMusicClock* Clock = GetMusicClock(Timebase);
-	return Clock ? Clock->GetDeltaBar() : 0.0f;
+	return GetMusicClock(Timebase).GetDeltaBar();
 }
 
 float UMusicClockComponent::GetDeltaBeat(ECalibratedMusicTimebase Timebase) const
 {
-	const UMusicClock* Clock = GetMusicClock(Timebase);
-	return Clock ? Clock->GetDeltaBeat() : 0.0f;
+	return GetMusicClock(Timebase).GetDeltaBeat();
 }
 
 const TArray<FSongSection>& UMusicClockComponent::GetSongSections() const
@@ -740,14 +726,12 @@ float UMusicClockComponent::GetSongRemainingMs(ECalibratedMusicTimebase Timebase
 
 bool UMusicClockComponent::SeekedThisFrame(ECalibratedMusicTimebase Timebase) const
 {
-	const UMusicClock* Clock = GetMusicClock(Timebase);
-	return Clock ? Clock->SeekedThisFrame() : false;
+	return GetMusicClock(Timebase).SeekedThisFrame();
 }
 
 bool UMusicClockComponent::LoopedThisFrame(ECalibratedMusicTimebase Timebase) const
 {
-	const UMusicClock* Clock = GetMusicClock(Timebase);
-	return Clock ? Clock->LoopedThisFrame() : false;
+	return GetMusicClock(Timebase).LoopedThisFrame();
 }
 
 TOptional<FVector> UMusicClockComponent::TryGetAudioSourceLocation() const
@@ -792,8 +776,7 @@ FMusicSubdivisionTriggerHandle UMusicClockComponent::BP_AddSubdivisionTrigger(co
 FMusicSubdivisionTriggerHandle UMusicClockComponent::AddSubdivisionTrigger(const FMusicTimeInterval& Interval, ECalibratedMusicTimebase Timebase, bool bRepeating, FOnMusicTriggerNative Delegate)
 {
 	// The clock owns the trigger, so the timebase picks the clock.
-	UMusicClock* Clock = GetMusicClock(Timebase);
-	return Clock ? Clock->AddSubdivisionTrigger(Interval, bRepeating, MoveTemp(Delegate)) : FMusicSubdivisionTriggerHandle();
+	return GetMusicClock(Timebase).AddSubdivisionTrigger(Interval, bRepeating, MoveTemp(Delegate));
 }
 
 void UMusicClockComponent::RemoveSubdivisionTrigger(const FMusicSubdivisionTriggerHandle& Handle)
@@ -830,8 +813,7 @@ FMusicTimestampTriggerHandle UMusicClockComponent::AddTimestampTrigger(
 	bool bRepeating,
 	FOnMusicTriggerNative Delegate)
 {
-	UMusicClock* Clock = GetMusicClock(Timebase);
-	return Clock ? Clock->AddTimestampTrigger(Timestamp, Quantization, bTriggerDuringSeek, bRepeating, MoveTemp(Delegate)) : FMusicTimestampTriggerHandle();
+	return GetMusicClock(Timebase).AddTimestampTrigger(Timestamp, Quantization, bTriggerDuringSeek, bRepeating, MoveTemp(Delegate));
 }
 
 void UMusicClockComponent::RemoveTimestampTrigger(const FMusicTimestampTriggerHandle& Handle)
@@ -900,16 +882,12 @@ const TOptional<FMidiSongPos>& UMusicClockComponent::TryGetSongPos(ECalibratedMu
 		return MusicSource ? MusicSource->TryGetCurrentRawSongPos() : NoPosition;
 	}
 
-	const UMusicClock* Clock = GetMusicClock(Timebase);
-	return Clock ? Clock->TryGetCurrentSongPos() : NoPosition;
+	return GetMusicClock(Timebase).TryGetCurrentSongPos();
 }
 
 const TOptional<FMidiSongPos>& UMusicClockComponent::TryGetPreviousSongPos(ECalibratedMusicTimebase Timebase) const
 {
-	using namespace MusicClockComponentPrivate;
-
-	const UMusicClock* Clock = GetMusicClock(Timebase);
-	return Clock ? Clock->TryGetPreviousSongPos() : NoPosition;
+	return GetMusicClock(Timebase).TryGetPreviousSongPos();
 }
 
 float UMusicClockComponent::GetPositionSeconds() const
