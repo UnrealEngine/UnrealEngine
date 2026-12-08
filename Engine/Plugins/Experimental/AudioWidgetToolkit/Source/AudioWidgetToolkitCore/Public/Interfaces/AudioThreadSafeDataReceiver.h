@@ -28,13 +28,18 @@ namespace UE::Audio::WidgetToolkit
 	{
 	public:
 		// Read the latest data stored in the Inbox by a deferred provider.
-		void ReadLatestFromInbox()
+		// Returns whether new data was read and applied; a queued inbox holds more until this returns false.
+		bool ReadLatestFromInbox()
 		{
 			DataType Data;
-			if (Inbox.ReadLatestData(Data))
+			if (!Inbox.ReadLatestData(Data))
 			{
-				this->SetData(Data);
+				return false;
 			}
+
+			this->SetData(Data);
+
+			return true;
 		}
 
 		// Provider-facing. At most one deferred provider may write to this.
