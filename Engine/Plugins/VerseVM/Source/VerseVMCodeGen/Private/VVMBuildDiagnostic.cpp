@@ -85,7 +85,7 @@ FString FDiagnosticInfo::ToString() const
 		*Message);
 }
 
-FDiagnosticLocus FDiagnosticLocus::Make(const uLang::CAstNode* AstNode)
+FDiagnosticLocus MakeDiagnosticLocus(const uLang::CAstNode* AstNode)
 {
 	uLang::SGlitchLocus Locus(AstNode);
 
@@ -95,20 +95,6 @@ FDiagnosticLocus FDiagnosticLocus::Make(const uLang::CAstNode* AstNode)
 		.FilePath = FULangConversionUtils::ULangStrToFString(Locus._SnippetPath),
 		.RowSpan = FIntPoint(Locus._Range.BeginRow() + 1, Locus._Range.EndRow() + 1),
 		.ColSpan = FIntPoint(Locus._Range.BeginColumn() + 1, Locus._Range.EndColumn() + 1)};
-}
-
-FString FDiagnosticLocus::ToString() const
-{
-	if (FilePath.IsEmpty())
-	{
-		return "Unknown source location.";
-	}
-	return FString::Printf(TEXT("%s(%d,%d,%d,%d)"),
-		*FilePath,
-		RowSpan.X,
-		ColSpan.X,
-		RowSpan.Y,
-		ColSpan.Y);
 }
 
 FString FDiagnostic::ToString() const

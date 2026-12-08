@@ -44,6 +44,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMDiagnostic.h"
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/Inline/VVMContextImplInline.h"
 #endif
@@ -426,19 +427,35 @@ void PrintScriptCallStackImpl()
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	if (Verse::FContext Context = Verse::FContext::GetIfRunning())
 	{
-		ScriptStack << TEXT("\n\nVerse VM Call Stack:\n");
+		ScriptStack << TEXT("\n\nVerse Stack:\n");
 
-		Context.WalkCallstack([&ScriptStack](Verse::VValue Callee, Verse::FOp* PC, Verse::VFrame* Frame) {
+		Context.WalkCallstack([&ScriptStack](Verse::VValue Callee, Verse::FOp* PC, Verse::VFrame*) {
+			Verse::VUniqueString* Name = nullptr;
+			Verse::VUniqueString* FilePath = nullptr;
+			const Verse::FLocation* Location = nullptr;
 			if (Verse::VProcedure* Procedure = Callee.DynamicCast<Verse::VProcedure>())
 			{
-				Frame->GetStackDescription(ScriptStack, PC);
+				Name = Procedure->Name.Get();
+				FilePath = Procedure->FilePath.Get();
+				Location = Procedure->GetLocation(*PC);
 			}
 			else if (Verse::VNativeProcedure* NativeProcedure = Callee.DynamicCast<Verse::VNativeProcedure>())
 			{
-				if (NativeProcedure->Name && !NativeProcedure->Name->AsStringView().IsEmpty())
+				Name = NativeProcedure->Name.Get();
+			}
+			if (Name && Name->Num() > 0)
+			{
+				ScriptStack << Name->AsStringView();
+				if (FilePath && FilePath->Num() > 0)
 				{
-					ScriptStack << TEXT("\t[native] ") << NativeProcedure->Name->AsStringView() << TEXT("\n");
+					ScriptStack << " (" << FilePath->AsStringView();
+					if (Location)
+					{
+						ScriptStack << ":" << Location->Line;
+					}
+					ScriptStack << ")";
 				}
+				ScriptStack << "\n";
 			}
 			return false;
 		});

@@ -35,6 +35,7 @@
 #include "VerseProfilingLibrary.h" // for event delegates
 #include "VerseRuntimeType.h"
 #include "VerseStm.h"
+#include "VerseVM/VVMDiagnostic.h"
 #include "VerseVM/VVMExecutionBlock.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMNativeFunction.h"
@@ -10085,91 +10086,52 @@ void DebugPrint(const verse::string& String)
     AutoRTFM::Open([&String] { AlwaysLog("%s", *String); });
 }
 
-bool TestPrintScriptCallstack()
+AUTORTFM_OPEN bool TestPrintScriptCallstackOpen()
 {
-    bool bTestSucceeds = true;
+    bool bIsValid = true;
 
 #if UE_ENABLE_PRINT_SCRIPT_CALLSTACK
     // Only run the test if PrintScriptCallstack is enabled.
-    AutoRTFM::Open([&] {
-        FCaptureWarningContext WarningContext;
+    FCaptureWarningContext WarningContext;
 
-        ::PrintScriptCallstack();
+    ::PrintScriptCallstack();
 
-        // clang-format off
-
-#if WITH_VERSE_VM
-        /*
-        Verse VM Call Stack:
-            [native] (/Verse.org/Tests/VerseTestScriptCmd:)TestPrintScriptCallstack
-            PrintScriptCallstack.versetest (/Verse.org/VerseTests:)RunScriptCallstackTest:9
-            PrintScriptCallstack.versetest (/Verse.org/VerseTests/__TestScript:)assert0:12
-        */
-        // The source positions change slightly when --qualify-identifiers is used, so we don't assert on them here.
-        bTestSucceeds = WarningContext.HasWarningSubstring(TEXT("Verse VM Call Stack:")) &&
-            WarningContext.HasWarningSubstring(TEXT("[native] (/Verse.org/Tests/VerseTestScriptCmd:)TestPrintScriptCallstack")) &&
-            WarningContext.HasWarningSubstring(TEXT("PrintScriptCallstack.versetest (/Verse.org/VerseTests:)RunScriptCallstackTest")) &&
-            WarningContext.HasWarningSubstring(TEXT("PrintScriptCallstack.versetest (/Verse.org/VerseTests/__TestScript:)assert0"));
-#elif DO_BLUEPRINT_GUARD
-        /*
-        Script Stack (2 frames) :
-        /SolIdeDataSources/_Verse._Root._L_2fVerse_2eorg_2fVerseTests_N_RRunScriptCallstackTest
-        /SolIdeDataSources/_Verse.__TestScript._L_2fVerse_2eorg_2fVerseTests_2f____TestScript_N_Rassert0
-        */
-        bTestSucceeds = WarningContext.HasWarningSubstring(TEXT("Script Stack")) &&
-                        WarningContext.HasWarningSubstring(TEXT("_L_2fVerse_2eorg_2fVerseTests_N_RRunScriptCallstackTest"));
-#else
-        static_assert(!"UE_ENABLE_PRINT_SCRIPT_CALLSTACK should imply at least one of WITH_VERSE_VM or DO_BLUEPRINT_GUARD.");
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+    // The source positions change slightly when --qualify-identifiers is used, so we don't assert on them here.
+    bIsValid &= WarningContext.HasWarningSubstring(TEXT("Verse Stack:"));
+    bIsValid &=
+        WarningContext.HasWarningSubstring(TEXT("(/Verse.org/Tests/VerseTestScriptCmd:)TestPrintScriptCallstack"));
+    bIsValid &= WarningContext.HasWarningSubstring(TEXT("(/Verse.org/VerseTests:)RunScriptCallstackTest"));
+    bIsValid &= WarningContext.HasWarningSubstring(TEXT("(/Verse.org/VerseTests/__TestScript:)assert0"));
+#endif
+#if WITH_VERSE_BPVM
+    static_assert(DO_BLUEPRINT_GUARD,
+                  "UE_ENABLE_PRINT_SCRIPT_CALLSTACK should imply at least one of WITH_VERSE_VM or DO_BLUEPRINT_GUARD.");
+    bIsValid &= WarningContext.HasWarningSubstring(TEXT("Script Stack"));
+    bIsValid &= WarningContext.HasWarningSubstring(TEXT("_L_2fVerse_2eorg_2fVerseTests_N_RRunScriptCallstackTest"));
 #endif // DO_BLUEPRINT_GUARD
-
-        // clang-format on
-    });
 #endif // !UE_ENABLE_PRINT_SCRIPT_CALLSTACK
 
-    return bTestSucceeds;
+    return bIsValid;
 }
+
+bool TestPrintScriptCallstack() { return TestPrintScriptCallstackOpen(); }
 
 TOptional<EVerseTrue> TestRuntimeErrorHasValidCallstack()
 {
     const FString& ErrorText = GState.LastRuntimeErrorText;
 
-    // clang-format off
+    bool bIsValid = ErrorText.Contains(TEXT("ErrorRequested: A runtime error was explicitly raised from user code. "
+                                            "(User Message: 'Runtime error for callstack test')"));
 
-    /*
-    ---------- Verse VM ----------
-
-    ErrorRequested: A runtime error was explicitly raised from user code. (User Message: 'Runtime error for callstack test')
-
-    Callstack follows:
-	    [native] (/Verse.org/Verse:)Err(:[]char)
-	    RuntimeErrorCallstack.versetest (/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest:7
-	    RuntimeErrorCallstack.versetest (/Verse.org/VerseTests/__TestScript:)assert0:10
-
-    ---------- BPVM ----------
-
-    ErrorRequested: A runtime error was explicitly raised from user code. (User Message: 'Runtime error for callstack test')
-
-    Truncated callstack follows:
-	    (/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest	(Source: RuntimeErrorCallstack.versetest(7,8,8,9))
-	    _TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)	(Source: Unknown(0,0,0,0))
-    */
-
-    bool bIsValid = ErrorText.Contains(TEXT("ErrorRequested: A runtime error was explicitly raised from user code. (User Message: 'Runtime error for callstack test')"));
-
-#if WITH_VERSE_VM
-    bIsValid &= ErrorText.Contains(TEXT("\nCallstack follows:\n"));
-    bIsValid &= ErrorText.Contains(TEXT("[native] (/Verse.org/Verse:)Err(:[]char)"));
-    bIsValid &= ErrorText.Contains(TEXT("RuntimeErrorCallstack.versetest (/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest:7"));
-    bIsValid &= ErrorText.Contains(TEXT("RuntimeErrorCallstack.versetest (/Verse.org/VerseTests/__TestScript:)assert0:10"));
-#else
+    // The source positions change slightly based on VM and --qualify-identifiers, so we don't assert on them here.
     bIsValid &= ErrorText.Contains(TEXT("Truncated callstack follows:"));
-
-    // The source positions change slightly when --qualify-identifiers is used, so we don't assert on them here.
-    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest\t(Source: RuntimeErrorCallstack.versetest("));
-    bIsValid &= ErrorText.Contains(TEXT("_TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)\t(Source: Unknown(0,0,0,0))"));
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/Verse:)Err(:[]char)\t(Source: Unknown source location.)"));
 #endif
-
-    // clang-format on
+    bIsValid &= ErrorText.Contains(
+        TEXT("(/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest\t(Source: RuntimeErrorCallstack.versetest("));
+    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests/__TestScript:)assert0\t("));
 
     return bIsValid ? TOptional{EVerseTrue::Value} : NullOpt;
 }
@@ -10178,47 +10140,24 @@ TOptional<EVerseTrue> TestComputationLimitHasValidCallstack()
 {
     const FString& ErrorText = GState.LastRuntimeErrorText;
 
-    // clang-format off
-
-    /*
-    ---------- Verse VM ----------
-
-    ErrRuntime_ComputationLimitExceeded: The runtime terminated prematurely because Verse code took too long to execute within a single server tick. Try offloading heavy computation to async contexts. (...)
-
-    Callstack follows:
-	    ComputationLimit.versetest (/Verse.org/VerseTests:)SpinForCallstackTest:11
-	    ComputationLimit.versetest (/Verse.org/VerseTests:)HangForCallstackTest:15
-	    ComputationLimit.versetest (/Verse.org/VerseTests/__TestScript:)assert0:19
-
-    ---------- BPVM ----------
-
-    ErrRuntime_InfiniteLoop: The runtime terminated prematurely because Verse code was running in an infinite loop. (Runaway loop detected ...)
-
-    Truncated callstack follows:
-	    (/Verse.org/VerseTests:)SpinForCallstackTest	(Source: ComputationLimit.versetest(11,5,12,6))
-	    (/Verse.org/VerseTests:)HangForCallstackTest	(Source: ComputationLimit.versetest(16,25,17,26))
-	    _TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)	(Source: Unknown(0,0,0,0))
-    */
-
-#if WITH_VERSE_VM
-    bool bIsValid = ErrorText.Contains(TEXT("\nCallstack follows:\n"));
-    bIsValid &= ErrorText.Contains(TEXT("ErrRuntime_ComputationLimitExceeded: The runtime terminated prematurely because Verse code took too long to execute within a single server tick."));
-
-    // The leaf frame's line is wherever the watchdog happened to interrupt the loop, so only its function is checked.
-    bIsValid &= ErrorText.Contains(TEXT("ComputationLimit.versetest (/Verse.org/VerseTests:)SpinForCallstackTest:"));
-    bIsValid &= ErrorText.Contains(TEXT("ComputationLimit.versetest (/Verse.org/VerseTests:)HangForCallstackTest:15"));
-    bIsValid &= ErrorText.Contains(TEXT("ComputationLimit.versetest (/Verse.org/VerseTests/__TestScript:)assert0:19"));
-#else
-    bool bIsValid = ErrorText.Contains(TEXT("Truncated callstack follows:"));
-    bIsValid &= ErrorText.Contains(TEXT("ErrRuntime_InfiniteLoop: The runtime terminated prematurely because Verse code was running in an infinite loop."));
-
-    // The source positions change slightly when --qualify-identifiers is used, so we don't assert on them here.
-    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)SpinForCallstackTest\t(Source: ComputationLimit.versetest("));
-    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)HangForCallstackTest\t(Source: ComputationLimit.versetest("));
-    bIsValid &= ErrorText.Contains(TEXT("_TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)\t(Source: Unknown(0,0,0,0))"));
+    bool bIsValid = true;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+    bIsValid &= ErrorText.Contains(TEXT("ErrRuntime_ComputationLimitExceeded: The runtime terminated prematurely "
+                                        "because Verse code took too long to execute within a single server tick."));
+#endif
+#if WITH_VERSE_BPVM
+    bIsValid &= ErrorText.Contains(TEXT("ErrRuntime_InfiniteLoop: The runtime terminated prematurely because Verse "
+                                        "code was running in an infinite loop."));
 #endif
 
-    // clang-format on
+    // The leaf frame's line is wherever the watchdog happened to interrupt the loop, so only its function is checked.
+    // The source positions change slightly based on VM and --qualify-identifiers, so we don't assert on them here.
+    bIsValid &= ErrorText.Contains(TEXT("Truncated callstack follows:"));
+    bIsValid &=
+        ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)SpinForCallstackTest\t(Source: ComputationLimit.versetest("));
+    bIsValid &=
+        ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)HangForCallstackTest\t(Source: ComputationLimit.versetest("));
+    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests/__TestScript:)assert0\t("));
 
     return bIsValid ? TOptional{EVerseTrue::Value} : NullOpt;
 }
@@ -10246,7 +10185,7 @@ FVerseResult NextTick(TVerseCall<void> Call)
 TArray<verse::string> DebugStackTrace()
 {
     TArray<FSolMethodDiagnosticLocus> Diagnostics;
-    ISolarisModule::Get().GetDebugCallstack(Diagnostics, ::Verse::EDebugCallstackOptions::Default);
+    ::Verse::GetCallstack(Diagnostics, ::Verse::ECallstackOptions::Default);
     int32 FrameIndex = 0;
 
 #if WITH_VERSE_VM

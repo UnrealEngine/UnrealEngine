@@ -1000,7 +1000,7 @@ FSolarisDebugDatabase::ETracepointId FSolarisDebugDatabase::AddTracepoint(ESnipp
 	return MakeTracepointId(FunctionId, TracepointIndex);
 }
 
-bool FSolarisDebugDatabase::GetDebugCallstack(const FFrame* Frame, FSolarisMapPathToClient&& MapPathToClient, Verse::EDebugCallstackOptions Options, FSolarisAddDiagnosticEntry&& AddDiagnosticEntry)
+bool FSolarisDebugDatabase::GetDebugCallstack(const FFrame* Frame, FSolarisMapPathToClient&& MapPathToClient, Verse::ECallstackOptions Options, Verse::FAddDiagnosticEntry&& AddDiagnosticEntry)
 {
 	SCOPE_CYCLE_COUNTER(STAT_VerseDiagnosticCallstackGenerationTime);
 
@@ -1015,7 +1015,7 @@ bool FSolarisDebugDatabase::GetDebugCallstack(const FFrame* Frame, FSolarisMapPa
 	int Depth = 0;
 	for (const FSolarisStackFrame& SolarisFrame : Snapshot.StackFrames)
 	{
-		if (EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::TruncateStack) && Depth >= Verse::CVarTruncatedCallstackMaxDepth.GetValueOnAnyThread())
+		if (EnumHasAnyFlags(Options, Verse::ECallstackOptions::TruncateStack) && Depth >= Verse::CVarTruncatedCallstackMaxDepth.GetValueOnAnyThread())
 		{
 			break;
 		}
@@ -1038,7 +1038,7 @@ bool FSolarisDebugDatabase::GetDebugCallstack(const FFrame* Frame, FSolarisMapPa
 			const uLang::CUTF8String& SnippetPath = GetSnippetPath(Tracepoint->SnippetId);
 			FName VersePackageName = GetVersePackageName(Tracepoint->SnippetId);
 			uLang::CUTF8String ClientPath;
-			if (EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::UseRelativeSourcePaths))
+			if (EnumHasAnyFlags(Options, Verse::ECallstackOptions::UseRelativeSourcePaths))
 			{
 				ClientPath = SnippetPath;
 			}
@@ -1057,24 +1057,26 @@ bool FSolarisDebugDatabase::GetDebugCallstack(const FFrame* Frame, FSolarisMapPa
 		else
 		{
 			DiagnosticEntry.Location.FilePath = TEXT("Unknown");
-			TStringBuilder<128> FunctionNameBuilder;
-			if (SolarisFrame.Scope)
+			if (FoundFunction)
 			{
-				FunctionNameBuilder.Appendf(TEXT("%s (Unknown source)"), *SolarisFrame.Scope->GetFullGroupName(false));
+				DiagnosticEntry.FunctionName = FULangConversionUtils::ULangStrToFString(FoundFunction.Name);
+			}
+			else if (SolarisFrame.Scope)
+			{
+				DiagnosticEntry.FunctionName = SolarisFrame.Scope->GetFullGroupName(false);
 			}
 			else
 			{
-				FunctionNameBuilder.Append(TEXT("Unknown"));
+				DiagnosticEntry.FunctionName = TEXT("Unknown");
 			}
-			DiagnosticEntry.FunctionName = FunctionNameBuilder;
 		}
 
-		ESolarisAddDiagnosticResult PushResult = AddDiagnosticEntry(MoveTemp(DiagnosticEntry));
-		if (PushResult == ESolarisAddDiagnosticResult::Terminate)
+		Verse::EAddDiagnosticResult PushResult = AddDiagnosticEntry(MoveTemp(DiagnosticEntry));
+		if (PushResult == Verse::EAddDiagnosticResult::Terminate)
 		{
 			break;
 		}
-		else if (PushResult == ESolarisAddDiagnosticResult::Continue)
+		else if (PushResult == Verse::EAddDiagnosticResult::Continue)
 		{
 			++Depth;
 		}

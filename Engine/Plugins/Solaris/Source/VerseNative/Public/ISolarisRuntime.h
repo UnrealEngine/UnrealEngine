@@ -20,7 +20,6 @@ class UClass;
 class UVerseClass;
 class UVerseDebugData;
 class UVerseDigest;
-struct FSolMethodDiagnosticLocus;
 struct FSoftObjectPath;
 
 namespace UE::VersePackage

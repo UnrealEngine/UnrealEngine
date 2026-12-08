@@ -112,17 +112,12 @@ void Verse::Debugger::BroadcastDetached()
 namespace Verse
 {
 
-static bool IsFalse(VValue Arg)
-{
-	return Arg.IsCell() && &Arg.AsCell() == &GlobalFalse();
-}
-
 void Debugger::ForEachStackFrame(
 	FRunningContext Context,
 	FAccessContext Target,
 	TFunctionRef<void(const FLocation*, FFrame)> Callback)
 {
-	TWriteBarrier<VUniqueString> SelfName{Context, VUniqueString::New(Context, "Self")};
+	VUniqueString& SelfName = VUniqueString::New(Context, "Self");
 	Target.WalkCallstack([Context, Callback, &SelfName](VValue Callee, FOp* CurrentOp, VFrame* Frame) {
 		if (VProcedure* Procedure = Callee.DynamicCast<VProcedure>())
 		{
@@ -137,14 +132,14 @@ void Debugger::ForEachStackFrame(
 				SelfValue.IsUninitialized(),
 				"`Self` should have been bound by now for methods, and set to `GlobalFalse()` for functions. "
 				"This indicates either a codegen issue, or a failure in `CallWithSelf`!");
-			if (IsFalse(SelfValue))
+			if (SelfValue == GlobalFalse())
 			{
 				Registers.Reserve(Procedure->NumRegisterNames);
 			}
 			else
 			{
 				Registers.Reserve(Procedure->NumRegisterNames + 1);
-				Registers.Emplace(SelfName, Frame->GetRegisters()[FRegisterIndex::SELF].Get(Context));
+				Registers.Emplace(TWriteBarrier(Context, SelfName), SelfValue);
 			}
 
 			uint32 BytecodeOffset = Procedure->BytecodeOffset(*CurrentOp);

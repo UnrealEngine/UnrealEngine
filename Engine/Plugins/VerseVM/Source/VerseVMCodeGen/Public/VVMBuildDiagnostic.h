@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Logging/LogVerbosity.h"
 #include "ULangUEUtils.h"
+#include "VerseVM/VVMDiagnostic.h"
 #include "uLang/Diagnostics/Diagnostics.h"
 
 namespace uLang
@@ -80,25 +81,7 @@ struct AUTORTFM_ENABLE FDiagnosticInfo
 	VERSEVMCODEGEN_API FString ToString() const;
 };
 
-/**
- * The position of a diagnostic, as intended to be shown to an end user.
- * The row and column values are one-indexed, since traditional editors show line and column values starting from one.
- * (Internally, other locus classes generally use zero-indexed row and columns.)
- */
-struct AUTORTFM_ENABLE FDiagnosticLocus
-{
-	AUTORTFM_DISABLE VERSEVMCODEGEN_API static FDiagnosticLocus Make(const uLang::CAstNode* AstNode);
-
-	FString FilePath;
-	FIntPoint RowSpan = FIntPoint::ZeroValue;
-	FIntPoint ColSpan = FIntPoint::ZeroValue;
-	FString OptionalAssetLocus;
-
-	bool operator==(const FDiagnosticLocus& Other) const { return FilePath == Other.FilePath && RowSpan == Other.RowSpan && ColSpan == Other.ColSpan; }
-	bool operator!=(const FDiagnosticLocus& Other) const { return !(*this == Other); }
-
-	VERSEVMCODEGEN_API FString ToString() const;
-};
+AUTORTFM_DISABLE VERSEVMCODEGEN_API FDiagnosticLocus MakeDiagnosticLocus(const uLang::CAstNode* AstNode);
 
 struct AUTORTFM_ENABLE FDiagnostic
 {

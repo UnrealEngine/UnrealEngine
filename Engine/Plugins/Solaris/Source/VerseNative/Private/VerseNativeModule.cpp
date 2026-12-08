@@ -141,7 +141,7 @@ class FVerseNativeModule : public IVerseNativeModule
 	FDelegateHandle BlueprintExceptionDelegateHandle;
 
 #if !WITH_VERSE_VM
-	void OnUnwindRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText);
+	void OnUnwindRuntimeError();
 	FDelegateHandle OnUnwindRuntimeErrorHandle;
 #endif
 };
@@ -804,7 +804,7 @@ void FVerseNativeModule::HandleBlueprintException(const UObject* Object, const s
 #endif
 
 #if !WITH_VERSE_VM
-void FVerseNativeModule::OnUnwindRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText)
+void FVerseNativeModule::OnUnwindRuntimeError()
 {
 	Verse::Stm::StmRollbackAll();
 }

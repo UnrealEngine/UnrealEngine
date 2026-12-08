@@ -68,23 +68,20 @@ UE_API FString AsFormattedString(const ERuntimeDiagnostic& Diagnostic, const FTe
 UE_API void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText);
 } // namespace Verse
 
-DECLARE_MULTICAST_DELEGATE_TwoParams(FVerseUnwindRuntimeErrorHandler, const Verse::ERuntimeDiagnostic, const FText&);
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FVerseRuntimeReportHandler, const Verse::ERuntimeDiagnostic, const FText&, const FString& /* RuntimeErrorText */);
-
-// Given a diagnostic, message, and callstack, returns fully-formatted runtime error text (diagnostic + message + callstack).
-// When `Callstack` is non-empty, the VM has already rendered a callstack and the provider should use it verbatim;
-// when it's empty, the provider should attempt to generate its own callstack.
-using FVerseRuntimeErrorTextProvider = TDelegate<FString(Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText, const FString& Callstack), FTransactionallySafeDelegateUserPolicy>;
+#if WITH_VERSE_BPVM
+DECLARE_MULTICAST_DELEGATE(FVerseUnwindRuntimeErrorHandler);
+#endif
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FVerseRuntimeReportHandler, const Verse::ERuntimeDiagnostic, const FText&, const FString&);
 
 class FVerseRuntimeErrorDelegates
 {
 public:
-#if !WITH_VERSE_VM
+#if WITH_VERSE_BPVM
 	static UE_API FVerseUnwindRuntimeErrorHandler OnUnwindRuntimeError;
 #endif
 
+	static UE_API bool bLogErrors;
 	static UE_API FVerseRuntimeReportHandler OnVerseRuntimeError;
-	static UE_API FVerseRuntimeErrorTextProvider RuntimeErrorTextProvider;
 };
 
 // Mechanism for raising a Verse runtime error.

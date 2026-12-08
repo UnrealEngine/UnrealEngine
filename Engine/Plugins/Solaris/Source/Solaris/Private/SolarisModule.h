@@ -206,26 +206,14 @@ private:
 	DECLARE_DERIVED_EVENT(FSolarisModule, ISolarisModule::FOnEntitlementsLinkedEvent, FOnEntitlementsLinkedEvent);
 	virtual FOnEntitlementsLinkedEvent& OnEntitlementsLinked() override;
 
-	virtual bool GetDebugCallstack(
-		TArray<FSolMethodDiagnosticLocus>& OutDiagnostics,
-		Verse::EDebugCallstackOptions Options,
-		const FFrame* StackFrame = nullptr) const override;
-	virtual bool GetDebugCallstack(
-		FSolarisAddDiagnosticEntry&& AddDiagnosticEntry,
-		Verse::EDebugCallstackOptions Options,
-		const FFrame* StackFrame = nullptr) const override;
-
-	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(const Verse::ERuntimeDiagnostic Code, const FText& Msg, const Verse::EDebugCallstackOptions Options, const FString& Callstack, FText& OutText) const override;
-	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(
-		const FString& PrependToCallstack,
-		const Verse::EDebugCallstackOptions Options,
-		FText& OutText,
-		const FFrame* StackFrame = nullptr) const override;
+#if WITH_VERSE_BPVM
+	bool GetDebugCallstack(Verse::FAddDiagnosticEntry&& AddDiagnosticEntry, Verse::ECallstackOptions Options, const FFrame* StackFrame) const;
+#endif
 
 	/// This is responsible for routing Verse runtime error diagnostics to Crash Reporter.
 	/// This should be the main way Verse runtime errors in UEFN get logged in the engine and reported to Crash Reporter; other
 	/// subscribers of `OnVerseRuntimeError` should refrain from attempting to format a different callstack or attempting to send
-	/// duplicate reports and just call `GetVerseRuntimeCallstackAsText` instead.
+	/// duplicate reports and just call `Verse::FormatCallstack` instead.
 	virtual bool ReportVerseRuntimeErrorToCrashReporter(
 		const Verse::ERuntimeDiagnostic Diagnostic,
 		const FText& Message,
@@ -316,15 +304,7 @@ private:
 	// Set of plugins which should be ignored when creating verse project source
 	TSet<FString> PluginDenyList;
 
-	// This is subscribed to `OnVerseRuntimeError` and just prints the runtime error itself to the log.
-	// Clients who specifically want to report Verse runtime errors should subscribe to `OnVerseRuntimeError` and call
-	// `ReportVerseRuntimeErrorToCrashReporter` within their callback instead.
-	static void HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message, const FString& RuntimeErrorText);
-	FDelegateHandle VerseRuntimeErrorDelegateHandle;
 	FDelegateHandle PostGarbageCollectDelegateHandle;
-
-	// Produces the fully-formatted runtime error text (diagnostic + message + callstack) for a runtime diagnostic.
-	static FString GetVerseRuntimeLog(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message, const FString& Callstack);
 
 	struct FVersePackages
 	{

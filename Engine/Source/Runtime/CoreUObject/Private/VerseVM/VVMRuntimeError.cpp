@@ -10,12 +10,8 @@
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMDiagnostic.h"
 #include "VerseVM/VVMFailureContext.h"
-
-#if WITH_VERSE_VM
-#include "VerseVM/Inline/VVMContextImplInline.h"
-#include "VerseVM/VVMFrame.h"
-#endif
 
 DEFINE_LOG_CATEGORY(LogVerseRuntime);
 
@@ -49,49 +45,30 @@ FString AsFormattedString(const ERuntimeDiagnostic& Diagnostic, const FText& Mes
 	return FString(Result);
 }
 
-// Captures the fully-formatted Verse runtime error text (diagnostic + message + callstack).
-static FString CaptureRuntimeErrorText(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText, const FString& Callstack)
+#if WITH_VERSE_VM || WITH_VERSE_BPVM || defined(__INTELLISENSE__)
+static void ReportRuntimeError(ERuntimeDiagnostic Diagnostic, const FText& MessageText, const FString& RuntimeErrorText)
 {
-	return FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider.IsBound()
-			 ? FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider.Execute(Diagnostic, MessageText, Callstack)
-			 : FString();
+	if (FVerseRuntimeErrorDelegates::bLogErrors)
+	{
+		UE_LOGF(LogVerseRuntime, Error, "%ls", *RuntimeErrorText);
+	}
+	FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Broadcast(Diagnostic, MessageText, RuntimeErrorText);
+	if (verse::FContentScopeGuard::IsActive())
+	{
+		verse::FContentScopeGuard::GetActiveScope()->Terminate();
+	}
 }
+
+static FString FormatRuntimeError(ERuntimeDiagnostic Diagnostic, const FText& MessageText)
+{
+	TStringBuilder<256> MessageBuilder;
+	MessageBuilder.Appendf(TEXT("%s\n\n"), *AsFormattedString(Diagnostic, MessageText));
+	FormatCallstack(MessageBuilder, ECallstackOptions::TruncateStack | ECallstackOptions::UseRelativeSourcePaths);
+	return FString(MessageBuilder);
+}
+#endif
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-// Renders the Verse callstack, one frame per line.
-AUTORTFM_DISABLE static FString RenderCallstack(FContext Context)
-{
-	TStringBuilder<2048> Builder;
-	int32 Depth = 0;
-	const int32 MaxDepth = CVarTruncatedCallstackMaxDepth.GetValueOnAnyThread();
-
-	auto CountFrame = [&Builder, &Depth, MaxDepth](int32 PreviousLength) {
-		if (Builder.Len() > PreviousLength)
-		{
-			++Depth;
-		}
-		return Depth >= MaxDepth;
-	};
-
-	Context.WalkCallstack([&Builder, &CountFrame](VValue Callee, FOp* PC, VFrame* Frame) {
-		const int32 PreviousLength = Builder.Len();
-		if (VProcedure* Procedure = Callee.DynamicCast<VProcedure>())
-		{
-			Frame->GetStackDescription(Builder, PC);
-		}
-		else if (VNativeProcedure* NativeProcedure = Callee.DynamicCast<VNativeProcedure>())
-		{
-			if (NativeProcedure->Name && !NativeProcedure->Name->AsStringView().IsEmpty())
-			{
-				Builder << TEXT("\t[native] ") << NativeProcedure->Name->AsStringView() << TEXT("\n");
-			}
-		}
-		return CountFrame(PreviousLength);
-	});
-
-	return FString(Builder);
-}
-
 void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText)
 {
 	if (Verse::CVarBreakOnVerseRuntimeError->GetBool() == true && FPlatformMisc::IsDebuggerPresent())
@@ -99,41 +76,36 @@ void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic
 		PLATFORM_BREAK();
 	}
 
-	// Render the callstack and capture the formatted runtime error text now, while the Verse stack is still intact.
-	// The abort below unwinds it, so by the time we broadcast neither can be re-acquired by subscribers.
-	const FString CallstackText = RenderCallstack(*this);
-	const FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText, CallstackText);
-
-	auto Report = [Diagnostic, MessageText, RuntimeErrorText] {
-		// After the rollback, report the runtime error and terminate the active content scope.
-		if (verse::FContentScopeGuard::IsActive())
-		{
-			// TODO: (yiliang.siew) Eventually, this needs to _not_ be gated by whether a content scope is
-			// active. However, previously (`30.40`) we didn't broadcast this unless there was an execution scope active,
-			// and by doing that now, we'd end up generating runtime errors when `block`s in `creative_object` subtypes
-			// run during level load, thus failing things like cooks, or even opening the project.
-			FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Broadcast(Diagnostic, MessageText, RuntimeErrorText);
-			verse::FContentScopeGuard::GetActiveScope()->Terminate();
-		}
-	};
-
-	FRunningContext RunningContext(FRunningContextPromise{});
-	if (Verse::FNativeFrame* NativeFrame = RunningContext.NativeFrame())
+	// Capture the callstack before the cascading abort unwinds it.
+	FString RuntimeErrorText = FormatRuntimeError(Diagnostic, MessageText);
+	if (AutoRTFM::IsTransactional())
 	{
-		AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>(Report);
-
-		VFailureContext* Failure = NativeFrame->RootFailureContext();
+		AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>([Diagnostic, MessageText, RuntimeErrorText] {
+			ReportRuntimeError(Diagnostic, MessageText, RuntimeErrorText);
+		});
 
 		// Abort all the transactions.
 		// This will pop *all* the AutoRTFM transactions from the AutoRTFM transaction stack.
 		AutoRTFM::CascadingAbortTransaction();
 
 		// Abort all the transactions owned by the VVM.
-		Failure->Fail<FTransaction::EAbortMode::AutoRTFMTransactionAlreadyAborted>(RunningContext);
+		FRunningContext RunningContext = FRunningContextPromise{};
+		if (FNativeFrame* NativeFrame = RunningContext.NativeFrame())
+		{
+			VFailureContext* Failure = NativeFrame->RootFailureContext();
+			Failure->Fail<FTransaction::EAbortMode::AutoRTFMTransactionAlreadyAborted>(RunningContext);
+		}
 	}
 	else
 	{
-		Report();
+		FRunningContext RunningContext = FRunningContextPromise{};
+		if (FNativeFrame* NativeFrame = RunningContext.NativeFrame())
+		{
+			VFailureContext* Failure = NativeFrame->RootFailureContext();
+			Failure->Fail<FTransaction::EAbortMode::Default>(RunningContext);
+		}
+
+		ReportRuntimeError(Diagnostic, MessageText, RuntimeErrorText);
 	}
 }
 
@@ -148,23 +120,10 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 }
 #endif
 #if WITH_VERSE_BPVM
-static void DoRaiseVerseRuntimeErrorInOpen(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText, const FString& RuntimeErrorText)
+AUTORTFM_DISABLE static void DoRaiseVerseRuntimeErrorInOpen(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText, const FString& RuntimeErrorText)
 {
-	// This method is only to be called in the open, so let's make sure that is the case!
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
-	FVerseRuntimeErrorDelegates::OnUnwindRuntimeError.Broadcast(Diagnostic, MessageText);
-
-	if (verse::FContentScopeGuard::IsActive())
-	{
-		// TODO: (yiliang.siew) Eventually, this needs to _not_ be gated by whether a content scope is
-		// active. However, previously (`30.40`) we didn't broadcast this unless there was an execution scope active,
-		// and by doing that now, we'd end up generating runtime errors when `block`s in `creative_object` subtypes
-		// run during level load, thus failing things like cooks, or even opening the project.
-		FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Broadcast(Diagnostic, MessageText, RuntimeErrorText);
-		verse::FContentScopeGuard::GetActiveScope()->Terminate();
-	}
-
+	FVerseRuntimeErrorDelegates::OnUnwindRuntimeError.Broadcast();
+	ReportRuntimeError(Diagnostic, MessageText, RuntimeErrorText);
 	if (FFrame* Frame = FFrame::GetThreadLocalTopStackFrame())
 	{
 		FBlueprintExceptionInfo ExceptionInfo(EBlueprintExceptionType::AbortExecution, MessageText);
@@ -179,11 +138,10 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 		PLATFORM_BREAK();
 	}
 
+	// Capture the callstack before the cascading abort unwinds it.
+	FString RuntimeErrorText = FormatRuntimeError(Diagnostic, MessageText);
 	if (AutoRTFM::IsTransactional())
 	{
-		// Capture the runtime error text before the cascading abort unwinds the stack.
-		FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText, {});
-
 		// We use a cascading abort here because when a runtime error occurs, script execution is entirely halted.
 		// Runtime errors are unrecoverable.
 		AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>([Diagnostic, Str = MessageText.BuildSourceString(), RuntimeErrorText = MoveTemp(RuntimeErrorText)] {
@@ -194,7 +152,6 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 	}
 	else
 	{
-		const FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText, {});
 		DoRaiseVerseRuntimeErrorInOpen(Diagnostic, MessageText, RuntimeErrorText);
 	}
 }
@@ -202,9 +159,9 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 
 } // namespace Verse
 
-#if !WITH_VERSE_VM
+#if WITH_VERSE_BPVM
 FVerseUnwindRuntimeErrorHandler FVerseRuntimeErrorDelegates::OnUnwindRuntimeError;
 #endif
 
+bool FVerseRuntimeErrorDelegates::bLogErrors = true;
 FVerseRuntimeReportHandler FVerseRuntimeErrorDelegates::OnVerseRuntimeError;
-FVerseRuntimeErrorTextProvider FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider;

@@ -28,7 +28,7 @@ ClassType* FUObjectGenerator::CreateUObject(BindingDataType& BindingData, UPacka
 	BindingData.UEObject = NewType;
 
 	// Add to the object generator so it is bound and linked
-	AddBindAndLinkTask(NewType, FSolDiagnosticLocus::Make(BindingData.DefinitionAstNode));
+	AddBindAndLinkTask(NewType, Verse::MakeDiagnosticLocus(BindingData.DefinitionAstNode));
 
 	// Invoke the initialization method to at least do a partial initialization
 	InitFunc(NewType);

@@ -23,6 +23,7 @@
 
 #include "VerseVM/VVMPersistence.h"
 #include "VerseVM/VVMSession.h"
+#include "ISolarisModule.h"
 #include "SolarisRuntime.h"
 #include "SolarisLogging.h"
 #include "VerseBPVerseDialect.h"

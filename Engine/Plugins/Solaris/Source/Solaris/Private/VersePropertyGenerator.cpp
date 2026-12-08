@@ -1554,7 +1554,7 @@ struct AUTORTFM_DISABLE FFunctionTraits
 
 		FVerseFunctionProperty* FunctionProperty = CreateProperty<FVerseFunctionProperty>(Outer, Name, PropertyFlags | CPF_ExperimentalAlwaysOverriden);
 		FunctionProperty->SignatureFunction = Generator.ClassGenerator->MakeSignatureFunction(Outer.GetOutermost(), Generator.LocusExpr);
-		FSolDiagnosticLocus Locus = FSolDiagnosticLocus::Make(Generator.LocusExpr);
+		FSolDiagnosticLocus Locus = Verse::MakeDiagnosticLocus(Generator.LocusExpr);
 		Generator.ClassGenerator->GetUObjectGenerator().AddBindAndLinkTask(FunctionProperty->SignatureFunction, Locus);
 		// Helper lambda to reflect and append a parameter
 		auto AppendParameter = [this](

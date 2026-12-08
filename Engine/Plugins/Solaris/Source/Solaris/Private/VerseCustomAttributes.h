@@ -74,7 +74,7 @@ inline TArray<FApplyCustomAttribute> CustomAttributes::Collect(const uLang::CSem
 		auto ProcessAttribute = [](ICustomAttributeHandler* Handler, const CAttributeValue& Payload, const void* Definition, TArray<FString>& OutErrorMessages) {
 			return Handler->ProcessAttribute(Payload, *static_cast<const VerseDefinitionType*>(Definition), OutErrorMessages);
 		};
-		Out.Add(FApplyCustomAttribute(FDiagnosticLocus::Make(Attrib), MoveTemp(Payload), StaticCastSharedPtr<const void>(VerseDefinition), ProcessAttribute));
+		Out.Add(FApplyCustomAttribute(MakeDiagnosticLocus(Attrib), MoveTemp(Payload), StaticCastSharedPtr<const void>(VerseDefinition), ProcessAttribute));
 	}
 	return Out;
 }

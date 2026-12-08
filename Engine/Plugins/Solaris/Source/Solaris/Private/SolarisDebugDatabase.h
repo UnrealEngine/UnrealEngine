@@ -12,7 +12,7 @@
 #include "UObject/WeakObjectPtr.h" // For FWeakObjectPtr
 #include "Templates/Function.h" // For TFunctionRef
 #include "VerseInteropTypes.h"
-#include "ISolarisModule.h"
+#include "VerseVM/VVMDiagnostic.h"
 
 class FArchive;
 class FSolarisClientDebugData;
@@ -214,7 +214,7 @@ public:
 	// Add a tracepoint to the database
 	ETracepointId AddTracepoint(ESnippetId SnippetId, const uLang::STextPosition& Locus, EFunctionId Function, CodeSkipSizeType ByteCodeOffset);
 
-	bool GetDebugCallstack(const FFrame* Frame, FSolarisMapPathToClient&& MapPathToClient, const Verse::EDebugCallstackOptions Options, FSolarisAddDiagnosticEntry&& AddDiagnosticEntry);
+	bool GetDebugCallstack(const FFrame* Frame, FSolarisMapPathToClient&& MapPathToClient, const Verse::ECallstackOptions Options, Verse::FAddDiagnosticEntry&& AddDiagnosticEntry);
 	static uLang::CUTF8String DemangleTaskName(const FString& PotentiallyMangledName);
 	static uLang::CUTF8String DemangleFunctionName(const FString& MangledName);
 

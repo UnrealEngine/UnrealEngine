@@ -107,26 +107,25 @@ AUTORTFM_DISABLE void EmitBindArgument(FEmptyLocationOpEmitter& Emitter)
 
 // Records runtime errors from all threads with their ThisThreadTag.
 // Bind on the game thread before starting workers; check results with Test* after joining them.
-// The text provider runs outside closed code, so the recorder can take its lock.
+// Errors are broadcast after rollback, outside closed code.
 class FScopedThreadRuntimeErrorRecorder
 {
 public:
 	FScopedThreadRuntimeErrorRecorder()
-		: Previous(FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider)
+		: bPreviousLogErrors(FVerseRuntimeErrorDelegates::bLogErrors)
 	{
-		FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider.BindLambda(
-			[this](const ERuntimeDiagnostic Diagnostic, const FText& MessageText, const FString& Callstack) {
-				{
-					UE::TUniqueLock Lock(Mutex);
-					Raised.Add({ThisThreadTag, Diagnostic});
-				}
-				return Previous.IsBound() ? Previous.Execute(Diagnostic, MessageText, Callstack) : FString();
+		FVerseRuntimeErrorDelegates::bLogErrors = false;
+		Handle = FVerseRuntimeErrorDelegates::OnVerseRuntimeError.AddLambda(
+			[this](ERuntimeDiagnostic Diagnostic, const FText&, const FString&) {
+				UE::TUniqueLock Lock(Mutex);
+				Raised.Add({ThisThreadTag, Diagnostic});
 			});
 	}
 
 	~FScopedThreadRuntimeErrorRecorder()
 	{
-		FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider = Previous;
+		FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Remove(Handle);
+		FVerseRuntimeErrorDelegates::bLogErrors = bPreviousLogErrors;
 	}
 
 	FScopedThreadRuntimeErrorRecorder(const FScopedThreadRuntimeErrorRecorder&) = delete;
@@ -150,7 +149,8 @@ public:
 private:
 	UE::FMutex Mutex;
 	TArray<TPair<int32, ERuntimeDiagnostic>> Raised;
-	FVerseRuntimeErrorTextProvider Previous;
+	FDelegateHandle Handle;
+	bool bPreviousLogErrors;
 };
 
 struct FTransactOutcome

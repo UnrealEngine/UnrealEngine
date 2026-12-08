@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VerseUObjectGenerator.h"
+#include "Misc/PackageName.h"
 #include "SolarisRuntime.h"
 #include "SolarisUtilLibrary.h"
 #include "UObject/CoreRedirects.h"

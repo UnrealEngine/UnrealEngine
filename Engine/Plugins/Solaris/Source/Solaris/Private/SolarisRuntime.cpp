@@ -2,6 +2,7 @@
 
 #include "SolarisRuntime.h"
 #include "AutoRTFM.h"
+#include "ISolarisModule.h"
 #include "ISolarisRuntime.h"
 #include "IVerseNativeModule.h"
 #include "SolarisCompiledPackageRegistry.h"
@@ -44,22 +45,7 @@
 #include "uLang/SourceProject/VerseVersion.h"
 
 
-#if !WITH_VERSE_BPVM
 #include "VerseVM/VVMGlobalProgram.h"
-#endif
-
-#if WITH_VERSE_VM
-#include "VerseVM/VVMContext.h"
-#include "VerseVM/VVMContextImpl.h"
-#include "VerseVM/Inline/VVMContextImplInline.h"
-#include "VerseVM/VVMCVars.h"
-#include "VerseVM/VVMFrame.h"
-#include "VerseVM/VVMLocation.h"
-#include "VerseVM/VVMNativeProcedure.h"
-#include "VerseVM/VVMPackage.h"
-#include "VerseVM/VVMProcedure.h"
-#include "VerseVM/VVMUniqueString.h"
-#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogSolarisRuntime, Log, All);
 
@@ -1144,22 +1130,16 @@ TSharedRef<FSolarisDebugDatabase> FSolarisRuntime::GetOrCreateDebugDatabase()
 	return DebugDatabase.ToSharedRef();
 }
 
+#if WITH_VERSE_BPVM
 bool FSolarisRuntime::GetDebugCallstack(
-	FSolarisAddDiagnosticEntry&& AddDiagnosticEntry,
+	Verse::FAddDiagnosticEntry&& AddDiagnosticEntry,
 	FSolarisMapPathToClient&& MapPathToClient,
-	const Verse::EDebugCallstackOptions Options,
+	const Verse::ECallstackOptions Options,
 	const FFrame* StackFrame)
 {
 	if (!StackFrame)
 	{
-#if WITH_VERSE_VM
-		Verse::FRunningContext RunningContext(Verse::FRunningContextPromise{});
-		if (RunningContext.NativeFrame())
-		{
-			return GetVVMDebugCallstack(RunningContext, Options, MoveTemp(AddDiagnosticEntry));
-		}
-		UE_LOGF(LogSolarisRuntime, Verbose, "A Verse callstack could not be generated because a native frame couldn't be found.");
-#elif DO_BLUEPRINT_GUARD
+#if DO_BLUEPRINT_GUARD
 		if (const FBlueprintContextTracker* BlueprintExceptionTracker = FBlueprintContextTracker::TryGet())
 		{
 			if (BlueprintExceptionTracker->GetCurrentScriptStack().Num() > 0)
@@ -1182,6 +1162,7 @@ bool FSolarisRuntime::GetDebugCallstack(
 
 	return DebugDatabase->GetDebugCallstack(StackFrame, MoveTemp(MapPathToClient), Options, MoveTemp(AddDiagnosticEntry));
 }
+#endif
 
 #if WITH_EDITORONLY_DATA
 void FSolarisRuntime::StoreIdentities(const uLang::TSRef<uLang::CSemanticProgram>& SemanticResult)
@@ -1231,78 +1212,5 @@ void FSolarisRuntime::StoreIdentities(const uLang::TSRef<uLang::CSemanticProgram
 }
 #endif
 
-#if WITH_VERSE_VM
-bool FSolarisRuntime::GetVVMDebugCallstack(
-	Verse::FRunningContext Context,
-	Verse::EDebugCallstackOptions Options,
-	FSolarisAddDiagnosticEntry&& AddDiagnosticEntry)
-{
-	int32 Depth = 0;
-	int32 MaxDepth = EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::TruncateStack)
-						? Verse::CVarTruncatedCallstackMaxDepth.GetValueOnAnyThread()
-						: INT_MAX;
 
-	auto EmitFrame = [&Context, &AddDiagnosticEntry, &Depth, &MaxDepth, Options](Verse::VUniqueString* Name, Verse::VUniqueString* FilePath, const Verse::FLocation* Location) {
-		if (Depth >= MaxDepth)
-		{
-			return;
-		}
-
-		FSolMethodDiagnosticLocus Entry;
-
-		if (Location)
-		{
-			int32 Line = static_cast<int32>(Location->Line);
-			Entry.Location.RowSpan = FIntPoint(Line, Line + 1);
-			Entry.Location.ColSpan = FIntPoint(1, 2); // Verse::FLocation only provides line, not column
-		}
-
-		if (FilePath && FilePath->Num() > 0)
-		{
-			Entry.Location.FilePath = FString(FilePath->AsStringView());
-		}
-
-		if (Name && Name->Num() > 0)
-		{
-			Entry.FunctionName = FString(Name->AsStringView());
-		}
-		else if (Entry.Location.FilePath.IsEmpty())
-		{
-			// If we don't have a name _or_ a location, there's nothing to report.
-			// (We could report 'unknown' here if this case ends up mattering.)
-			return;
-		}
-
-		switch (AddDiagnosticEntry(MoveTemp(Entry)))
-		{
-			case ESolarisAddDiagnosticResult::Terminate:
-				Depth = MaxDepth;
-				break;
-
-			case ESolarisAddDiagnosticResult::Continue:
-				++Depth;
-				break;
-
-			case ESolarisAddDiagnosticResult::Skipped:
-				// This frame should not be counted against the depth limit.
-				break;
-		}
-	};
-
-	Context.WalkCallstack([Context, &EmitFrame](Verse::VValue Callee, Verse::FOp* CurrentOp, Verse::VFrame* Frame) {
-		if (Verse::VProcedure* Procedure = Callee.DynamicCast<Verse::VProcedure>())
-		{
-			EmitFrame(Procedure->Name.Get(), Procedure->FilePath.Get(), Procedure->GetLocation(*CurrentOp));
-		}
-		else if (Verse::VNativeProcedure* NativeProcedure = Callee.DynamicCast<Verse::VNativeProcedure>())
-		{
-			EmitFrame(NativeProcedure->Name.Get(), /*FilePath*/nullptr, /*Location*/nullptr);
-		}
-		return false;
-	});
-
-	return Depth > 0;
-}
-
-#endif // WITH_VERSE_VM
 

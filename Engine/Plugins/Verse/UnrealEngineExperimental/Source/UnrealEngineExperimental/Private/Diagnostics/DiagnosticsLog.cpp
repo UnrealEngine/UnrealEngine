@@ -21,6 +21,7 @@
 #include "VerseDiagnostic.h"
 #include "VersePredicts.h"
 #include "VerseStm.h"
+#include "VerseVM/VVMDiagnostic.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VisualLogger/VisualLogger.h"
 
@@ -190,18 +191,18 @@ namespace verse
 				FScriptDiagnosticSourceLocation SourceLocation;
 				if (bDiagnosticsUseVerseCallstack)
 				{
-					ISolarisModule::Get().GetDebugCallstack([&SourceLocation](FSolMethodDiagnosticLocus&& Entry)
+					::Verse::GetCallstack([&SourceLocation](FSolMethodDiagnosticLocus&& Entry)
 						{
 							// Skip past any diagnostic module helper methods
 							if (Entry.FunctionName.StartsWith(TEXT("(/UnrealEngine.com/Temporary/Diagnostics")))
 							{
-								return ESolarisAddDiagnosticResult::Skipped;
+								return ::Verse::EAddDiagnosticResult::Skipped;
 							}
 							SourceLocation.FilePath = MoveTemp(Entry.Location.FilePath);
 							SourceLocation.RowSpan = Entry.Location.RowSpan;
 							SourceLocation.ColSpan = Entry.Location.ColSpan;
-							return ESolarisAddDiagnosticResult::Terminate;
-						}, ::Verse::EDebugCallstackOptions::TruncateStack);
+							return ::Verse::EAddDiagnosticResult::Terminate;
+						}, ::Verse::ECallstackOptions::TruncateStack);
 				}
 				return SourceLocation;
 			}
@@ -419,22 +420,20 @@ namespace verse
 
 			void LogCallstack(Elog_level vLogLevel, FStringView ChannelName)
 			{
-				using ECallstackResult = ISolarisModule::ERetrieveVerseRuntimeCallstackResult;
-				using ECallstackOptions = ::Verse::EDebugCallstackOptions;
-				constexpr ECallstackOptions CallstackOptions =
-					ECallstackOptions::TruncateStack | ECallstackOptions::UseRelativeSourcePaths;
+				constexpr ::Verse::ECallstackOptions CallstackOptions =
+					::Verse::ECallstackOptions::TruncateStack | ::Verse::ECallstackOptions::UseRelativeSourcePaths;
 #if NO_LOGGING
-				static const FString PrependToCallstack = TEXT("LogVerse:");
+				static const FString LinePrefix = TEXT("LogVerse:");
 #else			// Using the log directly in case the name changes, it will be a compile error
-				static const FString PrependToCallstack = LogVerse.GetCategoryName().ToString() + ':';
+				static const FString LinePrefix = LogVerse.GetCategoryName().ToString() + ':';
 #endif
-				FText DiagnosticText;
-				const ECallstackResult Result = ISolarisModule::Get().GetVerseRuntimeCallstackAsText(
-					PrependToCallstack, CallstackOptions, DiagnosticText);
+				TStringBuilder<256> MessageBuilder;
+				const bool Result = ::Verse::FormatCallstack(
+					MessageBuilder, CallstackOptions, LinePrefix);
 
-				if (Result == ECallstackResult::Success)
+				if (Result)
 				{
-					Log(vLogLevel, ChannelName, CreateRollbackFlag(), DiagnosticText.ToString(), /*WorldContext*/nullptr);
+					Log(vLogLevel, ChannelName, CreateRollbackFlag(), FStringView(MessageBuilder), /*WorldContext*/nullptr);
 				}
 			}
 

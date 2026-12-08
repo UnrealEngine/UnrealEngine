@@ -62,8 +62,6 @@ struct AUTORTFM_DISABLE VFrame
 	// Used when a captured frame may outlive its caller.
 	VHeapFrame& CloneAsHeapFrameWithoutCallerInfo(FAllocationContext Context);
 
-	AUTORTFM_ENABLE COREUOBJECT_API void GetStackDescription(FStringBuilderBase& StringBuilder, const FOp* PC) const;
-
 protected:
 	template <typename ReturnSlotType>
 	VFrame(FAllocationContext Context, FOp* InCallerPC, VFrame* InCallerFrame, ReturnSlotType InReturnSlot, VProcedure& InProcedure, VRestValue* RegistersOut)

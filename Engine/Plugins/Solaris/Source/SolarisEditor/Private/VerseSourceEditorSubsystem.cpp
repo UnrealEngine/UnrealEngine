@@ -81,7 +81,7 @@ FVerseBuildDiagnostic::FVerseBuildDiagnostic(const ::Verse::FDiagnostic& Diagnos
 	Severity = UE::VerseSourceEditorSubsystem::ConvertSeverity(Diagnostic.Info.Severity);
 	Code = Diagnostic.Info.ReferenceCode;
 	Message = Diagnostic.Info.Message;
-	// FDiagnosticLocus row/column spans are 1-indexed (FDiagnosticLocus::Make adds 1 to the compiler's
+	// FDiagnosticLocus row/column spans are 1-indexed (MakeDiagnosticLocus adds 1 to the compiler's
 	// natively 0-indexed uLang range); subtract it to report the 0-indexed, end-exclusive span. The columns
 	// are still UTF-8 byte offsets here; ConvertDiagnostics turns them into characters.
 	FilePath = Diagnostic.Location.FilePath;

@@ -32,10 +32,6 @@ struct FCoreRedirect;
 namespace Verse
 {
 struct FDiagnostic;
-#if WITH_VERSE_VM
-struct FNativeFrame;
-struct FRunningContext;
-#endif
 }
 using FSolDiagnostic = Verse::FDiagnostic;
 
@@ -175,22 +171,18 @@ public:
 	void ReleaseDebugData(FName VersePackageName);
 	bool IsDebuggingAllowed() const;
 	AUTORTFM_DISABLE TSharedRef<FSolarisDebugDatabase> GetOrCreateDebugDatabase();
+#if WITH_VERSE_BPVM
 	bool GetDebugCallstack(
-		FSolarisAddDiagnosticEntry&& AddDiagnosticEntry,
+		Verse::FAddDiagnosticEntry&& AddDiagnosticEntry,
 		FSolarisMapPathToClient&& MapPathToClient,
-		Verse::EDebugCallstackOptions Options,
+		Verse::ECallstackOptions Options,
 		const FFrame* StackFrame);
+#endif
 #if WITH_EDITORONLY_DATA
 	AUTORTFM_DISABLE void StoreIdentities(const uLang::TSRef<uLang::CSemanticProgram>& SemanticResult);
 #endif
 
 private:
-#if WITH_VERSE_VM
-	bool GetVVMDebugCallstack(
-		Verse::FRunningContext RunningContext,
-		Verse::EDebugCallstackOptions Options,
-		FSolarisAddDiagnosticEntry&& AddDiagnosticEntry);
-#endif
 	UPackage* CreateNewUClassPackage(const TCHAR* UClassPackagePath);
 	void OnContentPathDismounted(const FString& RootPath, const FString& RelativeContentPath);
 

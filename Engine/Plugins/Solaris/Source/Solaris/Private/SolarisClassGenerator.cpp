@@ -117,7 +117,7 @@ AUTORTFM_DISABLE FString ValidateNativeModule(const FName& DefinitionName, const
 		}
 	}
 
-	FSolDiagnosticLocus Locus = FSolDiagnosticLocus::Make(LocusExpr);
+	FSolDiagnosticLocus Locus = Verse::MakeDiagnosticLocus(LocusExpr);
 	if (NativeModuleName.IsEmpty())
 	{
 		uLang::CUTF8StringView PackageName = (PackageNode != nullptr) ? PackageNode->_Name.ToStringView() : "";
@@ -695,7 +695,7 @@ bool FSolClassGenerator::ImportAsResolve(
 			BindingData.UEObject = UObject::StaticClass();
 			BindingData.ImportType = ESolarisImportType::Script;
 			BindingData.ImportName = ImportAs.ImportPath;
-			BindingData.DelayedImportAsIndex = GetUObjectGenerator().AddImportAsTask(ImportAs.ImportPath, FSolDiagnosticLocus::Make(Definition->GetIrNode()));
+			BindingData.DelayedImportAsIndex = GetUObjectGenerator().AddImportAsTask(ImportAs.ImportPath, Verse::MakeDiagnosticLocus(Definition->GetIrNode()));
 			return true;
 		}
 		if constexpr (std::is_same_v<UEType, UEnum>)
@@ -1314,7 +1314,7 @@ FSolarisLatentSpawnWrapper* FSolClassGenerator::FindOrCreateLatentSpawnWrapper(U
 			// Synthesized function with no semantic definition, so there's no Verse path to record
 			UpdateFunction->SetVersePathRegistryPayloadAndPath(Payload, {});
 		}
-		GetUObjectGenerator().AddBindAndLinkTask(UpdateFunction, FSolDiagnosticLocus::Make(Locus));
+		GetUObjectGenerator().AddBindAndLinkTask(UpdateFunction, Verse::MakeDiagnosticLocus(Locus));
 		UpdateFunction->SetSuperStruct(nullptr);
 		UpdateFunction->ReturnValueOffset = MAX_uint16;
 		UpdateFunction->FirstPropertyToInit = nullptr;
@@ -1345,7 +1345,7 @@ FSolarisLatentSpawnWrapper* FSolClassGenerator::FindOrCreateLatentSpawnWrapper(U
 		// Synthesized function with no semantic definition, so there's no Verse path to record
 		InitFunction->SetVersePathRegistryPayloadAndPath(Payload, {});
 	}
-	GetUObjectGenerator().AddBindAndLinkTask(InitFunction, FSolDiagnosticLocus::Make(Locus));
+	GetUObjectGenerator().AddBindAndLinkTask(InitFunction, Verse::MakeDiagnosticLocus(Locus));
 	InitFunction->SetSuperStruct(nullptr);
 	InitFunction->ReturnValueOffset = MAX_uint16;
 	InitFunction->FirstPropertyToInit = nullptr;
@@ -2468,7 +2468,7 @@ UFunction* FSolClassGenerator::CreateFunctionWithParentShape(UVerseClass* Owning
 		// Synthesized function with no semantic definition, so there's no Verse path to record
 		NewFunction->SetVersePathRegistryPayloadAndPath(Payload, {});
 	}
-	GetUObjectGenerator().AddBindAndLinkTask(NewFunction, FSolDiagnosticLocus::Make(Locus));
+	GetUObjectGenerator().AddBindAndLinkTask(NewFunction, Verse::MakeDiagnosticLocus(Locus));
 
 	// Mirror the parent's shape exactly, as the override plan describes it (FReflectedOverridePlan): the engine invokes
 	// this by name through ProcessEvent with the parent's parameter buffer. The parameters are the parent's, in order and
@@ -2667,7 +2667,7 @@ UFunction* FSolClassGenerator::FindOrCreateRpcEntryStub(const uLang::CFunction* 
 		// Synthesized function with no semantic definition, so there's no Verse path to record
 		NewFunction->SetVersePathRegistryPayloadAndPath(Payload, {});
 	}
-	GetUObjectGenerator().AddBindAndLinkTask(NewFunction, FSolDiagnosticLocus::Make(FunctionLocusExpr));
+	GetUObjectGenerator().AddBindAndLinkTask(NewFunction, Verse::MakeDiagnosticLocus(FunctionLocusExpr));
 	NewFunction->SetSuperStruct(nullptr);
 	NewFunction->ReturnValueOffset = MAX_uint16;
 	NewFunction->FirstPropertyToInit = nullptr;
@@ -2721,7 +2721,7 @@ UFunction* FSolClassGenerator::FindOrGenerateVerseFunction(const uLang::CFunctio
 		SemanticFunction->GetBaseOverriddenDefinition().GetPrototypeDefinition()->_Signature :
 		SemanticFunction->_Signature;
 
-	FSolDiagnosticLocus Locus = FSolDiagnosticLocus::Make(FunctionLocusExpr);
+	FSolDiagnosticLocus Locus = Verse::MakeDiagnosticLocus(FunctionLocusExpr);
 
 	const uLang::CTypeBase* ReturnType = SemanticFunction->HasAttributeClass(SemanticProgram->_constructorClass, *SemanticProgram)?
 		&SemanticProgram->_voidType :
@@ -3207,7 +3207,7 @@ bool FSolClassGenerator::FindOrCreateInitFunctionForCDO(FSolarisScopeBindingData
 	{
 		return true;
 	}
-	FSolDiagnosticLocus Locus = FSolDiagnosticLocus::Make(ScopeBindingData->DefinitionAstNode);
+	FSolDiagnosticLocus Locus = Verse::MakeDiagnosticLocus(ScopeBindingData->DefinitionAstNode);
 	GetUObjectGenerator().AddBindAndLinkTask(InitCDOOrStructFactoryFunction, Locus);
 
 	// Register the CDO init function
@@ -3234,7 +3234,7 @@ bool FSolClassGenerator::FindOrCreateBlockFunctionForInstance(FSolarisScopeBindi
 	{
 		return true;
 	}
-	FSolDiagnosticLocus Locus = FSolDiagnosticLocus::Make(ScopeBindingData->DefinitionAstNode);
+	FSolDiagnosticLocus Locus = Verse::MakeDiagnosticLocus(ScopeBindingData->DefinitionAstNode);
 	GetUObjectGenerator().AddBindAndLinkTask(BlockFunction, Locus);
 	return true;
 }
@@ -3258,7 +3258,7 @@ bool FSolClassGenerator::FindOrCreateInitFunctionForInstance(FSolarisScopeBindin
 	{
 		return true;
 	}
-	FSolDiagnosticLocus Locus = FSolDiagnosticLocus::Make(ScopeBindingData->DefinitionAstNode);
+	FSolDiagnosticLocus Locus = Verse::MakeDiagnosticLocus(ScopeBindingData->DefinitionAstNode);
 	GetUObjectGenerator().AddBindAndLinkTask(InitInstanceFunction, Locus);
 	// Store the reference to the InitFunction on a class so that we can use it when instancing
 	UeClass->InitInstanceFunction = InitInstanceFunction;
@@ -3298,7 +3298,7 @@ bool FSolClassGenerator::FindOrCreateFactoryFunctionsForStruct(FSolarisScopeBind
 
 	static const FName RetValName("RetVal");
 
-	FSolDiagnosticLocus Locus = FSolDiagnosticLocus::Make(ScopeBindingData->DefinitionAstNode);
+	FSolDiagnosticLocus Locus = Verse::MakeDiagnosticLocus(ScopeBindingData->DefinitionAstNode);
 
 	{
 		GetUObjectGenerator().AddBindAndLinkTask(InitCDOOrStructFactoryFunction, Locus);
@@ -3359,7 +3359,7 @@ bool FSolClassGenerator::FindOrCreateInitFunctionForStruct(FSolarisScopeBindingD
 	{
 		return true;
 	}
-	FSolDiagnosticLocus Locus = FSolDiagnosticLocus::Make(ScopeBindingData->DefinitionAstNode);
+	FSolDiagnosticLocus Locus = Verse::MakeDiagnosticLocus(ScopeBindingData->DefinitionAstNode);
 	GetUObjectGenerator().AddBindAndLinkTask(InitInstanceFunction, Locus);
 	ScopeBindingData->InitInstanceFunction->FunctionFlags |= FUNC_Static;
 

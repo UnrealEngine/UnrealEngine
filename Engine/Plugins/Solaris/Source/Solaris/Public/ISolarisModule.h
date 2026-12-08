@@ -72,15 +72,6 @@ namespace Verse
 	static const TCHAR* const GenericCrashContextLinkCodeVersionTag = TEXT("LinkIdVersion");
 	static const TCHAR* const GenericCrashContextModulesTag = TEXT("VkModules");
 	static const TCHAR* const GenericCrashContextIsFromLiveBuildTag = TEXT("IsFromLiveBuild");
-
-	/// Controls various options for how the debug info for the callstack should be generated.
-	enum class EDebugCallstackOptions
-	{
-		Default = 0,
-		TruncateStack = 1 << 0,
-		UseRelativeSourcePaths = 1 << 1
-	};
-	ENUM_CLASS_FLAGS(EDebugCallstackOptions)
 }
 
 DECLARE_DELEGATE_RetVal(bool, FOnIsExperimentalAllowed);
@@ -88,21 +79,6 @@ DECLARE_DELEGATE_RetVal_OneParam(TOptional<TArray<TSharedRef<IPlugin>>>, FOnRequ
 DECLARE_DELEGATE_TwoParams(FOnPluginOverriddenDependenciesUpdated, const TSharedRef<IPlugin>, const TOptional<TArray<TSharedRef<IPlugin>>>);
 DECLARE_DELEGATE_RetVal_OneParam(FString, FOnGetPluginPublishedVerseFilesDir, const TSharedRef<IPlugin>);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnVerseRuntimeErrorGUIDCreated, const FString);
-
-// Used in the callback for GetDebugCallstack
-enum class ESolarisAddDiagnosticResult
-{
-	// Diagnostic entry was skipped and should not count against the depth
-	Skipped,
-
-	// Diagnostic entry was accepted and processing should continue
-	Continue,
-
-	// Diagnostic gathering should terminate regardless of the Diagnostic entry being accepted or skipped
-	Terminate,
-};
-
-using FSolarisAddDiagnosticEntry = TFunction<ESolarisAddDiagnosticResult(FSolMethodDiagnosticLocus&& Entry)>;
 
 class ISolarisModule : public IModuleInterface
 {
@@ -318,58 +294,6 @@ public:
 	 * Finds out if diagnostic debug-data generation has been enabled
 	 */
 	virtual bool IsDebuggingAllowed() const = 0;
-
-	/**
-	 * Gets the current Verse debug callstack
-	 * Note: This function is slow
-	 */
-	virtual bool GetDebugCallstack(
-		TArray<FSolMethodDiagnosticLocus>& OutDiagnostics,
-		const Verse::EDebugCallstackOptions Options,
-		const FFrame* StackFrame = nullptr) const = 0;
-
-	/**
-	 * Gets the current Verse debug callstack
-	 * Note: This function is slow
-	 */
-	virtual bool GetDebugCallstack(
-		FSolarisAddDiagnosticEntry&& AddDiagnosticEntry,
-		const Verse::EDebugCallstackOptions Options,
-		const FFrame* StackFrame = nullptr) const = 0;
-
-	enum class ERetrieveVerseRuntimeCallstackResult : uint8_t
-	{
-		Success = 0,
-		NoCallstackAvailable
-	};
-
-	/**
-	 * Formats a Verse runtime message, appends the current Verse callstack, and generates a report suitable for end-users.
-	 *
-	 * @param Diagnostic		The runtime diagnostic code.
-	 * @param Message			The message to include with the report.
-	 * @param Options			Controls how the debug information should be generated.
-	 * @param Callstack			The callstack rendered by the raising VM. Used verbatim when populated; when empty,
-	 *							GetDebugCallstack is used.
-	 *
-	 * @return					Whether or not the callstack was retrieved successfully.
-	 */
-	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(const Verse::ERuntimeDiagnostic Diagnostic, const FText& Message, const Verse::EDebugCallstackOptions Options, const FString& Callstack, FText& OutText) const = 0;
-
-	/**
-	 * Retrieves the current Verse callstack and generates a report suitable for end-users.
-	 *
-	 * @param PrependToCallstack	What to prepend to each callstack line.
-	 * @param Options				Controls how the debug information should be generated.
-	 * @param StackFrame			The frame to walk from, or null for the current frame.
-	 *
-	 * @return						Whether or not the callstack was retrieved successfully.
-	 */
-	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(
-		const FString& PrependToCallstack,
-		const Verse::EDebugCallstackOptions Options,
-		FText& OutText,
-		const FFrame* StackFrame = nullptr) const = 0;
 
 	/// These options control the behaviour of how Verse runtime errors are reported to the content service/Crash Reporter.
 	enum class EReportVerseRuntimeErrors : uint8_t

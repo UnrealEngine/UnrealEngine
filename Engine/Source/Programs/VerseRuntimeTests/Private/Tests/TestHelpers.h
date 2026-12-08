@@ -112,9 +112,7 @@ static Verse::FOpResult TransactThenInvoke(FRunningContext Context, Verse::VFunc
 //
 // We also save the runtime error text in a separate Messages array which tests can reference.
 //
-// These do not nest. FSolarisModule uses this bind point as well for producing formatted runtime
-// error messages, so we chain-call to it after recording -- which means an inner recorder's
-// diagnostics would be recorded by an enclosing one too.
+// Do not nest recorders: each active recorder sees every broadcast error.
 struct FScopedRuntimeErrorRecorder
 {
 	TArray<ERuntimeDiagnostic> Raised;
@@ -123,21 +121,22 @@ struct FScopedRuntimeErrorRecorder
 	// Message text is not enforced by this class, but it's available for tests to reference.
 	TArray<FString> Messages;
 
-	explicit FScopedRuntimeErrorRecorder(std::initializer_list<ERuntimeDiagnostic> InExpected)
+	explicit FScopedRuntimeErrorRecorder(std::initializer_list<ERuntimeDiagnostic> InExpected, bool bInLogErrors = false)
 		: Expected(InExpected)
-		, Previous(FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider)
+		, bPreviousLogErrors(FVerseRuntimeErrorDelegates::bLogErrors)
 	{
-		FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider.BindLambda(
-			[this](const ERuntimeDiagnostic Diagnostic, const FText& MessageText, const FString& Callstack) {
+		FVerseRuntimeErrorDelegates::bLogErrors = bInLogErrors;
+		Handle = FVerseRuntimeErrorDelegates::OnVerseRuntimeError.AddLambda(
+			[this](ERuntimeDiagnostic Diagnostic, const FText& MessageText, const FString&) {
 				Raised.Add(Diagnostic);
 				Messages.Add(MessageText.ToString());
-				return Previous.IsBound() ? Previous.Execute(Diagnostic, MessageText, Callstack) : FString();
 			});
 	}
 
 	~FScopedRuntimeErrorRecorder()
 	{
-		FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider = Previous;
+		FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Remove(Handle);
+		FVerseRuntimeErrorDelegates::bLogErrors = bPreviousLogErrors;
 
 		// Fail if the runtime error expectations did not match reality.
 		checkf(Raised == Expected, TEXT("Raised [%ls], expected [%ls]"), *Describe(Raised), *Describe(Expected));
@@ -155,7 +154,8 @@ private:
 	}
 
 	TArray<ERuntimeDiagnostic> Expected;
-	FVerseRuntimeErrorTextProvider Previous;
+	FDelegateHandle Handle;
+	bool bPreviousLogErrors;
 };
 
 // Enables the FrankenGC, calls Callback with a FRunningContext then re-disables

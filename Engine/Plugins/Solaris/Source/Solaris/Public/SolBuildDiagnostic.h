@@ -18,16 +18,7 @@ using FSolDiagnosticInfo = Verse::FDiagnosticInfo;
 using FSolDiagnosticLocus = Verse::FDiagnosticLocus;
 using FSolDiagnostic = Verse::FDiagnostic;
 using FSolBuildStatistics = Verse::FBuildStatistics;
-
-/**
- * One frame of a Solaris-script callstack: the method name plus the source location
- * of the active tracepoint inside it.
- */
-struct FSolMethodDiagnosticLocus
-{
-	FString FunctionName;
-	FSolDiagnosticLocus Location;  // 1-based, per FDiagnosticLocus
-};
+using FSolMethodDiagnosticLocus = Verse::FMethodDiagnosticLocus;
 
 #if WITH_VERSE_COMPILER
 struct ISolarisIdeDiagnostics;

@@ -1079,7 +1079,7 @@ void FVerseVMVNITestFixture::Define()
 
 			// Resume the error task from outside of a transaction, so it terminates the content scope and runs the defer.
 			{
-				FScopedRuntimeErrorRecorder Recorder{ERuntimeDiagnostic::ErrRuntime_Internal};
+				FScopedRuntimeErrorRecorder Recorder({ERuntimeDiagnostic::ErrRuntime_Internal}, /*bInLogErrors*/ true);
 				AddExpectedError(TEXT("ErrRuntime_Internal"), EAutomationExpectedErrorFlags::Contains, 1);
 				verse::BasicVNI::ResumeSum();
 			}

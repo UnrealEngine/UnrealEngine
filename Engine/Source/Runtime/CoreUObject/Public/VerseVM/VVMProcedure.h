@@ -136,7 +136,6 @@ struct AUTORTFM_DISABLE VProcedure : VCell
 		return static_cast<uint32>(BitCast<char*>(Data) - BitCast<char*>(GetOpsBegin()));
 	}
 
-	// TODO: Move call stack collection from FSolarisRuntime::GetVVMDebugCallstack to remove this AUTORTFM_OPEN.
 	AUTORTFM_OPEN const FLocation* GetLocation(const FOp& Op)
 	{
 		return GetLocation(BytecodeOffset(Op));

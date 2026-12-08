@@ -58,6 +58,7 @@
 #include "Verse/VerseUObjectBinding.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "VerseVMEngineEnvironment.h"
+#include "VerseVM/VVMDiagnostic.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMSession.h"
 #include "VerseVM/VVMCVars.h"
@@ -505,24 +506,21 @@ void FSolarisModule::StartupModule()
 #if WITH_VERSE_BPVM
 	PostGarbageCollectDelegateHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddStatic(&USolarisUtilLibrary::FlushCallSiteCaches);
 #endif
-	IVersePredictsModule::ClientGetRuntimeErrorCallstack.BindLambda([this](const FFrame& Frame) -> FString
+#if WITH_VERSE_BPVM
+	IVersePredictsModule::ClientGetRuntimeErrorCallstack.BindLambda([](const FFrame& Frame) -> FString
 		{
-			constexpr Verse::EDebugCallstackOptions Options = Verse::EDebugCallstackOptions::TruncateStack
-				| Verse::EDebugCallstackOptions::UseRelativeSourcePaths;
-
-			FText Callstack;
-			GetVerseRuntimeCallstackAsText(FString{}, Options, Callstack, &Frame);
-			return Callstack.ToString();
+			constexpr Verse::ECallstackOptions Options = Verse::ECallstackOptions::TruncateStack
+				| Verse::ECallstackOptions::UseRelativeSourcePaths;
+			TStringBuilder<256> Callstack;
+			Verse::FormatCallstack(Callstack, Options, {}, &Frame);
+			return FString(Callstack);
 		});
-	
+	Verse::FDiagnosticDelegates::CallstackProvider.BindRaw(this, &FSolarisModule::GetDebugCallstack);
+#endif
+
 	// NOTE: (yiliang.siew) This is so that we can capture the session ID broadcast either by UE or other games for servers
 	// when we want to associate server logs to Verse runtime events.
 	FCoreDelegates::GameSessionIDChanged.AddRaw(this, &FSolarisModule::OnGameSessionIDChanged);
-
-	// NOTE: (yiliang.siew) This is assuming that `VerseNative` will be unloaded _after_ Solaris on shutdown.
-	// Or that no Verse runtime error will happen when `VerseNative` is already unloaded.
-	VerseRuntimeErrorDelegateHandle = FVerseRuntimeErrorDelegates::OnVerseRuntimeError.AddStatic(FSolarisModule::HandleVerseRuntimeError);
-	FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider.BindStatic(&FSolarisModule::GetVerseRuntimeLog);
 
 	// Create runtime object
 	SolRuntime = MakeShared<FSolarisRuntime>();
@@ -588,7 +586,9 @@ void FSolarisModule::StartupModule()
 
 void FSolarisModule::ShutdownModule()
 {
+#if WITH_VERSE_BPVM
 	IVersePredictsModule::ClientGetRuntimeErrorCallstack.Unbind();
+#endif
 
 	Verse::FallbackContentScope::Shutdown();
 #if WITH_VERSE_COMPILER
@@ -624,8 +624,9 @@ void FSolarisModule::ShutdownModule()
 #endif
 	FCoreDelegates::GameSessionIDChanged.RemoveAll(this);
 
-	FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Remove(VerseRuntimeErrorDelegateHandle);
-	FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider.Unbind();
+#if WITH_VERSE_BPVM
+	Verse::FDiagnosticDelegates::CallstackProvider.Unbind();
+#endif
 
 	FPackageName::OnContentPathMounted().RemoveAll(this);
 	FPackageName::OnContentPathDismounted().RemoveAll(this);
@@ -1206,25 +1207,14 @@ bool FSolarisModule::IsDebuggingAllowed() const
 	return SolRuntime->IsDebuggingAllowed();
 }
 
+#if WITH_VERSE_BPVM
 bool FSolarisModule::GetDebugCallstack(
-	TArray<FSolMethodDiagnosticLocus>& OutDiagnostics,
-	const Verse::EDebugCallstackOptions Options,
-	const FFrame* StackFrame) const
-{
-	return GetDebugCallstack([&OutDiagnostics](FSolMethodDiagnosticLocus&& Entry)
-		{
-			OutDiagnostics.Emplace(MoveTemp(Entry));
-			return ESolarisAddDiagnosticResult::Continue;
-		}, Options, StackFrame);
-}
-
-bool FSolarisModule::GetDebugCallstack(
-	FSolarisAddDiagnosticEntry&& AddDiagnosticEntry,
-	const Verse::EDebugCallstackOptions Options,
+	Verse::FAddDiagnosticEntry&& AddDiagnosticEntry,
+	const Verse::ECallstackOptions Options,
 	const FFrame* StackFrame) const
 {
 	TSharedPtr<FVersePackages> VersePackages;
-	if (!EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::UseRelativeSourcePaths))
+	if (!EnumHasAnyFlags(Options, Verse::ECallstackOptions::UseRelativeSourcePaths))
 	{
 		VersePackages = GetAllVersePackages(); // make sure the collection of packages has been refreshed
 	}
@@ -1240,79 +1230,7 @@ bool FSolarisModule::GetDebugCallstack(
 		}, Options, StackFrame);
 }
 
-FSolarisModule::ERetrieveVerseRuntimeCallstackResult FSolarisModule::GetVerseRuntimeCallstackAsText(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText, const Verse::EDebugCallstackOptions Options, const FString& InCallstack, FText& OutText) const
-{
-#if WITH_VERSE_COMPILER
-	TStringBuilder<256> MessageBuilder;
-	MessageBuilder.Appendf(TEXT("%s\n\n"), *Verse::AsFormattedString(Diagnostic, MessageText));
-
-	FSolarisModule::ERetrieveVerseRuntimeCallstackResult Result;
-	if (InCallstack.IsEmpty())
-	{
-		FText CallstackText;
-		Result = GetVerseRuntimeCallstackAsText(FString{}, Options, CallstackText);
-		MessageBuilder.Append(CallstackText.ToString());
-	}
-	else
-	{
-		Result = FSolarisModule::ERetrieveVerseRuntimeCallstackResult::Success;
-
-		MessageBuilder.Append(TEXT("Callstack follows:\n"));
-		MessageBuilder.Append(InCallstack);
-	}
-
-	OutText = FText::FromString(FString{ MessageBuilder });
-	return Result;
-#else // WITH_VERSE_COMPILER
-	OutText = FText::FromString(Verse::AsFormattedString(Diagnostic, MessageText));
-	return FSolarisModule::ERetrieveVerseRuntimeCallstackResult::NoCallstackAvailable;
-#endif // WITH_VERSE_COMPILER
-}
-
-FSolarisModule::ERetrieveVerseRuntimeCallstackResult FSolarisModule::GetVerseRuntimeCallstackAsText(
-	const FString& PrependToCallstack,
-	const Verse::EDebugCallstackOptions Options,
-	FText& OutText,
-	const FFrame* StackFrame) const
-{
-	// We need to synthesize a callstack
-	::TArray<FSolMethodDiagnosticLocus> Callstack;
-
-	// Arbitrary size chosen here, last checked the Truncated size was 18
-	constexpr int32 StartingAllocation = 32;
-	if (EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::TruncateStack))
-	{
-		const int32 MaxDepth = Verse::CVarTruncatedCallstackMaxDepth.GetValueOnAnyThread();
-		Callstack.Reserve(FMath::Clamp(MaxDepth, 1, StartingAllocation)); // Clamp to not go below one frame or have an excessive amount (will grow if needed)
-	}
-	else
-	{
-		Callstack.Reserve(StartingAllocation);
-	}
-
-	const bool bCallstackAvailable = GetDebugCallstack(Callstack, Options, StackFrame);
-	if (bCallstackAvailable)
-	{
-		TStringBuilder<256> MessageBuilder;
-		MessageBuilder.Appendf(TEXT("%s callstack follows:"), EnumHasAnyFlags(Options, Verse::EDebugCallstackOptions::TruncateStack) ? TEXT("Truncated") : TEXT("Full"));
-
-		for (const FSolMethodDiagnosticLocus& Frame : Callstack)
-		{
-			// Prepend any special callstack info, like the log category
-			MessageBuilder.AppendChar('\n');
-			MessageBuilder.Append(PrependToCallstack);
-
-			const uLang::CUTF8String DemangledFunctionName = FSolarisDebugDatabase::DemangleFunctionName(Frame.FunctionName);
-			MessageBuilder.Appendf(TEXT("\t%s\t(Source: %s)"), UTF8_TO_TCHAR(DemangledFunctionName.AsUTF8()), *Frame.Location.ToString());
-		}
-
-		OutText = FText::FromString(FString{ MessageBuilder });
-		return FSolarisModule::ERetrieveVerseRuntimeCallstackResult::Success;
-	}
-
-	OutText = FText::FromString(TEXT("(Callstack unavailable)"));
-	return FSolarisModule::ERetrieveVerseRuntimeCallstackResult::NoCallstackAvailable;
-}
+#endif
 
 bool FSolarisModule::ReportVerseRuntimeErrorToCrashReporter(
 	const Verse::ERuntimeDiagnostic Diagnostic,
@@ -4007,25 +3925,6 @@ bool FSolarisModule::IsExperimentalAllowed(bool bIsExperimentalPluginVersion, EV
 #else
 	return true;
 #endif
-}
-
-FString FSolarisModule::GetVerseRuntimeLog(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message, const FString& Callstack)
-{
-#if WITH_VERSE_COMPILER
-	// NOTE: (yiliang.siew) We truncate the callstack here just in case there is a stack overflow.
-	// TODO: (yiliang.siew) This should handle event signal-ed tasks with different callstacks. Need to check the different `FExecutionContextManager` and scope guard stuff.
-	FText DiagnosticText;
-	ISolarisModule::Get().GetVerseRuntimeCallstackAsText(DiagnosticCode, Message, Verse::EDebugCallstackOptions::TruncateStack | Verse::EDebugCallstackOptions::UseRelativeSourcePaths, Callstack, DiagnosticText);
-	return DiagnosticText.ToString();
-#else
-	return FString::Format(TEXT("{0}. This build does not have the Verse compiler runtime bundled with it, so no other information is available."), { *Message.ToString() });
-#endif // WITH_VERSE_COMPILER
-}
-
-void FSolarisModule::HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic, const FText&, const FString& RuntimeErrorText)
-{
-	// The runtime error text is captured and formatted at the raise site (before the abort unwinds the stack) and passed in here.
-	UE_LOGF(LogVerseRuntime, Error, "%ls", *RuntimeErrorText);
 }
 
 #if WITH_VERSE_COMPILER

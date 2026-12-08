@@ -16,27 +16,6 @@ namespace Verse
 DEFINE_DERIVED_VCPPCLASSINFO(VHeapFrame);
 TGlobalTrivialEmergentTypePtr<&VHeapFrame::StaticCppClassInfo> VHeapFrame::GlobalTrivialEmergentType;
 
-void VFrame::GetStackDescription(FStringBuilderBase& StringBuilder, const FOp* PC) const
-{
-	if (Procedure)
-	{
-		StringBuilder << TEXT("\t");
-		if (const VUniqueString* FilePath = Procedure->FilePath.Get(); FilePath && !FilePath->AsStringView().IsEmpty())
-		{
-			StringBuilder << FilePath->AsStringView();
-		}
-		if (const VUniqueString* Name = Procedure->Name.Get(); Name && !Name->AsStringView().IsEmpty())
-		{
-			StringBuilder << TEXT(" ") << Name->AsStringView();
-		}
-		if (const FLocation* Loc = PC ? Procedure->GetLocation(*PC) : nullptr)
-		{
-			StringBuilder << TEXT(":") << Loc->Line;
-		}
-		StringBuilder << TEXT("\n");
-	}
-}
-
 template <typename TVisitor>
 void VHeapFrame::VisitReferencesImpl(TVisitor& Visitor)
 {
