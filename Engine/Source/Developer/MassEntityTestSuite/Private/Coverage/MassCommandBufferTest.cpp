@@ -3,6 +3,7 @@
 #include "AITestsCommon.h"
 #include "Async/ParallelFor.h"
 #include "HAL/Event.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Thread.h"
 #include "Mass/EntityManager.h"
@@ -13,6 +14,7 @@
 #include "Mass/EntityView.h"
 #include "Mass/ExecutionContext.h"
 #include "Mass/TestableEnsures.h"
+#include "Misc/ScopeExit.h"
 #include "Tasks/Task.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
@@ -954,6 +956,111 @@ struct FAccumulatingPool_CapCeiling : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FAccumulatingPool_CapCeiling, "System.Mass.Coverage.CommandBuffer.AccumulatingPoolCapCeiling");
 #endif // WITH_MASSENTITY_DEBUG
+
+namespace Private
+{
+	// Counted by PushCommand without ever gaining work, and records its own destruction.
+	struct FTestCommand_IdleProbe : public FMassDeferredSetCommand
+	{
+		static inline int32 DestroyedCount = 0;
+
+		virtual ~FTestCommand_IdleProbe() override
+		{
+			++DestroyedCount;
+		}
+
+		void Add()
+		{
+		}
+	};
+} // namespace Private
+
+// An owned instance without work stays behind in the source and dies with it, while the instance with work travels and runs.
+struct FCommands_MoveAppendMovesOnlyPendingInstances : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		bool bPendingCommandRan = false;
+		FMassCommandBuffer Source;
+		Source.PushCommand<Private::FTestCommand_IdleProbe>();
+		Source.PushCommand<FMassDeferredSetCommand>([&bPendingCommandRan](FMassEntityManager&)
+			{
+				bPendingCommandRan = true;
+			});
+
+		Private::FTestCommand_IdleProbe::DestroyedCount = 0;
+		EntityManager->Defer().MoveAppend(Source);
+		const int32 DestroyedByMoveAppend = Private::FTestCommand_IdleProbe::DestroyedCount;
+
+		// flushed before the first assertion, so that a failure does not leave pending commands in the manager's buffer
+		EntityManager->FlushCommands();
+
+		AITEST_EQUAL("The idle instance was not moved and died with the source's slots", DestroyedByMoveAppend, 1);
+		AITEST_TRUE("The instance with work was moved and ran", bPendingCommandRan);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_MoveAppendMovesOnlyPendingInstances, "System.Mass.Coverage.CommandBuffer.MoveAppendMovesOnlyPendingInstances");
+
+// A buffer can count pushes whose commands hold no work.
+// After MoveAppend drops those, the target's flush has nothing to sort.
+// With observer locking on, Flush must not inspect the first sorted entry of that empty order.
+struct FCommands_FlushCountedButEmptyWithObserverLock : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		IConsoleVariable* LockObserversCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("mass.commands.LockObserversDuringFlushing"));
+		AITEST_NOT_NULL("The observer-lock CVar is registered", LockObserversCVar);
+		const bool bPreviousLockObservers = LockObserversCVar->GetBool();
+		LockObserversCVar->Set(true, ECVF_SetByCode);
+		ON_SCOPE_EXIT
+		{
+			LockObserversCVar->Set(bPreviousLockObservers, ECVF_SetByCode);
+		};
+		AITEST_TRUE("The observer-lock CVar took the code-set value", LockObserversCVar->GetBool());
+
+		// Defer() returns the swapped-in buffer once the flush has run, so the flushed one is bound up front
+		FMassCommandBuffer& FlushedBuffer = EntityManager->Defer();
+		AITEST_EQUAL("The target holds no slots, so its sort order is empty", FlushedBuffer.GetAllocatedSize(), SIZE_T(0));
+
+		FMassCommandBuffer Source;
+		Source.PushCommand<Private::FTestCommand_IdleProbe>();
+		FlushedBuffer.MoveAppend(Source);
+		AITEST_TRUE("The target carries the source's count", FlushedBuffer.HasPendingCommands());
+
+		EntityManager->FlushCommands();
+
+		AITEST_FALSE("The flush consumed the count without any instance to run", FlushedBuffer.HasPendingCommands());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_FlushCountedButEmptyWithObserverLock, "System.Mass.Coverage.CommandBuffer.FlushCountedButEmptyWithObserverLock");
+
+struct FCommands_GetAllocatedSizeCountsAppendedInstances : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FMassCommandBuffer Buffer;
+		AITEST_EQUAL("A fresh buffer allocates nothing", Buffer.GetAllocatedSize(), SIZE_T(0));
+
+		// an empty deferred command allocates nothing itself, so what remains is the appended-instances array
+		Buffer.PushUniqueCommand(MakeUnique<FMassDeferredSetCommand>());
+		const SIZE_T AllocatedSize = Buffer.GetAllocatedSize();
+		Buffer.CancelCommands();
+
+		AITEST_TRUE("The appended-instances array is accounted for", AllocatedSize >= sizeof(TUniquePtr<FMassBatchedCommand>));
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_GetAllocatedSizeCountsAppendedInstances
+	, "System.Mass.Coverage.CommandBuffer.GetAllocatedSizeCountsAppendedInstances");
 
 } // UE::Mass::Test::Coverage
 

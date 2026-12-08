@@ -2,6 +2,7 @@
 
 #include "Async/ParallelFor.h"
 #include "HAL/Event.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Thread.h"
 #include "MassEntityLLTFixture.h"
@@ -12,6 +13,7 @@
 #include "Mass/EntityView.h"
 #include "Mass/ExecutionContext.h"
 #include "Mass/TestableEnsures.h"
+#include "Misc/ScopeExit.h"
 #include "Tasks/Task.h"
 
 #include "TestHarness.h"
@@ -928,6 +930,97 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::CommandBuffer::FlushOnU
 		INFO("The cancelled command never ran");
 		CHECK(FMassEntityView(*EntityManager, Entity).GetFragmentDataPtr<FTestFragment_Int>() == nullptr);
 	}
+}
+
+namespace Private
+{
+	// Counted by PushCommand without ever gaining work, and records its own destruction.
+	struct FTestCommand_IdleProbe : public FMassDeferredSetCommand
+	{
+		static inline int32 DestroyedCount = 0;
+
+		virtual ~FTestCommand_IdleProbe() override
+		{
+			++DestroyedCount;
+		}
+
+		void Add()
+		{
+		}
+	};
+} // namespace Private
+
+// An owned instance without work stays behind in the source and dies with it, while the instance with work travels and runs.
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::CommandBuffer::MoveAppendMovesOnlyPendingInstances", "[Mass][Coverage][CommandBuffer]")
+{
+	REQUIRE(EntityManager);
+
+	bool bPendingCommandRan = false;
+	FMassCommandBuffer Source;
+	Source.PushCommand<Private::FTestCommand_IdleProbe>();
+	Source.PushCommand<FMassDeferredSetCommand>([&bPendingCommandRan](FMassEntityManager&)
+		{
+			bPendingCommandRan = true;
+		});
+
+	Private::FTestCommand_IdleProbe::DestroyedCount = 0;
+	EntityManager->Defer().MoveAppend(Source);
+
+	INFO("The idle instance was not moved and died with the source's slots");
+	CHECK(Private::FTestCommand_IdleProbe::DestroyedCount == 1);
+
+	EntityManager->FlushCommands();
+
+	INFO("The instance with work was moved and ran");
+	CHECK(bPendingCommandRan);
+}
+
+// A buffer can count pushes whose commands hold no work.
+// After MoveAppend drops those, the target's flush has nothing to sort.
+// With observer locking on, Flush must not inspect the first sorted entry of that empty order.
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::CommandBuffer::FlushCountedButEmptyWithObserverLock", "[Mass][Coverage][CommandBuffer]")
+{
+	REQUIRE(EntityManager);
+
+	IConsoleVariable* LockObserversCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("mass.commands.LockObserversDuringFlushing"));
+	// REQUIRE: the lines below dereference the CVar
+	REQUIRE(LockObserversCVar);
+	const bool bPreviousLockObservers = LockObserversCVar->GetBool();
+	LockObserversCVar->Set(true, ECVF_SetByCode);
+	ON_SCOPE_EXIT
+	{
+		LockObserversCVar->Set(bPreviousLockObservers, ECVF_SetByCode);
+	};
+	CHECK(LockObserversCVar->GetBool());
+
+	// Defer() returns the swapped-in buffer once the flush has run, so the flushed one is bound up front
+	FMassCommandBuffer& FlushedBuffer = EntityManager->Defer();
+	INFO("The target holds no slots, so its sort order is empty");
+	CHECK(FlushedBuffer.GetAllocatedSize() == 0);
+
+	FMassCommandBuffer Source;
+	Source.PushCommand<Private::FTestCommand_IdleProbe>();
+	FlushedBuffer.MoveAppend(Source);
+	CHECK(FlushedBuffer.HasPendingCommands());
+
+	EntityManager->FlushCommands();
+
+	INFO("The flush consumed the count without any instance to run");
+	CHECK_FALSE(FlushedBuffer.HasPendingCommands());
+}
+
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::CommandBuffer::GetAllocatedSizeCountsAppendedInstances", "[Mass][Coverage][CommandBuffer]")
+{
+	FMassCommandBuffer Buffer;
+	CHECK(Buffer.GetAllocatedSize() == 0);
+
+	// an empty deferred command allocates nothing itself, so what remains is the appended-instances array
+	Buffer.PushUniqueCommand(MakeUnique<FMassDeferredSetCommand>());
+
+	INFO("The appended-instances array is accounted for");
+	CHECK(Buffer.GetAllocatedSize() >= sizeof(TUniquePtr<FMassBatchedCommand>));
+
+	Buffer.CancelCommands();
 }
 
 } // namespace UE::Mass::LLT

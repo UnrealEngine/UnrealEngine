@@ -38,6 +38,12 @@ namespace UE::Mass::Command
 
 	/**
 	 * Provides valid names for CSV profiling.
+	 * FCsvProfiler keeps the `const char*` behind **OutANSIName as the stat id and dereferences it later on the CSV processing thread,
+	 * so that character buffer must outlive the capture.
+	 * **OutName resolves to RecordCustomStat's FName overload, which copies the text, so its lifetime does not matter.
+	 * DefaultANSIBatchedName and each pair's FAnsiString are assigned once and never removed or reassigned.
+	 * Growing CommandBatchedFNames relocates the pairs but not the FAnsiString heap buffers, so the character pointer survives it.
+	 * The out-params point into the map's element storage and are only valid until the next call.
 	 * @param Command is the command instance
 	 * @param OutName is the name to use for csv custom stats
 	 * @param OutANSIName is the name to use for csv stats
@@ -92,6 +98,8 @@ void FMassCommandBuffer::ForceUpdateCurrentThreadID()
 
 bool FMassCommandBuffer::Flush(FMassEntityManager& EntityManager)
 {
+	// Flush is private to FMassEntityManager, which only ever calls it on the buffer it has just swapped out of the open slot,
+	// so this can only trip from a new call site, not a mistimed one.
 	check(!bIsFlushing);
 	TGuardValue FlushingGuard(bIsFlushing, true);
 
@@ -150,14 +158,15 @@ bool FMassCommandBuffer::Flush(FMassEntityManager& EntityManager)
 
 	TArray<FBatchedCommandsSortedIndex> CommandsOrder;
 	const int32 OwnedCommandsCount = CommandInstances.Num();
+	const int32 AppendedCommandsCount = AppendedCommandInstances.Num();
 
-	CommandsOrder.Reserve(OwnedCommandsCount);
+	CommandsOrder.Reserve(OwnedCommandsCount + AppendedCommandsCount);
 	for (int32 i = 0; i < OwnedCommandsCount; ++i)
 	{
 		const TUniquePtr<FMassBatchedCommand>& Command = CommandInstances[i];
 		CommandsOrder.Add(FBatchedCommandsSortedIndex(i, (Command && Command->HasWork())? CommandTypeOrder[static_cast<int32>(Command->GetOperationType())] : MAX_int32));
 	}
-	for (int32 i = 0; i < AppendedCommandInstances.Num(); ++i)
+	for (int32 i = 0; i < AppendedCommandsCount; ++i)
 	{
 		const TUniquePtr<FMassBatchedCommand>& Command = AppendedCommandInstances[i];
 		CommandsOrder.Add(FBatchedCommandsSortedIndex(i + OwnedCommandsCount, (Command && Command->HasWork()) ? CommandTypeOrder[static_cast<int32>(Command->GetOperationType())] : MAX_int32));
@@ -166,7 +175,9 @@ bool FMassCommandBuffer::Flush(FMassEntityManager& EntityManager)
 
 	TSharedPtr<FMassObserverManager::FObserverLock> ObserverLock;
 	TSharedPtr<FMassObserverManager::FCreationContext> CreationLock;
+	// empty only when this buffer holds no slots at all, e.g. a fresh target whose MoveAppend sources held only counted pushes without work
 	if (UE::Mass::Command::bLockObserversDuringFlushing
+		&& CommandsOrder.Num() > 0
 		&& CommandsOrder[0].GroupOrder < CommandTypeGroupToReleaseObserverLock)
 	{
 		ObserverLock = EntityManager.GetOrMakeObserversLock();
@@ -195,9 +206,12 @@ bool FMassCommandBuffer::Flush(FMassEntityManager& EntityManager)
 		}
 
 		const int32 CommandIndex = CommandsOrder[k].Index;
-		TUniquePtr<FMassBatchedCommand>& Command = CommandIndex < OwnedCommandsCount
+		// Raw pointer, not a reference into CommandInstances: a push into this buffer mid-Run() would grow the array and relocate the slots.
+		// Engine paths push into the other buffer, since FlushCommandsImpl advances OpenedCommandBufferIndex before calling Flush.
+		// Only a reference to this buffer held across that swap, such as an execution context created before it, can push here from Run().
+		FMassBatchedCommand* Command = (CommandIndex < OwnedCommandsCount
 			? CommandInstances[CommandIndex]
-			: AppendedCommandInstances[CommandIndex - OwnedCommandsCount];
+			: AppendedCommandInstances[CommandIndex - OwnedCommandsCount]).Get();
 		check(Command)
 
 #if CSV_PROFILER_STATS
@@ -217,6 +231,10 @@ bool FMassCommandBuffer::Flush(FMassEntityManager& EntityManager)
 		Command->Reset();
 	}
 
+	// A push into this buffer during Flush, through a reference held across the swap or an off-game-thread AppendCommands racing it,
+	// runs now, runs in a later flush, or is lost, depending on slot and timing.
+	// COMMAND_PUSHING_CHECK and MoveAppend's checkf report the first route where DO_CHECK is enabled.
+	// The second is a data race on this buffer, which MoveAppend's unsynchronized IsFlushing() read may miss.
 	AppendedCommandInstances.Reset();
 
 	ActiveCommandsCounter = 0;
@@ -235,6 +253,7 @@ void FMassCommandBuffer::CleanUp()
 void FMassCommandBuffer::MoveAppend(FMassCommandBuffer& Other)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandBuffer_MoveAppend);
+	checkf(!IsFlushing() && !Other.IsFlushing(), TEXT("MoveAppend during either buffer's flush would lose the moved commands"));
 
 	// @todo optimize, there's surely a way to do this faster than this.
 	UE_MT_SCOPED_WRITE_ACCESS(Other.PendingBatchCommandsDetector);
@@ -242,7 +261,17 @@ void FMassCommandBuffer::MoveAppend(FMassCommandBuffer& Other)
 	{
 		UE::TScopeLock Lock(AppendingCommandsCS);
 		UE_MT_SCOPED_WRITE_ACCESS(PendingBatchCommandsDetector);
-		AppendedCommandInstances.Append(MoveTemp(Other.CommandInstances));
+		// Other.CommandInstances is type-indexed: a slot is null until the producer first pushes that type,
+		// and again after CleanUp or a MoveAppend out of it.
+		// Only owned instances with pending work are moved, so idle owned slots do not reach this buffer's sort.
+		for (TUniquePtr<FMassBatchedCommand>& Command : Other.CommandInstances)
+		{
+			if (Command && Command->HasWork())
+			{
+				AppendedCommandInstances.Add(MoveTemp(Command));
+			}
+		}
+		Other.CommandInstances.Reset();
 		AppendedCommandInstances.Append(MoveTemp(Other.AppendedCommandInstances));
 		ActiveCommandsCounter += Other.ActiveCommandsCounter;
 		Other.ActiveCommandsCounter = 0;
@@ -262,6 +291,7 @@ SIZE_T FMassCommandBuffer::GetAllocatedSize() const
 	}
 
 	TotalSize += CommandInstances.GetAllocatedSize();
+	TotalSize += AppendedCommandInstances.GetAllocatedSize();
 
 	return TotalSize;
 }

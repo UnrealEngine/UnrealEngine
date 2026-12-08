@@ -158,6 +158,11 @@ struct FMassCommandBuffer
 		return *AppendedCommandInstances.Last().Get();
 	}
 
+	/**
+	 * Creates a brand new TCommand instance on every call.
+	 * Unlike PushCommand, there is no per-type instance reuse and no cross-call batching.
+	 * Each instance gets its own Run() at flush time, so per-entity calls in a loop cost one full command execution per entity.
+	 */
 	template<typename TCommand, typename... ArgsType>
 	requires UE::CDerivedFrom<UE::Mass::Clean<TCommand>, FMassBatchedCommand>
 		&& (UE::Mass::Command::TCommandTraits<TCommand>::RequiresUniqueHandling == true)
@@ -291,13 +296,22 @@ struct FMassCommandBuffer
 		PushCommand<FMassCommandAddFragmentInstancesWithSharedFragments<FMassArchetypeSharedFragmentValues, UE::Mass::Clean<TElements>...>>(Entity, MoveTemp(SharedValues), Forward<TElements>(InElements)...);
 	}
 
-	/** Adds any mix of non-shared element types to an entity. Types provided at runtime. Uses PushUniqueCommand. */
+	/**
+	 * Adds any mix of non-shared element types to an entity.
+	 * Types provided at runtime.
+	 * Uses PushUniqueCommand: one standalone command per call.
+	 * Prefer the multi-entity overload over calling this per entity.
+	 */
 	void AddElements(FMassEntityHandle Entity, TConstArrayView<const UScriptStruct*> ElementTypes)
 	{
 		PushUniqueCommand<FMassCommandAddElementList>(ElementTypes).Add(Entity);
 	}
 
-	/** Adds any mix of non-shared element types to entities. Types provided at runtime. Uses PushUniqueCommand. */
+	/**
+	 * Adds any mix of non-shared element types to entities.
+	 * Types provided at runtime.
+	 * Uses PushUniqueCommand: one standalone command per call, executed on its own at flush.
+	 */
 	void AddElements(TConstArrayView<FMassEntityHandle> Entities, TConstArrayView<const UScriptStruct*> ElementTypes)
 	{
 		PushUniqueCommand<FMassCommandAddElementList>(ElementTypes).Add(Entities);
@@ -317,13 +331,22 @@ struct FMassCommandBuffer
 		PushCommand<FMassCommandRemoveElements<TTypes...>>(Entities);
 	}
 
-	/** Removes any mix of element types from an entity. Types provided at runtime. Uses PushUniqueCommand. */
+	/**
+	 * Removes any mix of element types from an entity.
+	 * Types provided at runtime.
+	 * Uses PushUniqueCommand: one standalone command per call.
+	 * Prefer the multi-entity overload over calling this per entity.
+	 */
 	void RemoveElements(FMassEntityHandle Entity, TConstArrayView<const UScriptStruct*> ElementTypes)
 	{
 		PushUniqueCommand<FMassCommandRemoveElementList>(ElementTypes).Add(Entity);
 	}
 
-	/** Removes any mix of element types from entities. Types provided at runtime. Uses PushUniqueCommand. */
+	/**
+	 * Removes any mix of element types from entities.
+	 * Types provided at runtime.
+	 * Uses PushUniqueCommand: one standalone command per call, executed on its own at flush.
+	 */
 	void RemoveElements(TConstArrayView<FMassEntityHandle> Entities, TConstArrayView<const UScriptStruct*> ElementTypes)
 	{
 		PushUniqueCommand<FMassCommandRemoveElementList>(ElementTypes).Add(Entities);
