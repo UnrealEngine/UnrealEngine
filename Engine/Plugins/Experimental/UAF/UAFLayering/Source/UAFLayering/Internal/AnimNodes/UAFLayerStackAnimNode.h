@@ -7,8 +7,10 @@
 #include "AnimNodes/UAFLayerStackScope.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
 #include "UAF/AnimNodeCore/UAFAssetParameterOverride.h"
+#include "UAF/AnimNodeCore/UAFScopedTypeId.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
 
@@ -25,6 +27,16 @@ namespace UE::UAF::Layering
 
 namespace UE::UAF::Layering
 {
+	// Placeholder leaf of FUAFLayerConfig::StackModifierChain.
+	// Instantiating it builds a FUAFLayerHostNode from the config in the active FLayerStackBuildScope.
+	USTRUCT(meta = (Hidden))
+	struct FUAFLayerHostDesc : public FUAFAnimNodeDesc
+	{
+		GENERATED_BODY()
+
+		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+	};
+
 	USTRUCT(BlueprintType)
 	struct FUAFLayerConfig
 	{
@@ -41,6 +53,26 @@ namespace UE::UAF::Layering
 		// All additional layers and their content
 		UPROPERTY(EditAnywhere, Category = Layering)
 		TArray<TInstancedStruct<FUAFDefaultLayerNodeDesc>> LayerNodeDescs;
+
+		/**
+		 * The stack modifiers that wrap the combined pose of the layer stack, built on FUAFLayerHostDesc.
+		 * It stays invalid when the stack has no stack modifiers.
+		 */
+		UPROPERTY(EditAnywhere, Category = Layering)
+		FUAFAnimNodeDescEx StackModifierChain;
+
+		/**
+		 * Builds StackModifierChain from InModifiers.
+		 * Index 0 wraps the layer stack output, and each later index wraps the one before it.
+		 * Leaves StackModifierChain invalid when InModifiers has no valid entries.
+		 */
+		UE_API void BuildStackModifiers(const TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>& InModifiers);
+
+		/** Returns true when at least one stack modifier wraps the layer stack output. */
+		bool HasStackModifiers() const
+		{
+			return StackModifierChain.IsValid();
+		}
 		
 #if WITH_EDITORONLY_DATA
 		void Reset()
@@ -48,6 +80,7 @@ namespace UE::UAF::Layering
 			BaseNodeDesc = FUAFAnimNodeDescEx();
 			BaseLayerName = NAME_None;
 			LayerNodeDescs.Reset();
+			StackModifierChain = FUAFAnimNodeDescEx();
 		}
 #endif
 		
@@ -98,12 +131,62 @@ namespace UE::UAF::Layering
 		bool bPendingPrune = false;
 		int32 ChildIndex = INDEX_NONE;
 	};
-	
-	
+
+	// FUAFLayerHostDesc::CreateInstance reads this scope to find the config to build the layers from.
+	// FUAFLayerStackNode pushes it while it builds and while it updates, because a stack modifier can rebuild its input in PreUpdate.
+	struct FLayerStackBuildScope
+	{
+		static constexpr FUAFScopedTypeId TypeId = FUAFScopedTypeId::MakeFromString(TEXT("FLayerStackBuildScope"));
+
+		const FUAFLayerConfig* LayerConfig = nullptr;
+	};
+
+	// Holds the base layer and the layers of a layer stack as children.
+	// FUAFLayerStackNode is a layer host itself when the stack has no stack modifiers.
+	// With stack modifiers, FUAFLayerHostDesc builds a layer host at the bottom of the modifier chain.
+	class FUAFLayerHostNode : public FUAFAnimNode
+	{
+	public:
+		UE_API FUAFLayerHostNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerConfig& InLayerConfig);
+
+#if UAF_TRACE_ENABLED
+		UE_API virtual FString GetDebugName() const override;
+		UE_API virtual UStruct* GetDebugStruct() const override;
+#endif
+
+	protected:
+		// For FUAFLayerStackNode, which builds its children itself.
+		explicit FUAFLayerHostNode(FUAFAnimGraphUpdateContext& Context)
+			: FUAFAnimNode(Context)
+		{
+		}
+
+		// Prunes layers that can be pruned, and rebuilds layers that became enabled.
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+
+		// Builds the base layer, and the layers that are enabled, as children.
+		// The layers update from InLayerConfig after this, so it must outlive this node or the next ResetLayers.
+		void BuildLayerChildren(FUAFAnimGraphUpdateContext& Context, const FUAFLayerConfig& InLayerConfig);
+
+		// Removes the children and forgets the layer config.
+		void ResetLayers();
+
+#if DO_CHECK
+		UE_API virtual uint32 ValidateAnimOps(uint32 NumAnimOpInputs) override;
+#endif
+
+	private:
+		// The config the layers were built from, or null when this node holds no layers.
+		const FUAFLayerConfig* HostedLayerConfig = nullptr;
+
+		// Keeps track of the state of layers so we can prune or re-add them when needed.
+		TArray<FUAFLayerSlot> LayerStateTracker;
+	};
+
 	// Layer Stack Anim Node Hierarchy
 	// The layer stack builds a flat hierarchy of child nodes that allows to control the lifecycle of each layer branch more easily
 	//
-	// FUAFLayerStackNode
+	// FUAFLayerStackNode (without stack modifiers)
 	// ├── [Child 0] Base
 	// ├── [Child 1] Layer 1
 	// │               └── Layer 1 Content Node
@@ -111,7 +194,12 @@ namespace UE::UAF::Layering
 	// │               └── Layer 2 Content Node
 	// └── [Child 3] Layer 3
 	//                 └── Layer 3 Content Node
-	class FUAFLayerStackNode : public FUAFAnimNode
+	//
+	// FUAFLayerStackNode (with stack modifiers)
+	// └── [Child 0] StackModifier N -> ... -> StackModifier 1 -> FUAFLayerHostNode
+	//                                                              ├── [Child 0] Base
+	//                                                              └── [Child 1..M] Layers
+	class FUAFLayerStackNode : public FUAFLayerHostNode
 	{
 	public:
 		typedef FUAFLayerStackNodeDesc DescType;
@@ -132,16 +220,10 @@ namespace UE::UAF::Layering
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 
-#if DO_CHECK
-		UE_API virtual uint32 ValidateAnimOps(uint32 NumAnimOpInputs) override;
-#endif
 	private:
 		// Shared data for all layers
 		const FUAFLayerStackNodeDesc& NodeDesc;
-		
-		// Keeps track of the state of layers so we can prune or re-add them when needed
-		TArray<FUAFLayerSlot> LayerStateTracker;
-		
+
 		// Holds the layer stack asset's own variables, so its bindings resolve against it
 		// rather than against the enclosing module or graph
 		FUAFAssetInstance AssetInstance;
@@ -151,6 +233,10 @@ namespace UE::UAF::Layering
 
 		// Pushed while our layers update, see FUAFLayerStackScope
 		FUAFLayerStackScope LayerStackScope;
+
+		// Pushed while the stack modifiers build and update, see FLayerStackBuildScope.
+		// Its LayerConfig is null when the stack has no stack modifiers.
+		FLayerStackBuildScope BuildScope;
 
 #if WITH_EDITOR
 		int CompileCounter = 0;

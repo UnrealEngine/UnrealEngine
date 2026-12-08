@@ -2,6 +2,7 @@
 
 #include "UAFLayeringStyle.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
@@ -52,6 +53,7 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	.SetNormalPadding(FMargin(0, 0, 0, 1))
 	.SetPressedPadding(FMargin(0, 1, 0, 0)));
 	
+	const FVector2f Icon12x12(12.0f, 12.0f);
 	const FVector2f Icon16x16(16.0f, 16.0f);
 	const FVector2f Icon20x20(20.0f, 20.0f);
 	const FVector2f Icon64x64(64.0f, 64.0f);
@@ -125,6 +127,39 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	Set("Layer.CacheOnlyBackground", new FSlateRoundedBoxBrush(FName(*RootToContentDir("/Graph/GraphPanel_StripesBackground", TEXT(".png"))), FLinearColor(0.12f, 0.12f, 0.12f, 0.3f), 10.0f, FLinearColor::Transparent, 0.0f, FVector2f(64.0f, 64.0f), ESlateBrushTileType::Both));
 
 	Set("Layer.AddLayerBackground", new BORDER_BRUSH("/Icons/UMG/ToggleOutlines",  FMargin(4.0f/16.0f), FLinearColor::White));
+
+	// Stack Modifiers UI styles.
+	// FColor values are sRGB, so they match the layer stack mockup; FLinearColor literals would render much lighter.
+	const FLinearColor StackModifierAccent(FColor(212, 118, 26));
+	const FLinearColor StackModifierText(FColor(243, 176, 107));
+	const FLinearColor StackModifierFill(FColor(43, 33, 23));
+	const FLinearColor StackModifierFillHovered(FColor(58, 44, 30));
+	const FLinearColor StackModifierAddFill(FColor(56, 56, 56));
+	const FLinearColor StackModifierAddBorder(FColor(76, 76, 76));
+	const FLinearColor StackModifierAddPlus(FColor(118, 160, 70));
+	const FLinearColor StackModifierMutedText(FColor(154, 154, 154));
+	const FLinearColor StackModifierRowBg(FColor(34, 34, 34));
+	const FLinearColor StackModifierContainerBg(FColor(44, 44, 44));
+
+	Set("LayerStack.Colors.StackModifierAccent", FSlateColor(StackModifierAccent));
+	Set("LayerStack.Colors.StackModifierText", FSlateColor(StackModifierText));
+	Set("LayerStack.Colors.StackModifierAddPlus", FSlateColor(StackModifierAddPlus));
+	// The theme's Secondary text color is too dark to read on the stack modifier backgrounds.
+	Set("LayerStack.Colors.StackModifierMutedText", FSlateColor(StackModifierMutedText));
+	Set("LayerStack.StackModifiers.Pill", new FSlateRoundedBoxBrush(StackModifierFill, 3.0f, FSlateColor(StackModifierAccent), 1.0f));
+	Set("LayerStack.StackModifiers.PillHovered", new FSlateRoundedBoxBrush(StackModifierFillHovered, 3.0f, FSlateColor(StackModifierAccent), 1.0f));
+	Set("LayerStack.StackModifiers.AddButton", new FSlateRoundedBoxBrush(StackModifierAddFill, 3.0f, FSlateColor(StackModifierAddBorder), 1.0f));
+	Set("LayerStack.StackModifiers.Container", new FSlateRoundedBoxBrush(StackModifierContainerBg, 4.0f, StackModifierAccent, 1.0f));
+	Set("LayerStack.StackModifiers.Row", new FSlateRoundedBoxBrush(StackModifierRowBg, 2.0f));
+	Set("LayerStack.StackModifiers.RowAccent", new FSlateColorBrush(StackModifierAccent));
+	Set("LayerStack.StackModifiers.Dot", new FSlateRoundedBoxBrush(StackModifierAccent, 3.0f, FVector2f(6.0f, 6.0f)));
+
+	Set("LayerStack.StackModifiers.Icon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/filter", Icon12x12, FSlateColor(StackModifierAccent)));
+	Set("LayerStack.StackModifiers.CaretRight", new CORE_IMAGE_BRUSH_SVG("Starship/Common/caret-right", Icon12x12, FStyleColors::Foreground));
+	Set("LayerStack.StackModifiers.CaretDown", new CORE_IMAGE_BRUSH_SVG("Starship/Common/caret-down", Icon12x12, FStyleColors::Foreground));
+	Set("LayerStack.StackModifiers.MoveUp", new CORE_IMAGE_BRUSH_SVG("Starship/Common/arrow-up", Icon12x12, FStyleColors::Foreground));
+	Set("LayerStack.StackModifiers.MoveDown", new CORE_IMAGE_BRUSH_SVG("Starship/Common/arrow-down", Icon12x12, FStyleColors::Foreground));
+	Set("LayerStack.StackModifiers.Remove", new CORE_IMAGE_BRUSH_SVG("Starship/Common/close-small", Icon12x12, FStyleColors::Foreground));
 	
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

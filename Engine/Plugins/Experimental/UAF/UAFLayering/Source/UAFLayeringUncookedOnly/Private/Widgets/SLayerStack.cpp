@@ -21,18 +21,121 @@
 #include "Layers/UAFLayerBlendProviderBase.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
+#include "Styling/AppStyle.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SSpacer.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
 #include "StructViewerModule.h"
+#include "IDetailTreeNode.h"
+#include "IPropertyRowGenerator.h"
+#include "PropertyEditorModule.h"
+#include "PropertyHandle.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
+#include "Widgets/SLayerMemberView.h"
 
 #define LOCTEXT_NAMESPACE "FUAFLayerStackWidget"
 
 namespace UE::UAF::Layering
 {
+
+bool FStackModifierStructFilter::IsStructAllowed(const FStructViewerInitializationOptions&, const UScriptStruct* InStruct, TSharedRef<FStructViewerFilterFuncs>)
+{
+	if (InStruct == nullptr || InStruct == FUAFModifierAnimNodeDesc::StaticStruct() || !InStruct->IsChildOf(FUAFModifierAnimNodeDesc::StaticStruct()))
+	{
+		return false;
+	}
+
+	if (InStruct->HasMetaData(TEXT("Hidden")) || InStruct->HasMetaData(TEXT("Deprecated")))
+	{
+		return false;
+	}
+
+	return !AssetReferenceFilter.IsValid() || AssetReferenceFilter->PassesFilter(FAssetData(InStruct));
+}
+
+void SLayerStack::CollectChildPropertyRows(const TArray<TSharedRef<IDetailTreeNode>>& Nodes, FName InputPropertyName, const TSharedRef<SVerticalBox>& TargetBox, int32 IndentLevel)
+{
+	for (const TSharedRef<IDetailTreeNode>& Node : Nodes)
+	{
+		const TSharedPtr<IPropertyHandle> Handle = Node->CreatePropertyHandle();
+		if (Handle.IsValid() && Handle->GetProperty() && Handle->GetProperty()->GetFName() == InputPropertyName)
+		{
+			continue;
+		}
+
+		if (Node->GetNodeType() == EDetailNodeType::Item)
+		{
+			// Custom rows from a customization have no property handle, so they only use the widgets they built.
+			const bool bHasProperty = Handle.IsValid() && Handle->GetProperty();
+			const FNodeWidgets NodeWidgets = Node->CreateNodeWidgets();
+			const TSharedPtr<SWidget> NameWidget = NodeWidgets.NameWidget.IsValid() || !bHasProperty
+				? NodeWidgets.NameWidget
+				: Handle->CreatePropertyNameWidget();
+			const TSharedPtr<SWidget> ValueWidget = NodeWidgets.ValueWidget.IsValid() || !bHasProperty
+				? NodeWidgets.ValueWidget
+				: Handle->CreatePropertyValueWidgetWithCustomization(nullptr);
+
+			if (NameWidget.IsValid() && ValueWidget.IsValid())
+			{
+				TargetBox->AddSlot()
+				.AutoHeight()
+				.Padding(FMargin(12.0f * IndentLevel, 2.0f, 0.0f, 2.0f))
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(0.38f)
+					.VAlign(VAlign_Center)
+					.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+					[
+						NameWidget.ToSharedRef()
+					]
+					+ SHorizontalBox::Slot()
+					.FillWidth(0.62f)
+					.VAlign(VAlign_Center)
+					[
+						ValueWidget.ToSharedRef()
+					]
+				];
+			}
+			else if (NodeWidgets.WholeRowWidget.IsValid())
+			{
+				TargetBox->AddSlot()
+				.AutoHeight()
+				.Padding(FMargin(12.0f * IndentLevel, 2.0f, 0.0f, 2.0f))
+				[
+					NodeWidgets.WholeRowWidget.ToSharedRef()
+				];
+			}
+
+			// Struct and array properties only show a header row, so their members follow one level in.
+			// Hidden children stay hidden, the same as in the details panel.
+			// Only the modifier's own input is skipped, so a member with the same name still shows.
+			TArray<TSharedRef<IDetailTreeNode>> Children;
+			Node->GetChildren(Children);
+			if (!Children.IsEmpty())
+			{
+				CollectChildPropertyRows(Children, NAME_None, TargetBox, IndentLevel + 1);
+			}
+		}
+		else
+		{
+			TArray<TSharedRef<IDetailTreeNode>> Children;
+			Node->GetChildren(Children);
+			if (!Children.IsEmpty())
+			{
+				CollectChildPropertyRows(Children, InputPropertyName, TargetBox, IndentLevel);
+			}
+		}
+	}
+}
 
 void SLayerStack::PrivateRegisterAttributes(FSlateAttributeInitializer&)
 {
@@ -56,6 +159,11 @@ void SLayerStack::Construct(const FArguments& InArgs)
 		EditorData->OnLayerLayoutChanged.AddSP(this, &SLayerStack::OnLayerLayoutChanged);
 		EditorData->OnLayerSelectionChanged.AddSP(this, &SLayerStack::OnLayerSelectionChanged);
 		EditorData->OnNewLayerAdded.AddSP(this, &SLayerStack::OnNewLayerAdded);
+
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		StackModifiersRowGenerator = PropertyEditorModule.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+		StackModifiersRowGenerator->SetObjects({ EditorData });
+		StackModifiersRowGenerator->OnRowsRefreshed().AddSP(this, &SLayerStack::RebuildStackModifiersList);
 	}
 	
 	CacheLayersForList();
@@ -105,46 +213,19 @@ void SLayerStack::Construct(const FArguments& InArgs)
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			.VAlign(VAlign_Bottom)
-			.Padding(0.0f, 20.0f)
+			.Padding(0.0f, 8.0f, 0.0f, 0.0f)
 			[
+				// The stack modifiers come after the layers, because they run last, on the final pose.
+				// Their bar shares the bottom row with the add layer and show graph buttons.
 				SNew(SOverlay)
 				+ SOverlay::Slot()
-				.HAlign(HAlign_Left)
+				.HAlign(HAlign_Fill)
 				[
-					SNew(SBorder)
-					.Padding(10.0f)
-					.BorderImage(FUAFLayeringStyle::Get().GetBrush(TEXT("LayerStack.InnerBorder")))
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						[
-							SNew(SBorder)
-							.VAlign(VAlign_Center)
-							.HAlign(HAlign_Center)
-							.Padding(10.0f)
-							.BorderImage(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.Background")))
-							[
-								SNew(SImage)
-								.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.PoseIconBig")))
-							]
-						]
-						+ SHorizontalBox::Slot()
-						.Padding(10.0f, 10.0f)
-						[
-							SNew(SVerticalBox)
-							+ SVerticalBox::Slot()
-							[
-								SNew(STextBlock)
-								.Text(LOCTEXT("FinalCachedPoseLabel", "Layer Stack Output Pose"))
-								.ToolTipText(LOCTEXT("FinalCachedPoseTooltip", "Set this to cache the final output pose of the whole layer stack"))
-							]
-						]
-					]
+					CreateStackModifiersSection()
 				]
 				+ SOverlay::Slot()
 				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
+				.VAlign(VAlign_Bottom)
 				[
 					SNew(SBox)
 					.Visibility_Lambda([this]()
@@ -182,17 +263,549 @@ void SLayerStack::Construct(const FArguments& InArgs)
 			]
 		]
 	];
+
+	RebuildStackModifiersList();
 }
 
 SLayerStack::~SLayerStack()
 {
-	LayerListView->ClearItemsSource();
+	if (LayerListView.IsValid())
+	{
+		LayerListView->ClearItemsSource();
+	}
 	CachedListItems.Empty();
+}
+
+TSharedRef<SWidget> SLayerStack::CreateStackModifiersSection()
+{
+	return SAssignNew(StackModifiersSection, SVerticalBox)
+		.Visibility_Lambda([this]()
+		{
+			// The section stays visible while modifiers exist, so a user who switched to TraitOnly can still remove them.
+			const UUAFLayerStack_EditorData* EditorData = GetEditorData();
+			const bool bShowSection = EditorData && (EditorData->ShouldCreateAnimNodeData() || !EditorData->GetStackModifiers().IsEmpty());
+			return bShowSection ? EVisibility::Visible : EVisibility::Collapsed;
+		})
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+		[
+			SNew(SBorder)
+			.BorderImage(FUAFLayeringStyle::Get().GetBrush(TEXT("LayerStack.StackModifiers.Container")))
+			.Padding(FMargin(0.0f))
+			.Visibility_Lambda([this]()
+			{
+				return bStackModifiersExpanded ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(FMargin(12.0f, 8.0f))
+				[
+					SNew(SBox)
+					.WidthOverride(76.0f)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("StackModifiersContainerLabel", "STACK"))
+							.Font(FAppStyle::GetFontStyle(TEXT("SmallFontBold")))
+							.ColorAndOpacity(FStyleColors::Foreground)
+						]
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(0.0f, 2.0f, 0.0f, 0.0f)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("StackModifiersContainerHint", "Runs last, on the final pose"))
+							.Font(FCoreStyle::GetDefaultFontStyle("Italic", 8))
+							.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor(TEXT("LayerStack.Colors.StackModifierMutedText")))
+							.AutoWrapText(true)
+						]
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SBox)
+					.WidthOverride(2.0f)
+					[
+						SNew(SImage)
+						.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("LayerStack.StackModifiers.RowAccent")))
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.Padding(FMargin(8.0f))
+				[
+					SAssignNew(StackModifiersListBox, SVerticalBox)
+				]
+			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SBorder)
+				.BorderImage(FUAFLayeringStyle::Get().GetBrush(TEXT("LayerStack.StackModifiers.Pill")))
+				.Padding(FMargin(2.0f, 1.0f))
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "NoBorder")
+					.ContentPadding(FMargin(6.0f, 4.0f))
+					.ToolTipText(LOCTEXT("StackModifiersToggleTooltip", "Show or hide modifiers that wrap the entire layer stack output pose."))
+					.OnClicked_Lambda([this]()
+					{
+						bStackModifiersExpanded = !bStackModifiersExpanded;
+						return FReply::Handled();
+					})
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+						[
+							SNew(SImage)
+							.Image_Lambda([this]()
+							{
+								return FUAFLayeringStyle::Get().GetBrush(bStackModifiersExpanded
+									? TEXT("LayerStack.StackModifiers.CaretDown")
+									: TEXT("LayerStack.StackModifiers.CaretRight"));
+							})
+							.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor(TEXT("LayerStack.Colors.StackModifierAccent")))
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(0.0f, 0.0f, 5.0f, 0.0f)
+						[
+							SNew(SImage)
+							.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("LayerStack.StackModifiers.Icon")))
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(0.0f, 0.0f, 6.0f, 0.0f)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("StackModifiersLabel", "Stack Modifiers"))
+							.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor(TEXT("LayerStack.Colors.StackModifierText")))
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text_Lambda([this]()
+							{
+								const UUAFLayerStack_EditorData* EditorData = GetEditorData();
+								return FText::AsNumber(EditorData ? EditorData->GetStackModifiers().Num() : 0);
+							})
+							.Font(FAppStyle::GetFontStyle(TEXT("NormalFontBold")))
+							.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor(TEXT("LayerStack.Colors.StackModifierText")))
+						]
+					]
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(8.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(SBorder)
+				.BorderImage(FUAFLayeringStyle::Get().GetBrush(TEXT("LayerStack.StackModifiers.AddButton")))
+				.Padding(FMargin(2.0f, 1.0f))
+				[
+					SNew(SComboButton)
+					.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+					.HasDownArrow(false)
+					.ContentPadding(FMargin(5.0f, 3.0f))
+					.ToolTipText(LOCTEXT("AddStackModifierTooltip", "Add a modifier that wraps the final combined pose of the layer stack."))
+					.OnGetMenuContent(this, &SLayerStack::CreateAddStackModifierMenu)
+					.ButtonContent()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("AddStackModifierPlus", "+"))
+							.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor(TEXT("LayerStack.Colors.StackModifierAddPlus")))
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("AddStackModifierLabel", "Mod"))
+							.ColorAndOpacity(FStyleColors::Foreground)
+						]
+					]
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(10.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("StackModifiersHint", "Runs last, on the final pose."))
+				.Font(FAppStyle::GetFontStyle(TEXT("NormalFontItalic")))
+				.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor(TEXT("LayerStack.Colors.StackModifierMutedText")))
+			]
+		];
+}
+
+TSharedRef<SWidget> SLayerStack::CreateAddStackModifierMenu()
+{
+	FStructViewerInitializationOptions Options;
+	Options.Mode = EStructViewerMode::StructPicker;
+	Options.DisplayMode = EStructViewerDisplayMode::ListView;
+	Options.NameTypeToDisplay = EStructViewerNameTypeToDisplay::DisplayName;
+	const TSharedRef<FStackModifierStructFilter> StructFilter = MakeShared<FStackModifierStructFilter>();
+	if (GEditor && LayerStack.IsValid())
+	{
+		// Same rule as the layer modifier picker: only offer structs the layer stack asset may reference.
+		FAssetReferenceFilterContext AssetReferenceFilterContext;
+		AssetReferenceFilterContext.AddReferencingAsset(LayerStack.Get());
+		StructFilter->AssetReferenceFilter = GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+	}
+	Options.StructFilter = StructFilter;
+	Options.bShowNoneOption = false;
+	Options.bAllowViewOptions = false;
+
+	const FOnStructPicked OnPicked = FOnStructPicked::CreateSP(this, &SLayerStack::OnStackModifierStructPicked);
+
+	return SNew(SBox)
+		.WidthOverride(280.0f)
+		.MaxDesiredHeight(420.0f)
+		[
+			FModuleManager::LoadModuleChecked<FStructViewerModule>("StructViewer").CreateStructViewer(Options, OnPicked)
+		];
+}
+
+void SLayerStack::OnStackModifierStructPicked(const UScriptStruct* PickedStruct)
+{
+	FSlateApplication::Get().DismissAllMenus();
+
+	UUAFLayerStack_EditorData* EditorData = GetEditorData();
+	if (EditorData && PickedStruct)
+	{
+		bStackModifiersExpanded = true;
+		const int32 AddedIndex = EditorData->AddStackModifier(PickedStruct);
+		if (AddedIndex != INDEX_NONE)
+		{
+			// The add refreshes the row generator, which rebuilds the list, and the row reads this set when it paints.
+			ExpandedStackModifierIndices.Add(AddedIndex);
+		}
+	}
+}
+
+TSharedRef<SWidget> SLayerStack::BuildStackModifierPropertyRows(int32 ModifierIndex) const
+{
+	TSharedRef<SVerticalBox> PropertiesBox = SNew(SVerticalBox);
+
+	if (!StackModifiersRowGenerator.IsValid())
+	{
+		return PropertiesBox;
+	}
+
+	const TSharedPtr<IPropertyHandle> ArrayHandle = SLayerMemberView::FindMemberInNodes(StackModifiersRowGenerator->GetRootTreeNodes(), UUAFLayerStack_EditorData::GetStackModifiersPropertyName());
+	const TSharedPtr<IDetailTreeNode> ArrayNode = ArrayHandle.IsValid() ? StackModifiersRowGenerator->FindTreeNode(ArrayHandle) : nullptr;
+	if (!ArrayNode.IsValid())
+	{
+		return PropertiesBox;
+	}
+
+	// Every element is listed, so the element at ModifierIndex is the modifier at that index.
+	TArray<TSharedRef<IDetailTreeNode>> ElementNodes;
+	ArrayNode->GetChildren(ElementNodes, true);
+	if (!ElementNodes.IsValidIndex(ModifierIndex))
+	{
+		return PropertiesBox;
+	}
+
+	// Fields hidden by a customization or an EditConditionHides stay hidden, the same as in the details panel.
+	TArray<TSharedRef<IDetailTreeNode>> FieldNodes;
+	ElementNodes[ModifierIndex]->GetChildren(FieldNodes);
+
+	CollectChildPropertyRows(FieldNodes, GET_MEMBER_NAME_CHECKED(FUAFModifierAnimNodeDesc, Input), PropertiesBox, 0);
+
+	if (PropertiesBox->NumSlots() == 0)
+	{
+		PropertiesBox->AddSlot()
+		.AutoHeight()
+		.Padding(FMargin(4.0f, 2.0f))
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("StackModifierNoProperties", "No editable properties."))
+			.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor(TEXT("LayerStack.Colors.StackModifierMutedText")))
+		];
+	}
+
+	return PropertiesBox;
+}
+
+void SLayerStack::SwapStackModifierExpansion(int32 IndexA, int32 IndexB)
+{
+	const bool bWasAExpanded = ExpandedStackModifierIndices.Remove(IndexA) > 0;
+	const bool bWasBExpanded = ExpandedStackModifierIndices.Remove(IndexB) > 0;
+	if (bWasAExpanded)
+	{
+		ExpandedStackModifierIndices.Add(IndexB);
+	}
+	if (bWasBExpanded)
+	{
+		ExpandedStackModifierIndices.Add(IndexA);
+	}
+}
+
+void SLayerStack::RebuildStackModifiersList()
+{
+	if (!StackModifiersListBox.IsValid())
+	{
+		return;
+	}
+
+	StackModifiersListBox->ClearChildren();
+
+	UUAFLayerStack_EditorData* EditorData = GetEditorData();
+	if (!EditorData)
+	{
+		return;
+	}
+
+	const TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>& Modifiers = EditorData->GetStackModifiers();
+	if (Modifiers.IsEmpty())
+	{
+		StackModifiersListBox->AddSlot()
+		.AutoHeight()
+		.Padding(FMargin(4.0f, 2.0f))
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("NoStackModifiersHint", "No stack modifiers. Click '+ Mod' to wrap the layer stack output pose."))
+			.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor(TEXT("LayerStack.Colors.StackModifierMutedText")))
+		];
+		return;
+	}
+
+	const int32 NumModifiers = Modifiers.Num();
+	for (int32 ModifierIndex = 0; ModifierIndex < NumModifiers; ++ModifierIndex)
+	{
+		const UScriptStruct* ModifierStruct = Modifiers[ModifierIndex].GetScriptStruct();
+		const FText DisplayName = ModifierStruct ? ModifierStruct->GetDisplayNameText() : LOCTEXT("InvalidStackModifier", "(Invalid Modifier)");
+		const FText IndexLabel = FText::Format(LOCTEXT("StackModifierIndexLabel", "MODIFIER {0}"), FText::AsNumber(ModifierIndex + 1));
+
+		StackModifiersListBox->AddSlot()
+		.AutoHeight()
+		.Padding(FMargin(0.0f, ModifierIndex > 0 ? 4.0f : 0.0f, 0.0f, 0.0f))
+		[
+			SNew(SBorder)
+			.BorderImage(FUAFLayeringStyle::Get().GetBrush(TEXT("LayerStack.StackModifiers.Row")))
+			.Padding(FMargin(0.0f))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SBox)
+					.WidthOverride(2.0f)
+					[
+						SNew(SImage)
+						.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("LayerStack.StackModifiers.RowAccent")))
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.Padding(FMargin(8.0f, 5.0f))
+				[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "NoBorder")
+						.ContentPadding(FMargin(0.0f))
+						.OnClicked_Lambda([this, ModifierIndex]()
+						{
+							if (ExpandedStackModifierIndices.Contains(ModifierIndex))
+							{
+								ExpandedStackModifierIndices.Remove(ModifierIndex);
+							}
+							else
+							{
+								ExpandedStackModifierIndices.Add(ModifierIndex);
+							}
+							return FReply::Handled();
+						})
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							.Padding(0.0f, 0.0f, 6.0f, 0.0f)
+							[
+								SNew(SImage)
+								.Image_Lambda([this, ModifierIndex]()
+								{
+									return FUAFLayeringStyle::Get().GetBrush(ExpandedStackModifierIndices.Contains(ModifierIndex)
+										? TEXT("LayerStack.StackModifiers.CaretDown")
+										: TEXT("LayerStack.StackModifiers.CaretRight"));
+								})
+							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+							[
+								SNew(SImage)
+								.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("LayerStack.StackModifiers.Dot")))
+							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+							[
+								SNew(STextBlock)
+								.Text(IndexLabel)
+								.Font(FAppStyle::GetFontStyle(TEXT("SmallFont")))
+								.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor(TEXT("LayerStack.Colors.StackModifierMutedText")))
+							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							[
+								SNew(STextBlock)
+								.Text(DisplayName)
+								.Font(FAppStyle::GetFontStyle(TEXT("NormalFontBold")))
+								.ColorAndOpacity(FStyleColors::Foreground)
+							]
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+						.ContentPadding(FMargin(3.0f))
+						.IsEnabled(ModifierIndex > 0)
+						.ToolTipText(LOCTEXT("MoveStackModifierUpTooltip", "Move modifier earlier in the chain."))
+						.OnClicked_Lambda([this, ModifierIndex]()
+						{
+							if (UUAFLayerStack_EditorData* EditorData = GetEditorData())
+							{
+								SwapStackModifierExpansion(ModifierIndex, ModifierIndex - 1);
+								EditorData->MoveStackModifierUp(ModifierIndex);
+							}
+							return FReply::Handled();
+						})
+						[
+							SNew(SImage)
+							.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("LayerStack.StackModifiers.MoveUp")))
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(2.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+						.ContentPadding(FMargin(3.0f))
+						.IsEnabled(ModifierIndex < NumModifiers - 1)
+						.ToolTipText(LOCTEXT("MoveStackModifierDownTooltip", "Move modifier later in the chain."))
+						.OnClicked_Lambda([this, ModifierIndex]()
+						{
+							if (UUAFLayerStack_EditorData* EditorData = GetEditorData())
+							{
+								SwapStackModifierExpansion(ModifierIndex, ModifierIndex + 1);
+								EditorData->MoveStackModifierDown(ModifierIndex);
+							}
+							return FReply::Handled();
+						})
+						[
+							SNew(SImage)
+							.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("LayerStack.StackModifiers.MoveDown")))
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+						.ContentPadding(FMargin(3.0f))
+						.ToolTipText(LOCTEXT("RemoveStackModifierTooltip", "Remove this stack modifier."))
+						.OnClicked_Lambda([this, ModifierIndex]()
+						{
+							if (UUAFLayerStack_EditorData* EditorData = GetEditorData())
+							{
+								// The rows after the removed one move up by one, so their expanded state moves with them.
+								TSet<int32> UpdatedExpandedIndices;
+								for (const int32 ExpandedIndex : ExpandedStackModifierIndices)
+								{
+									if (ExpandedIndex < ModifierIndex)
+									{
+										UpdatedExpandedIndices.Add(ExpandedIndex);
+									}
+									else if (ExpandedIndex > ModifierIndex)
+									{
+										UpdatedExpandedIndices.Add(ExpandedIndex - 1);
+									}
+								}
+								ExpandedStackModifierIndices = MoveTemp(UpdatedExpandedIndices);
+								EditorData->RemoveStackModifier(ModifierIndex);
+							}
+							return FReply::Handled();
+						})
+						[
+							SNew(SImage)
+							.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("LayerStack.StackModifiers.Remove")))
+						]
+					]
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMargin(16.0f, 6.0f, 4.0f, 2.0f))
+				[
+					SNew(SBox)
+					.Visibility_Lambda([this, ModifierIndex]()
+					{
+						return ExpandedStackModifierIndices.Contains(ModifierIndex) ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+					[
+						BuildStackModifierPropertyRows(ModifierIndex)
+					]
+				]
+				]
+			]
+		];
+	}
 }
 
 FReply SLayerStack::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (InKeyEvent.GetKey() == EKeys::Delete)
+	// Delete in the stack modifier section, its header included, must not remove the selected layer.
+	const bool bStackModifierHasFocus = StackModifiersSection.IsValid() && StackModifiersSection->HasFocusedDescendants();
+	if (InKeyEvent.GetKey() == EKeys::Delete && !bStackModifierHasFocus)
 	{
 		// Removes the selected layer in the layer stack, unless it is the base layer
 		UUAFLayerStack_EditorData* EditorData = GetEditorData();
@@ -454,6 +1067,17 @@ void SLayerStack::OnLayerLayoutChanged()
 	
 	CacheLayersForList();
 	LayerListView->RebuildList();
+
+	// SetObjects broadcasts OnRowsRefreshed, which rebuilds the stack modifier list.
+	UUAFLayerStack_EditorData* EditorData = GetEditorData();
+	if (StackModifiersRowGenerator.IsValid() && EditorData != nullptr)
+	{
+		StackModifiersRowGenerator->SetObjects({ EditorData });
+	}
+	else
+	{
+		RebuildStackModifiersList();
+	}
 }
 
 void SLayerStack::OnLayerSelectionChanged(const TWeakObjectPtr<UUAFLayer> SelectedLayer) const
@@ -600,4 +1224,3 @@ TSharedRef<SWidget> SLayerStack::CreateAddLayerButton(UUAFLayerStack_EditorData*
 
 }
 #undef LOCTEXT_NAMESPACE
-	
