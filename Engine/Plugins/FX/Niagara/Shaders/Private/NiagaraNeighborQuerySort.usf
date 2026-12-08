@@ -154,14 +154,32 @@ void HistogramCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThrea
 
 	int MyCellId = SortedCellIds[LocalId];
 
+#if COMPILER_SUPPORTS_HLSL2021
 	bool IsRunStart = (LocalId == 0) || (SortedCellIds[LocalId - 1] != MyCellId);
+#else
+	// HLSL 2018 does not short-circuit ||, && or ?: (also in loop conditions), so the groupshared load would be
+	// emitted unconditionally and read SortedCellIds[-1] / [THREADGROUP_SIZE]. Clamp the index first.
+	int PrevCellId = SortedCellIds[LocalId > 0 ? LocalId - 1 : 0];
+	bool IsRunStart = (LocalId == 0) || (PrevCellId != MyCellId);
+#endif
 	if (IsRunStart && MyCellId != (int)NEIGHBORQUERY_INVALID_CELL)
 	{
 		uint RunCount = 1;
+#if COMPILER_SUPPORTS_HLSL2021
 		for (uint j = LocalId + 1; j < THREADGROUP_SIZE && SortedCellIds[j] == MyCellId; j++)
 		{
 			RunCount++;
 		}
+#else
+		for (uint j = LocalId + 1; j < THREADGROUP_SIZE; j++)
+		{
+			if (SortedCellIds[j] != MyCellId)
+			{
+				break;
+			}
+			RunCount++;
+		}
+#endif
 		InterlockedAdd(CellCountBuffer[MyCellId], RunCount);
 	}
 #else
@@ -416,23 +434,52 @@ void ScatterCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadI
 	uint LocalOffset = 0;
 	if (IsValid)
 	{
+#if COMPILER_SUPPORTS_HLSL2021
 		for (uint j = LocalId; j > 0 && ((uint)ScatterSortedCellIds[j - 1] >> NQ_DIST_BITS) == MyExtractedCellId; j--)
 		{
 			LocalOffset++;
 		}
+#else
+		// HLSL 2018 does not short-circuit && in the loop condition: test the array in the body, after the bound.
+		for (uint j = LocalId; j > 0; j--)
+		{
+			if (((uint)ScatterSortedCellIds[j - 1] >> NQ_DIST_BITS) != MyExtractedCellId)
+			{
+				break;
+			}
+			LocalOffset++;
+		}
+#endif
 	}
 
 	// First thread of each run claims a contiguous block via one coalesced atomic
 	// and writes the base position to shared memory for the rest of the run to read.
+#if COMPILER_SUPPORTS_HLSL2021
 	bool IsRunStart = IsValid && ((LocalId == 0) || (((uint)ScatterSortedCellIds[LocalId - 1] >> NQ_DIST_BITS) != MyExtractedCellId));
+#else
+	// HLSL 2018: clamp the index so the non short-circuited || never reads ScatterSortedCellIds[-1].
+	uint PrevExtractedCellId = (uint)ScatterSortedCellIds[LocalId > 0 ? LocalId - 1 : 0] >> NQ_DIST_BITS;
+	bool IsRunStart = IsValid && ((LocalId == 0) || (PrevExtractedCellId != MyExtractedCellId));
+#endif
 	if (IsRunStart)
 	{
 		// Count run length forward (same extracted cell ID)
 		uint RunCount = 1;
+#if COMPILER_SUPPORTS_HLSL2021
 		for (uint k = LocalId + 1; k < THREADGROUP_SIZE && ((uint)ScatterSortedCellIds[k] >> NQ_DIST_BITS) == MyExtractedCellId; k++)
 		{
 			RunCount++;
 		}
+#else
+		for (uint k = LocalId + 1; k < THREADGROUP_SIZE; k++)
+		{
+			if (((uint)ScatterSortedCellIds[k] >> NQ_DIST_BITS) != MyExtractedCellId)
+			{
+				break;
+			}
+			RunCount++;
+		}
+#endif
 
 		// One atomic per unique cell per group — claim a contiguous block.
 		// Particles land in ParticleListBuffer in closest-to-cell-center order

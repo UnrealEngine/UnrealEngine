@@ -181,7 +181,14 @@ uint ScanThreadTotalsUint(uint GroupIndex, uint ThreadTotal)
 
 	// The trailing barrier is what makes back to back scans safe, otherwise the next one can overwrite a
 	// neighbour's slot while it is still being read here.
+#if COMPILER_SUPPORTS_HLSL2021
 	const uint Prefix = GroupIndex > 0 ? GScanUints[GroupIndex - 1] : 0;
+#else
+	// HLSL 2018 does not short-circuit ?:, so both operands are evaluated and thread 0 would read
+	// GScanUints[-1] - out of bounds groupshared read, which faults on Mali GPUs.
+	const uint PrevScanUint = GScanUints[GroupIndex > 0 ? GroupIndex - 1 : 0];
+	const uint Prefix = GroupIndex > 0 ? PrevScanUint : 0;
+#endif
 	GroupMemoryBarrierWithGroupSync();
 	return Prefix;
 }
@@ -213,7 +220,13 @@ float ScanThreadTotalsSegmentedFloat(uint GroupIndex, float ThreadTotal, uint bT
 		GroupMemoryBarrierWithGroupSync();
 	}
 
+#if COMPILER_SUPPORTS_HLSL2021
 	const float Prefix = GroupIndex > 0 ? GScanFloats[GroupIndex - 1] : 0.0f;
+#else
+	// See ScanThreadTotalsUint: clamps the index so HLSL 2018's non short-circuiting ?: never reads GScanFloats[-1].
+	const float PrevScanFloat = GScanFloats[GroupIndex > 0 ? GroupIndex - 1 : 0];
+	const float Prefix = GroupIndex > 0 ? PrevScanFloat : 0.0f;
+#endif
 	GroupMemoryBarrierWithGroupSync();
 	return Prefix;
 }
