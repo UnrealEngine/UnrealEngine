@@ -59,10 +59,16 @@ public:
 	virtual const TSharedPtr<FImgMediaSceneViewExtension, ESPMode::ThreadSafe>& GetSceneViewExtension() const = 0;
 public:
 
+	// The implicit constructor and destructor would use the deprecated delegate member.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	IImgMediaModule() = default;
+
 	/** Virtual destructor. */
 	virtual ~IImgMediaModule() = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Add to this callback to get called whenever a player is created. */
+	UE_DEPRECATED(6.0, "Nothing in the engine binds it anymore; it will be removed.")
 	FOnImgMediaPlayerCreated OnImgMediaPlayerCreated;
 
 	/**

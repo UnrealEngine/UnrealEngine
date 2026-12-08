@@ -120,7 +120,9 @@ public:
 		}
 
 		TSharedPtr<FImgMediaPlayer, ESPMode::ThreadSafe> Player = MakeShared<FImgMediaPlayer, ESPMode::ThreadSafe>(EventSink, Scheduler.ToSharedRef(), GlobalCache.ToSharedRef());
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		OnImgMediaPlayerCreated.Broadcast(Player);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		return Player;
 	}
