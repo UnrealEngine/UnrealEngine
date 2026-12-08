@@ -206,15 +206,6 @@ static bool ShouldSkipDependency(const UObject* Object)
 	return false;
 }
 
-// We skip most CompiledIn packages, but it is valid to reference Verse packages which are compiled in. Only Solaris
-// creates RuntimeGenerated packages, so the flag is enough to keep this check cheap; dependencies on generated packages
-// that are not Verse packages with a fingerprint are dropped when the dependencies are collected (see
-// IsFingerprintedVersePackage in CookPackageArtifacts.cpp).
-static bool ShouldSkipCompiledInPackage(const UPackage& Package)
-{
-	return Package.HasAnyPackageFlags(PKG_CompiledIn) && !Package.HasAnyPackageFlags(PKG_RuntimeGenerated);
-}
-
 void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<const UObject* const>& Objects)
 {
 	const int32 Count = Objects.Num();
@@ -255,7 +246,7 @@ void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<c
 
 		UPackage* ReferencedPackage = ReadObject->GetOutermost();
 		FName Referenced = ReferencedPackage->GetFName();
-		if ((Referencer == Referenced) || ShouldSkipCompiledInPackage(*ReferencedPackage)
+		if ((Referencer == Referenced) || ReferencedPackage->HasAnyPackageFlags(PKG_CompiledIn)
 			|| Referenced == NAME_EngineTransient)
 		{
 			continue;

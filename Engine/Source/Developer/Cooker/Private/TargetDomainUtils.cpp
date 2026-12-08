@@ -163,9 +163,16 @@ bool IsIncrementalCookEnabled(FName PackageName, bool bAllowAllClasses)
 			if (!DataToRead->bNative)
 			{
 				// TODO: We need to add a way to mark non-native classes (there can be many of them) as allowed or denied.
-				// Currently we are allowing them all so long as their closest native is allowed. But this is not
-				// completely safe to do, because non-native classes can add constructionevents that e.g. use the Random
-				// function.
+				// Currently we are allowing them all (aside from objects derived from verse non-native classes),
+				// so long as their closest native is allowed. But this is not completely safe to do, because non-native
+				// classes can add constructionevents that e.g. use the Random function.
+				if (FPackageName::IsVersePackage(WriteToString<256>(ClassToRead->GetPackageName()).ToView()))
+				{
+					UE_LOGF(LogEditorDomain, Verbose,
+						"NonIterative Package %ls due to presence of object of non-native verse class %ls",
+						*PackageName.ToString(), *ClassPath.ToString());
+					return false;
+				}
 				ClassToRead = &DataToRead->ClosestNative;
 				DataToRead = ClassDigests.Map.Find(DataToRead->ClosestNative);
 				if (!DataToRead)

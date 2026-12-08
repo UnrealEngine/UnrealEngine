@@ -45,7 +45,6 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
-#include "VerseVM/VVMPackageName.h"
 
 #include <atomic>
 
@@ -185,31 +184,6 @@ static bool ShouldUseCaches()
 
 } // namespace TargetDomainDepsCache
 
-// Verse stores its fingerprint in UPackage::SavedHash after it creates the UPackage and generates the fingerprint.
-// We use that as the digest for incremental cook.
-static UE::EditorDomain::FPackageDigest GetVersePackageDigest(FName PackageName)
-{
-	UE::EditorDomain::FPackageDigest Result;
-	if (const UPackage* Package = FindObjectFast<UPackage>(nullptr, PackageName))
-	{
-		const FIoHash SavedHash = Package->GetSavedHash();
-		if (!SavedHash.IsZero())
-		{
-			Result.Hash = SavedHash;
-			Result.Status = UE::EditorDomain::FPackageDigest::EStatus::Successful;
-		}
-	}
-	return Result;
-}
-
-// Whether a package is one of the Verse packages that Verse stores a fingerprint for (see GetVersePackageDigest):
-// /<Mount>/_Verse, /<Mount>/_Verse/Assets or /<Mount>/_Verse/VNI/<Module>. Other packages under _Verse, such as
-// script reflection's /<Mount>/_Verse/ScriptReflection/..., have no fingerprint.
-static bool IsFingerprintedVersePackage(FName PackageName)
-{
-	return !::Verse::FPackageName::GetVersePackageNameFromUPackagePath(PackageName).IsNone();
-}
-
 bool FBuildDependencySet::HasKeyMatch(FName PackageName, const ITargetPlatform* TargetPlatform,
 	FGenerationHelper* GenerationHelper)
 {
@@ -341,19 +315,6 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 					if (GeneratedPackageDigest.IsSuccessful())
 					{
 						PackageDigest = MoveTemp(GeneratedPackageDigest);
-					}
-				}
-				if (!PackageDigest.IsSuccessful() && IsFingerprintedVersePackage(DependencyPackageName))
-				{
-					// Verse packages are generated in memory and their digests are stored on the UPackage via
-					// SetSavedHash/GetSavedHash, rather than in the places GetPackageDigest will look.
-					PackageDigest = GetVersePackageDigest(DependencyPackageName);
-					if (!PackageDigest.IsSuccessful())
-					{
-						Context.LogInvalidated(FString::Printf(
-							TEXT("PackageDependency invalidated: No digest found for Verse package %s."),
-							*DependencyPackageName.ToString()));
-						continue;
 					}
 				}
 				if (PackageDigest.IsSuccessful())
@@ -512,10 +473,6 @@ bool FBuildDependencySet::TryGetModifiedDependencies(FName PackageName, const IT
 				{
 					PackageDigest = MoveTemp(GeneratedPackageDigest);
 				}
-			}
-			if (!PackageDigest.IsSuccessful() && IsFingerprintedVersePackage(DependencyPackageName))
-			{
-				PackageDigest = GetVersePackageDigest(DependencyPackageName);
 			}
 			if (!PackageDigest.IsSuccessful())
 			{
@@ -1131,7 +1088,6 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 	{
 		TStringBuilder<256> DependencyName(InPlace, AssetDependency);
 		if (!FPackageName::IsScriptPackage(DependencyName)
-			&& !IsFingerprintedVersePackage(AssetDependency)
 			&& !DoesPackageExistOnDisk(*AssetRegistry, AssetDependency, RuleCache))
 		{
 			DefaultResultDependencies.Add(FCookDependency::Package(AssetDependency));
@@ -1339,13 +1295,10 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 						TStringBuilder<256> DependencyNameStr(InPlace, DependencyName);
 						UPackage* DependencyPackage = FindPackage(nullptr, *DependencyNameStr);
 
-						// If the package is a newly created package (in-memory package) then ignore it.
-						// In-memory packages are ignored because we can't compute their digest. Only packages on disk have a digest.
-						// Verse packages are the exception: the Verse compiler stores their digest as the package's
-						// SavedHash (see GetVersePackageDigest), and a missing hash invalidates the key.
-						if (DependencyPackage && DependencyPackage->HasAnyPackageFlags(PKG_NewlyCreated)
-							&& !IsFingerprintedVersePackage(DependencyName))
+						if (DependencyPackage && DependencyPackage->HasAnyPackageFlags(PKG_NewlyCreated))
 						{
+							// If the package is a newly created package (in-memory package) then ignore it.
+							// In-memory packages are ignored because we can't compute their digest. Only packages on disk have a digest.
 							Iter.RemoveCurrentSwap();
 							continue;
 						}
