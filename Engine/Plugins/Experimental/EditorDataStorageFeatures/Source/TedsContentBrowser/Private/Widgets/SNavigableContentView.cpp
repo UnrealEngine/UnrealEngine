@@ -2136,10 +2136,11 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 		OnShownRowsChanged.Broadcast();
 	}));
 	Rows = ChangedRows.ToSharedRef();
-	// The flat views sort by name too, as SAssetView
+	// The flat views sort by name too, as SAssetView. 15 ms of a frame, as SAssetView filters, since a search can list millions of rows,
+	// whose sort in the default 2 ms of a frame takes many seconds
 	if (NameSorter)
 	{
-		NameSortNode = MakeShared<QueryStack::FRowSortNode>(*Storage, Rows, NameSorter);
+		NameSortNode = MakeShared<QueryStack::FRowSortNode>(*Storage, Rows, NameSorter, FTimespan::FromMilliseconds(15));
 		Rows = NameSortNode.ToSharedRef();
 		// Descending reverses the whole order, the folders last, as SAssetView
 		if (ViewType == EAssetViewType::Tile && bSortGridDescending)
