@@ -1349,6 +1349,20 @@ void FNavigableContentViewSpec::Define()
 			TestFalse(TEXT("No folder name without the search of the paths"), TedsContentBrowser::Private::FRowTextSearch(TEXT("+Props"), /*bInSearchesPaths=*/ false).Matches(RowText));
 		});
 
+		It("SearchesNoRowOutsideTheRoot", [this]()
+		{
+			// The search of all the levels from the root has no DescendantOf condition, so the rows of the query outside the root leave
+			// in the filter of the listed rows
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fruits);
+			const RowHandle Outside = Fixture->AddFolder(TEXT("Outside"), InvalidRowHandle);
+			Fixture->AddItem(TEXT("Apple_Outside"), Outside);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->Search->SetSearchText(FText::FromString(TEXT("apple")));
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The row below the root only"), GetShownRows(*View), TArray<RowHandle>({ Apple }));
+		});
+
 		It("KeepsTheLastRowsUntilTheNewSearchEnds", [this]()
 		{
 			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Fixture->Root);
@@ -1875,6 +1889,33 @@ void FNavigableContentViewSpec::Define()
 			TestEqual(TEXT("The rows of both folders"), GetShownRows(*View), TArray<RowHandle>({ Apple, Cod }));
 			TestEqual(TEXT("The current folders stay first, in their order"), View->KeepCurrentFoldersFirst({ Fixture->Root, Fish, Fruits }),
 				TArray<RowHandle>({ Fruits, Fish, Fixture->Root }));
+		});
+
+		It("ListsTheChildrenOfTheCurrentFolderAsTheyMove", [this]()
+		{
+			// The current folder lists its children with no relation condition, and reads them again on each update
+			const RowHandle Fruits = Fixture->AddFolder(TEXT("Fruits"), Fixture->Root);
+			const RowHandle Veggies = Fixture->AddFolder(TEXT("Veggies"), Fixture->Root);
+			const RowHandle Apple = Fixture->AddItem(TEXT("Apple"), Veggies);
+			const RowHandle Apricot = Fixture->AddItem(TEXT("Apricot"), Fruits);
+			const TSharedRef<SNavigableContentView> View = Fixture->MakeView();
+			View->NavigateTo(Fruits);
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The children of the current folder"), GetShownRows(*View), TArray<RowHandle>({ Apricot }));
+
+			if (!TestTrue(TEXT("The row moves in"), Fixture->MoveRow(Apple, Fruits)))
+			{
+				return;
+			}
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The children with the moved one"), GetShownRows(*View), TArray<RowHandle>({ Apple, Apricot }));
+
+			if (!TestTrue(TEXT("The row moves out"), Fixture->MoveRow(Apricot, Veggies)))
+			{
+				return;
+			}
+			UpdateShownRows(*View);
+			TestEqual(TEXT("The children without the moved one"), GetShownRows(*View), TArray<RowHandle>({ Apple }));
 		});
 
 		It("HidesTheFoldersWithTheFoldersSetting", [this]()

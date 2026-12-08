@@ -4,6 +4,7 @@
 
 #include "QueryStack/AllLevelQueryResultsNode.h"
 #include "QueryStack/ChangedRowsNode.h"
+#include "QueryStack/FolderRowsNode.h"
 #include "QueryStack/RowSearchNode.h"
 #include "ContentBrowserItemWidgets.h"
 #include "ContentBrowserTileViewWidget.h"
@@ -2023,14 +2024,23 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	if (Hierarchy.IsSet())
 	{
 		// The rows of each current folder, as SAssetView shows the items of each selected folder
+		// The children of a folder are few, and a relation condition tests each row of the tables of the query
+		const bool bListsChildren = !bListsAllLevels && TedsContentBrowser::Private::FFolderRowsNode::CanListRowsOf(Query);
 		for (const RowHandle Folder : CurrentFolders)
 		{
+			if (bListsChildren)
+			{
+				FolderRows.Add(MakeShared<TedsContentBrowser::Private::FFolderRowsNode>(*Storage, Hierarchy->NavigationHierarchy, Folder, Query.Conditions));
+				continue;
+			}
 			FQueryDescription FolderQuery = Query;
 			if (!bListsAllLevels)
 			{
 				FolderQuery.RelationConditions.Add({ .RelationType = Hierarchy->NavigationHierarchy, .Role = FQueryDescription::ERelationRole::Subject, .TargetRow = Folder });
 			}
-			else
+			// Each row below the root is a descendant of the root, and IsListedBelowCurrentFolders leaves out the other rows of the query.
+			// A DescendantOf condition walks up the parents of each row of the tables, which costs seconds for millions of rows
+			else if (Folder != RootLocation)
 			{
 				FolderQuery.DescendantOfConditions.Add({ .RelationType = Hierarchy->NavigationHierarchy, .ReferenceRow = Folder });
 			}
