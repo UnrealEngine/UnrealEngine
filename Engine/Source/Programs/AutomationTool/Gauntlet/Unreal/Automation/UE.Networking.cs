@@ -30,10 +30,10 @@ namespace UE
 				UnrealTestRole Server = Config.RequireRole(UnrealTargetRole.Server);
 
 				Server.Controllers.Add("NetTestGauntletServerController");
-				Server.CommandLine += " -log";
-				Clients.ElementAt(0).CommandLine += " -log";
+				Server.CommandLine += $" -log{NetTestLogArgs}";
+				Clients.ElementAt(0).CommandLine += $" -log{NetTestLogArgs}";
 				Clients.ElementAt(0).Controllers.Add("NetTestGauntletClientController");
-				Clients.ElementAt(1).CommandLine += " -log";
+				Clients.ElementAt(1).CommandLine += $" -log{NetTestLogArgs}";
 				Clients.ElementAt(1).Controllers.Add("NetTestGauntletClientController");
 
 				return Config;
@@ -98,6 +98,11 @@ namespace UE
 				Clients.ElementAt(1).Controllers.Add("NetTestGauntletClientController");
 				Clients.ElementAt(2).Controllers.Add("NetTestGauntletClientController");
 
+				foreach (UnrealTestRole Client in Clients)
+				{
+					Client.CommandLine += NetTestLogArgs;
+				}
+
 				return Config;
 			}
 		}
@@ -109,6 +114,11 @@ namespace UE
 	public abstract class NetworkingNodeBase<TConfigClass> : UnrealTestNode<TConfigClass>
 	where TConfigClass : UnrealGame.UnrealTestConfig, new()
 	{
+		/// <summary>
+		/// Logs every net test step and ready handshake, so a timed-out test shows the step it stalled on.
+		/// </summary>
+		protected const string NetTestLogArgs = " -LogCmds=\"LogNetTest Verbose\"";
+
 		public NetworkingNodeBase(Gauntlet.UnrealTestContext InContext)
 			: base(InContext)
 		{
