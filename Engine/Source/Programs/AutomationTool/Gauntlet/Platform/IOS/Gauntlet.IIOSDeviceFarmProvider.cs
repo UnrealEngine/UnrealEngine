@@ -26,5 +26,8 @@ namespace Gauntlet
 
 		/// <summary>On-demand: query the device's last-known battery info. Returns null if unavailable.</summary>
 		IOSDeviceBatteryInfo QueryBatteryInfo(string UUID);
+
+		/// <summary>On-demand: query the device's current Megazord fleet-health status. Returns null if unavailable.</summary>
+		IOSDeviceHealthInfo QueryDeviceHealth(string UUID);
 	}
 }

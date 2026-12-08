@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 #nullable enable
@@ -32,6 +33,21 @@ namespace Gauntlet
 
 		/// <summary>Battery temperature in Celsius.</summary>
 		public int TemperatureCelsius { get; set; }
+	}
+
+	/// <summary>
+	/// Fleet-health status for an iOS device as last reported by Megazord's own device monitor.
+	/// </summary>
+	public class IOSDeviceHealthInfo
+	{
+		/// <summary>True if Megazord's fleet monitor has flagged this device with an active problem.</summary>
+		public bool HasProblem { get; set; }
+
+		/// <summary>True if Megazord reports this device needs a cleanup pass before reuse.</summary>
+		public bool CleanupRequired { get; set; }
+
+		/// <summary>Free-form status tags reported by Megazord (e.g. "zord_horde_health": "offline").</summary>
+		public Dictionary<string, string> Tags { get; set; } = new();
 	}
 
 	/// <summary>
@@ -83,5 +99,12 @@ namespace Gauntlet
 		/// </summary>
 		/// <param name="Serial">iOS device UDID</param>
 		Task<IOSDeviceBatteryInfo?> GetDeviceBatteryInfoAsync(string Serial);
+
+		/// <summary>
+		/// Get the latest fleet-health status for an iOS device from Megazord (problem/cleanup flags, status tags).
+		/// Returns null if the device is not found or the call fails.
+		/// </summary>
+		/// <param name="Serial">iOS device UDID</param>
+		Task<IOSDeviceHealthInfo?> GetDeviceHealthAsync(string Serial);
 	}
 }
