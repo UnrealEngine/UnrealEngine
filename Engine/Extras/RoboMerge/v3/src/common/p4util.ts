@@ -23,9 +23,10 @@ export function decodeP4Path(path: string) {
 // Split a list of file arguments so a single p4 invocation never overflows the
 // command line. Chunking by character length (not file count) is required
 // because depot paths vary wildly in length -- a fixed count overflows the
-// Windows ~32KB limit for long paths (the ENAMETOOLONG case). The limit is kept
-// well under 32KB to leave room for the p4 command prefix.
-const MAX_ARG_CHARS = 16000
+// Windows ~32KB limit for long paths (the ENAMETOOLONG case). Windows keeps well
+// under 32KB to leave room for the p4 command prefix; Linux allows 2MB of
+// arguments, and fewer, larger commands are faster.
+export const MAX_ARG_CHARS = process.platform === 'win32' ? 16000 : 120000
 
 export function chunkByArgLength(args: string[]): string[][] {
 	const out: string[][] = []

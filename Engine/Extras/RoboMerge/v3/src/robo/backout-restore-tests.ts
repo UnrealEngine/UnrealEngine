@@ -10,6 +10,7 @@
 
 import { ContextualLogger } from '../common/logger'
 import { P4PathError, PerforceContext } from '../common/perforce'
+import { MAX_ARG_CHARS } from '../common/p4util'
 import { TestCustomDescriptionParser } from './changelistparsers/customtestparser'
 import { DescriptionParser, descriptionParsers, detectBackout, parseDescription } from './targets'
 import {
@@ -1114,7 +1115,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		// paths long enough that each query needs more than one command: every command's answers count
 		testName = 'analyzeBackout: answers from every command of a split query are kept'
 		const N = 40
-		const { a, calls, wrong } = await manyFiles(N, 'x'.repeat(500))
+		const { a, calls, wrong } = await manyFiles(N, 'x'.repeat(Math.ceil(MAX_ARG_CHARS / 20)))
 		assert(calls.integrated > 1, 'expected the query to be split', [JSON.stringify(calls)])
 		assert(a.entries.length === N && wrong.length === 0, 'each file should keep its own answers',
 			[`${a.entries.length} entries`, JSON.stringify(wrong.slice(0, 2))])

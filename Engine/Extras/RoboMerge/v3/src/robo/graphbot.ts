@@ -17,7 +17,7 @@ import { BranchGraph } from './branchgraph';
 import { PersistentConflict } from './conflict-interfaces';
 import { BotEventHandler, BotEventTriggers, UserNotificationEvent } from './events';
 import { NodeBot, QueuedChangeOutcome } from './nodebot';
-import { bindBotNotifications, BotNotifications, postMessageToChannel, postToRobomergeAlerts, SlackMessages } from './notifications';
+import { bindBotNotifications, BotNotifications, capAlertText, postMessageToChannel, postToRobomergeAlerts, SlackMessages } from './notifications';
 import { PersistedSlackMessages } from './persistedmessages';
 import { roboAnalytics } from './roboanalytics';
 import { RoboArgs } from './roboargs';
@@ -577,7 +577,7 @@ export class GraphBot implements BotEventHandler {
 		})
 		const msg = `${this.lastError.nodeBot} fell over with error`
 		this.botLogger.printException(error, msg)
-		postToRobomergeAlerts(`@here ${msg}:\n\`\`\`${errStr}\`\`\``)
+		postToRobomergeAlerts(`@here ${msg}:\n\`\`\`${capAlertText(errStr)}\`\`\``)
 	}
 
 	// The bots, their tick loop and whatever they start are RoboMerge's own work, also when a Restart request starts them

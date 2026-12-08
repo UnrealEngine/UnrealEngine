@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ContextualLogger } from "../common/logger";
 import { P4_FORCE, Change, P4PathError, PerforceContext, Workspace } from "../common/perforce";
+import { MAX_ARG_CHARS } from "../common/p4util";
 import { gatesSame, GateEventContext, GateInfo } from "./branch-interfaces"
 import { DAYS_OF_THE_WEEK, CommonOptionFields, IntegrationWindowPane } from "./branchdefs"
 import { BotEventTriggers } from "./events"
@@ -1462,7 +1463,8 @@ export async function runTests(parentLogger: ContextualLogger) {
 		// however many gates there are, no command line is too long
 		testName = 'gate files: many gates'
 		const many = new Map<string, {rev: number, text: string}>()
-		const manyPaths = Array.from({length: 1000}, (_, i) => `//gates/${'x'.repeat(70)}/gate${i}.json`)
+		// paths long enough for about three commands at this platform's limit
+		const manyPaths = Array.from({length: 1000}, (_, i) => `//gates/${'x'.repeat(Math.ceil(MAX_ARG_CHARS / 400))}/gate${i}.json`)
 		manyPaths.forEach((path, i) => many.set(path.toLowerCase(), {rev: 1, text: gateText(i + 1)}))
 		const manyP4 = gateFilesP4('gatefiles:many', many)
 		const manyFiles = new GateFiles(manyP4.p4 as any as PerforceContext, () => 0)

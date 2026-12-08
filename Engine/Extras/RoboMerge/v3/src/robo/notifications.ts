@@ -48,6 +48,12 @@ export function isUserAKnownBot(user: string) {
 	return KNOWN_BOT_NAMES.indexOf(user) !== -1 || KNOWN_BOT_EMAILS.indexOf(user) !== -1
 }
 
+// Error or command text for an alert: a p4 command's file list can run far past what a Slack message holds
+const ALERT_TEXT_MAX_CHARS = 3000
+export function capAlertText(text: string) {
+	return text.length <= ALERT_TEXT_MAX_CHARS ? text : `${text.slice(0, ALERT_TEXT_MAX_CHARS)}\n... (${text.length - ALERT_TEXT_MAX_CHARS} more characters)`
+}
+
 export async function postToRobomergeAlerts(message: string, replies?: (string|SlackFile|SlackMessage)[]) {
 	if (!RoboArgs.args.devMode) {
 		return postMessageToChannel(`${message}\n\n${RoboArgs.externalUrl}`, RoboArgs.args.slackAlertChannel, SlackMessageStyles.DANGER, replies)

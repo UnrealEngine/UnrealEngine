@@ -3,7 +3,7 @@ import { execFile, ExecFileOptions } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 // should really separate out RM-specific operations, but no real gain at the moment
-import { isUserAKnownBot, isUserSlackGroup, postToRobomergeAlerts } from '../robo/notifications';
+import { capAlertText, isUserAKnownBot, isUserSlackGroup, postToRobomergeAlerts } from '../robo/notifications';
 import { roboAnalytics } from '../robo/roboanalytics';
 import { ContextualLogger, NpmLogLevel, sanitizeError } from './logger';
 import { Vault } from '../robo/vault'
@@ -2945,7 +2945,7 @@ export class PerforceContext {
 					}
 
 					if (retries === 1)  {
-						postToRobomergeAlerts(msg + ` \`\`\`${cmd_rec.cmd}\`\`\``)
+						postToRobomergeAlerts(msg + ` \`\`\`${capAlertText(cmd_rec.cmd)}\`\`\``)
 					}
 
 					if (retries > 0)  {
