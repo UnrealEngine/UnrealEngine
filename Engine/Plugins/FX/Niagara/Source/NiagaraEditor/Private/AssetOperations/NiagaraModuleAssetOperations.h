@@ -9,7 +9,6 @@
 #include "Misc/Optional.h"
 #include "NiagaraTypes.h"
 #include "NiagaraVariant.h"
-#include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 
 class FText;
@@ -30,6 +29,7 @@ namespace UE::Niagara::AssetOperations
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnModuleEnabledChanged, UNiagaraNodeFunctionCall&);
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnModuleRemoved, UNiagaraSystem&, UNiagaraNodeFunctionCall&, const TArray<UObject*>&);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnModuleAdded, UNiagaraSystem&, UNiagaraNodeFunctionCall&);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSetParametersEntryAdded, UNiagaraSystem&, UNiagaraNodeAssignment&);
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnParameterUsersRemoved, UNiagaraSystem&, const FNiagaraEmitterHandle&, const TArray<FNiagaraVariable>&);
 
 	/** Broadcasts after applying the enabled state, including repeated values, within the operation's transaction scope. */
@@ -40,6 +40,9 @@ namespace UE::Niagara::AssetOperations
 
 	/** Broadcasts after AddModule or AddSetParametersModule placed the module and laid out its graph, within the transaction scope. */
 	FOnModuleAdded& OnModuleAdded();
+
+	/** Broadcasts after AddSetParametersEntry added the entry to the module and set up its input, within the transaction scope. */
+	FOnSetParametersEntryAdded& OnSetParametersEntryAdded();
 
 	/** Broadcasts within the transaction scope with the emitter handle given to RemoveUnreferencedParameterUsers and the parameters it cleared. */
 	FOnParameterUsersRemoved& OnParameterUsersRemoved();
@@ -96,13 +99,6 @@ namespace UE::Niagara::AssetOperations
 
 		/** The call node's id, set before its inputs are; invalid gives it a new one. Must not be one the stack's graph already has. */
 		FGuid NodeId;
-
-		/**
-		 * Sets up the placed module's inputs before the graph is laid out, the compile requested and OnModuleAdded broadcast, so listeners and
-		 * the compile see the finished module. The stack resets each input to initialize its default, which needs a view model, so the caller
-		 * supplies it.
-		 */
-		TFunction<void(UNiagaraNodeFunctionCall&)> InitializeInputs;
 	};
 
 	/**
@@ -114,9 +110,9 @@ namespace UE::Niagara::AssetOperations
 
 	/**
 	 * Adds a call to ModuleScript to the stack at Index in module order, INDEX_NONE appending, and unless told not to, has the system recompile. Broadcasts
-	 * OnModuleAdded. Null, with nothing changed, when CanAddModule refuses it. Without Options.InitializeInputs the module's inputs are left as
-	 * its graph gives them, which for some scripts is not what the stack's add menu makes. The returned node belongs to the stack's graph and is
-	 * gone once the module is removed, undo included.
+	 * OnModuleAdded. Null, with nothing changed, when CanAddModule refuses it. The module's inputs are given their script defaults before
+	 * the graph is laid out, the compile requested and OnModuleAdded broadcast. The returned node belongs to the stack's graph and is gone once
+	 * the module is removed, undo included.
 	 */
 	UNiagaraNodeFunctionCall* AddModule(UNiagaraSystem& System, const FNiagaraEmitterHandle& EmitterHandle, ENiagaraScriptUsage Usage, FGuid UsageId, UNiagaraScript& ModuleScript, int32 Index, const FAddModuleOptions& Options = FAddModuleOptions(), bool bShouldTransact = true);
 
@@ -144,9 +140,6 @@ namespace UE::Niagara::AssetOperations
 
 		/** As FAddModuleOptions::NodeId. */
 		FGuid NodeId;
-
-		/** As FAddModuleOptions::InitializeInputs; data interface values are applied after it, so a reset does not replace them. */
-		TFunction<void(UNiagaraNodeFunctionCall&)> InitializeInputs;
 	};
 
 	/**
@@ -168,9 +161,6 @@ namespace UE::Niagara::AssetOperations
 	{
 		/** Has the system recompile; an editor that compiles on its own setting, as the stack does, passes false. */
 		bool bRequestCompile = true;
-
-		/** As FAddModuleOptions::InitializeInputs, for the new entry's input only, which the module reads by the target's name; a data interface value is applied after it. */
-		TFunction<void(UNiagaraNodeAssignment&, FName)> InitializeInput;
 	};
 
 	/**

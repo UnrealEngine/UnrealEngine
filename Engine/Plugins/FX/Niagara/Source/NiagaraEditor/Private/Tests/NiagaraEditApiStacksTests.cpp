@@ -273,9 +273,8 @@ void FNiagaraEditApiStacksSpec::Define()
 		UNiagaraNodeFunctionCall* Node = FindNode(Module.Id, ENiagaraScriptUsage::ParticleUpdateScript);
 		TestTrue(TEXT("Its inputs are set up as the add menu sets them"), Node != nullptr && FNiagaraStackGraphUtilities::GetStackFunctionOverrideNode(*Node) != nullptr);
 
-		// Without the stack's setup the module would differ from one the editor adds, which is why add_module does it.
 		UNiagaraNodeFunctionCall* NativeNode = UE::Niagara::AssetOperations::AddModule(*System, Handle(), ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), *Script, INDEX_NONE);
-		TestTrue(TEXT("The native add alone sets up no inputs"), NativeNode != nullptr && FNiagaraStackGraphUtilities::GetStackFunctionOverrideNode(*NativeNode) == nullptr);
+		TestTrue(TEXT("The native add sets up its inputs the same way"), NativeNode != nullptr && FNiagaraStackGraphUtilities::GetStackFunctionOverrideNode(*NativeNode) != nullptr);
 		TestTrue(TEXT("Undo the native add"), GEditor->UndoTransaction());
 
 		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
@@ -555,7 +554,9 @@ void FNiagaraEditApiStacksSpec::Define()
 		TestTrue(TEXT("A module calling a script writes no targets"), Stacks()->GetModules(System.Get(), Update)[0].Targets.IsEmpty());
 		Transactions->Reset(NSLOCTEXT("NiagaraEditApiStacksTests", "EntriesReady", "Set Parameters module added"));
 
+		FNiagaraEditorTestUtilities::TScopedDelegateCounter EntryAdded(UE::Niagara::AssetOperations::OnSetParametersEntryAdded());
 		TestNotRaised(TEXT("Adding an entry"), [this, &Module, &Update, &Color]() { Module = Stacks()->AddSetParametersEntry(System.Get(), Update, Module.Id, Color); });
+		TestEqual(TEXT("It notifies open views once"), EntryAdded.Count, 1);
 		TestTrue(TEXT("It is written after the others"), Module.Targets.Num() == 2 && Module.Targets[1].Name == FName("Particles.Color"));
 		const UNiagaraNodeAssignment* Node = Cast<UNiagaraNodeAssignment>(FindNode(Module.Id, ENiagaraScriptUsage::ParticleUpdateScript));
 		TestTrue(TEXT("Holding the value given"), Node != nullptr && Node->NumTargets() == 2 && !Node->GetAssignmentDefaults()[1].IsEmpty());

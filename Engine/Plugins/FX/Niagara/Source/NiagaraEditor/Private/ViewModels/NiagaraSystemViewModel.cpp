@@ -292,6 +292,8 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 
 	AddSystemEventHandlers();
 	UE::Niagara::AssetOperations::OnGraphChanged().AddSP(this, &FNiagaraSystemViewModel::GraphChanged);
+	UE::Niagara::AssetOperations::OnModuleAdded().AddSP(this, &FNiagaraSystemViewModel::OnModuleAdded);
+	UE::Niagara::AssetOperations::OnSetParametersEntryAdded().AddSP(this, &FNiagaraSystemViewModel::OnSetParametersEntryAdded);
 	UE::Niagara::AssetOperations::OnModuleRemoved().AddSP(this, &FNiagaraSystemViewModel::OnModuleRemoved);
 	UE::Niagara::AssetOperations::OnParameterUsersRemoved().AddSP(this, &FNiagaraSystemViewModel::OnParameterUsersRemoved);
 	UE::Niagara::AssetOperations::OnDataInterfacesRemoved().AddSP(this, &FNiagaraSystemViewModel::OnDataInterfacesRemoved);
@@ -341,6 +343,8 @@ void FNiagaraSystemViewModel::InvalidateCachedParams()
 void FNiagaraSystemViewModel::Cleanup()
 {
 	UE::Niagara::AssetOperations::OnGraphChanged().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnModuleAdded().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnSetParametersEntryAdded().RemoveAll(this);
 	UE::Niagara::AssetOperations::OnModuleRemoved().RemoveAll(this);
 	UE::Niagara::AssetOperations::OnParameterUsersRemoved().RemoveAll(this);
 	UE::Niagara::AssetOperations::OnDataInterfacesRemoved().RemoveAll(this);
@@ -2192,6 +2196,23 @@ void FNiagaraSystemViewModel::ResetStack()
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::ResetStack, NiagaraChannel);
 
 	RefreshAll();
+}
+
+void FNiagaraSystemViewModel::OnModuleAdded(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode)
+{
+	// The add may come from outside this view, so the preview and the curve selection are told here.
+	if (System == &OwningSystem)
+	{
+		NotifyDataObjectChanged(TArray<UObject*>(), ENiagaraDataObjectChange::Unknown);
+	}
+}
+
+void FNiagaraSystemViewModel::OnSetParametersEntryAdded(UNiagaraSystem& OwningSystem, UNiagaraNodeAssignment& ModuleNode)
+{
+	if (System == &OwningSystem)
+	{
+		NotifyDataObjectChanged(TArray<UObject*>(), ENiagaraDataObjectChange::Unknown);
+	}
 }
 
 void FNiagaraSystemViewModel::OnModuleRemoved(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode,

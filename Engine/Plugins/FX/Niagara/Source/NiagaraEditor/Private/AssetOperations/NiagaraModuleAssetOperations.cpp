@@ -2,6 +2,7 @@
 
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 
+#include "AssetOperations/NiagaraScriptAssetOperationsInternal.h"
 #include "EdGraphSchema_Niagara.h"
 #include "NiagaraCommon.h"
 #include "NiagaraConstants.h"
@@ -44,6 +45,12 @@ FOnModuleRemoved& OnModuleRemoved()
 FOnModuleAdded& OnModuleAdded()
 {
 	static FOnModuleAdded Delegate;
+	return Delegate;
+}
+
+FOnSetParametersEntryAdded& OnSetParametersEntryAdded()
+{
+	static FOnSetParametersEntryAdded Delegate;
 	return Delegate;
 }
 
@@ -325,7 +332,7 @@ namespace ModuleAssetOperationsPrivate
 			// The module's input for a target is the target in its Module namespace, such as Module.Emitter.Grid.
 			const FNiagaraParameterHandle InputHandle = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle(Entry.Target.GetName()), &Module);
 			UEdGraphPin& OverridePin = FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(Module, InputHandle, Entry.Target.GetType(), FGuid(), FGuid());
-			// Initializing the inputs may already have given the input a default data interface.
+			// Applying the input defaults may already have given the input a default data interface.
 			const UNiagaraNodeInput* ExistingInput = OverridePin.LinkedTo.Num() == 1 ? Cast<UNiagaraNodeInput>(OverridePin.LinkedTo[0]->GetOwningNode()) : nullptr;
 			UNiagaraDataInterface* Target = ExistingInput != nullptr ? ExistingInput->GetDataInterface() : nullptr;
 			if (Target != nullptr && Target->GetClass() == Source->GetClass())
@@ -514,10 +521,7 @@ UNiagaraNodeFunctionCall* AddModule(UNiagaraSystem& System, const FNiagaraEmitte
 	Args.VersionGuid = Options.Version;
 	UNiagaraNodeFunctionCall* ModuleNode = FNiagaraStackGraphUtilities::AddScriptModuleToStack(Args);
 	ModuleAssetOperationsPrivate::ApplyCallIdentity(*ModuleNode, Options.CallName, Options.NodeId);
-	if (Options.InitializeInputs)
-	{
-		Options.InitializeInputs(*ModuleNode);
-	}
+	Private::ApplyInputDefaults(*ModuleNode);
 	UNiagaraGraph* Graph = OutputNode->GetNiagaraGraph();
 	FNiagaraStackGraphUtilities::RelayoutGraph(*Graph);
 	Graph->NotifyGraphNeedsRecompile();
@@ -554,10 +558,8 @@ UNiagaraNodeAssignment* AddSetParametersModule(UNiagaraSystem& System, const FNi
 	System.Modify();
 	UNiagaraNodeAssignment* ModuleNode = FNiagaraStackGraphUtilities::AddParameterModuleToStack(Targets, *OutputNode, Index, Defaults);
 	ModuleAssetOperationsPrivate::ApplyCallIdentity(*ModuleNode, Options.CallName, Options.NodeId);
-	if (Options.InitializeInputs)
-	{
-		Options.InitializeInputs(*ModuleNode);
-	}
+	// Before the data interface values, which a reset would otherwise replace.
+	Private::ApplyInputDefaults(*ModuleNode);
 	ModuleAssetOperationsPrivate::ApplySetParametersDataInterfaces(*ModuleNode, Entries);
 	UNiagaraGraph* Graph = OutputNode->GetNiagaraGraph();
 	FNiagaraStackGraphUtilities::RelayoutGraph(*Graph);
@@ -601,16 +603,16 @@ bool AddSetParametersEntry(UNiagaraSystem& System, UNiagaraNodeAssignment& Modul
 	const FScopedTransaction Transaction(FText::Format(LOCTEXT("AddSetParametersEntry", "Add the parameter {0}."), FText::FromName(Targets[0].GetName())), bShouldTransact);
 	System.Modify();
 	Module.AddParameter(Targets[0], Defaults[0]);
-	if (Options.InitializeInput)
-	{
-		Options.InitializeInput(Module, Targets[0].GetName());
-	}
+	Private::ApplyInputDefault(Module, FNiagaraVariableBase(Targets[0].GetType(), FNiagaraParameterHandle::CreateModuleParameterHandle(Targets[0].GetName()).GetParameterHandleString()));
 	ModuleAssetOperationsPrivate::ApplySetParametersDataInterfaces(Module, MakeArrayView(&Entry, 1));
+	// An object or data interface entry places a node for its value.
+	FNiagaraStackGraphUtilities::RelayoutGraph(*Module.GetGraph());
 	Module.GetNiagaraGraph()->NotifyGraphNeedsRecompile();
 	if (Options.bRequestCompile)
 	{
 		System.RequestCompile(false);
 	}
+	OnSetParametersEntryAdded().Broadcast(System, Module);
 	return true;
 }
 

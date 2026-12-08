@@ -463,18 +463,14 @@ public:
 		TSharedRef<FScriptGroupAddAction> ScriptGroupAddAction = StaticCastSharedRef<FScriptGroupAddAction>(AddAction);
 		FScopedTransaction ScopedTransaction(LOCTEXT("InsertNewModule", "Insert new module"));
 		UNiagaraNodeFunctionCall* NewModuleNode = nullptr;
-		// A module added natively has its inputs set up and its graph laid out by the operation.
-		bool bAddedNatively = false;
 		if (ScriptGroupAddAction->GetModuleAssetData().IsValid())
 		{
 			// If the user has specified a target index, do not try to fixup the target index.
 			NewModuleNode = AddModule(Cast<UNiagaraScript>(ScriptGroupAddAction->GetModuleAssetData().GetAsset()), TargetIndex, TargetIndex == INDEX_NONE);
-			bAddedNatively = true;
 		}
 		else if (ScriptGroupAddAction->GetModuleScript() != nullptr)
 		{
 			NewModuleNode = AddModule(ScriptGroupAddAction->GetModuleScript(), TargetIndex, false);
-			bAddedNatively = true;
 		}
 		else if (ScriptGroupAddAction->HasWizardWidget())
 		{
@@ -533,7 +529,6 @@ public:
 			if (ScratchPadScriptViewModel.IsValid())
 			{
 				NewModuleNode = AddModule(ScratchPadScriptViewModel->GetOriginalScript(), TargetIndex, false);
-				bAddedNatively = true;
 				SystemViewModel.Pin()->GetScriptScratchPadViewModel()->FocusScratchPadScriptViewModel(ScratchPadScriptViewModel.ToSharedRef());
 				SystemViewModel.Pin()->FocusTab(FNiagaraSystemToolkitModeBase::ScratchPadScriptsTabID);
 				ScratchPadScriptViewModel->SetIsPendingRename(true);
@@ -549,16 +544,10 @@ public:
 			}
 			
 			NewModuleNode = AddParameterModule(InitializeVariable, ScriptGroupAddAction->GetRenameParameterOnAdd(), TargetIndex);
-			bAddedNatively = true;
 		}
 
 		if (NewModuleNode != nullptr)
 		{
-			if (!bAddedNatively)
-			{
-				FNiagaraStackGraphUtilities::InitializeStackFunctionInputs(SystemViewModel.Pin().ToSharedRef(), EmitterViewModel.Pin(), StackEditorData, *NewModuleNode, *NewModuleNode);
-				FNiagaraStackGraphUtilities::RelayoutGraph(*OutputNode->GetGraph());
-			}
 			OnItemAdded.ExecuteIfBound(NewModuleNode);
 		}
 	}
@@ -582,10 +571,6 @@ private:
 		Options.bFixupIndexForDependencies = bFixupIndexForDependencies;
 		// The view compiles on its own Auto Compile setting.
 		Options.bRequestCompile = false;
-		Options.InitializeInputs = [this](UNiagaraNodeFunctionCall& ModuleNode)
-		{
-			FNiagaraStackGraphUtilities::InitializeStackFunctionInputs(SystemViewModel.Pin().ToSharedRef(), EmitterViewModel.Pin(), StackEditorData, ModuleNode, ModuleNode);
-		};
 		return UE::Niagara::AssetOperations::AddModule(System, EmitterHandle, OutputNode->GetUsage(), OutputNode->GetUsageId(), *ModuleScript, TargetIndex, Options, false);
 	}
 
@@ -612,10 +597,6 @@ private:
 		UE::Niagara::AssetOperations::FAddSetParametersModuleOptions Options;
 		// The view compiles on its own Auto Compile setting.
 		Options.bRequestCompile = false;
-		Options.InitializeInputs = [this](UNiagaraNodeFunctionCall& ModuleNode)
-		{
-			FNiagaraStackGraphUtilities::InitializeStackFunctionInputs(SystemViewModel.Pin().ToSharedRef(), EmitterViewModel.Pin(), StackEditorData, ModuleNode, ModuleNode);
-		};
 		UNiagaraNodeAssignment* NewAssignmentModule = UE::Niagara::AssetOperations::AddSetParametersModule(System, EmitterHandle, OutputNode->GetUsage(), OutputNode->GetUsageId(), Entries, TargetIndex, Options, false);
 		if (NewAssignmentModule == nullptr)
 		{

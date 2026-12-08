@@ -11,6 +11,7 @@
 #include "Utilities/NiagaraDynamicMaterialParameterUtils.h"
 
 #include "AssetOperations/NiagaraScriptAssetOperations.h"
+#include "AssetOperations/NiagaraScriptAssetOperationsInternal.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Containers/StaticBitArray.h"
 #include "EdGraphSchema_Niagara.h"
@@ -192,6 +193,7 @@ void UNiagaraStackFunctionInput::Initialize(
 		UE_LOGF(LogNiagaraEditor, Warning, "Couldn't find source script in affected scripts.");
 
 	GraphChangedHandle = UE::Niagara::AssetOperations::OnGraphChanged().AddUObject(this, &UNiagaraStackFunctionInput::OnGraphChanged);
+	UE::Niagara::AssetOperations::OnInputValueChanged().AddUObject(this, &UNiagaraStackFunctionInput::OnInputValueChanged);
 
 	InputParameterHandle = FNiagaraParameterHandle(InInputParameterHandle);
 	GenerateInputParameterHandlePath(*OwningModuleNode, *OwningFunctionCallNode, InputParameterHandlePath);
@@ -227,6 +229,7 @@ void UNiagaraStackFunctionInput::FinalizeInternal()
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackFunctionInput::FinalizeInternal, NiagaraChannel);
 
 	UE::Niagara::AssetOperations::OnGraphChanged().Remove(GraphChangedHandle);
+	UE::Niagara::AssetOperations::OnInputValueChanged().RemoveAll(this);
 
 	if (SourceScript.IsValid())
 	{
@@ -2210,10 +2213,11 @@ void UNiagaraStackFunctionInput::SetDynamicInput(UNiagaraScript* DynamicInput, F
 
 	UNiagaraNodeFunctionCall* FunctionCallNode;
 	FNiagaraStackGraphUtilities::SetDynamicInputForFunctionInput(OverridePin, DynamicInput, FunctionCallNode, FGuid(), SuggestedName, InScriptVersion);
-	FNiagaraStackGraphUtilities::InitializeStackFunctionInputs(GetSystemViewModel(), GetEmitterViewModel(), GetStackEditorData(), *OwningModuleNode, *FunctionCallNode);
+	UE::Niagara::AssetOperations::Private::ApplyInputDefaults(*FunctionCallNode);
 	FNiagaraStackGraphUtilities::RelayoutGraph(*OwningFunctionCallNode->GetGraph());
 
 	TSharedRef<FNiagaraSystemViewModel> CachedSysViewModel = GetSystemViewModel();
+	CachedSysViewModel->NotifyDataObjectChanged(TArray<UObject*>(), ENiagaraDataObjectChange::Unknown);
 	if (CachedSysViewModel->GetSystemStackViewModel())
 		CachedSysViewModel->GetSystemStackViewModel()->InvalidateCachedParameterUsage();
 
@@ -2238,9 +2242,9 @@ void UNiagaraStackFunctionInput::SetCustomExpression(const FString& InCustomExpr
 
 	UNiagaraNodeCustomHlsl* FunctionCallNode;
 	FNiagaraStackGraphUtilities::SetCustomExpressionForFunctionInput(OverridePin, InCustomExpression, FunctionCallNode);
-	FNiagaraStackGraphUtilities::InitializeStackFunctionInputs(GetSystemViewModel(), GetEmitterViewModel(), GetStackEditorData(), *OwningModuleNode, *FunctionCallNode);
 	FNiagaraStackGraphUtilities::RelayoutGraph(*OwningFunctionCallNode->GetGraph());
 	TSharedRef<FNiagaraSystemViewModel> CachedSysViewModel = GetSystemViewModel();
+	CachedSysViewModel->NotifyDataObjectChanged(TArray<UObject*>(), ENiagaraDataObjectChange::Unknown);
 	if (CachedSysViewModel->GetSystemStackViewModel())
 		CachedSysViewModel->GetSystemStackViewModel()->InvalidateCachedParameterUsage();
 	RefreshChildren();
@@ -2302,12 +2306,14 @@ UObject* UNiagaraStackFunctionInput::GetObjectAssetValue()
 
 void UNiagaraStackFunctionInput::SetObjectAssetValue(UObject* NewValue)
 {
+	const FNiagaraVariableBase Input(InputType, InputParameterHandle.GetParameterHandleString());
+	if (!OwningFunctionCallNode.IsValid() || !UE::Niagara::AssetOperations::SetObjectInputValue(*OwningFunctionCallNode, Input, NewValue))
+	{
+		return;
+	}
+
 	if (UNiagaraNodeInput* InputNode = InputValues.ObjectAssetInputNode.Get())
 	{
-		const FScopedTransaction Transaction(MakeTransactionText(NSLOCTEXT("Niagara", "SetObject", "Set Object")));
-		InputNode->Modify();
-		InputNode->SetObjectAsset(NewValue);
-
 		GetSystemViewModel()->NotifyObjectAssetChanged(*InputNode, InputNode->Input.GetName(), InputNode->GetObjectAsset());
 	}
 }
@@ -2448,49 +2454,10 @@ bool UNiagaraStackFunctionInput::CanReset() const
 {
 	if (bCanResetCache.IsSet() == false)
 	{
-		bool bNewCanReset = false;
-		if (DefaultInputValues.Mode == EValueMode::None)
-		{
-			// Can't reset if no valid default was set.
-			bNewCanReset = false;
-		}
-		else if (InputValues.Mode != DefaultInputValues.Mode)
-		{
-			// If the current value mode is different from the default value mode, it can always be reset.
-			bNewCanReset = true;
-		}
-		else
-		{
-			switch (InputValues.Mode)
-			{
-			case EValueMode::Data:
-				// the DI could have been garbage collected at this point
-				if(InputValues.DataObject.IsValid())
-				{
-					bNewCanReset = InputValues.DataObject->Equals(DefaultInputValues.DataObject.Get()) == false;
-				}
-				break;
-			case EValueMode::ObjectAsset:
-				bNewCanReset = InputValues.ObjectAssetInputNode == DefaultInputValues.ObjectAssetInputNode;
-				break;
-			case EValueMode::Dynamic:
-				// For now assume that default dynamic inputs can always be reset to default since they're not currently supported properly.
-				// TODO: Fix when default dynamic inputs are properly supported.
-				bNewCanReset = false;
-				break;
-			case EValueMode::Linked:
-				bNewCanReset = InputValues.LinkedParameter != DefaultInputValues.LinkedParameter;
-				break;
-			case EValueMode::Local:
-				bNewCanReset =
-					DefaultInputValues.LocalStruct.IsValid() &&
-					InputValues.LocalStruct.GetScriptStruct() == DefaultInputValues.LocalStruct.GetScriptStruct() &&
-					FMemory::Memcmp(InputValues.LocalStruct.GetMemory(), DefaultInputValues.LocalStruct.GetMemory(), InputType.GetSize());
-				break;
-			}
-		}
-		bCanResetCache = bNewCanReset;
+		const FNiagaraVariableBase Input(InputType, InputParameterHandle.GetParameterHandleString());
+		bCanResetCache = OwningFunctionCallNode.IsValid() && UE::Niagara::AssetOperations::CanResetInput(*OwningFunctionCallNode, Input);
 	}
+
 	return bCanResetCache.GetValue();
 }
 
@@ -2537,62 +2504,54 @@ void UNiagaraStackFunctionInput::Reset(bool bShouldTransact)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackFunctionInput::Reset, NiagaraChannel);
 
-	if (CanReset() && IsReadOnly() == false)
+	if (IsReadOnly() || !OwningFunctionCallNode.IsValid())
 	{
-		bool bBroadcastDataObjectChanged = false;
-		bool bBroadcastUObjectChanged = false;
-		if (DefaultInputValues.Mode == EValueMode::Data)
-		{
-			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputObjectTransaction", "Reset the inputs data interface object to default")), bShouldTransact);
-			RemoveOverridePin();
-			PlaceholderDataInterfaceHandle.Reset();
-			bBroadcastDataObjectChanged = true;
-		}
-		else if (DefaultInputValues.Mode == EValueMode::ObjectAsset)
-		{
-			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputObjectAssetTransaction", "Reset the inputs object to default")), bShouldTransact);
-			RemoveOverridePin();
-			bBroadcastUObjectChanged = true;
-		}
-		else if (DefaultInputValues.Mode == EValueMode::Linked)
-		{
-			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputLinkedValueTransaction", "Reset the input to its default linked value")), bShouldTransact);
-			SetLinkedParameterValue(DefaultInputValues.LinkedParameter, false);
-		}
-		else if (DefaultInputValues.Mode == EValueMode::Local)
-		{
-			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputLocalValueTransaction", "Reset the input to its default local value")), bShouldTransact);
-			const FConstSharedStruct DefaultValue = DefaultInputValues.LocalStruct;
-			SetLocalValue(FConstStructView(DefaultValue), false);
-		}
-		else if (DefaultInputValues.Mode == EValueMode::DefaultFunction ||
-			DefaultInputValues.Mode == EValueMode::UnsupportedDefault)
-		{
-			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputValueTransaction", "Reset the input to its default value")), bShouldTransact);
-			RemoveOverridePin();
-		}
-		else
-		{
-			ensureMsgf(false, TEXT("Attempted to reset a function input to default without a valid default."));
-		}
-		
-		TSharedRef<FNiagaraSystemViewModel> CachedSysViewModel = GetSystemViewModel();
-		if (CachedSysViewModel->GetSystemStackViewModel())
-			CachedSysViewModel->GetSystemStackViewModel()->InvalidateCachedParameterUsage();
+		return;
+	}
 
-		RefreshChildren();
-		if (bBroadcastDataObjectChanged && InputValues.DataObject.IsValid())
+	const EValueMode DefaultMode = DefaultInputValues.Mode;
+	const bool bWasRapidIterationCandidate = IsRapidIterationCandidate();
+	const FNiagaraVariableBase Input(InputType, InputParameterHandle.GetParameterHandleString());
+	{
+		TGuardValue<bool> UpdateGuard(bUpdatingLocalValueDirectly, true);
+		TGuardValue<bool> GraphGuard(bUpdatingGraphDirectly, true);
+		if (!UE::Niagara::AssetOperations::ResetInput(*OwningFunctionCallNode, Input, bShouldTransact))
 		{
-			TArray<UObject*> ChangedObjects;
-			ChangedObjects.Add(InputValues.DataObject.Get());
-			OnDataObjectModified().Broadcast(ChangedObjects, ENiagaraDataObjectChange::Unknown);
+			return;
 		}
-		if (bBroadcastUObjectChanged)
+	}
+
+	OverrideNodeCache.Reset();
+	OverridePinCache.Reset();
+	if (DefaultMode == EValueMode::Data)
+	{
+		PlaceholderDataInterfaceHandle.Reset();
+	}
+
+	TSharedRef<FNiagaraSystemViewModel> OwningSystemViewModel = GetSystemViewModel();
+	if (bWasRapidIterationCandidate && !OwningSystemViewModel->GetSystem().ShouldUseRapidIterationParameters())
+	{
+		OwningSystemViewModel->GetSystem().RequestCompile(false);
+	}
+
+	if (OwningSystemViewModel->GetSystemStackViewModel())
+	{
+		OwningSystemViewModel->GetSystemStackViewModel()->InvalidateCachedParameterUsage();
+	}
+
+	RefreshChildren();
+	if (DefaultMode == EValueMode::Data && InputValues.DataObject.IsValid())
+	{
+		TArray<UObject*> ChangedObjects;
+		ChangedObjects.Add(InputValues.DataObject.Get());
+		OnDataObjectModified().Broadcast(ChangedObjects, ENiagaraDataObjectChange::Unknown);
+	}
+
+	if (DefaultMode == EValueMode::ObjectAsset)
+	{
+		if (UNiagaraNodeInput* InputNode = InputValues.ObjectAssetInputNode.Get())
 		{
-			if (UNiagaraNodeInput* InputNode = InputValues.ObjectAssetInputNode.Get())
-			{
-				CachedSysViewModel->NotifyObjectAssetChanged(*InputNode, InputNode->Input.GetName(), InputNode->GetObjectAsset());
-			}
+			OwningSystemViewModel->NotifyObjectAssetChanged(*InputNode, InputNode->Input.GetName(), InputNode->GetObjectAsset());
 		}
 	}
 }
@@ -3585,6 +3544,15 @@ void UNiagaraStackFunctionInput::OnScriptSourceChanged()
 {
 	bCanResetCache.Reset();
 	bCanResetToBaseCache.Reset();
+}
+
+void UNiagaraStackFunctionInput::OnInputValueChanged(const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input)
+{
+	if (OwningFunctionCallNode.Get() == &FunctionCall && Input.GetName() == InputParameterHandle.GetParameterHandleString())
+	{
+		bCanResetCache.Reset();
+		bCanResetToBaseCache.Reset();
+	}
 }
 
 UNiagaraNodeParameterMapSet* UNiagaraStackFunctionInput::GetOverrideNode() const

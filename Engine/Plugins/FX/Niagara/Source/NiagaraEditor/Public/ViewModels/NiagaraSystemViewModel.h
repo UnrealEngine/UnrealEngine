@@ -45,6 +45,7 @@ class UNiagaraEditorParametersAdapter;
 class UNiagaraEditorSettings;
 class UNiagaraGraph;
 class UNiagaraMessageData;
+class UNiagaraNodeAssignment;
 class UNiagaraNodeFunctionCall;
 class UNiagaraOverviewNode;
 class UNiagaraScratchPadViewModel;
@@ -675,6 +676,8 @@ private:
 
 	/** Called when a property on the System is changed. */
 	void SystemChanged(UNiagaraSystem* ChangedSystem);
+	void OnModuleAdded(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode);
+	void OnSetParametersEntryAdded(UNiagaraSystem& OwningSystem, UNiagaraNodeAssignment& ModuleNode);
 	void OnModuleRemoved(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode, const TArray<UObject*>& RemovedDataInterfaces);
 	void OnParameterUsersRemoved(UNiagaraSystem& OwningSystem, const FNiagaraEmitterHandle& EmitterHandle, const TArray<FNiagaraVariable>& Parameters);
 	void OnDataInterfacesRemoved(const UNiagaraGraph& Graph, const TArray<UNiagaraDataInterface*>& RemovedDataInterfaces);

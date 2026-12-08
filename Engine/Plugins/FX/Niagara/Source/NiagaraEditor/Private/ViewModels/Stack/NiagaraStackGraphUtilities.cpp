@@ -993,49 +993,6 @@ void FNiagaraStackGraphUtilities::ConnectStackNodeGroup(const FStackNodeGroup& C
 	}
 }
 
-DECLARE_DELEGATE_RetVal_OneParam(bool, FInputSelector, UNiagaraStackFunctionInput*);
-
-void InitializeStackFunctionInputsInternal(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel, UNiagaraStackEditorData& StackEditorData, UNiagaraNodeFunctionCall& ModuleNode, UNiagaraNodeFunctionCall& InputFunctionCallNode, FInputSelector InputSelector)
-{
-	UNiagaraStackScriptHierarchyRoot* FunctionHierarchyRoot = NewObject<UNiagaraStackScriptHierarchyRoot>(GetTransientPackage()); 
-	UNiagaraStackEntry::FRequiredEntryData RequiredEntryData(SystemViewModel, EmitterViewModel, NAME_None, NAME_None, StackEditorData);
-	FunctionHierarchyRoot->Initialize(RequiredEntryData, ModuleNode, InputFunctionCallNode, FString());
-	FunctionHierarchyRoot->RefreshChildren();
-
-	// Reset all direct inputs on this function to initialize data interfaces and default dynamic inputs.
-	TArray<UNiagaraStackFunctionInput*> StackFunctionInputs;
-	FunctionHierarchyRoot->GetUnfilteredChildrenOfType(StackFunctionInputs);
-	for (UNiagaraStackFunctionInput* StackFunctionInput : StackFunctionInputs)
-	{
-		if (StackFunctionInput != nullptr && (InputSelector.IsBound() == false || InputSelector.Execute(StackFunctionInput)) && StackFunctionInput->CanReset())
-		{
-			StackFunctionInput->Reset();
-		}
-	}
-
-	FunctionHierarchyRoot->Finalize();
-	SystemViewModel->NotifyDataObjectChanged(TArray<UObject*>(), ENiagaraDataObjectChange::Unknown);
-}
-
-void FNiagaraStackGraphUtilities::InitializeStackFunctionInputs(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel, UNiagaraStackEditorData& StackEditorData, UNiagaraNodeFunctionCall& ModuleNode, UNiagaraNodeFunctionCall& InputFunctionCallNode)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackGraphUtilities::InitializeStackFunctionInputs, NiagaraChannel);
-
-	InitializeStackFunctionInputsInternal(SystemViewModel, EmitterViewModel, StackEditorData, ModuleNode, InputFunctionCallNode, FInputSelector());
-}
-
-void FNiagaraStackGraphUtilities::InitializeStackFunctionInput(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel, UNiagaraStackEditorData& StackEditorData, UNiagaraNodeFunctionCall& ModuleNode, UNiagaraNodeFunctionCall& InputFunctionCallNode, FName InputName)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackGraphUtilities::InitializeStackFunctionInput, NiagaraChannel);
-
-	FInputSelector InputSelector;
-	InputSelector.BindLambda([&InputName](UNiagaraStackFunctionInput* Input)
-	{
-		return Input->GetInputParameterHandle().GetName() == InputName;
-	});
-	InitializeStackFunctionInputsInternal(SystemViewModel, EmitterViewModel, StackEditorData, ModuleNode, InputFunctionCallNode, InputSelector);
-}
-
 FString FNiagaraStackGraphUtilities::StackKeys::GenerateStackModuleEditorDataKey(const UNiagaraNodeFunctionCall& ModuleNode)
 {
 	return ModuleNode.NodeGuid.ToString(EGuidFormats::DigitsWithHyphens);

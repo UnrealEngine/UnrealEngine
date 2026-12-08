@@ -12,6 +12,7 @@ class UNiagaraDataInterface;
 class UNiagaraGraph;
 class UNiagaraNodeFunctionCall;
 class UNiagaraScript;
+class UObject;
 struct FConstStructView;
 struct FNiagaraVariableBase;
 struct FNiagaraVariableMetaData;
@@ -22,6 +23,11 @@ namespace UE::Niagara::AssetOperations
 
 	/** Broadcasts after recursive input removal with a non-empty list of removed DIs. */
 	FOnDataInterfacesRemoved& OnDataInterfacesRemoved();
+
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnInputValueChanged, const UNiagaraNodeFunctionCall&, const FNiagaraVariableBase&);
+
+	/** Broadcasts after SetLocalInputValue, SetObjectInputValue or ResetInput changed a stack input's value, within the transaction scope. */
+	FOnInputValueChanged& OnInputValueChanged();
 
 	/**
 	 * The metadata of a system/emitter stack input. An input of a Set Parameters module has none of its own, so it takes the engine constant's
@@ -36,6 +42,23 @@ namespace UE::Niagara::AssetOperations
 	 * when Value is not of the input type's struct, or when the input cannot hold a local value.
 	 */
 	bool SetLocalInputValue(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, FConstStructView Value, bool bShouldTransact = true);
+
+	/**
+	 * Assigns Object, or none when null, to a system/emitter stack input of an object type. Compilation is caller controlled. False, with nothing
+	 * changed, when the called script has no input of that name and type under the call's current static switches, when the type is a data
+	 * interface or not an object type, or when Object is not of the input's class.
+	 */
+	bool SetObjectInputValue(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, UObject* Object, bool bShouldTransact = true);
+
+	/** Whether a system/emitter stack input differs from the default its called script declares, so ResetInput would change it. Changes nothing. */
+	bool CanResetInput(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input);
+
+	/**
+	 * Returns a system/emitter stack input to the default its called script declares: a local default is set as SetLocalInputValue sets it, an object
+	 * default is assigned to the input's override, and any other default takes over once the override is removed. This is not a reset to the parent
+	 * emitter's value. Compilation is caller controlled. False, with nothing changed, when CanResetInput is false.
+	 */
+	bool ResetInput(UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input, bool bShouldTransact = true);
 
 	/** Whether EnableScriptVersioning would turn versioning on for Script: one without it. */
 	bool CanEnableScriptVersioning(const UNiagaraScript& Script, FText& OutReason);

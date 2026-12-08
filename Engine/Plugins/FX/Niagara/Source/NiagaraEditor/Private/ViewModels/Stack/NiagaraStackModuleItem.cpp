@@ -1509,10 +1509,6 @@ void UNiagaraStackModuleItem::AddInput(FNiagaraVariable InputParameter)
 		UE::Niagara::AssetOperations::FAddSetParametersEntryOptions Options;
 		// The view compiles on its own Auto Compile setting.
 		Options.bRequestCompile = false;
-		Options.InitializeInput = [this](UNiagaraNodeAssignment& Module, FName InputName)
-		{
-			FNiagaraStackGraphUtilities::InitializeStackFunctionInput(GetSystemViewModel(), GetEmitterViewModel(), GetStackEditorData(), Module, Module, InputName);
-		};
 		UE::Niagara::AssetOperations::AddSetParametersEntry(GetSystemViewModel()->GetSystem(), *CastChecked<UNiagaraNodeAssignment>(FunctionCallNode), Entry, Options);
 	}
 }

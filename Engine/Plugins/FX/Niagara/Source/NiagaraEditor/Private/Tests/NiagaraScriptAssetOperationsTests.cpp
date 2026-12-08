@@ -4,16 +4,23 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraScriptAssetOperations.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
+#include "INiagaraEditorTypeUtilities.h"
+#include "MaterialDomain.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/ScopeExit.h"
 #include "NiagaraAssetOperationsTestUtilities.h"
 #include "NiagaraConstants.h"
 #include "NiagaraDataInterfaceCurve.h"
+#include "NiagaraEditorModule.h"
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
+#include "NiagaraEmitterHandle.h"
 #include "NiagaraGraph.h"
 #include "NiagaraNodeAssignment.h"
 #include "NiagaraNodeInput.h"
@@ -26,6 +33,7 @@
 #include "NiagaraScriptVariable.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemEditorData.h"
+#include "NiagaraVariant.h"
 #include "ScopedTransaction.h"
 #include "StructUtils/StructView.h"
 #include "UObject/StrongObjectPtr.h"
@@ -81,7 +89,10 @@ namespace NiagaraScriptAssetOperationsTests
 
 			const FName TargetName = UNiagaraScript::IsParticleScript(Script->GetUsage()) ? FName("Particles.InputResult") : FName("System.InputResult");
 			const FNiagaraVariable Target(Type, TargetName);
-			Function = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ Target }, *Output, INDEX_NONE, { TEXT("0.0") });
+			// A pin default on a type that cannot hold one, such as a matrix or an object, is reported as a warning.
+			const TSharedPtr<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe> TypeUtilities = FNiagaraEditorModule::Get().GetTypeUtilities(Type);
+			const FString Default = TypeUtilities.IsValid() && TypeUtilities->CanHandlePinDefaults() ? FString(TEXT("0.0")) : FString();
+			Function = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ Target }, *Output, INDEX_NONE, { Default });
 			if (!Test.TestNotNull(TEXT("Input assignment authoring succeeds"), Function))
 			{
 				return false;
@@ -635,6 +646,251 @@ bool FNiagaraInputLocalValueStorageRefusalTest::RunTest(const FString& Parameter
 	TestFalse(TEXT("Unsupported local storage is rejected by the operation"), SetLocalInputValue(*Function, Input, Value));
 	UEdGraphPin* Override = Fixture.Override.Get();
 	TestTrue(TEXT("Storage refusal preserves the linked input"), Override != nullptr && Override->LinkedTo.Num() == 1);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputResetLinkedOverrideTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Reset.RemovesLinkedOverride", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputResetLinkedOverrideTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	const FNiagaraVariableBase Input = Fixture.GetInput();
+	UNiagaraScript* Script = Fixture.System->GetSystemSpawnScript();
+	const FNiagaraVariable RapidParameter = GetRapidParameter(*Fixture.Function, Input, *Script);
+	TestTrue(TEXT("A linked input with a local default can reset"), CanResetInput(*Fixture.Function, Input));
+	TestTrue(TEXT("Reset succeeds"), ResetInput(*Fixture.Function, Input));
+	const FNiagaraParameterHandle Aliased = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle(Input.GetName()), Fixture.Function);
+	TestNull(TEXT("Reset removes the linked override"), FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Fixture.Function, Aliased));
+	TestNotEqual(TEXT("Reset stores a rapid iteration parameter"), Script->RapidIterationParameters.IndexOf(RapidParameter), static_cast<int32>(INDEX_NONE));
+	TestEqual(TEXT("Reset stores the script default"), Script->RapidIterationParameters.GetParameterValue<FNiagaraFloat>(RapidParameter).Value, 0.0f);
+	TestFalse(TEXT("An input at its default cannot reset"), CanResetInput(*Fixture.Function, Input));
+	TestFalse(TEXT("Resetting an input at its default changes nothing"), ResetInput(*Fixture.Function, Input));
+	TestTrue(TEXT("Reset is undoable"), GEditor->UndoTransaction());
+	UEdGraphPin* Restored = Fixture.Override.Get();
+	TestTrue(TEXT("Undo restores the linked input"), Restored != nullptr && Restored->LinkedTo.Num() == 1);
+	TestTrue(TEXT("The restored input can reset again"), CanResetInput(*Fixture.Function, Input));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputResetLocalValueTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Reset.RestoresLocalDefault", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputResetLocalValueTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	const FNiagaraVariableBase Input = Fixture.GetInput();
+	UNiagaraScript* Script = Fixture.System->GetSystemSpawnScript();
+	const FNiagaraVariable RapidParameter = GetRapidParameter(*Fixture.Function, Input, *Script);
+	const FNiagaraFloat Value(13.0f);
+	TestTrue(TEXT("Local value is set"), SetLocalInputValue(*Fixture.Function, Input, FConstStructView::Make(Value)));
+	TestTrue(TEXT("An edited local input can reset"), CanResetInput(*Fixture.Function, Input));
+	TestTrue(TEXT("Reset succeeds"), ResetInput(*Fixture.Function, Input));
+	TestNotEqual(TEXT("Reset keeps the rapid iteration parameter"), Script->RapidIterationParameters.IndexOf(RapidParameter), static_cast<int32>(INDEX_NONE));
+	TestEqual(TEXT("Reset stores the script default"), Script->RapidIterationParameters.GetParameterValue<FNiagaraFloat>(RapidParameter).Value, 0.0f);
+	TestFalse(TEXT("The reset input cannot reset"), CanResetInput(*Fixture.Function, Input));
+	Fixture.InitializeModel();
+	UNiagaraStackFunctionInput* StackInput = Fixture.FindStackInput();
+	if (TestNotNull(TEXT("Reset input is visible through the stack"), StackInput))
+	{
+		TestFalse(TEXT("The stack agrees the input is at its default"), StackInput->CanReset());
+	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputResetBindingDefaultTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Reset.RestoresBoundDefault", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputResetBindingDefaultTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetIntDef());
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	const FNiagaraVariableBase Input = Fixture.GetInput();
+	UNiagaraScriptVariable* Variable = Fixture.Function->GetFunctionScriptSource()->NodeGraph->AddParameter(Input);
+	Variable->DefaultMode = ENiagaraDefaultMode::Binding;
+	Variable->DefaultBinding.SetName(FName("System.InputFallback"));
+	const FNiagaraInt32 Value(7);
+	TestTrue(TEXT("Local value is set over the bound default"), SetLocalInputValue(*Fixture.Function, Input, FConstStructView::Make(Value)));
+	const FNiagaraParameterHandle Aliased = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle(Input.GetName()), Fixture.Function);
+	TestNotNull(TEXT("The local value is held by an override"), FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Fixture.Function, Aliased));
+	TestTrue(TEXT("A local value over a bound default can reset"), CanResetInput(*Fixture.Function, Input));
+	TestTrue(TEXT("Reset succeeds"), ResetInput(*Fixture.Function, Input));
+	TestNull(TEXT("Reset removes the override so the binding applies"), FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Fixture.Function, Aliased));
+	TestFalse(TEXT("The reset input cannot reset"), CanResetInput(*Fixture.Function, Input));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputValueChangedBroadcastTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Changed.BroadcastsOncePerChange", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputValueChangedBroadcastTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	const FNiagaraVariableBase Input = Fixture.GetInput();
+	int32 Broadcasts = 0;
+	const FDelegateHandle Handle = OnInputValueChanged().AddLambda([this, &Fixture, &Input, &Broadcasts](const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Changed)
+	{
+		++Broadcasts;
+		TestTrue(TEXT("The broadcast names the call and the input"), &FunctionCall == Fixture.Function && Changed == Input);
+	});
+	ON_SCOPE_EXIT
+	{
+		OnInputValueChanged().Remove(Handle);
+	};
+
+	const FNiagaraFloat Value(13.0f);
+	TestTrue(TEXT("Local value is set"), SetLocalInputValue(*Fixture.Function, Input, FConstStructView::Make(Value)));
+	TestEqual(TEXT("Setting a local value broadcasts once"), Broadcasts, 1);
+	TestTrue(TEXT("Reset succeeds"), ResetInput(*Fixture.Function, Input));
+	TestEqual(TEXT("Resetting broadcasts once"), Broadcasts, 2);
+	TestFalse(TEXT("An input at its default does not reset"), ResetInput(*Fixture.Function, Input));
+	const FNiagaraVariableBase Undeclared(FNiagaraTypeDefinition::GetFloatDef(), FName("Module.NotAnInput"));
+	TestFalse(TEXT("An undeclared input is refused"), SetLocalInputValue(*Fixture.Function, Undeclared, FConstStructView::Make(Value)));
+	TestEqual(TEXT("A refused change does not broadcast"), Broadcasts, 2);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputObjectValueTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Object.AssignsObject", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputObjectValueTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition(UMaterialInterface::StaticClass()));
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	const FNiagaraVariableBase Input = Fixture.GetInput();
+	int32 Broadcasts = 0;
+	const FDelegateHandle Handle = OnInputValueChanged().AddLambda([&Broadcasts](const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Changed)
+	{
+		++Broadcasts;
+	});
+	ON_SCOPE_EXIT
+	{
+		OnInputValueChanged().Remove(Handle);
+	};
+
+	const auto FindObjectNode = [&Fixture, &Input]() -> const UNiagaraNodeInput*
+	{
+		const FNiagaraParameterHandle Aliased = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle(Input.GetName()), Fixture.Function);
+		const UEdGraphPin* OverridePin = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Fixture.Function, Aliased);
+		return OverridePin != nullptr && OverridePin->LinkedTo.Num() == 1 ? Cast<UNiagaraNodeInput>(OverridePin->LinkedTo[0]->GetOwningNode()) : nullptr;
+	};
+
+	UMaterialInterface* Material = UMaterial::GetDefaultMaterial(MD_Surface);
+	TestFalse(TEXT("An object of another class is refused"), SetObjectInputValue(*Fixture.Function, Input, Fixture.System.Get()));
+	TestEqual(TEXT("A refused assignment does not broadcast"), Broadcasts, 0);
+	TestTrue(TEXT("An object of the input's class is assigned"), SetObjectInputValue(*Fixture.Function, Input, Material));
+	TestEqual(TEXT("Assigning broadcasts once"), Broadcasts, 1);
+	const UNiagaraNodeInput* ObjectNode = FindObjectNode();
+	if (ObjectNode == nullptr)
+	{
+		AddError(TEXT("The linked input is replaced by an object override"));
+		return false;
+	}
+
+	TestTrue(TEXT("The override holds the assigned object"), ObjectNode->GetObjectAsset().Get() == Material);
+
+	TestTrue(TEXT("The object is cleared"), SetObjectInputValue(*Fixture.Function, Input, nullptr));
+	TestTrue(TEXT("Assigning again keeps the override's node"), FindObjectNode() == ObjectNode && ObjectNode->GetObjectAsset().Get() == nullptr);
+	TestTrue(TEXT("Clearing is undoable"), GEditor->UndoTransaction());
+	TestTrue(TEXT("Undo restores the object"), FindObjectNode() == ObjectNode && ObjectNode->GetObjectAsset().Get() == Material);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputObjectResetStateTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Object.RefreshesResetStateOnEveryEntry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputObjectResetStateTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition(UMaterialInterface::StaticClass()));
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	const FNiagaraVariableBase Input = Fixture.GetInput();
+	TestTrue(TEXT("The input starts with an empty object override"), SetObjectInputValue(*Fixture.Function, Input, nullptr));
+
+	// Two views of one system each hold an entry for the input.
+	Fixture.InitializeModel();
+	UNiagaraStackFunctionInput* First = Fixture.FindStackInput();
+	const TSharedPtr<FNiagaraSystemViewModel> FirstModel = Fixture.Model;
+	ON_SCOPE_EXIT
+	{
+		FirstModel->Cleanup();
+	};
+	Fixture.InitializeModel();
+	UNiagaraStackFunctionInput* Second = Fixture.FindStackInput();
+	if (!TestNotNull(TEXT("The first view shows the input"), First) || !TestNotNull(TEXT("The second view shows the input"), Second) || !TestTrue(TEXT("The views hold separate entries"), First != Second))
+	{
+		return false;
+	}
+
+	TestFalse(TEXT("An empty object input cannot reset in the first view"), First->CanReset());
+	TestFalse(TEXT("An empty object input cannot reset in the second view"), Second->CanReset());
+	First->SetObjectAssetValue(UMaterial::GetDefaultMaterial(MD_Surface));
+	TestTrue(TEXT("Assigning an asset lets the editing entry reset"), First->CanReset());
+	TestTrue(TEXT("The other entry sees the assignment without a refresh"), Second->CanReset());
+	Second->Reset();
+	TestFalse(TEXT("Resetting through the other entry clears the editing entry's reset state"), First->CanReset());
+	TestFalse(TEXT("The reset entry cannot reset again"), Second->CanReset());
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputObjectValueTypeTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.Object.RejectsNonObjectInput", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputObjectValueTypeTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	const FNiagaraVariableBase Input = Fixture.GetInput();
+	TestFalse(TEXT("A float input takes no object"), SetObjectInputValue(*Fixture.Function, Input, UMaterial::GetDefaultMaterial(MD_Surface)));
+	TestTrue(TEXT("The linked input is left as it was"), Fixture.Override.Get() != nullptr && Fixture.Override.Get()->LinkedTo.Num() == 1);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputApplyDefaultsStaleValueTest, "Niagara.Editor.AssetOperations.Scripts.Inputs.ApplyDefaults.ReplacesStaleRapidIterationValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputApplyDefaultsStaleValueTest::RunTest(const FString& Parameters)
+{
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetFloatDef());
+	UNiagaraScript* Script = Fixture.System->GetSystemSpawnScript();
+	const FString CallName(TEXT("StaleValueModule"));
+	const FNiagaraVariable Target(Fixture.Type, FName("System.StaleValueResult"));
+	const FString AliasedInputName = FString::Printf(TEXT("%s.%s"), *CallName, *Target.GetName().ToString());
+	const FNiagaraVariable StaleParameter = FNiagaraStackGraphUtilities::CreateRapidIterationParameter(FString(), Script->GetUsage(), *AliasedInputName, Fixture.Type);
+	Script->RapidIterationParameters.SetParameterValue<FNiagaraFloat>(FNiagaraFloat(99.0f), StaleParameter, true);
+
+	const FNiagaraFloat EntryValue(5.0f);
+	FSetParametersEntry Entry;
+	Entry.Target = Target;
+	Entry.Value = FNiagaraVariant(&EntryValue, sizeof(EntryValue));
+	FAddSetParametersModuleOptions Options;
+	Options.CallName = CallName;
+	Options.bRequestCompile = false;
+	UNiagaraNodeAssignment* Module = AddSetParametersModule(*Fixture.System, FNiagaraEmitterHandle(), Script->GetUsage(), Script->GetUsageId(), MakeArrayView(&Entry, 1), INDEX_NONE, Options);
+	if (!TestNotNull(TEXT("Set Parameters module is added without a view model"), Module))
+	{
+		return false;
+	}
+
+	const FNiagaraVariableBase Input(Fixture.Type, FNiagaraParameterHandle::CreateModuleParameterHandle(Target.GetName()).GetParameterHandleString());
+	TestEqual(TEXT("The stale value was stored under the new call's input"), GetRapidParameter(*Module, Input, *Script).GetName(), StaleParameter.GetName());
+	TestEqual(TEXT("Adding the module replaces the stale value with the entry's"), Script->RapidIterationParameters.GetParameterValue<FNiagaraFloat>(StaleParameter).Value, EntryValue.Value);
+	TestFalse(TEXT("The new module's input is at its default"), CanResetInput(*Module, Input));
 	return !HasAnyErrors();
 }
 

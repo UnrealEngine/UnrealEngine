@@ -6,21 +6,14 @@
 #include "AssetOperations/NiagaraCodeModuleAssetOperations.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "EditApi/NiagaraEditApiUtilities.h"
-#include "NiagaraEditorModule.h"
 #include "NiagaraEmitter.h"
-#include "NiagaraEmitterEditorData.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraNodeAssignment.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeOutput.h"
 #include "NiagaraScript.h"
 #include "NiagaraSimulationStageBase.h"
-#include "NiagaraStackEditorData.h"
 #include "NiagaraSystem.h"
-#include "NiagaraSystemEditorData.h"
-#include "ViewModels/NiagaraEmitterHandleViewModel.h"
-#include "ViewModels/NiagaraEmitterViewModel.h"
-#include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEditApiStacks)
@@ -200,79 +193,6 @@ namespace NiagaraEditApiStacksPrivate
 	{
 		return FString::JoinBy(Errors, TEXT("\n"), [](const FText& Error) { return Error.ToString(); });
 	}
-
-	/**
-	 * Resets a new module's inputs as the stack's add menu does, which sets up the default data interfaces, dynamic inputs and linked values its
-	 * graph alone does not give it. That reset lives in the stack view, so this borrows an open editor's view of the system, or builds one that
-	 * neither compiles nor resets it for the call, until input defaults are a native operation.
-	 */
-	class FModuleInputInitializer
-	{
-	public:
-		FModuleInputInitializer(UNiagaraSystem& System, FGuid EmitterHandleId)
-		{
-			ViewModel = FNiagaraEditorModule::Get().GetExistingViewModelForSystem(&System);
-			// A read-only view would refuse every reset.
-			if (!ViewModel.IsValid() || ViewModel->GetIsReadOnly())
-			{
-				FNiagaraSystemViewModelOptions Options;
-				Options.bCanModifyEmittersFromTimeline = false;
-				Options.bCanAutoCompile = false;
-				Options.bCanSimulate = false;
-				Options.bCompileForEdit = false;
-				Options.bIsForDataProcessingOnly = true;
-				Options.bSkipCompileAndResetOnInitialize = true;
-				// A fresh id keeps this view's messages apart from an editor open on the same asset.
-				Options.MessageLogGuid = FGuid::NewGuid();
-				ViewModel = MakeShared<FNiagaraSystemViewModel>();
-				ViewModel->Initialize(System, Options);
-				bIsTemporary = true;
-			}
-			if (EmitterHandleId.IsValid())
-			{
-				const TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = ViewModel->GetEmitterHandleViewModelById(EmitterHandleId);
-				EmitterViewModel = HandleViewModel.IsValid() ? HandleViewModel->GetEmitterViewModel().ToSharedPtr() : nullptr;
-				StackEditorData = EmitterViewModel.IsValid() ? &EmitterViewModel->GetEditorData().GetStackEditorData() : nullptr;
-			}
-			else
-			{
-				StackEditorData = &ViewModel->GetEditorData().GetStackEditorData();
-			}
-		}
-
-		~FModuleInputInitializer()
-		{
-			if (bIsTemporary)
-			{
-				ViewModel->Cleanup();
-			}
-		}
-
-		FModuleInputInitializer(const FModuleInputInitializer&) = delete;
-		FModuleInputInitializer& operator=(const FModuleInputInitializer&) = delete;
-
-		/** False when the view has no stacks for the emitter, so the inputs could not be set up. */
-		bool IsValid() const
-		{
-			return StackEditorData != nullptr;
-		}
-
-		void Initialize(UNiagaraNodeFunctionCall& Module) const
-		{
-			FNiagaraStackGraphUtilities::InitializeStackFunctionInputs(ViewModel.ToSharedRef(), EmitterViewModel, *StackEditorData, Module, Module);
-		}
-
-		void Initialize(UNiagaraNodeFunctionCall& Module, FName InputName) const
-		{
-			FNiagaraStackGraphUtilities::InitializeStackFunctionInput(ViewModel.ToSharedRef(), EmitterViewModel, *StackEditorData, Module, Module, InputName);
-		}
-
-	private:
-		TSharedPtr<FNiagaraSystemViewModel> ViewModel;
-		TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel;
-		UNiagaraStackEditorData* StackEditorData = nullptr;
-		bool bIsTemporary = false;
-	};
 }
 
 TArray<FNiagaraApiScriptStack> UNiagaraEditApiStacks::GetSystemStacks(const UNiagaraSystem* System) const
@@ -427,14 +347,8 @@ FNiagaraApiModule UNiagaraEditApiStacks::AddModule(UNiagaraSystem* System, const
 		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add '%s' to %s:\n%s"), *Script->GetName(), *DescribeStack(Stack), *JoinErrors(Errors)));
 	}
 
-	const FModuleInputInitializer InputInitializer(*System, Resolved.EmitterHandle.GetId());
-	if (!InputInitializer.IsValid())
-	{
-		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add '%s' to %s: its inputs could not be set up, as the system's view has no stacks for the emitter."), *Script->GetName(), *DescribeStack(Stack)));
-	}
 	UE::Niagara::AssetOperations::FAddModuleOptions Options;
 	Options.Version = Version.GetGuid();
-	Options.InitializeInputs = [&InputInitializer](UNiagaraNodeFunctionCall& PlacedModule) { InputInitializer.Initialize(PlacedModule); };
 	UNiagaraNodeFunctionCall* Module = UE::Niagara::AssetOperations::AddModule(*System, Resolved.EmitterHandle, Resolved.Usage, Stack.UsageId, *Script, Index, Options, bShouldTransact);
 	if (Module == nullptr)
 	{
@@ -483,13 +397,7 @@ FNiagaraApiModule UNiagaraEditApiStacks::AddSetParameters(UNiagaraSystem* System
 		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add Set Parameters to %s:\n%s"), *DescribeStack(Stack), *Reason.ToString()));
 	}
 
-	const FModuleInputInitializer InputInitializer(*System, Resolved.EmitterHandle.GetId());
-	if (!InputInitializer.IsValid())
-	{
-		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add Set Parameters to %s: its inputs could not be set up, as the system's view has no stacks for the emitter."), *DescribeStack(Stack)));
-	}
 	UE::Niagara::AssetOperations::FAddSetParametersModuleOptions Options;
-	Options.InitializeInputs = [&InputInitializer](UNiagaraNodeFunctionCall& PlacedModule) { InputInitializer.Initialize(PlacedModule); };
 	UNiagaraNodeAssignment* Module = UE::Niagara::AssetOperations::AddSetParametersModule(*System, Resolved.EmitterHandle, Resolved.Usage, Stack.UsageId, NativeEntries, Index, Options, bShouldTransact);
 	if (Module == nullptr)
 	{
@@ -531,13 +439,7 @@ FNiagaraApiModule UNiagaraEditApiStacks::AddSetParametersEntry(UNiagaraSystem* S
 		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add an entry to '%s' in %s:\n%s"), *Module->GetFunctionName(), *DescribeStack(Stack), *Reason.ToString()));
 	}
 
-	const FModuleInputInitializer InputInitializer(*System, Resolved.EmitterHandle.GetId());
-	if (!InputInitializer.IsValid())
-	{
-		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add an entry to '%s' in %s: its input could not be set up, as the system's view has no stacks for the emitter."), *Module->GetFunctionName(), *DescribeStack(Stack)));
-	}
 	UE::Niagara::AssetOperations::FAddSetParametersEntryOptions Options;
-	Options.InitializeInput = [&InputInitializer](UNiagaraNodeAssignment& EditedModule, FName InputName) { InputInitializer.Initialize(EditedModule, InputName); };
 	if (!UE::Niagara::AssetOperations::AddSetParametersEntry(*System, *Module, NativeEntry, Options, bShouldTransact))
 	{
 		return RaiseError<FNiagaraApiModule>(FString::Printf(TEXT("Cannot add an entry to '%s' in %s."), *Module->GetFunctionName(), *DescribeStack(Stack)));

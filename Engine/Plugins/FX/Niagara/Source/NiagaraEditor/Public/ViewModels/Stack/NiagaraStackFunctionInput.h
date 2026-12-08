@@ -457,6 +457,9 @@ private:
 	/** Called whenever the script source that owns the function that owns this input changes. */
 	NIAGARAEDITOR_API void OnScriptSourceChanged();
 
+	/** Called whenever an asset operation changes the value of a stack input, from this entry, another one showing the same input, or outside any view. */
+	NIAGARAEDITOR_API void OnInputValueChanged(const UNiagaraNodeFunctionCall& FunctionCall, const FNiagaraVariableBase& Input);
+
 	/** Gets the graph node which owns the local overrides for the module that owns this input if it exists. */
 	NIAGARAEDITOR_API UNiagaraNodeParameterMapSet* GetOverrideNode() const;
 
