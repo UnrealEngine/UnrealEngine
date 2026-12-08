@@ -30,6 +30,7 @@
 #include "ShadingModelVisualization.h"
 #include "SkyAtmosphereVisualization.h"
 #include "SparseVolumeTextureStreamingVisualization.h"
+#include "StationaryLightOverlapVisualization.h"
 #include "SubsurfaceVisualization.h"
 #include "TemporalUpscalerVisualization.h"
 #include "ToonProfileVisualization.h"
@@ -385,6 +386,7 @@ namespace UE::Renderer::ViewModes
 		{
 			// Replace the view: drawn first.
 			DebugViewModes::ViewModes::CreateRenderTargetCompositor(),
+			StationaryLightOverlap::ViewModes::CreateRenderTargetCompositor(),
 			DistanceField::ViewModes::CreateRenderTargetCompositor(),
 			LocalExposure::ViewModes::CreateRenderTargetCompositor(),
 			MotionVectors::ViewModes::CreateRenderTargetCompositor(),

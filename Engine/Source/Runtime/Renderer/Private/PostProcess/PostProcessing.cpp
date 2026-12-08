@@ -655,7 +655,6 @@ void AddPostProcessingPasses(
 		VisualizeMegaLightsComplexity,
 		VisualizeLumenPT,
 		VisualizeDepthOfField,
-		VisualizeStationaryLightOverlap,
 		VisualizeLightCulling,
 		VisualizeSubstrate,
 		VisualizeLightGrid,
@@ -707,7 +706,6 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeMegaLightsComplexity"),
 		TEXT("VisualizeLumenPT"),
 		TEXT("VisualizeDepthOfField"),
-		TEXT("VisualizeStationaryLightOverlap"),
 		TEXT("VisualizeLightCulling"),
 		TEXT("VisualizeSubstrate"),
 		TEXT("VisualizeLightGrid"),
@@ -731,7 +729,6 @@ void AddPostProcessingPasses(
 
 	TOverridePassSequence<EPass> PassSequence(ViewFamilyOutput);
 	PassSequence.SetNames(PassNames, UE_ARRAY_COUNT(PassNames));
-	PassSequence.SetEnabled(EPass::VisualizeStationaryLightOverlap, EngineShowFlags.As<FViewModeShowFlags>().StationaryLightOverlap);
 	PassSequence.SetEnabled(EPass::VisualizeLightCulling, EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling);
 	PassSequence.SetEnabled(EPass::VisualizeLumenScene, LumenVisualizeMode >= 0 && LumenVisualizeMode != VISUALIZE_MODE_OVERVIEW && LumenVisualizeMode != VISUALIZE_MODE_PERFORMANCE_OVERVIEW && bPostProcessingEnabled && !EngineShowFlags.As<FLightingShowFlags>().PathTracing);
 	PassSequence.SetEnabled(EPass::VisualizeMegaLights, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries, /*bOverview*/ false));
@@ -1948,20 +1945,6 @@ void AddPostProcessingPasses(
 		}
 
 		SceneColorAfterTonemap = SceneColor;
-	}
-
-	if (PassSequence.IsEnabled(EPass::VisualizeStationaryLightOverlap))
-	{
-		ensureMsgf(View.PrimaryScreenPercentageMethod != EPrimaryScreenPercentageMethod::TemporalUpscale, TEXT("TAAU should be disabled when visualizing stationary light overlap."));
-
-		FColorizeComplexityInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeStationaryLightOverlap, PassInputs.OverrideOutput);
-		PassInputs.SceneColor = OriginalSceneColor;
-		PassInputs.Colors = GEngine->StationaryLightOverlapColors;
-		PassInputs.ColorSamplingMethod = FColorizeComplexityInputs::EColorSamplingMethod::Ramp;
-		PassInputs.bDrawLegend = true;
-
-		SceneColor = AddColorizeComplexityPass(GraphBuilder, View, PassInputs);
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeLightCulling))

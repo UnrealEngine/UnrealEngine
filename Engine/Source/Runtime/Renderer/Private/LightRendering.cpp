@@ -693,7 +693,6 @@ static void RenderLight(
 	const FLightSceneInfo* LightSceneInfo,
 	FRDGTextureRef ScreenShadowMaskTexture,
 	FRDGTextureRef LightingChannelsTexture,
-	bool bRenderOverlap,
 	bool bCloudShadow,
 	const bool bCanLightUsesAtlasForUnbatchedLight = false,
 	TRDGUniformBufferRef<FVirtualShadowMapUniformParameters> VirtualShadowMapUniformBuffer = nullptr,
@@ -2047,7 +2046,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 								const FSortedLightSceneInfo& SortedLightInfo = SortedLights[LightIndex];
 								const FLightSceneInfo* LightSceneInfo = SortedLightInfo.LightSceneInfo;
 								RenderLight(GraphBuilder, Scene, View, SceneTextures, LightSceneInfo, nullptr, LightingChannelsTexture,
-									false /*bRenderOverlap*/, false /*bCloudShadow*/, SortedLightInfo.bIsCompatibleWithLightFunctionAtlas,
+									false /*bCloudShadow*/, SortedLightInfo.bIsCompatibleWithLightFunctionAtlas,
 									nullptr, nullptr, INDEX_NONE, TileType, bFirstPass);
 								bFirstPass = false;
 							}
@@ -2066,7 +2065,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 						const FSortedLightSceneInfo& SortedLightInfo = SortedLights[LightIndex];
 						const FLightSceneInfo* LightSceneInfo = SortedLightInfo.LightSceneInfo;
 						RenderLight(GraphBuilder, Scene, View, SceneTextures, LightSceneInfo, nullptr, LightingChannelsTexture,
-							false /*bRenderOverlap*/, false /*bCloudShadow*/, SortedLightInfo.bIsCompatibleWithLightFunctionAtlas);
+							false /*bCloudShadow*/, SortedLightInfo.bIsCompatibleWithLightFunctionAtlas);
 					}
 				}
 			}
@@ -2763,7 +2762,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 						SCOPED_GPU_MASK(GraphBuilder.RHICmdList, View.GPUMask);
 						RenderLight(
 							GraphBuilder, Scene, View, SceneTextures, &LightSceneInfo, 
-							VirtualShadowMapId != INDEX_NONE ? nullptr : ScreenShadowMaskTexture, LightingChannelsTexture, false /*bRenderOverlap*/, true /*bCloudShadow*/, SortedLightInfo.bIsCompatibleWithLightFunctionAtlas,
+							VirtualShadowMapId != INDEX_NONE ? nullptr : ScreenShadowMaskTexture, LightingChannelsTexture, true /*bCloudShadow*/, SortedLightInfo.bIsCompatibleWithLightFunctionAtlas,
 							VirtualShadowMapArray.GetUniformBuffer(ViewIndex), ShadowSceneRenderer.VirtualShadowMapMaskBits, VirtualShadowMapId);
 					}
 				}
@@ -2943,61 +2942,6 @@ void FDeferredShadingSceneRenderer::RenderLights(
 	}
 
 	GraphBuilder.FlushSetupQueue();
-}
-
-template <typename ContainerType>
-static void RenderLightArrayForOverlapViewmode(
-	FRDGBuilder& GraphBuilder,
-	const FScene* Scene,
-	TArrayView<const FViewInfo> Views,
-	const FMinimalSceneTextures& SceneTextures,
-	FRDGTextureRef LightingChannelsTexture,
-	const ContainerType& LightArray)
-{
-	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightArray)
-	{
-		const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
-
-		// Nothing to do for black lights.
-		if (LightSceneInfoCompact.Color.IsAlmostBlack())
-		{
-			continue;
-		}
-
-		// Only render shadow casting stationary lights
-		if (!LightSceneInfo->Proxy->HasStaticShadowing() ||
-			 LightSceneInfo->Proxy->HasStaticLighting()  ||
-			!LightSceneInfo->Proxy->CastsStaticShadow())
-		{
-			continue;
-		}
-
-		// Check if the light is visible in any of the views.
-		for (const FViewInfo& View : Views)
-		{
-			SCOPED_GPU_MASK(GraphBuilder.RHICmdList, View.GPUMask);
-			RenderLight(GraphBuilder, Scene, View, SceneTextures, LightSceneInfo, nullptr, LightingChannelsTexture, true /*bRenderOverlap*/, false /*bCloudShadow*/, false/*bIsCompatibleWithLightFunctionAtlas*/);
-		}
-	}
-}
-
-void UE::Lighting::RenderStationaryLightOverlap(
-	FRDGBuilder& GraphBuilder,
-	const FScene& Scene,
-	TArrayView<const FViewInfo> Views,
-	const FMinimalSceneTextures& SceneTextures,
-	FRDGTextureRef LightingChannelsTexture)
-{
-	if (Scene.bIsEditorScene)
-	{
-		// Clear to discard base pass values in scene color while keeping valid scene depths.
-		AddClearRenderTargetPass(GraphBuilder, SceneTextures.Color.Target, FLinearColor::Black);
-
-		RenderLightArrayForOverlapViewmode(GraphBuilder, &Scene, Views, SceneTextures, LightingChannelsTexture, Scene.LightSceneData.LightSceneInfoCompact.GetReadView());
-
-		// Note: InvisibleLights contains lights that were not added to the scene in the same way as visible lights, so only touch fields valid on invisible proxies.
-		RenderLightArrayForOverlapViewmode(GraphBuilder, &Scene, Views, SceneTextures, LightingChannelsTexture, Scene.InvisibleLights);
-	}
 }
 
 static void InternalSetBoundingGeometryRasterizerState(FGraphicsPipelineStateInitializer& GraphicsPSOInit, bool bReverseCulling, bool bCameraInsideLightGeometry)
@@ -3511,6 +3455,85 @@ static void RenderSimplifiedLight(
 	InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, PixelShader, PassParameters, SubstrateTileType, TEXT("Light::SimplifiedDeferred"));
 }
 
+/** Adds the overlap of a light to OverlapTarget, at the pixels the light affects. */
+static void RenderLightOverlap(
+	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
+	const FViewInfo& View,
+	const FMinimalSceneTextures& SceneTextures,
+	const FLightSceneInfo* LightSceneInfo,
+	const FRenderTargetBinding& OverlapTarget)
+{
+	if (!LightSceneInfo->ShouldRenderLight(View))
+	{
+		return;
+	}
+
+	const bool bIsRadial = LightSceneInfo->Proxy->GetLightType() != LightType_Directional;
+
+	FRenderLightOverlapParameters* PassParameters = GraphBuilder.AllocParameters<FRenderLightOverlapParameters>();
+	PassParameters->PS.bHasValidChannel = LightSceneInfo->Proxy->GetPreviewShadowMapChannel() == INDEX_NONE ? 0.0f : 1.0f;
+	PassParameters->PS.View = View.ViewUniformBuffer;
+	PassParameters->PS.DeferredLight = CreateDeferredLightUniformBuffer(GraphBuilder, View, *LightSceneInfo);
+	PassParameters->PS.SceneTextures = SceneTextures.UniformBuffer;
+	PassParameters->PS.RenderTargets[0] = OverlapTarget;
+	// For the light geometry's depth test.
+	PassParameters->PS.RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
+	PassParameters->VS = bIsRadial ? FDeferredLightVS::GetParameters(View, LightSceneInfo, false) : FDeferredLightVS::GetParameters(View, false);
+
+	FDeferredLightOverlapPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FDeferredLightOverlapPS::FRadialAttenuation>(bIsRadial);
+	TShaderMapRef<FDeferredLightOverlapPS> PixelShader(View.ShaderMap, PermutationVector);
+	InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, PixelShader, PassParameters, ESubstrateTileType::ECount, TEXT("Light::StationaryLightOverlap"));
+}
+
+template <typename ContainerType>
+static void RenderLightArrayOverlap(
+	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
+	const FViewInfo& View,
+	const FMinimalSceneTextures& SceneTextures,
+	const ContainerType& LightArray,
+	const FRenderTargetBinding& OverlapTarget)
+{
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightArray)
+	{
+		const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
+
+		// Nothing to do for black lights.
+		if (LightSceneInfoCompact.Color.IsAlmostBlack())
+		{
+			continue;
+		}
+
+		// Only render shadow casting stationary lights
+		if (!LightSceneInfo->Proxy->HasStaticShadowing() ||
+			 LightSceneInfo->Proxy->HasStaticLighting()  ||
+			!LightSceneInfo->Proxy->CastsStaticShadow())
+		{
+			continue;
+		}
+
+		RenderLightOverlap(GraphBuilder, Scene, View, SceneTextures, LightSceneInfo, OverlapTarget);
+	}
+}
+
+void UE::Lighting::RenderStationaryLightOverlap(
+	FRDGBuilder& GraphBuilder,
+	const FScene& Scene,
+	const FViewInfo& View,
+	const FMinimalSceneTextures& SceneTextures,
+	FRDGTextureRef OverlapTexture,
+	FRDGTextureRef OverlapResolveTexture)
+{
+	const FRenderTargetBinding OverlapTarget(OverlapTexture, OverlapResolveTexture, ERenderTargetLoadAction::ELoad);
+
+	RenderLightArrayOverlap(GraphBuilder, &Scene, View, SceneTextures, Scene.LightSceneData.LightSceneInfoCompact.GetReadView(), OverlapTarget);
+
+	// Note: InvisibleLights contains lights that were not added to the scene in the same way as visible lights, so only touch fields valid on invisible proxies.
+	RenderLightArrayOverlap(GraphBuilder, &Scene, View, SceneTextures, Scene.InvisibleLights, OverlapTarget);
+}
+
 static void RenderLight(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
@@ -3519,7 +3542,6 @@ static void RenderLight(
 	const FLightSceneInfo* LightSceneInfo,
 	FRDGTextureRef ScreenShadowMaskTexture,
 	FRDGTextureRef LightingChannelsTexture,
-	bool bRenderOverlap,
 	bool bCloudShadow,
 	const bool bCanLightUsesAtlasForUnbatchedLight,
 	TRDGUniformBufferRef<FVirtualShadowMapUniformParameters> VirtualShadowMapUniformBuffer,
@@ -3543,7 +3565,7 @@ static void RenderLight(
 	
 	// The culling visualizer reports the cost of the full shading path, so it keeps rendering the full shader.
 	const ELightRenderingQuality LightQuality = LightSceneInfo->Proxy->GetLightRenderingQuality();
-	if (LightQuality != ELightRenderingQuality::High && !bRenderOverlap && !View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling)
+	if (LightQuality != ELightRenderingQuality::High && !View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling)
 	{
 		RenderSimplifiedLight(
 			GraphBuilder, Scene, View, SceneTextures, LightSceneInfo, ScreenShadowMaskTexture, LightingChannelsTexture,
@@ -3564,181 +3586,148 @@ static void RenderLight(
 
 	check(!bUseVirtualShadowMapMask || bIsRadial);		// VSM mask only stores local lights
 
-	// Debug Overlap shader
-	if (bRenderOverlap)
+	FRenderLightParameters* PassParameters = GraphBuilder.AllocParameters<FRenderLightParameters>();
+	// PS - Generatl parameters
+	PassParameters->PS = GetDeferredLightPSParameters(
+		GraphBuilder, Scene, View, LightSceneInfo, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.UniformBuffer, View.HairStrandsViewData.UniformBuffer, 
+		ScreenShadowMaskTexture, LightingChannelsTexture, bCloudShadow, VirtualShadowMapUniformBuffer, ShadowMaskBits, VirtualShadowMapId);
+	// VS - General parameters
+	if (bIsRadial)
 	{
-		FRenderLightOverlapParameters* PassParameters = GraphBuilder.AllocParameters<FRenderLightOverlapParameters>();
-		// PS - General parameters
-		PassParameters->PS.bHasValidChannel = LightSceneInfo->Proxy->GetPreviewShadowMapChannel() == INDEX_NONE ? 0.0f : 1.0f;
-		PassParameters->PS.View = View.ViewUniformBuffer;
-		PassParameters->PS.DeferredLight = CreateDeferredLightUniformBuffer(GraphBuilder, View, *LightSceneInfo);
-		PassParameters->PS.SceneTextures = SceneTextures.UniformBuffer;
-		PassParameters->PS.RenderTargets[0] = FRenderTargetBinding(SceneTextures.Color.Target, ERenderTargetLoadAction::ELoad);
-		if (SceneTextures.Depth.Target)
-		{
-			PassParameters->PS.RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
-		}
-		// VS - General parameters
-		if (bIsRadial)
-		{
-			PassParameters->VS = FDeferredLightVS::GetParameters(View, LightSceneInfo, false);
-		}
-		else
-		{
-			PassParameters->VS = FDeferredLightVS::GetParameters(View, false);
-		}
-
-		FDeferredLightOverlapPS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FDeferredLightOverlapPS::FRadialAttenuation>(bIsRadial);
-		TShaderMapRef<FDeferredLightOverlapPS> PixelShader(View.ShaderMap, PermutationVector);		
-		InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, PixelShader, PassParameters, ESubstrateTileType::ECount, TEXT("Light::StandardDeferred(Overlap)"));
+		PassParameters->VS = FDeferredLightVS::GetParameters(View, LightSceneInfo, false);
 	}
-	// Lighting shader
+	else // Directional
+	{
+		PassParameters->VS = FDeferredLightVS::GetParameters(View, false);
+	}
+	// VS - Substrate tile parameters
+	if (Substrate::IsSubstrateEnabled())
+	{
+		// Note: we register all tile types here in order to have all resources tracked properly and being able 
+		//       to create a single pass parameters struct instead of created one for each tile types
+		PassParameters->SubstrateTileSimple = Substrate::SetTileParameters(GraphBuilder, View, ESubstrateTileType::ESingle);
+		PassParameters->SubstrateTileSingle = Substrate::SetTileParameters(GraphBuilder, View, ESubstrateTileType::ESimple);
+		PassParameters->SubstrateTileComplex = Substrate::SetTileParameters(GraphBuilder, View, ESubstrateTileType::EComplex);
+		PassParameters->SubstrateTileSpectialComplex = Substrate::SetTileParameters(GraphBuilder, View, ESubstrateTileType::EComplexSpecial);
+	}
+
+	FDeferredLightPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set< FDeferredLightPS::FTransmissionDim >(bTransmission);
+	PermutationVector.Set< FDeferredLightPS::FHairLighting>(0);
+	PermutationVector.Set< FDeferredLightPS::FLightingChannelsDim >(View.bUsesLightingChannels);
+	PermutationVector.Set< FDeferredLightPS::FVisualizeCullingDim >(View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling);
+	PermutationVector.Set< FDeferredLightPS::FVirtualShadowMapMask >(bUseVirtualShadowMapMask);
+	PermutationVector.Set< Substrate::FSubstrateTileType >(0);
+	PermutationVector.Set< FDeferredLightPS::FHairComplexTransmittance >(bNeedComplexTransmittanceSupport);
+	PermutationVector.Set< FDeferredLightPS::FLightFunctionAtlasDim >(
+		LightFunctionAtlas::IsEnabled(View, ELightFunctionAtlasSystem::DeferredLighting) && LightSceneInfo->Proxy->HasValidLightFunctionAtlasSlot() &&
+		LightSceneInfo->Proxy->GetLightFunctionMaterial() != nullptr && !View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling && bCanLightUsesAtlasForUnbatchedLight);
+
+	if (bIsRadial)
+	{
+		PermutationVector.Set< FDeferredLightPS::FSourceShapeDim >(LightProxy->IsRectLight() ? ELightSourceShape::Rect : ELightSourceShape::Capsule);
+		PermutationVector.Set< FDeferredLightPS::FSourceTextureDim >(LightProxy->IsRectLight() && LightProxy->HasSourceTexture());
+		PermutationVector.Set< FDeferredLightPS::FIESProfileDim >(bUseIESTexture);
+		PermutationVector.Set< FDeferredLightPS::FAnistropicMaterials >(bSupportAnisotropyPermutation && !LightSceneInfo->Proxy->IsRectLight());
+		PermutationVector.Set< FDeferredLightPS::FAtmosphereTransmittance >(false);
+		PermutationVector.Set< FDeferredLightPS::FCloudTransmittance >(false);
+	}
+	else // Directional
+	{
+		PermutationVector.Set< FDeferredLightPS::FSourceShapeDim >(ELightSourceShape::Directional);
+		PermutationVector.Set< FDeferredLightPS::FSourceTextureDim >(false);
+		PermutationVector.Set< FDeferredLightPS::FIESProfileDim >(false);
+		PermutationVector.Set< FDeferredLightPS::FAnistropicMaterials >(bSupportAnisotropyPermutation);
+		// Only directional lights are rendered in this path, so we only need to check if it is use to light the atmosphere
+		PermutationVector.Set< FDeferredLightPS::FAtmosphereTransmittance >(PassParameters->PS.bAtmosphereTransmittanceEnabled > 0);
+		PermutationVector.Set< FDeferredLightPS::FCloudTransmittance >(PassParameters->PS.bCloudShadowEnabled > 0);
+	}
+
+	// Substrate tile rendering: 
+	// * if the light is directional, then dispatch a set of rect tiles
+	// * if the light is radial/local, then dispatch a light geometry with stencil test. The stencil buffer has been prefilled with the tile result (simple/complex) 
+	//   so that the geometry get correctly stencil culled on complex/simple part of the screen
+	if (Substrate::IsSubstrateEnabled())
+	{
+		const auto ShouldRenderTileType = [&View, SubstrateTileType](ESubstrateTileType InTileType)
+			{
+				return (InTileType == SubstrateTileType || SubstrateTileType == ESubstrateTileType::ECount) && Substrate::GetSubstrateUsesTileType(View, InTileType);
+			};
+
+		FRenderLightParameters* PassParametersForToon = nullptr;
+		const auto SelectComplexPassParameters = [&PassParametersForToon, &PassParameters, &GraphBuilder, &View](ESubstrateTileType InTileType)
+			{
+				if (MayRenderSubstrateToon(InTileType))
+				{
+					if(PassParametersForToon == nullptr)
+					{
+						// Copy the parameters once for all the tile types that can render
+						PassParametersForToon = GraphBuilder.AllocParameters<FRenderLightParameters>();
+						*PassParametersForToon = *PassParameters;
+						// And setup the needed toon render target
+						const FSubstrateSceneData& SubstrateSceneData = *View.GetSceneTextures().SubstrateSceneData;
+						PassParametersForToon->PS.RenderTargets[1] = FRenderTargetBinding(SubstrateSceneData.SubstrateSceneToonData0, ERenderTargetLoadAction::ELoad);
+						PassParametersForToon->PS.RenderTargets[2] = FRenderTargetBinding(SubstrateSceneData.SubstrateSceneToonData1, ERenderTargetLoadAction::ELoad);
+						// As of today, OpaqueRoughRefraction cannot be used together with experimental toon features. This is reflected in the implementation of IsOpaqueRoughRefractionEnabled().
+						check(!Substrate::IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()));
+
+					}
+					return PassParametersForToon;
+				}
+				return PassParameters;
+			};
+
+		if (ShouldRenderTileType(ESubstrateTileType::EComplexSpecial))
+		{
+			const ESubstrateTileType TileType = ESubstrateTileType::EComplexSpecial;
+			PermutationVector.Set<Substrate::FSubstrateTileType>(TileType);
+			FDeferredLightPS::FPermutationDomain PermutationVectorRemap = FDeferredLightPS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
+			TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
+			TShaderMapRef< FDeferredLightPS > UberPixelShader = GetUberDeferredLightPS(View.ShaderMap, View.GetShaderPlatform(), PermutationVectorRemap);
+
+			FRenderLightParameters* SelectedPassParameters = SelectComplexPassParameters(TileType);
+			InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, UberPixelShader, SelectedPassParameters, TileType, TEXT("Light::StandardDeferred(ComplexSpecial)"));
+		}
+		if (ShouldRenderTileType(ESubstrateTileType::EComplex))
+		{
+			const ESubstrateTileType TileType = ESubstrateTileType::EComplex;
+			PermutationVector.Set<Substrate::FSubstrateTileType>(TileType);
+			FDeferredLightPS::FPermutationDomain PermutationVectorRemap = FDeferredLightPS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
+			TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
+			TShaderMapRef< FDeferredLightPS > UberPixelShader = GetUberDeferredLightPS(View.ShaderMap, View.GetShaderPlatform(), PermutationVectorRemap);
+
+			FRenderLightParameters* SelectedPassParameters = SelectComplexPassParameters(TileType);
+			InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, UberPixelShader, SelectedPassParameters, TileType, TEXT("Light::StandardDeferred(Complex)"));
+		}
+		if (ShouldRenderTileType(ESubstrateTileType::ESingle))
+		{
+			const ESubstrateTileType TileType = ESubstrateTileType::ESingle;
+			PermutationVector.Set<Substrate::FSubstrateTileType>(TileType);
+			FDeferredLightPS::FPermutationDomain PermutationVectorRemap = FDeferredLightPS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
+			TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
+			TShaderMapRef< FDeferredLightPS > UberPixelShader = GetUberDeferredLightPS(View.ShaderMap, View.GetShaderPlatform(), PermutationVectorRemap);
+
+			InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, UberPixelShader, PassParameters, TileType, TEXT("Light::StandardDeferred(Single)"));
+		}
+		if (ShouldRenderTileType(ESubstrateTileType::ESimple))
+		{
+			const ESubstrateTileType TileType = ESubstrateTileType::ESimple;
+			PermutationVector.Set<Substrate::FSubstrateTileType>(TileType);
+			FDeferredLightPS::FPermutationDomain PermutationVectorRemap = FDeferredLightPS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
+			TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
+			TShaderMapRef< FDeferredLightPS > UberPixelShader = GetUberDeferredLightPS(View.ShaderMap, View.GetShaderPlatform(), PermutationVectorRemap);
+
+			InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, UberPixelShader, PassParameters, TileType, TEXT("Light::StandardDeferred(Simple)"));
+		}
+	}
 	else
 	{
-		FRenderLightParameters* PassParameters = GraphBuilder.AllocParameters<FRenderLightParameters>();
-		// PS - Generatl parameters
-		PassParameters->PS = GetDeferredLightPSParameters(
-			GraphBuilder, Scene, View, LightSceneInfo, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.UniformBuffer, View.HairStrandsViewData.UniformBuffer, 
-			ScreenShadowMaskTexture, LightingChannelsTexture, bCloudShadow, VirtualShadowMapUniformBuffer, ShadowMaskBits, VirtualShadowMapId);
-		// VS - General parameters
-		if (bIsRadial)
-		{
-			PassParameters->VS = FDeferredLightVS::GetParameters(View, LightSceneInfo, false);
-		}
-		else // Directional
-		{
-			PassParameters->VS = FDeferredLightVS::GetParameters(View, false);
-		}
-		// VS - Substrate tile parameters
-		if (Substrate::IsSubstrateEnabled())
-		{
-			// Note: we register all tile types here in order to have all resources tracked properly and being able 
-			//       to create a single pass parameters struct instead of created one for each tile types
-			PassParameters->SubstrateTileSimple = Substrate::SetTileParameters(GraphBuilder, View, ESubstrateTileType::ESingle);
-			PassParameters->SubstrateTileSingle = Substrate::SetTileParameters(GraphBuilder, View, ESubstrateTileType::ESimple);
-			PassParameters->SubstrateTileComplex = Substrate::SetTileParameters(GraphBuilder, View, ESubstrateTileType::EComplex);
-			PassParameters->SubstrateTileSpectialComplex = Substrate::SetTileParameters(GraphBuilder, View, ESubstrateTileType::EComplexSpecial);
-		}
+		PermutationVector.Set< Substrate::FSubstrateTileType>(0);
+		PermutationVector = FDeferredLightPS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
+		TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVector);
+		TShaderMapRef< FDeferredLightPS > UberPixelShader = GetUberDeferredLightPS(View.ShaderMap, View.GetShaderPlatform(), PermutationVector);
 
-		FDeferredLightPS::FPermutationDomain PermutationVector;
-		PermutationVector.Set< FDeferredLightPS::FTransmissionDim >(bTransmission);
-		PermutationVector.Set< FDeferredLightPS::FHairLighting>(0);
-		PermutationVector.Set< FDeferredLightPS::FLightingChannelsDim >(View.bUsesLightingChannels);
-		PermutationVector.Set< FDeferredLightPS::FVisualizeCullingDim >(View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling);
-		PermutationVector.Set< FDeferredLightPS::FVirtualShadowMapMask >(bUseVirtualShadowMapMask);
-		PermutationVector.Set< Substrate::FSubstrateTileType >(0);
-		PermutationVector.Set< FDeferredLightPS::FHairComplexTransmittance >(bNeedComplexTransmittanceSupport);
-		PermutationVector.Set< FDeferredLightPS::FLightFunctionAtlasDim >(
-			LightFunctionAtlas::IsEnabled(View, ELightFunctionAtlasSystem::DeferredLighting) && LightSceneInfo->Proxy->HasValidLightFunctionAtlasSlot() &&
-			LightSceneInfo->Proxy->GetLightFunctionMaterial() != nullptr && !View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling && bCanLightUsesAtlasForUnbatchedLight);
-
-		if (bIsRadial)
-		{
-			PermutationVector.Set< FDeferredLightPS::FSourceShapeDim >(LightProxy->IsRectLight() ? ELightSourceShape::Rect : ELightSourceShape::Capsule);
-			PermutationVector.Set< FDeferredLightPS::FSourceTextureDim >(LightProxy->IsRectLight() && LightProxy->HasSourceTexture());
-			PermutationVector.Set< FDeferredLightPS::FIESProfileDim >(bUseIESTexture);
-			PermutationVector.Set< FDeferredLightPS::FAnistropicMaterials >(bSupportAnisotropyPermutation && !LightSceneInfo->Proxy->IsRectLight());
-			PermutationVector.Set< FDeferredLightPS::FAtmosphereTransmittance >(false);
-			PermutationVector.Set< FDeferredLightPS::FCloudTransmittance >(false);
-		}
-		else // Directional
-		{
-			PermutationVector.Set< FDeferredLightPS::FSourceShapeDim >(ELightSourceShape::Directional);
-			PermutationVector.Set< FDeferredLightPS::FSourceTextureDim >(false);
-			PermutationVector.Set< FDeferredLightPS::FIESProfileDim >(false);
-			PermutationVector.Set< FDeferredLightPS::FAnistropicMaterials >(bSupportAnisotropyPermutation);
-			// Only directional lights are rendered in this path, so we only need to check if it is use to light the atmosphere
-			PermutationVector.Set< FDeferredLightPS::FAtmosphereTransmittance >(PassParameters->PS.bAtmosphereTransmittanceEnabled > 0);
-			PermutationVector.Set< FDeferredLightPS::FCloudTransmittance >(PassParameters->PS.bCloudShadowEnabled > 0);
-		}
-
-		// Substrate tile rendering: 
-		// * if the light is directional, then dispatch a set of rect tiles
-		// * if the light is radial/local, then dispatch a light geometry with stencil test. The stencil buffer has been prefilled with the tile result (simple/complex) 
-		//   so that the geometry get correctly stencil culled on complex/simple part of the screen
-		if (Substrate::IsSubstrateEnabled())
-		{
-			const auto ShouldRenderTileType = [&View, SubstrateTileType](ESubstrateTileType InTileType)
-				{
-					return (InTileType == SubstrateTileType || SubstrateTileType == ESubstrateTileType::ECount) && Substrate::GetSubstrateUsesTileType(View, InTileType);
-				};
-
-			FRenderLightParameters* PassParametersForToon = nullptr;
-			const auto SelectComplexPassParameters = [&PassParametersForToon, &PassParameters, &GraphBuilder, &View](ESubstrateTileType InTileType)
-				{
-					if (MayRenderSubstrateToon(InTileType))
-					{
-						if(PassParametersForToon == nullptr)
-						{
-							// Copy the parameters once for all the tile types that can render
-							PassParametersForToon = GraphBuilder.AllocParameters<FRenderLightParameters>();
-							*PassParametersForToon = *PassParameters;
-							// And setup the needed toon render target
-							const FSubstrateSceneData& SubstrateSceneData = *View.GetSceneTextures().SubstrateSceneData;
-							PassParametersForToon->PS.RenderTargets[1] = FRenderTargetBinding(SubstrateSceneData.SubstrateSceneToonData0, ERenderTargetLoadAction::ELoad);
-							PassParametersForToon->PS.RenderTargets[2] = FRenderTargetBinding(SubstrateSceneData.SubstrateSceneToonData1, ERenderTargetLoadAction::ELoad);
-							// As of today, OpaqueRoughRefraction cannot be used together with experimental toon features. This is reflected in the implementation of IsOpaqueRoughRefractionEnabled().
-							check(!Substrate::IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()));
-
-						}
-						return PassParametersForToon;
-					}
-					return PassParameters;
-				};
-
-			if (ShouldRenderTileType(ESubstrateTileType::EComplexSpecial))
-			{
-				const ESubstrateTileType TileType = ESubstrateTileType::EComplexSpecial;
-				PermutationVector.Set<Substrate::FSubstrateTileType>(TileType);
-				FDeferredLightPS::FPermutationDomain PermutationVectorRemap = FDeferredLightPS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
-				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
-				TShaderMapRef< FDeferredLightPS > UberPixelShader = GetUberDeferredLightPS(View.ShaderMap, View.GetShaderPlatform(), PermutationVectorRemap);
-
-				FRenderLightParameters* SelectedPassParameters = SelectComplexPassParameters(TileType);
-				InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, UberPixelShader, SelectedPassParameters, TileType, TEXT("Light::StandardDeferred(ComplexSpecial)"));
-			}
-			if (ShouldRenderTileType(ESubstrateTileType::EComplex))
-			{
-				const ESubstrateTileType TileType = ESubstrateTileType::EComplex;
-				PermutationVector.Set<Substrate::FSubstrateTileType>(TileType);
-				FDeferredLightPS::FPermutationDomain PermutationVectorRemap = FDeferredLightPS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
-				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
-				TShaderMapRef< FDeferredLightPS > UberPixelShader = GetUberDeferredLightPS(View.ShaderMap, View.GetShaderPlatform(), PermutationVectorRemap);
-
-				FRenderLightParameters* SelectedPassParameters = SelectComplexPassParameters(TileType);
-				InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, UberPixelShader, SelectedPassParameters, TileType, TEXT("Light::StandardDeferred(Complex)"));
-			}
-			if (ShouldRenderTileType(ESubstrateTileType::ESingle))
-			{
-				const ESubstrateTileType TileType = ESubstrateTileType::ESingle;
-				PermutationVector.Set<Substrate::FSubstrateTileType>(TileType);
-				FDeferredLightPS::FPermutationDomain PermutationVectorRemap = FDeferredLightPS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
-				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
-				TShaderMapRef< FDeferredLightPS > UberPixelShader = GetUberDeferredLightPS(View.ShaderMap, View.GetShaderPlatform(), PermutationVectorRemap);
-
-				InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, UberPixelShader, PassParameters, TileType, TEXT("Light::StandardDeferred(Single)"));
-			}
-			if (ShouldRenderTileType(ESubstrateTileType::ESimple))
-			{
-				const ESubstrateTileType TileType = ESubstrateTileType::ESimple;
-				PermutationVector.Set<Substrate::FSubstrateTileType>(TileType);
-				FDeferredLightPS::FPermutationDomain PermutationVectorRemap = FDeferredLightPS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
-				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
-				TShaderMapRef< FDeferredLightPS > UberPixelShader = GetUberDeferredLightPS(View.ShaderMap, View.GetShaderPlatform(), PermutationVectorRemap);
-
-				InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, UberPixelShader, PassParameters, TileType, TEXT("Light::StandardDeferred(Simple)"));
-			}
-		}
-		else
-		{
-			PermutationVector.Set< Substrate::FSubstrateTileType>(0);
-			PermutationVector = FDeferredLightPS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
-			TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVector);
-			TShaderMapRef< FDeferredLightPS > UberPixelShader = GetUberDeferredLightPS(View.ShaderMap, View.GetShaderPlatform(), PermutationVector);
-
-			InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, UberPixelShader, PassParameters, ESubstrateTileType::ECount, TEXT("Light::StandardDeferred"));
-		}
+		InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, UberPixelShader, PassParameters, ESubstrateTileType::ECount, TEXT("Light::StandardDeferred"));
 	}
 }
 

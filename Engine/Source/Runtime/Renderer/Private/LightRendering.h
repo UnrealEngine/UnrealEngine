@@ -377,7 +377,8 @@ namespace UE::Lighting
 	void RenderStationaryLightOverlap(
 		FRDGBuilder& GraphBuilder,
 		const FScene& Scene,
-		TArrayView<const FViewInfo> Views,
+		const FViewInfo& View,
 		const FMinimalSceneTextures& SceneTextures,
-		FRDGTextureRef LightingChannelsTexture);
+		FRDGTextureRef OverlapTexture,
+		FRDGTextureRef OverlapResolveTexture = nullptr);
 }

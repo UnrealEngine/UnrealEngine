@@ -19,19 +19,22 @@ void OverlapPixelMain(
 	)
 {
 	OutColor = 0;
+	// Skip the background
+	bool bIsSurface = LookupDeviceZ(InUV) != FarDepthValue;
 #if !FORWARD_SHADING
 	FGBufferData GBuffer = GetGBufferData(InUV); 
 	// Only light pixels marked as using deferred shading
-	if( GBuffer.ShadingModelID > 0 )
+	bIsSurface = bIsSurface && GBuffer.ShadingModelID > 0;
 #endif
+	if (bIsSurface)
 	{
-		// Output minor complexity to visualize overlap
-		OutColor.rgb = .04f;
+		// Count the light
+		OutColor.rgb = 1.0f;
 
 		if (bHasValidChannel < 1)
 		{
-			// Output a huge amount of complexity to make it clear that this light is an error
-			OutColor.rgb = .4f;
+			// Count this light many times, to make it clear that this light is an error
+			OutColor.rgb = 10.0f;
 		}
 	}
 }
@@ -48,12 +51,15 @@ void OverlapPixelMain(
 	float2 ScreenUV = SvPositionToBufferUV(SvPosition);
 	SvPosition.z = LookupDeviceZ(ScreenUV);
 	
+	// Skip the background
+	bool bIsSurface = SvPosition.z != FarDepthValue;
 #if !FORWARD_SHADING
 	FGBufferData GBuffer = GetGBufferData(ScreenUV); 
 	// Only light pixels marked as using deferred shading
-	BRANCH if( GBuffer.ShadingModelID > 0 )
+	bIsSurface = bIsSurface && GBuffer.ShadingModelID > 0;
 #endif
-{
+	BRANCH if (bIsSurface)
+	{
 		float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(SvPosition);
 
 		float3 ToLight = DeferredLightUniforms.TranslatedWorldPosition - TranslatedWorldPosition;
@@ -64,13 +70,13 @@ void OverlapPixelMain(
 
 		if (RadialAttenuationRatio < 1 && SpotFalloff > .0001f)
 		{
-			// Output minor complexity to visualize overlap
-			OutColor.rgb = .04f;
+			// Count the light
+			OutColor.rgb = 1.0f;
 
 			if (bHasValidChannel < 1)
 			{
-				// Output a huge amount of complexity to make it clear that this light is an error
-				OutColor.rgb = .4f;
+				// Count this light many times, to make it clear that this light is an error
+				OutColor.rgb = 10.0f;
 			}
 		}
 	}

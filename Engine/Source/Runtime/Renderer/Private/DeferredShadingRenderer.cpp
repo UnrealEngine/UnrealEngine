@@ -3764,11 +3764,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				AsyncLumenIndirectLightingOutputs);
 		}
 
-		if (ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().StationaryLightOverlap)
-		{
-			UE::Lighting::RenderStationaryLightOverlap(GraphBuilder, *Scene, Views, SceneTextures, LightingChannelsTexture);
-		}
-
 		// Composite Heterogeneous Volumes
 		if (!bHasRayTracedOverlay && ShouldRenderHeterogeneousVolumes(Scene) &&
 			(GetHeterogeneousVolumesComposition() == EHeterogeneousVolumesCompositionType::AfterTranslucent))

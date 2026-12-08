@@ -203,6 +203,7 @@ static bool IsOnScreenDebugViewMode(EViewModeIndex ViewModeIndex)
 		case VMI_StreamingMeshLODResidency:
 		case VMI_ShadowCasters:
 		case VMI_FarShadowCasters:
+		case VMI_StationaryLightOverlap:
 		case VMI_VisualizeVirtualShadowMap:
 		case VMI_VisualizeVirtualTexture:
 			return true;
@@ -239,6 +240,7 @@ bool DisableOnScreenDebugVisualizations(FEngineShowFlags& EngineShowFlags)
 	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeFarShadowCasters));
 
 	// Other visualizations.
+	Disable(FViewModeShowFlags::IndexOf(FViewModeShowFlags::EIndex::StationaryLightOverlap));
 	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeDistanceFieldAO));
 	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeMeshDistanceFields));
 	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeGlobalDistanceField));

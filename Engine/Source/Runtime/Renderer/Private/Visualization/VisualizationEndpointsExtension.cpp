@@ -16,6 +16,7 @@
 #include "ShowFlags/EditorShowFlags.h"
 #include "SkyAtmosphereVisualization.h"
 #include "SparseVolumeTextureStreamingVisualization.h"
+#include "StationaryLightOverlapVisualization.h"
 #include "SubsurfaceVisualization.h"
 #include "ToonProfileVisualization.h"
 
@@ -56,6 +57,7 @@ namespace UE::Renderer::Visualization
 				ShadingModels::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				SkyAtmosphere::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				SparseVolumeTextureStreaming::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
+				StationaryLightOverlap::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				Subsurface::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				ToonProfile::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 			}

@@ -989,9 +989,9 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 		}
 	}
 
-	// Always perform a full buffer clear for wireframe, shader complexity view mode, and stationary light overlap viewmode.
+	// Always perform a full buffer clear for wireframe and shader complexity view mode.
 	// Also when a debug view mode replaces the base pass: nothing else writes scene color and the GBuffer, which are still read downstream.
-	if (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe || ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity || ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().StationaryLightOverlap
+	if (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe || ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity
 		|| UE::Renderer::DebugViewModes::IsBasePassReplacedByViewMode(ViewFamily))
 	{
 		bRequiresRHIClear = true;
@@ -1025,7 +1025,7 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 
 	if (bRequiresRHIClear)
 	{
-		if (ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity || ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().StationaryLightOverlap)
+		if (ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity)
 		{
 			SceneColorClearValue = FLinearColor(0, 0, 0, kSceneColorClearAlpha);
 		}
