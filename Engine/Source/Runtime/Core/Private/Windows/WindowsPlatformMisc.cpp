@@ -4553,7 +4553,7 @@ bool FWindowsPlatformMisc::IsDeviceGamingHandheld()
 
 		FWindowsHandheldCheck()
 		{
-			// https://learn.microsoft.com/en-us/gaming/gdk/docs/gdk-dev/pc-dev/handheld/handheld-guidance
+			// https://docs.xbox.com/build/gdk-and-engines/handheld/handheld-guidance
 			DWORD DeviceForm = 0;
 
 			HMODULE Handle = GetModuleHandle(TEXT("ntdll.dll"));

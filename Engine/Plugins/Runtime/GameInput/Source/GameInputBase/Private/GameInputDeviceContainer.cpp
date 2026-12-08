@@ -232,7 +232,7 @@ const GameInputKind FGameInputDeviceContainer::ProcessInput(IGameInput* GameInpu
 	// Calling GetCurrentReading with a null IGameInputDevice will actually return _all_ game input readings, which 
 	// we don't want to process. We only care about readings associated with this container's device.
 	// 
-	// @see https://learn.microsoft.com/en-us/gaming/gdk/_content/gc/reference/input/gameinput/interfaces/igameinput/methods/igameinput_getcurrentreading
+	// @see https://docs.xbox.com/reference/input/gameinput/interfaces/igameinput/methods/igameinput_getcurrentreading
 	if (!Device)
 	{
 		return OutProcessedInputKinds;

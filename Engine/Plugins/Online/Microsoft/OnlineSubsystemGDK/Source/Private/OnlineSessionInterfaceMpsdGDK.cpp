@@ -3564,7 +3564,7 @@ void FOnlineSessionMpsdGDK::OnMultiplayerConnectionIdChanged()
 		if (FOnlineSessionInfoMpsdGDKPtr GDKInfo = StaticCastSharedPtr<FOnlineSessionInfoMpsdGDK>(CurrentSession->SessionInfo))
 		{
 			FGDKMultiplayerSessionHandle GDKMultiplayerSessionHandle = GDKInfo->GetLastDiffedMultiplayerSession();
-			// As described at https://docs.microsoft.com/en-us/gaming/gdk/_content/gc/live/features/multiplayer/mpsd/live-mpsd-overview#mpsd-change-notification-handling-and-disconnect-detection
+			// As described at https://docs.xbox.com/services/xbox-services/multiplayer/mpsd/live-mpsd-overview#mpsd-change-notification-handling-and-disconnect-detection
 			// XblMultiplayerSessionCurrentUserSetStatus + XblMultiplayerWriteSessionAsync will set the new connection id to the MPSD session after reconnecting to RTA
 			bool bIsActive = true;
 			SetCurrentUserActive(GDKMultiplayerSessionHandle, bIsActive);

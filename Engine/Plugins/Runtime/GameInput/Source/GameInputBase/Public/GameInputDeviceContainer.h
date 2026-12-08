@@ -143,7 +143,7 @@ protected:
 	* This will be set only once upon construction of this container.
 	* 
 	* @see IGameInputDeviceInterface::GetDeviceData
-	* @see https://learn.microsoft.com/en-us/gaming/gdk/_content/gc/reference/system/xuser/structs/app_local_device_id
+	* @see https://docs.xbox.com/reference/system/xuser/structs/app_local_device_id
 	*/
 	APP_LOCAL_DEVICE_ID LocalDeviceId;
 

@@ -40,7 +40,7 @@ void USocialToolkit::CanReceiveInviteFrom(USocialUser& User, const FUserPlatform
 						UserInterface->QueryUserCommunicationPermissions(
 							*LocalUserPlatformId.GetUniqueNetId(),
 							{ SocialUserPlatformNetIdRef },
-							// No explicit invite permission, apparently have to check for Text+Voice comms, see https://learn.microsoft.com/gaming/gdk/_content/gc/policies/XR/XR015
+							// No explicit invite permission, apparently have to check for Text+Voice comms, see https://docs.xbox.com/publishing/certification/console-cert-tested-requirements#XR015
 							{ XblPermission::CommunicateUsingText, XblPermission::CommunicateUsingVoice },
 							FOnGDKCommunicationPermissionsQueryComplete::CreateWeakLambda(this,
 								[this, SocialUserPlatformNetIdRef, CompletionFunc](const FOnlineError& RequestStatus, const FUniqueNetIdRef& /*RequestingUser*/, const FCommunicationPermissionResultsMap& Results)
