@@ -89,6 +89,20 @@ namespace AIAssistantExternalAgentTest
 		return FakeProgram(TEXT("Project/"));
 	}
 
+#if PLATFORM_MAC
+	const TCHAR* const NotOnPath = TEXT(" on PATH or in ~/.local/bin, ~/.opencode/bin, /opt/homebrew/bin, or /usr/local/bin.");
+	const TCHAR* const LauncherRestartHint = TEXT("");
+#else
+	const TCHAR* const NotOnPath = TEXT(" on PATH.");
+	const TCHAR* const LauncherRestartHint = TEXT(" If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.");
+#endif
+
+	// Build the expected status for a missing program from search locations and installation advice.
+	FString MissingProgramStatus(const TCHAR* Program, const TCHAR* Advice)
+	{
+		return FString::Printf(TEXT("Could not find %s%s %s%s"), Program, NotOnPath, Advice, LauncherRestartHint);
+	}
+
 	// Records what FindApprovedExternalAgent asked of its environment.
 	struct FFakeEnvironment
 	{
@@ -349,7 +363,7 @@ void FAIAssistantExternalAgentTest::Define()
 		{
 			const FScopedProgramDirectory Programs;
 			FFakeEnvironment Fake;
-			AddExpectedMessage(TEXT("Could not find codex-acp on PATH. Install it"), EAutomationExpectedMessageFlags::Contains, 1);
+			AddExpectedMessagePlain(FString(TEXT("Could not find codex-acp")) + NotOnPath + TEXT(" Install it"), EAutomationExpectedMessageFlags::Contains, 1);
 			AddExpectedMessage(TEXT(" does not exist."), EAutomationExpectedMessageFlags::Contains, 1);
 
 			Settings->ExternalAgent = EAIAssistantExternalAgent::Codex;
@@ -545,7 +559,7 @@ void FAIAssistantExternalAgentTest::Define()
 			Settings->CustomAgentCommand = TEXT("tool\u202Eexe");
 			TestEqual(
 				TEXT("Status"), DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()),
-				TEXT("Could not find tool\\u{202E}exe on PATH. Give its full path, or install it and restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher."));
+				MissingProgramStatus(TEXT("tool\\u{202E}exe"), TEXT("Give its full path, or install it and restart the editor.")));
 		});
 
 		It(TEXT("Names the npm directory when the search looked there"), [this]() -> void
@@ -556,7 +570,7 @@ void FAIAssistantExternalAgentTest::Define()
 			Settings->CustomAgentCommand = TEXT("tool");
 			TestEqualSensitive(
 				TEXT("Status"), DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()),
-				FString(TEXT("Could not find tool on PATH or in %APPDATA%\\npm. Give its full path, or install it and restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")));
+				FString(TEXT("Could not find tool on PATH or in %APPDATA%\\npm. Give its full path, or install it and restart the editor.")) + LauncherRestartHint);
 		});
 
 		It(TEXT("Says that the search left out the npm directory when PATH has no node"), [this]() -> void
@@ -567,7 +581,7 @@ void FAIAssistantExternalAgentTest::Define()
 			Settings->CustomAgentCommand = TEXT("tool");
 			TestEqualSensitive(
 				TEXT("Status"), DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()),
-				FString(TEXT("Could not find tool on PATH, and did not add %APPDATA%\\npm to the search because PATH has no node. Give its full path, or install it and restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")));
+				FString(TEXT("Could not find tool on PATH, and did not add %APPDATA%\\npm to the search because PATH has no node. Give its full path, or install it and restart the editor.")) + LauncherRestartHint);
 		});
 
 		It(TEXT("Tells how to install each missing preset, or how to run it as the Custom agent"), [this]() -> void
@@ -580,11 +594,11 @@ void FAIAssistantExternalAgentTest::Define()
 			const FString WithArguments = TEXT(" If the program is in another directory, select Custom, add acp to its arguments, and enter the program's full path.");
 #endif
 			const TPair<EAIAssistantExternalAgent, FString> Cases[] = {
-				{EAIAssistantExternalAgent::ClaudeCode, TEXT("Could not find claude-agent-acp on PATH. Install it with \"npm install -g @agentclientprotocol/claude-agent-acp\", then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithNode},
-				{EAIAssistantExternalAgent::Codex, TEXT("Could not find codex-acp on PATH. Install it with \"npm install -g @agentclientprotocol/codex-acp\", then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithNode},
-				{EAIAssistantExternalAgent::Cursor, TEXT("Could not find agent on PATH. Install the Cursor CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithArguments},
-				{EAIAssistantExternalAgent::OpenCode, TEXT("Could not find opencode on PATH. Install the OpenCode CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithArguments},
-				{EAIAssistantExternalAgent::Antigravity, TEXT("Could not find agy on PATH. Install the Antigravity CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithArguments}};
+				{EAIAssistantExternalAgent::ClaudeCode, MissingProgramStatus(TEXT("claude-agent-acp"), TEXT("Install it with \"npm install -g @agentclientprotocol/claude-agent-acp\", then restart the editor.")) + WithNode},
+				{EAIAssistantExternalAgent::Codex, MissingProgramStatus(TEXT("codex-acp"), TEXT("Install it with \"npm install -g @agentclientprotocol/codex-acp\", then restart the editor.")) + WithNode},
+				{EAIAssistantExternalAgent::Cursor, MissingProgramStatus(TEXT("agent"), TEXT("Install the Cursor CLI, then restart the editor.")) + WithArguments},
+				{EAIAssistantExternalAgent::OpenCode, MissingProgramStatus(TEXT("opencode"), TEXT("Install the OpenCode CLI, then restart the editor.")) + WithArguments},
+				{EAIAssistantExternalAgent::Antigravity, MissingProgramStatus(TEXT("agy"), TEXT("Install the Antigravity CLI, then restart the editor.")) + WithArguments}};
 			for (const TPair<EAIAssistantExternalAgent, FString>& Case : Cases)
 			{
 				FFakeEnvironment Fake;
@@ -785,7 +799,7 @@ void FAIAssistantExternalAgentTest::Define()
 					== EExternalAgentNpmSearch::NotConsidered);
 		});
 #else
-		It(TEXT("Searches only PATH on Mac and Linux"), [this]() -> void
+		It(TEXT("Does not search the npm directory on Mac and Linux"), [this]() -> void
 		{
 			const FScopedProgramDirectory OnPath;
 			const FScopedProgramDirectory AppData;
@@ -796,6 +810,51 @@ void FAIAssistantExternalAgentTest::Define()
 				FindProgramOnPathOrInNpmDirectory(TEXT("agent"), OnPath.Directory, TEXT(""), AppData.Directory);
 			TestEqual(TEXT("Program"), Search.Program, FString());
 			TestTrue(TEXT("Did not consider the npm directory"), Search.NpmSearch == EExternalAgentNpmSearch::NotConsidered);
+		});
+#endif
+	});
+
+	Describe(TEXT("FindProgramOnPathOrInInstallDirectories"), [this]() -> void
+	{
+#if PLATFORM_MAC
+		It(TEXT("Finds a program in each install directory under the home directory when PATH does not have it"), [this]() -> void
+		{
+			for (const TCHAR* InstallDirectory : {TEXT(".local/bin"), TEXT(".opencode/bin")})
+			{
+				const FScopedProgramDirectory OnPath;
+				const FScopedProgramDirectory Home;
+				const FString Expected = Home.Add(FPaths::Combine(InstallDirectory, TEXT("agent")));
+
+				TestEqual(
+					InstallDirectory,
+					FindProgramOnPathOrInInstallDirectories(TEXT("agent"), OnPath.Directory, TEXT(""), FString(), Home.Directory).Program,
+					Expected);
+			}
+		});
+
+		It(TEXT("Finds a program on PATH before it searches the home directory"), [this]() -> void
+		{
+			const FScopedProgramDirectory OnPath;
+			const FScopedProgramDirectory Home;
+			const FString Expected = OnPath.Add(TEXT("agent"));
+			Home.Add(TEXT(".local/bin/agent"));
+
+			TestEqual(
+				TEXT("Program"),
+				FindProgramOnPathOrInInstallDirectories(TEXT("agent"), OnPath.Directory, TEXT(""), FString(), Home.Directory).Program,
+				Expected);
+		});
+#else
+		It(TEXT("Does not search the home directory on Windows and Linux"), [this]() -> void
+		{
+			const FScopedProgramDirectory OnPath;
+			const FScopedProgramDirectory Home;
+			Home.Add(TEXT(".local/bin/agent.exe"));
+
+			TestEqual(
+				TEXT("Program"),
+				FindProgramOnPathOrInInstallDirectories(TEXT("agent.exe"), OnPath.Directory, TEXT(""), FString(), Home.Directory).Program,
+				FString());
 		});
 #endif
 	});

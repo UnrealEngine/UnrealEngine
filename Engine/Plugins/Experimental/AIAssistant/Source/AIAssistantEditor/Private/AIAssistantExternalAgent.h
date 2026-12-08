@@ -253,6 +253,17 @@ namespace UE::AIAssistant
 	FExternalAgentProgramSearch FindProgramOnPathOrInNpmDirectory(
 		const FString& Name, const FString& PathVariable, const FString& PathExtVariable, const FString& AppDataVariable);
 
+	// Search PATH and the platform's install directories for an executable. On Mac, try
+	// HomeDirectory/.local/bin, HomeDirectory/.opencode/bin, /opt/homebrew/bin, then /usr/local/bin
+	// after PATH. Elsewhere, use FindProgramOnPathOrInNpmDirectory. A Mac GUI launcher's PATH can
+	// omit directories added by shell startup files.
+	FExternalAgentProgramSearch FindProgramOnPathOrInInstallDirectories(
+		const FString& Name,
+		const FString& PathVariable,
+		const FString& PathExtVariable,
+		const FString& AppDataVariable,
+		const FString& HomeDirectory);
+
 	// Approval notifications waiting for the user's answer, by approval key.
 	class FExternalAgentApprovalRequests
 	{
