@@ -980,6 +980,10 @@ void FHeap::MarkForExternalControlWithoutThreading(FIOContext Context)
 	V_DIE_UNLESS(IsWithoutThreadingDuringCollection());
 	V_DIE_UNLESS(State == EState::Marking);
 
+	// We only get here when termination is not pending, but that may be because the weak barrier has cancelled it.
+	// Without threading, that means the weak barrier is stuck in the MarkOnRead state, waiting to become Inactive.
+	CancelTermination();
+
 	do
 	{
 		Mark(Context);
