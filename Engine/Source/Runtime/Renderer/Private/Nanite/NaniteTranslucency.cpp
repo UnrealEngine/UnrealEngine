@@ -541,7 +541,7 @@ void RenderTranslucency(
 					ShaderBindings.SetOnCommandList(RHICmdList, GraphicsPSOInit.BoundShaderState, StateCache.ShaderBindings);
 
 					FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
-					PassData->TypedMeshShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View);
+					PassData->TypedMeshShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View.Family->Scene);
 					RHICmdList.SetBatchedShaderParameters(GraphicsPSOInit.BoundShaderState.GetMeshShader(), ShaderParameters);
 				}
 				else
@@ -550,13 +550,13 @@ void RenderTranslucency(
 					ShaderBindings.SetOnCommandList(RHICmdList, GraphicsPSOInit.BoundShaderState, StateCache.ShaderBindings);
 
 					FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
-					PassData->TypedVertexShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View);
+					PassData->TypedVertexShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View.Family->Scene);
 					RHICmdList.SetBatchedShaderParameters(GraphicsPSOInit.BoundShaderState.VertexShaderRHI, ShaderParameters);
 				}
 
 				{
 					FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
-					ActivePixelShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View);
+					ActivePixelShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View.Family->Scene);
 					RHICmdList.SetBatchedShaderParameters(GraphicsPSOInit.BoundShaderState.PixelShaderRHI, ShaderParameters);
 				}
 
@@ -825,12 +825,12 @@ void RenderTranslucencyExtinction(
 
 				{
 					FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
-					PassData->AVBOITExtinctionVertexShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View);
+					PassData->AVBOITExtinctionVertexShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View.Family->Scene);
 					RHICmdList.SetBatchedShaderParameters(GraphicsPSOInit.BoundShaderState.VertexShaderRHI, ShaderParameters);
 				}
 				{
 					FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
-					PassData->AVBOITExtinctionPixelShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View);
+					PassData->AVBOITExtinctionPixelShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View.Family->Scene);
 					RHICmdList.SetBatchedShaderParameters(GraphicsPSOInit.BoundShaderState.PixelShaderRHI, ShaderParameters);
 				}
 
@@ -948,12 +948,12 @@ void RenderAVBOITFrontLayer(
 
 				{
 					FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
-					PassData->AVBOITFrontLayerVertexShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View);
+					PassData->AVBOITFrontLayerVertexShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View.Family->Scene);
 					RHICmdList.SetBatchedShaderParameters(GraphicsPSOInit.BoundShaderState.VertexShaderRHI, ShaderParameters);
 				}
 				{
 					FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
-					PassData->AVBOITFrontLayerPixelShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View);
+					PassData->AVBOITFrontLayerPixelShader->SetParameters(ShaderParameters, PassData->MaterialProxy, *PassData->Material, View.Family->Scene);
 					RHICmdList.SetBatchedShaderParameters(GraphicsPSOInit.BoundShaderState.PixelShaderRHI, ShaderParameters);
 				}
 

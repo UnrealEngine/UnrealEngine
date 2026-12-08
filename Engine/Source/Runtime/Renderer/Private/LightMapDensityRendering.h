@@ -17,7 +17,7 @@
 #include "UnrealEngine.h"
 #include "MeshMaterialShaderType.h"
 #include "MeshMaterialShader.h"
-#include "ShaderBaseClasses.h"
+#include "MeshMaterialShaderElementData.h"
 #include "SceneRendering.h"
 #include "Engine/LightMapTexture2D.h"
 
@@ -70,7 +70,7 @@ public:
 	TLightMapDensityVS() {}
 
 	void GetShaderBindings(
-		const FScene* Scene,
+		const FRenderSceneInterface* Scene,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		const FMaterialRenderProxy& MaterialRenderProxy,
@@ -125,7 +125,7 @@ public:
 	TLightMapDensityPS() {}
 
 	void GetShaderBindings(
-		const FScene* Scene,
+		const FRenderSceneInterface* Scene,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		const FMaterialRenderProxy& MaterialRenderProxy,

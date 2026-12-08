@@ -14,7 +14,7 @@ DebugViewModeRendering.h: Contains definitions for rendering debug viewmodes.
 #include "ShaderParameterUtils.h"
 #include "MeshMaterialShaderType.h"
 #include "MeshMaterialShader.h"
-#include "ShaderBaseClasses.h"
+#include "MeshMaterialShaderElementData.h"
 #include "MeshPassProcessor.h"
 #include "DebugViewModeInterface.h"
 #include "SceneRenderTargetParameters.h"
@@ -154,7 +154,7 @@ public:
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters);
 
 	void GetShaderBindings(
-		const FScene* Scene,
+		const FRenderSceneInterface* Scene,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		const FMaterialRenderProxy& MaterialRenderProxy,
@@ -179,7 +179,7 @@ public:
 
 	void GetElementShaderBindings(
 		const FShaderMapPointerTable& PointerTable,
-		const FScene* Scene,
+		const FSceneInterface* Scene,
 		const FSceneView* ViewIfDynamicMeshCommand,
 		const FVertexFactory* VertexFactory,
 		const EVertexInputStreamType InputStreamType,

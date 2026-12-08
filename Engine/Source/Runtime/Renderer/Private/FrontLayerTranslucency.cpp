@@ -527,12 +527,12 @@ static void RenderNaniteFrontLayerTranslucencyGBuffer(
 
 				{
 					FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
-					BinDraw.VertexShader->SetParameters(ShaderParameters, BinDraw.MaterialProxy, *BinDraw.Material, View);
+					BinDraw.VertexShader->SetParameters(ShaderParameters, BinDraw.MaterialProxy, *BinDraw.Material, View.Family->Scene);
 					RHICmdList.SetBatchedShaderParameters(GraphicsPSOInit.BoundShaderState.VertexShaderRHI, ShaderParameters);
 				}
 				{
 					FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
-					BinDraw.PixelShader->SetParameters(ShaderParameters, BinDraw.MaterialProxy, *BinDraw.Material, View);
+					BinDraw.PixelShader->SetParameters(ShaderParameters, BinDraw.MaterialProxy, *BinDraw.Material, View.Family->Scene);
 					RHICmdList.SetBatchedShaderParameters(GraphicsPSOInit.BoundShaderState.PixelShaderRHI, ShaderParameters);
 				}
 

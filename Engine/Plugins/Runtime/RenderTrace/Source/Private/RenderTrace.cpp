@@ -194,7 +194,7 @@ public:
 	}
 
 	void GetShaderBindings(
-		const FScene* Scene,
+		const FRenderSceneInterface* Scene,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		const FMaterialRenderProxy& MaterialRenderProxy,
@@ -210,7 +210,7 @@ public:
 
 	void GetElementShaderBindings(
 		const FShaderMapPointerTable& PointerTable,
-		const FScene* Scene,
+		const FSceneInterface* Scene,
 		const FSceneView* ViewIfDynamicMeshCommand,
 		const FVertexFactory* VertexFactory,
 		const EVertexInputStreamType InputStreamType,

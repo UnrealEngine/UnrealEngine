@@ -781,8 +781,8 @@ class FRasterizeBottomLevelFrustumGridCS : public FMeshMaterialShader
 		const FMaterial& Material
 	)
 	{
-		FMaterialShader::SetViewParameters(RHICmdList, ShaderRHI, View, View.ViewUniformBuffer);
-		FMaterialShader::SetParameters(RHICmdList, ShaderRHI, MaterialProxy, Material, View);
+		FMaterialShader::SetViewParameters(RHICmdList, ShaderRHI, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
+		FMaterialShader::SetParameters(RHICmdList, ShaderRHI, MaterialProxy, Material, View.Family->Scene);
 	}
 #endif
 	static int32 GetThreadGroupSize1D() { return GetThreadGroupSize3D() * GetThreadGroupSize3D() * GetThreadGroupSize3D(); }
@@ -1098,8 +1098,8 @@ class FRasterizeBottomLevelOrthoGridCS : public FMeshMaterialShader
 		const FMaterial& Material
 	)
 	{
-		FMaterialShader::SetViewParameters(RHICmdList, ShaderRHI, View, View.ViewUniformBuffer);
-		FMaterialShader::SetParameters(RHICmdList, ShaderRHI, MaterialProxy, Material, View);
+		FMaterialShader::SetViewParameters(RHICmdList, ShaderRHI, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
+		FMaterialShader::SetParameters(RHICmdList, ShaderRHI, MaterialProxy, Material, View.Family->Scene);
 	}
 #endif
 	static int32 GetThreadGroupSize1D() { return GetThreadGroupSize3D() * GetThreadGroupSize3D() * GetThreadGroupSize3D(); }

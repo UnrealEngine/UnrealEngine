@@ -61,7 +61,7 @@ public:
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FLightSceneInfo* LightSceneInfo )
 	{
-		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
+		FMaterialShader::SetViewParameters(BatchedParameters, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
 		
 		// Light functions are projected using a bounding sphere.
 		// Calculate transform for bounding stencil sphere.
@@ -160,8 +160,8 @@ public:
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FLightSceneInfo* LightSceneInfo, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material, bool bRenderingPreviewShadowIndicator, float ShadowFadeFraction, bool bUseHairStrands, FRHITexture* InHairOnlyDepthTexture)
 	{
-		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
-		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
+		FMaterialShader::SetViewParameters(BatchedParameters, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
+		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View.Family->Scene);
 
 		// Set the transform from screen space to light space.
 		if ( SvPositionToLight.IsBound() )

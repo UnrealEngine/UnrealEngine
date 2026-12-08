@@ -10,6 +10,7 @@
 #include "Containers/DynamicRHIResourceArray.h"
 #include "EngineGlobals.h"
 #include "Engine/Engine.h"
+#include "SceneInterface.h"
 #include "SceneUtils.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -132,7 +133,7 @@ public:
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View)
 	{
 		UE::Renderer::PostProcess::SetDrawRectangleParameters(BatchedParameters, this, View);
-		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
+		FMaterialShader::SetViewParameters(BatchedParameters, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
 	}
 };
 
@@ -157,8 +158,8 @@ public:
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
 	{
-		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
-		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
+		FMaterialShader::SetViewParameters(BatchedParameters, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
+		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View.Family->Scene);
 	}
 };
 
@@ -188,8 +189,8 @@ public:
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
 	{
-		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
-		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
+		FMaterialShader::SetViewParameters(BatchedParameters, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
+		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View.Family->Scene);
 	}
 
 	FYCbCrConversionParameters GetYCbCrConversionParameters(const FYCbCrConversion& YCbCrConversion) const

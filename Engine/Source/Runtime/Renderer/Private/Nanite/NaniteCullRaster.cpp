@@ -1743,8 +1743,8 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
 	{
-		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
-		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
+		FMaterialShader::SetViewParameters(BatchedParameters, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
+		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View.Family->Scene);
 	}
 };
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FMicropolyRasterizeCS, TEXT("/Engine/Private/Nanite/NaniteRasterizer.usf"), TEXT("MicropolyRasterize"), SF_Compute);
@@ -1897,8 +1897,8 @@ class FHWRasterizeVS : public FNaniteMaterialShader
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
 	{
-		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
-		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
+		FMaterialShader::SetViewParameters(BatchedParameters, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
+		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View.Family->Scene);
 	}
 };
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FHWRasterizeVS, TEXT("/Engine/Private/Nanite/NaniteRasterizer.usf"), TEXT("HWRasterizeVS"), SF_Vertex);
@@ -2050,8 +2050,8 @@ class FHWRasterizeMS : public FNaniteMaterialShader
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
 	{
-		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
-		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
+		FMaterialShader::SetViewParameters(BatchedParameters, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
+		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View.Family->Scene);
 	}
 };
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FHWRasterizeMS, TEXT("/Engine/Private/Nanite/NaniteRasterizer.usf"), TEXT("HWRasterizeMS"), SF_Mesh);
@@ -2213,8 +2213,8 @@ public:
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
 	{
-		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
-		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
+		FMaterialShader::SetViewParameters(BatchedParameters, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
+		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View.Family->Scene);
 	}
 };
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FHWRasterizePS, TEXT("/Engine/Private/Nanite/NaniteRasterizer.usf"), TEXT("HWRasterizePS"), SF_Pixel);

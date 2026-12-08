@@ -13,5 +13,8 @@ public class RenderScene : ModuleRules
 			"RenderCore",
 			"RenderAssets",
 		]);
+
+		// Material names in the missing parameter collection error.
+		PrivateDependencyModuleNames.Add("CoreUObject");
 	}
 }

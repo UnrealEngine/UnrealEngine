@@ -12,7 +12,7 @@
 #include "RHIFwd.h"
 #include "RHIGPUReadback.h"
 #include "RenderResource.h"
-#include "ShaderBaseClasses.h"
+#include "MeshMaterialShaderElementData.h"
 #include "Math/MathFwd.h"
 #include "Math/RandomStream.h"
 #include "Templates/RefCounting.h"

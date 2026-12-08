@@ -4,62 +4,28 @@
 	ShaderBaseClasses.cpp: Shader base classes
 =============================================================================*/
 
-#include "ShaderBaseClasses.h"
-#include "Misc/ScopeLock.h"
-#include "Materials/MaterialRenderProxy.h"
-#include "PostProcess/SceneRenderTargets.h"
-#include "LogRenderer.h"
-#include "ScenePrivate.h"
-#include "Materials/ParameterCollectionBufferStore.h"
-#include "SceneViewState.h"
+#include "MaterialShader.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "Materials/ParameterCollectionBufferStore.h"
+#include "MeshBatch.h"
+#include "MeshDrawShaderBindings.h"
+#include "MeshMaterialShader.h"
+#include "Misc/ScopeLock.h"
+#include "PrimitiveUniformShaderParameters.h"
+#include "RenderSceneInterface.h"
+#include "VertexFactory.h"
+#include "ViewUniformShaderParameters.h"
 
 IMPLEMENT_TYPE_LAYOUT(FMaterialShader);
 IMPLEMENT_TYPE_LAYOUT(FMeshMaterialShader);
+
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FDistanceCullFadeUniformShaderParameters, "PrimitiveFade");
+
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FDitherUniformShaderParameters, "PrimitiveDither");
+
+#if WITH_EDITORONLY_DATA
 IMPLEMENT_TYPE_LAYOUT(FDebugUniformExpressionSet);
-
-
-void FMeshMaterialShaderElementData::InitializeMeshMaterialData()
-{
-	FadeUniformBuffer = GDistanceCullFadedInUniformBuffer.GetUniformBufferRHI();
-	DitherUniformBuffer = GDitherFadedInUniformBuffer.GetUniformBufferRHI();
-}
-
-void FMeshMaterialShaderElementData::InitializeMeshMaterialData(const FSceneView* SceneView, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId, bool bDitheredLODTransition, bool bAllowStencilDither)
-{
-	InitializeMeshMaterialData();
-
-	const FViewInfo* ViewInfo = SceneView ? FViewInfo::FromSceneView(*SceneView) : nullptr;
-	if (ViewInfo)
-	{
-		if (StaticMeshId >= 0 && bDitheredLODTransition && !(bAllowStencilDither && ViewInfo->bAllowStencilDither))
-		{
-			if (ViewInfo->StaticMeshFadeOutDitheredLODMap[StaticMeshId])
-			{
-				DitherUniformBuffer = ViewInfo->DitherFadeOutUniformBuffer;
-			}
-			else if (ViewInfo->StaticMeshFadeInDitheredLODMap[StaticMeshId])
-			{
-				DitherUniformBuffer = ViewInfo->DitherFadeInUniformBuffer;
-			}
-		}
-
-		if (PrimitiveSceneProxy)
-		{
-			const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetSceneDataId();
-
-			if (ViewInfo->PrimitiveFadeUniformBufferMap.IsValidIndex(ScenePrimitiveId) && ViewInfo->PrimitiveFadeUniformBufferMap[ScenePrimitiveId])
-			{
-				FadeUniformBuffer = ViewInfo->PrimitiveFadeUniformBuffers[ScenePrimitiveId];
-			}
-		}
-	}
-}
-
-void FMeshMaterialShaderElementData::InitializeMeshMaterialData(const FSceneView* SceneView, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, const FMeshBatch& RESTRICT MeshBatch, int32 StaticMeshId, bool bAllowStencilDither)
-{
-	InitializeMeshMaterialData(SceneView, PrimitiveSceneProxy, StaticMeshId, MeshBatch.bDitheredLODTransition, bAllowStencilDither);
-}
 
 FDebugUniformExpressionSet::FDebugUniformExpressionSet()
 	: NumPreshaders(0)
@@ -94,8 +60,7 @@ bool FDebugUniformExpressionSet::Matches(const FMaterialUniformView& InUniforms)
 	}
 	return NumPreshaders == InUniforms.GetNumPreshaders();
 }
-
-FName FMaterialShader::UniformBufferLayoutName(TEXT("Material"));
+#endif // WITH_EDITORONLY_DATA
 
 FMaterialShader::FMaterialShader() = default;
 
@@ -123,10 +88,10 @@ FMaterialShader::FMaterialShader(const FMaterialShaderType::CompiledShaderInitia
 	}
 }
 
-FRHIUniformBuffer* FMaterialShader::GetParameterCollectionBuffer(const FGuid& Id, const FSceneInterface* SceneInterface)
+FRHIUniformBuffer* FMaterialShader::GetParameterCollectionBuffer(const FGuid& Id, const FRenderSceneInterface* Scene)
 {
 	// Per-world buffer from this scene's store, else the global default store (scene-less / default values).
-	FMaterialParameterCollectionBufferStore* SceneStore = SceneInterface ? SceneInterface->GetParameterCollectionBufferStore() : nullptr;
+	FMaterialParameterCollectionBufferStore* SceneStore = Scene ? Scene->GetParameterCollectionBufferStore() : nullptr;
 	FRHIUniformBuffer* UniformBuffer = SceneStore ? SceneStore->FindBuffer(Id) : nullptr;
 
 	if (!UniformBuffer)
@@ -154,7 +119,7 @@ FRHIUniformBuffer* FMaterialShader::GetParameterCollectionBuffer(const FGuid& Id
 		}
 		if (!bAlreadyWarned)
 		{
-			UE_LOGF(LogRenderer, Warning, "No parameter collection buffer for GUID '%ls'; binding zero fallback.\n"
+			UE_LOGF(LogShaders, Warning, "No parameter collection buffer for GUID '%ls'; binding zero fallback.\n"
 				"Currently %i registered default collections:%ls",
 				*Id.ToString(),
 				GDefaultParameterCollectionBufferStore.Num(),
@@ -249,22 +214,17 @@ void FMaterialShader::VerifyExpressionAndShaderMaps(const FMaterialRenderProxy* 
 }
 #endif
 
-void FMaterialShader::SetViewParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer)
+void FMaterialShader::SetViewParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewShaderParameters& View, bool bBindInstancedView)
 {
 	const auto& ViewUniformBufferParameter = GetUniformBufferParameter<FViewUniformShaderParameters>();
-	SetUniformBufferParameter(BatchedParameters, ViewUniformBufferParameter, ViewUniformBuffer);
+	SetUniformBufferParameter(BatchedParameters, ViewUniformBufferParameter, View.View.GetUniformBuffer());
 
-	if (View.bShouldBindInstancedViewUB)
+	if (bBindInstancedView)
 	{
 		// When drawing an instanced stereo scene, the instanced view UB should be taken from the same view where it will contains a copy of both left and eye values (see FViewInfo::CreateViewUniformBuffers).
 		const auto& InstancedViewUniformBufferParameter = GetUniformBufferParameter<FInstancedViewUniformShaderParameters>();
-		SetUniformBufferParameter(BatchedParameters, InstancedViewUniformBufferParameter, View.GetInstancedViewUniformBuffer());
+		SetUniformBufferParameter(BatchedParameters, InstancedViewUniformBufferParameter, View.InstancedView.GetUniformBuffer());
 	}
-}
-
-void FMaterialShader::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FMaterialRenderProxy* MaterialRenderProxy, const FMaterial& Material, const FSceneView& View)
-{
-	SetParameters(BatchedParameters, MaterialRenderProxy, Material, View.Family->Scene);
 }
 
 static void DumpRegisteredMaterialParameterCollections(const FMaterial& Material, const FGuid& ParameterCollectionGuid)
@@ -273,7 +233,7 @@ static void DumpRegisteredMaterialParameterCollections(const FMaterial& Material
 	// In a cooked project these IDs are persistent, so the missing one can be tracked back to the original
 	// parameter collection that was being referenced and no longer exists.  Note that the editor won't reach this
 	// code path, as it returns a zero fallback instead (see FMaterialShader::GetParameterCollectionBuffer above).
-	UE_LOGF(LogRenderer, Fatal, "Failed to find parameter collection buffer with GUID '%ls' for %ls.\n"
+	UE_LOGF(LogShaders, Fatal, "Failed to find parameter collection buffer with GUID '%ls' for %ls.\n"
 		"Currently %i registered default collections:%ls",
 		*ParameterCollectionGuid.ToString(),
 		*Material.GetFullPath(),
@@ -285,7 +245,7 @@ void FMaterialShader::SetParameters(
 	FRHIBatchedShaderParameters& BatchedParameters,
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	const FMaterial& Material,
-	const FSceneInterface* Scene)
+	const FRenderSceneInterface* Scene)
 {
 	const ERHIFeatureLevel::Type FeatureLevel = Scene ? Scene->GetFeatureLevel() : GMaxRHIFeatureLevel;
 	FMaterialShaderMap* ShaderMap = Material.GetRenderingThreadShaderMap();
@@ -330,7 +290,7 @@ void FMaterialShader::SetParameters(
 		// For shipping and test builds the assert above will be compiled out, but we're trying to verify that this condition is never hit.
 		if (ParameterCollectionUniformBuffers.Num() < ParameterCollectionsNum)
 		{
-			UE_LOGF(LogRenderer, Warning,
+			UE_LOGF(LogShaders, Warning,
 				"ParameterCollectionUniformBuffers.Num() [%u] < ParameterCollectionsNum [%u], this would crash below on SetUniformBufferParameter.\n"
 				"RenderProxy=%ls Material=%ls",
 				ParameterCollectionUniformBuffers.Num(),
@@ -364,7 +324,7 @@ void FMaterialShader::SetParameters(
 }
 
 void FMaterialShader::GetShaderBindings(
-	const FSceneInterface* Scene,
+	const FRenderSceneInterface* Scene,
 	const ERHIFeatureLevel::Type FeatureLevel,
 	const FMaterialRenderProxy& MaterialRenderProxy,
 	const FMaterial& Material,
@@ -394,7 +354,7 @@ void FMaterialShader::GetShaderBindings(
 		// For shipping and test builds the assert above will be compiled out, but we're trying to verify that this condition is never hit.
 		if (ParameterCollectionUniformBuffers.Num() < ParameterCollectionsNum)
 		{
-			UE_LOGF(LogRenderer, Warning,
+			UE_LOGF(LogShaders, Warning,
 				"ParameterCollectionUniformBuffers.Num() [%u] < ParameterCollectionsNum [%u], this would crash below on SetUniformBufferParameter.\n"
 				"RenderProxy=%ls Material=%ls",
 				ParameterCollectionUniformBuffers.Num(),
@@ -423,68 +383,6 @@ void FMaterialShader::GetShaderBindings(
 	}
 }
 
-#if 0
-bool FMaterialShader::Serialize(FArchive& Ar)
-{
-	const bool bShaderHasOutdatedParameters = FShader::Serialize(Ar);
-	Ar << MaterialUniformBuffer;
-	Ar << ParameterCollectionUniformBuffers;
-
-#if !ALLOW_SHADERMAP_DEBUG_DATA
-	FDebugUniformExpressionSet	DebugUniformExpressionSet;
-	static FName DebugUniformExpressionUB("DebugUniformExpressionUB");
-	FRHIUniformBufferLayout		DebugUniformExpressionUBLayout(DebugUniformExpressionUB);
-	FString						DebugDescription;
-#endif
-
-	Ar << DebugUniformExpressionSet;
-	if (Ar.IsLoading())
-	{
-		FName LayoutName;
-		Ar << LayoutName;
-		DebugUniformExpressionUBLayout = FRHIUniformBufferLayout(LayoutName);
-		Ar << DebugUniformExpressionUBLayout.ConstantBufferSize;
-
-		TArray<uint16> ResourceOffsets;
-		TArray<uint8> ResourceTypes;
-		Ar << ResourceOffsets;
-		Ar << ResourceTypes;
-
-#if ALLOW_SHADERMAP_DEBUG_DATA
-		DebugUniformExpressionUBLayout.Resources.Reserve(ResourceOffsets.Num());
-		for (int32 i = 0; i < ResourceOffsets.Num(); i++)
-		{
-			DebugUniformExpressionUBLayout.Resources.Emplace(FRHIUniformBufferResource{ ResourceOffsets[i], EUniformBufferBaseType(ResourceTypes[i]) });
-		}
-		DebugUniformExpressionUBLayout.ComputeHash();
-#endif
-	}
-	else
-	{
-		FName LayoutName = DebugUniformExpressionUBLayout.GetDebugName();
-		Ar << LayoutName;
-		Ar << DebugUniformExpressionUBLayout.ConstantBufferSize;
-
-		TArray<uint16> ResourceOffsets;
-		TArray<uint8> ResourceTypes;
-
-		ResourceOffsets.Reserve(DebugUniformExpressionUBLayout.Resources.Num());
-		ResourceTypes.Reserve(DebugUniformExpressionUBLayout.Resources.Num());
-		for (int32 i = 0; i < DebugUniformExpressionUBLayout.Resources.Num(); i++)
-		{
-			ResourceOffsets.Emplace(DebugUniformExpressionUBLayout.Resources[i].MemberOffset);
-			ResourceTypes.Emplace(uint8(DebugUniformExpressionUBLayout.Resources[i].MemberType));
-		}
-
-		Ar << ResourceOffsets;
-		Ar << ResourceTypes;
-	}
-	Ar << DebugDescription;
-
-	return bShaderHasOutdatedParameters;
-}
-#endif
-
 FMeshMaterialShader::FMeshMaterialShader(const FMeshMaterialShaderType::CompiledShaderInitializerType& Initializer)
 	: FMaterialShader(Initializer)
 {
@@ -492,12 +390,12 @@ FMeshMaterialShader::FMeshMaterialShader(const FMeshMaterialShaderType::Compiled
 }
 
 void FMeshMaterialShader::GetShaderBindings(
-	const FScene* Scene,
+	const FRenderSceneInterface* Scene,
 	ERHIFeatureLevel::Type FeatureLevel,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 	const FMaterialRenderProxy& MaterialRenderProxy,
 	const FMaterial& Material,
-	const FMeshMaterialShaderElementData& ShaderElementData,
+	const FMeshMaterialShaderElementDataBase& ShaderElementData,
 	FMeshDrawSingleShaderBindings& ShaderBindings) const
 {
 	FMaterialShader::GetShaderBindings(Scene, FeatureLevel, MaterialRenderProxy, Material, ShaderBindings);
@@ -507,7 +405,7 @@ void FMeshMaterialShader::GetShaderBindings(
 
 void FMeshMaterialShader::GetElementShaderBindings(
 	const FShaderMapPointerTable& PointerTable,
-	const FScene* Scene, 
+	const FSceneInterface* Scene, 
 	const FSceneView* ViewIfDynamicMeshCommand, 
 	const FVertexFactory* VertexFactory,
 	const EVertexInputStreamType InputStreamType,
@@ -515,7 +413,7 @@ void FMeshMaterialShader::GetElementShaderBindings(
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 	const FMeshBatch& MeshBatch,
 	const FMeshBatchElement& BatchElement, 
-	const FMeshMaterialShaderElementData& ShaderElementData,
+	const FMeshMaterialShaderElementDataBase& ShaderElementData,
 	FMeshDrawSingleShaderBindings& ShaderBindings,
 	FVertexInputStreamArray& VertexStreams) const
 {
@@ -533,8 +431,7 @@ void FMeshMaterialShader::GetElementShaderBindings(
 	{
 		const FShaderType* ShaderType = GetType(PointerTable);
 		ensureMsgf(!GetUniformBufferParameter<FPrimitiveUniformShaderParameters>().IsBound(), TEXT("Shader %s attempted to bind the Primitive uniform buffer even though Vertex Factory computes a PrimitiveId per-instance.  This will break auto-instancing.  Shaders should use GetPrimitiveData(PrimitiveId).Member instead of Primitive.Member."), ShaderType->GetName());
-		// Some primitives may use several VFs with a mixed support for a GPUScene. In this case all mesh batches get Primitive UB assigned regardless of VF type 
-		ensureMsgf(!BatchElement.PrimitiveUniformBuffer || (PrimitiveSceneProxy && PrimitiveSceneProxy->DoesVFRequirePrimitiveUniformBuffer()), TEXT("FMeshBatchElement was assigned a PrimitiveUniformBuffer even though Vertex Factory %s fetches primitive shader data through a Scene buffer.  The assigned PrimitiveUniformBuffer cannot be respected.  Use PrimitiveUniformBufferResource instead for dynamic primitive data."), ShaderType->GetName());
+		// Whether the batch element may carry a primitive uniform buffer depends on the primitive scene proxy, so the mesh pass processor checks it (BuildMeshDrawCommands).
 	}
 	else
 	{

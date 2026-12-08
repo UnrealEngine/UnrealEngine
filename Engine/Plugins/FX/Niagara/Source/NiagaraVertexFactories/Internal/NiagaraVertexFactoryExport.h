@@ -38,12 +38,12 @@ public:
 	static void ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 
 	void GetShaderBindings(
-		const FScene* Scene,
+		const FRenderSceneInterface* Scene,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		const FMaterialRenderProxy& MaterialRenderProxy,
 		const FMaterial& Material,
-		const FMeshMaterialShaderElementData& ShaderElementData,
+		const FMeshMaterialShaderElementDataBase& ShaderElementData,
 		FMeshDrawSingleShaderBindings& ShaderBindings) const
 	{
 		FMeshMaterialShader::GetShaderBindings(Scene, FeatureLevel, PrimitiveSceneProxy, MaterialRenderProxy, Material, ShaderElementData, ShaderBindings);
@@ -51,7 +51,7 @@ public:
 
 	void GetElementShaderBindings(
 		const FShaderMapPointerTable& PointerTable,
-		const FScene* Scene,
+		const FSceneInterface* Scene,
 		const FSceneView* ViewIfDynamicMeshCommand,
 		const FVertexFactory* VertexFactory,
 		const EVertexInputStreamType InputStreamType,
@@ -59,7 +59,7 @@ public:
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		const FMeshBatch& MeshBatch,
 		const FMeshBatchElement& BatchElement,
-		const FMeshMaterialShaderElementData& ShaderElementData,
+		const FMeshMaterialShaderElementDataBase& ShaderElementData,
 		FMeshDrawSingleShaderBindings& ShaderBindings,
 		FVertexInputStreamArray& VertexStreams) const
 	{

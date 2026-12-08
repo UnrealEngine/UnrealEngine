@@ -13,6 +13,7 @@ class FIndexBuffer;
 class FNiagaraSceneProxy;
 class FPrimitiveSceneProxy;
 class FSceneView;
+class UMaterialInterface;
 
 UENUM()
 enum class ENiagaraRendererReadbackCoordinateSpace : uint8

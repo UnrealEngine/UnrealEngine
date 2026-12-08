@@ -2027,7 +2027,7 @@ public:
 	}
 
 	void GetShaderBindings(
-		const FScene* Scene,
+		const FRenderSceneInterface* Scene,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FMaterialRenderProxy& MaterialRenderProxy,
 		const FMaterial& Material,
@@ -2830,7 +2830,7 @@ public:
 	}
 
 	void GetShaderBindings(
-		const FScene* Scene,
+		const FRenderSceneInterface* Scene,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FMaterialRenderProxy& MaterialRenderProxy,
 		const FMaterial& Material,

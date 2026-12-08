@@ -285,7 +285,7 @@ public:
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FMaterialRenderProxy* Proxy, const FMaterial& Material)
 	{
-		FMaterialShader::SetParameters(BatchedParameters, Proxy, Material, View);
+		FMaterialShader::SetParameters(BatchedParameters, Proxy, Material, View.Family->Scene);
 	}
 };
 

@@ -341,7 +341,7 @@ bool FDebugViewModeVS::ShouldCompilePermutation(const FMeshMaterialShaderPermuta
 }
 
 void FDebugViewModeVS::GetShaderBindings(
-	const FScene* Scene,
+	const FRenderSceneInterface* Scene,
 	ERHIFeatureLevel::Type FeatureLevel,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 	const FMaterialRenderProxy& MaterialRenderProxy,
@@ -581,7 +581,7 @@ void FDebugViewModePS::ModifyCompilationEnvironment(const FMaterialShaderPermuta
 
 void FDebugViewModePS::GetElementShaderBindings(
 	const FShaderMapPointerTable& PointerTable,
-	const FScene* Scene,
+	const FSceneInterface* Scene,
 	const FSceneView* ViewIfDynamicMeshCommand,
 	const FVertexFactory* VertexFactory,
 	const EVertexInputStreamType InputStreamType,

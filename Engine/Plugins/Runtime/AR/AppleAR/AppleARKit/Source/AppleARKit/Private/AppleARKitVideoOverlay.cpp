@@ -20,6 +20,7 @@
 #include "RHIResourceUtils.h"
 #include "RHIStaticStates.h"
 #include "EngineModule.h"
+#include "SceneInterface.h"
 #include "SceneUtils.h"
 #include "RendererInterface.h"
 #include "ScreenRendering.h"
@@ -191,7 +192,7 @@ public:
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View)
 	{
 		UE::Renderer::PostProcess::SetDrawRectangleParameters(BatchedParameters, this, View);
-		TPostProcessMaterialShader<bIsMobileRenderer>::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
+		TPostProcessMaterialShader<bIsMobileRenderer>::SetViewParameters(BatchedParameters, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
 	}
 };
 
@@ -221,8 +222,8 @@ public:
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
 	{
-		TPostProcessMaterialShader<bIsMobileRenderer>::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
-		TPostProcessMaterialShader<bIsMobileRenderer>::SetParameters(BatchedParameters, MaterialProxy, Material, View);
+		TPostProcessMaterialShader<bIsMobileRenderer>::SetViewParameters(BatchedParameters, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
+		TPostProcessMaterialShader<bIsMobileRenderer>::SetParameters(BatchedParameters, MaterialProxy, Material, View.Family->Scene);
 	}
 };
 

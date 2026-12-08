@@ -702,7 +702,7 @@ static FMeshDrawCommandSortKey GetBasePassStaticSortKey(EDepthDrawingMode EarlyZ
 
 template <typename LightMapPolicyType>
 void TMobileBasePassPSPolicyParamType<LightMapPolicyType>::GetShaderBindings(
-	const FScene* Scene,
+	const FRenderSceneInterface* SceneInterface,
 	const FStaticFeatureLevel FeatureLevel,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 	const FMaterialRenderProxy& MaterialRenderProxy,
@@ -710,7 +710,10 @@ void TMobileBasePassPSPolicyParamType<LightMapPolicyType>::GetShaderBindings(
 	const TMobileBasePassShaderElementData<LightMapPolicyType>& ShaderElementData,
 	FMeshDrawSingleShaderBindings& ShaderBindings) const
 {
-	FMeshMaterialShader::GetShaderBindings(Scene, FeatureLevel, PrimitiveSceneProxy, MaterialRenderProxy, Material, ShaderElementData, ShaderBindings);
+	FMeshMaterialShader::GetShaderBindings(SceneInterface, FeatureLevel, PrimitiveSceneProxy, MaterialRenderProxy, Material, ShaderElementData, ShaderBindings);
+
+	// The mesh pass processor passes its FScene.
+	const FScene* Scene = static_cast<const FScene*>(SceneInterface);
 
 	LightMapPolicyType::GetPixelShaderBindings(
 		PrimitiveSceneProxy,
@@ -760,7 +763,7 @@ void TMobileBasePassPSPolicyParamType<LightMapPolicyType>::GetShaderBindings(
 
 // Force instantination for FMobileSingleLayerWaterPolicy as it's used in a different translation unit
 template void TMobileBasePassPSPolicyParamType<FMobileSingleLayerWaterPolicy>::GetShaderBindings(
-	const FScene* Scene,
+	const FRenderSceneInterface* Scene,
 	const FStaticFeatureLevel FeatureLevel,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 	const FMaterialRenderProxy& MaterialRenderProxy,
@@ -770,7 +773,7 @@ template void TMobileBasePassPSPolicyParamType<FMobileSingleLayerWaterPolicy>::G
 
 // Force instantination for FUniformLightMapPolicy as it's used in a different translation unit
 template void TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>::GetShaderBindings(
-	const FScene* Scene,
+	const FRenderSceneInterface* Scene,
 	const FStaticFeatureLevel FeatureLevel,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 	const FMaterialRenderProxy& MaterialRenderProxy,

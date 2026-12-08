@@ -17,6 +17,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 
 #include "FxMaterial.h"
+#include "SceneInterface.h"
 #include "SceneUniformBuffer.h"
 #include "SceneView.h"
 #include "TileInfo_FX.h"
@@ -56,7 +57,7 @@ public:
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View)
 	{
 		UE::Renderer::PostProcess::SetDrawRectangleParameters(BatchedParameters, this, View);
-		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
+		FMaterialShader::SetViewParameters(BatchedParameters, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
 	}
 };
 
@@ -97,8 +98,8 @@ public:
 	{
 		auto& PrimitivePS = GetUniformBufferParameter<FPrimitiveUniformShaderParameters>();
 		SetUniformBufferParameter(BatchedParameters, PrimitivePS, GIdentityPrimitiveUniformBuffer);
-		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
-		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
+		FMaterialShader::SetViewParameters(BatchedParameters, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
+		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View.Family->Scene);
 	}
 };
 

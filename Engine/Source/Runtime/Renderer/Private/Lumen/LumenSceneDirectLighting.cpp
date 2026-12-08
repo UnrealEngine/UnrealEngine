@@ -1279,7 +1279,7 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 					FRHIComputeShader* ShaderRHI = ComputeShader.GetComputeShader();
 					SetComputePipelineState(RHICmdList, ShaderRHI);
 					SetShaderParameters(RHICmdList, ComputeShader, ShaderRHI, *PassParameters);
-					ComputeShader->SetParameters(RHICmdList, ShaderRHI, LightFunctionMaterialProxy, Material, View);
+					ComputeShader->SetParameters(RHICmdList, ShaderRHI, LightFunctionMaterialProxy, Material, View.Family->Scene);
 					RHICmdList.DispatchIndirectComputeShader(IndirectArgsBuffer->GetIndirectRHICallBuffer(), DispatchIndirectArgOffset);
 					UnsetShaderUAVs(RHICmdList, ComputeShader, ShaderRHI);
 				});

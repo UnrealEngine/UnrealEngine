@@ -8,51 +8,66 @@
 
 #include "MeshMaterialShaderType.h"
 #include "MaterialShader.h"
+#include "UniformBuffer.h"
+
+#define UE_API RENDERSCENE_API
 
 class FPrimitiveSceneProxy;
+class FRenderSceneInterface;
+class FSceneInterface;
 class FSceneView;
 struct FMeshBatch;
 struct FMeshBatchElement;
-struct FMeshDrawingRenderState;
-struct FMeshPassProcessorRenderState;
 
-template<typename TBufferStruct> class TUniformBufferRef;
+/** The uniform shader parameters associated with a distance cull fade. */
+// Z is the dither fade value (-1 = just fading in, 0 no fade, 1 = just faded out)
+// W is unused and zero
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FDistanceCullFadeUniformShaderParameters, UE_API)
+	SHADER_PARAMETER_EX(FVector2f,FadeTimeScaleBias, EShaderPrecisionModifier::Half)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
-class FMeshMaterialShaderElementData
+typedef TUniformBufferRef< FDistanceCullFadeUniformShaderParameters > FDistanceCullFadeUniformBufferRef;
+
+/** The uniform shader parameters associated with a LOD dither fade. */
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FDitherUniformShaderParameters, UE_API)
+	SHADER_PARAMETER_EX(float, LODFactor, EShaderPrecisionModifier::Half)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+typedef TUniformBufferRef< FDitherUniformShaderParameters > FDitherUniformBufferRef;
+
+/** The per-mesh uniform buffers FMeshMaterialShader binds. Renderer's FMeshMaterialShaderElementData fills them from the view. */
+class FMeshMaterialShaderElementDataBase
 {
 public:
 	FRHIUniformBuffer* FadeUniformBuffer = nullptr;
 	FRHIUniformBuffer* DitherUniformBuffer = nullptr;
-
-	RENDERER_API void InitializeMeshMaterialData();
-	RENDERER_API void InitializeMeshMaterialData(const FSceneView* SceneView, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, const FMeshBatch& RESTRICT MeshBatch, int32 StaticMeshId, bool bAllowStencilDither);
-	RENDERER_API void InitializeMeshMaterialData(const FSceneView* SceneView, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId, bool bDitheredLODTransition, bool bAllowStencilDither);
 };
 
 /** Base class of all shaders that need material and vertex factory parameters. */
 class FMeshMaterialShader : public FMaterialShader
 {
-	DECLARE_EXPORTED_TYPE_LAYOUT(FMeshMaterialShader, RENDERER_API, NonVirtual);
+	DECLARE_EXPORTED_TYPE_LAYOUT(FMeshMaterialShader, RENDERSCENE_API, NonVirtual);
 public:
 	using FPermutationParameters = FMeshMaterialShaderPermutationParameters;
 	using ShaderMetaType = FMeshMaterialShaderType;
 
 	FMeshMaterialShader() {}
 
-	RENDERER_API FMeshMaterialShader(const FMeshMaterialShaderType::CompiledShaderInitializerType& Initializer);
+	UE_API FMeshMaterialShader(const FMeshMaterialShaderType::CompiledShaderInitializerType& Initializer);
 
-	RENDERER_API void GetShaderBindings(
-		const FScene* Scene,
+	UE_API void GetShaderBindings(
+		const FRenderSceneInterface* Scene,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		const FMaterialRenderProxy& MaterialRenderProxy,
 		const FMaterial& Material,
-		const FMeshMaterialShaderElementData& ShaderElementData,
+		const FMeshMaterialShaderElementDataBase& ShaderElementData,
 		FMeshDrawSingleShaderBindings& ShaderBindings) const;
 
-	RENDERER_API void GetElementShaderBindings(
+	/** Scene is passed on to the vertex factory's parameters. */
+	UE_API void GetElementShaderBindings(
 		const FShaderMapPointerTable& PointerTable,
-		const FScene* Scene, 
+		const FSceneInterface* Scene, 
 		const FSceneView* ViewIfDynamicMeshCommand, 
 		const FVertexFactory* VertexFactory,
 		const EVertexInputStreamType InputStreamType,
@@ -60,13 +75,13 @@ public:
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		const FMeshBatch& MeshBatch,
 		const FMeshBatchElement& BatchElement, 
-		const FMeshMaterialShaderElementData& ShaderElementData,
+		const FMeshMaterialShaderElementDataBase& ShaderElementData,
 		FMeshDrawSingleShaderBindings& ShaderBindings,
 		FVertexInputStreamArray& VertexStreams) const;
 
 	template<typename ShaderType, typename PointerTableType, typename ShaderElementDataType>
 	static inline void GetElementShaderBindings(const TShaderRefBase<ShaderType, PointerTableType>& Shader,
-		const FScene* Scene,
+		const FSceneInterface* Scene,
 		const FSceneView* ViewIfDynamicMeshCommand,
 		const FVertexFactory* VertexFactory,
 		const EVertexInputStreamType InputStreamType,
@@ -82,10 +97,11 @@ public:
 	}
 
 private:
-	RENDERER_API void WriteFrozenVertexFactoryParameters(FMemoryImageWriter& Writer, const TMemoryImagePtr<FVertexFactoryShaderParameters>& InVertexFactoryParameters) const;
+	void WriteFrozenVertexFactoryParameters(FMemoryImageWriter& Writer, const TMemoryImagePtr<FVertexFactoryShaderParameters>& InVertexFactoryParameters) const;
 	LAYOUT_FIELD_WITH_WRITER(TMemoryImagePtr<FVertexFactoryShaderParameters>, VertexFactoryParameters, WriteFrozenVertexFactoryParameters);
 
 protected:
 	LAYOUT_FIELD(FShaderUniformBufferParameter, PassUniformBuffer);
 };
 
+#undef UE_API

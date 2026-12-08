@@ -202,7 +202,7 @@ public:
 	}
 
 	void GetShaderBindings(
-		const FScene* Scene,
+		const FRenderSceneInterface* Scene,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		const FMaterialRenderProxy& MaterialRenderProxy,
@@ -211,7 +211,8 @@ public:
 		FMeshDrawSingleShaderBindings& ShaderBindings) const
 	{
 		FMeshMaterialShader::GetShaderBindings(Scene, FeatureLevel, PrimitiveSceneProxy, MaterialRenderProxy, Material, ShaderElementData, ShaderBindings);
-		if (!RHISupportsGeometryShaders(Scene->GetShaderPlatform()))
+		// The mesh pass processor passes its FScene; the shader platform is on FSceneInterface, not the RenderScene base.
+		if (!RHISupportsGeometryShaders(static_cast<const FSceneInterface*>(Scene)->GetShaderPlatform()))
 		{
 			ShaderBindings.Add(VoxelizationPassIndex, ShaderElementData.VoxelizationPassIndex);
 		}
@@ -285,7 +286,7 @@ public:
 	}
 
 	void GetShaderBindings(
-		const FScene* Scene,
+		const FRenderSceneInterface* Scene,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		const FMaterialRenderProxy& MaterialRenderProxy,

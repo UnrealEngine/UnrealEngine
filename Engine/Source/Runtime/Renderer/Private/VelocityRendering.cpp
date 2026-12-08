@@ -11,7 +11,7 @@
 #include "MaterialShaderType.h"
 #include "MaterialShader.h"
 #include "MeshMaterialShader.h"
-#include "ShaderBaseClasses.h"
+#include "MeshMaterialShaderElementData.h"
 #include "SceneRendering.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"

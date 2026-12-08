@@ -4,7 +4,7 @@
 
 #include "MeshPassProcessor.h"
 #include "RenderGraphUtils.h"
-#include "MeshMaterialShader.h"
+#include "MeshMaterialShaderElementData.h"
 
 namespace UE::MeshPassUtils
 {
@@ -70,7 +70,7 @@ namespace UE::MeshPassUtils
 	template<typename TShaderClass, typename TShaderElementData>
 	inline void SetupComputeBindings(
 		const TShaderRef<TShaderClass>& Shader,
-		const FScene* Scene,
+		const FRenderSceneInterface* Scene,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		const FMaterialRenderProxy& MaterialRenderProxy,
@@ -101,7 +101,7 @@ namespace UE::MeshPassUtils
 	template<typename TShaderClass>
 	inline void SetupComputeBindings(
 		const TShaderRef<TShaderClass>& Shader,
-		const FScene* Scene,
+		const FRenderSceneInterface* Scene,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		const FMaterialRenderProxy& MaterialRenderProxy,

@@ -256,7 +256,7 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FMaterialRenderProxy* Proxy, const FMaterial& Material)
 	{
-		FMaterialShader::SetParameters(BatchedParameters, Proxy, Material, View);
+		FMaterialShader::SetParameters(BatchedParameters, Proxy, Material, View.Family->Scene);
 
 		// LightFunctions can use primitive data, set identity so we do not crash on a missing binding
 		auto& PrimitivePS = GetUniformBufferParameter<FPrimitiveUniformShaderParameters>();
@@ -414,7 +414,7 @@ public:
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FMaterialRenderProxy* Proxy, const FMaterial& Material)
 	{
-		FMaterialShader::SetParameters(BatchedParameters, Proxy, Material, View);
+		FMaterialShader::SetParameters(BatchedParameters, Proxy, Material, View.Family->Scene);
 		
 		// LightFunctions can use primitive data, set identity so we do not crash on a missing binding
 		auto& PrimitivePS = GetUniformBufferParameter<FPrimitiveUniformShaderParameters>();

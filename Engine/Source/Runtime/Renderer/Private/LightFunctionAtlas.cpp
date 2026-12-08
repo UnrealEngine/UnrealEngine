@@ -201,7 +201,7 @@ class FLightFunctionAtlasSlotPS : public FMaterialShader
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FMaterialRenderProxy* MaterialProxy)
 	{
 		const FMaterial& Material = MaterialProxy->GetMaterialWithFallback(View.GetFeatureLevel(), MaterialProxy);
-		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
+		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View.Family->Scene);
 	}
 
 	FParameters GetParameters(const FVector2f& LightFunctionTexelSize, const FVector4f& SvPositionToUVScaleBias)

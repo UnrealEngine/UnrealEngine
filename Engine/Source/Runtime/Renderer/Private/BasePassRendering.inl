@@ -22,7 +22,7 @@ struct FMeshDrawingRenderState;
 
 template<typename LightMapPolicyType>
 void TBasePassVertexShaderPolicyParamType<LightMapPolicyType>::GetShaderBindings(
-	const FScene* Scene,
+	const FRenderSceneInterface* Scene,
 	ERHIFeatureLevel::Type FeatureLevel,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 	const FMaterialRenderProxy& MaterialRenderProxy,
@@ -42,7 +42,7 @@ void TBasePassVertexShaderPolicyParamType<LightMapPolicyType>::GetShaderBindings
 template<typename LightMapPolicyType>
 void TBasePassVertexShaderPolicyParamType<LightMapPolicyType>::GetElementShaderBindings(
 	const FShaderMapPointerTable& PointerTable,
-	const FScene* Scene, 
+	const FSceneInterface* Scene, 
 	const FSceneView* ViewIfDynamicMeshCommand, 
 	const FVertexFactory* VertexFactory,
 	const EVertexInputStreamType InputStreamType,
@@ -59,7 +59,7 @@ void TBasePassVertexShaderPolicyParamType<LightMapPolicyType>::GetElementShaderB
 
 template<typename LightMapPolicyType>
 void TBasePassPixelShaderPolicyParamType<LightMapPolicyType>::GetShaderBindings(
-	const FScene* Scene,
+	const FRenderSceneInterface* Scene,
 	ERHIFeatureLevel::Type FeatureLevel,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 	const FMaterialRenderProxy& MaterialRenderProxy,
@@ -78,7 +78,7 @@ void TBasePassPixelShaderPolicyParamType<LightMapPolicyType>::GetShaderBindings(
 
 template<typename LightMapPolicyType>
 void TBasePassComputeShaderPolicyParamType<LightMapPolicyType>::GetShaderBindings(
-	const FScene* Scene,
+	const FRenderSceneInterface* Scene,
 	ERHIFeatureLevel::Type FeatureLevel,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 	const FMaterialRenderProxy& MaterialRenderProxy,

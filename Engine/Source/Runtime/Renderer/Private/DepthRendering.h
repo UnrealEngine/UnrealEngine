@@ -9,7 +9,7 @@
 #include "CoreMinimal.h"
 #include "RHI.h"
 #include "HitProxies.h"
-#include "ShaderBaseClasses.h"
+#include "MeshMaterialShaderElementData.h"
 #include "MeshPassProcessor.h"
 #include "RenderGraphDefinitions.h"
 #include "RenderUtils.h"
@@ -141,7 +141,7 @@ public:
 	}
 
 	void GetShaderBindings(
-		const FScene* Scene,
+		const FRenderSceneInterface* Scene,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		const FMaterialRenderProxy& MaterialRenderProxy,
@@ -198,7 +198,7 @@ public:
 	FDepthOnlyPS() {}
 
 	void GetShaderBindings(
-		const FScene* Scene,
+		const FRenderSceneInterface* Scene,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 		const FMaterialRenderProxy& MaterialRenderProxy,

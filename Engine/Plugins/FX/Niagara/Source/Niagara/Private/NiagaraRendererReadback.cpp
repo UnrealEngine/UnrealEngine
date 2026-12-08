@@ -17,7 +17,7 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "Async/Async.h"
 #include "Components.h"
-#include "MeshMaterialShader.h"
+#include "MeshMaterialShaderElementData.h"
 #include "MeshPassProcessor.h"
 #include "RenderGraphUtils.h"
 #include "SceneInterface.h"
@@ -122,7 +122,7 @@ namespace NiagaraRendererReadback
 		);
 	}
 
-	void ExportMeshBatch(FRHICommandList& RHICmdList, FScene* Scene, ERHIFeatureLevel::Type FeatureLevel, const FReadbackMeshBatch& ReadbackMeshBatch, bool bApplyWPO, bool bWorldSpace, FNiagaraRendererReadbackResult& Result, const FReadbackPassParams& PassParameters)
+	void ExportMeshBatch(FRHICommandList& RHICmdList, const FSceneInterface* Scene, ERHIFeatureLevel::Type FeatureLevel, const FReadbackMeshBatch& ReadbackMeshBatch, bool bApplyWPO, bool bWorldSpace, FNiagaraRendererReadbackResult& Result, const FReadbackPassParams& PassParameters)
 	{
 		const FMeshBatch& MeshBatch = ReadbackMeshBatch.MeshBatch;
 
@@ -298,7 +298,7 @@ namespace NiagaraRendererReadback
 			check(NiagaraRendererReadback::GIsCapturing > 0);
 			--NiagaraRendererReadback::GIsCapturing;
 
-			FScene* Scene = GetOwnerInterface()->GetScene();
+			const FSceneInterface* Scene = GetOwnerInterface()->GetSceneInterface();
 			const ERHIFeatureLevel::Type FeatureLevel = GetOwnerInterface()->GetSceneInterface()->GetFeatureLevel();
 
 			for (const FRendererReadbackRequestPtr& Request : ReadbackRequests)

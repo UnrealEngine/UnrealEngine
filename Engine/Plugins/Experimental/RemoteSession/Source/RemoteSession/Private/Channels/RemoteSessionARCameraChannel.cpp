@@ -33,6 +33,7 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "RHI.h"
 #include "RHIResourceUtils.h"
+#include "SceneInterface.h"
 #include "SceneRendererInterface.h"
 #include "SceneView.h"
 #include "ShaderParameterMacros.h"
@@ -111,7 +112,7 @@ public:
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View)
 	{
 		UE::Renderer::PostProcess::SetDrawRectangleParameters(BatchedParameters, this, View);
-		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
+		FMaterialShader::SetViewParameters(BatchedParameters, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
 	}
 };
 
@@ -137,8 +138,8 @@ public:
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FMaterialRenderProxy* MaterialProxy)
 	{
 		const FMaterial& Material = MaterialProxy->GetMaterialWithFallback(View.GetFeatureLevel(), MaterialProxy);
-		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
-		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
+		FMaterialShader::SetViewParameters(BatchedParameters, View.GetShaderParameters(), View.bShouldBindInstancedViewUB);
+		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View.Family->Scene);
 	}
 };
 

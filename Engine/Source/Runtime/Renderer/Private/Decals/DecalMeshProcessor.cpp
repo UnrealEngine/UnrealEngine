@@ -257,7 +257,7 @@ public:
 	}
 
 	void GetShaderBindings(
-		const FScene* InScene,
+		const FRenderSceneInterface* InSceneInterface,
 		ERHIFeatureLevel::Type InFeatureLevel,
 		const FPrimitiveSceneProxy* InPrimitiveSceneProxy,
 		const FMaterialRenderProxy& InMaterialRenderProxy,
@@ -265,7 +265,10 @@ public:
 		const FMeshMaterialShaderElementData& InShaderElementData,
 		FMeshDrawSingleShaderBindings& OutShaderBindings) const
 	{
-		FMeshMaterialShader::GetShaderBindings(InScene, InFeatureLevel, InPrimitiveSceneProxy, InMaterialRenderProxy, InMaterial, InShaderElementData, OutShaderBindings);
+		FMeshMaterialShader::GetShaderBindings(InSceneInterface, InFeatureLevel, InPrimitiveSceneProxy, InMaterialRenderProxy, InMaterial, InShaderElementData, OutShaderBindings);
+
+		// The mesh pass processor passes its FScene.
+		const FScene* InScene = static_cast<const FScene*>(InSceneInterface);
 
 		// Mobile forward lit decals, the same buffers as the former mobile per-decal shader (decals have lighting channel mask 0).
 		if (MobileDirectionalLightBufferParam.IsBound() && InScene)

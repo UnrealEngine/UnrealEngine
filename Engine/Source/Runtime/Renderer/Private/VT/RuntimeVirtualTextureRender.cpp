@@ -24,7 +24,7 @@
 #include "SceneRendering.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "ShaderPlatformConfig.h"
-#include "ShaderBaseClasses.h"
+#include "MeshMaterialShaderElementData.h"
 #include "SimpleMeshDrawCommandPass.h"
 #include "StaticMeshBatch.h"
 #include "VT/RuntimeVirtualTexture.h"

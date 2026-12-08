@@ -2068,6 +2068,8 @@ class FMeshPassProcessor : public IPSOCollector
 public:
 
 	const FScene* RESTRICT Scene;
+	/** Scene, as the shaders' bindings take it. Set with Scene, so code that only forward-declares FScene can pass it. */
+	const FSceneInterface* RESTRICT SceneInterface;
 	ERHIFeatureLevel::Type FeatureLevel;
 	EShaderPlatform ShaderPlatform;
 	EMeshPass::Type MeshPassType;
