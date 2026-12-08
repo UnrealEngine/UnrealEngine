@@ -10,6 +10,7 @@
 #include "Misc/EngineVersion.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Tasks/Task.h"
 #include "Templates/UnrealTemplate.h"
 
 #include "AIAssistantAgentProcess.h"
@@ -122,48 +123,47 @@ namespace UE::AIAssistant
 		}
 
 		/**
-		 * Read the tool call blocking window from the parsed dev options.
+		 * Read a duration in seconds from the parsed dev options.
 		 *
 		 * @param DevOptions The parsed dev options; may be null.
-		 * @return The configured window in seconds, or the default when absent,
-		 *         unparseable, negative or not finite. Zero is honored.
+		 * @param OptionName The dev option's field name.
+		 * @param Default The value used when the option is absent or unusable.
+		 * @return The configured duration in seconds, or Default when absent, unparseable,
+		 *         negative or not finite. Zero is honored.
 		 */
-		float ReadToolCallBlockingWindowSeconds(const TSharedPtr<FJsonObject>& DevOptions)
+		float ReadSecondsDevOption(
+			const TSharedPtr<FJsonObject>& DevOptions, const TCHAR* OptionName, float Default)
 		{
-			const float Default = FWebApplication::DefaultToolCallBlockingWindowSeconds;
 			if (!DevOptions.IsValid())
 			{
 				return Default;
 			}
 
 			// Absent is the ordinary case; only a present-but-unusable option warrants a warning.
-			if (!DevOptions->HasField(TEXT("ToolCallBlockingWindowSeconds")))
+			if (!DevOptions->HasField(OptionName))
 			{
 				return Default;
 			}
 
 			double Configured = 0.0;
-			if (!DevOptions->TryGetNumberField(
-				TEXT("ToolCallBlockingWindowSeconds"), Configured))
+			if (!DevOptions->TryGetNumberField(OptionName, Configured))
 			{
 				UE_LOGF(LogAIAssistant, Warning,
-					"Dev option ToolCallBlockingWindowSeconds is not a number; using the "
-					"default %.1fs",
-					Default);
+					"Dev option %ls is not a number; using the default %.1fs",
+					OptionName, Default);
 				return Default;
 			}
 
 			if (Configured < 0.0 || !FMath::IsFinite(Configured))
 			{
 				UE_LOGF(LogAIAssistant, Warning,
-					"Dev option ToolCallBlockingWindowSeconds is not a usable delay (%.2f); "
-					"using the default %.1fs",
-					Configured, Default);
+					"Dev option %ls is not a usable duration (%.2f); using the default %.1fs",
+					OptionName, Configured, Default);
 				return Default;
 			}
 
 			UE_LOGF(LogAIAssistant, Verbose,
-				"Tool call blocking window set to %.2fs by dev options", Configured);
+				"Dev option %ls set to %.2fs", OptionName, Configured);
 			return static_cast<float>(Configured);
 		}
 
@@ -378,7 +378,11 @@ namespace UE::AIAssistant
 	{
 		const TSharedPtr<FJsonObject> DevOptions = ParseDevOptions(InDevOptionsRawJson);
 		bEnableToolCallBackgrounding = ReadEnableToolCallBackgrounding(DevOptions);
-		ToolCallBlockingWindowSeconds = ReadToolCallBlockingWindowSeconds(DevOptions);
+		ToolCallBlockingWindowSeconds = ReadSecondsDevOption(
+			DevOptions, TEXT("ToolCallBlockingWindowSeconds"),
+			DefaultToolCallBlockingWindowSeconds);
+		ToolCallTimeLimitSeconds = ReadSecondsDevOption(
+			DevOptions, TEXT("ToolCallTimeLimitSeconds"), DefaultToolCallTimeLimitSeconds);
 		ToolCallScheduler.SetMaxConcurrentCalls(ReadMaxConcurrentToolCalls(DevOptions));
 	}
 
@@ -924,6 +928,21 @@ namespace UE::AIAssistant
 		// forget an early answer or a stop the tool has not noticed yet.
 		DispatchedToolCalls.FindOrAdd(ToolCallId.ToString()).ConversationId =
 			Record.ConversationId.ToString();
+		if (Record.CancellationSource.IsSet())
+		{
+			// Pruned of the entries nothing holds any more, which have no tool left to stop.
+			for (auto It = RunCancellationSources.CreateIterator(); It; ++It)
+			{
+				if (!It->Value.IsValid())
+				{
+					It.RemoveCurrent();
+				}
+			}
+			const UE::ToolsetRegistry::FToolCancellationSource& Source =
+				*Record.CancellationSource;
+			RunCancellationSources.Add(
+				&Source.Get(), TWeakPtr<UE::Tasks::FCancellationToken>(Source));
+		}
 
 		FToolCallContent ToolCall;
 		ToolCall.Name = Record.ToolName;
@@ -1103,6 +1122,10 @@ namespace UE::AIAssistant
 			ToolScope = ScopeResult.StealValue();
 		}
 
+		// Kept for the time limit, which must stop this run's tool and no other: the record it
+		// looks the source up in is shared with any later dispatch of the same call.
+		const UE::ToolsetRegistry::FToolCancellationToken RunToken = CancellationToken;
+
 		UE::ToolsetRegistry::FToolCallContext ToolCallContext;
 		ToolCallContext.ToolCallId = *ToolCallId;
 		ToolCallContext.CancellationToken = MoveTemp(CancellationToken);
@@ -1137,6 +1160,7 @@ namespace UE::AIAssistant
 			MoveTemp(ToolFuture),
 			bEnableToolCallBackgrounding,
 			ToolCallBlockingWindowSeconds,
+			ToolCallTimeLimitSeconds,
 			[WeakThis = SharedThis(this).ToWeakPtr(), Name, ToolCallId, ConversationId]()
 			{
 				TSharedPtr<FWebApplication> This = WeakThis.Pin();
@@ -1145,6 +1169,15 @@ namespace UE::AIAssistant
 					return;
 				}
 				This->OnToolCallBackgrounded(Name, *ToolCallId, ConversationId);
+			},
+			[WeakThis = SharedThis(this).ToWeakPtr(), Name, ToolCallId, RunToken]()
+			{
+				TSharedPtr<FWebApplication> This = WeakThis.Pin();
+				if (!This)
+				{
+					return;
+				}
+				This->OnToolCallTimeLimitReached(Name, *ToolCallId, RunToken);
 			},
 			[WeakThis = SharedThis(this).ToWeakPtr(), Name, ToolCallId, ConversationId,
 			 Scope = MoveTemp(ToolScope)](
@@ -1215,6 +1248,44 @@ namespace UE::AIAssistant
 			});
 	}
 
+	void FWebApplication::OnToolCallTimeLimitReached(
+		const FString& ToolName,
+		const FString& ToolCallId,
+		const UE::ToolsetRegistry::FToolCancellationToken& RunToken)
+	{
+		UE_LOGF(LogAIAssistant, Warning,
+			"Tool call '%ls' (id %ls) was still running after its %gs time limit; asking it "
+			"to stop and answering it with an error",
+			*ToolName, *ToolCallId, ToolCallTimeLimitSeconds);
+
+		// Added if absent so a call that was not dispatched through the scheduler is still
+		// marked; OnToolCallSettled takes the record out straight after this.
+		FDispatchedToolCall& DispatchedCall = DispatchedToolCalls.FindOrAdd(ToolCallId);
+		DispatchedCall.bReachedTimeLimit = true;
+		// Before the limit's error settles the call, so that error fails the round and skips
+		// the writes queued behind it, even for a call whose earlier stop went unheeded.
+		ToolCallScheduler.NotifyTimeLimitReached(FName(*ToolCallId));
+		// The tool is asked rather than made to stop, and the call is answered without waiting
+		// for it: a tool that ignores its token keeps running beside whatever is dispatched
+		// next, which is the price of returning the turn to the agent at all.
+		//
+		// Only this run's own source. A reloaded page can dispatch the same call again while
+		// this run's tool is still out; tripping that dispatch's source would stop a newer run
+		// in place of this one, or reach no tool at all.
+		if (!RunToken.IsValid())
+		{
+			return;
+		}
+		const TWeakPtr<UE::Tasks::FCancellationToken>* RunSource =
+			RunCancellationSources.Find(RunToken.Get());
+		const TSharedPtr<UE::Tasks::FCancellationToken> PinnedRunSource =
+			RunSource ? RunSource->Pin() : nullptr;
+		if (PinnedRunSource)
+		{
+			PinnedRunSource->Cancel();
+		}
+	}
+
 	void FWebApplication::OnToolCallSettled(
 		TUniquePtr<IToolCallScope> Scope,
 		const FString& ToolName,
@@ -1246,8 +1317,11 @@ namespace UE::AIAssistant
 		{
 			// A cancelled call keeps what it already changed. Stopping the agent asks it to
 			// stop working, not to undo its work; rejecting the pending changes is how that
-			// is asked for, and it is the user's decision rather than this path's.
-			const bool bKeepChanges = !ToolResult.HasError() || bWasStopped;
+			// is asked for, and it is the user's decision rather than this path's. A call
+			// that reached its time limit is kept the same way, because its tool may still
+			// be running.
+			const bool bKeepChanges =
+				!ToolResult.HasError() || bWasStopped || DispatchedCall.bReachedTimeLimit;
 			if (!bKeepChanges)
 			{
 				Scope->Abort();

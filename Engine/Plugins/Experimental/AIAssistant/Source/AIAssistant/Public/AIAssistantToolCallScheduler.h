@@ -68,6 +68,18 @@ namespace UE::AIAssistant
 		 * not have this set.
 		 */
 		bool bWindowExpired = false;
+		/**
+		 * Set once a stop has been asked for, whoever asked. A stopped call that settles with
+		 * an error does not fail its round, unless it also reached its time limit. A tripped
+		 * CancellationSource is not the same signal: the sink also trips it for a call that
+		 * outlasted its time limit, and that call failed.
+		 */
+		bool bCancelRequested = false;
+		/**
+		 * Set once the sink reports the call outlasted its time limit. Such a call failed
+		 * however it was asked to stop before then, as its tool may still be editing.
+		 */
+		bool bReachedTimeLimit = false;
 		/** Set once the tool settles, whether it succeeded or failed. */
 		TOptional<TValueOrError<FString, FString>> Result;
 		/**
@@ -182,6 +194,13 @@ namespace UE::AIAssistant
 
 		/** A cancelled tool gave up rather than running to completion. */
 		void NotifyCancelAcknowledged(FName ToolCallId);
+
+		/**
+		 * The call outlasted its time limit. Report it before the limit's error settles the
+		 * call, so that error fails the round even for a call that was asked to stop.
+		 * Unknown ids are ignored.
+		 */
+		void NotifyTimeLimitReached(FName ToolCallId);
 
 		/** Cancel one call. Unknown ids and terminal calls are ignored. */
 		void RequestCancel(FName ToolCallId);

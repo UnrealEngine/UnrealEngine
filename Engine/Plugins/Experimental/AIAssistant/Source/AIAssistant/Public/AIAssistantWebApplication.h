@@ -60,6 +60,10 @@ namespace UE::AIAssistant
 		// Whether a tool call may be backgrounded when the EnableToolCallBackgrounding dev
 		// option is absent or unusable.
 		static constexpr bool DefaultEnableToolCallBackgrounding = true;
+		// How long a tool call may run when the ToolCallTimeLimitSeconds dev option is absent
+		// or unusable. Well past the measured p99 tool round trip and the two-minute client
+		// timeout that long MCP calls outlast, while still ending a call whose tool never returns.
+		static constexpr float DefaultToolCallTimeLimitSeconds = 1800.0f;
 
 		// Load state of the AI Assistant URL. SetLoadState is the only writer and refuses a move
 		// the lifecycle does not allow. A failed application answers nothing until a main-frame
@@ -483,6 +487,15 @@ namespace UE::AIAssistant
 		void OnToolCallBackgrounded(
 			const FString& ToolName, const FString& ToolCallId, const FString& ConversationId);
 
+		// Ask a tool call that outlasted its time limit to stop, and mark it so the report that
+		// follows keeps its changes. Runs just before OnToolCallSettled reports the limit.
+		// RunToken identifies the run that reached the limit, so a later dispatch of the same
+		// call is not the one stopped.
+		void OnToolCallTimeLimitReached(
+			const FString& ToolName,
+			const FString& ToolCallId,
+			const UE::ToolsetRegistry::FToolCancellationToken& RunToken);
+
 		// Report a finished tool call: its staging attribution, and either the answer or,
 		// when the call was already answered as backgrounded, the outcome as context.
 		void OnToolCallSettled(
@@ -519,6 +532,9 @@ namespace UE::AIAssistant
 		// Read from the ToolCallBlockingWindowSeconds dev option at construction. Unused
 		// while bEnableToolCallBackgrounding is false.
 		float ToolCallBlockingWindowSeconds = DefaultToolCallBlockingWindowSeconds;
+		// Read from the ToolCallTimeLimitSeconds dev option at construction. Applies whether
+		// or not backgrounding is on; zero means no limit.
+		float ToolCallTimeLimitSeconds = DefaultToolCallTimeLimitSeconds;
 		FWebHostServices HostServices;
 		UE::FMutex InitializationMutex;
 		// Subscription to a cvar that controls the mode of the assistant.
@@ -598,8 +614,18 @@ namespace UE::AIAssistant
 			// Whether the agent asked to stop it through ToolCalls.Cancel or CancelAll. A stopped
 			// call keeps the tool's partial changes, however long the tool takes to notice.
 			bool bAgentStopped = false;
+			// Whether it outlasted its time limit. Kept like a stop: the tool may still be
+			// running and editing, so rolling its changes back here would race it.
+			bool bReachedTimeLimit = false;
 		};
 		TMap<FString, FDispatchedToolCall> DispatchedToolCalls;
+		// The source behind each token Dispatch handed a run, keyed by that token, so the time
+		// limit can ask the very run it timed to stop. Kept apart from DispatchedToolCalls, whose
+		// record for a call is shared by every run of it and taken out when any of them settles,
+		// which after a page reload can be a newer run than the one still out. Weak, so an entry
+		// lasts while its run or the scheduler still holds the source; Dispatch prunes the rest.
+		TMap<const UE::Tasks::FCancellationToken*, TWeakPtr<UE::Tasks::FCancellationToken>>
+			RunCancellationSources;
 		// Tool responses posted through PostToolResponse whose delivery has not settled. Atomic
 		// because nothing guarantees which thread a delivery settles on.
 		std::atomic<int32> UndeliveredToolResponseCount = 0;

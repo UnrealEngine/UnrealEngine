@@ -28,6 +28,7 @@
 
 #include "AIAssistantAgentProcessDelegate.h"
 #include "AIAssistantAgentProcessHost.h"
+#include "AIAssistantBackgroundableToolCall.h"
 #include "AIAssistantConfig.h"
 #include "AIAssistantHostAccessToken.h"
 #include "AIAssistantMessageUtils.h"
@@ -4320,6 +4321,62 @@ namespace UE::AIAssistant
 			TestTrue(TEXT("Updated"), Update.IsReady() && Update.Get().HasValue());
 		});
 
+		It(TEXT("asks a backgrounded tool to stop at its time limit after the reloaded page "
+			"dispatches its call again"), [this]
+		{
+			// The reloaded page's dispatch mints a source of its own and is answered at once,
+			// so no tool polls that source. The time limit still has to reach the tool that is
+			// actually running.
+			AddExpectedMessage(
+				TEXT("time limit"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			BuildApplication(TEXT(
+				R"({"EnableToolCallBackgrounding": true, "ToolCallTimeLimitSeconds": 30.0})"));
+			const FString ToolCallId = MakeToolCallId(1, 1);
+			const FToolCallContent ToolCall = MakeToolCallContent(
+				TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1));
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, { ToolCall }), TEXT("conv-1"));
+			const UE::ToolsetRegistry::FToolCancellationToken Token =
+				SandwichToolset->LastToolCallContext.CancellationToken;
+			if (!TestTrue(TEXT("ToolWasHandedAToken"), Token.IsValid()))
+			{
+				return;
+			}
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			if (!TestTrue(TEXT("Reloaded"), Tracker->EnsureInitialized()))
+			{
+				return;
+			}
+			const TSharedPtr<FFakeWebApi> WebApi = Tracker->GetWebApi();
+			if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+			{
+				return;
+			}
+			FConversation Conversation;
+			Conversation.Descriptor.ConversationId = MakeConversationId(TEXT("conv-1"));
+			Conversation.Messages.Add(MakeAgentToolCallMessage(1, { ToolCall }));
+			Conversation.Messages.Add(MakeUserToolResponseMessage(2, {
+				MakeToolResponseContent(
+					ToolCallId, ToolCall.Name, TEXT("{}"), TOptional(true),
+					TOptional<FString>()) }));
+			TFuture<TValueOrError<void, FString>> Update =
+				WebApplication->OnConversationUpdate(MakeConversationId(TEXT("conv-1")));
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this, nullptr, TEXT("getConversation"),
+				*MakeConversationId(TEXT("conv-1")).ToJson(false), *Conversation.ToJson(false),
+				false);
+			if (!TestTrue(TEXT("Updated"), Update.IsReady() && Update.Get().HasValue()))
+			{
+				return;
+			}
+			TestFalse(TEXT("UntrippedBeforeTheLimit"), Token->IsCanceled());
+
+			FTSTicker::GetCoreTicker().Tick(30.0f);
+
+			TestTrue(TEXT("TrippedByTheLimit"), Token->IsCanceled());
+		});
+
 		It(TEXT("keeps a stopped call's changes when the page resets before its tool lands"),
 			[this]
 		{
@@ -4825,6 +4882,130 @@ namespace UE::AIAssistant
 			(void)TestEqual(TEXT("StillBlocking"),
 				WebApplication->AddUserMessageToConversationCalls.Num(), 0);
 
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
+		It(TEXT("answers a tool call that outlasts its time limit with an error naming the limit"),
+			[this]
+		{
+			AddExpectedMessage(
+				TEXT("time limit"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			BuildApplication(TEXT(
+				R"({"EnableToolCallBackgrounding": false, "ToolCallTimeLimitSeconds": 2.0})"));
+
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			FTSTicker::GetCoreTicker().Tick(1.0f);
+			TestEqual(TEXT("BlockingInsideTheLimit"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 0);
+
+			FTSTicker::GetCoreTicker().Tick(2.0f);
+
+			if (!TestEqual(TEXT("AnsweredAtTheLimit"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1))
+			{
+				ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+				return;
+			}
+			const FMessageContent& Content =
+				WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0];
+			const FToolResponseContent* Response = Content.Content.TryGet<FToolResponseContent>();
+			if (TestNotNull(TEXT("Response"), Response))
+			{
+				TestFalse(TEXT("Failed"), Response->Success.Get(true));
+				TestEqual(TEXT("NamesTheLimit"), Response->ErrorMessage.Get(FString()),
+					FBackgroundableToolCall::MakeTimeLimitMessage(2.0f));
+			}
+			// Kept like a stop rather than rolled back like a failure: the tool may still be
+			// editing.
+			TestEqual(TEXT("ChangesKept"), Backend->CompleteCount, 1);
+			TestEqual(TEXT("ChangesNotRolledBack"), Backend->AbortCount, 0);
+
+			// The tool landing afterwards must not become a second response to the same call.
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+			TestEqual(TEXT("LateResultDropped"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1);
+		});
+
+		It(TEXT("skips the writes queued behind a stopped write that reaches its time limit"),
+			[this]
+		{
+			// The stopped tool ignores its token, so it may still be editing when the limit
+			// answers its call. Starting the next write would run it alongside.
+			AddExpectedMessage(
+				TEXT("time limit"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			BuildApplication(
+				TEXT(R"({"EnableToolCallBackgrounding": false, "ToolCallTimeLimitSeconds": 30.0})"),
+				{TEXT("SpreadJelly")});
+			ProcessSiblingToolCalls(2);
+			WebApplication->RequestCancelToolCall(MakeToolCallId(1, 1));
+
+			FTSTicker::GetCoreTicker().Tick(31.0f);
+
+			TestEqual(TEXT("QueuedWriteNeverRan"),
+				SandwichToolset->ToolExecutionCountsByName.FindRef(TEXT("SpreadJelly")), 0);
+		});
+
+		It(TEXT("asks a tool to stop at its time limit after a reloaded page's run of the same "
+			"call settles first"), [this]
+		{
+			// Both runs belong to one call id. The newer run settling must not take away what
+			// the older run's time limit needs to reach its own tool.
+			AddExpectedMessage(
+				TEXT("time limit"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			BuildApplication(TEXT(
+				R"({"EnableToolCallBackgrounding": false, "ToolCallTimeLimitSeconds": 30.0})"));
+			const FToolCallContent ToolCall = MakeToolCallContent(
+				TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1));
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, { ToolCall }), TEXT("conv-1"));
+			const UE::ToolsetRegistry::FToolCancellationToken FirstRunToken =
+				SandwichToolset->LastToolCallContext.CancellationToken;
+			if (!TestTrue(TEXT("FirstRunWasHandedAToken"), FirstRunToken.IsValid()))
+			{
+				return;
+			}
+			const TSharedPtr<TPromise<TValueOrError<FString, FString>>> SecondRunPromise =
+				AddToolCall(ToolName);
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			if (!TestTrue(TEXT("Reloaded"), Tracker->EnsureInitialized()))
+			{
+				return;
+			}
+			const TSharedPtr<FFakeWebApi> WebApi = Tracker->GetWebApi();
+			if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+			{
+				return;
+			}
+			FConversation Conversation;
+			Conversation.Descriptor.ConversationId = MakeConversationId(TEXT("conv-1"));
+			Conversation.Messages.Add(MakeAgentToolCallMessage(1, { ToolCall }));
+			TFuture<TValueOrError<void, FString>> Update =
+				WebApplication->OnConversationUpdate(MakeConversationId(TEXT("conv-1")));
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this, nullptr, TEXT("getConversation"),
+				*MakeConversationId(TEXT("conv-1")).ToJson(false), *Conversation.ToJson(false),
+				false);
+			if (!TestTrue(TEXT("Updated"), Update.IsReady() && Update.Get().HasValue()))
+			{
+				return;
+			}
+			if (!TestEqual(TEXT("DispatchedAgain"),
+				SandwichToolset->ToolExecutionCountsByName.FindRef(ToolName), 2))
+			{
+				return;
+			}
+			SecondRunPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+			TestFalse(TEXT("UntrippedBeforeTheLimit"), FirstRunToken->IsCanceled());
+
+			FTSTicker::GetCoreTicker().Tick(21.0f);
+
+			TestTrue(TEXT("TrippedByTheLimit"), FirstRunToken->IsCanceled());
 			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 		});
 

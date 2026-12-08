@@ -27,6 +27,15 @@ namespace UE::AIAssistant
 				};
 			}
 
+			TUniqueFunction<void()> OnTimeLimitReached()
+			{
+				return [this]()
+				{
+					++TimeLimitReachedCount;
+					Events.Add(TEXT("limit"));
+				};
+			}
+
 			FBackgroundableToolCall::FOnToolSettled OnToolSettled()
 			{
 				return
@@ -56,6 +65,7 @@ namespace UE::AIAssistant
 			}
 
 			int32 WindowExpiredCount = 0;
+			int32 TimeLimitReachedCount = 0;
 			int32 ToolSettledCount = 0;
 			bool bSettledWasBackgrounded = false;
 			TOptional<TValueOrError<FString, FString>> SettledResult;
@@ -65,6 +75,8 @@ namespace UE::AIAssistant
 		const FString ToolSucceeded = TEXT(R"({"result": "success"})");
 		const FString ToolFailed = TEXT("the tool exploded");
 		constexpr float WindowSeconds = 5.0f;
+		constexpr float TimeLimitSeconds = 30.0f;
+		constexpr float NoTimeLimit = 0.0f;
 	}
 
 	BEGIN_DEFINE_SPEC(
@@ -77,7 +89,9 @@ namespace UE::AIAssistant
 		bool bToolPromiseSettled = false;
 
 		TFuture<TValueOrError<void, FString>> Run(
-			float BlockingWindowSeconds = WindowSeconds, bool bEnableBackgrounding = true);
+			float BlockingWindowSeconds = WindowSeconds,
+			bool bEnableBackgrounding = true,
+			float CallTimeLimitSeconds = NoTimeLimit);
 
 		// Finish the tool, once. Tracked so teardown can settle a promise a test left
 		// pending; an unset TPromise checks when destroyed. Settling also removes any
@@ -87,11 +101,12 @@ namespace UE::AIAssistant
 	END_DEFINE_SPEC(FAIAssistantBackgroundableToolCallSpec)
 
 	TFuture<TValueOrError<void, FString>> FAIAssistantBackgroundableToolCallSpec::Run(
-		float BlockingWindowSeconds, bool bEnableBackgrounding)
+		float BlockingWindowSeconds, bool bEnableBackgrounding, float CallTimeLimitSeconds)
 	{
 		return FBackgroundableToolCall::Run(
 			ToolPromise->GetFuture(), bEnableBackgrounding, BlockingWindowSeconds,
-			Handlers.OnWindowExpired(), Handlers.OnToolSettled());
+			CallTimeLimitSeconds, Handlers.OnWindowExpired(), Handlers.OnTimeLimitReached(),
+			Handlers.OnToolSettled());
 	}
 
 	void FAIAssistantBackgroundableToolCallSpec::SettleTool(
@@ -117,6 +132,7 @@ namespace UE::AIAssistant
 				SettleTool(MakeError(FString(TEXT("cancelled"))));
 			}
 			ToolPromise.Reset();
+			FBackgroundableToolCall::OnToolResultClaimedForTesting.Reset();
 		});
 
 		It(TEXT("keeps the call blocking until the configured window elapses"), [this]
@@ -272,6 +288,30 @@ namespace UE::AIAssistant
 			(void)TestTrue(TEXT("AnswerSucceeded"), Answer.Get().HasValue());
 		});
 
+		It(TEXT("answers with the tool's result when the window falls due after that result "
+			"won settlement"), [this]
+		{
+			TFuture<TValueOrError<void, FString>> Answer = Run();
+			FBackgroundableToolCall::OnToolResultClaimedForTesting = []()
+			{
+				FTSTicker::GetCoreTicker().Tick(WindowSeconds * 2.0f);
+			};
+
+			SettleTool(MakeError(ToolFailed));
+
+			TestEqual(TEXT("WindowExpiredCount"), Handlers.WindowExpiredCount, 0);
+			TestFalse(TEXT("SettledWasBackgrounded"), Handlers.bSettledWasBackgrounded);
+			if (!TestTrue(TEXT("Answered"), Answer.IsReady()))
+			{
+				return;
+			}
+			if (!TestTrue(TEXT("AnswerFailed"), Answer.Get().HasError()))
+			{
+				return;
+			}
+			TestEqual(TEXT("AnswerError"), Answer.Get().GetError(), ToolFailed);
+		});
+
 		It(TEXT("reports the tool's outcome when it settles after the window expired"), [this]
 		{
 			TFuture<TValueOrError<void, FString>> Answer = Run();
@@ -316,6 +356,177 @@ namespace UE::AIAssistant
 				return;
 			}
 			(void)TestTrue(TEXT("AnswerSucceeded"), Answer.Get().HasValue());
+		});
+
+		It(TEXT("fails the caller's answer with the time limit when an unbackgrounded tool "
+			"outlasts it"), [this]
+		{
+			TFuture<TValueOrError<void, FString>> Answer =
+				Run(WindowSeconds, /*bEnableBackgrounding=*/false, TimeLimitSeconds);
+
+			FTSTicker::GetCoreTicker().Tick(TimeLimitSeconds - 1.0f);
+			TestFalse(TEXT("AnswerPendingBeforeLimit"), Answer.IsReady());
+
+			FTSTicker::GetCoreTicker().Tick(2.0f);
+
+			TestEqual(TEXT("TimeLimitReachedCount"), Handlers.TimeLimitReachedCount, 1);
+			if (!TestTrue(TEXT("AnswerReady"), Answer.IsReady()))
+			{
+				return;
+			}
+			if (!TestTrue(TEXT("AnswerFailed"), Answer.Get().HasError()))
+			{
+				return;
+			}
+			TestEqual(TEXT("AnswerError"), Answer.Get().GetError(),
+				FBackgroundableToolCall::MakeTimeLimitMessage(TimeLimitSeconds));
+			TestTrue(TEXT("AnswerNamesLimit"), Answer.Get().GetError().Contains(TEXT("30")));
+			if (!TestEqual(TEXT("ToolSettledCount"), Handlers.ToolSettledCount, 1))
+			{
+				return;
+			}
+			TestFalse(TEXT("WasBackgrounded"), Handlers.bSettledWasBackgrounded);
+		});
+
+		It(TEXT("reports the time limit as the outcome when a backgrounded tool outlasts it"),
+			[this]
+		{
+			TFuture<TValueOrError<void, FString>> Answer =
+				Run(WindowSeconds, /*bEnableBackgrounding=*/true, TimeLimitSeconds);
+
+			FTSTicker::GetCoreTicker().Tick(WindowSeconds + 1.0f);
+			TestEqual(TEXT("WindowExpiredCount"), Handlers.WindowExpiredCount, 1);
+			TestEqual(TEXT("ToolSettledCountWhileBackgrounded"), Handlers.ToolSettledCount, 0);
+
+			FTSTicker::GetCoreTicker().Tick(TimeLimitSeconds);
+
+			TestEqual(TEXT("TimeLimitReachedCount"), Handlers.TimeLimitReachedCount, 1);
+			if (!TestEqual(TEXT("ToolSettledCount"), Handlers.ToolSettledCount, 1))
+			{
+				return;
+			}
+			TestTrue(TEXT("WasBackgrounded"), Handlers.bSettledWasBackgrounded);
+			if (!TestTrue(TEXT("SettledResultSet"), Handlers.SettledResult.IsSet()))
+			{
+				return;
+			}
+			if (!TestTrue(TEXT("SettledFailed"), Handlers.SettledResult->HasError()))
+			{
+				return;
+			}
+			TestEqual(TEXT("SettledError"), Handlers.SettledResult->GetError(),
+				FBackgroundableToolCall::MakeTimeLimitMessage(TimeLimitSeconds));
+			// The window already answered the caller; the limit reports through the outcome.
+			if (!TestTrue(TEXT("AnswerReady"), Answer.IsReady()))
+			{
+				return;
+			}
+			TestTrue(TEXT("AnswerSucceeded"), Answer.Get().HasValue());
+		});
+
+		It(TEXT("fails the caller's answer with a time limit no longer than the window, even when "
+			"both elapse in one tick"), [this]
+		{
+			constexpr float ShortTimeLimitSeconds = WindowSeconds - 2.0f;
+			TFuture<TValueOrError<void, FString>> Answer =
+				Run(WindowSeconds, /*bEnableBackgrounding=*/true, ShortTimeLimitSeconds);
+
+			FTSTicker::GetCoreTicker().Tick(WindowSeconds * 2.0f);
+
+			TestEqual(TEXT("WindowExpiredCount"), Handlers.WindowExpiredCount, 0);
+			TestEqual(TEXT("TimeLimitReachedCount"), Handlers.TimeLimitReachedCount, 1);
+			if (!TestTrue(TEXT("AnswerReady"), Answer.IsReady()))
+			{
+				return;
+			}
+			if (!TestTrue(TEXT("AnswerFailed"), Answer.Get().HasError()))
+			{
+				return;
+			}
+			TestEqual(TEXT("AnswerError"), Answer.Get().GetError(),
+				FBackgroundableToolCall::MakeTimeLimitMessage(ShortTimeLimitSeconds));
+			TestFalse(TEXT("WasBackgrounded"), Handlers.bSettledWasBackgrounded);
+		});
+
+		It(TEXT("drops a result the tool delivers after its time limit"), [this]
+		{
+			TFuture<TValueOrError<void, FString>> Answer =
+				Run(WindowSeconds, /*bEnableBackgrounding=*/false, TimeLimitSeconds);
+
+			FTSTicker::GetCoreTicker().Tick(TimeLimitSeconds + 1.0f);
+			SettleTool(MakeValue(ToolSucceeded));
+
+			if (!TestEqual(TEXT("ToolSettledCount"), Handlers.ToolSettledCount, 1))
+			{
+				return;
+			}
+			if (!TestTrue(TEXT("SettledResultSet"), Handlers.SettledResult.IsSet()))
+			{
+				return;
+			}
+			TestTrue(TEXT("SettledResultIsTheLimit"), Handlers.SettledResult->HasError());
+		});
+
+		It(TEXT("returns a tool's result unchanged when it finishes inside its time limit"), [this]
+		{
+			TFuture<TValueOrError<void, FString>> Answer =
+				Run(WindowSeconds, /*bEnableBackgrounding=*/false, TimeLimitSeconds);
+
+			FTSTicker::GetCoreTicker().Tick(TimeLimitSeconds / 2.0f);
+			SettleTool(MakeValue(ToolSucceeded));
+			FTSTicker::GetCoreTicker().Tick(TimeLimitSeconds * 2.0f);
+
+			TestEqual(TEXT("TimeLimitReachedCount"), Handlers.TimeLimitReachedCount, 0);
+			if (!TestEqual(TEXT("ToolSettledCount"), Handlers.ToolSettledCount, 1))
+			{
+				return;
+			}
+			if (!TestTrue(TEXT("SettledResultSet"), Handlers.SettledResult.IsSet()))
+			{
+				return;
+			}
+			if (!TestTrue(TEXT("SettledSucceeded"), Handlers.SettledResult->HasValue()))
+			{
+				return;
+			}
+			TestEqual(TEXT("SettledResult"), Handlers.SettledResult->GetValue(), ToolSucceeded);
+			if (!TestTrue(TEXT("AnswerReady"), Answer.IsReady()))
+			{
+				return;
+			}
+			TestTrue(TEXT("AnswerSucceeded"), Answer.Get().HasValue());
+		});
+
+		It(TEXT("runs the time-limit handler before the settled handler and the answer"), [this]
+		{
+			TFuture<TValueOrError<void, FString>> Answer =
+				Run(WindowSeconds, /*bEnableBackgrounding=*/false, TimeLimitSeconds);
+			Handlers.RecordAnswer(Answer);
+
+			FTSTicker::GetCoreTicker().Tick(TimeLimitSeconds + 1.0f);
+
+			TestEqual(TEXT("Events"), Handlers.DescribeEvents(),
+				FString(TEXT("limit,settled,answered")));
+		});
+
+		It(TEXT("arms no time limit when the limit is zero"), [this]
+		{
+			TFuture<TValueOrError<void, FString>> Answer =
+				Run(WindowSeconds, /*bEnableBackgrounding=*/false, NoTimeLimit);
+
+			// Past the point a limit would have fallen due, and no further: the core ticker is
+			// shared, so a larger step could fire other timers early.
+			FTSTicker::GetCoreTicker().Tick(TimeLimitSeconds * 2.0f);
+
+			TestEqual(TEXT("TimeLimitReachedCount"), Handlers.TimeLimitReachedCount, 0);
+			TestFalse(TEXT("AnswerStillPending"), Answer.IsReady());
+		});
+
+		It(TEXT("names a fractional time limit exactly as configured"), [this]
+		{
+			const FString Message = FBackgroundableToolCall::MakeTimeLimitMessage(0.5f);
+
+			TestTrue(TEXT("NamesTheLimit"), Message.Contains(TEXT("0.5-second")));
 		});
 	}
 }

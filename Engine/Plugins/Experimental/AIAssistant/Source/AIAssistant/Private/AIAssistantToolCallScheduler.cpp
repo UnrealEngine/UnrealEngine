@@ -59,9 +59,10 @@ namespace UE::AIAssistant
 				return true;
 			}
 			// A tool that honors its token reports the stop as an error like any other, so
-			// the state it settles in cannot tell the two apart. The tripped token can.
-			if (Record.CancellationSource.IsSet()
-				&& (*Record.CancellationSource)->IsCanceled())
+			// the state it settles in cannot tell the two apart. The stop request can. The
+			// token cannot: the sink trips it too, for a call that outlasted its time limit.
+			// Reaching the limit fails the call even after a stop, as the stop went unheeded.
+			if (Record.bCancelRequested && !Record.bReachedTimeLimit)
 			{
 				return false;
 			}
@@ -224,6 +225,16 @@ namespace UE::AIAssistant
 		Pump();
 	}
 
+	void FToolCallScheduler::NotifyTimeLimitReached(FName ToolCallId)
+	{
+		FToolCallRecord* Record = Records.Find(ToolCallId);
+		if (!Record)
+		{
+			return;
+		}
+		Record->bReachedTimeLimit = true;
+	}
+
 	void FToolCallScheduler::RequestCancel(FName ToolCallId)
 	{
 		FToolCallRecord* Record = Records.Find(ToolCallId);
@@ -276,6 +287,7 @@ namespace UE::AIAssistant
 		{
 			return;
 		}
+		Record.bCancelRequested = true;
 		// Asked before the answer is posted, so the request is already visible to anything
 		// the answer re-enters.
 		if (Record.CancellationSource.IsSet())

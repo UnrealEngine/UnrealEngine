@@ -7,6 +7,10 @@
 
 namespace UE::AIAssistant
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	TFunction<void()> FBackgroundableToolCall::OnToolResultClaimedForTesting;
+#endif
+
 	namespace
 	{
 		// Copy a result so it can outlive the continuation that delivered it, which a
@@ -35,14 +39,27 @@ namespace UE::AIAssistant
 
 	FBackgroundableToolCall::FBackgroundableToolCall(
 		bool bInBackgroundingEnabled,
+		float InTimeLimitSeconds,
 		TUniqueFunction<void()>&& InOnWindowExpired,
+		TUniqueFunction<void()>&& InOnTimeLimitReached,
 		FOnToolSettled&& InOnToolSettled) :
 		WindowExpiredHandler(MoveTemp(InOnWindowExpired)),
+		TimeLimitHandler(MoveTemp(InOnTimeLimitReached)),
 		ToolSettledHandler(MoveTemp(InOnToolSettled)),
-		bBackgroundingEnabled(bInBackgroundingEnabled)
+		bBackgroundingEnabled(bInBackgroundingEnabled),
+		TimeLimitSeconds(InTimeLimitSeconds)
 	{
 		check(WindowExpiredHandler);
+		check(TimeLimitHandler);
 		check(ToolSettledHandler);
+	}
+
+	FString FBackgroundableToolCall::MakeTimeLimitMessage(float TimeLimitSeconds)
+	{
+		return FString::Printf(
+			TEXT("Tool call failed: it was still running after its %g-second time limit, "
+				"so the editor stopped waiting for it. Try a different approach."),
+			TimeLimitSeconds);
 	}
 
 	FBackgroundableToolCall::~FBackgroundableToolCall()
@@ -52,10 +69,22 @@ namespace UE::AIAssistant
 		SettleAnswer(MakeError(AbandonedMessage));
 	}
 
-	bool FBackgroundableToolCall::ClaimReporter()
+	bool FBackgroundableToolCall::ClaimReporterForWindow()
 	{
-		bool bExpected = false;
-		return bReporterClaimed.compare_exchange_strong(bExpected, true);
+		// A won settlement always holds the reporter too, so the reporter bit alone decides.
+		const uint8 PreviousClaims = Claims.fetch_or(ReporterClaimedFlag);
+		return (PreviousClaims & ReporterClaimedFlag) == 0;
+	}
+
+	bool FBackgroundableToolCall::ClaimSettlement(bool& bOutClaimedReporter)
+	{
+		const uint8 PreviousClaims = Claims.fetch_or(SettlementClaimedFlag | ReporterClaimedFlag);
+		if ((PreviousClaims & SettlementClaimedFlag) != 0)
+		{
+			return false;
+		}
+		bOutClaimedReporter = (PreviousClaims & ReporterClaimedFlag) == 0;
+		return true;
 	}
 
 	void FBackgroundableToolCall::SettleAnswer(TValueOrError<void, FString>&& Result)
@@ -72,19 +101,29 @@ namespace UE::AIAssistant
 		TFuture<TValueOrError<FString, FString>>&& ToolFuture,
 		bool bEnableBackgrounding,
 		float BlockingWindowSeconds,
+		float TimeLimitSeconds,
 		TUniqueFunction<void()>&& OnWindowExpired,
+		TUniqueFunction<void()>&& OnTimeLimitReached,
 		FOnToolSettled&& OnToolSettled)
 	{
 		// MakeShareable rather than MakeShared: the constructor is private so a caller
 		// cannot create one outside a run.
 		TSharedRef<FBackgroundableToolCall, ESPMode::ThreadSafe> Call =
 			MakeShareable(new FBackgroundableToolCall(
-				bEnableBackgrounding, MoveTemp(OnWindowExpired), MoveTemp(OnToolSettled)));
+				bEnableBackgrounding, TimeLimitSeconds, MoveTemp(OnWindowExpired),
+				MoveTemp(OnTimeLimitReached), MoveTemp(OnToolSettled)));
+
+		const bool bArmsTimeLimit = TimeLimitSeconds > 0.0f && !ToolFuture.IsReady();
+		// A limit no later than the window always falls due first. Arming the window as well
+		// would let it win a tick in which both fall due, because the ticker runs due elements
+		// in the order they were added rather than by deadline.
+		const bool bLimitPrecedesWindow =
+			bArmsTimeLimit && TimeLimitSeconds <= BlockingWindowSeconds;
 
 		// Scheduled before the continuation is attached; see BackgroundTicker's declaration.
-		// With backgrounding disabled no window is ever armed, so the tool is always the
-		// side that claims the report and the call runs to completion.
-		if (bEnableBackgrounding && !ToolFuture.IsReady())
+		// With no window armed, the call is answered only when it settles: by its tool, or by
+		// its time limit.
+		if (bEnableBackgrounding && !bLimitPrecedesWindow && !ToolFuture.IsReady())
 		{
 			Call->BackgroundTicker = FTSTicker::GetCoreTicker().AddTicker(
 				FTickerDelegate::CreateLambda(
@@ -94,6 +133,20 @@ namespace UE::AIAssistant
 						return false;
 					}),
 				BlockingWindowSeconds);
+		}
+
+		// A game-thread timer like the window, so it cannot fire while a tool blocks that
+		// thread; only a call whose tool yields the game thread can be answered by it.
+		if (bArmsTimeLimit)
+		{
+			Call->TimeLimitTicker = FTSTicker::GetCoreTicker().AddTicker(
+				FTickerDelegate::CreateLambda(
+					[Call](float) -> bool
+					{
+						Call->OnTimeLimitReached();
+						return false;
+					}),
+				TimeLimitSeconds);
 		}
 
 		ToolFuture.Next(
@@ -109,9 +162,9 @@ namespace UE::AIAssistant
 	{
 		checkf(bBackgroundingEnabled,
 			TEXT("A blocking window expired with backgrounding disabled; no window is armed "
-				"in that case, so the call should only ever be answered by the tool"));
+				"in that case, so the call should only ever be answered when it settles"));
 
-		if (!ClaimReporter())
+		if (!ClaimReporterForWindow())
 		{
 			return;
 		}
@@ -120,23 +173,55 @@ namespace UE::AIAssistant
 		SettleAnswer(MakeValue());
 	}
 
+	void FBackgroundableToolCall::OnTimeLimitReached()
+	{
+		// Lost to the tool settling on another thread: its result is already being reported.
+		bool bClaimedReporter = false;
+		if (!ClaimSettlement(bClaimedReporter))
+		{
+			return;
+		}
+
+		TimeLimitHandler();
+		ReportSettled(MakeError(MakeTimeLimitMessage(TimeLimitSeconds)), bClaimedReporter);
+	}
+
 	void FBackgroundableToolCall::OnToolSettled(
 		const TValueOrError<FString, FString>& ToolResult)
 	{
-		// Claimed here rather than on the game thread so the race with the window is
-		// decided the moment the tool settles, not a frame later.
-		const bool bClaimed = ClaimReporter();
-		if (bClaimed)
+		// The time limit settled the call already, so this late result has nowhere to go.
+		bool bClaimedReporter = false;
+		if (!ClaimSettlement(bClaimedReporter))
+		{
+			return;
+		}
+
+#if WITH_DEV_AUTOMATION_TESTS
+		if (OnToolResultClaimedForTesting)
+		{
+			OnToolResultClaimedForTesting();
+		}
+#endif
+
+		// Thread-safe, and a no-op on a limit that was never armed.
+		FTSTicker::GetCoreTicker().RemoveTicker(TimeLimitTicker);
+		ReportSettled(CloneResult(ToolResult), bClaimedReporter);
+	}
+
+	void FBackgroundableToolCall::ReportSettled(
+		TValueOrError<FString, FString>&& Result, bool bClaimedReporter)
+	{
+		if (bClaimedReporter)
 		{
 			// Thread-safe, and a no-op on a window that already fired or was never armed.
 			FTSTicker::GetCoreTicker().RemoveTicker(BackgroundTicker);
 		}
 
 		RunOnGameThread(
-			[Self = AsShared(), Result = CloneResult(ToolResult), bClaimed]() mutable
+			[Self = AsShared(), Result = MoveTemp(Result), bClaimedReporter]() mutable
 			{
-				Self->ToolSettledHandler(Result, /*bWasBackgrounded=*/!bClaimed);
-				if (!bClaimed)
+				Self->ToolSettledHandler(Result, /*bWasBackgrounded=*/!bClaimedReporter);
+				if (!bClaimedReporter)
 				{
 					return;
 				}

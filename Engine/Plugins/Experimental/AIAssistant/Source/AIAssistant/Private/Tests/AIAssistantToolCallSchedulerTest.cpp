@@ -921,6 +921,53 @@ namespace UE::AIAssistant
 						TEXT("State"), Fixture->StateOf(TEXT("write-b")), FString(TEXT("Running")));
 				});
 
+				It(TEXT("skips the round's writes after a stopped write reaches its time limit"),
+					[this]
+				{
+					// The stop was not honored, so the tool may still be editing when the time
+					// limit answers the call.
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("write-a"), WriteTool),
+							MakeCall(TEXT("write-b"), WriteTool)});
+					Fixture->Scheduler.RequestCancel(TEXT("write-a"));
+					Fixture->Scheduler.NotifyTimeLimitReached(TEXT("write-a"));
+					Fixture->SettleFailed(TEXT("write-a"));
+
+					TestEqual(TEXT("DispatchedCount"), Fixture->Sink.Dispatched.Num(), 1);
+					const FRecordedAnswer* Answer = Fixture->Sink.FindAnswer(TEXT("write-b"));
+					if (!TestNotNull(TEXT("Answer"), Answer))
+					{
+						return;
+					}
+					TestEqual(TEXT("State"), Answer->State, FString(TEXT("Skipped")));
+				});
+
+				It(TEXT("skips the round's writes after a write whose token the sink tripped "
+					"fails"),
+					[this]
+				{
+					// The sink trips a token itself when a call outlasts its time limit. That
+					// call failed rather than being stopped, and its tool may still be editing.
+					Fixture->EnqueueCalls(RoundOne, ConversationOne,
+						{MakeCall(TEXT("write-a"), WriteTool),
+							MakeCall(TEXT("write-b"), WriteTool)});
+					const UE::ToolsetRegistry::FToolCancellationSource* Source =
+						Fixture->Sink.DispatchedSources.Find(TEXT("write-a"));
+					if (!TestNotNull(TEXT("Source"), Source))
+					{
+						return;
+					}
+					(*Source)->Cancel();
+					Fixture->SettleFailed(TEXT("write-a"));
+
+					const FRecordedAnswer* Answer = Fixture->Sink.FindAnswer(TEXT("write-b"));
+					if (!TestNotNull(TEXT("Answer"), Answer))
+					{
+						return;
+					}
+					TestEqual(TEXT("State"), Answer->State, FString(TEXT("Skipped")));
+				});
+
 				It(TEXT("runs the reads and skips the writes when a write fails inside Dispatch"),
 					[this]
 				{
