@@ -14356,7 +14356,7 @@ private:
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on macros (in this case '%s')", Qualifier.GetNominalType()->AsCode().AsCString(), Identifier._Symbol.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on macros (in this case '%s')", QualifierAsCode(Qualifier).AsCString(), Identifier._Symbol.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else
@@ -14599,7 +14599,7 @@ private:
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier.GetNominalType()->AsCode().AsCString(), _LogicLitSym_True.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", QualifierAsCode(Qualifier).AsCString(), _LogicLitSym_True.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if(ExprCtx.RequiredType && ExprCtx.RequiredType->GetNormalType().IsA<CTypeType>())
@@ -14628,7 +14628,7 @@ private:
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier.GetNominalType()->AsCode().AsCString(), _LogicLitSym_False.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", QualifierAsCode(Qualifier).AsCString(), _LogicLitSym_False.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (ExprCtx.RequiredType && ExprCtx.RequiredType->GetNormalType().IsA<COptionType>())
@@ -14661,7 +14661,7 @@ private:
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier.GetNominalType()->AsCode().AsCString(), _SelfName.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", QualifierAsCode(Qualifier).AsCString(), _SelfName.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (!_Context._Self)
@@ -14698,7 +14698,7 @@ private:
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on %s", Qualifier.GetNominalType()->AsCode().AsCString(), _SuperName.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on %s", QualifierAsCode(Qualifier).AsCString(), _SuperName.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (!_Context._Function)
@@ -14755,7 +14755,7 @@ private:
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("You cannot use: (%s:) to qualify a built-in qualifier.", Qualifier.GetNominalType()->AsCode().AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("You cannot use: (%s:) to qualify a built-in qualifier.", QualifierAsCode(Qualifier).AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             return ReplaceMapping(Identifier, TSRef<CExprLocal>::New(_Context._Function ? *static_cast<const CScope*>(_Context._Function) : *_Context._Scope));
@@ -20862,18 +20862,37 @@ private:
             return Type->GetNormalType().AsNominalType();
         }
         const CDefinition* Definition = LogicalScope->ScopeAsDefinition();
-        if (Definition->GetKind() != CDefinition::EKind::Function)
+        if (!Definition || Definition->GetKind() != CDefinition::EKind::Function)
         {
             return nullptr;
         }
+        // A function declared without a body, such as `F():void`, has no class to qualify with.
         const CFunction* Function = static_cast<const CFunction*>(Definition);
         const CExprDefinition* FunctionExpr = Function->GetAstNode();
-        const CExpressionBase* FunctionBody = FunctionExpr->Value().Get();
-        if (FunctionBody->GetNodeType() == EAstNodeType::Definition_Class)
+        const CExpressionBase* FunctionBody = FunctionExpr ? FunctionExpr->Value().Get() : nullptr;
+        if (FunctionBody && FunctionBody->GetNodeType() == EAstNodeType::Definition_Class)
         {
             return &static_cast<const CExprClassDefinition*>(FunctionBody)->_Class;
         }
         return nullptr;
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    // Returns the source form of a resolved qualifier, without the surrounding `(` and `:)`.
+    CUTF8String QualifierAsCode(const SQualifier& Qualifier) const
+    {
+        switch (Qualifier._Type)
+        {
+        case SQualifier::EType::NominalType:
+            return Qualifier.GetNominalType()->AsCode();
+        case SQualifier::EType::LogicalScope:
+            return CUTF8String(Qualifier.GetLogicalScope()->GetScopeName().AsStringView());
+        case SQualifier::EType::Local:
+            return CUTF8String(_LocalName.AsStringView());
+        case SQualifier::EType::Unknown:
+        default:
+            return CUTF8String("?");
+        }
     }
 
     //-------------------------------------------------------------------------------------------------
