@@ -28,9 +28,9 @@ FPCGSourceDataContainer& FPCGSourceDataContainer::operator=(FPCGSourceDataContai
 	{
 		DataStorage = MoveTemp(Other.DataStorage);
 		DirtyGeneration = Other.DirtyGeneration;
-		bAutoDirty.Store(Other.bAutoDirty.Load());
+		bAutoDirty = Other.bAutoDirty;
 		Other.DirtyGeneration = 0;
-		Other.bAutoDirty.Store(false);
+		Other.bAutoDirty = false;
 	}
 	return *this;
 }
@@ -110,7 +110,7 @@ FPCGSourceDataContainer& FPCGSourceDataContainer::operator=(const FPCGSourceData
 {
 	if (this != &Other)
 	{
-		bAutoDirty.Store(Other.bAutoDirty.Load());
+		bAutoDirty = Other.bAutoDirty;
 		DirtyGeneration = Other.DirtyGeneration;
 
 		// Deep copy required for transactional memory.

@@ -122,7 +122,7 @@ private:
 	TMap<FPCGSourceDataStorageKey, FPCGSourceDataStorageValue> DataStorage;
 
 	/** Automatically increments the dirty generation to invalidate the Crc node cache. */
-	TAtomic<bool> bAutoDirty = false;
+	bool bAutoDirty = false;
 
 	/** Mark the source data container dirty by incrementing this, which will invalidate the Crc cache. */
 	UPROPERTY()
