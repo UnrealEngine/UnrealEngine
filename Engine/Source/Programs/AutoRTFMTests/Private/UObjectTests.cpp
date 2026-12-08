@@ -114,6 +114,7 @@ TEST_CASE("UObject.GetDefaultObjectConstructsDefaultObject")
 		});
 
 		REQUIRE(Class->GetDefaultObject(/*bCreateIfNeeded*/ false) == nullptr);
+#if UE_WITH_THREADSAFE_CDO_CREATION
 		// Transactions never claim construction ownership; if they ever do, an abort must not leave the claim behind. Asked
 		// from another thread: this one would take a leftover claim for its own and construct the CDO, while any other
 		// thread would wait for it forever.
@@ -140,6 +141,13 @@ TEST_CASE("UObject.GetDefaultObjectConstructsDefaultObject")
 		}
 		REQUIRE(bWorkerCreatedDefaultObject);
 		REQUIRE(Class->GetDefaultObject(/*bCreateIfNeeded*/ false) == CreatedDefaultObject->load());
+#else
+		// Without the synchronization there is no claim to leave behind, and a thread other than the game thread may only create
+		// a CDO while it holds the GC lock. The worker above would not, which Debug builds assert on.
+		UObject* DefaultObject = Class->GetDefaultObject();
+		REQUIRE(DefaultObject != nullptr);
+		REQUIRE(Class->GetDefaultObject(/*bCreateIfNeeded*/ false) == DefaultObject);
+#endif
 	}
 
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, /* bPerformFullPurge */ true);
