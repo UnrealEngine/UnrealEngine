@@ -615,10 +615,10 @@ public:
 
 	/**
 	 * Promote/demote a runtime-enabled ambient lighting volume into or out of the runtime consume paths, driven by the runtime capture budget.
-	 * Activating a capture which is already activated or vice/versa is safe and has no effect.
+	 * Activating a capture which is already activated or vice/versa is safe and has no effect. Game thread, with render state.
 	 */
-	void ActivateRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy);
-	void DeactivateRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy);
+	void ActivateRuntimeReflectionCapture(UAmbientLightingVolumeComponent* Component);
+	void DeactivateRuntimeReflectionCapture(UAmbientLightingVolumeComponent* Component);
 	void AddAmbientLightingVolume(FAmbientLightingVolumeSceneProxy* VolumeProxy);
 	void RemoveAmbientLightingVolume(FAmbientLightingVolumeSceneProxy* VolumeProxy);
 	void UpdateAmbientLightingVolumeTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform);

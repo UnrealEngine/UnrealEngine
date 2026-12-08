@@ -6,9 +6,13 @@
 #include "AmbientLightingVolumeCaptureId.h"
 #include "Components/SceneComponent.h"
 #include "Math/Color.h"
+#include "Rendering/AmbientLightingVolumeState.h"
+#include "Templates/RefCounting.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "AmbientLightingVolumeComponent.generated.h"
 
 class FAmbientLightingVolumeSceneProxy;
+class UTextureCube;
 
 UENUM()
 enum class UAmbientLightingVolumeComponentShape : uint8
@@ -316,12 +320,29 @@ private:
 	/** The rendering thread's mirror of this ambient lighting volume. */
 	FAmbientLightingVolumeSceneProxy* SceneProxy;
 
-	/** Game thread copy of the current render state's keys, read by the capture budget and the scene capture. */
+	/** What the game thread capture budget reads of the current render state, instead of the proxy. */
 	struct FCaptureRecord
 	{
+		FAmbientLightingVolumeBuildSettings Settings;
+
+		/** Weak: a cubemap collected before its fill skips the fill. */
+		TWeakObjectPtr<UTextureCube> SourceCubemap;
+		TRefCountPtr<FAmbientLightingVolumeViewFeedback> ViewFeedback;
+
 		FAmbientLightingVolumeCaptureId Id;
 	};
 	FCaptureRecord CaptureRecord;
+
+	bool IsInRenderScene() const
+	{
+		return SceneProxy != nullptr;
+	}
+
+	/** Game thread, with render state. See FAmbientLightingVolumeViewFeedback. */
+	bool IsWithinCullDistanceOfAnyViewGT() const
+	{
+		return CaptureRecord.ViewFeedback->IsWithinCullDistanceOfAnyViewGT(CullDistance);
+	}
 
 	/** Reset all runtime capture related state. */
 	void RuntimeCaptureResetState()

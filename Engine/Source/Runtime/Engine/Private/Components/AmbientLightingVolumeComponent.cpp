@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureCube.h"
 #include "RenderingThread.h"
 #include "StateStream/StateStreamSceneProxyUtils.h"
 #include "HAL/IConsoleManager.h"
@@ -98,6 +99,9 @@ void UAmbientLightingVolumeComponent::CreateRenderState_Concurrent(FRegisterComp
 		&& IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject)) 
 		&& (bUseSkyLightingTint || CaptureSource != EAmbientLightingVolumeCaptureSource::None))
 	{
+		CaptureRecord.Settings = FAmbientLightingVolumeBuildSettings::FromComponent(*this);
+		CaptureRecord.SourceCubemap = CaptureRecord.Settings.bCopiesSourceCubemap ? Cubemap.Get() : nullptr;
+		CaptureRecord.ViewFeedback = new FAmbientLightingVolumeViewFeedback();
 		CaptureRecord.Id = { UE::StateStream::MakeEntitySerial() };
 		SceneProxy = CreateSceneProxy();
 		GetWorld()->Scene->AddAmbientLightingVolume(SceneProxy);
@@ -429,7 +433,7 @@ void UAmbientLightingVolumeComponent::RequestEditorRecapture()
 
 FAmbientLightingVolumeSceneProxy* UAmbientLightingVolumeComponent::CreateSceneProxy()
 {
-	return new FAmbientLightingVolumeSceneProxy(this, CaptureRecord.Id);
+	return new FAmbientLightingVolumeSceneProxy(this, CaptureRecord.Settings, CaptureRecord.Id, CaptureRecord.ViewFeedback);
 }
 
 #if WITH_EDITOR

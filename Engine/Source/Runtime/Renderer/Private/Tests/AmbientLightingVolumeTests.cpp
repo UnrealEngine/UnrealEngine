@@ -18,6 +18,9 @@
 #include "RHI.h"
 #include "ScenePrivate.h"
 #include "SceneSystemTestUtils.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_EDITOR
 #include "TextureCompiler.h"
@@ -49,9 +52,14 @@ using namespace UE::Renderer::Tests;
 
 constexpr EAutomationTestFlags TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI;
 
+const auto& GetCaptureRecord(const UAmbientLightingVolumeComponent& Volume)
+{
+	return Volume.*Private::GetCaptureRecordMember(Private::FCaptureRecordTag());
+}
+
 FAmbientLightingVolumeCaptureId GetCaptureId(const UAmbientLightingVolumeComponent& Volume)
 {
-	return (Volume.*Private::GetCaptureRecordMember(Private::FCaptureRecordTag())).Id;
+	return GetCaptureRecord(Volume).Id;
 }
 
 UAmbientLightingVolumeComponent* SpawnVolume(const FSceneSystemTestWorld& World, const FVector& Location = FVector::ZeroVector, const FRotator& Rotation = FRotator::ZeroRotator)
@@ -87,6 +95,23 @@ UTextureCube* LoadCubemap(const TCHAR* Path)
 UTextureCube* LoadGrayCubemap()
 {
 	return LoadCubemap(TEXT("/Engine/EngineResources/GrayTextureCube.GrayTextureCube"));
+}
+
+/** A built transient copy of an engine cubemap, which a test can let the garbage collector take. */
+TStrongObjectPtr<UTextureCube> CopyCubemap(const TCHAR* Path)
+{
+	UTextureCube* Source = LoadCubemap(Path);
+	TStrongObjectPtr<UTextureCube> Copy(Source ? DuplicateObject<UTextureCube>(Source, GetTransientPackage()) : nullptr);
+	if (!Copy.IsValid())
+	{
+		return Copy;
+	}
+	// DuplicateObject copies the asset's RF_Standalone, which would keep the copy alive through GC.
+	Copy->ClearFlags(RF_Standalone);
+#if WITH_EDITOR
+	FTextureCompilingManager::Get().FinishCompilation({ Copy.Get() });
+#endif
+	return Copy;
 }
 
 /** Skips without rendering, and fails when the project compiles ambient lighting volumes out. Pins the cvars that gate registration to their defaults. */
@@ -643,6 +668,180 @@ bool FAmbientLightingVolumeCaptureStateKeyTest::RunTest(const FString& Parameter
 	TestTrue(TEXT("The slot lists only the remaining id, filled"), Keys.SlotMembers[0] == TArray<FAmbientLightingVolumeCaptureId>{ RecreatedId } && Keys.SlotFilled[0]);
 	TestTrue(TEXT("The remaining volume stays shaded"), UpdateAndReadRenderedForShading(World, *First));
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAmbientLightingVolumeCaptureSharedCubemapHashTest, UE_AMBIENT_LIGHTING_VOLUME_TEST_ROOT ".Capture.SharedCubemapHash", AmbientLightingVolumeTests::TestFlags)
+bool FAmbientLightingVolumeCaptureSharedCubemapHashTest::RunTest(const FString& Parameters)
+{
+	using namespace AmbientLightingVolumeTests;
+	const FVolumeTestScope Scope(*this);
+	if (!Scope.CanRun())
+	{
+		return true;
+	}
+	FSceneSystemTestWorld World(*this);
+	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
+	UTextureCube* Cubemap = LoadGrayCubemap();
+	UTEST_NOT_NULL(TEXT("The engine cubemap loads"), Cubemap);
+
+	auto SpawnWithCubemap = [&World, Cubemap](EAmbientLightingVolumeCaptureSource CaptureSource, float Angle, bool bApplyDiffuse)
+	{
+		return SpawnVolume(World, FVector::ZeroVector, [Cubemap, CaptureSource, Angle, bApplyDiffuse](UAmbientLightingVolumeComponent& Volume)
+			{
+				Volume.CaptureSource = CaptureSource;
+				Volume.Cubemap = Cubemap;
+				Volume.SourceCubemapAngle = Angle;
+				Volume.bApplyDiffuse = bApplyDiffuse;
+			});
+	};
+	const UAmbientLightingVolumeComponent* Diffuse = SpawnWithCubemap(EAmbientLightingVolumeCaptureSource::SpecifiedCubemap, -30.0f, true);
+	const UAmbientLightingVolumeComponent* SameAngle = SpawnWithCubemap(EAmbientLightingVolumeCaptureSource::SpecifiedCubemap, 330.0f, true);
+	const UAmbientLightingVolumeComponent* SpecularOnly = SpawnWithCubemap(EAmbientLightingVolumeCaptureSource::SpecifiedCubemap, -30.0f, false);
+	const UAmbientLightingVolumeComponent* OtherAngle = SpawnWithCubemap(EAmbientLightingVolumeCaptureSource::SpecifiedCubemap, 90.0f, true);
+	const UAmbientLightingVolumeComponent* Runtime = SpawnWithCubemap(EAmbientLightingVolumeCaptureSource::RuntimeCapture, -30.0f, true);
+	TestTrue(TEXT("The volume actors spawn"), Diffuse && SameAngle && SpecularOnly && OtherAngle && Runtime);
+	if (!Diffuse || !SameAngle || !SpecularOnly || !OtherAngle || !Runtime)
+	{
+		return false;
+	}
+	World.UpdateScene();
+
+	const FAmbientLightingVolumeBuildSettings& DiffuseSettings = GetCaptureRecord(*Diffuse).Settings;
+	TestEqual(TEXT("The angle is wrapped to [0, 360) before the rotation"), DiffuseSettings.SourceCubemapRotation, FMath::DegreesToRadians(330.0f));
+	TestTrue(TEXT("Equal wrapped angles share a slot"), !DiffuseSettings.SharedCubemapHash.IsZero() && DiffuseSettings.SharedCubemapHash == GetCaptureRecord(*SameAngle).Settings.SharedCubemapHash);
+	const FXxHash64 SpecularOnlyHash = GetCaptureRecord(*SpecularOnly).Settings.SharedCubemapHash;
+	const FXxHash64 OtherAngleHash = GetCaptureRecord(*OtherAngle).Settings.SharedCubemapHash;
+	TestTrue(TEXT("A specular only volume never shares a diffuse volume's slot"), !SpecularOnlyHash.IsZero() && DiffuseSettings.SharedCubemapHash != SpecularOnlyHash);
+	TestTrue(TEXT("A different wrapped angle never shares a slot"), !OtherAngleHash.IsZero() && DiffuseSettings.SharedCubemapHash != OtherAngleHash);
+	TestTrue(TEXT("The specified cubemap is recorded"), GetCaptureRecord(*Diffuse).SourceCubemap.Get() == Cubemap);
+	TestTrue(TEXT("A runtime capture records no cubemap and shares no slot"), GetCaptureRecord(*Runtime).SourceCubemap.IsExplicitlyNull() && GetCaptureRecord(*Runtime).Settings.SharedCubemapHash.IsZero());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAmbientLightingVolumeCaptureViewFeedbackTest, UE_AMBIENT_LIGHTING_VOLUME_TEST_ROOT ".Capture.ViewFeedback", AmbientLightingVolumeTests::TestFlags)
+bool FAmbientLightingVolumeCaptureViewFeedbackTest::RunTest(const FString& Parameters)
+{
+	using namespace AmbientLightingVolumeTests;
+	const FVolumeTestScope Scope(*this);
+	if (!Scope.CanRun())
+	{
+		return true;
+	}
+	FSceneSystemTestWorld World(*this);
+	UTEST_TRUE(TEXT("The test world is valid"), World.IsValid());
+	UAmbientLightingVolumeComponent* Volume = SpawnVolume(World, FVector(1000.0, 0.0, 0.0), [](UAmbientLightingVolumeComponent& Volume)
+		{
+			Volume.CaptureSource = EAmbientLightingVolumeCaptureSource::RuntimeCapture;
+			Volume.CullDistance = 5000.0f;
+			Volume.SetWorldScale3D(FVector(500.0));
+		});
+	UTEST_NOT_NULL(TEXT("The volume actor spawns"), Volume);
+	World.UpdateScene();
+	auto IsWithinCullDistance = [Volume]() { return GetCaptureRecord(*Volume).ViewFeedback->IsWithinCullDistanceOfAnyViewGT(Volume->CullDistance); };
+	TestFalse(TEXT("No view has rendered within the cull distance yet"), IsWithinCullDistance());
+
+	{
+		FSceneFrameCapture Capture(World, FFrameCaptureSettings());
+		Capture.PinCVar(TEXT("r.AmbientLightingVolume"), 1);
+		Capture.Capture();
+	}
+	TestTrue(TEXT("A view within the cull distance reaches the game thread"), IsWithinCullDistance());
+
+	// Main's proxy started each render state unstamped; the record's feedback must too.
+	Volume->MarkRenderStateDirty();
+	World.UpdateScene();
+	TestFalse(TEXT("A recreate starts unstamped"), IsWithinCullDistance());
+	return true;
+}
+
+namespace AmbientLightingVolumeTests
+{
+enum class ECubemapLoss : uint8
+{
+	Collected,
+	MarkedGarbage,
+};
+
+/** A specified cubemap lost after registration, before its fill: the fill is dropped and a recreate with a live cubemap fills again. */
+bool RunCubemapLostBeforeFill(FAutomationTestBase& Test, ECubemapLoss Loss)
+{
+	const FVolumeTestScope Scope(Test);
+	if (!Scope.CanRun())
+	{
+		return true;
+	}
+	if (!SupportsTextureCubeArray(GMaxRHIFeatureLevel))
+	{
+		Test.AddInfo(TEXT("Skipped: specified cubemap fills need cubemap arrays."));
+		return true;
+	}
+	const FRuntimeCaptureTestScope CaptureScope(FRuntimeCaptureSettings{});
+	FSceneSystemTestWorld World(Test);
+	TStrongObjectPtr<UTextureCube> Cubemap = CopyCubemap(TEXT("/Engine/EngineResources/GrayLightTextureCube.GrayLightTextureCube"));
+	if (!Test.TestTrue(TEXT("The test world is valid"), World.IsValid()) || !Test.TestTrue(TEXT("A copy of an engine cubemap"), Cubemap.IsValid()))
+	{
+		return false;
+	}
+
+	UAmbientLightingVolumeComponent* Volume = SpawnVolume(World, FVector(1000.0, 0.0, 100.0), [Source = Cubemap.Get()](UAmbientLightingVolumeComponent& Volume)
+		{
+			Volume.CaptureSource = EAmbientLightingVolumeCaptureSource::SpecifiedCubemap;
+			Volume.Cubemap = Source;
+		});
+	Test.TestNotNull(TEXT("The volume actor spawns"), Volume);
+	if (!Volume)
+	{
+		return false;
+	}
+	World.UpdateScene();
+	const FReflectionEnvironmentSceneData& Data = World.GetScene().GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
+	if (!Test.TestTrue(TEXT("The volume queues its fill"), Data.PendingCubemapFills.Contains(Volume)))
+	{
+		return false;
+	}
+
+	// Neither loss recreates the render state, so it still records the cubemap it was built with.
+	const TWeakObjectPtr<UTextureCube> WeakCubemap(Cubemap.Get());
+	if (Loss == ECubemapLoss::Collected)
+	{
+		Volume->Cubemap = nullptr;
+		Cubemap.Reset();
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		Test.TestFalse(TEXT("The cubemap is collected before its fill"), WeakCubemap.IsValid(/*bEvenIfGarbage*/ true));
+	}
+	else
+	{
+		Cubemap->MarkAsGarbage();
+		Test.TestTrue(TEXT("The cubemap is garbage but not collected"), !WeakCubemap.IsValid() && WeakCubemap.IsValid(/*bEvenIfGarbage*/ true));
+	}
+
+	TickCaptures(World, 2);
+	Test.TestTrue(TEXT("The volume stays active"), Data.AllocatedAmbientLightingVolumesGameThread.Contains(Volume));
+	Test.TestFalse(TEXT("The fill of a lost cubemap leaves the queue"), Data.PendingCubemapFills.Contains(Volume));
+	Test.TestFalse(TEXT("The fill of a lost cubemap is dropped: no capture state"), UpdateAndReadCaptureKeys(World).States.Contains(GetCaptureId(*Volume)));
+
+	const TStrongObjectPtr<UTextureCube> Other = CopyCubemap(TEXT("/Engine/EngineResources/GrayDarkTextureCube.GrayDarkTextureCube"));
+	if (!Test.TestTrue(TEXT("A copy of another engine cubemap"), Other.IsValid()))
+	{
+		return false;
+	}
+	Volume->Cubemap = Other.Get();
+	Volume->MarkRenderStateDirty();
+	SettleCapture(Test, World, *Volume);
+	return true;
+}
+} // namespace AmbientLightingVolumeTests
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAmbientLightingVolumeCaptureCubemapCollectedTest, UE_AMBIENT_LIGHTING_VOLUME_TEST_ROOT ".Capture.CubemapCollectedBeforeFill", AmbientLightingVolumeTests::TestFlags)
+bool FAmbientLightingVolumeCaptureCubemapCollectedTest::RunTest(const FString& Parameters)
+{
+	return AmbientLightingVolumeTests::RunCubemapLostBeforeFill(*this, AmbientLightingVolumeTests::ECubemapLoss::Collected);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAmbientLightingVolumeCaptureCubemapGarbageTest, UE_AMBIENT_LIGHTING_VOLUME_TEST_ROOT ".Capture.CubemapGarbageBeforeFill", AmbientLightingVolumeTests::TestFlags)
+bool FAmbientLightingVolumeCaptureCubemapGarbageTest::RunTest(const FString& Parameters)
+{
+	return AmbientLightingVolumeTests::RunCubemapLostBeforeFill(*this, AmbientLightingVolumeTests::ECubemapLoss::MarkedGarbage);
 }
 
 #undef UE_AMBIENT_LIGHTING_VOLUME_TEST_ROOT

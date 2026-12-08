@@ -233,19 +233,19 @@ void SetDummyAmbientLightingVolumeForViews(FRDGBuilder& GraphBuilder, TArray<FVi
 =============================================================================*/
 
 /** Whether the volume's runtime reflection capture should be registered in the scene. */
-static bool ShouldRegisterAmbientLightingVolumeSceneCapture(const FAmbientLightingVolumeSceneProxy* VolumeProxy, EShaderPlatform ShaderPlatform)
+static bool ShouldRegisterAmbientLightingVolumeSceneCapture(const FAmbientLightingVolumeBuildSettings& Settings, bool bHasSourceCubemap, EShaderPlatform ShaderPlatform)
 {
 	static auto* CVarRuntimeCapture = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AmbientLightingVolume.AllowSceneCapture"));
 
 	// Skip registration if we are in specified cubemap mode but have not specified a cubemap.
-	if (VolumeProxy->FillMode == EReflectionCaptureFillMode::RuntimeCubemapCopy && !VolumeProxy->SourceCubemap)
+	if (Settings.bCopiesSourceCubemap && !bHasSourceCubemap)
 	{
 		return false;
 	}
 
-	const bool bContributesDiffuse = VolumeProxy->bSceneCaptureContributesDiffuse && PlatformSupportsDiffuseFromCapture(ShaderPlatform);
+	const bool bContributesDiffuse = Settings.bSceneCaptureContributesDiffuse && PlatformSupportsDiffuseFromCapture(ShaderPlatform);
 
-	return (bContributesDiffuse || VolumeProxy->bSceneCaptureContributesSpecular)
+	return (bContributesDiffuse || Settings.bSceneCaptureContributesSpecular)
 		&& CVarRuntimeCapture && CVarRuntimeCapture->GetValueOnAnyThread() != 0;
 }
 
@@ -281,14 +281,16 @@ void FReflectionEnvironmentSceneExtension::AddAmbientLightingVolume(FAmbientLigh
 
 	// Every runtime captured volume is a budget candidate and starts active in the consume paths; the budget loop in
 	// AllocateReflectionCaptures deactivates the over-budget subset and reactivates when back in budget.
-	if (ShouldRegisterAmbientLightingVolumeSceneCapture(VolumeProxy, ShaderPlatform))
+	UAmbientLightingVolumeComponent* Component = VolumeProxy->ComponentGT;
+	const UAmbientLightingVolumeComponent::FCaptureRecord& Record = Component->CaptureRecord;
+	if (ShouldRegisterAmbientLightingVolumeSceneCapture(Record.Settings, !Record.SourceCubemap.IsExplicitlyNull(), ShaderPlatform))
 	{
-		if (VolumeProxy->FillMode == EReflectionCaptureFillMode::RuntimeSceneCapture)
+		if (!Record.Settings.bCopiesSourceCubemap)
 		{
-			ReflectionSceneData.RuntimeCaptureBudgetCandidates.AddUnique(VolumeProxy->ComponentGT);
+			ReflectionSceneData.RuntimeCaptureBudgetCandidates.AddUnique(Component);
 		}
 
-		ActivateRuntimeReflectionCapture(VolumeProxy);
+		ActivateRuntimeReflectionCapture(Component);
 	}
 }
 
@@ -370,16 +372,17 @@ void FReflectionEnvironmentSceneExtension::UpdateAmbientLightingVolumeData(FAmbi
 	});
 }
 
-void FReflectionEnvironmentSceneExtension::ActivateRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy)
+void FReflectionEnvironmentSceneExtension::ActivateRuntimeReflectionCapture(UAmbientLightingVolumeComponent* Component)
 {
-	check(VolumeProxy);
+	check(Component && Component->IsInRenderScene());
+	FAmbientLightingVolumeSceneProxy* VolumeProxy = Component->SceneProxy;
 
-	ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread.Add(VolumeProxy->ComponentGT);
+	ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread.Add(Component);
 
 	// A cubemap-sourced volume is added to PendingCubemapFills rather than RuntimeCaptureBudgetCandidates.
-	if (VolumeProxy->FillMode == EReflectionCaptureFillMode::RuntimeCubemapCopy && SupportsTextureCubeArray(Scene.GetFeatureLevel()))
+	if (Component->CaptureRecord.Settings.bCopiesSourceCubemap && SupportsTextureCubeArray(Scene.GetFeatureLevel()))
 	{
-		ReflectionSceneData.PendingCubemapFills.AddUnique(VolumeProxy->ComponentGT);
+		ReflectionSceneData.PendingCubemapFills.AddUnique(Component);
 	}
 
 	// The extension is allocated for the lifetime of the scene, so capturing it is as safe as capturing the scene was.
@@ -415,28 +418,29 @@ void FReflectionEnvironmentSceneExtension::ActivateRuntimeReflectionCapture(FAmb
 	});
 }
 
-void FReflectionEnvironmentSceneExtension::DeactivateRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy)
+void FReflectionEnvironmentSceneExtension::DeactivateRuntimeReflectionCapture(UAmbientLightingVolumeComponent* Component)
 {
-	check(VolumeProxy);
+	check(Component && Component->IsInRenderScene());
+	FAmbientLightingVolumeSceneProxy* VolumeProxy = Component->SceneProxy;
 
-	ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread.Remove(VolumeProxy->ComponentGT);
+	ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread.Remove(Component);
 
 	// Drop any queued cubemap fill; the slot this volume owned is released below, so filling it would be pointless and
 	// would leave a dangling entry keeping the capture path awake.
-	ReflectionSceneData.PendingCubemapFills.Remove(VolumeProxy->ComponentGT);
+	ReflectionSceneData.PendingCubemapFills.Remove(Component);
 
 	// Drop the in-flight timeslice if it belonged to this volume, so the render dispatch doesn't keep capturing faces
 	// for a volume that is no longer active.
-	if (ReflectionSceneData.RuntimeCaptureTimesliceComponent == VolumeProxy->ComponentGT)
+	if (ReflectionSceneData.RuntimeCaptureTimesliceComponent == Component)
 	{
 		ReflectionSceneData.RuntimeCaptureTimesliceComponent = nullptr;
 	}
 
 	// Reset runtime capture related values to defaults, so it starts at a fresh state if it is reactivated
-	VolumeProxy->ComponentGT->RuntimeCaptureResetState();
+	Component->RuntimeCaptureResetState();
 
 	ENQUEUE_RENDER_COMMAND(FDeactivateRuntimeReflectionCaptureCommand)(
-		[this, VolumeProxy, Id = VolumeProxy->Id](FRHICommandListBase&)
+		[this, VolumeProxy, Id = Component->CaptureRecord.Id](FRHICommandListBase&)
 	{
 		// Free any in-flight refresh blend owned by this volume so its reserved slot becomes available again.
 		for (FReflectionEnvironmentSceneData::FSmoothBlendEntry& Entry : ReflectionSceneData.RuntimeSmoothBlendSlots)
@@ -512,7 +516,7 @@ void FReflectionEnvironmentSceneExtension::RemoveAmbientLightingVolume(FAmbientL
 	{
 		// Pull the volume out of the runtime consume paths first (enqueued before the delete below, so no registry entry is
 		// left pointing at a proxy about to be freed), then forget it as a budget candidate.
-		DeactivateRuntimeReflectionCapture(VolumeProxy);
+		DeactivateRuntimeReflectionCapture(VolumeProxy->ComponentGT);
 		ReflectionSceneData.RuntimeCaptureBudgetCandidates.Remove(VolumeProxy->ComponentGT);
 	}
 

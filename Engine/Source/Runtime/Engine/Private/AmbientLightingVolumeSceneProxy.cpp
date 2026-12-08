@@ -118,81 +118,38 @@ void FAmbientLightingVolumeSceneProxy::ApplyRenderData(const FAmbientLightingVol
 	}
 }
 
-FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(UAmbientLightingVolumeComponent* InComponent, FAmbientLightingVolumeCaptureId InId)
-	: FReflectionCaptureProxyBase(
-		InComponent->CaptureSource == EAmbientLightingVolumeCaptureSource::SpecifiedCubemap
-			? EReflectionCaptureFillMode::RuntimeCubemapCopy
-			: EReflectionCaptureFillMode::RuntimeSceneCapture)
+FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(
+	UAmbientLightingVolumeComponent* InComponent, 
+	const FAmbientLightingVolumeBuildSettings& InSettings,
+	FAmbientLightingVolumeCaptureId InId, 
+	TRefCountPtr<FAmbientLightingVolumeViewFeedback> InViewFeedback)
+	: FReflectionCaptureProxyBase(InSettings.bCopiesSourceCubemap ? EReflectionCaptureFillMode::RuntimeCubemapCopy : EReflectionCaptureFillMode::RuntimeSceneCapture)
 	, ComponentGT(InComponent)
 	, Id(InId)
+	, ViewFeedback(MoveTemp(InViewFeedback))
 {
 	// Common reflection-capture settings
 	PackedIndex = INDEX_NONE;
 	SortedCaptureIndex = INDEX_NONE;
 
-	Brightness = InComponent->Brightness;
-	CaptureOffset = FVector3f(InComponent->CaptureOffset);
+	Brightness = InSettings.Brightness;
+	CaptureOffset = InSettings.CaptureOffset;
 
 	EncodedHDRCubemap = nullptr;
 	EncodedHDRAverageBrightness = 1.0f;
 
-	// ALV specific scene capture settings
-	if (InComponent->CaptureSource != EAmbientLightingVolumeCaptureSource::None)
-	{
-		bSceneCaptureContributesSpecular = InComponent->bApplySpecular;
-		bSceneCaptureContributesDiffuse = InComponent->bApplyDiffuse;
-		
-		const bool bUsingSourceCubemap = (FillMode == EReflectionCaptureFillMode::RuntimeCubemapCopy);
-		SourceCubemap = (bUsingSourceCubemap && InComponent->Cubemap) ? InComponent->Cubemap.Get() : nullptr;
-		SourceCubemapRotation = FMath::DegreesToRadians(FRotator3f::ClampAxis(InComponent->SourceCubemapAngle));
-
-		if (SourceCubemap)
-		{
-			// If we are using a specified UTextureCube, this ALV may be eligible to share a cubemap array slot with other ALVs using the same cubemap
-			FXxHash64Builder Hasher;
-			Hasher.Update(&SourceCubemap, sizeof(SourceCubemap));
-			Hasher.Update(&SourceCubemapRotation, sizeof(SourceCubemapRotation));
-			// Diffuse overwrites the slot's low mips, so it must not be shared with specular-only volumes
-			Hasher.Update(&bSceneCaptureContributesDiffuse, sizeof(bSceneCaptureContributesDiffuse));
-			SharedCubemapHash = Hasher.Finalize();
-		}
-		else
-		{
-			// If we are using a runtime capture, the hash is forced to zero to indicate this capture is ineligible for slot sharing
-			SharedCubemapHash = FXxHash64();
-		}
-	}
-	else
-	{
-		bSceneCaptureContributesSpecular = false;
-		bSceneCaptureContributesDiffuse = false;
-		SourceCubemap = nullptr;
-		SourceCubemapRotation = 0.0f;
-	}
+	bSceneCaptureContributesSpecular = InSettings.bSceneCaptureContributesSpecular;
+	bSceneCaptureContributesDiffuse = InSettings.bSceneCaptureContributesDiffuse;
+	Guid = InSettings.Guid;
 
 	// ALV specific tint settings are initialized in ApplyRenderData.
 	// Order matters here, SetTransform must be called after ApplyRenderData to re-derive InfluenceRadius based on the volume shape.
 	ApplyRenderData(FAmbientLightingVolumeRenderData::FromComponent(*InComponent));
 	SetTransform(InComponent->GetComponentTransform().ToMatrixWithScale());
-
-	FString PathName = ComponentGT->GetPathName();
-	Guid = FXxHash64::HashBuffer(*PathName, PathName.NumBytesWithoutNull());
 }
 
 FAmbientLightingVolumeSceneProxy::~FAmbientLightingVolumeSceneProxy()
 {
-}
-
-bool FAmbientLightingVolumeSceneProxy::IsWithinCullDistanceOfAnyViewGT(float InCullDistanceGT) const
-{
-	if (FAmbientLightingVolumeRenderData::SanitizeCullDistance(InCullDistanceGT) <= 0.0f)
-	{
-		return true;
-	}
-
-	// The render thread trails the game thread by a frame or two, so allow a few frames before considering the volume culled, i.e. too far away from any views).
-	constexpr uint32 MaxFrameLatency = 3;
-	return (GFrameNumber - LastFrameWithinCullDistance.load(std::memory_order_relaxed)) <= MaxFrameLatency;
 }
 
 void FAmbientLightingVolumeSceneProxy::SetTransform(const FMatrix& InTransform)

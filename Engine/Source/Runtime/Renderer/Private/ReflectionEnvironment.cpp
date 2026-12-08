@@ -460,15 +460,13 @@ int32 FReflectionEnvironmentSceneData::GetNumAmbientLightingVolumeSlotsGameThrea
 {
 	check(IsInGameThread());
 
-	// SharedCubemapHash is immutable after proxy construction, so reading it through the game thread's proxy pointer is safe.
 	int32 NumSlots = 0;
 	TSet<FXxHash64> UniqueHashes;
 	for (const UAmbientLightingVolumeComponent* Volume : AllocatedAmbientLightingVolumesGameThread)
 	{
-		check(Volume);
-		check(Volume->SceneProxy);
+		check(Volume && Volume->IsInRenderScene());
 
-		const FXxHash64 Hash = Volume->SceneProxy->SharedCubemapHash;
+		const FXxHash64 Hash = Volume->CaptureRecord.Settings.SharedCubemapHash;
 		if (Hash.IsZero())
 		{
 			++NumSlots;
@@ -629,7 +627,7 @@ void FReflectionEnvironmentSceneData::Reset(FScene* Scene)
 	FReflectionEnvironmentSceneExtension& Extension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
 	for (UAmbientLightingVolumeComponent* Volume : TSet<UAmbientLightingVolumeComponent*>(AllocatedAmbientLightingVolumesGameThread))
 	{
-		Extension.DeactivateRuntimeReflectionCapture(Volume->SceneProxy);
+		Extension.DeactivateRuntimeReflectionCapture(Volume);
 	}
 
 	// Fields to reset in the game thread.

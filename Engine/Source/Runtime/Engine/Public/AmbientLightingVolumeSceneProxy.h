@@ -5,12 +5,11 @@
 #include "CoreMinimal.h"
 #include "AmbientLightingVolumeCaptureId.h"
 #include "Math/Color.h"
+#include "Rendering/AmbientLightingVolumeState.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
-
-#include <atomic>
+#include "Templates/RefCounting.h"
 
 class UAmbientLightingVolumeComponent;
-class UTextureCube;
 enum class UAmbientLightingVolumeComponentShape : uint8;
 enum class UAmbientLightingVolumeComponentBlendMode : uint8;
 
@@ -28,9 +27,8 @@ enum class EAmbientLightingVolumeBlendMode : uint8
 
 /**
  * The subset of component state the render thread mirrors and that a live proxy can absorb without being rebuilt.
- * Deliberately excludes anything a live proxy cannot absorb (bSceneCaptureContributesSpecular/Diffuse, Brightness,
- * CaptureOffset, Guid, SourceCubemap, SourceCubemapRotation) and anything the render thread owns (PackedIndex,
- * SortedCaptureIndex, the mobile uniform buffer).
+ * Deliberately excludes anything a live proxy cannot absorb (FAmbientLightingVolumeBuildSettings) and anything the
+ * render thread owns (PackedIndex, SortedCaptureIndex, the mobile uniform buffer).
  */
 struct FAmbientLightingVolumeRenderData
 {
@@ -77,7 +75,7 @@ class FAmbientLightingVolumeSceneProxy : public FReflectionCaptureProxyBase
 {
 public:
 	// Initialization constructor.
-	ENGINE_API FAmbientLightingVolumeSceneProxy(UAmbientLightingVolumeComponent* InComponent, FAmbientLightingVolumeCaptureId InId);
+	ENGINE_API FAmbientLightingVolumeSceneProxy(UAmbientLightingVolumeComponent* InComponent, const FAmbientLightingVolumeBuildSettings& InSettings, FAmbientLightingVolumeCaptureId InId, TRefCountPtr<FAmbientLightingVolumeViewFeedback> InViewFeedback);
 	ENGINE_API ~FAmbientLightingVolumeSceneProxy();
 
 	/**
@@ -115,19 +113,5 @@ public:
 	bool bSceneCaptureContributesSpecular;
 	bool bSceneCaptureContributesDiffuse;
 
-	/**
-	 * Last GFrameNumberRenderThread in which any view (non reflection capture) was within CullDistance of this volume.
-	 * This is written on the render thread and read on the game thread to skip runtime capture updates of volumes culled for every view after a few frames, see IsWithinCullDistanceOfAnyViewGT.
-	 */
-	std::atomic<uint32> LastFrameWithinCullDistance = 0;
-
-	/** True if a view rendered in the last few frames was within CullDistance, or CullDistance is disabled. Game thread. */
-	ENGINE_API bool IsWithinCullDistanceOfAnyViewGT(float InCullDistance) const;
-
-	/** Used for SpecifiedCubemap/RuntimeCubemapCopy mode only */
-	UTextureCube* SourceCubemap; // Can be null
-	float SourceCubemapRotation;
-
-	/** Hash of the inputs to the SpecifiedCubemap copy.  Volumes with equal hashes can share one cubemap array slot and one fill. Zero if ineligible for sharing. */
-	FXxHash64 SharedCubemapHash;
+	TRefCountPtr<FAmbientLightingVolumeViewFeedback> ViewFeedback;
 };
