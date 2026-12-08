@@ -21,6 +21,10 @@ public:
 	{
 		using namespace CascadeConv;
 
+		if (CascadeConvMeshRotation::SkipForMeshFacing(Args))
+		{
+			return;
+		}
 		UParticleModuleMeshRotationRateMultiplyLife* Module = CastChecked<UParticleModuleMeshRotationRateMultiplyLife>(Args.CascadeModule);
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
 

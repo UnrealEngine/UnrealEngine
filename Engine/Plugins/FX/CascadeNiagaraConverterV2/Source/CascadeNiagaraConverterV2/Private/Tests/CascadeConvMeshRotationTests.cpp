@@ -75,11 +75,14 @@ namespace CascadeConvMeshRotationTestsPrivate
 				continue;
 			}
 			Sample = FSpinSample();
+			// With nothing turning them the converted particles may have no orientation attribute at all.
+			TArray<FVector> Positions;
+			CapturedCache->ReadPositionAttribute(Positions, TEXT("Position"), TEXT("Debris"));
+			Sample.NumParticles = Positions.Num();
 			if (bMesh)
 			{
 				TArray<FQuat> Orientations;
 				CapturedCache->ReadQuatAttribute(Orientations, TEXT("MeshOrientation"), TEXT("Debris"), false);
-				Sample.NumParticles = Orientations.Num();
 				for (const FQuat& Orientation : Orientations)
 				{
 					Sample.MaxAngle = FMath::Max(Sample.MaxAngle, Orientation.GetNormalized().AngularDistance(FQuat::Identity));
@@ -87,10 +90,6 @@ namespace CascadeConvMeshRotationTestsPrivate
 			}
 			else
 			{
-				// With nothing turning the sprites the converted emitter has no rotation attribute at all.
-				TArray<FVector> Positions;
-				CapturedCache->ReadPositionAttribute(Positions, TEXT("Position"), TEXT("Debris"));
-				Sample.NumParticles = Positions.Num();
 				TArray<float> Rotations;
 				CapturedCache->ReadFloatAttribute(Rotations, TEXT("SpriteRotation"), TEXT("Debris"));
 				for (const float Rotation : Rotations)
@@ -202,6 +201,72 @@ bool FCascadeConvMeshRotationRateDisabledBaseTest::RunTest(const FString& Parame
 		else
 		{
 			TestTrue(FString::Printf(TEXT("%s: nothing spins (%.5f rad)"), Case.Name, Spin.MaxAngle), Spin.MaxAngle < 0.0001);
+		}
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvMeshRotationCameraFacingTest, "CascadeConvV2.Rotation.MeshRotationIgnoredWhenCameraFacing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvMeshRotationCameraFacingTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvMeshRotationTestsPrivate;
+
+	// Cascade draws a camera-facing mesh from its facing alone, so a start rotation must not tip it out of the camera plane;
+	// without camera facing the same start rotation still applies.
+	for (const bool bCameraFacing : { true, false })
+	{
+		const TCHAR* CaseName = bCameraFacing ? TEXT("Camera facing") : TEXT("Not camera facing");
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+		UParticleSpriteEmitter* Debris = NewObject<UParticleSpriteEmitter>(Source);
+		Debris->SetEmitterName(TEXT("Debris"));
+		Debris->CreateLODLevel(0);
+		UParticleLODLevel* Lod = Debris->GetLODLevel(0);
+		Lod->SpawnModule->Rate.Distribution = MakeConstant(Lod->SpawnModule, 30.0f);
+		UParticleModuleTypeDataMesh* MeshTypeData = NewObject<UParticleModuleTypeDataMesh>(Source);
+		MeshTypeData->bCameraFacing = bCameraFacing;
+		MeshTypeData->CameraFacingOption = XAxisFacing_ZUp;
+		Lod->TypeDataModule = MeshTypeData;
+
+		// A quarter turn of pitch, which would turn the mesh's camera-facing X axis straight up.
+		UParticleModuleMeshRotation* MeshRotation = NewObject<UParticleModuleMeshRotation>(Source);
+		MeshRotation->StartRotation.Distribution = MakeVectorConstant(MeshRotation, FVector(0.0, 0.25, 0.0));
+		Lod->Modules.Add(MeshRotation);
+		Source->Emitters.Add(Debris);
+
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_MeshFacing"), &Report, FCascadeConvOptions());
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), CaseName), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			return false;
+		}
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+
+		bool bReportedSkip = false;
+		for (const FCascadeConvEmitterReport& EmitterReport : Report.Emitters)
+		{
+			for (const FCascadeConvMessage& Message : EmitterReport.Messages)
+			{
+				bReportedSkip |= Message.Message.Contains(TEXT("ignores mesh rotation"));
+			}
+		}
+		TestEqual(FString::Printf(TEXT("%s: skip reported"), CaseName), bReportedSkip, bCameraFacing);
+
+		const FSpinSample Turn = SimulateSpin(Converted, true);
+		TestTrue(FString::Printf(TEXT("%s: Debris simulated (%d)"), CaseName, Turn.NumParticles), Turn.NumParticles > 5);
+		if (bCameraFacing)
+		{
+			TestTrue(FString::Printf(TEXT("%s: the mesh keeps no start rotation (%.3f rad)"), CaseName, Turn.MaxAngle), Turn.MaxAngle < 0.0001);
+		}
+		else
+		{
+			TestTrue(FString::Printf(TEXT("%s: the start rotation applies (%.3f rad)"), CaseName, Turn.MaxAngle), Turn.MaxAngle > 1.0);
 		}
 
 		CascadeConvMaterialTests::CleanupAssets(Folder);

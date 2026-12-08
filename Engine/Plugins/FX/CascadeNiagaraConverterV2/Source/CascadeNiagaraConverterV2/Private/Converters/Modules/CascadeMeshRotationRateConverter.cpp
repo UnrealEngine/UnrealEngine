@@ -8,7 +8,27 @@
 #include "Conversion/CascadeNiagaraScriptInputs.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
+#include "Particles/ParticleModuleRequired.h"
 #include "Particles/RotationRate/ParticleModuleMeshRotationRate.h"
+#include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
+
+bool CascadeConvMeshRotation::SkipForMeshFacing(const FFXModuleConverterArgs& Args)
+{
+	// FDynamicMeshEmitterData::CalculateParticleTransform only uses the rotation payload when neither applies.
+	const UParticleModuleTypeDataMesh* Mesh = Cast<UParticleModuleTypeDataMesh>(Args.TypeDataModule);
+	if (Mesh == nullptr)
+	{
+		return false;
+	}
+	const bool bLockedAxis = Mesh->AxisLockOption >= EPAL_X && Mesh->AxisLockOption <= EPAL_NEGATIVE_Z;
+	const bool bTypeSpecific = Args.RequiredModule != nullptr && Args.RequiredModule->ScreenAlignment == PSA_TypeSpecific;
+	if (!Mesh->bCameraFacing && !bLockedAxis && !bTypeSpecific)
+	{
+		return false;
+	}
+	Args.EmitterContext->Log(FString::Printf(TEXT("%ls skipped: Cascade ignores mesh rotation on a camera-facing or axis-locked mesh."), *Args.CascadeModule->GetClass()->GetName()), ENiagaraMessageSeverity::Info, true);
+	return true;
+}
 
 void CascadeConvMeshRotation::EnsureMeshOrientationModules(UCascadeConvEmitterContext* Emitter, UDistribution* StartRotationRateDistribution)
 {
@@ -48,6 +68,10 @@ public:
 
 	virtual void Convert(const FFXModuleConverterArgs& Args) override
 	{
+		if (CascadeConvMeshRotation::SkipForMeshFacing(Args))
+		{
+			return;
+		}
 		UParticleModuleMeshRotationRate* Module = CastChecked<UParticleModuleMeshRotationRate>(Args.CascadeModule);
 		CascadeConvMeshRotation::EnsureMeshOrientationModules(Args.EmitterContext, Module->StartRotationRate.Distribution);
 	}

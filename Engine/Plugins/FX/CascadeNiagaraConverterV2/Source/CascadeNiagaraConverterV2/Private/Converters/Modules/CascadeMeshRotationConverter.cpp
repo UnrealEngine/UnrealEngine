@@ -60,6 +60,10 @@ public:
 
 	virtual void Convert(const FFXModuleConverterArgs& Args) override
 	{
+		if (CascadeConvMeshRotation::SkipForMeshFacing(Args))
+		{
+			return;
+		}
 		UParticleModuleMeshRotation* Module = CastChecked<UParticleModuleMeshRotation>(Args.CascadeModule);
 		// StartRotation is in normalized rotations (0-1); MakeQuaternion's Angle Type handles the conversion.
 		CascadeConvMeshRotation::ApplyInitialMeshOrientation(Args.EmitterContext, Module->StartRotation.Distribution, /*bNormalizedAngle*/ true, Module->bInheritParent != 0);

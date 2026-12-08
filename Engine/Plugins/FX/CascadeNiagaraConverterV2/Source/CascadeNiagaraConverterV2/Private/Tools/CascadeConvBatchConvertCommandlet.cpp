@@ -204,6 +204,12 @@ namespace CascadeConvBatchConvertCommandletPrivate
 				AddValues(Emitter, TEXT("NormalizedAge"), { Particle.RelativeTime });
 				AddValues(Emitter, TEXT("Age"), { Particle.RelativeTime * Lifetime });
 				AddValues(Emitter, TEXT("Lifetime"), { Lifetime });
+				if (Instance->DynamicParameterDataOffset > 0)
+				{
+					const FEmitterDynamicParameterPayload& Payload = *reinterpret_cast<const FEmitterDynamicParameterPayload*>(reinterpret_cast<const uint8*>(&Particle) + Instance->DynamicParameterDataOffset);
+					const float* Value = Payload.DynamicParameterValue;
+					AddValues(Emitter, TEXT("DynamicMaterialParameter"), { Value[0], Value[1], Value[2], Value[3] });
+				}
 			}
 		}
 		return Result;
@@ -241,7 +247,7 @@ namespace CascadeConvBatchConvertCommandletPrivate
 
 	FSystemSamples SampleNiagara(const UNiagaraSimCache* SimCache, int32 CacheFrame, const TMap<FString, FDrawnScale>& DrawnScales)
 	{
-		static const FName AttributeNames[] = { FName("Velocity"), FName("Color"), FName("SpriteSize"), FName("Scale"), FName("RibbonWidth"), FName("ScaledRibbonWidth"), FName("SpriteRotation"), FName("NormalizedAge"), FName("Age"), FName("Lifetime") };
+		static const FName AttributeNames[] = { FName("Velocity"), FName("Color"), FName("SpriteSize"), FName("Scale"), FName("RibbonWidth"), FName("ScaledRibbonWidth"), FName("SpriteRotation"), FName("NormalizedAge"), FName("Age"), FName("Lifetime"), FName("DynamicMaterialParameter") };
 
 		FSystemSamples Result;
 		const TArray<FName> EmitterNames = SimCache->GetEmitterNames();

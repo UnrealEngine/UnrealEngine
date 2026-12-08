@@ -4,9 +4,17 @@
 
 class UCascadeConvEmitterContext;
 class UDistribution;
+struct FFXModuleConverterArgs;
 
 namespace CascadeConvMeshRotation
 {
+	/**
+	 * Cascade draws a camera-facing, axis-locked or PSA_TypeSpecific mesh from its facing and the type data's RollPitchYawRange
+	 * only, so Mesh Rotation and Mesh Rotation Rate modules have no effect on it. Returns true, and reports it, when Args' module
+	 * should be skipped for that reason.
+	 */
+	bool SkipForMeshFacing(const FFXModuleConverterArgs& Args);
+
 	/**
 	 * Ensure the UpdateMeshOrientationEuler module + the MeshRotationRate(Base) particle attributes exist.
 	 * StartRotationRateDistribution may be null (used by the rate-over-life/multiply-life modules that run standalone).
