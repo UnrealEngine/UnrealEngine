@@ -1,0 +1,6 @@
+{
+	"MainVersion":  "4.0.15",
+	"MinVersion":  "4.0.0",
+	"MaxVersion": "4.9.9",
+	"AutoSDKPlatform": "Wasm"
+}

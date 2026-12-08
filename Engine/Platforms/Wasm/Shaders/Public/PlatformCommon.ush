@@ -1,0 +1,83 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+PlatformCommon.ush:  12345678
+=============================================================================*/
+
+#pragma once
+
+#pragma message("UESHADERMETADATA_VERSION D8B101E5-A275-4EF5-9E68-C14B74DC06C7")
+
+#define BRINGUP_HACKS 1
+
+#define A8_SAMPLE_MASK .r
+
+
+// this is in C++ but it keeps coming out as 1??
+#define COMPILER_SUPPORTS_DUAL_SOURCE_BLENDING_SLOT_DECORATION 0
+
+// some noops to get stuff compiling - all hacks
+#define isinf(x) false
+#define isnan(x) false
+#define WaveActiveSum(x) 0
+#define WaveIsFirstLane() false
+#define WaveGetLaneCount() 0
+#define WaveReadLaneFirst(...) 0
+
+#define UE_NAN 0
+#ifdef POSITIVE_INFINITY
+#define POSITIVE_INFINITY 0
+#else
+#define POSITIVE_INFINITY 0
+#endif 
+
+#ifdef NEGATIVE_INFINITY
+#define NEGATIVE_INFINITY 0
+#else
+#define NEGATIVE_INFINITY 0
+#endif
+
+#if IS_PIXEL_SHADER
+#define RWBuffer RWStructuredBuffer
+#define Buffer StructuredBuffer
+#define StructuredBuffer RWStructuredBuffer
+#elif IS_VERTEX_SHADER
+//#define RWBuffer RWStructuredBuffer
+#define Buffer Texture1D
+#define StructuredBuffer Texture1D
+#else
+#define RWBuffer RWStructuredBuffer
+#define Buffer RWStructuredBuffer
+#define StructuredBuffer RWStructuredBuffer
+#endif
+
+#ifndef SV_RenderTargetArrayIndex
+#define SV_RenderTargetArrayIndex WGSLATTR0
+#endif
+
+
+#define noperspective
+#define GroupMemoryBarrier GroupMemoryBarrierWithGroupSync
+
+#define InterlockedAdd(...)
+#define InterlockedCompareExchange(x,y,z,w)
+#define COMPILER_SUPPORTS_WAVE_VOTE 0
+
+// tint? error with the level parameter to this, so hack it away
+#define GatherRed(x,y,...) GatherRed(x,y)
+
+
+#if BRINGUP_HACKS
+void GroupMemoryBarrierWithGroupSyncWorkaround()
+{
+}
+#define ENABLE_GROUP_BARRIERS 0
+#define GroupMemoryBarrierWithGroupSync GroupMemoryBarrierWithGroupSyncWorkaround
+#else
+#define ENABLE_GROUP_BARRIERS 1
+#define EARLYDEPTHSTENCIL
+#endif
+
+#define SWITCH_FALLTHROUGH_DISALLOWED 1
+
+
