@@ -1,0 +1,660 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "BoneContainer.h"
+#include "Containers/Array.h"
+#include "Containers/Set.h"
+#include "CoreTypes.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/SkinnedAssetCommon.h"
+#include "HAL/IConsoleManager.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "LODUtilities.h"
+#include "Math/UnrealMathUtility.h"
+#include "Math/Vector.h"
+#include "MeshDescription.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
+#include "ReferenceSkeleton.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
+#include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshReductionSettings.h"
+#include "SkinnedAssetCompiler.h"
+#include "StaticMeshAttributes.h"
+#include "Templates/Tuple.h"
+#include "UObject/Package.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace SkeletalSimplifier::Tests
+{
+	constexpr EAutomationTestFlags DirectLODBuildTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
+
+	constexpr int32 NumTestLODs = 4;
+
+	static int32 GetNumLODTriangles(const USkeletalMesh& SkeletalMesh, const int32 LODIndex)
+	{
+		int32 NumTriangles = 0;
+		for (const FSkelMeshSection& Section : SkeletalMesh.GetImportedModel()->LODModels[LODIndex].Sections)
+		{
+			NumTriangles += Section.NumTriangles;
+		}
+		return NumTriangles;
+	}
+
+	static void RebuildAndWait(USkeletalMesh& SkeletalMesh)
+	{
+		{
+			FScopedSkeletalMeshPostEditChange ScopedPostEditChange(&SkeletalMesh);
+			SkeletalMesh.InvalidateDeriveDataCacheGUID();
+		}
+
+		USkinnedAsset* SkinnedAssets[] = { &SkeletalMesh };
+		FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+	}
+
+	// The reducer stops as soon as it is at or below its target, so it lands on the target give or take a few triangles.
+	static bool IsNearTriangleTarget(const int32 NumTriangles, const double TargetNumTriangles)
+	{
+		return FMath::Abs(NumTriangles - TargetNumTriangles) <= FMath::Max(8.0, 0.05 * TargetNumTriangles);
+	}
+
+	// Joins pairs of neighboring triangles into quads, so that the mesh has polygon outlines that differ from its triangle edges.
+	static void PolygonizeIntoQuads(FMeshDescription& MeshDescription)
+	{
+		FStaticMeshAttributes Attributes(MeshDescription);
+		Attributes.RegisterTrianglePolygonAssociationAttribute();
+		TTriangleAttributesRef<int32> PolygonAssociation = Attributes.GetPolygonAssociation();
+
+		int32 NextPolygonIndex = 0;
+		for (const FTriangleID TriangleID : MeshDescription.Triangles().GetElementIDs())
+		{
+			if (PolygonAssociation[TriangleID] != INDEX_NONE)
+			{
+				continue;
+			}
+			PolygonAssociation[TriangleID] = NextPolygonIndex;
+
+			for (const FEdgeID EdgeID : MeshDescription.GetTriangleEdges(TriangleID))
+			{
+				TArrayView<const FTriangleID> ConnectedTriangleIDs = MeshDescription.GetEdgeConnectedTriangleIDs(EdgeID);
+				if (ConnectedTriangleIDs.Num() != 2)
+				{
+					continue;
+				}
+
+				const FTriangleID NeighborTriangleID = ConnectedTriangleIDs[0] == TriangleID ? ConnectedTriangleIDs[1] : ConnectedTriangleIDs[0];
+				if (PolygonAssociation[NeighborTriangleID] == INDEX_NONE
+					&& MeshDescription.GetTrianglePolygonGroup(NeighborTriangleID) == MeshDescription.GetTrianglePolygonGroup(TriangleID))
+				{
+					PolygonAssociation[NeighborTriangleID] = NextPolygonIndex;
+					break;
+				}
+			}
+
+			++NextPolygonIndex;
+		}
+
+		MeshDescription.PolygonizeMesh(MeshAttribute::Triangle::PolygonAssociation);
+		Attributes.UnregisterTrianglePolygonAssociationAttribute();
+	}
+
+	// A line of the polygon wireframe, as the positions it runs between. The two builds don't weld the vertices of the mesh in
+	// the same way or order, so the lines can't be compared by vertex index.
+	using FWireLine = TPair<FVector3f, FVector3f>;
+
+	static bool IsPositionOrderedBefore(const FVector3f& A, const FVector3f& B)
+	{
+		if (A.X != B.X)
+		{
+			return A.X < B.X;
+		}
+		if (A.Y != B.Y)
+		{
+			return A.Y < B.Y;
+		}
+		return A.Z < B.Z;
+	}
+
+	// Returns false if the wireframe data of the LOD model is not consistent with its sections.
+	static bool GetPolygonWireframe(const FSkeletalMeshLODModel& LODModel, TSet<FWireLine>& OutWireLines)
+	{
+		TArray<FSoftSkinVertex> Vertices;
+		LODModel.GetVertices(Vertices);
+
+		uint32 NumWireLines = 0;
+		for (const FSkelMeshSection& Section : LODModel.Sections)
+		{
+			if (Section.NumWireLines == 0)
+			{
+				continue;
+			}
+			if (Section.WireframeBaseIndex + Section.NumWireLines * 2 > static_cast<uint32>(LODModel.WireframeIndexBuffer.Num()))
+			{
+				return false;
+			}
+
+			for (uint32 WireLineIndex = 0; WireLineIndex < Section.NumWireLines; ++WireLineIndex)
+			{
+				const uint32 VertexIndexA = LODModel.WireframeIndexBuffer[Section.WireframeBaseIndex + WireLineIndex * 2];
+				const uint32 VertexIndexB = LODModel.WireframeIndexBuffer[Section.WireframeBaseIndex + WireLineIndex * 2 + 1];
+				for (const uint32 VertexIndex : { VertexIndexA, VertexIndexB })
+				{
+					if (VertexIndex < Section.BaseVertexIndex || VertexIndex >= Section.BaseVertexIndex + static_cast<uint32>(Section.NumVertices))
+					{
+						return false;
+					}
+				}
+
+				const FVector3f& PositionA = Vertices[VertexIndexA].Position;
+				const FVector3f& PositionB = Vertices[VertexIndexB].Position;
+				if (IsPositionOrderedBefore(PositionA, PositionB))
+				{
+					OutWireLines.Add(FWireLine(PositionA, PositionB));
+				}
+				else
+				{
+					OutWireLines.Add(FWireLine(PositionB, PositionA));
+				}
+			}
+			NumWireLines += Section.NumWireLines;
+		}
+
+		return NumWireLines * 2 == static_cast<uint32>(LODModel.WireframeIndexBuffer.Num());
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshDirectLODBuildTest, "System.SkeletalMeshReduction.DirectLODBuild", SkeletalSimplifier::Tests::DirectLODBuildTestFlags)
+bool FSkeletalMeshDirectLODBuildTest::RunTest(const FString& Parameters)
+{
+	using namespace SkeletalSimplifier::Tests;
+
+	USkeletalMesh* SourceMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/Tutorial/SubEditors/TutorialAssets/Character/TutorialTPP.TutorialTPP"));
+	if (!TestNotNull(TEXT("The source mesh loads"), SourceMesh))
+	{
+		return false;
+	}
+
+	USkeletalMesh* SkeletalMesh = DuplicateObject<USkeletalMesh>(SourceMesh, GetTransientPackage());
+	USkinnedAsset* SkinnedAssets[] = { SkeletalMesh };
+	FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+
+	const int32 NumSourceTriangles = GetNumLODTriangles(*SkeletalMesh, 0);
+	if (!TestTrue(TEXT("The source mesh has triangles to reduce"), NumSourceTriangles > 1000))
+	{
+		return false;
+	}
+
+	// Load and commit LOD 0 to bring the mesh up to the latest build version, which enables direct conversion.
+	if (!TestNotNull(TEXT("LOD 0 has a mesh description"), SkeletalMesh->GetMeshDescription(0)))
+	{
+		return false;
+	}
+	USkeletalMesh::FCommitMeshDescriptionParams CommitParams;
+	CommitParams.bUpdateBuildVersion = true;
+	SkeletalMesh->CommitMeshDescription(0, CommitParams);
+
+	if (!TestTrue(TEXT("The mesh uses direct conversion"), SkeletalMesh->ShouldUseDirectConversion()))
+	{
+		return false;
+	}
+
+	constexpr bool bRegenerateEvenIfImported = true;
+	constexpr bool bGenerateBaseLOD = false;
+	FLODUtilities::RegenerateLOD(SkeletalMesh, GetTargetPlatformManagerRef().GetRunningTargetPlatform(), NumTestLODs, bRegenerateEvenIfImported, bGenerateBaseLOD);
+	FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+
+	if (!TestEqual(TEXT("LOD count"), SkeletalMesh->GetLODNum(), NumTestLODs))
+	{
+		return false;
+	}
+
+	// The last bone that LOD 0 is weighted to has no weighted children, so removing it only moves its own weights.
+	const TArray<FBoneIndexType>& ActiveBoneIndices = SkeletalMesh->GetImportedModel()->LODModels[0].ActiveBoneIndices;
+	if (!TestTrue(TEXT("The mesh is weighted to more than the root"), ActiveBoneIndices.Num() > 1))
+	{
+		return false;
+	}
+	const FBoneIndexType RemovedBoneIndex = ActiveBoneIndices.Last();
+	const FName RemovedBoneName = SkeletalMesh->GetRefSkeleton().GetBoneName(RemovedBoneIndex);
+
+	// LOD 0 is reduced in place, LOD 1 and 3 are generated from LOD 0, and LOD 2 from LOD 1.
+	constexpr float TrianglePercentages[NumTestLODs] = { 0.8f, 0.3f, 0.5f, 0.05f };
+	constexpr int32 BaseLODIndices[NumTestLODs] = { 0, 0, 1, 0 };
+	for (int32 LODIndex = 0; LODIndex < NumTestLODs; ++LODIndex)
+	{
+		FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(LODIndex);
+		LODInfo->ReductionSettings.TerminationCriterion = SMTC_NumOfTriangles;
+		LODInfo->ReductionSettings.NumOfTrianglesPercentage = TrianglePercentages[LODIndex];
+		LODInfo->ReductionSettings.BaseLOD = BaseLODIndices[LODIndex];
+	}
+	SkeletalMesh->GetLODInfo(1)->ReductionSettings.bInterpolateSkinWeights = true;
+	SkeletalMesh->GetLODInfo(1)->BonesToRemove.Add(FBoneReference(RemovedBoneName));
+
+	RebuildAndWait(*SkeletalMesh);
+
+	int32 NumTriangles[NumTestLODs];
+	for (int32 LODIndex = 0; LODIndex < NumTestLODs; ++LODIndex)
+	{
+		NumTriangles[LODIndex] = GetNumLODTriangles(*SkeletalMesh, LODIndex);
+		AddInfo(FString::Printf(TEXT("LOD %d has %d triangles (source has %d)"), LODIndex, NumTriangles[LODIndex], NumSourceTriangles));
+
+		TestTrue(*FString::Printf(TEXT("LOD %d is marked as simplified"), LODIndex), SkeletalMesh->GetLODInfo(LODIndex)->bHasBeenSimplified);
+	}
+
+	TestTrue(TEXT("LOD 0 is reduced in place from its mesh description"), IsNearTriangleTarget(NumTriangles[0], TrianglePercentages[0] * NumSourceTriangles));
+	TestTrue(TEXT("LOD 1 is reduced from the reduced LOD 0"), IsNearTriangleTarget(NumTriangles[1], TrianglePercentages[1] * NumTriangles[0]));
+	TestTrue(TEXT("LOD 2 is reduced from the reduced LOD 1"), IsNearTriangleTarget(NumTriangles[2], TrianglePercentages[2] * NumTriangles[1]));
+	TestTrue(TEXT("LOD 3 is reduced from the reduced LOD 0"), IsNearTriangleTarget(NumTriangles[3], TrianglePercentages[3] * NumTriangles[0]));
+
+	const FSkeletalMeshModel* SkeletalMeshModel = SkeletalMesh->GetImportedModel();
+	TestTrue(TEXT("LOD 0 keeps the bone that LOD 1 removes"), SkeletalMeshModel->LODModels[0].ActiveBoneIndices.Contains(RemovedBoneIndex));
+	TestFalse(TEXT("LOD 1 is not weighted to the bone it removes"), SkeletalMeshModel->LODModels[1].ActiveBoneIndices.Contains(RemovedBoneIndex));
+	TestFalse(TEXT("LOD 2 is generated from LOD 1 and so is not weighted to the bone that LOD 1 removes"), SkeletalMeshModel->LODModels[2].ActiveBoneIndices.Contains(RemovedBoneIndex));
+
+	// Reducing in place starts over from the mesh description each time, rather than from the reduced LOD.
+	RebuildAndWait(*SkeletalMesh);
+	for (int32 LODIndex = 0; LODIndex < NumTestLODs; ++LODIndex)
+	{
+		TestEqual(*FString::Printf(TEXT("LOD %d has the same triangle count when built again"), LODIndex), GetNumLODTriangles(*SkeletalMesh, LODIndex), NumTriangles[LODIndex]);
+	}
+
+	// The skin weight setting is only part of the build key of meshes that are built directly.
+	FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(1);
+	const FGuid InterpolatedDirectKey = LODInfo->ComputeDeriveDataCacheKey(nullptr, true);
+	const FGuid InterpolatedKey = LODInfo->ComputeDeriveDataCacheKey(nullptr, false);
+	LODInfo->ReductionSettings.bInterpolateSkinWeights = false;
+	TestNotEqual(TEXT("The skin weight setting changes the build key of a directly built mesh"), LODInfo->ComputeDeriveDataCacheKey(nullptr, true), InterpolatedDirectKey);
+	TestEqual(TEXT("The skin weight setting leaves the build key of other meshes alone"), LODInfo->ComputeDeriveDataCacheKey(nullptr, false), InterpolatedKey);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshDirectBuildPolygonWireframeTest, "System.SkeletalMeshReduction.DirectBuildPolygonWireframe", SkeletalSimplifier::Tests::DirectLODBuildTestFlags)
+bool FSkeletalMeshDirectBuildPolygonWireframeTest::RunTest(const FString& Parameters)
+{
+	using namespace SkeletalSimplifier::Tests;
+
+	USkeletalMesh* SourceMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/Tutorial/SubEditors/TutorialAssets/Character/TutorialTPP.TutorialTPP"));
+	if (!TestNotNull(TEXT("The source mesh loads"), SourceMesh))
+	{
+		return false;
+	}
+
+	USkeletalMesh* SkeletalMesh = DuplicateObject<USkeletalMesh>(SourceMesh, GetTransientPackage());
+	USkinnedAsset* SkinnedAssets[] = { SkeletalMesh };
+	FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+
+	FMeshDescription* MeshDescription = SkeletalMesh->GetMeshDescription(0);
+	if (!TestNotNull(TEXT("LOD 0 has a mesh description"), MeshDescription))
+	{
+		return false;
+	}
+
+	PolygonizeIntoQuads(*MeshDescription);
+	if (!TestTrue(TEXT("The mesh has polygons of more than one triangle"), MeshDescription->Polygons().Num() < MeshDescription->Triangles().Num()))
+	{
+		return false;
+	}
+
+	// Committing also brings the mesh up to the latest build version (polygon wireframes and direct conversion).
+	SkeletalMesh->CommitMeshDescription(0);
+
+	// First build via the legacy path using the global override CVar to get the reference wireframe.
+	TSet<FWireLine> ExpectedWireLines;
+	{
+		IConsoleVariable* DirectConversionOverrideCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkeletalMesh.DirectConversionOverride"));
+		if (!TestNotNull(TEXT("DirectConversionOverride CVar exists"), DirectConversionOverrideCVar))
+		{
+			return false;
+		}
+		const int32 PreviousOverride = DirectConversionOverrideCVar->GetInt();
+		ON_SCOPE_EXIT
+		{
+			DirectConversionOverrideCVar->Set(PreviousOverride);
+		};
+
+		DirectConversionOverrideCVar->Set(0);
+		const FString LegacyOverrideKey = SkeletalMesh->GetDerivedDataKey();
+		RebuildAndWait(*SkeletalMesh);
+
+		TestTrue(TEXT("The wireframe of the mesh is consistent with its sections"), GetPolygonWireframe(SkeletalMesh->GetImportedModel()->LODModels[0], ExpectedWireLines));
+		if (!TestTrue(TEXT("The mesh has a polygon wireframe"), !ExpectedWireLines.IsEmpty()))
+		{
+			return false;
+		}
+
+		// Verify the override CVar produces distinct DDC keys from the non-overridden asset key.
+		DirectConversionOverrideCVar->Set(1);
+		const FString DirectOverrideKey = SkeletalMesh->GetDerivedDataKey();
+		DirectConversionOverrideCVar->Set(-1);
+		const FString DefaultKey = SkeletalMesh->GetDerivedDataKey();
+		TestNotEqual(TEXT("Legacy override DDC key differs from default key"), LegacyOverrideKey, DefaultKey);
+		TestNotEqual(TEXT("Direct override DDC key differs from default key"), DirectOverrideKey, DefaultKey);
+		TestNotEqual(TEXT("Legacy and direct override DDC keys differ"), LegacyOverrideKey, DirectOverrideKey);
+	}
+
+	// Now build via the direct path (driven by BuildVersion >= DirectMeshDescriptionConversion).
+	RebuildAndWait(*SkeletalMesh);
+
+	TSet<FWireLine> DirectWireLines;
+	TestTrue(TEXT("The wireframe of the directly built mesh is consistent with its sections"), GetPolygonWireframe(SkeletalMesh->GetImportedModel()->LODModels[0], DirectWireLines));
+
+	AddInfo(FString::Printf(TEXT("%d wire lines, %d when built directly"), ExpectedWireLines.Num(), DirectWireLines.Num()));
+	TestEqual(TEXT("Wire lines missing from the directly built mesh"), ExpectedWireLines.Difference(DirectWireLines).Num(), 0);
+	TestEqual(TEXT("Wire lines only on the directly built mesh"), DirectWireLines.Difference(ExpectedWireLines).Num(), 0);
+
+	// The reducer makes what is left of each source polygon a polygon again, so a reduced LOD has outlines too.
+	constexpr int32 NumLODs = 2;
+	constexpr bool bRegenerateEvenIfImported = true;
+	constexpr bool bGenerateBaseLOD = false;
+	FLODUtilities::RegenerateLOD(SkeletalMesh, GetTargetPlatformManagerRef().GetRunningTargetPlatform(), NumLODs, bRegenerateEvenIfImported, bGenerateBaseLOD);
+	FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+	if (!TestEqual(TEXT("LOD count"), SkeletalMesh->GetLODNum(), NumLODs))
+	{
+		return false;
+	}
+
+	FSkeletalMeshLODInfo* ReducedLODInfo = SkeletalMesh->GetLODInfo(1);
+	ReducedLODInfo->ReductionSettings.TerminationCriterion = SMTC_NumOfTriangles;
+	ReducedLODInfo->ReductionSettings.NumOfTrianglesPercentage = 0.5f;
+	ReducedLODInfo->ReductionSettings.BaseLOD = 0;
+	RebuildAndWait(*SkeletalMesh);
+
+	const int32 NumReducedTriangles = GetNumLODTriangles(*SkeletalMesh, 1);
+	TSet<FWireLine> ReducedWireLines;
+	TestTrue(TEXT("The wireframe of the reduced LOD is consistent with its sections"), GetPolygonWireframe(SkeletalMesh->GetImportedModel()->LODModels[1], ReducedWireLines));
+
+	AddInfo(FString::Printf(TEXT("The reduced LOD has %d wire lines and %d triangles"), ReducedWireLines.Num(), NumReducedTriangles));
+	TestTrue(TEXT("The reduced LOD is reduced"), NumReducedTriangles < GetNumLODTriangles(*SkeletalMesh, 0));
+	TestTrue(TEXT("The reduced LOD has a polygon wireframe"), !ReducedWireLines.IsEmpty());
+
+	return true;
+}
+
+namespace SkeletalSimplifier::Tests
+{
+	// Verifies that FSkeletalMeshLODModel::VertexToVertexInstanceMap and MeshToImportVertexMap map every vertex
+	// returned by GetVertices() back to a valid element in SourceMeshDescription, preserving the instance->vertex
+	// relationship. When bCheckExactAttributes is true (unreduced LODs), also checks that position, UVs, and color match.
+	static bool VerifyLODModelVertexMaps(
+		FAutomationTestBase& Test,
+		const FString& Label,
+		const FSkeletalMeshLODModel& LODModel,
+		const FMeshDescription& SourceMeshDescription,
+		const bool bCheckExactAttributes)
+	{
+		TArray<FSoftSkinVertex> Vertices;
+		LODModel.GetVertices(Vertices);
+
+		const int32 NumVertices = Vertices.Num();
+		bool bOk = true;
+		bOk &= Test.TestTrue(*FString::Printf(TEXT("%s: has vertices"), *Label), NumVertices > 0);
+		bOk &= Test.TestEqual(*FString::Printf(TEXT("%s: VertexToVertexInstanceMap size matches GetVertices()"), *Label),
+			LODModel.VertexToVertexInstanceMap.Num(), NumVertices);
+		bOk &= Test.TestEqual(*FString::Printf(TEXT("%s: MeshToImportVertexMap size matches GetVertices()"), *Label),
+			LODModel.MeshToImportVertexMap.Num(), NumVertices);
+
+		if (!bOk)
+		{
+			return false;
+		}
+
+		const FSkeletalMeshConstAttributes SourceAttributes(SourceMeshDescription);
+		const TVertexAttributesConstRef<FVector3f> SourcePositions = SourceAttributes.GetVertexPositions();
+		const TVertexInstanceAttributesConstRef<FVector2f> SourceUVs = SourceAttributes.GetVertexInstanceUVs();
+		const TVertexInstanceAttributesConstRef<FVector4f> SourceColors = SourceAttributes.GetVertexInstanceColors();
+		const int32 NumUVChannels = SourceUVs.IsValid() ? FMath::Min<int32>(SourceUVs.GetNumChannels(), MAX_TEXCOORDS) : 0;
+
+		int32 InvalidVertexIDs = 0;
+		int32 InvalidInstanceIDs = 0;
+		int32 MismatchedParents = 0;
+		int32 PositionMismatches = 0;
+		int32 UVMismatches = 0;
+		int32 ColorMismatches = 0;
+		int32 ExpectedMaxImportVertex = INDEX_NONE;
+
+		for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+		{
+			const FVertexID SourceVertexID(LODModel.MeshToImportVertexMap[VertexIndex]);
+			const FVertexInstanceID SourceInstanceID(LODModel.VertexToVertexInstanceMap[VertexIndex]);
+
+			ExpectedMaxImportVertex = FMath::Max(ExpectedMaxImportVertex, SourceVertexID.GetValue());
+
+			const bool bValidVert = SourceMeshDescription.Vertices().IsValid(SourceVertexID);
+			const bool bValidInst = SourceMeshDescription.VertexInstances().IsValid(SourceInstanceID);
+			if (!bValidVert)
+			{
+				++InvalidVertexIDs;
+			}
+			if (!bValidInst)
+			{
+				++InvalidInstanceIDs;
+			}
+			if (!bValidVert || !bValidInst)
+			{
+				continue;
+			}
+
+			if (SourceMeshDescription.GetVertexInstanceVertex(SourceInstanceID) != SourceVertexID)
+			{
+				++MismatchedParents;
+			}
+
+			if (bCheckExactAttributes)
+			{
+				const FSoftSkinVertex& RenderVert = Vertices[VertexIndex];
+				if (!RenderVert.Position.Equals(SourcePositions[SourceVertexID], UE_KINDA_SMALL_NUMBER))
+				{
+					++PositionMismatches;
+				}
+				for (int32 UVIndex = 0; UVIndex < NumUVChannels; ++UVIndex)
+				{
+					if (!RenderVert.UVs[UVIndex].Equals(SourceUVs.Get(SourceInstanceID, UVIndex), UE_KINDA_SMALL_NUMBER))
+					{
+						++UVMismatches;
+						break;
+					}
+				}
+				if (SourceColors.IsValid())
+				{
+					const FColor ExpectedColor = FLinearColor(SourceColors[SourceInstanceID]).ToFColor(/*bSRGB*/ false);
+					if (RenderVert.Color != ExpectedColor)
+					{
+						++ColorMismatches;
+					}
+				}
+			}
+		}
+
+		bOk &= Test.TestEqual(*FString::Printf(TEXT("%s: invalid MeshToImportVertexMap IDs"), *Label), InvalidVertexIDs, 0);
+		bOk &= Test.TestEqual(*FString::Printf(TEXT("%s: invalid VertexToVertexInstanceMap IDs"), *Label), InvalidInstanceIDs, 0);
+		bOk &= Test.TestEqual(*FString::Printf(TEXT("%s: instance->vertex parent mismatches"), *Label), MismatchedParents, 0);
+		bOk &= Test.TestEqual(*FString::Printf(TEXT("%s: MaxImportVertex matches max(MeshToImportVertexMap)"), *Label),
+			LODModel.MaxImportVertex, ExpectedMaxImportVertex);
+
+		if (bCheckExactAttributes)
+		{
+			bOk &= Test.TestEqual(*FString::Printf(TEXT("%s: position mismatches"), *Label), PositionMismatches, 0);
+			bOk &= Test.TestEqual(*FString::Printf(TEXT("%s: UV mismatches"), *Label), UVMismatches, 0);
+			bOk &= Test.TestEqual(*FString::Printf(TEXT("%s: color mismatches"), *Label), ColorMismatches, 0);
+		}
+
+		return bOk;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshDirectBuildVertexMapsTest, "System.SkeletalMeshReduction.DirectBuildVertexMaps", SkeletalSimplifier::Tests::DirectLODBuildTestFlags)
+bool FSkeletalMeshDirectBuildVertexMapsTest::RunTest(const FString& Parameters)
+{
+	using namespace SkeletalSimplifier::Tests;
+
+	USkeletalMesh* SourceMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/Tutorial/SubEditors/TutorialAssets/Character/TutorialTPP.TutorialTPP"));
+	if (!TestNotNull(TEXT("The source mesh loads"), SourceMesh))
+	{
+		return false;
+	}
+
+	// 1. Unreduced direct build (also verify DDC round-trip preserves VertexToVertexInstanceMap and MeshToImportVertexMap).
+	{
+		USkeletalMesh* SkeletalMesh = DuplicateObject<USkeletalMesh>(SourceMesh, GetTransientPackage());
+		USkinnedAsset* SkinnedAssets[] = { SkeletalMesh };
+		FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+
+		FMeshDescription* SourceMD = SkeletalMesh->GetMeshDescription(0);
+		if (!TestNotNull(TEXT("Unreduced: LOD 0 has a mesh description"), SourceMD))
+		{
+			return false;
+		}
+		USkeletalMesh::FCommitMeshDescriptionParams CommitParams;
+		CommitParams.bUpdateBuildVersion = true;
+		SkeletalMesh->CommitMeshDescription(0, CommitParams);
+		if (!TestTrue(TEXT("Unreduced: uses direct conversion"), SkeletalMesh->ShouldUseDirectConversion()))
+		{
+			return false;
+		}
+
+		RebuildAndWait(*SkeletalMesh);
+		VerifyLODModelVertexMaps(*this, TEXT("Unreduced"), SkeletalMesh->GetImportedModel()->LODModels[0], *SourceMD, /*bCheckExactAttributes*/ true);
+
+		// Reload from DDC (without invalidating the DDC GUID) to verify serialization of VertexToVertexInstanceMap.
+		const TArray<int32> BuiltVertToInst = SkeletalMesh->GetImportedModel()->LODModels[0].VertexToVertexInstanceMap;
+		const TArray<int32> BuiltVertToImport = SkeletalMesh->GetImportedModel()->LODModels[0].MeshToImportVertexMap;
+		SkeletalMesh->ReleaseResources();
+		SkeletalMesh->ReleaseResourcesFence.Wait();
+		SkeletalMesh->Build();
+		FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+		TestEqual(TEXT("DDC round-trip: VertexToVertexInstanceMap preserved"),
+			SkeletalMesh->GetImportedModel()->LODModels[0].VertexToVertexInstanceMap, BuiltVertToInst);
+		TestEqual(TEXT("DDC round-trip: MeshToImportVertexMap preserved"),
+			SkeletalMesh->GetImportedModel()->LODModels[0].MeshToImportVertexMap, BuiltVertToImport);
+	}
+
+	// 2. Sparse FMeshDescription (deleted polygons/vertices/instances leaving holes in element IDs, plus MikkTSpace compaction).
+	{
+		USkeletalMesh* SkeletalMesh = DuplicateObject<USkeletalMesh>(SourceMesh, GetTransientPackage());
+		USkinnedAsset* SkinnedAssets[] = { SkeletalMesh };
+		FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+
+		FMeshDescription* SourceMD = SkeletalMesh->GetMeshDescription(0);
+		if (!TestNotNull(TEXT("Sparse: LOD 0 has a mesh description"), SourceMD))
+		{
+			return false;
+		}
+
+		// Delete a handful of early polygons (and their orphaned vertices/instances/edges) to create ID holes without compacting.
+		TArray<FPolygonID> PolygonsToDelete;
+		int32 PolyIdx = 0;
+		for (const FPolygonID PolyID : SourceMD->Polygons().GetElementIDs())
+		{
+			if (PolyIdx < 20 && (PolyIdx % 2) == 0)
+			{
+				PolygonsToDelete.Add(PolyID);
+			}
+			++PolyIdx;
+		}
+		SourceMD->DeletePolygons(PolygonsToDelete);
+
+		TestTrue(TEXT("Sparse: source mesh has holes (NeedsCompact)"), SourceMD->NeedsCompact());
+
+		USkeletalMesh::FCommitMeshDescriptionParams CommitParams;
+		CommitParams.bUpdateBuildVersion = true;
+		SkeletalMesh->CommitMeshDescription(0, CommitParams);
+
+		// Force normal/tangent recomputation so MikkTSpace compacts its working copy while maps stay anchored to the sparse source mesh.
+		SkeletalMesh->GetLODInfo(0)->BuildSettings.bRecomputeNormals = true;
+		SkeletalMesh->GetLODInfo(0)->BuildSettings.bRecomputeTangents = true;
+		RebuildAndWait(*SkeletalMesh);
+
+		VerifyLODModelVertexMaps(*this, TEXT("Sparse"), SkeletalMesh->GetImportedModel()->LODModels[0], *SourceMD, /*bCheckExactAttributes*/ true);
+	}
+
+	// 3. Chunked / split sections (forced via r.SkeletalMesh.MaxBonesPerSectionOverride).
+	{
+		IConsoleVariable* MaxBonesCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkeletalMesh.MaxBonesPerSectionOverride"));
+		if (!TestNotNull(TEXT("Chunked: MaxBonesPerSectionOverride CVar exists"), MaxBonesCVar))
+		{
+			return false;
+		}
+		const int32 PreviousMaxBones = MaxBonesCVar->GetInt();
+		ON_SCOPE_EXIT
+		{
+			MaxBonesCVar->Set(PreviousMaxBones);
+		};
+		MaxBonesCVar->Set(16);
+
+		USkeletalMesh* SkeletalMesh = DuplicateObject<USkeletalMesh>(SourceMesh, GetTransientPackage());
+		USkinnedAsset* SkinnedAssets[] = { SkeletalMesh };
+		FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+
+		FMeshDescription* SourceMD = SkeletalMesh->GetMeshDescription(0);
+		if (!TestNotNull(TEXT("Chunked: LOD 0 has a mesh description"), SourceMD))
+		{
+			return false;
+		}
+		USkeletalMesh::FCommitMeshDescriptionParams CommitParams;
+		CommitParams.bUpdateBuildVersion = true;
+		SkeletalMesh->CommitMeshDescription(0, CommitParams);
+
+		RebuildAndWait(*SkeletalMesh);
+
+		const FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[0];
+		bool bHasChunkedSection = false;
+		for (const FSkelMeshSection& Section : LODModel.Sections)
+		{
+			if (Section.ChunkedParentSectionIndex != INDEX_NONE)
+			{
+				bHasChunkedSection = true;
+				break;
+			}
+		}
+		TestTrue(TEXT("Chunked: at least one section was split into chunks"), bHasChunkedSection);
+		VerifyLODModelVertexMaps(*this, TEXT("Chunked"), LODModel, *SourceMD, /*bCheckExactAttributes*/ true);
+	}
+
+	// 4. In-place reduced LOD 0, generated LOD 1 (from LOD 0), and chained generated LOD 2 (from LOD 1).
+	{
+		USkeletalMesh* SkeletalMesh = DuplicateObject<USkeletalMesh>(SourceMesh, GetTransientPackage());
+		USkinnedAsset* SkinnedAssets[] = { SkeletalMesh };
+		FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+
+		FMeshDescription* SourceMD = SkeletalMesh->GetMeshDescription(0);
+		if (!TestNotNull(TEXT("Reduced: LOD 0 has a mesh description"), SourceMD))
+		{
+			return false;
+		}
+		USkeletalMesh::FCommitMeshDescriptionParams CommitParams;
+		CommitParams.bUpdateBuildVersion = true;
+		SkeletalMesh->CommitMeshDescription(0, CommitParams);
+
+		constexpr int32 NumReducedLODs = 3;
+		FLODUtilities::RegenerateLOD(SkeletalMesh, GetTargetPlatformManagerRef().GetRunningTargetPlatform(), NumReducedLODs, /*bRegenerateEvenIfImported*/ true, /*bGenerateBaseLOD*/ false);
+		FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+		if (!TestEqual(TEXT("Reduced: LOD count"), SkeletalMesh->GetLODNum(), NumReducedLODs))
+		{
+			return false;
+		}
+
+		constexpr float Percentages[NumReducedLODs] = { 0.8f, 0.4f, 0.5f };
+		constexpr int32 BaseLODs[NumReducedLODs] = { 0, 0, 1 };
+		for (int32 LODIndex = 0; LODIndex < NumReducedLODs; ++LODIndex)
+		{
+			FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(LODIndex);
+			LODInfo->ReductionSettings.TerminationCriterion = SMTC_NumOfTriangles;
+			LODInfo->ReductionSettings.NumOfTrianglesPercentage = Percentages[LODIndex];
+			LODInfo->ReductionSettings.BaseLOD = BaseLODs[LODIndex];
+		}
+
+		RebuildAndWait(*SkeletalMesh);
+
+		for (int32 LODIndex = 0; LODIndex < NumReducedLODs; ++LODIndex)
+		{
+			const FString Label = FString::Printf(TEXT("Reduced LOD %d"), LODIndex);
+			VerifyLODModelVertexMaps(*this, Label, SkeletalMesh->GetImportedModel()->LODModels[LODIndex], *SourceMD, /*bCheckExactAttributes*/ false);
+		}
+	}
+
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

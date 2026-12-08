@@ -161,6 +161,13 @@ enum class ESkeletalMeshBuildVersion
 	// Sort and properly normalize skin weights when storing them as 8 bits, instead of biasing the first influence
 	NormalizedEightBitSkinWeights		= 2,
 
+	// Deprecated dummy version (had DDC entries written before VertexToVertexInstanceMap was serialized)
+	DirectMeshDescriptionConversion_DEPRECATED = 3,
+
+	// Convert FMeshDescription directly to render data (and reduce directly on FMeshDescription) instead of going through FSkeletalMeshImportData,
+	// and serialize VertexToVertexInstanceMap in DDC
+	DirectMeshDescriptionConversion		= 4,
+
 	// -----< New versions should be added before this line >------
 	BuildVersionPlusOne,
 	Latest = BuildVersionPlusOne - 1
@@ -1049,6 +1056,7 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
+	ENGINE_API virtual int64 GetRequiredMemoryForCompile() const override;
 	ENGINE_API virtual TArray<USkinnedAsset*> GetSkinnedAssetDependencies() const override;
 	ENGINE_API virtual bool HasCompileDependencies() const override;
 	ENGINE_API virtual bool HasAnyDependenciesCompiling() const override;
@@ -2580,8 +2588,13 @@ private:
 	 *  Check if Quality and Platform MinLOD settings are valid 
 	 */
 	void CheckForValidMinLODs(FPerQualityLevelInt& QualityLocalMinLOD, FPerPlatformInt& LocalMinLOD, int32& OutMinAvailableLOD, TArray<TPair<int32, FName>>& OutInvalidMinLODs) const;
-		
+
 public:
+	/**
+	 *  Resize all morph targets' LOD arrays to match the current source model count (growing or shrinking as needed).
+	 */
+	ENGINE_API void EnsureMorphTargetsMatchSourceModelCount();
+	
 	/*
 	 * This function will enforce valid material index in the sections and the LODMaterialMap of all LOD.
 	 */
@@ -2901,6 +2914,15 @@ public:
 
 	/** Generate the derived data key for the given platform. USkinnedAsset interface. */
 	ENGINE_API virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform) override;
+
+	/**
+	 * Overload that pins the direct-conversion override CVar value captured at build start so async builds
+	 * cannot mismatch the DDC key and serialized payload if the CVar changes mid-build.
+	 */
+	ENGINE_API FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform, int32 DirectConversionOverride);
+
+	/** Returns the current value of r.SkeletalMesh.DirectConversionOverride for pinning across an async build. */
+	static ENGINE_API int32 GetDirectConversionOverride();
 
 	/** Generate the derived data key used to fetch derived data */
 	ENGINE_API FString GetDerivedDataKey();
@@ -3318,6 +3340,13 @@ public:
 	{
 		return BuildVersion;
 	}
+
+#if WITH_EDITORONLY_DATA
+	/** Returns true if this skeletal mesh should use the direct FMeshDescription-to-render-data conversion path,
+	 *  taking into account both the mesh's BuildVersion and the global override CVar (r.SkeletalMesh.DirectConversionOverride).
+	 */
+	ENGINE_API bool ShouldUseDirectConversion() const;
+#endif
 	
 private:
 	/** Internal build version of this skeletal mesh. Used to determine which parts of the build pipeline to apply

@@ -44,5 +44,12 @@ public:
 
 	virtual bool BuildSkeletalMesh(class FSkeletalMeshRenderData& OutRenderData, const struct FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) = 0;
 
+	/**
+	 * Builds the LOD models of every LOD of a skeletal mesh that builds its render mesh directly from its mesh descriptions,
+	 * along with the Nanite data of LOD 0. Unlike BuildSkeletalMesh, this is called once for the whole mesh.
+	 * @return false if the mesh could not be built.
+	 */
+	virtual bool BuildSkeletalMeshLODs(class FSkeletalMeshRenderData& OutRenderData, class USkeletalMesh* SkeletalMesh, const ITargetPlatform* TargetPlatform) = 0;
+
 	virtual void PostBuildSkeletalMesh(class FSkeletalMeshRenderData* SkeletalMeshRenderData, class USkinnedAsset* SkinnedAsset) { }
 };

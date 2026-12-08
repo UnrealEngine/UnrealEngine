@@ -146,6 +146,37 @@ static FAutoConsoleVariableRef CVarSkeletalMeshMinLodQualityLevel(
 	FConsoleVariableDelegate::CreateStatic(&USkeletalMesh::OnLodStrippingQualityLevelChanged),
 	ECVF_Scalability);
 
+#if WITH_EDITORONLY_DATA
+static TAutoConsoleVariable<int32> CVarSkeletalMeshDirectConversionOverride(
+	TEXT("r.SkeletalMesh.DirectConversionOverride"),
+	-1,
+	TEXT("Global override for whether skeletal meshes use direct FMeshDescription-to-render-data conversion.\n")
+	TEXT(" -1: Use each skeletal mesh's BuildVersion (default).\n")
+	TEXT("  0: Force the legacy conversion path for all skeletal meshes.\n")
+	TEXT("  1: Force the direct conversion path for all skeletal meshes.\n")
+	TEXT("When an override is active, a distinct suffix is appended to the DDC key so the default DDC entries are not polluted."),
+	ECVF_Default);
+
+int32 USkeletalMesh::GetDirectConversionOverride()
+{
+	return CVarSkeletalMeshDirectConversionOverride.GetValueOnAnyThread();
+}
+
+bool USkeletalMesh::ShouldUseDirectConversion() const
+{
+	const int32 Override = GetDirectConversionOverride();
+	if (Override == 0)
+	{
+		return false;
+	}
+	if (Override > 0)
+	{
+		return true;
+	}
+	return BuildVersion >= ESkeletalMeshBuildVersion::DirectMeshDescriptionConversion;
+}
+#endif
+
 #if WITH_EDITOR
 const FName USkeletalMesh::MorphNamesTag("MorphTargetNames");
 const FString USkeletalMesh::MorphNamesTagDelimiter(TEXT(";"));
@@ -930,6 +961,82 @@ void USkeletalMesh::CacheClothDependencies()
 			}
 		}
 	}
+}
+
+int64 USkeletalMesh::GetRequiredMemoryForCompile() const
+{
+	// Compute a rough upper-bound estimate of build memory from cached source model statistics
+	// (without unpacking mesh description bulk data). Applies to both direct and legacy build paths.
+	// Falls back to Memory.MemoryForSkeletalMeshAssetCompile when cached stats are unavailable.
+	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
+
+	const int32 NumSourceModels = GetNumSourceModels();
+	if (NumSourceModels == 0)
+	{
+		// No source models, so no render data will be generated. 
+		return 0;
+	}
+
+	int64 SumImportedVertices = 0;
+	int64 SumImportedTriangles = 0;
+	int64 LOD0Vertices = 0;
+	int64 LOD0Triangles = 0;
+	int32 NumGeneratedLODs = 0;
+	int64 NumMorphTargets = GetMorphTargets().Num();
+
+	for (int32 LODIndex = 0; LODIndex < NumSourceModels; ++LODIndex)
+	{
+		const FSkeletalMeshSourceModel& SourceModel = GetSourceModel(LODIndex);
+		const int64 VertCount = SourceModel.GetVertexCountFast();
+		const int64 TriCount = SourceModel.GetTriangleCountFast();
+
+		if (VertCount > 0 || TriCount > 0)
+		{
+			SumImportedVertices += VertCount;
+			SumImportedTriangles += TriCount;
+			if (LODIndex == 0)
+			{
+				LOD0Vertices = VertCount;
+				LOD0Triangles = TriCount;
+			}
+
+			// Avoid calling GetMorphTargetNames() when uninitialized (sentinel { NAME_None }) so we never unpack bulk data here.
+			if (!(SourceModel.CachedMorphTargetNames.Num() == 1 && SourceModel.CachedMorphTargetNames[0] == NAME_None))
+			{
+				NumMorphTargets = FMath::Max<int64>(NumMorphTargets, SourceModel.CachedMorphTargetNames.Num());
+			}
+		}
+		else if (LODIndex > 0)
+		{
+			++NumGeneratedLODs;
+		}
+	}
+
+	if (SumImportedVertices == 0 && SumImportedTriangles == 0)
+	{
+		return 1024ll * 1024ll * static_cast<int64>(CVarMemoryForSkeletalMeshAssetCompile.GetValueOnAnyThread());
+	}
+
+	// Empirically fitted upper bound across stratified Fortnite skeletal meshes (direct and legacy paths):
+	//   128 MiB base
+	// + 2 KiB / imported vertex + 1 KiB / imported triangle (mesh description, conversion, render buffers)
+	// + 128 B / (LOD0 vertex * morph target) + 2 MiB / morph target (morph deltas + normal rebuild)
+	// + 2.5 KiB / (LOD0 triangle * generated LOD) (parallel quadric reduction working sets)
+	constexpr int64 BaseOverheadBytes = 128ll * 1024ll * 1024ll;
+	constexpr int64 BytesPerImportedVertex = 2048ll;
+	constexpr int64 BytesPerImportedTriangle = 1024ll;
+	constexpr int64 BytesPerMorphVertex = 128ll;
+	constexpr int64 BytesPerMorphFixed = 2ll * 1024ll * 1024ll;
+	constexpr int64 BytesPerGeneratedLODTriangle = 2560ll;
+
+	const int64 EstimateBytes = BaseOverheadBytes
+		+ BytesPerImportedVertex * SumImportedVertices
+		+ BytesPerImportedTriangle * SumImportedTriangles
+		+ BytesPerMorphVertex * LOD0Vertices * NumMorphTargets
+		+ BytesPerMorphFixed * NumMorphTargets
+		+ BytesPerGeneratedLODTriangle * LOD0Triangles * NumGeneratedLODs;
+
+	return EstimateBytes;
 }
 
 bool USkeletalMesh::HasCompileDependencies() const
@@ -1865,6 +1972,20 @@ void USkeletalMesh::CheckForValidMinLODs(FPerQualityLevelInt& QualityLocalMinLOD
 	}
 }
 
+void USkeletalMesh::EnsureMorphTargetsMatchSourceModelCount()
+{
+	// Make sure that all morph targets are sized appropriately to receive data for all LODs.
+	const int32 LODCount = GetNumSourceModels();
+
+	for (UMorphTarget* MorphTarget : GetMorphTargets())
+	{
+		if (MorphTarget)
+		{
+			MorphTarget->AllocateLODs(LODCount);
+		}
+	}
+}
+
 EDataValidationResult USkeletalMesh::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult ValidationResult = Super::IsDataValid(Context);
@@ -2029,6 +2150,8 @@ void CachePlatform(USkeletalMesh* Mesh, const ITargetPlatform* TargetPlatform, F
 		Mesh->RecacheNaniteAssemblyReferences();
 	}
 
+	Mesh->EnsureMorphTargetsMatchSourceModelCount();
+	
 	FSkinnedAssetBuildContext Context;
 	Context.bIsSerializeSaving = bIsSerializeSaving;
 	PlatformRenderData->Cache(TargetPlatform, Mesh, &Context);
@@ -2497,7 +2620,7 @@ void USkeletalMesh::Build()
 		FQueuedThreadPool* SkeletalMeshThreadPool = FSkinnedAssetCompilingManager::Get().GetThreadPool();
 		EQueuedWorkPriority BasePriority = FSkinnedAssetCompilingManager::Get().GetBasePriority(this);
 		check(AsyncTask == nullptr);
-		int64 RequiredMemory = 1024 * 1024 * static_cast<int64>(CVarMemoryForSkeletalMeshAssetCompile.GetValueOnAnyThread());
+		const int64 RequiredMemory = GetRequiredMemoryForCompile();
 		AsyncTask = MakeUnique<FSkinnedAssetAsyncBuildTask>(this, MoveTemp(Context));
 		if (!HasAnyDependenciesCompiling())
 		{
@@ -2540,7 +2663,9 @@ void USkeletalMesh::BeginBuildInternal(FSkinnedAssetBuildContext& Context)
 	// Make sure the InlineReductionCacheDatas structure has enough room for all available LODs. Since the reduction can happen on multiple threads
 	// this has to happen before we trigger the mesh build.
 	GetImportedModel()->InlineReductionCacheDatas.SetNum(GetNumSourceModels());
-
+	
+	EnsureMorphTargetsMatchSourceModelCount();
+	
 	// Flush the resource release commands to the rendering thread to ensure that the build doesn't occur while a resource is still
 	// allocated, and potentially accessing the USkeletalMesh.
 	ReleaseResourcesFence.Wait();
@@ -2624,7 +2749,7 @@ FEvent* USkeletalMesh::LockPropertiesUntil()
 	EQueuedWorkPriority BasePriority = FSkinnedAssetCompilingManager::Get().GetBasePriority(this);
 	check(AsyncTask == nullptr);
 
-	int64 RequiredMemory = 1024ll * 1024ll * static_cast<int64>(CVarMemoryForSkeletalMeshAssetCompile.GetValueOnAnyThread());
+	const int64 RequiredMemory = GetRequiredMemoryForCompile();
 
 	AsyncTask = MakeUnique<FSkinnedAssetAsyncBuildTask>(this, MoveTemp(Context));
 	if (!HasAnyDependenciesCompiling())
@@ -4073,7 +4198,7 @@ void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 		}
 		
 		// If LODInfo is missing - create array of correct size.
-		while (GetLODNum() < GetImportedModel()->LODModels.Num())
+		while (GetNumSourceModels() < GetImportedModel()->LODModels.Num())
 		{
 			FSkeletalMeshLODInfo NewLODInfo;
 			NewLODInfo.LODHysteresis = 0.02f;
@@ -4260,6 +4385,8 @@ void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 		}
 
 		ValidateAllLodMaterialIndexes();
+
+		EnsureMorphTargetsMatchSourceModelCount();
 
 		RecacheNaniteAssemblyReferences(false);
 	}
@@ -6088,8 +6215,9 @@ void USkeletalMesh::UpdateMaterialUVChannelData(FMeshUVChannelInfo& UVChannelDat
 
 //Serialize the LODInfo and append the result to the KeySuffix to build the LODInfo part of the DDC KEY
 //Note: this serializer is only used to build the mesh DDC key, no versioning is required
-static void SerializeLODInfoForDDC(USkeletalMesh* SkeletalMesh, FString& KeySuffix)
+static void SerializeLODInfoForDDC(USkeletalMesh* SkeletalMesh, const ITargetPlatform* TargetPlatform, bool bUseDirectConversion, FString& KeySuffix)
 {
+	const bool bIsRunningPlatform = (TargetPlatform == nullptr || TargetPlatform->IsRunningPlatform());
 	for (int32 LODIndex = 0; LODIndex < SkeletalMesh->GetLODNum(); ++LODIndex)
 	{
 		FSkeletalMeshLODInfo& LODInfo = *SkeletalMesh->GetLODInfo(LODIndex);
@@ -6103,8 +6231,12 @@ static void SerializeLODInfoForDDC(USkeletalMesh* SkeletalMesh, FString& KeySuff
 			}
 		}
 		const FSkeletalMeshLODGroupSettings* SkeletalMeshLODGroupSettings = bValidLODSettings ? &SkeletalMesh->GetLODSettings()->GetSettingsForLODLevel(LODIndex) : nullptr;
-		LODInfo.BuildGUID = LODInfo.ComputeDeriveDataCacheKey(SkeletalMeshLODGroupSettings);
-		KeySuffix += LODInfo.BuildGUID.ToString(EGuidFormats::Digits);
+		const FGuid BuildGUID = LODInfo.ComputeDeriveDataCacheKey(SkeletalMeshLODGroupSettings, bUseDirectConversion, bUseDirectConversion ? TargetPlatform : nullptr);
+		if (bIsRunningPlatform)
+		{
+			LODInfo.BuildGUID = BuildGUID;
+		}
+		KeySuffix += BuildGUID.ToString(EGuidFormats::Digits);
 
 		KeySuffix += SkeletalMesh->HasHalfEdgeBuffer(LODIndex) ? "1" : "0";
 	}
@@ -6115,6 +6247,14 @@ extern int32 GSkeletalMeshKeepMobileMinLODSettingOnDesktop;
 
 FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform)
 {
+	return BuildDerivedDataKey(TargetPlatform, GetDirectConversionOverride());
+}
+
+FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform, int32 DirectConversionOverride)
+{
+	const bool bUseDirectConversion = (DirectConversionOverride == 0)
+		? false
+		: ((DirectConversionOverride > 0) ? true : (BuildVersion >= ESkeletalMeshBuildVersion::DirectMeshDescriptionConversion));
 	TArray<uint8> TempBytes;
 	TempBytes.Reserve(64);
 
@@ -6137,7 +6277,7 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 	KeySuffix += FString::FromInt(MaxGPUSkinBones);
 
 	TmpPartialKeySuffix = TEXT("");
-	SerializeLODInfoForDDC(this, TmpPartialKeySuffix);
+	SerializeLODInfoForDDC(this, TargetPlatform, bUseDirectConversion, TmpPartialKeySuffix);
 	KeySuffix += TmpPartialKeySuffix;
 	KeySuffix += GetHasVertexColors() ? "1" : "0";
 	KeySuffix += GetVertexColorGuid().ToString(EGuidFormats::Digits);
@@ -6276,6 +6416,17 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 	// b) we can remove it once we get arm64 to be consistent.
 	KeySuffix.Append(TEXT("_arm64"));
 #endif
+
+	// When the global direct-conversion override CVar is active, alter the DDC key so overridden builds
+	// do not collide with or pollute the normal per-asset DDC entries.
+	if (DirectConversionOverride == 0)
+	{
+		KeySuffix += TEXT("_DCOVR0");
+	}
+	else if (DirectConversionOverride > 0)
+	{
+		KeySuffix += TEXT("_DCOVR1");
+	}
 
 	static UE::DerivedData::FCacheBucket LegacyBucket(TEXTVIEW("LegacySKELETALMESH"), TEXTVIEW("SkeletalMesh"));
 	return UE::DerivedData::BuildLegacyCacheKeyString(
@@ -7141,7 +7292,7 @@ TArray<FSkeletalMeshLODInfo>& USkeletalMesh::GetLODInfoArray()
 {
 	thread_local TArray<FSkeletalMeshLODInfo> LODInfoArray;
 
-	LODInfoArray.SetNumUninitialized(GetNumSourceModels());
+	LODInfoArray.Reset(GetNumSourceModels());
 	for (const FSkeletalMeshSourceModel& SourceModel: GetAllSourceModels())
 	{
 		LODInfoArray.Add(SourceModel);

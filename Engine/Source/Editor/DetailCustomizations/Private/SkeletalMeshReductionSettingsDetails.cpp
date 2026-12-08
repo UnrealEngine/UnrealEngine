@@ -202,7 +202,8 @@ void FSkeletalMeshReductionSettingsDetails::CustomizeChildren(TSharedRef<IProper
 			GET_MEMBER_NAME_CHECKED(FSkeletalMeshOptimizationSettings, bMergeCoincidentVertBones),
 			GET_MEMBER_NAME_CHECKED(FSkeletalMeshOptimizationSettings, VolumeImportance),
 			GET_MEMBER_NAME_CHECKED(FSkeletalMeshOptimizationSettings, bLockColorBounaries),
-			GET_MEMBER_NAME_CHECKED(FSkeletalMeshOptimizationSettings, bImproveTrianglesForCloth)
+			GET_MEMBER_NAME_CHECKED(FSkeletalMeshOptimizationSettings, bImproveTrianglesForCloth),
+			GET_MEMBER_NAME_CHECKED(FSkeletalMeshOptimizationSettings, bInterpolateSkinWeights)
 		};
 
 		uint32 NumChildren = 0;
@@ -355,6 +356,19 @@ void FSkeletalMeshReductionSettingsDetails::CustomizeChildren(TSharedRef<IProper
 					};
 					// Hide property if using triangle percentage
 					SettingsRow.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FSkeletalMeshReductionSettingsDetails::ShowIfCurrentCriterionIs, VizList)));
+				}
+				else if (Iter.Key() == GET_MEMBER_NAME_CHECKED(FSkeletalMeshOptimizationSettings, bInterpolateSkinWeights))
+				{
+					// Only meshes that build their render mesh directly from the mesh description use this setting.
+					// When editing a USkeletalMeshLODSettings asset (no outer SkeletalMesh), keep it enabled so it can be configured for direct-conversion meshes.
+					if (SkeletalMesh)
+					{
+						SettingsRow.IsEnabled(TAttribute<bool>::CreateLambda([WeakSkeletalMesh = MakeWeakObjectPtr(SkeletalMesh)]()
+						{
+							const USkeletalMesh* PinnedSkeletalMesh = WeakSkeletalMesh.Get();
+							return PinnedSkeletalMesh && PinnedSkeletalMesh->ShouldUseDirectConversion();
+						}));
+					}
 				}
 			}
 		}

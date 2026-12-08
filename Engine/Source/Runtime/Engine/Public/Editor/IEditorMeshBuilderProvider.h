@@ -25,6 +25,7 @@ ENUM_CLASS_FLAGS(EMeshBuilderDDCKeyFlags);
 
 class ITargetPlatform;
 class UObject;
+class USkeletalMesh;
 class USkinnedAsset;
 class FStaticMeshRenderData;
 struct FStaticMeshBuildParameters;
@@ -60,6 +61,9 @@ public:
 
 	/** IMeshBuilderModule::BuildSkeletalMesh(OutRenderData, SkeletalMeshBuildParameters). */
 	virtual bool BuildSkeletalMesh(const ITargetPlatform* TargetPlatform, FSkeletalMeshRenderData& OutRenderData, const FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) = 0;
+
+	/** IMeshBuilderModule::BuildSkeletalMeshLODs(OutRenderData, SkeletalMesh, TargetPlatform). */
+	virtual bool BuildSkeletalMeshLODs(const ITargetPlatform* TargetPlatform, FSkeletalMeshRenderData& OutRenderData, USkeletalMesh* SkeletalMesh) = 0;
 
 	/** IMeshBuilderModule::PostBuildSkeletalMesh(SkeletalMeshRenderData, SkinnedAsset). */
 	virtual void PostBuildSkeletalMesh(const ITargetPlatform* TargetPlatform, FSkeletalMeshRenderData* SkeletalMeshRenderData, USkinnedAsset* SkinnedAsset) = 0;

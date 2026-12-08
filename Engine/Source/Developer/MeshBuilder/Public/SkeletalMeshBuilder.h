@@ -14,6 +14,7 @@ class FStaticMeshRenderData;
 class FStaticMeshLODGroup;
 class USkeletalMesh;
 class FSkeletalMeshRenderData;
+class ITargetPlatform;
 
 class FSkeletalMeshBuilder : public FMeshBuilder
 {
@@ -40,6 +41,14 @@ public:
 	}
 	
 	UE_API virtual bool Build(FSkeletalMeshRenderData& OutRenderData, const struct FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) override;
+
+	/**
+	 * Builds the LOD models of every LOD of a mesh that builds its render mesh directly from its mesh descriptions, along with the
+	 * Nanite data of LOD 0. LODs that are reduced, whether in place or from another LOD, are reduced as mesh descriptions.
+	 * LODs that do not depend on each other are built in parallel.
+	 * @return false if Nanite or any of the LODs could not be built. A LOD that could not be built keeps its previous LOD model.
+	 */
+	UE_API bool BuildLODs(FSkeletalMeshRenderData& OutRenderData, USkeletalMesh* SkeletalMesh, const ITargetPlatform* TargetPlatform);
 
 	virtual ~FSkeletalMeshBuilder() = default;
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IMeshBuilderModule.h"
+#include "CoreGlobals.h"
 #include "Modules/ModuleManager.h"
 
 #include "Editor/IEditorMeshBuilderProvider.h"
@@ -42,6 +43,13 @@ public:
 		return Get(TargetPlatform).BuildSkeletalMesh(OutRenderData, SkeletalMeshBuildParameters);
 	}
 
+	virtual bool BuildSkeletalMeshLODs(const ITargetPlatform* TargetPlatform, FSkeletalMeshRenderData& OutRenderData, USkeletalMesh* SkeletalMesh) override
+	{
+		// The builder needs the platform itself, where a null platform here means the running platform.
+		const ITargetPlatform* BuildPlatform = TargetPlatform ? TargetPlatform : GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+		return Get(TargetPlatform).BuildSkeletalMeshLODs(OutRenderData, SkeletalMesh, BuildPlatform);
+	}
+
 	virtual void PostBuildSkeletalMesh(const ITargetPlatform* TargetPlatform, FSkeletalMeshRenderData* SkeletalMeshRenderData, USkinnedAsset* SkinnedAsset) override
 	{
 		Get(TargetPlatform).PostBuildSkeletalMesh(SkeletalMeshRenderData, SkinnedAsset);
@@ -67,6 +75,12 @@ public:
 	virtual void StartupModule() override
 	{
 		SetEditorMeshBuilderProvider(&GEditorMeshBuilderProviderImpl);
+
+		// Suppress warnings from LogSkeletalMeshBuilder on build machines (default remains Log elsewhere).
+		if (GIsBuildMachine)
+		{
+			UE_SET_LOG_VERBOSITY(LogSkeletalMeshBuilder, Error);
+		}
 	}
 
 	virtual void ShutdownModule() override
@@ -83,6 +97,8 @@ public:
 		FStaticMeshSectionArray& Sections) override;
 
 	virtual bool BuildSkeletalMesh(FSkeletalMeshRenderData& OutRenderData, const FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) override;
+
+	virtual bool BuildSkeletalMeshLODs(FSkeletalMeshRenderData& OutRenderData, USkeletalMesh* SkeletalMesh, const ITargetPlatform* TargetPlatform) override;
 
 private:
 
@@ -126,4 +142,9 @@ bool FMeshBuilderModule::BuildSkeletalMesh(FSkeletalMeshRenderData& OutRenderDat
 {
 	//Call the skeletal mesh builder
 	return FSkeletalMeshBuilder().Build(OutRenderData, SkeletalMeshBuildParameters);
+}
+
+bool FMeshBuilderModule::BuildSkeletalMeshLODs(FSkeletalMeshRenderData& OutRenderData, USkeletalMesh* SkeletalMesh, const ITargetPlatform* TargetPlatform)
+{
+	return FSkeletalMeshBuilder().BuildLODs(OutRenderData, SkeletalMesh, TargetPlatform);
 }

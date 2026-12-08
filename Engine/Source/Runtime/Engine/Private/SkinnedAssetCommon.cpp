@@ -82,10 +82,14 @@ FArchive& operator<<(FArchive& Ar, FMorphTargetImportedSourceFileInfo& MorphTarg
 
 #if WITH_EDITORONLY_DATA
 
-static void SerializeReductionSettingsForDDC(FArchive& Ar, FSkeletalMeshOptimizationSettings& ReductionSettings)
+static void SerializeReductionSettingsForDDC(FArchive& Ar, FSkeletalMeshOptimizationSettings& ReductionSettings, bool bIncludeDirectConversionSettings)
 {
 	check(Ar.IsSaving());
 	// Note: this serializer is only used to build the mesh DDC key, no versioning is required
+	if (bIncludeDirectConversionSettings)
+	{
+		FArchive_Serialize_BitfieldBool(Ar, ReductionSettings.bInterpolateSkinWeights);
+	}
 	FArchive_Serialize_BitfieldBool(Ar, ReductionSettings.bRemapMorphTargets);
 	FArchive_Serialize_BitfieldBool(Ar, ReductionSettings.bRecalcNormals);
 	FArchive_Serialize_BitfieldBool(Ar, ReductionSettings.bEnforceBoneBoundaries);
@@ -143,7 +147,10 @@ static void SerializeBuildSettingsForDDC(FArchive& Ar, FSkeletalMeshBuildSetting
 	Ar << BuildSettings.BoneInfluenceLimit;
 }
 
-FGuid FSkeletalMeshLODInfo::ComputeDeriveDataCacheKey(const FSkeletalMeshLODGroupSettings* SkeletalMeshLODGroupSettings)
+FGuid FSkeletalMeshLODInfo::ComputeDeriveDataCacheKey(
+	const FSkeletalMeshLODGroupSettings* SkeletalMeshLODGroupSettings,
+	bool bIncludeDirectConversionSettings,
+	const ITargetPlatform* TargetPlatform)
 {
 	// Serialize the LOD info members, the BuildSettings and the ReductionSettings into a temporary array.
 	TArray<uint8> TempBytes;
@@ -183,12 +190,15 @@ FGuid FSkeletalMeshLODInfo::ComputeDeriveDataCacheKey(const FSkeletalMeshLODGrou
 	}
 
 	SerializeBuildSettingsForDDC(Ar, BuildSettings);
-	SerializeReductionSettingsForDDC(Ar, RealReductionSettings);
+	SerializeReductionSettingsForDDC(Ar, RealReductionSettings, bIncludeDirectConversionSettings);
 
 	int32 NumRenderableAttributes = 0;
 	for (const FSkeletalMeshVertexAttributeInfo& VertexAttributeInfo: VertexAttributes)
 	{
-		if (VertexAttributeInfo.IsEnabledForRender())
+		const bool bEnabledForRender = (bIncludeDirectConversionSettings && TargetPlatform != nullptr)
+			? VertexAttributeInfo.EnabledForRender.GetValueForPlatform(*TargetPlatform->IniPlatformName())
+			: VertexAttributeInfo.IsEnabledForRender();
+		if (bEnabledForRender)
 		{
 			FString AttributeName(VertexAttributeInfo.Name.ToString());
 			Ar << AttributeName;

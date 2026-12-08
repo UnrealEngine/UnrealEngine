@@ -9,8 +9,10 @@
 #include "GroomBindingCompiler.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Text/STextBlock.h"
-#include "PropertyCustomizationHelpers.h" 
+#include "PropertyCustomizationHelpers.h"
 #include "IDetailChildrenBuilder.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 
 #define LOCTEXT_NAMESPACE "GroomBindingDetails"
 
@@ -35,11 +37,17 @@ static TArray<FName> GetSkelMeshAttributes(USkeletalMesh* SkeletalMesh)
 	TArray<FName> Out;
 	if (SkeletalMesh)
 	{
+		const ITargetPlatform* RunningPlatform = SkeletalMesh->ShouldUseDirectConversion()
+			? GetTargetPlatformManagerRef().GetRunningTargetPlatform()
+			: nullptr;
 		if (FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(0/*LODIndex*/))
 		{
 			for (const FSkeletalMeshVertexAttributeInfo& Attribute : LODInfo->VertexAttributes)
 			{
-				if (Attribute.IsEnabledForRender())
+				const bool bEnabledForRender = RunningPlatform
+					? Attribute.EnabledForRender.GetValueForPlatform(*RunningPlatform->IniPlatformName())
+					: Attribute.IsEnabledForRender();
+				if (bEnabledForRender)
 				{
 					Out.Add(Attribute.Name);
 				}

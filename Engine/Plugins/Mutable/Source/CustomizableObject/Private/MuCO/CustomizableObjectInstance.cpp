@@ -33,6 +33,9 @@
 #include "MuCO/CustomizableObjectTexture2D.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectInstanceUsage.h"
+#if WITH_EDITOR
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#endif
 #include "MuCO/CustomizableObjectInstanceAssetUserData.h"
 #include "MuCO/CustomizableObjectExternalAssetCollector.h"
 #include "MuCO/CustomizableObjectUserDataAssetCollector.h"
@@ -5379,6 +5382,13 @@ void UCustomizableInstancePrivate::RegenerateImportedModels(const TSharedRef<FUp
 					ReductionSettings.MaxNumOfVertsPercentage = MAX_uint32;
 					ReductionSettings.TerminationCriterion = SMTC_NumOfTriangles;
 					MeshLODInfo->bHasBeenSimplified = false;
+
+					const USkeletalMeshLODSettings* LODSettings = SkeletalMesh->GetLODSettings();
+					const bool bValidLODSettings = LODSettings && LODSettings->GetNumberOfSettings() > LODIndex;
+					const FSkeletalMeshLODGroupSettings* SkeletalMeshLODGroupSettings = bValidLODSettings ? &LODSettings->GetSettingsForLODLevel(LODIndex) : nullptr;
+					const bool bUseDirectConversion = SkeletalMesh->ShouldUseDirectConversion();
+					const ITargetPlatform* RunningTargetPlatform = bUseDirectConversion ? GetTargetPlatformManagerRef().GetRunningTargetPlatform() : nullptr;
+					MeshLODInfo->BuildGUID = MeshLODInfo->ComputeDeriveDataCacheKey(SkeletalMeshLODGroupSettings, bUseDirectConversion, RunningTargetPlatform);
 
 					const FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
 					LODModel.BuildStringID = LODModel.GetLODModelDeriveDataKey();

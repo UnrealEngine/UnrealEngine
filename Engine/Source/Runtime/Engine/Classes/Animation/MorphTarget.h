@@ -208,7 +208,6 @@ struct FMorphTargetLODModel
 */
 struct FFinishBuildMorphTargetData
 {
-public:
 	virtual ~FFinishBuildMorphTargetData() = default;
 	
 	/** Load morph target data */
@@ -220,7 +219,7 @@ public:
 protected:
 	bool bApplyMorphTargetsData = false;
 	TMap<FName, TArray<FMorphTargetLODModel>> MorphLODModelsPerTargetName;
-	};
+};
 #endif
 
 UCLASS(hidecategories=Object, MinimalAPI)
@@ -304,6 +303,9 @@ public:
 	virtual bool UsesBuiltinMorphTargetCompression() const { return true; }
 
 #if WITH_EDITOR
+	/** Resize the morph target LOD array to InNumLODs (growing or shrinking as needed) for future calls to PopulateDeltas. */
+	ENGINE_API virtual void AllocateLODs(int32 InNumLODs);
+	
 	/** Populates the given morph target LOD model with the provided deltas */
 	ENGINE_API virtual void PopulateDeltas(const TArray<FMorphTargetDelta>& Deltas, const int32 LODIndex, const TArray<struct FSkelMeshSection>& Sections, const bool bCompareNormal = false, const bool bGeneratedByReductionSetting = false, const float PositionThreshold = UE_THRESH_POINTS_ARE_NEAR);
 	/** Remove empty LODModels */

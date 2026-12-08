@@ -1125,6 +1125,7 @@ void FSkeletalMeshLODModel::GetResourceSizeEx(FResourceSizeEx& CumulativeResourc
 
 	CumulativeResourceSize.AddUnknownMemoryBytes(RawPointIndices2.GetAllocatedSize());
 	CumulativeResourceSize.AddUnknownMemoryBytes(MeshToImportVertexMap.GetAllocatedSize());
+	CumulativeResourceSize.AddUnknownMemoryBytes(VertexToVertexInstanceMap.GetAllocatedSize());
 }
 
 bool FSkeletalMeshLODModel::HasClothData() const

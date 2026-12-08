@@ -748,7 +748,13 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 
 	for (const FSkeletalMeshVertexAttributeInfo& VertexAttributeInfo: InVertexAttributeInfos)
 	{
-		if (!VertexAttributeInfo.IsEnabledForRender())
+		// Respect per-platform EnabledForRender overrides on direct-conversion builds (matching BuildSkeletalMesh
+		// and ComputeDeriveDataCacheKey). Callers that disable an attribute for a target platform intentionally
+		// omit its render buffer on that platform.
+		const bool bEnabledForRender = InBuildSettings.TargetPlatform
+			? VertexAttributeInfo.EnabledForRender.GetValueForPlatform(*InBuildSettings.TargetPlatform->IniPlatformName())
+			: VertexAttributeInfo.IsEnabledForRender();
+		if (!bEnabledForRender)
 		{
 			continue;
 		}

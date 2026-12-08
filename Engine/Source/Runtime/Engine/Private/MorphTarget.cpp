@@ -479,6 +479,19 @@ void UMorphTarget::SetGeneratedByEngine(int32 LODIndex, bool bInGeneratedByEngin
 
 #if WITH_EDITOR
 
+void UMorphTarget::AllocateLODs(int32 InNumLODs)
+{
+	// create the LOD entry if it doesn't already exist
+	if (InNumLODs > MorphLODModels.Num())
+	{
+		MorphLODModels.AddDefaulted(InNumLODs - MorphLODModels.Num());
+	}
+	else if (InNumLODs < MorphLODModels.Num())
+	{
+		MorphLODModels.SetNum(InNumLODs);
+	}
+}
+
 void UMorphTarget::PopulateDeltas(
 	const TArray<FMorphTargetDelta>& Deltas,
 	const int32 LODIndex,

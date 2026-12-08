@@ -92,7 +92,8 @@ struct FSectionLocalizer
 class FSkeletalMeshReductionSettingsLayout : public IDetailCustomNodeBuilder, public TSharedFromThis<FSkeletalMeshReductionSettingsLayout>
 {
 public:
-	FSkeletalMeshReductionSettingsLayout(FSkeletalMeshOptimizationSettings& InReductionettings, bool InbIsLODModelbuildDataAvailable, int32 InLODIndex, FIsLODSettingsEnabledDelegate InIsLODSettingsEnabledDelegate, FModifyMeshLODSettingsDelegate InModifyMeshLODSettingsDelegate);
+	/** @param InUsesDirectConversion Whether the render mesh is built directly from the mesh description, which the settings specific to that path are enabled by. */
+	FSkeletalMeshReductionSettingsLayout(FSkeletalMeshOptimizationSettings& InReductionettings, bool InbIsLODModelbuildDataAvailable, int32 InLODIndex, FIsLODSettingsEnabledDelegate InIsLODSettingsEnabledDelegate, FModifyMeshLODSettingsDelegate InModifyMeshLODSettingsDelegate, TAttribute<bool> InUsesDirectConversion);
 	virtual ~FSkeletalMeshReductionSettingsLayout() = default;
 
 	enum EImportanceType
@@ -196,6 +197,9 @@ private:
 	ECheckBoxState GetImproveTrianglesForCloth() const;
 	void SetImproveTrianglesForCloth(ECheckBoxState NewState);
 
+	ECheckBoxState GetInterpolateSkinWeights() const;
+	void SetInterpolateSkinWeights(ECheckBoxState NewState);
+
 	ECheckBoxState GetEnforceBoneBoundaries() const;
 	void SetEnforceBoneBoundaries(ECheckBoxState NewState);
 
@@ -233,6 +237,7 @@ private:
 	int32 LODIndex;
 	FIsLODSettingsEnabledDelegate IsLODSettingsEnabledDelegate;
 	FModifyMeshLODSettingsDelegate ModifyMeshLODSettingsDelegate;
+	TAttribute<bool> UsesDirectConversion;
 
 	UEnum* EnumReductionMethod;
 	UEnum* EnumImportance;

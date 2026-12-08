@@ -13,6 +13,7 @@
 #include "Rendering/RayTracingGeometryManager.h"
 #include "Algo/Unique.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshOperations.h"
 
 #if WITH_EDITORONLY_DATA
 #include "DerivedDataCache.h"
@@ -310,7 +311,8 @@ static TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
 		// for generated LODs. The goal is to read bone indices from a build input, since this runs
 		// before the LOD models are rebuilt. Returns INDEX_NONE if there is no such LOD. Requiring a
 		// strictly lower base LOD keeps the walk terminating.
-		auto ResolveSourceLODIndex = [SkelMesh](int32 LODIndex) -> int32
+		const bool bDirectConversion = SkelMesh && SkelMesh->ShouldUseDirectConversion();
+		auto ResolveSourceLODIndex = [SkelMesh, bDirectConversion](int32 LODIndex) -> int32
 		{
 			if (!SkelMesh)
 			{
@@ -321,12 +323,15 @@ static TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
 			while (!SkelMesh->HasMeshDescription(SourceLODIndex))
 			{
 				const FSkeletalMeshLODInfo* LODInfo = SkelMesh->GetLODInfo(SourceLODIndex);
-				if (!LODInfo || !LODInfo->bHasBeenSimplified)
+				// Under direct conversion, a newly generated LOD can have no mesh description and bHasBeenSimplified == false yet;
+				// still follow its BaseLOD (defaulting to 0) so its input bones and reparent targets are collected before Nanite builds.
+				if (!LODInfo || (!bDirectConversion && !LODInfo->bHasBeenSimplified))
 				{
 					return INDEX_NONE;
 				}
 
-				const int32 BaseLODIndex = LODInfo->ReductionSettings.BaseLOD;
+				const int32 RequestedBaseLOD = LODInfo->ReductionSettings.BaseLOD;
+				const int32 BaseLODIndex = (RequestedBaseLOD > 0 && RequestedBaseLOD < SourceLODIndex && SkelMesh->IsValidLODIndex(RequestedBaseLOD)) ? RequestedBaseLOD : 0;
 				if (BaseLODIndex >= SourceLODIndex || !SkelMesh->IsValidLODIndex(BaseLODIndex))
 				{
 					return INDEX_NONE;
@@ -338,13 +343,25 @@ static TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
 			return SourceLODIndex;
 		};
 
-		// Collect the bones a mesh description's vertices reference, across all of its skin weight
-		// profiles.
-		auto GatherMeshDescriptionBones = [](const FMeshDescription& MeshDescription) -> TArray<FBoneIndexType>
+		// Collect the bone indices a mesh description's vertices reference, across all of its skin weight profiles.
+		// Direct conversion maps mesh-description bone IDs to reference-skeleton indices by bone name, whereas the
+		// legacy import-data path keeps the raw mesh-description bone indices as-is.
+		auto GatherMeshDescriptionBones = [&Owner, bDirectConversion](const FMeshDescription& MeshDescription) -> TArray<FBoneIndexType>
 		{
 			TArray<FBoneIndexType> Bones;
 
 			const FSkeletalMeshConstAttributes MeshAttributes(MeshDescription);
+			const FReferenceSkeleton& RefSkeleton = Owner->GetRefSkeleton();
+
+			TArray<int32> MeshBoneToRefSkelBone;
+			const bool bMapBonesByName = bDirectConversion && MeshAttributes.HasBones() && MeshAttributes.GetBoneNames().IsValid() && MeshAttributes.GetNumBones() > 0;
+			if (bMapBonesByName)
+			{
+				FSkeletalMeshOperations::ComputeBoneMapping(
+					MeshDescription,
+					RefSkeleton.GetRawRefBoneNames(),
+					MeshBoneToRefSkelBone);
+			}
 
 			// Iterate all skin weight profiles, not just the default. Alternate skin weight
 			// profiles can reference additional bones that the base weights don't, and those
@@ -368,7 +385,13 @@ static TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
 					{
 						if (BoneWeights[InfluenceIndex].GetWeight() > 0.0f)
 						{
-							const int32 BoneIndex = BoneWeights[InfluenceIndex].GetBoneIndex();
+							int32 BoneIndex = BoneWeights[InfluenceIndex].GetBoneIndex();
+							if (bMapBonesByName)
+							{
+								BoneIndex = (MeshBoneToRefSkelBone.IsValidIndex(BoneIndex) && MeshBoneToRefSkelBone[BoneIndex] != INDEX_NONE)
+									? MeshBoneToRefSkelBone[BoneIndex]
+									: 0;
+							}
 							if (BoneIndex != INDEX_NONE)
 							{
 								Bones.AddUnique((FBoneIndexType)BoneIndex);
@@ -473,6 +496,8 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 	Nanite::FResources& NaniteResources = *NaniteResourcesPtr.Get();
 	
 	ESkeletalMeshBuildVersion SkelMeshBuildVersion = ESkeletalMeshBuildVersion::Initial;
+	int32 DirectConversionOverride = -1;
+	bool bUseDirectConversion = false;
 
 	if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Owner))
 	{
@@ -482,14 +507,27 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			extern void ShowNaniteAssembliesDisabledWarningNotification();
 			ShowNaniteAssembliesDisabledWarningNotification();
 		}
-		
+
 		SkelMeshBuildVersion = SkelMesh->GetBuildVersion();
+		DirectConversionOverride = USkeletalMesh::GetDirectConversionOverride();
+		bUseDirectConversion = (DirectConversionOverride == 0)
+			? false
+			: ((DirectConversionOverride > 0) ? true : (SkelMeshBuildVersion >= ESkeletalMeshBuildVersion::DirectMeshDescriptionConversion));
 	}
-	
+
+	auto BuildDDCKey = [Owner, TargetPlatform, DirectConversionOverride]() -> FString
+	{
+		if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Owner))
+		{
+			return SkelMesh->BuildDerivedDataKey(TargetPlatform, DirectConversionOverride);
+		}
+		return Owner->BuildDerivedDataKey(TargetPlatform);
+	};
+
 	FSkeletalMeshBuildVersionDDCSerializationScope BuildScope(SkelMeshBuildVersion);
 
 	{
-		auto SerializeLODModelDDCData = [](FSkeletalMeshLODModel* LODModel, FArchive& Ar, ESkeletalMeshBuildVersion BuildVersion)
+		auto SerializeLODModelDDCData = [](FSkeletalMeshLODModel* LODModel, FArchive& Ar, ESkeletalMeshBuildVersion BuildVersion, bool bDirectConversion)
 			{
 				//Make sure we add everything FSkeletalMeshLODModel got modified by the skeletal mesh builder
 				Ar << LODModel->Sections;
@@ -502,10 +540,15 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 				Ar << LODModel->MaxImportVertex;
 				TArray<uint32>& RawPointIndices = LODModel->GetRawPointIndices();
 				Ar << RawPointIndices;
-		
+
 				if (BuildVersion >= ESkeletalMeshBuildVersion::PolygonWireframe)
 				{
 					Ar << LODModel->WireframeIndexBuffer;
+				}
+
+				if (bDirectConversion)
+				{
+					Ar << LODModel->VertexToVertexInstanceMap;
 				}
 			};
 		
@@ -519,9 +562,9 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 		const bool bAllowDDCFetch = Owner->IsInitialBuildDone();
 		if (bAllowDDCFetch)
 		{
-			DerivedDataKey = Owner->BuildDerivedDataKey(TargetPlatform);
+			DerivedDataKey = BuildDDCKey();
 		}
-		
+
 		// If we have an initial build, the ddc key will be computed only after the build. Some structure are missing until we first build the asset to get the drived data key
 		
 		TArray64<uint8> DerivedData;
@@ -552,7 +595,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 			{
 				FSkeletalMeshLODModel* LODModel = &(SkelMeshModel->LODModels[LODIndex]);
-				SerializeLODModelDDCData(LODModel, Ar, SkelMeshBuildVersion);
+				SerializeLODModelDDCData(LODModel, Ar, SkelMeshBuildVersion, bUseDirectConversion);
 				LODModel->SyncronizeUserSectionsDataArray();
 			}
 
@@ -584,9 +627,45 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 
 			UnifiedBoneMap = FSkelMeshBoneMap(BuildUnifiedBoneMap(Owner));
 
+			// Meshes that convert their mesh descriptions directly build the LOD models of every LOD up front, so that LODs
+			// that do not depend on each other can be built in parallel.
+			USkeletalMesh* DirectConversionSkelMesh = bUseDirectConversion ? Cast<USkeletalMesh>(Owner) : nullptr;
+			bool bDirectBuildSucceeded = true;
+
+			if (DirectConversionSkelMesh && !GetEditorMeshBuilderProvider()->BuildSkeletalMeshLODs(TargetPlatform, *this, DirectConversionSkelMesh))
+			{
+				UE_LOGF(LogSkeletalMesh, Error, "Failed to build the LOD models of skeletal mesh %ls.", *Owner->GetPathName());
+				bDirectBuildSucceeded = false;
+			}
+
+			// If direct conversion is active with OptimizeForInstancing, append any bones introduced by direct LOD reduction
+			// (without re-sorting existing entries, so unified bone indices already encoded into Nanite during BuildSkeletalMeshLODs remain valid).
+			if (DirectConversionSkelMesh && !UnifiedBoneMap.IsEmpty())
+			{
+				TArray<FBoneIndexType> MergedUnifiedBones(UnifiedBoneMap.GetData(), UnifiedBoneMap.Num());
+				const int32 InitialCount = MergedUnifiedBones.Num();
+				for (const FSkeletalMeshLODModel& LODModel : SkelMeshModel->LODModels)
+				{
+					for (const FSkelMeshSection& Section : LODModel.Sections)
+					{
+						for (const FBoneIndexType BoneIndex : Section.BoneMap)
+						{
+							MergedUnifiedBones.AddUnique(BoneIndex);
+						}
+					}
+				}
+				if (MergedUnifiedBones.Num() != InitialCount)
+				{
+					UnifiedBoneMap = FSkelMeshBoneMap(MoveTemp(MergedUnifiedBones));
+				}
+			}
+
 			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 			{
-				Owner->BuildLODModel(*this, TargetPlatform, LODIndex);
+				if (!DirectConversionSkelMesh)
+				{
+					Owner->BuildLODModel(*this, TargetPlatform, LODIndex);
+				}
 
 				const FSkeletalMeshLODModel* LODModel = &(SkelMeshModel->LODModels[LODIndex]);
 				const FSkeletalMeshLODInfo* LODInfo = Owner->GetLODInfo(LODIndex);
@@ -624,6 +703,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 				BuildSettings.BuildFlags = VertexBufferBuildFlags;
 				BuildSettings.bBuildHalfEdgeBuffers = Owner->HasHalfEdgeBuffer(LODIndex);
 				BuildSettings.bNormalizeEightBitSkinWeights = SkelMeshBuildVersion >= ESkeletalMeshBuildVersion::NormalizedEightBitSkinWeights;
+				BuildSettings.TargetPlatform = bUseDirectConversion ? TargetPlatform : nullptr;
 
 				LODData->BuildFromLODModel(LODModel, LODInfo->VertexAttributes, BuildSettings);
 			}
@@ -642,7 +722,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 			{
 				FSkeletalMeshLODModel* LODModel = &(SkelMeshModel->LODModels[LODIndex]);
-				SerializeLODModelDDCData(LODModel, Ar, SkelMeshBuildVersion);
+				SerializeLODModelDDCData(LODModel, Ar, SkelMeshBuildVersion, bUseDirectConversion);
 			}
 
 			GetEditorMeshBuilderProvider()->PostBuildSkeletalMesh(TargetPlatform, this, Owner);
@@ -665,7 +745,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 
 			//Recompute the derived data key in case there was some data correction during the build process, this make sure the DDC key is always representing the correct build result.
 			//There should never be correction of the data during the build, the data has to be corrected in the post load before calling this function.
-			FString BuiltDerivedDataKey = Owner->BuildDerivedDataKey(TargetPlatform);
+			FString BuiltDerivedDataKey = BuildDDCKey();
 			//Only compare keys if the ddc fetch was allowed
 			if (bAllowDDCFetch)
 			{
@@ -683,9 +763,12 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 				DerivedDataKey = BuiltDerivedDataKey;
 			}
 
-			//Store the data using the built key to avoid DDC corruption
-			TArrayView64<const uint8> ArView(Ar.GetData(), Ar.TotalSize());
-			DDCUtils64Bit::Put(BuiltDerivedDataKey, Owner, ArView);
+			// Store the data using the built key to avoid DDC corruption, unless the direct build failed (e.g. Nanite build error).
+			if (bDirectBuildSucceeded)
+			{
+				TArrayView64<const uint8> ArView(Ar.GetData(), Ar.TotalSize());
+				DDCUtils64Bit::Put(BuiltDerivedDataKey, Owner, ArView);
+			}
 
 			int32 T1 = FPlatformTime::Cycles();
 			UE_LOGF(LogSkeletalMesh, Log, "Built Skeletal Mesh [%.2fs] %ls", FPlatformTime::ToMilliseconds(T1 - T0) / 1000.0f, *Owner->GetPathName());

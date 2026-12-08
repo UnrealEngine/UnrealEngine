@@ -160,6 +160,14 @@ struct FSkeletalMeshOptimizationSettings
 	UPROPERTY(EditAnywhere, Category = FSkeletalMeshOptimizationSettings)
 	uint8 bImproveTrianglesForCloth : 1;
 
+	/**
+	 * Blend the skin weights of the vertices that were collapsed into each vertex, which keeps weight gradients smooth and suits organic models.
+	 * When disabled, each vertex takes the skin weights of the nearest of those vertices, which keeps rigidly bound parts rigid.
+	 * Only used when the render mesh is built directly from the mesh description.
+	 */
+	UPROPERTY(EditAnywhere, Category = FSkeletalMeshOptimizationSettings, meta = (DisplayName = "Interpolate Skin Weights"))
+	uint8 bInterpolateSkinWeights : 1;
+
 	/** Base LOD index to generate this LOD. By default, we generate from LOD 0 */
 	UPROPERTY(EditAnywhere, Category = FSkeletalMeshOptimizationSettings)
 	int32 BaseLOD;
@@ -203,6 +211,7 @@ struct FSkeletalMeshOptimizationSettings
 		, bLockEdges(false)
 		, bLockColorBounaries(false)
 		, bImproveTrianglesForCloth(true)
+		, bInterpolateSkinWeights(false)
 		, BaseLOD(0)
 #if WITH_EDITORONLY_DATA
 		, BakePose_DEPRECATED(nullptr)

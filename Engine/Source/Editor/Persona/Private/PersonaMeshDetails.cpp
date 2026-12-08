@@ -386,7 +386,8 @@ public:
 
 		const FSkeletalMeshLODGroupSettings* SkeletalMeshLODGroupSettings = bValidLODSettings ? &SkeletalMesh->GetLODSettings()->GetSettingsForLODLevel(LODIndex) : nullptr;
 
-		FGuid BuildGUID = LODInfo->ComputeDeriveDataCacheKey(SkeletalMeshLODGroupSettings);
+		const bool bUseDirectConversion = SkeletalMesh->ShouldUseDirectConversion();
+		FGuid BuildGUID = LODInfo->ComputeDeriveDataCacheKey(SkeletalMeshLODGroupSettings, bUseDirectConversion, bUseDirectConversion ? GetTargetPlatformManagerRef().GetRunningTargetPlatform() : nullptr);
 		if (LODInfo->BuildGUID != BuildGUID)
 		{
 			return true;
@@ -539,12 +540,13 @@ void SSkeletalLODActions::Construct(const FArguments& InArgs)
 //////////////////////////////////////////////////////////////////////////
 // FSkeletalMeshReductionSettingsLayout implementation
 
-FSkeletalMeshReductionSettingsLayout::FSkeletalMeshReductionSettingsLayout(FSkeletalMeshOptimizationSettings& InReductionSettings, bool InbIsLODModelbuildDataAvailable, int32 InLODIndex, FIsLODSettingsEnabledDelegate InIsLODSettingsEnabledDelegate, FModifyMeshLODSettingsDelegate InModifyMeshLODSettingsDelegate)
+FSkeletalMeshReductionSettingsLayout::FSkeletalMeshReductionSettingsLayout(FSkeletalMeshOptimizationSettings& InReductionSettings, bool InbIsLODModelbuildDataAvailable, int32 InLODIndex, FIsLODSettingsEnabledDelegate InIsLODSettingsEnabledDelegate, FModifyMeshLODSettingsDelegate InModifyMeshLODSettingsDelegate, TAttribute<bool> InUsesDirectConversion)
 	: ReductionSettings(InReductionSettings)
 	, bIsLODModelbuildDataAvailable(InbIsLODModelbuildDataAvailable)
 	, LODIndex(InLODIndex)
 	, IsLODSettingsEnabledDelegate(InIsLODSettingsEnabledDelegate)
 	, ModifyMeshLODSettingsDelegate(InModifyMeshLODSettingsDelegate)
+	, UsesDirectConversion(MoveTemp(InUsesDirectConversion))
 	, EnumReductionMethod(nullptr)
 	, EnumImportance(nullptr)
 	, EnumTerminationCriterion(nullptr)
@@ -911,6 +913,15 @@ void FSkeletalMeshReductionSettingsLayout::GenerateChildContent(IDetailChildrenB
 			TEXT("ImproveTrianglesForCloth"),
 			FGetCheckBoxStateDelegate::CreateRaw(this, &FSkeletalMeshReductionSettingsLayout::GetImproveTrianglesForCloth),
 			FSetCheckBoxStateDelegate::CreateRaw(this, &FSkeletalMeshReductionSettingsLayout::SetImproveTrianglesForCloth));
+
+		AddBoolRow(ChildrenBuilder,
+			LOCTEXT("InterpolateSkinWeights_Row", "InterpolateSkinWeights"),
+			LOCTEXT("InterpolateSkinWeights_RowNameContent", "Interpolate Skin Weights"),
+			LOCTEXT("InterpolateSkinWeights_RowNameContentTooltip", "Blend the skin weights of the vertices that were collapsed into each vertex, which keeps weight gradients smooth and suits organic models. When disabled, each vertex takes the skin weights of the nearest of those vertices, which keeps rigidly bound parts rigid. Only used when the render mesh is built directly from the mesh description."),
+			TEXT("InterpolateSkinWeights"),
+			FGetCheckBoxStateDelegate::CreateRaw(this, &FSkeletalMeshReductionSettingsLayout::GetInterpolateSkinWeights),
+			FSetCheckBoxStateDelegate::CreateRaw(this, &FSkeletalMeshReductionSettingsLayout::SetInterpolateSkinWeights))
+			.IsEnabled(UsesDirectConversion);
 	}
 
 	AddBaseLODRow(ChildrenBuilder);
@@ -1533,6 +1544,20 @@ void FSkeletalMeshReductionSettingsLayout::SetImproveTrianglesForCloth(ECheckBox
 	ModifyMeshLODSettingsDelegate.ExecuteIfBound(LODIndex);
 
 	ReductionSettings.bImproveTrianglesForCloth = (NewState == ECheckBoxState::Checked) ? true : false;
+}
+
+ECheckBoxState FSkeletalMeshReductionSettingsLayout::GetInterpolateSkinWeights() const
+{
+	return ReductionSettings.bInterpolateSkinWeights ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void FSkeletalMeshReductionSettingsLayout::SetInterpolateSkinWeights(ECheckBoxState NewState)
+{
+	FText TransactionText = FText::Format(LOCTEXT("PersonaReductionChangedSetInterpolateSkinWeightsLOD", "LOD{0} reduction settings: interpolate skin weights changed"), LODIndex);
+	FScopedTransaction Transaction(TransactionText);
+	ModifyMeshLODSettingsDelegate.ExecuteIfBound(LODIndex);
+
+	ReductionSettings.bInterpolateSkinWeights = (NewState == ECheckBoxState::Checked) ? true : false;
 }
 
 ECheckBoxState FSkeletalMeshReductionSettingsLayout::GetEnforceBoneBoundaries() const
@@ -3164,7 +3189,12 @@ void FPersonaMeshDetails::AddLODLevelCategories(IDetailLayoutBuilder& DetailLayo
 						, bIsbuildAvailable
 						, LODIndex
 						, FIsLODSettingsEnabledDelegate::CreateSP(this, &FPersonaMeshDetails::IsLODInfoEditingEnabled)
-						, FModifyMeshLODSettingsDelegate::CreateSP(this, &FPersonaMeshDetails::ModifyMeshLODSettings))));
+						, FModifyMeshLODSettingsDelegate::CreateSP(this, &FPersonaMeshDetails::ModifyMeshLODSettings)
+						, TAttribute<bool>::CreateLambda([WeakSkelMesh = MakeWeakObjectPtr(SkelMesh)]()
+						{
+							const USkeletalMesh* PinnedSkelMesh = WeakSkelMesh.Get();
+							return PinnedSkelMesh && PinnedSkelMesh->ShouldUseDirectConversion();
+						}))));
 
 					LODCategory.AddCustomBuilder(ReductionSettingsWidgetsPerLOD[LODIndex].ToSharedRef());
 				}

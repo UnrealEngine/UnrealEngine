@@ -435,6 +435,11 @@ public:
 		 * Off by default to preserve the legacy behavior.
 		 */
 		bool bNormalizeEightBitSkinWeights = false;
+		/**
+		 * Target platform for per-platform vertex attribute filtering (only set on direct-conversion builds;
+		 * when null, falls back to IsEnabledForRender() to preserve legacy behavior).
+		 */
+		const ITargetPlatform* TargetPlatform = nullptr;
 	};
 	
 	/**

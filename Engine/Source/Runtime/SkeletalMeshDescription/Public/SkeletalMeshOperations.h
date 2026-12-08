@@ -265,10 +265,59 @@ public:
 	/**
 	 * Removes any unused bones from the bone attribute list and adjust the parent indices accordingly. All profiles are checked
 	 * for bones-in-use.
-	 * 
+	 *
 	 * @param InOutMeshDescription The skeletal mesh object to remove unused bones from.
 	 */
 	static SKELETALMESHDESCRIPTION_API void RemoveUnusedBones(
 		FMeshDescription& InOutMeshDescription
+		);
+
+	/**
+	 * Recomputes morph target normal deltas on the mesh description.
+	 * The normal delta is computed relative to the normals computed for the unmoved mesh, so unmoved regions
+	 * receive an exact zero delta.
+	 *
+	 * @param InOutMeshDescription The skeletal mesh description to update.
+	 * @param bComputeWeightedNormals If true, weight triangle normals by triangle area and corner angle.
+	 * @param bForceFullRebuild If true, all morph targets have all of their normal deltas regenerated.
+	 *   If false, morph targets without custom normals are fully generated, morph targets with invalid
+	 *   (NaN or zero-length resulting) normals have only those invalid entries filled in, and valid
+	 *   custom morph normals are left untouched.
+	 */
+	static SKELETALMESHDESCRIPTION_API void RecomputeMorphTargetNormals(
+		FMeshDescription& InOutMeshDescription,
+		bool bComputeWeightedNormals,
+		bool bForceFullRebuild = false,
+		float PositionThreshold = UE_THRESH_POINTS_ARE_SAME
+		);
+
+	/**
+	 * Overload that obtains a mutable mesh description only if at least one morph target actually requires normal
+	 * regeneration, avoiding both a redundant validation scan and an unnecessary copy when all custom morph normals are valid.
+	 */
+	static SKELETALMESHDESCRIPTION_API void RecomputeMorphTargetNormals(
+		const FMeshDescription& InConstMeshDescription,
+		TFunctionRef<FMeshDescription&()> GetMutableMeshDescription,
+		bool bComputeWeightedNormals,
+		bool bForceFullRebuild = false,
+		float PositionThreshold = UE_THRESH_POINTS_ARE_SAME
+		);
+
+	/**
+	 * Computes a mapping from each bone ID on the mesh description to its matching bone index in InTargetBoneNames.
+	 * The output array is sized to the mesh's bone element array size, with unused element slots set to INDEX_NONE.
+	 * Mesh bones whose names do not exist in InTargetBoneNames are mapped to index 0 (root) and optionally collected
+	 * into OutMissingBones.
+	 *
+	 * @param InMeshDescription The mesh description whose bone attributes to map.
+	 * @param InTargetBoneNames The ordered target bone names (e.g. from a reference skeleton) whose indices are the mapping targets.
+	 * @param OutMeshBoneToTargetBoneIndexMap Output array indexed by FBoneID mapping each mesh bone to its index in InTargetBoneNames.
+	 * @param OutMissingBones Optional output array receiving the names of mesh bones that were not found in InTargetBoneNames.
+	 */
+	static SKELETALMESHDESCRIPTION_API void ComputeBoneMapping(
+		const FMeshDescription& InMeshDescription,
+		TConstArrayView<FName> InTargetBoneNames,
+		TArray<int32>& OutMeshBoneToTargetBoneIndexMap,
+		TArray<FName>* OutMissingBones = nullptr
 		);
 };

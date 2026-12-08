@@ -2,6 +2,8 @@
 
 #include "SkeletalMeshOperations.h"
 
+#include "Async/ParallelFor.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "BoneWeights.h"
 #include "MeshDescriptionAdapter.h"
 #include "Math/GenericOctree.h"
@@ -9,6 +11,7 @@
 #include "Containers/Deque.h"
 #include "Containers/Queue.h"
 #include "Spatial/MeshAABBTree3.h"
+#include <atomic>
 
 
 DEFINE_LOG_CATEGORY(LogSkeletalMeshOperations);
@@ -2658,6 +2661,738 @@ void FSkeletalMeshOperations::RemoveUnusedBones(FMeshDescription& InOutMeshDescr
 	// indices in the parent bone attribute are correct.
 	TSparseArray<int32> CompactionRemapping;
 	Attributes.Bones().Compact(CompactionRemapping);
+}
+
+namespace UE::SkeletalMeshOperations::Private
+{
+	// Precomputed per-vertex smoothing groups for fast morph normal evaluation without copying the FMeshDescription.
+	// Matches FStaticMeshOperations::ComputeTangentsAndNormals: smooth-connected triangles around each vertex
+	// (stopping at hard edges) share one averaged normal, optionally weighted by triangle area * corner angle.
+	struct FMorphNormalTopology
+	{
+		struct FGroup
+		{
+			// Range [TriangleStart, TriangleStart + TriangleCount) in GroupTriangles / GroupCornerIndices / GroupVertexInstances.
+			int32 TriangleStart = 0;
+			int32 TriangleCount = 0;
+		};
+
+		struct FVertexData
+		{
+			int32 GroupStart = 0;
+			int32 GroupCount = 0;
+			// All triangles incident on this vertex (union of its groups), for marking dirty vertices from moved vertices.
+			int32 TriStart = 0;
+			int32 TriCount = 0;
+		};
+
+		int32 NumVertices = 0;
+		int32 NumTriangles = 0;
+		int32 NumVertexInstances = 0;
+		bool bWeightedNormals = false;
+
+		// Compact triangle vertex indices: TriangleVertices[TriIdx * 3 + Corner].
+		TArray<int32> TriangleVertices;
+
+		// Per-vertex metadata indexed by VertexID.GetValue().
+		TArray<FVertexData> Vertices;
+
+		// Flat list of incident triangle indices per vertex (indexed by FVertexData::TriStart/TriCount).
+		TArray<int32> VertexTriangles;
+
+		// Flat list of smoothing groups across all vertices (indexed by FVertexData::GroupStart/GroupCount).
+		TArray<FGroup> Groups;
+
+		// Parallel flat arrays for each group entry (indexed by FGroup::TriangleStart/TriangleCount).
+		TArray<int32> GroupTriangles;
+		TArray<uint8> GroupCornerIndices;
+		TArray<int32> GroupVertexInstances;
+
+		// Base (unmoved) computed normals indexed by VertexInstanceID.GetValue().
+		TArray<FVector3f> UnmovedNormals;
+		// Base (unmoved) face normals indexed by TriangleID.GetValue().
+		TArray<FVector3f> UnmovedTriangleNormals;
+		// Base (unmoved) corner weights indexed by TriangleID.GetValue() * 3 + Corner (only populated when bWeightedNormals).
+		TArray<float> UnmovedCornerWeights;
+
+		static FORCEINLINE float ComputeTriangleArea(const FVector3f& PointA, const FVector3f& PointB, const FVector3f& PointC)
+		{
+			return FVector3f::CrossProduct(PointB - PointA, PointC - PointA).Size() * 0.5f;
+		}
+
+		static FORCEINLINE float ComputeTriangleCornerAngle(const FVector3f& PointA, const FVector3f& PointB, const FVector3f& PointC)
+		{
+			FVector3f E1 = PointB - PointA;
+			FVector3f E2 = PointC - PointA;
+			if (!E1.Normalize() || !E2.Normalize())
+			{
+				return 0.0f;
+			}
+			return FMath::Acos(FVector3f::DotProduct(E1, E2));
+		}
+
+		static FORCEINLINE void ComputeTriangleNormalAndWeights(
+			const FVector3f& PointA,
+			const FVector3f& PointB,
+			const FVector3f& PointC,
+			FVector3f& OutNormal,
+			float* OutCornerWeights)
+		{
+			if (PointA.ContainsNaN() || PointB.ContainsNaN() || PointC.ContainsNaN())
+			{
+				OutNormal = FVector3f(1.0f, 0.0f, 0.0f);
+				if (OutCornerWeights)
+				{
+					OutCornerWeights[0] = 0.0f;
+					OutCornerWeights[1] = 0.0f;
+					OutCornerWeights[2] = 0.0f;
+				}
+				return;
+			}
+
+			// Match FStaticMeshOperations::ComputeTriangleTangentsAndNormals (default ComparisonThreshold = 0.0f).
+			constexpr float ComparisonThreshold = 0.0f;
+			constexpr float SquareComparisonThreshold = MIN_flt;
+
+			const FVector3f DPos1 = PointB - PointA;
+			const FVector3f DPos2 = PointC - PointA;
+			FVector3f Normal = FVector3f::CrossProduct(DPos2, DPos1).GetSafeNormal(SquareComparisonThreshold);
+			if (!Normal.Normalize(ComparisonThreshold))
+			{
+				OutNormal = FVector3f::ZeroVector;
+			}
+			else
+			{
+				OutNormal = Normal;
+			}
+
+			if (OutCornerWeights)
+			{
+				const float Area = ComputeTriangleArea(PointA, PointB, PointC);
+				OutCornerWeights[0] = Area * ComputeTriangleCornerAngle(PointA, PointB, PointC);
+				OutCornerWeights[1] = Area * ComputeTriangleCornerAngle(PointB, PointC, PointA);
+				OutCornerWeights[2] = Area * ComputeTriangleCornerAngle(PointC, PointA, PointB);
+			}
+		}
+
+		void Build(const FMeshDescription& Mesh, bool bInWeightedNormals, float PositionThreshold)
+		{
+			NumVertices = Mesh.Vertices().GetArraySize();
+			NumTriangles = Mesh.Triangles().GetArraySize();
+			NumVertexInstances = Mesh.VertexInstances().GetArraySize();
+			bWeightedNormals = bInWeightedNormals;
+
+			FSkeletalMeshConstAttributes Attributes(Mesh);
+			TArrayView<const FVector3f> Positions = Mesh.GetVertexPositions().GetRawArray();
+			TEdgeAttributesConstRef<bool> EdgeHardnesses = Attributes.GetEdgeHardnesses();
+
+			// Exclude base-pose degenerate triangles (coincident corners within PositionThreshold or zero cross product)
+			// so they do not contribute to morph normals if a morph later separates their vertices.
+			TriangleVertices.Init(INDEX_NONE, NumTriangles * 3);
+			for (const FTriangleID TriangleID : Mesh.Triangles().GetElementIDs())
+			{
+				const int32 TriIdx = TriangleID.GetValue();
+				TArrayView<const FVertexInstanceID> Corners = Mesh.GetTriangleVertexInstances(TriangleID);
+				const int32 V0 = Mesh.GetVertexInstanceVertex(Corners[0]).GetValue();
+				const int32 V1 = Mesh.GetVertexInstanceVertex(Corners[1]).GetValue();
+				const int32 V2 = Mesh.GetVertexInstanceVertex(Corners[2]).GetValue();
+				if (Positions[V0].Equals(Positions[V1], PositionThreshold)
+					|| Positions[V0].Equals(Positions[V2], PositionThreshold)
+					|| Positions[V1].Equals(Positions[V2], PositionThreshold))
+				{
+					continue;
+				}
+				const FVector3f Cross = FVector3f::CrossProduct(Positions[V2] - Positions[V0], Positions[V1] - Positions[V0]);
+				if (Cross.SizeSquared() <= UE_SMALL_NUMBER * UE_SMALL_NUMBER)
+				{
+					continue;
+				}
+				TriangleVertices[TriIdx * 3 + 0] = V0;
+				TriangleVertices[TriIdx * 3 + 1] = V1;
+				TriangleVertices[TriIdx * 3 + 2] = V2;
+			}
+
+			// Compute base triangle normals (and corner weights if requested) in parallel.
+			UnmovedTriangleNormals.SetNumZeroed(NumTriangles);
+			if (bWeightedNormals)
+			{
+				UnmovedCornerWeights.SetNumZeroed(NumTriangles * 3);
+			}
+			constexpr int32 TriBatchSize = 8 * 1024;
+			const int32 TriBatchCount = (NumTriangles + TriBatchSize - 1) / TriBatchSize;
+			ParallelFor(TriBatchCount, [this, Positions](int32 BatchIndex)
+			{
+				const int32 Start = BatchIndex * TriBatchSize;
+				const int32 End = FMath::Min(Start + TriBatchSize, NumTriangles);
+				for (int32 TriIdx = Start; TriIdx < End; ++TriIdx)
+				{
+					const int32 V0 = TriangleVertices[TriIdx * 3 + 0];
+					if (V0 == INDEX_NONE)
+					{
+						continue;
+					}
+					const int32 V1 = TriangleVertices[TriIdx * 3 + 1];
+					const int32 V2 = TriangleVertices[TriIdx * 3 + 2];
+					ComputeTriangleNormalAndWeights(
+						Positions[V0], Positions[V1], Positions[V2],
+						UnmovedTriangleNormals[TriIdx],
+						bWeightedNormals ? &UnmovedCornerWeights[TriIdx * 3] : nullptr);
+				}
+			});
+
+			// Build per-vertex smoothing groups in parallel (each vertex builds into local buffers, then we concatenate).
+			struct FPerVertexGroups
+			{
+				TArray<int32, TInlineAllocator<8>> IncidentTris;
+				TArray<FGroup, TInlineAllocator<4>> LocalGroups;
+				TArray<int32, TInlineAllocator<8>> LocalGroupTris;
+				TArray<uint8, TInlineAllocator<8>> LocalGroupCorners;
+				TArray<int32, TInlineAllocator<8>> LocalGroupInstances;
+			};
+
+			TArray<FPerVertexGroups> PerVertex;
+			PerVertex.SetNum(NumVertices);
+
+			constexpr int32 VertBatchSize = 4 * 1024;
+			const int32 VertBatchCount = (NumVertices + VertBatchSize - 1) / VertBatchSize;
+			ParallelFor(VertBatchCount, [&Mesh, &EdgeHardnesses, &PerVertex, this](int32 BatchIndex)
+			{
+				struct FTriEdgeInfo
+				{
+					TArray<FEdgeID, TInlineAllocator<2>> EdgeIDs;
+					FVertexInstanceID VertexInstanceID;
+					uint8 CornerIndex = 0;
+				};
+
+				TMap<FTriangleID, FTriEdgeInfo> TriInfoMap;
+				TSet<FTriangleID> ConsumedTris;
+				TSet<FEdgeID> ConsumedEdges;
+				TArray<FTriangleID, TInlineAllocator<16>> Queue;
+				TArray<FTriangleID, TInlineAllocator<8>> CurrentGroup;
+
+				const int32 Start = BatchIndex * VertBatchSize;
+				const int32 End = FMath::Min(Start + VertBatchSize, NumVertices);
+				for (int32 VertIdx = Start; VertIdx < End; ++VertIdx)
+				{
+					const FVertexID VertexID(VertIdx);
+					if (!Mesh.Vertices().IsValid(VertexID))
+					{
+						continue;
+					}
+
+					TriInfoMap.Reset();
+					// Smoothing groups follow mesh-description vertex-ID connectivity (identical to FStaticMeshOperations::ComputeTangentsAndNormals);
+					// separate coincident vertex IDs are distinct topological vertices by design.
+					for (const FEdgeID& EdgeID : Mesh.GetVertexConnectedEdgeIDs(VertexID))
+					{
+						for (const FTriangleID& TriangleID : Mesh.GetEdgeConnectedTriangleIDs(EdgeID))
+						{
+							if (TriangleVertices[TriangleID.GetValue() * 3] == INDEX_NONE)
+							{
+								continue;
+							}
+							FTriEdgeInfo* Info = TriInfoMap.Find(TriangleID);
+							if (!Info)
+							{
+								Info = &TriInfoMap.Add(TriangleID);
+								TArrayView<const FVertexInstanceID> Corners = Mesh.GetTriangleVertexInstances(TriangleID);
+								for (uint8 Corner = 0; Corner < 3; ++Corner)
+								{
+									if (Mesh.GetVertexInstanceVertex(Corners[Corner]) == VertexID)
+									{
+										Info->VertexInstanceID = Corners[Corner];
+										Info->CornerIndex = Corner;
+										break;
+									}
+								}
+							}
+							Info->EdgeIDs.AddUnique(EdgeID);
+						}
+					}
+
+					if (TriInfoMap.IsEmpty())
+					{
+						continue;
+					}
+
+					FPerVertexGroups& Out = PerVertex[VertIdx];
+					Out.IncidentTris.Reserve(TriInfoMap.Num());
+					for (const TPair<FTriangleID, FTriEdgeInfo>& Kvp : TriInfoMap)
+					{
+						Out.IncidentTris.Add(Kvp.Key.GetValue());
+					}
+
+					ConsumedTris.Reset();
+					ConsumedEdges.Reset();
+					for (const TPair<FTriangleID, FTriEdgeInfo>& Kvp : TriInfoMap)
+					{
+						if (ConsumedTris.Contains(Kvp.Key))
+						{
+							continue;
+						}
+
+						CurrentGroup.Reset();
+						Queue.Reset();
+						Queue.Add(Kvp.Key);
+						while (!Queue.IsEmpty())
+						{
+							const FTriangleID CurrentTriID = Queue.Pop(EAllowShrinking::No);
+							if (ConsumedTris.Contains(CurrentTriID))
+							{
+								continue;
+							}
+							ConsumedTris.Add(CurrentTriID);
+							CurrentGroup.Add(CurrentTriID);
+
+							const FTriEdgeInfo& CurrentInfo = TriInfoMap.FindChecked(CurrentTriID);
+							for (const FEdgeID& EdgeID : CurrentInfo.EdgeIDs)
+							{
+								if (EdgeHardnesses[EdgeID] || ConsumedEdges.Contains(EdgeID))
+								{
+									continue;
+								}
+								ConsumedEdges.Add(EdgeID);
+
+								for (const FTriangleID& NeighborTriID : Mesh.GetEdgeConnectedTriangleIDs(EdgeID))
+								{
+									if (NeighborTriID != CurrentTriID && !ConsumedTris.Contains(NeighborTriID))
+									{
+										Queue.Add(NeighborTriID);
+									}
+								}
+							}
+						}
+
+						FGroup Group;
+						Group.TriangleStart = Out.LocalGroupTris.Num();
+						Group.TriangleCount = CurrentGroup.Num();
+						Out.LocalGroups.Add(Group);
+
+						for (const FTriangleID& TriID : CurrentGroup)
+						{
+							const FTriEdgeInfo& Info = TriInfoMap.FindChecked(TriID);
+							Out.LocalGroupTris.Add(TriID.GetValue());
+							Out.LocalGroupCorners.Add(Info.CornerIndex);
+							Out.LocalGroupInstances.Add(Info.VertexInstanceID.GetValue());
+						}
+					}
+				}
+			});
+
+			// Concatenate into compact flat arrays.
+			int32 TotalIncidentTris = 0;
+			int32 TotalGroups = 0;
+			int32 TotalGroupEntries = 0;
+			for (const FPerVertexGroups& PV : PerVertex)
+			{
+				TotalIncidentTris += PV.IncidentTris.Num();
+				TotalGroups += PV.LocalGroups.Num();
+				TotalGroupEntries += PV.LocalGroupTris.Num();
+			}
+
+			Vertices.SetNum(NumVertices);
+			VertexTriangles.Reserve(TotalIncidentTris);
+			Groups.Reserve(TotalGroups);
+			GroupTriangles.Reserve(TotalGroupEntries);
+			GroupCornerIndices.Reserve(TotalGroupEntries);
+			GroupVertexInstances.Reserve(TotalGroupEntries);
+
+			for (int32 VertIdx = 0; VertIdx < NumVertices; ++VertIdx)
+			{
+				const FPerVertexGroups& PV = PerVertex[VertIdx];
+				FVertexData& VD = Vertices[VertIdx];
+				VD.TriStart = VertexTriangles.Num();
+				VD.TriCount = PV.IncidentTris.Num();
+				VertexTriangles.Append(PV.IncidentTris);
+
+				VD.GroupStart = Groups.Num();
+				VD.GroupCount = PV.LocalGroups.Num();
+				const int32 BaseEntryOffset = GroupTriangles.Num();
+				for (const FGroup& LocalGroup : PV.LocalGroups)
+				{
+					FGroup GlobalGroup;
+					GlobalGroup.TriangleStart = BaseEntryOffset + LocalGroup.TriangleStart;
+					GlobalGroup.TriangleCount = LocalGroup.TriangleCount;
+					Groups.Add(GlobalGroup);
+				}
+				GroupTriangles.Append(PV.LocalGroupTris);
+				GroupCornerIndices.Append(PV.LocalGroupCorners);
+				GroupVertexInstances.Append(PV.LocalGroupInstances);
+			}
+
+			// Compute unmoved vertex instance normals in parallel using the exact same group accumulation.
+			UnmovedNormals.SetNumZeroed(NumVertexInstances);
+			ParallelFor(VertBatchCount, [this](int32 BatchIndex)
+			{
+				const int32 Start = BatchIndex * VertBatchSize;
+				const int32 End = FMath::Min(Start + VertBatchSize, NumVertices);
+				for (int32 VertIdx = Start; VertIdx < End; ++VertIdx)
+				{
+					const FVertexData& VD = Vertices[VertIdx];
+					for (int32 G = VD.GroupStart; G < VD.GroupStart + VD.GroupCount; ++G)
+					{
+						const FGroup& Group = Groups[G];
+						FVector3f GroupNormal(FVector3f::ZeroVector);
+						for (int32 E = Group.TriangleStart; E < Group.TriangleStart + Group.TriangleCount; ++E)
+						{
+							const int32 TriIdx = GroupTriangles[E];
+							const float CornerWeight = bWeightedNormals ? UnmovedCornerWeights[TriIdx * 3 + GroupCornerIndices[E]] : 1.0f;
+							const FVector3f TriNormal = CornerWeight * UnmovedTriangleNormals[TriIdx];
+							if (!TriNormal.IsNearlyZero(SMALL_NUMBER) && !TriNormal.ContainsNaN())
+							{
+								GroupNormal += TriNormal;
+							}
+						}
+						GroupNormal.Normalize();
+						for (int32 E = Group.TriangleStart; E < Group.TriangleStart + Group.TriangleCount; ++E)
+						{
+							// Match FStaticMeshOperations::ComputeTangentsAndNormals: keep the first non-zero group normal
+							// when a vertex instance is shared across hard-edge groups.
+							const int32 InstanceIdx = GroupVertexInstances[E];
+							if (UnmovedNormals[InstanceIdx].IsNearlyZero(SMALL_NUMBER))
+							{
+								UnmovedNormals[InstanceIdx] = GroupNormal;
+							}
+						}
+					}
+				}
+			});
+		}
+	};
+}
+
+void FSkeletalMeshOperations::RecomputeMorphTargetNormals(
+	FMeshDescription& InOutMeshDescription,
+	bool bComputeWeightedNormals,
+	bool bForceFullRebuild,
+	float PositionThreshold)
+{
+	RecomputeMorphTargetNormals(
+		InOutMeshDescription,
+		[&InOutMeshDescription]() -> FMeshDescription& { return InOutMeshDescription; },
+		bComputeWeightedNormals,
+		bForceFullRebuild,
+		PositionThreshold);
+}
+
+void FSkeletalMeshOperations::RecomputeMorphTargetNormals(
+	const FMeshDescription& InConstMeshDescription,
+	TFunctionRef<FMeshDescription&()> GetMutableMeshDescription,
+	bool bComputeWeightedNormals,
+	bool bForceFullRebuild,
+	float PositionThreshold)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSkeletalMeshOperations::RecomputeMorphTargetNormals);
+
+	FSkeletalMeshConstAttributes ConstAttributes(InConstMeshDescription);
+	TArray<FName> MorphTargets = ConstAttributes.GetMorphTargetNames();
+	if (MorphTargets.IsEmpty())
+	{
+		return;
+	}
+
+	enum class ENormalRegenerationType : uint8
+	{
+		Full,
+		Fill,
+		None
+	};
+
+	TArray<ENormalRegenerationType> MorphTargetRegenerationType;
+	MorphTargetRegenerationType.Init(bForceFullRebuild ? ENormalRegenerationType::Full : ENormalRegenerationType::None, MorphTargets.Num());
+
+	std::atomic<int32> NumMorphsToRebuild(bForceFullRebuild ? MorphTargets.Num() : 0);
+
+	if (!bForceFullRebuild)
+	{
+		TArrayView<const FVector3f> ConstVertexInstanceNormals = ConstAttributes.GetVertexInstanceNormals().GetRawArray();
+		ParallelFor(MorphTargets.Num(), [&InConstMeshDescription, &ConstAttributes, &ConstVertexInstanceNormals, &MorphTargets, &MorphTargetRegenerationType, &NumMorphsToRebuild](int32 Index)
+		{
+			const FName MorphTargetName = MorphTargets[Index];
+			if (!ConstAttributes.HasMorphTargetNormalsAttribute(MorphTargetName))
+			{
+				// Morph target doesn't have custom normals. Generate them in full.
+				MorphTargetRegenerationType[Index] = ENormalRegenerationType::Full;
+				NumMorphsToRebuild.fetch_add(1, std::memory_order_relaxed);
+				return;
+			}
+
+			TArrayView<const FVector3f> MorphVertexInstanceNormalDeltas = ConstAttributes.GetVertexInstanceMorphNormalDelta(MorphTargetName).GetRawArray();
+			for (const FVertexInstanceID VertexInstanceID : InConstMeshDescription.VertexInstances().GetElementIDs())
+			{
+				const FVector3f& MorphNormal = MorphVertexInstanceNormalDeltas[VertexInstanceID];
+				if (MorphNormal.ContainsNaN() || (ConstVertexInstanceNormals[VertexInstanceID] + MorphNormal).IsNearlyZero())
+				{
+					// We have invalid normals. Fill in the bad ones while leaving valid custom normals untouched.
+					MorphTargetRegenerationType[Index] = ENormalRegenerationType::Fill;
+					NumMorphsToRebuild.fetch_add(1, std::memory_order_relaxed);
+					return;
+				}
+			}
+		});
+	}
+
+	const int32 MorphsToRebuildCount = NumMorphsToRebuild.load(std::memory_order_relaxed);
+	if (MorphsToRebuildCount == 0)
+	{
+		return;
+	}
+
+	FMeshDescription& InOutMeshDescription = GetMutableMeshDescription();
+	FSkeletalMeshAttributes Attributes(InOutMeshDescription);
+
+	// Ensure all morph targets that need rebuilding have normal attributes registered.
+	for (int32 Index = 0; Index < MorphTargets.Num(); ++Index)
+	{
+		if (MorphTargetRegenerationType[Index] != ENormalRegenerationType::None && !Attributes.HasMorphTargetNormalsAttribute(MorphTargets[Index]))
+		{
+			constexpr bool bIncludeNormals = true;
+			Attributes.RegisterMorphTargetAttribute(MorphTargets[Index], bIncludeNormals);
+		}
+	}
+
+	// Build vertex/edge indexers once so topology construction can read adjacency from multiple threads.
+	InOutMeshDescription.BuildVertexIndexers();
+	InOutMeshDescription.BuildEdgeIndexers();
+
+	// Precompute smoothing groups and unmoved normals once for the shared topology; every morph target reuses them
+	// without copying the FMeshDescription.
+	UE::SkeletalMeshOperations::Private::FMorphNormalTopology Topology;
+	Topology.Build(InOutMeshDescription, bComputeWeightedNormals, PositionThreshold);
+
+	TArrayView<const FVector3f> SourcePositions = InOutMeshDescription.GetVertexPositions().GetRawArray();
+	TArrayView<const FVector3f> VertexInstanceNormals = Attributes.GetVertexInstanceNormals().GetRawArray();
+
+	// Scratch buffers allocated once per worker rather than per morph target.
+	struct FMorphWorkerScratch
+	{
+		TBitArray<> DirtyTriangles;
+		TBitArray<> ChangedVertices;
+		TBitArray<> InvalidInstances;
+		TArray<int32> DirtyTriangleList;
+		TArray<int32> ChangedVertexList;
+		// Sparse-indexed by TriangleID: only entries with DirtyTriangles[TriIdx] == true are written/read.
+		TArray<FVector3f> MorphedTriangleNormals;
+		TArray<float> MorphedCornerWeights;
+	};
+
+	const int32 NumMorphs = MorphTargets.Num();
+	const int32 NumWorkers = FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads(), 1, MorphsToRebuildCount);
+	std::atomic<int32> NextMorphIndex(0);
+
+	ParallelFor(NumWorkers, [&InOutMeshDescription, &MorphTargetRegenerationType, &MorphTargets, &Topology, SourcePositions, VertexInstanceNormals, NumMorphs, &NextMorphIndex](int32 /*WorkerIndex*/)
+	{
+		FMorphWorkerScratch Scratch;
+		Scratch.DirtyTriangles.Init(false, Topology.NumTriangles);
+		Scratch.ChangedVertices.Init(false, Topology.NumVertices);
+		Scratch.MorphedTriangleNormals.SetNumUninitialized(Topology.NumTriangles);
+		if (Topology.bWeightedNormals)
+		{
+			Scratch.MorphedCornerWeights.SetNumUninitialized(Topology.NumTriangles * 3);
+		}
+
+		while (true)
+		{
+			const int32 Index = NextMorphIndex.fetch_add(1, std::memory_order_relaxed);
+			if (Index >= NumMorphs)
+			{
+				break;
+			}
+
+			const ENormalRegenerationType RegenerationType = MorphTargetRegenerationType[Index];
+			if (RegenerationType == ENormalRegenerationType::None)
+			{
+				continue;
+			}
+
+			const FName MorphTargetName = MorphTargets[Index];
+			FSkeletalMeshAttributes MeshAttributes(InOutMeshDescription);
+			TArrayView<const FVector3f> MorphPositionDeltas = MeshAttributes.GetVertexMorphPositionDelta(MorphTargetName).GetRawArray();
+			TArrayView<FVector3f> MorphNormalDeltas = MeshAttributes.GetVertexInstanceMorphNormalDelta(MorphTargetName).GetRawArray();
+
+			// In Fill mode, snapshot which instances are invalid BEFORE modifying MorphNormalDeltas so that if a single
+			// vertex instance belongs to multiple smoothing groups it uses the same last-group-wins order as Full mode.
+			const bool bFillOnly = (RegenerationType == ENormalRegenerationType::Fill);
+			if (!bFillOnly)
+			{
+				// Zero out all normal deltas first so unaffected vertex instances have an exact zero delta.
+				FMemory::Memzero(MorphNormalDeltas.GetData(), MorphNormalDeltas.Num() * sizeof(FVector3f));
+			}
+			else
+			{
+				Scratch.InvalidInstances.Init(false, Topology.NumVertexInstances);
+				for (const FVertexInstanceID VertexInstanceID : InOutMeshDescription.VertexInstances().GetElementIDs())
+				{
+					const FVector3f& ExistingDelta = MorphNormalDeltas[VertexInstanceID];
+					if (ExistingDelta.ContainsNaN() || (VertexInstanceNormals[VertexInstanceID] + ExistingDelta).IsNearlyZero())
+					{
+						Scratch.InvalidInstances[VertexInstanceID.GetValue()] = true;
+						// Repair unaffected invalid entries to zero (matching the unmoved mesh); affected ones will be overwritten in step 3.
+						MorphNormalDeltas[VertexInstanceID] = FVector3f::ZeroVector;
+					}
+				}
+			}
+
+			// 1. Find all triangles containing at least one moved vertex, and all vertices of those triangles
+			//    (which are the only vertices whose smoothed normal can change).
+			Scratch.DirtyTriangleList.Reset();
+			Scratch.ChangedVertexList.Reset();
+
+			for (int32 VertIdx = 0; VertIdx < Topology.NumVertices; ++VertIdx)
+			{
+				if (MorphPositionDeltas[VertIdx].IsZero())
+				{
+					continue;
+				}
+
+				const UE::SkeletalMeshOperations::Private::FMorphNormalTopology::FVertexData& VD = Topology.Vertices[VertIdx];
+				for (int32 T = VD.TriStart; T < VD.TriStart + VD.TriCount; ++T)
+				{
+					const int32 TriIdx = Topology.VertexTriangles[T];
+					if (!Scratch.DirtyTriangles[TriIdx])
+					{
+						Scratch.DirtyTriangles[TriIdx] = true;
+						Scratch.DirtyTriangleList.Add(TriIdx);
+
+						for (int32 Corner = 0; Corner < 3; ++Corner)
+						{
+							const int32 TriVertIdx = Topology.TriangleVertices[TriIdx * 3 + Corner];
+							if (!Scratch.ChangedVertices[TriVertIdx])
+							{
+								Scratch.ChangedVertices[TriVertIdx] = true;
+								Scratch.ChangedVertexList.Add(TriVertIdx);
+							}
+						}
+					}
+				}
+			}
+
+			// 2. Recompute face normals (and corner weights if weighted) only for triangles with a moved vertex.
+			for (const int32 TriIdx : Scratch.DirtyTriangleList)
+			{
+				const int32 V0 = Topology.TriangleVertices[TriIdx * 3 + 0];
+				const int32 V1 = Topology.TriangleVertices[TriIdx * 3 + 1];
+				const int32 V2 = Topology.TriangleVertices[TriIdx * 3 + 2];
+				UE::SkeletalMeshOperations::Private::FMorphNormalTopology::ComputeTriangleNormalAndWeights(
+					SourcePositions[V0] + MorphPositionDeltas[V0],
+					SourcePositions[V1] + MorphPositionDeltas[V1],
+					SourcePositions[V2] + MorphPositionDeltas[V2],
+					Scratch.MorphedTriangleNormals[TriIdx],
+					Topology.bWeightedNormals ? &Scratch.MorphedCornerWeights[TriIdx * 3] : nullptr);
+			}
+
+			// 3. Re-accumulate smooth group normals only for vertices adjacent to a dirty triangle.
+			//    Unchanged neighbor triangles reuse Topology.UnmovedTriangleNormals / UnmovedCornerWeights.
+			//    Use first-non-zero-group-wins when a vertex instance spans hard-edge groups, matching Topology.UnmovedNormals.
+			TArray<int32, TInlineAllocator<16>> WrittenInstances;
+			for (const int32 VertIdx : Scratch.ChangedVertexList)
+			{
+				const UE::SkeletalMeshOperations::Private::FMorphNormalTopology::FVertexData& VD = Topology.Vertices[VertIdx];
+				WrittenInstances.Reset();
+				for (int32 G = VD.GroupStart; G < VD.GroupStart + VD.GroupCount; ++G)
+				{
+					const UE::SkeletalMeshOperations::Private::FMorphNormalTopology::FGroup& Group = Topology.Groups[G];
+					FVector3f GroupNormal(FVector3f::ZeroVector);
+					for (int32 E = Group.TriangleStart; E < Group.TriangleStart + Group.TriangleCount; ++E)
+					{
+						const int32 TriIdx = Topology.GroupTriangles[E];
+						const bool bDirty = Scratch.DirtyTriangles[TriIdx];
+						const FVector3f& FaceNormal = bDirty ? Scratch.MorphedTriangleNormals[TriIdx] : Topology.UnmovedTriangleNormals[TriIdx];
+						const float CornerWeight = Topology.bWeightedNormals
+							? (bDirty ? Scratch.MorphedCornerWeights[TriIdx * 3 + Topology.GroupCornerIndices[E]] : Topology.UnmovedCornerWeights[TriIdx * 3 + Topology.GroupCornerIndices[E]])
+							: 1.0f;
+						const FVector3f TriNormal = CornerWeight * FaceNormal;
+						if (!TriNormal.IsNearlyZero(SMALL_NUMBER) && !TriNormal.ContainsNaN())
+						{
+							GroupNormal += TriNormal;
+						}
+					}
+					GroupNormal.Normalize();
+					const bool bGroupNormalNonZero = !GroupNormal.IsNearlyZero(SMALL_NUMBER);
+					for (int32 E = Group.TriangleStart; E < Group.TriangleStart + Group.TriangleCount; ++E)
+					{
+						const int32 InstanceIdx = Topology.GroupVertexInstances[E];
+						if ((!bFillOnly || Scratch.InvalidInstances[InstanceIdx]) && !WrittenInstances.Contains(InstanceIdx))
+						{
+							// Apply the geometric normal rotation (UnmovedNormal -> GroupNormal) to the actual base normal
+							// so custom-authored base normals are preserved and unmoved regions receive an exact zero delta.
+							const FVector3f& UnmovedNormal = Topology.UnmovedNormals[InstanceIdx];
+							const FVector3f& BaseNormal = VertexInstanceNormals[InstanceIdx];
+							if (bGroupNormalNonZero && !UnmovedNormal.IsNearlyZero(SMALL_NUMBER) && !BaseNormal.IsNearlyZero(SMALL_NUMBER) && !BaseNormal.Equals(UnmovedNormal, UE_KINDA_SMALL_NUMBER))
+							{
+								const FQuat4f NormalRotation = FQuat4f::FindBetweenNormals(UnmovedNormal, GroupNormal);
+								MorphNormalDeltas[InstanceIdx] = NormalRotation.RotateVector(BaseNormal) - BaseNormal;
+							}
+							else
+							{
+								MorphNormalDeltas[InstanceIdx] = GroupNormal - UnmovedNormal;
+							}
+							if (bGroupNormalNonZero)
+							{
+								WrittenInstances.Add(InstanceIdx);
+							}
+						}
+					}
+				}
+			}
+
+			// 4. Clear only the bits we set so the next morph target starts clean in O(dirty) instead of O(mesh).
+			for (const int32 TriIdx : Scratch.DirtyTriangleList)
+			{
+				Scratch.DirtyTriangles[TriIdx] = false;
+			}
+			for (const int32 VertIdx : Scratch.ChangedVertexList)
+			{
+				Scratch.ChangedVertices[VertIdx] = false;
+			}
+		}
+	});
+}
+
+void FSkeletalMeshOperations::ComputeBoneMapping(
+	const FMeshDescription& InMeshDescription,
+	TConstArrayView<FName> InTargetBoneNames,
+	TArray<int32>& OutMeshBoneToTargetBoneIndexMap,
+	TArray<FName>* OutMissingBones)
+{
+	FSkeletalMeshConstAttributes MeshAttributes(InMeshDescription);
+
+	OutMeshBoneToTargetBoneIndexMap.Init(INDEX_NONE, MeshAttributes.Bones().GetArraySize());
+
+	if (!MeshAttributes.HasBones())
+	{
+		return;
+	}
+
+	FSkeletalMeshConstAttributes::FBoneNameAttributesConstRef BoneNames = MeshAttributes.GetBoneNames();
+	if (!BoneNames.IsValid())
+	{
+		return;
+	}
+
+	TMap<FName, int32> TargetBoneIndices;
+	TargetBoneIndices.Reserve(InTargetBoneNames.Num());
+	for (int32 BoneIndex = 0; BoneIndex < InTargetBoneNames.Num(); ++BoneIndex)
+	{
+		TargetBoneIndices.Add(InTargetBoneNames[BoneIndex], BoneIndex);
+	}
+
+	for (const FBoneID BoneID : MeshAttributes.Bones().GetElementIDs())
+	{
+		const FName BoneName = BoneNames.Get(BoneID);
+		if (const int32* BoneIndex = TargetBoneIndices.Find(BoneName))
+		{
+			OutMeshBoneToTargetBoneIndexMap[BoneID] = *BoneIndex;
+		}
+		else
+		{
+			OutMeshBoneToTargetBoneIndexMap[BoneID] = 0;
+			if (OutMissingBones)
+			{
+				OutMissingBones->Add(BoneName);
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
