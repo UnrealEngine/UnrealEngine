@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WebTestsServer.h"
+#include "WebTestsTlsProxy.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
@@ -439,6 +440,69 @@ static bool HandlePostGzipEchoBody(const FHttpServerRequest& Request, const FHtt
 	return true;
 }
 
+// GET /webtests/ssltests/info
+// Describes the TLS test ports (see WebTestsTlsProxy.h): root PEM, public key pins, ports and SANs.
+// 404 when the TLS ports are not running, so clients can skip their TLS tests.
+static bool HandleSslTestsInfo(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+{
+	FString InfoJson;
+	FString RootPem;
+	if (!GetSslTestInfo(InfoJson, RootPem))
+	{
+		LogRequest(Request, 404);
+		OnComplete(FHttpServerResponse::Error(EHttpServerResponseCodes::NotFound));
+		return true;
+	}
+
+	LogRequest(Request, 200);
+	OnComplete(JsonResponse(InfoJson));
+	return true;
+}
+
+// GET /webtests/ssltests/ca.pem
+// The test root certificate, for installing it in a trust store.
+static bool HandleSslTestsCaPem(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+{
+	FString InfoJson;
+	FString RootPem;
+	if (!GetSslTestInfo(InfoJson, RootPem))
+	{
+		LogRequest(Request, 404);
+		OnComplete(FHttpServerResponse::Error(EHttpServerResponseCodes::NotFound));
+		return true;
+	}
+
+	LogRequest(Request, 200);
+	OnComplete(FHttpServerResponse::Create(RootPem, TEXT("application/x-pem-file")));
+	return true;
+}
+
+// GET /webtests/ssltests/redirect?to=<url-encoded absolute URL>
+// Redirects to any absolute http or https URL, which lets a test redirect between TLS ports.
+static bool HandleSslTestsRedirect(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+{
+	// HTTPServer has already URL-decoded the query parameter values.
+	const FString* Target = Request.QueryParams.Find(TEXT("to"));
+	int32 LineBreakIndex = INDEX_NONE;
+	const bool bValidTarget = Target != nullptr
+		&& (Target->StartsWith(TEXT("http://"), ESearchCase::IgnoreCase) || Target->StartsWith(TEXT("https://"), ESearchCase::IgnoreCase))
+		&& !Target->FindChar(TCHAR('\r'), LineBreakIndex)
+		&& !Target->FindChar(TCHAR('\n'), LineBreakIndex);
+	if (!bValidTarget)
+	{
+		LogRequest(Request, 400);
+		OnComplete(FHttpServerResponse::Error(EHttpServerResponseCodes::BadRequest, TEXT("errors.webtests.invalid_redirect"), TEXT("'to' must be an absolute http or https URL")));
+		return true;
+	}
+
+	LogRequest(Request, 302);
+	TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+	Response->Code = EHttpServerResponseCodes::Redirect;
+	Response->Headers.Add(TEXT("Location"), { *Target });
+	OnComplete(MoveTemp(Response));
+	return true;
+}
+
 // ---------------------------------------------------------------------------
 // Public entry point
 // ---------------------------------------------------------------------------
@@ -500,6 +564,15 @@ void StartHttpServer(uint32 Port)
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/post_gzip_echo_body")),
 		EVerb::VERB_POST,
 		FHttpRequestHandler::CreateStatic(&HandlePostGzipEchoBody));
+	Router->BindRoute(FHttpPath(TEXT("/webtests/ssltests/info")),
+		EVerb::VERB_GET,
+		FHttpRequestHandler::CreateStatic(&HandleSslTestsInfo));
+	Router->BindRoute(FHttpPath(TEXT("/webtests/ssltests/ca.pem")),
+		EVerb::VERB_GET,
+		FHttpRequestHandler::CreateStatic(&HandleSslTestsCaPem));
+	Router->BindRoute(FHttpPath(TEXT("/webtests/ssltests/redirect")),
+		EVerb::VERB_GET,
+		FHttpRequestHandler::CreateStatic(&HandleSslTestsRedirect));
 
 	FHttpServerModule::Get().StartAllListeners();
 	UE_LOGF(LogHttpServer, Display, "HTTP server listening on http://0.0.0.0:%d/", Port);

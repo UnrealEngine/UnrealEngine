@@ -14,8 +14,10 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/SourceLocation.h"
 #include "Ssl.h"
 #include "TestHarness.h"
+#include "TestMacros/ExpectedLogs.h"
 
 /**
  *  Shared fixture utilities for WebTests (Http and WebSockets tests)
@@ -30,6 +32,7 @@
  *  - FMockRetryManager: exposes protected FHttpRetrySystem::FManager members
  *  - FHttpModuleTestFixture: base fixture for HTTP module tests
  *  - FWaitUntilCompleteHttpFixture: fixture with request-completion tracking
+ *  - FExpectedLogs: log lines a test expects, held until its fixture has been destroyed
  *
  *  -----------------------------------------------------------------------
  */
@@ -50,6 +53,48 @@ public:
 	using FHttpModule::HttpConnectionTimeout;
 	using FHttpModule::HttpTotalTimeout;
 	using FHttpModule::HttpActivityTimeout;
+};
+
+/**
+ * Holds the log lines a test expects until it is destroyed, as EXPECT_LOG does until the end of a block. A fixture
+ * derives from it ahead of what it builds on, so the lines its teardown logs (requests or connections still in flight,
+ * module shutdown) are expected too.
+ */
+class FExpectedLogs
+{
+public:
+	static constexpr FExpectedLogCount AnyNumber = FExpectedLogCount::AnyNumber();
+	static constexpr FExpectedLogCount AtLeastOnce = FExpectedLogCount::AtLeastOnce();
+	static constexpr FExpectedLogCount Never = FExpectedLogCount::Never();
+
+	static constexpr FExpectedLogCount Exactly(int32 Count)
+	{
+		return FExpectedLogCount::Exactly(Count);
+	}
+
+	/** Expects lines of the category and verbosity whose message matches Text. A count which does not agree is reported at Location, as MacroName. */
+	void ExpectLog(const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, FStringView Text, FExpectedLogCount Count,
+		EAutomationExpectedMessageFlags::MatchType CompareType = EAutomationExpectedMessageFlags::Contains,
+		UE::FSourceLocation Location = UE::FSourceLocation::Current(), const char* MacroName = "EXPECT_LOG")
+	{
+		Add(FExpectedLogScope(Category, Verbosity, Text, Count, CompareType), Location, MacroName);
+	}
+
+	/** Same, for a category this module cannot reference, e.g. one of another module's private categories */
+	void ExpectLog(FName CategoryName, ELogVerbosity::Type Verbosity, FStringView Text, FExpectedLogCount Count,
+		EAutomationExpectedMessageFlags::MatchType CompareType = EAutomationExpectedMessageFlags::Contains,
+		UE::FSourceLocation Location = UE::FSourceLocation::Current(), const char* MacroName = "EXPECT_LOG")
+	{
+		Add(FExpectedLogScope(CategoryName, Verbosity, Text, Count, CompareType), Location, MacroName);
+	}
+
+private:
+	void Add(FExpectedLogScope&& Scope, const UE::FSourceLocation& Location, const char* MacroName)
+	{
+		ExpectedLogs.Add(MakeUnique<UE::LowLevelTests::FExpectedLog>(MoveTemp(Scope), Catch::SourceLineInfo(Location.GetFileName(), Location.GetLine()), MacroName));
+	}
+
+	TArray<TUniquePtr<UE::LowLevelTests::FExpectedLog>> ExpectedLogs;
 };
 
 class FHttpTestLogLevelInitializer
@@ -135,6 +180,10 @@ public:
  *   -web_server_http_port=<port>            (default: 8000)
  *   -web_server_websockets_port=<port>      (default: 8001)
  *   -very_verbose=true                      (default: false) — enables VeryVerbose log level
+ *   -ssl_http_test_root_in_os_store=true    (default: false) - the SSL test root is installed in the OS trust store,
+ *                                           so Http backends which only use that store can run the [SSL] cases that need it
+ *
+ * TLS ports are not set here: the test server publishes them, see WebTestsSslBootstrap.h.
  */
 struct FWebTestSettings
 {
@@ -143,11 +192,13 @@ struct FWebTestSettings
 		, WebServerHttpPort(8000)
 		, WebServerWsPort(8001)
 		, bVeryVerbose(false)
+		, bSslHttpTestRootInOsStore(false)
 	{
 		FParse::Value(FCommandLine::Get(), TEXT("web_server_ip="), WebServerIp);
 		FParse::Value(FCommandLine::Get(), TEXT("web_server_http_port="), WebServerHttpPort);
 		FParse::Value(FCommandLine::Get(), TEXT("web_server_websockets_port="), WebServerWsPort);
 		FParse::Bool(FCommandLine::Get(), TEXT("very_verbose="), bVeryVerbose);
+		FParse::Bool(FCommandLine::Get(), TEXT("ssl_http_test_root_in_os_store="), bSslHttpTestRootInOsStore);
 	}
 
 	/** Base HTTP URL: "http://<ip>:<port>" */
@@ -162,10 +213,20 @@ struct FWebTestSettings
 	/** URL prefix for the websocket test routes: "ws://<ip>:<wsport>/webtests/websocketstests" */
 	FString UrlWebSocketsTests() const { return FString::Format(TEXT("{0}/webtests/websocketstests"), { *WsUrlBase() }); }
 
+	/** Server address as it appears in a URL authority, with an IPv6 literal in brackets */
+	FString UrlHost() const { return WebServerIp.Contains(TEXT(":")) ? FString::Format(TEXT("[{0}]"), { *WebServerIp }) : WebServerIp; }
+
+	/** Base HTTPS URL for one of the TLS ports of the server: "https://<ip>:<port>" */
+	FString HttpsUrlBase(uint32 Port) const { return FString::Format(TEXT("https://{0}:{1}"), { *UrlHost(), Port }); }
+
+	/** Base secure WebSocket URL for one of the TLS ports of the server: "wss://<ip>:<port>" */
+	FString WssUrlBase(uint32 Port) const { return FString::Format(TEXT("wss://{0}:{1}"), { *UrlHost(), Port }); }
+
 	FString WebServerIp;
 	uint32  WebServerHttpPort;
 	uint32  WebServerWsPort;
 	bool    bVeryVerbose;
+	bool    bSslHttpTestRootInOsStore;
 };
 
 /**

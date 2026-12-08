@@ -133,29 +133,20 @@ namespace HttpTestUtils
  * Holds the log lines a test expects until its fixture has been destroyed: the fixture teardown waits for the requests
  * still in flight and shuts the http module down, which logs too. Use it through TExpectLogs.
  */
-class FExpectedHttpLogs
+class FExpectedHttpLogs : public FExpectedLogs
 {
 public:
-	static constexpr FExpectedLogCount AnyNumber = FExpectedLogCount::AnyNumber();
-	static constexpr FExpectedLogCount AtLeastOnce = FExpectedLogCount::AtLeastOnce();
-	static constexpr FExpectedLogCount Never = FExpectedLogCount::Never();
-
-	static constexpr FExpectedLogCount Exactly(int32 Count)
-	{
-		return FExpectedLogCount::Exactly(Count);
-	}
-
 	/** Expects LogHttp warnings whose message contains Text. A count which does not agree is reported at Location. */
 	void ExpectWarning(const TCHAR* Text, FExpectedLogCount Count = FExpectedLogCount::Exactly(1), EAutomationExpectedMessageFlags::MatchType CompareType = EAutomationExpectedMessageFlags::Contains,
 		UE::FSourceLocation Location = UE::FSourceLocation::Current())
 	{
-		ExpectedLogs.Add(MakeUnique<UE::LowLevelTests::FExpectedLog>(FExpectedLogScope(LogHttp, ELogVerbosity::Warning, Text, Count, CompareType), ToLineInfo(Location)));
+		ExpectLog(LogHttp, ELogVerbosity::Warning, Text, Count, CompareType, Location);
 	}
 
 	/** Expects no LogHttp warning whose message contains Text */
 	void ExpectNoWarning(const TCHAR* Text, UE::FSourceLocation Location = UE::FSourceLocation::Current())
 	{
-		ExpectedLogs.Add(MakeUnique<UE::LowLevelTests::FExpectedLog>(FExpectedLogScope(LogHttp, ELogVerbosity::Warning, Text, Never), ToLineInfo(Location), "EXPECT_NO_LOG"));
+		ExpectLog(LogHttp, ELogVerbosity::Warning, Text, Never, EAutomationExpectedMessageFlags::Contains, Location, "EXPECT_NO_LOG");
 	}
 
 	/** Requests which fail, and the lines about why, which some http backends log, each in its own words */
@@ -207,14 +198,6 @@ public:
 		ExpectWarning(TEXT("Retry "), Count, EAutomationExpectedMessageFlags::Contains, Location);
 		ExpectWarning(TEXT("HttpRetry: "), AnyNumber);
 	}
-
-private:
-	static Catch::SourceLineInfo ToLineInfo(const UE::FSourceLocation& Location)
-	{
-		return Catch::SourceLineInfo(Location.GetFileName(), Location.GetLine());
-	}
-
-	TArray<TUniquePtr<UE::LowLevelTests::FExpectedLog>> ExpectedLogs;
 };
 
 /** Fixture which can expect log lines, destroyed after FixtureType so the lines logged by its teardown are expected too */

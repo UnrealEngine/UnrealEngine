@@ -19,5 +19,11 @@ public class WebTestsServerCpp : ModuleRules
 				"Sockets",
 				"Json",
 			});
+
+		// The TLS test proxy (WebTestsTlsProxy.cpp) and its certificate generation (WebTestsTlsCerts.cpp)
+		// call OpenSSL directly. The SSL include path is only for SslIncludes.h, which includes the OpenSSL
+		// headers in the right order; nothing links against the SSL module itself.
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
+		PrivateIncludePathModuleNames.Add("SSL");
 	}
 }

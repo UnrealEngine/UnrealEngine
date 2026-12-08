@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using EpicGames.Core;
 using UnrealBuildTool;
 using Gauntlet;
@@ -22,6 +23,13 @@ namespace LowLevelTests
 		private StreamWriter ServerLogWriter;
 
 		private static readonly int[] WebServerPorts = { 8000, 8001 };
+
+		// The TLS test ports of the C++ server: one per scenario from its default -ssl_base_port=8443, see
+		// WebTestsServerCpp/Private/WebTestsTlsProxy.h. A device that reaches the server on its own loopback needs them
+		// forwarded too.
+		private static readonly int[] TlsTestPorts = { 8443, 8444, 8445, 8446, 8447, 8448, 8449, 8450, 8451, 8452 };
+
+		private static IEnumerable<int> PortsToForward => bUseCppServer ? WebServerPorts.Concat(TlsTestPorts) : WebServerPorts;
 
 		// Set once the test command line points an Android device at its own loopback, so the forwards it relies on are
 		// set up again for every later pass: the command line is built once, but the forwards are removed after each pass.
@@ -103,7 +111,7 @@ namespace LowLevelTests
 				++NumDevices;
 
 				string ExistingForwards = TargetDeviceAndroid.RunAdbGlobalCommand($"-s {Serial} reverse --list", bPauseErrorParsing: true).Output;
-				foreach (int Port in WebServerPorts)
+				foreach (int Port in PortsToForward)
 				{
 					if (ExistingForwards.Contains($"tcp:{Port} tcp:{Port}"))
 					{

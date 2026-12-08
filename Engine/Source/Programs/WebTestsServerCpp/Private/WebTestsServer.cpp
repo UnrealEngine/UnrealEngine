@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WebTestsServer.h"
+#include "WebTestsTlsProxy.h"
 #include "Containers/Ticker.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "HttpServerModule.h"
@@ -67,8 +70,31 @@ int32 RunWebTestsServer(int32 ArgC, TCHAR** ArgV)
 	GConfig->SetInt(TEXT("HTTPServer.Listeners"), TEXT("DefaultConnectionsBacklogSize"), 1024, GEngineIni);
 	GConfig->SetInt(TEXT("HTTPServer.Listeners"), TEXT("DefaultMaxConnectionsAcceptPerFrame"), 256, GEngineIni);
 
-	StartHttpServer(8000);
-	StartWebSocketServer(8001);
+	const uint32 HttpPort = 8000;
+	const uint32 WebSocketPort = 8001;
+
+	// TLS test ports in front of the two servers below, see WebTestsTlsProxy.h. They start first: launchers wait for
+	// the plain ports to accept connections, and generating the certificates must not delay the info route past
+	// the clients' timeout. A failure leaves the plain servers running; /webtests/ssltests/info then answers 404 and
+	// clients skip their TLS tests.
+	const bool bTlsEnabled = !FParse::Param(FCommandLine::Get(), TEXT("ssl_disable"));
+	if (bTlsEnabled)
+	{
+		FWebTestsTlsSettings TlsSettings;
+		FParse::Value(FCommandLine::Get(), TEXT("ssl_base_port="), TlsSettings.BasePort);
+		FParse::Value(FCommandLine::Get(), TEXT("ssl_ca_dir="), TlsSettings.CaDirectory, /*bShouldStopOnSeparator=*/false);
+
+		FString SubjectAltNameList;
+		if (FParse::Value(FCommandLine::Get(), TEXT("ssl_san="), SubjectAltNameList, /*bShouldStopOnSeparator=*/false))
+		{
+			SubjectAltNameList.ParseIntoArray(TlsSettings.ExtraSubjectAltNames, TEXT(","), true);
+		}
+
+		StartTlsProxies(TlsSettings, HttpPort, WebSocketPort);
+	}
+
+	StartHttpServer(HttpPort);
+	StartWebSocketServer(WebSocketPort);
 
 	const float TickInterval = 1.0f / 60.0f;
 	double LastTickTime = FPlatformTime::Seconds();
@@ -82,6 +108,8 @@ int32 RunWebTestsServer(int32 ArgC, TCHAR** ArgV)
 		FPlatformProcess::SleepNoStats(TickInterval);
 	}
 
+	// Before the servers it forwards to, so no new connection reaches them while they shut down.
+	StopTlsProxies();
 	FHttpServerModule::Get().StopAllListeners();
 	FWebSocketServerModule::Get().StopAllServers();
 

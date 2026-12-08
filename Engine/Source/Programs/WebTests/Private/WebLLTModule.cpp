@@ -7,7 +7,9 @@
 #include "Modules/ModuleManager.h"
 #include "TestRunner.h"
 
+#include "TestCommon/CoreUtilities.h"
 #include "TestCommon/Initialization.h"
+#include "WebTestsSslBootstrap.h"
 #include <catch2/catch_test_macros.hpp>
 
 GROUP_AFTER_GLOBAL(Catch::DefaultGroup)
@@ -33,6 +35,13 @@ void InitializeWebTests()
 	{
 		FModuleManager::LoadModulePtr<IModuleInterface>(*ModuleName);
 	}
+
+	// The test runner does not create GConfig for this target. The SSL bootstrap stores the test root paths in the
+	// [SSL] config, so the config system is initialized the same way the common low level test initialization does.
+	InitConfig();
+
+	// Must run before anything loads the SSL module, which builds its trusted root array only once at startup
+	UE::WebTests::Ssl::InitializeSslTestEnv();
 }
 
 void CleanupWebTests()

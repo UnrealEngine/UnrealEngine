@@ -93,16 +93,13 @@ public:
  * Holds the log lines a test expects until its fixture has been destroyed: the fixture teardown runs the test until it
  * quits and shuts the websockets module down, which logs too. Use it through TExpectWebSocketsLogs.
  */
-class FExpectedWebSocketsLogs
+class FExpectedWebSocketsLogs : public FExpectedLogs
 {
 public:
-	static constexpr FExpectedLogCount AnyNumber = FExpectedLogCount::AnyNumber();
-
 	/** Expects LogWebSockets warnings whose message contains Text. A count which does not agree is reported at Location. */
 	void ExpectWarning(const TCHAR* Text, FExpectedLogCount Count = FExpectedLogCount::Exactly(1), UE::FSourceLocation Location = UE::FSourceLocation::Current())
 	{
-		ExpectedLogs.Add(MakeUnique<UE::LowLevelTests::FExpectedLog>(FExpectedLogScope(LogWebSockets, ELogVerbosity::Warning, Text, Count),
-			Catch::SourceLineInfo(Location.GetFileName(), Location.GetLine())));
+		ExpectLog(LogWebSockets, ELogVerbosity::Warning, Text, Count, EAutomationExpectedMessageFlags::Contains, Location);
 	}
 
 	/** Warnings and errors of libwebsockets itself, which it logs depending on timing, as LogWebSockets warnings */
@@ -111,9 +108,6 @@ public:
 		ExpectWarning(TEXT("Lws(Warning): "), AnyNumber);
 		ExpectWarning(TEXT("Lws(Error): "), AnyNumber);
 	}
-
-private:
-	TArray<TUniquePtr<UE::LowLevelTests::FExpectedLog>> ExpectedLogs;
 };
 
 /** Fixture which can expect log lines, destroyed after FixtureType so the lines logged by its teardown are expected too */

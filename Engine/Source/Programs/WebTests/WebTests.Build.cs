@@ -48,6 +48,10 @@ public class WebTests : TestModuleRules
 				"XMPP",
 				"Json"
 			});
+
+		// The libwebsockets client sets no minimum TLS version, so whether a wss server offering only TLS 1.0/1.1
+		// is rejected depends on the defaults of the OpenSSL it links; OpenSSL 3 refuses those versions.
+		PrivateDefinitions.Add("WEBTESTS_SSL_OPENSSL3=" + (OpenSSL.TargetUsesOpenSSL3(Target) ? "1" : "0"));
 	}
 }
 
