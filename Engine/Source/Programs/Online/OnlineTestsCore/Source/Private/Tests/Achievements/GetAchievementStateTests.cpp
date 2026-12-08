@@ -82,13 +82,24 @@ ACHIEVEMENTS_TEST_CASE("Get Achievement State (Success)", EG_ACHIEVEMENTS_GETACH
 	GetParams.LocalAccountId = AccountId;
 	GetParams.AchievementId = TEXT("test_unlockachievements");
 
+	// Null starts every run with fresh (locked) state; persistent backends cannot guarantee that.
+	const bool bCheckFreshStateValues = GetServiceType() == UE::Online::EOnlineServices::Null;
+
 	LoginPipeline.EmplaceStep<FQueryAchievementDefinitionsHelper>(MoveTemp(QueryDefinitionsHelperParams))
 	.EmplaceStep<FQueryAchievementStatesHelper>(MoveTemp(QueryStatesHelperParams))
-	.EmplaceLambda([&GetParams](const IOnlineServicesPtr& OnlineSubsystem)
+	.EmplaceLambda([&GetParams, bCheckFreshStateValues](const IOnlineServicesPtr& OnlineSubsystem)
 	{
 		UE::Online::IAchievementsPtr AchievementsInterface = OnlineSubsystem->GetAchievementsInterface();
+		const FString AchievementId = GetParams.AchievementId;
 		const UE::Online::TOnlineResult<UE::Online::FGetAchievementState> Result = AchievementsInterface->GetAchievementState(MoveTemp(GetParams));
-		CHECK_OP(Result);
+		REQUIRE_OP(Result);
+		const UE::Online::FAchievementState& State = Result.GetOkValue().AchievementState;
+		CHECK(State.AchievementId == AchievementId);
+		if (bCheckFreshStateValues)
+		{
+			CHECK(State.Progress == 0.0f);
+			CHECK(State.UnlockTime == FDateTime());
+		}
 	});
 
 	RunToCompletion();
