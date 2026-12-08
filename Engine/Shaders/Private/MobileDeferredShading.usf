@@ -211,6 +211,21 @@ FALVSample SampleBakedAmbientLightingVolumes(float2 SvPosition)
 }
 #endif
 
+#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_AMBIENTLIGHTINGVOLUME_SINGLE_VOLUME_PER_VOXEL && ENABLE_AMBIENT_LIGHTING_VOLUME
+// Pixels whose view ray misses the ALV world culling grid have no ALV coverage: skip the volume lookup (translated world has the camera at the origin).
+bool ViewRayIntersectsALVGrid(float3 RayDirection)
+{
+	const float3 InvDirection = rcp(RayDirection);
+	const float3 T0 = ALVTranslatedWorldCullingAABBMin * InvDirection;
+	const float3 T1 = ALVTranslatedWorldCullingAABBMax * InvDirection;
+	const float3 TMin = min(T0, T1);
+	const float3 TMax = max(T0, T1);
+	return min3(TMax.x, TMax.y, TMax.z) >= max(max3(TMin.x, TMin.y, TMin.z), 0.0f);
+}
+#else
+bool ViewRayIntersectsALVGrid(float3 RayDirection) { return true; }
+#endif
+
 void ReflectionEnvironmentSkyLighting(
 	FGBufferData GBuffer,
 	float4 SvPosition, // Not half for pixel loading to work correctly.
@@ -233,7 +248,7 @@ void ReflectionEnvironmentSkyLighting(
 	// Because the ReflectionEnvironmentSkyLighting pass does not have a special ALV permutation, ENABLE_AMBIENT_LIGHTING_VOLUME defaults to 0 there and this becomes a dynamic branch.
 	FALVSample ALVSample = GetDefaultALVSample();
 	BRANCH
-	if (ENABLE_AMBIENT_LIGHTING_VOLUME || ALVInstcount > 0)
+	if ((ENABLE_AMBIENT_LIGHTING_VOLUME || ALVInstcount > 0) && (IsOrthoProjection(ResolvedView) || ViewRayIntersectsALVGrid(CameraVector)))
 	{
 		ALVSample = SampleAmbientLightingVolumesFromWorld(TranslatedWorldPosition);
 	}
