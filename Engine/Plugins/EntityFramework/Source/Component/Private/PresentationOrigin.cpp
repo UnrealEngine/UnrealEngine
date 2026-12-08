@@ -242,9 +242,9 @@ void presentation_origin::UnregisterRenderUpdateConnector() const
 		}
 	}
 
-	// Drop the render override so a prop that outlives this origin (e.g. origin swap) snaps back to
-	// its logical transform instead of freezing at the last bone pose.
-	ClearPropRenderTransformOverride();
+	// A prop that outlives this origin (e.g. origin swap) goes back to the render override it had before, or to
+	// its logical transform when it had none, instead of freezing at the last bone pose.
+	RestorePropRenderTransformOverride();
 }
 
 void presentation_origin::UpdateRenderTransform(float /*DeltaTime*/)
@@ -274,37 +274,64 @@ void presentation_origin::UpdateRenderTransform(float /*DeltaTime*/)
 	// animated bone for the dependent. Result is the prop's desired RENDER world transform.
 	const FTransform PropRenderWorld = PropTC->GetLocalFTransformDirect() * BoneWorld;
 
-	SetPropRenderTransformOverride(&PropRenderWorld);
+	SetPropRenderTransformOverride(PropRenderWorld);
 }
 
-void presentation_origin::ClearPropRenderTransformOverride() const
-{
-	SetPropRenderTransformOverride(nullptr);
-}
-
-void presentation_origin::SetPropRenderTransformOverride(const FTransform* InTransform) const
+verse::mesh_component* presentation_origin::GetPropMesh() const
 {
 	verse::transform_component* PropTC = Cast<verse::transform_component>(GetOuter());
-	if (!PropTC)
-	{
-		return;
-	}
+	verse::entity* PropEntity = PropTC ? PropTC->GetEntity() : nullptr;
+	return PropEntity ? PropEntity->GetComponentByType<verse::mesh_component>() : nullptr;
+}
 
-	verse::entity* PropEntity = PropTC->GetEntity();
-	if (!PropEntity)
-	{
-		return;
-	}
-
-	verse::mesh_component* PropMesh = PropEntity->GetComponentByType<verse::mesh_component>();
+void presentation_origin::SetPropRenderTransformOverride(const FTransform& InTransform) const
+{
+	verse::mesh_component* PropMesh = GetPropMesh();
 	if (!PropMesh)
 	{
 		return;
 	}
 
-	if (InTransform)
+	// Another owner of the override, such as an actor pose publisher, may have set it since this origin last drew
+	// the prop. Its latest value is the one to put back when this origin stops.
+	const TOptional<FTransform>& Current = PropMesh->GetRenderTransformOverride();
+	const bool bCurrentIsDrawn = DrawnOverride.IsSet() && Current.IsSet() && Current->Equals(DrawnOverride.GetValue(), 0.0);
+	if (!bCurrentIsDrawn)
 	{
-		PropMesh->SetRenderTransformOverride(*InTransform);
+		OverrideToRestore = Current;
+	}
+
+	PropMesh->SetRenderTransformOverride(InTransform);
+	DrawnOverride = InTransform;
+}
+
+void presentation_origin::RestorePropRenderTransformOverride() const
+{
+	if (!DrawnOverride.IsSet())
+	{
+		return;
+	}
+	const FTransform Drawn = DrawnOverride.GetValue();
+	const TOptional<FTransform> ToRestore = OverrideToRestore;
+	DrawnOverride.Reset();
+	OverrideToRestore.Reset();
+
+	verse::mesh_component* PropMesh = GetPropMesh();
+	if (!PropMesh)
+	{
+		return;
+	}
+
+	// An override that another owner set after this origin's last frame is theirs, so it stays.
+	const TOptional<FTransform>& Current = PropMesh->GetRenderTransformOverride();
+	if (!Current.IsSet() || !Current->Equals(Drawn, 0.0))
+	{
+		return;
+	}
+
+	if (ToRestore.IsSet())
+	{
+		PropMesh->SetRenderTransformOverride(ToRestore.GetValue());
 	}
 	else
 	{
@@ -331,6 +358,11 @@ void presentation_origin::InitNative(const verse::string& InSocketName, verse::e
 		Opt = TNonNullPtr<verse::entity>(InMeshEntity);
 	}
 	MeshEntity.Set(Opt, this);
+}
+
+void presentation_origin::StopPresentingNative()
+{
+	UnregisterRenderUpdateConnector();
 }
 
 // ---------------------------------------------------------------------------

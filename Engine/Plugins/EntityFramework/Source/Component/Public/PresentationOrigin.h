@@ -3,6 +3,8 @@
 #pragma once
 
 #include "UpdateConnector.h"
+#include "Math/Transform.h"
+#include "Misc/Optional.h"
 #include "SpatialMath/Transform.h"
 #include "Entity.h"
 
@@ -15,6 +17,8 @@ struct FMeshEntityComponentImpl;
 
 namespace verse
 {
+
+class mesh_component;
 
 /**
  * Positions an entity on another entity's mesh at name attachment (bone, socket, ...).
@@ -36,6 +40,13 @@ public:
 
 	UE_API void InitNative(const verse::string& InSocketName, verse::entity* InMeshEntity);
 
+	/**
+	 * Stops drawing the prop at the animated bone and gives its mesh back the render override it had before, if any,
+	 * unless another owner has set the override since. For a caller that replaces this origin on the prop: until
+	 * garbage collection destroys it, the origin keeps drawing the prop at the bone.
+	 */
+	UE_API void StopPresentingNative();
+
 private:
 	FMeshEntityComponentImpl* ResolveMeshImpl() const;
 
@@ -53,8 +64,13 @@ private:
 	void UnregisterRenderUpdateConnector() const;
 	void UpdateRenderTransform(float DeltaTime);
 
-	void SetPropRenderTransformOverride(const FTransform* InTransform) const;
-	void ClearPropRenderTransformOverride() const;
+	/** The mesh_component on the prop entity this origin positions, or nullptr. */
+	verse::mesh_component* GetPropMesh() const;
+
+	void SetPropRenderTransformOverride(const FTransform& InTransform) const;
+
+	/** Puts back the prop mesh's render override from before this origin drew it, unless another owner has set it since. */
+	void RestorePropRenderTransformOverride() const;
 
 	TVal<verse::string> SocketName;
 	TPtr<TOptional<TNonNullPtr<verse::entity>>> MeshEntity;
@@ -64,6 +80,12 @@ private:
 
 	/** Shadow transform dependency node. */
 	mutable FUpdateConnector RenderUpdateConnector;
+
+	/** The render override this origin last gave the prop mesh. Unset while the origin is not drawing the prop. */
+	mutable TOptional<FTransform> DrawnOverride;
+
+	/** The prop mesh's render override from another owner, put back when this origin stops. Unset when there was none. */
+	mutable TOptional<FTransform> OverrideToRestore;
 };
 
 } // verse
