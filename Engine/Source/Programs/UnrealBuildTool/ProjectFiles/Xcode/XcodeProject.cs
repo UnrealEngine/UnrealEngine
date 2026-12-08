@@ -693,8 +693,6 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			{
 				foreach (UnrealTargetPlatform platform in platforms.Where(policy.IsValidPlatform)) // @todo support other platforms
 				{
-					UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(platform);
-
 					// Check we have targets (Expected to be no Engine targets when generating for a single .uproject)
 					if (_projectFile!.ProjectTargets.Count == 0 && _projectFile!.BaseDir != Unreal.EngineDirectory)
 					{
@@ -704,18 +702,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					// Now go through all of the target types for this project
 					foreach (ProjectTarget projectTarget in _projectFile.ProjectTargets.OfType<ProjectTarget>().Where(projectTarget => policy.IsValidTarget(configuration, platform, projectTarget)))
 					{
-						// Figure out if this is a monolithic build
-						bool shouldCompileMonolithic = buildPlatform.ShouldCompileMonolithicBinary(platform);
-						bool forceRetainTargetNameAsExeName = false;
-						try
-						{
-							TargetRules projectTargetRules = projectTarget.CreateRulesDelegate(platform, configuration);
-							shouldCompileMonolithic |= projectTargetRules.LinkType == TargetLinkType.Monolithic;
-							forceRetainTargetNameAsExeName = projectTargetRules.MacPlatform.bForceTargetNameAsExeName;
-						}
-						catch (BuildException)
-						{
-						}
+						CombinationFacts facts = CombinationFacts.Create(new ProjectTargetMatrixEntry(configuration, platform, projectTarget));
 
 						string configName = configuration.ToString();
 						if (!MakeProjectPerTarget)
@@ -729,44 +716,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						if (buildConfigs.Where(config => config.DisplayName == configName).ToList().Count == 0)
 						{
 							string targetName = projectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions();
-							// Get the .uproject directory
-							DirectoryReference? uprojectDirectory = DirectoryReference.FromFile(projectTarget.UnrealProjectFilePath);
-
-							bool outputExecutableToEngineBinaries = UEBuildTarget.ShouldOutputExecutableToEngineBinaries(new ReadOnlyTargetRules(projectTarget.TargetRules!), shouldCompileMonolithic);
-
-							// Get the output directory
-							DirectoryReference rootDirectory;
-							if (uprojectDirectory != null &&
-								(shouldCompileMonolithic || projectTarget.TargetRules!.BuildEnvironment == TargetBuildEnvironment.Unique) &&
-								projectTarget.TargetRules!.File!.IsUnderDirectory(uprojectDirectory))
-							{
-								rootDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(uprojectDirectory, projectTarget.TargetRules.File!);
-							}
-							else if (outputExecutableToEngineBinaries)
-							{
-								rootDirectory = Unreal.EngineDirectory;
-							}
-							else
-							{
-								rootDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(Unreal.EngineDirectory, projectTarget.TargetRules!.File!);
-							}
-
-							string exeName = targetName;
-							if (!shouldCompileMonolithic
-								&& projectTarget.TargetRules!.Type != TargetType.Program
-								&& !forceRetainTargetNameAsExeName
-								&& !outputExecutableToEngineBinaries)
-							{
-								// Figure out what the compiled binary will be called so that we can point the IDE to the correct file
-								if (projectTarget.TargetRules.Type != TargetType.Game)
-								{
-									// Only if shared - unique retains the Target Name
-									if (projectTarget.TargetRules.BuildEnvironment == TargetBuildEnvironment.Shared)
-									{
-										exeName = "Unreal" + projectTarget.TargetRules.Type.ToString();
-									}
-								}
-							}
+							(DirectoryReference rootDirectory, string exeName, _) = facts.GetExecutable(ExecutablePathPolicy.Xcode);
 
 							buildConfigs.Add(new UnrealBuildConfig(configName, targetName, exeName, projectTarget, configuration, rootDirectory));
 						}

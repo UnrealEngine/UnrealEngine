@@ -518,12 +518,13 @@ namespace UnrealBuildTool
 
 						ProjectData.Target newTarget = new(newProject, target.TargetRules ?? throw new BuildException("Target {0} has no rules", target.Name));
 
-						foreach ((UnrealTargetConfiguration config, UnrealTargetPlatform platform, ProjectTarget _) in ProjectTargetMatrix.Enumerate(ProjectTargetMatrixPolicy.VSCode(_hostPlatform), configs, SupportedPlatforms, [target]))
+						foreach (ProjectTargetMatrixEntry entry in ProjectTargetMatrix.Enumerate(ProjectTargetMatrixPolicy.VSCode(_hostPlatform), configs, SupportedPlatforms, [target]))
 						{
-							newTarget.BuildProducts.Add(new ProjectData.BuildProduct(GetExecutableFilename(project, target, platform, config))
+							FileReference executable = CombinationFacts.Create(entry).GetExecutable(ExecutablePathPolicy.VSCode).File ?? throw new BuildException("Target {0} has no executable", target.Name);
+							newTarget.BuildProducts.Add(new ProjectData.BuildProduct(executable)
 							{
-								Platform = platform,
-								Config = config,
+								Platform = entry.Platform,
+								Config = entry.Configuration,
 								UProjectFile = target.UnrealProjectFilePath,
 								OutputType = ProjectData.EOutputType.Exe,
 								CSharpInfo = null
@@ -1125,77 +1126,6 @@ namespace UnrealBuildTool
 
 				outFile.EndArray();
 			}
-		}
-
-		private static FileReference GetExecutableFilename(ProjectFile project, ProjectTarget target, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration)
-		{
-			TargetRules? targetRulesObject = target.TargetRules;
-			FileReference targetFilePath = target.TargetFilePath;
-			string targetName = targetFilePath == null ? project.ProjectFilePath.GetFileNameWithoutExtension() : targetFilePath.GetFileNameWithoutAnyExtensions();
-			string ubtPlatformName = platform.ToString();
-
-			// Setup output path
-			UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(platform);
-
-			// Figure out if this is a monolithic build
-			bool shouldCompileMonolithic = buildPlatform.ShouldCompileMonolithicBinary(platform);
-
-			if (targetRulesObject != null)
-			{
-				try
-				{
-					shouldCompileMonolithic |= (target.CreateRulesDelegate(platform, configuration).LinkType == TargetLinkType.Monolithic);
-				}
-				catch (BuildException)
-				{
-				}
-			}
-
-			TargetType targetRulesType = target.TargetRules == null ? TargetType.Program : target.TargetRules.Type;
-
-			// Get the output directory
-			DirectoryReference rootDirectory = Unreal.EngineDirectory;
-			if (targetRulesType != TargetType.Program && (shouldCompileMonolithic || targetRulesObject!.BuildEnvironment == TargetBuildEnvironment.Unique))
-			{
-				if (target.UnrealProjectFilePath != null)
-				{
-					rootDirectory = target.UnrealProjectFilePath.Directory;
-				}
-			}
-
-			if (targetRulesType == TargetType.Program)
-			{
-				if (target.UnrealProjectFilePath != null)
-				{
-					rootDirectory = target.UnrealProjectFilePath.Directory;
-				}
-			}
-
-			// Get the output directory
-			DirectoryReference outputDirectory = DirectoryReference.Combine(rootDirectory, "Binaries", ubtPlatformName);
-
-			// Get the executable name (minus any platform or config suffixes)
-			string binaryName;
-			if (target.TargetRules!.BuildEnvironment == TargetBuildEnvironment.Shared && targetRulesType != TargetType.Program)
-			{
-				binaryName = UEBuildTarget.GetAppNameForTargetType(targetRulesType);
-			}
-			else
-			{
-				binaryName = targetName;
-			}
-
-			// Make the output file path
-			string binaryFileName = UEBuildTarget.MakeBinaryFileName(binaryName, targetRulesObject!.DecoratedSeparator, platform, configuration, targetRulesObject!.Architectures, targetRulesObject.UndecoratedConfiguration, UEBuildBinaryType.Executable);
-			string executableFilename = FileReference.Combine(outputDirectory, binaryFileName).FullName;
-
-			// Include the path to the actual executable for a Mac app bundle
-			if (platform == UnrealTargetPlatform.Mac && !target.TargetRules.bIsBuildingConsoleApplication)
-			{
-				executableFilename += ".app/Contents/MacOS/" + Path.GetFileName(executableFilename);
-			}
-
-			return new FileReference(executableFilename);
 		}
 
 		private void WriteNativeLaunchConfigAndroidOculus(JsonFile outFile, ProjectData.Target target, ProjectData.BuildProduct buildProduct)
