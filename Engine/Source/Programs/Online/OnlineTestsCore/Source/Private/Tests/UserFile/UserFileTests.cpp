@@ -340,14 +340,32 @@ USER_FILE_TEST_CASE("CopyFile Tests - Not Found", USER_FILE_COPY_TAG)
 
 USER_FILE_TEST_CASE("DeleteFile Tests", USER_FILE_DELETE_TAG)
 {
+	// The read after the delete is an expected failure: keep its Warning out of the run's warning count.
+	FScopeDisableWarningsInLog ScopeLogSDK{ &LogEOSSDK };
+	FScopeDisableWarningsInLog ScopeLogOnlineSDK{ &LogOnlineServices };
+
 	FAccountId AccountId;
 	FTestPipeline& Pipe = GetLoginPipeline({ AccountId });
+
+	// Write the file first: the delete must not depend on another case having left TestFileA behind.
+	FUserFileWriteFile::Params WriteParams;
+	WriteParams.LocalAccountId = AccountId;
+	WriteParams.Filename = TEXT("TestFileA");
+	WriteParams.FileContents = *GetTestFileContents();
 
 	FUserFileDeleteFile::Params Params;
 	Params.LocalAccountId = AccountId;
 	Params.Filename = TEXT("TestFileA");
 
-	Pipe.EmplaceStep<FAsyncUserFileDeleteFile>(MoveTemp(Params));
+	// Reading it back proves the delete removed it. A second delete does not: EpicGame returns Ok for a missing file,
+	// Null returns NotFound.
+	FUserFileReadFile::Params ReadParams;
+	ReadParams.LocalAccountId = AccountId;
+	ReadParams.Filename = TEXT("TestFileA");
+
+	Pipe.EmplaceStep<FAsyncUserFileWriteFile>(MoveTemp(WriteParams))
+		.EmplaceStep<FAsyncUserFileDeleteFile>(MoveTemp(Params))
+		.EmplaceStep<FAsyncUserFileReadFile>(MoveTemp(ReadParams), Errors::NotFound());
 
 	RunToCompletion();
 }

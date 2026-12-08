@@ -21,16 +21,17 @@ void ReadEntriesForUsersFixture(FAsyncLambdaResult Promise, const IOnlineService
 {
 	Services->GetLeaderboardsInterface()->ReadEntriesForUsers({ AccountIds[0], AccountIds, BoardName }).OnComplete([Promise, &OutLeaderboardEntries, InError](const TOnlineResult<UE::Online::FReadEntriesForUsers>& Result) mutable
 		{
-			//CHECK_OP_EQ(Result, InError);
+			// The expected error must come back: an Ok result used to pass by checking the untouched local array.
+			CHECK(Result.IsError());
 			if (Result.IsError())
 			{
 				CHECK(Result.GetErrorValue() == InError);
-				CHECK(OutLeaderboardEntries.IsEmpty());
 			}
 			else
 			{
-				CHECK(OutLeaderboardEntries.IsEmpty());
+				// Keep what came back so a caller can see the unexpected entries.
+				OutLeaderboardEntries = Result.GetOkValue().Entries;
 			}
-				Promise->SetValue(true);
+			Promise->SetValue(true);
 		});
 }

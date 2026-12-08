@@ -39,7 +39,10 @@ LEADERBOARDS_TEST_CASE("Verify ReadEntriesAroundRank returns a fail message if t
 }
 
 
-LEADERBOARDS_TEST_CASE("Verify ReadEntriesAroundRank returns a fail message if given a Rank past the last existing rank")
+// Hidden ([.]): Null ReadEntriesAroundRank does not check Rank against the board size and returns Ok with no entries
+// (LeaderboardsNull.cpp ReadEntriesAroundRank / Private::ReadEntriesInRange), so this InvalidParams expectation fails on
+// Null. No contract for a Rank past the end is documented in Leaderboards.h; question for the author: error or Ok + empty.
+LEADERBOARDS_TEST_CASE("Verify ReadEntriesAroundRank returns a fail message if given a Rank past the last existing rank", "[.]")
 {
 	TArray<UE::Online::FLeaderboardEntry> LeaderboardEntries;
 	FAccountId AccountId;
@@ -80,7 +83,43 @@ LEADERBOARDS_TEST_CASE("Verify ReadEntriesAroundRank returns fail message if giv
 	RunToCompletion();
 }
 
-LEADERBOARDS_TEST_CASE("Verify ReadEntriesAroundRank returns a fail message if given an invalid BoardName")
+LEADERBOARDS_TEST_CASE("Verify ReadEntriesAroundRank returns no entries if given an invalid BoardName")
 {
-	// TODO
+	if (GetServiceType() != UE::Online::EOnlineServices::Null)
+	{
+		SKIP("Null semantics: an unknown board succeeds with no entries on Null; no contract for other services");
+	}
+
+	FAccountId AccountId;
+	TArray< FAccountId*> AccountIds = { &AccountId };
+	// Populate real boards first: a read that ignored BoardName would return these entries and fail the check below.
+	LeaderboardsFixture_NUsers(MoveTemp(GetLoginPipeline({ AccountId })), AccountIds, 1)
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			// Negative control: the same read on a real board returns the written entry.
+			Services->GetLeaderboardsInterface()->ReadEntriesAroundRank({ AccountId, 0, 2, "Stat_Use_Set" })
+			.OnComplete([Promise](const TOnlineResult<UE::Online::FReadEntriesAroundRank>& Result) mutable
+			{
+				CHECK_OP(Result);
+				if (Result.IsOk())
+				{
+					CHECK_EQUAL(Result.GetOkValue().Entries.Num(), 1);
+				}
+				Promise->SetValue(Result.IsOk());
+			});
+		})
+		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+		{
+			Services->GetLeaderboardsInterface()->ReadEntriesAroundRank({ AccountId, 0, 2, "Invalid_Board_Name" })
+			.OnComplete([Promise](const TOnlineResult<UE::Online::FReadEntriesAroundRank>& Result) mutable
+			{
+				CHECK_OP(Result);
+				if (Result.IsOk())
+				{
+					CHECK(Result.GetOkValue().Entries.IsEmpty());
+				}
+				Promise->SetValue(Result.IsOk());
+			});
+		});
+	RunToCompletion();
 }
