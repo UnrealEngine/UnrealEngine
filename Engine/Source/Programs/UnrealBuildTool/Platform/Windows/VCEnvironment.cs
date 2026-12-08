@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using EpicGames.Core;
@@ -326,12 +327,30 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Registers all SDK binaries with UBA for cross-architecture support
+		/// Registration of each Windows SDK bin directory's tool paths with UBA. The Lazy makes concurrent callers wait until registration has finished.
 		/// </summary>
+		static readonly ConcurrentDictionary<DirectoryReference, Lazy<bool>> s_registeredSdkBinDirs = new();
+
+		/// <summary>
+		/// Registers all SDK binaries with UBA for cross-architecture support. Runs once per SDK bin directory, since a VCEnvironment is created for every target.
+		/// </summary>
+		/// <param name="windowsSdkDir">Windows SDK root directory</param>
+		/// <param name="windowsSdkVersion">Windows SDK version</param>
 		static void RegisterCrossArchitectureToolPaths(DirectoryReference windowsSdkDir, VersionNumber windowsSdkVersion)
 		{
+			DirectoryReference sdkBinDir = DirectoryReference.Combine(windowsSdkDir, "bin", windowsSdkVersion.ToString());
+			_ = s_registeredSdkBinDirs.GetOrAdd(sdkBinDir, dir => new Lazy<bool>(() => RegisterCrossArchitectureToolPathsForSdkBinDir(dir))).Value;
+		}
+
+		/// <summary>
+		/// Registers the tool paths under a Windows SDK bin directory, and the UBA binaries, with UBA for cross-architecture support
+		/// </summary>
+		/// <param name="sdkBinDir">Windows SDK bin directory for one SDK version</param>
+		/// <returns>Always true; the value only marks the registration as done</returns>
+		static bool RegisterCrossArchitectureToolPathsForSdkBinDir(DirectoryReference sdkBinDir)
+		{
 			IEnumerable<DirectoryReference> toolPaths = [
-				 DirectoryReference.Combine(windowsSdkDir, "bin", windowsSdkVersion.ToString()),
+				 sdkBinDir,
 				 DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealBuildAccelerator")
 			];
 
@@ -350,6 +369,7 @@ namespace UnrealBuildTool
 					Log.Logger.LogDebug("[UBA] Cross-architecture tool path: {Path} -> {CrossPath} (Windows {Arch})", hostBinDir, crossBinDir, crossArch);
 				}
 			}
+			return true;
 		}
 
 		/// <summary>
