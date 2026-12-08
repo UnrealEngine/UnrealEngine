@@ -263,6 +263,8 @@ struct FGetPackageStoreEntryParams
 	FPackageId PackageId;
 	FPackageStoreEntry& OutPackageStoreEntry;
 	bool& bOutOnDemand;
+	/** Set when bOutOnDemand is */
+	FOnDemandPackageEntryLocation& OutOnDemandLocation;
 	bool bPreferOnDemand = false;
 };
 
@@ -275,7 +277,7 @@ static EPackageStoreEntryStatus GetPackageStoreEntry(FGetPackageStoreEntryParams
 	// serving a resident copy of the same package.
 	if (Params.bPreferOnDemand && Params.OnDemandPackageStore != nullptr)
 	{
-		EntryStatus = Params.OnDemandPackageStore->GetPackageStoreEntryInternal(Params.PackageId, Params.OutPackageStoreEntry);
+		EntryStatus = Params.OnDemandPackageStore->GetPackageStoreEntryInternal(Params.PackageId, Params.OutPackageStoreEntry, &Params.OutOnDemandLocation);
 		if (EntryStatus == EPackageStoreEntryStatus::Ok)
 		{
 			Params.bOutOnDemand = true;
@@ -298,7 +300,7 @@ static EPackageStoreEntryStatus GetPackageStoreEntry(FGetPackageStoreEntryParams
 			// unreferenced entries as 'Missing' so that lower-priority backends
 			// (e.g., the file backend) can attempt to load the package.
 			// Query the on-demand package store directly to bypass the development mode check.
-			EntryStatus = Params.OnDemandPackageStore->GetPackageStoreEntryInternal(Params.PackageId, Params.OutPackageStoreEntry);
+			EntryStatus = Params.OnDemandPackageStore->GetPackageStoreEntryInternal(Params.PackageId, Params.OutPackageStoreEntry, &Params.OutOnDemandLocation);
 		}
 		else
 		{
@@ -551,12 +553,14 @@ void VisitPackageDependencies(
 
 		FPackageStoreEntry PackageStoreEntry;
 		bool bOnDemand = false;
+		FOnDemandPackageEntryLocation OnDemandLocation;
 		EPackageStoreEntryStatus EntryStatus = GetPackageStoreEntry({
 			Backends,
 			OnDemandPackageStore.Get(),
 			PackageId,
 			PackageStoreEntry,
 			bOnDemand,
+			OnDemandLocation,
 			bPreferOnDemandPackageStore });
 
 		// Decided once per package so the walk, the visitor and the logs agree, including on an injected failure. A
@@ -660,7 +664,7 @@ void VisitPackageDependencies(
 				// starts to, they need the same editor-only tolerance as imports.
 				TConstArrayView<FPackageId> SoftReferences;
 				TConstArrayView<uint32> Indices = bOnDemand && OnDemandPackageStore.IsValid()
-					? OnDemandPackageStore->GetSoftReferences(PackageId, SoftReferences)
+					? OnDemandPackageStore->GetSoftReferencesAt(PackageId, OnDemandLocation, SoftReferences)
 					: PackageStore.GetSoftReferences(PackageId, SoftReferences);
 				for (uint32 Idx : Indices)
 				{

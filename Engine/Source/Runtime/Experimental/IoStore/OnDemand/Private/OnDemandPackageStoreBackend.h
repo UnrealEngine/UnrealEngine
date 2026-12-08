@@ -14,13 +14,34 @@ class FOnDemandIoStore;
 struct FOnDemandContainer;
 using FSharedOnDemandContainer = TSharedPtr<FOnDemandContainer, ESPMode::ThreadSafe>;
 
+/** Where the on-demand package store found a package entry. Only valid in the package store read scope it was returned in. */
+struct FOnDemandPackageEntryLocation
+{
+	/** Both are INDEX_NONE for a reference-only package */
+	int32 ContainerIndex = INDEX_NONE;
+	int32 PackageEntryIndex = INDEX_NONE;
+};
+
 class IOnDemandPackageStoreBackend
 	: public IPackageStoreBackend
 {
 public:
 	virtual ~IOnDemandPackageStoreBackend() = default;
 
-	virtual EPackageStoreEntryStatus GetPackageStoreEntryInternal(FPackageId PackageId, FPackageStoreEntry& Out) = 0;
+	/** Sets OutLocation, if it is not null, to where the entry was found, for GetSoftReferencesAt. */
+	virtual EPackageStoreEntryStatus GetPackageStoreEntryInternal(
+		FPackageId PackageId,
+		FPackageStoreEntry& Out,
+		FOnDemandPackageEntryLocation* OutLocation) = 0;
+
+	/**
+	 * Returns the same soft references as GetSoftReferences, for a package whose entry GetPackageStoreEntryInternal returned
+	 * at Location in the same read scope. The search starts at that entry, since no container before it holds the package.
+	 */
+	virtual TConstArrayView<uint32> GetSoftReferencesAt(
+		FPackageId PackageId,
+		const FOnDemandPackageEntryLocation& Location,
+		TConstArrayView<FPackageId>& OutPackageIds) = 0;
 
 #if WITH_EDITORONLY_DATA
 	/**
