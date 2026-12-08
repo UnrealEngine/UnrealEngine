@@ -3,6 +3,7 @@
 #include "SlateInspectorToolsetObserverManager.h"
 
 #include "SlateInspectorToolsetSnapshotRenderer.h"
+#include "UObject/UObjectGlobals.h"
 #include "WHRefCache.h"
 
 FSlateInspectorToolsetObserverManager& FSlateInspectorToolsetObserverManager::Get()
@@ -115,6 +116,14 @@ void FSlateInspectorToolsetObserverManager::Tick(float DeltaTime)
 	AccumulatedTime += DeltaTime;
 
 	if (AccumulatedTime < TickIntervalSeconds)
+	{
+		return;
+	}
+
+	// Rendering evaluates widget attribute bindings, and a binding may find objects (eg: an asset registry query). Slate
+	// ticks during a package save or garbage collection (eg: from slow-task progress), where finding objects is fatal.
+	// Skip the pass and keep the accumulated time, so the first tick afterwards renders.
+	if (!UE::IsFindObjectAllowed())
 	{
 		return;
 	}

@@ -20,6 +20,7 @@ public class SlateInspectorToolsetTests : ModuleRules
 			"SlateCore",
 			"SlateInspectorToolset",
 			"UMG",
+			"UnrealEd",
 			"WidgetHelper",
 		});
 	}

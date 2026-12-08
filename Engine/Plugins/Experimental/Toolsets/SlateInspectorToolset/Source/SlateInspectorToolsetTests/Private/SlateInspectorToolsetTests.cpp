@@ -15,6 +15,7 @@
 #include "SlateInspectorToolsetObserverManager.h"
 #include "SlateInspectorToolset.h"
 #include "SlateInspectorToolsetUMGResolver.h"
+#include "Tests/ScopedFakePackageSave.h"
 #include "UObject/StrongObjectPtr.h"
 #include "WHRefCache.h"
 #include "Widgets/Input/SButton.h"
@@ -314,6 +315,40 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 		const FString ObserverList = USlateInspectorToolset::ListObservers();
 		ASSERT_THAT(IsTrue(!ObserverList.Contains(Identifier)));
+	}
+
+	TEST_METHOD(Observer_DefersRenderDuringPackageSave)
+	{
+		// A text binding that records whether the observer evaluated it while a package was saving. A binding that finds
+		// objects (eg: an asset registry query) asserts in that state.
+		int32 Evaluations = 0;
+		int32 EvaluationsDuringSave = 0;
+		const TSharedRef<STextBlock> Probe = SNew(STextBlock)
+			.Text_Lambda([&Evaluations, &EvaluationsDuringSave]()
+			{
+				++Evaluations;
+				if (UE::IsSavingPackage())
+				{
+					++EvaluationsDuringSave;
+				}
+				return FText::FromString(TEXT("Save probe label"));
+			});
+
+		FSlateInspectorToolsetObserverManager& Manager = FSlateInspectorToolsetObserverManager::Get();
+		const FString Identifier = Manager.AddObserver(Probe, 1);
+		ON_SCOPE_EXIT { Manager.RemoveObserver(Identifier); };
+
+		{
+			UE::Automation::FScopedFakePackageSave FakeSave;
+			Manager.Tick(1.0f);
+		}
+		ASSERT_THAT(IsTrue(EvaluationsDuringSave == 0));
+		ASSERT_THAT(IsTrue(Manager.GetCachedSnapshot(Identifier).IsEmpty()));
+
+		// The pass skipped during the save runs on the first tick after it, without waiting for another interval.
+		Manager.Tick(0.0f);
+		ASSERT_THAT(IsTrue(Evaluations > 0));
+		ASSERT_THAT(IsTrue(Manager.GetCachedSnapshot(Identifier).Contains(TEXT("Save probe label"))));
 	}
 
 	TEST_METHOD(Unobserve_ReturnsFalseForUnknown)
