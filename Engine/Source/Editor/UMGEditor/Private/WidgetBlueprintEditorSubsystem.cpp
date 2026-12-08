@@ -987,12 +987,14 @@ bool UWidgetBlueprintEditorSubsystem::RenameWidgetInternal(UWidgetBlueprint* Wid
 		// Validate child blueprints and adjust variable names to avoid a potential name collision
 		FBlueprintEditorUtils::ValidateBlueprintChildVariables(WidgetBlueprint, NewFName);
 
-		// Refresh references and flush editors
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
-
 		// Update Variable References and
 		// Update Event References to member variables
+		// Must run before the compile: listeners of OnRenameVariableReferencesEvent move data keyed by the widget name,
+		// and a compile can drop such data once the old name is no longer in the widget tree.
 		FBlueprintEditorUtils::ReplaceVariableReferences(WidgetBlueprint, OldObjectName, NewFName);
+
+		// Refresh references and flush editors
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
 
 		// Update graph references of omponent variable names ("ComponentName_WidgetName").
 		// Must run after MarkBlueprintAsStructurallyModified to avoid BroadcastChanged() reverting changes.
