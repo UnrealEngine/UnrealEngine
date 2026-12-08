@@ -61,6 +61,22 @@ UClass* UE::SceneGraphEditorUtil::GetRepresentedClass(const UE::Editor::DataStor
 	return nullptr;
 }
 
+const UClass* UE::SceneGraphEditorUtil::GetDisplayedClass(const UE::Editor::DataStorage::ICoreProvider& CoreProvider, const FSubobjectDataSubsystemContextData_TedsRow& ContextData)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const FSceneGraphSubobjectRepresentedClass* Column = CoreProvider.GetColumn<FSceneGraphSubobjectRepresentedClass>(ContextData.GetRow());
+	if (!Column)
+	{
+		return nullptr;
+	}
+	if (const UClass* DisplayedClass = Column->DisplayedClass.Get())
+	{
+		return DisplayedClass;
+	}
+	return Column->RepresentedClass.Get();
+}
+
 int32 UE::SceneGraphEditorUtil::GetRepresentedClassInstances(const UE::Editor::DataStorage::ICoreProvider& CoreProvider, const FSubobjectDataSubsystemContextData_TedsRow& ContextData)
 {
 	using namespace UE::Editor::DataStorage;

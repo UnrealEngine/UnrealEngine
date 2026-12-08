@@ -93,6 +93,25 @@ namespace UE::EntityEditor::AccessSpecifier
 		FTedsRowHandle ScopeVersePathRowOverride = FTedsRowHandle{});
 
 	/**
+	 * The class a view shows a value as: the editing scope's visible class, or the preview's when it's a superclass of that. ValueClass stands in
+	 * for a decision with no class. ActivePreviewDecision is null while no preview is active. Null when EditingScopeDecision is denied.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API const UClass* GetVisibleClass(
+		const UE::Editor::DataStorage::FVerseAccessDecision& EditingScopeDecision,
+		const UE::Editor::DataStorage::FVerseAccessDecision* ActivePreviewDecision,
+		const UClass* ValueClass);
+
+	/**
+	 * Class, or its nearest superclass, that the editing scope and PreviewVerseRow when set can both read. For the common base of several
+	 * visible classes, which may not be readable itself. Null when none is.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API const UClass* FindNearestReadableClass(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		const UClass* Class,
+		FTedsRowHandle EditingScopeVerseRow,
+		FTedsRowHandle PreviewVerseRow);
+
+	/**
 	 * A row filter for views that list entities and components, such as outliners, keeping the rows the view's editing scope can read as their
 	 * own class. While the access preview is in Preview mode, rows its path can't see are left out too. Checks from EditingContextRow, or from
 	 * the current scope when it's invalid, for views that make their scope current while they filter.

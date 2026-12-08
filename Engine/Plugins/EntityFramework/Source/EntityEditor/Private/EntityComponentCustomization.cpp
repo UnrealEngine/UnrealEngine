@@ -29,7 +29,9 @@ void FEntityComponentCustomization::CustomizeDetails(IDetailLayoutBuilder& Detai
 
 	UE::EntityEditor::AccessSpecifier::TryAddAccessCategory(DetailLayoutBuilder);
 
-	const UClass* ComponentClass = ComponentCandidate->GetClass();
+	// The details filter may narrow the base class to one the editing scope can read
+	const UClass* BaseClass = DetailLayoutBuilder.GetBaseClass();
+	const UClass* ComponentClass = BaseClass ? BaseClass : ComponentCandidate->GetClass();
 	if (!ComponentClass)
 	{
 		return;

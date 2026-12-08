@@ -462,6 +462,11 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 			TArray<RowHandle, TInlineAllocator<8>> BucketComponentRows;
 			BucketComponentRows.Reserve(ComponentBucket.Components.Num());
 			bool bAllAccessible = true;
+			// The class the bucket's components are shown as
+			const UClass* BucketVisibleClass = nullptr;
+			// Set when the common base is neither of the classes it came from.
+			bool bCommonBaseMayBeUnreadable = false;
+			bool bAnyVisibleToPreview = false;
 			TOptional<FVerseAccessDecision> ComponentMark;
 			for (verse::component* Component : ComponentBucket.Components)
 			{
@@ -470,15 +475,31 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 					UE::Editor::DataStorage::FMapKey(Component));
 				BucketComponentRows.Add(ComponentRow);
 
-				const UE::Editor::DataStorage::RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, EditingScopeRow, ComponentRow);
-				if (!UE::EntityEditor::AccessSpecifier::CanReadValueFieldFromScope(
-					*CoreProvider, ScopeVerseRow, ComponentRow, UE::EntityEditor::AccessSpecifier::EVisibleAs::Supertype).bAllowed)
+				// Reach, not just read: the rows above the component have to be visible too.
+				const FVerseAccessDecision EditingScopeDecision = CanReachValueFieldFromScope(*CoreProvider, EditingScopeRow, ComponentRow, EVisibleAs::Supertype);
+				if (!EditingScopeDecision.bAllowed)
 				{
 					bAllAccessible = false;
 					break;
 				}
 				// The previewed path also has to reach the component, or it is hidden or marked
 				FVerseAccessDecision PreviewDecision = GetAccessPreviewDecision(*CoreProvider, EditingScopeRow, ComponentRow, AccessPreview);
+				bAnyVisibleToPreview = bAnyVisibleToPreview || (AccessPreview.IsPreviewActive() && PreviewDecision.bAllowed);
+
+				const UClass* ComponentVisibleClass = GetVisibleClass(EditingScopeDecision,
+					AccessPreview.IsPreviewActive() ? &PreviewDecision : nullptr, Component->GetClass());
+				if (BucketVisibleClass)
+				{
+					// FindCommonBase takes non-const classes but doesn't change them.
+					const UClass* CommonBase = UClass::FindCommonBase(const_cast<UClass*>(BucketVisibleClass), const_cast<UClass*>(ComponentVisibleClass));
+					bCommonBaseMayBeUnreadable = bCommonBaseMayBeUnreadable || (CommonBase != BucketVisibleClass && CommonBase != ComponentVisibleClass);
+					BucketVisibleClass = CommonBase;
+				}
+				else
+				{
+					BucketVisibleClass = ComponentVisibleClass;
+				}
+
 				if (!PreviewDecision.bAllowed)
 				{
 					if (AccessPreview.Visualization == EVerseAccessPreviewVisualization::Preview)
@@ -497,6 +518,16 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 				continue;
 			}
 
+			if (bCommonBaseMayBeUnreadable)
+			{
+				// The selected entities share an editing scope, so any of the bucket's components gives its Verse path.
+				const FTedsRowHandle EditingScopeVerseRow(
+					UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, EditingScopeRow, BucketComponentRows[0]));
+				// Like GetVisibleClass, ignore a preview that can't see any of them.
+				BucketVisibleClass = FindNearestReadableClass(*CoreProvider, BucketVisibleClass, EditingScopeVerseRow,
+					bAnyVisibleToPreview ? AccessPreview.PreviewVerseRow : FTedsRowHandle{});
+			}
+
 			RowHandle ComponentEntryRow = CoreProvider->AddRow(FSubobjectDataSubsystemContextData_TedsRow::GetSubobjectItemTable(*CoreProvider));
 
 			CoreProvider->AddColumn<FSceneGraphSubobjectComponent>(ComponentEntryRow);
@@ -507,7 +538,8 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 			CoreProvider->AddColumn(ComponentEntryRow,
 				FSceneGraphSubobjectRepresentedClass
 				{
-					.RepresentedClass = ComponentBucket.BaseClass
+					.RepresentedClass = ComponentBucket.BaseClass,
+					.DisplayedClass = BucketVisibleClass != ComponentBucket.BaseClass ? BucketVisibleClass : nullptr
 				});
 
 			if (FSubobjectDataSubsystemRowReferenceCollection* ComponentCollection = CoreProvider->GetColumn<FSubobjectDataSubsystemRowReferenceCollection>(ComponentEntryRow))
@@ -896,7 +928,7 @@ FString FEntitySubobjectDataAdapter::GetDisplayString(const FSubobjectData& Data
 			// or isn't labeled yet, before the tree refreshed. The class then briefly shows twice, which isn't worth handling.
 		}
 
-		return EntitySubobjectEditorAdapterLocals::GetClassDisplayName(UE::SceneGraphEditorUtil::GetRepresentedClass(*CoreProvider, *RowData));
+		return EntitySubobjectEditorAdapterLocals::GetClassDisplayName(UE::SceneGraphEditorUtil::GetDisplayedClass(*CoreProvider, *RowData));
 	}
 	return TEXT("<Error>");
 }
@@ -1091,7 +1123,7 @@ FText FEntitySubobjectDataAdapter::GetSecondaryDisplayText(const FSubobjectData&
 	if (RowData && CoreProvider && CoreProvider->IsRowAvailable(RowData->GetRow())
 		&& UE::SceneGraphEditorUtil::RepresentsSceneGraphEntity(*CoreProvider, *RowData))
 	{
-		const UClass* Class = UE::SceneGraphEditorUtil::GetRepresentedClass(*CoreProvider, *RowData);
+		const UClass* Class = UE::SceneGraphEditorUtil::GetDisplayedClass(*CoreProvider, *RowData);
 
 		// level_entity is not a creator-facing type
 		if (Class == verse::level_entity::StaticClass())
@@ -1228,7 +1260,7 @@ FText FEntitySubobjectDataAdapter::GetToolTipText(const FSubobjectData& Data) co
 			if (CoreProvider->IsRowAvailable(Row))
 			{
 				// Show the full Verse path for Verse classes to disambiguate.
-				if (const UVerseClass* VerseClass = Cast<UVerseClass>(UE::SceneGraphEditorUtil::GetRepresentedClass(*CoreProvider, *RowData)))
+				if (const UVerseClass* VerseClass = Cast<UVerseClass>(UE::SceneGraphEditorUtil::GetDisplayedClass(*CoreProvider, *RowData)))
 				{
 					return VerseClass->GetVersePath().AsText();
 				}

@@ -10,6 +10,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityProxyActor.h"
+#include "AccessSpecifier/VerseAccessPreview.h"
 #include "AccessSpecifier/VerseAccessUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "IVerseAccessSpecifierProvider.h"
@@ -77,15 +78,24 @@ TArray<FDetailsViewObjectRoot> FEntityDetailsViewObjectFilter::FilterObjects(con
 			Root.Objects[Index] = SourceObjects[Index];
 		}
 
-		// Narrow the displayed class to the nearest ancestor the current editing scope may see.
+		// Narrow the displayed class to the nearest ancestor the editing scope, and any active preview, can see.
 		using namespace UE::Editor::DataStorage;
+		using namespace UE::EntityEditor::AccessSpecifier;
 		ICoreProvider* CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		const RowHandle EditingScopeRow = Scope::GetCurrentScope();
-		if (CoreProvider && UE::EntityEditor::AccessSpecifier::AreAccessSpecifiersEnforced(*CoreProvider, EditingScopeRow))
+		if (CoreProvider && AreAccessSpecifiersEnforced(*CoreProvider, EditingScopeRow))
 		{
+			const TValueOrError<FVerseAccessPreviewColumn, UE::UnifiedError::FError> PublishedAccessPreview = GetAccessPreview(*CoreProvider, EditingScopeRow);
+			const FVerseAccessPreviewColumn AccessPreview = PublishedAccessPreview.HasValue() ? PublishedAccessPreview.GetValue() : FVerseAccessPreviewColumn();
+
 			const UClass* CommonVisibleClass = nullptr;
 			bool bAllResolved = true;
 			bool bAnyAsSupertype = false;
+			// Set when the common base is neither of the classes it came from.
+			bool bCommonBaseMayBeUnreadable = false;
+			bool bAnyVisibleToPreview = false;
+			// The selected objects share an editing scope, so any of them gives its Verse path.
+			RowHandle EditingScopeVerseRow = InvalidRowHandle;
 
 			for (UObject* Object : Root.Objects)
 			{
@@ -104,22 +114,42 @@ TArray<FDetailsViewObjectRoot> FEntityDetailsViewObjectFilter::FilterObjects(con
 				UObject* const KeyObject = ResolvedEntity ? static_cast<UObject*>(ResolvedEntity) : Object;
 
 				const RowHandle ValueRow = CoreProvider->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(KeyObject));
-				const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, EditingScopeRow, ValueRow);
-				const FVerseAccessDecision Visible = UE::EntityEditor::AccessSpecifier::CanReadValueFieldFromScope(
-					*CoreProvider, ScopeVerseRow, ValueRow, UE::EntityEditor::AccessSpecifier::EVisibleAs::Supertype);
+				EditingScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, EditingScopeRow, ValueRow);
+				const FVerseAccessDecision EditingScopeDecision = CanReadValueFieldFromScope(*CoreProvider, EditingScopeVerseRow, ValueRow, EVisibleAs::Supertype);
+				const FVerseAccessDecision PreviewDecision = AccessPreview.IsPreviewActive()
+					? GetAccessPreviewDecision(*CoreProvider, EditingScopeRow, ValueRow, AccessPreview)
+					: FVerseAccessDecision{};
+				bAnyVisibleToPreview = bAnyVisibleToPreview || (AccessPreview.IsPreviewActive() && PreviewDecision.bAllowed);
 
-				if (Visible.VisibleClass == nullptr)
+				const UClass* ObjectVisibleClass = GetVisibleClass(EditingScopeDecision,
+					AccessPreview.IsPreviewActive() ? &PreviewDecision : nullptr, KeyObject->GetClass());
+				if (ObjectVisibleClass == nullptr)
 				{
 					bAllResolved = false;
 					break;
 				}
-				bAnyAsSupertype |= Visible.VisibleClass != KeyObject->GetClass();
-				CommonVisibleClass = CommonVisibleClass
-					? UClass::FindCommonBase(const_cast<UClass*>(CommonVisibleClass), const_cast<UClass*>(Visible.VisibleClass))
-					: Visible.VisibleClass;
+				bAnyAsSupertype |= ObjectVisibleClass != KeyObject->GetClass();
+				if (CommonVisibleClass)
+				{
+					// FindCommonBase takes non-const classes but doesn't change them.
+					const UClass* CommonBase = UClass::FindCommonBase(const_cast<UClass*>(CommonVisibleClass), const_cast<UClass*>(ObjectVisibleClass));
+					bCommonBaseMayBeUnreadable = bCommonBaseMayBeUnreadable || (CommonBase != CommonVisibleClass && CommonBase != ObjectVisibleClass);
+					CommonVisibleClass = CommonBase;
+				}
+				else
+				{
+					CommonVisibleClass = ObjectVisibleClass;
+				}
 			}
 
-			if (bAllResolved && bAnyAsSupertype && CommonVisibleClass != nullptr)
+			if (bAllResolved && bCommonBaseMayBeUnreadable)
+			{
+				// Like GetVisibleClass, ignore a preview that can't see any of them.
+				CommonVisibleClass = FindNearestReadableClass(*CoreProvider, CommonVisibleClass, EditingScopeVerseRow,
+					bAnyVisibleToPreview ? AccessPreview.PreviewVerseRow : FTedsRowHandle{});
+			}
+
+			if (bAllResolved && (bAnyAsSupertype || bCommonBaseMayBeUnreadable) && CommonVisibleClass != nullptr)
 			{
 				Root.DisplayClassOverride = CommonVisibleClass;
 			}

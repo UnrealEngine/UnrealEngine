@@ -400,6 +400,47 @@ UE::Editor::DataStorage::FVerseAccessDecision UE::EntityEditor::AccessSpecifier:
 	return ValueDecision;
 }
 
+const UClass* UE::EntityEditor::AccessSpecifier::GetVisibleClass(
+	const UE::Editor::DataStorage::FVerseAccessDecision& EditingScopeDecision,
+	const UE::Editor::DataStorage::FVerseAccessDecision* ActivePreviewDecision,
+	const UClass* ValueClass)
+{
+	if (!EditingScopeDecision.bAllowed)
+	{
+		return nullptr;
+	}
+
+	const UClass* EditingScopeClass = EditingScopeDecision.VisibleClass ? EditingScopeDecision.VisibleClass : ValueClass;
+	if (ActivePreviewDecision == nullptr || !ActivePreviewDecision->bAllowed)
+	{
+		return EditingScopeClass;
+	}
+
+	// A preview can show less than the editing scope can read, but never more
+	const UClass* PreviewClass = ActivePreviewDecision->VisibleClass ? ActivePreviewDecision->VisibleClass : ValueClass;
+	return EditingScopeClass && PreviewClass && EditingScopeClass->IsChildOf(PreviewClass) ? PreviewClass : EditingScopeClass;
+}
+
+const UClass* UE::EntityEditor::AccessSpecifier::FindNearestReadableClass(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	const UClass* Class,
+	FTedsRowHandle EditingScopeVerseRow,
+	FTedsRowHandle PreviewVerseRow)
+{
+	const bool bIsPreviewActive = PreviewVerseRow != FTedsRowHandle{};
+	auto IsReadable = [&Storage, EditingScopeVerseRow, PreviewVerseRow, bIsPreviewActive](const UClass* CandidateClass) -> bool
+	{
+		return CanReadClassFromScope(Storage, EditingScopeVerseRow, CandidateClass).bAllowed
+			&& (!bIsPreviewActive || CanReadClassFromScope(Storage, PreviewVerseRow, CandidateClass).bAllowed);
+	};
+
+	while (Class && !IsReadable(Class))
+	{
+		Class = Class->GetSuperClass();
+	}
+	return Class;
+}
+
 UE::Editor::DataStorage::Queries::TConstQueryFunction<bool> UE::EntityEditor::AccessSpecifier::MakeHierarchyAccessFilter(
 	UE::Editor::DataStorage::ICoreProvider& Storage,
 	FTedsRowHandle EditingContextRow)

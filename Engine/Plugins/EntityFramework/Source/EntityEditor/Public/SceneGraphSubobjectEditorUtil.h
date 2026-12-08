@@ -19,6 +19,9 @@ struct FSceneGraphSubobjectRepresentedClass final : public FEditorDataStorageCol
 	GENERATED_BODY()
 	
 	TWeakObjectPtr<UClass> RepresentedClass;
+
+	// A readable superclass the row is shown as instead of RepresentedClass. Unset when it's shown as RepresentedClass.
+	TWeakObjectPtr<const UClass> DisplayedClass;
 };
 
 USTRUCT()
@@ -76,6 +79,12 @@ namespace UE::SceneGraphEditorUtil
 	 * Gets the class represented by the context data. The represented items are expected to all have the same class.
 	 */
 	ENTITYEDITOR_API UClass* GetRepresentedClass(const UE::Editor::DataStorage::ICoreProvider& CoreProvider, const FSubobjectDataSubsystemContextData_TedsRow& ContextData);
+
+	/**
+	 * Gets the class the context data is shown as, which can be a readable superclass of the represented class. Use it for names and tooltips,
+	 * and GetRepresentedClass for anything that acts on the class.
+	 */
+	ENTITYEDITOR_API const UClass* GetDisplayedClass(const UE::Editor::DataStorage::ICoreProvider& CoreProvider, const FSubobjectDataSubsystemContextData_TedsRow& ContextData);
 
 	/**
 	 * Gets the number of items of the represented class. The items are expected to all have the same class.
