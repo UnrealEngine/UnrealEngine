@@ -34,6 +34,7 @@
 #include "Retargeter/IKRetargetProfile.h"
 #include "Rig/Solvers/IKRigSolverBase.h"
 #include "RetargetEditor/IKRetargetScopedEditorInstances.h"
+#include "RetargetEditor/IKRetargetVariableRename.h"
 #include "Retargeter/RetargetOps/CurveRemapOp.h"
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/IKChainsOp.h"
@@ -4082,42 +4083,64 @@ bool UIKRetargeterController::DeleteVariable(const FName InVariableName) const
 	return Result == EPropertyBagAlterationResult::Success;
 }
 
+namespace UE::IKRigEditor
+{
+	bool CanRenameVariable(const UIKRetargeterController& InController, const FName InVariableName, const FName InNewName, FString& OutReason)
+	{
+		if (!InController.GetVariableExists(InVariableName))
+		{
+			OutReason = FString::Printf(TEXT("Variable does not exist: %s."), *InVariableName.ToString());
+			return false;
+		}
+
+		if (InNewName.IsNone())
+		{
+			OutReason = TEXT("None is not a valid variable name.");
+			return false;
+		}
+
+		// clean up the name the way the property bag does (spaces and other invalid characters become underscores, as typing in the Variables
+		// tab always did)
+		const FName NewName = FInstancedPropertyBag::SanitizePropertyName(InNewName);
+		if (NewName.IsEqual(InVariableName, ENameCase::CaseSensitive))
+		{
+			return true; // already has that name
+		}
+
+		// the property bag compares names without case, so it cannot rename a variable to a change of case only
+		if (NewName.IsEqual(InVariableName))
+		{
+			OutReason = FString::Printf(TEXT("%s only changes the case of %s, and variable names ignore case."), *NewName.ToString(), *InVariableName.ToString());
+			return false;
+		}
+
+		if (InController.GetVariableExists(NewName))
+		{
+			OutReason = FString::Printf(TEXT("There is already a variable named %s."), *NewName.ToString());
+			return false;
+		}
+
+		return true;
+	}
+}
+
 bool UIKRetargeterController::RenameVariable(const FName InVariableName, const FName InNewName) const
 {
 	using namespace IKRetargeterControllerPrivate;
 
-	if (!GetVariableExists(InVariableName))
+	// check the new name before changing anything, so that a refused rename leaves the bindings alone
+	FString Reason;
+	if (!UE::IKRigEditor::CanRenameVariable(*this, InVariableName, InNewName, Reason))
 	{
-		RefuseScriptCall(TEXT("RenameVariable"), FString::Printf(TEXT("Variable does not exist: %s."), *InVariableName.ToString()));
+		RefuseScriptCall(TEXT("RenameVariable"), Reason);
 		return false;
 	}
 
-	if (InNewName.IsNone())
-	{
-		RefuseScriptCall(TEXT("RenameVariable"), TEXT("None is not a valid variable name."));
-		return false;
-	}
-
-	// clean up the name the way the property bag does (spaces and other invalid characters become underscores, as typing in the Variables
-	// tab always did), and use the cleaned name for both the rename and the bindings
+	// use the cleaned name for both the rename and the bindings
 	const FName NewName = FInstancedPropertyBag::SanitizePropertyName(InNewName);
 	if (NewName.IsEqual(InVariableName, ENameCase::CaseSensitive))
 	{
 		return true; // already has that name
-	}
-
-	// the property bag compares names without case, so it cannot rename a variable to a change of case only
-	if (NewName.IsEqual(InVariableName))
-	{
-		RefuseScriptCall(TEXT("RenameVariable"), FString::Printf(TEXT("%s only changes the case of %s, and variable names ignore case."), *NewName.ToString(), *InVariableName.ToString()));
-		return false;
-	}
-
-	// check the new name before changing anything, so that a refused rename leaves the bindings alone
-	if (GetVariableExists(NewName))
-	{
-		RefuseScriptCall(TEXT("RenameVariable"), FString::Printf(TEXT("There is already a variable named %s."), *NewName.ToString()));
-		return false;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("RenameVar", "Rename Variable"));

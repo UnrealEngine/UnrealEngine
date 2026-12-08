@@ -2,6 +2,9 @@
 #include "RetargetEditor/SIKRetargetVariablesEditor.h"
 
 #include "RetargetEditor/IKRetargetEditorController.h"
+#include "RetargetEditor/IKRetargetVariableRename.h"
+#include "Framework/Commands/GenericCommands.h"
+#include "Framework/Commands/UICommandList.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "ISinglePropertyView.h"
@@ -9,8 +12,85 @@
 #include "SPinTypeSelector.h"
 #include "RigEditor/IKRigStructViewer.h"
 #include "SPositiveActionButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Text/SInlineEditableTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "RetargetVariablesEditor"
+
+namespace IKRetargetVariablesEditorPrivate
+{
+	// The characters in InName that FInstancedPropertyBag::SanitizePropertyName would replace, each listed once
+	TArray<TCHAR> FindInvalidNameCharacters(const FString& InName)
+	{
+		TArray<TCHAR> InvalidCharacters;
+		for (const TCHAR Character : InName)
+		{
+			const FString CharacterString = FString::ConstructFromPtrSize(&Character, 1);
+			const FString SanitizedString = FInstancedPropertyBag::SanitizePropertyName(CharacterString).ToString();
+			if (!SanitizedString.Equals(CharacterString, ESearchCase::IgnoreCase))
+			{
+				InvalidCharacters.AddUnique(Character);
+			}
+		}
+		return InvalidCharacters;
+	}
+
+	FText MakeInvalidNameCharactersError(const TArray<TCHAR>& InInvalidCharacters)
+	{
+		FString ListedCharacters;
+		bool bHasWhitespace = false;
+		for (const TCHAR Character : InInvalidCharacters)
+		{
+			if (FChar::IsWhitespace(Character))
+			{
+				bHasWhitespace = true;
+				continue;
+			}
+			if (!ListedCharacters.IsEmpty())
+			{
+				ListedCharacters.AppendChar(TEXT(' '));
+			}
+			ListedCharacters.AppendChar(Character);
+		}
+
+		if (!bHasWhitespace)
+		{
+			return FText::Format(LOCTEXT("VariableNameInvalidCharacters", "Variable names can't contain these characters: {0}"), FText::FromString(ListedCharacters));
+		}
+		if (ListedCharacters.IsEmpty())
+		{
+			return LOCTEXT("VariableNameWhitespace", "Variable names can't contain spaces or tabs.");
+		}
+		return FText::Format(LOCTEXT("VariableNameWhitespaceAndInvalidCharacters", "Variable names can't contain spaces, tabs or these characters: {0}"), FText::FromString(ListedCharacters));
+	}
+
+	// Inline name editor that puts the real name back when Enter is pressed on a name with characters variable names
+	// can't contain. Other refused names keep the box open with the error, like the base SInlineEditableTextBlock.
+	class SVariableNameTextBlock : public SInlineEditableTextBlock
+	{
+	public:
+		void Construct(const FArguments& InArgs)
+		{
+			SInlineEditableTextBlock::Construct(InArgs);
+			if (TextBox.IsValid())
+			{
+				TextBox->SetOnKeyDownHandler(FOnKeyDown::CreateSP(this, &SVariableNameTextBlock::HandleTextBoxKeyDown));
+			}
+		}
+
+	private:
+		FReply HandleTextBoxKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+		{
+			if (InKeyEvent.GetKey() == EKeys::Enter && IsInEditMode() && TextBox.IsValid()
+				&& !FindInvalidNameCharacters(TextBox->GetText().ToString()).IsEmpty())
+			{
+				CancelEditMode();
+				return FReply::Handled();
+			}
+			return FReply::Unhandled();
+		}
+	};
+}
 
 
 void SIKRetargetVariablesEditor::Construct(const FArguments& InArgs, TSharedRef<FIKRetargetEditorController> InEditorController)
@@ -19,6 +99,8 @@ void SIKRetargetVariablesEditor::Construct(const FArguments& InArgs, TSharedRef<
 	EditorController.Pin()->SetVariablesView(SharedThis(this));
 	
     TObjectPtr<UIKRetargeterController> LocalController = EditorController.Pin()->AssetController;
+
+	BindCommands();
 
     ChildSlot
     [
@@ -46,6 +128,7 @@ void SIKRetargetVariablesEditor::Construct(const FArguments& InArgs, TSharedRef<
         [
             SAssignNew(VariablesListView, SListView<TSharedPtr<FVariableRow>>)
             .ListItemsSource(&VariableRows)
+            .SelectionMode(ESelectionMode::Single)
             .OnGenerateRow(this, &SIKRetargetVariablesEditor::OnGenerateVariableRow)
         ]
     ];
@@ -75,25 +158,48 @@ TSharedRef<ITableRow> SIKRetargetVariablesEditor::OnGenerateVariableRow(
 	TSharedPtr<FVariableRow> InItem,
 	const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(STableRow<TSharedPtr<FVariableRow>>, OwnerTable)
-	[
+	using FVariableTableRow = STableRow<TSharedPtr<FVariableRow>>;
+	TSharedRef<FVariableTableRow> Row = SNew(FVariableTableRow, OwnerTable);
+	TSharedPtr<SInlineEditableTextBlock> NameWidget;
+
+	Row->SetContent(
 		SNew(SHorizontalBox)
-        
-		// rename
+
+		// rename (click the selected name again, or use the Rename command, F2 by default)
 		+ SHorizontalBox::Slot()
 		.FillWidth(0.3f)
 		.VAlign(VAlign_Center)
+		.Padding(0.0f, 0.0f, 10.0f, 0.0f) // keeps the rename box clear of the type selector, with about the same gap as between the type selector and the value
 		[
-			SNew(SEditableText)
-			.Text(FText::FromName(InItem->PropertyName))
+			SAssignNew(NameWidget, IKRetargetVariablesEditorPrivate::SVariableNameTextBlock)
+			.Text_Lambda([InItem]()
+			{
+				return FText::FromName(InItem->PropertyName);
+			})
+			.IsSelected(FIsSelected::CreateSP(Row, &FVariableTableRow::IsSelectedExclusively))
+			.OnVerifyTextChanged_Lambda([this, InItem](const FText& InText, FText& OutErrorMessage)
+			{
+				return VerifyVariableName(InItem->PropertyName, InText, OutErrorMessage);
+			})
 			.OnTextCommitted_Lambda([this, InItem](const FText& NewText, ETextCommit::Type CommitType)
 			{
-				if (CommitType == ETextCommit::OnEnter)
+				FText Unused;
+				if (CommitType == ETextCommit::OnCleared || !VerifyVariableName(InItem->PropertyName, NewText, Unused))
 				{
-					if (EditorController.IsValid())
-					{
-						EditorController.Pin()->AssetController->RenameVariable(InItem->PropertyName, FName(*NewText.ToString()));
-					}
+					return;
+				}
+
+				// a cancelled edit commits the original text; skip it so no rename is attempted
+				const FName NewName(*NewText.ToString());
+				if (NewName.IsEqual(InItem->PropertyName, ENameCase::CaseSensitive))
+				{
+					return;
+				}
+
+				const TSharedPtr<FIKRetargetEditorController> Controller = EditorController.Pin();
+				if (Controller.IsValid() && Controller->AssetController)
+				{
+					Controller->AssetController->RenameVariable(InItem->PropertyName, NewName);
 				}
 			})
 		]
@@ -130,7 +236,96 @@ TSharedRef<ITableRow> SIKRetargetVariablesEditor::OnGenerateVariableRow(
 				SNew(SImage).Image(FAppStyle::Get().GetBrush("Icons.Delete"))
 			]
 		]
-	];
+	);
+
+	// the Rename command enters editing on this row; ignored while already editing so the typed text is kept
+	InItem->OnRenameRequested.BindLambda([WeakNameWidget = TWeakPtr<SInlineEditableTextBlock>(NameWidget)]()
+	{
+		const TSharedPtr<SInlineEditableTextBlock> PinnedNameWidget = WeakNameWidget.Pin();
+		if (PinnedNameWidget.IsValid() && !PinnedNameWidget->IsInEditMode())
+		{
+			PinnedNameWidget->EnterEditingMode();
+		}
+	});
+
+	return Row;
+}
+
+FReply SIKRetargetVariablesEditor::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (CommandList.IsValid() && CommandList->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+	return SCompoundWidget::OnKeyDown(InGeometry, InKeyEvent);
+}
+
+void SIKRetargetVariablesEditor::BindCommands()
+{
+	CommandList = MakeShared<FUICommandList>();
+
+	CommandList->MapAction(
+		FGenericCommands::Get().Rename,
+		FExecuteAction::CreateSP(this, &SIKRetargetVariablesEditor::RenameSelectedVariable),
+		FCanExecuteAction::CreateSP(this, &SIKRetargetVariablesEditor::HasOneSelectedVariable));
+}
+
+void SIKRetargetVariablesEditor::RenameSelectedVariable() const
+{
+	if (!VariablesListView.IsValid())
+	{
+		return;
+	}
+
+	const TArray<TSharedPtr<FVariableRow>> SelectedRows = VariablesListView->GetSelectedItems();
+	if (SelectedRows.Num() == 1 && SelectedRows[0].IsValid())
+	{
+		SelectedRows[0]->OnRenameRequested.ExecuteIfBound();
+	}
+}
+
+bool SIKRetargetVariablesEditor::HasOneSelectedVariable() const
+{
+	return VariablesListView.IsValid() && VariablesListView->GetNumItemsSelected() == 1;
+}
+
+bool SIKRetargetVariablesEditor::VerifyVariableName(const FName InVariableName, const FText& InText, FText& OutError) const
+{
+	const TSharedPtr<FIKRetargetEditorController> Controller = EditorController.Pin();
+	if (!Controller.IsValid() || !Controller->AssetController)
+	{
+		return true;
+	}
+
+	const FString NewName = InText.ToString();
+	if (NewName.IsEmpty())
+	{
+		OutError = LOCTEXT("VariableNameEmpty", "Variable name cannot be empty.");
+		return false;
+	}
+
+	// FName asserts on names this long, so check before making one
+	if (NewName.Len() >= NAME_SIZE)
+	{
+		OutError = LOCTEXT("VariableNameTooLong", "Variable name is too long.");
+		return false;
+	}
+
+	// RenameVariable would replace these with underscores, so refuse them here instead (UI only; Python is unchanged)
+	const TArray<TCHAR> InvalidCharacters = IKRetargetVariablesEditorPrivate::FindInvalidNameCharacters(NewName);
+	if (!InvalidCharacters.IsEmpty())
+	{
+		OutError = IKRetargetVariablesEditorPrivate::MakeInvalidNameCharactersError(InvalidCharacters);
+		return false;
+	}
+
+	FString Reason;
+	if (!UE::IKRigEditor::CanRenameVariable(*Controller->AssetController, InVariableName, FName(*NewName), Reason))
+	{
+		OutError = FText::FromString(Reason);
+		return false;
+	}
+	return true;
 }
 
 UIKRetargeter* SIKRetargetVariablesEditor::GetAsset() const
