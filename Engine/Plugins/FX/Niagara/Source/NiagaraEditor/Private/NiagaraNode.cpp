@@ -442,6 +442,9 @@ bool UNiagaraNode::ReallocatePins(bool bMarkNeedsResynchronizeOnChange)
 				DefaultTextValue = (*MatchingNewPin)->DefaultTextValue;
 			}
 			
+			// An async load can leave null links, which PostLoad warns about, and moving them hits a check
+			OldPin->LinkedTo.Remove(nullptr);
+
 			// This copies the existing default values, pin linkages, advanced pin view, pin splitting, etc.
 			(*MatchingNewPin)->MovePersistentDataFromOldPin(*OldPin);
 			
