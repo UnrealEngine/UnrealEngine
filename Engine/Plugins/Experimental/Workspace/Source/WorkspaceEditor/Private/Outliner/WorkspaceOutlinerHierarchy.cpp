@@ -9,11 +9,31 @@
 #include "WorkspaceOutlinerTreeItem.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "UObject/Package.h"
 
 namespace UE::Workspace
 {
 	FWorkspaceOutlinerHierarchy::FWorkspaceOutlinerHierarchy(ISceneOutlinerMode* Mode, const TWeakObjectPtr<UWorkspace>& InWorkspace) : ISceneOutlinerHierarchy(Mode), WeakWorkspace(InWorkspace)
 	{
+	}
+
+	FAssetData FWorkspaceOutlinerHierarchy::ResolveReferredAssetData(const FSoftObjectPath& InReferredObjectPath)
+	{
+		if (InReferredObjectPath.IsNull())
+		{
+			return FAssetData();
+		}
+
+		// Prefer cached (on-disk) state to avoid rebuilding tags from the live object; new or dirty packages need a live snapshot
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		FAssetData ReferredAssetData = AssetRegistry.GetAssetByObjectPath(InReferredObjectPath, /*bIncludeOnlyOnDiskAssets*/true);
+		const UObject* ReferredObject = InReferredObjectPath.ResolveObject();
+		if (!ReferredAssetData.IsValid() || (ReferredObject && ReferredObject->GetPackage()->IsDirty()))
+		{
+			ReferredAssetData = AssetRegistry.GetAssetByObjectPath(InReferredObjectPath);
+		}
+
+		return ReferredAssetData;
 	}
 
 	void FWorkspaceOutlinerHierarchy::CreateItemsFromAssetData(const FAssetData& AssetData, TArray<FSceneOutlinerTreeItemPtr>& OutItems, TArray<FAssetData>& OutAssets, const FWorkspaceOutlinerItemExport* InParentExport) const
@@ -57,7 +77,7 @@ namespace UE::Workspace
 					const FWorkspaceOutlinerAssetReferenceItemData& ReferenceItemData = Export.GetData().Get<FWorkspaceOutlinerAssetReferenceItemData>();
 
 					// Retrieve AssetRegistry data for the referred asset
-					FAssetData ReferredAssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(ReferenceItemData.ReferredObjectPath);
+					const FAssetData ReferredAssetData = ResolveReferredAssetData(ReferenceItemData.ReferredObjectPath);
 
 					if (ReferredAssetData.IsValid())
 					{

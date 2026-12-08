@@ -7,6 +7,11 @@
 
 class UWorkspace;
 struct FWorkspaceOutlinerItemExport;
+struct FSoftObjectPath;
+namespace UE::Workspace::Tests
+{
+	class FWorkspaceOutlinerResolveReferredAssetDataTest;
+}
 
 namespace UE::Workspace
 {
@@ -23,11 +28,13 @@ namespace UE::Workspace
 		virtual FSceneOutlinerTreeItemPtr FindOrCreateParentItem(const ISceneOutlinerTreeItem& Item, const TMap<FSceneOutlinerTreeItemID, FSceneOutlinerTreeItemPtr>& Items, bool bCreate = false) override;
 		// End ISceneOutlinerHierarchy overrides
 	protected:
+		static FAssetData ResolveReferredAssetData(const FSoftObjectPath& InReferredObjectPath);
 		void CreateItemsFromAssetData(const FAssetData& AssetData, TArray<FSceneOutlinerTreeItemPtr>& OutItems, TArray<FAssetData>& OutAssets, const FWorkspaceOutlinerItemExport* InParentExport = nullptr) const;
 	private:
 		friend class SWorkspaceView;
+		friend class UE::Workspace::Tests::FWorkspaceOutlinerResolveReferredAssetDataTest;
 		TWeakObjectPtr<UWorkspace> WeakWorkspace;
 		// Set of assets referenced by currently from current workspace,(includes UWorkspace::AssetEntries + any expanded asset references)
 		mutable TArray<FAssetData> ProcessedAssetData;
 	};
-}
+}
