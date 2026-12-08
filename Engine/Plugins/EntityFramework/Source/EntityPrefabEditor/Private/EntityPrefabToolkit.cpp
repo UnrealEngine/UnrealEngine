@@ -1166,6 +1166,14 @@ void FEntityPrefabToolkit::PasteSelectedEntities()
 	Options.PasteUnder = UE::EntityTypedElementSupport::AcquireTypedElementHandle(RootEntity.Get(), true);
 	PastedHandles = CommonActions->PasteElements(SelectionSet, AdvancedPreviewScene->GetWorld(), Options);
 	
+	// Paste is enabled for any element group on the clipboard, including ones this editor can't paste (such as components),
+	// so nothing may have been pasted. Leave the selection alone then: changing it would record into the transaction and
+	// make it discard the redo history.
+	if (PastedHandles.IsEmpty())
+	{
+		return;
+	}
+
 	if (UE::SceneGraph::AreEntityProxyActorsEnabled())
 	{
 		UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
