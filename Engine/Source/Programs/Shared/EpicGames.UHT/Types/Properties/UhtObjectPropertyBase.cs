@@ -806,7 +806,7 @@ namespace EpicGames.UHT.Types
 			{
 				if (type.IsVerseField)
 				{
-					builder.Append(templateTypeName).Append('(').AppendVerseScopeAndName(type, UhtVerseNameMode.UnqualifiedWithUnderscores).Append(')');
+					builder.Append($"{templateTypeName}(").AppendVerseScopeAndName(type, UhtVerseNameMode.UnqualifiedWithUnderscores).Append(')');
 				}
 				else
 				{
@@ -890,7 +890,7 @@ namespace EpicGames.UHT.Types
 			{
 				case UhtObjectCppForm.NativeObject:
 				case UhtObjectCppForm.NativeClass:
-					builder.Append(ReferencedClass.Namespace.FullSourceName).Append(ReferencedClass.SourceName);
+					builder.Append($"{ReferencedClass.Namespace.FullSourceName}{ReferencedClass.SourceName}");
 					if (!isIsWrappedType)
 					{
 						builder.Append('*');
@@ -917,7 +917,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtObjectCppForm.TInterfaceInstance:
-					builder.Append(CppForm.GetCppTypeText()).Append('<').Append(ReferencedClass.Namespace.FullSourceName).Append(ReferencedClass.VerseProxyName).Append('>');
+					builder.Append(CppForm.GetCppTypeText()).Append($"<{ReferencedClass.Namespace.FullSourceName}{ReferencedClass.VerseProxyName}>");
 					break;
 
 				default:

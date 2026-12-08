@@ -26,7 +26,7 @@ static class UhtCodeGeneratorEnum
 			{
 				if (!hasExistingMax || enumValue.Value != maxEnumValue)
 				{
-					builder.Append("\\\r\n\top(").Append(enumValue.Name).Append(") ");
+					builder.Append($"\\\r\n\top({enumValue.Name}) ");
 				}
 			}
 			builder.Append("\r\n");
@@ -36,7 +36,7 @@ static class UhtCodeGeneratorEnum
 				builder.Append("\r\n");
 				enumObj.Namespace.AppendSingleLine(builder, builder =>
 				{
-					builder.Append("enum class ").Append(enumObj.CppType);
+					builder.Append($"enum class {enumObj.CppType}");
 					if (enumObj.UnderlyingType != UhtEnumUnderlyingType.Unspecified)
 					{
 						builder.Append($" : {underlyingType}");
@@ -59,7 +59,7 @@ static class UhtCodeGeneratorEnum
 			{
 				string[] splitName = enumObj.CppType.Split("::");
 				builder.Append("\r\n");
-				builder.Append("namespace ").Append(enumObj.Namespace.FullSourceName).Append(splitName[0]).Append(" { enum ").Append(splitName[1]);
+				builder.Append($"namespace {enumObj.Namespace.FullSourceName}").Append(splitName[0]).Append(" { enum ").Append(splitName[1]);
 				builder.Append($" : {underlyingType}");
 				builder.Append("; }\r\n");
 			}
@@ -80,7 +80,7 @@ static class UhtCodeGeneratorEnum
 			// Verse declarations
 			if (enumObj.IsVerseField)
 			{
-				builder.Append("V_DECLARE_IMPORTED_ENUM(").Append(module.Api.TrimEnd()).Append(", ").Append(enumObj.SourceName).Append(");\r\n");
+				builder.Append("V_DECLARE_IMPORTED_ENUM(").Append(module.Api.TrimEnd()).Append($", {enumObj.SourceName});\r\n");
 			}
 			return builder;
 		}
@@ -112,10 +112,10 @@ static class UhtCodeGeneratorEnum
 						if (value.Value == -1)
 						{
 							firstAppend.AppendNotFirst("||");
-							builder.Append("!int64(").Append(value.Name).Append(')');
+							builder.Append($"!int64({value.Name})");
 						}
 					}
-					builder.Append(", \"'").Append(enumObj.SourceName).Append("' does not have a 0 entry!(This is a problem when the enum is initialized by default)\");\r\n");
+					builder.Append($", \"'{enumObj.SourceName}' does not have a 0 entry!(This is a problem when the enum is initialized by default)\");\r\n");
 				}
 			}
 			if (module.Module.AlwaysExportEnums)
@@ -164,7 +164,7 @@ static class UhtCodeGeneratorEnum
 
 					if (enumObj.GeneratedMaxValue is not null)
 					{
-						builder.Append("\tstatic inline constexpr int64 GeneratedMaxValue = ").Append(enumObj.GeneratedMaxValue).Append(";\r\n");
+						builder.Append($"\tstatic inline constexpr int64 GeneratedMaxValue = {enumObj.GeneratedMaxValue};\r\n");
 					}
 					else if (enumObj.GeneratedMaxName is not null)
 					{
@@ -274,13 +274,13 @@ static class UhtCodeGeneratorEnum
 					if (hasEnumValues)
 					{
 						builder.Append("\tUHT_STATICS::Enumerators,\r\n");
-						builder.Append('\t').Append(enumObj.ObjectFlags).Append(",\r\n");
+						builder.Append($"\t{enumObj.ObjectFlags},\r\n");
 						builder.Append("\tUE_ARRAY_COUNT(UHT_STATICS::Enumerators),\r\n");
 					}
 					else
 					{
-						builder.Append('\t').Append("nullptr,\r\n");
-						builder.Append('\t').Append(enumObj.ObjectFlags).Append(",\r\n");
+						builder.Append("\tnullptr,\r\n");
+						builder.Append($"\t{enumObj.ObjectFlags},\r\n");
 						builder.Append("\t0,\r\n");
 					}
 					builder.Append('\t').Append(enumObj.EnumFlags.HasAnyFlags(EEnumFlags.Flags) ? "EEnumFlags::Flags" : "EEnumFlags::None").Append(",\r\n");
@@ -300,31 +300,31 @@ static class UhtCodeGeneratorEnum
 			// Registration singleton
 			builder.AppendParamsBlock(session, () =>
 			{
-				builder.Append("static FEnumRegistrationInfo ").Append(registrationName).Append(";\r\n");
+				builder.Append($"static FEnumRegistrationInfo {registrationName};\r\n");
 				builder.Append($"UEnum* {enumObj.RegisteredSingletonName}(ETypeConstructPhase Phase)\r\n");
 				builder.Append("{\r\n");
 
 				builder.Append("\tif (Phase == ETypeConstructPhase::Outer)\r\n");
 				builder.Append("\t{\r\n");
-				builder.Append("\t\tif (!").Append(registrationName).Append(".OuterSingleton)\r\n");
+				builder.Append($"\t\tif (!{registrationName}.OuterSingleton)\r\n");
 				builder.Append("\t\t{\r\n");
 				builder.Append($"\t\t\t{registrationName}.OuterSingleton = GetStaticEnum({enumObj.RegisteredSingletonName}, (UObject*){enumObj.Package.RegisteredSingletonName}(ETypeConstructPhase::Outer), TEXT(\"{enumObj.SourceName}\"));\r\n");
 				builder.Append("\t\t}\r\n");
-				builder.Append("\t\treturn ").Append(registrationName).Append(".OuterSingleton;\r\n");
+				builder.Append($"\t\treturn {registrationName}.OuterSingleton;\r\n");
 				builder.Append("\t}\r\n");
 
-				builder.Append("\tif (!").Append(registrationName).Append(".InnerSingleton)\r\n");
+				builder.Append($"\tif (!{registrationName}.InnerSingleton)\r\n");
 				builder.Append("\t{\r\n");
 				if (enumObj.IsVerseField)
 				{
-					builder.Append("\t\tVerse::CodeGen::Private::ConstructUVerseEnum(").Append(registrationName).Append(".InnerSingleton, UHT_STATICS::EnumParams);\r\n");
+					builder.Append($"\t\tVerse::CodeGen::Private::ConstructUVerseEnum({registrationName}.InnerSingleton, UHT_STATICS::EnumParams);\r\n");
 				}
 				else
 				{
-					builder.Append("\t\tUECodeGen_Private::ConstructUEnum(").Append(registrationName).Append(".InnerSingleton, UHT_STATICS::EnumParams);\r\n");
+					builder.Append($"\t\tUECodeGen_Private::ConstructUEnum({registrationName}.InnerSingleton, UHT_STATICS::EnumParams);\r\n");
 				}
 				builder.Append("\t}\r\n");
-				builder.Append("\treturn ").Append(registrationName).Append(".InnerSingleton;\r\n");
+				builder.Append($"\treturn {registrationName}.InnerSingleton;\r\n");
 				builder.Append("}\r\n");
 			});
 

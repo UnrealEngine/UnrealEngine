@@ -539,13 +539,13 @@ public sealed class UhtVerseClass : UhtVerseType
 		}
 		if (ConstructorAccessLevel != UhtVerseAccessLevel.Default)
 		{
-			builder.Append(" ctoraccess=").Append(ConstructorAccessLevel);
+			builder.Append($" ctoraccess={ConstructorAccessLevel}");
 		}
 		foreach (UhtVerseSpecifier specifier in MacroSpecifiers)
 		{
 			if (!specifier.IsKnown)
 			{
-				builder.Append(" macro").Append(specifier);
+				builder.Append($" macro{specifier}");
 			}
 		}
 	}

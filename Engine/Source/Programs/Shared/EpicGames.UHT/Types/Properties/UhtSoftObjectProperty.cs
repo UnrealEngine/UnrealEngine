@@ -57,7 +57,7 @@ namespace EpicGames.UHT.Types
 			switch (textType)
 			{
 				default:
-					builder.Append("TSoftObjectPtr<").Append(Class.SourceName).Append('>');
+					builder.Append($"TSoftObjectPtr<{Class.SourceName}>");
 					break;
 			}
 			return builder;

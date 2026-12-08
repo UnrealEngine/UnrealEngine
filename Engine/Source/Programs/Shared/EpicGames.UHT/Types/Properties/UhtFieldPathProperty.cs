@@ -68,7 +68,7 @@ namespace EpicGames.UHT.Types
 			switch (textType)
 			{
 				default:
-					builder.Append("TFieldPath<F").Append(FieldClassName).Append('>');
+					builder.Append($"TFieldPath<F{FieldClassName}>");
 					break;
 			}
 			return builder;
@@ -77,7 +77,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return builder.Append("&F").Append(FieldClassName).Append("::StaticClass, ");
+			return builder.Append($"&F{FieldClassName}::StaticClass, ");
 		}
 
 		/// <inheritdoc/>

@@ -1191,7 +1191,7 @@ namespace EpicGames.UHT.Types
 		{
 			if (!isTopLevel || (mode.IsQualified && IsVerseParametric))
 			{
-				builder.Append('/').Append(VerseDefinitionName);
+				builder.Append($"/{VerseDefinitionName}");
 			}
 		}
 

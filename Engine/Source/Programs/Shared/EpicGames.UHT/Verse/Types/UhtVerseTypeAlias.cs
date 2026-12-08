@@ -26,6 +26,6 @@ public sealed class UhtVerseTypeAlias(UhtVerseType outer, string name, int lineN
 	protected override void AppendDetails(System.Text.StringBuilder builder)
 	{
 		base.AppendDetails(builder);
-		builder.Append(" value=").Append(Value.Text);
+		builder.Append($" value={Value.Text}");
 	}
 }

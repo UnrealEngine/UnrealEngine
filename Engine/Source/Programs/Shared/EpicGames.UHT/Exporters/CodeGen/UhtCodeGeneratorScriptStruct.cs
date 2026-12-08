@@ -41,20 +41,16 @@ static class UhtCodeGeneratorScriptStruct
 
 					builder.AppendRigVmStructInfoMethods(scriptStruct);
 
-					builder.Append("\ttypedef ").Append(scriptStruct.SourceName).Append(" ThisClass; \\\r\n");
+					builder.Append($"\ttypedef {scriptStruct.SourceName} ThisClass; \\\r\n");
 					if (scriptStruct.SuperScriptStruct != null)
 					{
-						builder.Append("\ttypedef ").Append(scriptStruct.SuperScriptStruct.SourceName).Append(" Super; \\\r\n");
+						builder.Append($"\ttypedef {scriptStruct.SuperScriptStruct.SourceName} Super; \\\r\n");
 					}
 					UhtProperty? fastArrayProperty = scriptStruct.FastArrayProperty;
 					if (fastArrayProperty != null)
 					{
 						builder
-							.Append("\tUE_NET_DECLARE_FASTARRAY(")
-							.Append(scriptStruct.SourceName)
-							.Append(", ")
-							.Append(fastArrayProperty.SourceName)
-							.Append(", ");
+							.Append($"\tUE_NET_DECLARE_FASTARRAY({scriptStruct.SourceName}, {fastArrayProperty.SourceName}, ");
 						if (!scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.RequiredAPI) &&
 							(module.Module.AlwaysExportStructs || scriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.MinimalAPI)))
 						{
@@ -123,20 +119,20 @@ static class UhtCodeGeneratorScriptStruct
 						continue;
 					}
 
-					builder.Append("#define ").Append(scriptStruct.SourceName).Append('_').Append(methodInfo.Name).Append("() \\\r\n");
-					builder.Append('\t').Append(methodInfo.ReturnType).Append(' ').Append(scriptStruct.SourceName).Append("::Static").Append(methodInfo.Name).Append("( \\\r\n");
+					builder.Append($"#define {scriptStruct.SourceName}_{methodInfo.Name}() \\\r\n");
+					builder.Append($"\t{methodInfo.ReturnType} {scriptStruct.SourceName}::Static{methodInfo.Name}( \\\r\n");
 					builder.Append("\t\t");
 					if (!scriptStruct.RigVMStructInfo.HasAnyExecuteContextMember || scriptStruct.RigVMStructInfo.IsPure)
 					{
 						builder.Append("const ");
 					}
-					builder.Append(scriptStruct.RigVMStructInfo.ExecuteContextType).Append("& ").Append(RigVMExecuteContextParamName);
+					builder.Append($"{scriptStruct.RigVMStructInfo.ExecuteContextType}& {RigVMExecuteContextParamName}");
 					builder.AppendParameterDecls(scriptStruct.RigVMStructInfo.Members, true, ", \\\r\n\t\t", true, false);
 					foreach (UhtRigVMMethodInfo predicateInfo in scriptStruct.RigVMStructInfo.Methods)
 					{
 						if (predicateInfo.IsPredicate)
 						{
-							builder.Append(", \\\r\n\t\t").Append(predicateInfo.Name).Append("Struct& ").Append(predicateInfo.Name);
+							builder.Append($", \\\r\n\t\t{predicateInfo.Name}Struct& {predicateInfo.Name}");
 						}
 					}
 					builder.Append(" \\\r\n");
@@ -168,11 +164,11 @@ static class UhtCodeGeneratorScriptStruct
 				{
 					if (methodInfo.IsPredicate)
 					{
-						builder.Append('\t').Append("struct ").Append(methodInfo.Name).Append("Struct \\\r\n");
+						builder.Append($"\tstruct {methodInfo.Name}Struct \\\r\n");
 						builder.Append("\t{ \\\r\n");
-						builder.Append("\t\t").Append(methodInfo.Name).Append("Struct(){  } \\\r\n");
-						builder.Append("\t\t").Append(methodInfo.Name).Append("Struct(FRigVMExtendedExecuteContext& InContext, FRigVMPredicateBranch InBranch){ Context = &InContext; Branch = InBranch; } \\\r\n");
-						builder.Append("\t\t").Append(methodInfo.ReturnType).Append(" Execute(\\\r\n\t\t\t");
+						builder.Append($"\t\t{methodInfo.Name}Struct(){{  }} \\\r\n");
+						builder.Append($"\t\t{methodInfo.Name}Struct(FRigVMExtendedExecuteContext& InContext, FRigVMPredicateBranch InBranch){{ Context = &InContext; Branch = InBranch; }} \\\r\n");
+						builder.Append($"\t\t{methodInfo.ReturnType} Execute(\\\r\n\t\t\t");
 						builder.AppendParameterDecls(methodInfo.Parameters, false, ", \\\r\n\t\t\t", true, false);
 						builder.Append("\t\t)  \\\r\n");
 						builder.Append("\t\t{  \\\r\n");
@@ -191,15 +187,14 @@ static class UhtCodeGeneratorScriptStruct
 							{
 								baseType = baseType[..^1].Trim();
 							}
-							builder.Append("\t\t\t\t*(").Append(baseType).Append("*) Branch.MemoryHandles[")
-								.Append(parameterIndex++).Append("].GetOutputData() = ")
-								.Append(parameter.Name).Append(";  \\\r\n");
+							builder.Append($"\t\t\t\t*({baseType}*) Branch.MemoryHandles[")
+								.Append(parameterIndex++).Append($"].GetOutputData() = {parameter.Name};  \\\r\n");
 
 						}
 						builder.Append("\t\t\t\tBranch.Execute(*Context);  \\\r\n");
-						builder.Append("\t\t\t\treturn *(").Append(methodInfo.ReturnType).Append("*)Branch.MemoryHandles[").Append(methodInfo.Parameters.Count).Append("].GetInputData();  \\\r\n");
+						builder.Append($"\t\t\t\treturn *({methodInfo.ReturnType}*)Branch.MemoryHandles[{methodInfo.Parameters.Count}].GetInputData();  \\\r\n");
 						builder.Append("\t\t\t}  \\\r\n");
-						builder.Append("\t\t\treturn ").Append(methodInfo.Name).Append('(');
+						builder.Append($"\t\t\treturn {methodInfo.Name}(");
 						builder.AppendParameterNames(methodInfo.Parameters, false, ", ", false, false);
 						builder.Append("); \\\r\n");
 						builder.Append("\t\t}  \\\r\n");
@@ -217,30 +212,30 @@ static class UhtCodeGeneratorScriptStruct
 						continue;
 					}
 
-					builder.Append('\t').Append(methodInfo.DllStorage).Append(methodInfo.ReturnType).Append(' ').Append(methodInfo.Name).Append('(').Append(constPrefix).Append(scriptStruct.RigVMStructInfo.ExecuteContextType).Append("& InExecuteContext); \\\r\n");
-					builder.Append("\tstatic ").Append(methodInfo.ReturnType).Append(' ').Append(methodInfo.DllStorage).Append("Static").Append(methodInfo.Name).Append("( \\\r\n");
+					builder.Append($"\t{methodInfo.DllStorage}{methodInfo.ReturnType} {methodInfo.Name}({constPrefix}{scriptStruct.RigVMStructInfo.ExecuteContextType}& InExecuteContext); \\\r\n");
+					builder.Append($"\tstatic {methodInfo.ReturnType} {methodInfo.DllStorage}Static{methodInfo.Name}( \\\r\n");
 					builder.Append("\t\t");
 					if (!scriptStruct.RigVMStructInfo.HasAnyExecuteContextMember || scriptStruct.RigVMStructInfo.IsPure)
 					{
 						builder.Append("const ");
 					}
-					builder.Append(scriptStruct.RigVMStructInfo.ExecuteContextType).Append("& ").Append(RigVMExecuteContextParamName);
+					builder.Append($"{scriptStruct.RigVMStructInfo.ExecuteContextType}& {RigVMExecuteContextParamName}");
 					builder.AppendParameterDecls(scriptStruct.RigVMStructInfo.Members, true, ", \\\r\n\t\t", true, false);
 
 					foreach (UhtRigVMMethodInfo predicateInfo in scriptStruct.RigVMStructInfo.Methods)
 					{
 						if (predicateInfo.IsPredicate)
 						{
-							builder.Append(", \\\r\n\t\t").Append(predicateInfo.Name).Append("Struct& ").Append(predicateInfo.Name);
+							builder.Append($", \\\r\n\t\t{predicateInfo.Name}Struct& {predicateInfo.Name}");
 						}
 					}
 
 					builder.Append(" \\\r\n");
 					builder.Append("\t); \\\r\n");
 
-					builder.Append("\tFORCEINLINE_DEBUGGABLE static ").Append(methodInfo.ReturnType).Append(" RigVM").Append(methodInfo.Name).Append("( \\\r\n");
+					builder.Append($"\tFORCEINLINE_DEBUGGABLE static {methodInfo.ReturnType} RigVM{methodInfo.Name}( \\\r\n");
 					builder.Append("\t\t");
-					builder.Append(RigVMExecuteContextDeclaration).Append(", \\\r\n");
+					builder.Append($"{RigVMExecuteContextDeclaration}, \\\r\n");
 					builder.Append("\t\tFRigVMMemoryHandleArray RigVMMemoryHandles, \\\r\n");
 					builder.Append("\t\tFRigVMPredicateBranchArray RigVMBranches \\\r\n");
 					builder.Append("\t) \\\r\n");
@@ -279,34 +274,14 @@ static class UhtCodeGeneratorScriptStruct
 
 								if (!parameter.IsLazy)
 								{
-									builder
-										.Append("\t\tTArray")
-										.Append(extendedType)
-										.Append("& ")
-										.Append(paramNameOriginal)
-										.Append(" = ")
-										.Append("*(TArray")
-										.Append(extendedType)
-										.Append("*)");
+									builder.Append($"\t\tTArray{extendedType}& {paramNameOriginal} = *(TArray{extendedType}*)");
 								}
 								else
 								{
-									builder
-										.Append("\t\tconst ")
-										.Append(paramTypeOriginal)
-										.Append("& ")
-										.Append(paramNameOriginal)
-										.Append(" = ");
+									builder.Append($"\t\tconst {paramTypeOriginal}& {paramNameOriginal} = ");
 								}
 
-								builder
-									.Append("RigVMMemoryHandles[")
-									.Append(operandIndex)
-									.Append("].")
-									.Append(getDataMethod)
-									.Append('(')
-									.Append(additionalParameters)
-									.Append("); \\\r\n");
+								builder.Append($"RigVMMemoryHandles[{operandIndex}].{getDataMethod}({additionalParameters}); \\\r\n");
 								operandIndex++;
 							}
 							else
@@ -319,29 +294,14 @@ static class UhtCodeGeneratorScriptStruct
 									extractedType = parameter.TypeOriginal(true);
 								}
 
-								builder
-									.Append("\t\t")
-									.Append(variableType)
-									.Append(' ')
-									.Append(paramNameOriginal)
-									.Append(" = ");
+								builder.Append($"\t\t{variableType} {paramNameOriginal} = ");
 
 								if (!parameter.IsLazy)
 								{
-									builder
-										.Append("*(")
-										.Append(extractedType)
-										.Append("*)");
+									builder.Append($"*({extractedType}*)");
 								}
 
-								builder
-									.Append("RigVMMemoryHandles[")
-									.Append(operandIndex)
-									.Append("].")
-									.Append(getDataMethod)
-									.Append('(')
-									.Append(additionalParameters)
-									.Append("); \\\r\n");
+								builder.Append($"RigVMMemoryHandles[{operandIndex}].{getDataMethod}({additionalParameters}); \\\r\n");
 								operandIndex++;
 							}
 						}
@@ -353,18 +313,18 @@ static class UhtCodeGeneratorScriptStruct
 					{
 						if (predicateInfo.IsPredicate)
 						{
-							builder.Append("\t\t").Append(predicateInfo.Name).Append("Struct ").Append(predicateInfo.Name).Append("Predicate(RigVMExecuteContext, RigVMBranches[").Append(predicateId++).Append("]); \\\r\n");
+							builder.Append($"\t\t{predicateInfo.Name}Struct {predicateInfo.Name}Predicate(RigVMExecuteContext, RigVMBranches[").Append(predicateId++).Append("]); \\\r\n");
 						}
 					}
 
-					builder.Append("\t\t").Append(methodInfo.ReturnPrefix()).Append("Static").Append(methodInfo.Name).Append("( \\\r\n");
-					builder.Append("\t\t\tRigVMExecuteContext.GetPublicData<").Append(scriptStruct.RigVMStructInfo.ExecuteContextType).Append(">()");
+					builder.Append("\t\t").Append(methodInfo.ReturnPrefix()).Append($"Static{methodInfo.Name}( \\\r\n");
+					builder.Append($"\t\t\tRigVMExecuteContext.GetPublicData<{scriptStruct.RigVMStructInfo.ExecuteContextType}>()");
 					builder.AppendParameterNames(scriptStruct.RigVMStructInfo.Members, true, ", \\\r\n\t\t\t", false);
 					foreach (UhtRigVMMethodInfo predicateInfo in scriptStruct.RigVMStructInfo.Methods)
 					{
 						if (predicateInfo.IsPredicate)
 						{
-							builder.Append(", \\\r\n\t\t\t").Append(predicateInfo.Name).Append("Predicate");
+							builder.Append($", \\\r\n\t\t\t{predicateInfo.Name}Predicate");
 						}
 					}
 					builder.Append(" \\\r\n");
@@ -402,8 +362,8 @@ static class UhtCodeGeneratorScriptStruct
 				builder.AppendMirrorsForNoExportStructs(scriptStruct, 1, true);
 
 				// Declare a function to access the size/alignment for NoExport cases as well, consteval should prevent this function having code in the binary
-				builder.Append("\tstatic inline consteval int32 GetStructSize() { return DataSizeOf<").Append(scriptStruct.NamespaceExportName).Append(scriptStruct.SourceName).Append(">(); }\r\n");
-				builder.Append("\tstatic inline consteval int16 GetStructAlignment() { return alignof(").Append(scriptStruct.NamespaceExportName).Append(scriptStruct.SourceName).Append("); }\r\n");
+				builder.Append($"\tstatic inline consteval int32 GetStructSize() {{ return DataSizeOf<{scriptStruct.NamespaceExportName}{scriptStruct.SourceName}>(); }}\r\n");
+				builder.Append($"\tstatic inline consteval int16 GetStructAlignment() {{ return alignof({scriptStruct.NamespaceExportName}{scriptStruct.SourceName}); }}\r\n");
 
 				// Meta data
 				builder.AppendConditionalMetaData(scriptStruct, UhtNames.TypeId, context, properties, 1);
@@ -470,8 +430,7 @@ static class UhtCodeGeneratorScriptStruct
 								// Written exactly when the wrapper hands the member to the unit as a mutable reference: Output, hidden
 								// state and ExternalVariable inputs. IsConst() is the predicate the wrapper's declaration uses.
 								bool isWritten = !parameter.IsConst();
-								builder.Append($"\t\t{{ .Name = TEXT(\"{parameter.NameOriginal()}\"), ")
-									.Append($".Type = TEXT(\"{parameter.TypeOriginal()}\"), ")
+								builder.Append($"\t\t{{ .Name = TEXT(\"{parameter.NameOriginal()}\"), .Type = TEXT(\"{parameter.TypeOriginal()}\"), ")
 									.Append($".Direction = ERigVMFunctionArgumentDirection::Input, .bIsSliced = {(isSliced ? "true" : "false")}, .bIsWritten = {(isWritten ? "true" : "false")} }},\r\n");
 							}
 							builder.Append("\t};\r\n");
@@ -505,7 +464,7 @@ static class UhtCodeGeneratorScriptStruct
 				{
 					builder.AppendConstInitBlock(session, () =>
 					{
-						builder.Append($"\tstatic inline UE_CONSTINIT_UOBJECT_DECL UScriptStruct::TCppStructOps<{scriptStruct.FullyQualifiedSourceName}> StructOps").Append("{};\r\n");
+						builder.Append($"\tstatic inline UE_CONSTINIT_UOBJECT_DECL UScriptStruct::TCppStructOps<{scriptStruct.FullyQualifiedSourceName}> StructOps{{}};\r\n");
 					});
 
 					builder.AppendParamsBlock(session, () =>
@@ -554,9 +513,9 @@ static class UhtCodeGeneratorScriptStruct
 					// The preprocessor conditional is written here instead of in FastArraySerializerImplementation.h
 					// since it may evaluate differently in different modules, triggering warnings in IncludeTool.
 					builder.Append("#if defined(UE_NET_HAS_IRIS_FASTARRAY_BINDING) && UE_NET_HAS_IRIS_FASTARRAY_BINDING\r\n");
-					builder.Append("UE_NET_IMPLEMENT_FASTARRAY(").Append(scriptStruct.SourceName).Append(");\r\n");
+					builder.Append($"UE_NET_IMPLEMENT_FASTARRAY({scriptStruct.SourceName});\r\n");
 					builder.Append("#else\r\n");
-					builder.Append("UE_NET_IMPLEMENT_FASTARRAY_STUB(").Append(scriptStruct.SourceName).Append(");\r\n");
+					builder.Append($"UE_NET_IMPLEMENT_FASTARRAY_STUB({scriptStruct.SourceName});\r\n");
 					builder.Append("#endif\r\n");
 				}
 			}
@@ -605,10 +564,7 @@ static class UhtCodeGeneratorScriptStruct
 					{
 						uint guidA = Crc.StriHash(scriptStruct.GuidName);
 						uint guidB = Crc.StriHash(scriptStruct.Package.EngineName);
-						builder.Append("\tUE::CodeGen::ConstInit::FVerseStructParams{\r\n")
-							.Append($"\t\t.GuidA = {guidA},\r\n")
-							.Append($"\t\t.GuidB = {guidB},\r\n")
-							.Append("\t\t.QualifiedName = ");
+						builder.Append($"\tUE::CodeGen::ConstInit::FVerseStructParams{{\r\n\t\t.GuidA = {guidA},\r\n\t\t.GuidB = {guidB},\r\n\t\t.QualifiedName = ");
 						if (verseDefaultName!.Equals(verseQualifiedName, StringComparison.Ordinal))
 						{
 							builder.Append($"UTF8TEXT(\"{verseQualifiedName}\"),\r\n");
@@ -644,8 +600,8 @@ static class UhtCodeGeneratorScriptStruct
 					builder.Append($"\t{scriptStruct.EngineName.Utf8Literal},\r\n");
 					builder.AppendArrayPtrLine(properties, UhtNames.StaticsPropPointersId, 1, ",\r\n");
 					builder.AppendArrayCountLine(properties, UhtNames.StaticsPropPointersId, 1, ",\r\n");
-					builder.Append("\tDataSizeOf<").Append(scriptStruct.NamespaceExportName).Append(scriptStruct.SourceName).Append(">(),\r\n");
-					builder.Append("\talignof(").Append(scriptStruct.NamespaceExportName).Append(scriptStruct.SourceName).Append("),\r\n");
+					builder.Append($"\tDataSizeOf<{scriptStruct.NamespaceExportName}{scriptStruct.SourceName}>(),\r\n");
+					builder.Append($"\talignof({scriptStruct.NamespaceExportName}{scriptStruct.SourceName}),\r\n");
 					builder.Append($"\t{scriptStruct.ObjectFlags},\r\n");
 					builder.Append($"\tEStructFlags(0x{(uint)(scriptStruct.ScriptStructFlags & ~EStructFlags.ComputedFlags):X8}),\r\n");
 					builder.Append('\t').AppendMetaDataParams(scriptStruct, UhtNames.StaticsTypeId).Append("\r\n");
@@ -675,7 +631,7 @@ static class UhtCodeGeneratorScriptStruct
 			// Generate the registration function
 			builder.AppendParamsBlock(session, () =>
 			{
-				builder.Append("static FStructRegistrationInfo ").Append(registrationName).Append(";\r\n");
+				builder.Append($"static FStructRegistrationInfo {registrationName};\r\n");
 				builder.Append($"U{scriptStruct.EngineLinkClassName}* {scriptStruct.RegisteredSingletonName}(ETypeConstructPhase Phase)\r\n");
 				builder.Append("{\r\n");
 				string innerSingletonName;
@@ -683,7 +639,7 @@ static class UhtCodeGeneratorScriptStruct
 				{
 					builder.Append("\tif (Phase == ETypeConstructPhase::Outer)\r\n");
 					builder.Append("\t{\r\n");
-					builder.Append("\t\tif (!").Append(registrationName).Append(".OuterSingleton)\r\n");
+					builder.Append($"\t\tif (!{registrationName}.OuterSingleton)\r\n");
 					builder.Append("\t\t{\r\n");
 					builder.Append($"\t\t\t{registrationName}.OuterSingleton = GetStaticStruct({scriptStruct.RegisteredSingletonName}, (UObject*){scriptStruct.Package.RegisteredSingletonName}(ETypeConstructPhase::Outer), TEXT(\"{scriptStruct.EngineName}\"));\r\n");
 
@@ -695,7 +651,7 @@ static class UhtCodeGeneratorScriptStruct
 					}
 
 					builder.Append("\t\t}\r\n");
-					builder.Append("\t\treturn ").Append(registrationName).Append(".OuterSingleton;\r\n");
+					builder.Append($"\t\treturn {registrationName}.OuterSingleton;\r\n");
 					builder.Append("\t}\r\n");
 					innerSingletonName = $"{registrationName}.InnerSingleton";
 				}
@@ -704,15 +660,15 @@ static class UhtCodeGeneratorScriptStruct
 					builder.Append("\tstatic UScriptStruct* ReturnStruct = nullptr;\r\n");
 					innerSingletonName = "ReturnStruct";
 				}
-				builder.Append("\tif (!").Append(innerSingletonName).Append(")\r\n");
+				builder.Append($"\tif (!{innerSingletonName})\r\n");
 				builder.Append("\t{\r\n");
 				if (scriptStruct.IsVerseField)
 				{
-					builder.Append("\t\tVerse::CodeGen::Private::ConstructUVerseStruct(").Append(innerSingletonName).Append(", UHT_STATICS::StructParams);\r\n");
+					builder.Append($"\t\tVerse::CodeGen::Private::ConstructUVerseStruct({innerSingletonName}, UHT_STATICS::StructParams);\r\n");
 				}
 				else
 				{
-					builder.Append("\t\tUECodeGen_Private::ConstructUScriptStruct(").Append(innerSingletonName).Append(", UHT_STATICS::StructParams);\r\n");
+					builder.Append($"\t\tUECodeGen_Private::ConstructUScriptStruct({innerSingletonName}, UHT_STATICS::StructParams);\r\n");
 				}
 				builder.Append("\t}\r\n");
 				builder.Append($"\treturn CastChecked<U{scriptStruct.EngineClassName}>({innerSingletonName});\r\n");
@@ -742,21 +698,15 @@ static class UhtCodeGeneratorScriptStruct
 						continue;
 					}
 
-					builder
-						.Append(methodInfo.ReturnType)
-						.Append(' ')
-						.Append($"{scriptStruct.FullyQualifiedSourceName}")
-						.Append("::")
-						.Append(methodInfo.Name)
-						.Append("()\r\n");
+					builder.Append($"{methodInfo.ReturnType} {scriptStruct.FullyQualifiedSourceName}::{methodInfo.Name}()\r\n");
 					builder.Append("{\r\n");
 					if (String.IsNullOrEmpty(scriptStruct.RigVMStructInfo.ExecuteContextMember))
 					{
-						builder.Append('\t').Append(scriptStruct.RigVMStructInfo.ExecuteContextType).Append(" TemporaryExecuteContext;\r\n");
+						builder.Append($"\t{scriptStruct.RigVMStructInfo.ExecuteContextType} TemporaryExecuteContext;\r\n");
 					}
 					else
 					{
-						builder.Append('\t').Append(scriptStruct.RigVMStructInfo.ExecuteContextType).Append("& TemporaryExecuteContext = ").Append(scriptStruct.RigVMStructInfo.ExecuteContextMember).Append(";\r\n");
+						builder.Append($"\t{scriptStruct.RigVMStructInfo.ExecuteContextType}& TemporaryExecuteContext = {scriptStruct.RigVMStructInfo.ExecuteContextMember};\r\n");
 					}
 
 					builder.Append("\tTemporaryExecuteContext.Initialize();\r\n");
@@ -765,10 +715,7 @@ static class UhtCodeGeneratorScriptStruct
 					{
 						builder.Append("return ");
 					}
-					builder
-						.Append(methodInfo.Name)
-						.Append("(TemporaryExecuteContext);\r\n")
-						.Append("}\r\n");
+					builder.Append($"{methodInfo.Name}(TemporaryExecuteContext);\r\n}}\r\n");
 
 					builder
 						.Append(methodInfo.ReturnType)
@@ -788,18 +735,18 @@ static class UhtCodeGeneratorScriptStruct
 						{
 							continue;
 						}
-						builder.Append('\t').Append(parameter.CastType).Append(' ').Append(parameter.CastName).Append('(').Append(parameter.Name).Append(");\r\n");
+						builder.Append($"\t{parameter.CastType} {parameter.CastName}({parameter.Name});\r\n");
 					}
 
 					foreach (UhtRigVMMethodInfo predicateInfo in scriptStruct.RigVMStructInfo.Methods)
 					{
 						if (predicateInfo.IsPredicate)
 						{
-							builder.Append('\t').Append(predicateInfo.Name).Append("Struct ").Append(predicateInfo.Name).Append("Predicate; \r\n");
+							builder.Append($"\t{predicateInfo.Name}Struct {predicateInfo.Name}Predicate; \r\n");
 						}
 					}
 
-					builder.Append('\t').Append(methodInfo.ReturnPrefix()).Append("Static").Append(methodInfo.Name).Append("(\r\n");
+					builder.Append('\t').Append(methodInfo.ReturnPrefix()).Append($"Static{methodInfo.Name}(\r\n");
 					builder.Append("\t\tInExecuteContext");
 					builder.AppendParameterNames(scriptStruct.RigVMStructInfo.Members, true, ",\r\n\t\t", true);
 
@@ -807,7 +754,7 @@ static class UhtCodeGeneratorScriptStruct
 					{
 						if (predicateInfo.IsPredicate)
 						{
-							builder.Append(", \r\n\t\t").Append(predicateInfo.Name).Append("Predicate");
+							builder.Append($", \r\n\t\t{predicateInfo.Name}Predicate");
 						}
 					}
 

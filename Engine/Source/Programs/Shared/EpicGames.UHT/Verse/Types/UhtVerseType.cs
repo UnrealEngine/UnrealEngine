@@ -1115,14 +1115,14 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 	{
 		if (Qualifier != null)
 		{
-			builder.Append(" qualifier=").Append(Qualifier);
+			builder.Append($" qualifier={Qualifier}");
 		}
 		if (AccessLevel != UhtVerseAccessLevel.Default)
 		{
-			builder.Append(" access=").Append(AccessLevel);
+			builder.Append($" access={AccessLevel}");
 			if (ScopedAccessArgument != null)
 			{
-				builder.Append('{').Append(ScopedAccessArgument).Append('}');
+				builder.Append($"{{{ScopedAccessArgument}}}");
 			}
 		}
 		if (TypeFlags != UhtVerseTypeFlags.None)
@@ -1137,14 +1137,14 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 		{
 			if (!specifier.IsKnown)
 			{
-				builder.Append(' ').Append(specifier);
+				builder.Append($" {specifier}");
 			}
 		}
 		foreach (UhtVerseAttribute attribute in Attributes)
 		{
 			if (!attribute.Name.Equals("doc", StringComparison.Ordinal))
 			{
-				builder.Append(' ').Append(attribute);
+				builder.Append($" {attribute}");
 			}
 		}
 	}
@@ -1156,8 +1156,8 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 	/// <param name="indent">Current indentation</param>
 	public void Dump(StringBuilder builder, int indent = 0)
 	{
-		builder.Append(' ', indent * 2).Append(EngineTypeName).Append(' ').Append(Name);
-		builder.Append(" (line ").Append(LineNumber).Append(')');
+		builder.Append(' ', indent * 2).Append($"{EngineTypeName} {Name}");
+		builder.Append($" (line {LineNumber})");
 		AppendDetails(builder);
 		builder.AppendLine();
 		if (_children != null)

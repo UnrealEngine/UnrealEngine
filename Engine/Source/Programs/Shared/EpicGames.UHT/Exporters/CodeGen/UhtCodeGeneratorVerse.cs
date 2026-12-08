@@ -51,7 +51,7 @@ static class UhtCodeGeneratorVerse
 		private StringBuilder AppendNativeInterfaceVerseProxyFunctionDecls(UhtClass classObj)
 		{
 			UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions = new(classObj.VerseNativeCallableFunctions);
-			builder.Append("\t// Verse native callable thunks for ").Append(classObj.SourceName).Append("\r\n");
+			builder.Append($"\t// Verse native callable thunks for {classObj.SourceName}\r\n");
 			builder.AppendVerseNativeCallableProxyFunctionDecls(classObj, verseNativeCallableFunctions);
 			builder.Append("\r\n");
 			return builder;
@@ -84,7 +84,7 @@ static class UhtCodeGeneratorVerse
 			{
 				UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions = new(baseClass.InterfaceClass.VerseNativeCallableFunctions);
 				builder.Append("\r\n");
-				builder.Append("// Verse native callable thunks for ").Append(classObj.SourceName).Append("\r\n");
+				builder.Append($"// Verse native callable thunks for {classObj.SourceName}\r\n");
 				AppendVerseNativeCallableProxyFunctionDefs(builder, classObj, verseNativeCallableFunctions);
 			}
 			return builder;

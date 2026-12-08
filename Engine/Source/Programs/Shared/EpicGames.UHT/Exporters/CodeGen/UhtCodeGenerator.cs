@@ -743,7 +743,7 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, string fileID) : 
 			#undef UHT_STRUCT_BASE
 			""");
 
-		builder.Append(EnableDeprecationWarnings).Append("\r\n");
+		builder.Append($"{EnableDeprecationWarnings}\r\n");
 
 		if (SaveExportedHeaders)
 		{
@@ -763,16 +763,16 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, string fileID) : 
 		StringBuilder builder = borrower.StringBuilder;
 
 		builder.Append(HeaderCopyright);
-		builder.Append("// IWYU pragma: private, include \"").Append(headerFile.IncludeFilePath).Append("\"\r\n");
+		builder.Append($"// IWYU pragma: private, include \"{headerFile.IncludeFilePath}\"\r\n");
 
 		string strippedName = Path.GetFileNameWithoutExtension(headerFile.FilePath);
 		string defineName = $"{Module.ShortName.ToUpperInvariant()}_{strippedName}_generated_h".Replace('.', '_');
 
 		builder.Append("\r\n");
-		builder.Append("#ifdef ").Append(defineName).Append("\r\n");
-		builder.Append("#error \"").Append(strippedName).Append(".generated.h already included, missing '#pragma once' in ").Append(strippedName).Append(".h\"\r\n");
+		builder.Append($"#ifdef {defineName}\r\n");
+		builder.Append($"#error \"{strippedName}.generated.h already included, missing '#pragma once' in {strippedName}.h\"\r\n");
 		builder.Append("#endif\r\n");
-		builder.Append("#define ").Append(defineName).Append("\r\n");
+		builder.Append($"#define {defineName}\r\n");
 		builder.Append("\r\n");
 
 		// Append the includes
@@ -782,7 +782,7 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, string fileID) : 
 		}
 
 		builder.Append("\r\n");
-		builder.Append(DisableDeprecationWarnings).Append("\r\n");
+		builder.Append($"{DisableDeprecationWarnings}\r\n");
 
 		builder.AppendHFileReferences(headerFile.References);
 		AppendExports(builder, UhtExportType.HeaderHFile, headerFile.References);
@@ -792,7 +792,7 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, string fileID) : 
 		builder.Append($"#define CURRENT_FILE_ID {Linker.FileID}\r\n");
 
 		builder.Append("\r\n");
-		builder.Append(EnableDeprecationWarnings).Append("\r\n");
+		builder.Append($"{EnableDeprecationWarnings}\r\n");
 
 		if (SaveExportedHeaders)
 		{
@@ -858,7 +858,7 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, string fileID) : 
 		int generatedBodyEnd = builder.Length;
 
 		builder.Append("\r\n");
-		builder.Append(EnableDeprecationWarnings).Append("\r\n");
+		builder.Append($"{EnableDeprecationWarnings}\r\n");
 
 		{
 			using UhtRentedPoolBuffer<char> borrowBuffer = builder.RentPoolBuffer();

@@ -205,7 +205,7 @@ static class UhtCodeGeneratorFunction
 
 				if (sizeOfStatic is not null)
 				{
-					builder.Append("static_assert(").Append(sizeOfStatic).Append(" < MAX_uint16);\r\n");
+					builder.Append($"static_assert({sizeOfStatic} < MAX_uint16);\r\n");
 				}
 			}
 
@@ -501,8 +501,7 @@ static class UhtCodeGeneratorFunction
 
 					// ...close the function call
 					builder
-						.Append(");\r\n")
-						.Append("\t}\r\n}\r\n");
+						.Append(");\r\n\t}\r\n}\r\n");
 				}
 				else
 				{
@@ -515,22 +514,22 @@ static class UhtCodeGeneratorFunction
 
 		private StringBuilder AppendInterfaceCallFunction(UhtClass classObj, UhtFunction function)
 		{
-			builder.Append("static FName NAME_").Append(function.Outer?.SourceName).Append('_').Append(function.SourceName).Append(" = FName(TEXT(\"").Append(function.EngineName).Append("\"));\r\n");
+			builder.Append("static FName NAME_").Append(function.Outer?.SourceName).Append($"_{function.SourceName} = FName(TEXT(\"{function.EngineName}\"));\r\n");
 			string extraParameter = function.FunctionFlags.HasAnyFlags(EFunctionFlags.Const) ? "const UObject* O" : "UObject* O";
 			builder.AppendNativeFunctionHeader(function, UhtPropertyTextType.InterfaceFunctionArgOrRetVal, false, null, extraParameter, UhtFunctionExportFlags.None, 0, "\r\n");
 			builder.Append("{\r\n");
 			builder.Append("\tcheck(O != NULL);\r\n");
-			builder.Append("\tcheck(O->GetClass()->ImplementsInterface(").Append(classObj.SourceName).Append("::StaticClass()));\r\n");
+			builder.Append($"\tcheck(O->GetClass()->ImplementsInterface({classObj.SourceName}::StaticClass()));\r\n");
 			if (function.Children.Count > 0)
 			{
 				builder.Append($"\t{classObj.GetEventStructParametersName(function.StrippedFunctionName)} Parms;\r\n");
 			}
-			builder.Append("\tUFunction* const Func = O->FindFunction(NAME_").Append(function.Outer?.SourceName).Append('_').Append(function.SourceName).Append(");\r\n");
+			builder.Append("\tUFunction* const Func = O->FindFunction(NAME_").Append(function.Outer?.SourceName).Append($"_{function.SourceName});\r\n");
 			builder.Append("\tif (Func)\r\n");
 			builder.Append("\t{\r\n");
 			foreach (UhtProperty property in function.ParameterProperties.Span)
 			{
-				builder.Append("\t\tParms.").Append(property.SourceName).Append("=std::move(").Append(property.SourceName).Append(");\r\n");
+				builder.Append($"\t\tParms.{property.SourceName}=std::move({property.SourceName});\r\n");
 			}
 			builder
 				.Append("\t\t")
@@ -542,7 +541,7 @@ static class UhtCodeGeneratorFunction
 			{
 				if (property.PropertyFlags.HasExactFlags(EPropertyFlags.OutParm | EPropertyFlags.ConstParm, EPropertyFlags.OutParm))
 				{
-					builder.Append("\t\t").Append(property.SourceName).Append("=std::move(Parms.").Append(property.SourceName).Append(");\r\n");
+					builder.Append($"\t\t{property.SourceName}=std::move(Parms.{property.SourceName});\r\n");
 				}
 			}
 			builder.Append("\t}\r\n");
@@ -553,17 +552,14 @@ static class UhtCodeGeneratorFunction
 				builder
 					.Append("\telse if (auto I = (")
 					.Append(function.FunctionFlags.HasAnyFlags(EFunctionFlags.Const) ? "const " : "")
-					.Append(classObj.NativeInterfaceClass.SourceName)
-					.Append("*)(O->GetNativeInterfaceAddress(")
-					.Append(classObj.SourceName)
-					.Append("::StaticClass())))\r\n");
+					.Append($"{classObj.NativeInterfaceClass.SourceName}*)(O->GetNativeInterfaceAddress({classObj.SourceName}::StaticClass())))\r\n");
 				builder.Append("\t{\r\n");
 				builder.Append("\t\t");
 				if (function.HasReturnProperty)
 				{
 					builder.Append("Parms.ReturnValue = ");
 				}
-				builder.Append("I->").Append(function.SourceName).Append("_Implementation(");
+				builder.Append($"I->{function.SourceName}_Implementation(");
 
 				UhtFirstAppend firstAppend = new(builder);
 				foreach (UhtProperty property in function.ParameterProperties.Span)
@@ -626,7 +622,7 @@ static class UhtCodeGeneratorFunction
 			{
 				builder.Append("\tif (!").Append(thisObject).Append(function.CppValidationImplName).Append('(').AppendFunctionThunkParameterNames(function).Append("))\r\n");
 				builder.Append("\t{\r\n");
-				builder.Append("\t\tRPC_ValidateFailed(TEXT(\"").Append(function.CppValidationImplName).Append("\"));\r\n");
+				builder.Append($"\t\tRPC_ValidateFailed(TEXT(\"{function.CppValidationImplName}\"));\r\n");
 				builder.Append("\t\treturn;\r\n");   // If we got here, the validation function check failed
 				builder.Append("\t}\r\n");
 			}
@@ -720,7 +716,7 @@ static class UhtCodeGeneratorFunction
 			{
 				builder.Append("virtual");
 			}
-			builder.Append(" bool ").Append(functionObj.CppValidationImplName).AppendParameters(functionObj, UhtPropertyTextType.ClassFunctionArgOrRetVal, null, true).Append("; \\\r\n");
+			builder.Append($" bool {functionObj.CppValidationImplName}").AppendParameters(functionObj, UhtPropertyTextType.ClassFunctionArgOrRetVal, null, true).Append("; \\\r\n");
 			return builder;
 		}
 
@@ -818,7 +814,7 @@ static class UhtCodeGeneratorFunction
 				switch (textType)
 				{
 					case UhtPropertyTextType.InterfaceFunctionArgOrRetVal:
-						builder.Append("Execute_").Append(functionObj.SourceName);
+						builder.Append($"Execute_{functionObj.SourceName}");
 						break;
 					case UhtPropertyTextType.EventFunctionArgOrRetVal:
 						builder.Append(functionObj.MarshalAndCallName);
@@ -851,11 +847,11 @@ static class UhtCodeGeneratorFunction
 						{
 							if (returnProperty is UhtByteProperty byteProperty && byteProperty.Enum != null)
 							{
-								builder.Append(" return TEnumAsByte<").Append(byteProperty.Enum.CppType).Append(">(").AppendNullConstructorArg(returnProperty, false).Append("); ");
+								builder.Append($" return TEnumAsByte<{byteProperty.Enum.CppType}>(").AppendNullConstructorArg(returnProperty, false).Append("); ");
 							}
 							else if (returnProperty is UhtEnumProperty enumProperty && enumProperty.Enum.CppForm != UhtEnumCppForm.EnumClass)
 							{
-								builder.Append(" return TEnumAsByte<").Append(enumProperty.Enum.CppType).Append(">(").AppendNullConstructorArg(returnProperty, false).Append("); ");
+								builder.Append($" return TEnumAsByte<{enumProperty.Enum.CppType}>(").AppendNullConstructorArg(returnProperty, false).Append("); ");
 							}
 							else
 							{
@@ -1021,7 +1017,7 @@ static class UhtCodeGeneratorFunction
 				}
 
 				builder.AppendFullDecl(property, textType, false);
-				builder.Append(';').Append(endl);
+				builder.Append($";{endl}");
 			}
 
 			if (outputConstructor)
@@ -1032,7 +1028,7 @@ static class UhtCodeGeneratorFunction
 					builder.Append(endl);
 					builder.Append($"{tabs.Tabs}/** Constructor, initializes return property only **/{endl}");
 					builder.Append($"{tabs.Tabs}{functionObj.Outer!.GetEventStructParametersName(strippedFunctionName)}(){endl}");
-					builder.Append($"{(tabs + 1).Tabs}: {returnProperty.SourceName}(").AppendNullConstructorArg(returnProperty, true).Append(')').Append(endl);
+					builder.Append($"{(tabs + 1).Tabs}: {returnProperty.SourceName}(").AppendNullConstructorArg(returnProperty, true).Append($"){endl}");
 					builder.Append($"{tabs.Tabs}{{{endl}");
 					builder.Append($"{tabs.Tabs}}}{endl}");
 				}
@@ -1061,14 +1057,14 @@ static class UhtCodeGeneratorFunction
 			{
 				builder.Append('\t');
 			}
-			builder.Append(implementationName.Name).Append("(verse::FExecutionContext::GetActiveContext()");
+			builder.Append($"{implementationName.Name}(verse::FExecutionContext::GetActiveContext()");
 			if (functionObj.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides))
 			{
 				builder.Append(", FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse)");
 			}
 			foreach (UhtProperty property in functionObj.ParameterProperties.Span)
 			{
-				builder.Append(", std::forward<decltype(").Append(property.SourceName).Append(")>(").Append(property.SourceName).Append(')');
+				builder.Append($", std::forward<decltype({property.SourceName})>({property.SourceName})");
 			}
 			// The wrapper returns TIfNoRuntimeError<R> for a complete result, while the stub returns R.  The wrapper and the stub
 			// of a coroutine both return the TVerseTask<R>.
@@ -1409,7 +1405,7 @@ static class UhtCodeGeneratorFunction
 					}
 				}
 
-				builder.Append(invocationName).Append('(');
+				builder.Append($"{invocationName}(");
 
 				bool needsComma = false;
 				if (isCoroutine)
@@ -1483,7 +1479,7 @@ static class UhtCodeGeneratorFunction
 			string verseScopeAndName = functionObj.VerseDecoratedName;
 			if (isVerseVM)
 			{
-				builder.Append("\t\tconst char* CalleePath = \"").Append(verseScopeAndName).Append("\";\r\n");
+				builder.Append($"\t\tconst char* CalleePath = \"{verseScopeAndName}\";\r\n");
 			}
 			else
 			{
@@ -1641,7 +1637,7 @@ static class UhtCodeGeneratorFunction
 				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.VerseNamed))
 				{
 					firstAppend.AppendNotFirst(", ");
-					builder.Append('"').Append(property.VerseName).Append('"');
+					builder.Append($"\"{property.VerseName}\"");
 				}
 			}
 			builder.Append('}');

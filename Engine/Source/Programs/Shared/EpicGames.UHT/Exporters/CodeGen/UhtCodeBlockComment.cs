@@ -54,18 +54,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		private void AppendText(string startOrEnd)
 		{
 			int startLength = _builder.Length;
-			_builder.Append("// ").Append(HighlightPrefix).Append(' ').Append(startOrEnd);
+			_builder.Append($"// {HighlightPrefix} {startOrEnd}");
 			if (_primaryType != null)
 			{
-				_builder.Append(' ').Append(_primaryType.EngineType.CapitalizedText).Append(' ').Append(_primaryType.SourceName);
+				_builder.Append($" {_primaryType.EngineType.CapitalizedText} {_primaryType.SourceName}");
 			}
 			if (_secondaryType != null)
 			{
-				_builder.Append(' ').Append(_secondaryType.EngineType.CapitalizedText).Append(' ').Append(_secondaryType.SourceName);
+				_builder.Append($" {_secondaryType.EngineType.CapitalizedText} {_secondaryType.SourceName}");
 			}
 			if (!String.IsNullOrEmpty(_text))
 			{
-				_builder.Append(' ').Append(_text);
+				_builder.Append($" {_text}");
 			}
 			_builder.Append(' ');
 			int endLength = _builder.Length;

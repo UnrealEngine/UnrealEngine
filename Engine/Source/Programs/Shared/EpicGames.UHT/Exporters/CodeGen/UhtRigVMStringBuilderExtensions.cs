@@ -62,7 +62,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			else
 			{
-				builder.Append(parameterTypeSpan).Append('&');
+				builder.Append($"{parameterTypeSpan}&");
 			}
 			return builder;
 		}

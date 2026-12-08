@@ -279,7 +279,7 @@ public sealed partial class UhtVerseData(UhtVerseType outer, string name, int li
 		base.AppendDetails(builder);
 		if (VarAccessLevel != UhtVerseAccessLevel.Default)
 		{
-			builder.Append(" varaccess=").Append(VarAccessLevel);
+			builder.Append($" varaccess={VarAccessLevel}");
 		}
 		if (IsLive)
 		{
@@ -287,7 +287,7 @@ public sealed partial class UhtVerseData(UhtVerseType outer, string name, int li
 		}
 		if (Type != null)
 		{
-			builder.Append(" type=").Append(Type.Value.Text);
+			builder.Append($" type={Type.Value.Text}");
 		}
 		if (Value != null)
 		{

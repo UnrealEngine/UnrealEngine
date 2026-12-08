@@ -142,7 +142,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtPropertyTextType.GetterSetterArg:
-					builder.Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType);
+					builder.Append($"{enumObj.Namespace.FullSourceName}{enumObj.CppType}");
 					break;
 
 				case UhtPropertyTextType.VerseMangledType:
@@ -275,7 +275,7 @@ namespace EpicGames.UHT.Types
 			}
 			else
 			{
-				builder.Append('(').Append(Enum.CppType).Append(")0");
+				builder.Append($"({Enum.CppType})0");
 			}
 			return builder;
 		}

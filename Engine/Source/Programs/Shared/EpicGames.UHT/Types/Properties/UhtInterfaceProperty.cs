@@ -116,7 +116,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				default:
-					builder.Append("TScriptInterface<").Append(InterfaceClass.SourceName).Append('>');
+					builder.Append($"TScriptInterface<{InterfaceClass.SourceName}>");
 					break;
 			}
 			return builder;

@@ -73,7 +73,7 @@ namespace EpicGames.UHT.Types
 						defaultValueReader.Require('(');
 						StringView value = defaultValueReader.GetWrappedConstString();
 						defaultValueReader.Require(')');
-						innerDefaultValue.Append('\"').Append(value).Append('\"');
+						innerDefaultValue.Append($"\"{value}\"");
 						this.LogWarning("FText::FromString should be replaced with INVTEXT for default parameter values");
 					}
 					else
@@ -139,7 +139,7 @@ namespace EpicGames.UHT.Types
 			defaultValueReader.Require('(');
 			StringView value = defaultValueReader.GetConstQuotedString();
 			defaultValueReader.Require(')');
-			innerDefaultValue.Append("INVTEXT(").Append(value).Append(')');
+			innerDefaultValue.Append($"INVTEXT({value})");
 			return true;
 		}
 
@@ -192,7 +192,7 @@ namespace EpicGames.UHT.Types
 				}
 			}
 
-			innerDefaultValue.Append("NSLOCTEXT(\"").Append(strippedNS).Append("\", ").Append(keyString).Append(", ").Append(sourceString).Append(')');
+			innerDefaultValue.Append($"NSLOCTEXT(\"{strippedNS}\", {keyString}, {sourceString})");
 			return true;
 		}
 
@@ -229,7 +229,7 @@ namespace EpicGames.UHT.Types
 				}
 			}
 
-			innerDefaultValue.Append("NSNOTELOCTEXT(\"").Append(strippedNS).Append("\", ").Append(keyString).Append(", ").Append(sourceString).Append(", ").Append(devNotesString).Append(')');
+			innerDefaultValue.Append($"NSNOTELOCTEXT(\"{strippedNS}\", {keyString}, {sourceString}, {devNotesString})");
 			return true;
 		}
 
@@ -245,7 +245,7 @@ namespace EpicGames.UHT.Types
 			defaultValueReader.Require(')');
 
 			//ETSTODO - Validate the namespace string?
-			innerDefaultValue.Append("LOCTABLE(").Append(namespaceString).Append(", ").Append(keyString).Append(')');
+			innerDefaultValue.Append($"LOCTABLE({namespaceString}, {keyString})");
 			return true;
 		}
 
@@ -269,7 +269,7 @@ namespace EpicGames.UHT.Types
 			{
 				StringView value = defaultValueReader.GetWrappedConstString();
 				defaultValueReader.Require(',');
-				innerDefaultValue.Append(", \"").Append(value).Append("\", ");
+				innerDefaultValue.Append($", \"{value}\", ");
 				if (!SanitizeDefaultValue(property, defaultValueReader, innerDefaultValue, true))
 				{
 					success = false;
@@ -391,7 +391,7 @@ namespace EpicGames.UHT.Types
 			defaultValueReader.Require(')');
 
 			// With UHT, we end up outputting just the integer part of the specified value.  It is using default locale information in UHT
-			innerDefaultValue.Append("LOCGEN_CURRENCY(").Append((int)baseValue).Append(", ").Append(currencyCode).Append(", ").Append(cultureNameString).Append(')');
+			innerDefaultValue.Append("LOCGEN_CURRENCY(").Append((int)baseValue).Append($", {currencyCode}, {cultureNameString})");
 			return true;
 		}
 
@@ -640,7 +640,7 @@ namespace EpicGames.UHT.Types
 								defaultValueReader.Require("ERoundingMode");
 								defaultValueReader.Require("::");
 								StringView identifier = defaultValueReader.GetIdentifier().Value;
-								innerDefaultValue.Append("ERoundingMode::").Append(identifier);
+								innerDefaultValue.Append($"ERoundingMode::{identifier}");
 							}
 							break;
 
@@ -693,13 +693,13 @@ namespace EpicGames.UHT.Types
 			defaultValueReader.Require("EDateTimeStyle");
 			defaultValueReader.Require("::");
 			StringView identifier = defaultValueReader.GetIdentifier().Value;
-			innerDefaultValue.Append(", EDateTimeStyle::").Append(identifier);
+			innerDefaultValue.Append($", EDateTimeStyle::{identifier}");
 		}
 
 		private static bool LocGenDateTimeDefaultValue(IUhtTokenReader defaultValueReader, ref UhtToken macroToken, StringBuilder innerDefaultValue, bool isDate, bool isTime, bool isUtc, bool isCustom)
 		{
 			defaultValueReader.Require('(');
-			innerDefaultValue.Append(macroToken.Value).Append('(');
+			innerDefaultValue.Append($"{macroToken.Value}(");
 
 			long unixTimestampValue;
 			UhtToken timestampToken = defaultValueReader.GetToken();
@@ -733,7 +733,7 @@ namespace EpicGames.UHT.Types
 			{
 				defaultValueReader.Require(',');
 				StringView customPattern = defaultValueReader.GetConstQuotedString();
-				innerDefaultValue.Append(", ").Append(customPattern);
+				innerDefaultValue.Append($", {customPattern}");
 			}
 			else
 			{
@@ -751,12 +751,12 @@ namespace EpicGames.UHT.Types
 			{
 				defaultValueReader.Require(',');
 				StringView timeZone = defaultValueReader.GetConstQuotedString();
-				innerDefaultValue.Append(", ").Append(timeZone);
+				innerDefaultValue.Append($", {timeZone}");
 			}
 
 			defaultValueReader.Require(',');
 			StringView _ = defaultValueReader.GetConstQuotedString();
-			innerDefaultValue.Append(", ").Append("\"\""); // We don't write out the culture
+			innerDefaultValue.Append(", \"\""); // We don't write out the culture
 
 			defaultValueReader.Require(')');
 			innerDefaultValue.Append(')');
@@ -765,7 +765,7 @@ namespace EpicGames.UHT.Types
 
 		private static bool LocGenTransformDefaultValue(UhtTextProperty property, IUhtTokenReader defaultValueReader, ref UhtToken macroToken, StringBuilder innerDefaultValue)
 		{
-			innerDefaultValue.Append(macroToken.Value).Append('(');
+			innerDefaultValue.Append($"{macroToken.Value}(");
 			defaultValueReader.Require('(');
 			if (!SanitizeDefaultValue(property, defaultValueReader, innerDefaultValue, false))
 			{

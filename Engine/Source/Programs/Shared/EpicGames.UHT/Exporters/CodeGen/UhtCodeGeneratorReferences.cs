@@ -58,7 +58,7 @@ internal static class UhtCodeGeneratorReferences
 				builder.Append("\r\n");
 				foreach (string forwardDeclaration in sorted)
 				{
-					builder.Append(forwardDeclaration).Append("\r\n");
+					builder.Append($"{forwardDeclaration}\r\n");
 				}
 			}
 			return builder;

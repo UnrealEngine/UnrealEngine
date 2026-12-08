@@ -56,11 +56,11 @@ namespace EpicGames.UHT.Types
 				default:
 					if (PropertyFlags.HasAnyFlags(EPropertyFlags.AutoWeak))
 					{
-						builder.Append("TAutoWeakObjectPtr<").Append(Class.SourceName).Append('>');
+						builder.Append($"TAutoWeakObjectPtr<{Class.SourceName}>");
 					}
 					else
 					{
-						builder.Append("TWeakObjectPtr<").Append(Class.SourceName).Append('>');
+						builder.Append($"TWeakObjectPtr<{Class.SourceName}>");
 					}
 					break;
 			}

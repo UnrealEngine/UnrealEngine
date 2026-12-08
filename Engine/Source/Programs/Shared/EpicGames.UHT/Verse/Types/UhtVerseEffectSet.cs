@@ -275,7 +275,7 @@ static class UhtVerseEffectSetOtherExtensions
 			{
 				if (specifiers.HasAnyFlags(descriptor.Specifier))
 				{
-					builder.Append('<').Append(descriptor.Name).Append('>');
+					builder.Append($"<{descriptor.Name}>");
 				}
 			}
 			return builder;

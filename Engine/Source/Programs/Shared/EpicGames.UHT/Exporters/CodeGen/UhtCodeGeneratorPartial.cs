@@ -73,7 +73,7 @@ static class UhtCodeGeneratorPartial
 						// Matches the thunks AppendClassFunction defines, custom thunks are declared by the user
 						if (function.IsRpcFunction)
 						{
-							builder.Append("\tDECLARE_FUNCTION(").Append(function.UnMarshalAndCallName).Append("); \\\r\n");
+							builder.Append($"\tDECLARE_FUNCTION({function.UnMarshalAndCallName}); \\\r\n");
 						}
 					}
 				}
@@ -107,7 +107,7 @@ static class UhtCodeGeneratorPartial
 
 			builder.AppendParamsBlock(session, () =>
 			{
-				builder.Append("static FPartialRegistrationInfo ").Append(registrationName).Append(";\r\n");
+				builder.Append($"static FPartialRegistrationInfo {registrationName};\r\n");
 			});
 
 			// Collect the properties

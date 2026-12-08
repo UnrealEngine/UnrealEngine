@@ -1284,7 +1284,7 @@ namespace EpicGames.UHT.Types
 				builder.Append("void ");
 			}
 
-			builder.Append(Outer!.SourceName).Append("::").Append(functionName).Append('(');
+			builder.Append($"{Outer!.SourceName}::{functionName}(");
 
 			UhtFirstAppend firstAppend = new(builder);
 			foreach (UhtProperty property in ParameterProperties.Span)

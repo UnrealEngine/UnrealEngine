@@ -362,7 +362,7 @@ namespace EpicGames.UHT.Types
 		{
 			if (!isTopLevel)
 			{
-				builder.Append('/').Append(VerseDefinitionName);
+				builder.Append($"/{VerseDefinitionName}");
 			}
 		}
 

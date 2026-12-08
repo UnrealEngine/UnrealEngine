@@ -1797,7 +1797,7 @@ namespace EpicGames.UHT.Types
 					}
 					else
 					{
-						builder.Append('[').Append(property.ArrayDimensions).Append(']');
+						builder.Append($"[{property.ArrayDimensions}]");
 					}
 				}
 				string expectedType = builder.ToString();

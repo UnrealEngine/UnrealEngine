@@ -1538,7 +1538,7 @@ namespace EpicGames.UHT.Types
 
 			if (ArrayDimensions != null)
 			{
-				builder.Append('[').Append(ArrayDimensions).Append(']');
+				builder.Append($"[{ArrayDimensions}]");
 			}
 			return builder;
 		}
@@ -1756,8 +1756,7 @@ namespace EpicGames.UHT.Types
 			builder
 				.Append($"{tabs.Tabs}const UECodeGen_Private::{paramsStructName} {identifier.MakeStatics()} = {{ {property.EngineName.Utf8Literal}, ")
 				.AppendNotifyFunc(property).Append(", ")
-				.AppendFlags(propertyFlags).Append(", ")
-				.Append(paramsGenFlags).Append(", ");
+				.AppendFlags(propertyFlags).Append($", {paramsGenFlags}, ");
 
 			if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterFound))
 			{
@@ -1783,7 +1782,7 @@ namespace EpicGames.UHT.Types
 			{
 				if (!String.IsNullOrEmpty(offset))
 				{
-					builder.Append(offset).Append(", ");
+					builder.Append($"{offset}, ");
 				}
 				else
 				{
@@ -2154,7 +2153,7 @@ namespace EpicGames.UHT.Types
 						break;
 
 					case UhtPGetArgumentType.EngineClass:
-						builder.Append('F').Append(EngineClassName).Append(',');
+						builder.Append($"F{EngineClassName},");
 						break;
 
 					case UhtPGetArgumentType.TypeText:
@@ -3046,7 +3045,7 @@ namespace EpicGames.UHT.Types
 		{
 			if (property is null)
 			{
-				return builder.Append("nullptr").Append(post);
+				return builder.Append($"nullptr{post}");
 			}
 			return property.AppendConstInitPtr(builder, identifier, tabs, post);
 		}

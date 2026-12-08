@@ -199,7 +199,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			builder.Append("sizeof(").Append(CppTypeText).Append("), ");
+			builder.Append($"sizeof({CppTypeText}), ");
 
 			if (Outer == context.OuterStruct && context.LegacyMode == UhtLegacyMode.NotLegacyProperty)
 			{
@@ -225,7 +225,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			builder.Append("(int32)sizeof(").Append(CppTypeText).Append("), ");
+			builder.Append($"(int32)sizeof({CppTypeText}), ");
 			builder.Append(IsNativeBool ? "true, " : "false, ");
 			if (Outer == context.OuterStruct && context.LegacyMode == UhtLegacyMode.NotLegacyProperty)
 			{
@@ -258,7 +258,7 @@ namespace EpicGames.UHT.Types
 
 			if (ArrayDimensions != null)
 			{
-				builder.Append('[').Append(ArrayDimensions).Append(']');
+				builder.Append($"[{ArrayDimensions}]");
 			}
 			else if (textType == UhtPropertyTextType.ExportMember && !IsNativeBool)
 			{

@@ -66,9 +66,9 @@ public sealed class UhtVerseVerseClassProperty(UhtVerseType outerType, UhtObject
 		// The non-subtype forms don't record the constraining type so they are assumed to be constrained by any
 		if (Class == null)
 		{
-			return CppForm == UhtObjectCppForm.VerseType ? builder.Append("type") : builder.Append(keyword).Append("(any)");
+			return CppForm == UhtObjectCppForm.VerseType ? builder.Append("type") : builder.Append($"{keyword}(any)");
 		}
-		return builder.Append(keyword).Append('(').AppendVerseNominalType(Class, qualified).Append(')');
+		return builder.Append($"{keyword}(").AppendVerseNominalType(Class, qualified).Append(')');
 	}
 
 	/// <inheritdoc/>

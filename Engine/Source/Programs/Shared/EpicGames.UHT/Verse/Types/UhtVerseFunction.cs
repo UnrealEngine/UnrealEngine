@@ -694,12 +694,12 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 			{
 				builder.Append(" const&");
 			}
-			builder.Append(' ').Append(parameterName);
+			builder.Append($" {parameterName}");
 		}
 		if (isIncompleteResult)
 		{
 			firstAppend.AppendNotFirst(", ");
-			builder.Append(resultType).Append("& Result");
+			builder.Append($"{resultType}& Result");
 		}
 		builder.Append(')');
 
@@ -1197,7 +1197,7 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 				{
 					// Like CNamedType::AsCodeRecursive, i.e. ?Duration:float = ...  The elements of the parameter list have a
 					// list precedence, so the named type isn't parenthesized.
-					builder.Append('?').Append(namedName).Append(':');
+					builder.Append($"?{namedName}:");
 					AppendTypeCode(builder, CanonicalizeTypeText(type, DefinitionPrecedence), qualifyParams ? baseFunction : null, typeVariableNames);
 					if (hasDefault)
 					{
@@ -1252,7 +1252,7 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 			string type = new UhtVerseTypeParts(element.Type?.Text.ToString() ?? String.Empty).Type.ToString();
 			if (element.IsNamed && element.Name != null)
 			{
-				builder.Append('?').Append(element.Name).Append(':');
+				builder.Append($"?{element.Name}:");
 				AppendTypeCode(builder, CanonicalizeTypeText(type, DefinitionPrecedence), qualifyingScope, typeVariableNames);
 				if (element.DefaultValue != null)
 				{
@@ -1761,7 +1761,7 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 		base.AppendDetails(builder);
 		if (Receiver != null)
 		{
-			builder.Append(" receiver=(").Append(Receiver).Append(')');
+			builder.Append($" receiver=({Receiver})");
 		}
 		builder.Append(" params=(").AppendJoin(", ", Parameters).Append(')');
 		if (Effects != UhtVerseEffects.None)
@@ -1772,12 +1772,12 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 		{
 			if (!specifier.IsKnown)
 			{
-				builder.Append(" effect").Append(specifier);
+				builder.Append($" effect{specifier}");
 			}
 		}
 		if (ReturnType != null)
 		{
-			builder.Append(" returns=").Append(ReturnType.Value.Text);
+			builder.Append($" returns={ReturnType.Value.Text}");
 		}
 		if (Body == null)
 		{

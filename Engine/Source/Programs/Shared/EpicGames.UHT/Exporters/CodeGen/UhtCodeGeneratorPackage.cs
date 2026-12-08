@@ -34,10 +34,7 @@ static class UhtClassGeneratorPackage
 					.Append("\t\t},\r\n")
 					.Append($"\t\t.Flags = EPackageFlags(PKG_CompiledIn | 0x{(uint)flags:X8}),\r\n")
 					.Append($"\t\tIF_WITH_METADATA(.MetaData = ").AppendMetaDataArrayView(package.MetaData, UhtNames.TypeId, 0, ",)\r\n")
-					.Append($"\t\t.BodiesHash = 0x{(uint)bodiesHash:X8},\r\n")
-					.Append($"\t\t.DeclarationsHash = 0x{(uint)declarationsHash:X8},\r\n")
-					.Append("});\r\n")
-					.Append("\r\n");
+					.Append($"\t\t.BodiesHash = 0x{(uint)bodiesHash:X8},\r\n\t\t.DeclarationsHash = 0x{(uint)declarationsHash:X8},\r\n}});\r\n\r\n");
 			});
 
 			builder.AppendParamsBlock(session, () =>
@@ -57,9 +54,9 @@ static class UhtClassGeneratorPackage
 				builder.Append($"\t\t\t{package.SourceName.Utf8Literal},\r\n");
 				builder.AppendArrayPtrLine(packageSingletons, UhtNames.SingletonFuncArrayId, 3, ",\r\n");
 				builder.AppendArrayCountLine(packageSingletons, UhtNames.SingletonFuncArrayId, 3, ",\r\n");
-				builder.Append("\t\t\tPKG_CompiledIn | ").Append($"0x{(uint)flags:X8}").Append(",\r\n");
-				builder.Append("\t\t\t").Append($"0x{(uint)bodiesHash:X8}").Append(",\r\n");
-				builder.Append("\t\t\t").Append($"0x{(uint)declarationsHash:X8}").Append(",\r\n");
+				builder.Append($"\t\t\tPKG_CompiledIn | 0x{(uint)flags:X8},\r\n");
+				builder.Append($"\t\t\t0x{(uint)bodiesHash:X8},\r\n");
+				builder.Append($"\t\t\t0x{(uint)declarationsHash:X8},\r\n");
 				builder.Append("\t\t\t").AppendMetaDataParams(package, UhtNames.TypeId).Append("\r\n");
 				builder.Append("\t\t};\r\n");
 				builder.Append($"\t\tUECodeGen_Private::ConstructUPackage(Z_Registration_Info_UPackage_{package.StrippedName}.OuterSingleton, PackageParams);\r\n");
@@ -188,12 +185,7 @@ static class UhtClassGeneratorPackage
 
 			builder.AppendParamsBlock(session, () =>
 			{
-				builder.Append("static FRegisterCompiledInInfo ")
-					.Append(name)
-					.Append($"_{combinedHash}{{\r\n")
-					.Append("\tTEXT(\"")
-					.Append(package.EngineName)
-					.Append("\"),\r\n")
+				builder.Append($"static FRegisterCompiledInInfo {name}_{combinedHash}{{\r\n\tTEXT(\"{package.EngineName}\"),\r\n")
 					.AppendArrayPtrAndCountLine(classScopes, UhtNames.StaticsClassInfoId, 1, ",\r\n")
 					.AppendArrayPtrAndCountLine(scriptStructScopes, UhtNames.StaticsScriptStructInfoId, 1, ",\r\n")
 					.AppendArrayPtrAndCountLine(enumScopes, UhtNames.StaticsEnumInfoId, 1, ",\r\n")

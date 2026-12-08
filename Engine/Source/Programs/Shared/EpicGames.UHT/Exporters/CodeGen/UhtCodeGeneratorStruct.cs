@@ -22,8 +22,8 @@ static class UhtCodeGeneratorStruct
 				builder.AppendMirrorsForNoExportStruct(noExportStruct, tabs);
 				if (includeStructSizeCheck)
 				{
-					builder.Append("\tstatic_assert(sizeof(").Append(noExportStruct.NamespaceExportName).Append(noExportStruct.SourceName).Append(") < MAX_uint16);\r\n");
-					builder.Append("\tstatic_assert(alignof(").Append(noExportStruct.NamespaceExportName).Append(noExportStruct.SourceName).Append(") < MAX_uint8);\r\n");
+					builder.Append($"\tstatic_assert(sizeof({noExportStruct.NamespaceExportName}{noExportStruct.SourceName}) < MAX_uint16);\r\n");
+					builder.Append($"\tstatic_assert(alignof({noExportStruct.NamespaceExportName}{noExportStruct.SourceName}) < MAX_uint8);\r\n");
 				}
 			}
 			return builder;
@@ -34,7 +34,7 @@ static class UhtCodeGeneratorStruct
 			builder.Append($"{tabs.Tabs}struct {noExportStruct.SourceName}");
 			if (noExportStruct.SuperScriptStruct != null)
 			{
-				builder.Append(" : public ").Append(noExportStruct.SuperScriptStruct.SourceName);
+				builder.Append($" : public {noExportStruct.SuperScriptStruct.SourceName}");
 			}
 			builder.Append("\r\n");
 			builder.Append($"{tabs.Tabs}{{\r\n");

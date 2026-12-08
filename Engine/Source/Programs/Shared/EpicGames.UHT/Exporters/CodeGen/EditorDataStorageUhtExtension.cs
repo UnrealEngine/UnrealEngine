@@ -19,7 +19,7 @@ namespace EditorDataStorageUhtExtension
 		{
 			if (uhtType.MetaData.ContainsKey(DynamicTemplateMetadata))
 			{
-				builder.Append('\t', leadingTabs).Append("struct EditorDataStorage_DynamicColumnTemplate{};").Append(eolSequence);
+				builder.Append('\t', leadingTabs).Append($"struct EditorDataStorage_DynamicColumnTemplate{{}};{eolSequence}");
 			}
 		}
 	}

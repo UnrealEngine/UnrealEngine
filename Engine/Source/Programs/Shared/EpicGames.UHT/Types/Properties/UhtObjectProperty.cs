@@ -83,7 +83,7 @@ namespace EpicGames.UHT.Types
 					}
 					else
 					{
-						builder.Append(Class.Namespace.FullSourceName).Append(Class.SourceName).Append('*');
+						builder.Append($"{Class.Namespace.FullSourceName}{Class.SourceName}*");
 					}
 					break;
 
@@ -118,7 +118,7 @@ namespace EpicGames.UHT.Types
 					}
 					else
 					{
-						builder.Append(Class.Namespace.FullSourceName).Append(Class.SourceName);
+						builder.Append($"{Class.Namespace.FullSourceName}{Class.SourceName}");
 					}
 					break;
 
