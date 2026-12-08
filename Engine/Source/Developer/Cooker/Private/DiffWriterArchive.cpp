@@ -8,7 +8,6 @@
 #include "DiffWriterZenHeader.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
-#include "HAL/PlatformStackWalk.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/OutputDeviceHelper.h"
@@ -32,10 +31,6 @@
 
 namespace UE::DiffWriter
 {
-
-static const ANSICHAR* DebugDataStackMarker = "\r\nDebugDataStack:\r\n";
-const TCHAR* const IndentToken = TEXT("%DWA%    ");
-const TCHAR* const NewLineToken = TEXT("%DWA%\n");
 
 /**
  * Data parsed from the header in the package. Might be stored either as a ZenPackageHeader or
@@ -105,421 +100,6 @@ FLinkerLoad* CreateLinkerForPackage(
 	const FPackageData& PackageData);
 
 
-FCallstacks::FCallstackData::FCallstackData(TUniquePtr<ANSICHAR[]>&& InCallstack, uint32 InCppCallstackHash, UObject* InSerializedObject, FProperty* InSerializedProperty)
-	: Callstack(MoveTemp(InCallstack))
-	, SerializedObject(InSerializedObject)
-	, SerializedProp(InSerializedProperty)
-	, CppCallstackHash(InCppCallstackHash)
-{
-}
-
-FString FCallstacks::FCallstackData::ToString(const TCHAR* CallstackCutoffText) const
-{
-	FString HumanReadableString;
-
-	FString StackTraceText = Callstack.Get();
-	if (CallstackCutoffText != nullptr)
-	{
-		// If the cutoff string is provided, remove all functions starting with the one specifiec in the cutoff string
-		int32 CutoffIndex = StackTraceText.Find(CallstackCutoffText, ESearchCase::CaseSensitive);
-		if (CutoffIndex > 0)
-		{
-			CutoffIndex = StackTraceText.Find(TEXT("\n"), ESearchCase::CaseSensitive, ESearchDir::FromEnd, CutoffIndex - 1);
-			if (CutoffIndex > 0)
-			{
-				StackTraceText = StackTraceText.Left(CutoffIndex + 1);
-			}
-		}
-	}
-
-	TArray<FString> StackLines;
-	StackTraceText.ParseIntoArrayLines(StackLines);
-	for (FString& StackLine : StackLines)
-	{
-		if (StackLine.StartsWith(TEXT("0x")))
-		{
-			int32 CutoffIndex = StackLine.Find(TEXT(" "), ESearchCase::CaseSensitive);
-			if (CutoffIndex >= -1 && CutoffIndex < StackLine.Len() - 2)
-			{
-				StackLine.MidInline(CutoffIndex + 1, MAX_int32, EAllowShrinking::No);
-			}
-		}
-		HumanReadableString += IndentToken;
-		HumanReadableString += StackLine;
-		HumanReadableString += NewLineToken;
-	}
-
-	FString ObjectName = GetObjectName();
-	if (!ObjectName.IsEmpty())
-	{
-		HumanReadableString += NewLineToken;
-		HumanReadableString += IndentToken;
-		HumanReadableString += TEXT("Serialized Object: ");
-		HumanReadableString += ObjectName;
-		HumanReadableString += NewLineToken;
-	}
-	FString PropertyName = GetPropertyName();
-	if (!PropertyName.IsEmpty())
-	{
-		if (ObjectName.IsEmpty())
-		{
-			HumanReadableString += NewLineToken;
-		}
-		HumanReadableString += IndentToken;
-		HumanReadableString += TEXT("Serialized Property: ");
-		HumanReadableString += PropertyName;
-		HumanReadableString += NewLineToken;
-	}
-	return HumanReadableString;
-}
-
-TRefCountPtr<FCallstacks::FCallstackData> FCallstacks::FCallstackData::Clone() const
-{
-	TUniquePtr<ANSICHAR[]> CallstackCopy;
-	if (Callstack)
-	{
-		if (const int32 Len = FCStringAnsi::Strlen(Callstack.Get()); Len > 0)
-		{
-			CallstackCopy = MakeUnique<ANSICHAR[]>(Len + 1);
-			FMemory::Memcpy(CallstackCopy.Get(), Callstack.Get(), Len + 1);
-		}
-	}
-
-	TRefCountPtr<FCallstackData> Clone = new FCallstackData(MoveTemp(CallstackCopy),
-		CppCallstackHash, SerializedObject, SerializedProp);
-
-	return Clone;
-}
-
-FCallstackKey FCallstacks::FCallstackData::GetKey() const
-{
-	return FCallstackKey{ SerializedObject, SerializedProp, CppCallstackHash };
-}
-
-FString FCallstacks::FCallstackData::GetObjectName() const
-{
-	return SerializedObject ? SerializedObject->GetFullName() : FString();
-}
-
-FString FCallstacks::FCallstackData::GetPropertyName() const
-{
-	return SerializedProp ? SerializedProp->GetFullName() : FString();
-}
-
-FCallstacks::FCallstacks()
-	: StackTraceSize(65535)
-	, PreviousCppCallstackHash(MAX_uint32)
-	, bCppCallstackDirty(true)
-	, EndOffset(0)
-{
-	StackTrace = MakeUnique<ANSICHAR[]>(StackTraceSize);
-	StackTrace[0] = 0;
-	// We create one entry in CallstackAtOffsetMap for every Serialize call,
-	// and one entry in UniqueCallstacks for every unique callstack key in those Serialize calls.
-	// This adds up to hundreds or thousands of entries for most packages. Reserve a large constant
-	// initial size to avoid the reallocation costs on the first 1000 entries.
-	CallstackAtOffsetMap.Reserve(1000);
-	UniqueCallstacks.Reserve(1000);
-}
-
-void FCallstacks::Reset()
-{
-	CallstackAtOffsetMap.Reset();
-	UniqueCallstacks.Reset();
-	bCppCallstackDirty = true;
-	PreviousCppCallstackHash = MAX_uint32;
-	StackTrace[0] = 0;
-	EndOffset = 0;
-}
-
-TRefCountPtr<FCallstacks::FCallstackData> FCallstacks::AddUniqueCallstack(const FCallstackKey& Key)
-{
-	ANSICHAR* Callstack = nullptr;
-	TRefCountPtr<FCallstackData>& Existing = UniqueCallstacks.FindOrAdd(Key);
-	if (!Existing)
-	{
-		TUniquePtr<ANSICHAR[]> NewCallstack;
-		if (StackTrace.Get()[0] != '\0')
-		{
-			const int32 Len = FCStringAnsi::Strlen(StackTrace.Get()) + 1;
-			NewCallstack = MakeUnique<ANSICHAR[]>(Len);
-			FCStringAnsi::Strncpy(NewCallstack.Get(), StackTrace.Get(), Len);
-		}
-		Existing = new FCallstackData(MoveTemp(NewCallstack), Key.CppCallstackHash,
-			Key.SerializedObject, Key.SerializedProperty);
-	}
-	return Existing;
-}
-
-void FCallstacks::Add(
-	int64 Offset,
-	int64 Length,
-	UObject* SerializedObject,
-	FProperty* SerializedProperty,
-	TArrayView<const FName> DebugDataStack,
-	bool bIsCollectingCallstacks,
-	bool bCollectCurrentCallstack,
-	int32 StackIgnoreCount)
-{
-	if (UE::ArchiveStackTrace::ShouldBypassDiff())
-	{
-		return;
-	}
-	++StackIgnoreCount;
-
-	const int64 CurrentOffset = Offset;
-	EndOffset = FMath::Max(EndOffset, CurrentOffset + Length); 
-
-	const bool bShouldCollectCallstack = bIsCollectingCallstacks && bCollectCurrentCallstack && !UE::ArchiveStackTrace::ShouldIgnoreDiff();
-	if (bShouldCollectCallstack)
-	{
-		StackTrace[0] = '\0';
-		FPlatformStackWalk::StackWalkAndDump(StackTrace.Get(), StackTraceSize, StackIgnoreCount);
-		//if we have a debug name stack, plaster it onto the end of the current stack buffer so that it's a part of the unique stack entry.
-		if (DebugDataStack.Num() > 0)
-		{
-			FCStringAnsi::StrncatTruncateDest(StackTrace.Get(), StackTraceSize, DebugDataStackMarker);
-
-			const FString SubIndent = FString(IndentToken) + FString(TEXT("    "));
-
-			bool bIsIndenting = true;
-			for (const auto& DebugData : DebugDataStack)
-			{
-				if (bIsIndenting)
-				{
-					FCStringAnsi::StrncatTruncateDest(StackTrace.Get(), StackTraceSize, TCHAR_TO_ANSI(*SubIndent));
-				}
-
-				ANSICHAR DebugName[NAME_SIZE];
-				DebugData.GetPlainANSIString(DebugName);
-				FCStringAnsi::StrncatTruncateDest(StackTrace.Get(), StackTraceSize, DebugName);
-
-				//these are special-cased, as we assume they'll be followed by object/property names and want the names on the same line for readability's sake.
-				const bool bIsPropertyLabel = (DebugData == TEXT("SerializeScriptProperties") || DebugData == TEXT("PropertySerialize") || DebugData == TEXT("SerializeTaggedProperty"));
-				const ANSICHAR* const LineEnd = bIsPropertyLabel ? ": " : "\r\n";
-				FCStringAnsi::StrncatTruncateDest(StackTrace.Get(), StackTraceSize, LineEnd);
-				bIsIndenting = !bIsPropertyLabel;
-			}
-		}
-		bCppCallstackDirty = true;
-	}
-	else
-	{
-		bCppCallstackDirty = StackTrace[0] != '\0';
-		StackTrace[0] = '\0';
-	}
-
-	FCallstackKey CallstackKey;
-	CallstackKey.SerializedObject = SerializedObject;
-	CallstackKey.SerializedProperty = SerializedProperty;
-	if (bCppCallstackDirty)
-	{
-		CallstackKey.CppCallstackHash = FCrc::StrCrc32(StackTrace.Get());
-		bCppCallstackDirty = false;
-		PreviousCppCallstackHash = CallstackKey.CppCallstackHash;
-	}
-	else
-	{
-		CallstackKey.CppCallstackHash = PreviousCppCallstackHash;
-	}
-	TRefCountPtr<FCallstackData> CallstackData = AddUniqueCallstack(CallstackKey);
-
-	bool bSuppressLogging = UE::ArchiveStackTrace::ShouldIgnoreDiff();
-	FCallstackAtOffset NewBlock{ CurrentOffset, Length, CurrentOffset, Length, CallstackData, bSuppressLogging };
-	FCallstackAtOffset* LastBlock = CallstackAtOffsetMap.Num() ? &CallstackAtOffsetMap.Last() : nullptr;
-	if (!LastBlock || CurrentOffset >= LastBlock->Offset + LastBlock->Length)
-	{
-		// New block serialized at the end of archive buffer
-		CallstackAtOffsetMap.Add(NewBlock);
-	}
-	else
-	{
-		// This happens after a Seek(). We need to modify or replace the old block that covered the range written
-		// by this new Serialize call.
-		const int32 OldBlockIndex = GetCallstackIndexAtOffset(CurrentOffset);
-		check(OldBlockIndex != -1);
-
-		FCallstackAtOffset* OldBlock = &CallstackAtOffsetMap[OldBlockIndex];
-
-		int64 OldEnd = OldBlock->Offset + OldBlock->Length;
-		int64 NewEnd = NewBlock.Offset + NewBlock.Length;
-		if (OldEnd <= NewEnd)
-		{
-			// The new block overwrites the end of the old block, and possibly overwrites blocks after it
-			check(OldBlock->Offset <= NewBlock.Offset); // GetCallstackIndexAtOffset guarantees this
-			bool bNewEntirelyContainsOld = OldBlock->Offset == NewBlock.Offset;
-			int32 StartRemoveIndex;
-			if (bNewEntirelyContainsOld)
-			{
-				// The new block completely overwrites the old block; delete the old block and replace it with the
-				// the new block. Still need to check whether new also overwrites old blocks after the first.
-				*OldBlock = NewBlock;
-				StartRemoveIndex = OldBlockIndex + 1;
-			}
-			else
-			{
-				// The new block does not overwrite the old block, so keep the old block, clamp it to end at the
-				// new block, and add the new block after it. Still need to check whether new also overwrites old
-				// blocks after the first.
-				// There might be a gap in between the end of old block and the beginning of the new block. This
-				// can occur when we are not recording every serialize call. Leave the old block unmodified in
-				// that case.
-				if (OldEnd > NewBlock.Offset)
-				{
-					OldBlock->Length = NewBlock.Offset - OldBlock->Offset;
-				}
-				CallstackAtOffsetMap.Insert(NewBlock, OldBlockIndex + 1);
-				OldBlock = nullptr; // Our pointer for OldBlock is now possibly invalidated by reallocation.
-				StartRemoveIndex = OldBlockIndex + 2;
-			}
-			int32 EndRemoveIndex = StartRemoveIndex;
-			while (EndRemoveIndex < CallstackAtOffsetMap.Num())
-			{
-				OldBlock = &CallstackAtOffsetMap[EndRemoveIndex];
-				if (OldBlock->Offset >= NewEnd)
-				{
-					break;
-				}
-				OldEnd = OldBlock->Offset + OldBlock->Length;
-				if (OldEnd > NewEnd)
-				{
-					// The beginning of this followup block is overwritten by the new block; shorten it
-					OldBlock->Length = OldEnd - NewEnd;
-					OldBlock->Offset = NewEnd;
-					break;
-				}
-				else
-				{
-					// This followup block is completely inside the new block; mark it for delete and move to next.
-					++EndRemoveIndex;
-				}
-			}
-			if (EndRemoveIndex > StartRemoveIndex)
-			{
-				CallstackAtOffsetMap.RemoveAt(StartRemoveIndex, EndRemoveIndex - StartRemoveIndex,
-					EAllowShrinking::No);
-			}
-		}
-		else // OldEnd > NewEnd
-		{
-			// The new block is completely inside the old block, which extends after it. Shorten the beginning of
-			// the old block, and add an additional new block containing the portion of the old block that extends
-			// after the new block.
-			FCallstackAtOffset SegmentAfterNewBlock = *OldBlock;
-			SegmentAfterNewBlock.Offset = NewEnd;
-			SegmentAfterNewBlock.Length = OldEnd - NewEnd;
-			OldBlock->Length = NewBlock.Offset - OldBlock->Offset;
-			CallstackAtOffsetMap.Insert(NewBlock, OldBlockIndex + 1);
-			CallstackAtOffsetMap.Insert(SegmentAfterNewBlock, OldBlockIndex + 2);
-			OldBlock = nullptr; // Our pointer for OldBlock is now possibly invalidated by reallocation.
-		}
-	}
-}
-
-int32 FCallstacks::GetCallstackIndexAtOffset(int64 Offset, int32 MinOffsetIndex, int64* OutOffsetEnd) const
-{
-	if (Offset < 0 || Offset >= EndOffset || MinOffsetIndex >= CallstackAtOffsetMap.Num())
-	{
-		if (OutOffsetEnd)
-		{
-			(*OutOffsetEnd) = -1;
-		}
-		return -1;
-	}
-
-	// Find the index of the offset the InOffset maps to
-	int32 OffsetForCallstackIndex = -1;
-	MinOffsetIndex = FMath::Max(MinOffsetIndex, 0);
-	int32 MaxOffsetIndex = CallstackAtOffsetMap.Num() - 1;
-
-	// Binary search
-	for (; MinOffsetIndex <= MaxOffsetIndex; )
-	{
-		int32 SearchIndex = (MinOffsetIndex + MaxOffsetIndex) / 2;
-		if (CallstackAtOffsetMap[SearchIndex].Offset < Offset)
-		{
-			MinOffsetIndex = SearchIndex + 1;
-		}
-		else if (CallstackAtOffsetMap[SearchIndex].Offset > Offset)
-		{
-			MaxOffsetIndex = SearchIndex - 1;
-		}
-		else
-		{
-			OffsetForCallstackIndex = SearchIndex;
-			break;
-		}
-	}
-	
-	if (OffsetForCallstackIndex == -1)
-	{
-		// We didn't find the exact offset value so let's try to find the first one that is lower than the requested one
-		MinOffsetIndex = FMath::Min(MinOffsetIndex, CallstackAtOffsetMap.Num() - 1);
-		for (int32 FirstLowerOffsetIndex = MinOffsetIndex; FirstLowerOffsetIndex >= 0; --FirstLowerOffsetIndex)
-		{
-			if (CallstackAtOffsetMap[FirstLowerOffsetIndex].Offset < Offset)
-			{
-				OffsetForCallstackIndex = FirstLowerOffsetIndex;
-				break;
-			}
-		}
-		if (OffsetForCallstackIndex != -1)
-		{
-			check(CallstackAtOffsetMap[OffsetForCallstackIndex].Offset < Offset);
-			check(OffsetForCallstackIndex == (CallstackAtOffsetMap.Num() - 1) || CallstackAtOffsetMap[OffsetForCallstackIndex + 1].Offset > Offset);
-		}
-	}
-
-	if (OutOffsetEnd)
-	{
-		if (OffsetForCallstackIndex != -1)
-		{
-			(*OutOffsetEnd) = CallstackAtOffsetMap[OffsetForCallstackIndex].Offset + CallstackAtOffsetMap[OffsetForCallstackIndex].Length - 1;
-		}
-		else
-		{
-			(*OutOffsetEnd) = -1;
-		}
-	}
-
-	return OffsetForCallstackIndex;
-}
-
-void FCallstacks::RemoveRange(int64 StartOffset, int64 Length)
-{
-	CallstackAtOffsetMap.RemoveAll([StartOffset, Length](const FCallstackAtOffset& Entry)
-		{
-			return StartOffset <= Entry.Offset && Entry.Offset < StartOffset + Length;
-		});
-}
-
-void FCallstacks::Append(const FCallstacks& Other, int64 OtherStartOffset)
-{
-	for (const FCallstackAtOffset& OtherOffset : Other.CallstackAtOffsetMap)
-	{
-		FCallstackAtOffset& New = CallstackAtOffsetMap.Add_GetRef(OtherOffset);
-		New.Offset += OtherStartOffset;
-		New.SerializeCallOffset += OtherStartOffset;
-		if (New.Callstack)
-		{
-			FCallstackKey Key = New.Callstack->GetKey();
-			TRefCountPtr<FCallstackData>& Existing = UniqueCallstacks.FindOrAdd(Key);
-			if (!Existing)
-			{
-				Existing = New.Callstack->Clone();
-			}
-			New.Callstack = Existing;
-		}
-	}
-
-	CallstackAtOffsetMap.Sort([](const FCallstackAtOffset& LHS,const FCallstackAtOffset& RHS)
-	{
-		return LHS.Offset < RHS.Offset;
-	});
-
-	EndOffset = FMath::Max(EndOffset, Other.EndOffset + OtherStartOffset);
-}
-
 struct FBreakAtOffsetSettings
 {
 	FString PackageToBreakOn;
@@ -574,15 +154,15 @@ struct FBreakAtOffsetSettings
 } GBreakAtOffsetSettings;
 
 
-void FCallstacks::RecordSerialize(EOffsetFrame OffsetFrame, int64 CurrentOffset, int64 Length,
-	const FAccumulator& Accumulator, FDiffArchive& Ar, int32 StackIgnoreCount)
+void FAccumulator::RecordSerialize(EOffsetFrame OffsetFrame, int64 CurrentOffset, int64 Length, FDiffArchive& Ar,
+	int32 StackIgnoreCount)
 {
 	int64 LinkerOffset = -1;
 
 	// If the writer is using postsave transforms, then we need to know what segment we are in before deciding whether
 	// to allow use of the LinkerOffset for diffonlybreakoffset or for recording the LinkerOffset for each callstack.
 	// The segment information is only known after the first save.
-	if (!Accumulator.IsWriterUsingPostSaveTransforms() || Accumulator.bFirstSaveComplete)
+	if (!IsWriterUsingPostSaveTransforms() || bFirstSaveComplete)
 	{
 		switch (OffsetFrame)
 		{
@@ -590,9 +170,9 @@ void FCallstacks::RecordSerialize(EOffsetFrame OffsetFrame, int64 CurrentOffset,
 			LinkerOffset = CurrentOffset;
 			break;
 		case EOffsetFrame::Exports:
-			if (Accumulator.bFirstSaveComplete)
+			if (bFirstSaveComplete)
 			{
-				LinkerOffset = CurrentOffset + Accumulator.HeaderSize;
+				LinkerOffset = CurrentOffset + HeaderSize;
 			}
 			break;
 		default:
@@ -608,10 +188,10 @@ void FCallstacks::RecordSerialize(EOffsetFrame OffsetFrame, int64 CurrentOffset,
 		if (GBreakAtOffsetSettings.OffsetToBreakOn >= 0 &&
 			LinkerOffset <= GBreakAtOffsetSettings.OffsetToBreakOn && GBreakAtOffsetSettings.OffsetToBreakOn < LinkerOffset + Length)
 		{
-			if (GBreakAtOffsetSettings.MatchesFilename(Accumulator.Filename))
+			if (GBreakAtOffsetSettings.MatchesFilename(Filename))
 			{
-				if (Accumulator.IsWriterUsingPostSaveTransforms() && OffsetFrame == EOffsetFrame::Linker &&
-					LinkerOffset < Accumulator.PreTransformHeaderSize)
+				if (IsWriterUsingPostSaveTransforms() && OffsetFrame == EOffsetFrame::Linker &&
+					LinkerOffset < PreTransformHeaderSize)
 				{
 					// Do not break at this serialize call; it's in the pre-transformed header. If the requested
 					// breakoffset is not within the post-transformed header, then this offset is in the wrong segment
@@ -634,12 +214,13 @@ void FCallstacks::RecordSerialize(EOffsetFrame OffsetFrame, int64 CurrentOffset,
 		UObject* SerializedObject = FUObjectThreadContext::Get().GetSerializeContext()->SerializedObject;
 		TArrayView<const FName> DebugStack = Ar.GetDebugDataStack();
 
-		const bool bCollectingCallstacks = Accumulator.bFirstSaveComplete;
+		const bool bCollectingCallstacks = bFirstSaveComplete;
 		const bool bCollectCurrentCallstack = bCollectingCallstacks && LinkerOffset >= 0 &&
-			(!Accumulator.IsWriterUsingPostSaveTransforms() || LinkerOffset >= Accumulator.HeaderSize) &&
-			Accumulator.DiffMap.ContainsOffset(LinkerOffset);
+			(!IsWriterUsingPostSaveTransforms() || LinkerOffset >= HeaderSize) &&
+			DiffMap.ContainsOffset(LinkerOffset);
 
-		Add(CurrentOffset, Length, SerializedObject, Ar.GetSerializedProperty(), DebugStack, bCollectingCallstacks,
+		FCallstacks& Callstacks = OffsetFrame == EOffsetFrame::Linker ? LinkerCallstacks : ExportsCallstacks;
+		Callstacks.Add(CurrentOffset, Length, SerializedObject, Ar.GetSerializedProperty(), DebugStack, bCollectingCallstacks,
 			bCollectCurrentCallstack, StackIgnoreCount);
 	}
 }
@@ -788,14 +369,11 @@ void FDiffOutputRecorder::RecordDiff(const TCHAR* SectionFilename, int64 LocalOf
 	}
 
 
-	FString DebugDataStackText;
 	//check for a debug data stack as part of the unique stack entry, and log it out if we find it.
-	FString FullStackText = DifferenceCallstackData.Callstack.Get();
-	int32 DebugDataIndex = FullStackText.Find(ANSI_TO_TCHAR(DebugDataStackMarker), ESearchCase::CaseSensitive);
-	if (DebugDataIndex > 0)
+	FString DebugDataStackText = DifferenceCallstackData.GetDebugDataStackText();
+	if (!DebugDataStackText.IsEmpty())
 	{
-		DebugDataStackText = FString::Printf(TEXT("\r\n%s"), IndentToken)
-			+ FullStackText.RightChop(DebugDataIndex + 2);
+		DebugDataStackText = FString::Printf(TEXT("\r\n%s"), IndentToken) + DebugDataStackText;
 	}
 
 	MessageCallback(ELogVerbosity::Warning, FString::Printf(
@@ -1120,8 +698,7 @@ void FDiffArchiveForLinker::Serialize(void* InData, int64 Num)
 {
 	int32 StackIgnoreCount = 1;
 	int64 CurrentOffset = Tell();
-	Accumulator->LinkerCallstacks.RecordSerialize(EOffsetFrame::Linker, CurrentOffset, Num, *Accumulator,
-		*this, StackIgnoreCount);
+	Accumulator->RecordSerialize(EOffsetFrame::Linker, CurrentOffset, Num, *this, StackIgnoreCount);
 	FDiffArchive::Serialize(InData, Num);
 }
 
@@ -1144,8 +721,7 @@ void FDiffArchiveForExports::Serialize(void* InData, int64 Num)
 {
 	int32 StackIgnoreCount = 1;
 	int64 CurrentOffset = Tell();
-	Accumulator->ExportsCallstacks.RecordSerialize(EOffsetFrame::Exports, CurrentOffset, Num, *Accumulator,
-		*this, StackIgnoreCount);
+	Accumulator->RecordSerialize(EOffsetFrame::Exports, CurrentOffset, Num, *this, StackIgnoreCount);
 	FDiffArchive::Serialize(InData, Num);
 }
 

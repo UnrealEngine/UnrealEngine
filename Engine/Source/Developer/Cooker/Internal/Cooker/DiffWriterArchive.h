@@ -12,12 +12,12 @@
 #include "Serialization/Archive.h"
 #include "Serialization/ArchiveProxy.h"
 #include "Serialization/ArchiveStackTrace.h"
+#include "Serialization/ArchiveStackTraceInternal.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/PackageWriter.h"
 #include "Templates/RefCounting.h"
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
-#include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
@@ -42,9 +42,10 @@ class FPackageHeaderData;
 typedef TUniqueFunction<void(ELogVerbosity::Type, FStringView)> FMessageCallback;
 using EPackageHeaderFormat = ICookedPackageWriter::EPackageHeaderFormat;
 using FPackageData = UE::ArchiveStackTrace::FPackageData;
-
-UE_API extern const TCHAR* const IndentToken;
-UE_API extern const TCHAR* const NewLineToken;
+using FCallstackKey = UE::ArchiveStackTrace::FCallstackKey;
+using FCallstacks = UE::ArchiveStackTrace::FCallstacks;
+using UE::ArchiveStackTrace::IndentToken;
+using UE::ArchiveStackTrace::NewLineToken;
 
 enum class EOffsetFrame
 {
@@ -99,165 +100,6 @@ public:
 		return false;
 	}
 };
-
-/**
- * Key for the data that is stored per unique callstack by FCallstacks.
- * Each FCallstackAtOffset constructs the key based on c++ callstack and other data from the serialize
- * call. If the key does not already exist, more information is collected and stored under the key.
- */
-struct FCallstackKey
-{
-	UObject* SerializedObject = nullptr;
-	FProperty* SerializedProperty = nullptr;
-	uint32 CppCallstackHash = MAX_uint32;
-	bool operator==(const FCallstackKey& Other) const
-	{
-		return Other.SerializedObject == SerializedObject &&
-			Other.SerializedProperty == SerializedProperty &&
-			Other.CppCallstackHash == CppCallstackHash;
-	}
-	friend uint32 GetTypeHash(const FCallstackKey& Key)
-	{
-		return HashCombineFastTypes(Key.SerializedObject, Key.SerializedProperty, Key.CppCallstackHash);
-	}
-};
-
-/** Holds offsets to captured callstacks. */
-class FCallstacks
-{
-public:
-	/** Struct to hold the actual Serialize call callstack and any associated data */
-	struct FCallstackData : public FRefCountedObject
-	{
-		/** Full callstack */
-		TUniquePtr<ANSICHAR[]> Callstack;
-		/**
-		 * The export being serialized. Garbage collections do not occur during the savepackage call,
-		 * so it is safe for us to hold a raw pointer.
-		 */
-		UObject* SerializedObject = nullptr;
-		/** The currently serialized property */
-		FProperty* SerializedProp = nullptr;
-		/** Hash of this->Callstack. */
-		uint32 CppCallstackHash = MAX_uint32;
-
-		FCallstackData() = default;
-		UE_API FCallstackData(TUniquePtr<ANSICHAR[]>&& InCallstack, uint32 InCppCallstackHash, UObject* InSerializedObject, FProperty* InSerializedProperty);
-		FCallstackData(FCallstackData&&) = delete; // FRefCountedObject doesn't allow it
-		FCallstackData(const FCallstackData&) = delete;
-
-		FCallstackData& operator=(FCallstackData&&) = delete; // FRefCountedObject doesn't allow it
-		FCallstackData& operator=(const FCallstackData&) = delete;
-
-		/** Converts the callstack and associated data to human readable string */
-		UE_API FString ToString(const TCHAR* CallstackCutoffText) const;
-
-		/** Clone the callstack data */
-		UE_API TRefCountPtr<FCallstackData> Clone() const;
-		/** Get the key under which this FCallstackData is stored. */
-		UE_API FCallstackKey GetKey() const;
-		UE_API FString GetObjectName() const;
-		UE_API FString GetPropertyName() const;
-	};
-
-	/** Offset and callstack pair */
-	struct FCallstackAtOffset
-	{
-		/**
-		 * Offset of a block written by Serialize call. Equal to SerializeCallOffset unless the block was split by a
-		 * separate Serialize call.
-		 */
-		int64 Offset = -1;
-		/**
-		 * Length of a block written by Serialize call. Equal to SerializeCallLength unless the block was split by a
-		 * separate Serialize call.
-		 */
-		int64 Length = -1;
-		/** The offset written to by the Serialize call. */
-		int64 SerializeCallOffset = -1;
-		/** The length written by the Serialize call. */
-		int64 SerializeCallLength = -1;
-		/** Callstack CRC for the Serialize call */
-		TRefCountPtr<FCallstackData> Callstack;
-		/** Collected inside of a scope that indicates diff should be recorded but logging should be suppressed */
-		bool bSuppressLogging = false;
-	};
-
-	UE_API FCallstacks();
-
-	/** Returns the total number of callstacks. */
-	int32 Num() const
-	{
-		return CallstackAtOffsetMap.Num();
-	}
-	UE_API void Reset();
-
-	UE_API FORCENOINLINE void RecordSerialize(EOffsetFrame OffsetFrame, int64 CurrentOffset, int64 Length,
-		const FAccumulator& Accumulator, FDiffArchive& Ar, int32 StackIgnoreCount);
-
-	/** Capture and append the current callstack. */
-	UE_API void Add(
-		int64 Offset,
-		int64 Length,
-		UObject* SerializedObject,
-		FProperty* SerializedProperty,
-		TArrayView<const FName> DebugDataStack,
-		bool bIsCollectingCallstacks,
-		bool bCollectCurrentCallstack,
-		int32 StackIgnoreCount);
-
-	/**
-	 * Remove offset->callstack entries reported for a range of offsets. Only removes entries that start within the
-	 * range, does not remove entries that start before the range but end in or after it.
-	 */
-	UE_API void RemoveRange(int64 StartOffset, int64 Length);
-
-	/** Append other offset->callstacks entries and callstacks they refer to. */
-	UE_API void Append(const FCallstacks& Other, int64 OtherStartOffset);
-
-	/** Finds a callstack associated with data at the specified offset */
-	UE_API int32 GetCallstackIndexAtOffset(int64 Offset, int32 MinOffsetIndex = 0, int64* OutOffsetEnd = nullptr) const;
-
-	/** Finds a callstack associated with data at the specified offset */
-	const FCallstackAtOffset& GetCallstack(int32 CallstackIndex) const
-	{
-		return CallstackAtOffsetMap[CallstackIndex];
-	}
-	
-	const TRefCountPtr<FCallstackData>& GetCallstackData(const FCallstackAtOffset& CallstackOffset) const
-	{
-		return CallstackOffset.Callstack;
-	}
-
-	int64 GetEndOffset() const
-	{
-		return EndOffset;
-	}
-
-private:
-	/** Adds a unique callstack to UniqueCallstacks map */
-	TRefCountPtr<FCallstackData> AddUniqueCallstack(const FCallstackKey& Key);
-
-	/** List of offsets and their respective callstacks */
-	TArray<FCallstackAtOffset> CallstackAtOffsetMap;
-	/** Contains all unique callstacks for all Serialize calls */
-	TMap<FCallstackKey, TRefCountPtr<FCallstackData>> UniqueCallstacks;
-	/** Maximum size of the stack trace */
-	const SIZE_T StackTraceSize;
-	/** Buffer for getting the current stack trace */
-	TUniquePtr<ANSICHAR[]> StackTrace;
-	/** Callstack associated with the previous Serialize call */
-	uint32 PreviousCppCallstackHash;
-	/**
-	 * Optimizes callstack comparison. If false the Cpp callstack has not changed and does not need to be compared when
-	 * checking whether the current UniqueCallstackHash has changed.
-	 */
-	bool bCppCallstackDirty;
-
-	/** Total serialized bytes */
-	int64 EndOffset;
-};
-
 
 enum class EDiffWriterSectionType : uint8
 {
@@ -394,6 +236,9 @@ private:
 		FPackageHeaderData& SourceHeader, FPackageHeaderData& DestHeader,
 		const TCHAR* CallstackCutoffText, int32& InOutLoggedDiffs, TMap<FName, FArchiveDiffStats>& OutStats,
 		const FString& SectionFilename, int64& OutFirstDiffLocalOffset);
+	/** Records a Serialize call of LinkerArchive or ExportsArchive into the callstacks of its offset frame. */
+	FORCENOINLINE void RecordSerialize(EOffsetFrame OffsetFrame, int64 CurrentOffset, int64 Length, FDiffArchive& Ar,
+		int32 StackIgnoreCount);
 
 private:
 	FCallstacks LinkerCallstacks;
@@ -419,7 +264,6 @@ private:
 	bool bHasDifferences = false;
 	bool bIgnoreHeaderDiffs = false;
 
-	friend class FCallstacks;
 	friend class FDiffArchive;
 	friend class FDiffArchiveForLinker;
 	friend class FDiffArchiveForExports;
