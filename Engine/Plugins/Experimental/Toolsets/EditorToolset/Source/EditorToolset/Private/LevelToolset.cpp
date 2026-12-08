@@ -1780,6 +1780,18 @@ AActor* ULevelToolset::AddActor(
 		return nullptr;
 	}
 
+	// Refuse before spawning if the current level is read-only.
+	const UWorld* World = GetActiveWorld();
+	const ULevel* TargetLevel = World ? World->GetCurrentLevel() : nullptr;
+	FString WritableError;
+	if (TargetLevel && !UToolsetLibrary::TryValidateObjectWritable(TargetLevel, WritableError))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Cannot place \"%s\": the current level \"%s\" is read-only in this project. Open one of the project's own levels first."),
+			*Name, *TargetLevel->GetPackage()->GetName()));
+		return nullptr;
+	}
+
 	// Guard against duplicating a singleton-by-convention actor, whether it is spawned from a
 	// class or from an asset (e.g. a Blueprint) that derives from one. A non-actor asset resolves
 	// to a class that matches no singleton, so the guard no-ops for it.

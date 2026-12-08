@@ -9,8 +9,10 @@
 #include "Components/StaticMeshComponent.h"
 #include "DiffTestHelpers.h"
 #include "Editor.h"
+#include "Editor/Transactor.h"
 #include "EditorAppToolset.h"
 #include "EditorAppToolsetTestUtilities.h"
+#include "EditorAssetLibrary.h"
 #include "EditorLevelUtils.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/Level.h"
@@ -24,6 +26,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/WorldSettings.h"
+#include "HAL/FileManager.h"
 #include "IAssetTools.h"
 #include "LevelEditorSubsystem.h"
 #include "LevelInstance/LevelInstanceActor.h"
@@ -34,6 +37,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "ReadOnlyAssetTestHelpers.h"
+#include "Settings/EditorLoadingSavingSettings.h"
 #include "StaticMeshCompiler.h"
 #include "Subsystems/EditorActorSubsystem.h"
 #include "Subsystems/EditorAssetSubsystem.h"
@@ -153,6 +157,10 @@ BEGIN_DEFINE_SPEC(FLevelToolsetSpec, "AIAssistant.Toolsets.EditorToolset.LevelTo
 
 	TArray<TStrongObjectPtr<AActor>> SpawnedActors;
 
+	// Folders from ProjectFolderPath. The sandbox's cleanup can't reach them, so AfterEach deletes them
+	// once the test's level is unloaded.
+	TArray<FString> GameAssetsToDelete;
+
 	// Released at the end of AfterEach, once the test's level is unloaded: deleting a data layer asset
 	// while a level that uses it is still loaded leaves that level failing map check.
 	TUniquePtr<UE::EditorToolset::Testing::FScopedReadOnlyAssetFolder> ReadOnlyFolder;
@@ -260,6 +268,15 @@ BEGIN_DEFINE_SPEC(FLevelToolsetSpec, "AIAssistant.Toolsets.EditorToolset.LevelTo
 	FString DataLayerPath(const TCHAR* Prefix)
 	{
 		return Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(Prefix);
+	}
+
+	// For assets a test makes read-only: the read-only gate always treats the sandbox as writable.
+	FString ProjectFolderPath(const TCHAR* Prefix)
+	{
+		const FString Path = FString::Printf(TEXT("/%s/%s"),
+			*UEditorAssetLibrary::GetProjectRootAssetDirectory(), *FTestAssetSandbox::UniqueName(Prefix));
+		GameAssetsToDelete.Add(Path);
+		return Path;
 	}
 
 	// Builds a level instance, spawns an actor inside it while editing, then commits (saves and
@@ -769,6 +786,23 @@ void FLevelToolsetSpec::Define()
 		}
 
 		ReadOnlyFolder.Reset();
+
+		UEditorAssetSubsystem* AssetSubsystem = UE::ToolsetRegistry::GetEditorAssetSubsystem();
+		for (const FString& FolderPath : GameAssetsToDelete)
+		{
+			if (AssetSubsystem->DoesDirectoryExist(FolderPath))
+			{
+				AssetSubsystem->DeleteDirectory(FolderPath);
+			}
+			// Deleting a saved level leaves its file on disk.
+			FString FolderFilename;
+			if (FPackageName::TryConvertLongPackageNameToFilename(FolderPath + TEXT("/"), FolderFilename)
+				&& IFileManager::Get().DirectoryExists(*FolderFilename))
+			{
+				IFileManager::Get().DeleteDirectory(*FolderFilename, /*RequireExists=*/false, /*Tree=*/true);
+			}
+		}
+		GameAssetsToDelete.Reset();
 	});
 
 	BeforeAll([this]()
@@ -3968,6 +4002,73 @@ void FLevelToolsetSpec::Define()
 			const FString RemoveError = CaptureError([&Actor, &AssetPath]() { ULevelToolset::RemoveActorsFromDataLayer({Actor}, AssetPath); });
 			TestEqual(TEXT("Remove does not raise"), RemoveError, FString());
 			TestEqual(TEXT("Unassigned"), ULevelToolset::GetActorsInDataLayer(AssetPath).Num(), 0);
+		});
+
+		It(TEXT("refuses to place actors in a read-only level, before spawning"), [this]()
+		{
+			const FString SubLevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("ReadOnlyLevelSub"));
+			ULevelToolset::CreateLevel(SubLevelPath);
+			if (!TestTrue(TEXT("Sub-level created"), UAssetToolset::Exists(SubLevelPath)))
+			{
+				return;
+			}
+			const FString Folder = ProjectFolderPath(TEXT("ReadOnlyLevel"));
+			const FString LevelPath = Folder + TEXT("/Level");
+			// Keep the saved level out of source control.
+			UEditorLoadingSavingSettings* SavingSettings = GetMutableDefault<UEditorLoadingSavingSettings>();
+			const bool bAutoAddNewFiles = SavingSettings->bSCCAutoAddNewFiles;
+			SavingSettings->bSCCAutoAddNewFiles = false;
+			ULevelToolset::CreateLevel(LevelPath);
+			SavingSettings->bSCCAutoAddNewFiles = bAutoAddNewFiles;
+			if (!TestEqual(TEXT("Level is open"), ULevelToolset::GetCurrentLevel(), LevelPath))
+			{
+				return;
+			}
+
+			static const FName DenyOwner(TEXT("LevelToolsetTest_ReadOnlyLevelPlacement"));
+			TSharedRef<FPathPermissionList>& WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
+			WritableFolders->AddDenyListItem(DenyOwner, Folder);
+			ON_SCOPE_EXIT { WritableFolders->UnregisterOwner(DenyOwner); };
+			if (!TestFalse(TEXT("The level is read-only"), UToolsetLibrary::IsObjectWritable(EditorWorld())))
+			{
+				return;
+			}
+
+			const ULevel* Level = EditorWorld()->GetCurrentLevel();
+			const int32 ActorCount = Level->Actors.Num();
+			const int32 TransactionCount = GEditor->Trans->GetQueueLength();
+
+			AActor* FromClass = nullptr;
+			const FString ClassError = CaptureError([&FromClass]()
+			{
+				FromClass = ULevelToolset::AddToSceneFromClass(AStaticMeshActor::StaticClass(), TEXT("ReadOnlyLevelFromClass"), FTransform());
+			});
+			TestTrue(TEXT("AddToSceneFromClass raises"), ClassError.Contains(TEXT("read-only")));
+			TestNull(TEXT("AddToSceneFromClass returns nothing"), FromClass);
+
+			AActor* FromAsset = nullptr;
+			const FString AssetError = CaptureError([&FromAsset]()
+			{
+				FromAsset = ULevelToolset::AddToSceneFromAsset(TEXT("/Engine/BasicShapes/Cube"), TEXT("ReadOnlyLevelFromAsset"), FTransform());
+			});
+			TestTrue(TEXT("AddToSceneFromAsset raises"), AssetError.Contains(TEXT("read-only")));
+			TestNull(TEXT("AddToSceneFromAsset returns nothing"), FromAsset);
+
+			const ULevelInstanceAsyncResult* Result = nullptr;
+			const FString InstanceError = CaptureError([&Result, &SubLevelPath]()
+			{
+				Result = ULevelToolset::CreateLevelInstance(SubLevelPath, TEXT("ReadOnlyLevelInstance"), FTransform());
+			});
+			if (TestNotNull(TEXT("CreateLevelInstance returns a result"), Result))
+			{
+				TestTrue(TEXT("CreateLevelInstance reports the read-only level"), Result->Error.Contains(TEXT("read-only")));
+				// CreateLevelInstance's own capture doesn't hide AddActor's error from this handler.
+				TestTrue(TEXT("Anything raised is the same report"),
+					InstanceError.IsEmpty() || InstanceError.TrimEnd() == Result->Error.TrimEnd());
+			}
+
+			TestEqual(TEXT("No actor was placed"), Level->Actors.Num(), ActorCount);
+			TestEqual(TEXT("No transaction was recorded"), GEditor->Trans->GetQueueLength(), TransactionCount);
 		});
 	});
 
