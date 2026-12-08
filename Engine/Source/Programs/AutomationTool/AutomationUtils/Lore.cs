@@ -6,11 +6,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using UnrealBuildBase;
 
 namespace AutomationTool
 {
@@ -318,6 +320,64 @@ namespace AutomationTool
 			}
 		}
 
+		/// <summary>lore from PATH, else the engine's own copy for this host, so a workspace without Lore installed still runs it.</summary>
+		static readonly Lazy<string> LoreExecutable = new Lazy<string>(FindLoreExecutable);
+
+		static string FindLoreExecutable()
+		{
+			string ExeName = OperatingSystem.IsWindows() ? "lore.exe" : "lore";
+			foreach (string Dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+			{
+				try
+				{
+					if (IsExecutable(Path.Combine(Dir.Trim('"'), ExeName)))
+					{
+						return "lore";
+					}
+				}
+				catch (ArgumentException)
+				{
+					// A PATH entry with characters a path cannot hold
+				}
+			}
+			string HostDir = GetEngineLoreHostDir();
+			if (HostDir == null)
+			{
+				return "lore";
+			}
+			FileReference EngineLore = FileReference.Combine(Unreal.EngineDirectory, "Source", "ThirdParty", "Lore", "SDK", "Bin", HostDir, ExeName);
+			return FileReference.Exists(EngineLore) ? EngineLore.FullName : "lore";
+		}
+
+		/// <summary>The engine ships lore for Windows x64 (which Windows on Arm also runs), Mac arm64 and Linux x64 only.</summary>
+		static string GetEngineLoreHostDir()
+		{
+			Architecture Arch = RuntimeInformation.OSArchitecture;
+			if (OperatingSystem.IsWindows())
+			{
+				return Arch is Architecture.X64 or Architecture.Arm64 ? "Win64" : null;
+			}
+			if (OperatingSystem.IsMacOS())
+			{
+				return Arch == Architecture.Arm64 ? "Mac" : null;
+			}
+			return OperatingSystem.IsLinux() && Arch == Architecture.X64 ? "Linux" : null;
+		}
+
+		static bool IsExecutable(string FilePath)
+		{
+			if (!File.Exists(FilePath))
+			{
+				return false;
+			}
+			if (OperatingSystem.IsWindows())
+			{
+				return true;
+			}
+			const UnixFileMode AnyExecute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+			return (File.GetUnixFileMode(FilePath) & AnyExecute) != 0;
+		}
+
 		/// <summary>Runs lore from Root with --repository Root (neither when Root is null or empty). Throws on failure unless AllowFailure. Env is added to the child's environment.</summary>
 		internal static LoreResult Execute(string Root, bool AllowFailure, bool AllowSpew, IEnumerable<string> Args, Dictionary<string, string> Env = null)
 		{
@@ -328,7 +388,7 @@ namespace AutomationTool
 				LoreArgs.Add("--repository");
 				LoreArgs.Add(Root);
 			}
-			Log.Logger.LogDebug("Running: lore {CommandLine}", String.Join(' ', LoreArgs.Select(Quote)));
+			Log.Logger.LogDebug("Running: {Lore} {CommandLine}", LoreExecutable.Value, String.Join(' ', LoreArgs.Select(Quote)));
 
 			// ManagedProcess takes the child's whole environment, so overlay Env on ours
 			Dictionary<string, string> ChildEnv = new Dictionary<string, string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -354,7 +414,7 @@ namespace AutomationTool
 				}
 			}
 
-			string FileName = "lore";
+			string FileName = LoreExecutable.Value;
 			string CommandLine = String.Join(' ', LoreArgs.Select(Quote));
 			if (!OperatingSystem.IsWindows())
 			{
@@ -364,8 +424,9 @@ namespace AutomationTool
 				{
 					ChildEnv[$"LORE_ARG_{Index}"] = LoreArgs[Index];
 				}
+				ChildEnv["LORE_EXE"] = FileName;
 				FileName = "/bin/sh";
-				CommandLine = "-c " + Quote("exec lore " + String.Join(' ', LoreArgs.Select((_, Index) => $"\"$LORE_ARG_{Index}\"")));
+				CommandLine = "-c " + Quote("exec \"$LORE_EXE\" " + String.Join(' ', LoreArgs.Select((_, Index) => $"\"$LORE_ARG_{Index}\"")));
 			}
 
 			// lore resolves relative paths against the working directory, not --repository, so run it from the repository root.
