@@ -9,6 +9,7 @@ class FContentBrowserAssetFileItemDataPayload;
 class FContentBrowserAssetFolderItemDataPayload;
 class FContentBrowserUnsupportedAssetFileItemDataPayload;
 
+enum class EAssetLiveApiAccess : uint8;
 class IAssetTools;
 class IAssetRegistry;
 class FAssetThumbnail;
@@ -222,6 +223,8 @@ CONTENTBROWSERASSETDATASOURCE_API FContentBrowserItemData CreateUnsupportedAsset
 	CONTENTBROWSERASSETDATASOURCE_API bool GetAssetAccessSpecifier(const UContentBrowserDataSource* InOwnerDataSource, const FContentBrowserItemData& InItem, EAssetAccessSpecifier& OutAssetAccessSpecifier);
 
 	CONTENTBROWSERASSETDATASOURCE_API bool CanModifyAssetAccessSpecifier(IAssetTools* InAssetTools, const UContentBrowserDataSource* InOwnerDataSource, const FContentBrowserItemData& InItem);
+
+	CONTENTBROWSERASSETDATASOURCE_API bool GetAssetLiveApiAccess(IAssetTools* InAssetTools, const UContentBrowserDataSource* InOwnerDataSource, const FContentBrowserItemData& InItem, EAssetLiveApiAccess& OutAssetLiveApiAccess);
 
 	CONTENTBROWSERASSETDATASOURCE_API void PopulateAssetFolderContextMenu(UContentBrowserDataSource* InOwnerDataSource, UToolMenu* InMenu, FAssetFolderContextMenu& InAssetFolderContextMenu);
 

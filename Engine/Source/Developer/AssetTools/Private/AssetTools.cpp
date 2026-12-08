@@ -8558,5 +8558,31 @@ void UAssetToolsImpl::UnregisterIsAssetAccessRelevant(const FName OwnerName)
 	IsAssetAccessRelevantDelegates.Remove(OwnerName);
 }
 
+EAssetLiveApiAccess UAssetToolsImpl::GetAssetLiveApiAccess(FStringView AssetPath) const
+{
+	for (const TPair<FName, UE::AssetTools::FGetAssetLiveApiAccess>& Pair : GetAssetLiveApiAccessDelegates)
+	{
+		if (Pair.Value.IsBound())
+		{
+			const EAssetLiveApiAccess LiveApiAccess = Pair.Value.Execute(AssetPath);
+			if (LiveApiAccess != EAssetLiveApiAccess::None)
+			{
+				return LiveApiAccess;
+			}
+		}
+	}
+	return EAssetLiveApiAccess::None;
+}
+
+void UAssetToolsImpl::RegisterGetAssetLiveApiAccess(const FName OwnerName, UE::AssetTools::FGetAssetLiveApiAccess Delegate)
+{
+	GetAssetLiveApiAccessDelegates.Add(OwnerName, MoveTemp(Delegate));
+}
+
+void UAssetToolsImpl::UnregisterGetAssetLiveApiAccess(const FName OwnerName)
+{
+	GetAssetLiveApiAccessDelegates.Remove(OwnerName);
+}
+
 #undef LOCTEXT_NAMESPACE
 

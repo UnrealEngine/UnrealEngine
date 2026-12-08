@@ -22,6 +22,7 @@
 #define UE_API CONTENTBROWSERDATA_API
 
 enum class EAssetAccessSpecifier : uint8;
+enum class EAssetLiveApiAccess : uint8;
 struct FContentBrowserItemPath;
 class FAssetThumbnail;
 class FContentBrowserMinimalItemData;
@@ -235,6 +236,15 @@ public:
 	 * @return True if the item has an EAssetAccessSpecifier that can be modified.
 	 */
 	UE_API bool CanModifyItemAssetAccessSpecifier() const;
+
+	/**
+	 * Query how the item is exposed by the live API of its project.
+	 *
+	 * @param OutAssetLiveApiAccess The EAssetLiveApiAccess reference that will be filled.
+	 *
+	 * @return True if OutAssetLiveApiAccess was filled.
+	 */
+	UE_API bool GetItemAssetLiveApiAccess(EAssetLiveApiAccess& OutAssetLiveApiAccess) const;
 
 	/**
 	 * Query the value of the given attribute on this item.

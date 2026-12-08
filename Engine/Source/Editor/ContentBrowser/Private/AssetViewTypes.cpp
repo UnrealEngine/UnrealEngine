@@ -355,6 +355,23 @@ FName FAssetViewItem::GetItemAssetAccessSpecifierIconStyleName(const TCHAR* InSi
 	return IconName;
 }
 
+FAssetViewItemAssetAccessSpecifierIcons FAssetViewItem::GetItemAssetAccessSpecifierIcons() const
+{
+	FAssetViewItemAssetAccessSpecifierIcons Icons;
+	Icons.AccessSpecifierIconStyleName = GetItemAssetAccessSpecifierIconStyleName();
+	if (!Icons.AccessSpecifierIconStyleName.IsNone())
+	{
+		EAssetLiveApiAccess AssetLiveApiAccess = EAssetLiveApiAccess::None;
+		if (Item.GetItemAssetLiveApiAccess(AssetLiveApiAccess) && AssetLiveApiAccess != EAssetLiveApiAccess::None)
+		{
+			static const FName PipIconName("Icons.AssetAccessSpecifierPip");
+			Icons.PipIconStyleName = PipIconName;
+		}
+	}
+
+	return Icons;
+}
+
 FName FAssetViewItem::GetPublicAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix)
 {
 	static const FName IconName("Icons.PublicAccessSpecifier");

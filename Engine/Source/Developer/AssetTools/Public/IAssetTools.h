@@ -35,6 +35,17 @@ class FNamePermissionList;
 class FPathPermissionList;
 struct FAssetData;
 
+/** How an asset is exposed by its project's live (published) API. */
+enum class EAssetLiveApiAccess : uint8
+{
+	/** The asset is not exposed by a live API, or there is no live API to query. */
+	None,
+	/** The asset is exposed by the live public API, available to any project. */
+	Public,
+	/** The asset is exposed by the live internal API, available only to projects of the same owner. */
+	Protected,
+};
+
 namespace UE::AssetTools
 {
 	struct FCanAssetBePublicParams
@@ -91,6 +102,9 @@ namespace UE::AssetTools
 
 	/** Returns whether an asset's access specifier is actively managed and worth surfacing. Bound by the owning game. */
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsAssetAccessRelevant, const FAssetAccessParams& /*Params*/);
+
+	/** Returns how an asset, given by object path, is exposed by its project's live API. Bound by the owning game. */
+	DECLARE_DELEGATE_RetVal_OneParam(EAssetLiveApiAccess, FGetAssetLiveApiAccess, FStringView /*AssetPath*/);
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FShouldCreateAssetsAsExternallyReferenceableForPath, FStringView /*AssetPath*/, TOptional<bool>& /*ExternallyReferenceable*/);
 
@@ -1160,6 +1174,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Register/unregister the delegate that decides whether an asset's access specifier is actively managed. */
 	virtual void RegisterIsAssetAccessRelevant(const FName OwnerName, UE::AssetTools::FIsAssetAccessRelevant Delegate) = 0;
 	virtual void UnregisterIsAssetAccessRelevant(const FName OwnerName) = 0;
+
+	/**
+	 * Returns how the asset at the given object path is exposed by its project's live API.
+	 * None when no delegate is registered; otherwise the first registered delegate result other than None.
+	 */
+	virtual EAssetLiveApiAccess GetAssetLiveApiAccess(FStringView AssetPath) const = 0;
+
+	/** Register/unregister the delegate that decides how an asset is exposed by its project's live API. */
+	virtual void RegisterGetAssetLiveApiAccess(const FName OwnerName, UE::AssetTools::FGetAssetLiveApiAccess Delegate) = 0;
+	virtual void UnregisterGetAssetLiveApiAccess(const FName OwnerName) = 0;
 
 	/** Syncs the primary content browser to the specified assets, whether or not it is locked. Most syncs that come from AssetTools -feel- like they came from the content browser, so this is okay. */
 	virtual void SyncBrowserToAssets(const TArray<UObject*>& AssetsToSync) = 0;

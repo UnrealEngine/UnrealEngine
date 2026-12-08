@@ -1627,12 +1627,18 @@ void SAssetViewItem::UpdateAssetAccessSpecifierIcon()
 	TSharedRef<SWidget> IconWidget = SNullWidget::NullWidget;
 
 	// If there's a valid, modifiable EAssetAccessSpecifier, render its state. If there isn't one, or it isn't modifiable, it's pointless to show it.
-	EAssetAccessSpecifier AssetAccessSpecifier = EAssetAccessSpecifier::Private;
 	if (AssetItem.IsValid())
 	{
-		FName IconName = AssetItem->GetItemAssetAccessSpecifierIconStyleName();
-		if (IconName != NAME_None)
+		const FAssetViewItemAssetAccessSpecifierIcons Icons = AssetItem->GetItemAssetAccessSpecifierIcons();
+		if (!Icons.AccessSpecifierIconStyleName.IsNone())
 		{
+			TSharedRef<SLayeredImage> AccessSpecifierImage = SNew(SLayeredImage)
+				.Image(FAppStyle::GetBrush(Icons.AccessSpecifierIconStyleName));
+			if (!Icons.PipIconStyleName.IsNone())
+			{
+				AccessSpecifierImage->AddLayer(FAppStyle::GetBrush(Icons.PipIconStyleName));
+			}
+
 			// Wrap the icon in an outer background layer to improve visibility on light thumbnails
 			const float Padding = 6.f;
 			const float OuterBoxSize = 16.f;
@@ -1648,8 +1654,7 @@ void SAssetViewItem::UpdateAssetAccessSpecifierIcon()
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
 					[
-						SNew(SImage)
-						.Image(FAppStyle::GetBrush(IconName))
+						AccessSpecifierImage
 					]
 				]
 			];

@@ -31,6 +31,16 @@ enum class EFolderType : uint8
 
 ENUM_CLASS_FLAGS(EFolderType)
 
+/** Brush style names used to display an item's EAssetAccessSpecifier; NAME_None for an icon that should not be shown. */
+struct FAssetViewItemAssetAccessSpecifierIcons
+{
+	/** The icon representing the EAssetAccessSpecifier itself. */
+	FName AccessSpecifierIconStyleName;
+
+	/** A pip overlaid on the access specifier icon, shown when the asset is exposed by the live API of its project. */
+	FName PipIconStyleName;
+};
+
 /** An item (folder or file) displayed in the asset view */
 class FAssetViewItem
 {
@@ -111,6 +121,13 @@ public:
 	 * @return If the item's asset access should be displayed, then the style name of the brush to use. Otherwise NAME_None.
 	 */
 	FName GetItemAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix = TEXT("")) const;
+
+	/**
+	 * Query the icon brush style names to use for the EAssetAccessSpecifier of the item and its live API access.
+	 *
+	 * @return If the item's asset access should be displayed, then the style names of the brushes to use. Otherwise all NAME_None.
+	 */
+	FAssetViewItemAssetAccessSpecifierIcons GetItemAssetAccessSpecifierIcons() const;
 
 	/**
 	 * Query the item's ability to modify its EAssetAccessSpecifier.

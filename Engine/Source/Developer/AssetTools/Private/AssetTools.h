@@ -224,6 +224,9 @@ public:
 	virtual void UnregisterConfirmSetAssetAccessTo(const FName OwnerName) override;
 	virtual void RegisterIsAssetAccessRelevant(const FName OwnerName, UE::AssetTools::FIsAssetAccessRelevant Delegate) override;
 	virtual void UnregisterIsAssetAccessRelevant(const FName OwnerName) override;
+	virtual EAssetLiveApiAccess GetAssetLiveApiAccess(FStringView AssetPath) const override;
+	virtual void RegisterGetAssetLiveApiAccess(const FName OwnerName, UE::AssetTools::FGetAssetLiveApiAccess Delegate) override;
+	virtual void UnregisterGetAssetLiveApiAccess(const FName OwnerName) override;
 
 	virtual void SyncBrowserToAssets(const TArray<UObject*>& AssetsToSync) override;
 	virtual void SyncBrowserToAssets(const TArray<FAssetData>& AssetsToSync) override;
@@ -396,6 +399,7 @@ private:
 	TMap<FName, UE::AssetTools::FCanSetAssetAccessTo> CanSetAssetAccessToDelegates;
 	TMap<FName, UE::AssetTools::FConfirmSetAssetAccessTo> ConfirmSetAssetAccessToDelegates;
 	TMap<FName, UE::AssetTools::FIsAssetAccessRelevant> IsAssetAccessRelevantDelegates;
+	TMap<FName, UE::AssetTools::FGetAssetLiveApiAccess> GetAssetLiveApiAccessDelegates;
 
 	TMap<FName, UE::AssetTools::FAssetDeleteDetailsEvent> AssetDeleteDetailsEvents;
 };

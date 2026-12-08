@@ -277,6 +277,8 @@ public:
 
 	UE_API virtual bool CanModifyItemAssetAccessSpecifier(const FContentBrowserItemData& InItem) override;
 
+	UE_API virtual bool GetItemAssetLiveApiAccess(const FContentBrowserItemData& InItem, EAssetLiveApiAccess& OutAssetLiveApiAccess) override;
+
 	UE_API virtual bool IsItemDirty(const FContentBrowserItemData& InItem) override;
 
 	UE_API virtual bool CanEditItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;

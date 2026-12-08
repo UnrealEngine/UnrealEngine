@@ -22,6 +22,7 @@
 #define UE_API CONTENTBROWSERDATA_API
 
 enum class EAssetAccessSpecifier : uint8;
+enum class EAssetLiveApiAccess : uint8;
 class FContentBrowserMinimalItemData;
 class IContentBrowserItemDataSink;
 class UContentBrowserDataSource;
@@ -281,6 +282,15 @@ public:
 	 * @return True if the item has an EAssetAccessSpecifier that can be modified.
 	 */
 	UE_API bool CanModifyItemAssetAccessSpecifier() const;
+
+	/**
+	 * Query how the item is exposed by the live API of its project.
+	 *
+	 * @param OutAssetLiveApiAccess The EAssetLiveApiAccess reference that will be filled.
+	 *
+	 * @return True if OutAssetLiveApiAccess was filled.
+	 */
+	UE_API bool GetItemAssetLiveApiAccess(EAssetLiveApiAccess& OutAssetLiveApiAccess) const;
 
 	/**
 	 * Get any data source defined payload data for this item.

@@ -369,6 +369,7 @@ TSharedRef<ISlateStyle> FStarshipCoreStyle::Create(bool bLoadAssets)
 		Style->Set("Icons.PrivateAccessSpecifier", new IMAGE_BRUSH_SVG("Starship/Common/AssetPrivate_16", Icon16x16));
 		Style->Set("Icons.PublicAccessSpecifier", new IMAGE_BRUSH_SVG("Starship/Common/AssetPublic_16", Icon16x16));
 		Style->Set("Icons.EpicInternalAccessSpecifier", new IMAGE_BRUSH_SVG("Starship/Common/AssetInternal_16", Icon16x16));
+		Style->Set("Icons.AssetAccessSpecifierPip", new IMAGE_BRUSH_SVG("Starship/Common/AssetAccessPipYellow", Icon10x10));
 
 		Style->Set("Icons.Normalize", new IMAGE_BRUSH_SVG("Starship/Common/normalize", Icon16x16));
 

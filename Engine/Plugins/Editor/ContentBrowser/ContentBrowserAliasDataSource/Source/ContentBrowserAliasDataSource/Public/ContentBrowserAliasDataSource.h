@@ -111,6 +111,7 @@ public:
 
 	virtual bool GetItemAssetAccessSpecifier(const FContentBrowserItemData& InItem, EAssetAccessSpecifier& OutAssetAccessSpecifier) override;
 	virtual bool CanModifyItemAssetAccessSpecifier(const FContentBrowserItemData& InItem) override;
+	virtual bool GetItemAssetLiveApiAccess(const FContentBrowserItemData& InItem, EAssetLiveApiAccess& OutAssetLiveApiAccess) override;
 
 	// Legacy functions seem necessary for FrontendFilters to work
 	UE_API virtual bool Legacy_TryGetPackagePath(const FContentBrowserItemData& InItem, FName& OutPackagePath) override;

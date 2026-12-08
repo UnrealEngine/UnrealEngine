@@ -421,6 +421,16 @@ public:
 	UE_API virtual bool CanModifyItemAssetAccessSpecifier(const FContentBrowserItemData& InItem);
 
 	/**
+	 * Query how the item is exposed by the live API of its project.
+	 *
+	 * @param InItem The item to query.
+	 * @param OutAssetLiveApiAccess The EAssetLiveApiAccess reference that will be filled.
+	 *
+	 * @return True if OutAssetLiveApiAccess was filled.
+	 */
+	UE_API virtual bool GetItemAssetLiveApiAccess(const FContentBrowserItemData& InItem, EAssetLiveApiAccess& OutAssetLiveApiAccess);
+
+	/**
 	 * Query whether the given item is considered dirty (ie, has unsaved changes).
 	 *
 	 * @param InItem The item to query.

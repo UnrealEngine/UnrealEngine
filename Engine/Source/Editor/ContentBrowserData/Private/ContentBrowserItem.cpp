@@ -431,6 +431,14 @@ bool FContentBrowserItem::CanModifyItemAssetAccessSpecifier() const
 		: false;
 }
 
+bool FContentBrowserItem::GetItemAssetLiveApiAccess(EAssetLiveApiAccess& OutAssetLiveApiAccess) const
+{
+	const FContentBrowserItemData* PrimaryItemData = GetPrimaryInternalItem();
+	return PrimaryItemData
+		? PrimaryItemData->GetItemAssetLiveApiAccess(OutAssetLiveApiAccess)
+		: false;
+}
+
 struct FContentBrowserItemHelper
 {
 public:

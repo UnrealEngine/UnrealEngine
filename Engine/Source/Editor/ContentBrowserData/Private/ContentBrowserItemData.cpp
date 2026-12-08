@@ -165,6 +165,16 @@ bool FContentBrowserItemData::CanModifyItemAssetAccessSpecifier() const
 	return false;
 }
 
+bool FContentBrowserItemData::GetItemAssetLiveApiAccess(EAssetLiveApiAccess& OutAssetLiveApiAccess) const
+{
+	if (UContentBrowserDataSource* ItemDataSource = GetOwnerDataSource())
+	{
+		return ItemDataSource->GetItemAssetLiveApiAccess(*this, OutAssetLiveApiAccess);
+	}
+
+	return false;
+}
+
 TSharedPtr<const IContentBrowserItemDataPayload> FContentBrowserItemData::GetPayload() const
 {
 	return Payload;

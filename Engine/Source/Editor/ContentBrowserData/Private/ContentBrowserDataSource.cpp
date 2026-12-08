@@ -340,6 +340,11 @@ bool UContentBrowserDataSource::CanModifyItemAssetAccessSpecifier(const FContent
 	return false;
 }
 
+bool UContentBrowserDataSource::GetItemAssetLiveApiAccess(const FContentBrowserItemData& InItem, EAssetLiveApiAccess& OutAssetLiveApiAccess)
+{
+	return false;
+}
+
 bool UContentBrowserDataSource::IsItemDirty(const FContentBrowserItemData& InItem)
 {
 	return false;

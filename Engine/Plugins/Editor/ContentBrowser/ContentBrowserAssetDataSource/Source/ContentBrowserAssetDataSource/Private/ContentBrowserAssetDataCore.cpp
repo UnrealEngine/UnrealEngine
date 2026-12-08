@@ -2138,6 +2138,21 @@ bool CanModifyAssetAccessSpecifier(IAssetTools* InAssetTools, const UContentBrow
 	return false;
 }
 
+bool GetAssetLiveApiAccess(IAssetTools* InAssetTools, const UContentBrowserDataSource* InOwnerDataSource, const FContentBrowserItemData& InItem, EAssetLiveApiAccess& OutAssetLiveApiAccess)
+{
+	check(InAssetTools);
+
+	if (TSharedPtr<const FContentBrowserAssetFileItemDataPayload> AssetPayload = GetAssetFileItemPayload(InOwnerDataSource, InItem))
+	{
+		FNameBuilder ObjectPath;
+		AssetPayload->GetAssetData().AppendObjectPath(ObjectPath);
+		OutAssetLiveApiAccess = InAssetTools->GetAssetLiveApiAccess(ObjectPath);
+		return true;
+	}
+
+	return false;
+}
+
 void PopulateAssetFolderContextMenu(UContentBrowserDataSource* InOwnerDataSource, UToolMenu* InMenu, FAssetFolderContextMenu& InAssetFolderContextMenu)
 {
 	const UContentBrowserDataMenuContext_FolderMenu* ContextObject = InMenu->FindContext<UContentBrowserDataMenuContext_FolderMenu>();

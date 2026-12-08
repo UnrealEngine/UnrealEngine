@@ -1094,6 +1094,11 @@ bool UContentBrowserAliasDataSource::CanModifyItemAssetAccessSpecifier(const FCo
 	return ContentBrowserAssetData::CanModifyAssetAccessSpecifier(AssetTools, this, InItem);
 }
 
+bool UContentBrowserAliasDataSource::GetItemAssetLiveApiAccess(const FContentBrowserItemData& InItem, EAssetLiveApiAccess& OutAssetLiveApiAccess)
+{
+	return ContentBrowserAssetData::GetAssetLiveApiAccess(AssetTools, this, InItem, OutAssetLiveApiAccess);
+}
+
 bool UContentBrowserAliasDataSource::Legacy_TryGetPackagePath(const FContentBrowserItemData& InItem, FName& OutPackagePath)
 {
 	return false;
