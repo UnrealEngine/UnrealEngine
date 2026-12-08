@@ -30,15 +30,15 @@ public:
     CDesugarerImpl(const SVstSnippet& Vst, TQueryHandle<FParsedSnippet> VstHandle, VerseInc::CAstNameList& NameList, TQueryHandle<VerseInc::CAstNameList> NameListHandle, VerseLegacy::CDiagnostics& Diagnostics, uint32_t EffectiveVerseVersion, uint32_t UploadedAtFNVersion)
         : _Vst(Vst), _VstHandle(VstHandle), _NameList(NameList), _NameListHandle(NameListHandle), _Diagnostics(Diagnostics), _EffectiveVerseVersion(EffectiveVerseVersion), _UploadedAtFNVersion(UploadedAtFNVersion)
     {
-        for (int32 Index = 0; Index < _Vst._Nodes.Num(); ++Index)
+        for (const SVstSnippet::SIdIndex& Entry : _Vst.NodesById)
         {
-            _IndexByNode.Insert(_Vst._Nodes[Index], static_cast<uint32_t>(Index));
+            _IdByNode.Insert(_Vst.Nodes[Entry.NodeIndex], Entry.Id);
         }
     }
 
     uLang::TSRef<VerseInc::CExprSnippet> DesugarSnippet()
     {
-        const Vst::Snippet& VstSnippet = *_Vst._Root;
+        const Vst::Snippet& VstSnippet = *_Vst.Root;
 
         if (VstSnippet._bScript)
         {
@@ -1883,9 +1883,9 @@ private:
             return SVstNodeRef();
         }
 
-        const uint32_t* Index = _IndexByNode.Find(VstNode);
-        ULANG_ASSERTF(Index != nullptr, "Expected a node of the snippet being desugared.");
-        return SVstNodeRef{_VstHandle, *Index};
+        const uint64_t* Id = _IdByNode.Find(VstNode);
+        ULANG_ASSERTF(Id != nullptr, "Expected a node of the snippet being desugared.");
+        return SVstNodeRef{_VstHandle, *Id};
     }
 
     SVstNodeRef RefTo(const Vst::Node& VstNode) const
@@ -2056,7 +2056,7 @@ private:
 
     const SVstSnippet& _Vst;
     const TQueryHandle<FParsedSnippet> _VstHandle;
-    uLang::TMap<const Vst::Node*, uint32_t> _IndexByNode;
+    uLang::TMap<const Vst::Node*, uint64_t> _IdByNode;
 
     VerseInc::CAstNameList& _NameList;
     const TQueryHandle<VerseInc::CAstNameList> _NameListHandle;

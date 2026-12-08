@@ -20,7 +20,8 @@
 // 1 - initial version
 // 2 - the nodes of the Ast have ids
 // 3 - a number literal has what the desugarer parses of it
-static constexpr uint32 GDesugarSnippetQueryVersion = 3;
+// 4 - the Ast names a Vst node by its id, not its index
+static constexpr uint32 GDesugarSnippetQueryVersion = 4;
 
 // 1 - initial version
 // 2 - takes the module's own layout handle

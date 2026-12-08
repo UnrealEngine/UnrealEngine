@@ -13,7 +13,8 @@
 // 1 - initial version
 // 2 - outputs FParsedSnippet: forwards the parse glitches, adds its own, and does not filter a snippet with errors
 // 3 - forwards to the parse output when the snippet has errors
-static constexpr uint32 GFilterSnippetQueryVersion = 3;
+// 4 - the Vst is saved with the ids of its nodes
+static constexpr uint32 GFilterSnippetQueryVersion = 4;
 
 static void RegisterFilterQueries(IQuerySession& Session)
 {
@@ -36,7 +37,7 @@ void FilterSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> Ou
 	}
 
 	// The parsed snippet belongs to its handle, so the output is a copy.
-	const VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet> Snippet = ParsedSnippet->Vst._Root->CloneNode().As<VerseLegacy::Verse::Vst::Snippet>();
+	const VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet> Snippet = ParsedSnippet->Vst.Root->CloneNode().As<VerseLegacy::Verse::Vst::Snippet>();
 
 	FParsedSnippet Filtered;
 	Filtered.Glitches = ParsedSnippet->Glitches;

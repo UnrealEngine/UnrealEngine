@@ -42,7 +42,8 @@ constexpr uint32 Magic = 0x54534156; // "VAST"
 // 1 - initial version
 // 2 - the named definitions follow the snippet node
 // 3 - a number literal has what the desugarer parses of it
-constexpr uint32 FormatVersion = 3;
+// 4 - a Vst node is named by its id, not its index
+constexpr uint32 FormatVersion = 4;
 
 // The format is little-endian, and the writer and reader copy the bytes of a value as they are
 static_assert(PLATFORM_LITTLE_ENDIAN);
@@ -50,7 +51,7 @@ static_assert(PLATFORM_LITTLE_ENDIAN);
 constexpr uint64 IdentitySize = sizeof(FIoHash::ByteArray);
 
 // NodeType, VstMappingType, the mapped Vst node and the attribute count
-constexpr uint64 MinNodeSize = 1 + 1 + (IdentitySize + 4) + 4;
+constexpr uint64 MinNodeSize = 1 + 1 + (IdentitySize + 8) + 4;
 
 constexpr uint8 MappingAst = 0;
 constexpr uint8 MappingAstNonReciprocal = 1;
@@ -115,8 +116,8 @@ public:
 
 	void WriteVstRef(const SVstNodeRef& Ref)
 	{
-		WriteIdentity(Ref._Snippet.Identity);
-		WriteU32(Ref._Index);
+		WriteIdentity(Ref.Snippet.Identity);
+		WriteU64(Ref.Id);
 	}
 
 	void WriteName(const SAstName& Name)
@@ -570,8 +571,8 @@ public:
 	SVstNodeRef ReadVstRef()
 	{
 		SVstNodeRef Ref;
-		Ref._Snippet.Identity = ReadIdentity();
-		Ref._Index = ReadU32();
+		Ref.Snippet.Identity = ReadIdentity();
+		Ref.Id = ReadU64();
 		return Ref;
 	}
 

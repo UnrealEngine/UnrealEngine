@@ -31,16 +31,18 @@ struct FParsedSnippet
 };
 NESS_REFLECT_STRUCT(, FParsedSnippet, void, Vst, Glitches);
 
-// A node of a parsed snippet. Null if _Snippet is null.
+// A node of a parsed snippet. Null if Snippet is null.
 struct SVstNodeRef
 {
-	TQueryHandle<FParsedSnippet> _Snippet;
-	uint32 _Index = 0;
+	TQueryHandle<FParsedSnippet> Snippet;
 
-	// Opens _Snippet. Null for a null ref.
+	// See SVstSnippet
+	uint64 Id = 0;
+
+	// Opens Snippet. Null for a null ref.
 	const VerseLegacy::Verse::Vst::Node* Get() const;
 };
-NESS_REFLECT_STRUCT(, SVstNodeRef, void, _Snippet, _Index);
+NESS_REFLECT_STRUCT(, SVstNodeRef, void, Snippet, Id);
 
 // Text, parsed as the snippet at Path. Text is raw bytes: a file's, as IQueryContext::ReadFile gives them, or any other.
 // An empty handle is text that could not be read, which is an error, as is UTF-16. A handle with no bytes is empty text.

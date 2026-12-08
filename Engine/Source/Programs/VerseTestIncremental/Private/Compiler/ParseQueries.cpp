@@ -17,7 +17,8 @@
 // 3 - outputs FParsedSnippet: the Vst with the glitches the parser reported
 // 4 - a file that cannot be read is a snippet with no children and an error, not an empty output
 // 5 - takes the text as a handle, which the caller reads
-static constexpr uint32 GParseSnippetQueryVersion = 5;
+// 6 - the Vst is saved with the ids of its nodes
+static constexpr uint32 GParseSnippetQueryVersion = 6;
 
 static void RegisterParseQueries(IQuerySession& Session)
 {
@@ -36,11 +37,13 @@ bool FParsedSnippet::HasErrors() const
 
 const VerseLegacy::Verse::Vst::Node* SVstNodeRef::Get() const
 {
-	if (_Snippet.IsNullOrEmpty())
+	if (Snippet.IsNullOrEmpty())
 	{
 		return nullptr;
 	}
-	return _Snippet.Get()->Vst._Nodes[static_cast<int32>(_Index)];
+	const VerseLegacy::Verse::Vst::Node* Node = Snippet.Get()->Vst.FindNode(Id);
+	checkf(Node != nullptr, TEXT("A Vst node ref names a node its snippet does not have."));
+	return Node;
 }
 
 // As CToolchain::FillInVst reports a snippet that has no text

@@ -4,8 +4,12 @@
 
 #include "QueryEngine/NessBlob.h"
 
+#include "Algo/BinarySearch.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "HAL/Platform.h"
 #include "HAL/UnrealMemory.h"
+#include "Hash/CityHash.h"
 #include "Misc/AssertionMacros.h"
 #include "NessBuild.h"
 #include "NessLoadMember.h"
@@ -17,7 +21,7 @@
 #include "uLang/Common/Text/UTF8StringView.h"
 
 // Blob layout, all integers little-endian:
-//   Magic, FormatVersion, then the snippet node.
+//   Magic, FormatVersion, the snippet node, then for each node, sorted by id: Id (64 bits), NodeIndex.
 // A node:
 //   Type, Tag, Whence, NumNewLinesBefore, NumNewLinesAfter,
 //   the fields of its type (see SaveTypeFields),
@@ -33,7 +37,8 @@ using uLang::CUTF8StringView;
 
 constexpr uint32 Magic = 0x54535656; // "VVST"
 // 1 - initial version
-constexpr uint32 FormatVersion = 1;
+// 2 - the node ids follow the snippet node
+constexpr uint32 FormatVersion = 2;
 
 // The format is little-endian, and the writer and reader copy the bytes of a value as they are
 static_assert(PLATFORM_LITTLE_ENDIAN);
@@ -535,22 +540,173 @@ private:
 	const uint8* End;
 	bool bFailed = false;
 };
-} // namespace VstSerializerPrivate
 
-SVstSnippet::SVstSnippet(const VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet>& Root)
-	: _Root(Root)
+// The identifier a definition's left side names, null if InNode is not a definition or names none
+const Identifier* GetDefinedIdentifier(const Node& InNode)
 {
-	// The order nodes are written in is the numbering, so the writer does it.
-	SaveVstSnippet(*Root, &_Nodes);
+	if (!InNode.IsA<Definition>() || InNode.GetChildren().Num() == 0)
+	{
+		return nullptr;
+	}
+
+	const Node* Element = &*InNode.GetChildren()[0];
+	for (;;)
+	{
+		if (Element->IsA<Identifier>())
+		{
+			return &Element->As<Identifier>();
+		}
+
+		// `Name:type`, `var Name`, `Name(Params)`
+		const int32 NumChildren = Element->GetChildren().Num();
+		const bool bHoldsName = Element->IsA<TypeSpec>() ? NumChildren == 2 : (Element->IsA<Mutation>() || Element->IsA<PrePostCall>()) && NumChildren > 0;
+		if (!bHoldsName)
+		{
+			return nullptr;
+		}
+		Element = &*Element->GetChildren()[0];
+	}
 }
 
-TArray64<uint8> SaveVstSnippet(const VerseLegacy::Verse::Vst::Snippet& Snippet, TArray<const VerseLegacy::Verse::Vst::Node*>* OutNodes)
+// Gives each node of a snippet its id, in the order FVstWriter::WriteNode writes them
+class FVstIdMaker
+{
+public:
+	explicit FVstIdMaker(SVstSnippet& InSnippet)
+		: Snippet(InSnippet)
+	{
+		const int32 NumNodes = Snippet.Nodes.Num();
+		Snippet.NodesById.Reserve(NumNodes);
+
+		// The snippet node is 0
+		UsedIds.Add(0);
+		AddNode(*Snippet.Root, 0);
+		check(Snippet.NodesById.Num() == NumNodes);
+
+		Snippet.NodesById.Sort([](const SVstSnippet::SIdIndex& A, const SVstSnippet::SIdIndex& B) { return A.Id < B.Id; });
+	}
+
+private:
+	// What a node is to its parent, which is hashed with the parent's id
+	enum class EChildKind : uint64
+	{
+		Child,
+		NamedDefinition,
+		Aux,
+		PrefixComment,
+		PostfixComment,
+		// The node lists in the fields of its type
+		FirstTypeList,
+		SecondTypeList,
+	};
+	struct SChildKey
+	{
+		EChildKind Kind = EChildKind::Child;
+
+		// How many children of the same kind, and for a named definition of the same name, come before it
+		uint64 NumBefore = 0;
+
+		// 0 unless it is a named definition
+		uint64 NameHash = 0;
+	};
+
+	uint64 MakeId(uint64 ParentId, const SChildKey& Key)
+	{
+		// Two nodes of a snippet do not share an id
+		uint64 Id = CityHash64WithSeed(reinterpret_cast<const char*>(&Key), sizeof(Key), ParentId);
+		while (UsedIds.Contains(Id))
+		{
+			Id = CityHash64WithSeed(reinterpret_cast<const char*>(&Key), sizeof(Key), Id + 1);
+		}
+		UsedIds.Add(Id);
+		return Id;
+	}
+
+	void AddNodes(const NodeArray& Nodes, uint64 ParentId, EChildKind Kind)
+	{
+		uint64 NumBefore = 0;
+		for (const TNodeRef<Node>& Child : Nodes)
+		{
+			AddNode(*Child, MakeId(ParentId, SChildKey{Kind, NumBefore++}));
+		}
+	}
+
+	void AddNode(const Node& InNode, uint64 Id)
+	{
+		const int32 NodeIndex = Snippet.NodesById.Num();
+		check(Snippet.Nodes[NodeIndex] == &InNode);
+		Snippet.NodesById.Add(SVstSnippet::SIdIndex{Id, NodeIndex});
+
+		if (InNode.IsA<Identifier>())
+		{
+			AddNodes(InNode.As<Identifier>()._QualifierPreComments, Id, EChildKind::FirstTypeList);
+			AddNodes(InNode.As<Identifier>()._QualifierPostComments, Id, EChildKind::SecondTypeList);
+		}
+		else if (InNode.IsA<TypeSpec>())
+		{
+			AddNodes(InNode.As<TypeSpec>()._TypeSpecComments, Id, EChildKind::FirstTypeList);
+		}
+
+		if (const TNodePtr<Clause>& Aux = InNode.GetAux(); Aux.IsValid())
+		{
+			AddNode(*Aux, MakeId(Id, SChildKey{EChildKind::Aux}));
+		}
+
+		AddNodes(InNode.GetPrefixComments(), Id, EChildKind::PrefixComment);
+		AddNodes(InNode.GetPostfixComments(), Id, EChildKind::PostfixComment);
+
+		uint64 NumChildren = 0;
+		TMap<uint64, uint64> NumByNameHash;
+		for (const TNodeRef<Node>& Child : InNode.GetChildren())
+		{
+			SChildKey Key;
+			if (const Identifier* Name = GetDefinedIdentifier(*Child))
+			{
+				const CUTF8String& Text = Name->GetSourceText();
+				const uint64 NameHash = CityHash64(Text.AsCString(), static_cast<SIZE_T>(Text.ByteLen()));
+				Key = SChildKey{EChildKind::NamedDefinition, NumByNameHash.FindOrAdd(NameHash)++, NameHash};
+			}
+			else
+			{
+				Key = SChildKey{EChildKind::Child, NumChildren++};
+			}
+			AddNode(*Child, MakeId(Id, Key));
+		}
+	}
+
+	SVstSnippet& Snippet;
+	TSet<uint64> UsedIds;
+};
+} // namespace VstSerializerPrivate
+
+SVstSnippet::SVstSnippet(const VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet>& InRoot)
+	: Root(InRoot)
+{
+	// The writer finds the nodes, so that they are in the order they are saved in.
+	VstSerializerPrivate::FVstWriter Writer;
+	Writer.WrittenNodes = &Nodes;
+	Writer.WriteNode(*InRoot);
+
+	VstSerializerPrivate::FVstIdMaker IdMaker(*this);
+}
+
+const VerseLegacy::Verse::Vst::Node* SVstSnippet::FindNode(uint64 Id) const
+{
+	const int32 Index = Algo::LowerBoundBy(NodesById, Id, [](const SIdIndex& Entry) { return Entry.Id; });
+	return NodesById.IsValidIndex(Index) && NodesById[Index].Id == Id ? Nodes[NodesById[Index].NodeIndex] : nullptr;
+}
+
+TArray64<uint8> SaveVstSnippet(const SVstSnippet& Snippet)
 {
 	VstSerializerPrivate::FVstWriter Writer;
-	Writer.WrittenNodes = OutNodes;
 	Writer.WriteU32(VstSerializerPrivate::Magic);
 	Writer.WriteU32(VstSerializerPrivate::FormatVersion);
-	Writer.WriteNode(Snippet);
+	Writer.WriteNode(*Snippet.Root);
+	for (const SVstSnippet::SIdIndex& Entry : Snippet.NodesById)
+	{
+		Writer.WriteU64(Entry.Id);
+		Writer.WriteU32(static_cast<uint32>(Entry.NodeIndex));
+	}
 	return MoveTemp(Writer.Bytes);
 }
 
@@ -565,14 +721,32 @@ SVstSnippet LoadVstSnippet(FMemoryView Blob)
 	}
 
 	const TNodePtr<Node> Root = Reader.ReadNode();
-	if (Reader.HasFailed() || !Root.IsValid() || !Reader.IsAtEnd() || !Root->IsA<Snippet>())
+	if (Reader.HasFailed() || !Root.IsValid() || !Root->IsA<Snippet>())
 	{
 		return SVstSnippet();
 	}
 
 	SVstSnippet Result;
-	Result._Root = Root.As<Snippet>();
-	Result._Nodes = MoveTemp(Reader.Nodes);
+	Result.Root = Root.As<Snippet>();
+	Result.Nodes = MoveTemp(Reader.Nodes);
+
+	const int32 NumNodes = Result.Nodes.Num();
+	Result.NodesById.Reserve(NumNodes);
+	for (int32 Index = 0; Index < NumNodes; ++Index)
+	{
+		const uint64 Id = Reader.ReadU64();
+		const uint32 NodeIndex = Reader.ReadU32();
+		const bool bInOrder = Index == 0 || Id > Result.NodesById.Last().Id;
+		if (Reader.HasFailed() || !bInOrder || NodeIndex >= static_cast<uint32>(NumNodes))
+		{
+			return SVstSnippet();
+		}
+		Result.NodesById.Add(SVstSnippet::SIdIndex{Id, static_cast<int32>(NodeIndex)});
+	}
+	if (!Reader.IsAtEnd())
+	{
+		return SVstSnippet();
+	}
 	return Result;
 }
 
@@ -591,7 +765,7 @@ struct FVstSnippetNessBinding : Ness::ICustomBinding
 
 	void Save(Ness::FMemberBuilder& Dst, const Type& Src, const Type* Default, const Ness::FSaveContext& Context) const
 	{
-		const TArray64<uint8> Blob = Src._Root.IsValid() ? SaveVstSnippet(*Src._Root) : TArray64<uint8>();
+		const TArray64<uint8> Blob = Src.Root.IsValid() ? SaveVstSnippet(Src) : TArray64<uint8>();
 		Dst.AddRange(MemberIds[0], Ness::BuildLeafRange(Context.Scratch, Ness::ESizeType::S32, Blob.GetData(), static_cast<uint64>(Blob.Num())));
 	}
 
@@ -601,6 +775,6 @@ struct FVstSnippetNessBinding : Ness::ICustomBinding
 		Dst = Bytes.Num() == 0 ? Type() : LoadVstSnippet(FMemoryView(Bytes.begin(), static_cast<uint64>(Bytes.Num())));
 	}
 
-	static bool Diff(const Type& A, const Type& B, const Ness::FBindContext&) { return A._Root != B._Root; }
+	static bool Diff(const Type& A, const Type& B, const Ness::FBindContext&) { return A.Root != B.Root; }
 };
 NESS_BLOB_BIND_CUSTOM_STRUCT(FVstSnippetNessBinding);
