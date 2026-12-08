@@ -293,8 +293,13 @@ inline int64 FResponse::GetInt64Checked(const char* Key, int64 Default) const
 	return GetValue(
 		Key,
 		Default,
-		[this] (const FCborContext& Context, int64)
+		[this, Default] (const FCborContext& Context, int64)
 		{
+			if (Context.MajorType() != ECborCode::Int && Context.MajorType() != ECborCode::Uint)
+			{
+				return Default;
+			}
+
 			return Context.AsInt();
 		}
 	);
@@ -306,8 +311,13 @@ inline uint64 FResponse::GetUint64Checked(const char* Key, uint64 Default) const
 	return GetValue(
 		Key,
 		Default,
-		[this](const FCborContext& Context, uint64)
+		[this, Default](const FCborContext& Context, uint64)
 		{
+			if (Context.MajorType() != ECborCode::Uint)
+			{
+				return Default;
+			}
+
 			return Context.AsUInt();
 		}
 	);
@@ -319,8 +329,13 @@ inline int32 FResponse::GetInt32Checked(const char* Key, int32 Default) const
 	return GetValue(
 		Key,
 		Default,
-		[this](const FCborContext& Context, int32)
+		[this, Default](const FCborContext& Context, int32)
 		{
+			if (Context.MajorType() != ECborCode::Int && Context.MajorType() != ECborCode::Uint)
+			{
+				return Default;
+			}
+
 			int64 Value = Context.AsInt();
 			check(Value >= INT_MIN && Value <= INT_MAX);
 			return static_cast<int32>(Value);
@@ -334,8 +349,13 @@ inline uint32 FResponse::GetUint32Checked(const char* Key, uint32 Default) const
 	return GetValue(
 		Key,
 		Default,
-		[this](const FCborContext& Context, uint32)
+		[this, Default](const FCborContext& Context, uint32)
 		{
+			if (Context.MajorType() != ECborCode::Uint)
+			{
+				return Default;
+			}
+
 			uint64 Value = Context.AsUInt();
 			check(Value <= UINT_MAX);
 			return static_cast<uint32>(Value);
