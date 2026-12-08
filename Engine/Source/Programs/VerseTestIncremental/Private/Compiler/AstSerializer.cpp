@@ -24,7 +24,7 @@
 #include "Compiler/Legacy/Syntax/VstNode.h"
 
 // Blob layout, all integers little-endian:
-//   Magic, FormatVersion, the snippet node, then the definitions that have a name:
+//   Magic, FormatVersion, the root node, then the definitions under it that have a name:
 //   a count, then for each its position among the nodes as written and a hash of its name.
 // A node:
 //   NodeType, VstMappingType, the mapped Vst node,
@@ -43,7 +43,8 @@ constexpr uint32 Magic = 0x54534156; // "VAST"
 // 2 - the named definitions follow the snippet node
 // 3 - a number literal has what the desugarer parses of it
 // 4 - a Vst node is named by its id, not its index
-constexpr uint32 FormatVersion = 4;
+// 5 - the root is a top-level member of a snippet, not the snippet
+constexpr uint32 FormatVersion = 5;
 
 // The format is little-endian, and the writer and reader copy the bytes of a value as they are
 static_assert(PLATFORM_LITTLE_ENDIAN);
@@ -59,7 +60,7 @@ constexpr uint8 MappingIr = 2;
 
 using EClauseForm = VerseLegacy::Verse::Vst::Clause::EForm;
 
-// The nodes of a snippet in the order they are written
+// The nodes of a tree in the order they are written
 struct SNodeOrder
 {
 	::TArray<const CExpressionBase*> Nodes;
@@ -116,14 +117,14 @@ public:
 
 	void WriteVstRef(const SVstNodeRef& Ref)
 	{
-		WriteIdentity(Ref.Snippet.Identity);
+		WriteIdentity(Ref.Member.Identity);
 		WriteU64(Ref.Id);
 	}
 
 	void WriteName(const SAstName& Name)
 	{
-		WriteIdentity(Name._List.Identity);
-		WriteU32(Name._Index);
+		WriteIdentity(Name.List.Identity);
+		WriteU32(Name.Index);
 	}
 
 	void WriteOptionalNode(const TSPtr<CExpressionBase>& Node)
@@ -210,16 +211,6 @@ private:
 	{
 		switch (Node.GetNodeType())
 		{
-			case EAstNodeType::Context_Snippet:
-			{
-				const CExprSnippet& Typed = static_cast<const CExprSnippet&>(Node);
-				checkf(Typed._SemanticSnippet == nullptr, TEXT("An analyzed node cannot be saved."));
-				WriteString(Typed._Path);
-				WriteBool(Typed._bScript);
-				WriteNodes(Typed.Members());
-				break;
-			}
-
 			case EAstNodeType::Error_:
 			{
 				const CExprError& Typed = static_cast<const CExprError&>(Node);
@@ -571,7 +562,7 @@ public:
 	SVstNodeRef ReadVstRef()
 	{
 		SVstNodeRef Ref;
-		Ref.Snippet.Identity = ReadIdentity();
+		Ref.Member.Identity = ReadIdentity();
 		Ref.Id = ReadU64();
 		return Ref;
 	}
@@ -579,8 +570,8 @@ public:
 	SAstName ReadName()
 	{
 		SAstName Name;
-		Name._List.Identity = ReadIdentity();
-		Name._Index = ReadU32();
+		Name.List.Identity = ReadIdentity();
+		Name.Index = ReadU32();
 		return Name;
 	}
 
@@ -673,7 +664,7 @@ public:
 	}
 
 	// The definitions read that have a name. Empty once reading has failed.
-	::TArray<SAstSnippet::SDefinitionName> ReadDefinitionNames()
+	::TArray<SAstTree::SDefinitionName> ReadDefinitionNames()
 	{
 		const uint32 NumNames = ReadU32();
 		if (!CanRead(static_cast<uint64>(NumNames) * (4 + 8)))
@@ -681,10 +672,10 @@ public:
 			return {};
 		}
 
-		::TArray<SAstSnippet::SDefinitionName> Names;
+		::TArray<SAstTree::SDefinitionName> Names;
 		Names.Reserve(static_cast<int32>(NumNames));
 
-		// The snippet node is not a definition, and they are saved in the order of their nodes
+		// The root is not among them, and they are saved in the order of their nodes
 		uint32 LastIndex = 0;
 		for (uint32 Name = 0; Name < NumNames; ++Name)
 		{
@@ -696,7 +687,7 @@ public:
 				bFailed = true;
 				return {};
 			}
-			Names.Add(SAstSnippet::SDefinitionName{static_cast<int32>(Index), Hash});
+			Names.Add(SAstTree::SDefinitionName{static_cast<int32>(Index), Hash});
 			LastIndex = Index;
 		}
 		return Names;
@@ -746,16 +737,6 @@ private:
 	{
 		switch (static_cast<EAstNodeType>(TypeValue))
 		{
-			case EAstNodeType::Context_Snippet:
-			{
-				const CUTF8StringView Path = ReadString();
-				const bool bScript = ReadBool();
-				TSRef<CExprSnippet> Typed = TSRef<CExprSnippet>::New(Path);
-				Typed->_bScript = bScript;
-				ReadNodes([&Typed](TSRef<CExpressionBase>&& Member) { Typed->AppendMember(Move(Member)); });
-				return TSPtr<CExpressionBase>(Move(Typed));
-			}
-
 			case EAstNodeType::Error_:
 			{
 				const bool bCanFail = ReadBool();
@@ -1114,10 +1095,10 @@ const CExprIdentifierUnresolved* GetDefinedIdentifier(const CExprDefinition& Def
 	return Element != nullptr && Element->GetNodeType() == EAstNodeType::Identifier_Unresolved ? static_cast<const CExprIdentifierUnresolved*>(Element) : nullptr;
 }
 
-// The definitions among the nodes that have a name
-::TArray<SAstSnippet::SDefinitionName> FindDefinitionNames(const SNodeOrder& Order, const CAstNameList& Names)
+// The definitions under the root that have a name. The root's id is 0 whatever it is.
+::TArray<SAstTree::SDefinitionName> FindDefinitionNames(const SNodeOrder& Order, const CAstNameList& Names)
 {
-	::TArray<SAstSnippet::SDefinitionName> DefinitionNames;
+	::TArray<SAstTree::SDefinitionName> DefinitionNames;
 	for (int32 NodeIndex = 1; NodeIndex < Order.Nodes.Num(); ++NodeIndex)
 	{
 		const CExpressionBase& Node = *Order.Nodes[NodeIndex];
@@ -1128,16 +1109,16 @@ const CExprIdentifierUnresolved* GetDefinedIdentifier(const CExprDefinition& Def
 		if (const CExprIdentifierUnresolved* Identifier = GetDefinedIdentifier(static_cast<const CExprDefinition&>(Node)))
 		{
 			// 0 is a node with no name
-			const CUTF8StringView Name = Names.GetText(Identifier->_Symbol._Index);
+			const CUTF8StringView Name = Names.GetText(Identifier->_Symbol.Index);
 			const uint64 NameHash = CityHash64(reinterpret_cast<const char*>(Name.Data()), static_cast<SIZE_T>(Name.ByteLen()));
-			DefinitionNames.Add(SAstSnippet::SDefinitionName{NodeIndex, NameHash != 0 ? NameHash : 1});
+			DefinitionNames.Add(SAstTree::SDefinitionName{NodeIndex, NameHash != 0 ? NameHash : 1});
 		}
 	}
 	return DefinitionNames;
 }
 
-// Gives the snippet its nodes and their ids
-void SetNodes(SAstSnippet& Snippet, SNodeOrder&& Order, ::TArray<SAstSnippet::SDefinitionName>&& DefinitionNames)
+// Gives the tree its nodes and their ids
+void SetNodes(SAstTree& Tree, SNodeOrder&& Order, ::TArray<SAstTree::SDefinitionName>&& DefinitionNames)
 {
 	// What a node is to its parent, which is hashed with the parent's id
 	enum class EChildKind : uint64
@@ -1169,20 +1150,20 @@ void SetNodes(SAstSnippet& Snippet, SNodeOrder&& Order, ::TArray<SAstSnippet::SD
 	::TArray<SParent> Parents;
 
 	const int32 NumNodes = Order.Nodes.Num();
-	Snippet._Ids.SetNum(NumNodes);
-	Snippet._NodesById.Reserve(NumNodes);
+	Tree.Ids.SetNum(NumNodes);
+	Tree.NodesById.Reserve(NumNodes);
 
 	::TSet<uint64> UsedIds;
 	int32 NextDefinitionName = 0;
 	for (int32 NodeIndex = 0; NodeIndex < NumNodes; ++NodeIndex)
 	{
 		uint64 NameHash = 0;
-		if (NextDefinitionName < DefinitionNames.Num() && DefinitionNames[NextDefinitionName]._NodeIndex == NodeIndex)
+		if (NextDefinitionName < DefinitionNames.Num() && DefinitionNames[NextDefinitionName].NodeIndex == NodeIndex)
 		{
-			NameHash = DefinitionNames[NextDefinitionName++]._NameHash;
+			NameHash = DefinitionNames[NextDefinitionName++].NameHash;
 		}
 
-		// The snippet node is 0
+		// The root is 0
 		uint64 Id = 0;
 		if (NodeIndex > 0)
 		{
@@ -1206,7 +1187,7 @@ void SetNodes(SAstSnippet& Snippet, SNodeOrder&& Order, ::TArray<SAstSnippet::SD
 				Key = SChildKey{EChildKind::Child, Parent.NumChildren++};
 			}
 
-			// Two nodes of a snippet do not share an id
+			// Two nodes of a tree do not share an id
 			Id = CityHash64WithSeed(reinterpret_cast<const char*>(&Key), sizeof(Key), Parent.Id);
 			while (Id == 0 || UsedIds.Contains(Id))
 			{
@@ -1215,93 +1196,93 @@ void SetNodes(SAstSnippet& Snippet, SNodeOrder&& Order, ::TArray<SAstSnippet::SD
 		}
 		UsedIds.Add(Id);
 
-		Snippet._Ids[NodeIndex] = SAstNodeId{Id};
-		Snippet._NodesById.Add(SAstSnippet::SIdIndex{Id, NodeIndex});
+		Tree.Ids[NodeIndex] = SAstNodeId{Id};
+		Tree.NodesById.Add(SAstTree::SIdIndex{Id, NodeIndex});
 		Parents.Add(SParent{Id, Order.Ends[NodeIndex]});
 	}
 
-	Snippet._NodesById.Sort([](const SAstSnippet::SIdIndex& A, const SAstSnippet::SIdIndex& B) { return A._Hash < B._Hash; });
-	Snippet._Nodes = MoveTemp(Order.Nodes);
-	Snippet._DefinitionNames = MoveTemp(DefinitionNames);
+	Tree.NodesById.Sort([](const SAstTree::SIdIndex& A, const SAstTree::SIdIndex& B) { return A.Hash < B.Hash; });
+	Tree.Nodes = MoveTemp(Order.Nodes);
+	Tree.DefinitionNames = MoveTemp(DefinitionNames);
 }
 } // namespace AstSerializerPrivate
 
-SAstSnippet::SAstSnippet(const uLang::TSRef<CExprSnippet>& Root, const CAstNameList& Names)
-	: _Root(Root)
+SAstTree::SAstTree(const uLang::TSRef<CExpressionBase>& InRoot, const CAstNameList& Names)
+	: Root(InRoot)
 {
 	// The writer finds the nodes, so that they are in the order they are saved in.
 	AstSerializerPrivate::SNodeOrder Order;
 	AstSerializerPrivate::CAstWriter Writer;
 	Writer.Order = &Order;
-	Writer.WriteNode(*Root);
+	Writer.WriteNode(*InRoot);
 
-	::TArray<SDefinitionName> DefinitionNames = AstSerializerPrivate::FindDefinitionNames(Order, Names);
-	AstSerializerPrivate::SetNodes(*this, MoveTemp(Order), MoveTemp(DefinitionNames));
+	::TArray<SDefinitionName> FoundNames = AstSerializerPrivate::FindDefinitionNames(Order, Names);
+	AstSerializerPrivate::SetNodes(*this, MoveTemp(Order), MoveTemp(FoundNames));
 }
 
-const CExpressionBase* SAstSnippet::FindNode(const SAstNodeId& Id) const
+const CExpressionBase* SAstTree::FindNode(const SAstNodeId& Id) const
 {
 	const int32 NodeIndex = FindNodeIndex(Id);
-	return NodeIndex != INDEX_NONE ? _Nodes[NodeIndex] : nullptr;
+	return NodeIndex != INDEX_NONE ? Nodes[NodeIndex] : nullptr;
 }
 
-int32 SAstSnippet::FindNodeIndex(const SAstNodeId& Id) const
+int32 SAstTree::FindNodeIndex(const SAstNodeId& Id) const
 {
-	const int32 Index = ::Algo::LowerBoundBy(_NodesById, Id._Hash, [](const SIdIndex& Entry) { return Entry._Hash; });
-	return _NodesById.IsValidIndex(Index) && _NodesById[Index]._Hash == Id._Hash ? _NodesById[Index]._NodeIndex : INDEX_NONE;
+	const int32 Index = ::Algo::LowerBoundBy(NodesById, Id.Hash, [](const SIdIndex& Entry) { return Entry.Hash; });
+	return NodesById.IsValidIndex(Index) && NodesById[Index].Hash == Id.Hash ? NodesById[Index].NodeIndex : INDEX_NONE;
 }
 
-::TArray64<uint8> SaveAstSnippet(const SAstSnippet& Snippet)
+::TArray64<uint8> SaveAstTree(const SAstTree& Tree)
 {
 	AstSerializerPrivate::CAstWriter Writer;
 	Writer.WriteU32(AstSerializerPrivate::Magic);
 	Writer.WriteU32(AstSerializerPrivate::FormatVersion);
-	Writer.WriteNode(*Snippet._Root);
+	Writer.WriteNode(*Tree.Root);
 
-	Writer.WriteU32(static_cast<uint32>(Snippet._DefinitionNames.Num()));
-	for (const SAstSnippet::SDefinitionName& Name : Snippet._DefinitionNames)
+	Writer.WriteU32(static_cast<uint32>(Tree.DefinitionNames.Num()));
+	for (const SAstTree::SDefinitionName& Name : Tree.DefinitionNames)
 	{
-		Writer.WriteU32(static_cast<uint32>(Name._NodeIndex));
-		Writer.WriteU64(Name._NameHash);
+		Writer.WriteU32(static_cast<uint32>(Name.NodeIndex));
+		Writer.WriteU64(Name.NameHash);
 	}
 	return MoveTemp(Writer.Bytes);
 }
 
-SAstSnippet LoadAstSnippet(FMemoryView Blob)
+SAstTree LoadAstTree(FMemoryView Blob)
 {
 	AstSerializerPrivate::CAstReader Reader(Blob);
 	if (Reader.ReadU32() != AstSerializerPrivate::Magic || Reader.ReadU32() != AstSerializerPrivate::FormatVersion)
 	{
-		return SAstSnippet();
+		return SAstTree();
 	}
 
 	const TSPtr<CExpressionBase> Root = Reader.ReadNode();
-	if (Reader.HasFailed() || !Root.IsValid() || Root->GetNodeType() != EAstNodeType::Context_Snippet)
+	if (Reader.HasFailed() || !Root.IsValid())
 	{
-		return SAstSnippet();
+		return SAstTree();
 	}
 
-	::TArray<SAstSnippet::SDefinitionName> DefinitionNames = Reader.ReadDefinitionNames();
+	::TArray<SAstTree::SDefinitionName> DefinitionNames = Reader.ReadDefinitionNames();
 	if (Reader.HasFailed() || !Reader.IsAtEnd())
 	{
-		return SAstSnippet();
+		return SAstTree();
 	}
 
-	SAstSnippet Result;
-	Result._Root = Root.As<CExprSnippet>();
+	SAstTree Result;
+	Result.Root = Root;
 	AstSerializerPrivate::SetNodes(Result, MoveTemp(Reader.Order), MoveTemp(DefinitionNames));
 	return Result;
 }
 } // namespace VerseInc
 
-// SAstSnippet: one member, a range of the bytes SaveAstSnippet writes. No bytes if there is no root.
-struct FAstSnippetNessBinding : Ness::ICustomBinding
+// SAstTree: one member, a range of the bytes SaveAstTree writes. No bytes if there is no root.
+struct FAstTreeNessBinding : Ness::ICustomBinding
 {
-	using Type = VerseInc::SAstSnippet;
+	using Type = VerseInc::SAstTree;
 	const Ness::FMemberId MemberIds[1];
 
 	template <class Ids>
-	FAstSnippetNessBinding(Ness::TCustomSpecifier<Ids, 1>& Spec)
+	FAstTreeNessBinding(Ness::TCustomSpecifier<Ids, 1>& Spec)
 		: MemberIds{Ids::IndexMember("Bytes")}
 	{
 		Spec.Members[0] = Ness::FMemberSpec(Ness::ESizeType::S32, Ness::FMemberSpec(Ness::SpecU8));
@@ -1309,16 +1290,16 @@ struct FAstSnippetNessBinding : Ness::ICustomBinding
 
 	void Save(Ness::FMemberBuilder& Dst, const Type& Src, const Type* Default, const Ness::FSaveContext& Context) const
 	{
-		const TArray64<uint8> Blob = Src._Root.IsValid() ? VerseInc::SaveAstSnippet(Src) : TArray64<uint8>();
+		const TArray64<uint8> Blob = Src.Root.IsValid() ? VerseInc::SaveAstTree(Src) : TArray64<uint8>();
 		Dst.AddRange(MemberIds[0], Ness::BuildLeafRange(Context.Scratch, Ness::ESizeType::S32, Blob.GetData(), static_cast<uint64>(Blob.Num())));
 	}
 
 	void Load(Type& Dst, Ness::FStructLoadView Src, Ness::ECustomLoadMethod Method) const
 	{
 		const auto Bytes = Ness::FMemberLoader(Src).GrabRange().AsLeaves().As<uint8>();
-		Dst = Bytes.Num() == 0 ? Type() : VerseInc::LoadAstSnippet(FMemoryView(Bytes.begin(), static_cast<uint64>(Bytes.Num())));
+		Dst = Bytes.Num() == 0 ? Type() : VerseInc::LoadAstTree(FMemoryView(Bytes.begin(), static_cast<uint64>(Bytes.Num())));
 	}
 
-	static bool Diff(const Type& A, const Type& B, const Ness::FBindContext&) { return A._Root != B._Root; }
+	static bool Diff(const Type& A, const Type& B, const Ness::FBindContext&) { return A.Root != B.Root; }
 };
-NESS_BLOB_BIND_CUSTOM_STRUCT(FAstSnippetNessBinding);
+NESS_BLOB_BIND_CUSTOM_STRUCT(FAstTreeNessBinding);

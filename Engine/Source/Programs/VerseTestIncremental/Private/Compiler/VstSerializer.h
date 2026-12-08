@@ -24,6 +24,9 @@ struct SVstSnippet
 	// Null if no node has the id
 	const VerseLegacy::Verse::Vst::Node* FindNode(uint64 Id) const;
 
+	// The id of InNode, a node of the snippet. Searches the nodes.
+	uint64 GetId(const VerseLegacy::Verse::Vst::Node& InNode) const;
+
 	VerseLegacy::Verse::Vst::TNodePtr<VerseLegacy::Verse::Vst::Snippet> Root;
 
 	// The nodes under Root by index. Not saved: a node's index is its position in the saved bytes.

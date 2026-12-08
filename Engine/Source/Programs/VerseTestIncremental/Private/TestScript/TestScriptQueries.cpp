@@ -26,16 +26,19 @@
 #include <cstdlib>
 
 // 1 - initial version
-static constexpr uint32 GTestAssertTextQueryVersion = 1;
+// 2 - takes the clause as a node ref
+static constexpr uint32 GTestAssertTextQueryVersion = 2;
 
 // 1 - initial version
 // 2 - the Vst of the body is saved with the ids of its nodes
-static constexpr uint32 GTestSemanticAssertQueryVersion = 2;
+// 3 - takes the macro as a node ref, and the body has a handle per top-level node
+static constexpr uint32 GTestSemanticAssertQueryVersion = 3;
 
 // 1 - initial version
 // 2 - filters the script for the Verse VM
 // 3 - given an environment, runs each assert_semantic_error whose body has no package macro
-static constexpr uint32 GTestScriptQueryVersion = 3;
+// 4 - reads the script a top-level node at a time
+static constexpr uint32 GTestScriptQueryVersion = 4;
 
 static void RegisterTestScriptQueries(IQuerySession& Session)
 {
@@ -62,12 +65,11 @@ static bool HoldsOnlyStrings(const VerseLegacy::Verse::Vst::Clause& Clause)
 	return true;
 }
 
-void TestAssertTextQuery(IQueryContext& Context, FOutputHandleUntyped OutHandle, TQueryHandle<FParsedSnippet> Script, uint32 ClauseIndex)
+void TestAssertTextQuery(IQueryContext& Context, FOutputHandleUntyped OutHandle, SVstNodeRef ClauseRef)
 {
 	using namespace VerseLegacy::Verse::Vst;
 
-	const FParsedSnippet* Parsed = Script.Get();
-	const Node* ClauseNode = Parsed->Vst.Nodes.IsValidIndex(static_cast<int32>(ClauseIndex)) ? Parsed->Vst.Nodes[static_cast<int32>(ClauseIndex)] : nullptr;
+	const Node* ClauseNode = ClauseRef.Get();
 	if (ClauseNode == nullptr || !ClauseNode->IsA<Clause>() || !HoldsOnlyStrings(ClauseNode->As<Clause>()))
 	{
 		OutHandle.FinalizeEmpty();
@@ -135,12 +137,10 @@ static bool ReadExpectedCodes(const VerseLegacy::Verse::Vst::Clause& CodesClause
 }
 
 // What parsing the strings of TextClause reports. The text is a snippet of its own, parsed as the Legacy runner does: without a package.
-static TArray<FGlitchRecord> ParseAssertText(IQueryContext& Context, const TQueryHandle<FParsedSnippet>& Script, const VerseLegacy::Verse::Vst::Clause& TextClause, const uLang::CUTF8String& Path)
+// TextClause is a node of Member.
+static TArray<FGlitchRecord> ParseAssertText(IQueryContext& Context, const TQueryHandle<FParsedMember>& Member, const VerseLegacy::Verse::Vst::Clause& TextClause, const uLang::CUTF8String& Path)
 {
-	const int32 ClauseIndex = Script.Get()->Vst.Nodes.IndexOfByKey(static_cast<const VerseLegacy::Verse::Vst::Node*>(&TextClause));
-	check(ClauseIndex != INDEX_NONE);
-
-	const TQueryHandleUntyped Text = Context.Execute(TestAssertTextQuery, Script, static_cast<uint32>(ClauseIndex));
+	const TQueryHandleUntyped Text = Context.Execute(TestAssertTextQuery, SVstNodeRef{Member, Member.Get()->Vst.GetId(TextClause)});
 	const FParseSettings Settings{VerseLegacy::Verse::Version::Default, VerseLegacy::VerseFN::UploadedAtFNVersion::Latest};
 	return Context.Execute(ParseSnippetQuery, Text, Path, Settings).Get()->Glitches;
 }
@@ -152,7 +152,7 @@ static bool IsBuiltInPackage(const uLang::CUTF8String& Name)
 }
 
 // As AnalyzeAssertValidOrInvalid of the Legacy runner, which analyzes a project it makes of the body
-void TestSemanticAssertQuery(IQueryContext& Context, TOutputHandle<FSnippetGlitches> OutHandle, TQueryHandle<FParsedSnippet> Script, uint32 MacroIndex, TQueryHandle<FDesugaredProject> Environment, bool bDependsOnLibrary)
+void TestSemanticAssertQuery(IQueryContext& Context, TOutputHandle<FSnippetGlitches> OutHandle, SVstNodeRef MacroRef, TQueryHandle<FDesugaredProject> Environment, bool bDependsOnLibrary)
 {
 	using namespace VerseLegacy::Verse::Vst;
 
@@ -160,16 +160,12 @@ void TestSemanticAssertQuery(IQueryContext& Context, TOutputHandle<FSnippetGlitc
 	const FParseSettings ParseSettings{VerseLegacy::Verse::Version::LatestUnstable, VerseLegacy::VerseFN::UploadedAtFNVersion::Latest};
 
 	// The body as a snippet at the script's path. A copy, as the script belongs to its handle.
-	const FParsedSnippet* Parsed = Script.Get();
-	const Macro& MacroNode = Parsed->Vst.Nodes[static_cast<int32>(MacroIndex)]->As<Macro>();
-	const TNodeRef<Snippet> BodySnippet = TNodeRef<Snippet>::New(Parsed->Vst.Root->_Path);
-	BodySnippet->SetWhence(MacroNode.Whence());
+	const Macro& MacroNode = MacroRef.Get()->As<Macro>();
+	const TNodeRef<Snippet> BodySnippet = TNodeRef<Snippet>::New(MacroRef.Member.Get()->Vst.Root->_Path);
 	Node::TransferChildren(MacroNode.GetClause(1)->CloneNode(), BodySnippet);
 
-	FParsedSnippet Body;
-	Body.Vst = SVstSnippet(BodySnippet);
 	const TOutputHandle<FParsedSnippet> BodyHandle = Context.CreateHandle<FParsedSnippet>();
-	BodyHandle.Finalize(MoveTemp(Body));
+	BodyHandle.Finalize(SplitSnippet(Context, BodySnippet));
 	const TQueryHandle<FDesugaredSnippet> Desugared = Context.Execute(DesugarSnippetQuery, TQueryHandle<FParsedSnippet>(BodyHandle), ParseSettings);
 
 	FDesugaredModule Module;
@@ -380,8 +376,15 @@ void TestScriptQuery(IQueryContext& Context, TOutputHandle<FTestScriptResult> Ou
 	}
 	const uLang::CUTF8StringView Source(static_cast<const char*>(Bytes.GetData()), static_cast<size_t>(Bytes.GetSize()));
 
-	for (const TNodeRef<Node>& TopLevelNode : Parsed->Vst.Root->GetChildren())
+	for (const FParsedSnippetMember& Member : Parsed->Members)
 	{
+		if (Member.bComment)
+		{
+			continue;
+		}
+
+		const SVstSnippet& MemberVst = Member.Member.Get()->Vst;
+		const TNodeRef<Node>& TopLevelNode = MemberVst.Root->GetChildren()[0];
 		if (!TopLevelNode->IsA<Macro>())
 		{
 			continue;
@@ -400,7 +403,7 @@ void TestScriptQuery(IQueryContext& Context, TOutputHandle<FTestScriptResult> Ou
 			if (MacroNode.GetChildCount() == 2 && MacroNode.GetClause(0)->GetChildCount() != 0 && HoldsOnlyStrings(*MacroNode.GetClause(0)))
 			{
 				FTestAssertResult& Assert = AddAssert(Result, MacroName, MacroNode);
-				Assert.Glitches = ParseAssertText(Context, Script, *MacroNode.GetClause(0), Path);
+				Assert.Glitches = ParseAssertText(Context, Member.Member, *MacroNode.GetClause(0), Path);
 				Assert.bPassed = Assert.Glitches.IsEmpty();
 			}
 		}
@@ -415,7 +418,7 @@ void TestScriptQuery(IQueryContext& Context, TOutputHandle<FTestScriptResult> Ou
 				&& HoldsOnlyStrings(*MacroNode.GetClause(1)))
 			{
 				FTestAssertResult& Assert = AddAssert(Result, MacroName, MacroNode);
-				Assert.Glitches = ParseAssertText(Context, Script, *MacroNode.GetClause(1), Path);
+				Assert.Glitches = ParseAssertText(Context, Member.Member, *MacroNode.GetClause(1), Path);
 
 				TArray<uint16> Codes;
 				for (const FGlitchRecord& Glitch : Assert.Glitches)
@@ -471,11 +474,10 @@ void TestScriptQuery(IQueryContext& Context, TOutputHandle<FTestScriptResult> Ou
 				&& ReadExpectedCodes(*MacroNode.GetClause(0), Expected)
 				&& !HasPackageMacro(*MacroNode.GetClause(1)))
 			{
-				const int32 MacroIndex = Parsed->Vst.Nodes.IndexOfByKey(static_cast<const Node*>(&MacroNode));
-				check(MacroIndex != INDEX_NONE);
+				const SVstNodeRef MacroRef{Member.Member, MemberVst.GetId(MacroNode)};
 
 				FTestAssertResult& Assert = AddAssert(Result, MacroName, MacroNode);
-				Assert.Glitches = Context.Execute(TestSemanticAssertQuery, Script, static_cast<uint32>(MacroIndex), TQueryHandle<FDesugaredProject>(Environment), DependsOnLibrary(*MacroIdentifier)).Get()->Glitches;
+				Assert.Glitches = Context.Execute(TestSemanticAssertQuery, MacroRef, TQueryHandle<FDesugaredProject>(Environment), DependsOnLibrary(*MacroIdentifier)).Get()->Glitches;
 
 				// In no order: the queries do not report in the order of the Legacy analyzer
 				TArray<uint16> Codes;

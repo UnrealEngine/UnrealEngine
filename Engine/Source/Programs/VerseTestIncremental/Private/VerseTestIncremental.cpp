@@ -931,8 +931,8 @@ private:
 	// Each line starts with the content hash of what it shows, to see what an edit changes.
 	void PrintSnippetDeclarations(const TQueryHandle<FDesugaredProject>& ProjectHandle, const TQueryHandle<FDesugaredSnippet>& SnippetHandle, const TQueryHandle<FModuleParts>& ModuleHandle)
 	{
-		const VerseInc::CExprSnippet* Root = SnippetHandle.Get()->Ast._Root.Get();
-		if (Root == nullptr)
+		const uLang::CUTF8String SnippetPath = SnippetHandle.Get()->Path;
+		if (!SnippetHandle.Get()->bDesugared)
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "  A snippet with errors, which has no Ast");
 			PrintSnippetGlitches(SnippetHandle, ModuleHandle);
@@ -940,7 +940,7 @@ private:
 		}
 
 		const TQueryHandle<FSnippetDeclarations> DeclarationsHandle = QuerySession.RequestQuery(&SnippetDeclarationsQuery, SnippetHandle, TLazyQueryHandle<FModuleParts>(ModuleHandle));
-		UE_LOGF(LogVerseTestIncremental, Display, "  %ls  %s", *LexToString(DeclarationsHandle.GetContentHash()).Left(8), Root->_Path.AsCString());
+		UE_LOGF(LogVerseTestIncremental, Display, "  %ls  %s", *LexToString(DeclarationsHandle.GetContentHash()).Left(8), SnippetPath.AsCString());
 
 		for (const TQueryHandle<FDeclaration>& DeclarationHandle : DeclarationsHandle.Get()->Declarations)
 		{
@@ -964,7 +964,7 @@ private:
 
 				// The facts `semacompare` has the Legacy compiler's side of
 				FSemaFact Place;
-				Place.Path = Root->_Path;
+				Place.Path = SnippetPath;
 				Place.Row = Row;
 				Place.Column = Column;
 				AddSemaFact(Place, uLang::CUTF8String("%s%s%s  %s", Declaration.bVar ? "var " : "", Declaration.bLive ? "live " : "", ToString(Declaration.Kind), Declaration.Name.AsCString()));
@@ -1008,7 +1008,7 @@ private:
 		int32 NumAsts = 0;
 		for (const TQueryHandle<FDesugaredSnippet>& SnippetHandle : Module->Snippets)
 		{
-			NumAsts += SnippetHandle.Get()->Names.IsNullOrEmpty() ? 0 : 1;
+			NumAsts += SnippetHandle.Get()->bDesugared ? 1 : 0;
 		}
 
 		TAnsiStringBuilder<256> Line;

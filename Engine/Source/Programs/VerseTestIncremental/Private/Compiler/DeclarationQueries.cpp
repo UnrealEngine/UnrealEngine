@@ -19,7 +19,8 @@ static constexpr uint32 GDeclarationQueryVersion = 3;
 
 // 1 - initial version
 // 2 - takes the module the snippet is in
-static constexpr uint32 GSnippetDeclarationsQueryVersion = 2;
+// 3 - a declaration's node is in the handle of its top-level member
+static constexpr uint32 GSnippetDeclarationsQueryVersion = 3;
 
 // 1 - initial version
 // 2 - lists the built-in definitions
@@ -335,20 +336,10 @@ void SnippetDeclarationsQuery(IQueryContext& Context, TOutputHandle<FSnippetDecl
 {
 	FSnippetDeclarations Result;
 
-	// Null if the snippet has errors
-	const VerseInc::SAstSnippet& Ast = Snippet.Get()->Ast;
-	if (Ast._Root)
+	// None if the snippet has errors. A member is not opened here, so this does not run again when one changes.
+	for (const TQueryHandle<FDesugaredMember>& Member : Snippet.Get()->Members)
 	{
-		// The nodes are in the order they are in the snippet, so one pass over them finds each member's id
-		int32 NodeIndex = 0;
-		for (const auto& Member : Ast._Root->Members())
-		{
-			while (Ast._Nodes[NodeIndex] != Member.Get())
-			{
-				++NodeIndex;
-			}
-			Result.Declarations.Add(Context.Execute(DeclarationQuery, SAstNodeRef{Snippet, Ast._Ids[NodeIndex]}, Parent));
-		}
+		Result.Declarations.Add(Context.Execute(DeclarationQuery, SAstNodeRef{Member, VerseInc::SAstNodeId{}}, Parent));
 	}
 
 	OutHandle.Finalize(MoveTemp(Result));

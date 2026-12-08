@@ -2,15 +2,29 @@
 
 #pragma once
 
+#include "Containers/Array.h"
+
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "Compiler/Legacy/Diagnostics/Diagnostics.h"
+#include "Compiler/Ast/AstName.h"
 #include "Compiler/Ast/Expression.h"
 #include "Compiler/Legacy/Syntax/VstNode.h"
+#include "Compiler/ParseQueries.h"
 
 namespace VerseInc
 {
-    // The Ast of the snippet Vst, which has a root. The Ast's nodes refer to the Vst's through VstHandle.
-    // Names are added to NameList and refer to it through NameListHandle, which the caller finalizes with NameList.
+    struct SDesugarResult
+    {
+        // One for each top-level node of the snippet that is not a comment or markup.
+        // Of a script snippet, its leading definitions and then its function.
+        ::TArray<uLang::TSRef<CExpressionBase>> Members;
+
+        // The names of the members
+        CAstNameList Names;
+    };
+
+    // The Ast of the snippet Vst, which has a root. The Ast's nodes refer to the Vst's through VstHandle
+    // and to their names through NamesHandle, which the caller finalizes with the result's names.
     // The versions are those of the snippet's package.
-    uLang::TSRef<CExprSnippet> DesugarSnippet(const SVstSnippet& Vst, TQueryHandle<FParsedSnippet> VstHandle, CAstNameList& NameList, TQueryHandle<CAstNameList> NameListHandle, VerseLegacy::CDiagnostics& Diagnostics, uint32_t EffectiveVerseVersion, uint32_t UploadedAtFNVersion);
+    SDesugarResult DesugarSnippet(const SVstSnippet& Vst, TQueryHandle<FParsedMember> VstHandle, TQueryHandle<CAstNameList> NamesHandle, VerseLegacy::CDiagnostics& Diagnostics, uint32_t EffectiveVerseVersion, uint32_t UploadedAtFNVersion);
 }

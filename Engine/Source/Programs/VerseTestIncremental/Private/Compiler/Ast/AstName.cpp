@@ -10,7 +10,7 @@ namespace VerseInc
 {
 CAstNameList::CAstNameList()
 {
-    _Texts.Add(uLang::CUTF8String());
+    Texts.Add(uLang::CUTF8String());
 }
 
 uint32_t CAstNameList::Add(const uLang::CUTF8StringView& Text)
@@ -21,20 +21,20 @@ uint32_t CAstNameList::Add(const uLang::CUTF8StringView& Text)
     }
 
     uLang::CUTF8String Key(Text);
-    if (const uint32_t* Index = _IndexByText.Find(Key))
+    if (const uint32_t* Index = IndexByText.Find(Key))
     {
         return *Index;
     }
 
-    const uint32_t NewIndex = static_cast<uint32_t>(_Texts.Num());
-    _Texts.Add(Key);
-    _IndexByText.Insert(uLang::Move(Key), NewIndex);
+    const uint32_t NewIndex = static_cast<uint32_t>(Texts.Num());
+    Texts.Add(Key);
+    IndexByText.Insert(uLang::Move(Key), NewIndex);
     return NewIndex;
 }
 
 uLang::CUTF8StringView CAstNameList::GetText(uint32_t Index) const
 {
-    return _Texts[static_cast<int32_t>(Index)].ToStringView();
+    return Texts[static_cast<int32_t>(Index)].ToStringView();
 }
 
 uLang::CUTF8StringView SAstName::GetText() const
@@ -44,9 +44,9 @@ uLang::CUTF8StringView SAstName::GetText() const
         return uLang::CUTF8StringView();
     }
 
-    const CAstNameList* List = _List.Get();
-    ULANG_ASSERTF(List != nullptr, "A name refers to a list that has no value.");
-    return List->GetText(_Index);
+    const CAstNameList* Names = List.Get();
+    ULANG_ASSERTF(Names != nullptr, "A name refers to a list that has no value.");
+    return Names->GetText(Index);
 }
 
 bool SAstName::operator==(const SAstName& Other) const
@@ -55,9 +55,9 @@ bool SAstName::operator==(const SAstName& Other) const
     {
         return IsNull() == Other.IsNull();
     }
-    if (_List.Identity == Other._List.Identity)
+    if (List.Identity == Other.List.Identity)
     {
-        return _Index == Other._Index;
+        return Index == Other.Index;
     }
     return GetText() == Other.GetText();
 }

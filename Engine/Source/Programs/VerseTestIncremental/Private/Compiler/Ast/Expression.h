@@ -57,7 +57,7 @@ class CExprIdentifierBase;
 
 // NOTE: (YiLiangSiew) Currently, Visual Verse relies on the numerical values of these enumerations. If you
 // change this, be sure to update `BaseVisualVerseSettings.ini` as well.
-#define VERSE_VISIT_AST_NODE_TYPES(v) \
+#define VERSEINC_VISIT_AST_NODE_TYPES(v) \
     /* Helper expressions */ \
     v(Error_, CExprError)                /* An expression that could not be analyzed due to an error. Attempts to analyze should propagate the error. */ \
     v(Placeholder_, CExprPlaceholder)    /* Corresponds to a Placeholder Vst node. */ \
@@ -194,11 +194,10 @@ class CExprIdentifierBase;
     /* Containing Context - may contain expressions though they aren't expressions themselves */ \
     v(Context_Project, CAstProject) \
     v(Context_CompilationUnit, CAstCompilationUnit) \
-    v(Context_Package, CAstPackage) \
-    v(Context_Snippet, CExprSnippet)
+    v(Context_Package, CAstPackage)
 
 #define FORWARD_DECLARE(_, Class) class Class;
-VERSE_VISIT_AST_NODE_TYPES(FORWARD_DECLARE)
+VERSEINC_VISIT_AST_NODE_TYPES(FORWARD_DECLARE)
 #undef FORWARD_DECLARE
 
 /**
@@ -209,7 +208,7 @@ VERSE_VISIT_AST_NODE_TYPES(FORWARD_DECLARE)
 enum class EAstNodeType : uint8_t
 {
 #define VISIT_AST_NODE_TYPE(Name, Class) Name,
-    VERSE_VISIT_AST_NODE_TYPES(VISIT_AST_NODE_TYPE)
+    VERSEINC_VISIT_AST_NODE_TYPES(VISIT_AST_NODE_TYPE)
 #undef VISIT_AST_NODE_TYPE
 };
 
@@ -2954,28 +2953,6 @@ private:
 };
 
 /**
- * Represents a snippet in the AST.
- */
-class AUTORTFM_DISABLE CExprSnippet : public CExpressionBase, public CMemberDefinitions
-{
-public:
-    CUTF8String _Path;
-    CSnippet* _SemanticSnippet{ nullptr };
-
-    // Set for a script snippet (Vst::Snippet::_bScript), whose last member is the definition of the `$Script` function
-    // the desugarer makes of the script's statements.
-    bool _bScript{false};
-
-    CExprSnippet(const CUTF8StringView& Path) : _Path(Path) {}
-
-    virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Context_Snippet; }
-    virtual CUTF8String  GetErrorDesc() const override { return "snippet"; }
-    UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
-    virtual void VisitChildren(SAstVisitor& Visitor) const override { VisitMembers(Visitor); }
-    virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Path", _Path); }
-};
-
-/**
  * Represents a module definition in the AST.
  */
 class AUTORTFM_DISABLE CExprModuleDefinition : public CExpressionBase, public CMemberDefinitions
@@ -3858,7 +3835,7 @@ typename Traits::TResult AsNullable(TIn Expr)
             return Traits::Cast(Expr);                                  \
         }                                                               \
     }
-    VERSE_VISIT_AST_NODE_TYPES(VISIT_AST_NODE_TYPE)
+    VERSEINC_VISIT_AST_NODE_TYPES(VISIT_AST_NODE_TYPE)
 #undef VISIT_AST_NODE_TYPE
     return nullptr;
 }
@@ -3882,7 +3859,7 @@ const TOut& AsChecked(const CExpressionBase& Expr)
 inline const char* AsStringLiteral(EAstNodeType Node)
 {
 #define VISIT_AST_NODE_TYPE(Name, Class) if (Node == EAstNodeType::Name) { return #Name; }
-    VERSE_VISIT_AST_NODE_TYPES(VISIT_AST_NODE_TYPE)
+    VERSEINC_VISIT_AST_NODE_TYPES(VISIT_AST_NODE_TYPE)
 #undef VISIT_AST_NODE_TYPE
         ULANG_UNREACHABLE();
 }

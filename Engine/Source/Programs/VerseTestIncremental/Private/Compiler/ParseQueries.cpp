@@ -4,6 +4,7 @@
 
 #include "QueryEngine/QueryRegistry.h"
 
+#include "Containers/Map.h"
 #include "Memory/MemoryView.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -18,7 +19,8 @@
 // 4 - a file that cannot be read is a snippet with no children and an error, not an empty output
 // 5 - takes the text as a handle, which the caller reads
 // 6 - the Vst is saved with the ids of its nodes
-static constexpr uint32 GParseSnippetQueryVersion = 6;
+// 7 - each top-level node has a handle of its own
+static constexpr uint32 GParseSnippetQueryVersion = 7;
 
 static void RegisterParseQueries(IQuerySession& Session)
 {
@@ -37,13 +39,68 @@ bool FParsedSnippet::HasErrors() const
 
 const VerseLegacy::Verse::Vst::Node* SVstNodeRef::Get() const
 {
-	if (Snippet.IsNullOrEmpty())
+	if (Member.IsNullOrEmpty())
 	{
 		return nullptr;
 	}
-	const VerseLegacy::Verse::Vst::Node* Node = Snippet.Get()->Vst.FindNode(Id);
-	checkf(Node != nullptr, TEXT("A Vst node ref names a node its snippet does not have."));
+	const VerseLegacy::Verse::Vst::Node* Node = Member.Get()->Vst.FindNode(Id);
+	checkf(Node != nullptr, TEXT("A Vst node ref names a node its member does not have."));
 	return Node;
+}
+
+// What SplitSnippet makes a handle for
+struct FParsedMemberKey
+{
+	// Id the member's node has in the snippet that is split
+	uint64 VstId = 0;
+};
+NESS_REFLECT_STRUCT(, FParsedMemberKey, void, VstId);
+
+static TQueryHandle<FParsedMember> FinalizeMember(IQueryContext& Context, uint64 VstId, const VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet>& MemberSnippet)
+{
+	FParsedMember Member;
+	Member.Vst = SVstSnippet(MemberSnippet);
+	const TOutputHandle<FParsedMember> Handle = Context.CreateHandle<FParsedMember>(FParsedMemberKey{VstId});
+	Handle.Finalize(MoveTemp(Member));
+	return Handle;
+}
+
+FParsedSnippet SplitSnippet(IQueryContext& Context, const VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet>& InSnippet)
+{
+	using namespace VerseLegacy::Verse::Vst;
+
+	FParsedSnippet Result;
+	Result.Path = InSnippet->_Path;
+	Result.bScript = InSnippet->_bScript;
+
+	if (InSnippet->_bScript)
+	{
+		Result.Members.Add(FParsedSnippetMember{FinalizeMember(Context, 0, InSnippet), false});
+		return Result;
+	}
+
+	// The ids the top-level nodes have beside each other, before they are taken apart
+	TMap<const Node*, uint64> IdByNode;
+	{
+		const SVstSnippet Whole(InSnippet);
+		for (const SVstSnippet::SIdIndex& Entry : Whole.NodesById)
+		{
+			IdByNode.Add(Whole.Nodes[Entry.NodeIndex], Entry.Id);
+		}
+	}
+
+	for (const TNodeRef<Node>& Child : InSnippet->TakeChildren())
+	{
+		const TNodeRef<Snippet> MemberSnippet = TNodeRef<Snippet>::New(InSnippet->_Path);
+		MemberSnippet->_SnippetVersion = InSnippet->_SnippetVersion;
+		MemberSnippet->SetForm(InSnippet->GetForm());
+		MemberSnippet->SetWhence(Child->Whence());
+		MemberSnippet->AppendChild(Child);
+
+		const bool bComment = Child->IsA<Comment>() || Child->IsA<Markup>();
+		Result.Members.Add(FParsedSnippetMember{FinalizeMember(Context, IdByNode.FindChecked(&*Child), MemberSnippet), bComment});
+	}
+	return Result;
 }
 
 // As CToolchain::FillInVst reports a snippet that has no text
@@ -54,7 +111,7 @@ static void FinalizeUnreadable(TOutputHandle<FParsedSnippet> OutHandle, const uL
 		VerseLegacy::SGlitchLocus());
 
 	FParsedSnippet Parsed;
-	Parsed.Vst = SVstSnippet(VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet>::New(Path));
+	Parsed.Path = Path;
 	Parsed.Glitches.Add(MakeGlitchRecord(Glitch));
 	OutHandle.Finalize(MoveTemp(Parsed));
 }
@@ -96,12 +153,14 @@ void ParseSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> Out
 	const VerseLegacy::CParserPass Parser;
 	Parser.ProcessSnippet(Snippet, TextString, BuildContext, Settings.VerseVersion, Settings.UploadedAtFNVersion);
 
-	FParsedSnippet Parsed;
-	Parsed.Vst = SVstSnippet(Snippet);
+	// Before the snippet is split, as a glitch's place is read from its node
+	TArray<FGlitchRecord> Glitches;
 	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
 	{
-		Parsed.Glitches.Add(MakeGlitchRecord(*Glitch));
+		Glitches.Add(MakeGlitchRecord(*Glitch));
 	}
 
+	FParsedSnippet Parsed = SplitSnippet(Context, Snippet);
+	Parsed.Glitches = MoveTemp(Glitches);
 	OutHandle.Finalize(MoveTemp(Parsed));
 }

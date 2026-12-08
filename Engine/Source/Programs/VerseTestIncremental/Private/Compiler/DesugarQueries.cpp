@@ -21,7 +21,12 @@
 // 2 - the nodes of the Ast have ids
 // 3 - a number literal has what the desugarer parses of it
 // 4 - the Ast names a Vst node by its id, not its index
-static constexpr uint32 GDesugarSnippetQueryVersion = 4;
+// 5 - each top-level member has a handle of its own, with its own name list
+// 6 - runs DesugarMemberQuery on each top-level node
+static constexpr uint32 GDesugarSnippetQueryVersion = 6;
+
+// 1 - initial version
+static constexpr uint32 GDesugarMemberQueryVersion = 1;
 
 // 1 - initial version
 // 2 - takes the module's own layout handle
@@ -36,6 +41,9 @@ static constexpr uint32 GDesugarProjectQueryVersion = 2;
 
 static void RegisterDesugarQueries(IQuerySession& Session)
 {
+	Session.RegisterQuery(&DesugarMemberQuery, "DesugarMemberQuery")
+		.AddVersion(GDesugarMemberQueryVersion);
+
 	Session.RegisterQuery(&DesugarSnippetQuery, "DesugarSnippetQuery")
 		.AddVersion(GDesugarSnippetQueryVersion);
 
@@ -52,26 +60,57 @@ static const FQueryRegistrar GDesugarQueriesRegistrar(&RegisterDesugarQueries);
 
 const VerseInc::CExpressionBase* SAstNodeRef::Get() const
 {
-	if (_Snippet.IsNullOrEmpty())
+	if (Member.IsNullOrEmpty())
 	{
 		return nullptr;
 	}
-	return _Snippet.Get()->Ast.FindNode(_Id);
+	return Member.Get()->Ast.FindNode(Id);
 }
 
 SAstNodeRef MakeAstNodeRef(const SAstNodeRef& Ancestor, const VerseInc::CExpressionBase& Node)
 {
-	const VerseInc::SAstSnippet& Ast = Ancestor._Snippet.Get()->Ast;
+	const VerseInc::SAstTree& Ast = Ancestor.Member.Get()->Ast;
 
-	// What is under a node follows it in the snippet's nodes
-	int32 NodeIndex = Ast.FindNodeIndex(Ancestor._Id);
+	// What is under a node follows it in the tree's nodes
+	int32 NodeIndex = Ast.FindNodeIndex(Ancestor.Id);
 	check(NodeIndex != INDEX_NONE);
-	while (NodeIndex < Ast._Nodes.Num() && Ast._Nodes[NodeIndex] != &Node)
+	while (NodeIndex < Ast.Nodes.Num() && Ast.Nodes[NodeIndex] != &Node)
 	{
 		++NodeIndex;
 	}
-	check(NodeIndex < Ast._Nodes.Num());
-	return SAstNodeRef{Ancestor._Snippet, Ast._Ids[NodeIndex]};
+	check(NodeIndex < Ast.Nodes.Num());
+	return SAstNodeRef{Ancestor.Member, Ast.Ids[NodeIndex]};
+}
+
+void DesugarMemberQuery(IQueryContext& Context, TOutputHandle<FDesugaredMember> OutHandle, TQueryHandle<FParsedMember> Vst, FParseSettings Settings)
+{
+	// Made before the node is desugared, as the names in the Ast refer to it
+	const TOutputHandle<VerseInc::CAstNameList> NamesHandle = Context.CreateHandle<VerseInc::CAstNameList>();
+
+	VerseLegacy::CDiagnostics Diagnostics;
+	VerseInc::SDesugarResult Result = VerseInc::DesugarSnippet(Vst.Get()->Vst, Vst, NamesHandle, Diagnostics, Settings.VerseVersion, Settings.UploadedAtFNVersion);
+	check(Result.Members.Num() == 1);
+
+	// The ids of the nodes are made with the names, so before the list is given away
+	FDesugaredMember Member;
+	Member.Ast = VerseInc::SAstTree(Result.Members[0], Result.Names);
+	Member.Names = NamesHandle;
+	NamesHandle.Finalize(MoveTemp(Result.Names));
+
+	FDesugarGlitches Glitches;
+	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics.GetGlitches())
+	{
+		Glitches.Glitches.Add(MakeGlitchRecord(*Glitch));
+	}
+
+	if (Glitches.Glitches.IsEmpty())
+	{
+		OutHandle.Finalize(MoveTemp(Member));
+	}
+	else
+	{
+		OutHandle.FinalizeWithMetadata(MoveTemp(Member), MoveTemp(Glitches));
+	}
 }
 
 void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet> OutHandle, TQueryHandle<FParsedSnippet> Vst, FParseSettings Settings)
@@ -79,6 +118,7 @@ void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet
 	const FParsedSnippet* Parsed = Vst.Get();
 
 	FDesugaredSnippet Desugared;
+	Desugared.Path = Parsed->Path;
 	Desugared.Glitches = Parsed->Glitches;
 
 	// As CToolchain::BuildProject, nothing is compiled after a syntax error.
@@ -87,21 +127,50 @@ void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet
 		OutHandle.Finalize(MoveTemp(Desugared));
 		return;
 	}
+	Desugared.bDesugared = true;
 
-	// Made first, as the names in the Ast refer to it.
+	if (!Parsed->bScript)
+	{
+		for (const FParsedSnippetMember& Member : Parsed->Members)
+		{
+			if (!Member.bComment)
+			{
+				Desugared.Members.Add(Context.Execute(DesugarMemberQuery, Member.Member, Settings));
+			}
+		}
+		OutHandle.Finalize(MoveTemp(Desugared));
+		return;
+	}
+
+	// A script snippet is one member of the Vst and several of the Ast
+	const TQueryHandle<FParsedMember> Script = Parsed->Members[0].Member;
 	const TOutputHandle<VerseInc::CAstNameList> NamesHandle = Context.CreateHandle<VerseInc::CAstNameList>();
-	VerseInc::CAstNameList Names;
 
 	VerseLegacy::CDiagnostics Diagnostics;
-	Desugared.Ast = VerseInc::SAstSnippet(VerseInc::DesugarSnippet(Parsed->Vst, Vst, Names, NamesHandle, Diagnostics, Settings.VerseVersion, Settings.UploadedAtFNVersion), Names);
-	Desugared.Names = NamesHandle;
+	VerseInc::SDesugarResult Result = VerseInc::DesugarSnippet(Script.Get()->Vst, Script, NamesHandle, Diagnostics, Settings.VerseVersion, Settings.UploadedAtFNVersion);
 
 	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics.GetGlitches())
 	{
 		Desugared.Glitches.Add(MakeGlitchRecord(*Glitch));
 	}
 
-	NamesHandle.Finalize(MoveTemp(Names));
+	// The ids of a member's nodes are made with the names, so before the list is given away
+	TArray<FDesugaredMember> Members;
+	for (const uLang::TSRef<VerseInc::CExpressionBase>& Node : Result.Members)
+	{
+		FDesugaredMember& Member = Members.AddDefaulted_GetRef();
+		Member.Ast = VerseInc::SAstTree(Node, Result.Names);
+		Member.Names = NamesHandle;
+	}
+	NamesHandle.Finalize(MoveTemp(Result.Names));
+
+	for (FDesugaredMember& Member : Members)
+	{
+		const TOutputHandle<FDesugaredMember> MemberHandle = Context.CreateHandle<FDesugaredMember>();
+		MemberHandle.Finalize(MoveTemp(Member));
+		Desugared.Members.Add(MemberHandle);
+	}
+
 	OutHandle.Finalize(MoveTemp(Desugared));
 }
 

@@ -27,8 +27,8 @@ class CDesugarerImpl
 {
 public:
 
-    CDesugarerImpl(const SVstSnippet& Vst, TQueryHandle<FParsedSnippet> VstHandle, VerseInc::CAstNameList& NameList, TQueryHandle<VerseInc::CAstNameList> NameListHandle, VerseLegacy::CDiagnostics& Diagnostics, uint32_t EffectiveVerseVersion, uint32_t UploadedAtFNVersion)
-        : _Vst(Vst), _VstHandle(VstHandle), _NameList(NameList), _NameListHandle(NameListHandle), _Diagnostics(Diagnostics), _EffectiveVerseVersion(EffectiveVerseVersion), _UploadedAtFNVersion(UploadedAtFNVersion)
+    CDesugarerImpl(const SVstSnippet& Vst, TQueryHandle<FParsedMember> VstHandle, TQueryHandle<VerseInc::CAstNameList> NamesHandle, VerseLegacy::CDiagnostics& Diagnostics, uint32_t EffectiveVerseVersion, uint32_t UploadedAtFNVersion)
+        : _Vst(Vst), _VstHandle(VstHandle), _NamesHandle(NamesHandle), _Diagnostics(Diagnostics), _EffectiveVerseVersion(EffectiveVerseVersion), _UploadedAtFNVersion(UploadedAtFNVersion)
     {
         for (const SVstSnippet::SIdIndex& Entry : _Vst.NodesById)
         {
@@ -36,45 +36,40 @@ public:
         }
     }
 
-    uLang::TSRef<VerseInc::CExprSnippet> DesugarSnippet()
+    VerseInc::SDesugarResult DesugarSnippet()
     {
         const Vst::Snippet& VstSnippet = *_Vst.Root;
 
         if (VstSnippet._bScript)
         {
-            return DesugarScriptSnippet(VstSnippet);
+            DesugarScriptSnippet(VstSnippet);
+            return MoveTemp(_Result);
         }
-
-        uLang::TSRef<VerseInc::CExprSnippet> AstSnippet = uLang::TSRef<VerseInc::CExprSnippet>::New(VstSnippet._Path);
 
         // Desugar all the snippet's top-level expressions.
         for (const Vst::TNodeRef<Vst::Node>& VstNode : VstSnippet.GetChildren())
         {
             if (!VstNode->IsA<Vst::Comment>() && !VstNode->IsA<Vst::Markup>())
             {
-                AstSnippet->AppendMember(DesugarExpressionVst(*VstNode));
+                _Result.Members.Add(DesugarExpressionVst(*VstNode));
             }
         }
-        
-        AstSnippet->SetMappedVstNode(RefTo(&VstSnippet));
-        return uLang::Move(AstSnippet);
+
+        return MoveTemp(_Result);
     }
-    
+
 private:
 
     // Only the leading definitions stay module members, where type definitions are allowed; from the first statement
     // on, the script is a function body, where definitions are locals. The parser cannot produce `$Script`, so no user
-    // definition collides with it.
-    uLang::TSRef<VerseInc::CExprSnippet> DesugarScriptSnippet(const Vst::Snippet& VstSnippet)
+    // definition collides with it. The function is the last member.
+    void DesugarScriptSnippet(const Vst::Snippet& VstSnippet)
     {
-        uLang::TSRef<VerseInc::CExprSnippet> AstSnippet = uLang::TSRef<VerseInc::CExprSnippet>::New(VstSnippet._Path);
-        AstSnippet->SetMappedVstNode(RefTo(&VstSnippet));
-
         const Vst::Node::NodeArray& Children = VstSnippet.GetChildren();
         if (Children.IsEmpty() || !Children[0]->IsA<Vst::Clause>())
         {
             AppendGlitch(&VstSnippet, VerseLegacy::EDiagnostic::ErrSemantic_Internal, "A script snippet must start with its parameter clause.");
-            return AstSnippet;
+            return;
         }
 
         // The function has no syntax of its own, so it is attributed to the script's parameter clause.
@@ -82,12 +77,12 @@ private:
 
         uLang::TSRef<VerseInc::CExprCodeBlock> Body = uLang::TSRef<VerseInc::CExprCodeBlock>::New();
         Body->SetNonReciprocalMappedVstNode(RefTo(&ParameterClauseVst));
-        auto AppendScriptMember = [this, &AstSnippet, &Body](const Vst::Node& MemberVst)
+        auto AppendScriptMember = [this, &Body](const Vst::Node& MemberVst)
         {
             uLang::TSRef<VerseInc::CExpressionBase> Member = DesugarExpressionVst(MemberVst);
             if (Body->IsEmpty() && IsScriptPrefixMember(*Member))
             {
-                AstSnippet->AppendMember(uLang::Move(Member));
+                _Result.Members.Add(uLang::Move(Member));
             }
             else
             {
@@ -134,9 +129,7 @@ private:
         Invocation->_Attributes.Add(VerseInc::SAttribute{uLang::Move(Suspends), VerseInc::SAttribute::EType::Specifier});
         Invocation->SetNonReciprocalMappedVstNode(RefTo(&ParameterClauseVst));
 
-        AstSnippet->AppendMember(AddMapping(ParameterClauseVst, uLang::TSRef<VerseInc::CExprDefinition>::New(uLang::Move(Invocation), uLang::Move(ReturnType), uLang::Move(Body))));
-        AstSnippet->_bScript = true;
-        return AstSnippet;
+        _Result.Members.Add(AddMapping(ParameterClauseVst, uLang::TSRef<VerseInc::CExprDefinition>::New(uLang::Move(Invocation), uLang::Move(ReturnType), uLang::Move(Body))));
     }
 
     // A script's prefix is its definitions and its `using` declarations. A member that failed to desugar counts as a
@@ -1895,14 +1888,14 @@ private:
 
     VerseInc::SAstName AddName(const uLang::CUTF8StringView& Text)
     {
-        return VerseInc::SAstName{_NameListHandle, _NameList.Add(Text)};
+        return VerseInc::SAstName{_NamesHandle, _Result.Names.Add(Text)};
     }
 
     // The list is not finalized yet, so a name cannot open it.
     uLang::CUTF8StringView GetNameText(const VerseInc::SAstName& Name) const
     {
-        ULANG_ASSERTF(Name.IsNull() || Name._List.Identity == _NameListHandle.Identity, "Expected a name of the snippet being desugared.");
-        return _NameList.GetText(Name._Index);
+        ULANG_ASSERTF(Name.IsNull() || Name.List.Identity == _NamesHandle.Identity, "Expected a name of the snippet being desugared.");
+        return _Result.Names.GetText(Name.Index);
     }
 
     // As uLang::CSymbolTable, which does not take a longer name
@@ -2055,11 +2048,12 @@ private:
     }
 
     const SVstSnippet& _Vst;
-    const TQueryHandle<FParsedSnippet> _VstHandle;
+    const TQueryHandle<FParsedMember> _VstHandle;
     uLang::TMap<const Vst::Node*, uint64_t> _IdByNode;
 
-    VerseInc::CAstNameList& _NameList;
-    const TQueryHandle<VerseInc::CAstNameList> _NameListHandle;
+    // The handle the result's names are referred to through
+    const TQueryHandle<VerseInc::CAstNameList> _NamesHandle;
+    VerseInc::SDesugarResult _Result;
     VerseLegacy::CDiagnostics& _Diagnostics;
 
     // Of the snippet's package
@@ -2070,9 +2064,9 @@ private:
 
 namespace VerseInc
 {
-uLang::TSRef<CExprSnippet> DesugarSnippet(const SVstSnippet& Vst, TQueryHandle<FParsedSnippet> VstHandle, CAstNameList& NameList, TQueryHandle<CAstNameList> NameListHandle, VerseLegacy::CDiagnostics& Diagnostics, uint32_t EffectiveVerseVersion, uint32_t UploadedAtFNVersion)
+SDesugarResult DesugarSnippet(const SVstSnippet& Vst, TQueryHandle<FParsedMember> VstHandle, TQueryHandle<CAstNameList> NamesHandle, VerseLegacy::CDiagnostics& Diagnostics, uint32_t EffectiveVerseVersion, uint32_t UploadedAtFNVersion)
 {
-    CDesugarerImpl DesugarerImpl(Vst, VstHandle, NameList, NameListHandle, Diagnostics, EffectiveVerseVersion, UploadedAtFNVersion);
+    CDesugarerImpl DesugarerImpl(Vst, VstHandle, NamesHandle, Diagnostics, EffectiveVerseVersion, UploadedAtFNVersion);
     return DesugarerImpl.DesugarSnippet();
 }
 }

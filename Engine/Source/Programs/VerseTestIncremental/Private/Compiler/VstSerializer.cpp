@@ -696,6 +696,14 @@ const VerseLegacy::Verse::Vst::Node* SVstSnippet::FindNode(uint64 Id) const
 	return NodesById.IsValidIndex(Index) && NodesById[Index].Id == Id ? Nodes[NodesById[Index].NodeIndex] : nullptr;
 }
 
+uint64 SVstSnippet::GetId(const VerseLegacy::Verse::Vst::Node& InNode) const
+{
+	const int32 NodeIndex = Nodes.IndexOfByKey(&InNode);
+	const SIdIndex* Entry = NodesById.FindByPredicate([NodeIndex](const SIdIndex& Other) { return Other.NodeIndex == NodeIndex; });
+	checkf(NodeIndex != INDEX_NONE && Entry != nullptr, TEXT("Expected a node of the snippet."));
+	return Entry->Id;
+}
+
 TArray64<uint8> SaveVstSnippet(const SVstSnippet& Snippet)
 {
 	VstSerializerPrivate::FVstWriter Writer;

@@ -27,6 +27,28 @@ static void RegisterSemanticQueries(IQuerySession& Session)
 }
 static const FQueryRegistrar GSemanticQueriesRegistrar(&RegisterSemanticQueries);
 
+// The Legacy toolchain takes one Vst a file: a snippet with a copy of every node of Parsed.
+// Temporary, until nothing here goes through the Legacy toolchain.
+static VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet> MakeWholeSnippet(const FParsedSnippet& Parsed)
+{
+	using namespace VerseLegacy::Verse::Vst;
+
+	const TNodeRef<Snippet> Whole = TNodeRef<Snippet>::New(Parsed.Path);
+	Whole->_SnippetVersion = Snippet::AlwaysValidVersion;
+	for (const FParsedSnippetMember& Member : Parsed.Members)
+	{
+		// A copy, as the member belongs to its handle
+		const TNodeRef<Snippet> Copy = Member.Member.Get()->Vst.Root->CloneNode().As<Snippet>();
+		if (Parsed.bScript)
+		{
+			return Copy;
+		}
+		Whole->SetForm(Copy->GetForm());
+		Node::TransferChildren(Copy, Whole);
+	}
+	return Whole;
+}
+
 /** Gives every source snippet its Vst from the parse and filter queries, and reports their glitches */
 static void SetSnippetVsts(IQueryContext& Context, const VerseLegacy::CSourceProject& Project, const FBuildSettings& Settings, VerseLegacy::CDiagnostics& Diagnostics)
 {
@@ -63,8 +85,7 @@ static void SetSnippetVsts(IQueryContext& Context, const VerseLegacy::CSourcePro
 					Diagnostics.AppendGlitch(MakeGlitch(Glitch));
 				}
 
-				// The toolchain clones it, so the one in the handle is not changed
-				SourceSnippet->SetVst(Snippet->Vst.Root.AsRef());
+				SourceSnippet->SetVst(MakeWholeSnippet(*Snippet));
 			}
 			return true;
 		});

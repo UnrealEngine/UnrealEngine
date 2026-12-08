@@ -13,7 +13,8 @@
 #include "Compiler/Legacy/Syntax/VstNode.h"
 
 // 1 - initial version
-static constexpr uint32 GSnippetGlitchesQueryVersion = 1;
+// 2 - reads what desugaring reported from each member
+static constexpr uint32 GSnippetGlitchesQueryVersion = 2;
 
 static void RegisterGlitchQueries(IQuerySession& Session)
 {
@@ -50,8 +51,17 @@ static FGlitchRecord LocateGlitch(const FGlitch& Glitch)
 
 void SnippetGlitchesQuery(IQueryContext& Context, TOutputHandle<FSnippetGlitches> OutHandle, TQueryHandle<FDesugaredSnippet> Snippet, TLazyQueryHandle<FModuleParts> Parent)
 {
+	const FDesugaredSnippet* Desugared = Snippet.Get();
+
 	FSnippetGlitches Result;
-	Result.Glitches = Snippet.Get()->Glitches;
+	Result.Glitches = Desugared->Glitches;
+	for (const TQueryHandle<FDesugaredMember>& Member : Desugared->Members)
+	{
+		if (const FDesugarGlitches* Glitches = Member.GetMetadataHandle<FDesugarGlitches>().Get())
+		{
+			Result.Glitches.Append(Glitches->Glitches);
+		}
+	}
 
 	const TQueryHandle<FSnippetDeclarations> Declarations = Context.Execute(SnippetDeclarationsQuery, Snippet, Parent);
 	for (const TQueryHandle<FDeclaration>& Declaration : Declarations.Get()->Declarations)

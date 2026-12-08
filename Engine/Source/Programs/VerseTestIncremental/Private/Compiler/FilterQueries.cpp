@@ -14,19 +14,59 @@
 // 2 - outputs FParsedSnippet: forwards the parse glitches, adds its own, and does not filter a snippet with errors
 // 3 - forwards to the parse output when the snippet has errors
 // 4 - the Vst is saved with the ids of its nodes
-static constexpr uint32 GFilterSnippetQueryVersion = 4;
+// 5 - runs FilterMemberQuery on each member
+static constexpr uint32 GFilterSnippetQueryVersion = 5;
+
+// 1 - initial version
+static constexpr uint32 GFilterMemberQueryVersion = 1;
 
 static void RegisterFilterQueries(IQuerySession& Session)
 {
+	Session.RegisterQuery(&FilterMemberQuery, "FilterMemberQuery")
+		.AddVersion(GFilterMemberQueryVersion);
+
 	Session.RegisterQuery(&FilterSnippetQuery, "FilterSnippetQuery")
 		.AddVersion(GFilterSnippetQueryVersion);
 }
 static const FQueryRegistrar GFilterQueriesRegistrar(&RegisterFilterQueries);
 
-void FilterSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> OutHandle, TQueryHandle<FParsedSnippet> Parsed, FVstFilterSettings Settings)
+void FilterMemberQuery(IQueryContext& Context, TOutputHandle<FFilteredMember> OutHandle, TQueryHandle<FParsedMember> Member, FVstFilterSettings Settings)
 {
 	checkf(Settings.bTargetVerseVM, TEXT("Targeting the BPVM is unsupported. The query based compiler targets the Verse VM only."));
 
+	const FParsedMember* Parsed = Member.Get();
+
+	// The member belongs to its handle, so the filter runs on a copy.
+	const VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet> Snippet = Parsed->Vst.Root->CloneNode().As<VerseLegacy::Verse::Vst::Snippet>();
+
+	VerseLegacy::SBuildContext BuildContext(uLang::TSRef<VerseLegacy::CDiagnostics>::New());
+	BuildContext._Params._TargetVM = Settings.bTargetVerseVM ? VerseLegacy::SBuildParams::EWhichVM::VerseVM : VerseLegacy::SBuildParams::EWhichVM::BPVM;
+	BuildContext._Params._bUObjectLeniency = Settings.bUObjectLeniency;
+	BuildContext._Params._bQualifyIdentifiers = Settings.bQualifyIdentifiers;
+
+	VerseLegacy::HackVerseVMFilter(Snippet, BuildContext);
+
+	// Before the copy is split, as a glitch's place is read from its node
+	FFilteredMember Filtered;
+	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
+	{
+		Filtered.Glitches.Add(MakeGlitchRecord(*Glitch));
+	}
+
+	if (SaveVstSnippet(SVstSnippet(Snippet)) == SaveVstSnippet(Parsed->Vst))
+	{
+		Filtered.Members.Add(FParsedSnippetMember{Member, false});
+	}
+	else
+	{
+		Filtered.Members = SplitSnippet(Context, Snippet).Members;
+	}
+
+	OutHandle.Finalize(MoveTemp(Filtered));
+}
+
+void FilterSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> OutHandle, TQueryHandle<FParsedSnippet> Parsed, FVstFilterSettings Settings)
+{
 	const FParsedSnippet* ParsedSnippet = Parsed.Get();
 
 	// As CToolchain::ParseSnippet, the filter does not run on a snippet that has errors.
@@ -36,25 +76,22 @@ void FilterSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> Ou
 		return;
 	}
 
-	// The parsed snippet belongs to its handle, so the output is a copy.
-	const VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet> Snippet = ParsedSnippet->Vst.Root->CloneNode().As<VerseLegacy::Verse::Vst::Snippet>();
-
 	FParsedSnippet Filtered;
+	Filtered.Path = ParsedSnippet->Path;
+	Filtered.bScript = ParsedSnippet->bScript;
 	Filtered.Glitches = ParsedSnippet->Glitches;
 
-	VerseLegacy::SBuildContext BuildContext(uLang::TSRef<VerseLegacy::CDiagnostics>::New());
-	BuildContext._Params._TargetVM = Settings.bTargetVerseVM ? VerseLegacy::SBuildParams::EWhichVM::VerseVM : VerseLegacy::SBuildParams::EWhichVM::BPVM;
-	BuildContext._Params._bUObjectLeniency = Settings.bUObjectLeniency;
-	BuildContext._Params._bQualifyIdentifiers = Settings.bQualifyIdentifiers;
-
-	VerseLegacy::HackVerseVMFilter(Snippet, BuildContext);
-
-	// Numbered after the filter, which changes the tree.
-	Filtered.Vst = SVstSnippet(Snippet);
-
-	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
+	for (const FParsedSnippetMember& Member : ParsedSnippet->Members)
 	{
-		Filtered.Glitches.Add(MakeGlitchRecord(*Glitch));
+		if (Member.bComment)
+		{
+			Filtered.Members.Add(Member);
+			continue;
+		}
+
+		const FFilteredMember* FilteredMember = Context.Execute(FilterMemberQuery, Member.Member, Settings).Get();
+		Filtered.Members.Append(FilteredMember->Members);
+		Filtered.Glitches.Append(FilteredMember->Glitches);
 	}
 
 	OutHandle.Finalize(MoveTemp(Filtered));

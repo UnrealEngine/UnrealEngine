@@ -15,7 +15,20 @@ struct FVstFilterSettings
 };
 NESS_REFLECT_STRUCT(, FVstFilterSettings, void, bTargetVerseVM, bUObjectLeniency, bQualifyIdentifiers);
 
-// A copy of the parsed snippet with the VM filter applied, and the glitches of both.
-// If Parsed has errors the filter does not run, and the output is a copy of Parsed.
+// What the VM filter makes of one member of a snippet
+struct FFilteredMember
+{
+	// The member itself if the filter does not change it. A filter macro is replaced by what is in it: none, one or several.
+	TArray<FParsedSnippetMember> Members;
+
+	TArray<FGlitchRecord> Glitches;
+};
+NESS_REFLECT_STRUCT(, FFilteredMember, void, Members, Glitches);
+
+// The VM filter applied to Member, which is not a comment.
+void FilterMemberQuery(IQueryContext& Context, TOutputHandle<FFilteredMember> OutHandle, TQueryHandle<FParsedMember> Member, FVstFilterSettings Settings);
+
+// The parsed snippet with the VM filter applied to each member, and the glitches of both.
+// If Parsed has errors the filter does not run, and the output is Parsed's.
 // Only for packages whose scope is not PublicUser; the caller decides.
 void FilterSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> OutHandle, TQueryHandle<FParsedSnippet> Parsed, FVstFilterSettings Settings);

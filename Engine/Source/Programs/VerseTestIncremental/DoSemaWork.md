@@ -70,7 +70,7 @@ For the reviewer. The aim is a graph where an edit reruns little, without paying
 How the engine decides, in four lines:
 
 - A handle's identity is its query's arguments. The same arguments give the same handle, and every reader shares the one result.
-- A query runs again when the content of a handle it opened has changed. Every `Get()` inside a query opens a handle, also through an `SAstNodeRef`, which opens the whole snippet.
+- A query runs again when the content of a handle it opened has changed. Every `Get()` inside a query opens a handle, also through an `SAstNodeRef`, which opens the top-level member the node is in.
 - Its readers run again only when the content of its output has changed.
 - So a query costs a node in the graph and a check on every edit that reaches it. It earns that by stopping a change from spreading, or by sharing work.
 

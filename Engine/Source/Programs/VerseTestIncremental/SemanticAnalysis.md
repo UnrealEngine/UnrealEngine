@@ -154,18 +154,30 @@ Next after it, in dependency order: module member list (merge across snippets an
 
 `TestProjects/Minimal` is the scratch project for the piece being worked on: one package, one file, `Base<public>:int = 10` when reverted. `TestProjects/SemaCorpus` has every form that works, and `semacompare Main` on it is expected to list every fact as `same` (`DoSemaWork.md`, "Before submitting").
 
-**Ast node ids** [V, 2026-12-03]: `SAstNodeId` and `SAstSnippet` in `AstSerializer.h`, `SAstNodeRef` in `DesugarQueries.h`.
+**A handle per top-level member** [V, 2026-12-08]: `FParsedMember` and `FParsedSnippet` in `ParseQueries.h`, `FDesugaredMember` and `FDesugaredSnippet` in `DesugarQueries.h`.
 
-- A node's id is one 64-bit hash: of its parent's id and of what the node is to its parent. The snippet node is 0.
+- `ParseSnippetQuery` parses the file and makes a handle for each top-level node (`FParsedMember`): a snippet of its own with the path and that one node. `FParsedSnippet` has the member handles in source order, the path, and the glitches. It has no Vst of the whole file.
+- The member handles are made with `CreateHandle<T>(Key)`, keyed by the id the node has among the file's top-level nodes, so a node that is still in the file after an edit keeps its handle. One that is gone leaves its handle orphaned.
+- `FilterSnippetQuery` runs `FilterMemberQuery` on each member. A member the filter does not change passes its handle on; a filter macro becomes the members that were in it.
+- `DesugarMemberQuery(member)` makes the Ast of one member (`FDesugaredMember`: an `SAstTree` and the handle of its name list). What it reported is the metadata of its handle. `DesugarSnippetQuery` runs it on each member that is not a comment, and `FDesugaredSnippet` has the output handles.
+- A query that reads a node opens that member only. `SnippetDeclarationsQuery` opens no member.
+- A Vst node's id is a path hash (`SVstSnippet` in `VstSerializer.h`), as an Ast node's is. `SVstNodeRef` is a parsed member's handle and an id.
+- A Vst node is saved with its rows in the file, so a line added or removed above a member changes the member, and it is desugared again. Its Ast is the same, so nothing after that runs. To do: rows relative to the member.
+- A script snippet is one parsed member with every node, and `DesugarSnippetQuery` desugars it itself: a statement is desugared before it is known whether it is a member or part of the `$Script` function, so its Ast members share a name list.
+- A reader that needs the whole file as one Vst (the Legacy toolchain in `SemanticBuildQuery`) puts copies of the members together with `MakeWholeSnippet`.
+
+**Ast node ids** [V, 2026-12-03]: `SAstNodeId` and `SAstTree` in `AstSerializer.h`, `SAstNodeRef` in `DesugarQueries.h`.
+
+- A node's id is one 64-bit hash: of its parent's id and of what the node is to its parent. The root of a tree, a top-level member, is 0.
 - What a node is to its parent is one of three things:
   - a definition whose left side names it (`id`, `var id`, `live id`, or any of them called): a hash of the name, and how many of the parent's definitions of that name come before it;
   - an attribute: how many of the parent's attributes come before it;
   - anything else: how many of the parent's other children come before it.
 - The three are counted apart, so adding a definition does not move a `using` next to it, and adding an attribute does not move the node's other children.
-- `SAstSnippet` has the id of each node and a table sorted by id for `FindNode`, a binary search. `SAstNodeRef` is the snippet's handle plus the id, with `Get()`.
+- `SAstTree` has the id of each node and a table sorted by id for `FindNode`, a binary search. `SAstNodeRef` is the member's handle plus the id, with `Get()`.
 - What keeps its id: every node that is not under the place an edit changes. What does not: a renamed definition and all under it (a rename is a new definition), later definitions of the same name when one is added before them, and the later unnamed children of a node when one is added before them.
-- Saved with the Ast (format version 2): the name hash of each named definition, nothing else. The ids are worked out again from the tree on load. The name hashes cannot be: a name's text is behind the snippet's name list handle, which loading cannot open.
-- Two nodes of one snippet never share an id: a clash is rehashed, in node order, so it is deterministic.
+- Saved with the Ast (format version 2): the name hash of each named definition, nothing else. The ids are worked out again from the tree on load. The name hashes cannot be: a name's text is behind the member's name list handle, which loading cannot open.
+- Two nodes of one tree never share an id: a clash is rehashed, in node order, so it is deterministic.
 - This replaced, the same day, an id of two parts (the nearest named definition's hash, and an index inside it), which shifted every later node of a definition on an edit inside it.
 - [D] Only ids of top-level members are used so far. That an inner node keeps its id across an edit next to it is by construction, not yet checked by a query that holds one.
 
@@ -265,7 +277,7 @@ Next after it, in dependency order: module member list (merge across snippets an
 - The callee `tuple` is a word from Legacy's reserved symbols. It is registered data, an `FTypeExpressionWords`, not a global.
 - The key is the node, as an expression in type position is more than a name. The name's meaning is still shared: the query asks `ResolveIdentifierQuery` by name. Its output has no node in it, so it changes only when the type does.
 - It is in a file of its own: `TypeQueries.h` is included by the built-in and lookup queries that this one opens.
-- `MakeAstNodeRef(Ancestor, Node)` in `DesugarQueries.h` gives the ref of a node the caller has a pointer to, under a node it has the ref of. It finds the ancestor's place with `SAstSnippet::FindNodeIndex`, a binary search, and scans forward: a snippet's nodes are in saved order, a node and then what is under it.
+- `MakeAstNodeRef(Ancestor, Node)` in `DesugarQueries.h` gives the ref of a node the caller has a pointer to, under a node it has the ref of. It finds the ancestor's place with `SAstTree::FindNodeIndex`, a binary search, and scans forward: a tree's nodes are in saved order, a node and then what is under it.
 - `sema` prints, under the type of a data definition that has a value domain, a `value domain` line at the value domain's position: the positive type, the negative type and the alias, with the query's content hash.
 - Checked on Minimal: `5:14  value domain: int  negative int  alias (/Verse.org/Verse:)int` (the line said `type expression` until the next section was built), where Legacy's Ast has `Identifier(5,14,5,17)` with `TypeAlias := (/Verse.org/Verse:)int`. With `Other:int = 5` added, and with `10` changed to `11`, the line keeps its hash; `Other`'s value domain has the same content hash, as its output is the same handles. [V, 2026-12-04] With an overlay, `Other:Base = 1` prints `value domain: not handled`: `Base` is a data definition, not a type.
 - Compared with Legacy by `semacompare`: `ListFacts` writes the two types of the value domain's `CTypeType` and its alias. [V, 2026-12-04] In SemaCorpus every `value domain` line is `same`, with arrays, maps, options and tuples nested in each other, and `string` and `type` (`Main/DataDefinitions.verse`).
@@ -488,7 +500,7 @@ The copy in this host, on the Legacy compiler [V]:
 The parser asserts through the queries [V, 2026-12-03]:
 
 - `test -parse <path>` runs the Legacy runner with the build ended before semantic analysis. Only `assert_valid_syntax`, `assert_syntax_error` and `assert_roundtrip` run; the other asserts are counted as not run.
-- `Private/TestScript/TestScriptQueries.cpp` has the query side. `TestScriptQuery(Path)` reads and parses a script (`ParseSnippetQuery`, then `FilterSnippetQuery` as the script's package is not user code) and runs the same three asserts. `TestAssertTextQuery(Script, ClauseIndex)` outputs the string literals of an assert as bytes, which go to `ParseSnippetQuery` as its text handle. A roundtrip prints a clone of the clause from the script's handle.
+- `Private/TestScript/TestScriptQueries.cpp` has the query side. `TestScriptQuery(Path)` reads and parses a script (`ParseSnippetQuery`, then `FilterSnippetQuery` as the script's package is not user code) and runs the same three asserts. `TestAssertTextQuery(ClauseRef)` outputs the string literals of an assert as bytes, which go to `ParseSnippetQuery` as its text handle. A roundtrip prints a clone of the clause from its member's handle.
 - Both runners record an `FTestAssertResult` per assert: macro, position, passed, the glitches with message and range, and the printed text of a roundtrip. `testcompare <path>` runs both and lists each assert where the records differ, and scripts whose own glitches differ.
 - On the 941 files: 453 + 337 + 383 = 1,173 asserts on each side, 0 differences. `testcompare` on all of them takes about 36 seconds.
 - Not on the query side: asserts inside `toggle_compile_features` (no file has a parser assert there), the locus validation the Legacy runner applies to every parsed snippet, and the errors it reports for a malformed test macro.

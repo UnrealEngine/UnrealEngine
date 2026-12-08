@@ -16,34 +16,61 @@
 
 #include "uLang/Common/Text/UTF8String.h"
 
-// A snippet's Ast and what was reported while producing it. Ast is null if the Vst has errors.
-struct FDesugaredSnippet
+// The Ast of a top-level member of a snippet
+struct FDesugaredMember
 {
-	VerseInc::SAstSnippet Ast;
+	VerseInc::SAstTree Ast;
 
-	// The names the Ast's nodes refer to. Null if Ast is.
+	// The names the Ast's nodes refer to
 	TQueryHandle<VerseInc::CAstNameList> Names;
+};
+NESS_REFLECT_STRUCT(, FDesugaredMember, void, Ast, Names);
 
-	// Those of the Vst, then the desugarer's
+// What desugaring a member reported. It is the metadata of the member's handle, which has none if nothing was reported.
+struct FDesugarGlitches
+{
 	TArray<FGlitchRecord> Glitches;
 };
-NESS_REFLECT_STRUCT(, FDesugaredSnippet, void, Ast, Names, Glitches);
+NESS_REFLECT_STRUCT(, FDesugarGlitches, void, Glitches);
 
-// A node of a desugared snippet. Null if _Snippet is null.
+// The Ast of the top-level node Vst, which is not a comment and not a script snippet. Settings are those of the snippet's package.
+void DesugarMemberQuery(IQueryContext& Context, TOutputHandle<FDesugaredMember> OutHandle, TQueryHandle<FParsedMember> Vst, FParseSettings Settings);
+
+// A snippet's top-level members and what was reported while producing them
+struct FDesugaredSnippet
+{
+	uLang::CUTF8String Path;
+
+	// False if the Vst has errors
+	bool bDesugared = false;
+
+	// In the order of the snippet. One that is still in the snippet after an edit keeps its handle.
+	TArray<TQueryHandle<FDesugaredMember>> Members;
+
+	// Those of the Vst, then what desugaring a script snippet reported. Not those of the members.
+	TArray<FGlitchRecord> Glitches;
+};
+NESS_REFLECT_STRUCT(, FDesugaredSnippet, void, Path, bDesugared, Members, Glitches);
+
+// A node of a top-level member of a snippet. Null if Member is null.
 struct SAstNodeRef
 {
-	TQueryHandle<FDesugaredSnippet> _Snippet;
-	VerseInc::SAstNodeId _Id;
+	TQueryHandle<FDesugaredMember> Member;
 
+	// 0 is the member itself
+	VerseInc::SAstNodeId Id;
+
+	// Opens Member
 	const VerseInc::CExpressionBase* Get() const;
 };
-NESS_REFLECT_STRUCT(, SAstNodeRef, void, _Snippet, _Id);
+NESS_REFLECT_STRUCT(, SAstNodeRef, void, Member, Id);
 
 // The ref of Node, a node under Ancestor
 SAstNodeRef MakeAstNodeRef(const SAstNodeRef& Ancestor, const VerseInc::CExpressionBase& Node);
 
-// The Ast of one snippet. Vst is the parse or filter output, and Settings are those of the snippet's package.
-// A Vst with errors is not desugared.
+// The Ast of one snippet: the output of DesugarMemberQuery for each top-level node that is not a comment.
+// Vst is the parse or filter output, and Settings are those of the snippet's package.
+// A Vst with errors is not desugared. A script snippet is desugared here, and its members share a name list.
 void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet> OutHandle, TQueryHandle<FParsedSnippet> Vst, FParseSettings Settings);
 
 // A module of a package and what is in it. Its members are its snippets, then its submodules.

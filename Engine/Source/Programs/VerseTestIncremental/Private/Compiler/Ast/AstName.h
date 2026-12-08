@@ -16,7 +16,7 @@
 
 namespace VerseInc
 {
-// The names of one snippet's Ast. A text is in the list once.
+// The names of one top-level member's Ast, or of all the members of a script snippet. A text is in the list once.
 class CAstNameList
 {
 public:
@@ -28,24 +28,24 @@ public:
     uLang::CUTF8StringView GetText(uint32_t Index) const;
 
     // [0] is the empty name
-    uLang::TArray<uLang::CUTF8String> _Texts;
+    uLang::TArray<uLang::CUTF8String> Texts;
 
 private:
     // Not saved
-    uLang::TMap<uLang::CUTF8String, uint32_t> _IndexByText;
+    uLang::TMap<uLang::CUTF8String, uint32_t> IndexByText;
 };
-NESS_REFLECT_STRUCT(VerseInc, CAstNameList, void, _Texts);
+NESS_REFLECT_STRUCT(VerseInc, CAstNameList, void, Texts);
 
-// A name in a snippet's Ast. Null if _Index is 0.
+// A name in a top-level member's Ast. Null if Index is 0.
 struct SAstName
 {
     // The list that has the text
-    TQueryHandle<CAstNameList> _List;
-    uint32_t _Index = 0;
+    TQueryHandle<CAstNameList> List;
+    uint32_t Index = 0;
 
-    bool IsNull() const { return _Index == 0; }
+    bool IsNull() const { return Index == 0; }
 
-    // Opens _List, so not for the query that is making the list.
+    // Opens List, so not for the query that is making the list.
     uLang::CUTF8StringView GetText() const;
 
     // Names of different lists are equal if their text is, which opens both lists.

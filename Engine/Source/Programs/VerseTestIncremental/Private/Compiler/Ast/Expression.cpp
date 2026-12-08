@@ -27,7 +27,7 @@ SAstNodeTypeInfo GetAstNodeTypeInfo(EAstNodeType NodeType)
     switch(NodeType)
     {
     #define VISIT_AST_NODE_TYPE(Name, Class) case EAstNodeType::Name: return {#Name, #Class};
-        VERSE_VISIT_AST_NODE_TYPES(VISIT_AST_NODE_TYPE)
+        VERSEINC_VISIT_AST_NODE_TYPES(VISIT_AST_NODE_TYPE)
     #undef VISIT_AST_NODE_TYPE
     default: ULANG_UNREACHABLE();
     };
@@ -916,17 +916,6 @@ const CClass* CExprArchetypeInstantiation::GetClassOrInterface(const CSemanticPr
 const CTypeBase* CExprBreak::GetResultType(const CSemanticProgram& Program) const
 {
     return &Program._falseType;
-}
-
-
-//=======================================================================================
-// CExprSnippet Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-const VerseLegacy::CTypeBase* CExprSnippet::GetResultType(const CSemanticProgram& Program) const
-{
-    return &Program._trueType;
 }
 
 

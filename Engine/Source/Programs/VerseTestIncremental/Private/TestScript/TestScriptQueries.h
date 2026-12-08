@@ -13,14 +13,14 @@
 
 #include "uLang/Common/Text/UTF8String.h"
 
-// The text an assert_valid_syntax or assert_syntax_error parses: the string literals of a clause of Script, joined.
-// ClauseIndex is the clause's node index. The output is empty if the node is not a clause of string literals.
-void TestAssertTextQuery(IQueryContext& Context, FOutputHandleUntyped OutHandle, TQueryHandle<FParsedSnippet> Script, uint32 ClauseIndex);
+// The text an assert_valid_syntax or assert_syntax_error parses: the string literals of a clause of the script, joined.
+// The output is empty if the node is not a clause of string literals.
+void TestAssertTextQuery(IQueryContext& Context, FOutputHandleUntyped OutHandle, SVstNodeRef ClauseRef);
 
-// What analyzing the body of an assert_semantic_error reports. MacroIndex is the node index of the assert's macro in Script.
+// What analyzing the body of an assert_semantic_error reports. MacroRef is the assert's macro in the script.
 // The body is the one snippet of a package of its own, as the Legacy runner makes it. The package is analyzed beside
 // the built-in package of Environment and depends on it, or on every package of Environment if bDependsOnLibrary.
-void TestSemanticAssertQuery(IQueryContext& Context, TOutputHandle<FSnippetGlitches> OutHandle, TQueryHandle<FParsedSnippet> Script, uint32 MacroIndex, TQueryHandle<FDesugaredProject> Environment, bool bDependsOnLibrary);
+void TestSemanticAssertQuery(IQueryContext& Context, TOutputHandle<FSnippetGlitches> OutHandle, SVstNodeRef MacroRef, TQueryHandle<FDesugaredProject> Environment, bool bDependsOnLibrary);
 
 // Runs the asserts of the .versetest file at Path that the parser alone decides:
 // assert_valid_syntax, assert_syntax_error and assert_roundtrip.
