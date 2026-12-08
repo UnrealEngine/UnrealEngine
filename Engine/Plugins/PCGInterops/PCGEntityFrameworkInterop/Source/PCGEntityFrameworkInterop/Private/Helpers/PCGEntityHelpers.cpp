@@ -5,6 +5,7 @@
 
 #include "Assets/AssetTypes.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "Entity.h"
 #include "MeshEntityComponent.h"
 #include "SimulationEntity.h"
@@ -15,6 +16,7 @@
 #if WITH_EDITOR
 #include "AssetRegistry/AssetData.h"
 #include "Components/AssetComponentHelpers.h"
+#include "Helpers/PCGEntityOverride.h"
 #include "UObject/TopLevelAssetPath.h"
 #else
 #include "UObject/UObjectHash.h"
@@ -127,5 +129,26 @@ namespace PCGEntityHelpers
 #endif // WITH_EDITOR
 
 		return nullptr;
+	}
+
+	TArray<TNonNullPtr<verse::entity>> AddConstructedEntitiesForWorld(const UWorld& World, TNotNull<verse::entity*> ParentEntity, TConstArrayView<TNonNullPtr<verse::entity>> Entities)
+	{
+#if WITH_EDITOR
+		if (!World.IsGameWorld())
+		{
+			return AddConstructedEntities(ParentEntity, Entities);
+		}
+#endif // WITH_EDITOR
+
+		TArray<TNonNullPtr<verse::entity>> AddedEntities;
+		AddedEntities.Reserve(Entities.Num());
+		for (const TNonNullPtr<verse::entity>& Entity : Entities)
+		{
+			if (UE::SceneGraphAPI::AddEntity(ParentEntity, Entity.Get()))
+			{
+				AddedEntities.Add(Entity);
+			}
+		}
+		return AddedEntities;
 	}
 }

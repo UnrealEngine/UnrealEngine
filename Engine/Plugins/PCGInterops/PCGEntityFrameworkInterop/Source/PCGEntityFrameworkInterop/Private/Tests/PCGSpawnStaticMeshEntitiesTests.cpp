@@ -173,6 +173,96 @@ namespace PCGSpawnStaticMeshEntitiesTests
 			FPCGContext::Release(Context.Release());
 		}
 
+		struct FSlicedRun
+		{
+			int32 NumCalls = 0;
+			int32 NumCallsThatSpawned = 0;
+			int32 MaxSpawnedInOneCall = 0;
+			int32 NumSpawned = 0;
+			bool bDone = false;
+		};
+
+		/**
+		 * Executes with the given frame end time before every call: 0 spends the budget after the first entity, a far
+		 * future time never does. Stops early once StopAfterSpawned entities exist, aborting the element. AfterCall
+		 * runs after every call.
+		 */
+		FSlicedRun ExecuteWithEndTime(double EndTime, int32 StopAfterSpawned = TNumericLimits<int32>::Max(), TFunction<void(const FSlicedRun&)> AfterCall = nullptr)
+		{
+			FPCGElementPtr Element = TestData->Settings->GetElement();
+			TUniquePtr<FPCGContext> Context = TestData->InitializeTestContext();
+			FSlicedRun Run;
+			while (!Run.bDone && Run.NumSpawned < StopAfterSpawned)
+			{
+				const int32 NumBefore = RootEntity->GetEntities().Num();
+				Context->AsyncState.EndTime = EndTime;
+				Run.bDone = Element->Execute(Context.Get());
+				if (Context->bIsPaused)
+				{
+					FlushAsyncLoading();
+					Context->bIsPaused = false;
+				}
+
+				const int32 NumSpawnedInCall = RootEntity->GetEntities().Num() - NumBefore;
+				++Run.NumCalls;
+				Run.NumCallsThatSpawned += NumSpawnedInCall > 0 ? 1 : 0;
+				Run.MaxSpawnedInOneCall = FMath::Max(Run.MaxSpawnedInOneCall, NumSpawnedInCall);
+				Run.NumSpawned += NumSpawnedInCall;
+				if (AfterCall)
+				{
+					AfterCall(Run);
+				}
+			}
+
+			if (!Run.bDone)
+			{
+				Element->Abort(Context.Get());
+			}
+			FPCGContext::Release(Context.Release());
+			return Run;
+		}
+
+		int32 NumManagedEntities()
+		{
+			int32 Num = 0;
+			for (UPCGManagedEntities* Managed : ManagedEntities())
+			{
+				Num += Managed->GeneratedEntities.Num();
+			}
+			return Num;
+		}
+
+		/** Five points along X with the cube, read by attribute. */
+		void AddFivePoints()
+		{
+			AddPoints({ FVector(0.0), FVector(200.0, 0.0, 0.0), FVector(400.0, 0.0, 0.0), FVector(600.0, 0.0, 0.0), FVector(800.0, 0.0, 0.0) });
+			SelectMeshByAttribute();
+		}
+
+		void UseGameWorld()
+		{
+			PCGEntityTestHelpers::DestroyTestWorld(GenerationWorld);
+			GenerationWorld = PCGEntityTestHelpers::CreateTestWorld(EWorldType::Game);
+			TestData->TestPCGComponent = PCGEntityTestHelpers::CreateExecutionSource(*GenerationWorld);
+			RootEntity = UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(GenerationWorld)
+				.SetEntityName(FName("SpawnStaticMeshEntitiesGameRoot"))
+				.SetInitialTransform(FTransform(FQuat::Identity, FVector(1000.0, 2000.0, 0.0))));
+			Settings->RootEntity = TSoftObjectPtr<UObject>(RootEntity);
+		}
+
+		/** Every point has its entity, at its location relative to the root entity, and every entity is in one managed resource. */
+		void TestEveryPointSpawnedOnce(const TCHAR* What)
+		{
+			const TArray<verse::entity*> Entities = GeneratedEntities();
+			TestEqual(FString::Printf(TEXT("%s: one entity per point under the root entity"), What), RootEntity->GetEntities().Num(), 5);
+			TestEqual(FString::Printf(TEXT("%s: every entity is in the managed resource"), What), NumManagedEntities(), 5);
+			TestEqual(FString::Printf(TEXT("%s: one managed resource holds them"), What), ManagedEntities().FilterByPredicate([](const UPCGManagedEntities* Managed) { return !Managed->GeneratedEntities.IsEmpty(); }).Num(), 1);
+			for (int32 Index = 0; Index < 5; ++Index)
+			{
+				TestNotNull(FString::Printf(TEXT("%s: entity of point %d"), What, Index), EntityAt(Entities, FVector(200.0 * Index, 0.0, 0.0) - FVector(1000.0, 2000.0, 0.0)));
+			}
+		}
+
 		TArray<UPCGManagedEntities*> ManagedEntities()
 		{
 			TArray<UPCGManagedEntities*> Result;
@@ -471,6 +561,148 @@ namespace PCGSpawnStaticMeshEntitiesTests
 			});
 		});
 
+		Describe("GameWorld", [this]()
+		{
+			It("SpawnsMeshEntitiesThatStayInTheGameWorldAndCleanupRemovesThem", [this]()
+			{
+				UseGameWorld();
+				UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(RootEntity, true);
+				SelectMeshByAttribute();
+				AddPoints({ FVector(1000.0, 2000.0, 0.0), FVector(1200.0, 2000.0, 0.0) });
+				Execute();
+
+				const TArray<verse::entity*> Entities = GeneratedEntities();
+				TestEqual(TEXT("One mesh entity per point"), Entities.Num(), 2);
+				TestEqual(TEXT("Every mesh entity is a child of the root entity"), RootEntity->GetEntities().Num(), 2);
+				for (verse::entity* Entity : Entities)
+				{
+					TestTrue(TEXT("Parented to the root entity"), Entity->GetParentNative() == RootEntity);
+					TestFalse(TEXT("No external package in a game world"), Entity->IsPackageExternal());
+					TestTrue(TEXT("Has its mesh's mesh_component class"), MeshComponentOf(Entity) && MeshComponentOf(Entity)->GetClass() == MeshComponentClassFor(CubePath));
+				}
+				TestNotNull(TEXT("Placed relative to the root entity"), EntityAt(Entities, FVector(200.0, 0.0, 0.0)));
+
+				const UStaticMesh* Cube = Cast<UStaticMesh>(CubePath.TryLoad());
+				const bool bForwarded = Cube && ForwardedPoints.Num() == 1 && ForwardedPoints[0]->GetNumPoints() == 2;
+				TestTrue(TEXT("The points are forwarded"), bForwarded);
+				if (bForwarded)
+				{
+					const FBox CubeBounds = Cube->GetBoundingBox();
+					TestTrue(TEXT("A forwarded point takes the bounds of its mesh"), ForwardedPoints[0]->GetConstBoundsMinValueRange()[1].Equals(CubeBounds.Min, 0.1) && ForwardedPoints[0]->GetConstBoundsMaxValueRange()[1].Equals(CubeBounds.Max, 0.1));
+				}
+
+				ReleaseGenerated();
+				TestEqual(TEXT("Cleanup removes the mesh entities"), RootEntity->GetEntities().Num(), 0);
+			});
+		});
+
+		Describe("TimeSlicing", [this]()
+		{
+			It("SpawnsOneEntityPerCallOnceTheFrameBudgetIsSpent", [this]()
+			{
+				AddFivePoints();
+				const FSlicedRun Run = ExecuteWithEndTime(0.0);
+				TestTrue(TEXT("Done"), Run.bDone);
+				TestEqual(TEXT("Five calls spawned an entity"), Run.NumCallsThatSpawned, 5);
+				TestEqual(TEXT("One entity per call"), Run.MaxSpawnedInOneCall, 1);
+				TestEveryPointSpawnedOnce(TEXT("Sliced"));
+			});
+
+			It("SpawnsEverythingInOneCallWithinTheFrameBudget", [this]()
+			{
+				AddFivePoints();
+				const FSlicedRun Run = ExecuteWithEndTime(TNumericLimits<double>::Max());
+				TestTrue(TEXT("Done"), Run.bDone);
+				TestEqual(TEXT("One call spawned every entity"), Run.NumCallsThatSpawned, 1);
+				TestEveryPointSpawnedOnce(TEXT("One call"));
+			});
+
+			It("SpawnsOneEntityPerCallInAGameWorld", [this]()
+			{
+				UseGameWorld();
+				AddFivePoints();
+				const FSlicedRun Run = ExecuteWithEndTime(0.0);
+				TestTrue(TEXT("Done"), Run.bDone);
+				TestEqual(TEXT("Five calls spawned an entity"), Run.NumCallsThatSpawned, 5);
+				TestEveryPointSpawnedOnce(TEXT("Game world"));
+				for (verse::entity* Entity : GeneratedEntities())
+				{
+					TestFalse(TEXT("No external package in a game world"), Entity->IsPackageExternal());
+				}
+			});
+
+			It("ACleanupOfTheExecutionSourceAfterACancelReleasesWhatWasSpawned", [this]()
+			{
+				AddFivePoints();
+				const FSlicedRun Run = ExecuteWithEndTime(0.0, /*StopAfterSpawned=*/2);
+				TestFalse(TEXT("Cancelled before the end"), Run.bDone);
+				TestEqual(TEXT("Two entities were spawned"), RootEntity->GetEntities().Num(), 2);
+				TestEqual(TEXT("Both are in the managed resource"), NumManagedEntities(), 2);
+
+				TestData->TestPCGComponent->CleanupLocalImmediate(/*bRemoveComponents=*/true);
+				TestEqual(TEXT("The cleanup removes them from the root entity"), RootEntity->GetEntities().Num(), 0);
+				TestEqual(TEXT("No managed entities are left"), NumManagedEntities(), 0);
+			});
+
+			It("ATargetThatChangesBetweenSlicesReportsAnErrorAndSpawnsNoMore", [this]()
+			{
+				AddFivePoints();
+				verse::entity* OtherRoot = UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(GenerationWorld).SetEntityName(FName("SpawnStaticMeshEntitiesOtherRoot")));
+				AddExpectedError(TEXT("went away or changed"), EAutomationExpectedErrorFlags::Contains, 1);
+				const FSlicedRun Run = ExecuteWithEndTime(0.0, TNumericLimits<int32>::Max(), [this, OtherRoot](const FSlicedRun& Current)
+				{
+					if (Current.NumSpawned == 2)
+					{
+						Settings->RootEntity = TSoftObjectPtr<UObject>(OtherRoot);
+					}
+				});
+
+				TestTrue(TEXT("Done"), Run.bDone);
+				TestEqual(TEXT("The first target keeps what it got"), RootEntity->GetEntities().Num(), 2);
+				TestEqual(TEXT("The new target got nothing"), OtherRoot->GetEntities().Num(), 0);
+				TestEqual(TEXT("What was spawned is still managed"), NumManagedEntities(), 2);
+			});
+
+			It("RecordsEveryEntityAddedOverSeveralCallsWithInstanceDataObjects", [this]()
+			{
+				IConsoleVariable* IDOEnableCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("IDO.Enable"));
+				if (!TestNotNull(TEXT("IDO.Enable console variable"), IDOEnableCVar))
+				{
+					return;
+				}
+				const bool bAmbientIDOEnable = IDOEnableCVar->GetBool();
+				ON_SCOPE_EXIT
+				{
+					IDOEnableCVar->Set(bAmbientIDOEnable, ECVF_SetByConsole);
+				};
+
+				UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(RootEntity, true);
+				AddFivePoints();
+				for (const bool bIDOEnable : { true, false })
+				{
+					IDOEnableCVar->Set(bIDOEnable, ECVF_SetByConsole);
+					const FSlicedRun Run = ExecuteWithEndTime(0.0);
+					TestEqual(TEXT("Five calls spawned an entity"), Run.NumCallsThatSpawned, 5);
+					TestEveryPointSpawnedOnce(bIDOEnable ? TEXT("IDO on") : TEXT("IDO off"));
+					for (verse::entity* Entity : GeneratedEntities())
+					{
+						TestTrue(TEXT("Has its own package"), Entity->IsPackageExternal());
+						TestTrue(TEXT("Recorded as added to the root entity"), PCGEntityTestHelpers::OwnedEntityOverrideOperation(RootEntity, Entity) == EOverriddenPropertyOperation::Add);
+					}
+					ReleaseGenerated();
+				}
+			});
+
+			It("WarnsOncePerMeshAboutAMaterialOverrideAcrossCalls", [this]()
+			{
+				AddPointsWithMaterialOverrides({ FVector(0.0), FVector(200.0, 0.0, 0.0), FVector(400.0, 0.0, 0.0) }, { FSoftObjectPath(), FSoftObjectPath(), MaterialPath });
+				AddExpectedError(TEXT("has no material slot 2"), EAutomationExpectedErrorFlags::Contains, 1);
+				const FSlicedRun Run = ExecuteWithEndTime(0.0);
+				TestEqual(TEXT("Three calls spawned an entity"), Run.NumCallsThatSpawned, 3);
+				TestEqual(TEXT("Every point has an entity"), RootEntity->GetEntities().Num(), 3);
+			});
+		});
+
 		Describe("Descriptor", [this]()
 		{
 			It("AppliesEveryDescriptorPropertyToTheMeshComponent", [this]()
@@ -754,13 +986,14 @@ namespace PCGSpawnStaticMeshEntitiesTests
 
 		Describe("Capabilities", [this]()
 		{
-			It("DeclaresEntityAccessInTheEditorRatherThanActorAccess", [this]()
+			It("DeclaresEntityAccessRatherThanActorAccess", [this]()
 			{
 				const EPCGNodeCapabilities Capabilities = Settings->GetNodeCapabilities();
 				TestTrue(TEXT("Generates artifacts"), EnumHasAnyFlags(Capabilities, EPCGNodeCapabilities::GeneratesArtifacts));
 				TestTrue(TEXT("Accesses entities, so restrictions that ban entity access filter it"), EnumHasAnyFlags(Capabilities, EPCGNodeCapabilities::AccessesEntities));
 				TestFalse(TEXT("Does not access actors"), EnumHasAnyFlags(Capabilities, EPCGNodeCapabilities::AccessesActors));
-				TestTrue(TEXT("Editor only, since the node spawns only in the editor"), EnumHasAnyFlags(Capabilities, EPCGNodeCapabilities::EditorOnly));
+				TestFalse(TEXT("Not editor only: the node also spawns at runtime"), EnumHasAnyFlags(Capabilities, EPCGNodeCapabilities::EditorOnly));
+				TestFalse(TEXT("The settings are not editor only"), Settings->IsEditorOnlySettings());
 			});
 		});
 	}

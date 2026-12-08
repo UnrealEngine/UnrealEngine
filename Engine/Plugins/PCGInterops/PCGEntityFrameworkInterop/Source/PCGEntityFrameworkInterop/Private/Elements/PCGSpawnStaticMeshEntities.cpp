@@ -11,7 +11,6 @@
 #include "PCGManagedResourceContainer.h"
 #include "PCGPin.h"
 #include "Elements/PCGMeshSpawnerContextBase.h"
-#include "Helpers/PCGHelpers.h"
 #include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "Utils/PCGLogErrors.h"
 
@@ -47,7 +46,6 @@ namespace PCGSpawnStaticMeshEntities
 		Context.OutputData.TaggedData = Context.InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	}
 
-#if WITH_EDITOR
 	/**
 	 * The root entity override, else the execution target entity. Null when the override is set but does not resolve,
 	 * rather than the execution target entity, which the mesh entities would then silently go under. Never the level
@@ -62,12 +60,6 @@ namespace PCGSpawnStaticMeshEntities
 	/** The entity to spawn under. Null when the node cannot spawn, which is reported on the graph. */
 	static verse::entity* ResolveTargetEntity(const UPCGSpawnStaticMeshEntitiesSettings& Settings, FPCGContext& Context)
 	{
-		if (PCGHelpers::IsRuntimeOrPIE())
-		{
-			PCGLog::LogErrorOnGraph(LOCTEXT("CannotSpawnStaticMeshAtRuntime", "It is not currently supported to add static meshes at runtime."), &Context);
-			return nullptr;
-		}
-
 		verse::entity* TargetEntity = FindTargetEntity(Settings, Context);
 		if (!TargetEntity)
 		{
@@ -240,7 +232,6 @@ namespace PCGSpawnStaticMeshEntities
 		// Brings the slots and the render state of the component along.
 		MeshComponent.SetMaterial(Material, SlotOverride.SlotIndex);
 	}
-#endif // WITH_EDITOR
 }
 
 void UPCGSpawnStaticMeshEntitiesSettings::PostLoad()
@@ -289,22 +280,17 @@ FPCGElementPtr UPCGSpawnStaticMeshEntitiesSettings::CreateElement() const
 
 UObject* FPCGSpawnStaticMeshEntitiesElement::GetTargetEntity(FPCGMeshSpawnerContextBase* Context) const
 {
-#if WITH_EDITOR
 	check(Context);
 	const UPCGSpawnStaticMeshEntitiesSettings* Settings = Context->GetInputSettings<UPCGSpawnStaticMeshEntitiesSettings>();
 	check(Settings);
 
 	return PCGSpawnStaticMeshEntities::FindTargetEntity(*Settings, *Context);
-#else // !WITH_EDITOR
-	return nullptr;
-#endif // WITH_EDITOR
 }
 
 bool FPCGSpawnStaticMeshEntitiesElement::PrepareDataInternal(FPCGContext* InContext) const
 {
 	check(InContext);
 
-#if WITH_EDITOR
 	FPCGMeshSpawnerContextBase* Context = static_cast<FPCGMeshSpawnerContextBase*>(InContext);
 	const UPCGSpawnStaticMeshEntitiesSettings* Settings = Context->GetInputSettings<UPCGSpawnStaticMeshEntitiesSettings>();
 	check(Settings);
@@ -319,11 +305,22 @@ bool FPCGSpawnStaticMeshEntitiesElement::PrepareDataInternal(FPCGContext* InCont
 	}
 
 	return FPCGMeshSpawnerElementBase::PrepareDataInternal(Context);
-#else // !WITH_EDITOR
-	PCGLog::LogErrorOnGraph(LOCTEXT("SpawnStaticMeshEntitiesInNonEditorBuilds", "It is currently not possible to create mesh component classes at runtime"), InContext);
-	PCGSpawnStaticMeshEntities::ForwardInputPoints(*InContext);
-	return true;
-#endif // WITH_EDITOR
+}
+
+FPCGContext* FPCGSpawnStaticMeshEntitiesElement::CreateContext()
+{
+	return new FPCGSpawnStaticMeshEntitiesContext();
+}
+
+void FPCGSpawnStaticMeshEntitiesContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
+{
+	FPCGMeshSpawnerContextBase::AddExtraStructReferencedObjects(Collector);
+	for (const TPair<FSoftObjectPath, TSubclassOf<verse::mesh_component>>& MeshComponentClass : MeshComponentClasses)
+	{
+		TObjectPtr<UClass> Class = MeshComponentClass.Value.Get();
+		Collector.AddReferencedObject(Class);
+	}
+	Collector.AddReferencedObject(ManagedEntities);
 }
 
 bool FPCGSpawnStaticMeshEntitiesElement::ExecuteInternal(FPCGContext* InContext) const
@@ -332,10 +329,9 @@ bool FPCGSpawnStaticMeshEntitiesElement::ExecuteInternal(FPCGContext* InContext)
 	check(InContext);
 	check(IsInGameThread());
 
-#if WITH_EDITOR
 	using namespace PCGSpawnStaticMeshEntities;
 
-	FPCGMeshSpawnerContextBase* Context = static_cast<FPCGMeshSpawnerContextBase*>(InContext);
+	FPCGSpawnStaticMeshEntitiesContext* Context = static_cast<FPCGSpawnStaticMeshEntitiesContext*>(InContext);
 	const UPCGSpawnStaticMeshEntitiesSettings* Settings = Context->GetInputSettings<UPCGSpawnStaticMeshEntitiesSettings>();
 	check(Settings);
 
@@ -352,12 +348,30 @@ bool FPCGSpawnStaticMeshEntitiesElement::ExecuteInternal(FPCGContext* InContext)
 		return true;
 	}
 
-	// Resolved again rather than taken from the prepared data: the meshes can take several frames to load, in which
-	// the entity can go away and a play session can start.
-	verse::entity* TargetEntity = ResolveTargetEntity(*Settings, *Context);
-	if (!TargetEntity)
+	verse::entity* TargetEntity = nullptr;
+	if (!Context->bSpawnStarted)
 	{
-		return true;
+		// Resolved again rather than taken from the prepared data: the meshes can take several frames to load, in which
+		// the entity can go away and a play session can start.
+		TargetEntity = ResolveTargetEntity(*Settings, *Context);
+		if (!TargetEntity)
+		{
+			return true;
+		}
+
+		Context->bSpawnStarted = true;
+		Context->TargetEntity = TargetEntity;
+		Context->ParentTransform = UE::SceneGraphAPI::GetGlobalFTransform(TargetEntity);
+	}
+	else
+	{
+		TargetEntity = Context->TargetEntity.Get();
+		if (!TargetEntity || TargetEntity != FindTargetEntity(*Settings, *Context))
+		{
+			PCGLog::LogErrorOnGraph(LOCTEXT("TargetEntityChanged", "The target entity went away or changed while the mesh entities were spawned over several frames, so no more were spawned."), Context);
+			Context->MeshInstancesData.Reset();
+			return true;
+		}
 	}
 
 	// Checked before anything is created: an entity its execution source cannot track would never be cleaned up.
@@ -367,106 +381,126 @@ bool FPCGSpawnStaticMeshEntitiesElement::ExecuteInternal(FPCGContext* InContext)
 		return true;
 	}
 
+#if WITH_EDITOR
 	FPCGEntityChangeOriginScope ChangeOrigin(ExecutionSourceObject);
+#endif // WITH_EDITOR
 
-	TSet<FString> ReportedIssues;
-	const auto ReportOnce = [Context, &ReportedIssues](const FText& Issue)
+	const auto ReportOnce = [Context](const FText& Issue)
 	{
 		bool bAlreadyReported = false;
-		ReportedIssues.Add(Issue.ToString(), &bAlreadyReported);
+		Context->ReportedIssues.Add(Issue.ToString(), &bAlreadyReported);
 		if (!bAlreadyReported)
 		{
 			PCGLog::LogWarningOnGraph(Issue, Context);
 		}
 	};
 
-	const FTransform ParentTransform = UE::SceneGraphAPI::GetGlobalFTransform(TargetEntity);
-
-	TMap<FSoftObjectPath, TSubclassOf<verse::mesh_component>> MeshComponentClasses;
-	TArray<TNonNullPtr<verse::entity>> ConstructedEntities;
-	TArray<TNonNullPtr<verse::entity>> AddedEntities;
-
-	// The material overrides of each instance list that has some, and the mesh components that take them.
-	TArray<TArray<FMaterialSlotOverride>> MaterialOverrides;
-	TArray<TPair<verse::mesh_component*, int32>> MaterialOverrideTargets;
-
+	// Instance lists are taken from the back, as the base element does, and the instances of a list in order.
+	bool bStopped = false;
+	while (!bStopped && !Context->MeshInstancesData.IsEmpty())
 	{
-		UE::SceneGraphAPI::FBatchOperationScope BatchOperationScope(World);
-
-		for (const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData : Context->MeshInstancesData)
+		const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Last();
+		while (!bStopped && Context->CurrentDataIndex < InstanceListData.MeshInstances.Num())
 		{
-			for (const FPCGMeshInstanceList& InstanceList : InstanceListData.MeshInstances)
+			const FPCGMeshInstanceList& InstanceList = InstanceListData.MeshInstances[Context->CurrentDataIndex];
+			const FPCGMeshEntityDescriptorWrapper* DescriptorWrapper = InstanceList.DescriptorWrapper.GetPtr<FPCGMeshEntityDescriptorWrapper>();
+			const TSubclassOf<verse::mesh_component> MeshComponentClass = (DescriptorWrapper && !InstanceList.Instances.IsEmpty())
+				? ResolveMeshComponentClass(*Settings, *Context, DescriptorWrapper->Descriptor, Context->MeshComponentClasses)
+				: nullptr;
+
+			if (MeshComponentClass)
 			{
-				const FPCGMeshEntityDescriptorWrapper* DescriptorWrapper = InstanceList.DescriptorWrapper.GetPtr<FPCGMeshEntityDescriptorWrapper>();
-				if (!DescriptorWrapper || InstanceList.Instances.IsEmpty())
+				const TArray<FMaterialSlotOverride> SlotOverrides = ResolveMaterialOverrides(*DescriptorWrapper, *MeshComponentClass.Get(), ReportOnce);
+				TArray<TNonNullPtr<verse::entity>> ConstructedEntities;
+				TArray<verse::mesh_component*> MeshComponents;
+				TArray<TNonNullPtr<verse::entity>> AddedEntities;
+
 				{
-					continue;
-				}
+					UE::SceneGraphAPI::FBatchOperationScope BatchOperationScope(World);
 
-				const TSubclassOf<verse::mesh_component> MeshComponentClass = ResolveMeshComponentClass(*Settings, *Context, DescriptorWrapper->Descriptor, MeshComponentClasses);
-				if (!MeshComponentClass)
-				{
-					continue;
-				}
-
-				int32 MaterialOverridesIndex = INDEX_NONE;
-				if (TArray<FMaterialSlotOverride> SlotOverrides = ResolveMaterialOverrides(*DescriptorWrapper, *MeshComponentClass.Get(), ReportOnce); !SlotOverrides.IsEmpty())
-				{
-					MaterialOverridesIndex = MaterialOverrides.Add(MoveTemp(SlotOverrides));
-				}
-
-				for (const FTransform& GlobalTransform : InstanceList.Instances)
-				{
-					verse::entity* Entity = UE::SceneGraphAPI::ConstructEntity(TargetEntity, verse::entity::StaticClass());
-
-					verse::transform_component* TransformComponent = UE::SceneGraphAPI::AddTransformComponent(Entity);
-					check(TransformComponent);
-
-					verse::mesh_component* MeshComponent = UE::SceneGraphAPI::CreateComponent<verse::mesh_component>(Entity, MeshComponentClass.Get());
-					check(MeshComponent);
-
-					UE::SceneGraphAPI::SetLocalTransformOnComponent(TransformComponent, GlobalTransform.GetRelativeTransform(ParentTransform));
-					SetMeshComponentProperties(*DescriptorWrapper, *MeshComponent);
-
-					ConstructedEntities.Add(Entity);
-					if (MaterialOverridesIndex != INDEX_NONE)
+					while (Context->CurrentInstanceIndex < InstanceList.Instances.Num())
 					{
-						MaterialOverrideTargets.Emplace(MeshComponent, MaterialOverridesIndex);
+						if (!Context->ManagedEntities)
+						{
+							// Registered before the first entity, so that a cleanup after a cancel releases whatever was spawned.
+							Context->ManagedEntities = NewObject<UPCGManagedEntities>(ExecutionSourceObject);
+							Context->ManagedEntities->RootEntity = TSoftObjectPtr<UObject>(TargetEntity);
+							ContainerHelper.AddManagedResource(Context->ManagedEntities);
+						}
+
+						const FTransform& GlobalTransform = InstanceList.Instances[Context->CurrentInstanceIndex++];
+						verse::entity* Entity = UE::SceneGraphAPI::ConstructEntity(TargetEntity, verse::entity::StaticClass());
+
+						verse::transform_component* TransformComponent = UE::SceneGraphAPI::AddTransformComponent(Entity);
+						check(TransformComponent);
+
+						verse::mesh_component* MeshComponent = UE::SceneGraphAPI::CreateComponent<verse::mesh_component>(Entity, MeshComponentClass.Get());
+						check(MeshComponent);
+
+						UE::SceneGraphAPI::SetLocalTransformOnComponent(TransformComponent, GlobalTransform.GetRelativeTransform(Context->ParentTransform));
+						SetMeshComponentProperties(*DescriptorWrapper, *MeshComponent);
+
+						ConstructedEntities.Add(Entity);
+						MeshComponents.Add(MeshComponent);
+
+						if (Context->AsyncState.ShouldStop())
+						{
+							bStopped = true;
+							break;
+						}
 					}
+
+					AddedEntities = PCGEntityHelpers::AddConstructedEntitiesForWorld(*World, TargetEntity, ConstructedEntities);
+					ensure(AddedEntities.Num() == ConstructedEntities.Num());
+				}
+
+				for (const TNonNullPtr<verse::entity>& Entity : AddedEntities)
+				{
+					Context->ManagedEntities->GeneratedEntities.Emplace(Entity.Get());
+				}
+
+				// A component only has material slots once its entity is added.
+				for (verse::mesh_component* MeshComponent : MeshComponents)
+				{
+					for (const FMaterialSlotOverride& SlotOverride : SlotOverrides)
+					{
+						ApplyMaterialOverride(SlotOverride, *MeshComponent);
+					}
+				}
+			}
+
+			if (!MeshComponentClass || Context->CurrentInstanceIndex >= InstanceList.Instances.Num())
+			{
+				// After the mesh is resolved, which is when a synchronous load brings it in.
+				if (const FPCGMeshDescriptorWrapperBase* DescriptorWrapperBase = InstanceList.DescriptorWrapper.GetPtr<FPCGMeshDescriptorWrapperBase>())
+				{
+					bool bAlreadyApplied = false;
+					Context->MeshesWithBoundsApplied.Add(DescriptorWrapperBase->GetMesh(), &bAlreadyApplied);
+					if (!bAlreadyApplied)
+					{
+						ApplyMeshBoundsToOutputPoints(Context, *DescriptorWrapperBase);
+					}
+				}
+
+				++Context->CurrentDataIndex;
+				Context->CurrentInstanceIndex = 0;
+
+				// Lists that spawn nothing never reach the check in the spawn loop.
+				if (!bStopped && Context->AsyncState.ShouldStop())
+				{
+					bStopped = true;
 				}
 			}
 		}
 
-		AddedEntities = PCGEntityHelpers::AddConstructedEntities(TargetEntity, ConstructedEntities);
-		ensure(AddedEntities.Num() == ConstructedEntities.Num());
-	}
-
-	// After the meshes are resolved, which is when a synchronous load brings them in.
-	ApplyMeshBoundsToOutputPoints(Context);
-
-	// A component only has material slots once its entity is added.
-	for (const TPair<verse::mesh_component*, int32>& Target : MaterialOverrideTargets)
-	{
-		for (const FMaterialSlotOverride& SlotOverride : MaterialOverrides[Target.Value])
+		if (Context->CurrentDataIndex >= InstanceListData.MeshInstances.Num())
 		{
-			ApplyMaterialOverride(SlotOverride, *Target.Key);
+			Context->MeshInstancesData.RemoveAtSwap(Context->MeshInstancesData.Num() - 1);
+			Context->CurrentDataIndex = 0;
 		}
 	}
 
-	if (!AddedEntities.IsEmpty())
-	{
-		UPCGManagedEntities* ManagedEntities = NewObject<UPCGManagedEntities>(ExecutionSourceObject);
-		ManagedEntities->RootEntity = TSoftObjectPtr<UObject>(TargetEntity);
-		ManagedEntities->GeneratedEntities.Reserve(AddedEntities.Num());
-		for (const TNonNullPtr<verse::entity>& Entity : AddedEntities)
-		{
-			ManagedEntities->GeneratedEntities.Emplace(Entity.Get());
-		}
-		ContainerHelper.AddManagedResource(ManagedEntities);
-	}
-#endif // WITH_EDITOR
-
-	return true;
+	return Context->MeshInstancesData.IsEmpty();
 }
 
 #undef LOCTEXT_NAMESPACE
