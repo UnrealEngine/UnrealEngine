@@ -278,6 +278,7 @@ struct FStructLiteral : FMemberLiteral
 };
 inline constexpr FStructLiteral operator ""_Struct(const char* Name, std::size_t Len)	{ return { {Name, Len}, 0 }; }
 inline constexpr FStructLiteral operator ""_Structs(const char* Name, std::size_t Len)	{ return { {Name, Len}, 1 }; }
+inline constexpr FStructLiteral SuperStruct = { {nullptr, 0}, 0 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 

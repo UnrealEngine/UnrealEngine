@@ -213,9 +213,11 @@ public:
 	using FBatchWriterBase::FBatchWriterBase;
 
 	FBuiltStruct*				Build(FMemberBuilder& Members, const FStructDeclaration& Decl) const	{ return Members.BuildAndReset(Scratch, Decl, GDebug); }
+	void						BuildSuper(FMemberBuilder& Members, const FStructDeclaration& Super) const { Members.BuildSuperStruct(Scratch, Super, GDebug); }
 	FTypedRange					BuildRange(FStructRangeBuilder& Structs, const FStructDeclaration& Decl) const { return Structs.BuildAndReset(Scratch, Decl, GDebug); }
 	void						Save(FDeclId Type, const FBuiltStruct* Value)							{ Roots.Emplace(Type, Value); }
 	TArray64<uint8>				Write() const															{ return FBatchWriterBase::Write(OldTypes); }
+	using FBatchWriterBase::Write;
 	
 	FUnboundDeclarations		OldTypes;
 };
@@ -414,7 +416,12 @@ struct FUpgradedBatch
 	TConstArrayView<FUpgradedInstance>		Roots;
 	FLooseIndexers&							LooseIds;
 
-	FAnsiString ResolveName(FDeclId Id, FLooseMember Member) const { return GIds.ResolveName(LooseIds.Get(Id).Resolve(Member.GetName()).Get().Id); }
+	// @return an empty name for a super
+	FAnsiString ResolveName(FDeclId Id, FLooseMember Member) const
+	{
+		const FOptionalMemberId Name = LooseIds.Get(Id).Resolve(Member.GetName());
+		return Name ? FAnsiString(GIds.ResolveName(Name.Get().Id)) : FAnsiString();
+	}
 };
 
 static void RunUntyped(void (*WriteUntyped)(FBatchWriter&), void (*ChronicleUntyped)(FTestUpgrades), void (*TestUntyped)(FUpgradedBatch))
@@ -445,6 +452,17 @@ static void RunUntyped(void (*WriteUntyped)(FBatchWriter&), void (*ChronicleUnty
 		CHECK(!Upgrader.MatchSchemas(NewTypes));
 		
 		Roots = Upgrader.Upgrade(OldBatch.GetRoots(), *History, Scratch);
+	}
+	
+	// The result can be saved, with schemas that match the latest declarations
+	if (TArray<FUpgradedInstance> Fixed = Roots.FilterByPredicate([](const FUpgradedInstance& Root) { return !!Root.Fixed; }); !Fixed.IsEmpty())
+	{
+		FBatchWriter NewBatch(Scratch);
+		NewBatch.SetRoots(Fixed);
+		TArray64<uint8> NewData = NewBatch.Write(NewTypes);
+		FBatchLoader Resaved(MakeMemoryView(NewData));
+		FBatchUpgrader Rematcher(Resaved.GetSchemas(), Resaved.GetRuntimeIds(), GIds);
+		CHECK(Rematcher.MatchSchemas(NewTypes));
 	}
 	
 	// Finally test upgraded output
@@ -1782,6 +1800,11 @@ static bool IsLooseStruct(const FLooseMember& Member)
 	return Member && Member.GetType().IsStruct() && !Member.GetValue().Meta.InnermostSchema;
 }
 
+static bool IsSourceStruct(const FLooseMember& Member)
+{
+	return Member && Member.GetType().IsStruct() && Member.GetValue().Meta.InnermostSchema;
+}
+
 // @return a set or mismatched member
 static const FLooseMember* FindLoose(const FUpgradedBatch& Batch, FDeclId Id, TConstArrayView64<FLooseMember> Members, const char* Name)
 {
@@ -1793,6 +1816,11 @@ static const FLooseMember* FindLoose(const FUpgradedBatch& Batch, FDeclId Id, TC
 		}
 	}
 	return nullptr;
+}
+
+static const FLooseMember* FindLoose(const FUpgradedBatch& Batch, const FUpgradedInstance& Root, const char* Name)
+{
+	return FindLoose(Batch, Root.Type, TConstArrayView64<FLooseMember>(Root.Loose), Name);
 }
 
 static const FLooseMember* FindLoose(const FUpgradedBatch& Batch, const FLooseMember& Struct, const char* Name)
@@ -1811,7 +1839,7 @@ static const FLooseMember& GetLoose(const FLooseMember* Member)
 
 static const FLooseMember& GetLoose(const FUpgradedBatch& Batch, const FUpgradedInstance& Root, const char* Name)
 {
-	return GetLoose(FindLoose(Batch, Root.Type, TConstArrayView64<FLooseMember>(Root.Loose), Name));
+	return GetLoose(FindLoose(Batch, Root, Name));
 }
 
 static const FLooseMember& GetLoose(const FUpgradedBatch& Batch, const FLooseMember& Struct, const char* Name)
@@ -1919,6 +1947,122 @@ static void TestMismatchedUnits(FUpgradedBatch Batch, EMismatch Expected, const 
 	CHECK(Batch.Roots[1].Fixed == nullptr);
 	CHECK(Batch.Roots[1].Mismatch == Expected);
 	CHECK(GetS32(GetLoose(Batch, Batch.Roots[1], LengthName)) == 3);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Inheritance test helpers
+
+// The super is the member without name
+template<class RootOrStruct>
+static const FLooseMember* FindSuper(const FUpgradedBatch& Batch, const RootOrStruct& In)
+{
+	return FindLoose(Batch, In, "");
+}
+
+template<class RootOrStruct>
+static const FLooseMember& GetSuper(const FUpgradedBatch& Batch, const RootOrStruct& In)
+{
+	return GetLoose(Batch, In, "");
+}
+
+// A super is a static struct of its type, also when it was saved as a dynamic struct
+static bool IsStructType(const FLooseMember& Member, FTypename Type, uint16 Version = 0)
+{
+	const FLooseType Expected = { .InnermostType = InnermostStaticStruct, .InnermostVersion = Version, .InnermostId = FInnerId(IndexDecl(Type)) };
+	return Member.GetType().Compare(Expected);
+}
+
+static TConstArrayView<FBuiltMember> ViewMembers(const FBuiltStruct* Struct)
+{
+	CHECK(Struct);
+	return Struct ? MakeArrayView(Struct->Members, Struct->NumMembers) : TConstArrayView<FBuiltMember>();
+}
+
+static const FBuiltMember* FindBuilt(const FBuiltStruct* Struct, const char* Name)
+{
+	const FMemberId Id = GIds.NameMember(Name);
+	return ViewMembers(Struct).FindByPredicate([Id](const FBuiltMember& Member) { return Member.Name && Member.Name.Get() == Id; });
+}
+
+static int32 GetBuiltS32(const FBuiltStruct* Struct, const char* Name)
+{
+	const FBuiltMember* Member = FindBuilt(Struct, Name);
+	CHECK(Member);
+	return Member ? static_cast<int32>(Member->Value.Leaf) : MIN_int32;
+}
+
+static const FBuiltStruct* GetBuiltStruct(const FBuiltStruct* Struct, const char* Name)
+{
+	const FBuiltMember* Member = FindBuilt(Struct, Name);
+	CHECK(Member);
+	return Member ? Member->Value.Struct : nullptr;
+}
+
+static bool HasBuiltSuper(const FBuiltStruct* Struct)
+{
+	const TConstArrayView<FBuiltMember> Members = ViewMembers(Struct);
+	return Members.Num() > 0 && IsSuper(Members[0].DeepType.Type);
+}
+
+// @return the built super, which must be of a type. Building skips the supers that have no members of their own.
+static const FBuiltStruct* GetBuiltSuper(const FBuiltStruct* Struct, FTypename Type)
+{
+	const bool bOfType = HasBuiltSuper(Struct) && Struct->Members[0].DeepType.InnermostId == ToOptional(FInnerId(IndexDecl(Type)));
+	CHECK(bOfType);
+	return bOfType ? Struct->Members[0].Value.Struct : nullptr;
+}
+
+// Test.Low, Test.Mid : Test.Low and Test.Top : Test.Mid with an S32 member each
+struct FLineage
+{
+	const FStructDeclaration&	Low;
+	const FStructDeclaration&	Mid;
+	const FStructDeclaration&	Top;
+};
+
+static FLineage DeclareLineage(FUnboundDeclarations& Types, const char* LowMember = "LInt", const char* MidMember = "MInt", const char* TopMember = "TInt")
+{
+	const FStructDeclaration& Low = Types.Declare("Test", "Low", {LowMember}, {SpecS32}, EMemberPresence::AllowSparse);
+	const FStructDeclaration& Mid = Types.Declare("Test", "Mid", {MidMember}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Low.Id));
+	const FStructDeclaration& Top = Types.Declare("Test", "Top", {TopMember}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Mid.Id));
+	return {Low, Mid, Top};
+}
+
+// Adds the members of a Test.Top. A struct without value has no member, a save skips it if it is a super.
+static void AddTop(FMemberBuilder& Members, const FBatchWriter& Batch, const FLineage& Types, TOptional<int32> L, TOptional<int32> M, TOptional<int32> T)
+{
+	if (L)
+	{
+		Members.Add(Types.Low.MemberNames[0], *L);
+	}
+	Batch.BuildSuper(Members, Types.Low);
+	if (M)
+	{
+		Members.Add(Types.Mid.MemberNames[0], *M);
+	}
+	Batch.BuildSuper(Members, Types.Mid);
+	if (T)
+	{
+		Members.Add(Types.Top.MemberNames[0], *T);
+	}
+}
+
+static void SaveTop(FBatchWriter& Batch, const FLineage& Types, TOptional<int32> L, TOptional<int32> M, TOptional<int32> T)
+{
+	FMemberBuilder Members;
+	AddTop(Members, Batch, Types, L, M, T);
+	Batch.Save(Types.Top.Id, Batch.Build(Members, Types.Top));
+}
+
+// Saves five Test.Top that differ in which supers they have, the super of a Top is saved as a Mid or as a Low
+static void SaveLineage(FBatchWriter& Batch, const FLineage& Types)
+{
+	SaveTop(Batch, Types, 1, 2, 3);					// 0: Top : Mid : Low
+	SaveTop(Batch, Types, 4, NullOpt, 5);			// 1: Top : Low, Mid is skipped
+	SaveTop(Batch, Types, NullOpt, NullOpt, 6);		// 2: Top
+	SaveTop(Batch, Types, NullOpt, 8, 9);			// 3: Top : Mid
+	SaveTop(Batch, Types, 10, 11, NullOpt);			// 4: Top : Mid : Low, Top has no member of its own
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3490,6 +3634,781 @@ TEST_CASE_NAMED(FNessUpgradeTest, "System::Ness::Upgrade", "[Ness][SmokeFilter]"
 
 	SECTION("Inheritance")
 	{
+		SECTION("Kept")
+		{
+			// Only Test.Top changes, its supers stay saved and are rebuilt without being loosened
+			RunUntyped([](FBatchWriter& Batch) { SaveLineage(Batch, DeclareLineage(Batch.OldTypes, "LInt", "MInt", "TOld")); },
+			[](FTestUpgrades Upgrades)
+			{
+				DeclareLineage(Upgrades.NewTypes, "LInt", "MInt", "TNew");
+				Chronicle(Upgrades.History, {"Test", "Top"}, 0, [](IOps& Ops) { Ops.Add({"TOld"_S32}, {"TNew"_S32}, &Scale<0>); });
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 5);
+				for (const FUpgradedInstance& Root : Batch.Roots)
+				{
+					CHECK(Root.Fixed);
+					CHECK(Root.Mismatch == EMismatch::No);
+				}
+
+				// The super comes first and is a Test.Mid, also the one that was saved as a Test.Low
+				for (int32 Idx : {0, 1, 3, 4})
+				{
+					const FLooseMember& Super = GetSuper(Batch, Batch.Roots[Idx]);
+					CHECK(IsSourceStruct(Super));
+					CHECK(IsStructType(Super, {"Test", "Mid"}));
+					CHECK(&Super == &Batch.Roots[Idx].Loose[0]);
+				}
+				CHECK(FindSuper(Batch, Batch.Roots[2]) == nullptr);
+
+				const FBuiltStruct* Top0 = Batch.Roots[0].Fixed;
+				const FBuiltStruct* Mid0 = GetBuiltSuper(Top0, {"Test", "Mid"});
+				CHECK(GetBuiltS32(Top0, "TNew") == 3);
+				CHECK(GetBuiltS32(Mid0, "MInt") == 2);
+				CHECK(GetBuiltS32(GetBuiltSuper(Mid0, {"Test", "Low"}), "LInt") == 1);
+
+				// The skipped Test.Mid is skipped again
+				const FBuiltStruct* Top1 = Batch.Roots[1].Fixed;
+				CHECK(GetBuiltS32(Top1, "TNew") == 5);
+				CHECK(GetBuiltS32(GetBuiltSuper(Top1, {"Test", "Low"}), "LInt") == 4);
+
+				CHECK(!HasBuiltSuper(Batch.Roots[2].Fixed));
+				CHECK(GetBuiltS32(Batch.Roots[2].Fixed, "TNew") == 6);
+
+				const FBuiltStruct* Mid3 = GetBuiltSuper(Batch.Roots[3].Fixed, {"Test", "Mid"});
+				CHECK(GetBuiltS32(Mid3, "MInt") == 8);
+				CHECK(!HasBuiltSuper(Mid3));
+
+				const FBuiltStruct* Top4 = Batch.Roots[4].Fixed;
+				CHECK(ViewMembers(Top4).Num() == 1);
+				CHECK(GetBuiltS32(GetBuiltSuper(GetBuiltSuper(Top4, {"Test", "Mid"}), {"Test", "Low"}), "LInt") == 10);
+			});
+		}
+
+		SECTION("Chain")
+		{
+			// Only Test.Low changes, the structs that inherit it are upgraded too
+			static const auto ChronicleLow = [](FTestUpgrades Upgrades)
+			{
+				DeclareLineage(Upgrades.NewTypes, "LNew");
+				Chronicle(Upgrades.History, {"Test", "Low"}, 0, [](IOps& Ops) { Ops.Add({"LOld"_S32}, {"LNew"_S32}, &Scale<100>); });
+			};
+
+			RunUntyped([](FBatchWriter& Batch) { SaveLineage(Batch, DeclareLineage(Batch.OldTypes, "LOld")); },
+			[](FTestUpgrades Upgrades) { ChronicleLow(Upgrades); },
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 5);
+				for (const FUpgradedInstance& Root : Batch.Roots)
+				{
+					CHECK(Root.Fixed);
+				}
+
+				const FLooseMember& Mid0 = GetSuper(Batch, Batch.Roots[0]);
+				CHECK(GetS32(GetLoose(Batch, Mid0, "MInt")) == 2);
+				CHECK(GetS32(GetLoose(Batch, GetSuper(Batch, Mid0), "LNew")) == 101);
+				CHECK(GetS32(GetLoose(Batch, Batch.Roots[0], "TInt")) == 3);
+
+				// The Test.Mid that the save skipped is upgraded like any other, it only has a super
+				const FLooseMember& Mid1 = GetSuper(Batch, Batch.Roots[1]);
+				CHECK(IsStructType(Mid1, {"Test", "Mid"}));
+				CHECK(FindLoose(Batch, Mid1, "MInt") == nullptr);
+				CHECK(GetS32(GetLoose(Batch, GetSuper(Batch, Mid1), "LNew")) == 104);
+
+				// ...and is skipped again when built
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[1].Fixed, {"Test", "Low"}), "LNew") == 104);
+				CHECK(GetBuiltS32(GetBuiltSuper(GetBuiltSuper(Batch.Roots[4].Fixed, {"Test", "Mid"}), {"Test", "Low"}), "LNew") == 110);
+				CHECK(!HasBuiltSuper(Batch.Roots[2].Fixed));
+				CHECK(!HasBuiltSuper(GetBuiltSuper(Batch.Roots[3].Fixed, {"Test", "Mid"})));
+			});
+
+			// The super of a saved Test.Top is a Test.Low or a Test.Mid, and no saved Mid has a Low. The Mid thus match their
+			// declaration and stay saved, while the Top with a Low is still upgraded.
+			RunUntyped([](FBatchWriter& Batch)
+			{
+				const FLineage Types = DeclareLineage(Batch.OldTypes, "LOld");
+				SaveTop(Batch, Types, 4, NullOpt, 5);
+				SaveTop(Batch, Types, NullOpt, 8, 9);
+			},
+			[](FTestUpgrades Upgrades) { ChronicleLow(Upgrades); },
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 2);
+				CHECK(Batch.Roots[0].Fixed);
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[0].Fixed, {"Test", "Low"}), "LNew") == 104);
+
+				CHECK(Batch.Roots[1].Fixed);
+				CHECK(IsSourceStruct(GetSuper(Batch, Batch.Roots[1])));
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[1].Fixed, {"Test", "Mid"}), "MInt") == 8);
+			});
+
+			// Only Test.Mid changes, which every saved Test.Top skipped. It is still upgraded as the super of the Top.
+			RunUntyped([](FBatchWriter& Batch) { SaveTop(Batch, DeclareLineage(Batch.OldTypes), 4, NullOpt, 5); },
+			[](FTestUpgrades Upgrades)
+			{
+				const FStructDeclaration& Low = Upgrades.NewTypes.Declare("Test", "Low", {"LInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				const FStructDeclaration& Mid = Upgrades.NewTypes.Declare("Test", "Mid", {"MInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Low.Id), 1);
+				Upgrades.NewTypes.Declare("Test", "Top", {"TInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Mid.Id));
+				Chronicle(Upgrades.History, {"Test", "Mid"}, 0, [](IOps& Ops) { Ops.Bump(1); });
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 1);
+				CHECK(Batch.Roots[0].Fixed);
+				const FLooseMember& Mid = GetSuper(Batch, Batch.Roots[0]);
+				CHECK(IsStructType(Mid, {"Test", "Mid"}, 1));
+				CHECK(IsSourceStruct(GetSuper(Batch, Mid)));
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[0].Fixed, {"Test", "Low"}), "LInt") == 4);
+			});
+
+			// Test.D : Test.C : Test.B : Test.A, where the save skipped both C and B
+			static const auto DeclareFour = [](FUnboundDeclarations& Types, const char* AMember) -> TStaticArray<const FStructDeclaration*, 4>
+			{
+				const FStructDeclaration& A = Types.Declare("Test", "A", {AMember}, {SpecS32}, EMemberPresence::AllowSparse);
+				const FStructDeclaration& B = Types.Declare("Test", "B", {"BInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(A.Id));
+				const FStructDeclaration& C = Types.Declare("Test", "C", {"CInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(B.Id));
+				const FStructDeclaration& D = Types.Declare("Test", "D", {"DInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(C.Id));
+				return {&A, &B, &C, &D};
+			};
+			RunUntyped([](FBatchWriter& Batch)
+			{
+				const TStaticArray<const FStructDeclaration*, 4> Types = DeclareFour(Batch.OldTypes, "AOld");
+				FMemberBuilder Members;
+				Members.Add(Types[0]->MemberNames[0], 1);
+				Batch.BuildSuper(Members, *Types[0]);
+				Batch.BuildSuper(Members, *Types[1]);
+				Batch.BuildSuper(Members, *Types[2]);
+				Members.Add(Types[3]->MemberNames[0], 2);
+				Batch.Save(Types[3]->Id, Batch.Build(Members, *Types[3]));
+			},
+			[](FTestUpgrades Upgrades)
+			{
+				DeclareFour(Upgrades.NewTypes, "ANew");
+				Chronicle(Upgrades.History, {"Test", "A"}, 0, [](IOps& Ops) { Ops.Add({"AOld"_S32}, {"ANew"_S32}, &Scale<100>); });
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 1);
+				CHECK(Batch.Roots[0].Fixed);
+				const FLooseMember& C = GetSuper(Batch, Batch.Roots[0]);
+				const FLooseMember& B = GetSuper(Batch, C);
+				CHECK(IsStructType(C, {"Test", "C"}));
+				CHECK(IsStructType(B, {"Test", "B"}));
+				CHECK(GetS32(GetLoose(Batch, GetSuper(Batch, B), "ANew")) == 101);
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[0].Fixed, {"Test", "A"}), "ANew") == 101);
+				CHECK(GetBuiltS32(Batch.Roots[0].Fixed, "DInt") == 2);
+			});
+
+			// No saved Test.Top has inherited members. Nothing was saved that the unmatched Test.Low could change,
+			// so the Top match their declaration and aren't upgraded at all.
+			RunUntyped([](FBatchWriter& Batch)
+			{
+				const FLineage Types = DeclareLineage(Batch.OldTypes, "LOld");
+				SaveTop(Batch, Types, NullOpt, NullOpt, 6);
+
+				FMemberBuilder Members;
+				Members.Add(Types.Low.MemberNames[0], 7);
+				Batch.Save(Types.Low.Id, Batch.Build(Members, Types.Low));
+			},
+			[](FTestUpgrades Upgrades) { ChronicleLow(Upgrades); },
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 2);
+				CHECK(Batch.Roots[0].Fixed);
+				CHECK(Batch.Roots[0].Loose.IsEmpty());
+				CHECK(GetBuiltS32(Batch.Roots[0].Fixed, "TInt") == 6);
+
+				CHECK(Batch.Roots[1].Fixed);
+				CHECK(GetBuiltS32(Batch.Roots[1].Fixed, "LNew") == 107);
+			});
+		}
+
+		SECTION("Nested")
+		{
+			// Structs with supers are upgraded alike as members and in ranges
+			RunUntyped([](FBatchWriter& Batch)
+			{
+				const FLineage Types = DeclareLineage(Batch.OldTypes, "LOld");
+				const FStructDeclaration& Holder = Batch.OldTypes.Declare("Test", "Holder", {"One", "Many"},
+					{FMemberSpec(Types.Top.Id), FMemberSpec(ESizeType::S32, FMemberSpec(Types.Top.Id))}, EMemberPresence::AllowSparse);
+
+				FMemberBuilder One;
+				AddTop(One, Batch, Types, 1, 2, 3);
+				FStructRangeBuilder Many(2);
+				AddTop(Many[0], Batch, Types, 4, NullOpt, 5);
+				AddTop(Many[1], Batch, Types, NullOpt, 8, 9);
+
+				FMemberBuilder Members;
+				Members.AddStruct(Holder.MemberNames[0], Types.Top.Id, Batch.Build(One, Types.Top));
+				Members.AddRange(Holder.MemberNames[1], Batch.BuildRange(Many, Types.Top));
+				Batch.Save(Holder.Id, Batch.Build(Members, Holder));
+			},
+			[](FTestUpgrades Upgrades)
+			{
+				const FLineage Types = DeclareLineage(Upgrades.NewTypes, "LNew");
+				Upgrades.NewTypes.Declare("Test", "Holder", {"One", "Many"},
+					{FMemberSpec(Types.Top.Id), FMemberSpec(ESizeType::S32, FMemberSpec(Types.Top.Id))}, EMemberPresence::AllowSparse);
+				Chronicle(Upgrades.History, {"Test", "Low"}, 0, [](IOps& Ops) { Ops.Add({"LOld"_S32}, {"LNew"_S32}, &Scale<100>); });
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 1);
+				REQUIRE(Batch.Roots[0].Fixed);
+
+				const FBuiltStruct* One = GetBuiltStruct(Batch.Roots[0].Fixed, "One");
+				CHECK(GetBuiltS32(One, "TInt") == 3);
+				CHECK(GetBuiltS32(GetBuiltSuper(GetBuiltSuper(One, {"Test", "Mid"}), {"Test", "Low"}), "LNew") == 101);
+
+				const FBuiltMember* Many = FindBuilt(Batch.Roots[0].Fixed, "Many");
+				REQUIRE((Many && Many->Value.Range));
+				const TConstArrayView64<const FBuiltStruct*> Items = Many->Value.Range->AsStructs();
+				REQUIRE(Items.Num() == 2);
+				CHECK(GetBuiltS32(GetBuiltSuper(Items[0], {"Test", "Low"}), "LNew") == 104);
+				CHECK(GetBuiltS32(Items[0], "TInt") == 5);
+				CHECK(GetBuiltS32(GetBuiltSuper(Items[1], {"Test", "Mid"}), "MInt") == 8);
+				CHECK(GetBuiltS32(Items[1], "TInt") == 9);
+			});
+		}
+
+		SECTION("Members")
+		{
+			// The struct members of a Test.Top keep their types and values, whichever super was saved before them
+			struct FTypes
+			{
+				FLineage					Lineage;
+				const FStructDeclaration&	Inner;
+				const FStructDeclaration&	Other;
+			};
+			struct FSupers
+			{
+				TOptional<int32>			L;
+				TOptional<int32>			M;
+			};
+
+			static const auto Declare = [](FUnboundDeclarations& Types, const char* InnerMember) -> FTypes
+			{
+				const FStructDeclaration& Inner = Types.Declare("Test", "Inner", {InnerMember}, {SpecS32}, EMemberPresence::AllowSparse);
+				const FStructDeclaration& Other = Types.Declare("Test", "Other", {"OInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				const FStructDeclaration& Low = Types.Declare("Test", "Low", {"LInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				const FStructDeclaration& Mid = Types.Declare("Test", "Mid", {"MInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Low.Id));
+				const FStructDeclaration& Top = Types.Declare("Test", "Top", {"A", "B"}, {FMemberSpec(Inner.Id), FMemberSpec(Other.Id)}, EMemberPresence::AllowSparse, ToOptional(Mid.Id));
+				return {{Low, Mid, Top}, Inner, Other};
+			};
+
+			static const auto Save = [](FBatchWriter& Batch, std::initializer_list<FSupers> Supers)
+			{
+				const FTypes Types = Declare(Batch.OldTypes, "IOld");
+				for (FSupers Super : Supers)
+				{
+					FMemberBuilder A, B, Members;
+					A.Add(Types.Inner.MemberNames[0], 7);
+					B.Add(Types.Other.MemberNames[0], 8);
+					AddTop(Members, Batch, Types.Lineage, Super.L, Super.M, NullOpt);
+					Members.AddStruct(Types.Lineage.Top.MemberNames[0], Types.Inner.Id, Batch.Build(A, Types.Inner));
+					Members.AddStruct(Types.Lineage.Top.MemberNames[1], Types.Other.Id, Batch.Build(B, Types.Other));
+					Batch.Save(Types.Lineage.Top.Id, Batch.Build(Members, Types.Lineage.Top));
+				}
+			};
+
+			static const auto ChronicleInner = [](FTestUpgrades Upgrades)
+			{
+				Declare(Upgrades.NewTypes, "INew");
+				Chronicle(Upgrades.History, {"Test", "Inner"}, 0, [](IOps& Ops) { Ops.Add({"IOld"_S32}, {"INew"_S32}, &Scale<100>); });
+			};
+
+			static const auto Test = [](FUpgradedBatch Batch)
+			{
+				for (const FUpgradedInstance& Root : Batch.Roots)
+				{
+					REQUIRE(Root.Fixed);
+					CHECK(GetBuiltS32(GetBuiltStruct(Root.Fixed, "A"), "INew") == 107);
+					CHECK(GetBuiltS32(GetBuiltStruct(Root.Fixed, "B"), "OInt") == 8);
+				}
+			};
+
+			// No super, the direct super, a skipped super, and both of the latter which makes the super dynamic
+			RunUntyped([](FBatchWriter& Batch) { Save(Batch, {{NullOpt, NullOpt}}); }, ChronicleInner, Test);
+			RunUntyped([](FBatchWriter& Batch) { Save(Batch, {{1, 2}}); }, ChronicleInner, Test);
+			RunUntyped([](FBatchWriter& Batch) { Save(Batch, {{1, NullOpt}}); }, ChronicleInner, Test);
+			RunUntyped([](FBatchWriter& Batch) { Save(Batch, {{1, 2}, {1, NullOpt}}); }, ChronicleInner, Test);
+		}
+
+		SECTION("Versions")
+		{
+			// A super has its own versions and renames. Test.Mid is bumped and Test.Low is renamed to Test.Base, Test.Top has no upgrades.
+			RunUntyped([](FBatchWriter& Batch) { SaveLineage(Batch, DeclareLineage(Batch.OldTypes)); },
+			[](FTestUpgrades Upgrades)
+			{
+				const FStructDeclaration& Base = Upgrades.NewTypes.Declare("Test", "Base", {"LInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				const FStructDeclaration& Mid = Upgrades.NewTypes.Declare("Test", "Mid", {"MInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Base.Id), 1);
+				Upgrades.NewTypes.Declare("Test", "Top", {"TInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Mid.Id));
+
+				Chronicle(Upgrades.History, {"Test", "Low"}, 0, [](IOps& Ops)
+				{
+					Ops.Add({"LInt"_S32}, {"LInt"_S32}, &Scale<100>);
+					Ops.Rename({"Test", "Base"}, 0);
+				});
+				Chronicle(Upgrades.History, {"Test", "Mid"}, 0, [](IOps& Ops)
+				{
+					Ops.Add({"MInt"_S32}, {"MInt"_S32}, &Scale<0, 10>);
+					Ops.Bump(1);
+				});
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 5);
+				for (const FUpgradedInstance& Root : Batch.Roots)
+				{
+					CHECK(Root.Fixed);
+				}
+
+				const FLooseMember& Mid0 = GetSuper(Batch, Batch.Roots[0]);
+				CHECK(IsStructType(Mid0, {"Test", "Mid"}, 1));
+				CHECK(IsStructType(GetSuper(Batch, Mid0), {"Test", "Base"}));
+
+				const FBuiltStruct* BuiltMid0 = GetBuiltSuper(Batch.Roots[0].Fixed, {"Test", "Mid"});
+				CHECK(GetBuiltS32(BuiltMid0, "MInt") == 20);
+				CHECK(GetBuiltS32(GetBuiltSuper(BuiltMid0, {"Test", "Base"}), "LInt") == 101);
+				CHECK(GetBuiltS32(Batch.Roots[0].Fixed, "TInt") == 3);
+
+				// The skipped Test.Mid is bumped too
+				CHECK(IsStructType(GetSuper(Batch, Batch.Roots[1]), {"Test", "Mid"}, 1));
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[1].Fixed, {"Test", "Base"}), "LInt") == 104);
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[3].Fixed, {"Test", "Mid"}), "MInt") == 80);
+			});
+		}
+
+		SECTION("Moves")
+		{
+			// Test.Top moves the MInt of its super into itself and its own TInt into its super.
+			// It does the same whether a save has a Test.Mid, skipped it or has no super at all.
+			RunUntyped([](FBatchWriter& Batch) { SaveLineage(Batch, DeclareLineage(Batch.OldTypes)); },
+			[](FTestUpgrades Upgrades)
+			{
+				DeclareLineage(Upgrades.NewTypes, "LInt", "FromTop", "FromMid");
+				Chronicle(Upgrades.History, {"Test", "Top"}, 0, [](IOps& Ops)
+				{
+					FStructId Mid = Ops.NameStruct({"Test", "Mid"});
+					Ops.Add({SuperStruct(Ops.ListSomeMembers(Mid, "MInt"_S32))}, {"FromMid"_S32}, [](FIns In, FOuts Out, FContext) { Out[0].S32() = In[0].StructMembers()[0].S32(); });
+					Ops.Add({"TInt"_S32}, {SuperStruct(Ops.ListSomeMembers(Mid, "FromTop"_S32))}, [](FIns In, FOuts Out, FContext) { Out[0].StructMembers()[0].S32() = In[0].S32(); });
+				});
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 5);
+				for (const FUpgradedInstance& Root : Batch.Roots)
+				{
+					CHECK(Root.Fixed);
+				}
+
+				// The Test.Low inside the decomposed Test.Mid stays saved
+				const FLooseMember& Mid0 = GetSuper(Batch, Batch.Roots[0]);
+				CHECK(IsSourceStruct(GetSuper(Batch, Mid0)));
+				const FBuiltStruct* BuiltMid0 = GetBuiltSuper(Batch.Roots[0].Fixed, {"Test", "Mid"});
+				CHECK(GetBuiltS32(Batch.Roots[0].Fixed, "FromMid") == 2);
+				CHECK(GetBuiltS32(BuiltMid0, "FromTop") == 3);
+				CHECK(GetBuiltS32(GetBuiltSuper(BuiltMid0, {"Test", "Low"}), "LInt") == 1);
+
+				// Injected into the Test.Mid that the save skipped, which then is built
+				const FBuiltStruct* BuiltMid1 = GetBuiltSuper(Batch.Roots[1].Fixed, {"Test", "Mid"});
+				CHECK(FindBuilt(Batch.Roots[1].Fixed, "FromMid") == nullptr);
+				CHECK(GetBuiltS32(BuiltMid1, "FromTop") == 5);
+				CHECK(GetBuiltS32(GetBuiltSuper(BuiltMid1, {"Test", "Low"}), "LInt") == 4);
+
+				// Injected into a new Test.Mid
+				const FBuiltStruct* BuiltMid2 = GetBuiltSuper(Batch.Roots[2].Fixed, {"Test", "Mid"});
+				CHECK(GetBuiltS32(BuiltMid2, "FromTop") == 6);
+				CHECK(!HasBuiltSuper(BuiltMid2));
+
+				CHECK(GetBuiltS32(Batch.Roots[3].Fixed, "FromMid") == 8);
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[3].Fixed, {"Test", "Mid"}), "FromTop") == 9);
+
+				// The Test.Mid that lost its only member is skipped when built
+				CHECK(GetBuiltS32(Batch.Roots[4].Fixed, "FromMid") == 11);
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[4].Fixed, {"Test", "Low"}), "LInt") == 10);
+			});
+
+			// Test.Top moves the LInt of the super of its super into itself. The saved Top matches its new declaration, which only adds
+			// a member, so its version is bumped to make the op run.
+			RunUntyped([](FBatchWriter& Batch) { SaveLineage(Batch, DeclareLineage(Batch.OldTypes)); },
+			[](FTestUpgrades Upgrades)
+			{
+				const FStructDeclaration& Low = Upgrades.NewTypes.Declare("Test", "Low", {"LInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				const FStructDeclaration& Mid = Upgrades.NewTypes.Declare("Test", "Mid", {"MInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Low.Id));
+				Upgrades.NewTypes.Declare("Test", "Top", {"TInt", "FromLow"}, {SpecS32, SpecS32}, EMemberPresence::AllowSparse, ToOptional(Mid.Id), 1);
+
+				Chronicle(Upgrades.History, {"Test", "Top"}, 0, [](IOps& Ops)
+				{
+					FMemberList Low = Ops.ListSomeMembers(FTypename{"Test", "Low"}, "LInt"_S32);
+					FMemberList Mid = Ops.ListSomeMembers(FTypename{"Test", "Mid"}, SuperStruct(Low));
+					Ops.Add({SuperStruct(Mid)}, {"FromLow"_S32}, [](FIns In, FOuts Out, FContext) { Out[0].S32() = In[0].StructMembers()[0].StructMembers()[0].S32(); });
+					Ops.Bump(1);
+				});
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 5);
+				for (const FUpgradedInstance& Root : Batch.Roots)
+				{
+					CHECK(Root.Fixed);
+				}
+
+				// Test.Low is left without members and is skipped when built
+				const FBuiltStruct* BuiltMid0 = GetBuiltSuper(Batch.Roots[0].Fixed, {"Test", "Mid"});
+				CHECK(GetBuiltS32(Batch.Roots[0].Fixed, "FromLow") == 1);
+				CHECK(GetBuiltS32(Batch.Roots[0].Fixed, "TInt") == 3);
+				CHECK(GetBuiltS32(BuiltMid0, "MInt") == 2);
+				CHECK(!HasBuiltSuper(BuiltMid0));
+
+				// Extracted via the Test.Mid that the save skipped
+				CHECK(GetBuiltS32(Batch.Roots[1].Fixed, "FromLow") == 4);
+				CHECK(!HasBuiltSuper(Batch.Roots[1].Fixed));
+
+				CHECK(FindBuilt(Batch.Roots[2].Fixed, "FromLow") == nullptr);
+				CHECK(FindBuilt(Batch.Roots[3].Fixed, "FromLow") == nullptr);
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[3].Fixed, {"Test", "Mid"}), "MInt") == 8);
+				CHECK(GetBuiltS32(Batch.Roots[4].Fixed, "FromLow") == 10);
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[4].Fixed, {"Test", "Mid"}), "MInt") == 11);
+			});
+		}
+
+		SECTION("Inject")
+		{
+			// Test.Top moves its TInt into the super of its super, creating the supers that a save skipped or lacks
+			RunUntyped([](FBatchWriter& Batch) { SaveLineage(Batch, DeclareLineage(Batch.OldTypes)); },
+			[](FTestUpgrades Upgrades)
+			{
+				const FStructDeclaration& Low = Upgrades.NewTypes.Declare("Test", "Low", {"LInt", "FromTop"}, {SpecS32, SpecS32}, EMemberPresence::AllowSparse);
+				const FStructDeclaration& Mid = Upgrades.NewTypes.Declare("Test", "Mid", {"MInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Low.Id));
+				Upgrades.NewTypes.Declare("Test", "Top", {"TInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Mid.Id), 1);
+
+				Chronicle(Upgrades.History, {"Test", "Top"}, 0, [](IOps& Ops)
+				{
+					FMemberList Low = Ops.ListSomeMembers(FTypename{"Test", "Low"}, "FromTop"_S32);
+					FMemberList Mid = Ops.ListSomeMembers(FTypename{"Test", "Mid"}, SuperStruct(Low));
+					Ops.Add({"TInt"_S32}, {SuperStruct(Mid)}, [](FIns In, FOuts Out, FContext) { Out[0].StructMembers()[0].StructMembers()[0].S32() = In[0].S32(); });
+					Ops.Bump(1);
+				});
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 5);
+				for (const FUpgradedInstance& Root : Batch.Roots)
+				{
+					CHECK(Root.Fixed);
+					CHECK(FindBuilt(Root.Fixed, "TInt") == nullptr);
+				}
+
+				const FBuiltStruct* Mid0 = GetBuiltSuper(Batch.Roots[0].Fixed, {"Test", "Mid"});
+				const FBuiltStruct* Low0 = GetBuiltSuper(Mid0, {"Test", "Low"});
+				CHECK(GetBuiltS32(Mid0, "MInt") == 2);
+				CHECK(GetBuiltS32(Low0, "LInt") == 1);
+				CHECK(GetBuiltS32(Low0, "FromTop") == 3);
+
+				// Injected via the Test.Mid that the save skipped, which is skipped again
+				const FBuiltStruct* Low1 = GetBuiltSuper(Batch.Roots[1].Fixed, {"Test", "Low"});
+				CHECK(GetBuiltS32(Low1, "LInt") == 4);
+				CHECK(GetBuiltS32(Low1, "FromTop") == 5);
+
+				// Injected into a new Test.Low via a new Test.Mid
+				const FBuiltStruct* Low2 = GetBuiltSuper(Batch.Roots[2].Fixed, {"Test", "Low"});
+				CHECK(ViewMembers(Low2).Num() == 1);
+				CHECK(GetBuiltS32(Low2, "FromTop") == 6);
+
+				const FBuiltStruct* Mid3 = GetBuiltSuper(Batch.Roots[3].Fixed, {"Test", "Mid"});
+				CHECK(GetBuiltS32(Mid3, "MInt") == 8);
+				CHECK(GetBuiltS32(GetBuiltSuper(Mid3, {"Test", "Low"}), "FromTop") == 9);
+
+				// Nothing to inject
+				const FBuiltStruct* Low4 = GetBuiltSuper(GetBuiltSuper(Batch.Roots[4].Fixed, {"Test", "Mid"}), {"Test", "Low"});
+				CHECK(ViewMembers(Low4).Num() == 1);
+				CHECK(GetBuiltS32(Low4, "LInt") == 10);
+			});
+		}
+
+		SECTION("Reparent")
+		{
+			// Test.Top : Test.Low becomes Test.Top : Test.Mid : Test.Low. Its op makes the old super the super of its new super.
+			RunUntyped([](FBatchWriter& Batch)
+			{
+				const FStructDeclaration& Low = Batch.OldTypes.Declare("Test", "Low", {"LInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				const FStructDeclaration& Top = Batch.OldTypes.Declare("Test", "Top", {"TInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Low.Id));
+
+				FMemberBuilder Members;
+				Members.Add(Low.MemberNames[0], 1);
+				Batch.BuildSuper(Members, Low);
+				Members.Add(Top.MemberNames[0], 2);
+				Batch.Save(Top.Id, Batch.Build(Members, Top));
+
+				Members.Add(Top.MemberNames[0], 3);
+				Batch.Save(Top.Id, Batch.Build(Members, Top));
+			},
+			[](FTestUpgrades Upgrades)
+			{
+				DeclareLineage(Upgrades.NewTypes);
+				Chronicle(Upgrades.History, {"Test", "Top"}, 0, [](IOps& Ops)
+				{
+					FStructId Low = Ops.NameStruct({"Test", "Low"});
+					FMemberList Mid = Ops.ListMembers(FTypename{"Test", "Mid"}, SuperStruct(Low));
+					Ops.Add({SuperStruct(Low)}, {SuperStruct(Mid)}, [](FIns In, FOuts Out, FContext) { Out[0].StructMembers()[0].Struct() = In[0].Struct(); });
+				});
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 2);
+				CHECK(Batch.Roots[0].Fixed);
+				CHECK(Batch.Roots[1].Fixed);
+
+				// The saved Test.Low is moved as it is
+				const FLooseMember& Mid = GetSuper(Batch, Batch.Roots[0]);
+				CHECK(IsStructType(Mid, {"Test", "Mid"}));
+				CHECK(IsSourceStruct(GetSuper(Batch, Mid)));
+
+				// The new Test.Mid has no members of its own and is skipped when built
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[0].Fixed, {"Test", "Low"}), "LInt") == 1);
+				CHECK(GetBuiltS32(Batch.Roots[0].Fixed, "TInt") == 2);
+
+				CHECK(FindSuper(Batch, Batch.Roots[1]) == nullptr);
+				CHECK(GetBuiltS32(Batch.Roots[1].Fixed, "TInt") == 3);
+			});
+
+			// Test.Top : Test.Mid : Test.Low becomes Test.Top : Test.Low. Its op takes its old super apart, keeping the MInt.
+			RunUntyped([](FBatchWriter& Batch) { SaveLineage(Batch, DeclareLineage(Batch.OldTypes)); },
+			[](FTestUpgrades Upgrades)
+			{
+				const FStructDeclaration& Low = Upgrades.NewTypes.Declare("Test", "Low", {"LInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				Upgrades.NewTypes.Declare("Test", "Mid", {"MInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Low.Id));
+				Upgrades.NewTypes.Declare("Test", "Top", {"TInt", "MInt"}, {SpecS32, SpecS32}, EMemberPresence::AllowSparse, ToOptional(Low.Id));
+
+				Chronicle(Upgrades.History, {"Test", "Top"}, 0, [](IOps& Ops)
+				{
+					FStructId Low = Ops.NameStruct({"Test", "Low"});
+					FMemberList Mid = Ops.ListMembers(FTypename{"Test", "Mid"}, ~SuperStruct(Low), ~"MInt"_S32);
+					Ops.Add({SuperStruct(Mid)}, {~SuperStruct(Low), ~"MInt"_S32}, [](FIns In, FOuts Out, FContext)
+					{
+						FInMembers Members = In[0].StructMembers();
+						Out[0].Struct() = Members[0].OptStruct();
+						Out[1].S32() = Members[1].OptS32();
+					});
+				});
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 5);
+				for (const FUpgradedInstance& Root : Batch.Roots)
+				{
+					CHECK(Root.Fixed);
+				}
+
+				// The saved Test.Low is moved as it is, also the one that was saved in place of a skipped Test.Mid
+				for (int32 Idx : {0, 1, 4})
+				{
+					const FLooseMember& Low = GetSuper(Batch, Batch.Roots[Idx]);
+					CHECK(IsSourceStruct(Low));
+					CHECK(IsStructType(Low, {"Test", "Low"}));
+				}
+
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[0].Fixed, {"Test", "Low"}), "LInt") == 1);
+				CHECK(GetBuiltS32(Batch.Roots[0].Fixed, "MInt") == 2);
+				CHECK(GetBuiltS32(Batch.Roots[0].Fixed, "TInt") == 3);
+
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[1].Fixed, {"Test", "Low"}), "LInt") == 4);
+				CHECK(FindBuilt(Batch.Roots[1].Fixed, "MInt") == nullptr);
+				CHECK(GetBuiltS32(Batch.Roots[1].Fixed, "TInt") == 5);
+
+				CHECK(ViewMembers(Batch.Roots[2].Fixed).Num() == 1);
+				CHECK(GetBuiltS32(Batch.Roots[2].Fixed, "TInt") == 6);
+
+				CHECK(!HasBuiltSuper(Batch.Roots[3].Fixed));
+				CHECK(GetBuiltS32(Batch.Roots[3].Fixed, "MInt") == 8);
+				CHECK(GetBuiltS32(Batch.Roots[3].Fixed, "TInt") == 9);
+
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[4].Fixed, {"Test", "Low"}), "LInt") == 10);
+				CHECK(GetBuiltS32(Batch.Roots[4].Fixed, "MInt") == 11);
+			});
+		}
+
+		SECTION("Renamed")
+		{
+			// A renamed struct keeps its super
+			RunUntyped([](FBatchWriter& Batch)
+			{
+				const FStructDeclaration& Low = Batch.OldTypes.Declare("Test", "Low", {"LInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				const FStructDeclaration& OldTop = Batch.OldTypes.Declare("Test", "OldTop", {"TInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Low.Id));
+
+				FMemberBuilder Members;
+				Members.Add(Low.MemberNames[0], 1);
+				Batch.BuildSuper(Members, Low);
+				Members.Add(OldTop.MemberNames[0], 2);
+				Batch.Save(OldTop.Id, Batch.Build(Members, OldTop));
+			},
+			[](FTestUpgrades Upgrades)
+			{
+				const FStructDeclaration& Low = Upgrades.NewTypes.Declare("Test", "Low", {"LInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				Upgrades.NewTypes.Declare("Test", "Top", {"TInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Low.Id));
+				Chronicle(Upgrades.History, {"Test", "OldTop"}, 0, [](IOps& Ops) { Ops.Rename({"Test", "Top"}, 0); });
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 1);
+				CHECK(Batch.Roots[0].Fixed);
+				CHECK(Batch.Roots[0].Type == IndexDecl({"Test", "Top"}));
+				CHECK(IsSourceStruct(GetSuper(Batch, Batch.Roots[0])));
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[0].Fixed, {"Test", "Low"}), "LInt") == 1);
+				CHECK(GetBuiltS32(Batch.Roots[0].Fixed, "TInt") == 2);
+			});
+
+			// A super is renamed, also where a save skipped it
+			RunUntyped([](FBatchWriter& Batch)
+			{
+				const FStructDeclaration& Low = Batch.OldTypes.Declare("Test", "Low", {"LInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				const FStructDeclaration& OldMid = Batch.OldTypes.Declare("Test", "OldMid", {"MInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Low.Id));
+				const FStructDeclaration& Top = Batch.OldTypes.Declare("Test", "Top", {"TInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(OldMid.Id));
+				SaveLineage(Batch, {Low, OldMid, Top});
+			},
+			[](FTestUpgrades Upgrades)
+			{
+				DeclareLineage(Upgrades.NewTypes);
+				Chronicle(Upgrades.History, {"Test", "OldMid"}, 0, [](IOps& Ops) { Ops.Rename({"Test", "Mid"}, 0); });
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 5);
+				for (const FUpgradedInstance& Root : Batch.Roots)
+				{
+					CHECK(Root.Fixed);
+				}
+
+				CHECK(GetBuiltS32(GetBuiltSuper(GetBuiltSuper(Batch.Roots[0].Fixed, {"Test", "Mid"}), {"Test", "Low"}), "LInt") == 1);
+				CHECK(IsStructType(GetSuper(Batch, Batch.Roots[1]), {"Test", "Mid"}));
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[1].Fixed, {"Test", "Low"}), "LInt") == 4);
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[3].Fixed, {"Test", "Mid"}), "MInt") == 8);
+			});
+		}
+
+		SECTION("Composition")
+		{
+			// Test.Top stops inheriting Test.Mid and has it as a member instead. The saved super is moved as it is, and a
+			// Test.Mid that the save skipped is built as a Test.Mid since only supers are skipped.
+			RunUntyped([](FBatchWriter& Batch) { SaveLineage(Batch, DeclareLineage(Batch.OldTypes)); },
+			[](FTestUpgrades Upgrades)
+			{
+				const FStructDeclaration& Low = Upgrades.NewTypes.Declare("Test", "Low", {"LInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				const FStructDeclaration& Mid = Upgrades.NewTypes.Declare("Test", "Mid", {"MInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Low.Id));
+				Upgrades.NewTypes.Declare("Test", "Top", {"Base", "TInt"}, {FMemberSpec(Mid.Id), SpecS32}, EMemberPresence::AllowSparse);
+
+				Chronicle(Upgrades.History, {"Test", "Top"}, 0, [](IOps& Ops)
+				{
+					FStructId Mid = Ops.NameStruct({"Test", "Mid"});
+					Ops.Add({SuperStruct(Mid)}, {"Base"_Struct(Mid)}, &MoveStruct);
+				});
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 5);
+				for (const FUpgradedInstance& Root : Batch.Roots)
+				{
+					CHECK(Root.Fixed);
+					CHECK(!HasBuiltSuper(Root.Fixed));
+					CHECK(FindSuper(Batch, Root) == nullptr);
+				}
+
+				CHECK(IsSourceStruct(GetLoose(Batch, Batch.Roots[0], "Base")));
+				const FBuiltStruct* Base0 = GetBuiltStruct(Batch.Roots[0].Fixed, "Base");
+				CHECK(GetBuiltS32(Base0, "MInt") == 2);
+				CHECK(GetBuiltS32(GetBuiltSuper(Base0, {"Test", "Low"}), "LInt") == 1);
+
+				CHECK(IsSourceStruct(GetLoose(Batch, Batch.Roots[1], "Base")));
+				const FBuiltStruct* Base1 = GetBuiltStruct(Batch.Roots[1].Fixed, "Base");
+				CHECK(ViewMembers(Base1).Num() == 1);
+				CHECK(GetBuiltS32(GetBuiltSuper(Base1, {"Test", "Low"}), "LInt") == 4);
+
+				CHECK(FindBuilt(Batch.Roots[2].Fixed, "Base") == nullptr);
+				CHECK(GetBuiltS32(Batch.Roots[2].Fixed, "TInt") == 6);
+			});
+
+			// Test.Top starts to inherit the Test.Low that it had as a member
+			RunUntyped([](FBatchWriter& Batch)
+			{
+				const FStructDeclaration& Low = Batch.OldTypes.Declare("Test", "Low", {"LInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				const FStructDeclaration& Top = Batch.OldTypes.Declare("Test", "Top", {"Base", "TInt"}, {FMemberSpec(Low.Id), SpecS32}, EMemberPresence::AllowSparse);
+
+				FMemberBuilder Members;
+				Members.Add(Low.MemberNames[0], 1);
+				FMemberBuilder Outer;
+				Outer.AddStruct(Top.MemberNames[0], Low.Id, Batch.Build(Members, Low));
+				Outer.Add(Top.MemberNames[1], 2);
+				Batch.Save(Top.Id, Batch.Build(Outer, Top));
+			},
+			[](FTestUpgrades Upgrades)
+			{
+				const FStructDeclaration& Low = Upgrades.NewTypes.Declare("Test", "Low", {"LInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				Upgrades.NewTypes.Declare("Test", "Top", {"TInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Low.Id));
+
+				Chronicle(Upgrades.History, {"Test", "Top"}, 0, [](IOps& Ops)
+				{
+					FStructId Low = Ops.NameStruct({"Test", "Low"});
+					Ops.Add({"Base"_Struct(Low)}, {SuperStruct(Low)}, &MoveStruct);
+				});
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 1);
+				CHECK(Batch.Roots[0].Fixed);
+				CHECK(IsSourceStruct(GetSuper(Batch, Batch.Roots[0])));
+				CHECK(GetBuiltS32(GetBuiltSuper(Batch.Roots[0].Fixed, {"Test", "Low"}), "LInt") == 1);
+				CHECK(GetBuiltS32(Batch.Roots[0].Fixed, "TInt") == 2);
+			});
+		}
+
+		SECTION("Mismatches")
+		{
+			static const auto SaveTopOfLow = [](FBatchWriter& Batch)
+			{
+				const FStructDeclaration& Low = Batch.OldTypes.Declare("Test", "Low", {"LInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				const FStructDeclaration& Top = Batch.OldTypes.Declare("Test", "Top", {"TInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Low.Id));
+
+				FMemberBuilder Members;
+				Members.Add(Low.MemberNames[0], 1);
+				Batch.BuildSuper(Members, Low);
+				Members.Add(Top.MemberNames[0], 2);
+				Batch.Save(Top.Id, Batch.Build(Members, Top));
+			};
+
+			// Without an upgrade the saved super isn't the super that Test.Top now inherits
+			RunUntyped([](FBatchWriter& Batch) { SaveTopOfLow(Batch); },
+			[](FTestUpgrades Upgrades)
+			{
+				Upgrades.NewTypes.Declare("Test", "Low", {"LInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				const FStructDeclaration& Other = Upgrades.NewTypes.Declare("Test", "Other", {"OInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				Upgrades.NewTypes.Declare("Test", "Top", {"TInt"}, {SpecS32}, EMemberPresence::AllowSparse, ToOptional(Other.Id));
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 1);
+				CHECK(Batch.Roots[0].Fixed == nullptr);
+				CHECK(Batch.Roots[0].Mismatch == EMismatch::Inners);
+				const FLooseMember& Super = GetSuper(Batch, Batch.Roots[0]);
+				CHECK(GetMismatch(Super) == EMismatch::Type);
+				CHECK(IsStructType(Super, {"Test", "Low"}));
+				CHECK(GetS32(GetLoose(Batch, Batch.Roots[0], "TInt")) == 2);
+			});
+
+			// ...nor does Test.Top have a super when it no longer inherits anything
+			RunUntyped([](FBatchWriter& Batch) { SaveTopOfLow(Batch); },
+			[](FTestUpgrades Upgrades)
+			{
+				Upgrades.NewTypes.Declare("Test", "Low", {"LInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+				Upgrades.NewTypes.Declare("Test", "Top", {"TInt"}, {SpecS32}, EMemberPresence::AllowSparse);
+			},
+			[](FUpgradedBatch Batch)
+			{
+				REQUIRE(Batch.Roots.Num() == 1);
+				CHECK(Batch.Roots[0].Fixed == nullptr);
+				CHECK(GetMismatch(GetSuper(Batch, Batch.Roots[0])) == EMismatch::Surplus);
+			});
+		}
 	}
 
 	SECTION("Unknowns")

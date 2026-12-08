@@ -116,7 +116,6 @@ static FString PrintType(const FDebugIds& Debug, FLooseType Type)
 		Out.Append(Type.InnermostId ? Debug.Print(Type.InnermostId.Get().AsStruct()) : "struct");
 		DebugPrintVersion(Out, Type.InnermostVersion);
 		Out.Append(Type.InnermostType.Struct.IsDynamic ? "(dynamic)" : "");
-		Out.Append(Type.InnermostType.Struct.IsSuper ? "(super)" : "");
 		Out.Append(Type.InnermostType.Struct.IsDecomposed ? "(decomposed)" : "");
 	}
 	else if (Type.InnermostIsEnum())
@@ -720,6 +719,55 @@ const FEnumLoosener& FEnumLooseners::operator[](FEnumSchemaId Id) const
 static FEnumLooseners ViewLooseners(FBatchContext& Ctx)
 {
 	return FEnumLooseners(Ctx.Transformations.Enums, Ctx.Transformations.Schemas.NumStructs);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+static FLooseType MakeLooseType(const FSourceSchemas& Schemas, FStructSchemaId Id)
+{
+	return { .InnermostType = InnermostStaticStruct, .InnermostVersion = Schemas.StructVersions[Id.Idx], .InnermostId = FInnerId(Schemas.RuntimeIds[Id]) };
+}
+
+static FStructSchemaId GetDeclaredSuper(const FSourceSchemas& Schemas, FStructSchemaId Id)
+{
+	return ResolveStructSchema(*Schemas.Batch, Id).GetSuper().Get();
+}
+
+// @return the schema of struct Id if the save skipped it and saved one of its supers, SavedAs, in its place
+static FOptionalStructSchemaId FindSkippedSchema(const FTransformations& Xforms, FDeclId Id, FStructSchemaId SavedAs)
+{
+	if (Xforms.Schemas.RuntimeIds[SavedAs] == Id)
+	{
+		return NoId;
+	}
+
+	const int32 Idx = Xforms.StructLookup.FindId(Id).AsInteger(); // Follows schema order
+	checkf(Idx >= 0 && static_cast<uint32>(Idx) < Xforms.Schemas.NumStructs, TEXT("'%s' was saved in place of '%s', which has no schema in the batch. Only a super that the save skipped has another struct saved in its place."),
+		*TlsDebug->Print(Xforms.Schemas.RuntimeIds[SavedAs]), *TlsDebug->Print(Id));
+	return FStructSchemaId{ static_cast<uint32>(Idx) };
+}
+
+// @return whether a saved struct Id must be upgraded
+static bool IsUnmatched(const FTransformations& Xforms, FDeclId Id, FStructSchemaId SavedAs)
+{
+	if (Xforms.UnmatchedStructs[SavedAs.Idx])
+	{
+		return true;
+	}
+
+	// A matching struct can be saved in place of supers that changed, e.g. were bumped or renamed
+	if (const FOptionalStructSchemaId Skipped = FindSkippedSchema(Xforms, Id, SavedAs))
+	{
+		for (FStructSchemaId It = Skipped.Get(); It != SavedAs; It = GetDeclaredSuper(Xforms.Schemas, It))
+		{
+			if (Xforms.UnmatchedStructs[It.Idx])
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1488,6 +1536,17 @@ void FInstanceUpgrader::Feed(FStructMember In)
 	{
 		case ELooseState::Source:
 		{
+			if (const FOptionalStructSchemaId Skipped = FindSkippedSchema(Ctx.Transformations, In.Id, In.Schema.Get()))
+			{
+				// What was saved is the super of this struct
+				const FSourceSchemas& Schemas = Ctx.Transformations.Schemas;
+				check(Schemas.StructVersions[Skipped.Get().Idx] == In.Version);
+				const FLooseMetadata Meta = { .IsSet = 1, .Name = Ctx.LooseIds.Get(In.Id).IndexSuper(), .InnermostSchema = In.Schema.Get(), .Num = In.Num };
+				Dispatch(MakeLooseType(Schemas, GetDeclaredSuper(Schemas, Skipped.Get())), {Meta, {.Struct = In.Data}}, /* MatchFrom */ 0);
+				bFedOrAbsent = true;
+				break;
+			}
+
 			const FLooseSchema& SourceSchema = *Ctx.Transformations[In.Schema.Get()].SourceSchema;
 			check(SourceSchema.Version == In.Version);
 			Feed(FLooseMemberReader(SourceSchema, AsSource(In, Ctx.Batch), ViewLooseners(Ctx), Ctx.Scratch));
@@ -1511,7 +1570,8 @@ static bool NeedsStep(FLooseType Type, FLooseMetadata Meta, FBatchContext& Ctx)
 	{
 		return false;
 	}
-	return Meta.IsSet && !Meta.IsFullyUpgraded && (!Meta.InnermostSchema || Ctx.Transformations.UnmatchedStructs[FStructSchemaId(Meta.InnermostSchema.Get()).Idx]);
+	return Meta.IsSet && !Meta.IsFullyUpgraded &&
+		(!Meta.InnermostSchema || IsUnmatched(Ctx.Transformations, Type.InnermostId.Get().AsStructDeclId(), FStructSchemaId(Meta.InnermostSchema.Get())));
 }
 
 FORCENOINLINE static FLooseMember RunStep(FLooseType Type, FLooseValue Value, FStep Step, FBatchContext& Ctx)
@@ -3793,12 +3853,13 @@ FInnermostType GrabInnermost(InnermostIterator& InnermostIt, FMemberType In, FOp
 	if (In.IsStruct())
 	{
 		FStructType InStruct = In.AsStruct();
+		checkSlow(!InStruct.IsSuper);
 		if (InStruct.IsDynamic)
 		{
-			return { .Struct = { EInnermostKind::Struct, /* IsDynamic */ 1, InStruct.IsSuper } };	
+			return InnermostDynamicStruct;
 		}
 		OutId = ToOptional(InnermostIt.GrabStruct(OutVersion));
-		return { .Struct = { EInnermostKind::Struct, /* IsDynamic */ 0, InStruct.IsSuper } };
+		return InnermostStaticStruct;
 	}
 
 	FUnpackedLeafType Leaf = In.AsLeaf();
@@ -3815,17 +3876,11 @@ FInnermostType GrabInnermost(InnermostIterator& InnermostIt, FMemberType In, FOp
 // CreateSourceSchema helper
 struct FSourceLooseTypeIterator
 {
-	FSourceLooseTypeIterator(const FStructSchema& Struct, const FSourceSchemas& Schemas)
-	: FSourceLooseTypeIterator(Struct, Schemas.RuntimeIds, Schemas.StructVersions, Schemas.EnumFlagModes)
+	FSourceLooseTypeIterator(const FNamedSchemaView& Named, const FSourceSchemas& Schemas)
+	: TypeIt(Named.Types, Named.RangeTypes)
+	, InnerIdIt({Named.InnerSchemas, Schemas.RuntimeIds, Schemas.StructVersions, Schemas.EnumFlagModes})
 	{}
 
-	FSourceLooseTypeIterator(const FStructSchema& Struct, FInnerIds RuntimeIds, TConstArrayView<uint16> Versions, const TBitArray<>& FlagModes)
-	: SkipSuper(SkipDeclaredSuperSchema(Struct.Inheritance))
-	, TypeIt(Struct.GetMemberTypes().LeftChop(SkipSuper), Struct.GetRangeTypes())
-	, InnerIdIt({Struct.GetInnerSchemas() + SkipSuper, RuntimeIds, Versions, FlagModes})
-	{}
-
-	const uint8					SkipSuper;
 	FMemberTypeIterator			TypeIt;
 	FSchemaInnermostIdIterator	InnerIdIt;
 
@@ -3903,7 +3958,6 @@ struct FBatchRun
 	void							CreateTransformations(const TBitArray<>& MatchingSchemas, const FSchemaBatch& Batch);
 	FUpgradedInstance				UpgradeOrRebuild(FStructView Source);
 	FUpgradedInstance				UpgradeStruct(FStructView Source, FDeclId Id, const FLooseSchema& SourceSchema) const;
-	FBuiltStruct*					RebuildStruct(FStructView Source) const;
 	FBuiltStruct*					RebuildStruct(FStructView Source, FDeclId Id) const;
 	void							RebuildMembers(FMemberBuilder& Out, FStructView Source, FDeclId Id) const;
 	FTypedValue						RebuildValue(FMemberReader& It) const;
@@ -3916,6 +3970,7 @@ struct FBatchRun
 	FBuiltRange*					RebuildStructs(FStructRangeView Structs) const;
 	FBuiltRange*					RebuildStructs(FStructRangeView Structs, FDeclId Id) const;
 	FBuiltStruct*					FastenStruct(FLooseStruct Loose) const;
+	void							FastenMembers(FMemberBuilder& Out, FStructMember Struct) const;
 	void							FastenMembers(FMemberBuilder& Out, TConstArrayView<FLooseMember> Members, const FParameterIndexer& Names, const FStructDeclaration& Declaration) const;
 	FBuiltValue						FastenMember(FLooseMember Member, FMemberType Declared) const;
 	uint64							FastenEnum(FEnumMember Enum) const;
@@ -3939,9 +3994,19 @@ static FLooseSchema* CreateSchema(FScratchAllocator& Scratch, uint16 Version, ui
 static FLooseSchema* CreateSourceSchema(const FStructSchema& Schema, const FSourceSchemas& Schemas, FParameterIndexer& ParamIds, FScratchAllocator& Scratch)
 {
 	FLooseSchema* Out = CreateSchema(Scratch, Schema.Version, Schema.NumMembers);
-	const FMemberId* NameIt = Schema.GetMemberNames().GetData();
-	FSourceLooseTypeIterator TypeIt(Schema, Schemas);
-	for (FLooseParameter& Param : MakeArrayView(Out->Members, Schema.NumNames()))
+	TArrayView<FLooseParameter> Params(Out->Members, Schema.NumMembers);
+	if (UsesSuper(Schema.Inheritance))
+	{
+		// Typed as the declared super, whichever ancestor was saved
+		Params[0] = { ParamIds.IndexSuper(), MakeLooseType(Schemas, Schema.GetSuper().Get()) };
+		Params.RightChopInline(1);
+	}
+
+	const FNamedSchemaView Named = MakeNamedSchemaView(Schema);
+	check(Named.Names.Num() == Params.Num());
+	const FMemberId* NameIt = Named.Names.GetData();
+	FSourceLooseTypeIterator TypeIt(Named, Schemas);
+	for (FLooseParameter& Param : Params)
 	{
 		Param.Name = ParamIds.Index(*NameIt++);
 		Param.Type = TypeIt.Grab();
@@ -3951,7 +4016,8 @@ static FLooseSchema* CreateSourceSchema(const FStructSchema& Schema, const FSour
 
 static FLooseSchema* CreateTargetSchema(const FStructDeclaration& Struct, const IDeclarations& Types, FParameterIndexer& ParamIds)
 {
-	uint16 Num = Struct.NumMembers;
+	// A declaration keeps its super out of band, the loose schema has it as its first member
+	uint16 Num = IntCastChecked<uint16>(Struct.NumMembers + (Struct.Super ? 1 : 0));
 	const uint32 Size = offsetof(FLooseSchema, Members) + Num * sizeof(FLooseParameter);
 	FLooseSchema Header = {.Version = Struct.Version, .NumMembers = Num};
 	FLooseSchema* Out = new (FMemory::Malloc(Size, alignof(FLooseSchema))) FLooseSchema(Header);
@@ -3961,7 +4027,6 @@ static FLooseSchema* CreateTargetSchema(const FStructDeclaration& Struct, const 
 	{
 		uint16 SuperVersion = Types.Get(Super.Get()).Version;
 		Parameters[0].Name = ParamIds.IndexSuper();
-		// todo: remove or set FInnermostStructType::IsSuper
 		Parameters[0].Type = FLooseType{ 0, 0, 0, InnermostStaticStruct, SuperVersion, ToOptionalInner(Super) };
 		Parameters.RightChopInline(1);
 	}
@@ -4239,6 +4304,7 @@ void FBatchRun::CreateTransformations(const TBitArray<>& MatchingSchemas, const 
 		// Ensure lookup add order follow source schema id index
 		StructLookup.Add(Id);
 	}
+	checkf(StructLookup.Num() == StructSchemas.Num(), TEXT("Batch has several schemas of the same struct"));
 
 	// Create initial enum transforms
 	for (uint32 Idx = StructSchemas.Num(); const FEnumSchema& Schema : EnumSchemas)
@@ -4321,11 +4387,8 @@ void FBatchRun::CreateTransformations(const TBitArray<>& MatchingSchemas, const 
 		FDeclId Id = StructLookup.Get(FSetElementId::FromInteger(Idx));	
 		FTransformation& Xform = Transformations.Structs[Idx];
 		// A saved struct can lack members that are declared, e.g. members that had their default value.
-		// CreateSourceSchema() doesn't handle super structs yet, such structs must match their declaration.
-		const bool bHasSuper = StructSchemas[Idx].Inheritance != ESuper::No;
 		Xform.SourceSchema = Xform.SourceSchema	? Xform.SourceSchema
-								: bHasSuper				? History.LatestSchemas.Obtain(Id, Declarations, LooseIds.Get(Id))
-														: CreateSourceSchema(StructSchemas[Idx], Transformations.Schemas, LooseIds.Get(Id), Scratch);
+												: CreateSourceSchema(StructSchemas[Idx], Transformations.Schemas, LooseIds.Get(Id), Scratch);
 	}
 
 	// Create source looseners for all input enums
@@ -4554,22 +4617,22 @@ FBuiltStruct* FBatchRun::FastenStruct(FLooseStruct Struct) const
 
 void FBatchRun::FastenMembers(FMemberBuilder& Out, TConstArrayView<FLooseMember> Members, const FParameterIndexer& Names, const FStructDeclaration& Declaration) const
 {
-	check(Members.Num() == Declaration.NumMembers);
-
-	// Fasten super
+	// Fasten super, which is the first member in declared order
 	if (FOptionalDeclId SuperId = Declaration.Super)
 	{
 		FLooseMember Super = Members[0];
 		Members.RightChopInline(1);
 
-		check(Super.GetType().InnermostType == InnermostSuperStruct);
+		check(Super.GetType().InnermostType == InnermostStaticStruct);
 		check(ToOptionalDeclId(Super.GetType().InnermostId) == SuperId);
 		check(Names.Resolve(Super.GetName()) == NoId);
 		if (Super)
 		{
-			Out.AddSuperStruct(SuperId.Get(), FastenStruct(AsStruct(Super)));
+			FastenMembers(Out, AsStruct(Super));
+			Out.BuildSuperStruct(Scratch, History.Latest.Get(SuperId.Get()), Debug);
 		}
 	}
+	check(Members.Num() == Declaration.NumMembers);
 
 	// Fasten named members
 	FTargetLooseTypeIterator DeclIt(Declaration, History.Latest);
@@ -4611,13 +4674,14 @@ FBuiltValue FBatchRun::FastenMember(FLooseMember Member, FMemberType Declared) c
 	}
 }
 
-FBuiltStruct* FBatchRun::FastenStruct(FStructMember Struct) const
+void FBatchRun::FastenMembers(FMemberBuilder& Out, FStructMember Struct) const
 {
 	check(Struct.Mismatch == EMismatch::No);
 
 	if (Struct.State == ELooseState::Source)
 	{
-		return RebuildStruct(AsSource(Struct, SourceBatch));
+		RebuildMembers(Out, AsSource(Struct, SourceBatch), Struct.Id);
+		return;
 	}
 	
 	FLooseStruct Loose = { .Id = Struct.Id, .Version = Struct.Version, .Num = IntCastChecked<uint16>(Struct.Num), .Members = Struct.Data.Loose };
@@ -4629,7 +4693,14 @@ FBuiltStruct* FBatchRun::FastenStruct(FStructMember Struct) const
 		check(Struct.Mismatch == EMismatch::No);
 	}
 		
-	return FastenStruct(Loose);
+	FastenMembers(Out, MakeArrayView(Loose.Members, Loose.Num), History.LooseIds.Get(Struct.Id), History.Latest.Get(Struct.Id));
+}
+
+FBuiltStruct* FBatchRun::FastenStruct(FStructMember Struct) const
+{
+	FMemberBuilder Out;
+	FastenMembers(Out, Struct);
+	return Out.BuildAndReset(Scratch, History.Latest.Get(Struct.Id), Debug);
 }
 
 uint64 FBatchRun::FastenEnum(FEnumMember Enum) const
@@ -4826,11 +4897,6 @@ FBuiltRange* FBatchRun::FastenArithmetics(EInnermostKind Kind, uint64 Num, const
 	return Out;
 }
 
-FBuiltStruct* FBatchRun::RebuildStruct(FStructView Source) const
-{
-	return RebuildStruct(Source, RuntimeIds[Source.Schema.Id]);
-}
-
 FBuiltStruct* FBatchRun::RebuildStruct(FStructView Source, FDeclId Id) const
 {	
 	FMemberBuilder Out;
@@ -4838,8 +4904,16 @@ FBuiltStruct* FBatchRun::RebuildStruct(FStructView Source, FDeclId Id) const
 	return Out.BuildAndReset(Scratch, History.Latest.Get(Id), Debug);
 }
 
+// @param Id	type of the rebuilt struct, see FindSkippedSchema()
 void FBatchRun::RebuildMembers(FMemberBuilder& Out, FStructView Source, FDeclId Id) const
 {
+	if (const FDeclId SavedId = RuntimeIds[Source.Schema.Id]; SavedId != Id)
+	{
+		checkf(!IsUnmatched(Transformations, Id, Source.Schema.Id), TEXT("'%s' was saved in place of '%s' and must be upgraded instead of rebuilt"), *Debug.Print(SavedId), *Debug.Print(Id));
+		Out.AddSuperStruct(SavedId, RebuildStruct(Source, SavedId));
+		return;
+	}
+
 	FMemberReader It(Source);
 	if (It.HasMore() && IsSuper(It.PeekType()))
 	{
@@ -4972,13 +5046,29 @@ FBatchUpgrader::FBatchUpgrader(const FSchemaBatch& InBatch, TConstArrayView<FInn
 , RuntimeIds(InRuntimeIds)
 {}
 
-static bool InnerSchemasMatches(const FStructSchema& Schema, const TBitArray<>& MatchingSchemas)
+static bool InnerSchemasMatches(const FStructSchema& Schema, const TBitArray<>& MatchingSchemas, TSchemaRange<const FStructSchema> Schemas)
 {
-	for (FSchemaId Inner : MakeArrayView(Schema.GetInnerSchemas(), Schema.NumInnerSchemas))
+	// The declared super is only a declaration, no struct was saved as it unless the super member has the same schema
+	const uint32 SkipSuper = SkipDeclaredSuperSchema(Schema.Inheritance);
+	for (FSchemaId Inner : MakeArrayView(Schema.GetInnerSchemas() + SkipSuper, Schema.NumInnerSchemas - SkipSuper))
 	{
 		if (!MatchingSchemas[Inner.Idx])
 		{
 			return false;
+		}
+	}
+
+	// The skipped supers between the declared super and what was saved. A dynamic super can have been saved as any ancestor.
+	if (Schema.Inheritance == ESuper::Used)
+	{
+		const bool bDynamic = Schema.Footer[0].AsStruct().IsDynamic;
+		const FOptionalStructSchemaId Saved = bDynamic ? NoId : ToOptional(static_cast<FStructSchemaId>(Schema.GetInnerSchemas()[SkipSuper]));
+		for (FOptionalStructSchemaId It = Schema.GetSuper(); It && It != Saved; It = Schemas[It.Get().Idx].GetSuper())
+		{
+			if (!MatchingSchemas[It.Get().Idx])
+			{
+				return false;
+			}
 		}
 	}
 
@@ -4990,7 +5080,7 @@ static bool UnmatchOuterSchemas(TBitArray<>& MatchingSchemas, TSchemaRange<const
 	bool bUnmatched = false;
 	for (int32 Idx = 0; const FStructSchema& Schema : Schemas)
 	{
-		if (MatchingSchemas[Idx] && !InnerSchemasMatches(Schema, MatchingSchemas))
+		if (MatchingSchemas[Idx] && !InnerSchemasMatches(Schema, MatchingSchemas, Schemas))
 		{
 			bUnmatched = true;
 			MatchingSchemas[Idx] = false;
@@ -5272,7 +5362,7 @@ struct FOps final : IOps
 		Slice.Reserve(Members.Num());
 		for (int32 Idx = 0; Idx < Members.Num(); ++Idx)
 		{
-			Slice.Add(IndexParameter(Members[Idx], Names[Idx], InnerIndexer));
+			Slice.Add(IndexParameter(Members[Idx], InnerIndexer.Index(Names[Idx])));
 		}
 
 		return {Id, InnerMembers.AddSlice(Slice), EAccess::AllMembers};
@@ -5382,16 +5472,22 @@ struct FOps final : IOps
 
 	FMidParam IndexParameter(FParameter In, FParameterIndexer& StructIndexer) const
 	{
-		FMemberId Id = Ids.IndexMemberLiteral(FAnsiStringView(In.Name, In.NameLen));
-		return IndexParameter(In, Id, StructIndexer);
+		if (In.Name == nullptr)
+		{
+			checkf(In.NumRanges == 0 && In.InnermostType.Kind == EInnermostKind::Struct && In.InnermostHandle.Id,
+				TEXT("SuperStruct must be a single struct of a known type, use SuperStruct(Id) or SuperStruct(Members) instead of SuperStruct.Any()"));
+			return IndexParameter(In, StructIndexer.IndexSuper());
+		}
+
+		return IndexParameter(In, StructIndexer.Index(Ids.IndexMemberLiteral(FAnsiStringView(In.Name, In.NameLen))));
 	}
 
-	FMidParam IndexParameter(FParameter In, FMemberId Id, FParameterIndexer& StructIndexer) const
+	FMidParam IndexParameter(FParameter In, FParameterId Name) const
 	{
 		check(In.NumRanges <= MaxRangeNesting);
 		check(In.InnermostHandle.Id || In.InnermostHandle.Version == 0);
+		checkf(In.InnermostType != InnermostDynamicStruct, TEXT("Dynamic struct parameters, Any(), aren't fully implemented yet"));
 
-		FParameterId Name = StructIndexer.Index(Id);
 		FLooseType Type = { In.bOptional, In.InnermostHandle.Access == EAccess::SomeMembers, In.NumRanges, In.InnermostType, In.InnermostHandle.Version, In.InnermostHandle.Id };
 
 		return {Name, Type, In.InnermostHandle.Slice, In.InnermostHandle.Access};
