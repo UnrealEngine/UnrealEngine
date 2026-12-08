@@ -23,14 +23,20 @@ a, reply = raw_connection(st, "cap-a", eager_tools=True)
 if b"welcome" not in reply:
     fatal(f"client A welcomed (reply: {reply[:80]!r})")
 t0 = time.monotonic()
-# The daemon reads A's requests while it builds the responses; it may also drop A before it has read them all.
+# The daemon queues at most 256 requests of a client and answers the rest with a short error at once, so A sends 100
+# requests 5 times a second, which the daemon answers as they come, until it drops A: 1 GB is over 16,000 responses to
+# tools/list. A slower daemon refuses some of them, which only takes longer. Once A is dropped, its sends may fail.
 a.settimeout(120)
+sent = 0
 try:
-    for start in range(0, 48000, 1000):
-        a.sendall("".join(json.dumps({"jsonrpc": "2.0", "id": 100000 + i, "method": "tools/list"}) + "\n" for i in range(start, start + 1000)).encode())
+    while time.monotonic() - t0 < 240 and "not read by the client" not in daemon_log(state):
+        a.sendall("".join(json.dumps({"jsonrpc": "2.0", "id": 100000 + i, "method": "tools/list"}) + "\n" for i in range(sent, sent + 100)).encode())
+        sent += 100
+        time.sleep(0.2)
 except OSError as e:
     info(f"sending A's requests stopped after {round(time.monotonic() - t0, 1)} s: {e!r}")
-dropped = wait_until(lambda: "not read by the client" in daemon_log(state), 300, 1)
+info(f"A sent {sent} requests in {round(time.monotonic() - t0, 1)} s; the daemon logged a full queue {daemon_log(state).count('refusing its requests')} times")
+dropped = wait_until(lambda: "not read by the client" in daemon_log(state), 60, 1)
 peak = peak_working_set_mb(st["pid"])
 check(dropped, f"connection A dropped over the cap after {round(time.monotonic() - t0, 1)} s (daemon peak working set {peak and round(peak)} MB)")
 if peak is not None:
