@@ -1117,6 +1117,13 @@ public:
      */
     virtual bool SendRequest(const char* MethodName, const CUTF8String& ParamsJSON) = 0;
 
+    /**
+     * Send the response to a client request whose handler returned no response
+     * @param RequestIdJSON The request's id, as passed to its handler
+     * @param ResultJSON The `"result"` or `"error"` member of the response
+     */
+    virtual bool SendResponse(const CUTF8String& RequestIdJSON, const CUTF8String& ResultJSON) = 0;
+
 };
 
 /**
@@ -1264,14 +1271,16 @@ public:
 
     /**
      * The text document diagnostic request is sent from the client to the server to ask the server to compute the diagnostics for a given document.
+     * If this returns no response, the server sends it later with `ISender::SendResponse` and `RequestIdJSON`.
      */
-    virtual TOptional<CUTF8String> OnDocumentDiagnostic(const SDocumentDiagnosticParams& Params) = 0;
+    virtual TOptional<CUTF8String> OnDocumentDiagnostic(const CUTF8String& RequestIdJSON, const SDocumentDiagnosticParams& Params) = 0;
 
     /**
      * The workspace diagnostic request is sent from the client to the server to ask the server to compute 
      * workspace wide diagnostics which previously were pushed from the server to the client.
+     * If this returns no response, the server sends it later with `ISender::SendResponse` and `RequestIdJSON`.
      */
-    virtual TOptional<CUTF8String> OnWorkspaceDiagnostic(const SWorkspaceDiagnosticParams& Params) = 0;
+    virtual TOptional<CUTF8String> OnWorkspaceDiagnostic(const CUTF8String& RequestIdJSON, const SWorkspaceDiagnosticParams& Params) = 0;
 
     //------------------------------------------------------------------------------------
     // Handlers for responses to requests from server to client
@@ -1353,6 +1362,11 @@ private:
      * Send a request from server to client and queue up response handler.
      */
     UE_API virtual bool SendRequest(const char* MethodName, const CUTF8String& ParamsJSON) override;
+
+    /**
+     * Send the response to a client request whose handler returned no response.
+     */
+    UE_API virtual bool SendResponse(const CUTF8String& RequestIdJSON, const CUTF8String& ResultJSON) override;
 
     IServerImpl* _Impl;
     ITransport*  _Transport;

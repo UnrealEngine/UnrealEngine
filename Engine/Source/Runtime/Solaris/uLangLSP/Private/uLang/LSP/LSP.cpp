@@ -424,7 +424,7 @@ namespace
 // Handler mapping
 //====================================================================================
 
-using RequestHandlerFn = TOptional<CUTF8String>(*)(const JSONValue& Value, IServerImpl* Handlers);
+using RequestHandlerFn = TOptional<CUTF8String>(*)(const CUTF8String& RequestIdJSON, const JSONValue& Value, IServerImpl* Handlers);
 using ResponseHandlerFn = EResult(*)(const JSONValue& Value, IServerImpl* Handlers);
 
 struct SRequestHandlerEntry
@@ -439,14 +439,15 @@ struct SResponseHandlerEntry
     ResponseHandlerFn _HandlerFn; //< Function to execute for this method
 };
 
-#define ULANGLSP_MAKEREQWRAPPER(MethodString, ParamsType, HandlerFunction) { MethodString, [](const JSONValue& Value, IServerImpl* Handlers)->TOptional<CUTF8String>{ ParamsType Params; return FromJSON(Value, &Params) ? Handlers->HandlerFunction(Params) : TOptional<CUTF8String>(EResult::Error); }}
+#define ULANGLSP_MAKEREQWRAPPER(MethodString, ParamsType, HandlerFunction) { MethodString, [](const CUTF8String&, const JSONValue& Value, IServerImpl* Handlers)->TOptional<CUTF8String>{ ParamsType Params; return FromJSON(Value, &Params) ? Handlers->HandlerFunction(Params) : TOptional<CUTF8String>(EResult::Error); }}
+#define ULANGLSP_MAKEREQWRAPPERWITHID(MethodString, ParamsType, HandlerFunction) { MethodString, [](const CUTF8String& RequestIdJSON, const JSONValue& Value, IServerImpl* Handlers)->TOptional<CUTF8String>{ ParamsType Params; return FromJSON(Value, &Params) ? Handlers->HandlerFunction(RequestIdJSON, Params) : TOptional<CUTF8String>(EResult::Error); }}
 const SRequestHandlerEntry RequestHandlerMap[] =
 {
     ULANGLSP_MAKEREQWRAPPER("exit", SExitParams, OnExit),
     ULANGLSP_MAKEREQWRAPPER("initialize", SInitializeParams, OnInitialize),
     ULANGLSP_MAKEREQWRAPPER("initialized", SInitializedParams, OnInitialized),
     ULANGLSP_MAKEREQWRAPPER("shutdown", SShutdownParams, OnShutdown),
-    ULANGLSP_MAKEREQWRAPPER("workspace/diagnostic", SWorkspaceDiagnosticParams, OnWorkspaceDiagnostic),
+    ULANGLSP_MAKEREQWRAPPERWITHID("workspace/diagnostic", SWorkspaceDiagnosticParams, OnWorkspaceDiagnostic),
     ULANGLSP_MAKEREQWRAPPER("workspace/didChangeWatchedFiles", SDidChangeWatchedFilesParams, OnDidChangeWatchedFiles),
     ULANGLSP_MAKEREQWRAPPER("workspace/didChangeWorkspaceFolders", SDidChangeWorkspaceFoldersParams, OnDidChangeWorkspaceFolders),
     ULANGLSP_MAKEREQWRAPPER("workspace/executeCommand", SExecuteCommandParams, OnExecuteCommand),
@@ -454,7 +455,7 @@ const SRequestHandlerEntry RequestHandlerMap[] =
     ULANGLSP_MAKEREQWRAPPER("textDocument/codeAction", SCodeActionParams, OnCodeAction),
     ULANGLSP_MAKEREQWRAPPER("textDocument/completion", SCompletionParams, OnCompletion),
     ULANGLSP_MAKEREQWRAPPER("textDocument/definition", STextDocumentPositionParams, OnGoToDefinition),
-    ULANGLSP_MAKEREQWRAPPER("textDocument/diagnostic", SDocumentDiagnosticParams, OnDocumentDiagnostic),
+    ULANGLSP_MAKEREQWRAPPERWITHID("textDocument/diagnostic", SDocumentDiagnosticParams, OnDocumentDiagnostic),
     ULANGLSP_MAKEREQWRAPPER("textDocument/didOpen", SDidOpenTextDocumentParams, OnDidOpenTextDocument),
     ULANGLSP_MAKEREQWRAPPER("textDocument/didChange", SDidChangeTextDocumentParams, OnDidChangeTextDocument),
     ULANGLSP_MAKEREQWRAPPER("textDocument/didClose", SDidCloseTextDocumentParams, OnDidCloseTextDocument),
@@ -515,7 +516,16 @@ TOptional<CUTF8String> CServer::OnReceiveMessage(const CUTF8StringView& MessageJ
             {
                 if (MethodText == Entry._Method)
                 {
-                    TOptional<CUTF8String> ResultJSON = Entry._HandlerFn(ParamsMember->value, _Impl);
+                    CUTF8String RequestIdJSON;
+                    if (bIsRequest && IdMember->value.IsInt())
+                    {
+                        RequestIdJSON = CUTF8String("%d", IdMember->value.GetInt());
+                    }
+                    else if (bIsRequest && IdMember->value.IsString())
+                    {
+                        RequestIdJSON = CUTF8String(R"("%s")", IdMember->value.GetString());
+                    }
+                    TOptional<CUTF8String> ResultJSON = Entry._HandlerFn(RequestIdJSON, ParamsMember->value, _Impl);
                     if (ResultJSON)
                     {
                         // Cannot return results from notifications
@@ -585,6 +595,12 @@ bool CServer::SendRequest(const char* MethodName, const CUTF8String& ParamsJSON)
     int32_t Id = ++_CurrentRequestId;
     _RequestsInFlight.Add({ Id, MethodName });
     return _Transport->SendMessage(CUTF8String(R"({"jsonrpc":"2.0","id":%d,"method":"%s","params":%s})", Id, MethodName, *ParamsJSON));
+}
+
+bool CServer::SendResponse(const CUTF8String& RequestIdJSON, const CUTF8String& ResultJSON)
+{
+    std::lock_guard<std::mutex> Lock(_ServerMutex);
+    return _Transport->SendMessage(CUTF8String(R"({"jsonrpc":"2.0","id":%s,%s})", *RequestIdJSON, *ResultJSON));
 }
 
 } // namespace LSP
