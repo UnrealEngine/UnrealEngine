@@ -89,6 +89,10 @@ static class UhtClassGeneratorPackage
 			UhtUsedDefineScopes<UhtClass> classScopes = new(packageRegistrations.Classes);
 			UhtUsedDefineScopes<UhtPartial> partialScopes = new(packageRegistrations.Partials);
 
+			// Partials in different scopes and none without a scope: the array exists when the scope of one of them is active.
+			// The shared array helpers would test that all the scopes are active.
+			bool partialsInAnyScope = !partialScopes.IsEmpty && partialScopes.SoleScope == UhtDefineScope.Invalid && !partialScopes.HasNoneScope;
+
 			string name = $"Z_CompiledInDeferFile_{linker.FileID}_{package.StrippedName}";
 
 			IoHash combinedHash = new(UInt64.MaxValue, UInt64.MaxValue, UInt32.MaxValue);
@@ -155,6 +159,10 @@ static class UhtClassGeneratorPackage
 					},
 					builder => builder.Append("\t};\r\n"));
 
+				if (partialsInAnyScope)
+				{
+					builder.AppendIfAnyScope(partialScopes);
+				}
 				builder.AppendInstances(partialScopes,
 					builder => builder.Append("\tstatic constexpr FPartialRegisterCompiledInInfo PartialInfo[] = {\r\n"),
 					(builder, partial, _) =>
@@ -169,6 +177,10 @@ static class UhtClassGeneratorPackage
 						combinedHash = IoHash.Combine(combinedHash, hash);
 					},
 					builder => builder.Append("\t};\r\n"));
+				if (partialsInAnyScope)
+				{
+					builder.Append("#endif\r\n");
+				}
 			});
 
 			builder.Append($"}}; // UHT_STATICS \r\n");
@@ -188,9 +200,20 @@ static class UhtClassGeneratorPackage
 				builder.Append($"static FRegisterCompiledInInfo {name}_{combinedHash}{{\r\n\tTEXT(\"{package.EngineName}\"),\r\n")
 					.AppendArrayPtrAndCountLine(classScopes, UhtNames.StaticsClassInfoId, 1, ",\r\n")
 					.AppendArrayPtrAndCountLine(scriptStructScopes, UhtNames.StaticsScriptStructInfoId, 1, ",\r\n")
-					.AppendArrayPtrAndCountLine(enumScopes, UhtNames.StaticsEnumInfoId, 1, ",\r\n")
-					.AppendArrayPtrAndCountLine(partialScopes, UhtNames.StaticsPartialInfoId, 1, ",\r\n")
-					.Append("};\r\n");
+					.AppendArrayPtrAndCountLine(enumScopes, UhtNames.StaticsEnumInfoId, 1, ",\r\n");
+				if (partialsInAnyScope)
+				{
+					builder.AppendIfAnyScope(partialScopes)
+						.Append($"\t{UhtNames.StaticsPartialInfoId}, UE_ARRAY_COUNT({UhtNames.StaticsPartialInfoId}),\r\n")
+						.Append("#else\r\n")
+						.Append("\tnullptr, 0,\r\n")
+						.Append("#endif\r\n");
+				}
+				else
+				{
+					builder.AppendArrayPtrAndCountLine(partialScopes, UhtNames.StaticsPartialInfoId, 1, ",\r\n");
+				}
+				builder.Append("};\r\n");
 			});
 		}
 

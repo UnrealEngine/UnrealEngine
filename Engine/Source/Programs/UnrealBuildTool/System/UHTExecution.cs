@@ -1248,6 +1248,7 @@ namespace UnrealBuildTool
 			{
 				TargetName = targetName,
 				IsGameTarget = makefile.TargetType != TargetType.Program,
+				IsEditorTarget = makefile.TargetType == TargetType.Editor,
 				RootLocalPath = Unreal.RootDirectory.FullName,
 				ExternalDependenciesFile = depsFileName.FullName,
 				TargetSettings = makefile.UHTTargetSettings,

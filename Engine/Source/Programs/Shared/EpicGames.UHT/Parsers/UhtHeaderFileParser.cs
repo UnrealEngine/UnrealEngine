@@ -294,7 +294,7 @@ namespace EpicGames.UHT.Parsers
 	/// </summary>
 	public class UhtHeaderFileParser : IUhtTokenPreprocessor
 	{
-		private readonly record struct CompilerDirective(UhtCompilerDirective Element, UhtCompilerDirective Composite);
+		private readonly record struct CompilerDirective(UhtCompilerDirective Element, UhtCompilerDirective Composite, bool IsElseBranch = false);
 
 		/// <summary>
 		/// Header file being parsed
@@ -492,6 +492,24 @@ namespace EpicGames.UHT.Parsers
 		public UhtCompilerDirective GetCurrentNonCompositeCompilerDirective()
 		{
 			return _compilerDirectives.Count > 0 ? _compilerDirectives[^1].Element : UhtCompilerDirective.None;
+		}
+
+		/// <summary>
+		/// Test if the current position is inside an #else or #elif branch of one of the given compiler directives.
+		/// The composite directive keeps the directive of the #if in those branches.
+		/// </summary>
+		/// <param name="compilerDirectives">Directives to test</param>
+		/// <returns>True if inside such a branch</returns>
+		public bool IsInElseBranchOf(UhtCompilerDirective compilerDirectives)
+		{
+			foreach (CompilerDirective compilerDirective in _compilerDirectives)
+			{
+				if (compilerDirective.IsElseBranch && compilerDirective.Element.HasAnyFlags(compilerDirectives))
+				{
+					return true;
+				}
+			}
+			return false;
 		}
 
 		#region ITokenPreprocessor implementation
@@ -913,7 +931,7 @@ namespace EpicGames.UHT.Parsers
 					throw new UhtException(TokenReader, directive.InputLine,
 						$"Mixing {oldCompilerDirective.GetCompilerDirectiveText()} with {newCompilerDirective.GetCompilerDirectiveText()} in an #elif preprocessor block is not supported");
 				}
-				PushCompilerDirective(newCompilerDirective);
+				PushCompilerDirective(newCompilerDirective, true);
 				if (IsRestrictedDirective(GetCurrentNonCompositeCompilerDirective()))
 				{
 					CheckRestrictedMode();
@@ -946,7 +964,7 @@ namespace EpicGames.UHT.Parsers
 					case UhtCompilerDirective.WithHotReload:
 						throw new UhtException(TokenReader, directive.InputLine, "Can not use WITH_HOT_RELOAD with an #else clause");
 					default:
-						PushCompilerDirective(oldCompilerDirective);
+						PushCompilerDirective(oldCompilerDirective, true);
 						break;
 				}
 				if (IsRestrictedDirective(GetCurrentNonCompositeCompilerDirective()))
@@ -1121,9 +1139,10 @@ namespace EpicGames.UHT.Parsers
 		/// Add a new compiler directive to the stack
 		/// </summary>
 		/// <param name="compilerDirective">Directive to be added</param>
-		private void PushCompilerDirective(UhtCompilerDirective compilerDirective)
+		/// <param name="isElseBranch">True for the #else and #elif branches</param>
+		private void PushCompilerDirective(UhtCompilerDirective compilerDirective, bool isElseBranch = false)
 		{
-			CompilerDirective newCompileDirective = new(Element: compilerDirective, Composite: GetCurrentCompositeCompilerDirective() | compilerDirective);
+			CompilerDirective newCompileDirective = new(Element: compilerDirective, Composite: GetCurrentCompositeCompilerDirective() | compilerDirective, IsElseBranch: isElseBranch);
 			_compilerDirectives.Add(newCompileDirective);
 		}
 

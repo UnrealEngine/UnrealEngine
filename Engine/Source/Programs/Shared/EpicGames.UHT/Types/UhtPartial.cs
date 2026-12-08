@@ -165,6 +165,12 @@ namespace EpicGames.UHT.Types
 		{
 		}
 
+		/// <summary>
+		/// The partial is inside #if WITH_EDITOR and the target isn't an editor target, so the partials it overrides can be in editor modules
+		/// that the target doesn't have. Its checks against them run in editor targets
+		/// </summary>
+		private bool IsCheckedInEditorTargetsOnly => DefineScope.HasAnyFlags(UhtDefineScope.Editor) && !(Session.Manifest?.IsEditorTarget ?? true);
+
 		#region Resolution support
 		/// <inheritdoc/>
 		protected override void ResolveSelf(UhtResolvePhase resolvePhase)
@@ -241,7 +247,7 @@ namespace EpicGames.UHT.Types
 
 						// Partials can inherit native interfaces, which get registered on the owner class, or a partial of a base class
 						// of the owner, which they override
-						if (BaseIdentifiers != null && BaseIdentifiers.Count != Bases.Count)
+						if (BaseIdentifiers != null && BaseIdentifiers.Count != Bases.Count && !IsCheckedInEditorTargetsOnly)
 						{
 							this.LogError($"Partial '{SourceName}' can only inherit from native interfaces declared with UINTERFACE, or from a partial of a base class of '{OwnerClassName}'");
 						}
@@ -584,6 +590,12 @@ namespace EpicGames.UHT.Types
 					}
 				}
 
+				// The net field indices of the owner class are the same in every target, so they can't depend on preprocessor blocks
+				if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.Net) && (DefineScope != UhtDefineScope.None || property.DefineScope != UhtDefineScope.None))
+				{
+					property.LogError($"Partial '{SourceName}' property '{property.SourceName}' can't be replicated inside a preprocessor block");
+				}
+
 				if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.RepNotify))
 				{
 					string name = property.RepNotifyName ?? String.Empty;
@@ -781,7 +793,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		private void ValidateOwnerVirtuals()
 		{
-			if (Declarations == null)
+			if (Declarations == null || IsCheckedInEditorTargetsOnly)
 			{
 				return;
 			}

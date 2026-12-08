@@ -287,6 +287,12 @@ namespace EpicGames.Core
 		public bool IsGameTarget { get; set; } = false;
 
 		/// <summary>
+		/// True if the current target is an editor target. Programs compiled with WITH_EDITOR aren't, so their editor partials are only
+		/// validated in editor targets
+		/// </summary>
+		public bool IsEditorTarget { get; set; } = false;
+
+		/// <summary>
 		/// The engine path on the local machine
 		/// </summary>
 		public string RootLocalPath { get; set; } = String.Empty;

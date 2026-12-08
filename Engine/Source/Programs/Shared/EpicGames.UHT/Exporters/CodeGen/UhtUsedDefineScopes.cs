@@ -782,6 +782,23 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 
 		/// <summary>
+		/// Append an #if line that is true when the define scope of at least one of the instances is active
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="instances">Defined scope instances, none of them without a scope</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendIfAnyScope<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances) where T : UhtType
+		{
+			builder.Append("#if ");
+			UhtFirstCheck firstCheck = new();
+			foreach (UhtDefineScope defineScope in instances.EnumerateDefinedScopes())
+			{
+				builder.Append($"{(firstCheck.CheckNotFirst() ? " || " : null)}({defineScope.Expression})");
+			}
+			return builder.Append("\r\n");
+		}
+
+		/// <summary>
 		/// Append an array view construction expression for the given instances
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
