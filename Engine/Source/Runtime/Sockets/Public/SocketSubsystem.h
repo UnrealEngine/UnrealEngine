@@ -211,10 +211,18 @@ public:
 	 *
 	 * @return the results structure containing the array of address results to this query
 	 */
-	virtual FAddressInfoResult GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName = nullptr,
+	SOCKETS_API FAddressInfoResult GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName = nullptr,
 		EAddressInfoFlags QueryFlags = EAddressInfoFlags::Default,
 		const FName ProtocolTypeName = NAME_None,
-		ESocketType SocketType = ESocketType::SOCKTYPE_Unknown) = 0;
+		ESocketType SocketType = ESocketType::SOCKTYPE_Unknown);
+
+	/**
+	 * GetAddressInfo with its arguments and results in a struct, which adds control over how a failure is reported.
+	 * This is the version that a subsystem implements.
+	 *
+	 * @param Context The arguments of the query, and its results on return.
+	 */
+	virtual void GetAddressInfo(FAddressInfoContext& Context) = 0;
 
 	/**
 	 * Async variant of GetAddressInfo that fetches the data from the above function in an 

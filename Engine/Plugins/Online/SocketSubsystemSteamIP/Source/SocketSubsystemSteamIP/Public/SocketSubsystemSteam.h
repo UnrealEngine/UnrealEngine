@@ -72,7 +72,7 @@ protected:
 		}
 
 
-		/** This helper function automatically updates LastRecievedTime */
+		/** This helper function automatically updates LastReceivedTime */
 		void AddOrUpdateChannel(int32 InChannel, double InTime)
 		{
 			ConnectedChannels.AddUnique(InChannel);
@@ -347,10 +347,7 @@ public:
 	 *
 	 * @return the array of results from GetAddrInfo
 	 */
-	UE_API virtual FAddressInfoResult GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName = nullptr,
-		EAddressInfoFlags QueryFlags = EAddressInfoFlags::Default,
-		const FName ProtocolTypeName = NAME_None,
-		ESocketType SocketType = ESocketType::SOCKTYPE_Unknown) override;
+	UE_API virtual void GetAddressInfo(FAddressInfoContext& Context) override;
 
 
 	/**

@@ -441,10 +441,15 @@ void FInMemorySocketSubsystem::DestroySocket(FSocket* Socket)
 	}
 }
 
-FAddressInfoResult FInMemorySocketSubsystem::GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName,
-	EAddressInfoFlags QueryFlags, const FName ProtocolTypeName, ESocketType SocketType)
+void FInMemorySocketSubsystem::GetAddressInfo(FAddressInfoContext& Context)
 {
-	FAddressInfoResult Result(HostName, ServiceName);
+	const TCHAR* const HostName = Context.HostName;
+	const TCHAR* const ServiceName = Context.ServiceName;
+	const EAddressInfoFlags QueryFlags = Context.QueryFlags;
+
+	FAddressInfoResult& Result = Context.OutResult;
+	Result = FAddressInfoResult(HostName, ServiceName);
+	Context.OutErrorText.Reset();
 
 	// Numeric-only resolution, there is no name service behind this subsystem
 	FString AddressString(HostName ? HostName : TEXT(""));
@@ -468,8 +473,6 @@ FAddressInfoResult FInMemorySocketSubsystem::GetAddressInfo(const TCHAR* HostNam
 	{
 		Result.ReturnCode = SE_HOST_NOT_FOUND;
 	}
-
-	return Result;
 }
 
 TSharedPtr<FInternetAddr> FInMemorySocketSubsystem::GetAddressFromString(const FString& InAddress)

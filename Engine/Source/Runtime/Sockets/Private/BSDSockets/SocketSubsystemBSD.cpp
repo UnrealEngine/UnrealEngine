@@ -88,15 +88,23 @@ void FSocketSubsystemBSD::DestroySocket(FSocket* Socket)
 	delete Socket;
 }
 
-FAddressInfoResult FSocketSubsystemBSD::GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName,
-	EAddressInfoFlags QueryFlags, const FName ProtocolTypeName, ESocketType SocketType)
+void FSocketSubsystemBSD::GetAddressInfo(FAddressInfoContext& Context)
 {
-	FAddressInfoResult AddrQueryResult = FAddressInfoResult(HostName, ServiceName);
+	const TCHAR* const HostName = Context.HostName;
+	const TCHAR* const ServiceName = Context.ServiceName;
+	const FName ProtocolTypeName = Context.ProtocolTypeName;
+	EAddressInfoFlags QueryFlags = Context.QueryFlags;
+	const ESocketType SocketType = Context.SocketType;
+
+	FAddressInfoResult& AddrQueryResult = Context.OutResult;
+	AddrQueryResult = FAddressInfoResult(HostName, ServiceName);
+	Context.OutErrorText.Reset();
 
 	if (HostName == nullptr && ServiceName == nullptr)
 	{
-		UE_LOGF(LogSockets, Warning, "GetAddressInfo was passed with both a null host and service, returning empty result");
-		return AddrQueryResult;
+		Context.OutErrorText = TEXT("GetAddressInfo was passed with both a null host and service, returning empty result");
+		UE_CLOGF(Context.bLogError, LogSockets, Warning, "%ls", *Context.OutErrorText);
+		return;
 	}
 
 #if PLATFORM_HAS_BSD_SOCKET_FEATURE_GETADDRINFO
@@ -214,12 +222,14 @@ FAddressInfoResult FSocketSubsystemBSD::GetAddressInfo(const TCHAR* HostName, co
 	}
 	else
 	{
-		UE_LOGF(LogSockets, Warning, "GetAddressInfo failed to resolve host with error %ls [%d]", GetSocketError(AddrQueryResult.ReturnCode), ErrorCode);
+		Context.OutErrorText = FString::Printf(TEXT("GetAddressInfo failed to resolve host with error %s [%d]"),
+			GetSocketError(AddrQueryResult.ReturnCode), ErrorCode);
+		UE_CLOGF(Context.bLogError, LogSockets, Warning, "%ls", *Context.OutErrorText);
 	}
 #else
-	UE_LOGF(LogSockets, Error, "Platform has no getaddrinfo(), but did not override FSocketSubsystem::GetAddressInfo()");
+	Context.OutErrorText = TEXT("Platform has no getaddrinfo(), but did not override FSocketSubsystem::GetAddressInfo()");
+	UE_CLOGF(Context.bLogError, LogSockets, Error, "%ls", *Context.OutErrorText);
 #endif
-	return AddrQueryResult;
 }
 
 TSharedPtr<FInternetAddr> FSocketSubsystemBSD::GetAddressFromString(const FString& InAddress)

@@ -318,9 +318,11 @@ void FSocketSubsystemSteam::ConnectFailure(const CSteamID& RemoteId)
  *
  * @return the array of results from GetAddrInfo
  */
-FAddressInfoResult FSocketSubsystemSteam::GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName,
-	EAddressInfoFlags QueryFlags, const FName ProtocolTypeName, ESocketType SocketType)
+void FSocketSubsystemSteam::GetAddressInfo(FAddressInfoContext& Context)
 {
+	const TCHAR* const HostName = Context.HostName;
+	const TCHAR* const ServiceName = Context.ServiceName;
+
 	FString RawAddress(HostName);
 
 	// Remove steam prefixes if they exist
@@ -329,7 +331,9 @@ FAddressInfoResult FSocketSubsystemSteam::GetAddressInfo(const TCHAR* HostName, 
 	// Steam ids are pure numeric values, so we can use this to determine if the input is a SteamID.
 	if (RawAddress.IsNumeric() && HostName != nullptr)
 	{
-		FAddressInfoResult SteamResult(HostName, ServiceName);
+		FAddressInfoResult& SteamResult = Context.OutResult;
+		SteamResult = FAddressInfoResult(HostName, ServiceName);
+		Context.OutErrorText.Reset();
 
 		// This is an Steam address
 		uint64 Id = FCString::Atoi64(*RawAddress);
@@ -345,17 +349,19 @@ FAddressInfoResult FSocketSubsystemSteam::GetAddressInfo(const TCHAR* HostName, 
 			}
 
 			SteamResult.Results.Add(FAddressInfoResultData(SteamIdAddress, 0, FNetworkProtocolTypes::SteamSocketsIP, SOCKTYPE_Unknown));
-			return SteamResult;
+			return;
 		}
 		else
 		{
-			UE_LOGF(LogSockets, Warning, "GetAddressInfo: Could not serialize %ls into a SteamID, the ID was invalid.", *RawAddress);
+			Context.OutErrorText = FString::Printf(TEXT("GetAddressInfo: Could not serialize %s into a SteamID, the ID was invalid."),
+				*RawAddress);
+			UE_CLOGF(Context.bLogError, LogSockets, Warning, "%ls", *Context.OutErrorText);
 			SteamResult.ReturnCode = SE_HOST_NOT_FOUND;
-			return SteamResult;
+			return;
 		}
 	}
 
-	return ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetAddressInfo(HostName, ServiceName, QueryFlags, ProtocolTypeName, SocketType);
+	ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetAddressInfo(Context);
 }
 
 /**

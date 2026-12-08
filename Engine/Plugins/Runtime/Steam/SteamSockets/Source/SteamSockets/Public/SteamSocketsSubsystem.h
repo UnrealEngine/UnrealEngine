@@ -46,10 +46,7 @@ public:
 	UE_API virtual class FSocket* CreateSocket(const FName& SocketType, const FString& SocketDescription, const FName& ProtocolType) override;
 	UE_API virtual void DestroySocket(class FSocket* Socket) override;
 
-	UE_API virtual FAddressInfoResult GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName = nullptr,
-		EAddressInfoFlags QueryFlags = EAddressInfoFlags::Default,
-		const FName ProtocolTypeName = NAME_None,
-		ESocketType SocketType = ESocketType::SOCKTYPE_Unknown) override;
+	UE_API virtual void GetAddressInfo(FAddressInfoContext& Context) override;
 	UE_API virtual TSharedPtr<FInternetAddr> GetAddressFromString(const FString& IPAddress) override;
 
 	UE_API virtual bool GetHostName(FString& HostName) override;

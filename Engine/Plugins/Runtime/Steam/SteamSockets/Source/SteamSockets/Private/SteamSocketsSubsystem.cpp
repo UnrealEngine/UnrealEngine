@@ -269,11 +269,17 @@ void FSteamSocketsSubsystem::DestroySocket(FSocket* Socket)
 	}
 }
 
-FAddressInfoResult FSteamSocketsSubsystem::GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName, 
-	EAddressInfoFlags QueryFlags, const FName ProtocolTypeName, ESocketType SocketType)
+void FSteamSocketsSubsystem::GetAddressInfo(FAddressInfoContext& Context)
 {
+	const TCHAR* const HostName = Context.HostName;
+	const TCHAR* const ServiceName = Context.ServiceName;
+	const FName ProtocolTypeName = Context.ProtocolTypeName;
+	const EAddressInfoFlags QueryFlags = Context.QueryFlags;
+
 	// We don't support queries but if we can make an address from it then that's good enough.
-	FAddressInfoResult ResultData(HostName, ServiceName);
+	FAddressInfoResult& ResultData = Context.OutResult;
+	ResultData = FAddressInfoResult(HostName, ServiceName);
+	Context.OutErrorText.Reset();
 
 	// Determine if we're asking for any specific protocol.
 	const bool bWildcardProtocol = ProtocolTypeName.IsNone();
@@ -287,7 +293,7 @@ FAddressInfoResult FSteamSocketsSubsystem::GetAddressInfo(const TCHAR* HostName,
 		(ProtocolTypeName != FNetworkProtocolTypes::SteamSocketsP2P && ProtocolTypeName != FNetworkProtocolTypes::SteamSocketsIP && !bWildcardProtocol))
 	{
 		ResultData.ReturnCode = SE_EINVAL;
-		return ResultData;
+		return;
 	}
 
 	TArray<TSharedPtr<FInternetAddr>> AddressList;
@@ -354,8 +360,6 @@ FAddressInfoResult FSteamSocketsSubsystem::GetAddressInfo(const TCHAR* HostName,
 	{
 		ResultData.ReturnCode = SE_NO_DATA;
 	}
-
-	return ResultData;
 }
 
 TSharedPtr<FInternetAddr> FSteamSocketsSubsystem::GetAddressFromString(const FString& IPAddress)

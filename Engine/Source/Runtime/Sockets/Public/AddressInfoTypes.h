@@ -117,4 +117,28 @@ struct FAddressInfoResult
 	TArray<FAddressInfoResultData> Results;
 };
 
+/**
+ * The arguments and results of ISocketSubsystem::GetAddressInfo(FAddressInfoContext&). The caller sets the arguments and reads
+ * the Out members after the call.
+ */
+struct FAddressInfoContext
+{
+	/** The results of the query */
+	FAddressInfoResult OutResult = FAddressInfoResult(nullptr /* InHostName */, nullptr /* InServiceName */);
+	/** The message that the subsystem logs for a failed query, whether or not bLogError lets it log. Empty when there is none. */
+	FString OutErrorText;
+	/** String version of the queryable hostname or ip address */
+	const TCHAR* HostName = nullptr;
+	/** String version of a service name ("http") or a port number ("80"). With nullptr, the result addresses have no port set. */
+	const TCHAR* ServiceName = nullptr;
+	/** Limits the results to a protocol. None searches all valid protocols. */
+	FName ProtocolTypeName = NAME_None;
+	/** The flags of the getaddrinfo call */
+	EAddressInfoFlags QueryFlags = EAddressInfoFlags::Default;
+	/** The socket type the results are formatted for */
+	ESocketType SocketType = ESocketType::SOCKTYPE_Unknown;
+	/** Whether a failure of the query is logged. False is for a query whose failure the caller handles. */
+	bool bLogError = true;
+};
+
 typedef TFunction<void(FAddressInfoResult)> FAsyncGetAddressInfoCallback;

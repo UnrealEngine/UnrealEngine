@@ -159,6 +159,19 @@ private:
 	FAsyncGetAddressInfoCallback CallbackFunction;
 };
 
+FAddressInfoResult ISocketSubsystem::GetAddressInfo(const TCHAR* HostName, const TCHAR* ServiceName,
+	EAddressInfoFlags QueryFlags, const FName ProtocolTypeName, ESocketType SocketType)
+{
+	FAddressInfoContext Context;
+	Context.HostName = HostName;
+	Context.ServiceName = ServiceName;
+	Context.ProtocolTypeName = ProtocolTypeName;
+	Context.QueryFlags = QueryFlags;
+	Context.SocketType = SocketType;
+	GetAddressInfo(Context);
+	return MoveTemp(Context.OutResult);
+}
+
 void ISocketSubsystem::GetAddressInfoAsync(FAsyncGetAddressInfoCallback Callback, const TCHAR* HostName, const TCHAR* ServiceName,
 	EAddressInfoFlags QueryFlags, const FName ProtocolTypeName, ESocketType SocketType)
 {
