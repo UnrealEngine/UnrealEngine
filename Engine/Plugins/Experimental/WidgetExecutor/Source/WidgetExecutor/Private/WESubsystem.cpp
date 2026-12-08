@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Input/WEHeldInput.h"
+#include "Input/WEInputAnimation.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -67,6 +68,7 @@ void UWidgetExecutorSubsystem::Deinitialize()
 	SelectOptionRunner.Reset();
 	PostSlateTickRunner.Reset();
 	HeldInput.Reset();
+	UE::WidgetExecutor::Private::RemoveInputAnimations();
 
 	Super::Deinitialize();
 }
@@ -108,6 +110,11 @@ void UWidgetExecutorSubsystem::CancelClick(int32 ClickId)
 void UWidgetExecutorSubsystem::CancelDrag(int32 DragId)
 {
 	CancelStep(DragId);
+}
+
+void UWidgetExecutorSubsystem::CancelTouch(int32 TouchId)
+{
+	CancelStep(TouchId);
 }
 
 void UWidgetExecutorSubsystem::CancelType(int32 TypeId)
@@ -177,6 +184,25 @@ UWidgetExecutorPointerAsyncResult* UWidgetExecutorSubsystem::Drag(const FWidgetE
 			if (WeakThis.IsValid())
 			{
 				WeakThis->CancelDrag(DragId);
+			}
+		});
+	}
+	return Result;
+}
+
+UWidgetExecutorPointerAsyncResult* UWidgetExecutorSubsystem::Touch(const FWidgetExecutorTouchGestureRequest& Request)
+{
+	using namespace UE::WidgetExecutor::Private;
+
+	UWidgetExecutorPointerAsyncResult* Result = NewObject<UWidgetExecutorPointerAsyncResult>();
+	const int32 TouchId = StartTouch(Request, MakeCompletion<FOnPointerResolved, FWidgetExecutorPointerResponse>(Result));
+	if (TouchId != INDEX_NONE)
+	{
+		Result->WatchForCancellation(TEXT("Touch"), [WeakThis = TWeakObjectPtr<UWidgetExecutorSubsystem>(this), TouchId]()
+		{
+			if (WeakThis.IsValid())
+			{
+				WeakThis->CancelTouch(TouchId);
 			}
 		});
 	}

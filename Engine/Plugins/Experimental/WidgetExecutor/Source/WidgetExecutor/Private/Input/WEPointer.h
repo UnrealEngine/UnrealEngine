@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
@@ -49,6 +50,23 @@ namespace UE::WidgetExecutor::Private
 
 	FKey ToKey(EWidgetExecutorMouseButton Button);
 
+	/** Why the three durations of a Drag or a Touch are refused, naming the first field out of range, or unset when all are fine. */
+	TOptional<FString> CheckGestureDurations(double PressDurationSeconds, double TravelDurationSeconds, double ReleaseDurationSeconds);
+
+	/**
+	 * Why the path of a Drag or of a Touch finger is refused, or unset when it is fine: too many waypoints, since each
+	 * leg takes up to a few dozen frames and a runaway list would hold the input for minutes, or an offset that is
+	 * not a finite number.
+	 */
+	TOptional<FString> CheckGesturePath(TConstArrayView<FVector2D> Waypoints, const FVector2D& MoveBy);
+
+	/**
+	 * How many positions a Drag or a Touch finger takes from From to To. Stepped rather than jumping, so Slate
+	 * detects a drag partway, a drop target is dragged over before the drop, and handlers driven by deltas, such as
+	 * splitters and sliders, see a continuous sequence.
+	 */
+	int32 GetGestureLegStepCount(const FVector2D& From, const FVector2D& To);
+
 	/**
 	 * Refusal reason when Slate already reports Button as held (by MouseDown, or by the user), since a press would
 	 * then route to the captor rather than the widget under the pointer. Unset when the button is free.
@@ -93,9 +111,6 @@ namespace UE::WidgetExecutor::Private
 	/** True when Widget Executor holds the finger down, or a widget holds capture on it for the user. */
 	bool IsFingerInUse(int32 SlateUserIndex, int32 TouchIndex);
 
-	/** The lowest finger index not in use for the user, or INDEX_NONE when all are. */
-	int32 FindFreeTouchIndex(int32 SlateUserIndex);
-
 	enum class EPointerCursorMode : uint8
 	{
 		/** Move Slate's pointer only, restoring it afterwards. The OS cursor stays put (except on Mac). */
@@ -104,15 +119,8 @@ namespace UE::WidgetExecutor::Private
 		MoveOS,
 	};
 
-	enum class EPointerDevice : uint8
-	{
-		Mouse,
-		/** A finger on the lowest free touch index. It presses and releases as the left button does. */
-		Touch,
-	};
-
 	/**
-	 * One synthetic pointer gesture, the shared pipeline behind every one-shot pointer action: hit-tests the aim,
+	 * One synthetic mouse gesture, the shared pipeline behind every one-shot pointer action: hit-tests the aim,
 	 * releases foreign capture, then sends events at the user and pointer index hardware would use. Begin refuses
 	 * before any event is sent, and before any capture is released, when the point would not reach the widget.
 	 * In Detached mode the cursor detaches on the first event, so callers can run further checks between Begin and
@@ -122,7 +130,7 @@ namespace UE::WidgetExecutor::Private
 	{
 	public:
 		static TValueOrError<TUniquePtr<FPointerSession>, FString> Begin(const FPointerAim& Aim, const FModifierKeysState& Modifiers,
-			EPointerCursorMode Mode, EPointerDevice Device = EPointerDevice::Mouse);
+			EPointerCursorMode Mode);
 
 		/** Releases any button still held, so a gesture abandoned mid-way (eg: a cancelled drag) never leaves one stuck down. */
 		~FPointerSession();
@@ -133,7 +141,7 @@ namespace UE::WidgetExecutor::Private
 		/** Moves the pointer, with any held buttons, and sends the move. Returns whether a widget handled it. */
 		bool MoveTo(const FVector2D& Position);
 
-		/** Presses Button at the current position, in the aimed window. A finger always presses as the left button. */
+		/** Presses Button at the current position, in the aimed window. */
 		bool Press(const FKey& Button, bool bDoubleClick = false);
 
 		bool Release(const FKey& Button);
@@ -160,17 +168,10 @@ namespace UE::WidgetExecutor::Private
 
 		void SetCursorPos(const FVector2D& NewPosition);
 
-		bool IsTouch() const
-		{
-			return TouchIndex != INDEX_NONE;
-		}
-
 		TSharedRef<SWindow> Window;
 		FModifierKeysState Modifiers;
 		EPointerCursorMode Mode;
 		uint32 UserIndex = 0;
-		FInputDeviceId TouchDeviceId;
-		int32 TouchIndex = INDEX_NONE;
 		FVector2D Position;
 		TSet<FKey> PressedButtons;
 		int32 RoutingDepth = 0;
@@ -190,11 +191,12 @@ namespace UE::WidgetExecutor::Private
 	/** How FHeldClick presses. The defaults are a left mouse click on the center of the widget, with no modifier. */
 	struct FHeldClickOptions
 	{
-		/** A finger always presses as the left button. */
 		FKey Button = EKeys::LeftMouseButton;
 		FModifierKeysState Modifiers;
 		FWidgetExecutorNormalizedPoint Position;
-		EPointerDevice Device = EPointerDevice::Mouse;
+
+		/** Draws the press and the release where they land. See ShowPointerInputAnimation. */
+		bool bShowAnimation = false;
 	};
 
 	/**

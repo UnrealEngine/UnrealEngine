@@ -24,6 +24,9 @@ namespace UE::WidgetExecutor::Private
 		FInputDeviceId DeviceId;
 		int32 SlateUserIndex = INDEX_NONE;
 		FVector2D Position = FVector2D::ZeroVector;
+
+		/** Tells this hold from a later one on the same touch index, for a Touch call that must only lift its own fingers. */
+		uint32 HoldId = 0;
 	};
 
 	/** An axis AnalogInput left at a value until something returns it to 0. */
@@ -77,6 +80,23 @@ namespace UE::WidgetExecutor::Private
 		TMap<int32, FHeldTouch> Touches;
 
 		/**
+		 * Counts a Touch call as running until EndTouchCall. Its fingers are held like any other, so the watchdog would
+		 * otherwise release them mid-gesture: it waits for the call to end, as for a Click or a Drag.
+		 *
+		 * CursorBefore is where the cursor was before the call moved it. The first of the calls running keeps it, and
+		 * the last one to end puts the cursor back there, so calls that overlap leave it where it was before any of
+		 * them, not at a finger of one still running when another started.
+		 */
+		void BeginTouchCall(const FVector2D& CursorBefore);
+		void EndTouchCall();
+
+		/** A new FHeldTouch::HoldId. */
+		uint32 MakeTouchHoldId()
+		{
+			return NextTouchHoldId++;
+		}
+
+		/**
 		 * Keys KeyDown or a running PressKey pressed, each with the user it went to, in press order. The modifier keys
 		 * among them are down for every later key event of that user, as a keyboard reports them. Read only: HoldKey
 		 * and ForgetKey change it.
@@ -126,12 +146,17 @@ namespace UE::WidgetExecutor::Private
 
 		bool TickWatchdog(float DeltaTime);
 
-		/** True while a Click, a Drag or a timed AnalogInput is still running. */
+		/** True while a Click, a Drag, a Touch or a timed AnalogInput is still running. */
 		bool IsCallRunning() const;
 
 		/** The hold id of each entry of Keys, by index. */
 		TArray<uint32> KeyHoldIds;
 		uint32 NextKeyHoldId = 1;
+		uint32 NextTouchHoldId = 1;
+		int32 RunningTouchCalls = 0;
+
+		/** Where the cursor was before the first of the Touch calls running. */
+		FVector2D CursorBeforeTouchCalls = FVector2D::ZeroVector;
 
 		TArray<TWeakPtr<FCallPointerHold>> CallPointerHolds;
 

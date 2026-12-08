@@ -4,6 +4,8 @@
 #include "Application/SlateApplicationBase.h"
 #include "Async/WEPostSlateTickRunner.h"
 #include "Async/WESelectOption.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
 #include "HAL/IConsoleManager.h"
@@ -13,6 +15,7 @@
 #include "Input/WEInputScope.h"
 #include "Input/WEKeyboard.h"
 #include "Input/WEPointer.h"
+#include "Internationalization/Text.h"
 #include "Layout/WidgetPath.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Optional.h"
@@ -68,7 +71,7 @@ namespace UE::WidgetExecutor::Private
 		{
 			bool bHandled = false;
 			{
-				FScopedInputCapture Capture(EInputStep::Release, Modifiers);
+				FScopedInputCapture Capture(EInputStep::Release, Modifiers, &Event);
 				bHandled = SlateApp.ProcessMouseButtonUpEvent(Event);
 				Capture.SetProcessResult(bHandled);
 			}
@@ -81,7 +84,7 @@ namespace UE::WidgetExecutor::Private
 			return bHandled;
 		}
 		// The result is not given to the capture: Slate answers true for a press whether or not a widget took it.
-		FScopedInputCapture Capture(EInputStep::Press, Modifiers);
+		FScopedInputCapture Capture(EInputStep::Press, Modifiers, &Event);
 		return SlateApp.ProcessMouseButtonDownEvent(Window.IsValid() ? Window->GetNativeWindow() : nullptr, Event);
 	}
 
@@ -113,7 +116,7 @@ namespace UE::WidgetExecutor::Private
 		{
 			Step = EInputStep::Move;
 		}
-		FScopedInputCapture Capture(Step, Event.GetModifierKeys());
+		FScopedInputCapture Capture(Step, Event.GetModifierKeys(), &Event);
 		switch (Phase)
 		{
 		case ETouchPhase::Start:
@@ -234,20 +237,24 @@ namespace UE::WidgetExecutor::Private
 
 	/**
 	 * The point a held pointer tool aims at: inside the widget Target names at its Position, or its ScreenPosition
-	 * when it names none. OutWidget is the resolved widget, null for a screen point.
+	 * when it names none. OutWidget is the resolved widget, null for a screen point. TargetName is the request field,
+	 * for the reason given back.
 	 */
-	static TValueOrError<FVector2D, FString> ResolveTargetPoint(const FWidgetExecutorPointerTarget& Target, TSharedPtr<SWidget>& OutWidget)
+	static TValueOrError<FVector2D, FString> ResolveTargetPoint(const FWidgetExecutorPointerTarget& Target, TSharedPtr<SWidget>& OutWidget,
+		const TCHAR* TargetName)
 	{
 		OutWidget.Reset();
 		if (Target.Ref.IsNone())
 		{
 			if (!Target.IsSet())
 			{
-				return MakeError(FString(TEXT("Target is required: pass target.ref, or target.screenPosition when no widget is named")));
+				const FString FieldName = FString(TargetName).ToLower();
+				return MakeError(FString::Printf(TEXT("%s is required: pass %s.ref, or %s.screenPosition when no widget is named"),
+					TargetName, *FieldName, *FieldName));
 			}
-			if (!FMath::IsFinite(Target.ScreenPosition.X) || !FMath::IsFinite(Target.ScreenPosition.Y))
+			if (Target.ScreenPosition.ContainsNaN())
 			{
-				return MakeError(FString(TEXT("Target.ScreenPosition must be finite numbers")));
+				return MakeError(FString::Printf(TEXT("%s.ScreenPosition must be finite numbers"), TargetName));
 			}
 			return MakeValue(Target.ScreenPosition);
 		}
@@ -258,7 +265,8 @@ namespace UE::WidgetExecutor::Private
 		{
 			return MakeError(MoveTemp(Reason));
 		}
-		if (!IsNormalizedPoint(Target.Position, TEXT("Target.Position"), Reason) || !HasArrangedSize(*OutWidget, Reason))
+		const FString PositionName = FString::Printf(TEXT("%s.Position"), TargetName);
+		if (!IsNormalizedPoint(Target.Position, *PositionName, Reason) || !HasArrangedSize(*OutWidget, Reason))
 		{
 			return MakeError(MoveTemp(Reason));
 		}
@@ -499,8 +507,29 @@ namespace UE::WidgetExecutor::Private
 		return !MouseButtons.IsEmpty() || !Touches.IsEmpty() || !Keys.IsEmpty() || !Axes.IsEmpty();
 	}
 
+	void FHeldInput::BeginTouchCall(const FVector2D& CursorBefore)
+	{
+		if (RunningTouchCalls++ == 0)
+		{
+			CursorBeforeTouchCalls = CursorBefore;
+		}
+	}
+
+	void FHeldInput::EndTouchCall()
+	{
+		if (--RunningTouchCalls == 0 && FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().SetCursorPos(FVector2D(CursorBeforeTouchCalls));
+		}
+	}
+
 	bool FHeldInput::IsCallRunning() const
 	{
+		if (RunningTouchCalls > 0)
+		{
+			return true;
+		}
+
 		const bool bPointerCallRunning = CallPointerHolds.ContainsByPredicate([](const TWeakPtr<FCallPointerHold>& WeakHold)
 		{
 			const TSharedPtr<FCallPointerHold> Hold = WeakHold.Pin();
@@ -535,7 +564,7 @@ namespace UE::WidgetExecutor::Private
 			return true;
 		}
 
-		// Releasing everything would cut short a Click, a Drag or a timed AnalogInput still running, which ends by itself.
+		// Releasing everything would cut short a Click, a Drag, a Touch or a timed AnalogInput still running, which ends by itself.
 		if (IsCallRunning())
 		{
 			return true;
@@ -564,7 +593,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseMove(const FWidget
 	}
 
 	TSharedPtr<SWidget> Widget;
-	TValueOrError<FVector2D, FString> Point = ResolveTargetPoint(Request.Target, Widget);
+	TValueOrError<FVector2D, FString> Point = ResolveTargetPoint(Request.Target, Widget, TEXT("Target"));
 	if (Point.HasError())
 	{
 		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Point.GetError());
@@ -591,6 +620,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseMove(const FWidget
 	}
 
 	FInputCaptureLog Log;
+	Log.bShowAnimation = Request.bShowAnimation;
 	{
 		FScopedInputCaptureLog LogScope(Log);
 		SendMouseMove(Point.GetValue(), LastPosition, WithHeldKeyboardModifiers(HeldInput, Request.Modifiers.ToModifierKeysState()));
@@ -629,7 +659,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseDown(const FWidget
 	FVector2D Point = Request.Target.ScreenPosition;
 	if (bScreenPoint)
 	{
-		if (!FMath::IsFinite(Point.X) || !FMath::IsFinite(Point.Y))
+		if (Point.ContainsNaN())
 		{
 			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, TEXT("Target.ScreenPosition must be finite numbers"));
 		}
@@ -715,6 +745,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseDown(const FWidget
 
 	// The move refreshes hover and the widget path the press is routed along, as Click does.
 	FInputCaptureLog Log;
+	Log.bShowAnimation = Request.bShowAnimation;
 	{
 		FScopedInputCaptureLog LogScope(Log);
 		SendMouseMove(Point, FVector2D(SlateApp.GetCursorPos()), Modifiers);
@@ -748,13 +779,14 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseUp(const FWidgetEx
 		const bool bHeldByAnotherCall = FSlateApplication::Get().GetPressedMouseButtons().Contains(Button);
 		return Refuse<FWidgetExecutorPointerResponse>(Tool, NAME_None, FString::Printf(
 			TEXT("the %s is not held by MouseDown, so nothing was sent; %s"), *Button.GetDisplayName().ToString(), bHeldByAnotherCall
-				? TEXT("a Click or Drag still running holds it and releases it itself")
+				? TEXT("a Click, Drag or Touch still running holds it and releases it itself")
 				: TEXT("ReleaseHeldInput or the hold watchdog may have released it (see GetInputState)")));
 	}
 
 	// Slate routes the release to the captor, or hit-tests under the pointer when nothing holds capture.
 	const FVector2D Point = FVector2D(FSlateApplication::Get().GetCursorPos());
 	FInputCaptureLog Log;
+	Log.bShowAnimation = Request.bShowAnimation;
 	{
 		FScopedInputCaptureLog LogScope(Log);
 		SendMouseButton(nullptr, Point, Button, /*bDown*/ false,
@@ -768,6 +800,131 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseUp(const FWidgetEx
 	return Response;
 }
 
+namespace UE::WidgetExecutor::Private
+{
+	/** Why a finger cannot go down now because of the left mouse button, which a finger presses too. Unset when it can. */
+	static TOptional<FString> CheckLeftButtonFreeForTouch(const FHeldInput& HeldInput)
+	{
+		// Ending the finger would also lift a held MouseDown.
+		if (HeldInput.MouseButtons.Contains(EKeys::LeftMouseButton))
+		{
+			return FString(TEXT("MouseDown holds the left button, which a finger shares; call MouseUp first"));
+		}
+
+		// The same goes for a left button something else holds, eg: a Drag still running. A finger already down explains it.
+		return HeldInput.Touches.IsEmpty() ? CheckMouseButtonFree(EKeys::LeftMouseButton) : TOptional<FString>();
+	}
+
+	/** A finger checked and ready to go down. Nothing has been sent yet. */
+	struct FPreparedTouch
+	{
+		int32 TouchIndex = INDEX_NONE;
+		FHeldTouch Touch;
+		TSharedPtr<SWidget> Widget;
+		TSharedPtr<SWindow> Window;
+	};
+
+	/**
+	 * Runs every check a finger needs before it goes down on Target, and finds the window it lands in. TouchIndex
+	 * INDEX_NONE takes the lowest free finger. TakenIndices are the fingers the same call already prepared, and
+	 * NamedIndices those its other fingers name, which the lowest free finger leaves to them. TargetName is the
+	 * request field Target comes from, for the reason given back.
+	 */
+	static TValueOrError<FPreparedTouch, FString> PrepareTouch(FHeldInput& HeldInput, const FWidgetExecutorPointerTarget& Target,
+		const TCHAR* TargetName, int32 TouchIndex, TConstArrayView<int32> TakenIndices, TConstArrayView<int32> NamedIndices)
+	{
+		FPreparedTouch Prepared;
+		const FTouchUser TouchUser = GetTouchUser();
+		Prepared.Touch.DeviceId = TouchUser.DeviceId;
+		Prepared.Touch.SlateUserIndex = TouchUser.SlateUserIndex;
+		Prepared.Touch.HoldId = HeldInput.MakeTouchHoldId();
+
+		// Slate logs an error when a finger it tracks starts again.
+		const auto IsTaken = [&HeldInput, &TakenIndices, &TouchUser](int32 Index)
+		{
+			return HeldInput.Touches.Contains(Index) || TakenIndices.Contains(Index) || IsFingerInUse(TouchUser.SlateUserIndex, Index);
+		};
+		if (TouchIndex == INDEX_NONE)
+		{
+			for (int32 Index = 0; Index <= MaxTouchIndex && Prepared.TouchIndex == INDEX_NONE; ++Index)
+			{
+				if (!IsTaken(Index) && !NamedIndices.Contains(Index))
+				{
+					Prepared.TouchIndex = Index;
+				}
+			}
+			if (Prepared.TouchIndex == INDEX_NONE)
+			{
+				return MakeError(FString(TEXT("every finger is already down; call TouchEnd or ReleaseHeldInput first")));
+			}
+		}
+		else
+		{
+			if (TOptional<FString> IndexReason = CheckTouchIndex(TouchIndex))
+			{
+				return MakeError(MoveTemp(IndexReason.GetValue()));
+			}
+			if (IsTaken(TouchIndex))
+			{
+				return MakeError(FString::Printf(TEXT("finger %d is already down; call TouchEnd first, or use another TouchIndex"), TouchIndex));
+			}
+			Prepared.TouchIndex = TouchIndex;
+		}
+
+		TValueOrError<FVector2D, FString> Point = ResolveTargetPoint(Target, Prepared.Widget, TargetName);
+		if (Point.HasError())
+		{
+			return MakeError(Point.StealError());
+		}
+		Prepared.Touch.Position = Point.GetValue();
+
+		if (Prepared.Widget.IsValid())
+		{
+			Prepared.Window = FSlateApplication::Get().FindWidgetWindow(Prepared.Widget.ToSharedRef());
+			if (!Prepared.Window.IsValid())
+			{
+				return MakeError(FString(TEXT("the widget is not in any window, so there is nothing to send the touch to")));
+			}
+
+			FString Reason;
+			MovePlatformCursorForPointerInput(Prepared.Touch.Position);
+			if (!PointReachesWidget(Prepared.Widget.ToSharedRef(), Prepared.Touch.Position, Reason))
+			{
+				return MakeError(MoveTemp(Reason));
+			}
+		}
+		else
+		{
+			// The lookup moves the cursor, so a refusal puts it back.
+			const FVector2D CursorBefore = FVector2D(FSlateApplication::Get().GetCursorPos());
+			const FWidgetPath PathUnderPoint = LocatePathAt(Prepared.Touch.Position);
+			if (!PathUnderPoint.IsValid())
+			{
+				FSlateApplication::Get().SetCursorPos(FVector2D(CursorBefore));
+				return MakeError(FString::Printf(TEXT("(%g, %g) is not on any window"), Prepared.Touch.Position.X, Prepared.Touch.Position.Y));
+			}
+			Prepared.Window = PathUnderPoint.GetWindow();
+		}
+		return MakeValue(MoveTemp(Prepared));
+	}
+
+	/** Puts a prepared finger down. The caller's log scope collects what it did. */
+	static void SendPreparedTouch(FHeldInput& HeldInput, const FPreparedTouch& Prepared)
+	{
+		// A touch down is hit-tested inside the window it names. The finger captures on its own index, so restoring
+		// cursor capture afterwards leaves it intact.
+		TUniquePtr<FScopedSlateInputRedirect> InputRedirect;
+		if (Prepared.Widget.IsValid())
+		{
+			InputRedirect = MakeUnique<FScopedSlateInputRedirect>(Prepared.Widget.ToSharedRef());
+		}
+
+		// Recorded before routing, so a handler calling back into these tools sees the state Slate is about to have.
+		HeldInput.Touches.Add(Prepared.TouchIndex, Prepared.Touch);
+		SendTouch(ETouchPhase::Start, Prepared.TouchIndex, Prepared.Touch, Prepared.Touch.Position, Prepared.Window);
+	}
+}
+
 FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::TouchStart(const FWidgetExecutorTouchRequest& Request)
 {
 	using namespace UE::WidgetExecutor::Private;
@@ -779,94 +936,34 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::TouchStart(const FWidge
 		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Reason);
 	}
 
+	if (const TOptional<FString> ButtonReason = CheckLeftButtonFreeForTouch(*HeldInput))
+	{
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, ButtonReason.GetValue());
+	}
+
+	// Checked here, since the finger a step tool names must be the one TouchMove and TouchEnd name after it.
 	if (const TOptional<FString> IndexReason = CheckTouchIndex(Request.TouchIndex))
 	{
 		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, IndexReason.GetValue());
 	}
 
-	// A finger presses the left button too, so ending it would also lift a held MouseDown.
-	if (HeldInput->MouseButtons.Contains(EKeys::LeftMouseButton))
+	const TValueOrError<FPreparedTouch, FString> Prepared = PrepareTouch(*HeldInput, Request.Target, TEXT("Target"), Request.TouchIndex,
+		TConstArrayView<int32>(), TConstArrayView<int32>());
+	if (Prepared.HasError())
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref,
-			TEXT("MouseDown holds the left button, which a finger shares; call MouseUp first"));
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Prepared.GetError());
 	}
 
-	// The same goes for a left button something else holds, eg: a Drag still running. A finger already down explains it.
-	if (HeldInput->Touches.IsEmpty())
-	{
-		if (const TOptional<FString> HeldReason = CheckMouseButtonFree(EKeys::LeftMouseButton))
-		{
-			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, HeldReason.GetValue());
-		}
-	}
-
-	FHeldTouch Touch;
-	const FTouchUser TouchUser = GetTouchUser();
-	Touch.DeviceId = TouchUser.DeviceId;
-	Touch.SlateUserIndex = TouchUser.SlateUserIndex;
-
-	// Slate logs an error when a finger it tracks starts again.
-	if (HeldInput->Touches.Contains(Request.TouchIndex) || IsFingerInUse(Touch.SlateUserIndex, Request.TouchIndex))
-	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, FString::Printf(
-			TEXT("finger %d is already down; call TouchEnd first, or use another TouchIndex"), Request.TouchIndex));
-	}
-
-	TSharedPtr<SWidget> Widget;
-	TValueOrError<FVector2D, FString> Point = ResolveTargetPoint(Request.Target, Widget);
-	if (Point.HasError())
-	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Point.GetError());
-	}
-	Touch.Position = Point.GetValue();
-
-	/**
-	 * A touch down is hit-tested inside the window it names. The finger captures on its own index, so restoring
-	 * cursor capture afterwards leaves it intact.
-	 */
-	TSharedPtr<SWindow> Window;
-	TUniquePtr<FScopedSlateInputRedirect> InputRedirect;
-	if (Widget.IsValid())
-	{
-		Window = FSlateApplication::Get().FindWidgetWindow(Widget.ToSharedRef());
-		if (!Window.IsValid())
-		{
-			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref,
-				TEXT("the widget is not in any window, so there is nothing to send the touch to"));
-		}
-
-		MovePlatformCursorForPointerInput(Touch.Position);
-		if (!PointReachesWidget(Widget.ToSharedRef(), Touch.Position, Reason))
-		{
-			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Reason);
-		}
-		InputRedirect = MakeUnique<FScopedSlateInputRedirect>(Widget.ToSharedRef());
-	}
-	else
-	{
-		// The lookup moves the cursor, so a refusal puts it back.
-		const FVector2D CursorBefore = FVector2D(FSlateApplication::Get().GetCursorPos());
-		const FWidgetPath PathUnderPoint = LocatePathAt(Touch.Position);
-		if (!PathUnderPoint.IsValid())
-		{
-			FSlateApplication::Get().SetCursorPos(FVector2D(CursorBefore));
-			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, FString::Printf(
-				TEXT("(%g, %g) is not on any window"), Touch.Position.X, Touch.Position.Y));
-		}
-		Window = PathUnderPoint.GetWindow();
-	}
-
-	// Recorded before routing, so a handler calling back into these tools sees the state Slate is about to have.
-	HeldInput->Touches.Add(Request.TouchIndex, Touch);
 	FInputCaptureLog Log;
+	Log.bShowAnimation = Request.bShowAnimation;
 	{
 		FScopedInputCaptureLog LogScope(Log);
-		SendTouch(ETouchPhase::Start, Request.TouchIndex, Touch, Touch.Position, Window);
+		SendPreparedTouch(*HeldInput, Prepared.GetValue());
 	}
 	HeldInput->NoteActivity();
 
 	FWidgetExecutorPointerResponse Response;
-	FillPointer(Response, Touch.Position, Log, EInputStep::Press);
+	FillPointer(Response, Prepared.GetValue().Touch.Position, Log, EInputStep::Press);
 	return Response;
 }
 
@@ -889,7 +986,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::TouchMove(const FWidget
 	}
 
 	TSharedPtr<SWidget> Widget;
-	TValueOrError<FVector2D, FString> Point = ResolveTargetPoint(Request.Target, Widget);
+	TValueOrError<FVector2D, FString> Point = ResolveTargetPoint(Request.Target, Widget, TEXT("Target"));
 	if (Point.HasError())
 	{
 		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Point.GetError());
@@ -898,6 +995,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::TouchMove(const FWidget
 	const FVector2D LastPosition = Touch->Position;
 	Touch->Position = Point.GetValue();
 	FInputCaptureLog Log;
+	Log.bShowAnimation = Request.bShowAnimation;
 	{
 		FScopedInputCaptureLog LogScope(Log);
 		SendTouch(ETouchPhase::Move, Request.TouchIndex, *Touch, LastPosition);
@@ -929,6 +1027,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::TouchEnd(const FWidgetE
 	}
 
 	FInputCaptureLog Log;
+	Log.bShowAnimation = Request.bShowAnimation;
 	{
 		FScopedInputCaptureLog LogScope(Log);
 		SendTouch(ETouchPhase::End, Request.TouchIndex, Touch, Touch.Position);
@@ -938,6 +1037,458 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::TouchEnd(const FWidgetE
 	FWidgetExecutorPointerResponse Response;
 	FillPointer(Response, Touch.Position, Log, EInputStep::Release);
 	return Response;
+}
+
+namespace UE::WidgetExecutor::Private
+{
+	/** A Touch call in flight: its fingers went down with the call, then travel and lift over later frames. */
+	struct FTouchGestureState
+	{
+		struct FFinger
+		{
+			int32 TouchIndex = INDEX_NONE;
+			uint32 HoldId = 0;
+			FVector2D StartPoint = FVector2D::ZeroVector;
+
+			/** Where the finger was last sent, which between two steps of a timed travel is neither of them. */
+			FVector2D LastPoint = FVector2D::ZeroVector;
+
+			/** Every position after the touch down, the lift point last. As many as the other fingers have, so all arrive together. */
+			TArray<FVector2D> Steps;
+		};
+
+		TArray<FFinger> Fingers;
+		int32 NumSteps = 0;
+		int32 NextStep = 0;
+
+		double PressDurationSeconds = 0.0;
+		double TravelDurationSeconds = 0.0;
+		double ReleaseDurationSeconds = 0.0;
+		double PressTime = 0.0;
+		double TravelStartTime = 0.0;
+		double ArrivalTime = 0.0;
+		bool bTravelStarted = false;
+
+		/** What the gesture's input did, collected over the frames it spans. */
+		FInputCaptureLog Log;
+		TWeakPtr<FHeldInput> HeldInput;
+
+		/** Set once the call counts as running for the held-input watchdog, until the state is destroyed. */
+		bool bCountedAsRunning = false;
+
+		/**
+		 * Ends the call for FHeldInput once its fingers have lifted. The cursor, which followed the fingers so Slate
+		 * finds the window a touch is in, then goes back where a person had it, unless another Touch is still running.
+		 */
+		void EndCall(FHeldInput& Held)
+		{
+			if (bCountedAsRunning)
+			{
+				bCountedAsRunning = false;
+				Held.EndTouchCall();
+			}
+		}
+
+		/** Cancelling drops the gesture mid-way, which must still lift its fingers. */
+		~FTouchGestureState()
+		{
+			const TSharedPtr<FHeldInput> Held = HeldInput.Pin();
+			if (!Held.IsValid())
+			{
+				return;
+			}
+			if (FSlateApplication::IsInitialized())
+			{
+				// Under the gesture's own log, so the lifts draw their animation and are not counted for a call that cancelled it.
+				{
+					FScopedInputCaptureLog LogScope(Log);
+					LiftFingers(*Held);
+				}
+
+				// With no finger left, input from an application in the background stops counting, as after TouchEnd.
+				Held->NoteActivity();
+			}
+			EndCall(*Held);
+		}
+
+		/** The finger's own hold, or null once something lifted it, eg: TouchEnd or ReleaseHeldInput. A later hold on its index is not it. */
+		static FHeldTouch* FindOwnTouch(FHeldInput& Held, const FFinger& Finger)
+		{
+			FHeldTouch* Touch = Held.Touches.Find(Finger.TouchIndex);
+			return Touch != nullptr && Touch->HoldId == Finger.HoldId ? Touch : nullptr;
+		}
+
+		bool AreFingersDown(FHeldInput& Held) const
+		{
+			return !Fingers.ContainsByPredicate([&Held](const FFinger& Finger) { return FindOwnTouch(Held, Finger) == nullptr; });
+		}
+
+		/**
+		 * Moves every finger to its position Part of the way from step StepIndex - 1 to step StepIndex. Stops as soon
+		 * as a finger is found lifted, eg: by a handler of one of these moves, since the gesture ends there.
+		 */
+		void MoveFingers(FHeldInput& Held, int32 StepIndex, double Part)
+		{
+			for (FFinger& Finger : Fingers)
+			{
+				FHeldTouch* Touch = FindOwnTouch(Held, Finger);
+				if (Touch == nullptr)
+				{
+					return;
+				}
+
+				const FVector2D From = StepIndex == 0 ? Finger.StartPoint : Finger.Steps[StepIndex - 1];
+				const FVector2D NewPosition = FMath::Lerp(From, Finger.Steps[StepIndex], Part);
+
+				// A finger that stays where it is sends nothing, as one held still on a screen.
+				if (NewPosition != Touch->Position)
+				{
+					const FVector2D LastPosition = Touch->Position;
+					Touch->Position = NewPosition;
+					Finger.LastPoint = NewPosition;
+					SendTouch(ETouchPhase::Move, Finger.TouchIndex, *Touch, LastPosition);
+
+					// A handler of the move may have lifted this finger or another, which Touch no longer points at.
+					if (!AreFingersDown(Held))
+					{
+						return;
+					}
+				}
+			}
+		}
+
+		void LiftFingers(FHeldInput& Held) const
+		{
+			for (const FFinger& Finger : Fingers)
+			{
+				if (FindOwnTouch(Held, Finger) != nullptr)
+				{
+					FHeldTouch Touch;
+					Held.Touches.RemoveAndCopyValue(Finger.TouchIndex, Touch);
+					SendTouch(ETouchPhase::End, Finger.TouchIndex, Touch, Touch.Position);
+				}
+			}
+		}
+	};
+
+	/**
+	 * Count positions along the path from Start through Points. Every point is reached exactly, in order, as a Drag
+	 * reaches its waypoints, and its leg gets a share of the positions in proportion to its length. Count is at
+	 * least the number of points.
+	 */
+	static void SamplePath(const FVector2D& Start, TConstArrayView<FVector2D> Points, int32 Count, TArray<FVector2D>& OutSteps)
+	{
+		OutSteps.Reset(Count);
+		if (Points.IsEmpty())
+		{
+			OutSteps.Init(Start, Count);
+			return;
+		}
+
+		double TotalLength = 0.0;
+		FVector2D Previous = Start;
+		for (const FVector2D& Point : Points)
+		{
+			TotalLength += FVector2D::Distance(Previous, Point);
+			Previous = Point;
+		}
+
+		double LengthSoFar = 0.0;
+		int32 StepsSoFar = 0;
+		FVector2D From = Start;
+		for (int32 PointIndex = 0; PointIndex < Points.Num(); ++PointIndex)
+		{
+			const FVector2D& Point = Points[PointIndex];
+			LengthSoFar += FVector2D::Distance(From, Point);
+
+			// The step this leg ends on: its share of Count by length, with a step of its own and one left for each leg after it.
+			const int32 LegsAfter = Points.Num() - 1 - PointIndex;
+			const double Share = TotalLength > 0.0 ? LengthSoFar / TotalLength : static_cast<double>(PointIndex + 1) / Points.Num();
+			const int32 LegEndStep = LegsAfter == 0 ? Count : FMath::Clamp(FMath::RoundToInt32(Share * Count), StepsSoFar + 1, Count - LegsAfter);
+			const int32 LegSteps = LegEndStep - StepsSoFar;
+			for (int32 Step = 1; Step <= LegSteps; ++Step)
+			{
+				OutSteps.Add(Step == LegSteps ? Point : FMath::Lerp(From, Point, static_cast<double>(Step) / LegSteps));
+			}
+			StepsSoFar = LegEndStep;
+			From = Point;
+		}
+	}
+}
+
+int32 UWidgetExecutorSubsystem::StartTouch(const FWidgetExecutorTouchGestureRequest& Request, FOnPointerResolved OnResolved)
+{
+	using namespace UE::WidgetExecutor::Private;
+
+	constexpr const TCHAR* Tool = TEXT("Touch");
+	OnResolved = CountElapsedFrames<FOnPointerResolved, FWidgetExecutorPointerResponse>(MoveTemp(OnResolved), PostSlateTickRunner);
+	const FName FirstRef = Request.Fingers.IsEmpty() ? FName() : Request.Fingers[0].Start.Ref;
+	auto RefuseNow = [&OnResolved](FName Target, const FString& Reason)
+	{
+		OnResolved.ExecuteIfBound(Refuse<FWidgetExecutorPointerResponse>(Tool, Target, Reason));
+		return INDEX_NONE;
+	};
+
+	FString Reason;
+	if (!IsReady(HeldInput, Reason))
+	{
+		return RefuseNow(FirstRef, Reason);
+	}
+	if (!PostSlateTickRunner.IsValid())
+	{
+		return RefuseNow(FirstRef, TEXT("the Widget Executor subsystem is not running"));
+	}
+
+	constexpr int32 MaxFingers = MaxTouchIndex + 1;
+	if (Request.Fingers.IsEmpty() || Request.Fingers.Num() > MaxFingers)
+	{
+		return RefuseNow(FirstRef, FString::Printf(TEXT("Fingers is required: pass 1 to %d fingers, each with a Start"), MaxFingers));
+	}
+
+	if (const TOptional<FString> DurationReason =
+			CheckGestureDurations(Request.PressDurationSeconds, Request.TravelDurationSeconds, Request.ReleaseDurationSeconds))
+	{
+		return RefuseNow(FirstRef, DurationReason.GetValue());
+	}
+
+	if (const TOptional<FString> ButtonReason = CheckLeftButtonFreeForTouch(*HeldInput))
+	{
+		return RefuseNow(FirstRef, ButtonReason.GetValue());
+	}
+
+	// Every finger is checked before any goes down, so a refusal for the third finger has not sent the first two.
+	// A finger's own longest path sets how many steps all of them take, so they arrive together.
+	const TSharedRef<FTouchGestureState> State = MakeShared<FTouchGestureState>();
+	TArray<FPreparedTouch, TInlineAllocator<MaxFingers>> PreparedTouches;
+	TArray<int32, TInlineAllocator<MaxFingers>> TakenIndices;
+	TArray<TArray<FVector2D>, TInlineAllocator<MaxFingers>> Paths;
+
+	// The indices the request names, which a finger left to take the lowest free one must leave to them, whatever their order.
+	TArray<int32, TInlineAllocator<MaxFingers>> NamedIndices;
+	for (const FWidgetExecutorTouchFinger& Finger : Request.Fingers)
+	{
+		if (Finger.TouchIndex != INDEX_NONE)
+		{
+			NamedIndices.Add(Finger.TouchIndex);
+		}
+	}
+
+	// Looking up a finger on a screen point moves the cursor, which a refusal for a later finger puts back.
+	const FVector2D CursorBefore = FVector2D(FSlateApplication::Get().GetCursorPos());
+	for (int32 FingerNumber = 0; FingerNumber < Request.Fingers.Num(); ++FingerNumber)
+	{
+		const FWidgetExecutorTouchFinger& Finger = Request.Fingers[FingerNumber];
+		auto RefuseFinger = [&RefuseNow, &CursorBefore, FingerNumber](FName Target, const FString& Why)
+		{
+			FSlateApplication::Get().SetCursorPos(FVector2D(CursorBefore));
+			return RefuseNow(Target, FString::Printf(TEXT("finger %d of the request: %s"), FingerNumber, *Why));
+		};
+
+		if (!Finger.Start.IsSet())
+		{
+			return RefuseFinger(Finger.Start.Ref, TEXT("Start is required: pass start.ref, or start.screenPosition when no widget is named"));
+		}
+		if (const TOptional<FString> PathReason = CheckGesturePath(Finger.Waypoints, Finger.MoveBy))
+		{
+			return RefuseFinger(Finger.Start.Ref, PathReason.GetValue());
+		}
+
+		TValueOrError<FPreparedTouch, FString> Prepared =
+			PrepareTouch(*HeldInput, Finger.Start, TEXT("Start"), Finger.TouchIndex, TakenIndices, NamedIndices);
+		if (Prepared.HasError())
+		{
+			return RefuseFinger(Finger.Start.Ref, Prepared.GetError());
+		}
+
+		// As for Drag: waypoints are offsets from the touch down point, then the end widget or MoveBy when there is one.
+		const FVector2D StartPoint = Prepared.GetValue().Touch.Position;
+		TArray<FVector2D>& Path = Paths.AddDefaulted_GetRef();
+		Path.Reserve(Finger.Waypoints.Num() + 1);
+		for (const FVector2D& Waypoint : Finger.Waypoints)
+		{
+			Path.Add(StartPoint + Waypoint);
+		}
+		if (Finger.End.IsSet())
+		{
+			const TValueOrError<FPointerAim, FString> EndAim = AimAtTarget(Finger.End, TEXT("End"));
+			if (EndAim.HasError())
+			{
+				return RefuseFinger(Finger.End.Ref, EndAim.GetError());
+			}
+
+			// As for the drop target of a Drag: a widget covered or clipped where the finger lifts would leave the lift to
+			// whatever is over it, while the response read as a success.
+			const FVector2D EndPoint = EndAim.GetValue().ScreenPoint + Finger.MoveBy;
+			FString EndReason;
+			MovePlatformCursorForPointerInput(EndPoint);
+			if (!PointReachesWidget(EndAim.GetValue().Widget, EndPoint, EndReason))
+			{
+				return RefuseFinger(Finger.End.Ref, FString::Printf(TEXT("target unreachable: %s"), *EndReason));
+			}
+			Path.Add(EndPoint);
+		}
+		else if (!Finger.MoveBy.IsZero())
+		{
+			Path.Add(StartPoint + Finger.MoveBy);
+		}
+
+		if (!Path.IsEmpty() && !IsPointOnAnyWindow(Path.Last()))
+		{
+			return RefuseFinger(Finger.Start.Ref, FString::Printf(
+				TEXT("destination (%g, %g) is not on any window; the waypoints or MoveBy took the finger off-screen"), Path.Last().X, Path.Last().Y));
+		}
+
+		int32 FingerSteps = 0;
+		FVector2D LegStart = StartPoint;
+		for (const FVector2D& LegEnd : Path)
+		{
+			FingerSteps += GetGestureLegStepCount(LegStart, LegEnd);
+			LegStart = LegEnd;
+		}
+		State->NumSteps = FMath::Max(State->NumSteps, FingerSteps);
+
+		FTouchGestureState::FFinger& StateFinger = State->Fingers.AddDefaulted_GetRef();
+		StateFinger.TouchIndex = Prepared.GetValue().TouchIndex;
+		StateFinger.HoldId = Prepared.GetValue().Touch.HoldId;
+		StateFinger.StartPoint = StartPoint;
+		StateFinger.LastPoint = StartPoint;
+		TakenIndices.Add(StateFinger.TouchIndex);
+		PreparedTouches.Add(Prepared.StealValue());
+	}
+
+	for (int32 FingerNumber = 0; FingerNumber < State->Fingers.Num(); ++FingerNumber)
+	{
+		SamplePath(State->Fingers[FingerNumber].StartPoint, Paths[FingerNumber], State->NumSteps, State->Fingers[FingerNumber].Steps);
+	}
+
+	State->PressDurationSeconds = Request.PressDurationSeconds;
+	State->TravelDurationSeconds = Request.TravelDurationSeconds;
+	State->ReleaseDurationSeconds = Request.ReleaseDurationSeconds;
+	State->Log.bShowAnimation = Request.bShowAnimation;
+	State->HeldInput = HeldInput;
+	HeldInput->BeginTouchCall(CursorBefore);
+	State->bCountedAsRunning = true;
+	{
+		FScopedInputCaptureLog LogScope(State->Log);
+		for (int32 FingerNumber = 0; FingerNumber < PreparedTouches.Num(); ++FingerNumber)
+		{
+			// A handler of an earlier finger of this call may have lifted it, eg: through ReleaseHeldInput, or put a finger
+			// down on this index since it was checked. The gesture then ends on its first step as for a finger lifted, so
+			// the fingers left stay up, and Slate never sees one start twice.
+			const FPreparedTouch& Prepared = PreparedTouches[FingerNumber];
+			const bool bEarlierFingersAreDown = !TConstArrayView<FTouchGestureState::FFinger>(State->Fingers.GetData(), FingerNumber)
+				.ContainsByPredicate([this](const FTouchGestureState::FFinger& Finger)
+				{
+					return FTouchGestureState::FindOwnTouch(*HeldInput, Finger) == nullptr;
+				});
+			if (!bEarlierFingersAreDown || HeldInput->Touches.Contains(Prepared.TouchIndex)
+				|| IsFingerInUse(Prepared.Touch.SlateUserIndex, Prepared.TouchIndex))
+			{
+				break;
+			}
+			SendPreparedTouch(*HeldInput, Prepared);
+		}
+	}
+	HeldInput->NoteActivity();
+	State->PressTime = FPlatformTime::Seconds();
+	State->ArrivalTime = State->PressTime;
+
+	// Destroying State, on cancel or shutdown, lifts the fingers.
+	return PostSlateTickRunner->Add([State, OnResolved = MoveTemp(OnResolved)]
+	{
+		const TSharedPtr<FHeldInput> Held = State->HeldInput.Pin();
+		if (!FSlateApplication::IsInitialized() || !Held.IsValid())
+		{
+			// The fingers went down, so this is no refusal.
+			FWidgetExecutorPointerResponse Interrupted;
+			Interrupted.Result = EWidgetExecutorInputResult::Unhandled;
+			Interrupted.ErrorMessage = FText::AsCultureInvariant(TEXT("Slate shut down during the touch"));
+			OnResolved.ExecuteIfBound(Interrupted);
+			return true;
+		}
+
+		const auto Resolve = [&State, &OnResolved](const TCHAR* EarlyEnd)
+		{
+			FWidgetExecutorPointerResponse Response;
+			FillPointer(Response, State->Fingers[0].LastPoint, State->Log, EInputStep::Press);
+			if (EarlyEnd != nullptr)
+			{
+				Response.ErrorMessage = FText::AsCultureInvariant(EarlyEnd);
+			}
+			OnResolved.ExecuteIfBound(Response);
+		};
+
+		FScopedInputCaptureLog LogScope(State->Log);
+
+		// TouchEnd, ReleaseHeldInput or the end of a game world lifted a finger, so the gesture ends there with the others.
+		if (!State->AreFingersDown(*Held))
+		{
+			State->LiftFingers(*Held);
+			State->EndCall(*Held);
+			Resolve(TEXT("A finger was lifted before the gesture ended, by TouchEnd, ReleaseHeldInput or the end of a game world."));
+			return true;
+		}
+
+		const double Now = FPlatformTime::Seconds();
+		if (!State->bTravelStarted)
+		{
+			if (Now < State->PressTime + State->PressDurationSeconds)
+			{
+				return false;
+			}
+			State->bTravelStarted = true;
+			State->TravelStartTime = Now;
+
+			// Fingers that stay in place arrive at once, so the release wait follows the press wait as it follows a travel.
+			if (State->NumSteps == 0)
+			{
+				State->ArrivalTime = Now;
+			}
+		}
+
+		if (State->NextStep < State->NumSteps)
+		{
+			if (State->TravelDurationSeconds <= 0.0)
+			{
+				State->MoveFingers(*Held, State->NextStep++, 1.0);
+			}
+			else
+			{
+				// As for Drag: timed travel moves by the clock, and still sends every step the clock passed.
+				const double Progress = FMath::Min((Now - State->TravelStartTime) / State->TravelDurationSeconds, 1.0) * State->NumSteps;
+				const int32 ReachedStep = FMath::Min(FMath::FloorToInt32(Progress), State->NumSteps);
+				while (State->NextStep < ReachedStep && State->AreFingersDown(*Held))
+				{
+					State->MoveFingers(*Held, State->NextStep++, 1.0);
+				}
+
+				const double PartOfNextStep = Progress - ReachedStep;
+				if (State->NextStep < State->NumSteps && PartOfNextStep > 0.0 && State->AreFingersDown(*Held))
+				{
+					State->MoveFingers(*Held, State->NextStep, PartOfNextStep);
+				}
+			}
+
+			Held->NoteActivity();
+			if (State->NextStep == State->NumSteps)
+			{
+				State->ArrivalTime = Now;
+			}
+			return false;
+		}
+
+		// Lifted a frame after the touch down or the last move at the earliest, as fingers on a screen are.
+		if (Now < State->ArrivalTime + State->ReleaseDurationSeconds)
+		{
+			return false;
+		}
+
+		State->LiftFingers(*Held);
+		Held->NoteActivity();
+		State->EndCall(*Held);
+		Resolve(nullptr);
+		return true;
+	});
 }
 
 FWidgetExecutorInputResponse UWidgetExecutorSubsystem::KeyDown(const FWidgetExecutorKeyRequest& Request)

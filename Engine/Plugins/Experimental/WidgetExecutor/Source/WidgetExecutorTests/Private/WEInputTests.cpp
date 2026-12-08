@@ -9,9 +9,11 @@
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Input/Reply.h"
 #include "InputCoreTypes.h"
+#include "Layout/Children.h"
 #include "Layout/WidgetPath.h"
 #include "Misc/App.h"
 #include "Misc/Optional.h"
@@ -20,6 +22,7 @@
 #include "SWEInputTestPanel.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/NameTypes.h"
 #include "WESubsystem.h"
 #include "WETestUtils.h"
 #include "WHRefCache.h"
@@ -194,6 +197,26 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 		FWidgetExecutorMouseMoveRequest Request;
 		Request.Target.Ref = RefOf(Widget);
 		return Request;
+	}
+
+	/** The overlay bShowAnimation adds to Window, or null. Found by type, as the tests cannot see the plugin's private widgets. */
+	static TSharedPtr<SWidget> FindInputAnimationOverlay(const TSharedRef<SWidget>& Root)
+	{
+		static const FName OverlayType("SWEInputAnimationOverlay");
+		if (Root->GetType() == OverlayType)
+		{
+			return Root;
+		}
+
+		FChildren* Children = Root->GetAllChildren();
+		for (int32 ChildIndex = 0; ChildIndex < Children->Num(); ++ChildIndex)
+		{
+			if (const TSharedPtr<SWidget> Found = FindInputAnimationOverlay(Children->GetChildAt(ChildIndex)))
+			{
+				return Found;
+			}
+		}
+		return nullptr;
 	}
 
 	static FWidgetExecutorMouseDownRequest MouseDownAt(const FVector2D& ScreenPoint)
@@ -838,7 +861,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			});
 	}
 
-	TEST_METHOD(Drag_TouchSwipesWithAFinger)
+	TEST_METHOD(Touch_OneFingerWithAPathSwipes)
 	{
 		if (SkipWithoutPainting(*TestRunner))
 		{
@@ -850,11 +873,9 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this, Result]()
 			{
-				FWidgetExecutorDragRequest Request;
-				Request.Start.Ref = RefOf(TestPanel->InputRecorder);
-				Request.MoveBy.X = 20.0;
-				Request.bTouch = true;
-				StartDrag(Request, Result);
+				FWidgetExecutorTouchGestureRequest Request = TapOn(TestPanel->InputRecorder);
+				Request.Fingers[0].MoveBy.X = 20.0;
+				StartTouch(Request, Result);
 			})
 			.Until([Result]() { return Result->IsSet(); })
 			.Then([this, Result]()
@@ -947,26 +968,6 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 
 				// The gesture rides a zero-delta wheel event, which is never a notch.
 				ASSERT_THAT(AreEqual(0, Recorded().MouseWheelCount));
-			});
-	}
-
-	TEST_METHOD(Click_TouchTapsButton)
-	{
-		if (SkipWithoutPainting(*TestRunner))
-		{
-			return;
-		}
-
-		TestCommandBuilder
-			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
-			.Then([this]()
-			{
-				FWidgetExecutorClickRequest Request;
-				Request.Target.Ref = RefOf(TestPanel->Button);
-				Request.bTouch = true;
-				ASSERT_THAT(IsTrue(!ClickNow(Request).WasRefused()));
-				ASSERT_THAT(AreEqual(1, TestPanel->ButtonClickCount));
-				ASSERT_THAT(IsTrue(FSlateApplication::Get().GetPressedMouseButtons().IsEmpty()));
 			});
 	}
 
@@ -1563,6 +1564,140 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			});
 	}
 
+	TEST_METHOD(Touch_OneFingerWithNoPathTaps)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				FWidgetExecutorTouchGestureRequest Request;
+				Request.Fingers.AddDefaulted_GetRef().Start.Ref = RefOf(TestPanel->Button);
+				const int32 TouchId = StartTouch(Request, Result);
+				ON_SCOPE_EXIT
+				{
+					Executor().CancelTouch(TouchId);
+				};
+				ASSERT_THAT(IsTrue(TouchId != INDEX_NONE));
+
+				// The finger goes down with the call and lifts on a later frame, as a finger on a screen does.
+				ASSERT_THAT(IsTrue(!Result->IsSet()));
+				ASSERT_THAT(AreEqual(1, Executor().GetInputState().Touches.Num()));
+				ASSERT_THAT(AreEqual(0, TestPanel->ButtonClickCount));
+
+				TickUntilResolved(Result);
+				ASSERT_THAT(IsTrue(Result->IsSet() && Result->GetValue().Result == EWidgetExecutorInputResult::Handled));
+				ASSERT_THAT(AreEqual(1, TestPanel->ButtonClickCount));
+				ASSERT_THAT(AreEqual(0, Executor().GetInputState().Touches.Num()));
+				ASSERT_THAT(IsTrue(Result->GetValue().ElapsedFrames >= 1));
+			});
+	}
+
+	TEST_METHOD(Touch_TwoFingersGoDownTravelAndLiftTogether)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				// As a pinch out: two fingers start on the recorder and move apart.
+				FWidgetExecutorTouchGestureRequest Request;
+				Request.Fingers.SetNum(2);
+				Request.Fingers[0].Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Fingers[0].Start.Position.X = 0.4f;
+				Request.Fingers[0].MoveBy.X = -30.0;
+
+				// A finger can also go down on a point of the screen, on whatever widget is there.
+				Request.Fingers[1].Start.ScreenPosition = ScreenPointIn(TestPanel->InputRecorder, 0.6, 0.5);
+				Request.Fingers[1].MoveBy.X = 30.0;
+				const int32 TouchId = StartTouch(Request, Result);
+				ON_SCOPE_EXIT
+				{
+					Executor().CancelTouch(TouchId);
+				};
+				ASSERT_THAT(IsTrue(TouchId != INDEX_NONE));
+				ASSERT_THAT(AreEqual(2, Recorded().TouchStartCount));
+				ASSERT_THAT(AreEqual(2, Executor().GetInputState().Touches.Num()));
+				ASSERT_THAT(AreEqual(0, Recorded().TouchEndCount));
+
+				// Both fingers take the same number of steps, so the moves come in pairs.
+				TickUntilResolved(Result);
+				ASSERT_THAT(IsTrue(Result->IsSet() && !Result->GetValue().WasRefused()));
+				ASSERT_THAT(IsTrue(Recorded().TouchMoveCount >= 4 && Recorded().TouchMoveCount % 2 == 0));
+				ASSERT_THAT(AreEqual(2, Recorded().TouchEndCount));
+				ASSERT_THAT(AreEqual(0, Executor().GetInputState().Touches.Num()));
+			});
+	}
+
+	TEST_METHOD(Touch_AFingerThatCannotGoDownRefusesAllAndSendsNothing)
+	{
+		// Without painting the first finger is the one refused, for a widget that has no size yet.
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		FWidgetExecutorTouchGestureRequest Request;
+		Request.Fingers.AddDefaulted_GetRef().Start.Ref = RefOf(TestPanel->InputRecorder);
+		Request.Fingers.AddDefaulted_GetRef().Start.Ref = FName("t_no_such_widget");
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		ASSERT_THAT(AreEqual(INDEX_NONE, StartTouch(Request, Result)));
+		ASSERT_THAT(IsTrue(Result->IsSet() && Result->GetValue().WasRefused()));
+		ASSERT_THAT(IsTrue(Result->GetValue().ErrorMessage.ToString().Contains(TEXT("finger 1 of the request"))));
+		ASSERT_THAT(AreEqual(0, Recorded().TouchStartCount));
+		ASSERT_THAT(AreEqual(0, Executor().GetInputState().Touches.Num()));
+
+		// No finger at all is refused too.
+		Result->Reset();
+		ASSERT_THAT(AreEqual(INDEX_NONE, StartTouch(FWidgetExecutorTouchGestureRequest(), Result)));
+		ASSERT_THAT(IsTrue(Result->IsSet() && Result->GetValue().ErrorMessage.ToString().Contains(TEXT("Fingers is required"))));
+	}
+
+	TEST_METHOD(Touch_HeldIsEndedByReleaseHeldInput)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				FWidgetExecutorTouchGestureRequest Request;
+				Request.Fingers.AddDefaulted_GetRef().Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.PressDurationSeconds = 30.0;
+				const int32 TouchId = StartTouch(Request, Result);
+				ON_SCOPE_EXIT
+				{
+					Executor().CancelTouch(TouchId);
+				};
+				ASSERT_THAT(IsTrue(TouchId != INDEX_NONE));
+				FSlateApplication::Get().Tick();
+				ASSERT_THAT(AreEqual(0, Recorded().TouchEndCount));
+
+				ASSERT_THAT(AreEqual(1, Executor().ReleaseHeldInput().ReleasedCount));
+				ASSERT_THAT(AreEqual(1, Recorded().TouchEndCount));
+
+				// The call ends instead of waiting out its long press, and lifts nothing twice.
+				TickUntilResolved(Result);
+				ASSERT_THAT(IsTrue(Result->IsSet() && !Result->GetValue().WasRefused()));
+				ASSERT_THAT(IsTrue(Result->GetValue().ErrorMessage.ToString().Contains(TEXT("lifted before the gesture ended"))));
+				ASSERT_THAT(AreEqual(1, Recorded().TouchEndCount));
+			});
+	}
+
 	TEST_METHOD(TouchStartEnd_ClicksButton)
 	{
 		if (SkipWithoutPainting(*TestRunner))
@@ -1684,7 +1819,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			});
 	}
 
-	TEST_METHOD(Click_TouchSendsATouchNotAMouseClick)
+	TEST_METHOD(Touch_TapSendsATouchNotAMouseClick)
 	{
 		if (SkipWithoutPainting(*TestRunner))
 		{
@@ -1695,17 +1830,15 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
 			{
-				FWidgetExecutorClickRequest Request;
-				Request.Target.Ref = RefOf(TestPanel->InputRecorder);
-				Request.bTouch = true;
-				ASSERT_THAT(IsTrue(!ClickNow(Request).WasRefused()));
+				ASSERT_THAT(IsTrue(!TouchNow(TapOn(TestPanel->InputRecorder)).WasRefused()));
+				ASSERT_THAT(IsTrue(FSlateApplication::Get().GetPressedMouseButtons().IsEmpty()));
 				ASSERT_THAT(AreEqual(1, Recorded().TouchStartCount));
 				ASSERT_THAT(AreEqual(1, Recorded().TouchEndCount));
 				ASSERT_THAT(AreEqual(0, Recorded().MouseButtonDownCount));
 			});
 	}
 
-	TEST_METHOD(ClickAndDrag_TouchWhileLeftButtonHeldRefused)
+	TEST_METHOD(Touch_WhileLeftButtonHeldRefused)
 	{
 		if (SkipWithoutPainting(*TestRunner))
 		{
@@ -1719,20 +1852,9 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				// A finger lifts the left button with it, which would end the hold without the tracker knowing.
 				ASSERT_THAT(IsTrue(!Executor().MouseDown(MouseDownOn(TestPanel->InputRecorder)).WasRefused()));
 
-				FWidgetExecutorClickRequest Tap;
-				Tap.Target.Ref = RefOf(TestPanel->Button);
-				Tap.bTouch = true;
-				const FWidgetExecutorPointerResponse TapResponse = ClickNow(Tap);
+				const FWidgetExecutorPointerResponse TapResponse = TouchNow(TapOn(TestPanel->Button));
 				ASSERT_THAT(IsTrue(TapResponse.WasRefused()));
-				ASSERT_THAT(IsTrue(TapResponse.ErrorMessage.ToString().Contains(TEXT("is already held"))));
-
-				FWidgetExecutorDragRequest Swipe;
-				Swipe.Start.Ref = RefOf(TestPanel->Button);
-				Swipe.MoveBy.X = 20.0;
-				Swipe.bTouch = true;
-				const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> SwipeResult = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
-				ASSERT_THAT(AreEqual(INDEX_NONE, StartDrag(Swipe, SwipeResult)));
-				ASSERT_THAT(IsTrue(SwipeResult->IsSet() && SwipeResult->GetValue().WasRefused()));
+				ASSERT_THAT(IsTrue(TapResponse.ErrorMessage.ToString().Contains(TEXT("holds the left button"))));
 
 				// The hold is intact, so the sweep still finds and releases it.
 				ASSERT_THAT(AreEqual(0, TestPanel->ButtonClickCount));
@@ -1929,7 +2051,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			});
 	}
 
-	TEST_METHOD(Drag_TouchReportsNoModifierKeys)
+	TEST_METHOD(Touch_ReachesEveryWaypointInOrder)
 	{
 		if (SkipWithoutPainting(*TestRunner))
 		{
@@ -1941,17 +2063,473 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this, Result]()
 			{
-				// A finger carries no modifier keys, so Slate must report none while its events are handled either.
-				FWidgetExecutorDragRequest Request;
-				Request.Start.Ref = RefOf(TestPanel->InputRecorder);
-				Request.MoveBy.X = 20.0;
-				Request.bTouch = true;
-				Request.Modifiers.bShift = true;
-				ASSERT_THAT(IsTrue(StartDrag(Request, Result) != INDEX_NONE));
+				// A leg, then a short one out and back, inside the recorder: the short ones must not fall between two positions of the first.
+				FWidgetExecutorTouchGestureRequest Request = TapOn(TestPanel->InputRecorder);
+				Request.Fingers[0].Waypoints = { FVector2D(30.0, 0.0), FVector2D(30.0, 6.0), FVector2D(30.0, 0.0) };
+				ASSERT_THAT(IsTrue(StartTouch(Request, Result) != INDEX_NONE));
 			})
 			.Until([Result]() { return Result->IsSet(); })
 			.Then([this, Result]()
 			{
+				ASSERT_THAT(IsTrue(!Result->GetValue().WasRefused()));
+				const FVector2D Start = ScreenPointIn(TestPanel->InputRecorder);
+				const TArray<FVector2D>& Moves = Recorded().TouchMovePositions;
+				const FVector2D FirstWaypoint = Start + FVector2D(30.0, 0.0);
+				const FVector2D SecondWaypoint = Start + FVector2D(30.0, 6.0);
+				const auto IndexOfMoveAt = [&Moves](const FVector2D& Point)
+				{
+					return Moves.IndexOfByPredicate([&Point](const FVector2D& Move) { return IsNearlyAt(Move, Point); });
+				};
+				const int32 FirstTurn = IndexOfMoveAt(FirstWaypoint);
+				const int32 SecondTurn = IndexOfMoveAt(SecondWaypoint);
+				ASSERT_THAT(IsTrue(FirstTurn != INDEX_NONE));
+				ASSERT_THAT(IsTrue(SecondTurn > FirstTurn));
+				ASSERT_THAT(IsTrue(IsNearlyAt(Moves.Last(), FirstWaypoint)));
+			});
+	}
+
+	TEST_METHOD(Touch_FingerPutDownByAHandlerOfTheSameCallIsNotStartedTwice)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				// The first finger's handler takes the index the call had checked for its second finger.
+				// Once only: the finger it puts down calls the handler again. Not by clearing OnFingerDown, which is running.
+				const TSharedRef<bool> bTookIndex = MakeShared<bool>(false);
+				TestPanel->InputRecorder->OnFingerDown = [this, bTookIndex]()
+				{
+					if (!*bTookIndex)
+					{
+						*bTookIndex = true;
+						Executor().TouchStart(TouchOn(TestPanel->InputRecorder, 1));
+					}
+				};
+
+				FWidgetExecutorTouchGestureRequest Request;
+				Request.Fingers.SetNum(2);
+				Request.Fingers[0].Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Fingers[0].Start.Position.X = 0.4f;
+				Request.Fingers[1].Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Fingers[1].Start.Position.X = 0.6f;
+				ASSERT_THAT(IsTrue(StartTouch(Request, Result) != INDEX_NONE));
+
+				// Finger 0 of the call and finger 1 of the handler: Slate never sees finger 1 start twice.
+				ASSERT_THAT(AreEqual(2, Recorded().TouchStartCount));
+			})
+			.Until([Result]() { return Result->IsSet(); })
+			.Then([this, Result]()
+			{
+				TestPanel->InputRecorder->OnFingerDown = nullptr;
+				ASSERT_THAT(IsTrue(!Result->GetValue().WasRefused()));
+				ASSERT_THAT(IsTrue(!Result->GetValue().ErrorMessage.IsEmpty()));
+
+				// The call lifted its own finger and left the handler's down.
+				ASSERT_THAT(AreEqual(1, Recorded().TouchEndCount));
+				ASSERT_THAT(AreEqual(1, Executor().ReleaseHeldInput().ReleasedCount));
+			});
+	}
+
+	TEST_METHOD(Touch_RefusedForALaterFingerPutsTheCursorBack)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				// Away from the first finger's point, which looking it up moves the cursor to.
+				FSlateApplication& SlateApp = FSlateApplication::Get();
+				SlateApp.SetCursorPos(FVector2D(ScreenPointIn(TestPanel->Button)));
+				const FVector2D CursorBefore = FVector2D(SlateApp.GetCursorPos());
+
+				FWidgetExecutorTouchGestureRequest Request;
+				Request.Fingers.SetNum(2);
+				Request.Fingers[0].Start.ScreenPosition = ScreenPointIn(TestPanel->InputRecorder);
+				Request.Fingers[1].Start.Ref = FName(TEXT("t_999999999"));
+				const FWidgetExecutorPointerResponse Refused = TouchNow(Request);
+				ASSERT_THAT(IsTrue(Refused.WasRefused()));
+
+				// Refused for the second finger, so the first one was looked up, which is what moves the cursor.
+				ASSERT_THAT(IsTrue(Refused.ErrorMessage.ToString().Contains(TEXT("finger 1 of the request"))));
+				ASSERT_THAT(AreEqual(0, Recorded().TouchStartCount));
+				ASSERT_THAT(IsTrue(IsNearlyAt(FVector2D(SlateApp.GetCursorPos()), CursorBefore)));
+			});
+	}
+
+	TEST_METHOD(Touch_NamedAndLowestFreeFingersMixInAnyOrder)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				// The finger left to take the lowest free index leaves index 0 to the finger that names it after it.
+				FWidgetExecutorTouchGestureRequest Request;
+				Request.Fingers.SetNum(2);
+				Request.Fingers[0].Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Fingers[0].Start.Position.X = 0.4f;
+				Request.Fingers[1].Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Fingers[1].Start.Position.X = 0.6f;
+				Request.Fingers[1].TouchIndex = 0;
+				ASSERT_THAT(IsTrue(!TouchNow(Request).WasRefused()));
+				ASSERT_THAT(AreEqual(2, Recorded().TouchStartCount));
+				ASSERT_THAT(AreEqual(2, Recorded().TouchEndCount));
+			});
+	}
+
+	TEST_METHOD(Touch_LongPressWaitsThePressThenTheReleaseDuration)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		const TSharedRef<double> StartTime = MakeShared<double>(0.0);
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result, StartTime]()
+			{
+				// A finger that stays in place waits both durations, as one that travels does.
+				FWidgetExecutorTouchGestureRequest Request = TapOn(TestPanel->InputRecorder);
+				Request.PressDurationSeconds = 0.15;
+				Request.ReleaseDurationSeconds = 0.15;
+				*StartTime = FPlatformTime::Seconds();
+				ASSERT_THAT(IsTrue(StartTouch(Request, Result) != INDEX_NONE));
+			})
+			.Until([Result]() { return Result->IsSet(); })
+			.Then([this, Result, StartTime]()
+			{
+				ASSERT_THAT(IsTrue(!Result->GetValue().WasRefused()));
+				ASSERT_THAT(IsTrue(FPlatformTime::Seconds() - *StartTime >= 0.3));
+			});
+	}
+
+	TEST_METHOD(Touch_CancelledLiftsItsFingersAndReportsNothingHeld)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				FSlateApplication& SlateApp = FSlateApplication::Get();
+				const bool bSettingBefore = SlateApp.GetHandleDeviceInputWhenApplicationNotActive();
+
+				const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+				FWidgetExecutorTouchGestureRequest Request = TapOn(TestPanel->InputRecorder);
+				Request.PressDurationSeconds = 30.0;
+				const int32 TouchId = StartTouch(Request, Result);
+				ASSERT_THAT(IsTrue(TouchId != INDEX_NONE));
+				ASSERT_THAT(AreEqual(1, Recorded().TouchStartCount));
+
+				Executor().CancelTouch(TouchId);
+				ASSERT_THAT(AreEqual(1, Recorded().TouchEndCount));
+				ASSERT_THAT(IsTrue(!Executor().GetInputState().bHoldsInput));
+
+				// The finger kept input from a background application counting, which ends with it.
+				ASSERT_THAT(AreEqual(bSettingBefore, SlateApp.GetHandleDeviceInputWhenApplicationNotActive()));
+			});
+	}
+
+	TEST_METHOD(Touch_FingerLiftedByAHandlerOfAnEarlierFingerLeavesTheRestUp)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				// As a touch that ends a game world, which releases what is held while the first finger is still going down.
+				TestPanel->InputRecorder->OnFingerDown = []() { Executor().ReleaseHeldInput(); };
+
+				FWidgetExecutorTouchGestureRequest Request;
+				Request.Fingers.SetNum(2);
+				Request.Fingers[0].Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Fingers[0].Start.Position.X = 0.4f;
+				Request.Fingers[1].Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Fingers[1].Start.Position.X = 0.6f;
+				ASSERT_THAT(IsTrue(StartTouch(Request, Result) != INDEX_NONE));
+
+				// The second finger never went down.
+				ASSERT_THAT(AreEqual(1, Recorded().TouchStartCount));
+				ASSERT_THAT(AreEqual(1, Recorded().TouchEndCount));
+			})
+			.Until([Result]() { return Result->IsSet(); })
+			.Then([this, Result]()
+			{
+				TestPanel->InputRecorder->OnFingerDown = nullptr;
+				ASSERT_THAT(IsTrue(!Result->GetValue().WasRefused()));
+				ASSERT_THAT(IsTrue(!Result->GetValue().ErrorMessage.IsEmpty()));
+				ASSERT_THAT(AreEqual(1, Recorded().TouchStartCount));
+			});
+	}
+
+	TEST_METHOD(Touch_DurationsTimeThePressTheTravelAndTheReleaseToAnEndTarget)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		const TSharedRef<double> StartTime = MakeShared<double>(0.0);
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result, StartTime]()
+			{
+				FWidgetExecutorTouchGestureRequest Request = TapOn(TestPanel->InputRecorder);
+				Request.Fingers[0].End.Ref = RefOf(TestPanel->DropRecorder);
+				Request.PressDurationSeconds = 0.15;
+				Request.TravelDurationSeconds = 0.2;
+				Request.ReleaseDurationSeconds = 0.15;
+				*StartTime = FPlatformTime::Seconds();
+				ASSERT_THAT(IsTrue(StartTouch(Request, Result) != INDEX_NONE));
+
+				// Held in place first: the finger is down, and no move follows it on the next frame.
+				FSlateApplication::Get().Tick();
+				ASSERT_THAT(AreEqual(1, Recorded().TouchStartCount));
+				ASSERT_THAT(AreEqual(0, Recorded().TouchMoveCount));
+			})
+			.Until([Result]() { return Result->IsSet(); })
+			.Then([this, Result, StartTime]()
+			{
+				const FWidgetExecutorPointerResponse& Response = Result->GetValue();
+				ASSERT_THAT(IsTrue(!Response.WasRefused()));
+				ASSERT_THAT(IsTrue(Response.ErrorMessage.IsEmpty()));
+				ASSERT_THAT(IsTrue(FPlatformTime::Seconds() - *StartTime >= 0.5));
+				ASSERT_THAT(IsTrue(Response.ElapsedFrames > 2));
+
+				// The travel went by the clock, to the point inside the widget End names.
+				ASSERT_THAT(IsTrue(IsNearlyAt(Response.ScreenPosition, ScreenPointIn(TestPanel->DropRecorder))));
+				ASSERT_THAT(IsTrue(Recorded().TouchMoveCount + TestPanel->DropRecorder->GetRecorded().TouchMoveCount > 0));
+			});
+	}
+
+	TEST_METHOD(Touch_FingerLiftedByAHandlerOfItsOwnMoveStopsTheOthers)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				// The first finger's first move lifts that finger, so the second finger must not move in the same batch.
+				const TSharedRef<bool> bLifted = MakeShared<bool>(false);
+				TestPanel->InputRecorder->OnFingerMoved = [bLifted]()
+				{
+					if (!*bLifted)
+					{
+						*bLifted = true;
+						Executor().TouchEnd(TouchEnd(0));
+					}
+				};
+
+				FWidgetExecutorTouchGestureRequest Request;
+				Request.Fingers.SetNum(2);
+				Request.Fingers[0].Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Fingers[0].Start.Position.X = 0.4f;
+				Request.Fingers[0].MoveBy.X = -10.0;
+				Request.Fingers[0].TouchIndex = 0;
+				Request.Fingers[1].Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Fingers[1].Start.Position.X = 0.6f;
+				Request.Fingers[1].MoveBy.X = 10.0;
+				Request.Fingers[1].TouchIndex = 1;
+				ASSERT_THAT(IsTrue(StartTouch(Request, Result) != INDEX_NONE));
+			})
+			.Until([Result]() { return Result->IsSet(); })
+			.Then([this, Result]()
+			{
+				TestPanel->InputRecorder->OnFingerMoved = nullptr;
+				ASSERT_THAT(IsTrue(!Result->GetValue().WasRefused()));
+				ASSERT_THAT(IsTrue(!Result->GetValue().ErrorMessage.IsEmpty()));
+				ASSERT_THAT(AreEqual(1, Recorded().TouchMoveCount));
+				ASSERT_THAT(AreEqual(2, Recorded().TouchEndCount));
+			});
+	}
+
+	TEST_METHOD(Touch_PutsTheCursorBackWhenItEnds)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				// The cursor follows the finger during the gesture, so Slate finds its window, and goes back afterwards.
+				FSlateApplication& SlateApp = FSlateApplication::Get();
+				SlateApp.SetCursorPos(FVector2D(ScreenPointIn(TestPanel->Button)));
+				const FVector2D CursorBefore = FVector2D(SlateApp.GetCursorPos());
+
+				FWidgetExecutorTouchGestureRequest Request = TapOn(TestPanel->InputRecorder);
+				Request.Fingers[0].MoveBy.X = 20.0;
+				ASSERT_THAT(IsTrue(!TouchNow(Request).WasRefused()));
+				ASSERT_THAT(AreEqual(1, Recorded().TouchEndCount));
+				ASSERT_THAT(IsTrue(IsNearlyAt(FVector2D(SlateApp.GetCursorPos()), CursorBefore)));
+
+				// A cancelled gesture puts it back too.
+				const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+				Request.PressDurationSeconds = 30.0;
+				const int32 TouchId = StartTouch(Request, Result);
+				ASSERT_THAT(IsTrue(TouchId != INDEX_NONE));
+				ASSERT_THAT(IsTrue(!IsNearlyAt(FVector2D(SlateApp.GetCursorPos()), CursorBefore)));
+				Executor().CancelTouch(TouchId);
+				ASSERT_THAT(IsTrue(IsNearlyAt(FVector2D(SlateApp.GetCursorPos()), CursorBefore)));
+			});
+	}
+
+	TEST_METHOD(Touch_OverlappingCallsPutTheCursorBackWhereItWasBeforeBoth)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				FSlateApplication& SlateApp = FSlateApplication::Get();
+				SlateApp.SetCursorPos(FVector2D(ScreenPointIn(TestPanel->Button)));
+				const FVector2D CursorBefore = FVector2D(SlateApp.GetCursorPos());
+
+				// The second call starts with the cursor on the first one's finger, which is not where to leave it.
+				const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> First = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+				FWidgetExecutorTouchGestureRequest Tap = TapOn(TestPanel->InputRecorder);
+				Tap.Fingers[0].Start.Position.X = 0.3f;
+				ASSERT_THAT(IsTrue(StartTouch(Tap, First) != INDEX_NONE));
+
+				const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Second = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+				FWidgetExecutorTouchGestureRequest LongPress = TapOn(TestPanel->InputRecorder);
+				LongPress.Fingers[0].Start.Position.X = 0.7f;
+				LongPress.PressDurationSeconds = 30.0;
+				const int32 SecondId = StartTouch(LongPress, Second);
+				ON_SCOPE_EXIT
+				{
+					Executor().CancelTouch(SecondId);
+				};
+				ASSERT_THAT(IsTrue(SecondId != INDEX_NONE));
+
+				// The first call ends while the second still holds its finger, so the cursor stays with the fingers.
+				TickUntilResolved(First);
+				ASSERT_THAT(IsTrue(First->IsSet() && !First->GetValue().WasRefused()));
+				ASSERT_THAT(IsTrue(!IsNearlyAt(FVector2D(SlateApp.GetCursorPos()), CursorBefore)));
+
+				Executor().CancelTouch(SecondId);
+				ASSERT_THAT(IsTrue(IsNearlyAt(FVector2D(SlateApp.GetCursorPos()), CursorBefore)));
+			});
+	}
+
+	TEST_METHOD(Touch_EndThatDoesNotReachItsWidgetRefusedAndFieldsNamed)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				// A lift on a widget that is not there to take it is refused, as the drop of a Drag is.
+				TestPanel->DropRecorder->SetVisibility(EVisibility::Hidden);
+				ON_SCOPE_EXIT { TestPanel->DropRecorder->SetVisibility(EVisibility::Visible); };
+
+				FWidgetExecutorTouchGestureRequest Request = TapOn(TestPanel->InputRecorder);
+				Request.Fingers[0].End.Ref = RefOf(TestPanel->DropRecorder);
+				const FWidgetExecutorPointerResponse Unreachable = TouchNow(Request);
+				ASSERT_THAT(IsTrue(Unreachable.WasRefused()));
+				ASSERT_THAT(IsTrue(Unreachable.ErrorMessage.ToString().Contains(TEXT("target unreachable"))));
+				ASSERT_THAT(AreEqual(0, Recorded().TouchStartCount));
+
+				// Refusals name the field of the finger as the request spells it.
+				Request.Fingers[0].End.Position.X = 2.0f;
+				ASSERT_THAT(IsTrue(TouchNow(Request).ErrorMessage.ToString().Contains(TEXT("End.Position"))));
+				Request.Fingers[0].End = FWidgetExecutorPointerTarget();
+				Request.Fingers[0].Start.Position.X = 2.0f;
+				ASSERT_THAT(IsTrue(TouchNow(Request).ErrorMessage.ToString().Contains(TEXT("Start.Position"))));
+				ASSERT_THAT(AreEqual(0, Recorded().TouchStartCount));
+			});
+	}
+
+	TEST_METHOD(Touch_RunningIsNotCutShortByTheHeldInputWatchdog)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				// The finger stays down far longer than the timeout, which only applies once the call has ended.
+				GetHeldInputTimeoutVariable()->Set(0.01f, ECVF_SetByCode);
+				ASSERT_THAT(IsTrue(GetHeldInputTimeoutVariable()->GetFloat() < 0.1f));
+				FWidgetExecutorTouchGestureRequest Request = TapOn(TestPanel->InputRecorder);
+				Request.PressDurationSeconds = 0.2;
+				ASSERT_THAT(IsTrue(StartTouch(Request, Result) != INDEX_NONE));
+			})
+			.Until([Result]() { return Result->IsSet(); })
+			.Then([this, Result]()
+			{
+				ASSERT_THAT(IsTrue(!Result->GetValue().WasRefused()));
+				ASSERT_THAT(IsTrue(Result->GetValue().ErrorMessage.IsEmpty()));
+				ASSERT_THAT(AreEqual(1, Recorded().TouchEndCount));
+			});
+	}
+
+	TEST_METHOD(Touch_ReportsNoModifierKeys)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				// A finger carries no modifier keys, so Slate must report none while its events are handled, even with one held.
+				ASSERT_THAT(IsTrue(!Executor().KeyDown(KeySpec(TEXT("LeftShift"))).WasRefused()));
+				FWidgetExecutorTouchGestureRequest Request = TapOn(TestPanel->InputRecorder);
+				Request.Fingers[0].MoveBy.X = 20.0;
+				ASSERT_THAT(IsTrue(StartTouch(Request, Result) != INDEX_NONE));
+			})
+			.Until([Result]() { return Result->IsSet(); })
+			.Then([this, Result]()
+			{
+				Executor().ReleaseHeldInput();
 				ASSERT_THAT(IsTrue(!Result->GetValue().WasRefused()));
 				ASSERT_THAT(AreEqual(1, Recorded().TouchStartCount));
 				ASSERT_THAT(IsTrue(!Recorded().LastTouchStartGlobalModifiers.IsShiftDown()));
@@ -2051,10 +2629,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				ASSERT_THAT(IsTrue(!Executor().Hover(Hover).WasRefused()));
 
 				// A finger lifting from the button clears its hovered flag, though the cursor never left.
-				FWidgetExecutorClickRequest Tap;
-				Tap.Target.Ref = RefOf(TestPanel->Button);
-				Tap.bTouch = true;
-				ASSERT_THAT(IsTrue(!ClickNow(Tap).WasRefused()));
+				ASSERT_THAT(IsTrue(!TouchNow(TapOn(TestPanel->Button)).WasRefused()));
 				ASSERT_THAT(AreEqual(1, TestPanel->ButtonClickCount));
 
 				// A button only clicks on release while hovered, so the press must have hovered it again.
@@ -2063,7 +2638,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				ASSERT_THAT(IsTrue(!Executor().MouseUp(MouseUp()).WasRefused()));
 				ASSERT_THAT(AreEqual(2, TestPanel->ButtonClickCount));
 
-				ASSERT_THAT(IsTrue(!ClickNow(Tap).WasRefused()));
+				ASSERT_THAT(IsTrue(!TouchNow(TapOn(TestPanel->Button)).WasRefused()));
 				FWidgetExecutorClickRequest Click;
 				Click.Target.Ref = RefOf(TestPanel->Button);
 				ASSERT_THAT(IsTrue(ClickNow(Click).Result == EWidgetExecutorInputResult::Handled));
@@ -2852,6 +3427,55 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				ASSERT_THAT(IsTrue(Result->IsSet() && !Result->GetValue().WasRefused()));
 				ASSERT_THAT(AreEqual(0, Recorded().MouseDoubleClickCount));
 				ASSERT_THAT(IsTrue(Result->GetValue().ErrorMessage.ToString().Contains(TEXT("second press of the double-click was not sent"))));
+			});
+	}
+
+	TEST_METHOD(Click_ShowAnimationDrawsOverTheWindowWithoutTakingInput)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				IConsoleVariable* Seconds = IConsoleManager::Get().FindConsoleVariable(TEXT("WidgetExecutor.InputAnimationSeconds"));
+				ASSERT_THAT(IsNotNull(Seconds));
+				const float SavedSeconds = Seconds->GetFloat();
+				ON_SCOPE_EXIT
+				{
+					Seconds->Set(SavedSeconds, ECVF_SetByCode);
+				};
+
+				// Nothing is drawn unless the call asks for it.
+				FWidgetExecutorClickRequest Request;
+				Request.Target.Ref = RefOf(TestPanel->Button);
+				ASSERT_THAT(IsTrue(ClickNow(Request).Result == EWidgetExecutorInputResult::Handled));
+				ASSERT_THAT(IsTrue(!FindInputAnimationOverlay(TestWindow.ToSharedRef()).IsValid()));
+
+				// Long enough to still be there once the click has resolved.
+				Seconds->Set(30.0f, ECVF_SetByCode);
+				Request.bShowAnimation = true;
+				ASSERT_THAT(IsTrue(ClickNow(Request).Result == EWidgetExecutorInputResult::Handled));
+				ASSERT_THAT(AreEqual(2, TestPanel->ButtonClickCount));
+				ASSERT_THAT(IsTrue(FindInputAnimationOverlay(TestWindow.ToSharedRef()).IsValid()));
+
+				// The overlay sits over the button, yet the button still receives input.
+				FWidgetExecutorHitTestRequest HitTest;
+				HitTest.Ref = Request.Target.Ref;
+				ASSERT_THAT(IsTrue(Executor().HitTest(HitTest).bReached));
+				Request.bShowAnimation = false;
+				ASSERT_THAT(IsTrue(ClickNow(Request).Result == EWidgetExecutorInputResult::Handled));
+				ASSERT_THAT(AreEqual(3, TestPanel->ButtonClickCount));
+
+				// It leaves the window once its animations have ended.
+				Seconds->Set(0.01f, ECVF_SetByCode);
+				FPlatformProcess::Sleep(0.05f);
+				FSlateApplication::Get().Tick();
+				FSlateApplication::Get().Tick();
+				ASSERT_THAT(IsTrue(!FindInputAnimationOverlay(TestWindow.ToSharedRef()).IsValid()));
 			});
 	}
 

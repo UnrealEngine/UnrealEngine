@@ -183,6 +183,10 @@ FReply SWEInputRecorder::OnTouchStarted(const FGeometry& MyGeometry, const FPoin
 	Recorded.LastTouchPosition = FVector2D(InTouchEvent.GetScreenSpacePosition());
 	Recorded.LastTouchStartGlobalModifiers = FSlateApplication::Get().GetModifierKeys();
 	++Recorded.TouchStartCount;
+	if (OnFingerDown)
+	{
+		OnFingerDown();
+	}
 	return FReply::Handled();
 }
 
@@ -190,7 +194,12 @@ FReply SWEInputRecorder::OnTouchMoved(const FGeometry& MyGeometry, const FPointe
 {
 	Recorded.LastTouchPointerIndex = InTouchEvent.GetPointerIndex();
 	Recorded.LastTouchPosition = FVector2D(InTouchEvent.GetScreenSpacePosition());
+	Recorded.TouchMovePositions.Add(Recorded.LastTouchPosition);
 	++Recorded.TouchMoveCount;
+	if (OnFingerMoved)
+	{
+		OnFingerMoved();
+	}
 	return FReply::Handled();
 }
 

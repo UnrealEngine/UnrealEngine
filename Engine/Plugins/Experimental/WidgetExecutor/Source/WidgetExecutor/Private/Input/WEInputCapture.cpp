@@ -4,6 +4,7 @@
 #include "Debugging/SlateDebugging.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Input/WEInputAnimation.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/Class.h"
@@ -281,7 +282,7 @@ namespace UE::WidgetExecutor::Private
 		SlateApp.SetHandleDeviceInputWhenApplicationNotActive(bTurnedOff ? false : GSavedHandleInputWhenNotActive);
 	}
 
-	FScopedInputCapture::FScopedInputCapture(EInputStep InStep, const FModifierKeysState& Modifiers)
+	FScopedInputCapture::FScopedInputCapture(EInputStep InStep, const FModifierKeysState& Modifiers, const FPointerEvent* PointerEvent)
 		: Log(GCurrentInputCaptureLog)
 		, Step(InStep)
 		, ModifierKeysOverride(Modifiers)
@@ -294,6 +295,11 @@ namespace UE::WidgetExecutor::Private
 		if (Log == nullptr)
 		{
 			return;
+		}
+
+		if (Log->bShowAnimation && PointerEvent != nullptr)
+		{
+			ShowPointerInputAnimation(InStep, *PointerEvent);
 		}
 
 		Handle = FSlateApplication::Get().OnInputRouted().AddLambda([this](const FSlateInputRoutedArgs& Args)

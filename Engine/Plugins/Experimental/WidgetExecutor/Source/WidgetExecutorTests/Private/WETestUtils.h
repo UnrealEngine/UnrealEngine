@@ -102,6 +102,37 @@ namespace UE::WidgetExecutorTests
 		return Result->Get(Unresolved);
 	}
 
+	/** Starts Touch, storing its response in Result once it resolves. Returns the id for CancelTouch. */
+	inline int32 StartTouch(const FWidgetExecutorTouchGestureRequest& Request, const TSharedRef<TOptional<FWidgetExecutorPointerResponse>>& Result)
+	{
+		return Executor().StartTouch(Request,
+			UWidgetExecutorSubsystem::FOnPointerResolved::CreateLambda([Result](const FWidgetExecutorPointerResponse& Response)
+			{
+				*Result = Response;
+			}));
+	}
+
+	/** A Touch request for one finger on the center of Widget, with no path: a tap. */
+	inline FWidgetExecutorTouchGestureRequest TapOn(const TSharedPtr<SWidget>& Widget)
+	{
+		FWidgetExecutorTouchGestureRequest Request;
+		Request.Fingers.AddDefaulted_GetRef().Start.Ref = RefOf(Widget);
+		return Request;
+	}
+
+	/** Runs Touch to its end and returns its response. The fingers go down and lift on separate frames. */
+	inline FWidgetExecutorPointerResponse TouchNow(const FWidgetExecutorTouchGestureRequest& Request)
+	{
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		StartTouch(Request, Result);
+		TickUntilResolved(Result);
+
+		FWidgetExecutorPointerResponse Unresolved;
+		Unresolved.Result = EWidgetExecutorInputResult::Refused;
+		Unresolved.ErrorMessage = FText::AsCultureInvariant(TEXT("Touch did not resolve within the ticks allowed"));
+		return Result->Get(Unresolved);
+	}
+
 	/** Starts Drag, storing its response in Result once it resolves. Returns the id for CancelDrag. */
 	inline int32 StartDrag(const FWidgetExecutorDragRequest& Request, const TSharedRef<TOptional<FWidgetExecutorPointerResponse>>& Result)
 	{

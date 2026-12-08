@@ -77,6 +77,9 @@ struct FWERecordedInput
 
 	/** What Slate reported as the modifier keys during the last touch start. */
 	FModifierKeysState LastTouchStartGlobalModifiers;
+
+	/** Screen position of every OnTouchMoved, in order. */
+	TArray<FVector2D> TouchMovePositions;
 };
 
 /** What a recorder with bStartsDragDrop set carries, and the only thing recorders accept as a drop. */
@@ -110,6 +113,10 @@ public:
 	TFunction<void()> OnButtonDown;
 	TFunction<void()> OnButtonUp;
 	TFunction<void()> OnPressedMove;
+
+	/** Called from OnTouchStarted and OnTouchMoved, for tests that act while a finger going down or moving is being handled. */
+	TFunction<void()> OnFingerDown;
+	TFunction<void()> OnFingerMoved;
 
 	//~ SWidget
 	virtual bool SupportsKeyboardFocus() const override;

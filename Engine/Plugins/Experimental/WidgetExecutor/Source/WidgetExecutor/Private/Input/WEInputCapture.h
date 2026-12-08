@@ -60,6 +60,9 @@ namespace UE::WidgetExecutor::Private
 		 */
 		void Fill(FWidgetExecutorInputResponse& Response, EInputStep PrimaryStep) const;
 
+		/** Draws the pointer events sent while this log is the current one. See ShowPointerInputAnimation. */
+		bool bShowAnimation = false;
+
 	private:
 		friend class FScopedInputCapture;
 
@@ -131,8 +134,11 @@ namespace UE::WidgetExecutor::Private
 	class FScopedInputCapture
 	{
 	public:
-		/** Modifiers are the ones the event sent inside the scope carries. */
-		FScopedInputCapture(EInputStep InStep, const FModifierKeysState& Modifiers);
+		/**
+		 * Modifiers are the ones the event sent inside the scope carries. PointerEvent is that event when it is a
+		 * pointer one, drawn when the current log asks for it.
+		 */
+		FScopedInputCapture(EInputStep InStep, const FModifierKeysState& Modifiers, const FPointerEvent* PointerEvent = nullptr);
 		~FScopedInputCapture();
 
 		UE_NONCOPYABLE(FScopedInputCapture)

@@ -35,7 +35,7 @@ namespace UE::WidgetExecutor::Private
  * Result Refused with the reason otherwise, having sent nothing. Once sent, Result tells Handled from Unhandled,
  * Target says where the input went and Handler what consumed it, so read them before assuming the UI changed.
  *
- * Prefer the tools that press and release in one call (Click, Drag, Scroll, Type, PressKey, AnalogInput with a
+ * Prefer the tools that press and release in one call (Click, Drag, Touch, Scroll, Type, PressKey, AnalogInput with a
  * duration): each leaves input as it found it. The split tools (MouseDown/MouseUp, TouchStart/TouchEnd, KeyDown/KeyUp)
  * are for inspecting what happens between the two halves of an interaction. Release in the same sequence, and call
  * ReleaseHeldInput if a sequence is interrupted. GetInputState lists what is held at any time.
@@ -64,6 +64,8 @@ public:
 	UE_API void CancelClick(int32 ClickId);
 	UE_API int32 StartDrag(const FWidgetExecutorDragRequest& Request, FOnPointerResolved OnResolved);
 	UE_API void CancelDrag(int32 DragId);
+	UE_API int32 StartTouch(const FWidgetExecutorTouchGestureRequest& Request, FOnPointerResolved OnResolved);
+	UE_API void CancelTouch(int32 TouchId);
 	UE_API int32 StartType(const FWidgetExecutorTypeRequest& Request, FOnInputResolved OnResolved);
 	UE_API void CancelType(int32 TypeId);
 	UE_API int32 StartPressKey(const FWidgetExecutorPressKeyRequest& Request, FOnInputResolved OnResolved);
@@ -89,7 +91,7 @@ public:
 
 	/**
 	 * Click a widget with a mouse button, optionally double-click, with modifiers held or held down for
-	 * DurationSeconds, at a normalized point inside it, or tap it with a finger (bTouch). The press is sent at once
+	 * DurationSeconds, at a normalized point inside it. For a finger, use Touch. The press is sent at once
 	 * and the release on a later frame, as a mouse does, and the call completes once the button is released. Refused
 	 * while that button is already held.
 	 * Eg: {"request": {"target": {"ref": "q_12"}}} or
@@ -122,7 +124,7 @@ public:
 	/**
 	 * Drag from one widget and drop on another, or drag a widget by itself by MoveBy pixels (End unset), eg: a
 	 * splitter, slider or graph node. Use Button Right or Middle to pan graph panels, Waypoints to bend the path, and
-	 * bTouch to swipe with a finger. Moves one step per frame and completes after the drop, so targets that appear
+	 * Touch to swipe with a finger. Moves one step per frame and completes after the drop, so targets that appear
 	 * once a drag starts (eg: dock zones) can receive it. PressDurationSeconds, TravelDurationSeconds and
 	 * ReleaseDurationSeconds time the hold before moving, the move and the hold before the drop. Target is the
 	 * pressed widget, Handler usually the drop target.
@@ -131,6 +133,22 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Execute"), Category = "WidgetExecutor")
 	UE_API UWidgetExecutorPointerAsyncResult* Drag(const FWidgetExecutorDragRequest& Request);
+
+	/**
+	 * Touch with one or several fingers, for widgets that take touch: a tap (one finger, no path), a long press
+	 * (PressDurationSeconds), a swipe (MoveBy, End or Waypoints), or a gesture such as a pinch (two fingers on
+	 * their own paths). The fingers go down with the call, then travel and lift together over later frames, timed
+	 * as for Drag. Refused, with nothing sent, when any finger cannot go down. The fingers are listed by
+	 * GetInputState while down, and ReleaseHeldInput or TouchEnd on one of them ends the call early. Target is what
+	 * the first finger touched. The cursor follows the fingers during the call and goes back where it was once they
+	 * lift, unlike TouchStart, TouchMove and TouchEnd, which leave it at the finger.
+	 * Eg: {"request": {"fingers": [{"start": {"ref": "q_12"}}]}} or
+	 * {"request": {"fingers": [{"start": {"ref": "q_12"}, "moveBy": {"x": 0, "y": -200}}]}} or
+	 * {"request": {"fingers": [{"start": {"ref": "q_12"}, "moveBy": {"x": -80, "y": 0}},
+	 * {"start": {"ref": "q_12"}, "moveBy": {"x": 80, "y": 0}}]}}
+	 */
+	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Execute"), Category = "WidgetExecutor")
+	UE_API UWidgetExecutorPointerAsyncResult* Touch(const FWidgetExecutorTouchGestureRequest& Request);
 
 	/**
 	 * Type text into a widget, focusing it first, and optionally press Enter after. Appends to existing text.
@@ -205,7 +223,7 @@ public:
 
 	/**
 	 * Debugging only: put a finger down on a widget, or a screen point when Target.Ref is None, and leave it until TouchEnd.
-	 * Prefer Click and Drag with bTouch. Several fingers can be down on different TouchIndex values (eg: a pinch).
+	 * Prefer Touch. Several fingers can be down on different TouchIndex values (eg: a pinch).
 	 * Eg: {"request": {"target": {"ref": "q_12"}, "touchIndex": 0}}
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Execute"), Category = "WidgetExecutor")
@@ -220,7 +238,8 @@ public:
 	UE_API FWidgetExecutorPointerResponse TouchEnd(const FWidgetExecutorTouchEndRequest& Request);
 
 	/**
-	 * Release everything MouseDown, TouchStart, KeyDown and AnalogInput still hold, a timed AnalogInput included.
+	 * Release everything MouseDown, TouchStart, KeyDown and AnalogInput still hold, a timed AnalogInput included, and
+	 * what a Click, Drag or Touch still running holds, which ends that call.
 	 * Call it whenever a split sequence is interrupted. Held input is also released when PIE ends or a game map
 	 * unloads, and after WidgetExecutor.HeldInputTimeoutSeconds (default 100) without a held-input call, but those
 	 * are safety nets. Takes no arguments.

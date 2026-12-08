@@ -239,9 +239,24 @@ struct FWidgetExecutorPointerResponse : public FWidgetExecutorInputResponse
 	FVector2D ScreenPosition = FVector2D::ZeroVector;
 };
 
+/** What every request that sends pointer input shares: the mouse tools and the touch tools. */
+USTRUCT(meta = (PythonType))
+struct FWidgetExecutorPointerRequestBase
+{
+	GENERATED_BODY()
+
+	/**
+	 * Optional. Default false. Draws a short animation where this input lands, for a person watching or a recording:
+	 * a ring where a button or a finger goes down or up, a dot at each move. It never takes input, and works in
+	 * every build. WidgetExecutor.InputAnimationSeconds sets how long it lasts.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bShowAnimation = false;
+};
+
 /** Inputs to Click. */
 USTRUCT(meta = (PythonType))
-struct FWidgetExecutorClickRequest
+struct FWidgetExecutorClickRequest : public FWidgetExecutorPointerRequestBase
 {
 	GENERATED_BODY()
 
@@ -261,12 +276,8 @@ struct FWidgetExecutorClickRequest
 	UPROPERTY(meta = (PythonReadWrite))
 	FWidgetExecutorModifierKeys Modifiers;
 
-	/** Optional. Default false. Tap with a finger instead, for touch-only widgets. Button, bDoubleClick and Modifiers are then ignored. */
-	UPROPERTY(meta = (PythonReadWrite))
-	bool bTouch = false;
-
 	/**
-	 * Optional. Default 0, at most 60. Seconds to hold the button, or the finger, between the press and the release,
+	 * Optional. Default 0, at most 60. Seconds to hold the button between the press and the release,
 	 * eg: for a hold-to-confirm button. 0 releases on the frame after the press. A double-click holds its second press.
 	 */
 	UPROPERTY(meta = (PythonReadWrite))
@@ -275,19 +286,18 @@ struct FWidgetExecutorClickRequest
 
 /** Inputs to Hover. */
 USTRUCT(meta = (PythonType))
-struct FWidgetExecutorHoverRequest
+struct FWidgetExecutorHoverRequest : public FWidgetExecutorPointerRequestBase
 {
 	GENERATED_BODY()
 
 	/** Required. What to hover. */
 	UPROPERTY(meta = (PythonReadWrite))
 	FWidgetExecutorPointerTarget Target;
-
 };
 
 /** Inputs to Scroll. */
 USTRUCT(meta = (PythonType))
-struct FWidgetExecutorScrollRequest
+struct FWidgetExecutorScrollRequest : public FWidgetExecutorPointerRequestBase
 {
 	GENERATED_BODY()
 
@@ -313,12 +323,11 @@ struct FWidgetExecutorScrollRequest
 	/** Optional. Default none. Held during the scroll (Ctrl+wheel zooms many panels). */
 	UPROPERTY(meta = (PythonReadWrite))
 	FWidgetExecutorModifierKeys Modifiers;
-
 };
 
 /** Inputs to Drag. */
 USTRUCT(meta = (PythonType))
-struct FWidgetExecutorDragRequest
+struct FWidgetExecutorDragRequest : public FWidgetExecutorPointerRequestBase
 {
 	GENERATED_BODY()
 
@@ -352,10 +361,6 @@ struct FWidgetExecutorDragRequest
 	 */
 	UPROPERTY(meta = (PythonReadWrite))
 	TArray<FVector2D> Waypoints;
-
-	/** Optional. Default false. Swipe with a finger instead of the mouse, for touch-only widgets. Button and Modifiers are then ignored. */
-	UPROPERTY(meta = (PythonReadWrite))
-	bool bTouch = false;
 
 	/**
 	 * Optional. Default 0, at most 60. Seconds to hold the press before the pointer starts moving, eg: for a list
@@ -502,7 +507,7 @@ struct FWidgetExecutorAnalogInputRequest
 
 /** Inputs to MouseMove. */
 USTRUCT(meta = (PythonType))
-struct FWidgetExecutorMouseMoveRequest
+struct FWidgetExecutorMouseMoveRequest : public FWidgetExecutorPointerRequestBase
 {
 	GENERATED_BODY()
 
@@ -517,7 +522,7 @@ struct FWidgetExecutorMouseMoveRequest
 
 /** Inputs to MouseDown. */
 USTRUCT(meta = (PythonType))
-struct FWidgetExecutorMouseDownRequest
+struct FWidgetExecutorMouseDownRequest : public FWidgetExecutorPointerRequestBase
 {
 	GENERATED_BODY()
 
@@ -532,12 +537,11 @@ struct FWidgetExecutorMouseDownRequest
 	/** Optional. Default none. Held during the press. */
 	UPROPERTY(meta = (PythonReadWrite))
 	FWidgetExecutorModifierKeys Modifiers;
-
 };
 
 /** Inputs to MouseUp. */
 USTRUCT(meta = (PythonType))
-struct FWidgetExecutorMouseUpRequest
+struct FWidgetExecutorMouseUpRequest : public FWidgetExecutorPointerRequestBase
 {
 	GENERATED_BODY()
 
@@ -552,7 +556,7 @@ struct FWidgetExecutorMouseUpRequest
 
 /** Inputs to TouchStart and TouchMove. */
 USTRUCT(meta = (PythonType))
-struct FWidgetExecutorTouchRequest
+struct FWidgetExecutorTouchRequest : public FWidgetExecutorPointerRequestBase
 {
 	GENERATED_BODY()
 
@@ -567,13 +571,70 @@ struct FWidgetExecutorTouchRequest
 
 /** Inputs to TouchEnd. */
 USTRUCT(meta = (PythonType))
-struct FWidgetExecutorTouchEndRequest
+struct FWidgetExecutorTouchEndRequest : public FWidgetExecutorPointerRequestBase
 {
 	GENERATED_BODY()
 
 	/** Optional. Default 0. Finger to lift, matching its TouchStart. It lifts where it last was. */
 	UPROPERTY(meta = (PythonReadWrite))
 	int32 TouchIndex = 0;
+};
+
+/** One finger of a Touch call: where it goes down, and the path it follows before it lifts. */
+USTRUCT(meta = (PythonType))
+struct FWidgetExecutorTouchFinger
+{
+	GENERATED_BODY()
+
+	/** Required. Where the finger goes down. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FWidgetExecutorPointerTarget Start;
+
+	/**
+	 * Optional. Default unset, which lifts the finger where MoveBy or the last waypoint takes it, or where it went
+	 * down when there is neither (a tap). Where the finger lifts, which must reach the widget End names: the call
+	 * is refused when that widget is covered, clipped or hidden there, as for the End of a Drag.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	FWidgetExecutorPointerTarget End;
+
+	/** Optional. Default (0, 0). Screen pixels added to the lift point, positive X = right, positive Y = down. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FVector2D MoveBy = FVector2D::ZeroVector;
+
+	/** Optional. Default empty, at most 64. Screen-pixel offsets from the touch down point, passed in order before the lift point. */
+	UPROPERTY(meta = (PythonReadWrite))
+	TArray<FVector2D> Waypoints;
+
+	/** Optional. Default -1, which takes the lowest finger that is free. Finger 0..9. */
+	UPROPERTY(meta = (PythonReadWrite))
+	int32 TouchIndex = -1;
+};
+
+/** Inputs to Touch. */
+USTRUCT(meta = (PythonType))
+struct FWidgetExecutorTouchGestureRequest : public FWidgetExecutorPointerRequestBase
+{
+	GENERATED_BODY()
+
+	/** Required. 1 to 10 fingers. They go down together, travel together and lift together. */
+	UPROPERTY(meta = (PythonReadWrite))
+	TArray<FWidgetExecutorTouchFinger> Fingers;
+
+	/** Optional. Default 0, at most 60. Seconds the fingers stay down before they move, eg: for a long press. */
+	UPROPERTY(meta = (PythonReadWrite))
+	double PressDurationSeconds = 0.0;
+
+	/**
+	 * Optional. Default 0, at most 60. Seconds the fingers take to reach their lift points. 0 moves one step per
+	 * frame, the finger with the longest path setting how many.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	double TravelDurationSeconds = 0.0;
+
+	/** Optional. Default 0, at most 60. Seconds the fingers stay down at their lift points before they lift. */
+	UPROPERTY(meta = (PythonReadWrite))
+	double ReleaseDurationSeconds = 0.0;
 };
 
 /** Outcome of ReleaseHeldInput. */
@@ -601,7 +662,7 @@ struct FWidgetExecutorHeldMouseButton
 	bool bHeldByMouseDown = false;
 };
 
-/** A finger TouchStart put down, as GetInputState reports it. */
+/** A finger TouchStart or a running Touch put down, as GetInputState reports it. */
 USTRUCT(meta = (PythonType))
 struct FWidgetExecutorHeldTouch
 {
@@ -700,7 +761,7 @@ struct FWidgetExecutorInputStateResponse : public FWidgetExecutorResponseBase
 	UPROPERTY(meta = (PythonReadOnly))
 	FWidgetExecutorInputRecipient MouseCaptor;
 
-	/** Touch: the fingers TouchStart put down. */
+	/** Touch: the fingers TouchStart or a running Touch put down. */
 	UPROPERTY(meta = (PythonReadOnly))
 	TArray<FWidgetExecutorHeldTouch> Touches;
 
