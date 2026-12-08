@@ -362,6 +362,33 @@ void UUserWidget::DuplicateAndInitializeFromWidgetTree(UWidgetTree* InWidgetTree
 			SubstituteWidget.Key->Rename(*SubstituteWidget.Value.ToString(), WidgetTree, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
 		}
 
+		// Substitutes have no template, so instancing does not set their instanced Slot. Editor builds
+		// repair it in UPanelWidget::ConnectEditorData; non-editor builds do not. This must run before
+		// Initialize below, because Blueprint code can read Slot from there on.
+		if (SubstituteWidgets.Num() > 0)
+		{
+			TSet<const UWidget*> Substitutes;
+			Substitutes.Reserve(SubstituteWidgets.Num());
+			for (const TPair<UWidget*, FName>& SubstituteWidget : SubstituteWidgets)
+			{
+				Substitutes.Add(SubstituteWidget.Key);
+			}
+
+			WidgetTree->ForEachWidget([&Substitutes](UWidget* Widget)
+			{
+				if (const UPanelWidget* PanelWidget = Cast<UPanelWidget>(Widget))
+				{
+					for (UPanelSlot* PanelSlot : PanelWidget->GetSlots())
+					{
+						if (PanelSlot && PanelSlot->Content && Substitutes.Contains(PanelSlot->Content))
+						{
+							PanelSlot->Content->Slot = PanelSlot;
+						}
+					}
+				}
+			});
+		}
+
 		// After using the widget tree as a template, we need to loop over the instanced sub-objects and
 		// initialize any UserWidgets, so that they can repeat the process for their children.
 		ObjectInstancingGraph.ForEachObjectInstance([this](UObject* Instanced) {
