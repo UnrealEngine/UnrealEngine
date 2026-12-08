@@ -169,7 +169,8 @@ void UInputMappingContext::UnmapKey(const UInputAction* Action, FKey Key)
 	if (MappingIdx != INDEX_NONE)
 	{
 		Modify();
-		DefaultKeyMappings.Mappings.RemoveAtSwap(MappingIdx);
+		// Keep the order of the remaining mappings: it is their evaluation order, and it decides how chords mask each other.
+		DefaultKeyMappings.Mappings.RemoveAt(MappingIdx);
 		IEnhancedInputModule::Get().GetLibrary()->RequestRebuildControlMappingsUsingContext(this);
 	}
 }
@@ -180,7 +181,7 @@ void UInputMappingContext::UnmapAllKeysFromAction(const UInputAction* Action)
 	if (DefaultKeyMappings.Mappings.ContainsByPredicate(MatchesAction))
 	{
 		Modify();
-		DefaultKeyMappings.Mappings.RemoveAllSwap(MatchesAction);
+		DefaultKeyMappings.Mappings.RemoveAll(MatchesAction);
 		IEnhancedInputModule::Get().GetLibrary()->RequestRebuildControlMappingsUsingContext(this);
 	}
 }

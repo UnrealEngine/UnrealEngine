@@ -287,12 +287,11 @@ bool FInputContextIsKeyHandledByActionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputContextUnmapKeyPreservesOrderTest, "Input.Contexts.UnmapKeyPreservesAuthoredOrder", ContextKnownBugTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputContextUnmapKeyPreservesOrderTest, "Input.Contexts.UnmapKeyPreservesAuthoredOrder", ContextTestFlags)
 
 bool FInputContextUnmapKeyPreservesOrderTest::RunTest(const FString& Parameters)
 {
-	// Known bug: UnmapKey removes with RemoveAtSwap, which moves the last mapping into the gap and changes the
-	// evaluation order of the remaining mappings in the context.
+	// UnmapKey keeps the order of the remaining mappings, which is their evaluation order (UE-406774).
 	UControllablePlayer& Data =
 	GIVEN(ContextTest_APlayer(this));
 	UInputMappingContext* Context =
@@ -316,6 +315,42 @@ bool FInputContextUnmapKeyPreservesOrderTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("The second authored mapping is now first"), Mappings[0].Action == SecondAction);
 		TestTrue(TEXT("The third authored mapping is now second"), Mappings[1].Action == ThirdAction);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputContextUnmapAllKeysFromActionPreservesOrderTest, "Input.Contexts.UnmapAllKeysFromActionPreservesAuthoredOrder", ContextTestFlags)
+
+bool FInputContextUnmapAllKeysFromActionPreservesOrderTest::RunTest(const FString& Parameters)
+{
+	// UnmapAllKeysFromAction removes every mapping of the action and keeps the order of the others (UE-406774).
+	UControllablePlayer& Data =
+	GIVEN(ContextTest_APlayer(this));
+	UInputMappingContext* Context =
+	AND(AnInputContextIsAppliedToAPlayer(Data, TestContext, 0));
+	UInputAction* FirstAction =
+	AND(AnInputAction(Data, TestAction, EInputActionValueType::Boolean));
+	UInputAction* SecondAction =
+	AND(AnInputAction(Data, TestAction2, EInputActionValueType::Boolean));
+	UInputAction* ThirdAction =
+	AND(AnInputAction(Data, TestAction3, EInputActionValueType::Boolean));
+
+	Context->MapKey(FirstAction, TestKey);
+	Context->MapKey(SecondAction, TestKey2);
+	Context->MapKey(FirstAction, TestKey3);
+	Context->MapKey(ThirdAction, TestKey);
+	Context->MapKey(SecondAction, TestKey3);
+
+	WHEN(Context->UnmapAllKeysFromAction(FirstAction));
+
+	const TArray<FEnhancedActionKeyMapping>& Mappings = Context->GetMappings();
+	TestEqual(TEXT("Three mappings remain"), Mappings.Num(), 3);
+	if (Mappings.Num() == 3)
+	{
+		TestTrue(TEXT("The first remaining mapping is the second authored one"), Mappings[0].Action == SecondAction && Mappings[0].Key == TestKey2);
+		TestTrue(TEXT("The second remaining mapping is the fourth authored one"), Mappings[1].Action == ThirdAction && Mappings[1].Key == TestKey);
+		TestTrue(TEXT("The third remaining mapping is the fifth authored one"), Mappings[2].Action == SecondAction && Mappings[2].Key == TestKey3);
 	}
 
 	return true;
