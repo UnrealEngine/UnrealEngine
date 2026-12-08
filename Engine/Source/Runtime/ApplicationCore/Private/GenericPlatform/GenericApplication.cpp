@@ -519,6 +519,7 @@ void GenericApplication::SetInputProxyEnabled(bool bEnabled)
 
 	// Installed == the proxy is currently this application's message handler.
 	const bool bInstalled = (&MessageHandler.Get() == InputMessageHandlerProxy.Get());
+	bRemoveInputProxyAfterDrain = !bEnabled;
 	if (bEnabled == bInstalled)
 	{
 		return; // already in the desired state
@@ -529,13 +530,32 @@ void GenericApplication::SetInputProxyEnabled(bool bEnabled)
 		// Divert device input through the proxy -> FGenericPlatformInputPump queue (drained by the GT consumer).
 		SetMessageHandler(InputMessageHandlerProxy.ToSharedRef());
 	}
-	else
+}
+
+void GenericApplication::RemoveInputProxyAfterDrain()
+{
+	// The removal waits while an outer drain still holds queued input, and while another handler wraps the proxy.
+	if (!bRemoveInputProxyAfterDrain || ActiveInputDrains > 0 || &MessageHandler.Get() != InputMessageHandlerProxy.Get())
 	{
-		// Restore the real handler — device input dispatches synchronously again. The GT consumer
-		// stays registered; its queue just goes quiet. Caller must have stopped the input thread
-		// first so this device-handler rebind can't race an off-thread poll.
-		SetMessageHandler(InputMessageHandlerProxy->GetInnerHandler());
+		return;
 	}
+
+	// The proxy stayed installed after the input thread stopped, so all input went through the queues in the order
+	// of capture. If the proxy was removed immediately, newer input was dispatched directly before the queued input.
+	// The Game-channel queue is empty now. Empty the Platform-channel queue, then remove the proxy.
+	ProcessPlatformInputEvents();
+
+	// A handler in that drain can start the input thread again, or put its own handler around the proxy.
+	if (!bRemoveInputProxyAfterDrain || &MessageHandler.Get() != InputMessageHandlerProxy.Get())
+	{
+		return;
+	}
+	bRemoveInputProxyAfterDrain = false;
+
+	// Restore the real handler: device input dispatches synchronously again. The GT consumer
+	// stays registered; its queue just goes quiet. Caller must have stopped the input thread
+	// first so this device-handler rebind can't race an off-thread poll.
+	SetMessageHandler(InputMessageHandlerProxy->GetInnerHandler());
 }
 
 void GenericApplication::ShutdownInputProcessing()
@@ -552,6 +572,7 @@ void GenericApplication::ShutdownInputProcessing()
 	// off-game-thread poll reads a device handler mid-rebind.
 	SetMessageHandler(InputMessageHandlerProxy->GetInnerHandler());
 	InputMessageHandlerProxy.Reset();
+	bRemoveInputProxyAfterDrain = false;
 
 	if (GameThreadInputEventConsumer.IsValid())
 	{
@@ -573,6 +594,7 @@ void GenericApplication::ProcessPlatformInputEvents()
 {
 	if (PlatformInputEventConsumer.IsValid())
 	{
+		TGuardValue<int32> DrainGuard(ActiveInputDrains, ActiveInputDrains + 1);
 		PlatformInputEventConsumer->ProcessQueuedEvents();
 	}
 }
@@ -581,8 +603,10 @@ void GenericApplication::ProcessGameInputEvents()
 {
 	if (GameThreadInputEventConsumer.IsValid())
 	{
+		TGuardValue<int32> DrainGuard(ActiveInputDrains, ActiveInputDrains + 1);
 		GameThreadInputEventConsumer->ProcessQueuedEvents();
 	}
+	RemoveInputProxyAfterDrain();
 }
 
 void GenericApplication::DiscardGameInputEvents()
@@ -591,6 +615,7 @@ void GenericApplication::DiscardGameInputEvents()
 	{
 		GameThreadInputEventConsumer->DiscardQueuedEvents();
 	}
+	RemoveInputProxyAfterDrain();
 }
 
 FAsyncInputDrainStamp GenericApplication::GetGameInputDrainStamp() const

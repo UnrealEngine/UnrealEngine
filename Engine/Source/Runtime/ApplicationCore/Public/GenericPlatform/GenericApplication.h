@@ -439,6 +439,15 @@ protected:
 	 */
 	bool bHasLoadedInputPlugins = false;
 
+	/** SetInputProxyEnabled(false) was called, and the proxy stays installed until the next Game-channel drain. */
+	bool bRemoveInputProxyAfterDrain = false;
+
+	/** The number of input drains in progress. A handler can start a drain while another drain dispatches to it. */
+	int32 ActiveInputDrains = 0;
+
+	/** Removes the input proxy after a Game-channel drain, if SetInputProxyEnabled(false) asked for it. */
+	void RemoveInputProxyAfterDrain();
+
 	/** Trigger the OnDisplayMetricsChanged event with the argument 'InMetrics' */
 	void BroadcastDisplayMetricsChanged( const FDisplayMetrics& InMetrics ){ OnDisplayMetricsChangedEvent.Broadcast( InMetrics ); }
 	
