@@ -177,8 +177,6 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 	const UAssetReferencingPolicySettings* Settings = GetDefault<UAssetReferencingPolicySettings>();
 	UE::AssetRegistry::EDependencyQuery QueryFlags = UE::AssetRegistry::EDependencyQuery::NoRequirements;
 	constexpr bool bIncludeOnlyOnDiskAssets = true;
-	// GetAssetsByPackageName does not respect bSkipARFilteredAssets for on disk assets but GetAssetByObjectPath does, we need them to return consistent results.
-	constexpr bool bSkipARFilteredAssets = false;
 
 	if (Settings->bIgnoreEditorOnlyReferences)
 	{
@@ -200,7 +198,8 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 
 				if (OriginalAssetPath != RedirectedAssetPath)
 				{
-					FAssetData RedirectedAssetData = AssetRegistry.GetAssetByObjectPath(RedirectedAssetPath, bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets);
+					// GetAssetsByPackageName does not filter bSkipARFilteredAssets for redirector assets but GetAssetByObjectPath does for the redirected asset.
+					FAssetData RedirectedAssetData = AssetRegistry.GetAssetByObjectPath(RedirectedAssetPath, bIncludeOnlyOnDiskAssets, /*bSkipARFilteredAssets=*/false);
 
 					if (!RedirectedAssetData.IsValid())
 					{
@@ -213,11 +212,20 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 							AssetName.RemoveAt(0, FCString::Strlen(DEFAULT_OBJECT_PREFIX));
 
 							const FSoftObjectPath RedirectedNonCDOAssetPath = FSoftObjectPath::ConstructFromAssetPathAndSubpath(FTopLevelAssetPath(RedirectedAssetPath.GetLongPackageFName(), FName(AssetName.ToView())), RedirectedAssetPath.GetSubPathUtf8String());
-							if (AssetRegistry.GetAssetByObjectPath(RedirectedNonCDOAssetPath, bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets).IsValid())
+							if (AssetRegistry.GetAssetByObjectPath(RedirectedNonCDOAssetPath, bIncludeOnlyOnDiskAssets, /*bSkipARFilteredAssets=*/false).IsValid())
 							{
 								It.RemoveCurrent();
 								continue;
 							}
+						}
+					}
+					else if (!RedirectedAssetData.IsRedirector())
+					{
+						// Since the redirector won't get filtered, check if the redirected asset should be filtered.
+						if (!AssetRegistry.GetAssetByObjectPath(RedirectedAssetPath, bIncludeOnlyOnDiskAssets, /*bSkipARFilteredAssets=*/true).IsValid())
+						{
+							It.RemoveCurrent();
+							continue;
 						}
 					}
 
@@ -259,7 +267,7 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 			for (const FName PackageName : RedirectorReferencerPackageNames)
 			{
 				TArray<FAssetData> PackageAssetsData;
-				AssetRegistry.GetAssetsByPackageName(PackageName, PackageAssetsData, bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets);
+				AssetRegistry.GetAssetsByPackageName(PackageName, PackageAssetsData, bIncludeOnlyOnDiskAssets);
 
 				for (const FAssetData& AssetData : PackageAssetsData)
 				{
@@ -336,7 +344,7 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 				else
 				{
 					TArray<FAssetData> DependencyAssets;
-					AssetRegistry.GetAssetsByPackageName(PackageDependency, DependencyAssets, bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets);
+					AssetRegistry.GetAssetsByPackageName(PackageDependency, DependencyAssets, bIncludeOnlyOnDiskAssets);
 
 					const int32 NumMissingDependencyAssets = FixupRedirectedRefs(DependencyAssets);
 					if (DependencyAssets.Num() == NumMissingDependencyAssets)
@@ -414,7 +422,7 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 			if (bIsExternalActorPackage)
 			{
 				TArray<FAssetData> DependencyAssets;
-				AssetRegistry.GetAssetsByPackageName(Dependency, DependencyAssets, bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets);
+				AssetRegistry.GetAssetsByPackageName(Dependency, DependencyAssets, bIncludeOnlyOnDiskAssets);
 
 				const int32 NumMissingDependencyAssets = FixupRedirectedRefs(DependencyAssets);
 				if (DependencyAssets.Num() == NumMissingDependencyAssets)
