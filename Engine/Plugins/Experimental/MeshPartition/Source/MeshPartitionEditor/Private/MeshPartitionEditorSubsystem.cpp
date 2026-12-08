@@ -28,6 +28,7 @@
 #include "Engine/Level.h" // ULevel
 #include "Engine/World.h" // FWorldDelegates
 #include "WorldPartition/WorldPartitionLevelStreamingDynamic.h" // UWorldPartitionLevelStreamingDynamic
+#include "UObject/UObjectIterator.h" // TObjectRange
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -49,6 +50,12 @@ TAutoConsoleVariable<int32> CVarGCTriangleThreshold(TEXT("MeshPartition.Preview.
 	20 * 1000 * 1000,
 	TEXT("Threshold of accumulated triangles from replaced preview sections before we require a garbage collection.")
 );
+
+static TAutoConsoleVariable<bool> CVarRebuildOnPreviewPlatformChange(TEXT("MeshPartition.Preview.RebuildOnPreviewPlatformChange"),
+	true,
+	TEXT("Whether to clear the mesh builder cache and rebuild the preview sections of every Mesh Partition ")
+	TEXT("when the editor's preview platform changes. When false, preview sections lose their channel weights ")
+	TEXT("on such a change, as it recreates the resource of their channel textures."));
 
 static FAutoConsoleCommand CmdClearCache(
 	TEXT("MegaMesh.Cache.Clear"),
@@ -154,6 +161,11 @@ void UMeshPartitionEditorSubsystem::Initialize(FSubsystemCollectionBase& InColle
 #endif // WITH_EDITOR
 
 		UWorldPartitionLevelStreamingDynamic::OnPreFinalizeRuntimeLevel.AddUObject(this, &UMeshPartitionEditorSubsystem::OnPreFinalizeRuntimeLevel);
+
+		if (GEditor)
+		{
+			GEditor->OnPreviewShaderPlatformChanged().AddUObject(this, &UMeshPartitionEditorSubsystem::OnPreviewShaderPlatformChanged);
+		}
 	}
 
 	FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &UMeshPartitionEditorSubsystem::OnPostGC);
@@ -180,6 +192,12 @@ void UMeshPartitionEditorSubsystem::Deinitialize()
 #endif // WITH_EDITOR
 
 		UWorldPartitionLevelStreamingDynamic::OnPreFinalizeRuntimeLevel.RemoveAll(this);
+
+		if (GEditor)
+		{
+			GEditor->OnPreviewShaderPlatformChanged().RemoveAll(this);
+		}
+
 		SeparateWorldBuilder.ClearRequests();
 
 		MeshPartition::IMeshPartitionCompilerInterface::UnregisterMegaMeshCompiler(this);
@@ -355,6 +373,34 @@ void UMeshPartitionEditorSubsystem::OnPostWorldCleanup(UWorld* InWorld, bool bIn
 	{
 		return (StaticMesh == nullptr) || StaticMesh->IsIn(InWorld);
 	});
+}
+
+void UMeshPartitionEditorSubsystem::OnPreviewShaderPlatformChanged(EShaderPlatform /*InNewShaderPlatform*/)
+{
+	if (!CVarRebuildOnPreviewPlatformChange.GetValueOnGameThread())
+	{
+		return;
+	}
+
+	// The editor recreates the resource of every texture on this change, and the channel weights of a preview section only exist
+	// in that resource. Builds made before the change have lost them, so none of them may be served from the cache again.
+	const double FreedMemoryMB = MeshBuilder.GetCacheTotalMemoryUsageMB();
+	MeshBuilder.ClearCache();
+
+	int32 NumMeshPartitions = 0;
+	for (UMeshPartitionEditorComponent* EditorComponent : TObjectRange<UMeshPartitionEditorComponent>())
+	{
+		// Not every preview platform change re-registers the components, which is what otherwise queues a rebuild.
+		// The new builds also replace the ones still in flight, which may already have rendered their channel texture.
+		if (EditorComponent->IsRegistered())
+		{
+			EditorComponent->ForceRebuildAllSections(EChangeType::TransientChange);
+			++NumMeshPartitions;
+		}
+	}
+
+	UE_LOGF(LogMegaMeshEditor, Log, "Preview platform changed: freed %.3lf MB from the mesh builder cache, rebuilding %d Mesh Partition(s)",
+		FreedMemoryMB, NumMeshPartitions);
 }
 
 void UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE(UWorldPartition* WorldPartition)

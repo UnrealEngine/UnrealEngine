@@ -23,6 +23,7 @@ class FAsyncCompilationNotification;
 class ULevel;
 class UStaticMesh;
 class UWorldPartitionLevelStreamingDynamic;
+enum EShaderPlatform : uint16;
 
 namespace UE::MeshPartition
 {
@@ -187,6 +188,9 @@ protected:
 	virtual TValueOrError<bool, FText> IsPIEAuthorizedInternal(bool bIsSimulateInEditor) const override;
 
 private:
+	/** Rebuilds the preview sections of every Mesh Partition when the editor's preview platform changes. */
+	void OnPreviewShaderPlatformChanged(EShaderPlatform InNewShaderPlatform);
+
 	MeshPartition::FModifierDescriptorCache DescriptorCache;
 	MeshPartition::FModifierGraphCache GraphCache;
 	MeshPartition::FMeshBuilder MeshBuilder;
