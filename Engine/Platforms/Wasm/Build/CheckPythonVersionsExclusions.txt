@@ -1,0 +1,5 @@
+# Engine/Platforms/Wasm exceptions for Engine/Source/ThirdParty/Python3/CheckPythonVersions.py, relative to this folder.
+# See that script's docstring for what each section means.
+
+[CONSUMERS]
+Source/Programs/AutomationTool/WasmPlatform.Automation.cs

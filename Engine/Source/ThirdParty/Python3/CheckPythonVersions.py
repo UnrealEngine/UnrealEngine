@@ -33,6 +33,9 @@ Any Python 3.8 or later works. It checks:
          Build/MyGraph.xml    # comment
          [SCAN_ALLOWED]
          Build/TestData/      # a trailing / allows a whole folder
+     Engine folders that don't ship to everyone (Engine/Restricted/<Folder> and Engine/Platforms/<Platform>) keep
+     their exceptions the same way, in <Folder>/Build/CheckPythonVersionsExclusions.txt relative to that folder,
+     so the lists in this file never name them.
   6. OpenUSD plugInfo (Linux and Mac): every LibraryPath in USDCore's checked-in UsdResources names a library that
      exists, in the OpenUSD folder of the Python PythonVersions.txt selects for that platform (USD/<DIR_>/...,
      or the unversioned one when its DIR_ is "."). The USD BuildFor* scripts bake them relative to the staged copy
@@ -54,6 +57,8 @@ WORKSPACE = os.path.dirname(ENGINE)
 PROJECT_LISTS = os.path.join('Build', 'CheckPythonVersionsExclusions.txt')
 PROJECT_SECTIONS = ('CONSUMERS', 'STATIC_PATHS', 'SCAN_ALLOWED')
 PROJECT_DEPTH = 4    # as deep as Default.uprojectdirs looks (Samples/LimitedAccess/HMI/Projects/<Project>)
+# Engine/<parent>/<Folder> folders that keep their own exceptions list, because this file ships where they don't
+ENGINE_LIST_PARENTS = ('Restricted', 'Platforms')
 DATA_FILE = os.path.join(HERE, 'PythonVersions.txt')
 PLATFORMS = ['Win64', 'WinArm64', 'Mac', 'Linux']
 
@@ -88,7 +93,6 @@ CONSUMERS = [
 	'Source/Programs/WebTestsServerPy/createenv.sh',
 	'Source/ThirdParty/OpenSubdiv/BuildForWindows.bat',
 	'Extras/UnrealRemoteConsole/ue_remote_console.bat',
-	'Platforms/Wasm/Source/Programs/AutomationTool/WasmPlatform.Automation.cs',
 	'Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard.bat',
 	'Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard.sh',
 	'Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/unreal/plugin_unreal.py',
@@ -97,19 +101,11 @@ CONSUMERS = [
 	'Plugins/Experimental/Toolsets/ShellToolset/Source/ShellToolset/Private/Tests/ShellToolsetTests.cpp',
 	'Plugins/Experimental/Animation/Kimodo/Scripts/RunAutomationTests.bat',
 	'Plugins/Experimental/Animation/AnimGenOffline/Scripts/RunAutomationTests.bat',
-	'Restricted/NotForLicensees/Source/Programs/AutomationTool/BuildScripts/RunEnterprisePythonTests.Automation.cs',
-	'Restricted/NotForLicensees/Source/Programs/AutomationTool/BuildScripts/RunPythonScript.Automation.cs',
 	'Source/Programs/EpicClang/Scripts/cmd/build/build.go',
-	'Restricted/NotForLicensees/Plugins/VirtualProduction/AIEditPreview/Scripts/bootstrap.py',
-	'Restricted/NotForLicensees/Plugins/VirtualProduction/AIEditPreview/Source/AIEditPreview/Private/AIEditPreviewModule.cpp',
-	# FN main only
 	'Extras/UnrealRemoteConsole/ue_remote_console.sh',
 	'Plugins/Experimental/NNE/NNERuntimeLiteRT/Source/ExternalBuild/Scripts/Windows/GenerateQualcommSocTable.bat',
 	'Plugins/Experimental/NNE/NNERuntimeLiteRT/Source/ExternalBuild/Scripts/Windows/VendorCcSdk.bat',
 	'Plugins/Experimental/NNE/NNERuntimeLiteRT/Source/ExternalBuild/Scripts/Windows/VerifyArtifacts.bat',
-	'Restricted/NotForLicensees/Plugins/Dstm/Build/Scripts/Automation/RunDstmLyraSoak.Automation.cs',
-	'Restricted/NotForLicensees/Source/Programs/AutomationTool/CodeCoverage/RunCodeCoverageMerge.Automation.cs',
-	'Restricted/NotForLicensees/Plugins/Redwood/MonacoEditor/Source/MonacoEditorLanguageSupport/Private/Tests/MonacoEditorLanguageServerTests.cpp',
 ]
 # Static file lists can't call a helper: they may name Python3/<platform> but not a version.
 STATIC_LISTS = [
@@ -118,28 +114,15 @@ STATIC_LISTS = [
 ]
 # Files that can't call a helper and name the engine's Python folder: it must be the one PythonVersions.txt selects.
 STATIC_PATHS = [
-	'Restricted/NotForLicensees/Build/DeployToolBuild.xml',
-	'Restricted/NotForLicensees/Build/OnboardToolBuild.xml',
-	'Restricted/NotForLicensees/Programs/SubmitTool/Config/Mac/MacSubmitTool.ini',
-	'Restricted/NotForLicensees/Programs/SubmitTool/Config/Linux/LinuxSubmitTool.ini',
-	'Restricted/NotForLicensees/Programs/UnrealGameSync/UnrealGameSync.ini',
-	'Restricted/NotForLicensees/Source/Programs/Solaris/VerseLanguageTests/README.md',
 	'Plugins/Experimental/Animation/AnimGenOffline/Scripts/Tests/HOW_TO_RUN_TESTS.md',
 	'Source/Programs/UnrealBuildAccelerator/Source/Visualizer/README.md',
 	'Source/Programs/UnrealAssetStringify/Scripts/UnrealAssetStringifyP4VDiff.py',
-	# FN main only
-	'Restricted/NotForLicensees/Plugins/Experimental/EvalCapture/README.md',
-	'Restricted/NotForLicensees/Plugins/Experimental/EvalCapture/Tools/skills/generate-eval-from-capture/SKILL.md',
-	'Restricted/NotForLicensees/Plugins/Experimental/SceneGraphMapConverter/README.md',
-	'Restricted/NotForLicensees/Plugins/MediaToMotion/MediaToMotionTests/README.md',
-	'Restricted/NotForLicensees/Source/Programs/EpicDeveloperAssistant/Build/Validate-Package.ps1',
 ]
 # The scan's exceptions: recorded data (logs, sample tracebacks, test fixtures), tools that run some other Python, and this file.
 SCAN_ALLOWED = [
 	'Source/ThirdParty/Python3/CheckPythonVersions.py',
 	'Source/Programs/AutomationTool/Gauntlet/SelfTest/TestData/',
 	'Source/Programs/UnrealBuildAccelerator/Source/Test/Private/UbaTestVerbs.cpp',
-	'Restricted/NotForLicensees/Plugins/AnimationLibrary/Content/Python/tests/test_clip_codec.py',  # names a system Python, not the engine's
 	'Source/ThirdParty/libVkLayer_khronos_validation/docker/docker-build-vklayers.sh',
 	'Extras/AgentTools/ue_log_digest.py',
 	'Extras/ushell/',
@@ -358,9 +341,40 @@ def read_project_lists(project, label):
 	return lists
 
 
+def engine_folder_of(rel):
+	"""The Engine/Restricted/<Folder>/ or Engine/Platforms/<Platform>/ part of an Engine-relative path, if any."""
+	parts = rel.split('/')
+	if len(parts) > 2 and parts[0] in ENGINE_LIST_PARENTS:
+		return parts[0] + '/' + parts[1] + '/'
+	return None
+
+
+def read_engine_folder_lists():
+	"""Each Engine/Restricted/<Folder> and Engine/Platforms/<Platform> list, with its paths made relative to Engine/."""
+	merged = {section: [] for section in PROJECT_SECTIONS}
+	for parent in ENGINE_LIST_PARENTS:
+		try:
+			names = sorted(os.listdir(os.path.join(ENGINE, parent)))
+		except OSError:
+			continue
+		for name in names:
+			folder = parent + '/' + name + '/'
+			list_rel = folder + PROJECT_LISTS.replace(os.sep, '/')
+			if not os.path.isfile(os.path.join(ENGINE, list_rel)):
+				continue
+			lists = read_project_lists(os.path.join(ENGINE, parent, name), 'Engine/' + list_rel)
+			for section in PROJECT_SECTIONS:
+				merged[section] += [folder + rel for rel in lists[section]]
+			merged['SCAN_ALLOWED'].append(list_rel)
+	return merged
+
+
 def scan_roots():
-	"""Engine/ with the lists above, then each project with its CheckPythonVersionsExclusions.txt. prefix makes paths readable."""
-	roots = [dict(base=ENGINE, prefix='', consumers=CONSUMERS, static_lists=STATIC_LISTS, static_paths=STATIC_PATHS, allowed=SCAN_ALLOWED)]
+	"""Engine/ with the lists above and its folders' own lists, then each project with its CheckPythonVersionsExclusions.txt.
+	prefix makes paths readable."""
+	folders = read_engine_folder_lists()
+	roots = [dict(base=ENGINE, prefix='', consumers=CONSUMERS + folders['CONSUMERS'], static_lists=STATIC_LISTS,
+		static_paths=STATIC_PATHS + folders['STATIC_PATHS'], allowed=SCAN_ALLOWED + folders['SCAN_ALLOWED'])]
 	for project in find_projects():
 		prefix = os.path.relpath(project, WORKSPACE).replace(os.sep, '/') + '/'
 		lists = read_project_lists(project, prefix + PROJECT_LISTS.replace(os.sep, '/'))
@@ -490,7 +504,9 @@ def scan_tree(root):
 				if not found and not rel.startswith('Source/ThirdParty/'):
 					found = VERSION_LITERAL.search(line)
 				if found:
-					fail('%s%s:%d names "%s": add the file to CONSUMERS (and use the helpers) or STATIC_PATHS, or to SCAN_ALLOWED if it is data%s' % (prefix, rel, number, found.group(0), where))
+					folder = None if prefix else engine_folder_of(rel)
+					hint = ' (in Engine/%s%s, relative to that folder)' % (folder, PROJECT_LISTS.replace(os.sep, '/')) if folder else where
+					fail('%s%s:%d names "%s": add the file to CONSUMERS (and use the helpers) or STATIC_PATHS, or to SCAN_ALLOWED if it is data%s' % (prefix, rel, number, found.group(0), hint))
 	notes.append('scanned %d files in %s' % (scanned, prefix or 'Engine/'))
 
 
