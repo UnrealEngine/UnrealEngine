@@ -11,7 +11,7 @@ public class CharacterEditToolsEditor : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
-			"AsyncFunctionResult", // ScriptRunAssembly returns an async result
+			"AsyncFunctionResult", // ScriptRunPipeline returns an async result
 			"Core",
 			"CoreUObject",
 			"DetailCustomizations",

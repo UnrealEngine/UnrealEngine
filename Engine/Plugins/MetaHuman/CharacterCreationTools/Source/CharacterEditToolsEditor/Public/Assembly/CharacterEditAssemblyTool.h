@@ -35,7 +35,7 @@ struct FCharacterAssemblyResult
 {
 	GENERATED_BODY()
 
-	/** Whether the run assembled the character and wrote its assets. */
+	/** Whether the run assembled the character, and wrote its assets when it unpacked them. */
 	UPROPERTY(BlueprintReadOnly, Category = "CharacterEdit|Assembly")
 	bool bSucceeded = false;
 
@@ -44,8 +44,8 @@ struct FCharacterAssemblyResult
 	TArray<FString> Errors;
 
 	/**
-	 * The content folder the run wrote to, <Destination>/<Name>, with Destination resolved by ResolveUnpackFolderPath.
-	 * Empty when the run was refused before it started.
+	 * The content folder the run wrote to, <UnpackFolderPath>/<Name>, with UnpackFolderPath resolved by
+	 * ResolveUnpackFolderPath. Empty when the run unpacked nothing or was refused before it started.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "CharacterEdit|Assembly")
 	FString Folder;
@@ -150,10 +150,10 @@ public:
 
 		FName ToolName;
 
-		/** The appearances RunAssembly and SetOptions offer. Unbound offers none, and any appearance is accepted. */
+		/** The appearances RunPipeline and SetOptions offer. Unbound offers none, and any appearance is accepted. */
 		FGetAppearanceOptionsDelegate GetAppearanceOptions;
 
-		/** Makes RunAssembly's build input. Unbound runs with an empty build input. */
+		/** Makes RunPipeline's build input when the caller gives none. Unbound runs with an empty build input. */
 		FMakeBuildInputDelegate MakeBuildInput;
 	};
 	UE_API void Initialize(const FInitParams& InitParams);
@@ -219,8 +219,6 @@ public:
 	/** Sets the root content folder assembled assets are written under. Persisted on the character asset. */
 	UE_API void SetUnpackFolderPath(const FString& InUnpackFolderPath);
 
-	DECLARE_DELEGATE_OneParam(FOnRunPipelineComplete, EMetaHumanBuildStatus /* Status */);
-
 	/**
 	 * Resolves a Content Browser virtual folder path (such as UEFN's /<Owner>/<Project>/...) to its
 	 * internal mounted package path. Paths that already name a mounted root or cannot be converted are
@@ -245,10 +243,24 @@ public:
 	 */
 	UE_API bool CanRunPipeline(FText& OutFailureReason) const;
 
+	DECLARE_DELEGATE_OneParam(FOnRunPipelineComplete, const FCharacterAssemblyResult& /*Result*/);
+
 	struct FRunPipelineParams
 	{
-		/** Pipeline-specific build input, typically a struct deriving FMetaHumanBuildInputBase. */
-		FInstancedStruct BuildInput;
+		/**
+		 * Pipeline-specific build input, typically a struct deriving FMetaHumanBuildInputBase, such as one a panel made from
+		 * the UCharacterEditAssemblyBuildInputAPI its host published. Unset asks the host's MakeBuildInput.
+		 */
+		TOptional<FInstancedStruct> BuildInput;
+
+		/** Why the caller could not make BuildInput, as UCharacterEditAssemblyBuildInputAPI gave it. Non-empty refuses the run with it. */
+		FText BuildInputFailureReason;
+
+		/**
+		 * The appearance for this run only, one of the host's appearance keys; the stored appearance option is left as it
+		 * is. NAME_None uses the stored option. Ignored when BuildInput is set: the caller made it for an appearance.
+		 */
+		FName AppearanceKey;
 
 		/**
 		 * Whether to restrict the build to what the character's default Instance has selected.
@@ -291,53 +303,16 @@ public:
 	 * UMetaHumanCollection::Build always builds through the Collection's own Pipeline, so running a different
 	 * one means building a throwaway copy carrying a copy of the selected pipeline. This is what the pipeline's
 	 * Begin/EndCharacterEditorAssemble hooks are specified against, and leaves the authored Collection untouched.
+	 * Records no transaction and does not itself change the character, though the host's MakeBuildInput may change it.
+	 * Assets it unpacks are left unsaved.
 	 *
-	 * Asynchronous in shape even though current pipelines complete inline: OnComplete may fire after this
-	 * returns. No-op (OnComplete fires Failed) if CanRunPipeline is false.
+	 * Refused, without running the pipeline, when CanRunPipeline is false, when IsValidUnpackRoot refuses the unpack
+	 * folder, or when the build input cannot be made with a reason, from the caller or from the host's MakeBuildInput.
+	 *
+	 * Asynchronous in shape even though current pipelines complete inline: OnComplete may fire after this returns, with
+	 * the reasons when the run fails or is refused. A run that Shutdown abandons may not report.
 	 */
 	UE_API void RunPipeline(const FRunPipelineParams& Params, const FOnRunPipelineComplete& OnComplete);
-
-	struct FRunAssemblyParams
-	{
-		/**
-		 * Content folder the assets are written to, as a long package path such as /Game/MetaHumans. They land in
-		 * <Destination>/<Name>. Required: IsValidUnpackRoot must accept it.
-		 */
-		FString Destination;
-
-		/** Name the assets and their folder are named after. Empty uses GetDefaultCharacterName. */
-		FString Name;
-
-		/**
-		 * The appearance for this run only, one of the host's appearance keys; the stored appearance option is left as it
-		 * is. NAME_None uses the stored option. Ignored when BuildInput is set: the caller made it for an appearance.
-		 */
-		FName AppearanceKey;
-
-		/**
-		 * A build input the caller made itself, such as a panel from the UCharacterEditAssemblyBuildInputAPI its host
-		 * published. Unset asks the host's MakeBuildInput.
-		 */
-		TOptional<FInstancedStruct> BuildInput;
-
-		/** Why the caller could not make BuildInput, as UCharacterEditAssemblyBuildInputAPI gave it. Non-empty refuses the run with it. */
-		FText BuildInputFailureReason;
-	};
-
-	DECLARE_DELEGATE_OneParam(FOnRunAssemblyComplete, const FCharacterAssemblyResult& /*Result*/);
-
-	/**
-	 * Assembles the one character the tool edits, as the host's assembly panel does: with the stored options, the
-	 * items its Instance selected, and its assets written, unsaved, to <Destination>/<Name>. Records no transaction and
-	 * does not itself change the character, though the host's MakeBuildInput may change it.
-	 *
-	 * Refused when the build input cannot be made with a reason, from the caller or from the host's MakeBuildInput:
-	 * the pipeline is not run without it.
-	 *
-	 * OnComplete fires when the run ends, possibly after this returns, with the reasons when the run fails or is refused.
-	 * A run that Shutdown abandons may not report.
-	 */
-	UE_API void RunAssembly(const FRunAssemblyParams& Params, const FOnRunAssemblyComplete& OnComplete);
 
 	/** Whether a RunPipeline call is still in flight. Read-only to callers; RunPipeline and FinishRun own it. */
 	UPROPERTY(Transient, NonTransactional)
@@ -347,7 +322,8 @@ public:
 	//
 	// The options are the pipeline class, the appearance and whether to bake materials, which the asset stores and the panel
 	// shows. They are read and set as a property bag; a run takes its destination and name as arguments, and may take an
-	// appearance for that run alone.
+	// appearance for that run alone. A script's run assembles the one character the tool edits, with the items its Instance
+	// selected, and writes its assets out.
 
 	/**
 	 * For scripts: the stored options, typed, as fields pipeline_class (a class from GetPipelineClasses), appearance (a
@@ -375,15 +351,15 @@ public:
 	UE_API TArray<FName> GetAppearanceNames() const;
 
 	/**
-	 * For scripts: RunAssembly on the next tick, into <Destination>/<Name>, with Appearance (a name from GetAppearanceNames)
+	 * For scripts: RunPipeline on the next tick, into <Destination>/<Name>, with Appearance (a name from GetAppearanceNames)
 	 * for this run alone, or the stored appearance option when it is None; await the result. The character is busy until the
 	 * run lands, so other edits to it raise a script error until then. A run is not undoable and saves nothing.
 	 * Raises a script error at once when the tool is detached, the character is busy with another operation, the
 	 * destination is refused by IsValidUnpackRoot, a run from the editor is in flight, CanRunPipeline refuses, for
 	 * example when no pipeline is selected, or Appearance is not one the tool offers.
 	 */
-	UFUNCTION(meta = (PythonCallable, ScriptName = "RunAssembly"), Category = "CharacterEdit|Assembly")
-	UE_API UCharacterAssemblyAsyncResult* ScriptRunAssembly(const FString& Destination, const FString& Name = TEXT(""), FName Appearance = NAME_None);
+	UFUNCTION(meta = (PythonCallable, ScriptName = "RunPipeline"), Category = "CharacterEdit|Assembly")
+	UE_API UCharacterAssemblyAsyncResult* ScriptRunPipeline(const FString& Destination, const FString& Name = TEXT(""), FName Appearance = NAME_None);
 
 	//~Begin UCharacterEditToolBase interface
 	/** Abandons any in-flight run: its Collection copy is host-owned scratch that must not outlive the session. */
@@ -411,26 +387,26 @@ private:
 	/** The host's appearance option for InKey; unset when the host offers none by that key. */
 	TOptional<FAppearanceOption> FindAppearanceOption(FName InKey) const;
 
-	/** The deferred half of ScriptRunAssembly: runs and completes InResult. */
-	void RunPendingScriptAssembly(const FRunAssemblyParams& InParams, TNotNull<UCharacterAssemblyAsyncResult*> InResult);
+	/** The deferred half of ScriptRunPipeline: runs and completes InResult. */
+	void RunPendingScriptPipeline(const FRunPipelineParams& InParams, TNotNull<UCharacterAssemblyAsyncResult*> InResult);
 
 	/** Fails a script run that has not landed and releases the character. */
-	void CancelPendingScriptAssembly();
+	void CancelPendingScriptPipeline();
 
 	FGetAppearanceOptionsDelegate GetAppearanceOptions;
 
 	FMakeBuildInputDelegate MakeBuildInput;
 
-	/** Holds the character from ScriptRunAssembly until its run lands. */
+	/** Holds the character from ScriptRunPipeline until its run lands. */
 	FCharacterEditOperation PendingScriptRunOperation;
 
-	/** The result ScriptRunAssembly handed out, until its run lands. */
+	/** The result ScriptRunPipeline handed out, until its run lands. */
 	TWeakObjectPtr<UCharacterAssemblyAsyncResult> PendingScriptRunResult;
 
-	/** Records the packages a RunAssembly run writes, for its result. */
+	/** Records the packages a run that unpacks writes, for its result. */
 	class FWriteTracker;
 
-	/** The in-flight RunAssembly run's tracker, kept so that Shutdown can stop it. Null when none is in flight. */
+	/** The in-flight run's tracker, kept so that Shutdown can stop it. Null when no run that unpacks is in flight. */
 	TSharedPtr<FWriteTracker> RunningWriteTracker;
 
 	/** Outer for configured pipeline instances; see FInitParams::StateOwner. */

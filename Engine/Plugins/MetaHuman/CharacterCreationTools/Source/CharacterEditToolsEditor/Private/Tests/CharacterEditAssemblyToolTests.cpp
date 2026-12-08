@@ -20,7 +20,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterEditAssemblyToolRunWithoutCollectionT
 bool FCharacterEditAssemblyToolRunWithoutCollectionTest::RunTest(const FString& Parameters)
 {
 	AddExpectedMessage(TEXT("could not derive a pipeline base class"), EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessage(TEXT("RunAssembly: "), EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessage(TEXT("RunPipeline: "), EAutomationExpectedMessageFlags::Contains, 1);
 
 	const TStrongObjectPtr<UCharacterEditAssemblyTool> Tool(NewObject<UCharacterEditAssemblyTool>());
 	UCharacterEditAssemblyTool::FInitParams InitParams;
@@ -36,15 +36,15 @@ bool FCharacterEditAssemblyToolRunWithoutCollectionTest::RunTest(const FString& 
 	}
 
 	TOptional<FCharacterAssemblyResult> Result;
-	UCharacterEditAssemblyTool::FRunAssemblyParams Params;
-	Params.Destination = TEXT("/Game/CharacterEditAssemblyToolTests");
-	Tool->RunAssembly(Params, UCharacterEditAssemblyTool::FOnRunAssemblyComplete::CreateLambda(
+	UCharacterEditAssemblyTool::FRunPipelineParams Params;
+	Params.UnpackFolderPath = TEXT("/Game/CharacterEditAssemblyToolTests");
+	Tool->RunPipeline(Params, UCharacterEditAssemblyTool::FOnRunPipelineComplete::CreateLambda(
 		[&Result](const FCharacterAssemblyResult& InResult)
 		{
 			Result = InResult;
 		}));
 
-	if (!TestTrue(TEXT("RunAssembly completes"), Result.IsSet()))
+	if (!TestTrue(TEXT("RunPipeline completes"), Result.IsSet()))
 	{
 		return true;
 	}

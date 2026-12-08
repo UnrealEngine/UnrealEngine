@@ -326,12 +326,17 @@ void UCharacterEditAssemblyInteractiveTool::RunAssembly()
 		return;
 	}
 
-	// The host tool's RunAssembly composes the run as scripts get it; only the destination and name are the user's.
-	UCharacterEditAssemblyTool::FRunAssemblyParams RunParams;
-	RunParams.Destination = Properties->UnpackFolderPath.Path;
+	// bUnpackAssets and UnpackPathMode are not user choices: this shell always writes the character out, to the only mode
+	// the scratch Collection can resolve (see IsValidUnpackRoot). bPinCharacterSelections likewise: this shell assembles the
+	// one open character, so only the items its Instance selected. Scripts run it the same way.
+	UCharacterEditAssemblyTool::FRunPipelineParams RunParams;
+	RunParams.bPinCharacterSelections = true;
+	RunParams.bUnpackAssets = true;
+	RunParams.UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
+	RunParams.UnpackFolderPath = Properties->UnpackFolderPath.Path;
 
 	// Left empty when the user cleared the field; the host resolves that back to the character's own name.
-	RunParams.Name = Properties->CharacterName.IsNone() ? FString() : Properties->CharacterName.ToString();
+	RunParams.CharacterNameOverride = Properties->CharacterName.IsNone() ? FString() : Properties->CharacterName.ToString();
 
 	// The build input comes from the API the host published for this panel, when it published one; otherwise the host
 	// tool asks its own source, if it has one.
@@ -352,7 +357,7 @@ void UCharacterEditAssemblyInteractiveTool::RunAssembly()
 			*ToolName.ToString());
 	}
 
-	const FString DisplayedCharacterName = RunParams.Name.IsEmpty() ? HostTool->GetDefaultCharacterName() : RunParams.Name;
+	const FString DisplayedCharacterName = RunParams.CharacterNameOverride.IsEmpty() ? HostTool->GetDefaultCharacterName() : RunParams.CharacterNameOverride;
 	const FText CharacterNameText = FText::FromString(DisplayedCharacterName);
 
 	// Shared, and torn down by an explicit Destroy, not by this handle dying: a delegate copies its functor,
@@ -367,7 +372,7 @@ void UCharacterEditAssemblyInteractiveTool::RunAssembly()
 	SlowTask->MakeDialogDelayed(1.f);
 	SlowTask->EnterProgressFrame(1.f);
 
-	HostTool->RunAssembly(RunParams, UCharacterEditAssemblyTool::FOnRunAssemblyComplete::CreateLambda(
+	HostTool->RunPipeline(RunParams, UCharacterEditAssemblyTool::FOnRunPipelineComplete::CreateLambda(
 		[SlowTask, CharacterNameText](const FCharacterAssemblyResult& Result)
 		{
 			// Closes the dialog before the notification, so the toast doesn't surface behind it.

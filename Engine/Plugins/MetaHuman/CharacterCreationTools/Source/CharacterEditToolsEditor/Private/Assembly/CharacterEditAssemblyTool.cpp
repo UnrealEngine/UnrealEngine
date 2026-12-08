@@ -531,10 +531,19 @@ bool UCharacterEditAssemblyTool::IsValidUnpackRoot(EMetaHumanCharacterUnpackPath
 
 void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, const FOnRunPipelineComplete& OnComplete)
 {
+	// A refused run reports the reason, and the pipeline is not run.
+	const auto Refuse = [&OnComplete](const FText& InReason)
+	{
+		UE_LOGF(LogCharacterEditTools, Warning, "RunPipeline: %ls", *InReason.ToString());
+		FCharacterAssemblyResult RefusedResult;
+		RefusedResult.Errors.Add(InReason.ToString());
+		OnComplete.ExecuteIfBound(RefusedResult);
+	};
+
 	FText FailureReason;
 	if (!CanRunPipeline(FailureReason))
 	{
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		Refuse(FailureReason);
 		return;
 	}
 
@@ -543,12 +552,70 @@ void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, c
 	// Only meaningful when the assets are being written out; a preview run never resolves an unpack folder.
 	if (Params.bUnpackAssets && !IsValidUnpackRoot(Params.UnpackPathMode, ResolvedUnpackFolderPath, FailureReason))
 	{
-		UE_LOGF(LogCharacterEditTools, Error, "RunPipeline: %ls", *FailureReason.ToString());
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		Refuse(FailureReason);
+		return;
+	}
+
+	FInstancedStruct BuildInput;
+	FText BuildInputFailureReason = Params.BuildInputFailureReason;
+	if (Params.BuildInput.IsSet())
+	{
+		BuildInput = Params.BuildInput.GetValue();
+	}
+	else if (MakeBuildInput.IsBound())
+	{
+		const FName AppearanceKey = Params.AppearanceKey.IsNone() ? AssemblyState.AppearanceName : Params.AppearanceKey;
+		const TOptional<FAppearanceOption> Appearance = FindAppearanceOption(AppearanceKey);
+		const FBuildInputRequest Request
+		{
+			.AppearanceKey = AppearanceKey,
+			.bBakeMaterials = AssemblyState.bBakeMaterials && Appearance.IsSet() && Appearance->bSupportsBaking,
+		};
+		BuildInput = MakeBuildInput.Execute(Request, BuildInputFailureReason);
+	}
+
+	// Refused rather than run without it: the pipeline would only fail for want of it, with a less useful error. A build
+	// input that is unset without a reason still runs, for a pipeline that needs none.
+	if (!BuildInputFailureReason.IsEmpty())
+	{
+		Refuse(BuildInputFailureReason);
 		return;
 	}
 
 	const FString EffectiveCharacterName = Params.CharacterNameOverride.IsEmpty() ? GetDefaultCharacterName() : Params.CharacterNameOverride;
+	const FString Folder = Params.bUnpackAssets ? ResolvedUnpackFolderPath / EffectiveCharacterName : FString();
+
+	// Records what the run writes from here on, the Blueprint included; the completion below or Shutdown stops it.
+	const TSharedPtr<FWriteTracker> WriteTracker = Params.bUnpackAssets ? MakeShared<FWriteTracker>(Folder) : TSharedPtr<FWriteTracker>();
+	RunningWriteTracker = WriteTracker;
+
+	// Every outcome from here on reports through this, as the run's result.
+	const TDelegate<void(EMetaHumanBuildStatus)> CompleteRun = TDelegate<void(EMetaHumanBuildStatus)>::CreateLambda(
+		[WeakThis = TWeakObjectPtr<ThisClass>(this), WriteTracker, Folder, EffectiveCharacterName, OnComplete](const EMetaHumanBuildStatus Status)
+		{
+			if (WriteTracker)
+			{
+				WriteTracker->Stop();
+			}
+			ThisClass* This = WeakThis.Get();
+			if (This && This->RunningWriteTracker == WriteTracker)
+			{
+				This->RunningWriteTracker.Reset();
+			}
+
+			FCharacterAssemblyResult Result;
+			Result.bSucceeded = Status == EMetaHumanBuildStatus::Succeeded;
+			Result.Folder = Folder;
+			if (!Result.bSucceeded)
+			{
+				Result.Errors.Add(LOCTEXT("RunAssemblyFailed_Pipeline", "The pipeline could not assemble the character. See the Output Log for details.").ToString());
+			}
+			else if (WriteTracker)
+			{
+				UE::CharacterEditPipelineTools::Private::FindAssembledAssets(WriteTracker->GetPackageNames(), EffectiveCharacterName, Result);
+			}
+			OnComplete.ExecuteIfBound(Result);
+		});
 
 	// Scratch copy: built and assembled in place of the character's own Collection, so neither the authored
 	// Collection nor the pipeline instance the user is configuring is touched by the run. Outered to the
@@ -556,7 +623,7 @@ void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, c
 	UMetaHumanCollection* RunCollection = DuplicateObject(Collection, GetTransientPackage());
 	if (!IsValid(RunCollection))
 	{
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		CompleteRun.Execute(EMetaHumanBuildStatus::Failed);
 		return;
 	}
 
@@ -564,9 +631,9 @@ void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, c
 	bIsRunningPipeline = true;
 	RunningCollection = RunCollection;
 
-	// Rooted here for the same reason, and on the caller's behalf: Params is a plain struct on their stack, so
-	// until this copy exists the UObjects inside their build input are invisible to the collector too.
-	RunningBuildInput = Params.BuildInput;
+	// Rooted here for the same reason: the build input is a plain struct on the stack, the caller's or this one's, so
+	// until this copy exists the UObjects inside it are invisible to the collector too.
+	RunningBuildInput = BuildInput;
 
 	// Set unconditionally, even for a preview run, so the copy never inherits a stale destination from a
 	// previous run or from the character's own Collection. IsValidUnpackRoot above has already confirmed
@@ -589,7 +656,7 @@ void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, c
 		{
 			FinishRun();
 		}
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		CompleteRun.Execute(EMetaHumanBuildStatus::Failed);
 		return;
 	}
 
@@ -633,7 +700,7 @@ void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, c
 	// reference to the newly written asset until the completion below hands it back to the pipeline.
 	const UMetaHumanCollection::FOnBuildComplete OnBuildComplete =
 		UMetaHumanCollection::FOnBuildComplete::CreateLambda(
-			[WeakThis, WeakRunCollection, bUnpackAssets, GeneratedBlueprint, OnComplete](EMetaHumanBuildStatus BuildStatus)
+			[WeakThis, WeakRunCollection, bUnpackAssets, GeneratedBlueprint, CompleteRun](EMetaHumanBuildStatus BuildStatus)
 			{
 				UMetaHumanCollection* CompletedCollection = WeakRunCollection.Get();
 				UCharacterEditAssemblyTool* Tool = WeakThis.Get();
@@ -708,7 +775,7 @@ void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, c
 					Tool->FinishRun();
 				}
 
-				OnComplete.ExecuteIfBound(BuildStatus);
+				CompleteRun.Execute(BuildStatus);
 			});
 
 	// Build is synchronous, but clears instance assembly output AFTER invoking its callback.
@@ -758,7 +825,7 @@ void UCharacterEditAssemblyTool::FinishRun()
 
 void UCharacterEditAssemblyTool::Shutdown()
 {
-	CancelPendingScriptAssembly();
+	CancelPendingScriptPipeline();
 
 	// Abandon the run and release the scratch Collection. Pending weak callbacks may no longer run.
 	bIsRunningPipeline = false;
@@ -788,88 +855,6 @@ TOptional<UCharacterEditAssemblyTool::FAppearanceOption> UCharacterEditAssemblyT
 	const TArray<FAppearanceOption> Options = GetAppearanceOptions.Execute();
 	const FAppearanceOption* Option = Algo::FindBy(Options, InKey, &FAppearanceOption::Key);
 	return Option ? TOptional<FAppearanceOption>(*Option) : TOptional<FAppearanceOption>();
-}
-
-void UCharacterEditAssemblyTool::RunAssembly(const FRunAssemblyParams& Params, const FOnRunAssemblyComplete& OnComplete)
-{
-	FText FailureReason;
-	const bool bCanRun = CanRunPipeline(FailureReason)
-		&& IsValidUnpackRoot(EMetaHumanCharacterUnpackPathMode::Absolute, Params.Destination, FailureReason);
-	if (!bCanRun)
-	{
-		UE_LOGF(LogCharacterEditTools, Warning, "RunAssembly: %ls", *FailureReason.ToString());
-		FCharacterAssemblyResult RefusedResult;
-		RefusedResult.Errors.Add(FailureReason.ToString());
-		OnComplete.ExecuteIfBound(RefusedResult);
-		return;
-	}
-
-	const FString EffectiveCharacterName = Params.Name.IsEmpty() ? GetDefaultCharacterName() : Params.Name;
-
-	// The edited character's own selections, written out to the only mode the scratch Collection can resolve (see
-	// IsValidUnpackRoot).
-	FRunPipelineParams RunParams;
-	RunParams.bPinCharacterSelections = true;
-	RunParams.bUnpackAssets = true;
-	RunParams.UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
-	RunParams.UnpackFolderPath = Params.Destination;
-	RunParams.CharacterNameOverride = EffectiveCharacterName;
-
-	FText BuildInputFailureReason = Params.BuildInputFailureReason;
-	if (Params.BuildInput.IsSet())
-	{
-		RunParams.BuildInput = Params.BuildInput.GetValue();
-	}
-	else if (MakeBuildInput.IsBound())
-	{
-		const FName AppearanceKey = Params.AppearanceKey.IsNone() ? AssemblyState.AppearanceName : Params.AppearanceKey;
-		const TOptional<FAppearanceOption> Appearance = FindAppearanceOption(AppearanceKey);
-		const FBuildInputRequest Request
-		{
-			.AppearanceKey = AppearanceKey,
-			.bBakeMaterials = AssemblyState.bBakeMaterials && Appearance.IsSet() && Appearance->bSupportsBaking,
-		};
-		RunParams.BuildInput = MakeBuildInput.Execute(Request, BuildInputFailureReason);
-	}
-
-	// Refused rather than run without it: the pipeline would only fail for want of it, with a less useful error. A build
-	// input that is unset without a reason still runs, for a pipeline that needs none.
-	if (!BuildInputFailureReason.IsEmpty())
-	{
-		UE_LOGF(LogCharacterEditTools, Warning, "RunAssembly: %ls", *BuildInputFailureReason.ToString());
-		FCharacterAssemblyResult RefusedResult;
-		RefusedResult.Errors.Add(BuildInputFailureReason.ToString());
-		OnComplete.ExecuteIfBound(RefusedResult);
-		return;
-	}
-
-	// Set before RunPipeline, which may complete before it returns; the completion or Shutdown stops it.
-	const FString Folder = ResolveUnpackFolderPath(Params.Destination) / EffectiveCharacterName;
-	const TSharedRef<FWriteTracker> WriteTracker = MakeShared<FWriteTracker>(Folder);
-	RunningWriteTracker = WriteTracker;
-	RunPipeline(RunParams, FOnRunPipelineComplete::CreateLambda(
-		[WeakThis = TWeakObjectPtr<ThisClass>(this), WriteTracker, Folder, EffectiveCharacterName, OnComplete](EMetaHumanBuildStatus Status)
-		{
-			WriteTracker->Stop();
-			ThisClass* This = WeakThis.Get();
-			if (This && This->RunningWriteTracker == WriteTracker)
-			{
-				This->RunningWriteTracker.Reset();
-			}
-
-			FCharacterAssemblyResult Result;
-			Result.bSucceeded = Status == EMetaHumanBuildStatus::Succeeded;
-			Result.Folder = Folder;
-			if (Result.bSucceeded)
-			{
-				UE::CharacterEditPipelineTools::Private::FindAssembledAssets(WriteTracker->GetPackageNames(), EffectiveCharacterName, Result);
-			}
-			else
-			{
-				Result.Errors.Add(LOCTEXT("RunAssemblyFailed_Pipeline", "The pipeline could not assemble the character. See the Output Log for details.").ToString());
-			}
-			OnComplete.ExecuteIfBound(Result);
-		}));
 }
 
 FInstancedPropertyBag UCharacterEditAssemblyTool::GetOptions() const
@@ -1017,10 +1002,10 @@ TArray<FName> UCharacterEditAssemblyTool::GetAppearanceNames() const
 	return AppearanceNames;
 }
 
-UCharacterAssemblyAsyncResult* UCharacterEditAssemblyTool::ScriptRunAssembly(const FString& Destination, const FString& Name, const FName Appearance)
+UCharacterAssemblyAsyncResult* UCharacterEditAssemblyTool::ScriptRunPipeline(const FString& Destination, const FString& Name, const FName Appearance)
 {
 	// Held until the run lands, so other script edits on the character wait for it rather than interleaving.
-	FCharacterEditOperation Operation = BeginScriptOperation(TEXT("RunAssembly"));
+	FCharacterEditOperation Operation = BeginScriptOperation(TEXT("RunPipeline"));
 	if (!Operation.IsAcquired())
 	{
 		return nullptr;
@@ -1029,13 +1014,13 @@ UCharacterAssemblyAsyncResult* UCharacterEditAssemblyTool::ScriptRunAssembly(con
 	FText DestinationFailureReason;
 	if (!IsValidUnpackRoot(EMetaHumanCharacterUnpackPathMode::Absolute, Destination, DestinationFailureReason))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RunAssembly: %s"), *DestinationFailureReason.ToString()));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RunPipeline: %s"), *DestinationFailureReason.ToString()));
 		return nullptr;
 	}
 
 	if (bIsRunningPipeline)
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RunAssembly: '%s' is being assembled from its editor; try again when that run ends."),
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RunPipeline: '%s' is being assembled from its editor; try again when that run ends."),
 			*GetDefaultCharacterName()));
 		return nullptr;
 	}
@@ -1046,7 +1031,7 @@ UCharacterAssemblyAsyncResult* UCharacterEditAssemblyTool::ScriptRunAssembly(con
 	FText PipelineFailureReason;
 	if (!CanRunPipeline(PipelineFailureReason))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RunAssembly: %s"), *PipelineFailureReason.ToString()));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RunPipeline: %s"), *PipelineFailureReason.ToString()));
 		return nullptr;
 	}
 
@@ -1057,7 +1042,7 @@ UCharacterAssemblyAsyncResult* UCharacterEditAssemblyTool::ScriptRunAssembly(con
 		Algo::Transform(GetAppearanceOptions.Execute(), AppearanceNames, &FAppearanceOption::Key);
 		if (!AppearanceNames.IsEmpty() && !AppearanceNames.Contains(Appearance))
 		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RunAssembly: no appearance named '%s'; valid appearances: %s."),
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RunPipeline: no appearance named '%s'; valid appearances: %s."),
 				*Appearance.ToString(), *UE::CharacterEditPipelineTools::Private::JoinNames(AppearanceNames)));
 			return nullptr;
 		}
@@ -1065,11 +1050,16 @@ UCharacterAssemblyAsyncResult* UCharacterEditAssemblyTool::ScriptRunAssembly(con
 
 	PendingScriptRunOperation = MoveTemp(Operation);
 
-	const FRunAssemblyParams Params
+	// The edited character's own selections, written out to the only mode the scratch Collection can resolve (see
+	// IsValidUnpackRoot), as the assembly panel runs it. An empty name is resolved when the run starts, after any rename.
+	const FRunPipelineParams Params
 	{
-		.Destination = Destination,
-		.Name = Name,
 		.AppearanceKey = Appearance,
+		.bPinCharacterSelections = true,
+		.bUnpackAssets = true,
+		.UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute,
+		.UnpackFolderPath = Destination,
+		.CharacterNameOverride = Name,
 	};
 	UCharacterAssemblyAsyncResult* Result = UE::AsyncFunctionResult::RunOnNextTick<UCharacterAssemblyAsyncResult>(
 		[WeakThis = TWeakObjectPtr<ThisClass>(this), Params](const TStrongObjectPtr<UCharacterAssemblyAsyncResult>& InResult)
@@ -1080,27 +1070,27 @@ UCharacterAssemblyAsyncResult* UCharacterEditAssemblyTool::ScriptRunAssembly(con
 			{
 				if (!InResult->bIsComplete)
 				{
-					InResult->SetError(FString::Printf(TEXT("RunAssembly: %s"), *UE::AsyncFunctionResult::CancelError));
+					InResult->SetError(FString::Printf(TEXT("RunPipeline: %s"), *UE::AsyncFunctionResult::CancelError));
 				}
 				return;
 			}
-			This->RunPendingScriptAssembly(Params, InResult.Get());
+			This->RunPendingScriptPipeline(Params, InResult.Get());
 		});
 	PendingScriptRunResult = Result;
 	return Result;
 }
 
-void UCharacterEditAssemblyTool::RunPendingScriptAssembly(const FRunAssemblyParams& InParams, TNotNull<UCharacterAssemblyAsyncResult*> InResult)
+void UCharacterEditAssemblyTool::RunPendingScriptPipeline(const FRunPipelineParams& InParams, TNotNull<UCharacterAssemblyAsyncResult*> InResult)
 {
 	if (!GetEditedAsset())
 	{
 		PendingScriptRunOperation.Release();
 		PendingScriptRunResult.Reset();
-		InResult->SetError(TEXT("RunAssembly: the tool stopped editing the character before the run started; get the tools again and run it again."));
+		InResult->SetError(TEXT("RunPipeline: the tool stopped editing the character before the run started; get the tools again and run it again."));
 		return;
 	}
 
-	RunAssembly(InParams, FOnRunAssemblyComplete::CreateLambda(
+	RunPipeline(InParams, FOnRunPipelineComplete::CreateLambda(
 		[WeakThis = TWeakObjectPtr<ThisClass>(this), StrongResult = TStrongObjectPtr<UCharacterAssemblyAsyncResult>(InResult)](const FCharacterAssemblyResult& RunResult)
 		{
 			// Freed before completing, so a script continuing from the result can edit the character at once.
@@ -1118,11 +1108,11 @@ void UCharacterEditAssemblyTool::RunPendingScriptAssembly(const FRunAssemblyPara
 		}));
 }
 
-void UCharacterEditAssemblyTool::CancelPendingScriptAssembly()
+void UCharacterEditAssemblyTool::CancelPendingScriptPipeline()
 {
 	if (UCharacterAssemblyAsyncResult* Result = PendingScriptRunResult.Get())
 	{
-		Result->SetError(FString::Printf(TEXT("RunAssembly: %s"), *UE::AsyncFunctionResult::CancelError));
+		Result->SetError(FString::Printf(TEXT("RunPipeline: %s"), *UE::AsyncFunctionResult::CancelError));
 	}
 	PendingScriptRunResult.Reset();
 	PendingScriptRunOperation.Release();
