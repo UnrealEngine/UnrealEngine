@@ -4,6 +4,7 @@
 #include "LoreSourceControlConflictResolutionController.h"
 #include "LoreSourceControlBranchHistoryController.h"
 #include "LoreSourceControlBranchExplorerController.h"
+#include "LoreSourceControlCached.h"
 #include "LoreSourceControlCVars.h"
 #include "LoreSourceControlOperations.h"
 #include "LoreSourceControlUtils.h"
@@ -12,6 +13,7 @@
 #include "ILoreSourceControlSlateModule.h"
 #include "ISourceControlModule.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
+#include "Algo/AnyOf.h"
 #include "Interfaces/IPluginManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/LayoutExtender.h"
@@ -213,7 +215,7 @@ void FLoreSourceControlModule::StartupModule()
 			FIsEnabled::CreateLambda(
 				[BranchHistoryController]()
 				{
-					return BranchHistoryController->IsCheckInChangesAllowed() && !BranchHistoryController->IsRewound();
+					return BranchHistoryController->IsCheckInChangesAllowed() && !Algo::AnyOf(LoreSourceControlUtils::GetSourceControlRepositories(), &LoreSourceControlCached::GetLocalRewound);
 				}
 			)
 		);
