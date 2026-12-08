@@ -169,7 +169,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Sparse::DataPersistence",
 	// Move entities to different archetype
 	EntityManager->BatchChangeFragmentCompositionForEntities(
 		{FMassArchetypeEntityCollection(IntsArchetype, Entities, FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates)},
-		FMassFragmentBitSet(*FTestFragment_Float::StaticStruct()),
+		FMassFragmentBitSet(FTestFragment_Float::StaticStruct()),
 		{}
 	);
 
