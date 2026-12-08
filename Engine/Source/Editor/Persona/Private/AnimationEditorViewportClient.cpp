@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimationEditorViewportClient.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "Modules/ModuleManager.h"
 #include "EngineGlobals.h"
@@ -241,11 +244,11 @@ FAnimationViewportClient::FAnimationViewportClient(const TSharedRef<IPersonaPrev
 	WidgetMode = UE::Widget::WM_Rotate;
 	ModeTools->SetWidgetMode(WidgetMode);
 
-	EngineShowFlags.Game = 0;
-	EngineShowFlags.ScreenSpaceReflections = 1;
-	EngineShowFlags.AmbientOcclusion = 1;
-	EngineShowFlags.SetSnap(0);
-	EngineShowFlags.Grid = ConfigOption->bShowGrid;
+	EngineShowFlags.AsMutable<FEditorShowFlags>().Game = 0;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().ScreenSpaceReflections = 1;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().AmbientOcclusion = 1;
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(0);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().Grid = ConfigOption->bShowGrid;
 
 	SetRealtime(true);
 	if(GEditor->PlayWorld)
@@ -263,7 +266,7 @@ FAnimationViewportClient::FAnimationViewportClient(const TSharedRef<IPersonaPrev
 
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(true);
 
-	EngineShowFlags.SetSelectionOutline(true);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(true);
 
 	bDrawUVs = false;
 	UVChannelToDraw = 0;
@@ -3086,11 +3089,11 @@ void FAnimationViewportClient::HandleToggleShowFlag(FEngineShowFlags::EShowFlag 
 
 	GetPreviewScene()->ForEachPreviewMesh([this](UDebugSkelMeshComponent* InMesh)
 	{
-		InMesh->bDisplayVertexColors = EngineShowFlags.VertexColors;
+		InMesh->bDisplayVertexColors = EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors;
 		InMesh->MarkRenderStateDirty();
 	});
 
-	ConfigOption->SetShowGrid(EngineShowFlags.Grid);
+	ConfigOption->SetShowGrid(EngineShowFlags.As<FEditorShowFlags>().Grid);
 }
 
 void FAnimationViewportClient::OnCameraControllerChanged()

@@ -10,7 +10,7 @@
 #include "ShaderPrint.h"
 
 IMPLEMENT_SCENE_EXTENSION(FPhysicsFieldSceneExtension);
-UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FPhysicsFieldShowFlags, PhysicsField, SFG_Visualize, PHYSICS_FIELD_SHOW_FLAGS)
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FPhysicsFieldShowFlags, PhysicsField, SFG_Visualize)
 
 static void GetDefaultPhysicsFieldSceneParameters(FPhysicsFieldSceneParameters& OutParameters, FRDGBuilder& GraphBuilder)
 {

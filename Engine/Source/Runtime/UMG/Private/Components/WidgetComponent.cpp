@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/WidgetComponent.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "Engine/GameInstance.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -372,7 +374,7 @@ public:
 	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override
 	{
 #if WITH_EDITOR
-		const bool bWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.Wireframe;
+		const bool bWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 
 		auto WireframeMaterialInstance = new FColoredMaterialRenderProxy(
 			GEngine->WireframeMaterial ? GEngine->WireframeMaterial->GetRenderProxy() : nullptr,
@@ -564,7 +566,7 @@ public:
 	{
 		if ( InBodySetup )
 		{
-			bool bDrawCollision = EngineShowFlags.Collision && IsCollisionEnabled();
+			bool bDrawCollision = EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled();
 
 			if ( bDrawCollision && AllowDebugViewmodes() )
 			{
@@ -615,7 +617,7 @@ public:
 
 		MaterialRelevance.SetPrimitiveViewRelevance(Result);
 
-		Result.bDrawRelevance = IsShown(View) && bVisible && View->Family->EngineShowFlags.WidgetComponents;
+		Result.bDrawRelevance = IsShown(View) && bVisible && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().WidgetComponents;
 		Result.bDynamicRelevance = true;
 		Result.bRenderCustomDepth = ShouldRenderCustomDepth();
 		Result.bRenderInMainPass = ShouldRenderInMainPass();
@@ -983,7 +985,7 @@ FPrimitiveSceneProxy* UWidgetComponent::CreateSceneProxy()
 			if (!View->bIsGameView)
 			{
 				// Should we draw this because collision drawing is enabled, and we have collision
-				const bool bShowForCollision = View->Family->EngineShowFlags.Collision && IsCollisionEnabled();
+				const bool bShowForCollision = View->Family->EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled();
 				Result.bDrawRelevance = IsShown(View) || bShowForCollision;
 				Result.bDynamicRelevance = true;
 				Result.bShadowRelevance = IsShadowCast(View);

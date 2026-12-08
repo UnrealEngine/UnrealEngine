@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovieSceneCapture.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "AssetRegistry/AssetData.h"
 #include "Dom/JsonValue.h"
 #include "Dom/JsonObject.h"
@@ -307,7 +308,7 @@ void UMovieSceneCapture::Initialize(TSharedPtr<FSceneViewport> InSceneViewport, 
 			Settings.bUsePathTracer = bOverridePathTracer;
 			if (bOverridePathTracer)
 			{
-				InSceneViewport->GetClient()->GetEngineShowFlags()->SetPathTracing(true);
+				InSceneViewport->GetClient()->GetEngineShowFlags()->AsMutable<FLightingShowFlags>().SetPathTracing(true);
 			}
 		}
 

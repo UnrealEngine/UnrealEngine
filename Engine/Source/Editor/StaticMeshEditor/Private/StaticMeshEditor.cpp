@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StaticMeshEditor.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "StaticMeshEditorEdMode.h"
 #include "AdvancedPreviewScene.h"
@@ -3368,9 +3370,9 @@ void FStaticMeshEditor::ToggleShowVertexColors()
 		{
  			FStaticMeshEditorViewportClient& EditorViewportClient = StaticMeshEditorViewport->GetViewportClient();
 
-			EditorViewportClient.EngineShowFlags.SetVertexColors(bDrawVertexColors);
-			EditorViewportClient.EngineShowFlags.SetLighting(!bDrawVertexColors);
-			EditorViewportClient.EngineShowFlags.SetIndirectLightingCache(!bDrawVertexColors);
+			EditorViewportClient.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetVertexColors(bDrawVertexColors);
+			EditorViewportClient.EngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(!bDrawVertexColors);
+			EditorViewportClient.EngineShowFlags.AsMutable<FLightingShowFlags>().SetIndirectLightingCache(!bDrawVertexColors);
 			EditorViewportClient.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(!bDrawVertexColors);
 			EditorViewportClient.SetFloorAndEnvironmentVisibility(!bDrawVertexColors);
 			GetStaticMeshComponent()->bDisplayVertexColors = bDrawVertexColors;

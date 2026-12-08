@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RayTracing/RayTracingMaterialHitShaders.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "RenderUtils.h"
 
 #if RHI_RAYTRACING
@@ -692,7 +693,7 @@ void RayTracing::CreateMaterialPipeline(
 
 	FRHICommandList& RHICmdList = GraphBuilder.RHICmdList;
 
-	const bool bIsPathTracing = SceneRenderer.ViewFamily.EngineShowFlags.PathTracing;
+	const bool bIsPathTracing = SceneRenderer.ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing;
 	const bool bSupportMeshDecals = bIsPathTracing;
 
 	ERayTracingPayloadType PayloadType = bIsPathTracing
@@ -869,7 +870,7 @@ void RayTracing::SetupMaterialHitGroupBindings(
 {
 	FRayTracingPipelineState* PipelineState = View.MaterialRayTracingData.PipelineState;
 
-	const bool bIsPathTracing = SceneRenderer.ViewFamily.EngineShowFlags.PathTracing;
+	const bool bIsPathTracing = SceneRenderer.ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing;
 	const bool bSupportMeshDecals = bIsPathTracing;
 	const bool bMaterialsCompiled = AreRayTracingMaterialsCompiled(View.GetShaderPlatform());
 	const bool bEnableMaterials = bMaterialsCompiled && GEnableRayTracingMaterials != 0;

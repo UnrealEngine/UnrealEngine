@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorModeManager.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Selection.h"
 #include "Misc/MessageDialog.h"
@@ -1874,7 +1876,7 @@ void FEditorModeTools::DrawHUD( FEditorViewportClient* InViewportClient,FViewpor
 
 	DrawBrackets(InViewportClient, Viewport, View, Canvas);
 
-	if (!(InViewportClient->EngineShowFlags.ModeWidgets))
+	if (!(InViewportClient->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets))
 	{
 		return;
 	}
@@ -1898,16 +1900,16 @@ void FEditorModeTools::DrawHUD( FEditorViewportClient* InViewportClient,FViewpor
 		return;
 	}
 
-	const bool bLargeVertices = View->Family->EngineShowFlags.LargeVertices;
+	const bool bLargeVertices = View->Family->EngineShowFlags.As<FEditorShowFlags>().LargeVertices;
 	if (!bLargeVertices)
 	{
 		return;
 	}
 
 	// Temporaries.
-	const bool bShowBrushes = View->Family->EngineShowFlags.Brushes;
-	const bool bShowBSP = View->Family->EngineShowFlags.BSP;
-	const bool bShowBuilderBrush = View->Family->EngineShowFlags.BuilderBrush != 0;
+	const bool bShowBrushes = View->Family->EngineShowFlags.As<FEditorShowFlags>().Brushes;
+	const bool bShowBSP = View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().BSP;
+	const bool bShowBuilderBrush = View->Family->EngineShowFlags.As<FEditorShowFlags>().BuilderBrush != 0;
 
 	UTexture2D* VertexTexture = GetVertexTexture();
 	const float TextureSizeX = VertexTexture->GetSizeX() * (bLargeVertices ? 1.0f : 0.5f);

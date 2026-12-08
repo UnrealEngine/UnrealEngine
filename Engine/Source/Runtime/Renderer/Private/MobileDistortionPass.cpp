@@ -5,6 +5,7 @@ MobileDistortionPass.cpp - Mobile specific rendering of primtives with refractio
 =============================================================================*/
 
 #include "MobileDistortionPass.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "TranslucentRendering.h"
 #include "DynamicPrimitiveDrawing.h"
@@ -35,7 +36,7 @@ bool ShouldRenderMobileDistortion(const FViewInfo& View)
 	// Occlusion is tested against the resolved SceneDepth, which mobile MSAA does not provide.
 	// Multiview is not supported, distortion targets are single layer.
 	return
-		View.Family->EngineShowFlags.Translucency &&
+		View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().Translucency &&
 		View.bHasDistortionPrimitives &&
 		UE::Distortion::IsEnabled(*View.Family) &&
 		GetDefaultMSAACount(ERHIFeatureLevel::ES3_1) <= 1 &&

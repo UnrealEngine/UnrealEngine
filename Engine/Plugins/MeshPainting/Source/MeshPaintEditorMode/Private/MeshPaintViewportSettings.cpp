@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPaintViewportSettings.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "EditorViewportClient.h"
 #include "Engine/Texture.h"
@@ -22,10 +24,10 @@ namespace UE::MeshPaintEditorMode
 		// show flags forced on during vertex color modes
 		if (InColorViewMode == EMeshPaintDataColorViewMode::Normal)
 		{
-			if (InViewportClient->EngineShowFlags.VertexColors)
+			if (InViewportClient->EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors)
 			{
 				// Clear the flags relevant to vertex color modes
-				InViewportClient->EngineShowFlags.SetVertexColors(false);
+				InViewportClient->EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetVertexColors(false);
 				InViewportClient->CurrentNaniteVisualizationMode = NAME_None;
 
 				// Restore the vertex color mode flags that were set when we last entered vertex color mode
@@ -39,7 +41,7 @@ namespace UE::MeshPaintEditorMode
 			return;
 		}
 
-		InViewportClient->EngineShowFlags.SetVertexColors(true);
+		InViewportClient->EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetVertexColors(true);
 
 		MeshPaintVisualize::SetShowMode(EMeshPaintVisualizeShowMode::ShowSelected);
 
@@ -96,7 +98,7 @@ namespace UE::MeshPaintEditorMode
 				FVector4f((float)Mapping.ClampUVMin.X, (float)Mapping.ClampUVMin.Y, (float)Mapping.ClampUVMax.X, (float)Mapping.ClampUVMax.Y));
 			MeshPaintVisualize::SetTextureAsset(Visualization.Texture);
 			MeshPaintVisualize::SetTextureCoordinateIndex(0);
-			InViewportClient->EngineShowFlags.SetVisualizeNanite(bShown);
+			InViewportClient->EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeNanite(bShown);
 			InViewportClient->CurrentNaniteVisualizationMode = bShown ? NAME_MeshPaintTexture : NAME_None;
 			return;
 		}
@@ -105,15 +107,15 @@ namespace UE::MeshPaintEditorMode
 		switch (Visualization.PaintMode)
 		{
 		case EMeshPaintVisualizePaintMode::TextureColor:
-			InViewportClient->EngineShowFlags.SetVisualizeNanite(true);
+			InViewportClient->EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeNanite(true);
 			InViewportClient->CurrentNaniteVisualizationMode = NAME_MeshPaintTexture;
 			break;
 		case EMeshPaintVisualizePaintMode::TextureAsset:
-			InViewportClient->EngineShowFlags.SetVisualizeNanite(Visualization.Texture != nullptr);
+			InViewportClient->EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeNanite(Visualization.Texture != nullptr);
 			InViewportClient->CurrentNaniteVisualizationMode = Visualization.Texture != nullptr ? NAME_MeshPaintTexture : NAME_None;
 			break;
 		default:
-			InViewportClient->EngineShowFlags.SetVisualizeNanite(true);
+			InViewportClient->EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeNanite(true);
 			InViewportClient->CurrentNaniteVisualizationMode = NAME_VertexColor;
 			break;
 		}

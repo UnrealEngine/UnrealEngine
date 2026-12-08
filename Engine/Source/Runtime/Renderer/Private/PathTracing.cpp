@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PathTracing.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "RHI.h"
 #include "HAL/IConsoleManager.h"
@@ -1010,7 +1013,7 @@ namespace PathTracing
 
 	bool UsesDecals(const FSceneViewFamily& ViewFamily)
 	{
-		return ViewFamily.EngineShowFlags.Decals;
+		return ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Decals;
 	}
 
 	bool UsesReferenceAtmosphere(const FViewInfo& View)
@@ -1073,7 +1076,7 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 
 	PathTracingData.MaxBounces = MaxBounces;
 	PathTracingData.BackgroundAlpha = FMath::Clamp(CVarPathTracingBackgroundAlpha.GetValueOnRenderThread(), 0.0f, 1.0f);
-	PathTracingData.MaxSSSBounces = ShowFlags.SubsurfaceScattering ? CVarPathTracingMaxSSSBounces.GetValueOnRenderThread() : 0;
+	PathTracingData.MaxSSSBounces = ShowFlags.As<FLightingShowFlags>().SubsurfaceScattering ? CVarPathTracingMaxSSSBounces.GetValueOnRenderThread() : 0;
 	PathTracingData.SSSGuidingRatio = FMath::Clamp(CVarPathTracingSSSGuidingRatio.GetValueOnRenderThread(), 0.0f, 1.0f);
 	PathTracingData.MaxNormalBias = GetRaytracingMaxNormalBias();
 	PathTracingData.MISMode = CVarPathTracingMISMode.GetValueOnRenderThread();
@@ -1164,21 +1167,21 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 	PathTracingData.MaxRaymarchSteps = CVarPathTracingMaxRaymarchSteps.GetValueOnRenderThread();
 
 	PathTracingData.EnabledDirectLightingContributions = 0;
-	if (ShowFlags.DirectLighting != 0)
+	if (ShowFlags.As<FLightingShowFlags>().DirectLighting != 0)
 	{
 		PathTracingData.EnabledDirectLightingContributions |= (PPV.PathTracingIncludeEmissive != 0                           ) ? PATHTRACER_CONTRIBUTION_EMISSIVE : 0;
-		PathTracingData.EnabledDirectLightingContributions |= (PPV.PathTracingIncludeDiffuse  != 0 && ShowFlags.Diffuse  != 0) ? PATHTRACER_CONTRIBUTION_DIFFUSE  : 0;
-		PathTracingData.EnabledDirectLightingContributions |= (PPV.PathTracingIncludeSpecular != 0 && ShowFlags.Specular != 0) ? PATHTRACER_CONTRIBUTION_SPECULAR : 0;
+		PathTracingData.EnabledDirectLightingContributions |= (PPV.PathTracingIncludeDiffuse  != 0 && ShowFlags.As<FLightingShowFlags>().Diffuse  != 0) ? PATHTRACER_CONTRIBUTION_DIFFUSE  : 0;
+		PathTracingData.EnabledDirectLightingContributions |= (PPV.PathTracingIncludeSpecular != 0 && ShowFlags.As<FLightingShowFlags>().Specular != 0) ? PATHTRACER_CONTRIBUTION_SPECULAR : 0;
 		PathTracingData.EnabledDirectLightingContributions |= (PPV.PathTracingIncludeVolume   != 0                           ) ? PATHTRACER_CONTRIBUTION_VOLUME   : 0;
 	}
 	PathTracingData.EnabledIndirectLightingContributions = 0;
-	if (ShowFlags.GlobalIllumination != 0)
+	if (ShowFlags.As<FLightingShowFlags>().GlobalIllumination != 0)
 	{
 		const int EnableEmissiveCVar = CVarPathTracingEnableEmissive.GetValueOnRenderThread();
 		const bool bEnableEmissive = EnableEmissiveCVar < 0 ? PPV.PathTracingEnableEmissiveMaterials : EnableEmissiveCVar != 0;
 		PathTracingData.EnabledIndirectLightingContributions |= (bEnableEmissive                                                       ) ? PATHTRACER_CONTRIBUTION_EMISSIVE : 0;
-		PathTracingData.EnabledIndirectLightingContributions |= (PPV.PathTracingIncludeIndirectDiffuse  != 0 && ShowFlags.Diffuse  != 0) ? PATHTRACER_CONTRIBUTION_DIFFUSE  : 0;
-		PathTracingData.EnabledIndirectLightingContributions |= (PPV.PathTracingIncludeIndirectSpecular != 0 && ShowFlags.Specular != 0) ? PATHTRACER_CONTRIBUTION_SPECULAR : 0;
+		PathTracingData.EnabledIndirectLightingContributions |= (PPV.PathTracingIncludeIndirectDiffuse  != 0 && ShowFlags.As<FLightingShowFlags>().Diffuse  != 0) ? PATHTRACER_CONTRIBUTION_DIFFUSE  : 0;
+		PathTracingData.EnabledIndirectLightingContributions |= (PPV.PathTracingIncludeIndirectSpecular != 0 && ShowFlags.As<FLightingShowFlags>().Specular != 0) ? PATHTRACER_CONTRIBUTION_SPECULAR : 0;
 		PathTracingData.EnabledIndirectLightingContributions |= (PPV.PathTracingIncludeIndirectVolume   != 0                           ) ? PATHTRACER_CONTRIBUTION_VOLUME   : 0;
 	}
 }
@@ -2620,7 +2623,7 @@ void PreparePathTracingCallableAndMissShaders(FRDGBuilder& GraphBuilder, FScene*
 	PreparePathTracingDecalActors(GraphBuilder, Scene, ViewFamily, Views);
 	PreparePathTracingCloudMaterial(GraphBuilder, Scene, Views);
 
-	if (ViewFamily.EngineShowFlags.LightFunctions)
+	if (ViewFamily.EngineShowFlags.As<FLightingShowFlags>().LightFunctions)
 	{
 		// gather all the light functions that may be used (and also count how many miss shaders we will need)
 		GatherLightFunctionLightsPathTracing(GraphBuilder, Scene, ViewFamily.EngineShowFlags, ViewFamily.GetFeatureLevel());
@@ -2947,7 +2950,7 @@ const FPathTracingLightFunctionMap* GetPathTracingLightFunctionMap(FRDGBuilder& 
 
 static void GatherLightFunctionLightsPathTracing(FRDGBuilder& GraphBuilder, FScene* Scene, const FEngineShowFlags EngineShowFlags, ERHIFeatureLevel::Type InFeatureLevel)
 {
-	checkf(EngineShowFlags.LightFunctions, TEXT("This function should not be called if light functions are disabled"));
+	checkf(EngineShowFlags.As<FLightingShowFlags>().LightFunctions, TEXT("This function should not be called if light functions are disabled"));
 	FRayTracingShaderBindingTable& RayTracingSBT = Scene->GetExtension<FRayTracingSceneExtension>().RayTracingSBT;
 	FPathTracingLightFunctionMap PathTracingLightFunctionMap;
 	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
@@ -3655,7 +3658,7 @@ void SetLightParameters(
 	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
 
 	// Add directional lights next (all lights with infinite bounds should come first)
-	if (View.Family->EngineShowFlags.DirectionalLights)
+	if (View.Family->EngineShowFlags.As<FLightingShowFlags>().DirectionalLights)
 	{
 		for (const FLightSceneInfoCompact& Light : LightSceneInfosCompact)
 		{
@@ -3743,9 +3746,9 @@ void SetLightParameters(
 		ELightComponentType LightComponentType = (ELightComponentType)Light.LightSceneInfo->Proxy->GetLightType();
 
 		if ( (LightComponentType == LightType_Directional) /* already handled by the loop above */  ||
-			((LightComponentType == LightType_Rect       ) && !View.Family->EngineShowFlags.RectLights       ) ||
-			((LightComponentType == LightType_Spot       ) && !View.Family->EngineShowFlags.SpotLights       ) ||
-			((LightComponentType == LightType_Point      ) && !View.Family->EngineShowFlags.PointLights      ))
+			((LightComponentType == LightType_Rect       ) && !View.Family->EngineShowFlags.As<FLightingShowFlags>().RectLights       ) ||
+			((LightComponentType == LightType_Spot       ) && !View.Family->EngineShowFlags.As<FLightingShowFlags>().SpotLights       ) ||
+			((LightComponentType == LightType_Point      ) && !View.Family->EngineShowFlags.As<FLightingShowFlags>().PointLights      ))
 		{
 			// This light type is not currently enabled
 			continue;
@@ -3946,7 +3949,7 @@ void PathTracing::PrepareRayTracing(const FViewInfo& View, const FScene& Scene, 
 	check(View.Family != nullptr);
 
 	const FSceneViewFamily& ViewFamily = *View.Family;
-	if (ViewFamily.EngineShowFlags.PathTracing
+	if (ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing
 		&& PathTracing::ShouldCompilePathTracingShadersForProject(ViewFamily.GetShaderPlatform()))
 	{
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ViewFamily.GetShaderPlatform());
@@ -4446,21 +4449,21 @@ void FPathTracingSceneExtension::Render(
 
 	// compute an integer code of what show flags and booleans related to lights are currently enabled so we can detect changes
 	Config.LightShowFlags = 0;
-	Config.LightShowFlags |= View.Family->EngineShowFlags.SkyLighting           ? 1 << 0 : 0;
-	Config.LightShowFlags |= View.Family->EngineShowFlags.DirectionalLights     ? 1 << 1 : 0;
-	Config.LightShowFlags |= View.Family->EngineShowFlags.RectLights            ? 1 << 2 : 0;
-	Config.LightShowFlags |= View.Family->EngineShowFlags.SpotLights            ? 1 << 3 : 0;
-	Config.LightShowFlags |= View.Family->EngineShowFlags.PointLights           ? 1 << 4 : 0;
-	Config.LightShowFlags |= View.Family->EngineShowFlags.TexturedLightProfiles ? 1 << 5 : 0;
-	Config.LightShowFlags |= View.Family->EngineShowFlags.LightFunctions        ? 1 << 6 : 0;
+	Config.LightShowFlags |= View.Family->EngineShowFlags.As<FLightingShowFlags>().SkyLighting           ? 1 << 0 : 0;
+	Config.LightShowFlags |= View.Family->EngineShowFlags.As<FLightingShowFlags>().DirectionalLights     ? 1 << 1 : 0;
+	Config.LightShowFlags |= View.Family->EngineShowFlags.As<FLightingShowFlags>().RectLights            ? 1 << 2 : 0;
+	Config.LightShowFlags |= View.Family->EngineShowFlags.As<FLightingShowFlags>().SpotLights            ? 1 << 3 : 0;
+	Config.LightShowFlags |= View.Family->EngineShowFlags.As<FLightingShowFlags>().PointLights           ? 1 << 4 : 0;
+	Config.LightShowFlags |= View.Family->EngineShowFlags.As<FLightingShowFlags>().TexturedLightProfiles ? 1 << 5 : 0;
+	Config.LightShowFlags |= View.Family->EngineShowFlags.As<FLightingShowFlags>().LightFunctions        ? 1 << 6 : 0;
 	Config.LightShowFlags |= CVarPathTracingLightFunctionColor.GetValueOnRenderThread() ? 1 << 7 : 0;
 	// the following flags all mess with diffuse/spec overrides and therefore change the image
-	Config.LightShowFlags |= View.Family->EngineShowFlags.Diffuse                    ? 1 << 8 : 0;
-	Config.LightShowFlags |= View.Family->EngineShowFlags.Specular                   ? 1 << 9 : 0;
-	Config.LightShowFlags |= View.Family->EngineShowFlags.OverrideDiffuseAndSpecular ? 1 << 10 : 0;
-	Config.LightShowFlags |= View.Family->EngineShowFlags.LightingOnlyOverride       ? 1 << 11 : 0;
-	Config.LightShowFlags |= View.Family->EngineShowFlags.ReflectionOverride         ? 1 << 12 : 0;
-	Config.LightShowFlags |= View.Family->EngineShowFlags.SubsurfaceScattering       ? 1 << 13 : 0;
+	Config.LightShowFlags |= View.Family->EngineShowFlags.As<FLightingShowFlags>().Diffuse                    ? 1 << 8 : 0;
+	Config.LightShowFlags |= View.Family->EngineShowFlags.As<FLightingShowFlags>().Specular                   ? 1 << 9 : 0;
+	Config.LightShowFlags |= View.Family->EngineShowFlags.As<FViewModeShowFlags>().OverrideDiffuseAndSpecular ? 1 << 10 : 0;
+	Config.LightShowFlags |= View.Family->EngineShowFlags.As<FViewModeShowFlags>().LightingOnlyOverride       ? 1 << 11 : 0;
+	Config.LightShowFlags |= View.Family->EngineShowFlags.As<FViewModeShowFlags>().ReflectionOverride         ? 1 << 12 : 0;
+	Config.LightShowFlags |= View.Family->EngineShowFlags.As<FLightingShowFlags>().SubsurfaceScattering       ? 1 << 13 : 0;
 	// the following affects which material shaders get used and therefore change the image
 	if (Substrate::IsSubstrateEnabled() && CVarPathTracingSubstrateCompileSimplifiedMaterial.GetValueOnRenderThread())
 	{

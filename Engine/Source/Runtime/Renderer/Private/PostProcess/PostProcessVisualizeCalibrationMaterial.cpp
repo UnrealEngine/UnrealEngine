@@ -1,23 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessVisualizeCalibrationMaterial.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "EngineGlobals.h"
 #include "SceneView.h"
 #include "SceneRendering.h"
 
 static bool IsPostProcessVisualizeCalibrationColorMaterialEnabled(const FSceneView& View)
 {
-	return View.Family->EngineShowFlags.VisualizeCalibrationColor && View.CurrentVisualizeCalibrationColorMaterialName != NAME_None;
+	return View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeCalibrationColor && View.CurrentVisualizeCalibrationColorMaterialName != NAME_None;
 }
 
 static bool IsPostProcessVisualizeCalibrationGrayscaleMaterialEnabled(const FSceneView& View) 
 {
-	return View.Family->EngineShowFlags.VisualizeCalibrationGrayscale && View.CurrentVisualizeCalibrationGrayscaleMaterialName != NAME_None;
+	return View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeCalibrationGrayscale && View.CurrentVisualizeCalibrationGrayscaleMaterialName != NAME_None;
 }
 
 static bool IsPostProcessVisualizeCalibrationCustomMaterialEnabled(const FSceneView& View)
 {
-	return View.Family->EngineShowFlags.VisualizeCalibrationCustom && View.CurrentVisualizeCalibrationCustomMaterialName != NAME_None;
+	return View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeCalibrationCustom && View.CurrentVisualizeCalibrationCustomMaterialName != NAME_None;
 }
 
 bool IsPostProcessVisualizeCalibrationMaterialEnabled(const FSceneView& View)

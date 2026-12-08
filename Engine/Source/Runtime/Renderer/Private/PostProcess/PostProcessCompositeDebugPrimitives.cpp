@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessCompositeDebugPrimitives.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #if UE_ENABLE_DEBUG_DRAWING
 #include "ElementDrawer.h"
 #include "ScenePrivate.h"
@@ -253,7 +257,7 @@ static void ComposeDebugPrimitives(
 	ResolveInputs.SceneDepthJitter = FVector2f(View.TemporalJitterPixels);
 	ResolveInputs.bTestAgainstSceneDepth = true;
 	ResolveInputs.LensDistortionLUT = Inputs.LensDistortionLUT;
-	ResolveInputs.bOpaqueEditorGizmo = View.Family->EngineShowFlags.OpaqueCompositeEditorPrimitives || View.Family->EngineShowFlags.Wireframe;
+	ResolveInputs.bOpaqueEditorGizmo = View.Family->EngineShowFlags.As<FEditorShowFlags>().OpaqueCompositeEditorPrimitives || View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 	ResolveInputs.bCompositeAnyNonNullDepth = false;
 	// Occluded debug primitives are neither dithered nor darkened.
 	ResolveInputs.OccludedDithering = 0.0f;
@@ -315,14 +319,14 @@ bool IsDebugPrimitivePassEnabled(const FViewInfo& View)
 {
 #if UE_ENABLE_DEBUG_DRAWING
 	static bool bIsForceDisabled = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ForceDebugViewModes"))->GetValueOnAnyThread() == 2;
-	if (bIsForceDisabled || !View.Family->EngineShowFlags.CompositeDebugPrimitives)
+	if (bIsForceDisabled || !View.Family->EngineShowFlags.As<FDebugShowFlags>().CompositeDebugPrimitives)
 	{
 		return false;
 	}
 
 	bool bHasDebugPDEPrimitives = View.DebugSimpleElementCollector.HasAnyPrimitives();
 	bool bVisualizeInstanceOcclusionCulling = View.Family->EngineShowFlags.As<FVisualizeInstanceOcclusionQueriesShowFlags>().Enabled;
-	bool bVisualizeShadowCasters = View.Family->EngineShowFlags.VisualizeShadowCasters;
+	bool bVisualizeShadowCasters = View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeShadowCasters;
 	bool bVisualizeShadowFrustums = View.Family->EngineShowFlags.As<FShadowFrustumsShowFlags>().Enabled;
 	bool bVisualizePrimitiveOcclusion = UE::Renderer::PrimitiveOcclusion::IsOverlayEnabled(View.Family->EngineShowFlags);
 

@@ -30,6 +30,7 @@
 	FixedFlag(1, Enabled, NSLOCTEXT("UnrealEd", "HeterogeneousVolumesSF", "Heterogeneous Volumes"))
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FHeterogeneousVolumesShowFlags, HeterogeneousVolumes, SFG_Advanced, HETEROGENEOUS_VOLUMES_SHOW_FLAGS)
+#undef HETEROGENEOUS_VOLUMES_SHOW_FLAGS
 
 DECLARE_CYCLE_STAT(TEXT("Get Dynamic Mesh Elements"), STAT_HeterogeneousVolumeComponentGetDynamicMeshElements, STATGROUP_HeterogeneousVolumesRT);
 DECLARE_CYCLE_STAT(TEXT("Post Edit Change Property"), STAT_HeterogeneousVolumeComponentPostEditChangeProperty, STATGROUP_HeterogeneousVolumesGT);

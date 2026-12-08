@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NavigationBuildingNotification.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "NavigationSystem.h"
 #include "Editor/EditorEngine.h"
 #include "Settings/LevelEditorMiscSettings.h"
@@ -78,7 +79,7 @@ void FNavigationBuildingNotificationImpl::BuildFinished()
 			// request update for all viewports with disabled real time but with visible navmesh
 			for(FEditorViewportClient* Viewport : EEngine->GetAllViewportClients())
 			{
-				if (Viewport && Viewport->IsRealtime() == false && Viewport->EngineShowFlags.Navigation)
+				if (Viewport && Viewport->IsRealtime() == false && Viewport->EngineShowFlags.As<FDebugShowFlags>().Navigation)
 				{
 					Viewport->bNeedsRedraw = true;
 					EEngine->UpdateSingleViewportClient(Viewport, true, false);

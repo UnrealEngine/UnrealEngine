@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GBufferHintsVisualization.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "RenderTargetViewModeCompositor.h"
 
 #if UE_WITH_RENDER_VISUALIZATION
@@ -204,7 +205,7 @@ namespace UE::Renderer::GBufferHints::ViewModes
 		public:
 			virtual bool AddRequests(FSceneRenderer& Renderer) override
 			{
-				if (!Renderer.ViewFamily.EngineShowFlags.GBufferHints)
+				if (!Renderer.ViewFamily.EngineShowFlags.As<FDebugShowFlags>().GBufferHints)
 				{
 					return false;
 				}

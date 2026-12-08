@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessCompositeEditorPrimitives.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #if UE_ENABLE_DEBUG_DRAWING
 #include "Annotations/AnnotationSceneExtension.h"
@@ -30,7 +32,7 @@ struct FEditorPrimitivesDrawingContext
 // Wireframe and MeshEdges also use the editor primitive textures, so the layer can be enabled without drawing editor primitives.
 static bool ShouldDrawEditorPrimitives(const FEngineShowFlags& ShowFlags)
 {
-	return ShowFlags.AuthoringOverlay && ShowFlags.EditorPrimitives;
+	return ShowFlags.As<FEditorShowFlags>().AuthoringOverlay && ShowFlags.As<FEditorShowFlags>().EditorPrimitives;
 }
 
 // The render functions draw View's editor elements with EditorView, its composite primitive view (the mesh draw commands bind EditorView's
@@ -62,7 +64,7 @@ static void RenderEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo&
 		{
 			const FMeshBatchAndRelevance& MeshAndRelevance = View.DynamicEditorMeshElements[MeshIndex];
 
-			if (MeshAndRelevance.GetHasOpaqueOrMaskedMaterial() || View.Family->EngineShowFlags.Wireframe)
+			if (MeshAndRelevance.GetHasOpaqueOrMaskedMaterial() || View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe)
 			{
 				PassMeshProcessor.AddMeshBatch(*MeshAndRelevance.Mesh, DefaultBatchElementMask, MeshAndRelevance.PrimitiveSceneProxy);
 			}
@@ -261,7 +263,7 @@ static FEditorPrimitivesDrawingContext InitializeEditorPrimitivesTextures(
 	// than using HasBeenProduced (as originally done here), because in split-screen debug mode, HasBeenProduced will be true
 	// for the second viewport, causing this initialization to be incorrectly skipped, compositing garbage onto the screen.
 	// The wireframe base pass only exists in editor builds.
-	bool bProducedByPriorPass = WITH_EDITOR && View.Family->EngineShowFlags.Wireframe;
+	bool bProducedByPriorPass = WITH_EDITOR && View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 	FIntPoint Extent = SceneColor.Texture->Desc.Extent;
 	FRDGTextureRef EditorPrimitiveColor = SceneTextures.EditorPrimitiveColor;
 	FRDGTextureRef EditorPrimitiveDepth = SceneTextures.EditorPrimitiveDepth;
@@ -318,7 +320,7 @@ static FEditorPrimitivesDrawingContext InitializeEditorPrimitivesTextures(
 
 	// The editor primitive composition pass is also used when rendering VMI_WIREFRAME in order to use MSAA (editor builds only, see
 	// ShouldCompositeEditorPrimitives), even when editor primitives are disabled. MeshEdges is also wireframe, but as a separate pre-pass.
-	if (ShouldDrawEditorPrimitives(View.Family->EngineShowFlags) || View.Family->EngineShowFlags.MeshEdges)
+	if (ShouldDrawEditorPrimitives(View.Family->EngineShowFlags) || View.Family->EngineShowFlags.As<FEditorShowFlags>().MeshEdges)
 	{
 		FScreenPassRenderTarget EditorPrimitiveColorRT(EditorPrimitiveColor, EditorPrimitivesViewport.Rect, ERenderTargetLoadAction::ELoad);
 		FScreenPassRenderTarget EditorPrimitiveDepthRT(EditorPrimitiveDepth, EditorPrimitivesViewport.Rect, ERenderTargetLoadAction::ELoad);
@@ -327,7 +329,7 @@ static FEditorPrimitivesDrawingContext InitializeEditorPrimitivesTextures(
 
 	FEditorPrimitivesDrawingContext Result {};
 	Result.EditorView = EditorView;
-	Result.bCompositeAnyNonNullDepth = bProducedByPriorPass && !View.Family->EngineShowFlags.MeshEdges;
+	Result.bCompositeAnyNonNullDepth = bProducedByPriorPass && !View.Family->EngineShowFlags.As<FEditorShowFlags>().MeshEdges;
 	Result.EditorPrimitiveColor = EditorPrimitiveColor;
 	Result.EditorPrimitiveDepth = EditorPrimitiveDepth;
 
@@ -551,7 +553,7 @@ void AddEditorPrimitivePass(
 		ResolveInputs.SceneDepthJitter = FVector2f(View.TemporalJitterPixels);
 		ResolveInputs.bTestAgainstSceneDepth = View.Family->EngineShowFlags.As<FSceneCaptureShowFlags>().CopySceneDepth;
 		ResolveInputs.LensDistortionLUT = Inputs.LensDistortionLUT;
-		ResolveInputs.bOpaqueEditorGizmo = View.Family->EngineShowFlags.OpaqueCompositeEditorPrimitives || View.Family->EngineShowFlags.Wireframe;
+		ResolveInputs.bOpaqueEditorGizmo = View.Family->EngineShowFlags.As<FEditorShowFlags>().OpaqueCompositeEditorPrimitives || View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 		ResolveInputs.bCompositeAnyNonNullDepth = Context.bCompositeAnyNonNullDepth;
 		ResolveInputs.OccludedDitheringPatternSize = Inputs.OccludedDitheringPatternSize;
 		ResolveInputs.OccludedDithering = Inputs.OccludedDithering;

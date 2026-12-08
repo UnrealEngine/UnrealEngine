@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialEvaluation.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AssetCompilingManager.h"
@@ -481,8 +482,8 @@ namespace UE::MaterialEditor::Evaluation
 			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetColorGrading(false);
 			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetToneCurve(false);
 			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
-			ViewFamily.EngineShowFlags.SetAmbientOcclusion(false);
-			ViewFamily.EngineShowFlags.SetDistanceFieldAO(false);
+			ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetAmbientOcclusion(false);
+			ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetDistanceFieldAO(false);
 			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(Scene->ShouldSetSeparateTranslucency(RenderMaterial));
 
 			FSceneView* View = Scene->CreateView(&ViewFamily, 0, 0, Size, Size);

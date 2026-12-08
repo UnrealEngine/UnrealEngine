@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelEditorSubsystem.h"
+#include "ShowFlags/DebugShowFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -558,7 +559,7 @@ bool FLevelEditorSubsystemSessionSettingsOverPreferencesTest::RunTest(const FStr
 				continue;
 			}
 
-			TestFalse(TEXT("Client server debug drawing follows the session settings"), Context.GameViewport->EngineShowFlags.ServerDrawDebug != 0);
+			TestFalse(TEXT("Client server debug drawing follows the session settings"), Context.GameViewport->EngineShowFlags.As<FDebugShowFlags>().ServerDrawDebug != 0);
 
 			// Each map load during PIE re-applies the game sound setting.
 			if (FAudioDevice* AudioDevice = World->GetAudioDeviceRaw())

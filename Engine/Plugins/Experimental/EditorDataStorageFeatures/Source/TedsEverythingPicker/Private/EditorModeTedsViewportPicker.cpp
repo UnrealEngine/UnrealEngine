@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorModeTedsViewportPicker.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "TedsViewportPickerInteraction.h"
 #include "EditorModeManager.h"
@@ -407,18 +408,18 @@ void FEdModeTedsViewportPicker::SuppressGizmoVisibility(const bool bSuppress, FE
 	if (bSuppress && InViewportClient)
 	{
 		// store ModeWidgets flag
-		const bool bPreviousModeWidgets = InViewportClient->EngineShowFlags.ModeWidgets;
+		const bool bPreviousModeWidgets = InViewportClient->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets;
 		RestoreGizmoVisibilityFunc = [InViewportClient, bPreviousModeWidgets]()
 		{
 			if (GEditor->GetAllViewportClients().Contains(InViewportClient))
 			{
-				InViewportClient->EngineShowFlags.SetModeWidgets(bPreviousModeWidgets);
+				InViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(bPreviousModeWidgets);
 				InViewportClient->Invalidate(false, false);
 			}
 		};
 
 		// disable ModeWidgets flag in that vpc
-		InViewportClient->EngineShowFlags.SetModeWidgets(false);
+		InViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(false);
 		InViewportClient->Invalidate(false, false);
 	}
 }

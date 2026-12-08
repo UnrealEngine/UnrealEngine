@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ShadingModelVisualization.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "RenderTargetViewModeCompositor.h"
 
 #if UE_WITH_RENDER_VISUALIZATION
@@ -195,7 +196,7 @@ namespace UE::Renderer::ShadingModels::ViewModes
 		public:
 			virtual bool AddRequests(FSceneRenderer& Renderer) override
 			{
-				if (!Renderer.ViewFamily.EngineShowFlags.VisualizeShadingModels)
+				if (!Renderer.ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeShadingModels)
 				{
 					return false;
 				}

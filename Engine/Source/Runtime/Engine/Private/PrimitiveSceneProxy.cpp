@@ -5,6 +5,10 @@
 =============================================================================*/
 
 #include "PrimitiveSceneProxy.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "PrimitiveSceneProxyDesc.h"
 #include "PrimitiveViewRelevance.h"
 #include "SceneView.h"
@@ -1510,7 +1514,7 @@ bool FPrimitiveSceneProxy::IsShown(const FSceneView* View) const
 
 #if WITH_EDITOR
 	// Don't draw editor specific actors during game mode
-	if (View->Family->EngineShowFlags.Game)
+	if (View->Family->EngineShowFlags.As<FEditorShowFlags>().Game)
 	{
 		if (DrawInAnyEditMode)
 		{
@@ -1518,13 +1522,13 @@ bool FPrimitiveSceneProxy::IsShown(const FSceneView* View) const
 		}
 	}
 
-	if (bIsFoliage && !View->Family->EngineShowFlags.InstancedFoliage)
+	if (bIsFoliage && !View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().InstancedFoliage)
 	{
 		return false;
 	}
 
 	// After checking for VR/Desktop Edit mode specific actors, check for Editor vs. Game
-	if(View->Family->EngineShowFlags.Editor)
+	if(View->Family->EngineShowFlags.As<FEditorShowFlags>().Editor)
 	{
 		if(!DrawInEditor)
 		{
@@ -1538,13 +1542,13 @@ bool FPrimitiveSceneProxy::IsShown(const FSceneView* View) const
 		}
 
 		// If we are in a collision view, hide anything which doesn't have collision enabled
-		const bool bCollisionView = (View->Family->EngineShowFlags.CollisionVisibility || View->Family->EngineShowFlags.CollisionPawn);
+		const bool bCollisionView = (View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn);
 		if (bCollisionView && !IsCollisionEnabled())
 		{
 			return false;
 		}
 
-		if (DrawInRuntimeVirtualTextureOnly(true) && !View->bIsVirtualTexture && !View->Family->EngineShowFlags.VirtualTexturePrimitives && !IsSelected())
+		if (DrawInRuntimeVirtualTextureOnly(true) && !View->bIsVirtualTexture && !View->Family->EngineShowFlags.As<FDebugShowFlags>().VirtualTexturePrimitives && !IsSelected())
 		{
 			return false;
 		}
@@ -1555,7 +1559,7 @@ bool FPrimitiveSceneProxy::IsShown(const FSceneView* View) const
 
 		if(!DrawInGame
 #if WITH_EDITOR
-			|| (!View->bIsGameView && View->Family->EngineShowFlags.Game && !DrawInEditor)	// ..."G" mode in editor viewport. covers the case when the primitive must be rendered for the voxelization pass, but the user has chosen to hide the primitive from view.
+			|| (!View->bIsGameView && View->Family->EngineShowFlags.As<FEditorShowFlags>().Game && !DrawInEditor)	// ..."G" mode in editor viewport. covers the case when the primitive must be rendered for the voxelization pass, but the user has chosen to hide the primitive from view.
 #endif
 			)
 		{
@@ -1623,7 +1627,7 @@ bool FPrimitiveSceneProxy::IsShadowCast(const FSceneView* View) const
 
 #if WITH_EDITOR
 		// For editor views, we use a show flag to determine whether shadows from editor-hidden actors are desired.
-		if( View->Family->EngineShowFlags.Editor )
+		if( View->Family->EngineShowFlags.As<FEditorShowFlags>().Editor )
 		{
 			if(!DrawInEditor)
 			{
@@ -1644,7 +1648,7 @@ bool FPrimitiveSceneProxy::IsShadowCast(const FSceneView* View) const
 			return false;
 		}
 
-		if (DrawInRuntimeVirtualTextureOnly(View->Family->EngineShowFlags.Editor) && !View->bIsVirtualTexture)
+		if (DrawInRuntimeVirtualTextureOnly(View->Family->EngineShowFlags.As<FEditorShowFlags>().Editor) && !View->bIsVirtualTexture)
 		{
 			return false;
 		}
@@ -1732,7 +1736,7 @@ void FPrimitiveSceneProxy::RenderBounds(
 	const FBoxSphereBounds& InBounds, 
 	bool bRenderInEditor) const
 {
-	if (EngineShowFlags.Bounds && (EngineShowFlags.Game || bRenderInEditor))
+	if (EngineShowFlags.As<FDebugShowFlags>().Bounds && (EngineShowFlags.As<FEditorShowFlags>().Game || bRenderInEditor))
 	{
 		// Draw the static mesh's bounding box and sphere.
 		const ESceneDepthPriorityGroup DrawBoundsDPG = SDPG_World;

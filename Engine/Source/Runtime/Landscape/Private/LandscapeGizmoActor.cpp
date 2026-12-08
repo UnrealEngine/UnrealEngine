@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LandscapeGizmoActor.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/FileHelper.h"
 #include "Misc/FeedbackContext.h"
@@ -375,7 +376,7 @@ public:
 	{
 		FPrimitiveViewRelevance Result;
 #if WITH_EDITOR
-		const bool bVisible = View->Family->EngineShowFlags.Landscape;
+		const bool bVisible = View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Landscape;
 		Result.bDrawRelevance = IsShown(View) && bVisible && !View->bIsGameView && GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo;
 		Result.bDynamicRelevance = true;
 		// ideally the TranslucencyRelevance should be filled out by the material, here we do it conservative

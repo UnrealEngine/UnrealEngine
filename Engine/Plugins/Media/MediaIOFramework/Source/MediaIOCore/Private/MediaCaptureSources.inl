@@ -17,6 +17,7 @@
 #include "TextureResource.h"
 #include "UObject/WeakObjectPtr.h"
 #include "ViewportClient.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 namespace UE::MediaCapture::Private
 {
@@ -273,9 +274,9 @@ namespace UE::MediaCapture::Private
 				{
 					if (FEngineShowFlags* ShowFlags = ViewportClient.Get()->GetEngineShowFlags())
 					{
-						bOriginalBillboardSprites = ShowFlags->BillboardSprites != 0;
+						bOriginalBillboardSprites = ShowFlags->As<FPrimitiveShowFlags>().BillboardSprites != 0;
 						bShowFlagsApplied = true;
-						ShowFlags->SetBillboardSprites(false);
+						ShowFlags->AsMutable<FPrimitiveShowFlags>().SetBillboardSprites(false);
 					}
 				}
 			}
@@ -294,7 +295,7 @@ namespace UE::MediaCapture::Private
 				{
 					if (FEngineShowFlags* ShowFlags = ViewportClient.Get()->GetEngineShowFlags())
 					{
-						ShowFlags->SetBillboardSprites(bOriginalBillboardSprites);
+						ShowFlags->AsMutable<FPrimitiveShowFlags>().SetBillboardSprites(bOriginalBillboardSprites);
 					}
 				}
 			}

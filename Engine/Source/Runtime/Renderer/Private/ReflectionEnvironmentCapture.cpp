@@ -5,6 +5,10 @@
 =============================================================================*/
 
 #include "ReflectionEnvironmentCapture.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "CoreMinimal.h"
 
@@ -2445,15 +2449,15 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 						CaptureComponent->bCaptureEveryFrame = false;
 						CaptureComponent->bCaptureOnMovement = false;
 						CaptureComponent->bAlwaysPersistRenderingState = false;
-						CaptureComponent->ShowFlags.GlobalIllumination = false;
-						CaptureComponent->ShowFlags.LightFunctions = false;
-						CaptureComponent->ShowFlags.LumenReflections = false;
-						CaptureComponent->ShowFlags.Particles = false;
-						CaptureComponent->ShowFlags.ReflectionEnvironment = false;			// Disable the reflection environment, to avoid feedback
-						CaptureComponent->ShowFlags.ScreenSpaceReflections = false;
-						CaptureComponent->ShowFlags.SetAuthoringOverlay(false);
-						CaptureComponent->ShowFlags.SkeletalMeshes = false;
-						CaptureComponent->ShowFlags.DisableOcclusionQueries = true;			// Timesliced one cube face at a time, occlusion queries aren't useful
+						CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().GlobalIllumination = false;
+						CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().LightFunctions = false;
+						CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().LumenReflections = false;
+						CaptureComponent->ShowFlags.AsMutable<FPrimitiveShowFlags>().Particles = false;
+						CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().ReflectionEnvironment = false;			// Disable the reflection environment, to avoid feedback
+						CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().ScreenSpaceReflections = false;
+						CaptureComponent->ShowFlags.AsMutable<FEditorShowFlags>().SetAuthoringOverlay(false);
+						CaptureComponent->ShowFlags.AsMutable<FPrimitiveShowFlags>().SkeletalMeshes = false;
+						CaptureComponent->ShowFlags.AsMutable<FDebugShowFlags>().DisableOcclusionQueries = true;			// Timesliced one cube face at a time, occlusion queries aren't useful
 						CaptureComponent->bCaptureRotation = false;
 					}
 				}
@@ -2516,10 +2520,10 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 						}
 
 						// Set these every frame, to allow for the CVars to be changed at runtime
-						SceneCaptureComponent->ShowFlags.InstancedFoliage = bRuntimeFoliage;
-						SceneCaptureComponent->ShowFlags.InstancedGrass = bRuntimeFoliage;
+						SceneCaptureComponent->ShowFlags.AsMutable<FPrimitiveShowFlags>().InstancedFoliage = bRuntimeFoliage;
+						SceneCaptureComponent->ShowFlags.AsMutable<FPrimitiveShowFlags>().InstancedGrass = bRuntimeFoliage;
 						SceneCaptureComponent->ShowFlags.AsMutable<FDistanceFieldShadowsShowFlags>().Enabled = bRuntimeDFShadows;
-						SceneCaptureComponent->ShowFlags.Translucency = bRuntimeTranslucency;
+						SceneCaptureComponent->ShowFlags.AsMutable<FPrimitiveShowFlags>().Translucency = bRuntimeTranslucency;
 
 						ReflectionSceneData.RuntimeCaptureActor->SetActorLocation(RenderComp->GetOwner()->GetActorLocation());
 
@@ -2955,18 +2959,18 @@ void CaptureSceneIntoScratchCubemap(
 		// Disable features that are not desired when capturing the scene
 		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().PostProcessing = 0;
 		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
-		ViewFamily.EngineShowFlags.SetOnScreenDebug(false);
+		ViewFamily.EngineShowFlags.AsMutable<FDebugShowFlags>().SetOnScreenDebug(false);
 		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().HMDDistortion = 0;
 		// Conditionally exclude particles and light functions as they are usually dynamic, and can't be captured well
-		ViewFamily.EngineShowFlags.Particles = 0;
-		ViewFamily.EngineShowFlags.LightFunctions = abs(GReflectionCaptureEnableLightFunctions) ? 1 : 0;
-		ViewFamily.EngineShowFlags.SetAuthoringOverlay(false);
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().Particles = 0;
+		ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().LightFunctions = abs(GReflectionCaptureEnableLightFunctions) ? 1 : 0;
+		ViewFamily.EngineShowFlags.AsMutable<FEditorShowFlags>().SetAuthoringOverlay(false);
 		// These are highly dynamic and can't be captured effectively
-		ViewFamily.EngineShowFlags.LightShafts = 0;
+		ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().LightShafts = 0;
 		// Don't apply sky lighting diffuse when capturing the sky light source, or we would have feedback
-		ViewFamily.EngineShowFlags.SkyLighting = !bCapturingForSkyLight;
+		ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SkyLighting = !bCapturingForSkyLight;
 		// Skip lighting for emissive only
-		ViewFamily.EngineShowFlags.Lighting = !bCaptureEmissiveOnly;
+		ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().Lighting = !bCaptureEmissiveOnly;
 		// Never do screen percentage in reflection environment capture.
 		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = false;
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MaterialHost.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "ComponentRecreateRenderStateContext.h"
 #include "Components/ComponentInterfaces.h"
@@ -410,7 +411,7 @@ static struct FEngineMaterialHost final : IMaterialHost
 
 	virtual bool IsSelectionShown(const FSceneView& View) override
 	{
-		return View.Family && View.Family->EngineShowFlags.Selection;
+		return View.Family && View.Family->EngineShowFlags.As<FEditorShowFlags>().Selection;
 	}
 
 	virtual void RecreateAllRenderStates() override

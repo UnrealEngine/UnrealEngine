@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualizerTool.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "BaseBehaviors/MouseHoverBehavior.h"
 #include "BaseBehaviors/SingleClickOrDragBehavior.h"
@@ -103,7 +104,7 @@ namespace UE::InteractiveVisualizers
 	static bool IsGameView(IToolsContextRenderAPI* RenderAPI)
 	{
 		const FSceneView* View = RenderAPI ? RenderAPI->GetSceneView() : nullptr;
-		return View && View->Family && View->Family->EngineShowFlags.Game;
+		return View && View->Family && View->Family->EngineShowFlags.As<FEditorShowFlags>().Game;
 	}
 
 	static bool IsGameView(const FViewport* Viewport)

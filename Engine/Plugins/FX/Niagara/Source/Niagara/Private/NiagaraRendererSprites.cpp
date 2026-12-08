@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraRendererSprites.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "FXRenderingUtils.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
@@ -943,7 +944,7 @@ void FNiagaraRendererSprites::CreateMeshBatchForView(
 	}
 #endif
 
-	const bool bIsWireframe = View.Family->EngineShowFlags.Wireframe;
+	const bool bIsWireframe = View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 	if (bIsWireframe)
 	{
 		MeshBatch.MaterialRenderProxy = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();

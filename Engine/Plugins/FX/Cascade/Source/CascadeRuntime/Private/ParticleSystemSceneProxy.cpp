@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ParticleSystemSceneProxy.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "InGamePerformanceTracker.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -175,7 +177,7 @@ void FParticleSystemSceneProxy::GetDynamicMeshElements(const TArray<const FScene
 		}
 	}
 
-	if (ViewFamily.EngineShowFlags.Particles)
+	if (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Particles)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_ParticleRenderingTime);
 		FScopeCycleCounter Context(GetStatId());
@@ -211,7 +213,7 @@ void FParticleSystemSceneProxy::GetDynamicMeshElements(const TArray<const FScene
 
 		INC_DWORD_STAT_BY(STAT_ParticleDrawCalls, NumDraws);
 
-		if (ViewFamily.EngineShowFlags.Particles)
+		if (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Particles)
 		{
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 			{
@@ -423,7 +425,7 @@ void FParticleSystemSceneProxy::GetObjectPositionAndScale(const FSceneView& View
 FPrimitiveViewRelevance FParticleSystemSceneProxy::GetViewRelevance(const FSceneView* View) const
 {
 	FPrimitiveViewRelevance Result;
-	Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.Particles;
+	Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Particles;
 	Result.bShadowRelevance = IsShadowCast(View);
 	Result.bRenderCustomDepth = ShouldRenderCustomDepth();
 	Result.bRenderInMainPass = ShouldRenderInMainPass();
@@ -431,11 +433,11 @@ FPrimitiveViewRelevance FParticleSystemSceneProxy::GetViewRelevance(const FScene
 	Result.bTranslucentSelfShadow = bCastVolumetricTranslucentShadow;
 	Result.bDynamicRelevance = true;
 	Result.bHasSimpleLights = true;
-	if (!View->Family->EngineShowFlags.Wireframe && View->Family->EngineShowFlags.Materials)
+	if (!View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Materials)
 	{
 		MaterialRelevance.SetPrimitiveViewRelevance(Result);
 	}
-	if (View->Family->EngineShowFlags.Bounds || View->Family->EngineShowFlags.VectorFields)
+	if (View->Family->EngineShowFlags.As<FDebugShowFlags>().Bounds || View->Family->EngineShowFlags.As<FDebugShowFlags>().VectorFields)
 	{
 		Result.bOpaque = true;
 	}

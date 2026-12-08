@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NaniteGroomAsset.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "GroomAsset.h"
 #include "NaniteGroomBuilder.h"
 #include "GroomComponent.h"
@@ -295,7 +297,7 @@ FPrimitiveViewRelevance	FGroomSceneProxy::GetViewRelevance(const FSceneView* Vie
 	LLM_SCOPE_BYTAG(Nanite);
 
 	FPrimitiveViewRelevance Result;
-	Result.bDrawRelevance = IsShown(View) && !!View->Family->EngineShowFlags.NaniteMeshes;
+	Result.bDrawRelevance = IsShown(View) && !!View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().NaniteMeshes;
 	Result.bShadowRelevance = IsShadowCast(View);
 	Result.bRenderCustomDepth = Nanite::GetSupportsCustomDepthRendering() && ShouldRenderCustomDepth();
 	Result.bUsesLightingChannels = GetLightingChannelMask() != GetDefaultLightingChannelMask();
@@ -317,9 +319,9 @@ FPrimitiveViewRelevance	FGroomSceneProxy::GetViewRelevance(const FSceneView* Vie
 	{
 		#if !(UE_BUILD_SHIPPING) || WITH_EDITOR
 		return IsRichView(*View->Family)
-			|| EngineShowFlags.Bones
-			|| EngineShowFlags.Collision
-			|| EngineShowFlags.Bounds
+			|| EngineShowFlags.As<FDebugShowFlags>().Bones
+			|| EngineShowFlags.As<FDebugShowFlags>().Collision
+			|| EngineShowFlags.As<FDebugShowFlags>().Bounds
 			|| IsSelected();
 		#else
 		return false;

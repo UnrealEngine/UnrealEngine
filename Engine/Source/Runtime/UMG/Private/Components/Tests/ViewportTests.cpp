@@ -3,6 +3,7 @@
 #include "Components/Viewport.h"
 #include "Misc/AutomationTest.h"
 #include "ShowFlags.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -33,7 +34,7 @@ bool FViewportSettersWithoutSlateWidgetTest::RunTest(const FString& Parameters)
 	Viewport->SetSkyIntensity(2.0f);
 
 	const FEngineShowFlags& ShowFlags = UE::UMG::Private::ViewportTests::FViewportAccess::GetShowFlags(*Viewport);
-	TestTrue(TEXT("The show flag is stored for when the Slate viewport is built"), ShowFlags.Bounds != 0);
+	TestTrue(TEXT("The show flag is stored for when the Slate viewport is built"), ShowFlags.As<FDebugShowFlags>().Bounds != 0);
 	return true;
 }
 

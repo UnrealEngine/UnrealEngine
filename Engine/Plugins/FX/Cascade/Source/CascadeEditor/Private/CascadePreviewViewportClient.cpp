@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CascadePreviewViewportClient.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "EngineGlobals.h"
 #include "SceneView.h"
@@ -65,8 +67,8 @@ FCascadeEdPreviewViewportClient::FCascadeEdPreviewViewportClient(TWeakPtr<FCasca
 	// Use game defaults to hide emitter sprite etc., but we want to still show the Axis widget in the corner...
 	// todo: seems this cold be done cleaner
 	EngineShowFlags = FEngineShowFlags(ESFIM_Game);
-	EngineShowFlags.Game = 0;
-	EngineShowFlags.SetSnap(0);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().Game = 0;
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(0);
 
 	SetViewMode(VMI_Lit);
 
@@ -114,7 +116,7 @@ FCascadeEdPreviewViewportClient::FCascadeEdPreviewViewportClient(TWeakPtr<FCasca
 	
 	if (DrawHelper.bDrawGrid)
 	{
-		EngineShowFlags.SetGrid(true);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetGrid(true);
 	}
 
 	if (EditorOptions->FloorMesh == TEXT(""))
@@ -270,11 +272,11 @@ void FCascadeEdPreviewViewportClient::Draw(const FViewportDrawContext& DrawConte
 
 	if (GetDrawElement(Bounds))
 	{
-		EngineShowFlags.SetBounds(true);
-		EngineShowFlags.Game = 1;
+		EngineShowFlags.AsMutable<FDebugShowFlags>().SetBounds(true);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().Game = 1;
 	}
 
-	EngineShowFlags.SetVectorFields(GetDrawElement(VectorFields));
+	EngineShowFlags.AsMutable<FDebugShowFlags>().SetVectorFields(GetDrawElement(VectorFields));
 
 	CascadePreviewScene.AddComponent(LineBatcher,FTransform::Identity);
 

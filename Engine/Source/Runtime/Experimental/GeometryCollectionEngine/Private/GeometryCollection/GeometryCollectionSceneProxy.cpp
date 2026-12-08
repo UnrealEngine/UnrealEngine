@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GeometryCollection/GeometryCollectionSceneProxy.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "Async/ParallelFor.h"
 #include "Engine/Engine.h"
@@ -999,15 +1002,15 @@ bool FGeometryCollectionSceneProxy::ShowCollisionMeshes(const FEngineShowFlags& 
 {
 	if (IsCollisionEnabled())
 	{
-		if (EngineShowFlags.CollisionPawn && CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore)
+		if (EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn && CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore)
 		{
 			return true;
 		}
-		if (EngineShowFlags.CollisionVisibility && CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore)
+		if (EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility && CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore)
 		{
 			return true;
 		}
-		if (EngineShowFlags.Collision)
+		if (EngineShowFlags.As<FDebugShowFlags>().Collision)
 		{
 			return true;
 		}
@@ -1024,10 +1027,10 @@ void FGeometryCollectionSceneProxy::GetDynamicMeshElements(const TArray<const FS
 	}
 		
 	const FEngineShowFlags& EngineShowFlags = ViewFamily.EngineShowFlags;
-	const bool bWireframe = AllowDebugViewmodes() && EngineShowFlags.Wireframe;
+	const bool bWireframe = AllowDebugViewmodes() && EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 	const bool bProxyIsSelected = IsSelected();
-	const bool bDrawOnlyCollisionMeshes = EngineShowFlags.CollisionPawn || EngineShowFlags.CollisionVisibility;
-	const bool bDrawWireframeCollision = EngineShowFlags.Collision && IsCollisionEnabled();
+	const bool bDrawOnlyCollisionMeshes = EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn || EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility;
+	const bool bDrawWireframeCollision = EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled();
 
 	const uint32 LODIndex = 0;
 	const bool bReverseCulling = IsLocalToWorldDeterminantNegative();
@@ -1041,7 +1044,7 @@ void FGeometryCollectionSceneProxy::GetDynamicMeshElements(const TArray<const FS
 		// (compare to variable of same name in StaticMeshSceneProxy.cpp)
 		bool bDebugMaterialRenderProxySet = false;
 
-		if (!bDebugMaterialRenderProxySet && (bProxyIsSelected || MeshPaintVisualize::ShouldVisualizeUnselected()) && EngineShowFlags.VertexColors && AllowDebugViewmodes())
+		if (!bDebugMaterialRenderProxySet && (bProxyIsSelected || MeshPaintVisualize::ShouldVisualizeUnselected()) && EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors && AllowDebugViewmodes())
 		{
 			// Note: static mesh renderer does something more complicated involving per-section selection, but whole component selection seems ok for now.
 			if (FMaterialRenderProxy* VertexColorVisualizationMaterialInstance = MeshPaintVisualize::GetMaterialRenderProxy(bProxyIsSelected, IsHovered()))
@@ -1159,10 +1162,10 @@ void FGeometryCollectionSceneProxy::GetDynamicMeshElements(const TArray<const FS
 FPrimitiveViewRelevance FGeometryCollectionSceneProxy::GetViewRelevance(const FSceneView* View) const
 {
 	const FEngineShowFlags& EngineShowFlags = View->Family->EngineShowFlags;
-	const bool bWireframe = AllowDebugViewmodes() && EngineShowFlags.Wireframe;
+	const bool bWireframe = AllowDebugViewmodes() && EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 	const bool bProxyIsSelected = IsSelected();
-	const bool bDrawOnlyCollisionMeshes = EngineShowFlags.CollisionPawn || EngineShowFlags.CollisionVisibility;
-	const bool bDrawWireframeCollision = EngineShowFlags.Collision && IsCollisionEnabled();
+	const bool bDrawOnlyCollisionMeshes = EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn || EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility;
+	const bool bDrawWireframeCollision = EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled();
 
 	const bool bDynamic = !GGeometryCollectionUseCachedMDCs
 		|| HasViewDependentDPG()
@@ -1175,10 +1178,10 @@ FPrimitiveViewRelevance FGeometryCollectionSceneProxy::GetViewRelevance(const FS
 		|| bWireframe
 		|| bProxyIsSelected
 		// The mesh paint view of a world channel swaps the material on unselected primitives too, in GetDynamicMeshElements.
-		|| (EngineShowFlags.VertexColors && MeshPaintVisualize::ShouldVisualizeUnselected())
+		|| (EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors && MeshPaintVisualize::ShouldVisualizeUnselected())
 		|| bDrawOnlyCollisionMeshes
 		|| bDrawWireframeCollision
-		|| View->Family->EngineShowFlags.Bounds;
+		|| View->Family->EngineShowFlags.As<FDebugShowFlags>().Bounds;
 
 	FPrimitiveViewRelevance Result;
 	Result.bDrawRelevance = IsShown(View);
@@ -1494,7 +1497,7 @@ FPrimitiveViewRelevance FNaniteGeometryCollectionSceneProxy::GetViewRelevance(co
 	LLM_SCOPE_BYTAG(Nanite);
 
 	FPrimitiveViewRelevance Result;
-	Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.NaniteMeshes;
+	Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().NaniteMeshes;
 	Result.bShadowRelevance = IsShadowCast(View);
 	Result.bRenderCustomDepth = Nanite::GetSupportsCustomDepthRendering() && ShouldRenderCustomDepth();
 	Result.bUsesLightingChannels = GetLightingChannelMask() != GetDefaultLightingChannelMask();
@@ -1724,15 +1727,15 @@ bool FNaniteGeometryCollectionSceneProxy::ShowCollisionMeshes(const FEngineShowF
 {
 	if (IsCollisionEnabled())
 	{
-		if (EngineShowFlags.CollisionPawn && CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore)
+		if (EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn && CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore)
 		{
 			return true;
 		}
-		if (EngineShowFlags.CollisionVisibility && CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore)
+		if (EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility && CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore)
 		{
 			return true;
 		}
-		if (EngineShowFlags.Collision)
+		if (EngineShowFlags.As<FDebugShowFlags>().Collision)
 		{
 			return true;
 		}
@@ -1745,7 +1748,7 @@ void FNaniteGeometryCollectionSceneProxy::GetDynamicMeshElements(const TArray<co
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_NaniteGeometryCollectionSceneProxy_GetDynamicMeshElements);
 
 	const FEngineShowFlags& EngineShowFlags = ViewFamily.EngineShowFlags;
-	const bool bDrawWireframeCollision = EngineShowFlags.Collision && IsCollisionEnabled();
+	const bool bDrawWireframeCollision = EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled();
 
 	// draw extra stuff ( collision , bounds ... )
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)

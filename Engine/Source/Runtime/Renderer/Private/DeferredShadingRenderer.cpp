@@ -5,6 +5,11 @@
 =============================================================================*/
 
 #include "DeferredShadingRenderer.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "CoreMinimal.h"
 #include "IndirectLightingMethods.h"
 #include "VolumetricFog.h"
@@ -541,7 +546,7 @@ FDeferredShadingSceneRenderer::FDeferredShadingSceneRenderer(const FViewFamilyRe
 	// When activating the view modes from the command line, automatically enable the RayTracingDebug show flag for convenience.
 	if (!Inputs.bHitTesting && ViewFamily.bIsMainViewFamily && GetRayTracingVisualizationData().HasOverrides())
 	{
-		ViewFamily.EngineShowFlags.SetRayTracingDebug(true);
+		ViewFamily.EngineShowFlags.AsMutable<FViewModeShowFlags>().SetRayTracingDebug(true);
 	}
 
 	ViewPipelineStates.SetNum(AllViews.Num());
@@ -717,7 +722,7 @@ bool FDeferredShadingSceneRenderer::ShouldBuildWorldLightGrid(const FViewInfo& V
 	}
 
 	// Path Tracing currently uses its own code to manage lights, so doesn't need to run this.
-	const bool bPathTracingEnabled = ViewFamily.EngineShowFlags.PathTracing && FDataDrivenShaderPlatformInfo::GetSupportsPathTracing(Scene->GetShaderPlatform());
+	const bool bPathTracingEnabled = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing && FDataDrivenShaderPlatformInfo::GetSupportsPathTracing(Scene->GetShaderPlatform());
 	if (bPathTracingEnabled)
 	{
 		return false;
@@ -726,7 +731,7 @@ bool FDeferredShadingSceneRenderer::ShouldBuildWorldLightGrid(const FViewInfo& V
 	return Lumen::UseHardwareRayTracedHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod)
 		|| LumenPT::IsUsingRayTracingLightingGrid(View)
 		|| LumenWorldCache::IsEnabled(ViewFamily)
-		|| ViewFamily.EngineShowFlags.RayTracingDebug;
+		|| ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug;
 #else
 	return false;
 #endif
@@ -739,8 +744,8 @@ void FDeferredShadingSceneRenderer::BeginInitDynamicShadows(FRDGBuilder& GraphBu
 	// This is called from multiple locations and will succeed if the visibility tasks are ready.
 	if (!TaskDatas.DynamicShadows
 		&& GEarlyInitDynamicShadows != 0
-		&& ViewFamily.EngineShowFlags.DynamicShadows
-		&& !ViewFamily.EngineShowFlags.HitProxies
+		&& ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DynamicShadows
+		&& !ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies
 		&& !HasRayTracedOverlay(ViewFamily)
 		&& TaskDatas.VisibilityTaskData->IsTaskWaitingAllowed())
 	{
@@ -750,7 +755,7 @@ void FDeferredShadingSceneRenderer::BeginInitDynamicShadows(FRDGBuilder& GraphBu
 
 void FDeferredShadingSceneRenderer::FinishInitDynamicShadows(FRDGBuilder& GraphBuilder, FDynamicShadowsTaskData*& TaskData, FInstanceCullingManager& InstanceCullingManager)
 {
-	if (ViewFamily.EngineShowFlags.DynamicShadows && !ViewFamily.EngineShowFlags.HitProxies && !HasRayTracedOverlay(ViewFamily))
+	if (ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DynamicShadows && !ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies && !HasRayTracedOverlay(ViewFamily))
 	{
 		// Setup dynamic shadows.
 		if (TaskData)
@@ -907,7 +912,7 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 		{
 			const FNaniteVisualizationData& VisualizationData = GetNaniteVisualizationData();
 
-			bool bVisualizeActive = VisualizationData.IsActive() && ViewFamily.EngineShowFlags.VisualizeNanite;
+			bool bVisualizeActive = VisualizationData.IsActive() && ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeNanite;
 			bool bVisualizeOverdraw = false;
 			bool bEnableAssemblyMeta = false;
 			if (bVisualizeActive)
@@ -1384,7 +1389,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	
 			// Important that this uses consistent logic throughout the frame, so evaluate once and pass in the flag from here
 			// NOTE: Must be done after  system texture initialization
-			const bool bEnableVirtualShadowMaps =ViewFamily.EngineShowFlags.DynamicShadows && !bHasRayTracedOverlay;
+			const bool bEnableVirtualShadowMaps =ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DynamicShadows && !bHasRayTracedOverlay;
 			VirtualShadowMapArray.Initialize(GraphBuilder, Scene->GetVirtualShadowMapCache(), bEnableVirtualShadowMaps, ViewFamily.EngineShowFlags, Views);
 	
 			if (InitViewTaskDatas.LumenFrameTemporaries)
@@ -1486,13 +1491,13 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			if (NaniteVisualization.Update(NaniteViewMode))
 			{
 				// When activating the view modes from the command line, automatically enable the VisualizeNanite show flag for convenience.
-				ViewFamily.EngineShowFlags.SetVisualizeNanite(true);
+				ViewFamily.EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeNanite(true);
 			}
 
-			bVisualizeNanite = NaniteVisualization.IsActive() && ViewFamily.EngineShowFlags.VisualizeNanite;
+			bVisualizeNanite = NaniteVisualization.IsActive() && ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeNanite;
 
 #if !UE_BUILD_SHIPPING
-			const bool bNaniteVisualizationRequested = NaniteVisualization.IsRequested() && ViewFamily.EngineShowFlags.VisualizeNanite;
+			const bool bNaniteVisualizationRequested = NaniteVisualization.IsRequested() && ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeNanite;
 			if (bNaniteVisualizationRequested && !FNaniteVisualizationData::AreRasterVisualizeShadersAvailable())
 			{
 				OnGetOnScreenMessages.AddLambda([](FScreenMessageWriter& ScreenMessageWriter)->void
@@ -1510,7 +1515,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 #endif // WITH_MGPU
 
 	// By default, limit our GPU usage to only GPUs specified in the view masks.
-	RDG_GPU_MASK_SCOPE(GraphBuilder, ViewFamily.EngineShowFlags.PathTracing ? FRHIGPUMask::All() : AllViewsGPUMask);
+	RDG_GPU_MASK_SCOPE(GraphBuilder, ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing ? FRHIGPUMask::All() : AllViewsGPUMask);
 	RDG_EVENT_SCOPE(GraphBuilder, "Scene");
 
 #if RHI_RAYTRACING
@@ -1545,10 +1550,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	// Use read-only depth in the base pass if we have a full depth prepass.
 	const bool bAllowReadOnlyDepthBasePass = bIsEarlyDepthComplete
-		&& !ViewFamily.EngineShowFlags.ShaderComplexity
+		&& !ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity
 		&& !ViewFamily.UseDebugViewPS()
-		&& !ViewFamily.EngineShowFlags.Wireframe
-		&& !ViewFamily.EngineShowFlags.LightMapDensity;
+		&& !ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe
+		&& !ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().LightMapDensity;
 
 	const FExclusiveDepthStencil::Type BasePassDepthStencilAccess =
 		bAllowReadOnlyDepthBasePass
@@ -1592,7 +1597,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		// Prepare the scene for rendering this frame.
 
 #if RHI_RAYTRACING
-		if (ViewFamily.EngineShowFlags.PathTracing)
+		if (ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing)
 		{
 			// Initialize Callable and Miss shader based features. Must be prepared before the SBT is built
 			PreparePathTracingCallableAndMissShaders(GraphBuilder, Scene, ViewFamily, Views);
@@ -1673,9 +1678,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	const bool bFogComposeLocalFogVolumes = (bShouldRenderLocalFogVolumeInVolumetricFog && bShouldRenderVolumetricFog) || bShouldRenderLocalFogVolumeDuringHeightFogPass;
 	bool bHeightFogHasComposedLocalFogVolume = false;
 
-	const bool bRenderDeferredLighting = ViewFamily.EngineShowFlags.Lighting
+	const bool bRenderDeferredLighting = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Lighting
 		&& FeatureLevel >= ERHIFeatureLevel::SM5
-		&& ViewFamily.EngineShowFlags.DeferredLighting
+		&& ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DeferredLighting
 		&& bUseGBuffer
 		&& !bHasRayTracedOverlay;
 
@@ -1752,7 +1757,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	
 	const bool bIsOcclusionTesting = DoOcclusionQueries(ViewFamily)
-		&& (!ViewFamily.EngineShowFlags.Wireframe || bIsViewFrozen);
+		&& (!ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe || bIsViewFrozen);
 	const bool bNeedsPrePass = ShouldRenderPrePass();
 
 	// Sanity check - Note: Nanite forces a Z prepass in ShouldForceFullDepthPass()
@@ -2160,8 +2165,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	};
 
 	const bool bShouldRenderVolumetricCloudBase = ShouldRenderVolumetricCloud(Scene, ViewFamily.EngineShowFlags);
-	const bool bShouldRenderVolumetricCloud = bShouldRenderVolumetricCloudBase && !ViewFamily.EngineShowFlags.VisualizeVolumetricCloudConservativeDensity;
-	const bool bShouldVisualizeVolumetricCloud = bShouldRenderVolumetricCloudBase && !!ViewFamily.EngineShowFlags.VisualizeVolumetricCloudConservativeDensity;
+	const bool bShouldRenderVolumetricCloud = bShouldRenderVolumetricCloudBase && !ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeVolumetricCloudConservativeDensity;
+	const bool bShouldVisualizeVolumetricCloud = bShouldRenderVolumetricCloudBase && !!ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeVolumetricCloudConservativeDensity;
 	const bool bAsyncComputeVolumetricCloud = IsVolumetricRenderTargetEnabled() && IsVolumetricRenderTargetAsyncCompute();
 	const bool bVolumetricRenderTargetRequired = bShouldRenderVolumetricCloud && !bHasRayTracedOverlay;
 
@@ -2239,7 +2244,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			const FSortedLightSetSceneInfo* SortedLightSet = GatherAndSortLightsTask.GetResult();
 
-			if (!ViewFamily.EngineShowFlags.PathTracing)
+			if (!ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing)
 			{
 				TBitArray<SceneRenderingBitArrayAllocator> BuildWorldLightGridViews;
 				BuildWorldLightGridViews.Reserve(Views.Num());
@@ -2304,8 +2309,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		}
 
 		// Capture the SkyLight using the SkyAtmosphere and VolumetricCloud component if available.
-		const bool bRealTimeSkyCaptureEnabled = ReflectionExtension.IsSkyLightRealTimeCaptureEnabled() && Views.Num() > 0 && ViewFamily.EngineShowFlags.SkyLighting;
-		const bool bPathTracedAtmosphere = ViewFamily.EngineShowFlags.PathTracing && Views.Num() > 0 && PathTracing::UsesReferenceAtmosphere(Views[0]);
+		const bool bRealTimeSkyCaptureEnabled = ReflectionExtension.IsSkyLightRealTimeCaptureEnabled() && Views.Num() > 0 && ViewFamily.EngineShowFlags.As<FLightingShowFlags>().SkyLighting;
+		const bool bPathTracedAtmosphere = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing && Views.Num() > 0 && PathTracing::UsesReferenceAtmosphere(Views[0]);
 		if (bRealTimeSkyCaptureEnabled && !bPathTracedAtmosphere)
 		{
 			// Sky capture accesses the view uniform buffer which uses LUT's.
@@ -2435,7 +2440,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		}
 
 		// Must be prepared before the SBT is built
-		if (ViewFamily.EngineShowFlags.PathTracing)
+		if (ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing)
 		{
 			PreparePathTracingHeterogeneousVolumes(GraphBuilder, Scene, Views);
 		}
@@ -2555,7 +2560,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			ExposureIlluminanceSetup = AddSetupExposureIlluminancePass(GraphBuilder, Views, SceneTextures);
 		}
 
-		if (ViewFamily.EngineShowFlags.VisualizeLightCulling)
+		if (ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling)
 		{
 			FRDGTextureRef VisualizeLightCullingTexture = GraphBuilder.CreateTexture(SceneTextures.Color.Target->Desc, TEXT("SceneColorVisualizeLightCulling"));
 			AddClearRenderTargetPass(GraphBuilder, VisualizeLightCullingTexture, FLinearColor::Transparent);
@@ -2833,7 +2838,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					GraphBuilder,
 					VirtualShadowMapArray,
 					*this,
-					ViewFamily.EngineShowFlags.VirtualShadowMapPersistentData);
+					ViewFamily.EngineShowFlags.As<FLightingShowFlags>().VirtualShadowMapPersistentData);
 			}
 		}
 
@@ -3056,7 +3061,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				AddClearStencilPass(GraphBuilder, SceneTextures.Depth.Target);
 			}
 		}
-		else if (HairStrands::HasViewHairStrandsData(Views) && ViewFamily.EngineShowFlags.Lighting)
+		else if (HairStrands::HasViewHairStrandsData(Views) && ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Lighting)
 		{
 			const FSortedLightSetSceneInfo& SortedLightSet = *GatherAndSortLightsTask.GetResult();
 			HairStrandsRenderer.RenderLights(GraphBuilder, SceneTextures, SortedLightSet, ForwardScreenSpaceShadowMaskHairTexture, LightingChannelsTexture);
@@ -3322,7 +3327,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}
 
 			// Draw the sky atmosphere
-			if (!bHasRayTracedOverlay && bShouldRenderSkyAtmosphere && !bRenderSkyAtmosphereInFogSeparateComposition && !IsForwardShadingEnabled(ShaderPlatform) && ViewFamily.EngineShowFlags.DeferredAtmospherePass)
+			if (!bHasRayTracedOverlay && bShouldRenderSkyAtmosphere && !bRenderSkyAtmosphereInFogSeparateComposition && !IsForwardShadingEnabled(ShaderPlatform) && ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DeferredAtmospherePass)
 			{
 				SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_RenderSkyAtmosphere);
 				SkyRenderer.RenderSkyAtmosphere(GraphBuilder, SceneTextures, VisibleLightInfos, VirtualShadowMapArray);
@@ -3695,7 +3700,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			// Path tracer requires the full ray tracing pipeline support, as well as specialized extra shaders.
 			// Most of the ray tracing debug visualizations also require the full pipeline, but some support inline mode.
 			
-			if (ViewFamily.EngineShowFlags.PathTracing 
+			if (ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing 
 				&& FDataDrivenShaderPlatformInfo::GetSupportsPathTracing(Scene->GetShaderPlatform()))
 			{
 				FPathTracingSceneExtension& PathTracingExtension = Scene->GetExtension<FPathTracingSceneExtension>();
@@ -3704,7 +3709,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					PathTracingExtension.Render(GraphBuilder, View, Views, SceneTextures.UniformBuffer, SceneTextures.Color.Target, SceneTextures.Depth.Target, VisibleLightInfos, AllViewsGPUMask, OnGetOnScreenMessages, PathTracingResources);
 				}
 			}
-			else if (ViewFamily.EngineShowFlags.RayTracingDebug)
+			else if (ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug)
 			{
 				// TODO: This will include visible bindings for all views, but we could potentially also provide a way to get visible bindings for a single view
 				// Although that would require running deduplication logic separately for each view in VisibleRayTracingShaderBindingsFinalizeTask
@@ -3759,7 +3764,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				AsyncLumenIndirectLightingOutputs);
 		}
 
-		if (ViewFamily.EngineShowFlags.StationaryLightOverlap)
+		if (ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().StationaryLightOverlap)
 		{
 			UE::Lighting::RenderStationaryLightOverlap(GraphBuilder, *Scene, Views, SceneTextures, LightingChannelsTexture);
 		}
@@ -3994,7 +3999,7 @@ static bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View,
 	}
 
 	// Path tracer and ray tracing visualization debug modes force ray tracing on, regardless of what the view says
-	if (View.Family->EngineShowFlags.PathTracing || View.Family->EngineShowFlags.RayTracingDebug)
+	if (View.Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing || View.Family->EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug)
 	{
 		return true;
 	}
@@ -4094,8 +4099,8 @@ bool HasRayTracedOverlay(const FSceneViewFamily& ViewFamily)
 	}
 
 	return
-		ViewFamily.EngineShowFlags.PathTracing ||
-		(ViewFamily.EngineShowFlags.RayTracingDebug && HasRaytracingDebugViewModeRaytracedOverlay(ViewFamily));
+		ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing ||
+		(ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug && HasRaytracingDebugViewModeRaytracedOverlay(ViewFamily));
 }
 
 void FDeferredShadingSceneRenderer::InitializeRayTracingFlags_RenderThread()

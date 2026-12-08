@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "TranslucentLighting.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "CoreMinimal.h"
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"
@@ -1598,7 +1599,7 @@ void FTranslucentLightInjectionCollector::AddLightForInjection(
 		bool bLightFunctionUsesAtlas = false;
 		bool bApplyLightFunction = false;
 		const FMaterialRenderProxy* LightFunctionMaterialRenderProxy = LightSceneInfo.Proxy->GetLightFunctionMaterial();
-		if (LightFunctionMaterialRenderProxy && View.Family->EngineShowFlags.LightFunctions)
+		if (LightFunctionMaterialRenderProxy && View.Family->EngineShowFlags.As<FLightingShowFlags>().LightFunctions)
 		{
 			const FMaterial& LightFunctionMaterial	= LightFunctionMaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
 
@@ -2911,7 +2912,7 @@ void UE::Translucency::GatherLightingVolumeMarkedVoxels(
 	TArrayView<FViewInfo> Views,
 	const FSortedLightSetSceneInfo& SortedLightSet)
 {
-	if (!IsTranslucencyLightingVolumeUsingVoxelMarking() || !ViewFamily.EngineShowFlags.DirectLighting || !RHISupportsVolumeTextureRendering(ViewFamily.GetShaderPlatform()))
+	if (!IsTranslucencyLightingVolumeUsingVoxelMarking() || !ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DirectLighting || !RHISupportsVolumeTextureRendering(ViewFamily.GetShaderPlatform()))
 	{
 		return;
 	}
@@ -3129,7 +3130,7 @@ static void CollectLightForTranslucencyLightingVolumeInjection(
 
 void FDeferredShadingSceneRenderer::RenderTranslucencyLightingVolume(FRDGBuilder& GraphBuilder, FTranslucencyLightingVolumeTextures& Textures, const FSortedLightSetSceneInfo& SortedLightSet)
 {
-	if (!GUseTranslucencyLightingVolumes || !ViewFamily.EngineShowFlags.DirectLighting || !RHISupportsVolumeTextureRendering(ViewFamily.GetShaderPlatform()))
+	if (!GUseTranslucencyLightingVolumes || !ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DirectLighting || !RHISupportsVolumeTextureRendering(ViewFamily.GetShaderPlatform()))
 	{
 		ReleaseTranslucencyLightingVolumeHistory(Views);
 		return;
@@ -3272,7 +3273,7 @@ void UE::Translucency::RenderLightingVolumeVisualization(
 {
 	if (!GUseTranslucencyLightingVolumes
 		|| !GTranslucencyLightingVolumeVisualize
-		|| !ViewFamily.EngineShowFlags.DirectLighting
+		|| !ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DirectLighting
 		|| !RHISupportsVolumeTextureRendering(ViewFamily.GetShaderPlatform())
 		|| !TranslucencyLightingVolumeTextures.IsValid())
 	{

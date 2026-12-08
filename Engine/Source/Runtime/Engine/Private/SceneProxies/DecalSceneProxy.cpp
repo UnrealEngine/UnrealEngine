@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneProxies/DecalSceneProxy.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "Decals/DecalDesc.h"
 #include "DynamicMeshBuilder.h"
@@ -710,7 +711,7 @@ FPrimitiveViewRelevance FDecalSceneProxy::GetViewRelevance(const FSceneView* Vie
 {
 	FPrimitiveViewRelevance Result;
 
-	Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.Decals;
+	Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Decals;
 	Result.bShadowRelevance = false;
 	Result.bStaticRelevance = true;
 	Result.bDynamicRelevance = false;

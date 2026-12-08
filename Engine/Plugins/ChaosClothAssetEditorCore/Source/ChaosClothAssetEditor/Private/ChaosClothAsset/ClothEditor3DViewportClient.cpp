@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/ClothEditor3DViewportClient.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ChaosClothAsset/ClothEditorMode.h"
 #include "ChaosClothAsset/ClothEditorToolkit.h"
 #include "ChaosClothAsset/ClothEditorSimulationVisualization.h"
@@ -40,7 +41,7 @@ FChaosClothAssetEditor3DViewportClient::FChaosClothAssetEditor3DViewportClient(F
 	// Call this once with the default value to get everything in a consistent state
 	EnableRenderMeshWireframe(bRenderMeshWireframe);
 
-	EngineShowFlags.SetSelectionOutline(true);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(true);
 
 	// Set up Gizmo and TransformProxy
 

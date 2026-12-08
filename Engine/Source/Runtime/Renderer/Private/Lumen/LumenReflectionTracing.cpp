@@ -18,6 +18,7 @@
 #include "RayTracing/RaytracingOptions.h"
 #include "VelocityRendering.h"
 #include "Lumen/LumenShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 int32 GLumenReflectionScreenTraces = 1;
 FAutoConsoleVariableRef CVarLumenReflectionScreenTraces(
@@ -339,7 +340,7 @@ bool RayTracedTranslucency::IsEnabled(const FViewInfo& View)
 		: RayTracedTranslucencyAllowed != 0;
 	
 	return bTranslucencyEnabled
-		&& View.Family->EngineShowFlags.Translucency
+		&& View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().Translucency
 		&& View.AntiAliasingMethod != AAM_MSAA
 		&& Lumen::IsHardwareRayTracedHitLightingSupported(View.GetShaderPlatform())
 		&& Lumen::UseHardwareRayTracing(*View.Family);

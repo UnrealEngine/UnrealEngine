@@ -1660,7 +1660,7 @@ extern ENGINE_API FLinearColor GetViewSelectionColor(const FLinearColor& BaseCol
 
 /**
  * Returns true if the given view is "rich", and all primitives should be forced down the dynamic drawing path so that ApplyViewModeOverrides can implement the rich view feature.
- * A view is rich if is missing the EngineShowFlags.Materials showflag, or has any of the render mode affecting showflags.
+ * A view is rich if is missing the Materials showflag, or has any of the render mode affecting showflags.
  */
 extern ENGINE_API bool IsRichView(const FSceneViewFamily& ViewFamily);
 

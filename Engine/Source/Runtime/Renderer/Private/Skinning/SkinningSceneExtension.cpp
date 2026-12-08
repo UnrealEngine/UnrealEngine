@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkinningSceneExtension.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "Skinning/SkinningCache.h"
 #include "Skinning/SkinningCacheScheduler.h"
 #include "Skinning/SkinningDeformationInputs.h"
@@ -1264,7 +1266,7 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 			Snapshot.ViewToClip = View->ViewMatrices.GetViewToClip();
 			Snapshot.Frustum = View->ViewFrustum;
 			Snapshot.bIsRayTraced = bIsRayTraced;
-			Snapshot.bIsLODSelectionView = Family.EngineShowFlags.LOD;
+			Snapshot.bIsLODSelectionView = Family.EngineShowFlags.As<FPrimitiveShowFlags>().LOD;
 		}
 	}
 
@@ -2581,7 +2583,7 @@ void FSkinningSceneExtension::FRenderer::PostRender(FRDGBuilder& GraphBuilder)
 {
 	SceneData->SkinningCacheScheduler->CaptureVisibilityFeedback(GraphBuilder);
 
-	if (UE::SkinningCache::IsVisualizationEnabled(*ViewFamily) && !ViewFamily->bThumbnailRendering && !ViewFamily->EngineShowFlags.HitProxies)
+	if (UE::SkinningCache::IsVisualizationEnabled(*ViewFamily) && !ViewFamily->bThumbnailRendering && !ViewFamily->EngineShowFlags.As<FEditorShowFlags>().HitProxies)
 	{
 		if (FRDGTextureRef Output = TryCreateViewFamilyTexture(GraphBuilder, *ViewFamily))
 		{

@@ -18,6 +18,7 @@ class FViewInfo;
 	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "PhysicsField", "Physics Field"), .DefaultOn = EShowFlagInitModes::None)
 
 UE_DECLARE_MODULAR_SHOW_FLAGS(FPhysicsFieldShowFlags, PHYSICS_FIELD_SHOW_FLAGS)
+#undef PHYSICS_FIELD_SHOW_FLAGS
 
 /** Scene UB block of the global physics field (Scene.PhysicsField.*). */
 BEGIN_SHADER_PARAMETER_STRUCT(FPhysicsFieldSceneParameters, RENDERER_API)

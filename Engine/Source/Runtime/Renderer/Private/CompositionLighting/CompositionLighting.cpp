@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "CompositionLighting/CompositionLighting.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ScenePrivate.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
@@ -58,9 +60,9 @@ static bool IsReflectionEnvironmentActive(const FSceneView& View)
 
 	// LPV & Screenspace Reflections : Reflection Environment active if either LPV (assumed true if this was called), Reflection Captures or SSR active
 
-	bool IsReflectingEnvironment = View.Family->EngineShowFlags.ReflectionEnvironment;
+	bool IsReflectingEnvironment = View.Family->EngineShowFlags.As<FLightingShowFlags>().ReflectionEnvironment;
 	bool HasReflectionCaptures = (Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.RegisteredReflectionCaptures.Num() > 0);
-	bool HasSSR = View.Family->EngineShowFlags.ScreenSpaceReflections;
+	bool HasSSR = View.Family->EngineShowFlags.As<FLightingShowFlags>().ScreenSpaceReflections;
 
 	return (Scene->GetFeatureLevel() >= ERHIFeatureLevel::SM5 && IsReflectingEnvironment && (HasReflectionCaptures || HasSSR) && !IsForwardShadingEnabled(View.GetShaderPlatform()));
 }
@@ -71,7 +73,7 @@ static bool IsSkylightActive(const FViewInfo& View)
 	const FSkyLightSceneProxy* SkyLight = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight();
 	return SkyLight 
 		&& SkyLight->ProcessedTexture
-		&& View.Family->EngineShowFlags.SkyLighting;
+		&& View.Family->EngineShowFlags.As<FLightingShowFlags>().SkyLighting;
 }
 
 bool ShouldRenderScreenSpaceAmbientOcclusion(const FViewInfo& View, bool bLumenWantsSSAO)
@@ -79,11 +81,11 @@ bool ShouldRenderScreenSpaceAmbientOcclusion(const FViewInfo& View, bool bLumenW
 	bool bEnabled = true;
 
 	bEnabled = View.FinalPostProcessSettings.AmbientOcclusionIntensity > 0
-		&& View.Family->EngineShowFlags.Lighting
+		&& View.Family->EngineShowFlags.As<FLightingShowFlags>().Lighting
 		&& View.FinalPostProcessSettings.AmbientOcclusionRadius >= 0.1f
 		&& !View.Family->UseDebugViewPS()
 		&& (FSSAOHelper::GetNumAmbientOcclusionLevels() != 0)
-		&& (FSSAOHelper::IsBasePassAmbientOcclusionRequired(View) || IsAmbientCubemapPassRequired(View) || IsReflectionEnvironmentActive(View) || IsSkylightActive(View) || IsForwardShadingEnabled(View.GetShaderPlatform()) || View.Family->EngineShowFlags.VisualizeBuffer || bLumenWantsSSAO);
+		&& (FSSAOHelper::IsBasePassAmbientOcclusionRequired(View) || IsAmbientCubemapPassRequired(View) || IsReflectionEnvironmentActive(View) || IsSkylightActive(View) || IsForwardShadingEnabled(View.GetShaderPlatform()) || View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeBuffer || bLumenWantsSSAO);
 
 	return bEnabled;
 }

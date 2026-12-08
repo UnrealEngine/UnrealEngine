@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MoviePipelinePanoramicPass.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "CanvasTypes.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -45,11 +46,11 @@ void UMoviePipelinePanoramicPass::MoviePipelineRenderShowFlagOverride(FEngineSho
 	// Panoramics can't support any of these.
 	OutShowFlag.AsMutable<FPostProcessShowFlags>().SetVignette(false);
 	OutShowFlag.AsMutable<FPostProcessShowFlags>().SetSceneColorFringe(false);
-	OutShowFlag.SetPhysicalMaterialMasks(false);
+	OutShowFlag.AsMutable<FPrimitiveShowFlags>().SetPhysicalMaterialMasks(false);
 	OutShowFlag.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
 	/*if(bPathTracer)
 	{
-		OutShowFlag.SetPathTracing(true);
+		OutShowFlag.AsMutable<FLightingShowFlags>().SetPathTracing(true);
 		OutViewModeIndex = EViewModeIndex::VMI_PathTracing;
 	}*/
 	// OutShowFlag.SetBloom(false); ToDo: Does bloom work?

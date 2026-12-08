@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PixelInspectorSampler.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "PixelInspectorResult.h"
@@ -85,11 +89,11 @@ FEditorViewportClient* FindViewport(int32 Id)
 static bool HasCapturePass(const FEngineShowFlags& Flags)
 {
 	return Flags.As<FPostProcessShowFlags>().PostProcessing
-		&& !Flags.VisualizeDistanceFieldAO
-		&& !Flags.VisualizeShadingModels
-		&& !Flags.VisualizeVolumetricCloudConservativeDensity
-		&& !Flags.ShaderComplexity
-		&& !Flags.VisualizeDOF;
+		&& !Flags.As<FVisualizeShowFlags>().VisualizeDistanceFieldAO
+		&& !Flags.As<FVisualizeShowFlags>().VisualizeShadingModels
+		&& !Flags.As<FVisualizeShowFlags>().VisualizeVolumetricCloudConservativeDensity
+		&& !Flags.As<FViewModeShowFlags>().ShaderComplexity
+		&& !Flags.As<FVisualizeShowFlags>().VisualizeDOF;
 }
 
 static const TCHAR* UnsupportedCaptureError =
@@ -548,11 +552,11 @@ private:
 		const FEngineShowFlags& ShowFlags = View.Family->EngineShowFlags;
 		const bool bPostProcessingEnabled = (GetFeatureLevelShadingPath(View.GetFeatureLevel()) == EShadingPath::Deferred)
 			? ShowFlags.As<FPostProcessShowFlags>().PostProcessing &&
-				!ShowFlags.VisualizeDistanceFieldAO &&
-				!ShowFlags.VisualizeShadingModels &&
-				!ShowFlags.VisualizeVolumetricCloudConservativeDensity &&
-				!ShowFlags.ShaderComplexity
-			: ShowFlags.As<FPostProcessShowFlags>().PostProcessing && !ShowFlags.ShaderComplexity && IsMobileHDR();
+				!ShowFlags.As<FVisualizeShowFlags>().VisualizeDistanceFieldAO &&
+				!ShowFlags.As<FVisualizeShowFlags>().VisualizeShadingModels &&
+				!ShowFlags.As<FVisualizeShowFlags>().VisualizeVolumetricCloudConservativeDensity &&
+				!ShowFlags.As<FViewModeShowFlags>().ShaderComplexity
+			: ShowFlags.As<FPostProcessShowFlags>().PostProcessing && !ShowFlags.As<FViewModeShowFlags>().ShaderComplexity && IsMobileHDR();
 		const bool bGammaOnly = !bPostProcessingEnabled || !ShowFlags.As<FPostProcessShowFlags>().Tonemapper;
 		OutputDevice = bGammaOnly ? EDisplayOutputFormat::SDR_sRGB : View.Family->RenderTarget->GetDisplayOutputFormat();
 		OutputGamut = View.Family->RenderTarget->GetDisplayColorGamut();
@@ -574,8 +578,8 @@ private:
 
 			// Exclude material overrides from view modes. Colors remain available.
 			// AO overrides and debug color/roughness ranges are not checked here.
-			const bool bOriginalMaterials = ShowFlags.Materials && ShowFlags.Lighting && !ShowFlags.PathTracing
-				&& !ShowFlags.Wireframe && !View.Family->UseDebugViewPS()
+			const bool bOriginalMaterials = ShowFlags.As<FPrimitiveShowFlags>().Materials && ShowFlags.As<FLightingShowFlags>().Lighting && !ShowFlags.As<FLightingShowFlags>().PathTracing
+				&& !ShowFlags.As<FPrimitiveShowFlags>().Wireframe && !View.Family->UseDebugViewPS()
 				&& View.DiffuseOverrideParameter == FVector4f(0, 0, 0, 1)
 				&& View.SpecularOverrideParameter == FVector4f(0, 0, 0, 1)
 				&& View.NormalOverrideParameter == FVector4f(0, 0, 0, 1)

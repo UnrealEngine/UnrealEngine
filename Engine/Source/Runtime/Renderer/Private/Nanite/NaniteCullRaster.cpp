@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NaniteCullRaster.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "CoreMinimal.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "NaniteVisualizationData.h"
@@ -4235,27 +4237,27 @@ void FRenderer::AddPass_PrimitiveFilter()
 	
 	EFilterFlags HiddenFilterFlags = Configuration.HiddenFilterFlags;
 	
-	if (!SceneView.Family->EngineShowFlags.StaticMeshes)
+	if (!SceneView.Family->EngineShowFlags.As<FPrimitiveShowFlags>().StaticMeshes)
 	{
 		HiddenFilterFlags |= EFilterFlags::StaticMesh;
 	}
 
-	if (!SceneView.Family->EngineShowFlags.InstancedStaticMeshes)
+	if (!SceneView.Family->EngineShowFlags.As<FPrimitiveShowFlags>().InstancedStaticMeshes)
 	{
 		HiddenFilterFlags |= EFilterFlags::InstancedStaticMesh;
 	}
 
-	if (!SceneView.Family->EngineShowFlags.InstancedFoliage)
+	if (!SceneView.Family->EngineShowFlags.As<FPrimitiveShowFlags>().InstancedFoliage)
 	{
 		HiddenFilterFlags |= EFilterFlags::Foliage;
 	}
 
-	if (!SceneView.Family->EngineShowFlags.InstancedGrass)
+	if (!SceneView.Family->EngineShowFlags.As<FPrimitiveShowFlags>().InstancedGrass)
 	{
 		HiddenFilterFlags |= EFilterFlags::Grass;
 	}
 
-	if (!SceneView.Family->EngineShowFlags.Landscape)
+	if (!SceneView.Family->EngineShowFlags.As<FPrimitiveShowFlags>().Landscape)
 	{
 		HiddenFilterFlags |= EFilterFlags::Landscape;
 	}
@@ -7618,9 +7620,9 @@ void FConfiguration::SetViewFlags(const FSceneView& View)
 	bIsGameView							= View.bIsGameView;
 	bIsSceneCapture						= View.bIsSceneCapture;
 	bIsReflectionCapture				= View.bIsReflectionCapture;
-	bGameShowFlag						= !!View.Family->EngineShowFlags.Game;
-	bEditorShowFlag						= !!View.Family->EngineShowFlags.Editor;
-	bDrawOnlyRootGeometry				= !View.Family->EngineShowFlags.NaniteStreamingGeometry;
+	bGameShowFlag						= !!View.Family->EngineShowFlags.As<FEditorShowFlags>().Game;
+	bEditorShowFlag						= !!View.Family->EngineShowFlags.As<FEditorShowFlags>().Editor;
+	bDrawOnlyRootGeometry				= !View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().NaniteStreamingGeometry;
 }
 
 void FInstanceHierarchyDriver::Init(FRDGBuilder& GraphBuilder, bool bInIsEnabled, bool bTwoPassOcclusion, const FGlobalShaderMap* ShaderMap, FSceneInstanceCullingQuery* SceneInstanceCullingQuery, FRDGBufferRef InViewDrawRanges)

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SensingComponentVisualizer.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 
 #include "Components/ActorComponent.h"
 #include "Containers/Array.h"
@@ -18,7 +19,7 @@
 
 void FSensingComponentVisualizer::DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI)
 {
-	if (View->Family->EngineShowFlags.VisualizeSenses)
+	if (View->Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeSenses)
 	{
 		const UPawnSensingComponent* Senses = Cast<const UPawnSensingComponent>(Component);
 		if (Senses != NULL)

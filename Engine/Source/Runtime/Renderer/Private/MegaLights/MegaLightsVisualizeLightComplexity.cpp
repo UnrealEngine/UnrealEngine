@@ -6,6 +6,7 @@
 #include "PixelShaderUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "LogRenderer.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 
 static TAutoConsoleVariable<int32> CVarMegaLightsVisualizeTileClassification(
 	TEXT("r.MegaLights.Visualize.TileClassification"),
@@ -79,7 +80,7 @@ namespace MegaLights
 	EMegaLightsDebugTarget GetVisualizeLightComplexityTarget(const FViewInfo& View)
 	{
 		const FMegaLightsVisualizationData& VisualizationData = GetMegaLightsVisualizationData();
-		const FMegaLightsVisualizationData::EModeID ModeID = View.Family && View.Family->EngineShowFlags.VisualizeMegaLights ?
+		const FMegaLightsVisualizationData::EModeID ModeID = View.Family && View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeMegaLights ?
 			VisualizationData.GetModeID(View.CurrentMegaLightsVisualizationMode) :
 			FMegaLightsVisualizationData::EModeID::Invalid;
 

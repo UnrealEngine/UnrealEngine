@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnnotationSceneExtension.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "BatchedElements.h"
 #include "Engine/Engine.h"
@@ -35,7 +38,7 @@ namespace UE::StateStream::Annotation
 
 static bool ShouldDrawInView(const FViewInfo& View)
 {
-	return !View.bIsVirtualTexture && View.Family->EngineShowFlags.BillboardSprites;
+	return !View.bIsVirtualTexture && View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().BillboardSprites;
 }
 
 /** The pass a sprite proxy with editor compositing, which every sprite producer requests, drew in for the view. */
@@ -66,19 +69,19 @@ static bool IsShownInView(
 	}
 
 #if WITH_EDITOR
-	if (EngineShowFlags.Game && Visibility.bOwnerEditorOnly)
+	if (EngineShowFlags.As<FEditorShowFlags>().Game && Visibility.bOwnerEditorOnly)
 	{
 		return false;
 	}
 
-	if (EngineShowFlags.Editor)
+	if (EngineShowFlags.As<FEditorShowFlags>().Editor)
 	{
 		if (!Visibility.bVisibleInEditor || (Visibility.HiddenEditorViews & View.EditorViewBitflag) != 0)
 		{
 			return false;
 		}
 
-		const bool bCollisionView = EngineShowFlags.CollisionVisibility || EngineShowFlags.CollisionPawn;
+		const bool bCollisionView = EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn;
 		if (bCollisionView && !Visibility.bCollisionEnabled)
 		{
 			return false;
@@ -90,7 +93,7 @@ static bool IsShownInView(
 		bool bVisibleInGame = Visibility.bVisibleInGame;
 #if WITH_EDITOR
 		// "G" mode in an editor viewport hides what the editor hides.
-		bVisibleInGame = bVisibleInGame && (View.bIsGameView || !EngineShowFlags.Game || Visibility.bVisibleInEditor);
+		bVisibleInGame = bVisibleInGame && (View.bIsGameView || !EngineShowFlags.As<FEditorShowFlags>().Game || Visibility.bVisibleInEditor);
 #endif
 		if (!bVisibleInGame)
 		{
@@ -181,7 +184,7 @@ static FLinearColor GetSpriteColor(
 	const FLinearColor PrimitiveColor = bSelected ? Color : (EditorState ? EditorState->PrimitiveColor : FLinearColor::White);
 	Color.A = 1.0f;
 
-	return View.Family->EngineShowFlags.ActorColoration ? PrimitiveColor : Color;
+	return View.Family->EngineShowFlags.As<FEditorShowFlags>().ActorColoration ? PrimitiveColor : Color;
 }
 
 FAnnotationSceneExtension::FAnnotationSceneExtension(FScene& InScene)

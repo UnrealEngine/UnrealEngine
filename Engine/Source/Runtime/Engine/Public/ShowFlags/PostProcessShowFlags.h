@@ -59,3 +59,4 @@
 	Flag(StereoRendering, NSLOCTEXT("UnrealEd", "StereoRenderingSF", "Stereoscopic Rendering"), .DefaultOn = EShowFlagInitModes::None, .Group = SFG_Hidden, .PresetModes = EShowFlagPresetModes::OffWithDisableAdvancedFeatures)
 
 UE_DECLARE_MODULAR_SHOW_FLAGS(FPostProcessShowFlags, POST_PROCESS_SHOW_FLAGS, ENGINE_API)
+#undef POST_PROCESS_SHOW_FLAGS

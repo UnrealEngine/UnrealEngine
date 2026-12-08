@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ShadowSceneRenderer.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "Algo/HeapPush.h"
 #include "Algo/Impl/BinaryHeap.h"
 #include "ShadowScene.h"
@@ -28,6 +29,7 @@
 	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "DebugDrawDistantVirtualSMLightsSF", "Debug Draw Distant VSM Lights"), .DefaultOn = EShowFlagInitModes::None)
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FDistantVirtualShadowMapLightsShowFlags, DebugDrawDistantVirtualSMLights, SFG_Advanced, DISTANT_VIRTUAL_SHADOW_MAP_LIGHTS_SHOW_FLAGS)
+#undef DISTANT_VIRTUAL_SHADOW_MAP_LIGHTS_SHOW_FLAGS
 
 CSV_DECLARE_CATEGORY_EXTERN(VSM);
 
@@ -124,7 +126,7 @@ bool IsVSMOnePassProjectionEnabled(const FEngineShowFlags& ShowFlags)
 {
 	return CVarVirtualShadowOnePassProjection.GetValueOnAnyThread() 
 		// Debug outputs from projection pass do not support one pass projection
-		&& (ShowFlags.VisualizeVirtualShadowMap == 0);
+		&& (ShowFlags.As<FVisualizeShowFlags>().VisualizeVirtualShadowMap == 0);
 }
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("VSM Total Raster Bins"), STAT_VSMNaniteBasePassTotalRasterBins, STATGROUP_ShadowRendering);

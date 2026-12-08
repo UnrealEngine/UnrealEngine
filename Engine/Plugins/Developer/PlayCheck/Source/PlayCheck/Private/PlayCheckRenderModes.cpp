@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlayCheckRenderModes.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 #include "Components/SkinnedMeshComponent.h"
 #include "Engine/Engine.h"
@@ -481,20 +482,20 @@ void FPlayCheckRenderModes::HoldLightShowFlags(FClientState& State, UGameViewpor
 		return;
 	}
 	FEngineShowFlags& ShowFlags = ViewportClient.EngineShowFlags;
-	State.bPriorLumenGlobalIllumination = ShowFlags.LumenGlobalIllumination;
-	State.bPriorLumenReflections = ShowFlags.LumenReflections;
-	State.bPriorVirtualShadowMapPersistentData = ShowFlags.VirtualShadowMapPersistentData;
-	ShowFlags.SetLumenGlobalIllumination(false);
-	ShowFlags.SetLumenReflections(false);
-	ShowFlags.SetVirtualShadowMapPersistentData(false);
+	State.bPriorLumenGlobalIllumination = ShowFlags.As<FLightingShowFlags>().LumenGlobalIllumination;
+	State.bPriorLumenReflections = ShowFlags.As<FLightingShowFlags>().LumenReflections;
+	State.bPriorVirtualShadowMapPersistentData = ShowFlags.As<FLightingShowFlags>().VirtualShadowMapPersistentData;
+	ShowFlags.AsMutable<FLightingShowFlags>().SetLumenGlobalIllumination(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetLumenReflections(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetVirtualShadowMapPersistentData(false);
 	State.bShowFlagsHeld = true;
 	State.bShowFlagOverrideLogged = false;
 	UE_LOGF(LogPlayCheck, Log, "FPlayCheckRenderModes: player %d show flag LumenGlobalIllumination %d -> %d",
-		State.PlayerNumber, State.bPriorLumenGlobalIllumination ? 1 : 0, ShowFlags.LumenGlobalIllumination ? 1 : 0);
+		State.PlayerNumber, State.bPriorLumenGlobalIllumination ? 1 : 0, ShowFlags.As<FLightingShowFlags>().LumenGlobalIllumination ? 1 : 0);
 	UE_LOGF(LogPlayCheck, Log, "FPlayCheckRenderModes: player %d show flag LumenReflections %d -> %d",
-		State.PlayerNumber, State.bPriorLumenReflections ? 1 : 0, ShowFlags.LumenReflections ? 1 : 0);
+		State.PlayerNumber, State.bPriorLumenReflections ? 1 : 0, ShowFlags.As<FLightingShowFlags>().LumenReflections ? 1 : 0);
 	UE_LOGF(LogPlayCheck, Log, "FPlayCheckRenderModes: player %d show flag VirtualShadowMapPersistentData %d -> %d",
-		State.PlayerNumber, State.bPriorVirtualShadowMapPersistentData ? 1 : 0, ShowFlags.VirtualShadowMapPersistentData ? 1 : 0);
+		State.PlayerNumber, State.bPriorVirtualShadowMapPersistentData ? 1 : 0, ShowFlags.As<FLightingShowFlags>().VirtualShadowMapPersistentData ? 1 : 0);
 }
 
 void FPlayCheckRenderModes::ReassertLightShowFlags(FClientState& State, UGameViewportClient& ViewportClient)
@@ -503,22 +504,22 @@ void FPlayCheckRenderModes::ReassertLightShowFlags(FClientState& State, UGameVie
 	// Full hands back, and the flag goes off again for this frame.
 	FEngineShowFlags& ShowFlags = ViewportClient.EngineShowFlags;
 	bool bOverridden = false;
-	if (ShowFlags.LumenGlobalIllumination)
+	if (ShowFlags.As<FLightingShowFlags>().LumenGlobalIllumination)
 	{
 		State.bPriorLumenGlobalIllumination = true;
-		ShowFlags.SetLumenGlobalIllumination(false);
+		ShowFlags.AsMutable<FLightingShowFlags>().SetLumenGlobalIllumination(false);
 		bOverridden = true;
 	}
-	if (ShowFlags.LumenReflections)
+	if (ShowFlags.As<FLightingShowFlags>().LumenReflections)
 	{
 		State.bPriorLumenReflections = true;
-		ShowFlags.SetLumenReflections(false);
+		ShowFlags.AsMutable<FLightingShowFlags>().SetLumenReflections(false);
 		bOverridden = true;
 	}
-	if (ShowFlags.VirtualShadowMapPersistentData)
+	if (ShowFlags.As<FLightingShowFlags>().VirtualShadowMapPersistentData)
 	{
 		State.bPriorVirtualShadowMapPersistentData = true;
-		ShowFlags.SetVirtualShadowMapPersistentData(false);
+		ShowFlags.AsMutable<FLightingShowFlags>().SetVirtualShadowMapPersistentData(false);
 		bOverridden = true;
 	}
 	if (bOverridden && !State.bShowFlagOverrideLogged)
@@ -547,12 +548,12 @@ void FPlayCheckRenderModes::RestoreLightShowFlags(FClientState& State, UGameView
 		SetFlag(bPrior);
 		UE_LOGF(LogPlayCheck, Log, "FPlayCheckRenderModes: player %d show flag %ls %d -> %d (restored)", State.PlayerNumber, FlagName, 0, bPrior ? 1 : 0);
 	};
-	RestoreFlag(TEXT("LumenGlobalIllumination"), ShowFlags.LumenGlobalIllumination, State.bPriorLumenGlobalIllumination,
-		[&ShowFlags](const bool bValue) { ShowFlags.SetLumenGlobalIllumination(bValue); });
-	RestoreFlag(TEXT("LumenReflections"), ShowFlags.LumenReflections, State.bPriorLumenReflections,
-		[&ShowFlags](const bool bValue) { ShowFlags.SetLumenReflections(bValue); });
-	RestoreFlag(TEXT("VirtualShadowMapPersistentData"), ShowFlags.VirtualShadowMapPersistentData, State.bPriorVirtualShadowMapPersistentData,
-		[&ShowFlags](const bool bValue) { ShowFlags.SetVirtualShadowMapPersistentData(bValue); });
+	RestoreFlag(TEXT("LumenGlobalIllumination"), ShowFlags.As<FLightingShowFlags>().LumenGlobalIllumination, State.bPriorLumenGlobalIllumination,
+		[&ShowFlags](const bool bValue) { ShowFlags.AsMutable<FLightingShowFlags>().SetLumenGlobalIllumination(bValue); });
+	RestoreFlag(TEXT("LumenReflections"), ShowFlags.As<FLightingShowFlags>().LumenReflections, State.bPriorLumenReflections,
+		[&ShowFlags](const bool bValue) { ShowFlags.AsMutable<FLightingShowFlags>().SetLumenReflections(bValue); });
+	RestoreFlag(TEXT("VirtualShadowMapPersistentData"), ShowFlags.As<FLightingShowFlags>().VirtualShadowMapPersistentData, State.bPriorVirtualShadowMapPersistentData,
+		[&ShowFlags](const bool bValue) { ShowFlags.AsMutable<FLightingShowFlags>().SetVirtualShadowMapPersistentData(bValue); });
 	State.bShowFlagsHeld = false;
 }
 

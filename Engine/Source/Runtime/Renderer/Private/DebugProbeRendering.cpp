@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DebugProbeRendering.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "PixelShaderUtils.h"
 #include "ShaderParameterStruct.h"
 #include "SceneRendering.h"
@@ -14,6 +16,7 @@
 	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeLightingOnProbesSF", "Debug Lighting on Probes"), .DefaultOn = EShowFlagInitModes::None)
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FVisualizeLightingOnProbesShowFlags, VisualizeLightingOnProbes, SFG_Visualize, VISUALIZE_LIGHTING_ON_PROBES_SHOW_FLAGS)
+#undef VISUALIZE_LIGHTING_ON_PROBES_SHOW_FLAGS
 
 // We do not want such debug in shipping build or when the editor is not available.
 #define DEBUG_PROBE_ENABLED (!UE_BUILD_SHIPPING && WITH_EDITORONLY_DATA)
@@ -93,9 +96,9 @@ IMPLEMENT_GLOBAL_SHADER(FStampDeferredDebugProbePS, "/Engine/Private/DebugProbes
 
 static bool ViewRequiresAndSupportsIlluminanceMeter(const FViewInfo& View)
 {
-	if (View.Family->EngineShowFlags.VisualizeHDR		// This is the debug view contain the illuminance meter
+	if (View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeHDR		// This is the debug view contain the illuminance meter
 		&& IsIlluminanceMeterSupportedByView(View)		// For instance: forward shading does not work with illuminance meter (we need a material buffer to work with)
-		&& !View.Family->EngineShowFlags.Wireframe)		// Disable when in wireframe mode
+		&& !View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe)		// Disable when in wireframe mode
 	{
 		return true;
 	}

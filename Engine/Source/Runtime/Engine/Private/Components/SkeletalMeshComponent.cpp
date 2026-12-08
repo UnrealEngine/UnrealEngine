@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Components/SkeletalMeshComponent.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "Animation/AnimStats.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
@@ -4654,7 +4655,7 @@ float USkeletalMeshComponent::CalculateMass(FName BoneName)
 
 bool USkeletalMeshComponent::IsShown(const FEngineShowFlags& ShowFlags) const
 {
-	return ShowFlags.SkeletalMeshes;
+	return ShowFlags.As<FPrimitiveShowFlags>().SkeletalMeshes;
 }
 
 #if WITH_EDITOR

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/BillboardComponent.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "MeshElementCollector.h"
 #include "SceneView.h"
 #include "UObject/ConstructorHelpers.h"
@@ -144,7 +146,7 @@ public:
 
 					ColorToUse.A = 1.0f;
 
-					const FLinearColor& SpriteColor = View->Family->EngineShowFlags.ActorColoration ? PrimitiveColorToUse : ColorToUse;
+					const FLinearColor& SpriteColor = View->Family->EngineShowFlags.As<FEditorShowFlags>().ActorColoration ? PrimitiveColorToUse : ColorToUse;
 
 					Collector.GetPDI(ViewIndex)->DrawSprite(
 						Origin,
@@ -175,7 +177,7 @@ public:
 
 	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 	{
-		bool bVisible = View->Family->EngineShowFlags.BillboardSprites;
+		bool bVisible = View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().BillboardSprites;
 #if WITH_EDITOR
 		if ( GIsEditor && bVisible && SpriteCategoryIndex != INDEX_NONE && SpriteCategoryIndex < View->SpriteCategoryVisibility.Num() )
 		{
@@ -581,7 +583,7 @@ FBoxSphereBounds UBillboardComponent::CalcBounds(const FTransform& LocalToWorld)
 
 bool UBillboardComponent::IsShown(const FEngineShowFlags& ShowFlags) const
 {
-	return ShowFlags.BillboardSprites;
+	return ShowFlags.As<FPrimitiveShowFlags>().BillboardSprites;
 }
 
 #if WITH_EDITOR

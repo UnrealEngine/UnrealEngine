@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RayTracing.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #if RHI_RAYTRACING
 
@@ -284,7 +288,7 @@ namespace RayTracing
 		LumenHardwareRayTracing::SetRayTracingSceneOptions(View, DiffuseIndirectMethod, ReflectionsMethod, *this);
 		RayTracingShadows::SetRayTracingSceneOptions(View.bHasRayTracingShadows, *this);
 
-		if (ViewFamily.EngineShowFlags.RayTracingDebug && !IsRayTracingVisualizeOpaqueOnly())
+		if (ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug && !IsRayTracingVisualizeOpaqueOnly())
 		{
 			if (!bTranslucentGeometry)
 			{
@@ -300,7 +304,7 @@ namespace RayTracing
 			bTranslucentGeometry = false;
 		}
 
-        if (ViewFamily.EngineShowFlags.PathTracing)
+        if (ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing)
 		{
             // When path tracing, always include translucent geometry
 			bTranslucentGeometry = true;
@@ -314,7 +318,7 @@ namespace RayTracing
 		}
 		
 
-		bIncludeSky = GRayTracingExcludeSky == 0 || ViewFamily.EngineShowFlags.PathTracing;
+		bIncludeSky = GRayTracingExcludeSky == 0 || ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing;
 
 		bLightingChannelsUsingAHS = MegaLights::IsEnabled(ViewFamily) && MegaLights::IsUsingLightingChannels();
 	}
@@ -559,17 +563,17 @@ namespace RayTracing
 		{
 			ActiveRayTracingProxyTypes = GActiveRayTracingProxyTypes;
 
-			if (!View.Family->EngineShowFlags.StaticMeshes)
+			if (!View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().StaticMeshes)
 			{
 				EnumRemoveFlags(ActiveRayTracingProxyTypes, ERayTracingProxyType::StaticMesh);
 			}
 
-			if (!View.Family->EngineShowFlags.SkeletalMeshes)
+			if (!View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().SkeletalMeshes)
 			{
 				EnumRemoveFlags(ActiveRayTracingProxyTypes, ERayTracingProxyType::SkeletalMesh);
 			}
 
-			if (!View.Family->EngineShowFlags.NaniteMeshes)
+			if (!View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().NaniteMeshes)
 			{
 				EnumRemoveFlags(ActiveRayTracingProxyTypes, ERayTracingProxyType::NaniteProxy);
 			}
@@ -1516,7 +1520,7 @@ namespace RayTracing
 		FScene& Scene = TaskData.Scene;
 		FViewInfo& View = TaskData.View;
 
-		const bool bGameView = View.bIsGameView || View.Family->EngineShowFlags.Game;
+		const bool bGameView = View.bIsGameView || View.Family->EngineShowFlags.As<FEditorShowFlags>().Game;
 		const ERayTracingProxyType ActiveRayTracingProxyTypes = TaskData.ActiveRayTracingProxyTypes;
 
 		const bool bPerformRayTracing = GetSceneViewState(View) != nullptr && !View.bIsReflectionCapture && View.IsRayTracingAllowedForView();

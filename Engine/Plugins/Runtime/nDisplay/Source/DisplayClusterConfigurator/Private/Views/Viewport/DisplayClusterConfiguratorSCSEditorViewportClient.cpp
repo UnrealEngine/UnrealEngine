@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Views/Viewport/DisplayClusterConfiguratorSCSEditorViewportClient.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "Materials/Material.h"
 #include "Settings/LevelEditorViewportSettings.h"
@@ -62,7 +63,7 @@ FDisplayClusterConfiguratorSCSEditorViewportClient::FDisplayClusterConfiguratorS
 	Widget->SetSnapEnabled(true);
 
 	// Selectively set particular show flags that we need
-	EngineShowFlags.SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
 
 	DefaultSettings = UAssetViewerSettings::Get();
 	check(DefaultSettings);
@@ -441,12 +442,12 @@ void FDisplayClusterConfiguratorSCSEditorViewportClient::ProcessClick(class FSce
 		*/
 		if (HitProxy->IsA(HWidgetAxis::StaticGetType()))
 		{
-			const bool bOldModeWidgets1 = EngineShowFlags.ModeWidgets;
-			const bool bOldModeWidgets2 = View.Family->EngineShowFlags.ModeWidgets;
+			const bool bOldModeWidgets1 = EngineShowFlags.As<FEditorShowFlags>().ModeWidgets;
+			const bool bOldModeWidgets2 = View.Family->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets;
 
-			EngineShowFlags.SetModeWidgets(false);
+			EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(false);
 			FSceneViewFamily* SceneViewFamily = const_cast<FSceneViewFamily*>(View.Family);
-			SceneViewFamily->EngineShowFlags.SetModeWidgets(false);
+			SceneViewFamily->EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(false);
 			bool bWasWidgetDragging = Widget->IsDragging();
 			Widget->SetDragging(false);
 
@@ -463,8 +464,8 @@ void FDisplayClusterConfiguratorSCSEditorViewportClient::ProcessClick(class FSce
 			}
 
 			// Undo the evil
-			EngineShowFlags.SetModeWidgets(bOldModeWidgets1);
-			SceneViewFamily->EngineShowFlags.SetModeWidgets(bOldModeWidgets2);
+			EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(bOldModeWidgets1);
+			SceneViewFamily->EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(bOldModeWidgets2);
 
 			Widget->SetDragging(bWasWidgetDragging);
 
@@ -929,9 +930,9 @@ HHitProxy* FDisplayClusterConfiguratorSCSEditorViewportClient::GetHitProxyWithou
 
 	if (HitProxy->IsA(HWidgetAxis::StaticGetType()))
 	{
-		const bool bOldModeWidgets = EngineShowFlags.ModeWidgets;
+		const bool bOldModeWidgets = EngineShowFlags.As<FEditorShowFlags>().ModeWidgets;
 
-		EngineShowFlags.SetModeWidgets(false);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(false);
 		bool bWasWidgetDragging = Widget->IsDragging();
 		Widget->SetDragging(false);
 
@@ -943,7 +944,7 @@ HHitProxy* FDisplayClusterConfiguratorSCSEditorViewportClient::GetHitProxyWithou
 		HitProxy = Viewport->GetHitProxy(X, Y);
 
 		// Undo the evil
-		EngineShowFlags.SetModeWidgets(bOldModeWidgets);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(bOldModeWidgets);
 
 		Widget->SetDragging(bWasWidgetDragging);
 

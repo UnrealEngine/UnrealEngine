@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GridSampleGrassSceneProxy.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "ConvexVolume.h"
 #include "Engine/Engine.h"
@@ -975,7 +977,7 @@ void FGridSampleGrassSceneProxy::DestroyRenderThreadResources()
 void FGridSampleGrassSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const
 {
 #if WITH_EDITOR
-	if ((IsSelected() || IsHovered()) && ViewFamily.EngineShowFlags.Selection)
+	if ((IsSelected() || IsHovered()) && ViewFamily.EngineShowFlags.As<FEditorShowFlags>().Selection)
 	{
 		// The placement rect is world axis-aligned, so component rotation deliberately does not turn it. An unbounded axis has no rect to draw.
 		const bool bDrawRect = Config.PlaneHalfExtentCm.GetMax() < TNumericLimits<float>::Max();
@@ -1050,7 +1052,7 @@ void FGridSampleGrassSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 			continue;
 		}
 		// Per view, not the family: one call can span families with different show flags.
-		const bool bWireframe = bAllowDebugViewmodes && Views[ViewIndex]->Family->EngineShowFlags.Wireframe;
+		const bool bWireframe = bAllowDebugViewmodes && Views[ViewIndex]->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 		if (bWireframe && !WireframeMaterialProxy && GEngine->WireframeMaterial)
 		{
 			FColoredMaterialRenderProxy* ColoredProxy = new FColoredMaterialRenderProxy(GEngine->WireframeMaterial->GetRenderProxy(), GetSelectionColor(GetWireframeColor(), IsSelected(), IsHovered(), false));

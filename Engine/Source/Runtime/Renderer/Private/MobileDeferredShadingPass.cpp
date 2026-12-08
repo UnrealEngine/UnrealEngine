@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MobileDeferredShadingPass.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "BasePassRendering.h"
 #include "PSOPrecacheValidation.h"
 #include "SceneView.h"
@@ -600,7 +601,7 @@ static void GetLightMaterial(const FCachedLightMaterial& DefaultLightMaterial, c
 static bool MobileLightUsesLightFunctionAtlas(const FViewInfo& View, const FLightSceneProxy* Proxy)
 {
 	const FMaterialRenderProxy* LightFunctionMaterialProxy = Proxy->GetLightFunctionMaterial();
-	if (!View.Family->EngineShowFlags.LightFunctions
+	if (!View.Family->EngineShowFlags.As<FLightingShowFlags>().LightFunctions
 		|| LightFunctionMaterialProxy == nullptr
 		|| !Proxy->HasValidLightFunctionAtlasSlot()
 		|| !LightFunctionAtlas::IsEnabled(View, LightFunctionAtlas::ELightFunctionAtlasSystem::DeferredLighting))
@@ -703,7 +704,7 @@ void RenderReflectionEnvironmentSkyLighting(
 	// Skylights with static lighting already had their diffuse contribution baked into lightmaps
 	const bool bDynamicSkyLight = ReflectionExtension.HasDynamicSkyLight();
 	// A static skylight still takes part in the reflection composite
-	const bool bSkyLight = ReflectionExtension.HasSkyLightWithCubemapSource() && View.Family->EngineShowFlags.SkyLighting;
+	const bool bSkyLight = ReflectionExtension.HasSkyLightWithCubemapSource() && View.Family->EngineShowFlags.As<FLightingShowFlags>().SkyLighting;
 	const bool bEnableDynamicSkyLight = bSkyLight && bDynamicSkyLight;
 	const bool bClustredReflection = (View.NumBoxReflectionCaptures + View.NumSphereReflectionCaptures) > 0;
 	const bool bPlanarReflection = ReflectionExtension.GetForwardPassGlobalPlanarReflection() != nullptr;
@@ -856,7 +857,7 @@ static void RenderDirectionalLight(
 	// When sampling the atlas, the default light function material is used with the atlas permutation.
 	const bool bUseLightFunctionAtlas = MobileLightUsesLightFunctionAtlas(View, DirectionalLight.Proxy);
 	const FMaterialRenderProxy* LightFunctionMaterialProxy = nullptr;
-	if (View.Family->EngineShowFlags.LightFunctions && !bUseLightFunctionAtlas)
+	if (View.Family->EngineShowFlags.As<FLightingShowFlags>().LightFunctions && !bUseLightFunctionAtlas)
 	{
 		LightFunctionMaterialProxy = DirectionalLight.Proxy->GetLightFunctionMaterial();
 	}
@@ -881,8 +882,8 @@ static void RenderDirectionalLight(
 
 	// Skylights with static lighting already had their diffuse contribution baked into lightmaps
 	const bool bDynamicSkyLight = Scene.GetExtension<FReflectionEnvironmentSceneExtension>().HasDynamicSkyLight();
-	const bool bEnableSkyLight = bDynamicSkyLight && View.Family->EngineShowFlags.SkyLighting;
-	const bool bDynamicShadows = DirectionalLight.Proxy->CastsDynamicShadow() && View.Family->EngineShowFlags.DynamicShadows;
+	const bool bEnableSkyLight = bDynamicSkyLight && View.Family->EngineShowFlags.As<FLightingShowFlags>().SkyLighting;
+	const bool bDynamicShadows = DirectionalLight.Proxy->CastsDynamicShadow() && View.Family->EngineShowFlags.As<FLightingShowFlags>().DynamicShadows;
 	// A single volume per voxel is never baked, but the lighting passes still sample it directly unless mobile multi-view is enabled.
 	const bool bEnableALVs = AmbientLightingVolumeBakedTints.AmbientLightingVolumeBakedTintsEnabled > 0
 		|| (PlatformUsesAmbientLightingVolumeSingleVolumePerVoxel(View.GetShaderPlatform()) && !View.Aspects.IsMobileMultiViewEnabled() && View.AmbientLightingVolumeViewData.GPUInstanceCount > 0);
@@ -1026,7 +1027,7 @@ static int RenderDirectionalLights(
 		}
 	}
 
-	if (View.IsRuntimeReflectionCapture() && View.Family->EngineShowFlags.SkyLighting && ReflectionExtension.GetSkyLight() && CVarReflectionCaptureRuntimeSkyLightPixels.GetValueOnRenderThread())
+	if (View.IsRuntimeReflectionCapture() && View.Family->EngineShowFlags.As<FLightingShowFlags>().SkyLighting && ReflectionExtension.GetSkyLight() && CVarReflectionCaptureRuntimeSkyLightPixels.GetValueOnRenderThread())
 	{
 		RenderSkyLightToSky(RHICmdList, Scene, View);
 	}
@@ -1142,12 +1143,12 @@ static void CollectLocalLightDrawCommands(
 	// The simplified permutation only exists for shadowed point/spot lights, everything else renders full quality
 	const bool bSimplified = bSimpleShading && bShouldCastLocalLightShadow && !bIsRectLight;
 
-	const bool bUseIESTexture = !bSimplified && View.Family->EngineShowFlags.TexturedLightProfiles && LightSceneInfo.Proxy->GetIESTextureResource();
+	const bool bUseIESTexture = !bSimplified && View.Family->EngineShowFlags.As<FLightingShowFlags>().TexturedLightProfiles && LightSceneInfo.Proxy->GetIESTextureResource();
 
 	// When sampling the atlas, the default light function material is used with the atlas permutation.
 	const bool bUseLightFunctionAtlas = !bSimplified && MobileLightUsesLightFunctionAtlas(View, LightSceneInfo.Proxy);
 	const FMaterialRenderProxy* LightFunctionMaterialProxy = nullptr;
-	if (!bSimplified && !bUseLightFunctionAtlas && View.Family->EngineShowFlags.LightFunctions)
+	if (!bSimplified && !bUseLightFunctionAtlas && View.Family->EngineShowFlags.As<FLightingShowFlags>().LightFunctions)
 	{
 		LightFunctionMaterialProxy = LightSceneInfo.Proxy->GetLightFunctionMaterial();
 	}

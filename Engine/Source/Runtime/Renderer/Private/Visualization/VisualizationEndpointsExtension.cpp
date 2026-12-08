@@ -13,6 +13,7 @@
 #include "SceneExtensions.h"
 #include "SceneRendering.h"
 #include "ShadingModelVisualization.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "SkyAtmosphereVisualization.h"
 #include "SparseVolumeTextureStreamingVisualization.h"
 #include "SubsurfaceVisualization.h"
@@ -68,7 +69,7 @@ namespace UE::Renderer::Visualization
 		virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override
 		{
 			FSceneRenderer* SceneRenderer = InSceneRenderer.AsSceneRenderer();
-			if (EngineShowFlags.HitProxies || !SceneRenderer || InSceneRenderer.Views.IsEmpty())
+			if (EngineShowFlags.As<FEditorShowFlags>().HitProxies || !SceneRenderer || InSceneRenderer.Views.IsEmpty())
 			{
 				return nullptr;
 			}

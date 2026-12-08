@@ -1,6 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorViewportClient.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "ActorFactories/ActorFactory.h"
@@ -526,7 +532,7 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 	// Most editor viewports do not want motion blur.
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
 
-	EngineShowFlags.SetSnap(1);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(1);
 
 	SetViewMode(IsPerspective() ? PerspViewModeIndex : OrthoViewModeIndex);
 
@@ -1365,7 +1371,7 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 			*/
 			if (CVarEditorDisableFogInOrthoDebugViews->GetBool())
 			{
-				ViewFamily->EngineShowFlags.SetFog(false);
+				ViewFamily->EngineShowFlags.AsMutable<FLightingShowFlags>().SetFog(false);
 			}
 		};
 
@@ -2508,11 +2514,11 @@ void FEditorViewportClient::UpdateLightingShowFlags( FEngineShowFlags& InOutShow
 			{
 				// Is unlit mode currently enabled?  We'll make sure that all of the regular unlit view
 				// mode show flags are set (not just EngineShowFlags.Lighting), so we don't disrupt other view modes
-				if (!InOutShowFlags.Lighting)
+				if (!InOutShowFlags.As<FLightingShowFlags>().Lighting)
 				{
 					// We have lights in the scene now so go ahead and turn lighting back on
 					// designer can see what they're interacting with!
-					InOutShowFlags.SetLighting(true);
+					InOutShowFlags.AsMutable<FLightingShowFlags>().SetLighting(true);
 				}
 
 				// No longer forcing lighting to be off
@@ -2521,11 +2527,11 @@ void FEditorViewportClient::UpdateLightingShowFlags( FEngineShowFlags& InOutShow
 			else
 			{
 				// Is lighting currently enabled?
-				if (InOutShowFlags.Lighting)
+				if (InOutShowFlags.As<FLightingShowFlags>().Lighting)
 				{
 					// No lights in the scene, so make sure that lighting is turned off so the level
 					// designer can see what they're interacting with!
-					InOutShowFlags.SetLighting(false);
+					InOutShowFlags.AsMutable<FLightingShowFlags>().SetLighting(false);
 				}
 			}
 		}
@@ -2576,12 +2582,12 @@ bool FEditorViewportClient::CalculateEditorConstrainedViewRect(FSlateRect& OutSa
 
 void FEditorViewportClient::DrawSafeFrames(FViewport& InViewport, FSceneView& View, FCanvas& Canvas)
 {
-	if (EngineShowFlags.CameraAspectRatioBars || EngineShowFlags.CameraSafeFrames)
+	if (EngineShowFlags.As<FEditorShowFlags>().CameraAspectRatioBars || EngineShowFlags.As<FEditorShowFlags>().CameraSafeFrames)
 	{
 		FSlateRect SafeRect;
 		if (CalculateEditorConstrainedViewRect(SafeRect, &InViewport, Canvas.GetDPIScale()))
 		{
-			if (EngineShowFlags.CameraSafeFrames)
+			if (EngineShowFlags.As<FEditorShowFlags>().CameraSafeFrames)
 			{
 				FSlateRect InnerRect = SafeRect.InsetBy(FMargin(0.5f * SafePadding * SafeRect.GetSize().Size()));
 				FCanvasBoxItem BoxItem(FVector2D(InnerRect.Left, InnerRect.Top), FVector2D(InnerRect.GetSize()));
@@ -2589,7 +2595,7 @@ void FEditorViewportClient::DrawSafeFrames(FViewport& InViewport, FSceneView& Vi
 				Canvas.DrawItem(BoxItem);
 			}
 
-			if (EngineShowFlags.CameraAspectRatioBars)
+			if (EngineShowFlags.As<FEditorShowFlags>().CameraAspectRatioBars)
 			{
 				const int32 SizeX = InViewport.GetSizeXY().X;
 				const int32 SizeY = InViewport.GetSizeXY().Y;
@@ -3155,7 +3161,7 @@ void FEditorViewportClient::HandleToggleShowFlag(FEngineShowFlags::EShowFlag Eng
 	EngineShowFlags.SetSingleFlag(EngineShowFlagIndex, !bOldState);
 
 	// If changing collision flag, need to do special handling for hidden objects.
-	if (EngineShowFlagIndex == FEngineShowFlags::EShowFlag::SF_Collision)
+	if (EngineShowFlagIndex == FDebugShowFlags::IndexOf(FDebugShowFlags::EIndex::Collision))
 	{
 		UpdateHiddenCollisionDrawing();
 	}
@@ -3311,7 +3317,7 @@ void FEditorViewportClient::ChangeGroomVisualizationMode(FName InName)
 {
 	SetViewMode(VMI_VisualizeGroom);
 	CurrentGroomVisualizationMode = InName;
-	EngineShowFlags.SetShaderPrint(true);
+	EngineShowFlags.AsMutable<FDebugShowFlags>().SetShaderPrint(true);
 }
 
 bool FEditorViewportClient::IsGroomVisualizationModeSelected(FName InName) const
@@ -3330,9 +3336,9 @@ bool FEditorViewportClient::IsVisualizeCalibrationMaterialEnabled() const
 	const URendererSettings* Settings = GetDefault<URendererSettings>();
 	check(Settings);
 
-	return ((EngineShowFlags.VisualizeCalibrationCustom && Settings->VisualizeCalibrationCustomMaterialPath.IsValid()) ||
-		(EngineShowFlags.VisualizeCalibrationColor  && Settings->VisualizeCalibrationColorMaterialPath.IsValid()) ||
-		(EngineShowFlags.VisualizeCalibrationGrayscale && Settings->VisualizeCalibrationGrayscaleMaterialPath.IsValid()));
+	return ((EngineShowFlags.As<FVisualizeShowFlags>().VisualizeCalibrationCustom && Settings->VisualizeCalibrationCustomMaterialPath.IsValid()) ||
+		(EngineShowFlags.As<FVisualizeShowFlags>().VisualizeCalibrationColor  && Settings->VisualizeCalibrationColorMaterialPath.IsValid()) ||
+		(EngineShowFlags.As<FVisualizeShowFlags>().VisualizeCalibrationGrayscale && Settings->VisualizeCalibrationGrayscaleMaterialPath.IsValid()));
 }
 
 void FEditorViewportClient::ChangeRayTracingDebugVisualizationMode(FName InName)
@@ -3392,9 +3398,9 @@ bool FEditorViewportClient::SupportsPreviewResolutionFraction() const
 	}
 
 	// Don't do preview screen percentage in certain cases.
-	if (EngineShowFlags.VisualizeBuffer 
-		|| EngineShowFlags.MeshEdges
-		|| EngineShowFlags.VisualizeNanite
+	if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeBuffer 
+		|| EngineShowFlags.As<FEditorShowFlags>().MeshEdges
+		|| EngineShowFlags.As<FVisualizeShowFlags>().VisualizeNanite
 		|| IsVisualizeCalibrationMaterialEnabled())
 	{
 		return false;
@@ -3405,11 +3411,11 @@ bool FEditorViewportClient::SupportsPreviewResolutionFraction() const
 
 EViewStatusForScreenPercentage FEditorViewportClient::GetViewStatusForScreenPercentage() const
 {
-	if (EngineShowFlags.PathTracing)
+	if (EngineShowFlags.As<FLightingShowFlags>().PathTracing)
 	{
 		return EViewStatusForScreenPercentage::PathTracer;
 	}
-	else if (EngineShowFlags.As<FPostProcessShowFlags>().StereoRendering || EngineShowFlags.VREditing)
+	else if (EngineShowFlags.As<FPostProcessShowFlags>().StereoRendering || EngineShowFlags.As<FEditorShowFlags>().VREditing)
 	{
 		return EViewStatusForScreenPercentage::VR;
 	}
@@ -4672,7 +4678,7 @@ void FEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 
 	if( !AllowsCinematicControl() )
 	{
-		if( !UseEngineShowFlags.Game )
+		if( !UseEngineShowFlags.As<FEditorShowFlags>().Game )
 		{
 			// in the editor, disable camera motion blur and other rendering features that rely on the former frame
 			// unless the view port is cinematic controlled
@@ -4709,7 +4715,7 @@ void FEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 
 	if (bIsGeometryInspectionMode && bIsGeometryInspectionWireframeOn)
 	{
-		ViewFamily.EngineShowFlags.SetMeshEdges(true);
+		ViewFamily.EngineShowFlags.AsMutable<FEditorShowFlags>().SetMeshEdges(true);
 	}
 
 	UpdateLightingShowFlags( ViewFamily.EngineShowFlags );
@@ -4726,7 +4732,7 @@ void FEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	// Set the view hit proxies flag as early as possible (but after EngineShowFlagOverride) so that view extensions can check whether they render in the hit proxy pass in SetupView
 	if (Canvas->IsHitTesting())
 	{
-		ViewFamily.EngineShowFlags.SetHitProxies(1);
+		ViewFamily.EngineShowFlags.AsMutable<FEditorShowFlags>().SetHitProxies(1);
 
 		// Keeps requests meant for the viewport's main render from being answered by its hit proxy render too.
 		ViewFamily.RenderContext = TEXT("HitProxy");
@@ -4822,7 +4828,7 @@ void FEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	}
 
 	ViewFamily.bSplitScreenDebugAllowed = true;
-	ViewFamily.bIsMainViewFamily = !ViewFamily.EngineShowFlags.Wireframe;			// Prefer non-wireframe views as "main" view family
+	ViewFamily.bIsMainViewFamily = !ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;			// Prefer non-wireframe views as "main" view family
 
 	UDebugDrawService::Setup(DebugDrawContext, ViewFamily);
 
@@ -4854,7 +4860,7 @@ void FEditorViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	}
 
 	// Axes indicators
-	const bool bShouldDrawAxes = (bDrawAxes && !ViewFamily.EngineShowFlags.Game) || (bDrawAxesGame && ViewFamily.EngineShowFlags.Game);
+	const bool bShouldDrawAxes = (bDrawAxes && !ViewFamily.EngineShowFlags.As<FEditorShowFlags>().Game) || (bDrawAxesGame && ViewFamily.EngineShowFlags.As<FEditorShowFlags>().Game);
 	const bool bIsViewportUIHidden = ModeTools && ModeTools->IsViewportUIHidden();
 	const EAxisList::Type AxisDisplayCoordinateSystem = AxisDisplayInfo::GetAxisDisplayCoordinateSystem();
 
@@ -6229,37 +6235,37 @@ void FEditorViewportClient::SetCameraLock()
 
 void FEditorViewportClient::SetShowGrid()
 {
-	EngineShowFlags.SetGrid(!EngineShowFlags.Grid);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetGrid(!EngineShowFlags.As<FEditorShowFlags>().Grid);
 	if (FEngineAnalytics::IsAvailable())
 	{
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.Toolbar"), TEXT("EngineShowFlags.Grid"), EngineShowFlags.Grid ? TEXT("True") : TEXT("False"));
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.Toolbar"), TEXT("EngineShowFlags.Grid"), EngineShowFlags.As<FEditorShowFlags>().Grid ? TEXT("True") : TEXT("False"));
 	}
 	Invalidate();
 }
 
 bool FEditorViewportClient::IsSetShowGridChecked() const
 {
-	return EngineShowFlags.Grid;
+	return EngineShowFlags.As<FEditorShowFlags>().Grid;
 }
 
 void FEditorViewportClient::SetShowBounds(bool bShow)
 {
-	EngineShowFlags.SetBounds(bShow);
+	EngineShowFlags.AsMutable<FDebugShowFlags>().SetBounds(bShow);
 }
 
 void FEditorViewportClient::ToggleShowBounds()
 {
-	EngineShowFlags.SetBounds(!EngineShowFlags.Bounds);
+	EngineShowFlags.AsMutable<FDebugShowFlags>().SetBounds(!EngineShowFlags.As<FDebugShowFlags>().Bounds);
 	if (FEngineAnalytics::IsAvailable())
 	{
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.Toolbar"), TEXT("Bounds"), FString::Printf(TEXT("%d"), EngineShowFlags.Bounds));
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.Toolbar"), TEXT("Bounds"), FString::Printf(TEXT("%d"), EngineShowFlags.As<FDebugShowFlags>().Bounds));
 	}
 	Invalidate();
 }
 
 bool FEditorViewportClient::IsSetShowBoundsChecked() const
 {
-	return EngineShowFlags.Bounds;
+	return EngineShowFlags.As<FDebugShowFlags>().Bounds;
 }
 
 void FEditorViewportClient::UpdateHiddenCollisionDrawing()
@@ -6271,7 +6277,7 @@ void FEditorViewportClient::UpdateHiddenCollisionDrawing()
 		if (World != nullptr)
 		{
 			// See if this is a collision view mode
-			bool bCollisionMode = EngineShowFlags.Collision || EngineShowFlags.CollisionVisibility || EngineShowFlags.CollisionPawn;
+			bool bCollisionMode = EngineShowFlags.As<FDebugShowFlags>().Collision || EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn;
 
 			// Tell engine to create proxies for hidden components, so we can still draw collision
 			if (World->bCreateRenderStateForHiddenComponentsWithCollsion != bCollisionMode)
@@ -6288,14 +6294,14 @@ void FEditorViewportClient::UpdateHiddenCollisionDrawing()
 
 void FEditorViewportClient::SetShowCollision()
 {
-	EngineShowFlags.SetCollision(!EngineShowFlags.Collision);
+	EngineShowFlags.AsMutable<FDebugShowFlags>().SetCollision(!EngineShowFlags.As<FDebugShowFlags>().Collision);
 	UpdateHiddenCollisionDrawing();
 	Invalidate();
 }
 
 bool FEditorViewportClient::IsSetShowCollisionChecked() const
 {
-	return EngineShowFlags.Collision;
+	return EngineShowFlags.As<FDebugShowFlags>().Collision;
 }
 
 void FEditorViewportClient::ToggleGeometryInspectionShowWireframe()
@@ -7100,20 +7106,20 @@ void FEditorViewportClient::DrawActorScreenSpaceBoundingBox( FCanvas* InCanvas, 
 void FEditorViewportClient::SetGameView(bool bGameViewEnable)
 {
 	// backup this state as we want to preserve it
-	const bool bAuthoringOverlay = EngineShowFlags.AuthoringOverlay;
-	const bool bEditorPrimitives = EngineShowFlags.EditorPrimitives;
+	const bool bAuthoringOverlay = EngineShowFlags.As<FEditorShowFlags>().AuthoringOverlay;
+	const bool bEditorPrimitives = EngineShowFlags.As<FEditorShowFlags>().EditorPrimitives;
 
 	// defaults
 	FEngineShowFlags GameFlags(ESFIM_Game);
 	FEngineShowFlags EditorFlags(ESFIM_Editor);
 	{
 		// likely we can take the existing state
-		if(EngineShowFlags.Game)
+		if(EngineShowFlags.As<FEditorShowFlags>().Game)
 		{
 			GameFlags = EngineShowFlags;
 			EditorFlags = LastEngineShowFlags;
 		}
-		else if(LastEngineShowFlags.Game)
+		else if(LastEngineShowFlags.As<FEditorShowFlags>().Game)
 		{
 			GameFlags = LastEngineShowFlags;
 			EditorFlags = EngineShowFlags;
@@ -7133,20 +7139,20 @@ void FEditorViewportClient::SetGameView(bool bGameViewEnable)
 	}
 
 	// maintain this state
-	EngineShowFlags.SetAuthoringOverlay(bAuthoringOverlay);
-	LastEngineShowFlags.SetAuthoringOverlay(bAuthoringOverlay);
-	EngineShowFlags.SetEditorPrimitives(bEditorPrimitives);
-	LastEngineShowFlags.SetEditorPrimitives(bEditorPrimitives);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetAuthoringOverlay(bAuthoringOverlay);
+	LastEngineShowFlags.AsMutable<FEditorShowFlags>().SetAuthoringOverlay(bAuthoringOverlay);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetEditorPrimitives(bEditorPrimitives);
+	LastEngineShowFlags.AsMutable<FEditorShowFlags>().SetEditorPrimitives(bEditorPrimitives);
 
 	//reset game engine show flags that may have been turned on by making a selection in game view
 	if(bGameViewEnable)
 	{
-		EngineShowFlags.SetModeWidgets(true); // Enable "Mode Widgets" by default when entering game mode
-		EngineShowFlags.SetSelection(false);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(true); // Enable "Mode Widgets" by default when entering game mode
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelection(false);
 		ShowWidget(false); // Hide the widget
 	}
 
-	EngineShowFlags.SetSelectionOutline(bGameViewEnable ? false : GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(bGameViewEnable ? false : GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
 
 	ApplyViewMode(GetViewMode(), IsPerspective(), EngineShowFlags);
 
@@ -7159,20 +7165,20 @@ void FEditorViewportClient::SetGameView(bool bGameViewEnable)
 void FEditorViewportClient::SetVREditView(bool bVREditViewEnable)
 {
 	// backup this state as we want to preserve it
-	const bool bAuthoringOverlay = EngineShowFlags.AuthoringOverlay;
-	const bool bEditorPrimitives = EngineShowFlags.EditorPrimitives;
+	const bool bAuthoringOverlay = EngineShowFlags.As<FEditorShowFlags>().AuthoringOverlay;
+	const bool bEditorPrimitives = EngineShowFlags.As<FEditorShowFlags>().EditorPrimitives;
 
 	// defaults
 	FEngineShowFlags VREditFlags(ESFIM_VREditing);
 	FEngineShowFlags EditorFlags(ESFIM_Editor);
 	{
 		// likely we can take the existing state
-		if (EngineShowFlags.VREditing)
+		if (EngineShowFlags.As<FEditorShowFlags>().VREditing)
 		{
 			VREditFlags = EngineShowFlags;
 			EditorFlags = LastEngineShowFlags;
 		}
-		else if (LastEngineShowFlags.VREditing)
+		else if (LastEngineShowFlags.As<FEditorShowFlags>().VREditing)
 		{
 			VREditFlags = LastEngineShowFlags;
 			EditorFlags = EngineShowFlags;
@@ -7191,19 +7197,19 @@ void FEditorViewportClient::SetVREditView(bool bVREditViewEnable)
 		LastEngineShowFlags = VREditFlags;
 	}
 	// maintain this state
-	EngineShowFlags.SetAuthoringOverlay(bAuthoringOverlay);
-	LastEngineShowFlags.SetAuthoringOverlay(bAuthoringOverlay);
-	EngineShowFlags.SetEditorPrimitives(bEditorPrimitives);
-	LastEngineShowFlags.SetEditorPrimitives(bEditorPrimitives);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetAuthoringOverlay(bAuthoringOverlay);
+	LastEngineShowFlags.AsMutable<FEditorShowFlags>().SetAuthoringOverlay(bAuthoringOverlay);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetEditorPrimitives(bEditorPrimitives);
+	LastEngineShowFlags.AsMutable<FEditorShowFlags>().SetEditorPrimitives(bEditorPrimitives);
 
 	//reset game engine show flags that may have been turned on by making a selection in game view
 	if (bVREditViewEnable)
 	{
-		EngineShowFlags.SetModeWidgets(false);
-		EngineShowFlags.SetBillboardSprites(false);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(false);
+		EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetBillboardSprites(false);
 	}
 
-	EngineShowFlags.SetSelectionOutline(bVREditViewEnable ? true : GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(bVREditViewEnable ? true : GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
 
 	ApplyViewMode(GetViewMode(), IsPerspective(), EngineShowFlags);
 

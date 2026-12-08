@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UI/Widgets/Editor/SDMMaterialPreview.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AdvancedPreviewScene.h"
@@ -556,8 +557,8 @@ TSharedRef<FEditorViewportClient> SDMMaterialPreview::MakeEditorViewportClient()
 	EditorViewportClient->SetViewLocationForOrbiting(FVector::ZeroVector);
 	EditorViewportClient->bSetListenerPosition = false;
 	EditorViewportClient->EngineShowFlags.EnableAdvancedFeatures();
-	EditorViewportClient->EngineShowFlags.SetLighting(true);
-	EditorViewportClient->EngineShowFlags.SetIndirectLightingCache(true);
+	EditorViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(true);
+	EditorViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetIndirectLightingCache(true);
 	EditorViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
 	EditorViewportClient->Invalidate();
 	EditorViewportClient->VisibilityDelegate.BindSP(this, &SDMMaterialPreview::IsVisible);

@@ -18,6 +18,7 @@
 #include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ViewFamilyRenderInputs.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
@@ -106,7 +107,7 @@ bool FViewFamilyRenderInputsFlushTest::RunTest(const FString& Parameters)
 	// Path tracing can't share a builder execution with other renderers, so adding this family needs a flush.
 	FSceneViewFamilyContext SecondFamily(MakeFamilyValues(*RenderTarget, *Scene));
 	SecondFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(SecondFamily, 1.0f));
-	SecondFamily.EngineShowFlags.SetPathTracing(true);
+	SecondFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetPathTracing(true);
 	AddView(SecondFamily);
 
 	FSceneRenderBuilder SceneRenderBuilder(Scene);
@@ -304,7 +305,7 @@ bool FViewFamilyRenderInputsPlanarReflectionShowFlagsTest::RunTest(const FString
 	FlushRenderingCommands();
 
 	// Set after registering, which resets the show flags from the component's settings.
-	Reflection->ShowFlags.SetPathTracing(true);
+	Reflection->ShowFlags.AsMutable<FLightingShowFlags>().SetPathTracing(true);
 
 	if (!Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetPlanarReflections_GameThread().Contains(Reflection.Get()))
 	{
@@ -327,7 +328,7 @@ bool FViewFamilyRenderInputsPlanarReflectionShowFlagsTest::RunTest(const FString
 	if (!bCompatible)
 	{
 		// Adding an incompatible parent fails the builder's check, and the reflection can't render without its parent's renderer.
-		RenderInputs->ViewFamily.EngineShowFlags.SetPathTracing(true);
+		RenderInputs->ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetPathTracing(true);
 	}
 	SceneRenderBuilder.AddRenderer(RenderInputs, &RenderNothing);
 	SceneRenderBuilder.Execute();

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UVEditorToolkit.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AdvancedPreviewScene.h"
@@ -661,12 +663,12 @@ void FUVEditorToolkit::PostInitAssetEditor()
 		Client->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 
 		// Disable the dithering of occluded portions of gizmos.
-		Client->EngineShowFlags.SetOpaqueCompositeEditorPrimitives(true);
+		Client->EngineShowFlags.AsMutable<FEditorShowFlags>().SetOpaqueCompositeEditorPrimitives(true);
 
 		// Disable hardware occlusion queries, which make it harder to use vertex shaders to pull materials
 		// toward camera for z ordering because non-translucent materials start occluding themselves (once
 		// the component bounds are behind the displaced geometry).
-		Client->EngineShowFlags.SetDisableOcclusionQueries(true);
+		Client->EngineShowFlags.AsMutable<FDebugShowFlags>().SetDisableOcclusionQueries(true);
 	};
 	SetCommonViewportClientOptions(ViewportClient.Get());
 

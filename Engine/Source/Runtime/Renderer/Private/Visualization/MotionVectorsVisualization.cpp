@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MotionVectorsVisualization.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "RenderTargetViewModeCompositor.h"
 
 #if UE_WITH_RENDER_VISUALIZATION
@@ -340,13 +341,13 @@ namespace UE::Renderer::MotionVectors::ViewModes
 			virtual bool AddRequests(FSceneRenderer& Renderer) override
 			{
 				const FEngineShowFlags& EngineShowFlags = Renderer.ViewFamily.EngineShowFlags;
-				if (EngineShowFlags.VisualizeMotionBlur)
+				if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeMotionBlur)
 				{
 					bMotionBlur = true;
 					bMotionBlurDebugInformation = CVarVisualizeMotionBlurEnableDebugInformation.GetValueOnRenderThread();
 					AddViewRequests(Renderer, MotionBlur::VelocityEndpoint, FInstancedStruct::Make(GetMotionBlurVisualizationParameters()));
 				}
-				else if (EngineShowFlags.VisualizeMotionVectors || EngineShowFlags.VisualizeReprojection)
+				else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeMotionVectors || EngineShowFlags.As<FVisualizeShowFlags>().VisualizeReprojection)
 				{
 					AddViewRequests(Renderer, VisualizationEndpoint, FInstancedStruct());
 				}

@@ -2,6 +2,7 @@
 
 #include "ThumbnailRendering/BlendSpaceThumbnailRenderer.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "Misc/App.h"
 #include "ShowFlags.h"
 #include "SceneView.h"
@@ -59,7 +60,7 @@ void UBlendSpaceThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint3
 
 			ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
 			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
-			ViewFamily.EngineShowFlags.LOD = 0;
+			ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().LOD = 0;
 
 			RenderViewFamily(Canvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, X, Y, Width, Height));
 			ThumbnailScene->SetBlendSpace(nullptr);

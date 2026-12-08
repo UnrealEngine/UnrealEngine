@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Layers/CompositeLayerSceneCapture.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Camera/CameraComponent.h"
@@ -342,7 +343,7 @@ void UCompositeLayerSceneCapture::OnEndOfFrameUpdate(UWorld* InWorld)
 	{
 		UpdateCaptureSource(*SceneCaptureComponent);
 		UpdateCameraSettings(*SceneCaptureComponent);
-		SceneCaptureComponent->ShowFlags.SetAllowPrimitiveAlphaHoldout(false);
+		SceneCaptureComponent->ShowFlags.AsMutable<FPrimitiveShowFlags>().SetAllowPrimitiveAlphaHoldout(false);
 		UpdateSceneCaptureComponents(*SceneCaptureComponent, Actors);
 	}
 }
@@ -994,5 +995,5 @@ void UCompositeLayerSceneCapture::ApplyPresetSettings(UCompositeSceneCapture2DCo
 	}
 
 	// Enforce recursive-compositing guard regardless of ShowFlagSettings.
-	InCaptureComponent.ShowFlags.SetAllowPrimitiveAlphaHoldout(false);
+	InCaptureComponent.ShowFlags.AsMutable<FPrimitiveShowFlags>().SetAllowPrimitiveAlphaHoldout(false);
 }

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NaniteVisualize.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "NaniteVisualizationData.h"
 #include "PostProcess/SceneFilterRendering.h"
@@ -694,7 +695,7 @@ void AddVisualizationPasses(
 
 	FRDGBufferRef PickingBuffer = nullptr;
 
-	if (Scene && Views.Num() > 0 && VisualizationData.IsActive() && EngineShowFlags.VisualizeNanite)
+	if (Scene && Views.Num() > 0 && VisualizationData.IsActive() && EngineShowFlags.As<FVisualizeShowFlags>().VisualizeNanite)
 	{
 		// Don't create the hit proxy ID buffer until it's needed
 		// TODO: Permutation with hit proxy support to keep this clean when !WITH_EDITOR?

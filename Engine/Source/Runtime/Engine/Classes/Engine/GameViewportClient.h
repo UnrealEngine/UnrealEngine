@@ -545,7 +545,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 */
 	ENGINE_API virtual void PeekNetworkFailureMessages(UWorld *InWorld, UNetDriver *NetDriver, enum ENetworkFailure::Type FailureType, const FString& ErrorString);
 
-	/** Make sure all navigation objects have appropriate path rendering components set.  Called when EngineShowFlags.Navigation is set. */
+	/** Make sure all navigation objects have appropriate path rendering components set.  Called when the Navigation show flag is set. */
 	ENGINE_API virtual void VerifyPathRenderingComponents();
 
 	/** Accessor for delegate called when a non-HDR screenshot is captured */

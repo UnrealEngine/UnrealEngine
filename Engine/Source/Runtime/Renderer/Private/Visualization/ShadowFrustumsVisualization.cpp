@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ShadowFrustumsVisualization.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "RenderTargetViewModeCompositor.h"
 
-UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FShadowFrustumsShowFlags, ShadowFrustums, SFG_Advanced, SHADOW_FRUSTUMS_SHOW_FLAGS)
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FShadowFrustumsShowFlags, ShadowFrustums, SFG_Advanced)
 
 #if UE_WITH_RENDER_VISUALIZATION
 
@@ -140,7 +141,7 @@ namespace UE::Renderer::ShadowFrustums
 
 	void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, FSceneRenderer& SceneRenderer, FFrameCache& Cache)
 	{
-		if (SceneRenderer.ViewFamily.EngineShowFlags.HitProxies || SceneRenderer.Views.IsEmpty() || !IsEndpointRequested(SceneRenderer.Views[0]))
+		if (SceneRenderer.ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies || SceneRenderer.Views.IsEmpty() || !IsEndpointRequested(SceneRenderer.Views[0]))
 		{
 			return;
 		}

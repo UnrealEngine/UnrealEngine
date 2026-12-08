@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ControlRigComponent.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "Engine/SkeletalMesh.h"
 #include "MeshElementCollector.h"
 #include "SceneView.h"
@@ -2362,7 +2363,7 @@ void FControlRigSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 					if (!World->IsPreviewWorld())
 					{
 						const FEngineShowFlags& EngineShowFlags = ViewFamily.EngineShowFlags;
-						bShouldDrawBones = EngineShowFlags.Bones != 0;
+						bShouldDrawBones = EngineShowFlags.As<FDebugShowFlags>().Bones != 0;
 					}
 				}
 			}

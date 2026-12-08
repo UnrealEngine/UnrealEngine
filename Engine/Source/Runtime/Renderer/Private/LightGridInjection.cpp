@@ -46,6 +46,7 @@ LightGridInjection.cpp
 #include "HairStrands/HairStrandsTransmittance.h"
 #include "GPUMessaging.h"
 #include "Templates/Greater.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 static TAutoConsoleVariable<bool> CVarLightGridAsyncCompute(
 	TEXT("r.Forward.LightGridAsyncCompute"),
@@ -1839,15 +1840,15 @@ FComputeLightGridOutput FLightGridSceneRenderer::ComputeLightGrid(FRDGBuilder& G
 						SortedLightInfo.SortKey.Fields.bStochasticLighting,
 						!SortedLightInfo.SortKey.Fields.bClusteredDeferredNotSupported);
 
-					const bool bDynamicShadows = ViewFamily->EngineShowFlags.DynamicShadows && VisibleLightInfos.IsValidIndex(LightSceneInfo->Id);
+					const bool bDynamicShadows = ViewFamily->EngineShowFlags.As<FLightingShowFlags>().DynamicShadows && VisibleLightInfos.IsValidIndex(LightSceneInfo->Id);
 					const int32 VirtualShadowMapId = bDynamicShadows ? VisibleLightInfos[LightSceneInfo->Id].GetVirtualShadowMapId( &View ) : INDEX_NONE;
 					int32 IndexInBuffer = INDEX_NONE;
 
 					// Add light to ForwardLightData
-					if ((SortedLightInfo.SortKey.Fields.LightType == LightType_Point && ViewFamily->EngineShowFlags.PointLights)
-						|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Spot && ViewFamily->EngineShowFlags.SpotLights)
-						|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Rect && ViewFamily->EngineShowFlags.RectLights)
-						|| (GLightBufferMode != (int32)ELightBufferMode::VisibleLocalLights && SortedLightInfo.SortKey.Fields.LightType == LightType_Directional && ViewFamily->EngineShowFlags.DirectionalLights))
+					if ((SortedLightInfo.SortKey.Fields.LightType == LightType_Point && ViewFamily->EngineShowFlags.As<FLightingShowFlags>().PointLights)
+						|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Spot && ViewFamily->EngineShowFlags.As<FLightingShowFlags>().SpotLights)
+						|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Rect && ViewFamily->EngineShowFlags.As<FLightingShowFlags>().RectLights)
+						|| (GLightBufferMode != (int32)ELightBufferMode::VisibleLocalLights && SortedLightInfo.SortKey.Fields.LightType == LightType_Directional && ViewFamily->EngineShowFlags.As<FLightingShowFlags>().DirectionalLights))
 					{
 						IndexInBuffer = GLightBufferMode == (int32)ELightBufferMode::VisibleLightsStableIndices ? LightSceneInfo->Id.GetIndex() : ForwardLightData.AddUninitialized(1);
 						FForwardLightData& LightData = ForwardLightData[IndexInBuffer];
@@ -1944,9 +1945,9 @@ FComputeLightGridOutput FLightGridSceneRenderer::ComputeLightGrid(FRDGBuilder& G
 					}
 
 					if (bVisibleInView
-						&& ((SortedLightInfo.SortKey.Fields.LightType == LightType_Point && ViewFamily->EngineShowFlags.PointLights)
-							|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Spot && ViewFamily->EngineShowFlags.SpotLights)
-							|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Rect && ViewFamily->EngineShowFlags.RectLights)))
+						&& ((SortedLightInfo.SortKey.Fields.LightType == LightType_Point && ViewFamily->EngineShowFlags.As<FLightingShowFlags>().PointLights)
+							|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Spot && ViewFamily->EngineShowFlags.As<FLightingShowFlags>().SpotLights)
+							|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Rect && ViewFamily->EngineShowFlags.As<FLightingShowFlags>().RectLights)))
 					{
 						const int32 LocalLightIndex = ViewSpaceCullingData.Num();
 
@@ -1975,7 +1976,7 @@ FComputeLightGridOutput FLightGridSceneRenderer::ComputeLightGrid(FRDGBuilder& G
 						bHasTexturedLights |= LightProxy->HasSourceTexture();
 						LightGridLightingChannelAndMask &= LightProxy->GetLightingChannelMask();
 					}
-					else if (bVisibleInView && SortedLightInfo.SortKey.Fields.LightType == LightType_Directional && ViewFamily->EngineShowFlags.DirectionalLights)
+					else if (bVisibleInView && SortedLightInfo.SortKey.Fields.LightType == LightType_Directional && ViewFamily->EngineShowFlags.As<FLightingShowFlags>().DirectionalLights)
 					{
 						// The selected forward directional light is also used for volumetric lighting using ForwardLightUniformParameters UB.
 						// Also some people noticed that depending on the order a two directional lights are made visible in a level, the selected light for volumetric fog lighting will be different.
@@ -2257,7 +2258,7 @@ FComputeLightGridOutput FLightGridSceneRenderer::ComputeLightGrid(FRDGBuilder& G
 		ForwardLightUniformParameters->MaxCulledLightsPerCell = GLightLinkedListCulling ? NumVisibleLocalLights : GMaxCulledLightsPerCell;
 		ForwardLightUniformParameters->LightGridPixelSizeShift = FMath::FloorLog2(GLightGridPixelSize);
 		ForwardLightUniformParameters->DirectionalStochasticLightingSupportedStartIndex = DirectionalStochasticLightingSupportedStart;
-		ForwardLightUniformParameters->DirectLightingShowFlag = (ViewFamily->EngineShowFlags.Lighting && ViewFamily->EngineShowFlags.DirectLighting) ? 1 : 0;
+		ForwardLightUniformParameters->DirectLightingShowFlag = (ViewFamily->EngineShowFlags.As<FLightingShowFlags>().Lighting && ViewFamily->EngineShowFlags.As<FLightingShowFlags>().DirectLighting) ? 1 : 0;
 
 		// Clamp far plane to something reasonable
 		const float KilometersToCentimeters = 100000.0f;
@@ -2575,7 +2576,7 @@ FComputeLightGridOutput FLightGridSceneRenderer::PrepareForwardLightData(FRDGBui
 							VolumetricScatteringIntensity = 0;
 						}
 
-						const int32 VirtualShadowMapId = ViewFamily->EngineShowFlags.DynamicShadows ? VisibleLightInfos[SceneLightId].GetVirtualShadowMapId(&View) : INDEX_NONE;
+						const int32 VirtualShadowMapId = ViewFamily->EngineShowFlags.As<FLightingShowFlags>().DynamicShadows ? VisibleLightInfos[SceneLightId].GetVirtualShadowMapId(&View) : INDEX_NONE;
 
 						CurrentLightViewData.TranslatedWorldPosition = FVector3f(LightParameters.WorldPosition + View.ViewMatrices.GetPreViewTranslation());
 						CurrentLightViewData.Color = FVector3f(LightParameters.Color) * LightFade * LightParameters.GetLightExposureScale(Exposure);

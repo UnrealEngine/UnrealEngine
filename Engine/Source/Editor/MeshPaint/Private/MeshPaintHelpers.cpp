@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPaintHelpers.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "MaterialQualityLevel.h"
 
@@ -1043,11 +1045,11 @@ void MeshPaintHelpers::SetViewportColorMode(EMeshPaintColorViewMode ColorViewMod
 
 			if (ColorViewMode == EMeshPaintColorViewMode::Normal)
 			{
-				if (ViewportClient->EngineShowFlags.VertexColors)
+				if (ViewportClient->EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors)
 				{
 					// If we're transitioning to normal mode then restore the backup
 					// Clear the flags relevant to vertex color modes
-					ViewportClient->EngineShowFlags.SetVertexColors(false);
+					ViewportClient->EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetVertexColors(false);
 
 					// Restore the vertex color mode flags that were set when we last entered vertex color mode
 					ApplyViewMode(ViewportClient->GetViewMode(), ViewportClient->IsPerspective(), ViewportClient->EngineShowFlags);
@@ -1056,10 +1058,10 @@ void MeshPaintHelpers::SetViewportColorMode(EMeshPaintColorViewMode ColorViewMod
 			}
 			else
 			{
-				ViewportClient->EngineShowFlags.SetMaterials(true);
-				ViewportClient->EngineShowFlags.SetLighting(false);
-				ViewportClient->EngineShowFlags.SetBSPTriangles(true);
-				ViewportClient->EngineShowFlags.SetVertexColors(true);
+				ViewportClient->EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetMaterials(true);
+				ViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(false);
+				ViewportClient->EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetBSPTriangles(true);
+				ViewportClient->EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetVertexColors(true);
 				ViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
 				ViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetHMDDistortion(false);
 

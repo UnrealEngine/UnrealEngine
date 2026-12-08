@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Dataflow/DataflowConstructionViewportClient.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "AssetEditorModeManager.h"
 #include "Dataflow/DataflowObject.h"
@@ -39,7 +40,7 @@ FDataflowConstructionViewportClient::FDataflowConstructionViewportClient(FEditor
 	// Allow focusing on small objects
 	MinimumFocusRadius = 0.1f;
 
-	EngineShowFlags.SetSelectionOutline(true);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(true);
 	EngineShowFlags.EnableAdvancedFeatures();
 
 	bEnableSceneTicking = bCouldTickScene;
@@ -189,7 +190,7 @@ void FDataflowConstructionViewportClient::Tick(float DeltaSeconds)
 
 void FDataflowConstructionViewportClient::ShowMeshEdges(bool bShow)
 {
-	EngineShowFlags.SetMeshEdges(bShow);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetMeshEdges(bShow);
 	Invalidate();
 }
 

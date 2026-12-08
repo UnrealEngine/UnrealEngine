@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessRenderInputs.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "Algo/StableSort.h"
 #include "BufferVisualizationData.h"
 #include "Curves/CurveFloat.h"
@@ -116,7 +117,7 @@ namespace UE::PostProcessRenderInputs::Private
 	{
 		const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
 
-		if (View.Family->EngineShowFlags.VisualizeBuffer && GetBufferVisualizationData().IsInitialized())
+		if (View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeBuffer && GetBufferVisualizationData().IsInitialized())
 		{
 			const UMaterialInterface* VisMaterial = GetBufferVisualizationData().GetMaterial(View.CurrentBufferVisualizationMode);
 			const UMaterial* Material = VisMaterial ? VisMaterial->GetMaterial() : nullptr;

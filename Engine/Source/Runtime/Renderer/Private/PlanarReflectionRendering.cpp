@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "PlanarReflectionRendering.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Scene.h"
@@ -578,8 +580,8 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 		/*CubemapFaceOffset =*/ 0);
 
 	// The reflection renders in the same builder as its parent, which requires matching path tracing and hit proxy show flags.
-	ViewFamily.EngineShowFlags.SetPathTracing(ParentRenderInputs.ViewFamily.EngineShowFlags.PathTracing);
-	ViewFamily.EngineShowFlags.SetHitProxies(ParentRenderInputs.ViewFamily.EngineShowFlags.HitProxies);
+	ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetPathTracing(ParentRenderInputs.ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing);
+	ViewFamily.EngineShowFlags.AsMutable<FEditorShowFlags>().SetHitProxies(ParentRenderInputs.ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies);
 
 	// Fork main renderer's screen percentage interface to have exactly same settings.
 	ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().ScreenPercentage = ParentRenderInputs.ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().ScreenPercentage;

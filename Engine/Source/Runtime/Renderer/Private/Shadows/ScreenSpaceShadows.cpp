@@ -7,6 +7,7 @@
 */
 
 #include "ScreenSpaceShadows.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 #include "LightSceneInfo.h"
 #include "LightSceneProxy.h"
@@ -459,7 +460,7 @@ void RenderScreenSpaceShadows(
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 
-		if (!View.Family->EngineShowFlags.ContactShadows)
+		if (!View.Family->EngineShowFlags.As<FLightingShowFlags>().ContactShadows)
 		{
 			continue;
 		}

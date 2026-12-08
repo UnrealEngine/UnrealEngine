@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DepthOfFieldVisualization.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "RenderTargetViewModeCompositor.h"
 
 #if UE_WITH_RENDER_VISUALIZATION
@@ -217,7 +218,7 @@ namespace UE::Renderer::DepthOfField::ViewModes
 		public:
 			virtual bool AddRequests(FSceneRenderer& Renderer) override
 			{
-				if (!Renderer.ViewFamily.EngineShowFlags.VisualizeDOF)
+				if (!Renderer.ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeDOF)
 				{
 					return false;
 				}

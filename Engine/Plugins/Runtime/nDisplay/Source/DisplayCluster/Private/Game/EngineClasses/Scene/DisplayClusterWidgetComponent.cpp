@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DisplayClusterWidgetComponent.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "DynamicMeshBuilder.h"
 #include "Engine/Engine.h"
@@ -197,7 +198,7 @@ public:
 			Component->GetMaterialInstance()->GetRelevance_Concurrent(GetScene().GetShaderPlatform()).SetPrimitiveViewRelevance(Result);
 		}
 		
-		Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.WidgetComponents;
+		Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().WidgetComponents;
 		Result.bDynamicRelevance = true;
 		Result.bShadowRelevance = IsShadowCast(View);
 		Result.bEditorPrimitiveRelevance = UseEditorCompositing(View);

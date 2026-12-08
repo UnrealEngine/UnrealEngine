@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved. 
 
 #include "Components/BaseDynamicMeshSceneProxy.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -182,7 +185,7 @@ FMaterialRenderProxy* FBaseDynamicMeshSceneProxy::GetEngineVertexColorMaterialPr
 {
 	FMaterialRenderProxy* ForceOverrideMaterialProxy = nullptr;
 #if UE_ENABLE_DEBUG_DRAWING
-	if ((bProxyIsSelected || MeshPaintVisualize::ShouldVisualizeUnselected()) && EngineShowFlags.VertexColors && AllowDebugViewmodes())
+	if ((bProxyIsSelected || MeshPaintVisualize::ShouldVisualizeUnselected()) && EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors && AllowDebugViewmodes())
 	{
 		// Note: static mesh renderer does something more complicated involving per-section selection, but whole component selection seems ok for now.
 		if (FMaterialRenderProxy* VertexColorVisualizationMaterialInstance = MeshPaintVisualize::GetMaterialRenderProxy(bProxyIsSelected, bIsHovered))
@@ -199,7 +202,7 @@ bool FBaseDynamicMeshSceneProxy::IsCollisionView(const FEngineShowFlags& EngineS
 {
 	bDrawSimpleCollision = bDrawComplexCollision = false;
 
-	bool bDrawCollisionView = (EngineShowFlags.CollisionVisibility || EngineShowFlags.CollisionPawn);
+	bool bDrawCollisionView = (EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn);
 
 #if UE_ENABLE_DEBUG_DRAWING
 	// If in a 'collision view' and collision is enabled
@@ -207,14 +210,14 @@ bool FBaseDynamicMeshSceneProxy::IsCollisionView(const FEngineShowFlags& EngineS
 	if (bHasCollisionData && bDrawCollisionView && IsCollisionEnabled())
 	{
 		// See if we have a response to the interested channel
-		bool bHasResponse = EngineShowFlags.CollisionPawn && CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore;
-		bHasResponse |= EngineShowFlags.CollisionVisibility && CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore;
+		bool bHasResponse = EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn && CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore;
+		bHasResponse |= EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility && CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore;
 
 		if(bHasResponse)
 		{
 			// Visibility uses complex and pawn uses simple. However, if UseSimpleAsComplex or UseComplexAsSimple is used we need to adjust accordingly
-			bDrawComplexCollision = (EngineShowFlags.CollisionVisibility && CollisionTraceFlag != ECollisionTraceFlag::CTF_UseSimpleAsComplex) || (EngineShowFlags.CollisionPawn && CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple);
-			bDrawSimpleCollision  = (EngineShowFlags.CollisionPawn && CollisionTraceFlag != ECollisionTraceFlag::CTF_UseComplexAsSimple) || (EngineShowFlags.CollisionVisibility && CollisionTraceFlag == ECollisionTraceFlag::CTF_UseSimpleAsComplex);
+			bDrawComplexCollision = (EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility && CollisionTraceFlag != ECollisionTraceFlag::CTF_UseSimpleAsComplex) || (EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn && CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple);
+			bDrawSimpleCollision  = (EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn && CollisionTraceFlag != ECollisionTraceFlag::CTF_UseComplexAsSimple) || (EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility && CollisionTraceFlag == ECollisionTraceFlag::CTF_UseSimpleAsComplex);
 		}
 	}
 #endif
@@ -226,7 +229,7 @@ void FBaseDynamicMeshSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_BaseDynamicMeshSceneProxy_GetDynamicMeshElements);
 
 	const FEngineShowFlags& EngineShowFlags = ViewFamily.EngineShowFlags;
-	bool bIsWireframeViewMode = (AllowDebugViewmodes() && EngineShowFlags.Wireframe);
+	bool bIsWireframeViewMode = (AllowDebugViewmodes() && EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe);
 	bool bWantWireframeOnShaded = ComponentRenderState.bExplicitShowWireframe;
 	bool bWireframe = bIsWireframeViewMode || bWantWireframeOnShaded;
 	const bool bProxyIsSelected = IsSelected();
@@ -317,7 +320,7 @@ void FBaseDynamicMeshSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 			// by the view distance scalability scale and the FOV-derived distance scale, and zero means
 			// no distance limit
 			FMaterialRenderProxy* UseOverlayMaterialProxy = OverlayMaterialProxy;
-			if (UseOverlayMaterialProxy != nullptr && EngineShowFlags.DistanceCulledPrimitives == false)
+			if (UseOverlayMaterialProxy != nullptr && EngineShowFlags.As<FPrimitiveShowFlags>().DistanceCulledPrimitives == false)
 			{
 				const float OverlayMaxDrawDistance = ComponentRenderState.OverlayMaterialMaxDrawDistance;
 				if (OverlayMaxDrawDistance > 0.0f && OverlayMaxDrawDistance != FLT_MAX)
@@ -466,7 +469,7 @@ void FBaseDynamicMeshSceneProxy::GetCollisionDynamicMeshElements(TArray<FMeshRen
 			if(AllowDebugViewmodes())
 			{
 				// Should we draw the mesh wireframe to indicate we are using the mesh as collision
-				bool bDrawComplexWireframeCollision = (EngineShowFlags.Collision && IsCollisionEnabled() && CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple);
+				bool bDrawComplexWireframeCollision = (EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled() && CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple);
 
 				// If drawing complex collision as solid or wireframe
 				if (bHasComplexMeshData && (bDrawComplexWireframeCollision || (bDrawCollisionView && bDrawComplexCollision)))
@@ -517,7 +520,7 @@ void FBaseDynamicMeshSceneProxy::GetCollisionDynamicMeshElements(TArray<FMeshRen
 			}
 
 			// Draw simple collision as wireframe if 'show collision', collision is enabled, and we are not using the complex as the simple
-			const bool bDrawSimpleWireframeCollision = (EngineShowFlags.Collision && IsCollisionEnabled() && CollisionTraceFlag != ECollisionTraceFlag::CTF_UseComplexAsSimple);
+			const bool bDrawSimpleWireframeCollision = (EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled() && CollisionTraceFlag != ECollisionTraceFlag::CTF_UseComplexAsSimple);
 
 			if((bDrawSimpleCollision || bDrawSimpleWireframeCollision))
 			{
@@ -654,21 +657,21 @@ bool FBaseDynamicMeshSceneProxy::AllowStaticDrawPath(const FSceneView* View) con
 	}
 	const FEngineShowFlags& EngineShowFlags = View->Family->EngineShowFlags;
 	bool bWantWireframeOnShaded = ComponentRenderState.bExplicitShowWireframe;
-	bool bWireframe = EngineShowFlags.Wireframe || bWantWireframeOnShaded;
+	bool bWireframe = EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe || bWantWireframeOnShaded;
 	if (bWireframe)
 	{
 		return false;
 	}
 	bool bDrawSimpleCollision = false, bDrawComplexCollision = false;
 	bool bDrawCollisionView = IsCollisionView(EngineShowFlags, bDrawSimpleCollision, bDrawComplexCollision); // check for the full collision views
-	bool bDrawCollisionFlags = EngineShowFlags.Collision && IsCollisionEnabled(); // check for single component collision rendering
+	bool bDrawCollisionFlags = EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled(); // check for single component collision rendering
 	bool bDrawCollision = bDrawCollisionFlags || bDrawSimpleCollision || bDrawCollisionView;
 	if (bDrawCollision)
 	{
 		return false;
 	}
 	bool bIsSelected = IsSelected();
-	bool bColorOverrides = ((bIsSelected || MeshPaintVisualize::ShouldVisualizeUnselected()) && EngineShowFlags.VertexColors) || (ComponentRenderState.ColorMode != EDynamicMeshComponentColorOverrideMode::None);
+	bool bColorOverrides = ((bIsSelected || MeshPaintVisualize::ShouldVisualizeUnselected()) && EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors) || (ComponentRenderState.ColorMode != EDynamicMeshComponentColorOverrideMode::None);
 	return !bColorOverrides;
 }
 

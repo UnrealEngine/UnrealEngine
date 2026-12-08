@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AmbientLightingVolumeVisualization.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "RenderTargetViewModeCompositor.h"
 
 #if UE_WITH_RENDER_VISUALIZATION
@@ -370,7 +372,7 @@ namespace UE::Renderer::AmbientLightingVolume
 
 	ISceneExtensionRenderer* FAmbientLightingVolumeVisualizationExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
 	{
-		if (EngineShowFlags.HitProxies
+		if (EngineShowFlags.As<FEditorShowFlags>().HitProxies
 			|| !InSceneRenderer.GetViewFamily()
 			|| InSceneRenderer.Views.IsEmpty())
 		{
@@ -380,7 +382,7 @@ namespace UE::Renderer::AmbientLightingVolume
 		// Unless they are gathered for a listing, the endpoints are only offered to requests. The show flag stands in for the view mode's
 		// requests, which are added after the scene extension renderers are created.
 		Requests::FBroker& Broker = Requests::FBroker::Get(InSceneRenderer.Views[0]);
-		if (!Broker.IsGatheringEndpoints() && !EngineShowFlags.VisualizeAmbientLightingVolumes && !Broker.HasRequestForEndpointStartingWith(TEXT("AmbientLightingVolume.")))
+		if (!Broker.IsGatheringEndpoints() && !EngineShowFlags.As<FVisualizeShowFlags>().VisualizeAmbientLightingVolumes && !Broker.HasRequestForEndpointStartingWith(TEXT("AmbientLightingVolume.")))
 		{
 			return nullptr;
 		}
@@ -560,7 +562,7 @@ namespace UE::Renderer::AmbientLightingVolume::ViewModes
 		public:
 			virtual bool AddRequests(FSceneRenderer& Renderer) override
 			{
-				if (!Renderer.ViewFamily.EngineShowFlags.VisualizeAmbientLightingVolumes || !AllowDebugViewmodes(Renderer.ShaderPlatform))
+				if (!Renderer.ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeAmbientLightingVolumes || !AllowDebugViewmodes(Renderer.ShaderPlatform))
 				{
 					return false;
 				}

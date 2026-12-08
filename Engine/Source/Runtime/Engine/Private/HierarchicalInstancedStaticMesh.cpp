@@ -25,6 +25,8 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "Algo/AnyOf.h"
 #include "UObject/UnrealType.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
 #endif
@@ -45,6 +47,7 @@ static FAutoConsoleVariableRef CVarDebugBuildTreeAsyncDelayInSeconds(
 	FixedFlag(0, ClusterTree, NSLOCTEXT("UnrealEd", "HISMClusterTreeSF", "HISM/Foliage Cluster Tree"), .DefaultOn = EShowFlagInitModes::None)
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FHISMCShowFlags, HISMC, SFG_Advanced, HISMC_SHOW_FLAGS)
+#undef HISMC_SHOW_FLAGS
 
 static TAutoConsoleVariable<int32> CVarFoliageSplitFactor(
 	TEXT("foliage.SplitFactor"),
@@ -889,13 +892,13 @@ FPrimitiveViewRelevance FHierarchicalStaticMeshSceneProxy::GetViewRelevance(cons
 	switch (ViewRelevance)
 	{
 	case EHISMViewRelevanceType::Grass:
-		bShowInstancedMesh = View->Family->EngineShowFlags.InstancedGrass;
+		bShowInstancedMesh = View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().InstancedGrass;
 		break;
 	case EHISMViewRelevanceType::Foliage:
-		bShowInstancedMesh = View->Family->EngineShowFlags.InstancedFoliage;
+		bShowInstancedMesh = View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().InstancedFoliage;
 		break;
 	case EHISMViewRelevanceType::HISM:
-		bShowInstancedMesh = View->Family->EngineShowFlags.InstancedStaticMeshes;
+		bShowInstancedMesh = View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().InstancedStaticMeshes;
 		break;
 	default:
 		break;
@@ -1406,10 +1409,10 @@ void FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<cons
 			const FSceneView* View = Views[ViewIndex];
 
 			FFoliageElementParams ElementParams;
-			ElementParams.bSelectionRenderEnabled = GIsEditor && ViewFamily.EngineShowFlags.Selection;
+			ElementParams.bSelectionRenderEnabled = GIsEditor && ViewFamily.EngineShowFlags.As<FEditorShowFlags>().Selection;
 			ElementParams.PassUserData = &UserData_AllInstances;
 			ElementParams.bBatchRenderSelection = ElementParams.bSelectionRenderEnabled && IsSelected();
-			ElementParams.bIsWireframe = ViewFamily.EngineShowFlags.Wireframe;
+			ElementParams.bIsWireframe = ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 			ElementParams.bUseHoveredMaterial = IsHovered();
 			ElementParams.bUseInstanceRuns = (CVarFoliageUseInstanceRuns.GetValueOnRenderThread() > 0);
 			ElementParams.FeatureLevel = GetScene().GetFeatureLevel();
@@ -1824,7 +1827,7 @@ void FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<cons
 			{
 				for (auto& OcclusionBound : OcclusionBounds)
 				{
-					DrawWireBox(Collector.GetPDI(ViewIndex), OcclusionBound.GetBox(), FColor(255, 0, 0), View->Family->EngineShowFlags.Game ? SDPG_World : SDPG_Foreground);
+					DrawWireBox(Collector.GetPDI(ViewIndex), OcclusionBound.GetBox(), FColor(255, 0, 0), View->Family->EngineShowFlags.As<FEditorShowFlags>().Game ? SDPG_World : SDPG_Foreground);
 				}
 			}
 
@@ -1835,14 +1838,14 @@ void FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<cons
 
 				for (const FClusterNode& CulsterNode : ClusterTree)
 				{
-					DrawWireBox(Collector.GetPDI(ViewIndex), GetLocalToWorld(), FBox(CulsterNode.BoundMin, CulsterNode.BoundMax).ExpandBy(MaxWorldPositionOffset), StartingColor, View->Family->EngineShowFlags.Game ? SDPG_World : SDPG_Foreground);
+					DrawWireBox(Collector.GetPDI(ViewIndex), GetLocalToWorld(), FBox(CulsterNode.BoundMin, CulsterNode.BoundMax).ExpandBy(MaxWorldPositionOffset), StartingColor, View->Family->EngineShowFlags.As<FEditorShowFlags>().Game ? SDPG_World : SDPG_Foreground);
 					StartingColor.R += 5;
 					StartingColor.G += 5;
 					StartingColor.B += 5;
 				}
 			}
 
-			if (View->Family->EngineShowFlags.InstancedStaticMeshes)
+			if (View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().InstancedStaticMeshes)
 			{
 				RenderBounds(Collector.GetPDI(ViewIndex), ViewFamily.EngineShowFlags, GetBounds(), IsSelected());
 			}

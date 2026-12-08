@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ImagePlateComponent.h"
+#include "ShowFlags/DebugShowFlags.h"
 
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/Texture.h"
@@ -225,8 +226,8 @@ namespace
 
 			Result.bShadowRelevance = IsShadowCast(View);
 			if( IsRichView(*View->Family) ||
-				View->Family->EngineShowFlags.Bounds ||
-				View->Family->EngineShowFlags.Collision ||
+				View->Family->EngineShowFlags.As<FDebugShowFlags>().Bounds ||
+				View->Family->EngineShowFlags.As<FDebugShowFlags>().Collision ||
 				IsSelected() ||
 				IsHovered())
 			{

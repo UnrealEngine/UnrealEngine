@@ -5,6 +5,7 @@
  */
 
 #include "WorldPartition/WorldPartitionMiniMapHelper.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #if WITH_EDITOR
@@ -97,14 +98,14 @@ void FWorldPartitionMiniMapHelper::CaptureBoundsMiniMapToTexture(UWorld* InWorld
 	CaptureComponent->bCaptureOnMovement = false;
 
 	// We only want a basic color view of the world which isn't affected by any lighting or atmospheric effects which might obscure the minimap view:
-	CaptureComponent->ShowFlags.Lighting = false;
-	CaptureComponent->ShowFlags.Atmosphere = false;
+	CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().Lighting = false;
+	CaptureComponent->ShowFlags.AsMutable<FCoreShowFlags>().Atmosphere = false;
 	CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().PostProcessing = false;
 	CaptureComponent->ShowFlags.AsMutable<FPostProcessShowFlags>().AntiAliasing = false;
-	CaptureComponent->ShowFlags.Fog = false;
-	CaptureComponent->ShowFlags.VolumetricFog = false;
-	CaptureComponent->ShowFlags.DynamicShadows = false;
-	CaptureComponent->ShowFlags.SkyLighting = false;
+	CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().Fog = false;
+	CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().VolumetricFog = false;
+	CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().DynamicShadows = false;
+	CaptureComponent->ShowFlags.AsMutable<FLightingShowFlags>().SkyLighting = false;
 
 	// Disable vignetting, otherwise we'll see it as a pattern between each captured tiles
 	CaptureComponent->PostProcessSettings.bOverride_VignetteIntensity = true;

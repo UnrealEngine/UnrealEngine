@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ThumbnailRendering/WorldThumbnailRenderer.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "EngineDefines.h"
 #include "Misc/App.h"
 #include "ShowFlags.h"
@@ -50,34 +53,34 @@ void UWorldThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Wid
 
 		ViewFamily.bThumbnailRendering = true;
 
-		ViewFamily.EngineShowFlags.SetDiffuse(true);
-		ViewFamily.EngineShowFlags.SetSkeletalMeshes(true);
-		ViewFamily.EngineShowFlags.SetTranslucency(true);
-		ViewFamily.EngineShowFlags.SetBillboardSprites(true);
-		ViewFamily.EngineShowFlags.SetLOD(true);
-		ViewFamily.EngineShowFlags.SetMaterials(true);
-		ViewFamily.EngineShowFlags.SetStaticMeshes(true);
-		ViewFamily.EngineShowFlags.SetNaniteMeshes(true);
-		ViewFamily.EngineShowFlags.SetLandscape(true);
-		ViewFamily.EngineShowFlags.SetGame(true);
-		ViewFamily.EngineShowFlags.SetBSP(true);
-		ViewFamily.EngineShowFlags.SetRendering(true);
-		ViewFamily.EngineShowFlags.SetPaper2DSprites(true);
-		ViewFamily.EngineShowFlags.SetDistanceCulledPrimitives(true);
+		ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetDiffuse(true);
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetSkeletalMeshes(true);
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetTranslucency(true);
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetBillboardSprites(true);
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetLOD(true);
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetMaterials(true);
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetStaticMeshes(true);
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetNaniteMeshes(true);
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetLandscape(true);
+		ViewFamily.EngineShowFlags.AsMutable<FEditorShowFlags>().SetGame(true);
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetBSP(true);
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetRendering(true);
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetPaper2DSprites(true);
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetDistanceCulledPrimitives(true);
 
 		if ( !bUseUnlitScene )
 		{
-			ViewFamily.EngineShowFlags.SetSpecular(true);
-			ViewFamily.EngineShowFlags.SetLighting(true);
-			ViewFamily.EngineShowFlags.SetDirectLighting(true);
-			ViewFamily.EngineShowFlags.SetIndirectLightingCache(true);
-			ViewFamily.EngineShowFlags.SetDeferredLighting(true);
-			ViewFamily.EngineShowFlags.SetDirectionalLights(true);
-			ViewFamily.EngineShowFlags.SetGlobalIllumination(true);
-			ViewFamily.EngineShowFlags.SetPointLights(true);
-			ViewFamily.EngineShowFlags.SetSpotLights(true);
-			ViewFamily.EngineShowFlags.SetSkyLighting(true);
-			ViewFamily.EngineShowFlags.SetReflectionEnvironment(true);
+			ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetSpecular(true);
+			ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(true);
+			ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetDirectLighting(true);
+			ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetIndirectLightingCache(true);
+			ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetDeferredLighting(true);
+			ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetDirectionalLights(true);
+			ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetGlobalIllumination(true);
+			ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetPointLights(true);
+			ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetSpotLights(true);
+			ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetSkyLighting(true);
+			ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetReflectionEnvironment(true);
 		}
 
 		RenderViewFamily(Canvas, &ViewFamily, CreateView(World, &ViewFamily, X, Y, Width, Height));

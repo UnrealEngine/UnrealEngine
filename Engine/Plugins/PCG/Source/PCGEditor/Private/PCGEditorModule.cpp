@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PCGEditorModule.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "PCGEditorSubsystem.h"
 
 #include "PCGComponent.h"
@@ -1225,7 +1226,7 @@ void FPCGEditorModule::RegisterTrackerFactories()
 	TrackingRegistry.RegisterTrackerFactory(FPCGMiscTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGMiscTracker::MakeInstance));
 	TrackingRegistry.RegisterTrackerFactory(FPCGRuntimeGenVisibilityTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGRuntimeGenVisibilityTracker::MakeInstance));
 
-	TrackingRegistry.RegisterTerrainClass(ALandscapeProxy::StaticClass(), FEngineShowFlags::SF_Landscape);
+	TrackingRegistry.RegisterTerrainClass(ALandscapeProxy::StaticClass(), FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::Landscape));
 
 	TrackingRegistry.RegisterHandlerFactory(FPCGComponentChangeHandler::GetName(), FPCGCreateHandlerInstance::CreateStatic(&FPCGComponentChangeHandler::MakeInstance));
 }

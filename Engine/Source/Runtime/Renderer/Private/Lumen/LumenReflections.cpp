@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenReflections.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -785,9 +787,9 @@ bool ShouldRenderLumenReflections(const FSceneView& View, bool bSkipTracingDataC
 		return Lumen::IsLumenFeatureAllowedForView(Scene, View, bSkipTracingDataCheck, bSkipProjectCheck)
 			&& View.FinalPostProcessSettings.ReflectionMethod == EReflectionMethod::Lumen
 			&& CVarLumenAllowReflections.GetValueOnAnyThread()
-			&& View.Family->EngineShowFlags.LumenReflections
-			&& !View.Family->EngineShowFlags.PathTracing
-			&& (!View.Family->EngineShowFlags.RayTracingDebug || IsRayTracingFeedbackVisualizationEnabled(*View.Family))
+			&& View.Family->EngineShowFlags.As<FLightingShowFlags>().LumenReflections
+			&& !View.Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing
+			&& (!View.Family->EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug || IsRayTracingFeedbackVisualizationEnabled(*View.Family))
 			&& (ShouldRenderLumenDiffuseGI(Scene, View, bSkipTracingDataCheck, bSkipProjectCheck)
 				// Hit Lighting is required for standalone Lumen Reflections, Lumen::LumenHardwareRayTracing::GetHitLightingMode forces hit lighting
 				|| (bIncludeStandalone && Lumen::UseHardwareRayTracing(*View.Family) && Lumen::IsHardwareRayTracedHitLightingSupported(View.GetShaderPlatform())))

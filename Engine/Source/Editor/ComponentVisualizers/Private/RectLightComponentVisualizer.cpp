@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RectLightComponentVisualizer.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "Components/ActorComponent.h"
 #include "Components/RectLightComponent.h"
@@ -25,7 +26,7 @@ static FAutoConsoleVariableRef CVarVisualizeCullingBarnDoors(
 
 void FRectLightComponentVisualizer::DrawVisualization( const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI )
 {
-	if(View->Family->EngineShowFlags.LightRadius)
+	if(View->Family->EngineShowFlags.As<FEditorShowFlags>().LightRadius)
 	{
 		const URectLightComponent* RectLightComp = Cast<const URectLightComponent>(Component);
 		if(RectLightComp != NULL)

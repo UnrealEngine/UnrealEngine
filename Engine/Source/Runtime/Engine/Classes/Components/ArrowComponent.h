@@ -40,7 +40,7 @@ class UArrowComponent : public UPrimitiveComponent
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter=SetIsScreenSizeScaled, Category=ArrowComponent)
 	uint8 bIsScreenSizeScaled : 1;
 
-	/** If true, don't show the arrow when EngineShowFlags.BillboardSprites is disabled. */
+	/** If true, don't show the arrow when the BillboardSprites show flag is disabled. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter=SetTreatAsASprite, Category=ArrowComponent)
 	uint8 bTreatAsASprite : 1;
 

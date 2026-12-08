@@ -5,6 +5,9 @@
 =============================================================================*/
 
 #include "Engine/InstancedStaticMesh.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "Tasks/Task.h"
 #include "Elements/SMInstance/SMInstanceElementId.h"
 #include "InstanceData/InstanceDataHelpers.h"
@@ -783,10 +786,10 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_InstancedStaticMeshSceneProxy_GetMeshElements);
 
-	const bool bSelectionRenderEnabled = GIsEditor && ViewFamily.EngineShowFlags.Selection;
+	const bool bSelectionRenderEnabled = GIsEditor && ViewFamily.EngineShowFlags.As<FEditorShowFlags>().Selection;
 
 	bool bBatchRenderSelection = bSelectionRenderEnabled && IsSelected();
-	const bool bIsWireframe = ViewFamily.EngineShowFlags.Wireframe;
+	const bool bIsWireframe = ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 
 	// Suppress the mesh draw under collision view modes; collision is drawn below instead.
 	bool bDrawSimpleCollision = false;
@@ -860,16 +863,16 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 			RenderBounds(PDI, View->Family->EngineShowFlags, GetBounds(), IsSelected());
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			if (View->Family->EngineShowFlags.VisualizeInstanceUpdates && InstanceDataSceneProxy)
+			if (View->Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeInstanceUpdates && InstanceDataSceneProxy)
 			{
-				InstanceDataSceneProxy->DebugDrawInstanceChanges(Collector.GetPDI(ViewIndex), ViewFamily.EngineShowFlags.Game ? SDPG_World : SDPG_Foreground);
+				InstanceDataSceneProxy->DebugDrawInstanceChanges(Collector.GetPDI(ViewIndex), ViewFamily.EngineShowFlags.As<FEditorShowFlags>().Game ? SDPG_World : SDPG_Foreground);
 			}
 #endif
 
 #if ENABLE_DRAW_DEBUG
 			if(AllowDebugViewmodes())
 			{
-				if (ViewFamily.EngineShowFlags.InstancedStaticMeshes)
+				if (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().InstancedStaticMeshes)
 				{
 					RenderBounds(Collector.GetPDI(ViewIndex), ViewFamily.EngineShowFlags, GetBounds(), IsSelected());
 				}

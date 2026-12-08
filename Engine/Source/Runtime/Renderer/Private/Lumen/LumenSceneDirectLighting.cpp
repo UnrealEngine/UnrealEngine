@@ -70,6 +70,7 @@
 #include "VolumetricCloudRendering.h"
 #include "SceneViewState.h"
 #include "TextureFallbacksRDG.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 using namespace LightFunctionAtlas;
 
@@ -239,7 +240,7 @@ public:
 		}
 
 		LightFunctionMaterialProxy = Proxy->GetLightFunctionMaterial();
-		if (LightFunctionMaterialProxy && (!View.Family->EngineShowFlags.LightFunctions || !LightFunctionMaterialProxy->GetIncompleteMaterialWithFallback(Scene->GetFeatureLevel()).IsLightFunction()))
+		if (LightFunctionMaterialProxy && (!View.Family->EngineShowFlags.As<FLightingShowFlags>().LightFunctions || !LightFunctionMaterialProxy->GetIncompleteMaterialWithFallback(Scene->GetFeatureLevel()).IsLightFunction()))
 		{
 			LightFunctionMaterialProxy = nullptr;
 		}

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkyAtmosphereVisualization.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "RenderTargetViewModeCompositor.h"
 
 #if UE_WITH_RENDER_VISUALIZATION
@@ -111,7 +112,7 @@ namespace UE::Renderer::SkyAtmosphere::ViewModes
 		public:
 			virtual bool AddRequests(FSceneRenderer& Renderer) override
 			{
-				if (!Renderer.ViewFamily.EngineShowFlags.VisualizeSkyAtmosphere)
+				if (!Renderer.ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeSkyAtmosphere)
 				{
 					return false;
 				}

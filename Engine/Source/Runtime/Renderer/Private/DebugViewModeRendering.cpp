@@ -5,6 +5,8 @@ DebugViewModeRendering.cpp: Contains definitions for rendering debug viewmodes.
 =============================================================================*/
 
 #include "DebugViewModeRendering.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "CoreMinimal.h"
 #include "BasePassRendering.h"
 #include "CanvasTypes.h"
@@ -75,20 +77,20 @@ EDebugViewLODSource GetDebugViewLODSource(EDebugViewShaderMode Mode, const FEngi
 {
 	if (Mode == DVSM_LODColoration)
 	{
-		return EngineShowFlags.LODColoration ? EDebugViewLODSource::LOD : EDebugViewLODSource::HLOD;
+		return EngineShowFlags.As<FViewModeShowFlags>().LODColoration ? EDebugViewLODSource::LOD : EDebugViewLODSource::HLOD;
 	}
 
 	if (Mode == DVSM_StreamingDeficit)
 	{
-		if (EngineShowFlags.StreamingTextureDeficit)
+		if (EngineShowFlags.As<FViewModeShowFlags>().StreamingTextureDeficit)
 		{
 			return EDebugViewLODSource::StreamingTextureDeficit;
 		}
-		if (EngineShowFlags.StreamingTextureResidency)
+		if (EngineShowFlags.As<FViewModeShowFlags>().StreamingTextureResidency)
 		{
 			return EDebugViewLODSource::StreamingTextureResidency;
 		}
-		if (EngineShowFlags.StreamingMeshLODDeficit)
+		if (EngineShowFlags.As<FViewModeShowFlags>().StreamingMeshLODDeficit)
 		{
 			return EDebugViewLODSource::StreamingMeshLODDeficit;
 		}
@@ -896,7 +898,7 @@ void FDebugViewModeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBa
 		DebugViewMode,
 		ViewIfDynamicMeshCommand ? ViewIfDynamicMeshCommand->ViewMatrices.GetViewOrigin() : FVector::ZeroVector,
 		DebugLODIndex,
-		(ViewIfDynamicMeshCommand && ViewIfDynamicMeshCommand->Family->EngineShowFlags.VisualizeGPUSkinCache) ? MeshBatch.Elements[0].SkinCacheDebugColor : FColor::White,
+		(ViewIfDynamicMeshCommand && ViewIfDynamicMeshCommand->Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGPUSkinCache) ? MeshBatch.Elements[0].SkinCacheDebugColor : FColor::White,
 		ViewModeParam,
 		ViewModeParamName);
 

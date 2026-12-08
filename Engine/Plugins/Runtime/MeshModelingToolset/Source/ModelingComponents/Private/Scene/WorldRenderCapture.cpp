@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Scene/WorldRenderCapture.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "AssetUtils/Texture2DUtil.h"
 #include "BufferVisualizationData.h"
@@ -477,29 +479,29 @@ void SetCommonShowFlags(FEngineShowFlags& ShowFlags, bool bAntiAliasing)
 	ShowFlags.DisableAdvancedFeatures();
 
 	// Disable some more features. These are sorted alphabetically.
-	ShowFlags.SetAtmosphere(false);
+	ShowFlags.AsMutable<FCoreShowFlags>().SetAtmosphere(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetBloom(false);
-	ShowFlags.SetCapsuleShadows(false);
-	ShowFlags.SetContactShadows(false);
-	ShowFlags.SetDiffuse(false);
-	ShowFlags.SetDirectionalLights(false);
-	ShowFlags.SetDynamicShadows(false);
-	ShowFlags.SetFog(false);
-	ShowFlags.SetGlobalIllumination(false);
-	ShowFlags.SetLighting(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetCapsuleShadows(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetContactShadows(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetDiffuse(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetDirectionalLights(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetDynamicShadows(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetFog(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetGlobalIllumination(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetLighting(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
-	ShowFlags.SetPointLights(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetPointLights(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
-	ShowFlags.SetRectLights(false);
-	ShowFlags.SetReflectionEnvironment(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetRectLights(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetReflectionEnvironment(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetRefraction(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetSceneColorFringe(false);
-	ShowFlags.SetSkyLighting(false);
-	ShowFlags.SetSpecular(false);
-	ShowFlags.SetSpotLights(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetSkyLighting(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetSpecular(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetSpotLights(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetToneCurve(false);
-	ShowFlags.SetTranslucency(false);
+	ShowFlags.AsMutable<FPrimitiveShowFlags>().SetTranslucency(false);
 }
 
 FName GetBufferVisualizationModeName(ERenderCaptureType CaptureType)
@@ -566,7 +568,7 @@ bool FWorldRenderCapture::CaptureUsingPostProcessMaterialPipe(
 	FEngineShowFlags ShowFlags(ESFIM_Game);
 	ApplyViewMode(VMI_Unlit, true, ShowFlags);
 	Internal::SetCommonShowFlags(ShowFlags, Config.bAntiAliasing);
-	ShowFlags.SetLighting(bEnableLighting);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetLighting(bEnableLighting);
 	if (bEnableLighting)
 	{
 		// Emissive capture requires the post-processing pipeline to be active.

@@ -155,8 +155,6 @@ void FSystemSettings::Initialize( bool bSetupForEditor )
 {
 	TestBitFieldFunctions();
 
-	FEngineShowFlags::RegisterForceFlagConsoleVariables();
-
 	// Load the settings that will be the default for every other compat level, and the editor, and the other split screen levels.
 	FSystemSettingsData DefaultSettings;
 	DefaultSettings.LoadFromIni(GetSectionName(false), GEngineIni, false);

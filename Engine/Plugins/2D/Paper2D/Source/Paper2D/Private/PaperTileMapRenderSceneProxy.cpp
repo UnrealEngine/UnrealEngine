@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PaperTileMapRenderSceneProxy.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "Materials/Material.h"
 #include "SceneManagement.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -280,7 +283,7 @@ void FPaperTileMapRenderSceneProxy::GetDynamicMeshElements(const TArray<const FS
 			//@TODO: RenderThread race condition
 			if (TileMap != nullptr)
 			{
-				if ((View->Family->EngineShowFlags.Collision /*@TODO: && bIsCollisionEnabled*/) && AllowDebugViewmodes())
+				if ((View->Family->EngineShowFlags.As<FDebugShowFlags>().Collision /*@TODO: && bIsCollisionEnabled*/) && AllowDebugViewmodes())
 				{
 					if (UBodySetup* BodySetup = TileMap->BodySetup)
 					{
@@ -293,7 +296,7 @@ void FPaperTileMapRenderSceneProxy::GetDynamicMeshElements(const TArray<const FS
 						else
 						{
 							// Make a material for drawing solid collision stuff
-							const UMaterial* LevelColorationMaterial = View->Family->EngineShowFlags.Lighting
+							const UMaterial* LevelColorationMaterial = View->Family->EngineShowFlags.As<FLightingShowFlags>().Lighting
 								? GEngine->ShadedLevelColorationLitMaterial : GEngine->ShadedLevelColorationUnlitMaterial;
 
 							auto CollisionMaterialInstance = new FColoredMaterialRenderProxy(
@@ -308,7 +311,7 @@ void FPaperTileMapRenderSceneProxy::GetDynamicMeshElements(const TArray<const FS
 
 							// In old wireframe collision mode, always draw the wireframe highlighted (selected or not).
 							bool bDrawWireSelected = IsSelected();
-							if (View->Family->EngineShowFlags.Collision)
+							if (View->Family->EngineShowFlags.As<FDebugShowFlags>().Collision)
 							{
 								bDrawWireSelected = true;
 							}
@@ -378,7 +381,7 @@ void FPaperTileMapRenderSceneProxy::GetDynamicMeshElements(const TArray<const FS
 						}
 					}
 				}
-				else if (View->Family->EngineShowFlags.Grid)
+				else if (View->Family->EngineShowFlags.As<FEditorShowFlags>().Grid)
 				{
 					const int32 SelectedLayerIndex = (OnlyLayerIndex != INDEX_NONE) ? OnlyLayerIndex : TileMap->SelectedLayerIndex;
 

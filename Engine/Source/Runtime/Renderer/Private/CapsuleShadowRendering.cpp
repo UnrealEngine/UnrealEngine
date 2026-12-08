@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "CapsuleShadowRendering.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"
 #include "RHI.h"
@@ -601,7 +602,7 @@ bool FCapsuleShadowSceneExtensionRenderer::RenderCapsuleDirectShadows(
 
 	if (!IsCapsuleDirectShadowsEnabled(ShaderPlatform)
 		|| CapsuleShadows.Num() == 0
-		|| !ViewFamily->EngineShowFlags.CapsuleShadows
+		|| !ViewFamily->EngineShowFlags.As<FLightingShowFlags>().CapsuleShadows
 		|| !bAllViewsHaveViewState)
 	{
 		return false;
@@ -938,7 +939,7 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 		else if (SkyLight 
 			&& !SkyLight->bHasStaticLighting
 			&& SkyLight->bWantsStaticShadowing
-			&& View.Family->EngineShowFlags.SkyLighting
+			&& View.Family->EngineShowFlags.As<FLightingShowFlags>().SkyLighting
 			&& Allocation)
 		{
 			// Stationary sky light case
@@ -949,7 +950,7 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 		else if (SkyLight 
 			&& !SkyLight->bHasStaticLighting 
 			&& !SkyLight->bWantsStaticShadowing
-			&& View.Family->EngineShowFlags.SkyLighting)
+			&& View.Family->EngineShowFlags.As<FLightingShowFlags>().SkyLighting)
 		{
 			// Movable sky light case
 			const FSHVector2 SkyLightingIntensity = FSHVectorRGB2(SkyLight->IrradianceEnvironmentMap).GetLuminance();
@@ -1113,8 +1114,8 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 void FCapsuleShadowSceneExtensionRenderer::RenderIndirectCapsuleShadows(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
 {
 	if (!SupportsCapsuleIndirectShadows(Scene.GetShaderPlatform())
-		|| !ViewFamily->EngineShowFlags.DynamicShadows
-		|| !ViewFamily->EngineShowFlags.CapsuleShadows)
+		|| !ViewFamily->EngineShowFlags.As<FLightingShowFlags>().DynamicShadows
+		|| !ViewFamily->EngineShowFlags.As<FLightingShowFlags>().CapsuleShadows)
 	{
 		return;
 	}
@@ -1346,7 +1347,7 @@ void FCapsuleShadowSceneExtensionRenderer::RenderIndirectCapsuleShadows(FRDGBuil
 
 bool ShouldPrepareForDFInsetIndirectShadow(EShaderPlatform ShaderPlatform, const FEngineShowFlags& EngineShowFlags)
 {
-	return SupportsCapsuleIndirectShadows(ShaderPlatform) && EngineShowFlags.CapsuleShadows;
+	return SupportsCapsuleIndirectShadows(ShaderPlatform) && EngineShowFlags.As<FLightingShowFlags>().CapsuleShadows;
 }
 
 void FCapsuleShadowSceneExtensionRenderer::RenderCapsuleShadowsForMovableSkylight(
@@ -1358,7 +1359,7 @@ void FCapsuleShadowSceneExtensionRenderer::RenderCapsuleShadowsForMovableSkyligh
 	const TConstArrayView<SceneData::FPrimitiveId> ViewIndirectShadowPrimitives = GetIndirectShadowPrimitives(ViewIndex);
 
 	if (SupportsCapsuleIndirectShadows(Scene.GetShaderPlatform())
-		&& ViewFamily->EngineShowFlags.CapsuleShadows)
+		&& ViewFamily->EngineShowFlags.As<FLightingShowFlags>().CapsuleShadows)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RenderCapsuleShadowsSkylight);
 

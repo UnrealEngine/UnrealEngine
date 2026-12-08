@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorModeActorPicker.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "ActorPickerElementUtils.h"
 #include "ActorPickerViewportInteraction.h"
@@ -496,18 +497,18 @@ void FEdModeActorPicker::UpdateWidgetVisibility(const WidgetVisibilityState InSt
 	if (InState == WidgetVisibilityState::StoreAndHide && InViewportClient)
 	{
 		// store ModeWidgets flag
-		const bool bPreviousModeWidgets = InViewportClient->EngineShowFlags.ModeWidgets;
+		const bool bPreviousModeWidgets = InViewportClient->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets;
 		WidgetVisibilityFunction = [InViewportClient, bPreviousModeWidgets]()
 		{
 			if (InViewportClient)
 			{
-				InViewportClient->EngineShowFlags.SetModeWidgets(bPreviousModeWidgets);		
+				InViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(bPreviousModeWidgets);		
 				InViewportClient->Invalidate(false, false);
 			}
 		};
 
 		// disable ModeWidgets flag in that vpc
-		InViewportClient->EngineShowFlags.SetModeWidgets(false);
+		InViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(false);
 		InViewportClient->Invalidate(false, false);
 	}
 }

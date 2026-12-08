@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PrimitiveOcclusionVisualization.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "RenderTargetViewModeCompositor.h"
 
 #if UE_WITH_RENDER_VISUALIZATION
@@ -437,7 +438,7 @@ namespace UE::Renderer::PrimitiveOcclusion
 		virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override
 		{
 			FSceneRenderer* SceneRenderer = InSceneRenderer.AsSceneRenderer();
-			if (EngineShowFlags.HitProxies || !SceneRenderer || InSceneRenderer.Views.IsEmpty())
+			if (EngineShowFlags.As<FEditorShowFlags>().HitProxies || !SceneRenderer || InSceneRenderer.Views.IsEmpty())
 			{
 				return nullptr;
 			}

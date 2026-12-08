@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPartitionPreviewSceneProxy.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "MeshPartitionPreviewComponents.h"
 #include "MeshPartitionMeshData.h"
@@ -221,7 +222,7 @@ void FMegaMeshCustomPreviewSceneProxy::DrawStaticElements(FStaticPrimitiveDrawIn
 void FMegaMeshCustomPreviewSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const
 {
 	const FEngineShowFlags& EngineShowFlags = ViewFamily.EngineShowFlags;
-	const bool bWireframe = (AllowDebugViewmodes() && EngineShowFlags.Wireframe);
+	const bool bWireframe = (AllowDebugViewmodes() && EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe);
 	const bool bIsSelected = IsSelected();
 
 	FMaterialRenderProxy* WireframeMaterialProxy = nullptr;
@@ -362,8 +363,8 @@ FPrimitiveViewRelevance FMegaMeshCustomPreviewSceneProxy::GetViewRelevance(const
 	FPrimitiveViewRelevance Result;
 	Result.bDrawRelevance = IsShown(View);
 	Result.bShadowRelevance = IsShadowCast(View);
-	Result.bStaticRelevance = !EngineShowFlags.Wireframe;
-	Result.bDynamicRelevance = EngineShowFlags.Wireframe;
+	Result.bStaticRelevance = !EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
+	Result.bDynamicRelevance = EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 	Result.bEditorVisualizeLevelInstanceRelevance = IsEditingLevelInstanceChild();
 	Result.bEditorStaticSelectionRelevance = (IsSelected() || IsHovered());
 	Result.bRenderInMainPass = ShouldRenderInMainPass();

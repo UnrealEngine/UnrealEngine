@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimationEditorMenus.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AnimPreviewInstance.h"
@@ -1076,10 +1080,10 @@ void UE::AnimationEditor::FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewpor
 					FShowFlagFilter(FShowFlagFilter::ExcludeAllFlagsByDefault)
 						// General
 						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::AntiAliasing))
-						.IncludeFlag(FEngineShowFlags::SF_Collision)
-						.IncludeFlag(FEngineShowFlags::SF_Particles)
-						.IncludeFlag(FEngineShowFlags::SF_Translucency)
-						.IncludeFlag(FEngineShowFlags::SF_Grid)
+						.IncludeFlag(FDebugShowFlags::IndexOf(FDebugShowFlags::EIndex::Collision))
+						.IncludeFlag(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::Particles))
+						.IncludeFlag(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::Translucency))
+						.IncludeFlag(FEditorShowFlags::IndexOf(FEditorShowFlags::EIndex::Grid))
 						// Post Processing
 						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::Bloom))
 						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::DepthOfField))
@@ -1090,26 +1094,26 @@ void UE::AnimationEditor::FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewpor
 						// Lighting Components
 						.IncludeGroup(SFG_LightingComponents)
 						// Lighting Features
-						.IncludeFlag(FEngineShowFlags::SF_AmbientCubemap)
-						.IncludeFlag(FEngineShowFlags::SF_DistanceFieldAO)
-						.IncludeFlag(FEngineShowFlags::SF_IndirectLightingCache)
-						.IncludeFlag(FEngineShowFlags::SF_LightFunctions)
-						.IncludeFlag(FEngineShowFlags::SF_LightShafts)
-						.IncludeFlag(FEngineShowFlags::SF_ReflectionEnvironment)
-						.IncludeFlag(FEngineShowFlags::SF_ScreenSpaceAO)
-						.IncludeFlag(FEngineShowFlags::SF_ContactShadows)
-						.IncludeFlag(FEngineShowFlags::SF_ScreenSpaceReflections)
-						.IncludeFlag(FEngineShowFlags::SF_SubsurfaceScattering)
-						.IncludeFlag(FEngineShowFlags::SF_TexturedLightProfiles)
+						.IncludeFlag(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::AmbientCubemap))
+						.IncludeFlag(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::DistanceFieldAO))
+						.IncludeFlag(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::IndirectLightingCache))
+						.IncludeFlag(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::LightFunctions))
+						.IncludeFlag(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::LightShafts))
+						.IncludeFlag(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::ReflectionEnvironment))
+						.IncludeFlag(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::ScreenSpaceAO))
+						.IncludeFlag(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::ContactShadows))
+						.IncludeFlag(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::ScreenSpaceReflections))
+						.IncludeFlag(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::SubsurfaceScattering))
+						.IncludeFlag(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::TexturedLightProfiles))
 						// Developer
 						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::Refraction))
 						// Advanced
-						.IncludeFlag(FEngineShowFlags::SF_DeferredLighting)
-						.IncludeFlag(FEngineShowFlags::SF_Selection)
+						.IncludeFlag(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::DeferredLighting))
+						.IncludeFlag(FEditorShowFlags::IndexOf(FEditorShowFlags::EIndex::Selection))
 						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::SeparateTranslucency))
 						.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::TemporalAA))
-						.IncludeFlag(FEngineShowFlags::SF_VertexColors)
-						.IncludeFlag(FEngineShowFlags::SF_MeshEdges);
+						.IncludeFlag(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::VertexColors))
+						.IncludeFlag(FEditorShowFlags::IndexOf(FEditorShowFlags::EIndex::MeshEdges));
 
 				FShowFlagMenuCommands::Get().BuildShowFlagsMenu(InMenu, ShowFlagFilter);
 			}

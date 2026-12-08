@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/AssetEditorViewport/SPCGEditorViewport.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "PCGEditorCommands.h"
@@ -68,7 +70,7 @@ FPCGEditorViewportClient::FPCGEditorViewportClient(FEditorModeTools* InModeTools
 	DrawHelper.PerspectiveGridSize = static_cast<float>(HALF_WORLD_MAX1);
 
 	EngineShowFlags.DisableAdvancedFeatures();
-	EngineShowFlags.SetSnap(0);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(0);
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(true);
 
 	FAdvancedPreviewScene* AdvancedPreviewScene = static_cast<FAdvancedPreviewScene*>(PreviewScene);
@@ -268,9 +270,9 @@ TSharedRef<FEditorViewportClient> SPCGEditorViewport::MakeEditorViewportClient()
 	EditorViewportClient->SetViewLocationForOrbiting(PCGEditorViewportConstants::DefaultViewLocation, PCGEditorViewportConstants::DefaultOrbitDistance);
 	EditorViewportClient->bSetListenerPosition = false;
 	EditorViewportClient->EngineShowFlags.EnableAdvancedFeatures();
-	EditorViewportClient->EngineShowFlags.SetGrid(false);
-	EditorViewportClient->EngineShowFlags.SetLighting(true);
-	EditorViewportClient->EngineShowFlags.SetIndirectLightingCache(true);
+	EditorViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetGrid(false);
+	EditorViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(true);
+	EditorViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetIndirectLightingCache(true);
 	EditorViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 
 	// Pin a fixed exposure since this viewport is not realtime, so eye adaptation cannot converge across frames.

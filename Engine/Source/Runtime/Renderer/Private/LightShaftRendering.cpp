@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LightShaftRendering.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LightSceneProxy.h"
 #include "ScreenPass.h"
@@ -110,12 +112,12 @@ ELightShaftBloomOutput GetLightShaftBloomOutput(const FSceneViewFamily& ViewFami
 bool ShouldRenderLightShafts(const FSceneViewFamily& ViewFamily)
 {
 	return GLightShafts
-		&& ViewFamily.EngineShowFlags.LightShafts
-		&& ViewFamily.EngineShowFlags.Lighting
+		&& ViewFamily.EngineShowFlags.As<FLightingShowFlags>().LightShafts
+		&& ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Lighting
 		&& !ViewFamily.UseDebugViewPS()
-		&& !ViewFamily.EngineShowFlags.VisualizeDOF
-		&& !ViewFamily.EngineShowFlags.VisualizeBuffer
-		&& !ViewFamily.EngineShowFlags.VisualizeHDR;
+		&& !ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeDOF
+		&& !ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeBuffer
+		&& !ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeHDR;
 }
 
 bool ShouldRenderLightShaftsForLight(const FViewInfo& View, const FLightSceneProxy& LightSceneProxy)

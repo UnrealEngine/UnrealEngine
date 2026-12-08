@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutomationUtilsBlueprintLibrary.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "AssetCompilingManager.h"
 #include "SceneViewExtension.h"
@@ -40,8 +41,8 @@ public:
 		ShowFlags.DisableAdvancedFeatures();
 		ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(0);
 		ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(0);
-		ShowFlags.SetScreenSpaceAO(0);
-		ShowFlags.SetContactShadows(0);
+		ShowFlags.AsMutable<FLightingShowFlags>().SetScreenSpaceAO(0);
+		ShowFlags.AsMutable<FLightingShowFlags>().SetContactShadows(0);
 		ShowFlags.AsMutable<FPostProcessShowFlags>().SetBloom(0);
 
 		// Turn off time the ultimate source of noise.

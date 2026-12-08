@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TileMapEditing/EdModeTileMap.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "EditorViewportClient.h"
 #include "NavigationSystem.h"
 #include "Framework/Application/SlateApplication.h"
@@ -268,7 +269,7 @@ void FEdModeTileMap::ActorSelectionChangeNotify()
 
 bool FEdModeTileMap::MouseEnter(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y)
 {
-	if (ViewportClient->EngineShowFlags.ModeWidgets)
+	if (ViewportClient->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets)
 	{
 		const FViewportCursorLocation Ray = CalculateViewRay(ViewportClient, Viewport);
 		UpdatePreviewCursor(Ray);
@@ -291,7 +292,7 @@ bool FEdModeTileMap::MouseLeave(FEditorViewportClient* ViewportClient, FViewport
 
 bool FEdModeTileMap::MouseMove(FEditorViewportClient* InViewportClient, FViewport* InViewport, int32 x, int32 y)
 {
-	if (InViewportClient->EngineShowFlags.ModeWidgets)
+	if (InViewportClient->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets)
 	{
 		const FViewportCursorLocation Ray = CalculateViewRay(InViewportClient, InViewport);
 		UpdatePreviewCursor(Ray);
@@ -303,7 +304,7 @@ bool FEdModeTileMap::MouseMove(FEditorViewportClient* InViewportClient, FViewpor
 
 bool FEdModeTileMap::CapturedMouseMove(FEditorViewportClient* InViewportClient, FViewport* InViewport, int32 InMouseX, int32 InMouseY)
 {
-	if (InViewportClient->EngineShowFlags.ModeWidgets)
+	if (InViewportClient->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets)
 	{
 		const FViewportCursorLocation Ray = CalculateViewRay(InViewportClient, InViewport);
 		
@@ -344,7 +345,7 @@ bool FEdModeTileMap::InputKey(FEditorViewportClient* InViewportClient, FViewport
 	//@TODO: Don't need to do this always, but any time Shift is pressed or released
 	RefreshBrushSize();
 
-	if (InViewportClient->EngineShowFlags.ModeWidgets)
+	if (InViewportClient->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets)
 	{
 		// Does the user want to paint right now?
 		bWasPainting = bIsPainting;
@@ -396,7 +397,7 @@ void FEdModeTileMap::Render(const FSceneView* View, FViewport* Viewport, FPrimit
 
 	// If this viewport does not support Mode widgets we will not draw it here.
 	FEditorViewportClient* ViewportClient = (FEditorViewportClient*)Viewport->GetClient();
-	if ((ViewportClient != nullptr) && !ViewportClient->EngineShowFlags.ModeWidgets)
+	if ((ViewportClient != nullptr) && !ViewportClient->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets)
 	{
 		return;
 	}

@@ -97,6 +97,7 @@
 #include "UnrealEngine.h"
 #include "VertexFactory.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 static float GShadowLODDistanceFactor = 1;
 static FAutoConsoleVariableRef CVarShadowScreenMultiple(
@@ -2027,7 +2028,7 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 	FShadowSceneRenderer* ShadowSceneRenderer = GetSceneExtensionRendererPtr<FShadowSceneRenderer>();
 
 	// Exit early if dynamic shadows are disabled (avoids the unnecessary BeginDeferredCulling call, and prevents RenderShadowDepthMapAtlases from overwriting PrevAtlasHZBs)
-	if (!ViewFamily.EngineShowFlags.DynamicShadows)
+	if (!ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DynamicShadows)
 	{
 		// Earlier code should not have added shadows to be processed, or created dynamic shadow related tasks or queries, if DynamicShadows are disabled
 		check(SortedShadowsForShadowDepthPass.IsEmpty() && DynamicShadowsTaskData == nullptr && (ShadowSceneRenderer == nullptr || !ShadowSceneRenderer->HasNaniteVisibilityQuery()));

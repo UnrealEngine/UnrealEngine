@@ -12,6 +12,7 @@
 #include "EditorUndoClient.h"
 #include "ShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "AssetViewerSettings.generated.h"
 
 #define UE_API ADVANCEDPREVIEWSCENE_API
@@ -220,7 +221,7 @@ struct FPreviewSceneProfile
 		}
 
 		ShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(bEnableToneMapping);
-		ShowFlags.SetMeshEdges(bShowMeshEdges);
+		ShowFlags.AsMutable<FEditorShowFlags>().SetMeshEdges(bShowMeshEdges);
 	}
 	
 	/** Loads and returns the environment floor mesh */

@@ -19,6 +19,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "UObject/UnrealType.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 TEST_CLASS_WITH_FLAGS(
 	FCompositeSceneCaptureLayerTests,
@@ -384,10 +385,10 @@ TEST_CLASS_WITH_FLAGS(
 		ASSERT_THAT(IsNotNull(ShowFlagProp));
 		FPropertyChangedEvent Event(ShowFlagProp, EPropertyChangeType::ValueSet);
 		Capture->PostEditChangeProperty(Event);
-		ASSERT_THAT(IsFalse(bool(Capture->ShowFlags.AllowPrimitiveAlphaHoldout)));
+		ASSERT_THAT(IsFalse(bool(Capture->ShowFlags.As<FPrimitiveShowFlags>().AllowPrimitiveAlphaHoldout)));
 
 		Capture->ReregisterComponent();
-		ASSERT_THAT(IsFalse(bool(Capture->ShowFlags.AllowPrimitiveAlphaHoldout)));
+		ASSERT_THAT(IsFalse(bool(Capture->ShowFlags.As<FPrimitiveShowFlags>().AllowPrimitiveAlphaHoldout)));
 	}
 
 	TEST_METHOD(CameraModeManualDisablesMirroringAndPreservesComponentSettings)

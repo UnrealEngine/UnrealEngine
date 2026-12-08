@@ -1,6 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosVDMenus.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "ChaosVDCommands.h"
@@ -209,12 +212,12 @@ FToolMenuEntry CreateShowSubmenu()
 				// Only include the flags that might be helpful.
 				static const FShowFlagFilter ShowFlagFilter = FShowFlagFilter(FShowFlagFilter::ExcludeAllFlagsByDefault)
 					.IncludeFlag(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::AntiAliasing))
-					.IncludeFlag(FEngineShowFlags::SF_Grid)
-					.IncludeFlag(FEngineShowFlags::SF_Translucency)
-					.IncludeFlag(FEngineShowFlags::SF_MeshEdges)
-					.IncludeFlag(FEngineShowFlags::SF_HitProxies)
-					.IncludeFlag(FEngineShowFlags::SF_Fog)
-					.IncludeFlag(FEngineShowFlags::SF_Pivot);
+					.IncludeFlag(FEditorShowFlags::IndexOf(FEditorShowFlags::EIndex::Grid))
+					.IncludeFlag(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::Translucency))
+					.IncludeFlag(FEditorShowFlags::IndexOf(FEditorShowFlags::EIndex::MeshEdges))
+					.IncludeFlag(FEditorShowFlags::IndexOf(FEditorShowFlags::EIndex::HitProxies))
+					.IncludeFlag(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::Fog))
+					.IncludeFlag(FEditorShowFlags::IndexOf(FEditorShowFlags::EIndex::Pivot));
 
 				FShowFlagMenuCommands::Get().BuildShowFlagsMenu(Menu, ShowFlagFilter);
 			}),

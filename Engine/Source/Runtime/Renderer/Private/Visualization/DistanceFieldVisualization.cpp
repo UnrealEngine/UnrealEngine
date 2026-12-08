@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "DistanceFieldVisualization.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "RenderTargetViewModeCompositor.h"
 
 #if UE_WITH_RENDER_VISUALIZATION
@@ -368,18 +369,18 @@ namespace UE::Renderer::DistanceField::ViewModes
 				const FEngineShowFlags& EngineShowFlags = Renderer.ViewFamily.EngineShowFlags;
 				FName Endpoint;
 				FInstancedStruct Parameters;
-				if (EngineShowFlags.VisualizeGlobalDistanceField)
+				if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGlobalDistanceField)
 				{
 					Endpoint = GlobalSDFEndpoint;
 					CompositeFlags = EDisplayCompositeFlags::Opaque | EDisplayCompositeFlags::SceneReferred;
 				}
-				else if (EngineShowFlags.VisualizeMeshDistanceFields)
+				else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeMeshDistanceFields)
 				{
 					Endpoint = MeshSDFEndpoint;
 					Parameters = FInstancedStruct::Make(FMeshDistanceFieldVisualizationParameters{ .bMonochrome = CVarDistanceFieldsVisualizeMonochrome.GetValueOnRenderThread() != 0 });
 					CompositeFlags = EDisplayCompositeFlags::Opaque | EDisplayCompositeFlags::SceneReferred;
 				}
-				else if (EngineShowFlags.VisualizeDistanceFieldAO)
+				else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeDistanceFieldAO)
 				{
 					Endpoint = AOEndpoint;
 					CompositeFlags = EDisplayCompositeFlags::Opaque | EDisplayCompositeFlags::Monochrome;

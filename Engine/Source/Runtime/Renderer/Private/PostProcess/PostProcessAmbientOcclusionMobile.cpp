@@ -5,6 +5,9 @@
 =============================================================================*/
 
 #include "PostProcess/PostProcessAmbientOcclusionMobile.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "CompositionLighting/PostProcessAmbientOcclusion.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ShaderParameterStruct.h"
@@ -75,12 +78,12 @@ bool RequiresMobileAmbientOcclusionPass(FScene* Scene, const FViewInfo& View)
 	int32 CVarLevel = FSSAOHelper::GetNumAmbientOcclusionLevels();
 	return CVarLevel > 0
 		&& View.FinalPostProcessSettings.AmbientOcclusionIntensity > 0
-		&& (View.FinalPostProcessSettings.AmbientOcclusionStaticFraction >= 1 / 100.0f || (Scene && Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight() && View.Family->EngineShowFlags.SkyLighting))
-		&& View.Family->EngineShowFlags.Lighting
+		&& (View.FinalPostProcessSettings.AmbientOcclusionStaticFraction >= 1 / 100.0f || (Scene && Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight() && View.Family->EngineShowFlags.As<FLightingShowFlags>().SkyLighting))
+		&& View.Family->EngineShowFlags.As<FLightingShowFlags>().Lighting
 		&& !View.bIsReflectionCapture
 		&& !View.bIsPlanarReflection
-		&& !View.Family->EngineShowFlags.HitProxies
-		&& !View.Family->EngineShowFlags.VisualizeLightCulling
+		&& !View.Family->EngineShowFlags.As<FEditorShowFlags>().HitProxies
+		&& !View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling
 		&& !View.Family->UseDebugViewPS();
 }
 

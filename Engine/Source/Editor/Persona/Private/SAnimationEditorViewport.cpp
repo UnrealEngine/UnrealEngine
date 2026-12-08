@@ -2,6 +2,8 @@
 
 
 #include "SAnimationEditorViewport.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/DebugShowFlags.h"
 
 #include "AdvancedPreviewSceneMenus.h"
 #include "Widgets/Layout/SBorder.h"
@@ -1843,7 +1845,7 @@ void SAnimationEditorViewportTabBody::ShowBound()
 			{
 				if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = AnimViewportClientWeak.Pin())
 				{
-					PreviewMeshComponent->bDisplayBound = AnimViewportClient->EngineShowFlags.Bounds;
+					PreviewMeshComponent->bDisplayBound = AnimViewportClient->EngineShowFlags.As<FDebugShowFlags>().Bounds;
 					PreviewMeshComponent->RecreateRenderState_Concurrent();
 				}
 			}
@@ -2287,7 +2289,7 @@ void SAnimationEditorViewportTabBody::UpdateShowFlagForMeshEdges()
 	bShowMeshEdgesViewMode = (CurrentViewMode == EAnimationEditorViewportMode::UnlitWithMeshEdges);
 #endif
 
-	LevelViewportClient->EngineShowFlags.SetMeshEdges(bUseOverlayMaterial || bShowMeshEdgesViewMode);
+	LevelViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetMeshEdges(bUseOverlayMaterial || bShowMeshEdgesViewMode);
 }
 
 int32 SAnimationEditorViewportTabBody::GetLODSelection() const

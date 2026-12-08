@@ -28,6 +28,7 @@
 #include "ViewportCameraTransform.h"
 #include "ViewportClick.h"
 #include "ViewportNavigationCommands.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 struct FAssetData;
 class FCachedJoystickState;
@@ -1139,24 +1140,24 @@ public:
 	 */
 	void SetShowAspectRatioBarDisplay(bool bEnable)
 	{
-		EngineShowFlags.SetCameraAspectRatioBars(bEnable);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetCameraAspectRatioBars(bEnable);
 		Invalidate(false,false);
 	}
 
 	void SetShowSafeFrameBoxDisplay(bool bEnable)
 	{
-		EngineShowFlags.SetCameraSafeFrames(bEnable);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetCameraSafeFrames(bEnable);
 		Invalidate(false,false);
 	}
 
 	bool IsShowingAspectRatioBarDisplay() const
 	{
-		return EngineShowFlags.CameraAspectRatioBars == 1;
+		return EngineShowFlags.As<FEditorShowFlags>().CameraAspectRatioBars == 1;
 	}
 
 	bool IsShowingSafeFrameBoxDisplay() const
 	{
-		return EngineShowFlags.CameraSafeFrames == 1;
+		return EngineShowFlags.As<FEditorShowFlags>().CameraSafeFrames == 1;
 	}
 
 
@@ -1809,7 +1810,7 @@ public:
 	/** If true, draw the axis indicators when the viewport is perspective. */
 	bool					bDrawAxes;
 
-	/** If true, draw the axis indicators when EngineShowFlags.Game is set. */
+	/** If true, draw the axis indicators when the Game show flag is set. */
 	bool					bDrawAxesGame;
 
 	/** If true, the listener position will be set */

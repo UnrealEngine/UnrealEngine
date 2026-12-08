@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LegacyScreenPercentageDriver.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "UnrealEngine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -187,7 +188,7 @@ float FLegacyScreenPercentageDriver::GetCVarResolutionFraction()
 
 FStaticResolutionFractionHeuristic::FStaticResolutionFractionHeuristic(const FEngineShowFlags& EngineShowFlags)
 {
-	Settings.bAllowDisplayBasedScreenPercentageMode = (EngineShowFlags.As<FPostProcessShowFlags>().StereoRendering == 0) && (EngineShowFlags.VREditing == 0);
+	Settings.bAllowDisplayBasedScreenPercentageMode = (EngineShowFlags.As<FPostProcessShowFlags>().StereoRendering == 0) && (EngineShowFlags.As<FEditorShowFlags>().VREditing == 0);
 }
 
 #if WITH_EDITOR

@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SNiagaraSystemViewport.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AdvancedPreviewScene.h"
@@ -151,7 +154,7 @@ FNiagaraSystemViewportClient::FNiagaraSystemViewportClient(FAdvancedPreviewScene
 
 	FEditorViewportClient::SetViewMode(VMI_Lit);
 
-	EngineShowFlags.SetSnap(0);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(0);
 
 	OverrideNearClipPlane(1.0f);
 
@@ -239,13 +242,13 @@ void FNiagaraSystemViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	const bool bDrawBounds = NiagaraViewport.IsValid() && NiagaraViewport->GetDrawElement(SNiagaraSystemViewport::EDrawElements::Bounds);
 	if (bDrawBounds)
 	{
-		EngineShowFlags.SetBounds(true);
-		EngineShowFlags.Game = 1;
+		EngineShowFlags.AsMutable<FDebugShowFlags>().SetBounds(true);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().Game = 1;
 	}
 	else
 	{
-		EngineShowFlags.SetBounds(false);
-		EngineShowFlags.Game = 0;
+		EngineShowFlags.AsMutable<FDebugShowFlags>().SetBounds(false);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().Game = 0;
 	}
 
 	if (ParticleSystem && Component)
@@ -823,10 +826,10 @@ void FNiagaraSystemViewportClient::LoadSharedSettingsFromConfig()
 	if(ViewportSharedSettings.ViewportType != LVT_Perspective)
 	{
 		EditorShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
-		EditorShowFlags.Fog = 0;
+		EditorShowFlags.AsMutable<FLightingShowFlags>().Fog = 0;
 		EditorShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
 		GameShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
-		GameShowFlags.Fog = 0;
+		GameShowFlags.AsMutable<FLightingShowFlags>().Fog = 0;
 		GameShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
 	}
 	
@@ -892,7 +895,7 @@ void SNiagaraSystemViewport::Construct(const FArguments& InArgs, TSharedRef<FNia
 
 	SEditorViewport::Construct( SEditorViewport::FArguments() );
 
-	Client->EngineShowFlags.SetGrid(Settings->IsShowGridInViewport());
+	Client->EngineShowFlags.AsMutable<FEditorShowFlags>().SetGrid(Settings->IsShowGridInViewport());
 
 	// Register for preview platform changes
 	if (UEditorEngine* EditorEngine = Cast<UEditorEngine>(GEngine))
@@ -1328,7 +1331,7 @@ FBox SNiagaraSystemViewport::CalculateDynamicFocusBounds()
 void SNiagaraSystemViewport::TogglePreviewGrid()
 {
 	SystemViewportClient->SetShowGrid();
-	GetMutableDefault<UNiagaraEditorSettings>()->SetShowGridInViewport(SystemViewportClient->EngineShowFlags.Grid);
+	GetMutableDefault<UNiagaraEditorSettings>()->SetShowGridInViewport(SystemViewportClient->EngineShowFlags.As<FEditorShowFlags>().Grid);
 	RefreshViewport();
 }
 
@@ -1584,7 +1587,7 @@ FNiagaraBaselineViewportClient::FNiagaraBaselineViewportClient(FAdvancedPreviewS
 
 	SetViewMode(VMI_Lit);
 	
-	EngineShowFlags.SetSnap(0);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(0);
 
 	OverrideNearClipPlane(1.0f);
 	bUsingOrbitCamera = false;

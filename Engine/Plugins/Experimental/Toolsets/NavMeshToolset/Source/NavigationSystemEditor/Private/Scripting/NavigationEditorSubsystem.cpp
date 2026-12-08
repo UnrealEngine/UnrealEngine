@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Scripting/NavigationEditorSubsystem.h"
+#include "ShowFlags/DebugShowFlags.h"
 
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Components/SplineComponent.h"
@@ -907,14 +908,14 @@ void UNavigationEditorSubsystem::SetNavigationShownInGame(UWorld* World, const b
 	}
 	GDisallowNetworkTravel = true;
 #endif // UE_BUILD_SHIPPING
-	GameViewport->EngineShowFlags.SetNavigation(bShown);
+	GameViewport->EngineShowFlags.AsMutable<FDebugShowFlags>().SetNavigation(bShown);
 	GameViewport->VerifyPathRenderingComponents();
 }
 
 bool UNavigationEditorSubsystem::IsNavigationShownInGame(UWorld* World)
 {
 	const UGameViewportClient* GameViewport = GetGameViewportOrRaise(World);
-	return GameViewport && GameViewport->EngineShowFlags.Navigation;
+	return GameViewport && GameViewport->EngineShowFlags.As<FDebugShowFlags>().Navigation;
 }
 
 void UNavigationEditorSubsystem::DumpNavMeshTileDebugToVisualLogger(ARecastNavMesh* NavMesh, const FIntPoint Tile)

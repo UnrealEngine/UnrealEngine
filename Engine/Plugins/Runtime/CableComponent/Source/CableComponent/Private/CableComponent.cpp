@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved. 
 
 #include "CableComponent.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "PrimitiveViewRelevance.h"
 #include "PrimitiveSceneProxy.h"
 #include "MaterialDomain.h"
@@ -333,7 +336,7 @@ public:
 	{
 		QUICK_SCOPE_CYCLE_COUNTER( STAT_CableSceneProxy_GetDynamicMeshElements );
 
-		const bool bWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.Wireframe;
+		const bool bWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 
 		auto WireframeMaterialInstance = new FColoredMaterialRenderProxy(
 			GEngine->WireframeMaterial ? GEngine->WireframeMaterial->GetRenderProxy() : NULL,
@@ -403,13 +406,13 @@ public:
 		if (
 #if !(UE_BUILD_SHIPPING) || WITH_EDITOR
 			IsRichView(*View->Family) ||
-			View->Family->EngineShowFlags.Collision ||
-			View->Family->EngineShowFlags.Bounds ||
-			View->Family->EngineShowFlags.VisualizeInstanceUpdates ||
+			View->Family->EngineShowFlags.As<FDebugShowFlags>().Collision ||
+			View->Family->EngineShowFlags.As<FDebugShowFlags>().Bounds ||
+			View->Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeInstanceUpdates ||
 #endif
 #if WITH_EDITOR
-			(IsSelected() && View->Family->EngineShowFlags.VertexColors) ||
-			(IsSelected() && View->Family->EngineShowFlags.PhysicalMaterialMasks) ||
+			(IsSelected() && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors) ||
+			(IsSelected() && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().PhysicalMaterialMasks) ||
 #endif
 			// Force down dynamic rendering path if invalid lightmap settings, so we can apply an error material in DrawRichMesh
 			(bAllowStaticLighting && HasStaticLighting() && !HasValidSettingsForStaticLighting()) ||

@@ -5,6 +5,7 @@
  =============================================================================*/
 
 #include "NavMesh/NavMeshRenderingComponent.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "NavMeshHoverInspector.h"
 #include "Materials/Material.h"
 #include "NavigationSystem.h"
@@ -2291,7 +2292,7 @@ void FNavMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>&
 		if (VisibilityMap & (1 << ViewIndex))
 		{
 			const FSceneView* View = Views[ViewIndex];
-			const bool bVisible = !!View->Family->EngineShowFlags.Navigation || bForceRendering;
+			const bool bVisible = !!View->Family->EngineShowFlags.As<FDebugShowFlags>().Navigation || bForceRendering;
 			if (!bVisible)
 			{
 				continue;
@@ -2460,7 +2461,7 @@ void FNavMeshDebugDrawDelegateHelper::DrawDebugLabels(UCanvas* Canvas, APlayerCo
 		return;
 	}
 
-	const bool bVisible = (Canvas->SceneView && !!Canvas->SceneView->Family->EngineShowFlags.Navigation) || bForceRendering;
+	const bool bVisible = (Canvas->SceneView && !!Canvas->SceneView->Family->EngineShowFlags.As<FDebugShowFlags>().Navigation) || bForceRendering;
 	if (!bVisible || bNeedsNewData)
 	{
 		return;
@@ -2528,7 +2529,7 @@ void FNavMeshDebugDrawDelegateHelper::CreateHoverInspector(const ARecastNavMesh*
 
 FPrimitiveViewRelevance FNavMeshSceneProxy::GetViewRelevance(const FSceneView* View) const
 {
-	const bool bVisible = !!View->Family->EngineShowFlags.Navigation || bForceRendering;
+	const bool bVisible = !!View->Family->EngineShowFlags.As<FDebugShowFlags>().Navigation || bForceRendering;
 	FPrimitiveViewRelevance Result;
 	Result.bDrawRelevance = bVisible && IsShown(View);
 	Result.bDynamicRelevance = true;
@@ -2603,7 +2604,7 @@ bool UNavMeshRenderingComponent::IsNavigationShowFlagSet(const UWorld* World)
 		else if (GameViewport && !GameViewport->IsSimulateInEditorViewport())
 		{
 			// Play-in-editor renders through the game viewport, and the proxy only draws in a view that has that viewport's flag.
-			bShowNavigation = GameViewport->EngineShowFlags.Navigation;
+			bShowNavigation = GameViewport->EngineShowFlags.As<FDebugShowFlags>().Navigation;
 		}
 		else if (INavigationSystemEditorProvider* Provider = GetNavigationSystemEditorProvider())
 		{
@@ -2615,7 +2616,7 @@ bool UNavMeshRenderingComponent::IsNavigationShowFlagSet(const UWorld* World)
 	else
 #endif //WITH_EDITOR
 	{
-		bShowNavigation = WorldContext && WorldContext->GameViewport && WorldContext->GameViewport->EngineShowFlags.Navigation;
+		bShowNavigation = WorldContext && WorldContext->GameViewport && WorldContext->GameViewport->EngineShowFlags.As<FDebugShowFlags>().Navigation;
 	}
 
 	return bShowNavigation;

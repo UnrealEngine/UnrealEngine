@@ -5,6 +5,11 @@
 =============================================================================*/
 
 #include "StaticMeshSceneProxy.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "Materials/MaterialInterfaceEngineData.h"
 #include "Tasks/Task.h"
 #include "BodySetupEnums.h"
@@ -1696,7 +1701,7 @@ bool FStaticMeshSceneProxy::IsCollisionView(const FEngineShowFlags& EngineShowFl
 	return UE::MeshComponentDebugRender::IsCollisionView(*this, EngineShowFlags, CollisionTraceFlag, CollisionResponse, bDrawSimpleCollision, bDrawComplexCollision);
 #else
 	bDrawSimpleCollision = bDrawComplexCollision = false;
-	return EngineShowFlags.CollisionVisibility || EngineShowFlags.CollisionPawn;
+	return EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn;
 #endif
 }
 
@@ -1785,29 +1790,29 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 	// Skip drawing mesh normally if in a collision view, will rely on collision drawing code below
 	const bool bDrawMesh = !bInCollisionView && 
 	(	IsRichView(ViewFamily) || HasViewDependentDPG()
-		|| EngineShowFlags.Collision
+		|| EngineShowFlags.As<FDebugShowFlags>().Collision
 #if STATICMESH_ENABLE_DEBUG_RENDERING
 		|| bDrawMeshCollisionIfComplex
 		|| bDrawMeshCollisionIfSimple
 #endif
-		|| EngineShowFlags.Bounds
-		|| EngineShowFlags.VisualizeInstanceUpdates
+		|| EngineShowFlags.As<FDebugShowFlags>().Bounds
+		|| EngineShowFlags.As<FVisualizeShowFlags>().VisualizeInstanceUpdates
 		|| bProxyIsSelected 
 		|| IsHovered()
 		|| bIsLightmapSettingError);
 
 	// Draw polygon mesh if we are either not in a collision view, or are drawing it as collision.
-	if (EngineShowFlags.StaticMeshes && bDrawMesh)
+	if (EngineShowFlags.As<FPrimitiveShowFlags>().StaticMeshes && bDrawMesh)
 	{
 		// how we should draw the collision for this mesh.
-		const bool bIsWireframeView = EngineShowFlags.Wireframe;
-		const bool bActorColorationEnabled = EngineShowFlags.ActorColoration;
+		const bool bIsWireframeView = EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
+		const bool bActorColorationEnabled = EngineShowFlags.As<FEditorShowFlags>().ActorColoration;
 		const ERHIFeatureLevel::Type FeatureLevel = ViewFamily.GetFeatureLevel();
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
 			const FSceneView* View = Views[ViewIndex];
-			const bool bLODColoration = View->Family->EngineShowFlags.LODColoration;
+			const bool bLODColoration = View->Family->EngineShowFlags.As<FViewModeShowFlags>().LODColoration;
 
 			if (IsShown(View) && (VisibilityMap & (1 << ViewIndex)))
 			{
@@ -1820,7 +1825,7 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 						const FStaticMeshLODResources& LODModel = RenderData->LODResources[LODIndex];
 						const FLODInfo& ProxyLODInfo = LODs[LODIndex];
 
-						if (AllowDebugViewmodes() && bIsWireframeView && !EngineShowFlags.Materials
+						if (AllowDebugViewmodes() && bIsWireframeView && !EngineShowFlags.As<FPrimitiveShowFlags>().Materials
 							// If any of the materials are mesh-modifying, we can't use the single merged mesh element of GetWireframeMeshElement()
 							&& !ProxyLODInfo.UsesMeshModifyingMaterials())
 						{
@@ -1828,7 +1833,7 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 
 							auto WireframeMaterialInstance = new FColoredMaterialRenderProxy(
 								GEngine->WireframeMaterial->GetRenderProxy(),
-								GetSelectionColor(ViewWireframeColor,!(GIsEditor && EngineShowFlags.Selection) || bProxyIsSelected, IsHovered(), false)
+								GetSelectionColor(ViewWireframeColor,!(GIsEditor && EngineShowFlags.As<FEditorShowFlags>().Selection) || bProxyIsSelected, IsHovered(), false)
 								);
 
 							Collector.RegisterOneFrameMaterialProxy(WireframeMaterialInstance);
@@ -1870,7 +1875,7 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 	#if WITH_EDITOR
 									if (GIsEditor)
 									{
-										if (EngineShowFlags.FrontBackFace)
+										if (EngineShowFlags.As<FViewModeShowFlags>().FrontBackFace)
 										{
 											MeshElement.bDisableBackfaceCulling = true;
 										}
@@ -1888,7 +1893,7 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 #if STATICMESH_ENABLE_DEBUG_RENDERING
 
 	#if WITH_EDITOR								
-										if (bProxyIsSelected && EngineShowFlags.PhysicalMaterialMasks && AllowDebugViewmodes())
+										if (bProxyIsSelected && EngineShowFlags.As<FPrimitiveShowFlags>().PhysicalMaterialMasks && AllowDebugViewmodes())
 										{
 											// Override the mesh's material with our material that draws the physical material masks
 											UMaterial* PhysMatMaskVisualizationMaterial = GEngine->PhysicalMaterialMaskMaterial;
@@ -1918,7 +1923,7 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 										}
 
 										// Only draw the selection outline for selected items which only write to runtime virtual texture.
-										if (bProxyIsSelected && DrawInRuntimeVirtualTextureOnly(ViewFamily.EngineShowFlags.Editor))
+										if (bProxyIsSelected && DrawInRuntimeVirtualTextureOnly(ViewFamily.EngineShowFlags.As<FEditorShowFlags>().Editor))
 										{
 											if (FColoredMaterialRenderProxy* DebugMaterialProxy = new FColoredMaterialRenderProxy(GEngine->EmissiveMeshMaterial->GetRenderProxy(), FColor::Transparent))
 											{
@@ -1929,7 +1934,7 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 										}
 	#endif // WITH_EDITOR
 										// Override the mesh's material with our material that draws vertex color
-										if (!bDebugMaterialRenderProxySet && (bProxyIsSelected || MeshPaintVisualize::ShouldVisualizeUnselected()) && EngineShowFlags.VertexColors && AllowDebugViewmodes())
+										if (!bDebugMaterialRenderProxySet && (bProxyIsSelected || MeshPaintVisualize::ShouldVisualizeUnselected()) && EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors && AllowDebugViewmodes())
 										{
 											if (FMaterialRenderProxy* VertexColorVisualizationMaterialInstance = MeshPaintVisualize::GetMaterialRenderProxy(bSectionIsSelected, IsHovered()))
 											{
@@ -1997,12 +2002,12 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 			continue;
 		}
 
-		if (EngineShowFlags.MassProperties && DebugMassData.Num() > 0)
+		if (EngineShowFlags.As<FDebugShowFlags>().MassProperties && DebugMassData.Num() > 0)
 		{
 			DebugMassData[0].DrawDebugMass(Collector.GetPDI(ViewIndex), FTransform(GetLocalToWorld()));
 		}
 
-		if (EngineShowFlags.StaticMeshes)
+		if (EngineShowFlags.As<FPrimitiveShowFlags>().StaticMeshes)
 		{
 			RenderBounds(Collector.GetPDI(ViewIndex), EngineShowFlags, GetBounds(), !Owner || IsSelected());
 		}
@@ -2560,7 +2565,7 @@ FPrimitiveViewRelevance FStaticMeshSceneProxy::GetViewRelevance(const FSceneView
 	checkSlow(IsInParallelRenderingThread());
 
 	FPrimitiveViewRelevance Result;
-	Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.StaticMeshes;
+	Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().StaticMeshes;
 	Result.bRenderCustomDepth = ShouldRenderCustomDepth();
 	Result.bRenderInMainPass = ShouldRenderInMainPass();
 	Result.bRenderInDepthPass = ShouldRenderInDepthPass();
@@ -2578,15 +2583,15 @@ FPrimitiveViewRelevance FStaticMeshSceneProxy::GetViewRelevance(const FSceneView
 	if(
 #if !(UE_BUILD_SHIPPING) || WITH_EDITOR
 		IsRichView(*View->Family) || 
-		View->Family->EngineShowFlags.Collision ||
+		View->Family->EngineShowFlags.As<FDebugShowFlags>().Collision ||
 		bInCollisionView ||
-		View->Family->EngineShowFlags.Bounds ||
-		View->Family->EngineShowFlags.VisualizeInstanceUpdates ||
+		View->Family->EngineShowFlags.As<FDebugShowFlags>().Bounds ||
+		View->Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeInstanceUpdates ||
 #endif
 #if WITH_EDITOR
-		(IsSelected() && View->Family->EngineShowFlags.VertexColors) ||
-		(IsSelected() && View->Family->EngineShowFlags.PhysicalMaterialMasks) ||
-		(IsSelected() && DrawInRuntimeVirtualTextureOnly(View->Family->EngineShowFlags.Editor)) ||
+		(IsSelected() && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors) ||
+		(IsSelected() && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().PhysicalMaterialMasks) ||
+		(IsSelected() && DrawInRuntimeVirtualTextureOnly(View->Family->EngineShowFlags.As<FEditorShowFlags>().Editor)) ||
 #endif
 #if STATICMESH_ENABLE_DEBUG_RENDERING
 		bDrawMeshCollisionIfComplex ||
@@ -2601,7 +2606,7 @@ FPrimitiveViewRelevance FStaticMeshSceneProxy::GetViewRelevance(const FSceneView
 
 #if STATICMESH_ENABLE_DEBUG_RENDERING
 		// If we want to draw collision, needs to make sure we are considered relevant even if hidden
-		if(View->Family->EngineShowFlags.Collision || bInCollisionView)
+		if(View->Family->EngineShowFlags.As<FDebugShowFlags>().Collision || bInCollisionView)
 		{
 			Result.bDrawRelevance = true;
 		}
@@ -2622,7 +2627,7 @@ FPrimitiveViewRelevance FStaticMeshSceneProxy::GetViewRelevance(const FSceneView
 
 	MaterialRelevance.SetPrimitiveViewRelevance(Result);
 
-	if (!View->Family->EngineShowFlags.Materials 
+	if (!View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Materials 
 #if STATICMESH_ENABLE_DEBUG_RENDERING
 		|| bInCollisionView
 #endif
@@ -3016,7 +3021,7 @@ int32 FStaticMeshSceneProxy::GetLOD(const FSceneView* View) const
 	}
 
 #if WITH_EDITOR
-	if (View->Family && View->Family->EngineShowFlags.LOD == 0)
+	if (View->Family && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().LOD == 0)
 	{
 		return 0;
 	}
@@ -3054,7 +3059,7 @@ FLODMask FStaticMeshSceneProxy::GetLODMask(const FSceneView* View) const
 			Result.SetLOD(FMath::Clamp(ForcedLodModel, ClampedMinLOD + 1, RenderData->LODResources.Num()) - 1);
 		}
 #if WITH_EDITOR
-		else if (View->Family && View->Family->EngineShowFlags.LOD == 0)
+		else if (View->Family && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().LOD == 0)
 		{
 			Result.SetLOD(0);
 		}

@@ -20,6 +20,7 @@ class FViewInfo;
 	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "ShadowFrustumsSF", "Shadow Frustums"), .DefaultOn = EShowFlagInitModes::None)
 
 UE_DECLARE_MODULAR_SHOW_FLAGS(FShadowFrustumsShowFlags, SHADOW_FRUSTUMS_SHOW_FLAGS)
+#undef SHADOW_FRUSTUMS_SHOW_FLAGS
 
 /** FRequest::Parameters of Shadow.Frustums. */
 USTRUCT()

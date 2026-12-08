@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BasePassRendering.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "CoreMinimal.h"
 #include "AnisotropyRendering.h"
 #include "Annotations/AnnotationSceneExtension.h"
@@ -960,7 +964,7 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 	{
 		int32 ClearMethod = ClearMethodCVar->GetValueOnRenderThread();
 
-		if (ClearMethod == 0 && !ViewFamily.EngineShowFlags.Game)
+		if (ClearMethod == 0 && !ViewFamily.EngineShowFlags.As<FEditorShowFlags>().Game)
 		{
 			// Do not clear the scene only if the view family is in game mode.
 			ClearMethod = 1;
@@ -987,26 +991,26 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 
 	// Always perform a full buffer clear for wireframe, shader complexity view mode, and stationary light overlap viewmode.
 	// Also when a debug view mode replaces the base pass: nothing else writes scene color and the GBuffer, which are still read downstream.
-	if (ViewFamily.EngineShowFlags.Wireframe || ViewFamily.EngineShowFlags.ShaderComplexity || ViewFamily.EngineShowFlags.StationaryLightOverlap
+	if (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe || ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity || ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().StationaryLightOverlap
 		|| UE::Renderer::DebugViewModes::IsBasePassReplacedByViewMode(ViewFamily))
 	{
 		bRequiresRHIClear = true;
 		bRequiresFarZQuadClear = false;
 	}
 
-	const bool bIsWireframeRenderpass = ViewFamily.EngineShowFlags.Wireframe && FSceneRenderer::ShouldCompositeEditorPrimitives(InViews[0]);
+	const bool bIsWireframeRenderpass = ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe && FSceneRenderer::ShouldCompositeEditorPrimitives(InViews[0]);
 	const bool bDebugViewMode = ViewFamily.UseDebugViewPS();
-	const bool bRenderLightmapDensity = ViewFamily.EngineShowFlags.LightMapDensity && AllowDebugViewmodes();
+	const bool bRenderLightmapDensity = ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().LightMapDensity && AllowDebugViewmodes();
 	const bool bDoParallelBasePass = bEnableParallelBasePasses && !bDebugViewMode && !bRenderLightmapDensity; // DebugView and LightmapDensity are non-parallel substitutions inside BasePass
 	const bool bNeedsBeginRender = AllowDebugViewmodes() &&
-		(ViewFamily.EngineShowFlags.RequiredTextureResolution ||
-			ViewFamily.EngineShowFlags.SampledTextures ||
-			ViewFamily.EngineShowFlags.MaterialTextureScaleAccuracy ||
-			ViewFamily.EngineShowFlags.MeshUVDensityAccuracy ||
-			ViewFamily.EngineShowFlags.PrimitiveDistanceAccuracy ||
-			ViewFamily.EngineShowFlags.ShaderComplexity ||
-			ViewFamily.EngineShowFlags.LODColoration ||
-			ViewFamily.EngineShowFlags.HLODColoration);
+		(ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().RequiredTextureResolution ||
+			ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().SampledTextures ||
+			ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().MaterialTextureScaleAccuracy ||
+			ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().MeshUVDensityAccuracy ||
+			ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().PrimitiveDistanceAccuracy ||
+			ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity ||
+			ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().LODColoration ||
+			ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().HLODColoration);
 
 	const bool bForwardShadingEnabled = IsForwardShadingEnabled(SceneTextures.Config.ShaderPlatform);
 
@@ -1021,7 +1025,7 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 
 	if (bRequiresRHIClear)
 	{
-		if (ViewFamily.EngineShowFlags.ShaderComplexity || ViewFamily.EngineShowFlags.StationaryLightOverlap)
+		if (ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity || ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().StationaryLightOverlap)
 		{
 			SceneColorClearValue = FLinearColor(0, 0, 0, kSceneColorClearAlpha);
 		}
@@ -1118,7 +1122,7 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 	}
 
 #if WITH_EDITOR
-	if (ViewFamily.EngineShowFlags.Wireframe)
+	if (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe)
 	{
 		checkf(ExclusiveDepthStencil.IsDepthWrite(), TEXT("Wireframe base pass requires depth-write, but it is set to read-only."));
 
@@ -1177,7 +1181,7 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 	}
 
 	// The anisotropy GBuffer is used for lighting
-	if (ShouldRenderAnisotropyPass(InViews) && ViewFamily.EngineShowFlags.Lighting)
+	if (ShouldRenderAnisotropyPass(InViews) && ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Lighting)
 	{
 		UE::Lighting::RenderAnisotropyPass(GraphBuilder, InViews, SceneTextures, ViewFamily.Scene->GetRenderScene(), bEnableParallelBasePasses);
 	}
@@ -1335,7 +1339,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 
 #if WITH_DEBUG_VIEW_MODES
 	Nanite::EDebugViewMode NaniteDebugViewMode = Nanite::EDebugViewMode::None;
-	if (ViewFamily.EngineShowFlags.Wireframe)
+	if (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe)
 	{
 		NaniteDebugViewMode = Nanite::EDebugViewMode::Wireframe;
 	}
@@ -1343,7 +1347,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 	{
 		NaniteDebugViewMode = Nanite::EDebugViewMode::LightmapDensity;
 	}
-	else if (ViewFamily.EngineShowFlags.ActorColoration)
+	else if (ViewFamily.EngineShowFlags.As<FEditorShowFlags>().ActorColoration)
 	{
 		NaniteDebugViewMode = Nanite::EDebugViewMode::PrimitiveColor;
 	}
@@ -1478,7 +1482,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 				const bool bEnableSkylight = bShouldRenderSkylightInBasePass && !bLumenGIEnabled;
 
 				FMeshPassProcessorRenderState DrawRenderState;
-				SetupBasePassState(BasePassDepthStencilAccess, ViewFamily.EngineShowFlags.ShaderComplexity, DrawRenderState);
+				SetupBasePassState(BasePassDepthStencilAccess, ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity, DrawRenderState);
 
 				FOpaqueBasePassParameters* PassParameters = GraphBuilder.AllocParameters<FOpaqueBasePassParameters>();
 				PassParameters->View = View.GetShaderParameters();
@@ -1520,7 +1524,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 
 				RenderEditorPrimitives(GraphBuilder, Renderer, PassParameters, View, DrawRenderState, InstanceCullingManager);
 
-				if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass]; Pass && bShouldRenderView && View.Family->EngineShowFlags.Atmosphere)
+				if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass]; Pass && bShouldRenderView && View.Family->EngineShowFlags.As<FCoreShowFlags>().Atmosphere)
 				{
 					FOpaqueBasePassParameters* SkyPassPassParameters = GraphBuilder.AllocParameters<FOpaqueBasePassParameters>();
 					SkyPassPassParameters->BasePass = PassParameters->BasePass;
@@ -1563,7 +1567,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 				const bool bEnableSkylight = bShouldRenderSkylightInBasePass && !bLumenGIEnabled;
 
 				FMeshPassProcessorRenderState DrawRenderState;
-				SetupBasePassState(BasePassDepthStencilAccess, ViewFamily.EngineShowFlags.ShaderComplexity, DrawRenderState);
+				SetupBasePassState(BasePassDepthStencilAccess, ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity, DrawRenderState);
 
 				FOpaqueBasePassParameters* PassParameters = GraphBuilder.AllocParameters<FOpaqueBasePassParameters>();
 				PassParameters->View = View.GetShaderParameters();
@@ -1604,7 +1608,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 
 				RenderEditorPrimitives(GraphBuilder, Renderer, PassParameters, View, DrawRenderState, InstanceCullingManager);
 
-				if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass]; Pass && bShouldRenderView && View.Family->EngineShowFlags.Atmosphere)
+				if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass]; Pass && bShouldRenderView && View.Family->EngineShowFlags.As<FCoreShowFlags>().Atmosphere)
 				{
 					FOpaqueBasePassParameters* SkyPassParameters = GraphBuilder.AllocParameters<FOpaqueBasePassParameters>();
 					SkyPassParameters->BasePass = PassParameters->BasePass;

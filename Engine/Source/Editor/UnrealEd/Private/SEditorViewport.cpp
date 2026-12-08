@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SEditorViewport.h"
+#include "ShowFlags/DebugShowFlags.h"
 
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
@@ -1002,7 +1003,7 @@ void SEditorViewport::ToggleShowFlag(uint32 EngineShowFlagIndex)
 	Client->EngineShowFlags.SetSingleFlag(EngineShowFlagIndex, !bOldState);
 
 	// If changing collision flag, need to do special handling for hidden objects
-	if (EngineShowFlagIndex == FEngineShowFlags::EShowFlag::SF_Collision)
+	if (EngineShowFlagIndex == FDebugShowFlags::IndexOf(FDebugShowFlags::EIndex::Collision))
 	{
 		Client->UpdateHiddenCollisionDrawing();
 	}

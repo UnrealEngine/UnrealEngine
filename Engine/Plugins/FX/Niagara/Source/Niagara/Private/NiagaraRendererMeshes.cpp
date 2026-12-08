@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraRendererMeshes.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/StaticMesh.h"
 #include "FXRenderingUtils.h"
@@ -340,7 +342,7 @@ void FNiagaraRendererMeshes::PrepareParticleMeshRenderData(FRHICommandListBase& 
 	// If these conditions change please update the DebugHUD display also to reflect it
 	// Note: SceneCaptures will use latent data as GpuReadyTickStage < CurrentParticleData->GetGPUDataReadyStage()
 	//       For main pass scene captures we exclude the batches if they are translucent
-	const bool bIsExcludedViewMode = AllowDebugViewmodes() && (ViewFamily.EngineShowFlags.Wireframe || ViewFamily.EngineShowFlags.ShaderComplexity || ViewFamily.EngineShowFlags.ShaderComplexityWithQuadOverdraw);
+	const bool bIsExcludedViewMode = AllowDebugViewmodes() && (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe || ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity || ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexityWithQuadOverdraw);
 
 	ParticleMeshRenderData.bIsGpuLowLatencyTranslucency =
 		bGpuLowLatencyTranslucency &&
@@ -1563,7 +1565,7 @@ void FNiagaraRendererMeshes::GetDynamicMeshElements(const TArray<const FSceneVie
 					VertexFactory.SetUniformBuffer(VFUniformBuffer);
 					CollectorResources->UniformBuffer = VFUniformBuffer;
 
-					const bool bIsWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.Wireframe;
+					const bool bIsWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 					for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++)
 					{
 						const FStaticMeshSection& Section = LODModel.Sections[SectionIndex];

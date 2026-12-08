@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovieSceneCaptureDialogModule.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "Dom/JsonValue.h"
 #include "Dom/JsonObject.h"
 #include "Layout/Visibility.h"
@@ -550,8 +551,8 @@ void FInEditorCapture::OnPIEViewportStarted()
 				CachedEngineShowFlags = SlatePlayInEditorSession->SlatePlayInEditorWindowViewport->GetClient()->GetEngineShowFlags();
 				if (CachedEngineShowFlags && Settings.bUsePathTracer)
 				{
-					CachedPathTracingMode = CachedEngineShowFlags->PathTracing;
-					CachedEngineShowFlags->SetPathTracing(true);
+					CachedPathTracingMode = CachedEngineShowFlags->As<FLightingShowFlags>().PathTracing;
+					CachedEngineShowFlags->AsMutable<FLightingShowFlags>().SetPathTracing(true);
 				}
 				CaptureObject->Initialize(SlatePlayInEditorSession->SlatePlayInEditorWindowViewport, Context.PIEInstance);
 				OnCaptureStarted();
@@ -599,7 +600,7 @@ void FInEditorCapture::Shutdown()
 	
 	if (CachedEngineShowFlags)
 	{
-		CachedEngineShowFlags->SetPathTracing(CachedPathTracingMode);
+		CachedEngineShowFlags->AsMutable<FLightingShowFlags>().SetPathTracing(CachedPathTracingMode);
 	}
 
 	FObjectReader(GetMutableDefault<ULevelEditorPlaySettings>(), BackedUpPlaySettings);

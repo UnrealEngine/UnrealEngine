@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/MovieGraphObjectIdNode.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Editor/EditorPerProjectUserSettings.h"
@@ -26,7 +27,7 @@ FEngineShowFlags UMovieGraphObjectIdNode::GetShowFlags() const
 	Flags.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(false);
 
 	// The most important flag. The Hit Proxy IDs will be used to generate Object IDs.
-	Flags.SetHitProxies(true);
+	Flags.AsMutable<FEditorShowFlags>().SetHitProxies(true);
 
 	// Screen-percentage scaling mixes IDs when doing down-sampling, so it is disabled.
 	Flags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);

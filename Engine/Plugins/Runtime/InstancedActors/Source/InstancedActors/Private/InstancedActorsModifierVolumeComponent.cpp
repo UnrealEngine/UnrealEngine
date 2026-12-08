@@ -2,6 +2,7 @@
 
 
 #include "InstancedActorsModifierVolumeComponent.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "InstancedActorsDebug.h"
 #include "InstancedActorsIteration.h"
 #include "InstancedActorsModifiers.h"
@@ -480,7 +481,7 @@ FPrimitiveSceneProxy* UInstancedActorsModifierVolumeComponent::CreateSceneProxy(
 		{
 			const bool bProxyVisible = !bDrawOnlyIfSelected || IsSelected();
 
-			const bool bShowVolumes = View->Family->EngineShowFlags.Volumes;
+			const bool bShowVolumes = View->Family->EngineShowFlags.As<FEditorShowFlags>().Volumes;
 
 			FPrimitiveViewRelevance Result;
 			Result.bDrawRelevance = bShowVolumes && IsShown(View) && bProxyVisible;

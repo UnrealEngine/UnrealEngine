@@ -5,6 +5,9 @@
 =============================================================================*/
 
 #include "LightRendering.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "LightFunctionRendering.h"
 #include "ShadowRendering.h"
 #include "LogRenderer.h"
@@ -74,6 +77,7 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("VSM Light Projections (Local One Pass Fast)"), 
 	FixedFlag(0, Indicator, NSLOCTEXT("UnrealEd", "PreviewShadowIndicatorSF", "Preview Shadows Indicator"))
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FPreviewShadowsShowFlags, PreviewShadows, SFG_Visualize, PREVIEW_SHADOWS_SHOW_FLAGS)
+#undef PREVIEW_SHADOWS_SHOW_FLAGS
 
 static const TCHAR* DeferredLightGlobalPSOCollectorName = TEXT("DeferredLightGlobalPSOCollector");
 
@@ -701,10 +705,10 @@ static void RenderLight(
 uint32 GetShadowedBits(const FSceneView& View, const FLightSceneInfo& LightSceneInfo, bool bUseLightFunctionAtlas)
 {
 	uint32 ShadowedBits = 0;
-	const bool bDynamicShadows = View.Family->EngineShowFlags.DynamicShadows && GetShadowQuality() > 0;
+	const bool bDynamicShadows = View.Family->EngineShowFlags.As<FLightingShowFlags>().DynamicShadows && GetShadowQuality() > 0;
 	const bool bHasLightFunction = LightSceneInfo.Proxy->GetLightFunctionMaterial() != NULL && (!bUseLightFunctionAtlas || !LightSceneInfo.Proxy->HasValidLightFunctionAtlasSlot());
 	ShadowedBits = LightSceneInfo.Proxy->CastsStaticShadow() || bHasLightFunction ? 1 : 0;
-	ShadowedBits |= LightSceneInfo.Proxy->CastsDynamicShadow() && View.Family->EngineShowFlags.DynamicShadows ? 3 : 0;
+	ShadowedBits |= LightSceneInfo.Proxy->CastsDynamicShadow() && View.Family->EngineShowFlags.As<FLightingShowFlags>().DynamicShadows ? 3 : 0;
 	return ShadowedBits;
 }
 
@@ -799,7 +803,7 @@ FDeferredLightUniformStruct GetDeferredLightParameters(const FViewInfo& View, co
 	Out.ContactShadow.ContactShadowCastingIntensity = 1.f;
 	Out.ContactShadow.ContactShadowNonCastingIntensity = 0.f;
 
-	if (ContactShadowsCVar && ContactShadowsCVar->GetValueOnRenderThread() != 0 && View.Family->EngineShowFlags.ContactShadows)
+	if (ContactShadowsCVar && ContactShadowsCVar->GetValueOnRenderThread() != 0 && View.Family->EngineShowFlags.As<FLightingShowFlags>().ContactShadows)
 	{
 		Out.ContactShadow = GetContactShadowParameters(LightSceneInfo.Proxy);
 	}
@@ -1646,7 +1650,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 
 	// Every view points at the same per-renderer atlas data.
 	const bool bUseLightFunctionAtlas = LightFunctionAtlas::IsEnabled(Views[0], ELightFunctionAtlasSystem::DeferredLighting);
-	bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows && GetShadowQuality() > 0;
+	bool bDynamicShadows = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DynamicShadows && GetShadowQuality() > 0;
 
 	bool bIncludeOffscreenLights = false;
 	for (const FViewInfo& View : Views)
@@ -1682,7 +1686,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 
 		if (LightSceneInfo->ShouldRenderLightViewIndependent()
 			// Reflection override skips direct specular because it tends to be blindingly bright with a perfectly smooth surface
-			&& !ViewFamily.EngineShowFlags.ReflectionOverride)
+			&& !ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().ReflectionOverride)
 		{
 			// Check if the light is visible in any of the views.
 			bool bVisibleOnscreen = false;
@@ -1707,9 +1711,9 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 
 				// Check for shadows and light functions.
 				SortedLightInfo->SortKey.Fields.LightType = LightSceneInfoCompact.LightType;
-				SortedLightInfo->SortKey.Fields.bIESProfile = ViewFamily.EngineShowFlags.TexturedLightProfiles && (LightSceneInfo->Proxy->GetIESTextureResource() != 0);
+				SortedLightInfo->SortKey.Fields.bIESProfile = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().TexturedLightProfiles && (LightSceneInfo->Proxy->GetIESTextureResource() != 0);
 				SortedLightInfo->SortKey.Fields.bShadowed = bDynamicShadows && CheckForProjectedShadows(LightSceneInfo);
-				SortedLightInfo->SortKey.Fields.bLightFunction = ViewFamily.EngineShowFlags.LightFunctions && UE::Lighting::CheckForLightFunction(LightSceneInfo, Views, FeatureLevel);
+				SortedLightInfo->SortKey.Fields.bLightFunction = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().LightFunctions && UE::Lighting::CheckForLightFunction(LightSceneInfo, Views, FeatureLevel);
 				SortedLightInfo->SortKey.Fields.bUsesLightingChannels = LightSceneInfo->Proxy->GetLightingChannelMask() != GetDefaultLightingChannelMask();
 
 				// Cached once here and the material is never queried again later.
@@ -1964,7 +1968,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 		// Update the stencil buffer, marking single/simple/complex Substrate material once for all passes (lights, env., ...)
 		const bool bAnyRasterizedDeferredLight = MegaLightsLightStart > 0;
-		if (ViewFamily.EngineShowFlags.DirectLighting
+		if (ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DirectLighting
 			&& bAnyRasterizedDeferredLight
 			&& Substrate::IsSubstrateEnabled()
 			&& Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::Standalone)
@@ -1976,7 +1980,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 		FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionRenderer<FShadowSceneRenderer>();
 		FHairStrandsSceneRenderer& HairStrandsRenderer = GetSceneExtensionRenderer<FHairStrandsSceneRenderer>();
 
-		if(ViewFamily.EngineShowFlags.DirectLighting)
+		if(ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DirectLighting)
 		{
 			ShadowSceneRenderer.RenderVirtualShadowMapProjectionMaskBits(GraphBuilder, SceneTextures);
 
@@ -2138,7 +2142,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 				}
 			}
 
-			const bool bDirectLighting = ViewFamily.EngineShowFlags.DirectLighting;
+			const bool bDirectLighting = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DirectLighting;
 
 			FFirstPersonSelfShadowInputs FirstPersonSelfShadowInputs;
 			if (SortedLightSet.bHasFirstPersonSelfShadowLights && ShouldRenderFirstPersonSelfShadow(ViewFamily))
@@ -3539,7 +3543,7 @@ static void RenderLight(
 	
 	// The culling visualizer reports the cost of the full shading path, so it keeps rendering the full shader.
 	const ELightRenderingQuality LightQuality = LightSceneInfo->Proxy->GetLightRenderingQuality();
-	if (LightQuality != ELightRenderingQuality::High && !bRenderOverlap && !View.Family->EngineShowFlags.VisualizeLightCulling)
+	if (LightQuality != ELightRenderingQuality::High && !bRenderOverlap && !View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling)
 	{
 		RenderSimplifiedLight(
 			GraphBuilder, Scene, View, SceneTextures, LightSceneInfo, ScreenShadowMaskTexture, LightingChannelsTexture,
@@ -3548,7 +3552,7 @@ static void RenderLight(
 	}
 
 	const FLightSceneProxy* RESTRICT LightProxy = LightSceneInfo->Proxy;
-	const bool bUseIESTexture = View.Family->EngineShowFlags.TexturedLightProfiles && (LightSceneInfo->Proxy->GetIESTextureResource() != 0);
+	const bool bUseIESTexture = View.Family->EngineShowFlags.As<FLightingShowFlags>().TexturedLightProfiles && (LightSceneInfo->Proxy->GetIESTextureResource() != 0);
 	const bool bTransmission = LightProxy->Transmission();
 	const FSphere LightBounds = LightProxy->GetBoundingSphere();
 	const ELightComponentType LightType = (ELightComponentType)LightProxy->GetLightType();
@@ -3621,13 +3625,13 @@ static void RenderLight(
 		PermutationVector.Set< FDeferredLightPS::FTransmissionDim >(bTransmission);
 		PermutationVector.Set< FDeferredLightPS::FHairLighting>(0);
 		PermutationVector.Set< FDeferredLightPS::FLightingChannelsDim >(View.bUsesLightingChannels);
-		PermutationVector.Set< FDeferredLightPS::FVisualizeCullingDim >(View.Family->EngineShowFlags.VisualizeLightCulling);
+		PermutationVector.Set< FDeferredLightPS::FVisualizeCullingDim >(View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling);
 		PermutationVector.Set< FDeferredLightPS::FVirtualShadowMapMask >(bUseVirtualShadowMapMask);
 		PermutationVector.Set< Substrate::FSubstrateTileType >(0);
 		PermutationVector.Set< FDeferredLightPS::FHairComplexTransmittance >(bNeedComplexTransmittanceSupport);
 		PermutationVector.Set< FDeferredLightPS::FLightFunctionAtlasDim >(
 			LightFunctionAtlas::IsEnabled(View, ELightFunctionAtlasSystem::DeferredLighting) && LightSceneInfo->Proxy->HasValidLightFunctionAtlasSlot() &&
-			LightSceneInfo->Proxy->GetLightFunctionMaterial() != nullptr && !View.Family->EngineShowFlags.VisualizeLightCulling && bCanLightUsesAtlasForUnbatchedLight);
+			LightSceneInfo->Proxy->GetLightFunctionMaterial() != nullptr && !View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling && bCanLightUsesAtlasForUnbatchedLight);
 
 		if (bIsRadial)
 		{
@@ -3770,7 +3774,7 @@ void FHairStrandsSceneRenderer::RenderLight(
 {
 	// Ensure the light is valid for this view
 	const bool bHairRenderingEnabled = HairStrands::HasViewHairStrandsData(View);
-	if (!bHairRenderingEnabled || !LightSceneInfo->ShouldRenderLight(View) || View.HairStrandsViewData.VisibilityData.SampleLightingTexture == nullptr || View.Family->EngineShowFlags.VisualizeLightCulling)
+	if (!bHairRenderingEnabled || !LightSceneInfo->ShouldRenderLight(View) || View.HairStrandsViewData.VisibilityData.SampleLightingTexture == nullptr || View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling)
 	{
 		return;
 	}
@@ -3838,7 +3842,7 @@ void FHairStrandsSceneRenderer::RenderLight(
 	PermutationVector.Set< Substrate::FSubstrateTileType>(Substrate::IsSubstrateEnabled() ? ESubstrateTileType::EComplex : 0);
 	PermutationVector.Set< FDeferredLightPS::FLightFunctionAtlasDim >(
 		LightFunctionAtlas::IsEnabled(View, ELightFunctionAtlasSystem::DeferredLighting) && LightSceneInfo->Proxy->HasValidLightFunctionAtlasSlot() &&
-		LightSceneInfo->Proxy->GetLightFunctionMaterial() != nullptr && !View.Family->EngineShowFlags.VisualizeLightCulling && bCanLightUsesAtlasForUnbatchedLight);
+		LightSceneInfo->Proxy->GetLightFunctionMaterial() != nullptr && !View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling && bCanLightUsesAtlasForUnbatchedLight);
 	if (bIsDirectional)
 	{
 		PermutationVector.Set< FDeferredLightPS::FSourceShapeDim >(ELightSourceShape::Directional);
@@ -3849,7 +3853,7 @@ void FHairStrandsSceneRenderer::RenderLight(
 	}
 	else
 	{
-		const bool bUseIESTexture = View.Family->EngineShowFlags.TexturedLightProfiles && LightSceneInfo->Proxy->GetIESTextureResource() != 0;
+		const bool bUseIESTexture = View.Family->EngineShowFlags.As<FLightingShowFlags>().TexturedLightProfiles && LightSceneInfo->Proxy->GetIESTextureResource() != 0;
 		PermutationVector.Set< FDeferredLightPS::FSourceShapeDim >(LightSceneInfo->Proxy->IsRectLight() ? ELightSourceShape::Rect : ELightSourceShape::Capsule);
 		PermutationVector.Set< FDeferredLightPS::FSourceTextureDim >(LightSceneInfo->Proxy->IsRectLight() && LightSceneInfo->Proxy->HasSourceTexture());
 		PermutationVector.Set< FDeferredLightPS::FIESProfileDim >(bUseIESTexture);
@@ -3907,7 +3911,7 @@ void FHairStrandsSceneRenderer::RenderLights(
 	const int32 UnbatchedLightStart = SortedLightSet.UnbatchedLightStart;
 	const int32 SimpleLightsEnd = SortedLightSet.SimpleLightsEnd;
 
-	if (ViewFamily->EngineShowFlags.DirectLighting)
+	if (ViewFamily->EngineShowFlags.As<FLightingShowFlags>().DirectLighting)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "DirectLighting");
 
@@ -4170,7 +4174,7 @@ static void InternalRenderSimpleLightsStandardDeferred(
 	PermutationVector.Set< FDeferredLightPS::FSourceShapeDim >(ELightSourceShape::Capsule);
 	PermutationVector.Set< FDeferredLightPS::FIESProfileDim >(false);
 	PermutationVector.Set< FDeferredLightPS::FLightFunctionAtlasDim>(false);
-	PermutationVector.Set< FDeferredLightPS::FVisualizeCullingDim >(View.Family->EngineShowFlags.VisualizeLightCulling);
+	PermutationVector.Set< FDeferredLightPS::FVisualizeCullingDim >(View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling);
 	PermutationVector.Set< FDeferredLightPS::FLightingChannelsDim >(false);
 	PermutationVector.Set< FDeferredLightPS::FAnistropicMaterials >(false);
 	PermutationVector.Set< FDeferredLightPS::FTransmissionDim >(false);

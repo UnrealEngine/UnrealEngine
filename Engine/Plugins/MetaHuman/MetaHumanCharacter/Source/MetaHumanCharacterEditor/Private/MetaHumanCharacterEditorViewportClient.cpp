@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc.All Rights Reserved.
 
 #include "MetaHumanCharacterEditorViewportClient.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Animation/DebugSkelMeshComponent.h"
@@ -549,9 +550,9 @@ void FMetaHumanCharacterViewportClient::UpdateRenderingQuality(const int32 InAct
 
 		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(ViewportRenderingFlags.bTonemapper);
 		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(ViewportRenderingFlags.bDepthOfField);
-		EngineShowFlags.SetDynamicShadows(ViewportRenderingFlags.bDynamicShadows);
-		EngineShowFlags.SetSubsurfaceScattering(ViewportRenderingFlags.bSubsurfaceScattering);
-		EngineShowFlags.SetGlobalIllumination(ViewportRenderingFlags.bGlobalIllumination);
+		EngineShowFlags.AsMutable<FLightingShowFlags>().SetDynamicShadows(ViewportRenderingFlags.bDynamicShadows);
+		EngineShowFlags.AsMutable<FLightingShowFlags>().SetSubsurfaceScattering(ViewportRenderingFlags.bSubsurfaceScattering);
+		EngineShowFlags.AsMutable<FLightingShowFlags>().SetGlobalIllumination(ViewportRenderingFlags.bGlobalIllumination);
 		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(ViewportRenderingFlags.bTemporalAA);
 
 		// Don't enable Lumen show flags if the project can't actually run Lumen, otherwise
@@ -581,8 +582,8 @@ void FMetaHumanCharacterViewportClient::UpdateRenderingQuality(const int32 InAct
 			bUseLumenReflections = false;
 		}
 
-		EngineShowFlags.SetLumenGlobalIllumination(bUseLumenGlobalIllumination);
-		EngineShowFlags.SetLumenReflections(bUseLumenReflections);
+		EngineShowFlags.AsMutable<FLightingShowFlags>().SetLumenGlobalIllumination(bUseLumenGlobalIllumination);
+		EngineShowFlags.AsMutable<FLightingShowFlags>().SetLumenReflections(bUseLumenReflections);
 
 		SetPreviewingScreenPercentage(ViewportRenderingFlags.bPreviewingScreenPercentage);
 		SetPreviewScreenPercentage(ViewportRenderingFlags.PreviewScreenPercentage);

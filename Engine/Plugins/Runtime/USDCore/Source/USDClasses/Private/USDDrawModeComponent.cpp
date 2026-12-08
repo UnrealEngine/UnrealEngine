@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "USDDrawModeComponent.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/DebugShowFlags.h"
 
 #include "SceneView.h"
 #include "USDAssetUserData.h"
@@ -175,10 +178,10 @@ namespace UE::UsdDrawModeComponentImpl::Private
 						bool bIsWireframe = false;
 						if (AllowDebugViewmodes())
 						{
-							bIsWireframe = ViewFamily.EngineShowFlags.Wireframe;
+							bIsWireframe = ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 
 							// Render bounds for our bounds
-							if (ViewFamily.EngineShowFlags.Bounds)
+							if (ViewFamily.EngineShowFlags.As<FDebugShowFlags>().Bounds)
 							{
 								RenderBounds(PDI, ViewFamily.EngineShowFlags, GetBounds(), IsSelected());
 							}
@@ -188,7 +191,7 @@ namespace UE::UsdDrawModeComponentImpl::Private
 
 						// When hit testing we just draw a regular solid box so that we can select the component by
 						// clicking anywhere within it
-						const bool bIsHitTesting = ViewFamily.EngineShowFlags.HitProxies;
+						const bool bIsHitTesting = ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies;
 						if (bIsHitTesting && GUseWholeExtentsToDetectSelection)
 						{
 							bool bHasPrecomputedVolumetricLightmap;
@@ -565,7 +568,7 @@ namespace UE::UsdDrawModeComponentImpl::Private
 
 						if (AllowDebugViewmodes())
 						{
-							if (ViewFamily.EngineShowFlags.Wireframe)
+							if (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe)
 							{
 								OverrideMaterialProxy = new FColoredMaterialRenderProxy(
 									GEngine->WireframeMaterial ? GEngine->WireframeMaterial->GetRenderProxy() : nullptr,
@@ -574,7 +577,7 @@ namespace UE::UsdDrawModeComponentImpl::Private
 								Collector.RegisterOneFrameMaterialProxy(OverrideMaterialProxy);
 							}
 
-							if (ViewFamily.EngineShowFlags.Bounds)
+							if (ViewFamily.EngineShowFlags.As<FDebugShowFlags>().Bounds)
 							{
 								RenderBounds(PDI, ViewFamily.EngineShowFlags, GetBounds(), IsSelected());
 							}

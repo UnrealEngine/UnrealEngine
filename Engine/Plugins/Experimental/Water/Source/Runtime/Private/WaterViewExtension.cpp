@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WaterViewExtension.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "CoreGlobals.h"
 #include "WaterBodyComponent.h"
 #include "WaterZoneActor.h"
@@ -806,7 +807,7 @@ bool FWaterViewExtension::ShouldHaveWaterZoneViewData(const FSceneView& InView) 
 	const bool bAllowSceneCaptureUpdates = IsRunningCommandlet() || CVarAllowSceneCaptureWaterInfoUpdates.GetValueOnGameThread();
 	return (!InView.bIsSceneCapture || bAllowSceneCaptureUpdates) && !InView.bIsSceneCaptureCube && !InView.bIsReflectionCapture && !InView.bIsPlanarReflection && !InView.bIsVirtualTexture 
 		// Also don't update water info texture when rendering hit proxies as it bypasses custom render passes 
-		&& !InView.Family->EngineShowFlags.HitProxies;
+		&& !InView.Family->EngineShowFlags.As<FEditorShowFlags>().HitProxies;
 }
 
 void FWaterViewExtension::DrawDebugInfo(const FSceneView& InView, AWaterZone* WaterZone)

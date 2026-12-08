@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "PostProcess/DiaphragmDOF.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "StaticBoundShaderState.h"
 #include "SceneUtils.h"
@@ -1506,7 +1508,7 @@ bool DiaphragmDOF::IsEnabled(const FViewInfo& View)
 		DiaphragmDOF::IsSupported(View.GetShaderPlatform()) &&
 		View.Family->EngineShowFlags.As<FPostProcessShowFlags>().DepthOfField &&
 		bDepthOfFieldRequestedByCVar &&
-		(!View.Family->EngineShowFlags.PathTracing || PathTracing::NeedsPostProcessDOF(View)) &&
+		(!View.Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing || PathTracing::NeedsPostProcessDOF(View)) &&
 		View.FinalPostProcessSettings.DepthOfFieldEnabled &&
 		(View.FinalPostProcessSettings.DepthOfFieldFocalDistance > 0.f || View.FinalPostProcessSettings.DepthOfFieldDepthBlurRadius > 0.f);
 }
@@ -1520,7 +1522,7 @@ bool DiaphragmDOF::AddPasses(
 	FRDGTextureRef& OutputColor,
 	FRDGTextureRef OriginalSceneDepthForStencil)
 {
-	if (View.Family->EngineShowFlags.VisualizeDOF)
+	if (View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeDOF)
 	{
 		// no need for this pass
 		OutputColor = InputSceneColor;

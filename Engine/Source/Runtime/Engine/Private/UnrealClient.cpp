@@ -2,6 +2,7 @@
 
 
 #include "UnrealClient.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "BatchedElements.h"
 #include "ContentStreaming.h"
@@ -1617,10 +1618,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	BeginInitResource(DummyViewport.Get());
 
-	bool MaskShowFlagBackup = EngineShowFlags->HighResScreenshotMask;
+	bool MaskShowFlagBackup = EngineShowFlags->As<FEditorShowFlags>().HighResScreenshotMask;
 	const auto MotionBlurShowFlagBackup = EngineShowFlags->As<FPostProcessShowFlags>().MotionBlur;
 
-	EngineShowFlags->SetHighResScreenshotMask(GetHighResScreenshotConfig().bMaskEnabled);
+	EngineShowFlags->AsMutable<FEditorShowFlags>().SetHighResScreenshotMask(GetHighResScreenshotConfig().bMaskEnabled);
 	EngineShowFlags->AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 
 	// Forcing 128-bit rendering pipeline
@@ -1680,7 +1681,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		--FrameDelay;
 	}
 
-	EngineShowFlags->SetHighResScreenshotMask(MaskShowFlagBackup);
+	EngineShowFlags->AsMutable<FEditorShowFlags>().SetHighResScreenshotMask(MaskShowFlagBackup);
 	EngineShowFlags->AsMutable<FPostProcessShowFlags>().MotionBlur = MotionBlurShowFlagBackup;
 	bool bIsScreenshotSaved = ViewportClientPtr->ProcessScreenShots(DummyViewport.Get());
 

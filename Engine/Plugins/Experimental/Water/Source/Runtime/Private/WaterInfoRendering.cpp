@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WaterInfoRendering.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "CommonRenderResources.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -582,7 +583,7 @@ void UpdateWaterInfoRendering_CustomRenderPass(
 	PassInput.ViewRotationMatrix.RemoveScaling();
 	PassInput.ProjectionMatrix = BuildOrthoMatrix(ZoneExtent.X, ZoneExtent.Y);
 	PassInput.ViewActor = Context.ZoneToRender;
-	PassInput.EngineShowFlags.Decals = 0;
+	PassInput.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().Decals = 0;
 
 	TSet<FPrimitiveComponentId> ComponentsToRenderInDepthPass;
 	if (Context.GroundPrimitiveComponents.Num() > 0)

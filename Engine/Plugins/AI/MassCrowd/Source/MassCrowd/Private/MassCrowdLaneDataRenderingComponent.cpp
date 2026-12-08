@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassCrowdLaneDataRenderingComponent.h"
+#include "ShowFlags/DebugShowFlags.h"
 
 #include "Engine/Engine.h"
 #include "MassCrowdSettings.h"
@@ -175,7 +176,7 @@ FPrimitiveSceneProxy* UMassCrowdLaneDataRenderingComponent::CreateSceneProxy()
 		virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 		{
 			// Disable dependency on Navigation show flag
-			FGuardValue_Bitfield(const_cast<FSceneViewFamily*>(View->Family)->EngineShowFlags.Navigation, true);
+			FGuardValue_Bitfield(const_cast<FSceneViewFamily*>(View->Family)->EngineShowFlags.AsMutable<FDebugShowFlags>().Navigation, true);
 			return FZoneGraphSceneProxy::GetViewRelevance(View);
 		}
 

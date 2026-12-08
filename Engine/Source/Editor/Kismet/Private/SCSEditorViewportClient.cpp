@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SCSEditorViewportClient.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "BlueprintEditor.h"
 #include "CanvasItem.h"
@@ -179,7 +180,7 @@ FSCSEditorViewportClient::FSCSEditorViewportClient(TWeakPtr<FBlueprintEditor>& I
 	Widget->SetSnapEnabled(true);
 
 	// Selectively set particular show flags that we need
-	EngineShowFlags.SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
 
 	// Set if the grid will be drawn
 	DrawHelper.bDrawGrid = GetDefault<UEditorPerProjectUserSettings>()->bSCSEditorShowGrid;
@@ -418,12 +419,12 @@ void FSCSEditorViewportClient::ProcessClick(class FSceneView& View, class HHitPr
 
 	if (HitProxy->IsA(HWidgetAxis::StaticGetType()))
 	{
-		const bool bOldModeWidgets1 = EngineShowFlags.ModeWidgets;
-		const bool bOldModeWidgets2 = View.Family->EngineShowFlags.ModeWidgets;
+		const bool bOldModeWidgets1 = EngineShowFlags.As<FEditorShowFlags>().ModeWidgets;
+		const bool bOldModeWidgets2 = View.Family->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets;
 
-		EngineShowFlags.SetModeWidgets(false);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(false);
 		FSceneViewFamily* SceneViewFamily = const_cast<FSceneViewFamily*>(View.Family);
-		SceneViewFamily->EngineShowFlags.SetModeWidgets(false);
+		SceneViewFamily->EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(false);
 		bool bWasWidgetDragging = Widget->IsDragging();
 		Widget->SetDragging(false);
 
@@ -440,8 +441,8 @@ void FSCSEditorViewportClient::ProcessClick(class FSceneView& View, class HHitPr
 		}
 
 		// Undo the evil
-		EngineShowFlags.SetModeWidgets(bOldModeWidgets1);
-		SceneViewFamily->EngineShowFlags.SetModeWidgets(bOldModeWidgets2);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(bOldModeWidgets1);
+		SceneViewFamily->EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(bOldModeWidgets2);
 
 		Widget->SetDragging(bWasWidgetDragging);
 

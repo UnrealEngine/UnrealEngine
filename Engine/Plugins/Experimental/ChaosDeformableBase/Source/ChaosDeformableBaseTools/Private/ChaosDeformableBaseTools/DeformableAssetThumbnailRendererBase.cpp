@@ -2,6 +2,7 @@
 
 #include "ChaosDeformableBaseTools/DeformableAssetThumbnailRendererBase.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "ChaosDeformableBase/DeformableAssetBase.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -108,7 +109,7 @@ void UChaosDeformableAssetThumbnailRendererBase::Draw(UObject* Object, int32 X, 
 
 	ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
 	ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
-	ViewFamily.EngineShowFlags.LOD = 0;
+	ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().LOD = 0;
 
 	RenderViewFamily(Canvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, X, Y, Width, Height));
 	ThumbnailScene->SetAsset(nullptr, PreviewComponentClass);

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GroomManager.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "HairStrandsMeshProjection.h"
 
 #include "GeometryCacheComponent.h"
@@ -1445,7 +1447,7 @@ static void RunHairStrandsInterpolation_Strands(
 
 	// Gather all strands instances
 	const bool bIsRayTracingEnabled = IsRayTracingEnabled();
-	const EHairViewRayTracingMask ViewRayTracingMask = bIsRayTracingEnabled ? (View->Family->EngineShowFlags.PathTracing ? EHairViewRayTracingMask::PathTracing : EHairViewRayTracingMask::RayTracing) : EHairViewRayTracingMask::None;
+	const EHairViewRayTracingMask ViewRayTracingMask = bIsRayTracingEnabled ? (View->Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing ? EHairViewRayTracingMask::PathTracing : EHairViewRayTracingMask::RayTracing) : EHairViewRayTracingMask::None;
 	bool bHasAnySimCacheInstances = false;
 	bool bHasAnyRenCacheInstances = false;
 	bool bHasAnyRaytracingInstances = false;
@@ -3181,7 +3183,7 @@ static void RunHairLODSelection(
 	#if RHI_RAYTRACING
 	for (const FSceneView* View : Views)
 	{
-		if (View->Family->EngineShowFlags.PathTracing)
+		if (View->Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing)
 		{
 			bHasPathTracingView = true;
 			break;
@@ -3540,7 +3542,7 @@ void ProcessHairStrandsBookmark(
 		return;
 	}
 
-	if (!Parameters.View || (Parameters.View->Family && !Parameters.View->Family->EngineShowFlags.Hair))
+	if (!Parameters.View || (Parameters.View->Family && !Parameters.View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Hair))
 	{
 		return;
 	}

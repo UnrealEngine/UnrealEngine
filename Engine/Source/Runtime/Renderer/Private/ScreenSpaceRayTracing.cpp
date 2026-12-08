@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ScreenSpaceRayTracing.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "CoreMinimal.h"
 #include "CommonRenderResources.h"
 #include "Containers/StaticArray.h"
@@ -46,6 +47,7 @@
 	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeSSR", "Screen Space Reflections"), .DefaultOn = EShowFlagInitModes::None)
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FVisualizeSSRShowFlags, VisualizeSSR, SFG_Visualize, VISUALIZE_SSR_SHOW_FLAGS)
+#undef VISUALIZE_SSR_SHOW_FLAGS
 
 static TAutoConsoleVariable<int32> CVarSSRQuality(
 	TEXT("r.SSR.Quality"),
@@ -97,7 +99,7 @@ namespace ScreenSpaceRayTracing
 
 bool ShouldRenderScreenSpaceReflections(const FViewInfo& View)
 {
-	if(!View.Family->EngineShowFlags.ScreenSpaceReflections 
+	if(!View.Family->EngineShowFlags.As<FLightingShowFlags>().ScreenSpaceReflections 
 		// Note: intentionally allow falling back to SSR from other reflection methods, which may be disabled by scalability
 		|| View.FinalPostProcessSettings.ReflectionMethod == EReflectionMethod::None 
 		|| HasRayTracedOverlay(*View.Family)

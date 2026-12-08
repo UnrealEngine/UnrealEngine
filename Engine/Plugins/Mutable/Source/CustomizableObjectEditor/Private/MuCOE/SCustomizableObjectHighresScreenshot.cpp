@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCOE/SCustomizableObjectHighresScreenshot.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Framework/Docking/TabManager.h"
@@ -245,7 +246,7 @@ void SCustomizableObjectHighresScreenshot::OnMaskEnabledChanged(ECheckBoxState N
 			}
 		}
 
-		ConfigViewport->GetClient()->GetEngineShowFlags()->SetHighResScreenshotMask(Config.bMaskEnabled);
+		ConfigViewport->GetClient()->GetEngineShowFlags()->AsMutable<FEditorShowFlags>().SetHighResScreenshotMask(Config.bMaskEnabled);
 		ConfigViewport->Invalidate();
 	}
 }
@@ -411,8 +412,8 @@ TWeakPtr<class SWindow> SCustomizableObjectHighresScreenshot::OpenDialog(
 		// Enable mask visualization if the mask is enabled
 		if (InSceneViewport.IsValid())
 		{
-			bMaskVisualizationWasEnabled = InSceneViewport->GetClient()->GetEngineShowFlags()->HighResScreenshotMask;
-			InSceneViewport->GetClient()->GetEngineShowFlags()->SetHighResScreenshotMask(Config.bMaskEnabled);
+			bMaskVisualizationWasEnabled = InSceneViewport->GetClient()->GetEngineShowFlags()->As<FEditorShowFlags>().HighResScreenshotMask;
+			InSceneViewport->GetClient()->GetEngineShowFlags()->AsMutable<FEditorShowFlags>().SetHighResScreenshotMask(Config.bMaskEnabled);
 		}
 	}
 

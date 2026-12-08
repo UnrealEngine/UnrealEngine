@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "STG_EditorViewport.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "AdvancedPreviewScene.h"
 #include "AdvancedPreviewSceneMenus.h"
@@ -99,7 +101,7 @@ FTG_EditorViewportClient::FTG_EditorViewportClient(TObjectPtr<UTextureGraphBase>
 	//SetViewMode(VMI_Lit);
 
 	EngineShowFlags.DisableAdvancedFeatures();
-	EngineShowFlags.SetSnap(0);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(0);
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(true);
 
 	//OverrideNearClipPlane(1.0f);
@@ -326,9 +328,9 @@ TSharedRef<FEditorViewportClient> STG_EditorViewport::MakeEditorViewportClient()
 	EditorViewportClient->SetViewLocationForOrbiting(FVector::ZeroVector, 500);
 	EditorViewportClient->bSetListenerPosition = false;
 	EditorViewportClient->EngineShowFlags.EnableAdvancedFeatures();
-	EditorViewportClient->EngineShowFlags.SetGrid(false);
-	EditorViewportClient->EngineShowFlags.SetLighting(true);
-	EditorViewportClient->EngineShowFlags.SetIndirectLightingCache(true);
+	EditorViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetGrid(false);
+	EditorViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(true);
+	EditorViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetIndirectLightingCache(true);
 	EditorViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 	EditorViewportClient->Invalidate();
 	//_editorViewportClient->VisibilityDelegate.BindSP(this, &STG_EditorViewport::IsVisible);

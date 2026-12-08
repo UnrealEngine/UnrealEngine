@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorGizmos/EditorTransformGizmoSource.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveGizmoManager.h"
@@ -77,7 +78,7 @@ bool UEditorTransformGizmoSource::GetVisible(const EViewportContext InViewportCo
 			return false;
 		}
 
-		const bool bEngineShowFlagsModeWidget = ViewportClient->EngineShowFlags.ModeWidgets;
+		const bool bEngineShowFlagsModeWidget = ViewportClient->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets;
 		if (!bEngineShowFlagsModeWidget)
 		{
 			return false;

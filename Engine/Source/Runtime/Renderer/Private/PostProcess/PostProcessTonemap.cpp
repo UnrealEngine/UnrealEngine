@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "PostProcess/PostProcessTonemap.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "EngineGlobals.h"
@@ -333,7 +335,7 @@ bool IsSDRSceneInHDROutput(const FSceneViewFamily& Family)
 
 	// Only enable where the post-processing chain also converts SDR back to HDR.
 	const FEngineShowFlags& ShowFlags = Family.EngineShowFlags;
-	if (!ShowFlags.As<FPostProcessShowFlags>().PostProcessing || !ShowFlags.As<FPostProcessShowFlags>().Tonemapper || ShowFlags.ShaderComplexity || Family.UseDebugViewPS())
+	if (!ShowFlags.As<FPostProcessShowFlags>().PostProcessing || !ShowFlags.As<FPostProcessShowFlags>().Tonemapper || ShowFlags.As<FViewModeShowFlags>().ShaderComplexity || Family.UseDebugViewPS())
 	{
 		return false;
 	}
@@ -342,9 +344,9 @@ bool IsSDRSceneInHDROutput(const FSceneViewFamily& Family)
 	{
 		// The distance field AO view mode is composited onto the post-processing output with the output device parameters, which describe the
 		// tonemapper's SDR output rather than the HDR target SDRSceneToHDR writes.
-		return !ShowFlags.VisualizeDistanceFieldAO
-			&& !ShowFlags.VisualizeShadingModels
-			&& !ShowFlags.VisualizeVolumetricCloudConservativeDensity;
+		return !ShowFlags.As<FVisualizeShowFlags>().VisualizeDistanceFieldAO
+			&& !ShowFlags.As<FVisualizeShowFlags>().VisualizeShadingModels
+			&& !ShowFlags.As<FVisualizeShowFlags>().VisualizeVolumetricCloudConservativeDensity;
 	}
 
 	return IsMobileHDR() && !IsMobileTonemapSubpassEnabled(Family.GetShaderPlatform(), Family.bRequireMultiView);
@@ -360,7 +362,7 @@ bool IsSDRReferredAfterTonemapMaterials(const FSceneViewFamily& Family)
 		|| !Family.RenderTarget->GetSceneHDREnabled()
 		|| !ShowFlags.As<FPostProcessShowFlags>().PostProcessing
 		|| !ShowFlags.As<FPostProcessShowFlags>().Tonemapper
-		|| ShowFlags.ShaderComplexity
+		|| ShowFlags.As<FViewModeShowFlags>().ShaderComplexity
 		|| Family.UseDebugViewPS()
 		|| IsSDRSceneInHDROutput(Family))
 	{

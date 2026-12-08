@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenScreenProbeGather.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "BasePassRendering.h"
 #include "Lumen/LumenRadianceCache.h"
 #include "SceneUtils.h"
@@ -3057,7 +3058,7 @@ void FLumenSceneRenderer::MarkRadianceCacheForTranslucencyReflections(
 
 	extern int32 GRadianceCacheUpdate;
 
-	if (ViewFamily->EngineShowFlags.VisualizeLightCulling
+	if (ViewFamily->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling
 		|| Lumen::GetFinalGatherMethod(*ViewFamily, ShaderPlatform) != ELumenFinalGatherMethod::ScreenProbeGather
 		|| !GLumenScreenProbeGather
 		|| !LumenScreenProbeGather::UseRadianceCache()

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StaticMeshEditorViewportClient.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "EditorModeManager.h"
 #include "EngineGlobals.h"
@@ -77,8 +78,8 @@ FStaticMeshEditorViewportClient::FStaticMeshEditorViewportClient(TWeakPtr<IStati
 	WidgetMode = UE::Widget::WM_None;
 
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(true);
-	EngineShowFlags.SetSnap(0);
-	EngineShowFlags.SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(0);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
 	OverrideNearClipPlane(1.0f);
 	bUsingOrbitCamera = true;
 
@@ -1665,10 +1666,10 @@ void FStaticMeshEditorViewportClient::SetShowPivots(bool bShowOn)
 
 void FStaticMeshEditorViewportClient::SetShowGrids(bool bShowOn)
 {
- 	EngineShowFlags.Grid = bShowOn;
+ 	EngineShowFlags.AsMutable<FEditorShowFlags>().Grid = bShowOn;
 	if (FEngineAnalytics::IsAvailable())
 	{
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.Toolbar"), TEXT("EngineShowFlags.Grid"), EngineShowFlags.Grid ? TEXT("True") : TEXT("False"));
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.Toolbar"), TEXT("EngineShowFlags.Grid"), EngineShowFlags.As<FEditorShowFlags>().Grid ? TEXT("True") : TEXT("False"));
 	}
 	Invalidate();
 }

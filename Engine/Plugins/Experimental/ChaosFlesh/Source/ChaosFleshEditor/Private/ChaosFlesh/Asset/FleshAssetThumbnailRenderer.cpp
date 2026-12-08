@@ -2,6 +2,7 @@
 
 #include "ChaosFlesh/Asset/FleshAssetThumbnailRenderer.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "SceneView.h"
 #include "ChaosFlesh/Asset/FleshAssetThumbnailScene.h"
 #include "ChaosFlesh/FleshAsset.h"
@@ -32,7 +33,7 @@ void UFleshAssetThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint3
 
 		ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
 		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
-		ViewFamily.EngineShowFlags.LOD = 0;
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().LOD = 0;
 
 		RenderViewFamily(Canvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, X, Y, Width, Height));
 		ThumbnailScene->SetFleshAsset(nullptr);

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/CascadeConvBatchConvertCommandlet.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "CascadeNiagaraConverterV2Module.h"
@@ -1069,7 +1070,7 @@ namespace
 		ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
 		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 		// Unlit: the preview sky light captures an empty scene, so lit surfaces would be near-black.
-		ViewFamily.EngineShowFlags.SetLighting(false);
+		ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(false);
 		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
 		ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, 1.0f));
 

@@ -9,6 +9,7 @@
 #include "LumenTranslucencyVolumeLighting.h"
 #include "LumenRadianceCache.h"
 #include "TranslucentLighting.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 int32 GLumenTranslucencyRadianceCacheReflections = 1;
 FAutoConsoleVariableRef CVarLumenTranslucencyRadianceCache(
@@ -54,7 +55,7 @@ namespace Lumen
 {
 	bool UseLumenTranslucencyRadianceCacheReflections(const FSceneViewFamily& ViewFamily)
 	{
-		return GLumenTranslucencyRadianceCacheReflections != 0 && ViewFamily.EngineShowFlags.LumenReflections;
+		return GLumenTranslucencyRadianceCacheReflections != 0 && ViewFamily.EngineShowFlags.As<FLightingShowFlags>().LumenReflections;
 	}
 
 	bool ShouldRenderInTranslucencyRadianceCacheMarkPass(bool bShouldRenderInMainPass, const FMaterial& Material)

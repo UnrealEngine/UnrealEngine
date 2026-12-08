@@ -18,20 +18,23 @@ static void SetShowFlagConsoleVariable(const TCHAR* Name, int32 Value)
 	Flag(First, FText()) \
 	Flag(Second, FText()) \
 	FixedFlag(1, Fixed, FText()) \
-	Flag(EditorOnly, FText(), .DefaultOn = EShowFlagInitModes::Editor | EShowFlagInitModes::VREditing) \
+	Flag(EditorOnly, FText(), .DefaultOn = EShowFlagInitModes::Editor | EShowFlagInitModes::VREditing, .bCanBeToggledInEditor = false) \
 	Flag(Visualize, FText(), .Group = SFG_Visualize) \
 	Flag(Advanced, FText(), .DefaultOn = EShowFlagInitModes::None, .PresetModes = EShowFlagPresetModes::AdvancedFeature) \
 	Flag(LitOnly, FText(), .PresetModes = EShowFlagPresetModes::OffWithDisableAdvancedFeatures | EShowFlagPresetModes::OffWithDisableFeaturesForUnlit) \
 	FixedFlag(1, FixedAdvanced, FText(), .PresetModes = EShowFlagPresetModes::OffWithDisableAdvancedFeatures) \
-	Flag(Enabled, FText())
+	Flag(Enabled, FText()) \
+	Flag(NeedsPersistentScene, FText(), .PresetModes = EShowFlagPresetModes::OffWithDisableAdvancedFeatures | EShowFlagPresetModes::OffWithEnableAdvancedFeatures)
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FEngineShowFlagsTestModularFlags, EngineShowFlagsTestsModular, SFG_Developer, ENGINE_SHOW_FLAGS_TEST_MODULAR_FLAGS)
+#undef ENGINE_SHOW_FLAGS_TEST_MODULAR_FLAGS
 
 #define ENGINE_SHOW_FLAGS_TEST_LATE_MODULAR_FLAGS(Flag, FixedFlag) \
 	Flag(Late, FText(), .PresetModes = EShowFlagPresetModes::OffWithDisableAdvancedFeatures)
 
 // The LateModularFlags test registers this after it creates show flags
 UE_DECLARE_MODULAR_SHOW_FLAGS(FEngineShowFlagsTestLateModularFlags, ENGINE_SHOW_FLAGS_TEST_LATE_MODULAR_FLAGS)
+#undef ENGINE_SHOW_FLAGS_TEST_LATE_MODULAR_FLAGS
 
 uint32 FEngineShowFlagsTestLateModularFlags::StorageOffset = MAX_uint32;
 uint32 FEngineShowFlagsTestLateModularFlags::FirstFlagIndex = MAX_uint32;
@@ -127,6 +130,9 @@ TEST_CASE("RenderScene::EngineShowFlags::ModularFlags","[RenderScene][Smoke]")
 		CHECK(FEngineShowFlags::FindShowFlagDisplayName(TEXT("EngineShowFlagsTestsModularFirst"), DisplayName));
 		CHECK(DisplayName.ToString() == TEXT("EngineShowFlagsTestsModularFirst"));
 
+		CHECK(FEngineShowFlags::CanBeToggledInEditor(TEXT("EngineShowFlagsTestsModularFirst")));
+		CHECK(!FEngineShowFlags::CanBeToggledInEditor(TEXT("EngineShowFlagsTestsModularEditorOnly")));
+
 		CHECK(Flags.SetFromString(TEXT("EngineShowFlagsTestsModularFirst=0")));
 		CHECK(!Flags.As<FEngineShowFlagsTestModularFlags>().First);
 		CHECK(Flags.As<FEngineShowFlagsTestModularFlags>().Second);
@@ -138,7 +144,7 @@ TEST_CASE("RenderScene::EngineShowFlags::ModularFlags","[RenderScene][Smoke]")
 		const uint32 StorageOffset = FEngineShowFlagsTestModularFlags::StorageOffset;
 		FEngineShowFlagsTestModularFlags::StorageOffset = MAX_uint32;
 		FEngineShowFlagsTestModularFlags::FirstFlagIndex = MAX_uint32;
-		FEngineShowFlags::RegisterModularShowFlags<FEngineShowFlagsTestModularFlags>(TEXT("EngineShowFlagsTestsModular"), SFG_Developer, FEngineShowFlagsTestModularFlagsRegistration::Entries);
+		FEngineShowFlagsTestModularFlags::RegisterShowFlags(TEXT("EngineShowFlagsTestsModular"), SFG_Developer);
 
 		CHECK(FEngineShowFlagsTestModularFlags::StorageOffset == StorageOffset);
 		CHECK(FEngineShowFlagsTestModularFlags::FirstFlagIndex == FirstIndex);
@@ -166,6 +172,15 @@ TEST_CASE("RenderScene::EngineShowFlags::ModularFlags","[RenderScene][Smoke]")
 
 		CHECK(Unforced.As<FEngineShowFlagsTestModularFlags>().First);
 		CHECK(FEngineShowFlags::IsForceFlagSet(FirstIndex));
+
+		SetShowFlagConsoleVariable(TEXT("EngineShowFlagsTestsModularFirst"), 1);
+		FEngineShowFlags Forced1(ESFIM_All0);
+		Forced1.ApplyForcedFlags();
+
+		CHECK(Forced1.As<FEngineShowFlagsTestModularFlags>().First);
+		CHECK(!Forced1.As<FEngineShowFlagsTestModularFlags>().Second);
+
+		SetShowFlagConsoleVariable(TEXT("EngineShowFlagsTestsModularFirst"), 2);
 	}
 }
 
@@ -196,6 +211,7 @@ TEST_CASE("RenderScene::EngineShowFlags::ModularFlagPresets","[RenderScene][Smok
 		CHECK(!Modular().LitOnly);
 		CHECK(Modular().FixedAdvanced);
 		CHECK(Modular().First);
+		CHECK(!Modular().NeedsPersistentScene);
 	}
 
 	SECTION("DisableFeaturesForUnlit")
@@ -209,8 +225,9 @@ TEST_CASE("RenderScene::EngineShowFlags::ModularFlagPresets","[RenderScene][Smok
 		CHECK(!Modular().LitOnly);
 		CHECK(Modular().FixedAdvanced);
 		CHECK(Modular().First);
-		CHECK(!Flags.Atmosphere);
-		CHECK(WithAtmosphere.Atmosphere);
+		CHECK(!Flags.As<FCoreShowFlags>().Atmosphere);
+		CHECK(WithAtmosphere.As<FCoreShowFlags>().Atmosphere);
+		CHECK(Modular().NeedsPersistentScene);
 		CHECK(!WithAtmosphere.As<FEngineShowFlagsTestModularFlags>().LitOnly);
 	}
 
@@ -238,10 +255,7 @@ TEST_CASE("RenderScene::EngineShowFlags::LateModularFlags","[RenderScene][Smoke]
 	static FShowFlagByName LateByName(TEXT("EngineShowFlagsTestsModularLate"));
 	CHECK(LateByName.GetIndex() == INDEX_NONE);
 
-	using FModularFlagsType = FEngineShowFlagsTestLateModularFlags;
-	static const FModularShowFlagEntry LateEntries[] = { ENGINE_SHOW_FLAGS_TEST_LATE_MODULAR_FLAGS(SHOWFLAG_MODULAR_ENTRY, SHOWFLAG_MODULAR_FIXED_ENTRY) };
-
-	FEngineShowFlags::RegisterModularShowFlags<FEngineShowFlagsTestLateModularFlags>(TEXT("EngineShowFlagsTestsModular"), SFG_Developer, LateEntries);
+	FEngineShowFlagsTestLateModularFlags::RegisterShowFlags(TEXT("EngineShowFlagsTestsModular"), SFG_Developer);
 	CHECK(LateByName.GetIndex() != INDEX_NONE);
 	CHECK((int32)FEngineShowFlagsTestLateModularFlags::IndexOf(FEngineShowFlagsTestLateModularFlags::EIndex::Late) == LateByName.GetIndex());
 
@@ -287,31 +301,7 @@ TEST_CASE("RenderScene::EngineShowFlags::LateCustomFlags","[RenderScene][Smoke]"
 
 TEST_CASE("RenderScene::EngineShowFlags::ApplyForcedFlags", "[RenderScene][Smoke]")
 {
-	// A host that boots Engine has registered them already
-	if (!IConsoleManager::Get().FindConsoleVariable(TEXT("ShowFlag.Lighting")))
-	{
-		FEngineShowFlags::RegisterForceFlagConsoleVariables();
-	}
-
 	static TCustomShowFlag<> CustomFlag(TEXT("EngineShowFlagsTestsCustom"), true /*DefaultEnabled*/);
-
-	SECTION("ShowFlag cvars force engine flags off and on")
-	{
-		SetShowFlagConsoleVariable(TEXT("Lighting"), 0);
-		FEngineShowFlags Forced0(ESFIM_Game);
-		Forced0.ApplyForcedFlags();
-		CHECK(!Forced0.Lighting);
-
-		SetShowFlagConsoleVariable(TEXT("Lighting"), 1);
-		FEngineShowFlags Forced1(ESFIM_All0);
-		Forced1.ApplyForcedFlags();
-		CHECK(Forced1.Lighting);
-
-		SetShowFlagConsoleVariable(TEXT("Lighting"), 2);
-		FEngineShowFlags Unforced(ESFIM_All0);
-		Unforced.ApplyForcedFlags();
-		CHECK(!Unforced.Lighting);
-	}
 
 	SECTION("ShowFlag cvars force custom flags off and on")
 	{
@@ -329,23 +319,6 @@ TEST_CASE("RenderScene::EngineShowFlags::ApplyForcedFlags", "[RenderScene][Smoke
 		FEngineShowFlags Unforced(ESFIM_All0);
 		Unforced.ApplyForcedFlags();
 		CHECK(!CustomFlag.IsEnabled(Unforced));
-	}
-
-	SECTION("Forcing keeps the custom flag storage intact")
-	{
-		// Enough custom flags for a heap allocation of 256 to 383 bits, a capacity that ORing in the inline capacity of 128 would change
-		for (int32 Index = 0; Index < 250; ++Index)
-		{
-			FEngineShowFlags::RegisterCustomShowFlag(*FString::Printf(TEXT("EngineShowFlagsTestsMany%d"), Index), true /*DefaultEnabled*/, SFG_Custom, FText());
-		}
-
-		FEngineShowFlags Flags(ESFIM_Game);
-		REQUIRE((Flags.CustomShowFlags.Max() & 128) == 0);
-
-		uint8 Before[sizeof(Flags.CustomShowFlags)];
-		FMemory::Memcpy(Before, &Flags.CustomShowFlags, sizeof(Before));
-		Flags.ApplyForcedFlags();
-		CHECK(FMemory::Memcmp(Before, &Flags.CustomShowFlags, sizeof(Before)) == 0);
 	}
 
 	SECTION("IsForceFlagSet reads the cvar of a custom flag")

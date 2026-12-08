@@ -17,6 +17,7 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #include "Engine/World.h"
@@ -317,7 +318,7 @@ void SHighResScreenshotDialog::ResetViewport()
 			if (ConfigViewport->GetClient() &&
 				ConfigViewport->GetClient()->GetEngineShowFlags())
 			{
-				ConfigViewport->GetClient()->GetEngineShowFlags()->SetHighResScreenshotMask(bMaskVisualizationWasEnabled);
+				ConfigViewport->GetClient()->GetEngineShowFlags()->AsMutable<FEditorShowFlags>().SetHighResScreenshotMask(bMaskVisualizationWasEnabled);
 			}
 		}
 	}
@@ -409,8 +410,8 @@ TWeakPtr<class SWindow> SHighResScreenshotDialog::OpenDialog(const TSharedPtr<FS
 		// Enable mask visualization if the mask is enabled
 		if (InViewport.IsValid())
 		{
-			bMaskVisualizationWasEnabled = InViewport->GetClient()->GetEngineShowFlags()->HighResScreenshotMask;
-			InViewport->GetClient()->GetEngineShowFlags()->SetHighResScreenshotMask(Config.bMaskEnabled);
+			bMaskVisualizationWasEnabled = InViewport->GetClient()->GetEngineShowFlags()->As<FEditorShowFlags>().HighResScreenshotMask;
+			InViewport->GetClient()->GetEngineShowFlags()->AsMutable<FEditorShowFlags>().SetHighResScreenshotMask(Config.bMaskEnabled);
 		}
 	}
 

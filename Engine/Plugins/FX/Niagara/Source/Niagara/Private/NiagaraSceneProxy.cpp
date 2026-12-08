@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraSceneProxy.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -27,6 +29,7 @@ DECLARE_CYCLE_STAT(TEXT("Get Dynamic Mesh Elements (RT)"), STAT_NiagaraComponent
 	FixedFlag(1, Enabled, NSLOCTEXT("UnrealEd", "NiagaraSF", "Niagara Renderers"))
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FNiagaraShowFlags, Niagara, SFG_Advanced, NIAGARA_SHOW_FLAGS)
+#undef NIAGARA_SHOW_FLAGS
 
 namespace NiagaraSceneProxyPrivate
 {
@@ -188,7 +191,7 @@ FPrimitiveViewRelevance FNiagaraSceneProxy::GetViewRelevance(const FSceneView* V
 	// Read Relevance from the material / renderer first as FPrimitiveViewRelevance() will turn on certain flags which we want to control (i.e. bRenderInMainPass)
 	Relevance							= RenderData->GetViewRelevance(*View, *this);
 	Relevance.bDynamicRelevance			= true;
-	Relevance.bDrawRelevance			= IsShown(View) && View->Family->EngineShowFlags.Particles && View->Family->EngineShowFlags.As<FNiagaraShowFlags>().Enabled;
+	Relevance.bDrawRelevance			= IsShown(View) && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Particles && View->Family->EngineShowFlags.As<FNiagaraShowFlags>().Enabled;
 	Relevance.bRenderCustomDepth		= ShouldRenderCustomDepth();
 	Relevance.bShadowRelevance			= IsShadowCast(View);
 	Relevance.bRenderInMainPass			= ShouldRenderInMainPass();
@@ -413,7 +416,7 @@ void FNiagaraSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>&
 		}
 	}
 
-	if (ViewFamily.EngineShowFlags.Bounds && ViewFamily.EngineShowFlags.Particles && ViewFamily.EngineShowFlags.As<FNiagaraShowFlags>().Enabled)
+	if (ViewFamily.EngineShowFlags.As<FDebugShowFlags>().Bounds && ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Particles && ViewFamily.EngineShowFlags.As<FNiagaraShowFlags>().Enabled)
 	{
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{

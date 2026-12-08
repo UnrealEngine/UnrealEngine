@@ -69,6 +69,7 @@
 
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 
 #if WITH_EDITOR
 #include "Materials/MaterialExpressionConstant3Vector.h"
@@ -1957,12 +1958,12 @@ void FSceneCaptureToolsetSpec::Define()
 		TArray<FSceneCaptureMode> Modes = USceneCaptureToolset::ListModes(true);
 
 		FEngineShowFlags Flags(ESFIM_Game);
-		Flags.SetVisualizeLightCulling(true);
+		Flags.AsMutable<FVisualizeShowFlags>().SetVisualizeLightCulling(true);
 		for (const FSceneCaptureMode& M : Modes)
 		{
 			if (M.Name == TEXT("LightComplexity"))
 			{
-				TestEqual(TEXT("LightComplexity_CompiledFlagSupport"), M.bAvailable, Flags.VisualizeLightCulling != 0);
+				TestEqual(TEXT("LightComplexity_CompiledFlagSupport"), M.bAvailable, Flags.As<FVisualizeShowFlags>().VisualizeLightCulling != 0);
 				break;
 			}
 		}

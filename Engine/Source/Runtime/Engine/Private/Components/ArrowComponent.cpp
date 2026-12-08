@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/ArrowComponent.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "PrimitiveViewRelevance.h"
 #include "PrimitiveSceneProxy.h"
 #include "Engine/Engine.h"
@@ -167,7 +168,7 @@ public:
 	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 	{
 		FPrimitiveViewRelevance Result;
-		Result.bDrawRelevance = IsShown(View) && (View->Family->EngineShowFlags.BillboardSprites);
+		Result.bDrawRelevance = IsShown(View) && (View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().BillboardSprites);
 		Result.bDynamicRelevance = true;
 #if WITH_EDITOR
 		if (bTreatAsASprite)

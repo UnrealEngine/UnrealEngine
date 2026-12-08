@@ -10,6 +10,7 @@
 */
 
 #include "AVBOIT.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "AVBOITExtinctionPass.h"
 #include "OIT.h"
 #include "BasePassRendering.h"
@@ -326,7 +327,7 @@ bool IsEnabledForView(const FSceneViewFamily& ViewFamily, EShaderPlatform Platfo
 	// AnyThread: called from parallel relevance tasks as well as the render thread.
 	return OIT::GetMethod() == EOITMethod::AVBOIT
 		&& IsSupportedForProject(Platform)
-		&& ViewFamily.EngineShowFlags.Translucency
+		&& ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Translucency
 		&& !ViewFamily.UseDebugViewPS()
 		&& (IsNaniteTranslucencyEnabled() || IsNonNaniteTranslucencyEnabled());	// Both paths off = fall back to standard translucency.
 }
@@ -574,7 +575,7 @@ static bool HasAlwaysVisibleTranslucency(const FScene& Scene, SceneData::FPrimit
 static bool IsAlwaysVisiblePrimitiveDrawn(const FScene& Scene, const FViewInfo& View, SceneData::FPrimitiveId ScenePrimitiveId)
 {
 	const FPrimitiveSceneProxy* Proxy = GetAlwaysVisibleNaniteProxy(Scene, ScenePrimitiveId);
-	if (!Proxy || !View.Family->EngineShowFlags.NaniteMeshes || !Proxy->IsShown(&View))
+	if (!Proxy || !View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().NaniteMeshes || !Proxy->IsShown(&View))
 	{
 		return false;
 	}

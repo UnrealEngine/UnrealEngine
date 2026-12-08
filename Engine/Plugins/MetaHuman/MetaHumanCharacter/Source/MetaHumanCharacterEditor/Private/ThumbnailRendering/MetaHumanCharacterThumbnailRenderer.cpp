@@ -2,6 +2,7 @@
 
 #include "MetaHumanCharacterThumbnailRenderer.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
@@ -311,7 +312,7 @@ void UMetaHumanCharacterThumbnailRenderer::Draw(UObject* InObject, int32 InX, in
 
 		ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
 		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
-		ViewFamily.EngineShowFlags.LOD = 0;
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().LOD = 0;
 
 		RenderViewFamily(InCanvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, InX, InY, InWidth, InHeight));
 		

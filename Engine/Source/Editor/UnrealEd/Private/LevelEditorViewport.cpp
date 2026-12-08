@@ -2,6 +2,9 @@
 
 
 #include "LevelEditorViewport.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "FXCommon.h"
 #include "Animation/Skeleton.h"
 #include "Materials/MaterialBuildData.h"
@@ -1632,12 +1635,12 @@ bool FLevelEditorViewportClient::DropObjectsOnWidget(FSceneView* View, FViewport
 
 	// Modify the ShowFlags for the scene so we can re-render the hit proxies without any axis widgets. 
 	// Store original ShowFlags and assign them back when we're done
-	const bool bOldModeWidgets1 = EngineShowFlags.ModeWidgets;
-	const bool bOldModeWidgets2 = View->Family->EngineShowFlags.ModeWidgets;
+	const bool bOldModeWidgets1 = EngineShowFlags.As<FEditorShowFlags>().ModeWidgets;
+	const bool bOldModeWidgets2 = View->Family->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets;
 
-	EngineShowFlags.SetModeWidgets(false);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(false);
 	FSceneViewFamily* SceneViewFamily = const_cast< FSceneViewFamily* >( View->Family );
-	SceneViewFamily->EngineShowFlags.SetModeWidgets(false);
+	SceneViewFamily->EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(false);
 
 	// Invalidate the hit proxy map so it will be rendered out again when GetHitProxy is called
 	Viewport->InvalidateHitProxy();
@@ -1661,8 +1664,8 @@ bool FLevelEditorViewportClient::DropObjectsOnWidget(FSceneView* View, FViewport
 	bResult = DropObjectsAtCoordinates(CursorPos.X, CursorPos.Y, DroppedObjects, NewObjects, DropOptions);
 
 	// Restore the original flags
-	EngineShowFlags.SetModeWidgets(bOldModeWidgets1);
-	SceneViewFamily->EngineShowFlags.SetModeWidgets(bOldModeWidgets2);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(bOldModeWidgets1);
+	SceneViewFamily->EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(bOldModeWidgets2);
 
 	return bResult;
 }
@@ -3160,12 +3163,12 @@ void FLevelEditorViewportClient::ProcessClick(FSceneView& View, HHitProxy* HitPr
 			// OK, we need to be a bit evil right here.  Basically we want to hijack the ShowFlags
 			// for the scene so we can re-render the hit proxies without any axis widgets.  We'll
 			// store the original ShowFlags and modify them appropriately
-			const bool bOldModeWidgets1 = EngineShowFlags.ModeWidgets;
-			const bool bOldModeWidgets2 = View.Family->EngineShowFlags.ModeWidgets;
+			const bool bOldModeWidgets1 = EngineShowFlags.As<FEditorShowFlags>().ModeWidgets;
+			const bool bOldModeWidgets2 = View.Family->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets;
 
-			EngineShowFlags.SetModeWidgets(false);
+			EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(false);
 			FSceneViewFamily* SceneViewFamily = const_cast<FSceneViewFamily*>(View.Family);
-			SceneViewFamily->EngineShowFlags.SetModeWidgets(false);
+			SceneViewFamily->EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(false);
 			bool bWasWidgetDragging = Widget->IsDragging();
 			Widget->SetDragging(false);
 
@@ -3182,8 +3185,8 @@ void FLevelEditorViewportClient::ProcessClick(FSceneView& View, HHitProxy* HitPr
 			}
 
 			// Undo the evil
-			EngineShowFlags.SetModeWidgets(bOldModeWidgets1);
-			SceneViewFamily->EngineShowFlags.SetModeWidgets(bOldModeWidgets2);
+			EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(bOldModeWidgets1);
+			SceneViewFamily->EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(bOldModeWidgets2);
 
 			Widget->SetDragging(bWasWidgetDragging);
 
@@ -4211,7 +4214,7 @@ void FLevelEditorViewportClient::HandleViewportSettingChanged(FName PropertyName
 {
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, bUseSelectionOutline))
 	{
-		EngineShowFlags.SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
 	}
 }
 
@@ -5609,7 +5612,7 @@ void FLevelEditorViewportClient::Draw(const FSceneView* View,FPrimitiveDrawInter
 	DrawBrushDetails(View, PDI);
 	AGroupActor::DrawBracketsForGroups(PDI, Viewport);
 
-	if (EngineShowFlags.StreamingBounds)
+	if (EngineShowFlags.As<FDebugShowFlags>().StreamingBounds)
 	{
 		DrawTextureStreamingBounds(View, PDI);
 	}
@@ -5641,7 +5644,7 @@ void FLevelEditorViewportClient::Draw(const FSceneView* View,FPrimitiveDrawInter
 
 	if ( GEditor->bEnableSocketSnapping )
 	{
-		const bool bGameViewMode = View->Family->EngineShowFlags.Game && !GEditor->bDrawSocketsInGMode;
+		const bool bGameViewMode = View->Family->EngineShowFlags.As<FEditorShowFlags>().Game && !GEditor->bDrawSocketsInGMode;
 
 		for( FActorIterator It(GetWorld()); It; ++It )
 		{
@@ -5694,7 +5697,7 @@ void FLevelEditorViewportClient::Draw(const FSceneView* View,FPrimitiveDrawInter
 
 	if (GEditor->bDrawParticleHelpers == true)
 	{
-		if (View->Family->EngineShowFlags.Game)
+		if (View->Family->EngineShowFlags.As<FEditorShowFlags>().Game)
 		{
 			FEngineFXDelegates::OnDrawFXSystemHelpers.Broadcast(View, PDI);
 		}
@@ -5949,7 +5952,7 @@ void FLevelEditorViewportClient::SetupViewForRendering( FSceneViewFamily& ViewFa
 	ViewFamily.bCurrentlyBeingEdited = bCurrentlyEditingThroughMovementWidget;
 
 	// Don't use fading or color scaling while we're in light complexity mode, since it may change the colors!
-	if(!ViewFamily.EngineShowFlags.LightComplexity)
+	if(!ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().LightComplexity)
 	{
 		if(bEnableFading)
 		{
@@ -5967,7 +5970,7 @@ void FLevelEditorViewportClient::SetupViewForRendering( FSceneViewFamily& ViewFa
 	if (!(DragOperation.IsValid() && DragOperation->IsOfType<FBrushBuilderDragDropOp>()))
 	{
 		// Hide the builder brush when not in geometry mode
-		ViewFamily.EngineShowFlags.SetBuilderBrush(false);
+		ViewFamily.EngineShowFlags.AsMutable<FEditorShowFlags>().SetBuilderBrush(false);
 	}
 }
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlayLevel.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "PlaySessionUrlOptions.h"
 #include "HAL/FileManager.h"
 #include "CoreMinimal.h"
@@ -3108,7 +3109,7 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 		ViewportClient = NewObject<UGameViewportClient>(this, GameViewportClientClass);
 		ViewportClient->Init(*PieWorldContext, GameInstance);
 
-		ViewportClient->EngineShowFlags.SetServerDrawDebug(InParams.EditorPlaySettings->ShowServerDebugDrawingByDefault());
+		ViewportClient->EngineShowFlags.AsMutable<FDebugShowFlags>().SetServerDrawDebug(InParams.EditorPlaySettings->ShowServerDebugDrawingByDefault());
 
 		const bool bUseMouseForTouch = InParams.EditorPlaySettings->UseMouseForTouch || GetDefault<UInputSettings>()->bUseMouseForTouch; 
 		FSlateApplication::Get().SetGameIsFakingTouchEvents(bUseMouseForTouch);

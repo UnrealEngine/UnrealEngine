@@ -24,6 +24,7 @@
 #include "SceneTexturesConfig.h"
 #include "SceneUtils.h"
 #include "SceneView.h"
+#include "ShowFlags/ViewModeShowFlags.h"
 #include "VertexFactory.h"
 
 static constexpr uint32 GetMeshDecalStencilRef()
@@ -601,7 +602,7 @@ bool FMeshDecalMeshProcessor::TryAddMeshBatch(
 				if (ViewIfDynamicMeshCommand && ViewIfDynamicMeshCommand->Family->UseDebugViewPS())
 				{
 					// Deferred decals can only use translucent blend mode
-					if (ViewIfDynamicMeshCommand->Family->EngineShowFlags.ShaderComplexity)
+					if (ViewIfDynamicMeshCommand->Family->EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity)
 					{
 						// If we are in the translucent pass then override the blend mode, otherwise maintain additive blending.
 						PassDrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_Zero, BF_One>::GetRHI());

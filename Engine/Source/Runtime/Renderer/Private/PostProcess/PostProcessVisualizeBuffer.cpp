@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessVisualizeBuffer.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "HighResScreenshot.h"
 #include "PostProcess/PostProcessMaterial.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
@@ -150,7 +151,7 @@ const FPostProcessMaterialRenderInput* GetActiveBufferVisualizationMaterial(cons
 
 bool IsVisualizeGBufferOverviewEnabled(const FViewInfo& View)
 {
-	return View.Family->EngineShowFlags.VisualizeBuffer && View.CurrentBufferVisualizationMode == NAME_None;
+	return View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeBuffer && View.CurrentBufferVisualizationMode == NAME_None;
 }
 
 bool IsVisualizeGBufferDumpToFileEnabled(const FViewInfo& View)

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CSMDepthBuffersVisualization.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "RenderTargetViewModeCompositor.h"
 
 #if UE_WITH_RENDER_VISUALIZATION
@@ -214,7 +215,7 @@ namespace UE::Renderer::CSMDepthBuffers::ViewModes
 		public:
 			virtual bool AddRequests(FSceneRenderer& Renderer) override
 			{
-				if (CVarVisualizeCSMDepthBuffers.GetValueOnRenderThread() == 0 || !Renderer.ViewFamily.EngineShowFlags.DynamicShadows)
+				if (CVarVisualizeCSMDepthBuffers.GetValueOnRenderThread() == 0 || !Renderer.ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DynamicShadows)
 				{
 					return false;
 				}

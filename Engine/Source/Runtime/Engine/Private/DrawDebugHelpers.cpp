@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DrawDebugHelpers.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "Components/LineBatchComponent.h"
 #include "Debug/DebugDrawShapeSink.h"
 #include "Engine/Canvas.h"
@@ -132,7 +133,7 @@ bool CanDrawServerDebugInContext(const FWorldContext& WorldContext)
 		(WorldContext.World() != nullptr) &&
 		(WorldContext.World()->GetNetMode() == NM_Client) &&
 		(WorldContext.GameViewport != nullptr) &&
-		(WorldContext.GameViewport->EngineShowFlags.ServerDrawDebug);
+		(WorldContext.GameViewport->EngineShowFlags.As<FDebugShowFlags>().ServerDrawDebug);
 }
 
 #define UE_DRAW_SERVER_DEBUG_ON_EACH_CLIENT(FunctionName, ...) \

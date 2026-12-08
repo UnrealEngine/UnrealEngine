@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "VolumetricCloudRendering.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "VolumetricCloudSceneProxy.h"
 #include "StateStream/RenderStateStreamConsumer.h"
@@ -286,7 +288,7 @@ static bool ShouldUseComputeForCloudTracing(const FStaticFeatureLevel InFeatureL
 
 bool ShouldRenderVolumetricCloud(const FScene* Scene, const FEngineShowFlags& EngineShowFlags)
 {
-	if (Scene && Scene->GetExtension<FVolumetricCloudSceneExtension>().HasVolumetricCloud() && EngineShowFlags.Atmosphere && EngineShowFlags.Cloud &&
+	if (Scene && Scene->GetExtension<FVolumetricCloudSceneExtension>().HasVolumetricCloud() && EngineShowFlags.As<FCoreShowFlags>().Atmosphere && EngineShowFlags.As<FLightingShowFlags>().Cloud &&
 		ProjectSupportVolumetricCloud(Scene->GetShaderPlatform()) && CVarVolumetricCloud.GetValueOnRenderThread() > 0)
 	{
 		const FVolumetricCloudRenderSceneInfo* VolumetricCloud = Scene->GetVolumetricCloudSceneInfo();
@@ -314,7 +316,7 @@ bool ShouldRenderVolumetricCloudWithBlueNoise_GameThread(const FScene* Scene, co
 
 bool ShouldViewVisualizeVolumetricCloudConservativeDensity(const FViewInfo& ViewInfo, const FEngineShowFlags& EngineShowFlags)
 {
-	return !!EngineShowFlags.VisualizeVolumetricCloudConservativeDensity
+	return !!EngineShowFlags.As<FVisualizeShowFlags>().VisualizeVolumetricCloudConservativeDensity
 		&& !ViewInfo.bIsReflectionCapture
 		&& !ViewInfo.bIsSceneCapture
 		&& GIsEditor;
@@ -773,7 +775,7 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FVolumetricCloudCommonGlobalShaderParam
 
 uint32 GetVolumetricCloudDebugViewMode(const FEngineShowFlags& ShowFlags)
 {
-	if (ShowFlags.VisualizeVolumetricCloudConservativeDensity)
+	if (ShowFlags.As<FVisualizeShowFlags>().VisualizeVolumetricCloudConservativeDensity)
 	{
 		return 1;
 	}
@@ -1969,7 +1971,7 @@ void FVolumetricCloudSceneRenderer::InitVolumetricCloudsForViews(FRDGBuilder& Gr
 
 	if (FMaterialRenderProxy* CloudVolumeMaterialProxy = CloudProxy.GetCloudVolumeMaterialRenderProxy())
 	{
-		if (CloudVolumeMaterialProxy->GetIncompleteMaterialWithFallback(ViewFamily->GetFeatureLevel()).GetMaterialDomain() == MD_Volume && !ViewFamily->EngineShowFlags.PathTracing)
+		if (CloudVolumeMaterialProxy->GetIncompleteMaterialWithFallback(ViewFamily->GetFeatureLevel()).GetMaterialDomain() == MD_Volume && !ViewFamily->EngineShowFlags.As<FLightingShowFlags>().PathTracing)
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, VolumetricCloudShadow, "VolumetricCloudShadow");
 
@@ -2338,7 +2340,7 @@ static TRDGUniformBufferRef<FRenderVolumetricCloudGlobalParameters> CreateCloudP
 		VolumetricCloudParams.OpaqueIntersectionMode = 2;	// always intersect with opaque
 	}
 
-	const bool bIsPathTracing = MainView.Family && MainView.Family->EngineShowFlags.PathTracing;
+	const bool bIsPathTracing = MainView.Family && MainView.Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing;
 	if (CloudRC.bIsReflectionRendering 
 		&& !(bIsPathTracing && CloudRC.bIsSkyRealTimeReflectionRendering))	// When using path tracing and real time sky capture, the captured sky cubemap is used to render the sky in the main view. As such, we always use the view settings.
 	{

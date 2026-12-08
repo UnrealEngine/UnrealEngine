@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GeometryCacheSceneProxy.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "Async/ParallelFor.h"
 #include "Components/BrushComponent.h"
 #include "Engine/Engine.h"
@@ -380,20 +382,20 @@ void FGeometryCacheSceneProxy::GetDynamicMeshElements(const TArray<const FSceneV
 	FRHICommandListBase& RHICmdList = Collector.GetRHICommandList();
 
 	// Set up wire frame material (if needed)
-	const bool bWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.Wireframe;
+	const bool bWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 
 	FColoredMaterialRenderProxy* WireframeMaterialInstance = nullptr;
 	if (bWireframe)
 	{
 		const FEngineShowFlags& EngineShowFlags = ViewFamily.EngineShowFlags;
-		const bool bActorColorationEnabled = EngineShowFlags.ActorColoration;
+		const bool bActorColorationEnabled = EngineShowFlags.As<FEditorShowFlags>().ActorColoration;
 
 		const FLinearColor WireColor = bOverrideWireframeColor ? WireframeOverrideColor : GetWireframeColor();
 		const FLinearColor ViewWireframeColor(bActorColorationEnabled ? GetPrimitiveColor() : WireColor);
 
 		WireframeMaterialInstance = new FColoredMaterialRenderProxy(
 			GEngine->WireframeMaterial ? GEngine->WireframeMaterial->GetRenderProxy() : nullptr,
-			GetSelectionColor(ViewWireframeColor, !(GIsEditor && EngineShowFlags.Selection) || IsSelected(), IsHovered(), false)
+			GetSelectionColor(ViewWireframeColor, !(GIsEditor && EngineShowFlags.As<FEditorShowFlags>().Selection) || IsSelected(), IsHovered(), false)
 		);
 
 		Collector.RegisterOneFrameMaterialProxy(WireframeMaterialInstance);

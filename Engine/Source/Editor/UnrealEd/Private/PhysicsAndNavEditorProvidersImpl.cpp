@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PhysicsAndNavEditorProvidersImpl.h"
+#include "ShowFlags/DebugShowFlags.h"
 
 #include "Editor.h"
 #include "EditorSupportDelegates.h"
@@ -69,7 +70,7 @@ public:
 		{
 			for (FEditorViewportClient* CurrentViewport : GEditor->GetAllViewportClients())
 			{
-				if (CurrentViewport && CurrentViewport->EngineShowFlags.Navigation)
+				if (CurrentViewport && CurrentViewport->EngineShowFlags.As<FDebugShowFlags>().Navigation)
 				{
 					return true;
 				}

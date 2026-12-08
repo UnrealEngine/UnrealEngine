@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessEyeAdaptation.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "CoreMinimal.h"
 #include "BufferVisualizationData.h"
@@ -217,18 +221,18 @@ namespace EyeAdaptation
 
 		const bool bIsPreExposureRelevant = true
 			&& ViewFamily.EngineShowFlags.As<FPostProcessShowFlags>().EyeAdaptation // Controls whether scene luminance is computed at all.
-			&& ViewFamily.EngineShowFlags.Lighting
+			&& ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Lighting
 			&& IsPostProcessingEnabled(View)
 			&& ViewFamily.bResolveScene
-			&& !ViewFamily.EngineShowFlags.LightMapDensity
-			&& !ViewFamily.EngineShowFlags.StationaryLightOverlap
-			&& !ViewFamily.EngineShowFlags.LightComplexity
-			&& !ViewFamily.EngineShowFlags.LODColoration
-			&& !ViewFamily.EngineShowFlags.HLODColoration
-			&& !ViewFamily.EngineShowFlags.ActorColoration
-			&& ((!ViewFamily.EngineShowFlags.VisualizeBuffer) || View.CurrentBufferVisualizationMode != NAME_None)   // disable pre-exposure for the buffer visualization modes
-			&& (!ViewFamily.EngineShowFlags.PathTracing || PathTracing::NeedsTonemapping())                     // Either we aren't using path tracing at all, or we are using a path tracing mode that needs tone-mapping
-			&& (!ViewFamily.EngineShowFlags.RayTracingDebug || RaytracingDebugViewModeNeedsTonemapping(View)); // Either we aren't using RT debug at all, or we are using a mode that needs tone-mapping
+			&& !ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().LightMapDensity
+			&& !ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().StationaryLightOverlap
+			&& !ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().LightComplexity
+			&& !ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().LODColoration
+			&& !ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().HLODColoration
+			&& !ViewFamily.EngineShowFlags.As<FEditorShowFlags>().ActorColoration
+			&& ((!ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeBuffer) || View.CurrentBufferVisualizationMode != NAME_None)   // disable pre-exposure for the buffer visualization modes
+			&& (!ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing || PathTracing::NeedsTonemapping())                     // Either we aren't using path tracing at all, or we are using a path tracing mode that needs tone-mapping
+			&& (!ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug || RaytracingDebugViewModeNeedsTonemapping(View)); // Either we aren't using RT debug at all, or we are using a mode that needs tone-mapping
 
 		return bIsPreExposureRelevant;
 	}
@@ -347,7 +351,7 @@ bool IsExtendLuminanceRangeEnabled()
 bool IsAutoExposureUsingIlluminanceEnabled(const FViewInfo& View)
 {
 	// NOTE: This method cannot be supported with PathTracing because it requires a GBuffer which is not available in the path tracing case
-	return CVarAutoExposureIgnoreMaterials.GetValueOnRenderThread() && GetAutoExposureMethod(View) == AEM_Histogram && !View.Family->EngineShowFlags.PathTracing;
+	return CVarAutoExposureIgnoreMaterials.GetValueOnRenderThread() && GetAutoExposureMethod(View) == AEM_Histogram && !View.Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing;
 }
 
 int32 GetAutoExposureIlluminanceDownscaleFactor()
@@ -510,16 +514,16 @@ bool IsAutoExposureDebugMode(const FViewInfo& View)
 	const FEngineShowFlags& EngineShowFlags = View.Family->EngineShowFlags;
 
 	return View.Family->UseDebugViewPS() ||
-		!EngineShowFlags.Lighting ||
-		(EngineShowFlags.VisualizeBuffer && View.CurrentBufferVisualizationMode != NAME_None && !GetBufferVisualizationData().GetMaterialApplyAutoExposure(View.CurrentBufferVisualizationMode)) ||
+		!EngineShowFlags.As<FLightingShowFlags>().Lighting ||
+		(EngineShowFlags.As<FVisualizeShowFlags>().VisualizeBuffer && View.CurrentBufferVisualizationMode != NAME_None && !GetBufferVisualizationData().GetMaterialApplyAutoExposure(View.CurrentBufferVisualizationMode)) ||
 		
 		// NOTE: Debug modes that are not tonemapped (such as normals, basecolor, etc ...) should not have exposure applied
-		(EngineShowFlags.RayTracingDebug && !RaytracingDebugViewModeNeedsTonemapping(View)) ||
-		(EngineShowFlags.PathTracing && !PathTracing::NeedsTonemapping()) ||
+		(EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug && !RaytracingDebugViewModeNeedsTonemapping(View)) ||
+		(EngineShowFlags.As<FLightingShowFlags>().PathTracing && !PathTracing::NeedsTonemapping()) ||
 
-		EngineShowFlags.VisualizeVolumetricCloudConservativeDensity ||
-		EngineShowFlags.CollisionVisibility ||
-		EngineShowFlags.CollisionPawn ||
+		EngineShowFlags.As<FVisualizeShowFlags>().VisualizeVolumetricCloudConservativeDensity ||
+		EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility ||
+		EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn ||
 		!EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing;
 }
 

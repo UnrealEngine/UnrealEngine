@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SingleLayerWaterRendering.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "BasePassRendering.h"
 #include "DeferredShadingRenderer.h"
 #include "DistortionRendering.h"
@@ -254,7 +255,7 @@ static bool NeedsSingleLayerWaterComposite(const FSceneViewFamily& ViewFamily, b
 		&& bOutputSceneColor
 		// TODO: Should still composite when reflections are disabled if main directional lighting is separate
 		&& GetSingleLayerWaterReflectionTechnique() != ESingleLayerWaterReflections::Disabled
-		&& ViewFamily.EngineShowFlags.Lighting;
+		&& ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Lighting;
 }
 
 static bool UseSingleLayerWaterStenciledComposite(EShaderPlatform ShaderPlatform)
@@ -395,8 +396,8 @@ bool ShouldRenderScreenSpaceReflectionsWater(const FViewInfo& View)
 	// Note: intentionally allow falling back to SSR from other reflection methods, which may be disabled by scalability (see ShouldRenderScreenSpaceReflections())
 	const bool bSSRDefault = ReflectionsMethod == ESingleLayerWaterReflections::Enabled && View.FinalPostProcessSettings.ReflectionMethod != EReflectionMethod::None;
 
-	if (!View.Family->EngineShowFlags.ScreenSpaceReflections
-		|| !View.Family->EngineShowFlags.Lighting
+	if (!View.Family->EngineShowFlags.As<FLightingShowFlags>().ScreenSpaceReflections
+		|| !View.Family->EngineShowFlags.As<FLightingShowFlags>().Lighting
 		|| (!bSSROverride && !bSSRDefault)
 		|| HasRayTracedOverlay(*View.Family)
 		|| !GetSceneViewState(View) /*no view state(e.g.thumbnail rendering ? ), no HZB(no screen space reflections or occlusion culling)*/
@@ -421,7 +422,7 @@ bool ShouldRenderScreenSpaceReflectionsWater(const FViewInfo& View)
 bool ShouldRenderLumenReflectionsWater(const FViewInfo& View, bool bSkipTracingDataCheck, bool bSkipProjectCheck)
 {
 	// This only returns true if using the default reflections method and having Lumen enabled in the scene. It can't be forced with r.Water.SingleLayer.Reflection.
-	return !View.bIsReflectionCapture  && View.Family->EngineShowFlags.Lighting
+	return !View.bIsReflectionCapture  && View.Family->EngineShowFlags.As<FLightingShowFlags>().Lighting
 		&& GetSingleLayerWaterReflectionTechnique() == ESingleLayerWaterReflections::Enabled
 		&& ShouldRenderLumenReflections(View, bSkipTracingDataCheck, bSkipProjectCheck);
 }
@@ -899,7 +900,7 @@ static FSingleLayerWaterTileClassification ClassifyTiles(FRDGBuilder& GraphBuild
 	if (SupportsSingleLayerWaterTileClassification(View.GetShaderPlatform()))
 	{
 		const bool bUseLumenReflections = ReflectionsMethod == EReflectionsMethod::Lumen
-			&& View.Family->EngineShowFlags.Lighting
+			&& View.Family->EngineShowFlags.As<FLightingShowFlags>().Lighting
 			&& GetSingleLayerWaterReflectionTechnique() != ESingleLayerWaterReflections::Disabled;
 
 		FIntPoint ViewRes(View.ViewRect.Width(), View.ViewRect.Height());

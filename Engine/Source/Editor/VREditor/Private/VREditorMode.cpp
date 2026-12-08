@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VREditorMode.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "UObject/ConstructorHelpers.h"
@@ -755,7 +756,7 @@ void UVREditorMode::SetGameView(bool bGameView)
 		// overridden to return true, and so its owned components (including the interactors) get hidden.
 		// However, clearing the "editor" flag turns out to get us close to what we'd want.
 		FLevelEditorViewportClient& ViewportClient = Viewport->GetLevelViewportClient();
-		ViewportClient.EngineShowFlags.SetEditor(!bGameView);
+		ViewportClient.EngineShowFlags.AsMutable<FEditorShowFlags>().SetEditor(!bGameView);
 	}
 }
 
@@ -764,7 +765,7 @@ bool UVREditorMode::IsInGameView() const
 	if (TSharedPtr<SLevelViewport> Viewport = VREditorLevelViewportWeakPtr.Pin())
 	{
 		FLevelEditorViewportClient& ViewportClient = Viewport->GetLevelViewportClient();
-		return ViewportClient.EngineShowFlags.Editor == 0;
+		return ViewportClient.EngineShowFlags.As<FEditorShowFlags>().Editor == 0;
 	}
 
 	return false;

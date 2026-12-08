@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "AdvancedPreviewSceneCommands.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -2116,7 +2117,7 @@ FToolMenuEntry GetMeshEdgesMenuEntry(const TSharedPtr<SEditorViewport>& EditorVi
 		}
 	);
 	
-	const TSharedPtr<const FUICommandInfo> MeshCommand = FShowFlagMenuCommands::Get().FindCommandForFlag(FEngineShowFlags::EShowFlag::SF_MeshEdges);
+	const TSharedPtr<const FUICommandInfo> MeshCommand = FShowFlagMenuCommands::Get().FindCommandForFlag(FEditorShowFlags::IndexOf(FEditorShowFlags::EIndex::MeshEdges));
 	const FToolUIActionChoice ShowMeshMenuAction = FToolUIActionChoice(MeshCommand, *EditorViewport->GetCommandList());
 	const FSlateIcon& Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.MeshEdges");
 

@@ -2,6 +2,7 @@
 
 #include "DefaultXRCamera.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "GameFramework/PlayerController.h"
 #include "Slate/SceneViewport.h"
 #include "StereoRendering.h"
@@ -274,7 +275,7 @@ void FDefaultXRCamera::SetupViewFamily(FSceneViewFamily& InViewFamily)
 		InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().HMDDistortion = HMD != nullptr ? HMD->GetHMDDistortionEnabled(InViewFamily.Scene->GetShadingPath()) : false;
 	}
 	InViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().StereoRendering = bCurrentFrameIsStereoRendering;
-	InViewFamily.EngineShowFlags.Rendering = HMD != nullptr ? !HMD->IsRenderingPaused() : true;
+	InViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().Rendering = HMD != nullptr ? !HMD->IsRenderingPaused() : true;
 }
 
 void FDefaultXRCamera::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)

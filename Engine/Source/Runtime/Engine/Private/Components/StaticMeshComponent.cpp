@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/StaticMeshComponent.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "BodySetupEnums.h"
 #include "CoreGlobals.h"
@@ -3537,7 +3538,7 @@ TSubclassOf<UNavAreaBase> UStaticMeshComponent::GetOverrideNavAreaClass() const
 
 bool UStaticMeshComponent::IsShown(const FEngineShowFlags& ShowFlags) const
 {
-	return ShowFlags.StaticMeshes;
+	return ShowFlags.As<FPrimitiveShowFlags>().StaticMeshes;
 }
 
 #if WITH_EDITOR

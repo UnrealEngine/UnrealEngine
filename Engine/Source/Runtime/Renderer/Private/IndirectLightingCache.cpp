@@ -24,12 +24,14 @@
 #include "UnrealEngine.h"
 #include "RenderTargetPool.h"
 #include "CapsuleShadowRendering.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 #define VOLUME_LIGHTING_SAMPLES_SHOW_FLAGS(Flag, FixedFlag) \
 	/** Visualize volume lighting samples used for GI on dynamic objects */ \
 	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VolumeLightingSamplesSF", "Volume Lighting Samples"), .DefaultOn = EShowFlagInitModes::None)
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FVolumeLightingSamplesShowFlags, VolumeLightingSamples, SFG_Visualize, VOLUME_LIGHTING_SAMPLES_SHOW_FLAGS)
+#undef VOLUME_LIGHTING_SAMPLES_SHOW_FLAGS
 
 /** 
  * Primitive bounds size will be rounded up to the next value of Pow(BoundSizeRoundUpBase, N) and N is an integer. 
@@ -433,7 +435,7 @@ bool FIndirectLightingCache::IndirectLightingAllowed(FScene* Scene, FSceneRender
 	{
 		for (int32 ViewIndex = 0; ViewIndex < Renderer.Views.Num(); ViewIndex++)
 		{
-			bAnyViewAllowsIndirectLightingCache |= (bool)Renderer.Views[ViewIndex].Family->EngineShowFlags.IndirectLightingCache;
+			bAnyViewAllowsIndirectLightingCache |= (bool)Renderer.Views[ViewIndex].Family->EngineShowFlags.As<FLightingShowFlags>().IndirectLightingCache;
 		}
 	}
 	return bAnyViewAllowsIndirectLightingCache;

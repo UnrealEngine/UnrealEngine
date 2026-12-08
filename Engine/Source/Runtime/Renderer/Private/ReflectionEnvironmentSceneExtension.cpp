@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ReflectionEnvironmentSceneExtension.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 #include "AmbientLightingVolumeSceneProxy.h"
 #include "Components/AmbientLightingVolumeComponent.h"
@@ -1054,7 +1055,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::SetupSceneReflectionCaptur
 		View.NumSphereReflectionCaptures = 0;
 		View.FurthestReflectionCaptureDistance = 0.0f;
 
-		if (View.Family->EngineShowFlags.ReflectionEnvironment && !View.bIsReflectionCapture)
+		if (View.Family->EngineShowFlags.As<FLightingShowFlags>().ReflectionEnvironment && !View.bIsReflectionCapture)
 		{
 			View.NumBoxReflectionCaptures = SceneReflectionData.NumBoxCaptures;
 			View.NumSphereReflectionCaptures = SceneReflectionData.NumSphereCaptures;

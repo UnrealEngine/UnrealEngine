@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RDGEndpoints.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "GlobalShader.h"
 #include "RDGEndpointProvider.h"
 #include "RenderBroker.h"
@@ -48,7 +49,7 @@ namespace UE::Renderer::RDGEndpoints
 #if UE_RDG_SUPPORTS_OBSERVER
 	TUniquePtr<FResourceEndpointProvider> FResourceEndpointProvider::Create(FSceneRenderer& Renderer)
 	{
-		if (Renderer.ViewFamily.EngineShowFlags.HitProxies)
+		if (Renderer.ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies)
 		{
 			return nullptr;
 		}

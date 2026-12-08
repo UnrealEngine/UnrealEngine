@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessAuthoringOverlay.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "PixelShaderUtils.h"
 #include "PostProcess/DisplayComposite.h"
 #include "PostProcess/PostProcessCompositeDebugPrimitives.h"
@@ -25,10 +28,10 @@ FAuthoringOverlayLayers GetAuthoringOverlayLayers(const FViewInfo& View, EShadin
 	// Also true for wireframe when the authoring overlay is disabled, since the wireframe scene is drawn into the editor primitive textures.
 	Layers.bEditorPrimitives = FSceneRenderer::ShouldCompositeEditorPrimitives(View);
 
-	if (EngineShowFlags.AuthoringOverlay)
+	if (EngineShowFlags.As<FEditorShowFlags>().AuthoringOverlay)
 	{
 #if WITH_EDITOR
-		Layers.bSelectionOutline = GIsEditor && EngineShowFlags.Selection && EngineShowFlags.SelectionOutline && !EngineShowFlags.Wireframe && !EngineShowFlags.VisualizeHDR;
+		Layers.bSelectionOutline = GIsEditor && EngineShowFlags.As<FEditorShowFlags>().Selection && EngineShowFlags.As<FEditorShowFlags>().SelectionOutline && !EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe && !EngineShowFlags.As<FVisualizeShowFlags>().VisualizeHDR;
 #endif
 
 		// Debug primitive compositing does not currently support mobile multi-view

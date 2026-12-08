@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessMotionBlur.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "StaticBoundShaderState.h"
 #include "CanvasTypes.h"
@@ -131,7 +132,7 @@ bool IsMotionBlurEnabled(const FViewInfo& View)
 		&& ViewFamily.bRealtimeUpdate
 		&& MotionBlurQuality > 0
 		&& (CVarAllowMotionBlurInVR->GetInt() != 0 || !GEngine->StereoRenderingDevice.IsValid() || !GEngine->StereoRenderingDevice->IsStereoEnabled())
-		&& (!ViewFamily.EngineShowFlags.PathTracing || PathTracing::NeedsPostProcessMotionBlur());
+		&& (!ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing || PathTracing::NeedsPostProcessMotionBlur());
 }
 
 bool IsMotionBlurScatterRequired(const FViewInfo& View, const FScreenPassTextureViewport& SceneViewport)

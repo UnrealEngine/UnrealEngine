@@ -1,6 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshEdgesRendering.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Scene.h"
@@ -377,7 +383,7 @@ static FSceneRenderFunction MakeSceneRenderFunction(FMeshEdgesViewFamilyData* Vi
 
 void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 {
-	if (!ViewFamily.EngineShowFlags.MeshEdges || ViewFamily.EngineShowFlags.HitProxies)
+	if (!ViewFamily.EngineShowFlags.As<FEditorShowFlags>().MeshEdges || ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies)
 	{
 		return;
 	}
@@ -398,37 +404,37 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 	FEngineShowFlags WireframeShowFlags = ViewFamily.EngineShowFlags;
 	{
 		// Render a wireframe view
-		WireframeShowFlags.SetWireframe(true);
+		WireframeShowFlags.AsMutable<FPrimitiveShowFlags>().SetWireframe(true);
 
 		// Copy the MSAA wireframe view only, don't copy other scene elements
 		WireframeShowFlags.AsMutable<FSceneCaptureShowFlags>().CopySceneDepth = false;
 
 		// Disable rendering of elements that are not needed
-		WireframeShowFlags.SetMeshEdges(false);
-		WireframeShowFlags.SetLighting(false);
-		WireframeShowFlags.SetLightFunctions(false);
-		WireframeShowFlags.SetGlobalIllumination(false);
-		WireframeShowFlags.SetLumenGlobalIllumination(false);
-		WireframeShowFlags.SetLumenReflections(false);
-		WireframeShowFlags.SetDynamicShadows(false);
-		WireframeShowFlags.SetCapsuleShadows(false);
-		WireframeShowFlags.SetDistanceFieldAO(false);
-		WireframeShowFlags.SetFog(false);
-		WireframeShowFlags.SetVolumetricFog(false);
-		WireframeShowFlags.SetCloud(false);
-		WireframeShowFlags.SetDecals(false);
-		WireframeShowFlags.SetAtmosphere(false);
+		WireframeShowFlags.AsMutable<FEditorShowFlags>().SetMeshEdges(false);
+		WireframeShowFlags.AsMutable<FLightingShowFlags>().SetLighting(false);
+		WireframeShowFlags.AsMutable<FLightingShowFlags>().SetLightFunctions(false);
+		WireframeShowFlags.AsMutable<FLightingShowFlags>().SetGlobalIllumination(false);
+		WireframeShowFlags.AsMutable<FLightingShowFlags>().SetLumenGlobalIllumination(false);
+		WireframeShowFlags.AsMutable<FLightingShowFlags>().SetLumenReflections(false);
+		WireframeShowFlags.AsMutable<FLightingShowFlags>().SetDynamicShadows(false);
+		WireframeShowFlags.AsMutable<FLightingShowFlags>().SetCapsuleShadows(false);
+		WireframeShowFlags.AsMutable<FLightingShowFlags>().SetDistanceFieldAO(false);
+		WireframeShowFlags.AsMutable<FLightingShowFlags>().SetFog(false);
+		WireframeShowFlags.AsMutable<FLightingShowFlags>().SetVolumetricFog(false);
+		WireframeShowFlags.AsMutable<FLightingShowFlags>().SetCloud(false);
+		WireframeShowFlags.AsMutable<FPrimitiveShowFlags>().SetDecals(false);
+		WireframeShowFlags.AsMutable<FCoreShowFlags>().SetAtmosphere(false);
 		WireframeShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
-		WireframeShowFlags.SetCompositeDebugPrimitives(false);
-		WireframeShowFlags.SetAuthoringOverlay(false);
-		WireframeShowFlags.SetGrid(false);
-		WireframeShowFlags.SetShaderPrint(false);
+		WireframeShowFlags.AsMutable<FDebugShowFlags>().SetCompositeDebugPrimitives(false);
+		WireframeShowFlags.AsMutable<FEditorShowFlags>().SetAuthoringOverlay(false);
+		WireframeShowFlags.AsMutable<FEditorShowFlags>().SetGrid(false);
+		WireframeShowFlags.AsMutable<FDebugShowFlags>().SetShaderPrint(false);
 		WireframeShowFlags.AsMutable<FPostProcessShowFlags>().SetLensDistortion(false);
 		//WireframeShowFlags.SetScreenPercentage(false);
 		//WireframeShowFlags.SetTranslucency(false);
-		WireframeShowFlags.SetPathTracing(false);
-		WireframeShowFlags.SetRayTracingDebug(false);
-		WireframeShowFlags.SetVisualizeGPUSkinCache(false);
+		WireframeShowFlags.AsMutable<FLightingShowFlags>().SetPathTracing(false);
+		WireframeShowFlags.AsMutable<FViewModeShowFlags>().SetRayTracingDebug(false);
+		WireframeShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeGPUSkinCache(false);
 	}
 
 	// A separate pass is needed for backface edges: 
@@ -488,7 +494,7 @@ void ComposeMeshEdges(FRDGBuilder& GraphBuilder,
 {
 	check(View.Family);
 	const FSceneViewFamily& ViewFamily = *View.Family;
-	if (!ViewFamily.EngineShowFlags.MeshEdges)
+	if (!ViewFamily.EngineShowFlags.As<FEditorShowFlags>().MeshEdges)
 	{
 		return;
 	}

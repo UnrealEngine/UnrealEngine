@@ -29,6 +29,8 @@
 #include "Slate/SceneViewport.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPixelInspectorGBufferDetailsTest, "Editor.PixelInspector.GBufferDetails",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -415,9 +417,9 @@ bool FPixelInspectorGpuBatchTest::RunTest(const FString& Parameters)
 	const TSharedRef<PixelInspector::Tests::FSamplerViewport> Viewport = MakeShared<PixelInspector::Tests::FSamplerViewport>();
 	const FEngineShowFlags SavedFlags = Viewport->Client->EngineShowFlags;
 	const FEngineShowFlags::EShowFlag UnsupportedFlags[] = {
-		FEngineShowFlags::EShowFlag::SF_VisualizeDistanceFieldAO, FEngineShowFlags::EShowFlag::SF_VisualizeShadingModels,
-		FEngineShowFlags::EShowFlag::SF_VisualizeVolumetricCloudConservativeDensity, FEngineShowFlags::EShowFlag::SF_ShaderComplexity,
-		FEngineShowFlags::EShowFlag::SF_VisualizeDOF };
+		FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeDistanceFieldAO), FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeShadingModels),
+		FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeVolumetricCloudConservativeDensity), FViewModeShowFlags::IndexOf(FViewModeShowFlags::EIndex::ShaderComplexity),
+		FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeDOF) };
 	for (FEngineShowFlags::EShowFlag Flag : UnsupportedFlags)
 	{
 		Viewport->Client->EngineShowFlags.SetSingleFlag(Flag, true);

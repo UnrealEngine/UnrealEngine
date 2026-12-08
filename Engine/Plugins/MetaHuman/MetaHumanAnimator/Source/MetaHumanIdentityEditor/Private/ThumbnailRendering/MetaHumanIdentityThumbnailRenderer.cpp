@@ -2,6 +2,7 @@
 
 #include "MetaHumanIdentityThumbnailRenderer.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
@@ -297,7 +298,7 @@ void UMetaHumanIdentityThumbnailRenderer::Draw(UObject* InObject, int32 InX, int
 
 		ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
 		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
-		ViewFamily.EngineShowFlags.LOD = 0;
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().LOD = 0;
 
 		RenderViewFamily(InCanvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, InX, InY, InWidth, InHeight));
 		ThumbnailScene->SetMetaHumanIdentity(nullptr);

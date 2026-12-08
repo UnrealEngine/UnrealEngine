@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MoviePipelineImagePassBase.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 // For Cine Camera Variables in Metadata
@@ -350,7 +351,7 @@ TSharedPtr<FSceneViewFamilyContext> UMoviePipelineImagePassBase::CalculateViewFa
 			// If we're not using Temporal Anti-Aliasing or Path Tracing we will apply the View Matrix projection jitter. Normally TAA sets this
 			// inside FSceneRenderer::PreVisibilityFrameSetup. Path Tracing does its own anti-aliasing internally.
 			bool bApplyProjectionJitter =
-				!OutViewFamily->EngineShowFlags.PathTracing
+				!OutViewFamily->EngineShowFlags.As<FLightingShowFlags>().PathTracing
 				&& !IsTemporalAccumulationBasedMethod(View->AntiAliasingMethod);
 			if (bApplyProjectionJitter)
 			{
@@ -359,7 +360,7 @@ TSharedPtr<FSceneViewFamilyContext> UMoviePipelineImagePassBase::CalculateViewFa
 		}
 
 		// Path Tracer Sampling
-		if (OutViewFamily->EngineShowFlags.PathTracing)
+		if (OutViewFamily->EngineShowFlags.As<FLightingShowFlags>().PathTracing)
 		{
 			// override whatever settings came from PostProcessVolume or Camera
 

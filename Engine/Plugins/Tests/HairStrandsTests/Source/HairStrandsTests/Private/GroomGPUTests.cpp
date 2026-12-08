@@ -42,6 +42,7 @@
 #include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 namespace UE::Groom::Test
 {
@@ -200,7 +201,7 @@ namespace UE::Groom::Test
 		static void RenderTopDown(UWorld& World, UTextureRenderTarget2D& Target, double ViewHeight = 50.0)
 		{
 			FEngineShowFlags ShowFlags(ESFIM_Game);
-			ShowFlags.SetHair(true);
+			ShowFlags.AsMutable<FPrimitiveShowFlags>().SetHair(true);
 			const FTestView View{ FIntRect(0, 0, Target.SizeX, Target.SizeY), FVector(0.0, 0.0, ViewHeight), FRotator(-90.0f, 0.0f, 0.0f) };
 			RenderViews(World, Target, ShowFlags, MakeArrayView(&View, 1));
 		}
@@ -640,7 +641,7 @@ namespace UE::Groom::Test
 		static FEngineShowFlags MakeRawSceneColorShowFlags()
 		{
 			FEngineShowFlags ShowFlags(ESFIM_Game);
-			ShowFlags.SetHair(true);
+			ShowFlags.AsMutable<FPrimitiveShowFlags>().SetHair(true);
 			ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
 			ShowFlags.AsMutable<FPostProcessShowFlags>().SetEyeAdaptation(false);
 			ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);

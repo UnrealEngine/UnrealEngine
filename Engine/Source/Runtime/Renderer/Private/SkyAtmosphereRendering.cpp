@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "SkyAtmosphereRendering.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "CoreMinimal.h"
 #include "BlueNoise.h"
 #include "CanvasTypes.h"
@@ -507,7 +508,7 @@ void GetSkyAtmosphereLightsUniformBuffers(
 bool ShouldRenderSkyAtmosphere(const FScene* Scene, const FEngineShowFlags& EngineShowFlags)
 {
 	const FSkyAtmosphereSceneExtension* SkyAtmosphereExtension = Scene ? &Scene->GetExtension<FSkyAtmosphereSceneExtension>() : nullptr;
-	if (SkyAtmosphereExtension && SkyAtmosphereExtension->HasSkyAtmosphere() && EngineShowFlags.Atmosphere)
+	if (SkyAtmosphereExtension && SkyAtmosphereExtension->HasSkyAtmosphere() && EngineShowFlags.As<FCoreShowFlags>().Atmosphere)
 	{
 		EShaderPlatform ShaderPlatform = Scene->GetShaderPlatform();
 		const FSkyAtmosphereRenderSceneInfo* SkyAtmosphere = SkyAtmosphereExtension->GetSkyAtmosphereSceneInfo();
@@ -1714,7 +1715,7 @@ static void SetupSkyAtmosphereInternalCommonParameters(
 	InternalCommonParameters.SkyLuminanceFactor = FVector3f(SkyAtmosphereSceneProxy.GetSkyLuminanceFactor());
 	InternalCommonParameters.SkyAndAerialPerspectiveLuminanceFactor = FVector3f(SkyAtmosphereSceneProxy.GetSkyAndAerialPerspectiveLuminanceFactor());
 	InternalCommonParameters.AerialPespectiveViewDistanceScale = SkyAtmosphereSceneProxy.GetAerialPespectiveViewDistanceScale();
-	InternalCommonParameters.FogShowFlagFactor = ViewFamily.EngineShowFlags.Fog ? 1.0f : 0.0f;
+	InternalCommonParameters.FogShowFlagFactor = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Fog ? 1.0f : 0.0f;
 
 	InternalCommonParameters.BlueNoise = GetBlueNoiseGlobalParameters();
 
@@ -2608,7 +2609,7 @@ void FSkyAtmosphereSceneRenderer::RenderSkyAtmosphere(FRDGBuilder& GraphBuilder,
 	check(!IsMobilePlatform(Scene.GetShaderPlatform()));
 
 	check(ShouldRenderSkyAtmosphere(&Scene, ViewFamily->EngineShowFlags)); // This should not be called if we should not render SkyAtmosphere
-	check(ViewFamily->EngineShowFlags.DeferredAtmospherePass);
+	checkf(ViewFamily->EngineShowFlags.As<FLightingShowFlags>().DeferredAtmospherePass, TEXT("RenderSkyAtmosphere was called with the DeferredAtmospherePass show flag off."));
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SkyAtmosphere, "SkyAtmosphere");
 	SCOPED_NAMED_EVENT(SkyAtmosphere, FColor::Emerald);
@@ -2714,7 +2715,7 @@ bool UE::SkyAtmosphere::ShouldRenderSkyAtmosphereEditorNotifications(TArrayView<
 		for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ViewIndex++)
 		{
 			const FViewInfo& View = InViews[ViewIndex];
-			bAnyViewHasSkyMaterial |= (View.bSceneHasSkyMaterial && View.Family->EngineShowFlags.Atmosphere);
+			bAnyViewHasSkyMaterial |= (View.bSceneHasSkyMaterial && View.Family->EngineShowFlags.As<FCoreShowFlags>().Atmosphere);
 		}
 		return bAnyViewHasSkyMaterial;
 	}

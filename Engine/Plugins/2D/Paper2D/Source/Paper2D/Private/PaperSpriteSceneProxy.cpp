@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PaperSpriteSceneProxy.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "SceneManagement.h"
@@ -30,7 +32,7 @@ void FPaperSpriteSceneProxy::GetDynamicMeshElements(const TArray<const FSceneVie
 	if (BodySetup != nullptr)
 	{
 		// Show 3D physics
-		if ((ViewFamily.EngineShowFlags.Collision /*@TODO: && bIsCollisionEnabled*/) && AllowDebugViewmodes())
+		if ((ViewFamily.EngineShowFlags.As<FDebugShowFlags>().Collision /*@TODO: && bIsCollisionEnabled*/) && AllowDebugViewmodes())
 		{
 			if (FMath::Abs(GetLocalToWorld().Determinant()) < SMALL_NUMBER)
 			{
@@ -45,7 +47,7 @@ void FPaperSpriteSceneProxy::GetDynamicMeshElements(const TArray<const FSceneVie
 					if (VisibilityMap & (1 << ViewIndex))
 					{
 						// Make a material for drawing solid collision stuff
-						const UMaterial* LevelColorationMaterial = ViewFamily.EngineShowFlags.Lighting 
+						const UMaterial* LevelColorationMaterial = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Lighting 
 							? GEngine->ShadedLevelColorationLitMaterial : GEngine->ShadedLevelColorationUnlitMaterial;
 
 						auto CollisionMaterialInstance = new FColoredMaterialRenderProxy(
@@ -62,7 +64,7 @@ void FPaperSpriteSceneProxy::GetDynamicMeshElements(const TArray<const FSceneVie
 
 						// In old wireframe collision mode, always draw the wireframe highlighted (selected or not).
 						bool bDrawWireSelected = IsSelected();
-						if (ViewFamily.EngineShowFlags.Collision)
+						if (ViewFamily.EngineShowFlags.As<FDebugShowFlags>().Collision)
 						{
 							bDrawWireSelected = true;
 						}

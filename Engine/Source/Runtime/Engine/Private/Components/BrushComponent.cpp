@@ -5,6 +5,10 @@
 =============================================================================*/
 
 #include "Components/BrushComponent.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "BodySetupEnums.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneInterface.h"
@@ -191,11 +195,11 @@ public:
 
 	bool IsCollisionView(const FEngineShowFlags& EngineShowFlags, bool & bDrawCollision) const
 	{
-		const bool bInCollisionView = EngineShowFlags.CollisionVisibility || EngineShowFlags.CollisionPawn;
+		const bool bInCollisionView = EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn;
 		if (bInCollisionView && IsCollisionEnabled())
 		{
-			bDrawCollision = EngineShowFlags.CollisionPawn && (CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore);
-			bDrawCollision |= EngineShowFlags.CollisionVisibility && (CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore);
+			bDrawCollision = EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn && (CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore);
+			bDrawCollision |= EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility && (CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore);
 		}
 		else
 		{
@@ -232,7 +236,7 @@ public:
 					{
 						DrawColor = BrushColor;
 					}
-					else if(View->Family->EngineShowFlags.ActorColoration)
+					else if(View->Family->EngineShowFlags.As<FEditorShowFlags>().ActorColoration)
 					{
 						DrawColor = ActorColor;
 					}
@@ -263,7 +267,7 @@ public:
 						{
 							auto WireframeMaterial = new FColoredMaterialRenderProxy(
 								GEngine->LevelColorationUnlitMaterial->GetRenderProxy(),
-								GetViewSelectionColor(DrawColor, *View, !(GIsEditor && (View->Family->EngineShowFlags.Selection)) || IsSelected(), IsHovered(), false, IsIndividuallySelected() )
+								GetViewSelectionColor(DrawColor, *View, !(GIsEditor && (View->Family->EngineShowFlags.As<FEditorShowFlags>().Selection)) || IsSelected(), IsHovered(), false, IsIndividuallySelected() )
 								);
 
 							Collector.RegisterOneFrameMaterialProxy(WireframeMaterial);
@@ -311,7 +315,7 @@ public:
 			return Result;
 		}
 
-		const bool bInCollisionView = (View->Family->EngineShowFlags.Collision || View->Family->EngineShowFlags.CollisionVisibility || View->Family->EngineShowFlags.CollisionPawn);
+		const bool bInCollisionView = (View->Family->EngineShowFlags.As<FDebugShowFlags>().Collision || View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn);
 
 		if(IsShown(View))
 		{
@@ -319,7 +323,7 @@ public:
 
 			if( GIsEditor )
 			{
-				const bool bShowBuilderBrush = View->Family->EngineShowFlags.BuilderBrush != 0;
+				const bool bShowBuilderBrush = View->Family->EngineShowFlags.As<FEditorShowFlags>().BuilderBrush != 0;
 
 				// Only render builder brush and only if the show flags indicate that we should render builder brushes.
 				if( bBuilder && (!bShowBuilderBrush) )
@@ -330,8 +334,8 @@ public:
 
 			if(bNeverShow == false)
 			{
-				const bool bBSPVisible = View->Family->EngineShowFlags.BSP;
-				const bool bBrushesVisible = View->Family->EngineShowFlags.Brushes;
+				const bool bBSPVisible = View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().BSP;
+				const bool bBrushesVisible = View->Family->EngineShowFlags.As<FEditorShowFlags>().Brushes;
 
 				if ( !bVolume ) // EngineShowFlags.Collision does not apply to volumes
 				{
@@ -358,7 +362,7 @@ public:
 
 				if ( bVolume )
 				{
-					const bool bVolumesVisible = View->Family->EngineShowFlags.Volumes;
+					const bool bVolumesVisible = View->Family->EngineShowFlags.As<FEditorShowFlags>().Volumes;
 					if(!GIsEditor || View->bIsGameView || bVolumesVisible)
 					{
 						bVisible = true;
@@ -594,7 +598,7 @@ bool UBrushComponent::IsShown(const FEngineShowFlags& ShowFlags) const
 {
 	if (const AActor* Actor = GetOwner())
 	{
-		return (Actor->IsA(AVolume::StaticClass())) ? ShowFlags.Volumes : ShowFlags.BSP;
+		return (Actor->IsA(AVolume::StaticClass())) ? ShowFlags.As<FEditorShowFlags>().Volumes : ShowFlags.As<FPrimitiveShowFlags>().BSP;
 	}
 
 	return false;

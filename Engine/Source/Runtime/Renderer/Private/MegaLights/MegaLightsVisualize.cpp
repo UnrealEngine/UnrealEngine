@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MegaLightsVisualize.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "MegaLights.h"
 #include "MegaLightsInternal.h"
 #include "MegaLightsVisualizationData.h"
@@ -59,7 +60,7 @@ namespace MegaLights
 		{
 			VisualizeMode = CVarMegaLightsVisualize.GetValueOnRenderThread();
 		}
-		else if (View.Family->EngineShowFlags.VisualizeMegaLights)
+		else if (View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeMegaLights)
 		{
 			const FMegaLightsVisualizationData& VisualizationData = GetMegaLightsVisualizationData();
 			const FMegaLightsVisualizationData::EModeID ModeId = VisualizationData.GetModeID(View.CurrentMegaLightsVisualizationMode);

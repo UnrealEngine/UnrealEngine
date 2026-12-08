@@ -33,8 +33,9 @@
 #include "Substrate/Substrate.h"
 #include "PixelShaderUtils.h"
 #include "Engine/Engine.h"
+#include "ShowFlags/LightingShowFlags.h"
 
-UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FDistanceFieldShadowsShowFlags, RayTracedDistanceFieldShadows, SFG_LightingFeatures, DISTANCE_FIELD_SHADOWS_SHOW_FLAGS)
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FDistanceFieldShadowsShowFlags, RayTracedDistanceFieldShadows, SFG_LightingFeatures)
 
 int32 GDistanceFieldShadowing = 1;
 FAutoConsoleVariableRef CVarDistanceFieldShadowing(
@@ -767,7 +768,7 @@ bool SupportsHeightFieldShadows(ERHIFeatureLevel::Type FeatureLevel, EShaderPlat
 
 bool ShouldPrepareForDistanceFieldShadows(const FSceneRenderUpdateInputs& SceneUpdateInputs)
 {
-	if (!SceneUpdateInputs.HasAnyShowFlags([] (const FEngineShowFlags& EngineShowFlags) { return EngineShowFlags.DynamicShadows && EngineShowFlags.As<FDistanceFieldShadowsShowFlags>().Enabled; }) ||
+	if (!SceneUpdateInputs.HasAnyShowFlags([] (const FEngineShowFlags& EngineShowFlags) { return EngineShowFlags.As<FLightingShowFlags>().DynamicShadows && EngineShowFlags.As<FDistanceFieldShadowsShowFlags>().Enabled; }) ||
 		!SupportsDistanceFieldShadows(SceneUpdateInputs.FeatureLevel, SceneUpdateInputs.ShaderPlatform))
 	{
 		return false;
@@ -778,7 +779,7 @@ bool ShouldPrepareForDistanceFieldShadows(const FSceneRenderUpdateInputs& SceneU
 
 bool ShouldPrepareHeightFieldScene(const FSceneRenderUpdateInputs& SceneUpdateInputs)
 {
-	return SceneUpdateInputs.HasAnyShowFlags([](const FEngineShowFlags& ShowFlags) { return ShowFlags.DynamicShadows && !ShowFlags.PathTracing; })
+	return SceneUpdateInputs.HasAnyShowFlags([](const FEngineShowFlags& ShowFlags) { return ShowFlags.As<FLightingShowFlags>().DynamicShadows && !ShowFlags.As<FLightingShowFlags>().PathTracing; })
 		&& SupportsHeightFieldShadows(SceneUpdateInputs.FeatureLevel, SceneUpdateInputs.ShaderPlatform);
 }
 

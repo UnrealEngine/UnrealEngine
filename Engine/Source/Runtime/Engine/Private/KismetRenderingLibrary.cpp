@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Kismet/KismetRenderingLibrary.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "Camera/CameraTypes.h"
 #include "HAL/FileManager.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -962,7 +963,7 @@ ENGINE_API void UKismetRenderingLibrary::EnablePathTracing(bool bEnablePathTrace
 		FEngineShowFlags* EngineShowFlags = GEngine->GameViewport->GetEngineShowFlags();
 		if (EngineShowFlags != nullptr)
 		{
-			EngineShowFlags->SetPathTracing(bEnablePathTracer);
+			EngineShowFlags->AsMutable<FLightingShowFlags>().SetPathTracing(bEnablePathTracer);
 		}
 	}
 }

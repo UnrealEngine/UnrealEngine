@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RayTracing/RayTracingSceneExtension.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 #if RHI_RAYTRACING
 
@@ -576,7 +577,7 @@ void FRayTracingSceneExtension::SetupPipelineStatesAndSBT(
 	}
 
 	const EShaderPlatform ShaderPlatform = SceneRenderer.ShaderPlatform;
-	const bool bIsPathTracing = SceneRenderer.ViewFamily.EngineShowFlags.PathTracing;
+	const bool bIsPathTracing = SceneRenderer.ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing;
 	const bool bHasShaderBindingLayout = RayTracing::GetShaderBindingLayout(ShaderPlatform) != nullptr;
 
 	uint32 MaxLocalBindingDataSize = 0;
@@ -779,7 +780,7 @@ void FRayTracingSceneExtension::SetupRenderingData(
 
 	TArray<FViewInfo>& Views = SceneRenderer.Views;
 	const FViewFamilyInfo& ViewFamily = SceneRenderer.ViewFamily;
-	const bool bIsPathTracing = ViewFamily.EngineShowFlags.PathTracing;
+	const bool bIsPathTracing = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing;
 
 	bool bAnyInlineHardwareRayTracingPassEnabled = false;
 

@@ -26,6 +26,7 @@
 #include "RHI.h"
 #include "SceneInterface.h"
 #include "TextureResource.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 namespace UE::DisplayClusterLightCardEditor::Script::Private
 {
@@ -272,7 +273,7 @@ void UDisplayClusterLightCardEditorSubsystem::RenderStageProjection(ADisplayClus
 
 	// A one-shot render that is read back: wait for shaders a first draw would leave out, and keep the editor selection out of the image
 	RenderSettings.bCompileMissingShaders = true;
-	RenderSettings.EngineShowFlags.SetSelectionOutline(false);
+	RenderSettings.EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(false);
 
 	TArray<UPrimitiveComponent*> ShownMeshComponents;
 	ON_SCOPE_EXIT

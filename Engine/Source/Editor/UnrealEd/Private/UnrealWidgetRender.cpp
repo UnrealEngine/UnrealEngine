@@ -17,6 +17,7 @@
 #include "TransformGizmoEditorSettings.h"
 #include "Misc/AxisDisplayInfo.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 /*
  *  Simple struct used to create and group data related to the current window's / viewport's space,
@@ -183,7 +184,7 @@ void FWidget::Render( const FSceneView* View,FPrimitiveDrawInterface* PDI, FEdit
 	//reset HUD text
 	HUDString.Empty();
 
-	const bool bShowFlagsSupportsWidgetDrawing = View->Family->EngineShowFlags.ModeWidgets;
+	const bool bShowFlagsSupportsWidgetDrawing = View->Family->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets;
 	const bool bEditorModeToolsSupportsWidgetDrawing = EditorModeTools ? EditorModeTools->GetShowWidget() : true;
 
 	// Use legacy widget for TranslateRotateZ or 2D modes or when UseLegacyWidget cvar is true
@@ -1279,7 +1280,7 @@ void FWidget::DrawPartialRotationArc(const FSceneView* View, FPrimitiveDrawInter
 	}
 	PDI->SetHitProxy( nullptr );
 
-	const bool bIsHitProxyView = View->Family->EngineShowFlags.HitProxies;
+	const bool bIsHitProxyView = View->Family->EngineShowFlags.As<FEditorShowFlags>().HitProxies;
 	if (bIsPerspective && !bIsHitProxyView && !PDI->IsHitTesting())
 	{
 		FThickArcParams InnerArcParams(PDI, InLocation, GridMaterial, 0.0f, InnerRadius);

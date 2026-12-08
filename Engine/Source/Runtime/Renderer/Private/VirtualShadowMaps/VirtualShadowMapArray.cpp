@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VirtualShadowMapArray.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "InstanceCulling/InstanceLODOverrides.h"
 #include "CoreMinimal.h"
 #include "CanvasTypes.h"
@@ -995,7 +996,7 @@ void FVirtualShadowMapArray::Initialize(
 
 	// Always retain the VSM cache data if the feature is enabled.
 	// Special case the path tracer, as we wish to minimize memory usage when it is in use
-	const bool bShouldRetainCacheInfo = bUseVirtualShadowMaps && EngineShowFlags.PathTracing == false;
+	const bool bShouldRetainCacheInfo = bUseVirtualShadowMaps && EngineShowFlags.As<FLightingShowFlags>().PathTracing == false;
 
 	bCullBackfacingPixels = CVarCullBackfacingPixels.GetValueOnRenderThread() != 0;
 	bUseHzbOcclusion = CVarShadowsVirtualUseHZB.GetValueOnRenderThread() != 0;
@@ -4255,7 +4256,7 @@ void FVirtualShadowMapArray::LogStats(FRDGBuilder& GraphBuilder, const FViewInfo
 
 	// After the pass above, so the accumulated stats include the stats it packs. Renders without persistent data, e.g. thumbnails, don't
 	// accumulate, like ExtractFrameData.
-	if (View.Family->EngineShowFlags.VirtualShadowMapPersistentData)
+	if (View.Family->EngineShowFlags.As<FLightingShowFlags>().VirtualShadowMapPersistentData)
 	{
 		CacheManager->ExtractStats(GraphBuilder, *this);
 	}

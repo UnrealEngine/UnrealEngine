@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneCaptureDetails.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Components/SceneCaptureComponent.h"
@@ -139,49 +142,49 @@ void FSceneCaptureDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout 
 	// Show flags that should be exposed for Scene Captures
 	TArray<FEngineShowFlags::EShowFlag> ShowFlagsToAllowForCaptures;
 
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_Atmosphere);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_DeferredAtmospherePass);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_Cloud);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_BSP);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_Decals);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_Fog);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_Landscape);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_Particles);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_SkeletalMeshes);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_StaticMeshes);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_Translucency);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_Lighting);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_DeferredLighting);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_NaniteMeshes);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_InstancedStaticMeshes);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_InstancedFoliage);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_InstancedGrass);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_Paper2DSprites);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_TextRender);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_AmbientOcclusion);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_DynamicShadows);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_SkyLighting);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_VolumetricFog);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_AmbientCubemap);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_DistanceFieldAO);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_LightFunctions);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_LightShafts);
+	ShowFlagsToAllowForCaptures.Add(FCoreShowFlags::IndexOf(FCoreShowFlags::EIndex::Atmosphere));
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::DeferredAtmospherePass));
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::Cloud));
+	ShowFlagsToAllowForCaptures.Add(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::BSP));
+	ShowFlagsToAllowForCaptures.Add(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::Decals));
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::Fog));
+	ShowFlagsToAllowForCaptures.Add(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::Landscape));
+	ShowFlagsToAllowForCaptures.Add(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::Particles));
+	ShowFlagsToAllowForCaptures.Add(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::SkeletalMeshes));
+	ShowFlagsToAllowForCaptures.Add(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::StaticMeshes));
+	ShowFlagsToAllowForCaptures.Add(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::Translucency));
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::Lighting));
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::DeferredLighting));
+	ShowFlagsToAllowForCaptures.Add(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::NaniteMeshes));
+	ShowFlagsToAllowForCaptures.Add(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::InstancedStaticMeshes));
+	ShowFlagsToAllowForCaptures.Add(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::InstancedFoliage));
+	ShowFlagsToAllowForCaptures.Add(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::InstancedGrass));
+	ShowFlagsToAllowForCaptures.Add(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::Paper2DSprites));
+	ShowFlagsToAllowForCaptures.Add(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::TextRender));
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::AmbientOcclusion));
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::DynamicShadows));
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::SkyLighting));
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::VolumetricFog));
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::AmbientCubemap));
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::DistanceFieldAO));
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::LightFunctions));
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::LightShafts));
 	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::PostProcessing));
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_ReflectionEnvironment);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_ScreenSpaceReflections);
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_TexturedLightProfiles);
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::ReflectionEnvironment));
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::ScreenSpaceReflections));
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::TexturedLightProfiles));
 	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::AntiAliasing));
 	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::TemporalAA));
 	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::MotionBlur));
 	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::Bloom));
 	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::LocalExposure));
 	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::EyeAdaptation));
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_Game);
+	ShowFlagsToAllowForCaptures.Add(FEditorShowFlags::IndexOf(FEditorShowFlags::EIndex::Game));
 	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::ToneCurve)); 
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_PathTracing);
+	ShowFlagsToAllowForCaptures.Add(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::PathTracing));
 	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::Tonemapper));
 	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::PostProcessMaterial));
-	ShowFlagsToAllowForCaptures.Add(FEngineShowFlags::EShowFlag::SF_AllowPrimitiveAlphaHoldout);
+	ShowFlagsToAllowForCaptures.Add(FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::AllowPrimitiveAlphaHoldout));
 	ShowFlagsToAllowForCaptures.Add(FPostProcessShowFlags::IndexOf(FPostProcessShowFlags::EIndex::LensDistortion));
 
 	// Create array of flag name strings for each group

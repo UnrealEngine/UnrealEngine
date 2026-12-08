@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SDataprepEditorViewport.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "AdvancedPreviewScene.h"
 #include "Concepts/PointerConvertibleTo.h"
@@ -1342,7 +1343,7 @@ FDataprepEditorViewportClient::FDataprepEditorViewportClient(const TSharedRef<SE
 	, AdvancedPreviewScene( nullptr )
 	, DataprepEditorViewport( nullptr )
 {
-	EngineShowFlags.SetSelectionOutline( true );
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline( true );
 
 	if (EditorViewportWidget.IsValid())
 	{

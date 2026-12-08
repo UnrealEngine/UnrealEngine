@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RenderResourceCaptureSubsystem.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "SceneCaptureErrors.h"
 
 // Windows headers can leak this macro from another source file in a unity build.
@@ -1007,7 +1008,7 @@ namespace UE::RenderResourceCapture::Private
 			UWorld* World = Entry.World.Get();
 			// Hit-proxy renders draw object ids, not the image.
 			if (!World || Entry.State->Abandoned.load() || !Family.Scene || Family.Scene->GetWorld() != World
-				|| Family.RenderContext != Entry.State->Request.Context || Family.EngineShowFlags.HitProxies)
+				|| Family.RenderContext != Entry.State->Request.Context || Family.EngineShowFlags.As<FEditorShowFlags>().HitProxies)
 			{
 				return false;
 			}

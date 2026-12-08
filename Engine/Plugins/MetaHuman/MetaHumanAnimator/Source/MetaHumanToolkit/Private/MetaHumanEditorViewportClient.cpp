@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc.All Rights Reserved.
 
 #include "MetaHumanEditorViewportClient.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "MetaHumanViewportSettings.h"
@@ -34,7 +35,7 @@ FMetaHumanEditorViewportClient::FMetaHumanEditorViewportClient(FPreviewScene* In
 	AddRealtimeOverride(true, LOCTEXT("RealtimeOverrideMessage_MetaHumanViewport", "MetaHuman"));
 	SetRealtime(true);
 
-	EngineShowFlags.SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
 
 	ViewportSettings = InViewportSettings != nullptr ? InViewportSettings : NewObject<UMetaHumanViewportSettings>();

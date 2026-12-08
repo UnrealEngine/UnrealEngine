@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PCGMeshPartitionInteropEditorModule.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "PCGMeshPartitionInteropEditorSettings.h"
 #include "Data/PCGMeshTerrainSectionData.h"
@@ -169,8 +170,8 @@ void FPCGMegaMeshInteropEditorModule::RegisterTerrainClass()
 	FPCGChangeTrackingRegistry& TrackingRegistry = FPCGModule::GetMutableChangeTrackingRegistry();
 
 	// Mesh terrain is hidden by the Landscape show flag.
-	TrackingRegistry.RegisterTerrainClass(UE::MeshPartition::AMeshPartition::StaticClass(), FEngineShowFlags::SF_Landscape);
-	TrackingRegistry.RegisterTerrainClass(UE::MeshPartition::ACompiledSection::StaticClass(), FEngineShowFlags::SF_Landscape);
+	TrackingRegistry.RegisterTerrainClass(UE::MeshPartition::AMeshPartition::StaticClass(), FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::Landscape));
+	TrackingRegistry.RegisterTerrainClass(UE::MeshPartition::ACompiledSection::StaticClass(), FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::Landscape));
 }
 
 void FPCGMegaMeshInteropEditorModule::UnregisterTerrainClass()

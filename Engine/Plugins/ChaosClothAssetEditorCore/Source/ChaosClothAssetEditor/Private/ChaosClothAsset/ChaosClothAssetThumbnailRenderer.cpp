@@ -5,6 +5,7 @@
 
 #include "ChaosClothAsset/ChaosClothAssetThumbnailRenderer.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothAssetBase.h"
@@ -155,7 +156,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
 	ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
-	ViewFamily.EngineShowFlags.LOD = 0;
+	ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().LOD = 0;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.8, "This class will be moved to the internal section of the ChaosClothAsset module.") 
 	RenderViewFamily(Canvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, X, Y, Width, Height));

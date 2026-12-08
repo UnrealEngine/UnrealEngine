@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMaterialEditorViewport.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SViewport.h"
@@ -115,7 +117,7 @@ FMaterialEditorViewportClient::FMaterialEditorViewportClient(TWeakPtr<IMaterialE
 	SetViewMode(VMI_Lit);
 	
 	EngineShowFlags.DisableAdvancedFeatures();
-	EngineShowFlags.SetSnap(0);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(0);
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(true);
 
 	OverrideNearClipPlane(1.0f);
@@ -1143,8 +1145,8 @@ TSharedRef<FEditorViewportClient> SMaterialEditor3DPreviewViewport::MakeEditorVi
 	EditorViewportClient->SetViewLocationForOrbiting( FVector::ZeroVector );
 	EditorViewportClient->bSetListenerPosition = false;
 	EditorViewportClient->EngineShowFlags.EnableAdvancedFeatures();
-	EditorViewportClient->EngineShowFlags.SetLighting(true);
-	EditorViewportClient->EngineShowFlags.SetIndirectLightingCache(true);
+	EditorViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(true);
+	EditorViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetIndirectLightingCache(true);
 	EditorViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 	EditorViewportClient->Invalidate();
 	EditorViewportClient->VisibilityDelegate.BindSP( this, &SMaterialEditor3DPreviewViewport::IsVisible );

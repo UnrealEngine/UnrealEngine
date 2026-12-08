@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Selection/DynamicMeshSelectionSceneViewExtension.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "Components/PrimitiveComponent.h"
 #include "FXRenderingUtils.h"
@@ -133,7 +134,7 @@ void FDynamicMeshSelectionSceneViewExtension::SetupView(FSceneViewFamily& InView
 {
 	// Views are rebuilt every frame, so the component reappears as soon as this stops adding it
 	if (DisplayState.bVisible == false || DisplayState.ModeRenderData.IsValid() == false
-		|| InViewFamily.EngineShowFlags.Wireframe == false)
+		|| InViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe == false)
 	{
 		return;
 	}
@@ -292,7 +293,7 @@ void FDynamicMeshSelectionSceneViewExtension::Render_RenderThread(
 	OverlayInputs.SceneDepth = InSceneDepth;
 	// Per view rather than pushed from the game thread, so each viewport follows its own view mode.
 	// Picking is unaffected: it reads the visibility buffer cached above.
-	OverlayInputs.bXRay = InView.Family != nullptr && InView.Family->EngineShowFlags.Wireframe;
+	OverlayInputs.bXRay = InView.Family != nullptr && InView.Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 
 	const FDynamicMeshSelectableBitMaskGPUPtr MarqueePreviewSelectableInRegionMask =
 		GetMaskForModeOrNull(DisplayState_RenderThread.MarqueePreviewSelectableInRegionMask);

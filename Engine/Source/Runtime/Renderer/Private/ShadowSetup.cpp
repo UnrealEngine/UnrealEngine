@@ -119,6 +119,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 #include "SceneViewState.h"
 #include "Skinning/SkinningSceneExtension.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 using namespace UE::Geometry;
 using namespace ShadowRendering;
@@ -2709,7 +2710,7 @@ bool FProjectedShadowInfo::ShouldDrawStaticMeshes(const FShadowRenderingStaticMe
 	bool bDrawingStaticMeshes = false;
 	const FMeshDrawCommandPrimitiveIdInfo PrimitiveIdInfo = InPrimitiveSceneInfo->GetMDCIdInfo();
 	const SceneData::FPrimitiveId ScenePrimitiveId = InPrimitiveSceneInfo->GetSceneDataId();
-	const int32 ForcedLOD = (InCurrentView.Family->EngineShowFlags.LOD) ? (GetCVarForceLODShadow() != -1 ? GetCVarForceLODShadow() : GetCVarForceLOD()) : -1;
+	const int32 ForcedLOD = (InCurrentView.Family->EngineShowFlags.As<FPrimitiveShowFlags>().LOD) ? (GetCVarForceLODShadow() != -1 ? GetCVarForceLODShadow() : GetCVarForceLOD()) : -1;
 	FLODMask ShadowLODToRender = CalcAndUpdateLODToRender(StaticMeshContext, InCurrentView, InPrimitiveSceneInfo->Proxy->GetBounds(), InPrimitiveSceneInfo, ForcedLOD);
 	const EShadowDepthType ShadowDepthType = GetShadowDepthType();
 
@@ -2783,7 +2784,7 @@ bool FProjectedShadowInfo::ShouldDrawStaticMeshes_AnyThread(
 	const EShadowDepthType ShadowDepthType = GetShadowDepthType();
 
 	{
-		const int32 ForcedLOD = CurrentView.Family->EngineShowFlags.LOD ? (GetCVarForceLODShadow_AnyThread() != -1 ? GetCVarForceLODShadow_AnyThread() : GetCVarForceLOD_AnyThread()) : -1;
+		const int32 ForcedLOD = CurrentView.Family->EngineShowFlags.As<FPrimitiveShowFlags>().LOD ? (GetCVarForceLODShadow_AnyThread() != -1 ? GetCVarForceLODShadow_AnyThread() : GetCVarForceLOD_AnyThread()) : -1;
 
 		const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfoCompact.ScenePrimitiveId;
 

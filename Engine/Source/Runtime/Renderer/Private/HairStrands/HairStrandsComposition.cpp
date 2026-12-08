@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HairStrandsComposition.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "Shader.h"
 #include "GlobalShader.h"
 #include "ShaderParameters.h"
@@ -380,7 +382,7 @@ static void AddHairVisibilityComposeSamplePass(
 			Parameters->SLWDepthTexture = SLWDepthTexture;
 		}
 
-		const bool bDebugComposition = View.Family->EngineShowFlags.LODColoration;
+		const bool bDebugComposition = View.Family->EngineShowFlags.As<FViewModeShowFlags>().LODColoration;
 		FHairVisibilityComposeSamplePS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FHairVisibilityComposeSamplePS::FDebug>(bDebugComposition);
 		PermutationVector.Set<FHairVisibilityComposeSamplePS::FReadSLWDepth>(bReadSLWDepth);
@@ -749,7 +751,7 @@ static void InternalRenderHairComposition(
 				SceneDepthTexture);
 		}
 
-		const bool bHasHoldout = HasHairFlags(View.HairStrandsViewData.Flags, HAIR_FLAGS_HOLDOUT) && View.Family->EngineShowFlags.AllowPrimitiveAlphaHoldout;
+		const bool bHasHoldout = HasHairFlags(View.HairStrandsViewData.Flags, HAIR_FLAGS_HOLDOUT) && View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().AllowPrimitiveAlphaHoldout;
 		const bool bTemporalLayeringEnabled = false; // HAIR_TODO: remove
 
 		AddHairVisibilityComposeSamplePass(
@@ -851,7 +853,7 @@ void RenderHairCompositionForSLW(
 		if (View.Family && HairStrands::HasViewHairStrandsData(View))
 		{
 			const FHairStrandsVisibilityData& VisibilityData = View.HairStrandsViewData.VisibilityData;
-			const bool bHasHoldout = HasHairFlags(View.HairStrandsViewData.Flags, HAIR_FLAGS_HOLDOUT) && View.Family->EngineShowFlags.AllowPrimitiveAlphaHoldout;
+			const bool bHasHoldout = HasHairFlags(View.HairStrandsViewData.Flags, HAIR_FLAGS_HOLDOUT) && View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().AllowPrimitiveAlphaHoldout;
 			if (!VisibilityData.CoverageTexture || bHasHoldout)
 			{
 				continue; // Automatically skip for any view not rendering hair

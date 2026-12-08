@@ -27,6 +27,7 @@
 #include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 namespace
 {
@@ -684,15 +685,15 @@ bool FOrbitCaptureState::SetupDepthCapture(UWorld* InWorld)
 	DepthComp->bAlwaysPersistRenderingState = true;
 
 	FEngineShowFlags& SF = DepthComp->ShowFlags;
-	SF.SetAtmosphere(false);
-	SF.SetSkyLighting(false);
-	SF.SetFog(false);
-	SF.SetVolumetricFog(false);
+	SF.AsMutable<FCoreShowFlags>().SetAtmosphere(false);
+	SF.AsMutable<FLightingShowFlags>().SetSkyLighting(false);
+	SF.AsMutable<FLightingShowFlags>().SetFog(false);
+	SF.AsMutable<FLightingShowFlags>().SetVolumetricFog(false);
 	SF.AsMutable<FPostProcessShowFlags>().SetBloom(false);
 	SF.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
-	SF.SetAmbientOcclusion(false);
+	SF.AsMutable<FLightingShowFlags>().SetAmbientOcclusion(false);
 	SF.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
-	SF.SetPathTracing(false);
+	SF.AsMutable<FLightingShowFlags>().SetPathTracing(false);
 
 	return true;
 }
@@ -731,15 +732,15 @@ bool FOrbitCaptureState::SetupNormalCapture(UWorld* InWorld)
 	NormalComp->bAlwaysPersistRenderingState = true;
 
 	FEngineShowFlags& SF = NormalComp->ShowFlags;
-	SF.SetAtmosphere(false);
-	SF.SetSkyLighting(false);
-	SF.SetFog(false);
-	SF.SetVolumetricFog(false);
+	SF.AsMutable<FCoreShowFlags>().SetAtmosphere(false);
+	SF.AsMutable<FLightingShowFlags>().SetSkyLighting(false);
+	SF.AsMutable<FLightingShowFlags>().SetFog(false);
+	SF.AsMutable<FLightingShowFlags>().SetVolumetricFog(false);
 	SF.AsMutable<FPostProcessShowFlags>().SetBloom(false);
 	SF.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
-	SF.SetAmbientOcclusion(false);
+	SF.AsMutable<FLightingShowFlags>().SetAmbientOcclusion(false);
 	SF.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
-	SF.SetPathTracing(false);
+	SF.AsMutable<FLightingShowFlags>().SetPathTracing(false);
 
 	return true;
 }
@@ -780,20 +781,20 @@ bool FOrbitCaptureState::SetupRenderCapture(UWorld* InWorld)
 void FOrbitCaptureState::ConfigureMaskShowFlags(USceneCaptureComponent2D* Comp)
 {
 	FEngineShowFlags& SF = Comp->ShowFlags;
-	SF.SetAtmosphere(false);
-	SF.SetSkyLighting(false);
-	SF.SetFog(false);
-	SF.SetVolumetricFog(false);
+	SF.AsMutable<FCoreShowFlags>().SetAtmosphere(false);
+	SF.AsMutable<FLightingShowFlags>().SetSkyLighting(false);
+	SF.AsMutable<FLightingShowFlags>().SetFog(false);
+	SF.AsMutable<FLightingShowFlags>().SetVolumetricFog(false);
 	SF.AsMutable<FPostProcessShowFlags>().SetBloom(false);
 	SF.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
-	SF.SetAmbientOcclusion(false);
-	SF.SetScreenSpaceReflections(false);
+	SF.AsMutable<FLightingShowFlags>().SetAmbientOcclusion(false);
+	SF.AsMutable<FLightingShowFlags>().SetScreenSpaceReflections(false);
 	SF.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
-	SF.SetLighting(false);
-	SF.SetDirectLighting(false);
+	SF.AsMutable<FLightingShowFlags>().SetLighting(false);
+	SF.AsMutable<FLightingShowFlags>().SetDirectLighting(false);
 	SF.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 	SF.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(true);
-	SF.SetPathTracing(false);
+	SF.AsMutable<FLightingShowFlags>().SetPathTracing(false);
 }
 
 // ---------------------------------------------------------------------------

@@ -27,12 +27,15 @@
 #include "SpriteIndexBuffer.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PrecomputedVolumetricLightmap.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #define VISUALIZE_VOLUMETRIC_LIGHTMAP_SHOW_FLAGS(Flag, FixedFlag) \
 	/** Visualize volumetric lightmap used for GI on dynamic objects */ \
 	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeVolumetricLightmapSF", "Volumetric Lightmap"), .DefaultOn = EShowFlagInitModes::None)
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FVisualizeVolumetricLightmapShowFlags, VisualizeVolumetricLightmap, SFG_Visualize, VISUALIZE_VOLUMETRIC_LIGHTMAP_SHOW_FLAGS)
+#undef VISUALIZE_VOLUMETRIC_LIGHTMAP_SHOW_FLAGS
 
 float GVolumetricLightmapVisualizationRadiusScale = .01f;
 FAutoConsoleVariableRef CVarVolumetricLightmapVisualizationRadiusScale(
@@ -108,7 +111,7 @@ void FVolumetricLightmapSceneExtension::RenderVisualization(
 	const FSceneViewFamily& ViewFamily,
 	const FSceneTextures& SceneTextures) const
 {
-	if (!ViewFamily.EngineShowFlags.As<FVisualizeVolumetricLightmapShowFlags>().Enabled || !ViewFamily.EngineShowFlags.VolumetricLightmap)
+	if (!ViewFamily.EngineShowFlags.As<FVisualizeVolumetricLightmapShowFlags>().Enabled || !ViewFamily.EngineShowFlags.As<FLightingShowFlags>().VolumetricLightmap)
 	{
 		return;
 	}
@@ -146,7 +149,7 @@ void FVolumetricLightmapSceneExtension::RenderVisualization(
 
 		{
 			FVector3f DiffuseColorValue(.18f, .18f, .18f);
-			if (!ViewFamily.EngineShowFlags.Materials)
+			if (!ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Materials)
 			{
 				DiffuseColorValue = FVector3f(GEngine->LightingOnlyBrightness);
 			}

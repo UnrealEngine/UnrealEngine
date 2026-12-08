@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SWidgetPreviewViewport.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "WidgetPreviewToolkit.h"
@@ -30,9 +32,9 @@ namespace UE::UMGWidgetPreview::Private
 		ViewportClient->SetViewLocationForOrbiting(FVector::ZeroVector, 500);
 		ViewportClient->bSetListenerPosition = false;
 		ViewportClient->EngineShowFlags.EnableAdvancedFeatures();
-		ViewportClient->EngineShowFlags.SetGrid(true);
-		ViewportClient->EngineShowFlags.SetLighting(true);
-		ViewportClient->EngineShowFlags.SetIndirectLightingCache(true);
+		ViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetGrid(true);
+		ViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(true);
+		ViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetIndirectLightingCache(true);
 		ViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 
 		// @todo: temp settings, get from elsewhere?

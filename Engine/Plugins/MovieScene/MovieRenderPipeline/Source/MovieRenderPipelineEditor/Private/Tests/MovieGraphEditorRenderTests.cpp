@@ -67,6 +67,7 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/SWindow.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -140,7 +141,7 @@ bool FMovieGraphEditorWorldDefaultsTest::RunTest(const FString& Parameters)
 	Look->ViewportSnapshot.bIsValid = true;
 	Look->ViewportSnapshot.ViewMode = VMI_Unlit;
 	FEngineShowFlags Flags(EShowFlagInitMode::ESFIM_Editor);
-	Flags.SetFog(false);
+	Flags.AsMutable<FLightingShowFlags>().SetFog(false);
 	Look->ViewportSnapshot.ShowFlags = Flags.ToString();
 	UMovieGraphEvaluatedConfig* Config = UE::MovieGraph::Private::Tests::EvaluateViewportTestGraph(Graph);
 	if (!TestNotNull(TEXT("Snapshot graph evaluates"), Config))
@@ -155,7 +156,7 @@ bool FMovieGraphEditorWorldDefaultsTest::RunTest(const FString& Parameters)
 		FEngineShowFlags CapturedFlags(EShowFlagInitMode::ESFIM_Game);
 		TestTrue(TEXT("Snapshot is available without an active viewport"), EvaluatedLook->GetViewportInfo(CapturedFlags, ViewMode));
 		TestEqual(TEXT("Captured view mode"), ViewMode, VMI_Unlit);
-		TestFalse(TEXT("Captured show flags"), CapturedFlags.Fog);
+		TestFalse(TEXT("Captured show flags"), CapturedFlags.As<FLightingShowFlags>().Fog);
 	}
 
 	return true;

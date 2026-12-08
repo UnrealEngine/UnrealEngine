@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor/ObjectPositioning.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "ActorFactories/ActorFactory.h" // FindActorAlignmentRotation
 #include "CollisionQueryParams.h"
@@ -157,7 +158,7 @@ namespace ObjectPositioningLocals
 			// Only use this component if it is visible in the specified scene views
 			const FPrimitiveViewRelevance ViewRelevance = PrimitiveComponent->GetSceneProxy()->GetViewRelevance(&InSceneView);
 			// BSP is a bit special in that its bDrawRelevance is false even when drawn as wireframe because InSceneView.Family->EngineShowFlags.BSPTriangles is off
-			bIsRenderedOnScreen = ViewRelevance.bDrawRelevance || (InPrimitiveOwner.Object->IsA(UModelComponent::StaticClass()) && InSceneView.Family->EngineShowFlags.BSP);
+			bIsRenderedOnScreen = ViewRelevance.bDrawRelevance || (InPrimitiveOwner.Object->IsA(UModelComponent::StaticClass()) && InSceneView.Family->EngineShowFlags.As<FPrimitiveShowFlags>().BSP);
 			bIgnoreTranslucentPrimitive = ViewRelevance.HasTranslucency() && !GetDefault<UEditorPerProjectUserSettings>()->bAllowSelectTranslucent;
 		}
 

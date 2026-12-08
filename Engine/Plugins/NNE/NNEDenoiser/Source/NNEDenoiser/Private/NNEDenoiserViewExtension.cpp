@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NNEDenoiserViewExtension.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "NNE.h"
 #include "NNEDenoiserAsset.h"
 #include "NNEDenoiserAutoExposure.h"
@@ -352,7 +353,7 @@ FViewExtension::~FViewExtension()
 
 void FViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 {
-	TimeoutCounter = !!InViewFamily.EngineShowFlags.PathTracing ? NO_SHOW_PATH_TRACING_TIMEOUT : TimeoutCounter > 0 ? TimeoutCounter - 1 : 0;
+	TimeoutCounter = !!InViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing ? NO_SHOW_PATH_TRACING_TIMEOUT : TimeoutCounter > 0 ? TimeoutCounter - 1 : 0;
 
 	const bool bIsActiveBefore = bIsActive;
 	bIsActive = IsRayTracingEnabled() && CVarNNEDenoiser.GetValueOnGameThread() && TimeoutCounter > 0;

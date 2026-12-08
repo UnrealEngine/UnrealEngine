@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WaterMeshSceneProxy.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "MaterialShared.h"
 #include "WaterMeshComponent.h"
 #include "WaterZoneActor.h"
@@ -794,7 +796,7 @@ TArray<EWaterMeshRenderGroupType, TInlineAllocator<FWaterMeshSceneProxy::FWaterV
 		{
 			if (VisibilityMap & (1 << ViewIndex))
 			{
-				bSelectionRenderEnabled |= GIsEditor && Views[ViewIndex]->Family->EngineShowFlags.Selection;
+				bSelectionRenderEnabled |= GIsEditor && Views[ViewIndex]->Family->EngineShowFlags.As<FEditorShowFlags>().Selection;
 			}
 		}
 
@@ -825,7 +827,7 @@ uint32 FWaterMeshSceneProxy::GetWireframeVisibilityMapAndMaterial(const TArray<c
 		{
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 			{
-				if ((VisibilityMap & (1 << ViewIndex)) && Views[ViewIndex]->Family->EngineShowFlags.Wireframe)
+				if ((VisibilityMap & (1 << ViewIndex)) && Views[ViewIndex]->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe)
 				{
 					WireframeVisibilityMap |= (1 << ViewIndex);
 				}

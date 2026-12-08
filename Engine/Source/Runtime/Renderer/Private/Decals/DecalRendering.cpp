@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Decals/DecalRendering.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "CompositionLighting/PostProcessAmbientOcclusion.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -128,13 +132,13 @@ struct FDecalPassTextures
 bool AreDecalsEnabled(const FViewInfo& View)
 {
 	const FSceneViewFamily& ViewFamily = *View.Family;
-	return ViewFamily.EngineShowFlags.Decals && !ViewFamily.EngineShowFlags.VisualizeLightCulling && !ViewFamily.EngineShowFlags.HitProxies &&
+	return ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Decals && !ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling && !ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies &&
 		(!View.CustomRenderPass || View.CustomRenderPass->GetRenderMode() == FCustomRenderPassBase::ERenderMode::DepthAndBasePass);
 }
 
 bool IsDBufferEnabled(const FSceneViewFamily& ViewFamily, EShaderPlatform ShaderPlatform)
 {
-	return IsUsingDBuffers(ShaderPlatform) && !ViewFamily.EngineShowFlags.ShaderComplexity;
+	return IsUsingDBuffers(ShaderPlatform) && !ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity;
 }
 
 bool IsDecalStageEnabled(const FViewInfo& View, EDecalRenderStage DecalRenderStage)
@@ -535,7 +539,7 @@ void AddDecalPass(
 	FSceneViewFamily const& ViewFamily = *InView.Family;
 
 	// The debug view mode pass replaces the decal passes, its complexity modes draw the decals themselves.
-	if (!ViewFamily.EngineShowFlags.Decals || ViewFamily.UseDebugViewPS())
+	if (!ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Decals || ViewFamily.UseDebugViewPS())
 	{
 		return;
 	}

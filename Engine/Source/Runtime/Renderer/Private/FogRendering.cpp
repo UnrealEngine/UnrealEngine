@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FogRendering.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "VolumetricFog.h"
 #include "DeferredShadingRenderer.h"
@@ -110,7 +113,7 @@ static FTextureRHIRef IsSkyLightCaptureAffectsHeightFogTextureEnabled(const FVie
 
 	const FExponentialHeightFogSceneInfo* HFog = Scene->GetExtension<FHeightFogSceneExtension>().GetPrimary();
 	const bool bSkyLightAffectsHeightFog = HFog
-		&& View.Family->EngineShowFlags.SkyLighting
+		&& View.Family->EngineShowFlags.As<FLightingShowFlags>().SkyLighting
 		&& SupportsSkyLightCaptureAffectsHeightFogInScattering(View.GetShaderPlatform())
 		&& HFog->SkyLightCaptureAffectsHeightFogStrength > 0.0f;
 	if (!bSkyLightAffectsHeightFog)
@@ -1050,12 +1053,12 @@ bool ShouldRenderFog(const FSceneViewFamily& Family)
 {
 	const FEngineShowFlags EngineShowFlags = Family.EngineShowFlags;
 
-	return EngineShowFlags.Fog
-		&& EngineShowFlags.Materials 
+	return EngineShowFlags.As<FLightingShowFlags>().Fog
+		&& EngineShowFlags.As<FPrimitiveShowFlags>().Materials 
 		&& !Family.UseDebugViewPS()
 		&& CVarFog.GetValueOnRenderThread() == 1
-		&& !EngineShowFlags.StationaryLightOverlap 
-		&& !EngineShowFlags.LightMapDensity;
+		&& !EngineShowFlags.As<FViewModeShowFlags>().StationaryLightOverlap 
+		&& !EngineShowFlags.As<FViewModeShowFlags>().LightMapDensity;
 }
 
 float GetFogDefaultStartDistance()

@@ -51,6 +51,7 @@
 	Flag(HairVoxelTraces, NSLOCTEXT("UnrealEd", "MegaLightsHairVoxelTracesSF", "Hair Voxel Traces"))
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FMegaLightsShowFlags, MegaLights, SFG_MegaLights, MEGA_LIGHTS_SHOW_FLAGS)
+#undef MEGA_LIGHTS_SHOW_FLAGS
 
 static TAutoConsoleVariable<int32> CVarMegaLightsTraceCompactionThreadGroupSize(
 	TEXT("r.MegaLights.TraceCompaction.ThreadGroupSize"),

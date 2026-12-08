@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LocalFogVolumeRendering.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "GlobalShader.h"
 #include "PipelineStateCache.h"
 #include "RenderGraphUtils.h"
@@ -127,7 +129,7 @@ static uint32 GetLocalFogVolumeTileMaxInstanceCount(EShaderPlatform ShaderPlatfo
 
 int32 GetLocalFogVolumeTileDebugMode(const FEngineShowFlags& EngineShowFlags)
 {
-	return EngineShowFlags.VisualizeLocalFogVolumes ? 2 : FMath::Clamp(CVarLocalFogVolumeTileDebug.GetValueOnAnyThread(), 0, 2);
+	return EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLocalFogVolumes ? 2 : FMath::Clamp(CVarLocalFogVolumeTileDebug.GetValueOnAnyThread(), 0, 2);
 }
 
 bool ProjectSupportsLocalFogVolumes()
@@ -139,7 +141,7 @@ bool ProjectSupportsLocalFogVolumes()
 bool ShouldRenderLocalFogVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
 {
 	const FEngineShowFlags& EngineShowFlags = SceneViewFamily.EngineShowFlags;
-	if (Scene && Scene->GetExtension<FLocalFogVolumeSceneExtension>().HasAnyLocalFogVolume() && EngineShowFlags.Fog && !SceneViewFamily.UseDebugViewPS())
+	if (Scene && Scene->GetExtension<FLocalFogVolumeSceneExtension>().HasAnyLocalFogVolume() && EngineShowFlags.As<FLightingShowFlags>().Fog && !SceneViewFamily.UseDebugViewPS())
 	{
 		return ProjectSupportsLocalFogVolumes() && (CVarLocalFogVolume.GetValueOnRenderThread() > 0);
 	}

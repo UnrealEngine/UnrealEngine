@@ -43,6 +43,7 @@
 #include "UnrealEngine.h"
 #include "SceneViewState.h"
 #include "Materials/MaterialInterface.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 
 namespace Substrate
 {
@@ -1509,7 +1510,7 @@ static FSubstrateViewMode GetSubstrateVisualizeMode(const FViewInfo & View)
 		}
 
 		const FSubstrateVisualizationData& VisualizationData = GetSubstrateVisualizationData();
-		if (View.Family && View.Family->EngineShowFlags.VisualizeSubstrate)
+		if (View.Family && View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeSubstrate)
 		{
 			Out = VisualizationData.GetViewMode(View.CurrentSubstrateVisualizationMode);
 		}

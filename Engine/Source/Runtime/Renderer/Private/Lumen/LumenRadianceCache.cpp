@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenRadianceCache.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "LumenRadianceCacheInternal.h"
 #include "ScenePrivate.h"
 #include "LumenSceneExtension.h"
@@ -298,7 +299,7 @@ void MarkUsedProbesForVisualize(
 {
 	extern int32 GVisualizeLumenSceneTraceRadianceCache;
 
-	if (View.Family->EngineShowFlags.VisualizeLumen && GVisualizeLumenSceneTraceRadianceCache != 0)
+	if (View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLumen && GVisualizeLumenSceneTraceRadianceCache != 0)
 	{
 		FMarkRadianceProbesUsedByVisualizeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMarkRadianceProbesUsedByVisualizeCS::FParameters>();
 		PassParameters->View = View.ViewUniformBuffer;

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RendererUtils.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "RendererPrivateUtils.h"
 #include "Nanite/NaniteRayTracing.h"
 #include "RenderTargetPool.h"
@@ -41,7 +43,7 @@ bool ShouldSkipNaniteLPIs(EShaderPlatform ShaderPlatform)
 bool ShouldRenderNanite(EShaderPlatform ShaderPlatform, const FViewFamilyInfo& ViewFamily)
 {
 	const FEngineShowFlags& Flags = ViewFamily.EngineShowFlags;
-	return UseNanite(ShaderPlatform) && Flags.NaniteMeshes && !Flags.CollisionVisibility && !Flags.CollisionPawn && Nanite::GStreamingManager.HasResourceEntries();
+	return UseNanite(ShaderPlatform) && Flags.As<FPrimitiveShowFlags>().NaniteMeshes && !Flags.As<FViewModeShowFlags>().CollisionVisibility && !Flags.As<FViewModeShowFlags>().CollisionPawn && Nanite::GStreamingManager.HasResourceEntries();
 }
 
 class FRTWriteMaskDecodeCS : public FGlobalShader

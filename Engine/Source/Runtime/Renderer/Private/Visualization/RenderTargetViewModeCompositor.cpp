@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RenderTargetViewModeCompositor.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "AmbientLightingVolumeVisualization.h"
 #include "CanvasTypes.h"
 #include "ColorScopesVisualization.h"
@@ -346,7 +348,7 @@ namespace UE::Renderer::ViewModes
 
 	bool FRenderTargetViewModeCompositor::ShouldCompose(const FSceneViewFamily& ViewFamily)
 	{
-		return ViewFamily.EngineShowFlags.OnScreenDebug && !ViewFamily.EngineShowFlags.HitProxies && ViewFamily.bResolveScene;
+		return ViewFamily.EngineShowFlags.As<FDebugShowFlags>().OnScreenDebug && !ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies && ViewFamily.bResolveScene;
 	}
 
 	void FRenderTargetViewModeCompositor::DisableViewModesWithoutCompositor(FSceneViewFamily& ViewFamily)
@@ -363,7 +365,7 @@ namespace UE::Renderer::ViewModes
 		const bool bAnyEnabled = DisableOnScreenDebugVisualizations(ViewFamily.EngineShowFlags);
 
 		static bool bWarned = false;
-		if (bAnyEnabled && bIsMainViewFamily && !ViewFamily.EngineShowFlags.HitProxies && !bWarned)
+		if (bAnyEnabled && bIsMainViewFamily && !ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies && !bWarned)
 		{
 			bWarned = true;
 			UE_LOGF(LogRenderer, Warning, "A view family's show flags turn on a view mode or visualization that is only drawn on screen, with on-screen debug, "

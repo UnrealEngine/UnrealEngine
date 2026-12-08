@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Components/DrawFrustumComponent.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "PrimitiveViewRelevance.h"
 #include "PrimitiveSceneProxy.h"
 #include "Engine/CollisionProfile.h"
@@ -123,7 +124,7 @@ public:
 	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 	{
 		FPrimitiveViewRelevance Result;
-		Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.CameraFrustums && bFrustumEnabled;
+		Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.As<FEditorShowFlags>().CameraFrustums && bFrustumEnabled;
 		Result.bDynamicRelevance = true;
 		Result.bShadowRelevance = IsShadowCast(View);
 		Result.bEditorPrimitiveRelevance = UseEditorCompositing(View);

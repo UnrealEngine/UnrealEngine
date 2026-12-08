@@ -50,6 +50,8 @@
 #include "RenderGraphUtils.h"
 #include "SceneTexturesConfig.h"
 #include "ShaderCompilerCore.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 DECLARE_CYCLE_STAT(TEXT("GPUSpriteEmitterInstance Init GT"), STAT_GPUSpriteEmitterInstance_Init, STATGROUP_Particles);
 DECLARE_GPU_STAT_NAMED(ParticleSimulation, TEXT("Particle Simulation"));
@@ -2487,7 +2489,7 @@ public:
 				VertexFactory.SetUnsortedParticleIndicesSRV(Simulation->VertexBuffer.VertexBufferSRV);
 
 				const int32 ParticleCount = Simulation->VertexBuffer.ParticleCount;
-				const bool bIsWireframe = ViewFamily.EngineShowFlags.Wireframe;
+				const bool bIsWireframe = ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 
 				{
 					SCOPE_CYCLE_COUNTER(STAT_GPUSpriteRenderingTime);
@@ -2539,7 +2541,7 @@ public:
 				}
 
 				const bool bHaveLocalVectorField = Simulation && Simulation->LocalVectorField.Resource;
-				if (bHaveLocalVectorField && ViewFamily.EngineShowFlags.VectorFields)
+				if (bHaveLocalVectorField && ViewFamily.EngineShowFlags.As<FDebugShowFlags>().VectorFields)
 				{
 					// Create a vertex factory for visualization if needed.
 					Simulation->CreateVectorFieldVisualizationVertexFactory(RHICmdList, FeatureLevel);
@@ -2722,7 +2724,7 @@ FGPUSpriteParticleEmitterInstance(IParticleEmitterInstanceOwner& InComponent, FF
 	{
 		OutPositions.Reset();
 		OutVelocities.Reset();
-		FParticleSimulationResources* Resources = FXSystem != nullptr && WeakWorld.IsValid() ? FXSystem->GetParticleSimulationResources() : nullptr;
+		FParticleSimulationResources* Resources = FXSystem != nullptr && GetWorldFXSystem() == FXSystem ? FXSystem->GetParticleSimulationResources() : nullptr;
 		if (Resources == nullptr || Resources->ParticleSimulationTileCount == 0)
 		{
 			return false;
@@ -3527,28 +3529,27 @@ private:
 	/**
 	 * Releases resources allocated for GPU simulation.
 	 */
+	FFXSystem* GetWorldFXSystem() const
+	{
+		UWorld* World = WeakWorld.Get();
+		if (World && World->Scene)
+		{
+			if (FFXSystemInterface* FXSystemInterface = World->Scene->GetFXSystem())
+			{
+				return static_cast<FFXSystem*>(FXSystemInterface->GetInterface(FFXSystem::Name));
+			}
+		}
+		return nullptr;
+	}
+
 	void ReleaseSimulationResources()
 	{
-		auto GetWorldFXSystem =
-			[](TWeakObjectPtr<UWorld> InWeakWorld) -> FFXSystem*
-			{
-				UWorld* World = InWeakWorld.Get();
-				if (World && World->Scene)
-				{
-					if (FFXSystemInterface* FXSystemInterface = World->Scene->GetFXSystem())
-					{
-						return static_cast<FFXSystem*>(FXSystemInterface->GetInterface(FFXSystem::Name));
-					}
-				}
-				return nullptr;
-			};
-
 		if (FXSystem)
 		{
 			// There are edge cases where the UWorld that contains the FFXSystem could have been destroyed before us.
 			// We therefore see if our World is still valid and that the FFXSystem matches what we cached, if it does
 			// not we can not remove the simulation or free the tiles as they don't belong to us.
-			FFXSystem* WorldFXSystem = GetWorldFXSystem(WeakWorld);
+			FFXSystem* WorldFXSystem = GetWorldFXSystem();
 			if ( WorldFXSystem == FXSystem )
 			{
 				FXSystem->RemoveGPUSimulation(Simulation);

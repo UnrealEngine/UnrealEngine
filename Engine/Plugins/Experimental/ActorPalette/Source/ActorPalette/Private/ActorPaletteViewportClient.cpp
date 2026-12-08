@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ActorPaletteViewportClient.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "Framework/Application/SlateApplication.h"
 #include "EngineUtils.h"
 #include "Engine/LevelStreamingDynamic.h"
@@ -33,9 +34,9 @@ FActorPaletteViewportClient::FActorPaletteViewportClient(int32 InTabIndex)
 
 	PreviewScene = &OwnedPreviewScene;
 
-	EngineShowFlags.Selection = true;
-	EngineShowFlags.SelectionOutline = true;
-	EngineShowFlags.Grid = false;
+	EngineShowFlags.AsMutable<FEditorShowFlags>().Selection = true;
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SelectionOutline = true;
+	EngineShowFlags.AsMutable<FEditorShowFlags>().Grid = false;
 }
 
 bool FActorPaletteViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)

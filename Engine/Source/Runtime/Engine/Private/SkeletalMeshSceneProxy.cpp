@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkeletalMeshSceneProxy.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "Animation/MorphTarget.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "EngineModule.h"
@@ -49,6 +52,7 @@
 	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeStaticShadowSkeletalMeshesSF", "Static Shadow Skeletal Meshes"), .DefaultOn = EShowFlagInitModes::None)
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FVisualizeStaticShadowSkeletalMeshesShowFlags, VisualizeStaticShadowSkeletalMeshes, SFG_Developer, VISUALIZE_STATIC_SHADOW_SKELETAL_MESHES_SHOW_FLAGS)
+#undef VISUALIZE_STATIC_SHADOW_SKELETAL_MESHES_SHOW_FLAGS
 
 DECLARE_CYCLE_STAT(TEXT("GetShadowShapes"), STAT_GetShadowShapes, STATGROUP_Anim);
 
@@ -863,7 +867,7 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 			.ComponentSpaceTransforms	= ComponentSpaceTransforms,
 			.bInCollisionView			= bInCollisionView,
 			.bDrawSimpleCollision		= bDebugDrawSimpleCollision,
-			.bDrawCollisionWireframe	= EngineShowFlags.Collision && IsCollisionEnabled()
+			.bDrawCollisionWireframe	= EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled()
 		};
 		UE::MeshComponentDebugRender::DrawSkinnedMeshCollision(Params);
 	}
@@ -876,7 +880,7 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 			continue;
 		}
 
-		if (EngineShowFlags.MassProperties && DebugMassData.Num() > 0)
+		if (EngineShowFlags.As<FDebugShowFlags>().MassProperties && DebugMassData.Num() > 0)
 		{
 			FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
 			if (MeshObject->GetComponentSpaceTransforms())
@@ -893,7 +897,7 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 			}
 		}
 
-		if (EngineShowFlags.SkeletalMeshes)
+		if (EngineShowFlags.As<FPrimitiveShowFlags>().SkeletalMeshes)
 		{
 			RenderBounds(Collector.GetPDI(ViewIndex), EngineShowFlags, GetBounds(), IsSelected());
 		}
@@ -903,7 +907,7 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 			DebugDrawStaticShadowIndicators(ViewIndex, Collector, EngineShowFlags);
 		}
 
-		if (EngineShowFlags.Bones || bDrawDebugSkeleton)
+		if (EngineShowFlags.As<FDebugShowFlags>().Bones || bDrawDebugSkeleton)
 		{
 			DebugDrawSkeleton(ViewIndex, Collector, EngineShowFlags);
 		}
@@ -1186,7 +1190,7 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 	}
 #endif // #if WITH_EDITOR
 
-	const bool bIsWireframe = ViewFamily.EngineShowFlags.Wireframe;
+	const bool bIsWireframe = ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 	
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
@@ -1225,7 +1229,7 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 
 #if WITH_EDITORONLY_DATA
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
-			if ((bIsSelected || MeshPaintVisualize::ShouldVisualizeUnselected()) && ViewFamily.EngineShowFlags.VertexColors && AllowDebugViewmodes())
+			if ((bIsSelected || MeshPaintVisualize::ShouldVisualizeUnselected()) && ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors && AllowDebugViewmodes())
 			{
 				// Note: static mesh renderer does something more complicated involving per-section selection, but whole component selection seems ok for now.
 				if (FMaterialRenderProxy* VertexColorVisualizationMaterialInstance = MeshPaintVisualize::GetMaterialRenderProxy(bIsSelected, IsHovered()))
@@ -1276,7 +1280,7 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 				const bool bHasOverlayCullDistance = 
 					OverlayMaterialMaxDrawDistance > 0.f && 
 					OverlayMaterialMaxDrawDistance != FLT_MAX && 
-					!ViewFamily.EngineShowFlags.DistanceCulledPrimitives;
+					!ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().DistanceCulledPrimitives;
 				
 				bool bAddOverlay = true;
 				if (bHasOverlayCullDistance)
@@ -1672,12 +1676,12 @@ FPrimitiveViewRelevance FSkeletalMeshSceneProxy::GetViewRelevance(const FSceneVi
 	{
 #if !(UE_BUILD_SHIPPING) || WITH_EDITOR
 		return IsRichView(*View->Family)
-			|| EngineShowFlags.Bounds
-			|| EngineShowFlags.Bones
-			|| EngineShowFlags.Collision
-			|| EngineShowFlags.VisualizeGPUSkinCache
+			|| EngineShowFlags.As<FDebugShowFlags>().Bounds
+			|| EngineShowFlags.As<FDebugShowFlags>().Bones
+			|| EngineShowFlags.As<FDebugShowFlags>().Collision
+			|| EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGPUSkinCache
 			|| EngineShowFlags.As<FVisualizeStaticShadowSkeletalMeshesShowFlags>().Enabled
-			|| (IsSelected() && EngineShowFlags.VertexColors)
+			|| (IsSelected() && EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors)
 			|| bForceWireframe
 			|| bHasSelectedInstances
 #if WITH_EDITORONLY_DATA
@@ -1692,7 +1696,7 @@ FPrimitiveViewRelevance FSkeletalMeshSceneProxy::GetViewRelevance(const FSceneVi
 	};
 
 	FPrimitiveViewRelevance Result;
-	Result.bDrawRelevance = IsShown(View) && !!EngineShowFlags.SkeletalMeshes;
+	Result.bDrawRelevance = IsShown(View) && !!EngineShowFlags.As<FPrimitiveShowFlags>().SkeletalMeshes;
 	Result.bShadowRelevance = IsShadowCast(View);
 	Result.bStaticRelevance = (bRenderStatic || GSkeletalMeshUseCachedMDCs)
 		&& MeshObject->SupportsStaticRelevance()
@@ -1722,7 +1726,7 @@ FPrimitiveViewRelevance FSkeletalMeshSceneProxy::GetViewRelevance(const FSceneVi
 	}
 
 #if !UE_BUILD_SHIPPING
-	Result.bSeparateTranslucency |= EngineShowFlags.Constraints;
+	Result.bSeparateTranslucency |= EngineShowFlags.As<FDebugShowFlags>().Constraints;
 #endif
 
 #if WITH_EDITOR
@@ -1830,7 +1834,7 @@ void FSkeletalMeshSceneProxy::DebugDrawSkeleton(int32 ViewIndex, FMeshElementCol
 			End = Transform.GetLocation();
 		}
 
-		if(EngineShowFlags.Bones || bDrawDebugSkeleton)
+		if(EngineShowFlags.As<FDebugShowFlags>().Bones || bDrawDebugSkeleton)
 		{
 			if(CVarDebugDrawSimpleBones.GetValueOnRenderThread() != 0)
 			{

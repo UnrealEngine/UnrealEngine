@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "ShadowRendering.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "PrimitiveViewRelevance.h"
 #include "DepthRendering.h"
 #include "SceneRendering.h"
@@ -2484,7 +2485,7 @@ void FSceneRenderer::BeginAsyncDistanceFieldShadowProjections(FRDGBuilder& Graph
 
 	TConstArrayView<FProjectedShadowInfo*> ProjectedDistanceFieldShadows = GetProjectedDistanceFieldShadows(TaskData);
 
-	if (!!GDFShadowAsyncCompute && ViewFamily.EngineShowFlags.DynamicShadows && GetShadowQuality() > 0 && ProjectedDistanceFieldShadows.Num() > 0)
+	if (!!GDFShadowAsyncCompute && ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DynamicShadows && GetShadowQuality() > 0 && ProjectedDistanceFieldShadows.Num() > 0)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, DistanceFieldShadows, "DistanceFieldShadows");
 
@@ -2567,7 +2568,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredShadowProjections(
 
 void FMobileSceneRenderer::RenderModulatedShadowProjections(FRHICommandList& RHICmdList, int32 ViewIndex, const FViewInfo& View)
 {
-	if (!ViewFamily.EngineShowFlags.DynamicShadows || View.bIsPlanarReflection || FrameConfiguration->bRequiresShadowProjections)
+	if (!ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DynamicShadows || View.bIsPlanarReflection || FrameConfiguration->bRequiresShadowProjections)
 	{
 		return;
 	}

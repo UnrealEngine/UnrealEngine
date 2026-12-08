@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ZoneGraphRenderingComponent.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "ZoneGraphData.h"
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphQuery.h"
@@ -139,7 +140,7 @@ void FZoneGraphSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*
 
 FPrimitiveViewRelevance FZoneGraphSceneProxy::GetViewRelevance(const FSceneView* View) const
 {
-	const bool bVisible = !!View->Family->EngineShowFlags.Navigation;
+	const bool bVisible = !!View->Family->EngineShowFlags.As<FDebugShowFlags>().Navigation;
 	FPrimitiveViewRelevance Result;
 	Result.bDrawRelevance = bVisible && IsShown(View);
 	Result.bDynamicRelevance = true;
@@ -189,7 +190,7 @@ FZoneGraphSceneProxy::FZoneVisibility FZoneGraphSceneProxy::CalculateZoneVisibil
 
 bool FZoneGraphSceneProxy::ShouldRenderZoneGraph(const FSceneView& View)
 {
-	return !!View.Family->EngineShowFlags.Navigation;
+	return !!View.Family->EngineShowFlags.As<FDebugShowFlags>().Navigation;
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -370,7 +371,7 @@ bool UZoneGraphRenderingComponent::IsNavigationShowFlagSet(const UWorld* World)
 		else if (GameViewport && !GameViewport->IsSimulateInEditorViewport())
 		{
 			// Play-in-editor renders through the game viewport, and the proxy only draws in a view that has that viewport's flag.
-			bShowNavigation = GameViewport->EngineShowFlags.Navigation;
+			bShowNavigation = GameViewport->EngineShowFlags.As<FDebugShowFlags>().Navigation;
 		}
 		else
 		{
@@ -378,7 +379,7 @@ bool UZoneGraphRenderingComponent::IsNavigationShowFlagSet(const UWorld* World)
 			// so any editor viewport's flag counts.
 			for (FEditorViewportClient* CurrentViewport : GEditor->GetAllViewportClients())
 			{
-				if (CurrentViewport && CurrentViewport->EngineShowFlags.Navigation)
+				if (CurrentViewport && CurrentViewport->EngineShowFlags.As<FDebugShowFlags>().Navigation)
 				{
 					bShowNavigation = true;
 					break;
@@ -389,7 +390,7 @@ bool UZoneGraphRenderingComponent::IsNavigationShowFlagSet(const UWorld* World)
 	else
 #endif //WITH_EDITOR
 	{
-		bShowNavigation = WorldContext && WorldContext->GameViewport && WorldContext->GameViewport->EngineShowFlags.Navigation;
+		bShowNavigation = WorldContext && WorldContext->GameViewport && WorldContext->GameViewport->EngineShowFlags.As<FDebugShowFlags>().Navigation;
 	}
 
 	return bShowNavigation; 

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Renderers/MovieGraphShowFlags.h"
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "MovieRenderPipelineCoreObjectVersion.h"
 
@@ -91,25 +93,24 @@ namespace UE::MovieGraph::ShowFlags::Private
 		return NAME_None;
 	}
 
-	// The details panel asks about every flag each frame, so engine flag names are looked up once
+	// The details panel asks about every flag each frame, so modular flag names are looked up once
 	static FName GetShowFlagName(const uint32 ShowFlagIndex)
 	{
-		static const TArray<FName> EngineShowFlagNames = []()
-		{
-			TArray<FName> Names;
-			Names.Reserve(FEngineShowFlags::SF_FirstCustom);
+		static UE::FMutex ModularShowFlagNamesMutex; // Async loading constructs nodes that look names up off the game thread
+		static TArray<FName> ModularShowFlagNames;
+		const uint32 ModularIndex = ShowFlagIndex - FEngineShowFlags::SF_FirstModularFlag;
 
-			for (uint32 EngineShowFlagIndex = 0; EngineShowFlagIndex < FEngineShowFlags::SF_FirstCustom; ++EngineShowFlagIndex)
+		if (ShowFlagIndex >= FEngineShowFlags::SF_FirstModularFlag && ModularIndex < FEngineShowFlags::GetNumModularFlags())
+		{
+			UE::TUniqueLock Lock(ModularShowFlagNamesMutex);
+
+			// Modular flags only append, so a cached name stays valid
+			for (uint32 Index = (uint32)ModularShowFlagNames.Num(); Index <= ModularIndex; ++Index)
 			{
-				Names.Add(FName(*FEngineShowFlags::FindNameByIndex(EngineShowFlagIndex)));
+				ModularShowFlagNames.Add(FName(*FEngineShowFlags::FindNameByIndex(FEngineShowFlags::SF_FirstModularFlag + Index)));
 			}
 
-			return Names;
-		}();
-
-		if (ShowFlagIndex < FEngineShowFlags::SF_FirstCustom)
-		{
-			return EngineShowFlagNames[ShowFlagIndex];
+			return ModularShowFlagNames[ModularIndex];
 		}
 
 		const FString CustomShowFlagName = FEngineShowFlags::FindNameByIndex(ShowFlagIndex);

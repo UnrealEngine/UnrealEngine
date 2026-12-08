@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CascadeEditor.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -3985,7 +3986,7 @@ void FCascadeEditor::OnToggleGrid()
 		EditorOptions->SaveConfig();
 		DrawHelper.bDrawGrid = bShowGrid;
 
-		PreviewViewport->GetViewportClient()->EngineShowFlags.SetGrid(bShowGrid);
+		PreviewViewport->GetViewportClient()->EngineShowFlags.AsMutable<FEditorShowFlags>().SetGrid(bShowGrid);
 		PreviewViewport->RefreshViewport();
 	}
 }

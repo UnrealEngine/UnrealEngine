@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PointLightComponentVisualizer.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "Components/ActorComponent.h"
 #include "Components/PointLightComponent.h"
@@ -27,7 +28,7 @@
 
 void FPointLightComponentVisualizer::DrawVisualization( const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI )
 {
-	if(View->Family->EngineShowFlags.LightRadius)
+	if(View->Family->EngineShowFlags.As<FEditorShowFlags>().LightRadius)
 	{
 		const UPointLightComponent* PointLightComp = Cast<const UPointLightComponent>(Component);
 		if(PointLightComp != NULL)

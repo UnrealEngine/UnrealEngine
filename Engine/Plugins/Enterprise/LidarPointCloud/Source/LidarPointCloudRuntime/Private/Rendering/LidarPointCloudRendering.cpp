@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Rendering/LidarPointCloudRendering.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "LidarPointCloudRenderBuffers.h"
 #include "LidarPointCloudComponent.h"
 #include "LidarPointCloud.h"
@@ -267,14 +268,14 @@ public:
 				}
 
 				// Render bounds
-				if (ViewFamily.EngineShowFlags.Bounds)
+				if (ViewFamily.EngineShowFlags.As<FDebugShowFlags>().Bounds)
 				{
 					RenderBounds(PDI, ViewFamily.EngineShowFlags, GetBounds(), !Owner || IsSelected());
 				}
 
 				// Render collision wireframe
 				FLidarPointCloudCollisionRendering* CollisionRendering = *CollisionRenderingPtr;
-				if (ViewFamily.EngineShowFlags.Collision && IsCollisionEnabled() && CollisionRendering && CollisionRendering->ShouldRenderCollision())
+				if (ViewFamily.EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled() && CollisionRendering && CollisionRendering->ShouldRenderCollision())
 				{
 					// Create colored proxy
 					FColoredMaterialRenderProxy* CollisionMaterialInstance;

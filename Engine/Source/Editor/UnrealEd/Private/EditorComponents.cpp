@@ -2,6 +2,9 @@
 
 
 #include "EditorComponents.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "EditorModeManager.h"
 #include "Engine/Selection.h"
 #include "EngineDefines.h"
@@ -404,12 +407,12 @@ void FEditorCommonDrawHelper::Draw(const FSceneView* View,class FPrimitiveDrawIn
 		}
 
 		// Only draw the pivot if an actor is selected
-		if( bDrawPivot && GEditor->GetSelectedActors()->CountSelections<AActor>() > 0 && View->Family->EngineShowFlags.Pivot )
+		if( bDrawPivot && GEditor->GetSelectedActors()->CountSelections<AActor>() > 0 && View->Family->EngineShowFlags.As<FEditorShowFlags>().Pivot )
 		{
 			DrawPivot(View, PDI);
 		}
 
-		if( View->Family->EngineShowFlags.Grid && bDrawGrid)
+		if( View->Family->EngineShowFlags.As<FEditorShowFlags>().Grid && bDrawGrid)
 		{
 			bool bShouldUseNewLevelGrid = CVarEditorNewLevelGrid.GetValueOnGameThread() != 0;
 
@@ -630,8 +633,8 @@ void FEditorCommonDrawHelper::DrawGridSection(double ViewportGridY, double MaxSi
 	const FLinearColor Background = View->BackgroundColor;
 	bool bIsLitMode = Background.GetLuminance() > 0.5;
 	if (View->Family 
-		&& View->Family->EngineShowFlags.Lighting > 0 
-		&& View->Family->EngineShowFlags.LightingOnlyOverride == 0)
+		&& View->Family->EngineShowFlags.As<FLightingShowFlags>().Lighting > 0 
+		&& View->Family->EngineShowFlags.As<FViewModeShowFlags>().LightingOnlyOverride == 0)
 	{
 		bIsLitMode = true;
 	}

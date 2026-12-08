@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EntityPrefabEditorViewportClient.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Components/StaticMeshComponent.h"
@@ -96,7 +98,7 @@ FEntityPrefabEditorViewportClient::FEntityPrefabEditorViewportClient(const TShar
 	  , AssetEditorToolkit(InAssetEditorToolkit)
 {	
 	EngineShowFlags.DisableAdvancedFeatures();
-	EngineShowFlags.SelectionOutline = true;
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SelectionOutline = true;
 
 	const UEntityPrefabEditorSettings* EditorSettings = GetDefault<UEntityPrefabEditorSettings>();
 
@@ -106,8 +108,8 @@ FEntityPrefabEditorViewportClient::FEntityPrefabEditorViewportClient(const TShar
 	// Lumen show flags are per-viewport and can be toggled through the Show menu (Lighting Features).
 	// Seed them from the user's configured defaults - off unless opted in, since Lumen costs significant
 	// memory per preview viewport.
-	EngineShowFlags.SetLumenGlobalIllumination(EditorSettings->bEnableLumenGIByDefault);
-	EngineShowFlags.SetLumenReflections(EditorSettings->bEnableLumenReflectionsByDefault);
+	EngineShowFlags.AsMutable<FLightingShowFlags>().SetLumenGlobalIllumination(EditorSettings->bEnableLumenGIByDefault);
+	EngineShowFlags.AsMutable<FLightingShowFlags>().SetLumenReflections(EditorSettings->bEnableLumenReflectionsByDefault);
 
 	// The level editor fully supports mode tools and isn't doing any incompatible stuff with the Widget
 	ModeTools->SetWidgetMode(UE::Widget::WM_Translate);
@@ -127,7 +129,7 @@ void FEntityPrefabEditorViewportClient::Draw(const FViewportDrawContext& DrawCon
 {
 	const FEngineShowFlags EngineShowFlagsBackup = EngineShowFlags;
 
-	if (EngineShowFlags.LumenGlobalIllumination || EngineShowFlags.LumenReflections)
+	if (EngineShowFlags.As<FLightingShowFlags>().LumenGlobalIllumination || EngineShowFlags.As<FLightingShowFlags>().LumenReflections)
 	{
 		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(true); // Lumen needs this flag to properly converge
 	}

@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "LightFunctionRendering.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "CoreMinimal.h"
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
@@ -271,7 +272,7 @@ bool FDeferredShadingSceneRenderer::RenderLightFunction(
 	bool bProjectingForForwardShading,
 	bool bUseHairStrands)
 {
-	if (ViewFamily.EngineShowFlags.LightFunctions)
+	if (ViewFamily.EngineShowFlags.As<FLightingShowFlags>().LightFunctions)
 	{
 		return RenderLightFunctionForMaterial(GraphBuilder, SceneTextures, LightSceneInfo, ScreenShadowMaskTexture, LightSceneInfo->Proxy->GetLightFunctionMaterial(), bLightAttenuationCleared, bProjectingForForwardShading, false, bUseHairStrands);
 	}

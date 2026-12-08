@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshComponentDebugRendering.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/DebugShowFlags.h"
 
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 
@@ -124,19 +126,19 @@ bool IsCollisionView(
 	bOutDrawSimpleCollision = false;
 	bOutDrawComplexCollision = false;
 
-	const bool bInCollisionView = EngineShowFlags.CollisionVisibility || EngineShowFlags.CollisionPawn;
+	const bool bInCollisionView = EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn;
 
 	if (bInCollisionView && Proxy.IsCollisionEnabled())
 	{
-		bool bHasResponse = EngineShowFlags.CollisionPawn       && CollisionResponse.GetResponse(ECC_Pawn)       != ECR_Ignore;
-		bHasResponse     |= EngineShowFlags.CollisionVisibility && CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore;
+		bool bHasResponse = EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn       && CollisionResponse.GetResponse(ECC_Pawn)       != ECR_Ignore;
+		bHasResponse     |= EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility && CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore;
 
 		if (bHasResponse)
 		{
-			bOutDrawComplexCollision = (EngineShowFlags.CollisionVisibility && CollisionTraceFlag != CTF_UseSimpleAsComplex)
-				|| (EngineShowFlags.CollisionPawn && CollisionTraceFlag == CTF_UseComplexAsSimple);
-			bOutDrawSimpleCollision  = (EngineShowFlags.CollisionPawn && CollisionTraceFlag != CTF_UseComplexAsSimple)
-				|| (EngineShowFlags.CollisionVisibility && CollisionTraceFlag == CTF_UseSimpleAsComplex);
+			bOutDrawComplexCollision = (EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility && CollisionTraceFlag != CTF_UseSimpleAsComplex)
+				|| (EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn && CollisionTraceFlag == CTF_UseComplexAsSimple);
+			bOutDrawSimpleCollision  = (EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn && CollisionTraceFlag != CTF_UseComplexAsSimple)
+				|| (EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility && CollisionTraceFlag == CTF_UseSimpleAsComplex);
 		}
 	}
 
@@ -203,12 +205,12 @@ void DrawStaticMeshCollision(const FStaticMeshCollisionContext& Ctx, FGetCollisi
 	const bool bOwnerless = (Proxy.GetOwnerName() == NAME_None);
 	const bool bAlwaysHasVelocity = Proxy.AlwaysHasVelocity();
 
-	bool bDrawComplexWireframeCollision = (EngineShowFlags.Collision && Proxy.IsCollisionEnabled() && Ctx.CollisionTraceFlag == CTF_UseComplexAsSimple);
+	bool bDrawComplexWireframeCollision = (EngineShowFlags.As<FDebugShowFlags>().Collision && Proxy.IsCollisionEnabled() && Ctx.CollisionTraceFlag == CTF_UseComplexAsSimple);
 	bDrawComplexWireframeCollision |= (Ctx.bDrawMeshCollisionIfComplex && Ctx.CollisionTraceFlag != CTF_UseSimpleAsComplex);
 	bDrawComplexWireframeCollision |= (Ctx.bDrawMeshCollisionIfSimple  && Ctx.CollisionTraceFlag == CTF_UseComplexAsSimple);
 
 	const bool bDrawComplex = bDrawComplexWireframeCollision || (Ctx.bInCollisionView && Ctx.bDrawComplexCollision);
-	const bool bDrawSimpleWireframeCollision = (EngineShowFlags.Collision && Proxy.IsCollisionEnabled() && Ctx.CollisionTraceFlag != CTF_UseComplexAsSimple);
+	const bool bDrawSimpleWireframeCollision = (EngineShowFlags.As<FDebugShowFlags>().Collision && Proxy.IsCollisionEnabled() && Ctx.CollisionTraceFlag != CTF_UseComplexAsSimple);
 	const bool bDrawSimple = (Ctx.bDrawSimpleCollision || bDrawSimpleWireframeCollision) && Ctx.BodySetup != nullptr;
 
 	const FInstanceSceneDataBuffers* OptionalInstances = Proxy.GetInstanceSceneDataBuffers();
@@ -356,7 +358,7 @@ void DrawInstancedSkinnedMeshCollision(
 	bool bDrawComplexCollision = false;
 	const bool bInCollisionView = IsCollisionView(Proxy, EngineShowFlags, CollisionTraceFlag, CollisionResponse, bDrawSimpleCollision, bDrawComplexCollision);
 
-	const bool bDrawWireframe = (EngineShowFlags.Collision && Proxy.IsCollisionEnabled() && CollisionTraceFlag != CTF_UseComplexAsSimple);
+	const bool bDrawWireframe = (EngineShowFlags.As<FDebugShowFlags>().Collision && Proxy.IsCollisionEnabled() && CollisionTraceFlag != CTF_UseComplexAsSimple);
 
 	if (!bDrawWireframe && !(bInCollisionView && bDrawSimpleCollision))
 	{
@@ -536,7 +538,7 @@ void DrawSkinnedMeshCollision(const FSkinnedMeshCollisionDrawParams& Params)
 			}
 		}
 
-		if (EngineShowFlags.Constraints)
+		if (EngineShowFlags.As<FDebugShowFlags>().Constraints)
 		{
 			for (const FSkinnedDebugConstraint& Constraint : CollisionData.Constraints)
 			{

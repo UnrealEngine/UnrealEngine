@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WaterZoneActor.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "WaterModule.h"
 #include "WaterSubsystem.h"
@@ -115,7 +116,7 @@ AWaterZone::AWaterZone(const FObjectInitializer& Initializer)
 		BoundsComponent->bIsEditorOnly = true;
 
 		FEngineShowFlags BoundsComponentShowFlags = BoundsComponent->GetShowFlags();
-		BoundsComponentShowFlags.SetVolumes(true);
+		BoundsComponentShowFlags.AsMutable<FEditorShowFlags>().SetVolumes(true);
 		BoundsComponent->SetShowFlags(BoundsComponentShowFlags);
 	}
 

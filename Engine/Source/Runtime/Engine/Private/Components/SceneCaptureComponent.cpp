@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "Components/SceneCaptureComponent.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "Components/ComponentInterfaces.h"
 #include "Camera/CameraTypes.h"
@@ -189,7 +191,7 @@ USceneCaptureComponent::USceneCaptureComponent(const FObjectInitializer& ObjectI
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(0); // motion blur doesn't work correctly with scene captures.
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(0);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetHMDDistortion(0);
-	ShowFlags.SetOnScreenDebug(0);
+	ShowFlags.AsMutable<FDebugShowFlags>().SetOnScreenDebug(0);
 
 	if (!IsTemplate())
 	{
@@ -1193,9 +1195,9 @@ UPlanarReflectionComponent::UPlanarReflectionComponent(const FObjectInitializer&
 	ProjectionWithExtraFOV[1] = FMatrix::Identity;
 
 	// Disable screen space effects that don't work properly with the clip plane
-	ShowFlags.SetLightShafts(0);
-	ShowFlags.SetContactShadows(0);
-	ShowFlags.SetScreenSpaceReflections(0);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetLightShafts(0);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetContactShadows(0);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetScreenSpaceReflections(0);
 
 	NextPlanarReflectionId++;
 	PlanarReflectionId = NextPlanarReflectionId;

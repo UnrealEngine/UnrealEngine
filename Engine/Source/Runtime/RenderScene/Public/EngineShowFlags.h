@@ -65,6 +65,7 @@ enum class EShowFlagPresetModes : uint8
 	OffWithDisableAdvancedFeatures = 1 << 0,
 	OnWithEnableAdvancedFeatures = 1 << 1,
 	OffWithDisableFeaturesForUnlit = 1 << 2,
+	OffWithEnableAdvancedFeatures = 1 << 3,
 
 	AdvancedFeature = OffWithDisableAdvancedFeatures | OnWithEnableAdvancedFeatures,
 };
@@ -79,6 +80,7 @@ struct FModularShowFlagEntry
 	EShowFlagInitModes DefaultOn = EShowFlagInitModes::All;
 	EShowFlagGroup Group = SFG_Max; // SFG_Max uses the group passed to UE_IMPLEMENT_MODULAR_SHOW_FLAGS
 	EShowFlagPresetModes PresetModes = EShowFlagPresetModes::None;
+	bool bCanBeToggledInEditor = true; // The "show" console command leaves the flag alone in the editor when false
 };
 
 // A module lists the show flags it owns in a macro and declares their struct in one of its headers:
@@ -88,16 +90,18 @@ struct FModularShowFlagEntry
 //       FixedFlag(1, Bounds, NSLOCTEXT("MyFeature", "MyFeatureBoundsSF", "Bounds"), .Group = SFG_Advanced, .PresetModes = EShowFlagPresetModes::AdvancedFeature)
 //
 //   UE_DECLARE_MODULAR_SHOW_FLAGS(FMyFeatureShowFlags, MY_FEATURE_SHOW_FLAGS)
+//   #undef MY_FEATURE_SHOW_FLAGS
 //
 // It registers them in one of its .cpp files:
 //
-//   UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FMyFeatureShowFlags, MyFeature, SFG_Developer, MY_FEATURE_SHOW_FLAGS)
+//   UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FMyFeatureShowFlags, MyFeature, SFG_Developer)
 //
 // When only one .cpp uses the flags, UE_DEFINE_MODULAR_SHOW_FLAGS(FMyFeatureShowFlags, MyFeature, SFG_Developer, MY_FEATURE_SHOW_FLAGS) does both there.
+// Follow it with the #undef too.
 //
 // This registers the MyFeatureDebug and MyFeatureBounds show flags. Read them with EngineShowFlags.As<FMyFeatureShowFlags>().Debug
 // and write them through AsMutable. A member named Enabled is the main switch and registers as the bare prefix, MyFeature.
-// FixedFlag(Value, ...) is always Value in optimized Shipping builds, like SHOWFLAG_FIXED_IN_SHIPPING. Other builds take its default from DefaultOn.
+// FixedFlag(Value, ...) is always Value in optimized Shipping builds. Other builds take its default from DefaultOn.
 // After the display name, an entry can set the FModularShowFlagEntry fields from DefaultOn onwards, in declaration order.
 // PresetModes says which preset functions, such as FEngineShowFlags::DisableAdvancedFeatures, turn the flag off or on.
 // A preset changes the flags registered when it runs. A flag that registers later keeps its default.
@@ -136,24 +140,28 @@ struct FModularShowFlagEntry
 			checkfSlow(FirstFlagIndex != MAX_uint32, TEXT("%s::IndexOf was called before the flags were registered."), TEXT(#Type)); \
 			return FEngineShowFlags::EShowFlag(FirstFlagIndex + (uint32)Index); \
 		} \
+		static void RegisterShowFlags(const TCHAR* InNamePrefix, EShowFlagGroup InDefaultGroup) \
+		{ \
+			using FModularFlagsType [[maybe_unused]] = Type; \
+			const FModularShowFlagEntry ModularFlagEntries[] = { List(SHOWFLAG_MODULAR_ENTRY, SHOWFLAG_MODULAR_FIXED_ENTRY) }; \
+			FEngineShowFlags::RegisterModularShowFlags<Type>(InNamePrefix, InDefaultGroup, ModularFlagEntries); \
+		} \
 		static __VA_ARGS__ uint32 StorageOffset; \
 		static __VA_ARGS__ uint32 FirstFlagIndex; \
 	};
 
 // Start StorageOffset invalid so Debug builds catch reads before the flags register
-#define UE_IMPLEMENT_MODULAR_SHOW_FLAGS(Type, NamePrefix, Group, List) \
+#define UE_IMPLEMENT_MODULAR_SHOW_FLAGS(Type, NamePrefix, Group) \
 	uint32 Type::StorageOffset = MAX_uint32; \
 	uint32 Type::FirstFlagIndex = MAX_uint32; \
 	namespace Type##Registration \
 	{ \
-		using FModularFlagsType = Type; \
-		static const FModularShowFlagEntry Entries[] = { List(SHOWFLAG_MODULAR_ENTRY, SHOWFLAG_MODULAR_FIXED_ENTRY) }; \
-		[[maybe_unused]] static const bool bRegistered = (FEngineShowFlags::RegisterModularShowFlags<Type>(TEXT(#NamePrefix), Group, Entries), true); \
+		[[maybe_unused]] static const bool bRegistered = (Type::RegisterShowFlags(TEXT(#NamePrefix), Group), true); \
 	}
 
 #define UE_DEFINE_MODULAR_SHOW_FLAGS(Type, NamePrefix, Group, List) \
 	UE_DECLARE_MODULAR_SHOW_FLAGS(Type, List) \
-	UE_IMPLEMENT_MODULAR_SHOW_FLAGS(Type, NamePrefix, Group, List)
+	UE_IMPLEMENT_MODULAR_SHOW_FLAGS(Type, NamePrefix, Group)
 
 /**
  * ShowFlags are a set of bits (some are fixed in SHIPPING) that are stored in the ViewFamily.
@@ -164,37 +172,9 @@ struct FModularShowFlagEntry
  */
 struct FEngineShowFlags
 {
-	// ---------------------------------------------------------
-	// Define the showflags.
-	// A show flag is either an uint32:1 or static const bool (if optimized out according to UE_BUILD_OPTIMIZED_SHOWFLAGS)
-
-#if PLATFORM_USE_SHOWFLAGS_ALWAYS_BITFIELD
-	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) uint32 a : 1; void Set##a(bool bVal){ a = bVal ? 1:0; }
-#else // PLATFORM_USE_SHOWFLAGS_ALWAYS_BITFIELD
-	// broken bit field compilers will render the background black
-	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) bool a; void Set##a(bool bVal){ a = bVal; }
-#endif // PLATFORM_USE_SHOWFLAGS_ALWAYS_BITFIELD
-
-	#if UE_BUILD_OPTIMIZED_SHOWFLAGS
-		#if PLATFORM_USE_SHOWFLAGS_ALWAYS_BITFIELD
-			#define SHOWFLAG_FIXED_IN_SHIPPING(v,a,...)  uint32 _padding_##a : 1; static const bool a = v; void Set##a(bool bVal){}
-		#else // PLATFORM_USE_SHOWFLAGS_ALWAYS_BITFIELD
-			#define SHOWFLAG_FIXED_IN_SHIPPING(v,a,...)  bool _padding_##a; static const bool a = v; void Set##a(bool bVal){}
-		#endif // PLATFORM_USE_SHOWFLAGS_ALWAYS_BITFIELD
-	#else // UE_BUILD_OPTIMIZED_SHOWFLAGS
-		#define SHOWFLAG_FIXED_IN_SHIPPING(v,a,b,c) SHOWFLAG_ALWAYS_ACCESSIBLE(a,b,c)
-	#endif // UE_BUILD_OPTIMIZED_SHOWFLAGS
-
-	#include "ShowFlagsValues.inl"
-
-	// ---------------------------------------------------------
-	// Define an enum for all of the show flags.
-	// Useful for matching against indices.
-	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) SF_##a,
 	enum EShowFlag : int32
 	{
-		#include "ShowFlagsValues.inl"
-		SF_FirstCustom, 
+		SF_FirstCustom = 0,
 	};
 
 	// Modular show flags get indices from here on. All custom flags share the 4096 indices below it
@@ -214,7 +194,6 @@ struct FEngineShowFlags
 		None = 0xFFFFFFFF,
 	};
 	
-	// NOTE: that the offset of this variable is used mark the end of the variables defined by ShowFlagsValues.inl, no other variables should be added before it.
 	TBitArray<> CustomShowFlags;
 
 	// Delegate fired when a new custom or modular show flag is registered or re-registered so other systems can iterate all show flags and update any related data
@@ -249,11 +228,6 @@ struct FEngineShowFlags
 
 	// Features that make sense to disable together for unlit rendering (custom render passes or unlit scene captures)
 	RENDERSCENE_API void DisableFeaturesForUnlit(bool bAllowAtmosphere = false);
-
-	bool IsVisualizeCalibrationEnabled() const
-	{
-		return (VisualizeCalibrationColor || VisualizeCalibrationGrayscale || VisualizeCalibrationCustom);
-	}
 
 	// ---------------------------------------------------------
 	// The following methods are there for serialization, localization and in general to iterate and manipulate flags.
@@ -344,10 +318,6 @@ struct FEngineShowFlags
 	 */
 	template <class T> static void IterateAllFlags(T& Sink)
 	{
-		#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) if( !Sink.OnEngineShowFlag((uint32)SF_##a, TEXT(UE_STRINGIZE(a))) ) { return; }
-		#include "ShowFlagsValues.inl"
-
-		// Sinks get modular show flags with the engine flags, before any custom flag
 		if (!IterateModularFlags([&](uint32 Index, const FString& Name) { return Sink.OnEngineShowFlag(Index, Name); }))
 		{
 			return;
@@ -378,9 +348,6 @@ struct FEngineShowFlags
 
 	// Modular show flags have the indices SF_FirstModularFlag to SF_FirstModularFlag + GetNumModularFlags() - 1. Safe on any thread
 	static RENDERSCENE_API uint32 GetNumModularFlags();
-
-	// Registers the ShowFlag.* cvars of the engine show flags. Custom show flags register theirs in RegisterCustomShowFlag
-	static RENDERSCENE_API void RegisterForceFlagConsoleVariables();
 
 	// Applies the ShowFlag.* cvars that force flags on or off
 	RENDERSCENE_API void ApplyForcedFlags();
@@ -434,7 +401,6 @@ private:
 		return ModularFlagStorage + StorageOffset;
 	}
 
-	// Keep these after CustomShowFlags so the force masks in ApplyForcedFlags don't cover them.
 	// NumInitializedModularFlagBytes comes first so a read of a modular show flag starts on the cache line it checks
 	uint16 NumInitializedModularFlagBytes;
 	uint8 InstanceInitMode; // Flags that register late take the defaults of this EShowFlagInitMode
@@ -442,6 +408,14 @@ private:
 
 	static_assert(ModularFlagStorageBytes <= MAX_uint16, "NumInitializedModularFlagBytes is a uint16.");
 };
+
+// The flags RenderScene itself sets
+#define CORE_SHOW_FLAGS(Flag, FixedFlag) \
+	/** Render Sky and Atmospheric lighting, not fixed in Shipping because it's exposed in SceneCapture */ \
+	Flag(Atmosphere, NSLOCTEXT("UnrealEd", "AtmosphereSF", "Atmosphere"))
+
+UE_DECLARE_MODULAR_SHOW_FLAGS(FCoreShowFlags, CORE_SHOW_FLAGS, RENDERSCENE_API)
+#undef CORE_SHOW_FLAGS
 
 /**
  * A show flag found by name, for code that can't include the module that owns it. It looks the name up on first use,

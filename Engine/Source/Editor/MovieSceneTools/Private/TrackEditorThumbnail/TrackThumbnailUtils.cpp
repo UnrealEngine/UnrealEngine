@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TrackEditorThumbnail/TrackThumbnailUtils.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Camera/CameraTypes.h"
@@ -47,7 +48,7 @@ namespace UE::MoveSceneTools
 		
 		// When GRayTracingMode is disabled(default: disabled) and MegaLights is enabled(default: enabled), we'll get a red warning text on the thumbnail.
 		// Even if the project was set up to use ray tracing, we don't need thumbnails to use raytracing anyways (performance), so just disable. 
-		ViewFamily.EngineShowFlags.SetMegaLights(false);
+		ViewFamily.EngineShowFlags.AsMutable<FLightingShowFlags>().SetMegaLights(false);
 
 		FSceneViewStateInterface* ViewStateInterface = nullptr;
 

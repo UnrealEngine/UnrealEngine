@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Render/Viewport/DisplayClusterViewportManager.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "Render/Viewport/DisplayClusterViewportManagerProxy.h"
 #include "Render/Viewport/DisplayClusterViewportManagerViewExtension.h"
@@ -168,7 +171,7 @@ void IDisplayClusterViewportManager::SetupSceneView(const EDisplayClusterViewpor
 	case EDisplayClusterViewportCaptureMode::Chromakey:
 	case EDisplayClusterViewportCaptureMode::Lightcard:
 		// Do not disable bAllowRayTracing when PathTracing is used.
-		if (!InOutViewFamily.EngineShowFlags.PathTracing)
+		if (!InOutViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing)
 		{
 			InOutView.bAllowRayTracing = false;
 		}
@@ -187,14 +190,14 @@ void IDisplayClusterViewportManager::SetupEngineShowFlags(const EDisplayClusterV
 	case EDisplayClusterViewportCaptureMode::Chromakey:
 		if (!GDisplayClusterChromaKeyAllowNanite)
 		{
-			InOutEngineShowFlags.SetNaniteMeshes(0);
+			InOutEngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetNaniteMeshes(0);
 		}
 
 		break;
 	case EDisplayClusterViewportCaptureMode::Lightcard:
 		if (!GDisplayClusterLightcardsAllowNanite)
 		{
-			InOutEngineShowFlags.SetNaniteMeshes(0);
+			InOutEngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetNaniteMeshes(0);
 		}
 		break;
 	default:
@@ -208,29 +211,29 @@ void IDisplayClusterViewportManager::SetupEngineShowFlags(const EDisplayClusterV
 		// Disable postprocess for LC\CK
 		InOutEngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(0);
 
-		InOutEngineShowFlags.SetAtmosphere(0);
-		InOutEngineShowFlags.SetFog(0);
-		InOutEngineShowFlags.SetVolumetricFog(0);
+		InOutEngineShowFlags.AsMutable<FCoreShowFlags>().SetAtmosphere(0);
+		InOutEngineShowFlags.AsMutable<FLightingShowFlags>().SetFog(0);
+		InOutEngineShowFlags.AsMutable<FLightingShowFlags>().SetVolumetricFog(0);
 		InOutEngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(0); // motion blur doesn't work correctly with scene captures.
 		InOutEngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(0);
 		InOutEngineShowFlags.AsMutable<FPostProcessShowFlags>().SetHMDDistortion(0);
-		InOutEngineShowFlags.SetOnScreenDebug(0);
-		InOutEngineShowFlags.SetHair(0);
+		InOutEngineShowFlags.AsMutable<FDebugShowFlags>().SetOnScreenDebug(0);
+		InOutEngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetHair(0);
 
-		InOutEngineShowFlags.SetLumenReflections(0);
-		InOutEngineShowFlags.SetLumenGlobalIllumination(0);
-		InOutEngineShowFlags.SetGlobalIllumination(0);
+		InOutEngineShowFlags.AsMutable<FLightingShowFlags>().SetLumenReflections(0);
+		InOutEngineShowFlags.AsMutable<FLightingShowFlags>().SetLumenGlobalIllumination(0);
+		InOutEngineShowFlags.AsMutable<FLightingShowFlags>().SetGlobalIllumination(0);
 
-		InOutEngineShowFlags.SetScreenSpaceAO(0);
-		InOutEngineShowFlags.SetAmbientOcclusion(0);
-		InOutEngineShowFlags.SetDeferredLighting(0);
-		InOutEngineShowFlags.SetVirtualTexturePrimitives(0);
-		InOutEngineShowFlags.SetRectLights(0);
+		InOutEngineShowFlags.AsMutable<FLightingShowFlags>().SetScreenSpaceAO(0);
+		InOutEngineShowFlags.AsMutable<FLightingShowFlags>().SetAmbientOcclusion(0);
+		InOutEngineShowFlags.AsMutable<FLightingShowFlags>().SetDeferredLighting(0);
+		InOutEngineShowFlags.AsMutable<FDebugShowFlags>().SetVirtualTexturePrimitives(0);
+		InOutEngineShowFlags.AsMutable<FLightingShowFlags>().SetRectLights(0);
 
 		// Finish making it essentially Unlit
-		InOutEngineShowFlags.SetLightFunctions(0);
-		InOutEngineShowFlags.SetDynamicShadows(0);
-		InOutEngineShowFlags.SetLighting(0);
+		InOutEngineShowFlags.AsMutable<FLightingShowFlags>().SetLightFunctions(0);
+		InOutEngineShowFlags.AsMutable<FLightingShowFlags>().SetDynamicShadows(0);
+		InOutEngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(0);
 
 		break;
 

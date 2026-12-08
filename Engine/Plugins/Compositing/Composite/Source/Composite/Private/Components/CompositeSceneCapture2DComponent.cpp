@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/CompositeSceneCapture2DComponent.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Camera/CameraComponent.h"
@@ -44,9 +46,9 @@ UCompositeSceneCapture2DComponent::UCompositeSceneCapture2DComponent(const FObje
 	PostProcessSettings.bOverride_LumenRayLightingMode = true;
 	PostProcessSettings.LumenRayLightingMode = ELumenRayLightingModeOverride::HitLighting;
 
-	ShowFlags.SetDeferredAtmospherePass(false);
-	ShowFlags.SetCloud(false);
-	ShowFlags.SetAllowPrimitiveAlphaHoldout(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetDeferredAtmospherePass(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetCloud(false);
+	ShowFlags.AsMutable<FPrimitiveShowFlags>().SetAllowPrimitiveAlphaHoldout(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetBloom(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetEyeAdaptation(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetLocalExposure(false);
@@ -63,7 +65,7 @@ void UCompositeSceneCapture2DComponent::PostLoad()
 	Super::PostLoad();
 
 	// Prevent recursive compositing inside scene captures even if overridden via ShowFlagSettings.
-	ShowFlags.SetAllowPrimitiveAlphaHoldout(false);
+	ShowFlags.AsMutable<FPrimitiveShowFlags>().SetAllowPrimitiveAlphaHoldout(false);
 }
 
 void UCompositeSceneCapture2DComponent::OnRegister()
@@ -71,7 +73,7 @@ void UCompositeSceneCapture2DComponent::OnRegister()
 	Super::OnRegister();
 
 	// USceneCaptureComponent::OnRegister() re-runs UpdateShowFlags(); keep holdout disabled to prevent recursive compositing.
-	ShowFlags.SetAllowPrimitiveAlphaHoldout(false);
+	ShowFlags.AsMutable<FPrimitiveShowFlags>().SetAllowPrimitiveAlphaHoldout(false);
 }
 
 void UCompositeSceneCapture2DComponent::BeginDestroy()
@@ -87,7 +89,7 @@ void UCompositeSceneCapture2DComponent::PostEditChangeProperty(FPropertyChangedE
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	// Prevent recursive compositing inside scene captures even if overridden via ShowFlagSettings.
-	ShowFlags.SetAllowPrimitiveAlphaHoldout(false);
+	ShowFlags.AsMutable<FPrimitiveShowFlags>().SetAllowPrimitiveAlphaHoldout(false);
 }
 #endif
 

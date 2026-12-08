@@ -5,6 +5,11 @@
 =============================================================================*/
 
 #include "SceneRendering.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "RenderBroker.h"
 #include "Visualization/DebugViewModeVisualization.h"
@@ -1471,8 +1476,8 @@ void FViewInfo::SetupSharedUniformBufferParameters(
 
 	const FSceneTexturesConfig& SceneTexturesConfig = GetSceneTexturesConfig();
 
-	ViewUniformShaderParameters.IndirectLightingCacheShowFlag = Family->EngineShowFlags.IndirectLightingCache;
-	ViewUniformShaderParameters.VolumetricLightmapShowFlag = Family->EngineShowFlags.VolumetricLightmap;
+	ViewUniformShaderParameters.IndirectLightingCacheShowFlag = Family->EngineShowFlags.As<FLightingShowFlags>().IndirectLightingCache;
+	ViewUniformShaderParameters.VolumetricLightmapShowFlag = Family->EngineShowFlags.As<FLightingShowFlags>().VolumetricLightmap;
 
 	FScene* Scene = nullptr;
 
@@ -1706,7 +1711,7 @@ void FViewInfo::SetupSharedUniformBufferParameters(
 			FSkyAtmosphereRenderSceneInfo* SkyAtmosphere = Scene->GetSkyAtmosphereSceneInfo();
 			const FSkyAtmosphereSceneProxy& SkyAtmosphereSceneProxy = SkyAtmosphere->GetSkyAtmosphereSceneProxy();
 
-			Flags |= (SkyAtmosphereSceneProxy.IsHoldout() && Family->EngineShowFlags.AllowPrimitiveAlphaHoldout) ? ENVCOMP_FLAG_SKYATMOSPHERE_HOLDOUT : 0;
+			Flags |= (SkyAtmosphereSceneProxy.IsHoldout() && Family->EngineShowFlags.As<FPrimitiveShowFlags>().AllowPrimitiveAlphaHoldout) ? ENVCOMP_FLAG_SKYATMOSPHERE_HOLDOUT : 0;
 			Flags |= SkyAtmosphereSceneProxy.IsRenderedInMainPass() ? ENVCOMP_FLAG_SKYATMOSPHERE_RENDERINMAIN : 0;
 		}
 
@@ -1715,7 +1720,7 @@ void FViewInfo::SetupSharedUniformBufferParameters(
 			FVolumetricCloudRenderSceneInfo* VolumetricCloud = Scene->GetExtension<FVolumetricCloudSceneExtension>().GetVolumetricCloudSceneInfo();
 			const FVolumetricCloudSceneProxy& VolumetricCloudSceneProxy = VolumetricCloud->GetVolumetricCloudSceneProxy();
 
-			Flags |= (VolumetricCloudSceneProxy.bHoldout && Family->EngineShowFlags.AllowPrimitiveAlphaHoldout) ? ENVCOMP_FLAG_VOLUMETRICCLOUD_HOLDOUT : 0;
+			Flags |= (VolumetricCloudSceneProxy.bHoldout && Family->EngineShowFlags.As<FPrimitiveShowFlags>().AllowPrimitiveAlphaHoldout) ? ENVCOMP_FLAG_VOLUMETRICCLOUD_HOLDOUT : 0;
 			Flags |= VolumetricCloudSceneProxy.bRenderInMainPass ? ENVCOMP_FLAG_VOLUMETRICCLOUD_RENDERINMAIN : 0;
 		}
 
@@ -1723,7 +1728,7 @@ void FViewInfo::SetupSharedUniformBufferParameters(
 		{
 			const FExponentialHeightFogSceneInfo& Fog = *HeightFogExtension->GetPrimary();
 
-			Flags |= (Fog.bHoldout && Family->EngineShowFlags.AllowPrimitiveAlphaHoldout) ? ENVCOMP_FLAG_EXPONENTIALFOG_HOLDOUT : 0;
+			Flags |= (Fog.bHoldout && Family->EngineShowFlags.As<FPrimitiveShowFlags>().AllowPrimitiveAlphaHoldout) ? ENVCOMP_FLAG_EXPONENTIALFOG_HOLDOUT : 0;
 			Flags |= Fog.bRenderInMainPass ? ENVCOMP_FLAG_EXPONENTIALFOG_RENDERINMAIN : 0;
 			Flags |= Fog.bVisibleInReflections ? ENVCOMP_FLAG_EXPONENTIALFOG_VISIBLEINREFLECTIONS : 0;
 		}
@@ -1745,7 +1750,7 @@ void FViewInfo::SetupSharedUniformBufferParameters(
 	SetupVolumetricFogUniformBufferParameters(ViewUniformShaderParameters);
 
 	{
-		const FScene* VolumetricLightmapScene = Family->EngineShowFlags.VolumetricLightmap ? Scene : nullptr;
+		const FScene* VolumetricLightmapScene = Family->EngineShowFlags.As<FLightingShowFlags>().VolumetricLightmap ? Scene : nullptr;
 		const FVolumetricLightmapSceneParameters VolumetricLightmap = FVolumetricLightmapSceneExtension::GetSceneParameters(VolumetricLightmapScene);
 		ViewUniformShaderParameters.VolumetricLightmapWorldToUVScale = VolumetricLightmap.WorldToUVScale;
 		ViewUniformShaderParameters.VolumetricLightmapWorldToUVAdd = VolumetricLightmap.WorldToUVAdd;
@@ -1927,7 +1932,7 @@ void FViewInfo::SetupSharedUniformBufferParameters(
 	ViewUniformShaderParameters.ReflectionCubemapMaxMip = FMath::FloorLog2(UReflectionCaptureComponent::GetReflectionCaptureSize());
 	ViewUniformShaderParameters.AmbientLightingVolumeDiffuseMipCount = GetAmbientLightingVolumeDiffuseMipCount();
 
-	ViewUniformShaderParameters.ShowDecalsMask = Family->EngineShowFlags.Decals ? 1.0f : 0.0f;
+	ViewUniformShaderParameters.ShowDecalsMask = Family->EngineShowFlags.As<FPrimitiveShowFlags>().Decals ? 1.0f : 0.0f;
 
 	extern int32 GDistanceFieldAOSpecularOcclusionMode;
 	ViewUniformShaderParameters.DistanceFieldAOSpecularOcclusionMode = GDistanceFieldAOSpecularOcclusionMode;
@@ -2284,7 +2289,7 @@ void FViewInfo::SetupViewDependentUniformBufferParameters(
 		// Note: we cannot simply select the base pass shader permutation skylight=0 because we would need to trigger bScenesPrimitivesNeedStaticMeshElementUpdate.
 		// However, this would need to be done per view (showflag is per view) and this is not possible today as it is selected within the scene. 
 		// So we simply nullify the sky light diffuse contribution. Reflection are handled by the indirect lighting render pass.
-		ViewUniformShaderParameters.SkyLightColor = View.Family->EngineShowFlags.SkyLighting ? SkyLight->GetEffectiveLightColor() * SkyPreExposureInv * View.SkylightScale : FLinearColor::Black;
+		ViewUniformShaderParameters.SkyLightColor = View.Family->EngineShowFlags.As<FLightingShowFlags>().SkyLighting ? SkyLight->GetEffectiveLightColor() * SkyPreExposureInv * View.SkylightScale : FLinearColor::Black;
 	}
 	else
 	{
@@ -2658,7 +2663,7 @@ bool FViewInfo::RequiresDebugMaterials() const
 	static const bool bCanUseDebugMaterials = ShouldCompileODSCOnlyShaders();
 	// Add other debug modes here as required.
 	return bCanUseDebugMaterials && 
-		(Family != nullptr && Family->EngineShowFlags.VisualizeVirtualTexture);
+		(Family != nullptr && Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeVirtualTexture);
 }
 
 void FDisplayInternalsData::Setup(UWorld *World)
@@ -2924,7 +2929,7 @@ FViewFamilyRenderInputs::FViewFamilyRenderInputs(FScene& InScene, const FSceneVi
 	// Disable occlusion queries for scene capture depth optimization mode
 	if (!Views.IsEmpty() && IsSceneCaptureDepthPrepassOnly(ViewFamily, *Views[0].View))
 	{
-		ViewFamily.EngineShowFlags.SetDisableOcclusionQueries(true);
+		ViewFamily.EngineShowFlags.AsMutable<FDebugShowFlags>().SetDisableOcclusionQueries(true);
 	}
 
 	// If any viewpoint has been locked, set time to zero to avoid time-based
@@ -2983,7 +2988,7 @@ void FViewFamilyRenderInputs::AddCustomRenderPass(const FSceneInterface::FCustom
 	// Conditionally enable translucency.  Custom render passes have their own translucency flag, with the assumption that by default
 	// they shouldn't have translucency.  Also, depending on the output of the CRP, the translucent pass may be writing to the scene
 	// color where it isn't used, and translucency should be disabled as an unnecessary perf cost.
-	FamilyCVS.EngineShowFlags.SetTranslucency(CustomRenderPass->IsTranslucentIncluded());
+	FamilyCVS.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetTranslucency(CustomRenderPass->IsTranslucentIncluded());
 
 	FCustomRenderPassRenderInputs& PassInputs = CustomRenderPasses.AddDefaulted_GetRef();
 	PassInputs.CustomRenderPass = CustomRenderPass;
@@ -3682,7 +3687,7 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 			const bool bWillApplyTemporalAA = (IsPostProcessingEnabled(View) || View.bIsPlanarReflection || View.bSceneCaptureMainViewJitter)
 #if RHI_RAYTRACING
 				// path tracer does its own anti-aliasing (unless it specifically requests it, such as for the debug mode)
-				&& (!ViewFamily.EngineShowFlags.PathTracing || PathTracing::NeedsAntiAliasing(View))
+				&& (!ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing || PathTracing::NeedsAntiAliasing(View))
 #endif
 			;
 
@@ -3810,8 +3815,8 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 			// Tenmporal upsample is supported only if TAA is turned on.
 			if (View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::TemporalUpscale &&
 				(!IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod) ||
-				 ViewFamily.EngineShowFlags.VisualizeBuffer || 
-				 ViewFamily.EngineShowFlags.VisualizeSSS))
+				 ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeBuffer || 
+				 ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeSSS))
 			{
 				View.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::SpatialUpscale;
 			}
@@ -3823,7 +3828,7 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		check(View.VerifyMembersChecks());
 #endif
 
-		if (!ViewFamily.EngineShowFlags.HitProxies)
+		if (!ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies)
 		{
 			FIntPoint SecondaryViewRect = View.GetSecondaryViewRectSize();
 
@@ -4529,7 +4534,7 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 		// Run Groom LOD selection prior to visibility for selecting appropriate LOD & geometry type
 		if (IsGroomEnabled())
 		{
-			if (Views.Num() > 0 && !ViewFamily.EngineShowFlags.HitProxies)
+			if (Views.Num() > 0 && !ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies)
 			{
 				FHairStrandsBookmarkParameters Parameters;
 				CreateHairStrandsBookmarkParameters(Scene, Views, AllViews, Parameters, false/*bComputeVisibleInstances*/);
@@ -4606,10 +4611,10 @@ static void SetupDebugViewModes(TConstArrayView<FViewFamilyRenderInputs*> Render
 
 			// Only run visualization update once, but set debug flags for all view families if the mode is active
 			// Note VisualizationData.Update needs to be called per frame, as || lazy evaluation is used, so need to do it before evaluating VisualizeGPUSkinCache flag
-			if (UpdatedGPUSkinCacheVisualization || VisualizationData.Update(View.CurrentGPUSkinCacheVisualizationMode) || Inputs->ViewFamily.EngineShowFlags.VisualizeGPUSkinCache)
+			if (UpdatedGPUSkinCacheVisualization || VisualizationData.Update(View.CurrentGPUSkinCacheVisualizationMode) || Inputs->ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGPUSkinCache)
 			{
 				// When activating visualization from the command line, enable VisualizeGPUSkinCache.
-				Inputs->ViewFamily.EngineShowFlags.SetVisualizeGPUSkinCache(true);
+				Inputs->ViewFamily.EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeGPUSkinCache(true);
 				Inputs->ViewFamily.SetDebugViewShaderMode(DVSM_VisualizeGPUSkinCache);
 				UpdatedGPUSkinCacheVisualization = true;
 			}
@@ -4707,11 +4712,11 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 
 		const bool bMeshDistanceFieldEnabled = DoesProjectSupportDistanceFields();
 		extern bool UseDistanceFieldAO();
-		const bool bShowDFAODisabledWarning = !UseDistanceFieldAO() && (ViewFamily.EngineShowFlags.VisualizeDistanceFieldAO);
-		const bool bShowDFDisabledWarning = !bMeshDistanceFieldEnabled && (ViewFamily.EngineShowFlags.VisualizeMeshDistanceFields || ViewFamily.EngineShowFlags.VisualizeGlobalDistanceField || ViewFamily.EngineShowFlags.VisualizeDistanceFieldAO);
+		const bool bShowDFAODisabledWarning = !UseDistanceFieldAO() && (ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeDistanceFieldAO);
+		const bool bShowDFDisabledWarning = !bMeshDistanceFieldEnabled && (ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeMeshDistanceFields || ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGlobalDistanceField || ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeDistanceFieldAO);
 
 		const FSkyAtmosphereSceneExtension& SkyAtmosphereExtension = Scene->GetExtension<FSkyAtmosphereSceneExtension>();
-		const bool bShowNoSkyAtmosphereComponentWarning = !SkyAtmosphereExtension.HasSkyAtmosphere() && ViewFamily.EngineShowFlags.VisualizeSkyAtmosphere;
+		const bool bShowNoSkyAtmosphereComponentWarning = !SkyAtmosphereExtension.HasSkyAtmosphere() && ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeSkyAtmosphere;
 
 		const bool bMobile = (FeatureLevel <= ERHIFeatureLevel::ES3_1);
 		FSkyLightSceneProxy* SceneSkyLight = ReflectionExtension.GetSkyLight();
@@ -4755,7 +4760,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 			}
 		}
 
-		const bool bShowLocalExposureDisabledWarning = ViewFamily.EngineShowFlags.VisualizeLocalExposure && !bLocalExposureEnabledOnAnyView;
+		const bool bShowLocalExposureDisabledWarning = ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLocalExposure && !bLocalExposureEnabledOnAnyView;
 
 		const int32 NaniteShowError = CVarNaniteShowUnsupportedError.GetValueOnRenderThread();
 		// 0: disabled
@@ -4842,7 +4847,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 				bool bIsFrozen = ViewState && ViewState->bIsFrozen;
 				bool bLocked = View.bIsLocked;
 				const bool bStereoView = IStereoRendering::IsStereoEyeView(View);
-				const bool bGPUSkinCacheVisualzationMode = SkinCache && ViewFamily.EngineShowFlags.VisualizeGPUSkinCache && View.CurrentGPUSkinCacheVisualizationMode != NAME_None;
+				const bool bGPUSkinCacheVisualzationMode = SkinCache && ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGPUSkinCache && View.CurrentGPUSkinCacheVisualizationMode != NAME_None;
 				const bool bMegaLightsHasWarning = MegaLights::WriteWarnings(View, /*Writer*/ nullptr);
 				const bool bEyeAdaptationHasWarning = EyeAdaptation::WriteWarnings(Scene, View, /*Writer*/ nullptr);
 
@@ -5327,8 +5332,8 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 bool FSceneRenderer::ShouldCompositeEditorPrimitives(const FViewInfo& View)
 {
 	const FEngineShowFlags& ShowFlags = View.Family->EngineShowFlags;
-	if ((ShowFlags.VisualizeHDR && !ShowFlags.Wireframe) ||				// VisualizeHDR is skipped with in Wireframe mode.
-		ShowFlags.VisualizeSkyLightIlluminance || ShowFlags.VisualizeToonProfileAtlas ||
+	if ((ShowFlags.As<FVisualizeShowFlags>().VisualizeHDR && !ShowFlags.As<FPrimitiveShowFlags>().Wireframe) ||				// VisualizeHDR is skipped with in Wireframe mode.
+		ShowFlags.As<FVisualizeShowFlags>().VisualizeSkyLightIlluminance || ShowFlags.As<FVisualizeShowFlags>().VisualizeToonProfileAtlas ||
 		View.Family->UseDebugViewPS())
 	{
 		// certain visualize modes get obstructed too much
@@ -5337,13 +5342,13 @@ bool FSceneRenderer::ShouldCompositeEditorPrimitives(const FViewInfo& View)
 
 	// In editor builds, wireframe is drawn to the EditorPrimitives buffer because it uses MSAA, and so it requires the composition step.
 	// Other builds draw wireframe directly into scene color, so nothing would produce the EditorPrimitives buffer.
-	if ((WITH_EDITOR && ShowFlags.Wireframe) || ShowFlags.MeshEdges)
+	if ((WITH_EDITOR && ShowFlags.As<FPrimitiveShowFlags>().Wireframe) || ShowFlags.As<FEditorShowFlags>().MeshEdges)
 	{
 		return true;
 	}
 
 #if UE_ENABLE_DEBUG_DRAWING
-	if (ShowFlags.AuthoringOverlay && ShowFlags.EditorPrimitives)
+	if (ShowFlags.As<FEditorShowFlags>().AuthoringOverlay && ShowFlags.As<FEditorShowFlags>().EditorPrimitives)
 	{
 		return View.ViewMeshElements.Num() > 0
 			|| View.TopViewMeshElements.Num() > 0
@@ -5368,7 +5373,7 @@ bool FSceneRenderer::ShouldDrawViewElementsIntoSceneColor(const FViewInfo& View)
 		|| View.BatchedViewElements.HasPrimsToDraw()
 		|| View.TopBatchedViewElements.HasPrimsToDraw();
 
-	if (!bHasViewElements || !View.Family->EngineShowFlags.EditorPrimitives)
+	if (!bHasViewElements || !View.Family->EngineShowFlags.As<FEditorShowFlags>().EditorPrimitives)
 	{
 		return false;
 	}
@@ -5425,7 +5430,7 @@ static void RenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneRende
 	SCOPED_NAMED_EVENT_TCHAR_CONDITIONAL(*ViewFamily.ProfileDescription, FColor::Red, !ViewFamily.ProfileDescription.IsEmpty());
 	RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, !ViewFamily.ProfileDescription.IsEmpty(), "%s", *ViewFamily.ProfileDescription);
 
-	if (ViewFamily.EngineShowFlags.HitProxies)
+	if (ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies)
 	{
 		Renderer->RenderHitProxies(GraphBuilder, SceneUpdateInputs);
 	}
@@ -6247,7 +6252,7 @@ static void DisplayInternals(FRDGBuilder& GraphBuilder, FViewInfo& InView)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	auto Family = InView.Family;
 	// if r.DisplayInternals != 0
-	if(Family->EngineShowFlags.OnScreenDebug && Family->DisplayInternalsData.IsValid())
+	if(Family->EngineShowFlags.As<FDebugShowFlags>().OnScreenDebug && Family->DisplayInternalsData.IsValid())
 	{
 		FRDGTextureRef OutputTexture = GraphBuilder.FindExternalTexture(Family->RenderTarget->GetRenderTargetTexture());
 		FScreenPassRenderTarget Output = FScreenPassRenderTarget::CreateViewFamilyOutput(OutputTexture, InView);
@@ -6743,7 +6748,7 @@ void VirtualTextureFeedbackBegin(FRDGBuilder& GraphBuilder, TArrayView<const FVi
 	const uint32 FeedbackTileSize = Views.Num() > 0 ? Views[0].Family->VirtualTextureFeedbackFactor : 0;
 	const EShaderPlatform FeedbackShaderPlatform = Views.Num() > 0 ? Views[0].GetShaderPlatform() : GMaxRHIShaderPlatform;
 	static const bool bCanUseDebugMaterials = ShouldCompileODSCOnlyShaders();
-	const bool bExtendFeedbackForDebug = Views.Num() > 0 ? Views[0].Family->EngineShowFlags.VisualizeVirtualTexture && bCanUseDebugMaterials : false;
+	const bool bExtendFeedbackForDebug = Views.Num() > 0 ? Views[0].Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeVirtualTexture && bCanUseDebugMaterials : false;
 	VirtualTexture::BeginFeedback(GraphBuilder, SceneTextureExtent, FeedbackTileSize, bExtendFeedbackForDebug, FeedbackShaderPlatform);
 }
 
@@ -6836,12 +6841,12 @@ bool IsDeferredPrimitiveAlphaHoldoutSupported()
 bool IsPrimitiveAlphaHoldoutEnabled(const FViewInfo& View)
 {
 	// Note: r.Deferred.SupportPrimitiveAlphaHoldout excludes the path tracer
-	const bool bSupportPrimitiveAlphaHoldout = View.Family->EngineShowFlags.PathTracing ? true : CVarPrimitiveAlphaHoldoutSupport.GetValueOnRenderThread();
+	const bool bSupportPrimitiveAlphaHoldout = View.Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing ? true : CVarPrimitiveAlphaHoldoutSupport.GetValueOnRenderThread();
 
 	return bSupportPrimitiveAlphaHoldout
 		&& (GetFeatureLevelShadingPath(View.GetFeatureLevel()) != EShadingPath::Mobile) 
 		&& IsPostProcessingWithAlphaChannelSupported()
-		&& View.Family->EngineShowFlags.AllowPrimitiveAlphaHoldout
+		&& View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().AllowPrimitiveAlphaHoldout
 		&& !View.bIsReflectionCapture; // Force-disable primitive alpha holdout during reflection captures
 }
 

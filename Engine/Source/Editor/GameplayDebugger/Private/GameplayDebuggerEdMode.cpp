@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameplayDebuggerEdMode.h"
+#include "ShowFlags/DebugShowFlags.h"
 
 #include "CoreGlobals.h"
 #include "GameplayDebuggerToolkit.h"
@@ -108,7 +109,7 @@ bool FGameplayDebuggerEdMode::InputKey(FEditorViewportClient* InViewportClient, 
 
 void FGameplayDebuggerEdMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime)
 {
-	if (ViewportClient == nullptr || !ViewportClient->EngineShowFlags.DebugAI)
+	if (ViewportClient == nullptr || !ViewportClient->EngineShowFlags.As<FDebugShowFlags>().DebugAI)
 	{
 		Owner->DeactivateMode(FGameplayDebuggerEdMode::EM_GameplayDebugger);
 	}

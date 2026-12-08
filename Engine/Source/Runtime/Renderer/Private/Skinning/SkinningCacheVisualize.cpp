@@ -17,6 +17,7 @@
 #include "SystemTextures.h"
 #include "UnrealEngine.h"
 #include "GPUSkinCacheVisualizationData.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 
 static int32 GSkinningCacheVisualize = 0;
 static FAutoConsoleVariableRef CVarSkinningCacheVisualize(
@@ -77,7 +78,7 @@ namespace UE::SkinningCache
 			return EVisualizeMode(FMath::Clamp(GSkinningCacheVisualize, int32(EVisualizeMode::EntryState), int32(EVisualizeMode::Memory)));
 		}
 
-		if (!View.Family->EngineShowFlags.VisualizeGPUSkinCache || !Cache.HasPrimitives())
+		if (!View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGPUSkinCache || !Cache.HasPrimitives())
 		{
 			return EVisualizeMode::None;
 		}
@@ -308,7 +309,7 @@ int32 FSkinningCache::GatherVisualization(
 
 bool UE::SkinningCache::IsVisualizationEnabled(const FSceneViewFamily& ViewFamily)
 {
-	return GSkinningCacheVisualize != 0 || ViewFamily.EngineShowFlags.VisualizeGPUSkinCache;
+	return GSkinningCacheVisualize != 0 || ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGPUSkinCache;
 }
 
 void UE::SkinningCache::AddVisualizationPass(

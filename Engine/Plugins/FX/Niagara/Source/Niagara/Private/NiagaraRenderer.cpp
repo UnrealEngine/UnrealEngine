@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraRenderer.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "Engine/Texture.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
@@ -403,7 +404,7 @@ FPrimitiveViewRelevance FNiagaraRenderer::GetViewRelevance(const FSceneView* Vie
 	FPrimitiveViewRelevance Result;
 	if (HasDynamicData())
 	{
-		Result.bOpaque = View->Family->EngineShowFlags.Bounds;
+		Result.bOpaque = View->Family->EngineShowFlags.As<FDebugShowFlags>().Bounds;
 		Result.bRenderInSecondStageDepthPass = bRendersInSecondaryDepthPass;
 		DynamicDataRender->GetMaterialRelevance().SetPrimitiveViewRelevance(Result);
 	}

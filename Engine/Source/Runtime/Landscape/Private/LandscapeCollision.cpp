@@ -60,6 +60,8 @@
 #include "PrimitiveSceneProxy.h"
 #include "DynamicMeshBuilder.h"
 #include "VisualLogger/VisualLogger.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #if WITH_EDITORONLY_DATA
 #include "DerivedDataCache.h"
@@ -708,7 +710,7 @@ FPrimitiveSceneProxy* ULandscapeHeightfieldCollisionComponent::CreateSceneProxy(
 			FMatrix LocalToWorldNoScale = GetLocalToWorld();
 			LocalToWorldNoScale.RemoveScaling();
 
-			const bool bDrawCollision = ViewFamily.EngineShowFlags.Collision && ViewFamily.EngineShowFlags.Landscape && IsCollisionEnabled();
+			const bool bDrawCollision = ViewFamily.EngineShowFlags.As<FDebugShowFlags>().Collision && ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Landscape && IsCollisionEnabled();
 
 			const bool bShowPhysicalMaterial = CVarLandscapeCollisionMeshShowPhysicalMaterial.GetValueOnRenderThread();
 			const float HeightOffset = CVarLandscapeCollisionMeshHeightOffset.GetValueOnRenderThread();
@@ -757,7 +759,7 @@ FPrimitiveSceneProxy* ULandscapeHeightfieldCollisionComponent::CreateSceneProxy(
 		virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 		{
 			// Should we draw this because collision drawing is enabled, and we have collision
-			const bool bShowForCollision = View->Family->EngineShowFlags.Collision && IsCollisionEnabled();
+			const bool bShowForCollision = View->Family->EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled();
 
 			FPrimitiveViewRelevance Result;
 			Result.bDrawRelevance = IsShown(View) || bShowForCollision;
@@ -1991,7 +1993,7 @@ void ULandscapeHeightfieldCollisionComponent::Serialize(FArchive& Ar)
 
 bool ULandscapeHeightfieldCollisionComponent::IsShown(const FEngineShowFlags& ShowFlags) const
 {
-	return ShowFlags.Landscape;
+	return ShowFlags.As<FPrimitiveShowFlags>().Landscape;
 }
 
 bool ULandscapeHeightfieldCollisionComponent::DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const

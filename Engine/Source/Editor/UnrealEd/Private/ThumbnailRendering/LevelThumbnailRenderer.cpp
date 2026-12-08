@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ThumbnailRendering/LevelThumbnailRenderer.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "EngineDefines.h"
 #include "Misc/App.h"
@@ -28,7 +29,7 @@ void ULevelThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Wid
 
 		ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
 		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
-		ViewFamily.EngineShowFlags.SetDistanceCulledPrimitives(true); // show distance culled objects
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetDistanceCulledPrimitives(true); // show distance culled objects
 		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
 
 		RenderViewFamily(Canvas, &ViewFamily, CreateView(Level, &ViewFamily, X, Y, Width, Height));

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MegaLights.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "MegaLightsInternal.h"
 #include "VolumetricFog.h"
 #include "MegaLights/MegaLightsViewFamilyConfig.h"
@@ -506,9 +507,9 @@ namespace MegaLights
 	{
 		return ViewFamily.Views[0]->FinalPostProcessSettings.bMegaLights
 			&& CVarMegaLightsAllowed.GetValueOnRenderThread() != 0
-			&& ViewFamily.EngineShowFlags.Lighting
-			&& ViewFamily.EngineShowFlags.DirectLighting
-			&& ViewFamily.EngineShowFlags.MegaLights;
+			&& ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Lighting
+			&& ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DirectLighting
+			&& ViewFamily.EngineShowFlags.As<FLightingShowFlags>().MegaLights;
 	}
 
 	bool IsEnabled(const FSceneViewFamily& ViewFamily)

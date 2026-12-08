@@ -20,6 +20,7 @@ class FRHIRenderQuery;
 	FixedFlag(0, Cells, NSLOCTEXT("UnrealEd", "PrecomputedVisibilityCellsSF", "Precomputed Visibility Cells"), .DefaultOn = EShowFlagInitModes::None, .Group = SFG_Visualize)
 
 UE_DECLARE_MODULAR_SHOW_FLAGS(FPrecomputedVisibilityShowFlags, PRECOMPUTED_VISIBILITY_SHOW_FLAGS)
+#undef PRECOMPUTED_VISIBILITY_SHOW_FLAGS
 
 DECLARE_GPU_STAT_NAMED_EXTERN(HZB, TEXT("HZB"));
 

@@ -15,6 +15,8 @@
 #include "ScreenPass.h"
 #include "RenderUtils.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 
 
 class FRDGTexture;
@@ -50,14 +52,14 @@ public:
 			{
 				bPostProcessingEnabled =
 					InView.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing &&
-					!InView.Family->EngineShowFlags.VisualizeDistanceFieldAO &&
-					!InView.Family->EngineShowFlags.VisualizeShadingModels &&
-					!InView.Family->EngineShowFlags.VisualizeVolumetricCloudConservativeDensity &&
-					!InView.Family->EngineShowFlags.ShaderComplexity;
+					!InView.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeDistanceFieldAO &&
+					!InView.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeShadingModels &&
+					!InView.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeVolumetricCloudConservativeDensity &&
+					!InView.Family->EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity;
 			}
 			else
 			{
-				bPostProcessingEnabled = InView.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing && !InView.Family->EngineShowFlags.ShaderComplexity && IsMobileHDR();
+				bPostProcessingEnabled = InView.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing && !InView.Family->EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity && IsMobileHDR();
 			}
 
 			if (CapturePhase != EMediaCapturePhase::BeforePostProcessing && CapturePhase != EMediaCapturePhase::EndFrame && CapturePhase != EMediaCapturePhase::PostRender)

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ComponentVisualizers/LightComponentVisualizer.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "CapsuleLightEntityComponent.h"
 #include "ComponentVisualizers/VerseHandleProperties.h"
@@ -364,7 +365,7 @@ void FLightComponentVisualizerBase::Render(IToolsContextRenderAPI* RenderAPI) co
 	}
 
 	const FSceneView* SceneView = RenderAPI->GetSceneView();
-	if (IsHiddenByLightRadiusShowFlag() && SceneView != nullptr && !SceneView->Family->EngineShowFlags.LightRadius)
+	if (IsHiddenByLightRadiusShowFlag() && SceneView != nullptr && !SceneView->Family->EngineShowFlags.As<FEditorShowFlags>().LightRadius)
 	{
 		return;
 	}
@@ -392,7 +393,7 @@ bool FLightComponentVisualizerBase::IsDrawnInActiveViewport() const
 		const TSharedPtr<SEditorViewport> ViewportWidget = ViewportClient->GetEditorViewportWidget();
 		if (ViewportWidget.IsValid() && ViewportWidget->IsHovered())
 		{
-			return ViewportClient->EngineShowFlags.LightRadius;
+			return ViewportClient->EngineShowFlags.As<FEditorShowFlags>().LightRadius;
 		}
 
 		if (ViewportClient->Viewport == ActiveViewport)
@@ -401,7 +402,7 @@ bool FLightComponentVisualizerBase::IsDrawnInActiveViewport() const
 		}
 	}
 
-	return ActiveViewportClient == nullptr || ActiveViewportClient->EngineShowFlags.LightRadius;
+	return ActiveViewportClient == nullptr || ActiveViewportClient->EngineShowFlags.As<FEditorShowFlags>().LightRadius;
 }
 
 FTransform FLightComponentVisualizerBase::GetTargetLocalToWorld() const

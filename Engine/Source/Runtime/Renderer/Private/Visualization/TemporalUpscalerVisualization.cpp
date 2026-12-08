@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TemporalUpscalerVisualization.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "EngineShowFlags.h"
 #include "RenderTargetViewModeCompositor.h"
 
@@ -335,7 +336,7 @@ namespace UE::Renderer::TemporalUpscaler::ViewModes
 				{
 					Mode = EMode::TSROverview;
 				}
-				else if (EngineShowFlags.VisualizeTemporalUpscaler)
+				else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeTemporalUpscaler)
 				{
 					Mode = EMode::TemporalUpscalerOverview;
 				}

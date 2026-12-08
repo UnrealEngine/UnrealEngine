@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NaniteShared.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "RHI.h"
 #include "RenderUtils.h"
 #include "SceneUtils.h"
@@ -575,7 +576,7 @@ bool ShouldRenderNanite(const FScene* Scene, const FViewInfo& View, bool bCheckF
 		if (Nanite::GStreamingManager.HasResourceEntries())
 		{
 			// Is the view family showing Nanite meshes?
-			return View.Family->EngineShowFlags.NaniteMeshes;
+			return View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().NaniteMeshes;
 		}
 	}
 
@@ -589,7 +590,7 @@ bool WouldRenderNanite(const FScene* Scene, const FViewInfo& View, bool bCheckFo
 	if (Scene && UseNanite(Scene->GetShaderPlatform(), bCheckForAtomicSupport, bCheckForProjectSetting))
 	{
 		// Is the view family showing would-be Nanite meshes?
-		return View.Family->EngineShowFlags.NaniteMeshes;
+		return View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().NaniteMeshes;
 	}
 
 	// Nanite would not render for this view

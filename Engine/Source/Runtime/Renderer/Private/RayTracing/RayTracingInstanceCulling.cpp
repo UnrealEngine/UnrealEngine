@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc.All Rights Reserved.
 
 #include "RayTracingInstanceCulling.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 #if RHI_RAYTRACING
 
@@ -68,7 +69,7 @@ static TAutoConsoleVariable<int32> CVarRayTracingCullingUseDistanceToBox(
 RayTracing::ECullingMode RayTracing::GetCullingMode(const FEngineShowFlags& ShowFlags)
 {
 	// Disable culling if path tracer is used, so that path tracer matches raster view
-	if (ShowFlags.PathTracing)
+	if (ShowFlags.As<FLightingShowFlags>().PathTracing)
 	{
 		return ECullingMode::Disabled;
 	}

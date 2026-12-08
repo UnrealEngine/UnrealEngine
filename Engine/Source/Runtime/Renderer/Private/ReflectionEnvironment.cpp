@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "ReflectionEnvironment.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "AmbientLightingVolumeSceneProxy.h"
 #include "Components/AmbientLightingVolumeComponent.h"
 #include "Components/ReflectionCaptureComponent.h"
@@ -874,7 +875,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::UpdateSkyIrradianceBuffer(
 	// (possibly within one graph), so the upload depends only on scene state, and families with SkyLighting off skip it
 	// (their views zero View.SkyLightColor instead).
 	const bool bRealTimeCapture = Extension.CanSampleSkyLightRealTimeCaptureData();
-	const bool bUploadIrradiance = !bRealTimeCapture && ViewFamily->EngineShowFlags.SkyLighting;
+	const bool bUploadIrradiance = !bRealTimeCapture && ViewFamily->EngineShowFlags.As<FLightingShowFlags>().SkyLighting;
 
 	// Skylights with static lighting already had their diffuse contribution baked into lightmaps, but still provide
 	// their brightness for reflection normalization (GetSkyLightCubemapBrightness).

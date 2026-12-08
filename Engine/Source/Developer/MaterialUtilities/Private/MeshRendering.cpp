@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MeshRendering.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "EngineDefines.h"
 #include "ShowFlags.h"
 #include "RHI.h"
@@ -783,7 +784,7 @@ bool FMeshRenderer::RenderMaterialTexCoordScales(struct FMaterialMergeData& InMa
 
 	// Only the response is read: skip drawing the material to the canvas.
 	FEngineShowFlags ShowFlags(ESFIM_Game);
-	ShowFlags.SetRendering(false);
+	ShowFlags.AsMutable<FPrimitiveShowFlags>().SetRendering(false);
 	FSceneViewFamily ViewFamily(FSceneViewFamily::ConstructionValues(CanvasRenderTarget, nullptr, ShowFlags)
 		.SetTime(FGameTime()));
 	ViewFamily.RenderRequests.Add(Request);

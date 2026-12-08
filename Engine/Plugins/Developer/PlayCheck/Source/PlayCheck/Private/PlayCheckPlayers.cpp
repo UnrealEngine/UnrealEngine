@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlayCheckPlayers.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 #include "Algo/Unique.h"
 #include "Engine/Engine.h"
@@ -447,9 +448,9 @@ FPlayCheckPlayerInfo DescribePlayerInfo(const FPlayCheckPlayer& Player)
 		if (Info.bHasViewport)
 		{
 			Info.ViewportSize = LiveViewportClient->Viewport->GetSizeXY();
-			Info.ShowFlags.bLumenGlobalIllumination = LiveViewportClient->EngineShowFlags.LumenGlobalIllumination != 0;
-			Info.ShowFlags.bLumenReflections = LiveViewportClient->EngineShowFlags.LumenReflections != 0;
-			Info.ShowFlags.bVirtualShadowMapPersistentData = LiveViewportClient->EngineShowFlags.VirtualShadowMapPersistentData != 0;
+			Info.ShowFlags.bLumenGlobalIllumination = LiveViewportClient->EngineShowFlags.As<FLightingShowFlags>().LumenGlobalIllumination != 0;
+			Info.ShowFlags.bLumenReflections = LiveViewportClient->EngineShowFlags.As<FLightingShowFlags>().LumenReflections != 0;
+			Info.ShowFlags.bVirtualShadowMapPersistentData = LiveViewportClient->EngineShowFlags.As<FLightingShowFlags>().VirtualShadowMapPersistentData != 0;
 		}
 	}
 

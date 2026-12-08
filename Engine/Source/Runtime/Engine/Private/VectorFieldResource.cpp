@@ -5,6 +5,7 @@
 ==============================================================================*/
 
 #include "VectorField/VectorFieldResource.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "Components/PrimitiveComponent.h"
 #include "PrimitiveViewRelevance.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -700,7 +701,7 @@ public:
 				DrawVectorFieldBounds(PDI, View, VectorFieldInstance);
 
 				// Draw a visualization of the vectors contained in the field when selected.
-				if (IsSelected() || View->Family->EngineShowFlags.VectorFields)
+				if (IsSelected() || View->Family->EngineShowFlags.As<FDebugShowFlags>().VectorFields)
 				{
 					FVectorFieldCollectorResources& CollectorResources = Collector.AllocateOneFrameResource<FVectorFieldCollectorResources>(View->GetFeatureLevel());
 					CollectorResources.VisualizationVertexFactory.InitResource(Collector.GetRHICommandList());

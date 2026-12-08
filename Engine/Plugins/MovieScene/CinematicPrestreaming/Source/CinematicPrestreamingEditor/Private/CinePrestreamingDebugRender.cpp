@@ -2,6 +2,7 @@
 
 #include "CinePrestreamingDebugRender.h"
 
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "VT/VirtualTextureVisualizationData.h"
 
 UCinePrestreamingDebugRender::UCinePrestreamingDebugRender() 
@@ -39,6 +40,6 @@ void UCinePrestreamingDebugRender::GetViewShowFlags(FEngineShowFlags& OutShowFla
 	const bool bVisualizeVirtualTexture = VirtualTextureDebugMode != EVirtualTextureVisualizationMode::None;
 
 	OutShowFlag = FEngineShowFlags(EShowFlagInitMode::ESFIM_Game);
-	OutShowFlag.SetVisualizeVirtualTexture(bVisualizeVirtualTexture);
+	OutShowFlag.AsMutable<FVisualizeShowFlags>().SetVisualizeVirtualTexture(bVisualizeVirtualTexture);
 	OutViewModeIndex = bVisualizeVirtualTexture ? EViewModeIndex::VMI_VisualizeVirtualTexture : EViewModeIndex::VMI_Lit;
 }

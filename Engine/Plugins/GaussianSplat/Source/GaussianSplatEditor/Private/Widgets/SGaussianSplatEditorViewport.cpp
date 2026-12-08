@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SGaussianSplatEditorViewport.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Engine/World.h"
@@ -45,7 +46,7 @@ public:
 
 		FEditorViewportClient::SetViewMode(VMI_Lit);
 
-		EngineShowFlags.SetSnap(0);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(0);
 		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetEyeAdaptation(false);
 		ExposureSettings.bFixed = true;
 		ExposureSettings.FixedEV100 = 1.0f;
@@ -203,7 +204,7 @@ void SGaussianSplatEditorViewport::Construct(FArguments InArgs, TSharedPtr<FGaus
 
 	SEditorViewport::Construct(SEditorViewport::FArguments());
 
-	Client->EngineShowFlags.SetGrid(false);
+	Client->EngineShowFlags.AsMutable<FEditorShowFlags>().SetGrid(false);
 
 	// The viewport has no size until layout, so this frames for the client's default aspect ratio
 	if (IsObjectSized())

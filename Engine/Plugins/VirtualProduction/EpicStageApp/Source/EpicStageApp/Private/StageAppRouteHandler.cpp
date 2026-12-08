@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StageAppRouteHandler.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "CanvasTypes.h"
 #include "Components/DisplayClusterCameraComponent.h"
@@ -553,7 +554,7 @@ void FStageAppRouteHandler::HandleWebSocketNDisplayPreviewRender(const FRemoteCo
 	}
 
 	RenderSettings.RenderType = StageAppRouteHandlerUtils::GetInternalPreviewRenderType(PreviewSettings.RenderType);
-	RenderSettings.EngineShowFlags.SetSelectionOutline(false);
+	RenderSettings.EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(false);
 	
 	EDisplayClusterMeshProjectionType ProjectionType;
 	bool bIsOrthographic;

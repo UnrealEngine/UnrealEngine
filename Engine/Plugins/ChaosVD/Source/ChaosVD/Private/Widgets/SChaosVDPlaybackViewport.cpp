@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SChaosVDPlaybackViewport.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "ChaosVDCommands.h"
 #include "ChaosVDEditorMode.h"
@@ -492,9 +494,9 @@ TSharedRef<FEditorViewportClient> SChaosVDPlaybackViewport::MakeEditorViewportCl
 	NewViewport->VisibilityDelegate.BindLambda([] {return true; });
 
 	NewViewport->EngineShowFlags.DisableAdvancedFeatures();
-	NewViewport->EngineShowFlags.SetSelectionOutline(true);
-	NewViewport->EngineShowFlags.SetSnap(false);
-	NewViewport->EngineShowFlags.SetBillboardSprites(true);
+	NewViewport->EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(true);
+	NewViewport->EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(false);
+	NewViewport->EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetBillboardSprites(true);
 
 	return StaticCastSharedRef<FEditorViewportClient>(NewViewport.ToSharedRef());
 }

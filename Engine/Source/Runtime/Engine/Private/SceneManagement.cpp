@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneManagement.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "EngineModule.h"
@@ -257,7 +259,7 @@ void TSimpleElementCollector<AllocatorType>::DrawBatchedElements(FRHICommandList
 		RHICmdList,
 		DrawRenderState,
 		InView,
-		InView.Family->EngineShowFlags.HitProxies,
+		InView.Family->EngineShowFlags.As<FEditorShowFlags>().HitProxies,
 		1.0f,
 		Filter,
 		NumInstances,
@@ -979,7 +981,7 @@ FLODMask ComputeLODForMeshes(const TArray<class FStaticMeshBatchRelevance>& Stat
 			LODToRender.SetLOD(FMath::Clamp(ForcedLODLevel, MinLOD, MaxLOD));
 		}
 	}
-	else if (LODView.Family->EngineShowFlags.LOD && NumMeshes)
+	else if (LODView.Family->EngineShowFlags.As<FPrimitiveShowFlags>().LOD && NumMeshes)
 	{
 		if (bDitheredLODTransition && StaticMeshRelevances[0].bDitheredLODTransition)
 		{

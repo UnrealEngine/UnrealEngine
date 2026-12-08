@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneCaptureToolset.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "BufferVisualizationData.h"
@@ -258,35 +259,6 @@ namespace
 
 	static_assert(VMI_Max == 51,
 		"EViewModeIndex changed: review SceneCaptureToolset mode support, exclusions and availability gates.");
-
-	template<EShowFlagGroup Group>
-	struct TIsVisualizationShowFlagGroup
-	{
-		static constexpr int32 Value = 0;
-	};
-
-	template<>
-	struct TIsVisualizationShowFlagGroup<SFG_Visualize>
-	{
-		static constexpr int32 Value = 1;
-	};
-
-	// Count built-in definitions, not enabled flags: Shipping-fixed flags still belong to their group.
-	constexpr int32 BuiltInVisualizationFlagCount = []()
-	{
-		int32 Count = 0;
-#undef SHOWFLAG_ALWAYS_ACCESSIBLE
-#undef SHOWFLAG_FIXED_IN_SHIPPING
-#define SHOWFLAG_ALWAYS_ACCESSIBLE(Name, Group, ...) Count += TIsVisualizationShowFlagGroup<Group>::Value;
-#define SHOWFLAG_FIXED_IN_SHIPPING(FixedInShipping, Name, Group, ...) Count += TIsVisualizationShowFlagGroup<Group>::Value;
-#include "ShowFlagsValues.inl"
-#undef SHOWFLAG_FIXED_IN_SHIPPING
-#undef SHOWFLAG_ALWAYS_ACCESSIBLE
-		return Count;
-	}();
-
-	static_assert(BuiltInVisualizationFlagCount == 21,
-		"SFG_Visualize changed: review SceneCaptureToolset flag support, exclusions and availability gates.");
 
 	// Shared by Capture, ListModes and DescribeMode.
 	static const FModeRow GModeTable[] =
@@ -972,7 +944,7 @@ namespace
 			// Keep tonemapping enabled so post-tonemap channels include the film curve and grading.
 			// Pre-tonemap channels are captured at their materials' blendable locations.
 			ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
-			ViewFamily.EngineShowFlags.SetVisualizeBuffer(true);
+			ViewFamily.EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeBuffer(true);
 			break;
 		}
 
@@ -1129,7 +1101,7 @@ void UE::SceneCaptureToolset::ValidateSfgVisualizeFlagNames()
 		const int32 FlagIndex = FEngineShowFlags::FindIndexByName(GetEngineKey(Row));
 		ensureMsgf(FlagIndex >= 0,
 			TEXT("SceneCaptureToolset: SfgVisualize flag '%s' did not resolve to a valid index. "
-				 "Check the flag name against ShowFlagsValues.inl and the modules that declare modular show flags."),
+				 "Check the flag name against the modules that declare modular show flags."),
 			GetEngineKey(Row));
 	}
 }

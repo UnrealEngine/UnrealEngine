@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DisplayClusterMeshProjectionRenderer.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
@@ -988,7 +989,7 @@ void FDisplayClusterMeshProjectionRenderer::Render(FCanvas* Canvas, FSceneInterf
 				ViewFamily.FrameNumber = GFrameNumber;
 			}
 
-			ViewFamily.EngineShowFlags.SetHitProxies(bIsHitTesting);
+			ViewFamily.EngineShowFlags.AsMutable<FEditorShowFlags>().SetHitProxies(bIsHitTesting);
 
 			FScenePrimitiveRenderingContextScopeHelper ScenePrimitiveRenderingContextScopeHelper(GetRendererModule().BeginScenePrimitiveRendering(GraphBuilder, &ViewFamily));
 
@@ -1005,7 +1006,7 @@ void FDisplayClusterMeshProjectionRenderer::Render(FCanvas* Canvas, FSceneInterf
 			switch (RenderSettings.RenderType)
 			{
 			case EDisplayClusterMeshProjectionOutput::Color:
-				if (ViewFamily.EngineShowFlags.HitProxies)
+				if (ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies)
 				{
 					RenderHitProxyOutput(GraphBuilder, View, RenderSettings, OutputRenderTargetBinding, HitProxyConsumer);
 				}
@@ -1051,7 +1052,7 @@ void FDisplayClusterMeshProjectionRenderer::RenderColorOutput(FRDGBuilder& Graph
 	AddTranslucencyRenderPass(GraphBuilder, View, RenderSettings, ColorRenderTargetBinding, DepthStencilBinding);
 
 #if WITH_EDITOR
-	if (RenderSettings.EngineShowFlags.SelectionOutline)
+	if (RenderSettings.EngineShowFlags.As<FEditorShowFlags>().SelectionOutline)
 	{
 		const FRDGTextureDesc SelectionDepthDesc = FRDGTextureDesc::Create2D(OutputRenderTargetBinding.GetTexture()->Desc.Extent, PF_DepthStencil, FClearValueBinding::DepthFar, TexCreate_DepthStencilTargetable | TexCreate_ShaderResource);
 		FRDGTextureRef SelectionDepthTexture = GraphBuilder.CreateTexture(SelectionDepthDesc, TEXT("DisplayClusterMeshProjection.SelectionDepthTexture"));
@@ -1970,7 +1971,7 @@ void FDisplayClusterMeshProjectionRenderer::RenderScenes(FCanvas* Canvas, const 
 					ViewFamily.FrameNumber = GFrameNumber;
 				}
 
-				ViewFamily.EngineShowFlags.SetHitProxies(bIsHitTesting);
+				ViewFamily.EngineShowFlags.AsMutable<FEditorShowFlags>().SetHitProxies(bIsHitTesting);
 
 				ScopeHelpers.Add(MakeShared<FScenePrimitiveRenderingContextScopeHelper>(GetRendererModule().BeginScenePrimitiveRendering(GraphBuilder, &ViewFamily)));
 
@@ -1988,7 +1989,7 @@ void FDisplayClusterMeshProjectionRenderer::RenderScenes(FCanvas* Canvas, const 
 			switch (RenderSettings.RenderType)
 			{
 			case EDisplayClusterMeshProjectionOutput::Color:
-				if (ViewFamilies[0]->EngineShowFlags.HitProxies)
+				if (ViewFamilies[0]->EngineShowFlags.As<FEditorShowFlags>().HitProxies)
 				{
 					RenderHitProxyOutput(GraphBuilder, SceneViews[0], RenderSettings, OutputRenderTargetBinding, HitProxyConsumer);
 				}
@@ -2040,7 +2041,7 @@ void FDisplayClusterMeshProjectionRenderer::RenderColorOutputs(FRDGBuilder& Grap
 	}
 
 #if WITH_EDITOR
-	if (RenderSettings.EngineShowFlags.SelectionOutline)
+	if (RenderSettings.EngineShowFlags.As<FEditorShowFlags>().SelectionOutline)
 	{
 		const FRDGTextureDesc SelectionDepthDesc = FRDGTextureDesc::Create2D(OutputRenderTargetBinding.GetTexture()->Desc.Extent, PF_DepthStencil, FClearValueBinding::DepthFar, TexCreate_DepthStencilTargetable | TexCreate_ShaderResource);
 		FRDGTextureRef SelectionDepthTexture = GraphBuilder.CreateTexture(SelectionDepthDesc, TEXT("DisplayClusterMeshProjection.SelectionDepthTexture"));

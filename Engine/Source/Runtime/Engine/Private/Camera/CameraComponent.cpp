@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Camera/CameraComponent.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "Camera/CameraTypes.h"
 #include "Camera/CameraLookatTrackingInterface.h"
@@ -43,7 +44,7 @@ FPrimitiveSceneProxy* UCameraProxyMeshComponent::CreateSceneProxy()
 
 		virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 		{
-			if (View->Family->EngineShowFlags.Cameras)
+			if (View->Family->EngineShowFlags.As<FEditorShowFlags>().Cameras)
 			{
 				return FStaticMeshSceneProxy::GetViewRelevance(View);
 			}

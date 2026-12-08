@@ -4,12 +4,13 @@
 
 #include "AttenuatedComponentVisualizer.h"
 #include "Components/AudioComponent.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 class FAudioComponentVisualizer : public TAttenuatedComponentVisualizer<UAudioComponent>
 {
 private:
 	virtual bool IsVisualizerEnabled(const FEngineShowFlags& ShowFlags) const override
 	{
-		return ShowFlags.AudioRadius;
+		return ShowFlags.As<FEditorShowFlags>().AudioRadius;
 	}
 };

@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GroomComponent.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "GeometryCacheComponent.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -723,8 +726,8 @@ public:
 			return;
 		}
 
-		const bool bWireframe = AllowDebugViewmodes() && FirstActiveView->Family->EngineShowFlags.Wireframe;
-		const EHairViewRayTracingMask ViewRayTracingMask = FirstActiveView->Family->EngineShowFlags.PathTracing ? EHairViewRayTracingMask::PathTracing : EHairViewRayTracingMask::RayTracing;
+		const bool bWireframe = AllowDebugViewmodes() && FirstActiveView->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
+		const EHairViewRayTracingMask ViewRayTracingMask = FirstActiveView->Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing ? EHairViewRayTracingMask::PathTracing : EHairViewRayTracingMask::RayTracing;
 		if (bWireframe)
 			return;
 
@@ -940,7 +943,7 @@ public:
 					if (ViewMode == EGroomViewMode::Bounds)
 					{
 						FEngineShowFlags LocalShowFlags = ViewFamily.EngineShowFlags;
-						LocalShowFlags.Bounds = true;
+						LocalShowFlags.AsMutable<FDebugShowFlags>().Bounds = true;
 						RenderBounds(Collector.GetPDI(ViewIndex), LocalShowFlags, GetBounds(), true);
 					}
 					else
@@ -999,7 +1002,7 @@ public:
 			{
 				MaterialRenderProxy = HairGroupMaterialProxies[GroupIndex].Meshes[IntLODIndex];
 			}
-			bWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.Wireframe;
+			bWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 		}
 		else if (GeometryType == EHairGeometryType::Cards)
 		{
@@ -1020,7 +1023,7 @@ public:
 			{
 				MaterialRenderProxy = HairGroupMaterialProxies[GroupIndex].Cards[IntLODIndex];
 			}
-			bWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.Wireframe;
+			bWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 		}
 		else // if (GeometryType == EHairGeometryType::Strands)
 		{
@@ -1035,7 +1038,7 @@ public:
 			{
 				MaterialRenderProxy = HairGroupMaterialProxies[GroupIndex].Strands;
 			}
-			bWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.Wireframe;
+			bWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 		}
 
 		if (MaterialRenderProxy == nullptr || !bIsVisible)
@@ -1167,10 +1170,10 @@ public:
 	{
 		// When path tracing is enabled force DrawRelevance if not visible in main view ('hidden in game'), 
 		// but visible in shadow 'hidden shadow') so that raytracing geometry is created/updated correctly
-		const bool bPathtracing = View->Family->EngineShowFlags.PathTracing;
+		const bool bPathtracing = View->Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing;
 		const bool bIsShown = IsShown(View);
 		const bool bForceDrawRelevance = bPathtracing && (!bIsShown && (IsShadowCast(View) || bAffectIndirectLightingWhileHidden));
-		const bool bVisible = View->Family->EngineShowFlags.Hair;
+		const bool bVisible = View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Hair;
 
 		bool bUseCardsOrMesh = false;
 		for (const TRefCountPtr<FHairGroupInstance>& Instance : HairGroupInstances)

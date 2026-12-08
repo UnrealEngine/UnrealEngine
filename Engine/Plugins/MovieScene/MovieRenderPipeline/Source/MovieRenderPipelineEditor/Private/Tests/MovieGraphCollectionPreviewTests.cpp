@@ -43,6 +43,7 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -979,9 +980,9 @@ bool FMovieGraphCollectionPreviewPathTracingResetTest::RunTest(const FString& Pa
 	auto TestViewportReset = [this](const TCHAR* InDescription, TFunctionRef<void()> InOperation, const bool bInExpectedReset)
 	{
 		FLevelEditorViewportClient PathTracingViewport(nullptr);
-		PathTracingViewport.EngineShowFlags.SetPathTracing(true);
+		PathTracingViewport.EngineShowFlags.AsMutable<FLightingShowFlags>().SetPathTracing(true);
 		FLevelEditorViewportClient LitViewport(nullptr);
-		LitViewport.EngineShowFlags.SetPathTracing(false);
+		LitViewport.EngineShowFlags.AsMutable<FLightingShowFlags>().SetPathTracing(false);
 		InOperation();
 		TestEqual(InDescription, PathTracingViewport.GetIsCameraCut(), bInExpectedReset);
 		TestFalse(TEXT("Lit viewports do not reset temporal history"), LitViewport.GetIsCameraCut());

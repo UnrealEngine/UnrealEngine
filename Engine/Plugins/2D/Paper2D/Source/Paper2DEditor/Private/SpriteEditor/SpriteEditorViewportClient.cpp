@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SpriteEditor/SpriteEditorViewportClient.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "InputKeyEventArgs.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialShared.h"
@@ -670,13 +671,13 @@ void FSpriteEditorViewportClient::ToggleShowSpriteNames()
 
 void FSpriteEditorViewportClient::ToggleShowMeshEdges()
 {
-	EngineShowFlags.SetMeshEdges(!EngineShowFlags.MeshEdges);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetMeshEdges(!EngineShowFlags.As<FEditorShowFlags>().MeshEdges);
 	Invalidate(); 
 }
 
 bool FSpriteEditorViewportClient::IsShowMeshEdgesChecked() const
 {
-	return EngineShowFlags.MeshEdges;
+	return EngineShowFlags.As<FEditorShowFlags>().MeshEdges;
 }
 
 // Find all related sprites (not including self)

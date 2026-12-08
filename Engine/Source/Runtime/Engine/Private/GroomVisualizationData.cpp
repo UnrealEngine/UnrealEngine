@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GroomVisualizationData.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/Material.h"
 #include "Misc/ConfigCacheIni.h"
@@ -90,11 +92,11 @@ EGroomViewMode GetGroomViewMode(const FSceneView& View)
 		}
 
 		const FGroomVisualizationData& VisualizationData = GetGroomVisualizationData();
-		if (View.Family && View.Family->EngineShowFlags.VisualizeGroom)
+		if (View.Family && View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGroom)
 		{
 			Out = VisualizationData.GetViewMode(View.CurrentGroomVisualizationMode);
 		}
-		else if (View.Family && View.Family->EngineShowFlags.LODColoration)
+		else if (View.Family && View.Family->EngineShowFlags.As<FViewModeShowFlags>().LODColoration)
 		{
 			Out = EGroomViewMode::LODColoration;
 		}

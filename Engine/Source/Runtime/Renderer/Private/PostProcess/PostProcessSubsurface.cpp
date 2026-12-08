@@ -11,6 +11,7 @@
 =============================================================================*/
 
 #include "PostProcess/PostProcessSubsurface.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/SubsurfaceProfile.h"
@@ -259,7 +260,7 @@ int32 GetSSSBurleyBilateralFilterKernelFunctionType()
 ESubsurfaceMode GetSubsurfaceModeForView(const FViewInfo& View)
 {
 	const float Radius = GetSubsurfaceRadiusScale();
-	const bool bShowSubsurfaceScattering = Radius > 0 && View.Family->EngineShowFlags.SubsurfaceScattering;
+	const bool bShowSubsurfaceScattering = Radius > 0 && View.Family->EngineShowFlags.As<FLightingShowFlags>().SubsurfaceScattering;
 
 	if (bShowSubsurfaceScattering)
 	{
@@ -336,7 +337,7 @@ FSubsurfaceSRVInput GetSubsurfaceSRVInput(FRDGTextureSRVRef Texture, const FScre
 
 bool IsSubsurfaceEnabled(const FEngineShowFlags& EngineShowFlags)
 {
-	const bool bEnabled = CVarSubsurfaceScattering.GetValueOnAnyThread() != 0 && EngineShowFlags.Lighting;
+	const bool bEnabled = CVarSubsurfaceScattering.GetValueOnAnyThread() != 0 && EngineShowFlags.As<FLightingShowFlags>().Lighting;
 	const bool bHasScale = CVarSSSScale.GetValueOnAnyThread() > 0.0f;
 	return (bEnabled && bHasScale);
 }

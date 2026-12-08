@@ -19,3 +19,4 @@
 	Flag(ShortRangeAmbientOcclusion, NSLOCTEXT("UnrealEd", "LumenShortRangeAmbientOcclusionSF", "Short Range Ambient Occlusion"))
 
 UE_DECLARE_MODULAR_SHOW_FLAGS(FLumenShowFlags, LUMEN_SHOW_FLAGS)
+#undef LUMEN_SHOW_FLAGS

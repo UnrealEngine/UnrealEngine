@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NavigationRewindRenderingComponent.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "AI/Navigation/NavigationTypes.h"
 #include "Algo/AnyOf.h"
@@ -551,7 +552,7 @@ void FNavigationRewindLabelHelper::DrawDebugLabels(UCanvas* Canvas, APlayerContr
 	VisibleLabelCount = 0;
 	const FSceneView* const View = Canvas ? Canvas->SceneView : nullptr;
 	if (!View || !Canvas->Canvas || Canvas->Canvas->IsHitTesting()
-		|| (View->Family && View->Family->EngineShowFlags.HitProxies))
+		|| (View->Family && View->Family->EngineShowFlags.As<FEditorShowFlags>().HitProxies))
 	{
 		return;
 	}

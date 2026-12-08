@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InstancedSkinnedMeshSceneProxy.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "InstancedSkeletalMeshObject.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Elements/SMInstance/SMInstanceElementData.h"
@@ -138,7 +139,7 @@ namespace UE::InstancedSkinnedMesh::Private
 			Proxy, EngineShowFlags, Data.CollisionTraceFlag, Data.CollisionResponseToChannels,
 			bDrawSimple, bDrawComplex);
 
-		const bool bDrawSimpleWireframeCollision = EngineShowFlags.Collision && Proxy.IsCollisionEnabled()
+		const bool bDrawSimpleWireframeCollision = EngineShowFlags.As<FDebugShowFlags>().Collision && Proxy.IsCollisionEnabled()
 			&& Data.CollisionTraceFlag != CTF_UseComplexAsSimple;
 
 		return (bInCollisionView && bDrawSimple) || bDrawSimpleWireframeCollision;

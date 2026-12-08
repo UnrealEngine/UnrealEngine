@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaTickerSceneProxy.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "Engine/Engine.h"
 #include "Framework/Ticker/AvaTickerComponent.h"
 #include "Materials/Material.h"
@@ -79,7 +80,7 @@ void FTickerSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& 
 FPrimitiveViewRelevance FTickerSceneProxy::GetViewRelevance(const FSceneView* InView) const
 {
 	FPrimitiveViewRelevance Result;
-	Result.bDrawRelevance = IsShown(InView) && InView->Family->EngineShowFlags.BillboardSprites;
+	Result.bDrawRelevance = IsShown(InView) && InView->Family->EngineShowFlags.As<FPrimitiveShowFlags>().BillboardSprites;
 	Result.bDynamicRelevance = true;
 	Result.bShadowRelevance = IsShadowCast(InView);
 	Result.bEditorPrimitiveRelevance = UseEditorCompositing(InView);

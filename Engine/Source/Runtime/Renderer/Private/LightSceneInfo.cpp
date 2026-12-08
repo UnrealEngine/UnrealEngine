@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "LightSceneInfo.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "Components/LightComponent.h"
 #include "SceneCore.h"
 #include "ScenePrivate.h"
@@ -107,25 +108,25 @@ bool FLightSceneInfo::ShouldRenderLight(const FViewInfo& View, bool bOffscreen) 
 		switch(Type)
 		{
 			case LightType_Directional:
-				if (!View.Family->EngineShowFlags.DirectionalLights) 
+				if (!View.Family->EngineShowFlags.As<FLightingShowFlags>().DirectionalLights) 
 				{
 					bLocalVisible = false;
 				}
 				break;
 			case LightType_Point:
-				if (!View.Family->EngineShowFlags.PointLights) 
+				if (!View.Family->EngineShowFlags.As<FLightingShowFlags>().PointLights) 
 				{
 					bLocalVisible = false;
 				}
 				break;
 			case LightType_Spot:
-				if (!View.Family->EngineShowFlags.SpotLights)
+				if (!View.Family->EngineShowFlags.As<FLightingShowFlags>().SpotLights)
 				{
 					bLocalVisible = false;
 				}
 				break;
 			case LightType_Rect:
-				if (!View.Family->EngineShowFlags.RectLights)
+				if (!View.Family->EngineShowFlags.As<FLightingShowFlags>().RectLights)
 				{
 					bLocalVisible = false;
 				}
@@ -205,7 +206,7 @@ bool FLightSceneInfo::IsAValidShadowPointLight(const FViewInfo& View, const FVis
 		return false;
 	}
 
-	bool bShouldCastPointShadow = View.Family->EngineShowFlags.DynamicShadows
+	bool bShouldCastPointShadow = View.Family->EngineShowFlags.As<FLightingShowFlags>().DynamicShadows
 		&& GetShadowQuality() > 0
 		&& VisibleLightInfos[GetSceneDataId()].AllProjectedShadows.Num() > 0
 		&& VisibleLightInfos[GetSceneDataId()].AllProjectedShadows.Last()->bAllocated;
@@ -220,7 +221,7 @@ bool FLightSceneInfo::SetupMobileMovableLocalSpotLightShadowParameters(const FVi
 	check(Proxy->IsLocalLight());
 	const uint8 LightType = Proxy->GetLightType();
 
-	bool bShouldCastShadow = View.Family->EngineShowFlags.DynamicShadows
+	bool bShouldCastShadow = View.Family->EngineShowFlags.As<FLightingShowFlags>().DynamicShadows
 		&& GetShadowQuality() > 0
 		&& LightType == LightType_Spot
 		&& VisibleLightInfos[Id].AllProjectedShadows.Num() > 0

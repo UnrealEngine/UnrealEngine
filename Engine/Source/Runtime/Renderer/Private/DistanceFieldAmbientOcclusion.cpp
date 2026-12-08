@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DistanceFieldAmbientOcclusion.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DeferredShadingRenderer.h"
 #include "PostProcess/PostProcessing.h"
@@ -705,9 +707,9 @@ bool ShouldRenderDeferredDynamicSkyLight(const FScene* Scene, const FSceneViewFa
 	return ReflectionExtension.HasSkyLightWithCubemapSource()
 		&& !SceneSkyLight->bWantsStaticShadowing
 		&& !SceneSkyLight->bHasStaticLighting
-		&& ViewFamily.EngineShowFlags.SkyLighting
+		&& ViewFamily.EngineShowFlags.As<FLightingShowFlags>().SkyLighting
 		&& !IsForwardShadingEnabled(Scene->GetShaderPlatform())
-		&& !ViewFamily.EngineShowFlags.VisualizeLightCulling;
+		&& !ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling;
 }
 
 bool ShouldDoReflectionEnvironment(const FScene* Scene, const FSceneViewFamily& ViewFamily)
@@ -716,14 +718,14 @@ bool ShouldDoReflectionEnvironment(const FScene* Scene, const FSceneViewFamily& 
 
 	return IsReflectionEnvironmentAvailable(SceneFeatureLevel)
 		&& Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.RegisteredReflectionCaptures.Num()
-		&& ViewFamily.EngineShowFlags.ReflectionEnvironment;
+		&& ViewFamily.EngineShowFlags.As<FLightingShowFlags>().ReflectionEnvironment;
 }
 
 bool DoesRenderUseDistanceFieldAO(const FScene* Scene, const FSceneViewFamily& ViewFamily, bool bAnyViewHasGIMethodSupportingDFAO)
 {
 	if (SupportsDistanceFieldAO(Scene->GetFeatureLevel(), Scene->GetShaderPlatform()))
 	{
-		if (bAnyViewHasGIMethodSupportingDFAO && ViewFamily.EngineShowFlags.DistanceFieldAO)
+		if (bAnyViewHasGIMethodSupportingDFAO && ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DistanceFieldAO)
 		{
 			if (GDistanceFieldAOApplyToStaticIndirect)
 			{
@@ -736,7 +738,7 @@ bool DoesRenderUseDistanceFieldAO(const FScene* Scene, const FSceneViewFamily& V
 			}
 		}
 
-		if (ViewFamily.EngineShowFlags.VisualizeDistanceFieldAO)
+		if (ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeDistanceFieldAO)
 		{
 			return true;
 		}
@@ -784,7 +786,7 @@ bool ShouldPrepareGlobalDistanceField(const FSceneRenderer* Renderer)
 		|| ((FXSystem != nullptr) && FXSystem->UsesGlobalDistanceField())
 		|| (DistanceFieldRenderer && DistanceFieldRenderer->IsGlobalDistanceFieldRequested()));
 
-	if (ViewFamily.EngineShowFlags.PathTracing)
+	if (ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing)
 	{
 		return bShouldPrepareForMaterialsOrNiagara;
 	}
@@ -804,7 +806,7 @@ bool ShouldPrepareGlobalDistanceField(const FSceneRenderer* Renderer)
 		return true;
 	}
 
-	if (ViewFamily.EngineShowFlags.VisualizeGlobalDistanceField || UE::Renderer::DistanceField::IsEndpointRequested(ViewFamily, UE::Renderer::DistanceField::GlobalSDFEndpoint))
+	if (ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGlobalDistanceField || UE::Renderer::DistanceField::IsEndpointRequested(ViewFamily, UE::Renderer::DistanceField::GlobalSDFEndpoint))
 	{
 		return true;
 	}
@@ -852,8 +854,8 @@ bool ShouldPrepareDistanceFieldScene(const FSceneRenderUpdateInputs& SceneUpdate
 			return true;
 		}
 
-		if (ViewFamily.EngineShowFlags.VisualizeGlobalDistanceField
-			|| ViewFamily.EngineShowFlags.VisualizeMeshDistanceFields
+		if (ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGlobalDistanceField
+			|| ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeMeshDistanceFields
 			|| UE::Renderer::DistanceField::IsEndpointRequested(ViewFamily, UE::Renderer::DistanceField::GlobalSDFEndpoint)
 			|| UE::Renderer::DistanceField::IsEndpointRequested(ViewFamily, UE::Renderer::DistanceField::MeshSDFEndpoint))
 		{
@@ -898,7 +900,7 @@ void FDistanceFieldSceneRenderer::InitMobileDistanceFieldAO(bool bAnyViewHasGIMe
 		&& !GDistanceFieldAOApplyToStaticIndirect
 		&& ShouldRenderDistanceFieldAO(Views, ViewFamily->EngineShowFlags, bAnyViewHasGIMethodSupportingDFAO)
 		&& Scene.GetExtension<FDistanceFieldSceneExtension>().ShouldRenderDistanceFieldLighting(Views)
-		&& ViewFamily->EngineShowFlags.AmbientOcclusion
+		&& ViewFamily->EngineShowFlags.As<FLightingShowFlags>().AmbientOcclusion
 		&& (!Views[0].bIsReflectionCapture || Views[0].IsRuntimeReflectionCapture());
 }
 
@@ -1028,7 +1030,7 @@ void FDistanceFieldSceneRenderer::RenderDistanceFieldLighting(
 
 bool ShouldRenderDistanceFieldAO(TConstArrayView<FViewInfo> Views, const FEngineShowFlags& EngineShowFlags, bool bAnyViewHasGIMethodSupportingDFAO)
 {
-	return EngineShowFlags.DistanceFieldAO
+	return EngineShowFlags.As<FLightingShowFlags>().DistanceFieldAO
 		&& bAnyViewHasGIMethodSupportingDFAO
-		&& !EngineShowFlags.PathTracing;
+		&& !EngineShowFlags.As<FLightingShowFlags>().PathTracing;
 }

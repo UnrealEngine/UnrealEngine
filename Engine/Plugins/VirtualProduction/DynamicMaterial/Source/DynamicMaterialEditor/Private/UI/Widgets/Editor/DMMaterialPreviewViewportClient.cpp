@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UI/Widgets/Editor/DMMaterialPreviewViewportClient.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AdvancedPreviewScene.h"
@@ -32,9 +33,9 @@ FDMMaterialPreviewViewportClient::FDMMaterialPreviewViewportClient(const TShared
 	SetRealtime(true);
 
 	EngineShowFlags.DisableAdvancedFeatures();
-	EngineShowFlags.SetSnap(0);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(0);
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(true);
-	EngineShowFlags.SetPivot(false);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetPivot(false);
 
 	OverrideNearClipPlane(1.0f);
 	bUsingOrbitCamera = true;

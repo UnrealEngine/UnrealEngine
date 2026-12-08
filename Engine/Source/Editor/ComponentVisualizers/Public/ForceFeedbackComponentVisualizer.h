@@ -4,12 +4,13 @@
 
 #include "AttenuatedComponentVisualizer.h"
 #include "Components/ForceFeedbackComponent.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 class FForceFeedbackComponentVisualizer : public TAttenuatedComponentVisualizer<UForceFeedbackComponent>
 {
 private:
 	virtual bool IsVisualizerEnabled(const FEngineShowFlags& ShowFlags) const override
 	{
-		return ShowFlags.ForceFeedbackRadius;
+		return ShowFlags.As<FEditorShowFlags>().ForceFeedbackRadius;
 	}
 };

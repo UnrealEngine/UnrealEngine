@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneCaptureToolset.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #if WITH_EDITOR
 
@@ -171,7 +172,7 @@ namespace
 
 		virtual void PostCaptureViewFamily(FSceneViewFamily& Family) override
 		{
-			if (bArmed && Family.RenderTarget == TargetViewport && !Family.EngineShowFlags.HitProxies && Family.Views.Num() == 1)
+			if (bArmed && Family.RenderTarget == TargetViewport && !Family.EngineShowFlags.As<FEditorShowFlags>().HitProxies && Family.Views.Num() == 1)
 			{
 				// All game-thread view modifiers have run. Own the values because the renderer
 				// can keep this extension alive after the caller and original view family return.
@@ -307,9 +308,9 @@ FSceneCaptureResult USceneCaptureToolset::CaptureEditorViewport(
 	// guarantees restoration on every return path, including failures.
 	const FVector SavedLocation = ViewportClient->GetViewLocation();
 	const FRotator SavedRotation = ViewportClient->GetViewRotation();
-	const bool bSavedModeWidgets = ViewportClient->EngineShowFlags.ModeWidgets != 0;
-	const bool bSavedSelectionOutline = ViewportClient->EngineShowFlags.SelectionOutline != 0;
-	const bool bSavedSelection = ViewportClient->EngineShowFlags.Selection != 0;
+	const bool bSavedModeWidgets = ViewportClient->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets != 0;
+	const bool bSavedSelectionOutline = ViewportClient->EngineShowFlags.As<FEditorShowFlags>().SelectionOutline != 0;
+	const bool bSavedSelection = ViewportClient->EngineShowFlags.As<FEditorShowFlags>().Selection != 0;
 
 	// Drawing with LOD view locking propagates this camera to other level viewports.
 	// Preserve those cameras as well, without changing the LOD settings used to render.
@@ -344,9 +345,9 @@ FSceneCaptureResult USceneCaptureToolset::CaptureEditorViewport(
 	}
 	if (bModifyShowFlags)
 	{
-		ViewportClient->EngineShowFlags.SetModeWidgets(false);
-		ViewportClient->EngineShowFlags.SetSelectionOutline(false);
-		ViewportClient->EngineShowFlags.SetSelection(false);
+		ViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(false);
+		ViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(false);
+		ViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelection(false);
 	}
 
 	ON_SCOPE_EXIT
@@ -372,9 +373,9 @@ FSceneCaptureResult USceneCaptureToolset::CaptureEditorViewport(
 		}
 		if (bModifyShowFlags)
 		{
-			ViewportClient->EngineShowFlags.SetModeWidgets(bSavedModeWidgets);
-			ViewportClient->EngineShowFlags.SetSelectionOutline(bSavedSelectionOutline);
-			ViewportClient->EngineShowFlags.SetSelection(bSavedSelection);
+			ViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(bSavedModeWidgets);
+			ViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(bSavedSelectionOutline);
+			ViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelection(bSavedSelection);
 		}
 		if (bModifyTransform || bModifyShowFlags)
 		{

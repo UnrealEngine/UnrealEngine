@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutomationBlueprintFunctionLibrary.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
@@ -188,10 +190,10 @@ public:
 			ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(ViewSettings->AntiAliasing);
 			ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(ViewSettings->MotionBlur);
 			ShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(ViewSettings->TemporalAA);
-			ShowFlags.SetScreenSpaceReflections(ViewSettings->ScreenSpaceReflections);
-			ShowFlags.SetScreenSpaceAO(ViewSettings->ScreenSpaceAO);
-			ShowFlags.SetDistanceFieldAO(ViewSettings->DistanceFieldAO);
-			ShowFlags.SetContactShadows(ViewSettings->ContactShadows);
+			ShowFlags.AsMutable<FLightingShowFlags>().SetScreenSpaceReflections(ViewSettings->ScreenSpaceReflections);
+			ShowFlags.AsMutable<FLightingShowFlags>().SetScreenSpaceAO(ViewSettings->ScreenSpaceAO);
+			ShowFlags.AsMutable<FLightingShowFlags>().SetDistanceFieldAO(ViewSettings->DistanceFieldAO);
+			ShowFlags.AsMutable<FLightingShowFlags>().SetContactShadows(ViewSettings->ContactShadows);
 			ShowFlags.AsMutable<FPostProcessShowFlags>().SetEyeAdaptation(ViewSettings->EyeAdaptation);
 			ShowFlags.AsMutable<FPostProcessShowFlags>().SetBloom(ViewSettings->Bloom);
 		}
@@ -317,7 +319,7 @@ void FAutomationTestScreenshotEnvSetup::Setup(UWorld* InWorld, FAutomationScreen
 		{
 			if (ViewportClient->GetEngineShowFlags())
 			{
-				ViewportClient->GetEngineShowFlags()->SetVisualizeBuffer(InOutOptions.VisualizeBuffer == NAME_None ? false : true);
+				ViewportClient->GetEngineShowFlags()->AsMutable<FVisualizeShowFlags>().SetVisualizeBuffer(InOutOptions.VisualizeBuffer == NAME_None ? false : true);
 				ViewportClient->GetEngineShowFlags()->AsMutable<FPostProcessShowFlags>().SetTonemapper(InOutOptions.VisualizeBuffer == NAME_None ? true : false);
 				ICVar->Set(*InOutOptions.VisualizeBuffer.ToString());
 			}
@@ -355,7 +357,7 @@ void FAutomationTestScreenshotEnvSetup::Restore()
 		{
 			if (ViewportClient->GetEngineShowFlags())
 			{
-				ViewportClient->GetEngineShowFlags()->SetVisualizeBuffer(false);
+				ViewportClient->GetEngineShowFlags()->AsMutable<FVisualizeShowFlags>().SetVisualizeBuffer(false);
 				ViewportClient->GetEngineShowFlags()->AsMutable<FPostProcessShowFlags>().SetTonemapper(true);
 				ICVar->Set(TEXT(""));
 			}

@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCOE/CustomizableObjectEditorViewportClient.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AnimPreviewInstance.h"
@@ -248,11 +251,11 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 	SetViewMode(VMI_Lit);
 
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(true);
-	EngineShowFlags.SetSnap(0);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(0);
 
-	EngineShowFlags.ScreenSpaceReflections = 1;
-	EngineShowFlags.AmbientOcclusion = 1;
-	EngineShowFlags.Grid = ConfigOption->bShowGrid;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().ScreenSpaceReflections = 1;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().AmbientOcclusion = 1;
+	EngineShowFlags.AsMutable<FEditorShowFlags>().Grid = ConfigOption->bShowGrid;
 
 	OverrideNearClipPlane(1.0f);
 	
@@ -1292,7 +1295,7 @@ void FCustomizableObjectEditorViewportClient::UpdateShowGrid(bool bKeepOldValue)
 		AdvancedScene->SetFloorVisibility(DrawHelper.bDrawGrid,true);
 	}
 
-	EngineShowFlags.Grid = DrawHelper.bDrawGrid;
+	EngineShowFlags.AsMutable<FEditorShowFlags>().Grid = DrawHelper.bDrawGrid;
 
 	Invalidate();
 }
@@ -1346,7 +1349,7 @@ bool FCustomizableObjectEditorViewportClient::IsShowSkyChecked() const
 
 void FCustomizableObjectEditorViewportClient::SetShowBounds()
 {
-	EngineShowFlags.Bounds = 1 - EngineShowFlags.Bounds;
+	EngineShowFlags.AsMutable<FDebugShowFlags>().Bounds = 1 - EngineShowFlags.As<FDebugShowFlags>().Bounds;
 	Invalidate();
 }
 
@@ -2233,7 +2236,7 @@ void FCustomizableObjectEditorViewportClient::OnAssetViewerSettingsChanged(const
 			DrawHelper.bDrawGrid = !DrawHelper.bDrawGrid;
 		}
 
-		EngineShowFlags.Grid = DrawHelper.bDrawGrid;
+		EngineShowFlags.AsMutable<FEditorShowFlags>().Grid = DrawHelper.bDrawGrid;
 
 		Invalidate();
 	}

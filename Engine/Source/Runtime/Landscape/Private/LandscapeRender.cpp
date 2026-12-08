@@ -5,6 +5,9 @@ LandscapeRender.cpp: New terrain rendering
 =============================================================================*/
 
 #include "LandscapeRender.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "LightMap.h"
 #include "ShadowMap.h"
 #include "LandscapeLayerInfoObject.h"
@@ -603,7 +606,7 @@ static int32 GetViewLodOverride(FSceneView const& View, uint32 LandscapeKey)
 	// Apply editor landscape lod override
 	LodOverride = View.Family->LandscapeLODOverride >= 0 ? View.Family->LandscapeLODOverride : LodOverride;
 	// Use lod 0 if lodding is disabled
-	LodOverride = View.Family->EngineShowFlags.LOD == 0 ? 0 : LodOverride;
+	LodOverride = View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().LOD == 0 ? 0 : LodOverride;
 	
 	if (View.CustomRenderPass)
 	{
@@ -629,8 +632,8 @@ static int32 GetDrawCollisionLodOverride(bool bShowCollisionPawn, bool bShowColl
 static int32 GetDrawCollisionLodOverride(FSceneView const& View, FCollisionResponseContainer const& CollisionResponse, int32 CollisionLod, int32 SimpleCollisionLod)
 {
 #if WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	bool bShowCollisionPawn = View.Family->EngineShowFlags.CollisionPawn;
-	bool bShowCollisionVisibility = View.Family->EngineShowFlags.CollisionVisibility;
+	bool bShowCollisionPawn = View.Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn;
+	bool bShowCollisionVisibility = View.Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility;
 	int32 DrawCollisionPawnLOD = CollisionResponse.GetResponse(ECC_Pawn) == ECR_Ignore ? -1 : SimpleCollisionLod;
 	int32 DrawCollisionVisibilityLOD = CollisionResponse.GetResponse(ECC_Visibility) == ECR_Ignore ? -1 : CollisionLod;
 	return GetDrawCollisionLodOverride(bShowCollisionPawn, bShowCollisionVisibility, DrawCollisionPawnLOD, DrawCollisionVisibilityLOD);
@@ -1285,7 +1288,7 @@ FLandscapeSceneViewExtension::~FLandscapeSceneViewExtension()
 
 void FLandscapeSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily) 
 {
-	if (InViewFamily.EngineShowFlags.Collision)
+	if (InViewFamily.EngineShowFlags.As<FDebugShowFlags>().Collision)
 	{
 		NumViewsWithShowCollisionAcc++;
 	}
@@ -2144,8 +2147,8 @@ bool FLandscapeComponentSceneProxy::CanBeOccluded() const
 FPrimitiveViewRelevance FLandscapeComponentSceneProxy::GetViewRelevance(const FSceneView* View) const
 {
 	FPrimitiveViewRelevance Result;
-	const bool bCollisionView = (View->Family->EngineShowFlags.CollisionVisibility || View->Family->EngineShowFlags.CollisionPawn);
-	Result.bDrawRelevance = (IsShown(View) || bCollisionView) && View->Family->EngineShowFlags.Landscape;
+	const bool bCollisionView = (View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn);
+	Result.bDrawRelevance = (IsShown(View) || bCollisionView) && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Landscape;
 	Result.bRenderInMainPass = ShouldRenderInMainPass();
 	Result.bRenderCustomDepth = ShouldRenderCustomDepth();
 	Result.bUsesLightingChannels = GetLightingChannelMask() != GetDefaultLightingChannelMask();
@@ -2234,7 +2237,7 @@ FPrimitiveViewRelevance FLandscapeComponentSceneProxy::GetViewRelevance(const FS
 	}
 
 	// Various visualizations need to render using dynamic relevance
-	if ((View->Family->EngineShowFlags.Bounds && IsSelected()) ||
+	if ((View->Family->EngineShowFlags.As<FDebugShowFlags>().Bounds && IsSelected()) ||
 		GLandscapeDebugOptions.bShowPatches)
 	{
 		Result.bDynamicRelevance = true;
@@ -2242,7 +2245,7 @@ FPrimitiveViewRelevance FLandscapeComponentSceneProxy::GetViewRelevance(const FS
 #endif
 
 #if WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	const bool bInCollisionView = View->Family->EngineShowFlags.CollisionVisibility || View->Family->EngineShowFlags.CollisionPawn;
+	const bool bInCollisionView = View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn;
 #endif
 
 	// Use the dynamic path for rendering landscape components pass only for Rich Views or if the static path is disabled for debug.
@@ -2251,7 +2254,7 @@ FPrimitiveViewRelevance FLandscapeComponentSceneProxy::GetViewRelevance(const FS
 		bInCollisionView ||
 #endif
 		GLandscapeDebugOptions.bDisableStatic ||
-		View->Family->EngineShowFlags.Wireframe ||
+		View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe ||
 #if WITH_EDITOR
 		(IsSelected() && !GLandscapeEditModeActive) ||
 		(GLandscapeViewMode != ELandscapeViewMode::Normal) ||
@@ -2274,7 +2277,7 @@ FPrimitiveViewRelevance FLandscapeComponentSceneProxy::GetViewRelevance(const FS
 	}
 
 	Result.bVelocityRelevance = (VelocityIncludeStationaryPrimitives(View->GetShaderPlatform()) || DrawsVelocity()) && Result.bOpaque && Result.bRenderInMainPass;
-	Result.bShadowRelevance = (GAllowLandscapeShadows > 0) && IsShadowCast(View) && View->Family->EngineShowFlags.Landscape;
+	Result.bShadowRelevance = (GAllowLandscapeShadows > 0) && IsShadowCast(View) && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Landscape;
 
 #if !UE_BUILD_SHIPPING
 	if (GVarDumpLandscapeLODsCurrentFrame != 0)
@@ -2292,7 +2295,7 @@ FPrimitiveViewRelevance FLandscapeComponentSceneProxy::GetViewRelevance(const FS
 	}
 #endif // !UE_BUILD_SHIPPING
 
-	if (bNaniteActive && View->Family->EngineShowFlags.NaniteMeshes && !View->CustomRenderPass)
+	if (bNaniteActive && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().NaniteMeshes && !View->CustomRenderPass)
 	{
 		Result.bShadowRelevance = false;
 		Result.bVelocityRelevance = false;
@@ -2754,7 +2757,7 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 			// With bSinglePassGDME == true, there can be a different view family per active view, so grab a reference to the specific view family
 			const FSceneViewFamily& ViewSpecificFamily = *View->Family;
 
-			const bool bIsWireframe = ViewSpecificFamily.EngineShowFlags.Wireframe;
+			const bool bIsWireframe = ViewSpecificFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 
 			int32 LODToRender = static_cast<int32>(RenderSystem.GetSectionLODValue(*View, RenderCoord));
 
@@ -2916,17 +2919,17 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 			default:
 				UMaterialInterface* LandscapeDirtyMaterial = LandscapeEditResourcesSubsystem->GetLandscapeDirtyMaterial();
 				// The mesh paint world channel view shows on every component, through a landscape instance of the view material.
-				const bool bMeshPaintWorldChannelView = AllowDebugViewmodes() && View->Family->EngineShowFlags.VertexColors && MeshPaintVisualize::GetPaintMode() == EMeshPaintVisualizePaintMode::WorldChannel;
+				const bool bMeshPaintWorldChannelView = AllowDebugViewmodes() && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors && MeshPaintVisualize::GetPaintMode() == EMeshPaintVisualizePaintMode::WorldChannel;
 				FMaterialRenderProxy* MeshPaintWorldChannelProxy = nullptr;
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-				const bool bInCollisionView = View->Family->EngineShowFlags.CollisionVisibility || View->Family->EngineShowFlags.CollisionPawn;
+				const bool bInCollisionView = View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn;
 
 				if (AllowDebugViewmodes() && bInCollisionView)
 				{
-					const bool bDrawSimpleCollision = View->Family->EngineShowFlags.CollisionPawn && CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore;
-					const bool bDrawComplexCollision = View->Family->EngineShowFlags.CollisionVisibility && CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore;
+					const bool bDrawSimpleCollision = View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn && CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore;
+					const bool bDrawComplexCollision = View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility && CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore;
 					if (bDrawSimpleCollision || bDrawComplexCollision)
 					{
 						// Override the mesh's material with our material that draws the collision color
@@ -3106,7 +3109,7 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 				DrawWireBox(Collector.GetPDI(ViewIndex), GetBounds().GetBox(), FColor(255, 255, 0), SDPG_World);
 			}
 
-			if (ViewSpecificFamily.EngineShowFlags.Bounds)
+			if (ViewSpecificFamily.EngineShowFlags.As<FDebugShowFlags>().Bounds)
 			{
 				RenderBounds(Collector.GetPDI(ViewIndex), ViewSpecificFamily.EngineShowFlags, GetBounds(), IsSelected());
 			}
@@ -4768,8 +4771,8 @@ float FLandscapeComponentSceneProxy::ComputeLODForView(const FSceneView& InView)
 {
 	int32 ViewLODOverride = GetViewLodOverride(InView, LandscapeKey);
 	float ViewLODDistanceFactor = InView.LODDistanceFactor;
-	bool ViewEngineShowFlagCollisionPawn = InView.Family->EngineShowFlags.CollisionPawn;
-	bool ViewEngineShowFlagCollisionVisibility = InView.Family->EngineShowFlags.CollisionVisibility;
+	bool ViewEngineShowFlagCollisionPawn = InView.Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn;
+	bool ViewEngineShowFlagCollisionVisibility = InView.Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility;
 	const FVector& ViewOrigin = GetLODView(InView).ViewMatrices.GetViewOrigin();
 	const FMatrix& ViewProjectionMatrix = GetLODView(InView).ViewMatrices.GetViewToClip();
 
@@ -4855,7 +4858,7 @@ bool FLandscapeComponentSceneProxy::ShouldInvalidateShadows(const FSceneView& In
 {
 	if (WorldSpaceMipToMipMaxDeltas.IsEmpty() // Only apply if we have computed the error estimates
 		|| !GLandscapeAllowNonNaniteVirtualShadowMapInvalidation // Global switch
-		|| (bNaniteActive && InView.Family->EngineShowFlags.NaniteMeshes) // Only applies if Nanite is not active
+		|| (bNaniteActive && InView.Family->EngineShowFlags.As<FPrimitiveShowFlags>().NaniteMeshes) // Only applies if Nanite is not active
 		|| (VirtualShadowMapInvalidationHeightErrorThreshold <= 0.0f)) // Only applies if the threshold is valid
 	{
 		return false;

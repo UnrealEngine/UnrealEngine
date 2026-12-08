@@ -708,7 +708,7 @@ public:
 	float GetViewMinInput() const;
 	float GetViewMaxInput() const;
 
-	/** Sets The EngineShowFlags.MeshEdges flag on the viewport based on current state */
+	/** Sets the MeshEdges show flag on the viewport based on current state */
 	void UpdateShowFlagForMeshEdges();
 
 	/** Update scrub panel to reflect viewed animation asset */

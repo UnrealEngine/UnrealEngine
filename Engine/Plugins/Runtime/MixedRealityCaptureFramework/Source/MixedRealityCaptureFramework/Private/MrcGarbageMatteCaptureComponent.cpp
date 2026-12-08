@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MrcGarbageMatteCaptureComponent.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -23,8 +24,8 @@ UMrcGarbageMatteCaptureComponent::UMrcGarbageMatteCaptureComponent(const FObject
 	PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
 	CaptureSource = ESceneCaptureSource::SCS_SceneColorHDR;
 	PostProcessBlendWeight = 0.0f;
-	ShowFlags.SetAtmosphere(false);
-	ShowFlags.SetFog(false);
+	ShowFlags.AsMutable<FCoreShowFlags>().SetAtmosphere(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetFog(false);
 
 	const UMrcFrameworkSettings* MrcSettings = GetDefault<UMrcFrameworkSettings>();
 	ConstructorHelpers::FObjectFinder<UTextureRenderTarget2D> DefaultTarget(*MrcSettings->DefaulGarbageMatteTarget.ToString());

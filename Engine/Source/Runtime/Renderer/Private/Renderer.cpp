@@ -29,6 +29,7 @@
 #include "SystemSettings.h"
 #include "MeshPassProcessor.inl"
 #include "DebugViewModeRendering.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #if UE_ENABLE_DEBUG_DRAWING
 #include "Skinning/AnimSequenceTransformProviderDebugView.h"
 #endif
@@ -576,7 +577,7 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 		RespondToTileMeshEndpointRequests(GraphBuilder, RenderContext, Scene, View, ShadingPath, Mesh, *PassParameters);
 
 		// With the Rendering show flag off, the tile render only answers requests.
-		const bool bDrawToCanvas = ViewFamily->EngineShowFlags.Rendering;
+		const bool bDrawToCanvas = ViewFamily->EngineShowFlags.As<FPrimitiveShowFlags>().Rendering;
 
 		if (bDrawToCanvas && IsTranslucentBlendMode(MeshMaterial))
 		{

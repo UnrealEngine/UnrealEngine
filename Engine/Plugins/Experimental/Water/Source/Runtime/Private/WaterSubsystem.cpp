@@ -2,6 +2,7 @@
 
 #include "WaterSubsystem.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "BuoyancyManager.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
@@ -806,7 +807,7 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 	UWorld* World = GetWorld();
 	const bool bIsPostProcessingEnabled = (SceneView->Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing != 0);
 	const bool bIsUnderwaterPostProcessEnabled = IsUnderwaterPostProcessEnabled();
-	const bool bIsPathTracingEnabled = (SceneView->Family->EngineShowFlags.PathTracing != 0);
+	const bool bIsPathTracingEnabled = (SceneView->Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing != 0);
 
 	const float PrevDepthUnderwater = CachedDepthUnderwater;
 	CachedDepthUnderwater = -1;

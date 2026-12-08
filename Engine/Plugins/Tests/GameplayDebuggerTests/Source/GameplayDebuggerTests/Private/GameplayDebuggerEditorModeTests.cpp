@@ -20,6 +20,7 @@
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "UObject/StrongObjectPtr.h"
+#include "ShowFlags/DebugShowFlags.h"
 
 #if WITH_GAMEPLAY_DEBUGGER_MENU && WITH_AUTOMATION_TESTS
 
@@ -86,7 +87,7 @@ namespace UE::GameplayDebugger::EditorModeTest
 			{
 				if (Viewport.IsValid())
 				{
-					Saved.Emplace(Viewport, Viewport->GetAssetViewportClient().EngineShowFlags.DebugAI != 0);
+					Saved.Emplace(Viewport, Viewport->GetAssetViewportClient().EngineShowFlags.As<FDebugShowFlags>().DebugAI != 0);
 				}
 			}
 		}
@@ -98,7 +99,7 @@ namespace UE::GameplayDebugger::EditorModeTest
 				if (const TSharedPtr<SLevelViewport> Viewport = Entry.Key.Pin())
 				{
 					FEditorViewportClient& ViewportClient = Viewport->GetAssetViewportClient();
-					ViewportClient.EngineShowFlags.SetDebugAI(Entry.Value);
+					ViewportClient.EngineShowFlags.AsMutable<FDebugShowFlags>().SetDebugAI(Entry.Value);
 					ViewportClient.Invalidate();
 				}
 			}
@@ -113,7 +114,7 @@ namespace UE::GameplayDebugger::EditorModeTest
 	{
 		for (const TSharedPtr<SLevelViewport>& Viewport : UGameplayDebuggerEditorSubsystem::GetLevelViewports())
 		{
-			if (Viewport.IsValid() && (Viewport->GetAssetViewportClient().EngineShowFlags.DebugAI != 0) != bExpected)
+			if (Viewport.IsValid() && (Viewport->GetAssetViewportClient().EngineShowFlags.As<FDebugShowFlags>().DebugAI != 0) != bExpected)
 			{
 				return false;
 			}
@@ -277,7 +278,7 @@ TEST_CLASS(FGameplayDebuggerEditorModeCQTest, "System.AI.GameplayDebugger.Script
 			return;
 		}
 		EditorSubsystem.SetAIDebugShowFlagEnabled(false);
-		UGameplayDebuggerEditorSubsystem::GetLevelViewports()[0]->GetAssetViewportClient().EngineShowFlags.SetDebugAI(true);
+		UGameplayDebuggerEditorSubsystem::GetLevelViewports()[0]->GetAssetViewportClient().EngineShowFlags.AsMutable<FDebugShowFlags>().SetDebugAI(true);
 		ASSERT_THAT(IsTrue(EditorSubsystem.IsAIDebugShowFlagEnabled()));
 	}
 

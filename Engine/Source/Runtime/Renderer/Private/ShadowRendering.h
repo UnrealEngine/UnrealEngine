@@ -56,6 +56,7 @@
 	Flag(Enabled, NSLOCTEXT("UnrealEd", "RayTracedDistanceFieldShadows", "Distance Field Shadows"))
 
 UE_DECLARE_MODULAR_SHOW_FLAGS(FDistanceFieldShadowsShowFlags, DISTANCE_FIELD_SHADOWS_SHOW_FLAGS)
+#undef DISTANCE_FIELD_SHADOWS_SHOW_FLAGS
 
 class FPrimitiveSceneInfo;
 class FPrimitiveSceneProxy;

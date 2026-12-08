@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Elements/Actor/ActorElementWorldInterface.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "Elements/Actor/ActorElementData.h"
 #include "Elements/Framework/TypedElementRegistry.h"
@@ -207,7 +208,7 @@ TArray<FTypedElementHandle> UActorElementWorldInterface::GetSelectionElementsFro
 {
 	if (const AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElementHandle))
 	{
-		if ((SelectionArgs.ShowFlags && !SelectionArgs.ShowFlags->Volumes && Actor->IsA(AVolume::StaticClass())) 
+		if ((SelectionArgs.ShowFlags && !SelectionArgs.ShowFlags->As<FEditorShowFlags>().Volumes && Actor->IsA(AVolume::StaticClass())) 
 			|| FActorEditorUtils::IsABuilderBrush(Actor))
 		{
 			return {};

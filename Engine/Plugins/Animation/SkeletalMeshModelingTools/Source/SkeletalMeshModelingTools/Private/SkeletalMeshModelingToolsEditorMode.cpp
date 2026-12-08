@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkeletalMeshModelingToolsEditorMode.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "AttributeEditorTool.h"
 #include "ContextObjectStore.h"
@@ -2069,7 +2070,7 @@ void USkeletalMeshModelingToolsEditorMode::DrawActiveToolHotkeyHints(FViewport* 
 
 		// Mesh edges rendering is also a frequently used command, surface to users in all contexts
 		if (const TSharedPtr<const FUICommandInfo> MeshEdgesCmd =
-				FShowFlagMenuCommands::Get().FindCommandForFlag(FEngineShowFlags::EShowFlag::SF_MeshEdges))
+				FShowFlagMenuCommands::Get().FindCommandForFlag(FEditorShowFlags::IndexOf(FEditorShowFlags::EIndex::MeshEdges)))
 		{
 			Hints.Add({ LOCTEXT("HintToggleMeshEdgeRendering", "Toggle Mesh Edges Rendering"), MeshEdgesCmd->GetInputText() });
 		}

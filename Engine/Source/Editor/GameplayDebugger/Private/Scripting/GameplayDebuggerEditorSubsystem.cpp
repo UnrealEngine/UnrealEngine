@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Scripting/GameplayDebuggerEditorSubsystem.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "EditorModeManager.h"
 #include "GameplayDebuggerEdMode.h"
 #include "ILevelEditor.h"
@@ -15,7 +16,7 @@ bool UGameplayDebuggerEditorSubsystem::IsAIDebugShowFlagEnabled() const
 {
 	for (const TSharedPtr<SLevelViewport>& Viewport : GetLevelViewports())
 	{
-		if (Viewport.IsValid() && Viewport->GetAssetViewportClient().EngineShowFlags.DebugAI)
+		if (Viewport.IsValid() && Viewport->GetAssetViewportClient().EngineShowFlags.As<FDebugShowFlags>().DebugAI)
 		{
 			return true;
 		}
@@ -37,7 +38,7 @@ void UGameplayDebuggerEditorSubsystem::SetAIDebugShowFlagEnabled(const bool bEna
 		if (Viewport.IsValid())
 		{
 			FEditorViewportClient& ViewportClient = Viewport->GetAssetViewportClient();
-			ViewportClient.EngineShowFlags.SetDebugAI(bEnabled);
+			ViewportClient.EngineShowFlags.AsMutable<FDebugShowFlags>().SetDebugAI(bEnabled);
 			ViewportClient.Invalidate();
 		}
 	}

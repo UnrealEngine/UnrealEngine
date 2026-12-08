@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SLevelViewport.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "SPreviewDeviceOverlay.h"
 #include "Styling/StyleColors.h"
@@ -676,15 +678,15 @@ void SLevelViewport::ConstructLevelEditorViewportClient(FLevelEditorViewportInst
 	if(ViewportInstanceSettings.ViewportType != LVT_Perspective)
 	{
 		EditorShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
-		EditorShowFlags.Fog = 0;
+		EditorShowFlags.AsMutable<FLightingShowFlags>().Fog = 0;
 		EditorShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
 		GameShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
-		GameShowFlags.Fog = 0;
+		GameShowFlags.AsMutable<FLightingShowFlags>().Fog = 0;
 		GameShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
 	}
 
-	EditorShowFlags.SetSnap(1);
-	GameShowFlags.SetSnap(1);
+	EditorShowFlags.AsMutable<FEditorShowFlags>().SetSnap(1);
+	GameShowFlags.AsMutable<FEditorShowFlags>().SetSnap(1);
 
 	// Create level viewport client
 	LevelViewportClient->ParentLevelEditor = ParentLevelEditor.Pin();
@@ -731,7 +733,7 @@ void SLevelViewport::ConstructLevelEditorViewportClient(FLevelEditorViewportInst
 	LevelViewportClient->OverrideFarClipPlane( ViewportInstanceSettings.FarViewPlane );
 	
 	// Set the selection outline flag based on preferences
-	LevelViewportClient->EngineShowFlags.SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
+	LevelViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
 	
 	LevelViewportClient->SetViewModes(ViewportInstanceSettings.PerspViewModeIndex, ViewportInstanceSettings.OrthoViewModeIndex );
 
@@ -2851,9 +2853,9 @@ TSharedRef<SWidget> SLevelViewport::BuildPIEViewportToolbar()
 			ToolbarContext.AddObject(ContextObject);
 			
 			ContextObject->ExcludedShowMenuFlags.Append({
-				FEngineShowFlags::SF_Cameras,
-				FEngineShowFlags::SF_CameraFrustums,
-				FEngineShowFlags::SF_Grid
+				FEditorShowFlags::IndexOf(FEditorShowFlags::EIndex::Cameras),
+				FEditorShowFlags::IndexOf(FEditorShowFlags::EIndex::CameraFrustums),
+				FEditorShowFlags::IndexOf(FEditorShowFlags::EIndex::Grid)
 			});
 			
 			ContextObject->IsViewModeSupported.BindLambda([](EViewModeIndex ViewMode)
@@ -3255,7 +3257,7 @@ void SLevelViewport::OnUseDefaultShowFlags(bool bUseSavedDefaults)
 	// this trashes the current viewmode!
 	LevelViewportClient->EngineShowFlags = EditorShowFlags;
 	// Restore the state of SelectionOutline based on user settings
-	LevelViewportClient->EngineShowFlags.SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
+	LevelViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
 	LevelViewportClient->LastEngineShowFlags = GameShowFlags;
 
 	// re-apply the cached viewmode, as it was trashed with FEngineShowFlags()
@@ -3928,13 +3930,13 @@ void SLevelViewport::OnActorSelectionChanged(const TArray<UObject*>& NewSelectio
 	{
 		if( LevelViewportClient->bAlwaysShowModeWidgetAfterSelectionChanges )
 		{
-			LevelViewportClient->EngineShowFlags.SetModeWidgets(true);
+			LevelViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(true);
 		}
 
 		// In game mode, selecting any actor should make LevelViewportClient->bShowWidget be "true"
 		LevelViewportClient->ShowWidget(true);
-		LevelViewportClient->EngineShowFlags.SetSelection(true);
-		LevelViewportClient->EngineShowFlags.SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
+		LevelViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelection(true);
+		LevelViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
 	}
 
 	bNeedToUpdatePreviews = true;
@@ -4805,7 +4807,7 @@ void SLevelViewport::PreviewActors( const TArray< AActor* >& InActorsToPreview, 
 				// Default to "game" show flags for camera previews
 				// Still draw selection highlight though
 				ActorPreviewLevelViewportClient->EngineShowFlags = FEngineShowFlags(ESFIM_Game);
-				ActorPreviewLevelViewportClient->EngineShowFlags.SetSelection(true);
+				ActorPreviewLevelViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelection(true);
 				ActorPreviewLevelViewportClient->LastEngineShowFlags = FEngineShowFlags(ESFIM_Editor);
 				if (!bPreviewInDesktopViewport)
 				{
@@ -5025,9 +5027,9 @@ void SLevelViewport::UpdateActorPreviewViewports()
 			CurActorPreview.LevelViewportClient->SetRealtime(LevelViewportClient->IsRealtime());
 			CurActorPreview.LevelViewportClient->bDrawBaseInfo = LevelViewportClient->bDrawBaseInfo;
 			CurActorPreview.LevelViewportClient->bDrawVertices = LevelViewportClient->bDrawVertices;
-			CurActorPreview.LevelViewportClient->EngineShowFlags.SetSelectionOutline(LevelViewportClient->EngineShowFlags.SelectionOutline);
-			CurActorPreview.LevelViewportClient->EngineShowFlags.SetAuthoringOverlay(LevelViewportClient->EngineShowFlags.AuthoringOverlay);
-			CurActorPreview.LevelViewportClient->EngineShowFlags.SetEditorPrimitives(LevelViewportClient->EngineShowFlags.EditorPrimitives);
+			CurActorPreview.LevelViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(LevelViewportClient->EngineShowFlags.As<FEditorShowFlags>().SelectionOutline);
+			CurActorPreview.LevelViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetAuthoringOverlay(LevelViewportClient->EngineShowFlags.As<FEditorShowFlags>().AuthoringOverlay);
+			CurActorPreview.LevelViewportClient->EngineShowFlags.AsMutable<FEditorShowFlags>().SetEditorPrimitives(LevelViewportClient->EngineShowFlags.As<FEditorShowFlags>().EditorPrimitives);
 		}
 	}
 }

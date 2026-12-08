@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SStaticMeshEditorViewport.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AdvancedPreviewSceneMenus.h"
@@ -312,8 +316,8 @@ void SStaticMeshEditorViewport::ToggleShowDistanceField()
 {
 	if (EditorViewportClient)
 	{
-		const bool bToggleOn = !EditorViewportClient->EngineShowFlags.VisualizeMeshDistanceFields;
-		EditorViewportClient->EngineShowFlags.SetVisualizeMeshDistanceFields(bToggleOn);
+		const bool bToggleOn = !EditorViewportClient->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeMeshDistanceFields;
+		EditorViewportClient->EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeMeshDistanceFields(bToggleOn);
 		SceneViewport->Invalidate();
 
 		if (bToggleOn && IsShowRayTracingFallbackChecked())
@@ -325,7 +329,7 @@ void SStaticMeshEditorViewport::ToggleShowDistanceField()
 
 bool SStaticMeshEditorViewport::IsShowDistanceFieldChecked() const
 {
-	return EditorViewportClient ? EditorViewportClient->EngineShowFlags.VisualizeMeshDistanceFields : false;
+	return EditorViewportClient ? EditorViewportClient->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeMeshDistanceFields : false;
 }
 
 bool SStaticMeshEditorViewport::IsShowDistanceFieldVisible() const
@@ -337,15 +341,15 @@ void SStaticMeshEditorViewport::ToggleShowRayTracingFallback()
 {
 	if (EditorViewportClient)
 	{
-		if (EditorViewportClient->EngineShowFlags.RayTracingDebug)
+		if (EditorViewportClient->EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug)
 		{
-			EditorViewportClient->EngineShowFlags.SetRayTracingDebug(false);
+			EditorViewportClient->EngineShowFlags.AsMutable<FViewModeShowFlags>().SetRayTracingDebug(false);
 			EditorViewportClient->CurrentRayTracingDebugVisualizationMode = NAME_None;
 			SetFloorAndEnvironmentVisibility(true);
 		}
 		else
 		{
-			EditorViewportClient->EngineShowFlags.SetRayTracingDebug(true);
+			EditorViewportClient->EngineShowFlags.AsMutable<FViewModeShowFlags>().SetRayTracingDebug(true);
 			EditorViewportClient->CurrentRayTracingDebugVisualizationMode = "Barycentrics";
 			SetFloorAndEnvironmentVisibility(false);
 
@@ -365,7 +369,7 @@ void SStaticMeshEditorViewport::ToggleShowRayTracingFallback()
 
 bool SStaticMeshEditorViewport::IsShowRayTracingFallbackChecked() const
 {
-	return EditorViewportClient ? EditorViewportClient->EngineShowFlags.RayTracingDebug : false;
+	return EditorViewportClient ? EditorViewportClient->EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug : false;
 }
 
 bool SStaticMeshEditorViewport::IsShowRayTracingFallbackVisible() const
@@ -542,12 +546,12 @@ void SStaticMeshEditorViewport::UpdatePreviewMesh(UStaticMesh* InStaticMesh, boo
 
 	EditorViewportClient->SetPreviewMesh(InStaticMesh, PreviewMeshComponent, bResetCamera);
 
-	if (EditorViewportClient->EngineShowFlags.PhysicalMaterialMasks)
+	if (EditorViewportClient->EngineShowFlags.As<FPrimitiveShowFlags>().PhysicalMaterialMasks)
 	{
 		//Reapply the physical material masks mode on the newly set static mesh.
 		SetViewModePhysicalMaterialMasksImplementation(true);
 	}
-	else if (EditorViewportClient->EngineShowFlags.VertexColors)
+	else if (EditorViewportClient->EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors)
 	{
 		//Reapply the vertex color mode on the newly set static mesh.
 		SetViewModeVertexColorImplementation(true);
@@ -593,11 +597,11 @@ bool SStaticMeshEditorViewport::IsInViewModeWireframeChecked() const
 
 void SStaticMeshEditorViewport::SetViewModeVertexColor()
 {
-	SetViewModeVertexColorImplementation(!EditorViewportClient->EngineShowFlags.VertexColors);
+	SetViewModeVertexColorImplementation(!EditorViewportClient->EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors);
 
 	if (FEngineAnalytics::IsAvailable())
 	{
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.Toolbar"), FAnalyticsEventAttribute(TEXT("VertexColors"), static_cast<int>(EditorViewportClient->EngineShowFlags.VertexColors)));
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.Toolbar"), FAnalyticsEventAttribute(TEXT("VertexColors"), static_cast<int>(EditorViewportClient->EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors)));
 	}
 }
 
@@ -617,9 +621,9 @@ void SStaticMeshEditorViewport::SetViewModeVertexColorImplementation(bool bValue
 
 void SStaticMeshEditorViewport::SetViewModeVertexColorSubImplementation(bool bValue)
 {
-	EditorViewportClient->EngineShowFlags.SetVertexColors(bValue);
-	EditorViewportClient->EngineShowFlags.SetLighting(!bValue);
-	EditorViewportClient->EngineShowFlags.SetIndirectLightingCache(!bValue);
+	EditorViewportClient->EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetVertexColors(bValue);
+	EditorViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(!bValue);
+	EditorViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetIndirectLightingCache(!bValue);
 	EditorViewportClient->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(!bValue);
 	SetFloorAndEnvironmentVisibility(!bValue);
 	PreviewMeshComponent->bDisplayVertexColors = bValue;
@@ -627,16 +631,16 @@ void SStaticMeshEditorViewport::SetViewModeVertexColorSubImplementation(bool bVa
 
 bool SStaticMeshEditorViewport::IsInViewModeVertexColorChecked() const
 {
-	return EditorViewportClient->EngineShowFlags.VertexColors;
+	return EditorViewportClient->EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors;
 }
 
 void SStaticMeshEditorViewport::SetViewModePhysicalMaterialMasks()
 {
-	SetViewModePhysicalMaterialMasksImplementation(!EditorViewportClient->EngineShowFlags.PhysicalMaterialMasks);
+	SetViewModePhysicalMaterialMasksImplementation(!EditorViewportClient->EngineShowFlags.As<FPrimitiveShowFlags>().PhysicalMaterialMasks);
 
 	if (FEngineAnalytics::IsAvailable())
 	{
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.Toolbar"), FAnalyticsEventAttribute(TEXT("PhysicalMaterialMasks"), static_cast<int>(EditorViewportClient->EngineShowFlags.PhysicalMaterialMasks)));
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.Toolbar"), FAnalyticsEventAttribute(TEXT("PhysicalMaterialMasks"), static_cast<int>(EditorViewportClient->EngineShowFlags.As<FPrimitiveShowFlags>().PhysicalMaterialMasks)));
 	}
 }
 
@@ -656,13 +660,13 @@ void SStaticMeshEditorViewport::SetViewModePhysicalMaterialMasksImplementation(b
 
 void SStaticMeshEditorViewport::SetViewModePhysicalMaterialMasksSubImplementation(bool bValue)
 {
-	EditorViewportClient->EngineShowFlags.SetPhysicalMaterialMasks(bValue);
+	EditorViewportClient->EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetPhysicalMaterialMasks(bValue);
 	PreviewMeshComponent->bDisplayPhysicalMaterialMasks = bValue;
 }
 
 bool SStaticMeshEditorViewport::IsInViewModePhysicalMaterialMasksChecked() const
 {
-	return EditorViewportClient->EngineShowFlags.PhysicalMaterialMasks;
+	return EditorViewportClient->EngineShowFlags.As<FPrimitiveShowFlags>().PhysicalMaterialMasks;
 }
 
 

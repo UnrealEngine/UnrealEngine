@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenVisualize.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "Materials/Material.h"
 #include "ScenePrivate.h"
 #include "LumenSceneExtension.h"
@@ -296,7 +297,7 @@ static TAutoConsoleVariable<int> CVarVisualizeUseShaderPrintForTraces(
 
 bool Lumen::ShouldVisualizeScene(const FEngineShowFlags& ShowFlags)
 {
-	return ShowFlags.VisualizeLumen || GLumenVisualize > 0;
+	return ShowFlags.As<FVisualizeShowFlags>().VisualizeLumen || GLumenVisualize > 0;
 }
 
 bool LumenVisualize::UseSurfaceCacheFeedback(const FEngineShowFlags& ShowFlags)

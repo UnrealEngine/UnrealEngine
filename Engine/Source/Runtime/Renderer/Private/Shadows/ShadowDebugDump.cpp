@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Shadows/ShadowDebugDump.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #if UE_SHADOW_DEBUG_DUMP
 
@@ -510,7 +511,7 @@ namespace UE::Shadow::Debug
 		}
 
 		// Hit proxy renders (editor picking) set up no shadows.
-		if (Renderer.ViewFamily.EngineShowFlags.HitProxies)
+		if (Renderer.ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies)
 		{
 			return;
 		}

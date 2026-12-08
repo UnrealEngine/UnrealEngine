@@ -2,6 +2,7 @@
 
 
 #include "EditorInteractiveGizmoManager.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "ContextObjectStore.h"
 #include "EditorInteractionEditorContext.h"
@@ -308,7 +309,7 @@ bool UEditorInteractiveGizmoManager::GetShowEditorGizmosForView(IToolsContextRen
 {
 	const bool bEngineShowFlagsModeWidget = (RenderAPI && RenderAPI->GetSceneView() && 
 											 RenderAPI->GetSceneView()->Family &&
-											 RenderAPI->GetSceneView()->Family->EngineShowFlags.ModeWidgets);
+											 RenderAPI->GetSceneView()->Family->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets);
 	return bShowEditorGizmos && bEngineShowFlagsModeWidget;
 }
 

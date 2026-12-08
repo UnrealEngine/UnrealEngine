@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Engine/World.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 
 #include "AssetRegistry/AssetRegistryTagUpgrade.h"
 #include "Engine/Blueprint.h"
@@ -10977,7 +10978,7 @@ static void DoPostProcessVolume(IInterface_PostProcessVolume* Volume, FVector Vi
 	}
 
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE
-	if (SceneView->Family && SceneView->Family->EngineShowFlags.VisualizePostProcessStack)
+	if (SceneView->Family && SceneView->Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizePostProcessStack)
 	{
 		FPostProcessSettingsDebugInfo& PPDebug = SceneView->FinalPostProcessDebugInfo.AddDefaulted_GetRef();
 		GatherPostProcessVolumeDebugInfo(Volume, LocalWeight, PPDebug);

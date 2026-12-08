@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VT/VirtualTextureVisualizationData.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 
 #include "SceneManagement.h"
 #include "SceneView.h"
@@ -94,7 +95,7 @@ FName FVirtualTextureVisualizationData::GetActiveMode(FSceneView const& InView) 
 			}
 		}
 
-		if (InView.Family && InView.Family->EngineShowFlags.VisualizeVirtualTexture)
+		if (InView.Family && InView.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeVirtualTexture)
 		{
 			return InView.CurrentVirtualTextureVisualizationMode;
 		}

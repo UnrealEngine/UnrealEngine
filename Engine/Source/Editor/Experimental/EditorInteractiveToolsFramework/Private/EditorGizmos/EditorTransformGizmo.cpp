@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorGizmos/EditorTransformGizmo.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "Containers/EnumAsByte.h"
 #include "EditorGizmos/EditorTransformProxy.h"
@@ -25,7 +26,7 @@ void UEditorTransformGizmo::Render(IToolsContextRenderAPI* RenderAPI)
 		return;
 	}
 
-	const bool bEngineShowFlagsModeWidget = SceneViewFamily->EngineShowFlags.ModeWidgets && !SceneViewFamily->EngineShowFlags.Game;
+	const bool bEngineShowFlagsModeWidget = SceneViewFamily->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets && !SceneViewFamily->EngineShowFlags.As<FEditorShowFlags>().Game;
 	if (bEngineShowFlagsModeWidget)
 	{
 		Super::Render(RenderAPI);
@@ -41,7 +42,7 @@ void UEditorTransformGizmo::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* Ren
 		return;
 	}
 
-	const bool bEngineShowFlagsModeWidget = SceneViewFamily->EngineShowFlags.ModeWidgets && !SceneViewFamily->EngineShowFlags.Game;
+	const bool bEngineShowFlagsModeWidget = SceneViewFamily->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets && !SceneViewFamily->EngineShowFlags.As<FEditorShowFlags>().Game;
 	if (bEngineShowFlagsModeWidget)
 	{
 		Super::DrawHUD(Canvas, RenderAPI);

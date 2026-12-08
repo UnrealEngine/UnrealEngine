@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldPartition/HLOD/RebuildPolicies/HLODRebuildPolicyImageCompare.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/HLODHashBuilder.h"
@@ -231,48 +235,48 @@ static TSharedPtr<FRHIGPUTextureReadback> RenderSceneToTexture(FSceneInterface* 
 	FEngineShowFlags ShowFlags(ESFIM_Game);
 	ApplyViewMode(CaptureConfig.ViewModeIndex, /*bPerspective=*/false, ShowFlags);
 	ShowFlags.DisableAdvancedFeatures();
-	ShowFlags.SetAmbientCubemap(false);
-	ShowFlags.SetAmbientOcclusion(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetAmbientCubemap(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetAmbientOcclusion(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(true);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
-	ShowFlags.SetAtmosphere(false);
+	ShowFlags.AsMutable<FCoreShowFlags>().SetAtmosphere(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetBloom(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetCameraImperfections(false);
-	ShowFlags.SetCapsuleShadows(false);
-	ShowFlags.SetCloud(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetCapsuleShadows(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetCloud(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetColorGrading(false);
-	ShowFlags.SetContactShadows(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetContactShadows(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
-	ShowFlags.SetDistanceFieldAO(false);
-	ShowFlags.SetDynamicShadows(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetDistanceFieldAO(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetDynamicShadows(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetEyeAdaptation(false);
-	ShowFlags.SetFog(false);
-	ShowFlags.SetGlobalIllumination(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetFog(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetGlobalIllumination(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetGrain(false);
-	ShowFlags.SetHighResScreenshotMask(false);
+	ShowFlags.AsMutable<FEditorShowFlags>().SetHighResScreenshotMask(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetHMDDistortion(false);
-	ShowFlags.SetIndirectLightingCache(false);
-	ShowFlags.SetLightShafts(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetIndirectLightingCache(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetLightShafts(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetLensFlares(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
-	ShowFlags.SetOnScreenDebug(false);
+	ShowFlags.AsMutable<FDebugShowFlags>().SetOnScreenDebug(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
-	ShowFlags.SetReflectionEnvironment(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetReflectionEnvironment(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
-	ShowFlags.SetScreenSpaceReflections(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetScreenSpaceReflections(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetSeparateTranslucency(false);
-	ShowFlags.SetSkyLighting(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetSkyLighting(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetStereoRendering(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetToneCurve(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetVignette(false);
-	ShowFlags.SetVolumetricFog(false);
-	ShowFlags.SetVolumetricLightmap(false);	
+	ShowFlags.AsMutable<FLightingShowFlags>().SetVolumetricFog(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetVolumetricLightmap(false);	
 	
-	ShowFlags.SetVisualizeBuffer(CaptureConfig.ViewModeIndex == VMI_VisualizeBuffer);
+	ShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeBuffer(CaptureConfig.ViewModeIndex == VMI_VisualizeBuffer);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(CaptureConfig.ViewModeIndex == VMI_VisualizeBuffer);
 
-	ShowFlags.SetLighting(InCaptureType == EHLODCaptureImageType::Capture_Emissive);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetLighting(InCaptureType == EHLODCaptureImageType::Capture_Emissive);
 	
 	// Use a constant (0) game time to enforce scene determinism between captures
 	static const FGameTime CaptureTime;

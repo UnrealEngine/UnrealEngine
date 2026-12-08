@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Elements/SMInstance/SMInstanceElementWorldInterface.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
@@ -122,7 +123,7 @@ void USMInstanceElementWorldInterface::NotifyMovementEnded(const FTypedElementHa
 
 TArray<FTypedElementHandle> USMInstanceElementWorldInterface::GetSelectionElementsFromSelectionFunction(const FTypedElementHandle& InElementHandle, const FWorldSelectionElementArgs& SelectionArgs, const TFunction<bool(const FTypedElementHandle&, const FWorldSelectionElementArgs&)>& SelectionFunction)
 {
-	if (SelectionArgs.bBSPSelectionOnly && SelectionArgs.ShowFlags && !SelectionArgs.ShowFlags->StaticMeshes)
+	if (SelectionArgs.bBSPSelectionOnly && SelectionArgs.ShowFlags && !SelectionArgs.ShowFlags->As<FPrimitiveShowFlags>().StaticMeshes)
 	{
 		return {};
 	}

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved. 
 
 #include "ProceduralMeshComponent.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "BodySetupEnums.h"
 #include "PrimitiveViewRelevance.h"
 #include "PrimitiveSceneProxy.h"
@@ -314,7 +316,7 @@ public:
 
 
 		// Set up wireframe material (if needed)
-		const bool bWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.Wireframe;
+		const bool bWireframe = AllowDebugViewmodes() && ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 
 		FColoredMaterialRenderProxy* WireframeMaterialInstance = NULL;
 		if (bWireframe)
@@ -376,7 +378,7 @@ public:
 			if (VisibilityMap & (1 << ViewIndex))
 			{	 
 				// Draw simple collision as wireframe if 'show collision', and collision is enabled, and we are not using the complex as the simple
-				if (ViewFamily.EngineShowFlags.Collision && IsCollisionEnabled() && BodySetup->GetCollisionTraceFlag() != ECollisionTraceFlag::CTF_UseComplexAsSimple)
+				if (ViewFamily.EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled() && BodySetup->GetCollisionTraceFlag() != ECollisionTraceFlag::CTF_UseComplexAsSimple)
 				{
 					FTransform GeomTransform(GetLocalToWorld());
 					BodySetup->AggGeom.GetAggGeom(GeomTransform, GetSelectionColor(FColor(157, 149, 223, 255), IsSelected(), IsHovered()).ToFColor(true), NULL, false, false, AlwaysHasVelocity(), ViewIndex, Collector);

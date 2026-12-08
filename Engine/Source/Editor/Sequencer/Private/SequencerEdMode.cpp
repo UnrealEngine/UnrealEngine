@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerEdMode.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "MVVM/ViewModels/ObjectBindingModel.h"
 #include "MVVM/ViewModels/SequenceModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
@@ -613,7 +614,7 @@ void FSequencerEdMode::Render(const FSceneView* View, FViewport* Viewport, FPrim
 	}
 
 	// Draw spline trails using the PDI
-	if (View->Family->EngineShowFlags.Splines)
+	if (View->Family->EngineShowFlags.As<FEditorShowFlags>().Splines)
 	{
 		DrawTracks3D(PDI);
 	}

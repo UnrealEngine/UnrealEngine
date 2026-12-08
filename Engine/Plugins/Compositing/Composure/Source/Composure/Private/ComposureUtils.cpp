@@ -1,6 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ComposureUtils.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "ShowFlags.h"
@@ -9,31 +12,31 @@
 // static
 void FComposureUtils::SetEngineShowFlagsForPostprocessingOnly(FEngineShowFlags& EngineShowFlags)
 {
-	EngineShowFlags.DynamicShadows = false;
-	EngineShowFlags.ReflectionEnvironment = false;
-	EngineShowFlags.ScreenSpaceReflections = false;
-	EngineShowFlags.ScreenSpaceAO = false;
-	EngineShowFlags.LightShafts = false;
-	EngineShowFlags.Lighting = false;
-	EngineShowFlags.SkyLighting = false;
-	EngineShowFlags.DeferredLighting = false;
-	EngineShowFlags.Decals = false;
-	EngineShowFlags.Translucency = false;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().DynamicShadows = false;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().ReflectionEnvironment = false;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().ScreenSpaceReflections = false;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().ScreenSpaceAO = false;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().LightShafts = false;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().Lighting = false;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().SkyLighting = false;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().DeferredLighting = false;
+	EngineShowFlags.AsMutable<FPrimitiveShowFlags>().Decals = false;
+	EngineShowFlags.AsMutable<FPrimitiveShowFlags>().Translucency = false;
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().AntiAliasing = false;
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().TemporalAA = false;
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = false;
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().Bloom = false;
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().EyeAdaptation = false;
-	EngineShowFlags.VolumetricFog = false;
-	EngineShowFlags.Atmosphere = false;
-	EngineShowFlags.Fog = false;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().VolumetricFog = false;
+	EngineShowFlags.AsMutable<FCoreShowFlags>().Atmosphere = false;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().Fog = false;
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().LocalExposure = false;
-	EngineShowFlags.GlobalIllumination = false;
-	EngineShowFlags.LumenReflections = false;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().GlobalIllumination = false;
+	EngineShowFlags.AsMutable<FLightingShowFlags>().LumenReflections = false;
 
 #if !UE_BUILD_OPTIMIZED_SHOWFLAGS
 	// Development-only flags
-	EngineShowFlags.ReflectionOverride = false;
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().ReflectionOverride = false;
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().DepthOfField = false;
 #endif
 }

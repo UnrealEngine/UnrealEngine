@@ -5,6 +5,10 @@
 =============================================================================*/
 
 #include "SceneView.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "BufferVisualizationData.h"
@@ -42,12 +46,14 @@
 	FixedFlag(1, AmbientOcclusion, NSLOCTEXT("UnrealEd", "MaterialAmbientOcclusionSF", "Material Ambient Occlusion"))
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FMaterialAttributeShowFlags, Material, SFG_Hidden, MATERIAL_ATTRIBUTE_SHOW_FLAGS)
+#undef MATERIAL_ATTRIBUTE_SHOW_FLAGS
 
 // Shows pixels outside their object's bounding box, which is a content error
 #define VISUALIZE_OUT_OF_BOUNDS_PIXELS_SHOW_FLAGS(Flag, FixedFlag) \
 	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeOutOfBoundsPixelsSF", "Out of Bounds Pixels"), .DefaultOn = EShowFlagInitModes::None)
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FVisualizeOutOfBoundsPixelsShowFlags, VisualizeOutOfBoundsPixels, SFG_Visualize, VISUALIZE_OUT_OF_BOUNDS_PIXELS_SHOW_FLAGS)
+#undef VISUALIZE_OUT_OF_BOUNDS_PIXELS_SHOW_FLAGS
 
 DEFINE_LOG_CATEGORY(LogBufferVisualization);
 DEFINE_LOG_CATEGORY(LogNaniteVisualization);
@@ -2230,7 +2236,7 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 		FinalPostProcessSettings.BloomDirtMaskIntensity = 0;
 	}
 
-	if(!Family->EngineShowFlags.AmbientCubemap)
+	if(!Family->EngineShowFlags.As<FLightingShowFlags>().AmbientCubemap)
 	{
 		FinalPostProcessSettings.ContributingCubemaps.Reset();
 	}
@@ -2303,7 +2309,7 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 		}
 	}
 
-	if(!Family->EngineShowFlags.AmbientOcclusion || !Family->EngineShowFlags.ScreenSpaceAO)
+	if(!Family->EngineShowFlags.As<FLightingShowFlags>().AmbientOcclusion || !Family->EngineShowFlags.As<FLightingShowFlags>().ScreenSpaceAO)
 	{
 		FinalPostProcessSettings.AmbientOcclusionIntensity = 0;
 	}
@@ -2373,7 +2379,7 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 		}
 	}
 
-	if (!Family->EngineShowFlags.Lighting || !Family->EngineShowFlags.GlobalIllumination)
+	if (!Family->EngineShowFlags.As<FLightingShowFlags>().Lighting || !Family->EngineShowFlags.As<FLightingShowFlags>().GlobalIllumination)
 	{
 		FinalPostProcessSettings.IndirectLightingColor = FLinearColor(0,0,0,0);
 		FinalPostProcessSettings.IndirectLightingIntensity = 0.0f;
@@ -2385,7 +2391,9 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 	}
 
 #if !(UE_BUILD_SHIPPING)
-	if (Family->EngineShowFlags.IsVisualizeCalibrationEnabled())
+	const FVisualizeShowFlags& VisualizeShowFlags = Family->EngineShowFlags.As<FVisualizeShowFlags>();
+
+	if (VisualizeShowFlags.VisualizeCalibrationColor || VisualizeShowFlags.VisualizeCalibrationGrayscale || VisualizeShowFlags.VisualizeCalibrationCustom)
 	{
 		ConfigureVisualizeCalibrationSettings();
 	}
@@ -2439,7 +2447,7 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 void FSceneView::ConfigureBufferVisualizationSettings()
 {
 	bool bBufferDumpingRequired = (FScreenshotRequest::IsScreenshotRequested() || GIsHighResScreenshot || GIsDumpingMovie);
-	bool bVisualizationRequired = Family->EngineShowFlags.VisualizeBuffer;
+	bool bVisualizationRequired = Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeBuffer;
 
 	if (bVisualizationRequired || bBufferDumpingRequired)
 	{
@@ -2530,15 +2538,15 @@ void FSceneView::ConfigureVisualizeCalibrationSettings()
 		}
 	};
 
-	if (Family->EngineShowFlags.VisualizeCalibrationColor)
+	if (Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeCalibrationColor)
 	{
 		ConfigureCalibrationSettings(Settings->VisualizeCalibrationColorMaterialPath, FinalPostProcessSettings.VisualizeCalibrationColorMaterial, CurrentVisualizeCalibrationColorMaterialName);
 	}
-	else if (Family->EngineShowFlags.VisualizeCalibrationGrayscale)
+	else if (Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeCalibrationGrayscale)
 	{
 		ConfigureCalibrationSettings(Settings->VisualizeCalibrationGrayscaleMaterialPath, FinalPostProcessSettings.VisualizeCalibrationGrayscaleMaterial, CurrentVisualizeCalibrationGrayscaleMaterialName);
 	}
-	else if (Family->EngineShowFlags.VisualizeCalibrationCustom)
+	else if (Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeCalibrationCustom)
 	{
 		ConfigureCalibrationSettings(Settings->VisualizeCalibrationCustomMaterialPath, FinalPostProcessSettings.VisualizeCalibrationCustomMaterial, CurrentVisualizeCalibrationCustomMaterialName);
 	}
@@ -2858,7 +2866,7 @@ void SetupCommonViewUniformBufferParameters(
 	ViewUniformShaderParameters.TemporalLODRandomRange                   = GetInstanceCullingLODRandomRange();
 
 	ViewUniformShaderParameters.DebugViewModeMask = Inputs.DebugViewShaderMode != DVSM_None ? 1 : 0;
-	ViewUniformShaderParameters.UnlitViewmodeMask = Inputs.EngineShowFlags && ((!Inputs.EngineShowFlags->Lighting && Inputs.EngineShowFlags->UnlitViewmode) || Inputs.EngineShowFlags->PathTracing) ? 1 : 0;
+	ViewUniformShaderParameters.UnlitViewmodeMask = Inputs.EngineShowFlags && ((!Inputs.EngineShowFlags->As<FLightingShowFlags>().Lighting && Inputs.EngineShowFlags->As<FViewModeShowFlags>().UnlitViewmode) || Inputs.EngineShowFlags->As<FLightingShowFlags>().PathTracing) ? 1 : 0;
 	ViewUniformShaderParameters.OutOfBoundsMask = Inputs.EngineShowFlags && Inputs.EngineShowFlags->As<FVisualizeOutOfBoundsPixelsShowFlags>().Enabled ? 1 : 0;
 
 #if !(UE_BUILD_SHIPPING)
@@ -2984,23 +2992,23 @@ TArray<const FSceneView*> FSceneView::GetSecondaryViews() const
 
 void FSceneView::SetOverrideParameters(const FEngineShowFlags& EngineShowFlags)
 {
-    if (EngineShowFlags.Wireframe)
+    if (EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe)
     {
         // Wireframe color is emissive-only, and mesh-modifying materials do not use material substitution, hence...
         DiffuseOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
         SpecularOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
     }
-    else if (EngineShowFlags.OverrideDiffuseAndSpecular)
+    else if (EngineShowFlags.As<FViewModeShowFlags>().OverrideDiffuseAndSpecular)
     {
         DiffuseOverrideParameter = FVector4f(GEngine->LightingOnlyBrightness.R, GEngine->LightingOnlyBrightness.G, GEngine->LightingOnlyBrightness.B, 0.0f);
         SpecularOverrideParameter = FVector4f(.1f, .1f, .1f, 0.0f);
     }
-    else if (EngineShowFlags.LightingOnlyOverride)
+    else if (EngineShowFlags.As<FViewModeShowFlags>().LightingOnlyOverride)
     {
         DiffuseOverrideParameter = FVector4f(GEngine->LightingOnlyBrightness.R, GEngine->LightingOnlyBrightness.G, GEngine->LightingOnlyBrightness.B, 0.0f);
         SpecularOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
     }
-    else if (EngineShowFlags.ReflectionOverride && !EngineShowFlags.PathTracing)
+    else if (EngineShowFlags.As<FViewModeShowFlags>().ReflectionOverride && !EngineShowFlags.As<FLightingShowFlags>().PathTracing)
     {
         // NOTE: This mode is not useful for path tracing since it applies to all bounces and makes the entire scene reflective
         DiffuseOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
@@ -3010,12 +3018,12 @@ void FSceneView::SetOverrideParameters(const FEngineShowFlags& EngineShowFlags)
     }
 	
     // NOTE: Path Tracing does not want to use override parameters for diffuse/specular overrides as they are handled at the path level instead
-    if (!EngineShowFlags.Diffuse && !EngineShowFlags.PathTracing)
+    if (!EngineShowFlags.As<FLightingShowFlags>().Diffuse && !EngineShowFlags.As<FLightingShowFlags>().PathTracing)
     {
         DiffuseOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
     }
 	
-    if (!EngineShowFlags.Specular && !EngineShowFlags.PathTracing)
+    if (!EngineShowFlags.As<FLightingShowFlags>().Specular && !EngineShowFlags.As<FLightingShowFlags>().PathTracing)
     {
         SpecularOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
     }
@@ -3117,7 +3125,7 @@ FSceneViewFamily::FSceneViewFamily(const ConstructionValues& CVS)
 	}
 
 #if !WITH_EDITOR
-	check(!EngineShowFlags.StationaryLightOverlap);
+	check(!EngineShowFlags.As<FViewModeShowFlags>().StationaryLightOverlap);
 #else
 
 	// instead of checking IsGameWorld on rendering thread to see if we allow this flag to be disabled
@@ -3130,7 +3138,7 @@ FSceneViewFamily::FSceneViewFamily(const ConstructionValues& CVS)
 		{
 			if (World->IsGameWorld())
 			{
-				EngineShowFlags.LOD = 1;
+				EngineShowFlags.AsMutable<FPrimitiveShowFlags>().LOD = 1;
 			}
 
 			// If a single frame step or toggling between Play-in-Editor and Simulate-in-Editor happened this frame, then unpause for this frame.
@@ -3257,13 +3265,13 @@ FSceneViewFamilyContext::~FSceneViewFamilyContext()
 
 EDebugViewShaderMode FSceneViewFamily::ChooseDebugViewShaderMode() const
 {
-	if (EngineShowFlags.ShaderComplexity)
+	if (EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity)
 	{
-		if (EngineShowFlags.QuadOverdraw)
+		if (EngineShowFlags.As<FViewModeShowFlags>().QuadOverdraw)
 		{
 			return DVSM_QuadComplexity;
 		}
-		else if (EngineShowFlags.ShaderComplexityWithQuadOverdraw)
+		else if (EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexityWithQuadOverdraw)
 		{
 			return DVSM_ShaderComplexityContainedQuadOverhead;
 		}
@@ -3272,50 +3280,50 @@ EDebugViewShaderMode FSceneViewFamily::ChooseDebugViewShaderMode() const
 			return DVSM_ShaderComplexity;
 		}
 	}
-	else if (EngineShowFlags.PrimitiveDistanceAccuracy)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().PrimitiveDistanceAccuracy)
 	{
 		return DVSM_PrimitiveDistanceAccuracy;
 	}
-	else if (EngineShowFlags.MeshUVDensityAccuracy)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().MeshUVDensityAccuracy)
 	{
 		return DVSM_MeshUVDensityAccuracy;
 	}
-	else if (EngineShowFlags.MaterialTextureScaleAccuracy)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().MaterialTextureScaleAccuracy)
 	{
 		return DVSM_MaterialTextureScaleAccuracy;
 	}
-	else if (EngineShowFlags.RequiredTextureResolution)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().RequiredTextureResolution)
 	{
 		return DVSM_RequiredTextureResolution;
 	}
-	else if (EngineShowFlags.LODColoration || EngineShowFlags.HLODColoration)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().LODColoration || EngineShowFlags.As<FViewModeShowFlags>().HLODColoration)
 	{
 		return DVSM_LODColoration;
 	}
-	else if (EngineShowFlags.VisualizeGPUSkinCache)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGPUSkinCache)
 	{
 		return DVSM_VisualizeGPUSkinCache;
 	}
-	else if (EngineShowFlags.VisualizeLWCComplexity)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLWCComplexity)
 	{
 		return DVSM_LWCComplexity;
 	}
-	else if (EngineShowFlags.VisualizeShadowCasters)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeShadowCasters)
 	{
 		return DVSM_ShadowCasters;
 	}
-	else if (EngineShowFlags.VisualizeFarShadowCasters)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeFarShadowCasters)
 	{
 		return DVSM_FarShadowCasters;
 	}
-	else if (EngineShowFlags.StreamingTextureDeficit
-	      || EngineShowFlags.StreamingTextureResidency
-	      || EngineShowFlags.StreamingMeshLODDeficit
-	      || EngineShowFlags.StreamingMeshLODResidency)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().StreamingTextureDeficit
+	      || EngineShowFlags.As<FViewModeShowFlags>().StreamingTextureResidency
+	      || EngineShowFlags.As<FViewModeShowFlags>().StreamingMeshLODDeficit
+	      || EngineShowFlags.As<FViewModeShowFlags>().StreamingMeshLODResidency)
 	{
 		return DVSM_StreamingDeficit;
 	}
-	else if (EngineShowFlags.SampledTextures)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().SampledTextures)
 	{
 		return DVSM_SampledTextures;
 	}

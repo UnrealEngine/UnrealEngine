@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VT/VirtualTextureVisualization.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "Visualization/RenderTargetViewModeCompositor.h"
 
 #if UE_WITH_RENDER_VISUALIZATION
@@ -147,7 +148,7 @@ namespace VirtualTexture::ViewModes
 		public:
 			virtual bool AddRequests(FSceneRenderer& Renderer) override
 			{
-				if (!Renderer.ViewFamily.EngineShowFlags.VisualizeVirtualTexture)
+				if (!Renderer.ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeVirtualTexture)
 				{
 					return false;
 				}

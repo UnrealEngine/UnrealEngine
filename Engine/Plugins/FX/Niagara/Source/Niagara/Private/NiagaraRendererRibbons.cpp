@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraRendererRibbons.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "DataInterface/NiagaraDataInterfaceRibbon.h"
 #include "GlobalRenderResources.h"
@@ -2366,7 +2367,7 @@ inline void FNiagaraRendererRibbons::SetupMeshBatchAndCollectorResourceForView(F
     const FSceneViewFamily& ViewFamily, const FNiagaraSceneProxy* SceneProxy, const TSharedPtr<FNiagaraRibbonRenderingFrameResources>& RenderingResources, FNiagaraRibbonRenderingFrameViewResources* RenderingViewResources,
     FMeshBatch& OutMeshBatch, bool bShouldUseGPUInitIndices) const
 {
-	const bool bIsWireframe = ViewFamily.EngineShowFlags.Wireframe;
+	const bool bIsWireframe = ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 	FMaterialRenderProxy* MaterialRenderProxy = DynamicDataRibbon->Material;
 	check(MaterialRenderProxy);
 	

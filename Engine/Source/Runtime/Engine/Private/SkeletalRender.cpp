@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "SkeletalRender.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "SkeletalRenderPublic.h"
@@ -164,7 +165,7 @@ void FSkeletalMeshObject::UpdateMinDesiredLODLevel(const FSceneView* View, const
 	int32 NewLODLevel = 0;
 
 	// Look for a lower LOD if the EngineShowFlags is enabled
-	if (View->Family->EngineShowFlags.LOD)
+	if (View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().LOD)
 	{
 		// Iterate from worst to best LOD
 		for (int32 LODLevel = SkeletalMeshRenderData->LODRenderData.Num() - 1; LODLevel > 0; LODLevel--)

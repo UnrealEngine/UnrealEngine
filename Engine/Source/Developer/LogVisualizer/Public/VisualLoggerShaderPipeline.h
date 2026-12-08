@@ -29,7 +29,7 @@ namespace UE::VisualLogger::ShaderPipeline
 	 * True when the current UDebugDrawService::Draw callback is the editor's hit-proxy refresh pass (off-screen hit-ID rasterization on cursor hover).
 	 * Every shader-pipeline submission path bails on it so the line/triangle/label pools do not see doubled volume (and the top-N label cull does not flicker).
 	 * Canvas->Canvas->IsHitTesting() misses this case (UDebugDrawService::Draw uses a debug canvas with null HitProxyConsumer).
-	 * EngineShowFlags.HitProxies on the SceneView's family is the authoritative signal (set by FEditorViewportClient::Draw).
+	 * The HitProxies show flag on the SceneView's family is the authoritative signal (set by FEditorViewportClient::Draw).
 	 * Null Canvas / SceneView / Family returns false (visible draw cycle).
 	 */
 	UE_API bool IsHitProxyRefreshPass(const UCanvas* Canvas);

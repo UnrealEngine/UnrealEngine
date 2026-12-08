@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowEditorToolkit.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AdvancedPreviewScene.h"
@@ -1045,12 +1047,12 @@ void FDataflowEditorToolkit::PostInitAssetEditor()
 		Client->EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 
 		// Enable the dithering of occluded selection and portions of gizmos.
-		Client->EngineShowFlags.SetOpaqueCompositeEditorPrimitives(false);
+		Client->EngineShowFlags.AsMutable<FEditorShowFlags>().SetOpaqueCompositeEditorPrimitives(false);
 
 		// Disable hardware occlusion queries, which make it harder to use vertex shaders to pull materials
 		// toward camera for z ordering because non-translucent materials start occluding themselves (once
 		// the component bounds are behind the displaced geometry).
-		Client->EngineShowFlags.SetDisableOcclusionQueries(true);
+		Client->EngineShowFlags.AsMutable<FDebugShowFlags>().SetDisableOcclusionQueries(true);
 
 		// Ortho has too many problems with rendering things, unfortunately, so we should use perspective.
 		Client->SetViewportType(ELevelViewportType::LVT_Perspective);

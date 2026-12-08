@@ -21,6 +21,7 @@
 #include "ShaderCompilerCore.h"
 #include "UnrealEngine.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 
 #define COMPILE_TSR_DEBUG_PASSES (!UE_BUILD_SHIPPING)
 
@@ -2356,10 +2357,10 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 	static FName OverviewName = FName("Overview");
 	static FName PerformanceOverviewName = FName("PerformanceOverview");
 	bHasSeparateTranslucency &= 
-		   (!View.Family->EngineShowFlags.VisualizeBuffer    || (View.Family->EngineShowFlags.VisualizeBuffer    && View.CurrentBufferVisualizationMode == OverviewName))
-		&& (!View.Family->EngineShowFlags.VisualizeNanite    || (View.Family->EngineShowFlags.VisualizeNanite    && View.CurrentNaniteVisualizationMode == OverviewName))
-		&& (!View.Family->EngineShowFlags.VisualizeLumen     || (View.Family->EngineShowFlags.VisualizeLumen     && (View.CurrentLumenVisualizationMode  == OverviewName || View.CurrentLumenVisualizationMode == PerformanceOverviewName)))
-		&& (!View.Family->EngineShowFlags.VisualizeGroom     || (View.Family->EngineShowFlags.VisualizeGroom     && View.CurrentGroomVisualizationMode  == OverviewName));
+		   (!View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeBuffer    || (View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeBuffer    && View.CurrentBufferVisualizationMode == OverviewName))
+		&& (!View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeNanite    || (View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeNanite    && View.CurrentNaniteVisualizationMode == OverviewName))
+		&& (!View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLumen     || (View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLumen     && (View.CurrentLumenVisualizationMode  == OverviewName || View.CurrentLumenVisualizationMode == PerformanceOverviewName)))
+		&& (!View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGroom     || (View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGroom     && View.CurrentGroomVisualizationMode  == OverviewName));
 #endif
 	if (bHasSeparateTranslucency)
 	{

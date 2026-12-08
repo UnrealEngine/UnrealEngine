@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CaptureVisualsShared.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Components/DirectionalLightComponent.h"
@@ -339,13 +341,13 @@ FCaptureActorSetup SpawnCaptureActor(
 		Comp->ShowFlags = GCurrentLevelEditingViewportClient->EngineShowFlags;
 	else
 		Comp->ShowFlags = FEngineShowFlags(ESFIM_Game);
-	Comp->ShowFlags.SetPathTracing(false);
-	Comp->ShowFlags.SetEditor(false);
+	Comp->ShowFlags.AsMutable<FLightingShowFlags>().SetPathTracing(false);
+	Comp->ShowFlags.AsMutable<FEditorShowFlags>().SetEditor(false);
 	Comp->ShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(false);
 	Comp->ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(true);
 	Comp->ShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(true);
 	Comp->ShowFlags.AsMutable<FPostProcessShowFlags>().SetToneCurve(true);
-	if (bDisableShadows) Comp->ShowFlags.SetDynamicShadows(false);
+	if (bDisableShadows) Comp->ShowFlags.AsMutable<FLightingShowFlags>().SetDynamicShadows(false);
 
 	const IConsoleVariable* GIMethodCV =
 		IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicGlobalIlluminationMethod"));

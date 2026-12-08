@@ -5,6 +5,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 =============================================================================*/
 
 #include "UnrealEngine.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
 #include "Engine/Blueprint.h"
@@ -13019,7 +13020,7 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 	bool bIsPathTracing = false;
 	if (Viewport && Viewport->GetClient() && Viewport->GetClient()->GetEngineShowFlags())
 	{
-		bIsPathTracing = Viewport->GetClient()->GetEngineShowFlags()->PathTracing != 0;
+		bIsPathTracing = Viewport->GetClient()->GetEngineShowFlags()->As<FLightingShowFlags>().PathTracing != 0;
 	}
 
 	// Put the messages over fairly far to stay in the safe zone on consoles

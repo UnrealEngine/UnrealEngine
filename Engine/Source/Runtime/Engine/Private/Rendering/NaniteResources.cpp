@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Rendering/NaniteResources.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "Algo/BinarySearch.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Engine.h"
@@ -1397,7 +1402,7 @@ FPrimitiveViewRelevance FSceneProxy::GetViewRelevance(const FSceneView* View) co
 #endif
 
 	FPrimitiveViewRelevance Result;
-	Result.bDrawRelevance = IsShown(View) && !!View->Family->EngineShowFlags.NaniteMeshes;
+	Result.bDrawRelevance = IsShown(View) && !!View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().NaniteMeshes;
 	Result.bShadowRelevance = IsShadowCast(View);
 	Result.bRenderCustomDepth = Nanite::GetSupportsCustomDepthRendering() && ShouldRenderCustomDepth();
 	Result.bUsesLightingChannels = GetLightingChannelMask() != GetDefaultLightingChannelMask();
@@ -1434,10 +1439,10 @@ FPrimitiveViewRelevance FSceneProxy::GetViewRelevance(const FSceneView* View) co
 		bSetDynamicRelevance |= (
 			// Nanite doesn't respect rich view enabling dynamic relevancy.
 			//IsRichView(*View->Family) ||
-			View->Family->EngineShowFlags.Collision ||
+			View->Family->EngineShowFlags.As<FDebugShowFlags>().Collision ||
 			bInCollisionView ||
-			View->Family->EngineShowFlags.Bounds ||
-			View->Family->EngineShowFlags.VisualizeInstanceUpdates
+			View->Family->EngineShowFlags.As<FDebugShowFlags>().Bounds ||
+			View->Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeInstanceUpdates
 		);
 	#endif
 	#if NANITE_ENABLE_DEBUG_RENDERING
@@ -1450,14 +1455,14 @@ FPrimitiveViewRelevance FSceneProxy::GetViewRelevance(const FSceneView* View) co
 
 		#if NANITE_ENABLE_DEBUG_RENDERING
 			// If we want to draw collision, needs to make sure we are considered relevant even if hidden
-			if (View->Family->EngineShowFlags.Collision || bInCollisionView)
+			if (View->Family->EngineShowFlags.As<FDebugShowFlags>().Collision || bInCollisionView)
 			{
 				Result.bDrawRelevance = true;
 			}
 		#endif
 		}
 
-		if (!View->Family->EngineShowFlags.Materials
+		if (!View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Materials
 		#if NANITE_ENABLE_DEBUG_RENDERING
 			|| bInCollisionView
 		#endif
@@ -1755,20 +1760,20 @@ void FSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views,
 				continue;
 			}
 
-			if (EngineShowFlags.MassProperties && DebugMassData.Num() > 0)
+			if (EngineShowFlags.As<FDebugShowFlags>().MassProperties && DebugMassData.Num() > 0)
 			{
 				DebugMassData[0].DrawDebugMass(Collector.GetPDI(ViewIndex), FTransform(GetLocalToWorld()));
 			}
 
-			if (EngineShowFlags.StaticMeshes)
+			if (EngineShowFlags.As<FPrimitiveShowFlags>().StaticMeshes)
 			{
 				RenderBounds(Collector.GetPDI(ViewIndex), EngineShowFlags, GetBounds(), !Owner || IsSelected());
 			}
 
 		#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			if (EngineShowFlags.VisualizeInstanceUpdates && InstanceDataSceneProxy)
+			if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeInstanceUpdates && InstanceDataSceneProxy)
 			{
-				InstanceDataSceneProxy->DebugDrawInstanceChanges(Collector.GetPDI(ViewIndex), EngineShowFlags.Game ? SDPG_World : SDPG_Foreground);
+				InstanceDataSceneProxy->DebugDrawInstanceChanges(Collector.GetPDI(ViewIndex), EngineShowFlags.As<FEditorShowFlags>().Game ? SDPG_World : SDPG_Foreground);
 			}
 		#endif
 		}
@@ -2462,7 +2467,7 @@ bool FSceneProxy::IsCollisionView(const FEngineShowFlags& EngineShowFlags, bool&
 	return UE::MeshComponentDebugRender::IsCollisionView(*this, EngineShowFlags, CollisionTraceFlag, CollisionResponse, bDrawSimpleCollision, bDrawComplexCollision);
 #else
 	bDrawSimpleCollision = bDrawComplexCollision = false;
-	return EngineShowFlags.CollisionVisibility || EngineShowFlags.CollisionPawn;
+	return EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn;
 #endif
 }
 
@@ -2756,7 +2761,7 @@ FPrimitiveViewRelevance	FSkinnedSceneProxy::GetViewRelevance(const FSceneView* V
 	LLM_SCOPE_BYTAG(Nanite);
 
 	FPrimitiveViewRelevance Result;
-	Result.bDrawRelevance = IsShown(View) && !!View->Family->EngineShowFlags.NaniteMeshes;
+	Result.bDrawRelevance = IsShown(View) && !!View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().NaniteMeshes;
 	Result.bShadowRelevance = IsShadowCast(View);
 	Result.bRenderCustomDepth = Nanite::GetSupportsCustomDepthRendering() && ShouldRenderCustomDepth();
 	Result.bUsesLightingChannels = GetLightingChannelMask() != GetDefaultLightingChannelMask();
@@ -2779,9 +2784,9 @@ FPrimitiveViewRelevance	FSkinnedSceneProxy::GetViewRelevance(const FSceneView* V
 	{
 	#if !(UE_BUILD_SHIPPING) || WITH_EDITOR
 		return IsRichView(*View->Family)
-			|| EngineShowFlags.Bones
-			|| EngineShowFlags.Collision
-			|| EngineShowFlags.Bounds
+			|| EngineShowFlags.As<FDebugShowFlags>().Bones
+			|| EngineShowFlags.As<FDebugShowFlags>().Collision
+			|| EngineShowFlags.As<FDebugShowFlags>().Bounds
 			|| IsSelected()
 		#if WITH_EDITORONLY_DATA
 			|| MeshObject->SelectedEditorMaterial != INDEX_NONE
@@ -2873,7 +2878,7 @@ void FSkinnedSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>&
 		if (VisibilityMap & (1 << ViewIndex))
 		{
 #if UE_ENABLE_DEBUG_DRAWING
-			if (EngineShowFlags.MassProperties && DebugMassData.Num() > 0)
+			if (EngineShowFlags.As<FDebugShowFlags>().MassProperties && DebugMassData.Num() > 0)
 			{
 				FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
 				if (MeshObject->GetComponentSpaceTransforms())
@@ -2892,12 +2897,12 @@ void FSkinnedSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>&
 			}
 #endif
 
-			if (ViewFamily.EngineShowFlags.SkeletalMeshes)
+			if (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().SkeletalMeshes)
 			{
 				RenderBounds(Collector.GetPDI(ViewIndex), ViewFamily.EngineShowFlags, GetBounds(), IsSelected());
 			}
 
-			if (ViewFamily.EngineShowFlags.Bones || bDrawDebugSkeleton)
+			if (ViewFamily.EngineShowFlags.As<FDebugShowFlags>().Bones || bDrawDebugSkeleton)
 			{
 				DebugDrawSkeleton(ViewIndex, Collector, ViewFamily.EngineShowFlags);
 			}
@@ -2961,7 +2966,7 @@ void FSkinnedSceneProxy::DebugDrawSkeleton(int32 ViewIndex, FMeshElementCollecto
 			End = Transform.GetLocation();
 		}
 
-		if (EngineShowFlags.Bones || bDrawDebugSkeleton)
+		if (EngineShowFlags.As<FDebugShowFlags>().Bones || bDrawDebugSkeleton)
 		{
 			if (CVarDebugDrawSimpleBones.GetValueOnRenderThread() != 0)
 			{

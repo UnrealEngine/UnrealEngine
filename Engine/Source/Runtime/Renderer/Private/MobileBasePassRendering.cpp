@@ -569,7 +569,7 @@ void FMobileSceneRenderer::RenderMobileBasePass(FRHICommandList& RHICmdList, con
 			Pass->Draw(RHICmdList, InstanceCullingDrawParams);
 		}
 
-		if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass]; Pass && View.Family->EngineShowFlags.Atmosphere)
+		if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass]; Pass && View.Family->EngineShowFlags.As<FCoreShowFlags>().Atmosphere)
 		{
 			Pass->Draw(RHICmdList, SkyPassInstanceCullingDrawParams);
 		}

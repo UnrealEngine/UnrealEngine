@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UnrealCanvasSceneReview.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "Async/Async.h"
 #include "AssetThumbnail.h"
@@ -500,7 +501,7 @@ namespace UE::UnrealCanvasBridge::Private::SceneReview
 
 		virtual void SetupView(FSceneViewFamily& Family, FSceneView& View) override
 		{
-			if (Colors.IsEmpty() || !GEditor || GEditor->PlayWorld || !Family.EngineShowFlags.Editor)
+			if (Colors.IsEmpty() || !GEditor || GEditor->PlayWorld || !Family.EngineShowFlags.As<FEditorShowFlags>().Editor)
 			{
 				return;
 			}

@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TranslucentRendering.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "CoreMinimal.h"
 #include "BasePassRendering.h"
 #include "BatchedElements.h"
@@ -479,7 +482,7 @@ static bool ShouldRenderTranslucencyScreenSpaceReflections(const FViewInfo& View
 	// The screenspace reflection of translucency is not controlled by the postprocessing setting
 	// or the raytracing overlay setting. It needs to be turned on/off dynamically to support
 	// diffuse only
-	if (!View.Family->EngineShowFlags.ScreenSpaceReflections)
+	if (!View.Family->EngineShowFlags.As<FLightingShowFlags>().ScreenSpaceReflections)
 	{
 		return false;
 	}
@@ -1187,8 +1190,8 @@ static void AddUpsampleResponsiveAAPass(
 
 bool UE::Translucency::ShouldRender(const FSceneViewFamily& ViewFamily)
 {
-	return ViewFamily.EngineShowFlags.Translucency
-		&& !ViewFamily.EngineShowFlags.VisualizeLightCulling
+	return ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Translucency
+		&& !ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling
 		&& !ViewFamily.UseDebugViewPS();
 }
 

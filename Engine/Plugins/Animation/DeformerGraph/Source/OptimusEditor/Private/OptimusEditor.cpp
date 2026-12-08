@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OptimusEditor.h"
+#include "ShowFlags/DebugShowFlags.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "IDetailsView.h"
@@ -1118,7 +1119,7 @@ void FOptimusEditor::HandleViewportCreated(
 	)
 {
 	ViewportWidget = InPersonaViewport;
-	ViewportWidget->GetViewportClient().EngineShowFlags.ShaderPrint = 1;
+	ViewportWidget->GetViewportClient().EngineShowFlags.AsMutable<FDebugShowFlags>().ShaderPrint = 1;
 }
 
 

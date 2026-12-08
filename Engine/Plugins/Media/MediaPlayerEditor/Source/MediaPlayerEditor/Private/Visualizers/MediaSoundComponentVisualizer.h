@@ -4,6 +4,7 @@
 
 #include "AttenuatedComponentVisualizer.h"
 #include "MediaSoundComponent.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 
 /**
@@ -16,6 +17,6 @@ private:
 
 	virtual bool IsVisualizerEnabled(const FEngineShowFlags& ShowFlags) const override
 	{
-		return ShowFlags.AudioRadius;
+		return ShowFlags.As<FEditorShowFlags>().AudioRadius;
 	}
 };

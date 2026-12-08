@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ShaderPrint.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "ShaderPrintParameters.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
@@ -750,7 +751,7 @@ namespace ShaderPrint
 
 	FShaderPrintSetup::FShaderPrintSetup(const FSceneView& View)
 	{
-		bEnabled = IsEnabled() && IsSupported(View.GetShaderPlatform()) && View.Family->EngineShowFlags.ShaderPrint;
+		bEnabled = IsEnabled() && IsSupported(View.GetShaderPlatform()) && View.Family->EngineShowFlags.As<FDebugShowFlags>().ShaderPrint;
 
 		ViewRect = View.UnconstrainedViewRect;
 		CursorCoord = View.CursorPos;
@@ -892,7 +893,7 @@ namespace ShaderPrint
 		}
 
 		FShaderPrintSetup Setup(View);
-		Setup.bEnabled = IsSupported(View.GetShaderPlatform()) && View.Family->EngineShowFlags.ShaderPrint;
+		Setup.bEnabled = IsSupported(View.GetShaderPlatform()) && View.Family->EngineShowFlags.As<FDebugShowFlags>().ShaderPrint;
 		Setup.MaxCharacterCount = Setup.bEnabled ? GetMaxCharacterCount() : 0;
 		Setup.MaxStateCount = Setup.bEnabled ? GetMaxWidgetCount() : 0;
 		Setup.MaxLineCount = Setup.bEnabled ? GetMaxLineCount() : 0;

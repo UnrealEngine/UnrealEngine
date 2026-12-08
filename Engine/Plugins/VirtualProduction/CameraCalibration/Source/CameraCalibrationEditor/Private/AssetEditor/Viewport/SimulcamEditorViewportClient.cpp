@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetEditor/Viewport/SimulcamEditorViewportClient.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "CineCameraComponent.h"
@@ -24,7 +25,7 @@ FSimulcamEditorViewportClient::FSimulcamEditorViewportClient(TSharedPtr<FSimulca
 	VisibilityDelegate.BindLambda([] {return true; });
 
 	EngineShowFlags = ESFIM_Game;
-	EngineShowFlags.SetFog(false);
+	EngineShowFlags.AsMutable<FLightingShowFlags>().SetFog(false);
 	
 	FSoftObjectPath CropToViewRectMaterialPath("/CameraCalibration/Materials/M_CropToViewRect.M_CropToViewRect");
 	if (UMaterialInterface* CropToViewRectMaterial = Cast<UMaterialInterface>(CropToViewRectMaterialPath.TryLoad()))

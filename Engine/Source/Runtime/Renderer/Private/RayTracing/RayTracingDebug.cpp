@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RayTracingDebug.h"
+#include "ShowFlags/ViewModeShowFlags.h"
 #include "RHI.h"
 #include "RenderUtils.h"
 #include "ScenePrivate.h"
@@ -38,7 +39,7 @@ namespace RayTracingDebug
 {
 	bool UseInlineHardwareRayTracing(const FSceneViewFamily& ViewFamily)
 	{
-		if (ViewFamily.Views.IsEmpty() || !ViewFamily.EngineShowFlags.RayTracingDebug)
+		if (ViewFamily.Views.IsEmpty() || !ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug)
 		{
 			return false;
 		}
@@ -983,7 +984,7 @@ static bool IsRayTracingPickingEnabled(uint32 DebugVisualizationMode)
 void RayTracingDebug::PrepareRayTracing(const FSceneViewFamily& ViewFamily, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
 	// Declare all RayGen shaders that require material closest hit shaders to be bound
-	bool bEnabled = ViewFamily.EngineShowFlags.RayTracingDebug && ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::FullPipeline | ERayTracingPipelineCompatibilityFlags::SimplifiedMaterialPipeline, ViewFamily);
+	bool bEnabled = ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug && ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::FullPipeline | ERayTracingPipelineCompatibilityFlags::SimplifiedMaterialPipeline, ViewFamily);
 	if (bEnabled)
 	{
 		{
@@ -2166,7 +2167,7 @@ bool IsRayTracingInstanceDebugDataEnabled(const FViewInfo& View)
 {
 #if !UE_BUILD_SHIPPING
 	// The view keeps its selected visualization mode after switching to another view mode, so the show flag is the gate.
-	if (!View.Family->EngineShowFlags.RayTracingDebug)
+	if (!View.Family->EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug)
 	{
 		return false;
 	}
@@ -2196,7 +2197,7 @@ bool IsRayTracingInstanceOverlapEnabled(const FViewInfo& View)
 bool IsRayTracingFeedbackVisualizationEnabled(const FSceneViewFamily& ViewFamily)
 {
 #if !UE_BUILD_SHIPPING
-	if (!ViewFamily.EngineShowFlags.RayTracingDebug)
+	if (!ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug)
 	{
 		return false;
 	}

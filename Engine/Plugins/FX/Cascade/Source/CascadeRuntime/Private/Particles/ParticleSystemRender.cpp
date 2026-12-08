@@ -39,6 +39,7 @@
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "Templates/Greater.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 DECLARE_CYCLE_STAT(TEXT("DynamicSpriteEmitterData GetDynamicMeshElementsEmitter GetParticleOrderData RT"), STAT_FDynamicSpriteEmitterData_GetDynamicMeshElementsEmitter_GetParticleOrderData, STATGROUP_Particles);
 DECLARE_CYCLE_STAT(TEXT("DynamicSpriteEmitterData PerParticleWorkOrTasks RT"), STAT_FDynamicSpriteEmitterData_PerParticleWorkOrTasks, STATGROUP_Particles);
@@ -805,7 +806,7 @@ void FDynamicSpriteEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 			}
 
 			// Don't render if the material will be ignored
-			const bool bIsWireframe = ViewFamily.EngineShowFlags.Wireframe;
+			const bool bIsWireframe = ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 
 			// Calculate the number of particles that must be drawn.
 			ParticleCount = Source.ActiveParticleCount;
@@ -1305,7 +1306,7 @@ void FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter(const FParticleSyste
 			Proxy->UpdateWorldSpacePrimitiveUniformBuffer(RHICmdList);
 			MeshVertexFactory->GetInstanceVerticesCPU() = InstanceVerticesCPU;
 
-			const bool bIsWireframe = AllowDebugViewmodes() && View->Family->EngineShowFlags.Wireframe;
+			const bool bIsWireframe = AllowDebugViewmodes() && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 
 			//@todo. Handle LODs.
 			for (int32 LODIndex = 0; LODIndex < 1; LODIndex++)
@@ -2243,7 +2244,7 @@ void FDynamicBeam2EmitterData::GetDynamicMeshElementsEmitter(const FParticleSyst
 	FIndexBuffer* IndexBuffer = nullptr;
 	uint32 FirstIndex = 0;
 	int32 OutTriangleCount = 0;
-	const bool bIsWireframe = ViewFamily.EngineShowFlags.Wireframe;
+	const bool bIsWireframe = ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 
 	FGlobalDynamicVertexBuffer::FAllocation DynamicVertexAllocation;
 	FGlobalDynamicIndexBuffer::FAllocation DynamicIndexAllocation;
@@ -2312,7 +2313,7 @@ void FDynamicBeam2EmitterData::GetDynamicMeshElementsEmitter(const FParticleSyst
 	Mesh.CastShadow = Proxy->GetCastShadow();
 	Mesh.DepthPriorityGroup = (ESceneDepthPriorityGroup)Proxy->GetDepthPriorityGroup(View);
 
-	if (AllowDebugViewmodes() && bIsWireframe && !ViewFamily.EngineShowFlags.Materials)
+	if (AllowDebugViewmodes() && bIsWireframe && !ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Materials)
 	{
 		Mesh.MaterialRenderProxy = Proxy->GetDeselectedWireframeMatInst();
 	}
@@ -4995,7 +4996,7 @@ void FDynamicTrailsEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 
 	FRHICommandListBase& RHICmdList = Collector.GetRHICommandList();
 
-	const bool bIsWireframe = ViewFamily.EngineShowFlags.Wireframe;
+	const bool bIsWireframe = ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 	FIndexBuffer* IndexBuffer = nullptr;
 	uint32 FirstIndex = 0;
 	int32 OutTriangleCount = 0;
@@ -5061,7 +5062,7 @@ void FDynamicTrailsEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 	Mesh.CastShadow = Proxy->GetCastShadow();
 	Mesh.DepthPriorityGroup = (ESceneDepthPriorityGroup)Proxy->GetDepthPriorityGroup(View);
 
-	if (AllowDebugViewmodes() && bIsWireframe && !ViewFamily.EngineShowFlags.Materials)
+	if (AllowDebugViewmodes() && bIsWireframe && !ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Materials)
 	{
 		Mesh.MaterialRenderProxy = Proxy->GetDeselectedWireframeMatInst();
 	}
@@ -5147,7 +5148,7 @@ int32 FDynamicTrailsEmitterData::FillIndexData(struct FAsyncBufferFillData& Data
 	int32	Sheets = 1;
 	int32	TessFactor = 1;//FMath::Max<int32>(Source.TessFactor, 1);
 
-	bool bWireframe = (Data.View->Family->EngineShowFlags.Wireframe && !Data.View->Family->EngineShowFlags.Materials);
+	bool bWireframe = (Data.View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe && !Data.View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Materials);
 
 	int32	CheckCount	= 0;
 

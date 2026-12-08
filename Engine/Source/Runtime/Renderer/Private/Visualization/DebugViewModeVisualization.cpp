@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DebugViewModeVisualization.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "DebugViewModeHelpers.h"
 #include "RenderTargetViewModeCompositor.h"
 #include "SceneView.h"
@@ -14,23 +17,23 @@ namespace UE::Renderer::DebugViewModes
 		{
 			// Other passes test the show flags too, e.g. the base pass blends additively for shader complexity.
 			FEngineShowFlags& ShowFlags = ViewFamily.EngineShowFlags;
-			ShowFlags.SetShaderComplexity(false);
-			ShowFlags.SetQuadOverdraw(false);
-			ShowFlags.SetShaderComplexityWithQuadOverdraw(false);
-			ShowFlags.SetVisualizeLWCComplexity(false);
-			ShowFlags.SetPrimitiveDistanceAccuracy(false);
-			ShowFlags.SetMeshUVDensityAccuracy(false);
-			ShowFlags.SetMaterialTextureScaleAccuracy(false);
-			ShowFlags.SetRequiredTextureResolution(false);
-			ShowFlags.SetLODColoration(false);
-			ShowFlags.SetHLODColoration(false);
-			ShowFlags.SetStreamingTextureDeficit(false);
-			ShowFlags.SetStreamingTextureResidency(false);
-			ShowFlags.SetStreamingMeshLODDeficit(false);
-			ShowFlags.SetStreamingMeshLODResidency(false);
-			ShowFlags.SetVisualizeShadowCasters(false);
-			ShowFlags.SetVisualizeFarShadowCasters(false);
-			ShowFlags.SetSampledTextures(false);
+			ShowFlags.AsMutable<FViewModeShowFlags>().SetShaderComplexity(false);
+			ShowFlags.AsMutable<FViewModeShowFlags>().SetQuadOverdraw(false);
+			ShowFlags.AsMutable<FViewModeShowFlags>().SetShaderComplexityWithQuadOverdraw(false);
+			ShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeLWCComplexity(false);
+			ShowFlags.AsMutable<FViewModeShowFlags>().SetPrimitiveDistanceAccuracy(false);
+			ShowFlags.AsMutable<FViewModeShowFlags>().SetMeshUVDensityAccuracy(false);
+			ShowFlags.AsMutable<FViewModeShowFlags>().SetMaterialTextureScaleAccuracy(false);
+			ShowFlags.AsMutable<FViewModeShowFlags>().SetRequiredTextureResolution(false);
+			ShowFlags.AsMutable<FViewModeShowFlags>().SetLODColoration(false);
+			ShowFlags.AsMutable<FViewModeShowFlags>().SetHLODColoration(false);
+			ShowFlags.AsMutable<FViewModeShowFlags>().SetStreamingTextureDeficit(false);
+			ShowFlags.AsMutable<FViewModeShowFlags>().SetStreamingTextureResidency(false);
+			ShowFlags.AsMutable<FViewModeShowFlags>().SetStreamingMeshLODDeficit(false);
+			ShowFlags.AsMutable<FViewModeShowFlags>().SetStreamingMeshLODResidency(false);
+			ShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeShadowCasters(false);
+			ShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeFarShadowCasters(false);
+			ShowFlags.AsMutable<FViewModeShowFlags>().SetSampledTextures(false);
 			ViewFamily.SetDebugViewShaderMode(DVSM_None);
 		}
 	}
@@ -332,7 +335,7 @@ namespace UE::Renderer::DebugViewModes::Private
 		}
 		else if (ViewFamily.UseDebugViewPS() && !ShouldCompose(ViewFamily))
 		{
-			FailRequests(Broker, Requests, LOCTEXT("OtherDebugViewMode", "The view's debug view mode replaces the base pass."));
+			FailRequests(Broker, Requests, LOCTEXT("DebugViewModeReplacesBasePass", "The view's debug view mode replaces the base pass."));
 		}
 		else if (!IsSupported(View, EndpointMode.Mode))
 		{
@@ -436,7 +439,7 @@ namespace UE::Renderer::DebugViewModes
 		virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override
 		{
 			FSceneRenderer* SceneRenderer = InSceneRenderer.AsSceneRenderer();
-			if (EngineShowFlags.HitProxies || !SceneRenderer || InSceneRenderer.Views.IsEmpty())
+			if (EngineShowFlags.As<FEditorShowFlags>().HitProxies || !SceneRenderer || InSceneRenderer.Views.IsEmpty())
 			{
 				return nullptr;
 			}

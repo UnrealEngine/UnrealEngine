@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "IlluminanceMeterVisualization.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "ScenePrivate.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "RenderTargetViewModeCompositor.h"
@@ -473,7 +474,7 @@ namespace UE::Renderer::IlluminanceMeter::ViewModes
 		public:
 			virtual bool AddRequests(FSceneRenderer& Renderer) override
 			{
-				if (!Renderer.ViewFamily.EngineShowFlags.VisualizeSkyLightIlluminance || !AllowDebugViewmodes(Renderer.ShaderPlatform))
+				if (!Renderer.ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeSkyLightIlluminance || !AllowDebugViewmodes(Renderer.ShaderPlatform))
 				{
 					return false;
 				}

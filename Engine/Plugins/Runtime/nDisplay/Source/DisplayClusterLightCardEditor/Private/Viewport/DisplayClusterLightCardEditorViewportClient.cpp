@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DisplayClusterLightCardEditorViewportClient.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Application/ThrottleManager.h"
@@ -109,7 +110,7 @@ FDisplayClusterLightCardEditorViewportClient::FDisplayClusterLightCardEditorView
 	// Setup defaults for the common draw helper.
 	bUsesDrawHelper = false;
 
-	EngineShowFlags.SetSelectionOutline(true);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(true);
 	 
 	check(Widget);
 	Widget->SetSnapEnabled(true);
@@ -382,7 +383,7 @@ void FDisplayClusterLightCardEditorViewportClient::Draw(const FViewportDrawConte
 	}*/
 
 	// Axes indicators
-	if (bDrawAxes && !ViewFamily.EngineShowFlags.Game && !GLevelEditorModeTools().IsViewportUIHidden() && !IsVisualizeCalibrationMaterialEnabled())
+	if (bDrawAxes && !ViewFamily.EngineShowFlags.As<FEditorShowFlags>().Game && !GLevelEditorModeTools().IsViewportUIHidden() && !IsVisualizeCalibrationMaterialEnabled())
 	{
 		// Don't draw the usual 3D axes if the projection mode is UV
 		if (ProjectionMode != EDisplayClusterMeshProjectionType::UV)

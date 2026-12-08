@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "LightMapDensityRendering.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "DeferredShadingRenderer.h"
 #include "Engine/Texture2D.h"
 #include "LightMap.h"
@@ -276,7 +278,7 @@ bool FLightmapDensityMeshProcessor::TryAddMeshBatch(
 	static const auto SupportLowQualityLightmapsVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportLowQualityLightmaps"));
 	const bool bAllowLowQualityLightMaps = (!SupportLowQualityLightmapsVar) || (SupportLowQualityLightmapsVar->GetValueOnAnyThread() != 0);
 
-	if ((!bTranslucentBlendMode || ViewIfDynamicMeshCommand->Family->EngineShowFlags.Wireframe)
+	if ((!bTranslucentBlendMode || ViewIfDynamicMeshCommand->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe)
 		&& ShouldIncludeMaterialInDefaultOpaquePass(*Material))
 	{
 		if (!bMaterialMasked && !Material->MaterialModifiesMeshPosition_RenderThread())
@@ -372,7 +374,7 @@ bool FLightmapDensityMeshProcessor::TryAddMeshBatch(
 
 void FLightmapDensityMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId)
 {
-	if (FeatureLevel >= ERHIFeatureLevel::SM5 && ViewIfDynamicMeshCommand->Family->EngineShowFlags.LightMapDensity && AllowDebugViewmodes() && MeshBatch.bUseForMaterial)
+	if (FeatureLevel >= ERHIFeatureLevel::SM5 && ViewIfDynamicMeshCommand->Family->EngineShowFlags.As<FViewModeShowFlags>().LightMapDensity && AllowDebugViewmodes() && MeshBatch.bUseForMaterial)
 	{
 		const FMaterialRenderProxy* MaterialRenderProxy = MeshBatch.MaterialRenderProxy;
 		while (MaterialRenderProxy)

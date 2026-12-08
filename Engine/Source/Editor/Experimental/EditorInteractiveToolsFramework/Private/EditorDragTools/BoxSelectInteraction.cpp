@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorDragTools/BoxSelectInteraction.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "Components/PrimitiveComponent.h"
 #include "Editor/IEditorSelectionProvider.h"
@@ -128,7 +129,7 @@ void UBoxSelectInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 	// Create a list of bsp models to check for intersection with the box
 	ModelsToCheck.Reset();
 	// Do not select BSP if its not visible
-	if (EditorViewportClient->EngineShowFlags.BSP)
+	if (EditorViewportClient->EngineShowFlags.As<FPrimitiveShowFlags>().BSP)
 	{
 		UWorld* World = EditorViewportClient->GetWorld();
 		check(World);

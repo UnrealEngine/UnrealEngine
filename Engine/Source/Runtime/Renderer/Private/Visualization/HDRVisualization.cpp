@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HDRVisualization.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "RenderTargetViewModeCompositor.h"
 #include "SceneRendering.h"
 
@@ -8,7 +11,7 @@ bool IsIlluminanceMeterSupportedByView(const FViewInfo& View)
 {
 	// The meter is a white patch stamped into the material buffers (see DebugProbeRendering.cpp), which deferred lighting then lights.
 	// Forward shading lights in the base pass and has no material buffers to stamp; the path tracer doesn't light the material buffers.
-	return !IsForwardShadingEnabled(View.GetShaderPlatform()) && !View.Family->EngineShowFlags.PathTracing;
+	return !IsForwardShadingEnabled(View.GetShaderPlatform()) && !View.Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing;
 }
 
 #if UE_WITH_RENDER_VISUALIZATION
@@ -213,7 +216,7 @@ namespace UE::Renderer::EyeAdaptation::ViewModes
 			virtual bool AddRequests(FSceneRenderer& Renderer) override
 			{
 				const FEngineShowFlags& ShowFlags = Renderer.ViewFamily.EngineShowFlags;
-				if (!ShowFlags.VisualizeHDR || ShowFlags.Wireframe)
+				if (!ShowFlags.As<FVisualizeShowFlags>().VisualizeHDR || ShowFlags.As<FPrimitiveShowFlags>().Wireframe)
 				{
 					return false;
 				}

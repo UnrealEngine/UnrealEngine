@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IndirectLightRendering.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "CoreMinimal.h"
 #include "AmbientLightingVolumeRendering.h"
 #include "AmbientCubemapParameters.h"
@@ -598,7 +600,7 @@ void FDeferredShadingSceneRenderer::CommitIndirectLightingState()
 		EReflectionsMethod ReflectionsMethodWater = EReflectionsMethod::Disabled;
 		bool bHasPlanarReflections = false;
 
-		if (ViewFamily.EngineShowFlags.Lighting)
+		if (ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Lighting)
 		{
 			if (LumenPT::IsEnabledForIndirectLighting(ViewFamily))
 			{
@@ -671,7 +673,7 @@ void SetupReflectionUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo
 	bool bSkyLightIsDynamic = false;
 	float SkyAverageBrightness = 1.0f;
 
-	const bool bApplySkyLight = View.Family->EngineShowFlags.SkyLighting;
+	const bool bApplySkyLight = View.Family->EngineShowFlags.As<FLightingShowFlags>().SkyLighting;
 	const FScene* Scene = (const FScene*)View.Family->Scene;
 	const FReflectionEnvironmentSceneExtension* ReflectionExtension = Scene ? &Scene->GetExtension<FReflectionEnvironmentSceneExtension>() : nullptr;
 	ERDGTextureFlags SkyLightTextureFlags = ERDGTextureFlags::None;
@@ -737,7 +739,7 @@ void SetupReflectionUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo
 	// Note: GBlackCubeArrayTexture has an alpha of 0, which is needed to represent invalid data so the sky cubemap can still be applied
 	FRHITexture* CubeArrayTexture = (SupportsTextureCubeArray(View.FeatureLevel))? GBlackCubeArrayTexture->TextureRHI : GBlackTextureCube->TextureRHI;
 
-	if (View.Family->EngineShowFlags.ReflectionEnvironment
+	if (View.Family->EngineShowFlags.As<FLightingShowFlags>().ReflectionEnvironment
 		&& SupportsTextureCubeArray(View.FeatureLevel)
 		&& Scene)
 	{
@@ -883,7 +885,7 @@ void FLumenSceneRenderer::DispatchAsyncIndirectLightingWork(
 		if (!Lumen::UseAsyncCompute(*ViewFamily)
 			|| !bAsyncComputeDiffuseIndirect
 			|| GLumenVisualizeIndirectDiffuse
-			|| ViewFamily->EngineShowFlags.VisualizeLightCulling)
+			|| ViewFamily->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling)
 		{
 			return;
 		}
@@ -977,7 +979,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 
 	extern int32 GLumenVisualizeIndirectDiffuse;
 	if ((GLumenVisualizeIndirectDiffuse != 0) != bIsVisualizePass
-		|| ViewFamily.EngineShowFlags.VisualizeLightCulling)
+		|| ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling)
 	{
 		return;
 	}
@@ -2015,10 +2017,10 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 	FLumenSceneFrameTemporaries& LumenFrameTemporaries)
 {
 	extern int32 GLumenVisualizeIndirectDiffuse;
-	if (ViewFamily.EngineShowFlags.VisualizeLightCulling 
+	if (ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling 
 		|| HasRayTracedOverlay(ViewFamily)
-		|| ViewFamily.EngineShowFlags.PathTracing
-		|| !ViewFamily.EngineShowFlags.Lighting
+		|| ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing
+		|| !ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Lighting
 		|| GLumenVisualizeIndirectDiffuse != 0)
 	{
 		return;
@@ -2059,7 +2061,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 			&& !GDistanceFieldAOApplyToStaticIndirect
 			&& ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags, AnyViewHasGIMethodSupportingDFAO())
 			&& Scene->GetExtension<FDistanceFieldSceneExtension>().ShouldRenderDistanceFieldLighting(Views)
-			&& ViewFamily.EngineShowFlags.AmbientOcclusion
+			&& ViewFamily.EngineShowFlags.As<FLightingShowFlags>().AmbientOcclusion
 			&& !bReflectionCapture)
 		{
 			bApplySkyShadowing = true;
@@ -2318,7 +2320,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 
 void FHairStrandsSceneRenderer::RenderDeferredReflectionsAndSkyLighting(FRDGBuilder& GraphBuilder)
 {
-	if (ViewFamily->EngineShowFlags.VisualizeLightCulling || !ViewFamily->EngineShowFlags.Lighting)
+	if (ViewFamily->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling || !ViewFamily->EngineShowFlags.As<FLightingShowFlags>().Lighting)
 	{
 		return;
 	}

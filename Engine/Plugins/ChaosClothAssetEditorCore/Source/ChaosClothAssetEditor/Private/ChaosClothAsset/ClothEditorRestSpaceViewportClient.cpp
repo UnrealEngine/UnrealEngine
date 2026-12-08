@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/ClothEditorRestSpaceViewportClient.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "ChaosClothAsset/ClothEditorOptions.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
@@ -91,7 +92,7 @@ FChaosClothEditorRestSpaceViewportClient::FChaosClothEditorRestSpaceViewportClie
 
 	UpdateBehaviorsForCurrentViewMode();
 
-	EngineShowFlags.SetSelectionOutline(false);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(false);
 	ModeTools->GetInteractiveToolsContext()->InputRouter->RegisterSource(this);
 
 	CameraPointLight = NewObject<UPointLightComponent>();

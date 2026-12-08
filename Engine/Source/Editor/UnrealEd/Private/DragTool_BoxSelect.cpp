@@ -2,6 +2,7 @@
 
 
 #include "DragTool_BoxSelect.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "Components/PrimitiveComponent.h"
 #include "CanvasItem.h"
 #include "Model.h"
@@ -74,7 +75,7 @@ void FDragTool_ActorBoxSelect::StartDrag(FEditorViewportClient* InViewportClient
 	// Create a list of bsp models to check for intersection with the box
 	ModelsToCheck.Reset();
 	// Do not select BSP if its not visible
-	if( InViewportClient->EngineShowFlags.BSP)
+	if( InViewportClient->EngineShowFlags.As<FPrimitiveShowFlags>().BSP)
 	{
 		UWorld* World = InViewportClient->GetWorld();
 		check(World);

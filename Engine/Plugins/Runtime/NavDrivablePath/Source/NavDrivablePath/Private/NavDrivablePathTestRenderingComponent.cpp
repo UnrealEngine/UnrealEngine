@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NavDrivablePathTestRenderingComponent.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "CanvasItem.h"
 #include "Components/CapsuleComponent.h"
 #include "Containers/Array.h"
@@ -498,14 +500,14 @@ namespace UE::NavDrivablePath::Private
 		// actor is not hidden (the proxy's DrawInGame); the testing actor is hidden unless bShouldBeVisibleInGame. That Game View also
 		// asks for the editor visibility (DrawInEditor).
 		const AActor* const Owner = OwningComponent->GetOwner();
-		bHiddenInView |= !View->Family->EngineShowFlags.Editor && (!OwningComponent->IsVisible() || Owner == nullptr || Owner->IsHidden());
+		bHiddenInView |= !View->Family->EngineShowFlags.As<FEditorShowFlags>().Editor && (!OwningComponent->IsVisible() || Owner == nullptr || Owner->IsHidden());
 		// A collision view draws only primitives with collision (IsShown's bCollisionEnabled test); this component has none.
-		const bool bCollisionView = View->Family->EngineShowFlags.CollisionVisibility || View->Family->EngineShowFlags.CollisionPawn;
+		const bool bCollisionView = View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn;
 		bHiddenInView |= bCollisionView && !OwningComponent->IsCollisionEnabled();
 #if WITH_EDITOR
 		// The Game show flag hides the proxy of an editor-only owner (IsShown's DrawInAnyEditMode), as the testing actor is.
-		bHiddenInView |= View->Family->EngineShowFlags.Game && Owner != nullptr && Owner->IsEditorOnly();
-		bHiddenInView |= !View->bIsGameView && View->Family->EngineShowFlags.Game
+		bHiddenInView |= View->Family->EngineShowFlags.As<FEditorShowFlags>().Game && Owner != nullptr && Owner->IsEditorOnly();
+		bHiddenInView |= !View->bIsGameView && View->Family->EngineShowFlags.As<FEditorShowFlags>().Game
 			&& (!OwningComponent->IsVisibleInEditor() || Owner == nullptr || Owner->IsHiddenEd());
 		bHiddenInView |= (OwningComponent->GetHiddenEditorViews() & View->EditorViewBitflag) != 0;
 #endif // WITH_EDITOR

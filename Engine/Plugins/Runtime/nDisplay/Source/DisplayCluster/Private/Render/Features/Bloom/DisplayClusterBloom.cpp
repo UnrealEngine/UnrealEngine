@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Render/Features/Bloom/DisplayClusterBloom.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "Render/PostProcess/DisplayClusterBloomMap.h"
 
 #include "Render/Viewport/DisplayClusterViewport.h"
@@ -602,7 +603,7 @@ void FDisplayClusterBloom::SetupSceneView(const FDisplayClusterViewport& InViewp
 	}
 
 	// The maps' captures keep every lighting component, so a path-traced view that leaves one out keeps the engine's bloom.
-	if (InOutView.Family && InOutView.Family->EngineShowFlags.PathTracing && !UE::DisplayCluster::Bloom::Private::IncludesAllPathTracingLightingComponents(Settings))
+	if (InOutView.Family && InOutView.Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing && !UE::DisplayCluster::Bloom::Private::IncludesAllPathTracingLightingComponents(Settings))
 	{
 		return;
 	}

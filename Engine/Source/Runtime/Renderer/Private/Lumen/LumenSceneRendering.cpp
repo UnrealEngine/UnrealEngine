@@ -43,6 +43,8 @@
 #include "LogRenderer.h"
 #include "Async/ParallelFor.h"
 #include <algorithm>
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 int32 GLumenFastCameraMode = 0;
 FAutoConsoleVariableRef CVarLumenFastCameraMode(
@@ -2245,7 +2247,7 @@ void FLumenSceneRenderer::BeginUpdateSurfaceCacheTasks(FRDGBuilder& GraphBuilder
 		LumenSceneData.ReleaseAtlas();
 	}
 
-	if (!bAnyLumenActive || ViewFamily->EngineShowFlags.HitProxies || !bUseSurfaceCache)
+	if (!bAnyLumenActive || ViewFamily->EngineShowFlags.As<FEditorShowFlags>().HitProxies || !bUseSurfaceCache)
 	{
 		return;
 	}
@@ -3047,7 +3049,7 @@ void FLumenSceneRenderer::UpdateSurfaceCache(FRDGBuilder& GraphBuilder, FLumenSc
 				}
 			}
 
-			if (UseNanite(SceneRenderer.ShaderPlatform) && ViewFamily->EngineShowFlags.NaniteMeshes && bAnyNaniteMeshes)
+			if (UseNanite(SceneRenderer.ShaderPlatform) && ViewFamily->EngineShowFlags.As<FPrimitiveShowFlags>().NaniteMeshes && bAnyNaniteMeshes)
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(NaniteMeshPass);
 

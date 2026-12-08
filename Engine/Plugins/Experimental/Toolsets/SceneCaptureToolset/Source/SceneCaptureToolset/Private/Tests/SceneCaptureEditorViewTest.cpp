@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneCaptureToolset.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
@@ -76,7 +77,7 @@ namespace
 		}
 		virtual void BeginRenderViewFamily(FSceneViewFamily& Family) override
 		{
-			if (bActive && Family.RenderTarget == Viewport && !Family.EngineShowFlags.HitProxies)
+			if (bActive && Family.RenderTarget == Viewport && !Family.EngineShowFlags.As<FEditorShowFlags>().HitProxies)
 			{
 				++DrawCount;
 			}
@@ -101,7 +102,7 @@ namespace
 
 		virtual void SetupView(FSceneViewFamily& Family, FSceneView& View) override
 		{
-			if (bActive && Family.RenderTarget == Viewport && !Family.EngineShowFlags.HitProxies)
+			if (bActive && Family.RenderTarget == Viewport && !Family.EngineShowFlags.As<FEditorShowFlags>().HitProxies)
 			{
 				// Editor view modifiers do not propagate projection offsets. Modify the rendered view itself.
 				FMatrix Projection = View.ProjectionMatrixUnadjustedForRHI;
@@ -818,9 +819,9 @@ void FSceneCaptureEditorFramebufferSpec::Define()
 		}
 		const FSceneCaptureResult WithoutUI = USceneCaptureToolset::CaptureEditorViewport({}, {}, false);
 		TestFalse(TEXT("CaptureWithoutUI_Succeeds"), WithoutUI.Image.Data.IsEmpty());
-		TestEqual(TEXT("Flags_ModeWidgetsRestored"), bool(Client->EngineShowFlags.ModeWidgets), bool(SavedFlags.ModeWidgets));
-		TestEqual(TEXT("Flags_SelectionRestored"), bool(Client->EngineShowFlags.Selection), bool(SavedFlags.Selection));
-		TestEqual(TEXT("Flags_OutlineRestored"), bool(Client->EngineShowFlags.SelectionOutline), bool(SavedFlags.SelectionOutline));
+		TestEqual(TEXT("Flags_ModeWidgetsRestored"), bool(Client->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets), bool(SavedFlags.As<FEditorShowFlags>().ModeWidgets));
+		TestEqual(TEXT("Flags_SelectionRestored"), bool(Client->EngineShowFlags.As<FEditorShowFlags>().Selection), bool(SavedFlags.As<FEditorShowFlags>().Selection));
+		TestEqual(TEXT("Flags_OutlineRestored"), bool(Client->EngineShowFlags.As<FEditorShowFlags>().SelectionOutline), bool(SavedFlags.As<FEditorShowFlags>().SelectionOutline));
 		TestEqual(TEXT("Camera_LocationUnchanged"), Client->GetViewLocation(), SavedLocation);
 		TestTrue(TEXT("Camera_RotationUnchanged"), Client->GetViewRotation().Equals(SavedRotation));
 	});

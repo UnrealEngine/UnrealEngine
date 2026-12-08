@@ -5,6 +5,9 @@
 =============================================================================*/
 
 #include "PostProcess/PostProcessMaterial.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "PostProcess/TSROutline.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -624,7 +627,7 @@ void AddNeuralPostProcessPass(
 	const FScreenPassTexture SceneColor = FScreenPassTexture::CopyFromSlice(GraphBuilder, Inputs.GetInput(EPostProcessMaterialInput::SceneColor));
 
 	const ERHIFeatureLevel::Type FeatureLevel = View.GetFeatureLevel();
-	const bool bPathTracingEnabled = View.Family->EngineShowFlags.PathTracing;
+	const bool bPathTracingEnabled = View.Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing;
 
 	const FMaterial* Material = nullptr;
 	const FMaterialRenderProxy* MaterialRenderProxy = nullptr;
@@ -765,7 +768,7 @@ void AddNeuralPostProcessPass(
 const FMaterial* GetPostProcessMaterialToRender(const FViewInfo& View, bool bManualStencilTest, const FMaterialRenderProxy* InMaterialProxy)
 {
 	const ERHIFeatureLevel::Type FeatureLevel = View.GetFeatureLevel();
-	const bool bPathTracingEnabled = View.Family->EngineShowFlags.PathTracing;
+	const bool bPathTracingEnabled = View.Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing;
 	for (const FMaterialRenderProxy* MaterialProxy = InMaterialProxy; MaterialProxy; MaterialProxy = MaterialProxy->GetFallback(FeatureLevel))
 	{
 		const FMaterial* Material = MaterialProxy->GetMaterialNoFallback(FeatureLevel);
@@ -791,7 +794,7 @@ FScreenPassTexture AddPostProcessMaterialPass(
 	Inputs.Validate();
 
 	const ERHIFeatureLevel::Type FeatureLevel = View.GetFeatureLevel();
-	const bool bPathTracingEnabled = View.Family->EngineShowFlags.PathTracing;
+	const bool bPathTracingEnabled = View.Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing;
 
 	const FMaterial* Material = nullptr;
 	const FMaterialRenderProxy* MaterialRenderProxy = nullptr;
@@ -1074,7 +1077,7 @@ static bool IsPostProcessMaterialsEnabledForView(const FViewInfo& View)
 
 	if (!View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing ||
 		!View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessMaterial ||
-		View.Family->EngineShowFlags.VisualizeShadingModels ||
+		View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeShadingModels ||
 		CVarPostProcessingDisableMaterials.GetValueOnRenderThread() != 0)
 	{
 		return false;
@@ -1557,7 +1560,7 @@ extern void AddDumpToColorArrayPass(FRDGBuilder& GraphBuilder, FScreenPassTextur
 
 bool IsHighResolutionScreenshotMaskEnabled(const FViewInfo& View)
 {
-	return View.Family->EngineShowFlags.HighResScreenshotMask || View.GetPostProcessRenderInputs().HighResScreenshotCaptureRegionMaterial.IsSet();
+	return View.Family->EngineShowFlags.As<FEditorShowFlags>().HighResScreenshotMask || View.GetPostProcessRenderInputs().HighResScreenshotCaptureRegionMaterial.IsSet();
 }
 
 bool IsPathTracingVarianceTextureRequiredInPostProcessMaterial(const FViewInfo& View)
@@ -1635,7 +1638,7 @@ FScreenPassTexture AddHighResolutionScreenshotMaskPass(
 
 	static_assert(UE_ARRAY_COUNT(PassNames) == static_cast<uint32>(EPass::MAX), "Pass names array doesn't match pass enum");
 
-	const bool bHighResScreenshotMask = View.Family->EngineShowFlags.HighResScreenshotMask != 0;
+	const bool bHighResScreenshotMask = View.Family->EngineShowFlags.As<FEditorShowFlags>().HighResScreenshotMask != 0;
 
 	auto ValidatePostProcessMaterial = [](const FPostProcessMaterialRenderInput& Material) -> bool
 	{

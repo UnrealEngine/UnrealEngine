@@ -2,6 +2,7 @@
 
 
 #include "Components/SphereComponent.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "CollisionShape.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PrimitiveViewRelevance.h"
@@ -174,7 +175,7 @@ FPrimitiveSceneProxy* USphereComponent::CreateSceneProxy()
 			const bool bVisibleForShowFlags = true; // @TODO
 
 			// Should we draw this because collision drawing is enabled, and we have collision
-			const bool bShowForCollision = View->Family->EngineShowFlags.Collision && IsCollisionEnabled();
+			const bool bShowForCollision = View->Family->EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled();
 
 			FPrimitiveViewRelevance Result;
 			Result.bDrawRelevance = (IsShown(View) && bVisibleForSelection && bVisibleForShowFlags) || bShowForCollision;

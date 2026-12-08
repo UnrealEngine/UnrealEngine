@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UnrealCanvasHolePunchViewport.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "AdvancedPreviewScene.h"
 #include "AdvancedPreviewSceneMenus.h"
@@ -1488,7 +1489,7 @@ public:
 			SetViewMode(View && View->bUnlit ? VMI_Unlit : VMI_Lit);
 		}
 		bViewMeshEdges = View && View->bMeshEdges;
-		EngineShowFlags.SetMeshEdges(bMeshEdges || bViewMeshEdges);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetMeshEdges(bMeshEdges || bViewMeshEdges);
 		bViewUVChecker = View && View->bUVChecker;
 		if (bViewUVChecker && !UVCheckerMaterial)
 		{
@@ -1839,7 +1840,7 @@ public:
 		// Lit + MeshEdges is the engine's own "Lit Wireframe" recipe (the view
 		// mode was deprecated in favor of exactly this flag); ShowFlags.cpp
 		// drops TemporalAA automatically while it's on so the lines don't swim.
-		EngineShowFlags.SetMeshEdges(bMeshEdges || bViewMeshEdges);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetMeshEdges(bMeshEdges || bViewMeshEdges);
 		Invalidate();
 	}
 

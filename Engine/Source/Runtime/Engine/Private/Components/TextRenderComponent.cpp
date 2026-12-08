@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/TextRenderComponent.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "Internationalization/TextLocalizationManager.h"
 #include "Materials/MaterialInstanceDynamicEngineData.h"
 #include "SceneView.h"
@@ -860,7 +862,7 @@ bool FTextRenderSceneProxy::IsUsingDistanceCullFade() const
 FPrimitiveViewRelevance FTextRenderSceneProxy::GetViewRelevance(const FSceneView* View) const
 {
 	FPrimitiveViewRelevance Result;
-	Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.TextRender;
+	Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().TextRender;
 	Result.bShadowRelevance = IsShadowCast(View);
 	Result.bRenderCustomDepth = ShouldRenderCustomDepth();
 	Result.bRenderInMainPass = ShouldRenderInMainPass();
@@ -868,8 +870,8 @@ FPrimitiveViewRelevance FTextRenderSceneProxy::GetViewRelevance(const FSceneView
 	Result.bTranslucentSelfShadow = bCastVolumetricTranslucentShadow;
 
 	if( IsRichView(*View->Family) 
-		|| View->Family->EngineShowFlags.Bounds 
-		|| View->Family->EngineShowFlags.Collision 
+		|| View->Family->EngineShowFlags.As<FDebugShowFlags>().Bounds 
+		|| View->Family->EngineShowFlags.As<FDebugShowFlags>().Collision 
 		|| IsSelected() 
 		|| IsHovered()
 		)

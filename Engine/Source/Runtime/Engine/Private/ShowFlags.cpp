@@ -7,9 +7,21 @@
 #include "ShowFlags.h"
 #include "RenderUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 
-UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FPostProcessShowFlags, , SFG_PostProcess, POST_PROCESS_SHOW_FLAGS)
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FPostProcessShowFlags, , SFG_PostProcess)
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FLightingShowFlags, , SFG_LightingFeatures)
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FPrimitiveShowFlags, , SFG_Advanced)
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FEditorShowFlags, , SFG_Advanced)
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FViewModeShowFlags, , SFG_Hidden)
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FVisualizeShowFlags, , SFG_Visualize)
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FDebugShowFlags, , SFG_Developer)
 
 void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowFlags& EngineShowFlags)
 {
@@ -123,51 +135,51 @@ void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowF
 	// Assigning the new state like this ensures we always set the same variables (they depend on the view mode)
 	// This is affecting the state of show flags - if the state can be changed by the user as well it should better be done in EngineShowFlagOverride
 
-	EngineShowFlags.SetOverrideDiffuseAndSpecular(ViewModeIndex == VMI_Lit_DetailLighting);
-	EngineShowFlags.SetLightingOnlyOverride(ViewModeIndex == VMI_LightingOnly);
-	EngineShowFlags.SetReflectionOverride(ViewModeIndex == VMI_ReflectionOverride);
-	EngineShowFlags.SetVisualizeBuffer(ViewModeIndex == VMI_VisualizeBuffer);
-	EngineShowFlags.SetVisualizeNanite(ViewModeIndex == VMI_VisualizeNanite);
-	EngineShowFlags.SetVisualizeLumen(ViewModeIndex == VMI_VisualizeLumen);
-	EngineShowFlags.SetVisualizeMegaLights(ViewModeIndex == VMI_VisualizeMegaLights);
-	EngineShowFlags.SetVisualizeSubstrate(ViewModeIndex == VMI_VisualizeSubstrate);
-	EngineShowFlags.SetVisualizeGroom(ViewModeIndex == VMI_VisualizeGroom);
-	EngineShowFlags.SetVisualizeVirtualShadowMap(ViewModeIndex == VMI_VisualizeVirtualShadowMap);
-	EngineShowFlags.SetVisualizeVirtualTexture(ViewModeIndex == VMI_VisualizeVirtualTexture);
-	EngineShowFlags.SetVisualizeLightCulling(ViewModeIndex == VMI_LightComplexity);
-	EngineShowFlags.SetShaderComplexity(ViewModeIndex == VMI_ShaderComplexity || ViewModeIndex == VMI_QuadOverdraw || ViewModeIndex == VMI_ShaderComplexityWithQuadOverdraw);
-	EngineShowFlags.SetQuadOverdraw(ViewModeIndex == VMI_QuadOverdraw);
-	EngineShowFlags.SetShaderComplexityWithQuadOverdraw(ViewModeIndex == VMI_ShaderComplexityWithQuadOverdraw);
-	EngineShowFlags.SetPrimitiveDistanceAccuracy(ViewModeIndex == VMI_PrimitiveDistanceAccuracy);
-	EngineShowFlags.SetMeshUVDensityAccuracy(ViewModeIndex == VMI_MeshUVDensityAccuracy);
-	EngineShowFlags.SetMaterialTextureScaleAccuracy(ViewModeIndex == VMI_MaterialTextureScaleAccuracy);
-	EngineShowFlags.SetRequiredTextureResolution(ViewModeIndex == VMI_RequiredTextureResolution);
-	EngineShowFlags.SetSampledTextures(ViewModeIndex == VMI_SampledTextures);
-	EngineShowFlags.SetStationaryLightOverlap(ViewModeIndex == VMI_StationaryLightOverlap);
-	EngineShowFlags.SetLightMapDensity(ViewModeIndex == VMI_LightmapDensity || ViewModeIndex == VMI_LitLightmapDensity);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetOverrideDiffuseAndSpecular(ViewModeIndex == VMI_Lit_DetailLighting);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetLightingOnlyOverride(ViewModeIndex == VMI_LightingOnly);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetReflectionOverride(ViewModeIndex == VMI_ReflectionOverride);
+	EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeBuffer(ViewModeIndex == VMI_VisualizeBuffer);
+	EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeNanite(ViewModeIndex == VMI_VisualizeNanite);
+	EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeLumen(ViewModeIndex == VMI_VisualizeLumen);
+	EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeMegaLights(ViewModeIndex == VMI_VisualizeMegaLights);
+	EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeSubstrate(ViewModeIndex == VMI_VisualizeSubstrate);
+	EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeGroom(ViewModeIndex == VMI_VisualizeGroom);
+	EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeVirtualShadowMap(ViewModeIndex == VMI_VisualizeVirtualShadowMap);
+	EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeVirtualTexture(ViewModeIndex == VMI_VisualizeVirtualTexture);
+	EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeLightCulling(ViewModeIndex == VMI_LightComplexity);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetShaderComplexity(ViewModeIndex == VMI_ShaderComplexity || ViewModeIndex == VMI_QuadOverdraw || ViewModeIndex == VMI_ShaderComplexityWithQuadOverdraw);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetQuadOverdraw(ViewModeIndex == VMI_QuadOverdraw);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetShaderComplexityWithQuadOverdraw(ViewModeIndex == VMI_ShaderComplexityWithQuadOverdraw);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetPrimitiveDistanceAccuracy(ViewModeIndex == VMI_PrimitiveDistanceAccuracy);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetMeshUVDensityAccuracy(ViewModeIndex == VMI_MeshUVDensityAccuracy);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetMaterialTextureScaleAccuracy(ViewModeIndex == VMI_MaterialTextureScaleAccuracy);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetRequiredTextureResolution(ViewModeIndex == VMI_RequiredTextureResolution);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetSampledTextures(ViewModeIndex == VMI_SampledTextures);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetStationaryLightOverlap(ViewModeIndex == VMI_StationaryLightOverlap);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetLightMapDensity(ViewModeIndex == VMI_LightmapDensity || ViewModeIndex == VMI_LitLightmapDensity);
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(bPostProcessing);
-	EngineShowFlags.SetBSPTriangles(ViewModeIndex != VMI_BrushWireframe && ViewModeIndex != VMI_LitLightmapDensity);
-	EngineShowFlags.SetBrushes(ViewModeIndex == VMI_BrushWireframe);
-	EngineShowFlags.SetWireframe(ViewModeIndex == VMI_Wireframe || ViewModeIndex == VMI_BrushWireframe);
-	EngineShowFlags.SetCollisionPawn(ViewModeIndex == VMI_CollisionPawn);
-	EngineShowFlags.SetCollisionVisibility(ViewModeIndex == VMI_CollisionVisibility);
-	EngineShowFlags.SetLODColoration(ViewModeIndex == VMI_LODColoration);
-	EngineShowFlags.SetHLODColoration(ViewModeIndex == VMI_HLODColoration);
-	EngineShowFlags.SetStreamingTextureDeficit(ViewModeIndex == VMI_StreamingTextureDeficit);
-	EngineShowFlags.SetStreamingTextureResidency(ViewModeIndex == VMI_StreamingTextureResidency);
-	EngineShowFlags.SetStreamingMeshLODDeficit(ViewModeIndex == VMI_StreamingMeshLODDeficit);
-	EngineShowFlags.SetStreamingMeshLODResidency(ViewModeIndex == VMI_StreamingMeshLODResidency);
-	EngineShowFlags.SetRayTracingDebug(ViewModeIndex == VMI_RayTracingDebug);
-	EngineShowFlags.SetPathTracing(ViewModeIndex == VMI_PathTracing);
-	EngineShowFlags.SetVisualizeGPUSkinCache(ViewModeIndex == VMI_VisualizeGPUSkinCache);
-	EngineShowFlags.SetVisualizeLWCComplexity(ViewModeIndex == VMI_LWCComplexity);
-	EngineShowFlags.SetVisualizeShadowCasters(ViewModeIndex == VMI_ShadowCasters);
-	EngineShowFlags.SetVisualizeFarShadowCasters(ViewModeIndex == VMI_FarShadowCasters);
-	EngineShowFlags.SetActorColoration(ViewModeIndex == VMI_VisualizeActorColoration);
-	EngineShowFlags.SetClay(ViewModeIndex == VMI_Clay);
-	EngineShowFlags.SetZebra(ViewModeIndex == VMI_Zebra);
-	EngineShowFlags.SetFrontBackFace(ViewModeIndex == VMI_FrontBackFace);
-	EngineShowFlags.SetRandomColor(ViewModeIndex == VMI_RandomColor);
+	EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetBSPTriangles(ViewModeIndex != VMI_BrushWireframe && ViewModeIndex != VMI_LitLightmapDensity);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetBrushes(ViewModeIndex == VMI_BrushWireframe);
+	EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetWireframe(ViewModeIndex == VMI_Wireframe || ViewModeIndex == VMI_BrushWireframe);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetCollisionPawn(ViewModeIndex == VMI_CollisionPawn);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetCollisionVisibility(ViewModeIndex == VMI_CollisionVisibility);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetLODColoration(ViewModeIndex == VMI_LODColoration);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetHLODColoration(ViewModeIndex == VMI_HLODColoration);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetStreamingTextureDeficit(ViewModeIndex == VMI_StreamingTextureDeficit);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetStreamingTextureResidency(ViewModeIndex == VMI_StreamingTextureResidency);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetStreamingMeshLODDeficit(ViewModeIndex == VMI_StreamingMeshLODDeficit);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetStreamingMeshLODResidency(ViewModeIndex == VMI_StreamingMeshLODResidency);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetRayTracingDebug(ViewModeIndex == VMI_RayTracingDebug);
+	EngineShowFlags.AsMutable<FLightingShowFlags>().SetPathTracing(ViewModeIndex == VMI_PathTracing);
+	EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeGPUSkinCache(ViewModeIndex == VMI_VisualizeGPUSkinCache);
+	EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeLWCComplexity(ViewModeIndex == VMI_LWCComplexity);
+	EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeShadowCasters(ViewModeIndex == VMI_ShadowCasters);
+	EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeFarShadowCasters(ViewModeIndex == VMI_FarShadowCasters);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetActorColoration(ViewModeIndex == VMI_VisualizeActorColoration);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetClay(ViewModeIndex == VMI_Clay);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetZebra(ViewModeIndex == VMI_Zebra);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetFrontBackFace(ViewModeIndex == VMI_FrontBackFace);
+	EngineShowFlags.AsMutable<FViewModeShowFlags>().SetRandomColor(ViewModeIndex == VMI_RandomColor);
 }
 
 /** Whether the renderer only draws the view mode on screen, with on-screen debug. */
@@ -209,52 +221,52 @@ bool DisableOnScreenDebugVisualizations(FEngineShowFlags& EngineShowFlags)
 	};
 
 	// Debug view modes.
-	Disable(FEngineShowFlags::EShowFlag::SF_ShaderComplexity);
-	Disable(FEngineShowFlags::EShowFlag::SF_QuadOverdraw);
-	Disable(FEngineShowFlags::EShowFlag::SF_ShaderComplexityWithQuadOverdraw);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeLWCComplexity);
-	Disable(FEngineShowFlags::EShowFlag::SF_PrimitiveDistanceAccuracy);
-	Disable(FEngineShowFlags::EShowFlag::SF_MeshUVDensityAccuracy);
-	Disable(FEngineShowFlags::EShowFlag::SF_MaterialTextureScaleAccuracy);
-	Disable(FEngineShowFlags::EShowFlag::SF_RequiredTextureResolution);
-	Disable(FEngineShowFlags::EShowFlag::SF_LODColoration);
-	Disable(FEngineShowFlags::EShowFlag::SF_HLODColoration);
-	Disable(FEngineShowFlags::EShowFlag::SF_StreamingTextureDeficit);
-	Disable(FEngineShowFlags::EShowFlag::SF_StreamingTextureResidency);
-	Disable(FEngineShowFlags::EShowFlag::SF_StreamingMeshLODDeficit);
-	Disable(FEngineShowFlags::EShowFlag::SF_StreamingMeshLODResidency);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeShadowCasters);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeFarShadowCasters);
+	Disable(FViewModeShowFlags::IndexOf(FViewModeShowFlags::EIndex::ShaderComplexity));
+	Disable(FViewModeShowFlags::IndexOf(FViewModeShowFlags::EIndex::QuadOverdraw));
+	Disable(FViewModeShowFlags::IndexOf(FViewModeShowFlags::EIndex::ShaderComplexityWithQuadOverdraw));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeLWCComplexity));
+	Disable(FViewModeShowFlags::IndexOf(FViewModeShowFlags::EIndex::PrimitiveDistanceAccuracy));
+	Disable(FViewModeShowFlags::IndexOf(FViewModeShowFlags::EIndex::MeshUVDensityAccuracy));
+	Disable(FViewModeShowFlags::IndexOf(FViewModeShowFlags::EIndex::MaterialTextureScaleAccuracy));
+	Disable(FViewModeShowFlags::IndexOf(FViewModeShowFlags::EIndex::RequiredTextureResolution));
+	Disable(FViewModeShowFlags::IndexOf(FViewModeShowFlags::EIndex::LODColoration));
+	Disable(FViewModeShowFlags::IndexOf(FViewModeShowFlags::EIndex::HLODColoration));
+	Disable(FViewModeShowFlags::IndexOf(FViewModeShowFlags::EIndex::StreamingTextureDeficit));
+	Disable(FViewModeShowFlags::IndexOf(FViewModeShowFlags::EIndex::StreamingTextureResidency));
+	Disable(FViewModeShowFlags::IndexOf(FViewModeShowFlags::EIndex::StreamingMeshLODDeficit));
+	Disable(FViewModeShowFlags::IndexOf(FViewModeShowFlags::EIndex::StreamingMeshLODResidency));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeShadowCasters));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeFarShadowCasters));
 
 	// Other visualizations.
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeDistanceFieldAO);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeMeshDistanceFields);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeGlobalDistanceField);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeLocalExposure);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeMotionVectors);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeReprojection);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeHDR);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeColorGrading);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeDOF);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeShadingModels);
-	Disable(FEngineShowFlags::EShowFlag::SF_GBufferHints);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeSkyLightIlluminance);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeSSS);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeVirtualTexture);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeToonProfileAtlas);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeLightFunctionAtlas);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeLocalFogVolumes);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeSkyAtmosphere);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeAmbientLightingVolumes);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeVirtualShadowMap);
-	Disable(FEngineShowFlags::EShowFlag::SF_VisualizePostProcessStack);
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeDistanceFieldAO));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeMeshDistanceFields));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeGlobalDistanceField));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeLocalExposure));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeMotionVectors));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeReprojection));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeHDR));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeColorGrading));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeDOF));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeShadingModels));
+	Disable(FDebugShowFlags::IndexOf(FDebugShowFlags::EIndex::GBufferHints));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeSkyLightIlluminance));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeSSS));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeVirtualTexture));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeToonProfileAtlas));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeLightFunctionAtlas));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeLocalFogVolumes));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeSkyAtmosphere));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeAmbientLightingVolumes));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizeVirtualShadowMap));
+	Disable(FVisualizeShowFlags::IndexOf(FVisualizeShowFlags::EIndex::VisualizePostProcessStack));
 
 	return bAnyEnabled;
 }
 
 void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex ViewModeIndex, FEngineShowFlags& EngineShowFlags, bool bCanDisableTonemapper)
 {
-	if (!EngineShowFlags.OnScreenDebug)
+	if (!EngineShowFlags.As<FDebugShowFlags>().OnScreenDebug)
 	{
 		// The renderer doesn't draw these without on-screen debug: render the view as lit instead, without the view mode's
 		// overrides below (e.g. no lighting for shader complexity), rather than with the overrides and no view mode.
@@ -269,7 +281,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 	if (ShowFlagInitMode == ESFIM_Game)
 	{
 		// Editor only features
-		EngineShowFlags.SetAudioRadius(false);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetAudioRadius(false);
 	}
 
 	{
@@ -284,9 +296,9 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			}
 
 			// No editor gizmos / selection
-			EngineShowFlags.SetModeWidgets(false);
-			EngineShowFlags.SetSelection(false);
-			EngineShowFlags.SetSelectionOutline(false);
+			EngineShowFlags.AsMutable<FEditorShowFlags>().SetModeWidgets(false);
+			EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelection(false);
+			EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(false);
 		}
 	}
 
@@ -294,7 +306,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 		static const auto ICVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.LightFunctionQuality"));
 		if(ICVar->GetValueOnGameThread() <= 0)
 		{
-			EngineShowFlags.SetLightFunctions(false);
+			EngineShowFlags.AsMutable<FLightingShowFlags>().SetLightFunctions(false);
 		}
 	}
 
@@ -310,7 +322,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 		static const auto ICVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ShadowQuality"));
 		if(ICVar->GetValueOnGameThread() <= 0)
 		{
-			EngineShowFlags.SetDynamicShadows(false);
+			EngineShowFlags.AsMutable<FLightingShowFlags>().SetDynamicShadows(false);
 		}
 	}
 
@@ -318,7 +330,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 		static const auto ICVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SkyLightingQuality"));
 		if (ICVar->GetValueOnGameThread() <= 0)
 		{
-			EngineShowFlags.SetSkyLighting(false);
+			EngineShowFlags.AsMutable<FLightingShowFlags>().SetSkyLighting(false);
 		}
 	}
 
@@ -332,8 +344,8 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 
 	if (!IsRayTracingEnabled())
 	{
-		EngineShowFlags.SetPathTracing(false);
-		EngineShowFlags.SetRayTracingDebug(false);
+		EngineShowFlags.AsMutable<FLightingShowFlags>().SetPathTracing(false);
+		EngineShowFlags.AsMutable<FViewModeShowFlags>().SetRayTracingDebug(false);
 	}
 
 	// Some view modes want some features off or on (no state)
@@ -341,11 +353,11 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 		if (ViewModeIndex == VMI_BrushWireframe ||
 			ViewModeIndex == VMI_Wireframe)
 		{
-			EngineShowFlags.SetWireframe(true);
+			EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetWireframe(true);
 		}
 		else
 		{
-			EngineShowFlags.SetWireframe(false);
+			EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetWireframe(false);
 		}
 
 		if( ViewModeIndex == VMI_BrushWireframe ||
@@ -354,7 +366,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			ViewModeIndex == VMI_LightmapDensity ||
 			ViewModeIndex == VMI_LitLightmapDensity)
 		{
-			EngineShowFlags.SetLightFunctions(false);
+			EngineShowFlags.AsMutable<FLightingShowFlags>().SetLightFunctions(false);
 		}
 
 		if( ViewModeIndex == VMI_BrushWireframe ||
@@ -371,12 +383,12 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			ViewModeIndex == VMI_LightmapDensity ||
 			ViewModeIndex == VMI_LitLightmapDensity)
 		{
-			EngineShowFlags.SetDynamicShadows(false);
+			EngineShowFlags.AsMutable<FLightingShowFlags>().SetDynamicShadows(false);
 		}
 
 		if( ViewModeIndex == VMI_BrushWireframe)
 		{
-			EngineShowFlags.SetBrushes(true);
+			EngineShowFlags.AsMutable<FEditorShowFlags>().SetBrushes(true);
 		}
 
 		if( ViewModeIndex == VMI_Unlit ||
@@ -406,9 +418,9 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			ViewModeIndex == VMI_StreamingMeshLODDeficit ||
 			ViewModeIndex == VMI_StreamingMeshLODResidency)
 		{
-			EngineShowFlags.SetLighting(false);
-			EngineShowFlags.SetAtmosphere(false);
-			EngineShowFlags.SetFog(false);
+			EngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(false);
+			EngineShowFlags.AsMutable<FCoreShowFlags>().SetAtmosphere(false);
+			EngineShowFlags.AsMutable<FLightingShowFlags>().SetFog(false);
 		}
 
 		if (ViewModeIndex == VMI_Clay ||
@@ -416,19 +428,19 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			ViewModeIndex == VMI_FrontBackFace ||
 			ViewModeIndex == VMI_RandomColor)
 		{
-			EngineShowFlags.SetLighting(false);
-			EngineShowFlags.SetCapsuleShadows(false);
-			EngineShowFlags.SetContactShadows(false);
-			EngineShowFlags.SetDynamicShadows(false);
+			EngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(false);
+			EngineShowFlags.AsMutable<FLightingShowFlags>().SetCapsuleShadows(false);
+			EngineShowFlags.AsMutable<FLightingShowFlags>().SetContactShadows(false);
+			EngineShowFlags.AsMutable<FLightingShowFlags>().SetDynamicShadows(false);
 
-			EngineShowFlags.SetAtmosphere(false);
-			EngineShowFlags.SetFog(false);
+			EngineShowFlags.AsMutable<FCoreShowFlags>().SetAtmosphere(false);
+			EngineShowFlags.AsMutable<FLightingShowFlags>().SetFog(false);
 		}
 
 		if (ViewModeIndex == VMI_ShadowCasters || ViewModeIndex == VMI_FarShadowCasters)
 		{
 			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
-			EngineShowFlags.SetEditor(false);
+			EngineShowFlags.AsMutable<FEditorShowFlags>().SetEditor(false);
 		}
 
 		if( ViewModeIndex == VMI_Lit ||
@@ -439,21 +451,21 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			ViewModeIndex == VMI_LitLightmapDensity ||
 			ViewModeIndex == VMI_VisualizeVirtualShadowMap )
 		{
-			EngineShowFlags.SetLighting(true);
+			EngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(true);
 		}
 
 		if( ViewModeIndex == VMI_LightingOnly ||
 			ViewModeIndex == VMI_BrushWireframe ||
 			ViewModeIndex == VMI_StationaryLightOverlap)
 		{
-			EngineShowFlags.SetMaterials(false);
+			EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetMaterials(false);
 		}
 
 		if( ViewModeIndex == VMI_LightComplexity )
 		{
-			EngineShowFlags.Translucency = 0;
-			EngineShowFlags.SetFog(false);
-			EngineShowFlags.SetAtmosphere(false);
+			EngineShowFlags.AsMutable<FPrimitiveShowFlags>().Translucency = 0;
+			EngineShowFlags.AsMutable<FLightingShowFlags>().SetFog(false);
+			EngineShowFlags.AsMutable<FCoreShowFlags>().SetAtmosphere(false);
 		}
 
 		if (ViewModeIndex == VMI_PrimitiveDistanceAccuracy ||
@@ -462,9 +474,9 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			ViewModeIndex == VMI_RequiredTextureResolution ||
 			ViewModeIndex == VMI_SampledTextures)
 		{
-			EngineShowFlags.SetDecals(false); // Decals require the use of FDebugPSInLean.
-			EngineShowFlags.SetParticles(false); // FX are fully streamed.
-			EngineShowFlags.SetFog(false);
+			EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetDecals(false); // Decals require the use of FDebugPSInLean.
+			EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetParticles(false); // FX are fully streamed.
+			EngineShowFlags.AsMutable<FLightingShowFlags>().SetFog(false);
 		}
 
 		if (ViewModeIndex == VMI_LODColoration ||
@@ -475,14 +487,14 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			ViewModeIndex == VMI_StreamingMeshLODDeficit ||
 			ViewModeIndex == VMI_StreamingMeshLODResidency)
 		{
-			EngineShowFlags.SetDecals(false); // Decals require the use of FDebugPSInLean.
+			EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetDecals(false); // Decals require the use of FDebugPSInLean.
 		}
 
 		if (IsRayTracingEnabled() && ViewModeIndex == VMI_RayTracingDebug)
 		{
-			EngineShowFlags.SetVisualizeHDR(false);
-			EngineShowFlags.SetVisualizeLocalExposure(false);
-			EngineShowFlags.SetVisualizeMotionBlur(false);
+			EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeHDR(false);
+			EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeLocalExposure(false);
+			EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeMotionBlur(false);
 			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
 			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(false);
 
@@ -495,8 +507,8 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 		if (ViewModeIndex == VMI_VisualizeNanite)
 		{
 			// TODO: NANITE_VIEW_MODES: Only disable these in fullscreen mode
-			/*EngineShowFlags.SetVisualizeHDR(false);
-			EngineShowFlags.SetVisualizeMotionBlur(false);
+			/*EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeHDR(false);
+			EngineShowFlags.AsMutable<FVisualizeShowFlags>().SetVisualizeMotionBlur(false);
 			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetDepthOfField(false);
 			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessMaterial(false);
 			EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
@@ -510,18 +522,18 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (ViewModeIndex == VMI_Lit_Wireframe)
 		{
-			EngineShowFlags.SetMeshEdges(true);
+			EngineShowFlags.AsMutable<FEditorShowFlags>().SetMeshEdges(true);
 		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// Disable AA in full screen GBuffer visualization or calibration material visualization
-	if (bCanDisableTonemapper && EngineShowFlags.VisualizeBuffer)
+	if (bCanDisableTonemapper && EngineShowFlags.As<FVisualizeShowFlags>().VisualizeBuffer)
 	{
 		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTonemapper(false);
 	}
 	
-	if (EngineShowFlags.MeshEdges)
+	if (EngineShowFlags.As<FEditorShowFlags>().MeshEdges)
 	{
 		// TAA-induced jittering causes a mismatch between the sampled positions for wireframe and lit-view pixels, resulting in z-fighting and flickering.
 		// Enabling jittering on the wireframe means also enabling TAA, which doesn't need it (MSAA) and causes ghosting artifacts.
@@ -529,7 +541,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 	}
 
 
-	if (EngineShowFlags.Bones)
+	if (EngineShowFlags.As<FDebugShowFlags>().Bones)
 	{
 		// Disabling some post processing effects when debug rendering bones as they do not work properly together
 		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
@@ -537,16 +549,16 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 		EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetBloom(false);
 	}
 
-	if (EngineShowFlags.VisualizeColorGrading)
+	if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeColorGrading)
 	{
-		EngineShowFlags.SetAuthoringOverlay(false);
-		EngineShowFlags.SetCompositeDebugPrimitives(false);
-		EngineShowFlags.SetAudioRadius(false);
-		EngineShowFlags.SetEditor(false);
-		EngineShowFlags.SetGrid(false);
-		EngineShowFlags.SetSplines(false);
-		EngineShowFlags.SetSelection(false);
-		EngineShowFlags.SetLightRadius(false);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetAuthoringOverlay(false);
+		EngineShowFlags.AsMutable<FDebugShowFlags>().SetCompositeDebugPrimitives(false);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetAudioRadius(false);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetEditor(false);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetGrid(false);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetSplines(false);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelection(false);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetLightRadius(false);
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -556,35 +568,33 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 		{
 			 int32 Value = ICVar->GetValueOnGameThread();
 
-#define DISABLE_ENGINE_SHOWFLAG(Name) if(Value-- >  0) EngineShowFlags.Set##Name(false);
 #define DISABLE_MODULAR_SHOWFLAG(Type, Name) if(Value-- >  0) EngineShowFlags.AsMutable<Type>().Set##Name(false);
 			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, AntiAliasing)
 			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, EyeAdaptation)
 			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, SeparateTranslucency)
 			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, DepthOfField)
-			 DISABLE_ENGINE_SHOWFLAG(AmbientOcclusion)
+			 DISABLE_MODULAR_SHOWFLAG(FLightingShowFlags, AmbientOcclusion)
 			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, CameraImperfections)
-			 DISABLE_ENGINE_SHOWFLAG(Decals)
+			 DISABLE_MODULAR_SHOWFLAG(FPrimitiveShowFlags, Decals)
 			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, LensFlares)
 			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, Bloom)
 			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, ColorGrading)
 			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, Tonemapper)
 			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, Refraction)
-			 DISABLE_ENGINE_SHOWFLAG(ReflectionEnvironment)
-			 DISABLE_ENGINE_SHOWFLAG(AmbientCubemap)
+			 DISABLE_MODULAR_SHOWFLAG(FLightingShowFlags, ReflectionEnvironment)
+			 DISABLE_MODULAR_SHOWFLAG(FLightingShowFlags, AmbientCubemap)
 			 DISABLE_MODULAR_SHOWFLAG(FPostProcessShowFlags, MotionBlur)
-			 DISABLE_ENGINE_SHOWFLAG(DirectLighting)
-			 DISABLE_ENGINE_SHOWFLAG(Lighting)
-			 DISABLE_ENGINE_SHOWFLAG(Translucency)
-			 DISABLE_ENGINE_SHOWFLAG(TextRender)
-			 DISABLE_ENGINE_SHOWFLAG(Particles)
-			 DISABLE_ENGINE_SHOWFLAG(SkeletalMeshes)
-			 DISABLE_ENGINE_SHOWFLAG(StaticMeshes)
-			 DISABLE_ENGINE_SHOWFLAG(NaniteMeshes)
-			 DISABLE_ENGINE_SHOWFLAG(BSP)
-			 DISABLE_ENGINE_SHOWFLAG(Paper2DSprites)
+			 DISABLE_MODULAR_SHOWFLAG(FLightingShowFlags, DirectLighting)
+			 DISABLE_MODULAR_SHOWFLAG(FLightingShowFlags, Lighting)
+			 DISABLE_MODULAR_SHOWFLAG(FPrimitiveShowFlags, Translucency)
+			 DISABLE_MODULAR_SHOWFLAG(FPrimitiveShowFlags, TextRender)
+			 DISABLE_MODULAR_SHOWFLAG(FPrimitiveShowFlags, Particles)
+			 DISABLE_MODULAR_SHOWFLAG(FPrimitiveShowFlags, SkeletalMeshes)
+			 DISABLE_MODULAR_SHOWFLAG(FPrimitiveShowFlags, StaticMeshes)
+			 DISABLE_MODULAR_SHOWFLAG(FPrimitiveShowFlags, NaniteMeshes)
+			 DISABLE_MODULAR_SHOWFLAG(FPrimitiveShowFlags, BSP)
+			 DISABLE_MODULAR_SHOWFLAG(FPrimitiveShowFlags, Paper2DSprites)
 #undef DISABLE_MODULAR_SHOWFLAG
-#undef DISABLE_ENGINE_SHOWFLAG
 		}
 	}
 #endif
@@ -606,82 +616,82 @@ void EngineShowFlagOrthographicOverride(bool bIsPerspective, FEngineShowFlags& E
 
 EViewModeIndex FindViewMode(const FEngineShowFlags& EngineShowFlags)
 {
-	if (EngineShowFlags.VisualizeBuffer)
+	if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeBuffer)
 	{
 		return VMI_VisualizeBuffer;
 	}
-	else if (EngineShowFlags.VisualizeNanite)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeNanite)
 	{
 		return VMI_VisualizeNanite;
 	}
-	else if (EngineShowFlags.VisualizeLumen)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLumen)
 	{
 		return VMI_VisualizeLumen;
 	}
-	else if (EngineShowFlags.VisualizeMegaLights)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeMegaLights)
 	{
 		return VMI_VisualizeMegaLights;
 	}
-	else if (EngineShowFlags.VisualizeSubstrate)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeSubstrate)
 	{
 		return VMI_VisualizeSubstrate;
 	}
-	else if (EngineShowFlags.VisualizeGroom)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGroom)
 	{
 		return VMI_VisualizeGroom;
 	}
-	else if (EngineShowFlags.VisualizeVirtualShadowMap)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeVirtualShadowMap)
 	{
 		return VMI_VisualizeVirtualShadowMap;
 	}
-	else if (EngineShowFlags.StationaryLightOverlap)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().StationaryLightOverlap)
 	{
 		return VMI_StationaryLightOverlap;
 	}
 	// Test QuadComplexity before ShaderComplexity because QuadComplexity also use ShaderComplexity
-	else if (EngineShowFlags.QuadOverdraw)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().QuadOverdraw)
 	{
 		return VMI_QuadOverdraw;
 	}
-	else if (EngineShowFlags.ShaderComplexityWithQuadOverdraw)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexityWithQuadOverdraw)
 	{
 		return VMI_ShaderComplexityWithQuadOverdraw;
 	}
-	else if (EngineShowFlags.PrimitiveDistanceAccuracy)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().PrimitiveDistanceAccuracy)
 	{
 		return VMI_PrimitiveDistanceAccuracy;
 	}
-	else if (EngineShowFlags.MeshUVDensityAccuracy)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().MeshUVDensityAccuracy)
 	{
 		return VMI_MeshUVDensityAccuracy;
 	}
-	else if (EngineShowFlags.MaterialTextureScaleAccuracy)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().MaterialTextureScaleAccuracy)
 	{
 		return VMI_MaterialTextureScaleAccuracy;
 	}
-	else if (EngineShowFlags.RequiredTextureResolution)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().RequiredTextureResolution)
 	{
 		return VMI_RequiredTextureResolution;
 	}
-	else if (EngineShowFlags.SampledTextures)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().SampledTextures)
 	{
 		return VMI_SampledTextures;
 	}
-	else if (EngineShowFlags.VisualizeVirtualTexture)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeVirtualTexture)
 	{
 		return VMI_VisualizeVirtualTexture;
 	}
-	else if (EngineShowFlags.ShaderComplexity)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity)
 	{
 		return VMI_ShaderComplexity;
 	}
-	else if (EngineShowFlags.VisualizeLightCulling)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling)
 	{
 		return VMI_LightComplexity;
 	}
-	else if (EngineShowFlags.LightMapDensity)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().LightMapDensity)
 	{
-		if (EngineShowFlags.Lighting)
+		if (EngineShowFlags.As<FLightingShowFlags>().Lighting)
 		{
 			return VMI_LitLightmapDensity;
 		}
@@ -690,21 +700,21 @@ EViewModeIndex FindViewMode(const FEngineShowFlags& EngineShowFlags)
 			return VMI_LightmapDensity;
 		}
 	}
-	else if (EngineShowFlags.OverrideDiffuseAndSpecular)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().OverrideDiffuseAndSpecular)
 	{
 		return VMI_Lit_DetailLighting;
 	}
-	else if (EngineShowFlags.LightingOnlyOverride)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().LightingOnlyOverride)
 	{
 		return VMI_LightingOnly;
 	}
-	else if (EngineShowFlags.ReflectionOverride)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().ReflectionOverride)
 	{
 		return VMI_ReflectionOverride;
 	}
-	else if (EngineShowFlags.Wireframe)
+	else if (EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe)
 	{
-		if (EngineShowFlags.Brushes)
+		if (EngineShowFlags.As<FEditorShowFlags>().Brushes)
 		{
 			return VMI_BrushWireframe;
 		}
@@ -713,84 +723,84 @@ EViewModeIndex FindViewMode(const FEngineShowFlags& EngineShowFlags)
 			return VMI_Wireframe;
 		}
 	}
-	else if (!EngineShowFlags.Materials && EngineShowFlags.Lighting)
+	else if (!EngineShowFlags.As<FPrimitiveShowFlags>().Materials && EngineShowFlags.As<FLightingShowFlags>().Lighting)
 	{
 		return VMI_LightingOnly;
 	}
-	else if (EngineShowFlags.CollisionPawn)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn)
 	{
 		return VMI_CollisionPawn;
 	}
-	else if (EngineShowFlags.CollisionVisibility)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility)
 	{
 		return VMI_CollisionVisibility;
 	}
-	else if (EngineShowFlags.LODColoration)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().LODColoration)
 	{
 		return VMI_LODColoration;
 	}
-	else if (EngineShowFlags.HLODColoration)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().HLODColoration)
 	{
 		return VMI_HLODColoration;
 	}
-	else if (EngineShowFlags.StreamingTextureDeficit)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().StreamingTextureDeficit)
 	{
 		return VMI_StreamingTextureDeficit;
 	}
-	else if (EngineShowFlags.StreamingTextureResidency)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().StreamingTextureResidency)
 	{
 		return VMI_StreamingTextureResidency;
 	}
-	else if (EngineShowFlags.StreamingMeshLODDeficit)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().StreamingMeshLODDeficit)
 	{
 		return VMI_StreamingMeshLODDeficit;
 	}
-	else if (EngineShowFlags.StreamingMeshLODResidency)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().StreamingMeshLODResidency)
 	{
 		return VMI_StreamingMeshLODResidency;
 	}
-	else if (EngineShowFlags.PathTracing)
+	else if (EngineShowFlags.As<FLightingShowFlags>().PathTracing)
 	{
 		return VMI_PathTracing;
 	}
-	else if (EngineShowFlags.RayTracingDebug)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug)
 	{
 		return VMI_RayTracingDebug;
 	}
-	else if (EngineShowFlags.VisualizeGPUSkinCache)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGPUSkinCache)
 	{
 		return VMI_VisualizeGPUSkinCache;
 	}
-	else if (EngineShowFlags.VisualizeLWCComplexity)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLWCComplexity)
 	{
 		return VMI_LWCComplexity;
 	}
-	else if (EngineShowFlags.VisualizeShadowCasters)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeShadowCasters)
 	{
 		return VMI_ShadowCasters;
 	}
-	else if (EngineShowFlags.VisualizeFarShadowCasters)
+	else if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeFarShadowCasters)
 	{
 		return VMI_FarShadowCasters;
 	}
-	else if (EngineShowFlags.Clay)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().Clay)
 	{
 		return VMI_Clay;
 	}
-	else if (EngineShowFlags.Zebra)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().Zebra)
 	{
 		return VMI_Zebra;
 	}
-	else if (EngineShowFlags.FrontBackFace)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().FrontBackFace)
 	{
 		return VMI_FrontBackFace;
 	}
-	else if (EngineShowFlags.RandomColor)
+	else if (EngineShowFlags.As<FViewModeShowFlags>().RandomColor)
 	{
 		return VMI_RandomColor;
 	}
 
-	return EngineShowFlags.Lighting ? VMI_Lit : VMI_Unlit;
+	return EngineShowFlags.As<FLightingShowFlags>().Lighting ? VMI_Lit : VMI_Unlit;
 }
 
 const TCHAR* GetViewModeName(EViewModeIndex ViewModeIndex)

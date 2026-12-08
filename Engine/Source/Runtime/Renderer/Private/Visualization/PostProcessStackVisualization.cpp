@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcessStackVisualization.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "Interfaces/Interface_PostProcessVolume.h"
 #include "RenderTargetViewModeCompositor.h"
 
@@ -101,7 +102,7 @@ namespace UE::Renderer::PostProcessStack::ViewModes
 			virtual bool AddRequests(FSceneRenderer& Renderer) override
 			{
 				// The game thread gathers the data into the views, so there's nothing to request.
-				return Renderer.ViewFamily.EngineShowFlags.VisualizePostProcessStack;
+				return Renderer.ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizePostProcessStack;
 			}
 
 			virtual void Compose(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, int32 ViewIndex, const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding) const override

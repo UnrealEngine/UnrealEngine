@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraRenderTargetVolumeSimCacheVisualizer.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "AdvancedPreviewScene.h"
 #include "EditorViewportCommands.h"
@@ -234,7 +235,7 @@ FNiagaraVolumeTextureViewportClient::FNiagaraVolumeTextureViewportClient(FAdvanc
 
 	SetViewMode(VMI_Lit);
 	
-	EngineShowFlags.SetSnap(0);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(0);
 
 	OverrideNearClipPlane(1.0f);
 
@@ -323,7 +324,7 @@ void SNiagaraVolumeTextureViewport::Construct(const FArguments&, TSharedPtr<FNia
 	ViewportArgs.ViewportSize(FVector2D(1024, 768));
 	SEditorViewport::Construct(ViewportArgs);
 
-	Client->EngineShowFlags.SetGrid(true);
+	Client->EngineShowFlags.AsMutable<FEditorShowFlags>().SetGrid(true);
 	UpdatePreviewComponent();
 	ViewModel->OnViewDataChanged().AddSP(this, &SNiagaraVolumeTextureViewport::UpdatePreviewComponent);
 }

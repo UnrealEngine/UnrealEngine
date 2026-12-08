@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Prefabs/EntityPrefabEditorMode.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "Algo/AnyOf.h"
 #include "Algo/Contains.h"
@@ -570,8 +571,8 @@ void UEntityPrefabEditorMode::UpdateEngineShowFlags()
 				&& Entries[0].Instance
 				&& Entries[0].Instance->GetWorld() == LevelVC->GetWorld();
 			
-			LevelVC->EngineShowFlags.EditingLevelInstance = bShouldRenderIsolated;
-			LevelVC->LastEngineShowFlags.EditingLevelInstance = bShouldRenderIsolated;
+			LevelVC->EngineShowFlags.AsMutable<FEditorShowFlags>().EditingLevelInstance = bShouldRenderIsolated;
+			LevelVC->LastEngineShowFlags.AsMutable<FEditorShowFlags>().EditingLevelInstance = bShouldRenderIsolated;
 		}
 	}
 }

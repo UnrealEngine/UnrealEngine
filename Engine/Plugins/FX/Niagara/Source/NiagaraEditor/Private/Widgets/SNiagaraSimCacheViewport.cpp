@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SNiagaraSimCacheViewport.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "AdvancedPreviewScene.h"
 #include "ViewModels/NiagaraSimCacheViewModel.h"
@@ -55,7 +56,7 @@ FNiagaraSimCacheViewportClient::FNiagaraSimCacheViewportClient(FAdvancedPreviewS
 
 	FEditorViewportClient::SetViewMode(VMI_Lit);
 
-	EngineShowFlags.SetSnap(0);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(0);
 
 	OverrideNearClipPlane(1.0f);
 
@@ -103,7 +104,7 @@ void SNiagaraSimCacheViewport::Construct(FArguments InArgs)
 	
 	SEditorViewport::Construct(SEditorViewport::FArguments());
 
-	Client->EngineShowFlags.SetGrid(false);
+	Client->EngineShowFlags.AsMutable<FEditorShowFlags>().SetGrid(false);
 }
 
 void SNiagaraSimCacheViewport::AddReferencedObjects(FReferenceCollector& Collector)

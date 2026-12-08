@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UnrealCanvasSpatialAnnotationLabels.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "UnrealCanvasSpatialAnnotationOps.h"
 #include "UnrealCanvasSpatialAnnotationComponent.h"
 
@@ -22,6 +23,7 @@
 #include "Framework/Text/SlateTextLayout.h"
 #include "Misc/ScopeExit.h"
 #include "Rendering/SlateRenderer.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Widgets/Layout/SBox.h"
@@ -198,7 +200,7 @@ namespace UnrealCanvasSpatialAnnotation
 		{
 			FEngineShowFlags Flags = Client.EngineShowFlags;
 			EngineShowFlagOverride(ESFIM_Editor, Client.GetViewMode(), Flags, /*bCanDisableTonemapper*/ false);
-			return Flags.Editor != 0;
+			return Flags.As<FEditorShowFlags>().Editor != 0;
 		}
 
 		// Click position -> device pixels. From the event: GetMouseX/Y is a cache editors never clear.

@@ -5,6 +5,7 @@ VolumetricFog.cpp
 =============================================================================*/
 
 #include "VolumetricFog.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "CoreMinimal.h"
 #include "BasePassRendering.h"
 #include "CanvasTypes.h"
@@ -1369,7 +1370,7 @@ bool ShouldRenderVolumetricFog(const FScene* Scene, const FSceneViewFamily& View
 	return ShouldRenderFog(ViewFamily)
 		&& Scene
 		&& GVolumetricFog
-		&& ViewFamily.EngineShowFlags.VolumetricFog
+		&& ViewFamily.EngineShowFlags.As<FLightingShowFlags>().VolumetricFog
 		&& Scene->GetExtension<FHeightFogSceneExtension>().IsVolumetricEnabled();
 }
 
@@ -1600,7 +1601,7 @@ void FHeightFogSceneRenderer::ComputeVolumetricFog(
 			{
 				LightsToInject.bUseDirectionalLightShadowing = LightSceneProxy->CastsVolumetricShadow();
 
-				if (ViewFamily->EngineShowFlags.LightFunctions)
+				if (ViewFamily->EngineShowFlags.As<FLightingShowFlags>().LightFunctions)
 				{
 					if (DirectionalLightFunctionState < 0)
 					{
@@ -1858,7 +1859,7 @@ void FHeightFogSceneRenderer::ComputeVolumetricFog(
 			if (SkyLight
 				// Skylights with static lighting had their diffuse contribution baked into lightmaps
 				&& !SkyLight->bHasStaticLighting
-				&& View.Family->EngineShowFlags.SkyLighting)
+				&& View.Family->EngineShowFlags.As<FLightingShowFlags>().SkyLighting)
 			{
 				AOParameterData = FDistanceFieldAOParameters(SkyLight->OcclusionMaxDistance, SkyLight->Contrast);
 			}
@@ -1881,7 +1882,7 @@ void FHeightFogSceneRenderer::ComputeVolumetricFog(
 			if (SkyLight
 				// Skylights with static lighting had their diffuse contribution baked into lightmaps
 				&& !SkyLight->bHasStaticLighting
-				&& View.Family->EngineShowFlags.SkyLighting)
+				&& View.Family->EngineShowFlags.As<FLightingShowFlags>().SkyLighting)
 			{
 				PassParameters->SkyLightUseStaticShadowing = SkyLight->bWantsStaticShadowing && SkyLight->bCastShadows ? 1.0f : 0.0f;
 				PassParameters->SampleSkyLightDiffuseEnvMap = 1;
@@ -1910,7 +1911,7 @@ void FHeightFogSceneRenderer::ComputeVolumetricFog(
 			}
 
 			float StaticLightingScatteringIntensityValue = 0;
-			if (View.Family->EngineShowFlags.GlobalIllumination && View.Family->EngineShowFlags.VolumetricLightmap)
+			if (View.Family->EngineShowFlags.As<FLightingShowFlags>().GlobalIllumination && View.Family->EngineShowFlags.As<FLightingShowFlags>().VolumetricLightmap)
 			{
 				StaticLightingScatteringIntensityValue = FogInfo.VolumetricFogStaticLightingScatteringIntensity;
 			}
@@ -1959,7 +1960,7 @@ void FHeightFogSceneRenderer::ComputeVolumetricFog(
 			const bool bUseGlobalDistanceField = UseGlobalDistanceField() && DistanceFieldExtension.NumObjectsInBuffer > 0;
 
 			const bool bUseDistanceFieldSkyOcclusion =
-				ViewFamily->EngineShowFlags.AmbientOcclusion
+				ViewFamily->EngineShowFlags.As<FLightingShowFlags>().AmbientOcclusion
 				&& !bUseLumenGI
 				&& SkyLight
 				&& SkyLight->bCastShadows

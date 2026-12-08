@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UI/VREditorUISystem.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "Misc/CommandLine.h"
 #include "HAL/IConsoleManager.h"
 #include "GenericPlatform/GenericApplication.h"
@@ -2017,7 +2018,7 @@ void UVREditorUISystem::UpdateActorPreviewUI( TSharedRef<SWidget> InWidget, int3
 		FloatingUIs.Remove(PreviewPanelID);
 		PreviewWindowInfo.Remove(PreviewPanelID);
 		GetOwner().GetWorld()->DestroyActor( PreviewPanel );
-		GetOwner().GetLevelViewportPossessedForVR().GetLevelViewportClient().EngineShowFlags.SetSelectionOutline( true );
+		GetOwner().GetLevelViewportPossessedForVR().GetLevelViewportClient().EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline( true );
 		return;
 	}
 
@@ -2079,7 +2080,7 @@ void UVREditorUISystem::UpdateActorPreviewUI( TSharedRef<SWidget> InWidget, int3
 
 		PreviewPanel->SetDockedTo( AVREditorFloatingUI::EDockedTo::Custom );
 		// We don't want the camera outline to show through the UI
-		GetOwner().GetLevelViewportPossessedForVR().GetLevelViewportClient().EngineShowFlags.SetSelectionOutline( false );
+		GetOwner().GetLevelViewportPossessedForVR().GetLevelViewportClient().EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline( false );
 	}
 }
 

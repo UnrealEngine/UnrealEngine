@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FrontLayerTranslucency.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "DeferredShadingRenderer.h"
@@ -74,7 +75,7 @@ namespace Lumen
 	{
 		return (View.FinalPostProcessSettings.LumenFrontLayerTranslucencyReflections || GLumenFrontLayerTranslucencyReflectionsEnabled)
 			&& GLumenFrontLayerTranslucencyReflectionsAllowed != 0 
-			&& View.Family->EngineShowFlags.LumenReflections;
+			&& View.Family->EngineShowFlags.As<FLightingShowFlags>().LumenReflections;
 	}
 }
 

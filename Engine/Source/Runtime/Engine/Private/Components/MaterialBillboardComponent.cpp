@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/MaterialBillboardComponent.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "PrimitiveViewRelevance.h"
 #include "Materials/MaterialInterface.h"
 #include "PrimitiveSceneProxy.h"
@@ -132,7 +133,7 @@ public:
 				{
 					const FSceneView* View = Views[ViewIndex];
 
-					const bool bIsWireframe = View->Family->EngineShowFlags.Wireframe;
+					const bool bIsWireframe = View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 					// Determine the position of the source
 					const FVector SourcePosition = GetLocalToWorld().GetOrigin();
 					const FVector CameraToSource = View->ViewMatrices.GetViewOrigin() - SourcePosition;
@@ -248,7 +249,7 @@ public:
 
 	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 	{
-		bool bVisible = View->Family->EngineShowFlags.BillboardSprites;
+		bool bVisible = View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().BillboardSprites;
 		FPrimitiveViewRelevance Result;
 		Result.bDrawRelevance = IsShown(View);
 		Result.bDynamicRelevance = true;

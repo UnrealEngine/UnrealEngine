@@ -43,6 +43,7 @@
 #include "ToolMenus.h"
 #include "TransformGizmoEditorSettings.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "ShowFlags/DebugShowFlags.h"
 
 #define LOCTEXT_NAMESPACE "SettingsClasses"
 
@@ -514,7 +515,7 @@ void ULevelEditorPlaySettings::PostEditChangeProperty(struct FPropertyChangedEve
 				(WorldContext.World()->GetNetMode() == NM_Client) &&
 				(WorldContext.GameViewport != nullptr))
 			{
-				WorldContext.GameViewport->EngineShowFlags.SetServerDrawDebug(bShowServerDebugDrawingByDefault);
+				WorldContext.GameViewport->EngineShowFlags.AsMutable<FDebugShowFlags>().SetServerDrawDebug(bShowServerDebugDrawingByDefault);
 			}
 		}
 	}

@@ -38,6 +38,7 @@
 	FixedFlag(0, Residency, NSLOCTEXT("UnrealEd", "VirtualTextureResidency", "Virtual Texture Residency"))
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FVirtualTextureShowFlags, VirtualTexture, SFG_Hidden, VIRTUAL_TEXTURE_SHOW_FLAGS)
+#undef VIRTUAL_TEXTURE_SHOW_FLAGS
 
 #define LOCTEXT_NAMESPACE "VirtualTexture"
 

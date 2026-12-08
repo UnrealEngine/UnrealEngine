@@ -14,6 +14,7 @@
 	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeInstanceOcclusionQueriesSF", "Visualize Instance Culling Occlusion Queries"), .DefaultOn = EShowFlagInitModes::None)
 
 UE_DECLARE_MODULAR_SHOW_FLAGS(FVisualizeInstanceOcclusionQueriesShowFlags, VISUALIZE_INSTANCE_OCCLUSION_QUERIES_SHOW_FLAGS)
+#undef VISUALIZE_INSTANCE_OCCLUSION_QUERIES_SHOW_FLAGS
 
 class FRDGBuilder;
 class FGPUScene;

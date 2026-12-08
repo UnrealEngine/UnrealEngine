@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPartitionSectionHiderSubsystem.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "MeshPartitionCompiledSection.h"
 #include "MeshPartitionPreviewComponents.h"
@@ -26,7 +27,7 @@ public:
 	//~ Begin ISceneViewExtension Interface
 	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override
 	{
-		if (InViewFamily.EngineShowFlags.Landscape)
+		if (InViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Landscape)
 		{
 			return;
 		}

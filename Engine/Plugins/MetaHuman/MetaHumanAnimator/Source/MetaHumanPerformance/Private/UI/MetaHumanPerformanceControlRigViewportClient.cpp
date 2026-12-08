@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc.All Rights Reserved.
 
 #include "MetaHumanPerformanceControlRigViewportClient.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "EditorModeManager.h"
@@ -164,8 +166,8 @@ FMetaHumanPerformanceControlRigViewportClient::FMetaHumanPerformanceControlRigVi
 
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
-	EngineShowFlags.SetOpaqueCompositeEditorPrimitives(true);
-	EngineShowFlags.SetDisableOcclusionQueries(true);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetOpaqueCompositeEditorPrimitives(true);
+	EngineShowFlags.AsMutable<FDebugShowFlags>().SetDisableOcclusionQueries(true);
 	EngineShowFlags.DisableAdvancedFeatures();
 
 	// As the viewport is mostly black, prevents auto exposure logic to run

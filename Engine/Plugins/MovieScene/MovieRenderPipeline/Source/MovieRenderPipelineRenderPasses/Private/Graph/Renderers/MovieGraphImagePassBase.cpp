@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Renderers/MovieGraphImagePassBase.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Graph/MovieGraphDataTypes.h"
@@ -413,7 +414,7 @@ void FMovieGraphImagePassBase::ApplyMovieGraphOverridesToSceneView(TSharedRef<FS
 		// If we're not using TAA, TSR, or Path Tracing we will apply the View Matrix projection jitter. Normally TAA sets this
 		// inside FSceneRenderer::PreVisibilityFrameSetup. Path Tracing does its own anti-aliasing internally.
 		bool bApplyProjectionJitter = 
-			   !InOutFamily->EngineShowFlags.PathTracing
+			   !InOutFamily->EngineShowFlags.As<FLightingShowFlags>().PathTracing
 			&& !IsTemporalAccumulationBasedMethod(View->AntiAliasingMethod);
 		if (bApplyProjectionJitter)
 		{

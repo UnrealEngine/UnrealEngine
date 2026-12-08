@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessing.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "CoreMinimal.h"
 #include "CanvasItem.h"
@@ -310,13 +315,13 @@ bool IsPostProcessingEnabled(const FViewInfo& View)
 	{
 		return
 			 View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing &&
-			!View.Family->EngineShowFlags.VisualizeShadingModels &&
-			!View.Family->EngineShowFlags.VisualizeVolumetricCloudConservativeDensity &&
-			!View.Family->EngineShowFlags.ShaderComplexity;
+			!View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeShadingModels &&
+			!View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeVolumetricCloudConservativeDensity &&
+			!View.Family->EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity;
 	}
 	else
 	{
-		return View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing && !View.Family->EngineShowFlags.ShaderComplexity && IsMobileHDR();
+		return View.Family->EngineShowFlags.As<FPostProcessShowFlags>().PostProcessing && !View.Family->EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity && IsMobileHDR();
 	}
 }
 
@@ -620,7 +625,7 @@ void AddPostProcessingPasses(
 	FExposureFusionData ExposureFusionData;
 
 	const FEngineShowFlags& EngineShowFlags = View.Family->EngineShowFlags;
-	const bool bVisualizeHDR = EngineShowFlags.VisualizeHDR && !EngineShowFlags.Wireframe;
+	const bool bVisualizeHDR = EngineShowFlags.As<FVisualizeShowFlags>().VisualizeHDR && !EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 	const bool bViewFamilyOutputInHDR = View.Family->RenderTarget->GetSceneHDREnabled();
 	const bool bVisualizeGBuffer = IsVisualizeGBufferEnabled(View);
 	const bool bOutputInHDR = IsPostProcessingOutputInHDR();
@@ -726,9 +731,9 @@ void AddPostProcessingPasses(
 
 	TOverridePassSequence<EPass> PassSequence(ViewFamilyOutput);
 	PassSequence.SetNames(PassNames, UE_ARRAY_COUNT(PassNames));
-	PassSequence.SetEnabled(EPass::VisualizeStationaryLightOverlap, EngineShowFlags.StationaryLightOverlap);
-	PassSequence.SetEnabled(EPass::VisualizeLightCulling, EngineShowFlags.VisualizeLightCulling);
-	PassSequence.SetEnabled(EPass::VisualizeLumenScene, LumenVisualizeMode >= 0 && LumenVisualizeMode != VISUALIZE_MODE_OVERVIEW && LumenVisualizeMode != VISUALIZE_MODE_PERFORMANCE_OVERVIEW && bPostProcessingEnabled && !EngineShowFlags.PathTracing);
+	PassSequence.SetEnabled(EPass::VisualizeStationaryLightOverlap, EngineShowFlags.As<FViewModeShowFlags>().StationaryLightOverlap);
+	PassSequence.SetEnabled(EPass::VisualizeLightCulling, EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling);
+	PassSequence.SetEnabled(EPass::VisualizeLumenScene, LumenVisualizeMode >= 0 && LumenVisualizeMode != VISUALIZE_MODE_OVERVIEW && LumenVisualizeMode != VISUALIZE_MODE_PERFORMANCE_OVERVIEW && bPostProcessingEnabled && !EngineShowFlags.As<FLightingShowFlags>().PathTracing);
 	PassSequence.SetEnabled(EPass::VisualizeMegaLights, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries, /*bOverview*/ false));
 	PassSequence.SetEnabled(EPass::VisualizeMegaLightsComplexity, MegaLights::ShouldAddVisualizeLightComplexityPostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries));
 	PassSequence.SetEnabled(EPass::VisualizeLumenPT, LumenPT::ShouldAddVisualizePostProcessingPass(View, ViewIndex, LumenPTFrameTemporaries, /*bOverview*/ false) && bPostProcessingEnabled);
@@ -736,7 +741,7 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeLightGrid, View.Family && ShouldVisualizeLightGrid(View.Family->GetShaderPlatform()));
 
 #if WITH_EDITOR
-	PassSequence.SetEnabled(EPass::VisualizeLevelInstance, GIsEditor && EngineShowFlags.EditingLevelInstance && EngineShowFlags.VisualizeLevelInstanceEditing && !bVisualizeHDR);
+	PassSequence.SetEnabled(EPass::VisualizeLevelInstance, GIsEditor && EngineShowFlags.As<FEditorShowFlags>().EditingLevelInstance && EngineShowFlags.As<FEditorShowFlags>().VisualizeLevelInstanceEditing && !bVisualizeHDR);
 	PassSequence.SetEnabled(EPass::ChannelMask, View.Family->ChannelMaskParams.ColorChannelMask != EColorChannelMask::All || View.Family->ChannelMaskParams.bDrawAlphaBlendedCheckerboard);
 #else
 	PassSequence.SetEnabled(EPass::VisualizeLevelInstance, false);
@@ -748,7 +753,7 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::SceneColorEndpoints, HasSceneColorEndpointRequests(View));
 	PassSequence.SetEnabled(EPass::AuthoringOverlay, AuthoringOverlayLayers.IsAnyEnabled());
 	PassSequence.SetEnabled(EPass::VisualizeGBuffer, bVisualizeGBuffer);
-	PassSequence.SetEnabled(EPass::VisualizeLumenSceneOverview, (LumenVisualizeMode == VISUALIZE_MODE_OVERVIEW || LumenVisualizeMode == VISUALIZE_MODE_PERFORMANCE_OVERVIEW) && bPostProcessingEnabled && !EngineShowFlags.PathTracing);
+	PassSequence.SetEnabled(EPass::VisualizeLumenSceneOverview, (LumenVisualizeMode == VISUALIZE_MODE_OVERVIEW || LumenVisualizeMode == VISUALIZE_MODE_PERFORMANCE_OVERVIEW) && bPostProcessingEnabled && !EngineShowFlags.As<FLightingShowFlags>().PathTracing);
 	PassSequence.SetEnabled(EPass::VisualizeMegaLightsOverview, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries, /*bOverview*/ true));
 	PassSequence.SetEnabled(EPass::VisualizeLumenPTOverview, LumenPT::ShouldAddVisualizePostProcessingPass(View, ViewIndex, LumenPTFrameTemporaries, /*bOverview*/ true));
 	PassSequence.SetEnabled(EPass::HMDDistortion, EngineShowFlags.As<FPostProcessShowFlags>().StereoRendering && EngineShowFlags.As<FPostProcessShowFlags>().HMDDistortion);
@@ -864,7 +869,7 @@ void AddPostProcessingPasses(
 		const bool bHistogramEnabled = bHistogramUsedByEyeAdaptation || UE::Renderer::EyeAdaptation::IsEyeAdaptationEndpointRequested(View);
 
 		const bool bLocalExposureAppliedToScene =
-			EngineShowFlags.VisualizeLocalExposure ||
+			EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLocalExposure ||
 			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureHighlightContrastScale, 1.0f) ||
 			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureShadowContrastScale, 1.0f) ||
 			View.GetPostProcessRenderInputs().LocalExposureHighlightContrastCurve.IsSet() ||
@@ -2022,7 +2027,7 @@ void AddPostProcessingPasses(
 #endif //WITH_EDITOR
 	
 #if WITH_EDITOR || !UE_BUILD_SHIPPING
-	if (EngineShowFlags.VisualizeNanite && NaniteRasterResults != nullptr)
+	if (EngineShowFlags.As<FVisualizeShowFlags>().VisualizeNanite && NaniteRasterResults != nullptr)
 	{
 		AddVisualizeNanitePass(GraphBuilder, View, SceneColor, *NaniteRasterResults);
 	}
@@ -2302,8 +2307,8 @@ void AddDebugViewPostProcessingPasses(
 	FScreenPassTexture SceneColor((*Inputs.SceneTextures)->SceneColorTexture, PrimaryViewRect);
 
 	// Some view modes do not actually output a color so they should not be tonemapped.
-	const bool bTonemapAfter = View.Family->EngineShowFlags.RayTracingDebug || View.Family->EngineShowFlags.VisualizeGPUSkinCache;
-	const bool bTonemapBefore = !bTonemapAfter && !View.Family->EngineShowFlags.ShaderComplexity;
+	const bool bTonemapAfter = View.Family->EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug || View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeGPUSkinCache;
+	const bool bTonemapBefore = !bTonemapAfter && !View.Family->EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity;
 	const bool bViewFamilyOutputInHDR = View.Family->RenderTarget->GetSceneHDREnabled();
 
 	enum class EPass : uint32
@@ -2356,7 +2361,7 @@ void AddDebugViewPostProcessingPasses(
 	}
 
 #if WITH_EDITOR || !UE_BUILD_SHIPPING
-	if (View.Family->EngineShowFlags.VisualizeNanite && NaniteRasterResults != nullptr)
+	if (View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeNanite && NaniteRasterResults != nullptr)
 	{
 		AddVisualizeNanitePass(GraphBuilder, View, SceneColor, *NaniteRasterResults);
 	}
@@ -2733,12 +2738,12 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 	// add the passes we want to add to the graph (commenting a line means the pass is not inserted into the graph) ---------
 
 	// HQ gaussian 
-	bool bUseDof = GetMobileDepthOfFieldScale(View) > 0.0f && View.Family->EngineShowFlags.As<FPostProcessShowFlags>().DepthOfField && !View.Family->EngineShowFlags.VisualizeDOF && View.FinalPostProcessSettings.DepthOfFieldEnabled;
+	bool bUseDof = GetMobileDepthOfFieldScale(View) > 0.0f && View.Family->EngineShowFlags.As<FPostProcessShowFlags>().DepthOfField && !View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeDOF && View.FinalPostProcessSettings.DepthOfFieldEnabled;
 	bool bUseMobileDof = bUseDof && !View.FinalPostProcessSettings.bMobileHQGaussian;
 
 	// Do not use the tonemapper if output texture is sRGB cause the conversion will be performed by HW.
 	const bool bIsOutputTexsRGB = EnumHasAnyFlags(Inputs.ViewFamilyTexture->Desc.Flags, TexCreate_SRGB);
-	bool bUseToneMapper = !View.Family->EngineShowFlags.ShaderComplexity && (IsMobileHDR() || (IsMobileColorsRGB() && !bIsOutputTexsRGB));
+	bool bUseToneMapper = !View.Family->EngineShowFlags.As<FViewModeShowFlags>().ShaderComplexity && (IsMobileHDR() || (IsMobileColorsRGB() && !bIsOutputTexsRGB));
 
 	bool bUseHighResolutionScreenshotMask = IsHighResolutionScreenshotMaskEnabled(View);
 

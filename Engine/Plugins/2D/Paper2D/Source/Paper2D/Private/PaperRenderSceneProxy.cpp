@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PaperRenderSceneProxy.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "PrimitiveViewRelevance.h"
 #include "SceneManagement.h"
 #include "MaterialDomain.h"
@@ -308,7 +311,7 @@ void FPaperRenderSceneProxy::GetDynamicMeshElements(const TArray<const FSceneVie
 	bDrawSimpleCollision |= bDrawComplexCollision;
 
 	// Draw simple collision as wireframe if 'show collision', collision is enabled
-	const bool bDrawWireframeCollision = EngineShowFlags.Collision && IsCollisionEnabled();
+	const bool bDrawWireframeCollision = EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled();
 
 	const bool bDrawSprite = !bInCollisionView;
 
@@ -338,7 +341,7 @@ void FPaperRenderSceneProxy::GetDynamicMeshElements(const TArray<const FSceneVie
 
 			// Draw bounds
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			if (EngineShowFlags.Paper2DSprites)
+			if (EngineShowFlags.As<FPrimitiveShowFlags>().Paper2DSprites)
 			{
 				RenderBounds(Collector.GetPDI(ViewIndex), EngineShowFlags, GetBounds(), (Owner == nullptr) || IsSelected());
 			}
@@ -369,7 +372,7 @@ void FPaperRenderSceneProxy::GetNewBatchMeshes(const FSceneView* View, int32 Vie
 	SCOPE_CYCLE_COUNTER(STAT_PaperRender_GetNewBatchMeshes);
 
 	const uint8 DPG = GetDepthPriorityGroup(View);
-	const bool bIsWireframeView = View->Family->EngineShowFlags.Wireframe;
+	const bool bIsWireframeView = View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 
 	int32 SectionIndex = 0;
 	if (Vertices.Num())
@@ -432,7 +435,7 @@ void FPaperRenderSceneProxy::GetNewBatchMeshes(const FSceneView* View, int32 Vie
 void FPaperRenderSceneProxy::GetNewBatchMeshesPrebuilt(const FSceneView* View, int32 ViewIndex, FMeshElementCollector& Collector) const
 {
 	const uint8 DPG = GetDepthPriorityGroup(View);
-	const bool bIsWireframeView = View->Family->EngineShowFlags.Wireframe;
+	const bool bIsWireframeView = View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe;
 
 	//Go for each section, creating a batch and collecting it
 	for (int32 SectionIndex = 0; SectionIndex < BatchedSections.Num(); SectionIndex++)
@@ -514,7 +517,7 @@ FPrimitiveViewRelevance FPaperRenderSceneProxy::GetViewRelevance(const FSceneVie
 	checkSlow(IsInParallelRenderingThread());
 
 	FPrimitiveViewRelevance Result;
-	Result.bDrawRelevance = IsShown(View) && EngineShowFlags.Paper2DSprites;
+	Result.bDrawRelevance = IsShown(View) && EngineShowFlags.As<FPrimitiveShowFlags>().Paper2DSprites;
 	Result.bRenderCustomDepth = ShouldRenderCustomDepth();
 	Result.bRenderInMainPass = ShouldRenderInMainPass();
 	Result.bUsesLightingChannels = GetLightingChannelMask() != GetDefaultLightingChannelMask();
@@ -536,7 +539,7 @@ FPrimitiveViewRelevance FPaperRenderSceneProxy::GetViewRelevance(const FSceneVie
 	Result.bStaticRelevance = false;
 	Result.bDynamicRelevance = true;
 
-	if (!EngineShowFlags.Materials
+	if (!EngineShowFlags.As<FPrimitiveShowFlags>().Materials
 #if SUPPORT_EXTRA_RENDERING
 		|| bInCollisionView
 #endif
@@ -576,17 +579,17 @@ bool FPaperRenderSceneProxy::IsCollisionView(const FEngineShowFlags& EngineShowF
 	bDrawComplexCollision = false;
 
 	// If in a 'collision view' and collision is enabled
-	const bool bInCollisionView = EngineShowFlags.CollisionVisibility || EngineShowFlags.CollisionPawn;
+	const bool bInCollisionView = EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn;
 	if (bInCollisionView && IsCollisionEnabled())
 	{
 		// See if we have a response to the interested channel
-		bool bHasResponse = EngineShowFlags.CollisionPawn && (CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore);
-		bHasResponse |= EngineShowFlags.CollisionVisibility && (CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore);
+		bool bHasResponse = EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn && (CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore);
+		bHasResponse |= EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility && (CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore);
 
 		if (bHasResponse)
 		{
-			bDrawComplexCollision = EngineShowFlags.CollisionVisibility;
-			bDrawSimpleCollision = EngineShowFlags.CollisionPawn;
+			bDrawComplexCollision = EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility;
+			bDrawSimpleCollision = EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn;
 		}
 	}
 

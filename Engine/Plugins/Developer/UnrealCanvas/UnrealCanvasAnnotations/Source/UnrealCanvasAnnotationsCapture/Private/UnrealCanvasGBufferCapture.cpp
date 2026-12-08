@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UnrealCanvasGBufferCapture.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "UnrealCanvasSpatialAnnotationsCaptureModule.h"
 #include "UnrealCanvasProxyTypes.h"
 
@@ -156,7 +158,7 @@ FIntPoint FUnrealCanvasGBufferCapture::ComputeCaptureSize(FIntPoint DisplaySize)
 static bool IsEligibleView(const FSceneView& InView)
 {
 	return InView.IsPerspectiveProjection() && !InView.bIsSceneCapture && !InView.bIsReflectionCapture
-		&& InView.Family && !InView.Family->EngineShowFlags.HitProxies;
+		&& InView.Family && !InView.Family->EngineShowFlags.As<FEditorShowFlags>().HitProxies;
 }
 
 static FUnrealCanvasViewCamera MakeViewCamera(const FSceneView& InView)
@@ -749,7 +751,7 @@ void FUnrealCanvasGBufferCapture::SubscribeToPostProcessingPass(
 		// Overlay once, after the last of these passes: skip Tonemap when FXAA/SMAA follows.
 		const EAntiAliasingMethod AAMethod = static_cast<const FViewInfo&>(InView).AntiAliasingMethod;
 		const bool bFinalPassFollows = (AAMethod == AAM_FXAA || AAMethod == AAM_SMAA)
-			&& !InView.Family->EngineShowFlags.VisualizeDOF;
+			&& !InView.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeDOF;
 		if (IsOverlayOnlyView(InView) && (Pass != EPostProcessingPass::Tonemap || !bFinalPassFollows))
 		{
 			AddAfterPassCallback();

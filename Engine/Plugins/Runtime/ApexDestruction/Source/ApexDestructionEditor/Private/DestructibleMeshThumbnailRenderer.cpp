@@ -2,6 +2,7 @@
 
 #include "DestructibleMeshThumbnailRenderer.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "SceneView.h"
 
 // FPreviewScene derived helpers for rendering
@@ -32,7 +33,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 		ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
 		ViewFamily.EngineShowFlags.AsMutable<FPostProcessShowFlags>().MotionBlur = 0;
-		ViewFamily.EngineShowFlags.LOD = 0;
+		ViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().LOD = 0;
 
 		RenderViewFamily(Canvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, X, Y, Width, Height));
 		ThumbnailScene->SetDestructibleMesh(nullptr);

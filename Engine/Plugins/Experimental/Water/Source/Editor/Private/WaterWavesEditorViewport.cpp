@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WaterWavesEditorViewport.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "WaterWavesEditorToolkit.h"
 #include "AdvancedPreviewScene.h"
@@ -138,7 +139,7 @@ TSharedPtr<SWidget> SWaterWavesEditorViewport::BuildViewportToolbar()
 				UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
 
 			// Hiding Grid toggle as grid is not showing in water waves editor
-			ContextObject->ExcludedShowMenuFlags.Add(FEngineShowFlags::SF_Grid);
+			ContextObject->ExcludedShowMenuFlags.Add(FEditorShowFlags::IndexOf(FEditorShowFlags::EIndex::Grid));
 
 			ViewportToolbarContext.AddObject(ContextObject);
 		}
@@ -167,7 +168,7 @@ FWaterWavesEditorViewportClient::FWaterWavesEditorViewportClient(FPreviewScene* 
 {
 	bSetListenerPosition = false;
 	SetRealtime(true);
-	EngineShowFlags.Grid = false;
+	EngineShowFlags.AsMutable<FEditorShowFlags>().Grid = false;
 }
 
 void FWaterWavesEditorViewportClient::Tick(float DeltaSeconds)

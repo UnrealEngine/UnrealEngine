@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelInstanceEditorMode.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "LevelInstanceEditorModeToolkit.h"
 #include "LevelInstanceEditorModeCommands.h"
 #include "LevelInstanceEditorSettings.h"
@@ -209,8 +210,8 @@ void ULevelInstanceEditorMode::UpdateEngineShowFlags()
 			{
 				const bool bEditingLevelInstance = IsContextRestrictedForWorld(LevelVC->GetWorld());
 				// Make sure we update both Game/Editor showflags
-				LevelVC->EngineShowFlags.EditingLevelInstance = bEditingLevelInstance;
-				LevelVC->LastEngineShowFlags.EditingLevelInstance = bEditingLevelInstance;
+				LevelVC->EngineShowFlags.AsMutable<FEditorShowFlags>().EditingLevelInstance = bEditingLevelInstance;
+				LevelVC->LastEngineShowFlags.AsMutable<FEditorShowFlags>().EditingLevelInstance = bEditingLevelInstance;
 			}
 		}
 	}

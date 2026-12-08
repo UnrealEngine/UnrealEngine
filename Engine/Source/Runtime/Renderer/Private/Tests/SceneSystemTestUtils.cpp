@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneSystemTestUtils.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -300,14 +301,14 @@ void FSceneFrameCapture::RenderFrame()
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetAntiAliasing(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetScreenPercentage(false);
-	ShowFlags.SetAmbientOcclusion(false);
-	ShowFlags.SetScreenSpaceAO(false);
-	ShowFlags.SetDistanceFieldAO(false);
-	ShowFlags.SetContactShadows(false);
-	ShowFlags.SetScreenSpaceReflections(false);
-	ShowFlags.SetGlobalIllumination(Settings.bGlobalIlluminationShowFlag);
-	ShowFlags.SetLumenGlobalIllumination(false);
-	ShowFlags.SetLumenReflections(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetAmbientOcclusion(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetScreenSpaceAO(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetDistanceFieldAO(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetContactShadows(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetScreenSpaceReflections(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetGlobalIllumination(Settings.bGlobalIlluminationShowFlag);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetLumenGlobalIllumination(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetLumenReflections(false);
 
 	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(Resource, &World.GetScene(), ShowFlags)
 		.SetTime(FGameTime::CreateUndilated(0.0, 0.0))

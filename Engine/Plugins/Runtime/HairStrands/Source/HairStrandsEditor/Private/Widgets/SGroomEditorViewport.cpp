@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Widgets/SGroomEditorViewport.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "FinalPostProcessSettings.h"
 #include "SceneView.h"
@@ -80,9 +82,9 @@ FGroomEditorViewportClient::FGroomEditorViewportClient(FAdvancedPreviewScene& In
 	SetViewMode(VMI_Lit);
 	
 	EngineShowFlags.DisableAdvancedFeatures();
-	EngineShowFlags.SetSnap(0);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(0);
 	EngineShowFlags.AsMutable<FPostProcessShowFlags>().SetTemporalAA(true);
-	EngineShowFlags.SetShaderPrint(true);
+	EngineShowFlags.AsMutable<FDebugShowFlags>().SetShaderPrint(true);
 	
 	OverrideNearClipPlane(1.0f);	
 

@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SSCSEditorViewport.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "BlueprintEditor.h"
 #include "BlueprintEditorCommands.h"
@@ -261,13 +264,13 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 			// Filter unrelated/irrelevant flags for BP editor
 			const TArray<FEngineShowFlags::EShowFlag> ExcludedShowFlags
 			{
-				FEngineShowFlags::EShowFlag::SF_Atmosphere,
-				FEngineShowFlags::EShowFlag::SF_BSP,
-				FEngineShowFlags::EShowFlag::SF_Cloud,
-				FEngineShowFlags::EShowFlag::SF_Fog,
-				FEngineShowFlags::EShowFlag::SF_Landscape,
-				FEngineShowFlags::EShowFlag::SF_MediaPlanes,
-				FEngineShowFlags::EShowFlag::SF_Navigation,
+				FCoreShowFlags::IndexOf(FCoreShowFlags::EIndex::Atmosphere),
+				FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::BSP),
+				FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::Cloud),
+				FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::Fog),
+				FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::Landscape),
+				FPrimitiveShowFlags::IndexOf(FPrimitiveShowFlags::EIndex::MediaPlanes),
+				FDebugShowFlags::IndexOf(FDebugShowFlags::EIndex::Navigation),
 			};
 			ContextObject->ExcludedShowMenuFlags.Append(ExcludedShowFlags);
 

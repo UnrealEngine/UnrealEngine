@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LightFunctionAtlas.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "Visualization/LightFunctionAtlasVisualization.h"
 #include "Visualization/RenderTargetViewModeCompositor.h"
 
@@ -289,7 +290,7 @@ void FLightFunctionAtlas::BeginSceneFrame(const FViewFamilyInfo& ViewFamily, TAr
 	AtlasSetup = GetLightFunctionAtlasSetup();
 
 	// Now lets check if we need to generate the atlas for this frame
-	bLightFunctionAtlasEnabled = CVarLightFunctionAtlas.GetValueOnRenderThread() > 0 && ViewFamily.EngineShowFlags.LightFunctions;
+	bLightFunctionAtlasEnabled = CVarLightFunctionAtlas.GetValueOnRenderThread() > 0 && ViewFamily.EngineShowFlags.As<FLightingShowFlags>().LightFunctions;
 #if !UE_BUILD_SHIPPING
 	LightCountSkippedDueToMissingAtlasSlot = 0;
 	SkippedLightFunctionsSet.Empty();

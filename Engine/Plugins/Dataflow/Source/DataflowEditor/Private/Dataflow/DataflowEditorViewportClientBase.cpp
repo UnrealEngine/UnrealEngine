@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowEditorViewportClientBase.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "Dataflow/DataflowEditorPreviewSceneBase.h"
 #include "EditorModeManager.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
@@ -86,7 +87,7 @@ void FDataflowEditorViewportClientBase::RegisterDelegates()
 				checkf(DefaultSettings && DefaultSettings->Profiles.IsValidIndex(CurrentProfileIndex), TEXT("Invalid default settings pointer or current profile index"));
 
 				const FPreviewSceneProfile& Profile = DefaultSettings->Profiles[CurrentProfileIndex];
-				DrawHelper.bDrawGrid = EngineShowFlags.Grid;
+				DrawHelper.bDrawGrid = EngineShowFlags.As<FEditorShowFlags>().Grid;
 
 				if (Profile.bPostProcessingEnabled)
 				{

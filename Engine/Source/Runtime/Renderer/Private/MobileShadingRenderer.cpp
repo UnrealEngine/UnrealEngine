@@ -161,6 +161,10 @@
 #include "ShadowRendering.h"
 #include "HairStrands/HairStrandsSceneExtension.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 
 CSV_DECLARE_CATEGORY_EXTERN(LightCount);
 
@@ -707,7 +711,7 @@ void FMobileSceneRenderer::InitViews(
 		Views[0].InitRHIResources();
 		if (bFXRequiresEarlyViewUniformBuffer)
 		{
-			FXSystem->PostInitViews(GraphBuilder, GetSceneViews(), !ViewFamily.EngineShowFlags.HitProxies);
+			FXSystem->PostInitViews(GraphBuilder, GetSceneViews(), !ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies);
 		}
 		OnEarlyViewUniformBufferCreated.Broadcast(GraphBuilder);
 	}
@@ -781,11 +785,11 @@ void FMobileSceneRenderer::InitViews(
 
 	// Runtime reflection captures should support shadows.  Offline reflection captures do not.
 	const bool bRequiresShadowProjections = (MobileUsesShadowMaskTexture(ShaderPlatform) || bInsetShadows)
-		&& ViewFamily.EngineShowFlags.Lighting
+		&& ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Lighting
 		&& (!Views[0].bIsReflectionCapture || Views[0].IsRuntimeReflectionCapture())
 		&& !Views[0].bIsPlanarReflection
-		&& !ViewFamily.EngineShowFlags.HitProxies
-		&& !ViewFamily.EngineShowFlags.VisualizeLightCulling
+		&& !ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies
+		&& !ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling
 		&& !ViewFamily.UseDebugViewPS()
 		&& (bRendererOutputFinalSceneColor || bShadowOnlyTimeslice);
 
@@ -949,7 +953,7 @@ void FMobileSceneRenderer::InitViews(
 
 	if (bRendererOutputFinalSceneColor || bShadowOnlyTimeslice)
 	{
-		const bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows;
+		const bool bDynamicShadows = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DynamicShadows;
 		if (bDynamicShadows)
 		{
 			// Setup dynamic shadows.
@@ -1059,7 +1063,7 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 	FRDGTextureRef DepthTargetTexture = SceneTextures.Depth.Target;
 
 #if WITH_EDITOR
-	if (ViewFamily.EngineShowFlags.Wireframe)
+	if (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe)
 	{
 		DepthTargetTexture = SceneTextures.EditorPrimitiveDepth;
 	}
@@ -1377,7 +1381,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 					const FSceneView& View = *Family.Views[0];
 
 					// Runtime reflection captures should support distance field shadows.  Offline reflection captures do not
-					if (EngineShowFlags.Lighting && !EngineShowFlags.VisualizeLightCulling && !Family.UseDebugViewPS() && (!View.bIsReflectionCapture || View.IsRuntimeReflectionCapture()) && !View.bIsPlanarReflection)
+					if (EngineShowFlags.As<FLightingShowFlags>().Lighting && !EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling && !Family.UseDebugViewPS() && (!View.bIsReflectionCapture || View.IsRuntimeReflectionCapture()) && !View.bIsPlanarReflection)
 					{
 						UpdateGlobalDistanceFieldViewOrigin(*SceneUpdateInputs);
 						PrepareDistanceFieldScene(GraphBuilder, ExternalAccessQueue, *SceneUpdateInputs);
@@ -1443,7 +1447,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	{
 		// Important that this uses consistent logic throughout the frame, so evaluate once and pass in the flag from here
 		// NOTE: Must be done after  system texture initialization
-        const bool bEnableVirtualShadowMaps = ViewFamily.EngineShowFlags.DynamicShadows;
+        const bool bEnableVirtualShadowMaps = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DynamicShadows;
 		// The mobile renderer draws no virtual shadow map visualizations.
 		VirtualShadowMapArray.Initialize(GraphBuilder, Scene->GetVirtualShadowMapCache(), bEnableVirtualShadowMaps, ViewFamily.EngineShowFlags, {});
 	}
@@ -1568,7 +1572,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		if (bRendererOutputFinalSceneColor && Views.Num() > 0)
 		{
 			FViewInfo& MainView = Views[0];
-			const bool bRealTimeSkyCaptureEnabled = (bShouldRenderSkyAtmosphere || MainView.SkyMeshBatches.Num() > 0) && ReflectionExtension.IsSkyLightRealTimeCaptureEnabled() && ViewFamily.EngineShowFlags.SkyLighting;
+			const bool bRealTimeSkyCaptureEnabled = (bShouldRenderSkyAtmosphere || MainView.SkyMeshBatches.Num() > 0) && ReflectionExtension.IsSkyLightRealTimeCaptureEnabled() && ViewFamily.EngineShowFlags.As<FLightingShowFlags>().SkyLighting;
 			if (bRealTimeSkyCaptureEnabled)
 			{
 				// We must execute the submit for transition of SkyAtmosphere resources to happen (see FSkyAtmosphereSceneRenderer::CommitLookUpTables) and avoid validation error.
@@ -1960,7 +1964,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	if (bRendererOutputFinalSceneColor)
 	{
 #if WITH_EDITOR
-		if (ViewFamily.EngineShowFlags.Wireframe)
+		if (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe)
 		{
 			// Wireframe swaps the base-pass RT0 to EditorPrimitiveColor and depth to EditorPrimitiveDepth, leaving SceneTextures.Color, SceneTextures.Depth.Target unwritten; the editor-primitive composite still samples them, so clear it explicitly
 			const FLinearColor SceneColorClearValue(MainView->BackgroundColor.R, MainView->BackgroundColor.G, MainView->BackgroundColor.B, 1.0f);
@@ -2257,7 +2261,7 @@ FRenderTargetBindingSlots FMobileSceneRenderer::InitRenderTargetBindings_Forward
 	BasePassRenderTargets.NumOcclusionQueries = 0u;
 
 #if WITH_EDITOR
-	if (ViewFamily.EngineShowFlags.Wireframe)
+	if (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe)
 	{
 		BasePassRenderTargets[0].SetTexture(SceneTextures.EditorPrimitiveColor);
 		BasePassRenderTargets[0].SetResolveTexture(nullptr);
@@ -2754,7 +2758,7 @@ FRenderTargetBindingSlots FMobileSceneRenderer::InitRenderTargetBindings_Deferre
 	BasePassRenderTargets.MultiViewCount = (Views[0].bIsMobileMultiViewEnabled) ? 2 : (Views[0].Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
 
 #if WITH_EDITOR
-	if (ViewFamily.EngineShowFlags.Wireframe)
+	if (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe)
 	{
 		BasePassRenderTargets[0].SetTexture(SceneTextures.EditorPrimitiveColor);
 		BasePassRenderTargets[0].SetResolveTexture(nullptr);
@@ -2784,7 +2788,7 @@ static void RenderMobileDeferredAmbientLightingVolumeBakedTints(
 		{
 			const FViewInfo& View = *RenderViews[RenderViewIndex].ViewInfo;
 
-			bAnyViewWithDynamicSkyLight |= View.Family->EngineShowFlags.SkyLighting;
+			bAnyViewWithDynamicSkyLight |= View.Family->EngineShowFlags.As<FLightingShowFlags>().SkyLighting;
 		}
 		if (!bAnyViewWithDynamicSkyLight)
 		{
@@ -2817,7 +2821,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 		bDoOcclusionQueries = QueriesPerView.Num() > 0;
 	}
 
-	bool bRenderDeferredLighting = ViewFamily.EngineShowFlags.Lighting && ViewFamily.EngineShowFlags.DeferredLighting;
+	bool bRenderDeferredLighting = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Lighting && ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DeferredLighting;
 
 	TArray<FRDGTextureRef> AmbientLightingVolumeBakedTintsTextures;
 	if (bRenderDeferredLighting && bIsFullDepthPrepassEnabled)
@@ -3301,7 +3305,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		}
 	}
 
-	const bool bRenderDeferredLighting = ViewFamily.EngineShowFlags.Lighting && ViewFamily.EngineShowFlags.DeferredLighting;
+	const bool bRenderDeferredLighting = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Lighting && ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DeferredLighting;
 	TArray<FRDGTextureRef> AmbientLightingVolumeBakedTintsTextures;
 	if (bRenderDeferredLighting)
 	{
@@ -3602,8 +3606,8 @@ void FMobileSceneRenderer::UpdateDirectionalLightUniformBuffers(FRDGBuilder& Gra
 
 	AddPass(GraphBuilder, RDG_EVENT_NAME("UpdateDirectionalLightUniformBuffers"), [this, &View](FRHICommandListImmediate& RHICmdList)
 	{
-		const bool bRenderDirectionalLights = ViewFamily.EngineShowFlags.Lighting && ViewFamily.EngineShowFlags.DirectLighting && ViewFamily.EngineShowFlags.DirectionalLights;
-		const bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows;
+		const bool bRenderDirectionalLights = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Lighting && ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DirectLighting && ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DirectionalLights;
+		const bool bDynamicShadows = ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DynamicShadows;
 		// Fill in the other entries based on the lights
 		for (int32 ChannelIdx = 0; ChannelIdx < NUM_LIGHTING_CHANNELS; ChannelIdx++)
 		{
@@ -3638,7 +3642,7 @@ void FMobileSceneRenderer::UpdateSkyReflectionUniformBuffer(FRHICommandListBase&
 	}
 
     // Make sure we don't try to use the skylight when doing a scene capture since it might contain uninitialized data
-	if (ViewFamily.EngineShowFlags.SkyLighting == 0 && Views.Num() > 0 && Views[0].bIsReflectionCapture)
+	if (ViewFamily.EngineShowFlags.As<FLightingShowFlags>().SkyLighting == 0 && Views.Num() > 0 && Views[0].bIsReflectionCapture)
 	{
 		SkyLight = nullptr;
 	}

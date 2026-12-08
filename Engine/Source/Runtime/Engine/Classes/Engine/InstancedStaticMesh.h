@@ -26,6 +26,7 @@
 #include "Engine/StaticMesh.h"
 
 #include "StaticMeshLight.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #if WITH_EDITOR
 #include "LightMap.h"
@@ -227,7 +228,7 @@ public:
 	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 	{
 		FPrimitiveViewRelevance Result;
-		if(View->Family->EngineShowFlags.InstancedStaticMeshes)
+		if(View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().InstancedStaticMeshes)
 		{
 			Result = FStaticMeshSceneProxy::GetViewRelevance(View);
 #if WITH_EDITOR

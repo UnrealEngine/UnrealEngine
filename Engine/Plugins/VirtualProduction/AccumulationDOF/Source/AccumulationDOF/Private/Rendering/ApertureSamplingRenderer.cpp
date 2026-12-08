@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ApertureSamplingRenderer.h"
+#include "ShowFlags/ViewModeShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "AccumulationDOFLog.h"
@@ -402,13 +403,13 @@ TSharedRef<FSceneViewFamilyContext> UApertureSamplingRenderer::CreateViewFamily(
 	switch (CurrentConfig.ViewModeIndex)
 	{
 	case VMI_Lit_DetailLighting:
-		ShowFlags.SetOverrideDiffuseAndSpecular(true);
+		ShowFlags.AsMutable<FViewModeShowFlags>().SetOverrideDiffuseAndSpecular(true);
 		break;
 	case VMI_LightingOnly:
-		ShowFlags.SetLightingOnlyOverride(true);
+		ShowFlags.AsMutable<FViewModeShowFlags>().SetLightingOnlyOverride(true);
 		break;
 	case VMI_ReflectionOverride:
-		ShowFlags.SetReflectionOverride(true);
+		ShowFlags.AsMutable<FViewModeShowFlags>().SetReflectionOverride(true);
 		break;
 	default:
 		break;

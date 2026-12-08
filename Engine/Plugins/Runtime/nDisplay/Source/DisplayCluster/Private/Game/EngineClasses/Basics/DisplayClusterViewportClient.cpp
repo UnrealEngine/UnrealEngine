@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DisplayClusterViewportClient.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
@@ -367,10 +369,10 @@ void UDisplayClusterViewportClient::Draw(const FViewportDrawContext& DrawContext
 	}
 
 	// Force path tracing view mode, and extern code set path tracer show flags
-	const bool bForcePathTracing = InViewport->GetClient()->GetEngineShowFlags()->PathTracing;
+	const bool bForcePathTracing = InViewport->GetClient()->GetEngineShowFlags()->As<FLightingShowFlags>().PathTracing;
 	if (bForcePathTracing)
 	{
-		EngineShowFlags.SetPathTracing(true);
+		EngineShowFlags.AsMutable<FLightingShowFlags>().SetPathTracing(true);
 		ViewModeIndex = VMI_PathTracing;
 	}
 
@@ -427,7 +429,7 @@ void UDisplayClusterViewportClient::Draw(const FViewportDrawContext& DrawContext
 			ViewFamily.ViewMode = EViewModeIndex(ViewModeIndex);
 			EngineShowFlagOverride(ESFIM_Game, ViewFamily.ViewMode, ViewFamily.EngineShowFlags, false);
 
-			if (ViewFamily.EngineShowFlags.VisualizeBuffer && AllowDebugViewmodes())
+			if (ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeBuffer && AllowDebugViewmodes())
 			{
 				// Process the buffer visualization console command
 				FName NewBufferVisualizationMode = NAME_None;

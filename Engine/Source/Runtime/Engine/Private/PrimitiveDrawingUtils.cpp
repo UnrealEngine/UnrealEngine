@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PrimitiveDrawingUtils.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "Math/RandomStream.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
@@ -1579,35 +1584,35 @@ FLinearColor GetViewSelectionColor(const FLinearColor& BaseColor, const FSceneVi
 bool IsRichView(const FSceneViewFamily& ViewFamily)
 {
 	// Flags which make the view rich when absent.
-	if( !ViewFamily.EngineShowFlags.LOD ||
+	if( !ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().LOD ||
 		// Force FDrawBasePassDynamicMeshAction to be used since it has access to the view and can implement the show flags
-		!ViewFamily.EngineShowFlags.VolumetricLightmap ||
-		!ViewFamily.EngineShowFlags.IndirectLightingCache ||
-		(!ViewFamily.EngineShowFlags.Lighting && ViewFamily.EngineShowFlags.UnlitRichView) ||
-		!ViewFamily.EngineShowFlags.Materials)
+		!ViewFamily.EngineShowFlags.As<FLightingShowFlags>().VolumetricLightmap ||
+		!ViewFamily.EngineShowFlags.As<FLightingShowFlags>().IndirectLightingCache ||
+		(!ViewFamily.EngineShowFlags.As<FLightingShowFlags>().Lighting && ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().UnlitRichView) ||
+		!ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Materials)
 	{
 		return true;
 	}
 
 	// Flags which make the view rich when present.
 	if( ViewFamily.UseDebugViewPS()	||
-		ViewFamily.EngineShowFlags.LightComplexity ||
-		ViewFamily.EngineShowFlags.StationaryLightOverlap ||
-		ViewFamily.EngineShowFlags.BSPSplit ||
-		ViewFamily.EngineShowFlags.LightMapDensity ||
-		ViewFamily.EngineShowFlags.MeshEdges ||
-		ViewFamily.EngineShowFlags.LightInfluences ||
-		ViewFamily.EngineShowFlags.Wireframe ||
-		ViewFamily.EngineShowFlags.ActorColoration ||
-		ViewFamily.EngineShowFlags.LODColoration ||
-		ViewFamily.EngineShowFlags.HLODColoration ||
-		ViewFamily.EngineShowFlags.MassProperties )
+		ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().LightComplexity ||
+		ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().StationaryLightOverlap ||
+		ViewFamily.EngineShowFlags.As<FEditorShowFlags>().BSPSplit ||
+		ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().LightMapDensity ||
+		ViewFamily.EngineShowFlags.As<FEditorShowFlags>().MeshEdges ||
+		ViewFamily.EngineShowFlags.As<FEditorShowFlags>().LightInfluences ||
+		ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe ||
+		ViewFamily.EngineShowFlags.As<FEditorShowFlags>().ActorColoration ||
+		ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().LODColoration ||
+		ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().HLODColoration ||
+		ViewFamily.EngineShowFlags.As<FDebugShowFlags>().MassProperties )
 	{
 		return true;
 	}
 
 	// A mesh paint view that shows primitives that are not selected needs their dynamic path, where the visualization material is applied.
-	if (ViewFamily.EngineShowFlags.VertexColors && MeshPaintVisualize::ShouldVisualizeUnselected())
+	if (ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors && MeshPaintVisualize::ShouldVisualizeUnselected())
 	{
 		return true;
 	}
@@ -1635,12 +1640,12 @@ void ApplyViewModeOverrides(
 
 	const bool bMaterialModifiesMeshPosition = Mesh.MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel).MaterialModifiesMeshPosition_RenderThread();
 
-	if (EngineShowFlags.Wireframe)
+	if (EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe)
 	{
 		// In wireframe mode, draw the edges of the mesh with the specified wireframe color, or
 		// with the level color if level coloration is enabled.
 		FLinearColor BaseColor( PrimitiveSceneProxy->GetWireframeColor() );
-		if (EngineShowFlags.ActorColoration)
+		if (EngineShowFlags.As<FEditorShowFlags>().ActorColoration)
 		{
 			BaseColor = PrimitiveSceneProxy->GetPrimitiveColor();
 		}
@@ -1669,7 +1674,7 @@ void ApplyViewModeOverrides(
 			Collector.RegisterOneFrameMaterialProxy(WireframeMaterialInstance);
 		}
 	}
-	else if (!EngineShowFlags.Materials)
+	else if (!EngineShowFlags.As<FPrimitiveShowFlags>().Materials)
 	{
 		// Don't render unlit translucency when in 'lighting only' viewmode.
 		const FMaterial& Mat = Mesh.MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
@@ -1683,7 +1688,7 @@ void ApplyViewModeOverrides(
 			bool bTextureMapped = false;
 			FVector2D LMResolution;
 
-			if (EngineShowFlags.LightMapDensity && Mesh.LCI)
+			if (EngineShowFlags.As<FViewModeShowFlags>().LightMapDensity && Mesh.LCI)
 			{
 				auto Interaction = Mesh.LCI->GetLightMapInteraction(FeatureLevel);
 				auto Texture = Interaction.GetTexture(AllowHighQualityLightmaps(FeatureLevel));
@@ -1723,7 +1728,7 @@ void ApplyViewModeOverrides(
 	}
 	else
 	{	
-		if (EngineShowFlags.ActorColoration)
+		if (EngineShowFlags.As<FEditorShowFlags>().ActorColoration)
 		{
 			const FLinearColor SelectionColor = GetSelectionColor(PrimitiveSceneProxy->GetPrimitiveColor(), bSelected, PrimitiveSceneProxy->IsHovered());
 			FMaterialRenderProxy* LevelColorationMaterialInstance = nullptr;
@@ -1735,7 +1740,7 @@ void ApplyViewModeOverrides(
 			}
 			else
 			{
-				const UMaterial* LevelColorationMaterial = EngineShowFlags.Lighting ? GEngine->LevelColorationLitMaterial : GEngine->LevelColorationUnlitMaterial;
+				const UMaterial* LevelColorationMaterial = EngineShowFlags.As<FLightingShowFlags>().Lighting ? GEngine->LevelColorationLitMaterial : GEngine->LevelColorationUnlitMaterial;
 				// Draw the mesh with level coloration.
 				LevelColorationMaterialInstance = new FColoredMaterialRenderProxy(LevelColorationMaterial->GetRenderProxy(), SelectionColor);
 			}
@@ -1744,7 +1749,7 @@ void ApplyViewModeOverrides(
 			Collector.RegisterOneFrameMaterialProxy(LevelColorationMaterialInstance);
 		}
 #if WITH_EDITOR
-		else if (EngineShowFlags.RandomColor)
+		else if (EngineShowFlags.As<FViewModeShowFlags>().RandomColor)
 		{
 			FRandomStream RandomStream(GetTypeHash(PrimitiveSceneProxy->GetPrimitiveComponentId().PrimIDValue) + GetTypeHash(Mesh.MeshIdInPrimitive));
 
@@ -1763,7 +1768,7 @@ void ApplyViewModeOverrides(
 			}
 			else
 			{
-				const UMaterial* LevelColorationMaterial = EngineShowFlags.Lighting ? GEngine->LevelColorationLitMaterial : GEngine->LevelColorationUnlitMaterial;
+				const UMaterial* LevelColorationMaterial = EngineShowFlags.As<FLightingShowFlags>().Lighting ? GEngine->LevelColorationLitMaterial : GEngine->LevelColorationUnlitMaterial;
 				
 				// Draw the mesh with level coloration.
 				LevelColorationMaterialInstance = new FColoredMaterialRenderProxy(
@@ -1774,7 +1779,7 @@ void ApplyViewModeOverrides(
 			Mesh.MaterialRenderProxy = LevelColorationMaterialInstance;
 			Collector.RegisterOneFrameMaterialProxy(LevelColorationMaterialInstance);
 		}
-		else if (EngineShowFlags.Clay)
+		else if (EngineShowFlags.As<FViewModeShowFlags>().Clay)
 		{
 			if (TObjectPtr<UMaterialInterface> ClayMaterial = GEngine->ClayMaterial)
 			{
@@ -1786,7 +1791,7 @@ void ApplyViewModeOverrides(
 				Collector.RegisterOneFrameMaterialProxy(LevelColorationMaterialInstance);
 			}
 		}
-		else if (EngineShowFlags.Zebra)
+		else if (EngineShowFlags.As<FViewModeShowFlags>().Zebra)
 		{
 			if (TObjectPtr<UMaterialInstanceDynamic> ZebraMaterial = GEngine->ZebraMaterialInstance)
 			{
@@ -1798,7 +1803,7 @@ void ApplyViewModeOverrides(
 				Collector.RegisterOneFrameMaterialProxy(LevelColorationMaterialInstance);
 			}
 		}
-		else if (EngineShowFlags.FrontBackFace)
+		else if (EngineShowFlags.As<FViewModeShowFlags>().FrontBackFace)
 		{
 			if (TObjectPtr<UMaterialInterface> FrontBackFaceMaterial = GEngine->FrontBackFaceMaterial)
 			{
@@ -1811,7 +1816,7 @@ void ApplyViewModeOverrides(
 			}
 		}
 #endif // WITH_EDITOR
-		else if (EngineShowFlags.BSPSplit
+		else if (EngineShowFlags.As<FEditorShowFlags>().BSPSplit
 			&& PrimitiveSceneProxy->ShowInBSPSplitViewmode())
 		{
 			// Determine unique color for model component.
@@ -1823,7 +1828,7 @@ void ApplyViewModeOverrides(
 			BSPSplitColor.A = 1.0f;
 
 			// Piggy back on the level coloration material.
-			const UMaterial* BSPSplitMaterial = EngineShowFlags.Lighting ? GEngine->LevelColorationLitMaterial : GEngine->LevelColorationUnlitMaterial;
+			const UMaterial* BSPSplitMaterial = EngineShowFlags.As<FLightingShowFlags>().Lighting ? GEngine->LevelColorationLitMaterial : GEngine->LevelColorationUnlitMaterial;
 			
 			// Draw BSP mesh with unique color for each model component.
 			auto BSPSplitMaterialInstance = new FColoredMaterialRenderProxy(

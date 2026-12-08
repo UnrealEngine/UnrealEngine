@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Lumen.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "HAL/IConsoleManager.h"
 #include "RHI.h"
 #include "SceneRendering.h"
@@ -18,7 +20,7 @@
 #include "PostProcess/PostProcessEyeAdaptation.h"
 #include "Lumen/LumenShowFlags.h"
 
-UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FLumenShowFlags, Lumen, SFG_Lumen, LUMEN_SHOW_FLAGS)
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FLumenShowFlags, Lumen, SFG_Lumen)
 
 static TAutoConsoleVariable<int32> CVarLumenSupported(
 	TEXT("r.Lumen.Supported"),
@@ -199,9 +201,9 @@ bool Lumen::IsUsingDistanceFieldRepresentationBit(const FViewInfo& View)
 bool Lumen::ShouldHandleSkyLight(const FScene* Scene, const FSceneViewFamily& ViewFamily)
 {
 	return Scene->GetExtension<FReflectionEnvironmentSceneExtension>().HasSkyLightWithCubemapSource()
-		&& ViewFamily.EngineShowFlags.SkyLighting
+		&& ViewFamily.EngineShowFlags.As<FLightingShowFlags>().SkyLighting
 		&& DoesPlatformSupportLumenGI(Scene->GetShaderPlatform(), /*bSkipProjectCheck*/ false)
-		&& !ViewFamily.EngineShowFlags.VisualizeLightCulling;
+		&& !ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling;
 }
 
 bool ShouldRenderLumenForViewFamily(const FScene* Scene, const FSceneViewFamily& ViewFamily, bool bSkipProjectCheck)

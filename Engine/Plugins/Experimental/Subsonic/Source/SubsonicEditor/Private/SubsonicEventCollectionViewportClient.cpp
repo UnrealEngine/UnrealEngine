@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SubsonicEventCollectionViewportClient.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "AssetEditorModeManager.h"
 #include "Engine/World.h"
@@ -146,8 +147,8 @@ namespace UE::Subsonic::Editor
 		SetViewLocation(ViewportClientPrivate::DefaultViewLocation);
 		SetViewRotation(ViewportClientPrivate::DefaultViewRotation);
 
-		EngineShowFlags.SetAudioRadius(true);
-		EngineShowFlags.SetGrid(true);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetAudioRadius(true);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetGrid(true);
 
 		// Distance is the whole point of this viewport, so the ground grid and a marked origin are
 		// what the emitter's position is read against.
@@ -174,7 +175,7 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		if (!View->Family->EngineShowFlags.AudioRadius)
+		if (!View->Family->EngineShowFlags.As<FEditorShowFlags>().AudioRadius)
 		{
 			return;
 		}

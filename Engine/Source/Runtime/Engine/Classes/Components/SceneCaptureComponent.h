@@ -9,6 +9,7 @@
 #include "SceneView.h"
 #include "SceneViewStateReference.h"
 #include "ShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Engine/GameViewportClient.h"
@@ -326,7 +327,7 @@ public:
 	bool IsUnlit() const
 	{
 		return CaptureSource == SCS_SceneDepth || CaptureSource == SCS_DeviceDepth || CaptureSource == SCS_Normal || CaptureSource == SCS_BaseColor || CaptureSource == SCS_PackedMRS ||
-			(ShowFlags.Lighting == false && (CaptureSource == SCS_SceneColorHDR || CaptureSource == SCS_SceneColorHDRNoAlpha || CaptureSource == SCS_SceneColorSceneDepth));
+			(ShowFlags.As<FLightingShowFlags>().Lighting == false && (CaptureSource == SCS_SceneColorHDR || CaptureSource == SCS_SceneColorHDRNoAlpha || CaptureSource == SCS_SceneColorSceneDepth));
 	}
 
 protected:

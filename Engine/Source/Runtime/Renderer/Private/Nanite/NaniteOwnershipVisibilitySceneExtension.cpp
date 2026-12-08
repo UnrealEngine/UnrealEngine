@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NaniteOwnershipVisibilitySceneExtension.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ScenePrivate.h"
 #include "RenderUtils.h"
 #include "ViewData.h"
@@ -104,7 +105,7 @@ void FOwnershipVisibilitySceneExtension::FRenderer::UpdateViewData(FRDGBuilder& 
 			{
 				check(ViewIndex == PrimaryViews[ViewIndex]->SceneRendererPrimaryViewId); // We rely on SceneRendererPrimaryViewId being an index into RegisteredPrimaryViews on the ViewDataManager
 				
-				const bool bIsEditorView = PrimaryViews[ViewIndex]->Family->EngineShowFlags.Editor;
+				const bool bIsEditorView = PrimaryViews[ViewIndex]->Family->EngineShowFlags.As<FEditorShowFlags>().Editor;
 				const bool bIsOwnedByView = SceneProxy->IsOwnedBy(PrimaryViews[ViewIndex]->ViewActor);
 				const bool bIsHidden = !bIsEditorView && ((bIsOwnedByView && bIsOwnerNoSee) || (!bIsOwnedByView && bIsOnlyOwnerSee));
 

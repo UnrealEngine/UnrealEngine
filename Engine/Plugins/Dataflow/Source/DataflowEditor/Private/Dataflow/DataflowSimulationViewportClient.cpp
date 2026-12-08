@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Dataflow/DataflowSimulationViewportClient.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "AssetEditorModeManager.h"
 #include "Dataflow/DataflowObject.h"
@@ -30,7 +31,7 @@ FDataflowSimulationViewportClient::FDataflowSimulationViewportClient(FEditorMode
 	// We want our near clip plane to be quite close so that we can zoom in further.
 	OverrideNearClipPlane(KINDA_SMALL_NUMBER);
 
-	EngineShowFlags.SetSelectionOutline(true);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetSelectionOutline(true);
 	EngineShowFlags.EnableAdvancedFeatures();
 
 	bEnableSceneTicking = bCouldTickScene;

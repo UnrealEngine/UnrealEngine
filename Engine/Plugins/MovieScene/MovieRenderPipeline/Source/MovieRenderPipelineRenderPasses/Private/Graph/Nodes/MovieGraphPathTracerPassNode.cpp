@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Nodes/MovieGraphPathTracerPassNode.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "Graph/Renderers/MovieGraphPathTracerPass.h"
@@ -34,7 +35,7 @@ UMovieGraphPathTracerRenderPassNode::UMovieGraphPathTracerRenderPassNode()
 {
 	RendererName = TEXT("PathTraced");
 
-	ShowFlags->ApplyDefaultShowFlagValue(FEngineShowFlags::SF_PathTracing, true /*bShowFlagState*/);
+	ShowFlags->ApplyDefaultShowFlagValue(FLightingShowFlags::IndexOf(FLightingShowFlags::EIndex::PathTracing), true /*bShowFlagState*/);
 	// TODO: Showflag for SetMotionBlur()?
 
 	// To help user knowledge we pre-seed the additional post processing materials with an array of potentially common passes.
@@ -256,7 +257,7 @@ bool UMovieGraphPathTracerRenderPassNode::GetWriteBeautyPassToDisk() const
 FEngineShowFlags UMovieGraphPathTracerRenderPassNode::GetShowFlags() const
 {
 	FEngineShowFlags OutShowFlags = Super::GetShowFlags();
-	OutShowFlags.SetPathTracing(true);
+	OutShowFlags.AsMutable<FLightingShowFlags>().SetPathTracing(true);
 	OutShowFlags.AsMutable<FPostProcessShowFlags>().SetMotionBlur(!bEnableReferenceMotionBlur);
 
 	return OutShowFlags;

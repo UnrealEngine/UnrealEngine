@@ -28,12 +28,13 @@
 	Globals
 -----------------------------------------------------------------------------*/
 
-UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FPrecomputedVisibilityShowFlags, PrecomputedVisibility, SFG_Advanced, PRECOMPUTED_VISIBILITY_SHOW_FLAGS)
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FPrecomputedVisibilityShowFlags, PrecomputedVisibility, SFG_Advanced)
 
 #define OCCLUSION_MESHES_SHOW_FLAGS(Flag, FixedFlag) \
 	FixedFlag(0, Enabled, NSLOCTEXT("UnrealEd", "VisualizeOcclusionQueries", "Visualize Occlusion Queries"), .DefaultOn = EShowFlagInitModes::None)
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FOcclusionMeshesShowFlags, OcclusionMeshes, SFG_Visualize, OCCLUSION_MESHES_SHOW_FLAGS)
+#undef OCCLUSION_MESHES_SHOW_FLAGS
 
 int32 GAllowPrecomputedVisibility = 1;
 static FAutoConsoleVariableRef CVarAllowPrecomputedVisibility(

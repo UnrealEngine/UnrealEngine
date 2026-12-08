@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPartitionCollisionComponent.h"
+#include "ShowFlags/DebugShowFlags.h"
 
 #include "DynamicMeshBuilder.h"
 #include "Engine/Engine.h" // GEngine
@@ -563,7 +564,7 @@ public:
 	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 	{
 		// TODO: also handle EngineShowFlags.CollisionPawn / EngineShowFlags.CollisionVisibility rendering
-		bool bShowForCollision = View->Family->EngineShowFlags.Collision && HasMeshDataToRender();
+		bool bShowForCollision = View->Family->EngineShowFlags.As<FDebugShowFlags>().Collision && HasMeshDataToRender();
 
 		FPrimitiveViewRelevance Result;
 		Result.bDrawRelevance = bShowForCollision;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualLoggerShaderPipeline.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 
@@ -356,7 +357,7 @@ bool IsHitProxyRefreshPass(const UCanvas* Canvas)
 	return Canvas != nullptr
 		&& Canvas->SceneView != nullptr
 		&& Canvas->SceneView->Family != nullptr
-		&& Canvas->SceneView->Family->EngineShowFlags.HitProxies;
+		&& Canvas->SceneView->Family->EngineShowFlags.As<FEditorShowFlags>().HitProxies;
 }
 
 void EmitTimeline(const UWorld* World, const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)

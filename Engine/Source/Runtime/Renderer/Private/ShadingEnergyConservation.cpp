@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "ShadingEnergyConservation.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RenderGraphUtils.h"
 #include "SceneRendering.h"
@@ -97,7 +98,7 @@ static FShadingEnergyConservationSettings GetSettings(const FViewInfo& View)
 	// Build/bind table if energy conservation is enabled or if Substrate is enabled in order to have 
 	// the correct tables built & bound. Even if we are not using energy conservation, we want to 
 	// have access to directional albedo information for env. lighting for instance)
-	Out.bNeedData = (bMaterialEnergyConservationEnabled || Substrate::IsSubstrateEnabled() || (View.Family->EngineShowFlags.PathTracing)) && (Out.bIsEnergyPreservationEnabled || Out.bIsEnergyConservationEnabled);
+	Out.bNeedData = (bMaterialEnergyConservationEnabled || Substrate::IsSubstrateEnabled() || (View.Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing)) && (Out.bIsEnergyPreservationEnabled || Out.bIsEnergyConservationEnabled);
 
 	return Out;
 }

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AmbientLightingVolumeComponentVisualizer.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "Components/ActorComponent.h"
 #include "Components/AmbientLightingVolumeComponent.h"
@@ -9,7 +10,7 @@
 
 void FAmbientLightingVolumeComponentVisualizer::DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI)
 {
-	if (View->Family->EngineShowFlags.EditorPrimitives)
+	if (View->Family->EngineShowFlags.As<FEditorShowFlags>().EditorPrimitives)
 	{
 		const UAmbientLightingVolumeComponent* AmbientLightingVolume = Cast<const UAmbientLightingVolumeComponent>(Component);
 		if (AmbientLightingVolume != NULL)

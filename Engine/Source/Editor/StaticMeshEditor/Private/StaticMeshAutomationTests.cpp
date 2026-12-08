@@ -12,6 +12,9 @@
 #include "Tests/AutomationCommon.h"
 #include "StaticMeshEditorViewportClient.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #if WITH_AUTOMATION_TESTS
 
@@ -99,25 +102,25 @@ namespace EditorViewButtonHelper
 				}
 				break;
 			case EStaticMeshFlag::Vert:
-				if (!AutomationParameters.ViewportClient->EngineShowFlags.VertexColors)
+				if (!AutomationParameters.ViewportClient->EngineShowFlags.As<FPrimitiveShowFlags>().VertexColors)
 				{
-					AutomationParameters.ViewportClient->EngineShowFlags.SetVertexColors(true);
-					AutomationParameters.ViewportClient->EngineShowFlags.SetPhysicalMaterialMasks(false);
-					AutomationParameters.ViewportClient->EngineShowFlags.SetLighting(false);
-					AutomationParameters.ViewportClient->EngineShowFlags.SetIndirectLightingCache(false);
+					AutomationParameters.ViewportClient->EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetVertexColors(true);
+					AutomationParameters.ViewportClient->EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetPhysicalMaterialMasks(false);
+					AutomationParameters.ViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(false);
+					AutomationParameters.ViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetIndirectLightingCache(false);
 				}
 				else
 				{
-					AutomationParameters.ViewportClient->EngineShowFlags.SetVertexColors(false);
-					AutomationParameters.ViewportClient->EngineShowFlags.SetLighting(true);
-					AutomationParameters.ViewportClient->EngineShowFlags.SetIndirectLightingCache(true);
+					AutomationParameters.ViewportClient->EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetVertexColors(false);
+					AutomationParameters.ViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetLighting(true);
+					AutomationParameters.ViewportClient->EngineShowFlags.AsMutable<FLightingShowFlags>().SetIndirectLightingCache(true);
 				}
 				break;
 			case EStaticMeshFlag::Grid:
 				AutomationParameters.ViewportClient->SetShowGrid();
 				break;
 			case EStaticMeshFlag::Bounds:
-				AutomationParameters.ViewportClient->EngineShowFlags.SetBounds(!AutomationParameters.ViewportClient->EngineShowFlags.Bounds);
+				AutomationParameters.ViewportClient->EngineShowFlags.AsMutable<FDebugShowFlags>().SetBounds(!AutomationParameters.ViewportClient->EngineShowFlags.As<FDebugShowFlags>().Bounds);
 				break;
 			case EStaticMeshFlag::Collision:
 				AutomationParameters.ViewportClient->SetShowCollision();

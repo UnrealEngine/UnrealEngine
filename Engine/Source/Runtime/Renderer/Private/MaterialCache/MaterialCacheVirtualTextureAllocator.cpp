@@ -25,6 +25,7 @@
 	FixedFlag(0, VirtualTextureAllocator, NSLOCTEXT("UnrealEd", "MaterialCacheVirtualTextureAllocator", "Material Cache Virtual Texture Allocator"))
 
 UE_DEFINE_MODULAR_SHOW_FLAGS(FMaterialCacheShowFlags, MaterialCache, SFG_Hidden, MATERIAL_CACHE_SHOW_FLAGS)
+#undef MATERIAL_CACHE_SHOW_FLAGS
 
 static TAutoConsoleVariable CVarMCVTA_Show(
 	TEXT("r.MaterialCache.VirtualTextureAllocator.Show"),

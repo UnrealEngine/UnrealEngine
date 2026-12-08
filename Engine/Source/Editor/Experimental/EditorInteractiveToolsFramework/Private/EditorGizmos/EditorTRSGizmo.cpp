@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorGizmos/EditorTRSGizmo.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "AnimationCoreLibrary.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
@@ -6030,7 +6031,7 @@ bool UEditorTRSGizmo::CanRender(IToolsContextRenderAPI* InRenderAPI) const
 	}
 
 	// We ignore game mode, @see: UE-314407
-	const bool bEngineShowFlagsModeWidget = SceneViewFamily->EngineShowFlags.ModeWidgets;
+	const bool bEngineShowFlagsModeWidget = SceneViewFamily->EngineShowFlags.As<FEditorShowFlags>().ModeWidgets;
 
 	return bEngineShowFlagsModeWidget;
 }

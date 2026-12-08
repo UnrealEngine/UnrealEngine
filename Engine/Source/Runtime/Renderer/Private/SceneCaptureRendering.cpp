@@ -4,6 +4,8 @@
 	
 =============================================================================*/
 #include "SceneCaptureRendering.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "Components/ComponentInterfaces.h"
 #include "Containers/ArrayView.h"
@@ -66,7 +68,7 @@
 #include "Slate/SceneViewport.h"
 #include "SceneCaptureShowFlags.h"
 
-UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FSceneCaptureShowFlags, SceneCapture, SFG_Hidden, SCENE_CAPTURE_SHOW_FLAGS)
+UE_IMPLEMENT_MODULAR_SHOW_FLAGS(FSceneCaptureShowFlags, SceneCapture, SFG_Hidden)
 
 bool GSceneCaptureAllowRenderInMainRenderer = true;
 static FAutoConsoleVariableRef CVarSceneCaptureAllowRenderInMainRenderer(
@@ -1126,7 +1128,7 @@ static FViewFamilyRenderInputs* CreateRenderInputsForSceneCapture(
 		// behavior, causing a visual change.  The "Unlit Viewmode" setting is immediately next to the flag the user just toggled,
 		// and gives a clue as to what is happening, and allows them to choose a solution -- also enable the debug feature for the CRP, or
 		// change their content to not assume the presence of the debug feature, and disable it across the board, depending on their goals.
-		ViewFamily.EngineShowFlags.SetUnlitViewmode(SceneCaptureComponent2D->UnlitViewmode != ESceneCaptureUnlitViewmode::Disabled);
+		ViewFamily.EngineShowFlags.AsMutable<FViewModeShowFlags>().SetUnlitViewmode(SceneCaptureComponent2D->UnlitViewmode != ESceneCaptureUnlitViewmode::Disabled);
 	}
 
 	// Call SetupViewFamily & SetupView on scene view extensions before renderer creation
@@ -1162,7 +1164,7 @@ public:
 #if !UE_BUILD_SHIPPING
 		CaptureComponent->GetOuter()->GetName(UserData->CaptureActorName);
 #endif
-		bSceneColorWithTranslucent = CaptureComponent->ShowFlags.Translucency;
+		bSceneColorWithTranslucent = CaptureComponent->ShowFlags.As<FPrimitiveShowFlags>().Translucency;
 		bSceneColorIsUserSceneTexture = !CaptureComponent->UserSceneTextureSceneColor.IsNone();
 
 		SetUserData(TUniquePtr<FSceneCaptureCustomRenderPassUserData>(UserData));
@@ -1483,7 +1485,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 
 			if (CaptureComponent->UnlitViewmode == ESceneCaptureUnlitViewmode::CaptureOrCustomRenderPass)
 			{
-				PassInput.EngineShowFlags.SetUnlitViewmode(true);
+				PassInput.EngineShowFlags.AsMutable<FViewModeShowFlags>().SetUnlitViewmode(true);
 			}
 
 			if (CaptureComponent->PostProcessBlendWeight > 0.0f && CaptureComponent->PostProcessSettings.bOverride_UserFlags)

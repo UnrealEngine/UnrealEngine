@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkyLightTestUtils.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -346,8 +347,8 @@ void FSkyLightTestWorld::RenderFrame(const FRenderFrameOptions& Options)
 	FTextureRenderTargetResource* Resource = RenderTarget->GameThread_GetRenderTargetResource();
 
 	FEngineShowFlags ShowFlags(ESFIM_Game);
-	ShowFlags.SetSkyLighting(Options.bSkyLighting);
-	ShowFlags.SetAtmosphere(Options.bAtmosphere);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetSkyLighting(Options.bSkyLighting);
+	ShowFlags.AsMutable<FCoreShowFlags>().SetAtmosphere(Options.bAtmosphere);
 	// Linear scene color in the target, no adaptation history.
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetPostProcessing(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetEyeAdaptation(false);

@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/GameViewportClient.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/VisualizeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "Engine/GameInstance.h"
 #include "EngineGlobals.h"
@@ -410,12 +414,12 @@ UGameViewportClient::UGameViewportClient(FVTableHelper& Helper)
 
 UGameViewportClient::~UGameViewportClient()
 {
-	if (EngineShowFlags.Collision)
+	if (EngineShowFlags.As<FDebugShowFlags>().Collision)
 	{
 		// Clear ref to world as it may be GC'd & we don't want to use it in toggle below.
 		World = nullptr;
 
-		EngineShowFlags.SetCollision(false);
+		EngineShowFlags.AsMutable<FDebugShowFlags>().SetCollision(false);
 		ToggleShowCollision();
 	}
 
@@ -1523,7 +1527,7 @@ static UCanvas* GetCanvasByName(FName CanvasName)
 
 EViewStatusForScreenPercentage UGameViewportClient::GetViewStatusForScreenPercentage() const
 {
-	if (EngineShowFlags.PathTracing)
+	if (EngineShowFlags.As<FLightingShowFlags>().PathTracing)
 	{
 		return EViewStatusForScreenPercentage::PathTracer;
 	}
@@ -1669,7 +1673,7 @@ void UGameViewportClient::Draw(const FViewportDrawContext& DrawContext)
 	ViewFamily.ViewMode = EViewModeIndex(ViewModeIndex);
 	EngineShowFlagOverride(ESFIM_Game, ViewFamily.ViewMode, ViewFamily.EngineShowFlags, false);
 
-	if (ViewFamily.EngineShowFlags.VisualizeBuffer && AllowDebugViewmodes())
+	if (ViewFamily.EngineShowFlags.As<FVisualizeShowFlags>().VisualizeBuffer && AllowDebugViewmodes())
 	{
 		// Process the buffer visualization console command
 		FName NewBufferVisualizationMode = NAME_None;
@@ -3449,7 +3453,7 @@ void UGameViewportClient::RemoveGameLayerWidget(TSharedRef<SWidget> ViewportCont
 
 void UGameViewportClient::VerifyPathRenderingComponents()
 {
-	const bool bShowPaths = !!EngineShowFlags.Navigation;
+	const bool bShowPaths = !!EngineShowFlags.As<FDebugShowFlags>().Navigation;
 
 	UWorld* const ViewportWorld = GetWorld();
 
@@ -3819,9 +3823,9 @@ bool UGameViewportClient::HandleNavigation(const uint32 InUserIndex, TSharedPtr<
 void UGameViewportClient::ToggleShowVolumes()
 {
 	// Don't allow 'show collision' and 'show volumes' at the same time, so turn collision off
-	if (EngineShowFlags.Volumes && EngineShowFlags.Collision)
+	if (EngineShowFlags.As<FEditorShowFlags>().Volumes && EngineShowFlags.As<FDebugShowFlags>().Collision)
 	{
-		EngineShowFlags.SetCollision(false);
+		EngineShowFlags.AsMutable<FDebugShowFlags>().SetCollision(false);
 		ToggleShowCollision();
 	}
 
@@ -3855,14 +3859,14 @@ void UGameViewportClient::ToggleShowVolumes()
 void UGameViewportClient::ToggleShowCollision()
 {
 	// special case: for the Engine.Collision flag, we need to un-hide any primitive components that collide so their collision geometry gets rendered
-	const bool bIsShowingCollision = EngineShowFlags.Collision;
+	const bool bIsShowingCollision = EngineShowFlags.As<FDebugShowFlags>().Collision;
 
 	if (bIsShowingCollision)
 	{
 		// Don't allow 'show collision' and 'show volumes' at the same time, so turn collision off
-		if (EngineShowFlags.Volumes)
+		if (EngineShowFlags.As<FEditorShowFlags>().Volumes)
 		{
-			EngineShowFlags.SetVolumes(false);
+			EngineShowFlags.AsMutable<FEditorShowFlags>().SetVolumes(false);
 			ToggleShowVolumes();
 		}
 	}
@@ -3880,7 +3884,7 @@ void UGameViewportClient::ToggleShowCollision()
 
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	if (EngineShowFlags.Collision)
+	if (EngineShowFlags.As<FDebugShowFlags>().Collision)
 	{
 		for (FLocalPlayerIterator It((UEngine*)GetOuter(), World); It; ++It)
 		{

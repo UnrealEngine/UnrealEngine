@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CompositeCoreSceneViewExtension.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "CompositeCoreModule.h"
 #include "Passes/CompositeCorePassDilate.h"
@@ -279,7 +281,7 @@ void FCompositeCoreSceneViewExtension::SetupView(FSceneViewFamily& InViewFamily,
 		// Clear AllowPrimitiveAlphaHoldout so registered holdouts don't punch black silhouettes
 		// in viewports where the merge pass will not run. IsAllowedForViewFamily reads this flag,
 		// so the same clear also skips BeginRenderViewFamily and the post-processing subscription.
-		InViewFamily.EngineShowFlags.SetAllowPrimitiveAlphaHoldout(false);
+		InViewFamily.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetAllowPrimitiveAlphaHoldout(false);
 	}
 	else if (!InView.bIsSceneCapture)
 	{
@@ -358,9 +360,9 @@ void FCompositeCoreSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& I
 		FSceneInterface::FCustomRenderPassRendererInput PassInput{};
 		PassInput.EngineShowFlags = InViewFamily.EngineShowFlags;
 		PassInput.EngineShowFlags.DisableFeaturesForUnlit();
-		PassInput.EngineShowFlags.SetTranslucency(true);
-		PassInput.EngineShowFlags.SetUnlitViewmode(RenderPassOptions.bEnableUnlitViewmode);
-		PassInput.EngineShowFlags.SetAllowPrimitiveAlphaHoldout(false);
+		PassInput.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetTranslucency(true);
+		PassInput.EngineShowFlags.AsMutable<FViewModeShowFlags>().SetUnlitViewmode(RenderPassOptions.bEnableUnlitViewmode);
+		PassInput.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().SetAllowPrimitiveAlphaHoldout(false);
 		if (RenderPassOptions.ViewUserFlagsOverride.IsSet())
 		{
 			PassInput.bOverridesPostVolumeUserFlags = true;
@@ -461,7 +463,7 @@ bool FCompositeCoreSceneViewExtension::IsAllowedForViewFamily(const FSceneViewFa
 
 	bool bIsAllowed = true;
 	// SetupView clears this flag when either the view-mode or active-viewport filter rejects the family.
-	bIsAllowed &= static_cast<bool>(InViewFamily.EngineShowFlags.AllowPrimitiveAlphaHoldout);
+	bIsAllowed &= static_cast<bool>(InViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().AllowPrimitiveAlphaHoldout);
 
 	if (IsInRenderingThread())
 	{

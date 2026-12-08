@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/CompositeShadowReflectionCatcherComponent.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 
 #include "CompositeRenderTargetPool.h"
@@ -14,9 +15,9 @@ UCompositeShadowReflectionCatcherComponent::UCompositeShadowReflectionCatcherCom
 {
 	PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
 
-	ShowFlags.SetAtmosphere(false);
+	ShowFlags.AsMutable<FCoreShowFlags>().SetAtmosphere(false);
 	ShowFlags.AsMutable<FPostProcessShowFlags>().SetGrain(false);
-	ShowFlags.SetScreenSpaceReflections(false);
+	ShowFlags.AsMutable<FLightingShowFlags>().SetScreenSpaceReflections(false);
 }
 
 #undef LOCTEXT_NAMESPACE

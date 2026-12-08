@@ -5,6 +5,7 @@ Landscape.cpp: Terrain rendering
 =============================================================================*/
 
 #include "Landscape.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 
 #include "Algo/Count.h"
 #include "Algo/ForEach.h"
@@ -2331,7 +2332,7 @@ FPrimitiveSceneProxy* ULandscapeComponent::CreateSceneProxy()
 
 bool ULandscapeComponent::IsShown(const FEngineShowFlags& ShowFlags) const
 {
-	return ShowFlags.Landscape;
+	return ShowFlags.As<FPrimitiveShowFlags>().Landscape;
 }
 
 void ULandscapeComponent::DestroyComponent(bool bPromoteChildren/*= false*/)

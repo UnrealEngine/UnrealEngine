@@ -16,6 +16,7 @@
 #include "SCaptureRegionWidget.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "HighResScreenshot.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 class SButton;
 
@@ -93,7 +94,7 @@ private:
 		auto ConfigViewport = Config.TargetViewport.Pin();
 		if (ConfigViewport.IsValid())
 		{
-			ConfigViewport->GetClient()->GetEngineShowFlags()->SetHighResScreenshotMask(Config.bMaskEnabled);
+			ConfigViewport->GetClient()->GetEngineShowFlags()->AsMutable<FEditorShowFlags>().SetHighResScreenshotMask(Config.bMaskEnabled);
 			ConfigViewport->Invalidate();
 		}
 	}

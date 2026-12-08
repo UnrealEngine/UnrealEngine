@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SNiagaraBlueprintPreviewViewport.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "Preview/NiagaraBlueprintPreviewController.h"
 
@@ -32,7 +33,7 @@ public:
 		ShowWidget(false);
 
 		FEditorViewportClient::SetViewMode(VMI_Lit);
-		EngineShowFlags.SetSnap(0);
+		EngineShowFlags.AsMutable<FEditorShowFlags>().SetSnap(0);
 
 		OverrideNearClipPlane(1.0f);
 		SetIsSimulateInEditorViewport(true);

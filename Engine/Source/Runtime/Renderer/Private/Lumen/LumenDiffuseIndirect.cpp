@@ -15,6 +15,8 @@
 #include "LumenViewState.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "Lumen/LumenShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
 
 extern int32 GLumenSceneGlobalSDFSimpleCoverageBasedExpand;
 
@@ -294,10 +296,10 @@ bool ShouldRenderLumenDiffuseGI(const FScene* Scene, const FSceneView& View, boo
 	return Lumen::IsLumenFeatureAllowedForView(Scene, View, bSkipTracingDataCheck, bSkipProjectCheck)
 		&& View.FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen
 		&& CVarLumenGlobalIllumination.GetValueOnAnyThread()
-		&& View.Family->EngineShowFlags.GlobalIllumination 
-		&& View.Family->EngineShowFlags.LumenGlobalIllumination
-		&& !View.Family->EngineShowFlags.PathTracing
-		&& (!View.Family->EngineShowFlags.RayTracingDebug || IsRayTracingFeedbackVisualizationEnabled(*View.Family))
+		&& View.Family->EngineShowFlags.As<FLightingShowFlags>().GlobalIllumination 
+		&& View.Family->EngineShowFlags.As<FLightingShowFlags>().LumenGlobalIllumination
+		&& !View.Family->EngineShowFlags.As<FLightingShowFlags>().PathTracing
+		&& (!View.Family->EngineShowFlags.As<FViewModeShowFlags>().RayTracingDebug || IsRayTracingFeedbackVisualizationEnabled(*View.Family))
 		&& (bSkipTracingDataCheck || Lumen::UseHardwareRayTracing(*View.Family) || Lumen::IsSoftwareRayTracingSupported(View.GetShaderPlatform()));
 }
 

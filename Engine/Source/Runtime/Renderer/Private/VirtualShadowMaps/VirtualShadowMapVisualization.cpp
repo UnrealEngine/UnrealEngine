@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VirtualShadowMaps/VirtualShadowMapVisualization.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "Engine/Engine.h"
@@ -96,7 +97,7 @@ namespace UE::Renderer::VirtualShadowMap::ViewModes
 		/** The view's visualization mode: VIRTUAL_SHADOW_MAP_VISUALIZE_*, or INDEX_NONE. */
 		int32 GetModeID(const FViewInfo& View)
 		{
-			if (!View.Family->EngineShowFlags.VisualizeVirtualShadowMap)
+			if (!View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeVirtualShadowMap)
 			{
 				return INDEX_NONE;
 			}

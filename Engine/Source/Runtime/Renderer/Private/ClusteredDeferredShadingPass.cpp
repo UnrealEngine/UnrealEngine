@@ -34,6 +34,7 @@
 #include "AnisotropyRendering.h"
 #include "HairStrands/HairStrandsTransmittance.h"
 #include "HairStrands/HairStrandsVolumetricScattering.h"
+#include "ShowFlags/VisualizeShowFlags.h"
 
 static FAutoConsoleVariableDeprecated CVarUseClusteredDeferredShadingDep(TEXT("r.UseClusteredDeferredShading"), TEXT("r.UseClusteredDeferredShading_ToBeRemoved"), TEXT("5.7"));
 
@@ -257,7 +258,7 @@ static void InternalAddClusteredDeferredShadingPass(
 		TShaderMapRef<Substrate::FSubstrateTilePassVS> TileVertexShader(View.ShaderMap, VSPermutationVector);
 
 		FClusteredShadingPS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FClusteredShadingPS::FVisualizeLightCullingDim>(View.Family->EngineShowFlags.VisualizeLightCulling);
+		PermutationVector.Set<FClusteredShadingPS::FVisualizeLightCullingDim>(View.Family->EngineShowFlags.As<FVisualizeShowFlags>().VisualizeLightCulling);
 		PermutationVector.Set<FClusteredShadingPS::FHairStrandsLighting>(bHairStrands);
 		PermutationVector.Set<Substrate::FSubstrateTileType>(bSubstrate ? TileType : 0);
 		PermutationVector.Set<FClusteredShadingPS::FRectLight>(bHasRectLights);

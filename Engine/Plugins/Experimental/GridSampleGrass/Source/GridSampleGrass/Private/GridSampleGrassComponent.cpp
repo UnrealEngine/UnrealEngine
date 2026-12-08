@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GridSampleGrassComponent.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "GridSampleGrassExclusionComponent.h"
 #include "Math/ConvexHull2d.h"
 
@@ -1575,7 +1576,7 @@ namespace
 		{
 			FPrimitiveViewRelevance Result;
 			// Hidden in game view, where artists judge the final look.
-			Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.Editor;
+			Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.As<FEditorShowFlags>().Editor;
 			Result.bDynamicRelevance = true;
 			Result.bShadowRelevance = false;
 			Result.bEditorPrimitiveRelevance = UseEditorCompositing(View);

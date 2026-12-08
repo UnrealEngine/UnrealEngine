@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/AutomationTest.h"
+#include "ShowFlags/DebugShowFlags.h"
 
 #if WITH_AUTOMATION_TESTS && WITH_EDITOR
 
@@ -124,11 +125,11 @@ bool FNavigationEditorSubsystem_NavigationShownInGame::RunTest(const FString& Pa
 		, &bRenderingCompAfterOn]()
 	{
 		UNavigationEditorSubsystem::SetNavigationShownInGame(World, true);
-		bFlagAfterOn = !!GameViewport->EngineShowFlags.Navigation;
+		bFlagAfterOn = !!GameViewport->EngineShowFlags.As<FDebugShowFlags>().Navigation;
 		bRenderingCompAfterOn = NavData->RenderingComp && NavData->RenderingComp->IsRegistered();
 		bShownAfterOn = UNavigationEditorSubsystem::IsNavigationShownInGame(World);
 		UNavigationEditorSubsystem::SetNavigationShownInGame(World, false);
-		bFlagAfterOff = !!GameViewport->EngineShowFlags.Navigation;
+		bFlagAfterOff = !!GameViewport->EngineShowFlags.As<FDebugShowFlags>().Navigation;
 		bShownAfterOff = UNavigationEditorSubsystem::IsNavigationShownInGame(World);
 	});
 	TestTrue(TEXT("Showing and hiding raise nothing"), Error.IsEmpty());

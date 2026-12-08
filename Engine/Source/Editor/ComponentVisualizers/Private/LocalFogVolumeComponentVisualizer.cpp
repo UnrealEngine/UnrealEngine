@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LocalFogVolumeComponentVisualizer.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "Components/ActorComponent.h"
 #include "Components/LocalFogVolumeComponent.h"
@@ -9,7 +10,7 @@
 
 void FLocalFogVolumeComponentVisualizer::DrawVisualization( const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI )
 {
-	if(View->Family->EngineShowFlags.EditorPrimitives)
+	if(View->Family->EngineShowFlags.As<FEditorShowFlags>().EditorPrimitives)
 	{
 		const ULocalFogVolumeComponent* LocalFogVolume = Cast<const ULocalFogVolumeComponent>(Component);
 		if(LocalFogVolume != NULL)

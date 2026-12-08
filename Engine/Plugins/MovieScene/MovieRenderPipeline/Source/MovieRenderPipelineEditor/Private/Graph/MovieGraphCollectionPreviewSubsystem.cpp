@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/MovieGraphCollectionPreviewSubsystem.h"
+#include "ShowFlags/LightingShowFlags.h"
 
 #include "Components/ActorComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -451,7 +452,7 @@ void UMovieGraphCollectionPreviewSubsystem::RedrawViewports(UWorld* InWorld) con
 
 	for (FLevelEditorViewportClient* ViewportClient : GEditor->GetLevelViewportClients())
 	{
-		if (ViewportClient && InWorld && (ViewportClient->GetWorld() == InWorld) && ViewportClient->EngineShowFlags.PathTracing)
+		if (ViewportClient && InWorld && (ViewportClient->GetWorld() == InWorld) && ViewportClient->EngineShowFlags.As<FLightingShowFlags>().PathTracing)
 		{
 			// Visibility filters do not modify the scene, so they cannot invalidate path tracing accumulation by themselves.
 			ViewportClient->SetIsCameraCut();

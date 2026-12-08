@@ -26,6 +26,9 @@
 #include "Hash/Blake3.h"
 
 #include "SceneView.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
 
 namespace
 {
@@ -279,12 +282,12 @@ public:
 
 	bool IsCollisionView(const FSceneView* View, bool & bDrawCollision) const
 	{
-		const bool bInCollisionView = View->Family->EngineShowFlags.CollisionVisibility || View->Family->EngineShowFlags.CollisionPawn;
+		const bool bInCollisionView = View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn;
 		if (bInCollisionView)
 		{
 			// use wireframe if collision is enabled, and it's not using complex 
-			bDrawCollision = View->Family->EngineShowFlags.CollisionPawn && IsCollisionEnabled() && (CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore);
-			bDrawCollision |= View->Family->EngineShowFlags.CollisionVisibility && IsCollisionEnabled() && (CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore);
+			bDrawCollision = View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn && IsCollisionEnabled() && (CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore);
+			bDrawCollision |= View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility && IsCollisionEnabled() && (CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore);
 		}
 		else
 		{
@@ -315,10 +318,10 @@ public:
 				// View families can vary per view, with bSinglePassGDME == true being set for this class, so get the specific family for the view
 				const FSceneViewFamily& ViewSpecificFamily = *View->Family;
 
-				bool bShowSelection = GIsEditor && !View->bIsGameView && ViewSpecificFamily.EngineShowFlags.Selection;
+				bool bShowSelection = GIsEditor && !View->bIsGameView && ViewSpecificFamily.EngineShowFlags.As<FEditorShowFlags>().Selection;
 				bool bDynamicBSPTriangles = bShowSelection || IsRichView(ViewSpecificFamily);
-				bool bShowBSPTriangles = ViewSpecificFamily.EngineShowFlags.BSPTriangles;
-				bool bShowBSP = ViewSpecificFamily.EngineShowFlags.BSP;
+				bool bShowBSPTriangles = ViewSpecificFamily.EngineShowFlags.As<FPrimitiveShowFlags>().BSPTriangles;
+				bool bShowBSP = ViewSpecificFamily.EngineShowFlags.As<FPrimitiveShowFlags>().BSP;
 
 #if WITH_EDITOR
 				bool bDrawCollision = false;
@@ -551,9 +554,9 @@ public:
 	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 	{
 		FPrimitiveViewRelevance Result;
-		Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.BSPTriangles && View->Family->EngineShowFlags.BSP;
-		bool bShowSelectedTriangles = GIsEditor && !View->bIsGameView && View->Family->EngineShowFlags.Selection;
-		bool bCollisionView = View->Family->EngineShowFlags.CollisionPawn || View->Family->EngineShowFlags.CollisionVisibility;
+		Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().BSPTriangles && View->Family->EngineShowFlags.As<FPrimitiveShowFlags>().BSP;
+		bool bShowSelectedTriangles = GIsEditor && !View->bIsGameView && View->Family->EngineShowFlags.As<FEditorShowFlags>().Selection;
+		bool bCollisionView = View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn || View->Family->EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility;
 		if (IsRichView(*View->Family) || HasViewDependentDPG() || bCollisionView
 			|| (bShowSelectedTriangles && HasSelectedSurfaces()))
 		{

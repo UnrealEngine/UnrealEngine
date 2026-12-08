@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TileMapEditing/TileMapEditorViewportClient.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialShared.h"
 #include "PaperTileMapComponent.h"
@@ -254,13 +255,13 @@ bool FTileMapEditorViewportClient::IsShowLayerGridChecked() const
 
 void FTileMapEditorViewportClient::ToggleShowMeshEdges()
 {
-	EngineShowFlags.SetMeshEdges(!EngineShowFlags.MeshEdges);
+	EngineShowFlags.AsMutable<FEditorShowFlags>().SetMeshEdges(!EngineShowFlags.As<FEditorShowFlags>().MeshEdges);
 	Invalidate();
 }
 
 bool FTileMapEditorViewportClient::IsShowMeshEdgesChecked() const
 {
-	return EngineShowFlags.MeshEdges;
+	return EngineShowFlags.As<FEditorShowFlags>().MeshEdges;
 }
 
 void FTileMapEditorViewportClient::ToggleShowTileMapStats()

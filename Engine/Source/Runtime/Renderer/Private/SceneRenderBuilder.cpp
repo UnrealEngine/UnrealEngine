@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneRenderBuilder.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
 #include "RenderCaptureInterface.h"
 #include "RendererModuleExtensions.h"
 #include "SceneRendering.h"
@@ -583,8 +586,8 @@ public:
 
 		if (RenderInputs.IsEmpty())
 		{
-			CommonShowFlags |= Inputs->ViewFamily.EngineShowFlags.HitProxies ? ESceneRenderCommonShowFlags::HitProxies : ESceneRenderCommonShowFlags::None;
-			CommonShowFlags |= Inputs->ViewFamily.EngineShowFlags.PathTracing ? ESceneRenderCommonShowFlags::PathTracing : ESceneRenderCommonShowFlags::None;
+			CommonShowFlags |= Inputs->ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies ? ESceneRenderCommonShowFlags::HitProxies : ESceneRenderCommonShowFlags::None;
+			CommonShowFlags |= Inputs->ViewFamily.EngineShowFlags.As<FLightingShowFlags>().PathTracing ? ESceneRenderCommonShowFlags::PathTracing : ESceneRenderCommonShowFlags::None;
 		}
 
 		FGroupNode* TailGroup = GroupNodes.GetTail();
@@ -634,8 +637,8 @@ public:
 			return true;
 		}
 
-		return EnumHasAnyFlags(CommonShowFlags, ESceneRenderCommonShowFlags::HitProxies)  == EngineShowFlags.HitProxies
-			&& EnumHasAnyFlags(CommonShowFlags, ESceneRenderCommonShowFlags::PathTracing) == EngineShowFlags.PathTracing;
+		return EnumHasAnyFlags(CommonShowFlags, ESceneRenderCommonShowFlags::HitProxies)  == EngineShowFlags.As<FEditorShowFlags>().HitProxies
+			&& EnumHasAnyFlags(CommonShowFlags, ESceneRenderCommonShowFlags::PathTracing) == EngineShowFlags.As<FLightingShowFlags>().PathTracing;
 	}
 	
 	static void WaitForAsyncCleanupTask()
@@ -748,7 +751,7 @@ void FSceneRenderProcessor::CreateRenderers_RenderThread()
 			ViewExtension->PostCreateSceneRenderer_RenderThread(Renderer->ViewFamily, Renderer);
 		}
 
-		if (Renderer->ViewFamily.EngineShowFlags.Rendering)
+		if (Renderer->ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Rendering)
 		{
 			ActiveRenderers.Emplace(Renderer);
 			ActiveViewFamilies.Emplace(&Renderer->ViewFamily);
@@ -925,7 +928,7 @@ void FSceneRenderProcessor::Execute()
 
 				TOptional<FSceneRenderUpdateInputs> SceneUpdateInputs;
 
-				if (Renderer.ViewFamily.EngineShowFlags.Rendering && !RenderState.bSceneUpdateConsumed)
+				if (Renderer.ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Rendering && !RenderState.bSceneUpdateConsumed)
 				{
 					SceneUpdateInputs.Emplace(Scene, ActiveRenderers, ActiveViewFamilies, ActiveViews, CommonShowFlags);
 				}
@@ -955,7 +958,7 @@ void FSceneRenderProcessor::Execute()
 
 				bool bRenderCalled = false;
 
-				if (Renderer.ViewFamily.EngineShowFlags.Rendering)
+				if (Renderer.ViewFamily.EngineShowFlags.As<FPrimitiveShowFlags>().Rendering)
 				{
 					bRenderCalled = RenderNode.Function(GraphBuilder, FunctionInputs);
 				}

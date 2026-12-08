@@ -42,6 +42,7 @@
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/ObjectSaveContext.h"
+#include "ShowFlags/EditorShowFlags.h"
 #if WITH_EDITOR
 #include "Logging/TokenizedMessage.h"
 #include "Logging/MessageLog.h"
@@ -425,7 +426,7 @@ public:
 	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 	{
 		FPrimitiveViewRelevance Result;
-		Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.Splines;
+		Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.As<FEditorShowFlags>().Splines;
 		Result.bDynamicRelevance = true;
 		return Result;
 	}

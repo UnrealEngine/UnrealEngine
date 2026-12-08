@@ -9,3 +9,4 @@
 	Flag(CopySceneDepth, NSLOCTEXT("UnrealEd", "SceneCaptureCopySceneDepth", "Copy Scene Depth To Scene Capture"))
 
 UE_DECLARE_MODULAR_SHOW_FLAGS(FSceneCaptureShowFlags, SCENE_CAPTURE_SHOW_FLAGS)
+#undef SCENE_CAPTURE_SHOW_FLAGS

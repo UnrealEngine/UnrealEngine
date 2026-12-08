@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameplayDebuggerToolkit.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "Modules/ModuleManager.h"
 
 #include "LevelEditor.h"
@@ -95,7 +96,7 @@ FReply FGameplayDebuggerToolkit::OnClickedDisableTool()
 			if (ViewportWindow.IsValid())
 			{
 				FEditorViewportClient& Viewport = ViewportWindow->GetAssetViewportClient();
-				Viewport.EngineShowFlags.SetDebugAI(false);
+				Viewport.EngineShowFlags.AsMutable<FDebugShowFlags>().SetDebugAI(false);
 			}
 		}
 	}

@@ -2,7 +2,9 @@
 #pragma once
 
 #include "MoviePipelineDeferredPasses.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "ShowFlags/PostProcessShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
 
 #include "DisplayClusterMoviePipelineViewportPass.generated.h"
 
@@ -135,7 +137,7 @@ public:
 	virtual void GetViewShowFlags(FEngineShowFlags& OutShowFlag, EViewModeIndex& OutViewModeIndex) const override
 	{
 		OutShowFlag = FEngineShowFlags(EShowFlagInitMode::ESFIM_Game);
-		OutShowFlag.SetLightingOnlyOverride(true);
+		OutShowFlag.AsMutable<FViewModeShowFlags>().SetLightingOnlyOverride(true);
 		OutViewModeIndex = EViewModeIndex::VMI_Lit_DetailLighting;
 	}
 	virtual int32 GetOutputFileSortingOrder() const override { return 2; }
@@ -159,7 +161,7 @@ public:
 	virtual void GetViewShowFlags(FEngineShowFlags& OutShowFlag, EViewModeIndex& OutViewModeIndex) const override
 	{
 		OutShowFlag = FEngineShowFlags(EShowFlagInitMode::ESFIM_Game);
-		OutShowFlag.SetLightingOnlyOverride(true);
+		OutShowFlag.AsMutable<FViewModeShowFlags>().SetLightingOnlyOverride(true);
 		OutViewModeIndex = EViewModeIndex::VMI_LightingOnly;
 	}
 	virtual int32 GetOutputFileSortingOrder() const override { return 2; }
@@ -183,7 +185,7 @@ public:
 	virtual void GetViewShowFlags(FEngineShowFlags& OutShowFlag, EViewModeIndex& OutViewModeIndex) const override
 	{
 		OutShowFlag = FEngineShowFlags(EShowFlagInitMode::ESFIM_Game);
-		OutShowFlag.SetReflectionOverride(true);
+		OutShowFlag.AsMutable<FViewModeShowFlags>().SetReflectionOverride(true);
 		OutViewModeIndex = EViewModeIndex::VMI_ReflectionOverride;
 	}
 	virtual int32 GetOutputFileSortingOrder() const override { return 2; }
@@ -207,7 +209,7 @@ public:
 	virtual void GetViewShowFlags(FEngineShowFlags& OutShowFlag, EViewModeIndex& OutViewModeIndex) const override
 	{
 		OutShowFlag = FEngineShowFlags(EShowFlagInitMode::ESFIM_Game);
-		OutShowFlag.SetPathTracing(true);
+		OutShowFlag.AsMutable<FLightingShowFlags>().SetPathTracing(true);
 		OutShowFlag.AsMutable<FPostProcessShowFlags>().SetMotionBlur(!bReferenceMotionBlur);
 		OutViewModeIndex = EViewModeIndex::VMI_PathTracing;
 	}

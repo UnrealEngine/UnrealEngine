@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FirstPersonSelfShadow.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "LightSceneProxy.h"
 #include "SceneTextures.h"
 #include "../LightRendering.h"
@@ -202,7 +203,7 @@ IMPLEMENT_GLOBAL_SHADER(FFirstPersonSelfShadowUpsamplePS, "/Engine/Private/First
 
 bool ShouldRenderFirstPersonSelfShadow(const FSceneViewFamily& ViewFamily)
 {
-	return ViewFamily.EngineShowFlags.DirectLighting
+	return ViewFamily.EngineShowFlags.As<FLightingShowFlags>().DirectLighting
 		&& CVarFirstPersonSelfShadow.GetValueOnRenderThread() != 0 
 		&& HasFirstPersonGBufferBit(ViewFamily.GetShaderPlatform());
 }

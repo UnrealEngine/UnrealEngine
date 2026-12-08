@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VirtualShadowMapCacheManager.h"
+#include "ShowFlags/EditorShowFlags.h"
+#include "ShowFlags/LightingShowFlags.h"
 #include "CoreMinimal.h"
 #include "Containers/AllowShrinking.h"
 #include "Containers/ArrayView.h"
@@ -2357,8 +2359,8 @@ ISceneExtensionRenderer* FVirtualShadowMapArrayCacheManager::CreateRenderer(FSce
 	// NOTE: We need this check because shader platform can change during scene destruction so we need to ensure we
 	// don't try and run shaders on a new platform that doesn't support VSMs...
 	if (UseVirtualShadowMaps(Scene.GetShaderPlatform(), Scene.GetFeatureLevel()) 
-		&& !EngineShowFlags.HitProxies
-		&& EngineShowFlags.VirtualShadowMapPersistentData)
+		&& !EngineShowFlags.As<FEditorShowFlags>().HitProxies
+		&& EngineShowFlags.As<FLightingShowFlags>().VirtualShadowMapPersistentData)
 	{
 		return new FVirtualShadowMapInvalidationSceneRenderer(InSceneRenderer, *this);
 	}

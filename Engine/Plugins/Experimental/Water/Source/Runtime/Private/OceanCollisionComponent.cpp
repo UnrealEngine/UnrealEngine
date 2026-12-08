@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OceanCollisionComponent.h"
+#include "ShowFlags/DebugShowFlags.h"
 #include "BodySetupEnums.h"
 #include "SceneView.h"
 #include "WaterBodyActor.h"
@@ -153,7 +154,7 @@ FPrimitiveSceneProxy* UOceanCollisionComponent::CreateSceneProxy()
 			const FMatrix& LocalToWorld = GetLocalToWorld();
 			const FTransform LocalToWorldTransform(LocalToWorld);
 
-			const bool bDrawCollision = ViewFamily.EngineShowFlags.Collision && IsCollisionEnabled();
+			const bool bDrawCollision = ViewFamily.EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled();
 
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 			{
@@ -177,7 +178,7 @@ FPrimitiveSceneProxy* UOceanCollisionComponent::CreateSceneProxy()
 		virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 		{
 			// Should we draw this because collision drawing is enabled, and we have collision
-			const bool bShowForCollision = View->Family->EngineShowFlags.Collision && IsCollisionEnabled();
+			const bool bShowForCollision = View->Family->EngineShowFlags.As<FDebugShowFlags>().Collision && IsCollisionEnabled();
 
 			FPrimitiveViewRelevance Result;
 			Result.bDrawRelevance = IsShown(View) || bShowForCollision;

@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneVisibility.h"
+#include "ShowFlags/DebugShowFlags.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/ViewModeShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 #include "SceneVisibilityPrivate.h"
 #include "Algo/AnyOf.h"
 #include "AutomaticViewMipBias.h"
@@ -411,7 +415,7 @@ static FAutoConsoleVariableRef CVarOcclusionCullEnable(
 
 bool DoOcclusionQueries(const FSceneViewFamily& ViewFamily)
 {
-	return GOcclusionCullEnabled && !ViewFamily.EngineShowFlags.DisableOcclusionQueries;
+	return GOcclusionCullEnabled && !ViewFamily.EngineShowFlags.As<FDebugShowFlags>().DisableOcclusionQueries;
 }
 
 static int32 GRelevanceNumPrimitivesPerPacket = 0;
@@ -507,7 +511,7 @@ bool FViewInfo::IsDistanceCulled_AnyThread(float DistanceSquared, float InMinDra
 	}
 
 	// If cull distance is disabled, always show (except foliage)
-	if (Family->EngineShowFlags.DistanceCulledPrimitives && !PrimitiveSceneInfo->Proxy->IsDetailMesh())
+	if (Family->EngineShowFlags.As<FPrimitiveShowFlags>().DistanceCulledPrimitives && !PrimitiveSceneInfo->Proxy->IsDetailMesh())
 	{
 		return false;
 	}
@@ -1056,7 +1060,7 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 				if (bShouldDistanceCull)
 				{
 					// If cull distance is disabled, always show the primitive (except foliage)
-					if (View.Family->EngineShowFlags.DistanceCulledPrimitives
+					if (View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().DistanceCulledPrimitives
 						&& !ProxiesChunk[IndexInChunk]->IsDetailMesh()) // Proxy call is intentionally behind the DistancedCulledPrimitives check to prevent an expensive memory read
 					{
 						bShouldDistanceCull = false;
@@ -1338,7 +1342,7 @@ FFilterStaticMeshesForViewData::FFilterStaticMeshesForViewData(FViewInfo& View)
 	ViewOrigin = View.ViewMatrices.GetViewOrigin();
 
 	// outside of the loop to be more efficient
-	ForcedLODLevel = (View.Family->EngineShowFlags.LOD) ? GetCVarForceLOD() : 0;
+	ForcedLODLevel = (View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().LOD) ? GetCVarForceLOD() : 0;
 
 	LODScale = CVarStaticMeshLODDistanceScale.GetValueOnRenderThread() * View.LODDistanceFactor;
 
@@ -1647,7 +1651,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	const bool bUsingSingleLayerWaterFallback = IsUsingSingleLayerWaterFallback(View.GetShaderPlatform());
 	const bool bSkipAlwaysVisible = Scene.ShouldSkipAlwaysVisible();
 	const UE::InstanceLODOverrides::FOverrides InstanceLODOverrides = UE::InstanceLODOverrides::Get(Scene);
-	const bool bAllowOverlayDistanceCull = !View.Family->EngineShowFlags.DistanceCulledPrimitives;
+	const bool bAllowOverlayDistanceCull = !View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().DistanceCulledPrimitives;
 	const FHLODVisibilityState* const HLODState = bHLODActive && ViewState ? &ViewState->HLODVisibilityState : nullptr;
 	float MaxDrawDistanceScale = GetCachedScalabilityCVars().ViewDistanceScale;
 	MaxDrawDistanceScale *= GetCachedScalabilityCVars().CalculateFieldOfViewDistanceScale(View.DesiredFOV);
@@ -2274,7 +2278,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 		PrimitiveSceneInfo->LastRenderTime = CurrentWorldTime;
 
 		// Update the last component render time only if we know for certain the primitive is un-occluded.
-		if ((View.PrimitiveDefinitelyUnoccludedMap[ScenePrimitiveId].AtomicGet() || View.Family->EngineShowFlags.Wireframe) && !PrimitiveSceneProxy->IsAlwaysVisible())
+		if ((View.PrimitiveDefinitelyUnoccludedMap[ScenePrimitiveId].AtomicGet() || View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe) && !PrimitiveSceneProxy->IsAlwaysVisible())
 		{
 			const bool bUpdateLastRenderTimeOnScreen = true;
 			PrimitiveSceneInfo->UpdateComponentLastRenderTime(CurrentWorldTime, bUpdateLastRenderTimeOnScreen);
@@ -2865,7 +2869,7 @@ static void ComputeDynamicMeshRelevance(
 	if (bIsHairStrandsCompatible)
 	{
 		// Disable bCheckLengthScaleInitialize when running hit proxy as LengthScale is not initialized
-		const bool bCheckLengthScale = !View.Family->EngineShowFlags.HitProxies;
+		const bool bCheckLengthScale = !View.Family->EngineShowFlags.As<FEditorShowFlags>().HitProxies;
 		if (HairStrands::IsHairStrandsVF(MeshBatch.Mesh) && HairStrands::IsHairVisible(MeshBatch, bCheckLengthScale))
 		{
 			View.HairStrandsMeshElements.AddUninitialized(1);
@@ -2899,9 +2903,9 @@ static bool DoRuntimeVirtualTexturesHidePrimitives(FScene const& Scene, FViewInf
 	Scene.GetRuntimeVirtualTextureHidePrimitiveMask(bHideMaskEditor, bHideMaskGame);
 
 #if WITH_EDITOR
-	if (View.Family->EngineShowFlags.Editor)
+	if (View.Family->EngineShowFlags.As<FEditorShowFlags>().Editor)
 	{
-		return bHideMaskEditor != 0 && !View.Family->EngineShowFlags.VirtualTexturePrimitives;
+		return bHideMaskEditor != 0 && !View.Family->EngineShowFlags.As<FDebugShowFlags>().VirtualTexturePrimitives;
 	}
 #endif
 	return bHideMaskGame != 0;
@@ -4059,7 +4063,7 @@ FVisibilityViewPacket::FVisibilityViewPacket(FVisibilityTaskData& InTaskData, FS
 	, OcclusionBoundsRecords(UE::Renderer::PrimitiveOcclusion::GetBoundsRecords(InTaskData.SceneRenderer, InView))
 	, bRuntimeVirtualTexturesHidePrimitives(DoRuntimeVirtualTexturesHidePrimitives(Scene, View))
 {
-	if (ViewState && !View.Family->EngineShowFlags.Wireframe && DoOcclusionQueries(*View.Family))
+	if (ViewState && !View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe && DoOcclusionQueries(*View.Family))
 	{
 		if (TaskConfig.Schedule == EVisibilityTaskSchedule::Parallel)
 		{
@@ -4358,7 +4362,7 @@ void FVisibilityViewPacket::BeginInitVisibility()
 					}
 
 					// Skip rendering of small objects when in wireframe mode for performance since wireframe doesn't enable occlusion culling.
-					if (View.Family->EngineShowFlags.Wireframe)
+					if (View.Family->EngineShowFlags.As<FPrimitiveShowFlags>().Wireframe)
 					{
 						const float ScreenSizeScale = FMath::Max(View.ViewMatrices.GetViewToClip().M[0][0] * View.ViewRect.Width(), View.ViewMatrices.GetViewToClip().M[1][1] * View.ViewRect.Height());
 						const auto PrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds.GetReadView();
@@ -4828,7 +4832,7 @@ FVisibilityTaskData::FVisibilityTaskData(FRHICommandListImmediate& InRHICmdList,
 	, ShadingPath(GetFeatureLevelShadingPath(Scene.GetFeatureLevel()))
 	, TaskConfig(Scene, Views, UE::Renderer::PrimitiveOcclusion::ShouldRecordBounds(InSceneRenderer))
 	, bAddNaniteRelevance(InSceneRenderer.ShouldRenderNanite())
-	, bAddLightmapDensityCommands(ViewFamily.EngineShowFlags.LightMapDensity&& AllowDebugViewmodes())
+	, bAddLightmapDensityCommands(ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().LightMapDensity&& AllowDebugViewmodes())
 	, bAddDebugViewModeCommands(HasDebugViewPass(ViewFamily))
 {
 	Tasks.bWaitingAllowed = TaskConfig.Schedule == EVisibilityTaskSchedule::Parallel;
@@ -5466,7 +5470,7 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 		FHairStrandsBookmarkParameters Parameters;
         bool bHasHairStrandsBookmarks = false;
 		
-		if (Views.Num() > 0 && !ViewFamily.EngineShowFlags.HitProxies)
+		if (Views.Num() > 0 && !ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies)
 		{
 			CreateHairStrandsBookmarkParameters(Scene, Views, AllViews, Parameters, false /*bComputeVisibleInstances*/);
 			Parameters.TransientResources = Scene->GetExtension<FHairStrandsSceneExtension>().AllocateTransientResources(GraphBuilder, Views[0].ViewMatrices.GetPreViewTranslation());
@@ -5508,7 +5512,7 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 				AllLinkedFamilies.Emplace(&Family);
 				return true;
 			});
-			FXSystem->PreInitViews(GraphBuilder, Views[0].AllowGPUParticleUpdate() && !ViewFamily.EngineShowFlags.HitProxies, AllLinkedFamilies, &ViewFamily);
+			FXSystem->PreInitViews(GraphBuilder, Views[0].AllowGPUParticleUpdate() && !ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies, AllLinkedFamilies, &ViewFamily);
 		}
 
 		if(bHasHairStrandsBookmarks)
@@ -5519,7 +5523,7 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 #if WITH_EDITOR
 		// Draw lines to lights affecting this mesh if its selected.
 		const FEditorSceneDataExtension* EditorSceneData =
-			(ViewFamily.EngineShowFlags.LightInfluences && Scene) ? Scene->GetExtensionPtr<FEditorSceneDataExtension>() : nullptr;
+			(ViewFamily.EngineShowFlags.As<FEditorShowFlags>().LightInfluences && Scene) ? Scene->GetExtensionPtr<FEditorSceneDataExtension>() : nullptr;
 		if (EditorSceneData)
 		{
 			check(Scene);
@@ -5642,9 +5646,9 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 
 		// HighResScreenshot should get best results so we don't do the occlusion optimization based on the former frame
 		extern bool GIsHighResScreenshot;
-		const bool bIsHitTesting = ViewFamily.EngineShowFlags.HitProxies;
+		const bool bIsHitTesting = ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies;
 		// Don't test occlusion queries in collision viewmode as they can be bigger then the rendering bounds.
-		const bool bCollisionView = ViewFamily.EngineShowFlags.CollisionVisibility || ViewFamily.EngineShowFlags.CollisionPawn;
+		const bool bCollisionView = ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().CollisionVisibility || ViewFamily.EngineShowFlags.As<FViewModeShowFlags>().CollisionPawn;
 		const bool bDoOcclusionQueries = DoOcclusionQueries(ViewFamily);
 		if (GIsHighResScreenshot || !bDoOcclusionQueries || bIsHitTesting || bCollisionView)
 		{
@@ -5680,7 +5684,7 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 		if (ViewState)
 		{
 			check(View.bStatePrevViewInfoIsReadOnly);
-			View.bStatePrevViewInfoIsReadOnly = ViewFamily.bWorldIsPaused || ViewFamily.EngineShowFlags.HitProxies || bFreezeTemporalHistories;
+			View.bStatePrevViewInfoIsReadOnly = ViewFamily.bWorldIsPaused || ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies || bFreezeTemporalHistories;
 
 			ViewState->SetupDistanceFieldTemporalOffset(ViewFamily);
 
@@ -6371,7 +6375,7 @@ void FSceneRenderer::PostVisibilityFrameSetup(FILCUpdatePrimTaskData*& OutILCTas
 	GatherReflectionCaptureLightMeshElements(Views, Allocator);
 
 	FIndirectLightingSceneExtension* IndirectLightingExtension = Scene->GetExtensionPtr<FIndirectLightingSceneExtension>();
-	if (IndirectLightingExtension && ViewFamily.EngineShowFlags.HitProxies == 0 && IndirectLightingExtension->HasPrecomputedLightVolumes()
+	if (IndirectLightingExtension && ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies == 0 && IndirectLightingExtension->HasPrecomputedLightVolumes()
 		&& GILCUpdatePrimTaskEnabled && FPlatformProcess::SupportsMultithreading())
 	{
 		OutILCTaskData = Allocator.Create<FILCUpdatePrimTaskData>();
@@ -6426,7 +6430,7 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 			Views[0].InitRHIResources();
 			if (bFXRequiresEarlyViewUniformBuffer)
 			{
-				FXSystem->PostInitViews(GraphBuilder, GetSceneViews(), !ViewFamily.EngineShowFlags.HitProxies);
+				FXSystem->PostInitViews(GraphBuilder, GetSceneViews(), !ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies);
 			}
 			OnEarlyViewUniformBufferCreated.Broadcast(GraphBuilder);
 		}
@@ -6531,7 +6535,7 @@ void FDeferredShadingSceneRenderer::EndInitViews(
 	if (FIndirectLightingSceneExtension* IndirectLightingExtension = Scene->GetExtensionPtr<FIndirectLightingSceneExtension>())
 	{
 		// If parallel ILC update is disabled, then process it in place.
-		if (ViewFamily.EngineShowFlags.HitProxies == 0
+		if (ViewFamily.EngineShowFlags.As<FEditorShowFlags>().HitProxies == 0
 			&& IndirectLightingExtension->HasPrecomputedLightVolumes()
 			&& !(GILCUpdatePrimTaskEnabled && FPlatformProcess::SupportsMultithreading()))
 		{

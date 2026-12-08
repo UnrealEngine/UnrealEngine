@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ComponentVisualizers/ComponentIconVisualizer.h"
+#include "ShowFlags/PrimitiveShowFlags.h"
+#include "ShowFlags/EditorShowFlags.h"
 
 #include "Component.h"
 #include "ComponentVisualizers/ComponentVisualizerFactory.h"
@@ -288,7 +290,7 @@ void FComponentIconVisualizer::Render(IToolsContextRenderAPI* RenderAPI) const
 	}
 
 	const FEngineShowFlags& ShowFlags = View->Family->EngineShowFlags;
-	if (!ShowFlags.BillboardSprites || ShowFlags.Game || (bUseEntityIconsShowFlag && !GEntityIconsShowFlag.IsEnabled(ShowFlags)))
+	if (!ShowFlags.As<FPrimitiveShowFlags>().BillboardSprites || ShowFlags.As<FEditorShowFlags>().Game || (bUseEntityIconsShowFlag && !GEntityIconsShowFlag.IsEnabled(ShowFlags)))
 	{
 		return;
 	}
