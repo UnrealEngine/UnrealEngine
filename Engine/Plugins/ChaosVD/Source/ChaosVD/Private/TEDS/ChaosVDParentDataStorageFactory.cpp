@@ -41,7 +41,7 @@ namespace Chaos::VD::ParentDataStorageUtils::Private
 
 				if (FChaosVDTableRowParentColumn* ParentData = DataStorage.GetColumn<FChaosVDTableRowParentColumn>(NewParentRowHandle))
 				{
-					ParentData->ChildrenSet.Emplace(NewParentRowHandle);
+					ParentData->ChildrenSet.Emplace(ItemRowHandle);
 					Context.AddColumns<FTypedElementSyncBackToWorldTag>(NewParentRowHandle);
 				}
 			}
