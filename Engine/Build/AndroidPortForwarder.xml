@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph Graph/Schema.xsd">
+	<Option Name="SubmitBinary" DefaultValue="false" Restrict="true|false" Description="Submit the signed Win64 plugin DLL to the current stream."/>
+	<Option Name="PreflightChange" DefaultValue="" Description="Shelved change supplied by Horde for a preflight."/>
+	<Property Name="PluginDir" Value="$(RootDir)/Engine/Source/Developer/Android/AndroidZenServerPlugin"/>
+	<Property Name="PublishDir" Value="$(RootDir)/LocalBuilds/AndroidPortForwarder/Publish"/>
+	<Property Name="PluginDll" Value="$(PluginDir)/Binaries/Win64/AndroidPortForwarder2.dll"/>
+
+	<Agent Name="Android Port Forwarder Win64" Type="Win64">
+		<Node Name="Build Android Port Forwarder Win64" Produces="#AndroidPortForwarderWin64">
+			<!-- Let Visual Studio locate its C++ targets independently of UAT's managed MSBuild toolset. -->
+			<Spawn Exe="cmd.exe" Arguments="/d /c call &quot;$(RootDir)/Engine/Build/BatchFiles/MSBuild.bat&quot; &quot;$(PluginDir)/ZenServerAdapter/ZenServerAdapter.vcxproj&quot; /p:Platform=x64 /p:Configuration=Release /p:OutDir=&quot;$(PluginDir)/x64/Release/&quot; /verbosity:minimal" Environment="MSBUILD_EXE_PATH=;MSBuildExtensionsPath=;MSBuildSDKsPath="/>
+			<DotNet BaseDir="$(PluginDir)" Arguments="publish AndroidPortForwarder/AndroidPortForwarder.csproj -c Release -r win-x64 -p:Platform=x64 -p:SolutionDir=&quot;$(PluginDir)/&quot; -o &quot;$(PublishDir)&quot;"/>
+			<Copy From="$(PublishDir)/AndroidPortForwarder.dll" To="$(PluginDll)" ErrorIfNotFound="true"/>
+			<Sign Files="$(PluginDll)" Tag="#AndroidPortForwarderWin64"/>
+			<Spawn Exe="powershell.exe" Environment="PluginDll=$(PluginDll)" Arguments="-NoProfile -NonInteractive -Command &quot;$signature = Get-AuthenticodeSignature -LiteralPath $env:PluginDll -ErrorAction Stop; if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid) { throw $signature.StatusMessage }&quot;"/>
+			<Reconcile Files="$(PluginDll)" Description="Rebuild and sign AndroidPortForwarder2.dll from CL $(Change)" Preview="false" If="$(SubmitBinary) And '$(PreflightChange)' == ''"/>
+		</Node>
+		<Artifact Name="Android Port Forwarder (Win64)" Type="p4-binaries" Tag="#AndroidPortForwarderWin64"/>
+	</Agent>
+</BuildGraph>
