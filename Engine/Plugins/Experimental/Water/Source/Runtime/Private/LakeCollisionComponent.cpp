@@ -4,9 +4,9 @@
 #include "ShowFlags/DebugShowFlags.h"
 #include "BodySetupEnums.h"
 #include "SceneView.h"
-#include "WaterBodyActor.h"
+#include "WaterBodyInterface.h"
+#include "WaterSplineInterface.h"
 #include "Physics/PhysicsInterfaceTypes.h"
-#include "WaterSplineComponent.h"
 #include "GeomTools.h"
 #include "PrimitiveSceneProxy.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -374,16 +374,15 @@ void ULakeCollisionComponent::UpdateBodySetup()
 
 	TArray<FVector2D> SplineVerts;
 
-	AWaterBody* OwningBody = GetTypedOuter<AWaterBody>();
-	if (OwningBody && OwningBody->GetWaterSpline())
+	const IWaterBodyInterface* OwningWaterBody = UE::WaterBody::ResolveWaterBodyFromPrimitive(this);
+	const IWaterSpline* WaterSpline = OwningWaterBody ? OwningWaterBody->GetWaterSplineInterface() : nullptr;
+	if (WaterSpline != nullptr)
 	{
-		const UWaterSplineComponent* SplineComp = OwningBody->GetWaterSpline();
-
 		const float MaxZ = -BoxExtent.Z;
 		const float MinZ = BoxExtent.Z;
 
 		// Generate planes
-		const int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
+		const int32 NumPoints = WaterSpline->GetNumberOfSplinePoints();
 		// lakes are closed loops so add 1 to the end 
 		const int32 NumSteps = NumPoints + 1;
 
@@ -391,7 +390,7 @@ void ULakeCollisionComponent::UpdateBodySetup()
 			TRACE_CPUPROFILER_EVENT_SCOPE(ResampleSpline);
 
 			TArray<FVector> PolyLineVertices;
-			SplineComp->ConvertSplineToPolyLine(ESplineCoordinateSpace::World, FMath::Square(CVarWaterSplineResampleMaxDistance.GetValueOnGameThread()), PolyLineVertices);
+			WaterSpline->ConvertSplineToPolyLine(ESplineCoordinateSpace::World, FMath::Square(CVarWaterSplineResampleMaxDistance.GetValueOnGameThread()), PolyLineVertices);
 			// Transform to local space of this component :
 			Algo::Transform(PolyLineVertices, SplineVerts, [this](const FVector& Vertex) { return FVector2D(GetComponentToWorld().InverseTransformPosition(Vertex)); });
 		}
@@ -451,11 +450,11 @@ UBodySetup* ULakeCollisionComponent::GetBodySetup()
 // Apply offset (substract MaxWaveHeight) to the Lake collision so nav mesh geometry is exported at ground level
 bool ULakeCollisionComponent::DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const
 {
-	const AWaterBody* OwningBody = GetTypedOuter<AWaterBody>();
-	if (CachedBodySetup && OwningBody && OwningBody->GetWaterBodyComponent())
+	const IWaterBodyInterface* OwningWaterBody = UE::WaterBody::ResolveWaterBodyFromPrimitive(const_cast<ULakeCollisionComponent*>(this));
+	if (CachedBodySetup && OwningWaterBody != nullptr)
 	{		
 		FTransform GeomTransform(GetComponentTransform());
-		GeomTransform.AddToTranslation(OwningBody->GetWaterBodyComponent()->GetWaterNavCollisionOffset());
+		GeomTransform.AddToTranslation(FVector(0.0f, 0.0f, -OwningWaterBody->GetMaxWaveHeight()));
 		GeomExport.ExportRigidBodySetup(*CachedBodySetup, GeomTransform);
 		return false;
 	}

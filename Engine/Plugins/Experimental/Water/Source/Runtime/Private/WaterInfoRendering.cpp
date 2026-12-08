@@ -16,12 +16,9 @@
 #include "Math/OrthoMatrix.h"
 #include "GameFramework/WorldSettings.h"
 #include "ScreenRendering.h"
-#include "WaterZoneActor.h"
 #include "LandscapeRender.h"
 #include "LandscapeModule.h"
 #include "TextureResource.h"
-#include "WaterBodyComponent.h"
-#include "WaterBodyInfoMeshComponent.h"
 #include "Containers/StridedView.h"
 
 #include "RenderGraphBuilder.h"
@@ -354,16 +351,24 @@ void UpdateWaterInfoRendering2(FSceneView& InView, const FRenderingContext& Cont
 	{
 		RenderingParams.WaterBodyComponentIds.Reserve(Context.WaterBodies.Num());
 		RenderingParams.DilatedWaterBodyComponentIds.Reserve(Context.WaterBodies.Num());
-		for (const TWeakObjectPtr<UWaterBodyComponent> WaterBodyToRenderPtr : Context.WaterBodies)
+		for (const TWeakInterfacePtr<IWaterBodyInterface>& WaterBodyToRenderPtr : Context.WaterBodies)
 		{
-			if (UWaterBodyComponent* WaterBodyToRender = WaterBodyToRenderPtr.Get())
+			if (IWaterBodyInterface* WaterBodyToRender = WaterBodyToRenderPtr.Get())
 			{
 				// Perform our own simple culling based on the known Capture bounds:
-				const FBox WaterBodyBounds = WaterBodyToRender->Bounds.GetBox();
+				const FBox WaterBodyBounds = WaterBodyToRender->GetWaterBodyBounds().GetBox();
 				if (CaptureBounds.Intersect(FBox2D(FVector2D(WaterBodyBounds.Min), FVector2D(WaterBodyBounds.Max))))
 				{
-					RenderingParams.WaterBodyComponentIds.Add(WaterBodyToRender->GetWaterInfoMeshComponent()->GetPrimitiveSceneId());
-					RenderingParams.DilatedWaterBodyComponentIds.Add(WaterBodyToRender->GetDilatedWaterInfoMeshComponent()->GetPrimitiveSceneId());
+					const FPrimitiveComponentId InfoId = WaterBodyToRender->GetWaterInfoMeshSceneId();
+					if (InfoId.IsValid())
+					{
+						RenderingParams.WaterBodyComponentIds.Add(InfoId);
+					}
+					const FPrimitiveComponentId DilatedId = WaterBodyToRender->GetDilatedWaterInfoMeshSceneId();
+					if (DilatedId.IsValid())
+					{
+						RenderingParams.DilatedWaterBodyComponentIds.Add(DilatedId);
+					}
 				}
 			}
 		}
@@ -582,7 +587,7 @@ void UpdateWaterInfoRendering_CustomRenderPass(
 	PassInput.ViewRotationMatrix = PassInput.ViewRotationMatrix.RemoveTranslation();
 	PassInput.ViewRotationMatrix.RemoveScaling();
 	PassInput.ProjectionMatrix = BuildOrthoMatrix(ZoneExtent.X, ZoneExtent.Y);
-	PassInput.ViewActor = Context.ZoneToRender;
+	PassInput.ViewActor = Cast<AActor>(Context.ZoneToRender);
 	PassInput.EngineShowFlags.AsMutable<FPrimitiveShowFlags>().Decals = 0;
 
 	TSet<FPrimitiveComponentId> ComponentsToRenderInDepthPass;
@@ -614,16 +619,24 @@ void UpdateWaterInfoRendering_CustomRenderPass(
 	{
 		ComponentsToRenderInColorPass.Reserve(Context.WaterBodies.Num());
 		ComponentsToRenderInDilationPass.Reserve(Context.WaterBodies.Num());
-		for (const TWeakObjectPtr<UWaterBodyComponent> WaterBodyToRenderPtr : Context.WaterBodies)
+		for (const TWeakInterfacePtr<IWaterBodyInterface>& WaterBodyToRenderPtr : Context.WaterBodies)
 		{
-			if (UWaterBodyComponent* WaterBodyToRender = WaterBodyToRenderPtr.Get())
+			if (IWaterBodyInterface* WaterBodyToRender = WaterBodyToRenderPtr.Get())
 			{
 				// Perform our own simple culling based on the known Capture bounds:
-				const FBox WaterBodyBounds = WaterBodyToRender->Bounds.GetBox();
+				const FBox WaterBodyBounds = WaterBodyToRender->GetWaterBodyBounds().GetBox();
 				if (CaptureBounds.Intersect(FBox2D(FVector2D(WaterBodyBounds.Min), FVector2D(WaterBodyBounds.Max))))
 				{
-					ComponentsToRenderInColorPass.Add(WaterBodyToRender->GetWaterInfoMeshComponent()->GetPrimitiveSceneId());
-					ComponentsToRenderInDilationPass.Add(WaterBodyToRender->GetDilatedWaterInfoMeshComponent()->GetPrimitiveSceneId());
+					const FPrimitiveComponentId InfoId = WaterBodyToRender->GetWaterInfoMeshSceneId();
+					if (InfoId.IsValid())
+					{
+						ComponentsToRenderInColorPass.Add(InfoId);
+					}
+					const FPrimitiveComponentId DilatedId = WaterBodyToRender->GetDilatedWaterInfoMeshSceneId();
+					if (DilatedId.IsValid())
+					{
+						ComponentsToRenderInDilationPass.Add(DilatedId);
+					}
 				}
 			}
 		}

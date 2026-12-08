@@ -7,8 +7,8 @@
 #include "Misc/ScopeLock.h"
 
 
-class AWaterZone;
 class FWaterMeshSceneProxy;
+class IWaterZoneInterface;
 
 class FWaterViewExtension : public FWorldSceneViewExtension
 {
@@ -32,10 +32,10 @@ public:
 
 	WATER_API void MarkGPUDataDirty();
 
-	WATER_API void AddWaterZone(AWaterZone* InWaterZone);
-	WATER_API void RemoveWaterZone(AWaterZone* InWaterZone);
+	WATER_API void AddWaterZone(IWaterZoneInterface* InWaterZone);
+	WATER_API void RemoveWaterZone(IWaterZoneInterface* InWaterZone);
 
-	WATER_API bool GetZoneLocation(const AWaterZone* InWaterZone, int32 PlayerIndex, FVector& OutLocation) const;
+	WATER_API bool GetZoneLocation(const IWaterZoneInterface* InWaterZone, int32 PlayerIndex, FVector& OutLocation) const;
 
 	void CreateSceneProxyQuadtrees(FWaterMeshSceneProxy* SceneProxy);
 
@@ -61,12 +61,12 @@ public:
 		TArray<FWaterZoneViewInfo, TInlineAllocator<4>> ViewInfos;
 	};
 
-	const TWeakObjectPtrKeyMap<AWaterZone, FWaterZoneInfo>& GetWaterZoneInfos() const  { return WaterZoneInfos; };
+	const TWeakObjectPtrKeyMap<UObject, FWaterZoneInfo>& GetWaterZoneInfos() const { return WaterZoneInfos; }
 
 private:
 	int32 CurrentNumViews = 0;
 
-	TWeakObjectPtrKeyMap<AWaterZone, FWaterZoneInfo> WaterZoneInfos;
+	TWeakObjectPtrKeyMap<UObject, FWaterZoneInfo> WaterZoneInfos;
 
 	struct FWaterGPUResources
 	{
@@ -100,7 +100,7 @@ private:
 
 	void UpdateGPUBuffers();
 
-	void UpdateViewInfo(AWaterZone* WaterZone, const FSceneView& InView);
+	void UpdateViewInfo(IWaterZoneInterface* WaterZone, const FSceneView& InView);
 	
 	void RenderWaterInfoTexture(FSceneViewFamily& InViewFamily, FSceneView& InView, const FWaterZoneInfo* WaterZoneInfo, FSceneInterface* Scene, const FVector& ZoneCenter);
 
@@ -112,7 +112,7 @@ private:
 
 	bool ShouldHaveWaterZoneViewData(const FSceneView& InView) const;
 
-	void DrawDebugInfo(const FSceneView& InView, AWaterZone* WaterZone);
+	void DrawDebugInfo(const FSceneView& InView, IWaterZoneInterface* WaterZone);
 
 	void OnWorldDestroyed(UWorld* InWorld);
 };

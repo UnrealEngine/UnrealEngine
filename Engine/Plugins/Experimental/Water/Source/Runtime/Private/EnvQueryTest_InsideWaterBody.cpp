@@ -25,7 +25,7 @@ void UEnvQueryTest_InsideWaterBody::RunTest(FEnvQueryInstance& QueryInstance) co
 		const FVector ItemLocation = GetItemLocation(QueryInstance, It.GetIndex());
 
 		bool bInside = false;
-		FWaterBodyManager::ForEachWaterBodyComponent(GetWorld(), [this, ItemLocation, &bInside](UWaterBodyComponent* WaterBodyComponent)
+		FWaterBodyManager::ForEachWaterBody(GetWorld(), [this, ItemLocation, &bInside](IWaterBodyInterface* WaterBody)
 		{
 			EWaterBodyQueryFlags QueryFlags = EWaterBodyQueryFlags::ComputeImmersionDepth;
 			if (bIncludeWaves)
@@ -43,7 +43,7 @@ void UEnvQueryTest_InsideWaterBody::RunTest(FEnvQueryInstance& QueryInstance) co
 				QueryFlags |= EWaterBodyQueryFlags::IgnoreExclusionVolumes;
 			}
 
-			const TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> QueryResult = WaterBodyComponent->TryQueryWaterInfoClosestToWorldLocation(ItemLocation, QueryFlags);
+			const TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> QueryResult = WaterBody->TryQueryWaterInfoClosestToWorldLocation(ItemLocation, QueryFlags);
 			if (QueryResult.HasValue() && QueryResult.GetValue().IsInWater())
 			{
 				bInside = true;

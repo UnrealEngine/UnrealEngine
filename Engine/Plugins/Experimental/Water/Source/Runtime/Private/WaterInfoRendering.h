@@ -2,10 +2,10 @@
 
 #pragma once
 
+#include "WaterBodyInterface.h"
+#include "UObject/WeakInterfacePtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
-class AWaterZone;
-class UWaterBodyComponent;
 class FSceneInterface;
 class UTextureRenderTarget2DArray;
 class UPrimitiveComponent;
@@ -21,11 +21,11 @@ namespace UE::WaterInfo
 
 struct FRenderingContext
 {
-	AWaterZone* ZoneToRender = nullptr;
-	UTextureRenderTarget2DArray* TextureRenderTarget;
-	TArray<TWeakObjectPtr<UWaterBodyComponent>> WaterBodies;
+	IWaterZoneInterface* ZoneToRender = nullptr;
+	UTextureRenderTarget2DArray* TextureRenderTarget = nullptr;
+	TArray<TWeakInterfacePtr<IWaterBodyInterface>> WaterBodies;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> GroundPrimitiveComponents;
-	float CaptureZ;
+	float CaptureZ = 0.0f;
 };
 
 void UpdateWaterInfoRendering2(

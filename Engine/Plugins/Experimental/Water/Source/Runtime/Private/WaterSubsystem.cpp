@@ -13,7 +13,6 @@
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "SceneView.h"
 #include "UObject/ConstructorHelpers.h"
-#include "WaterBodyActor.h"
 #include "WaterBodyExclusionVolume.h"
 #include "WaterBodyIslandActor.h"
 #include "WaterModule.h"
@@ -159,8 +158,8 @@ extern TAutoConsoleVariable<int32> CVarWaterMeshEnableRendering;
 /** Debug-only struct for displaying some information about which post process material is being used : */
 struct FUnderwaterPostProcessDebugInfo
 {
-	TArray<TWeakObjectPtr<UWaterBodyComponent>> OverlappedWaterBodyComponents;
-	TWeakObjectPtr<UWaterBodyComponent> ActiveWaterBodyComponent;
+	TArray<TWeakInterfacePtr<IWaterBodyInterface>> OverlappedWaterBodies;
+	TWeakInterfacePtr<IWaterBodyInterface> ActiveWaterBody;
 	FWaterBodyQueryResult ActiveWaterBodyQueryResult;
 	bool bIsPostProcessingEnabled = false;
 	bool bIsUnderwaterPostProcessEnabled = false;
@@ -257,9 +256,9 @@ void UWaterSubsystem::Tick(float DeltaTime)
 	SetMPCTime(MPCTime, PrevWorldTimeSeconds);
 	PrevWorldTimeSeconds = MPCTime;
 
-	WaterBodyManager.ForEachWaterZone([](AWaterZone* WaterZoneActor)
+	WaterBodyManager.ForEachWaterZone([](IWaterZoneInterface* WaterZone)
 	{
-		WaterZoneActor->Update();
+		WaterZone->Update();
 		return true;
 	});
 
@@ -445,13 +444,14 @@ void UWaterSubsystem::OnWaterTerrainActorChanged(const AActor* TerrainActor)
 		 if (const UWaterTerrainComponent* WaterTerrainComponent = WaterTerrainComponentPtr.Get())
 		 {
 			 const FBox2D TerrainBounds = WaterTerrainComponent->GetTerrainBounds();
-			 for (AWaterZone* WaterZone : TActorRange<AWaterZone>(GetWorld()))
+			 WaterBodyManager.ForEachWaterZone([WaterTerrainComponent, &TerrainBounds, TerrainActor](IWaterZoneInterface* WaterZone)
 			 {
 				 if (WaterTerrainComponent->AffectsWaterZone(WaterZone))
 				 {
-					  WaterZone->MarkForRebuild(EWaterZoneRebuildFlags::UpdateWaterInfoTexture, TerrainBounds, TerrainActor);
+					 WaterZone->MarkForRebuild(EWaterZoneRebuildFlags::UpdateWaterInfoTexture, TerrainBounds, TerrainActor);
 				 }
-			 }
+				 return true;
+			 });
 		 }
 		 
 	}
@@ -580,14 +580,14 @@ void UWaterSubsystem::SetOceanFloodHeight(float InFloodHeight)
 			MarkAllWaterZonesForRebuild(EWaterZoneRebuildFlags::All, /* DebugRequestingObject = */ this);
 
 			// the ocean body is dynamic and needs to be readjusted when the flood height changes : 
-			if (OceanBodyComponent.IsValid())
+			if (IWaterBodyInterface* OceanBodyPtr = OceanBody.Get())
 			{
-				OceanBodyComponent->SetHeightOffset(InFloodHeight);
+				OceanBodyPtr->SetHeightOffset(InFloodHeight);
 			}
 
-			WaterBodyManager.ForEachWaterBodyComponent([this](UWaterBodyComponent* WaterBodyComponent)
+			WaterBodyManager.ForEachWaterBody([](IWaterBodyInterface* WaterBody)
 			{
-				WaterBodyComponent->UpdateMaterialInstances();
+				WaterBody->UpdateMaterialInstances();
 				return true;
 			});
 		}
@@ -596,9 +596,9 @@ void UWaterSubsystem::SetOceanFloodHeight(float InFloodHeight)
 
 float UWaterSubsystem::GetOceanBaseHeight() const
 {
-	if (OceanBodyComponent.IsValid())
+	if (const IWaterBodyInterface* OceanBodyPtr = OceanBody.Get())
 	{
-		return OceanBodyComponent->GetComponentLocation().Z;
+		return OceanBodyPtr->GetWaterBodyLocation().Z;
 	}
 
 	return TNumericLimits<float>::Lowest();
@@ -606,32 +606,28 @@ float UWaterSubsystem::GetOceanBaseHeight() const
 
 void UWaterSubsystem::MarkAllWaterZonesForRebuild(EWaterZoneRebuildFlags RebuildFlags, const UObject* DebugRequestingObject)
 {
-	if (UWorld* World = GetWorld())
+	WaterBodyManager.ForEachWaterZone([RebuildFlags, DebugRequestingObject](IWaterZoneInterface* WaterZone)
 	{
-		for (AWaterZone* WaterZone : TActorRange<AWaterZone>(World))
-		{
-			WaterZone->MarkForRebuild(RebuildFlags, DebugRequestingObject);
-		}
-	}
+		WaterZone->MarkForRebuild(RebuildFlags, DebugRequestingObject);
+		return true;
+	});
 }
 
 void UWaterSubsystem::MarkWaterZonesInRegionForRebuild(const FBox2D& InUpdateRegion, EWaterZoneRebuildFlags InRebuildFlags, const UObject* DebugRequestingObject)
 {
-	if (UWorld* World = GetWorld())
+	WaterBodyManager.ForEachWaterZone([&InUpdateRegion, InRebuildFlags, DebugRequestingObject](IWaterZoneInterface* WaterZone)
 	{
-		for (AWaterZone* WaterZone : TActorRange<AWaterZone>(World))
-		{
-			const FBox2D WaterZoneBounds = WaterZone->GetZoneBounds2D();
+		const FBox2D WaterZoneBounds = WaterZone->GetZoneBounds2D();
 
-			if (WaterZoneBounds.Intersect(InUpdateRegion))
-			{
-				WaterZone->MarkForRebuild(InRebuildFlags, InUpdateRegion, DebugRequestingObject);
-			}
+		if (WaterZoneBounds.Intersect(InUpdateRegion))
+		{
+			WaterZone->MarkForRebuild(InRebuildFlags, InUpdateRegion, DebugRequestingObject);
 		}
-	}
+		return true;
+	});
 }
 
-TSoftObjectPtr<AWaterZone> UWaterSubsystem::FindWaterZone(const UWorld* World, const FBox2D& Bounds, const TSoftObjectPtr<const ULevel> PreferredLevel)
+TSoftObjectPtr<UObject> UWaterSubsystem::FindWaterZone(const UWorld* World, const FBox2D& Bounds, const TSoftObjectPtr<const ULevel> PreferredLevel)
 {
 	if (!World)
 	{
@@ -639,7 +635,7 @@ TSoftObjectPtr<AWaterZone> UWaterSubsystem::FindWaterZone(const UWorld* World, c
 	}
 
 	// Score each overlapping water zone and then pick the best.
-	TMap<TSoftObjectPtr<AWaterZone>, int32> ViableZones;
+	TMap<TSoftObjectPtr<UObject>, int32> ViableZones;
 
 #if WITH_EDITOR
 	// Within the editor, we also want to check unloaded actors to ensure that the water body has serialized the best possible water zone, rather than just looking through what might be loaded now.
@@ -648,24 +644,47 @@ TSoftObjectPtr<AWaterZone> UWaterSubsystem::FindWaterZone(const UWorld* World, c
 		if (UWorldPartition* WorldPartition = World->GetWorldPartition(); WorldPartition && WorldPartition->IsInitialized())
 		{
 			const FBox Bounds3D(FVector(Bounds.Min.X, Bounds.Min.Y, -HALF_WORLD_MAX), FVector(Bounds.Max.X, Bounds.Max.Y, HALF_WORLD_MAX));
-			FWorldPartitionHelpers::ForEachIntersectingActorDescInstance<AWaterZone>(WorldPartition, Bounds3D, [&Bounds, &ViableZones](const FWorldPartitionActorDescInstance* ActorDescInstance)
+			FWorldPartitionHelpers::ForEachIntersectingActorDescInstance<AWaterZone>(WorldPartition, Bounds3D, [&ViableZones](const FWorldPartitionActorDescInstance* ActorDescInstance)
 			{
-				FWaterZoneActorDesc* WaterZoneActorDesc = (FWaterZoneActorDesc*)ActorDescInstance->GetActorDesc();
-				ViableZones.Emplace(ActorDescInstance->GetActorSoftPath(), WaterZoneActorDesc->GetOverlapPriority());
+				const FWaterZoneActorDesc* WaterZoneActorDesc = (const FWaterZoneActorDesc*)ActorDescInstance->GetActorDesc();
+				ViableZones.Emplace(TSoftObjectPtr<UObject>(ActorDescInstance->GetActorSoftPath()), WaterZoneActorDesc->GetOverlapPriority());
 				return true;
 			});
 		}
 	}
 #endif // WITH_EDITOR
 
-	for (AWaterZone* WaterZone : TActorRange<AWaterZone>(World, AWaterZone::StaticClass(), EActorIteratorFlags::SkipPendingKill))
+	auto AddLoadedZone = [&Bounds, &ViableZones](IWaterZoneInterface* WaterZone)
 	{
-		const FBox2D WaterZoneBounds = WaterZone->GetZoneBounds2D();
+		if (WaterZone == nullptr)
+		{
+			return;
+		}
 
+		UObject* ZoneObject = Cast<UObject>(WaterZone);
+		if (ZoneObject == nullptr)
+		{
+			return;
+		}
+
+		const FBox2D WaterZoneBounds = WaterZone->GetZoneBounds2D();
 		if (Bounds.Intersect(WaterZoneBounds))
 		{
-			ViableZones.Emplace(WaterZone, WaterZone->GetOverlapPriority());
+			ViableZones.Emplace(ZoneObject, WaterZone->GetOverlapPriority());
 		}
+	};
+
+	// Check all registered water zones
+	FWaterBodyManager::ForEachWaterZone(World, [&AddLoadedZone](IWaterZoneInterface* WaterZone)
+	{
+		AddLoadedZone(WaterZone);
+		return true;
+	});
+
+	// Also include any AWaterZone actors present in the world that have not yet registered with FWaterBodyManager
+	for (AWaterZone* WaterZone : TActorRange<AWaterZone>(World, AWaterZone::StaticClass(), EActorIteratorFlags::SkipPendingKill))
+	{
+		AddLoadedZone(WaterZone);
 	}
 
 	if (ViableZones.Num() == 0)
@@ -676,23 +695,22 @@ TSoftObjectPtr<AWaterZone> UWaterSubsystem::FindWaterZone(const UWorld* World, c
 	// Return best match in PreferredLevel if there is a match
 	if (!PreferredLevel.IsNull() && ViableZones.Num() > 1)
 	{
-		TSoftObjectPtr<AWaterZone> PreferredZone;
+		TSoftObjectPtr<UObject> PreferredZone;
 		int32 PreferredZoneMax = INT32_MIN;
 
 		FNameBuilder ParentPath;
 		PreferredLevel.ToSoftObjectPath().ToString(ParentPath);
 		FStringView ParentPathView(ParentPath);
 
-		for (const TPair<TSoftObjectPtr<AWaterZone>, int32>& It : ViableZones)
+		for (const TPair<TSoftObjectPtr<UObject>, int32>& It : ViableZones)
 		{
 			if (PreferredZone.IsNull() || (It.Value > PreferredZoneMax))
 			{
-				const TSoftObjectPtr<AWaterZone>& WaterZoneSoftPath = It.Key;
-				FNameBuilder ActorPath;
-				WaterZoneSoftPath.ToSoftObjectPath().ToString(ActorPath);
-				if (ActorPath.ToView().StartsWith(ParentPathView))
+				FNameBuilder ObjectPath;
+				It.Key.ToSoftObjectPath().ToString(ObjectPath);
+				if (ObjectPath.ToView().StartsWith(ParentPathView))
 				{
-					PreferredZone = WaterZoneSoftPath;
+					PreferredZone = It.Key;
 					PreferredZoneMax = It.Value;
 				}
 			}
@@ -704,10 +722,11 @@ TSoftObjectPtr<AWaterZone> UWaterSubsystem::FindWaterZone(const UWorld* World, c
 		}
 	}
 
-	return Algo::MaxElementBy(ViableZones, [](const TPair<TSoftObjectPtr<AWaterZone>, int32>& A) { return A.Value; })->Key;
+	const TPair<TSoftObjectPtr<UObject>, int32>* BestZone = Algo::MaxElementBy(ViableZones, [](const TPair<TSoftObjectPtr<UObject>, int32>& Pair) { return Pair.Value; });
+	return BestZone->Key;
 }
 
-TSoftObjectPtr<AWaterZone> UWaterSubsystem::FindWaterZone(const FBox2D& Bounds, const TSoftObjectPtr<const ULevel> PreferredLevel) const
+TSoftObjectPtr<UObject> UWaterSubsystem::FindWaterZone(const FBox2D& Bounds, const TSoftObjectPtr<const ULevel> PreferredLevel) const
 {
 	return FindWaterZone(GetWorld(), Bounds, PreferredLevel);
 }
@@ -734,7 +753,7 @@ void UWaterSubsystem::UnregisterWaterTerrainComponent(UWaterTerrainComponent* In
 		WaterTerrainActors.RemoveSingle(TerrainActor, InWaterTerrainComponent);
 	}
 
-	if (WaterTerrainActors.IsEmpty() && ensure(OnMarkRenderStateDirtyHandle.IsValid()))
+	if (WaterTerrainActors.IsEmpty() && OnMarkRenderStateDirtyHandle.IsValid())
 	{
 		UActorComponent::MarkRenderStateDirtyEvent.Remove(OnMarkRenderStateDirtyHandle);
 		OnMarkRenderStateDirtyHandle.Reset();
@@ -760,23 +779,23 @@ void UWaterSubsystem::NotifyWaterScalabilityChangedInternal(IConsoleVariable* CV
 
 void UWaterSubsystem::NotifyWaterVisibilityChangedInternal(IConsoleVariable* CVar)
 {
-	// Water body visibility depends on various CVars. All need to update the visibility in water body components : 
-	WaterBodyManager.ForEachWaterBodyComponent([](UWaterBodyComponent* WaterBodyComponent)
+	// Water body visibility depends on various CVars. All need to update the visibility in water bodies : 
+	WaterBodyManager.ForEachWaterBody([](IWaterBodyInterface* WaterBody)
 	{
-		WaterBodyComponent->UpdateVisibility();
+		WaterBody->UpdateVisibility();
 		return true;
 	});
 }
 
 struct FWaterBodyPostProcessQuery
 {
-	FWaterBodyPostProcessQuery(UWaterBodyComponent& InWaterBodyComponent, const FVector& InWorldLocation, const FWaterBodyQueryResult& InQueryResult)
-		: WaterBodyComponent(InWaterBodyComponent)
+	FWaterBodyPostProcessQuery(IWaterBodyInterface& InWaterBody, const FVector& InWorldLocation, const FWaterBodyQueryResult& InQueryResult)
+		: WaterBody(InWaterBody)
 		, WorldLocation(InWorldLocation)
 		, QueryResult(InQueryResult)
 	{}
 
-	UWaterBodyComponent& WaterBodyComponent;
+	IWaterBodyInterface& WaterBody;
 	FVector WorldLocation;
 	FWaterBodyQueryResult QueryResult;
 };
@@ -856,25 +875,25 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 			// Prepass to remove non-waterbody elements
 			Hits.SetNum(Algo::RemoveIf(Hits, [](const FHitResult& A)
 			{
-				return A.HitObjectHandle.FetchActor<AWaterBody>() == nullptr;
+				return UE::WaterBody::ResolveWaterBodyFromHit(A) == nullptr;
 			}));
 			
 			// Sort hits based on their water priority for rendering since we should prioritize evaluating waves in the order those waves will be considered for rendering. 
 			Hits.Sort([](const FHitResult& A, const FHitResult& B)
 			{
-				const AWaterBody* ABody = A.HitObjectHandle.FetchActor<AWaterBody>();
-				const AWaterBody* BBody = B.HitObjectHandle.FetchActor<AWaterBody>();
+				const IWaterBodyInterface* ABody = UE::WaterBody::ResolveWaterBodyFromHit(A);
+				const IWaterBodyInterface* BBody = UE::WaterBody::ResolveWaterBodyFromHit(B);
 
 				// If both water bodies either have waves or both don't have waves, use the overlap priority to determine which to use, since in this case we need to respect the surface waves
-				if (ABody->GetWaterBodyComponent()->HasWaves() == BBody->GetWaterBodyComponent()->HasWaves())
+				if (ABody->HasWaves() == BBody->HasWaves())
 				{
-					const int32 APriority = ABody->GetWaterBodyComponent()->GetOverlapMaterialPriority();
-					const int32 BPriority = BBody->GetWaterBodyComponent()->GetOverlapMaterialPriority();
+					const int32 APriority = ABody->GetOverlapMaterialPriority();
+					const int32 BPriority = BBody->GetOverlapMaterialPriority();
 					return APriority > BPriority;
 				}
 
 				// Otherwise, prefer the water body with waves to ensure the PP calculates the waves correctly.
-				return ABody->GetWaterBodyComponent()->HasWaves() && !BBody->GetWaterBodyComponent()->HasWaves();
+				return ABody->HasWaves() && !BBody->HasWaves();
 			});
 		};
 
@@ -943,13 +962,10 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 		TArray<FHitResult>& RefinedHits = bIsViewLocationUnderImpactPoint ? PreciseViewHits : Hits;
 		for (const FHitResult& Result : RefinedHits)
 		{
-			if (AWaterBody* WaterBodyActor = Result.HitObjectHandle.FetchActor<AWaterBody>())
+			if (IWaterBodyInterface* WaterBody = UE::WaterBody::ResolveWaterBodyFromHit(Result))
 			{
-				UWaterBodyComponent* WaterBodyComponent = WaterBodyActor->GetWaterBodyComponent();
-				check(WaterBodyComponent);
-				
 				// Don't consider water bodies with no post process material : 
-				if (WaterBodyComponent->ShouldRender() && (WaterBodyComponent->UnderwaterPostProcessMaterial != nullptr))
+				if (WaterBody->ShouldRenderWaterBody() && WaterBody->HasUnderwaterPostProcessMaterial())
 				{
 					// Base water body info needed : 
 					EWaterBodyQueryFlags QueryFlags = EWaterBodyQueryFlags::ComputeImmersionDepth
@@ -957,7 +973,7 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 						| EWaterBodyQueryFlags::IncludeWaves;
 					AdjustUnderwaterWaterInfoQueryFlags(QueryFlags);
 
-					TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> QueryResult = WaterBodyComponent->TryQueryWaterInfoClosestToWorldLocation(ViewLocation, QueryFlags);
+					TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> QueryResult = WaterBody->TryQueryWaterInfoClosestToWorldLocation(ViewLocation, QueryFlags);
 					if (QueryResult.HasValue() && !QueryResult.GetValue().IsInExclusionVolume())
 					{
 						// Calculate the surface max Z at the view XY location
@@ -968,13 +984,13 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 						if (WaterSurfaceZ > MaxWaterLevel)
 						{
 							MaxWaterLevel = WaterSurfaceZ;
-							WaterBodyQueriesToProcess.Add(FWaterBodyPostProcessQuery(*WaterBodyComponent, ViewLocation, QueryResult.GetValue()));
+							WaterBodyQueriesToProcess.Add(FWaterBodyPostProcessQuery(*WaterBody, ViewLocation, QueryResult.GetValue()));
 						}
 					}
 				}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-				UnderwaterPostProcessDebugInfo.OverlappedWaterBodyComponents.AddUnique(WaterBodyComponent);
+				UnderwaterPostProcessDebugInfo.OverlappedWaterBodies.AddUnique(TWeakInterfacePtr<IWaterBodyInterface>(WaterBody));
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			}
 		}
@@ -994,10 +1010,10 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 			if (bUnderwaterForPostProcess)
 			{
 				CachedDepthUnderwater = FMath::Max(LocalDepthUnderwater, CachedDepthUnderwater);
-				UnderwaterPostProcessVolume->PostProcessProperties = Query.WaterBodyComponent.GetPostProcessProperties();
+				UnderwaterPostProcessVolume->PostProcessProperties = Query.WaterBody.GetPostProcessProperties();
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-				UnderwaterPostProcessDebugInfo.ActiveWaterBodyComponent = &Query.WaterBodyComponent;
+				UnderwaterPostProcessDebugInfo.ActiveWaterBody = &Query.WaterBody;
 				UnderwaterPostProcessDebugInfo.ActiveWaterBodyQueryResult = Query.QueryResult;
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)					
 				break;
@@ -1009,16 +1025,16 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 	// rather than a sweep, which doesn't work with heightfields.
 	if (!bUnderwaterForPostProcess)
 	{
-		UWaterBodyComponent* BakedUnderwaterBody = nullptr;
+		IWaterBodyInterface* BakedUnderwaterBody = nullptr;
 		TOptional<FWaterBodyQueryResult> BakedQueryResult;
-		WaterBodyManager.ForEachWaterBodyComponent([this, ViewLocation, ViewToNearPlaneCornerDistance,
+		WaterBodyManager.ForEachWaterBody([this, ViewLocation, ViewToNearPlaneCornerDistance,
 			&bUnderwaterForPostProcess, &bAnyDefinitelyUnderwater, &bAnyPossiblyUnderwater, &BakedUnderwaterBody, &BakedQueryResult]
-			(UWaterBodyComponent* WaterBodyComponent) -> bool
+			(IWaterBodyInterface* WaterBody) -> bool
 		{
-			if (WaterBodyComponent == nullptr
-				|| !WaterBodyComponent->UseBakedSimulationForQueriesAndPhysics()
-				|| !WaterBodyComponent->ShouldRender()
-				|| WaterBodyComponent->UnderwaterPostProcessMaterial == nullptr)
+			if (WaterBody == nullptr
+				|| !WaterBody->UseBakedSimulationForQueriesAndPhysics()
+				|| !WaterBody->ShouldRenderWaterBody()
+				|| !WaterBody->HasUnderwaterPostProcessMaterial())
 			{
 				return true; // continue
 			}
@@ -1030,7 +1046,7 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 			AdjustUnderwaterWaterInfoQueryFlags(QueryFlags);
 
 			const TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> QueryResult =
-				WaterBodyComponent->TryQueryWaterInfoClosestToWorldLocation(ViewLocation, QueryFlags);
+				WaterBody->TryQueryWaterInfoClosestToWorldLocation(ViewLocation, QueryFlags);
 
 			// Require actual water at the view's XY (depth > 0). SampleShallowWaterSimulationAtPosition just
 			// maps world->grid, so a distant river's "closest" query could otherwise report a surface above
@@ -1052,8 +1068,8 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 
 				bUnderwaterForPostProcess = true;
 				CachedDepthUnderwater = FMath::Max(ImmersionDepth, CachedDepthUnderwater);
-				UnderwaterPostProcessVolume->PostProcessProperties = WaterBodyComponent->GetPostProcessProperties();
-				BakedUnderwaterBody = WaterBodyComponent;
+				UnderwaterPostProcessVolume->PostProcessProperties = WaterBody->GetPostProcessProperties();
+				BakedUnderwaterBody = WaterBody;
 				BakedQueryResult = QueryResult.GetValue();
 				
 				// return false; // found the active water body- for now we continue looping since we can potentially have overlapping baked water bodies
@@ -1065,7 +1081,7 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (BakedUnderwaterBody != nullptr && BakedQueryResult.IsSet())
 		{
-			UnderwaterPostProcessDebugInfo.ActiveWaterBodyComponent = BakedUnderwaterBody;
+			UnderwaterPostProcessDebugInfo.ActiveWaterBody = BakedUnderwaterBody;
 			UnderwaterPostProcessDebugInfo.ActiveWaterBodyQueryResult = BakedQueryResult.GetValue();
 		}
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -1126,16 +1142,20 @@ void UWaterSubsystem::ShowOnScreenDebugInfo(const FVector& InViewLocation, const
 
 	OutputStrings.Add(FText::Format(LOCTEXT("VisualizeActiveUnderwaterPostProcess_ViewLocationDetails", "Underwater post process debug : view location : {0}"), FText::FromString(InViewLocation.ToCompactString())));
 
-	if (InDebugInfo.ActiveWaterBodyComponent.IsValid())
+	if (IWaterBodyInterface* ActiveWaterBody = InDebugInfo.ActiveWaterBody.Get())
 	{
 		FString MaterialDescription(TEXT("No material"));
-		if (UMaterialInstanceDynamic* MID = InDebugInfo.ActiveWaterBodyComponent->GetUnderwaterPostProcessMaterialInstance())
+		const FPostProcessVolumeProperties PostProcessProperties = ActiveWaterBody->GetPostProcessProperties();
+		if (PostProcessProperties.Settings != nullptr && PostProcessProperties.Settings->WeightedBlendables.Array.Num() > 0)
 		{
-			check(MID->Parent != nullptr);
-			MaterialDescription = FString::Format(TEXT("{0} (parent: {1})"), { MID->Parent->GetName(), MID->GetMaterial()->GetName() });
+			if (const UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(PostProcessProperties.Settings->WeightedBlendables.Array[0].Object))
+			{
+				check(MID->Parent != nullptr);
+				MaterialDescription = FString::Format(TEXT("{0} (parent: {1})"), { MID->Parent->GetName(), MID->GetMaterial()->GetName() });
+			}
 		}
 		OutputStrings.Add(FText::Format(LOCTEXT("VisualizeActiveUnderwaterPostProcess_ActivePostprocess", "Active underwater post process water body {0} (material: {1})"),
-			FText::FromString(InDebugInfo.ActiveWaterBodyComponent->GetOwner()->GetActorNameOrLabel()),
+			FText::FromString(ActiveWaterBody->GetWaterBodyDebugName()),
 			FText::FromString(MaterialDescription)));
 	}
 	else
@@ -1147,14 +1167,14 @@ void UWaterSubsystem::ShowOnScreenDebugInfo(const FVector& InViewLocation, const
 	if (VisualizeActiveUnderwaterPostProcess > 1)
 	{
 		// Display details about the water query that resulted in this underwater post process to picked :
-		if (InDebugInfo.ActiveWaterBodyComponent.IsValid())
+		if (IWaterBodyInterface* ActiveWaterBody = InDebugInfo.ActiveWaterBody.Get())
 		{
 			FText WaveDetails(LOCTEXT("VisualizeActiveUnderwaterPostProcess_WavelessDetails", "No waves"));
-			if (InDebugInfo.ActiveWaterBodyComponent->HasWaves())
+			if (ActiveWaterBody->HasWaves())
 			{
 				WaveDetails = FText::Format(LOCTEXT("VisualizeActiveUnderwaterPostProcess_WaveDetails", "- Wave Height : {0} (Max : {1}, Max here: {2}, Attenuation Factor : {3})"),
 					InDebugInfo.ActiveWaterBodyQueryResult.GetWaveInfo().Height,
-					InDebugInfo.ActiveWaterBodyComponent->GetMaxWaveHeight(),
+					ActiveWaterBody->GetMaxWaveHeight(),
 					InDebugInfo.ActiveWaterBodyQueryResult.GetWaveInfo().MaxHeight,
 					InDebugInfo.ActiveWaterBodyQueryResult.GetWaveInfo().AttenuationFactor);
 			}
@@ -1166,16 +1186,16 @@ void UWaterSubsystem::ShowOnScreenDebugInfo(const FVector& InViewLocation, const
 		}
 
 		// Display each water body returned by the overlap query : 
-		if (InDebugInfo.OverlappedWaterBodyComponents.Num() > 0)
+		if (InDebugInfo.OverlappedWaterBodies.Num() > 0)
 		{
 			OutputStrings.Add(FText::Format(LOCTEXT("VisualizeActiveUnderwaterPostProcess_OverlappedWaterBodyDetailsHeader", "{0} overlapping water bodies :"),
-				InDebugInfo.OverlappedWaterBodyComponents.Num()));
-			for (TWeakObjectPtr<UWaterBodyComponent> WaterBody : InDebugInfo.OverlappedWaterBodyComponents)
+				InDebugInfo.OverlappedWaterBodies.Num()));
+			for (const TWeakInterfacePtr<IWaterBodyInterface>& WaterBodyPtr : InDebugInfo.OverlappedWaterBodies)
 			{
-				if (WaterBody.IsValid() && WaterBody->GetOwner())
+				if (const IWaterBodyInterface* WaterBody = WaterBodyPtr.Get())
 				{
 					OutputStrings.Add(FText::Format(LOCTEXT("VisualizeActiveUnderwaterPostProcess_OverlappedWaterBodyDetails", "- {0} (overlap material priority: {1})"),
-						FText::FromString(WaterBody->GetOwner()->GetActorNameOrLabel()),
+						FText::FromString(WaterBody->GetWaterBodyDebugName()),
 						FText::AsNumber(WaterBody->GetOverlapMaterialPriority())));
 				}
 			}

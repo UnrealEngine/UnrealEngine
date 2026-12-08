@@ -4,7 +4,7 @@
 #include "ShowFlags/DebugShowFlags.h"
 #include "BodySetupEnums.h"
 #include "SceneView.h"
-#include "WaterBodyActor.h"
+#include "WaterBodyInterface.h"
 #include "Chaos/CollisionConvexMesh.h"
 #include "PrimitiveSceneProxy.h"
 #include "Physics/PhysicsInterfaceTypes.h"
@@ -201,11 +201,11 @@ FPrimitiveSceneProxy* UOceanCollisionComponent::CreateSceneProxy()
 
 bool UOceanCollisionComponent::DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const
 {
-	const AWaterBody* OwningBody = GetTypedOuter<AWaterBody>();
-	if (CachedBodySetup && OwningBody && OwningBody->GetWaterBodyComponent())
+	const IWaterBodyInterface* OwningWaterBody = UE::WaterBody::ResolveWaterBodyFromPrimitive(const_cast<UOceanCollisionComponent*>(this));
+	if (CachedBodySetup && OwningWaterBody != nullptr)
 	{
 		FTransform GeomTransform(GetComponentTransform());
-		GeomTransform.AddToTranslation(OwningBody->GetWaterBodyComponent()->GetWaterNavCollisionOffset());
+		GeomTransform.AddToTranslation(FVector(0.0f, 0.0f, -OwningWaterBody->GetMaxWaveHeight()));
 		GeomExport.ExportRigidBodySetup(*CachedBodySetup, GeomTransform);
 		return false;
 	}
@@ -222,11 +222,11 @@ UOceanBoxCollisionComponent::UOceanBoxCollisionComponent(const FObjectInitialize
 
 bool UOceanBoxCollisionComponent::DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const
 {
-	const AWaterBody* OwningBody = GetTypedOuter<AWaterBody>();
-	if (ShapeBodySetup && OwningBody && OwningBody->GetWaterBodyComponent())
+	const IWaterBodyInterface* OwningWaterBody = UE::WaterBody::ResolveWaterBodyFromPrimitive(const_cast<UOceanBoxCollisionComponent*>(this));
+	if (ShapeBodySetup && OwningWaterBody != nullptr)
 	{
 		FTransform GeomTransform(GetComponentTransform());
-		GeomTransform.AddToTranslation(OwningBody->GetWaterBodyComponent()->GetWaterNavCollisionOffset());
+		GeomTransform.AddToTranslation(FVector(0.0f, 0.0f, -OwningWaterBody->GetMaxWaveHeight()));
 		GeomExport.ExportRigidBodySetup(*ShapeBodySetup, GeomTransform);
 		return false;
 	}

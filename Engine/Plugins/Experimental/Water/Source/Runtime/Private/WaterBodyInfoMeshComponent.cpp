@@ -6,8 +6,7 @@
 #include "StaticMeshSceneProxy.h"
 #include "UObject/UObjectIterator.h"
 #include "Rendering/CustomRenderPass.h"
-#include "WaterBodyActor.h"
-#include "WaterBodyComponent.h"
+#include "WaterBodyInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WaterBodyInfoMeshComponent)
 
@@ -74,19 +73,16 @@ FWaterBodyInfoMeshSceneProxy::FWaterBodyInfoMeshSceneProxy(UWaterBodyInfoMeshCom
 
 	check(Component != nullptr);
 
-	if (AWaterBody* WaterBodyActor = Component->GetOwner<AWaterBody>())
+	if (IWaterBodyInterface* WaterBody = UE::WaterBody::ResolveWaterBodyFromPrimitive(Component))
 	{
-		if (UWaterBodyComponent* WaterBodyComponent = WaterBodyActor->GetWaterBodyComponent())
+		EWaterZoneRebuildFlags Flags = EWaterZoneRebuildFlags::UpdateWaterInfoTexture;
+		// The GPU quad tree is built by rasterizing the water info meshes into a texture.
+		// Just like the water info texture, the quadtree must also be updated if the proxy is rebuilt.
+		if (CVarWaterMeshGPUQuadTree.GetValueOnGameThread() == 1)
 		{
-			EWaterZoneRebuildFlags Flags = EWaterZoneRebuildFlags::UpdateWaterInfoTexture;
-			// The GPU quad tree is built by rasterizing the water info meshes into a texture.
-			// Just like the water info texture, the quadtree must also be updated if the proxy is rebuilt.
-			if (CVarWaterMeshGPUQuadTree.GetValueOnGameThread() == 1)
-			{
-				Flags |= EWaterZoneRebuildFlags::UpdateWaterMesh;
-			}
-			WaterBodyComponent->MarkOwningWaterZoneForRebuild(Flags);
+			Flags |= EWaterZoneRebuildFlags::UpdateWaterMesh;
 		}
+		WaterBody->MarkOwningWaterZoneForRebuild(Flags);
 	}
 }
 

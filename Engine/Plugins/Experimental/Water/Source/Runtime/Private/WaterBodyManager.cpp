@@ -3,8 +3,10 @@
 #include "WaterBodyManager.h"
 #include "WaterBodyComponent.h"
 #include "WaterInputsSubsystem.h"
+#include "WaterModule.h"
 #include "WaterSubsystem.h"
 #include "WaterViewExtension.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 
 void FWaterBodyManager::Initialize(UWorld* World)
@@ -24,36 +26,64 @@ void FWaterBodyManager::Deinitialize()
 
 int32 FWaterBodyManager::AddWaterBodyComponent(UWaterBodyComponent* InWaterBodyComponent)
 {
-	RequestWaveDataRebuild();
-	int32 LowestFreeIndex = 0;
-	const int32 WaterIndex = WaterBodyComponents.EmplaceAtLowestFreeIndex(LowestFreeIndex, InWaterBodyComponent);
-
-	if (UWaterInputsSubsystem* InputsSubsystem = UWorld::GetSubsystem<UWaterInputsSubsystem>(InWaterBodyComponent->GetWorld()))
-	{
-		InputsSubsystem->DirtyRenderState();
-	}
-
-	OnWaterBodyAdded.Broadcast(InWaterBodyComponent);
-	return WaterIndex;
+	return AddWaterBody(InWaterBodyComponent);
 }
 
 void FWaterBodyManager::RemoveWaterBodyComponent(UWaterBodyComponent* InWaterBodyComponent)
 {
-	RequestWaveDataRebuild();
-	WaterBodyComponents.RemoveAt(InWaterBodyComponent->GetWaterBodyIndex());
+	RemoveWaterBody(InWaterBodyComponent);
+}
 
-	if (UWaterInputsSubsystem* InputsSubsystem = UWorld::GetSubsystem<UWaterInputsSubsystem>(InWaterBodyComponent->GetWorld()))
+int32 FWaterBodyManager::AddWaterBody(IWaterBodyInterface* InWaterBody)
+{
+	check(InWaterBody != nullptr);
+	check(Cast<UObject>(InWaterBody) != nullptr);
+
+	RequestWaveDataRebuild();
+	int32 LowestFreeIndex = 0;
+	const int32 WaterIndex = WaterBodies.EmplaceAtLowestFreeIndex(LowestFreeIndex, InWaterBody);
+
+	if (UWaterInputsSubsystem* InputsSubsystem = UWorld::GetSubsystem<UWaterInputsSubsystem>(CastChecked<UObject>(InWaterBody)->GetWorld()))
 	{
 		InputsSubsystem->DirtyRenderState();
 	}
 
-	OnWaterBodyRemoved.Broadcast(InWaterBodyComponent);
+	UE_LOGF(LogWater, Verbose, "WaterBodyManager: Added water body (%ls) at index %d.", *InWaterBody->GetWaterBodyDebugName(), WaterIndex);
+	OnWaterBodyAdded.Broadcast(InWaterBody);
+
+	return WaterIndex;
 }
 
-int32 FWaterBodyManager::AddWaterZone(AWaterZone* InWaterZone)
+void FWaterBodyManager::RemoveWaterBody(IWaterBodyInterface* InWaterBody)
 {
+	check(InWaterBody != nullptr);
+
+	RequestWaveDataRebuild();
+	const int32 WaterIndex = InWaterBody->GetWaterBodyIndex();
+	if (WaterBodies.IsValidIndex(WaterIndex))
+	{
+		WaterBodies.RemoveAt(WaterIndex);
+	}
+
+	if (UWaterInputsSubsystem* InputsSubsystem = UWorld::GetSubsystem<UWaterInputsSubsystem>(CastChecked<UObject>(InWaterBody)->GetWorld()))
+	{
+		InputsSubsystem->DirtyRenderState();
+	}
+
+	UE_LOGF(LogWater, Verbose, "WaterBodyManager: Removed water body (%ls) from index %d.", *InWaterBody->GetWaterBodyDebugName(), WaterIndex);
+	OnWaterBodyRemoved.Broadcast(InWaterBody);
+}
+
+int32 FWaterBodyManager::AddWaterZone(IWaterZoneInterface* InWaterZone)
+{
+	check(InWaterZone != nullptr);
+	UObject* ZoneObject = Cast<UObject>(InWaterZone);
+	check(ZoneObject != nullptr);
+
 	int32 LowestFreeIndex = 0;
 	int32 WaterZoneIndex = WaterZones.EmplaceAtLowestFreeIndex(LowestFreeIndex, InWaterZone);
+
+	UE_LOGF(LogWater, Verbose, "WaterBodyManager: Added water zone (%ls) at index %d.", *GetNameSafe(ZoneObject), WaterZoneIndex);
 
 	if (WaterViewExtension)
 	{
@@ -65,14 +95,22 @@ int32 FWaterBodyManager::AddWaterZone(AWaterZone* InWaterZone)
 	return WaterZoneIndex;
 }
 
-void FWaterBodyManager::RemoveWaterZone(AWaterZone* InWaterZone)
+void FWaterBodyManager::RemoveWaterZone(IWaterZoneInterface* InWaterZone)
 {
+	check(InWaterZone != nullptr);
+
 	if (WaterViewExtension)
 	{
 		WaterViewExtension->RemoveWaterZone(InWaterZone);
 	}
 
-	WaterZones.RemoveAt(InWaterZone->GetWaterZoneIndex());
+	const int32 ZoneIndex = InWaterZone->GetWaterZoneIndex();
+	if (WaterZones.IsValidIndex(ZoneIndex))
+	{
+		WaterZones.RemoveAt(ZoneIndex);
+	}
+
+	UE_LOGF(LogWater, Verbose, "WaterBodyManager: Removed water zone (%ls) from index %d.", *GetNameSafe(Cast<UObject>(InWaterZone)), ZoneIndex);
 
 	RequestGPUDataRebuild();
 }
@@ -91,25 +129,77 @@ void FWaterBodyManager::RequestWaveDataRebuild()
 
 	// Recompute the maximum of all MaxWaveHeight : 
 	GlobalMaxWaveHeight = 0.0f;
-	ForEachWaterBodyComponent([this](UWaterBodyComponent* WaterBodyComponent)
+	ForEachWaterBody([this](IWaterBodyInterface* WaterBody)
 	{
-		GlobalMaxWaveHeight = FMath::Max(GlobalMaxWaveHeight, WaterBodyComponent->GetMaxWaveHeight());
+		GlobalMaxWaveHeight = FMath::Max(GlobalMaxWaveHeight, WaterBody->GetMaxWaveHeight());
 		return true;
 	});
 }
 
-void FWaterBodyManager::ForEachWaterBodyComponent(TFunctionRef<bool(UWaterBodyComponent*)> Pred) const
+static bool IsWaterBodyInActiveLevelCollection(const IWaterBodyInterface* WaterBody)
 {
-	for (const TWeakObjectPtr<UWaterBodyComponent>& WaterBodyComponentPtr : WaterBodyComponents)
+	if (const ULevel* Level = CastChecked<UObject>(WaterBody)->GetTypedOuter<ULevel>())
 	{
-		if (UWaterBodyComponent* WaterBodyComponent = WaterBodyComponentPtr.Get())
+		// Match the level visibility rules used by TActorIterator.
+		const bool bIsWorldUninitialized = Level->OwningWorld && !Level->OwningWorld->IsInitialized();
+		const bool bIsLevelVisibleOrAssociating = bIsWorldUninitialized
+			|| (Level->bIsVisible && !Level->bIsBeingRemoved)
+			|| Level->bIsAssociatingLevel
+			|| Level->bIsDisassociatingLevel;
+
+		if (!bIsLevelVisibleOrAssociating)
 		{
-			if (!Pred(WaterBodyComponent))
+			return false;
+		}
+
+		const FLevelCollection* ActiveCollection = Level->OwningWorld ? Level->OwningWorld->GetActiveLevelCollection() : nullptr;
+		const FLevelCollection* BodyCollection = Level->GetCachedLevelCollection();
+		if (ActiveCollection && BodyCollection && BodyCollection != ActiveCollection && BodyCollection->GetType() != ELevelCollectionType::StaticLevels)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void FWaterBodyManager::ForEachWaterBody(TFunctionRef<bool(IWaterBodyInterface*)> Pred, bool bOnlyActiveLevelCollection) const
+{
+	for (const TWeakInterfacePtr<IWaterBodyInterface>& WaterBodyPtr : WaterBodies)
+	{
+		if (IWaterBodyInterface* WaterBody = WaterBodyPtr.Get())
+		{
+			if (bOnlyActiveLevelCollection && !IsWaterBodyInActiveLevelCollection(WaterBody))
+			{
+				continue;
+			}
+
+			if (!Pred(WaterBody))
 			{
 				return;
 			}
 		}
 	}
+}
+
+void FWaterBodyManager::ForEachWaterBody(const UWorld* World, TFunctionRef<bool(IWaterBodyInterface*)> Pred, bool bOnlyActiveLevelCollection)
+{
+	if (FWaterBodyManager* Manager = UWaterSubsystem::GetWaterBodyManager(World))
+	{
+		Manager->ForEachWaterBody(Pred, bOnlyActiveLevelCollection);
+	}
+}
+
+void FWaterBodyManager::ForEachWaterBodyComponent(TFunctionRef<bool(UWaterBodyComponent*)> Pred) const
+{
+	ForEachWaterBody([&Pred](IWaterBodyInterface* WaterBody)
+	{
+		if (UWaterBodyComponent* WaterBodyComponent = Cast<UWaterBodyComponent>(WaterBody))
+		{
+			return Pred(WaterBodyComponent);
+		}
+		return true;
+	});
 }
 
 void FWaterBodyManager::ForEachWaterBodyComponent(const UWorld* World, TFunctionRef<bool(UWaterBodyComponent*)> Pred)
@@ -120,11 +210,11 @@ void FWaterBodyManager::ForEachWaterBodyComponent(const UWorld* World, TFunction
 	}
 }
 
-void FWaterBodyManager::ForEachWaterZone(TFunctionRef<bool(AWaterZone*)> Pred) const
+void FWaterBodyManager::ForEachWaterZone(TFunctionRef<bool(IWaterZoneInterface*)> Pred) const
 {
-	for (const TWeakObjectPtr<AWaterZone>& WaterZonePtr : WaterZones)
+	for (const TWeakInterfacePtr<IWaterZoneInterface>& WaterZonePtr : WaterZones)
 	{
-		if (AWaterZone* WaterZone = WaterZonePtr.Get())
+		if (IWaterZoneInterface* WaterZone = WaterZonePtr.Get())
 		{
 			if (!Pred(WaterZone))
 			{
@@ -134,7 +224,7 @@ void FWaterBodyManager::ForEachWaterZone(TFunctionRef<bool(AWaterZone*)> Pred) c
 	}
 }
 
-void FWaterBodyManager::ForEachWaterZone(const UWorld* World, TFunctionRef<bool(AWaterZone*)> Pred)
+void FWaterBodyManager::ForEachWaterZone(const UWorld* World, TFunctionRef<bool(IWaterZoneInterface*)> Pred)
 {
 	if (FWaterBodyManager* Manager = UWaterSubsystem::GetWaterBodyManager(World))
 	{
@@ -144,7 +234,7 @@ void FWaterBodyManager::ForEachWaterZone(const UWorld* World, TFunctionRef<bool(
 
 void FWaterBodyManager::Shrink()
 {
-	WaterBodyComponents.Shrink();
+	WaterBodies.Shrink();
 	WaterZones.Shrink();
 }
 

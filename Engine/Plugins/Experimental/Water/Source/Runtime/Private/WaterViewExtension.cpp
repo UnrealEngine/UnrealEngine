@@ -4,8 +4,7 @@
 #include "ShowFlags/EditorShowFlags.h"
 #include "CoreGlobals.h"
 #include "WaterBodyComponent.h"
-#include "WaterZoneActor.h"
-#include "EngineUtils.h"
+#include "WaterBodyInterface.h"
 #include "SceneView.h"
 #include "WaterMeshComponent.h"
 #include "GerstnerWaterWaveSubsystem.h"
@@ -194,7 +193,7 @@ void FWaterViewExtension::UpdateGPUBuffers()
 		TArray<FWaterZoneData> WaterZoneData;
 
 		{
-			WaterBodyManager->ForEachWaterZone([&WaterZoneData, this](AWaterZone* WaterZone)
+			WaterBodyManager->ForEachWaterZone([&WaterZoneData, this](IWaterZoneInterface* WaterZone)
 			{
 				const FVector2f ZoneExtent = FVector2f(FVector2D(WaterZone->GetDynamicWaterInfoExtent()));
 				const FVector2f WaterHeightExtents = WaterZone->GetWaterHeightExtents();
@@ -211,9 +210,9 @@ void FWaterViewExtension::UpdateGPUBuffers()
 		// ||| Zone0View0 | Zone0View1 | ... | Zone0ViewN ||...|| ZoneNView0 | ZoneNView1 | ... | ZoneNViewN |||
 		TArray<FWaterZoneViewData> WaterZoneViewData;
 		{
-			WaterBodyManager->ForEachWaterZone([&WaterZoneViewData, this](AWaterZone* WaterZone)
+			WaterBodyManager->ForEachWaterZone([&WaterZoneViewData, this](IWaterZoneInterface* WaterZone)
 			{
-				FWaterZoneInfo* WaterZoneInfo = WaterZoneInfos.Find(WaterZone);
+				FWaterZoneInfo* WaterZoneInfo = WaterZoneInfos.Find(Cast<UObject>(WaterZone));
 
 				check(WaterZoneInfo != nullptr);
 
@@ -240,24 +239,25 @@ void FWaterViewExtension::UpdateGPUBuffers()
 
 			TMap<const UGerstnerWaterWaves*, int32> GerstnerWavesIndices;
 
-			WaterBodyManager->ForEachWaterBodyComponent([&WaterBodyData, &WaveData, &GerstnerWavesIndices](UWaterBodyComponent* WaterBodyComponent)
+			WaterBodyManager->ForEachWaterBody([&WaterBodyData, &WaveData, &GerstnerWavesIndices](IWaterBodyInterface* WaterBody)
 			{
-				const int32 WaterZoneIndex = WaterBodyComponent->GetWaterZone() ? WaterBodyComponent->GetWaterZone()->GetWaterZoneIndex() : -1;
+				const IWaterZoneInterface* WaterZone = WaterBody->GetWaterZoneInterface();
+				const int32 WaterZoneIndex = WaterZone ? WaterZone->GetWaterZoneIndex() : -1;
 
-				const FVector FixedVelocity = WaterBodyComponent->GetConstantVelocity();
+				const FVector FixedVelocity = WaterBody->GetConstantVelocity();
 
-				check(WaterBodyComponent->GetWaterBodyIndex() < WaterBodyData.Num());
-				FWaterBodyData& WaterBodyDataEntry = WaterBodyData[WaterBodyComponent->GetWaterBodyIndex()];
+				check(WaterBody->GetWaterBodyIndex() < WaterBodyData.Num());
+				FWaterBodyData& WaterBodyDataEntry = WaterBodyData[WaterBody->GetWaterBodyIndex()];
 				WaterBodyDataEntry.WaterZoneIndex = WaterZoneIndex;
-				WaterBodyDataEntry.TargetWaveMaskDepth = WaterBodyComponent->TargetWaveMaskDepth;
+				WaterBodyDataEntry.TargetWaveMaskDepth = WaterBody->GetTargetWaveMaskDepth();
 				WaterBodyDataEntry.FixedVelocityXY = FMath::AsFloat(static_cast<uint32>(FFloat16(FixedVelocity.X).Encoded) | static_cast<uint32>(FFloat16(FixedVelocity.Y).Encoded) << 16u);
 				WaterBodyDataEntry.FixedVelocityZ = static_cast<float>(FixedVelocity.Z);
-				WaterBodyDataEntry.FixedZHeight = WaterBodyComponent->GetConstantSurfaceZ();
-				WaterBodyDataEntry.FixedWaterDepth = WaterBodyComponent->GetConstantDepth();
+				WaterBodyDataEntry.FixedZHeight = WaterBody->GetConstantSurfaceZ();
+				WaterBodyDataEntry.FixedWaterDepth = WaterBody->GetConstantDepth();
 
-				if (WaterBodyComponent->HasWaves())
+				if (WaterBody->HasWaves())
 				{
-					const UWaterWavesBase* WaterWavesBase = WaterBodyComponent->GetWaterWaves();
+					const UWaterWavesBase* WaterWavesBase = WaterBody->GetWaterWavesBase();
 					check(WaterWavesBase != nullptr);
 					if (const UGerstnerWaterWaves* GerstnerWaves = Cast<const UGerstnerWaterWaves>(WaterWavesBase->GetWaterWaves()))
 					{
@@ -413,7 +413,7 @@ void FWaterViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily)
 
 }
 
-void FWaterViewExtension::UpdateViewInfo(AWaterZone* WaterZone, const FSceneView& InView)
+void FWaterViewExtension::UpdateViewInfo(IWaterZoneInterface* WaterZone, const FSceneView& InView)
 {
 	const int32 ViewPlayerIndex = GetViewIndex(InView);
 	check(ViewPlayerIndex != INDEX_NONE);
@@ -422,7 +422,7 @@ void FWaterViewExtension::UpdateViewInfo(AWaterZone* WaterZone, const FSceneView
 
 	const FVector ViewLocation = InView.ViewLocation;
 
-	FWaterZoneInfo* WaterZoneInfo = WaterZoneInfos.Find(WaterZone);
+	FWaterZoneInfo* WaterZoneInfo = WaterZoneInfos.Find(Cast<UObject>(WaterZone));
 	if (ensureMsgf(WaterZoneInfo != nullptr, TEXT("We are trying to render a water info texture for a water zone that is not registered!")))
 	{
 		FWaterZoneInfo::FWaterZoneViewInfo& WaterZoneViewInfo = WaterZoneInfo->ViewInfos[ViewPlayerIndex];
@@ -456,7 +456,7 @@ void FWaterViewExtension::UpdateViewInfo(AWaterZone* WaterZone, const FSceneView
 		else
 		{
 			WaterZoneViewInfo.UpdateBounds.Reset();
-			WaterZoneViewInfo.Center = WaterZone->GetActorLocation();
+			WaterZoneViewInfo.Center = WaterZone->GetWaterZoneLocation();
 			MarkGPUDataDirty();
 		}
 	}
@@ -547,14 +547,14 @@ void FWaterViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& 
 		{
 			if (CurrentNumViews != NumViews)
 			{
-				for (AWaterZone* WaterZone : TActorRange<AWaterZone>(WorldPtr.Get()))
+				FWaterBodyManager::ForEachWaterZone(WorldPtr.Get(), [this, NumViews](IWaterZoneInterface* WaterZone)
 				{
-					if (WaterZone->HasActorRegisteredAllComponents())
+					if (WaterZone->IsWaterZoneRegistered())
 					{
-						FWaterZoneInfo& WaterZoneInfo = WaterZoneInfos.FindChecked(WaterZone);
+						FWaterZoneInfo& WaterZoneInfo = WaterZoneInfos.FindChecked(Cast<UObject>(WaterZone));
 
 						// make sure that if !IsLocalOnlyTessellationEnabled we only create a single WaterInfoTexture slice.
-						WaterZone->WaterInfoTextureArrayNumSlices = WaterZone->IsLocalOnlyTessellationEnabled() ? NumViews : 1;
+						WaterZone->SetWaterInfoTextureArrayNumSlices(WaterZone->IsLocalOnlyTessellationEnabled() ? NumViews : 1);
 						// Mark for rebuild the WaterZone if the size changes
 						WaterZone->MarkForRebuild(EWaterZoneRebuildFlags::UpdateWaterInfoTexture);
 
@@ -568,8 +568,9 @@ void FWaterViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& 
 						}
 					}
 
-					UE_LOGF(LogWater, Verbose, "Number of views changed. Water Zone (%ls) ViewInfos was reset.", *GetNameSafe(WaterZone));
-				}
+					UE_LOGF(LogWater, Verbose, "Number of views changed. Water Zone (%ls) ViewInfos was reset.", *GetNameSafe(Cast<UObject>(WaterZone)));
+					return true;
+				});
 
 				CurrentNumViews = NumViews;
 				bWaterInfoTextureRebuildPending = true;
@@ -578,15 +579,15 @@ void FWaterViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& 
 			}
 
 			// Check if the view location is no longer within the current update bounds of a water zone and if so, queue an update for it.
-			for (AWaterZone* WaterZone : TActorRange<AWaterZone>(WorldPtr.Get()))
+			FWaterBodyManager::ForEachWaterZone(WorldPtr.Get(), [this, &InViewFamily, &InView, Scene, ViewLocation, ViewPlayerIndex](IWaterZoneInterface* WaterZone)
 			{
-				if (WaterZone->HasActorRegisteredAllComponents())
+				if (WaterZone->IsWaterZoneRegistered())
 				{
-					FWaterZoneInfo& WaterZoneInfo = WaterZoneInfos.FindChecked(WaterZone);
+					FWaterZoneInfo& WaterZoneInfo = WaterZoneInfos.FindChecked(Cast<UObject>(WaterZone));
 
-					if (WaterZone->WaterInfoTextureArray.Get() == nullptr)
+					if (WaterZone->GetWaterInfoTextureArray() == nullptr)
 					{
-						continue;
+						return true;
 					}
 
 					if (CVarDrawPerViewDebugInfo.GetValueOnGameThread())
@@ -604,7 +605,7 @@ void FWaterViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& 
 					{
 						UpdateViewInfo(WaterZone, InView);
 
-						UE_LOGF(LogWater, Verbose, "Water Zone (%ls) ViewInfo for view %d updated.", *GetNameSafe(WaterZone), ViewPlayerIndex);
+						UE_LOGF(LogWater, Verbose, "Water Zone (%ls) ViewInfo for view %d updated.", *GetNameSafe(Cast<UObject>(WaterZone)), ViewPlayerIndex);
 
 						// make sure that if !IsLocalOnlyTessellationEnabled, we only update the WaterInfoTexture for a single view
 						if (WaterZone->IsLocalOnlyTessellationEnabled() || ViewPlayerIndex == 0)
@@ -630,7 +631,8 @@ void FWaterViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& 
 
 					WaterZoneViewInfo.bIsDirty = false;
 				}
-			}
+				return true;
+			});
 		}
 
 		if (bRequestForcedBoundsUpdate)
@@ -695,18 +697,18 @@ void FWaterViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 				continue;
 			}
 
-			for (AWaterZone* WaterZone : TActorRange<AWaterZone>(WorldPtr.Get()))
+			FWaterBodyManager::ForEachWaterZone(WorldPtr.Get(), [this, View](IWaterZoneInterface* WaterZone)
 			{
 				int32 ViewPlayerIndex = GetViewIndex(*View);
 				check(ViewPlayerIndex != INDEX_NONE);
 
-				if (WaterZone->HasActorRegisteredAllComponents())
+				if (WaterZone->IsWaterZoneRegistered())
 				{
-					FWaterZoneInfo& WaterZoneInfo = WaterZoneInfos.FindChecked(WaterZone);
+					FWaterZoneInfo& WaterZoneInfo = WaterZoneInfos.FindChecked(Cast<UObject>(WaterZone));
 
-					if (WaterZone->WaterInfoTextureArray.Get() == nullptr)
+					if (WaterZone->GetWaterInfoTextureArray() == nullptr)
 					{
-						continue;
+						return true;
 					}
 
 					FWaterZoneInfo::FWaterZoneViewInfo& WaterZoneViewInfo = WaterZoneInfo.ViewInfos[ViewPlayerIndex];
@@ -737,7 +739,7 @@ void FWaterViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 									}
 								});
 
-							UE_LOGF(LogWater, Verbose, "Water Zone (%ls) queued a quadtree update for view %d updated.", *GetNameSafe(WaterZone), ViewPlayerIndex);
+							UE_LOGF(LogWater, Verbose, "Water Zone (%ls) queued a quadtree update for view %d updated.", *GetNameSafe(Cast<UObject>(WaterZone)), ViewPlayerIndex);
 							
 							WaterZoneViewInfo.bShouldUpdateQuadtree = false;
 						}
@@ -745,20 +747,21 @@ void FWaterViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 
 					WaterZoneViewInfo.OldSceneProxy = SceneProxy;
 				}
-			}
+				return true;
+			});
 		}
 		else
 		{
 			// if !bShouldHaveWaterZoneViewData, we want to store the closest quadtree ID for this view (since it is not
 			// going to have its own quadtree associated with it), so we can assign the WaterInfoTexture index of the view assigned to that quadtree
-			for (AWaterZone* WaterZone : TActorRange<AWaterZone>(WorldPtr.Get()))
+			FWaterBodyManager::ForEachWaterZone(WorldPtr.Get(), [WaterViewExtension, View](IWaterZoneInterface* WaterZone)
 			{
-				if (WaterZone->WaterInfoTextureArray.Get() == nullptr)
+				if (WaterZone->GetWaterInfoTextureArray() == nullptr)
 				{
-					continue;
+					return true;
 				}
 
-				if (WaterZone->HasActorRegisteredAllComponents())
+				if (WaterZone->IsWaterZoneRegistered())
 				{
 					if (WaterZone->IsLocalOnlyTessellationEnabled())
 					{
@@ -780,11 +783,12 @@ void FWaterViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 									}
 								});
 
-							UE_LOGF(LogWater, Verbose, "Water Zone (%ls) queued a search for the closest quadtree for a View (0x%p) which has no WaterInfo.", *GetNameSafe(WaterZone), View);
+							UE_LOGF(LogWater, Verbose, "Water Zone (%ls) queued a search for the closest quadtree for a View (0x%p) which has no WaterInfo.", *GetNameSafe(Cast<UObject>(WaterZone)), View);
 						}
 					}
 				}
-			}
+				return true;
+			});
 		}
 
 	}
@@ -810,11 +814,11 @@ bool FWaterViewExtension::ShouldHaveWaterZoneViewData(const FSceneView& InView) 
 		&& !InView.Family->EngineShowFlags.As<FEditorShowFlags>().HitProxies;
 }
 
-void FWaterViewExtension::DrawDebugInfo(const FSceneView& InView, AWaterZone* WaterZone)
+void FWaterViewExtension::DrawDebugInfo(const FSceneView& InView, IWaterZoneInterface* WaterZone)
 {
 	if (GEngine)
 	{
-		FWaterZoneInfo& WaterZoneInfo = WaterZoneInfos.FindChecked(WaterZone);
+		FWaterZoneInfo& WaterZoneInfo = WaterZoneInfos.FindChecked(Cast<UObject>(WaterZone));
 
 		const FVector ViewLocation = InView.ViewLocation;
 		int32 ViewPlayerIndex = GetViewIndex(InView);
@@ -891,8 +895,8 @@ void FWaterViewExtension::MarkWaterInfoTextureForRebuild(const UE::WaterInfo::FR
 	bWaterInfoTextureRebuildPending = false;
 
 	// this should mark dirty the RenderContext.ZoneToRender waterzone info
-
-	FWaterZoneInfo* WaterZoneInfo = WaterZoneInfos.Find(RenderContext.ZoneToRender);
+	UObject* ZoneObject = Cast<UObject>(RenderContext.ZoneToRender);
+	FWaterZoneInfo* WaterZoneInfo = ZoneObject ? WaterZoneInfos.Find(ZoneObject) : nullptr;
 
 	if (WaterZoneInfo != nullptr)
 	{
@@ -910,31 +914,38 @@ void FWaterViewExtension::MarkGPUDataDirty()
 	bRebuildGPUData = true;
 }
 
-void FWaterViewExtension::AddWaterZone(AWaterZone* InWaterZone)
+void FWaterViewExtension::AddWaterZone(IWaterZoneInterface* InWaterZone)
 {
-	check(!WaterZoneInfos.Contains(InWaterZone));
-	FWaterZoneInfo& WaterZoneInfo = WaterZoneInfos.Emplace(InWaterZone);
+	check(InWaterZone != nullptr);
+	UObject* ZoneObject = Cast<UObject>(InWaterZone);
+	check(ZoneObject != nullptr);
+	check(!WaterZoneInfos.Contains(ZoneObject));
+	FWaterZoneInfo& WaterZoneInfo = WaterZoneInfos.Emplace(ZoneObject);
 
 	// init per view info
 
 	CurrentNumViews = 0;
 	WaterZoneInfo.ViewInfos.Emplace(FWaterZoneInfo::FWaterZoneViewInfo());
 
-	UE_LOGF(LogWater, Verbose, "Water Zone (%ls): AddWaterZone was called.", *GetNameSafe(InWaterZone));
+	UE_LOGF(LogWater, Verbose, "Water Zone (%ls): AddWaterZone was called.", *GetNameSafe(ZoneObject));
 }
 
-void FWaterViewExtension::RemoveWaterZone(AWaterZone* InWaterZone)
+void FWaterViewExtension::RemoveWaterZone(IWaterZoneInterface* InWaterZone)
 {
-	WaterZoneInfos.FindAndRemoveChecked(InWaterZone);
+	check(InWaterZone != nullptr);
+	UObject* ZoneObject = Cast<UObject>(InWaterZone);
+	check(ZoneObject != nullptr);
+	WaterZoneInfos.FindAndRemoveChecked(ZoneObject);
 
-	UE_LOGF(LogWater, Verbose, "Water Zone (%ls): RemoveWaterZone was called.", *GetNameSafe(InWaterZone));
+	UE_LOGF(LogWater, Verbose, "Water Zone (%ls): RemoveWaterZone was called.", *GetNameSafe(ZoneObject));
 }
 
-bool FWaterViewExtension::GetZoneLocation(const AWaterZone* InWaterZone, int32 PlayerIndex, FVector& OutLocation) const
+bool FWaterViewExtension::GetZoneLocation(const IWaterZoneInterface* InWaterZone, int32 PlayerIndex, FVector& OutLocation) const
 {
-	if (ensure(InWaterZone->HasActorRegisteredAllComponents()))
+	const UObject* ZoneObject = Cast<UObject>(InWaterZone);
+	if (InWaterZone && ensure(InWaterZone->IsWaterZoneRegistered()))
 	{
-		const FWaterZoneInfo* WaterZoneInfo = WaterZoneInfos.Find(InWaterZone);
+		const FWaterZoneInfo* WaterZoneInfo = WaterZoneInfos.Find(const_cast<UObject*>(ZoneObject));
 		if (ensure(WaterZoneInfo))
 		{
 			int32 ViewPlayerIndex = GetViewIndex(PlayerIndex);
@@ -947,7 +958,7 @@ bool FWaterViewExtension::GetZoneLocation(const AWaterZone* InWaterZone, int32 P
 		}
 	}
 
-	UE_LOGF(LogWater, Verbose, "Water Zone (%ls) called FWaterViewExtension::GetZoneLocation() but didn't get a valid location because of missing/uninitialized WaterZoneInfo->ViewInfos.", *GetNameSafe(InWaterZone));
+	UE_LOGF(LogWater, Verbose, "Water Zone (%ls) called FWaterViewExtension::GetZoneLocation() but didn't get a valid location because of missing/uninitialized WaterZoneInfo->ViewInfos.", *GetNameSafe(ZoneObject));
 
 	return false;
 }

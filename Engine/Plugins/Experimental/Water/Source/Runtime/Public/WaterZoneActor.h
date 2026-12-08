@@ -3,6 +3,8 @@
 #pragma once
 
 #include "GameFramework/Actor.h"
+#include "WaterBodyInterface.h"
+#include "WaterZoneInterface.h"
 #include "WaterZoneActor.generated.h"
 
 #define UE_API WATER_API
@@ -19,34 +21,31 @@ class UWaterBodyComponent;
 class UWaterMeshComponent;
 namespace EEndPlayReason { enum Type : int; }
 
-enum class EWaterZoneRebuildFlags
-{
-	None = 0,
-	UpdateWaterInfoTexture = (1 << 0),
-	UpdateWaterMesh = (1 << 1),
-	All = (~0),
-};
-ENUM_CLASS_FLAGS(EWaterZoneRebuildFlags);
-
-
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnWaterInfoTextureArrayCreated, const UTextureRenderTarget2DArray*, WaterInfoTextureArray);
 
 UCLASS(MinimalAPI, Blueprintable, HideCategories=(Physics, Replication, Input, Collision))
-class AWaterZone : public AActor
+class AWaterZone : public AActor, public IWaterZoneInterface
 {
 	GENERATED_UCLASS_BODY()
 public:
-	UWaterMeshComponent* GetWaterMeshComponent() { return WaterMesh; }
+	virtual bool IsWaterZoneRegistered() const override { return HasActorRegisteredAllComponents(); }
+
+	virtual UWaterMeshComponent* GetWaterMeshComponent() override { return WaterMesh; }
 	const UWaterMeshComponent* GetWaterMeshComponent() const { return WaterMesh; }
 
 	/** Mark aspects of the water zone for rebuild based on the Flags parameter within a given region. Optionally the caller can pass in a UObject to identify who requested the update. */
-	UE_API void MarkForRebuild(EWaterZoneRebuildFlags Flags, const FBox2D& RebuildRegion, const UObject* DebugRequestingObject = nullptr);
-	/** Mark aspects of the water zone for rebuild based on the Flags parameter. Optionally the caller can pass in a UObject to identify who requested the update. */
-	UE_API void MarkForRebuild(EWaterZoneRebuildFlags Flags, const UObject* DebugRequestingObject = nullptr);
+	UE_API virtual void MarkForRebuild(EWaterZoneRebuildFlags Flags, const FBox2D& RebuildRegion, const UObject* DebugRequestingObject = nullptr) override;
+	using IWaterZoneInterface::MarkForRebuild;
 
-	UE_API void Update();
+	UE_API virtual void Update() override;
 		
 	/** Execute a predicate function on each valid water body within the water zone. Predicate should return false for early exit. */
+	UE_API virtual void ForEachWaterBody(TFunctionRef<bool(IWaterBodyInterface*)> Predicate) const override;
+
+	UE_API virtual void AddWaterBody(IWaterBodyInterface* WaterBody) override;
+	UE_API virtual void RemoveWaterBody(IWaterBodyInterface* WaterBody) override;
+
+	/** Execute a predicate function on each valid water body component within the water zone. Predicate should return false for early exit. */
 	UE_API void ForEachWaterBodyComponent(TFunctionRef<bool(UWaterBodyComponent*)> Predicate) const;
 
 	UE_API void AddWaterBodyComponent(UWaterBodyComponent* WaterBodyComponent);
@@ -55,8 +54,8 @@ public:
 	UE_API FVector2D GetZoneExtent() const;
 	UE_API void SetZoneExtent(FVector2D NewExtents);
 
-	UE_API FBox2D GetZoneBounds2D() const;
-	UE_API FBox GetZoneBounds() const;
+	UE_API virtual FBox2D GetZoneBounds2D() const override;
+	UE_API virtual FBox GetZoneBounds() const override;
 
 	/** Retrieves all the per-view bounds for this water zone */
 	UE_API void GetAllDynamicWaterInfoBounds(TArray<FBox>& OutBounds) const;
@@ -66,16 +65,16 @@ public:
 	UE_API void SetRenderTargetResolution(FIntPoint NewResolution);
 	FIntPoint GetRenderTargetResolution() const;
 
-	uint32 GetVelocityBlurRadius() const { return VelocityBlurRadius; }
+	virtual uint32 GetVelocityBlurRadius() const override { return VelocityBlurRadius; }
 
 	/** Retrieves the dynamic water info center for a specific player index in OutCenter. Returns true if a valid zone location has been found. */
 	UE_API bool GetDynamicWaterInfoCenter(int32 PlayerIndex, FVector& OutCenter) const;
 	/** Retrieves the dynamic water info bounds for a specific player index in OutBounds. Returns true if a valid zone location has been found.*/
 	UE_API bool GetDynamicWaterInfoBounds(int32 PlayerIndex, FBox& OutBounds) const;
 
-	UE_API FVector GetDynamicWaterInfoExtent() const;
+	UE_API virtual FVector GetDynamicWaterInfoExtent() const override;
 
-	bool IsLocalOnlyTessellationEnabled() const { return bEnableLocalOnlyTessellation; }
+	virtual bool IsLocalOnlyTessellationEnabled() const override { return bEnableLocalOnlyTessellation; }
 
 	UE_API virtual void BeginPlay() override;
 	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -88,13 +87,16 @@ public:
 	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 
-	FVector2f GetWaterHeightExtents() const { return WaterHeightExtents; }
-	float GetGroundZMin() const { return GroundZMin; }
+	virtual FVector2f GetWaterHeightExtents() const override { return WaterHeightExtents; }
+	virtual float GetGroundZMin() const override { return GroundZMin; }
 
-	int32 GetOverlapPriority() const { return OverlapPriority; }
+	virtual int32 GetOverlapPriority() const override { return OverlapPriority; }
 
 	UFUNCTION(BlueprintCallable, Category=Water)
-	int32 GetWaterZoneIndex() const { return WaterZoneIndex; }
+	virtual int32 GetWaterZoneIndex() const override { return WaterZoneIndex; }
+
+	virtual UTextureRenderTarget2DArray* GetWaterInfoTextureArray() const override { return WaterInfoTextureArray; }
+	virtual void SetWaterInfoTextureArrayNumSlices(int32 NumSlices) override { WaterInfoTextureArrayNumSlices = NumSlices; }
 
 	UPROPERTY(Transient, DuplicateTransient, VisibleAnywhere, BlueprintReadOnly, Category = Water)
 	TObjectPtr<UTextureRenderTarget2DArray> WaterInfoTextureArray;
@@ -169,7 +171,7 @@ private:
 private:
 
 	UPROPERTY(Transient, Category = Water, VisibleAnywhere)
-	TArray<TWeakObjectPtr<UWaterBodyComponent>> OwnedWaterBodies;
+	TArray<TWeakObjectPtr<UObject>> OwnedWaterBodies;
 
 	/** Use Getter to access value since CVar r.Water.WaterInfo.RenderTargetResolutionMax may clamp the resolution */ 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Water, meta = (AllowPrivateAccess = "true"))

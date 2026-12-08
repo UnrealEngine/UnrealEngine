@@ -6,7 +6,8 @@
 #include "Components/SplineComponent.h"
 #include "WaterBodyTypes.generated.h"
 
-class UWaterSplineComponent;
+class IWaterBodyInterface;
+class IWaterSpline;
 class UWaterSplineMetadata;
 class UWaterBodyComponent;
 struct FWaterSplineDataPhysics;
@@ -102,7 +103,7 @@ struct FWaterBodyQueryResult
 	bool IsInExclusionVolume() const { return bIsInExclusionVolume; }
 
 	void SetQueryFlags(EWaterBodyQueryFlags InFlags) { QueryFlags = InFlags; }
-	float LazilyComputeSplineKey(const UWaterBodyComponent& InWaterBodyComponent, const FVector& InWorldLocation);
+	float LazilyComputeSplineKey(const IWaterBodyInterface& InWaterBody, const FVector& InWorldLocation);
 	float LazilyComputeSplineKey(const FWaterSplineDataPhysics& InWaterSpline, const FVector& InWorldLocation);
 	void SetWaterPlaneLocation(const FVector& InValue) { check(QueryFlags & EWaterBodyQueryFlags::ComputeLocation); WaterPlaneLocation = InValue; }
 	void SetWaterSurfaceLocation(const FVector& InValue) { check(QueryFlags & EWaterBodyQueryFlags::ComputeLocation); WaterSurfaceLocation = InValue; }
@@ -164,8 +165,8 @@ struct FWaterSplineDataPhysics
 	FVector DefaultUpVector;
 
 	FWaterSplineDataPhysics() {};
-	FWaterSplineDataPhysics(UWaterSplineComponent* WaterSplineComponent);
-	FWaterSplineDataPhysics& operator=(const UWaterSplineComponent* WaterSplineComponent);
+	FWaterSplineDataPhysics(const IWaterSpline* WaterSpline);
+	FWaterSplineDataPhysics& operator=(const IWaterSpline* WaterSpline);
 	WATER_API float FindInputKeyClosestToWorldLocation(const FVector& WorldLocation) const;
 	WATER_API FVector GetLocationAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace = ESplineCoordinateSpace::World) const;
 	FVector GetUpVectorAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace = ESplineCoordinateSpace::World) const;

@@ -10,6 +10,7 @@
 #include "WaterBodyStaticMeshSettings.h"
 #include "WaterSplineMetadata.h"
 #include "BakedShallowWaterSimulationComponent.h"
+#include "WaterBodyInterface.h"
 #include "WaterZoneActor.h"
 #include "WaterBodyTypes.h"
 #include "Templates/ValueOrError.h"
@@ -112,7 +113,7 @@ struct FOnWaterBodyChangedParams
 // ----------------------------------------------------------------------------------
 
 UCLASS(MinimalAPI, Abstract, HideCategories = (Tags, Activation, Cooking, Physics, Replication, Input, AssetUserData, Mesh))
-class UWaterBodyComponent : public UPrimitiveComponent
+class UWaterBodyComponent : public UPrimitiveComponent, public IWaterBodyInterface
 {
 	GENERATED_UCLASS_BODY()
 
@@ -120,9 +121,27 @@ class UWaterBodyComponent : public UPrimitiveComponent
 	friend class FWaterBodySceneProxy;
 	friend class FWaterBodyMeshBuilder;
 public:
-	WATER_API virtual bool AffectsLandscape() const;
-	WATER_API virtual bool AffectsWaterMesh() const;
-	WATER_API virtual bool AffectsWaterInfo() const;
+	//~ Begin IWaterBodyInterface interface
+	virtual FTransform GetWaterBodyTransform() const override { return GetComponentTransform(); }
+	virtual FBoxSphereBounds GetWaterBodyBounds() const override { return Bounds; }
+	WATER_API virtual const IWaterSpline* GetWaterSplineInterface() const override;
+	virtual bool ShouldRenderWaterBody() const override { return ShouldRender(); }
+	virtual float GetTargetWaveMaskDepth() const override { return TargetWaveMaskDepth; }
+	virtual const UWaterWavesBase* GetWaterWavesBase() const override { return GetWaterWaves(); }
+	virtual bool HasUnderwaterPostProcessMaterial() const override { return UnderwaterPostProcessMaterial != nullptr; }
+	WATER_API virtual FPrimitiveComponentId GetWaterInfoMeshSceneId() const override;
+	WATER_API virtual FPrimitiveComponentId GetDilatedWaterInfoMeshSceneId() const override;
+	WATER_API virtual FStaticMeshRenderData* GetWaterInfoMeshRenderData(bool& bOutIsCompiling) const override;
+	WATER_API virtual bool CheckWaterInfoMeshPSOPrecachingAndBoostPriority() const override;
+#if WITH_EDITOR
+	virtual bool ShouldRenderWaterBodySelected() const override { return ShouldRenderSelected(); }
+	virtual float GetShapeDilation() const override { return ShapeDilation; }
+#endif
+	//~ End IWaterBodyInterface interface
+
+	WATER_API virtual bool AffectsLandscape() const override;
+	WATER_API virtual bool AffectsWaterMesh() const override;
+	WATER_API virtual bool AffectsWaterInfo() const override;
 	virtual bool CanEverAffectWaterMesh() const { return true; }
 	virtual bool CanEverAffectWaterInfo() const { return true; }
 
@@ -131,12 +150,12 @@ public:
 #if WITH_EDITOR
 	WATER_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	const FWaterCurveSettings& GetWaterCurveSettings() const { return CurveSettings; }
-	const FWaterBodyHeightmapSettings& GetWaterHeightmapSettings() const { return WaterHeightmapSettings; }
-	const TMap<FName, FWaterBodyWeightmapSettings>& GetLayerWeightmapSettings() const { return LayerWeightmapSettings; }
-	WATER_API virtual ETextureRenderTargetFormat GetBrushRenderTargetFormat() const;
-	WATER_API virtual void GetBrushRenderDependencies(TSet<UObject*>& OutDependencies) const;
-	virtual TArray<UPrimitiveComponent*> GetBrushRenderableComponents() const { return TArray<UPrimitiveComponent*>(); }
+	virtual const FWaterCurveSettings& GetWaterCurveSettings() const override { return CurveSettings; }
+	virtual const FWaterBodyHeightmapSettings& GetWaterHeightmapSettings() const override { return WaterHeightmapSettings; }
+	virtual const TMap<FName, FWaterBodyWeightmapSettings>& GetLayerWeightmapSettings() const override { return LayerWeightmapSettings; }
+	WATER_API virtual ETextureRenderTargetFormat GetBrushRenderTargetFormat() const override;
+	WATER_API virtual void GetBrushRenderDependencies(TSet<UObject*>& OutDependencies) const override;
+	virtual TArray<UPrimitiveComponent*> GetBrushRenderableComponents() const override { return TArray<UPrimitiveComponent*>(); }
 	
 	WATER_API virtual void UpdateWaterSpriteComponent();
 
@@ -154,14 +173,14 @@ public:
 	WATER_API virtual bool IsWaveSupported() const;
 
 	/** Returns true if there are valid water waves */
-	WATER_API bool HasWaves() const;
+	WATER_API virtual bool HasWaves() const override;
 
 	/** Returns whether the body is baked (false) at save-time or needs to be dynamically regenerated at runtime (true) and is therefore transient. */
 	virtual bool IsBodyDynamic() const { return false; }
 	
 	/** Returns body's collision components */
 	UFUNCTION(BlueprintCallable, Category = Collision)
-	virtual TArray<UPrimitiveComponent*> GetCollisionComponents(bool bInOnlyEnabledComponents = true) const { return TArray<UPrimitiveComponent*>(); }
+	virtual TArray<UPrimitiveComponent*> GetCollisionComponents(bool bInOnlyEnabledComponents = true) const override { return TArray<UPrimitiveComponent*>(); }
 
 	/** Retrieves the list of primitive components that this water body uses when not being rendered by the water mesh (e.g. the static mesh component used when WaterMeshOverride is specified) */
 	UFUNCTION(BlueprintCallable, Category = Rendering)
@@ -171,7 +190,7 @@ public:
 	WATER_API virtual FBox GetCollisionComponentBounds() const;
 
 	/** Returns the type of body */
-	virtual EWaterBodyType GetWaterBodyType() const PURE_VIRTUAL(UWaterBodyComponent::GetWaterBodyType, return EWaterBodyType::Transition; )
+	virtual EWaterBodyType GetWaterBodyType() const override PURE_VIRTUAL(UWaterBodyComponent::GetWaterBodyType, return EWaterBodyType::Transition; )
 
 	/** Returns collision half-extents */
 	virtual FVector GetCollisionExtents() const { return FVector::ZeroVector; }
@@ -180,7 +199,7 @@ public:
 	WATER_API UPhysicalMaterial* GetPhysicalMaterial() const;
 
 	/** Sets an additional water height (For internal use. Please use AWaterBodyOcean instead.) */
-	virtual void SetHeightOffset(float InHeightOffset) { check(false); }
+	virtual void SetHeightOffset(float InHeightOffset) override { check(false); }
 
 	/** Returns the additional water height added to the body (For internal use. Please use AWaterBodyOcean instead.) */
 	virtual float GetHeightOffset() const { return 0.f; }
@@ -190,11 +209,11 @@ public:
 
 	/** Returns River to lake transition material instance (For internal use. Please use AWaterBodyRiver instead.) */
 	UFUNCTION(BlueprintCallable, Category = Rendering)
-	virtual UMaterialInstanceDynamic* GetRiverToLakeTransitionMaterialInstance() { return nullptr; }
+	virtual UMaterialInstanceDynamic* GetRiverToLakeTransitionMaterialInstance() override { return nullptr; }
 
 	/** Returns River to ocean transition material instance (For internal use. Please use AWaterBodyRiver instead.) */
 	UFUNCTION(BlueprintCallable, Category = Rendering)
-	virtual UMaterialInstanceDynamic* GetRiverToOceanTransitionMaterialInstance() { return nullptr; }
+	virtual UMaterialInstanceDynamic* GetRiverToOceanTransitionMaterialInstance() override { return nullptr; }
 
 	/** Returns the WaterBodyActor who owns this component */
 	UFUNCTION(BlueprintCallable, Category = Water)
@@ -208,7 +227,7 @@ public:
 	WATER_API UWaterWavesBase* GetWaterWaves() const;
 
 	/** Returns the unique id of this water body for accessing data in GPU buffers */
-	int32 GetWaterBodyIndex() const { return WaterBodyIndex; }
+	virtual int32 GetWaterBodyIndex() const override { return WaterBodyIndex; }
 	
 	/** Returns water mesh override */
 	UStaticMesh* GetWaterMeshOverride() const { return WaterMeshOverride; }
@@ -242,7 +261,7 @@ public:
 
 	/** Returns water MID */
 	UFUNCTION(BlueprintCallable, Category = Rendering)
-	WATER_API UMaterialInstanceDynamic* GetWaterMaterialInstance();
+	WATER_API virtual UMaterialInstanceDynamic* GetWaterMaterialInstance() override;
 
 	/** Returns water static mesh MID */
 	UFUNCTION(BlueprintCallable, Category = Rendering)
@@ -259,7 +278,7 @@ public:
 	
 	/** Returns water info MID */
 	UFUNCTION(BlueprintCallable, Category = Rendering)
-	WATER_API UMaterialInstanceDynamic* GetWaterInfoMaterialInstance();
+	WATER_API virtual UMaterialInstanceDynamic* GetWaterInfoMaterialInstance() override;
 
 	/** Sets under water post process material */
 	UFUNCTION(BlueprintCallable, Category = Rendering)
@@ -281,7 +300,7 @@ public:
 	FVector GetWaterNavCollisionOffset() const { return FVector(0.0f, 0.0f, -GetMaxWaveHeight()); }
 
 	/** Returns overlap material priority */
-	int32 GetOverlapMaterialPriority() const { return OverlapMaterialPriority; }
+	virtual int32 GetOverlapMaterialPriority() const override { return OverlapMaterialPriority; }
 
 	/** Returns channel depth */
 	float GetChannelDepth() const { return CurveSettings.ChannelDepth; }
@@ -297,14 +316,14 @@ public:
 	WATER_API void RemoveExclusionVolume(AWaterBodyExclusionVolume* InExclusionVolume);
 
 	/** Returns post process properties */
-	WATER_API FPostProcessVolumeProperties GetPostProcessProperties() const;
+	WATER_API virtual FPostProcessVolumeProperties GetPostProcessProperties() const override;
 
 	/** Returns the requested water info closest to this world location
 	- InWorldLocation: world-space location closest to which the function returns the water info
 	- InQueryFlags: flags to indicate which info is to be computed
 	- InSplineInputKey: (optional) location on the spline, in case it has already been computed.
 	*/
-	WATER_API virtual TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> TryQueryWaterInfoClosestToWorldLocation(const FVector& InWorldLocation, EWaterBodyQueryFlags InQueryFlags, const TOptional<float>& InSplineInputKey = TOptional<float>()) const;
+	WATER_API virtual TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> TryQueryWaterInfoClosestToWorldLocation(const FVector& InWorldLocation, EWaterBodyQueryFlags InQueryFlags, const TOptional<float>& InSplineInputKey = TOptional<float>()) const override;
 
 	UE_DEPRECATED(5.7, "Deprecated in favor of TryQueryWaterInfoClosestToWorldLocation to ensure caller correctly handles the cases where this function fails")
 	WATER_API virtual FWaterBodyQueryResult QueryWaterInfoClosestToWorldLocation(const FVector& InWorldLocation, EWaterBodyQueryFlags InQueryFlags, const TOptional<float>& InSplineInputKey = TOptional<float>()) const;
@@ -313,7 +332,7 @@ public:
 	WATER_API bool GetWaterSurfaceInfoAtLocation(const FVector& InLocation, FVector& OutWaterSurfaceLocation, FVector& OutWaterSurfaceNormal, FVector& OutWaterVelocity, float& OutWaterDepth, bool bIncludeDepth = false) const;
 
 	/** Spline query helper. It's faster to get the spline key once then query properties using that key, rather than querying repeatedly by location etc. */
-	WATER_API float FindInputKeyClosestToWorldLocation(const FVector& WorldLocation) const;
+	WATER_API virtual float FindInputKeyClosestToWorldLocation(const FVector& WorldLocation) const override;
 
 	/*
 	 * Spline queries specific to metadata type
@@ -367,7 +386,7 @@ public:
 
 	/** Returns the max height that this water body's waves can hit. Can be called regardless of whether the water body supports waves or not */
 	UFUNCTION(BlueprintCallable, Category = Wave)
-	WATER_API float GetMaxWaveHeight() const;
+	WATER_API virtual float GetMaxWaveHeight() const override;
 
 	/** Sets the dynamic parameters needed by the material instance for rendering. Returns true if the operation was successfull */
 	WATER_API virtual bool SetDynamicParametersOnMID(UMaterialInstanceDynamic* InMID);
@@ -382,10 +401,10 @@ public:
 	WATER_API bool IsWorldLocationInExclusionVolume(const FVector& InWorldLocation) const;
 
 	/** Updates the bVisible/bHiddenInGame flags on the component and eventually the child renderable components (e.g. custom water body) */
-	WATER_API void UpdateVisibility();
+	WATER_API virtual void UpdateVisibility() override;
 
 	/** Creates/Destroys/Updates necessary MIDS */
-	WATER_API virtual void UpdateMaterialInstances();
+	WATER_API virtual void UpdateMaterialInstances() override;
 
 	/** Returns the time basis to use in waves computation (must be unique for all water bodies currently, to ensure proper transitions between water tiles) */
 	WATER_API virtual float GetWaveReferenceTime() const;
@@ -400,31 +419,43 @@ public:
 
 	/** Returns what can be considered the single water depth of the water surface.
 	Only really make sense for EWaterBodyType::Transition water bodies for which we don't really have a way to evaluate depth. */
-	WATER_API virtual float GetConstantDepth() const;
+	WATER_API virtual float GetConstantDepth() const override;
 
 	/** Returns what can be considered the single water velocity of the water surface.
 	Only really make sense for EWaterBodyType::Transition water bodies for which we don't really have a way to evaluate velocity. */
-	WATER_API virtual FVector GetConstantVelocity() const;
+	WATER_API virtual FVector GetConstantVelocity() const override;
 
 	/** Returns what can be considered the single base Z of the water surface.
 	Doesn't really make sense for non-flat water bodies like EWaterBodyType::Transition or EWaterBodyType::River but can still be useful when using FixedZ for post-process, for example. */
-	WATER_API virtual float GetConstantSurfaceZ() const;
+	WATER_API virtual float GetConstantSurfaceZ() const override;
 
 	virtual void Reset() {}
 
 	/** Gets the water zone to which this component belongs */
 	WATER_API AWaterZone* GetWaterZone() const;
 
+	/** Gets the water zone interface to which this component belongs. */
+	WATER_API virtual IWaterZoneInterface* GetWaterZoneInterface() const override;
+
 	/** Override the default behavior of water bodies finding their water zone based on bounds and set a specific water zone to which this water body should register. */
 	UFUNCTION(BlueprintCallable, Category=Water)
 	WATER_API void SetWaterZoneOverride(const TSoftObjectPtr<AWaterZone>& InWaterZoneOverride);
+
+	/** Returns a human-readable debug name for logs/warnings. */
+	WATER_API virtual FString GetWaterBodyDebugName() const override;
+
+#if WITH_WATER_SELECTION_SUPPORT
+	WATER_API virtual HHitProxy* CreateWaterBodyHitProxy() const override;
+	WATER_API virtual bool IsWaterBodySelected() const override;
+#endif // WITH_WATER_SELECTION_SUPPORT
 
 	/** 
 	 * Registers or this water body with corresponding overlapping water zones and unregisters it from any old zones if they are no longer overlapping.
 	 *
 	 * @param bAllowChangesDuringCook When disabled, this function will not make any changes during cook and just trust that the serialized pointer is correct. 
 	 */
-	WATER_API void UpdateWaterZones(bool bAllowChangesDuringCook = false);
+	WATER_API void UpdateWaterZones(bool bAllowChangesDuringCook);
+	virtual void UpdateWaterZones() override { UpdateWaterZones(/* bAllowChangesDuringCook = */ false); }
 
 	/** Set the navigation area class */
 	void SetNavAreaClass(TSubclassOf<UNavAreaBase> NewWaterNavAreaClass) { WaterNavAreaClass = NewWaterNavAreaClass; }
@@ -451,13 +482,13 @@ public:
 	void SetUseBakedSimulationForQueriesAndPhysics(bool bUseBakedSimulation) { bUseBakedSimForQueriesAndPhysics = bUseBakedSimulation;  }
 	
 	/** Query for if the baked simulations is valid for use */
-	bool UseBakedSimulationForQueriesAndPhysics() const { return bUseBakedSimForQueriesAndPhysics && BakedShallowWaterSim.IsValid() && BakedShallowWaterSim->BakedSimulationData != nullptr && BakedShallowWaterSim->BakedSimulationData->HasValidData(); }
+	virtual bool UseBakedSimulationForQueriesAndPhysics() const override { return bUseBakedSimForQueriesAndPhysics && BakedShallowWaterSim.IsValid() && BakedShallowWaterSim->BakedSimulationData != nullptr && BakedShallowWaterSim->BakedSimulationData->HasValidData(); }
 
 	/** 
 	 * Marks the owning water zone for rebuild. 
 	 * If bOnlyWithinWaterBodyBounds is set, updates to the water zone that aren't relevant within the bounds of the water body are suppressed.
 	 */
-	WATER_API void MarkOwningWaterZoneForRebuild(EWaterZoneRebuildFlags InRebuildFlags, bool bInOnlyWithinWaterBodyBounds = true) const;
+	using IWaterBodyInterface::MarkOwningWaterZoneForRebuild;
 
 protected:
 	//~ Begin UActorComponent interface.
@@ -683,8 +714,8 @@ protected:
 	UPROPERTY(Transient)
 	mutable TWeakObjectPtr<ALandscapeProxy> Landscape;
 
-	UPROPERTY(Category = Water, VisibleInstanceOnly, AdvancedDisplay, TextExportTransient)
-	TSoftObjectPtr<AWaterZone> OwningWaterZone;
+	UPROPERTY(Category = Water, VisibleInstanceOnly, AdvancedDisplay, TextExportTransient, meta = (MustImplement = "/Script/Water.WaterZoneInterface"))
+	TSoftObjectPtr<UObject> OwningWaterZone;
 
 	UPROPERTY(Category = Water, EditAnywhere, BlueprintReadOnly, AdvancedDisplay)
 	TSoftObjectPtr<AWaterZone> WaterZoneOverride;

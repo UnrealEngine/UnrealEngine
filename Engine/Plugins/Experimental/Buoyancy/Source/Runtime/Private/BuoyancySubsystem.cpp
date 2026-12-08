@@ -902,12 +902,12 @@ TStatId UBuoyancySubsystem::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UBuoyancySubsystem, STATGROUP_Tickables);
 }
 
-void UBuoyancySubsystem::OnWaterBodyAdded(UWaterBodyComponent* WaterBodyComponent)
+void UBuoyancySubsystem::OnWaterBodyAdded(IWaterBodyInterface* WaterBody)
 {
 	bWaterObjectsChanged = true;
 }
 
-void UBuoyancySubsystem::OnWaterBodyRemoved(UWaterBodyComponent* WaterBodyComponent)
+void UBuoyancySubsystem::OnWaterBodyRemoved(IWaterBodyInterface* WaterBody)
 {
 	bWaterObjectsChanged = true;
 }

@@ -12,13 +12,13 @@ void UNiagaraWaterFunctionLibrary::SetWaterBodyComponent(UNiagaraComponent* Niag
 {
 	if (!NiagaraSystem)
 	{
-		UE_LOGF(LogWater, Warning, "NiagaraSystem in \"Set Water Body Component\" is NULL, OverrideName \"%ls\" and WaterBodyComponent \"%ls\", skipping.", *OverrideName, WaterBodyComponent ? *WaterBodyComponent->GetOwner()->GetActorNameOrLabel() : TEXT("NULL"));
+		UE_LOGF(LogWater, Warning, "NiagaraSystem in \"Set Water Body Component\" is NULL, OverrideName \"%ls\" and WaterBodyComponent \"%ls\", skipping.", *OverrideName, WaterBodyComponent ? *WaterBodyComponent->GetWaterBodyDebugName() : TEXT("NULL"));
 		return;
 	}
 
 	if (!WaterBodyComponent)
 	{
-		UE_LOGF(LogWater, Warning, "WaterBodyComponent in \"Set Water Body Component\" is NULL, OverrideName \"%ls\" and NiagaraSystem \"%ls\", skipping.", *OverrideName, *NiagaraSystem->GetOwner()->GetActorNameOrLabel());
+		UE_LOGF(LogWater, Warning, "WaterBodyComponent in \"Set Water Body Component\" is NULL, OverrideName \"%ls\" and NiagaraSystem \"%ls\", skipping.", *OverrideName, NiagaraSystem->GetOwner() ? *NiagaraSystem->GetOwner()->GetActorNameOrLabel() : *NiagaraSystem->GetName());
 		return;
 	}
 
@@ -30,14 +30,14 @@ void UNiagaraWaterFunctionLibrary::SetWaterBodyComponent(UNiagaraComponent* Niag
 	int32 Index = OverrideParameters.IndexOf(Variable);
 	if (Index == INDEX_NONE)
 	{
-		UE_LOGF(LogWater, Warning, "Could not find index of variable \"%ls\" in the OverrideParameters map of NiagaraSystem \"%ls\".", *OverrideName, *NiagaraSystem->GetOwner()->GetActorNameOrLabel());
+		UE_LOGF(LogWater, Warning, "Could not find index of variable \"%ls\" in the OverrideParameters map of NiagaraSystem \"%ls\".", *OverrideName, NiagaraSystem->GetOwner() ? *NiagaraSystem->GetOwner()->GetActorNameOrLabel() : *NiagaraSystem->GetName());
 		return;
 	}
 
 	UNiagaraDataInterfaceWater* WaterInterface = Cast<UNiagaraDataInterfaceWater>(OverrideParameters.GetDataInterface(Index));
 	if (!WaterInterface)
 	{
-		UE_LOGF(LogWater, Warning, "Did not find a matching Water Data Interface variable named \"%ls\" in the User variables of NiagaraSystem \"%ls\" .", *OverrideName, *NiagaraSystem->GetOwner()->GetActorNameOrLabel());
+		UE_LOGF(LogWater, Warning, "Did not find a matching Water Data Interface variable named \"%ls\" in the User variables of NiagaraSystem \"%ls\" .", *OverrideName, NiagaraSystem->GetOwner() ? *NiagaraSystem->GetOwner()->GetActorNameOrLabel() : *NiagaraSystem->GetName());
 		return;
 	}
 
