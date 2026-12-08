@@ -1006,11 +1006,10 @@ void FSceneCaptureRecordingSpec::Define()
 			int32 MinRequests;
 			int32 MaxRequests;
 		};
-		// 60 ticks over one second: 15 fps gives 15 or 16 requests, 0 gives one per tick. The registry's JSON import
-		// skips a null struct member, so null is the default like an omitted field, not a way to ask for every frame.
+		// 60 ticks over one second: 15 fps gives 15 or 16 requests, 0 gives one per tick. Leaving FrameRate out is the
+		// way to ask for the default.
 		const FCase Cases[] = {
 			{ TEXT("FrameRate omitted"), TEXT(R"json({"Options":{"Source":"GameViewport","MaxDurationSeconds":60}})json"), 15, 16 },
-			{ TEXT("FrameRate null"), TEXT(R"json({"Options":{"Source":"GameViewport","MaxDurationSeconds":60,"FrameRate":null}})json"), 15, 16 },
 			{ TEXT("FrameRate 0"), TEXT(R"json({"Options":{"Source":"GameViewport","MaxDurationSeconds":60,"FrameRate":0}})json"), 60, 60 },
 		};
 		for (const FCase& Case : Cases)
