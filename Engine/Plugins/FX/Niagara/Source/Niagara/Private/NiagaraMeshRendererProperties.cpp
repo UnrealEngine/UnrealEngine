@@ -1282,7 +1282,7 @@ void UNiagaraMeshRendererProperties::CollectPSOPrecacheData(const FNiagaraEmitte
 				FNiagaraRenderableStaticMesh(StaticMesh).GetUsedMaterials(OrderedMeshMaterials);
 				if (OrderedMeshMaterials.Num())
 				{
-					ApplyMaterialOverrides(nullptr, OrderedMeshMaterials);
+					ApplyMaterialOverrides(InEmitter, OrderedMeshMaterials);
 					for (UMaterialInterface* MeshMaterial : OrderedMeshMaterials)
 					{
 						if (MeshMaterial)
