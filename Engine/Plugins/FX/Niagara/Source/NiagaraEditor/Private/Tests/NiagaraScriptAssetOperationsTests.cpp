@@ -101,7 +101,9 @@ namespace NiagaraScriptAssetOperationsTests
 			const FNiagaraParameterHandle Input = FNiagaraParameterHandle::CreateModuleParameterHandle(Target.GetName());
 			const FNiagaraParameterHandle Aliased = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(Input, Function);
 			UEdGraphPin& Pin = FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(*Function, Aliased, Type, FGuid(), FGuid());
-			const FNiagaraVariable Read(Type, FName("System.InputSource"));
+			// A User parameter the system declares, so a compile has a source for the linked read.
+			const FNiagaraVariable Read(Type, FName("User.InputSource"));
+			System->GetExposedParameters().AddParameter(Read, true, true);
 			FNiagaraStackGraphUtilities::SetLinkedParameterValueForFunctionInput(Pin, Read, { Read });
 			Override = FEdGraphPinReference(&Pin);
 			return true;
