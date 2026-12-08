@@ -26,15 +26,18 @@ INSIGHTS_IMPLEMENT_RTTI(FCpuStackSampleTimingTrack)
 bool FCpuStackSampleTimingTrack::ReadTimeline(TFunctionRef<void(const TraceServices::ITimingProfilerProvider::Timeline&)> Callback) const
 {
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	const TraceServices::IStackSamplesProvider* StackSamplesProvider = TraceServices::ReadStackSamplesProvider(*Session.Get());
-	if (StackSamplesProvider)
+	if (Session.IsValid())
 	{
-		TraceServices::FProviderReadScopeLock _(*StackSamplesProvider);
-		const TraceServices::ITimingProfilerProvider::Timeline* Timeline = StackSamplesProvider->GetTimeline(GetTimelineIndex());
-		if (Timeline)
+		const TraceServices::IStackSamplesProvider* StackSamplesProvider = TraceServices::ReadStackSamplesProvider(*Session.Get());
+		if (StackSamplesProvider)
 		{
-			Callback(*Timeline);
-			return true;
+			TraceServices::FProviderReadScopeLock _(*StackSamplesProvider);
+			const TraceServices::ITimingProfilerProvider::Timeline* Timeline = StackSamplesProvider->GetTimeline(GetTimelineIndex());
+			if (Timeline)
+			{
+				Callback(*Timeline);
+				return true;
+			}
 		}
 	}
 	return false;
