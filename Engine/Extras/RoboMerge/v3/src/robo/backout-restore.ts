@@ -961,36 +961,34 @@ export type BackoutRestoreOutcome =
 	| { outcome: 'failed', error: Error }
 	| { outcome: 'redundant' }
 
-// Fresh probe of the current depot head for a target file. The rewriter plans
-// ops based on what's actually at head, not what was there at the original
-// stomp -- those differ for a backout already restored, or when a change was
-// submitted since the analysis. includeDigest lets the caller tell whether head already
-// holds the content we would restore (the redundant-revisit skip).
-async function probeDepotHead(
-	p4: PerforceContext,
-	depotPath: string
-): Promise<{ kind: 'present', headRev: number, headType: string, headDigest: string } | { kind: 'absent' }> {
-	try {
-		const recs = await p4.fstat(null, depotPath, {quiet: true, includeDigest: true}) as any[]
-		if (!recs || recs.length === 0) {
-			return { kind: 'absent' }
+type DepotHead =
+	| { kind: 'present', headRev: number, headType: string, headDigest: string }
+	| { kind: 'absent' }
+
+// Fresh probe of the current depot head for the target files, keyed by lowercase
+// depot path. The rewriter plans ops based on what's actually at head, not what was
+// there at the original stomp -- those differ for a backout already restored, or when
+// a change was submitted since the analysis. includeDigest lets the caller tell whether
+// head already holds the content we would restore (the redundant-revisit skip). A path
+// with no depot record is left out (absent); a failed fstat throws.
+async function probeDepotHeads(p4: PerforceContext, depotPaths: string[]): Promise<Map<string, DepotHead>> {
+	const heads = new Map<string, DepotHead>()
+	if (depotPaths.length === 0) {
+		return heads
+	}
+	const recs = await p4.fstat(null, depotPaths, {quiet: true, includeDigest: true, skipMissing: true}) as any[]
+	for (const r of recs) {
+		if (!r || !r.depotFile) {
+			continue
 		}
-		const r = recs[0]
 		const action = String(r.headAction || '')
-		if (action === 'delete' || action === 'move/delete' || action === 'purge' || action === 'archive') {
-			return { kind: 'absent' }
-		}
 		const headRev = parseInt(String(r.headRev || 0), 10)
-		if (!headRev || headRev <= 0) {
-			return { kind: 'absent' }
-		}
-		const headType = String(r.headType || '')
-		const headDigest = String(r.headDigest || r.digest || '')
-		return { kind: 'present', headRev, headType, headDigest }
+		const head: DepotHead = (action === 'delete' || action === 'move/delete' || action === 'purge' || action === 'archive' || !headRev || headRev <= 0)
+			? { kind: 'absent' }
+			: { kind: 'present', headRev, headType: String(r.headType || ''), headDigest: String(r.headDigest || r.digest || '') }
+		heads.set(String(r.depotFile).toLowerCase(), head)
 	}
-	catch {
-		return { kind: 'absent' }
-	}
+	return heads
 }
 
 // Read-only classification of whether a [Backout] CL needs the stomp-restore
@@ -1160,11 +1158,11 @@ async function applyBackoutStompRestoreImpl(params: BackoutRestoreParams): Promi
 	// some action, but 'integrate'/'branch' submit the source bytes, not the
 	// workspace bytes -- so we revert each file and rebuild it from scratch as
 	// one of four ops keyed on (depot head state, desired vBpre state):
-	// restore-to-edit, restore-to-delete, restore-to-add, or noop (see the switch
-	// below). Depot head is probed fresh (it differs from vBpost for a backout
-	// already restored, or when a change was submitted since the analysis). Files not opened in the CL are
-	// skipped; a mid-loop failure reverts only what this routine touched and
-	// signals 'failed' so the caller doesn't half-commit.
+	// restore-to-edit, restore-to-delete, restore-to-add, or noop, each step
+	// batched over the files. Depot head is probed fresh (it differs from vBpost for
+	// a backout already restored, or when a change was submitted since the analysis).
+	// Files not opened in the CL are skipped; a failure part way reverts only what
+	// this routine touched and signals 'failed' so the caller doesn't half-commit.
 	try {
 		let openedByFile: Map<string, string>
 		const openedMovedFrom = new Map<string, string>()  // move/add depotFile -> paired move/delete depotFile
@@ -1186,11 +1184,8 @@ async function applyBackoutStompRestoreImpl(params: BackoutRestoreParams): Promi
 		}
 
 		// Plan a per-file rewrite operation. The plan is built before any p4
-		// state changes so a per-file fstat failure doesn't leave a partial
+		// state changes so a where or fstat failure doesn't leave a partial
 		// rewrite behind.
-		type DepotHead =
-			| { kind: 'present', headRev: number, headType: string, headDigest: string }
-			| { kind: 'absent' }
 		type RewriteOp = {
 			entry: BackoutFileEntry
 			openedAction: string
@@ -1198,20 +1193,28 @@ async function applyBackoutStompRestoreImpl(params: BackoutRestoreParams): Promi
 			depotHead: DepotHead
 			op: 'restore-to-edit' | 'restore-to-add' | 'restore-to-delete' | 'noop' | 'restore-move-content'
 		}
-		const skippedNotOpened: BackoutFileEntry[] = []
-		const rewritePlan: RewriteOp[] = []
-		for (const c of candidates) {
-			const openedAction = openedByFile.get(c.depotFileTarget)
-			if (openedAction === undefined) {
-				skippedNotOpened.push(c)
-				continue
+		const skippedNotOpened = candidates.filter(c => !openedByFile.has(c.depotFileTarget))
+		const openedCandidates = candidates.filter(c => openedByFile.has(c.depotFileTarget))
+
+		// one where and one fstat over every opened candidate
+		const localPathByFile = new Map<string, string>()
+		if (openedCandidates.length > 0) {
+			for (const w of await p4Target.where(workspace, openedCandidates.map(c => c.depotFileTarget)) as any[]) {
+				if (w && w.depotFile && w.path && w.unmap === undefined) {
+					localPathByFile.set(String(w.depotFile).toLowerCase(), w.path)
+				}
 			}
-			const where = await p4Target.where(workspace, c.depotFileTarget)
-			if (!where || where.length === 0 || !where[0].path) {
+		}
+		const depotHeads = await probeDepotHeads(p4Target, openedCandidates.map(c => c.depotFileTarget))
+
+		const rewritePlan: RewriteOp[] = []
+		for (const c of openedCandidates) {
+			const openedAction = openedByFile.get(c.depotFileTarget)!
+			const localPath = localPathByFile.get(c.depotFileTarget.toLowerCase())
+			if (!localPath) {
 				throw new Error(`Backout restore: p4 where returned no local path for ${c.depotFileTarget}`)
 			}
-			const localPath = where[0].path
-			const depotHead = await probeDepotHead(p4Target, c.depotFileTarget)
+			const depotHead: DepotHead = depotHeads.get(c.depotFileTarget.toLowerCase()) || { kind: 'absent' }
 			const wantPresent = c.vBpreState ? c.vBpreState.kind === 'present' : false
 
 			let op: RewriteOp['op']
@@ -1263,91 +1266,83 @@ async function applyBackoutStompRestoreImpl(params: BackoutRestoreParams): Promi
 			return { outcome: 'redundant' }
 		}
 
-		// Files this routine modified, so a mid-loop failure rolls back only these.
-		const touched: { depotFile: string, op: RewriteOp['op'] }[] = []
+		// Files this routine modified, so a failure part way rolls back only these.
+		const touched: string[] = []
 		try {
-			for (const r of rewritePlan) {
-				const { entry, localPath, depotHead, op } = r
-
-				// Rename restore: keep it a real rename instead of add+delete. Revert
-				// the move pair, then redo it as a fresh DIRECT p4 move and overwrite
-				// the bytes with Vb_pre -- a direct move submits the workspace content
-				// (an integrated move/add would carry the move-source bytes instead),
-				// so the file lands at Vb_pre while staying a move.
-				if (op === 'restore-move-content') {
-					const partner = openedMovedFrom.get(entry.depotFileTarget)
-					if (!partner) {
-						throw new Error(`Backout restore: move/add ${entry.depotFileTarget} has no paired move/delete; cannot restore rename`)
-					}
-					// Real revert (not -k): the backout's move/add left bytes on disk and
-					// a fresh move can't overwrite them. This clears the path (deleted at
-					// head) and restores the partner to disk; then re-move partner -> path.
-					await p4Target.revertFile(workspace, entry.depotFileTarget, [])
-					touched.push({ depotFile: entry.depotFileTarget, op })
-					await p4Target.sync(workspace, `${partner}#head`, { opts: ['-f'], okToFail: true })
-					await p4Target.edit(workspace, pending.newCl, partner, [], true)
-					await p4Target.move(workspace, pending.newCl, partner, entry.depotFileTarget, [], true)
-					touched.push({ depotFile: partner, op })
-					await p4Target.print(`${entry.depotFileTarget}#${entry.vBpreRev}`, localPath)
-					continue
+			// Rename restore: keep it a real rename instead of add+delete. Revert
+			// the move pair, then redo it as a fresh DIRECT p4 move and overwrite
+			// the bytes with Vb_pre -- a direct move submits the workspace content
+			// (an integrated move/add would carry the move-source bytes instead),
+			// so the file lands at Vb_pre while staying a move.
+			for (const { entry, localPath } of rewritePlan.filter(r => r.op === 'restore-move-content')) {
+				const partner = openedMovedFrom.get(entry.depotFileTarget)
+				if (!partner) {
+					throw new Error(`Backout restore: move/add ${entry.depotFileTarget} has no paired move/delete; cannot restore rename`)
 				}
-				// Always revert whatever the integration opened first, so the
-				// subsequent edit/add/delete works against a clean slate.
-				await p4Target.revertFile(workspace, entry.depotFileTarget, ['-k'])
-				touched.push({ depotFile: entry.depotFileTarget, op })
+				// Real revert (not -k): the backout's move/add left bytes on disk and
+				// a fresh move can't overwrite them. This clears the path (deleted at
+				// head) and restores the partner to disk; then re-move partner -> path.
+				await p4Target.revertFile(workspace, entry.depotFileTarget, [])
+				touched.push(entry.depotFileTarget)
+				await p4Target.sync(workspace, `${partner}#head`, { opts: ['-f'], okToFail: true })
+				await p4Target.edit(workspace, pending.newCl, partner, [], true)
+				await p4Target.move(workspace, pending.newCl, partner, entry.depotFileTarget, [], true)
+				touched.push(partner)
+				await p4Target.print(`${entry.depotFileTarget}#${entry.vBpreRev}`, localPath)
+			}
 
-				switch (op) {
-					case 'restore-to-edit':
-						// Align have-rev (sync -k), print Vb_pre bytes, then edit. Print
-						// MUST precede edit: p4 edit chmods the workspace file, which fails
-						// (severity 3) if the integration brought a delete and the file is
-						// gone. Printing first ensures it exists and lands the right bytes.
-						if (depotHead.kind === 'present') {
-							await p4Target.sync(workspace, `${entry.depotFileTarget}#${depotHead.headRev}`,
-								{ opts: ['-k'], okToFail: true })
-						}
-						await p4Target.print(`${entry.depotFileTarget}#${entry.vBpreRev}`, localPath)
-						await p4Target.edit(workspace, pending.newCl, entry.depotFileTarget, [], true)
-						break
-					case 'restore-to-delete':
-						// Depot has a file at head, we want it gone. Align
-						// have-rev so p4 delete picks up the right rev, then
-						// open for delete.
-						if (depotHead.kind === 'present') {
-							await p4Target.sync(workspace, `${entry.depotFileTarget}#${depotHead.headRev}`,
-								{ opts: ['-k'], okToFail: true })
-						}
-						await p4Target.delete(workspace, pending.newCl, entry.depotFileTarget, true)
-						break
-					case 'restore-to-add':
-						// Depot has no file at head (deleted or never existed).
-						// Write Vb_pre bytes to the workspace and open for add.
-						// p4 add -f handles the "deleted at head" case too.
-						await p4Target.print(`${entry.depotFileTarget}#${entry.vBpreRev}`, localPath)
-						{
-							const filetype = entry.vBpreState && entry.vBpreState.kind === 'present'
-								? entry.vBpreState.type
-								: undefined
-							// local path: add -f would re-encode the @#*% escapes in a depot path
-							await p4Target.add(workspace, pending.newCl, localPath, filetype, true)
-						}
-						break
-					case 'noop':
-						// Depot absent, want absent. The revert above is all
-						// we need; nothing else in the CL for this file.
-						break
-				}
+			// The rest go in batches, each step over every file before the next.
+			// Revert whatever the integration opened first, so the edit/add/delete
+			// works against a clean slate. 'noop' (depot absent, want absent) needs
+			// only the revert.
+			const rest = rewritePlan.filter(r => r.op !== 'restore-move-content')
+			const edits = rest.filter(r => r.op === 'restore-to-edit')
+			const deletes = rest.filter(r => r.op === 'restore-to-delete')
+			const adds = rest.filter(r => r.op === 'restore-to-add')
+			const depotFiles = (rs: RewriteOp[]) => rs.map(r => r.entry.depotFileTarget)
+			if (rest.length > 0) {
+				touched.push(...depotFiles(rest))
+				await p4Target.revertFile(workspace, depotFiles(rest), ['-k'])
+			}
+
+			// Align have-revs (sync -k) so edit and delete open against head.
+			const haveRevs = [...edits, ...deletes].flatMap(r =>
+				r.depotHead.kind === 'present' ? [`${r.entry.depotFileTarget}#${r.depotHead.headRev}`] : [])
+			if (haveRevs.length > 0) {
+				await p4Target.sync(workspace, haveRevs, { opts: ['-k'], okToFail: true })
+			}
+
+			// Print Vb_pre bytes. Print MUST precede edit: p4 edit chmods the workspace
+			// file, which fails (severity 3) if the integration brought a delete and
+			// the file is gone. Printing first ensures it exists and lands the right bytes.
+			await mapLimited([...edits, ...adds], RoboArgs.p4ParallelCommands, r =>
+				p4Target.print(`${r.entry.depotFileTarget}#${r.entry.vBpreRev}`, r.localPath))
+
+			if (edits.length > 0) {
+				await p4Target.edit(workspace, pending.newCl, depotFiles(edits), [], true)
+			}
+			if (deletes.length > 0) {
+				await p4Target.delete(workspace, pending.newCl, depotFiles(deletes), true)
+			}
+
+			// One add per filetype. Local paths: add -f would re-encode the @#*%
+			// escapes in a depot path. add -f handles the "deleted at head" case too.
+			const addsByType = new Map<string | undefined, string[]>()
+			for (const r of adds) {
+				const filetype = r.entry.vBpreState && r.entry.vBpreState.kind === 'present' ? r.entry.vBpreState.type : undefined
+				addsByType.set(filetype, [...(addsByType.get(filetype) || []), r.localPath])
+			}
+			for (const [filetype, localPaths] of addsByType) {
+				await p4Target.add(workspace, pending.newCl, localPaths, filetype, true)
 			}
 		}
 		catch (err) {
 			logger.warn(`Backout restore: failed mid-rewrite on CL ${pending.newCl}; rolling back ${touched.length} file(s) we touched`)
-			for (const t of touched) {
-				try {
-					await p4Target.revertFile(workspace, t.depotFile, ['-k'])
-				}
-				catch (revertErr) {
-					logger.printException(revertErr, `Backout restore: rollback of ${t.depotFile} after rewrite failure`)
-				}
+			try {
+				await p4Target.revertFile(workspace, touched, ['-k'])
+			}
+			catch (revertErr) {
+				logger.printException(revertErr, `Backout restore: rollback of ${touched.length} file(s) after rewrite failure`)
 			}
 			throw err
 		}

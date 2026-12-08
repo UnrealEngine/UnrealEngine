@@ -2167,8 +2167,11 @@ export class PerforceContext {
 		}
 	}
 
-	revertFile(roboWorkspace: RoboWorkspace, file: string, opts?: string[], edgeServerAddress?: string) {
-		return this._revert(roboWorkspace, ['revert', ...(opts || []), file], edgeServerAddress)
+	// a long list goes in chunks that fit on a command line, one after another in the one workspace
+	async revertFile(roboWorkspace: RoboWorkspace, file: string|string[], opts?: string[], edgeServerAddress?: string) {
+		for (const chunk of chunkByArgLength(typeof file === 'string' ? [file] : file)) {
+			await this._revert(roboWorkspace, ['revert', ...(opts || []), ...chunk], edgeServerAddress)
+		}
 	}
 
 	// revert a CL; files opened for add stay on disk unless opts has '-w'
@@ -2477,13 +2480,7 @@ export class PerforceContext {
 		if (typeof filePath === "string") {
 			filePath = [filePath]
 		}
-		const args = [
-			'edit', 
-			'-c', cl.toString(), 
-			...(additionalArgs || []),
-			...filePath
-		]
-		return this.execAndParse(roboWorkspace, args, {quiet});
+		return this.execInChunks(roboWorkspace, ['edit', '-c', cl.toString(), ...(additionalArgs || [])], filePath, quiet)
 	}
 
 	/** Add a file into a specific changelist ** ASYNC ** */
@@ -2491,14 +2488,7 @@ export class PerforceContext {
 		if (typeof filePath === "string") {
 			filePath = [filePath]
 		}
-		const args = [
-			'add',
-			'-f',
-			'-c', cl.toString(), 
-			...(filetype ? ['-t', filetype] : []),
-			...filePath
-		]
-		return this.execAndParse(roboWorkspace, args, {quiet});
+		return this.execInChunks(roboWorkspace, ['add', '-f', '-c', cl.toString(), ...(filetype ? ['-t', filetype] : [])], filePath, quiet)
 	}
 
 	/** Mark a file for delete into a specific changelist ** ASYNC ** */
@@ -2506,13 +2496,16 @@ export class PerforceContext {
 		if (typeof filePath === "string") {
 			filePath = [filePath]
 		}
-		const args = [
-			'delete',
-			'-c', cl.toString(),
-			'-v',
-			...filePath
-		]
-		return this.execAndParse(roboWorkspace, args, {quiet});
+		return this.execInChunks(roboWorkspace, ['delete', '-c', cl.toString(), '-v'], filePath, quiet)
+	}
+
+	// a long list goes in chunks that fit on a command line, one after another in the one workspace
+	private async execInChunks(roboWorkspace: RoboWorkspace, args: string[], files: string[], quiet?: boolean) {
+		const results: any[] = []
+		for (const chunk of chunkByArgLength(files)) {
+			results.push(...await this.execAndParse(roboWorkspace, [...args, ...chunk], {quiet}))
+		}
+		return results
 	}
 
 	// Reverse the given file revisions into a changelist (p4 undo). filespec

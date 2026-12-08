@@ -501,6 +501,32 @@ export async function runTests(parentLogger: ContextualLogger) {
 				&& commands.every(c => c.slice(0, 5).join(' ') === 'reopen -t binary+l -c 5'), [commands.length, mostRunning])
 	}
 
+	// edit and revert split a long list into chunks, one after another in the one workspace
+	{
+		const p4: any = Object.create(PerforceContext.prototype)
+		const commands: string[][] = []
+		let running = 0, mostRunning = 0
+		p4._execP4 = async (_ws: any, args: string[]) => {
+			commands.push(args)
+			mostRunning = Math.max(mostRunning, ++running)
+			await new Promise(resolve => setTimeout(resolve, 5))
+			--running
+			return ''
+		}
+		p4.execAndParse = async (ws: any, args: string[]) => { await p4._execP4(ws, args); return [] }
+		const files = Array.from({length: Math.ceil(3 * MAX_ARG_CHARS / 100)}, (_, i) => `//Depot/Main/${'x'.repeat(90)}/${i}`)
+		await p4.edit('ws', 5, files, [], true)
+		const edits = commands.splice(0)
+		await p4.revertFile('ws', files, ['-k'])
+		const reverts = commands.splice(0)
+		await p4.edit('ws', 5, [], [], true)
+		const sent = (cs: string[][]) => cs.flatMap(c => c.filter(a => a.startsWith('//'))).length
+		expect('edit and revert split a long list into chunks run one after another, and an empty list runs nothing',
+			edits.length > 1 && reverts.length > 1 && mostRunning === 1 && sent(edits) === files.length && sent(reverts) === files.length
+				&& edits.every(c => c.slice(0, 3).join(' ') === 'edit -c 5') && reverts.every(c => c.slice(0, 2).join(' ') === 'revert -k')
+				&& commands.length === 0, [edits.length, reverts.length, mostRunning])
+	}
+
 	if (fails === 0) {
 		logger.info(`P4Util tests passed (${assertions} assertions)`)
 	}
