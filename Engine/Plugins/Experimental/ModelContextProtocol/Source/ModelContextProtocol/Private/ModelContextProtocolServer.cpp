@@ -1392,19 +1392,19 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 {
 	if (!Params.IsValid())
 	{
-		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidParams, TEXT("Expected params for call to tools/call"));
+		UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidParams, TEXT("Expected params for call to tools/call"));
 		return true;
 	}
 
 	FString ToolName;
 	if (!Params->HasTypedField<EJson::String>(TEXT("name")) || !Params->TryGetStringField(TEXT("name"), ToolName) || ToolName.IsEmpty())
 	{
-		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidParams, TEXT("Expected non-empty 'name' param for call to tools/call"));
+		UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidParams, TEXT("Expected non-empty 'name' param for call to tools/call"));
 		return true;
 	}
 	if (!RequestId.IsValid())
 	{
-		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidParams, TEXT("Invalid request id"));
+		UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidParams, TEXT("Invalid request id"));
 		return true;
 	}
 
@@ -1439,7 +1439,7 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 	}
 	if (!Tool.IsValid())
 	{
-		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidParams, FString::Printf(TEXT("Unknown tool: %s"), *ToolName));
+		UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidParams, FString::Printf(TEXT("Unknown tool: %s"), *ToolName));
 		return true;
 	}
 
