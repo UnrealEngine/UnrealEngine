@@ -681,6 +681,25 @@ export async function runTests(parentLogger: ContextualLogger) {
 			}
 		})
 
+		await check('where ignore is disabled, the self-skip error names the skips that keep the change in its branch', async () => {
+			const flowBot: BotText = {name: 'FLOW', config: {branches: [
+				{name: 'Rel-1', rootPath: '//Flow/Rel-1/...', disallowDeadend: true,
+					flowsTo: ['Rel-0', 'Rel-2', 'Side'], forceFlowTo: ['Rel-2', 'Side']},
+				{name: 'Rel-0', rootPath: '//Flow/Rel-0/...', disallowDeadend: true},
+				{name: 'Rel-2', rootPath: '//Flow/Rel-2/...'},
+				{name: '__Side__', displayName: 'Side', rootPath: '//Flow/Side/...', aliases: ['Side']}
+			]}}
+			const flowWorld = await buildUbergraph(logger, [flowBot])
+			const flowErrors = (node: string) => selfTargetErrors(branchOf(flowWorld, 'FLOW', node),
+				parse(logger, flowWorld, 'FLOW', `#robomerge -${node}`, node).writtenArguments)
+			const errors = flowErrors('Rel-1')
+			assertEq(errors, [`'-Rel-1' names Rel-1, the branch this change is in. ` +
+				`To keep a change from merging anywhere, skip each branch it flows to, one per line: '#robomerge -Rel-2', '#robomerge -Side'`], 'skips')
+			assert(!errors.join().toLowerCase().includes('ignore'), 'no ignore where it is disabled')
+			assertEq(flowErrors('Rel-0'), [`'-Rel-0' names Rel-0, the branch this change is in. ` +
+				`Nothing merges out of Rel-0 automatically: remove the command`], 'no automatic flow')
+		})
+
 		await check('a plain name of its own branch, or a skip of another, is not an error', async () => {
 			assertEq(selfErrors('Feature', '#robomerge Feature'), [], 'plain name')
 			assertEq(selfErrors('Feature', '#robomerge -Main'), [], 'another branch')

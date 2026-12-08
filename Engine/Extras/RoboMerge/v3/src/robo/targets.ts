@@ -1295,11 +1295,25 @@ export function selfTargetErrors(sourceBranch: Branch, writtenArguments: Readonl
 	const errors: string[] = []
 	for (const arg of writtenArguments) {
 		if ('-!~'.indexOf(arg[0]) >= 0 && sourceBranch.parent.getBranch(arg.substring(1)) === sourceBranch) {
-			errors.push(`'${arg}' names ${sourceBranch.displayName}, the branch this change is in. ` +
-				`To keep a change from merging anywhere, use '#robomerge ignore'`)
+			errors.push(`'${arg}' names ${sourceBranch.displayName}, the branch this change is in. ` + keepHereAdvice(sourceBranch))
 		}
 	}
 	return errors
+}
+
+/** How to keep a change in its own branch: ignore where the node allows it, otherwise skip each branch it flows to automatically. */
+function keepHereAdvice(sourceBranch: Branch): string {
+	if (!sourceBranch.config.disallowDeadend) {
+		return `To keep a change from merging anywhere, use '#robomerge ignore'`
+	}
+	const skips = sourceBranch.forceFlowTo.map(name => {
+		const target = sourceBranch.parent.getBranch(name)
+		return `'#robomerge -${target ? target.displayName : name}'`
+	})
+	if (skips.length === 0) {
+		return `Nothing merges out of ${sourceBranch.displayName} automatically: remove the command`
+	}
+	return `To keep a change from merging anywhere, skip each branch it flows to, one per line: ${skips.join(', ')}`
 }
 
 export function computeTargets(
