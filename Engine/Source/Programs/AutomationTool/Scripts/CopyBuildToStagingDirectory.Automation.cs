@@ -7725,6 +7725,18 @@ namespace AutomationScripts
 						}
 
 						FileReference ReceiptFileName = GetReceiptFileName(Params, ReceiptBaseDir, Target, ReceiptPlatform, Config, Architecture);
+
+						// A content-only project's receipt resolves its project path relative to its own folder, so a copy in Engine/ points at a
+						// missing Engine/<Project>.uproject. Prefer the receipt in the project's Binaries folder when it exists.
+						if (!Params.IsCodeBasedProject && !Params.ProgramTargets.Contains(Target))
+						{
+							FileReference ProjectReceiptFileName = GetReceiptFileName(Params, ProjectDir, Target, ReceiptPlatform, Config, Architecture);
+							if (FileReference.Exists(ProjectReceiptFileName))
+							{
+								ReceiptFileName = ProjectReceiptFileName;
+							}
+						}
+
 						if (!FileReference.Exists(ReceiptFileName))
 						{
 							if (bRequireStagedFilesToExist)
