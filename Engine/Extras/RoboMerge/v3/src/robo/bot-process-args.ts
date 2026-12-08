@@ -142,6 +142,15 @@ export const BOT_PROCESS_ARGS: {[param: string]: Arg<any>} = {
 		dflt: 0
 	},
 
+	p4ParallelCommands: {
+		match: /^-p4ParallelCommands=([0-9]+)$/,
+		env: 'ROBO_P4_PARALLEL_COMMANDS',
+		parse: (str: string) => {
+			return parseInt(str)
+		},
+		dflt: 10
+	},
+
 	maxStompFileCount: {
 		match: /^-maxStompFileCount=([0-9]+)$/,
 		env: 'ROBO_MAX_STOMP_FILE_COUNT',

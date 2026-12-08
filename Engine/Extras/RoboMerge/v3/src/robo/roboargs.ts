@@ -60,6 +60,10 @@ export class RoboArgs {
 		return this.effective('p4ConnectionPoolSize', this._args?.p4ConnectionPoolSize ?? 0)
 	}
 
+	static get p4ParallelCommands(): number {
+		return Math.max(1, this.effective('p4ParallelCommands', this._args?.p4ParallelCommands ?? 10))
+	}
+
 	static get externalUrl() {
 		return this._args.externalUrl
 	}

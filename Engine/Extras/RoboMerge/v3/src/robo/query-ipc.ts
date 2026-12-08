@@ -33,6 +33,7 @@ export function fromQueryProcess(command: QueryProcessCommand): RunningCommand {
 
 export interface QuerySettings {
 	p4ConnectionPoolSize: number
+	p4ParallelCommands: number
 	logVerbosity: string
 }
 
@@ -41,6 +42,7 @@ export function publishQuerySettings() {
 	if (process.send) {
 		const querySettings: QuerySettings = {
 			p4ConnectionPoolSize: RoboArgs.p4ConnectionPoolSize,
+			p4ParallelCommands: RoboArgs.p4ParallelCommands,
 			logVerbosity: ContextualLogger.getLogLevel()
 		}
 		process.send({querySettings})

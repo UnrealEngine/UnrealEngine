@@ -5,6 +5,7 @@ import { chunkByArgLength, cleanWorkspace, clearCleanedWorkspaces, MAX_ARG_CHARS
 import { checkTaggedResult, isExecP4Error, P4PathError, parseZTag, PerforceContext, ResolveResult, serverBusyRetryDelayMs } from './perforce'
 import { currentCoreOp, p4ProgramArgs, runAsCoreOp, runAsRoboMerge } from './caller'
 import { CallerStats } from './caller-stats'
+import { RoboArgs } from '../robo/roboargs'
 
 const colors = require('colors')
 colors.enable()
@@ -259,6 +260,26 @@ export async function runTests(parentLogger: ContextualLogger) {
 		}
 		await p4.fstat('ws', paths).catch(() => { runningWhenRejected = running })
 		expect('a failed command is passed on only once the others have stopped', runningWhenRejected === 0, runningWhenRejected)
+
+		// a list long enough for many chunks runs only so many at once, and still returns every record in order
+		const parallel = 4
+		RoboArgs.setOverride('p4ParallelCommands', parallel)
+		const manyPaths = Array.from({length: Math.ceil((parallel * 3) * MAX_ARG_CHARS / 100)}, (_, i) => `//Depot/Main/${'x'.repeat(90)}/${i}`)
+		let mostRunning = 0
+		running = 0
+		commands.length = 0
+		p4.execAndParse = async (_ws: any, args: string[]) => {
+			commands.push(args)
+			mostRunning = Math.max(mostRunning, ++running)
+			await new Promise(resolve => setTimeout(resolve, 5))
+			--running
+			return args.filter(a => a.startsWith('//')).map(a => ({toFile: a}))
+		}
+		const many = await p4.fstat('ws', manyPaths)
+		RoboArgs.clearOverride('p4ParallelCommands')
+		expect('fstat runs at most p4ParallelCommands chunks at once',
+			commands.length > parallel && mostRunning === parallel && many.length === manyPaths.length
+				&& many.every((r: any, i: number) => r.toFile === manyPaths[i]), [commands.length, mostRunning, many.length])
 	}
 
 	// isPerforceUser: Slack names never ask p4; only an exact user record is a yes; p4 not answering is a yes

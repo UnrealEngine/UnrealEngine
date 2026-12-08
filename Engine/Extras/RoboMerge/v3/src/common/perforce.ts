@@ -9,7 +9,7 @@ import { ContextualLogger, NpmLogLevel, sanitizeError } from './logger';
 import { Vault } from '../robo/vault'
 import { VersionReader } from './version';
 import { chunkByArgLength, decodeP4Path, makeRegexFromPerforcePath } from './p4util';
-import { allSettledOrThrow } from './helper';
+import { allSettledOrThrow, mapLimited } from './helper';
 import { buildViewMapper, P4ViewMapper } from './p4-view-mapper';
 import { currentCoreOp, currentScope, p4ProgramArgs } from './caller';
 import { callerStats, p4CommandName } from './caller-stats';
@@ -829,11 +829,11 @@ export class PerforceContext {
 
 		// p4 lists each path's changes in turn (-m applies per path), so the chunks' results in order are what one command would give
 		const quiet = opts.quiet||true
-		const results = await allSettledOrThrow(chunkByArgLength(paths.map(p => p + range)).map(chunk =>
+		const results = await mapLimited(chunkByArgLength(paths.map(p => p + range)), RoboArgs.p4ParallelCommands, chunk =>
 			this.execAndParse(null, ['changes', ...flags, ...chunk], {quiet}, {
 				expected: {change: 'integer', client: 'string', user: 'string', desc: 'string'},
 				optional: {shelved: 'integer', oldChange: 'integer', IsPromoted: 'integer'}
-			})))
+			}))
 		return results.flat() as unknown[] as Change[]
 	}
 
@@ -1426,7 +1426,7 @@ export class PerforceContext {
 			}
 		})
 
-		// run later, at most PARALLEL_TRANSFER_OPS at a time, so a big change doesn't swamp the target server
+		// run later, at most p4ParallelCommands at a time, so a big change doesn't swamp the target server
 		const tasks: (() => Promise<any>)[] = []
 		let printCommands: any[] = []
 
@@ -1572,10 +1572,10 @@ export class PerforceContext {
 		})
 
 		// these open files in the client, so all must stop before an error releases it
-		const PARALLEL_TRANSFER_OPS = 10
+		const parallel = RoboArgs.p4ParallelCommands
 		const runTasks = async (startIndex: number) => {
 			let error: any = null
-			for (let i = startIndex; i < tasks.length; i += PARALLEL_TRANSFER_OPS) {
+			for (let i = startIndex; i < tasks.length; i += parallel) {
 				try {
 					await tasks[i]()
 				}
@@ -1587,7 +1587,7 @@ export class PerforceContext {
 				throw error
 			}
 		}
-		await allSettledOrThrow(Array.from(Array(PARALLEL_TRANSFER_OPS).keys()).map(n => runTasks(n)))
+		await allSettledOrThrow(Array.from(Array(parallel).keys()).map(n => runTasks(n)))
 
 		const MAX_PRINT_FAILURES = 10
 		let failedPrints = 0
@@ -2597,8 +2597,8 @@ export class PerforceContext {
 		if (typeof clientPath === "string") {
 			clientPath = [clientPath]
 		}
-		const results = await allSettledOrThrow(chunkByArgLength(clientPath).map(chunk =>
-			this.execAndParse(roboWorkspace, ['where', ...chunk], {quiet: !PerforceContext.devMode})))
+		const results = await mapLimited(chunkByArgLength(clientPath), RoboArgs.p4ParallelCommands, chunk =>
+			this.execAndParse(roboWorkspace, ['where', ...chunk], {quiet: !PerforceContext.devMode}))
 		return results.flat()
 	}
 
@@ -2624,8 +2624,8 @@ export class PerforceContext {
 		}
 
 		try {
-			const results = await allSettledOrThrow(chunkByArgLength(pathsWithRevs).map(chunk =>
-				this.execAndParse(roboWorkspace, [...args, ...chunk], {quiet:true}, {skipWarnings: true})))
+			const results = await mapLimited(chunkByArgLength(pathsWithRevs), RoboArgs.p4ParallelCommands, chunk =>
+				this.execAndParse(roboWorkspace, [...args, ...chunk], {quiet:true}, {skipWarnings: true}))
 			return results.flat()
 		}
 		catch (reason) {
@@ -2647,8 +2647,8 @@ export class PerforceContext {
 			args.push('-Ol')
 		}
 		try {
-			const results = await allSettledOrThrow(chunkByArgLength(depotPath).map(chunk =>
-				this.execAndParse(roboWorkspace, [...args, ...chunk], {quiet: opts?.quiet}, {skipWarnings: opts?.skipMissing})))
+			const results = await mapLimited(chunkByArgLength(depotPath), RoboArgs.p4ParallelCommands, chunk =>
+				this.execAndParse(roboWorkspace, [...args, ...chunk], {quiet: opts?.quiet}, {skipWarnings: opts?.skipMissing}))
 			// fstat -e ends with the changelist's description as a record of its own
 			return results.flat().filter(record => !(record.desc !== undefined && record.depotFile === undefined))
 		}
@@ -2689,8 +2689,8 @@ export class PerforceContext {
 
 		try {
 			// callers sort the records out by toFile, so it makes no difference which command a path went in
-			const results = await allSettledOrThrow(chunkByArgLength(paths).map(chunk =>
-				this.execAndParse(roboWorkspace, [...args, ...chunk], {quiet: opts?.quiet}, {skipWarnings: opts?.skipMissing})))
+			const results = await mapLimited(chunkByArgLength(paths), RoboArgs.p4ParallelCommands, chunk =>
+				this.execAndParse(roboWorkspace, [...args, ...chunk], {quiet: opts?.quiet}, {skipWarnings: opts?.skipMissing}))
 			return (results.flat() as any[]).filter(r => r && typeof r.toFile === 'string') as IntegratedRecord[]
 		}
 		catch (reason) {

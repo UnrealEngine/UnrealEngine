@@ -219,6 +219,11 @@ export const TWEAKABLES: Tweakable[] = [
 		'P4 connection pool',
 		'Most long-lived p4 connections per server and user for read-only commands (changes, fstat, filelog, change -o, resolve -N and the like, including Track Change\'s), which then skip connecting and logging in each time. The bot process and the Track Change query process each have a pool of this size. A command finding no free connection starts a helper process (built on the P4 C++ API) to hold one if there is room, and takes the first connection to come free or start, oldest command first. With this many connections open or starting, or once its time limit runs out while waiting, it spawns p4 instead. Each helper closes after 50 commands (replaced only if every other is busy), after 10 minutes unused (down to 5% of this value, rounded up, which stay open), and when the login ticket is renewed (busy ones after their command). Lowering this value closes free connections over it at the next read-only p4 command. If a helper process fails to start, no more start for that server and user, and commands finding no free connection spawn p4, until this value changes to another value above 0 or a read-only p4 command runs while it is 0. 0 turns the pool off: idle helpers close at the next read-only p4 command.',
 		'ROBO_P4_CONNECTION_POOL_SIZE', 0, 1000000),
+	intTweakable(
+		'p4ParallelCommands',
+		'P4 commands at once per call',
+		'Most p4 commands one call runs at once: for a long list of paths split across commands (changes, where, filelog, fstat, integrated, including Track Change\'s), and for the opens of a cross-server transfer. The rest wait for one to finish. Applies per call, so several edges working at once each run this many.',
+		'ROBO_P4_PARALLEL_COMMANDS', 1, 1000),
 	nonBotLogTagsTweakable,
 	logVerbosityTweakable,
 ]

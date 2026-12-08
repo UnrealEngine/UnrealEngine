@@ -157,18 +157,24 @@ export async function runTests(parentLogger: ContextualLogger): Promise<number> 
 		// a deployed pool size, which the test args don't have
 		const args = RoboArgs.args as any
 		const deployedPoolSize = args.p4ConnectionPoolSize
+		const deployedParallel = args.p4ParallelCommands
 		args.p4ConnectionPoolSize = 3
+		args.p4ParallelCommands = 10
 		try {
-			applyQuerySettings({p4ConnectionPoolSize: 7, logVerbosity: 'debug'}, logger)
+			applyQuerySettings({p4ConnectionPoolSize: 7, p4ParallelCommands: 50, logVerbosity: 'debug'}, logger)
 			assert(RoboArgs.p4ConnectionPoolSize === 7 && RoboArgs.isOverridden('p4ConnectionPoolSize'), 'the pool size an admin set')
+			assert(RoboArgs.p4ParallelCommands === 50 && RoboArgs.isOverridden('p4ParallelCommands'), 'the commands at once an admin set')
 			assert(ContextualLogger.getLogLevel() === 'debug', 'the log level an admin set')
-			applyQuerySettings({p4ConnectionPoolSize: 3, logVerbosity: ContextualLogger.initLogLevel}, logger)
+			applyQuerySettings({p4ConnectionPoolSize: 3, p4ParallelCommands: 10, logVerbosity: ContextualLogger.initLogLevel}, logger)
 			assert(!RoboArgs.isOverridden('p4ConnectionPoolSize'), 'back to the deployed pool size')
+			assert(!RoboArgs.isOverridden('p4ParallelCommands'), 'back to the deployed commands at once')
 			assert(ContextualLogger.getLogLevel() === ContextualLogger.initLogLevel, 'back to the deployed log level')
 		}
 		finally {
 			RoboArgs.clearOverride('p4ConnectionPoolSize')
+			RoboArgs.clearOverride('p4ParallelCommands')
 			args.p4ConnectionPoolSize = deployedPoolSize
+			args.p4ParallelCommands = deployedParallel
 			ContextualLogger.setLogLevel(level, logger)
 		}
 	})
