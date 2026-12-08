@@ -7,6 +7,7 @@
 #pragma once
 
 #include "GenericPlatform/GenericPlatformApplicationMisc.h"
+#include "Templates/Function.h"
 
 /** The page text field that has the keyboard for a Slate text box (FWasmPlatformTextField), if any */
 enum class EWasmPageTextField : uint8
@@ -29,6 +30,10 @@ struct FWasmPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 	 *  Escape, Tab, the modifiers, and Enter for a single line. Slate editing with the other keys as well left the text
 	 *  box with its own edit, made at its own caret (a Backspace on Android's keyboard is a real key) */
 	static APPLICATIONCORE_API void SetPageTextField(EWasmPageTextField Field);
+	static APPLICATIONCORE_API EWasmPageTextField GetPageTextField();
+	/** Game thread: runs Call at the next PumpMessages, in order with the input events (at once with no application).
+	 *  For what the page reports that changes which keys go where */
+	static APPLICATIONCORE_API void QueueWithInput(TUniqueFunction<void()> Call);
 	/** Keeps the text as the engine's clipboard text; the page puts it on the browser's clipboard (not with the in-process clipboard) */
 	static APPLICATIONCORE_API void ClipboardCopy(const TCHAR* Str);
 	/** While Slate handles a paste key: that key's own text from the page's paste event (empty when there was none); otherwise

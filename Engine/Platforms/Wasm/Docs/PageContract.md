@@ -495,26 +495,71 @@ box) and `textarea#ue-text-area` (several lines).
   when the keyboard has arrived, so both numbers are project settings, `KeyboardTextBarRevealDelayMs` and
   `KeyboardTextBarFadeInMs` in `[/Script/WasmTargetPlatform.WasmTargetSettings]` (Project Settings, the web platform's
   page, Input); 0 turns the wait or the fade off. A keyboard the browser does
-  not report (a floating one, a hardware one) gets no bar; the text box shows the text as it is typed.
+  not report (a floating one, a hardware one) gets no bar; the text box shows the text as it is typed. Nor does a page
+  whose viewport meta has `interactive-widget=resizes-content`: there the page itself gets shorter with the keyboard, and
+  the visual viewport is never shorter than the page. A bar taller than
+  what the keyboard leaves of the page (a phone in landscape with a tall keyboard layout) gives up its second line (the
+  bar of a text box of several lines shows two), then the space above and below its text, to fit.
+- **The page's position**: Safari scrolls the page up to keep the bar in view when the keyboard grows over it (a taller
+  keyboard layout, such as the emoji one), and does not scroll it back. While that keyboard is up the game is up by
+  what it grew; a page cannot stop that scroll, and undoing it at once only makes the browser scroll again. When the
+  keyboard gets shorter or closes, the engine scrolls the window back (`window.scrollTo`) to the vertical position it
+  had when the text box asked for the keyboard.
 
 - **Show**: the engine sets the field's text to the text box's, picks its `inputmode` from the box's keyboard type (`text`,
   `decimal`, `url`, `email`) and focuses it. A browser opens the keyboard only inside a user activation, so the engine also
-  focuses the field in the tap's own `touchend` (a capture listener on `window`).
+  focuses the field in a tap's own `touchend` (a capture listener on `window`): the tap that ends after a focus the engine
+  made with no keyboard up, or one that finds the field without the focus. Later taps leave a focused field alone, so a
+  keyboard the browser does not report, or one the player closed, is not asked for again at every touch of the game; a
+  tap on the text box asks again. Chrome on Android opens the keyboard itself at a tap anywhere on the page while a field
+  has the focus, so a field whose keyboard closed gets `inputmode="none"` until the text box asks again (not in Safari,
+  which closes the keyboard for its own menus and gives it back to the focused field; nor for a keyboard seen closed
+  just before a show or a tap asked for one: the one asked for may only be late). `decimal` is
+  the native iOS keyboard's decimal pad too: on a phone in Safari it has no minus key.
+- **Caret**: the text box draws the field's caret and selection. Each change of the field's goes to the text box, and a
+  caret or selection the player makes in the text box (a tap, a drag) becomes the field's. For a text box of several
+  lines that needs Slate's own multi-line text (`SMultiLineEditableText`, which UMG's multi-line boxes use); in another
+  widget of several lines a tap does not move the field's caret. The hidden field does not wrap its text, so a hardware
+  keyboard's Up and Down move between the text's own lines; a long line the text box wraps on screen is still one line
+  to them.
+- **A tap on the text box that has the keyboard** asks for the keyboard again and keeps the field's text and caret. The
+  field takes the text box's text again only when the game has changed it: after Enter in a one-line box (a chat box
+  that empties itself), or to a text that is neither the field's nor the one the text box was shown with.
 - **Typing**: each `input` event's whole text becomes the text box's text. While a field has the keyboard, the keys typed
   into it edit that field only: of its key events Slate gets Escape, Tab, the modifiers and, for a one-line box, Enter, so
   Enter commits and Escape cancels as with a hardware keyboard. Every other key (letters from a hardware keyboard,
   Backspace, Delete, the arrows, the clipboard shortcuts) is the field's, and the text box follows the field's text. Slate
-  editing with those keys as well left the text box with its own edit, made at its own caret.
+  editing with those keys as well left the text box with its own edit, made at its own caret. The keys are the field's
+  only while it has the focus, which the page reports at each `focus` and `blur`: a key pressed before the field has it
+  edits the text box, and the field then takes the text box's text.
+- **Enter in a one-line box**: Slate commits at the key down and shows the field again at the key up, with the text the
+  commit left. What is typed in between is held back and put after that text (sent at once it would put the committed
+  text back). With no show within a second it is sent as it is; the second is counted again while Enter is still down
+  (six seconds at most). A paste or a drop in that time is all typed text.
+- **IME composition**: a `keydown` or `keyup` in one of the fields with `isComposing` set and a key code other than 229
+  is stopped before the engine's listeners, so Enter that confirms a candidate does not commit the text box. A key the
+  engine got going down still gets its `keyup` (a modifier pressed before the composition). The `keyup` of a key that
+  went down as the IME's (stopped, or reported as 229) is stopped too, and so are its repeats, also when the
+  composition has ended by then.
 - **Hide**: when the text box loses Slate's focus the engine blurs the field and empties it, and the keyboard closes.
 - **Canvas size**: while a text box has the keyboard the engine sets the canvas's inline `height` to its current CSS height
   in pixels (the keyboard changes the page's bottom safe-area inset and with it the canvas's box, and a canvas given a new
-  size is cleared, which flashed the game). It puts the page's own value back at the first window `resize` after the
-  keyboard is no longer wanted and after a second without one. At a `resize` that changes the window's width (a rotation)
-  it sets the height again, to the canvas's CSS height in the new orientation.
+  size is cleared, which flashed the game). It puts the page's own value back when the visual viewport has shown the
+  keyboard closed for 300 ms (a second around a rotation, a second and a half when a show or a tap asked for the keyboard
+  since; also while the text box keeps its focus: the next show, tap or keyboard sets the height again), and, once
+  the text box let go of the keyboard, at the first window `resize` or after a second without one. At a `resize` that
+  changes the window's width (a rotation)
+  it sets the height again, to the canvas's CSS height in the new orientation, and at each `resize` in the second after
+  it (a browser can send the new width with the old height first). So it does at a `resize` that comes
+  more than two seconds after the keyboard was asked for while the visual viewport has not shown one (a floating or a
+  hardware keyboard). On a page with `interactive-widget=resizes-content` the keyboard is such a keyboard: one that
+  opens later than those two seconds (Chrome on Android opens it again at a tap while the field has the focus) sizes
+  the canvas, as the page asked for. The game sizes its canvas at a window
+  `resize` only, so when putting the page's value back changes the canvas's height outside one (the window's height
+  changed while the height was kept: a browser bar that hid), the engine dispatches a `resize` event on `window`.
 - A page of its own must leave the fields focusable and must not cancel their `keydown` or `beforeinput` events.
   `Module.ueTextField` is the engine's state for them, not a hook.
-- Not yet: the game's text box shows its caret at the end of the text, not where the bar's caret is; the bar has the
-  page's look, not the game's.
+- Not yet: the bar has the page's look, not the game's.
 
 ## Installing the game (progressive web app)
 

@@ -465,6 +465,52 @@ bool FWasmWindow::GetFullScreenInfo(int32& X, int32& Y, int32& OutWidth, int32& 
 	return true;
 }
 
+/**
+ * Main thread, before the engine's key listeners: a key an IME composes with in a page text field is the IME's alone.
+ * Most come as key code 229, which the engine takes for no key; one with its real code (Enter that confirms a
+ * candidate) would be the text box's commit. Its key up is the IME's too, also after the composition (Enter's would
+ * show the text box's keyboard again). A key the engine got going down still gets its key up: a modifier pressed
+ * before the composition would stay down for Slate
+ */
+EM_JS(void, WasmApplication_LeaveComposingKeys, (), {
+	var Down = {};
+	var Composed = {};
+	// A key held while the window loses the focus never gets its key up here (the engine lets its keys go then too)
+	window.addEventListener("blur", function(Event) {
+		if (Event.target === window) { Down = {}; Composed = {}; }
+	});
+	["keydown", "keyup"].forEach(function(Name) {
+		window.addEventListener(Name, function(Event) {
+			var Target = Event.target;
+			// With no code, the location tells a left key from a right one (two keys to the engine)
+			var Key = Event.code || (Event.keyCode + ":" + Event.location);
+			var InField = !!Target && typeof Target.id === "string" && Target.id.indexOf("ue-text-") === 0;
+			if (Name === "keyup" && Down[Key]) {
+				delete Down[Key];
+				return;
+			}
+			if (Name === "keyup" && Composed[Key]) {
+				delete Composed[Key];
+				if (Event.keyCode !== 229) { Event.stopImmediatePropagation(); }
+				return;
+			}
+			if (Event.isComposing && Event.keyCode !== 229 && InField) {
+				Event.stopImmediatePropagation();
+				if (Name === "keydown") { Composed[Key] = true; }
+			} else if (Name === "keydown" && Event.keyCode === 229) {
+				// Only a key the event names (code) can be found again at its key up
+				if (InField && Event.code) { Composed[Event.code] = true; }
+			} else if (Name === "keydown" && Event.repeat && Composed[Key]) {
+				// Still that press, held past the composition's end
+				Event.stopImmediatePropagation();
+			} else if (Name === "keydown") {
+				delete Composed[Key];
+				Down[Key] = true;
+			}
+		}, true);
+	});
+});
+
 FWasmApplication::FWasmApplication()
 	: GenericApplication(MakeShareable(new FWasmCursor()))
 {
@@ -504,6 +550,7 @@ FWasmApplication::FWasmApplication()
 	emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(), [](void* Arg)
 	{
 		FKeyDownRegistration& R = *static_cast<FKeyDownRegistration*>(Arg);
+		WasmApplication_LeaveComposingKeys();
 		R.bClipboardKeys = UE::Wasm::Clipboard::InstallKeys();
 		R.Result = emscripten_set_keydown_callback_on_thread(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, true, OnKey, R.Target);
 	}, &KeyDown);
@@ -532,6 +579,31 @@ FWasmApplication::FWasmApplication()
 	emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
 		[](void*) { WasmApplication_WatchLockLoss(int(UPTRINT(&BrowserEndedLocks))); }, nullptr);
 	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: keyboard, mouse and wheel callbacks on the game thread (canvas scale %.2f)"), GCanvasScale);
+}
+
+FWasmApplication::~FWasmApplication()
+{
+	// The page's listeners stay, and look for the application
+	GApplication = nullptr;
+}
+
+FWasmApplication* FWasmApplication::Get()
+{
+	return GApplication;
+}
+
+void FWasmApplication::QueueCall(TUniqueFunction<void()> Call)
+{
+	if (!GApplication)
+	{
+		Call();
+		return;
+	}
+	FEvent Event;
+	Event.Type = FEvent::EType::Call;
+	Event.Code = ++GApplication->LastCall;
+	GApplication->Calls.Add(Event.Code, MoveTemp(Call));
+	GApplication->Pending.Add(Event);
 }
 
 /** Main thread: the canvas's CSS cursor */
@@ -722,9 +794,16 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 				FString Text;
 				Clipboard.ResolvePasteKey(Event.ClipboardSeq, 0.0, 0.0, Answer, Text);
 			}
+			// Nor a copy key's page: Slate copies nothing for it, and the page settles what it started
+			if (Event.Type == FEvent::EType::KeyDown && Event.ClipboardKey == uint8(UE::Wasm::Clipboard::EKey::Copy))
+			{
+				Clipboard.BeginCopyKey(Event.ClipboardSeq);
+				Clipboard.EndCopyKey(UE::Wasm::Clipboard::UseInProcessClipboard());
+			}
 			if (bLogAll)
 			{
-				UE_LOG(LogWasmInput, Display, TEXT("Wasm input: key code %d char %u left to the page text field"), Event.Code, Event.Character);
+				// The key is not logged: the field may be a password's
+				UE_LOGF(LogWasmInput, Display, "Wasm input: a key event left to the page text field");
 			}
 			continue;
 		}
@@ -890,6 +969,15 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 		case FEvent::EType::Resize:
 			HandleResize(GetCanvasWindow());
 			break;
+		case FEvent::EType::Call:
+		{
+			TUniqueFunction<void()> Call;
+			if (Calls.RemoveAndCopyValue(Event.Code, Call))
+			{
+				Call();
+			}
+			break;
+		}
 		case FEvent::EType::ReleaseKeys:
 		{
 			const TSet<int32> Held = MoveTemp(KeysDown);
@@ -904,7 +992,7 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 		}
 		if (bLogAll || Logged++ < 12)
 		{
-			static const TCHAR* Names[] = { TEXT("key down"), TEXT("key up"), TEXT("key char"), TEXT("mouse down"), TEXT("mouse up"), TEXT("mouse move"), TEXT("wheel"), TEXT("release keys"), TEXT("touch start"), TEXT("touch move"), TEXT("touch end"), TEXT("resize") };
+			static const TCHAR* Names[] = { TEXT("key down"), TEXT("key up"), TEXT("key char"), TEXT("mouse down"), TEXT("mouse up"), TEXT("mouse move"), TEXT("wheel"), TEXT("release keys"), TEXT("touch start"), TEXT("touch move"), TEXT("touch end"), TEXT("resize"), TEXT("call") };
 			UE_LOG(LogWasmInput, Display, TEXT("Wasm input: %s code %d char %u at (%.0f, %.0f) delta (%.1f, %.1f)"),
 				Names[int32(Event.Type)], Event.Code, Event.Character, Event.X, Event.Y, Event.DX, Event.DY);
 		}
@@ -913,6 +1001,7 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 
 bool FWasmApplication::IsPageTextFieldKey(const FEvent& Event) const
 {
+	const EWasmPageTextField PageTextField = FWasmPlatformApplicationMisc::GetPageTextField();
 	if (PageTextField == EWasmPageTextField::None)
 	{
 		return false;
