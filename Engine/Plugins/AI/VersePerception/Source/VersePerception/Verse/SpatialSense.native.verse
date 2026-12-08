@@ -2,6 +2,7 @@
 
 using { /Verse.org/Native }
 using { /Verse.org/SceneGraph }
+using { /Verse.org/SpatialMath }
 using { /Verse.org/Simulation }
 
 @available{MinUploadedAtFNVersion := 4310}
@@ -123,3 +124,44 @@ Perception<public> := module:
     # Remove this detector from the sight sense. Called by the detector's registration handle on Cancel.
     @available{MinUploadedAtFNVersion := 4420}
     UnregisterSightDetector<native><internal>(Detector:sight_detector_component)<transacts>:void
+
+    # Record a sight detection change for the Rewind Debugger. Nothing is recorded unless the caller's transaction commits.
+    @available{MinUploadedAtFNVersion := 4430}
+    TraceSightTransition<native><internal>(Detector:sight_detector_component, Emitter:sight_emitter_component, DetectedEntity:entity, State:sense_detection_state, Clarity:float, Position:vector3, DetectorPosition:vector3)<transacts>:void
+
+    # Record a hearing detection change for the Rewind Debugger. Nothing is recorded unless the caller's transaction commits.
+    @available{MinUploadedAtFNVersion := 4430}
+    TraceHearingTransition<native><internal>(Detector:hearing_detector_component, Emitter:hearing_emitter_component, DetectedEntity:entity, State:sense_detection_state, Loudness:float, Position:vector3)<transacts>:void
+
+    # Record a touch detection change for the Rewind Debugger. Nothing is recorded unless the caller's transaction commits.
+    @available{MinUploadedAtFNVersion := 4430}
+    TraceTouchTransition<native><internal>(Detector:component, Emitter:component, DetectedEntity:entity, State:sense_detection_state)<transacts>:void
+
+    # Record that Detector dropped every open detection and every Active its receivers held, without an Inactive for each.
+    @available{MinUploadedAtFNVersion := 4430}
+    TraceDetectionsReset<native><internal>(Detector:component)<transacts>:void
+
+    # Record that Detector dropped every Active the subscription with SubscriptionId held for Receiver, as when it is cancelled.
+    @available{MinUploadedAtFNVersion := 4430}
+    TraceSubscriptionReset<native><internal>(Detector:component, Receiver:entity, SubscriptionId:int)<transacts>:void
+
+    # Record whether an event about Emitter was delivered to Receiver through the subscription with SubscriptionId, or rejected by its filter.
+    @available{MinUploadedAtFNVersion := 4430}
+    TraceSenseDelivery<native><internal>(Detector:component, Emitter:component, Receiver:entity, SubscriptionId:int, State:sense_detection_state, Delivered:logic)<transacts>:void
+
+    # Record what every subscription decided about one event, in one call. Receivers, SubscriptionIds and Delivered are parallel arrays.
+    @available{MinUploadedAtFNVersion := 4430}
+    TraceSenseDeliveries<native><internal>(Detector:component, Emitter:component, State:sense_detection_state, Receivers:[]entity, SubscriptionIds:[]int, Delivered:[]logic)<transacts>:void
+
+    # Links a component that holds perception state in Verse to the Rewind Debugger trace. Each such component makes one when it
+    # begins simulating, which keeps the component's own base classes unchanged.
+    @available{MinUploadedAtFNVersion := 4430}
+    perception_trace_hook<native><epic_internal> := class:
+        # The component this hook belongs to.
+        Owner<native><epic_internal>:component
+
+        # True while a Rewind Debugger recording runs. The trace sets it, so the owner skips its trace calls without calling native code.
+        var Recording<native><epic_internal>:logic = false
+
+        # Records the detections and deliveries the owner holds now. Called once when a recording starts.
+        WriteTraceBaseline<epic_internal><native_callable>()<transacts>:void = {}

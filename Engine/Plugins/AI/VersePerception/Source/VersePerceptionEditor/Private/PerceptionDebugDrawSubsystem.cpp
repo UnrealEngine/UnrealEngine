@@ -25,10 +25,14 @@ namespace UE::VersePerception::Editor::PerceptionDebugDrawLocals
 	{
 	public:
 		/** Copies the snapshot and computes each shape's world bounds. */
-		FPerceptionDebugSceneProxy(const UPrimitiveComponent& InComponent, const TArray<FSightConeDrawData>& InCones, const TArray<FVolumeDrawData>& InVolumes)
+		FPerceptionDebugSceneProxy(const UPrimitiveComponent& InComponent, const TArray<FSightConeDrawData>& InCones, const TArray<FVolumeDrawData>& InVolumes,
+			const TArray<FLineDrawData>& InLines, const TArray<FMarkerDrawData>& InMarkers, bool bInIgnoreShowFlag)
 			: FPrimitiveSceneProxy(&InComponent)
 			, Cones(InCones)
 			, Volumes(InVolumes)
+			, Lines(InLines)
+			, Markers(InMarkers)
+			, bIgnoreShowFlag(bInIgnoreShowFlag)
 		{
 			bWillEverBeLit = false;
 
@@ -77,12 +81,20 @@ namespace UE::VersePerception::Editor::PerceptionDebugDrawLocals
 						DrawVolume(PDI, Volumes[Index]);
 					}
 				}
+				for (const FLineDrawData& Line : Lines)
+				{
+					DrawLine(PDI, Line);
+				}
+				for (const FMarkerDrawData& Marker : Markers)
+				{
+					DrawMarker(PDI, Marker);
+				}
 			}
 		}
 
 		virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
 		{
-			const bool bShown = IsPerceptionShowFlagEnabled(View->Family->EngineShowFlags);
+			const bool bShown = bIgnoreShowFlag || IsPerceptionShowFlagEnabled(View->Family->EngineShowFlags);
 
 			FPrimitiveViewRelevance Result;
 			Result.bDrawRelevance = bShown;
@@ -94,7 +106,8 @@ namespace UE::VersePerception::Editor::PerceptionDebugDrawLocals
 
 		virtual uint32 GetMemoryFootprint() const override
 		{
-			return sizeof(*this) + GetAllocatedSize() + Cones.GetAllocatedSize() + Volumes.GetAllocatedSize() + ConeBounds.GetAllocatedSize() + VolumeBounds.GetAllocatedSize();
+			return sizeof(*this) + GetAllocatedSize() + Cones.GetAllocatedSize() + Volumes.GetAllocatedSize() + Lines.GetAllocatedSize() + Markers.GetAllocatedSize()
+				+ ConeBounds.GetAllocatedSize() + VolumeBounds.GetAllocatedSize();
 		}
 		//~ End FPrimitiveSceneProxy Interface
 
@@ -110,6 +123,15 @@ namespace UE::VersePerception::Editor::PerceptionDebugDrawLocals
 
 		/** Spatial volumes to draw. */
 		const TArray<FVolumeDrawData> Volumes;
+
+		/** Line segments to draw. */
+		const TArray<FLineDrawData> Lines;
+
+		/** Point markers to draw. */
+		const TArray<FMarkerDrawData> Markers;
+
+		/** Whether views draw this proxy regardless of the Perception show flag. */
+		const bool bIgnoreShowFlag;
 
 		/** World bounds of each entry in Cones, by index. */
 		TArray<FBox> ConeBounds;
@@ -129,17 +151,20 @@ UPerceptionDebugDrawComponent::UPerceptionDebugDrawComponent()
 	bIsEditorOnly = true;
 }
 
-bool UPerceptionDebugDrawComponent::SetDrawData(TArray<UE::VersePerception::Editor::FSightConeDrawData>&& InCones, TArray<UE::VersePerception::Editor::FVolumeDrawData>&& InVolumes)
+bool UPerceptionDebugDrawComponent::SetDrawData(TArray<UE::VersePerception::Editor::FSightConeDrawData>&& InCones, TArray<UE::VersePerception::Editor::FVolumeDrawData>&& InVolumes,
+	TArray<UE::VersePerception::Editor::FLineDrawData>&& InLines, TArray<UE::VersePerception::Editor::FMarkerDrawData>&& InMarkers)
 {
 	using namespace UE::VersePerception::Editor;
 
-	if (Cones == InCones && Volumes == InVolumes)
+	if (Cones == InCones && Volumes == InVolumes && Lines == InLines && Markers == InMarkers)
 	{
 		return false;
 	}
 
 	Cones = MoveTemp(InCones);
 	Volumes = MoveTemp(InVolumes);
+	Lines = MoveTemp(InLines);
+	Markers = MoveTemp(InMarkers);
 
 	DrawBounds = FBox(ForceInit);
 	for (const FSightConeDrawData& Cone : Cones)
@@ -150,22 +175,40 @@ bool UPerceptionDebugDrawComponent::SetDrawData(TArray<UE::VersePerception::Edit
 	{
 		DrawBounds += CalcVolumeBounds(Volume);
 	}
+	for (const FLineDrawData& Line : Lines)
+	{
+		DrawBounds += Line.Start;
+		DrawBounds += Line.End;
+	}
+	for (const FMarkerDrawData& Marker : Markers)
+	{
+		DrawBounds += FBox::BuildAABB(Marker.Location, FVector(FMath::Max(Marker.Size, Marker.RingRadius)));
+	}
 
 	UpdateBounds();
 	MarkRenderStateDirty();
 	return true;
 }
 
+void UPerceptionDebugDrawComponent::SetIgnoreShowFlag(bool bInIgnoreShowFlag)
+{
+	if (bIgnoreShowFlag != bInIgnoreShowFlag)
+	{
+		bIgnoreShowFlag = bInIgnoreShowFlag;
+		MarkRenderStateDirty();
+	}
+}
+
 FPrimitiveSceneProxy* UPerceptionDebugDrawComponent::CreateSceneProxy()
 {
 	using namespace UE::VersePerception::Editor::PerceptionDebugDrawLocals;
 
-	if (Cones.IsEmpty() && Volumes.IsEmpty())
+	if (Cones.IsEmpty() && Volumes.IsEmpty() && Lines.IsEmpty() && Markers.IsEmpty())
 	{
 		return nullptr;
 	}
 
-	return new FPerceptionDebugSceneProxy(*this, Cones, Volumes);
+	return new FPerceptionDebugSceneProxy(*this, Cones, Volumes, Lines, Markers, bIgnoreShowFlag);
 }
 
 FBoxSphereBounds UPerceptionDebugDrawComponent::CalcBounds(const FTransform& LocalToWorld) const
@@ -201,7 +244,7 @@ void UPerceptionDebugDrawSubsystem::Tick(float DeltaTime)
 
 	Super::Tick(DeltaTime);
 
-	const TArray<FLevelEditorViewportClient*> Viewports = GetPerceptionViewports();
+	const TArray<FLevelEditorViewportClient*> Viewports = bSuspended ? TArray<FLevelEditorViewportClient*>() : GetPerceptionViewports();
 	if (Viewports.IsEmpty())
 	{
 		if (bWasShown && DrawComponent != nullptr)
@@ -252,6 +295,11 @@ void UPerceptionDebugDrawSubsystem::Tick(float DeltaTime)
 TStatId UPerceptionDebugDrawSubsystem::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UPerceptionDebugDrawSubsystem, STATGROUP_Tickables);
+}
+
+void UPerceptionDebugDrawSubsystem::SetSuspended(bool bInSuspended)
+{
+	bSuspended = bInSuspended;
 }
 
 TArray<FLevelEditorViewportClient*> UPerceptionDebugDrawSubsystem::GetPerceptionViewports() const

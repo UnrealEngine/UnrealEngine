@@ -16,7 +16,7 @@ namespace verse
 	class sight_detector_component;
 }
 
-/** Ownerless primitive holding the latest perception snapshot; its proxy draws only in views with the Perception show flag. */
+/** Ownerless primitive holding the latest perception snapshot; its proxy draws only in views with the Perception show flag unless told to ignore it. */
 UCLASS(Transient, NotBlueprintable)
 class UPerceptionDebugDrawComponent final : public UPrimitiveComponent
 {
@@ -27,7 +27,11 @@ public:
 	UPerceptionDebugDrawComponent();
 
 	/** Recreates the render state only when the snapshot differs from the current one, and returns whether it did. */
-	bool SetDrawData(TArray<UE::VersePerception::Editor::FSightConeDrawData>&& InCones, TArray<UE::VersePerception::Editor::FVolumeDrawData>&& InVolumes);
+	bool SetDrawData(TArray<UE::VersePerception::Editor::FSightConeDrawData>&& InCones, TArray<UE::VersePerception::Editor::FVolumeDrawData>&& InVolumes,
+		TArray<UE::VersePerception::Editor::FLineDrawData>&& InLines = {}, TArray<UE::VersePerception::Editor::FMarkerDrawData>&& InMarkers = {});
+
+	/** Sets whether the proxy draws in every view, regardless of the Perception show flag. */
+	void SetIgnoreShowFlag(bool bInIgnoreShowFlag);
 
 	//~ Begin UPrimitiveComponent Interface
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
@@ -40,6 +44,15 @@ private:
 
 	/** Spatial volumes in the current snapshot. */
 	TArray<UE::VersePerception::Editor::FVolumeDrawData> Volumes;
+
+	/** Line segments in the current snapshot. */
+	TArray<UE::VersePerception::Editor::FLineDrawData> Lines;
+
+	/** Point markers in the current snapshot. */
+	TArray<UE::VersePerception::Editor::FMarkerDrawData> Markers;
+
+	/** Whether the proxy draws regardless of the Perception show flag. */
+	bool bIgnoreShowFlag = false;
 
 	/** Union of every shape's bounds; invalid when the snapshot is empty. */
 	FBox DrawBounds = FBox(ForceInit);
@@ -62,6 +75,9 @@ public:
 	virtual TStatId GetStatId() const override;
 	virtual bool IsTickableInEditor() const override { return true; }
 	//~ End FTickableGameObject Interface
+
+	/** Stops drawing while suspended, so another overlay can draw this world alone. */
+	void SetSuspended(bool bInSuspended);
 
 private:
 	/** Level viewports on this world whose rendered show flags include Perception. */
@@ -88,4 +104,7 @@ private:
 
 	/** Whether any viewport showed Perception on the previous tick. */
 	bool bWasShown = false;
+
+	/** Whether drawing is suspended by SetSuspended. */
+	bool bSuspended = false;
 };
