@@ -2,8 +2,8 @@
 
 #include "PhysicsAsyncInputSimCallback.h"
 
+#include "EnhancedInputAsyncListener.h"
 #include "PBDRigidsSolver.h"
-#include "PhysicsAsyncInputThreadState.h"
 #include "UObject/NameTypes.h"
 
 FName FPhysicsAsyncInputSimCallback::GetFNameForStatId() const
@@ -14,7 +14,7 @@ FName FPhysicsAsyncInputSimCallback::GetFNameForStatId() const
 
 void FPhysicsAsyncInputSimCallback::OnProcessInputs_Internal(int32 PhysicsStep)
 {
-	// Re-sims have their own replay input already, we don't want to evaluate twice for them
+	// A re-sim already has its own replay input. Do not evaluate the input twice for it.
 	const Chaos::FPhysicsSolverBase* MySolver = GetSolver();
 	if (!MySolver || MySolver->IsResimming())
 	{
@@ -23,8 +23,8 @@ void FPhysicsAsyncInputSimCallback::OnProcessInputs_Internal(int32 PhysicsStep)
 
 	if (ThreadState.IsValid())
 	{
-		// This will drain the queue of input events from the input thread here on 
-		// the physics thread, and then fire any enhanced input events that occured.
-		ThreadState->EvaluateOnPhysicsThread(static_cast<float>(GetSolver()->GetLastDt()));
+		// Drain the queue of input events from the input thread here on the physics thread.
+		// Then fire the Enhanced Input events that occurred.
+		ThreadState->Evaluate(static_cast<float>(GetSolver()->GetLastDt()));
 	}
 }

@@ -5,11 +5,11 @@
 #include "Chaos/SimCallbackObject.h"
 #include "Templates/SharedPointer.h"
 
-struct FPhysicsAsyncInputThreadState;
+struct FEnhancedInputAsyncListenerThreadState;
 
 /**
- * Sim callback that pumps the physics-thread input consumers and runs Enhanced Input evaluation
- * in the ProcessInputs phase of every live physics sim step (not re-sim).
+ * This sim callback drains the physics-thread input consumers and runs the Enhanced Input evaluation.
+ * It runs in the ProcessInputs phase of every live physics sim step, not in a re-sim.
  */
 class FPhysicsAsyncInputSimCallback final
 	: public Chaos::TSimCallbackObject<Chaos::FSimCallbackNoInput, Chaos::FSimCallbackNoOutput, Chaos::ESimCallbackOptions::ProcessInputsInternal>
@@ -20,7 +20,7 @@ public:
 		ExecutionOrder = -100;
 	}
 
-	void SetThreadState(const TSharedPtr<FPhysicsAsyncInputThreadState>& InThreadState)
+	void SetThreadState(const TSharedPtr<FEnhancedInputAsyncListenerThreadState>& InThreadState)
 	{
 		ThreadState = InThreadState;
 	}
@@ -30,8 +30,8 @@ private:
 	virtual void OnProcessInputs_Internal(int32 PhysicsStep) override;
 
 	/**
-	* Provides an entry point into the Async player input queue on the physics thread
-	* and lets this SimCallback decide when to drain its queue of events.
+	* This gives an entry point into the queue of async player input on the physics thread.
+	* It lets this SimCallback decide when to drain its queue of events.
 	*/
-	TSharedPtr<FPhysicsAsyncInputThreadState> ThreadState;
+	TSharedPtr<FEnhancedInputAsyncListenerThreadState> ThreadState;
 };

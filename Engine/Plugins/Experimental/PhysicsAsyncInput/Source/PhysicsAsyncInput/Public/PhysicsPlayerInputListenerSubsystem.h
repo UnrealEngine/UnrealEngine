@@ -2,96 +2,18 @@
 
 #pragma once
 
-#include "EnhancedPlayerInput.h"
+#include "EnhancedInputAsyncListener.h"
 #include "InputActionValue.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Subsystems/WorldSubsystem.h"
-#include "Templates/SharedPointer.h"
-#include "UObject/WeakObjectPtrTemplates.h"
-
-#include <atomic>
+#include "UObject/ObjectPtr.h"
 
 #include "PhysicsPlayerInputListenerSubsystem.generated.h"
 
-class APlayerController;
-class FPhysicsAsyncInputConsumer;
 class FPhysicsAsyncInputSimCallback;
-class IEnhancedPlayerInputAsyncMirror;
 class UEnhancedInputComponent;
 class UEnhancedInputLocalPlayerSubsystem;
-class UEnhancedPlayerInput;
 class UInputAction;
-class UInputComponent;
-class UPlayerInput;
-struct FPhysicsAsyncInputThreadState;
-
-/**
- * Contains data for registering a single ULocalPlayer to be a listener of input on the physics thread
- * with the subsystem. 
- */
-USTRUCT()
-struct FPhysicsInputRegistration
-{
-	GENERATED_BODY()
-
-	/** The authoritative Enhanced Input subsystem this registration mirrors. */
-	UPROPERTY(Transient)
-	TWeakObjectPtr<UEnhancedInputLocalPlayerSubsystem> Source;
-
-	/**
-	 * The mirrored player input, evaluated on the physics thread. Instantiated from
-	 * UPhysicsAsyncInputSettings::PhysicsPlayerInputClass so games can supply their own
-	 * UEnhancedPlayerInput subclass.
-	 */
-	UPROPERTY(Transient)
-	TObjectPtr<UEnhancedPlayerInput> PlayerInput;
-
-	/** PlayerInput's EnhancedPlayerInputAsyncMirror interface, cached at creation; PlayerInput is the rooting reference. */
-	IEnhancedPlayerInputAsyncMirror* Mirror = nullptr;
-
-	/**
-	 * Components pushed via PushInputComponent.
-	 * Weak: owners control lifetime and must pop before destroying a component; the subsystem prunes stale entries.
-	 */
-	UPROPERTY(Transient)
-	TArray<TWeakObjectPtr<UEnhancedInputComponent>> ComponentStack;
-
-	/** Pump consumers for this player's Platform (KBM) and Game (gamepad) lanes; live while the physics route is on. */
-	TSharedPtr<FPhysicsAsyncInputConsumer> PlatformConsumer;
-	TSharedPtr<FPhysicsAsyncInputConsumer> GameConsumer;
-
-	/**
-	 * Snapshot of ComponentStack the physics thread evaluates; rebuilt on the game thread under the
-	 * evaluation lock. Strong on purpose: ComponentStack is weak, so this UPROPERTY is what keeps a
-	 * snapshotted component GC-reachable between the game-thread prune and the physics-thread
-	 * evaluation.
-	 */
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UInputComponent>> StackSnapshot;
-
-	/** The registered player's platform user, used to route device events between registrations. */
-	FPlatformUserId PlatformUser = PLATFORMUSERID_NONE;
-
-	/** Player controller currently carrying this registration's components (game-thread fallback route). */
-	TWeakObjectPtr<APlayerController> ForwardedToController;
-
-	/**
-	 * Source's continuous injections as of the last sync (shallow copies). Holding the source's own
-	 * modifier/trigger instances is how the sync tells a restarted injection (new instances, mirror
-	 * re-duplicates them) from a value update (mirror keeps its trigger state).
-	 */
-	UPROPERTY(Transient)
-	TMap<TObjectPtr<const UInputAction>, FInjectedInput> MirroredInjections;
-
-	/** The source player input whose simulated key events Mirror is receiving, if any. */
-	TWeakObjectPtr<UEnhancedPlayerInput> SimulatedKeySource;
-
-	/** Set when the authoritative subsystem rebuilt its mappings; consumed by the next tick's mirror pass. */
-	bool bMirrorPending = false;
-
-	/** Whether the last mirror was pruned to the stack's listened actions (PhysicsAsyncInput.RestrictMirrorToListenedActions at the time). */
-	bool bMirrorRestricted = false;
-};
 
 /**
  * The physics player input subsystem provides an alternate way to enable input processing
@@ -117,14 +39,20 @@ struct FPhysicsInputRegistration
  *   APlayerController::InputKey) on the registered subsystem's player input are forwarded to the mirror, since
  *   they never pass through the platform input pump. PhysicsAsyncInput.ForwardSimulatedKeys turns this off.
  *
+ * A UEnhancedInputAsyncListener keeps the state of each player: the mirrors, the input pump consumers,
+ * the injections and the game-thread fallback. This subsystem is the physics lane of that listener.
+ * It decides when the physics route is on, and it evaluates the listener before each sim step.
+ *
  * Note: This requires that the input thread be enabled (input.UseInputThread 1) to function.
  */
+// The lane interface and the listener are experimental, and this subsystem is also experimental.
+// Without this guard, each module that includes this header gets a second warning for them.
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+
 UCLASS(MinimalAPI, Experimental, DisplayName = "Physics Player Input Listener Subsystem (Experimental)")
-class UPhysicsPlayerInputListenerSubsystem final : public UTickableWorldSubsystem
+class UPhysicsPlayerInputListenerSubsystem final : public UTickableWorldSubsystem, public IEnhancedInputAsyncListenerLane
 {
 	GENERATED_BODY()
-	
-	friend struct FPhysicsAsyncInputThreadState;
 
 public:
 	PHYSICSASYNCINPUT_API static UPhysicsPlayerInputListenerSubsystem* Get(const UWorld* World);
@@ -152,8 +80,6 @@ public:
 	 *
 	 * Call this on the Game thread.
 	 */
-	// TODO_BH: We should break this out into an interface in enhanced input so that other threads
-	// can more easily implement this kind of system too (like rendering, for predictive camera movement)
 	PHYSICSASYNCINPUT_API void RegisterEnhancedInputSubsystem(UEnhancedInputLocalPlayerSubsystem* Subsystem);
 
 	/**
@@ -192,7 +118,7 @@ public:
 	/** True while pushed components are evaluated on the physics thread (PhysicsAsyncInput.Enable route live). */
 	bool IsPhysicsThreadRouteActive() const
 	{
-		return bPhysicsRouteActive;
+		return Listener && Listener->IsAsyncRouteActive();
 	}
 
 	PHYSICSASYNCINPUT_API uint64 GetLastPressEventCycles() const;
@@ -205,7 +131,7 @@ public:
 	 */
 	uint64 GetPhysicsThreadEvaluationCount() const
 	{
-		return PhysicsThreadEvaluationCount.load(std::memory_order_relaxed);
+		return Listener ? Listener->GetEvaluationCount() : 0;
 	}
 
 protected:
@@ -214,13 +140,16 @@ protected:
 	//~ End UWorldSubsystem interface
 
 private:
+	//~ Begin IEnhancedInputAsyncListenerLane interface
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Async input listening is experimental")
+	virtual const TCHAR* GetConsumerNamePrefix() const override;
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Async input listening is experimental")
+	virtual bool ShouldRestrictMirrorToListenedActions() const override;
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Async input listening is experimental")
+	virtual bool ShouldForwardSimulatedKeys() const override;
+	//~ End IEnhancedInputAsyncListenerLane interface
 
 	void QueueInputThreadStarvationCheck(const UObject* BindingContext);
-
-	FPhysicsInputRegistration* FindRegistration(const UEnhancedInputLocalPlayerSubsystem* Subsystem);
-
-	/** The registration Push/injection target: explicit subsystem, or the first registration when null. */
-	FPhysicsInputRegistration* ResolveTargetRegistration(UEnhancedInputLocalPlayerSubsystem* ForPlayer);
 
 	/** Moves between the physics-thread and game-thread routes when route viability disagrees with the live state. */
 	void ReconcileRoute();
@@ -232,75 +161,21 @@ private:
 	 */
 	void DeactivatePhysicsRoute(bool bBlockOnInFlightEvaluation);
 
-	/** Creates and pump-registers a registration's consumers (physics route on). */
-	void RegisterConsumers(FPhysicsInputRegistration& Registration);
-	void UnregisterConsumers(FPhysicsInputRegistration& Registration);
-	
-	bool IsPrimaryRegistration(const FPhysicsInputRegistration& Registration) const;
-	
-	void RefreshPrimaryConsumerRouting();
-
-	/** Re-mirrors pending registrations and prunes dead sources/components. Game-thread tick upkeep. */
-	void UpdateRegistrations();
-
-	/** Keeps pushed components on their player controller's stack while the physics route is off. */
-	void UpdateGameThreadForwarding();
-	void RemoveGameThreadForwarding(FPhysicsInputRegistration& Registration);
-
-	/** Rebuilds the raw component stack the physics thread evaluates. Caller holds the evaluation lock. */
-	void RebuildStackSnapshot(FPhysicsInputRegistration& Registration);
-
 	/**
-	 * Re-mirrors the registration's player input from its source and restricts it to the actions its
-	 * pushed components listen to. Caller holds the evaluation lock and has checked Source is alive.
+	 * Owns the registrations and the evaluation. It keeps alive each UObject that the physics thread uses.
+	 * Initialize sets it. Use it on the game thread only.
 	 */
-	void MirrorRegistration(FPhysicsInputRegistration& Registration, UEnhancedInputLocalPlayerSubsystem& Source);
-
-	/** Brings the mirror's continuous injections in line with its source subsystem's. Caller holds the evaluation lock. */
-	void SyncContinuousInjections(FPhysicsInputRegistration& Registration);
-
-	/**
-	 * Points the mirror's simulated key forwarding at the source's current player input while the physics
-	 * route is on, and stops it otherwise. Caller holds the evaluation lock.
-	 */
-	void UpdateSimulatedKeyForwarding(FPhysicsInputRegistration& Registration);
-	void StopSimulatedKeyForwarding(FPhysicsInputRegistration& Registration);
-
-	/** Bound to every registered subsystem's ControlMappingsRebuiltDelegate (marks all registrations pending). */
-	UFUNCTION()
-	void HandleAuthoritativeMappingsRebuilt();
-
-	/**
-	 * Notifies registered PT consumers of a player input flush so they can also flush.
-	 */
-	void HandleAuthoritativePlayerInputFlushed(UPlayerInput& FlushedPlayerInput);
-
-	/** Body of the physics-thread evaluation; runs under the thread state's evaluation lock. */
-	void EvaluateInput_PhysicsThread(float DeltaSeconds);
-
 	UPROPERTY(Transient)
-	TArray<FPhysicsInputRegistration> Registrations;
+	TObjectPtr<UEnhancedInputAsyncListener> Listener;
 
-	/** Shared with the sim callback; holds the evaluation lock and the physics-route live flag. */
-	TSharedPtr<FPhysicsAsyncInputThreadState> ThreadState;
-
-	/**
-	 * Array of consumers to delete on next tick.
-	 */
-	TArray<TSharedPtr<FPhysicsAsyncInputConsumer>> RetiredConsumers;
-	
+	/** The solver owns it. Use it on the game thread only. */
 	FPhysicsAsyncInputSimCallback* SimCallback = nullptr;
-	
-	FDelegateHandle PlayerInputFlushedHandle;
-
-	bool bPhysicsRouteActive = false;
-
-	/** Only EvaluateInput_PhysicsThread writes it, under the evaluation lock. */
-	std::atomic<uint64> PhysicsThreadEvaluationCount { 0 };
 
 	/** Contexts registered/pushed since the last tick, pending the deferred starvation check. */
 	TArray<FString> PendingStarvationChecks;
-	
+
 	bool bWarnedMissingInputThread = false;
 	bool bWarnedMissingSolver = false;
 };
+
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS

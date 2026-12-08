@@ -8,6 +8,7 @@ status_remark: 'plugin is EnabledByDefault=false; dormant until gameplay registe
 ## Usage Notes
 
 - `UPhysicsPlayerInputListenerSubsystem` is the only supported entry point. Use this to push and pop UInputComponent's for processing on the physics thread. You should not not add an input component to both the player controller and the physics thread subsystem.
+- The subsystem is the physics lane of `UEnhancedInputAsyncListener` (Enhanced Input), which owns the per-player mirrors, pump consumers, injection sync and game-thread fallback. The subsystem decides when the physics route is on and evaluates the listener before each sim step.
 - Two runtime switches govern routing: the physics route only carries events while the input thread is running (`input.UseInputThread`), and `PhysicsAsyncInput.Enable` (default on, runtime-togglable) selects between physics-thread evaluation and the game-thread fallback.
 - Handlers fire mid-sim-step: results must go to physics-owned state, not game-thread systems. For Chaos modular vehicles the sanctioned merge point is `FModularVehicleSimulation::PreInputRecordCallback` - merging any later (e.g. presimulate) bypasses input recording and breaks resim and networked-input parity.
 - For now, raw touch-driven gameplay must keep a game-thread input path: the consumers drop touch/motion/gesture and absolute mouse-move payloads by design. Touch widgets that press simulated keys (`FInputKeyEventArgs::IsSimulatedInput`) or use continuous injection on the registered subsystem do reach the physics thread.
@@ -21,13 +22,13 @@ status_remark: 'plugin is EnabledByDefault=false; dormant until gameplay registe
 
 ## Dependencies
 
-- `Chaos`/`PhysicsCore` are deliberately private: nothing in `Public/` names a Chaos type, so consumers do not inherit a physics dependency. Solver coupling (the sim callback and thread state) stays in `Private/`.
+- `Chaos`/`PhysicsCore` are deliberately private: nothing in `Public/` names a Chaos type, so consumers do not inherit a physics dependency. Solver coupling (the sim callback) stays in `Private/`.
 - The mirror depends on `UEnhancedPlayerInput`'s control-mapping rebuild being callable without an owning input subsystem. Treat EnhancedInput rebuild-path changes as a review trigger for this module.
 
 ## Adding new code
 
-- Will the physics thread read it? Mutate it only under `FPhysicsAsyncInputThreadState::EvaluationLock`, and remember to keep every UObject the evaluation can reach GC-rooted via a UPROPERTY on the subsystem (the lifetime contract is on the thread state struct).
-- Forwarding a new device payload class? It needs an `On*` override in `FPhysicsAsyncInputConsumer` plus a platform-user routing decision consistent with `SetUserFilter` (release edges always forward), or splitscreen double-delivers events.
+- Will the physics thread read it? Mutate it only under `FEnhancedInputAsyncListenerThreadState::EvaluationLock`, and remember to keep every UObject the evaluation can reach GC-rooted via a UPROPERTY on the listener (the lifetime contract is on the thread state struct).
+- Forwarding a new device payload class? It needs an `On*` override in `FEnhancedInputAsyncListenerConsumer` (Enhanced Input) plus a platform-user routing decision consistent with `SetUserFilter` (release edges always forward), or splitscreen double-delivers events.
 - Physics-lane-specific Enhanced Input behavior? Override the evaluation virtuals on `UPhysicsAsyncPlayerInput`; do not special-case the engine base class.
 - Does it name a Chaos type? Then it belongs in `Private/`, per the dependency policy above.
 

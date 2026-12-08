@@ -1,15 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PhysicsAsyncInputConsumer.h"
+#include "EnhancedInputAsyncListenerConsumer.h"
 
+#include "EnhancedInputAsyncListener.h"
+#include "EnhancedInputModule.h"
 #include "EnhancedPlayerInput.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "HAL/PlatformTime.h"
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
-#include "PhysicsAsyncInputLog.h"
+#include "Logging/LogMacros.h"
+#include "Templates/UnrealTemplate.h"
 
-namespace PhysicsAsyncInput
+namespace UE::EnhancedInput::AsyncListener
 {
 	static FKey MouseButtonToKey(const EMouseButtons::Type Button)
 	{
@@ -25,60 +28,69 @@ namespace PhysicsAsyncInput
 	}
 }
 
-FPhysicsAsyncInputConsumer::FPhysicsAsyncInputConsumer(FString&& InDebugName, bool bInCoalesceAnalogAxis)
+FEnhancedInputAsyncListenerConsumer::FEnhancedInputAsyncListenerConsumer(FString&& InDebugName, bool bInCoalesceAnalogAxis)
 	: DebugName(MoveTemp(InDebugName))
 	, DefaultKeyboardMouseDevice(IPlatformInputDeviceMapper::Get().GetDefaultInputDevice())
 {
 	bCoalesceAnalogAxisInput = bInCoalesceAnalogAxis;
 }
 
-void FPhysicsAsyncInputConsumer::SetTargetPlayerInput(UEnhancedPlayerInput* InPlayerInput)
+void FEnhancedInputAsyncListenerConsumer::SetTargetPlayerInput(UEnhancedPlayerInput* InPlayerInput)
 {
 	TargetPlayerInput = InPlayerInput;
 }
 
-void FPhysicsAsyncInputConsumer::SetUserFilter(FPlatformUserId InFilterUser, bool bInAcceptUserlessEvents)
+void FEnhancedInputAsyncListenerConsumer::SetUserFilter(FPlatformUserId InFilterUser, bool bInAcceptUserlessEvents)
 {
 	FilterUser = InFilterUser;
 	bAcceptUserlessEvents = bInAcceptUserlessEvents;
 }
 
-void FPhysicsAsyncInputConsumer::DrainToPlayerInput(float InDrainDeltaSeconds)
+void FEnhancedInputAsyncListenerConsumer::SetCoalesceAnalogAxis(bool bInCoalesceAnalogAxis)
 {
-	DrainDeltaSeconds = InDrainDeltaSeconds;
+	bCoalesceAnalogAxisInput = bInCoalesceAnalogAxis;
+}
+
+void FEnhancedInputAsyncListenerConsumer::DrainToPlayerInput(IEnhancedInputAsyncListenerLane& InLane, FEnhancedInputAsyncListenerRegistration& InRegistration, EInputEventChannel InChannel, float InDrainDeltaSeconds)
+{
+	// A drain can start during a different drain of this consumer. The guards give the outer drain its values back.
+	TGuardValue<float> DrainDeltaSecondsGuard(DrainDeltaSeconds, InDrainDeltaSeconds);
+	TGuardValue<IEnhancedInputAsyncListenerLane*> DrainLaneGuard(DrainLane, &InLane);
+	TGuardValue<FEnhancedInputAsyncListenerRegistration*> DrainRegistrationGuard(DrainRegistration, &InRegistration);
+	TGuardValue<EInputEventChannel> DrainChannelGuard(DrainChannel, InChannel);
 
 	UE::Input::FScopedAllowOffGameThreadInputEvaluation AllowOffGameThreadEvaluation;
 
-	// Chaos may run each sim step on a different worker thread. drains are serialized by the
-	// owning subsystem's evaluation lock, so re-claiming per drain is safe.
+	// A lane can run each evaluation on a different worker thread. The evaluation lock of the owning
+	// listener serializes the drains, so it is safe to claim the consumer thread again for each drain.
 	ResetConsumerThreadClaim();
 	ProcessQueuedEvents();
 }
 
-void FPhysicsAsyncInputConsumer::DiscardQueuedInput()
+void FEnhancedInputAsyncListenerConsumer::DiscardQueuedInput()
 {
 	ResetConsumerThreadClaim();
 	DiscardQueuedEvents();
 }
 
-uint64 FPhysicsAsyncInputConsumer::GetLastPressEventCycles() const
+uint64 FEnhancedInputAsyncListenerConsumer::GetLastPressEventCycles() const
 {
 	return LastPressEventCycles.load(std::memory_order_relaxed);
 }
 
-const TCHAR* FPhysicsAsyncInputConsumer::GetConsumerName() const
+const TCHAR* FEnhancedInputAsyncListenerConsumer::GetConsumerName() const
 {
 	return *DebugName;
 }
 
-void FPhysicsAsyncInputConsumer::DispatchKeyEvent(const FInputKeyEventArgs& Args, bool bIsPressEdge)
+void FEnhancedInputAsyncListenerConsumer::DispatchKeyEvent(const FInputKeyEventArgs& Args, bool bIsPressEdge)
 {
 	if (TargetPlayerInput == nullptr)
 	{
 		return;
 	}
 
-	TargetPlayerInput->InputKey(Args);
+	DrainLane->HandleKeyEvent(*DrainRegistration, DrainChannel, Args);
 
 	if (bIsPressEdge)
 	{
@@ -86,7 +98,7 @@ void FPhysicsAsyncInputConsumer::DispatchKeyEvent(const FInputKeyEventArgs& Args
 	}
 }
 
-bool FPhysicsAsyncInputConsumer::AcceptsDeviceUser(FPlatformUserId EventUser) const
+bool FEnhancedInputAsyncListenerConsumer::AcceptsDeviceUser(FPlatformUserId EventUser) const
 {
 	if (!EventUser.IsValid())
 	{
@@ -95,7 +107,7 @@ bool FPhysicsAsyncInputConsumer::AcceptsDeviceUser(FPlatformUserId EventUser) co
 	return FilterUser.IsValid() && EventUser == FilterUser;
 }
 
-void FPhysicsAsyncInputConsumer::OnKeyDown(uint64 EventTimestamp, const FInputEventKeyDown& Event)
+void FEnhancedInputAsyncListenerConsumer::OnKeyDown(uint64 EventTimestamp, const FInputEventKeyDown& Event)
 {
 	if (!bAcceptUserlessEvents)
 	{
@@ -111,7 +123,7 @@ void FPhysicsAsyncInputConsumer::OnKeyDown(uint64 EventTimestamp, const FInputEv
 	}
 }
 
-void FPhysicsAsyncInputConsumer::OnKeyUp(uint64 EventTimestamp, const FInputEventKeyUp& Event)
+void FEnhancedInputAsyncListenerConsumer::OnKeyUp(uint64 EventTimestamp, const FInputEventKeyUp& Event)
 {
 	const FKey Key = FInputKeyManager::Get().FindKeyFromCodes(static_cast<uint32>(Event.KeyCode), Event.CharacterCode);
 	if (Key.IsValid())
@@ -122,14 +134,14 @@ void FPhysicsAsyncInputConsumer::OnKeyUp(uint64 EventTimestamp, const FInputEven
 	}
 }
 
-void FPhysicsAsyncInputConsumer::OnMouseDown(uint64 EventTimestamp, const FInputEventMouseDown& Event)
+void FEnhancedInputAsyncListenerConsumer::OnMouseDown(uint64 EventTimestamp, const FInputEventMouseDown& Event)
 {
 	if (!bAcceptUserlessEvents)
 	{
 		return;
 	}
 
-	const FKey Key = PhysicsAsyncInput::MouseButtonToKey(Event.Button);
+	const FKey Key = UE::EnhancedInput::AsyncListener::MouseButtonToKey(Event.Button);
 	if (Key.IsValid())
 	{
 		DispatchKeyEvent(
@@ -138,9 +150,9 @@ void FPhysicsAsyncInputConsumer::OnMouseDown(uint64 EventTimestamp, const FInput
 	}
 }
 
-void FPhysicsAsyncInputConsumer::OnMouseUp(uint64 EventTimestamp, const FInputEventMouseUp& Event)
+void FEnhancedInputAsyncListenerConsumer::OnMouseUp(uint64 EventTimestamp, const FInputEventMouseUp& Event)
 {
-	const FKey Key = PhysicsAsyncInput::MouseButtonToKey(Event.Button);
+	const FKey Key = UE::EnhancedInput::AsyncListener::MouseButtonToKey(Event.Button);
 	if (Key.IsValid())
 	{
 		DispatchKeyEvent(
@@ -149,14 +161,14 @@ void FPhysicsAsyncInputConsumer::OnMouseUp(uint64 EventTimestamp, const FInputEv
 	}
 }
 
-void FPhysicsAsyncInputConsumer::OnMouseDoubleClick(uint64 EventTimestamp, const FInputEventMouseDoubleClick& Event)
+void FEnhancedInputAsyncListenerConsumer::OnMouseDoubleClick(uint64 EventTimestamp, const FInputEventMouseDoubleClick& Event)
 {
 	if (!bAcceptUserlessEvents)
 	{
 		return;
 	}
 
-	const FKey Key = PhysicsAsyncInput::MouseButtonToKey(Event.Button);
+	const FKey Key = UE::EnhancedInput::AsyncListener::MouseButtonToKey(Event.Button);
 	if (Key.IsValid())
 	{
 		DispatchKeyEvent(
@@ -165,14 +177,14 @@ void FPhysicsAsyncInputConsumer::OnMouseDoubleClick(uint64 EventTimestamp, const
 	}
 }
 
-void FPhysicsAsyncInputConsumer::OnMouseWheel(uint64 EventTimestamp, const FInputEventMouseWheel& Event)
+void FEnhancedInputAsyncListenerConsumer::OnMouseWheel(uint64 EventTimestamp, const FInputEventMouseWheel& Event)
 {
 	if (!bAcceptUserlessEvents)
 	{
 		return;
 	}
 
-	// The viewport client also does this, where we pulse a press/release in a single frame for the scroll wheel event.
+	// For a scroll wheel event, send a press and a release in the same frame. The viewport client does the same.
 	const FKey PulseKey = (Event.Delta > 0.0f) ? EKeys::MouseScrollUp : EKeys::MouseScrollDown;
 	DispatchKeyEvent(FInputKeyEventArgs(nullptr, DefaultKeyboardMouseDevice, PulseKey, IE_Pressed, 1.0f, false, EventTimestamp), /*bIsPressEdge*/ true);
 	DispatchKeyEvent(FInputKeyEventArgs(nullptr, DefaultKeyboardMouseDevice, PulseKey, IE_Released, 0.0f, false, EventTimestamp), /*bIsPressEdge*/ false);
@@ -182,7 +194,7 @@ void FPhysicsAsyncInputConsumer::OnMouseWheel(uint64 EventTimestamp, const FInpu
 		/*bIsPressEdge*/ false);
 }
 
-void FPhysicsAsyncInputConsumer::OnRawMouseMove(uint64 EventTimestamp, const FInputEventRawMouseMove& Event)
+void FEnhancedInputAsyncListenerConsumer::OnRawMouseMove(uint64 EventTimestamp, const FInputEventRawMouseMove& Event)
 {
 	if (!bAcceptUserlessEvents)
 	{
@@ -198,15 +210,15 @@ void FPhysicsAsyncInputConsumer::OnRawMouseMove(uint64 EventTimestamp, const FIn
 
 	if (Event.Y != 0)
 	{
-		// Raw mouse Y is screen-space (positive down); the MouseY axis is positive up, matching
-		// the FSceneViewport delta accumulation the game-thread path goes through.
+		// Raw mouse Y is in screen space, where positive is down. The MouseY axis is positive up. This
+		// matches the FSceneViewport delta accumulation that the game-thread route goes through.
 		DispatchKeyEvent(
 			FInputKeyEventArgs(nullptr, DefaultKeyboardMouseDevice, EKeys::MouseY, static_cast<float>(-Event.Y), DrainDeltaSeconds, /*NumSamples*/ 1, EventTimestamp),
 			/*bIsPressEdge*/ false);
 	}
 }
 
-void FPhysicsAsyncInputConsumer::OnControllerAnalog(uint64 EventTimestamp, const FInputEventControllerAnalog& Event)
+void FEnhancedInputAsyncListenerConsumer::OnControllerAnalog(uint64 EventTimestamp, const FInputEventControllerAnalog& Event)
 {
 	if (!AcceptsDeviceUser(Event.PlatformUser))
 	{
@@ -219,7 +231,7 @@ void FPhysicsAsyncInputConsumer::OnControllerAnalog(uint64 EventTimestamp, const
 		/*bIsPressEdge*/ false);
 }
 
-void FPhysicsAsyncInputConsumer::OnControllerButton(uint64 EventTimestamp, const FInputEventControllerButton& Event)
+void FEnhancedInputAsyncListenerConsumer::OnControllerButton(uint64 EventTimestamp, const FInputEventControllerButton& Event)
 {
 	if (Event.bPressed && !AcceptsDeviceUser(Event.PlatformUser))
 	{
@@ -233,13 +245,13 @@ void FPhysicsAsyncInputConsumer::OnControllerButton(uint64 EventTimestamp, const
 		/*bIsPressEdge*/ Event.bPressed && !Event.bRepeat);
 }
 
-void FPhysicsAsyncInputConsumer::OnInputFlush(uint64 EventTimestamp, const FInputEventFlush& Event)
+void FEnhancedInputAsyncListenerConsumer::OnInputFlush(uint64 EventTimestamp, const FInputEventFlush& Event)
 {
 	if (TargetPlayerInput == nullptr)
 	{
 		return;
 	}
 
-	UE_LOGF(LogPhysicsAsyncInput, Log, "%ls: flushing pressed keys (%ls).", *DebugName, LexToString(Event.Reason));
-	TargetPlayerInput->FlushPressedKeys();
+	UE_LOGF(LogEnhancedInput, Log, "%ls: flushing pressed keys (%ls).", *DebugName, LexToString(Event.Reason));
+	DrainLane->HandleFlush(*DrainRegistration, DrainChannel, EventTimestamp, Event.Reason);
 }
