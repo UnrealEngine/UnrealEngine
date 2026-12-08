@@ -452,9 +452,11 @@ void FThreadTimingSharedState::OnBeginSession(Timing::ITimingViewSession& InSess
 	GpuTracks.Reset();
 	CpuTracks.Reset();
 	ThreadGroups.Reset();
+	CpuStackSampleTracks.Reset();
 
 	TimingProfilerTimelineCount = 0;
 	LoadTimeProfilerTimelineCount = 0;
+	CpuStackSamplingTimelineCount = 0;
 
 	if (TimingView)
 	{
@@ -477,9 +479,11 @@ void FThreadTimingSharedState::OnEndSession(Timing::ITimingViewSession& InSessio
 	GpuTracks.Reset();
 	CpuTracks.Reset();
 	ThreadGroups.Reset();
+	CpuStackSampleTracks.Reset();
 
 	TimingProfilerTimelineCount = 0;
 	LoadTimeProfilerTimelineCount = 0;
+	CpuStackSamplingTimelineCount = 0;
 
 	if (TimingView)
 	{
