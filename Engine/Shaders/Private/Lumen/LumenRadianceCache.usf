@@ -1292,17 +1292,54 @@ void CalculateProbeIrradianceCS(
 RWTexture2D<float2> RWProbeOcclusionAtlas;
 RWBuffer<float> RWProbeValid;
 Buffer<float4> ProbeTraceData;
-float OcclusionKernelCosineExponent;
+
+float4 ProbeOcclusionFilterWeights0;
+float ProbeOcclusionFilterWeights1;
+float ProbeOcclusionFilterInvTotalWeight;
 
 #if PROBE_OCCLUSION_HWRT
 groupshared uint SharedNumBackfaces;
 groupshared uint SharedClosestFrontfaceDistance;
 #endif
 
-[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+float GetProbeOcclusionDistance(FProbeDepth ProbeDepth, float MaxOcclusionDistance)
+{
+	// Reduce occlusion on two-sided hits assuming that it's foliage
+	const bool bReduceOcclusion = ProbeDepth.bTwoSided && ProbeDepth.bHit;
+	const float HitDistance = ProbeDepth.HitDistance * (bReduceOcclusion ? 4.0f : 1.0f);
+	return min(HitDistance, MaxOcclusionDistance);
+}
+
+#ifndef PROBE_OCCLUSION_FILTER
+	#define PROBE_OCCLUSION_FILTER 0
+#endif
+
+#define PROBE_OCCLUSION_FILTER_RADIUS (PROBE_OCCLUSION_FILTER == 1 ? 1 : 2)
+
+#if PROBE_OCCLUSION_FILTER
+// Probe tile with borders
+groupshared float SharedOcclusionDistance[(PROBE_OCCLUSION_FILTER_MAX_RESOLUTION + 2 * PROBE_OCCLUSION_FILTER_RADIUS) * (PROBE_OCCLUSION_FILTER_MAX_RESOLUTION + 2 * PROBE_OCCLUSION_FILTER_RADIUS)];
+
+float EncodeSharedOcclusionDistance(float OcclusionDistance, bool bBackface)
+{
+	return bBackface ? -OcclusionDistance : OcclusionDistance;
+}
+
+float DecodeSharedOcclusionDistance(float EncodedOcclusionDistance)
+{
+	return abs(EncodedOcclusionDistance);
+}
+
+bool DecodeSharedOcclusionBackface(float EncodedOcclusionDistance)
+{
+	return (asuint(EncodedOcclusionDistance) >> 31) != 0;
+}
+#endif
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
 void PrepareProbeOcclusionCS(
 	uint3 GroupId : SV_GroupID,
-	uint3 GroupThreadId : SV_GroupThreadID)
+	uint GroupThreadIndex : SV_GroupIndex)
 {
 	uint ProbeTraceIndex = GroupId.z;
 	FProbeTraceData ProbeData = GetProbeTraceDataNoOffset(ProbeTraceData[ProbeTraceIndex]);
@@ -1312,117 +1349,130 @@ void PrepareProbeOcclusionCS(
 	uint OcclusionBorderSize = 1;
 	float NewDataAlpha = ProbeData.bFirstTrace ? 1.0 : NewDataTemporalWeight;
 
+	// Max occluder distance for this probe
+	const float InvCellSize = GetRadianceProbeClipmapInvCellSize(ProbeData.ClipmapIndex);
+	const float MaxOcclusionDistance = sqrt(3.0f) / InvCellSize + length(ProbeWorldOffset[ProbeIndex].xyz);
+
 #if PROBE_OCCLUSION_HWRT
-	if (all(GroupThreadId.xy == 0))
+	if (GroupThreadIndex == 0)
 	{
 		SharedNumBackfaces = 0;
 		SharedClosestFrontfaceDistance = 100000;
 	}
+#endif
 
+#if PROBE_OCCLUSION_FILTER
+	const uint PaddedResolution = RadianceProbeResolution + 2 * PROBE_OCCLUSION_FILTER_RADIUS;
+
+	for (uint PaddedTexelIndex = GroupThreadIndex; PaddedTexelIndex < PaddedResolution * PaddedResolution; PaddedTexelIndex += THREADGROUP_SIZE)
+	{
+		const uint2 PaddedTexelCoord = uint2(PaddedTexelIndex % PaddedResolution, PaddedTexelIndex / PaddedResolution);
+		const uint2 TexelCoord = OctahedralMapWrapBorder(PaddedTexelCoord, PaddedResolution, PROBE_OCCLUSION_FILTER_RADIUS);
+		const FProbeDepth TexelProbeDepth = DecodeProbeDepth(DepthProbeAtlasTexture.Load(uint3(TexelCoord + AtlasBaseCoord * RadianceProbeResolution, 0)));
+		const float OcclusionDistance = GetProbeOcclusionDistance(TexelProbeDepth, MaxOcclusionDistance);
+		const bool bBackface = !TexelProbeDepth.bFrontface && !TexelProbeDepth.bTwoSided;
+		SharedOcclusionDistance[PaddedTexelIndex] = EncodeSharedOcclusionDistance(OcclusionDistance, bBackface);
+	}
+#endif
+
+#if PROBE_OCCLUSION_HWRT || PROBE_OCCLUSION_FILTER
 	GroupMemoryBarrierWithGroupSync();
 #endif
 
 	uint2 FinalOcclusionTexelCoord;
+	uint NumBackfaces = 0;
+	uint ClosestFrontfaceDistance = 100000;
 
-	for (FinalOcclusionTexelCoord.y = GroupThreadId.y; FinalOcclusionTexelCoord.y < FinalOcclusionProbeResolution; FinalOcclusionTexelCoord.y += THREADGROUP_SIZE)
+	for (uint FinalOcclusionTexelIndex = GroupThreadIndex; FinalOcclusionTexelIndex < FinalOcclusionProbeResolution * FinalOcclusionProbeResolution; FinalOcclusionTexelIndex += THREADGROUP_SIZE)
 	{
-		for (FinalOcclusionTexelCoord.x = GroupThreadId.x; FinalOcclusionTexelCoord.x < FinalOcclusionProbeResolution; FinalOcclusionTexelCoord.x += THREADGROUP_SIZE)
+		FinalOcclusionTexelCoord = uint2(FinalOcclusionTexelIndex % FinalOcclusionProbeResolution, FinalOcclusionTexelIndex / FinalOcclusionProbeResolution);
+
+		uint2 ProbeDepthTexelCoord = OctahedralMapWrapBorder(FinalOcclusionTexelCoord, FinalOcclusionProbeResolution, OcclusionBorderSize);
+
+		float AccumulatedDepth = 0;
+		float AccumulatedDepthSq = 0;
+
+	#if PROBE_OCCLUSION_FILTER
+		const int CenterPaddedTexelIndex = int((ProbeDepthTexelCoord.y + PROBE_OCCLUSION_FILTER_RADIUS) * PaddedResolution + ProbeDepthTexelCoord.x + PROBE_OCCLUSION_FILTER_RADIUS);
+		const float CenterSharedOcclusionDistance = SharedOcclusionDistance[CenterPaddedTexelIndex];
+		const bool bBackface = DecodeSharedOcclusionBackface(CenterSharedOcclusionDistance);
+		const float CenterOcclusionDistance = DecodeSharedOcclusionDistance(CenterSharedOcclusionDistance);
+	#else
+		uint2 AtlasCoord = ProbeDepthTexelCoord + AtlasBaseCoord * RadianceProbeResolution;
+
+		FProbeDepth ProbeDepth = DecodeProbeDepth(DepthProbeAtlasTexture.Load(uint3(AtlasCoord, 0)));
+		bool bBackface = !ProbeDepth.bFrontface && !ProbeDepth.bTwoSided;
+		const float CenterOcclusionDistance = GetProbeOcclusionDistance(ProbeDepth, MaxOcclusionDistance);
+	#endif
+
+		const bool bBorderTexel = any(FinalOcclusionTexelCoord < OcclusionBorderSize) || any(FinalOcclusionTexelCoord >= FinalOcclusionProbeResolution - OcclusionBorderSize);
+		NumBackfaces += bBackface && !bBorderTexel ? 1 : 0;
+
+		if (!bBackface)
 		{
-#define FILTER_PROBE_OCCLUSION 0
-#if FILTER_PROBE_OCCLUSION
-			uint2 DestProbeTexelCoord = OctahedralMapWrapBorder(FinalOcclusionTexelCoord, FinalOcclusionProbeResolution, OcclusionBorderSize);
-			float2 DestProbeUV = (DestProbeTexelCoord + float2(0.5f, 0.5f)) / (float)OcclusionProbeResolution;
-			float3 DestDirection = EquiAreaSphericalMapping(DestProbeUV);
-
-			float AccumulatedDepth = 0;
-			float AccumulatedDepthSq = 0;
-			float TotalWeight = 0;
-
-			for (uint Y = 0; Y < RadianceProbeResolution; Y++)
-			{
-				for (uint X = 0; X < RadianceProbeResolution; X++)
-				{
-					float2 SourceProbeUV = (float2(X, Y) + float2(0.5f, 0.5f)) / (float)RadianceProbeResolution;
-					float3 SourceDirection = EquiAreaSphericalMapping(SourceProbeUV);
-
-					float SampleWeight = pow(max(dot(SourceDirection, DestDirection), 0.0f), OcclusionKernelCosineExponent);
-
-					if (SampleWeight > .001f)
-					{
-						FProbeDepth ProbeDepth = DecodeProbeDepth(DepthProbeAtlasTexture.Load(uint3(AtlasBaseCoord * RadianceProbeResolution + uint2(X, Y), 0)));
-						bool bReduceOcclusion = ProbeDepth.bTwoSided;
-						ProbeDepth.HitDistance *= bReduceOcclusion ? 4.0f : 1.0f;
-
-						AccumulatedDepth += ProbeDepth.HitDistance * SampleWeight;
-						AccumulatedDepthSq += ProbeDepth.HitDistance * ProbeDepth.HitDistance * SampleWeight;
-						TotalWeight += SampleWeight;
-					}
-				}
-			}
-
-			if (TotalWeight > 0.0f)
-			{
-				AccumulatedDepth /= TotalWeight;
-				AccumulatedDepthSq /= TotalWeight;
-			}
-
-#else
-			uint2 ProbeDepthTexelCoord = OctahedralMapWrapBorder(FinalOcclusionTexelCoord, FinalOcclusionProbeResolution, OcclusionBorderSize);
-
-			float AccumulatedDepth = 0;
-			float AccumulatedDepthSq = 0;
-			uint NumBackfaces = 0;
-			uint ClosestFrontfaceDistance = 100000;
-
-			uint2 AtlasCoord = ProbeDepthTexelCoord + AtlasBaseCoord * RadianceProbeResolution;
-				
-			FProbeDepth ProbeDepth = DecodeProbeDepth(DepthProbeAtlasTexture.Load(uint3(AtlasCoord, 0)));
-			bool bReduceOcclusion = ProbeDepth.bTwoSided;
-			ProbeDepth.HitDistance *= bReduceOcclusion ? 4.0f : 1.0f;
-			bool bBackface = !ProbeDepth.bFrontface && !ProbeDepth.bTwoSided;
-
-			NumBackfaces += bBackface ? 1 : 0;
-
-			if (!bBackface)
-			{
-				ClosestFrontfaceDistance = min(ClosestFrontfaceDistance, ProbeDepth.HitDistance);
-			}
-
-			AccumulatedDepth += ProbeDepth.HitDistance;
-			AccumulatedDepthSq += ProbeDepth.HitDistance * ProbeDepth.HitDistance;
-
-			#if PROBE_OCCLUSION_HWRT
-				if (NumBackfaces > 0)
-				{
-					InterlockedAdd(SharedNumBackfaces, NumBackfaces); 
-				}
-
-				InterlockedMin(SharedClosestFrontfaceDistance, ClosestFrontfaceDistance);
-			#endif
-
-			if (RadianceProbeResolution != OcclusionProbeResolution)
-			{
-				// Visual assert
-				AccumulatedDepth = 0;
-			}
-#endif
-			uint2 FinalAtlasCoord = FinalOcclusionTexelCoord + FinalOcclusionProbeResolution * AtlasBaseCoord;
-			float InvCellSize = GetRadianceProbeClipmapInvCellSize(ProbeData.ClipmapIndex);
-
-			float2 Occlusion = min(float2(AccumulatedDepth, AccumulatedDepthSq) * float2(InvCellSize, Square(InvCellSize)), MaxHalfFloat);
-			if (NewDataAlpha < 1.0)
-			{
-				float2 HistoryOcclusion = RWProbeOcclusionAtlas[FinalAtlasCoord];
-				Occlusion = lerp(HistoryOcclusion, Occlusion, NewDataAlpha);
-			}
-
-			RWProbeOcclusionAtlas[FinalAtlasCoord] = MakeFinite(Occlusion);
+			ClosestFrontfaceDistance = min(ClosestFrontfaceDistance, CenterOcclusionDistance);
 		}
+
+		#if PROBE_OCCLUSION_FILTER
+		{
+			// Single ray per texel gives no variance at depth edges and grazing angles, so Chebyshev turns into a hard depth test. Gather weighted moments from the neighborhood instead
+			const int FilterRadius = PROBE_OCCLUSION_FILTER_RADIUS;
+
+			UNROLL
+			for (int OffsetY = -FilterRadius; OffsetY <= FilterRadius; ++OffsetY)
+			{
+				UNROLL
+				for (int OffsetX = -FilterRadius; OffsetX <= FilterRadius; ++OffsetX)
+				{
+					const float NeighborDistance = DecodeSharedOcclusionDistance(SharedOcclusionDistance[CenterPaddedTexelIndex + OffsetY * int(PaddedResolution) + OffsetX]);
+
+					const int OffsetLengthSq = OffsetX * OffsetX + OffsetY * OffsetY;
+					const float Weight = OffsetLengthSq == 0 ? 1.0f
+						: OffsetLengthSq == 1 ? ProbeOcclusionFilterWeights0.x
+						: OffsetLengthSq == 2 ? ProbeOcclusionFilterWeights0.y
+						: OffsetLengthSq == 4 ? ProbeOcclusionFilterWeights0.z
+						: OffsetLengthSq == 5 ? ProbeOcclusionFilterWeights0.w
+						: ProbeOcclusionFilterWeights1;
+
+					AccumulatedDepth += NeighborDistance * Weight;
+					AccumulatedDepthSq += NeighborDistance * NeighborDistance * Weight;
+				}
+			}
+
+			AccumulatedDepth *= ProbeOcclusionFilterInvTotalWeight;
+			AccumulatedDepthSq *= ProbeOcclusionFilterInvTotalWeight;
+		}
+		#else
+		{
+			AccumulatedDepth += CenterOcclusionDistance;
+			AccumulatedDepthSq += CenterOcclusionDistance * CenterOcclusionDistance;
+		}
+		#endif
+
+		uint2 FinalAtlasCoord = FinalOcclusionTexelCoord + FinalOcclusionProbeResolution * AtlasBaseCoord;
+
+		float2 Occlusion = min(float2(AccumulatedDepth, AccumulatedDepthSq) * float2(InvCellSize, Square(InvCellSize)), MaxHalfFloat);
+		if (NewDataAlpha < 1.0)
+		{
+			float2 HistoryOcclusion = RWProbeOcclusionAtlas[FinalAtlasCoord];
+			Occlusion = lerp(HistoryOcclusion, Occlusion, NewDataAlpha);
+		}
+
+		RWProbeOcclusionAtlas[FinalAtlasCoord] = MakeFinite(Occlusion);
 	}
+
+#if PROBE_OCCLUSION_HWRT
+	if (NumBackfaces > 0)
+	{
+		InterlockedAdd(SharedNumBackfaces, NumBackfaces);
+	}
+
+	InterlockedMin(SharedClosestFrontfaceDistance, ClosestFrontfaceDistance);
+#endif
 
 	GroupMemoryBarrierWithGroupSync();
 
-	if (all(GroupThreadId.xy == 0))
+	if (GroupThreadIndex == 0)
 	{
 		#if PROBE_OCCLUSION_HWRT
 			float Valid = (SharedNumBackfaces < .1f * RadianceProbeResolution * RadianceProbeResolution

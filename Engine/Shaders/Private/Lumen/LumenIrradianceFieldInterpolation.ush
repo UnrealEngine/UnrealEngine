@@ -216,7 +216,7 @@ float3 SampleIrradianceCacheInterpolated(
 	float3 ProbeCoordFloat = GetRadianceProbeCoordFloat(TranslatedSamplePosition, ClipmapIndex);
 	float3 CornerProbeCoordFloat = ProbeCoordFloat - .5f;
 	uint3 CornerProbeCoord = clamp(int3(CornerProbeCoordFloat), (int3)0, (int3)(RadianceProbeClipmapResolution - 2));
-	float3 LerpAlphas = clamp(frac(CornerProbeCoordFloat), 0.001, 0.999);
+	float3 LerpAlphas = clamp(CornerProbeCoordFloat - CornerProbeCoord, 0.001, 0.999);
 	float ReflectionConeNumTexels = sqrt(1.0f - cos(ReflectionConeHalfAngle)) * RadianceProbeResolution;
 	float ReflectionMipLevel = clamp(log2(ReflectionConeNumTexels), 0, (float)FinalRadianceAtlasMaxMip);
 	
@@ -321,7 +321,7 @@ float3 SampleIrradianceCacheInterpolated(
 	float3 ProbeCoordFloat = GetRadianceProbeCoordFloat(TranslatedPixelPosition, ClipmapIndex);
 	float3 CornerProbeCoordFloat = ProbeCoordFloat - .5f;
 	uint3 CornerProbeCoord = clamp(int3(CornerProbeCoordFloat), (int3)0, (int3)(RadianceProbeClipmapResolution - 2));
-	float3 LerpAlphas = frac(CornerProbeCoordFloat);
+	float3 LerpAlphas = saturate(CornerProbeCoordFloat - CornerProbeCoord);
 
 	float3 Lighting000 = SampleIrradianceCacheProbeCoord(CornerProbeCoord + int3(0, 0, 0), ClipmapIndex, IrradianceProbeUV);
 	float3 Lighting001 = SampleIrradianceCacheProbeCoord(CornerProbeCoord + int3(0, 0, 1), ClipmapIndex, IrradianceProbeUV);
@@ -353,9 +353,14 @@ uint MaxNumProbes;
 
 void HandleInterpolationMisses(FIrradianceCacheInterpolation Interpolation, uint ClipmapIndex, float3 TranslatedSamplePosition)
 {
-	if (!Interpolation.bSuccess)
+	if (Interpolation.bSuccess)
 	{
-		uint ProbeIndex = GetProbeIndexFromIndirectionTexture(Interpolation.ProbeCoord, ClipmapIndex);
+		return;
+	}
+
+	uint ProbeIndex = GetProbeIndexFromIndirectionTexture(Interpolation.ProbeCoord, ClipmapIndex);
+	if (ProbeIndex != INVALID_PROBE_INDEX)
+	{
 		float3 ProbeTranslatedWorldPosition = GetProbeTranslatedWorldPositionNoOffset(Interpolation.ProbeCoord, ClipmapIndex);
 		float3 IdealProbeOffset = TranslatedSamplePosition - ProbeTranslatedWorldPosition;
 		InterlockedAdd(RWProbeInterpolationMisses[ProbeIndex], 1);
