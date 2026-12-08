@@ -3,11 +3,13 @@
 #include "VerseModularTestBridge.h"
 #include "VerseString.h"
 #include "AutoRTFM.h"
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(VerseModularTestBridge)
+#include "ModularTestVerse.modular_test_base.gen.ipp"
+#include "ModularTestVerse.verse_modular_test.gen.ipp"
 
 namespace verse
 {
+	VERSE_MODULAR_TEST_IMPL();
+
 	void verse_modular_test::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 	{
 		verse_modular_test* This = CastChecked<verse_modular_test>(InThis);
