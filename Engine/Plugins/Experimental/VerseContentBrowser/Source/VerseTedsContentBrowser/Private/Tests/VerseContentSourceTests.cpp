@@ -428,6 +428,49 @@ void FVerseContentSourceSpec::Define()
 			TestTrue(TEXT("The material filter does not match the texture"), RejectsRow(ContentSource->MakeSearchBadge(TEXT("type"), TEXT("material")), TextureRow));
 		});
 
+		It("MatchesTheTypesOfTheFieldsOfTwoClasses", [this]()
+		{
+			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			const RowHandle ModuleRow = AddRow(EVersePathKind::Module, TEXT("/Mod"), DomainRow);
+			AddRow(EVersePathKind::Class, TEXT("/Mod/verse_cb_test_texture"), ModuleRow);
+			AddRow(EVersePathKind::Class, TEXT("/Mod/verse_cb_test_material"), ModuleRow);
+			const RowHandle TextureTypeInfoRow = AddTypeInfoRow(TEXT("/Mod/verse_cb_test_texture"));
+			const RowHandle FirstTextureRow = AddRow(EVersePathKind::Field, TEXT("/Mod/FirstTexture"), ModuleRow);
+			StageFieldValue(FirstTextureRow, TextureTypeInfoRow, MakeEngineTextureAssetData());
+			const RowHandle SecondTextureRow = AddRow(EVersePathKind::Field, TEXT("/Mod/SecondTexture"), ModuleRow);
+			StageFieldValue(SecondTextureRow, TextureTypeInfoRow, MakeEngineTextureAssetData());
+			const RowHandle MaterialRow = AddRow(EVersePathKind::Field, TEXT("/Mod/Material"), ModuleRow);
+			StageFieldValue(MaterialRow, AddTypeInfoRow(TEXT("/Mod/verse_cb_test_material")), MakeEngineTextureAssetData());
+
+			// One filter tests every row, so the type of a class is kept for its own fields only
+			const TOptional<UE::Editor::ContentBrowser::FSearchBadge> TextureFilter = ContentSource->MakeSearchBadge(TEXT("type"), TEXT("verse_cb_test_texture"));
+			TestTrue(TEXT("The first texture matches"), MatchesFilter(TextureFilter, FirstTextureRow));
+			TestTrue(TEXT("The material does not match"), RejectsRow(TextureFilter, MaterialRow));
+			TestTrue(TEXT("The second texture, of the same class, matches"), MatchesFilter(TextureFilter, SecondTextureRow));
+			const TOptional<UE::Editor::ContentBrowser::FSearchBadge> MaterialFilter = ContentSource->MakeSearchBadge(TEXT("type"), TEXT("verse_cb_test_material"));
+			TestTrue(TEXT("The material matches its type"), MatchesFilter(MaterialFilter, MaterialRow));
+			TestTrue(TEXT("A texture does not match the material"), RejectsRow(MaterialFilter, SecondTextureRow));
+			TestTrue(TEXT("Both types are values"), GetQueryValues(TEXT("type")).Contains(TEXT("verse_cb_test_material")) && GetQueryValues(TEXT("type")).Contains(TEXT("verse_cb_test_texture")));
+		});
+
+		It("FollowsTheVerseRowOfAClassWhichComesAfterTheFirstTest", [this]()
+		{
+			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			const RowHandle ModuleRow = AddRow(EVersePathKind::Module, TEXT("/Mod"), DomainRow);
+			AddRow(EVersePathKind::Class, TEXT("/Mod/verse_cb_test_texture"), ModuleRow);
+			// The class of the value has a Verse path, but no Verse row yet, so the type comes from its super class until then
+			const RowHandle LateTypeInfoRow = AddTypeInfoRow(TEXT("/Mod/verse_cb_test_late_texture"));
+			const RelationTypeHandle TypeInheritsFromRelation = Storage->FindRelationType(TypeInfo::TypeInheritsFromRelationName);
+			Storage->CreateRelation(TypeInheritsFromRelation, LateTypeInfoRow, AddTypeInfoRow(TEXT("/Mod/verse_cb_test_texture")));
+			const RowHandle FieldRow = AddRow(EVersePathKind::Field, TEXT("/Mod/LateTexture"), ModuleRow);
+			StageFieldValue(FieldRow, LateTypeInfoRow, MakeEngineTextureAssetData());
+
+			const TOptional<UE::Editor::ContentBrowser::FSearchBadge> LateFilter = ContentSource->MakeSearchBadge(TEXT("type"), TEXT("verse_cb_test_late_texture"));
+			TestTrue(TEXT("Before the Verse row of its class, the field has the type of the super class"), RejectsRow(LateFilter, FieldRow));
+			AddRow(EVersePathKind::Class, TEXT("/Mod/verse_cb_test_late_texture"), ModuleRow);
+			TestTrue(TEXT("Then the field has the type of its class"), MatchesFilter(LateFilter, FieldRow));
+		});
+
 		It("ListsOneValueForTheTypesOfOneNameInTwoModules", [this]()
 		{
 			const RowHandle DomainRow = AddRow(EVersePathKind::Domain, TEXT(""), GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));

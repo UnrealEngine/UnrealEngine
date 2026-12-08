@@ -283,6 +283,15 @@ UE::Editor::DataStorage::RowHandle VerseContentBrowser::FindVerseTypeRow(
 	// The registry keeps no type for a field, so the type is the Verse class of its value object, found through the type info row of
 	// the value row. Each step reads TEDS data only, because the Type column sorts on worker threads. A class made for one asset is
 	// not shown, so the walk up the super classes reaches the asset type, such as texture
+	return FindVerseTypeRowOfTypeInfo(Storage, FindFieldValueTypeInfoRow(Storage, VersePathRow));
+}
+
+UE::Editor::DataStorage::RowHandle VerseContentBrowser::FindFieldValueTypeInfoRow(
+	const UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle VersePathRow)
+{
+	using namespace UE::Editor::DataStorage;
+
 	const RelationTypeHandle FieldValueOfRelation = UE::EntityEditor::VerseFields::FindFieldValueOfRelationType(Storage);
 	const RelationTypeHandle TypeInheritsFromRelation = Storage.FindRelationType(UE::Editor::DataStorage::TypeInfo::TypeInheritsFromRelationName);
 	if (!Storage.IsValidRelationType(FieldValueOfRelation) || !Storage.IsValidRelationType(TypeInheritsFromRelation))
@@ -300,6 +309,20 @@ UE::Editor::DataStorage::RowHandle VerseContentBrowser::FindVerseTypeRow(
 			TypeInfoRow = ValueTypeInfoRow;
 		}
 	});
+	return TypeInfoRow;
+}
+
+UE::Editor::DataStorage::RowHandle VerseContentBrowser::FindVerseTypeRowOfTypeInfo(
+	const UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle TypeInfoRow)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const RelationTypeHandle TypeInheritsFromRelation = Storage.FindRelationType(UE::Editor::DataStorage::TypeInfo::TypeInheritsFromRelationName);
+	if (!Storage.IsValidRelationType(TypeInheritsFromRelation))
+	{
+		return InvalidRowHandle;
+	}
 	// A class with no Verse path, such as a native class, gives the Verse path of its first super class with one
 	RowHandle ClassRow = InvalidRowHandle;
 	for (int32 Depth = 0; Storage.IsRowAvailable(TypeInfoRow) && Depth < Private::MaxTypeInfoDepth; ++Depth)

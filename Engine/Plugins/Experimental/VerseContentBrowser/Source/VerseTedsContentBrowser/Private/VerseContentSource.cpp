@@ -217,6 +217,7 @@ void FVerseContentSource::StopObservingItems()
 void FVerseContentSource::ResetTypeCaches()
 {
 	TypeRows->Reset();
+	TypeInfoTypeRows->Reset();
 	bAreLastAssetTypesCurrent = false;
 }
 
@@ -675,7 +676,7 @@ TFunction<bool(UE::Editor::DataStorage::RowHandle Row)> FVerseContentSource::Mak
 		// Verse rows change. FNAME_Find adds no name for a word typed in the search box, so a name which does not exist yet is compared
 		// as text
 		const FName TypeName(Value, FNAME_Find);
-		return [Storage = Storage, TypeRows = TypeRows, TypeName, TypeNameText = FString(Value)](RowHandle Row)
+		return [Storage = Storage, TypeRows = TypeRows, TypeInfoTypeRows = TypeInfoTypeRows, TypeName, TypeNameText = FString(Value)](RowHandle Row)
 		{
 			RowHandle TypeRow = InvalidRowHandle;
 			// A known type row can go before the tick which empties TypeRows
@@ -683,6 +684,26 @@ TFunction<bool(UE::Editor::DataStorage::RowHandle Row)> FVerseContentSource::Mak
 			if (KnownTypeRow && Storage->IsRowAvailable(*KnownTypeRow))
 			{
 				TypeRow = *KnownTypeRow;
+			}
+			else if (GetVersePathKind(*Storage, Row).GetValueOr(EVersePathKind::Undetermined) == EVersePathKind::Field)
+			{
+				// The fields of the assets of one class share its type, which the walk to the type finds through a mapped path, so each
+				// type info row is walked once. The field keeps no entry in TypeRows: its value can change to another class. The type is
+				// kept, as in TypeRows, once its type row has a type info row, since the Verse row of a class below it can still come
+				const RowHandle TypeInfoRow = FindFieldValueTypeInfoRow(*Storage, Row);
+				const RowHandle* KnownInfoTypeRow = TypeInfoTypeRows->Find(TypeInfoRow);
+				if (KnownInfoTypeRow && Storage->IsRowAvailable(*KnownInfoTypeRow))
+				{
+					TypeRow = *KnownInfoTypeRow;
+				}
+				else if (Storage->IsRowAvailable(TypeInfoRow))
+				{
+					TypeRow = FindVerseTypeRowOfTypeInfo(*Storage, TypeInfoRow);
+					if (Storage->IsRowAvailable(GetVersePathTypeInfoRow(*Storage, TypeRow).GetValueOr(FTedsRowHandle{})))
+					{
+						TypeInfoTypeRows->Add(TypeInfoRow, TypeRow);
+					}
+				}
 			}
 			else
 			{
@@ -741,14 +762,39 @@ TArray<FVerseContentSource::FVerseAssetType> FVerseContentSource::FindVerseAsset
 	{
 		return {};
 	}
+	// A project has millions of Verse assets and a few hundred asset classes, so the walk to the type of a field and the class lookups
+	// run once for each class
 	TMap<RowHandle, FVerseAssetType> AssetTypes;
+	TMap<RowHandle, RowHandle> TypeInfoTypeRowCache;
+	TMap<FTopLevelAssetPath, bool> LoadedClasses;
+	auto IsClassLoaded = [&LoadedClasses](const FTopLevelAssetPath& ClassPath)
+	{
+		if (const bool* bKnown = LoadedClasses.Find(ClassPath))
+		{
+			return *bKnown;
+		}
+		return LoadedClasses.Add(ClassPath, FindObject<UClass>(ClassPath) != nullptr);
+	};
+	auto FindTypeRow = [this, &TypeInfoTypeRowCache](RowHandle Row)
+	{
+		if (GetVersePathKind(*Storage, Row).GetValueOr(EVersePathKind::Undetermined) != EVersePathKind::Field)
+		{
+			return VerseContentBrowser::FindVerseTypeRow(*Storage, Row);
+		}
+		const RowHandle TypeInfoRow = VerseContentBrowser::FindFieldValueTypeInfoRow(*Storage, Row);
+		if (const RowHandle* Known = TypeInfoTypeRowCache.Find(TypeInfoRow))
+		{
+			return *Known;
+		}
+		return TypeInfoTypeRowCache.Add(TypeInfoRow, VerseContentBrowser::FindVerseTypeRowOfTypeInfo(*Storage, TypeInfoRow));
+	};
 	const QueryHandle AssetRowsQuery = Storage->RegisterQuery(Queries::Select().Where(VerseContentBrowser::MakeAssetConditions()).Compile());
-	Storage->RunQuery(AssetRowsQuery, Queries::CreateDirectQueryCallbackBinding([this, &AssetTypes](const IDirectQueryContext& Context, const RowHandle* Rows)
+	Storage->RunQuery(AssetRowsQuery, Queries::CreateDirectQueryCallbackBinding([this, &AssetTypes, &IsClassLoaded, &FindTypeRow](const IDirectQueryContext& Context, const RowHandle* Rows)
 	{
 		for (const RowHandle Row : MakeArrayView(Rows, Context.GetRowCount()))
 		{
 			const FAssetData AssetData = VerseContentBrowser::FindVerseAssetData(*Storage, Row);
-			const RowHandle TypeRow = AssetData.IsValid() ? VerseContentBrowser::FindVerseTypeRow(*Storage, Row) : InvalidRowHandle;
+			const RowHandle TypeRow = AssetData.IsValid() ? FindTypeRow(Row) : InvalidRowHandle;
 			if (!Storage->IsRowAvailable(TypeRow))
 			{
 				continue;
@@ -760,10 +806,15 @@ TArray<FVerseContentSource::FVerseAssetType> FVerseContentSource::FindVerseAsset
 					.Name = GetVersePathName(*Storage, TypeRow).GetValueOr(NAME_None),
 					.VersePath = GetVersePathStringForRow(*Storage, TypeRow).GetValueOr(FString()),
 					.AssetClassPath = AssetData.AssetClassPath });
+				continue;
+			}
+			if (AssetData.AssetClassPath == AssetType->AssetClassPath)
+			{
+				continue;
 			}
 			// The filter takes its color and icon from a loaded class, else from the class with the smallest path
-			const bool bIsLoaded = FindObject<UClass>(AssetData.AssetClassPath) != nullptr;
-			const bool bWasLoaded = FindObject<UClass>(AssetType->AssetClassPath) != nullptr;
+			const bool bIsLoaded = IsClassLoaded(AssetData.AssetClassPath);
+			const bool bWasLoaded = IsClassLoaded(AssetType->AssetClassPath);
 			if (bIsLoaded != bWasLoaded ? bIsLoaded : AssetData.AssetClassPath.Compare(AssetType->AssetClassPath) < 0)
 			{
 				AssetType->AssetClassPath = AssetData.AssetClassPath;

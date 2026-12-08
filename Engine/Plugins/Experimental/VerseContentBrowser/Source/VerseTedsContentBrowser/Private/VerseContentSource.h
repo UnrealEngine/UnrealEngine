@@ -160,6 +160,10 @@ private:
 	TSharedRef<TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle>> TypeRows
 		= MakeShared<TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle>>();
 
+	/** The type row of the fields whose values have the class of each type info row, which FindVerseTypeRowOfTypeInfo gives */
+	TSharedRef<TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle>> TypeInfoTypeRows
+		= MakeShared<TMap<UE::Editor::DataStorage::RowHandle, UE::Editor::DataStorage::RowHandle>>();
+
 	/** The domains which UpdateReadOnlyDomains tagged as read-only, shared by the content sources of all the Content Browsers */
 	static TSet<UE::Editor::DataStorage::RowHandle> ReadOnlyDomainRows;
 

@@ -66,6 +66,19 @@ namespace VerseContentBrowser
 		const UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle VersePathRow);
 
+	/** Returns the TedsTypeInfo row of the class of the value object of a field row, or InvalidRowHandle for a field with no value yet */
+	UE::Editor::DataStorage::RowHandle FindFieldValueTypeInfoRow(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle FieldRow);
+
+	/**
+	 * Returns the row of the Verse type of a field whose value has the class of TypeInfoRow, as FindVerseTypeRow. Many fields share a
+	 * class, so a caller can keep the result for each type info row
+	 */
+	UE::Editor::DataStorage::RowHandle FindVerseTypeRowOfTypeInfo(
+		const UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle TypeInfoRow);
+
 	/** Returns the name of the Verse type of a Verse path row, else its kind, such as "module" or "constant" */
 	FText GetVersePathTypeText(
 		const UE::Editor::DataStorage::ICoreProvider& Storage,
