@@ -9,6 +9,43 @@
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "Framework/Application/SlateApplication.h"
 
+namespace UE::Editor::ViewportInteractions::Private
+{
+	/** Pans an ortho camera the same way as right-drag does (UViewportOrthoPanInteraction::OnDragDelta): the scene follows the cursor. */
+	static void PanOrthoCamera(FEditorViewportClientBase& Client, float MouseDeltaX, float MouseDeltaY)
+	{
+		const float UnitsPerPixel = Client.GetOrthoUnitsPerPixel(Client.Viewport);
+		FVector LocationDelta(-MouseDeltaX * UnitsPerPixel, MouseDeltaY * UnitsPerPixel, 0.0f);
+
+		switch (Client.GetViewportType())
+		{
+		case LVT_OrthoTop:
+			LocationDelta = FVector(-MouseDeltaY * UnitsPerPixel, MouseDeltaX * UnitsPerPixel, 0.0f);
+			break;
+		case LVT_OrthoLeft:
+			LocationDelta = FVector(-MouseDeltaX * UnitsPerPixel, 0.0f, MouseDeltaY * UnitsPerPixel);
+			break;
+		case LVT_OrthoBack:
+			LocationDelta = FVector(0.0f, -MouseDeltaX * UnitsPerPixel, MouseDeltaY * UnitsPerPixel);
+			break;
+		case LVT_OrthoBottom:
+			LocationDelta = FVector(-MouseDeltaY * UnitsPerPixel, -MouseDeltaX * UnitsPerPixel, 0.0f);
+			break;
+		case LVT_OrthoRight:
+			LocationDelta = FVector(MouseDeltaX * UnitsPerPixel, 0.0f, MouseDeltaY * UnitsPerPixel);
+			break;
+		case LVT_OrthoFront:
+			LocationDelta = FVector(0.0f, MouseDeltaX * UnitsPerPixel, MouseDeltaY * UnitsPerPixel);
+			break;
+		case LVT_OrthoFreelook:
+		case LVT_Perspective:
+			break;
+		}
+
+		Client.GetViewportNavigationHelper()->LocationDelta += LocationDelta;
+	}
+}
+
 UViewportPanInteraction::UViewportPanInteraction()
 {
 	InteractionName = UE::Editor::ViewportInteractions::PerspectivePan;
@@ -30,7 +67,10 @@ bool UViewportPanInteraction::CanBeActivated() const
 	{
 		if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 		{
-			return EditorViewportClient->IsPerspective();
+			// Ortho views: Alt+middle-drag pans too, matching Alt+middle-drag in perspective views. Plain middle-drag is left alone
+			// in ortho views. Only this class: the subclasses (move/pan, trackpad) use other buttons and stay perspective-only.
+			const bool bOrthoAltPan = EditorViewportClient->IsOrtho() && IsAltDown() && GetClass() == UViewportPanInteraction::StaticClass();
+			return EditorViewportClient->IsPerspective() || bOrthoAltPan;
 		}
 	}
 	return false;
@@ -60,6 +100,12 @@ void UViewportPanInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDelt
 {
 	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
+		if (EditorViewportClient->IsOrtho())
+		{
+			UE::Editor::ViewportInteractions::Private::PanOrthoCamera(*EditorViewportClient, InMouseDeltaX, InMouseDeltaY);
+			return;
+		}
+
 		// TODO: In legacy, invert would also occur when using the trackpad - possibly need to handle this in a different way with ITF?
 		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
 		PanCamera(*EditorViewportClient,

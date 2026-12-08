@@ -650,6 +650,16 @@ void FMouseDeltaTracker::ConvertMovementDeltaToDragRot(FSceneView* InView, FEdit
 	else
 	{
 		InViewportClient->ConvertMovementToDragRot( InOutDragDelta, OutDrag, OutRotation );
+
+		// Ortho views: Alt+middle-drag pans the camera, matching Alt+middle-drag in perspective views. ConvertMovementToDragRot
+		// has no middle-button case for ortho views, so this used to do nothing. Pans the same way as right-drag: the scene
+		// follows the cursor when "Grab and Drag to Move Orthographic Cameras" (bPanMovesCanvas) is on.
+		const FViewport* Viewport = InViewportClient->Viewport;
+		if (Viewport && InViewportClient->IsOrtho() && InViewportClient->IsAltPressed()
+			&& Viewport->KeyState(EKeys::MiddleMouseButton) && !Viewport->KeyState(EKeys::LeftMouseButton) && !Viewport->KeyState(EKeys::RightMouseButton))
+		{
+			OutDrag = GetDefault<ULevelEditorViewportSettings>()->bPanMovesCanvas ? -InOutDragDelta : InOutDragDelta;
+		}
 	}
 }
 
