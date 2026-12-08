@@ -6,8 +6,6 @@
 #include "Misc/Char.h"
 #include "Misc/CString.h"
 #include "Misc/ScopeLock.h"
-#include "Modules/ModuleManager.h"
-#include "SocketSubsystemModule.h"
 
 #if WITH_EDITOR
 
@@ -410,26 +408,8 @@ void FInMemorySocket::EnqueueDatagram(const uint8* Data, int32 Count, int32 From
 
 FInMemorySocketSubsystem* FInMemorySocketSubsystem::Get()
 {
-	static FInMemorySocketSubsystem* Singleton = []()
-	{
-		static FInMemorySocketSubsystem Instance;
-
-		// Best-effort debug registration; the registry never owns it and its shutdown only calls the no-op Shutdown()
-		if (FSocketSubsystemModule* SocketSubsystemModule = FModuleManager::GetModulePtr<FSocketSubsystemModule>("Sockets"))
-		{
-			SocketSubsystemModule->RegisterSocketSubsystem(GetSubsystemName(), &Instance);
-		}
-
-		return &Instance;
-	}();
-
-	return Singleton;
-}
-
-FName FInMemorySocketSubsystem::GetSubsystemName()
-{
-	static const FName SubsystemName("InMemory");
-	return SubsystemName;
+	static FInMemorySocketSubsystem Instance;
+	return &Instance;
 }
 
 bool FInMemorySocketSubsystem::Init(FString& Error)

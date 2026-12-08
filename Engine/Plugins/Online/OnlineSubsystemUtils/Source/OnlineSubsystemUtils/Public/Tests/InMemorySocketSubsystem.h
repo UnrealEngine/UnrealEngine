@@ -105,15 +105,12 @@ private:
 
 /**
  * Test-only socket subsystem that routes datagrams through in-process queues instead of the kernel, removing OS
- * loopback timing from the net test harness. Reach it through UInMemoryNetDriver, or by name ("InMemory") for debugging.
+ * loopback timing from the net test harness. Reach it through UInMemoryNetDriver.
  */
 class FInMemorySocketSubsystem : public ISocketSubsystem
 {
 public:
 	static ONLINESUBSYSTEMUTILS_API FInMemorySocketSubsystem* Get();
-
-	/** Name this subsystem registers under ("InMemory"). */
-	static ONLINESUBSYSTEMUTILS_API FName GetSubsystemName();
 
 	//~ Begin ISocketSubsystem Interface
 	virtual bool Init(FString& Error) override;
