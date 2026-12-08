@@ -31,7 +31,7 @@
 #include "SkeletalRenderPublic.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "UnrealEngine.h"
-#include "MeshCardBuild.h"
+#include "MeshCardRepresentation.h"
 #include "SkinningDefinitions.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "PSOPrecacheSettings.h"

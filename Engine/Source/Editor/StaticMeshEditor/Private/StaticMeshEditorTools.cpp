@@ -53,7 +53,7 @@
 #include "PerPlatformPropertyCustomization.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/ScopedSlowTask.h"
-#include "MeshCardRepresentation.h"
+#include "MeshCardBuild.h"
 #include "NaniteDefinitions.h"
 #include "NaniteLayout.h"
 

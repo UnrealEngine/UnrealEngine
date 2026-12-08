@@ -16,8 +16,7 @@
 #include "Engine/Engine.h"		// for GEngine definition
 #include "UnrealEngine.h"		// for GetCachedScalabilityCVars
 #include "MeshCardRepresentation.h"
-#include "MeshCardBuild.h"
-#include "DistanceFieldAtlas.h"
+#include "DistanceFieldVolumeData.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "MeshPaintVisualize.h"
 

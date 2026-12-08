@@ -14,10 +14,10 @@
 #include "LumenRadianceCache.h"
 #include "DynamicMeshBuilder.h"
 #include "LumenScreenProbeGather.h"
-#include "DistanceFieldAtlas.h"
+#include "DistanceFieldVolumeData.h"
 #include "LumenSurfaceCacheFeedback.h"
 #include "LumenVisualizationData.h"
-#include "MeshCardBuild.h"
+#include "MeshCardRepresentation.h"
 #include "LumenReflections.h"
 #include "InstanceDataSceneProxy.h"
 #include "LumenHardwareRayTracingCommon.h"
@@ -1665,4 +1665,4 @@ void FLumenSceneRenderer::DrawSurfaceCachePDIVisualization(const FLumenSceneFram
 			DrawWireSphere(&ViewPDI, LumenSceneCameraOrigin, MarkerColor, 10 * (1 << ClipmapIndex), 32, SDPG_World);
 		}
 	}
-}
+}

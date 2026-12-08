@@ -78,7 +78,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
-#include "DistanceFieldAtlas.h"
+#include "DistanceFieldVolumeData.h"
 #include "ScopedDeferMaterialQualityRecache.h"
 #include "SystemSettings.h"
 #include "EngineUtils.h"

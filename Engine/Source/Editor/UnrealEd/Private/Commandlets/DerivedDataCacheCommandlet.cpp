@@ -14,7 +14,7 @@ DerivedDataCacheCommandlet.cpp: Commandlet for DDC maintenence
 #include "Cooker/CookInfoStub.h"
 #include "CookOnTheSide/CookLog.h"
 #include "DerivedDataCache.h"
-#include "DistanceFieldAtlas.h"
+#include "DistanceFieldVolumeData.h"
 #include "Editor.h"
 #include "EditorWorldUtils.h"
 #include "Engine/AssetManager.h"

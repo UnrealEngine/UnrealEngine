@@ -35,7 +35,7 @@
 #include "StaticMeshResources.h"
 #include "PhysicalMaterials/PhysicalMaterialMask.h"
 
-#include "DistanceFieldAtlas.h"
+#include "DistanceFieldVolumeData.h"
 #include "MeshCardRepresentation.h"
 #include "Components/BrushComponent.h"
 #include "ComponentRecreateRenderStateContext.h"

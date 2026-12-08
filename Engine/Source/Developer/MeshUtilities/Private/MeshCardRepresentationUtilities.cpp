@@ -10,7 +10,7 @@
 #include "StaticMeshResources.h"
 #include "MeshCardBuild.h"
 #include "MeshCardRepresentation.h"
-#include "DistanceFieldAtlas.h"
+#include "DistanceFieldVolumeData.h"
 #include "MeshRepresentationCommon.h"
 #include "MeshUtilitiesCommon.h"
 #include "Containers/BinaryHeap.h"

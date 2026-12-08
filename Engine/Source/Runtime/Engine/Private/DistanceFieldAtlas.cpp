@@ -40,8 +40,6 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #endif
 
-#include <atomic>
-
 #define LOCTEXT_NAMESPACE "DistanceField"
 
 #if ENABLE_COOK_STATS
@@ -225,14 +223,9 @@ void BuildSignedDistanceFieldBuildSectionData(
 	}
 }
 
-void FDistanceFieldVolumeData::CacheDerivedData(const FString& InStaticMeshDerivedDataKey, const ITargetPlatform* TargetPlatform, UStaticMesh* Mesh, FStaticMeshRenderData& RenderData, UStaticMesh* GenerateSource, float DistanceFieldResolutionScale, bool bGenerateDistanceFieldAsIfTwoSided)
+void CacheDistanceFieldDerivedData(FDistanceFieldVolumeData& VolumeData, UStaticMesh* Mesh, UStaticMesh* GenerateSource, float DistanceFieldResolutionScale, bool bGenerateDistanceFieldAsIfTwoSided)
 {
-	CacheDerivedData(Mesh, GenerateSource, DistanceFieldResolutionScale, bGenerateDistanceFieldAsIfTwoSided);
-}
-
-void FDistanceFieldVolumeData::CacheDerivedData(UStaticMesh* Mesh, UStaticMesh* GenerateSource, float DistanceFieldResolutionScale, bool bGenerateDistanceFieldAsIfTwoSided)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FDistanceFieldVolumeData::CacheDerivedData);
+	TRACE_CPUPROFILER_EVENT_SCOPE(CacheDistanceFieldDerivedData);
 	COOK_STAT(auto Timer = DistanceFieldCookStats::UsageStats.TimeSyncWork());
 
 	TArray<FSignedDistanceFieldBuildSectionData> BuildSectionData;
@@ -305,7 +298,7 @@ void FDistanceFieldVolumeData::CacheDerivedData(UStaticMesh* Mesh, UStaticMesh* 
 	{
 		COOK_STAT(Timer.AddHit(int64(DerivedData.GetSize())));
 		FMemoryReaderView Ar(DerivedData.GetView(), /*bIsPersistent=*/ true);
-		Serialize(Ar, Mesh);
+		VolumeData.Serialize(Ar, Mesh);
 
 		BeginCacheMeshCardRepresentation(Mesh, *Mesh->GetRenderData(), DistanceFieldKey);
 	}
@@ -314,7 +307,7 @@ void FDistanceFieldVolumeData::CacheDerivedData(UStaticMesh* Mesh, UStaticMesh* 
 		check(Mesh && GenerateSource);
 
 		// Mark that this resource is async building
-		bAsyncBuilding = true;
+		VolumeData.bAsyncBuilding = true;
 
 		// We don't actually build the resource until later, so only track the cycles used here.
 		COOK_STAT(Timer.TrackCyclesOnly());
@@ -388,23 +381,6 @@ void FDistanceFieldVolumeData::CacheDerivedData(UStaticMesh* Mesh, UStaticMesh* 
 }
 
 #endif
-
-std::atomic<uint64> NextDistanceFieldVolumeDataId { 1 };
-
-FDistanceFieldVolumeData::FDistanceFieldVolumeData() :
-	LocalSpaceMeshBounds(ForceInit),
-	bMostlyTwoSided(false),
-	bAsyncBuilding(false)
-{
-	Id = NextDistanceFieldVolumeDataId++;
-}
-
-void FDistanceFieldVolumeData::Serialize(FArchive& Ar, UObject* Owner)
-{
-	// Note: this is derived data, no need for versioning (bump the DDC guid)
-	Ar << LocalSpaceMeshBounds << bMostlyTwoSided << Mips << AlwaysLoadedMip;
-	StreamableMips.Serialize(Ar, Owner, 0);
-}
 
 int32 GUseAsyncDistanceFieldBuildQueue = 1;
 static FAutoConsoleVariableRef CVarAOAsyncBuildQueue(

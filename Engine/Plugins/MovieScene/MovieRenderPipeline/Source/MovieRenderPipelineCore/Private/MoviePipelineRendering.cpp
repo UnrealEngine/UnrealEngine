@@ -32,7 +32,7 @@
 #include "RendererInterface.h"
 #include "LandscapeSubsystem.h"
 #include "EngineModule.h"
-#include "DistanceFieldAtlas.h"
+#include "DistanceFieldVolumeData.h"
 #include "MeshCardRepresentation.h"
 #include "AssetCompilingManager.h"
 #include "ShaderCompiler.h"

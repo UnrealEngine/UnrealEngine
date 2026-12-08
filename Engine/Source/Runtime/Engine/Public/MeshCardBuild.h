@@ -5,14 +5,11 @@
 #include "Async/AsyncWork.h"
 #include "DerivedMeshDataTaskUtils.h"
 #include "MeshCardRepresentation.h"
-#include "RenderDeferredCleanup.h"
 #include "IAssetCompilingManager.h"
 
 #if WITH_EDITORONLY_DATA
 #include "MeshUtilities.h"
 #endif
-
-#include <atomic>
 
 class FAsyncCompilationNotification;
 class FObjectCacheContextScope;
@@ -21,193 +18,16 @@ class FDistanceFieldVolumeData;
 struct FAppendToClassSchemaContext;
 struct FSignedDistanceFieldBuildSectionData;
 
-class FLumenCardBuildData
+namespace MeshCardRepresentation
 {
-public:
-	FLumenCardOBBf OBB;
-	uint8 AxisAlignedDirectionIndex;
-	ELumenCardDilationMode DilationMode = ELumenCardDilationMode::Disabled;
+	// Generation config
+	ENGINE_API float GetMinDensity();
+	ENGINE_API float GetNormalTreshold();
 
-	bool ContainsNaN() const
-	{
-		return OBB.ContainsNaN();
-	}
-
-	friend FArchive& operator<<(FArchive& Ar, FLumenCardBuildData& Data)
-	{
-		// Note: this is derived data, no need for versioning (bump the DDC guid)
-		Ar << Data.OBB;
-		Ar << Data.AxisAlignedDirectionIndex;
-		return Ar;
-	}
+	// Debugging
+	ENGINE_API bool IsDebugMode();
+	ENGINE_API int32 GetDebugSurfelDirection();
 };
-
-class FLumenCardBuildDebugData
-{
-public:
-	enum class ESurfelType : uint8
-	{
-		Valid,
-		Invalid,
-
-		Idle,
-		Cluster,
-		Used
-	};
-
-	struct FRay
-	{
-		FVector3f RayStart;
-		FVector3f RayEnd;
-		bool bHit;
-	};
-
-	struct FSurfel
-	{
-		FVector3f Position;
-		FVector3f Normal;
-		float Coverage = 0.0f;
-		float Visibility = 1.0f;
-		int32 SourceSurfelIndex = -1;
-		ESurfelType Type;
-	};
-
-	struct FSurfelCluster
-	{
-		TArray<FSurfel> Surfels;
-		TArray<FRay> Rays;
-	};
-
-	TArray<FSurfel> Surfels;
-	TArray<FRay> SurfelRays;
-	TArray<FSurfelCluster> Clusters;
-	int32 NumSurfels = 0;
-
-	void Init()
-	{
-		Surfels.Reset();
-		SurfelRays.Reset();
-		Clusters.Reset();
-		NumSurfels = 0;
-	}
-};
-
-class FMeshCardsBuildData
-{
-public:
-	FBox Bounds = FBox(ForceInit);
-	bool bMostlyTwoSided = false;
-	TArray<FLumenCardBuildData> CardBuildData;
-
-	// Temporary debug visualization data, don't serialize
-	FLumenCardBuildDebugData DebugData;
-
-	bool ContainsNaN() const
-	{
-		return Bounds.ContainsNaN() || CardBuildData.ContainsByPredicate([](const FLumenCardBuildData& Data) { return Data.ContainsNaN(); });
-	}
-
-	void FitToNewBounds(const FBox& NewBounds);
-
-	friend FArchive& operator<<(FArchive& Ar, FMeshCardsBuildData& Data)
-	{
-		// Note: this is derived data, no need for versioning (bump the DDC guid)
-		Ar << Data.Bounds;
-		Ar << Data.bMostlyTwoSided;
-		Ar << Data.CardBuildData;
-		return Ar;
-	}
-};
-
-// Unique id per card representation data instance.
-class FCardRepresentationDataId
-{
-public:
-	uint32 Value = 0;
-
-	bool IsValid() const
-	{
-		return Value != 0;
-	}
-
-	bool operator==(FCardRepresentationDataId B) const
-	{
-		return Value == B.Value;
-	}
-
-	friend uint32 GetTypeHash(FCardRepresentationDataId DataId)
-	{
-		return GetTypeHash(DataId.Value);
-	}
-};
-
-/** Card representation payload and output of the mesh build process. */
-class FCardRepresentationData : public FDeferredCleanupInterface
-{
-public:
-
-	FMeshCardsBuildData MeshCardsBuildData;
-
-	FCardRepresentationDataId CardRepresentationDataId;
-
-	FCardRepresentationData()
-	{
-		// 0 means invalid id.
-		static std::atomic<uint32> NextCardRepresentationId { 1 };
-		CardRepresentationDataId.Value = NextCardRepresentationId++;
-	}
-
-	void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const
-	{
-		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(*this));
-	}
-
-	SIZE_T GetResourceSizeBytes() const
-	{
-		FResourceSizeEx ResSize;
-		GetResourceSizeEx(ResSize);
-		return ResSize.GetTotalMemoryBytes();
-	}
-
-	bool ContainsNaN() const
-	{
-		return MeshCardsBuildData.ContainsNaN();
-	}
-
-#if WITH_EDITORONLY_DATA
-
-	void CacheDerivedData(
-		const FString& InDDCKey,
-		UStaticMesh* Mesh,
-		UStaticMesh* GenerateSource,
-		int32 MaxLumenMeshCards,
-		bool bGenerateDistanceFieldAsIfTwoSided,
-		FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData = FSourceMeshDataForDerivedDataTask(),
-		TArray<FSignedDistanceFieldBuildPartData>&& OptionalPartData = TArray<FSignedDistanceFieldBuildPartData>());
-
-	UE_DEPRECATED(5.6, "Provide OptionalSourceMeshData by value (ideally using MoveTemp(...) to avoid copying the data)")
-	void CacheDerivedData(
-		const FString& InDDCKey,
-		const ITargetPlatform* TargetPlatform,
-		UStaticMesh* Mesh,
-		UStaticMesh* GenerateSource,
-		int32 MaxLumenMeshCards,
-		bool bGenerateDistanceFieldAsIfTwoSided,
-		FSourceMeshDataForDerivedDataTask* OptionalSourceMeshData)
-	{
-		CacheDerivedData(InDDCKey, Mesh, GenerateSource, MaxLumenMeshCards, bGenerateDistanceFieldAsIfTwoSided, OptionalSourceMeshData ? *OptionalSourceMeshData : FSourceMeshDataForDerivedDataTask());
-	}
-
-#endif
-
-	friend FArchive& operator<<(FArchive& Ar, FCardRepresentationData& Data)
-	{
-		// Note: this is derived data, no need for versioning (bump the DDC guid)
-		Ar << Data.MeshCardsBuildData;
-		return Ar;
-	}
-};
-
 
 class FAsyncCardRepresentationTask;
 class FAsyncCardRepresentationTaskWorker : public FNonAbandonableTask

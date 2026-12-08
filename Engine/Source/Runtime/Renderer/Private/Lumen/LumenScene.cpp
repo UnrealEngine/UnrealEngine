@@ -28,7 +28,7 @@
 #include "Lumen/LumenSurfaceCacheFeedback.h"
 #include "Lumen/LumenUniqueList.h"
 #include "Lumen/LumenViewState.h"
-#include "MeshCardBuild.h"
+#include "MeshCardRepresentation.h"
 #include "Misc/LargeWorldCoordinates.h"
 #include "Misc/LargeWorldRenderPosition.h"
 #include "MultiGPU.h"

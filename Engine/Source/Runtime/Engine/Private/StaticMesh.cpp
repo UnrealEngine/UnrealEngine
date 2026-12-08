@@ -5059,7 +5059,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 					BuildSettings.DistanceFieldReplacementMesh->ConditionalPostLoad();
 				}
 
-				LODResources[0].DistanceFieldData->CacheDerivedData(Owner, MeshToGenerateFrom, BuildSettings.DistanceFieldResolutionScale, BuildSettings.bGenerateDistanceFieldAsIfTwoSided);
+				CacheDistanceFieldDerivedData(*LODResources[0].DistanceFieldData, Owner, MeshToGenerateFrom, BuildSettings.DistanceFieldResolutionScale, BuildSettings.bGenerateDistanceFieldAsIfTwoSided);
 			}
 			else
 			{

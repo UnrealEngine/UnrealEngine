@@ -20,7 +20,7 @@
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
 #include "DistanceField/DistanceFieldSceneExtension.h"
-#include "DistanceFieldAtlas.h"
+#include "DistanceFieldVolumeData.h"
 #include "DistanceFieldLightingShared.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "GlobalDistanceField.h"

@@ -21,7 +21,7 @@
 
 #include "StaticMeshNaniteData.h"
 #include "StaticMeshResources.h"
-#include "DistanceFieldAtlas.h"
+#include "DistanceFieldVolumeData.h"
 #include "SEditorViewport.h"
 #include "AdvancedPreviewScene.h"
 #include "SStaticMeshEditorViewport.h"

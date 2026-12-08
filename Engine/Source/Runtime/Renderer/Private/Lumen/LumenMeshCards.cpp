@@ -4,7 +4,6 @@
 #include "MeshCardRepresentation.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "LumenHeightfields.h"
-#include "MeshCardBuild.h"
 #include "InstanceDataSceneProxy.h"
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenSceneExtension.h"

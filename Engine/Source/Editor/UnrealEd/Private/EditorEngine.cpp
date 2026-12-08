@@ -231,7 +231,7 @@
 #include "PhysicsPublic.h"
 #include "Engine/CoreSettings.h"
 #include "ShaderCompiler.h"
-#include "DistanceFieldAtlas.h"
+#include "DistanceFieldVolumeData.h"
 #include "MeshCardRepresentation.h"
 
 #include "IPixelInspectorProvider.h"

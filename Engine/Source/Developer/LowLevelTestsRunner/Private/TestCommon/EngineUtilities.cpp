@@ -7,7 +7,7 @@
 
 #include "CoreMinimal.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "DistanceFieldAtlas.h"
+#include "DistanceFieldVolumeData.h"
 #include "EngineFontServices.h"
 #include "Engine/GameEngine.h"
 #include "Modules/ModuleManager.h"

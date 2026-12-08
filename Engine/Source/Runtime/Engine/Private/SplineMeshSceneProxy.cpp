@@ -12,8 +12,8 @@
 #include "RayTracingInstance.h"
 #include "SceneInterface.h"
 #include "SplineMeshSceneProxyDesc.h"
-#include "DistanceFieldAtlas.h"
-#include "MeshCardBuild.h"
+#include "DistanceFieldVolumeData.h"
+#include "MeshCardRepresentation.h"
 
 IMPLEMENT_TYPE_LAYOUT(FSplineMeshVertexFactoryShaderParameters);
 

@@ -29,7 +29,7 @@
 #include "ImageWriteStream.h"
 #include "MoviePipelineAntiAliasingSetting.h"
 #include "MoviePipelineOutputBuilder.h"
-#include "DistanceFieldAtlas.h"
+#include "DistanceFieldVolumeData.h"
 #include "UObject/SoftObjectPath.h"
 #include "MoviePipelineOutputSetting.h"
 #include "MoviePipelinePrimaryConfig.h"
