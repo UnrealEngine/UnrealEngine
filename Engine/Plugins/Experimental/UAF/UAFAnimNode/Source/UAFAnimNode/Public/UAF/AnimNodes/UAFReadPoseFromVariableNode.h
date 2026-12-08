@@ -45,9 +45,9 @@ namespace UE::UAF
 		FUAFPushPoseFromVariableAnimOp ReadPoseAnimOp;
 		const FUAFReadPoseFromVariableNodeDesc& NodeDesc;
 		
-		// Holds a share of the variable's bundle implementation, which the anim op points into.
-		// A writer overriding the variable later in the frame would otherwise drop the last reference and destroy what the op is about to read.
-		FUAFValueBundle CachedVariableValue;
+		// Copy of a variable that ReadVariable cannot reach in place, such as an Input variable.
+		// The anim op reads this copy in place of the variable's own storage.
+		FUAFValueBundle FallbackVariableValue;
 	};
 }
 

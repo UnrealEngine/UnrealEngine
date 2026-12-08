@@ -2,9 +2,7 @@
 
 #include "UAF/AnimNodes/UAFReadPoseFromVariableNode.h"
 
-#include "Graph/AnimNext_LODPose.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
-#include "UAF/ValueRuntime/IVirtualValueBundle.h"
 #include "UAFAssetInstance.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFReadPoseFromVariableNode)
@@ -28,10 +26,10 @@ namespace UE::UAF
 
 	void FUAFReadPoseFromVariableNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		// Released each update, the op only ever holds a non-owning pointer into this value
-		ReadPoseAnimOp.ClearCachedPose();
-		CachedVariableValue.SetAsRefPose();
-		
+		// Cleared every update - a variable that fails to resolve must not leave the op reading through a stale pointer.
+		ReadPoseAnimOp.SetPoseVariable(nullptr);
+		FallbackVariableValue.SetAsRefPose();
+
 		if (NodeDesc.PoseVariable.IsNone())
 		{
 			return;
@@ -42,25 +40,19 @@ namespace UE::UAF
 		{
 			return;
 		}
-		
-		if (VariablesOwner->GetVariable<FUAFValueBundle>(NodeDesc.PoseVariable, CachedVariableValue) == EPropertyBagResult::Success)
-		{
-			if (const IVirtualValueBundle* Impl = CachedVariableValue.GetImpl())
+
+		// Variable access is update-phase only, so the variable is resolved here and read during evaluation.
+		// A Write Pose To Variable evaluated earlier in the same pass is then seen by this node.
+		const EPropertyBagResult Result = VariablesOwner->ReadVariable<FUAFValueBundle>(NodeDesc.PoseVariable, [this](const FUAFValueBundle& PoseVariable)
 			{
-				// Prefer grabbing a pose snapshot that can be used to validate the schema at eval time.
-				if (const FPoseValueBundleSnapshot* PoseSnapshot = Impl->GetValueBundleSnapshot())
-				{
-					ReadPoseAnimOp.SetCachedPoseSnapshot(PoseSnapshot);
-				}
-				else if (const FAnimNextGraphLODPose* LODPose = Impl->GetLODPose())
-				{
-					// Fallback to LOD pose for providers without a value bundle that still use the legacy LOD pose path
-					if (LODPose->LODPose.IsValid())
-					{
-						ReadPoseAnimOp.SetCachedLODPose(LODPose);
-					}
-				}
-			}
+				ReadPoseAnimOp.SetPoseVariable(&PoseVariable);
+			});
+
+		// ReadVariable cannot reach Input variables, or Output variables without live storage.
+		// Nothing inside UAF writes those during the pass, so a copy taken now is current.
+		if (Result != EPropertyBagResult::Success && VariablesOwner->GetVariable<FUAFValueBundle>(NodeDesc.PoseVariable, FallbackVariableValue) == EPropertyBagResult::Success)
+		{
+			ReadPoseAnimOp.SetPoseVariable(&FallbackVariableValue);
 		}
 	}
 
