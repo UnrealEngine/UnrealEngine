@@ -22,7 +22,9 @@
 #include "SourceCodeNavigation.h"
 #include "ClassViewerModule.h"
 #include "ClassViewerFilter.h"
+#include "IContentBrowserDataModule.h"
 #include "IContentBrowserSingleton.h"
+#include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserModule.h"
 #include "SClassViewer.h"
 #include "DesktopPlatformModule.h"
@@ -276,6 +278,7 @@ void SNewClassDialog::Construct( const FArguments& InArgs )
 		BlueprintPathConfig.bAllowReadOnlyFolders = false;
 		BlueprintPathConfig.OnPathSelected = FOnPathSelected::CreateSP(this, &SNewClassDialog::OnBlueprintPathSelected);
 		BlueprintPathConfig.bNotifyDefaultPathSelected = true;
+		BlueprintPathConfig.bOnPathSelectedPassesVirtualPaths = true;
 	}
 
 	OnAddedToProject = InArgs._OnAddedToProject;
@@ -1097,8 +1100,10 @@ void SNewClassDialog::OnClassPathTextChanged(const FText& NewText)
 
 void SNewClassDialog::OnBlueprintPathSelected(const FString& NewPath)
 {
-	IsBlueprintPathSelected = true;
-	NewClassPath = NewPath;
+	// A purely virtual folder can't contain the new asset: treat it as no folder selected
+	FString InternalPath;
+	IsBlueprintPathSelected = IContentBrowserDataModule::Get().GetSubsystem()->TryConvertVirtualPath(NewPath, InternalPath) == EContentBrowserPathType::Internal;
+	NewClassPath = IsBlueprintPathSelected ? InternalPath : FString();
 	UpdateInputValidity();
 }
 
@@ -1465,6 +1470,11 @@ void SNewClassDialog::UpdateInputValidity()
 		if (bLastInputValidityCheckSuccessful && OnValidateClassName.IsBound())
 		{
 			bLastInputValidityCheckSuccessful = OnValidateClassName.Execute(NewClassName, LastInputValidityErrorText);
+		}
+		if (bLastInputValidityCheckSuccessful && !IsBlueprintPathSelected)
+		{
+			bLastInputValidityCheckSuccessful = false;
+			LastInputValidityErrorText = LOCTEXT("NoBlueprintPathSelected", "Select a content folder for the new class.");
 		}
 		if (bLastInputValidityCheckSuccessful)
 		{
