@@ -15,7 +15,7 @@
  * Derives from UChaosCharacterSimpleWalkingSource and overrides ApplyWalkMove to replace
  * the snap-to-velocity default with CriticalSpringDamper integration.
  *
- * PersistentState: Spring state (FChaosSmoothWalkingState)
+ * PersistentState: Spring state (FSmoothWalkingState)
  */
 UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class UChaosCharacterSmoothWalkingSource : public UChaosCharacterSimpleWalkingSource

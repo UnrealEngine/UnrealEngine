@@ -2,14 +2,14 @@
 
 #include "ChaosMover/Character/Sources/ChaosCharacterSmoothWalkingSource.h"
 
-#include "Character/Modes/ChaosSmoothWalkingState.h"
+#include "DefaultMovementSet/Modes/SmoothWalkingState.h"
 #include "Math/SpringMath.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosCharacterSmoothWalkingSource)
 
 TConstArrayView<const UScriptStruct*> UChaosCharacterSmoothWalkingSource::GetPersistentSyncStateTypes() const
 {
-	static const UScriptStruct* Types[] = { FChaosSmoothWalkingState::StaticStruct() };
+	static const UScriptStruct* Types[] = { FSmoothWalkingState::StaticStruct() };
 	return Types;
 }
 
@@ -34,7 +34,10 @@ void UChaosCharacterSmoothWalkingSource::ApplyWalkMove(
 	// PersistentState was pre-populated from StartState by UChaosCompositeMovementMode
 	// before GenerateMove_Async was called, so we read/write it directly.
 	bool bStateAdded = false;
-	FChaosSmoothWalkingState& SpringState = PersistentState.FindOrAddMutableDataByType<FChaosSmoothWalkingState>(bStateAdded);
+	FSmoothWalkingState& SpringState = PersistentState.FindOrAddMutableDataByType<FSmoothWalkingState>(bStateAdded);
+	// A state that last ran without the facing spring holds no usable facing intermediates: the compact serialization leaves them out
+	const bool bFacingSpringStarted = bSmoothFacingWithDoubleSpring && !SpringState.bUsesFacingSpring;
+	SpringState.bUsesFacingSpring = bSmoothFacingWithDoubleSpring;
 
 	if (bStateAdded)
 	{
@@ -42,6 +45,12 @@ void UChaosCharacterSmoothWalkingSource::ApplyWalkMove(
 		SpringState.SpringAcceleration          = FVector::ZeroVector;
 		SpringState.IntermediateVelocity        = InOutVelocity;
 		SpringState.IntermediateFacing          = CurrentFacing;
+		SpringState.IntermediateAngularVelocity = FVector::ZeroVector;
+	}
+
+	if (bFacingSpringStarted)
+	{
+		SpringState.IntermediateFacing = CurrentFacing;
 		SpringState.IntermediateAngularVelocity = FVector::ZeroVector;
 	}
 

@@ -11,7 +11,7 @@
 
 /**
  * A Chaos walking mode that ports Mover's USmoothWalkingMode spring/smoothing model.
- * Uses FChaosSmoothWalkingState in SyncStateCollection to persist spring intermediates.
+ * Uses FSmoothWalkingState in SyncStateCollection to persist spring intermediates.
  */
 UCLASS(MinimalAPI, BlueprintType, Experimental, EditInlineNew, DefaultToInstanced)
 class UChaosSmoothWalkingMode : public UChaosSimpleWalkingMode

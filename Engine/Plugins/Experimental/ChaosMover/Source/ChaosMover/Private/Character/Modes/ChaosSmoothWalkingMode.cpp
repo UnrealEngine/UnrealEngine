@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosMover/Character/Modes/ChaosSmoothWalkingMode.h"
-#include "ChaosSmoothWalkingState.h"
+#include "DefaultMovementSet/Modes/SmoothWalkingState.h"
 
 #include "Math/SpringMath.h"
 
@@ -12,9 +12,9 @@ void UChaosSmoothWalkingMode::SimulationTick_Implementation(const FSimulationTic
 	Super::SimulationTick_Implementation(Params, OutputState);
 
 	// Copy spring state into output state (GenerateWalkMove mutates the start state collection).
-	if (const FChaosSmoothWalkingState* InState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FChaosSmoothWalkingState>())
+	if (const FSmoothWalkingState* InState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FSmoothWalkingState>())
 	{
-		FChaosSmoothWalkingState& OutState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FChaosSmoothWalkingState>();
+		FSmoothWalkingState& OutState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSmoothWalkingState>();
 		OutState = *InState;
 	}
 }
@@ -35,13 +35,22 @@ void UChaosSmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartDat
 
 	// Find or add persistent spring state
 	bool bStateAdded = false;
-	FChaosSmoothWalkingState& SpringState = StartState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FChaosSmoothWalkingState>(bStateAdded);
+	FSmoothWalkingState& SpringState = StartState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSmoothWalkingState>(bStateAdded);
+	// A state that last ran without the facing spring holds no usable facing intermediates: the compact serialization leaves them out
+	const bool bFacingSpringStarted = bSmoothFacingWithDoubleSpring && !SpringState.bUsesFacingSpring;
+	SpringState.bUsesFacingSpring = bSmoothFacingWithDoubleSpring;
 
 	if (bStateAdded)
 	{
 		SpringState.SpringVelocity = InOutVelocity;
 		SpringState.SpringAcceleration = FVector::ZeroVector;
 		SpringState.IntermediateVelocity = InOutVelocity;
+		SpringState.IntermediateFacing = CurrentFacing;
+		SpringState.IntermediateAngularVelocity = FVector::ZeroVector;
+	}
+
+	if (bFacingSpringStarted)
+	{
 		SpringState.IntermediateFacing = CurrentFacing;
 		SpringState.IntermediateAngularVelocity = FVector::ZeroVector;
 	}
