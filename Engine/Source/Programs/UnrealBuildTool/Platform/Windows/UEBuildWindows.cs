@@ -963,6 +963,7 @@ namespace UnrealBuildTool
 		/// Directory containing the IDE package (Professional, Community, etc...)
 		/// </summary>
 		public string? IDEDir => MicrosoftPlatformSDK.FindVisualStudioInstallations(_environment!.ToolChain, _target.Logger)
+			.OrderBy(x => x.BuildTools)
 			.Select(x => x.BaseDir.FullName)
 			.FirstOrDefault();
 
@@ -1098,7 +1099,7 @@ namespace UnrealBuildTool
 	/// Information about a particular Visual Studio installation
 	/// </summary>
 	[DebuggerDisplay("{BaseDir}")]
-	record VisualStudioInstallation(WindowsCompiler Compiler, VersionNumber Version, DirectoryReference BaseDir, bool Community, WindowsCompilerChannel ReleaseChannel, IDictionary<string, VisualStudioPackage> Packages)
+	record VisualStudioInstallation(WindowsCompiler Compiler, VersionNumber Version, DirectoryReference BaseDir, bool Community, bool BuildTools, WindowsCompilerChannel ReleaseChannel, IDictionary<string, VisualStudioPackage> Packages)
 	{
 		/// <summary>
 		/// Compiler type
@@ -1119,6 +1120,11 @@ namespace UnrealBuildTool
 		/// Whether it's a community edition of Visual Studio.
 		/// </summary>
 		public bool Community { get; } = Community;
+
+		/// <summary>
+		/// Whether it's a Build Tools installation, which has no IDE.
+		/// </summary>
+		public bool BuildTools { get; } = BuildTools;
 
 		/// <summary>
 		/// The release channel of this installation
