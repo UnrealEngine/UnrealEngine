@@ -2,7 +2,7 @@
 
 #include "Materials/MaterialEditorOnlyData.h"
 
-#include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialAttributeDefinitions.h"
 #include "RenderUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialEditorOnlyData)
@@ -29,24 +29,24 @@ namespace UE::MaterialEditorOnlyData::Private
 
 UMaterialEditorOnlyData::UMaterialEditorOnlyData()
 {
-	BaseColor.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_BaseColor);
-	Metallic.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Metallic).X;
-	Specular.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Specular).X;
-	Roughness.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Roughness).X;
-	Anisotropy.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Anisotropy).X;
-	Normal.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Normal);
-	Tangent.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Tangent);
-	EmissiveColor.Constant = FLinearColor(FMaterialAttributeDefinitionMap::GetDefaultValue(MP_EmissiveColor));
-	Opacity.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Opacity).X;
-	OpacityMask.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_OpacityMask).X;
-	WorldPositionOffset.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_WorldPositionOffset);
-	Displacement.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Displacement).X;
-	SubsurfaceColor.Constant = FLinearColor(FMaterialAttributeDefinitionMap::GetDefaultValue(MP_SubsurfaceColor));
-	ClearCoat.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_CustomData0).X;
-	ClearCoatRoughness.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_CustomData1).X;
-	AmbientOcclusion.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_AmbientOcclusion).X;
-	Refraction.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Refraction).X;
-	SurfaceThickness.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_SurfaceThickness).X;
+	BaseColor.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_BaseColor);
+	Metallic.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_Metallic).X;
+	Specular.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_Specular).X;
+	Roughness.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_Roughness).X;
+	Anisotropy.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_Anisotropy).X;
+	Normal.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_Normal);
+	Tangent.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_Tangent);
+	EmissiveColor.Constant = FLinearColor(FMaterialAttributeDefinitions::GetDefaultValue(MP_EmissiveColor));
+	Opacity.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_Opacity).X;
+	OpacityMask.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_OpacityMask).X;
+	WorldPositionOffset.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_WorldPositionOffset);
+	Displacement.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_Displacement).X;
+	SubsurfaceColor.Constant = FLinearColor(FMaterialAttributeDefinitions::GetDefaultValue(MP_SubsurfaceColor));
+	ClearCoat.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_CustomData0).X;
+	ClearCoatRoughness.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_CustomData1).X;
+	AmbientOcclusion.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_AmbientOcclusion).X;
+	Refraction.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_Refraction).X;
+	SurfaceThickness.Constant = FMaterialAttributeDefinitions::GetDefaultValue(MP_SurfaceThickness).X;
 	SubstrateConversionVersion = UE::MaterialEditorOnlyData::Private::GetSubstrateInvalidVersion();
 	SubstrateVersion = UE::MaterialEditorOnlyData::Private::GetSubstrateInvalidVersion();
 }

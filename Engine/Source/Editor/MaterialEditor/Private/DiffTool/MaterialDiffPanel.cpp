@@ -546,7 +546,7 @@ void FMaterialDiffPanel::UpdatePreviewMaterial() const
 	if (PreviewExpression && ExpressionPreviewMaterial)
 	{
 		ExpressionPreviewMaterial->UpdateCachedExpressionData();
-		PreviewExpression->ConnectToPreviewMaterial(ExpressionPreviewMaterial, 0);
+		UE::MaterialBuild::ConnectExpressionToPreviewMaterial(PreviewExpression, ExpressionPreviewMaterial, 0);
 	}
 
 	const UMaterial* Material = MaterialGraph->Material;

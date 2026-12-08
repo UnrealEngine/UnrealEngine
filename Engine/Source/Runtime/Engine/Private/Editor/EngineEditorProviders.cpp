@@ -28,7 +28,6 @@
 #include "Editor/IEditorStaticLightingProvider.h"
 #include "Editor/IEditorAssetFactoryProvider.h"
 #include "Editor/IEditorMiscProvider.h"
-#include "Editor/IEditorMaterialGraphProvider.h"
 #include "Editor/IEditorEngineProvider.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
 #include "Modules/ModuleManager.h"
@@ -102,7 +101,6 @@ IEditorDirectoriesProvider* GEditorDirectoriesProvider = nullptr;
 IEditorConfigProvider* GEditorConfigProvider = nullptr;
 IEditorStaticLightingProvider* GEditorStaticLightingProvider = nullptr;
 IEditorAssetFactoryProvider* GEditorAssetFactoryProvider = nullptr;
-IEditorMaterialGraphProvider* GEditorMaterialGraphProvider = nullptr;
 
 void SetEditorWorldProvider(IEditorWorldProvider* InProvider) { GEditorWorldProvider = InProvider; }
 IEditorWorldProvider* GetEditorWorldProvider() { return GEditorWorldProvider; }

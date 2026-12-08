@@ -81,7 +81,7 @@ void SSwitchDetailPanel::CompileBranchStats(
 		TempMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(SourceMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection());
 
 		// Directly connect the branch expression to the emissive input
-		// Avoid ConnectToPreviewMaterial which has Substrate side effects that can
+		// Avoid ConnectExpressionToPreviewMaterial which has Substrate side effects that can
 		// create additional nodes and modify shared expression state.
 		FExpressionInput * EmissiveInput = TempMaterial->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_EmissiveColor);
 		if (EmissiveInput)
@@ -190,7 +190,7 @@ void SSwitchDetailPanel::OpenBranchDiffWindow(
 				}
 			}
 			BranchMat->GetPartial<FMaterialBuildData>().AssignExpressionCollection(FilteredCollection);
-			BranchExpr->ConnectToPreviewMaterial(BranchMat, OutputIndex);
+			UE::MaterialBuild::ConnectExpressionToPreviewMaterial(BranchExpr, BranchMat, OutputIndex);
 		}
 		else
 		{

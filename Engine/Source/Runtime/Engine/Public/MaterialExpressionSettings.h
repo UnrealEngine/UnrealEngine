@@ -5,6 +5,8 @@
 #include "Delegates/Delegate.h"
 #include "UObject/TopLevelAssetPath.h"
 
+#define UE_API ENGINE_API
+
 #if WITH_EDITOR
 
 /**
@@ -14,15 +16,15 @@ class FMaterialExpressionSettings
 {
 public:
 	/** Gets singleton instance */
-	static ENGINE_API FMaterialExpressionSettings* Get();
+	static UE_API FMaterialExpressionSettings* Get();
 
 	/** Delegate to filter class paths from permissions lists */
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnIsClassPathAllowed, const FTopLevelAssetPath& /*InClassPath*/);
 
-	ENGINE_API void RegisterIsClassPathAllowedDelegate(const FName OwnerName, FOnIsClassPathAllowed Delegate);
-	ENGINE_API void UnregisterIsClassPathAllowedDelegate(const FName OwnerName);
-	ENGINE_API bool IsClassPathAllowed(const FTopLevelAssetPath& InClassPath) const;
-	ENGINE_API bool HasClassPathFiltering() const;
+	UE_API void RegisterIsClassPathAllowedDelegate(const FName OwnerName, FOnIsClassPathAllowed Delegate);
+	UE_API void UnregisterIsClassPathAllowedDelegate(const FName OwnerName);
+	bool IsClassPathAllowed(const FTopLevelAssetPath& InClassPath) const;
+	bool HasClassPathFiltering() const;
 
 private:
 	FMaterialExpressionSettings() = default;
@@ -39,3 +41,5 @@ private:
  * For instance, custom expressions are not permitted in certain UE editor configurations for client generated materials.
  */
 bool IsExpressionClassPermitted(const UClass* const Class);
+
+#undef UE_API

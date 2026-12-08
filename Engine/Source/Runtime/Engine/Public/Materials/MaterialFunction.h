@@ -12,7 +12,7 @@
 #include "Materials/MaterialTranslatorProfile.h"
 #include "StaticParameterSet.h"
 #include "MaterialDomain.h"
-#include "MaterialExpression.h"
+#include "Materials/MaterialExpression.h"
 #include "MaterialFunction.generated.h"
 
 class UMaterial;
@@ -273,3 +273,7 @@ private:
 	TArray<TObjectPtr<class UMaterialExpressionComment>> FunctionEditorComments_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
 };
+
+/** Returns whether the given expression class is allowed. */
+UE_DEPRECATED(5.8, "Should call UMaterialExpression::IsAllowedIn on the Class' DefaultObject")
+extern ENGINE_API bool IsAllowedExpressionType(const UClass* Class, const bool bMaterialFunction);

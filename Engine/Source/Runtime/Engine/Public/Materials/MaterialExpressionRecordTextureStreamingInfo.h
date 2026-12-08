@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MaterialExpression.h"
+#include "Materials/MaterialExpression.h"
 #include "MaterialExpressionRecordTextureStreamingInfo.generated.h"
 
 /** Adds functionality to record the material UV scales for use by the automatic texture streaming system. */

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	MaterialExpressionIO.cpp: FMaterialCompiler and FExpressionInput implementations.
+	MaterialExpressionIO.cpp: FExpressionInput implementations.
 =============================================================================*/
 
 #include "MaterialExpressionIO.h"
@@ -15,23 +15,6 @@
 #include "UObject/CoreObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/FrameworkObjectVersion.h"
-
-int32 FMaterialCompiler::Errorf(const TCHAR* Format, ...)
-{
-	TCHAR ErrorText[2048];
-	GET_TYPED_VARARGS(TCHAR, ErrorText, UE_ARRAY_COUNT(ErrorText), UE_ARRAY_COUNT(ErrorText) - 1, Format, Format);
-	return Error(ErrorText);
-}
-
-int32 FMaterialCompiler::ScalarParameter(FName ParameterName, float DefaultValue)
-{
-	return NumericParameter(EMaterialParameterType::Scalar, ParameterName, DefaultValue);
-}
-
-int32 FMaterialCompiler::VectorParameter(FName ParameterName, const FLinearColor& DefaultValue)
-{
-	return NumericParameter(EMaterialParameterType::Vector, ParameterName, DefaultValue);
-}
 
 UE_IMPLEMENT_STRUCT("/Script/Engine", ExpressionInput);
 UE_IMPLEMENT_STRUCT("/Script/Engine", ColorMaterialInput);

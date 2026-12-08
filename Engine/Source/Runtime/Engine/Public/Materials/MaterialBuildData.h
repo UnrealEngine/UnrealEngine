@@ -24,6 +24,7 @@
 
 enum class EMaterialStaticSwitchBranchOverride : uint8;
 enum class EMaterialTranslateValidationFlags : uint32;
+enum EMaterialShadingModel : int;
 enum EShaderPlatform : uint16;
 class FMaterialCompiler;
 class FMaterialShaderMap;
@@ -75,6 +76,13 @@ namespace UE::MaterialBuild
 	 * copied from a MIR translation before translating with the legacy translator, which reads every switch as static.
 	 */
 	ENGINE_API void RestoreForcedDynamicStaticSwitches(FMaterialShaderMapId& InOutId, const FStaticParameterSet& UnfilteredParameters);
+
+	/**
+	 * Connects the specified output of the expression to the passed material for previewing.
+	 * @param ShadingModelOverride When set, it is used for every output type except Substrate material, whose BSDF defines the shading model.
+	 *  When unset, scalar/vector outputs preview Unlit and Material Attributes outputs preview Default Lit.
+	 */
+	ENGINE_API void ConnectExpressionToPreviewMaterial(UMaterialExpression* Expression, UMaterial* InMaterial, int32 OutputIndex, TOptional<EMaterialShadingModel> ShadingModelOverride = {});
 
 	/**
 	 * Return whether the provided expression node is a parameter.

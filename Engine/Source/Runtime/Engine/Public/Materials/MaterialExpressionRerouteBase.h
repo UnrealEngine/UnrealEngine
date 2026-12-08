@@ -5,6 +5,8 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionRerouteBase.generated.h"
 
+#define UE_API ENGINE_API
+
 class FMaterialExpressionKey;
 
 UCLASS(abstract, MinimalAPI)
@@ -20,18 +22,18 @@ public:
 	 * @param OutputIndex The output index of the connection that was traced back.
 	 * @return The final traced material expression.
 	*/
-	ENGINE_API UMaterialExpression* TraceInputsToRealExpression(int32& OutputIndex) const;
+	UMaterialExpression* TraceInputsToRealExpression(int32& OutputIndex) const;
 
-	ENGINE_API FExpressionInput TraceInputsToRealInput() const;
+	UE_API FExpressionInput TraceInputsToRealInput() const;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
-	ENGINE_API virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
-	ENGINE_API virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
-	ENGINE_API virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
-	ENGINE_API virtual bool IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
-	ENGINE_API void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
-	ENGINE_API FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex) override;
+	UE_API virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
+	UE_API virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
+	UE_API virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
+	UE_API virtual bool IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
+	UE_API void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
+	UE_API FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex) override;
 #endif
 	//~ End UMaterialExpression Interface
 
@@ -48,5 +50,7 @@ private:
 	/** Resolve the reroute target expression with loop-detection guards. Returns nullptr if unconnected or a cycle is detected. */
 	UMaterialExpression* ResolveRerouteTarget(int32 OutputIndex, int32& OutRealOutputIndex);
 #endif
-	ENGINE_API FExpressionInput TraceInputsToRealExpressionInternal(TSet<FMaterialExpressionKey>& VisitedExpressions) const;
+	FExpressionInput TraceInputsToRealExpressionInternal(TSet<FMaterialExpressionKey>& VisitedExpressions) const;
 };
+
+#undef UE_API

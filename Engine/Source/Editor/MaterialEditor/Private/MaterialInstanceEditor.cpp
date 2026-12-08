@@ -360,7 +360,7 @@ void FMaterialInstanceEditor::InitEditorForMaterialFunction(UMaterialFunctionIns
 
 	if (PreviewOutput)
 	{
-		PreviewOutput->ConnectToPreviewMaterial(FunctionMaterialProxy, 0);
+		UE::MaterialBuild::ConnectExpressionToPreviewMaterial(PreviewOutput, FunctionMaterialProxy, 0);
 	}
 
 	{

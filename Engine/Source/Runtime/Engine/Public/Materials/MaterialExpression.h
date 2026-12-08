@@ -14,6 +14,8 @@
 
 #include "MaterialExpression.generated.h"
 
+#define UE_API ENGINE_API
+
 class UEdGraphNode;
 class UMaterial;
 class UTexture;
@@ -30,7 +32,6 @@ class UMaterialExpressionComment;
 class FMaterialExpressionKey;
 
 enum EEdGraphPinDirection : int;
-enum EMaterialShadingModel : int;
 enum class EMaterialParameterType : uint8;
 
 class FMaterialEmitter;
@@ -135,11 +136,11 @@ struct FMaterialExpressionCollection
 {
 	GENERATED_BODY()
 
-	ENGINE_API void AddExpression(UMaterialExpression* InExpression);
-	ENGINE_API void RemoveExpression(UMaterialExpression* InExpression);
-	ENGINE_API void AddComment(UMaterialExpressionComment* InExpression);
-	ENGINE_API void RemoveComment(UMaterialExpressionComment* InExpression);
-	ENGINE_API void Empty();
+	UE_API void AddExpression(UMaterialExpression* InExpression);
+	UE_API void RemoveExpression(UMaterialExpression* InExpression);
+	UE_API void AddComment(UMaterialExpressionComment* InExpression);
+	UE_API void RemoveComment(UMaterialExpressionComment* InExpression);
+	UE_API void Empty();
 
 	/** Array of material expressions, excluding Comments.  Used by the material editor. */
 	UPROPERTY()
@@ -260,21 +261,21 @@ class UMaterialExpression : public UObject
 	TArray<FExpressionOutput> Outputs;
 
 	//~ Begin UObject Interface.
-	ENGINE_API virtual void PostInitProperties() override;
-	ENGINE_API virtual void PostLoad() override;
-	ENGINE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 #if WITH_EDITOR
-	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	ENGINE_API virtual void PostEditImport() override;
-	ENGINE_API virtual bool CanEditChange( const FProperty* InProperty ) const override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditImport() override;
+	UE_API virtual bool CanEditChange( const FProperty* InProperty ) const override;
 	
-	ENGINE_API virtual bool Modify( bool bAlwaysMarkDirty=true ) override;
+	UE_API virtual bool Modify( bool bAlwaysMarkDirty=true ) override;
 #endif // WITH_EDITOR
-	ENGINE_API virtual void Serialize( FStructuredArchive::FRecord Record ) override;
+	UE_API virtual void Serialize( FStructuredArchive::FRecord Record ) override;
 	//~ End UObject Interface.
 
-	ENGINE_API UObject* GetAssetOwner() const;
-	ENGINE_API FString GetAssetPathName() const;
+	UE_API UObject* GetAssetOwner() const;
+	UE_API FString GetAssetPathName() const;
 
 #if WITH_EDITOR
 	/**
@@ -283,10 +284,10 @@ class UMaterialExpression : public UObject
 	 * @param	Compiler - UMaterial compiler that knows how to handle this expression.
 	 * @return	Index to the new FMaterialCompiler::CodeChunk entry for this expression
 	 */	
-	ENGINE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex);
+	UE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex);
 	virtual int32 CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex) { return Compile(Compiler, OutputIndex); }
 
-	ENGINE_API bool IsUsingNewHLSLGenerator() const;
+	UE_API bool IsUsingNewHLSLGenerator() const;
 
 	/** Parameters that control how the MIR builder drives this expression's Build(). */
 	struct FBuildParams
@@ -304,7 +305,7 @@ class UMaterialExpression : public UObject
 	};
 
 	/** Returns the parameters that control how the MIR builder builds this expression. */
-	ENGINE_API virtual FBuildParams GetBuildParams() const;
+	UE_API virtual FBuildParams GetBuildParams() const;
 
 	/**
 	 * Builds this expression's material IR.
@@ -312,7 +313,7 @@ class UMaterialExpression : public UObject
 	 * This function is responsible for doing the semantic analysis on this error, error checking and reporting and
 	 * implementing this expression's logic by emitting appropriate material IR values.
 	 */
-	ENGINE_API virtual void Build(FMaterialEmitter& Emitter);
+	UE_API virtual void Build(FMaterialEmitter& Emitter);
 
 	/* Material expressions can add shader tags that to a material.  Adding a shader tag helps to identify materials
 	 *  that use certain material expressions, and can be used to limit shader generation to only materials that have
@@ -323,10 +324,10 @@ class UMaterialExpression : public UObject
 	/** Factory for a custom graph-node widget; registered by the MaterialEditor module (which owns the widget types). */
 	using FCustomGraphNodeWidgetFactory = TFunction<TSharedPtr<class SGraphNodeMaterialBase>(class UMaterialExpression*)>;
 	/** Register a custom graph-node widget factory for an expression class. */
-	static ENGINE_API void RegisterCustomGraphNodeWidgetFactory(class UClass* ExpressionClass, FCustomGraphNodeWidgetFactory Factory);
+	static UE_API void RegisterCustomGraphNodeWidgetFactory(class UClass* ExpressionClass, FCustomGraphNodeWidgetFactory Factory);
 	/** Unregister a custom graph-node widget factory (call on MaterialEditor shutdown so its lambdas don't outlive the module). */
-	static ENGINE_API void UnregisterCustomGraphNodeWidgetFactory(class UClass* ExpressionClass);
-	ENGINE_API virtual TSharedPtr<class SGraphNodeMaterialBase> CreateCustomGraphNodeWidget();
+	static UE_API void UnregisterCustomGraphNodeWidgetFactory(class UClass* ExpressionClass);
+	UE_API virtual TSharedPtr<class SGraphNodeMaterialBase> CreateCustomGraphNodeWidget();
 #endif // WITH_EDITOR
 
 	/**
@@ -335,7 +336,7 @@ class UMaterialExpression : public UObject
 	* @param MaterialOrFunction - The material or function for this expression to test against
 	* @return True if this expression can be created in this material or function, false otherwise.
 	*/
-	ENGINE_API virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const;
+	UE_API virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const;
 
 
 	/**
@@ -368,7 +369,7 @@ class UMaterialExpression : public UObject
 #if WITH_EDITOR
 
 	/** Counts the number of inputs this expression has. Default implementation has O(n) complexity. */
-	ENGINE_API virtual int32 CountInputs() const;
+	UE_API virtual int32 CountInputs() const;
 
 	/**
 	 * Returns the output at specified index is valid
@@ -379,23 +380,23 @@ class UMaterialExpression : public UObject
 	 * Returns the input at index InputIndex if valid, nullptr otherwise.
 	 * Note: Implementations are required to return nullptr for invalid input indices.
 	 */
-	ENGINE_API virtual FExpressionInput* GetInput(int32 InputIndex);
+	UE_API virtual FExpressionInput* GetInput(int32 InputIndex);
 	const FExpressionInput* GetInput(int32 InputIndex) const { return const_cast<UMaterialExpression*>(this)->GetInput(InputIndex); }
 
 	UE_DEPRECATED(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
-	ENGINE_API virtual TArrayView<FExpressionInput*> GetInputsView();
+	UE_API virtual TArrayView<FExpressionInput*> GetInputsView();
 
-	ENGINE_API virtual FName GetInputName(int32 InputIndex) const;
+	UE_API virtual FName GetInputName(int32 InputIndex) const;
 	
-	ENGINE_API virtual bool IsInputConnectionRequired(int32 InputIndex) const;
+	UE_API virtual bool IsInputConnectionRequired(int32 InputIndex) const;
 		
 	UE_DEPRECATED(5.6, "Use EMaterialValueType GetInputValueType(...) instead")
-	ENGINE_API virtual uint32 GetInputType(int32 InputIndex);
+	UE_API virtual uint32 GetInputType(int32 InputIndex);
 
-	ENGINE_API virtual TArray<FExpressionOutput>& GetOutputs();
+	UE_API virtual TArray<FExpressionOutput>& GetOutputs();
 
 	UE_DEPRECATED(5.6, "Use EMaterialValueType GetOutputValueType(...) instead")
-	ENGINE_API virtual uint32 GetOutputType(int32 OutputIndex);
+	UE_API virtual uint32 GetOutputType(int32 OutputIndex);
 	
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex)
 	{
@@ -415,51 +416,51 @@ class UMaterialExpression : public UObject
 	virtual bool CanUserDeleteExpression() const { return true; }
 
 	/** Find the property that is associated with the input pin. */
-	ENGINE_API virtual TArray<FProperty*> GetInputPinProperty(int32 PinIndex);
-	ENGINE_API virtual FName GetInputPinSubCategory(int32 PinIndex);
-	ENGINE_API virtual UObject* GetInputPinSubCategoryObject(int32 PinIndex);
-	ENGINE_API virtual void PinDefaultValueChanged(int32 PinIndex, const FString& DefaultValue);
-	ENGINE_API virtual void ForcePropertyValueChanged(FProperty* Property, bool bUpdatePreview = true);
-	ENGINE_API virtual void RefreshNode(bool bUpdatePreview = true);
-	ENGINE_API virtual FString GetInputPinDefaultValue(int32 PinIndex);
-	ENGINE_API virtual TArray<FProperty*> GetPropertyInputs() const;
+	UE_API virtual TArray<FProperty*> GetInputPinProperty(int32 PinIndex);
+	UE_API virtual FName GetInputPinSubCategory(int32 PinIndex);
+	UE_API virtual UObject* GetInputPinSubCategoryObject(int32 PinIndex);
+	UE_API virtual void PinDefaultValueChanged(int32 PinIndex, const FString& DefaultValue);
+	UE_API virtual void ForcePropertyValueChanged(FProperty* Property, bool bUpdatePreview = true);
+	UE_API virtual void RefreshNode(bool bUpdatePreview = true);
+	UE_API virtual FString GetInputPinDefaultValue(int32 PinIndex);
+	UE_API virtual TArray<FProperty*> GetPropertyInputs() const;
 
-	ENGINE_API virtual FText GetCreationDescription() const;
-	ENGINE_API virtual FText GetCreationName() const;
+	UE_API virtual FText GetCreationDescription() const;
+	UE_API virtual FText GetCreationName() const;
 
 	/**
 	 *	Get the width required by this expression (in the material editor).
 	 *
 	 *	@return	int32			The width in pixels.
 	 */
-	ENGINE_API virtual int32 GetWidth() const;
-	ENGINE_API virtual int32 GetHeight() const;
-	ENGINE_API virtual bool UsesLeftGutter() const;
-	ENGINE_API virtual bool UsesRightGutter() const;
+	UE_API virtual int32 GetWidth() const;
+	UE_API virtual int32 GetHeight() const;
+	UE_API virtual bool UsesLeftGutter() const;
+	UE_API virtual bool UsesRightGutter() const;
 
 	/**
 	 *	Returns the text to display on the material expression (in the material editor).
 	 *
 	 *	@return	FString		The text to display.
 	 */
-	ENGINE_API virtual void GetCaption(TArray<FString>& OutCaptions) const;
+	UE_API virtual void GetCaption(TArray<FString>& OutCaptions) const;
 	/** Get a single line description of the material expression (used for lists) */
-	ENGINE_API virtual FString GetDescription() const;
+	UE_API virtual FString GetDescription() const;
 	/** Get a tooltip for the specified connector. */
-	ENGINE_API virtual void GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip);
+	UE_API virtual void GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip);
 
 	/** Get a tooltip for the expression itself. */
-	ENGINE_API virtual void GetExpressionToolTip(TArray<FString>& OutToolTip);
+	UE_API virtual void GetExpressionToolTip(TArray<FString>& OutToolTip);
 
 	/** A warning about the current CVar configuration to show on the expression's node in the material editor, empty if none */
-	ENGINE_API virtual FText GetConfigurationWarning() const;
+	UE_API virtual FText GetConfigurationWarning() const;
 	/**
 	 *	Returns the amount of padding to use for the label.
 	 *
 	 *	@return int32			The padding (in pixels).
 	 */
 	virtual int GetLabelPadding() { return 0; }
-	ENGINE_API virtual int32 CompilerError(class FMaterialCompiler* Compiler, const TCHAR* pcMessage);
+	UE_API virtual int32 CompilerError(class FMaterialCompiler* Compiler, const TCHAR* pcMessage);
 #endif // WITH_EDITOR
 
 	/**
@@ -478,7 +479,7 @@ class UMaterialExpression : public UObject
 	 * @param SearchQuery - User's search query (never blank)
 	 * @return true if the expression matches the search query
 	 */
-	ENGINE_API virtual bool MatchesSearchQuery( const TCHAR* SearchQuery );
+	UE_API virtual bool MatchesSearchQuery( const TCHAR* SearchQuery );
 
 	/**
 	 * Check this expression and, if applicable, its sub-objects, to see if it matches the search query.
@@ -487,14 +488,7 @@ class UMaterialExpression : public UObject
 	 *        from an embedded sub-graph node. The base implementation leaves it unchanged; callers initialize it.
 	 * @return true if the expression matches the search query
 	 */
-	ENGINE_API virtual bool DeepSearchQuery(const TCHAR* SearchQuery, bool& bInOutEmbeddedViaNode);
-
-	/**
-	 * Copy the SrcExpressions into the specified material, preserving internal references.
-	 * New material expressions are created within the specified material.
-	 */
-	static ENGINE_API void CopyMaterialExpressions(const TArray<class UMaterialExpression*>& SrcExpressions, const TArray<class UMaterialExpressionComment*>& SrcExpressionComments, 
-		class UMaterial* Material, class UMaterialFunction* Function, TArray<class UMaterialExpression*>& OutNewExpressions, TArray<class UMaterialExpression*>& OutNewComments);
+	UE_API virtual bool DeepSearchQuery(const TCHAR* SearchQuery, bool& bInOutEmbeddedViaNode);
 
 	/**
 	 * Marks certain expression types as outputting material attributes. Allows the material editor preview material to know if it should use its material attributes pin.
@@ -523,38 +517,31 @@ class UMaterialExpression : public UObject
 	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) { }
 
 	UE_DEPRECATED(5.8, "Please use SubstrateGenerateMaterialTopologyTree taking the FSubstrateTranslatorDataInterface parameter.")
-	ENGINE_API virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex);
+	UE_API virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex);
 
 	/**
 	 * A Substrate material is a tree with FrontMaterial being its root and BSDF being leaves, with operators in the middle.
 	 * This recursively parse nodes outputing Substrate material in order to gather the maximum distance to any leaves.
 	 * This is used to drive the bottom up order processing of those nodes. 
 	 */
-	ENGINE_API virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex);
+	UE_API virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex);
 
 	/**
 	 * If true, discards the output index when caching this expression which allows more cases to re-use the output instead of adding a separate instruction
 	 */
 	virtual bool CanIgnoreOutputIndex() { return false; }
-
-	/**
-	 * Connects the specified output to the passed material for previewing.
-	 * @param ShadingModelOverride When set, it is used for every output type except Substrate material, whose BSDF defines the shading model.
-	 *  When unset, scalar/vector outputs preview Unlit and Material Attributes outputs preview Default Lit.
-	 */
-	ENGINE_API void ConnectToPreviewMaterial(UMaterial* InMaterial, int32 OutputIndex, TOptional<EMaterialShadingModel> ShadingModelOverride = {});
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
 	/**
 	 * Check if input exppresion is directly connected to the material.
 	 */
-	ENGINE_API virtual bool IsExpressionConnected(FExpressionInput* Input, int32 OutputIndex);
+	UE_API virtual bool IsExpressionConnected(FExpressionInput* Input, int32 OutputIndex);
 
 	/**
 	 * Connects the specified input expression to the specified output of this expression.
 	 */
-	ENGINE_API virtual void ConnectExpression(FExpressionInput* Input, int32 OutputIndex);
+	UE_API virtual void ConnectExpression(FExpressionInput* Input, int32 OutputIndex);
 #endif // WITH_EDITOR
 
 	/** 
@@ -562,7 +549,7 @@ class UMaterialExpression : public UObject
 	*
 	* @param bForceGeneration	Whether we should generate a GUID even if it is already valid.
 	*/
-	ENGINE_API void UpdateParameterGuid(bool bForceGeneration, bool bAllowMarkingPackageDirty);
+	UE_API void UpdateParameterGuid(bool bForceGeneration, bool bAllowMarkingPackageDirty);
 
 	/** Callback to access derived classes' parameter expression id. */
 	virtual FGuid& GetParameterExpressionId()
@@ -577,7 +564,7 @@ class UMaterialExpression : public UObject
 	*
 	* @param bForceGeneration	Whether we should generate a GUID even if it is already valid.
 	*/
-	ENGINE_API void UpdateMaterialExpressionGuid(bool bForceGeneration, bool bAllowMarkingPackageDirty);
+	UE_API void UpdateMaterialExpressionGuid(bool bForceGeneration, bool bAllowMarkingPackageDirty);
 	
 	/** Return the material expression guid. */
 	virtual FGuid& GetMaterialExpressionId()
@@ -591,12 +578,12 @@ class UMaterialExpression : public UObject
 	}
 
 	/** Asserts if the expression is not contained by its Material or Function's expressions array. */
-	ENGINE_API void ValidateState();
+	UE_API void ValidateState();
 
 #if WITH_EDITOR
 
 	/** Returns whether or not this expression should show the preview widget */
-	ENGINE_API bool ShouldShowPreview() const;
+	UE_API bool ShouldShowPreview() const;
 
 	/** Returns the keywords that should be used when searching for this expression */
 	virtual FText GetKeywords() const {return FText::GetEmpty();}
@@ -609,33 +596,33 @@ class UMaterialExpression : public UObject
 	 *
 	 * @return Whether a repeat was found while getting expressions
 	 */
-	ENGINE_API bool GetAllInputExpressions(TArray<UMaterialExpression*>& InputExpressions);
+	UE_API bool GetAllInputExpressions(TArray<UMaterialExpression*>& InputExpressions);
 
 	/**
 	 * Can this node be renamed?
 	 */
-	ENGINE_API virtual bool CanRenameNode() const;
+	UE_API virtual bool CanRenameNode() const;
 
 	/**
 	 * Returns the current 'name' of the node (typically a parameter name).
 	 * Only valid to call on a node that previously returned CanRenameNode() = true.
 	 */
-	ENGINE_API virtual FString GetEditableName() const;
+	UE_API virtual FString GetEditableName() const;
 
 	/**
 	 * Sets the current 'name' of the node (typically a parameter name)
 	 * Only valid to call on a node that previously returned CanRenameNode() = true.
 	 */
-	ENGINE_API virtual void SetEditableName(const FString& NewName);
+	UE_API virtual void SetEditableName(const FString& NewName);
 
 	/** 
 	* Parameter Name functions, this is requires as multiple class have ParameterName
 	* but are not UMaterialExpressionParameter due to class hierarchy. */
 	virtual bool HasAParameterName() const { return false; }
-	ENGINE_API virtual void ValidateParameterName(const bool bAllowDuplicateName = true);
-	ENGINE_API virtual bool HasClassAndNameCollision(UMaterialExpression* OtherExpression) const;
+	UE_API virtual void ValidateParameterName(const bool bAllowDuplicateName = true);
+	UE_API virtual bool HasClassAndNameCollision(UMaterialExpression* OtherExpression) const;
 
-	ENGINE_API EMaterialParameterType GetParameterType() const;
+	UE_API EMaterialParameterType GetParameterType() const;
 
 	virtual FName GetParameterName() const { return NAME_None; }
 	virtual void SetParameterName(const FName& Name) {}
@@ -654,7 +641,7 @@ class UMaterialExpression : public UObject
 	 * metadata, each if not null. Returns false if the expression holds none. An expression holding parameters overrides it
 	 * to find one without making the metadata of all, e.g. for GUID lookups.
 	 */
-	ENGINE_API virtual bool GetInnerParameter(const FGuid& Guid, FName* OutName, FMaterialParameterMetadata* OutMeta) const;
+	UE_API virtual bool GetInnerParameter(const FGuid& Guid, FName* OutName, FMaterialParameterMetadata* OutMeta) const;
 
 	/**
 	 * Gets expressions equivalent to what the expression uses that its material must know before it is translated, besides
@@ -673,13 +660,13 @@ class UMaterialExpression : public UObject
 	 */
 	virtual void PostCopyNode(const TArray<UMaterialExpression*>& CopiedExpressions) {}
 
-	ENGINE_API virtual bool HasConnectedOutputs() const;
+	UE_API virtual bool HasConnectedOutputs() const;
 
 	/** Checks whether any inputs to this expression create a loop */
-	ENGINE_API bool ContainsInputLoop(const bool bStopOnFunctionCall = true);
+	bool ContainsInputLoop(const bool bStopOnFunctionCall = true);
 
 	/** This overload accepts the set of visited expressions to avoid visiting them again when checking at once whether multiple expressions contain a loop. */
-	ENGINE_API bool ContainsInputLoop(TSet<UMaterialExpression*>& VisitedExpressions, const bool bStopOnFunctionCall = true);
+	UE_API bool ContainsInputLoop(TSet<UMaterialExpression*>& VisitedExpressions, const bool bStopOnFunctionCall = true);
 
 	/** 
 	 * Checks if a pin of specified PinDirection and PinIndex can be deleted 
@@ -721,7 +708,7 @@ private:
 	 * @param ExpressionStack    Stack of expressions that have been checked already
 	 * @param VisitedExpressions List of all expression keys that have been visited
 	 */
-	ENGINE_API bool ContainsInputLoopInternal(const FContainsInputLoopInternalExpressionStack& ExpressionStack, TSet<UMaterialExpression*>& VisitedExpressions, const bool bStopOnFunctionCall);
+	bool ContainsInputLoopInternal(const FContainsInputLoopInternalExpressionStack& ExpressionStack, TSet<UMaterialExpression*>& VisitedExpressions, const bool bStopOnFunctionCall);
 
 #endif // WITH_EDITOR
 };
@@ -848,19 +835,17 @@ struct FExpressionOutputIterator
 
 #endif // WITH_EDITOR
 
-/** Returns whether the given expression class is allowed. */
-UE_DEPRECATED(5.8, "Should call UMaterialExpression::IsAllowedIn on the Class' DefaultObject")
-extern ENGINE_API bool IsAllowedExpressionType(const UClass* Class, const bool bMaterialFunction);
-
 /** Parses a string into multiple lines, for use with tooltips. */
-extern ENGINE_API void ConvertToMultilineToolTip(const FString& InToolTip, const int32 TargetLineLength, TArray<FString>& OutToolTip);
+extern UE_API void ConvertToMultilineToolTip(const FString& InToolTip, const int32 TargetLineLength, TArray<FString>& OutToolTip);
 
 /** Given a combination of EMaterialValueType flags, get text descriptions of all types */
 UE_DEPRECATED(5.8, "Use the GetMaterialValueTypeDescriptions(EMaterialValueType...) overload instead")
-extern ENGINE_API void GetMaterialValueTypeDescriptions(const uint32 MaterialValueType, TArray<FText>& OutDescriptions);
-extern ENGINE_API void GetMaterialValueTypeDescriptions(const EMaterialValueType MaterialValueType, TArray<FText>& OutDescriptions);
+extern UE_API void GetMaterialValueTypeDescriptions(const uint32 MaterialValueType, TArray<FText>& OutDescriptions);
+extern UE_API void GetMaterialValueTypeDescriptions(const EMaterialValueType MaterialValueType, TArray<FText>& OutDescriptions);
 
 /** Check whether a combination of EMaterialValueType flags can be connected */
 UE_DEPRECATED(5.8, "Use the CanConnectMaterialValueTypes(EMaterialValueType, EMaterialValueType) overload instead")
-extern ENGINE_API bool CanConnectMaterialValueTypes(const uint32 InputType, const uint32 OutputType);
-extern ENGINE_API bool CanConnectMaterialValueTypes(const EMaterialValueType InputType, const EMaterialValueType OutputType);
+extern UE_API bool CanConnectMaterialValueTypes(const uint32 InputType, const uint32 OutputType);
+extern UE_API bool CanConnectMaterialValueTypes(const EMaterialValueType InputType, const EMaterialValueType OutputType);
+
+#undef UE_API

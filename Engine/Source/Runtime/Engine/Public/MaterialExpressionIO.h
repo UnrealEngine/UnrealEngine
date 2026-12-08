@@ -3,11 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "SceneTypes.h"
+#include "Materials/MaterialProperty.h"
 #include "Math/MathFwd.h"
 #include "Math/Color.h"
 #include "UObject/NameTypes.h"
 #include "UObject/StructOpsTypeTraits.h"
+
+#define UE_API ENGINE_API
 
 struct FExpressionOutput;
 
@@ -59,10 +61,10 @@ struct FExpressionInput
 	}
 
 	/** ICPPStructOps interface */
-	ENGINE_API bool Serialize(FArchive& Ar);
+	bool Serialize(FArchive& Ar);
 
 #if WITH_EDITOR
-	ENGINE_API int32 Compile(class FMaterialCompiler* Compiler);
+	UE_API int32 Compile(class FMaterialCompiler* Compiler);
 
 	/**
 	 * Tests if the input has a material expression connected to it
@@ -78,10 +80,10 @@ struct FExpressionInput
 	bool IsConstant() const { return false; }
 
 	/** Connects output of InExpression to this input */
-	ENGINE_API void Connect( int32 InOutputIndex, class UMaterialExpression* InExpression );
+	UE_API void Connect( int32 InOutputIndex, class UMaterialExpression* InExpression );
 
 	/** If this input goes through reroute nodes or other paths that should not affect code, trace back on the input chain.*/
-	ENGINE_API FExpressionInput GetTracedInput() const;
+	UE_API FExpressionInput GetTracedInput() const;
 
 	/** Helper for setting component mask. */
 	void SetMask(int32 UseMask, int32 R, int32 G, int32 B, int32 A)
@@ -178,12 +180,12 @@ template<class InputType> struct FMaterialInput : FExpressionInput
 struct FColorMaterialInput : FMaterialInput<FLinearColor>
 {
 #if WITH_EDITOR
-	ENGINE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
+	UE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
 #endif  // WITH_EDITOR
 	/** ICPPStructOps interface */
-	ENGINE_API bool Serialize(FArchive& Ar);
-	ENGINE_API void DefaultValueChanged(const FString& DefaultValue);
-	ENGINE_API FString GetDefaultValue() const;
+	bool Serialize(FArchive& Ar);
+	UE_API void DefaultValueChanged(const FString& DefaultValue);
+	UE_API FString GetDefaultValue() const;
 };
 
 template<>
@@ -202,12 +204,12 @@ struct TStructOpsTypeTraits<FColorMaterialInput>
 struct FScalarMaterialInput : FMaterialInput<float>
 {
 #if WITH_EDITOR
-	ENGINE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
+	UE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
 #endif  // WITH_EDITOR
 	/** ICPPStructOps interface */
-	ENGINE_API bool Serialize(FArchive& Ar);
-	ENGINE_API void DefaultValueChanged(const FString& DefaultValue);
-	ENGINE_API FString GetDefaultValue() const;
+	bool Serialize(FArchive& Ar);
+	UE_API void DefaultValueChanged(const FString& DefaultValue);
+	UE_API FString GetDefaultValue() const;
 };
 
 template<>
@@ -225,12 +227,12 @@ struct TStructOpsTypeTraits<FScalarMaterialInput>
 struct FShadingModelMaterialInput : FMaterialInput<uint32>
 {
 #if WITH_EDITOR
-	ENGINE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
+	UE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
 #endif  // WITH_EDITOR
 	/** ICPPStructOps interface */
-	ENGINE_API bool Serialize(FArchive& Ar);
-	ENGINE_API void DefaultValueChanged(const FString& DefaultValue);
-	ENGINE_API FString GetDefaultValue() const;
+	bool Serialize(FArchive& Ar);
+	void DefaultValueChanged(const FString& DefaultValue);
+	FString GetDefaultValue() const;
 };
 
 template<>
@@ -246,12 +248,12 @@ struct TStructOpsTypeTraits<FShadingModelMaterialInput>
 struct FSubstrateMaterialInput : FMaterialInput<uint32> // Still giving it a default type
 {
 #if WITH_EDITOR
-	ENGINE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
+	UE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
 #endif  // WITH_EDITOR
 	/** ICPPStructOps interface */
-	ENGINE_API bool Serialize(FArchive& Ar);
-	ENGINE_API void DefaultValueChanged(const FString& DefaultValue);
-    ENGINE_API FString GetDefaultValue() const;
+	bool Serialize(FArchive& Ar);
+	void DefaultValueChanged(const FString& DefaultValue);
+    FString GetDefaultValue() const;
 };
 
 template<>
@@ -267,12 +269,12 @@ struct TStructOpsTypeTraits<FSubstrateMaterialInput>
 struct FVectorMaterialInput : FMaterialInput<FVector3f>
 {
 #if WITH_EDITOR
-	ENGINE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
+	UE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
 #endif  // WITH_EDITOR
 	/** ICPPStructOps interface */
-	ENGINE_API bool Serialize(FArchive& Ar);
-	ENGINE_API void DefaultValueChanged(const FString& DefaultValue);
-	ENGINE_API FString GetDefaultValue() const;
+	bool Serialize(FArchive& Ar);
+	UE_API void DefaultValueChanged(const FString& DefaultValue);
+	UE_API FString GetDefaultValue() const;
 };
 
 template<>
@@ -290,12 +292,12 @@ struct TStructOpsTypeTraits<FVectorMaterialInput>
 struct FVector2MaterialInput : FMaterialInput<FVector2f>
 {
 #if WITH_EDITOR
-	ENGINE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
+	UE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);
 #endif  // WITH_EDITOR
 	/** ICPPStructOps interface */
-	ENGINE_API bool Serialize(FArchive& Ar);
-	ENGINE_API void DefaultValueChanged(const FString& DefaultValue);
-	ENGINE_API FString GetDefaultValue() const;
+	bool Serialize(FArchive& Ar);
+	UE_API void DefaultValueChanged(const FString& DefaultValue);
+	UE_API FString GetDefaultValue() const;
 };
 
 template<>
@@ -320,7 +322,7 @@ struct FMaterialAttributesInput : FExpressionInput
 	}
 
 #if WITH_EDITOR
-	ENGINE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, const FGuid& AttributeID);
+	UE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, const FGuid& AttributeID);
 	inline bool IsConnected(EMaterialProperty Property) { return ((PropertyConnectedMask >> (uint64)Property) & 0x1) != 0; }
 	inline bool IsConnected() const { return FExpressionInput::IsConnected(); }
 	inline void SetConnectedProperty(EMaterialProperty Property, bool bIsConnected)
@@ -330,7 +332,7 @@ struct FMaterialAttributesInput : FExpressionInput
 #endif  // WITH_EDITOR
 
 	/** ICPPStructOps interface */
-	ENGINE_API bool Serialize(FArchive& Ar);
+	bool Serialize(FArchive& Ar);
 
 	// Each bit corresponds to EMaterialProperty connection status.
 	uint64 PropertyConnectedMask;
@@ -347,3 +349,5 @@ struct TStructOpsTypeTraits<FMaterialAttributesInput>
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
+
+#undef UE_API
