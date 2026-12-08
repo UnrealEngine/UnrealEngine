@@ -8035,8 +8035,8 @@ private:
 
         TSRef<CExprCodeBlock> IfConditionBlock = MakeCodeBlock();
         IfConditionBlock->AppendSubExpr(IsRunningOnServerCall);
-        return TSRef<CExprIf>::New(Move(IfConditionBlock), Move(ThenClause))
-            .Map(&CExpressionBase::SetResultType, &_Program->_voidType);
+        return ReplaceMapping(MacroCallAst, TSRef<CExprIf>::New(Move(IfConditionBlock), Move(ThenClause))
+            .Map(&CExpressionBase::SetResultType, &_Program->_voidType));
     }
 
     //-------------------------------------------------------------------------------------------------
