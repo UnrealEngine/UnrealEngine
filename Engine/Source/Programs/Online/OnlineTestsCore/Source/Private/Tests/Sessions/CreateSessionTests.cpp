@@ -233,14 +233,19 @@ SESSIONS_TEST_CASE("If I call CreateSession with valid data, the operation compl
 {
 	FAccountId AccountId;
 
+	// CreateSessionHelper moves OpParams into the call, so expected values are kept separately
+	const FName ExpectedSessionName = TEXT("SessionNameValid");
+	const FSchemaId ExpectedSchemaName = TEXT("SchemaName");
+	constexpr uint32 ExpectedNumMaxConnections = 2;
+
 	FCreateSession::Params OpCreateParams;
 	FCreateSessionHelper::FHelperParams CreateSessionHelperParams;
 	CreateSessionHelperParams.OpParams = &OpCreateParams;
-	CreateSessionHelperParams.OpParams->SessionName = TEXT("SessionNameValid");
-	CreateSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("SchemaName");
-	CreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 2;
+	CreateSessionHelperParams.OpParams->SessionName = ExpectedSessionName;
+	CreateSessionHelperParams.OpParams->SessionSettings.SchemaName = ExpectedSchemaName;
+	CreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = ExpectedNumMaxConnections;
 	CreateSessionHelperParams.OpParams->bPresenceEnabled = true;
-	
+
 	FLeaveSession::Params OpLeaveParams;
 	FLeaveSessionHelper::FHelperParams LeaveSessionHelperParams;
 	LeaveSessionHelperParams.OpParams = &OpLeaveParams;
@@ -254,6 +259,27 @@ SESSIONS_TEST_CASE("If I call CreateSession with valid data, the operation compl
 
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(CreateSessionHelperParams))
+		.EmplaceLambda([&AccountId, &ExpectedSessionName, &ExpectedSchemaName, &ExpectedNumMaxConnections](const IOnlineServicesPtr& OnlineSubsystem)
+			{
+				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
+
+				TOnlineResult<FGetSessionByName> GetByNameResult = SessionsInterface->GetSessionByName({ ExpectedSessionName });
+				REQUIRE_OP(GetByNameResult);
+				const TSharedRef<const ISession>& Session = GetByNameResult.GetOkValue().Session;
+				const FOnlineSessionId SessionId = Session->GetSessionId();
+				CHECK(SessionId.IsValid());
+				CHECK(Session->GetOwnerAccountId() == AccountId);
+				CHECK(Session->GetSessionSettings().SchemaName == ExpectedSchemaName);
+				CHECK(Session->GetSessionSettings().NumMaxConnections == ExpectedNumMaxConnections);
+
+				TOnlineResult<FGetAllSessions> GetAllResult = SessionsInterface->GetAllSessions({ AccountId });
+				REQUIRE_OP(GetAllResult);
+				CHECK(GetAllResult.GetOkValue().Sessions.ContainsByPredicate([&SessionId](const TSharedRef<const ISession>& Entry) { return Entry->GetSessionId() == SessionId; }));
+
+				TOnlineResult<FGetPresenceSession> GetPresenceResult = SessionsInterface->GetPresenceSession({ AccountId });
+				REQUIRE_OP(GetPresenceResult);
+				CHECK(GetPresenceResult.GetOkValue().Session->GetSessionId() == SessionId);
+			})
 		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(LeaveSessionHelperParams));
 
 	RunToCompletion();

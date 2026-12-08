@@ -85,9 +85,51 @@ SESSIONS_TEST_CASE("If I call LeaveSession with valid data, the operation comple
 	CreateSessionHelperParams.OpParams->LocalAccountId = AccountId;
 	LeaveSessionHelperParams.OpParams->LocalAccountId = AccountId;
 
+	FOnlineSessionId LeftSessionId;
+
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(CreateSessionHelperParams))
-		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(LeaveSessionHelperParams));
+		.EmplaceLambda([&AccountId, &LeftSessionId](const IOnlineServicesPtr& OnlineSubsystem)
+			{
+				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
+				TOnlineResult<FGetSessionByName> Result = SessionsInterface->GetSessionByName({ TEXT("LeaveSessionNameValidLeave") });
+				REQUIRE_OP(Result);
+				LeftSessionId = Result.GetOkValue().Session->GetSessionId();
+				REQUIRE(LeftSessionId.IsValid());
+
+				// Positive baseline for the post-leave negative checks below
+				TOnlineResult<FGetSessionById> GetByIdResult = SessionsInterface->GetSessionById({ LeftSessionId });
+				REQUIRE_OP(GetByIdResult);
+
+				TOnlineResult<FGetAllSessions> GetAllResult = SessionsInterface->GetAllSessions({ AccountId });
+				REQUIRE_OP(GetAllResult);
+				CHECK(GetAllResult.GetOkValue().Sessions.ContainsByPredicate([&LeftSessionId](const TSharedRef<const ISession>& Entry) { return Entry->GetSessionId() == LeftSessionId; }));
+
+				TOnlineResult<FGetPresenceSession> GetPresenceResult = SessionsInterface->GetPresenceSession({ AccountId });
+				REQUIRE_OP(GetPresenceResult);
+				CHECK(GetPresenceResult.GetOkValue().Session->GetSessionId() == LeftSessionId);
+			})
+		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(LeaveSessionHelperParams))
+		.EmplaceLambda([&AccountId, &LeftSessionId](const IOnlineServicesPtr& OnlineSubsystem)
+			{
+				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
+
+				TOnlineResult<FGetSessionByName> GetByNameResult = SessionsInterface->GetSessionByName({ TEXT("LeaveSessionNameValidLeave") });
+				REQUIRE(GetByNameResult.IsError());
+				// Exact code asserted: an unregistered name is NotFound in the cross-service GetSessionByName case in GetSessionsTests.cpp
+				CHECK(GetByNameResult.GetErrorValue() == Errors::NotFound());
+
+				// Interface docs do not specify the error code for a destroyed session id or a missing presence session
+				TOnlineResult<FGetSessionById> GetByIdResult = SessionsInterface->GetSessionById({ LeftSessionId });
+				CHECK(GetByIdResult.IsError());
+
+				TOnlineResult<FGetAllSessions> GetAllResult = SessionsInterface->GetAllSessions({ AccountId });
+				REQUIRE_OP(GetAllResult);
+				CHECK(!GetAllResult.GetOkValue().Sessions.ContainsByPredicate([&LeftSessionId](const TSharedRef<const ISession>& Entry) { return Entry->GetSessionId() == LeftSessionId; }));
+
+				TOnlineResult<FGetPresenceSession> GetPresenceResult = SessionsInterface->GetPresenceSession({ AccountId });
+				CHECK(GetPresenceResult.IsError());
+			});
 
 	RunToCompletion();
 }
