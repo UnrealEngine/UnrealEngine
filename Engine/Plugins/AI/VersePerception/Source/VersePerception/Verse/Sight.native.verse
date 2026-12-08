@@ -208,6 +208,40 @@ Perception<public> := module:
 
         # Receivers of this detector's events, each with its own filter and delivery record.
         var Subscriptions<private>:[]sight_subscription = array{}
+
+        # Answers the Rewind Debugger's baseline request for this detector.
+        @available{MinUploadedAtFNVersion := 4430}
+        var TraceHook<private>:?sight_trace_hook = false
+
+        # Succeeds while a Rewind Debugger recording runs.
+        IsTraceRecording<private>()<reads><decides>:void = TraceHook?.Recording?
+
+        # Subscription decisions about the event being dispatched, recorded in one call once every subscription has seen it.
+        var PendingTraceReceivers<private>:[]entity = array{}
+        var PendingTraceSubscriptionIds<private>:[]int = array{}
+        var PendingTraceDelivered<private>:[]logic = array{}
+
+        # Queues one subscription's decision for `FlushTraceOffers`.
+        QueueTraceOffer<private>(Receiver:entity, SubscriptionId:int, Delivered:logic)<transacts>:void =
+            set PendingTraceReceivers += array{Receiver}
+            set PendingTraceSubscriptionIds += array{SubscriptionId}
+            set PendingTraceDelivered += array{Delivered}
+
+        # Records the queued decisions about Emitter, then clears them.
+        FlushTraceOffers<private>(Emitter:component, State:sense_detection_state)<transacts>:void =
+            if (PendingTraceReceivers.Length > 0):
+                TraceSenseDeliveries(Self, Emitter, State, PendingTraceReceivers, PendingTraceSubscriptionIds, PendingTraceDelivered)
+                set PendingTraceReceivers = array{}
+                set PendingTraceSubscriptionIds = array{}
+                set PendingTraceDelivered = array{}
+
+        # Records the open sightings, then the Actives each subscription holds.
+        WriteTraceBaseline<internal>()<transacts>:void =
+            for (Emitter -> Data : CurrentSightings):
+                TraceSightTransition(Self, Emitter, Emitter.Entity, sense_detection_state.Active, Data.Clarity, Data.Position, Data.DetectorPosition)
+            for (Sub : Subscriptions, Emitter -> Event : Sub.Delivered):
+                TraceSenseDelivery(Self, Emitter, Sub.Receiver, Sub.Id, sense_detection_state.Active, true)
+
         # Counter used to give each subscription a unique sense_subscription.Id.
         var NextSubscriptionId<private>:int = 0
         # The latest sight_data for each emitter currently in sight, as of its most recent query.
@@ -228,6 +262,7 @@ Perception<public> := module:
         OnBeginSimulation<override>():void =
             (super:)OnBeginSimulation()
             set Simulating = true
+            set TraceHook = option{sight_trace_hook{Owner := Self, Detector := Self}}
             if (Subscriptions.Length > 0):
                 EnsureRegistered()
 
@@ -254,6 +289,8 @@ Perception<public> := module:
                     End(1).Apply()
                     End(0).Receiver.SendDown(End(1).Event)
             Queue.Clear()
+            if (IsTraceRecording[]):
+                TraceDetectionsReset(Self)
             (super:)OnEndSimulation()
 
         # Empties every subscription's delivery record, returning the subscription and the end of each Active it held.
@@ -264,6 +301,8 @@ Perception<public> := module:
             for (Sub : Subscriptions):
                 for (Emitter -> Held : Sub.Delivered):
                     set Ends += array{(Sub, sight_detection_end{Event := Held, Data := Emitter.GetSightData(DetectorPosition)})}
+                    if (IsTraceRecording[]):
+                        TraceSenseDelivery(Self, Emitter, Sub.Receiver, Sub.Id, sense_detection_state.Inactive, true)
                 set Sub.Delivered = map{}
             Ends
 
@@ -286,6 +325,8 @@ Perception<public> := module:
             # This does nothing for the first subscriber, as nothing is in sight yet.
             for (SightedEmitter -> Data : CurrentSightings):
                 EnqueueEventTo(Sub, SightedEmitter, sense_detection_state.Active, Data, false)
+                if (IsTraceRecording[]):
+                    FlushTraceOffers(SightedEmitter, sense_detection_state.Active)
             sense_cancelable{Host := Self, Id := Sub.Id}
 
         # Registers with the sight sense if not already registered, so it is safe to call repeatedly.
@@ -305,6 +346,8 @@ Perception<public> := module:
                 set Registration = false
                 set Registered = false
                 set CurrentSightings = map{}
+                if (IsTraceRecording[]):
+                    TraceDetectionsReset(Self)
 
         # Reached publicly through sight_detector_handle.GetCurrentSightData.
         GetCurrentSightData<internal>(Emitter:sight_emitter_component)<decides><transacts>:sight_data =
@@ -347,6 +390,8 @@ Perception<public> := module:
                     ActiveEvent := BuildEvent(SightEmitter, sense_detection_state.Active, Data)
                     if (set Sub.Delivered[SightEmitter] = ActiveEvent) {}
                     Queue.Enqueue(Sub.Receiver, ActiveEvent)
+                    if (IsTraceRecording[]):
+                        TraceSenseDelivery(Self, SightEmitter, Sub.Receiver, Sub.Id, sense_detection_state.Active, true)
                 if (Holding?, not Wanted?):
                     EndDelivered(Sub, SightEmitter, Data)
             AnyAccepts
@@ -401,6 +446,8 @@ Perception<public> := module:
             var Spare:?sight_detection_event = false
             for (Sub : Subscriptions):
                 set Spare = EnqueueEventTo(Sub, SightEmitter, State, Data, Spare)
+            if (IsTraceRecording[]):
+                FlushTraceOffers(SightEmitter, State)
 
         # Offers one event to one subscription.
         # Inactive skips the filter, because the filter's result is often the reason sight was lost.
@@ -416,8 +463,12 @@ Perception<public> := module:
                         if (Sub.Filter[Event]):
                             if (set Sub.Delivered[SightEmitter] = Event) {}
                             Queue.Enqueue(Sub.Receiver, Event)
+                            if (IsTraceRecording[]):
+                                QueueTraceOffer(Sub.Receiver, Sub.Id, true)
                             false
                         else:
+                            if (IsTraceRecording[]):
+                                QueueTraceOffer(Sub.Receiver, Sub.Id, false)
                             option{Event}
                 sense_detection_state.Inactive =>
                     EndDelivered(Sub, SightEmitter, Data)
@@ -426,6 +477,11 @@ Perception<public> := module:
                     Event := if (Built := Spare?) then Built else BuildEvent(SightEmitter, State, Data)
                     if (Sub.Filter[Event]):
                         Queue.Enqueue(Sub.Receiver, Event)
+                        if (IsTraceRecording[]):
+                            QueueTraceOffer(Sub.Receiver, Sub.Id, true)
+                    else:
+                        if (IsTraceRecording[]):
+                            QueueTraceOffer(Sub.Receiver, Sub.Id, false)
                     # Instant events are never stored or changed after delivery, so all subscriptions can share one.
                     option{Event}
 
@@ -438,6 +494,8 @@ Perception<public> := module:
                         set Remaining = ConcatenateMaps(Remaining, map{K => V})
                 set Sub.Delivered = Remaining
                 Queue.EnqueueUpdated(Sub.Receiver, Held, sight_detection_end{Event := Held, Data := Data})
+                if (IsTraceRecording[]):
+                    TraceSenseDelivery(Self, SightEmitter, Sub.Receiver, Sub.Id, sense_detection_state.Inactive, true)
 
         @doc("Drop the subscription with this id. Dropping one that is already gone is a no-op.")
         RemoveSubscriptionById<override>(Id:int)<transacts>:void =
@@ -452,6 +510,8 @@ Perception<public> := module:
             # Discard queued events only when no remaining subscription targets this receiver.
             # Several subscriptions can share a receiver, and the queue is keyed by receiver.
             if (R := CancelledReceiver?):
+                if (IsTraceRecording[]):
+                    TraceSubscriptionReset(Self, R, Id)
                 var StillSubscribed:logic = false
                 for (S : Remaining):
                     if (S.Receiver = R):
@@ -522,3 +582,11 @@ Perception<public> := module:
             if (Active?):
                 set Active = false
                 UnregisterSightDetector(Detector)
+
+    # Writes a sight detector's baseline for the Rewind Debugger.
+    @available{MinUploadedAtFNVersion := 4430}
+    sight_trace_hook<internal> := class(perception_trace_hook):
+        # The detector whose state this writes.
+        Detector<internal>:sight_detector_component
+
+        WriteTraceBaseline<override>()<transacts>:void = Detector.WriteTraceBaseline()

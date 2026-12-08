@@ -16,6 +16,7 @@
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "GenericTeamAgentInterface.h"
+#include "HearingPerceptionComponents.h"
 #include "Math/Box.h"
 #include "MeshEntityComponent.h"
 #include "Misc/ScopeExit.h"
@@ -28,8 +29,42 @@
 #include "SimulationEntity.h"
 #include "TransformEntityComponent.h"
 #include "Utils/ContentScopeRepository.h"
+#include "VersePerceptionTrace.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSpatialSenseProxy, Log, All);
+
+#if VERSEPERCEPTION_TRACE_ENABLED
+namespace SpatialSenseProxyLocals
+{
+	/** World location of Component's entity, or zero when it has none. */
+	FVector GetEntityLocation(const verse::component& Component)
+	{
+		const verse::entity* Entity = Component.GetEntity();
+		const verse::transform_component* Transform = Entity ? verse::transform_component::GetNearestTransformComponent(Entity) : nullptr;
+		return Transform ? Transform->GetGlobalFTransformUntracked().GetLocation() : FVector::ZeroVector;
+	}
+
+	/** Records a creator spatial sense's delivered transition for the Rewind Debugger. */
+	void RecordSpatialTransition(const verse::component& Detector, const verse::component& Emitter, Esense_detection_state State)
+	{
+		if (!UE::VersePerception::Trace::IsRecording())
+		{
+			return;
+		}
+		UE::VersePerception::Trace::FTransition Transition;
+		Transition.Detector = &Detector;
+		Transition.Emitter = &Emitter;
+		Transition.DetectedEntity = Emitter.GetEntity();
+		Transition.Sense = UE::VersePerception::Trace::ESense::Spatial;
+		Transition.State = State == Esense_detection_state::Instant
+			? UE::VersePerception::Trace::EState::Instant
+			: (State == Esense_detection_state::Active ? UE::VersePerception::Trace::EState::Active : UE::VersePerception::Trace::EState::Inactive);
+		Transition.Position = GetEntityLocation(Emitter);
+		Transition.DetectorPosition = GetEntityLocation(Detector);
+		UE::VersePerception::Trace::OutputTransition(Transition);
+	}
+}
+#endif
 
 void USpatialSenseProxy::Initialize(verse::component* InComponent, USpatialSenseProxyRegistry* InRegistry)
 {
@@ -383,6 +418,14 @@ bool USpatialSenseProxy::OnSpatialTransition(const FPerceptionTarget& Other, boo
 	const verse::FExecutionContext& Context = verse::FExecutionContext::GetActiveContext();
 	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 	{
+#if VERSEPERCEPTION_TRACE_ENABLED
+		// Recorded first, so a handler that unregisters itself records its reset after this transition.
+		// Hearing records its own, because a hearing detection also needs the emitter's passive emission on.
+		if (!Detector->IsA<verse::hearing_detector_component>())
+		{
+			SpatialSenseProxyLocals::RecordSpatialTransition(*Detector, *Emitter, State);
+		}
+#endif
 		DetectorInst->OnSpatialChange(Context, EmitterInst, State);
 	});
 
@@ -397,6 +440,7 @@ bool USpatialSenseProxy::OnSpatialTransition(const FPerceptionTarget& Other, boo
 		// A success clears the run, so an occasional abort never accumulates.
 		ConsecutiveAborts = 0;
 		bReportedAbortRun = false;
+
 	}
 
 	if (AutoRTFM::HasAborted(Result))
@@ -648,6 +692,12 @@ void USpatialSenseProxyRegistry::UnregisterDetector(verse::component* Detector)
 	if (!Spatial->IsRegistered(Target))
 	{
 		Proxies.Remove(TWeakObjectPtr<verse::component>(Detector));
+	}
+
+	// The broadphase drops the detector's overlaps without an Inactive each. Hearing records its own reset.
+	if (!Detector->IsA<verse::hearing_detector_component>())
+	{
+		UE::VersePerception::Trace::OutputDetectionsReset(Detector);
 	}
 }
 

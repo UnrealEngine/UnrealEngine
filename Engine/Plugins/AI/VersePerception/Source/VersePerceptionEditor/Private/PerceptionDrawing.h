@@ -2,14 +2,11 @@
 
 #pragma once
 
-#include "Chaos/Convex.h"
 #include "CoreMinimal.h"
 #include "Math/Box.h"
+#include "Math/Color.h"
 #include "Math/Transform.h"
-#include "PhysicsEngine/BoxElem.h"
-#include "PhysicsEngine/SphereElem.h"
-#include "PhysicsEngine/SphylElem.h"
-#include "PhysicsEngine/TaperedCapsuleElem.h"
+#include "PerceptionVolumeGeometry.h"
 
 class FPrimitiveDrawInterface;
 struct FEngineShowFlags;
@@ -46,6 +43,9 @@ namespace UE::VersePerception::Editor
 		/** Radius around the detector within which nothing is perceived. */
 		double NearClipRadius = 0.0;
 
+		/** Whether the detector has an active detection, which draws the acquire shell in the alert color. */
+		bool bAlert = false;
+
 		/** Exact comparison of every field. */
 		friend bool operator==(const FSightConeDrawData& Lhs, const FSightConeDrawData& Rhs)
 		{
@@ -54,41 +54,12 @@ namespace UE::VersePerception::Editor
 				&& Lhs.LoseHalfAngle == Rhs.LoseHalfAngle
 				&& Lhs.Range == Rhs.Range
 				&& Lhs.LoseRange == Rhs.LoseRange
-				&& Lhs.NearClipRadius == Rhs.NearClipRadius;
+				&& Lhs.NearClipRadius == Rhs.NearClipRadius
+				&& Lhs.bAlert == Rhs.bAlert;
 		}
 	};
 
-	/** The simple shapes Chaos creates as query shapes for a mesh's body. */
-	struct FVolumeCollision
-	{
-		/** Query-enabled sphere elements, unscaled. */
-		TArray<FKSphereElem> Spheres;
-
-		/** Query-enabled box elements, unscaled. */
-		TArray<FKBoxElem> Boxes;
-
-		/** Query-enabled capsule elements, unscaled. */
-		TArray<FKSphylElem> Sphyls;
-
-		/** Query-enabled tapered capsule elements, unscaled. */
-		TArray<FKTaperedCapsuleElem> TaperedCapsules;
-
-		/** Query-enabled convex hulls, shared with the physics body. */
-		TArray<Chaos::FConvexPtr> Convexes;
-
-		/** True when there are no shapes of any kind. */
-		bool IsEmpty() const;
-
-		/** Element-wise comparison; convexes compare by pointer. */
-		friend bool operator==(const FVolumeCollision& Lhs, const FVolumeCollision& Rhs)
-		{
-			return Lhs.Spheres == Rhs.Spheres
-				&& Lhs.Boxes == Rhs.Boxes
-				&& Lhs.Sphyls == Rhs.Sphyls
-				&& Lhs.TaperedCapsules == Rhs.TaperedCapsules
-				&& Lhs.Convexes == Rhs.Convexes;
-		}
-	};
+	using UE::VersePerception::FVolumeCollision;
 
 	/** Snapshot of a spatial volume whose mesh does not render. */
 	struct FVolumeDrawData
@@ -115,6 +86,66 @@ namespace UE::VersePerception::Editor
 		}
 	};
 
+	/** A world-space line segment. */
+	struct FLineDrawData
+	{
+		/** First endpoint. */
+		FVector Start = FVector::ZeroVector;
+
+		/** Second endpoint. */
+		FVector End = FVector::ZeroVector;
+
+		/** Line color. */
+		FColor Color = FColor::White;
+
+		/** Line thickness; zero draws a hairline. */
+		float Thickness = 0.f;
+
+		/** Whether the line is drawn dashed. */
+		bool bDashed = false;
+
+		/** Exact comparison of every field. */
+		friend bool operator==(const FLineDrawData& Lhs, const FLineDrawData& Rhs)
+		{
+			return Lhs.Start == Rhs.Start
+				&& Lhs.End == Rhs.End
+				&& Lhs.Color == Rhs.Color
+				&& Lhs.Thickness == Rhs.Thickness
+				&& Lhs.bDashed == Rhs.bDashed;
+		}
+	};
+
+	/** A world-space point drawn at a fixed screen size. */
+	struct FMarkerDrawData
+	{
+		/** World location. */
+		FVector Location = FVector::ZeroVector;
+
+		/** Marker color. */
+		FColor Color = FColor::White;
+
+		/** Size in pixels. */
+		float Size = 0.f;
+
+		/** Radius in centimeters of a horizontal ring drawn around the marker; zero draws none. */
+		float RingRadius = 0.f;
+
+		/** Exact comparison of every field. */
+		friend bool operator==(const FMarkerDrawData& Lhs, const FMarkerDrawData& Rhs)
+		{
+			return Lhs.Location == Rhs.Location
+				&& Lhs.Color == Rhs.Color
+				&& Lhs.Size == Rhs.Size
+				&& Lhs.RingRadius == Rhs.RingRadius;
+		}
+	};
+
+	/** Color DrawVolume draws a volume's collision with. */
+	FColor GetVolumeColor();
+
+	/** Color DrawVolume draws an AABB that clips the collision with. */
+	FColor GetVolumeAabbClipColor();
+
 	/** Fails when the detector is not in an entity or is hidden in the editor. */
 	bool TryMakeSightConeDrawData(const verse::sight_detector_component& Detector, FSightConeDrawData& OutCone);
 
@@ -130,9 +161,15 @@ namespace UE::VersePerception::Editor
 	/** World bounds enclosing the volume's AABB and drawn collision. */
 	FBox CalcVolumeBounds(const FVolumeDrawData& Volume);
 
-	/** Draws the acquire and hysteresis shells, each starting at the near-clip radius. */
+	/** Draws the acquire and hysteresis shells, each starting at the near-clip radius; an alert cone draws its acquire shell in the alert color. */
 	void DrawSightCone(FPrimitiveDrawInterface& PDI, const FSightConeDrawData& Cone);
 
 	/** Draws the collision when queryable, otherwise the world AABB, plus the AABB wherever it clips the collision. */
 	void DrawVolume(FPrimitiveDrawInterface& PDI, const FVolumeDrawData& Volume);
+
+	/** Draws the line, dashed when it asks to be. */
+	void DrawLine(FPrimitiveDrawInterface& PDI, const FLineDrawData& Line);
+
+	/** Draws the marker as a screen-sized point, ringed when it has a ring radius. */
+	void DrawMarker(FPrimitiveDrawInterface& PDI, const FMarkerDrawData& Marker);
 }

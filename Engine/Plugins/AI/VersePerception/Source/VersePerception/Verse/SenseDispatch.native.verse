@@ -40,6 +40,9 @@ Perception<public> := module:
             set Pending = Pending + array{(Receiver, Event, option{Update})}
             Wake()
 
+        # The number of queued deliveries. A detector compares it before and after an offer to learn whether the offer was delivered.
+        PendingCount<internal>()<reads>:int = Pending.Length
+
         @doc("Raise the owning detector's OnSimulate loop. Enqueue calls this; owners also call it directly for non-delivery work that must run outside a transaction (touch's listener reconcile).")
         Wake<internal>()<transacts>:void =
             set Woken = true

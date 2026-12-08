@@ -113,6 +113,40 @@ Perception<public> := module:
         # Depends on `/Verse.org/Perception/touch_subscription`, which is gated at `44.00`.
         @available{MinUploadedAtFNVersion := 4400}
         var Subscriptions<private>:[]touch_subscription = array{}
+
+        # Answers the Rewind Debugger's baseline request for this detector.
+        @available{MinUploadedAtFNVersion := 4430}
+        var TraceHook<private>:?touch_trace_hook = false
+
+        # Succeeds while a Rewind Debugger recording runs.
+        IsTraceRecording<private>()<reads><decides>:void = TraceHook?.Recording?
+
+        # Subscription decisions about the event being dispatched, recorded in one call once every subscription has seen it.
+        var PendingTraceReceivers<private>:[]entity = array{}
+        var PendingTraceSubscriptionIds<private>:[]int = array{}
+        var PendingTraceDelivered<private>:[]logic = array{}
+
+        # Queues one subscription's decision for `FlushTraceOffers`.
+        QueueTraceOffer<private>(Receiver:entity, SubscriptionId:int, Delivered:logic)<transacts>:void =
+            set PendingTraceReceivers += array{Receiver}
+            set PendingTraceSubscriptionIds += array{SubscriptionId}
+            set PendingTraceDelivered += array{Delivered}
+
+        # Records the queued decisions about Emitter, then clears them.
+        FlushTraceOffers<private>(Emitter:component, State:sense_detection_state)<transacts>:void =
+            if (PendingTraceReceivers.Length > 0):
+                TraceSenseDeliveries(Self, Emitter, State, PendingTraceReceivers, PendingTraceSubscriptionIds, PendingTraceDelivered)
+                set PendingTraceReceivers = array{}
+                set PendingTraceSubscriptionIds = array{}
+                set PendingTraceDelivered = array{}
+
+        # Records the current contacts, then the Actives each subscription holds.
+        WriteTraceBaseline<internal>()<transacts>:void =
+            for (Contact : CurrentTouches):
+                TraceTouchTransition(Self, Contact.Emitter, Contact.Emitter.Entity, sense_detection_state.Active)
+            for (Sub : Subscriptions, Emitter -> Event : Sub.Delivered):
+                TraceSenseDelivery(Self, Emitter, Sub.Receiver, Sub.Id, sense_detection_state.Active, true)
+
         # Monotonic source for sense_subscription.Id.
         var NextSubscriptionId<private>:int = 0
         # Live only while this detector has at least one subscriber.
@@ -151,6 +185,7 @@ Perception<public> := module:
         # Default Meshes to the mesh_component on this detector's own entity when none are authored.
         OnBeginSimulation<override>():void =
             (super:)OnBeginSimulation()
+            set TraceHook = option{touch_trace_hook{Owner := Self, Detector := Self}}
             if (Meshes.Length = 0, M := Entity.GetComponent[mesh_component]):
                 set Meshes = array{M}
 
@@ -179,6 +214,8 @@ Perception<public> := module:
                     End(1).Apply()
                     End(0).Receiver.SendDown(End(1).Event)
             Queue.Clear()
+            if (IsTraceRecording[]):
+                TraceDetectionsReset(Self)
             (super:)OnEndSimulation()
 
         # Empties every subscription's delivery record, returning the subscription and the end of each Active it held.
@@ -189,6 +226,8 @@ Perception<public> := module:
                 for (Emitter -> Held : Sub.Delivered):
                     Data := if (Contact := Contacts[Emitter.Entity]) then Contact.Data else Held.TouchData
                     set Ends += array{(Sub, touch_detection_end{Event := Held, Data := Data})}
+                    if (IsTraceRecording[]):
+                        TraceSenseDelivery(Self, Emitter, Sub.Receiver, Sub.Id, sense_detection_state.Inactive, true)
                 set Sub.Delivered = map{}
             Ends
 
@@ -205,6 +244,8 @@ Perception<public> := module:
             # Without this, a subscriber joining mid-contact would later get an Inactive for a touch it never saw begin.
             for (Ent -> Contact : CurrentTouches):
                 EnqueueEventTo(Sub, Contact.Emitter, sense_detection_state.Active, Contact.Data)
+                if (IsTraceRecording[]):
+                    FlushTraceOffers(Contact.Emitter, sense_detection_state.Active)
             Queue.Wake()
             sense_cancelable{Host := Self, Id := Sub.Id}
 
@@ -246,10 +287,14 @@ Perception<public> := module:
                     for (Ent -> Contact : CurrentTouches):
                         EnqueueEvent(Contact.Emitter, sense_detection_state.Inactive, Contact.Data)
                     TearDownMeshSubscriptions()
+                    if (IsTraceRecording[]):
+                        TraceDetectionsReset(Self)
                     WireMeshSubscriptions()
                     set MeshesDirty = false
             else if (Wired?):
                 TearDownMeshSubscriptions()
+                if (IsTraceRecording[]):
+                    TraceDetectionsReset(Self)
                 set Wired = false
                 # Left set, it would force a needless teardown+rewire on the next wake.
                 set MeshesDirty = false
@@ -374,8 +419,12 @@ Perception<public> := module:
         # --- Event construction --------------------------------------------------------------
         # Offer a transition to each subscriber.
         EnqueueEvent<private>(TouchEmitter:touch_emitter_component, State:sense_detection_state, Data:touch_data)<transacts>:void =
+            if (IsTraceRecording[]):
+                TraceTouchTransition(Self, TouchEmitter, TouchEmitter.Entity, State)
             for (Sub : Subscriptions):
                 EnqueueEventTo(Sub, TouchEmitter, State, Data)
+            if (IsTraceRecording[]):
+                FlushTraceOffers(TouchEmitter, State)
 
         # Active is delivered if the filter accepts it and the subscriber is not already holding one for TouchEmitter.
         # Inactive resends the held Active with its state and data updated. It skips the filter, so every delivered Active is ended.
@@ -390,10 +439,16 @@ Perception<public> := module:
                         DetectedEntity := TouchEmitter.GetRepresentedEntity()
                         DetectionState := State
                         TouchData      := Data
-                    if (not Sub.Delivered[TouchEmitter], Sub.Filter[Event]):
-                        set Sub.Delivered = ConcatenateMaps(Sub.Delivered, map{TouchEmitter => Event})
-                        set DebugEnqueued += 1  # DEBUG(touch-bringup): an accepting subscriber got an event enqueued.
-                        Queue.Enqueue(Sub.Receiver, Event)
+                    if (not Sub.Delivered[TouchEmitter]):
+                        if (Sub.Filter[Event]):
+                            set Sub.Delivered = ConcatenateMaps(Sub.Delivered, map{TouchEmitter => Event})
+                            set DebugEnqueued += 1  # DEBUG(touch-bringup): an accepting subscriber got an event enqueued.
+                            Queue.Enqueue(Sub.Receiver, Event)
+                            if (IsTraceRecording[]):
+                                QueueTraceOffer(Sub.Receiver, Sub.Id, true)
+                        else:
+                            if (IsTraceRecording[]):
+                                QueueTraceOffer(Sub.Receiver, Sub.Id, false)
                 sense_detection_state.Inactive =>
                     if (Held := Sub.Delivered[TouchEmitter]):
                         var Remaining:[touch_emitter_component]touch_detection_event = map{}
@@ -403,6 +458,8 @@ Perception<public> := module:
                         set Sub.Delivered = Remaining
                         set DebugEnqueued += 1
                         Queue.EnqueueUpdated(Sub.Receiver, Held, touch_detection_end{Event := Held, Data := Data})
+                        if (IsTraceRecording[]):
+                            QueueTraceOffer(Sub.Receiver, Sub.Id, true)
                 # Touch never emits Instant.
                 _ => {}
 
@@ -424,6 +481,8 @@ Perception<public> := module:
             # Only drop it once no subscription targets that receiver - several may share one, and the queue
             # is keyed by receiver rather than by subscription.
             if (R := CancelledReceiver?):
+                if (IsTraceRecording[]):
+                    TraceSubscriptionReset(Self, R, Id)
                 var StillSubscribed:logic = false
                 for (S : Remaining):
                     if (S.Receiver = R):
@@ -456,3 +515,12 @@ Perception<public> := module:
         Detector<public>:touch_detector_handle
         @doc("The contact from when it began. When the contact ends, it is updated to the last contact reported.")
         var<internal> TouchData<public>:touch_data
+
+    # Writes a touch detector's baseline for the Rewind Debugger.
+    @experimental
+    @available{MinUploadedAtFNVersion := 4430}
+    touch_trace_hook<internal> := class(perception_trace_hook):
+        # The detector whose state this writes.
+        Detector<internal>:touch_detector_component
+
+        WriteTraceBaseline<override>()<transacts>:void = Detector.WriteTraceBaseline()

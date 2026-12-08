@@ -15,6 +15,7 @@ public class VerseAwareness : ModuleRules
 			{
 				"Component",
 				"Core",
+				"CoreUObject",
 				"Entity",
 				"Execution",
 				"Verse",

@@ -18,8 +18,10 @@
 #include "SpatialMath/Vector3.h"
 #include "SpatialSenseProxy.h"
 #include "Templates/NonNullPointer.h"
+#include "TransformEntityComponent.h"
 #include "Utils/ContentScopeRepository.h"
 #include "VersePerception.Perception.gen.h"
+#include "VersePerceptionTrace.h"
 #include "VerseStm.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHearingNoiseBridge, Log, All);
@@ -214,8 +216,23 @@ void UHearingNoiseBridge::HandleNoiseEvent(const FAINoiseEvent& Event, UWorld* N
 		return Candidate->GetEntity() == InstigatorEntity;
 	});
 
+	const bool bTraceNoise = UE::VersePerception::Trace::IsRecordingHearing();
+	UE::VersePerception::Trace::FEngineNoise TracedNoise;
+	if (bTraceNoise)
+	{
+		TracedNoise.InstigatorEntity = InstigatorEntity;
+		TracedNoise.Location = FVector(Event.NoiseLocation);
+		TracedNoise.Reach = Reach;
+		TracedNoise.Loudness = ReachToDecibels(Reach);
+		TracedNoise.bDefaultReach = Event.MaxRange <= 0.f;
+	}
+
 	if (Detectors.IsEmpty())
 	{
+		if (bTraceNoise)
+		{
+			UE::VersePerception::Trace::OutputEngineNoise(TracedNoise);
+		}
 		return;
 	}
 
@@ -282,7 +299,26 @@ void UHearingNoiseBridge::HandleNoiseEvent(const FAINoiseEvent& Event, UWorld* N
 		UContentScopeRepository::FScopeGuard DeliveryScope(ScopeRepository, ASimulationEntity::GetEntityOwner(DetectorEntity));
 		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 		{
-			Detector->OnNoiseHeard(Context, Emitter);
+			if (bTraceNoise)
+			{
+				const verse::transform_component* DetectorTransform = verse::transform_component::GetNearestTransformComponent(DetectorEntity);
+				UE::VersePerception::Trace::FTransition Transition;
+				Transition.Detector = Detector;
+				Transition.Emitter = Emitter;
+				Transition.DetectedEntity = InstigatorEntity;
+				Transition.Sense = UE::VersePerception::Trace::ESense::Hearing;
+				Transition.State = UE::VersePerception::Trace::EState::Instant;
+				Transition.Position = FVector(Event.NoiseLocation);
+				Transition.DetectorPosition = DetectorTransform != nullptr ? DetectorTransform->GetGlobalFTransformUntracked().GetLocation() : FVector::ZeroVector;
+				Transition.Value = TracedNoise.Loudness;
+				UE::VersePerception::Trace::OutputTransition(Transition);
+				Detector->OnNoiseHeardTraced(Context, Emitter);
+			}
+			else
+			{
+				// Has no recording check in Verse, as engine noises are frequent.
+				Detector->OnNoiseHeard(Context, Emitter);
+			}
 		});
 
 		if (AutoRTFM::HasAborted(Result))
@@ -315,6 +351,13 @@ void UHearingNoiseBridge::HandleNoiseEvent(const FAINoiseEvent& Event, UWorld* N
 	{
 		Emitter->ActorNoiseId.Set(Emitter->ActorNoiseId.Get() + 1, Emitter);
 	});
+
+	if (bTraceNoise)
+	{
+		TracedNoise.Emitter = Emitter;
+		TracedNoise.DetectorsReached = Delivered;
+		UE::VersePerception::Trace::OutputEngineNoise(TracedNoise);
+	}
 
 	if (Delivered > 0)
 	{

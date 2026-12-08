@@ -7,6 +7,7 @@
 #include "Entity.h"
 #include "SimulationEntity.h"
 #include "SpatialSenseProxy.h"
+#include "VersePerceptionTrace.h"
 
 #define LOCTEXT_NAMESPACE "FVersePerceptionModule"
 
@@ -44,10 +45,14 @@ void FVersePerceptionModule::StartupModule()
 	// The simulation concept lives here, so AIModule takes it by injection at module scope.
 	UAIPerceptionSpatialRegistry::SetScopeResolver(
 		UAIPerceptionSpatialRegistry::FScopeResolver::CreateStatic(&ResolveParticipantSimulation));
+
+	UE::VersePerception::Trace::Startup();
 }
 
 void FVersePerceptionModule::ShutdownModule()
 {
+	UE::VersePerception::Trace::Shutdown();
+
 	// The bound function unloads with this module, so the registry must not keep a handle to it.
 	UAIPerceptionSpatialRegistry::SetScopeResolver(UAIPerceptionSpatialRegistry::FScopeResolver());
 }
