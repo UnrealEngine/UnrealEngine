@@ -177,24 +177,58 @@ struct FSCWErrorCode
 		OutOfMemory,
 	};
 
+private:
+	struct FState
+	{
+		ECode Code = NotSet;
+		FString Info;
+	};
+
+public:
 	/**
-	Sets the global SCW error code if it hasn't been set before.
-	Call Reset first before setting a new value.
-	Returns true on success, otherwise the error code has already been set.
-	*/
+	 * Gives the thread that constructs it an error code of its own, which starts as NotSet, until it is destroyed.
+	 *
+	 * Every function below acts on the error code of the innermost scope on the calling thread, or on the error code
+	 * of the process when the calling thread has no scope. A scope therefore only captures what is reported on the
+	 * thread that constructed it. A report from any other thread, including a task launched from inside the scope,
+	 * goes to that thread's own scope or to the process.
+	 *
+	 * A scope must be destroyed on the thread that constructed it, and scopes on one thread in reverse order of
+	 * construction.
+	 */
+	class FScope
+	{
+	public:
+		RENDERCORE_API FScope();
+		RENDERCORE_API ~FScope();
+		FScope(const FScope&) = delete;
+		FScope& operator=(const FScope&) = delete;
+
+	private:
+		friend struct FSCWErrorCode;
+		FScope* Previous;
+		FState State;
+	};
+
+	/** Sets the error code and its information string, replacing any that were set. See FScope for which error code this is. */
 	static RENDERCORE_API void Report(ECode Code, const FStringView& Info = {});
 
-	/** Resets the global SCW error code to NotSet. */
+	/** Resets the error code to NotSet and empties its information string. See FScope for which error code this is. */
 	static RENDERCORE_API void Reset();
 
-	/** Returns the global SCW error code. */
+	/** Returns the error code, which is NotSet if nothing was reported. See FScope for which error code this is. */
 	static RENDERCORE_API ECode Get();
 
-	/** Returns the global SCW error code information string. Empty string if not set. */
+	/** Returns the information string of the error code, which is empty if none was reported. See FScope for which error code this is. */
 	static RENDERCORE_API const FString& GetInfo();
 
-	/** Returns true if the SCW global error code has been set. Equivalent to 'Get() != NotSet'. */
+	/** Returns true if an error code has been reported. Equivalent to 'Get() != NotSet'. */
 	static RENDERCORE_API bool IsSet();
+
+private:
+	static FState& GetActiveState();
+
+	static FState ProcessState;
 };
 
 class FShaderCompileWorkerUtil

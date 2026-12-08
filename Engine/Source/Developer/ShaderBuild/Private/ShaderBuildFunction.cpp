@@ -14,12 +14,15 @@
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataCachePolicy.h"
 #include "DerivedDataValueId.h"
+#include "HAL/PlatformMisc.h"
 #include "Interfaces/IShaderFormat.h"
 #include "IO/IoHash.h"
 #include "Logging/LogMacros.h"
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "ShaderBuildSchema.h"
+#include "ShaderCompileWorkerUtil.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderCompilerJobTypes.h"
 #include "Tasks/Pipe.h"
@@ -63,6 +66,33 @@ static TSharedPtr<const FParameterStructures> FindOrReadParameterStructures(cons
 	TUniqueLock Lock(Mutex);
 	// Keep the first if a concurrent build added it, so that every build shares one instance.
 	return Cache.FindOrAdd(Hash, MoveTemp(Read));
+}
+
+/**
+ * Writes the output of a job with its compile time moved to the metadata of the build.
+ *
+ * The compile time differs on every run. A value must depend only on the inputs of the build, whereas metadata may be
+ * non-deterministic, so the output is written with a zero compile time and the host restores it from the metadata.
+ */
+static FSharedBuffer WriteJobOutput(DerivedData::FBuildContext& Context, FShaderCompileJob& Job, int32 StageIndex)
+{
+	TCbWriter<32> CompileTime;
+	CompileTime.AddFloat(Job.Output.CompileTime);
+	if (StageIndex == INDEX_NONE)
+	{
+		Context.AddMeta(CompileTimeKey, CompileTime.Save());
+	}
+	else
+	{
+		Context.AddMeta(MakeStageKey(CompileTimeKey, StageIndex), CompileTime.Save());
+	}
+
+	Job.Output.CompileTime = 0.0;
+	if (Job.SecondaryOutput.IsValid())
+	{
+		Job.SecondaryOutput->CompileTime = 0.0;
+	}
+	return WriteOutput(Job);
 }
 
 static FSharedBuffer FindJobInput(const DerivedData::FBuildContext& Context, FAnsiStringView Key, int32 StageIndex)
@@ -229,6 +259,42 @@ static FShaderBuildPipe& GetShaderBuildPipe()
 	return Pipe;
 }
 
+/**
+ * Whether a shader build compiles on the thread that calls it instead of taking its turn on the shader build pipe.
+ *
+ * A build worker does, so that it compiles as many shaders at once as it is given builds. To make a worker compile
+ * one shader at a time, set UE_DDB_PARALLEL_SHADER_COMPILES=0 in its environment. The compute runner chooses the
+ * command line of the worker, which leaves the environment as the way to configure it.
+ *
+ * The editor always compiles one shader at a time.
+ */
+static bool ShouldBuildOnCallingThread()
+{
+#if IS_PROGRAM
+	static const bool bEnabled = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_DDB_PARALLEL_SHADER_COMPILES")) != TEXT("0");
+	return bEnabled;
+#else
+	return false;
+#endif
+}
+
+/**
+ * Executes a build on the calling thread and adds an error to the build if the shader compiler reported a failure.
+ *
+ * A shader format reports a failure of its compiler, such as a crash or running out of memory, through FSCWErrorCode.
+ * The scope keeps what this build reports apart from every other build, whichever thread executes it.
+ */
+static void ExecuteAndReportCompilerFailure(DerivedData::FBuildContext& Context, TFunctionRef<void ()> Execute)
+{
+	FSCWErrorCode::FScope ErrorScope;
+	Execute();
+	if (FSCWErrorCode::IsSet() && FSCWErrorCode::Get() != FSCWErrorCode::Success)
+	{
+		Context.AddError(FString::Printf(TEXT("Shader compiler failure (code %d): %s"),
+			int32(FSCWErrorCode::Get()), *FSCWErrorCode::GetInfo()));
+	}
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
@@ -251,7 +317,19 @@ public:
 
 	void Build(DerivedData::FBuildContext& Context) const final
 	{
-		GetShaderBuildPipe().Launch(Context, [this, &Context] { ExecuteBuild(Context); });
+		TUniqueFunction<void ()> Execute = [this, &Context]
+		{
+			ExecuteAndReportCompilerFailure(Context, [this, &Context] { ExecuteBuild(Context); });
+		};
+
+		if (ShouldBuildOnCallingThread())
+		{
+			Execute();
+		}
+		else
+		{
+			GetShaderBuildPipe().Launch(Context, MoveTemp(Execute));
+		}
 	}
 
 	void CancelAsyncBuild(DerivedData::FBuildContext& Context) const final
@@ -349,7 +427,6 @@ void FShaderBuildFunction::ExecuteBuild(DerivedData::FBuildContext& Context) con
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderBuildFunction::ExecuteBuild);
 
-	// Errors go to the context because FSCWErrorCode is process-wide.
 	FShaderCompileJob Job;
 	FString Error;
 
@@ -371,7 +448,7 @@ void FShaderBuildFunction::ExecuteBuild(DerivedData::FBuildContext& Context) con
 	CompileShader({ &ShaderFormat }, Job);
 
 	static const FValueId OutputId = FValueId::FromName(OutputKey);
-	Context.AddValue(OutputId, WriteOutput(Job));
+	Context.AddValue(OutputId, WriteJobOutput(Context, Job, INDEX_NONE));
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -427,7 +504,7 @@ void FShaderPipelineBuildFunction::ExecuteBuild(DerivedData::FBuildContext& Cont
 
 	for (int32 StageIndex = 0; StageIndex < Job->StageJobs.Num(); ++StageIndex)
 	{
-		Context.AddValue(FValueId::FromName(MakeStageKey(OutputKey, StageIndex)), WriteOutput(*Job->StageJobs[StageIndex]));
+		Context.AddValue(FValueId::FromName(MakeStageKey(OutputKey, StageIndex)), WriteJobOutput(Context, *Job->StageJobs[StageIndex], StageIndex));
 	}
 }
 
@@ -582,6 +659,11 @@ bool TestCheckShaderBuildFunctionFormat(const IShaderFormat& ShaderFormat, FName
 FGuid TestComposeShaderBuildFunctionVersion(const FGuid& KindVersion, const FGuid& ModuleVersion, FName Format, uint32 FormatVersion)
 {
 	return ComposeVersion(KindVersion, ModuleVersion, Format, FormatVersion);
+}
+
+void TestExecuteAndReportShaderCompilerFailure(DerivedData::FBuildContext& Context, TFunctionRef<void ()> Execute)
+{
+	ExecuteAndReportCompilerFailure(Context, Execute);
 }
 
 #endif // WITH_LOW_LEVEL_TESTS

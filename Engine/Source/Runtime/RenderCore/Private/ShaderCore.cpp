@@ -555,34 +555,53 @@ private:
 };
 
 
-static FSCWErrorCode::ECode GSCWErrorCode = FSCWErrorCode::NotSet;
-static FString GSCWErrorCodeInfo;
+FSCWErrorCode::FState FSCWErrorCode::ProcessState;
+static thread_local FSCWErrorCode::FScope* GSCWErrorScope = nullptr;
+
+FSCWErrorCode::FScope::FScope()
+	: Previous(GSCWErrorScope)
+{
+	GSCWErrorScope = this;
+}
+
+FSCWErrorCode::FScope::~FScope()
+{
+	check(GSCWErrorScope == this);
+	GSCWErrorScope = Previous;
+}
+
+FSCWErrorCode::FState& FSCWErrorCode::GetActiveState()
+{
+	return GSCWErrorScope ? GSCWErrorScope->State : ProcessState;
+}
 
 void FSCWErrorCode::Report(ECode Code, const FStringView& Info)
 {
-	GSCWErrorCode = Code;
-	GSCWErrorCodeInfo = Info;
+	FState& State = GetActiveState();
+	State.Code = Code;
+	State.Info = Info;
 }
 
 void FSCWErrorCode::Reset()
 {
-	GSCWErrorCode = FSCWErrorCode::NotSet;
-	GSCWErrorCodeInfo.Empty();
+	FState& State = GetActiveState();
+	State.Code = NotSet;
+	State.Info.Empty();
 }
 
 FSCWErrorCode::ECode FSCWErrorCode::Get()
 {
-	return GSCWErrorCode;
+	return GetActiveState().Code;
 }
 
 const FString& FSCWErrorCode::GetInfo()
 {
-	return GSCWErrorCodeInfo;
+	return GetActiveState().Info;
 }
 
 bool FSCWErrorCode::IsSet()
 {
-	return GSCWErrorCode != FSCWErrorCode::NotSet;
+	return Get() != NotSet;
 }
 
 /** Protects GShaderHashCache from simultaneous modification by multiple threads. Note that it can cover more than one method of the class, e.g. a block of code doing Find() then Add() can be guarded */

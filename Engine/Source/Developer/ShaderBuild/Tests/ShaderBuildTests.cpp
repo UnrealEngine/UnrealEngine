@@ -2,16 +2,22 @@
 
 #if WITH_LOW_LEVEL_TESTS
 
+#include "Async/Async.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/SharedString.h"
 #include "DerivedDataBuild.h"
 #include "DerivedDataBuildFunction.h"
 #include "DerivedDataBuildFunctionFactory.h"
 #include "DerivedDataBuildFunctionRegistry.h"
 #include "Features/IModularFeatures.h"
+#include "HAL/Event.h"
 #include "Hash/Blake3.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Math/Vector4.h"
+#include "Memory/SharedBuffer.h"
+#include "Misc/StringBuilder.h"
+#include "Serialization/CompactBinary.h"
 #include "Serialization/MemoryWriter.h"
 #include "ShaderBuildFunction.h"
 #include "ShaderBuildSchema.h"
@@ -31,6 +37,7 @@ void TestShaderBuildFunction(const IShaderFormat& ShaderFormat, FName Format, ui
 void TestShaderPipelineBuildFunction(const IShaderFormat& ShaderFormat, FName Format, uint32 FormatVersion, const FGuid& ModuleVersion, TFunctionRef<void (const DerivedData::IBuildFunction&)> Visitor);
 bool TestCheckShaderBuildFunctionFormat(const IShaderFormat& ShaderFormat, FName Format, uint32 FormatVersion, FName JobFormat, uint32 HostFormatVersion, FString& OutError);
 FGuid TestComposeShaderBuildFunctionVersion(const FGuid& KindVersion, const FGuid& ModuleVersion, FName Format, uint32 FormatVersion);
+void TestExecuteAndReportShaderCompilerFailure(DerivedData::FBuildContext& Context, TFunctionRef<void ()> Execute);
 
 } // UE::ShaderBuild
 
@@ -48,6 +55,35 @@ public:
 	void GetSupportedFormats(TArray<FName>& OutFormats) const final { Versions.GenerateKeyArray(OutFormats); }
 	bool CanCompileBinaryShaders() const final { return bCanCompileBinaryShaders; }
 	const TCHAR* GetPlatformIncludeDirectory() const final { return TEXT("Fake"); }
+};
+
+/** A build context with no constants and no inputs, which records the errors of the build and discards its other outputs. */
+class FFakeBuildContext final : public DerivedData::FBuildContext
+{
+public:
+	TArray<FString> Errors;
+	bool bAsync = false;
+	FEventRef AsyncBuildEnded{EEventMode::ManualReset};
+
+	const FSharedString& GetName() const final { return Name; }
+	FCbObject FindConstant(FUtf8StringView Key) const final { return FCbObject(); }
+	FSharedBuffer FindInput(FUtf8StringView Key) const final { return FSharedBuffer(); }
+	void AddMeta(FUtf8StringView Key, const FCbField& Meta) final {}
+	void AddValue(const DerivedData::FValueId& Id, const DerivedData::FValue& Value) final {}
+	void AddValue(const DerivedData::FValueId& Id, const FCompressedBuffer& Buffer) final {}
+	void AddValue(const DerivedData::FValueId& Id, const FCompositeBuffer& Buffer, uint64 BlockSize) final {}
+	void AddValue(const DerivedData::FValueId& Id, const FSharedBuffer& Buffer, uint64 BlockSize) final {}
+	void AddValue(const DerivedData::FValueId& Id, const FCbObject& Object) final {}
+	void AddError(FStringView Message) final { Errors.Emplace(Message); }
+	void AddWarning(FStringView Message) final {}
+	void AddMessage(FStringView Message) final {}
+	void SetCachePolicyMask(DerivedData::ECachePolicy Policy) final {}
+	uint64 GetRequiredMemory() const final { return 0; }
+	void BeginAsyncBuild() final { bAsync = true; }
+	void EndAsyncBuild() final { AsyncBuildEnded->Trigger(); }
+
+private:
+	FSharedString Name{TEXTVIEW("FakeBuild")};
 };
 
 /** Returns the number of build functions with the name that are registered by a factory, which is where the registry discovers them. */
@@ -83,6 +119,116 @@ static FGuid GetFunctionVersion(const IShaderFormat& ShaderFormat, FName Format,
 		TestShaderBuildFunction(ShaderFormat, Format, FormatVersion, ModuleVersion, Visitor);
 	}
 	return Version;
+}
+
+TEST_CASE("Shaders::ShaderBuild::ScopedCompilerErrors", "[ShaderBuild]")
+{
+	const FSCWErrorCode::ECode OriginalCode = FSCWErrorCode::Get();
+	const FString OriginalInfo = FSCWErrorCode::GetInfo();
+	{
+		FSCWErrorCode::FScope Outer;
+		FSCWErrorCode::Report(FSCWErrorCode::CrashInsidePlatformCompiler, TEXT("outer"));
+		{
+			FSCWErrorCode::FScope Inner;
+			CHECK_FALSE(FSCWErrorCode::IsSet());
+			FSCWErrorCode::Report(FSCWErrorCode::OutOfMemory, TEXT("inner"));
+			FSCWErrorCode::Reset();
+			CHECK_FALSE(FSCWErrorCode::IsSet());
+			CHECK(FSCWErrorCode::GetInfo().IsEmpty());
+		}
+		const bool bIsolated = Async(EAsyncExecution::Thread, [OriginalCode, OriginalInfo]
+		{
+			const bool bUnscoped = FSCWErrorCode::Get() == OriginalCode && FSCWErrorCode::GetInfo() == OriginalInfo;
+			FSCWErrorCode::FScope Other;
+			FSCWErrorCode::Report(FSCWErrorCode::OutOfMemory, TEXT("other"));
+			return bUnscoped && FSCWErrorCode::GetInfo() == TEXT("other");
+		}).Get();
+		CHECK(bIsolated);
+		CHECK(FSCWErrorCode::Get() == FSCWErrorCode::CrashInsidePlatformCompiler);
+		CHECK(FSCWErrorCode::GetInfo() == TEXT("outer"));
+	}
+	CHECK(FSCWErrorCode::Get() == OriginalCode);
+	CHECK(FSCWErrorCode::GetInfo() == OriginalInfo);
+}
+
+TEST_CASE("Shaders::ShaderBuild::CompilerFailureIsBuildError", "[ShaderBuild]")
+{
+	// The caller has an error of its own, which a build must neither see nor change.
+	FSCWErrorCode::FScope Caller;
+	FSCWErrorCode::Report(FSCWErrorCode::BadInputFile, TEXT("caller"));
+
+	FFakeBuildContext Context;
+
+	SECTION("A reported failure is added to the build")
+	{
+		TestExecuteAndReportShaderCompilerFailure(Context, []
+		{
+			CHECK_FALSE(FSCWErrorCode::IsSet());
+			FSCWErrorCode::Report(FSCWErrorCode::OutOfMemory, TEXT("out of memory in the compiler"));
+		});
+		REQUIRE(Context.Errors.Num() == 1);
+		CHECK(Context.Errors[0].Contains(*WriteToString<16>(TEXT("code "), int32(FSCWErrorCode::OutOfMemory))));
+		CHECK(Context.Errors[0].Contains(TEXT("out of memory in the compiler")));
+	}
+
+	SECTION("A failure that the compiler recovered from is not")
+	{
+		TestExecuteAndReportShaderCompilerFailure(Context, []
+		{
+			FSCWErrorCode::Report(FSCWErrorCode::OutOfMemory);
+			FSCWErrorCode::Reset();
+		});
+		CHECK(Context.Errors.IsEmpty());
+	}
+
+	SECTION("A build that reports nothing has no error")
+	{
+		TestExecuteAndReportShaderCompilerFailure(Context, [] {});
+		CHECK(Context.Errors.IsEmpty());
+	}
+
+	CHECK(FSCWErrorCode::Get() == FSCWErrorCode::BadInputFile);
+	CHECK(FSCWErrorCode::GetInfo() == TEXT("caller"));
+}
+
+TEST_CASE("Shaders::ShaderBuild::BuildKeepsCompilerErrorsOfCaller", "[ShaderBuild]")
+{
+	FFakeShaderFormat ShaderFormat;
+	const FName Format(TEXT("FakeA"));
+	ShaderFormat.Versions.Add(Format, 7);
+
+	FSCWErrorCode::FScope Caller;
+	FSCWErrorCode::Report(FSCWErrorCode::BadInputFile, TEXT("caller"));
+
+	// The context has no constants, so the build fails before it compiles. This is as far as a build gets without a
+	// preprocessed job, which only a real shader format can produce.
+	const TCHAR* ExpectedError = nullptr;
+	auto Build = [&ExpectedError](const DerivedData::IBuildFunction& Function)
+	{
+		FFakeBuildContext Context;
+		Function.Build(Context);
+		if (Context.bAsync)
+		{
+			Context.AsyncBuildEnded->Wait();
+		}
+		REQUIRE(Context.Errors.Num() == 1);
+		CHECK(Context.Errors[0].Contains(ExpectedError));
+	};
+
+	SECTION("Single")
+	{
+		ExpectedError = TEXT("input version");
+		TestShaderBuildFunction(ShaderFormat, Format, 7, FGuid(), Build);
+	}
+
+	SECTION("Pipeline")
+	{
+		ExpectedError = TEXT("no stages");
+		TestShaderPipelineBuildFunction(ShaderFormat, Format, 7, FGuid(), Build);
+	}
+
+	CHECK(FSCWErrorCode::Get() == FSCWErrorCode::BadInputFile);
+	CHECK(FSCWErrorCode::GetInfo() == TEXT("caller"));
 }
 
 TEST_CASE("Shaders::ShaderBuild::ComposeVersion", "[ShaderBuild]")
