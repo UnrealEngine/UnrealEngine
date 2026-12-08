@@ -391,7 +391,7 @@ private:
 	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
 	FDisplayClusterEditorPropertyReference BloomEnabledRef;
 
-	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.ViewPoint", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled", ComponentPicker = "/Script/DisplayCluster.DisplayClusterCameraComponent", ComponentPickerDefaultOption = "Default ViewPoint"))
+	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.ViewPoint", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled", ComponentPicker = "/Script/DisplayCluster.DisplayClusterCameraComponent", ComponentPickerDefaultOption = "DefaultViewPoint"))
 	FDisplayClusterEditorPropertyReference BloomViewPointRef;
 
 	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.MapSize", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
