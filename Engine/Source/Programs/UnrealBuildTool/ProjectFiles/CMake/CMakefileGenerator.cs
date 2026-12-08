@@ -174,24 +174,21 @@ namespace UnrealBuildTool
 			string gameProjectPath = "";
 			string cmakeGameProjectFile = "";
 
-			string hostArchitecture;
+			UnrealTargetPlatform hostPlatform = BuildHostPlatform.Current.Platform;
 			string setCompiler = "";
-			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
+			if (hostPlatform == UnrealTargetPlatform.Win64)
 			{
-				hostArchitecture = "Win64";
-				buildCommand = "call \"" + unrealRootPath + "/Engine/Build/BatchFiles/Build.bat\"";
+				buildCommand = "call \"" + GetBuildScriptPath(hostPlatform, unrealRootPath) + "\"";
 			}
-			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
+			else if (hostPlatform == UnrealTargetPlatform.Mac)
 			{
-				hostArchitecture = "Mac";
-				buildCommand = "cd \"" + unrealRootPath + "\" && bash \"" + unrealRootPath + "/Engine/Build/BatchFiles/" + hostArchitecture + "/Build.sh\"";
+				buildCommand = "cd \"" + unrealRootPath + "\" && bash \"" + GetBuildScriptPath(hostPlatform, unrealRootPath) + "\"";
 				IncludeIOSTargets = true;
 				IncludeTVOSTargets = true;
 			}
-			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)
+			else if (hostPlatform == UnrealTargetPlatform.Linux)
 			{
-				hostArchitecture = "Linux";
-				buildCommand = "cd \"" + unrealRootPath + "\" && bash \"" + unrealRootPath + "/Engine/Build/BatchFiles/" + hostArchitecture + "/Build.sh\"";
+				buildCommand = "cd \"" + unrealRootPath + "\" && bash \"" + GetBuildScriptPath(hostPlatform, unrealRootPath) + "\"";
 
 				string? compilerPath = LinuxCommon.WhichClang(logger);
 				setCompiler = "set(CMAKE_CXX_COMPILER " + compilerPath + ")\n\n";
@@ -427,62 +424,47 @@ namespace UnrealBuildTool
 				ubtArguements += " -progress";
 			}
 
-			foreach (ProjectFile project in GeneratedProjectFiles)
+			List<ProjectTarget> targets = [.. GeneratedProjectFiles.SelectMany(project => project.ProjectTargets.OfType<ProjectTarget>()).Where(target => target.TargetFilePath != null)];
+			List<UnrealTargetPlatform> platforms = [hostPlatform];
+			if (IncludeIOSTargets)
 			{
-				foreach (ProjectTarget targetFile in project.ProjectTargets.OfType<ProjectTarget>())
+				platforms.Add(UnrealTargetPlatform.IOS);
+			}
+			if (IncludeTVOSTargets)
+			{
+				platforms.Add(UnrealTargetPlatform.TVOS);
+			}
+
+			// The IOS and TVOS targets of a configuration are skipped with its host target
+			ProjectTargetMatrixPolicy policy = ProjectTargetMatrixPolicy.CMake((configuration, platform, target) => IsTargetExcluded(target.Name, hostPlatform, configuration) || (platform != hostPlatform && IsTargetExcluded(target.Name, platform, configuration)));
+			string buildShaderCompileWorker = BuildScriptArguments.GetFlagArguments(BuildScriptFlags.BuildShaderCompileWorker);
+			foreach (ProjectTargetMatrixEntry entry in ProjectTargetMatrix.Enumerate(policy, ProjectTargetMatrix.DevelopmentLastConfigurations, platforms, targets))
+			{
+				string targetName = entry.Target.Name;
+				if (entry.Platform == hostPlatform && (targetName == GameProjectName || targetName == (GameProjectName + "Editor")))
 				{
-					if (targetFile.TargetFilePath == null)
+					cmakeProjectCmdArg = "\"-project=" + cmakeGameProjectFile + "\"";
+				}
+
+				string targetArguments = BuildScriptArguments.GetTargetArguments(targetName, entry.Platform, entry.Configuration);
+				if (entry.Configuration != UnrealTargetConfiguration.Development)
+				{
+					if (entry.Platform == hostPlatform)
 					{
-						continue;
+						cmakefileContent.Append($"add_custom_target({targetName}-{entry.Platform}-{entry.Configuration} {buildCommand} {targetArguments} {cmakeProjectCmdArg}{ubtArguements} {buildShaderCompileWorker} VERBATIM)\n");
 					}
-
-					string targetName = targetFile.TargetFilePath.GetFileNameWithoutAnyExtensions();       // Remove both ".cs" and ".
-
-					foreach (UnrealTargetConfiguration curConfiguration in (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration)))
+					else
 					{
-						if (curConfiguration != UnrealTargetConfiguration.Unknown && curConfiguration != UnrealTargetConfiguration.Development)
-						{
-							if (InstalledPlatformInfo.IsValidConfiguration(curConfiguration, EProjectType.Code) && !IsTargetExcluded(targetName, BuildHostPlatform.Current.Platform, curConfiguration))
-							{
-								if (targetName == GameProjectName || targetName == (GameProjectName + "Editor"))
-								{
-									cmakeProjectCmdArg = "\"-project=" + cmakeGameProjectFile + "\"";
-								}
-
-								string confName = Enum.GetName(typeof(UnrealTargetConfiguration), curConfiguration)!;
-								cmakefileContent.Append(String.Format("add_custom_target({0}-{3}-{1} {5} {0} {3} {1} {2}{4} -buildscw VERBATIM)\n", targetName, confName, cmakeProjectCmdArg, hostArchitecture, ubtArguements, buildCommand));
-
-								// Add iOS and TVOS targets if valid
-								if (IncludeIOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.IOS, curConfiguration))
-								{
-									cmakefileContent.Append(String.Format("add_custom_target({0}-{3}-{1} {5} {0} {3} {1} {2}{4} VERBATIM)\n", targetName, confName, cmakeProjectCmdArg, UnrealTargetPlatform.IOS, ubtArguements, buildCommand));
-								}
-								if (IncludeTVOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.TVOS, curConfiguration))
-								{
-									cmakefileContent.Append(String.Format("add_custom_target({0}-{3}-{1} {5} {0} {3} {1} {2}{4} VERBATIM)\n", targetName, confName, cmakeProjectCmdArg, UnrealTargetPlatform.TVOS, ubtArguements, buildCommand));
-								}
-							}
-						}
+						cmakefileContent.Append($"add_custom_target({targetName}-{entry.Platform}-{entry.Configuration} {buildCommand} {targetArguments} {cmakeProjectCmdArg}{ubtArguements} VERBATIM)\n");
 					}
-					if (!IsTargetExcluded(targetName, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development))
-					{
-						if (targetName == GameProjectName || targetName == (GameProjectName + "Editor"))
-						{
-							cmakeProjectCmdArg = "\"-project=" + cmakeGameProjectFile + "\"";
-						}
-
-						cmakefileContent.Append(String.Format("add_custom_target({0} {4} {0} {2} Development {1}{3} -buildscw VERBATIM)\n\n", targetName, cmakeProjectCmdArg, hostArchitecture, ubtArguements, buildCommand));
-
-						// Add iOS and TVOS targets if valid
-						if (IncludeIOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.IOS, UnrealTargetConfiguration.Development))
-						{
-							cmakefileContent.Append(String.Format("add_custom_target({0}-{3} {5} {0} {3} {1} {2}{4} VERBATIM)\n", targetName, UnrealTargetConfiguration.Development, cmakeProjectCmdArg, UnrealTargetPlatform.IOS, ubtArguements, buildCommand));
-						}
-						if (IncludeTVOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.TVOS, UnrealTargetConfiguration.Development))
-						{
-							cmakefileContent.Append(String.Format("add_custom_target({0}-{3} {5} {0} {3} {1} {2}{4} VERBATIM)\n", targetName, UnrealTargetConfiguration.Development, cmakeProjectCmdArg, UnrealTargetPlatform.TVOS, ubtArguements, buildCommand));
-						}
-					}
+				}
+				else if (entry.Platform == hostPlatform)
+				{
+					cmakefileContent.Append($"add_custom_target({targetName} {buildCommand} {targetArguments} {cmakeProjectCmdArg}{ubtArguements} {buildShaderCompileWorker} VERBATIM)\n\n");
+				}
+				else
+				{
+					cmakefileContent.Append($"add_custom_target({targetName}-{entry.Platform} {buildCommand} {targetArguments} {cmakeProjectCmdArg}{ubtArguements} VERBATIM)\n");
 				}
 			}
 
@@ -521,6 +503,17 @@ namespace UnrealBuildTool
 					writeEngineCS && writeProjectCS &&
 					writeEngineShaders && writeProjectShaders &&
 					writeIncludes && writeDefinitions;
+		}
+
+		/// <summary>
+		/// Gets the build script of a host
+		/// </summary>
+		/// <param name="hostPlatform">The host platform</param>
+		/// <param name="unrealRootPath">The engine root directory, with '/' separators</param>
+		/// <returns>The full path of the script, with '/' separators</returns>
+		private static string GetBuildScriptPath(UnrealTargetPlatform hostPlatform, string unrealRootPath)
+		{
+			return unrealRootPath + "/" + Utils.CleanDirectorySeparators(BuildScriptResolver.GetScript(BuildScriptKind.Build, hostPlatform).MakeRelativeTo(Unreal.RootDirectory), '/');
 		}
 
 		private static bool IsPathExcludedOnPlatform(string sourceFileRelativeToRoot)

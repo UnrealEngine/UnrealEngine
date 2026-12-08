@@ -83,15 +83,16 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="fileContent">File content.</param>
 		/// <param name="targetName">Target name.</param>
-		/// <param name="confName">Conf name.</param>
+		/// <param name="configuration">Configuration.</param>
 		/// <param name="buildConfigIndex">Build config index.</param>
 		/// <param name="type">Type.</param>
-		private void WriteCommandSubSection(ref StringBuilder fileContent, string targetName, string confName, int buildConfigIndex, int type)
+		private void WriteCommandSubSection(ref StringBuilder fileContent, string targetName, UnrealTargetConfiguration configuration, int buildConfigIndex, int type)
 		{
 			string toolType = "";
 			string executable = s_shellExecutable;
 			string projectCmdArg = "";
-			string buildCommand = "Engine/Build/BatchFiles/Linux/Build.sh";
+			string buildCommand = GetLinuxScriptPath(BuildScriptKind.Build);
+			string arguments = BuildScriptArguments.GetTargetArguments(targetName, UnrealTargetPlatform.Linux, configuration);
 
 			// When generating for a specific .uproject, every build/clean command must pass
 			// -project so UBT can find the project's target rules; without it a standalone
@@ -130,16 +131,26 @@ namespace UnrealBuildTool
 			else if (type == 3)
 			{
 				toolType = "Clean";
-				confName += " -clean";
+				arguments += " " + BuildScriptArguments.GetFlagArguments(BuildScriptFlags.Clean);
 			}
 
 			fileContent.Append(String.Format("[CustomBuildSystem][BuildConfig{0}][Tool{1}]\n", buildConfigIndex, toolType));
-			fileContent.Append(String.Format("Arguments={0} {1} {2} Linux {3}\n", buildCommand, projectCmdArg, targetName, confName));
+			fileContent.Append(String.Format("Arguments={0} {1} {2}\n", buildCommand, projectCmdArg, arguments));
 			fileContent.Append("Enabled=true\n");
 			fileContent.Append("Environment=\n");
 			fileContent.Append(String.Format("Executable={0}\n", executable));
 			fileContent.Append(String.Format("Type={0}\n\n", type));
 
+		}
+
+		/// <summary>
+		/// Gets a script of the Linux host
+		/// </summary>
+		/// <param name="kind">Kind of script</param>
+		/// <returns>The path of the script relative to the root directory, with '/' separators</returns>
+		private static string GetLinuxScriptPath(BuildScriptKind kind)
+		{
+			return Utils.CleanDirectorySeparators(BuildScriptResolver.GetScript(kind, UnrealTargetPlatform.Linux).MakeRelativeTo(Unreal.RootDirectory), '/');
 		}
 
 		/// <summary>
@@ -177,19 +188,20 @@ namespace UnrealBuildTool
 			// Lightmass in one step. This avoids depending on a generated Makefile (which
 			// -KDevelopfile does not produce) and targets the supplied .uproject.
 			string buildMeFirstProject = OnlyGameProject != null ? " -project=\"" + OnlyGameProject.FullName + "\"" : "";
+			string runUatScript = GetLinuxScriptPath(BuildScriptKind.RunUAT);
 
 			fileContent.Append(String.Format("[CustomBuildSystem][BuildConfig0]\nBuildDir=file://{0}\n", unrealRootPath));
 
 			fileContent.Append("Title=BuildMeFirst\n\n");
 			fileContent.Append("[CustomBuildSystem][BuildConfig0][ToolBuild]\n");
-			fileContent.Append(String.Format("Arguments=Engine/Build/BatchFiles/RunUAT.sh BuildEditor{0}\n", buildMeFirstProject));
+			fileContent.Append(String.Format("Arguments={0} BuildEditor{1}\n", runUatScript, buildMeFirstProject));
 			fileContent.Append("Enabled=true\n");
 			fileContent.Append("Environment=\n");
 			fileContent.Append(String.Format("Executable={0}\n", s_shellExecutable));
 			fileContent.Append("Type=0\n\n");
 
 			fileContent.Append("[CustomBuildSystem][BuildConfig0][ToolClean]\n");
-			fileContent.Append(String.Format("Arguments=Engine/Build/BatchFiles/RunUAT.sh BuildEditor{0} -clean\n", buildMeFirstProject));
+			fileContent.Append(String.Format("Arguments={0} BuildEditor{1} -clean\n", runUatScript, buildMeFirstProject));
 			fileContent.Append("Enabled=true\n");
 			fileContent.Append("Environment=\n");
 			fileContent.Append(String.Format("Executable={0}\n", s_shellExecutable));
@@ -208,55 +220,33 @@ namespace UnrealBuildTool
 			// is deterministic and readable. KDevelop sorts its own build-configuration dropdown by
 			// group name regardless, so this does not control the displayed order; the usable-list
 			// win comes from the -game target trimming above.
-			List<(string Title, string TargetName, string ConfName)> configs = [];
+			List<(string Title, string TargetName, UnrealTargetConfiguration Configuration)> configs = [];
 
-			foreach (ProjectFile project in GeneratedProjectFiles)
+			// With -game (single-game generation) only emit configurations for that project's
+			// own targets. Emitting one per engine target (1000+) makes KDevelop's build-
+			// configuration dropdown - which it sorts by group name, not title, and which has
+			// no search - effectively unusable. Without -game the full target list is emitted
+			// (matching the other generators) for those who need it.
+			List<ProjectTarget> targets = [.. GeneratedProjectFiles.SelectMany(project => project.ProjectTargets.OfType<ProjectTarget>()).Where(target => target.TargetFilePath != null && (!GeneratingGameProjectFiles || OnlyGameProject == null || target.TargetFilePath.IsUnderDirectory(OnlyGameProject.Directory)))];
+
+			foreach (ProjectTargetMatrixEntry entry in ProjectTargetMatrix.Enumerate(ProjectTargetMatrixPolicy.CustomTargets, ProjectTargetMatrix.DevelopmentLastConfigurations, [UnrealTargetPlatform.Linux], targets))
 			{
-				foreach (ProjectTarget targetFile in project.ProjectTargets.OfType<ProjectTarget>())
-				{
-					if (targetFile.TargetFilePath == null)
-					{
-						continue;
-					}
+				string targetName = entry.Target.Name;
 
-					// With -game (single-game generation) only emit configurations for that project's
-					// own targets. Emitting one per engine target (1000+) makes KDevelop's build-
-					// configuration dropdown - which it sorts by group name, not title, and which has
-					// no search - effectively unusable. Without -game the full target list is emitted
-					// (matching the other generators) for those who need it.
-					if (GeneratingGameProjectFiles && OnlyGameProject != null && !targetFile.TargetFilePath.IsUnderDirectory(OnlyGameProject.Directory))
-					{
-						continue;
-					}
-
-					string targetName = targetFile.TargetFilePath.GetFileNameWithoutAnyExtensions();
-
-					foreach (UnrealTargetConfiguration curConfiguration in (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration)))
-					{
-						if (curConfiguration != UnrealTargetConfiguration.Unknown && curConfiguration != UnrealTargetConfiguration.Development)
-						{
-							if (InstalledPlatformInfo.IsValidConfiguration(curConfiguration, EProjectType.Code))
-							{
-								string confName = Enum.GetName(typeof(UnrealTargetConfiguration), curConfiguration)!;
-								configs.Add((String.Format("{0}-Linux-{1}", targetName, confName), targetName, confName));
-							}
-						}
-					}
-
-					// The Development configuration keeps the bare target name as its title.
-					configs.Add((targetName, targetName, "Development"));
-				}
+				// The Development configuration keeps the bare target name as its title.
+				string title = entry.Configuration == UnrealTargetConfiguration.Development ? targetName : String.Format("{0}-Linux-{1}", targetName, entry.Configuration);
+				configs.Add((title, targetName, entry.Configuration));
 			}
 
 			configs.Sort((first, second) => String.Compare(first.Title, second.Title, StringComparison.Ordinal));
 
-			foreach ((string title, string targetName, string confName) in configs)
+			foreach ((string title, string targetName, UnrealTargetConfiguration configuration) in configs)
 			{
 				fileContent.Append(String.Format("[CustomBuildSystem][BuildConfig{0}]\nBuildDir=file://{1}\n", buildConfigIndex, unrealRootPath));
 				fileContent.Append(String.Format("Title={0}\n\n", title));
-				WriteCommandSubSection(ref fileContent, targetName, confName, buildConfigIndex, 0);
-				WriteCommandSubSection(ref fileContent, targetName, confName, buildConfigIndex, 1);
-				WriteCommandSubSection(ref fileContent, targetName, confName, buildConfigIndex, 3);
+				WriteCommandSubSection(ref fileContent, targetName, configuration, buildConfigIndex, 0);
+				WriteCommandSubSection(ref fileContent, targetName, configuration, buildConfigIndex, 1);
+				WriteCommandSubSection(ref fileContent, targetName, configuration, buildConfigIndex, 3);
 				WriteUnusedTools(ref fileContent, buildConfigIndex);
 				buildConfigIndex++;
 			}

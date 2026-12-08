@@ -24,6 +24,11 @@ internal enum ProjectTargetMatrixOrder
 	/// Target, then platform, then configuration
 	/// </summary>
 	TargetPlatformConfiguration,
+
+	/// <summary>
+	/// Target, then configuration, then platform
+	/// </summary>
+	TargetConfigurationPlatform,
 }
 
 /// <summary>
@@ -45,7 +50,7 @@ internal sealed record ProjectTargetMatrixPolicy
 	public ProjectTargetMatrixOrder Order { get; init; }
 
 	/// <summary>
-	/// Gets the platforms of a target, or null for every platform. The target-platform-configuration order visits them in this order; the other orders skip a target on the platforms it does not return.
+	/// Gets the platforms of a target, or null for every platform. The target-platform-configuration and target-configuration-platform orders visit them in this order; the other orders skip a target on the platforms it does not return.
 	/// </summary>
 	public Func<ProjectTarget, IEnumerable<UnrealTargetPlatform>>? TargetPlatforms { get; init; }
 
@@ -78,6 +83,11 @@ internal sealed record ProjectTargetMatrixPolicy
 	/// Returns whether a platform is included, or null to include every platform
 	/// </summary>
 	public Func<UnrealTargetPlatform, bool>? PlatformFilter { get; init; }
+
+	/// <summary>
+	/// Returns whether a configuration is included, or null to include every configuration
+	/// </summary>
+	public Func<UnrealTargetConfiguration, bool>? ConfigurationFilter { get; init; }
 
 	/// <summary>
 	/// Returns whether an entry is skipped, or null to skip none
@@ -149,13 +159,48 @@ internal sealed record ProjectTargetMatrixPolicy
 	};
 
 	/// <summary>
+	/// The build targets of KDevelop and QMake: each target in Development and in each other configuration of code projects of the installed engine
+	/// </summary>
+	public static ProjectTargetMatrixPolicy CustomTargets { get; } = new()
+	{
+		Order = ProjectTargetMatrixOrder.TargetConfigurationPlatform,
+		ConfigurationFilter = configuration => configuration == UnrealTargetConfiguration.Development || InstalledPlatformInfo.IsValidConfiguration(configuration, EProjectType.Code),
+	};
+
+	/// <summary>
+	/// The build targets of CMake: <see cref="CustomTargets"/> with the target exclusions of the generator
+	/// </summary>
+	/// <param name="skip">Returns whether an entry is skipped</param>
+	/// <returns>The policy</returns>
+	public static ProjectTargetMatrixPolicy CMake(Func<UnrealTargetConfiguration, UnrealTargetPlatform, ProjectTarget, bool> skip) => CustomTargets with { Skip = skip };
+
+	/// <summary>
+	/// The rules of a Makefile: each target on its supported and extra supported platforms in name order, in the configurations that the installed engine supports for its type and platform
+	/// </summary>
+	public static ProjectTargetMatrixPolicy Makefile { get; } = new()
+	{
+		Order = ProjectTargetMatrixOrder.TargetPlatformConfiguration,
+		TargetPlatforms = target => target.SupportedPlatforms.Concat(target.ExtraSupportedPlatforms).Distinct().OrderBy(x => x.ToString()),
+		Skip = (configuration, platform, target) => !InstalledPlatformInfo.IsValid(target.TargetRules?.Type ?? throw new BuildException("Target {0} has no rules", target.Name), platform, configuration, EProjectType.Code, InstalledPlatformState.Supported),
+	};
+
+	/// <summary>
+	/// The build matrix of a CodeLite workspace: each configuration of code projects of the installed engine, then each target. The workspace has no platform axis, so callers pass the host platform alone.
+	/// </summary>
+	public static ProjectTargetMatrixPolicy CodeLiteWorkspace { get; } = new()
+	{
+		Order = ProjectTargetMatrixOrder.ConfigurationPlatformTarget,
+		ConfigurationFilter = configuration => InstalledPlatformInfo.IsValidConfiguration(configuration, EProjectType.Code),
+	};
+
+	/// <summary>
 	/// Checks a configuration before its platforms and targets
 	/// </summary>
 	/// <param name="configuration">The configuration</param>
 	/// <returns>True if the configuration is valid</returns>
 	public bool IsValidConfiguration(UnrealTargetConfiguration configuration)
 	{
-		return !CheckInstalledPlatformInfo || InstalledPlatformInfo.IsValidConfiguration(configuration, EProjectType.Code);
+		return (!CheckInstalledPlatformInfo || InstalledPlatformInfo.IsValidConfiguration(configuration, EProjectType.Code)) && (ConfigurationFilter == null || ConfigurationFilter(configuration));
 	}
 
 	/// <summary>
@@ -193,7 +238,7 @@ internal sealed record ProjectTargetMatrixPolicy
 	}
 
 	/// <summary>
-	/// Gets the platforms to visit for a target in the target-platform-configuration order
+	/// Gets the platforms to visit for a target in the target-platform-configuration and target-configuration-platform orders
 	/// </summary>
 	/// <param name="target">The target</param>
 	/// <param name="platforms">The platforms of the matrix</param>
@@ -274,6 +319,11 @@ internal sealed record ProjectTargetMatrixPolicy
 internal static class ProjectTargetMatrix
 {
 	/// <summary>
+	/// Every configuration but Unknown and Development in enum order, then Development
+	/// </summary>
+	public static IReadOnlyList<UnrealTargetConfiguration> DevelopmentLastConfigurations { get; } = [.. Enum.GetValues<UnrealTargetConfiguration>().Where(configuration => configuration != UnrealTargetConfiguration.Unknown && configuration != UnrealTargetConfiguration.Development), UnrealTargetConfiguration.Development];
+
+	/// <summary>
 	/// Enumerates the entries of the matrix that pass the checks of a policy, in the order of the policy
 	/// </summary>
 	/// <param name="policy">The policy of the generator</param>
@@ -315,6 +365,18 @@ internal static class ProjectTargetMatrix
 					foreach (UnrealTargetPlatform platform in policy.GetPlatforms(target, platforms).Where(policy.IsValidPlatform))
 					{
 						foreach (UnrealTargetConfiguration configuration in configurations.Where(configuration => policy.IsValidConfiguration(configuration) && policy.IsValidTargetOnPlatform(configuration, platform, target)))
+						{
+							yield return new ProjectTargetMatrixEntry(configuration, platform, target);
+						}
+					}
+				}
+				break;
+			case ProjectTargetMatrixOrder.TargetConfigurationPlatform:
+				foreach (ProjectTarget target in targets)
+				{
+					foreach (UnrealTargetConfiguration configuration in configurations.Where(policy.IsValidConfiguration))
+					{
+						foreach (UnrealTargetPlatform platform in policy.GetPlatforms(target, platforms).Where(platform => policy.IsValidPlatform(platform) && policy.IsValidTargetOnPlatform(configuration, platform, target)))
 						{
 							yield return new ProjectTargetMatrixEntry(configuration, platform, target);
 						}

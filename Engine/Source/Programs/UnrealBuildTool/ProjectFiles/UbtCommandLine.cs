@@ -98,6 +98,123 @@ internal static class BuildScriptResolver
 }
 
 /// <summary>
+/// Flags that follow the target arguments of a build script
+/// </summary>
+[Flags]
+internal enum BuildScriptFlags
+{
+	/// <summary>
+	/// No flags
+	/// </summary>
+	None = 0,
+
+	/// <summary>
+	/// Also builds ShaderCompileWorker: -buildscw
+	/// </summary>
+	BuildShaderCompileWorker = 1,
+
+	/// <summary>
+	/// Cleans the target instead of building it: -clean
+	/// </summary>
+	Clean = 2,
+
+	/// <summary>
+	/// Deploys the target after building it: -deploy
+	/// </summary>
+	Deploy = 4,
+}
+
+/// <summary>
+/// Writes the arguments that follow a build script on the command line
+/// </summary>
+internal static class BuildScriptArguments
+{
+	private static readonly (BuildScriptFlags Flag, string Argument)[] s_flagArguments =
+	[
+		(BuildScriptFlags.BuildShaderCompileWorker, "-buildscw"),
+		(BuildScriptFlags.Clean, "-clean"),
+		(BuildScriptFlags.Deploy, "-deploy"),
+	];
+
+	/// <summary>
+	/// Gets the arguments that name the target, platform and configuration to build
+	/// </summary>
+	/// <param name="targetName">Name of the target</param>
+	/// <param name="platform">The platform</param>
+	/// <param name="configuration">The configuration</param>
+	/// <returns>The target, platform and configuration, separated by spaces</returns>
+	public static string GetTargetArguments(string targetName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration)
+	{
+		return $"{targetName} {platform} {configuration}";
+	}
+
+	/// <summary>
+	/// Gets the argument of each set flag
+	/// </summary>
+	/// <param name="flags">The flags</param>
+	/// <returns>The arguments of the set flags in the order -buildscw, -clean, -deploy</returns>
+	public static IReadOnlyList<string> GetFlagArgumentList(BuildScriptFlags flags)
+	{
+		return [.. s_flagArguments.Where(flagArgument => flags.HasFlag(flagArgument.Flag)).Select(flagArgument => flagArgument.Argument)];
+	}
+
+	/// <summary>
+	/// Gets the arguments of the set flags as one string
+	/// </summary>
+	/// <param name="flags">The flags</param>
+	/// <returns>The arguments of <see cref="GetFlagArgumentList"/> separated by spaces, or an empty string for none</returns>
+	public static string GetFlagArguments(BuildScriptFlags flags)
+	{
+		return String.Join(' ', GetFlagArgumentList(flags));
+	}
+
+	/// <summary>
+	/// Gets the flags of a Build.sh command line on a Mac or Linux host
+	/// </summary>
+	/// <param name="hostPlatform">The host platform</param>
+	/// <param name="targetType">The type of the target</param>
+	/// <param name="platform">The platform to build</param>
+	/// <param name="clean">Whether the command cleans the target</param>
+	/// <returns>BuildShaderCompileWorker for an editor target, then Clean when cleaning, else Deploy for IOS and TVOS on a Mac host</returns>
+	public static BuildScriptFlags GetBuildShFlags(UnrealTargetPlatform hostPlatform, TargetType targetType, UnrealTargetPlatform platform, bool clean)
+	{
+		BuildScriptFlags flags = targetType == TargetType.Editor ? BuildScriptFlags.BuildShaderCompileWorker : BuildScriptFlags.None;
+		if (clean)
+		{
+			flags |= BuildScriptFlags.Clean;
+		}
+		else if (hostPlatform == UnrealTargetPlatform.Mac && (platform == UnrealTargetPlatform.IOS || platform == UnrealTargetPlatform.TVOS))
+		{
+			flags |= BuildScriptFlags.Deploy;
+		}
+		return flags;
+	}
+
+	/// <summary>
+	/// Gets the arguments of a Build.sh command line
+	/// </summary>
+	/// <param name="targetName">Name of the target</param>
+	/// <param name="platform">The platform</param>
+	/// <param name="configuration">The configuration</param>
+	/// <param name="project">The quoted .uproject path to pass with -Project=, or null for none</param>
+	/// <param name="flags">The flags</param>
+	/// <returns>The target arguments, then the project, then the flags</returns>
+	public static string GetBuildShArguments(string targetName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, string? project, BuildScriptFlags flags)
+	{
+		StringBuilder arguments = new(GetTargetArguments(targetName, platform, configuration));
+		if (project != null)
+		{
+			arguments.Append(" -Project=").Append(project);
+		}
+		if (flags != BuildScriptFlags.None)
+		{
+			arguments.Append(' ').Append(GetFlagArguments(flags));
+		}
+		return arguments.ToString();
+	}
+}
+
+/// <summary>
 /// Builds the UnrealBuildTool command line that builds one target for one platform and configuration
 /// </summary>
 internal class BuildCommandBuilder

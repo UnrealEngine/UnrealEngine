@@ -228,44 +228,31 @@ namespace UnrealBuildTool
 			// We need to create the configuration matrix. That will assign the project configuration to 
 			// the samge workspace configuration.
 			//
+			List<ProjectTarget> workspaceTargets = [.. AllProjectFiles.Where(project => project.ProjectFilePath.GetExtension() != ".csproj").SelectMany(project => project.ProjectTargets.OfType<ProjectTarget>())];
+			ILookup<UnrealTargetConfiguration, ProjectTargetMatrixEntry> buildMatrixEntries = ProjectTargetMatrix.Enumerate(ProjectTargetMatrixPolicy.CodeLiteWorkspace, [.. SupportedConfigurations.Distinct()], [BuildHostPlatform.Current.Platform], workspaceTargets).ToLookup(entry => entry.Configuration);
+
 			XElement codeLiteWorkspaceBuildMatrix = new("BuildMatrix");
-			foreach (UnrealTargetConfiguration curConfiguration in SupportedConfigurations)
+			foreach (UnrealTargetConfiguration curConfiguration in SupportedConfigurations.Where(ProjectTargetMatrixPolicy.CodeLiteWorkspace.IsValidConfiguration))
 			{
-				if (InstalledPlatformInfo.IsValidConfiguration(curConfiguration, EProjectType.Code))
+				XElement codeLiteWorkspaceBuildMatrixConfiguration = new("WorkspaceConfiguration");
+				XAttribute codeLiteWorkspaceProjectName = new("Name", curConfiguration.ToString());
+				XAttribute codeLiteWorkspaceProjectSelected = new("Selected", "no");
+				codeLiteWorkspaceBuildMatrixConfiguration.Add(codeLiteWorkspaceProjectName);
+				codeLiteWorkspaceBuildMatrixConfiguration.Add(codeLiteWorkspaceProjectSelected);
+
+				foreach (ProjectTargetMatrixEntry entry in buildMatrixEntries[curConfiguration])
 				{
-					XElement codeLiteWorkspaceBuildMatrixConfiguration = new("WorkspaceConfiguration");
-					XAttribute codeLiteWorkspaceProjectName = new("Name", curConfiguration.ToString());
-					XAttribute codeLiteWorkspaceProjectSelected = new("Selected", "no");
-					codeLiteWorkspaceBuildMatrixConfiguration.Add(codeLiteWorkspaceProjectName);
-					codeLiteWorkspaceBuildMatrixConfiguration.Add(codeLiteWorkspaceProjectSelected);
+					string[] tmp = entry.Target.ToString().Split('.');
+					string projectName = tmp[0];
 
-					foreach (ProjectFile curProject in AllProjectFiles)
-					{
-						string projectExtension = curProject.ProjectFilePath.GetExtension();
-
-						//
-						// TODO For now ignore C# project files.
-						//
-						if (projectExtension == ".csproj")
-						{
-							continue;
-						}
-
-						foreach (ProjectTarget target in curProject.ProjectTargets.OfType<ProjectTarget>())
-						{
-							string[] tmp = target.ToString().Split('.');
-							string projectName = tmp[0];
-
-							XElement codeLiteWorkspaceBuildMatrixConfigurationProject = new("Project");
-							XAttribute codeLiteWorkspaceBuildMatrixConfigurationProjectName = new("Name", projectName);
-							XAttribute codeLiteWorkspaceBuildMatrixConfigurationProjectConfigName = new("ConfigName", curConfiguration.ToString());
-							codeLiteWorkspaceBuildMatrixConfigurationProject.Add(codeLiteWorkspaceBuildMatrixConfigurationProjectName);
-							codeLiteWorkspaceBuildMatrixConfigurationProject.Add(codeLiteWorkspaceBuildMatrixConfigurationProjectConfigName);
-							codeLiteWorkspaceBuildMatrixConfiguration.Add(codeLiteWorkspaceBuildMatrixConfigurationProject);
-						}
-					}
-					codeLiteWorkspaceBuildMatrix.Add(codeLiteWorkspaceBuildMatrixConfiguration);
+					XElement codeLiteWorkspaceBuildMatrixConfigurationProject = new("Project");
+					XAttribute codeLiteWorkspaceBuildMatrixConfigurationProjectName = new("Name", projectName);
+					XAttribute codeLiteWorkspaceBuildMatrixConfigurationProjectConfigName = new("ConfigName", curConfiguration.ToString());
+					codeLiteWorkspaceBuildMatrixConfigurationProject.Add(codeLiteWorkspaceBuildMatrixConfigurationProjectName);
+					codeLiteWorkspaceBuildMatrixConfigurationProject.Add(codeLiteWorkspaceBuildMatrixConfigurationProjectConfigName);
+					codeLiteWorkspaceBuildMatrixConfiguration.Add(codeLiteWorkspaceBuildMatrixConfigurationProject);
 				}
+				codeLiteWorkspaceBuildMatrix.Add(codeLiteWorkspaceBuildMatrixConfiguration);
 			}
 
 			codeLiteWorkspace.Add(codeLiteWorkspaceBuildMatrix);

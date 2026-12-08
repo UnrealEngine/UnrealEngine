@@ -236,9 +236,13 @@ namespace UnrealBuildTool
 				qmakeGameProjectFile = "gameProjectFile=" + gameProjectFile + "\n";
 				buildCommand = $"build={console} $$unrealRootPath{seperator}Engine{seperator}{Unreal.RelativeDotnetDirectory}{seperator}dotnet $$unrealRootPath{seperator}Engine{seperator}Binaries{seperator}DotNET{seperator}UnrealBuildTool{seperator}UnrealBuildTool.dll\n\n";
 			}
-			else
+			else if (OperatingSystem.IsWindows())
 			{
 				buildCommand = String.Format("build=bash $$unrealRootPath{0}Engine{0}Build{0}BatchFiles{0}{1}{0}Build.sh\n", seperator, currentPlatform);
+			}
+			else
+			{
+				buildCommand = "build=bash $$unrealRootPath" + seperator + BuildScriptResolver.GetScript(BuildScriptKind.Build, BuildHostPlatform.Current.Platform).MakeRelativeTo(Unreal.RootDirectory) + "\n";
 			}
 
 			string unrealRootPath = Unreal.RootDirectory.FullName;
@@ -373,40 +377,24 @@ namespace UnrealBuildTool
 
 			string qmakeProjectCmdArg = "";
 
-			foreach (ProjectFile project in GeneratedProjectFiles)
+			List<ProjectTarget> targets = [.. GeneratedProjectFiles.SelectMany(project => project.ProjectTargets.OfType<ProjectTarget>()).Where(target => target.TargetFilePath != null)];
+			foreach (ProjectTargetMatrixEntry entry in ProjectTargetMatrix.Enumerate(ProjectTargetMatrixPolicy.CustomTargets, ProjectTargetMatrix.DevelopmentLastConfigurations, [BuildHostPlatform.Current.Platform], targets))
 			{
-				foreach (ProjectTarget targetFile in project.ProjectTargets.OfType<ProjectTarget>())
+				string targetName = entry.Target.Name;
+				if (targetName == GameProjectName || targetName == (GameProjectName + "Editor"))
 				{
-					if (targetFile.TargetFilePath == null)
-					{
-						continue;
-					}
+					qmakeProjectCmdArg = " -project=\"\\\"$$gameProjectFile\\\"\"";
+				}
 
-					string targetName = targetFile.TargetFilePath.GetFileNameWithoutAnyExtensions();        // Remove both ".cs" and ".
-
-					foreach (UnrealTargetConfiguration curConfiguration in (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration)))
-					{
-						if (curConfiguration != UnrealTargetConfiguration.Unknown && curConfiguration != UnrealTargetConfiguration.Development)
-						{
-							if (InstalledPlatformInfo.IsValidConfiguration(curConfiguration, EProjectType.Code))
-							{
-
-								if (targetName == GameProjectName || targetName == (GameProjectName + "Editor"))
-								{
-									qmakeProjectCmdArg = " -project=\"\\\"$$gameProjectFile\\\"\"";
-								}
-								string confName = Enum.GetName(typeof(UnrealTargetConfiguration), curConfiguration)!;
-								qmakeFileContent.Append(String.Format("{0}-{3}-{1}.commands = $$build {0} {3} {1} {2} $$args\n", targetName, confName, qmakeProjectCmdArg, currentPlatform));
-								qmakeTargetList += "\t" + targetName + "-" + currentPlatform + "-" + confName + " \\\n"; // , TargetName, ConfName);
-							}
-						}
-					}
-
-					if (targetName == GameProjectName || targetName == (GameProjectName + "Editor"))
-					{
-						qmakeProjectCmdArg = " -project=\"\\\"$$gameProjectFile\\\"\"";
-					}
-					qmakeFileContent.Append(String.Format("{0}.commands = $$build {0} {2} Development {1} $$args\n\n", targetName, qmakeProjectCmdArg, currentPlatform));
+				string targetArguments = BuildScriptArguments.GetTargetArguments(targetName, entry.Platform, entry.Configuration);
+				if (entry.Configuration != UnrealTargetConfiguration.Development)
+				{
+					qmakeFileContent.Append(String.Format("{0}-{1}-{2}.commands = $$build {3} {4} $$args\n", targetName, currentPlatform, entry.Configuration, targetArguments, qmakeProjectCmdArg));
+					qmakeTargetList += "\t" + targetName + "-" + currentPlatform + "-" + entry.Configuration + " \\\n";
+				}
+				else
+				{
+					qmakeFileContent.Append(String.Format("{0}.commands = $$build {1} {2} $$args\n\n", targetName, targetArguments, qmakeProjectCmdArg));
 					qmakeTargetList += "\t" + targetName + " \\\n";
 				}
 			}

@@ -56,6 +56,9 @@ namespace UnrealBuildTool
 				gameProjectFile = _onlyGameProject.FullName;
 			}
 
+			// The generator adds files from parallel tasks, so their order changes from run to run
+			SourceFiles.SortBy(x => x.Reference.FullName, StringComparer.Ordinal);
+
 			//
 			// Write all targets which will be separate projects.
 			//
@@ -391,16 +394,10 @@ namespace UnrealBuildTool
 					XElement customBuildCommand = new("BuildCommand");
 					codeLiteConfigurationCustomBuild.Add(customBuildCommand);
 
-					string buildTarget = targetName + " " + projectPlatformName + " " + curConf.ToString();
+					string buildTarget = BuildScriptArguments.GetTargetArguments(targetName, BuildHostPlatform.Current.Platform, curConf);
 					if (BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Win64)
 					{
-						string platformName = "Linux";
-						if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
-						{
-							platformName = "Mac";
-						}
-
-						buildTarget = Path.Combine(Unreal.EngineDirectory.FullName, "Build/BatchFiles", platformName, "Build.sh") + " " + buildTarget;
+						buildTarget = BuildScriptResolver.GetScript(BuildScriptKind.Build, BuildHostPlatform.Current.Platform).FullName + " " + buildTarget;
 					}
 					else
 					{
@@ -425,7 +422,7 @@ namespace UnrealBuildTool
 					XElement customCleanCommand = new("CleanCommand");
 					codeLiteConfigurationCustomBuild.Add(customCleanCommand);
 
-					string cleanTarget = buildTarget + " -clean";
+					string cleanTarget = buildTarget + " " + BuildScriptArguments.GetFlagArguments(BuildScriptFlags.Clean);
 					XText cleanCommandLine = new(cleanTarget);
 
 					customCleanCommand.Add(cleanCommandLine);

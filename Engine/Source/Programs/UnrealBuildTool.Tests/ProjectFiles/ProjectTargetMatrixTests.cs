@@ -6,6 +6,7 @@ using System.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using UnrealBuildBase;
 using UnrealBuildTool.Tests.TestUtilities;
 
 namespace UnrealBuildTool.Tests;
@@ -233,6 +234,131 @@ public class ProjectTargetMatrixTests
 	}
 
 	/// <summary>
+	/// Checks that the target-configuration-platform order visits each target in turn, then each configuration, then the platforms of the target
+	/// </summary>
+	[TestMethod]
+	public void TargetConfigurationPlatformOrderVisitsEachTargetThenEachConfigurationThenItsPlatforms()
+	{
+		UnrealTargetPlatform[] platforms = GetHostAndOtherPlatform();
+		ProjectTarget[] targets = [CreateTarget("GameA", TargetType.Game, platforms), CreateTarget("GameB", TargetType.Game, platforms)];
+		ProjectTargetMatrixPolicy policy = new() { Order = ProjectTargetMatrixOrder.TargetConfigurationPlatform, TargetPlatforms = target => target.SupportedPlatforms };
+
+		ProjectTargetMatrixEntry[] expected = [.. targets.SelectMany(target => s_configurations.SelectMany(configuration => platforms.Select(platform => new ProjectTargetMatrixEntry(configuration, platform, target))))];
+		CollectionAssert.AreEqual(expected, Enumerate(policy, platforms, targets));
+	}
+
+	/// <summary>
+	/// Checks that a configuration filter that rejects Debug removes exactly the Debug entries in every order
+	/// </summary>
+	[TestMethod]
+	public void ConfigurationFilterRejectingDebugExcludesDebugInEveryOrder()
+	{
+		UnrealTargetPlatform[] platforms = GetHostAndOtherPlatform();
+		ProjectTarget[] targets = [CreateTarget("GameA", TargetType.Game, platforms), CreateTarget("GameB", TargetType.Game, platforms)];
+
+		foreach (ProjectTargetMatrixOrder order in Enum.GetValues<ProjectTargetMatrixOrder>())
+		{
+			ProjectTargetMatrixEntry[] unfiltered = Enumerate(new() { Order = order }, platforms, targets);
+			Assert.AreEqual(targets.Length * platforms.Length, unfiltered.Count(entry => entry.Configuration == UnrealTargetConfiguration.Debug), order.ToString());
+
+			ProjectTargetMatrixEntry[] expected = [.. unfiltered.Where(entry => entry.Configuration != UnrealTargetConfiguration.Debug)];
+			ProjectTargetMatrixPolicy policy = new() { Order = order, ConfigurationFilter = configuration => configuration != UnrealTargetConfiguration.Debug };
+			CollectionAssert.AreEqual(expected, Enumerate(policy, platforms, targets), order.ToString());
+		}
+	}
+
+	/// <summary>
+	/// Checks that the Development-last configurations are every configuration but Unknown and Development in enum order, then Development
+	/// </summary>
+	[TestMethod]
+	public void DevelopmentLastConfigurationsAreDebugDebugGameTestShippingThenDevelopment()
+	{
+		UnrealTargetConfiguration[] expected = [.. Enum.GetValues<UnrealTargetConfiguration>().Where(configuration => configuration != UnrealTargetConfiguration.Unknown && configuration != UnrealTargetConfiguration.Development), UnrealTargetConfiguration.Development];
+		UnrealTargetConfiguration[] namedConfigurations = [UnrealTargetConfiguration.Debug, UnrealTargetConfiguration.DebugGame, UnrealTargetConfiguration.Test, UnrealTargetConfiguration.Shipping, UnrealTargetConfiguration.Development];
+		CollectionAssert.AreEqual(namedConfigurations, expected);
+
+		UnrealTargetConfiguration[] actual = [.. ProjectTargetMatrix.DevelopmentLastConfigurations];
+		CollectionAssert.AreEqual(expected, actual);
+	}
+
+	/// <summary>
+	/// Checks that the custom targets policy visits each target in Debug, DebugGame, Test and Shipping, then Development, when the engine is not installed
+	/// </summary>
+	[TestMethod]
+	public void CustomTargetsPolicyVisitsEachTargetInDebugDebugGameTestShippingThenDevelopmentWhenTheEngineIsNotInstalled()
+	{
+		AssertInconclusiveIfTheEngineIsInstalled();
+		UnrealTargetPlatform[] platforms = [BuildHostPlatform.Current.Platform];
+		ProjectTarget[] targets = [CreateTarget("Game", TargetType.Game, platforms), CreateTarget("Editor", TargetType.Editor, platforms)];
+		UnrealTargetConfiguration[] configurations = [UnrealTargetConfiguration.Debug, UnrealTargetConfiguration.DebugGame, UnrealTargetConfiguration.Test, UnrealTargetConfiguration.Shipping, UnrealTargetConfiguration.Development];
+
+		ProjectTargetMatrixEntry[] expected = [.. targets.SelectMany(target => configurations.Select(configuration => new ProjectTargetMatrixEntry(configuration, platforms[0], target)))];
+		ProjectTargetMatrixEntry[] actual = [.. ProjectTargetMatrix.Enumerate(ProjectTargetMatrixPolicy.CustomTargets, ProjectTargetMatrix.DevelopmentLastConfigurations, platforms, targets)];
+		CollectionAssert.AreEqual(expected, actual);
+	}
+
+	/// <summary>
+	/// Checks that the CMake policy visits the entries of the custom targets policy without the entries that its skip delegate rejects, when the engine is not installed
+	/// </summary>
+	[TestMethod]
+	public void CMakePolicySkipsOnlyTheEntriesItsSkipRejectsWhenTheEngineIsNotInstalled()
+	{
+		AssertInconclusiveIfTheEngineIsInstalled();
+		UnrealTargetPlatform[] platforms = GetHostAndOtherPlatform();
+		ProjectTarget[] targets = [CreateTarget("GameA", TargetType.Game, platforms), CreateTarget("GameB", TargetType.Game, platforms)];
+		Func<UnrealTargetConfiguration, UnrealTargetPlatform, ProjectTarget, bool> skip = (configuration, platform, target) => (configuration == UnrealTargetConfiguration.Test && platform == platforms[1]) || (configuration == UnrealTargetConfiguration.Debug && target == targets[1]);
+
+		ProjectTargetMatrixEntry[] all = Enumerate(ProjectTargetMatrixPolicy.CustomTargets, platforms, targets);
+		CollectionAssert.AreEqual(all, Enumerate(ProjectTargetMatrixPolicy.CMake((_, _, _) => false), platforms, targets));
+
+		ProjectTargetMatrixEntry[] expected = [.. all.Where(entry => !skip(entry.Configuration, entry.Platform, entry.Target))];
+		Assert.AreEqual(targets.Length + platforms.Length, all.Length - expected.Length);
+		CollectionAssert.AreEqual(expected, Enumerate(ProjectTargetMatrixPolicy.CMake(skip), platforms, targets));
+	}
+
+	/// <summary>
+	/// Checks that the Makefile policy visits the union of a target's supported and extra supported platforms once each in name order, in every configuration of the matrix, when the engine is not installed
+	/// </summary>
+	[TestMethod]
+	public void MakefilePolicyVisitsSupportedAndExtraSupportedPlatformsOnceInNameOrderInEveryConfigurationButUnknownWhenTheEngineIsNotInstalled()
+	{
+		AssertInconclusiveIfTheEngineIsInstalled();
+		ProjectTarget target = CreateTarget("Game", TargetType.Game, [UnrealTargetPlatform.Win64, UnrealTargetPlatform.Android, UnrealTargetPlatform.Linux]);
+		target.ExtraSupportedPlatforms.AddRange([UnrealTargetPlatform.Mac, UnrealTargetPlatform.Android, UnrealTargetPlatform.IOS]);
+		UnrealTargetPlatform[] platforms = [UnrealTargetPlatform.Win64, UnrealTargetPlatform.Android, UnrealTargetPlatform.Linux, UnrealTargetPlatform.Mac, UnrealTargetPlatform.IOS];
+		UnrealTargetPlatform[] nameOrder = [UnrealTargetPlatform.Android, UnrealTargetPlatform.IOS, UnrealTargetPlatform.Linux, UnrealTargetPlatform.Mac, UnrealTargetPlatform.Win64];
+
+		ProjectTargetMatrixEntry[] expected = [.. nameOrder.SelectMany(platform => s_configurations.Select(configuration => new ProjectTargetMatrixEntry(configuration, platform, target)))];
+		CollectionAssert.AreEqual(expected, Enumerate(ProjectTargetMatrixPolicy.Makefile, platforms, [target]));
+	}
+
+	/// <summary>
+	/// Checks that the Makefile policy throws a BuildException for a target without rules
+	/// </summary>
+	[TestMethod]
+	public void MakefilePolicyThrowsBuildExceptionForATargetWithoutRules()
+	{
+		UnrealTargetPlatform[] platforms = [BuildHostPlatform.Current.Platform];
+		ProjectTarget target = CreateTargetWithoutRules("NoRules", platforms);
+
+		Assert.ThrowsExactly<BuildException>(() => Enumerate(ProjectTargetMatrixPolicy.Makefile, platforms, [target]));
+	}
+
+	/// <summary>
+	/// Checks that the CodeLite workspace policy visits each configuration, then each target, without filtering editor or program targets, when the engine is not installed
+	/// </summary>
+	[TestMethod]
+	public void CodeLiteWorkspacePolicyVisitsEachConfigurationThenEachTargetWhenTheEngineIsNotInstalled()
+	{
+		AssertInconclusiveIfTheEngineIsInstalled();
+		UnrealTargetPlatform[] platforms = [BuildHostPlatform.Current.Platform];
+		ProjectTarget[] targets = [CreateTarget("Editor", TargetType.Editor, platforms), CreateTarget("Program", TargetType.Program, platforms)];
+
+		ProjectTargetMatrixEntry[] expected = [.. s_configurations.SelectMany(configuration => targets.Select(target => new ProjectTargetMatrixEntry(configuration, platforms[0], target)))];
+		CollectionAssert.AreEqual(expected, Enumerate(ProjectTargetMatrixPolicy.CodeLiteWorkspace, platforms, targets));
+	}
+
+	/// <summary>
 	/// Checks that -NoDebugConfigs makes the platform and configuration check exclude Debug and DebugGame
 	/// </summary>
 	[TestMethod]
@@ -257,6 +383,17 @@ public class ProjectTargetMatrixTests
 	public void NoDevelopmentConfigsExcludesDevelopment()
 	{
 		AssertArgumentExcludes("-NoDevelopmentConfigs", UnrealTargetConfiguration.Development);
+	}
+
+	/// <summary>
+	/// Ends the test as inconclusive when the engine is installed
+	/// </summary>
+	private static void AssertInconclusiveIfTheEngineIsInstalled()
+	{
+		if (Unreal.IsEngineInstalled())
+		{
+			Assert.Inconclusive("The engine is installed, so InstalledPlatformInfo filters the configurations and platforms");
+		}
 	}
 
 	/// <summary>
