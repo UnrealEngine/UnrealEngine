@@ -1,0 +1,6 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# A `spawn` in a module-scope expression that is analyzed before the signature of `task` reports an error.
+assert_semantic_error(3601, 3512, 3539, 3502){ A:spawn{} }
+assert_semantic_error(3601, 3512, 3539, 3502){ A:type{spawn{}} }
+assert_semantic_error(3512, 3539, 3502){ using{spawn{}} }

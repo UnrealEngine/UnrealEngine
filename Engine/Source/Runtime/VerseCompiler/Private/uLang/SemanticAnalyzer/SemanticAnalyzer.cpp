@@ -19977,12 +19977,7 @@ private:
                 NewExpr->AppendRangeExpr(Move(SubExpr));
             }
         }
-        const CTypeBase* ResultType = _Program->InstantiateTaskType(TransformRangeResultType(RangeResultType));
-        if (!ResultType)
-        {
-            AppendGlitch(MacroCall, EDiagnostic::ErrSemantic_AsyncRequiresTaskClass);
-            ResultType = _Program->GetDefaultUnknownType();
-        }
+        const CTypeBase* ResultType = InstantiateTaskType(MacroCall, TransformRangeResultType(RangeResultType));
         NewExpr->SetResultType(ResultType);
         return ReplaceMapping(MacroCall, Move(NewExpr));
     }
@@ -20178,12 +20173,7 @@ private:
         {
             ExprResultType = _Program->GetDefaultUnknownType();
         }
-        const CTypeBase* ResultType = _Program->InstantiateTaskType(ExprResultType);
-        if (!ResultType)
-        {
-            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_AsyncRequiresTaskClass);
-            ResultType = _Program->GetDefaultUnknownType();
-        }
+        const CTypeBase* ResultType = InstantiateTaskType(MacroCallAst, ExprResultType);
         ResultAst->SetResultType(ResultType);
         return ReplaceMapping(MacroCallAst, Move(ResultAst));
     }
@@ -23532,6 +23522,40 @@ private:
         const CFunctionType* _Type;
         const CTypeBase* _NegativeReturnType;
     };
+
+    // Returns `task(TypeArgument)`, the result type of the async macro `MacroCall`. If there is no `task` function,
+    // or if its signature can't be analyzed yet, reports an error and returns the unknown type. The signature can't
+    // be analyzed yet when the macro is in a module-scope expression that is analyzed before Deferred_Type, such as
+    // `using{spawn{}}`.
+    const CTypeBase* InstantiateTaskType(const CExprMacroCall& MacroCall, const CTypeBase* TypeArgument)
+    {
+        const CFunction* TaskFunction = _Program->GetTaskFunction();
+        if (!TaskFunction)
+        {
+            AppendGlitch(MacroCall, EDiagnostic::ErrSemantic_AsyncRequiresTaskClass);
+            return _Program->GetDefaultUnknownType();
+        }
+        // The signature is analyzed on demand, as in Instantiate.
+        RunDefinitionTask(_DeferredTypeTasks, *TaskFunction);
+        const CFunctionType* TaskFunctionType = TaskFunction->_Signature.GetFunctionType();
+        if (!TaskFunctionType
+            || !TaskFunctionType->GetParamsType().GetNormalType().IsA<CTypeType>()
+            || !TaskFunctionType->GetReturnType().GetNormalType().IsA<CTypeType>())
+        {
+            AppendGlitch(
+                MacroCall,
+                EDiagnostic::ErrSemantic_Unimplemented,
+                "The result type of this async expression can't be determined here, because it is analyzed before the signature of `task`.");
+            return _Program->GetDefaultUnknownType();
+        }
+        const CTypeBase* ResultType = _Program->InstantiateTaskType(TypeArgument);
+        if (!ResultType)
+        {
+            AppendGlitch(MacroCall, EDiagnostic::ErrSemantic_AsyncRequiresTaskClass);
+            return _Program->GetDefaultUnknownType();
+        }
+        return ResultType;
+    }
 
     SInstantiatedFunction Instantiate(const CFunction& Function)
     {
