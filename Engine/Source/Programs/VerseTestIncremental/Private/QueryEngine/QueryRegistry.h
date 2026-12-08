@@ -19,7 +19,7 @@ class IQueryContext;
 class IQuerySession;
 
 // Calls the query function at the address. Arguments is the Ness blob of its TQueryArguments.
-using FQueryInvoker = void(UPTRINT Function, IQueryContext& Context, const FIoHash& QueryIdentity, FMemoryView Arguments);
+using FQueryInvoker = void(UPTRINT Function, IQueryContext& Context, const FIoHash& OutputIdentity, FMemoryView Arguments);
 
 enum class EQueryValidation : uint8
 {
@@ -103,10 +103,10 @@ private:
 	}
 
 	template <typename TOutput, typename... TInputs>
-	static void InvokeFunction(UPTRINT Function, IQueryContext& Context, const FIoHash& QueryIdentity, FMemoryView Arguments)
+	static void InvokeFunction(UPTRINT Function, IQueryContext& Context, const FIoHash& OutputIdentity, FMemoryView Arguments)
 	{
 		std::decay_t<TOutput> OutHandle;
-		OutHandle.Identity = MakeHandleIdentity(QueryIdentity, 0);
+		OutHandle.Identity = OutputIdentity;
 
 		// The arguments only exist as values while the query runs
 		TQueryArguments<std::decay_t<TInputs>...> LoadedArguments;

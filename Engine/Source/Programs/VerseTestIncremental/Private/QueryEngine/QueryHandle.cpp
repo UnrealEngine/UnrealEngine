@@ -3,6 +3,7 @@
 #include "QueryEngine/QueryHandle.h"
 
 #include "QueryEngine/QueryContext.h"
+#include "QueryEngine/QueryHandleIdentity.h"
 #include "QueryEngine/QuerySession.h"
 
 #include "Misc/AssertionMacros.h"
@@ -15,6 +16,18 @@ FIoHash MakeHandleIdentity(const FIoHash& QueryIdentity, uint32 Index)
 	FIoHashBuilder Builder;
 	Builder.Update(QueryIdentity.GetBytes(), sizeof(FIoHash::ByteArray));
 	Builder.Update(&Index, sizeof(Index));
+	return Builder.Finalize();
+}
+
+FIoHash MakeKeyedHandleIdentity(const FIoHash& QueryIdentity, FMemoryView Key)
+{
+	// With the tag it is longer than what MakeHandleIdentity hashes, and differs from what MakeMetadataIdentity does.
+	static const ANSICHAR Tag[] = "Keyed";
+
+	FIoHashBuilder Builder;
+	Builder.Update(QueryIdentity.GetBytes(), sizeof(FIoHash::ByteArray));
+	Builder.Update(Tag, sizeof(Tag));
+	Builder.Update(Key.GetData(), Key.GetSize());
 	return Builder.Finalize();
 }
 
@@ -61,6 +74,11 @@ static void WaitUntilFinalized(const TQueryHandleUntyped& Handle, bool bReadsCon
 			GCurrentQueryContext->NotifyHandleOpened(Link, ReaderType, bReadsContent);
 		}
 	}
+}
+
+FIoHash TQueryHandleUntyped::GetMetadataIdentity() const
+{
+	return Identity.IsZero() ? FIoHash() : MakeMetadataIdentity(Identity);
 }
 
 const void* TQueryHandleUntyped::GetUntyped(const FDataItemType* ReaderType) const

@@ -4,6 +4,7 @@
 
 #include "QueryEngine/Fiber.h"
 #include "QueryEngine/QueryContextImpl.h"
+#include "QueryEngine/QueryHandleIdentity.h"
 #include "QueryEngine/QuerySession.h"
 
 #include "Containers/Array.h"
@@ -40,7 +41,7 @@ struct FExecutingQuery
 
 	void Run()
 	{
-		Registration.Invoke(Registration.Function, Context, Record.Request.Identity, MakeMemoryView(Record.Request.Arguments));
+		Registration.Invoke(Registration.Function, Context, MakeHandleIdentity(Record.Request.Identity, 0), MakeMemoryView(Record.Request.Arguments));
 		Context.DestroyQueryData();
 	}
 
@@ -140,10 +141,14 @@ private:
 	void CreateHandle(const FIoHash& Identity, const FIoHash& ProducingQuery);
 	FHandleEntry& GetHandleEntry(const FIoHash& Identity);
 
-	// Asserts that the handle is not finalized
+	// Asserts that the handle is pending
 	FHandleEntry& GetPendingHandleEntry(const FIoHash& Identity);
 
-	// The entry at the end of the forwarding chain
+	// Pending to orphaned, for each of OldHandles that is not in NewHandles, and its metadata.
+	// Asserts that no query waits on one: what led it there should have run again first.
+	void OrphanHandles(const TArray<FIoHash>& OldHandles, const TArray<FIoHash>& NewHandles);
+
+	// The entry at the end of the forwarding chain. Asserts that none on the way is orphaned.
 	FHandleEntry& GetForwardedHandleEntry(const FIoHash& Identity);
 
 	// As GetForwardedHandleEntry, and asserts that it is finalized

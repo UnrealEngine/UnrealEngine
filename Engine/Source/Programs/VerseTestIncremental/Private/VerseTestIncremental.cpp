@@ -428,7 +428,7 @@ private:
 			}
 
 			TQueryHandle<FIoHash> Output;
-			Output.Identity = MakeHandleIdentity(Query.Identity, 0);
+			Output.Identity = Query.OutputIdentity;
 			if (NewHash != *Output.Get())
 			{
 				Changed.Add(Query.Identity);

@@ -21,15 +21,6 @@ struct FDataItemType;
 /** Handles resolve through this. */
 extern IQuerySession* GCurrentQuerySession;
 
-/** Identity of the Index'th handle of a query. Index 0 is the query's output. */
-FIoHash MakeHandleIdentity(const FIoHash& QueryIdentity, uint32 Index);
-
-/**
- * Identity of the metadata of a handle: a second slot, which the handle's query fills in when it finalizes the handle.
- * It has its own content hash, so a query that reads only one of the two does not depend on the other.
- */
-FIoHash MakeMetadataIdentity(const FIoHash& HandleIdentity);
-
 template <typename T>
 class TQueryHandle;
 
@@ -37,7 +28,7 @@ class TQueryHandle;
 class TQueryHandleUntyped
 {
 public:
-	/** See MakeHandleIdentity. Zero for a null handle. */
+	/** Zero for a null handle. */
 	FIoHash Identity;
 
 	/**
@@ -66,6 +57,10 @@ public:
 
 	/** Hash of the value, zero if the handle is empty. Reads the handle, like Get. */
 	FIoHash GetContentHash() const;
+
+private:
+	// Zero for a null handle
+	FIoHash GetMetadataIdentity() const;
 };
 
 /** What the session needs to do with the value in a typed slot. */
@@ -234,10 +229,7 @@ template <typename TMetadata>
 TQueryHandle<TMetadata> TQueryHandleUntyped::GetMetadataHandle() const
 {
 	TQueryHandle<TMetadata> Metadata;
-	if (!Identity.IsZero())
-	{
-		Metadata.Identity = MakeMetadataIdentity(Identity);
-	}
+	Metadata.Identity = GetMetadataIdentity();
 	return Metadata;
 }
 

@@ -41,6 +41,16 @@ public:
 		return Handle;
 	}
 
+	// A handle whose identity is the query's and Key, a Ness-reflected struct, and not the order of creation.
+	// A query makes one handle per key. One that a later run does not make is orphaned.
+	template <typename T, typename TKey>
+	TOutputHandle<T> CreateHandle(const TKey& Key)
+	{
+		TOutputHandle<T> Handle;
+		Handle.Identity = CreateKeyedHandleIdentity(MakeMemoryView(SaveNessBlob(Key)));
+		return Handle;
+	}
+
 	// Bytes of the file at its current hash, empty if it cannot be opened. Does not suspend.
 	TQueryHandleUntyped ReadFile(const uLang::CUTF8String& Path);
 
@@ -78,4 +88,7 @@ protected:
 
 	/** Makes the slot of the query's next handle. */
 	virtual FIoHash CreateHandleIdentity() = 0;
+
+	/** Makes the slot of the query's handle for Key. */
+	virtual FIoHash CreateKeyedHandleIdentity(FMemoryView Key) = 0;
 };

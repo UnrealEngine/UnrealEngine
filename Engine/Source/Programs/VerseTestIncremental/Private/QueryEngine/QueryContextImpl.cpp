@@ -3,6 +3,7 @@
 #include "QueryEngine/QueryContextImpl.h"
 
 #include "QueryEngine/Fiber.h"
+#include "QueryEngine/QueryHandleIdentity.h"
 #include "QueryEngine/QuerySession.h"
 
 #include "HAL/UnrealMemory.h"
@@ -17,6 +18,7 @@ FQueryContext::FQueryContext(IQuerySession& InSession, const FIoHash& InQueryIde
 	, QueryIdentity(InQueryIdentity)
 	, Registration(InRegistration)
 {
+	CreatedHandles.Add(MakeHandleIdentity(QueryIdentity, 0));
 }
 
 FQueryContext::~FQueryContext()
@@ -113,9 +115,20 @@ void FQueryContext::FinalizeHandleForward(const FIoHash& Identity, const FIoHash
 
 FIoHash FQueryContext::CreateHandleIdentity()
 {
-	const FIoHash Identity = MakeHandleIdentity(QueryIdentity, NumHandles);
+	const FIoHash Identity = MakeHandleIdentity(QueryIdentity, NextHandleIndex);
 	Session.CreateDataItem(Identity, QueryIdentity);
-	++NumHandles;
+	++NextHandleIndex;
+	CreatedHandles.Add(Identity);
+	return Identity;
+}
+
+FIoHash FQueryContext::CreateKeyedHandleIdentity(FMemoryView Key)
+{
+	const FIoHash Identity = MakeKeyedHandleIdentity(QueryIdentity, Key);
+	checkf(!KeyedHandles.Contains(Identity), TEXT("Query %hs made two handles with one key, %s."), Registration.Name, *LexToString(Identity));
+	Session.CreateDataItem(Identity, QueryIdentity);
+	KeyedHandles.Add(Identity);
+	CreatedHandles.Add(Identity);
 	return Identity;
 }
 

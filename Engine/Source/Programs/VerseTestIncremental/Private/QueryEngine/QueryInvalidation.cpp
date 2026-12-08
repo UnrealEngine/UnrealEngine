@@ -3,6 +3,7 @@
 #include "QueryEngine/QueryInvalidation.h"
 
 #include "QueryEngine/QueryHandle.h"
+#include "QueryEngine/QueryHandleIdentity.h"
 #include "QueryEngine/QueryRegistry.h"
 #include "QueryEngine/QuerySession.h"
 #include "QueryEngine/QuerySessionImpl.h"
@@ -14,9 +15,8 @@
 template <typename TVisit>
 static void ForEachProducedSlot(const FExecutionRecord& Record, TVisit&& Visit)
 {
-	for (uint32 Index = 0; Index < Record.Result.NumHandles; ++Index)
+	for (const FIoHash& Identity : Record.CreatedHandles)
 	{
-		const FIoHash Identity = MakeHandleIdentity(Record.Request.Identity, Index);
 		Visit(Identity);
 		Visit(MakeMetadataIdentity(Identity));
 	}

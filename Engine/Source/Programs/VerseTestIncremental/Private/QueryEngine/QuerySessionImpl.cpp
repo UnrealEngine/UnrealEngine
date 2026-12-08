@@ -19,6 +19,11 @@ static TAutoConsoleVariable<bool> CVarPedanticContentHash(
 	true,
 	TEXT("When a typed data item is finalized, load its saved blob into a scratch value, save that again, and report an error if the hash differs from the content hash."));
 
+FIoHash IQuerySession::MakeQueryOutputIdentity(const FIoHash& QueryIdentity)
+{
+	return MakeHandleIdentity(QueryIdentity, 0);
+}
+
 FQuerySession::FQuerySession(IQueryFileSystem& InFileSystem)
 	: FileSystem(InFileSystem)
 {
@@ -137,7 +142,7 @@ TArray<FExternalQuery> FQuerySession::GetExternalQueries() const
 		check(Registration != nullptr);
 		if (Registration->GetValidation() == EQueryValidation::External)
 		{
-			Queries.Add(FExternalQuery{Record.Request.Identity, Record.Request.BaseIdentity, MakeMemoryView(Record.Request.Arguments)});
+			Queries.Add(FExternalQuery{Record.Request.Identity, Record.Request.BaseIdentity, MakeHandleIdentity(Record.Request.Identity, 0), MakeMemoryView(Record.Request.Arguments)});
 		}
 	}
 	return Queries;
@@ -169,9 +174,11 @@ void FQuerySession::Execute(const TQueryHandleUntyped& Target)
 			Executing->Record.State = EQueryExecutionState::Completed;
 			++QueryCounters.NumRun;
 
+			OrphanHandles(Executing->Record.CreatedHandles, Executing->Context.CreatedHandles);
+			Executing->Record.CreatedHandles = MoveTemp(Executing->Context.CreatedHandles);
+
 			FQueryResult& Result = Executing->Record.Result;
 			Result = FQueryResult();
-			Result.NumHandles = Executing->Context.NumHandles;
 			Result.ReuseResult = Executing->Registration.GetReuseResult();
 
 			const auto RecordSlot = [this, &Executing](const FIoHash& OwnIdentity, uint32 Index, const ANSICHAR* What, TArray<FIoHash>& OutForwards, TArray<FIoHash>& OutContentHashes)
@@ -186,11 +193,11 @@ void FQuerySession::Execute(const TQueryHandleUntyped& Target)
 				Executing->Context.OpenedHandles.RemoveAll([&OwnIdentity](const FOpenedHandle& Opened) { return Opened.Identity == OwnIdentity; });
 			};
 
-			for (uint32 Index = 0; Index < Result.NumHandles; ++Index)
+			for (int32 Index = 0; Index < Executing->Record.CreatedHandles.Num(); ++Index)
 			{
-				const FIoHash OwnIdentity = MakeHandleIdentity(Executing->Record.Request.Identity, Index);
-				RecordSlot(OwnIdentity, Index, "its handle", Result.HandleForwards, Result.HandleContentHashes);
-				RecordSlot(MakeMetadataIdentity(OwnIdentity), Index, "the metadata of its handle", Result.MetadataForwards, Result.MetadataContentHashes);
+				const FIoHash OwnIdentity = Executing->Record.CreatedHandles[Index];
+				RecordSlot(OwnIdentity, static_cast<uint32>(Index), "its handle", Result.HandleForwards, Result.HandleContentHashes);
+				RecordSlot(MakeMetadataIdentity(OwnIdentity), static_cast<uint32>(Index), "the metadata of its handle", Result.MetadataForwards, Result.MetadataContentHashes);
 			}
 			Result.OpenedHandles = MoveTemp(Executing->Context.OpenedHandles);
 
@@ -254,6 +261,7 @@ bool FQuerySession::WaitOnForwardEnd(FExecutingQuery& Query)
 		return false;
 	}
 
+	checkf(Handle->State != EDataItemState::Orphaned, TEXT("Handle %ls is orphaned: the query that made it ran again and did not make it."), *LexToString(Query.WaitingOnIdentity));
 	checkf(Handle->ProducingQuery != Query.Record.Request.Identity, TEXT("A query read handle %ls, which is forwarded to one it produces and has not finalized."), *LexToString(Query.WaitingOnIdentity));
 
 	// The query may have got the handle from a result it opened, with nothing asking for the query that produces it.
@@ -307,10 +315,12 @@ void FQuerySession::CreateHandle(const FIoHash& Identity, const FIoHash& Produci
 
 void FQuerySession::CreateDataItem(const FIoHash& Identity, const FIoHash& ProducingQuery)
 {
-	if (const FHandleEntry* Existing = Handles.Find(Identity))
+	if (FHandleEntry* Existing = Handles.Find(Identity))
 	{
-		// The query ran before and made this handle then. Invalidation cleared it.
-		check(Existing->ProducingQuery == ProducingQuery && Existing->State == EDataItemState::Pending);
+		// The query ran before and made this handle then. Invalidation cleared it, or a run that did not make it orphaned it.
+		check(Existing->ProducingQuery == ProducingQuery && Existing->State != EDataItemState::Finalized);
+		Existing->State = EDataItemState::Pending;
+		Handles.FindChecked(MakeMetadataIdentity(Identity)).State = EDataItemState::Pending;
 		return;
 	}
 
@@ -471,12 +481,48 @@ FHandleEntry& FQuerySession::GetPendingHandleEntry(const FIoHash& Identity)
 	return Handle;
 }
 
+void FQuerySession::OrphanHandles(const TArray<FIoHash>& OldHandles, const TArray<FIoHash>& NewHandles)
+{
+	if (OldHandles.IsEmpty())
+	{
+		return;
+	}
+
+	const TSet<FIoHash> Kept(NewHandles);
+	for (const FIoHash& OldIdentity : OldHandles)
+	{
+		if (Kept.Contains(OldIdentity))
+		{
+			continue;
+		}
+
+		for (const FIoHash& Identity : {OldIdentity, MakeMetadataIdentity(OldIdentity)})
+		{
+			FHandleEntry& Handle = Handles.FindChecked(Identity);
+			check(Handle.State == EDataItemState::Pending && Handle.Object == nullptr);
+			Handle.State = EDataItemState::Orphaned;
+
+			for (const TUniquePtr<FExecutingQuery>& Waiting : WaitingForDependency)
+			{
+				checkf(Waiting->WaitingOnIdentity != Identity, TEXT("Query %hs waits on handle %ls, which is orphaned: the query that made it ran again and did not make it."), Waiting->Registration.Name, *LexToString(Identity));
+			}
+		}
+	}
+}
+
 FHandleEntry& FQuerySession::GetForwardedHandleEntry(const FIoHash& Identity)
 {
-	FHandleEntry* Handle = &GetHandleEntry(Identity);
+	const auto GetLink = [this](const FIoHash& Link) -> FHandleEntry*
+	{
+		FHandleEntry* Handle = &GetHandleEntry(Link);
+		checkf(Handle->State != EDataItemState::Orphaned, TEXT("Handle %ls is orphaned: the query that made it ran again and did not make it."), *LexToString(Link));
+		return Handle;
+	};
+
+	FHandleEntry* Handle = GetLink(Identity);
 	while (!Handle->ForwardedTo.IsZero())
 	{
-		Handle = &GetHandleEntry(Handle->ForwardedTo);
+		Handle = GetLink(Handle->ForwardedTo);
 	}
 	return *Handle;
 }
@@ -614,9 +660,9 @@ void FQuerySession::AdvanceSuspectChecks()
 				RequestHandle(ForwardedTo);
 			};
 
-			for (uint32 HandleIndex = 0; HandleIndex < Result.NumHandles; ++HandleIndex)
+			for (int32 HandleIndex = 0; HandleIndex < Record.CreatedHandles.Num(); ++HandleIndex)
 			{
-				const FIoHash Identity = MakeHandleIdentity(Record.Request.Identity, HandleIndex);
+				const FIoHash& Identity = Record.CreatedHandles[HandleIndex];
 				BindSlot(Identity, Result.HandleContentHashes[HandleIndex], Result.HandleForwards[HandleIndex]);
 				BindSlot(MakeMetadataIdentity(Identity), Result.MetadataContentHashes[HandleIndex], Result.MetadataForwards[HandleIndex]);
 			}

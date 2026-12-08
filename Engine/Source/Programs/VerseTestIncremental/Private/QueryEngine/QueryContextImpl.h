@@ -5,6 +5,7 @@
 #include "QueryEngine/QueryContext.h"
 
 #include "Containers/Array.h"
+#include "Containers/Set.h"
 
 class FQueryContext final : public IQueryContext
 {
@@ -43,12 +44,13 @@ public:
 	// Handle the query suspended on, zero if none
 	FIoHash WaitingOnIdentity;
 
-	// Handles the query has, by index. The first is its output.
-	uint32 NumHandles = 1;
+	// Handles the query made, in order. The first is its output.
+	TArray<FIoHash> CreatedHandles;
 
 protected:
 	virtual const void* GetQueryData(const FDataItemType* Type) override;
 	virtual FIoHash CreateHandleIdentity() override;
+	virtual FIoHash CreateKeyedHandleIdentity(FMemoryView Key) override;
 
 private:
 	// Asserts that the handle is one the query produces
@@ -60,6 +62,12 @@ private:
 	const FIoHash QueryIdentity;
 
 	const FQueryRegistration& Registration;
+
+	// Index of the next handle made without a key. 0 is the output.
+	uint32 NextHandleIndex = 1;
+
+	// Those of CreatedHandles made with a key
+	TSet<FIoHash> KeyedHandles;
 
 	struct FLoadedQueryData
 	{

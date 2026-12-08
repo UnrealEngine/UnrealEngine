@@ -24,6 +24,7 @@ enum class EDataItemState : uint8
 {
 	Pending, // Not filled in yet
 	Finalized, // Readable. Empty if it was finalized with no value.
+	Orphaned, // Its query ran again and did not make it. Reading it asserts.
 };
 
 enum class EQueryExecutionState : uint8
@@ -62,9 +63,8 @@ struct FOpenedSchema
 
 struct FQueryResult
 {
-	uint32 NumHandles = 0;
-	TArray<FIoHash> HandleContentHashes; // Of each handle the query produced, by index. Zero for a forwarded one.
-	TArray<FIoHash> HandleForwards; // Handle each was forwarded to, by index. Zero if it was finalized.
+	TArray<FIoHash> HandleContentHashes; // Of each of FExecutionRecord::CreatedHandles. Zero for a forwarded one.
+	TArray<FIoHash> HandleForwards; // Handle each was forwarded to. Zero if it was finalized.
 	TArray<FIoHash> MetadataContentHashes; // As HandleContentHashes, of the metadata of each handle. Zero for none.
 	TArray<FIoHash> MetadataForwards; // As HandleForwards, of the metadata of each handle
 	TArray<FOpenedHandle> OpenedHandles;
@@ -78,6 +78,9 @@ struct FExecutionRecord
 
 	FQueryRequest Request;
 	FQueryResult Result;
+
+	// Handles the last run made, its output first. Kept when the result is not.
+	TArray<FIoHash> CreatedHandles;
 };
 
 // A completed query registered as EQueryValidation::External
@@ -85,6 +88,9 @@ struct FExternalQuery
 {
 	FIoHash Identity;
 	FIoHash BaseIdentity;
+
+	// Of the handle its output is read from
+	FIoHash OutputIdentity;
 
 	// The Ness blob of its TQueryArguments. Lives as long as the session.
 	FMemoryView Arguments;
@@ -141,7 +147,7 @@ public:
 		Query.Identity = IdentityBuilder.Finalize();
 
 		std::decay_t<TOutput> OutHandle;
-		OutHandle.Identity = MakeHandleIdentity(Query.Identity, 0);
+		OutHandle.Identity = MakeQueryOutputIdentity(Query.Identity);
 
 		switch (GetQueryExecutionState(Query.Identity))
 		{
@@ -174,7 +180,7 @@ public:
 	 */
 	virtual void BeginSession(TConstArrayView<FIoHash> ChangedExternalQueries) = 0;
 
-	/** Every completed external query. Its output is the first handle of its identity. */
+	/** Every completed external query. */
 	virtual TArray<FExternalQuery> GetExternalQueries() const = 0;
 
 	/**
@@ -216,8 +222,8 @@ public:
 	virtual void CountReusedRequest(const FIoHash& QueryIdentity) = 0;
 
 	/**
-	 * Makes a pending slot that the query fills in, and the one of its metadata, see MakeMetadataIdentity.
-	 * The slots may be left from an earlier run of the query.
+	 * Makes a pending slot that the query fills in, and the one of its metadata.
+	 * The slots may be left from an earlier run of the query, pending or orphaned.
 	 */
 	virtual void CreateDataItem(const FIoHash& Identity, const FIoHash& ProducingQuery) = 0;
 
@@ -273,6 +279,9 @@ protected:
 	virtual void RequeueQuery(const FIoHash& QueryIdentity) = 0;
 
 private:
+	// Identity of the handle a query's output is read from
+	static FIoHash MakeQueryOutputIdentity(const FIoHash& QueryIdentity);
+
 	// A handle passed directly as an argument must be filled in before the query runs, unless it is lazy or null.
 	template <typename TArgument>
 	static void NoteInputHandle(FQueryRequest& Query, const TArgument& Argument)
