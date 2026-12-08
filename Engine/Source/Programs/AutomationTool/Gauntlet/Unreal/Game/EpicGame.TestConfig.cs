@@ -26,6 +26,11 @@ namespace EpicGame
 	public class EpicGameTestConfig : UnrealGame.UnrealTestConfig, IAutoParamNotifiable
 	{
 		/// <summary>
+		/// Default Epic MCP
+		/// </summary>
+		public const string DefaultEpicApp = "DevLatest";
+
+		/// <summary>
 		/// Should this test skip mcp?
 		/// </summary>
 		[AutoParam]
@@ -44,7 +49,7 @@ namespace EpicGame
 		/// Which backend to use for matchmaking
 		/// </summary>
 		[AutoParam]
-		public string EpicApp = "DevLatest";
+		public string EpicApp = DefaultEpicApp;
 
 		/// <summary>
 		/// Unique buildid to avoid matchmaking collisions
