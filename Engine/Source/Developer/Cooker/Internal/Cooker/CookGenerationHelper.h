@@ -13,6 +13,7 @@
 #include "Cooker/CookPopulateContextData.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/MPCollector.h"
+#include "Cooker/PackageDigest.h"
 #include "CookPackageSplitter.h"
 #include "Hash/Blake3.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -402,6 +403,19 @@ public:
 	 * Does not call initialize.
 	 */
 	UE::EditorDomain::FPackageDigest GetPackageDigest(FName PackageName, const ITargetPlatform* TargetPlatform);
+	/**
+	 * Stores the result of GetPackageDigest, including a failure, for TryGetPrecachedPackageDigest.
+	 * Game thread only. The stored results go stale, so the caller clears them with ClearPrecachedPackageDigests
+	 * once the threads that read them are done.
+	 */
+	void PrecachePackageDigest(FName PackageName, const ITargetPlatform* TargetPlatform);
+	/**
+	 * Reads a result stored by PrecachePackageDigest. Returns false if none was stored. Callable from any thread
+	 * while no thread calls PrecachePackageDigest or ClearPrecachedPackageDigests.
+	 */
+	bool TryGetPrecachedPackageDigest(FName PackageName, const ITargetPlatform* TargetPlatform,
+		UE::EditorDomain::FPackageDigest& OutPackageDigest) const;
+	void ClearPrecachedPackageDigests();
 
 	/**
 	 * Clear any data that should only be held when an FPackageData is in the save state, for the given Info. The given
@@ -637,6 +651,7 @@ private:
 	TArray<FCookGenerationInfo> PackagesToGenerate;
 	TWeakObjectPtr<UPackage> OwnerPackage;
 	TMap<const ITargetPlatform*, FPlatformData> PlatformDatas;
+	TMap<TPair<FName, const ITargetPlatform*>, UE::EditorDomain::FPackageDigest> PrecachedPackageDigests;
 	TArray<FName> ExternalActorDependencies;
 	TArray<FWeakObjectPtr> OwnerObjectsToMove;
 	TArray<FWeakObjectPtr> BlockingPendingCookedPlatformDatas;

@@ -320,8 +320,24 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 				{
 					// Keep the EditorDomain's answer (e.g. DoesNotExistInAssetRegistry, which is hashed as zero below)
 					// unless the GenerationHelper knows the package; its failure digest carries no status of its own.
-					UE::EditorDomain::FPackageDigest GeneratedPackageDigest =
-						GenerationHelper->GetPackageDigest(DependencyPackageName, TargetPlatform);
+					UE::EditorDomain::FPackageDigest GeneratedPackageDigest;
+					if (!GenerationHelper->TryGetPrecachedPackageDigest(DependencyPackageName, TargetPlatform,
+						GeneratedPackageDigest))
+					{
+						if (!IsInGameThread())
+						{
+							// The GenerationHelper answers only on the game thread, so without an answer it stored
+							// earlier it is unknown whether it knows the package. Hashing the package as nonexistent
+							// would create a wrong key.
+							Context.LogError(FString::Printf(
+								TEXT("PackageDependency failed: No GenerationHelper digest was stored for %s before its ")
+								TEXT("key was computed off the game thread."),
+								*DependencyPackageName.ToString()));
+							return ECurrentKeyResult::Error;
+						}
+						GeneratedPackageDigest =
+							GenerationHelper->GetPackageDigest(DependencyPackageName, TargetPlatform);
+					}
 					if (GeneratedPackageDigest.IsSuccessful())
 					{
 						PackageDigest = MoveTemp(GeneratedPackageDigest);

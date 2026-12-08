@@ -56,6 +56,8 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 
+#include <atomic>
+
 namespace UE::EditorDomain
 {
 
@@ -162,6 +164,8 @@ bool bGGlobalConstructClassesInitialized = false;
 bool bGUtilsCookInitialized = false;
 bool bGUtilsInitialized = false;
 FBlake3Hash GGlobalConstructClassesHash;
+/** Set once GGlobalConstructClassesHash has its final value, so that other threads can tell when they can read it. */
+std::atomic<bool> bGGlobalConstructClassesHashReady = false;
 
 const TArray<FTopLevelAssetPath>& GetGlobalConstructClasses()
 {
@@ -247,6 +251,16 @@ void FKnownCustomVersions::FindGuidsChecked(TArray<FGuid>& OutGuids, TConstArray
 	}
 }
 
+/**
+ * Finds a class digest that is ready to be read. The lock is released while a digest is constructed, so an entry can
+ * be visible before its hashes are final; such an entry is reported as missing. The caller holds ClassDigests.Lock.
+ */
+static FClassDigestData* FindCompleteClassDigest(FClassDigestMap& ClassDigests, const FTopLevelAssetPath& ClassPath)
+{
+	FClassDigestData* ClassDigest = ClassDigests.Map.Find(ClassPath);
+	return ClassDigest && ClassDigest->bConstructionComplete ? ClassDigest : nullptr;
+}
+
 FPackageDigest CalculatePackageDigest(IAssetRegistry& AssetRegistry, FName PackageName)
 {
 	AssetRegistry.WaitForPackage(PackageName.ToString());
@@ -323,7 +337,15 @@ FPackageDigest CalculatePackageDigest(const FAssetPackageData& PackageData, FNam
 	FKnownCustomVersions::FindOrAddHandles(CustomVersionHandles,
 		PackageVersions.Num(), [PackageVersions](int32 Index) -> const FGuid& { return PackageVersions[Index].Key;});
 
-	InitializeGlobalConstructClasses();
+	if (IsInGameThread())
+	{
+		InitializeGlobalConstructClasses();
+	}
+	else if (!bGGlobalConstructClassesHashReady.load(std::memory_order_acquire))
+	{
+		// The hash is created from class digests, which only the game thread can create.
+		return FPackageDigest(FPackageDigest::EStatus::NotYetRequested);
+	}
 	Writer.Update(&GGlobalConstructClassesHash, sizeof(GGlobalConstructClassesHash));
 	if (bDumpCurrentPackage)
 	{
@@ -353,12 +375,11 @@ FPackageDigest CalculatePackageDigest(const FAssetPackageData& PackageData, FNam
 			while (NextClass < ImportedClassPaths.Num())
 			{
 				const FTopLevelAssetPath& ClassPath = ImportedClassPaths[NextClass];
-				FClassDigestData* ExistingData = ClassDigests.Map.Find(ClassPath);
+				FClassDigestData* ExistingData = FindCompleteClassDigest(ClassDigests, ClassPath);
 				if (!ExistingData)
 				{
 					break;
 				}
-				NextClass++;
 
 				// We only need to hash the ClosestNative class. EditorDomain packages that contain blueprint class
 				// instances do not use versioned data, and the incremental recook of these packages will be triggered
@@ -366,13 +387,18 @@ FPackageDigest CalculatePackageDigest(const FAssetPackageData& PackageData, FNam
 				FClassDigestData* NativeData = ExistingData;
 				if (ExistingData->ClosestNative != ClassPath)
 				{
+					NativeData = ClassDigests.Map.Find(ExistingData->ClosestNative);
+					checkf(NativeData, TEXT("Classes are only stored in a ClosestNative field if they exist"));
+					if (!NativeData->bConstructionComplete)
+					{
+						break;
+					}
 					if (bDumpCurrentPackage)
 					{
 						DigestDependencies->SetStringField(ClassPath.ToString(), TEXT("Non native class"));
 					}
-					NativeData = ClassDigests.Map.Find(ExistingData->ClosestNative);
-					checkf(NativeData, TEXT("Classes are only stored in a ClosestNative field if they exist"));
 				}
+				NextClass++;
 				checkf(NativeData->bNative, TEXT("NativeData isn't native. Class: %s"), *ClassPath.ToString());
 				Writer.Update(&NativeData->InclusiveSchemaHash, sizeof(NativeData->InclusiveSchemaHash));
 				if (bDumpCurrentPackage)
@@ -460,7 +486,7 @@ static bool GetClassDigestInternal(FTopLevelAssetPath ClassPath, FClassDigestMap
 {
 	// Caller has read-locked ClassDigests.Lock.
 
-	const FClassDigestData* ExistingData = ClassDigests.Map.Find(ClassPath);
+	const FClassDigestData* ExistingData = FindCompleteClassDigest(ClassDigests, ClassPath);
 	if (!ExistingData)
 	{
 		if (!IsInGameThread() || UE::IsSavingPackage())
@@ -476,7 +502,7 @@ static bool GetClassDigestInternal(FTopLevelAssetPath ClassPath, FClassDigestMap
 
 		ClassDigests.Lock.ReadLock();
 
-		ExistingData = ClassDigests.Map.Find(ClassPath);
+		ExistingData = FindCompleteClassDigest(ClassDigests, ClassPath);
 		if (!ExistingData)
 		{
 			return false;
@@ -489,6 +515,10 @@ static bool GetClassDigestInternal(FTopLevelAssetPath ClassPath, FClassDigestMap
 	{
 		NativeData = ClassDigests.Map.Find(ExistingData->ClosestNative);
 		checkf(NativeData, TEXT("Classes are only stored in a ClosestNative field if they exist"));
+		if (!NativeData->bConstructionComplete)
+		{
+			return false;
+		}
 	}
 	checkf(NativeData->bNative, TEXT("NativeData isn't native. Class: %s"), *ClassPath.ToString());
 
@@ -970,6 +1000,7 @@ void InitializeGlobalConstructClasses()
 		}
 	}
 	GGlobalConstructClassesHash = Writer.Finalize();
+	bGGlobalConstructClassesHashReady.store(true, std::memory_order_release);
 }
 
 /** An archive that just collects custom versions. */
@@ -1519,7 +1550,17 @@ public:
 				return *PackageDigest;
 			}
 		}
-		FPackageDigest PackageDigest = CalculatePackageDigest(IAssetRegistry::GetChecked(), PackageName);
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		FPackageDigest PackageDigest = CalculatePackageDigest(AssetRegistry, PackageName);
+		if (!IsInGameThread() && !PackageDigest.IsSuccessful()
+			&& (PackageDigest.Status != FPackageDigest::EStatus::DoesNotExistInAssetRegistry
+				|| AssetRegistry.IsGathering()))
+		{
+			// Not stored: off the game thread the calculation can fail for want of a digest that only the game
+			// thread creates or of package data that the AssetRegistry is still gathering, so the game thread can
+			// still calculate this one.
+			return FPackageDigest(FPackageDigest::EStatus::NotYetRequested);
+		}
 		{
 			FWriteScopeLock ScopeLock(Lock);
 			PackageDigests.AddByHash(TypeHash, PackageName, PackageDigest);

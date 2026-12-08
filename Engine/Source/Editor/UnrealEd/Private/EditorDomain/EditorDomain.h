@@ -207,6 +207,8 @@ private:
 	TRefCountPtr<FLocks> Locks;
 	/** Digests previously found for a package. Used for optimization, but also to record loaded-from-domain. */
 	TMap<FName, TRefCountPtr<FPackageSource>> PackageSources;
+	/** Incremented each time a PackageSource is removed because its package changed. Guarded by Locks->Lock. */
+	uint32 PackageSourceInvalidationCount = 0;
 	/** RequestOwner used for BatchDownloads from upstream server. */
 	TUniquePtr<UE::DerivedData::FRequestOwner> BatchDownloadOwner;
 

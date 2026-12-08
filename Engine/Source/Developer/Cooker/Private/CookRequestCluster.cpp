@@ -11,6 +11,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
+#include "Containers/StripedSet.h"
 #include "Cooker/CookArtifact.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookDiagnostics.h"
@@ -987,23 +988,16 @@ void FRequestCluster::PumpExploration(const FCookerTimer& CookerTimer, bool& bOu
 	{
 		SortOrder.Add(PackageData, Counter++);
 	}
-	ClusterPackages.ValueSort([&SortOrder](const FVertexData& A, const FVertexData& B)
+	// The order is stored on the vertices so that the sort does not look it up for every comparison.
+	for (TPair<FName, FVertexData*>& Pair : ClusterPackages)
+	{
+		const int32* VertexOrder = SortOrder.Find(Pair.Value->GetPackageData());
+		// The missing packages, unowned vertices, and demotes occur last, and are unsorted.
+		Pair.Value->SetSortOrder(VertexOrder ? *VertexOrder : MAX_int32);
+	}
+	ClusterPackages.ValueSort([](const FVertexData& A, const FVertexData& B)
 		{
-			int32* CounterA = SortOrder.Find(A.GetPackageData());
-			int32* CounterB = SortOrder.Find(B.GetPackageData());
-			if ((CounterA != nullptr) != (CounterB != nullptr))
-			{
-				// Sort the missing packages, unowned vertices, or demotes to occur last
-				return CounterB == nullptr;
-			}
-			else if (CounterA)
-			{
-				return *CounterA < *CounterB;
-			}
-			else
-			{
-				return false; // missing packages, unowned vertices and demotes are unsorted
-			}
+			return A.GetSortOrder() < B.GetSortOrder();
 		});
 
 	RequestGraph = MoveTemp(GraphSearch.GetGraphEdges());
@@ -1212,67 +1206,149 @@ void FRequestCluster::FGraphSearch::WaitForAsyncQueue(double WaitTimeSeconds)
 	AsyncResultsReadyEvent->Wait(WaitTime);
 }
 
-void FRequestCluster::FGraphSearch::ComputeIncrementalKeysParallel(TConstArrayView<FVertexData*> ReadyVertices)
+/**
+ * Does the work for one wave of fetched vertices that can be done on task threads ahead of the serial Explore of
+ * the wave: it computes the incremental cook keys, so that the Explore finds them memoized, and it looks up the file
+ * names of the dependencies that have no FPackageData yet. It makes no decision. A key that could not be computed
+ * here is left empty, and the Explore computes it.
+ *
+ * Package digests and class digests are inputs of the keys. Creating one can need FindObject and class schema
+ * loads, so only the scheduler thread creates them, and only while no task is running. The task threads read them.
+ */
+class FRequestCluster::FGraphSearch::FIncrementalKeyPrecompute
 {
-	// The expensive part of dependency evaluation is computing each (package,platform) incremental
-	// key (FPackageArtifacts::HasKeyMatch -> FBuildDependencySet::TryCalculateCurrentKey). That work
-	// is read-mostly: it reads threadsafe global state (AssetRegistry, EditorDomain, CoreRedirects,
-	// config) plus the vertex's own fetched CookAttachments, and writes only the memoized CurrentKey
-	// on that vertex's own per-platform FPackageArtifacts. Distinct (vertex,platform) pairs therefore
-	// write disjoint memory, so the keys can be computed concurrently.
-	// 
-	// This runs on the scheduler thread before the serial Explore loop consumes the vertices. It only
-	// populates the memoized keys; it makes no decisions and mutates no shared graph state, so the
-	// subsequent serial decisions - and their ordering - are unchanged. The serial Explore simply
-	// finds CurrentKey already computed. Gating (which vertices/platforms have valid fetched
-	// attachments, and resolving each package's FGenerationHelper) is done here serially on the
-	// scheduler thread; only the pure key computation runs in parallel.
+public:
+	explicit FIncrementalKeyPrecompute(FGraphSearch& InGraphSearch);
+	~FIncrementalKeyPrecompute();
+	UE_NONCOPYABLE(FIncrementalKeyPrecompute);
 
-	if (!GCookIncrementalKeyParallel)
-	{
-		return;
-	}
-	// Only incremental cooks compute incremental keys; otherwise HasKeyMatch is never called and there
-	// is nothing to precompute.
-	if (!Cluster.IsIncrementalCook())
-	{
-		return;
-	}
+	void Run(TConstArrayView<FVertexData*> ReadyVertices);
 
-	// We declare that our ParallelFor tasks are in ParallelGameThread, so that systems that are owned without
-	// synchronization by the GameThread (e.g. AssetManager) can be read (but not written) in parallel by the
-	// FCookDependency::Function dependencies that they have registered.
-	// Having our tasks declare themselves as ParallelGameThread is only possible if our current thread that
-	// invokes the ParallelFor IsInGameThread.
-	check(IsInGameThread());
-
-	constexpr int32 CookIncrementalKeyParallelMinWork = 32;
-	if (ReadyVertices.Num() < CookIncrementalKeyParallelMinWork)
-	{
-		// Too little work to be worth the task overhead; let the serial Explore loop compute lazily.
-		return;
-	}
-
-	// One unit of key-computation work. Artifacts points at a single vertex's per-platform FPackageArtifacts;
-	// the computation reads threadsafe global state plus that artifacts' own fetched data and writes only its
-	// memoized CurrentKey. Distinct items reference distinct artifacts, so they never touch shared memory.
+private:
+	/** The key of one platform of one vertex. An item writes only the CurrentKey of its own Artifacts. */
 	struct FKeyWorkItem
 	{
 		FPackageArtifacts* Artifacts = nullptr;
 		const ITargetPlatform* TargetPlatform = nullptr;
 		FGenerationHelper* GenerationHelper = nullptr;
+		FName PackageName;
+		/** True for one item of each vertex, so that work for the vertex is done once. */
+		bool bFirstItemOfVertex = false;
 	};
 
-	// Gather phase (serial, scheduler thread): build the work list. Everything that must run on the
-	// scheduler thread happens here - resolving each package's FGenerationHelper and reading the fetched
-	// per-platform state. The parallel body below only calls HasKeyMatch on already-resolved inputs.
+	/**
+	 * A dependency that has no digest in the digest cache. It can be a generated package, and only the
+	 * GenerationHelper of the package that depends on it knows the digest of one.
+	 */
+	struct FHelperDigestRequest
+	{
+		FGenerationHelper* GenerationHelper = nullptr;
+		const ITargetPlatform* TargetPlatform = nullptr;
+		FName PackageName;
+
+		bool operator==(const FHelperDigestRequest& Other) const = default;
+	};
+
+	/** What one task thread collected for the digests. */
+	struct FDigestTaskContext
+	{
+		TArray<FName> Packages;
+		TArray<FTopLevelAssetPath> Classes;
+		/** The packages this thread has already collected in this wave. */
+		TSet<FName> SeenPackages;
+	};
+
+	enum class EPackageDigestState : uint8
+	{
+		Cached,
+		NeedsSchedulerThread,
+		Unavailable,
+	};
+
+	/** Scheduler thread. Creates the work items and resolves the GenerationHelper of each vertex. */
+	void GatherWorkItems(TConstArrayView<FVertexData*> ReadyVertices);
+	/**
+	 * Tasks. Stores in the cluster the file names of the AssetRegistry dependencies of the vertices that have no
+	 * FPackageData yet, so that the Explore of the wave creates them without the lookup.
+	 */
+	void LookupDependencyFileNames();
+	/** Tasks. Collects the packages and classes whose digests the keys read, without creating a digest. */
+	void CollectDigestDependencies(TArray<FName>& OutPackages, TArray<FTopLevelAssetPath>& OutClasses);
+	/** Scheduler thread. Creates the digests of the classes in sorted order. */
+	void CreateClassDigests(TArray<FTopLevelAssetPath>&& Classes);
+	/**
+	 * One lookup for each package on the tasks, then the scheduler thread creates the digests that the tasks could
+	 * not. Returns the packages that have no digest in the digest cache.
+	 */
+	TSet<FName> WarmPackageDigests(TConstArrayView<FName> Packages);
+	/** Stores on the GenerationHelpers their digests of PackagesWithoutDigest, for the tasks of ComputeKeys. */
+	void PrecacheHelperDigests(const TSet<FName>& PackagesWithoutDigest);
+	/** Tasks. Computes and memoizes the key of each work item. */
+	void ComputeKeys();
+
+	FGraphSearch& GraphSearch;
+	FRequestCluster& Cluster;
+	UE::EditorDomain::IPackageDigestCache* DigestCache = nullptr;
 	TArray<FKeyWorkItem> WorkItems;
-	WorkItems.Reserve(ReadyVertices.Num());
-	// Hold strong references to the resolved FGenerationHelpers for the duration of the parallel pass;
-	// the work items store raw pointers into these.
+	/** The work items hold raw pointers to these. */
 	TArray<TRefCountPtr<FGenerationHelper>> GenerationHelperKeepAlive;
-	// A vertex can be kicked (and therefore appear in this wave) more than once. Compute each vertex's
-	// keys at most once per wave so that two threads never write the same FPackageArtifacts::CurrentKey.
+	/** Sorted by GenerationHelper. Their stored digests are cleared when the wave is done. */
+	TArray<FHelperDigestRequest> HelperDigestRequests;
+};
+
+FRequestCluster::FGraphSearch::FIncrementalKeyPrecompute::FIncrementalKeyPrecompute(FGraphSearch& InGraphSearch)
+	: GraphSearch(InGraphSearch)
+	, Cluster(InGraphSearch.Cluster)
+	, DigestCache(UE::EditorDomain::IPackageDigestCache::Get())
+{
+}
+
+FRequestCluster::FGraphSearch::FIncrementalKeyPrecompute::~FIncrementalKeyPrecompute()
+{
+	const FGenerationHelper* ClearedHelper = nullptr;
+	for (const FHelperDigestRequest& Request : HelperDigestRequests)
+	{
+		if (Request.GenerationHelper != ClearedHelper)
+		{
+			Request.GenerationHelper->ClearPrecachedPackageDigests();
+			ClearedHelper = Request.GenerationHelper;
+		}
+	}
+}
+
+void FRequestCluster::FGraphSearch::FIncrementalKeyPrecompute::Run(TConstArrayView<FVertexData*> ReadyVertices)
+{
+	// A small wave is not worth the tasks. No key can be computed without the digest cache; the Explore reports that.
+	constexpr int32 MinWorkItems = 32;
+	if (!DigestCache || ReadyVertices.Num() < MinWorkItems)
+	{
+		return;
+	}
+	GatherWorkItems(ReadyVertices);
+	if (WorkItems.Num() < MinWorkItems)
+	{
+		return;
+	}
+	if (Cluster.TraversalExploreDeclaredDependencies())
+	{
+		LookupDependencyFileNames();
+	}
+
+	TArray<FName> Packages;
+	TArray<FTopLevelAssetPath> Classes;
+	CollectDigestDependencies(Packages, Classes);
+	CreateClassDigests(MoveTemp(Classes));
+	const TSet<FName> PackagesWithoutDigest = WarmPackageDigests(Packages);
+	PrecacheHelperDigests(PackagesWithoutDigest);
+	ComputeKeys();
+}
+
+void FRequestCluster::FGraphSearch::FIncrementalKeyPrecompute::GatherWorkItems(
+	TConstArrayView<FVertexData*> ReadyVertices)
+{
+	WorkItems.Reserve(ReadyVertices.Num());
+	// A vertex can be kicked more than once and then appears more than once in the wave. Its keys are computed once,
+	// so that no two threads write the same FPackageArtifacts::CurrentKey.
 	TSet<FVertexData*> SeenVertices;
 	SeenVertices.Reserve(ReadyVertices.Num());
 
@@ -1291,8 +1367,8 @@ void FRequestCluster::FGraphSearch::ComputeIncrementalKeysParallel(TConstArrayVi
 			continue;
 		}
 
-		// Resolve the GenerationHelper exactly as TryCalculateIncrementallyUnmodified does on the
-		// scheduler thread, so the key we precompute matches the one the serial path would compute.
+		// The same helper that TryCalculateIncrementallyUnmodified passes to HasKeyMatch, so that the key is the one
+		// the Explore would compute.
 		TRefCountPtr<FGenerationHelper> GenerationHelper;
 		if (!PackageData->IsGenerated())
 		{
@@ -1309,6 +1385,7 @@ void FRequestCluster::FGraphSearch::ComputeIncrementalKeysParallel(TConstArrayVi
 			GenerationHelperKeepAlive.Add(MoveTemp(GenerationHelper));
 		}
 
+		bool bFirstItemOfVertex = true;
 		TArrayView<FQueryPlatformData> PlatformDataArray = Vertex->GetPlatformData();
 		for (int32 PlatformIndex = FirstSessionPlatformIndex; PlatformIndex < LocalNumFetchPlatforms; ++PlatformIndex)
 		{
@@ -1319,76 +1396,307 @@ void FRequestCluster::FGraphSearch::ComputeIncrementalKeysParallel(TConstArrayVi
 				continue;
 			}
 			FPackageArtifacts& Artifacts = QueryPlatformData.CookAttachments.Artifacts;
-			// HasKeyMatch is a no-op for invalid artifacts; skip them rather than enqueue empty work.
 			if (!Artifacts.IsValid())
 			{
 				continue;
 			}
-			const ITargetPlatform* TargetPlatform = FetchPlatforms[PlatformIndex].Platform;
-
-			// Pre-warm the game-thread-bound inputs of this key on the scheduler thread, in deterministic wave
-			// order, so the parallel HasKeyMatch below finds them cached and can compute the whole key
-			// (redirects, config, etc.) off-thread instead of deferring the entire key back to serial. Package
-			// digests and native-class digests are produced via FindObject/class-schema loads that are only safe
-			// on the game thread (see the off-game-thread guards in FEditorDomain / GetClassDigestInternal); once
-			// cached here they are concurrency-safe reads. Computing them in this fixed order also makes the
-			// otherwise order-dependent class hashing deterministic.
-			if (FBuildDependencySet* SaveSet = Artifacts.FindBuildDependencySet(BuildResult::NAME_Save))
-			{
-				for (const FCookDependency& Dependency : SaveSet->GetDependencies())
-				{
-					switch (Dependency.GetType())
-					{
-					case ECookDependency::Package:
-						if (UE::EditorDomain::IPackageDigestCache* DigestCache = UE::EditorDomain::IPackageDigestCache::Get())
-						{
-							DigestCache->GetPackageDigest(Dependency.GetPackageName());
-						}
-						break;
-					case ECookDependency::NativeClass:
-					{
-						// Only a cached digest is remembered, so a class that is not available yet is retried.
-						const FStringView ClassPath = Dependency.GetClassPath();
-						const uint32 ClassPathHash = GetTypeHash(ClassPath);
-						if (!PrewarmedClassPaths.ContainsByHash(ClassPathHash, ClassPath)
-							&& UE::EditorDomain::TryGetClassDigest(FTopLevelAssetPath(ClassPath)).IsSet())
-						{
-							PrewarmedClassPaths.AddByHash(ClassPathHash, FString(ClassPath));
-						}
-						break;
-					}
-					default:
-						break;
-					}
-				}
-			}
-
-			WorkItems.Add(FKeyWorkItem{ &Artifacts, TargetPlatform, GenerationHelperRaw });
+			WorkItems.Add(FKeyWorkItem{ &Artifacts, GraphSearch.FetchPlatforms[PlatformIndex].Platform,
+				GenerationHelperRaw, PackageData->GetPackageName(), bFirstItemOfVertex });
+			bFirstItemOfVertex = false;
 		}
 	}
+}
 
-	if (WorkItems.Num() < CookIncrementalKeyParallelMinWork)
+void FRequestCluster::FGraphSearch::FIncrementalKeyPrecompute::LookupDependencyFileNames()
+{
+	struct FTaskContext
 	{
-		// Too little work to be worth the task overhead; let the serial Explore loop compute lazily.
+		TArray<FName> Dependencies;
+		TArray<TPair<FName, FKnownPackageFileName>> FileNames;
+	};
+	// The packages that a task has taken for the lookup, so that no package is looked up twice.
+	TStripedSet<256, FName> ClaimedPackages;
+	// Not modified until the Explore of this wave.
+	const TMap<FName, FVertexData*>& ExistingVertices = Cluster.ClusterPackages;
+	TArray<FTaskContext> TaskContexts;
+	ParallelForWithTaskContext(TEXT("CookLookupDependencyFileNames"), TaskContexts, WorkItems.Num(),
+		1 /* MinBatchSize */,
+		[this, &ClaimedPackages, &ExistingVertices](FTaskContext& Context, int32 Index)
+		{
+			using namespace UE::AssetRegistry;
+
+			const FKeyWorkItem& Item = WorkItems[Index];
+			if (!Item.bFirstItemOfVertex)
+			{
+				return;
+			}
+			Context.Dependencies.Reset();
+			Cluster.AssetRegistry.GetDependencies(Item.PackageName, Context.Dependencies, EDependencyCategory::Package,
+				EDependencyQuery::Hard);
+			if (Cluster.bAllowSoftDependencies)
+			{
+				Cluster.AssetRegistry.GetDependencies(Item.PackageName, Context.Dependencies,
+					EDependencyCategory::Package, EDependencyQuery::Game | EDependencyQuery::Soft);
+			}
+			for (FName DependencyName : Context.Dependencies)
+			{
+				if (ExistingVertices.Contains(DependencyName))
+				{
+					continue;
+				}
+				DependencyName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package,
+					FCoreRedirectObjectName(NAME_None, NAME_None, DependencyName)).PackageName;
+				if (ExistingVertices.Contains(DependencyName))
+				{
+					continue;
+				}
+				bool bClaimed = false;
+				ClaimedPackages.FindOrProduce(DependencyName, [&bClaimed, DependencyName]()
+					{
+						bClaimed = true;
+						return DependencyName;
+					});
+				if (!bClaimed || Cluster.PackageDatas.FindPackageDataByPackageName(DependencyName))
+				{
+					continue;
+				}
+				FKnownPackageFileName Known;
+				Known.FileName = FPackageDatas::LookupFileNameOnDisk(DependencyName, true /* bRequireExists */,
+					false /* bCreateAsMap */, &Known.CorrectCasePackageName);
+				if (!Known.FileName.IsNone())
+				{
+					Context.FileNames.Emplace(DependencyName, Known);
+				}
+			}
+		});
+
+	for (const FTaskContext& Context : TaskContexts)
+	{
+		for (const TPair<FName, FKnownPackageFileName>& FileName : Context.FileNames)
+		{
+			Cluster.KnownPackageFileNames.Add(FileName.Key, FileName.Value);
+		}
+	}
+}
+
+void FRequestCluster::FGraphSearch::FIncrementalKeyPrecompute::CollectDigestDependencies(TArray<FName>& OutPackages,
+	TArray<FTopLevelAssetPath>& OutClasses)
+{
+	// Not modified while the tasks run.
+	const TSet<FName>& CachedDigestPackages = GraphSearch.PackagesWithCachedDigest;
+	TArray<FDigestTaskContext> TaskContexts;
+	ParallelForWithTaskContext(TEXT("CookCollectIncrementalKeyDigests"), TaskContexts, WorkItems.Num(),
+		1 /* MinBatchSize */,
+		[this, &CachedDigestPackages](FDigestTaskContext& Context, int32 Index)
+		{
+			const FKeyWorkItem& Item = WorkItems[Index];
+			const FBuildDependencySet* SaveSet = Item.Artifacts->FindBuildDependencySet(BuildResult::NAME_Save);
+			if (!SaveSet)
+			{
+				return;
+			}
+			for (const FCookDependency& Dependency : SaveSet->GetDependencies())
+			{
+				switch (Dependency.GetType())
+				{
+				case ECookDependency::Package:
+				{
+					const FName DependencyName = Dependency.GetPackageName();
+					bool bAlreadySeen = CachedDigestPackages.Contains(DependencyName);
+					if (!bAlreadySeen)
+					{
+						Context.SeenPackages.Add(DependencyName, &bAlreadySeen);
+					}
+					if (!bAlreadySeen)
+					{
+						Context.Packages.Add(DependencyName);
+					}
+					break;
+				}
+				case ECookDependency::NativeClass:
+				{
+					const FTopLevelAssetPath ClassPath(Dependency.GetClassPath());
+					// The scheduler thread also runs this body, and a lookup on it would create the class digest.
+					if (IsInGameThread() || !UE::EditorDomain::TryGetClassDigest(ClassPath).IsSet())
+					{
+						Context.Classes.Add(ClassPath);
+					}
+					break;
+				}
+				default:
+					break;
+				}
+			}
+		});
+
+	for (FDigestTaskContext& Context : TaskContexts)
+	{
+		OutPackages.Append(MoveTemp(Context.Packages));
+		OutClasses.Append(MoveTemp(Context.Classes));
+	}
+	Algo::Sort(OutPackages, FNameFastLess());
+	OutPackages.SetNum(Algo::Unique(OutPackages));
+}
+
+void FRequestCluster::FGraphSearch::FIncrementalKeyPrecompute::CreateClassDigests(TArray<FTopLevelAssetPath>&& Classes)
+{
+	// Sorted so that the digests are created in an order that does not depend on how the tasks were scheduled.
+	Algo::Sort(Classes, [](const FTopLevelAssetPath& A, const FTopLevelAssetPath& B) { return A.Compare(B) < 0; });
+	Classes.SetNum(Algo::Unique(Classes));
+	for (const FTopLevelAssetPath& ClassPath : Classes)
+	{
+		UE::EditorDomain::TryGetClassDigest(ClassPath);
+	}
+}
+
+TSet<FName> FRequestCluster::FGraphSearch::FIncrementalKeyPrecompute::WarmPackageDigests(
+	TConstArrayView<FName> Packages)
+{
+	TArray<EPackageDigestState> States;
+	States.SetNumUninitialized(Packages.Num());
+	constexpr int32 MinBatchSize = 64;
+	ParallelFor(TEXT("CookWarmIncrementalKeyDigests"), Packages.Num(), MinBatchSize,
+		[this, Packages, &States](int32 Index)
+		{
+			// The scheduler thread also runs this body. A lookup on it can create class digests, which is not safe
+			// while the tasks read them.
+			if (IsInGameThread())
+			{
+				States[Index] = EPackageDigestState::NeedsSchedulerThread;
+				return;
+			}
+			const UE::EditorDomain::FPackageDigest PackageDigest = DigestCache->GetPackageDigest(Packages[Index]);
+			if (PackageDigest.IsSuccessful())
+			{
+				States[Index] = EPackageDigestState::Cached;
+			}
+			else
+			{
+				// Off the game thread the digest cache answers NotYetRequested for a digest that only the game
+				// thread can create.
+				States[Index] = PackageDigest.Status == UE::EditorDomain::FPackageDigest::EStatus::NotYetRequested
+					? EPackageDigestState::NeedsSchedulerThread : EPackageDigestState::Unavailable;
+			}
+		});
+
+	TSet<FName> PackagesWithoutDigest;
+	TArray<FName> PackagesForSchedulerThread;
+	for (int32 Index = 0; Index < Packages.Num(); ++Index)
+	{
+		switch (States[Index])
+		{
+		case EPackageDigestState::Cached:
+			GraphSearch.PackagesWithCachedDigest.Add(Packages[Index]);
+			break;
+		case EPackageDigestState::NeedsSchedulerThread:
+			PackagesForSchedulerThread.Add(Packages[Index]);
+			break;
+		case EPackageDigestState::Unavailable:
+			PackagesWithoutDigest.Add(Packages[Index]);
+			break;
+		}
+	}
+	// Sorted so that the digests are created in an order that does not vary between runs.
+	Algo::Sort(PackagesForSchedulerThread, FNameLexicalLess());
+	for (FName PackageName : PackagesForSchedulerThread)
+	{
+		if (DigestCache->GetPackageDigest(PackageName).IsSuccessful())
+		{
+			GraphSearch.PackagesWithCachedDigest.Add(PackageName);
+		}
+		else
+		{
+			PackagesWithoutDigest.Add(PackageName);
+		}
+	}
+	return PackagesWithoutDigest;
+}
+
+void FRequestCluster::FGraphSearch::FIncrementalKeyPrecompute::PrecacheHelperDigests(
+	const TSet<FName>& PackagesWithoutDigest)
+{
+	if (PackagesWithoutDigest.IsEmpty())
+	{
 		return;
 	}
+	TArray<TArray<FHelperDigestRequest>> TaskRequests;
+	constexpr int32 MinBatchSize = 16;
+	ParallelForWithTaskContext(TEXT("CookCollectIncrementalKeyHelperDigests"), TaskRequests, WorkItems.Num(),
+		MinBatchSize,
+		[this, &PackagesWithoutDigest](TArray<FHelperDigestRequest>& Requests, int32 Index)
+		{
+			const FKeyWorkItem& Item = WorkItems[Index];
+			const FBuildDependencySet* SaveSet = Item.GenerationHelper
+				? Item.Artifacts->FindBuildDependencySet(BuildResult::NAME_Save) : nullptr;
+			if (!SaveSet)
+			{
+				return;
+			}
+			for (const FCookDependency& Dependency : SaveSet->GetDependencies())
+			{
+				if (Dependency.GetType() == ECookDependency::Package
+					&& PackagesWithoutDigest.Contains(Dependency.GetPackageName()))
+				{
+					Requests.Add(FHelperDigestRequest{ Item.GenerationHelper, Item.TargetPlatform,
+						Dependency.GetPackageName() });
+				}
+			}
+		});
+	for (TArray<FHelperDigestRequest>& Requests : TaskRequests)
+	{
+		HelperDigestRequests.Append(MoveTemp(Requests));
+	}
+	// Ordered by name so that the digests are created in an order that does not vary between runs.
+	Algo::Sort(HelperDigestRequests, [](const FHelperDigestRequest& A, const FHelperDigestRequest& B)
+		{
+			if (A.GenerationHelper != B.GenerationHelper)
+			{
+				return A.GenerationHelper->GetOwner().GetPackageName().LexicalLess(
+					B.GenerationHelper->GetOwner().GetPackageName());
+			}
+			if (A.TargetPlatform != B.TargetPlatform)
+			{
+				return (A.TargetPlatform ? A.TargetPlatform->PlatformName() : FString())
+					< (B.TargetPlatform ? B.TargetPlatform->PlatformName() : FString());
+			}
+			return A.PackageName.LexicalLess(B.PackageName);
+		});
+	HelperDigestRequests.SetNum(Algo::Unique(HelperDigestRequests));
+	for (const FHelperDigestRequest& Request : HelperDigestRequests)
+	{
+		Request.GenerationHelper->PrecachePackageDigest(Request.PackageName, Request.TargetPlatform);
+	}
+}
 
-	// Compute phase (parallel). HasKeyMatch memoizes CurrentKey on each item's own FPackageArtifacts and
-	// reads only threadsafe global cook state (AssetRegistry, EditorDomain, CoreRedirects, config) plus
-	// that artifacts' fetched data, so the items are race-free with respect to each other.
+void FRequestCluster::FGraphSearch::FIncrementalKeyPrecompute::ComputeKeys()
+{
 #if USING_INSTRUMENTATION
-	// In an instrumented build, validate the thread-safety of this parallel region with the race detector.
 	UE::Sanitizer::RaceDetector::FRaceDetectorScope RaceDetectorScope;
 #endif
 
-	ParallelFor(TEXT("CookComputeIncrementalKeys"), WorkItems.Num(), 1,
-		[&WorkItems](int32 Index)
+	ParallelFor(TEXT("CookComputeIncrementalKeys"), WorkItems.Num(), 1 /* MinBatchSize */,
+		[this](int32 Index)
 		{
+			// Systems that the game thread owns without synchronization (e.g. AssetManager) are read by the
+			// FCookDependency::Function dependencies that they registered. The tag declares those reads allowed.
 			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 
 			const FKeyWorkItem& Item = WorkItems[Index];
 			Item.Artifacts->HasKeyMatch(Item.TargetPlatform, Item.GenerationHelper);
 		});
+}
+
+void FRequestCluster::FGraphSearch::ComputeIncrementalKeysParallel(TConstArrayView<FVertexData*> ReadyVertices)
+{
+	if (!GCookIncrementalKeyParallel || !Cluster.IsIncrementalCook())
+	{
+		return;
+	}
+	// The tasks declare themselves as ParallelGameThread, which requires that the thread that starts them is the
+	// game thread.
+	check(IsInGameThread());
+
+	FIncrementalKeyPrecompute(*this).Run(ReadyVertices);
 }
 
 void FRequestCluster::FGraphSearch::TickExploration(bool& bOutDone)
@@ -1412,6 +1720,7 @@ void FRequestCluster::FGraphSearch::TickExploration(bool& bOutDone)
 	{
 		// Gather phase.
 		ReadyVerticesScratch.Reset();
+		Cluster.KnownPackageFileNames.Reset();
 		for (;;)
 		{
 			TOptional<FVertexData*> FrontVertex = AsyncQueueResults.Dequeue();
@@ -1440,10 +1749,8 @@ void FRequestCluster::FGraphSearch::TickExploration(bool& bOutDone)
 			break;
 		}
 
-		// Compute phase: precompute the incremental keys for this wave in parallel. Only memoizes the
-		// per-vertex CurrentKey; makes no decisions and mutates no shared graph state, so the serial
-		// Decide phase below behaves identically to the original code (it just finds the key already
-		// computed). No-op when disabled by CVar or when the wave is too small to be worth it.
+		// Compute phase: precompute the incremental keys of this wave and the file names of its dependencies on task
+		// threads. It makes no decisions, so the Decide phase below decides the same with or without it.
 		ComputeIncrementalKeysParallel(ReadyVerticesScratch);
 
 		// Decide phase: consume the gathered vertices serially.
@@ -3285,7 +3592,15 @@ FRequestCluster::FindOrAddVertex(FName PackageName, FGenerationHelper* ParentGen
 	PackageName.ToString(NameBuffer);
 	if (!FPackageName::IsScriptPackage(NameBuffer))
 	{
-		PackageData = Cooker.PackageDatas->TryAddPackageDataByPackageName(PackageName);
+		if (const FKnownPackageFileName* KnownFileName = KnownPackageFileNames.Find(PackageName))
+		{
+			PackageData = &Cooker.PackageDatas->FindOrAddPackageData(KnownFileName->CorrectCasePackageName,
+				KnownFileName->FileName);
+		}
+		else
+		{
+			PackageData = Cooker.PackageDatas->TryAddPackageDataByPackageName(PackageName);
+		}
 		if (!PackageData && ParentGenerationHelper && ICookPackageSplitter::IsUnderGeneratedPackageSubPath(NameBuffer))
 		{
 			// Look up the AssetPackageData for the generated package, from any previously recorded platform;

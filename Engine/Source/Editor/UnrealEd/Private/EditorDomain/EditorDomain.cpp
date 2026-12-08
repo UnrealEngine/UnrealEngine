@@ -259,7 +259,7 @@ bool FEditorDomain::TryFindOrAddPackageSource(UE::TDynamicUniqueLock<UE::FShared
 		return true;
 	}
 
-	// CalculatePackageDigest loads class schemas and runs game-thread-only code. It cannot be run on a worker thread.
+	// A missing digest is created here only on the game thread; GetPackageDigest handles the other threads.
 	if (!IsInGameThread())
 	{
 		bOutReenteredLock = false;
@@ -329,6 +329,7 @@ UE::EditorDomain::FPackageDigest FEditorDomain::GetPackageDigest(FName PackageNa
 {
 	using namespace UE::EditorDomain;
 
+	uint32 InvalidationCount;
 	{
 		UE::TSharedLock ReadLock(Locks->Lock);
 		if (const TRefCountPtr<FPackageSource>* PackageSourcePtr = PackageSources.Find(PackageName);
@@ -336,13 +337,44 @@ UE::EditorDomain::FPackageDigest FEditorDomain::GetPackageDigest(FName PackageNa
 		{
 			return (*PackageSourcePtr)->Digest;
 		}
+		InvalidationCount = PackageSourceInvalidationCount;
 	}
 
-	// TryFindOrAddPackageSource cannot calculate a missing digest off the game thread, so skip
-	// taking the exclusive lock just to report NotYetRequested.
 	if (!IsInGameThread())
 	{
-		return FPackageDigest(FPackageDigest::EStatus::NotYetRequested);
+		// Off the game thread CalculatePackageDigest succeeds only if every class the package imports already has a
+		// digest. A failure is not recorded, because the game thread can still calculate the digest.
+		FPackageDigest PackageDigest = CalculatePackageDigest(*AssetRegistry, PackageName);
+		// While the AssetRegistry is gathering, a package it does not know yet is not known to be nonexistent.
+		if (PackageDigest.Status == FPackageDigest::EStatus::DoesNotExistInAssetRegistry
+			&& !AssetRegistry->IsGathering())
+		{
+			return PackageDigest;
+		}
+		if (!PackageDigest.IsSuccessful())
+		{
+			return FPackageDigest(FPackageDigest::EStatus::NotYetRequested);
+		}
+		// A source that can load from the EditorDomain is created only on the game thread, because another thread
+		// that found no source has opened the package from the workspace. Such a digest is returned unstored.
+		if (bEditorDomainReadEnabled && EnumHasAnyFlags(PackageDigest.DomainUse, EDomainUse::LoadEnabled))
+		{
+			return PackageDigest;
+		}
+		UE::TUniqueLock WriteLock(Locks->Lock);
+		// A package that changed during the calculation can have a digest that is no longer current.
+		if (InvalidationCount != PackageSourceInvalidationCount)
+		{
+			return FPackageDigest(FPackageDigest::EStatus::NotYetRequested);
+		}
+		TRefCountPtr<FPackageSource>& PackageSource = PackageSources.FindOrAdd(PackageName);
+		if (!PackageSource)
+		{
+			PackageSource = new FPackageSource();
+			PackageSource->Source = EPackageSource::Workspace;
+			PackageSource->Digest = MoveTemp(PackageDigest);
+		}
+		return PackageSource->Digest;
 	}
 
 	UE::TDynamicUniqueLock<UE::FSharedMutex> ScopeLock(Locks->Lock);
@@ -909,6 +941,7 @@ void FEditorDomain::OnPackageSavedWithContext(const FString& PackageFileName, UP
 	}
 	FName PackageName = Package->GetFName();
 	UE::TUniqueLock ScopeLock(Locks->Lock);
+	++PackageSourceInvalidationCount;
 	PackageSources.Remove(PackageName);
 }
 
@@ -920,5 +953,6 @@ void FEditorDomain::OnAssetUpdatedOnDisk(const FAssetData& AssetData)
 		return;
 	}
 	UE::TUniqueLock ScopeLock(Locks->Lock);
+	++PackageSourceInvalidationCount;
 	PackageSources.Remove(PackageName);
 }

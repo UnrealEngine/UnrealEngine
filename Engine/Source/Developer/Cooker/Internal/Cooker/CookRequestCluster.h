@@ -241,6 +241,10 @@ private:
 		 */
 		bool IsOwnedButNotInProgress() const;
 
+		/** Position of the vertex in the order that the cluster's packages are sorted into once exploration is done. */
+		int32 GetSortOrder() const;
+		void SetSortOrder(int32 InSortOrder);
+
 	private:
 		// Data that is readonly once async work on the vertex is possible and is therefore readable from any thread
 
@@ -256,6 +260,7 @@ private:
 		TArray<FVertexData*> IncrementallyModifiedListeners;
 		TSet<FVertexData*> UnreadyDependencies;
 		FPackageData* PackageData = nullptr;
+		int32 SortOrder = MAX_int32;
 		ESuppressCookReason SuppressCookReason = ESuppressCookReason::NotSuppressed;
 		bool bOwnedByCluster = false;
 		bool bHasBeenPulledIntoCluster = false;
@@ -492,7 +497,11 @@ private:
 		/** Queue a vertex for visiting and dependency traversal */
 		void AddToVisitVertexQueue(FVertexData& Vertex);
 
-		/** Compute the incremental-cook keys for a batch of fetched-and-ready vertices in parallel. */
+		class FIncrementalKeyPrecompute;
+		/**
+		 * Compute the incremental-cook keys for a batch of fetched-and-ready vertices in parallel, and look up the
+		 * file names of their dependencies for KnownPackageFileNames.
+		 */
 		void ComputeIncrementalKeysParallel(TConstArrayView<FVertexData*> ReadyVertices);
 
 		// Functions that must be called only within the Lock
@@ -529,8 +538,8 @@ private:
 		TMap<FPackageData*, TArray<FPackageData*>> GraphEdges;
 		/** Reusable scratch list of vertices drained from AsyncQueueResults during one TickExploration drain pass. */
 		TArray<FVertexData*> ReadyVerticesScratch;
-		/** Native class paths whose digest is known to be cached in the EditorDomain. */
-		TSet<FString> PrewarmedClassPaths;
+		/** Packages known to have a digest in the digest cache, so that later waves do not look them up again. */
+		TSet<FName> PackagesWithCachedDigest;
 		TSet<FVertexData*> VisitVertexQueue;
 		TSet<FVertexData*> PendingTransitiveBuildDependencyVertices;
 		/** Vertices queued for async processing that are not yet numerous enough to fill a batch. */
@@ -601,6 +610,13 @@ private:
 	/** Total number of non-special-case platforms known to the cluster.Identical to Cooker's session platforms */
 	int32 GetNumSessionPlatforms() const;
 
+	/** The results of FPackageDatas::LookupFileNameOnDisk for a package that exists on disk. */
+	struct FKnownPackageFileName
+	{
+		FName FileName;
+		FName CorrectCasePackageName;
+	};
+
 	/** Find or add a Vertex for PackageName. If PackageData is provided, use it, otherwise look it up. */
 	FVertexData& FindOrAddVertex(FName PackageName, FGenerationHelper* ParentGenerationHelper = nullptr);
 	FVertexData& FindOrAddVertex(FPackageData& PackageData);
@@ -610,6 +626,11 @@ private:
 
 	TArray<FFilePlatformRequest> FilePlatformRequests;
 	TMap<FName, FVertexData*> ClusterPackages;
+	/**
+	 * File names that FPackageDatas::LookupFileNameOnDisk returned for packages that had no FPackageData, looked up
+	 * ahead of the Explore of the current wave of vertices.
+	 */
+	TMap<FName, FKnownPackageFileName> KnownPackageFileNames;
 	TMap<FPackageData*, TArray<FPackageData*>> RequestGraph;
 	TTypedBlockAllocatorFreeList<FVertexData> VertexAllocator;
 	FString DLCPath;
@@ -711,6 +732,16 @@ inline void FRequestCluster::FVertexData::SetWaitingOnUnreadyDependencies(bool b
 inline bool FRequestCluster::FVertexData::WasMarkedSkipped() const
 {
 	return bWasMarkedSkipped;
+}
+
+inline int32 FRequestCluster::FVertexData::GetSortOrder() const
+{
+	return SortOrder;
+}
+
+inline void FRequestCluster::FVertexData::SetSortOrder(int32 InSortOrder)
+{
+	SortOrder = InSortOrder;
 }
 
 inline void FRequestCluster::FVertexData::SetWasMarkedSkipped(bool bValue)

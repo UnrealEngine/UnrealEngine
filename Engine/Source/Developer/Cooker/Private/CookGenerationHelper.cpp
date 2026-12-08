@@ -1982,6 +1982,33 @@ UE::EditorDomain::FPackageDigest FGenerationHelper::GetPackageDigest(FName Packa
 	return UE::EditorDomain::CalculatePackageDigest(*AssetPackageData, PackageName);
 }
 
+void FGenerationHelper::PrecachePackageDigest(FName PackageName, const ITargetPlatform* TargetPlatform)
+{
+	check(IsInGameThread());
+	PrecachedPackageDigests.Add(TPair<FName, const ITargetPlatform*>(PackageName, TargetPlatform),
+		GetPackageDigest(PackageName, TargetPlatform));
+}
+
+bool FGenerationHelper::TryGetPrecachedPackageDigest(FName PackageName, const ITargetPlatform* TargetPlatform,
+	UE::EditorDomain::FPackageDigest& OutPackageDigest) const
+{
+	const UE::EditorDomain::FPackageDigest* PackageDigest =
+		PrecachedPackageDigests.Find(TPair<FName, const ITargetPlatform*>(PackageName, TargetPlatform));
+	if (!PackageDigest)
+	{
+		OutPackageDigest = UE::EditorDomain::FPackageDigest();
+		return false;
+	}
+	OutPackageDigest = *PackageDigest;
+	return true;
+}
+
+void FGenerationHelper::ClearPrecachedPackageDigests()
+{
+	check(IsInGameThread());
+	PrecachedPackageDigests.Empty();
+}
+
 void FGenerationHelper::ResetSaveState(FCookGenerationInfo& Info, UPackage* Package,
 	EStateChangeReason ReleaseSaveReason, EPackageState NewState)
 {
