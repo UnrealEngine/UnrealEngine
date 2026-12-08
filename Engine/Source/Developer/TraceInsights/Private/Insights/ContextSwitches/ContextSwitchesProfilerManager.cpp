@@ -172,7 +172,7 @@ bool FContextSwitchesProfilerManager::Tick(float DeltaTime)
 
 				if (!ContextSwitchesSharedState.IsValid())
 				{
-					ContextSwitchesSharedState = MakeShared<FContextSwitchesSharedState>(nullptr);
+					ContextSwitchesSharedState = MakeShared<FContextSwitchesSharedState>();
 					IModularFeatures::Get().RegisterModularFeature(Timing::TimingViewExtenderFeatureName, ContextSwitchesSharedState.Get());
 					ContextSwitchesSharedState->OnBeginSession(*TimingView.Get());
 				}

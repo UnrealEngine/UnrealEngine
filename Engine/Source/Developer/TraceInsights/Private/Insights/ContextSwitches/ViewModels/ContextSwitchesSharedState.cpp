@@ -113,12 +113,8 @@ UE_ENABLE_OPTIMIZATION_SHIP
 // FContextSwitchesSharedState
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FContextSwitchesSharedState::FContextSwitchesSharedState(TimingProfiler::STimingView* InTimingView)
-	: TimingViewSession(InTimingView)
-	, ThreadsSerial(0)
-	, CpuCoresSerial(0)
-	, bSyncWithProviders(true)
-	, TimingViewSettings(MakeShared<FTimingViewLocalSettings>())
+FContextSwitchesSharedState::FContextSwitchesSharedState()
+	: TimingViewSettings(MakeShared<FTimingViewLocalSettings>())
 {
 }
 
@@ -131,6 +127,8 @@ void FContextSwitchesSharedState::OnBeginSession(Timing::ITimingViewSession& InS
 		if (InSession.GetName() == FInsightsManagerTabs::TimingProfilerTabId)
 		{
 			TimingViewSession = &InSession;
+			TimingView = static_cast<UE::Insights::TimingProfiler::STimingView*>(TimingViewSession);
+
 			AddCommands();
 
 			TimingViewSettings = MakeShared<FTimingViewPersistentSettings>(InSession.GetName());
@@ -142,12 +140,11 @@ void FContextSwitchesSharedState::OnBeginSession(Timing::ITimingViewSession& InS
 	}
 
 	CpuCoreTimingTracks.Reset();
-	ContextSwitchesTimingTracks.Reset();
 
-	ThreadsSerial = 0;
 	CpuCoresSerial = 0;
 
 	bSyncWithProviders = true;
+	bSyncedWithAnalysisCompleted = false;
 
 	TargetTimingEvent = nullptr;
 }
@@ -161,16 +158,17 @@ void FContextSwitchesSharedState::OnEndSession(Timing::ITimingViewSession& InSes
 		return;
 	}
 
-	CpuCoreTimingTracks.Reset();
-	ContextSwitchesTimingTracks.Reset();
+	TimingViewSession = nullptr;
+	TimingView = nullptr;
 
-	ThreadsSerial = 0;
+	CpuCoreTimingTracks.Reset();
+
 	CpuCoresSerial = 0;
 
 	bSyncWithProviders = false;
+	bSyncedWithAnalysisCompleted = false;
 
 	TargetTimingEvent = nullptr;
-	TimingViewSession = nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -196,8 +194,18 @@ void FContextSwitchesSharedState::Tick(Timing::ITimingViewSession& InSession, co
 
 		if (FInsightsManager::Get()->IsAnalysisComplete())
 		{
-			// No need to sync anymore when analysis is completed.
-			bSyncWithProviders = false;
+			if (bSyncedWithAnalysisCompleted)
+			{
+				// No need to sync anymore when analysis is completed.
+				bSyncWithProviders = false;
+			}
+			else
+			{
+				// The CPU thread tracks are created by FThreadTimingSharedState, which can tick after this extender
+				// (the order of the extenders is not defined). The sync made above can then miss the tracks created
+				// in this tick, so sync one more time, on the next tick.
+				bSyncedWithAnalysisCompleted = true;
+			}
 		}
 	}
 }
@@ -291,12 +299,11 @@ void FContextSwitchesSharedState::AddCommands()
 {
 	FContextSwitchesStateCommands::Register();
 
-	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
-
-	if (!TimingView.IsValid())
+	if (!TimingView)
 	{
 		return;
 	}
+
 	TSharedPtr<FUICommandList> CommandList = TimingView->GetCommandList();
 	ensure(CommandList.IsValid());
 
@@ -362,9 +369,7 @@ bool FContextSwitchesSharedState::AreContextSwitchesAvailable() const
 
 void FContextSwitchesSharedState::AddCpuCoreTracks()
 {
-	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
-
-	if (!TimingView.IsValid())
+	if (!TimingView)
 	{
 		return;
 	}
@@ -385,7 +390,7 @@ void FContextSwitchesSharedState::AddCpuCoreTracks()
 			CpuCoresSerial = NewCpuCoresSerial;
 
 			ContextSwitchesProvider->EnumerateCpuCores(
-				[this, TimingView]
+				[this]
 				(const TraceServices::FCpuCoreInfo& CpuCoreInfo)
 				{
 					TSharedPtr<FCpuCoreTimingTrack>* TrackPtrPtr = CpuCoreTimingTracks.Find(CpuCoreInfo.CoreNumber);
@@ -398,6 +403,8 @@ void FContextSwitchesSharedState::AddCpuCoreTracks()
 						Track->SetOrder(Order);
 
 						CpuCoreTimingTracks.Add(CpuCoreInfo.CoreNumber, Track);
+
+						check(TimingView);
 						TimingView->AddScrollableTrack(Track);
 					}
 				}
@@ -410,9 +417,6 @@ void FContextSwitchesSharedState::AddCpuCoreTracks()
 
 void FContextSwitchesSharedState::RemoveCpuCoreTracks()
 {
-	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
-	CpuCoresSerial = 0;
-
 	if (TimingView)
 	{
 		for (const auto& KV : CpuCoreTimingTracks)
@@ -422,6 +426,7 @@ void FContextSwitchesSharedState::RemoveCpuCoreTracks()
 	}
 
 	CpuCoreTimingTracks.Reset();
+	CpuCoresSerial = 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -430,14 +435,12 @@ void FContextSwitchesSharedState::AddContextSwitchesChildTracks()
 {
 	//TODO: Create "CPU Thread" timing tracks also for threads without CPU timing events (i.e. only with context switch events).
 
-	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
-	if (!TimingView.IsValid())
+	if (!TimingView)
 	{
 		return;
 	}
 
 	TSharedPtr<TimingProfiler::FThreadTimingSharedState> TimingSharedState = TimingView->GetThreadTimingSharedState();
-
 	if (!TimingSharedState.IsValid())
 	{
 		return;
@@ -461,15 +464,12 @@ void FContextSwitchesSharedState::AddContextSwitchesChildTracks()
 
 void FContextSwitchesSharedState::RemoveContextSwitchesChildTracks()
 {
-	ThreadsSerial = 0;
-
-	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
-	if (!TimingView.IsValid())
+	if (!TimingView)
 	{
 		return;
 	}
-	TSharedPtr<TimingProfiler::FThreadTimingSharedState> TimingSharedState = TimingView->GetThreadTimingSharedState();
 
+	TSharedPtr<TimingProfiler::FThreadTimingSharedState> TimingSharedState = TimingView->GetThreadTimingSharedState();
 	if (!TimingSharedState.IsValid())
 	{
 		return;
@@ -548,16 +548,18 @@ void FContextSwitchesSharedState::SetNonTargetProcessEventsVisible(bool bOnOff)
 {
 	if (AreNonTargetProcessEventsVisible() != bOnOff)
 	{
-		TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
-		const TSharedPtr<ITimingEventFilter> EventFilter = TimingView->GetEventFilter();
-		for (auto Track : CpuCoreTimingTracks)
+		if (TimingView)
 		{
-			Track.Value->SetDirtyFlag();
-			if (!bOnOff && EventFilter)
+			const TSharedPtr<ITimingEventFilter> EventFilter = TimingView->GetEventFilter();
+			for (auto Track : CpuCoreTimingTracks)
 			{
-				if (EventFilter->FilterTrack(*Track.Value))
+				Track.Value->SetDirtyFlag();
+				if (!bOnOff && EventFilter)
 				{
-					TimingView->ResetEventFilter();
+					if (EventFilter->FilterTrack(*Track.Value))
+					{
+						TimingView->ResetEventFilter();
+					}
 				}
 			}
 		}
@@ -570,8 +572,7 @@ void FContextSwitchesSharedState::SetNonTargetProcessEventsVisible(bool bOnOff)
 
 bool FContextSwitchesSharedState::IsValidCpuCoreEventSelected() const
 {
-	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
-	if (TimingView == nullptr)
+	if (!TimingView)
 	{
 		return false;
 	}
@@ -579,15 +580,15 @@ bool FContextSwitchesSharedState::IsValidCpuCoreEventSelected() const
 	{
 		return TargetTimingEvent->Is<FCpuCoreTimingEvent>();
 	}
-	return TimingView->GetSelectedEvent().IsValid() && TimingView->GetSelectedEvent()->Is<FCpuCoreTimingEvent>();
+	return TimingView->GetSelectedEvent().IsValid() &&
+		TimingView->GetSelectedEvent()->Is<FCpuCoreTimingEvent>();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool FContextSwitchesSharedState::IsValidContextSwitchEventSelected() const
 {
-	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
-	if (TimingView == nullptr)
+	if (!TimingView)
 	{
 		return false;
 	}
@@ -595,16 +596,20 @@ bool FContextSwitchesSharedState::IsValidContextSwitchEventSelected() const
 	{
 		return TargetTimingEvent->Is<FContextSwitchTimingEvent>();
 	}
-	return TimingView->GetSelectedEvent().IsValid() && TimingView->GetSelectedEvent()->Is<FContextSwitchTimingEvent>();
+	return TimingView->GetSelectedEvent().IsValid() &&
+		TimingView->GetSelectedEvent()->Is<FContextSwitchTimingEvent>();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FContextSwitchesSharedState::Command_NavigateToCpuThreadEvent_Execute()
 {
-	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
+	if (!TimingView)
+	{
+		return;
+	}
 
-	if (TimingView && ensure(IsValidCpuCoreEventSelected()))
+	if (ensure(IsValidCpuCoreEventSelected()))
 	{
 		if (!TargetTimingEvent.IsValid())
 		{
@@ -649,9 +654,12 @@ bool FContextSwitchesSharedState::Command_NavigateToCpuThreadEvent_CanExecute() 
 		return false;
 	}
 
-	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
+	if (!TimingView)
+	{
+		return false;
+	}
 
-	if (TimingView && IsValidCpuCoreEventSelected())
+	if (IsValidCpuCoreEventSelected())
 	{
 		if (TargetTimingEvent.IsValid() && TargetTimingEvent->Is<FCpuCoreTimingEvent>())
 		{
@@ -678,9 +686,12 @@ bool FContextSwitchesSharedState::Command_NavigateToCpuThreadEvent_CanExecute() 
 
 void FContextSwitchesSharedState::Command_DockCpuThreadTrackToBottom_Execute()
 {
-	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
+	if (!TimingView)
+	{
+		return;
+	}
 
-	if (TimingView && ensure(IsValidCpuCoreEventSelected()))
+	if (ensure(IsValidCpuCoreEventSelected()))
 	{
 		if (!TargetTimingEvent.IsValid())
 		{
@@ -715,9 +726,12 @@ void FContextSwitchesSharedState::Command_DockCpuThreadTrackToBottom_Execute()
 
 void FContextSwitchesSharedState::Command_NavigateToCpuCoreEvent_Execute()
 {
-	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
+	if (!TimingView)
+	{
+		return;
+	}
 
-	if (TimingView && ensure(IsValidContextSwitchEventSelected()))
+	if (ensure(IsValidContextSwitchEventSelected()))
 	{
 		if (!TargetTimingEvent.IsValid())
 		{
@@ -751,9 +765,12 @@ void FContextSwitchesSharedState::Command_NavigateToCpuCoreEvent_Execute()
 
 void FContextSwitchesSharedState::Command_DockCpuCoreTrackToTop_Execute()
 {
-	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
+	if (!TimingView)
+	{
+		return;
+	}
 
-	if (TimingView && ensure(IsValidContextSwitchEventSelected()))
+	if (ensure(IsValidContextSwitchEventSelected()))
 	{
 		if (!TargetTimingEvent.IsValid())
 		{
@@ -815,12 +832,15 @@ void FContextSwitchesSharedState::GetThreadInfo(uint32 InSystemThreadId, uint32&
 
 TSharedPtr<TimingProfiler::FThreadTimingTrack> FContextSwitchesSharedState::GetThreadTimingTrack(uint32 ThreadId) const
 {
-	TSharedPtr<TimingProfiler::FThreadTimingTrack> FoundTrack;
-	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
-
-	if (TimingView)
+	if (!TimingView)
 	{
-		TimingView->EnumerateAllTracks([&FoundTrack, ThreadId](const TSharedPtr<FBaseTimingTrack>& Track) -> bool
+		return nullptr;
+	}
+
+	TSharedPtr<TimingProfiler::FThreadTimingTrack> FoundTrack;
+	TimingView->EnumerateAllTracks(
+		[&FoundTrack, ThreadId]
+		(const TSharedPtr<FBaseTimingTrack>& Track) -> bool
 		{
 			if (Track->Is<TimingProfiler::FThreadTimingTrack>() &&
 				Track->As<TimingProfiler::FThreadTimingTrack>().GetThreadId() == ThreadId)
@@ -830,8 +850,6 @@ TSharedPtr<TimingProfiler::FThreadTimingTrack> FContextSwitchesSharedState::GetT
 			}
 			return true;
 		});
-	}
-
 	return FoundTrack;
 }
 
@@ -839,12 +857,15 @@ TSharedPtr<TimingProfiler::FThreadTimingTrack> FContextSwitchesSharedState::GetT
 
 TSharedPtr<FCpuCoreTimingTrack> FContextSwitchesSharedState::GetCpuCoreTimingTrack(uint32 CoreNumber) const
 {
-	TSharedPtr<FCpuCoreTimingTrack> FoundTrack;
-	TSharedPtr<TimingProfiler::STimingView> TimingView = GetTimingView();
-
-	if (TimingView)
+	if (!TimingView)
 	{
-		TimingView->EnumerateAllTracks([&FoundTrack, CoreNumber](const TSharedPtr<FBaseTimingTrack>& Track) -> bool
+		return nullptr;
+	}
+
+	TSharedPtr<FCpuCoreTimingTrack> FoundTrack;
+	TimingView->EnumerateAllTracks(
+		[&FoundTrack, CoreNumber]
+		(const TSharedPtr<FBaseTimingTrack>& Track) -> bool
 		{
 			if (Track->Is<FCpuCoreTimingTrack>() &&
 				Track->As<FCpuCoreTimingTrack>().GetCoreNumber() == CoreNumber)
@@ -854,18 +875,7 @@ TSharedPtr<FCpuCoreTimingTrack> FContextSwitchesSharedState::GetCpuCoreTimingTra
 			}
 			return true;
 		});
-	}
-
 	return FoundTrack;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-TSharedPtr<TimingProfiler::STimingView> FContextSwitchesSharedState::GetTimingView()
-{
-	using namespace UE::Insights::TimingProfiler;
-	TSharedPtr<STimingProfilerWindow> Window = FTimingProfilerManager::Get()->GetProfilerWindow();
-	return Window.IsValid() ? Window->GetTimingView() : nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

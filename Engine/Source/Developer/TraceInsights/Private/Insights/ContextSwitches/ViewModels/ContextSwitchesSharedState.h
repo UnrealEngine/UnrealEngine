@@ -128,7 +128,7 @@ class FContextSwitchesSharedState : public Timing::ITimingViewExtender, public T
     };
 	
 public:
-	FContextSwitchesSharedState(TimingProfiler::STimingView* InTimingView);
+	FContextSwitchesSharedState();
 	virtual ~FContextSwitchesSharedState() = default;
 
 	//////////////////////////////////////////////////
@@ -142,8 +142,6 @@ public:
 	virtual void AddQuickFindFilters(TSharedPtr<FFilterConfigurator> FilterConfigurator) override;
 
 	//////////////////////////////////////////////////
-
-	static TSharedPtr<TimingProfiler::STimingView> GetTimingView();
 
 	bool AreContextSwitchesAvailable() const;
 
@@ -187,6 +185,8 @@ public:
 	void GetThreadInfo(uint32 InSystemThreadId, uint32& OutThreadId, const TCHAR*& OutThreadName) const;
 	TSharedPtr<TimingProfiler::FThreadTimingTrack> GetThreadTimingTrack(uint32 ThreadId) const;
 	TSharedPtr<FCpuCoreTimingTrack> GetCpuCoreTimingTrack(uint32 CoreNumber) const;
+
+	TimingProfiler::STimingView* GetTimingView() const { return TimingView; }
 
 private:
 	void AddCpuCoreTracks();
@@ -235,18 +235,21 @@ private:
 	void PopulateCoreEventNameSuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
 
 private:
+	Timing::ITimingViewSession* TimingViewSession = nullptr;
+	TimingProfiler::STimingView* TimingView = nullptr;
+
+	TSharedRef<ITimingViewSettings> TimingViewSettings;
+
 	TMap<uint32, TSharedPtr<FCpuCoreTimingTrack>> CpuCoreTimingTracks;
-	TMap<uint32, TSharedPtr<FContextSwitchesTimingTrack>> ContextSwitchesTimingTracks;
 
-	Timing::ITimingViewSession* TimingViewSession;
+	uint64 CpuCoresSerial = 0;
 
-	uint64 ThreadsSerial;
-	uint64 CpuCoresSerial;
+	bool bSyncWithProviders = true;
 
-	bool bSyncWithProviders;
+	/** True after a sync was made with the analysis completed. The next sync is the last one (see Tick). */
+	bool bSyncedWithAnalysisCompleted = false;
 
 	TSharedPtr<const ITimingEvent> TargetTimingEvent;
-	TSharedRef<ITimingViewSettings> TimingViewSettings;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

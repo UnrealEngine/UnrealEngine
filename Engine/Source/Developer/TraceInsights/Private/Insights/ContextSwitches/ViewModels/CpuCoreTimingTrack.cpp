@@ -242,7 +242,7 @@ void FCpuCoreTimingTrack::BuildFilteredDrawState(ITimingEventsTrackDrawStateBuil
 		}
 	}
 
-	TSharedPtr<TimingProfiler::STimingView> TimingView = SharedState.GetTimingView();
+	TimingProfiler::STimingView* TimingView = SharedState.GetTimingView();
 	if (!TimingView)
 	{
 		return;
@@ -543,33 +543,36 @@ void FCpuCoreTimingTrack::InitTooltip(FTooltipDrawState& InOutTooltip, const ITi
 
 void FCpuCoreTimingTrack::BuildContextMenu(FMenuBuilder& InOutMenuBuilder)
 {
-	if (SharedState.GetTimingView())
+	TimingProfiler::STimingView* TimingView = SharedState.GetTimingView();
+	if (!TimingView)
 	{
-		const TSharedPtr<const ITimingEvent> HoveredEvent = SharedState.GetTimingView()->GetHoveredEvent();
-		if (HoveredEvent.IsValid() &&
-			&HoveredEvent->GetTrack().Get() == this &&
-			HoveredEvent->Is<FCpuCoreTimingEvent>())
+		return;
+	}
+
+	const TSharedPtr<const ITimingEvent> HoveredEvent = TimingView->GetHoveredEvent();
+	if (HoveredEvent.IsValid() &&
+		&HoveredEvent->GetTrack().Get() == this &&
+		HoveredEvent->Is<FCpuCoreTimingEvent>())
+	{
+		const FCpuCoreTimingEvent& CpuCoreEvent = HoveredEvent->As<FCpuCoreTimingEvent>();
+		const uint32 SystemThreadId = CpuCoreEvent.GetSystemThreadId();
+		uint32 ThreadId;
+		const TCHAR* ThreadName;
+		SharedState.GetThreadInfo(SystemThreadId, ThreadId, ThreadName);
+
+		if (ThreadId != ~0)
 		{
-			const FCpuCoreTimingEvent& CpuCoreEvent = HoveredEvent->As<FCpuCoreTimingEvent>();
-			const uint32 SystemThreadId = CpuCoreEvent.GetSystemThreadId();
-			uint32 ThreadId;
-			const TCHAR* ThreadName;
-			SharedState.GetThreadInfo(SystemThreadId, ThreadId, ThreadName);
-
-			if (ThreadId != ~0)
-			{
-				SharedState.SetTargetTimingEvent(HoveredEvent);
-			}
-			else
-			{
-				SharedState.SetTargetTimingEvent(nullptr);
-			}
-
-			InOutMenuBuilder.BeginSection("CpuThread", FText::FromString(ThreadName));
-			InOutMenuBuilder.AddMenuEntry(FContextSwitchesStateCommands::Get().Command_NavigateToCpuThreadEvent);
-			InOutMenuBuilder.AddMenuEntry(FContextSwitchesStateCommands::Get().Command_DockCpuThreadTrackToBottom);
-			InOutMenuBuilder.EndSection();
+			SharedState.SetTargetTimingEvent(HoveredEvent);
 		}
+		else
+		{
+			SharedState.SetTargetTimingEvent(nullptr);
+		}
+
+		InOutMenuBuilder.BeginSection("CpuThread", FText::FromString(ThreadName));
+		InOutMenuBuilder.AddMenuEntry(FContextSwitchesStateCommands::Get().Command_NavigateToCpuThreadEvent);
+		InOutMenuBuilder.AddMenuEntry(FContextSwitchesStateCommands::Get().Command_DockCpuThreadTrackToBottom);
+		InOutMenuBuilder.EndSection();
 	}
 }
 
@@ -577,7 +580,7 @@ void FCpuCoreTimingTrack::BuildContextMenu(FMenuBuilder& InOutMenuBuilder)
 
 bool FCpuCoreTimingTrack::HasCustomFilter() const
 {
-	TSharedPtr<TimingProfiler::STimingView> TimingView = SharedState.GetTimingView();
+	TimingProfiler::STimingView* TimingView = SharedState.GetTimingView();
 	if (!TimingView)
 	{
 		return false;
