@@ -10,11 +10,11 @@
 #pragma once
 
 #include "GenericPlatform/GenericApplication.h"
-#include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "GenericPlatform/GenericWindow.h"
 #include "GenericPlatform/GenericWindowDefinition.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "MainLoop.h"
+#include "MainLoopRenderWindow.inl"
 #include "MainLoopStepIds.h"
 #include "MainLoopWindowSettings.h"
 #include "Misc/App.h"
@@ -29,53 +29,6 @@
 
 namespace UE::MainLoop
 {
-
-// Published by the PlatformApplication step under its id.
-struct FRenderWindow
-{
-	FWindowSettings Settings;
-	TSharedPtr<GenericApplication> Application;
-	TSharedPtr<FGenericWindow> Window;
-	FViewportRHIRef Viewport;
-	FIntPoint ViewportSize = FIntPoint::ZeroValue;
-};
-
-static FRenderWindow& GetRenderWindow(FContext& Context)
-{
-	return *Context.Find<FRenderWindow>(Steps::PlatformApplication);
-}
-
-class FRenderWindowMessageHandler : public FGenericApplicationMessageHandler
-{
-public:
-	explicit FRenderWindowMessageHandler(FContext& InContext)
-		: Context(InContext)
-	{
-	}
-
-	virtual void OnWindowClose(const TSharedRef<FGenericWindow>&) override
-	{
-		Context.RequestExit(TEXT("Window closed"));
-	}
-
-	// The platform drops the system commands that move and size a window otherwise.
-	virtual bool ShouldProcessUserInputMessages(const TSharedPtr<FGenericWindow>&) const override
-	{
-		return true;
-	}
-
-	virtual bool OnSizeChanged(const TSharedRef<FGenericWindow>&, const int32 Width, const int32 Height, bool) override
-	{
-		if (Width > 0 && Height > 0)
-		{
-			GetRenderWindow(Context).Settings.Size = { Width, Height };
-		}
-		return true;
-	}
-
-private:
-	FContext& Context;
-};
 
 // No window and nothing to present with -nullrhi and friends, as in the engine.
 static bool CanRender(const FContext&)
