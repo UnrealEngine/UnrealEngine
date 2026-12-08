@@ -50,6 +50,9 @@ namespace Chaos
 	bool bChaos_Collision_BoxTriMeshRoundedContacts = false;
 	FAutoConsoleVariableRef CVarChaos_Collision_BoxTriMeshRoundedContacts(TEXT("p.Chaos.Collision.BoxTriMeshRoundedContacts"), bChaos_Collision_BoxTriMeshRoundedContacts, TEXT("Box with a collision margin against a triangle mesh, when the pair has a manifold cache and the mesh is not flat along one of its own axes. Candidate triangles are those whose bounds overlap the rounded box's bounds, with no cull-distance thickening. Each gives at most one contact: its closest point to the rounded box, carrying the triangle's face normal, admitted up to the cache's retention threshold and merged into the cache with no pruning across triangles. A flat mesh keeps the existing path and the sharp box. Needs ManifoldCache.ConvexMesh."));
 
+	bool bChaos_Collision_BoxTriMeshRoundedContacts_FullBoxQueryBounds = false;
+	FAutoConsoleVariableRef CVarChaos_Collision_BoxTriMeshRoundedContacts_FullBoxQueryBounds(TEXT("p.Chaos.Collision.BoxTriMeshRoundedContacts.FullBoxQueryBounds"), bChaos_Collision_BoxTriMeshRoundedContacts_FullBoxQueryBounds, TEXT("With BoxTriMeshRoundedContacts, candidate triangles are those whose bounds overlap the bounds of the full box (core plus margin, with sharp corners) in mesh space instead of the rounded box's bounds. The wider query adds triangles near the box's edges and corners; each still gives a contact only when its closest point to the rounded box is within the cache's retention threshold."));
+
 	namespace CVars
 	{
 		extern bool bChaos_Collision_ConvexTriangleSingleContactPoint;
@@ -1072,8 +1075,17 @@ namespace Chaos
 			FRigidTransform3 MeshToBox = MeshToBoxNoScale;
 			MeshToBox.SetScale3D(MeshScale);
 
-			FAABB3 MeshQueryBounds = FAABB3(Box.Min() + FVec3(Margin), Box.Max() - FVec3(Margin)).InverseTransformedAABB(MeshToBox);
-			MeshQueryBounds.ThickenSymmetrically(FVec3(Margin) / MeshScale.GetAbs());
+			FAABB3 MeshQueryBounds;
+			if (bChaos_Collision_BoxTriMeshRoundedContacts_FullBoxQueryBounds)
+			{
+				// Bounds of the full box rotated into mesh space, which are wider than the rounded box's on a rotated box
+				MeshQueryBounds = FAABB3(Box.Min(), Box.Max()).InverseTransformedAABB(MeshToBox);
+			}
+			else
+			{
+				MeshQueryBounds = FAABB3(Box.Min() + FVec3(Margin), Box.Max() - FVec3(Margin)).InverseTransformedAABB(MeshToBox);
+				MeshQueryBounds.ThickenSymmetrically(FVec3(Margin) / MeshScale.GetAbs());
+			}
 
 			// Triangles arrive in box space, with the winding of a mirrored mesh already restored
 			TArray<FContactPoint, TInlineAllocator<32>> Contacts;
