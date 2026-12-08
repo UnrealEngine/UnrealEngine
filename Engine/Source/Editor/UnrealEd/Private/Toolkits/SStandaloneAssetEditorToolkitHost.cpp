@@ -392,7 +392,12 @@ void SStandaloneAssetEditorToolkitHost::ShutdownToolkitHost()
 		HostTab->RequestCloseTab();
 	}
 
-	NotifyEditorClosing();
+	// During engine exit, Slate destroys hosts still open after PreExit has torn down the editor subsystems,
+	// so OnClose() and the widgets it releases can no longer rely on them. Nothing can reopen the editor at that point.
+	if (!IsEngineExitRequested())
+	{
+		NotifyEditorClosing();
+	}
 
 	// Let the toolkit manager know that we're going away now
 	FToolkitManager::Get().OnToolkitHostDestroyed(this);
