@@ -11,6 +11,7 @@
 #include "HDRHelper.h"
 #include "Templates/RefCounting.h"
 #include "RenderResource.h"
+#include "Containers/ArrayView.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "Math/DoubleFloat.h"
 #include "SceneRenderingAllocator.h"
@@ -340,6 +341,17 @@ public:
 	/** Adds a triangle to the batch. Extensive version where all parameters can be passed in. */
 	ENGINE_API void AddTriangleExtensive(int32 V0,int32 V1,int32 V2,FBatchedElementParameters* BatchedElementParameters,const FTexture* Texture,ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo = FDepthFieldGlowInfo());
 
+	/**
+	 * Adds quads that share a texture, blend mode and glow. Fills in the indices. The caller fills in the vertices.
+	 * All the quads go to one mesh element. When they do not fit in it, nothing is added.
+	 *
+	 * @param NumQuads - number of quads, more than zero
+	 * @param NumQuadsToReserve - number of quads to make room for, these included. Ignored when not more than NumQuads.
+	 * @return the NumQuads * 4 vertices to fill in. Quad N has the triangles (4N, 4N + 1, 4N + 3) and (4N, 4N + 3, 4N + 2).
+	 *         Valid until anything else is added to the batch. Empty when the quads do not fit in one mesh element.
+	 */
+	[[nodiscard]] ENGINE_API TArrayView<FSimpleElementVertex> AddQuadsUninitialized(int32 NumQuads, const FTexture* Texture, ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo, int32 NumQuadsToReserve);
+
 	/** Clears any batched elements **/
 	ENGINE_API void Clear();
 
@@ -372,6 +384,12 @@ private:
 	using FBatchedThickLines = UE::BatchedElements::Internal::FBatchedThickLines;
 	using FBatchedSprite = UE::BatchedElements::Internal::FBatchedSprite;
 	using FBatchedMeshElement = UE::BatchedElements::Internal::FBatchedMeshElement;
+
+	/** Finds the mesh element that a triangle with these vertices is added to. Null when a new mesh element is needed. */
+	FBatchedMeshElement* FindMeshElementForTriangle(int32 V0, int32 V1, int32 V2, FBatchedElementParameters* BatchedElementParameters, const FTexture* Texture, ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo);
+
+	/** Adds a mesh element with no indices. */
+	FBatchedMeshElement& AddMeshElement(FBatchedElementParameters* BatchedElementParameters, const FTexture* Texture, ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo, int32 MinVertex, int32 MaxVertex);
 
 	/**
 	 * Draws points

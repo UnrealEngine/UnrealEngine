@@ -279,10 +279,8 @@ void TBatchedElements<AllocatorType>::AddTriangle(int32 V0,int32 V1,int32 V2,FBa
 
 
 template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::AddTriangleExtensive(int32 V0,int32 V1,int32 V2,FBatchedElementParameters* BatchedElementParameters,const FTexture* Texture,ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo)
+FORCEINLINE UE::BatchedElements::Internal::FBatchedMeshElement* TBatchedElements<AllocatorType>::FindMeshElementForTriangle(int32 V0, int32 V1, int32 V2, FBatchedElementParameters* BatchedElementParameters, const FTexture* Texture, ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo)
 {
-	check(Texture);
-
 	// Find an existing mesh element for the given texture and blend mode
 	FBatchedMeshElement* MeshElement = NULL;
 	for(int32 MeshIndex = 0;MeshIndex < MeshElements.Num();MeshIndex++)
@@ -308,6 +306,29 @@ void TBatchedElements<AllocatorType>::AddTriangleExtensive(int32 V0,int32 V1,int
 			}			
 		}
 	}
+	return MeshElement;
+}
+
+template <typename AllocatorType>
+UE::BatchedElements::Internal::FBatchedMeshElement& TBatchedElements<AllocatorType>::AddMeshElement(FBatchedElementParameters* BatchedElementParameters, const FTexture* Texture, ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo, int32 MinVertex, int32 MaxVertex)
+{
+	FBatchedMeshElement& MeshElement = MeshElements.AddDefaulted_GetRef();
+	MeshElement.Texture = Texture;
+	MeshElement.BatchedElementParameters = BatchedElementParameters;
+	MeshElement.BlendMode = BlendMode;
+	MeshElement.GlowInfo = GlowInfo;
+	MeshElement.MaxVertex = MaxVertex;
+	// keep track of the min vertex index used
+	MeshElement.MinVertex = MinVertex;
+	return MeshElement;
+}
+
+template <typename AllocatorType>
+void TBatchedElements<AllocatorType>::AddTriangleExtensive(int32 V0,int32 V1,int32 V2,FBatchedElementParameters* BatchedElementParameters,const FTexture* Texture,ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo)
+{
+	check(Texture);
+
+	FBatchedMeshElement* MeshElement = FindMeshElementForTriangle(V0, V1, V2, BatchedElementParameters, Texture, BlendMode, GlowInfo);
 	if(!MeshElement)
 	{
 		// make sure that vertex indices are close enough to fit within MaxVerticesAllowed
@@ -319,14 +340,7 @@ void TBatchedElements<AllocatorType>::AddTriangleExtensive(int32 V0,int32 V1,int
 		else
 		{
 			// Create a new mesh element for the texture if this is the first triangle encountered using it.
-			MeshElement = &MeshElements.AddDefaulted_GetRef();
-			MeshElement->Texture = Texture;
-			MeshElement->BatchedElementParameters = BatchedElementParameters;
-			MeshElement->BlendMode = BlendMode;
-			MeshElement->GlowInfo = GlowInfo;
-			MeshElement->MaxVertex = V0;
-			// keep track of the min vertex index used
-			MeshElement->MinVertex = FMath::Min(FMath::Min(V0,V1),V2);
+			MeshElement = &AddMeshElement(BatchedElementParameters, Texture, BlendMode, GlowInfo, FMath::Min(FMath::Min(V0,V1),V2), V0);
 		}
 	}
 
@@ -340,6 +354,61 @@ void TBatchedElements<AllocatorType>::AddTriangleExtensive(int32 V0,int32 V1,int
 		// keep track of max vertex used in this mesh batch
 		MeshElement->MaxVertex = FMath::Max(FMath::Max(FMath::Max(V0,(int32)MeshElement->MaxVertex),V1),V2);
 	}
+}
+
+template <typename AllocatorType>
+TArrayView<FSimpleElementVertex> TBatchedElements<AllocatorType>::AddQuadsUninitialized(int32 NumQuads, const FTexture* Texture, ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo, int32 NumQuadsToReserve)
+{
+	check(NumQuads > 0);
+	const int32 BaseVertex = MeshVertices.Num();
+	const int32 NumNewVerts = NumQuads * 4;
+	const int32 NumNewIndices = NumQuads * 6;
+
+	// The mesh element of the first triangle of the first quad. All the quads must fit in it.
+	FBatchedMeshElement* MeshElement = FindMeshElementForTriangle(BaseVertex, BaseVertex + 1, BaseVertex + 3, nullptr, Texture, BlendMode, GlowInfo);
+	if (MeshElement != nullptr)
+	{
+		const int32 Delta = BaseVertex - (int32)MeshElement->MinVertex;
+		if ((MeshElement->Indices.Num() + NumNewIndices) >= MaxMeshIndicesAllowed || (Delta + NumNewVerts) >= MaxMeshVerticesAllowed)
+		{
+			return {};
+		}
+	}
+	else
+	{
+		if (NumNewIndices >= MaxMeshIndicesAllowed || NumNewVerts >= MaxMeshVerticesAllowed)
+		{
+			return {};
+		}
+		MeshElement = &AddMeshElement(nullptr, Texture, BlendMode, GlowInfo, BaseVertex, BaseVertex);
+	}
+
+	if (NumQuadsToReserve > NumQuads)
+	{
+		MeshVertices.Reserve(BaseVertex + NumQuadsToReserve * 4);
+		MeshElement->Indices.Reserve(MeshElement->Indices.Num() + NumQuadsToReserve * 6);
+	}
+
+	MeshVertices.AddUninitialized(NumNewVerts);
+
+	const int32 BaseIndex = MeshElement->Indices.AddUninitialized(NumNewIndices);
+	uint16* Index = MeshElement->Indices.GetData() + BaseIndex;
+	int32 RelativeVertex = BaseVertex - (int32)MeshElement->MinVertex;
+	for (int32 QuadIndex = 0; QuadIndex < NumQuads; ++QuadIndex)
+	{
+		Index[0] = (uint16)(RelativeVertex + 0);
+		Index[1] = (uint16)(RelativeVertex + 1);
+		Index[2] = (uint16)(RelativeVertex + 3);
+		Index[3] = (uint16)(RelativeVertex + 0);
+		Index[4] = (uint16)(RelativeVertex + 3);
+		Index[5] = (uint16)(RelativeVertex + 2);
+		Index += 6;
+		RelativeVertex += 4;
+	}
+
+	// keep track of max vertex used in this mesh batch
+	MeshElement->MaxVertex = FMath::Max<uint32>(MeshElement->MaxVertex, (uint32)(BaseVertex + NumNewVerts - 1));
+	return TArrayView<FSimpleElementVertex>(MeshVertices.GetData() + BaseVertex, NumNewVerts);
 }
 
 /** 
