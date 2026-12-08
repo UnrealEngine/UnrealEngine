@@ -1,0 +1,231 @@
+Subject: Add coverage_records flag to libFuzzer
+
+Before fuzzing, libFuzzer runs every input of its seed corpus to learn what
+each one covers, and keeps those that add coverage. For a slow target with a
+large corpus, that takes most of a session.
+
+Add a -coverage_records flag that names a file of coverage records.
+While the seed corpus loads, an input that has a record takes its features
+and PCs from the record, and every other input runs as usual. In fork mode the
+parent does the same before the merge with which it loads the seed corpus,
+merges only the seeds without a record, and doesn't pass the flag to its
+jobs. A records file that can't be read, or whose features or PCs are out of
+the binary's range, is ignored with a warning.
+---
+ compiler-rt/lib/fuzzer/CMakeLists.txt   |  9 +++++++++
+ compiler-rt/lib/fuzzer/FuzzerDriver.cpp |  2 ++
+ compiler-rt/lib/fuzzer/FuzzerFlags.def  |  6 ++++++
+ compiler-rt/lib/fuzzer/FuzzerFork.cpp   | 13 ++++++++++++-
+ compiler-rt/lib/fuzzer/FuzzerFork.h     | 19 +++++++++++++++++++
+ compiler-rt/lib/fuzzer/FuzzerInternal.h | 13 +++++++++++++
+ compiler-rt/lib/fuzzer/FuzzerLoop.cpp   |  7 ++++++-
+ compiler-rt/lib/fuzzer/FuzzerOptions.h  |  1 +
+ compiler-rt/lib/fuzzer/FuzzerTracePC.h  | 11 +++++++++++
+ 9 files changed, 79 insertions(+), 2 deletions(-)
+
+diff --git a/compiler-rt/lib/fuzzer/CMakeLists.txt b/compiler-rt/lib/fuzzer/CMakeLists.txt
+--- a/compiler-rt/lib/fuzzer/CMakeLists.txt
++++ b/compiler-rt/lib/fuzzer/CMakeLists.txt
+@@ -50,6 +50,15 @@ set(LIBFUZZER_HEADERS
+ 
+ include_directories(../../include)
+ 
++# Loading the seed corpus from coverage records lives out of tree. Its source
++# includes libFuzzer's own headers, so this directory is on the include path.
++if(NOT DEFINED EPIC_CLANG_DIR)
++  message(FATAL_ERROR "The CMake define 'EPIC_CLANG_DIR' was not set!")
++endif()
++list(APPEND LIBFUZZER_SOURCES
++  ${EPIC_CLANG_DIR}/Source/compiler-rt/fuzzer/CoverageRecords.cpp)
++include_directories(${CMAKE_CURRENT_SOURCE_DIR})
++
+ CHECK_CXX_SOURCE_COMPILES("
+   static thread_local int blah;
+   int main() {
+diff --git a/compiler-rt/lib/fuzzer/FuzzerDriver.cpp b/compiler-rt/lib/fuzzer/FuzzerDriver.cpp
+--- a/compiler-rt/lib/fuzzer/FuzzerDriver.cpp
++++ b/compiler-rt/lib/fuzzer/FuzzerDriver.cpp
+@@ -774,6 +774,8 @@ int FuzzerDriver(int *argc, char ***argv, UserCallback Callback) {
+     Options.FeaturesDir = Flags.features_dir;
+     ValidateDirectoryExists(Options.FeaturesDir, Flags.create_missing_dirs);
+   }
++  if (Flags.coverage_records)
++    Options.CoverageRecords = Flags.coverage_records;
+   if (Flags.mutation_graph_file)
+     Options.MutationGraphFile = Flags.mutation_graph_file;
+   if (Flags.collect_data_flow)
+diff --git a/compiler-rt/lib/fuzzer/FuzzerFlags.def b/compiler-rt/lib/fuzzer/FuzzerFlags.def
+--- a/compiler-rt/lib/fuzzer/FuzzerFlags.def
++++ b/compiler-rt/lib/fuzzer/FuzzerFlags.def
+@@ -98,6 +98,12 @@ FUZZER_FLAG_STRING(features_dir, "internal flag. Used to dump feature sets on di
+   "Every time a new input is added to the corpus, a corresponding file in the features_dir"
+   " is created containing the unique features of that input."
+   " Features are stored in binary format.")
++FUZZER_FLAG_STRING(coverage_records, "Experimental. A file of coverage records "
++  "for this binary, keyed by the SHA-1 of an input's content. A seed corpus "
++  "input that has a record takes its coverage from the record instead of "
++  "being run, and every other input runs as usual. In fork mode the parent "
++  "does the same before it merges the seed corpus. A file that can't be used "
++  "is ignored with a warning.")
+ FUZZER_FLAG_STRING(mutation_graph_file, "Saves a graph (in DOT format) to"
+   " mutation_graph_file. The graph contains a vertex for each input that has"
+   " unique coverage; directed edges are provided between parents and children"
+diff --git a/compiler-rt/lib/fuzzer/FuzzerFork.cpp b/compiler-rt/lib/fuzzer/FuzzerFork.cpp
+--- a/compiler-rt/lib/fuzzer/FuzzerFork.cpp
++++ b/compiler-rt/lib/fuzzer/FuzzerFork.cpp
+@@ -122,6 +122,9 @@ struct GlobalEnv {
+     Cmd.removeFlag("fork");
+     Cmd.removeFlag("runs");
+     Cmd.removeFlag("collect_data_flow");
++    // A job's few seeds run, and it writes features_dir, which records can't
++    // serve.
++    Cmd.removeFlag("coverage_records");
+     for (auto &C : CorpusDirs) // Remove all corpora from the args.
+       Cmd.removeArgument(C);
+     Cmd.addFlag("reload", "0");  // working in an isolated dir, no reload.
+@@ -345,9 +348,17 @@ void FuzzWithFork(Random &Rand, const FuzzingOptions &Options,
+   } else {
+     auto CFPath = DirPlusFile(Env.TempDir, "merge.txt");
+     std::set<uint32_t> NewFeatures, NewCov;
+-    CrashResistantMerge(Env.Args, {}, SeedFiles, &Env.Files, Env.Features,
++    // Seeds that have a coverage record are kept or not from their record,
++    // and only the others are merged.
++    std::vector<SizedFile> MergeFiles = SeedFiles;
++    TakeSeedsFromCoverageRecords(Options, &MergeFiles, &Env.Files,
++                                 &Env.Features, &Env.Cov);
++    std::vector<std::string> MergedFiles;
++    CrashResistantMerge(Env.Args, {}, MergeFiles, &MergedFiles, Env.Features,
+                         &NewFeatures, Env.Cov, &NewCov, CFPath,
+                         /*Verbose=*/false, /*IsSetCoverMerge=*/false);
++    Env.Files.insert(Env.Files.end(), MergedFiles.begin(), MergedFiles.end());
++    SortSeedsBySize(SeedFiles, &Env.Files);
+     Env.Features.insert(NewFeatures.begin(), NewFeatures.end());
+     Env.Cov.insert(NewCov.begin(), NewCov.end());
+     RemoveFile(CFPath);
+diff --git a/compiler-rt/lib/fuzzer/FuzzerFork.h b/compiler-rt/lib/fuzzer/FuzzerFork.h
+--- a/compiler-rt/lib/fuzzer/FuzzerFork.h
++++ b/compiler-rt/lib/fuzzer/FuzzerFork.h
+@@ -10,15 +10,34 @@
+ #define LLVM_FUZZER_FORK_H
+ 
+ #include "FuzzerDefs.h"
++#include "FuzzerIO.h"
+ #include "FuzzerOptions.h"
+ #include "FuzzerRandom.h"
+ 
++#include <set>
+ #include <string>
+ 
+ namespace fuzzer {
+ void FuzzWithFork(Random &Rand, const FuzzingOptions &Options,
+                   const std::vector<std::string> &Args,
+                   const std::vector<std::string> &CorpusDirs, int NumJobs);
++
++// For the seed merge of fork mode, and defined in the out-of-tree
++// CoverageRecords.cpp. Takes the seeds whose content has a record in the
++// file that -coverage_records names out of Seeds, which is sorted smallest
++// first, adds their features and PCs to Features and Cov, and appends to
++// Files those that add features, as the merge would. Leaves Seeds alone when
++// there are no records it can use.
++void TakeSeedsFromCoverageRecords(const FuzzingOptions &Options,
++                                  std::vector<SizedFile> *Seeds,
++                                  std::vector<std::string> *Files,
++                                  std::set<uint32_t> *Features,
++                                  std::set<uint32_t> *Cov);
++
++// Sorts Files, which are paths of Seeds, smallest first, as the merge orders
++// the seeds it keeps, keeping the order of seeds of the same size.
++void SortSeedsBySize(const std::vector<SizedFile> &Seeds,
++                     std::vector<std::string> *Files);
+ } // namespace fuzzer
+ 
+ #endif // LLVM_FUZZER_FORK_H
+diff --git a/compiler-rt/lib/fuzzer/FuzzerInternal.h b/compiler-rt/lib/fuzzer/FuzzerInternal.h
+--- a/compiler-rt/lib/fuzzer/FuzzerInternal.h
++++ b/compiler-rt/lib/fuzzer/FuzzerInternal.h
+@@ -29,6 +29,8 @@ namespace fuzzer {
+ 
+ using namespace std::chrono;
+ 
++struct CoverageRecordTable;
++
+ class Fuzzer final {
+ public:
+   Fuzzer(UserCallback CB, InputCorpus &Corpus, MutationDispatcher &MD,
+@@ -147,6 +149,17 @@ private:
+ 
+   std::vector<uint32_t> UniqFeatureSetTmp;
+ 
++  // The seed corpus's coverage records, which -coverage_records names. They
++  // are defined in the out-of-tree CoverageRecords.cpp. Load reads the file
++  // and keeps it only if it can be used. AddFromCoverageRecord adds U to the
++  // corpus from its record as RunOne would after running it, and returns
++  // false when U has no record, which means U must run. Release frees the
++  // records once the seed corpus is loaded.
++  void LoadCoverageRecords();
++  bool AddFromCoverageRecord(const Unit &U);
++  void ReleaseCoverageRecords(size_t NumFiles);
++  CoverageRecordTable *CoverageRecords = nullptr;
++
+   // Need to know our own thread.
+   static thread_local bool IsMyThread;
+ };
+diff --git a/compiler-rt/lib/fuzzer/FuzzerLoop.cpp b/compiler-rt/lib/fuzzer/FuzzerLoop.cpp
+--- a/compiler-rt/lib/fuzzer/FuzzerLoop.cpp
++++ b/compiler-rt/lib/fuzzer/FuzzerLoop.cpp
+@@ -827,10 +827,14 @@ void Fuzzer::ReadAndExecuteSeedCorpora(std::vector<SizedFile> &CorporaFiles) {
+       assert(CorporaFiles.front().Size <= CorporaFiles.back().Size);
+     }
+ 
+-    // Load and execute inputs one by one.
++    // Load and execute inputs one by one. An input whose coverage record was
++    // loaded takes its coverage from the record instead of running.
++    LoadCoverageRecords();
+     for (auto &SF : CorporaFiles) {
+       auto U = FileToVector(SF.File, MaxInputLen, /*ExitOnError=*/false);
+       assert(U.size() <= MaxInputLen);
++      if (AddFromCoverageRecord(U))
++        continue;
+       RunOne(U.data(), U.size(), /*MayDeleteFile*/ false, /*II*/ nullptr,
+              /*ForceAddToCorpus*/ Options.KeepSeed,
+              /*FoundUniqFeatures*/ nullptr);
+@@ -838,6 +842,7 @@ void Fuzzer::ReadAndExecuteSeedCorpora(std::vector<SizedFile> &CorporaFiles) {
+       TryDetectingAMemoryLeak(U.data(), U.size(),
+                               /*DuringInitialCorpusExecution*/ true);
+     }
++    ReleaseCoverageRecords(CorporaFiles.size());
+   }
+ 
+   PrintStats("INITED");
+diff --git a/compiler-rt/lib/fuzzer/FuzzerOptions.h b/compiler-rt/lib/fuzzer/FuzzerOptions.h
+--- a/compiler-rt/lib/fuzzer/FuzzerOptions.h
++++ b/compiler-rt/lib/fuzzer/FuzzerOptions.h
+@@ -60,6 +60,7 @@ struct FuzzingOptions {
+   std::string DataFlowTrace;
+   std::string CollectDataFlow;
+   std::string FeaturesDir;
++  std::string CoverageRecords;
+   std::string MutationGraphFile;
+   std::string StopFile;
+   bool SaveArtifacts = true;
+diff --git a/compiler-rt/lib/fuzzer/FuzzerTracePC.h b/compiler-rt/lib/fuzzer/FuzzerTracePC.h
+--- a/compiler-rt/lib/fuzzer/FuzzerTracePC.h
++++ b/compiler-rt/lib/fuzzer/FuzzerTracePC.h
+@@ -81,6 +81,17 @@ class TracePC {
+   void UpdateObservedPCs();
+   template <class Callback> size_t CollectFeatures(Callback CB) const;
+ 
++  // For loading the seed corpus from coverage records, and defined in the
++  // out-of-tree CoverageRecords.cpp. CollectFeatures numbers the counter
++  // features from 0 and the value profile features after them, and these
++  // give how many of each there are, and how many PCs the PC tables hold.
++  // ObservePCAtIdx marks the PC that PCTableEntryIdx numbers Idx as covered,
++  // as UpdateObservedPCs does.
++  size_t NumCounterFeatures() const;
++  size_t NumValueProfileFeatures() const;
++  size_t NumPCs() const;
++  void ObservePCAtIdx(uintptr_t Idx);
++
+   void ResetMaps() {
+     ValueProfileMap.Reset();
+     ClearExtraCounters();

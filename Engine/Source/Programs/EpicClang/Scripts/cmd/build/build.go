@@ -1966,6 +1966,9 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 		"-GNinja",
 		"-DCMAKE_MAKE_PROGRAM=" + b.tools.ninja,
 		`-DEPIC_CLANG_ARCH=` + target.triple,
+		// The patched libFuzzer CMakeLists.txt compiles its out-of-tree sources
+		// from ${EPIC_CLANG_DIR}/Source.
+		`-DEPIC_CLANG_DIR=${EpicClang}`,
 		`-DCMAKE_BUILD_TYPE:STRING=` + strings.ToUpper(b.cmakeBuildType),
 	}
 	if usesBootstrap {
@@ -2945,6 +2948,10 @@ func (b *Builder) testClang(cfg ClangBuildConfig) error {
 		`--param`, `LIBCXX_X64_DIR=`+b.realInstallDir(cfg.Version, libCxx, tripleLinuxX64),
 		`--param`, `LIBCXX_AARCH64_DIR=`+b.realInstallDir(cfg.Version, libCxx, tripleLinuxArm64),
 		`--param`, `WINDOWS_SYSTEM_INCLUDES=`+strings.Join(b.windowsSystemIncludes(), ";"),
+		// The libFuzzer tests link and run Windows x64 executables, against the
+		// compiler-rt runtimes built here and the CRT and SDK import libraries.
+		`--param`, `COMPILER_RT_WINDOWS_X64_LIB_DIR=`+b.realInstallDir(cfg.Version, compilerRT, tripleWinX64)+`/lib/`+tripleWinX64,
+		`--param`, `WINDOWS_X64_LIB_DIRS=`+strings.Join([]string{b.paths.VSLibX64, b.paths.WindowsKitLibUcrtX64, b.paths.WindowsKitLibUmX64}, ";"),
 	)
 
 	// Whatever is being run, it is run four times. The verifying runs check the

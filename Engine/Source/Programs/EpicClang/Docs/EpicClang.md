@@ -14,13 +14,16 @@ The build supports several LLVM versions, listed in `allLLVMVersions` in
 Versions with `deployToP4` set are deployed to P4. Some versions have a PGO
 profile and some do not.
 
-Three features are hosted here.
+These features are hosted here.
 
 - **AutoRTFM** is the transactional-memory compiler instrumentation. See
   [AutoRTFM.md](AutoRTFM.md).
 - **EpicTSAN** is the lightweight memory-access instrumentation used for race
   detection. See [EpicTSAN.md](EpicTSAN.md).
 - **Unreal Engine convention diagnostics** are the two warning groups below.
+- **libFuzzer coverage records** let a fuzzing session take its seed corpus's
+  coverage from a file rather than by running every input. See
+  [libFuzzer Coverage Records](#libfuzzer-coverage-records).
 
 `-Wunreal-engine-symbol-export` flags declarations that do not follow the
 symbol-export convention for code shared across a DLL or shared-library
@@ -43,6 +46,7 @@ tree are in [StyleGuide.md](StyleGuide.md).
   - [Table of Contents](#table-of-contents)
   - [Overview](#overview)
   - [Out-of-Tree Sources and LLVM Patches](#out-of-tree-sources-and-llvm-patches)
+  - [libFuzzer Coverage Records](#libfuzzer-coverage-records)
   - [Known Mangling and Demangling Bugs](#known-mangling-and-demangling-bugs)
     - [Clang's Itanium Mangler](#clangs-itanium-mangler)
     - [Clang's MSVC Mangler](#clangs-msvc-mangler)
@@ -143,11 +147,11 @@ LLVM/Clang are kept to a minimal set of hooks delivered as patches (see
 ## Out-of-Tree Sources and LLVM Patches
 
 The implementation of every hosted feature lives under
-`Engine/Source/Programs/EpicClang/Source/`, split into `clang/` and `llvm/`
-subtrees with a per-feature subdirectory beneath each (for example
-`Source/clang/AutoRTFM/`, `Source/llvm/AutoRTFM/`, `Source/llvm/EpicTSAN/` and
-`Source/clang/Diagnostics/`). Each feature's own design document lists its
-specific files.
+`Engine/Source/Programs/EpicClang/Source/`, split into `clang/`, `llvm/` and
+`compiler-rt/` subtrees with a per-feature subdirectory beneath each (for example
+`Source/clang/AutoRTFM/`, `Source/llvm/AutoRTFM/`, `Source/llvm/EpicTSAN/`,
+`Source/clang/Diagnostics/` and `Source/compiler-rt/fuzzer/`). Each feature's own
+design document lists its specific files.
 
 The changes to upstream LLVM/Clang are minimal hooks delivered as a series of
 git format-patch files under `Engine/Source/Programs/EpicClang/Patches/LLVM<N>/`.
@@ -171,6 +175,7 @@ The table below shows the LLVM 23 series.
 | `0011-Demangler-fixes.patch` | Lets `llvm-undname` demangle C++20 class-type and other structural non-type template arguments, and `llvm-cxxfilt` demangle generic lambdas in functions that are not inline, constructor and conversion operator templates named by a substitution, and `char8_t`, `char16_t` and `char32_t` literals |
 | `0012-Avoid-lazy-PLT-binding-for-PreserveMost-and-Preserve.patch` | Forces ELF calls to non-DSO-local `PreserveMost`/`PreserveAll` functions through GOT slots instead of lazy PLT stubs on x86-64 and AArch64 |
 | `0013-Add-autortfm_arg_must_be_enabled-parameter-attribute.patch` | Adds `[[clang::autortfm_arg_must_be_enabled]]` parameter attribute and Sema hooks to enforce that callable arguments (function pointers, member function pointers, lambdas) are not AutoRTFM-disabled |
+| `0014-Add-coverage_records-flag-to-libFuzzer.patch` | Adds libFuzzer's `-coverage_records` flag. See [libFuzzer Coverage Records](#libfuzzer-coverage-records) |
 
 The out-of-tree `.cpp` files are compiled into the LLVM/Clang libraries by
 listing them in the patched `CMakeLists.txt` of the library each belongs to
@@ -184,10 +189,95 @@ out-of-tree sources include them with paths like
 `"llvm/<Feature>/<Header>.h"`, with no redirect header or per-feature include
 directory required.
 
+compiler-rt is a separate CMake build, which `build.go` also gives
+`EPIC_CLANG_DIR`. The patched `compiler-rt/lib/fuzzer/CMakeLists.txt` lists the
+libFuzzer sources the same way, and puts its own directory on the include path,
+because those sources include libFuzzer's internal headers by name.
+
 `build.go` bidirectionally syncs between the local LLVM source commits and these
 patch files, so a feature can be developed either by editing the patched source
 tree directly or by editing the patch files (see
 [Working on LLVM Source Changes](#working-on-llvm-source-changes)).
+
+---
+
+## libFuzzer Coverage Records
+
+Before it fuzzes, libFuzzer runs every input of its seed corpus to learn what
+each one covers, and keeps those that add coverage. For a slow target with a
+large corpus, that can take most of a session. The `-coverage_records=<file>`
+flag names a file of coverage records for the binary. While the seed corpus
+loads, an input whose content has a record takes its features and PCs from the
+record instead of running, and every other input runs as usual. The inputs are
+taken in the same order. In fork mode, the parent does the same before the merge
+with which it loads the seed corpus. It keeps a recorded seed that adds
+features, merges only the seeds without a record, and doesn't pass the flag to
+its jobs, which run only a few seeds each. Because the parent takes every
+recorded seed before it merges the others, rather than all of them smallest
+first, a large recorded seed can claim features that a smaller seed without a
+record would have claimed. The parent can then keep more or fewer seeds than a
+merge of every seed would, though they cover the same features.
+
+The file is text. Its first line is
+`libfuzzer-coverage-records 1 value_profile=<0|1>`, where `1` is the format
+version and `value_profile` says whether the records were made with
+`-use_value_profile=1`. Each other line is one record, with the SHA-1 of an
+input's content in hex, its features and its PCs, separated by tabs. Features
+and PCs are decimal numbers separated by spaces, as a merge writes them on its
+control file's `FT` and `COV` lines. Every line, the last included, ends with a
+line feed. A run without value profile drops the value profile features of
+records made with it. libFuzzer numbers the stack depth features, which the
+driver gives Linux targets, after the value profile features and only when value
+profile is on, so a run moves a record's stack depth features to where it
+numbers them.
+
+A record need only hold what its input covers that inputs recorded before it
+don't, as a merge's control file does. That works only when those inputs are in
+the seed corpus too, so records suit a whole corpus rather than a sample of it.
+The corpus then ends up with the coverage it has when every input runs, though
+it can keep different inputs. A seed that takes its coverage from a record also
+skips what only running it does. Leak detection and `-exit_on_*` don't see it,
+entropic scheduling counts only the features its record holds, and it's kept
+even if the target rejects it by returning `-1`, because a merge doesn't check
+that. It doesn't count as a run, so `#N INITED`, `-runs` and the executed units
+statistic leave it out, and its execution time is zero, which
+`-entropic_scale_per_exec_time` favours.
+
+libFuzzer ignores the whole file, with a warning that says why, when it can't be
+read, when a line is malformed, when the last line has no line feed, as in a
+file cut short, when two records have the same key, when a record names a
+feature or a PC outside the binary's range, or when the records were made
+without value profile and the run uses it. It also ignores a file with more than
+10 million records, a record with more than 4 million features and PCs, or more
+than 64 million in all, so that the records stay well below libFuzzer's memory
+limit rather than ending the run as out of memory. Nothing else ties the
+records to a binary, so the caller has to give a binary the records made for it.
+libFuzzer also ignores the flag, with a warning, for a binary without a PC table
+and with `-use_counters=0`, `-focus_function`, `-data_flow_trace`,
+`-features_dir`, `-mutation_graph_file`, `-exit_on_src_pos` and `-exit_on_item`,
+which need every input to run. In fork mode with `-keep_seed`, the parent keeps
+every seed without merging, so it doesn't read the records. The flag does
+nothing in the modes that don't load a seed corpus, such as `-merge`,
+`-minimize_crash`, `-cleanse_crash` and running single inputs, and with
+`-fork_corpus_groups=1` the parent's later merges run the whole corpus again.
+libFuzzer logs how many records it loaded and how many seed inputs took their
+coverage from them.
+
+Because a record holds only what its input added to the inputs recorded before
+it, an input that has since left the corpus can take features with it. A
+feature that only such an input's record held is then missing from the loaded
+corpus, so fuzzing reports it as new when a mutation finds it again.
+
+The hooks live in `0014-Add-coverage_records-flag-to-libFuzzer.patch`,
+which calls into `Source/compiler-rt/fuzzer/CoverageRecords.cpp` from
+`Fuzzer::ReadAndExecuteSeedCorpora` and `FuzzWithFork`. The tests are under
+`Lit/LibFuzzer/`, and build and run a Windows x64 fuzz target. Windows targets
+have no stack depth features, so the tests write them into records by hand,
+which checks that they're kept but not where a run numbers them. UnrealBuildTool
+links a Linux libFuzzer executable built with the AutoRTFM compiler against the
+libFuzzer runtime in `Engine/Binaries/Linux/EpicClang/<version>/lib/<triple>`,
+rather than the one in the Linux toolchain's resource directory, so that it gets
+this flag, and warns when that runtime is missing.
 
 ---
 
@@ -197,7 +287,7 @@ AutoRTFM coverage indexing names each coverage flag by demangling its symbol
 with `llvm-cxxfilt` on ELF and `llvm-undname` on PDB, and a name that the
 demangler cannot decode keeps its mangled form in the coverage index (see
 [Closed-Function Coverage](AutoRTFM.md#closed-function-coverage)).
-`0014-Demangler-fixes.patch` fixes the demangler bugs that were found first.
+`0011-Demangler-fixes.patch` fixes the demangler bugs that were found first.
 The bugs below remain in EpicClang 23.1.5. They were found among the names that
 a Linux `FortniteServerVM` coverage build could not demangle, and each has been
 reproduced with a minimal source file.
@@ -505,11 +595,12 @@ On a Windows x64 machine the build script performs these steps in order.
    (`-autortfm-early-instrumentation`).
 
    The suite covers every hosted feature, with one top-level directory each for
-   AutoRTFM, EpicTSAN, the Unreal Engine diagnostics and CodeView debug
-   information. Tests run only for the native Windows x64 host. The cross-built
-   hosts cannot execute on the build machine, and the macOS host is not tested
-   (see [Building on a Mac](#building-on-a-mac)). Naming tests after the action
-   runs only those, which is how to run a single test while working on it. See
+   AutoRTFM, EpicTSAN, the Unreal Engine diagnostics, libFuzzer and CodeView
+   debug information. Tests run only for the native Windows x64 host. The
+   cross-built hosts cannot execute on the build machine, and the macOS host is
+   not tested (see [Building on a Mac](#building-on-a-mac)). Naming tests after
+   the action runs only those, which is how to run a single test while working
+   on it. See
    [Running Specific Tests](#running-specific-tests).
 
 8. **Deploy** -- For versions with `deployToP4` enabled, copies the built
@@ -644,6 +735,7 @@ Engine/Source/Programs/EpicClang/
     clang/Diagnostics/                # Out-of-tree Clang sources (UE diagnostics)
     llvm/AutoRTFM/                    # Out-of-tree LLVM sources (AutoRTFM)
     llvm/EpicTSAN/                    # Out-of-tree LLVM sources (EpicTSAN)
+    compiler-rt/fuzzer/               # Out-of-tree libFuzzer sources (coverage records)
 
 Engine/Binaries/Win64/EpicClang/<version>/   # Windows deployment
   Build.version                              #   semantic version and build id

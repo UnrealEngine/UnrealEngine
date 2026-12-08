@@ -739,6 +739,75 @@ namespace UnrealBuildTool
 					arguments.Add($"-Wl,-rpath=\"{LinuxInfo.BaseLinuxPath}/lib/clang/{Info.ClangVersion.Major}/lib/{GetCompilerRtLibSubDir(linkEnvironment.Architecture)}\"");
 				}
 			}
+
+			// A libFuzzer target built with the AutoRTFM compiler links the libFuzzer runtime of the deployed EpicClang,
+			// which carries Epic's libFuzzer changes, rather than the one in the toolchain's resource directory. The
+			// other runtimes still come from the resource directory. Like the driver, it links them into executables only.
+			List<FileReference>? epicLibFuzzer = GetEpicLibFuzzerRuntimes(linkEnvironment);
+			if (epicLibFuzzer != null)
+			{
+				// The makefile depends on the runtimes, so that one appearing, disappearing or changing makes UBT work out
+				// these arguments again.
+				lock (_epicLibFuzzerRuntimes)
+				{
+					_epicLibFuzzerRuntimes.UnionWith(epicLibFuzzer);
+				}
+				int fuzzerIndex = arguments.IndexOf("-fsanitize=fuzzer");
+				if (fuzzerIndex >= 0 && !epicLibFuzzer.All(FileReference.Exists))
+				{
+					Logger.LogWarning("libFuzzer runtime not found in {Dir}, so the toolchain's libFuzzer is linked instead", epicLibFuzzer[0].Directory);
+				}
+				else if (fuzzerIndex >= 0)
+				{
+					// This links the runtimes as the driver does for -fsanitize=fuzzer.
+					arguments[fuzzerIndex] = "-fsanitize=fuzzer-no-link";
+					foreach (FileReference library in epicLibFuzzer)
+					{
+						arguments.Add($"-Wl,--whole-archive \"{NormalizeCommandLinePath(library, linkEnvironment.RootPaths)}\" -Wl,--no-whole-archive");
+					}
+				}
+			}
+		}
+
+		/// <summary>
+		/// The deployed EpicClang libFuzzer runtimes that any link has looked for, which the makefile depends on.
+		/// </summary>
+		private readonly HashSet<FileReference> _epicLibFuzzerRuntimes = [];
+
+		/// <summary>
+		/// Returns the deployed EpicClang libFuzzer runtimes that a link links in place of the toolchain's, whether or not
+		/// they exist, or null when the link doesn't use them.
+		/// </summary>
+		/// <param name="linkEnvironment">The link environment</param>
+		/// <returns>The runtimes, or null</returns>
+		private List<FileReference>? GetEpicLibFuzzerRuntimes(LinkEnvironment linkEnvironment)
+		{
+			if (!Options.HasFlag(ClangToolChainOptions.EnableLibFuzzer) || !Options.HasFlag(ClangToolChainOptions.UseAutoRTFMCompiler) ||
+				linkEnvironment.IsBuildingDLL)
+			{
+				return null;
+			}
+			DirectoryReference epicRuntimeDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Linux", "EpicClang",
+				Info.ClangVersion.Major.ToString(), "lib", linkEnvironment.Architecture.LinuxName);
+			List<FileReference> runtimes = [FileReference.Combine(epicRuntimeDir, "libclang_rt.fuzzer.a")];
+			// The driver adds the interceptors when no other sanitizer runtime provides them.
+			if (!Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) &&
+				!Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer) &&
+				!Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer))
+			{
+				runtimes.Add(FileReference.Combine(epicRuntimeDir, "libclang_rt.fuzzer_interceptors.a"));
+			}
+			return runtimes;
+		}
+
+		/// <inheritdoc/>
+		public override void GetExternalDependencies(HashSet<FileItem> externalDependencies)
+		{
+			base.GetExternalDependencies(externalDependencies);
+			lock (_epicLibFuzzerRuntimes)
+			{
+				externalDependencies.UnionWith(_epicLibFuzzerRuntimes.Select(FileItem.GetItemByFileReference));
+			}
 		}
 
 		/// <summary>
@@ -1079,6 +1148,13 @@ namespace UnrealBuildTool
 
 			// Get link arguments.
 			GetLinkArguments_Global(linkEnvironment, linkArguments);
+
+			// Relink when a deployed EpicClang libFuzzer runtime that the link uses changes.
+			List<FileReference>? epicLibFuzzer = GetEpicLibFuzzerRuntimes(linkEnvironment);
+			if (epicLibFuzzer != null && epicLibFuzzer.All(FileReference.Exists))
+			{
+				linkAction.PrerequisiteItems.UnionWith(epicLibFuzzer.Select(FileItem.GetItemByFileReference));
+			}
 
 			// Mark DLL links so a dependent whose only dependency here is the import library can conditionally ignore
 			// this action being out of date (see IsImportLibraryDependency).
