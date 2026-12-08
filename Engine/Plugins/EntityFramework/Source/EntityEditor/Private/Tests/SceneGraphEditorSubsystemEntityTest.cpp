@@ -39,6 +39,7 @@
 #include "SphereLightEntityComponent.h"
 #include "SpotLightEntityComponent.h"
 #include "TagComponent.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
@@ -207,6 +208,7 @@ BEGIN_DEFINE_SPEC(
 
 private:
 	TUniquePtr<UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors> RaisedErrors;
+	TUniquePtr<UE::SceneGraphEditorSubsystem::Tests::FScopedLevelDirtyFlag> LevelDirtyFlag;
 	USceneGraphEditorSubsystem* Subsystem = nullptr;
 
 END_DEFINE_SPEC(FSceneGraphEditorSubsystemEntitySpec)
@@ -218,10 +220,12 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 		Subsystem = UE::SceneGraphEditorSubsystem::Tests::GetSubsystem();
 		check(Subsystem);
 		RaisedErrors = MakeUnique<UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors>();
+		LevelDirtyFlag = MakeUnique<UE::SceneGraphEditorSubsystem::Tests::FScopedLevelDirtyFlag>();
 	});
 
 	AfterEach([this]()
 	{
+		LevelDirtyFlag.Reset();
 		if (RaisedErrors.IsValid())
 		{
 			ExpectNoException();
@@ -2093,6 +2097,66 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 
 			SelectAndRead({});
 			TestTrue(TEXT("No objects clears the selection"), Selected.IsEmpty());
+		});
+
+		It(TEXT("SelectEntities and GetSelectedEntities reach the editor a prefab is open in, and each editor refuses the other's entities"), [this]()
+		{
+			if (UE::SceneGraphScripting::FindEditorWorld() == nullptr)
+			{
+				AddInfo(TEXT("Skipping: no level editor is open."));
+				return;
+			}
+
+			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			UEntityPrefab* Prefab = nullptr;
+			UBaseEntity* Root = CreateScratchPrefab(Prefab);
+			UBaseEntity* LevelEntity = CreateScratchEntity();
+			ON_SCOPE_EXIT
+			{
+				if (AssetEditorSubsystem != nullptr && Prefab != nullptr)
+				{
+					AssetEditorSubsystem->CloseAllEditorsForAsset(Prefab);
+				}
+				DeleteScratchEntity(LevelEntity);
+				DeleteScratchPrefab(Prefab);
+			};
+			FSceneGraphEntityInfo Child;
+			if (Root != nullptr)
+			{
+				RaisedErrors->CaptureErrorsIn([this, &Child, Root]() { Child = Subsystem->CreateEntity(verse::entity::StaticClass(), FTransform::Identity, TEXT("PrefabChild"), Root); });
+			}
+			ExpectNoException();
+			UBaseEntity* ChildEntity = Child.Entity;
+			if (AssetEditorSubsystem == nullptr || Prefab == nullptr || ChildEntity == nullptr || LevelEntity == nullptr)
+			{
+				AddError(TEXT("The scratch prefab, its child entity or the level entity was not created"));
+				return;
+			}
+
+			ExpectRaise(FString::Printf(TEXT("'%s' is not open in an asset editor"), *Prefab->GetPathName()), [this, Prefab]() { Subsystem->GetSelectedEntities(Prefab); });
+
+			AssetEditorSubsystem->OpenEditorForAsset(Prefab);
+			TArray<UObject*> Selected;
+			RaisedErrors->CaptureErrorsIn([this, &Selected, ChildEntity, Prefab]()
+			{
+				Subsystem->SelectEntities({ ChildEntity }, Prefab);
+				Selected = Subsystem->GetSelectedEntities(Prefab);
+			});
+			ExpectNoException();
+			TestTrue(TEXT("The prefab's entity is selected in the prefab editor"), Selected.Num() == 1 && Selected[0] == ChildEntity);
+
+			ExpectRaise(FString::Printf(TEXT("'%s' is not an entity or an entity component shown in the editor of"), *LevelEntity->GetPathName()), [this, ChildEntity, LevelEntity, Prefab]() { Subsystem->SelectEntities({ ChildEntity, LevelEntity }, Prefab); });
+			ExpectRaise(FString::Printf(TEXT("'%s' is not an entity or an entity component placed in a level"), *ChildEntity->GetPathName()), [this, ChildEntity]() { Subsystem->SelectEntities({ ChildEntity }); });
+			RaisedErrors->CaptureErrorsIn([this, &Selected, Prefab]() { Selected = Subsystem->GetSelectedEntities(Prefab); });
+			TestTrue(TEXT("Refused calls keep the prefab editor's selection"), Selected.Num() == 1 && Selected[0] == ChildEntity);
+
+			RaisedErrors->CaptureErrorsIn([this, &Selected, Prefab]()
+			{
+				Subsystem->SelectEntities({}, Prefab);
+				Selected = Subsystem->GetSelectedEntities(Prefab);
+			});
+			ExpectNoException();
+			TestTrue(TEXT("No objects clears the prefab editor's selection"), Selected.IsEmpty());
 		});
 	});
 

@@ -6,13 +6,27 @@
 
 class UObject;
 class UTypedElementSelectionSet;
+class UWorld;
 
-/** The level editor's selection. */
+/** The selection of the level editor and of an open asset editor. */
 namespace UE::SceneGraphScripting
 {
-	/** The level editor's selection set. Raises and returns null when no level editor is open. */
-	UTypedElementSelectionSet* GetLevelEditorSelectionSet();
+	/** An editor's selection set and the world that editor shows. */
+	struct FEditorSelection
+	{
+		UTypedElementSelectionSet* SelectionSet = nullptr;
+		const UWorld* World = nullptr;
+	};
 
-	/** The element the level editor selects for an entity or an entity component of the level editor's world. Unset for anything else. */
-	FTypedElementHandle AcquireSelectionElement(const UObject* Object);
+	/** The level editor's selection. Raises and returns a null selection set when no level editor is open. */
+	FEditorSelection FindLevelEditorSelection();
+
+	/**
+	 * The selection of the editor Asset is open in.
+	 * Raises and returns a null selection set when that editor is not open or does not show entities.
+	 */
+	FEditorSelection FindAssetEditorSelection(const UObject& Asset);
+
+	/** The element an editor showing World selects for an entity or an entity component of that world. Unset for anything else. */
+	FTypedElementHandle AcquireSelectionElement(const UObject* Object, const UWorld* World);
 }

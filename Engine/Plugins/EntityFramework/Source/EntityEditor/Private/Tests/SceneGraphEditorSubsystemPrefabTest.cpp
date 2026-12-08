@@ -166,6 +166,7 @@ BEGIN_DEFINE_SPEC(
 
 private:
 	TUniquePtr<UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors> RaisedErrors;
+	TUniquePtr<UE::SceneGraphEditorSubsystem::Tests::FScopedLevelDirtyFlag> LevelDirtyFlag;
 	USceneGraphEditorSubsystem* Subsystem = nullptr;
 
 END_DEFINE_SPEC(FSceneGraphEditorSubsystemPrefabSpec)
@@ -179,11 +180,13 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 		Subsystem = UE::SceneGraphEditorSubsystem::Tests::GetSubsystem();
 		check(Subsystem);
 		RaisedErrors = MakeUnique<UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors>();
+		LevelDirtyFlag = MakeUnique<UE::SceneGraphEditorSubsystem::Tests::FScopedLevelDirtyFlag>();
 	});
 
 	AfterEach([this]()
 	{
 		DeleteScratchPrefabs();
+		LevelDirtyFlag.Reset();
 		if (RaisedErrors.IsValid())
 		{
 			ExpectNoException();

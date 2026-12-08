@@ -15,7 +15,10 @@
 
 class UEntityPrefab;
 
-/** Editor subsystem that inspects and edits the Verse Scene Graph, both placed in the editor world and inside prefab assets. */
+/**
+ * Editor subsystem for most work on Verse Scene Graph entities, placed in the editor world or inside prefab assets:
+ * inspecting, editing and selecting them.
+ */
 UCLASS(MinimalAPI)
 class USceneGraphEditorSubsystem : public UEditorSubsystem, public IToolsetProvider
 {
@@ -289,21 +292,26 @@ public:
 	void SaveEntities(const TArray<UBaseEntity*>& Entities);
 
 	/**
-	 * Get the entities and entity components selected in the level editor.
+	 * Get the entities and entity components selected in the level editor, or in the asset editor an asset is open in.
 	 *
+	 * @param Asset An asset open in an editor that shows entities, such as a prefab, to read that editor's selection.
+	 *        Null reads the level editor's.
 	 * @return The selected entities and entity components. Empty when none is selected.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	TArray<UObject*> GetSelectedEntities() const;
+	TArray<UObject*> GetSelectedEntities(UObject* Asset = nullptr) const;
 
 	/**
-	 * Select entities and entity components in the level editor, replacing the current selection.
-	 * When one of the objects cannot be selected, the call raises and the selection stays as it was.
+	 * Select entities and entity components in the level editor, or in the asset editor an asset is open in,
+	 *  the current selection. When one of the objects cannot be selected, the call raises and the selection stays as it was.
 	 *
-	 * @param Entities Entities or entity components placed in the level open in the editor. An empty array clears the selection.
+	 * @param Entities Entities or entity components placed in the level open in the editor, or shown in Asset's editor
+	 *        when Asset is given. An empty array clears the selection.
+	 * @param Asset An asset open in an editor that shows entities, such as a prefab, to select in that editor.
+	 *        Null selects in the level editor.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
-	void SelectEntities(const TArray<UObject*>& Entities);
+	void SelectEntities(const TArray<UObject*>& Entities, UObject* Asset = nullptr);
 
 	/**
 	 * Create an empty Verse prefab asset.

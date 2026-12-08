@@ -6,13 +6,17 @@
 #include "Containers/UnrealString.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Editor.h"
+#include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "SceneGraph/SceneGraphEditorSubsystem.h"
+#include "SceneGraph/Scripting/SceneGraphScripting.h"
 #include "Templates/Function.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/Package.h"
 #include "UObject/Script.h"
 #include "UObject/Stack.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 #include "VerseVM/VVMVerseSubobjectBase.h"
 
@@ -97,6 +101,33 @@ namespace UE::SceneGraphEditorSubsystem::Tests
 
 		// Other listeners, such as the Python plugin, defer to a claimed exception instead of reacting to it.
 		FScopedClaimScriptException ScriptExceptionClaim;
+	};
+
+	/** Puts the dirty flag of the editor level's package back, when it ends, to what it was when it started. */
+	class FScopedLevelDirtyFlag
+	{
+	public:
+		FScopedLevelDirtyFlag()
+		{
+			const UWorld* World = UE::SceneGraphScripting::FindEditorWorld();
+			LevelPackage = World ? World->GetOutermost() : nullptr;
+			bWasDirty = LevelPackage.IsValid() && LevelPackage->IsDirty();
+		}
+
+		~FScopedLevelDirtyFlag()
+		{
+			if (UPackage* Package = LevelPackage.Get())
+			{
+				Package->SetDirtyFlag(bWasDirty);
+			}
+		}
+
+		FScopedLevelDirtyFlag(const FScopedLevelDirtyFlag&) = delete;
+		FScopedLevelDirtyFlag& operator=(const FScopedLevelDirtyFlag&) = delete;
+
+	private:
+		TWeakObjectPtr<UPackage> LevelPackage;
+		bool bWasDirty = false;
 	};
 }
 

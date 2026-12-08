@@ -91,6 +91,7 @@ BEGIN_DEFINE_SPEC(
 
 private:
 	TUniquePtr<UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors> RaisedErrors;
+	TUniquePtr<UE::SceneGraphEditorSubsystem::Tests::FScopedLevelDirtyFlag> LevelDirtyFlag;
 	USceneGraphEditorSubsystem* Subsystem = nullptr;
 	FSceneGraphPrefabInfo ScratchPrefab;
 	verse::entity* PrefabChild = nullptr;
@@ -107,6 +108,7 @@ void FSceneGraphDuplicateEntitySpec::Define()
 		Subsystem = UE::SceneGraphEditorSubsystem::Tests::GetSubsystem();
 		check(Subsystem);
 		RaisedErrors = MakeUnique<UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors>();
+		LevelDirtyFlag = MakeUnique<UE::SceneGraphEditorSubsystem::Tests::FScopedLevelDirtyFlag>();
 		RunId = FGuid::NewGuid().ToString(EGuidFormats::Digits);
 	});
 
@@ -120,6 +122,7 @@ void FSceneGraphDuplicateEntitySpec::Define()
 			}
 		});
 		LevelRoots.Reset();
+		LevelDirtyFlag.Reset();
 		if (ScratchPrefab.Prefab)
 		{
 			// The asset was never saved: let it be collected without prompting a save.

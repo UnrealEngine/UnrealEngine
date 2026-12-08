@@ -220,7 +220,7 @@ struct FSceneGraphOverrideEntry
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FString PropertyPath;
 
-	/** TopLevelProperty as the details panel labels it. Empty when the property does not resolve. */
+	/** TopLevelProperty by its authored name, the one GetProperties and SetProperties accept. Empty when it does not resolve. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FString DisplayName;
 

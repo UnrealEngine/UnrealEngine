@@ -61,6 +61,7 @@ BEGIN_DEFINE_SPEC(
 	UE::SceneGraphEditorSubsystem::Tests::TestFlags)
 
 	TUniquePtr<UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors> RaisedErrors;
+	TUniquePtr<UE::SceneGraphEditorSubsystem::Tests::FScopedLevelDirtyFlag> LevelDirtyFlag;
 	USceneGraphEditorSubsystem* Subsystem = nullptr;
 	TArray<TWeakObjectPtr<UBaseEntity>> ScratchEntities;
 	TOptional<bool> PreviousShowEpicInternalTags;
@@ -186,6 +187,7 @@ void FSceneGraphEditorSubsystemTagSpec::Define()
 		Subsystem = UE::SceneGraphEditorSubsystem::Tests::GetSubsystem();
 		check(Subsystem);
 		RaisedErrors = MakeUnique<UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors>();
+		LevelDirtyFlag = MakeUnique<UE::SceneGraphEditorSubsystem::Tests::FScopedLevelDirtyFlag>();
 	});
 
 	AfterEach([this]()
@@ -198,6 +200,7 @@ void FSceneGraphEditorSubsystemTagSpec::Define()
 			}
 		}
 		ScratchEntities.Reset();
+		LevelDirtyFlag.Reset();
 		ExpectNoException();
 	});
 

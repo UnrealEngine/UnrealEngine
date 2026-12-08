@@ -1037,9 +1037,11 @@ void USceneGraphEditorSubsystem::SaveEntities(const TArray<UBaseEntity*>& Entiti
 	}
 }
 
-TArray<UObject*> USceneGraphEditorSubsystem::GetSelectedEntities() const
+TArray<UObject*> USceneGraphEditorSubsystem::GetSelectedEntities(UObject* Asset) const
 {
-	const UTypedElementSelectionSet* SelectionSet = UE::SceneGraphScripting::GetLevelEditorSelectionSet();
+	using namespace UE::SceneGraphScripting;
+
+	const UTypedElementSelectionSet* SelectionSet = (Asset ? FindAssetEditorSelection(*Asset) : FindLevelEditorSelection()).SelectionSet;
 	if (!SelectionSet)
 	{
 		return {}; // Already raised an error.
@@ -1049,12 +1051,12 @@ TArray<UObject*> USceneGraphEditorSubsystem::GetSelectedEntities() const
 	return SelectedObjects;
 }
 
-void USceneGraphEditorSubsystem::SelectEntities(const TArray<UObject*>& Entities)
+void USceneGraphEditorSubsystem::SelectEntities(const TArray<UObject*>& Entities, UObject* Asset)
 {
 	using namespace UE::SceneGraphScripting;
 
-	UTypedElementSelectionSet* SelectionSet = GetLevelEditorSelectionSet();
-	if (!SelectionSet)
+	const FEditorSelection EditorSelection = Asset ? FindAssetEditorSelection(*Asset) : FindLevelEditorSelection();
+	if (!EditorSelection.SelectionSet)
 	{
 		return; // Already raised an error.
 	}
@@ -1064,17 +1066,18 @@ void USceneGraphEditorSubsystem::SelectEntities(const TArray<UObject*>& Entities
 	ElementHandles.Reserve(Entities.Num());
 	for (const UObject* Object : Entities)
 	{
-		FTypedElementHandle ElementHandle = AcquireSelectionElement(Object);
+		FTypedElementHandle ElementHandle = AcquireSelectionElement(Object, EditorSelection.World);
 		if (!ElementHandle)
 		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not an entity or an entity component placed in a level."), *GetPathNameSafe(Object)));
+			const FString Place = Asset ? FString::Printf(TEXT("shown in the editor of '%s'"), *Asset->GetPathName()) : FString(TEXT("placed in a level"));
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not an entity or an entity component %s."), *GetPathNameSafe(Object), *Place));
 			return;
 		}
 		ElementHandles.Add(MoveTemp(ElementHandle));
 	}
 
-	SelectionSet->SetSelection(ElementHandles, FTypedElementSelectionOptions());
-	SelectionSet->NotifyPendingChanges();
+	EditorSelection.SelectionSet->SetSelection(ElementHandles, FTypedElementSelectionOptions());
+	EditorSelection.SelectionSet->NotifyPendingChanges();
 }
 
 FSceneGraphPrefabInfo USceneGraphEditorSubsystem::CreatePrefab(
