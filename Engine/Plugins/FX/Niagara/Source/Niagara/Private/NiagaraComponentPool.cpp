@@ -448,7 +448,11 @@ UNiagaraComponent* UNiagaraComponentPool::CreateWorldParticleSystem(UNiagaraSyst
 	if(Component == nullptr)
 	{
 		// Create a new component as a fallback if we're not pooling
-		Component = NewObject<UNiagaraComponent>(World);
+		// Owned by the world settings like a pooled component, so world cleanup unregisters and destroys it.
+		AActor* OuterActor = World->GetWorldSettings();
+		UObject* OuterObject = OuterActor ? static_cast<UObject*>(OuterActor) : static_cast<UObject*>(World);
+
+		Component = NewObject<UNiagaraComponent>(OuterObject);
 		Component->SetAutoDestroy(true);
 		Component->bAutoActivate = false;
 		Component->SetAsset(Template);
@@ -505,7 +509,8 @@ void UNiagaraComponentPool::ReclaimWorldParticleSystem(UNiagaraComponent* Compon
 			bWasInList = InUseComponents_Manual.RemoveSingleSwap(Component) > 0;
 		}
 
-		if (!bWasInList)
+		// A system with MaxPoolSize 0 is never acquired from a pool, so it is never in an InUse list.
+		if (!bWasInList && Asset->MaxPoolSize > 0)
 		{
 			UE_LOGF(LogNiagara, Error, "World Niagara System Pool is reclaiming a component that is not in it's InUse list!");
 		}
@@ -514,6 +519,13 @@ void UNiagaraComponentPool::ReclaimWorldParticleSystem(UNiagaraComponent* Compon
 #endif
 
 		FNCPool* NCPool = WorldParticleSystemPools.Find(Asset);
+		if (!NCPool && Asset->MaxPoolSize == 0)
+		{
+			Component->PoolingMethod = ENCPoolMethod::None;
+			Component->DestroyComponent();
+			return;
+		}
+
 		if (!NCPool)
 		{
 			// We only need to warn if it was in the in use list

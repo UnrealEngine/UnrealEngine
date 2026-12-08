@@ -169,7 +169,6 @@ void FNiagaraComponentPoolSpec::Define()
 			UNiagaraComponent* Second = Create(SystemA.Get());
 			TestTrue(TEXT("The next caller gets a fresh component"), Second != nullptr && Second != First);
 
-			// An unpooled component is outered to the world, not the world settings, so pool cleanup cannot see it.
 			if (Second)
 			{
 				Second->ReleaseToPool();
@@ -320,6 +319,42 @@ void FNiagaraComponentPoolSpec::Define()
 			TestTrue(TEXT("World cleanup takes free components out of the pool"), Free->PoolingMethod == ENCPoolMethod::None);
 			TestTrue(TEXT("World cleanup destroys in-use pooled components"), WasDestroyed(InUse));
 			TestTrue(TEXT("World cleanup takes in-use components out of pooling"), InUse->PoolingMethod == ENCPoolMethod::None);
+		});
+
+		// Cooked builds treat a component that is still registered after world cleanup as fatal.
+		It("leaves no registered component of a template with MaxPoolSize 0 after world cleanup", [this]()
+		{
+			TStrongObjectPtr<UNiagaraSystem> UnpooledSystem(CreateTransientEmptySystem(0));
+			UNiagaraComponent* Component = TestWorld->GetComponentPool()->CreateWorldParticleSystem(UnpooledSystem.Get(), TestWorld->GetWorld(), ENCPoolMethod::AutoRelease);
+			if (!TestNotNull(TEXT("A component is created for a template with MaxPoolSize 0"), Component))
+			{
+				return;
+			}
+			Component->RegisterComponentWithWorld(TestWorld->GetWorld());
+			TestTrue(TEXT("Fixture: the component is registered with the world"), Component->IsRegistered());
+
+			TestWorld->Destroy(false);
+
+			TestFalse(TEXT("World cleanup unregisters the component"), Component->IsRegistered());
+			TestTrue(TEXT("World cleanup destroys the component"), WasDestroyed(Component));
+			UnpooledSystem->MarkAsGarbage();
+		});
+
+		It("leaves no registered component created while pooling is disabled after world cleanup", [this]()
+		{
+			PoolEnableCVar->Set(TEXT("0"));
+			UNiagaraComponent* Component = TestWorld->GetComponentPool()->CreateWorldParticleSystem(SystemA.Get(), TestWorld->GetWorld(), ENCPoolMethod::AutoRelease);
+			if (!TestNotNull(TEXT("A component is created with pooling disabled"), Component))
+			{
+				return;
+			}
+			Component->RegisterComponentWithWorld(TestWorld->GetWorld());
+			TestTrue(TEXT("Fixture: the component is registered with the world"), Component->IsRegistered());
+
+			TestWorld->Destroy(false);
+
+			TestFalse(TEXT("World cleanup unregisters the component"), Component->IsRegistered());
+			TestTrue(TEXT("World cleanup destroys the component"), WasDestroyed(Component));
 		});
 	});
 }
