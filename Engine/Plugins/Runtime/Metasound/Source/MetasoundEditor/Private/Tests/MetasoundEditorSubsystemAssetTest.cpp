@@ -34,6 +34,7 @@
 #include "MetasoundEditorSubsystem.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendDocumentModifyDelegates.h"
 #include "MetasoundFrontendLiteral.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendSearchEngine.h"
@@ -609,6 +610,21 @@ BEGIN_DEFINE_SPEC(
 		{
 			GEditor->UndoTransaction();
 		}
+	}
+
+	static FString JoinAccessFlags(TConstArrayView<EMetasoundFrontendClassAccessFlags> AccessFlags)
+	{
+		return FString::JoinBy(AccessFlags, TEXT(", "), [](EMetasoundFrontendClassAccessFlags Flag) { return LexToString(Flag); });
+	}
+
+	void TestAccessFlags(const TCHAR* What, UObject* Asset, TConstArrayView<EMetasoundFrontendClassAccessFlags> Expected)
+	{
+		TestEqual(What, JoinAccessFlags(UMetaSoundEditorSubsystem::GetMetaSoundMetadata(Asset).AccessFlags), JoinAccessFlags(Expected));
+	}
+
+	void TestStoredAccessFlags(const TCHAR* What, EMetasoundFrontendClassAccessFlags Expected)
+	{
+		TestEqual(What, static_cast<uint32>(AssetBuilder().GetConstBuilder().GetAccessFlags()), static_cast<uint32>(Expected));
 	}
 
 	int32 GetUndoQueueLength()
@@ -1348,7 +1364,7 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 				First = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), MetaSound.Get()));
 				if (First)
 				{
-					Metasound::Engine::FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(*First).GetBuilder().AddAccessFlags(EMetasoundFrontendClassAccessFlags::Referenceable);
+					UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(First, { EMetasoundFrontendClassAccessFlags::Referenceable });
 				}
 				Second = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), First));
 			});
@@ -1365,6 +1381,29 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			ExpectRaise(TEXT("not a MetaSound Source or Patch"), [this]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), Package.Get())); });
 			UMetaSoundPatch* Transient = NewObject<UMetaSoundPatch>(GetTransientPackage());
 			ExpectRaise(TEXT("is not an asset"), [this, Transient]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), Transient)); });
+		});
+
+		It(TEXT("SetMetaSoundAccessFlags makes a new Source a preset parent"), [this]()
+		{
+			UMetaSoundSource* Parent = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundSource(CreateFolder, MakeCreateAssetName()));
+			if (!TestNotNull(TEXT("Created Source"), Parent))
+			{
+				return;
+			}
+			TestAccessFlags(TEXT("New Source has no access flags"), Parent, {});
+			ExpectRaise(TEXT("doesn't have the Referenceable access flag"), [this, Parent]() { TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), Parent)); });
+			UObject* NewPreset = nullptr;
+			ExpectNoRaise([this, Parent, &NewPreset]()
+			{
+				UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(Parent, { EMetasoundFrontendClassAccessFlags::Referenceable });
+				NewPreset = TrackCreated(UMetaSoundEditorSubsystem::CreateMetaSoundPreset(CreateFolder, MakeCreateAssetName(), Parent));
+			});
+			if (TestNotNull(TEXT("Created preset"), NewPreset))
+			{
+				TestTrue(TEXT("Preset is a Source"), NewPreset->IsA<UMetaSoundSource>());
+				TestTrue(TEXT("Preset is a preset"), IsPreset(*NewPreset));
+				TestTrue(TEXT("Preset's parent"), UMetaSoundEditorSubsystem::GetMetaSoundPresetParent(NewPreset) == Parent);
+			}
 		});
 
 		It(TEXT("CreateMetaSoundPreset raises on a parent without the Referenceable access flag"), [this]()
@@ -3405,10 +3444,64 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			TestEqual(TEXT("Version minor"), Metadata.Version.Minor, StoredVersion.Minor);
 		});
 
+		It(TEXT("SetMetaSoundAccessFlags replaces the flags and reads back in enum order"), [this]()
+		{
+			using EFlags = EMetasoundFrontendClassAccessFlags;
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(MetaSound.Get(), { EFlags::Referenceable }); });
+			TestAccessFlags(TEXT("Referenceable"), MetaSound.Get(), { EFlags::Referenceable });
+			TestStoredAccessFlags(TEXT("Stored Referenceable"), EFlags::Referenceable);
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(MetaSound.Get(), { EFlags::Referenceable, EFlags::Deprecated, EFlags::Referenceable }); });
+			TestAccessFlags(TEXT("Both, in enum order"), MetaSound.Get(), { EFlags::Deprecated, EFlags::Referenceable });
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(MetaSound.Get(), { EFlags::Deprecated }); });
+			TestAccessFlags(TEXT("Referenceable cleared"), MetaSound.Get(), { EFlags::Deprecated });
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(MetaSound.Get(), {}); });
+			TestAccessFlags(TEXT("All cleared"), MetaSound.Get(), {});
+			TestStoredAccessFlags(TEXT("Stored none"), EFlags::None);
+		});
+
+		It(TEXT("SetMetaSoundAccessFlags tells metadata listeners, as the details panel does"), [this]()
+		{
+			int32 Broadcasts = 0;
+			Metasound::Frontend::FDocumentModifyDelegates& Delegates = AssetBuilder().GetBuilder().GetDocumentDelegates();
+			const FDelegateHandle Handle = Delegates.OnDocumentMetadataChanged.AddLambda([&Broadcasts]() { ++Broadcasts; });
+			ON_SCOPE_EXIT { Delegates.OnDocumentMetadataChanged.Remove(Handle); };
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(MetaSound.Get(), { EMetasoundFrontendClassAccessFlags::Deprecated }); });
+			TestEqual(TEXT("Broadcast on change"), Broadcasts, 1);
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(MetaSound.Get(), { EMetasoundFrontendClassAccessFlags::Deprecated }); });
+			TestEqual(TEXT("No broadcast for the current flags"), Broadcasts, 1);
+		});
+
+		It(TEXT("SetMetaSoundAccessFlags keeps native-only flags, which reads leave out"), [this]()
+		{
+			using EFlags = EMetasoundFrontendClassAccessFlags;
+			AssetBuilder().GetBuilder().SetAccessFlags(EFlags::Hidden | EFlags::Deprecated);
+			TestAccessFlags(TEXT("Hidden left out"), MetaSound.Get(), { EFlags::Deprecated });
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(MetaSound.Get(), { EFlags::Referenceable }); });
+			TestStoredAccessFlags(TEXT("Hidden kept"), EFlags::Hidden | EFlags::Referenceable);
+		});
+
+		It(TEXT("SetMetaSoundAccessFlags raises on a flag a script can't set and changes nothing"), [this]()
+		{
+			using EFlags = EMetasoundFrontendClassAccessFlags;
+			AssetBuilder().GetBuilder().SetAccessFlags(EFlags::Referenceable);
+			ExpectRaise(TEXT("SetMetaSoundAccessFlags: Experimental (4) is not an access flag a script can set. Flags: Deprecated, Referenceable"),
+				[this]() { UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(MetaSound.Get(), { EFlags::Deprecated, EFlags::Experimental }); });
+			ExpectRaise(TEXT("Hidden (8) is not an access flag a script can set"),
+				[this]() { UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(MetaSound.Get(), { EFlags::Hidden }); });
+			ExpectRaise(TEXT("Unset (0) is not an access flag a script can set"),
+				[this]() { UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(MetaSound.Get(), { EFlags::None }); });
+			TestStoredAccessFlags(TEXT("Flags unchanged"), EFlags::Referenceable);
+		});
+
 		It(TEXT("each setter undoes in one step"), [this]()
 		{
 			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundDisplayName(MetaSound.Get(), INVTEXT("Laser Hit")); });
 			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundCategoryHierarchy(MetaSound.Get(), { INVTEXT("Weapons") }); });
+			AssetBuilder().GetBuilder().SetAccessFlags(EMetasoundFrontendClassAccessFlags::Referenceable);
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(MetaSound.Get(), { EMetasoundFrontendClassAccessFlags::Deprecated }); });
+			TestStoredAccessFlags(TEXT("Access flags set"), EMetasoundFrontendClassAccessFlags::Deprecated);
+			Undo();
+			TestStoredAccessFlags(TEXT("Access flags undone"), EMetasoundFrontendClassAccessFlags::Referenceable);
 			Undo();
 			const FMetaSoundAssetMetadata Metadata = UMetaSoundEditorSubsystem::GetMetaSoundMetadata(MetaSound.Get());
 			TestTrue(TEXT("Category undone"), Metadata.CategoryHierarchy.IsEmpty());
@@ -3426,6 +3519,7 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 				UMetaSoundEditorSubsystem::SetMetaSoundAuthor(MetaSound.Get(), Current.Author);
 				UMetaSoundEditorSubsystem::SetMetaSoundDisplayName(MetaSound.Get(), Current.DisplayName);
 				UMetaSoundEditorSubsystem::SetMetaSoundCategoryHierarchy(MetaSound.Get(), Current.CategoryHierarchy);
+				UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(MetaSound.Get(), Current.AccessFlags);
 			});
 			TestEqual(TEXT("Undo queue length"), GetUndoQueueLength(), QueueLength);
 		});
@@ -3437,10 +3531,12 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			{
 				UMetaSoundEditorSubsystem::SetMetaSoundDisplayName(Preset.Get(), INVTEXT("Laser Hit Preset"));
 				UMetaSoundEditorSubsystem::SetMetaSoundKeywords(Preset.Get(), { INVTEXT("variant") });
+				UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(Preset.Get(), { EMetasoundFrontendClassAccessFlags::Referenceable });
 			});
 			const FMetaSoundAssetMetadata Metadata = UMetaSoundEditorSubsystem::GetMetaSoundMetadata(Preset.Get());
 			TestEqual(TEXT("Preset display name"), Metadata.DisplayName.ToString(), FString(TEXT("Laser Hit Preset")));
 			TestEqual(TEXT("Preset keyword count"), Metadata.Keywords.Num(), 1);
+			TestEqual(TEXT("Preset access flags"), JoinAccessFlags(Metadata.AccessFlags), LexToString(EMetasoundFrontendClassAccessFlags::Referenceable));
 		});
 
 		It(TEXT("setters raise on a MetaSound locked as externally referenceable, reads don't"), [this]()
@@ -3453,6 +3549,7 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 				ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetMetaSoundAuthor(MetaSound.Get(), TEXT("X")); });
 				ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetMetaSoundKeywords(MetaSound.Get(), { INVTEXT("X") }); });
 				ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetMetaSoundCategoryHierarchy(MetaSound.Get(), { INVTEXT("X") }); });
+				ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(MetaSound.Get(), { EMetasoundFrontendClassAccessFlags::Referenceable }); });
 				ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::GetMetaSoundMetadata(MetaSound.Get()); });
 			});
 			TestTrue(TEXT("Display name unchanged"), UMetaSoundEditorSubsystem::GetMetaSoundMetadata(MetaSound.Get()).DisplayName.IsEmpty());
@@ -3466,7 +3563,9 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			ON_SCOPE_EXIT { WritableFolders->UnregisterOwner(PermissionOwner); };
 
 			ExpectRaise(TEXT("is read-only"), [this]() { UMetaSoundEditorSubsystem::SetMetaSoundAuthor(MetaSound.Get(), TEXT("X")); });
+			ExpectRaise(TEXT("is read-only"), [this]() { UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(MetaSound.Get(), { EMetasoundFrontendClassAccessFlags::Deprecated }); });
 			ExpectRaise(TEXT("SetMetaSoundDisplayName: MetaSound must not be None"), []() { UMetaSoundEditorSubsystem::SetMetaSoundDisplayName(nullptr, INVTEXT("X")); });
+			ExpectRaise(TEXT("SetMetaSoundAccessFlags: MetaSound must not be None"), []() { UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(nullptr, {}); });
 			ExpectRaise(TEXT("GetMetaSoundMetadata: MetaSound must not be None"), []() { UMetaSoundEditorSubsystem::GetMetaSoundMetadata(nullptr); });
 		});
 	});

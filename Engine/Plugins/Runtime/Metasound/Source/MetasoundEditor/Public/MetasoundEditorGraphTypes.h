@@ -87,6 +87,10 @@ struct FMetaSoundAssetMetadata
 	/** Set by MetaSound versioning. No script function sets it. */
 	UPROPERTY(meta = (PythonReadOnly))
 	FMetasoundFrontendVersionNumber Version;
+
+	/** Deprecated and Referenceable flags, in enum order. Only a Referenceable MetaSound can be a node in other graphs or a preset parent. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<EMetasoundFrontendClassAccessFlags> AccessFlags;
 };
 
 /** A graph input's default value on one page. */

@@ -425,6 +425,14 @@ public:
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
 	static UE_API void SetMetaSoundCategoryHierarchy(UObject* MetaSound, const TArray<FText>& CategoryHierarchy);
 
+	/**
+	 * Replaces MetaSound's access flags, as its details panel does. Only Deprecated and Referenceable can be set;
+	 * repeats are ignored. A new Source isn't Referenceable, so it can't be a preset parent until this adds the flag.
+	 * Works on a preset. Raises on any other flag and on a MetaSound locked as externally referenceable.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetMetaSoundAccessFlags(UObject* MetaSound, const TArray<EMetasoundFrontendClassAccessFlags>& AccessFlags);
+
 	/** Interfaces MetaSound declares, sorted by name. Works on a preset. */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
 	static UE_API TArray<FMetasoundFrontendVersion> GetMetaSoundInterfaces(UObject* MetaSound);

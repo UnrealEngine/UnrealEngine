@@ -140,7 +140,7 @@ enum class EMetasoundFrontendVertexAccessType
 				//< or ambiguous accessor level (it is resolved during document pre-processing).
 };
 
-UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true", PythonType))
 enum class EMetasoundFrontendClassAccessFlags : uint16
 {
 	None = 0 UMETA(Hidden),

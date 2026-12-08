@@ -49,6 +49,7 @@
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
+#include "MetasoundFrontendDocumentModifyDelegates.h"
 #include "MetasoundFrontendGraphLinter.h"
 #include "MetasoundFrontendPages.h"
 #include "MetasoundFrontendSearchEngine.h"
@@ -59,6 +60,7 @@
 #include "MetasoundUObjectRegistry.h"
 #include "MetasoundVariableNodes.h"
 #include "Misc/Char.h"
+#include "Misc/EnumRange.h"
 #include "Misc/Guid.h"
 #include "Modules/ModuleManager.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
@@ -691,6 +693,16 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 			}
 		}
 		return true;
+	}
+
+	EMetasoundFrontendClassAccessFlags GetScriptAccessFlags()
+	{
+		EMetasoundFrontendClassAccessFlags ScriptFlags = EMetasoundFrontendClassAccessFlags::None;
+		for (EMetasoundFrontendClassAccessFlags Flag : TEnumRange<EMetasoundFrontendClassAccessFlags>())
+		{
+			ScriptFlags |= Flag;
+		}
+		return ScriptFlags;
 	}
 
 	void EditAssetMetadata(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, const FText& TransactionName, TFunctionRef<void()> Edit)
@@ -2390,6 +2402,13 @@ FMetaSoundAssetMetadata UMetaSoundEditorSubsystem::GetMetaSoundMetadata(UObject*
 		AssetMetadata.Keywords = ClassMetadata.GetKeywords();
 		AssetMetadata.CategoryHierarchy = ClassMetadata.GetCategoryHierarchy();
 		AssetMetadata.Version = ClassMetadata.GetVersion();
+		for (EMetasoundFrontendClassAccessFlags Flag : TEnumRange<EMetasoundFrontendClassAccessFlags>())
+		{
+			if (EnumHasAllFlags(ClassMetadata.GetAccessFlags(), Flag))
+			{
+				AssetMetadata.AccessFlags.Add(Flag);
+			}
+		}
 	}
 	return AssetMetadata;
 }
@@ -2490,6 +2509,43 @@ void UMetaSoundEditorSubsystem::SetMetaSoundCategoryHierarchy(UObject* MetaSound
 	const TArray<FText> NewCategoryHierarchy = MakePackageLocalizedTexts(*MetaSound, CategoryHierarchy);
 	EditAssetMetadata(*MetaSound, DocBuilder, LOCTEXT("SetMetaSoundCategoryHierarchy", "Set MetaSound Category Hierarchy"),
 		[&DocBuilder, &NewCategoryHierarchy]() { DocBuilder.SetCategoryHierarchy(NewCategoryHierarchy); });
+}
+
+void UMetaSoundEditorSubsystem::SetMetaSoundAccessFlags(UObject* MetaSound, const TArray<EMetasoundFrontendClassAccessFlags>& AccessFlags)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	UMetaSoundBuilderBase* Builder = FindAssetBuilder(TEXT("SetMetaSoundAccessFlags"), MetaSound, EAssetAccess::WriteMetadata);
+	if (!Builder)
+	{
+		return;
+	}
+	const EMetasoundFrontendClassAccessFlags ScriptFlags = GetScriptAccessFlags();
+	EMetasoundFrontendClassAccessFlags RequestedFlags = EMetasoundFrontendClassAccessFlags::None;
+	for (EMetasoundFrontendClassAccessFlags Flag : AccessFlags)
+	{
+		if (Flag == EMetasoundFrontendClassAccessFlags::None || !EnumHasAllFlags(ScriptFlags, Flag))
+		{
+			RaiseError(TEXT("SetMetaSoundAccessFlags"), FString::Printf(TEXT("%s (%u) is not an access flag a script can set. Flags: %s"),
+				*LexToString(Flag), static_cast<uint32>(Flag),
+				*FString::JoinBy(TEnumRange<EMetasoundFrontendClassAccessFlags>(), TEXT(", "), [](EMetasoundFrontendClassAccessFlags ScriptFlag) { return LexToString(ScriptFlag); })));
+			return;
+		}
+		RequestedFlags |= Flag;
+	}
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+	const EMetasoundFrontendClassAccessFlags StoredFlags = DocBuilder.GetAccessFlags();
+	const EMetasoundFrontendClassAccessFlags NewFlags = (StoredFlags & ~ScriptFlags) | RequestedFlags;
+	if (NewFlags == StoredFlags)
+	{
+		return;
+	}
+	EditAssetMetadata(*MetaSound, DocBuilder, LOCTEXT("SetMetaSoundAccessFlags", "Set MetaSound Access Flags"),
+		[&DocBuilder, NewFlags]()
+		{
+			DocBuilder.SetAccessFlags(NewFlags);
+			DocBuilder.GetDocumentDelegates().OnDocumentMetadataChanged.Broadcast();
+		});
 }
 
 TArray<FMetasoundFrontendVersion> UMetaSoundEditorSubsystem::GetMetaSoundInterfaces(UObject* MetaSound)
