@@ -15,6 +15,7 @@
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "EngineFontServices.h"
+#include "FontCacheKerning.h"
 #include "GlobalRenderResources.h"
 #include "Math/RotationMatrix.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -1217,6 +1218,10 @@ void FCanvasSimpleTextItem::DrawStringInternal_RuntimeCache(FCanvas* InCanvas, F
 
 	float LineX = PosX;
 
+	// Kerning data of the last character that was not a newline.
+	FCharacterEntry PreviousEntry;
+	bool bHasPreviousEntry = false;
+
 	TCHAR PreviousChar = 0;
 	const int32 TextLen = Text.Len();
 	for (int32 CharIndex = 0; CharIndex < TextLen; ++CharIndex)
@@ -1242,14 +1247,13 @@ void FCanvasSimpleTextItem::DrawStringInternal_RuntimeCache(FCanvas* InCanvas, F
 		}
 		else
 		{
-			// Copy the entry: the lookup of the previous character below can cache a new character (U+0000 when the text starts with a newline),
-			// which can grow the character list and invalidate a reference to this entry.
-			const FCharacterEntry Entry = CharacterList.GetCharacter(CurrentChar, LegacyFontInfo.FontFallback);
+			// A pointer, because the lookup of U+0000 below can invalidate the entry, which is then fetched again.
+			const FCharacterEntry* EntryPtr = &CharacterList.GetCharacter(CurrentChar, LegacyFontInfo.FontFallback);
 
-			if (Entry.Valid && (FontTexture == nullptr || Entry.TextureIndex != FontTextureIndex))
+			if (EntryPtr->Valid && (FontTexture == nullptr || EntryPtr->TextureIndex != FontTextureIndex))
 			{
 				// Font has a new texture for this glyph. Refresh the batch we use and the index we are currently using
-				FontTextureIndex = Entry.TextureIndex;
+				FontTextureIndex = EntryPtr->TextureIndex;
 
 				ISlateFontTexture* SlateFontTexture = FontCache->GetFontTexture(FontTextureIndex);
 				check(SlateFontTexture);
@@ -1280,18 +1284,30 @@ void FCanvasSimpleTextItem::DrawStringInternal_RuntimeCache(FCanvas* InCanvas, F
 				InvTextureSizeY = 1.0f / FontTexture->GetSizeY();
 			}
 
-			const bool bIsWhitespace = !Entry.Valid || FChar::IsWhitespace(CurrentChar);
+			const bool bIsWhitespace = !EntryPtr->Valid || FChar::IsWhitespace(CurrentChar);
 
 			int32 Kerning = 0;
 			if (!bIsWhitespace)
 			{
 				if (CharIndex > 0)
 				{
-					// We can't store a pointer to the previous entry as calls to CharacterList.GetCharacter can invalidate previous pointers.
-					const FCharacterEntry& PreviousEntry = CharacterList.GetCharacter(PreviousChar, LegacyFontInfo.FontFallback);
-					Kerning = CharacterList.GetKerning(PreviousEntry, Entry) * Scale.X;
+					if (bHasPreviousEntry)
+					{
+						// We can't store a pointer to the previous entry as calls to CharacterList.GetCharacter can invalidate previous pointers.
+						Kerning = CharacterList.GetKerning(PreviousEntry, *EntryPtr) * Scale.X;
+					}
+					else
+					{
+						// Only newlines so far, so the previous character is U+0000. Its lookup can invalidate EntryPtr: use a copy, then fetch the entry again.
+						const FCharacterEntry EntryCopy = *EntryPtr;
+						const FCharacterEntry& NullCharEntry = CharacterList.GetCharacter(PreviousChar, LegacyFontInfo.FontFallback);
+						Kerning = CharacterList.GetKerning(NullCharEntry, EntryCopy) * Scale.X;
+						EntryPtr = &CharacterList.GetCharacter(CurrentChar, LegacyFontInfo.FontFallback);
+					}
 				}
 			}
+
+			const FCharacterEntry& Entry = *EntryPtr;
 
 			LineX += Kerning;
 
@@ -1361,6 +1377,8 @@ void FCanvasSimpleTextItem::DrawStringInternal_RuntimeCache(FCanvas* InCanvas, F
 				DrawnSize.X = LineX;
 			}
 
+			UE::Font::Private::SetPreviousEntryForKerning(PreviousEntry, Entry);
+			bHasPreviousEntry = true;
 			PreviousChar = CurrentChar;
 		}
 	}

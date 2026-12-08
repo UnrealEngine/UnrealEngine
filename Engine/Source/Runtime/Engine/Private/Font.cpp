@@ -12,6 +12,7 @@
 #include "Engine/FontFace.h"
 #include "HAL/FileManager.h"
 #include "Templates/Casts.h"
+#include "UserInterface/FontCacheKerning.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Font)
 
@@ -359,8 +360,50 @@ void UFont::GetStringHeightAndWidth( const FString& InString, int32& Height, int
 	GetStringHeightAndWidth( *InString, Height, Width );
 }
 
+/** GetStringHeightAndWidth for a font that uses the runtime font cache. Looks up the font cache and the character list once per string. */
+static void GetRuntimeStringHeightAndWidth(const UFont& Font, const TCHAR* Text, int32& Height, int32& Width)
+{
+	Height = 0;
+	Width = 0;
+
+	TSharedPtr<FSlateFontCache> FontCache = UE::Font::Private::GetRuntimeFontCache();
+	if (!FontCache.IsValid() || !*Text)
+	{
+		return;
+	}
+
+	const float FontScale = 1.0f;
+	const FSlateFontInfo LegacyFontInfo = Font.GetLegacySlateFontInfo();
+	FCharacterList& CharacterList = FontCache->GetCharacterList(LegacyFontInfo, FontScale);
+
+	float TotalWidth = 0.0f;
+	FCharacterEntry PreviousEntry;
+	bool bHasPreviousEntry = false;
+	for (; *Text; ++Text)
+	{
+		const FCharacterEntry& Entry = CharacterList.GetCharacter(*Text, LegacyFontInfo.FontFallback);
+		const float CharWidth = Entry.XAdvance;
+		const int8 CharKerning = bHasPreviousEntry ? CharacterList.GetKerning(PreviousEntry, Entry) : 0;
+
+		TotalWidth += CharWidth + CharKerning;
+
+		UE::Font::Private::SetPreviousEntryForKerning(PreviousEntry, Entry);
+		bHasPreviousEntry = true;
+	}
+
+	Width = FMath::CeilToInt(TotalWidth);
+	// Every character has the maximum character height of the font.
+	Height = CharacterList.GetMaxHeight();
+}
+
 void UFont::GetStringHeightAndWidth( const TCHAR *Text, int32& Height, int32& Width ) const
 {
+	if (FontCacheType == EFontCacheType::Runtime)
+	{
+		GetRuntimeStringHeightAndWidth(*this, Text, Height, Width);
+		return;
+	}
+
 	float TotalWidth = 0.0f;
 	float TotalHeight = 0.0f;
 	const TCHAR* PrevChar = nullptr;
