@@ -94,6 +94,13 @@ SESSIONS_TEST_CASE("If I call AddSessionMember with valid data, the operation co
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(CreateSessionHelperParams))
 		.EmplaceStep<FAddSessionMemberHelper>(MoveTemp(AddSessionMemberHelperParams))
+		.EmplaceLambda([&AccountId](const IOnlineServicesPtr& OnlineSubsystem)
+			{
+				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
+				TOnlineResult<FGetSessionByName> Result = SessionsInterface->GetSessionByName({ TEXT("SessionValidNameAddMember") });
+				REQUIRE_OP(Result);
+				CHECK(Result.GetOkValue().Session->GetSessionMembers().Contains(AccountId));
+			})
 		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(LeaveSessionHelperParams));
 
 	RunToCompletion();
@@ -190,7 +197,22 @@ SESSIONS_TEST_CASE("If I call RemoveSessionMember with valid data, the operation
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(CreateSessionHelperParams))
 		.EmplaceStep<FAddSessionMemberHelper>(MoveTemp(AddSessionMemberHelperParams))
+		.EmplaceLambda([&AccountId](const IOnlineServicesPtr& OnlineSubsystem)
+			{
+				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
+				TOnlineResult<FGetSessionByName> Result = SessionsInterface->GetSessionByName({ TEXT("SessionNameValidRemoveMember") });
+				REQUIRE_OP(Result);
+				CHECK(Result.GetOkValue().Session->GetSessionMembers().Contains(AccountId));
+			})
 		.EmplaceStep<FRemoveSessionMemberHelper>(MoveTemp(RemoveSessionMemberHelperParams))
+		.EmplaceLambda([&AccountId](const IOnlineServicesPtr& OnlineSubsystem)
+			{
+				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
+				TOnlineResult<FGetSessionByName> Result = SessionsInterface->GetSessionByName({ TEXT("SessionNameValidRemoveMember") });
+				// The session must still exist after RemoveSessionMember.
+				REQUIRE_OP(Result);
+				CHECK(!Result.GetOkValue().Session->GetSessionMembers().Contains(AccountId));
+			})
 		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(LeaveSessionHelperParams));
 
 	RunToCompletion();
