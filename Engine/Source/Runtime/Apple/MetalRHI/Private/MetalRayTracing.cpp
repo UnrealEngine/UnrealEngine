@@ -2587,7 +2587,7 @@ void TMetalRHICommandContext<TEnc>::BuildAccelerationStructure(FMetalRayTracingG
 }
 
 template<typename TEnc>
-void TMetalRHICommandContext<TEnc>::RefitAccelerationStructure(FMetalRayTracingGeometry* Geometry, MTLAccelerationStructurePtr DestBLAS, MTL::Buffer* ScratchBuffer, uint32 ScratchOffset)
+void TMetalRHICommandContext<TEnc>::RefitAccelerationStructure(FMetalRayTracingGeometry* Geometry, FMetalRayTracingGeometry* SourceGeometry, MTL::Buffer* ScratchBuffer, uint32 ScratchOffset)
 {
 	MTL_SCOPED_AUTORELEASE_POOL;
 
@@ -2609,7 +2609,14 @@ void TMetalRHICommandContext<TEnc>::RefitAccelerationStructure(FMetalRayTracingG
 		Encoder.BeginAccelerationStructureCommandEncoding();
 	}
 
+	// A null destination refits in place
 	MTLAccelerationStructurePtr SrcBLAS = Geometry->GetAccelerationStructure()->GetAccelerationStructure();
+	MTLAccelerationStructurePtr DestBLAS = {};
+	if (SourceGeometry)
+	{
+		DestBLAS = SrcBLAS;
+		SrcBLAS = SourceGeometry->GetAccelerationStructure()->GetAccelerationStructure();
+	}
 
 	if constexpr (TEnc::bIsMetal4)
 	{
@@ -2738,6 +2745,7 @@ void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayVi
 	struct FGeometryBuildData
 	{
 		FMetalRayTracingGeometry* Geometry;
+		FMetalRayTracingGeometry* SourceGeometry;
 		uint32 Offset;
 	};
 	
@@ -2777,11 +2785,12 @@ void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayVi
 
 		if (!bIsUpdate)
 		{
-			GeometryToBuild.Add({Geometry, ScratchBufferOffset});
+			GeometryToBuild.Add({Geometry, nullptr, ScratchBufferOffset});
 		}
 		else
 		{
-			GeometryToRefit.Add({Geometry, ScratchBufferOffset});
+			FMetalRayTracingGeometry* SourceGeometry = P.SourceGeometry ? ResourceCast(P.SourceGeometry) : nullptr;
+			GeometryToRefit.Add({Geometry, SourceGeometry, ScratchBufferOffset});
 		}
 
 		ScratchBufferOffset = Align(ScratchBufferOffset + ScratchBufferRequiredSize, ScratchAlignment);
@@ -2799,12 +2808,7 @@ void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayVi
 
 	for (FGeometryBuildData& RefitRequest : GeometryToRefit)
 	{
-		FMetalRayTracingGeometry* Geometry = RefitRequest.Geometry;
-		uint32 ScratchOffset = RefitRequest.Offset;
-
-		MTLAccelerationStructurePtr DstBLAS = {};
-
-		RefitAccelerationStructure(Geometry, DstBLAS, ScratchBufferRes->GetMTLBuffer(), ScratchOffset);
+		RefitAccelerationStructure(RefitRequest.Geometry, RefitRequest.SourceGeometry, ScratchBufferRes->GetMTLBuffer(), RefitRequest.Offset);
 	}
 
 	for (const FRayTracingGeometryBuildParams& P : Params)
@@ -3270,7 +3274,7 @@ void FMetalDevice::CleanUpRayTracing()
 	template void TMetalRHICommandContext<TEnc>::CopyAndCompactAccelerationStructure(MTLAccelerationStructurePtr, MTLAccelerationStructurePtr); \
 	template void TMetalRHICommandContext<TEnc>::BuildAccelerationStructure(FMetalBufferPtr, uint32, FMetalBufferPtr, uint32, FMetalBufferPtr, uint32, uint32, FMetalAccelerationStructure*); \
 	template void TMetalRHICommandContext<TEnc>::BuildAccelerationStructure(FMetalRayTracingGeometry*, FMetalBufferPtr, uint32); \
-	template void TMetalRHICommandContext<TEnc>::RefitAccelerationStructure(FMetalRayTracingGeometry*, MTLAccelerationStructurePtr, MTL::Buffer*, uint32); \
+	template void TMetalRHICommandContext<TEnc>::RefitAccelerationStructure(FMetalRayTracingGeometry*, FMetalRayTracingGeometry*, MTL::Buffer*, uint32); \
 	template void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams>, const FRHIBufferRange&); \
 	template void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams>); \
 	template void TMetalRHICommandContext<TEnc>::RHICopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams>); \

@@ -608,6 +608,14 @@ struct FRayTracingGeometryBuildParams
 	FRayTracingGeometryRHIRef Geometry;
 	EAccelerationStructureBuildMode BuildMode = EAccelerationStructureBuildMode::Build;
 
+	// Optional. With BuildMode == Update: out-of-place refit. SourceGeometry must be a built geometry with bAllowUpdate, topology-equivalent to Geometry
+	// (see RHIIsRayTracingGeometryTopologyEquivalent) and not larger than it. Geometry receives the acceleration structure of SourceGeometry refitted to
+	// Geometry's vertex buffers, and SourceGeometry is not modified. Geometry doesn't need to have been built before.
+	// With BuildMode == Build: reserved for instantiation from an offline template geometry, not supported yet.
+	// SourceGeometry must not be the Geometry of another entry of the same call. Like Geometry, the caller keeps it alive until the command executes,
+	// and orders its last build before this one (e.g. with RDG pass dependencies when it's built on another pipe).
+	FRHIRayTracingGeometry* SourceGeometry = nullptr;
+
 	// Optional array of geometry segments that can be used to change per-segment vertex buffers.
 	// Only fields related to vertex buffer are used. If empty, then geometry vertex buffers are not changed.
 	TConstArrayView<FRayTracingGeometrySegment> Segments;

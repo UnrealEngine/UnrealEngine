@@ -698,6 +698,13 @@ void FValidationRHI::ValidateRayTracingGeometryBuilds(RHIValidation::FTracker* T
 	}
 }
 
+// Compacted geometries only allocate their ResultSizeOverride (see FRayTracingGeometryInitializer::ResultSizeOverride), others the build size
+static uint64 GetRayTracingGeometryAllocatedSize(const FRHIRayTracingGeometry* Geometry)
+{
+	const uint64 ResultSizeOverride = Geometry->GetInitializer().ResultSizeOverride;
+	return ResultSizeOverride != 0 ? ResultSizeOverride : Geometry->GetSizeInfo().ResultSize;
+}
+
 void FValidationRHI::ValidateCopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params)
 {
 	for (const FRHIRayTracingAccelerationStructureCopyParams& P : Params)
@@ -712,15 +719,8 @@ void FValidationRHI::ValidateCopyAccelerationStructures(TConstArrayView<FRHIRayT
 		const FRayTracingGeometryInitializer& DstInitializer = P.Dst->GetInitializer();
 		const FRayTracingGeometryInitializer& SrcInitializer = P.Src->GetInitializer();
 
-		// Compacted geometries only allocate their ResultSizeOverride (see FRayTracingGeometryInitializer::ResultSizeOverride), others the build size
-		auto GetAccelerationStructureSize = [](const FRHIRayTracingGeometry* Geometry)
-		{
-			const uint64 ResultSizeOverride = Geometry->GetInitializer().ResultSizeOverride;
-			return ResultSizeOverride != 0 ? ResultSizeOverride : Geometry->GetSizeInfo().ResultSize;
-		};
-
-		const uint64 DstSize = GetAccelerationStructureSize(P.Dst);
-		const uint64 SrcSize = GetAccelerationStructureSize(P.Src);
+		const uint64 DstSize = GetRayTracingGeometryAllocatedSize(P.Dst);
+		const uint64 SrcSize = GetRayTracingGeometryAllocatedSize(P.Src);
 
 		RHI_VALIDATION_CHECK(!DstInitializer.IsNull(),
 			*FString::Printf(TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must not be a null geometry."), *DstInitializer.DebugName.ToString()));
@@ -751,6 +751,48 @@ void FValidationRHI::ValidateCopyAccelerationStructures(TConstArrayView<FRHIRayT
 	}
 }
 
+static void ValidateBuildSourceGeometry(const FRayTracingGeometryBuildParams& P, TConstArrayView<FRayTracingGeometryBuildParams> AllParams)
+{
+	const FRayTracingGeometryInitializer& Initializer = P.Geometry->GetInitializer();
+	const FRayTracingGeometryInitializer& SourceInitializer = P.SourceGeometry->GetInitializer();
+
+	RHI_VALIDATION_CHECK(P.BuildMode == EAccelerationStructureBuildMode::Update,
+		*FString::Printf(TEXT("RHIBuildAccelerationStructures: Geometry '%s' is fully built from SourceGeometry '%s', which isn't supported yet. SourceGeometry is only supported with EAccelerationStructureBuildMode::Update."),
+			*Initializer.DebugName.ToString(), *SourceInitializer.DebugName.ToString()));
+
+	if (P.BuildMode != EAccelerationStructureBuildMode::Update)
+	{
+		return;
+	}
+
+	RHI_VALIDATION_CHECK(P.SourceGeometry != P.Geometry.GetReference(),
+		*FString::Printf(TEXT("RHIBuildAccelerationStructures: Geometry '%s' is its own SourceGeometry. Leave SourceGeometry null for an in-place update."), *Initializer.DebugName.ToString()));
+	RHI_VALIDATION_CHECK(!SourceInitializer.IsNull(),
+		*FString::Printf(TEXT("RHIBuildAccelerationStructures: SourceGeometry '%s' of Geometry '%s' must own a built acceleration structure."), *SourceInitializer.DebugName.ToString(), *Initializer.DebugName.ToString()));
+	RHI_VALIDATION_CHECK(SourceInitializer.bAllowUpdate,
+		*FString::Printf(TEXT("RHIBuildAccelerationStructures: SourceGeometry '%s' of Geometry '%s' must be created with bAllowUpdate."), *SourceInitializer.DebugName.ToString(), *Initializer.DebugName.ToString()));
+	// Instances of offline templates aren't refittable on every RHI, and some RHIs instantiate them whatever the build mode
+	RHI_VALIDATION_CHECK(Initializer.SourceGeometry == nullptr && SourceInitializer.SourceGeometry == nullptr,
+		*FString::Printf(TEXT("RHIBuildAccelerationStructures: Geometry '%s' and its SourceGeometry '%s' must not be instances of a template (FRayTracingGeometryInitializer::SourceGeometry)."),
+			*Initializer.DebugName.ToString(), *SourceInitializer.DebugName.ToString()));
+	RHI_VALIDATION_CHECK(RHIIsRayTracingGeometryTopologyEquivalent(Initializer, SourceInitializer),
+		*FString::Printf(TEXT("RHIBuildAccelerationStructures: Geometry '%s' must have an initializer topology-equivalent to the one of its SourceGeometry '%s' (see RHIIsRayTracingGeometryTopologyEquivalent)."),
+			*Initializer.DebugName.ToString(), *SourceInitializer.DebugName.ToString()));
+	// An update writes an acceleration structure the size of its source, which may be compacted
+	const uint64 GeometrySize = GetRayTracingGeometryAllocatedSize(P.Geometry);
+	const uint64 SourceSize = GetRayTracingGeometryAllocatedSize(P.SourceGeometry);
+	RHI_VALIDATION_CHECK(GeometrySize >= SourceSize,
+		*FString::Printf(TEXT("RHIBuildAccelerationStructures: Geometry '%s' (%llu bytes) is smaller than its SourceGeometry '%s' (%llu bytes)."),
+			*Initializer.DebugName.ToString(), GeometrySize, *SourceInitializer.DebugName.ToString(), SourceSize));
+
+	for (const FRayTracingGeometryBuildParams& Other : AllParams)
+	{
+		RHI_VALIDATION_CHECK(Other.Geometry.GetReference() != P.SourceGeometry,
+			*FString::Printf(TEXT("RHIBuildAccelerationStructures: SourceGeometry '%s' of Geometry '%s' is also built by the same call. Build it in an earlier call."),
+				*SourceInitializer.DebugName.ToString(), *Initializer.DebugName.ToString()));
+	}
+}
+
 void FValidationRHI::ValidateBuildAccelerationStructures(RHIValidation::FTracker* Tracker, TConstArrayView<FRayTracingGeometryBuildParams> Params)
 {
 	for (const FRayTracingGeometryBuildParams& P : Params)
@@ -759,6 +801,14 @@ void FValidationRHI::ValidateBuildAccelerationStructures(RHIValidation::FTracker
 
 		RHI_VALIDATION_CHECK(!Initializer.IsNull(),
 			*FString::Printf(TEXT("RHIBuildAccelerationStructures: Geometry '%s' is a null geometry, which owns no acceleration structure memory and cannot be built."), *Initializer.DebugName.ToString()));
+
+		RHI_VALIDATION_CHECK(P.BuildMode != EAccelerationStructureBuildMode::Update || Initializer.bAllowUpdate,
+			*FString::Printf(TEXT("RHIBuildAccelerationStructures: Geometry '%s' is updated but was created without bAllowUpdate."), *Initializer.DebugName.ToString()));
+
+		if (P.SourceGeometry)
+		{
+			ValidateBuildSourceGeometry(P, Params);
+		}
 
 		// The RHI applies P.Segments vertex buffer overrides after validation, so check the buffers that the build will use.
 		TConstArrayView<FRayTracingGeometrySegment> Segments = Initializer.Segments;

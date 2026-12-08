@@ -89,6 +89,7 @@ using FRayTracingManagerCompactionTestbedBase = TRayTracingTestbedBase<ERayTraci
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingTestbed, FRayTracingTestbedBase, "System.Renderer.RayTracing.BasicRayTracing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCloneTest, FRayTracingTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.Clone", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCloneAndUpdateTest, FRayTracingTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.CloneAndUpdate", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingUpdateFromSourceGeometryTest, FRayTracingTestbedBase, "System.Renderer.RayTracing.UpdateFromSourceGeometry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingOpacityMicromapTest, FRayTracingOpacityMicromapTestbedBase, "System.Renderer.RayTracing.OpacityMicromaps", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCompactTest, FRayTracingCompactionTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.Compact", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCompactPersistentSBTTest, FRayTracingCompactionTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.CompactPersistentSBT", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
@@ -416,6 +417,20 @@ namespace UE::RayTracingTestbed
 
 		// #yuriy_todo: explicit transitions and state validation for BLAS
 		// RHICmdList.Transition(FRHITransitionInfo(Geometry, ERHIAccess::BVHWrite, ERHIAccess::BVHRead));
+	}
+
+	// Out-of-place update: Geometry receives the acceleration structure of SourceGeometry refitted to Geometry's vertices (see FRayTracingGeometryBuildParams::SourceGeometry).
+	// When Segments isn't empty, it replaces the vertex buffers of Geometry first.
+	static void UpdateGeometryFromSource(FRHICommandListImmediate& RHICmdList, FRHIRayTracingGeometry* Geometry, FRHIRayTracingGeometry* SourceGeometry, TConstArrayView<FRayTracingGeometrySegment> Segments = {})
+	{
+		FRayTracingGeometryBuildParams GeometryBuildParams;
+		GeometryBuildParams.Geometry = Geometry;
+		GeometryBuildParams.BuildMode = EAccelerationStructureBuildMode::Update;
+		GeometryBuildParams.SourceGeometry = SourceGeometry;
+		GeometryBuildParams.Segments = Segments;
+
+		const uint64 GeometryScratchSize = Geometry->GetSizeInfo().UpdateScratchSize;
+		::RayTracing::BuildAccelerationStructures(RHICmdList, MakeConstArrayView(&GeometryBuildParams, 1), MakeConstArrayView(&GeometryScratchSize, 1));
 	}
 
 	// Fully builds all Params in a single RHIBuildAccelerationStructures call (RayTracing::BuildAccelerationStructures may split them into batches)
@@ -1220,6 +1235,70 @@ namespace UE::RayTracingTestbed
 		return bPassed;
 	}
 
+	// Updates a never built geometry that has the shifted grid vertices from a built grid (out-of-place update): the update must not affect the source.
+	// Then updates the geometry from the same source again after switching its vertices back to the grid ones, and finally in place.
+	static bool RunUpdateFromSourceGeometry_RenderThread(TArray<FString>& OutErrors)
+	{
+		check(IsInRenderingThread());
+
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+		const FResources Resources = CreateResources(RHICmdList);
+
+		constexpr bool bAllowUpdate = true;
+		FRayTracingGeometryRHIRef Source = CreateAndBuildGeometry(RHICmdList, Resources, EGeometryShape::Grid, nullptr, bAllowUpdate);
+		FRayTracingGeometryRHIRef Geometry = RHICmdList.CreateRayTracingGeometry(CreateGeometryInitializer(Resources, EGeometryShape::ShiftedGrid, bAllowUpdate));
+
+		UpdateGeometryFromSource(RHICmdList, Geometry, Source);
+
+		bool bPassed = true;
+
+		if (!TraceAndValidate(RHICmdList, Resources, Geometry, EGeometryShape::ShiftedGrid, OutErrors))
+		{
+			OutErrors.Add(TEXT("Tracing the geometry failed after updating it from the source with the shifted vertices."));
+			bPassed = false;
+		}
+
+		if (!TraceAndValidate(RHICmdList, Resources, Source, EGeometryShape::Grid, OutErrors))
+		{
+			OutErrors.Add(TEXT("Tracing the source failed after updating the geometry from it."));
+			bPassed = false;
+		}
+
+		// The geometry now holds an acceleration structure, which the update must replace with the refitted one of the source
+		const FRayTracingGeometrySegment GridSegment = CreateGeometryInitializer(Resources, EGeometryShape::Grid, bAllowUpdate).Segments[0];
+		UpdateGeometryFromSource(RHICmdList, Geometry, Source, MakeConstArrayView(&GridSegment, 1));
+
+		if (!TraceAndValidate(RHICmdList, Resources, Geometry, EGeometryShape::Grid, OutErrors))
+		{
+			OutErrors.Add(TEXT("Tracing the geometry failed after updating it again from the source with the grid vertices."));
+			bPassed = false;
+		}
+
+		// The result of an out-of-place update can be updated in place
+		const FRayTracingGeometrySegment ShiftedGridSegment = CreateGeometryInitializer(Resources, EGeometryShape::ShiftedGrid, bAllowUpdate).Segments[0];
+		FRayTracingGeometryBuildParams InPlaceUpdateParams;
+		InPlaceUpdateParams.Geometry = Geometry;
+		InPlaceUpdateParams.BuildMode = EAccelerationStructureBuildMode::Update;
+		InPlaceUpdateParams.Segments = MakeConstArrayView(&ShiftedGridSegment, 1);
+		const uint64 InPlaceUpdateScratchSize = Geometry->GetSizeInfo().UpdateScratchSize;
+		::RayTracing::BuildAccelerationStructures(RHICmdList, MakeConstArrayView(&InPlaceUpdateParams, 1), MakeConstArrayView(&InPlaceUpdateScratchSize, 1));
+
+		if (!TraceAndValidate(RHICmdList, Resources, Geometry, EGeometryShape::ShiftedGrid, OutErrors))
+		{
+			OutErrors.Add(TEXT("Tracing the geometry failed after updating it in place with the shifted vertices."));
+			bPassed = false;
+		}
+
+		if (!TraceAndValidate(RHICmdList, Resources, Source, EGeometryShape::Grid, OutErrors))
+		{
+			OutErrors.Add(TEXT("Tracing the source failed after all updates of the geometry."));
+			bPassed = false;
+		}
+
+		return bPassed;
+	}
+
 	enum class EOpacityMicromapPattern : uint8
 	{
 		// Parity of the lattice square that holds each micro-triangle: even squares are transparent, odd ones are not.
@@ -1906,6 +1985,15 @@ bool FRayTracingCopyAccelerationStructureCloneAndUpdateTest::RunTest(const FStri
 		});
 }
 
+// HINT: Automation RunTest System.Renderer.RayTracing.UpdateFromSourceGeometry
+bool FRayTracingUpdateFromSourceGeometryTest::RunTest(const FString& Parameters)
+{
+	return UE::RayTracingTestbed::RunOnRenderThread(*this, [](TArray<FString>& OutErrors, TArray<FString>& OutInfo)
+		{
+			return UE::RayTracingTestbed::RunUpdateFromSourceGeometry_RenderThread(OutErrors);
+		});
+}
+
 // HINT: Automation RunTest System.Renderer.RayTracing.OpacityMicromaps
 bool FRayTracingOpacityMicromapTest::RunTest(const FString& Parameters)
 {
@@ -1958,6 +2046,11 @@ bool FRayTracingCopyAccelerationStructureCloneTest::RunTest(const FString& Param
 }
 
 bool FRayTracingCopyAccelerationStructureCloneAndUpdateTest::RunTest(const FString& Parameters)
+{
+	return true;
+}
+
+bool FRayTracingUpdateFromSourceGeometryTest::RunTest(const FString& Parameters)
 {
 	return true;
 }

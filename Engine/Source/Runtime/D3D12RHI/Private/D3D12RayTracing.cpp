@@ -4546,7 +4546,7 @@ void FD3D12RayTracingGeometry::ValidateAccelerationStructureSize(FD3D12CommandCo
 }
 #endif // DO_CHECK
 
-void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12CommandContext& CommandContext, EAccelerationStructureBuildMode BuildMode, D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress, D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& OutDesc, TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC>& OutGeometryDescs) const
+void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12CommandContext& CommandContext, EAccelerationStructureBuildMode BuildMode, const FD3D12RayTracingGeometry* UpdateSource, D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress, D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& OutDesc, TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC>& OutGeometryDescs) const
 {
 	check(!GeometryUsesLinearSweptSpheres(Initializer));
 
@@ -4671,14 +4671,14 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12Comman
 	BuildDesc.DestAccelerationStructureData = PerGPUData[GPUIndex].AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress();
 	BuildDesc.ScratchAccelerationStructureData = ScratchBufferAddress;
 	BuildDesc.SourceAccelerationStructureData = bIsUpdate
-		? PerGPUData[GPUIndex].AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress()
+		? (UpdateSource ? UpdateSource : this)->PerGPUData[GPUIndex].AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress()
 		: D3D12_GPU_VIRTUAL_ADDRESS(0);
 
 	OutDesc = BuildDesc;
 }
 
 #if WITH_NVAPI
-void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12CommandContext& CommandContext, EAccelerationStructureBuildMode BuildMode, D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress, NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX& OutDescEx, TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX>& OutGeometryDescsEx) const
+void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12CommandContext& CommandContext, EAccelerationStructureBuildMode BuildMode, const FD3D12RayTracingGeometry* UpdateSource, D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress, NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX& OutDescEx, TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX>& OutGeometryDescsEx) const
 {
 	check(GeometryUsesLinearSweptSpheres(GetInitializer()));
 
@@ -4778,7 +4778,7 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12Comm
 	OutDescEx.destAccelerationStructureData = PerGPUData[GPUIndex].AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress();
 	OutDescEx.scratchAccelerationStructureData = ScratchBufferAddress;
 	OutDescEx.sourceAccelerationStructureData = bIsUpdate
-		? PerGPUData[GPUIndex].AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress()
+		? (UpdateSource ? UpdateSource : this)->PerGPUData[GPUIndex].AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress()
 		: D3D12_GPU_VIRTUAL_ADDRESS(0);
 }
 #endif
@@ -5403,6 +5403,10 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 		FD3D12RayTracingGeometry* Geometry = FD3D12DynamicRHI::ResourceCast(P.Geometry.GetReference());
 		Geometry->SetDirty(GetGPUMask(), true);
 
+		const FD3D12RayTracingGeometry* UpdateSource = P.BuildMode == EAccelerationStructureBuildMode::Update && P.SourceGeometry
+			? FD3D12DynamicRHI::ResourceCast(P.SourceGeometry)
+			: nullptr;
+
 		// Register as rename listener to index/vertex buffers
 		Geometry->UnregisterAsRenameListener(GPUIndex);
 		Geometry->RegisterAsRenameListener(GPUIndex);
@@ -5435,7 +5439,7 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 				TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX> LocalGeometryDescsEx = UE::MemStack::AllocateArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX>(FMemStack::Get(), NumGeometryDescs);
 
 				NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX& BuildDescEx = BuildDescsEx.AddZeroed_GetRef();
-				Geometry->CreateAccelerationStructureBuildDescEx(*this, P.BuildMode, ScratchBufferAddress, BuildDescEx, LocalGeometryDescsEx);
+				Geometry->CreateAccelerationStructureBuildDescEx(*this, P.BuildMode, UpdateSource, ScratchBufferAddress, BuildDescEx, LocalGeometryDescsEx);
 			}
 			else
 #endif
@@ -5445,10 +5449,15 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 				TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC> LocalGeometryDescs = UE::MemStack::AllocateArrayView<D3D12_RAYTRACING_GEOMETRY_DESC>(FMemStack::Get(), NumGeometryDescs);
 
 				D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& BuildDesc = BuildDescs.AddZeroed_GetRef();			
-				Geometry->CreateAccelerationStructureBuildDesc(*this, P.BuildMode, ScratchBufferAddress, BuildDesc, LocalGeometryDescs);
+				Geometry->CreateAccelerationStructureBuildDesc(*this, P.BuildMode, UpdateSource, ScratchBufferAddress, BuildDesc, LocalGeometryDescs);
 			}
 
 			Geometry->UpdateResidency(*this);
+
+			if (UpdateSource)
+			{
+				UpdateResidency(UpdateSource->PerGPUData[GPUIndex].AccelerationStructureBuffer->GetResource());
+			}
 
 			if (P.BuildMode == EAccelerationStructureBuildMode::Update)
 			{

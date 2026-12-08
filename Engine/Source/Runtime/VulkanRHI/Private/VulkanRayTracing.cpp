@@ -1241,7 +1241,11 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(TConstArrayView<F
 		check(BuildData.SizesInfo.accelerationStructureSize <= Geometry->AccelerationStructureBuffer->GetSize());
 
 		BuildData.GeometryInfo.dstAccelerationStructure = Geometry->Handle;
-		BuildData.GeometryInfo.srcAccelerationStructure = bIsUpdate ? Geometry->Handle : VK_NULL_HANDLE;
+		BuildData.GeometryInfo.srcAccelerationStructure = VK_NULL_HANDLE;
+		if (bIsUpdate)
+		{
+			BuildData.GeometryInfo.srcAccelerationStructure = P.SourceGeometry ? ResourceCast(P.SourceGeometry)->Handle : Geometry->Handle;
+		}
 
 		VkDeviceAddress ScratchBufferAddress = ScratchBuffer->GetDeviceAddress() + ScratchBufferOffset;
 		ScratchBufferOffset += ScratchBufferRequiredSize;

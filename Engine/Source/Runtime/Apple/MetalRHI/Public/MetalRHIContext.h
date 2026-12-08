@@ -190,7 +190,7 @@ public:
 	// BLAS build/refit take the geometry so the implementation can pick the right descriptor
 	// (MTL3 vs MTL4) cached on FMetalRayTracingGeometry.
 	virtual void BuildAccelerationStructure(FMetalRayTracingGeometry* Geometry, FMetalBufferPtr ScratchBuffer, uint32_t ScratchBufferOffset) = 0;
-	virtual void RefitAccelerationStructure(FMetalRayTracingGeometry* Geometry, MTLAccelerationStructurePtr DstBLAS, MTL::Buffer* ScratchBufferRes, uint32_t ScratchOffset) = 0;
+	virtual void RefitAccelerationStructure(FMetalRayTracingGeometry* Geometry, FMetalRayTracingGeometry* SourceGeometry, MTL::Buffer* ScratchBufferRes, uint32_t ScratchOffset) = 0;
 #endif // METAL_RHI_RAYTRACING
 
 	virtual void FillBuffer(MTL::Buffer* Buffer, NS::Range Range, uint8 Value) = 0;

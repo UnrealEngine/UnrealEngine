@@ -199,11 +199,22 @@ public:
 
 	void SetupHitGroupSystemParameters(uint32 InGPUIndex);
 	void UpdateResidency(FD3D12CommandContext& CommandContext);
-	void CreateAccelerationStructureBuildDesc(FD3D12CommandContext& CommandContext, EAccelerationStructureBuildMode BuildMode, D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress,
-		D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& OutDesc, TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC>& OutGeometryDescs) const;
+	
+	void CreateAccelerationStructureBuildDesc(
+		FD3D12CommandContext& CommandContext,
+		EAccelerationStructureBuildMode BuildMode,
+		const FD3D12RayTracingGeometry* UpdateSource,
+		D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress,
+		D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& OutDesc,
+		TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC>& OutGeometryDescs) const;
 #if WITH_NVAPI
-	void CreateAccelerationStructureBuildDescEx(FD3D12CommandContext& CommandContext, EAccelerationStructureBuildMode BuildMode, D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress,
-		NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX& OutDescEx, TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX>& OutGeometryDescsEx) const;
+	void CreateAccelerationStructureBuildDescEx(
+		FD3D12CommandContext& CommandContext,
+		EAccelerationStructureBuildMode BuildMode,
+		const FD3D12RayTracingGeometry* UpdateSource,
+		D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress,
+		NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX& OutDescEx,
+		TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX>& OutGeometryDescsEx) const;
 #endif
 
 #if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS

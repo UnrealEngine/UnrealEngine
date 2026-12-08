@@ -94,7 +94,7 @@ public:
 	virtual void BuildAccelerationStructure(FMetalBufferPtr CurInstanceBuffer, uint32_t InstanceBufferOffset, FMetalBufferPtr ScratchBuffer,
 											uint32_t ScratchBufferOffset, FMetalBufferPtr HitGroupContributionsBuffer, uint32_t HitGroupContributionsBufferOffset, uint32_t MaxNumInstances, FMetalAccelerationStructure* AS) override;
 	virtual void BuildAccelerationStructure(FMetalRayTracingGeometry* Geometry, FMetalBufferPtr ScratchBuffer, uint32_t ScratchBufferOffset) override;
-	virtual void RefitAccelerationStructure(FMetalRayTracingGeometry* Geometry, MTLAccelerationStructurePtr DstBLAS, MTL::Buffer* ScratchBufferRes, uint32_t ScratchOffset) override;
+	virtual void RefitAccelerationStructure(FMetalRayTracingGeometry* Geometry, FMetalRayTracingGeometry* SourceGeometry, MTL::Buffer* ScratchBufferRes, uint32_t ScratchOffset) override;
 
 	void DispatchRays(const FRayTracingShaderBindings& GlobalResourceBindings,
 					  FMetalRayShader* RayGenShader,
